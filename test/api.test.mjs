@@ -689,3 +689,22 @@ test('el canal de contacto es obligatorio al cargar un contacto a mano, no en la
   const viejo = (await api('GET', `/records/contact?q=${encodeURIComponent(`imp.canal.${RUN}`)}`)).data.results[0];
   assert.equal((await api('POST', `/records/contact/${viejo.id}/clone`)).status, 201);
 });
+
+test('buscador: encuentra al cliente por su WhatsApp aunque esté en el celular y cargado con 0 y 15', async () => {
+  const u = String(Date.now()).slice(-7);   // 7 dígitos únicos por corrida
+  const n = `6${u}`;                          // el celular (sin característica); el fijo es «4» + los mismos 7
+  const c = await api('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', firstname: 'Tel', lastname: `WhatsApp ${RUN}`,
+    phone: `011 4${u.slice(0, 3)}-${u.slice(3)}`, mobilephone: `011 15 ${n.slice(0, 4)}-${n.slice(4)}` } });
+  assert.equal(c.status, 201, JSON.stringify(c.data));
+  const busca = async (q) => (await api('GET', `/search?q=${encodeURIComponent(q)}`)).data.contact.map((r) => r.id);
+  // Como llega de WhatsApp, como se escribe a mano, con 15 y sin característica, y un pedazo.
+  for (const q of [`+54 9 11 ${n}`, `549 11${n}`, `11 ${n.slice(0, 4)}-${n.slice(4)}`, `15 ${n}`, n.slice(-6)]) {
+    assert.ok((await busca(q)).includes(c.data.id), `«${q}» debería encontrar el contacto`);
+  }
+  // El fijo también.
+  assert.ok((await busca(`11 4${u}`)).includes(c.data.id));
+  // Cambiar el celular cambia lo que se encuentra.
+  const e = await api('PATCH', `/records/contact/${c.data.id}`, { props: { mobilephone: '' } });
+  assert.equal(e.status, 200, JSON.stringify(e.data));
+  assert.ok(!(await busca(`+54 9 11 ${n}`)).includes(c.data.id));
+});

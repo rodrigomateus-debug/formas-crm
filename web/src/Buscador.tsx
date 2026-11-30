@@ -11,6 +11,18 @@ import { Avatar, UserChip } from './components';
 type Encontrado = CrmRecord & { ajeno?: boolean };
 const RELACION_MARCA: Record<string, string> = { proveedor: 'Proveedor', equipo: 'Equipo Formas', otro: 'Otro' };
 
+// Si se buscó un número (6 dígitos o más), el teléfono del registro que coincide, para mostrarlo abajo del nombre en vez
+// del mail: así se ve por qué apareció. Se compara por los últimos 8 dígitos (o 6), que no cambian con el 0, el 15 o el +54 9.
+const CAMPO_TELEFONO = /phone|tel[eé]fono|celular|whatsapp|movil|móvil/i;
+function telefonoQueCoincide(r: CrmRecord, q: string): string | null {
+  const cola = q.replace(/\D/g, '');
+  if (cola.length < 6) return null;
+  const tels = Object.entries(r.props).filter(([k, v]) => CAMPO_TELEFONO.test(k) && (typeof v === 'string' || typeof v === 'number') && String(v).replace(/\D/g, '').length >= 6)
+    .map(([, v]) => String(v));
+  const con = (largo: number) => tels.find((t) => t.replace(/\D/g, '').includes(cola.slice(-largo)));
+  return (cola.length >= 8 ? con(8) : undefined) ?? con(6) ?? null;
+}
+
 export function GlobalSearch({ corto }: { corto?: boolean }) {
   const operaciones = esOperaciones(useMeta().meta.me);
   const [q, setQ] = useState('');
@@ -60,7 +72,7 @@ export function GlobalSearch({ corto }: { corto?: boolean }) {
                 <div key={r.id} className="opt" onClick={() => go(t, r.id)}>
                   <Avatar name={r.name} type={t} />
                   <div className="grow"><div className="ellipsis">{r.name}{RELACION_MARCA[String(r.props.tipo_de_relacion ?? '')] && <span className="tag" style={{ marginLeft: 6 }}>{RELACION_MARCA[String(r.props.tipo_de_relacion)]}</span>}</div>
-                    <div className="small muted ellipsis">{r.props.email || r.props.domain || r.props.company || ''}</div></div>
+                    <div className="small muted ellipsis">{telefonoQueCoincide(r, dq) ?? (r.props.email || r.props.domain || r.props.company || '')}</div></div>
                 </div>
               ))}
             </div>

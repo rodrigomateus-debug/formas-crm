@@ -185,7 +185,7 @@ migrate.post('/', async (c) => {
             stage_entered_at, created_at, updated_at, source, source_detail, hs_id, archived)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'hubspot', ?, ?, ?)
           ON CONFLICT (id) DO UPDATE SET name = excluded.name, props = excluded.props, owner_id = excluded.owner_id, email = excluded.email,
-            domain = excluded.domain, phone = excluded.phone, pipeline_id = excluded.pipeline_id, stage_id = excluded.stage_id, amount = excluded.amount,
+            domain = excluded.domain, phone = excluded.phone, telefonos_v = CASE WHEN excluded.object_type = 'deal' THEN records.telefonos_v ELSE 0 END, pipeline_id = excluded.pipeline_id, stage_id = excluded.stage_id, amount = excluded.amount,
             close_date = excluded.close_date, stage_entered_at = excluded.stage_entered_at, updated_at = MAX(records.updated_at, excluded.updated_at),
             archived = CASE WHEN records.merged_into IS NOT NULL THEN 1 ELSE excluded.archived END
           ${guard}`)

@@ -58,7 +58,6 @@ export default function RecordPage() {
         <aside className="right">
           {type === 'company' && <ComprasCard record={record} />}
           {(type === 'contact' || type === 'company') && <ConsultasCard type={type} id={record.id} />}
-          {(type === 'company' || type === 'contact' || type === 'deal') && <ReferidosCard type={type} record={record} onChange={refresh} />}
           {type === 'company' && <LogosCard companyId={record.id} />}
           {!ventas && type === 'company' && record.props.tipo_de_relacion === 'proveedor' && <ProduccionProveedorCard companyId={record.id} />}
           {type === 'deal' && <FacturarCard record={record} />}
@@ -68,6 +67,8 @@ export default function RecordPage() {
           {type === 'order' && <RemitosCard record={record} onChange={refresh} />}
           {type === 'order' && <FilesCard recordId={record.id} />}
           {RELATED[type].map((t) => <AssocCard key={t} type={type} record={record} toType={t} items={associations?.[t] ?? []} onChange={refresh} onPeek={(pt, pid) => setPeek({ type: pt, id: pid })} />)}
+          {/* Referidos, al final de la columna (pedido de Rodrigo del 30/11/2026). */}
+          {(type === 'company' || type === 'contact' || type === 'deal') && <ReferidosCard type={type} record={record} onChange={refresh} />}
         </aside>
         {peek && <RecordPreview type={peek.type} id={peek.id} onClose={() => setPeek(null)} onChange={refresh} />}
       </div>

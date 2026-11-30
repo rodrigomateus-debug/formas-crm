@@ -20,6 +20,7 @@ import { avisarEntregasManana, revisarColgados } from './cronograma';
 import { sincronizarOrdenesCompra } from './ordenescompra';
 import { reatarPendientes } from './productos';
 import { completarTalles } from './tallesdb';
+import { completarTelefonos } from './records';
 import { refrescarFce } from './facturar';
 import { StageError } from './pipelines';
 import { leerPendientes } from './remitos';
@@ -165,6 +166,8 @@ export default {
         if (turno === 1) await safe(() => refrescarFce(env));   // la lista de empresas grandes de ARCA, una vez por día
         // Los talles de lo que todavía no se calculó o se calculó con reglas viejas (tallesdb.ts; solo la base de datos).
         await safe(() => completarTalles(env.DB));
+        // Los teléfonos de los contactos y empresas para el buscador (records.ts): los que faltan o con reglas viejas.
+        await safe(() => completarTelefonos(env.DB));
       }
     })());
   },

@@ -68,11 +68,61 @@ export function emailDomain(email: unknown): string | null {
   return m[1];
 }
 
-// Teléfonos: se guardan los últimos 10 dígitos para cruzar con WhatsApp (549…) y con cargas a mano.
+// Teléfonos: se guardan los 10 dígitos del número nacional (característica + número, sin 0 ni 15) para cruzar con
+// WhatsApp (549…) y con cargas a mano. «+54 9 11 5555-1234», «011 15 5555-1234» y «11 5555-1234» quedan «1155551234»;
+// «0351 15 555-1234», «3515551234». Un celular sin característica («15 5555-1234») queda con sus 8 dígitos. Lo que no
+// parece argentino queda como antes: los últimos 10 dígitos.
+// Las características de 3 dígitos (la de 2 es solo 11; el resto son de 4): saber dónde termina la característica
+// es lo que permite sacar el 15 que va después.
+const CARACTERISTICAS_3 = new Set(['220', '221', '223', '230', '236', '237', '249', '260', '261', '263', '264', '266', '280', '291', '294', '297',
+  '298', '299', '336', '341', '342', '343', '345', '348', '351', '353', '358', '362', '364', '370', '376', '379', '380', '381', '383', '385', '387', '388']);
 export function normPhone(v: unknown): string | null {
-  const d = String(v ?? '').replace(/\D/g, '');
+  let d = String(v ?? '').replace(/\D/g, '');
+  if (d.length < 8) return null;
+  if (d.startsWith('00')) d = d.slice(2);   // salida internacional (0054…)
+  if (d.startsWith('54') && d.length >= 12) {
+    d = d.slice(2);
+    if (d.startsWith('9') && (d.length === 11 || d.length === 13)) d = d.slice(1);   // el 9 de los celulares
+  }
+  d = d.replace(/^0+/, '');   // el 0 de la característica
+  if (d.length === 12 && /^(11|[23])/.test(d)) {
+    const largo = d.startsWith('11') ? 2 : CARACTERISTICAS_3.has(d.slice(0, 3)) ? 3 : 4;
+    if (d.slice(largo, largo + 2) === '15') d = d.slice(0, largo) + d.slice(largo + 2);
+  }
+  if (d.length === 10 && d.startsWith('15')) d = d.slice(2);   // ninguna característica empieza con 15
   if (d.length < 8) return null;
   return d.slice(-10);
+}
+
+// Todos los teléfonos del registro (teléfono, celular, WhatsApp, los de facturación y cualquier otro campo de teléfono),
+// normalizados y entre espacios (« 1155551234 3515551234 »), para que el buscador encuentre al cliente por cualquiera.
+// Si cambian las reglas se sube TELEFONOS_V y el cron los vuelve a calcular (completarTelefonos).
+export const TELEFONOS_V = 1;
+const CAMPO_TELEFONO = /phone|tel[eé]fono|celular|whatsapp|movil|móvil/i;
+export function telefonosDe(p: Props): string | null {
+  const set = new Set<string>();
+  for (const [k, v] of Object.entries(p)) {
+    if ((typeof v !== 'string' && typeof v !== 'number') || !CAMPO_TELEFONO.test(k)) continue;
+    // Un campo puede traer más de un número («11 5555-1234 / 11 4444-5678»): se separa solo si es más largo que uno.
+    const s = String(v);
+    const partes = s.replace(/\D/g, '').length > 15 ? s.split(/[/,;|]|\s+[-–]\s+|\s+y\s+|\s+o\s+/i) : [s];
+    for (const parte of partes) {
+      const n = normPhone(parte);
+      if (n) set.add(n);
+    }
+  }
+  return set.size ? ` ${[...set].join(' ')} ` : null;
+}
+
+// Lo que se busca en los teléfonos cuando en el buscador se escribe un número (6 dígitos o más). Un número completo
+// (10 dígitos normalizados) también encuentra los cargados sin característica (sus últimos 8).
+export function telefonoBuscado(q: string): { sql: string; binds: string[] } | null {
+  const digitos = q.replace(/\D/g, '');
+  if (digitos.length < 6) return null;
+  const col = "COALESCE(r.telefonos, ' ' || r.phone || ' ')";
+  const n = digitos.length >= 8 ? normPhone(digitos) ?? digitos : digitos;
+  if (n.length === 10) return { sql: `(${col} LIKE ? OR ${col} LIKE ?)`, binds: [`%${n}%`, `% ${n.slice(-8)} %`] };
+  return { sql: `${col} LIKE ?`, binds: [`%${n}%`] };
 }
 
 // Perfil de LinkedIn → "linkedin.com/in/<slug>" (sin protocolo, www, parámetros ni barra final; acentos decodificados).
@@ -258,6 +308,7 @@ interface Promoted {
   email: string | null;
   domain: string | null;
   phone: string | null;
+  telefonos: string | null;
   pipeline_id: string | null;
   stage_id: string | null;
   amount: number | null;
@@ -272,6 +323,7 @@ function promote(type: ObjectType, p: Props): Promoted {
     email: type === 'contact' ? ((p.email as string) || null) : type === 'order' ? ((p.hs_billing_address_email as string) || null) : null,
     domain: type === 'company' ? normDomain(p.domain || p.website) : type === 'contact' ? emailDomain(p.email) : null,
     phone: normPhone(p.phone || p.mobilephone || p.hs_customer_phone || p.hs_billing_address_phone),
+    telefonos: telefonosDe(p),
     pipeline_id: type === 'deal' ? ((p.pipeline as string) || null) : null,
     stage_id: type === 'deal' ? ((p.dealstage as string) || null) : null,
     amount: type === 'deal' ? num(p.amount) : type === 'order' ? num(p.hs_total_price) : null,
@@ -370,11 +422,11 @@ export async function createRecord(db: D1Database, ctx: Ctx, type: ObjectType, i
   const c = promote(type, props);
   const ts = opts.createdAt ?? now();
   const row = await db.prepare(
-    `INSERT INTO records (id, object_type, name, props, owner_id, email, domain, phone, pipeline_id, stage_id, amount, close_date,
+    `INSERT INTO records (id, object_type, name, props, owner_id, email, domain, phone, telefonos, telefonos_v, pipeline_id, stage_id, amount, close_date,
       stage_entered_at, created_at, updated_at, created_by, source, source_detail)
-     VALUES (COALESCE(?, (SELECT MAX(COALESCE(MAX(id) + 1, 0), ${NATIVE_ID_START}) FROM records)), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+     VALUES (COALESCE(?, (SELECT MAX(COALESCE(MAX(id) + 1, 0), ${NATIVE_ID_START}) FROM records)), ?, ?, ?, ?, ?, ?, ?, ?, ${TELEFONOS_V}, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      RETURNING *`,
-  ).bind(opts.id ?? null, type, c.name, JSON.stringify(props), c.owner_id, c.email, c.domain, c.phone, c.pipeline_id, c.stage_id, c.amount,
+  ).bind(opts.id ?? null, type, c.name, JSON.stringify(props), c.owner_id, c.email, c.domain, c.phone, c.telefonos, c.pipeline_id, c.stage_id, c.amount,
     c.close_date, c.stage_id ? ts : null, ts, ts, ctx.user.id, ctx.source, ctx.sourceDetail ?? null).first<RecordRow>();
   const changes = TRACK_ON_CREATE.filter((k) => props[k] != null).map((k) =>
     db.prepare('INSERT INTO changes (record_id, prop, old_value, new_value, changed_at, user_id, source, actor) VALUES (?, ?, NULL, ?, ?, ?, ?, ?)')
@@ -420,9 +472,9 @@ export async function updateRecord(db: D1Database, ctx: Ctx, type: ObjectType, i
   const ts = now();
   const stageMoved = changed.includes('dealstage');
   const stmts = [
-    db.prepare(`UPDATE records SET name = ?, props = ?, owner_id = ?, email = ?, domain = ?, phone = ?, pipeline_id = ?, stage_id = ?,
-      amount = ?, close_date = ?, stage_entered_at = CASE WHEN ? THEN ? ELSE stage_entered_at END, updated_at = ? WHERE id = ?`)
-      .bind(c.name, JSON.stringify(next), c.owner_id, c.email, c.domain, c.phone, c.pipeline_id, c.stage_id, c.amount, c.close_date,
+    db.prepare(`UPDATE records SET name = ?, props = ?, owner_id = ?, email = ?, domain = ?, phone = ?, telefonos = ?, telefonos_v = ${TELEFONOS_V},
+      pipeline_id = ?, stage_id = ?, amount = ?, close_date = ?, stage_entered_at = CASE WHEN ? THEN ? ELSE stage_entered_at END, updated_at = ? WHERE id = ?`)
+      .bind(c.name, JSON.stringify(next), c.owner_id, c.email, c.domain, c.phone, c.telefonos, c.pipeline_id, c.stage_id, c.amount, c.close_date,
         stageMoved ? 1 : 0, ts, ts, id),
     ...changed.map((k) => db.prepare('INSERT INTO changes (record_id, prop, old_value, new_value, changed_at, user_id, source, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(id, k, current[k] == null ? null : String(current[k]), next[k] == null ? null : String(next[k]), ts, quien(ctx), origen(ctx), ctx.actor?.name ?? null)),
@@ -804,10 +856,10 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
   if (!params.includeArchived) where.push('r.archived = 0');
   if (params.q?.trim()) {
     const q = params.q.trim();
-    const digits = q.replace(/\D/g, '');
     const parts = ['r.name LIKE ?', 'r.email LIKE ?', 'r.domain LIKE ?', "json_extract(r.props, '$.company') LIKE ?"];
     binds.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
-    if (digits.length >= 6) { parts.push('r.phone LIKE ?'); binds.push(`%${digits.slice(-10)}%`); }
+    const tel = telefonoBuscado(q);
+    if (tel) { parts.push(tel.sql); binds.push(...tel.binds); }
     if (/^\d+$/.test(q)) { parts.push('r.id = ?'); binds.push(Number(q)); }
     // Pedidos: también por el número de PDV («31644» o «PDV 31644»), aunque no esté en el nombre (los que vienen de
     // HubSpot se llaman como el negocio).
@@ -875,4 +927,21 @@ export async function refreshActivityDates(db: D1Database, recordIds: number[]) 
       WHERE l.record_id = ?1 AND a.archived = 0 AND ((a.type = 'task' AND a.status != 'COMPLETED') OR (a.type = 'meeting' AND a.occurred_at > ?2)))
     WHERE id = ?1`).bind(id, ts));
   for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+}
+
+// En el cron: los contactos y empresas con los teléfonos calculados con otra versión de las reglas (o nunca: los que ya
+// estaban, los que llegan de la carga de HubSpot), de a tandas. Recalcula también `phone` (el principal), que con las
+// reglas nuevas puede cambiar (los cargados con 0 y 15). Cuando no queda ninguno es una consulta que no devuelve nada.
+export async function completarTelefonos(db: D1Database, max = 1000) {
+  const { results } = await db.prepare(`SELECT id, props FROM records WHERE telefonos_v < ? AND object_type IN ('contact', 'company', 'order') LIMIT ?`)
+    .bind(TELEFONOS_V, max).all<{ id: number; props: string }>();
+  if (!results.length) return 0;
+  const stmts = results.map((r) => {
+    let p: Props = {};
+    try { p = JSON.parse(r.props) as Props; } catch { /* queda sin teléfonos */ }
+    return db.prepare('UPDATE records SET phone = ?, telefonos = ?, telefonos_v = ? WHERE id = ?')
+      .bind(normPhone(p.phone || p.mobilephone || p.hs_customer_phone || p.hs_billing_address_phone), telefonosDe(p), TELEFONOS_V, r.id);
+  });
+  for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
+  return results.length;
 }

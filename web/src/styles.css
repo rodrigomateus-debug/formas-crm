@@ -626,6 +626,8 @@ table.grid td.editable .cell-edit:hover { border-color: var(--accent-ink); }
 .assoc-item .x { margin-left: auto; visibility: hidden; }
 .assoc-item:hover .x { visibility: visible; }
 @media (hover: none) { .assoc-item .x, .card .card-check { visibility: visible; display: block; } }
+.assoc-item.con-modo { flex-wrap: wrap; }
+.assoc-modo { flex-basis: 100%; min-width: 0; }
 
 /* ---------- Línea de tiempo ---------- */
 .composer { margin-bottom: 16px; }
@@ -774,6 +776,8 @@ table.grid th .col-menu:hover { background: var(--ui-line); color: var(--accent-
 .compras { display: grid; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums; }
 .compras-row { display: flex; justify-content: space-between; gap: 12px; }
 .compras-row.bad { color: var(--bad); font-weight: 600; }
+.compras-sub { display: grid; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.grupo-nombre { border-bottom: 1px solid var(--line); }
 .panel-head .estado-cliente { margin-left: auto; }
 .facturar { display: grid; gap: 6px; font-size: 13px; }
 .fact-row.bad { color: var(--bad); font-weight: 600; }

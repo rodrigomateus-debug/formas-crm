@@ -1,21 +1,25 @@
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { updateRecord } from './records';
+import { guardarComprasGrupos } from './grupos';
 
 // Compras de cada cliente (Finnegans → empresas del CRM). El cálculo pesado (años de pedidos, dólar MEP, estado del
 // cliente) lo hace scripts/clientes.mjs en GitHub Actions cada noche; acá solo se le da la lista de empresas, el
 // histórico de facturas anterior a Finnegans y se aplican los resultados. Ver docs/CLIENTES.md.
 
-export const PROPS_COMPRAS = ['estado_cliente', 'fecha_ultima_compra', 'fecha_primera_compra', 'cantidad_de_compras', 'compra_historica_usd',
+export const PROPS_COMPRAS = ['estado_cliente', 'estado_propio', 'fecha_ultima_compra', 'fecha_primera_compra', 'cantidad_de_compras', 'compra_historica_usd',
   'compra_12m_usd', 'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
 // Datos de facturación que se completan si la empresa no los tiene (nunca se pisan).
 const COMPLETAR = ['cuit', 'codigo_de_finnegans', 'razon_social'];
 
 export async function empresasParaCruce(db: D1Database) {
-  const { results } = await db.prepare(`SELECT id, name, json_extract(props, '$.cuit') AS cuit, json_extract(props, '$.codigo_de_finnegans') AS codigo,
-      json_extract(props, '$.razon_social') AS razon_social, json_extract(props, '$.estado_cliente') AS estado
-    FROM records WHERE object_type = 'company' AND archived = 0`).all();
-  return results;
+  // cuits: los de todas sus razones sociales (una empresa puede facturar con varias); grupo: el grupo que se mide junto (grupos.ts).
+  const { results } = await db.prepare(`SELECT r.id, r.name, json_extract(r.props, '$.cuit') AS cuit, json_extract(r.props, '$.codigo_de_finnegans') AS codigo,
+      json_extract(r.props, '$.razon_social') AS razon_social, json_extract(r.props, '$.estado_cliente') AS estado,
+      (SELECT json_group_array(z.cuit) FROM razones_sociales z WHERE z.company_id = r.id) AS cuits,
+      (SELECT g.grupo_id FROM grupo_empresas g WHERE g.company_id = r.id) AS grupo
+    FROM records r WHERE r.object_type = 'company' AND r.archived = 0`).all<Record<string, unknown> & { cuits: string | null }>();
+  return results.map((r) => ({ ...r, cuits: r.cuits ? (JSON.parse(r.cuits) as string[]) : [] }));
 }
 
 export async function historico(db: D1Database) {
@@ -34,7 +38,7 @@ export async function guardarHistorico(db: D1Database, rows: Array<{ fecha: stri
 
 interface Update { id: number; props: Record<string, unknown>; completar?: Record<string, unknown> }
 
-export async function aplicarCompras(env: Env, body: { updates?: Update[]; limpiar?: number[]; resumen?: Record<string, unknown> }) {
+export async function aplicarCompras(env: Env, body: { updates?: Update[]; limpiar?: number[]; resumen?: Record<string, unknown>; grupos?: Array<{ id: number; compras: Record<string, unknown> | null }> }) {
   const db = env.DB;
   const sys = await db.prepare("SELECT * FROM users WHERE role = 'admin' AND active = 1 ORDER BY (email = ?) DESC, id LIMIT 1").bind(env.ADMIN_EMAIL ?? '').first<User>();
   const ctx: Ctx = { user: sys!, source: 'finnegans', sourceDetail: 'Compras de clientes' };
@@ -58,6 +62,8 @@ export async function aplicarCompras(env: Env, body: { updates?: Update[]; limpi
     await updateRecord(db, ctx, 'company', id, Object.fromEntries(PROPS_COMPRAS.map((k) => [k, null])), { system: true, strict: false }).catch(() => undefined);
     limpiadas++;
   }
+  // Los totales de cada grupo que se mide junto (la tarjeta Compras los muestra arriba).
+  if (body.grupos?.length) await guardarComprasGrupos(db, body.grupos);
   if (body.resumen) {
     await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('clientes_estado', ?)").bind(JSON.stringify({ ...body.resumen, at: new Date().toISOString() })).run();
   }

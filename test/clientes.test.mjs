@@ -61,6 +61,38 @@ test('cruce con las empresas: código, CUIT o nombre único; el histórico solo 
   assert.equal(updates[0].completar.codigo_de_finnegans, '77');
 });
 
+test('una empresa suma sus razones sociales; un grupo que se mide junto toma el estado de todas', () => {
+  const mep = mepPorFecha([{ fecha: '2020-01-01', venta: 1000 }]);
+  // Gulf compraba seguido y lleva meses sin comprar con su CUIT; DeltaPatagonia (otra razón social del mismo cliente) sigue comprando.
+  const seguido = ['2025-07-01', '2025-08-01', '2025-09-01', '2025-10-01', '2025-11-01', '2025-12-01', '2026-01-01', '2026-02-01', '2026-03-01', '2026-04-01', '2026-05-01', '2026-06-01'];
+  const pedidos = [...seguido.map((fecha) => ({ fecha, importe: 1_000_000, cliente: 'GULF OIL ARGENTINA S.A.', cuit: '30552871029', vendedor: 'Mili', unidad: 'Corporate' })),
+    { fecha: '2026-10-08', importe: 5_000_000, cliente: 'DELTAPATAGONIA S.A.', cuit: '30715370928', vendedor: 'Mili', unidad: 'Corporate' },
+    { fecha: '2026-09-01', importe: 2_000_000, cliente: 'OTRA RAZON S.A.', cuit: '30711111118', vendedor: 'Mili', unidad: 'Corporate' }];
+  const saldos = { porCuit: new Map([['30715370928', { saldo: 100, vencido: 10 }], ['30711111118', { saldo: 50, vencido: 0 }]]) };
+  const clientes = armarClientes({ pedidos, historico: [], mep, saldos, hoy: HOY });
+  assert.equal(clientes.find((x) => x.cuit === '30552871029').props.estado_cliente, 'En riesgo', 'Gulf sola');
+  // Una empresa con dos razones sociales: suma las dos.
+  const conRazones = cruzar([{ id: 9, name: 'Delta', cuit: '30-71537092-8', cuits: ['30715370928', '30711111118'] }], clientes, { hoy: HOY });
+  const d = conRazones.updates[0].props;
+  assert.equal(d.compra_historica_usd, 7000);
+  assert.equal(d.cantidad_de_compras, 2);
+  assert.equal(d.saldo_pendiente, 150);
+  assert.equal(d.estado_propio, d.estado_cliente, 'sin grupo, el estado propio es el mismo');
+  // Grupo «Gulf»: Gulf Oil y DeltaPatagonia, cada una con su ficha; una tercera del grupo sin compras propias.
+  const empresas = [{ id: 1, name: 'GULF OIL ARGENTINA S.A.', cuit: '30-55287102-9', grupo: 7 }, { id: 2, name: 'DeltaPatagonia', cuit: '30-71537092-8', grupo: 7 },
+    { id: 3, name: 'Sin compras', grupo: 7 }, { id: 4, name: 'Otra', cuit: '30-71111111-8' }];
+  const { updates, grupos } = cruzar(empresas, clientes, { hoy: HOY });
+  const de = (id) => updates.find((u) => u.id === id).props;
+  assert.equal(de(1).estado_propio, 'En riesgo', 'Gulf sola sigue en riesgo');
+  assert.equal(de(1).estado_cliente, de(2).estado_cliente, 'el estado del cliente es el del grupo');
+  assert.notEqual(de(1).estado_cliente, 'En riesgo', 'el grupo sigue comprando');
+  assert.equal(de(1).compra_historica_usd, 12000, 'los números de la empresa siguen siendo los suyos');
+  assert.equal(de(3).estado_cliente, de(2).estado_cliente, 'la del grupo sin compras toma el estado del grupo');
+  assert.equal(de(3).compra_historica_usd, null);
+  assert.equal(de(4).estado_cliente, de(4).estado_propio, 'la que no está en un grupo, igual que siempre');
+  assert.deepEqual(grupos.map((g) => [g.id, g.compras.compra_historica_usd, g.compras.fecha_ultima_compra]), [[7, 17000, '2026-10-08']]);
+});
+
 async function call(method, path, body, headers = {}) {
   const res = await fetch(`${CRM}${path.startsWith('/hooks') ? '' : '/api'}${path}`, { method, headers: { 'content-type': 'application/json', ...headers }, body: body && JSON.stringify(body) });
   return { status: res.status, data: await res.json().catch(() => null) };

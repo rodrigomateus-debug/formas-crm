@@ -224,18 +224,35 @@ export function armarClientes({ pedidos, historico, mep, saldos, hoy }) {
   }
   const out = [];
   for (const c of clientes.values()) {
-    const props = calcular(c.compras.filter((x) => Number.isFinite(x.usd)), hoy) ?? {};
-    if (c.saldo) { props.saldo_pendiente = Math.round(c.saldo.saldo); props.saldo_vencido = Math.round(c.saldo.vencido); }
-    else if (Object.keys(props).length) { props.saldo_pendiente = 0; props.saldo_vencido = 0; }
-    if (!Object.keys(props).length) continue;
-    // El nombre de la compra más reciente, para completar la razón social de la empresa si no la tiene.
-    out.push({ clave: c.clave, cuit: c.cuit, nombres: [...c.nombres], razon_social: c.ultimo[1] ?? [...c.nombres][0] ?? null, props });
+    const compras = c.compras.filter((x) => Number.isFinite(x.usd));
+    const props = combinar([{ compras, saldo: c.saldo }], hoy);
+    if (!props) continue;
+    // El nombre de la compra más reciente, para completar la razón social de la empresa si no la tiene. compras y saldo
+    // quedan para sumar varios clientes (las razones sociales de una empresa, las empresas de un grupo).
+    out.push({ clave: c.clave, cuit: c.cuit, nombres: [...c.nombres], razon_social: c.ultimo[1] ?? [...c.nombres][0] ?? null, props, compras, saldo: c.saldo ?? null });
   }
   return out;
 }
 
-// Cruce con las empresas del CRM: código de Finnegans, CUIT o nombre (solo si el nombre es de un único cliente).
-export function cruzar(empresas, clientes, { codigoDe = new Map(), nombreDeCodigo = new Map() } = {}) {
+// Las propiedades de compras de uno o varios clientes juntos (sus compras y sus saldos sumados), o null si no hay nada.
+export function combinar(cs, hoy) {
+  const props = calcular(cs.flatMap((c) => c.compras ?? []), hoy) ?? {};
+  const saldos = cs.map((c) => c.saldo).filter(Boolean);
+  if (saldos.length) {
+    props.saldo_pendiente = Math.round(saldos.reduce((t, x) => t + x.saldo, 0));
+    props.saldo_vencido = Math.round(saldos.reduce((t, x) => t + x.vencido, 0));
+  } else if (Object.keys(props).length) { props.saldo_pendiente = 0; props.saldo_vencido = 0; }
+  return Object.keys(props).length ? props : null;
+}
+// Lo que se limpia de una empresa que no tiene compras propias (las claves de scripts → PROPS_COMPRAS de clientes.ts).
+const SIN_COMPRAS = ['estado_cliente', 'estado_propio', 'fecha_ultima_compra', 'fecha_primera_compra', 'cantidad_de_compras', 'compra_historica_usd',
+  'compra_12m_usd', 'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
+
+// Cruce con las empresas del CRM: código de Finnegans, CUIT o nombre (solo si el nombre es de un único cliente). Una empresa
+// suma además las compras de todas sus razones sociales (e.cuits, tabla razones_sociales del CRM): su estado y sus números
+// son los de todas juntas, y quedan como «estado propio». Las empresas de un grupo que se mide junto (e.grupo, grupos.ts del
+// CRM) toman como estado del cliente el del grupo, con las compras de todas; los totales del grupo van en `grupos`.
+export function cruzar(empresas, clientes, { codigoDe = new Map(), nombreDeCodigo = new Map(), hoy = new Date().toISOString().slice(0, 10) } = {}) {
   const porCuit = new Map(clientes.filter((c) => c.cuit).map((c) => [c.cuit, c]));
   const porNombre = new Map();
   for (const c of clientes) for (const n of c.nombres) {
@@ -246,6 +263,7 @@ export function cruzar(empresas, clientes, { codigoDe = new Map(), nombreDeCodig
   const updates = [];
   const via = { codigo: 0, cuit: 0, nombre: 0 };
   const sinCruce = [];
+  const deEmpresa = new Map();   // id de la empresa → los clientes que suma
   for (const e of empresas) {
     let c = null, como = null;
     const codigo = e.codigo ? String(e.codigo).trim() : null;
@@ -259,12 +277,35 @@ export function cruzar(empresas, clientes, { codigoDe = new Map(), nombreDeCodig
       const x = n && porNombre.get(companyKey(n));
       if (x && x !== 'varios') { c = x; como = 'nombre'; break; }
     }
+    // Las otras razones sociales de la empresa.
+    const otras = (e.cuits ?? []).map((x) => porCuit.get(cuitDigits(x))).filter((x) => x && x !== c);
+    if (!c && otras.length) { c = otras.shift(); como = 'cuit'; }
     if (!c) { sinCruce.push(e); continue; }
     via[como]++;
+    const suyos = [c, ...new Set(otras)];
+    deEmpresa.set(e.id, suyos);
+    const props = { ...(suyos.length > 1 ? combinar(suyos, hoy) : c.props) };
+    props.estado_propio = props.estado_cliente ?? null;
     const codigoFin = [...codigoDe.entries()].find(([, cu]) => cu === c.cuit)?.[0];
-    updates.push({ id: e.id, props: c.props, completar: { cuit: c.cuit ? cuitFmt(c.cuit) : null, codigo_de_finnegans: codigoFin ?? null, razon_social: c.razon_social }, clave: c.clave });
+    updates.push({ id: e.id, props, completar: { cuit: c.cuit ? cuitFmt(c.cuit) : null, codigo_de_finnegans: codigoFin ?? null, razon_social: c.razon_social }, clave: c.clave, claves: suyos.map((x) => x.clave) });
   }
-  return { updates, via, sinCruce };
+  // Grupos que se miden juntos: las compras de todos los clientes de todas sus empresas.
+  const grupos = [];
+  const miembros = new Map();
+  for (const e of empresas) if (e.grupo != null) { if (!miembros.has(e.grupo)) miembros.set(e.grupo, []); miembros.get(e.grupo).push(e.id); }
+  for (const [id, ids] of miembros) {
+    const cs = [...new Set(ids.flatMap((x) => deEmpresa.get(x) ?? []))];
+    const compras = cs.length ? combinar(cs, hoy) : null;
+    grupos.push({ id: Number(id), compras });
+    if (!compras?.estado_cliente) continue;
+    for (const x of ids) {
+      const u = updates.find((y) => y.id === x);
+      if (u) u.props.estado_cliente = compras.estado_cliente;
+      // Sin compras propias: sin números propios, con el estado del grupo.
+      else updates.push({ id: x, props: { ...Object.fromEntries(SIN_COMPRAS.map((k) => [k, null])), estado_cliente: compras.estado_cliente }, completar: {}, clave: null, claves: [] });
+    }
+  }
+  return { updates, via, sinCruce, grupos };
 }
 
 // ---------- Corrida ----------
@@ -284,7 +325,7 @@ async function main() {
   const pedidos = agruparPedidos(rows);
   const clientes = armarClientes({ pedidos, historico, mep: mepPorFecha(serie), saldos, hoy });
   const nombreDeCodigo = new Map((Array.isArray(lista) ? lista : []).map((x) => [String(x.codigo), x.nombre]));
-  let { updates, via, sinCruce } = cruzar(empresas, clientes, { codigoDe: saldos.codigoDe, nombreDeCodigo });
+  let { updates, via, sinCruce, grupos } = cruzar(empresas, clientes, { codigoDe: saldos.codigoDe, nombreDeCodigo, hoy });
   // Empresas con código de Finnegans que no cruzaron: el CUIT sale de la ficha del cliente.
   const codigoDe = new Map(saldos.codigoDe);
   const faltan = sinCruce.filter((e) => e.codigo && !codigoDe.has(String(e.codigo).trim())).slice(0, 300);
@@ -293,10 +334,10 @@ async function main() {
     const cu = cuitDigits(f?.IdentificacionTributariaNumero ?? f?.identificacionTributariaNumero);
     if (cu) codigoDe.set(String(e.codigo).trim(), cu);
   }
-  if (faltan.length) ({ updates, via, sinCruce } = cruzar(empresas, clientes, { codigoDe, nombreDeCodigo }));
+  if (faltan.length) ({ updates, via, sinCruce, grupos } = cruzar(empresas, clientes, { codigoDe, nombreDeCodigo, hoy }));
   const cruzadas = new Set(updates.map((u) => u.id));
   const limpiar = empresas.filter((e) => e.estado && !cruzadas.has(e.id)).map((e) => e.id);
-  const usadas = new Set(updates.map((u) => u.clave));
+  const usadas = new Set(updates.flatMap((u) => u.claves));
   const estados = {};
   for (const u of updates) estados[u.props.estado_cliente ?? 'Sin compras'] = (estados[u.props.estado_cliente ?? 'Sin compras'] ?? 0) + 1;
   const estadosTodos = {};
@@ -304,7 +345,8 @@ async function main() {
   const resumen = {
     hoy, pedidos: pedidos.length, clientes: clientes.length, estados_clientes: estadosTodos,
     clientes_12m: clientes.filter((c) => c.props.compra_12m_usd > 0).length,
-    empresas: empresas.length, cruzadas: updates.length, via, estados, limpiadas: limpiar.length,
+    empresas: empresas.length, cruzadas: updates.length, via, estados, limpiadas: limpiar.length, grupos: grupos.length,
+    con_varias_razones: updates.filter((u) => u.claves.length > 1).length,
     clientes_sin_empresa: clientes.filter((c) => !usadas.has(c.clave)).length,
     clientes_12m_sin_empresa: clientes.filter((c) => !usadas.has(c.clave) && c.props.compra_12m_usd > 0).length,
     segundos: Math.round((Date.now() - t0) / 1000),
@@ -315,7 +357,8 @@ async function main() {
   for (let i = 0; i < Math.max(updates.length, 1); i += 100) {
     const last = i + 100 >= updates.length;
     const r = await crm('/hooks/clientes/aplicar', { method: 'POST', body: JSON.stringify({
-      updates: updates.slice(i, i + 100).map(({ clave, ...u }) => u), limpiar: last ? limpiar : [], resumen: last ? resumen : undefined,
+      updates: updates.slice(i, i + 100).map(({ clave, claves, ...u }) => u), limpiar: last ? limpiar : [], resumen: last ? resumen : undefined,
+      grupos: last ? grupos : undefined,
     }) });
     for (const k of Object.keys(aplicado)) aplicado[k] += r[k] ?? 0;
   }

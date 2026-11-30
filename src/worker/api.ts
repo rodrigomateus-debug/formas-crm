@@ -30,6 +30,7 @@ import { numeroPdv, vincularNegocio } from './vinculos';
 import { pedidosDuplicados } from './pedidosfin';
 import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
 import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from './razones';
+import { cambiarModo, grupoAEmpresa, grupoPorId, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
 import { adjunto, bandeja, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
@@ -468,6 +469,8 @@ api.post('/records/:type/:id/merge', async (c) => {
   // Dos empresas proveedoras combinadas: las opciones de ClickUp de la que se va pasan a la que queda (produccion.ts).
   if (type === 'company') await opcionesAEmpresa(c.env.DB, [Number(other_id)], row.id);
   if (type === 'company') await razonesAEmpresa(c.env.DB, [Number(other_id)], row.id);
+  // Y su lugar en un grupo de empresas (grupos.ts).
+  if (type === 'company') await grupoAEmpresa(c.env.DB, ctx, Number(other_id), row.id);
   return c.json(rowToRecord(row));
 });
 
@@ -615,6 +618,68 @@ api.delete('/associations', async (c) => {
   await dissociate(c.env.DB, ctx, Number(b.from_id), Number(b.to_id));
   await montosDesdePedidos(c.env.DB, [Number(b.from_id), Number(b.to_id)], ctx);
   return c.json({ ok: true });
+});
+
+// ---------- Grupos de empresas (grupos.ts, docs/GRUPOS.md) ----------
+// «Mismo grupo · se mide junto» o «Relacionada · se mide aparte», y el nombre principal del grupo.
+
+async function empresaVisible(c: { env: Env; get: (k: 'ctx') => Ctx }, id: number) {
+  const rec = await registroVisible(c, id);
+  if (rec.object_type !== 'company') throw new HttpError(400, 'Los grupos son de empresas.');
+  return rec;
+}
+// Cambiar cómo se relacionan dos empresas cambia el estado de las dos: lo puede hacer quien puede cambiar las dos.
+async function puedeRelacionar(c: { env: Env; get: (k: 'ctx') => Ctx }, a: number, b: number) {
+  canWrite(c.get('ctx'));
+  const [ra, rb] = [await empresaVisible(c, a), await empresaVisible(c, b)];
+  await soloLoSuyoVentas(c, ra);
+  await soloLoSuyoVentas(c, rb);
+}
+
+api.get('/grupos/empresa/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  await empresaVisible(c, id);
+  return c.json(await vistaGrupo(c.env.DB, id, await hiddenPipelines(c.env.DB, c.get('ctx')), c.get('ctx').user));
+});
+
+api.get('/grupos/empresa/:id/registros', async (c) => {
+  const id = Number(c.req.param('id'));
+  await empresaVisible(c, id);
+  const tipo = c.req.query('tipo');
+  if (tipo !== 'deal' && tipo !== 'order') throw new HttpError(400, 'El tipo es deal u order.');
+  return c.json(await registrosDelGrupo(c.env.DB, id, tipo, await hiddenPipelines(c.env.DB, c.get('ctx')), c.get('ctx').user));
+});
+
+// {con: id de la otra empresa, modo: 'junto' | 'aparte'}: las asocia (si no lo estaban) y las junta en un grupo o las separa.
+api.put('/grupos/empresa/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const b = await c.req.json<{ con?: number; modo?: Modo }>();
+  await puedeRelacionar(c, id, Number(b.con));
+  await cambiarModo(c.env.DB, c.get('ctx'), id, Number(b.con), b.modo as Modo);
+  return c.json(await vistaGrupo(c.env.DB, id, await hiddenPipelines(c.env.DB, c.get('ctx')), c.get('ctx').user));
+});
+
+// {con}: deja de estar relacionada (y sale del grupo si estaban en el mismo).
+api.delete('/grupos/empresa/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  const b = await c.req.json<{ con?: number }>();
+  await puedeRelacionar(c, id, Number(b.con));
+  await quitarRelacion(c.env.DB, c.get('ctx'), id, Number(b.con));
+  return c.json(await vistaGrupo(c.env.DB, id, await hiddenPipelines(c.env.DB, c.get('ctx')), c.get('ctx').user));
+});
+
+// {nombre}: el nombre principal del grupo. Lo cambia quien puede cambiar alguna de sus empresas.
+api.patch('/grupos/:id', async (c) => {
+  canWrite(c.get('ctx'));
+  const g = await grupoPorId(c.env.DB, Number(c.req.param('id')));
+  if (!g) throw new HttpError(404, 'No existe ese grupo.');
+  let ok = false, error: unknown = null;
+  for (const e of g.empresas) {
+    try { await soloLoSuyoVentas(c, await empresaVisible(c, e.id)); ok = true; break; } catch (err) { error = err; }
+  }
+  if (!ok) throw error ?? new HttpError(403, 'No podés cambiar este grupo.');
+  const b = await c.req.json<{ nombre?: string }>();
+  return c.json(await renombrar(c.env.DB, c.get('ctx'), g.id, String(b.nombre ?? '')));
 });
 
 // ---------- Actividades y tareas ----------

@@ -1678,7 +1678,8 @@ th:hover .fcol-btn, .fcol-btn:focus-visible, .fcol-btn[aria-expanded="true"] { o
 .cr-ir-hoy span { font-weight: 500; color: var(--ui-ink-2); }
 
 @media (max-width: 700px) { .cr-ir-hoy span { display: none; } }
-.cr-sem { flex: none; width: 110px; display: grid; grid-template-columns: 1fr auto; grid-auto-rows: auto; align-content: center; gap: 0 6px; align-items: end; text-align: left; padding: 4px 8px; border-radius: 8px;
+/* 124 px: la semana actual lleva el puntito y, si cambia de mes, «30–4/12»; con 110 las barritas se salían del recuadro. */
+.cr-sem { flex: none; width: 124px; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-auto-rows: auto; align-content: center; gap: 0 6px; align-items: end; text-align: left; padding: 4px 8px; border-radius: 8px;
   border: 1px solid transparent; background: var(--ui-surface-sunken); color: var(--ui-ink); cursor: pointer; font: inherit; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease); }
 .cr-sem:hover { border-color: var(--ui-line-strong); }
 .cr-sem.on { background: var(--accent-soft); border-color: var(--accent-ink); }
@@ -1801,7 +1802,9 @@ th:hover .fcol-btn, .fcol-btn:focus-visible, .fcol-btn[aria-expanded="true"] { o
 .cr-dia-tit b { font-size: 15px; font-weight: 600; } .cr-dia-tit span { color: var(--text-3); }
 .cr-dia.hoy .cr-dia-tit b { color: var(--accent-ink); }
 .cr-hoy { font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--on-accent); background: var(--accent); padding: 2px 7px; border-radius: var(--r-pill); }
-.cr-dia-tit .cr-hoy { margin-left: auto; }
+/* Más específico que «.cr-dia-tit span» (el gris de los textos del encabezado), que le pisaba el color: quedaba gris sobre
+   el azul (claro) o el verde (oscuro). */
+.cr-dia-tit .cr-hoy { margin-left: auto; color: var(--on-accent); }
 /* El nombre del día abre el día expandido. */
 .cr-dia-ver { display: inline-flex; align-items: baseline; gap: 8px; border: 0; background: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; border-radius: 4px; }
 .cr-dia-ver > svg { align-self: center; color: var(--text-3); opacity: .55; transition: opacity var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }

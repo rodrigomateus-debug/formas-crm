@@ -38,6 +38,9 @@ Una vendedora (perfil Comercial que no es administradora) ve:
   y la segunda **«Todos»**; después, sus vistas guardadas, que agrega con los filtros que quiera y ordena arrastrándolas
   como siempre. Vale para todo el lado comercial (Comercial y Back office). A quien ya tenía un orden guardado con «Todos»
   antes se le intercambiaron las dos (migración `0108_mios_primero.sql`); sus vistas quedaron donde estaban.
+- **Cronograma** (pedido de Rodrigo del 30/11/2026, [CRONOGRAMA.md](CRONOGRAMA.md#las-vendedoras-perfil-ventas)): lo mira.
+  Sus entregas y sus encargos (y los de las personas que ve o atiende como back office) con todo el detalle; lo de los demás
+  dice solo qué se hace, quién va y la zona. Sin la Ruta del día; no edita.
 - **Recorridos** ([RECORRIDOS.md](RECORRIDOS.md)): carga sus encargos y ve los suyos. En los próximos días ve a qué
   proveedores e impresores va el recorrido; lo de clientes que no son suyos dice solo «Un cliente» y la localidad.
 
@@ -195,7 +198,7 @@ La barra lateral va en grupos, cada uno con una línea sutil arriba (`App.tsx`):
 - arriba, sin título: Inicio, Tareas y Conversaciones;
 - **CRM**: Contactos, Empresas, Negocios y Pedidos (Producción y Logística ven solo Pedidos);
 - **Operaciones**, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas, Choferes en el perfil
-  Logística y, al final, Notas de productos. El perfil Ventas ve Recorridos y Notas de productos.
+  Logística y, al final, Notas de productos. El perfil Ventas ve Cronograma (para mirar), Recorridos y Notas de productos.
 
 Al abrir el Hub, el perfil **Producción** arranca en **Producción** y el perfil **Logística** en el **Cronograma**
 (`PANTALLA_INICIAL`); los demás, en Inicio. Es solo al abrirlo: «Inicio» sigue llevando a Inicio.

@@ -73,10 +73,11 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {!produccion && <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink>}
         <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>
         {/* Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística), y las
-            Notas de productos. Perfil Ventas: Recorridos y las Notas de productos. */}
+            Notas de productos. Perfil Ventas: Cronograma (para mirar: lo suyo con detalle, lo demás en general), Recorridos y las
+            Notas de productos. */}
         <div className="nav-group">Operaciones</div>
         {!ventas && <NavLink to="/produccion" className="nav-link"><Icon name="printer" />Producción</NavLink>}
-        {!ventas && <NavLink to="/cronograma" className="nav-link"><Icon name="calendar" />Cronograma</NavLink>}
+        <NavLink to="/cronograma" className="nav-link"><Icon name="calendar" />Cronograma</NavLink>
         {/* Recorridos: todos cargan lo que el chofer tiene que llevar o retirar (recorridos.ts). */}
         <NavLink to="/recorridos" className="nav-link"><Icon name="route" />Recorridos</NavLink>
         {!ventas && <NavLink to="/entregas" className="nav-link"><Icon name="truck" />Entregas{remitos ? <span className="count">{remitos}</span> : null}</NavLink>}
@@ -115,7 +116,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <Route path="/conversaciones" element={<ConversacionesPage />} />
           {!ventas && <Route path="/entregas" element={<RemitosPage />} />}
           {!ventas && <Route path="/produccion" element={<ProduccionPage />} />}
-          {!ventas && <Route path="/cronograma" element={<CronogramaPage />} />}
+          <Route path="/cronograma" element={<CronogramaPage />} />
           <Route path="/recorridos" element={<RecorridosPage />} />
           {analiticasDe(meta.me).length > 0 && <Route path="/analiticas" element={<AnaliticasPage />} />}
           {/* El link de antes de que existiera Analíticas. */}

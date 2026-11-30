@@ -49,6 +49,8 @@ export interface Mov {
   // Una prenda en varios talles es un producto (talles.ts): su talle, la clave del producto y el nombre sin el talle. La
   // tarjeta los muestra en un renglón, con el desglose de talles.
   talle?: string | null; grupo?: string | null; producto?: string | null;
+  // Para la vendedora, lo de un pedido que no es suyo (cronogramaVentas.ts): sin cliente, PDV ni productos, con la zona.
+  ajeno?: boolean; zona?: string | null;
 }
 export interface Nota { id: number; fecha: string; texto: string; hecho: number }
 export interface SinFecha { task_id: string; pdv_task: string; npdv: string | null; cliente: string | null; unidad: string | null; record_id: number | null; articulo: string; cantidad: number | null;
@@ -59,6 +61,8 @@ export interface Vista {
   sin_fecha: SinFecha[]; puede_editar: boolean; choferes?: string[]; expresos?: string[];
   encargos?: Encargo[];   // lo que pidió alguien al recorrido de cada día (Recorridos)
   colgados?: Mov[];       // lo que no se pudo hacer y quedó pendiente, con su motivo: la misma columna en todas las semanas
+  // Perfil Ventas (cronogramaVentas.ts): lo suyo con todo el detalle y lo de los demás en general (`ajeno`). Sin la Ruta del día.
+  solo_lo_suyo?: boolean;
 }
 // La columna de lo colgado, como destino del arrastre (no es un día).
 const COLGADOS = 'colgados';
@@ -137,10 +141,11 @@ export function tarjetas(movs: Mov[]): Tarjeta[] {
     for (const a of x.avisos) if (!t.avisos.includes(a)) t.avisos.push(a);
   }
   // Primero lo pendiente y, adentro, los eventos; lo hecho al final.
-  return [...m.values()].sort((a, b) => Number(a.hecho) - Number(b.hecho) || Number(b.evento) - Number(a.evento) || a.titulo.localeCompare(b.titulo));
+  // Para la vendedora, lo suyo antes que lo de los demás.
+  return [...m.values()].sort((a, b) => Number(a.hecho) - Number(b.hecho) || Number(!!a.movs[0].ajeno) - Number(!!b.movs[0].ajeno) || Number(b.evento) - Number(a.evento) || a.titulo.localeCompare(b.titulo));
 }
-const coincide = (m: { npdv: string | null; cliente: string | null; articulo: string; lugar?: string | null }, q: string) =>
-  !q || [m.npdv, m.cliente, m.articulo, m.lugar].some((x) => (x ?? '').toLowerCase().includes(q));
+const coincide = (m: { npdv: string | null; cliente: string | null; articulo: string; lugar?: string | null; zona?: string | null }, q: string) =>
+  !q || [m.npdv, m.cliente, m.articulo, m.lugar, m.zona].some((x) => (x ?? '').toLowerCase().includes(q));
 const coincideEnc = (e: Encargo, q: string) => !q || [e.destino, e.quien, e.notas, ...e.llevar.map(itemTexto), ...e.retirar.map(itemTexto)].some((x) => (x ?? '').toLowerCase().includes(q));
 
 export default function CronogramaPage() {
@@ -148,9 +153,13 @@ export default function CronogramaPage() {
   const toast = useToast();
   const semana = lunesDe(/^\d{4}-\d{2}-\d{2}$/.test(sp.get('semana') ?? '') ? sp.get('semana')! : hoyIso());
   // Semana, un día expandido (pedido de Rodrigo del 20/11/2026) o la ruta del día en el mapa.
-  const vista: 'semana' | 'dia' | 'ruta' = sp.get('vista') === 'ruta' ? 'ruta' : sp.get('vista') === 'dia' ? 'dia' : 'semana';
+  const vistaUrl: 'semana' | 'dia' | 'ruta' = sp.get('vista') === 'ruta' ? 'ruta' : sp.get('vista') === 'dia' ? 'dia' : 'semana';
   const [centro, setCentro] = useState(semana);   // la semana del medio de la barra
   const [datos, setDatos] = useState<Vista | null>(null);
+  // La vendedora (perfil Ventas) mira: lo suyo con detalle y lo de los demás en general, sin la Ruta del día.
+  const privado = !!datos?.solo_lo_suyo;
+  const vista = privado && vistaUrl === 'ruta' ? 'semana' : vistaUrl;
+  const [mios, setMios] = useState(false);   // «Solo lo mío» (perfil Ventas): sin lo de los demás
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
   const [unidades, setUnidades] = useState<string[]>([]);   // filtro por unidad de negocio (claves: shop, corporate, noestres)
@@ -221,10 +230,10 @@ export default function CronogramaPage() {
   const v = datos && datos.desde === semana ? datos : null;
   const q = buscar.trim().toLowerCase();
   // Lo de la semana con todos los filtros menos el del tipo (para contar cuántos hay de cada tipo) y con ese también.
-  const sinTipo = useMemo(() => (v?.movimientos ?? []).filter((m) => coincide(m, q) && deUnidad(m.unidad) && (!pendientes || !m.hecho)), [v, q, unidades, pendientes]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const sinTipo = useMemo(() => (v?.movimientos ?? []).filter((m) => coincide(m, q) && deUnidad(m.unidad) && (!pendientes || !m.hecho) && (!mios || !m.ajeno)), [v, q, unidades, pendientes, mios]);   // eslint-disable-line react-hooks/exhaustive-deps
   const movs = useMemo(() => sinTipo.filter((m) => deTipo(m.tipo)), [sinTipo, tipos]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Los encargos no son de una unidad de negocio: con ese filtro no se ven.
-  const encsSinTipo = useMemo(() => (v?.encargos ?? []).filter((e) => coincideEnc(e, q) && !unidades.length && (!pendientes || e.estado !== 'hecho')), [v, q, unidades, pendientes]);
+  const encsSinTipo = useMemo(() => (v?.encargos ?? []).filter((e) => (coincideEnc(e, q) || (!!e.zona && e.zona.toLowerCase().includes(q))) && !unidades.length && (!pendientes || e.estado !== 'hecho') && (!mios || !e.ajeno)).sort((a, b) => Number(!!a.ajeno) - Number(!!b.ajeno)), [v, q, unidades, pendientes, mios]);
   const encs = !tipos.length || tipos.includes('X') ? encsSinTipo : [];
   // Sábado y domingo se ven si tienen algo: un movimiento, un encargo, una nota o un feriado.
   const finDeSemana = [5, 6].filter((i) => { const d = sumar(semana, i); return movs.some((m) => m.fecha === d) || encs.some((e) => e.fecha === d) || !!v?.notas.some((n) => n.fecha === d); });
@@ -352,7 +361,7 @@ export default function CronogramaPage() {
     } catch (e) { toast((e as Error).message, true); void cargar(); }
   }
   // Cada tarjeta, igual en la semana y en el día expandido (`expandida`: con las fotos y todos los productos a la vista).
-  const tarjetaMov = (t: Tarjeta, expandida = false) => (
+  const tarjetaMov = (t: Tarjeta, expandida = false) => (t.movs[0]?.ajeno ? <TarjetaAjena key={t.key} t={t} /> :
     <TarjetaMov key={t.key} t={t} hoy={v?.hoy ?? ''} puede={puede} choferes={v?.choferes ?? []} expresos={v?.expresos ?? []} onChofer={(c) => asignar(t, c)}
       dir={t.parada && t.movs[0]?.parada ? dirs[`${t.fecha}|${t.movs[0].parada}`] : undefined} buscando={buscandoDirs} onDir={(k, d) => setCorrigiendo({ k, d })}
       onMarcar={() => marcar(t)} onAbrir={t.record_id ? () => abrirTarjeta(t) : undefined} feriados={v?.feriados}
@@ -362,7 +371,7 @@ export default function CronogramaPage() {
       onMover={(f) => mover(t.movs.map((m) => m.task_id), t.tipo, f, `PDV ${t.movs[0].npdv ?? ''}`, t.movs.map((m) => m.dir ?? null))}
       onArrastrar={(on) => { arrastre.current = on ? { ids: t.movs.map((m) => m.task_id), dirs: t.movs.map((m) => m.dir ?? null), tipo: t.tipo, de: t.fecha, pdv: `PDV ${t.movs[0].npdv ?? ''}` } : null; if (!on) setSobre(null); }} />
   );
-  const tarjetaEnc = (e: Encargo, expandida = false) => (
+  const tarjetaEnc = (e: Encargo, expandida = false) => (e.ajeno ? <TarjetaAjena key={`enc:${e.id}`} e={e} /> :
     <TarjetaEncargo key={e.id} e={e} hoy={v?.hoy ?? ''} puede={puede} choferes={v?.choferes ?? []} expresos={v?.expresos ?? []}
       dir={e.parada ? dirs[`${e.fecha}|${e.parada}`] : undefined} buscando={buscandoDirs} onDir={(k, d) => setCorrigiendo({ k, d })}
       onAbrir={() => setEncargo(e.id)} onChofer={(c) => choferEnc(e, c)} onMover={(f) => encargoA(e, { fecha: f })} onAnotar={() => setAnotandoEnc(e)}
@@ -384,7 +393,7 @@ export default function CronogramaPage() {
         <div className="row" role="group" aria-label="Vista">
           <button type="button" className={`btn sm${vista === 'semana' ? ' primary' : ''}`} aria-pressed={vista === 'semana'} onClick={() => ir({ vista: null })}><Icon name="calendar" size={14} />Semana</button>
           <button type="button" className={`btn sm${vista === 'dia' ? ' primary' : ''}`} aria-pressed={vista === 'dia'} onClick={() => verDia(dia)} title="Un día expandido, con todo ordenado"><Icon name="board" size={14} />Día</button>
-          <button type="button" className={`btn sm${vista === 'ruta' ? ' primary' : ''}`} aria-pressed={vista === 'ruta'} onClick={() => ir({ vista: 'ruta', dia })}><Icon name="route" size={14} />Ruta del día</button>
+          {!privado && <button type="button" className={`btn sm${vista === 'ruta' ? ' primary' : ''}`} aria-pressed={vista === 'ruta'} onClick={() => ir({ vista: 'ruta', dia })}><Icon name="route" size={14} />Ruta del día</button>}
         </div>
       </div>
 
@@ -409,8 +418,12 @@ export default function CronogramaPage() {
               opciones={(Object.keys(NOMBRE_ROL) as Rol[]).map((r) => ({ k: r, nombre: NOMBRE_ROL[r], ayuda: `Lo que le toca a ${NOMBRE_ROL[r]}`, n: porRol[r] ?? 0 }))} />
             <button type="button" className={`btn qf-btn${pendientes ? ' on' : ''}`} aria-pressed={pendientes} onClick={() => setPendientes(!pendientes)}
               title="Oculta lo que ya está hecho">Solo lo pendiente</button>
+            {privado && <button type="button" className={`btn qf-btn${mios ? ' on' : ''}`} aria-pressed={mios} onClick={() => setMios(!mios)}
+              title="Oculta lo de los demás: quedan tus pedidos y tus encargos (y los de las personas que ves o atendés)">Solo lo mío</button>}
           </div>
-          {v && !puede && <div className="aviso info small" style={{ marginBottom: 12 }}>Ves el cronograma para saber cuándo sale cada cosa. Lo editan Logística, Producción y los administradores.</div>}
+          {v && !puede && <div className="aviso info small" style={{ marginBottom: 12 }}>{privado
+            ? <>Tus entregas y tus encargos (y los de las personas que ves o atendés) van con todo el detalle; un clic abre el pedido. Lo de los demás dice solo qué se hace, quién va y la zona. Lo editan Logística, Producción y los administradores.</>
+            : 'Ves el cronograma para saber cuándo sale cada cosa. Lo editan Logística, Producción y los administradores.'}</div>}
           {!v && !error && <div className="empty plain">Cargando la semana…</div>}
           {v && vista === 'semana' && (
             <div className="cr-scroll">
@@ -431,9 +444,9 @@ export default function CronogramaPage() {
                         </div>
                         <div className="cr-dia-sub">
                           <span className={`num${r.atrasado ? ' overdue' : ''}`}>{r.texto}</span>
-                          {(delDia.some((m) => !llega(m.tipo)) || encDia.length > 0) && <button type="button" className="cr-link" onClick={() => ir({ vista: 'ruta', dia: d })}><Icon name="route" size={12} />Ruta</button>}
+                          {!privado && (delDia.some((m) => !llega(m.tipo)) || encDia.length > 0) && <button type="button" className="cr-link" onClick={() => ir({ vista: 'ruta', dia: d })}><Icon name="route" size={12} />Ruta</button>}
                         </div>
-                        <MezclaDia estados={tarjetas(delDia).map((t) => (t.hecho ? 'hecho' : despachoTarjeta(t, dirDe(t))?.estado ?? 'listo'))} />
+                        <MezclaDia estados={tarjetas(delDia.filter((m) => !m.ajeno)).map((t) => (t.hecho ? 'hecho' : despachoTarjeta(t, dirDe(t))?.estado ?? 'listo'))} />
                         <Feriado dia={d} nombre={v.feriados[d]} puede={puede} onCambio={cargar} />
                       </header>
                       <div className="cr-carriles">
@@ -520,11 +533,11 @@ export default function CronogramaPage() {
                         return n > 0 && <span className="cr-bultos solo" title={`Los bultos anotados en las tarjetas del día: ${desgloseBultos(b)}`}>{ICONO_BULTOS}{textoBultos(n)}</span>; })()}
                       <Feriado dia={dia} nombre={v.feriados[dia]} puede={puede} onCambio={cargar} />
                       <span className="cr-diax-links">
-                        {(r.movs.some((m) => !llega(m.tipo)) || r.encs.length > 0) && <button type="button" className="cr-link" onClick={() => ir({ vista: 'ruta', dia })}><Icon name="route" size={12} />Ruta del día</button>}
+                        {!privado && (r.movs.some((m) => !llega(m.tipo)) || r.encs.length > 0) && <button type="button" className="cr-link" onClick={() => ir({ vista: 'ruta', dia })}><Icon name="route" size={12} />Ruta del día</button>}
                         <button type="button" className="cr-link" onClick={() => ir({ vista: null })}><Icon name="calendar" size={12} />Volver a la semana</button>
                       </span>
                     </div>
-                    <MezclaDia estados={tarjetas(r.movs).map((t) => (t.hecho ? 'hecho' : despachoTarjeta(t, dirDe(t))?.estado ?? 'listo'))} />
+                    <MezclaDia estados={tarjetas(r.movs.filter((m) => !m.ajeno)).map((t) => (t.hecho ? 'hecho' : despachoTarjeta(t, dirDe(t))?.estado ?? 'listo'))} />
                   </header>
                   <div className="cr-diax-cuerpo">
                     {carriles.map(({ c, ts }) => (
@@ -865,6 +878,32 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
         </div>
       )}
       {!puede && t.hecho && <span className="cr-check on solo" aria-label="Hecho"><Icon name="check" size={12} /></span>}
+    </article>
+  );
+}
+
+// Para la vendedora (perfil Ventas), lo de un pedido o un encargo de otra persona (cronogramaVentas.ts): qué se hace, a
+// qué zona y quién va; sin el cliente, el PDV, los productos ni el estado del pedido. No se abre ni se arrastra.
+function TarjetaAjena({ t, e }: { t?: Tarjeta; e?: Encargo }) {
+  const m = t?.movs[0];
+  const hecho = t ? t.hecho : e?.estado === 'hecho';
+  const rol = e ? 'Encargo' : t!.tipo === 'entrega' ? 'Entrega' : `${carrilDe(t!.tipo).uno} · ${ROL[t!.tipo].nombre}`;
+  const titulo = e ? `De ${e.quien?.split(' ')[0] ?? 'otra persona'}` : t!.tipo === 'entrega' ? 'Un cliente' : lindo(m?.lugar) || `Un ${ROL[t!.tipo].nombre.toLowerCase()}`;
+  const zona = e ? e.zona : m?.zona, chofer = e ? e.chofer : t!.chofer, hora = e ? e.hora : m?.hora;
+  return (
+    <article className={`cr-tarjeta ajena${hecho ? ' hecho' : ''}`} title="Es de otra persona: se ve qué se hace, a qué zona y quién va">
+      <div className="cr-t-rol"><Icon name={e ? 'route' : ROL[t!.tipo].icono} size={11} />{rol}</div>
+      <div className="cr-t-quien"><span>{titulo}</span></div>
+      {(zona || hora || m?.expreso || t?.retira_en) && (
+        <div className="cr-t-linea">
+          {zona && <span className="cr-tag"><Icon name="pin" size={11} />{zona}</span>}
+          {m?.expreso && <span className="cr-tag exp">Expreso {lindo(m.expreso.nombre)}</span>}
+          {t?.retira_en && <span className="cr-tag">Retira en {t.retira_en}</span>}
+          {hora && <span className="cr-tag fija"><Icon name="timer" size={11} />{hora}</span>}
+        </div>
+      )}
+      {chofer && <div className="cr-t-pie"><div className="cr-t-chofer solo" title="Quién va"><Icon name="truck" size={12} />{chofer}</div></div>}
+      {hecho && <span className="cr-check on solo" aria-label="Hecho"><Icon name="check" size={12} /></span>}
     </article>
   );
 }

@@ -29,6 +29,7 @@ export interface Encargo {
   junto_a?: string | null;   // a mano (Logística): la parada con la que va ese día, o «aparte»; sin nada, lo decide el Hub
   anotaciones?: NotaLogistica[];   // las anotaciones de logística de siempre de ese destino (NotasLogistica.tsx)
   bultos?: Bultos | null;   // los bultos que anotó Logística en su tarjeta del cronograma, por medida
+  ajeno?: boolean; zona?: string | null;   // en el cronograma de la vendedora, el encargo de otra persona: sin el detalle, con la zona
 }
 interface Habitual { texto: string; dias: number[]; por_semana: number }
 export interface DestinoOpcion {

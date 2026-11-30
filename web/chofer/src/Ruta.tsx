@@ -16,7 +16,8 @@ import { telefono } from './instalar';
 const TIPO: Record<string, string> = { entrega: 'Entregar', retiro_proveedor: 'Retirar', retiro_impresor: 'Retirar', egreso: 'Dejar' };
 const MOTIVOS: Array<[string, string]> = [['nadie', 'No había nadie'], ['cerrado', 'Estaba cerrado'], ['direccion', 'No encontré la dirección'], ['rechazo', 'No lo quisieron recibir'], ['no_listo', 'No estaba listo'], ['otro', 'Otro motivo']];
 const num = new Intl.NumberFormat('es-AR');
-const item = (i: ItemChofer) => [i.cant != null ? num.format(i.cant) : '', i.que, i.pdv ? `(PDV ${i.pdv})` : ''].filter(Boolean).join(' ');
+// Con el número que da el proveedor o el impresor para retirar, que es lo que el chofer tiene que pedir.
+const item = (i: ItemChofer) => [i.cant != null ? num.format(i.cant) : '', i.que, i.muestra ? '(muestra)' : '', i.pdv ? `(PDV ${i.pdv})` : '', i.codigo ? `· pedí el N° ${i.codigo}` : ''].filter(Boolean).join(' ');
 // Las paradas a las que el chofer ya les mandó la foto del remito desde este celular hoy (aunque todavía no haya salido,
 // sin señal): así no le pide la foto de nuevo. Lo de otro celular lo dice el servidor (`fotos`).
 const CLAVE_FOTOS = 'chofer-fotos-paradas';

@@ -58,7 +58,10 @@ La planilla DESTINOS puede seguir usándose mientras tanto; cuando todos carguen
      para sumarlo ahí.
    - Si es para hoy, el aviso de que el recorrido puede haber salido (Logística se entera en la campanita).
    - Lo que dice la libreta de ese lugar (horario, contacto, observaciones) y lo último que se mandó ahí.
-3. **¿Qué hay que hacer?** Renglones de **Llevar** y de **Retirar** (cantidad, qué y PDV si es de un pedido); dónde está
+3. **¿Qué hay que hacer?** Primero **Llevar**, **Retirar** o **Las dos** (pedido de Rodrigo del 30/11/2026) y recién ahí
+   los renglones de eso: cantidad, qué, PDV (opcional, se elige de los pedidos de Finnegans buscando por número o cliente;
+   el servidor rechaza un PDV que no esté), «Es una muestra» y, al retirar, el **N° para retirar** (el pedido o código de
+   retiro del proveedor o del impresor, a mano: el chofer lo ve en su app y sale en el remito); dónde está
    lo que se lleva y a dónde va lo que se retira (Depósito Gral. Roca u Oficina Matienzo); horario; a quién preguntar;
    notas; «Tiene que ir sí o sí ese día» (la PRIORIDAD ALTA de la planilla).
 

@@ -33,7 +33,8 @@ const exigirPedir = (ctx: Ctx) => { if (!puedePedir(ctx.user)) throw new HttpErr
 
 const ESTADOS: EstadoEnc[] = ['pendiente', 'hecho', 'no_se_pudo', 'cancelado'];
 const MAX_ITEMS = 30;
-// Los renglones de «llevar» o «retirar»: cantidad (opcional), qué, y el PDV si es de un pedido.
+// Los renglones de «llevar» o «retirar»: cantidad (opcional), qué, el PDV si es de un pedido (opcional, uno de Finnegans:
+// pdvsValidos), si es una muestra y el número con que lo entrega el proveedor o el impresor (para retirar).
 export function limpiarItems(v: unknown): ItemEnc[] {
   if (!Array.isArray(v)) return [];
   return v.slice(0, MAX_ITEMS).map((x) => {
@@ -46,8 +47,23 @@ export function limpiarItems(v: unknown): ItemEnc[] {
       cant: Number.isFinite(cant) && cant > 0 ? Math.round(cant * 100) / 100 : null,
       que: String(o.que ?? '').replace(/\s+/g, ' ').trim().slice(0, 200),
       pdv: String(o.pdv ?? '').replace(/^\s*pdv\s*[-:]?\s*/i, '').replace(/\s+/g, '').slice(0, 20) || null,
+      ...(o.muestra === true ? { muestra: true } : {}),
+      ...(texto(o.codigo, 60) ? { codigo: texto(o.codigo, 60) } : {}),
     };
-  }).filter((x) => x.que || x.pdv);
+  }).filter((x) => x.que || x.pdv || x.codigo);
+}
+// El PDV de un renglón se elige de los pedidos de Finnegans (pedido de Rodrigo del 30/11/2026: «no que se escriba a
+// mano»). Solo se revisan los nuevos: los que ya tenía el encargo (los de antes, escritos a mano) quedan como estaban.
+async function pdvsValidos(db: D1Database, items: ItemEnc[], antes: ItemEnc[] = []) {
+  const ya = new Set(antes.map((i) => i.pdv).filter(Boolean));
+  const nuevos = [...new Set(items.map((i) => i.pdv).filter((p): p is string => !!p && !ya.has(p)))];
+  if (!nuevos.length) return;
+  const { results } = await db.prepare(`SELECT DISTINCT CAST(json_extract(props, '$.pdv_finnegans') AS TEXT) AS pdv FROM records
+    WHERE object_type = 'order' AND archived = 0 AND CAST(json_extract(props, '$.pdv_finnegans') AS TEXT) IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(nuevos)).all<{ pdv: string }>();
+  const hay = new Set(results.map((r) => r.pdv));
+  const falta = nuevos.filter((p) => !hay.has(p));
+  if (falta.length) throw new HttpError(400, `${falta.length === 1 ? `El PDV ${falta[0]} no está` : `Los PDV ${falta.join(', ')} no están`} en los pedidos de Finnegans: elegilo de la lista.`);
 }
 const texto = (v: unknown, max: number) => (v == null ? null : String(v).replace(/[ \t]+/g, ' ').trim().slice(0, max) || null);
 
@@ -127,6 +143,7 @@ export async function crearEncargo(env: Env, ctx: Ctx, b: EncargoInput) {
   if (b.fecha < hoyBsAs() && !organiza(ctx.user)) throw new HttpError(400, 'Ese día ya pasó.');
   const llevar = limpiarItems(b.llevar), retirar = limpiarItems(b.retirar), notas = texto(b.notas, 1000);
   if (!llevar.length && !retirar.length && !notas) throw new HttpError(400, 'Decí qué hay que llevar o retirar (o qué hay que hacer, en las notas).');
+  await pdvsValidos(db, [...llevar, ...retirar]);
   const d = await resolverDestino(env, ctx, b.destino ?? b);
   const recordId = await registroValido(db, ctx.user, b.record_id);
   const quien = await aNombreDe(db, ctx, b.en_nombre_de);
@@ -185,6 +202,7 @@ export async function editarEncargo(env: Env, ctx: Ctx, id: number, b: EncargoIn
   const llevarN = b.llevar !== undefined ? limpiarItems(b.llevar) : e.llevar, retirarN = b.retirar !== undefined ? limpiarItems(b.retirar) : e.retirar;
   const notasN = b.notas !== undefined ? texto(b.notas, 1000) : e.notas;
   if (!llevarN.length && !retirarN.length && !notasN) throw new HttpError(400, 'Tiene que quedar algo para llevar o retirar (o qué hay que hacer, en las notas).');
+  await pdvsValidos(db, [...llevarN, ...retirarN], [...e.llevar, ...e.retirar]);
   if (b.fecha !== undefined && b.fecha !== e.fecha) {
     if (!esDia(b.fecha)) throw new HttpError(400, 'La fecha tiene que ser AAAA-MM-DD.');
     if (b.fecha < hoyBsAs() && !org) throw new HttpError(400, 'Ese día ya pasó.');
@@ -894,7 +912,8 @@ export async function htmlRemito(db: D1Database, d: DatosRemito) {
   const cfg = await recorridosConfig(db);
   const numero = d.numero ? `N° ${cfg.remito_pv}-${String(d.numero).padStart(9, '0')}` : 'Sin numerar';
   const [y, m, dd] = d.fecha.split('-');
-  const filas = d.items.map((i) => `<tr><td class="c">${i.cant != null ? esc(new Intl.NumberFormat('es-AR').format(i.cant)) : ''}</td><td class="c">${esc(i.pdv ?? '')}</td><td>${esc(i.que)}</td></tr>`).join('');
+  const extras = (i: ItemEnc) => [i.muestra ? 'Muestra' : '', i.codigo ? `N° ${i.codigo}` : ''].filter(Boolean).join(' · ');
+  const filas = d.items.map((i) => `<tr><td class="c">${i.cant != null ? esc(new Intl.NumberFormat('es-AR').format(i.cant)) : ''}</td><td class="c">${esc(i.pdv ?? '')}</td><td>${esc(i.que)}${extras(i) ? ` <small>(${esc(extras(i))})</small>` : ''}</td></tr>`).join('');
   const vacias = Array.from({ length: Math.max(0, 14 - d.items.length) }, () => '<tr><td>&nbsp;</td><td></td><td></td></tr>').join('');
   return `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(d.titulo)} ${esc(numero)}</title>
 <style>
@@ -948,7 +967,7 @@ export async function htmlRemito(db: D1Database, d: DatosRemito) {
 export async function remitoHtml(db: D1Database, user: User, id: number) {
   const e = await encargoPorId(db, id);
   if (esVentas(user) && !susEncargos(user, e)) throw new HttpError(403, 'Es un encargo de otra persona.');
-  const texto = (i: ItemEnc) => [i.cant, i.que, i.pdv ? `(PDV ${i.pdv})` : ''].filter(Boolean).join(' ');
+  const texto = (i: ItemEnc) => [i.cant, i.que, i.muestra ? '(muestra)' : '', i.pdv ? `(PDV ${i.pdv})` : '', i.codigo ? `(N° ${i.codigo})` : ''].filter(Boolean).join(' ');
   return htmlRemito(db, {
     titulo: e.llevar.length ? 'Remito de traslado de mercadería' : 'Constancia de retiro de mercadería', numero: e.remito, fecha: e.fecha,
     destino: e.destino, direccion: e.direccion, contacto: e.contacto, items: e.llevar.length ? e.llevar : e.retirar,

@@ -431,7 +431,7 @@ const TOOLS: Tool[] = [
           monto: d.props.amount ?? null, cierre: d.props.closedate ?? null, ultimo_contacto: d.props.notes_last_contacted ?? null };
       }));
       const tl = await timeline(db, row.id, { limit: 25, hiddenPipelines: hidden, user: ctx.user });
-      const COMPRAS = ['estado_cliente', 'fecha_ultima_compra', 'fecha_primera_compra', 'cantidad_de_compras', 'compra_12m_usd', 'compra_historica_usd',
+      const COMPRAS = ['estado_cliente', 'grupo', 'estado_propio', 'fecha_ultima_compra', 'fecha_primera_compra', 'cantidad_de_compras', 'compra_12m_usd', 'compra_historica_usd',
         'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
       return {
         cliente: { ...slim(base, rec, ['domain', 'owner_id', 'industry', 'city', 'cuit', 'razon_social', 'tipo_de_empresa_cotizacion', 'hs_ideal_customer_profile', 'notes_last_contacted']), tipo: row.object_type },

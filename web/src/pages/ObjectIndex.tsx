@@ -740,7 +740,7 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
   // Montos abreviados en la celda; la cifra exacta, al pasar el mouse.
   const exact = prop?.type === 'currency' && record.props[col] != null && record.props[col] !== ''
     ? fmtMoneyExact(record.props[col], col.endsWith('_usd') ? 'USD' : record.props.deal_currency_code ?? record.props.hs_currency_code) : tip || undefined;
-  if (col === 'estado_cliente' && record.props[col]) return <td><EstadoCliente value={String(record.props[col])} /></td>;
+  if ((col === 'estado_cliente' || col === 'estado_propio') && record.props[col]) return <td><EstadoCliente value={String(record.props[col])} /></td>;
   if (col === 'estado_entrega' && record.props[col]) return <td title={record.props.falta_entregar ? `Falta: ${record.props.falta_entregar}` : undefined}><EstadoEntrega value={record.props[col]} /></td>;
   // Números y montos alineados a la derecha, como en la tabla del Design System.
   const numeric = !!prop && ['number', 'currency'].includes(prop.type);

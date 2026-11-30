@@ -33,6 +33,9 @@ export default function RecordPage() {
   const type = typeFromPath(objectPath);
   const navigate = useNavigate();
   const data = useAsync(() => http<Loaded>('GET', `/records/${type}/${id}`), [type, id]);
+  // Empresas: su grupo y las empresas relacionadas (grupos.ts), para la tarjeta Compras, la de Empresas del grupo y «Del grupo».
+  const grupoRes = useAsync(() => (type === 'company' ? http<VistaGrupo>('GET', `/grupos/empresa/${id}`) : Promise.resolve(null)), [type, id],
+    type === 'company' ? `/grupos/empresa/${id}` : undefined);
   const [tlKey, setTlKey] = useState(0);
   // Perfil Ventas: sin Producción (los remitos de sus pedidos sí, solo para ver y bajar).
   const ventas = esVentas(useMeta().meta.me);
@@ -41,7 +44,7 @@ export default function RecordPage() {
   if (data.error) return <div className="content"><div className="empty plain">{data.error} <Link to={`/${objectPath}`}>Volver</Link></div></div>;
   if (!data.data?.record) return <div className="content"><Cargando /></div>;
   const { record, associations } = data.data;
-  const refresh = () => { data.reload(); setTlKey((k) => k + 1); };
+  const refresh = () => { data.reload(); grupoRes.reload(); setTlKey((k) => k + 1); };
   return (
     <div className="content flush record-wrap">
       <div className="record">
@@ -56,9 +59,8 @@ export default function RecordPage() {
             : <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />}
         </section>
         <aside className="right">
-          {type === 'company' && <ComprasCard record={record} />}
+          {type === 'company' && <ComprasCard record={record} grupo={grupoRes.data?.grupo ?? null} />}
           {(type === 'contact' || type === 'company') && <ConsultasCard type={type} id={record.id} />}
-          {(type === 'company' || type === 'contact' || type === 'deal') && <ReferidosCard type={type} record={record} onChange={refresh} />}
           {type === 'company' && <LogosCard companyId={record.id} />}
           {!ventas && type === 'company' && record.props.tipo_de_relacion === 'proveedor' && <ProduccionProveedorCard companyId={record.id} />}
           {type === 'deal' && <FacturarCard record={record} />}
@@ -67,7 +69,12 @@ export default function RecordPage() {
           {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
           {type === 'order' && <RemitosCard record={record} onChange={refresh} />}
           {type === 'order' && <FilesCard recordId={record.id} />}
-          {RELATED[type].map((t) => <AssocCard key={t} type={type} record={record} toType={t} items={associations?.[t] ?? []} onChange={refresh} onPeek={(pt, pid) => setPeek({ type: pt, id: pid })} />)}
+          {RELATED[type].map((t) => (type === 'company' && t === 'company'
+            ? <GrupoCard key={t} record={record} vista={grupoRes.data ?? null} onChange={refresh} onPeek={(pt, pid) => setPeek({ type: pt, id: pid })} />
+            : <AssocCard key={t} type={type} record={record} toType={t} items={associations?.[t] ?? []} onChange={refresh} onPeek={(pt, pid) => setPeek({ type: pt, id: pid })}
+              grupo={type === 'company' && (t === 'deal' || t === 'order') ? grupoRes.data?.grupo ?? null : null} />))}
+          {/* Referidos, al final de la columna (pedido de Rodrigo del 30/11/2026). */}
+          {(type === 'company' || type === 'contact' || type === 'deal') && <ReferidosCard type={type} record={record} onChange={refresh} />}
         </aside>
         {peek && <RecordPreview type={peek.type} id={peek.id} onClose={() => setPeek(null)} onChange={refresh} />}
       </div>
@@ -1123,30 +1130,59 @@ function ProduccionProveedorCard({ companyId }: { companyId: number }) {
   );
 }
 
-function ComprasCard({ record }: { record: CrmRecord }) {
-  const p = record.props;
-  if (!p.estado_cliente && p.saldo_pendiente == null) return null;
+// Los números de compras (de una empresa o de su grupo), con las mismas claves (clientes.ts, PROPS_COMPRAS).
+function FilasCompras({ p }: { p: Record<string, unknown> }) {
   const dias = p.fecha_ultima_compra ? Math.round((Date.now() - Date.parse(`${p.fecha_ultima_compra}T12:00:00Z`)) / 86_400_000) : null;
-  const fila = (label: string, value: React.ReactNode, hint?: string) => (value == null || value === '' ? null
+  const fila = (label: string, value: React.ReactNode, hint?: string) => (value == null || value === '' || value === false ? null
     : <div className="compras-row" title={hint}><span className="muted">{label}</span><span>{value}</span></div>);
   const usd = (v: unknown) => (v == null || v === '' ? null : fmtMoney(v, 'USD'));
+  return <>
+    {fila('Última compra', !!p.fecha_ultima_compra && `${fmtDate(p.fecha_ultima_compra)}${dias != null ? ` · hace ${dias} días` : ''}`)}
+    {fila('Compra cada', p.cada_cuanto_compra != null && `${p.cada_cuanto_compra} días`, 'Mediana de los días entre una compra y la siguiente')}
+    {fila('Últimos 12 meses', usd(p.compra_12m_usd), 'Neto sin IVA, al dólar MEP del día de cada compra')}
+    {fila('Compra histórica', usd(p.compra_historica_usd), p.fecha_primera_compra ? `Desde ${fmtDate(p.fecha_primera_compra)}` : undefined)}
+    {fila('Ticket promedio', usd(p.ticket_promedio_usd))}
+    {fila('Compras', p.cantidad_de_compras as ReactNode)}
+    {fila('Saldo pendiente', p.saldo_pendiente != null && fmtMoney(p.saldo_pendiente), 'Con IVA, en cuenta corriente de Finnegans')}
+    {Number(p.saldo_vencido) > 0 && <div className="compras-row bad"><span>Vencido</span><span>{fmtMoney(p.saldo_vencido)}</span></div>}
+    {fila('Vendedora', p.vendedora_finnegans as ReactNode)}
+    {fila('Unidad', p.unidad_finnegans as ReactNode)}
+  </>;
+}
+
+// Compras de la empresa. En un grupo que se mide junto (grupos.ts): arriba el estado y los números del grupo, abajo los de
+// esta empresa sola (todas sus razones sociales).
+function ComprasCard({ record, grupo }: { record: CrmRecord; grupo: GrupoVista | null }) {
+  const p = record.props;
+  const propias = !!p.estado_propio || p.fecha_ultima_compra != null || p.saldo_pendiente != null;
+  if (!grupo && !p.estado_cliente && p.saldo_pendiente == null) return null;
+  if (!grupo) return (
+    <div className="panel">
+      <div className="panel-head"><h3>Compras</h3>{!!p.estado_cliente && <EstadoCliente value={String(p.estado_cliente)} />}</div>
+      <div className="panel-body compras"><FilasCompras p={p} /></div>
+    </div>
+  );
+  const otras = grupo.empresas.filter((e) => e.id !== record.id);
+  const estadoGrupo = (grupo.compras?.estado_cliente as string | undefined) ?? (p.estado_cliente as string | undefined);
   return (
     <div className="panel">
-      <div className="panel-head"><h3>Compras</h3>{p.estado_cliente && <EstadoCliente value={String(p.estado_cliente)} />}</div>
+      <div className="panel-head"><h3>Compras · grupo {grupo.nombre}</h3>{!!estadoGrupo && <EstadoCliente value={estadoGrupo} />}</div>
       <div className="panel-body compras">
-        {fila('Última compra', p.fecha_ultima_compra && `${fmtDate(p.fecha_ultima_compra)}${dias != null ? ` · hace ${dias} días` : ''}`)}
-        {fila('Compra cada', p.cada_cuanto_compra != null && `${p.cada_cuanto_compra} días`, 'Mediana de los días entre una compra y la siguiente')}
-        {fila('Últimos 12 meses', usd(p.compra_12m_usd), 'Neto sin IVA, al dólar MEP del día de cada compra')}
-        {fila('Compra histórica', usd(p.compra_historica_usd), p.fecha_primera_compra ? `Desde ${fmtDate(p.fecha_primera_compra)}` : undefined)}
-        {fila('Ticket promedio', usd(p.ticket_promedio_usd))}
-        {fila('Compras', p.cantidad_de_compras)}
-        {fila('Saldo pendiente', p.saldo_pendiente != null && fmtMoney(p.saldo_pendiente), 'Con IVA, en cuenta corriente de Finnegans')}
-        {Number(p.saldo_vencido) > 0 && <div className="compras-row bad"><span>Vencido</span><span>{fmtMoney(p.saldo_vencido)}</span></div>}
-        {fila('Vendedora', p.vendedora_finnegans)}
-        {fila('Unidad', p.unidad_finnegans)}
+        <div className="small muted" style={{ marginBottom: 6 }}>Se mide junto con {otras.map((e, i) => <Fragment key={e.id}>{i ? ', ' : ''}<Link to={recordUrl('company', e.id)}>{e.name}</Link></Fragment>)}.</div>
+        {grupo.compras ? <FilasCompras p={grupo.compras} /> : <div className="small muted">Los números del grupo se calculan con las compras de Finnegans de cada mañana.</div>}
+        <div className="compras-sub">
+          <div className="compras-row"><b>Esta empresa sola</b>{!!p.estado_propio && <EstadoCliente value={String(p.estado_propio)} />}</div>
+          {propias ? <FilasCompras p={p} /> : <div className="small muted">Sin compras propias en Finnegans.</div>}
+        </div>
       </div>
     </div>
   );
+}
+
+// En la vista previa: la tarjeta Compras trae sola el grupo de la empresa.
+function ComprasConGrupo({ record }: { record: CrmRecord }) {
+  const g = useAsync(() => http<VistaGrupo>('GET', `/grupos/empresa/${record.id}`), [record.id, record.updated_at], `/grupos/empresa/${record.id}`);
+  return <ComprasCard record={record} grupo={g.data?.grupo ?? null} />;
 }
 
 // Datos para facturar: lo que administración necesita (CUIT válido, razón social) y lo que conviene saber antes.
@@ -1279,8 +1315,151 @@ function FilesCard({ recordId }: { recordId: number }) {
   );
 }
 
-function AssocCard({ type, record, toType, items, onChange, onPeek }: {
+// ---------- Empresas del grupo (grupos.ts, docs/GRUPOS.md) ----------
+// Cada empresa relacionada es «Mismo grupo · se mide junto» (estado y compras juntos, cada una con su ficha) o «Relacionada ·
+// se mide aparte» (solo el vínculo). El grupo tiene un nombre principal, que se elige y es el que se muestra.
+interface GrupoVista { id: number; nombre: string; compras: Record<string, unknown> | null; compras_at: string | null; empresas: Array<{ id: number; name: string }> }
+interface VistaGrupo {
+  grupo: GrupoVista | null;
+  relacionadas: Array<{ id: number; name: string; domain: string | null; modo: 'junto' | 'aparte'; directa: boolean; estado_propio: string | null }>;
+}
+const MODOS = { junto: 'Mismo grupo · se mide junto', aparte: 'Relacionada · se mide aparte' } as const;
+
+function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vista: VistaGrupo | null; onChange: () => void; onPeek?: (t: ObjectType, id: number) => void }) {
+  const toast = useToast();
+  const [agregar, setAgregar] = useState<'' | 'junto' | 'aparte'>('');
+  const [nombre, setNombre] = useState<string | null>(null);
+  const [all, setAll] = useState(false);
+  const items = vista?.relacionadas ?? [];
+  const grupo = vista?.grupo ?? null;
+  const shown = all ? items : items.slice(0, 6);
+  const cambiar = async (con: number, modo: 'junto' | 'aparte') => {
+    try { await http('PUT', `/grupos/empresa/${record.id}`, { con, modo }); toast(modo === 'junto' ? 'Quedaron en el mismo grupo: se miden juntas' : 'Quedaron relacionadas: cada una se mide aparte'); setAgregar(''); onChange(); }
+    catch (e) { toast((e as Error).message, true); }
+  };
+  const guardarNombre = async () => {
+    if (!grupo || nombre == null) return;
+    const n = nombre.trim();
+    if (!n || n === grupo.nombre) { setNombre(null); return; }
+    try { await http('PATCH', `/grupos/${grupo.id}`, { nombre: n }); toast(`El grupo se llama «${n}»`); setNombre(null); onChange(); }
+    catch (e) { toast((e as Error).message, true); }
+  };
+  return (
+    <div className="panel assoc-card">
+      <div className="panel-head"><h3>Empresas del grupo <span className="muted small">({items.length})</span></h3>
+        <button className="btn sm" onClick={() => setAgregar(agregar ? '' : 'junto')}>+ Agregar</button></div>
+      {grupo && (
+        <div className="panel-body grupo-nombre">
+          {nombre == null ? <>
+            <div className="row" style={{ gap: 6, alignItems: 'baseline' }}>
+              <span className="muted small">Grupo</span><b className="grow ellipsis" title="Nombre principal del grupo: es el que se muestra">{grupo.nombre}</b>
+              <button className="btn ghost sm" onClick={() => setNombre(grupo.nombre)} title="Elegir el nombre principal del grupo">Cambiar nombre</button>
+            </div>
+            <div className="small muted">Se miden juntas {grupo.empresas.length} empresas: el estado del cliente es el del grupo.</div>
+          </> : (
+            <form className="stack" onSubmit={(e) => { e.preventDefault(); guardarNombre(); }} onKeyDown={alEsc(() => setNombre(null))}>
+              <label className="field">Nombre principal del grupo
+                <input className="input sm" autoFocus value={nombre} maxLength={120} onChange={(e) => setNombre(e.target.value)} /></label>
+              <div className="row wrap" style={{ gap: 4 }}>
+                {grupo.empresas.filter((e) => e.name !== nombre).map((e) => <button key={e.id} type="button" className="chip sm" onClick={() => setNombre(e.name)} title="Usar este nombre">{e.name}</button>)}
+              </div>
+              <div className="row" style={{ gap: 6 }}><button className="btn sm primary" type="submit" disabled={!nombre.trim()}>Guardar</button><button className="btn sm" type="button" onClick={() => setNombre(null)}>Cancelar</button></div>
+            </form>
+          )}
+        </div>
+      )}
+      {agregar && (
+        <div className="panel-body stack" onKeyDown={alEsc(() => setAgregar(''))}>
+          <div className="btn-group" role="group" aria-label="Cómo se relacionan">
+            {(['junto', 'aparte'] as const).map((m) => <button key={m} type="button" className={`btn sm${agregar === m ? ' primary' : ''}`} aria-pressed={agregar === m} onClick={() => setAgregar(m)}>{MODOS[m]}</button>)}
+          </div>
+          <div className="small muted">{agregar === 'junto' ? 'Cada una mantiene su ficha, pero el estado del cliente y las compras se calculan con las de todas.' : 'Quedan vinculadas y cada una se mide con sus propias compras.'}</div>
+          <RecordPicker type="company" exclude={[record.id, ...items.map((i) => i.id)]} onPick={(r) => cambiar(r.id, agregar)} />
+        </div>
+      )}
+      {shown.map((r) => (
+        <div key={r.id} className="assoc-item con-modo">
+          <Avatar name={r.name} type="company" domain={r.domain ?? undefined} />
+          <div className="grow" style={{ minWidth: 0 }}>
+            <Link to={recordUrl('company', r.id)} className="ellipsis" style={{ display: 'block' }}>{r.name}</Link>
+            <div className="small muted ellipsis">{[r.domain, !r.directa ? 'por otra empresa del grupo' : null].filter(Boolean).join(' · ')}</div>
+          </div>
+          <div className="x row">
+            {onPeek && <button className="btn ghost sm" title="Vista previa" aria-label={`Vista previa de ${r.name}`} onClick={() => onPeek('company', r.id)}>Ver</button>}
+            {r.directa && <button className="btn ghost sm" aria-label="Quitar la relación" onClick={async () => {
+              if (!confirm(`¿Quitar la relación con «${r.name}»?${r.modo === 'junto' ? ' También sale del grupo.' : ''}`)) return;
+              try { await http('DELETE', `/grupos/empresa/${record.id}`, { con: r.id }); onChange(); } catch (e) { toast((e as Error).message, true); }
+            }}>×</button>}
+          </div>
+          {/* Cómo se relaciona, a todo el ancho (al lado del nombre no entra). */}
+          <div className="assoc-modo">
+            <Select className="input sm" value={r.modo} aria-label={`Cómo se relaciona ${r.name}`} style={{ width: '100%' }}
+              onChange={(e) => cambiar(r.id, e.target.value as 'junto' | 'aparte')}>
+              <option value="junto">{MODOS.junto}</option>
+              <option value="aparte">{MODOS.aparte}</option>
+            </Select>
+          </div>
+        </div>
+      ))}
+      {!items.length && !agregar && <div className="panel-body muted small">Sin empresas relacionadas. Con «+ Agregar» elegís si se miden juntas (mismo grupo) o aparte.</div>}
+      {items.length > 6 && <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver las ${items.length}`}</button></div>}
+    </div>
+  );
+}
+
+function AssocCard({ type, record, toType, items, onChange, onPeek, grupo }: {
   type: ObjectType; record: CrmRecord; toType: ObjectType; items: Array<CrmRecord & { primary: boolean; label: string | null }>; onChange: () => void; onPeek?: (t: ObjectType, id: number) => void;
+  grupo?: GrupoVista | null;   // empresa en un grupo: negocios y pedidos de esta empresa o de todo el grupo
+}) {
+  const [delGrupo, setDelGrupo] = useState(false);
+  if (grupo && delGrupo) return <DelGrupoCard companyId={record.id} toType={toType as 'deal' | 'order'} grupo={grupo} onEsta={() => setDelGrupo(false)} onPeek={onPeek} />;
+  return <AssocCardEsta type={type} record={record} toType={toType} items={items} onChange={onChange} onPeek={onPeek}
+    pestanas={grupo ? <PestanasGrupo grupo={grupo} delGrupo={false} onCambiar={setDelGrupo} /> : null} />;
+}
+
+function PestanasGrupo({ grupo, delGrupo, onCambiar }: { grupo: GrupoVista; delGrupo: boolean; onCambiar: (v: boolean) => void }) {
+  return (
+    <div className="btn-group" role="group" aria-label="De esta empresa o de todo el grupo" style={{ margin: '0 12px 8px' }}>
+      <button type="button" className={`btn sm${!delGrupo ? ' primary' : ''}`} aria-pressed={!delGrupo} onClick={() => onCambiar(false)}>Esta empresa</button>
+      <button type="button" className={`btn sm${delGrupo ? ' primary' : ''}`} aria-pressed={delGrupo} onClick={() => onCambiar(true)} title={grupo.empresas.map((e) => e.name).join(' + ')}>Del grupo {grupo.nombre}</button>
+    </div>
+  );
+}
+
+// «Del grupo»: los negocios o pedidos de todas las empresas del grupo, con de qué empresa es cada uno (solo para ver).
+function DelGrupoCard({ companyId, toType, grupo, onEsta, onPeek }: { companyId: number; toType: 'deal' | 'order'; grupo: GrupoVista; onEsta: () => void; onPeek?: (t: ObjectType, id: number) => void }) {
+  const { meta } = useMeta();
+  const [all, setAll] = useState(false);
+  const res = useAsync(() => http<Array<CrmRecord & { empresa: { id: number; name: string } }>>('GET', `/grupos/empresa/${companyId}/registros?tipo=${toType}`), [companyId, toType]);
+  const items = res.data ?? [];
+  const shown = all ? items : items.slice(0, 5);
+  return (
+    <div className="panel assoc-card">
+      <div className="panel-head"><h3>{OBJECTS[toType].plural} <span className="muted small">({res.data ? items.length : '…'})</span></h3></div>
+      <PestanasGrupo grupo={grupo} delGrupo onCambiar={(v) => { if (!v) onEsta(); }} />
+      {shown.map((r) => (
+        <div key={r.id} className="assoc-item">
+          <Avatar name={r.name} type={toType} />
+          <div className="grow" style={{ minWidth: 0 }}>
+            <Link to={recordUrl(toType, r.id)} className="ellipsis" style={{ display: 'block' }}>{r.name}</Link>
+            <div className="small muted ellipsis">
+              {[r.empresa.id !== companyId ? r.empresa.name : 'Esta empresa',
+                toType === 'deal' ? fmtMoney(r.props.amount, r.props.deal_currency_code) : r.props.pdv_finnegans,
+                toType === 'deal' ? stageOf(meta, r.props.dealstage)?.stage.label : null].filter(Boolean).join(' · ')}
+            </div>
+          </div>
+          {onPeek && <div className="x row"><button className="btn ghost sm" title="Vista previa" aria-label={`Vista previa de ${r.name}`} onClick={() => onPeek(toType, r.id)}>Ver</button></div>}
+        </div>
+      ))}
+      {res.data && !items.length && <div className="panel-body muted small">Ninguna empresa del grupo tiene {OBJECTS[toType].plural.toLowerCase()}.</div>}
+      {items.length > 5 && <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</button></div>}
+    </div>
+  );
+}
+
+function AssocCardEsta({ type, record, toType, items, onChange, onPeek, pestanas }: {
+  type: ObjectType; record: CrmRecord; toType: ObjectType; items: Array<CrmRecord & { primary: boolean; label: string | null }>; onChange: () => void; onPeek?: (t: ObjectType, id: number) => void;
+  pestanas: ReactNode;
 }) {
   const { meta } = useMeta();
   const toast = useToast();
@@ -1299,6 +1478,7 @@ function AssocCard({ type, record, toType, items, onChange, onPeek }: {
     <div className="panel assoc-card">
       <div className="panel-head"><h3>{title} <span className="muted small">({items.length})</span></h3>
         {!lleno && <button className="btn sm" onClick={() => setMode(mode ? '' : 'pick')}>+ Agregar</button>}</div>
+      {pestanas}
       {mode === 'pick' && (
         <div className="panel-body stack" onKeyDown={alEsc(() => setMode(''))}>
           <RecordPicker type={toType} exclude={[record.id, ...items.map((i) => i.id)]} onPick={add} />
@@ -1470,7 +1650,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
           <div className="panel-head"><h3>Acerca de {type === 'deal' ? 'este negocio' : type === 'company' ? 'esta empresa' : type === 'order' ? 'este pedido' : 'este contacto'}</h3></div>
           <div className="prop-list">{keyProps.map((p) => <PropRow key={p.name} type={type} prop={p} record={record} onSave={save} onHistory={setHist} />)}</div>
         </div>
-        {type === 'company' && <ComprasCard record={record} />}
+        {type === 'company' && <ComprasConGrupo record={record} />}
         {type === 'company' && <LogosCard companyId={record.id} />}
         {!esVentas(meta.me) && type === 'company' && record.props.tipo_de_relacion === 'proveedor' && <ProduccionProveedorCard companyId={record.id} />}
         {type === 'deal' && <FacturarCard record={record} />}

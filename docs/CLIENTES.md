@@ -26,6 +26,8 @@ vencido. En la ficha y en la vista previa, la tarjeta «Compras».
 - **Saldo:** la composición de saldos de clientes de hoy (`COMPOSICIONSALDOSCLIENTES`), cuenta «Deudores en Cta. Cte.»;
   vencido es lo que pasó su fecha de vencimiento. Los recibos sin aplicar no se descuentan (igual que en el tablero).
 - **Cliente:** se agrupa por CUIT (el de los pedidos); sin CUIT, por nombre.
+- **Varias razones sociales y grupos** (30/11/2026): una empresa suma las compras de todas sus razones sociales; las de un
+  grupo que se mide junto toman el estado del grupo, con las compras de todas ([GRUPOS.md](GRUPOS.md)).
 
 ## Estado del cliente
 
@@ -41,7 +43,7 @@ Con los umbrales del tablero de márgenes, pero contados hacia atrás desde hoy 
 | Recuperado | en los últimos 12 meses volvió a comprar después de más de 12 meses sin comprar |
 | Activo | el resto de los que compraron en los últimos 12 meses |
 
-Diferencias con el tablero: no usa los grupos económicos ni las marcas manuales de `clientes_meta.csv` (cerrados,
+Diferencias con el tablero: no usa los grupos económicos del tablero (los grupos se arman en el Hub, [GRUPOS.md](GRUPOS.md)) ni las marcas manuales de `clientes_meta.csv` (cerrados,
 reasignados), y la historia arranca en 2020 (un cliente de antes que volvió figura como nuevo).
 
 ## Cruce con las empresas del CRM

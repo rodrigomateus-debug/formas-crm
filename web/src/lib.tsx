@@ -36,7 +36,8 @@ export function perfilesDe(u: Pick<User, 'profile'> & { perfiles?: string | null
 }
 export const tienePerfil = (u: Pick<User, 'profile'> & { perfiles?: string | null }, p: string) => perfilesDe(u).includes(p);
 export const nombresPerfiles = (u: Pick<User, 'profile'> & { perfiles?: string | null }) => perfilesDe(u).map((p) => PROFILE_LABEL[p] ?? p).join(' + ');
-const ladoComercial = (u: ConPerfil) => u.role !== 'admin' && perfilesDe(u).some((p) => p === 'comercial' || p === 'backoffice');
+// Del lado comercial (Comercial o Back office, no administradores): sus listas arrancan en «Míos».
+export const ladoComercial = (u: ConPerfil) => u.role !== 'admin' && perfilesDe(u).some((p) => p === 'comercial' || p === 'backoffice');
 const ladoOperaciones = (u: ConPerfil) => u.role !== 'admin' && perfilesDe(u).some((p) => p === 'produccion' || p === 'logistica');
 // Back office: las personas que atiende (las de «Qué ve» → «Lo de estas personas»): ve y edita lo de ellas, se lo asigna y
 // carga a su nombre.

@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from 'r
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, useToast, useAsync, precargar, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
+  http, qs, useMeta, esVentas, ladoComercial, useToast, useAsync, precargar, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
   type Activity, type CrmRecord, type Filter, type ObjectType, unidadesDe, unidadDeEmpresa, origenUnidad, unidadDeEquipo, type UnidadKey,
 } from '../lib';
 import { Avatar, CreateRecord, Drawer, FilterRow, Modal, PropertyInput, StageSelect, describeFilter, filterableProps, opsFor } from '../components';
@@ -54,18 +54,22 @@ const readDefault = (t: ObjectType) => { try { return localStorage.getItem(defau
 // Pestañas: «all» (Todos), «mine» (Míos) y el id de cada vista guardada, en el orden de cada uno (se arrastran).
 const FIJAS = ['all', 'mine'];
 const esFija = (k: string) => FIJAS.includes(k);
+// Sin orden propio: a los comerciales (Comercial y Back office) primero «Míos» y después «Todos» (pedido de Rodrigo del
+// 30/11/2026: «para todos los usuarios comerciales, que por defecto en negocios, pedidos, contactos y empresas venga primero
+// los míos; segunda opción todos»); a los demás, Todos y Míos. Las vistas guardadas, después, y cada uno las sigue moviendo.
+const fijasDe = (comercial: boolean) => (comercial ? ['mine', 'all'] : FIJAS);
 // El orden recién cambiado, hasta que se recargue la página (que lo vuelve a traer en /meta).
 const ordenNuevo = new Map<ObjectType, string[]>();
-function ordenPestanas(guardado: string[] | null, vistas: SavedView[] | undefined, t: ObjectType): string[] {
+function ordenPestanas(guardado: string[] | null, vistas: SavedView[] | undefined, t: ObjectType, comercial: boolean): string[] {
   const existe = (k: string) => esFija(k) || !vistas || vistas.some((v) => String(v.id) === k);
   let o = (guardado ?? []).filter((k, i, a) => existe(k) && a.indexOf(k) === i);
   if (!o.some(esFija)) {
-    // Sin orden propio (o de antes de poder moverlas): Todos y Míos primero, salvo la vista que se abría por defecto.
+    // Sin orden propio (o de antes de poder moverlas): las fijas primero, salvo la vista que se abría por defecto.
     const d = readDefault(t);
-    o = ['all', 'mine', ...o];
+    o = [...fijasDe(comercial), ...o];
     if (d && existe(d)) o = [d, ...o.filter((k) => k !== d)];
   }
-  for (const k of FIJAS) if (!o.includes(k)) o.push(k);
+  for (const k of fijasDe(comercial)) if (!o.includes(k)) o.push(k);
   for (const v of vistas ?? []) if (!o.includes(String(v.id))) o.push(String(v.id)); // las nuevas, al final
   return o;
 }
@@ -179,7 +183,11 @@ function IndexFor({ type }: { type: ObjectType }) {
   const views = { ...viewsRes, data: viewsRes.data ?? vistasAca };
   // Orden de las pestañas: el de cada usuario (viene en /meta) o, recién arrastradas, el nuevo.
   const [ordenGuardado, setOrdenGuardado] = useState<string[] | null>(() => ordenNuevo.get(type) ?? meta.orden_vistas?.[type]?.map(String) ?? null);
-  const pestanas = useMemo(() => ordenPestanas(ordenGuardado, views.data, type), [ordenGuardado, views.data, type]);
+  const comercial = ladoComercial(meta.me);
+  const pestanas = useMemo(() => ordenPestanas(ordenGuardado, views.data, type, comercial), [ordenGuardado, views.data, type, comercial]);
+  // «Todos» va sin `v` en el link solo si es la que se abre al entrar; si no (los comerciales arrancan en «Míos»), el link
+  // dice v=all, así al recargar o copiarlo sigue en Todos.
+  const vEnLink = (k: string) => k !== 'all' || pestanas[0] !== 'all';
   // Con qué se abre: la pestaña del link; si se vuelve de una ficha (o se recarga), como quedó; si no, la primera, limpia.
   const [inicio] = useState(() => {
     const ses = vuelveALaLista() ? leerSesion(type) : null;
@@ -220,10 +228,10 @@ function IndexFor({ type }: { type: ObjectType }) {
   };
   // El link dice lo que se ve (pestaña, tabla o tablero, pipeline), para copiarlo o recargar.
   useEffect(() => {
-    const falta = (type === 'deal' && params.get('pipeline') !== pipelineSel) || (inicio.v !== 'all' && params.get('v') !== inicio.v) || (!!inicio.mode && !viewParam);
+    const falta = (type === 'deal' && params.get('pipeline') !== pipelineSel) || (vEnLink(inicio.v) && params.get('v') !== inicio.v) || (!!inicio.mode && !viewParam);
     if (falta) setParams((p) => {
       if (type === 'deal') p.set('pipeline', pipelineSel);
-      if (inicio.v !== 'all') p.set('v', inicio.v);
+      if (vEnLink(inicio.v)) p.set('v', inicio.v);
       if (inicio.mode && !p.get('view')) p.set('view', inicio.mode);
       return p;
     }, { replace: true });
@@ -371,7 +379,7 @@ function IndexFor({ type }: { type: ObjectType }) {
     if (pipe) { setPipelineSelRaw(pipe); try { localStorage.setItem(PIPE_KEY, pipe); } catch { /* ignorar */ } }
     // Un solo cambio del link: la vista, su modo (tabla o tablero) y su pipeline.
     setParams((p) => {
-      key === 'all' ? p.delete('v') : p.set('v', key);
+      vEnLink(key) ? p.set('v', key) : p.delete('v');
       if (v?.config.mode) p.set('view', v.config.mode);
       if (pipe) p.set('pipeline', pipe);
       return p;

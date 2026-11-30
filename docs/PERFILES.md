@@ -34,6 +34,10 @@ Una vendedora (perfil Comercial que no es administradora) ve:
   descargar, para mandárselo al cliente si tiene una duda. Cargarlos, revisarlos, asignarlos y cerrar la entrega es de
   Logística.
 - **Inicio**: sus números; no el ranking «Ganado por vendedora» ni los números de otras.
+- **Listas** (pedido de Rodrigo del 30/11/2026): en Negocios, Pedidos, Contactos y Empresas la primera pestaña es **«Míos»**
+  y la segunda **«Todos»**; después, sus vistas guardadas, que agrega con los filtros que quiera y ordena arrastrándolas
+  como siempre. Vale para todo el lado comercial (Comercial y Back office). A quien ya tenía un orden guardado con «Todos»
+  antes se le intercambiaron las dos (migración `0108_mios_primero.sql`); sus vistas quedaron donde estaban.
 - **Recorridos** ([RECORRIDOS.md](RECORRIDOS.md)): carga sus encargos y ve los suyos. En los próximos días ve a qué
   proveedores e impresores va el recorrido; lo de clientes que no son suyos dice solo «Un cliente» y la localidad.
 

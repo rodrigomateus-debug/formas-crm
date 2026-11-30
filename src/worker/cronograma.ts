@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { hoyDePrueba } from './reloj';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Budget } from './budget';
@@ -211,7 +212,7 @@ interface Opcion { campo: string; option_id: string; nombre: string; company_id:
 
 export const sumarDias = (dia: string, n: number) => new Date(Date.parse(`${dia}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 export const diaSemana = (dia: string) => new Date(`${dia}T12:00:00Z`).getUTCDay();
-export const hoyBsAs = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+export const hoyBsAs = () => hoyDePrueba() ?? new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);   // reloj.ts
 // El nombre del artículo sin la coletilla que le pone ClickUp («Necessaire - Proveedor»).
 const nombreArticulo = (s: string) => s.replace(/\s+-\s+(proveedor|impresor|stock)\s*$/i, '').trim();
 // El talle de un artículo de Producción, la clave de su producto (del PDV) y el nombre sin el talle (talles.ts).

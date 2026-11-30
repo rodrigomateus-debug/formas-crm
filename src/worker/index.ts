@@ -21,6 +21,7 @@ import { sincronizarOrdenesCompra } from './ordenescompra';
 import { reatarPendientes } from './productos';
 import { completarTalles } from './tallesdb';
 import { completarTelefonos } from './records';
+import { conHoyDePrueba } from './reloj';
 import { refrescarFce } from './facturar';
 import { StageError } from './pipelines';
 import { leerPendientes } from './remitos';
@@ -41,7 +42,7 @@ app.onError((err, c) => {
 
 app.use('*', async (c, next) => {
   await ensureSeeded(c.env.DB);
-  await next();
+  await conHoyDePrueba(c.env, c.req.raw, next);   // solo en desarrollo (reloj.ts)
 });
 
 const authed = async (c: { env: Env; req: { raw: Request }; set: (k: 'ctx', v: Ctx) => void }, next: () => Promise<void>) => {

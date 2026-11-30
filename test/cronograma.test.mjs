@@ -10,8 +10,14 @@ const RUN = Date.now().toString(36);
 const PDV = String(60000 + Math.floor(Math.random() * 20000));
 const PDV_V = String(Number(PDV) + 1);   // un pedido viejo del mismo cliente, ya entregado en otra dirección
 const CLIENTE = `Nestle ${RUN} S.A.`;
-// El recorrido del chofer es siempre el de hoy (Buenos Aires).
-const HOY = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+// «Hoy», fijo: los pedidos de prueba tienen fechas fijas (el ingreso del proveedor el 16/11, la entrega de la caja el 24/11,
+// la bolsa vuelve del impresor el 25/11…) y lo que se espera de ellos depende de qué ya pasó. Cada pedido al CRM lleva
+// `x-hoy-prueba` y el CRM (solo en desarrollo, reloj.ts) toma ese día como hoy; así la prueba da lo mismo cualquier día.
+// El recorrido del chofer es siempre el de hoy.
+const HOY = '2026-11-19';
+const fetchReal = globalThis.fetch;
+globalThis.fetch = (url, opts = {}) => (String(url).startsWith(BASE)
+  ? fetchReal(url, { ...opts, headers: { ...(opts.headers ?? {}), 'x-hoy-prueba': HOY } }) : fetchReal(url, opts));
 let asUser = null;
 async function api(method, path, body) {
   const res = await fetch(`${BASE}/api${path}`, {
@@ -576,7 +582,7 @@ test('cronograma: la ruta del día, con las direcciones y la sugerencia si las �
   const claudeAntes = consultasClaude;
   const fd = new FormData();
   fd.append('archivo', new Blob([`\xff\xd8\xff\xe0 interno ${RUN}`], { type: 'image/jpeg' }), 'remito.jpg');
-  fd.append('parada', gorra.clave); fd.append('clave', `interno-${RUN}`); fd.append('tomada_el', new Date().toISOString());
+  fd.append('parada', gorra.clave); fd.append('clave', `interno-${RUN}`); fd.append('tomada_el', `${HOY}T15:00:00.000Z`);   // la foto se sacó «hoy»
   const subida = await fetch(`${BASE}/hooks/chofer/api/remitos`, { method: 'POST', headers: { authorization: `Bearer ${ch.token}` }, body: fd });
   assert.equal(subida.status, 201);
   const sub = await subida.json();
@@ -953,7 +959,7 @@ test('cronograma: rango horario, anotaciones de logística con autor y cantidad 
 // encargos a ese lugar, aunque el nombre esté escrito distinto.
 test('cronograma: desde un encargo se anota lo de siempre de su destino', async () => {
   asUser = null;
-  const hoy = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const hoy = HOY;
   const lugar = `Estudio Contable ${RUN}`;
   const enc = await api('POST', '/recorridos/encargos', { fecha: hoy, destino: { nombre: lugar, direccion: `Av. Santa Fe ${Math.floor(Math.random() * 3000) + 100}, CABA` }, llevar: [{ cant: 1, que: 'Carpeta' }] });
   assert.equal(enc.status, 200, JSON.stringify(enc.data));
@@ -1073,6 +1079,9 @@ test('cronograma: un colgado destrabado avisa a Logística, y una anotación «s
   const otra = async () => (await api('GET', '/cronograma?desde=2026-10-01&hasta=2027-03-31')).data;
   const caja = mov(await otra(), 'entrega', 'Caja');
   assert.ok(caja, 'la caja');
+  // La caja se entrega el 24/11. La prueba de «un pedido repartido en varias direcciones» puede haberle cambiado el día
+  // (las direcciones son de todo el pedido y mueven todos sus artículos): vuelve a su día, que es lo que se avisa abajo.
+  if (caja.fecha !== '2026-11-24') assert.equal((await api('POST', '/cronograma/mover', { ids: [caja.task_id], tipo: 'entrega', fecha: '2026-11-24' })).status, 200);
   // Una anotación que traba la entrega queda en el movimiento, con su estado (la pantalla la usa para el despacho).
   const nota = await api('POST', '/logistica/notas', { record_id: caja.record_id, tipo: 'entrega', alcance: 'puntual', texto: `Falta la OC ${RUN}`, traba: 'info' });
   assert.equal(nota.status, 201, JSON.stringify(nota.data));

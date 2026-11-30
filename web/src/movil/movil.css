@@ -124,11 +124,9 @@ body.movil .input.sm { min-height: 40px; }
 .m-asis .rc-sug-grid { grid-template-columns: 1fr; }
 .m-asis .rc-tira { margin: 0 -16px; padding: 0 16px 4px; scroll-padding-inline: 16px; scroll-snap-type: x proximity; }
 .m-asis .rc-d { width: 70px; min-height: 64px; scroll-snap-align: start; }
-.m-asis .rc-item { grid-template-columns: 76px minmax(0, 1fr) 40px; grid-template-areas: "que que que" "cant pdv x"; row-gap: 6px; padding-bottom: 10px; border-bottom: 1px dashed var(--ui-line); }
-.m-asis .rc-item > :nth-child(1) { grid-area: cant; }
-.m-asis .rc-item > :nth-child(2) { grid-area: que; }
-.m-asis .rc-item > :nth-child(3) { grid-area: pdv; max-width: 120px; }
-.m-asis .rc-item > :nth-child(4) { grid-area: x; }
+.m-asis .rc-item { grid-template-columns: 76px minmax(0, 1fr) 40px; grid-template-areas: "que que que" "cant pdv x" "mas mas mas"; row-gap: 6px; padding-bottom: 10px; border-bottom: 1px dashed var(--ui-line); }
+.m-asis .rc-items .rc-item + .rc-item { border-top: 0; }
+.m-asis .rc-tipo-op { align-items: center; text-align: center; padding: 12px 6px; } .m-asis .rc-tipo-op span { display: none; }
 .m-asis .rc-2 { grid-template-columns: 1fr; }
 
 /* Los modales del escritorio (crear un registro, abrir un encargo) ocupan toda la pantalla. */

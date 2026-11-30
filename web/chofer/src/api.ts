@@ -250,7 +250,7 @@ export type ParadaChofer = {
   /** Lo que pidió alguien para esta parada (Recorridos del Hub): qué dejar, qué retirar, a quién preguntar. */
   encargos?: EncargoChofer[];
 };
-export type ItemChofer = { cant: number | null; que: string; pdv: string | null };
+export type ItemChofer = { cant: number | null; que: string; pdv: string | null; muestra?: boolean; codigo?: string | null };
 export type EncargoChofer = {
   id: number; llevar: ItemChofer[]; retirar: ItemChofer[]; desde: string | null; hacia: string | null; horario: string | null; contacto: string | null;
   notas: string | null; urgente: boolean; quien: string | null; estado: 'pendiente' | 'hecho' | 'no_se_pudo' | 'cancelado';

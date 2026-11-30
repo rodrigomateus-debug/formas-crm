@@ -1804,7 +1804,9 @@ export async function marcarParada(env: Env, ctx: Ctx, chofer: string, b: { clav
 
 // Lo que alguien le pidió al recorrido de un día: a dónde, qué se deja y qué se retira. Acá solo lo que necesitan el
 // cronograma, la ruta del día y la app del chofer; cargarlos, editarlos y lo demás está en recorridos.ts.
-export interface ItemEnc { cant: number | null; que: string; pdv: string | null }
+// muestra: es una muestra (no mercadería de un pedido). codigo: el número con que el proveedor o el impresor entrega
+// (su pedido, su código de retiro): el chofer lo pide al retirar.
+export interface ItemEnc { cant: number | null; que: string; pdv: string | null; muestra?: boolean; codigo?: string | null }
 export type EstadoEnc = 'pendiente' | 'hecho' | 'no_se_pudo' | 'cancelado';
 export interface EncargoDia {
   id: number; fecha: string; user_id: number | null; quien: string | null; destino: string; direccion: string | null; lugar_id: number | null; company_id: number | null;

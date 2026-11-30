@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Bultos } from '../bultos';
 import { useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, Icon, fmtRelative, Cargando, initials, atiende, tienePerfil } from '../lib';
+import { http, qs, useMeta, useToast, Icon, fmtRelative, Cargando, initials, atiende, tienePerfil, useDebounced, type CrmRecord } from '../lib';
 import { InfoTip, Modal, QuienPidio, alEsc } from '../components';
 import { Select } from '../Select';
 import { SelectorFecha } from '../Fecha';
@@ -16,7 +16,9 @@ import { DestinosTab } from './RecorridosDestinos';
 // semana que viene) ya se va a ese lugar, para sumarlo ahí, y qué días se suele ir. Logística lo ve en el cronograma y lo
 // mete en el recorrido de un chofer.
 
-export interface ItemEnc { cant: number | null; que: string; pdv: string | null }
+// muestra: es una muestra. codigo: el número con que entrega el proveedor o el impresor (su pedido, su código de retiro), que
+// el chofer pide al retirar.
+export interface ItemEnc { cant: number | null; que: string; pdv: string | null; muestra?: boolean; codigo?: string | null }
 export type EstadoEnc = 'pendiente' | 'hecho' | 'no_se_pudo' | 'cancelado';
 import type { NotaLogistica } from '../NotasLogistica';
 export interface Encargo {
@@ -58,7 +60,7 @@ export function cuando(dia: string, hoy = hoyIso()) {
 export function proximoHabil(desde = hoyIso()) { let d = sumar(desde, 1); while ([0, 6].includes(D(d).getDay())) d = sumar(d, 1); return d; }
 
 const num = new Intl.NumberFormat('es-AR');
-export const itemTexto = (i: ItemEnc) => [i.cant != null ? num.format(i.cant) : '', i.que, i.pdv ? `(PDV ${i.pdv})` : ''].filter(Boolean).join(' ');
+export const itemTexto = (i: ItemEnc) => [i.cant != null ? num.format(i.cant) : '', i.que, i.muestra ? '(muestra)' : '', i.pdv ? `(PDV ${i.pdv})` : '', i.codigo ? `(N° ${i.codigo})` : ''].filter(Boolean).join(' ');
 export const ESTADO: Record<EstadoEnc, { nombre: string; clase: string }> = {
   pendiente: { nombre: 'Pendiente', clase: '' }, hecho: { nombre: 'Hecho', clase: 'ok' }, no_se_pudo: { nombre: 'No se pudo', clase: 'mal' }, cancelado: { nombre: 'Cancelado', clase: 'off' },
 };
@@ -430,6 +432,18 @@ export interface Sugerencias { frecuentes: DestinoOpcion[]; de_pedidos: DestinoO
 // En la pantalla la cantidad es el texto que se escribe («2,5»); el servidor la pasa a número.
 export type ItemForm = Omit<ItemEnc, 'cant'> & { cant: number | string | null };
 export const vacio = (): ItemForm => ({ cant: null, que: '', pdv: null });
+const conAlgo = (i: ItemForm) => !!(i.que.trim() || i.pdv || i.codigo?.trim());
+// Qué hay que hacer ahí: primero se elige llevar, retirar o las dos, y después se cargan los renglones de eso (pedido de
+// Rodrigo del 30/11/2026).
+export type TipoEnc = 'llevar' | 'retirar' | 'ambos';
+export const tipoDe = (llevar: ItemForm[], retirar: ItemForm[]): TipoEnc | null => {
+  const l = llevar.some(conAlgo), r = retirar.some(conAlgo);
+  return l && r ? 'ambos' : l ? 'llevar' : r ? 'retirar' : null;
+};
+export const llevaAlgo = (t: TipoEnc | null) => t === 'llevar' || t === 'ambos';
+export const retiraAlgo = (t: TipoEnc | null) => t === 'retirar' || t === 'ambos';
+// Los renglones que van al servidor: los de lo elegido, con algo escrito.
+export const renglones = (items: ItemForm[], va: boolean) => (va ? items.filter(conAlgo) : []);
 
 export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; inicial?: { destino?: DestinoOpcion | null; fecha?: string }; onClose: () => void; onListo: () => void }) {
   const toast = useToast();
@@ -440,6 +454,7 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
   const [fecha, setFecha] = useState(inicial?.fecha ?? proximoHabil());
   const [llevar, setLlevar] = useState<ItemForm[]>([vacio()]);
   const [retirar, setRetirar] = useState<ItemForm[]>([vacio()]);
+  const [tipo, setTipo] = useState<TipoEnc | null>(null);
   const [extra, setExtra] = useState({ desde: '', hacia: '', horario: '', contacto: '', notas: '', urgente: false, record_id: null as number | null, motivo: '' });
   // «Lo pide»: el back office carga el encargo a nombre de una persona que atiende (Logística, de cualquiera).
   const [aNombre, setANombre] = useState('');
@@ -454,7 +469,7 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
       setEnc(e); fechaElegida.current = true; setFecha(e.fecha);
       setDestino({ tipo: e.lugar_id ? 'lugar' : e.company_id ? 'empresa' : 'suelto', key: e.lugar_id ? `l:${e.lugar_id}` : e.company_id ? `c:${e.company_id}` : 'd', nombre: e.destino, direccion: e.direccion,
         detalle: null, lugar_id: e.lugar_id, company_id: e.company_id });
-      setLlevar(e.llevar.length ? e.llevar : [vacio()]); setRetirar(e.retirar.length ? e.retirar : [vacio()]);
+      setLlevar(e.llevar.length ? e.llevar : [vacio()]); setRetirar(e.retirar.length ? e.retirar : [vacio()]); setTipo(tipoDe(e.llevar, e.retirar));
       setExtra({ desde: e.desde ?? '', hacia: e.hacia ?? '', horario: e.horario ?? '', contacto: e.contacto ?? '', notas: e.notas ?? '', urgente: e.urgente, record_id: e.record_id, motivo: '' });
     }, (err) => setError((err as Error).message));
   }, [id]);
@@ -475,7 +490,7 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
     if (!destino) { setError('Elegí a dónde va.'); return; }
     setOcupado(true); setError('');
     const body = {
-      fecha, llevar: llevar.filter((i) => i.que.trim() || i.pdv), retirar: retirar.filter((i) => i.que.trim() || i.pdv), ...extra,
+      fecha, llevar: renglones(llevar, llevaAlgo(tipo)), retirar: renglones(retirar, retiraAlgo(tipo)), ...extra,
       desde: extra.desde || null, hacia: extra.hacia || null, motivo: undefined, ...(!enc && aNombre ? { en_nombre_de: Number(aNombre) } : {}),
       destino: { lugar_id: destino.lugar_id, company_id: destino.company_id, nombre: destino.nombre, direccion: destino.direccion, guardar: destino.tipo === 'suelto' && !!(destino as DestinoOpcion & { guardar?: boolean }).guardar },
     };
@@ -494,6 +509,7 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
   }
 
   const titulo = enc ? `Encargo a ${lindo(enc.destino)}` : 'Nuevo encargo';
+  const pdvsDestino = pdvsDe(destino);
   if (id && !enc) return <Modal title="Encargo" onClose={onClose}>{error ? <div className="aviso warn small">{error}</div> : <Cargando />}</Modal>;
   return (
     <Modal wide title={titulo} onClose={onClose} footer={<>
@@ -536,13 +552,14 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
         {destino && (
           <section className="rc-paso">
             <h3><span>3</span>¿Qué hay que hacer?</h3>
-            <Items titulo="Llevar" ayuda="Lo que el chofer deja ahí" items={llevar} onChange={setLlevar} editable={editable} />
-            {llevar.some((i) => i.que.trim()) && sug?.bases.length ? (
+            <ElegirTipo tipo={tipo} editable={editable} onTipo={setTipo} />
+            {llevaAlgo(tipo) && <Items titulo="Llevar" ayuda="Lo que el chofer deja ahí" items={llevar} onChange={setLlevar} editable={editable} pdvs={pdvsDestino} />}
+            {llevaAlgo(tipo) && llevar.some((i) => i.que.trim()) && sug?.bases.length ? (
               <div className="rc-base"><span className="small muted">Lo que hay que llevar está en</span>
                 {sug.bases.map((b) => <button key={b.id} type="button" disabled={!editable} className={`chip${(extra.desde || sug.bases[0].id) === b.id ? ' on' : ''}`} onClick={() => setExtra({ ...extra, desde: b.id })}>{b.nombre}</button>)}</div>
             ) : null}
-            <Items titulo="Retirar" ayuda="Lo que el chofer trae" items={retirar} onChange={setRetirar} editable={editable} />
-            {retirar.some((i) => i.que.trim()) && sug?.bases.length ? (
+            {retiraAlgo(tipo) && <Items titulo="Retirar" ayuda="Lo que el chofer trae" items={retirar} onChange={setRetirar} editable={editable} pdvs={pdvsDestino} conCodigo />}
+            {retiraAlgo(tipo) && retirar.some((i) => i.que.trim()) && sug?.bases.length ? (
               <div className="rc-base"><span className="small muted">Lo que se retira va a</span>
                 {sug.bases.map((b) => <button key={b.id} type="button" disabled={!editable} className={`chip${(extra.hacia || sug.bases[0].id) === b.id ? ' on' : ''}`} onClick={() => setExtra({ ...extra, hacia: b.id })}>{b.nombre}</button>)}</div>
             ) : null}
@@ -730,20 +747,121 @@ export function ElegirDia({ destino, fecha, editable, onFecha }: { destino: Dest
   );
 }
 
-export function Items({ titulo, ayuda, items, onChange, editable }: { titulo: string; ayuda: string; items: ItemForm[]; onChange: (x: ItemForm[]) => void; editable: boolean }) {
-  const set = (i: number, k: keyof ItemForm, v: string) => onChange(items.map((x, j) => (j === i ? { ...x, [k]: k === 'cant' ? (v.replace(/[^\d.,]/g, '') || null) : v || (k === 'pdv' ? null : '') } : x)));
+// Llevar, retirar o las dos: lo primero del paso 3. Al elegir aparecen los renglones de eso.
+export function ElegirTipo({ tipo, editable, onTipo }: { tipo: TipoEnc | null; editable: boolean; onTipo: (t: TipoEnc) => void }) {
+  const ops: Array<[TipoEnc, string, string]> = [['llevar', 'Llevar', 'El chofer deja algo ahí'], ['retirar', 'Retirar', 'El chofer trae algo de ahí'], ['ambos', 'Las dos', 'Deja algo y trae algo']];
+  return (
+    <div className="rc-tipo" role="radiogroup" aria-label="¿Llevar o retirar?">
+      {ops.map(([t, nombre, ayuda]) => (
+        <button key={t} type="button" role="radio" aria-checked={tipo === t} className={`rc-tipo-op${tipo === t ? ' on' : ''}`} disabled={!editable} onClick={() => onTipo(t)}>
+          <b>{nombre}</b><span>{ayuda}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// Los PDV que vienen con el destino (es cliente, proveedor o impresor de un pedido de quien carga): se ofrecen primero.
+export function pdvsDe(d: DestinoOpcion | null) {
+  return (porque(d?.motivo)?.pdvs ?? []).filter((p) => /^\d+$/.test(p));
+}
+
+export function Items({ titulo, ayuda, items, onChange, editable, pdvs = [], conCodigo }: {
+  titulo: string; ayuda: string; items: ItemForm[]; onChange: (x: ItemForm[]) => void; editable: boolean; pdvs?: string[]; conCodigo?: boolean;
+}) {
+  const set = (i: number, cambio: Partial<ItemForm>) => onChange(items.map((x, j) => (j === i ? { ...x, ...cambio } : x)));
+  const vacioRenglon = (x: ItemForm) => !conAlgo(x) && x.cant == null && !x.muestra;
   return (
     <div className="rc-items">
       <div className="rc-items-cab"><b>{titulo}</b><span className="muted small">{ayuda}</span></div>
       {items.map((x, i) => (
-        <div key={i} className="rc-item">
-          <input className="input sm num" inputMode="decimal" disabled={!editable} value={x.cant ?? ''} onChange={(e) => set(i, 'cant', e.target.value)} placeholder="Cant." aria-label={`${titulo}: cantidad`} />
-          <input className="input sm" disabled={!editable} value={x.que} onChange={(e) => set(i, 'que', e.target.value)} placeholder={titulo === 'Llevar' ? 'Muestras de termos, un sobre, 100 bolsas…' : 'Muestra de lona, cajas de hilos…'} aria-label={`${titulo}: qué`} maxLength={200} />
-          <input className="input sm num" disabled={!editable} value={x.pdv ?? ''} onChange={(e) => set(i, 'pdv', e.target.value)} placeholder="PDV" aria-label={`${titulo}: PDV`} maxLength={20} />
-          {editable && <button type="button" className="btn ghost icon sm" aria-label="Sacar el renglón" disabled={items.length === 1 && !x.que && !x.pdv && x.cant == null} onClick={() => onChange(items.length === 1 ? [vacio()] : items.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>}
+        <div key={i} className={`rc-item${conCodigo ? ' con-codigo' : ''}`}>
+          <input className="input sm num rc-i-cant" inputMode="decimal" disabled={!editable} value={x.cant ?? ''} onChange={(e) => set(i, { cant: e.target.value.replace(/[^\d.,]/g, '') || null })} placeholder="Cant." aria-label={`${titulo}: cantidad`} />
+          <input className="input sm rc-i-que" disabled={!editable} value={x.que} onChange={(e) => set(i, { que: e.target.value })} placeholder={titulo === 'Llevar' ? 'Muestras de termos, un sobre, 100 bolsas…' : 'Muestra de lona, cajas de hilos…'} aria-label={`${titulo}: qué`} maxLength={200} />
+          <div className="rc-i-pdv"><ElegirPdv valor={x.pdv} sugeridos={pdvs} editable={editable} etiqueta={`${titulo}: PDV`} onElegir={(pdv) => set(i, { pdv })} /></div>
+          {editable ? <button type="button" className="btn ghost icon sm rc-i-x" aria-label="Sacar el renglón" disabled={items.length === 1 && vacioRenglon(x)} onClick={() => onChange(items.length === 1 ? [vacio()] : items.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button> : <span className="rc-i-x" />}
+          <div className="rc-i-mas">
+            <label className={`rc-muestra${x.muestra ? ' on' : ''}`}><input type="checkbox" disabled={!editable} checked={!!x.muestra} onChange={(e) => set(i, { muestra: e.target.checked || undefined })} />Es una muestra</label>
+            {conCodigo && (
+              <label className="rc-codigo"><span>N° para retirar</span>
+                <input className="input sm num" disabled={!editable} value={x.codigo ?? ''} onChange={(e) => set(i, { codigo: e.target.value || null })} placeholder="Pedido o código del proveedor (opcional)" aria-label={`${titulo}: número de pedido o código de retiro`} maxLength={60} /></label>
+            )}
+          </div>
         </div>
       ))}
       {editable && <button type="button" className="cr-link" onClick={() => onChange([...items, vacio()])}><Icon name="plus" size={12} />Otro renglón</button>}
+    </div>
+  );
+}
+
+// El PDV de un renglón (opcional): se elige de los pedidos de Finnegans, buscando por número o por cliente; no se escribe
+// a mano (pedido de Rodrigo del 30/11/2026). Si se escribe el número justo y se sale del campo, queda elegido.
+const ANULADO = '3c85a297-e9ce-400b-b42e-9f16853d69d6';
+interface OpcionPdv { pdv: string; cliente: string }
+const opcionesPdv = (rs: CrmRecord[]): OpcionPdv[] => {
+  const vistos = new Set<string>();
+  return rs.filter((r) => r.props.pdv_finnegans != null && r.props.pdv_finnegans !== '' && r.props.hs_pipeline_stage !== ANULADO).map((r) => {
+    const pdv = String(r.props.pdv_finnegans);
+    return { pdv, cliente: r.name.replace(new RegExp(`^\\s*PDV\\s*-?\\s*${pdv.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*(·\\s*)?`, 'i'), '').trim() };
+  }).filter((o) => (vistos.has(o.pdv) ? false : (vistos.add(o.pdv), true)));
+};
+const buscarPdvs = (q: string) => http<{ results: CrmRecord[] }>('GET', `/records/order${qs({ q, limit: 8 })}`).then((r) => opcionesPdv(r.results));
+
+export function ElegirPdv({ valor, sugeridos = [], editable, etiqueta, onElegir }: { valor: string | null; sugeridos?: string[]; editable: boolean; etiqueta: string; onElegir: (pdv: string | null) => void }) {
+  const [q, setQ] = useState('');
+  const [abierto, setAbierto] = useState(false);
+  const [res, setRes] = useState<OpcionPdv[] | null>(null);
+  const [activo, setActivo] = useState(0);
+  const dq = useDebounced(q.trim(), 250);
+  useEffect(() => {
+    if (dq.length < 2) { setRes(null); return; }
+    let vivo = true;
+    buscarPdvs(dq).then((r) => { if (vivo) { setRes(r); setActivo(0); } }, () => { if (vivo) setRes([]); });
+    return () => { vivo = false; };
+  }, [dq]);
+  if (valor) {
+    return (
+      <span className="rc-pdv-ok" title={`PDV ${valor}`}>
+        <span className="num">PDV {valor}</span>
+        {editable && <button type="button" aria-label={`${etiqueta}: sacar`} onClick={() => onElegir(null)}><Icon name="x" size={12} /></button>}
+      </span>
+    );
+  }
+  if (!editable) return <span className="rc-pdv-sin">Sin PDV</span>;
+  const buscando = q.trim().length >= 2;
+  const lista: OpcionPdv[] = buscando ? res ?? [] : sugeridos.map((pdv) => ({ pdv, cliente: '' }));
+  const elegir = (o: OpcionPdv) => { onElegir(o.pdv); setQ(''); setRes(null); setAbierto(false); };
+  // Al salir: si escribió el número justo, queda elegido; si no, se borra (el PDV no se escribe a mano).
+  const alSalir = async () => {
+    setAbierto(false);
+    const t = q.trim().replace(/^pdv\s*-?\s*/i, '');
+    if (!t) return;
+    const exacto = (res ?? []).find((o) => o.pdv === t) ?? (/^\d+$/.test(t) ? (await buscarPdvs(t).catch(() => [])).find((o) => o.pdv === t) : undefined);
+    if (exacto) elegir(exacto); else setQ('');
+  };
+  return (
+    <div className="rc-pdv">
+      <input className="input sm" value={q} placeholder="PDV (opcional)" aria-label={etiqueta} aria-autocomplete="list" aria-expanded={abierto}
+        onChange={(e) => { setQ(e.target.value); setAbierto(true); }} onFocus={() => setAbierto(true)} onBlur={() => void alSalir()}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown') { e.preventDefault(); setActivo((a) => Math.min(a + 1, lista.length - 1)); }
+          else if (e.key === 'ArrowUp') { e.preventDefault(); setActivo((a) => Math.max(a - 1, 0)); }
+          else if (e.key === 'Enter' && abierto && lista[activo]) { e.preventDefault(); elegir(lista[activo]); }
+          else if (e.key === 'Escape' && abierto) { e.stopPropagation(); setAbierto(false); }
+        }} />
+      {abierto && (buscando || lista.length > 0) && (
+        <div className="rc-pdv-lista" role="listbox" onMouseDown={(e) => e.preventDefault()}>
+          {!buscando && <span className="rc-pdv-tit">De este destino</span>}
+          {lista.map((o, k) => (
+            <button key={o.pdv} type="button" role="option" aria-selected={k === activo} className={k === activo ? 'on' : ''} onMouseEnter={() => setActivo(k)} onClick={() => elegir(o)}>
+              <b className="num">PDV {o.pdv}</b>{o.cliente && <span>{lindo(o.cliente)}</span>}
+            </button>
+          ))}
+          {buscando && res && !res.length && <span className="rc-pdv-nada">No hay un PDV así en los pedidos de Finnegans.</span>}
+          {buscando && !res && <span className="rc-pdv-nada">Buscando…</span>}
+          {!buscando && <span className="rc-pdv-nada">Escribí el número o el cliente para buscar otro.</span>}
+        </div>
+      )}
     </div>
   );
 }

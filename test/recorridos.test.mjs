@@ -134,16 +134,24 @@ test('recorridos: destinos, encargos, cronograma, chofer, avisos, remito e histo
   const wanda = (await api('POST', '/users', { email: `wanda.rc.${RUN}@formas.ar`, name: `Wanda${RUN} Prueba`, profile: 'comercial', role: 'member' })).data;
   assert.ok(vera.id && lola.id && wanda.id);
 
+  // Un pedido de Finnegans: el PDV de un renglón se elige de esos.
+  const PDV = String(7_000_000 + N);
+  assert.equal((await api('POST', '/records/order', { props: { hs_order_name: `PDV ${PDV} · Termos ${RUN}`, pdv_finnegans: PDV } })).status, 201);
+
   // ---------- Encargos ----------
   asUser = vera.email;
   assert.equal((await api('POST', '/recorridos/encargos', { fecha: MANANA, lugar_id: imprefas.lugar_id })).status, 400, 'sin nada que llevar o retirar');
   assert.equal((await api('POST', '/recorridos/encargos', { fecha: dia(HOY, -1), lugar_id: imprefas.lugar_id, llevar: [{ que: 'x' }] })).status, 400, 'un día que ya pasó');
-  r = await api('POST', '/recorridos/encargos', { fecha: MANANA, lugar_id: imprefas.lugar_id, llevar: [{ cant: '3', que: 'Muestras de termos', pdv: 'PDV 31406' }], retirar: [{ que: 'Bolsas falladas' }],
-    contacto: 'Juan 1155556666', urgente: true, desde: 'matienzo' });
+  r = await api('POST', '/recorridos/encargos', { fecha: MANANA, lugar_id: imprefas.lugar_id, llevar: [{ que: 'Termos', pdv: '999999999' }] });
+  assert.equal(r.status, 400, 'un PDV que no está en los pedidos de Finnegans');
+  assert.match(r.data.error, /999999999/);
+  r = await api('POST', '/recorridos/encargos', { fecha: MANANA, lugar_id: imprefas.lugar_id, llevar: [{ cant: '3', que: 'Muestras de termos', pdv: `PDV ${PDV}`, muestra: true }],
+    retirar: [{ que: 'Bolsas falladas', codigo: ' OT 4521 ', muestra: false }], contacto: 'Juan 1155556666', urgente: true, desde: 'matienzo' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   const e1 = r.data;
   assert.equal(e1.destino, `IMPREFAS ${RUN}`);
-  assert.deepEqual(e1.llevar, [{ cant: 3, que: 'Muestras de termos', pdv: '31406' }]);
+  assert.deepEqual(e1.llevar, [{ cant: 3, que: 'Muestras de termos', pdv: PDV, muestra: true }], 'es muestra');
+  assert.deepEqual(e1.retirar, [{ cant: null, que: 'Bolsas falladas', pdv: null, codigo: 'OT 4521' }], 'el número para retirar');
   r = await api('POST', '/recorridos/encargos', { fecha: MANANA, lugar_id: imprefas.lugar_id, llevar: [{ cant: '2,5', que: 'Metros de lona' }, { cant: '1.500', que: 'Bolígrafos' }] });
   assert.deepEqual(r.data.llevar.map((i) => i.cant), [2.5, 1500], 'las cantidades como se escriben acá');
   assert.equal((await api('PATCH', `/recorridos/encargos/${r.data.id}`, { estado: 'cancelado' })).status, 200);

@@ -2336,11 +2336,45 @@ a.cr-tag.exp { text-decoration: none; } a.cr-tag.exp:hover { text-decoration: un
 
 .rc-items { display: flex; flex-direction: column; gap: 6px; }
 .rc-items-cab { display: flex; align-items: baseline; gap: 8px; } .rc-items-cab b { font-size: 13px; }
-.rc-item { display: grid; grid-template-columns: 70px minmax(0, 1fr) 84px 28px; gap: 6px; align-items: center; }
+.rc-item { display: grid; grid-template-columns: 70px minmax(0, 1fr) 150px 28px; grid-template-areas: "cant que pdv x" ". mas mas ."; gap: 6px; align-items: center; }
+.rc-items .rc-item + .rc-item { padding-top: 6px; border-top: 1px dashed var(--ui-line); }
+.rc-i-cant { grid-area: cant; } .rc-i-que { grid-area: que; } .rc-i-pdv { grid-area: pdv; min-width: 0; } .rc-i-x { grid-area: x; }
+.rc-i-mas { grid-area: mas; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+/* «Es una muestra»: una casilla que se ve como etiqueta cuando está marcada. */
+.rc-muestra { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border: 1px solid var(--ui-line); border-radius: var(--r-pill);
+  font-size: 12px; color: var(--ui-ink-2); cursor: pointer; user-select: none; }
+.rc-muestra input { margin: 0; accent-color: var(--accent-ink); }
+.rc-muestra.on { background: var(--accent-soft); border-color: var(--accent-ink); color: var(--accent-ink); font-weight: 600; }
+.rc-codigo { display: inline-flex; align-items: center; gap: 8px; flex: 1 1 260px; min-width: 0; font-size: 12px; color: var(--ui-ink-2); }
+.rc-codigo span { flex: none; font-weight: 600; } .rc-codigo input { flex: 1; min-width: 0; }
+/* Llevar, retirar o las dos. */
+.rc-tipo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.rc-tipo-op { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: var(--r-control);
+  background: var(--ui-surface); font: inherit; color: var(--ui-ink); text-align: left; cursor: pointer; }
+.rc-tipo-op b { font-size: 13.5px; } .rc-tipo-op span { font-size: 11.5px; color: var(--ui-ink-2); }
+.rc-tipo-op:hover:not(:disabled) { border-color: var(--ui-line-strong); }
+.rc-tipo-op.on { box-shadow: 0 0 0 2px var(--accent-ink); border-color: var(--accent-ink); background: var(--accent-soft); } .rc-tipo-op.on b { color: var(--accent-ink); }
+.rc-tipo-op:disabled { cursor: default; } .rc-tipo-op:disabled:not(.on) { opacity: .5; }
+/* El PDV de un renglón: se busca y se elige de los pedidos de Finnegans. */
+.rc-pdv { position: relative; } .rc-pdv .input { width: 100%; }
+.rc-pdv-lista { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; width: max(100%, 280px); max-height: 260px; overflow-y: auto; display: flex; flex-direction: column;
+  padding: 4px; border: 1px solid var(--ui-line-strong); border-radius: var(--r-control); background: var(--ui-surface); box-shadow: 0 8px 24px rgba(18, 20, 58, .16); }
+.rc-pdv-lista button { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border: 0; border-radius: 4px; background: none; font: inherit; font-size: 12.5px;
+  color: var(--ui-ink); text-align: left; cursor: pointer; }
+.rc-pdv-lista button b { flex: none; } .rc-pdv-lista button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-ink-2); }
+.rc-pdv-lista button.on { background: var(--accent-soft); }
+.rc-pdv-tit { padding: 4px 8px 2px; font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ui-ink-3); }
+.rc-pdv-nada { padding: 6px 8px; font-size: 12px; color: var(--ui-ink-3); }
+.rc-pdv-ok { display: inline-flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; height: 32px; padding: 0 6px 0 10px; border-radius: var(--r-control);
+  background: var(--accent-soft); color: var(--accent-ink); font-size: 12.5px; font-weight: 600; }
+.rc-pdv-ok button { border: 0; background: none; color: inherit; cursor: pointer; padding: 2px; display: inline-grid; place-items: center; border-radius: 4px; }
+.rc-pdv-ok button:hover { background: color-mix(in srgb, currentColor 12%, transparent); }
+.rc-pdv-sin { font-size: 12px; color: var(--ui-ink-3); }
 .rc-base { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: -2px; }
 .rc-urgente { gap: 6px; }
 @media (max-width: 640px) {
-  .rc-item { grid-template-columns: 56px minmax(0, 1fr) 64px 28px; }
+  .rc-item { grid-template-columns: 64px minmax(0, 1fr) 28px; grid-template-areas: "que que que" "cant pdv x" "mas mas mas"; }
+  .rc-tipo-op { align-items: center; text-align: center; } .rc-tipo-op span { display: none; }
   .rc-dias { grid-template-columns: 1fr; }
 }
 

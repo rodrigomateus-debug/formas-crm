@@ -4,7 +4,7 @@ import { http, useToast, Icon } from '../lib';
 import { useCerrarConAtras, useVolver } from './base';
 import { lindo } from '../pages/Cronograma';
 import {
-  ListaEncargos, EncargoModal, ElegirDestino, ElegirDia, DestinoElegido, Items, cuando, proximoHabil, vacio,
+  ListaEncargos, EncargoModal, ElegirDestino, ElegirDia, DestinoElegido, Items, ElegirTipo, cuando, proximoHabil, vacio, llevaAlgo, retiraAlgo, renglones, pdvsDe, type TipoEnc,
   type DestinoOpcion, type Encargo, type ItemForm, type Sugerencias,
 } from '../pages/Recorridos';
 
@@ -49,6 +49,7 @@ export function EncargoAsistente() {
   const [fecha, setFecha] = useState(proximoHabil());
   const [llevar, setLlevar] = useState<ItemForm[]>([vacio()]);
   const [retirar, setRetirar] = useState<ItemForm[]>([vacio()]);
+  const [tipo, setTipo] = useState<TipoEnc | null>(null);
   // Lo que trae el destino de la ficha (el pedido, a quién preguntar) se carga igual que al elegirlo acá.
   const [extra, setExtra] = useState({ desde: '', hacia: '', horario: '', contacto: desde?.contacto && /[a-z]/i.test(desde.contacto) ? desde.contacto : '', notas: '', urgente: false, record_id: desde?.record_id ?? null as number | null });
   const volver = useVolver();
@@ -74,7 +75,7 @@ export function EncargoAsistente() {
   };
   const salir = () => volver('/recorridos');
   const atras = () => (paso === 0 || (desde && paso === 1) ? salir() : setPaso(paso - 1));
-  const hayAlgo = [...llevar, ...retirar].some((i) => i.que.trim() || i.pdv) || !!extra.notas.trim();
+  const hayAlgo = renglones(llevar, llevaAlgo(tipo)).length + renglones(retirar, retiraAlgo(tipo)).length > 0 || !!extra.notas.trim();
 
   async function guardar() {
     if (!destino) { setPaso(0); return; }
@@ -82,7 +83,7 @@ export function EncargoAsistente() {
     setOcupado(true); setError('');
     try {
       const r = await http<Encargo>('POST', '/recorridos/encargos', {
-        fecha, llevar: llevar.filter((i) => i.que.trim() || i.pdv), retirar: retirar.filter((i) => i.que.trim() || i.pdv), ...extra,
+        fecha, llevar: renglones(llevar, llevaAlgo(tipo)), retirar: renglones(retirar, retiraAlgo(tipo)), ...extra,
         desde: extra.desde || null, hacia: extra.hacia || null,
         destino: { lugar_id: destino.lugar_id, company_id: destino.company_id, nombre: destino.nombre, direccion: destino.direccion, guardar: destino.tipo === 'suelto' && !!(destino as DestinoOpcion & { guardar?: boolean }).guardar },
       });
@@ -119,19 +120,20 @@ export function EncargoAsistente() {
           <section className="rc-paso">
             <div className="m-asis-resumen"><b>{lindo(destino.nombre)}</b><span>{cuando(fecha)}</span>
               <button type="button" className="m-link" onClick={() => setPaso(1)}>Cambiar</button></div>
-            <Items titulo="Llevar" ayuda="Lo que el chofer deja ahí" items={llevar} onChange={setLlevar} editable />
-            <Items titulo="Retirar" ayuda="Lo que el chofer trae" items={retirar} onChange={setRetirar} editable />
+            <ElegirTipo tipo={tipo} editable onTipo={setTipo} />
+            {llevaAlgo(tipo) && <Items titulo="Llevar" ayuda="Lo que el chofer deja ahí" items={llevar} onChange={setLlevar} editable pdvs={pdvsDe(destino)} />}
+            {retiraAlgo(tipo) && <Items titulo="Retirar" ayuda="Lo que el chofer trae" items={retirar} onChange={setRetirar} editable pdvs={pdvsDe(destino)} conCodigo />}
             <label className="field">Nota para Logística y el chofer<textarea className="input" rows={2} value={extra.notas} onChange={(e) => setExtra({ ...extra, notas: e.target.value })} placeholder="Para Delfina, dejar en recepción…" maxLength={1000} /></label>
             <label className="m-switch"><input type="checkbox" checked={extra.urgente} onChange={(e) => setExtra({ ...extra, urgente: e.target.checked })} /><span>Tiene que ir sí o sí ese día</span></label>
             <details className="m-mas-datos">
               <summary>Más datos (horario, a quién preguntar, de dónde sale)</summary>
               <label className="field">Horario<input className="input" value={extra.horario} onChange={(e) => setExtra({ ...extra, horario: e.target.value })} placeholder="10 a 16, después del mediodía…" maxLength={120} /></label>
               <label className="field">Preguntar por<input className="input" value={extra.contacto} onChange={(e) => setExtra({ ...extra, contacto: e.target.value })} placeholder="Nombre y teléfono" maxLength={200} /></label>
-              {bases.length > 0 && llevar.some((i) => i.que.trim()) && (
+              {bases.length > 0 && llevaAlgo(tipo) && llevar.some((i) => i.que.trim()) && (
                 <div className="rc-base"><span className="small muted">Lo que hay que llevar está en</span>
                   {bases.map((b) => <button key={b.id} type="button" className={`chip${(extra.desde || bases[0].id) === b.id ? ' on' : ''}`} onClick={() => setExtra({ ...extra, desde: b.id })}>{b.nombre}</button>)}</div>
               )}
-              {bases.length > 0 && retirar.some((i) => i.que.trim()) && (
+              {bases.length > 0 && retiraAlgo(tipo) && retirar.some((i) => i.que.trim()) && (
                 <div className="rc-base"><span className="small muted">Lo que se retira va a</span>
                   {bases.map((b) => <button key={b.id} type="button" className={`chip${(extra.hacia || bases[0].id) === b.id ? ' on' : ''}`} onClick={() => setExtra({ ...extra, hacia: b.id })}>{b.nombre}</button>)}</div>
               )}

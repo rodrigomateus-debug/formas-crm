@@ -137,14 +137,14 @@ async function resumenes(env: Env, cfg: AvisosConfig, b: Budget, now: Date, forc
 // Asignaciones pendientes: un mail por persona con todo lo que le asignaron desde la corrida anterior.
 async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
   const db = env.DB;
-  const { results } = await db.prepare(`SELECT v.id, v.user_id, v.kind, v.record_id, v.activity_id, v.created_at, u.email, u.name AS user_name, u.avisos_mail,
+  const { results } = await db.prepare(`SELECT v.id, v.user_id, v.kind, v.record_id, v.activity_id, v.document_id, v.created_at, u.email, u.name AS user_name, u.avisos_mail,
       p.name AS by_name, r.name AS rec_name, r.object_type AS rec_type, a.subject AS act_subject, a.due_at AS act_due,
       json_extract(r.props, '$.estado_entrega') AS entrega, json_extract(r.props, '$.falta_entregar') AS falta,
       CASE WHEN m.borrado_at IS NULL THEN m.body END AS msg_body, v.detalle, CASE WHEN tc.borrado_at IS NULL THEN tc.body END AS com_body
     FROM avisos v JOIN users u ON u.id = v.user_id AND u.active = 1 LEFT JOIN users p ON p.id = v.by_user
     LEFT JOIN records r ON r.id = v.record_id LEFT JOIN activities a ON a.id = v.activity_id LEFT JOIN mensajes m ON m.id = v.mensaje_id
     LEFT JOIN tarea_comentarios tc ON tc.id = v.comentario_id
-    WHERE v.sent_at IS NULL ORDER BY v.user_id, v.id LIMIT 200`).all<{ id: number; user_id: number; kind: string; record_id: number | null; activity_id: number | null;
+    WHERE v.sent_at IS NULL ORDER BY v.user_id, v.id LIMIT 200`).all<{ id: number; user_id: number; kind: string; record_id: number | null; activity_id: number | null; document_id: number | null;
       created_at: string; email: string; user_name: string; avisos_mail: number; by_name: string | null; rec_name: string | null; rec_type: string | null; act_subject: string | null; act_due: string | null;
       entrega: string | null; falta: string | null; msg_body: string | null; detalle: string | null; com_body: string | null }>();
   const porPersona = new Map<number, typeof results>();
@@ -170,7 +170,12 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
     const viejos = rows.filter((r) => Date.now() - Date.parse(r.created_at) > 3 * 86_400_000).map((r) => r.id);
     if (viejos.length === rows.length) { await marcar(ids, 'vencido'); continue; }
     const esMencion = (k: string) => k === 'mencion' || k === 'tarea_mencion';
-    const lineas: Linea[] = rows.map((r) => r.kind === 'tarea_mencion'
+    // Documentos (documentosDerivar.ts): un cliente abrió, volvió a abrir o está leyendo en serio lo que le mandaron.
+    const esDoc = (k: string) => k.startsWith('documento');
+    const lineas: Linea[] = rows.map((r) => esDoc(r.kind)
+      ? { titulo: r.rec_name || 'Documento', detalle: `${r.kind === 'documento_fuerte' ? '🔥 ' : ''}${r.detalle ?? ''}${r.act_subject ? ' · tarea de seguimiento' : ''}`,
+          url: r.activity_id ? `${APP_URL(env)}/tasks?tarea=${r.activity_id}` : `${APP_URL(env)}/documentos?doc=${r.document_id ?? ''}` }
+      : r.kind === 'tarea_mencion'
       ? { titulo: r.act_subject || 'Tarea', detalle: `${r.by_name ?? 'Alguien'}: «${recorte(textoPlano(r.com_body ?? ''))}»`, url: `${APP_URL(env)}/tasks?tarea=${r.activity_id}` }
       : r.kind === 'mencion'
       ? { titulo: r.rec_name || 'Conversación', detalle: `${r.by_name ?? 'Alguien'}: «${recorte(textoPlano(r.msg_body ?? ''))}»`, url: r.record_id && r.rec_type ? `${APP_URL(env)}/${PATHS[r.rec_type]}/${r.record_id}?conversacion=1` : APP_URL(env) }
@@ -193,12 +198,15 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
     const menciones = rows.filter((r) => esMencion(r.kind));
     const colgados = rows.filter((r) => r.kind.startsWith('colgado'));
     const manana = rows.filter((r) => r.kind === 'entrega_manana');
-    const subject = manana.length === rows.length
+    const docs = rows.filter((r) => esDoc(r.kind));
+    const subject = docs.length === rows.length
+      ? (rows.length === 1 ? (rows[0].detalle ?? 'Abrieron un documento').replace(/:.*$/, '').replace(/\.$/, '').slice(0, 120) : `${rows.length} novedades de tus documentos`)
+      : manana.length === rows.length
       ? (rows.length === 1 ? `Próxima entrega: ${rows[0].rec_name ?? 'un pedido'}` : `Próximas entregas: ${rows.length} pedidos`)
       : colgados.length === rows.length
       ? (rows.length === 1 ? (rows[0].kind === 'colgado_listo' ? `Ya se puede reprogramar: ${rows[0].rec_name ?? 'un pedido'}` : rows[0].kind === 'colgado_reaviso' ? `Sigue colgado en el cronograma: ${rows[0].rec_name ?? 'un pedido'}`
         : `Quedó pendiente en el cronograma: ${rows[0].rec_name ?? 'un pedido'}`) : `${rows.length} novedades de lo colgado en el cronograma`)
-      : colgados.length || manana.length ? `Tenés ${rows.length} novedades en Formas Hub`
+      : colgados.length || manana.length || docs.length ? `Tenés ${rows.length} novedades en Formas Hub`
       : menciones.length === rows.length
       ? (rows.length === 1 ? `${quien[0] ?? 'Alguien'} te mencionó en «${(rows[0].kind === 'tarea_mencion' ? rows[0].act_subject : rows[0].rec_name) ?? 'una conversación'}»` : `Te mencionaron ${rows.length} veces en Formas Hub`)
       : entregas.length === rows.length
@@ -207,17 +215,19 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ? `${quien[0] ?? 'Alguien'} te asignó ${rows[0].kind === 'tarea' ? 'una tarea' : `«${rows[0].rec_name ?? 'un registro'}»`}`
       : `Te asignaron ${rows.length} cosas en Formas Hub`;
     const grupos: Array<[string, Linea[]]> = [
+      ['Abrieron lo que mandaste', lineas.filter((_, i) => esDoc(rows[i].kind))],
       ['Te mencionaron', lineas.filter((_, i) => esMencion(rows[i].kind))],
       ['Se entregan el próximo día hábil', lineas.filter((_, i) => rows[i].kind === 'entrega_manana')],
       ['Pedidos con faltantes de entrega (según los remitos)', lineas.filter((_, i) => rows[i].kind === 'entrega')],
       ['Quedó pendiente en el cronograma (no se pudo hacer)', lineas.filter((_, i) => rows[i].kind === 'colgado')],
       ['Ya se puede reprogramar (se destrabó lo que lo colgó)', lineas.filter((_, i) => rows[i].kind === 'colgado_listo')],
       ['Sigue colgado hace más de una semana', lineas.filter((_, i) => rows[i].kind === 'colgado_reaviso')],
-      ['Asignado a vos', lineas.filter((_, i) => rows[i].kind !== 'entrega' && rows[i].kind !== 'entrega_manana' && !rows[i].kind.startsWith('colgado') && !esMencion(rows[i].kind))],
+      ['Asignado a vos', lineas.filter((_, i) => rows[i].kind !== 'entrega' && rows[i].kind !== 'entrega_manana' && !rows[i].kind.startsWith('colgado') && !esMencion(rows[i].kind) && !esDoc(rows[i].kind))],
     ].filter(([, ls]) => ls.length) as Array<[string, Linea[]]>;
-    const { text, html } = cuerpo(env, manana.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, estos pedidos se entregan el próximo día hábil:`
+    const { text, html } = cuerpo(env, docs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo que mandaste desde Documentos:`
+      : manana.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, estos pedidos se entregan el próximo día hábil:`
       : colgados.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo colgado en el cronograma:`
-      : colgados.length || manana.length ? `Hola ${u.user_name.split(' ')[0]}, tenés estas novedades en Formas Hub:`
+      : colgados.length || manana.length || docs.length ? `Hola ${u.user_name.split(' ')[0]}, tenés estas novedades en Formas Hub:`
       : menciones.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, te mencionaron en:`
       : entregas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, a estos pedidos les falta entregar algo según sus remitos:`
       : `Hola ${u.user_name.split(' ')[0]}, te asignaron esto en Formas Hub:`, grupos);

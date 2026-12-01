@@ -133,3 +133,89 @@ test('documentos: biblioteca, enlaces y visitas con el tiempo por página', asyn
   assert.equal((await visor('GET', `${t1}/info`)).status, 404);
   assert.ok(!(await api('GET', '/documentos')).data.documentos.some((d) => d.id === doc.id));
 });
+
+// Fase 2 (documentosDerivar.ts): cada visita termina en el comercial, con tarea, aviso y el evento en la ficha.
+const esperar = async (f, ms = 5000) => {
+  const hasta = Date.now() + ms;
+  for (;;) { const r = await f(); if (r || Date.now() > hasta) return r; await new Promise((ok) => setTimeout(ok, 150)); }
+};
+test('documentos: la visita va al comercial con tarea, aviso y evento en la ficha', async () => {
+  asUser = null;
+  const doc = (await api('POST', '/documentos', form({ nombre: `Presentación ${RUN}`, categoria: 'presentacion', paginas: '4' }))).data;
+  const vend = (await api('POST', '/users', { email: `vend.deriva.${RUN}@formas.ar`, name: `Vera ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  const email = `martin.${RUN}@cliente.com`;
+  const contacto = (await api('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', firstname: 'Martín', lastname: `Paz ${RUN}`, email, owner_id: vend.id } })).data;
+  const negocio = (await api('POST', '/records/deal', { props: { dealname: `Negocio docs ${RUN}`, pipeline: 'default', owner_id: vend.id } })).data;
+  assert.equal((await api('POST', '/associations', { from_id: negocio.id, to_id: contacto.id })).status, 200);
+  // El enlace lo crea otra persona (el admin): igual va a Vera, que es la dueña del contacto.
+  const l = (await api('POST', `/documentos/${doc.id}/enlaces`, { email })).data;
+  const visita = async () => (await visor('POST', `${l.token}/visita`, {})).data.visita;
+  const verVisita = async (id) => (await api('GET', `/documentos/${doc.id}`)).data.visitas.find((x) => x.id === id);
+  const avisosDe = async () => { asUser = vend.email; const r = (await api('GET', '/notificaciones?limite=100')).data.items.filter((n) => n.document_id === doc.id); asUser = null; return r; };
+
+  // Primera visita: tarea para Vera, para el próximo día hábil, ligada al contacto, y aviso en su campanita.
+  const v1 = await visita();
+  const d1 = await esperar(async () => { const x = await verVisita(v1); return x?.tarea_id ? x : null; });
+  assert.ok(d1, 'se derivó');
+  assert.deepEqual([d1.derivada, d1.comercial, d1.fuerte], ['primera', vend.name, 0]);
+  const tarea = (await api('GET', `/activities/${d1.tarea_id}`)).data;
+  assert.equal(tarea.type, 'task');
+  assert.equal(tarea.owner_id, vend.id);
+  assert.equal(tarea.priority, 'medium');
+  assert.match(tarea.subject, /^Seguimiento: Martín Paz .* abrió «Presentación/);
+  assert.ok(new Date(tarea.due_at) > new Date(), 'vence más adelante');
+  assert.ok(![0, 6].includes(new Date(new Date(tarea.due_at).getTime() - 3 * 3600_000).getUTCDay()), 'en día hábil');
+  let avisos = await esperar(async () => { const a = await avisosDe(); return a.length ? a : null; });
+  assert.deepEqual(avisos.map((a) => [a.kind, a.record_id, a.activity_id]), [['documento', contacto.id, d1.tarea_id]]);
+
+  // Lectura larga: con la primera señal ya pasa la mitad → aviso «leyendo en serio» y la tarea pasa a alta. Una sola vez.
+  await senal(l.token, { visita: v1, actual: 3, paginas: { 1: 8000, 2: 9000, 3: 12000 } });
+  await senal(l.token, { visita: v1, actual: 3, paginas: { 3: 4000 } });
+  avisos = await esperar(async () => { const a = await avisosDe(); return a.length >= 2 ? a : null; });
+  assert.deepEqual(avisos.map((a) => a.kind), ['documento_fuerte', 'documento']);
+  assert.match(avisos[0].texto, /llegó a la pág\. 3 de 4 \(75 % leído\)/);
+  assert.match(avisos[0].texto, /donde más se detuvo fue la pág\. 3 \(12 s\)/);
+  assert.equal((await api('GET', `/activities/${d1.tarea_id}`)).data.priority, 'high');
+  assert.equal((await verVisita(v1)).fuerte, 1);
+
+  // Vuelve a abrirlo con la tarea abierta: aviso «volvió», sin tarea nueva.
+  const v2 = await visita();
+  const d2 = await esperar(async () => { const x = await verVisita(v2); return x?.tarea_id ? x : null; });
+  assert.deepEqual([d2.derivada, d2.tarea_id], ['volvio', d1.tarea_id]);
+  avisos = await esperar(async () => { const a = await avisosDe(); return a.length >= 3 ? a : null; });
+  assert.equal(avisos[0].kind, 'documento_volvio');
+  assert.match(avisos[0].texto, /volvió a abrir .*\(2ª vez\)/);
+  // Con la tarea hecha, la próxima vez es la 3ª: tarea nueva, ya en alta, y aviso de señal fuerte.
+  await api('PATCH', `/activities/${d1.tarea_id}`, { status: 'COMPLETED' });
+  const v3 = await visita();
+  const d3 = await esperar(async () => { const x = await verVisita(v3); return x?.tarea_id ? x : null; });
+  assert.notEqual(d3.tarea_id, d1.tarea_id);
+  assert.equal(d3.fuerte, 1);
+  assert.equal((await api('GET', `/activities/${d3.tarea_id}`)).data.priority, 'high');
+
+  // Alguien de Formas abriendo el enlace general: no se deriva, ni tarea ni aviso ni evento.
+  const lg = (await api('POST', `/documentos/${doc.id}/enlaces`, {})).data;
+  const vi = (await visor('POST', `${lg.token}/visita`, { email: `alguien.${RUN}@formas.ar` })).data.visita;
+  const di = await esperar(async () => { const x = await verVisita(vi); return x?.derivada ? x : null; });
+  assert.deepEqual([di.derivada, di.tarea_id], ['interna', null]);
+
+  // Al cerrarse la visita: el evento «Vio …» en la ficha del contacto y en su negocio abierto, de Vera.
+  const fin = (await api('POST', `/documentos/visitas/${v1}/terminar`)).data;
+  assert.ok(fin.notas >= 1, JSON.stringify(fin));
+  const notas = (await api('GET', `/records/contact/${contacto.id}/timeline?types=note`)).data.activities.filter((a) => a.subject?.startsWith('Vio «'));
+  assert.equal(notas.length, 1);
+  assert.equal(notas[0].owner_id, vend.id);
+  assert.match(notas[0].body, /75 % leído/);
+  const enNegocio = (await api('GET', `/records/deal/${negocio.id}/timeline?types=note`)).data.activities.some((a) => a.id === notas[0].id);
+  assert.ok(enNegocio, 'también en el negocio abierto');
+  const ni = (await api('GET', `/documentos/${doc.id}`)).data.visitas.find((x) => x.id === vi);
+  assert.equal(ni.cerrada, 0, 'la interna sigue su curso, sin nota');
+
+  // Otro comercial no ve estas visitas ni sus avisos.
+  const otra = (await api('POST', '/users', { email: `otra.deriva.${RUN}@formas.ar`, name: `Otra ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  asUser = otra.email;
+  assert.equal((await api('GET', `/documentos/${doc.id}`)).data.visitas.length, 0);
+  assert.equal((await api('GET', '/notificaciones?limite=100')).data.items.filter((n) => n.document_id === doc.id).length, 0);
+  asUser = null;
+  await api('DELETE', `/documentos/${doc.id}`);
+});

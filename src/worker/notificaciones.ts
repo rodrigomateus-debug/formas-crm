@@ -12,6 +12,7 @@ export interface Notificacion {
   subject: string | null; mensaje_id: number | null; texto: string | null; by_user: number | null; created_at: string; leido_at: string | null;
   encargo_id?: number | null; encargo_destino?: string | null; encargo_fecha?: string | null;   // un encargo de Recorridos (recorridos.ts)
   idea_id?: number | null;   // una idea del buzón (ideas.ts)
+  document_id?: number | null;   // un documento que abrió un cliente (documentosDerivar.ts)
 }
 
 // Lo que se puede mostrar: de registros que todavía existen y que la persona ve; las menciones y respuestas de mensajes
@@ -29,7 +30,7 @@ export async function notificaciones(db: D1Database, ctx: Ctx, opts: { limite?: 
   const lim = Math.min(Math.max(opts.limite ?? 30, 1), 100);
   const [lista, cuenta] = await db.batch([
     db.prepare(`SELECT v.id, v.kind, v.record_id, r.object_type, r.name, v.activity_id, a.subject, v.mensaje_id, COALESCE(m.body, tc.body, v.detalle) AS texto, v.by_user, v.created_at, v.leido_at,
-        v.encargo_id, e.destino AS encargo_destino, e.fecha AS encargo_fecha, v.idea_id
+        v.encargo_id, e.destino AS encargo_destino, e.fecha AS encargo_fecha, v.idea_id, v.document_id
       ${JOINS} WHERE ${FILTRO(ctx.user)} ${opts.noLeidas ? 'AND v.leido_at IS NULL' : ''} ORDER BY v.id DESC LIMIT ?2`).bind(ctx.user.id, lim),
     db.prepare(`SELECT COUNT(*) AS n ${JOINS} WHERE ${FILTRO(ctx.user)} AND v.leido_at IS NULL`).bind(ctx.user.id),
   ]);

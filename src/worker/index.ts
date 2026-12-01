@@ -181,8 +181,8 @@ export default {
         await safe(() => completarTalles(env.DB));
         // Los teléfonos de los contactos y empresas para el buscador (records.ts): los que faltan o con reglas viejas.
         await safe(() => completarTelefonos(env.DB));
-        // Las visitas a Documentos con 30 minutos sin señales (documentos.ts; solo la base de datos).
-        await safe(() => cerrarVisitas(env.DB));
+        // Las visitas a Documentos con 30 minutos sin señales y su evento en la ficha (documentos.ts; solo la base de datos).
+        await safe(() => cerrarVisitas(env));
       }
     })());
   },

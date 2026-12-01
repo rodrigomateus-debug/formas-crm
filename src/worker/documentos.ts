@@ -3,6 +3,7 @@ import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
 import { canWrite } from './auth';
 import { duenosVistos, esOperaciones } from './alcance';
+import { derivarVisita, notasDeVisitas, revisarFuerte } from './documentosDerivar';
 
 // Documentos con tracking (pedido de Rodrigo del 01/12/2026; fase 1 de docs/DOCUMENTOS.md). Reemplaza Documentos de HubSpot:
 // - Biblioteca: PDFs (catálogos, propuestas) guardados en R2 (binding DOCUMENTOS).
@@ -11,7 +12,7 @@ import { duenosVistos, esOperaciones } from './alcance';
 //   la pestaña activa, y lo manda cada 5 segundos (y al cerrar). Con eso cada visita sabe la última página, la más lejana,
 //   el % leído y el tiempo por página.
 // - Una visita termina a los 30 minutos sin señales (el cron la cierra); si vuelve a abrir, es una visita nueva.
-// La derivación al comercial (tarea y aviso) es la fase 2.
+// - Fase 2 (documentosDerivar.ts): cada visita identificada va al comercial con una tarea y un aviso, y queda en la ficha.
 
 export const CATEGORIAS = ['catalogo', 'propuesta', 'otro'] as const;
 const MAX = 80 * 1024 * 1024;
@@ -133,6 +134,14 @@ documentosApi.put('/:id/tapa', async (c) => {
   return c.json({ ok: true });
 });
 
+// Solo en desarrollo (con DEV_USER_EMAIL, como reloj.ts): da por terminada una visita (30 minutos atrás) y corre lo del cron.
+// Lo usan las pruebas de punta a punta (test/documentos.test.mjs).
+documentosApi.post('/visitas/:visita/terminar', async (c) => {
+  if (!c.env.DEV_USER_EMAIL) throw new HttpError(404, 'No existe.');
+  await c.env.DB.prepare('UPDATE document_sessions SET ultima_senal = ? WHERE id = ?').bind(new Date(Date.now() - VISITA_MS - 60_000).toISOString(), c.req.param('visita')).run();
+  return c.json(await cerrarVisitas(c.env));
+});
+
 // Un documento con sus enlaces y sus visitas (con el tiempo por página).
 documentosApi.get('/:id', async (c) => {
   const db = c.env.DB;
@@ -144,8 +153,8 @@ documentosApi.get('/:id', async (c) => {
     FROM document_links l LEFT JOIN users u ON u.id = l.created_by LEFT JOIN records r ON r.id = l.contact_id
     WHERE l.document_id = ? AND ${f} ORDER BY l.created_at DESC`).bind(d.id).all<Enlace>();
   const { results: visitas } = await db.prepare(`SELECT s.id, s.link_id, s.email, s.contact_id, r.name AS contacto, s.inicio, s.ultima_senal, s.ultima_pagina,
-      s.pagina_max, s.paginas_vistas, s.pct_leido, s.tiempo_ms, s.descargo, s.cerrada, l.nombre AS enlace, u.name AS comercial
-    FROM document_sessions s JOIN document_links l ON l.id = s.link_id LEFT JOIN records r ON r.id = s.contact_id LEFT JOIN users u ON u.id = l.created_by
+      s.pagina_max, s.paginas_vistas, s.pct_leido, s.tiempo_ms, s.descargo, s.cerrada, s.derivada, s.fuerte, s.tarea_id, l.nombre AS enlace, u.name AS comercial
+    FROM document_sessions s JOIN document_links l ON l.id = s.link_id LEFT JOIN records r ON r.id = s.contact_id LEFT JOIN users u ON u.id = COALESCE(s.comercial_id, l.created_by)
     WHERE s.document_id = ? AND ${f} ORDER BY s.inicio DESC LIMIT 300`).bind(d.id).all<{ id: string }>();
   const porPagina: Record<string, Record<number, number>> = {};
   if (visitas.length) {
@@ -277,6 +286,8 @@ visor.post('/:token/visita', async (c) => {
   await db.prepare(`INSERT INTO document_sessions (id, link_id, document_id, email, contact_id, ip, user_agent, inicio, ultima_senal)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, l.id, l.document_id, email, contactId, c.req.header('cf-connecting-ip') ?? null,
     (c.req.header('user-agent') ?? '').slice(0, 300) || null, ahora, ahora).run();
+  // Fase 2: al comercial, con una tarea y un aviso (documentosDerivar.ts), sin demorar al visor.
+  c.executionCtx.waitUntil(derivarVisita(c.env, id).catch((e) => console.error('derivarVisita', (e as Error).message)));
   return c.json({ visita: id }, 201);
 });
 
@@ -323,6 +334,7 @@ visor.post('/:token/senal', async (c) => {
       pct_leido = CASE WHEN ?6 > 0 THEN MIN(100, ${vistas} * 100 / ?6) ELSE 0 END
     WHERE id = ?1`).bind(s.id, new Date(ahora).toISOString(), pagina, masLejos, suma, total ?? 0));
   await db.batch(stmts);
+  if (suma > 0) c.executionCtx.waitUntil(revisarFuerte(c.env, s.id).catch((e) => console.error('revisarFuerte', (e as Error).message)));
   return c.json({ ok: true });
 });
 
@@ -345,8 +357,10 @@ visor.get('/:token/pdf', async (c) => {
 
 // ---------- Cron ----------
 // Cierra las visitas con más de 30 minutos sin señales (la fase 2 avisa al comercial al cerrarse).
-export async function cerrarVisitas(db: D1Database) {
+// Después, el evento «vio documento» en la ficha de las que terminaron (documentosDerivar.ts).
+export async function cerrarVisitas(env: Env) {
   const limite = new Date(Date.now() - VISITA_MS).toISOString();
-  const r = await db.prepare('UPDATE document_sessions SET cerrada = 1 WHERE cerrada = 0 AND ultima_senal < ?').bind(limite).run();
-  return r.meta.changes ?? 0;
+  const r = await env.DB.prepare('UPDATE document_sessions SET cerrada = 1 WHERE cerrada = 0 AND ultima_senal < ?').bind(limite).run();
+  const notas = await notasDeVisitas(env);
+  return { cerradas: r.meta.changes ?? 0, notas };
 }

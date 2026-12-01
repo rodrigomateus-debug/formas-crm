@@ -15,7 +15,7 @@ interface Doc { id: number; nombre: string; categoria: string; archivo: string; 
 interface Enlace { id: number; token: string; email: string | null; nombre: string | null; contacto: string | null; contact_id: number | null; creado_por: string | null; created_by: number | null;
   pide_email: number; permite_descarga: number; vence_el: string | null; revocado_at: string | null; created_at: string; visitas: number; ultima_visita: string | null }
 interface Visita { id: string; link_id: number; email: string | null; contacto: string | null; contact_id: number | null; inicio: string; ultima_senal: string; ultima_pagina: number | null;
-  pagina_max: number | null; paginas_vistas: number; pct_leido: number; tiempo_ms: number; descargo: number; cerrada: number; enlace: string | null; comercial: string | null;
+  pagina_max: number | null; paginas_vistas: number; pct_leido: number; tiempo_ms: number; descargo: number; cerrada: number; enlace: string | null; comercial: string | null; derivada?: string | null; fuerte?: number; tarea_id?: number | null;
   paginas: Record<string, number> }
 interface Detalle { documento: Doc; enlaces: Enlace[]; visitas: Visita[] }
 
@@ -246,18 +246,21 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
           <div className="table-wrap" style={{ marginBottom: 20 }}>
             <table className="grid">
               <thead><tr><th className="nosort">Quién</th><th className="nosort">Cuándo</th><th className="nosort">Última pág.</th><th className="nosort">Llegó a</th>
-                <th className="nosort">Leído</th><th className="nosort">Tiempo</th><th className="nosort">Enlace de</th></tr></thead>
+                <th className="nosort">Leído</th><th className="nosort">Tiempo</th><th className="nosort">Comercial</th></tr></thead>
               <tbody>
                 {d.visitas.map((v) => <Fragment key={v.id}>
                   <tr onClick={() => setAbierta(abierta === v.id ? null : v.id)} style={{ cursor: 'pointer' }}>
                     <td>{v.contact_id ? <a href={`/contacts/${v.contact_id}`} onClick={(e) => e.stopPropagation()}>{v.contacto ?? v.email}</a> : (v.email ?? 'Sin mail')}
-                      {v.descargo ? <span className="tag" style={{ marginLeft: 6 }}>Descargó</span> : null}</td>
+                      {v.descargo ? <span className="tag" style={{ marginLeft: 6 }}>Descargó</span> : null}
+                      {v.fuerte ? <span className="tag" style={{ marginLeft: 6 }} title="Más de 3 minutos, más de la mitad leída o 3+ visitas">🔥 Interés</span> : null}
+                      {v.derivada === 'interna' ? <span className="tag" style={{ marginLeft: 6 }} title="Alguien de Formas: no genera tarea ni aviso">Interna</span> : null}</td>
                     <td title={fmtDate(v.inicio, true)}>{fmtRelative(v.inicio)}{!v.cerrada ? <span className="tag ok" style={{ marginLeft: 6 }}>Leyendo</span> : null}</td>
                     <td className="num">{v.ultima_pagina ?? '—'}</td>
                     <td className="num">{v.pagina_max ? `${v.pagina_max} de ${d.documento.paginas ?? '?'}` : '—'}</td>
                     <td className="num">{v.pct_leido}%</td>
                     <td className="num">{fmtDuracion(v.tiempo_ms)}</td>
-                    <td>{v.comercial ?? '—'}{enlaceDe(v.link_id)?.nombre ? ` · ${enlaceDe(v.link_id)!.nombre}` : ''}</td>
+                    <td>{v.comercial ?? '—'}{enlaceDe(v.link_id)?.nombre ? ` · ${enlaceDe(v.link_id)!.nombre}` : ''}
+                      {v.tarea_id ? <a href={`/tasks?tarea=${v.tarea_id}`} onClick={(e) => e.stopPropagation()} style={{ marginLeft: 6 }} title="Tarea de seguimiento">Tarea</a> : null}</td>
                   </tr>
                   {abierta === v.id && <tr><td colSpan={7} style={{ height: 'auto', padding: 12, whiteSpace: 'normal' }}>
                     <TiempoPorPagina paginas={v.paginas} total={d.documento.paginas ?? v.pagina_max ?? 0} />

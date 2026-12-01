@@ -1,3 +1,4 @@
+import { sincroPorPdvNuevo } from './sincrostp';
 import type { Ctx, Env, User } from './env';
 import { Meta } from './meta';
 import { createRecord, updateRecord } from './records';
@@ -212,5 +213,7 @@ export async function avisoDeFinnegans(env: Env, cuerpo: string) {
   const cli = await leer<{ IdentificacionTributariaNumero?: string; RazonSocial?: string }>(`cliente/${encodeURIComponent(p.Cliente)}`);
   const nuevos = await aplicarPedidos(env, { [clave]: { cliente: cli?.RazonSocial ?? '', cuit: cli?.IdentificacionTributariaNumero ?? '', vendedor: p.VendedorCodigo ?? '',
     fecha: p.Fecha, entrega: p.USR_FechaEntrega, evento: !!p.USR_EsEvento } });
-  return { evento, pedido: clave, hecho: nuevos.creados ? 'dado de alta' : nuevos.completados ? 'completado' : 'ya estaba', nuevos };
+  // Un pedido nuevo en Finnegans: que lleguen ya el costo del logo y las fotos de su cotización del STP (sincrostp.ts).
+  const sincro = await sincroPorPdvNuevo(env, clave);
+  return { evento, pedido: clave, hecho: nuevos.creados ? 'dado de alta' : nuevos.completados ? 'completado' : 'ya estaba', nuevos, sincro_stp: sincro };
 }

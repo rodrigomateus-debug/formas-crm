@@ -1,3 +1,4 @@
+import { sincroPorPdvNuevo } from './sincrostp';
 import type { Ctx, Env, User } from './env';
 import { Meta } from './meta';
 import { createRecord, updateRecord, ORDER_CONFIRMED } from './records';
@@ -494,6 +495,8 @@ export async function upsertPdv(env: Env, ctx: Ctx, t: CuTask, fin: string | nul
     // Con su negocio: el que tiene este N° de PDV o el único de su empresa que espera pedido (vinculos.ts).
     await vincularPedido(db, ctx, id).catch((e) => console.error('negocio del pedido', pdv.npdv, (e as Error).message));
     result = 'creado';
+    // Un PDV nuevo: el costo del logo y las fotos de su cotización del STP, ya (sincrostp.ts).
+    await sincroPorPdvNuevo(env, `PDV ${pdv.npdv}`);
   } else {
     id = existing.id;
     // El PDV queda atado a este pedido (si estaba atado a otro que se combinó en este, vuelve a verse en Producción).

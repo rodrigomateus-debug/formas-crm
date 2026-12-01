@@ -40,7 +40,7 @@ import { actualizarBoceto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoce
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
 import { actualizarFotos, fotosEstado } from './fotos';
-import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas } from './notasproducto';
+import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
 import { montosDesdePedidos, tienePedidos } from './montos';
 import { borrarIdea, cambiarEstadoIdea, crearIdea, editarIdea, listarIdeas, votarIdea } from './ideas';
 import { Budget } from './budget';
@@ -1727,6 +1727,11 @@ api.patch('/produccion/:task', async (c) => {
 api.get('/productos/notas', async (c) => {
   const q = c.req.query();
   return c.json(await productosConNotas(c.env.DB, { buscar: q.q, tipo: q.tipo, gravedad: q.gravedad, archivadas: q.archivadas === '1' }));
+});
+// Los productos vendidos (pantalla «Productos»): totales sin clientes ni precios, para todos los perfiles.
+api.get('/productos/vendidos', async (c) => {
+  const q = c.req.query();
+  return c.json(await productosVendidos(c.env.DB, { buscar: q.q, orden: q.orden }));
 });
 api.get('/productos/sku/:sku', async (c) => c.json(await fichaProducto(c.env, c.get('ctx').user, c.req.param('sku'))));
 // Una nota nueva: JSON o, con fotos, un formulario (texto, tipo, gravedad, todos_colores, record_id, task_id, producto y

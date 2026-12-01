@@ -13,7 +13,7 @@ import ProduccionPage from './pages/Produccion';
 import CronogramaPage from './pages/Cronograma';
 import RecorridosPage, { EncargoModal } from './pages/Recorridos';
 import AnaliticasPage, { analiticasDe } from './pages/Analiticas';
-import NotasProductosPage from './pages/NotasProductos';
+import ProductosPage from './pages/Productos';
 import DocumentosPage from './pages/Documentos';
 import ChoferesPage from './pages/Choferes';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
@@ -71,18 +71,15 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         <NavLink to="/tasks" className="nav-link"><Icon name="task" />Tareas{tasks ? <span className="count">{tasks}</span> : null}</NavLink>
         <NavLink to="/conversaciones" className="nav-link"><Icon name="chat" />Conversaciones
           {sinLeer.no_leidos ? <span className={`count badge${sinLeer.menciones ? ' mencion' : ''}`} title={sinLeer.menciones ? `${sinLeer.no_leidos} sin leer · te mencionaron` : `${sinLeer.no_leidos} sin leer`}>{sinLeer.menciones ? '@ ' : ''}{sinLeer.no_leidos}</span> : null}</NavLink>
-        {/* Cada grupo, con una línea sutil arriba (pedido de Rodrigo del 16/11/2026): CRM y, aparte, Operaciones. */}
+        {/* Cada grupo, con una línea sutil arriba (pedido de Rodrigo del 16/11/2026): CRM, Operaciones, Recursos y Reportes. */}
         <div className="nav-group">CRM</div>
         {!produccion && <NavLink to="/contacts" className="nav-link"><Icon name="contact" />Contactos</NavLink>}
         {!produccion && <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink>}
         {!produccion && <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink>}
         {!marketing && <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>}
-        {/* Documentos con tracking (documentos.ts): catálogos y propuestas con un enlace por persona. */}
-        {!produccion && <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink>}
-        {/* Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística), y las
-            Notas de productos. Perfil Ventas: Cronograma (para mirar: lo suyo con detalle, lo demás en general), Recorridos y las
-            Notas de productos. */}
-        <div className="nav-group">Operaciones</div>
+        {/* Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística).
+            Perfil Ventas: Cronograma (para mirar: lo suyo con detalle, lo demás en general) y Recorridos. Marketing: nada. */}
+        {!marketing && <div className="nav-group">Operaciones</div>}
         {!sinOps && <NavLink to="/produccion" className="nav-link"><Icon name="printer" />Producción</NavLink>}
         {!marketing && <NavLink to="/cronograma" className="nav-link"><Icon name="calendar" />Cronograma</NavLink>}
         {/* Recorridos: todos cargan lo que el chofer tiene que llevar o retirar (recorridos.ts). */}
@@ -90,12 +87,16 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {!sinOps && <NavLink to="/entregas" className="nav-link"><Icon name="truck" />Entregas{remitos ? <span className="count">{remitos}</span> : null}</NavLink>}
         {/* Perfil Logística: el código de cada chofer para su app, a mano (los administradores, en Entregas → Choferes). */}
         {logistica && <NavLink to="/choferes" className="nav-link"><Icon name="volante" />Choferes</NavLink>}
-        {/* Notas de productos (notasproducto.ts): las ven todos; las escriben Producción y los administradores. */}
-        <NavLink to="/productos" className="nav-link"><Icon name="alert" />Notas de productos</NavLink>
-        {/* Analíticas (pedido de Rodrigo del 18/11/2026): los números de cada área en una sola entrada, aparte de los módulos de
-            trabajo. Adentro, una pestaña por tema según el perfil (Analiticas.tsx); sin ninguna, no aparece. */}
+        {/* Recursos (pedido de Rodrigo del 01/12/2026): lo que se consulta para trabajar, aparte de los módulos del día a día.
+            Productos (Productos.tsx): los vendidos y sus notas; lo ven todos, las notas las escriben Producción y los
+            administradores. Documentos con tracking (documentos.ts): catálogos y propuestas con un enlace por persona. */}
+        <div className="nav-group">Recursos</div>
+        <NavLink to="/productos" className="nav-link"><Icon name="bag" />Productos</NavLink>
+        {!produccion && <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink>}
+        {/* Reportes (pedido de Rodrigo del 01/12/2026): Analíticas, los números de cada área en una sola entrada (18/11/2026).
+            Adentro, una pestaña por tema según el perfil (Analiticas.tsx); sin ninguna, no aparece ni el título. */}
         {analiticasDe(meta.me).length > 0 && <>
-          <div className="nav-group nav-solo" aria-hidden="true" />
+          <div className="nav-group">Reportes</div>
           <NavLink to="/analiticas" className="nav-link"><Icon name="chart" />Analíticas</NavLink>
         </>}
         {/* Abajo de todo, aparte del resto del menú: Configuración, justo arriba del usuario. */}
@@ -128,7 +129,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {analiticasDe(meta.me).length > 0 && <Route path="/analiticas" element={<AnaliticasPage />} />}
           {/* El link de antes de que existiera Analíticas. */}
           <Route path="/rendimiento" element={<Navigate to="/analiticas" replace />} />
-          <Route path="/productos" element={<NotasProductosPage />} />
+          <Route path="/productos" element={<ProductosPage />} />
           {!produccion && <Route path="/documentos" element={<DocumentosPage />} />}
           {/* Las consultas por WhatsApp pasaron a Analíticas; el link viejo sigue andando. */}
           <Route path="/consultas" element={<Navigate to="/analiticas?t=consultas" replace />} />

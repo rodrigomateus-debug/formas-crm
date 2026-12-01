@@ -202,6 +202,57 @@ export async function productosConNotas(db: D1Database, q: { buscar?: string; ti
   };
 }
 
+// Los productos vendidos (pantalla «Productos», pestaña «Vendidos»; pedido de Rodrigo del 01/12/2026): un renglón por
+// producto que aparece en algún pedido, para buscarlo y anotarle algo sin esperar a que vuelva a Producción. Los talles
+// de una prenda van juntos (por su raíz, talles.ts). Quedan afuera los renglones de cobro (servicios.ts: envío, setup de
+// logo) y los SKU genéricos, que no llevan notas. Solo totales (pedidos y unidades) y la última venta: ni clientes ni
+// precios, así lo puede mirar cualquier perfil; los pedidos donde se vendió están en la ficha, según lo que cada uno ve.
+export async function productosVendidos(db: D1Database, q: { buscar?: string; orden?: string }) {
+  const buscar = String(q.buscar ?? '').trim().toLowerCase().slice(0, 100);
+  const porPedidos = q.orden === 'pedidos';
+  const { results } = await db.prepare(`SELECT UPPER(TRIM(li.code)) AS sku, MAX(li.talle) AS talle, MAX(li.grupo_talle) AS grupo,
+        COUNT(DISTINCT li.record_id) AS pedidos, SUM(li.quantity) AS unidades, MAX(r.created_at) AS ultima,
+        MAX(p.name) AS nombre_fin, MAX(p.image_url) AS foto, MAX(COALESCE(li.name, li.description)) AS nombre_li
+      FROM line_items li
+        JOIN records r ON r.id = li.record_id AND r.object_type = 'order' AND r.archived = 0
+        LEFT JOIN products p ON p.code = li.code
+      WHERE li.code IS NOT NULL AND TRIM(li.code) != '' AND COALESCE(p.tipo, 'producto') = 'producto'
+        AND instr(UPPER(li.code), '_GE_') = 0 AND substr(UPPER(TRIM(li.code)), -3) != '_GE'
+        AND (?1 = '' OR LOWER(li.code) LIKE '%' || ?1 || '%' OR LOWER(COALESCE(li.name, '')) LIKE '%' || ?1 || '%'
+          OR LOWER(COALESCE(li.description, '')) LIKE '%' || ?1 || '%' OR LOWER(COALESCE(p.name, '')) LIKE '%' || ?1 || '%')
+      GROUP BY UPPER(TRIM(li.code))
+      ORDER BY ${porPedidos ? 'pedidos DESC, ultima DESC' : 'ultima DESC'} LIMIT 600`)
+    .bind(buscar)
+    .all<{ sku: string; talle: string | null; grupo: string | null; pedidos: number; unidades: number | null; ultima: string; nombre_fin: string | null; foto: string | null; nombre_li: string | null }>();
+  // Los talles de una prenda, en un solo renglón.
+  type Fila = { sku: string; raiz: string | null; nombre: string | null; foto: string | null; pedidos: number; unidades: number; ultima: string; talles: number };
+  const filas = new Map<string, Fila>();
+  for (const r of results) {
+    if (!admiteNotas(r.sku)) continue;
+    const raiz = r.talle ? raizTalle(r.sku, r.talle, r.grupo) : null;
+    const clave = raiz ?? r.sku;
+    const nombre = r.nombre_fin ?? r.nombre_li;
+    const a = filas.get(clave);
+    if (!a) {
+      filas.set(clave, { sku: r.sku, raiz, nombre: raiz && nombre ? nombreSinTalle(nombre) : nombre, foto: r.foto, pedidos: r.pedidos, unidades: r.unidades ?? 0, ultima: r.ultima, talles: 1 });
+      continue;
+    }
+    a.pedidos += r.pedidos;   // un pedido con dos talles cuenta dos veces: es una aproximación, la ficha tiene el número exacto
+    a.unidades += r.unidades ?? 0;
+    a.talles++;
+    if (r.ultima > a.ultima) a.ultima = r.ultima;
+    a.foto ??= r.foto;
+    a.nombre ??= nombre ? nombreSinTalle(nombre) : null;
+  }
+  const lista = [...filas.values()].slice(0, 300);
+  const notas = await resumenNotas(db, lista.map((f) => ({ sku: f.sku, raiz: f.raiz })));
+  return {
+    productos: lista.map((f) => ({ ...f, notas: notas.get(f.sku) ?? null })),
+    mas: filas.size > lista.length || results.length >= 600,
+    tipos: TIPOS,
+  };
+}
+
 // ---------- Escribir ----------
 
 interface DatosNota { texto?: unknown; tipo?: unknown; gravedad?: unknown; todos_colores?: unknown; record_id?: unknown; task_id?: unknown; producto?: unknown }

@@ -366,7 +366,9 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
     const el = ta.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+    // scrollHeight no cuenta el borde: sin sumarlo, la caja queda 2 px corta y aparece la barra de desplazamiento.
+    const borde = el.offsetHeight - el.clientHeight;
+    el.style.height = `${Math.min(el.scrollHeight + borde, 220)}px`;
   }, [texto]);
   useEffect(() => { if (autoFocus) ta.current?.focus(); }, [autoFocus]);
   const opciones = useMemo(() => {
@@ -421,6 +423,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
         </div>
       )}
       <div className="conv-caja">
+        <div className="conv-herr">
         {subirA && <>
           <input ref={archivo} type="file" multiple hidden onChange={(e) => { agregar([...(e.target.files ?? [])]); e.target.value = ''; }} />
           <button type="button" className="btn ghost sm icon conv-clip" onClick={() => archivo.current?.click()}
@@ -428,7 +431,9 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
             aria-label="Adjuntar archivos"><Icon name="clip" size={18} /></button>
         </>}
         {inicial === undefined && <ElegirGif onElegir={async (body) => { setBusy(true); try { return await onEnviar(body, []); } finally { setBusy(false); } }} />}
-        <textarea ref={ta} className="input" rows={1} value={texto} placeholder={placeholder ?? (subirA && !TACTIL ? 'Escribí un comentario… (@ para mencionar, Ctrl+V para pegar una captura)' : 'Escribí un comentario… (@ para mencionar)')}
+        </div>
+        <textarea ref={ta} className="input" rows={1} value={texto} placeholder={placeholder ?? 'Escribí un comentario…'}
+          title={subirA && !TACTIL ? '@ para mencionar · Ctrl+V para pegar una captura · Enter manda, Shift+Enter baja de línea' : '@ para mencionar'}
           onChange={(e) => { setTexto(e.target.value); mirar(e.target.value, e.target.selectionStart); }}
           onClick={(e) => mirar(texto, e.currentTarget.selectionStart)}
           onPaste={(e) => {

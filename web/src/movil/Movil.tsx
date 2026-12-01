@@ -5,7 +5,7 @@ import { Avatar, CreateRecord } from '../components';
 import { TEMAS, useTema } from '../theme';
 import { Campanita } from '../Notificaciones';
 import { GlobalSearch } from '../Buscador';
-import NotasProductosPage from '../pages/NotasProductos';
+import ProductosPage from '../pages/Productos';
 import { useNoLeidas } from '../pages/Conversacion';
 import { usarVersionCompleta, type PerfilMovil } from './modo';
 import { useCerrarConAtras, usePuedeEscribir, useVolver } from './base';
@@ -30,7 +30,7 @@ import './movil.css';
 const FICHAS: Array<[RegExp, string]> = [[/^\/produccion\/[^/]+$/, '/produccion'], [/^\/companies\/\d+$/, '/companies'], [/^\/contacts\/\d+$/, '/contacts'], [/^\/deals\/\d+$/, '/deals'], [/^\/orders\/\d+$/, '/orders']];
 // Las pantallas con lista ya tienen su buscador: arriba va el nombre, no un segundo buscador.
 const TITULOS: Array<[RegExp, string]> = [[/^\/(companies|contacts)$/, 'Clientes'], [/^\/deals$/, 'Ventas'], [/^\/orders$/, 'Pedidos'], [/^\/tasks$/, 'Tareas'],
-  [/^\/conversaciones$/, 'Chat'], [/^\/recorridos$/, 'Recorridos'], [/^\/productos$/, 'Notas de productos'], [/^\/cronograma$/, 'Día'], [/^\/entregas$/, 'Entregas'],
+  [/^\/conversaciones$/, 'Chat'], [/^\/recorridos$/, 'Recorridos'], [/^\/productos$/, 'Productos'], [/^\/cronograma$/, 'Día'], [/^\/entregas$/, 'Entregas'],
   [/^\/choferes$/, 'Choferes'], [/^\/produccion$/, 'Producción']];
 const TIPO_DE: Record<string, ObjectType> = { companies: 'company', contacts: 'contact', deals: 'deal', orders: 'order' };
 
@@ -91,7 +91,7 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
           <Route path="/tasks" element={<TareasMovil />} />
           <Route path="/conversaciones" element={<ChatMovil />} />
           <Route path="/conversaciones/:tipo/:id" element={<ConKey><ChatAbierto /></ConKey>} />
-          <Route path="/productos" element={<NotasProductosPage />} />
+          <Route path="/productos" element={<ProductosPage />} />
           {!operaciones && <Route path="/companies" element={<ClientesLista key="company" tipo="company" />} />}
           {!operaciones && <Route path="/contacts" element={<ClientesLista key="contact" tipo="contact" />} />}
           <Route path="/companies/:id" element={<ConKey><FichaCliente tipo="company" /></ConKey>} />
@@ -307,7 +307,7 @@ function MenuMas({ perfil, onClose }: { perfil: PerfilMovil; onClose: () => void
           <button type="button" onClick={() => ir('/orders')}><Icon name="order" size={18} />Pedidos</button>
           <button type="button" onClick={() => usarVersionCompleta(true, '/produccion')}><Icon name="printer" size={18} />Producción (en la versión completa)</button>
         </> : <button type="button" onClick={() => ir('/recorridos')}><Icon name="route" size={18} />Recorridos y mis encargos</button>}
-        <button type="button" onClick={() => ir('/productos')}><Icon name="alert" size={18} />Notas de productos</button>
+        <button type="button" onClick={() => ir('/productos')}><Icon name="bag" size={18} />Productos</button>
       </div>
       <div className="m-sub">Tema</div>
       <div className="m-chips">

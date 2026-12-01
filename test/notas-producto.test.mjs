@@ -159,6 +159,17 @@ test('notas de producto: por SKU y por modelo, avisos, permisos y la ficha', asy
   lista = (await api('GET', `/productos/notas?q=${encodeURIComponent(RUN)}&tipo=bordado`)).data.productos;
   assert.equal(lista.length, 0);
 
+  // 6b. Los vendidos (pantalla «Productos»): todos los SKU de los pedidos, con sus notas, sin genéricos; los ve cualquiera.
+  const vendidos = (await api('GET', `/productos/vendidos?q=${encodeURIComponent(RUN)}`)).data.productos;
+  assert.deepEqual(vendidos.map((p) => p.sku).sort(), [AZUL, ROJO, OTRO].sort(), 'los tres SKU vendidos, sin el genérico');
+  const azul = vendidos.find((p) => p.sku === AZUL);
+  assert.equal(azul.pedidos, 1);
+  assert.equal(azul.unidades, 300);
+  assert.deepEqual([azul.notas?.n, azul.notas?.gravedad], [2, 'no']);
+  assert.deepEqual([vendidos.find((p) => p.sku === ROJO).notas?.n, vendidos.find((p) => p.sku === OTRO).notas], [1, null], 'el rojo, solo la del modelo');
+  assert.ok(!('empresa' in azul) && !('precio' in azul), 'sin clientes ni precios');
+  assert.equal((await api('GET', `/productos/vendidos?q=${encodeURIComponent(RUN)}&orden=pedidos`)).status, 200);
+
   // 7. Cambiar el contenido: quien la escribió o un administrador. Archivar («ya no aplica»): cualquiera de Producción.
   como(sole.email);
   assert.equal((await api('PATCH', `/productos/notas/${n1.data.id}`, { texto: 'otra cosa' })).status, 403);

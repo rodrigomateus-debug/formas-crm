@@ -15,8 +15,18 @@ Menú **CRM → Documentos**:
 3. En el mismo documento, **Visitas**: quién, cuándo, última página, hasta qué página llegó, % leído y tiempo total. Un clic
    en la fila muestra el tiempo en cada página. «Leyendo» = la visita sigue abierta.
 
-Cada vendedora ve los enlaces y visitas de lo suyo (lo mismo que ve en el resto del Hub, `alcance.ts`); los
-administradores, todo. La biblioteca la ven todos. Quitar un documento: quien lo subió o un administrador.
+### Perfiles y permisos
+
+| Quién | Ve Documentos | Biblioteca | Sube PDFs y crea enlaces | Enlaces y visitas que ve | Quitar documento / desactivar enlace |
+|---|---|---|---|---|---|
+| Administrador | Sí | Toda | Sí | Todos | Cualquiera |
+| Comercial y Back office | Sí | Toda | Sí | Los suyos y los de quienes ve («Qué ve», `alcance.ts`) | Lo que subió / creó |
+| «Solo mira» (del lado comercial) | Sí | Toda | No | Según su «Qué ve» | No |
+| Producción y Logística | No (ni menú ni API) | — | — | — | — |
+
+Implicancias: la biblioteca es compartida (un catálogo lo usan todas), pero quién abrió qué queda para el comercial que
+mandó el enlace y quienes ven su trabajo. El visor público no tiene perfiles: lo abre cualquiera con el enlace, y por eso
+cada enlace se puede desactivar o hacer vencer.
 
 ## Qué ve el cliente
 

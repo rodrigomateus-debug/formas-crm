@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
 import { canWrite } from './auth';
-import { duenosVistos } from './alcance';
+import { duenosVistos, esOperaciones } from './alcance';
 
 // Documentos con tracking (pedido de Rodrigo del 01/12/2026; fase 1 de docs/DOCUMENTOS.md). Reemplaza Documentos de HubSpot:
 // - Biblioteca: PDFs (catálogos, propuestas) guardados en R2 (binding DOCUMENTOS).
@@ -62,6 +62,13 @@ async function filtroEnlaces(db: D1Database, ctx: Ctx, al = 'l') {
 // ---------- Para el Hub (/api/documentos, con sesión) ----------
 
 export const documentosApi = new Hono<App>();
+
+// Perfiles (regla de Rodrigo del 01/12/2026: cada cosa nueva dice quién la ve): administradores y el lado comercial (Comercial
+// y Back office). Producción y Logística no lo tienen en el menú ni en la API. «Solo mira» ve, pero no sube ni crea enlaces.
+documentosApi.use('*', async (c, next) => {
+  if (esOperaciones(c.get('ctx').user)) throw new HttpError(403, 'Documentos es para el equipo comercial.');
+  await next();
+});
 
 // La biblioteca, con los números de cada uno (de los enlaces que ve quien mira).
 documentosApi.get('/', async (c) => {

@@ -110,6 +110,16 @@ test('documentos: biblioteca, enlaces y visitas con el tiempo por página', asyn
   assert.equal((await api('GET', `/documentos/${doc.id}`)).data.enlaces.map((e) => e.id).join(), String(l4.id));
   assert.equal((await api('DELETE', `/documentos/${doc.id}`)).status, 403, 'no lo subió ella');
 
+  // Producción y Logística no lo ven; «Solo mira» ve pero no crea enlaces.
+  asUser = null;
+  const prod = (await api('POST', '/users', { email: `prod.docs.${RUN}@formas.ar`, name: `Prod ${RUN}`, profile: 'produccion', role: 'member' })).data;
+  const mira = (await api('POST', '/users', { email: `mira.docs.${RUN}@formas.ar`, name: `Mira ${RUN}`, profile: 'comercial', role: 'viewer' })).data;
+  asUser = prod.email;
+  assert.equal((await api('GET', '/documentos')).status, 403);
+  asUser = mira.email;
+  assert.equal((await api('GET', '/documentos')).status, 200);
+  assert.equal((await api('POST', `/documentos/${doc.id}/enlaces`, { email })).status, 403);
+
   // Quitarlo: sus enlaces dejan de andar.
   asUser = null;
   assert.equal((await api('DELETE', `/documentos/${doc.id}`)).status, 200);

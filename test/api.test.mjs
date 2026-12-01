@@ -235,6 +235,32 @@ test('Darwin manda su evento nativo (session.forwarded) sin Pipedream', async ()
   state.darwinDeal = first.data.deal.id;
 });
 
+test('Darwin: reenviar el mismo pase (misma sesión) no duplica nada', async () => {
+  const h = { authorization: `Bearer ${state.token}` };
+  const phone = `549381${String(Date.now()).slice(-7)}`;
+  const sessionId = Number(String(Date.now()).slice(-8));
+  const event = { data: {
+    sessionId, phoneNumber: phone, conversationId: `15552-${phone}`, conversationThreadId: phone, conversationTitle: `Reenvío ${RUN}`,
+    channelFamily: 'wa', forwardType: 'qualified', forwardedToEmail: 'rodrigo.mateus@formas.ar', summary: `Quiere 80 termos ${RUN}`,
+    smartFields: { producto: 'Termos', cantidad: 80 },
+  } };
+  const first = await call('POST', '/hooks/darwin', event, h);
+  assert.equal(first.status, 200, JSON.stringify(first.data));
+  assert.ok(!first.data.repetido);
+  const again = await call('POST', '/hooks/darwin', event, h);
+  assert.equal(again.status, 200, JSON.stringify(again.data));
+  assert.equal(again.data.repetido, true, 'avisa que ya estaba');
+  assert.equal(again.data.deal.id, first.data.deal.id);
+  assert.equal(again.data.note, first.data.note, 'la misma nota, no otra');
+  const tl = (await api('GET', `/records/deal/${first.data.deal.id}/timeline?rollup=0`)).data;
+  assert.equal(tl.activities.filter((a) => a.type === 'note' && a.body.includes(`80 termos ${RUN}`)).length, 1, 'una sola nota');
+  // La misma sesión escalada después sí se procesa (es otro pase).
+  const escalada = await call('POST', '/hooks/darwin', { data: { ...event.data, forwardType: 'escalated', summary: `Escalada ${RUN}` } }, h);
+  assert.ok(!escalada.data.repetido);
+  assert.equal(escalada.data.deal.id, first.data.deal.id, 'el mismo negocio');
+  assert.notEqual(escalada.data.note, first.data.note, 'con su nota');
+});
+
 test('Darwin: contacto con WhatsApp, nombre y mail, y la empresa con su dominio asociada a todo', async () => {
   const h = { authorization: `Bearer ${state.token}` };
   const phone = `549261${String(Date.now()).slice(-7)}`;

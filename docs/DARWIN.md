@@ -42,6 +42,12 @@ El CRM, cada vez que la IA le pasa una conversación a una vendedora:
   en el CRM el de formaspublicitarias.com, o al revés) y, si no, por nombre. El nombre del contacto descarta «Maru» y los
   nombres del equipo, como hoy.
 - El resumen de la conversación queda como **nota** en el contacto, el negocio y la empresa.
+- **Reenvíos** (pedido del 01/12/2026): un mismo pase (`sessionId` + `forwardType`) se procesa una sola vez; si llega de
+  nuevo se contesta `200` con lo mismo de la primera vez y `repetido: true` (tabla `hooks_procesados`). Una sesión
+  calificada y después escalada son dos pases: la segunda suma su nota al mismo negocio. Sin `sessionId`, como antes.
+- **Base sobrecargada** («D1 DB is overloaded» y los otros errores pasajeros de D1, `sobrecarga.ts`): se reintenta tres
+  veces en ~4 s y, si sigue, se contesta **429** con `Retry-After: 60` (antes era 500), así Darwin reintenta solo. Lo
+  mismo en `/hooks/darwin/evento`, en el resto de `/hooks/*` y en la API.
 
 Mientras convivan los dos workflows (el de HubSpot y el del CRM), el mismo cliente entra por los dos. La sincronización
 nocturna desde HubSpot los une: el contacto por teléfono (o mail) y el negocio por el link a la conversación de Darwin, y

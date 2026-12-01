@@ -20,6 +20,7 @@ import { estadoOrdenesCompra, sincronizarOrdenesCompra } from './ordenescompra';
 import { aplicarCostosLogo } from './costoslogo';
 import { driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { guardarEvento } from './darwin';
+import { cabecerasReintento, conReintentos, Sobrecarga } from './sobrecarga';
 import { corregirPdv, esClaveParada, esClaveRuta, guardarRemito, itemsDe, leerPendientes, leerRemito, paraChofer, remitoPorId, type RemitoRow } from './remitos';
 
 // Lo que entra solo: Darwin, prospección por LinkedIn, formularios web y cualquier integración con token.
@@ -53,19 +54,31 @@ async function readBody(req: Request): Promise<Record<string, any>> {
 // queda en el registro de entradas y se contesta 200, así la integración no lo cuenta como falla.
 class Omitir extends Error {}
 
-async function run(env: Env, req: Request, source: string, build: (body: Record<string, any>, ctx: Ctx) => Promise<Bundle>) {
+// `clave`: lo que identifica un envío (Darwin: la sesión y el tipo de pase). Si ya se procesó, no se vuelve a crear nada y
+// se contesta lo mismo que la primera vez, con `repetido: true` (así se puede reenviar lo que falló sin miedo a duplicar).
+// Si la base está sobrecargada se reintenta acá y, si sigue, se contesta 429 con Retry-After (sobrecarga.ts).
+async function run(env: Env, req: Request, source: string, build: (body: Record<string, any>, ctx: Ctx) => Promise<Bundle>,
+  clave?: (body: Record<string, any>) => string | null) {
   let body: Record<string, any> = {};
   try {
     // Las integraciones entran siempre con token propio (nunca por la sesión de Access ni el usuario de desarrollo).
     if (!/^Bearer fcrm_/.test(req.headers.get('authorization') ?? '') && !new URL(req.url).searchParams.get('token')) {
       throw new HttpError(401, 'Falta el token de integración (Authorization: Bearer fcrm_…).');
     }
-    const auth = await authenticate(env, req);
-    const ctx: Ctx = { ...auth, source: auth.source === 'crm' ? source : auth.source };
     body = await readBody(req);
-    const bundle = await build(body, ctx);
-    const result = await applyBundle(env.DB, ctx, bundle);
-    await log(env, source, body, result, true);
+    const k = clave?.(body) ?? null;
+    const result = await conReintentos(async () => {
+      const auth = await authenticate(env, req);
+      const ctx: Ctx = { ...auth, source: auth.source === 'crm' ? source : auth.source };
+      if (k) {
+        const ya = await env.DB.prepare('SELECT resultado FROM hooks_procesados WHERE source = ? AND clave = ?').bind(source, k).first<{ resultado: string }>();
+        if (ya) return { ...(JSON.parse(ya.resultado) as Record<string, unknown>), repetido: true };
+      }
+      const r = await applyBundle(env.DB, ctx, await build(body, ctx));
+      if (k) await env.DB.prepare('INSERT OR IGNORE INTO hooks_procesados (source, clave, resultado) VALUES (?, ?, ?)').bind(source, k, JSON.stringify(r)).run();
+      return r;
+    });
+    await log(env, source, body, result, true).catch(() => {});
     return Response.json({ ok: true, ...result });
   } catch (e) {
     if (e instanceof Omitir) {
@@ -74,7 +87,8 @@ async function run(env: Env, req: Request, source: string, build: (body: Record<
     }
     const status = e instanceof HttpError ? e.status : 500;
     await log(env, source, body, { error: (e as Error).message }, false).catch(() => {});
-    return Response.json({ ok: false, error: (e as Error).message }, { status });
+    return Response.json({ ok: false, error: (e as Error).message, ...(e instanceof Sobrecarga ? { reintentar: true } : {}) },
+      { status, headers: e instanceof Sobrecarga ? cabecerasReintento() : undefined });
   }
 }
 
@@ -116,6 +130,16 @@ async function ownerByName(env: Env, name?: string) {
   const { results } = await env.DB.prepare('SELECT id, name FROM users WHERE active = 1').all<{ id: number; name: string }>();
   const norm = (x: string) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
   return results.find((u) => norm(name).startsWith(norm(u.name)))?.id;
+}
+
+// Un mismo pase de Darwin no se procesa dos veces: la sesión (sessionId) y el tipo de pase (calificada / escalada), para que
+// reenviar un evento no repita la nota ni el negocio, pero una sesión calificada y después escalada siga sumando lo suyo.
+// Sin sessionId (campos planos, pruebas a mano) se procesa siempre, como antes.
+function claveDarwin(raw: Record<string, any>) {
+  const d: Record<string, any> = raw.data ?? raw;
+  const sesion = String(d.sessionId ?? raw.sessionId ?? raw.session_id ?? '').trim();
+  if (!sesion) return null;
+  return `${sesion}|${String(d.forwardType ?? raw.forwardType ?? raw.forward_type ?? '').trim().toLowerCase()}`;
 }
 
 hooks.post('/darwin', (c) => run(c.env, c.req.raw, 'darwin', async (raw) => {
@@ -173,7 +197,7 @@ hooks.post('/darwin', (c) => run(c.env, c.req.raw, 'darwin', async (raw) => {
     },
     note: summary ? `Resumen de Darwin${d.forwardType ? ` (${d.forwardType})` : ''}:\n${summary}` : undefined,
   };
-}));
+}, claveDarwin));
 
 // Darwin → actividad diaria (darwin.ts, docs/DARWIN.md § 4): el workflow «Formas Shop → CRM: actividad» manda cada evento de
 // las conversaciones (abierta, respondida, pasada a una vendedora, analizada, cerrada). Solo se guarda: el resumen del día lo
@@ -182,13 +206,16 @@ hooks.post('/darwin/evento', async (c) => {
   let body: Record<string, any> = {};
   try {
     if (!/^Bearer fcrm_/.test(c.req.header('authorization') ?? '') && !c.req.query('token')) throw new HttpError(401, 'Falta el token de integración (Authorization: Bearer fcrm_…).');
-    await authenticate(c.env, c.req.raw);
     body = await readBody(c.req.raw);
-    const r = await guardarEvento(c.env, body);
+    const r = await conReintentos(async () => {
+      await authenticate(c.env, c.req.raw);
+      return guardarEvento(c.env, body);
+    });
     return c.json({ ok: true, ...r });
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
     await log(c.env, 'darwin-evento', body, { error: (e as Error).message }, false).catch(() => {});
+    if (e instanceof Sobrecarga) return c.json({ ok: false, error: e.message, reintentar: true }, 429, cabecerasReintento());
     return c.json({ ok: false, error: (e as Error).message }, status as 400);
   }
 });

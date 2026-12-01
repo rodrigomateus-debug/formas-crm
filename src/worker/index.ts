@@ -29,6 +29,7 @@ import { cerrarPendientes } from './rendimiento';
 import { login } from './login';
 import { resumirPendientes } from './darwin';
 import { cerrarVisitas, documentosApi, visor } from './documentos';
+import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const GMAIL_CRON = '5-59/10 * * * *';   // el mismo que en wrangler.jsonc
@@ -36,6 +37,11 @@ const app = new Hono<App>();
 
 app.onError((err, c) => {
   if (err instanceof StageError) return c.json({ error: err.message, missing: err.missing }, 400);
+  // Base sobrecargada (sobrecarga.ts): 429 con Retry-After en vez de 500, así quien llama sabe que puede reintentar.
+  if (err instanceof Sobrecarga || esSobrecargaD1(err)) {
+    console.error('D1 sobrecargada:', c.req.method, new URL(c.req.url).pathname, err.message);
+    return c.json({ error: 'La base del CRM está con mucha carga. Probá de nuevo en un minuto.', detail: err.message, reintentar: true }, 429, cabecerasReintento());
+  }
   if (err instanceof HttpError) return c.json({ ...(err.extra ?? {}), error: err.message }, err.status as 400);
   console.error(err);
   return c.json({ error: 'Error interno del CRM.', detail: err.message }, 500);

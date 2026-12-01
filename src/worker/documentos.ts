@@ -39,7 +39,7 @@ const emailValido = (s: unknown): string | null => {
 const urlDe = (env: Env, req: Request, token: string) => `${(env.APP_URL ?? new URL(req.url).origin).replace(/\/$/, '')}/d/${token}`;
 
 interface Documento { id: number; nombre: string; categoria: string; r2_key: string; archivo: string; size: number | null; paginas: number | null;
-  owner_id: number | null; created_at: string; updated_at: string | null; archived_at: string | null }
+  owner_id: number | null; tapa_key: string | null; created_at: string; updated_at: string | null; archived_at: string | null }
 interface Enlace { id: number; token: string; document_id: number; contact_id: number | null; email: string | null; nombre: string | null; created_by: number | null;
   pide_email: number; permite_descarga: number; vence_el: string | null; revocado_at: string | null; created_at: string }
 
@@ -74,7 +74,7 @@ documentosApi.use('*', async (c, next) => {
 documentosApi.get('/', async (c) => {
   const db = c.env.DB;
   const f = await filtroEnlaces(db, c.get('ctx'));
-  const { results } = await db.prepare(`SELECT d.id, d.nombre, d.categoria, d.archivo, d.size, d.paginas, d.owner_id, d.created_at, d.updated_at,
+  const { results } = await db.prepare(`SELECT d.id, d.nombre, d.categoria, d.archivo, d.size, d.paginas, d.owner_id, d.created_at, d.updated_at, d.tapa_key IS NOT NULL AS tiene_tapa,
       u.name AS owner_name,
       (SELECT COUNT(*) FROM document_links l WHERE l.document_id = d.id AND ${f}) AS enlaces,
       (SELECT COUNT(*) FROM document_sessions s JOIN document_links l ON l.id = s.link_id WHERE s.document_id = d.id AND ${f}) AS visitas,
@@ -100,9 +100,37 @@ documentosApi.post('/', async (c) => {
   const paginas = Number(s('paginas')) > 0 && Number(s('paginas')) <= PAGINAS_MAX ? Math.round(Number(s('paginas'))) : null;
   const key = `documentos/${Date.now().toString(36)}-${azar(10)}.pdf`;
   await bucket(c.env).put(key, archivo.stream(), { httpMetadata: { contentType: 'application/pdf' }, customMetadata: { nombre: archivo.name.slice(0, 200) } });
-  const r = await c.env.DB.prepare('INSERT INTO documents (nombre, categoria, r2_key, archivo, size, paginas, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *')
-    .bind(nombre.slice(0, 200), categoria, key, archivo.name.slice(0, 200), archivo.size, paginas, ctx.user.id).first<Documento>();
+  const tapa = form.get('tapa');
+  const tapaKey = tapa instanceof File ? await guardarTapa(c.env, key, tapa) : null;
+  const r = await c.env.DB.prepare('INSERT INTO documents (nombre, categoria, r2_key, archivo, size, paginas, owner_id, tapa_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *')
+    .bind(nombre.slice(0, 200), categoria, key, archivo.name.slice(0, 200), archivo.size, paginas, ctx.user.id, tapaKey).first<Documento>();
   return c.json(r, 201);
+});
+
+// La tapa: una imagen chica (JPEG/PNG/WebP, hasta 1,5 MB) que dibuja la pantalla con PDF.js. Se guarda al lado del PDF.
+const TAPA_MAX = 1_500_000;
+async function guardarTapa(env: Env, pdfKey: string, tapa: File) {
+  if (!/^image\/(jpeg|png|webp)$/.test(tapa.type) || tapa.size > TAPA_MAX) throw new HttpError(400, 'La tapa tiene que ser una imagen de hasta 1,5 MB.');
+  const key = pdfKey.replace(/\.pdf$/, '') + '-tapa';
+  await bucket(env).put(key, tapa.stream(), { httpMetadata: { contentType: tapa.type } });
+  return key;
+}
+documentosApi.get('/:id/tapa', async (c) => {
+  const d = await documento(c.env.DB, Number(c.req.param('id')));
+  if (!d.tapa_key) throw new HttpError(404, 'Todavía no tiene tapa.');
+  const obj = await bucket(c.env).get(d.tapa_key);
+  if (!obj) throw new HttpError(404, 'Todavía no tiene tapa.');
+  return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType ?? 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
+});
+// Para los que se subieron sin tapa: la pantalla la dibuja la primera vez que los ve y la manda (formulario con «tapa»).
+documentosApi.put('/:id/tapa', async (c) => {
+  canWrite(c.get('ctx'));
+  const d = await documento(c.env.DB, Number(c.req.param('id')));
+  const tapa = (await c.req.formData()).get('tapa');
+  if (!(tapa instanceof File)) throw new HttpError(400, 'Falta la imagen de la tapa.');
+  const key = await guardarTapa(c.env, d.r2_key, tapa);
+  await c.env.DB.prepare('UPDATE documents SET tapa_key = ? WHERE id = ?').bind(key, d.id).run();
+  return c.json({ ok: true });
 });
 
 // Un documento con sus enlaces y sus visitas (con el tiempo por página).

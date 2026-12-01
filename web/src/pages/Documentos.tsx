@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { http, Icon, fmtRelative, fmtDate, Cargando, useMeta, useToast } from '../lib';
 import { Modal } from '../components';
 import { Select } from '../Select';
+import { BotonArchivos, SoltarBocetos } from './Bocetos';
 
 // Documentos con tracking (pedido de Rodrigo del 01/12/2026; src/worker/documentos.ts, docs/DOCUMENTOS.md): la biblioteca de
 // catálogos y propuestas, un enlace por destinatario y, de cada visita, hasta dónde leyó y cuánto tiempo estuvo en cada página.
@@ -10,7 +11,7 @@ import { Select } from '../Select';
 const CATEGORIA: Record<string, string> = { catalogo: 'Catálogo', propuesta: 'Propuesta', otro: 'Otro' };
 
 interface Doc { id: number; nombre: string; categoria: string; archivo: string; size: number | null; paginas: number | null; owner_id: number | null; owner_name: string | null;
-  created_at: string; updated_at: string | null; enlaces: number; visitas: number; visitantes: number; ultima_visita: string | null }
+  created_at: string; updated_at: string | null; tiene_tapa?: number; enlaces: number; visitas: number; visitantes: number; ultima_visita: string | null }
 interface Enlace { id: number; token: string; email: string | null; nombre: string | null; contacto: string | null; contact_id: number | null; creado_por: string | null; created_by: number | null;
   pide_email: number; permite_descarga: number; vence_el: string | null; revocado_at: string | null; created_at: string; visitas: number; ultima_visita: string | null }
 interface Visita { id: string; link_id: number; email: string | null; contacto: string | null; contact_id: number | null; inicio: string; ultima_senal: string; ultima_pagina: number | null;
@@ -26,15 +27,49 @@ export const fmtDuracion = (ms: number) => {
   return m < 60 ? `${m} min ${s % 60 ? `${s % 60} s` : ''}`.trim() : `${Math.floor(m / 60)} h ${m % 60} min`;
 };
 
-async function contarPaginas(file: File) {
+// Lee el PDF en la pantalla (PDF.js): cuántas páginas tiene y la tapa (página 1) como JPEG chico, para la vista previa.
+async function leerPdf(datos: ArrayBuffer): Promise<{ paginas: number | null; tapa: Blob | null }> {
   try {
     const pdfjs = await import('pdfjs-dist');
     pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-    const doc = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
-    const n = doc.numPages;
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(datos) }).promise;
+    const paginas = doc.numPages;
+    let tapa: Blob | null = null;
+    try {
+      const page = await doc.getPage(1);
+      const base = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: 480 / base.width });
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(vp.width);
+      canvas.height = Math.round(vp.height);
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      tapa = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.82));
+    } catch { /* sin tapa */ }
     await doc.destroy();
-    return n;
-  } catch { return null; }
+    return { paginas, tapa };
+  } catch { return { paginas: null, tapa: null }; }
+}
+
+// Los que se subieron antes de que hubiera tapas: se dibuja la tapa la primera vez que se ven y se guarda.
+async function completarTapa(id: number) {
+  const res = await fetch(`/api/documentos/${id}/archivo`, { credentials: 'same-origin' });
+  if (!res.ok) return false;
+  const { tapa } = await leerPdf(await res.arrayBuffer());
+  if (!tapa) return false;
+  const fd = new FormData();
+  fd.append('tapa', new File([tapa], 'tapa.jpg', { type: 'image/jpeg' }));
+  await http('PUT', `/documentos/${id}/tapa`, fd);
+  return true;
+}
+
+function Tapa({ id, tiene, alto = 56 }: { id: number; tiene: boolean; alto?: number }) {
+  const ancho = Math.round(alto * 0.72);
+  return tiene
+    ? <img className="doc-tapa" src={`/api/documentos/${id}/tapa`} alt="" loading="lazy" style={{ width: ancho, height: alto }} />
+    : <span className="doc-tapa vacia" style={{ width: ancho, height: alto }} aria-hidden><Icon name="clip" size={16} /></span>;
 }
 
 export default function DocumentosPage() {
@@ -46,6 +81,17 @@ export default function DocumentosPage() {
   const abrir = (id: number | null) => setSp((p) => { const n = new URLSearchParams(p); if (id) n.set('doc', String(id)); else n.delete('doc'); return n; }, { replace: true });
   const cargar = () => http<{ documentos: Doc[] }>('GET', '/documentos').then((d) => { setDocs(d.documentos); setError(''); }, (e) => setError((e as Error).message));
   useEffect(() => { cargar(); }, []);
+  // Tapas que faltan (documentos subidos antes): de a una, y se recarga la lista al terminar.
+  const { meta } = useMeta();
+  const [completando, setCompletando] = useState(false);
+  useEffect(() => {
+    if (!docs || completando || meta.me.role === 'viewer') return;
+    const faltan = docs.filter((d) => !d.tiene_tapa).slice(0, 5);
+    if (!faltan.length) return;
+    setCompletando(true);
+    (async () => { let alguna = false; for (const d of faltan) alguna = (await completarTapa(d.id).catch(() => false)) || alguna; if (alguna) await cargar(); })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docs]);
   return (
     <div className="content">
       <div className="page-head">
@@ -66,7 +112,7 @@ export default function DocumentosPage() {
             <tbody>
               {docs.map((d) => (
                 <tr key={d.id} onClick={() => abrir(d.id)} style={{ cursor: 'pointer' }}>
-                  <td><b>{d.nombre}</b></td>
+                  <td><span className="row" style={{ gap: 12, alignItems: 'center' }}><Tapa id={d.id} tiene={!!d.tiene_tapa} alto={48} /><b>{d.nombre}</b></span></td>
                   <td>{CATEGORIA[d.categoria] ?? d.categoria}</td>
                   <td className="num">{d.paginas ?? '—'}</td>
                   <td className="num">{d.enlaces}</td>
@@ -92,6 +138,18 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
   const [nombre, setNombre] = useState('');
   const [categoria, setCategoria] = useState('catalogo');
   const [enviando, setEnviando] = useState(false);
+  const [aviso, setAviso] = useState('');
+  const [leido, setLeido] = useState<{ paginas: number | null; tapa: Blob | null; url: string | null } | null>(null);
+  useEffect(() => () => { if (leido?.url) URL.revokeObjectURL(leido.url); }, [leido]);
+  const elegir = (f?: File) => {
+    if (!f) return;
+    if (f.type !== 'application/pdf' && !/\.pdf$/i.test(f.name)) { setAviso('Tiene que ser un PDF.'); return; }
+    setAviso('');
+    setArchivo(f);
+    setLeido(null);
+    void f.arrayBuffer().then(leerPdf).then((r) => setLeido({ ...r, url: r.tapa ? URL.createObjectURL(r.tapa) : null }));
+    if (!nombre.trim()) setNombre(f.name.replace(/\.pdf$/i, ''));
+  };
   const enviar = async () => {
     if (!archivo) return;
     setEnviando(true);
@@ -100,8 +158,9 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
       fd.append('archivo', archivo);
       fd.append('nombre', nombre.trim() || archivo.name.replace(/\.pdf$/i, ''));
       fd.append('categoria', categoria);
-      const n = await contarPaginas(archivo);
-      if (n) fd.append('paginas', String(n));
+      const r = leido ?? await leerPdf(await archivo.arrayBuffer());
+      if (r.paginas) fd.append('paginas', String(r.paginas));
+      if (r.tapa) fd.append('tapa', new File([r.tapa], 'tapa.jpg', { type: 'image/jpeg' }));
       const d = await http<{ id: number }>('POST', '/documentos', fd);
       toast('Documento subido.');
       onListo(d.id);
@@ -113,9 +172,29 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
       <button className="btn primary" disabled={!archivo || enviando} onClick={enviar}>{enviando ? 'Subiendo…' : 'Subir'}</button>
     </>}>
       <div className="stack" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <label className="field">Archivo (PDF)
-          <input className="input" type="file" accept="application/pdf,.pdf" onChange={(e) => { const f = e.target.files?.[0] ?? null; setArchivo(f); if (f && !nombre) setNombre(f.name.replace(/\.pdf$/i, '')); }} />
-        </label>
+        {/* El archivo: una zona para soltarlo o elegirlo, con los botones del Hub (no el «Seleccionar archivo» del navegador). */}
+        <div className="field">Archivo (PDF)
+          <SoltarBocetos className="doc-soltar" aviso="Soltá el PDF acá" onArchivos={(fs) => elegir(fs[0])}>
+            {archivo ? (
+              <div className="row" style={{ gap: 14, alignItems: 'center' }}>
+                {leido?.url ? <img className="doc-tapa" src={leido.url} alt="Tapa" style={{ width: 86, height: 120 }} />
+                  : <span className="doc-tapa vacia" style={{ width: 86, height: 120 }}>{leido ? <Icon name="clip" size={18} /> : <span className="small muted">Leyendo…</span>}</span>}
+                <span className="grow" style={{ minWidth: 0 }}>
+                  <b className="ellipsis" style={{ display: 'block' }}>{archivo.name}</b>
+                  <span className="muted small">{(archivo.size / 1024 / 1024).toLocaleString('es-AR', { maximumFractionDigits: 1 })} MB{leido?.paginas ? ` · ${leido.paginas} páginas` : ''}</span>
+                </span>
+                <BotonArchivos className="btn sm" multiple={false} accept="application/pdf,.pdf" onArchivos={(fs) => elegir(fs[0])}>Cambiar</BotonArchivos>
+              </div>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8 }}>
+                <Icon name="upload" size={22} />
+                <span className="muted">Arrastrá el PDF acá o</span>
+                <BotonArchivos className="btn sm" multiple={false} accept="application/pdf,.pdf" onArchivos={(fs) => elegir(fs[0])}>Elegir archivo</BotonArchivos>
+              </div>
+            )}
+          </SoltarBocetos>
+          {aviso && <span className="small" style={{ color: 'var(--bad, #b3261e)', fontWeight: 400 }}>{aviso}</span>}
+        </div>
         <label className="field">Nombre<input className="input" value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Catálogo fin de año 2026" /></label>
         <label className="field">Tipo
           <Select className="input" value={categoria} onChange={(e) => setCategoria(e.target.value)}>

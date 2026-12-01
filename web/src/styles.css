@@ -1496,7 +1496,9 @@ a.prod-foto:hover { border-color: var(--accent-ink); }
 .conv-pend .spinner { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2px solid var(--accent-soft);
   border-top-color: var(--accent-ink); animation: girar .8s linear infinite; }
 @keyframes girar { to { transform: rotate(360deg); } }
-.conv-clip { height: 38px; width: 34px; flex: none; color: var(--ui-ink-2); }
+.conv-herr { display: flex; align-items: center; flex: none; height: 38px; margin-right: -2px; }
+.conv-herr:empty { display: none; }
+.conv-clip { height: 32px; width: 30px; padding: 0; flex: none; justify-content: center; color: var(--ui-ink-2); }
 .conv.soltando .conv-lista, .conv.soltando .conv-escribir { opacity: .35; }
 .conv-soltar { position: absolute; inset: 8px; z-index: 5; border: 2px dashed var(--accent-ink); border-radius: var(--r-panel); background: var(--accent-soft);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--accent-ink); font-weight: 600; pointer-events: none; }
@@ -3469,7 +3471,7 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .msg-gif img { display: block; max-width: 100%; height: auto; max-height: 180px; width: auto; border-radius: 10px; background: var(--ui-surface-sunken); object-fit: contain; }
 .msg-gif.sticker img { max-height: 140px; background: none; border-radius: 0; }
 .gif-elegir { position: static; flex: none; display: inline-flex; }
-.conv-gif { height: 38px; padding: 0 6px; flex: none; font-size: 11px; font-weight: 800; letter-spacing: .04em; color: var(--ui-ink-2); }
+.conv-gif { height: 32px; min-width: 32px; padding: 0 4px; flex: none; justify-content: center; font-size: 11px; font-weight: 800; letter-spacing: .04em; color: var(--ui-ink-2); }
 .conv-gif.on { color: var(--accent-ink); background: var(--accent-soft); }
 .gif-pop { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 40; max-width: 420px; height: min(440px, 60vh);
   display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--ui-surface); border: 1px solid var(--ui-line);

@@ -17,7 +17,8 @@ interface Enlace { id: number; token: string; email: string | null; nombre: stri
 interface Visita { id: string; link_id: number; email: string | null; contacto: string | null; contact_id: number | null; inicio: string; ultima_senal: string; ultima_pagina: number | null;
   pagina_max: number | null; paginas_vistas: number; pct_leido: number; tiempo_ms: number; descargo: number; cerrada: number; enlace: string | null; comercial: string | null; derivada?: string | null; fuerte?: number; tarea_id?: number | null;
   paginas: Record<string, number> }
-interface Detalle { documento: Doc; enlaces: Enlace[]; visitas: Visita[] }
+interface Pagina { pagina: number; ms: number; visitas: number; pct: number }
+interface Detalle { documento: Doc; enlaces: Enlace[]; visitas: Visita[]; mapa?: Pagina[] }
 
 const linkDe = (token: string) => `${window.location.origin}/d/${token}`;
 export const fmtDuracion = (ms: number) => {
@@ -240,6 +241,10 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
         <p className="muted small" style={{ marginTop: 0 }}>
           {CATEGORIA[d.documento.categoria]} · {d.documento.paginas ?? '?'} páginas · subido {fmtDate(d.documento.created_at)}
         </p>
+        {d.visitas.length > 0 && d.mapa && d.mapa.length > 0 && <>
+          <h3>Mapa de calor</h3>
+          <MapaDeCalor mapa={d.mapa} visitas={d.visitas.length} />
+        </>}
         <h3>Visitas</h3>
         {!d.visitas.length && <p className="muted">Todavía nadie lo abrió.</p>}
         {d.visitas.length > 0 && (
@@ -257,7 +262,7 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
                     <td title={fmtDate(v.inicio, true)}>{fmtRelative(v.inicio)}{!v.cerrada ? <span className="tag ok" style={{ marginLeft: 6 }}>Leyendo</span> : null}</td>
                     <td className="num">{v.ultima_pagina ?? '—'}</td>
                     <td className="num">{v.pagina_max ? `${v.pagina_max} de ${d.documento.paginas ?? '?'}` : '—'}</td>
-                    <td className="num">{v.pct_leido}%</td>
+                    <td className="num">{Math.round(v.pct_leido)}%</td>
                     <td className="num">{fmtDuracion(v.tiempo_ms)}</td>
                     <td>{v.comercial ?? '—'}{enlaceDe(v.link_id)?.nombre ? ` · ${enlaceDe(v.link_id)!.nombre}` : ''}
                       {v.tarea_id ? <a href={`/tasks?tarea=${v.tarea_id}`} onClick={(e) => e.stopPropagation()} style={{ marginLeft: 6 }} title="Tarea de seguimiento">Tarea</a> : null}</td>
@@ -303,6 +308,30 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
 }
 
 // Segundos en cada página de una visita: una barra por página, la más larga marca la escala.
+// Todas las visitas juntas (fase 3): cada página es un cuadro, más oscuro cuanto más tiempo se quedaron en ella. Abajo, qué
+// parte de las visitas llegó a verla (2 s o más). Sirve para ver dónde se enganchan y dónde abandonan.
+function MapaDeCalor({ mapa, visitas }: { mapa: Pagina[]; visitas: number }) {
+  const max = Math.max(...mapa.map((p) => p.ms), 1);
+  const top = [...mapa].filter((p) => p.ms > 0).sort((a, b) => b.ms - a.ms).slice(0, 3);
+  return (
+    <div style={{ marginBottom: 20 }}>
+      <div className="doc-calor" role="img" aria-label="Mapa de calor por página">
+        {mapa.map((p) => {
+          const t = p.ms / max;
+          return <div key={p.pagina} className="doc-calor-pag" title={`Pág. ${p.pagina}: ${fmtDuracion(p.ms)} en total · la vio el ${p.pct} % de las visitas`}
+            style={{ background: p.ms ? `color-mix(in srgb, var(--ui-accent, #000085) ${Math.round(12 + t * 88)}%, transparent)` : 'var(--ui-line)', color: t > .5 ? '#fff' : undefined }}>
+            <span>{p.pagina}</span><small>{p.pct}%</small>
+          </div>;
+        })}
+      </div>
+      <div className="small muted" style={{ marginTop: 6 }}>
+        {visitas} {visitas === 1 ? 'visita' : 'visitas'}. Más oscuro = más tiempo; el % es la parte de las visitas que vio esa página.
+        {top.length ? ` Donde más se detienen: ${top.map((p) => `pág. ${p.pagina} (${fmtDuracion(p.ms)})`).join(', ')}.` : ''}
+      </div>
+    </div>
+  );
+}
+
 function TiempoPorPagina({ paginas, total }: { paginas: Record<string, number>; total: number }) {
   const n = Math.max(total, ...Object.keys(paginas).map(Number), 1);
   const max = Math.max(...Object.values(paginas), 1);

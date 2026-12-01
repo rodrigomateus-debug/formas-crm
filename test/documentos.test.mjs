@@ -219,3 +219,78 @@ test('documentos: la visita va al comercial con tarea, aviso y evento en la fich
   asUser = null;
   await api('DELETE', `/documentos/${doc.id}`);
 });
+
+// Fase 3 (documentosMcp.ts): desde Claude, con los mismos permisos que la pantalla; y el mapa de calor del documento.
+test('documentos: herramientas para Claude y mapa de calor', async () => {
+  asUser = null;
+  const nombre = `Catálogo MCP ${RUN}`;
+  const doc = (await api('POST', '/documentos', form({ nombre, categoria: 'catalogo', paginas: '6' }))).data;
+  const vend = (await api('POST', '/users', { email: `vend.mcp.${RUN}@formas.ar`, name: `Vale ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  const email = `lucia.${RUN}@cliente.com`;
+  const contacto = (await api('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', firstname: 'Lucía', lastname: `Mcp ${RUN}`, email, owner_id: vend.id } })).data;
+  const tokenDe = async (u) => (await api('POST', '/tokens', { name: `MCP ${u.name}`, source: 'mcp', user_id: u.id })).data.token;
+  const mcpDe = (tok) => async (name, args = {}) => {
+    const res = await fetch(`${BASE}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+    return (await res.json()).result;
+  };
+  const mcp = mcpDe(await tokenDe(vend));
+
+  // Están en la lista de herramientas.
+  const lista = await (await fetch(`${BASE}/mcp/${await tokenDe(vend)}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) })).json();
+  for (const t of ['documentos', 'crear_enlace_documento', 'quien_vio', 'documento_vistas', 'vistas_sin_comercial']) assert.ok(lista.result.tools.some((x) => x.name === t), t);
+
+  // La biblioteca y un enlace, buscando el documento por nombre.
+  assert.ok((await mcp('documentos', { buscar: `MCP ${RUN}` })).structuredContent.results.some((d) => d.id === doc.id));
+  const enl = await mcp('crear_enlace_documento', { documento: nombre, email });
+  assert.equal(enl.isError, undefined, enl.content?.[0]?.text);
+  assert.equal(enl.structuredContent.contact_id, contacto.id);
+  const token = enl.structuredContent.url.split('/d/')[1];
+  assert.equal((await visor('GET', `${token}/info`)).status, 200);
+  assert.equal((await mcp('crear_enlace_documento', { documento: `No existe ${RUN}` })).isError, true);
+
+  // Lucía lo lee: 1 y 2, y la 4 apenas (no cuenta como vista).
+  const v = (await visor('POST', `${token}/visita`, {})).data.visita;
+  await senal(token, { visita: v, actual: 2, paginas: { 1: 8000, 2: 4000, 4: 1000 } });
+
+  // El mapa de calor: todas las páginas, con el tiempo y la parte de las visitas que la vio.
+  const det = (await api('GET', `/documentos/${doc.id}`)).data;
+  assert.deepEqual(det.mapa.map((p) => [p.pagina, p.ms, p.pct]), [[1, 8000, 100], [2, 4000, 100], [3, 0, 0], [4, 1000, 0], [5, 0, 0], [6, 0, 0]]);
+  assert.equal(det.visitas[0].pct_leido, 33, '2 de 6, entero');
+
+  const vistas = (await mcp('documento_vistas', { documento: doc.id })).structuredContent;
+  assert.deepEqual([vistas.visitas, vistas.visitantes], [1, 1]);
+  assert.equal(vistas.mas_leidas[0].pagina, 1);
+  assert.equal(vistas.mapa_de_calor.length, 6);
+  assert.equal(vistas.ultimas[0].contact_id, contacto.id);
+  const quien = (await mcp('quien_vio', { contact_id: contacto.id })).structuredContent;
+  assert.equal(quien.visitas, 1);
+  assert.deepEqual(quien.documentos, [nombre]);
+  assert.equal((await mcp('quien_vio', { email })).structuredContent.visitas, 1);
+  assert.equal((await mcp('quien_vio', {})).isError, true);
+
+  // Sin comercial: un enlace a un mail sin contacto, creado por alguien que después se dio de baja.
+  const baja = (await api('POST', '/users', { email: `baja.mcp.${RUN}@formas.ar`, name: `Baja ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  asUser = baja.email;
+  const lb = (await api('POST', `/documentos/${doc.id}/enlaces`, { email: `suelto.${RUN}@otro.com` })).data;
+  asUser = null;
+  assert.equal((await api('PATCH', `/users/${baja.id}`, { active: false })).status, 200);
+  const vb = (await visor('POST', `${lb.token}/visita`, {})).data.visita;
+  await esperar(async () => (await api('GET', `/documentos/${doc.id}`)).data.visitas.find((x) => x.id === vb)?.derivada);
+  const mcpAdmin = mcpDe(await tokenDe((await api('GET', '/me')).data));
+  const sueltas = (await mcpAdmin('vistas_sin_comercial')).structuredContent.results;
+  assert.ok(sueltas.some((x) => x.email === `suelto.${RUN}@otro.com`), JSON.stringify(sueltas));
+  assert.ok(!(await mcp('vistas_sin_comercial')).structuredContent.results.some((x) => x.email === `suelto.${RUN}@otro.com`), 'Vale no ve los enlaces de otra');
+
+  // Permisos: otra comercial no ve las visitas de Vale; Producción no tiene Documentos; «Solo mira» consulta pero no crea enlaces.
+  const otra = (await api('POST', '/users', { email: `otra.mcp.${RUN}@formas.ar`, name: `Otra ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  assert.equal((await mcpDe(await tokenDe(otra))('documento_vistas', { documento: doc.id })).structuredContent.visitas, 0);
+  const prod = (await api('POST', '/users', { email: `prod.mcp.${RUN}@formas.ar`, name: `Prod ${RUN}`, profile: 'produccion', role: 'member' })).data;
+  assert.equal((await mcpDe(await tokenDe(prod))('documentos')).isError, true);
+  const mira = (await api('POST', '/users', { email: `mira.mcp.${RUN}@formas.ar`, name: `Mira ${RUN}`, profile: 'comercial', role: 'viewer' })).data;
+  const mcpMira = mcpDe(await tokenDe(mira));
+  assert.equal((await mcpMira('documentos')).isError, undefined);
+  assert.equal((await mcpMira('crear_enlace_documento', { documento: doc.id, email })).isError, true);
+  await api('DELETE', `/documentos/${doc.id}`);
+});

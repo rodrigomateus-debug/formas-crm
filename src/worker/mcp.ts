@@ -11,6 +11,7 @@ import { comentar, comentarios, resumenTareas } from './tareas';
 import { canSee, companiesFor, requireCompany, visiblePipelineIds } from './pipelines';
 import { buscarConsultas, cargarConversacion, CATALOGO, OCASIONES, pendientesDeRespuesta } from './darwin';
 import { cambiarEstadoIdea, listarIdeas } from './ideas';
+import { DOCUMENTOS_TOOLS } from './documentosMcp';
 import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, visibleSql } from './alcance';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
@@ -516,6 +517,8 @@ const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, estado: { type: 'string', enum: ['pendiente', 'en_curso', 'hecha', 'descartada'] }, respuesta: { type: 'string' } }, required: ['id', 'estado'] },
     run: async (a, ctx, env) => cambiarEstadoIdea(env.DB, ctx, Number(a.id), { estado: a.estado, respuesta: a.respuesta }),
   },
+  // Documentos (documentosMcp.ts): biblioteca, enlaces y quién leyó qué.
+  ...DOCUMENTOS_TOOLS,
 ];
 
 export async function report(db: D1Database, ctx: Ctx, type: ObjectType, groupBy: string[], filters: Filter[], sumProp?: string) {
@@ -554,6 +557,7 @@ const REGISTROS_DE: Record<string, (a: Record<string, any>) => unknown[]> = {
   associate_records: (a) => [a.from_id, a.to_id], merge_records: (a) => [a.primary_id, a.secondary_id],
   create_record: (a) => a.associate_with ?? [], log_activity: (a) => a.record_ids ?? [], create_task: (a) => a.record_ids ?? [],
   update_activity: (a) => a.record_ids ?? [], list_tasks: (a) => (a.record_id != null ? [a.record_id] : []),
+  quien_vio: (a) => [a.contact_id, a.company_id].filter((x) => x != null), crear_enlace_documento: (a) => (a.contact_id != null ? [a.contact_id] : []),
 };
 async function alcanceVentas(tool: string, a: Record<string, any>, ctx: Ctx, env: Env) {
   // El alta inteligente busca y completa registros existentes por mail, teléfono o dominio, sean de quien sean.
@@ -624,7 +628,8 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string) {
         instructions: 'CRM propio de Formas Publicitarias (reemplazo de HubSpot). Objetos: contact, company, deal, order. '
           + 'Antes de crear, buscá (search_records) para no duplicar, o usá upsert_bundle. Usá list_properties para nombres internos y opciones válidas, '
           + 'list_pipelines para etapas y list_users para propietarios. Todo lo que hagas queda en el historial con origen "mcp". '
-          + 'Salvo los administradores, cada usuario puede cambiar desde acá solo lo suyo (lo que tiene de propietario o sin propietario, y sus tareas).',
+          + 'Salvo los administradores, cada usuario puede cambiar desde acá solo lo suyo (lo que tiene de propietario o sin propietario, y sus tareas). '
+          + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial.',
       });
     case 'ping':
       return ok({});

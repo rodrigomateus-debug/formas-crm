@@ -419,10 +419,10 @@ export default function CronogramaPage() {
             <button type="button" className={`btn qf-btn${pendientes ? ' on' : ''}`} aria-pressed={pendientes} onClick={() => setPendientes(!pendientes)}
               title="Oculta lo que ya está hecho">Solo lo pendiente</button>
             {privado && <button type="button" className={`btn qf-btn${mios ? ' on' : ''}`} aria-pressed={mios} onClick={() => setMios(!mios)}
-              title="Oculta lo de los demás: quedan tus pedidos y tus encargos (y los de las personas que ves o atendés)">Solo lo mío</button>}
+              title="Oculta lo que va en general: quedan las entregas de tus pedidos y tus encargos (y los de las personas que ves o atendés)">Solo lo mío</button>}
           </div>
           {v && !puede && <div className="aviso info small" style={{ marginBottom: 12 }}>{privado
-            ? <>Tus entregas y tus encargos (y los de las personas que ves o atendés) van con todo el detalle; un clic abre el pedido. Lo de los demás dice solo qué se hace, quién va y la zona. Lo editan Logística, Producción y los administradores.</>
+            ? <>Las entregas de tus pedidos y tus encargos (y los de las personas que ves o atendés) van con todo el detalle; un clic abre el pedido. Lo demás (los retiros y egresos, y lo de los demás) dice solo qué se hace, quién va y la zona. Lo editan Logística, Producción y los administradores.</>
             : 'Ves el cronograma para saber cuándo sale cada cosa. Lo editan Logística, Producción y los administradores.'}</div>}
           {!v && !error && <div className="empty plain">Cargando la semana…</div>}
           {v && vista === 'semana' && (
@@ -891,7 +891,7 @@ function TarjetaAjena({ t, e }: { t?: Tarjeta; e?: Encargo }) {
   const titulo = e ? `De ${e.quien?.split(' ')[0] ?? 'otra persona'}` : t!.tipo === 'entrega' ? 'Un cliente' : lindo(m?.lugar) || `Un ${ROL[t!.tipo].nombre.toLowerCase()}`;
   const zona = e ? e.zona : m?.zona, chofer = e ? e.chofer : t!.chofer, hora = e ? e.hora : m?.hora;
   return (
-    <article className={`cr-tarjeta ajena${hecho ? ' hecho' : ''}`} title="Es de otra persona: se ve qué se hace, a qué zona y quién va">
+    <article className={`cr-tarjeta ajena${hecho ? ' hecho' : ''}`} title="Va en general: se ve qué se hace, a qué zona y quién va">
       <div className="cr-t-rol"><Icon name={e ? 'route' : ROL[t!.tipo].icono} size={11} />{rol}</div>
       <div className="cr-t-quien"><span>{titulo}</span></div>
       {(zona || hora || m?.expreso || t?.retira_en) && (

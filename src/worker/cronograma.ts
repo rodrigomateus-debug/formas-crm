@@ -1079,7 +1079,7 @@ async function direccionesFinnegans(env: Env, pedidos: Array<{ id: number; pedid
 }
 
 // Dónde fueron las últimas entregas a cada cliente: la dirección de sus remitos leídos, la más reciente primero.
-async function ultimasEntregas(db: D1Database, clientes: string[]) {
+export async function ultimasEntregas(db: D1Database, clientes: string[]) {
   const out = new Map<string, Array<{ direccion: string; fecha: string | null; record_id: number }>>();
   if (!clientes.length) return out;
   const { results } = await db.prepare(`SELECT p.cliente, rm.record_id, rm.fecha, json_extract(rm.lectura, '$.direccion_entrega') AS direccion

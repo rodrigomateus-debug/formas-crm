@@ -1824,6 +1824,9 @@ th:hover .fcol-btn, .fcol-btn:focus-visible, .fcol-btn[aria-expanded="true"] { o
 .cr-tarjeta[draggable="true"] { cursor: grab; } .cr-tarjeta.arrastrando { opacity: .4; }
 .cr-tarjeta.abre { cursor: pointer; } .cr-tarjeta.abre:hover:not(:has(.select-pop)) { filter: brightness(.975); }
 .cr-tarjeta.hecho { opacity: .55; }
+/* Perfil Ventas: lo de otra persona (sin el detalle), con el borde punteado para distinguirlo de lo suyo. */
+.cr-tarjeta.ajena { background: transparent; border: 1px dashed color-mix(in srgb, var(--k) 40%, transparent); padding: 5px 8px; }
+.cr-tarjeta.ajena .cr-t-quien { font-weight: 500; color: var(--ui-ink-2); }
 
 .cr-t-rol { display: flex; align-items: center; gap: 5px; font-size: 9.5px; font-weight: 700; letter-spacing: .07em; text-transform: uppercase; color: var(--k); margin-bottom: 2px; }
 /* quién pidió el encargo: debajo del destino, con su foto (arriba a la derecha va el círculo de «hecho») */

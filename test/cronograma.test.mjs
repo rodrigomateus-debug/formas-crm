@@ -204,6 +204,70 @@ test('cronograma: los movimientos salen de las fechas de ClickUp, con sus avisos
   assert.equal(viejo.hecho, true, 'un artículo entregado es una entrega hecha');
 });
 
+// Perfil Ventas (cronogramaVentas.ts, pedido de Rodrigo del 30/11/2026): lo mira. Sus entregas y sus encargos (y los de las
+// personas que atiende como back office) con todo el detalle; lo de los demás, solo qué se hace, quién va y la zona.
+test('cronograma: la vendedora ve lo suyo con detalle y lo de los demás en general', async (t) => {
+  asUser = null;
+  const st = (await api('GET', '/integrations/pedidos')).data;
+  if (!st.clickup.configured) { t.skip('wrangler dev sin CLICKUP_TOKEN de prueba (ver .dev.vars.example)'); return; }
+  const usuario = async (n, extra = {}) => (await api('POST', '/users', { email: `${n}.cr.${RUN}@formas.ar`, name: `${n} ${RUN}`, profile: 'comercial', role: 'member', ...extra })).data;
+  const vera = await usuario('Vera'), olga = await usuario('Olga');
+  const carmen = await usuario('Carmen', { perfiles: ['comercial', 'backoffice'] });
+  assert.equal((await api('PATCH', `/users/${carmen.id}`, { ve_usuarios: [vera.id] })).status, 200);
+  const pedido = mov(await semana(), 'entrega', 'Termo').record_id;
+  const antes = (await api('GET', `/records/order/${pedido}`)).data.record.owner_id ?? null;
+  const dueño = async (id) => assert.equal((await api('PATCH', `/records/order/${pedido}`, { props: { owner_id: id } })).status, 200);
+  const enc = (await api('POST', '/recorridos/encargos', { fecha: '2026-11-20', destino: { nombre: `Oficina Secreta ${RUN}`, direccion: `Av. Libertador ${PDV}, Vicente López` }, llevar: [{ que: 'Catálogo secreto' }] })).data;
+  const como = async (u) => { asUser = u.email; const v = await semana(); asUser = null; return v; };
+  try {
+    // El pedido es de Vera: lo ve entero, solo para mirar.
+    await dueño(vera.id);
+    let v = await como(vera);
+    assert.equal(v.solo_lo_suyo, true);
+    assert.equal(v.puede_editar, false);
+    const termo = mov(v, 'entrega', 'Termo');
+    assert.ok(termo, 'su entrega, con el producto');
+    assert.equal(termo.cliente, CLIENTE);
+    assert.ok(termo.despacho, 'con lo que falta para despacharla');
+    assert.ok(!termo.ajeno);
+    // El encargo que cargó Logística no es suyo: sin a dónde ni qué.
+    const e = v.encargos.find((x) => x.id === enc.id);
+    assert.equal(e.ajeno, true);
+    assert.equal(e.destino, '');
+    assert.deepEqual(e.llevar, []);
+    assert.equal(e.zona, 'Zona Norte', 'la zona, por la dirección');
+    assert.deepEqual(v.notas, []);
+    // Su back office (Carmen) lo ve igual que ella.
+    assert.equal(mov(await como(carmen), 'entrega', 'Termo')?.cliente, CLIENTE);
+
+    // Para Olga es de otra persona: una tarjeta por PDV, día y movimiento, sin el cliente, el PDV ni los productos.
+    v = await como(olga);
+    assert.ok(!JSON.stringify(v).includes(CLIENTE), 'el cliente no llega a la pantalla');
+    assert.ok(!JSON.stringify(v).includes(`Termo ${RUN}`), 'tampoco el producto');
+    assert.ok(!JSON.stringify(v).includes(`cr${RUN}`), 'ni las tareas de ClickUp');
+    assert.ok(!JSON.stringify(v).includes('Catálogo secreto'));
+    const ajenas = v.movimientos.filter((m) => m.ajeno && m.fecha === '2026-11-18' && m.tipo === 'entrega');
+    assert.ok(ajenas.length >= 1);
+    assert.ok(ajenas.every((m) => m.cliente == null && m.npdv == null && m.record_id == null && !m.articulo && !m.despacho && !m.notas));
+    const egreso = v.movimientos.find((m) => m.ajeno && m.tipo === 'egreso' && m.fecha === '2026-11-17' && /IMPREFAS/.test(m.lugar ?? ''));
+    assert.ok(egreso, 'en un egreso se ve a qué impresor se va');
+    assert.ok(!v.movimientos.some((m) => m.ajeno && (m.tipo === 'ingreso' || m.tipo === 'ingreso_impresor')), 'lo que trae el proveedor no es un viaje');
+
+    // Lo demás del cronograma sigue cerrado (la ruta del día, mover, marcar).
+    asUser = olga.email;
+    assert.equal((await api('GET', '/cronograma/ruta?fecha=2026-11-18')).status, 403);
+    assert.equal((await api('POST', '/cronograma/mover', { ids: [T], tipo: 'entrega', fecha: '2026-11-19' })).status, 403);
+    assert.equal((await api('POST', '/cronograma/hecho', { ids: [T], tipo: 'entrega', hecho: true })).status, 403);
+    const dirs = await api('GET', '/cronograma/direcciones?desde=2026-11-16&hasta=2026-11-22');
+    assert.equal(dirs.status, 200);
+    assert.ok(Object.values(dirs.data.direcciones).every((d) => !d.record_ids.includes(pedido)), 'las direcciones, solo las de sus entregas');
+  } finally {
+    asUser = null;
+    await dueño(antes);
+    await api('PATCH', `/recorridos/encargos/${enc.id}`, { estado: 'cancelado' });
+  }
+});
+
 test('cronograma: estados de despacho, con lo que falta y a quién le toca', async (t) => {
   if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('sin ClickUp de prueba'); return; }
   asUser = null;
@@ -292,11 +356,14 @@ test('cronograma: mover a otro día escribe la fecha en ClickUp, también en Cor
   v = await semana();
   assert.equal(mov(v, 'entrega', 'Mochila').fecha, '2026-11-20');
   assert.equal(mov(v, 'entrega', 'Termo').fecha, '2026-11-18', 'el termo tiene su propia fecha: no se movió');
-  // El perfil Ventas no entra al cronograma (como a Producción y Entregas).
+  // El perfil Ventas no lo edita.
   await api('POST', '/users', { email: `vende.${RUN}@formas.ar`, name: `Vende ${RUN}`, profile: 'comercial' });
   asUser = `vende.${RUN}@formas.ar`;
   assert.equal((await api('POST', '/cronograma/mover', { ids: [T], tipo: 'egreso', fecha: '2026-11-17' })).status, 403);
-  assert.equal((await api('GET', '/cronograma?desde=2026-11-16&hasta=2026-11-22')).status, 403, 'el perfil Ventas no ve el cronograma');
+  // El perfil Ventas lo mira (lo suyo con detalle, lo de los demás en general) pero no lo edita.
+  const deVentas = await api('GET', '/cronograma?desde=2026-11-16&hasta=2026-11-22');
+  assert.equal(deVentas.status, 200);
+  assert.deepEqual([deVentas.data.solo_lo_suyo, deVentas.data.puede_editar], [true, false]);
   // Logística sí.
   asUser = null;
   await api('POST', '/users', { email: `logi.${RUN}@formas.ar`, name: `Logi ${RUN}`, profile: 'logistica' });

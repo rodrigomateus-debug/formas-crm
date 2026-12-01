@@ -159,7 +159,34 @@ parada del mismo lugar en la ruta del día.
 - **Notas** del día (lo que no es de un artículo: un sobre, una muestra, un trámite) y **feriados** (se marcan en la
   cabecera del día; vienen cargados los de fin de 2026 y los de fecha fija de 2027).
 - **Quién edita**: Logística, Producción y los administradores, en todas las unidades (también Corporate, aunque
-  producción lo siga trabajando en ClickUp). El perfil Ventas no lo ve (igual que Producción y Entregas); el resto mira.
+  producción lo siga trabajando en ClickUp). El perfil Ventas lo mira con lo suyo en detalle y lo de los demás en general
+  (ver abajo); el resto mira.
+
+## Las vendedoras (perfil Ventas)
+
+Pedido de Rodrigo del 30/11/2026: «que las vendedoras puedan ver cuándo van a entregarse o retirarse sus cosas; lo suyo
+con todo el detalle y el resto en general: que tienen que ir a entregar o retirar, quién va y la zona». Y: «más que nada
+el detalle de las entregas y sus encargos, o los de sus comerciales en el caso del back office, como Carmen».
+
+- **Lo suyo, con todo el detalle**: las entregas (y los retiros y egresos) de sus pedidos y sus encargos de Recorridos,
+  igual que las ve Logística: el cliente, el PDV, los productos con su foto, el estado de despacho (qué falta y a quién le
+  toca), la dirección, el chofer, el horario fijado y las anotaciones. Un clic abre el pedido (con su despacho arriba) o el
+  encargo. «Suyo» es lo mismo que en el resto del Hub ([PERFILES.md](PERFILES.md#qué-ve-back-office-y-varios-perfiles-pedidos-de-rodrigo-del-20112026)):
+  lo de ella y lo de las personas que ve o atiende como **back office** (Carmen ve lo de Mili y Sonia con detalle). Con
+  «Lo de todos» ve todo con detalle.
+- **Lo de los demás, en general**: en el mismo día y carril, con borde punteado: «Entrega · Un cliente», «Retiro ·
+  Proveedor · ZECAT» o «Encargo · De Juana», con **la zona** (CABA, Zona Norte…, por la dirección del pedido o la ficha de la
+  empresa), **quién va** (el chofer o el expreso), el horario fijado y si ya se hizo. Sin el cliente, el PDV, los productos,
+  el pago ni las anotaciones; no se abre. Una sola tarjeta por PDV (no se sabe cuántos productos lleva). Los ingresos (los
+  trae el proveedor) no van: no son un viaje.
+- **Solo lo mío**, en la barra de filtros, saca lo de los demás.
+- Colgados y «Listos para entregar, sin fecha»: solo lo suyo. Las notas sueltas del día (texto libre de Logística) no van.
+- **Solo mira**: no mueve, no marca, no elige chofer ni cuelga, y no tiene la Ruta del día (el mapa con todas las
+  direcciones). De sus entregas ve la dirección en la tarjeta. Las anotaciones las sigue escribiendo desde su pedido.
+- Se arma en el servidor (`src/worker/cronogramaVentas.ts`): lo ajeno no llega a la pantalla. Abre `GET /api/cronograma`
+  y `GET /api/cronograma/direcciones` (solo las de sus entregas); el resto de `/api/cronograma/…` sigue cerrado. Prueba en
+  `test/cronograma.test.mjs` («la vendedora ve lo suyo con detalle…»).
+- Pendiente: la versión celular (la pestaña «Día» es de Producción y Logística).
 
 ## Estados de despacho
 

@@ -106,6 +106,8 @@ export interface Movimiento {
   // Una prenda en varios talles es un producto (talles.ts): su talle, la clave que comparten los talles del producto (del
   // PDV) y el nombre del producto sin el talle. La tarjeta los muestra juntos: «30 Campera Stone (XS 3 · S 4 · M 8…)».
   talle?: string | null; grupo?: string | null; producto?: string | null;
+  // Para la vendedora (cronogramaVentas.ts), lo de un pedido que no es suyo: sin el detalle, con la zona a la que se va.
+  ajeno?: boolean; zona?: string | null;
 }
 
 // Los movimientos de una lista, con los talles de cada producto juntos (en el orden de los talles): para el remito de
@@ -1823,6 +1825,7 @@ export interface EncargoDia {
   hora?: string | null;     // en la semana: la hora fijada a mano en esa parada
   anotaciones?: NotaLogistica[];   // las anotaciones de logística de siempre de ese destino (logistica.ts)
   bultos?: Bultos | null;   // los bultos que anotó Logística (cronograma_bultos, «enc:id»)
+  ajeno?: boolean; zona?: string | null;   // para la vendedora, el encargo de otra persona (cronogramaVentas.ts)
 }
 export interface EncargoFila {
   id: number; fecha: string; user_id: number | null; pedido_por: string | null; quien: string | null; quien_foto?: string | null; destino: string; direccion: string | null; lugar_id: number | null;

@@ -23,6 +23,7 @@ import { borrarNota as borrarNotaLogistica, crearNota, horariosDePedido, notasDe
 import { textoPactada, type ModoHora } from '../../web/src/ruta';
 import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo, vehiculos } from './vehiculos';
 import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma } from './cronograma';
+import { cronogramaVentas, direccionesVentas } from './cronogramaVentas';
 import { editarProduccion, editarProduccionGrupo, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
@@ -66,7 +67,7 @@ api.use('*', async (c, next) => {
   await next();
 });
 
-// Perfil Ventas (alcance.ts): sin Producción, Entregas, Cronograma, importar ni exportar (los remitos de sus pedidos sí los ve y los
+// Perfil Ventas (alcance.ts): sin Producción, Entregas, importar ni exportar; el Cronograma solo lo mira (cronogramaVentas.ts) (los remitos de sus pedidos sí los ve y los
 // baja, para mandárselos al cliente; revisarlos, cargarlos y cerrar entregas es de Logística); y cualquier ruta de un registro
 // (/records/<tipo>/<id>/…: la ficha, su historial, actividad, conversación, archivos, bocetos, productos, datos para
 // facturar, cambios, clonar, combinar, restaurar) solo si el registro es de ella, no tiene propietario o está asociado a lo suyo.
@@ -74,12 +75,15 @@ const SIN_VENTAS: Array<[RegExp, string]> = [
   [/\/produccion(\/|$)/, 'Producción'], [/\/(remitos|entrega|choferes)(\/|$)/, 'Entregas'], [/\/(import|export)\//, 'Importar y exportar listas'],
   [/\/cronograma(\/|$)/, 'Cronograma'],
 ];
+// El cronograma lo mira (cronogramaVentas.ts): la semana y las direcciones de sus entregas. Lo demás (la ruta del día, mover,
+// marcar…) sigue cerrado.
+const CRONOGRAMA_VENTAS = [/\/cronograma$/, /\/cronograma\/direcciones$/];
 const RUTA_REGISTRO = /\/records\/(?:contact|company|deal|order)\/(\d+)(?:\/|$)/;
 const REMITOS_VENTAS = [/\/records\/order\/\d+\/remitos$/, /\/remitos\/\d+\/archivo$/];
 api.use('*', async (c, next) => {
   const ctx = c.get('ctx');
   if (esVentas(ctx.user)) {
-    const verRemitos = c.req.method === 'GET' && REMITOS_VENTAS.some((re) => re.test(c.req.path));
+    const verRemitos = c.req.method === 'GET' && [...REMITOS_VENTAS, ...CRONOGRAMA_VENTAS].some((re) => re.test(c.req.path));
     const sin = verRemitos ? undefined : SIN_VENTAS.find(([re]) => re.test(c.req.path));
     if (sin) sinVentas(ctx, sin[1]);
   }
@@ -1794,7 +1798,10 @@ api.post('/recorridos/historial', async (c) => c.json(await importarHistorial(c.
 
 api.get('/cronograma', async (c) => {
   const q = c.req.query();
-  return c.json(await vistaCronograma(c.env.DB, c.get('ctx').user, { desde: q.desde, hasta: q.hasta, rd: q.rd, rh: q.rh }));
+  const user = c.get('ctx').user;
+  const v = await vistaCronograma(c.env.DB, user, { desde: q.desde, hasta: q.hasta, rd: q.rd, rh: q.rh });
+  // La vendedora: lo suyo con todo el detalle y lo de los demás en general (quién va, a qué zona).
+  return c.json(esVentas(user) ? await cronogramaVentas(c.env.DB, user, v) : v);
 });
 api.post('/cronograma/enviado', async (c) => c.json(await guardarEnviado(c.env, c.get('ctx'), await c.req.json())));
 // Los bultos de una tarjeta del cronograma (Logística, a mano): `{ claves, bultos }`.
@@ -1847,7 +1854,8 @@ api.get('/cronograma/ruta', async (c) => {
 // La dirección de cada parada de la semana, para las tarjetas (y si está ubicada en el mapa).
 api.get('/cronograma/direcciones', async (c) => {
   const ctx = c.get('ctx');
-  return c.json(await direccionesSemana(c.env, ctx.user, { desde: c.req.query('desde'), hasta: c.req.query('hasta') }, puedeEditarCronograma(ctx.user) && !ctx.realUser));
+  const r = await direccionesSemana(c.env, ctx.user, { desde: c.req.query('desde'), hasta: c.req.query('hasta') }, puedeEditarCronograma(ctx.user) && !ctx.realUser);
+  return c.json(esVentas(ctx.user) ? await direccionesVentas(c.env.DB, ctx.user, r) : r);
 });
 api.put('/cronograma/ruta', async (c) => c.json(await guardarRutas(c.env.DB, c.get('ctx'), await c.req.json())));
 // El chofer de una tarjeta de la semana: su parada pasa al recorrido de ese chofer ese día.

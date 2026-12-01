@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtMoneyExact, cobroPedido, fmtRelative, recordUrl, userName, propsOf, propOf, formatValue, Icon, Cargando, unidadesDe, type Activity, type CrmRecord, type ObjectType, type Filter, type Meta } from '../lib';
-import { AREAS_PEDIDO, EtapaIcono, MultiPick, QuienProduce, UnidadBadge, UserAvatar, areaPedido, etapaPedidoSlug, type AreaPedido, type PersonaProduccion } from '../components';
+import { AREAS_PEDIDO, Avatar, EtapaIcono, MultiPick, QuienProduce, UnidadBadge, UserAvatar, areaPedido, etapaPedidoSlug, type AreaPedido, type PersonaProduccion } from '../components';
 import { BotonVacias, SortPick, useColapso, type CardActions } from './Board';
 import { Select } from '../Select';
 import { BotonColapsar } from '../vistaControles';
@@ -146,12 +146,17 @@ const PropCard = memo(function PropCard({ r, type, cardProps, dragging, on, sel,
   const act = (e: React.MouseEvent, t: Activity['type']) => { e.stopPropagation(); onOpen(r.id, t); };
   const conProductos = abierto && !!prod?.articulos.length;
   const subtitle = subtitleDe(type, r, conProductos);
+  const titulo = <Link className="t" to={recordUrl(type, r.id)} draggable={false} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) e.preventDefault(); }}>{r.name}</Link>;
   return (
     <div className={`card${dragging ? ' dragging' : ''}${on ? ' on' : ''}${sel ? ' sel' : ''}`} draggable
       onClick={(e) => (canSelect && (e.metaKey || e.ctrlKey || e.shiftKey || selecting) ? acciones.current.onSelect?.(r.id) : onOpen(r.id))}
       onDragStart={(e) => { acciones.current.setDragId?.(r.id); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => acciones.current.setDragId?.(null)}>
       {canSelect && <input type="checkbox" className="card-check" checked={sel} aria-label={`Seleccionar ${r.name}`} onClick={(e) => e.stopPropagation()} onChange={() => acciones.current.onSelect?.(r.id)} />}
-      <Link className="t" to={recordUrl(type, r.id)} draggable={false} onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) e.preventDefault(); }}>{r.name}</Link>
+      {/* Empresas: con su logo al lado del nombre (pedido de Rodrigo del 01/12/2026), el mismo de la lista (favicon del
+          dominio, cacheado en el Worker, sin tocar D1); sin dominio o sin imagen, las iniciales. */}
+      {type === 'company'
+        ? <div className="card-titulo"><Avatar name={r.name} type="company" domain={r.props.domain} />{titulo}</div>
+        : titulo}
       {cardProps?.length
         ? cardProps.map((k) => { const v = formatValue(meta, type, k, r.props[k], r.props); return v ? <div key={k} className="meta" title={propOf(meta, type, k)?.label}><span className="ellipsis">{v}</span></div> : null; })
         : subtitle && <div className="meta"><span className="ellipsis">{subtitle}</span></div>}

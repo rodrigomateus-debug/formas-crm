@@ -64,6 +64,7 @@ Permisos: la tarea, el aviso y la nota son del comercial derivado y se ven con l
 |---|---|
 | `migrations/0110_documentos.sql` | `documents`, `document_links`, `document_sessions` (cada visita) y `document_page_views` (ms por página). |
 | `src/worker/documentos.ts` | `/api/documentos` (con sesión) y el visor público `/d/<token>` (`/info`, `/visita`, `/senal`, `/pdf`). `cerrarVisitas` en el cron. |
+| `src/worker/documentosMcp.ts` | Fase 3: las herramientas para Claude (se suman en `mcp.ts`). |
 | `src/worker/documentosDerivar.ts` | Fase 2: comercial, tarea, avisos (`documento`, `documento_volvio`, `documento_fuerte`) y la nota en la ficha (migración 0112). |
 | `web/visor/` | El visor: PDF.js sin React, compilado aparte a `dist/d/` (`vite.visor.config.ts`). |
 | `web/src/pages/Documentos.tsx` | La biblioteca en el Hub. |
@@ -78,7 +79,25 @@ Permisos: la tarea, el aviso y la nota son del comercial derivado y se ven con l
 3. **Cloudflare Access** (mientras siga delante del Hub): sumar `/d/*` a las rutas **sin** Access (Bypass), como `/hooks/*`.
    Si no, el cliente ve la pantalla de login de Formas en lugar del documento.
 
+## Desde Claude y mapa de calor (fase 3, `documentosMcp.ts`)
+
+Con el conector «Formas Hub» (ver [CLAUDE.md](CLAUDE.md)):
+
+| Herramienta | Qué hace |
+| --- | --- |
+| `documentos` | La biblioteca, con enlaces, visitas y última visita. |
+| `crear_enlace_documento` | El enlace para una persona (por mail o contacto), con descarga y vencimiento opcionales. Devuelve la dirección. |
+| `quien_vio` | Qué documentos abrió un contacto, un mail o una empresa, y cómo los leyó. |
+| `documento_vistas` | Visitas, visitantes, tiempo total, páginas donde más se detienen y el mapa de calor. |
+| `vistas_sin_comercial` | Visitas que no se pudieron derivar a nadie (para repartirlas a mano). |
+
+Permisos: los mismos que en la pantalla. Producción y Logística no tienen estas herramientas; cada uno ve solo las visitas
+de sus enlaces y de quienes ve («Qué ve»); «Solo mira» consulta pero no crea enlaces; con el perfil Ventas, `quien_vio` y
+`crear_enlace_documento` solo aceptan contactos y empresas que la persona ve.
+
+**Mapa de calor** (detalle del documento en el Hub): un cuadro por página, más oscuro cuanto más tiempo sumaron todas las
+visitas, con el % de visitas que la vio (2 s o más). Muestra dónde se enganchan y dónde abandonan.
+
 ## Lo que viene
 
-- **Fase 3**: herramientas MCP (`crear_enlace_documento`, `quien_vio`, `documento_vistas`, `vistas_sin_comercial`) y un
-  panel por documento con mapa de calor por página.
+- Ideas: comparar dos versiones de un catálogo con el mapa de calor; avisar cuando un enlace lleva una semana sin abrirse.

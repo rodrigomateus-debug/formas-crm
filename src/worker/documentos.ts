@@ -37,14 +37,13 @@ const emailValido = (s: unknown): string | null => {
   const e = typeof s === 'string' ? s.trim().toLowerCase() : '';
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200 ? e : null;
 };
-const urlDe = (env: Env, req: Request, token: string) => `${(env.APP_URL ?? new URL(req.url).origin).replace(/\/$/, '')}/d/${token}`;
 
 interface Documento { id: number; nombre: string; categoria: string; r2_key: string; archivo: string; size: number | null; paginas: number | null;
   owner_id: number | null; tapa_key: string | null; created_at: string; updated_at: string | null; archived_at: string | null }
 interface Enlace { id: number; token: string; document_id: number; contact_id: number | null; email: string | null; nombre: string | null; created_by: number | null;
   pide_email: number; permite_descarga: number; vence_el: string | null; revocado_at: string | null; created_at: string }
 
-async function documento(db: D1Database, id: number) {
+export async function documento(db: D1Database, id: number) {
   const d = await db.prepare('SELECT * FROM documents WHERE id = ? AND archived_at IS NULL').bind(id).first<Documento>();
   if (!d) throw new HttpError(404, 'No existe ese documento.');
   return d;
@@ -55,7 +54,7 @@ async function contactoPorEmail(db: D1Database, email: string | null) {
   return r?.id ?? null;
 }
 // Enlaces que ve: los administradores y quien ve todo, todos; Ventas, los que crearon ella y las personas que ve (alcance.ts).
-async function filtroEnlaces(db: D1Database, ctx: Ctx, al = 'l') {
+export async function filtroEnlaces(db: D1Database, ctx: Ctx, al = 'l') {
   const ve = await duenosVistos(db, ctx.user);
   return ve ? `${al}.created_by IN (${[...ve].map(Number).join(', ') || '0'})` : '1';
 }
@@ -166,7 +165,8 @@ documentosApi.get('/:id', async (c) => {
       for (const p of results) (porPagina[p.session_id] ??= {})[p.pagina] = p.ms;
     }
   }
-  return c.json({ documento: d, enlaces, visitas: visitas.map((v) => ({ ...v, paginas: porPagina[v.id] ?? {} })) });
+  const conPaginas = visitas.map((v) => ({ ...v, paginas: porPagina[v.id] ?? {} }));
+  return c.json({ documento: d, enlaces, visitas: conPaginas, mapa: mapaDeCalor(conPaginas, d.paginas) });
 });
 
 documentosApi.patch('/:id', async (c) => {
@@ -199,13 +199,12 @@ documentosApi.get('/:id/archivo', async (c) => {
     'cache-control': 'private, max-age=3600' } });
 });
 
-// Crear un enlace para un destinatario. Si no se elige el contacto, se busca por el mail.
-documentosApi.post('/:id/enlaces', async (c) => {
-  const ctx = c.get('ctx');
+// Crear un enlace para un destinatario. Si no se elige el contacto, se busca por el mail. También desde Claude (documentosMcp.ts).
+export interface NuevoEnlace { email?: string; contact_id?: number; nombre?: string; pide_email?: boolean; permite_descarga?: boolean; vence_el?: string | null }
+export async function crearEnlace(env: Env, ctx: Ctx, docId: number, body: NuevoEnlace, origen: string) {
   canWrite(ctx);
-  const db = c.env.DB;
-  const d = await documento(db, Number(c.req.param('id')));
-  const body = await c.req.json<{ email?: string; contact_id?: number; nombre?: string; pide_email?: boolean; permite_descarga?: boolean; vence_el?: string | null }>();
+  const db = env.DB;
+  const d = await documento(db, docId);
   if (body.email && !emailValido(body.email)) throw new HttpError(400, 'Ese mail no parece válido.');
   let email = emailValido(body.email);
   let contactId: number | null = null;
@@ -223,7 +222,11 @@ documentosApi.post('/:id/enlaces', async (c) => {
   const l = await db.prepare(`INSERT INTO document_links (token, document_id, contact_id, email, nombre, created_by, pide_email, permite_descarga, vence_el)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
     .bind(token, d.id, contactId, email, body.nombre?.trim().slice(0, 200) || null, ctx.user.id, pideEmail, body.permite_descarga ? 1 : 0, vence).first<Enlace>();
-  return c.json({ ...l, url: urlDe(c.env, c.req.raw, token) }, 201);
+  return { ...l!, url: `${(env.APP_URL ?? origen).replace(/\/$/, '')}/d/${token}`, documento: d.nombre };
+}
+documentosApi.post('/:id/enlaces', async (c) => {
+  const r = await crearEnlace(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json<NuevoEnlace>(), new URL(c.req.url).origin);
+  return c.json(r, 201);
 });
 
 // Desactivar un enlace (deja de abrir; sus visitas quedan).
@@ -237,6 +240,18 @@ documentosApi.delete('/enlaces/:linkId', async (c) => {
   await db.prepare('UPDATE document_links SET revocado_at = ? WHERE id = ?').bind(now(), l.id).run();
   return c.json({ ok: true });
 });
+
+// Mapa de calor (fase 3): por página, el tiempo sumado de todas las visitas que ve quien mira, en cuántas visitas se vio
+// (2 s o más) y qué parte de las visitas llegó a verla. Lo usan la pantalla y Claude (documentosMcp.ts).
+export function mapaDeCalor(visitas: { paginas: Record<number, number> }[], total: number | null) {
+  const n = Math.max(total ?? 0, ...visitas.flatMap((v) => Object.keys(v.paginas).map(Number)), 0);
+  return Array.from({ length: n }, (_, i) => {
+    const p = i + 1;
+    const ms = visitas.reduce((a, v) => a + (v.paginas[p] ?? 0), 0);
+    const vistas = visitas.filter((v) => (v.paginas[p] ?? 0) >= VISTA_MIN_MS).length;
+    return { pagina: p, ms, visitas: vistas, pct: visitas.length ? Math.round((vistas / visitas.length) * 100) : 0 };
+  });
+}
 
 // ---------- El visor público (/d/<token>, sin login) ----------
 // Lo que necesita el visor va todo bajo /d/<token>/…: así una sola regla «sin login» (Cloudflare Access) cubre todo.
@@ -331,7 +346,7 @@ visor.post('/:token/senal', async (c) => {
   const vistas = `(SELECT COUNT(*) FROM document_page_views WHERE session_id = ?1 AND ms >= ${VISTA_MIN_MS})`;
   stmts.push(db.prepare(`UPDATE document_sessions SET ultima_senal = ?2, ultima_pagina = COALESCE(?3, ultima_pagina), pagina_max = ?4,
       tiempo_ms = tiempo_ms + ?5, paginas_vistas = ${vistas},
-      pct_leido = CASE WHEN ?6 > 0 THEN MIN(100, ${vistas} * 100 / ?6) ELSE 0 END
+      pct_leido = CASE WHEN ?6 > 0 THEN MIN(100, CAST(${vistas} * 100 / CAST(?6 AS INTEGER) AS INTEGER)) ELSE 0 END
     WHERE id = ?1`).bind(s.id, new Date(ahora).toISOString(), pagina, masLejos, suma, total ?? 0));
   await db.batch(stmts);
   if (suma > 0) c.executionCtx.waitUntil(revisarFuerte(c.env, s.id).catch((e) => console.error('revisarFuerte', (e as Error).message)));

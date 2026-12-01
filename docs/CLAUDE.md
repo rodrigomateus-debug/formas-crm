@@ -22,6 +22,8 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   office, también lo de las personas que atiende, y se lo puede asignar a ellas ([PERFILES.md](PERFILES.md#back-office)). Combinar
   registros y el alta inteligente (`upsert_bundle`, que completa registros existentes sean de quien sean) quedan para los
   administradores. Todo queda en el historial a nombre de la persona, con origen «Claude».
+- **Documentos** (`documentosMcp.ts`): ver la biblioteca, crear enlaces y preguntar quién leyó qué, con los mismos
+  permisos que la pantalla ([DOCUMENTOS.md](DOCUMENTOS.md#desde-claude-y-mapa-de-calor-fase-3-documentosmcpts)).
 
 ## Una sola vez, el administrador
 

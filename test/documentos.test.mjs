@@ -41,6 +41,13 @@ test('documentos: biblioteca, enlaces y visitas con el tiempo por página', asyn
   assert.deepEqual([doc.categoria, doc.paginas], ['catalogo', 10]);
   const enLista = (await api('GET', '/documentos')).data.documentos.find((d) => d.id === doc.id);
   assert.ok(enLista, 'aparece en la biblioteca');
+  // La tapa: no venía en el formulario; la pantalla la manda después y queda para la vista previa.
+  assert.equal((await api('GET', `/documentos/${doc.id}/tapa`)).status, 404);
+  const tapa = new FormData();
+  tapa.append('tapa', new File([Buffer.from([0xff, 0xd8, 0xff, 0xe0])], 'tapa.jpg', { type: 'image/jpeg' }));
+  assert.equal((await api('PUT', `/documentos/${doc.id}/tapa`, tapa)).status, 200);
+  assert.equal((await api('GET', `/documentos/${doc.id}/tapa`)).data.length, 4);
+  assert.equal((await api('GET', '/documentos')).data.documentos.find((d) => d.id === doc.id).tiene_tapa, 1);
   const archivo = await api('GET', `/documentos/${doc.id}/archivo`);
   assert.equal(Buffer.compare(archivo.data, PDF), 0, 'el mismo PDF, desde R2');
 

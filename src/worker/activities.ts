@@ -123,10 +123,13 @@ export async function createActivity(db: D1Database, ctx: Ctx, input: ActivityIn
 
 export async function linkActivity(db: D1Database, activityId: number, recordIds: number[]) {
   if (!recordIds.length) return;
-  await db.batch(recordIds.map((rid) => db.prepare(
+  const res = await db.batch(recordIds.map((rid) => db.prepare(
     'INSERT OR IGNORE INTO activity_links (activity_id, record_id, object_type) SELECT ?, id, object_type FROM records WHERE id = ?',
   ).bind(activityId, rid)));
-  await refreshActivityDates(db, recordIds);
+  // Solo los registros con un vínculo nuevo: si ya estaban vinculados, sus fechas no cambian. La sincronización de Calendar y
+  // Gmail vuelve a pasar cada 10 minutos por las mismas reuniones y mails, y recalcular todo cada vez era la consulta que
+  // más cargaba la base (01/12/2026: «D1 DB is overloaded» en los leads de Darwin).
+  await refreshActivityDates(db, recordIds.filter((_, i) => (res[i]?.meta?.changes ?? 1) > 0));
 }
 
 export async function unlinkActivity(db: D1Database, activityId: number, recordId: number) {

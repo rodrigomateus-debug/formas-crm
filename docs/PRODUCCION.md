@@ -55,6 +55,11 @@ pastilla, el producto no está en una cotización del STP (pedidos cargados dire
   septiembre de 2026) y, si el producto no está ahí con COSTO TOTAL, `pedidos_sku_formas` (COSTO EXTRA y SETUP
   PRORRATEADO). Es la misma regla del costo teórico del tablero de Formas (`formas-tablero`, `claude/comisiones.py`).
   Los pedidos cancelados no van. El setup ya viene prorrateado por unidad en el STP.
+- **Cada hora, de verdad** (aviso de Rodrigo del 01/12/2026, PDV 31889 sin costos de logo ni fotos de su cotización a la
+  noche): el cron de GitHub saltea corridas (a fines de noviembre corría 1 a 3 veces por día). El Worker lo dispara a los
+  :20, de lunes a viernes de 9 a 20, si no corrió en los últimos 50 minutos (`src/worker/sincrostp.ts`). Necesita el
+  secreto del Worker `GITHUB_DISPATCH_TOKEN`: un token *fine-grained* de GitHub solo para este repo, con permiso
+  **Actions: Read and write** (`npx wrangler secret put GITHUB_DISPATCH_TOKEN`). Sin él, queda solo el cron de GitHub.
 - Se cruza por el PDV de Finnegans del pedido y el SKU del artículo. Si el SKU se repite en el pedido (los genéricos
   `_GE_`, o el mismo producto con dos logos), el de la misma cantidad y, si no, el que más se parece por el nombre.
 - Si el setup se cobró aparte como servicio («Setup Logo» en Finnegans) y no en la cotización, no está acá: se ve en los

@@ -30,6 +30,7 @@ import { login } from './login';
 import { resumirPendientes } from './darwin';
 import { cerrarVisitas, documentosApi, visor } from './documentos';
 import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
+import { dispararSincroPedidos } from './sincrostp';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const GMAIL_CRON = '5-59/10 * * * *';   // el mismo que en wrangler.jsonc
@@ -177,6 +178,12 @@ export default {
         }
         else await safe(() => (turno === 0 ? syncFacturas(env, { barrido }) : syncClickup(env)));
         if (turno === 1) await safe(() => refrescarFce(env));   // la lista de empresas grandes de ARCA, una vez por día
+        // A los :20, de lunes a viernes de 9 a 20 de Buenos Aires: el workflow de GitHub que carga las fotos y el costo del logo
+        // de los productos, si su cron no corrió en la última hora (sincrostp.ts).
+        const ahora = new Date(event.scheduledTime);
+        if (turno === 2 && ahora.getUTCDay() >= 1 && ahora.getUTCDay() <= 5 && ahora.getUTCHours() >= 12 && ahora.getUTCHours() <= 23) {
+          await safe(() => dispararSincroPedidos(env, ahora.getTime()));
+        }
         // Los talles de lo que todavía no se calculó o se calculó con reglas viejas (tallesdb.ts; solo la base de datos).
         await safe(() => completarTalles(env.DB));
         // Los teléfonos de los contactos y empresas para el buscador (records.ts): los que faltan o con reglas viejas.

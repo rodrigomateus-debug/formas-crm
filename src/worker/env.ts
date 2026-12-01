@@ -61,6 +61,11 @@ export interface Env {
   // GIPHY (gifs.ts): los GIFs y stickers de los chats. Sin la clave, el botón de GIF avisa que falta cargarla.
   GIPHY_API_KEY?: string;
   GIPHY_API_URL?: string;   // solo para pruebas: GIPHY simulado
+  // GitHub (sincrostp.ts): token con permiso Actions para disparar cada hora el workflow que carga las fotos y el costo del
+  // logo de los productos, porque el cron de GitHub saltea corridas. Sin el token, no se dispara.
+  GITHUB_DISPATCH_TOKEN?: string;
+  GITHUB_REPO?: string;      // por defecto rodrigomateus-debug/formas-crm
+  GITHUB_API_URL?: string;   // solo para pruebas: GitHub simulado
 }
 
 // Perfiles (pedido de Rodrigo del 02/11/2026): el área de cada usuario. Admin ve y puede todo; Comercial es el perfil

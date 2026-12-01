@@ -62,9 +62,9 @@ export interface Env {
 
 // Perfiles (pedido de Rodrigo del 02/11/2026): el área de cada usuario. Admin ve y puede todo; Comercial es el perfil
 // Ventas, que ve lo suyo (alcance.ts, 12/11/2026); Back office atiende a otras vendedoras (20/11/2026); Producción y Logística
-// ven los pedidos. Se pueden tener varios (`perfiles`, el primero el principal; alcance.ts). Qué puede hacer
+// ven los pedidos; Marketing ve la base comercial para campañas, sin pedidos ni operaciones (01/12/2026). Se pueden tener varios (`perfiles`, el primero el principal; alcance.ts). Qué puede hacer
 // (editar, borrar, solo mirar) lo dice role; un admin tiene perfil admin y viceversa.
-export const PROFILES = ['admin', 'comercial', 'backoffice', 'produccion', 'logistica'] as const;
+export const PROFILES = ['admin', 'comercial', 'backoffice', 'produccion', 'logistica', 'marketing'] as const;
 export type Profile = (typeof PROFILES)[number];
 
 export interface User {

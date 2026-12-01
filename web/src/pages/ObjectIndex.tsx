@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from 'r
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, ladoComercial, useToast, useAsync, precargar, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
+  http, qs, useMeta, esVentas, esMarketing, ladoComercial, useToast, useAsync, precargar, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
   type Activity, type CrmRecord, type Filter, type ObjectType, unidadesDe, unidadDeEmpresa, origenUnidad, unidadDeEquipo, type UnidadKey,
 } from '../lib';
 import { Avatar, CreateRecord, Drawer, FilterRow, Modal, PropertyInput, StageSelect, describeFilter, filterableProps, opsFor } from '../components';
@@ -579,8 +579,9 @@ function IndexFor({ type }: { type: ObjectType }) {
           </div>
         )}
         {/* Perfil Ventas: no importa ni exporta listas (cuida la base de clientes). Exportar está en la barra de abajo. */}
-        {!esVentas(meta.me) && <button className="btn" onClick={() => setShow('import')}><Icon name="upload" size={16} />Importar</button>}
-        <button className="btn primary" onClick={() => setShow('create')}><Icon name="plus" size={16} />{OBJECTS[type].create}</button>
+        {/* Perfil Marketing: importa y crea contactos y empresas; los negocios los mira (src/worker/alcance.ts). */}
+        {!esVentas(meta.me) && !(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && <button className="btn" onClick={() => setShow('import')}><Icon name="upload" size={16} />Importar</button>}
+        {!(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && <button className="btn primary" onClick={() => setShow('create')}><Icon name="plus" size={16} />{OBJECTS[type].create}</button>}
       </div>
 
       {/* Las vistas (Todos, Míos, guardadas) y los filtros valen para la tabla y para el tablero, como en HubSpot.

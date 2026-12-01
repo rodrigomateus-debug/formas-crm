@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { UnidadFilter } from './QuickFilters';
-import { http, qs, useMeta, esVentas, esOperaciones, atiende, useAsync, fmtMoney, fmtDate, recordUrl, stageOf, type Activity, type CrmRecord } from '../lib';
+import { http, qs, useMeta, esVentas, esOperaciones, esMarketing, atiende, useAsync, fmtMoney, fmtDate, recordUrl, stageOf, type Activity, type CrmRecord } from '../lib';
 import { UserChip, userOption } from '../components';
 import { Select } from '../Select';
 import InicioDireccion from './InicioDireccion';
@@ -53,12 +53,14 @@ function InicioEquipo() {
   const ventas = esVentas(meta.me);
   // Perfil Producción: Inicio con sus tareas, sin los números de ventas.
   const prod = esOperaciones(meta.me);
-  const [owner, setOwner] = useState(!ventas && (meta.me.role === 'admin' || meta.me.role === 'manager') ? 'all' : 'me');
+  // Marketing: los números de negocios de todo el equipo; sin la estimación ni los pedidos (son de cada vendedora).
+  const mkt = esMarketing(meta.me);
+  const [owner, setOwner] = useState(mkt || (!ventas && (meta.me.role === 'admin' || meta.me.role === 'manager')) ? 'all' : 'me');
   const [unidades, setUnidades] = useState<string[]>([]);
   const u = unidades.length ? unidades.join(',') : undefined;
   const dash = useAsync(() => http<Dash>('GET', `/dashboard${qs({ owner, unidades: u })}`), [owner, u]);
   // Estimación de ventas, pedidos y producciones (forecast.ts). Sin filtro de unidad: es lo de la vendedora.
-  const vend = useAsync(() => prod ? Promise.resolve(null) : http<Vendedora>('GET', `/dashboard/vendedora${qs({ owner })}`), [owner]);
+  const vend = useAsync(() => prod || mkt ? Promise.resolve(null) : http<Vendedora>('GET', `/dashboard/vendedora${qs({ owner })}`), [owner]);
   const v = vend.data;
   const tasks = useAsync(() => http<{ results: Activity[] }>('GET', `/tasks${qs({ due: 'today', limit: 8, unidades: u })}`), [u]);
   const closed = meta.pipelines.flatMap((p) => p.stages.filter((s) => s.is_closed).map((s) => s.id));
@@ -101,7 +103,7 @@ function InicioEquipo() {
         <div className="panel kpi"><div className="label">Negocios nuevos en {month}</div><div className="value">{sum(d?.created)}</div></div>
         </>}
       </div>
-      {!prod && <div className="kpis">
+      {!prod && !mkt && <div className="kpis">
         <div className="panel kpi" title="Lo que se espera ganar en los próximos 7 días: cada negocio abierto por la probabilidad de ganarlo en ese plazo, según los negocios parecidos del último año (misma etapa, mismo tiempo quieto)">
           <div className="label">Estimado próximos 7 días</div><div className="value">{v ? fmtMoney(v.estimacion.semana) || '$ 0' : '–'}</div>
           <div className="small muted">{v ? `${v.estimacion.negocios_semana} ${v.estimacion.negocios_semana === 1 ? 'negocio' : 'negocios'} con chance esta semana` : ''}</div></div>
@@ -125,7 +127,7 @@ function InicioEquipo() {
           )) : <div className="empty">Nada pendiente para hoy.</div>}
         </div>
         {!prod && <>
-        <div className="panel">
+        {!mkt && <div className="panel">
           <div className="panel-head"><h2>Lo que más pesa en los próximos 30 días</h2><span className="small muted" title="Probabilidad de ganarlo en 30 días y monto esperado">chance · esperado</span></div>
           {v?.estimacion.negocios.length ? v.estimacion.negocios.map((n) => (
             <div key={n.id} className="assoc-item">
@@ -136,7 +138,7 @@ function InicioEquipo() {
             </div>
           )) : <div className="empty">{vend.loading ? 'Calculando…' : 'Sin negocios con chance de cerrarse en 30 días.'}</div>}
           {v && v.estimacion.fuentes.etapa > 0 && <div className="small muted" style={{ padding: '8px 20px' }}>{v.estimacion.fuentes.etapa} negocios sin historial parecido: no suman a la estimación.</div>}
-        </div>
+        </div>}
         {/* Los clientes que escribieron por WhatsApp y nadie les contestó (Consultas.tsx, darwin.ts). */}
         <SinRespuestaInicio />
         <div className="panel">

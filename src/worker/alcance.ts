@@ -47,10 +47,12 @@ export function perfilesDe(u: Pick<User, 'profile' | 'perfiles'>): Profile[] {
   let lista: unknown[] = [];
   try { const a = JSON.parse(u.perfiles || '[]'); if (Array.isArray(a)) lista = a; } catch { /* sin lista: el de profile */ }
   const ok = [...new Set(lista.filter((p): p is Profile => (PROFILES as readonly unknown[]).includes(p)))];
+  if (u.profile !== 'admin' && ok.includes('marketing')) return ['marketing'];   // Marketing va solo, como Admin
   return u.profile === 'admin' || !ok.length ? [u.profile] : ok;
 }
-// El valor de la columna `profile` para una lista de perfiles (su CHECK solo conoce admin, comercial, produccion y logistica).
-export const profileDeLista = (ps: readonly string[]) => (ps[0] === 'backoffice' ? 'comercial' : ps[0]) as Profile;
+// El valor de la columna `profile` para una lista de perfiles (su CHECK solo conoce admin, comercial, produccion y logistica):
+// Back office y Marketing se guardan como comercial (la lista `perfiles` es la que vale).
+export const profileDeLista = (ps: readonly string[]) => (ps[0] === 'backoffice' || ps[0] === 'marketing' ? 'comercial' : ps[0]) as Profile;
 export const tienePerfil = (u: Pick<User, 'profile' | 'perfiles'>, p: Profile) => perfilesDe(u).includes(p);
 // Lo mismo en SQL, para buscar a quienes tienen un perfil (principal o extra) en `users` (con alias `al`, o sin alias).
 export const conPerfilSql = (p: Profile, al = '') => {
@@ -74,9 +76,19 @@ export const esOperaciones = (u: User) => ladoOperaciones(u) && !ladoComercial(u
 // «Lo de estas personas» (`ve_usuarios`): con este perfil, lo de ellas lo ve, lo edita, se lo asigna y lo carga a su nombre
 // como si fuera suyo (`propios`). Sin el perfil, esas personas son solo para ver.
 export const esBackoffice = (u: User) => u.role !== 'admin' && tienePerfil(u, 'backoffice');
-export const nombrePerfil = (u: User) => (esLogistica(u) ? 'Logística' : esProduccion(u) ? 'Producción' : 'Ventas');
+// Marketing (pedido de Rodrigo del 01/12/2026, «armemos un perfil para marketing y dáselo a Eros»). Trabaja con la base
+// comercial para campañas, no con los pedidos ni con operaciones. Va solo (como Admin: elegirlo saca los demás perfiles).
+//   - Contactos y empresas: todos. Crea, importa y exporta; edita los suyos y los sin propietario (los leads), no los de una
+//     vendedora (los ve, como «Solo para ver»). Lo que crea queda a su nombre.
+//   - Negocios: todos (de todos los pipelines), para medir de dónde vienen y cuántos se cierran; solo mirar (no crea ni edita).
+//   - Pedidos: ninguno (ni en la ficha de la empresa).
+//   - Documentos, toda la biblioteca y los enlaces; Analíticas → Consultas por WhatsApp (todas); Notas de productos, mirar.
+//   - Sin Producción, Cronograma, Recorridos, Entregas ni Configuración.
+//   - Tareas, actividad y conversaciones: las suyas y las de lo que ve.
+export const esMarketing = (u: User) => u.role !== 'admin' && tienePerfil(u, 'marketing');
+export const nombrePerfil = (u: User) => (esMarketing(u) ? 'Marketing' : esLogistica(u) ? 'Logística' : esProduccion(u) ? 'Producción' : 'Ventas');
 // Perfiles que no ven todo el CRM (cada uno con su regla, abajo).
-export const restringido = (u: User) => ladoComercial(u) || ladoOperaciones(u);
+export const restringido = (u: User) => ladoComercial(u) || ladoOperaciones(u) || esMarketing(u);
 
 // Gerencia (pedido de Rodrigo del 18/11/2026: «Wanda es la gerenta, debería poder ver y editar todo lo que corresponde a
 // Corporate»). Una vendedora con `gerencia_team` (Configuración → Usuarios → Gerencia de) ve y edita como si fuera suyo lo de
@@ -167,6 +179,8 @@ export async function esDeSuEquipo(db: D1Database, user: User, ownerId: unknown)
 // dato del pedido): así sirve igual en consultas con ? que con ?1, ?2… La subconsulta no depende de la fila: SQLite la
 // arma una sola vez (sus registros y lo asociado a ellos), que es poco aunque la lista sea de miles.
 export function visibleSql(al: string, user: User): string {
+  // Marketing: contactos, empresas y negocios, todos; pedidos, ninguno.
+  if (esMarketing(user)) return `(${al}.object_type IN ('contact', 'company', 'deal'))`;
   // Producción y Logística: los pedidos; de contactos y empresas, los proveedores y los que están en algún pedido (por el
   // índice de asociaciones de cada registro: es una búsqueda corta por fila).
   const ops = ladoOperaciones(user) ? `(${al}.object_type = 'order' OR (${al}.object_type IN ('company', 'contact') AND (json_extract(${al}.props, '$.tipo_de_relacion') = 'proveedor'
@@ -204,6 +218,7 @@ async function duenio(db: D1Database, ownerId: number | null) {
 const NOMBRE: Record<string, string> = { contact: 'Este contacto', company: 'Esta empresa', deal: 'Este negocio', order: 'Este pedido' };
 
 export async function puedeVer(db: D1Database, user: User, row: Pick<RecordRow, 'id' | 'object_type' | 'owner_id'>) {
+  if (esMarketing(user)) return row.object_type !== 'order';
   if (ladoOperaciones(user) && row.object_type === 'order') return true;
   if (esOperaciones(user)) {
     if (row.object_type === 'deal') return false;
@@ -218,6 +233,7 @@ export async function puedeVer(db: D1Database, user: User, row: Pick<RecordRow, 
 export async function assertVisible(db: D1Database, meta: Meta, user: User, row: RecordRow) {
   if (row.object_type === 'deal') await assertDealVisible(meta, user, row.pipeline_id);
   if (await puedeVer(db, user, row)) return;
+  if (esMarketing(user)) throw new HttpError(403, 'Los pedidos no están en el perfil Marketing.', { ajeno: true });
   if (esOperaciones(user)) {
     throw new HttpError(403, row.object_type === 'deal' ? `Los negocios no están en el perfil ${nombrePerfil(user)}.`
       : `${NOMBRE[row.object_type] ?? 'Este registro'} no está en ningún pedido ni es un proveedor: no está en el perfil ${nombrePerfil(user)}.`, { ajeno: true });
@@ -237,7 +253,20 @@ export async function idsVisibles(db: D1Database, user: User, ids: number[]) {
 export async function assertActividadVisible(db: D1Database, user: User, activityId: number) {
   if (!restringido(user)) return;
   const ok = await db.prepare(`SELECT 1 FROM activities a WHERE a.id = ? AND ${actividadVisibleSql('a', user)}`).bind(activityId).first();
-  if (!ok) throw new HttpError(403, esOperaciones(user) ? `Esta actividad es de registros que no están en el perfil ${nombrePerfil(user)}.` : 'Esta actividad es de registros de otra vendedora.', { ajeno: true });
+  if (!ok) throw new HttpError(403, esOperaciones(user) || esMarketing(user) ? `Esta actividad es de registros que no están en el perfil ${nombrePerfil(user)}.` : 'Esta actividad es de registros de otra vendedora.', { ajeno: true });
+}
+
+// Marketing: ¿lo puede cambiar? Contactos y empresas suyos o sin propietario; negocios y pedidos, no. Como propietario se
+// pone solo a sí mismo (o lo deja sin).
+export async function marketingPuedeCambiar(db: D1Database, user: User, rec: { object_type?: string; name: string; owner_id: number | null }, props?: Record<string, unknown>) {
+  if (!esMarketing(user)) return;
+  if (rec.object_type === 'deal' || rec.object_type === 'order') throw new HttpError(403, `${rec.object_type === 'deal' ? 'Los negocios' : 'Los pedidos'} en el perfil Marketing son para mirar.`);
+  if (rec.owner_id != null && Number(rec.owner_id) !== user.id) {
+    const de = (await duenio(db, rec.owner_id)) ?? 'otra persona';
+    throw new HttpError(403, `«${rec.name}» es de ${de}: lo puede cambiar ella o un administrador.`);
+  }
+  const owner = props?.owner_id;
+  if (owner != null && owner !== '' && Number(owner) !== user.id) throw new HttpError(403, 'En el perfil Marketing podés ponerte vos como propietario o dejarlo sin. Para asignárselo a otra persona, pedíselo a un administrador.');
 }
 
 // Pantallas y funciones que Ventas no tiene.

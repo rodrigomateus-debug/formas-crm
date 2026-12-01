@@ -10,6 +10,7 @@ ve). Se eligen en Configuración → Usuarios.
 | Back office | Lo mismo, y lo de las personas que atiende lo ve **y lo edita**: les asigna, carga a su nombre y pide encargos por ellas. |
 | Producción | Lo suyo: pedidos, Producción, Entregas y Cronograma (ver abajo). Edita Producción. |
 | Logística | Producción, Pedidos, Entregas, Recorridos y Cronograma (ver abajo). Revisa remitos y cierra entregas. |
+| Marketing | Contactos, empresas y negocios de todos, Documentos y Consultas por WhatsApp; sin pedidos ni operaciones ([ver abajo](#perfil-marketing-pedido-de-rodrigo-del-01122026)). Va solo. |
 
 Permisos (para los que no son Admin): **Edita** crea y edita; **Edita y borra** además borra y restaura; **Solo mira** no
 cambia nada.
@@ -190,6 +191,33 @@ que solo aparece en el perfil Logística: los administradores lo tienen en Entre
 
 Se controla en el mismo lugar (`src/worker/alcance.ts`, `esOperaciones`: Producción o Logística), también con Claude.
 Prueba: `test/ventas.test.mjs`.
+
+## Perfil Marketing (pedido de Rodrigo del 01/12/2026)
+
+«Armemos un perfil para marketing y dáselo a Eros». Marketing trabaja con la base comercial para campañas, no con los pedidos
+ni con operaciones:
+
+| Módulo | Ve | Puede hacer |
+|---|---|---|
+| Contactos y empresas | Todos | Crear, importar y exportar; editar los suyos y los sin propietario (leads). Los de una vendedora, «Solo para ver». |
+| Negocios | Todos, de todos los pipelines | Solo mirar (no crea, no edita, no los asocia) |
+| Pedidos | No (ni en la ficha de la empresa) | No |
+| Documentos | Toda la biblioteca y el tracking de todos los enlaces | Subir y crear enlaces |
+| Analíticas | Consultas por WhatsApp, todas | Mirar |
+| Notas de productos | Sí | Mirar |
+| Producción, Cronograma, Recorridos, Entregas, Configuración | No | No |
+| Tareas, actividad y conversaciones | Las suyas y las de lo que ve | Lo de siempre |
+| Inicio | Los números de negocios de todo el equipo (o de una persona) y sus tareas; sin la estimación ni los pedidos | |
+
+Lo que crea queda a su nombre; como propietario se pone solo a sí mismo (o lo deja sin). Al importar, lo que ya existe y es
+de otra persona no lo completa: sale como error de esa fila. **Va solo**, como Admin: elegirlo en Configuración → Usuarios saca
+los demás perfiles. En la base, `perfiles = ["marketing"]` y `profile = 'comercial'` (el CHECK de `profile` no lo conoce).
+
+Implicancia: ve los datos de contacto y los montos de los negocios de todas las vendedoras, pero no los puede cambiar.
+
+Eros Presa pasó de Admin a Marketing con permiso «Edita» (migración `0111_marketing.sql`). Se controla en el servidor
+(`src/worker/alcance.ts`: `esMarketing`, `marketingPuedeCambiar`; las rutas cerradas en `api.ts`, `SIN_MARKETING`), así vale
+igual para la pantalla, la API y Claude (que tampoco crea ni cambia negocios o pedidos). Prueba: `test/marketing.test.mjs`.
 
 ## Barra lateral y pantalla de inicio (pedido de Rodrigo del 16/11/2026)
 

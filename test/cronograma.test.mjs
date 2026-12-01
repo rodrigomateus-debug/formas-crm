@@ -230,6 +230,9 @@ test('cronograma: la vendedora ve lo suyo con detalle y lo de los demás en gene
     assert.equal(termo.cliente, CLIENTE);
     assert.ok(termo.despacho, 'con lo que falta para despacharla');
     assert.ok(!termo.ajeno);
+    // Con detalle, solo las entregas de su pedido: el retiro, el egreso y los ingresos del termo no (1/12/2026).
+    assert.ok(!v.movimientos.some((m) => !m.ajeno && m.tipo !== 'entrega'), 'solo las entregas van con detalle');
+    assert.ok(!v.movimientos.some((m) => m.tipo === 'egreso' && m.articulo.startsWith('Termo')), 'el egreso del termo, sin el producto');
     // El encargo que cargó Logística no es suyo: sin a dónde ni qué.
     const e = v.encargos.find((x) => x.id === enc.id);
     assert.equal(e.ajeno, true);

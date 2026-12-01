@@ -1,13 +1,14 @@
 // El cronograma para el perfil Ventas (pedido de Rodrigo del 30/11/2026): «que las vendedoras puedan ver cuándo se
-// entregan o se retiran sus cosas». Lo suyo (sus pedidos y sus encargos, y lo de las personas que ve o atiende como back
-// office) va con todo el detalle; lo de los demás, en el mismo día pero en general: qué se hace (entrega, retiro, egreso,
-// encargo), quién va y la zona, sin el cliente, el PDV, los productos, el pago ni las anotaciones. Es de solo mirar.
+// entregan o se retiran sus cosas». Lo suyo (las entregas de sus pedidos y sus encargos, y las de las personas que ve o
+// atiende como back office) va con todo el detalle; el resto (lo de los demás y los retiros y egresos de sus pedidos, desde
+// el 1/12/2026), en el mismo día pero en general: qué se hace (entrega, retiro, egreso, encargo), quién va y la zona, sin
+// el cliente, el PDV, los productos, el pago ni las anotaciones. Es de solo mirar.
 // Se arma en el servidor, así lo ajeno nunca llega a la pantalla. Ver docs/CRONOGRAMA.md.
 import type { User } from './env';
 import { duenosVistos } from './alcance';
 import { direccionesDePedidos } from './direcciones';
-import { llega, lugaresPorId, type DireccionParada, type EncargoDia, type Movimiento, type Tipo } from './cronograma';
-import { nombreZona, zonaDe } from '../../web/src/zonas';
+import { llega, lugaresPara, lugaresPorId, ultimasEntregas, unicoLugar, type DireccionParada, type EncargoDia, type Movimiento, type Tipo } from './cronograma';
+import { nombreZona, zonaDe, type Zona } from '../../web/src/zonas';
 
 type VistaCr = {
   movimientos: Movimiento[]; encargos: EncargoDia[]; colgados: Movimiento[]; notas: unknown[];
@@ -34,23 +35,50 @@ export async function suyosDelCronograma(db: D1Database, user: User, recordIds: 
   };
 }
 
-// La zona de cada entrega ajena (por la dirección del pedido o la de la ficha de su empresa) y de cada retiro o egreso (la
-// del proveedor o impresor), sin buscar nada afuera.
+// La zona de cada tarjeta en general, sin buscar nada afuera (pedido de Rodrigo del 1/12/2026: «en todo lo que no ve,
+// que vea la zona»). Una entrega, por la misma dirección que usa la Ruta del día en el orden en que la elige: la de la
+// tarjeta «Entrega» del pedido, la cargada a mano, la de Finnegans ya guardada, la de la última entrega a ese cliente, la
+// de la ficha de la empresa y, por último, la libreta de Logística. Un retiro o un egreso, por la libreta (con su columna
+// «Zona») y si no por la ficha del proveedor o impresor. De cada una sale la zona con zonaDe.
 async function zonasDe(db: D1Database, movs: Movimiento[]) {
   const pedidos = [...new Set(movs.filter((m) => m.tipo === 'entrega' && m.record_id).map((m) => m.record_id!))];
   const dirs = await direccionesDePedidos(db, pedidos);
-  const { results } = pedidos.length || movs.some((m) => m.company_id) ? await db.prepare(`SELECT r.id,
-      COALESCE((SELECT c.props FROM associations s JOIN records c ON c.id = CASE WHEN s.from_id = r.id THEN s.to_id ELSE s.from_id END
-        AND c.object_type = 'company' AND c.archived = 0 WHERE r.object_type = 'order' AND (s.from_id = r.id OR s.to_id = r.id) ORDER BY s.is_primary DESC LIMIT 1), r.props) AS props
-    FROM records r WHERE r.id IN (SELECT value FROM json_each(?))`)
-    .bind(JSON.stringify([...pedidos, ...movs.map((m) => m.company_id).filter((x): x is number => !!x)])).all<{ id: number; props: string | null }>() : { results: [] };
-  const dirFicha = new Map<number, string>();
-  for (const r of results) {
-    try { const p = JSON.parse(r.props ?? '{}') as { address?: string; city?: string }; if (p.address || p.city) dirFicha.set(r.id, [p.address, p.city].filter(Boolean).join(', ')); } catch { /* sin dirección */ }
-  }
+  const { results: props } = pedidos.length ? await db.prepare(`SELECT r.id, json_extract(r.props, '$.direccion_entrega') AS manual,
+      (SELECT f.direccion FROM direcciones_finnegans f WHERE f.record_id = r.id) AS finnegans,
+      (SELECT c.id FROM associations s JOIN records c ON c.id = CASE WHEN s.from_id = r.id THEN s.to_id ELSE s.from_id END AND c.object_type = 'company' AND c.archived = 0
+        WHERE s.from_id = r.id OR s.to_id = r.id ORDER BY s.is_primary DESC LIMIT 1) AS company_id
+    FROM records r WHERE r.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(pedidos))
+    .all<{ id: number; manual: string | null; finnegans: string | null; company_id: number | null }>() : { results: [] };
+  const pedido = new Map(props.map((p) => [p.id, p]));
+  const empresas = [...new Set([...props.map((p) => p.company_id), ...movs.map((m) => m.company_id)].filter((x): x is number => !!x))];
+  const { results: fichas } = empresas.length ? await db.prepare(`SELECT id, json_extract(props, '$.address') AS address, json_extract(props, '$.city') AS city
+    FROM records WHERE id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(empresas)).all<{ id: number; address: string | null; city: string | null }>() : { results: [] };
+  const ficha = new Map(fichas.filter((f) => f.address || f.city).map((f) => [f.id, { direccion: [f.address, f.city].filter(Boolean).join(', '), localidad: f.city }]));
+  const historial = await ultimasEntregas(db, [...new Set(movs.filter((m) => m.tipo === 'entrega' && m.cliente).map((m) => m.cliente!))]);
+  const nombreDe = (m: Movimiento) => (m.tipo === 'entrega' ? m.cliente : m.lugar);
+  const libreta = await lugaresPara(db, [...new Set(movs.map(nombreDe).filter((x): x is string => !!x))]);
+  // De la libreta: el lugar único de ese nombre o, si tiene varios, la zona en la que coinciden todos.
+  const deLibreta = (nombre: string | null | undefined): Zona | null => {
+    const ls = nombre ? libreta.get(nombre)?.exactos ?? [] : [];
+    const u = unicoLugar(ls);
+    if (u) return zonaDe({ zona: u.zona, localidad: u.localidad, direccion: u.direccion });
+    const zs = new Set(ls.map((l) => zonaDe({ zona: l.zona, localidad: l.localidad, direccion: l.direccion })));
+    return zs.size === 1 ? [...zs][0] : null;
+  };
+  const deDir = (d: string | null | undefined, localidad?: string | null) => (d || localidad ? zonaDe({ direccion: d, localidad }) : null);
   return (m: Movimiento) => {
-    const d = m.tipo === 'entrega' ? (m.record_id ? (dirs.get(m.record_id) ?? []).find((x) => !x.retira)?.direccion : null) ?? dirFicha.get(m.record_id ?? -1) : dirFicha.get(m.company_id ?? -1);
-    const z = d ? zonaDe({ direccion: d }) : null;
+    let z: Zona | null = null;
+    if (m.tipo === 'entrega') {
+      const p = m.record_id ? pedido.get(m.record_id) : undefined;
+      const enTarjeta = (m.record_id ? dirs.get(m.record_id) ?? [] : []).filter((x) => !x.retira);
+      const suya = (m.dir != null ? enTarjeta.find((x) => x.id === m.dir) : null) ?? enTarjeta[0];
+      const previa = (m.cliente ? historial.get(m.cliente) ?? [] : []).find((h) => h.record_id !== m.record_id);
+      const f = p?.company_id ? ficha.get(p.company_id) : undefined;
+      z = deDir(suya?.direccion) ?? deDir(p?.manual) ?? deDir(p?.finnegans) ?? deDir(previa?.direccion) ?? deDir(f?.direccion, f?.localidad) ?? deLibreta(m.cliente);
+    } else {
+      const f = m.company_id ? ficha.get(m.company_id) : undefined;
+      z = deLibreta(m.lugar) ?? deDir(f?.direccion, f?.localidad);
+    }
     return z ? nombreZona(z) : null;
   };
 }
@@ -90,8 +118,11 @@ function encargoAjeno(e: EncargoDia, zona: string | null): EncargoDia {
 export async function cronogramaVentas<T extends VistaCr>(db: D1Database, user: User, v: T): Promise<T & { solo_lo_suyo: boolean }> {
   const suyo = await suyosDelCronograma(db, user, [...v.movimientos, ...v.colgados, ...v.sin_fecha].map((m) => m.record_id));
   if (!suyo) return { ...v, solo_lo_suyo: false };
-  const propios = v.movimientos.filter((m) => suyo.pedido(m.record_id));
-  const otros = v.movimientos.filter((m) => !suyo.pedido(m.record_id));
+  // Con detalle, solo las entregas de sus pedidos (pedido de Rodrigo del 1/12/2026). Los retiros y egresos de sus pedidos
+  // van en general, como los de los demás, y los ingresos (los trae el proveedor) no van.
+  const conDetalle = (m: Pick<Movimiento, 'tipo' | 'record_id'>) => m.tipo === 'entrega' && suyo.pedido(m.record_id);
+  const propios = v.movimientos.filter(conDetalle);
+  const otros = v.movimientos.filter((m) => !conDetalle(m));
   const zona = await zonasDe(db, otros);
   const encOtros = v.encargos.filter((e) => !suyo.encargo(e));
   const lugares = await lugaresPorId(db, encOtros.map((e) => e.lugar_id));
@@ -100,9 +131,9 @@ export async function cronogramaVentas<T extends VistaCr>(db: D1Database, user: 
     ...v,
     movimientos: [...propios, ...ajenos(otros, zona)],
     encargos: v.encargos.map((e) => (suyo.encargo(e) ? e : encargoAjeno(e, zonaEnc(e)))),
-    // Colgados y «listos sin fecha»: solo lo suyo (lo de los demás no tiene día ni a dónde va nadie). Las notas sueltas del
+    // Colgados y «listos sin fecha»: solo sus entregas (lo de los demás no tiene día ni a dónde va nadie). Las notas sueltas del
     // día son texto libre de Logística: no van.
-    colgados: v.colgados.filter((m) => suyo.pedido(m.record_id)),
+    colgados: v.colgados.filter(conDetalle),
     sin_fecha: v.sin_fecha.filter((s) => suyo.pedido(s.record_id)),
     notas: [],
     choferes: [], expresos: [],

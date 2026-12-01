@@ -168,19 +168,24 @@ Pedido de Rodrigo del 30/11/2026: «que las vendedoras puedan ver cuándo van a 
 con todo el detalle y el resto en general: que tienen que ir a entregar o retirar, quién va y la zona». Y: «más que nada
 el detalle de las entregas y sus encargos, o los de sus comerciales en el caso del back office, como Carmen».
 
-- **Lo suyo, con todo el detalle**: las entregas (y los retiros y egresos) de sus pedidos y sus encargos de Recorridos,
+- **Lo suyo, con todo el detalle**: las entregas de sus pedidos y sus encargos de Recorridos (desde el 1/12/2026, pedido
+  de Rodrigo: «que solo vea las entregas de sus pedidos»; los retiros y egresos de sus pedidos van en general, como los de
+  los demás, y sus ingresos no van),
   igual que las ve Logística: el cliente, el PDV, los productos con su foto, el estado de despacho (qué falta y a quién le
   toca), la dirección, el chofer, el horario fijado y las anotaciones. Un clic abre el pedido (con su despacho arriba) o el
   encargo. «Suyo» es lo mismo que en el resto del Hub ([PERFILES.md](PERFILES.md#qué-ve-back-office-y-varios-perfiles-pedidos-de-rodrigo-del-20112026)):
   lo de ella y lo de las personas que ve o atiende como **back office** (Carmen ve lo de Mili y Sonia con detalle). Con
   «Lo de todos» ve todo con detalle.
-- **Lo de los demás, en general**: en el mismo día y carril, con borde punteado: «Entrega · Un cliente», «Retiro ·
-  Proveedor · ZECAT» o «Encargo · De Juana», con **la zona** (CABA, Zona Norte…, por la dirección del pedido o la ficha de la
-  empresa), **quién va** (el chofer o el expreso), el horario fijado y si ya se hizo. Sin el cliente, el PDV, los productos,
+- **Lo demás, en general** (lo de los demás y los retiros y egresos de sus pedidos): en el mismo día y carril, con borde punteado: «Entrega · Un cliente», «Retiro ·
+  Proveedor · ZECAT» o «Encargo · De Juana», con **la zona** (CABA, Zona Norte…). La de una entrega sale de la misma
+  dirección que usa la Ruta del día (tarjeta «Entrega», la cargada a mano, la de Finnegans ya guardada, la de la última
+  entrega a ese cliente, la ficha de la empresa y la libreta); la de un retiro o egreso, de la libreta de Logística (su
+  columna «Zona») o de la ficha del proveedor, sin buscar nada afuera. Además, **quién va** (el chofer o el expreso), el
+  horario fijado y si ya se hizo. Sin el cliente, el PDV, los productos,
   el pago ni las anotaciones; no se abre. Una sola tarjeta por PDV (no se sabe cuántos productos lleva). Los ingresos (los
   trae el proveedor) no van: no son un viaje.
 - **Solo lo mío**, en la barra de filtros, saca lo de los demás.
-- Colgados y «Listos para entregar, sin fecha»: solo lo suyo. Las notas sueltas del día (texto libre de Logística) no van.
+- Colgados y «Listos para entregar, sin fecha»: solo sus entregas. Las notas sueltas del día (texto libre de Logística) no van.
 - **Solo mira**: no mueve, no marca, no elige chofer ni cuelga, y no tiene la Ruta del día (el mapa con todas las
   direcciones). De sus entregas ve la dirección en la tarjeta. Las anotaciones las sigue escribiendo desde su pedido.
 - Se arma en el servidor (`src/worker/cronogramaVentas.ts`): lo ajeno no llega a la pantalla. Abre `GET /api/cronograma`

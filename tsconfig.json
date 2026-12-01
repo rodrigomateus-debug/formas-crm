@@ -12,5 +12,5 @@
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": ["src", "web/src", "web/chofer/src"]
+  "include": ["src", "web/src", "web/chofer/src", "web/visor/src"]
 }

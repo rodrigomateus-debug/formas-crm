@@ -28,6 +28,7 @@ import { leerPendientes } from './remitos';
 import { cerrarPendientes } from './rendimiento';
 import { login } from './login';
 import { resumirPendientes } from './darwin';
+import { cerrarVisitas, documentosApi, visor } from './documentos';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const GMAIL_CRON = '5-59/10 * * * *';   // el mismo que en wrangler.jsonc
@@ -52,6 +53,7 @@ const authed = async (c: { env: Env; req: { raw: Request }; set: (k: 'ctx', v: C
 
 app.use('/api/*', authed);
 app.route('/api/migrate', migrate);
+app.route('/api/documentos', documentosApi);   // Documentos con tracking (documentos.ts)
 app.route('/api', api);
 
 // API compatible con HubSpot para los tableros: misma ruta que api.hubapi.com (https://<crm>/crm/v3/...),
@@ -95,6 +97,10 @@ app.get('/contacts/:portal/record/:typeId/:id', (c) => {
   const path = { '0-1': 'contacts', '0-2': 'companies', '0-3': 'deals', '0-123': 'orders' }[c.req.param('typeId')] ?? 'contacts';
   return c.redirect(`/${path}/${c.req.param('id')}`, 301);
 });
+
+// El visor de Documentos (documentos.ts, web/visor): /d/<token>, sin login, para los clientes. En Cloudflare Access, /d/* va sin
+// Access (Bypass), como /hooks/*. Los archivos del visor (/d/assets/…) siguen de largo a ASSETS.
+app.route('/d', visor);
 
 app.get('/health', (c) => c.json({ ok: true }));
 
@@ -169,6 +175,8 @@ export default {
         await safe(() => completarTalles(env.DB));
         // Los teléfonos de los contactos y empresas para el buscador (records.ts): los que faltan o con reglas viejas.
         await safe(() => completarTelefonos(env.DB));
+        // Las visitas a Documentos con 30 minutos sin señales (documentos.ts; solo la base de datos).
+        await safe(() => cerrarVisitas(env.DB));
       }
     })());
   },

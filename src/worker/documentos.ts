@@ -1,0 +1,324 @@
+import { Hono } from 'hono';
+import type { Ctx, Env } from './env';
+import { HttpError, now } from './env';
+import { canWrite } from './auth';
+import { duenosVistos, esOperaciones } from './alcance';
+
+// Documentos con tracking (pedido de Rodrigo del 01/12/2026; fase 1 de docs/DOCUMENTOS.md). Reemplaza Documentos de HubSpot:
+// - Biblioteca: PDFs (catálogos, propuestas) guardados en R2 (binding DOCUMENTOS).
+// - Enlaces: uno por destinatario, /d/<token>. Opciones: pedir el mail para ver, permitir la descarga, vencimiento.
+// - Visor propio (web/visor): el documento nunca sale como PDF suelto. Mide qué página está a la vista y cuánto tiempo, con
+//   la pestaña activa, y lo manda cada 5 segundos (y al cerrar). Con eso cada visita sabe la última página, la más lejana,
+//   el % leído y el tiempo por página.
+// - Una visita termina a los 30 minutos sin señales (el cron la cierra); si vuelve a abrir, es una visita nueva.
+// La derivación al comercial (tarea y aviso) es la fase 2.
+
+export const CATEGORIAS = ['catalogo', 'propuesta', 'otro'] as const;
+const MAX = 80 * 1024 * 1024;
+const VISITA_MS = 30 * 60_000;     // sin señales por más de esto, la visita se cierra
+const VISTA_MIN_MS = 2_000;        // una página cuenta como vista con 2 s o más a la vista
+const SENAL_MAX_MS = 20_000;       // tope por página en cada señal (el visor manda cada 5 s)
+const PAGINAS_MAX = 2_000;
+
+type App = { Bindings: Env; Variables: { ctx: Ctx } };
+
+function bucket(env: Env) {
+  if (!env.DOCUMENTOS) throw new HttpError(503, 'Falta el almacenamiento de documentos (R2, binding DOCUMENTOS). Ver docs/DOCUMENTOS.md.');
+  return env.DOCUMENTOS;
+}
+
+const azar = (n: number) => {
+  const abc = 'abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  const b = crypto.getRandomValues(new Uint8Array(n));
+  return [...b].map((x) => abc[x % abc.length]).join('');
+};
+const emailValido = (s: unknown): string | null => {
+  const e = typeof s === 'string' ? s.trim().toLowerCase() : '';
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 200 ? e : null;
+};
+const urlDe = (env: Env, req: Request, token: string) => `${(env.APP_URL ?? new URL(req.url).origin).replace(/\/$/, '')}/d/${token}`;
+
+interface Documento { id: number; nombre: string; categoria: string; r2_key: string; archivo: string; size: number | null; paginas: number | null;
+  owner_id: number | null; created_at: string; updated_at: string | null; archived_at: string | null }
+interface Enlace { id: number; token: string; document_id: number; contact_id: number | null; email: string | null; nombre: string | null; created_by: number | null;
+  pide_email: number; permite_descarga: number; vence_el: string | null; revocado_at: string | null; created_at: string }
+
+async function documento(db: D1Database, id: number) {
+  const d = await db.prepare('SELECT * FROM documents WHERE id = ? AND archived_at IS NULL').bind(id).first<Documento>();
+  if (!d) throw new HttpError(404, 'No existe ese documento.');
+  return d;
+}
+async function contactoPorEmail(db: D1Database, email: string | null) {
+  if (!email) return null;
+  const r = await db.prepare("SELECT id FROM records WHERE object_type = 'contact' AND archived = 0 AND email = ? ORDER BY id LIMIT 1").bind(email).first<{ id: number }>();
+  return r?.id ?? null;
+}
+// Enlaces que ve: los administradores y quien ve todo, todos; Ventas, los que crearon ella y las personas que ve (alcance.ts).
+async function filtroEnlaces(db: D1Database, ctx: Ctx, al = 'l') {
+  const ve = await duenosVistos(db, ctx.user);
+  return ve ? `${al}.created_by IN (${[...ve].map(Number).join(', ') || '0'})` : '1';
+}
+
+// ---------- Para el Hub (/api/documentos, con sesión) ----------
+
+export const documentosApi = new Hono<App>();
+
+// Perfiles (regla de Rodrigo del 01/12/2026: cada cosa nueva dice quién la ve): administradores y el lado comercial (Comercial
+// y Back office). Producción y Logística no lo tienen en el menú ni en la API. «Solo mira» ve, pero no sube ni crea enlaces.
+documentosApi.use('*', async (c, next) => {
+  if (esOperaciones(c.get('ctx').user)) throw new HttpError(403, 'Documentos es para el equipo comercial.');
+  await next();
+});
+
+// La biblioteca, con los números de cada uno (de los enlaces que ve quien mira).
+documentosApi.get('/', async (c) => {
+  const db = c.env.DB;
+  const f = await filtroEnlaces(db, c.get('ctx'));
+  const { results } = await db.prepare(`SELECT d.id, d.nombre, d.categoria, d.archivo, d.size, d.paginas, d.owner_id, d.created_at, d.updated_at,
+      u.name AS owner_name,
+      (SELECT COUNT(*) FROM document_links l WHERE l.document_id = d.id AND ${f}) AS enlaces,
+      (SELECT COUNT(*) FROM document_sessions s JOIN document_links l ON l.id = s.link_id WHERE s.document_id = d.id AND ${f}) AS visitas,
+      (SELECT COUNT(DISTINCT COALESCE(s.email, s.link_id)) FROM document_sessions s JOIN document_links l ON l.id = s.link_id WHERE s.document_id = d.id AND ${f}) AS visitantes,
+      (SELECT MAX(s.inicio) FROM document_sessions s JOIN document_links l ON l.id = s.link_id WHERE s.document_id = d.id AND ${f}) AS ultima_visita
+    FROM documents d LEFT JOIN users u ON u.id = d.owner_id WHERE d.archived_at IS NULL
+    ORDER BY COALESCE(d.updated_at, d.created_at) DESC`).all();
+  return c.json({ documentos: results, categorias: CATEGORIAS });
+});
+
+// Subir uno: formulario con «archivo» (PDF), «nombre», «categoria» y «paginas» (las cuenta la pantalla con PDF.js).
+documentosApi.post('/', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const form = await c.req.formData();
+  const archivo = form.get('archivo');
+  if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo.');
+  if (archivo.type !== 'application/pdf' && !/\.pdf$/i.test(archivo.name)) throw new HttpError(400, 'Solo PDF.');
+  if (archivo.size > MAX) throw new HttpError(400, `El PDF pesa más de ${MAX / 1024 / 1024} MB.`);
+  const s = (k: string) => (typeof form.get(k) === 'string' ? (form.get(k) as string).trim() : '');
+  const nombre = s('nombre') || archivo.name.replace(/\.pdf$/i, '');
+  const categoria = (CATEGORIAS as readonly string[]).includes(s('categoria')) ? s('categoria') : 'otro';
+  const paginas = Number(s('paginas')) > 0 && Number(s('paginas')) <= PAGINAS_MAX ? Math.round(Number(s('paginas'))) : null;
+  const key = `documentos/${Date.now().toString(36)}-${azar(10)}.pdf`;
+  await bucket(c.env).put(key, archivo.stream(), { httpMetadata: { contentType: 'application/pdf' }, customMetadata: { nombre: archivo.name.slice(0, 200) } });
+  const r = await c.env.DB.prepare('INSERT INTO documents (nombre, categoria, r2_key, archivo, size, paginas, owner_id) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *')
+    .bind(nombre.slice(0, 200), categoria, key, archivo.name.slice(0, 200), archivo.size, paginas, ctx.user.id).first<Documento>();
+  return c.json(r, 201);
+});
+
+// Un documento con sus enlaces y sus visitas (con el tiempo por página).
+documentosApi.get('/:id', async (c) => {
+  const db = c.env.DB;
+  const d = await documento(db, Number(c.req.param('id')));
+  const f = await filtroEnlaces(db, c.get('ctx'));
+  const { results: enlaces } = await db.prepare(`SELECT l.*, u.name AS creado_por, r.name AS contacto,
+      (SELECT COUNT(*) FROM document_sessions s WHERE s.link_id = l.id) AS visitas,
+      (SELECT MAX(s.inicio) FROM document_sessions s WHERE s.link_id = l.id) AS ultima_visita
+    FROM document_links l LEFT JOIN users u ON u.id = l.created_by LEFT JOIN records r ON r.id = l.contact_id
+    WHERE l.document_id = ? AND ${f} ORDER BY l.created_at DESC`).bind(d.id).all<Enlace>();
+  const { results: visitas } = await db.prepare(`SELECT s.id, s.link_id, s.email, s.contact_id, r.name AS contacto, s.inicio, s.ultima_senal, s.ultima_pagina,
+      s.pagina_max, s.paginas_vistas, s.pct_leido, s.tiempo_ms, s.descargo, s.cerrada, l.nombre AS enlace, u.name AS comercial
+    FROM document_sessions s JOIN document_links l ON l.id = s.link_id LEFT JOIN records r ON r.id = s.contact_id LEFT JOIN users u ON u.id = l.created_by
+    WHERE s.document_id = ? AND ${f} ORDER BY s.inicio DESC LIMIT 300`).bind(d.id).all<{ id: string }>();
+  const porPagina: Record<string, Record<number, number>> = {};
+  if (visitas.length) {
+    const ids = visitas.map((v) => v.id);
+    for (let i = 0; i < ids.length; i += 90) {
+      const parte = ids.slice(i, i + 90);
+      const { results } = await db.prepare(`SELECT session_id, pagina, ms FROM document_page_views WHERE session_id IN (${parte.map(() => '?').join(', ')})`)
+        .bind(...parte).all<{ session_id: string; pagina: number; ms: number }>();
+      for (const p of results) (porPagina[p.session_id] ??= {})[p.pagina] = p.ms;
+    }
+  }
+  return c.json({ documento: d, enlaces, visitas: visitas.map((v) => ({ ...v, paginas: porPagina[v.id] ?? {} })) });
+});
+
+documentosApi.patch('/:id', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const d = await documento(c.env.DB, Number(c.req.param('id')));
+  const body = await c.req.json<{ nombre?: string; categoria?: string }>();
+  const nombre = typeof body.nombre === 'string' && body.nombre.trim() ? body.nombre.trim().slice(0, 200) : d.nombre;
+  const categoria = body.categoria && (CATEGORIAS as readonly string[]).includes(body.categoria) ? body.categoria : d.categoria;
+  const r = await c.env.DB.prepare('UPDATE documents SET nombre = ?, categoria = ?, updated_at = ? WHERE id = ? RETURNING *').bind(nombre, categoria, now(), d.id).first<Documento>();
+  return c.json(r);
+});
+
+// Quitar de la biblioteca: quien lo subió o un administrador. Sus enlaces dejan de andar; el archivo y las visitas quedan.
+documentosApi.delete('/:id', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const d = await documento(c.env.DB, Number(c.req.param('id')));
+  if (ctx.user.role !== 'admin' && d.owner_id !== ctx.user.id) throw new HttpError(403, 'Solo quien lo subió o un administrador puede quitarlo.');
+  await c.env.DB.prepare('UPDATE documents SET archived_at = ? WHERE id = ?').bind(now(), d.id).run();
+  return c.json({ ok: true });
+});
+
+// El PDF, para verlo desde el Hub (no cuenta como visita).
+documentosApi.get('/:id/archivo', async (c) => {
+  const d = await documento(c.env.DB, Number(c.req.param('id')));
+  const obj = await bucket(c.env).get(d.r2_key);
+  if (!obj) throw new HttpError(404, 'No se encontró el archivo.');
+  return new Response(obj.body, { headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(d.archivo)}`,
+    'cache-control': 'private, max-age=3600' } });
+});
+
+// Crear un enlace para un destinatario. Si no se elige el contacto, se busca por el mail.
+documentosApi.post('/:id/enlaces', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const db = c.env.DB;
+  const d = await documento(db, Number(c.req.param('id')));
+  const body = await c.req.json<{ email?: string; contact_id?: number; nombre?: string; pide_email?: boolean; permite_descarga?: boolean; vence_el?: string | null }>();
+  if (body.email && !emailValido(body.email)) throw new HttpError(400, 'Ese mail no parece válido.');
+  let email = emailValido(body.email);
+  let contactId: number | null = null;
+  if (body.contact_id) {
+    const r = await db.prepare("SELECT id, email FROM records WHERE id = ? AND object_type = 'contact' AND archived = 0").bind(Number(body.contact_id)).first<{ id: number; email: string | null }>();
+    if (!r) throw new HttpError(400, 'No existe ese contacto.');
+    contactId = r.id;
+    email ??= emailValido(r.email);
+  } else contactId = await contactoPorEmail(db, email);
+  const vence = body.vence_el ? String(body.vence_el).slice(0, 10) : null;
+  if (vence && !/^\d{4}-\d{2}-\d{2}$/.test(vence)) throw new HttpError(400, 'La fecha de vencimiento va como AAAA-MM-DD.');
+  // Sin destinatario no hay a quién atribuir la visita: el enlace pide el mail sí o sí.
+  const pideEmail = body.pide_email || !email ? 1 : 0;
+  const token = azar(22);
+  const l = await db.prepare(`INSERT INTO document_links (token, document_id, contact_id, email, nombre, created_by, pide_email, permite_descarga, vence_el)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+    .bind(token, d.id, contactId, email, body.nombre?.trim().slice(0, 200) || null, ctx.user.id, pideEmail, body.permite_descarga ? 1 : 0, vence).first<Enlace>();
+  return c.json({ ...l, url: urlDe(c.env, c.req.raw, token) }, 201);
+});
+
+// Desactivar un enlace (deja de abrir; sus visitas quedan).
+documentosApi.delete('/enlaces/:linkId', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const db = c.env.DB;
+  const l = await db.prepare('SELECT * FROM document_links WHERE id = ?').bind(Number(c.req.param('linkId'))).first<Enlace>();
+  if (!l) throw new HttpError(404, 'No existe ese enlace.');
+  if (ctx.user.role !== 'admin' && l.created_by !== ctx.user.id) throw new HttpError(403, 'Solo quien creó el enlace o un administrador puede desactivarlo.');
+  await db.prepare('UPDATE document_links SET revocado_at = ? WHERE id = ?').bind(now(), l.id).run();
+  return c.json({ ok: true });
+});
+
+// ---------- El visor público (/d/<token>, sin login) ----------
+// Lo que necesita el visor va todo bajo /d/<token>/…: así una sola regla «sin login» (Cloudflare Access) cubre todo.
+
+export const visor = new Hono<App>();
+
+async function enlaceVivo(db: D1Database, token: string) {
+  if (!/^[A-Za-z0-9]{10,40}$/.test(token)) throw new HttpError(404, 'Este enlace no existe.');
+  const l = await db.prepare(`SELECT l.*, d.nombre AS doc_nombre, d.paginas AS doc_paginas, d.r2_key, d.archivo, d.archived_at
+    FROM document_links l JOIN documents d ON d.id = l.document_id WHERE l.token = ?`).bind(token)
+    .first<Enlace & { doc_nombre: string; doc_paginas: number | null; r2_key: string; archivo: string; archived_at: string | null }>();
+  if (!l || l.archived_at) throw new HttpError(404, 'Este enlace no existe o el documento ya no está disponible.');
+  if (l.revocado_at) throw new HttpError(410, 'Este enlace fue desactivado. Pedile uno nuevo a tu contacto en Formas.');
+  // Vence al terminar ese día en Buenos Aires.
+  if (l.vence_el && Date.now() > Date.parse(`${l.vence_el}T23:59:59.999-03:00`)) throw new HttpError(410, 'Este enlace venció. Pedile uno nuevo a tu contacto en Formas.');
+  return l;
+}
+
+// La página del visor (web/visor, compilado a dist/d/). Los archivos (/d/assets/…) los sirve ASSETS directamente.
+visor.get('/:token', async (c) => {
+  // Los archivos sueltos del visor (logo, ícono) también caen acá: van a ASSETS tal cual.
+  if (c.req.param('token').includes('.')) return c.env.ASSETS.fetch(c.req.raw);
+  const res = await c.env.ASSETS.fetch(new Request(new URL('/d/index.html', c.req.url)));
+  return new Response(res.body, { status: res.status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store',
+    'x-robots-tag': 'noindex, nofollow', 'referrer-policy': 'no-referrer' } });
+});
+
+// Datos para el encabezado y la entrada.
+visor.get('/:token/info', async (c) => {
+  const l = await enlaceVivo(c.env.DB, c.req.param('token'));
+  const u = l.created_by ? await c.env.DB.prepare('SELECT name, email FROM users WHERE id = ?').bind(l.created_by).first<{ name: string; email: string }>() : null;
+  return c.json({ nombre: l.doc_nombre, paginas: l.doc_paginas, pide_email: !!l.pide_email, permite_descarga: !!l.permite_descarga,
+    comercial: u ? { nombre: u.name, email: u.email } : null }, 200, { 'cache-control': 'no-store' });
+});
+
+// Empieza una visita. Si el enlace pide el mail, tiene que venir.
+visor.post('/:token/visita', async (c) => {
+  const db = c.env.DB;
+  const l = await enlaceVivo(db, c.req.param('token'));
+  const body = await c.req.json<{ email?: string }>().catch(() => ({} as { email?: string }));
+  const escrito = emailValido(body.email);
+  if (l.pide_email && !escrito) throw new HttpError(400, 'Escribí tu mail para ver el documento.');
+  const email = escrito ?? l.email;
+  const contactId = (escrito && escrito !== l.email ? await contactoPorEmail(db, escrito) : l.contact_id) ?? null;
+  const id = azar(24);
+  const ahora = now();
+  await db.prepare(`INSERT INTO document_sessions (id, link_id, document_id, email, contact_id, ip, user_agent, inicio, ultima_senal)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, l.id, l.document_id, email, contactId, c.req.header('cf-connecting-ip') ?? null,
+    (c.req.header('user-agent') ?? '').slice(0, 300) || null, ahora, ahora).run();
+  return c.json({ visita: id }, 201);
+});
+
+async function visitaDe(db: D1Database, linkId: number, id: unknown) {
+  if (typeof id !== 'string' || !/^[A-Za-z0-9]{24}$/.test(id)) throw new HttpError(400, 'Falta la visita.');
+  const s = await db.prepare('SELECT * FROM document_sessions WHERE id = ? AND link_id = ?').bind(id, linkId)
+    .first<{ id: string; ultima_senal: string; cerrada: number; pagina_max: number | null; ultima_pagina: number | null }>();
+  if (!s) throw new HttpError(404, 'No existe esa visita.');
+  return s;
+}
+
+// Las señales del visor: cada 5 s (y al cerrar u ocultar la pestaña, con sendBeacon, que manda texto).
+// { visita, actual, paginas: { "<n>": ms }, total? }. Si la visita ya se cerró (30 min sin señales), contesta 409 y el
+// visor empieza otra.
+visor.post('/:token/senal', async (c) => {
+  const db = c.env.DB;
+  const l = await enlaceVivo(db, c.req.param('token'));
+  let body: { visita?: string; actual?: number; paginas?: Record<string, number>; total?: number };
+  try { body = JSON.parse(await c.req.text()); } catch { throw new HttpError(400, 'Señal inválida.'); }
+  const s = await visitaDe(db, l.id, body.visita);
+  const ahora = Date.now();
+  if (s.cerrada || ahora - Date.parse(s.ultima_senal) > VISITA_MS) {
+    if (!s.cerrada) await db.prepare('UPDATE document_sessions SET cerrada = 1 WHERE id = ?').bind(s.id).run();
+    return c.json({ error: 'La visita terminó.', nueva: true }, 409);
+  }
+  const total = l.doc_paginas ?? (Number(body.total) > 0 && Number(body.total) <= PAGINAS_MAX ? Math.round(Number(body.total)) : null);
+  // El visor ve cuántas páginas tiene: si al subirlo no se pudo contar, queda guardado.
+  if (!l.doc_paginas && total) await db.prepare('UPDATE documents SET paginas = ? WHERE id = ? AND paginas IS NULL').bind(total, l.document_id).run();
+  const tope = total ?? PAGINAS_MAX;
+  const filas = Object.entries(body.paginas ?? {})
+    .map(([p, ms]) => [Math.round(Number(p)), Math.min(Math.max(Math.round(Number(ms)) || 0, 0), SENAL_MAX_MS)] as const)
+    .filter(([p, ms]) => p >= 1 && p <= tope && ms > 0)
+    .slice(0, 50);
+  const actual = Math.round(Number(body.actual));
+  const pagina = actual >= 1 && actual <= tope ? actual : null;
+  const stmts = filas.map(([p, ms]) => db.prepare(`INSERT INTO document_page_views (session_id, pagina, ms) VALUES (?, ?, ?)
+    ON CONFLICT (session_id, pagina) DO UPDATE SET ms = ms + excluded.ms`).bind(s.id, p, ms));
+  const suma = filas.reduce((a, [, ms]) => a + ms, 0);
+  const masLejos = Math.max(s.pagina_max ?? 0, pagina ?? 0, ...filas.map(([p]) => p)) || null;
+  // Va después de sumar las páginas (mismo batch): las páginas vistas y el % se cuentan con lo recién sumado.
+  const vistas = `(SELECT COUNT(*) FROM document_page_views WHERE session_id = ?1 AND ms >= ${VISTA_MIN_MS})`;
+  stmts.push(db.prepare(`UPDATE document_sessions SET ultima_senal = ?2, ultima_pagina = COALESCE(?3, ultima_pagina), pagina_max = ?4,
+      tiempo_ms = tiempo_ms + ?5, paginas_vistas = ${vistas},
+      pct_leido = CASE WHEN ?6 > 0 THEN MIN(100, ${vistas} * 100 / ?6) ELSE 0 END
+    WHERE id = ?1`).bind(s.id, new Date(ahora).toISOString(), pagina, masLejos, suma, total ?? 0));
+  await db.batch(stmts);
+  return c.json({ ok: true });
+});
+
+// El PDF para el visor; con ?descargar=1&visita=…, como descarga (si el enlace la permite), y queda registrada.
+visor.get('/:token/pdf', async (c) => {
+  const db = c.env.DB;
+  const l = await enlaceVivo(db, c.req.param('token'));
+  const descargar = c.req.query('descargar') === '1';
+  if (descargar) {
+    if (!l.permite_descarga) throw new HttpError(403, 'Este enlace no permite descargar el documento.');
+    const v = c.req.query('visita');
+    if (v) { const s = await visitaDe(db, l.id, v); await db.prepare('UPDATE document_sessions SET descargo = 1 WHERE id = ?').bind(s.id).run(); }
+  }
+  const obj = await bucket(c.env).get(l.r2_key);
+  if (!obj) throw new HttpError(404, 'No se encontró el archivo.');
+  const nombre = /\.pdf$/i.test(l.doc_nombre) ? l.doc_nombre : `${l.doc_nombre}.pdf`;
+  return new Response(obj.body, { headers: { 'content-type': 'application/pdf', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex',
+    'content-disposition': `${descargar ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(nombre)}` } });
+});
+
+// ---------- Cron ----------
+// Cierra las visitas con más de 30 minutos sin señales (la fase 2 avisa al comercial al cerrarse).
+export async function cerrarVisitas(db: D1Database) {
+  const limite = new Date(Date.now() - VISITA_MS).toISOString();
+  const r = await db.prepare('UPDATE document_sessions SET cerrada = 1 WHERE cerrada = 0 AND ultima_senal < ?').bind(limite).run();
+  return r.meta.changes ?? 0;
+}

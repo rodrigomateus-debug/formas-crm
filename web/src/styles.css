@@ -641,6 +641,18 @@ table.grid td.editable .cell-edit:hover { border-color: var(--accent-ink); }
 .tl-day { font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); margin: 20px 0 8px; }
 .tl-item { background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: var(--r-panel); padding: 12px 16px; margin-bottom: 8px; }
 .tl-item .h { display: flex; gap: 8px; align-items: center; font-size: 13px; }
+/* En la vista previa (angosta) el encabezado se corta en dos renglones en vez de salirse de la tarjeta: el título arriba y
+   la fecha, «Fijar» y «Ver en Gmail» abajo. */
+.tl-item { container-type: inline-size; }
+.tl-item .h { flex-wrap: wrap; row-gap: 2px; }
+@container (max-width: 640px) {
+  .tl-item .h .subj { flex-basis: calc(100% - 34px); }
+  .tl-item .h > span.when { margin-left: 34px; margin-right: auto; }
+}
+.tl-item .b a { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+.tl-item .b.firma { color: var(--text-3); font-size: 12px; margin-top: 6px; }
+.tl-item .ver-firma { margin-top: 4px; padding-left: 0; color: var(--text-3); }
+.tl-item .links .chip.mas { cursor: pointer; border: 1px dashed var(--ui-line-strong); font: inherit; font-size: 12px; }
 .tl-item .h .ic { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); flex: none; }
 .tl-item .h .ic svg { width: 14px; height: 14px; }
 .tl-item .h .when { margin-left: auto; color: var(--text-3); font-size: 12px; white-space: nowrap; }

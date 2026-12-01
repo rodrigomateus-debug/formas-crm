@@ -16,6 +16,7 @@ import { ConversacionPanel, useNoLeidosDe } from './Conversacion';
 import { TareaPanel } from '../TareaPanel';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { siFestejaPedido, siGano } from '../Chispin';
+import { limpiarMail, trozosMail } from '../mail';
 
 type Assoc = Record<ObjectType, Array<CrmRecord & { label: string | null; primary: boolean }>>;
 interface Loaded { record: CrmRecord; associations: Assoc; redirect?: number; produccion?: { asignados: PersonaProduccion[]; listos: number; total: number };
@@ -534,11 +535,34 @@ function gmailUrl(a: Activity): string | null {
   return asunto ? `https://mail.google.com/mail/${cuenta}#search/${encodeURIComponent(`subject:"${asunto.replace(/"/g, '')}"`)}` : null;
 }
 
+const LINKS_VISIBLES = 3;
+
+// El cuerpo de un mail de Gmail, limpio (mail.ts): sin los marcadores de imágenes, con los links acortados y la firma
+// escondida detrás de «Ver firma».
+function CuerpoMail({ body }: { body: string }) {
+  const [open, setOpen] = useState(false);
+  const [firma, setFirma] = useState(false);
+  const m = useMemo(() => limpiarMail(body), [body]);
+  const texto = m.texto || m.firma;
+  const ver = (t: string) => trozosMail(t).map((x, i) => (typeof x === 'string' ? <Fragment key={i}>{x}</Fragment>
+    : <a key={i} href={x.url} target="_blank" rel="noopener noreferrer" title={x.url} onClick={(e) => e.stopPropagation()}>{x.texto}</a>));
+  return (
+    <>
+      <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{ver(texto)}</div>
+      {m.texto && m.firma && (firma
+        ? <div className="b firma open">{ver(m.firma)}</div>
+        : <button className="btn ghost sm ver-firma" onClick={() => setFirma(true)}>Ver firma</button>)}
+    </>
+  );
+}
+
 function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: number; onChange: () => void }) {
   const { meta } = useMeta();
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const [edit, setEdit] = useState(false);
+  const [todos, setTodos] = useState(false);
+  const otros = a.links.filter((l) => l.id !== currentId);
   const done = a.status === 'COMPLETED';
   const overdue = a.type === 'task' && !done && a.due_at && Date.parse(a.due_at) < Date.now();
   const title = a.type === 'task' ? a.subject
@@ -596,9 +620,14 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
           <span className="darwin-de"><img src="/darwin.png" alt="" width={14} height={14} />De la conversación en Darwin{a.meta.atendio ? ` · atendió ${a.meta.atendio}` : ''}</span>
         </div>
       )}
-      {a.body && <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{a.body}</div>}
-      {a.links.filter((l) => l.id !== currentId).length > 0 && (
-        <div className="links">{a.links.filter((l) => l.id !== currentId).map((l) => <Link key={l.id} className="chip" to={recordUrl(l.type, l.id)}>{l.name}</Link>)}</div>
+      {a.body && (a.type === 'email' ? <CuerpoMail body={a.body} />
+        : <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{a.body}</div>)}
+      {/* Los registros asociados: los primeros tres y «+N» para ver el resto (un mail suele estar en muchos negocios). */}
+      {otros.length > 0 && (
+        <div className="links">
+          {(todos ? otros : otros.slice(0, LINKS_VISIBLES)).map((l) => <Link key={l.id} className="chip" to={recordUrl(l.type, l.id)}>{l.name}</Link>)}
+          {otros.length > LINKS_VISIBLES && <button className="chip mas" onClick={() => setTodos(!todos)}>{todos ? 'Ver menos' : `+${otros.length - LINKS_VISIBLES} más`}</button>}
+        </div>
       )}
       {edit && (a.type === 'task'
         ? <TareaPanel id={a.id} onClose={() => { setEdit(false); onChange(); }} />

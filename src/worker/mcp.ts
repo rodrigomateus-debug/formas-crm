@@ -11,7 +11,7 @@ import { comentar, comentarios, resumenTareas } from './tareas';
 import { canSee, companiesFor, requireCompany, visiblePipelineIds } from './pipelines';
 import { buscarConsultas, cargarConversacion, CATALOGO, OCASIONES, pendientesDeRespuesta } from './darwin';
 import { cambiarEstadoIdea, listarIdeas } from './ideas';
-import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, visibleSql } from './alcance';
+import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, visibleSql } from './alcance';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
 // Reemplaza al conector de HubSpot: mismas ideas (buscar, crear, actualizar, asociar, registrar actividad).
@@ -559,6 +559,15 @@ async function alcanceVentas(tool: string, a: Record<string, any>, ctx: Ctx, env
   // El alta inteligente busca y completa registros existentes por mail, teléfono o dominio, sean de quien sean.
   if (tool === 'upsert_bundle') throw new HttpError(403, 'El alta inteligente (upsert_bundle) no está en tu perfil: buscá con search_records y creá con create_record.');
   if (esOperaciones(ctx.user) && tool === 'create_record' && a.object_type === 'deal') throw new HttpError(403, `Los negocios no están en el perfil ${nombrePerfil(ctx.user)}.`);
+  // Marketing (alcance.ts): negocios y pedidos, solo mirar.
+  if (esMarketing(ctx.user)) {
+    if (tool === 'create_record' && (a.object_type === 'deal' || a.object_type === 'order')) throw new HttpError(403, 'Los negocios y los pedidos en el perfil Marketing son para mirar.');
+    for (const id of [...(EDITA[tool]?.(a) ?? []), ...(tool === 'associate_records' ? [a.to_id] : [])]) {
+      if (id == null) continue;
+      const r = await getRow(env.DB, Number(id));
+      if (tool !== 'log_activity' && tool !== 'create_task' && tool !== 'update_activity') await marketingPuedeCambiar(env.DB, ctx.user, r, tool === 'update_record' ? a.properties : undefined);
+    }
+  }
   const meta = new Meta(env.DB);
   for (const id of REGISTROS_DE[tool]?.(a) ?? []) await assertVisible(env.DB, meta, ctx.user, await getRow(env.DB, Number(id)));
   if (['get_activity', 'update_activity', 'get_task', 'comment_task'].includes(tool)) await assertActividadVisible(env.DB, ctx.user, Number(a.id));

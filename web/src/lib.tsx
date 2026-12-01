@@ -24,7 +24,7 @@ export interface Pipeline { id: string; label: string; display_order: number; te
 export interface User { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; photo_url?: string | null; deleted_at?: string | null; superadmin?: number; direccion?: number;
   ve?: string; ve_usuarios?: string; gerencia_team?: number | null }
 // Perfiles: el área de cada usuario (por ahora todos ven todo; más adelante cada uno va a ver lo suyo). Permisos: qué puede hacer.
-export const PROFILE_LABEL: Record<string, string> = { admin: 'Admin', comercial: 'Comercial', backoffice: 'Back office', produccion: 'Producción', logistica: 'Logística' };
+export const PROFILE_LABEL: Record<string, string> = { admin: 'Admin', comercial: 'Comercial', backoffice: 'Back office', produccion: 'Producción', logistica: 'Logística', marketing: 'Marketing' };
 // Varios perfiles (pedido de Rodrigo del 20/11/2026): el principal y los extra. Del lado comercial, Comercial y Back office;
 // del de operaciones, Producción y Logística. Quien tiene de los dos lados tiene las pantallas de los dos (src/worker/alcance.ts).
 type ConPerfil = Pick<User, 'profile' | 'role'> & { perfiles?: string | null };
@@ -32,6 +32,7 @@ export function perfilesDe(u: Pick<User, 'profile'> & { perfiles?: string | null
   let lista: unknown[] = [];
   try { const a = JSON.parse(u.perfiles || '[]'); if (Array.isArray(a)) lista = a; } catch { /* sin lista: el de profile */ }
   const ok = [...new Set(lista.filter((p): p is string => typeof p === 'string' && p in PROFILE_LABEL))];
+  if (u.profile !== 'admin' && ok.includes('marketing')) return ['marketing'];   // Marketing va solo, como Admin
   return u.profile === 'admin' || !ok.length ? [u.profile] : ok;
 }
 export const tienePerfil = (u: Pick<User, 'profile'> & { perfiles?: string | null }, p: string) => perfilesDe(u).includes(p);
@@ -65,6 +66,9 @@ export const esProduccion = (u: ConPerfil) => !ladoComercial(u) && u.role !== 'a
 // Producción y Logística (pedido de Rodrigo del 16/11/2026): Producción, Pedidos, Entregas, Recorridos y Cronograma, sin la
 // parte comercial (src/worker/alcance.ts).
 export const esOperaciones = (u: ConPerfil) => ladoOperaciones(u) && !ladoComercial(u);
+// Marketing (pedido de Rodrigo del 01/12/2026): contactos, empresas y negocios de todos (los negocios, para mirar), Documentos y
+// las consultas por WhatsApp; sin pedidos ni operaciones. Va solo. Lo controla el servidor (src/worker/alcance.ts, esMarketing).
+export const esMarketing = (u: ConPerfil) => u.role !== 'admin' && tienePerfil(u, 'marketing');
 // Etiqueta de color con regla: se pone sola a los registros que cumplen sus filtros (en los pipelines elegidos).
 export interface Tag { id: number; name: string; color: string; object_type: ObjectType; description: string; rule: { groups?: Filter[][]; pipelines?: string[] } }
 export interface Meta {

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, type CrmRecord, type ObjectType, type User } from './lib';
+import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, type CrmRecord, type ObjectType, type User } from './lib';
 import { Avatar, CreateRecord, Modal, UserChip } from './components';
 import Home from './pages/Home';
 import ObjectIndex from './pages/ObjectIndex';
@@ -45,10 +45,13 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   // Perfiles Producción y Logística: sin la parte comercial (contactos, empresas y negocios).
   const produccion = esOperaciones(meta.me);   // Producción y Logística: sin la parte comercial
   const logistica = tienePerfil(meta.me, 'logistica');   // la barra lateral de Logística suma Choferes
+  // Marketing (src/worker/alcance.ts): sin Pedidos ni Operaciones (salvo las Notas de productos, para mirar).
+  const marketing = esMarketing(meta.me);
+  const sinOps = ventas || marketing;
   useEffect(() => {
-    if (ventas) { setRemitos(null); return; }
+    if (sinOps) { setRemitos(null); return; }
     http<{ total: number }>('GET', '/remitos/revisar/cuantos').then((r) => setRemitos(r.total)).catch(() => {});
-  }, [loc.pathname, ventas]);
+  }, [loc.pathname, sinOps]);
 
   // Al abrir el Hub (no al tocar «Inicio»): el perfil Producción arranca en Producción y Logística en el Cronograma.
   const navigate = useNavigate();
@@ -73,18 +76,18 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {!produccion && <NavLink to="/contacts" className="nav-link"><Icon name="contact" />Contactos</NavLink>}
         {!produccion && <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink>}
         {!produccion && <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink>}
-        <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>
+        {!marketing && <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>}
         {/* Documentos con tracking (documentos.ts): catálogos y propuestas con un enlace por persona. */}
         {!produccion && <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink>}
         {/* Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística), y las
             Notas de productos. Perfil Ventas: Cronograma (para mirar: lo suyo con detalle, lo demás en general), Recorridos y las
             Notas de productos. */}
         <div className="nav-group">Operaciones</div>
-        {!ventas && <NavLink to="/produccion" className="nav-link"><Icon name="printer" />Producción</NavLink>}
-        <NavLink to="/cronograma" className="nav-link"><Icon name="calendar" />Cronograma</NavLink>
+        {!sinOps && <NavLink to="/produccion" className="nav-link"><Icon name="printer" />Producción</NavLink>}
+        {!marketing && <NavLink to="/cronograma" className="nav-link"><Icon name="calendar" />Cronograma</NavLink>}
         {/* Recorridos: todos cargan lo que el chofer tiene que llevar o retirar (recorridos.ts). */}
-        <NavLink to="/recorridos" className="nav-link"><Icon name="route" />Recorridos</NavLink>
-        {!ventas && <NavLink to="/entregas" className="nav-link"><Icon name="truck" />Entregas{remitos ? <span className="count">{remitos}</span> : null}</NavLink>}
+        {!marketing && <NavLink to="/recorridos" className="nav-link"><Icon name="route" />Recorridos</NavLink>}
+        {!sinOps && <NavLink to="/entregas" className="nav-link"><Icon name="truck" />Entregas{remitos ? <span className="count">{remitos}</span> : null}</NavLink>}
         {/* Perfil Logística: el código de cada chofer para su app, a mano (los administradores, en Entregas → Choferes). */}
         {logistica && <NavLink to="/choferes" className="nav-link"><Icon name="volante" />Choferes</NavLink>}
         {/* Notas de productos (notasproducto.ts): las ven todos; las escriben Producción y los administradores. */}
@@ -118,10 +121,10 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <Route path="/" element={<Home />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/conversaciones" element={<ConversacionesPage />} />
-          {!ventas && <Route path="/entregas" element={<RemitosPage />} />}
-          {!ventas && <Route path="/produccion" element={<ProduccionPage />} />}
-          <Route path="/cronograma" element={<CronogramaPage />} />
-          <Route path="/recorridos" element={<RecorridosPage />} />
+          {!sinOps && <Route path="/entregas" element={<RemitosPage />} />}
+          {!sinOps && <Route path="/produccion" element={<ProduccionPage />} />}
+          {!marketing && <Route path="/cronograma" element={<CronogramaPage />} />}
+          {!marketing && <Route path="/recorridos" element={<RecorridosPage />} />}
           {analiticasDe(meta.me).length > 0 && <Route path="/analiticas" element={<AnaliticasPage />} />}
           {/* El link de antes de que existiera Analíticas. */}
           <Route path="/rendimiento" element={<Navigate to="/analiticas" replace />} />
@@ -154,7 +157,9 @@ function SoloPedidos() {
 function CreateMenu() {
   const { meta } = useMeta();
   const produccion = esOperaciones(meta.me);
-  const encargos = meta.me.role !== 'viewer';
+  // Marketing: contactos y empresas (negocios y pedidos los mira; los encargos de Recorridos no son de su perfil).
+  const marketing = esMarketing(meta.me);
+  const encargos = meta.me.role !== 'viewer' && !marketing;
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<ObjectType | null>(null);
   const [encargo, setEncargo] = useState(false);
@@ -169,7 +174,7 @@ function CreateMenu() {
       <button className="btn primary" onClick={() => setOpen(!open)}><Icon name="plus" size={16} />Crear</button>
       {open && (
         <div className="popover" style={{ right: 0, top: 42 }}>
-          {(Object.keys(OBJECTS) as ObjectType[]).filter((t) => !produccion || t === 'order').map((t) => (
+          {(Object.keys(OBJECTS) as ObjectType[]).filter((t) => (!produccion || t === 'order') && (!marketing || t === 'contact' || t === 'company')).map((t) => (
             <div key={t} className="opt" onClick={() => { setType(t); setOpen(false); }}><Icon name={t} size={16} />{OBJECTS[t].single}</div>
           ))}
           {encargos && <div className="opt" onClick={() => { setEncargo(true); setOpen(false); }}><Icon name="route" size={16} />Encargo</div>}

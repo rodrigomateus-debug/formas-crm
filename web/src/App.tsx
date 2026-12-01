@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, type CrmRecord, type ObjectType, type User } from './lib';
 import { Avatar, CreateRecord, Modal, UserChip } from './components';
 import Home from './pages/Home';
@@ -61,7 +61,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   return (
     <div className="shell">
       <nav className={`sidebar${menu ? ' open' : ''}`} aria-label="Menú principal">
-        <div className="brand"><img src="/formas-logo-white.png" alt="Formas" /><span>Hub</span></div>
+        {/* El logo lleva a Inicio, como en cualquier sistema (pedido de Rodrigo del 01/12/2026); si ya está en Inicio, cierra el menú. */}
+        <Link to="/" className="brand" aria-label="Formas Hub: ir a Inicio" title="Ir a Inicio" onClick={() => setMenu(false)}><img src="/formas-logo-white.png" alt="" /><span>Hub</span></Link>
         <NavLink to="/" end className="nav-link"><Icon name="home" />Inicio</NavLink>
         <NavLink to="/tasks" className="nav-link"><Icon name="task" />Tareas{tasks ? <span className="count">{tasks}</span> : null}</NavLink>
         <NavLink to="/conversaciones" className="nav-link"><Icon name="chat" />Conversaciones

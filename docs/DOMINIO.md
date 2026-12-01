@@ -36,7 +36,7 @@ Si se publica antes de que formas.ar esté activo en Cloudflare, la publicación
 
 - **Login con Google**: en Google Cloud, sumar `https://hub.formas.ar/auth/google/callback` a las direcciones autorizadas.
 - **Cloudflare Access** (si sigue delante): agregar `hub.formas.ar` a la aplicación, con las mismas rutas sin Access
-  (`/mcp*`, `/.well-known/*`, `/hooks/*`, `/crm/*`, `/oauth/*`, `/hubspot/*`, `/health`).
+  (`/mcp*`, `/.well-known/*`, `/hooks/*`, `/d/*`, `/crm/*`, `/oauth/*`, `/hubspot/*`, `/health`).
 - **Claude**: el conector «Formas Hub» con `https://hub.formas.ar/mcp` (mejor antes de que el equipo se conecte).
 - **Tableros y tareas automáticas** que usan `CRM_URL` (GitHub y los otros repositorios): apuntarlos a `https://hub.formas.ar`.
 - **Choferes**: sus links viejos siguen andando; los nuevos que se copien salen con la dirección nueva.

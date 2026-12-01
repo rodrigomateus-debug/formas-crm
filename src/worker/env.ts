@@ -1,6 +1,8 @@
 export interface Env {
   DB: D1Database;
   ASSETS: Fetcher;
+  // Los PDFs de Documentos (documentos.ts, docs/DOCUMENTOS.md), en R2. Sin el binding, Documentos avisa que falta.
+  DOCUMENTOS?: R2Bucket;
   // Cloudflare Access: el equipo (ej. "formas" en formas.cloudflareaccess.com) y el AUD de la aplicación.
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;

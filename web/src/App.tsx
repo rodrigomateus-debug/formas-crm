@@ -14,6 +14,7 @@ import CronogramaPage from './pages/Cronograma';
 import RecorridosPage, { EncargoModal } from './pages/Recorridos';
 import AnaliticasPage, { analiticasDe } from './pages/Analiticas';
 import NotasProductosPage from './pages/NotasProductos';
+import DocumentosPage from './pages/Documentos';
 import ChoferesPage from './pages/Choferes';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
 import { TEMAS, useTema } from './theme';
@@ -73,6 +74,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {!produccion && <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink>}
         {!produccion && <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink>}
         <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>
+        {/* Documentos con tracking (documentos.ts): catálogos y propuestas con un enlace por persona. */}
+        {!produccion && <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink>}
         {/* Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística), y las
             Notas de productos. Perfil Ventas: Cronograma (para mirar: lo suyo con detalle, lo demás en general), Recorridos y las
             Notas de productos. */}
@@ -123,6 +126,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {/* El link de antes de que existiera Analíticas. */}
           <Route path="/rendimiento" element={<Navigate to="/analiticas" replace />} />
           <Route path="/productos" element={<NotasProductosPage />} />
+          {!produccion && <Route path="/documentos" element={<DocumentosPage />} />}
           {/* Las consultas por WhatsApp pasaron a Analíticas; el link viejo sigue andando. */}
           <Route path="/consultas" element={<Navigate to="/analiticas?t=consultas" replace />} />
           {(logistica || meta.me.role === 'admin') && <Route path="/choferes" element={<ChoferesPage />} />}

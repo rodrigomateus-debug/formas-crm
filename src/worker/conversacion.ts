@@ -31,7 +31,12 @@ export function mencionesDe(body: string) {
   return [...new Set([...body.matchAll(MENCION)].map((m) => Number(m[2])))];
 }
 // El texto sin la marca de las menciones («@Ceci Dachary»), para el mail y las vistas previas.
-export const textoPlano = (body: string) => body.replace(MENCION, '@$1');
+// Un GIF o un sticker (gifs.ts) se lee «GIF» o «Sticker».
+const MARCA_GIF = /^\[(gif|sticker)(?::\d{1,4}x\d{1,4})?\]\(https:\/\/[^\s)]+\)$/;
+export const textoPlano = (body: string) => {
+  const g = body.trim().match(MARCA_GIF);
+  return g ? (g[1] === 'gif' ? '🎞️ GIF' : '✨ Sticker') : body.replace(MENCION, '@$1');
+};
 
 // Lo que se muestra de cada cambio del registro.
 const PROPS_CAMBIO = ['hs_pipeline_stage', 'dealstage', 'pipeline', 'owner_id', 'amount', 'hs_total_price', 'closedate', 'fecha_de_entrega',

@@ -3458,3 +3458,34 @@ table.reparto-tabla tr.reparto-talle td:first-child { padding-left: 22px; }
 table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100%; flex-wrap: wrap; min-width: 0; row-gap: 3px; }
 /* «Varios estados»: los talles están en estados distintos; se ve como desplegable (elegir uno lo pone en todos). */
 .input.st-select.prod-varios-sel { padding-left: 8px; font-style: italic; color: var(--ui-ink-2); box-shadow: inset 0 0 0 1px var(--ui-line-strong); }
+
+/* GIFs y stickers de GIPHY en los chats (Conversacion.tsx, ElegirGif; src/worker/gifs.ts). */
+.msg-gif { margin-top: 2px; line-height: 0; }
+.msg-gif img { display: block; max-width: 100%; height: auto; max-height: 180px; width: auto; border-radius: 10px; background: var(--ui-surface-sunken); object-fit: contain; }
+.msg-gif.sticker img { max-height: 140px; background: none; border-radius: 0; }
+.gif-elegir { position: static; flex: none; display: inline-flex; }
+.conv-gif { height: 38px; padding: 0 6px; flex: none; font-size: 11px; font-weight: 800; letter-spacing: .04em; color: var(--ui-ink-2); }
+.conv-gif.on { color: var(--accent-ink); background: var(--accent-soft); }
+.gif-pop { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); z-index: 40; max-width: 420px; height: min(440px, 60vh);
+  display: flex; flex-direction: column; gap: 8px; padding: 10px; background: var(--ui-surface); border: 1px solid var(--ui-line);
+  border-radius: var(--r-panel); box-shadow: var(--shadow-pop); animation: fade-in var(--dur) var(--ease-out); }
+.gif-tabs { display: flex; gap: 4px; }
+.gif-tabs button { flex: 1; height: 30px; border: 0; border-radius: var(--r-pill); background: none; color: var(--ui-ink-2); font: inherit; font-weight: 600; cursor: pointer; }
+.gif-tabs button.on { background: var(--ui-surface-sunken); color: var(--ui-ink); }
+.gif-buscar { height: 34px; }
+.gif-sugeridos { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; flex: none; }
+.gif-sugeridos .chip { flex: none; cursor: pointer; border: 1px solid transparent; font: inherit; font-size: 12px; }
+.gif-grilla { flex: 1; min-height: 0; overflow-y: auto; columns: 2; column-gap: 6px; }
+.gif-grilla.sticker { columns: 3; }
+.gif-item { position: relative; display: block; width: 100%; margin: 0 0 6px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; cursor: pointer;
+  background: var(--ui-surface-sunken); break-inside: avoid; }
+.gif-grilla.sticker .gif-item { background: none; }
+.gif-item img { display: block; width: 100%; height: auto; }
+.gif-item:hover, .gif-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.gif-item.mandando img { opacity: .5; }
+.gif-item .spinner, .gif-cargando .spinner { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--accent-soft); border-top-color: var(--accent);
+  animation: girar .8s linear infinite; }
+.gif-item .spinner { position: absolute; inset: 0; margin: auto; }
+.gif-aviso { column-span: all; margin: 24px 8px; text-align: center; color: var(--ui-ink-2); font-size: 13px; }
+.gif-cargando { column-span: all; display: flex; justify-content: center; padding: 12px; }
+.gif-pie { flex: none; text-align: right; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }

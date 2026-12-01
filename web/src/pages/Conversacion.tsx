@@ -98,9 +98,25 @@ function conMarcas(texto: string, menciones: Array<{ id: number; name: string }>
   // Las marcas provisorias (para no volver a reemplazar adentro de una ya puesta).
   return out.replace(/\u0000(\d+)\u0001/g, (_, id: string) => `@[${unicas.find((m) => m.id === Number(id))!.name}](${id})`);
 }
-export const textoPlano = (body: string) => body.replace(MENCION, '@$1');
+// GIFs y stickers de GIPHY (src/worker/gifs.ts): el mensaje es solo la marca `[gif:200x150](https://media.giphy.com/…)`.
+const MARCA_GIF = /^\[(gif|sticker)(?::(\d{1,4})x(\d{1,4}))?\]\((https:\/\/(?:media\d?|i)\.giphy\.com\/[^\s)]+)\)$/;
+export function gifDe(body: string) {
+  const g = body.trim().match(MARCA_GIF);
+  return g ? { tipo: g[1] as 'gif' | 'sticker', ancho: Number(g[2]) || 200, alto: Number(g[3]) || 200, url: g[4] } : null;
+}
+export const textoPlano = (body: string) => {
+  const g = gifDe(body);
+  return g ? (g.tipo === 'gif' ? '🎞️ GIF' : '✨ Sticker') : body.replace(MENCION, '@$1');
+};
 
 export function Cuerpo({ body, meId }: { body: string; meId: number }) {
+  const gif = gifDe(body);
+  if (gif) {
+    // Alto fijo (como en GIPHY), así la lista no salta mientras carga; el ancho sale de la proporción.
+    const alto = gif.tipo === 'sticker' ? 140 : 180;
+    const ancho = Math.min(320, Math.round(gif.ancho * (alto / gif.alto)));
+    return <div className={`msg-gif ${gif.tipo}`}><img src={gif.url} alt={gif.tipo === 'gif' ? 'GIF' : 'Sticker'} loading="lazy" width={ancho} height={alto} /></div>;
+  }
   const partes: ReactNode[] = [];
   let i = 0;
   const conLinks = (s: string, k: string) => {
@@ -411,6 +427,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
             title="Adjuntar archivos: fotos, PDF, planillas, documentos… (también podés pegar una captura con Ctrl+V o arrastrarlos acá)"
             aria-label="Adjuntar archivos"><Icon name="clip" size={18} /></button>
         </>}
+        {inicial === undefined && <ElegirGif onElegir={async (body) => { setBusy(true); try { return await onEnviar(body, []); } finally { setBusy(false); } }} />}
         <textarea ref={ta} className="input" rows={1} value={texto} placeholder={placeholder ?? (subirA && !TACTIL ? 'Escribí un comentario… (@ para mencionar, Ctrl+V para pegar una captura)' : 'Escribí un comentario… (@ para mencionar)')}
           onChange={(e) => { setTexto(e.target.value); mirar(e.target.value, e.target.selectionStart); }}
           onClick={(e) => mirar(texto, e.currentTarget.selectionStart)}
@@ -446,6 +463,98 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+// ---------- GIFs y stickers ----------
+
+// El selector de GIFs y stickers de GIPHY (pedido de Rodrigo del 01/12/2026): arranca con los más usados del momento y
+// busca a medida que se escribe. Tocar uno lo manda enseguida (como en WhatsApp), respondiendo si se estaba respondiendo.
+interface Gif { id: string; url: string; preview: string; ancho: number; alto: number; titulo: string }
+interface Gifs { configurado: boolean; items: Gif[]; siguiente: string | null }
+const SUGERIDOS: Record<'gif' | 'sticker', string[]> = {
+  gif: ['gracias', 'genial', 'aplausos', 'ok', 'jaja', 'urgente', 'listo', 'buen día'],
+  sticker: ['gracias', 'ok', 'corazón', 'fiesta', 'jaja', 'perfecto', 'wow', 'café'],
+};
+function ElegirGif({ onElegir }: { onElegir: (body: string) => Promise<boolean> }) {
+  const [abierto, setAbierto] = useState(false);
+  const [tipo, setTipo] = useState<'gif' | 'sticker'>('gif');
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState<Gifs | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [mandando, setMandando] = useState<string | null>(null);
+  const ref = useRef<HTMLDivElement>(null);
+  const buscar = useRef<HTMLInputElement>(null);
+  const pedido = useRef(0);
+  const pedir = useCallback(async (t: 'gif' | 'sticker', texto: string, pos?: string) => {
+    const n = ++pedido.current;
+    setCargando(true); setError(null);
+    try {
+      const r = await http<Gifs>('GET', `/gifs${qs({ tipo: t, q: texto.trim() || undefined, pos })}`);
+      if (n !== pedido.current) return;
+      setRes((antes) => (pos && antes ? { ...r, items: [...antes.items, ...r.items.filter((g) => !antes.items.some((a) => a.id === g.id))] } : r));
+    } catch (e) { if (n === pedido.current) setError((e as Error).message); }
+    finally { if (n === pedido.current) setCargando(false); }
+  }, []);
+  // Busca al dejar de escribir (un tercio de segundo), y de nuevo al cambiar de pestaña.
+  useEffect(() => {
+    if (!abierto) return;
+    const t = setTimeout(() => pedir(tipo, q), q ? 350 : 0);
+    return () => clearTimeout(t);
+  }, [abierto, tipo, q, pedir]);
+  useEffect(() => {
+    if (!abierto) return;
+    requestAnimationFrame(() => buscar.current?.focus());
+    const fuera = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setAbierto(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setAbierto(false); } };
+    document.addEventListener('mousedown', fuera);
+    document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('mousedown', fuera); document.removeEventListener('keydown', esc, true); };
+  }, [abierto]);
+  const elegir = async (g: Gif) => {
+    if (mandando) return;
+    setMandando(g.id);
+    const ok = await onElegir(`[${tipo}:${g.ancho}x${g.alto}](${g.url})`).finally(() => setMandando(null));
+    if (ok) setAbierto(false);
+  };
+  const alScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    if (res?.siguiente && !cargando && el.scrollTop + el.clientHeight > el.scrollHeight - 120) pedir(tipo, q, res.siguiente);
+  };
+  return (
+    <div className="gif-elegir" ref={ref}>
+      <button type="button" className={`btn ghost sm conv-gif${abierto ? ' on' : ''}`} onClick={() => setAbierto((a) => !a)}
+        title="Mandar un GIF o un sticker" aria-label="Mandar un GIF o un sticker" aria-expanded={abierto}>GIF</button>
+      {abierto && (
+        <div className="gif-pop" role="dialog" aria-label="Elegir un GIF o un sticker">
+          <div className="gif-tabs" role="tablist">
+            {(['gif', 'sticker'] as const).map((t) => (
+              <button key={t} type="button" role="tab" aria-selected={tipo === t} className={tipo === t ? 'on' : ''}
+                onClick={() => { if (t !== tipo) { setRes(null); setTipo(t); } }}>{t === 'gif' ? 'GIFs' : 'Stickers'}</button>
+            ))}
+          </div>
+          <input ref={buscar} className="input gif-buscar" type="search" value={q} placeholder={tipo === 'gif' ? 'Buscar GIFs…' : 'Buscar stickers…'}
+            onChange={(e) => setQ(e.target.value)} />
+          {!q && <div className="gif-sugeridos">{SUGERIDOS[tipo].map((s) => <button key={s} type="button" className="chip" onClick={() => setQ(s)}>{s}</button>)}</div>}
+          <div className={`gif-grilla ${tipo}`} onScroll={alScroll}>
+            {res && !res.configurado
+              ? <p className="gif-aviso">Falta cargar la clave de GIPHY (<code>GIPHY_API_KEY</code>) en el servidor para buscar GIFs y stickers.</p>
+              : error ? <p className="gif-aviso">{error}</p>
+                : res && !res.items.length && !cargando ? <p className="gif-aviso">No encontré nada con «{q}».</p>
+                  : res?.items.map((g) => (
+                    <button key={g.id} type="button" className={`gif-item${mandando === g.id ? ' mandando' : ''}`} onClick={() => elegir(g)} title={g.titulo || undefined}
+                      aria-label={`Mandar ${g.titulo || (tipo === 'gif' ? 'este GIF' : 'este sticker')}`} disabled={!!mandando}>
+                      <img src={g.preview} alt="" loading="lazy" style={{ aspectRatio: `${g.ancho} / ${g.alto}` }} />
+                      {mandando === g.id && <span className="spinner" />}
+                    </button>
+                  ))}
+            {cargando && <div className="gif-cargando"><span className="spinner" /></div>}
+          </div>
+          <div className="gif-pie">Powered by GIPHY</div>
+        </div>
+      )}
     </div>
   );
 }
@@ -675,7 +784,7 @@ function MensajeVista({ m, cont, citado, meId, esAdmin, puedeReaccionar, vistoPo
           {puedeReaccionar && <ElegirEmoji onElegir={reaccionar} />}
           <button className="btn ghost sm icon" title="Responder" aria-label="Responder" onClick={onResponder}><Icon name="reply" size={14} /></button>
           {onTarea && puedeReaccionar && <button className="btn ghost sm icon" title="Crear una tarea con este mensaje" aria-label="Crear tarea" onClick={onTarea}><Icon name="task" size={14} /></button>}
-          {mio && <button className="btn ghost sm icon" title="Editar" aria-label="Editar" onClick={() => setEditando(true)}><Icon name="edit" size={14} /></button>}
+          {mio && !gifDe(m.body) && <button className="btn ghost sm icon" title="Editar" aria-label="Editar" onClick={() => setEditando(true)}><Icon name="edit" size={14} /></button>}
           {(mio || esAdmin) && <button className="btn ghost sm icon" title="Borrar" aria-label="Borrar" onClick={async () => {
             if (!confirm('¿Borrar este mensaje? Va a quedar «Mensaje borrado».')) return;
             try { await http('DELETE', `/mensajes/${m.id}`); onEditado({ ...m, borrado_at: new Date().toISOString(), body: '' }); } catch (e) { toast((e as Error).message, true); }

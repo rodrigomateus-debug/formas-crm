@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, fmtDate, fmtRelative, recordUrl, userOf, Icon, OBJECTS, Cargando, type Activity, type ObjectType, type Meta } from './lib';
 import { Avatar, Drawer, Modal, MultiPick, RecordPicker, UserAvatar, toLocalInput, userOption } from './components';
-import { Cuerpo, Escribir, textoPlano } from './pages/Conversacion';
+import { Cuerpo, Escribir, gifDe, textoPlano } from './pages/Conversacion';
 import { Select } from './Select';
 
 // Tareas en equipo, como en ClickUp y Asana (pedido de Rodrigo del 18/11/2026). Una tarea tiene un responsable principal
@@ -103,7 +103,7 @@ function ComentarioVista({ c, meId, esAdmin, citado, onCambio, onResponder }: {
       {!editando && (
         <div className="msg-acciones">
           <button className="btn ghost sm icon" title="Responder" aria-label="Responder" onClick={onResponder}><Icon name="reply" size={14} /></button>
-          {mio && <button className="btn ghost sm icon" title="Editar" aria-label="Editar" onClick={() => setEditando(true)}><Icon name="edit" size={14} /></button>}
+          {mio && !gifDe(c.body) && <button className="btn ghost sm icon" title="Editar" aria-label="Editar" onClick={() => setEditando(true)}><Icon name="edit" size={14} /></button>}
           {(mio || esAdmin) && <button className="btn ghost sm icon" title="Borrar" aria-label="Borrar" onClick={async () => {
             if (!confirm('¿Borrar este comentario?')) return;
             try { await http('DELETE', `/tarea-comentarios/${c.id}`); onCambio({ ...c, borrado_at: new Date().toISOString(), body: '' }); } catch (e) { toast((e as Error).message, true); }

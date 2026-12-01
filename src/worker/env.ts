@@ -56,6 +56,9 @@ export interface Env {
   LUGARES_CSV_URL?: string;
   // Solo para pruebas: la Sheets API de Google (el historial de la planilla de Recorridos, recorridos.ts), simulada.
   SHEETS_API_URL?: string;
+  // GIPHY (gifs.ts): los GIFs y stickers de los chats. Sin la clave, el botón de GIF avisa que falta cargarla.
+  GIPHY_API_KEY?: string;
+  GIPHY_API_URL?: string;   // solo para pruebas: GIPHY simulado
 }
 
 // Perfiles (pedido de Rodrigo del 02/11/2026): el área de cada usuario. Admin ve y puede todo; Comercial es el perfil

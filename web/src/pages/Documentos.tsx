@@ -66,11 +66,15 @@ async function completarTapa(id: number) {
   return true;
 }
 
+// La tapa entera, con su proporción (vertical, apaisada o cuadrada), dentro de un lugar fijo para que la columna quede pareja.
 function Tapa({ id, tiene, alto = 56 }: { id: number; tiene: boolean; alto?: number }) {
-  const ancho = Math.round(alto * 0.72);
-  return tiene
-    ? <img className="doc-tapa" src={`/api/documentos/${id}/tapa`} alt="" loading="lazy" style={{ width: ancho, height: alto }} />
-    : <span className="doc-tapa vacia" style={{ width: ancho, height: alto }} aria-hidden><Icon name="clip" size={16} /></span>;
+  return (
+    <span className="doc-tapa-lugar" style={{ width: Math.round(alto * 1.45), height: alto }}>
+      {tiene
+        ? <img className="doc-tapa" src={`/api/documentos/${id}/tapa`} alt="" loading="lazy" />
+        : <span className="doc-tapa vacia" style={{ width: Math.round(alto * 0.72), height: alto }} aria-hidden><Icon name="clip" size={16} /></span>}
+    </span>
+  );
 }
 
 export default function DocumentosPage() {
@@ -178,7 +182,7 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
           <SoltarBocetos className="doc-soltar" aviso="Soltá el PDF acá" onArchivos={(fs) => elegir(fs[0])}>
             {archivo ? (
               <div className="row" style={{ gap: 14, alignItems: 'center' }}>
-                {leido?.url ? <img className="doc-tapa" src={leido.url} alt="Tapa" style={{ width: 86, height: 120 }} />
+                {leido?.url ? <span className="doc-tapa-lugar" style={{ width: 174, height: 120 }}><img className="doc-tapa" src={leido.url} alt="Tapa" /></span>
                   : <span className="doc-tapa vacia" style={{ width: 86, height: 120 }}>{leido ? <Icon name="clip" size={18} /> : <span className="small muted">Leyendo…</span>}</span>}
                 <span className="grow" style={{ minWidth: 0 }}>
                   <b className="ellipsis" style={{ display: 'block' }}>{archivo.name}</b>

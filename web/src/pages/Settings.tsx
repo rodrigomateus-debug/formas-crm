@@ -62,7 +62,8 @@ function Users() {
       title={`${values.map((x) => PROFILE_LABEL[x] ?? x).join(' + ')}. El primero es el principal (con el que arranca el Hub).`}
       onChange={(v) => {
         const nuevo = v.find((x) => !values.includes(x));
-        const r = nuevo === 'admin' ? ['admin'] : nuevo ? v.filter((x) => x !== 'admin') : v;
+        // Admin y Marketing van solos: elegir uno saca los demás; sumar otro lo saca.
+        const r = nuevo === 'admin' || nuevo === 'marketing' ? [nuevo] : nuevo ? v.filter((x) => x !== 'admin' && x !== 'marketing') : v;
         if (r.length) onChange(r); else toast('Tiene que tener al menos un perfil.', true);
       }} />
   );

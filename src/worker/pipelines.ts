@@ -2,6 +2,7 @@ import type { Ctx, User } from './env';
 import { HttpError } from './env';
 import type { Meta, Pipeline, Stage } from './meta';
 import { createActivity } from './activities';
+import { esMarketing } from './alcance';
 
 // Reglas y automatizaciones de cada pipeline (como en HubSpot: propiedades condicionales de etapa, reglas del
 // pipeline y tareas automáticas al entrar a una etapa). La migración desde HubSpot no pasa por acá.
@@ -101,9 +102,9 @@ export function pipelinesDe(user: Pick<User, 'pipelines'>): string[] | null {
 }
 
 // Quién ve un pipeline: los administradores, todos; quien tiene pipelines elegidos, esos; si no, según sus equipos
-// (sin equipos en el pipeline, todos).
+// (sin equipos en el pipeline, todos). Marketing, todos (mide los negocios de todas las unidades; alcance.ts).
 export function canSee(user: User, pipeline: Pipeline) {
-  if (user.role === 'admin') return true;
+  if (user.role === 'admin' || esMarketing(user)) return true;
   const elegidos = pipelinesDe(user);
   if (elegidos) return elegidos.includes(pipeline.id);
   const teams = pipeline.config.visible_teams ?? [];

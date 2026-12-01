@@ -11,7 +11,7 @@ import {
   type CrmRecord, type Filter, type RecordRow, type SearchParams, UNIDADES, unidadesDeContactos } from './records';
 import { associate, associationsOf, dissociate } from './associations';
 import { createActivity, getActivity, listTasks, timeline, unlinkActivity, updateActivity, type ActivityInput } from './activities';
-import { autoAssociateCompany, upsertCompany, upsertContact } from './upsert';
+import { autoAssociateCompany, findCompany, findContact, upsertCompany, upsertContact } from './upsert';
 import { gmailConfig, syncAll, DEFAULT_GMAIL } from './gmail';
 import { agendarReunion, calendarConfig, DEFAULT_CALENDAR, syncCalendars, type NuevaReunion } from './calendar';
 import { assertDealVisible, canSee, companiesFor, requireCompany, teamsOf, visiblePipelineIds } from './pipelines';
@@ -50,7 +50,7 @@ import { inicioVendedora } from './forecast';
 import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type GuardarInput } from './direcciones';
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
-import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, sinVentas, VE } from './alcance';
+import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, sinVentas, VE } from './alcance';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
@@ -78,6 +78,13 @@ const SIN_VENTAS: Array<[RegExp, string]> = [
 // El cronograma lo mira (cronogramaVentas.ts): la semana y las direcciones de sus entregas. Lo demás (la ruta del día, mover,
 // marcar…) sigue cerrado.
 const CRONOGRAMA_VENTAS = [/\/cronograma$/, /\/cronograma\/direcciones$/];
+// Perfil Marketing (alcance.ts): sin operaciones ni pedidos (pantallas y API). Los negocios y pedidos no los crea ni los cambia
+// (ninguna ruta que no sea de lectura); importa solo contactos y empresas.
+const SIN_MARKETING: Array<[RegExp, string]> = [
+  [/\/produccion(\/|$)/, 'Producción'], [/\/(remitos|entrega|choferes|chofer|logistica)(\/|$)/, 'Entregas'], [/\/cronograma(\/|$)/, 'Cronograma'],
+  [/\/recorridos(\/|$)/, 'Recorridos'], [/\/rendimiento(\/|$)/, 'Rendimiento de los recorridos'], [/\/(pedidos|ordenes-compra|facturas|finnegans|arca)(\/|$)/, 'Pedidos'],
+  [/\/dashboard\/pedidos$/, 'El Inicio de Producción'], [/\/bocetos(\/|$)/, 'Bocetos'], [/\/import\/(deal|order)$/, 'Importar negocios o pedidos'],
+];
 const RUTA_REGISTRO = /\/records\/(?:contact|company|deal|order)\/(\d+)(?:\/|$)/;
 const REMITOS_VENTAS = [/\/records\/order\/\d+\/remitos$/, /\/remitos\/\d+\/archivo$/];
 api.use('*', async (c, next) => {
@@ -86,6 +93,11 @@ api.use('*', async (c, next) => {
     const verRemitos = c.req.method === 'GET' && [...REMITOS_VENTAS, ...CRONOGRAMA_VENTAS].some((re) => re.test(c.req.path));
     const sin = verRemitos ? undefined : SIN_VENTAS.find(([re]) => re.test(c.req.path));
     if (sin) sinVentas(ctx, sin[1]);
+  }
+  if (esMarketing(ctx.user)) {
+    const sin = SIN_MARKETING.find(([re]) => re.test(c.req.path));
+    if (sin) throw new HttpError(403, `${sin[1]} no está en el perfil Marketing.`);
+    if (c.req.method !== 'GET' && /\/records\/(deal|order)(\/|$)/.test(c.req.path)) throw new HttpError(403, 'Los negocios y los pedidos en el perfil Marketing son para mirar.');
   }
   // Perfiles Producción y Logística: no crean negocios (no los ven).
   if (esOperaciones(ctx.user) && c.req.method === 'POST' && /\/records\/deal$/.test(c.req.path)) throw new HttpError(403, `Los negocios no están en el perfil ${nombrePerfil(ctx.user)}.`);
@@ -268,6 +280,7 @@ api.post('/records/:type', async (c) => {
   // Perfil comercial: a su nombre o, si es back office, al de quienes atiende (gerenta: al de su equipo). Sin elegir, queda suyo.
   const ownerPedido = body.props?.owner_id;
   if (ladoComercial(ctx.user) && ownerPedido != null && ownerPedido !== '' && !(await esDeSuEquipo(c.env.DB, ctx.user, ownerPedido))) throw new HttpError(403, mensajeAsignar(ctx.user));
+  await marketingPuedeCambiar(c.env.DB, ctx.user, { object_type: type, name: '', owner_id: null }, body.props);
   const row = await createRecord(c.env.DB, ctx, type, body.props ?? {});
   for (const id of assoc) await associate(c.env.DB, ctx, row.id, id);
   if (type === 'contact') {
@@ -310,7 +323,9 @@ api.get('/records/:type/:id', async (c) => {
   // Perfil Ventas: lo ve pero no lo puede cambiar (es de otra persona: lo ve por Qué ve o porque está asociado a lo suyo).
   // La ficha lo avisa arriba, en lugar de rebotar recién al guardar.
   const user = c.get('ctx').user;
-  const soloVer = esVentas(user) && !(await esSuyo(c.env.DB, user, row))
+  // Marketing: los negocios siempre; los contactos y empresas de otra persona.
+  const soloVer = ((esVentas(user) && !(await esSuyo(c.env.DB, user, row)))
+    || (esMarketing(user) && (type === 'deal' || (row.owner_id != null && Number(row.owner_id) !== user.id))))
     ? { de: (await c.env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(row.owner_id).first<{ name: string }>())?.name ?? null } : null;
   return c.json({ record: { ...rowToRecord(row), tags }, associations: await associationsOf(c.env.DB, row.id, await hiddenPipelines(c.env.DB, c.get('ctx')), c.get('ctx').user),
     ...(produccion ? { produccion } : {}), ...(soloVer ? { solo_ver: soloVer } : {}) });
@@ -599,8 +614,7 @@ api.post('/associations', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
   const b = await c.req.json<{ from_id: number; to_id: number; label?: string; primary?: boolean }>();
-  await registroVisible(c, Number(b.from_id));
-  await registroVisible(c, Number(b.to_id));
+  await sinNegociosMarketing(c, [await registroVisible(c, Number(b.from_id)), await registroVisible(c, Number(b.to_id))]);
   await associate(c.env.DB, ctx, Number(b.from_id), Number(b.to_id), { label: b.label, primary: b.primary });
   // Un pedido que se suma a un negocio le pone su total al monto (montos.ts).
   await montosDesdePedidos(c.env.DB, [Number(b.from_id), Number(b.to_id)], ctx);
@@ -613,12 +627,18 @@ api.post('/associations', async (c) => {
   return c.json({ ok: true });
 });
 
+// Marketing (alcance.ts): asocia contactos y empresas entre sí; a un negocio no (los negocios son para mirar).
+async function sinNegociosMarketing(c: { get: (k: 'ctx') => Ctx }, recs: RecordRow[]) {
+  if (esMarketing(c.get('ctx').user) && recs.some((r) => r.object_type === 'deal' || r.object_type === 'order')) {
+    throw new HttpError(403, 'Los negocios y los pedidos en el perfil Marketing son para mirar.');
+  }
+}
+
 api.delete('/associations', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
   const b = await c.req.json<{ from_id: number; to_id: number }>();
-  await registroVisible(c, Number(b.from_id));
-  await registroVisible(c, Number(b.to_id));
+  await sinNegociosMarketing(c, [await registroVisible(c, Number(b.from_id)), await registroVisible(c, Number(b.to_id))]);
   await dissociate(c.env.DB, ctx, Number(b.from_id), Number(b.to_id));
   await montosDesdePedidos(c.env.DB, [Number(b.from_id), Number(b.to_id)], ctx);
   return c.json({ ok: true });
@@ -1013,6 +1033,8 @@ api.get('/dashboard', async (c) => {
 // que atiende (pedido de Rodrigo del 20/11/2026).
 function ownerInicio(user: User, q: string | undefined) {
   if (!restringido(user)) return q;
+  // Marketing ve todos los negocios: los números de Inicio, de todos o de quien elija (los pedidos de /dashboard/vendedora no).
+  if (esMarketing(user)) return q;
   return q && atiende(user).includes(Number(q)) ? q : 'me';
 }
 
@@ -1020,7 +1042,7 @@ function ownerInicio(user: User, q: string | undefined) {
 // /dashboard: el perfil Ventas, siempre lo suyo.
 api.get('/dashboard/vendedora', async (c) => {
   const ctx = c.get('ctx');
-  const owner = ownerInicio(ctx.user, c.req.query('owner')) ?? 'me';
+  const owner = esMarketing(ctx.user) ? 'me' : ownerInicio(ctx.user, c.req.query('owner')) ?? 'me';
   return c.json(await inicioVendedora(c.env.DB, owner === 'all' ? null : Number(owner === 'me' ? ctx.user.id : owner)));
 });
 
@@ -1110,6 +1132,11 @@ api.post('/import/:type', async (c) => {
   for (const [i, raw] of rows.slice(0, 200).entries()) {
     try {
       const { __company, ...props } = raw as Record<string, unknown> & { __company?: string };
+      // Marketing (alcance.ts): lo que ya existe y es de otra persona no lo completa (lo deja como está y lo avisa).
+      if (esMarketing(ctx.user)) {
+        const ya = type === 'contact' ? await findContact(c.env.DB, props) : type === 'company' ? await findCompany(c.env.DB, props) : null;
+        await marketingPuedeCambiar(c.env.DB, ctx.user, ya ?? { object_type: type, name: '', owner_id: null }, props);
+      }
       let row: RecordRow;
       if (type === 'contact') {
         const r = await upsertContact(c.env.DB, ctx, props, { autoCompany: !__company });
@@ -1505,6 +1532,7 @@ api.post('/referidos', async (c) => {
 // Es la misma regla que ya tenía Claude para todos (soloLoSuyo en mcp.ts).
 async function soloLoSuyoVentas(c: { env: Env; get: (k: 'ctx') => Ctx }, rec: { id?: number; object_type?: string; name: string; owner_id: number | null }, props?: Record<string, unknown>) {
   const user = c.get('ctx').user;
+  await marketingPuedeCambiar(c.env.DB, user, rec, props);
   if (!ladoComercial(user)) return;
   // Con Producción o Logística además, los pedidos los cambia como ellos (todos).
   if (ladoOperaciones(user) && rec.object_type === 'order') return;
@@ -2176,6 +2204,8 @@ function profileAndRole(b: { profile?: string; perfiles?: string[]; role?: strin
   if (lista === undefined && b.role === undefined) return { profile: cur.profile, role: cur.role, perfiles: cur.perfiles ?? null };
   if (lista?.includes('admin') || (b.role === 'admin' && lista === undefined)) return { profile: 'admin', role: 'admin', perfiles: null };
   if (!lista) lista = cur.profile === 'admin' ? ['comercial'] : [cur.profile, ...extraCur];
+  // Marketing va solo (alcance.ts): con otros perfiles, queda solo Marketing.
+  if (lista.includes('marketing')) lista = ['marketing'];
   const role = b.role && b.role !== 'admin' ? b.role : cur.role === 'admin' || b.role === 'admin' ? 'member' : cur.role;
   return { profile: profileDeLista(lista), role, perfiles: JSON.stringify(lista) };
 }

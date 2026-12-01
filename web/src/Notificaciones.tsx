@@ -15,6 +15,7 @@ export interface Notificacion {
   created_at: string; leido_at: string | null;
   encargo_id?: number | null; encargo_destino?: string | null; encargo_fecha?: string | null;
   idea_id?: number | null;
+  document_id?: number | null;
 }
 interface Res { no_leidas: number; items: Notificacion[] }
 
@@ -69,6 +70,11 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     // Lo que se entrega el próximo día hábil de sus pedidos (cronograma.ts, avisarEntregasManana): el texto trae el día y qué va.
     case 'entrega_manana': return { titulo: <>Se entrega {reg}</>, detalle: n.texto, icono: 'truck', destino: aReg };
     case 'entrega': return { titulo: <>Faltan entregas en {reg}</>, detalle: 'Según los remitos, todavía falta entregar algo.', icono: 'truck', destino: aReg };
+    // Documentos (documentosDerivar.ts): un cliente abrió lo que le mandaste, volvió a abrirlo o lo está leyendo en serio.
+    // Lleva a la tarea de seguimiento si hay; si no, al documento con sus visitas.
+    case 'documento': case 'documento_volvio': case 'documento_fuerte': return {
+      titulo: n.kind === 'documento_fuerte' ? <>🔥 {reg} está leyendo en serio</> : n.kind === 'documento_volvio' ? <>{reg} volvió a abrir un documento</> : <>{reg} abrió un documento</>,
+      detalle: n.texto, icono: 'clip', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };
     default: return { titulo: <><b>{quien}</b> te asignó {reg}</>, detalle: null, icono: n.object_type ?? 'note', destino: aReg };
   }
 }

@@ -104,3 +104,18 @@ Pruebas: `test/notificaciones.test.mjs`.
   despliega. «Mensajes» sigue mostrando solo el chat.
 - **Logos**: subir un logo desde un producto del pedido o negocio (o elegir otro) aparece en su conversación con la
   miniatura y si está en curvas; la miniatura abre el archivo. `logos.record_id` (migración 0053) guarda desde dónde se subió.
+
+## GIFs y stickers (01/12/2026)
+
+- En el cuadro de escribir, el botón **GIF** (al lado del clip) abre el selector con dos pestañas: **GIFs** y **Stickers**.
+  Arranca con los más usados del momento y busca a medida que se escribe (con atajos: gracias, genial, ok, jaja…). Tocar
+  uno lo manda enseguida (respondiendo, si se estaba respondiendo). Anda en la conversación de pedidos y negocios y en los
+  comentarios de las tareas.
+- Vienen de **GIPHY** (gratis; tiene GIFs y stickers con la misma API). Hace falta su API key como secreto del Worker:
+  `npx wrangler secret put GIPHY_API_KEY` (se saca gratis en developers.giphy.com → Create an App → API). Sin la clave, el
+  selector avisa que falta cargarla. La clave no sale del Worker: el navegador busca en `/api/gifs?tipo=gif|sticker&q=…&pos=…`
+  (`src/worker/gifs.ts`) y el Worker le pregunta a GIPHY (clasificación «pg», en español).
+- El mensaje es solo la marca `[gif:300x200](https://media.giphy.com/…)` (o `[sticker:…]`): no hace falta tocar la base, y en
+  la bandeja, la campanita, las citas y el mail se lee «🎞️ GIF» o «✨ Sticker». Solo se muestran como imagen las de GIPHY.
+  Un GIF no se edita (se borra).
+- Prueba: `test/gifs.test.mjs` (GIPHY simulado en el puerto 8797).

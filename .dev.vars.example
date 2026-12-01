@@ -32,3 +32,6 @@ SHEETS_API_URL=http://localhost:8797/sheets
 # Darwin (test/darwin.test.mjs): la API de Darwin simulada en el mismo puerto que Claude.
 DARWIN_API_KEY=prueba
 DARWIN_API_URL=http://localhost:8797/darwin
+# GIFs y stickers de los chats (src/worker/gifs.ts): GIPHY simulado en las pruebas (test/gifs.test.mjs).
+GIPHY_API_KEY=prueba
+GIPHY_API_URL=http://localhost:8797/giphy

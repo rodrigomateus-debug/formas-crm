@@ -29,7 +29,9 @@ const art = (id, nombre, codigo, extra = {}) => ({
   status: { status: 'pedido al proveedor' }, assignees: [CECI], tags: [], text_content: codigo ? `Producto: ${nombre}\nCantidad: 29\nCódigo: ${codigo}` : '',
   custom_fields: [unidad, { id: F.cantidad, name: 'CANTIDAD ', type: 'number', value: '29' }], ...extra,
 });
-const kit = () => ({ ...art(KIT, `Cuadernos ${RUN}`, `SET_${RUN}`), subtasks: piezas });
+const escritos = [];     // los cambios de estado que recibió ClickUp: { task, status }
+let kitEstado = 'pedido al proveedor';
+const kit = () => ({ ...art(KIT, `Cuadernos ${RUN}`, `SET_${RUN}`), status: { status: kitEstado }, subtasks: piezas });
 const pdv = () => ({
   id: PDV, name: `PDV - ${NPDV}`, parent: null, url: `https://app.clickup.com/t/${PDV}`, date_updated: String(Date.now()), status: { status: 'pdv' }, assignees: [CECI], tags: [],
   text_content: `Pedido: PEDVTASTP - ${NPDV}\nCliente: Kits ${RUN} S.A.\nVendedor: Rodrigo Mateus`,
@@ -49,6 +51,16 @@ before(async () => {
     req.on('data', (ch) => { body += ch; });
     req.on('end', () => {
       const json = body ? JSON.parse(body) : null;
+      const tarea = p.match(/^\/clickup\/task\/([^/]+)$/)?.[1];
+      if (tarea && req.method === 'PUT') {
+        if (json?.status) {
+          escritos.push({ task: tarea, status: json.status });
+          if (tarea === KIT) kitEstado = json.status;
+          const pz = piezas.find((x) => x.id === tarea);
+          if (pz) { pz.status = { status: json.status }; pz.date_updated = String(Date.now()); }
+        }
+        return send({});
+      }
       if (p === '/clickup/list/901326159292/task' && req.method === 'POST') {
         creadas.push(json);
         const t = { ...art(`${KIT}-p${piezas.length}`, json.name, null), parent: json.parent, top_level_parent: PDV, status: { status: json.status } };
@@ -116,6 +128,37 @@ test('kits: la pieza se crea dentro del artículo del kit y queda atada a ese ki
   await sync();
   p = await elPdv();
   assert.equal(p.articulos.find((a) => a.nombre === `Bolsa ${RUN}`)?.kit ?? null, null);
+
+  // El estado del kit sale de sus piezas: con una, el mismo; se escribe también en ClickUp.
+  const otro = (await api('POST', `/produccion/${KIT}/piezas`, { nombre: 'Lapiceras' })).data.pdv;
+  assert.equal(otro.total, 3 + 1, 'cuentan las dos piezas, la taza y la bolsa; el kit no');
+  const ids = otro.articulos.filter((a) => a.kit?.task_id === KIT && !a.piezas).map((a) => a.task_id);
+  assert.equal(ids.length, 2);
+  let r2 = await api('PATCH', `/produccion/${ids[0]}`, { campo: 'estado', valor: 'en el impresor' });
+  assert.equal(r2.status, 200, JSON.stringify(r2.data));
+  // Las dos piezas cambian: el kit queda como la más atrasada.
+  r2 = await api('PATCH', `/produccion/${ids[1]}`, { campo: 'estado', valor: 'en revision' });
+  let k = r2.data.pdv.articulos.find((a) => a.task_id === KIT);
+  assert.equal(k.piezas, 2);
+  // El orden es el de la lista de ClickUp que tenga guardada el CRM (cada prueba simula la suya).
+  const orden = (await api('GET', '/produccion')).data.estados.map((e) => e.status);
+  const atrasada = orden.indexOf('en revision') < orden.indexOf('en el impresor') ? 'en revision' : 'en el impresor';
+  assert.equal(k.estado, atrasada, 'la más atrasada de las dos');
+  assert.equal(kitEstado, atrasada, 'y así queda en ClickUp');
+  r2 = await api('PATCH', `/produccion/${ids[1]}`, { campo: 'estado', valor: 'entregados' });
+  k = r2.data.pdv.articulos.find((a) => a.task_id === KIT);
+  const parcial = orden.includes('parcial entregado') ? 'parcial entregado' : 'en el impresor';
+  assert.equal(k.estado, parcial, 'una entregada y otra no: «parcial entregado» (si la lista lo tiene) o la que falta');
+  // A mano no se cambia.
+  const aMano = await api('PATCH', `/produccion/${KIT}`, { campo: 'estado', valor: 'listo para entergar' });
+  assert.equal(aMano.status, 409);
+  assert.match(aMano.data.error ?? JSON.stringify(aMano.data), /sale de sus piezas/);
+  // Una sincronización no lo pisa con lo que tenía en ClickUp.
+  kitEstado = 'pdv';
+  await sync();
+  p = await elPdv();
+  assert.equal(p.articulos.find((a) => a.task_id === KIT).estado, parcial);
+  assert.equal(kitEstado, parcial, 'y ClickUp vuelve a quedar como sale de las piezas');
 
   // En una pieza no se agrega otra; en el PDV tampoco.
   assert.equal((await api('POST', `/produccion/${pieza.task_id}/piezas`, { nombre: 'x' })).status, 400);

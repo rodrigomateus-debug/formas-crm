@@ -519,6 +519,7 @@ export interface ArticuloVista {
   talle?: string | null;           // su talle, si es una prenda con talles (talles.ts)
   grupo?: string | null;           // los talles del mismo producto comparten esta clave (vienen juntos, en el orden de los talles)
   kit?: { task_id: string; nombre: string } | null;   // si es una pieza de un kit desglosado: el artículo del kit (kitsDesglosados)
+  piezas?: number;   // si es un kit con piezas: cuántas; su estado sale de ellas (estadoDeKit) y no se cambia a mano
 }
 // Un producto con talles: el nombre sin el talle y lo que se tomó para el logo del producto entero (con el setup una sola
 // vez, aunque el STP lo prorratee en cada talle).
@@ -572,10 +573,13 @@ export function etapaPdv(pdvEstado: string, estados: string[], etapaPedido: stri
 type FilaPdv = FilaDb & { pedido: string | null; owner_id: number | null; etapa_pedido: string | null; entrega_prometida: string | null; creado_pdv: string | null };
 function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: boolean,
   fotos: Map<string, string>, logos: Map<string, string> = new Map(), servicios: Set<string> = new Set(), notas: NotasArt = { skus: new Map(), resumen: new Map() },
-  costos: Map<string, CostoLogo> = new Map(), ocs: Awaited<ReturnType<typeof ocsDePedidos>> = new Map()): PdvVista {
+  costos: Map<string, CostoLogo> = new Map(), ocs: Awaited<ReturnType<typeof ocsDePedidos>> = new Map(), orden: string[] = ESTADOS_PEC.map((e) => e.status)): PdvVista {
   // Los artículos que son un servicio (envío, setup, un adicional: servicios.ts) no se producen: no se listan, no cuentan
   // y no pesan en el estado del PDV.
   arts = arts.filter((a) => !servicios.has(a.task_id));
+  // El kit con piezas: su estado sale de ellas (estadoDeKit) y no cuenta como un artículo más (cuentan las piezas).
+  const piezas = piezasPorKit(arts);
+  arts = arts.map((a) => { const ps = piezas.get(a.task_id); return ps ? { ...a, estado: estadoDeKit(ps.map((x) => x.estado), orden) ?? a.estado } : a; });
   const vivos = arts.filter((a) => !CERRADOS.slice(1).includes(a.estado));
   const { etapa, auto } = etapaPdv(p.estado, arts.map((a) => a.estado), p.etapa_pedido);
   const visibles = verCerrados ? arts : arts.filter((a) => !CERRADOS.includes(a.estado));
@@ -584,7 +588,7 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
   const ver = (e: string) => (anticipo && SIN_ARRANCAR.includes(e) ? PENDIENTE_ANTICIPO : e);
   const todos = new Set<number>(lista(p.asignados).map(Number));
   for (const a of vivos) for (const x of lista(a.asignados)) todos.add(Number(x));
-  const { listos, total } = contarProductos(vivos);
+  const { listos, total } = contarProductos(vivos.filter((a) => !piezas.has(a.task_id)));
   // Cada producto con talles: su nombre sin el talle y el costo del logo del producto entero.
   const grupos: Record<string, GrupoVista> = {};
   for (const a of ordenarArticulos(arts)) {
@@ -601,7 +605,7 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
     articulos: ordenarArticulos(visibles).map((a) => ({ ...articulo(a), estado: ver(a.estado), foto: fotos.get(a.task_id) ?? null,
       // El aviso del logo, solo mientras falta producirlo (ya listo, entregado o anulado no importa).
       logo: LISTOS.includes(a.estado) || CERRADOS.includes(a.estado) ? null : logos.get(a.task_id) ?? null, ...notasDe(notas, a.task_id),
-      costo_logo: costos.get(a.task_id) ?? null,
+      costo_logo: costos.get(a.task_id) ?? null, ...(piezas.has(a.task_id) ? { piezas: piezas.get(a.task_id)!.length } : {}),
       // La pieza de un kit no tiene producto propio en el pedido: va con la OC del kit.
       ...(kits.has(a.task_id) ? { kit: kits.get(a.task_id), oc: ocDe(arts.find((x) => x.task_id === kits.get(a.task_id)!.task_id)!) } : { oc: ocDe(a) }) })),
     ocs: sinCodigos(ocs.get(p.record_id ?? -1)),
@@ -630,6 +634,44 @@ export function kitsDesglosados(arts: Array<{ task_id: string; nombre: string; g
   const kit = conCodigo[0];
   for (const a of arts) if (a !== kit && !out.has(a.task_id) && !a.kit_task && !skus.get(a.task_id) && !a.grupo_talle) out.set(a.task_id, { task_id: kit.task_id, nombre: kit.nombre });
   return out;
+}
+
+// El estado de un kit con piezas (pedido de Rodrigo del 02/12/2026): no se elige, sale de sus piezas. Con una sola pieza,
+// el de esa pieza. Con varias: el de la más atrasada (por el orden de la lista de ClickUp); si alguna ya se entregó y otras
+// no, «parcial entregado»; todas entregadas, «entregados»; todas anuladas, anulado. Las anuladas no cuentan.
+export function estadoDeKit(estados: string[], orden: string[]): string | null {
+  if (!estados.length) return null;
+  const vivos = estados.filter((e) => !CERRADOS.slice(1).includes(e));
+  if (!vivos.length) return estados[0];
+  const abiertos = vivos.filter((e) => e !== 'entregados');
+  if (!abiertos.length) return 'entregados';
+  if (abiertos.length < vivos.length && orden.includes('parcial entregado')) return 'parcial entregado';
+  const pos = (e: string) => orden.indexOf(e);
+  return [...abiertos].sort((a, b) => pos(a) - pos(b))[0];
+}
+// Las piezas de cada kit (las que cuelgan de él en ClickUp: kit_task), por el id del kit.
+export function piezasPorKit<T extends { kit_task?: string | null }>(arts: T[]) {
+  const out = new Map<string, T[]>();
+  for (const a of arts) if (a.kit_task) out.set(a.kit_task, [...(out.get(a.kit_task) ?? []), a]);
+  return out;
+}
+// Deja el estado del kit en ClickUp (y acá) como sale de sus piezas. Si ClickUp no lo acepta, queda para la próxima.
+export async function sincronizarKit(env: Env, kitTask: string) {
+  const db = env.DB;
+  const kit = await db.prepare('SELECT task_id, estado FROM produccion WHERE task_id = ?').bind(kitTask).first<{ task_id: string; estado: string }>();
+  if (!kit) return;
+  const piezas = (await db.prepare('SELECT estado FROM produccion WHERE kit_task = ?').bind(kitTask).all<{ estado: string }>()).results;
+  const e = estadoDeKit(piezas.map((p) => p.estado), (await estadosPec(db)).map((x) => x.status));
+  if (!e || e === kit.estado) return;
+  try {
+    await escribir(env, 'PUT', `/task/${encodeURIComponent(kitTask)}`, { status: e });
+    await db.prepare('UPDATE produccion SET estado = ?, leido_at = ? WHERE task_id = ?').bind(e, now(), kitTask).run();
+  } catch (err) { console.error('produccion: estado del kit', kitTask, (err as Error).message); }
+}
+// Los kits de un PDV, a como salen de sus piezas (después de leerlo de ClickUp, por si cambiaron una pieza allá).
+export async function sincronizarKitsDePdv(env: Env, pdvTask: string) {
+  const kits = (await env.DB.prepare('SELECT DISTINCT kit_task FROM produccion WHERE pdv_task = ? AND kit_task IS NOT NULL').bind(pdvTask).all<{ kit_task: string }>()).results;
+  for (const k of kits) await sincronizarKit(env, k.kit_task);
 }
 
 // El SKU de cada artículo y las notas de producto de esos SKU (notasproducto.ts).
@@ -684,7 +726,8 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
     if (q.cerrados || !suyos.some((a) => servicios.has(a.task_id))) return true;
     return suyos.some((a) => !servicios.has(a.task_id) && !CERRADOS.includes(a.estado));
   };
-  const out = pdvs.filter(conTrabajo).map((p) => armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs))
+  const orden = (await estadosPec(db)).map((e) => e.status);
+  const out = pdvs.filter(conTrabajo).map((p) => armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden))
     .sort((a, b) => (a.entrega_real ?? a.entrega_prometida ?? '9999').localeCompare(b.entrega_real ?? b.entrega_prometida ?? '9999') || Number(a.npdv) - Number(b.npdv));
   return { pdvs: out, ...(await referencias(db)), config: cfg, unidades, puede_editar: puedeEditarProduccion(user) };
 }
@@ -721,7 +764,8 @@ async function pdvVista(db: D1Database, pdvTask: string) {
   const conPedido = arts.map((a) => ({ ...a, record_id: a.record_id ?? p.record_id }));
   const [fotos, logos, servicios, notas] = await Promise.all([fotosDeArticulos(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, [p.record_id]),
     notasDeArticulos(db, arts)]);
-  return armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]));
+  return armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
+    (await estadosPec(db)).map((e) => e.status));
 }
 
 // ---------- Editar: se escribe en ClickUp y después en el CRM ----------
@@ -755,6 +799,14 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
   const c = campo as Editable;
   const path = `/task/${encodeURIComponent(taskId)}`;
   let local: Record<string, unknown> = {};
+  // El estado de un kit con piezas sale de ellas. Desde el cronograma (Logística marca lo hecho), pasa a sus piezas.
+  const piezas = c === 'estado' && !fila.es_pdv ? (await db.prepare('SELECT task_id, estado FROM produccion WHERE kit_task = ?').bind(taskId).all<{ task_id: string; estado: string }>()).results : [];
+  if (piezas.length) {
+    if (!opts.libre) throw new HttpError(409, `El estado de ${fila.nombre} sale de sus piezas: cambiá el de cada pieza.`);
+    for (const x of piezas) if (!CERRADOS.slice(1).includes(x.estado)) await editarProduccion(env, ctx, x.task_id, campo, valor, { ...opts, sinRefrescar: true });
+    if (!opts.sinRefrescar) await refrescarPdv(env, ctx, fila.pdv_task).catch((e) => console.error('produccion: refrescar', fila.pdv_task, (e as Error).message));
+    return pdvVista(db, fila.pdv_task);
+  }
   if (c === 'estado') {
     const v = String(valor ?? '').toLowerCase().trim();
     if (v === PENDIENTE_ANTICIPO) throw new HttpError(400, '«Pendiente de anticipo» no se elige: sale del pedido, mientras está en «$ Pendiente de Anticipo».');
@@ -813,6 +865,8 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
       .bind(fila.record_id, taskId, fila.nombre, fila.es_pdv, fila.estado, local.estado, ctx.actor ? ctx.actor.userId : ctx.user.id, ctx.actor && !ctx.actor.userId ? ctx.actor.name : null,
         ctx.actor?.via ?? 'crm').run();
   }
+  // La pieza de un kit cambió de estado: el kit también (estadoDeKit), en ClickUp y acá.
+  if (c === 'estado' && fila.kit_task) await sincronizarKit(env, fila.kit_task);
   // El estado (o la fecha real de entrega) del PDV cambia el pedido: se relee el PDV y se actualiza ya, sin esperar la
   // sincronización. Si falla, queda para la próxima corrida.
   if (!opts.sinRefrescar && (c === 'estado' || (c === 'entrega_real' && fila.es_pdv))) {
@@ -874,6 +928,7 @@ export async function agregarPieza(env: Env, ctx: Ctx, kitTask: string, nombre: 
   };
   const t = await crear(env, `/list/${LIST}/task`, body);
   await guardarTareas(db, [{ ...t, parent: kitTask, top_level_parent: kit.pdv_task }]);
+  await sincronizarKit(env, kitTask);
   return { pdv: await pdvVista(db, kit.pdv_task) };
 }
 async function crear(env: Env, path: string, body: unknown): Promise<CuTask> {
@@ -912,6 +967,7 @@ export async function refrescarPdv(env: Env, ctx: Ctx, pdvTask: string) {
   const b = Budget.of(env);
   const t = await cu<CuTask>(env, `/task/${encodeURIComponent(pdvTask)}`, { include_subtasks: 'true' }, b);
   await guardarTareas(env.DB, [t, ...(await articulosDePdv(env, t, b))]);
+  await sincronizarKitsDePdv(env, t.id);
   await upsertPdv(env, { ...ctx, source: 'clickup', sourceDetail: 'Producción (CRM)' }, t, null, b, ctx.actor ?? { name: ctx.user.name, userId: ctx.user.id });
 }
 
@@ -945,7 +1001,9 @@ export async function produccionDePedido(db: D1Database, recordId: number) {
       FROM clickup_personas cp LEFT JOIN users u ON u.id = cp.user_id WHERE cp.clickup_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all<Persona>()).results : [];
   const de = (s: string) => lista(s).map((x) => personas.find((p) => p.id === Number(x))).filter((p): p is Persona => !!p);
   const pdv = results.find((r) => r.es_pdv);
-  const arts = results.filter((r) => !r.es_pdv);
+  // Un kit con piezas no cuenta como un artículo más: cuentan sus piezas.
+  const kits = new Set((await db.prepare('SELECT DISTINCT kit_task FROM produccion WHERE record_id = ? AND kit_task IS NOT NULL').bind(recordId).all<{ kit_task: string }>()).results.map((r) => r.kit_task));
+  const arts = results.filter((r) => !r.es_pdv && !kits.has(r.task_id));
   const vivos = arts.filter((a) => !CERRADOS.slice(1).includes(a.estado));
   const todos = new Map<number, Persona>();
   for (const r of [...(pdv ? [pdv] : []), ...vivos.filter((a) => !CERRADOS.includes(a.estado))]) for (const p of de(r.asignados)) todos.set(p.id, p);
@@ -961,14 +1019,16 @@ export async function produccionDePedido(db: D1Database, recordId: number) {
 export const PRODUCTO_SQL = (a: string) => `COALESCE(${a}.pdv_task || '|' || ${a}.grupo_talle, ${a}.task_id)`;
 // Para la tarjeta del tablero de pedidos (productos.ts, adjuntosSql): quién lo tiene asignado en producción (el PDV y
 // sus artículos abiertos) y cuántos artículos están listos. Los artículos que son un servicio no cuentan.
+// Un kit con piezas no se cuenta (cuentan sus piezas).
+const NO_KIT = (a: string) => `NOT EXISTS (SELECT 1 FROM produccion pk WHERE pk.kit_task = ${a}.task_id)`;
 export const PRODUCCION_TARJETA_SQL = `,
       (SELECT json_group_array(json_object('id', cp.clickup_id, 'nombre', COALESCE(u.name, cp.nombre), 'user_id', cp.user_id, 'foto', COALESCE(u.photo_url, cp.foto)))
         FROM clickup_personas cp LEFT JOIN users u ON u.id = cp.user_id
         WHERE cp.clickup_id IN (SELECT j.value FROM produccion pr, json_each(pr.asignados) j
           WHERE pr.record_id = r.id AND (pr.es_pdv = 1 OR pr.estado NOT IN ('entregados', 'anulado')) AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')})) AS prod_asignados,
       (SELECT COUNT(DISTINCT ${PRODUCTO_SQL('pr')}) FROM produccion pr WHERE pr.record_id = r.id AND pr.es_pdv = 0 AND pr.estado NOT IN ('anulado', 'anulada', 'cancelado')
-        AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')}) AS prod_total,
+        AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')} AND ${NO_KIT('pr')}) AS prod_total,
       (SELECT COUNT(DISTINCT ${PRODUCTO_SQL('pr')}) FROM produccion pr WHERE pr.record_id = r.id AND pr.es_pdv = 0 AND pr.estado NOT IN ('anulado', 'anulada', 'cancelado')
-        AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')})
+        AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')} AND ${NO_KIT('pr')})
       - (SELECT COUNT(DISTINCT ${PRODUCTO_SQL('pr')}) FROM produccion pr WHERE pr.record_id = r.id AND pr.es_pdv = 0 AND pr.estado NOT IN ('anulado', 'anulada', 'cancelado')
-        AND pr.estado NOT IN ('listo para entergar', 'listo para entregar', 'entregados') AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')}) AS prod_listos`;
+        AND pr.estado NOT IN ('listo para entergar', 'listo para entregar', 'entregados') AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')} AND ${NO_KIT('pr')}) AS prod_listos`;

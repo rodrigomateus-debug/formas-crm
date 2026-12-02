@@ -1126,6 +1126,9 @@ table.prod-grid tr.prod-art-grupo .prod-talles-btn { flex: none; }
 table.prod-grid tr.prod-art-grupo .prod-art-chips { flex-wrap: wrap; row-gap: 3px; overflow: visible; }
 table.prod-grid tr.prod-art-talle .prod-art-t { padding-left: 96px; }
 table.prod-grid tr.prod-art-talle td.prod-nombre::after { width: 44px; border-top-style: dashed; }
+/* La pieza de un kit, un escalón adentro del kit (como un talle). */
+table.prod-grid tr.prod-art-pieza .prod-art-t { padding-left: 50px; }
+table.prod-grid tr.prod-art-pieza td.prod-nombre::after { width: 44px; border-top-style: dashed; }
 .prod-hijo-nota { position: absolute; top: 6px; right: 0; }
 .prod-hijo-nota:empty { display: none; }
 .prod-hijo-nota .nota-prod-mas { background: var(--ui-surface); }

@@ -10,7 +10,7 @@ import { encolarLogo, logoDelProducto } from './logos';
 import { tareaPostEntrega } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
-import { articulosDePdv, completarProveedores, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, vincularOpciones } from './produccion';
+import { articulosDePdv, sincronizarKitsDePdv, completarProveedores, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, vincularOpciones } from './produccion';
 import { articulosServicio, relecturasPedidas } from './servicios';
 import { vincularPedido } from './vinculos';
 
@@ -739,6 +739,8 @@ export async function syncClickup(env: Env, opts: { full?: boolean; abiertos?: b
         const arts = await articulosDePdv(env, t, b);
         await guardarTareas(db, [t, ...arts]);
         if (t.subtasks) await podarArticulos(db, t.id, [t.id, ...arts.map((s) => s.id)]);
+        // El estado de cada kit, como sale de sus piezas (si cambiaron una pieza en ClickUp).
+        await sincronizarKitsDePdv(env, t.id);
         if (fin === undefined) fin = await finnegansToken(env, b).catch((e) => { if (e instanceof OutOfBudget) throw e; return null; });
         const r = await upsertPdv(env, ctx, t, fin, b);
         if (r === 'creado') out.creados!++;

@@ -1,6 +1,8 @@
 import type { Ctx, Env } from './env';
 import { createActivity } from './activities';
-import { primaryCompanyId } from './associations';
+import { associate, primaryCompanyId } from './associations';
+import { upsertContact } from './upsert';
+import { emailDomain } from './records';
 import { systemCtx } from './clickup';
 
 // Documentos, fase 2 (pedido de Rodrigo del 01/12/2026; docs/DOCUMENTOS.md): cada visita identificada termina en un comercial.
@@ -10,6 +12,7 @@ import { systemCtx } from './clickup';
 // - Señal fuerte (más de 3 minutos, más del 50 % leído o la 3ª visita) → aviso y la tarea pasa a prioridad alta. Una vez por visita.
 // - Al cerrarse la visita (30 min sin señales): el evento «Vio «…»» en la ficha del contacto, su empresa y sus negocios abiertos.
 // Las visitas de gente de Formas (mails del dominio o usuarios del Hub) no se derivan.
+// Reenviado (enlace personal que abrió otra persona): aviso «X se lo reenvió a Y» y, sin comercial propio, el del destinatario.
 
 const FUERTE_MS = 3 * 60_000;
 const FUERTE_PCT = 50;
@@ -45,12 +48,16 @@ interface Visita {
   derivada: string | null; tarea_id: number | null; fuerte: number; inicio: string; tiempo_ms: number; pct_leido: number; pagina_max: number | null;
   ultima_pagina: number | null; descargo: number; created_by: number | null; doc_nombre: string; paginas: number | null;
   contacto: string | null; empresa: string | null;
+  reenviado: number; link_contact_id: number | null; link_email: string | null; link_contacto: string | null;
 }
-const VISITA = `SELECT s.*, l.created_by, d.nombre AS doc_nombre, d.paginas, c.name AS contacto, e.name AS empresa
+const VISITA = `SELECT s.*, l.created_by, d.nombre AS doc_nombre, d.paginas, c.name AS contacto, e.name AS empresa,
+    l.contact_id AS link_contact_id, l.email AS link_email, lc.name AS link_contacto
   FROM document_sessions s JOIN document_links l ON l.id = s.link_id JOIN documents d ON d.id = s.document_id
-  LEFT JOIN records c ON c.id = s.contact_id LEFT JOIN records e ON e.id = s.company_id WHERE s.id = ?`;
+  LEFT JOIN records c ON c.id = s.contact_id LEFT JOIN records e ON e.id = s.company_id LEFT JOIN records lc ON lc.id = l.contact_id WHERE s.id = ?`;
 
 const quienEs = (v: Pick<Visita, 'contacto' | 'email' | 'empresa'>) => `${v.contacto?.trim() || v.email || 'Alguien'}${v.empresa ? ` (${v.empresa})` : ''}`;
+// Un enlace personal que abrió otra persona: quién se lo reenvió (el destinatario del enlace).
+const reenvioDe = (v: Visita) => (v.reenviado ? v.link_contacto?.trim() || v.link_email || 'el destinatario' : null);
 
 async function avisar(db: D1Database, v: Visita, kind: string, detalle: string) {
   if (!v.comercial_id) return;
@@ -71,15 +78,35 @@ export async function derivarVisita(env: Env, visitaId: string) {
   if (interno) { await marcar('interna', ', nota_id = -1'); return; }
 
   // Contacto → empresa → comercial.
-  const companyId = v.contact_id ? await primaryCompanyId(db, v.contact_id) : null;
-  const duenos = await db.prepare('SELECT id, owner_id FROM records WHERE id IN (?, ?)').bind(v.contact_id ?? 0, companyId ?? 0).all<{ id: number; owner_id: number | null }>();
-  const dueno = (id: number | null) => duenos.results.find((r) => r.id === id)?.owner_id ?? null;
-  const candidatos = [dueno(v.contact_id), dueno(companyId), v.created_by].filter((x): x is number => x != null);
+  let companyId = v.contact_id ? await primaryCompanyId(db, v.contact_id) : null;
+  // Reenviado: si quien lo abrió no tiene comercial, va al del destinatario original (y su empresa).
+  const linkCompany = v.reenviado && v.link_contact_id ? await primaryCompanyId(db, v.link_contact_id) : null;
+  const duenos = await db.prepare('SELECT id, owner_id FROM records WHERE id IN (?, ?, ?, ?)')
+    .bind(v.contact_id ?? 0, companyId ?? 0, v.reenviado ? v.link_contact_id ?? 0 : 0, linkCompany ?? 0).all<{ id: number; owner_id: number | null }>();
+  const dueno = (id: number | null) => (id == null ? null : duenos.results.find((r) => r.id === id)?.owner_id ?? null);
+  const candidatos = [dueno(v.contact_id), dueno(companyId), v.reenviado ? dueno(v.link_contact_id) : null, dueno(linkCompany), v.created_by]
+    .filter((x): x is number => x != null);
   let comercial: number | null = null;
   for (const u of candidatos) {
     if (await db.prepare('SELECT 1 FROM users WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(u).first()) { comercial = u; break; }
   }
   if (!comercial) { await marcar('sin_comercial', ', company_id = ' + (companyId ?? 'NULL') + ', nota_id = -1'); return; }
+
+  // Reenviado a alguien que no está en el CRM (decisión de Rodrigo del 02/12/2026): se crea el contacto a nombre del
+  // comercial y, si el mail es del mismo dominio que el destinatario original, en su empresa. Así la tarea, el aviso y la
+  // nota quedan en su ficha.
+  if (v.reenviado && !v.contact_id) {
+    const ctx = await ctxDocumentos(env);
+    const local = email.split('@')[0].replace(/[._-]+/g, ' ').trim();
+    const { row } = await upsertContact(db, ctx, {
+      email, firstname: local ? local.charAt(0).toUpperCase() + local.slice(1) : email, owner_id: comercial, origen_del_contacto: 'Contacto por email',
+    }, { autoCompany: false });
+    const mismaEmpresa = linkCompany && v.link_email && emailDomain(v.link_email) && emailDomain(v.link_email) === emailDomain(email) ? linkCompany : null;
+    if (mismaEmpresa) await associate(db, ctx, row.id, mismaEmpresa, { primary: true });
+    v.contact_id = row.id;
+    companyId = mismaEmpresa ?? (await primaryCompanyId(db, row.id));
+    await db.prepare('UPDATE document_sessions SET contact_id = ? WHERE id = ?').bind(row.id, v.id).run();
+  }
 
   // ¿Ya lo había abierto? (mismo documento, mismo mail o mismo contacto). ¿Sigue abierta la tarea de antes?
   const mismo = (al: string) => `${al}document_id = ?1 AND ${al}id != ?2 AND (${al}email = ?3 COLLATE NOCASE OR (${al}contact_id IS NOT NULL AND ${al}contact_id = ?4))`;
@@ -93,6 +120,8 @@ export async function derivarVisita(env: Env, visitaId: string) {
   v = (await db.prepare(VISITA).bind(visitaId).first<Visita>())!;
   const quien = quienEs(v);
   const vez = n === 1 ? '' : ` (${n}ª vez)`;
+  const de = reenvioDe(v);
+  const reenvio = de ? ` (se lo reenvió ${de})` : '';
 
   let tarea = abierta?.tarea_id ?? null;
   if (tarea) {
@@ -101,8 +130,8 @@ export async function derivarVisita(env: Env, visitaId: string) {
     const ctx = await ctxDocumentos(env);
     const url = `${(env.APP_URL ?? '').replace(/\/$/, '')}/documentos?doc=${v.document_id}`;
     const t = await createActivity(db, ctx, {
-      type: 'task', subject: `Seguimiento: ${quien} abrió «${v.doc_nombre}»`.slice(0, 200),
-      body: `${quien} abrió «${v.doc_nombre}»${vez}. El detalle de la visita (hasta qué página llegó y cuánto tiempo estuvo en cada una) está en Documentos: ${url}`,
+      type: 'task', subject: `Seguimiento: ${quien} abrió «${v.doc_nombre}»${reenvio}`.slice(0, 200),
+      body: `${quien} abrió «${v.doc_nombre}»${reenvio}${vez}. El detalle de la visita (hasta qué página llegó y cuánto tiempo estuvo en cada una) está en Documentos: ${url}`,
       owner_id: comercial, due_at: await proximoHabil(db), priority: fuerte ? 'high' : 'medium',
       links: [v.contact_id ?? companyId].filter((x): x is number => x != null),
     });
@@ -110,7 +139,8 @@ export async function derivarVisita(env: Env, visitaId: string) {
   }
   await db.prepare('UPDATE document_sessions SET tarea_id = ?, fuerte = ? WHERE id = ?').bind(tarea, fuerte ? 1 : 0, v.id).run();
   v.tarea_id = tarea;
-  if (fuerte) await avisar(db, v, 'documento_fuerte', `${quien} abrió «${v.doc_nombre}» por ${n}ª vez: señal fuerte.`);
+  if (fuerte) await avisar(db, v, 'documento_fuerte', `${quien} abrió «${v.doc_nombre}» por ${n}ª vez${reenvio}: señal fuerte.`);
+  else if (de && n === 1) await avisar(db, v, 'documento_reenviado', `${de} se lo reenvió a ${quien}: abrió «${v.doc_nombre}».`);
   else await avisar(db, v, n === 1 ? 'documento' : 'documento_volvio', n === 1 ? `${quien} abrió «${v.doc_nombre}».` : `${quien} volvió a abrir «${v.doc_nombre}»${vez}.`);
 }
 
@@ -155,7 +185,7 @@ export async function notasDeVisitas(env: Env) {
     const url = `${(env.APP_URL ?? '').replace(/\/$/, '')}/documentos?doc=${v.document_id}`;
     const nota = await createActivity(db, ctx, {
       type: 'note', subject: `Vio «${v.doc_nombre}»`.slice(0, 200), occurred_at: v.inicio, owner_id: v.comercial_id,
-      body: `${quienEs(v)} vio «${v.doc_nombre}»${v.derivada === 'volvio' ? ' otra vez' : ''}: ${await resumen(db, v)}.\n\nDetalle por página: ${url}`,
+      body: `${quienEs(v)} vio «${v.doc_nombre}»${reenvioDe(v) ? ` (se lo reenvió ${reenvioDe(v)})` : ''}${v.derivada === 'volvio' ? ' otra vez' : ''}: ${await resumen(db, v)}.\n\nDetalle por página: ${url}`,
       meta: { documento_id: v.document_id, visita: v.id }, links: [registro, ...negocios.map((d) => d.id)],
     });
     await db.prepare('UPDATE document_sessions SET nota_id = ? WHERE id = ?').bind(nota.id, id).run();

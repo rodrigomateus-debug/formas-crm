@@ -16,7 +16,7 @@ const INACTIVO_MS = 3 * 60_000;
 const ENVIO_MS = 5_000;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-interface Info { nombre: string; paginas: number | null; pide_email: boolean; permite_descarga: boolean; comercial: { nombre: string; email: string } | null }
+interface Info { nombre: string; paginas: number | null; pide_email: boolean; permite_descarga: boolean; para: string | null; comercial: { nombre: string; email: string } | null }
 
 let visita = '';
 let total = 0;
@@ -46,6 +46,29 @@ function mensaje(texto: string) {
 const claveMail = `formas-doc-mail-${TOKEN}`;
 const guardado = () => { try { return localStorage.getItem(claveMail); } catch { return null; } };
 const guardar = (m: string) => { try { localStorage.setItem(claveMail, m); } catch { /* sin almacenamiento */ } };
+
+// Enlace personal abierto por primera vez en este equipo: «¿Sos vos?». «Soy yo» no pide nada más (y no se vuelve a preguntar
+// acá); «Me lo reenviaron» pide el mail, para que la visita quede a nombre de quien lo está leyendo.
+const claveYo = `formas-doc-yo-${TOKEN}`;
+const esYo = () => { try { return localStorage.getItem(claveYo) === '1'; } catch { return false; } };
+function preguntarQuien(info: Info): Promise<'yo' | 'otro'> {
+  return new Promise((resolve) => {
+    const p = $('principal');
+    p.innerHTML = '';
+    const f = document.createElement('div');
+    f.className = 'entrada';
+    f.innerHTML = `<h1></h1><p>Este documento se compartió con <b class="para"></b>.</p>
+      <button type="button" class="boton" data-r="yo">Soy yo</button>
+      <button type="button" class="boton secundario" data-r="otro">Me lo reenviaron</button>`;
+    f.querySelector('h1')!.textContent = info.nombre;
+    f.querySelector('.para')!.textContent = info.para ?? '';
+    f.querySelectorAll<HTMLButtonElement>('button').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.r === 'yo') { try { localStorage.setItem(claveYo, '1'); } catch { /* sin almacenamiento */ } }
+      resolve(b.dataset.r as 'yo' | 'otro');
+    }));
+    p.appendChild(f);
+  });
+}
 
 function pedirMail(info: Info): Promise<string> {
   return new Promise((resolve) => {
@@ -208,6 +231,7 @@ async function arrancar() {
   }
   puedeDescargar = info.permite_descarga;
   if (info.pide_email) mail = guardado() ?? await pedirMail(info);
+  else if (info.para && !esYo()) mail = guardado() ?? ((await preguntarQuien(info)) === 'otro' ? await pedirMail(info) : null);
   mensaje('Cargando…');
   try {
     await nuevaVisita();

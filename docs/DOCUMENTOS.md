@@ -42,6 +42,19 @@ suelto). Se ve bien en el celular.
 - La visita termina a los 30 minutos sin señales (el cron la cierra); si vuelve a abrir, es otra visita.
 - La descarga queda registrada; lo que pase con el archivo descargado ya no se puede medir.
 
+## Enlaces reenviados
+
+Un enlace personal (creado para alguien) que se abre por primera vez en un equipo pregunta «Este documento se compartió con
+d•••@empresa.com»: **Soy yo** (no pide nada más y no se vuelve a preguntar en ese equipo) o **Me lo reenviaron** (pide el
+mail). Si se lo reenviaron:
+
+- La visita queda a nombre de quien lo abrió, marcada «Reenviado».
+- Si su mail no está en el CRM, se crea el contacto a nombre del comercial (canal «Email») y, si el mail es del mismo
+  dominio que el destinatario original, en su empresa (decisión de Rodrigo del 02/12/2026).
+- Si no tiene comercial propio, va al del destinatario original. Aviso «X se lo reenvió a Y» y la tarea de seguimiento.
+
+El enlace general (sin destinatario) siempre pide el mail; ahí no hay reenvío que detectar.
+
 ## Cada visita va a un comercial (fase 2, `documentosDerivar.ts`)
 
 - **Quién**: el dueño del contacto que abrió; si no tiene, el de su empresa; si no, quien creó el enlace (si sigue activo).

@@ -38,7 +38,7 @@ const desde = (dias: unknown) => new Date(Date.now() - (Number(dias) > 0 ? Math.
 async function visitas(env: Env, ctx: Ctx, base: string, where: string, binds: unknown[], limite = 50) {
   const f = await filtroEnlaces(env.DB, ctx);
   const { results } = await env.DB.prepare(`SELECT s.id, s.document_id, d.nombre AS documento, d.paginas AS total_paginas, s.email, s.contact_id, c.name AS contacto,
-      e.name AS empresa, s.inicio, s.ultima_pagina, s.pagina_max, s.pct_leido, s.tiempo_ms, s.descargo, s.fuerte, s.derivada, s.tarea_id, s.cerrada,
+      e.name AS empresa, s.inicio, s.ultima_pagina, s.pagina_max, s.pct_leido, s.tiempo_ms, s.descargo, s.fuerte, s.derivada, s.tarea_id, s.cerrada, s.reenviado,
       u.name AS comercial, l.nombre AS enlace
     FROM document_sessions s JOIN document_links l ON l.id = s.link_id JOIN documents d ON d.id = s.document_id
     LEFT JOIN records c ON c.id = s.contact_id LEFT JOIN records e ON e.id = s.company_id LEFT JOIN users u ON u.id = COALESCE(s.comercial_id, l.created_by)
@@ -47,7 +47,7 @@ async function visitas(env: Env, ctx: Ctx, base: string, where: string, binds: u
     documento: v.documento, documento_id: v.document_id, quien: v.contacto ?? v.email ?? 'Sin identificar', email: v.email, contact_id: v.contact_id, empresa: v.empresa,
     cuando: v.inicio, tiempo: duracion(v.tiempo_ms), tiempo_ms: v.tiempo_ms, llego_a: v.pagina_max ? `pág. ${v.pagina_max}${v.total_paginas ? ` de ${v.total_paginas}` : ''}` : null,
     ultima_pagina: v.ultima_pagina, pct_leido: v.pct_leido, descargo: !!v.descargo, senal_fuerte: !!v.fuerte, leyendo_ahora: !v.cerrada,
-    comercial: v.comercial, interna: v.derivada === 'interna',
+    comercial: v.comercial, interna: v.derivada === 'interna', reenviado: !!v.reenviado,
     tarea_url: v.tarea_id ? `${base}/tasks?tarea=${v.tarea_id}` : null, url: `${base}/documentos?doc=${v.document_id}`,
   }));
 }

@@ -10,7 +10,7 @@ import { encolarLogo, logoDelProducto } from './logos';
 import { tareaPostEntrega } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
-import { completarProveedores, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, vincularOpciones } from './produccion';
+import { articulosDePdv, sincronizarKitsDePdv, completarProveedores, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, vincularOpciones } from './produccion';
 import { articulosServicio, relecturasPedidas } from './servicios';
 import { vincularPedido } from './vinculos';
 
@@ -66,7 +66,7 @@ export function generalStage(statuses: string[]): string | null {
 }
 
 export interface CuTask {
-  id: string; name: string; parent?: string | null; url: string; date_updated?: string; date_created?: string; text_content?: string; description?: string;
+  id: string; name: string; parent?: string | null; top_level_parent?: string | null; url: string; date_updated?: string; date_created?: string; text_content?: string; description?: string;
   status?: { status: string; type?: string };
   due_date?: string | null; orderindex?: string | number; tags?: Array<{ name: string }>;
   assignees?: Array<{ id?: number; username?: string | null; email?: string | null; profilePicture?: string | null; initials?: string | null; color?: string | null }>;
@@ -703,7 +703,8 @@ export async function syncClickup(env: Env, opts: { full?: boolean; abiertos?: b
       const params: Record<string, string | number> = sc.step === 0 ? { include_closed: 'true', date_updated_gt: sc.since, order_by: 'updated', reverse: 'true' } : {};
       const d = await cu<{ tasks: CuTask[]; last_page?: boolean }>(env, `/list/${LIST}/task`, { ...params, subtasks: 'true', page: sc.page }, b);
       for (const t of d.tasks) {
-        const pid = t.parent || t.id;
+        // Una pieza de un kit cuelga del artículo del kit, no del PDV: el PDV es el de más arriba.
+        const pid = t.top_level_parent || t.parent || t.id;
         // En el repaso de abiertos se releen todos, no solo los que cambiaron.
         queue.set(pid, Math.max(queue.get(pid) ?? 0, sc.abiertos ? sc.started : Number(t.date_updated ?? 0)));
       }
@@ -735,8 +736,11 @@ export async function syncClickup(env: Env, opts: { full?: boolean; abiertos?: b
       }
       if (!t.parent && /PDV/i.test(t.name)) {
         // Producción: el estado y los asignados de cada artículo, y fuera los que ya no están en el PDV.
-        await guardarTareas(db, [t, ...(t.subtasks ?? []).map((s) => ({ ...s, parent: s.parent ?? t.id }))]);
-        if (t.subtasks) await podarArticulos(db, t.id, [t.id, ...t.subtasks.map((s) => s.id)]);
+        const arts = await articulosDePdv(env, t, b);
+        await guardarTareas(db, [t, ...arts]);
+        if (t.subtasks) await podarArticulos(db, t.id, [t.id, ...arts.map((s) => s.id)]);
+        // El estado de cada kit, como sale de sus piezas (si cambiaron una pieza en ClickUp).
+        await sincronizarKitsDePdv(env, t.id);
         if (fin === undefined) fin = await finnegansToken(env, b).catch((e) => { if (e instanceof OutOfBudget) throw e; return null; });
         const r = await upsertPdv(env, ctx, t, fin, b);
         if (r === 'creado') out.creados!++;

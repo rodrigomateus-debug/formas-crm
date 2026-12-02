@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
 import { PestanasVistas, esFija, useOrdenPestanas, type VistaGuardada } from '../vistas';
 import { UnidadFilter } from './QuickFilters';
-import { Avatar, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, OcLinks, type OcRef } from '../components';
+import { Avatar, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, OcLinks, type OcRef } from '../components';
 import { Select } from '../Select';
 import { SelectorFecha } from '../Fecha';
 import { cumple, cumpleCreado, DE_LISTA, FiltroEncabezado, FiltrosActivos, hayFiltros, limpiar, type ColFiltro, type Ctx as CtxFiltros, type FiltrosCol, type Rango } from './ProduccionFiltros';
@@ -38,6 +38,8 @@ interface Articulo {
   oc?: OcRef[];                    // sus órdenes de compra de Finnegans, con link (ordenescompra.ts)
   talle?: string | null;           // su talle, si es una prenda con talles (talles.ts)
   grupo?: string | null;           // los talles del mismo producto comparten la clave y vienen seguidos, en el orden de los talles
+  kit?: { task_id: string; nombre: string } | null;   // pieza de un kit que se compra entero y Producción desglosa (kitsDesglosados)
+  piezas?: number;   // kit con piezas: su estado sale de ellas (estadoDeKit) y no se cambia a mano
 }
 // Un producto con talles (talles.ts): el nombre sin el talle y el costo del logo del producto entero.
 interface GrupoTalles { nombre: string; costo_logo: CostoLogo | null }
@@ -74,7 +76,8 @@ interface Persona { clickup_id: number; nombre: string; user_id: number | null; 
 interface Opcion { campo: 'proveedor' | 'impresor'; option_id: string; nombre: string; color: string | null; orden: number; company_id: number | null; empresa: string | null }
 interface Estado { status: string; color: string; type: string }
 interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; config: { unidades: string[] }; unidades: string[]; puede_editar: boolean }
-type Campo = 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
+// 'pieza': no es un campo, es «Agregar pieza» en el artículo de un kit (valor: el nombre; POST /produccion/:task/piezas).
+type Campo = 'pieza' | 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
 
 const UNIDADES = [
   { value: 'FORMAS SHOP', label: 'Formas Shop' }, { value: 'CORPORATE', label: 'Corporate' },
@@ -231,6 +234,14 @@ export default function ProduccionPage() {
 
   // Editar: se ve el cambio enseguida y se manda a ClickUp; si ClickUp no lo acepta, vuelve como estaba.
   const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown) => {
+    if (campo === 'pieza') {
+      try {
+        const r = await http<{ pdv: Pdv | null }>('POST', `/produccion/${encodeURIComponent(taskId)}/piezas`, { nombre: valor });
+        if (r.pdv) setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
+        toast(`Listo: ${String(valor)} quedó como pieza del kit`);
+      } catch (e) { toast((e as Error).message, true); throw e; }
+      return;
+    }
     const antes = v;
     setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id !== pdv.task_id ? p : aplicar(p, taskId, campo, valor))) });
     try {
@@ -878,14 +889,14 @@ function FilaArticulo({ a, p, v, ed, editar, provs, imps, listo, clic, cls, ocul
   const artListo = ['listo para entergar', 'entregados'].includes(a.estado);
   const atras = (f: string | null) => !!f && f < hoyIso() && !artListo && !listo;
   return (
-    <tr className={`prod-art${enGrupo ? ' prod-art-talle' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}${cls}`} onClick={clic}>
+    <tr className={`prod-art${enGrupo ? ' prod-art-talle' : ''}${a.kit ? ' prod-art-pieza' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}${cls}`} onClick={clic}>
       <td className="prod-nombre">{enGrupo
         ? <div className="prod-art-t"><span className="prod-talle grande" title={`Talle ${a.talle}`}>{a.talle}</span><span className="ellipsis muted small" title={a.nombre}>{a.nombre}</span></div>
         : <div className="prod-art-t"><FotoProducto url={a.foto} nombre={a.nombre} />
           {/* El nombre con todo el ancho y, abajo, los avisos (logo, costo del logo, notas): antes iban al lado y lo tapaban. */}
           <div className="prod-art-txt"><span className="ellipsis" title={a.nombre}>{a.nombre}</span><ChipsArticulo a={a} p={p} v={v} /></div></div>}</td>
       {ver('creado') && <td />}
-      {ver('estado') && <td><EstadoCelda a={a} v={v} editable={ed} onChange={set('estado')} /></td>}
+      {ver('estado') && <td title={a.piezas ? 'El estado del kit sale de sus piezas: se cambia el de cada pieza.' : undefined}><EstadoCelda a={a} v={v} editable={ed && !a.piezas} onChange={set('estado')} /></td>}
       {ver('asignado') && <td><Asignados ids={a.asignados} personas={v.personas} editable={v.puede_editar} onChange={set('asignados')} label={a.nombre} /></td>}
       {ver('cantidad') && <td className="numcell">{a.cantidad != null ? a.cantidad.toLocaleString('es-AR') : <span className="muted">—</span>}</td>}
       {ver('pactada') && <td />}
@@ -898,9 +909,39 @@ function FilaArticulo({ a, p, v, ed, editar, provs, imps, listo, clic, cls, ocul
       {ver('egreso_impresor') && <td><FechaCelda valor={a.egreso_impresor} editable={ed} onChange={set('egreso_impresor')} label={`Egreso al impresor de ${a.nombre}`} /></td>}
       {ver('retiro_impresor') && <td><FechaCelda valor={a.retiro_impresor} editable={ed} onChange={set('retiro_impresor')} label={`Retiro del impresor de ${a.nombre}`} /></td>}
       {ver('ingreso_impresor') && <td><FechaCelda valor={a.ingreso_impresor} editable={ed} onChange={set('ingreso_impresor')} label={`Ingreso del impresor de ${a.nombre}`} /></td>}
-      <td>{a.url && <a href={a.url} target="_blank" rel="noreferrer" className="btn ghost xs" title="Abrir en ClickUp" aria-label={`Abrir ${a.nombre} en ClickUp`}><Icon name="external" size={14} /></a>}</td>
+      <td><span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
+        {ed && !enGrupo && !a.kit && !a.grupo && !CERRADOS.includes(a.estado) && <BotonPieza a={a} agregar={(nombre) => editar(p, a.task_id, 'pieza', nombre)} />}
+        {a.url && <a href={a.url} target="_blank" rel="noreferrer" className="btn ghost xs" title="Abrir en ClickUp" aria-label={`Abrir ${a.nombre} en ClickUp`}><Icon name="external" size={14} /></a>}
+      </span></td>
     </tr>
   );
+}
+
+// «Agregar pieza» (kits desglosados): un kit que se le compra entero al proveedor y acá se separa en sus piezas para
+// personalizar cada una. La pieza se crea en ClickUp dentro de este artículo, así queda atada al kit y va con su OC.
+function BotonPieza({ a, agregar }: { a: Articulo; agregar: (nombre: string) => Promise<void> | void }) {
+  const [abierto, setAbierto] = useState(false);
+  const [nombre, setNombre] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const cerrar = () => { if (!enviando) { setAbierto(false); setNombre(''); } };
+  const enviar = async () => {
+    if (!nombre.trim() || enviando) return;
+    setEnviando(true);
+    try { await agregar(nombre.trim()); setAbierto(false); setNombre(''); } catch { /* el aviso ya salió */ } finally { setEnviando(false); }
+  };
+  return <>
+    <button type="button" className="btn ghost xs prod-pieza-btn" title="Agregar pieza: si es un kit, separarlo en sus piezas para personalizar cada una"
+      aria-label={`Agregar una pieza al kit ${a.nombre}`} onClick={(e) => { e.stopPropagation(); setAbierto(true); }}><Icon name="plus" size={14} /></button>
+    {abierto && <div onClick={(e) => e.stopPropagation()}><Modal title={`Agregar pieza a ${a.nombre}`} onClose={cerrar}
+      footer={<><button className="btn" onClick={cerrar} disabled={enviando}>Cancelar</button>
+        <button className="btn primary" onClick={enviar} disabled={!nombre.trim() || enviando}>{enviando ? 'Creando…' : 'Agregar pieza'}</button></>}>
+      <p className="small muted" style={{ marginTop: 0 }}>Para un kit que se compra entero (por ejemplo, un set de cuaderno y bolígrafo) y acá se personaliza
+        cada pieza. La pieza se crea en ClickUp dentro de este artículo, con su estado, su gente y su cantidad, y va con la misma OC.</p>
+      <label className="field">Nombre de la pieza
+        <input className="input" autoFocus value={nombre} maxLength={120} placeholder="Bolígrafos" onChange={(e) => setNombre(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') enviar(); }} /></label>
+    </Modal></div>}
+  </>;
 }
 
 // El renglón de un producto con talles: foto, nombre sin el talle, los talles con su cantidad («XS 3 · S 4 · M 8») y lo de
@@ -1014,7 +1055,18 @@ function CostoLogoChip({ c, cantidad, talles }: { c?: CostoLogo | null; cantidad
 // `notaAparte`: en la tarjeta del tablero, «+ Nota» (sin notas todavía, solo al pasar el mouse) va en la esquina del
 // producto, así no deja un renglón vacío.
 function ChipsArticulo({ a, p, v, notaAparte }: { a: Articulo; p: Pdv; v: Vista; notaAparte?: boolean }) {
-  return <div className="prod-art-chips"><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{(!notaAparte || a.notas) && <Notas a={a} p={p} v={v} />}</div>;
+  return <div className="prod-art-chips"><KitChip a={a} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{(!notaAparte || a.notas) && <Notas a={a} p={p} v={v} />}</div>;
+}
+
+// La pieza de un kit desglosado: al proveedor se le compra el kit entero (va con la OC del kit), acá se personaliza aparte.
+function KitChip({ a }: { a: Articulo }) {
+  if (a.piezas) {
+    const t = `Kit en ${a.piezas === 1 ? '1 pieza' : `${a.piezas} piezas`}: su estado sale de sus piezas (el de la más atrasada) y se cambia el de cada pieza.`;
+    return <span className="prod-kit" title={t} aria-label={t}>Kit · {a.piezas === 1 ? '1 pieza' : `${a.piezas} piezas`}</span>;
+  }
+  if (!a.kit) return null;
+  const title = `Va en el mismo kit que ${a.kit.nombre}: al proveedor se le compra el kit entero (un solo producto en el pedido y en la OC) y acá se personaliza cada pieza.`;
+  return <span className="prod-kit" title={title} aria-label={title}>Kit con {a.kit.nombre}</span>;
 }
 
 function AvisoLogo({ estado }: { estado?: string | null }) {

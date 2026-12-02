@@ -994,6 +994,8 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
 /* Lo que se tomó para el logo en la cotización (CostoLogoChip en Produccion.tsx); en $0, apagado. */
 .prod-costo-logo { display: inline-flex; align-items: center; flex: none; margin-left: 6px; padding: 1px 6px; border-radius: var(--r-pill); font-size: 11px;
   font-weight: 600; line-height: 16px; background: var(--accent-soft); color: var(--accent-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.prod-kit { display: inline-flex; align-items: center; flex: none; max-width: 160px; padding: 1px 6px; border-radius: var(--r-pill); font-size: 11px;
+  font-weight: 600; background: var(--ui-surface-sunken); color: var(--ui-ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .prod-costo-logo.cero { background: var(--ui-surface-sunken); color: var(--ui-ink-3); font-weight: 500; }
 /* Mientras sube un boceto: qué está haciendo (leyendo, subiendo con el %, guardando en Drive) y una barrita. */
 .boceto-progreso { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: var(--r-control); background: var(--accent-soft); color: var(--accent-ink);
@@ -1124,6 +1126,9 @@ table.prod-grid tr.prod-art-grupo .prod-talles-btn { flex: none; }
 table.prod-grid tr.prod-art-grupo .prod-art-chips { flex-wrap: wrap; row-gap: 3px; overflow: visible; }
 table.prod-grid tr.prod-art-talle .prod-art-t { padding-left: 96px; }
 table.prod-grid tr.prod-art-talle td.prod-nombre::after { width: 44px; border-top-style: dashed; }
+/* La pieza de un kit, un escalón adentro del kit (como un talle). */
+table.prod-grid tr.prod-art-pieza .prod-art-t { padding-left: 50px; }
+table.prod-grid tr.prod-art-pieza td.prod-nombre::after { width: 44px; border-top-style: dashed; }
 .prod-hijo-nota { position: absolute; top: 6px; right: 0; }
 .prod-hijo-nota:empty { display: none; }
 .prod-hijo-nota .nota-prod-mas { background: var(--ui-surface); }

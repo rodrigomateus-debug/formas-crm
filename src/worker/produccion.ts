@@ -96,6 +96,7 @@ interface Fila {
   egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; vence: string | null; asignados: string; etiquetas: string;
   orden: number; url: string | null; actualizado: number; codigo: string | null;
   creado: string | null;   // alta de la tarea en ClickUp (date_created), AAAA-MM-DD
+  kit_task: string | null;  // la pieza de un kit desglosado: el artículo del kit, del que cuelga en ClickUp (kitsDesglosados)
 }
 
 // Una fecha de ClickUp (ms) → AAAA-MM-DD en Buenos Aires.
@@ -140,9 +141,10 @@ const numero = (f: CampoCu | undefined) => {
 // dentro de la tarea del PDV): esa vez no se pisan.
 function filaDe(t: CuTask, pdvTask: string): Fila & { campos: boolean } {
   const es_pdv = t.id === pdvTask ? 1 : 0;
+  const kit_task = !es_pdv && t.parent && t.parent !== pdvTask ? t.parent : null;
   const nombre = (t.name ?? '').split(/\r?\n/)[0].trim();
   return {
-    task_id: t.id, pdv_task: pdvTask, es_pdv, nombre, campos: Array.isArray(t.custom_fields),
+    task_id: t.id, pdv_task: pdvTask, es_pdv, kit_task, nombre, campos: Array.isArray(t.custom_fields),
     npdv: (texto(campoDe(t, 'npdv')) ?? (es_pdv ? nombre : ''))?.match(/(\d+)/)?.[1] ?? null,
     estado: (t.status?.status ?? '').toLowerCase().trim(),
     unidad: nombreOpcion(campoDe(t, 'unidad'))?.trim().toUpperCase() ?? null,
@@ -170,8 +172,15 @@ const SIEMPRE = ['nombre', 'estado', 'vence', 'asignados', 'etiquetas', 'orden',
 // Lo más viejo no pisa lo más nuevo. También guarda la gente asignada y las opciones de PROVEEDOR e IMPRESOR.
 export async function guardarTareas(db: D1Database, tasks: CuTask[]) {
   const filas: Array<Fila & { campos: boolean }> = [];
+  // El PDV de una pieza de kit (cuelga del artículo del kit): el de más arriba (top_level_parent) o, si ClickUp no lo
+  // mandó, el del artículo del kit, en lo que llegó junto o en lo guardado.
+  const sinTope = tasks.filter((t) => t.parent && !t.top_level_parent).map((t) => t.parent!);
+  const pdvDe = new Map<string, string>(sinTope.length ? (await db.prepare('SELECT task_id, pdv_task FROM produccion WHERE es_pdv = 0 AND task_id IN (SELECT value FROM json_each(?))')
+    .bind(JSON.stringify([...new Set(sinTope)])).all<{ task_id: string; pdv_task: string }>()).results.map((r) => [r.task_id, r.pdv_task]) : []);
+  // Dos vueltas: el artículo del kit puede venir después de su pieza.
+  for (let i = 0; i < 2; i++) for (const t of tasks) if (t.parent) pdvDe.set(t.id, t.top_level_parent || pdvDe.get(t.parent) || t.parent);
   for (const t of tasks) {
-    if (t.parent) filas.push(filaDe(t, t.parent));
+    if (t.parent) filas.push(filaDe(t, pdvDe.get(t.id)!));
     else if (/PDV/i.test(t.name ?? '')) filas.push(filaDe(t, t.id));
   }
   if (!filas.length) return 0;
@@ -182,10 +191,10 @@ export async function guardarTareas(db: D1Database, tasks: CuTask[]) {
   for (const f of filas) {
     const set = (f.campos ? COLS.filter((c) => c !== 'task_id' && c !== 'pdv_task' && c !== 'es_pdv') : SIEMPRE)
       .map((c) => (c === 'codigo' || c === 'creado' ? `${c} = COALESCE(excluded.${c}, produccion.${c})` : `${c} = excluded.${c}`));
-    stmts.push(db.prepare(`INSERT INTO produccion (${COLS.join(', ')}, record_id, leido_at) VALUES (${COLS.map(() => '?').join(', ')},
-        (SELECT record_id FROM produccion WHERE task_id = ?), ?)
-      ON CONFLICT(task_id) DO UPDATE SET ${set.join(', ')}, pdv_task = excluded.pdv_task, leido_at = excluded.leido_at
-      WHERE excluded.actualizado >= produccion.actualizado`).bind(...COLS.map((c) => f[c] ?? null), f.pdv_task, now()));
+    stmts.push(db.prepare(`INSERT INTO produccion (${COLS.join(', ')}, record_id, leido_at, kit_task) VALUES (${COLS.map(() => '?').join(', ')},
+        (SELECT record_id FROM produccion WHERE task_id = ?), ?, ?)
+      ON CONFLICT(task_id) DO UPDATE SET ${set.join(', ')}, pdv_task = excluded.pdv_task, kit_task = excluded.kit_task, leido_at = excluded.leido_at
+      WHERE excluded.actualizado >= produccion.actualizado`).bind(...COLS.map((c) => f[c] ?? null), f.pdv_task, now(), f.kit_task));
   }
   await db.batch(stmts);
   await guardarPersonas(db, tasks);
@@ -238,6 +247,22 @@ export async function podarArticulos(db: D1Database, pdvTask: string, ids: strin
   const r = await db.prepare('DELETE FROM produccion WHERE pdv_task = ? AND task_id NOT IN (SELECT value FROM json_each(?))').bind(pdvTask, JSON.stringify(ids)).run();
   // Sin ese artículo, los talles que quedan pueden dejar de ser un grupo.
   if (r.meta?.changes) await recalcularTallesPdvs(db, [pdvTask]);
+}
+
+// Los artículos de un PDV leído de ClickUp, con las piezas de los kits (subtareas dentro de un artículo), cada uno con su
+// padre y con el PDV arriba de todo. Si ClickUp no mandó las piezas de un kit que ya se conocía, se leen de ese artículo
+// (una consulta por kit; son pocos), así no se las saca del PDV como si las hubieran borrado.
+export async function articulosDePdv(env: Env, t: CuTask, b: Budget): Promise<CuTask[]> {
+  const subs = (t.subtasks ?? []).map((s) => ({ ...s, parent: s.parent ?? t.id, top_level_parent: t.id }));
+  const ids = new Set(subs.map((s) => s.id));
+  const conPiezas = new Set(subs.map((s) => s.parent));
+  const kits = (await env.DB.prepare('SELECT DISTINCT kit_task FROM produccion WHERE pdv_task = ? AND kit_task IS NOT NULL').bind(t.id).all<{ kit_task: string }>()).results
+    .map((r) => r.kit_task).filter((k) => ids.has(k) && !conPiezas.has(k));
+  for (const k of kits.slice(0, 10)) {
+    const kt = await cu<CuTask>(env, `/task/${encodeURIComponent(k)}`, { include_subtasks: 'true' }, b);
+    for (const s of kt.subtasks ?? []) if (!ids.has(s.id)) { ids.add(s.id); subs.push({ ...s, parent: s.parent ?? k, top_level_parent: t.id }); }
+  }
+  return subs;
 }
 
 async function guardarPersonas(db: D1Database, tasks: CuTask[]) {
@@ -530,7 +555,9 @@ export function contarProductos(arts: Array<{ task_id: string; pdv_task?: string
 function ordenarArticulos<T extends FilaDb>(arts: T[]) {
   const pos = new Map<string, number>();
   for (const a of arts) if (a.grupo_talle) pos.set(a.grupo_talle, Math.min(pos.get(a.grupo_talle) ?? Infinity, a.orden));
-  const p = (a: T) => (a.grupo_talle ? pos.get(a.grupo_talle)! : a.orden);
+  const orden = new Map(arts.map((a) => [a.task_id, a.orden]));
+  // La pieza de un kit, justo debajo del artículo del kit (su orden en ClickUp es dentro del kit).
+  const p = (a: T): number => (a.grupo_talle ? pos.get(a.grupo_talle)! : a.kit_task && orden.has(a.kit_task) ? orden.get(a.kit_task)! + 0.5 + a.orden / 1e9 : a.orden);
   return [...arts].sort((a, b) => p(a) - p(b) || (a.grupo_talle ?? '').localeCompare(b.grupo_talle ?? '')
     || compararTalles(talleCanonico(a.talle), talleCanonico(b.talle)) || a.orden - b.orden || a.nombre.localeCompare(b.nombre));
 }
@@ -587,12 +614,21 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
 // La subtarea que agregan a mano no trae código de producto. Si el PDV tiene un solo producto con código, las piezas sin
 // código son de ese kit: se ven como parte del kit y con su OC. Con más de un producto con código no se sabe de cuál son,
 // y quedan como están. Los talles (que tampoco son un producto aparte) no cuentan.
-export function kitsDesglosados(arts: Array<{ task_id: string; nombre: string; grupo_talle?: string | null }>, skus: Map<string, string>) {
+//
+// La forma segura es crear la pieza dentro del artículo del kit («Agregar pieza» en Producción, o una subtarea del artículo
+// en ClickUp): `kit_task` dice de qué kit es, aunque el PDV tenga varios productos. Lo de un solo producto con código queda
+// para las piezas que se crearon directo en el PDV.
+export function kitsDesglosados(arts: Array<{ task_id: string; nombre: string; grupo_talle?: string | null; kit_task?: string | null }>, skus: Map<string, string>) {
   const out = new Map<string, { task_id: string; nombre: string }>();
+  const porId = new Map(arts.map((a) => [a.task_id, a]));
+  for (const a of arts) {
+    const kit = a.kit_task ? porId.get(a.kit_task) : undefined;
+    if (kit) out.set(a.task_id, { task_id: kit.task_id, nombre: kit.nombre });
+  }
   const conCodigo = arts.filter((a) => skus.get(a.task_id));
   if (conCodigo.length !== 1) return out;
   const kit = conCodigo[0];
-  for (const a of arts) if (a !== kit && !skus.get(a.task_id) && !a.grupo_talle) out.set(a.task_id, { task_id: kit.task_id, nombre: kit.nombre });
+  for (const a of arts) if (a !== kit && !out.has(a.task_id) && !a.kit_task && !skus.get(a.task_id) && !a.grupo_talle) out.set(a.task_id, { task_id: kit.task_id, nombre: kit.nombre });
   return out;
 }
 
@@ -809,6 +845,45 @@ export async function editarProduccionGrupo(env: Env, ctx: Ctx, tareas: unknown,
   return { pdv: await pdvVista(db, pdvTask), error };
 }
 
+// «Agregar pieza» (kits desglosados, pedido de Rodrigo del 02/12/2026): Producción separa un kit que se compra entero en
+// sus piezas para personalizar cada una. La pieza se crea en ClickUp como subtarea del artículo del kit, con el estado, la
+// gente, la cantidad y los datos del PDV del kit; así queda atada a ese kit (kit_task) y va con su OC.
+export async function agregarPieza(env: Env, ctx: Ctx, kitTask: string, nombre: unknown) {
+  const db = env.DB;
+  if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Producción la editan las usuarias con perfil Producción y los administradores.');
+  const n = String(nombre ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!n) throw new HttpError(400, 'Falta el nombre de la pieza.');
+  const kit = await db.prepare('SELECT * FROM produccion WHERE task_id = ?').bind(kitTask).first<FilaDb>();
+  if (!kit) throw new HttpError(404, 'No está ese artículo (puede que lo hayan borrado en ClickUp).');
+  if (kit.es_pdv) throw new HttpError(400, 'La pieza se agrega en el artículo del kit, no en el PDV.');
+  if (kit.kit_task) throw new HttpError(400, 'Eso ya es una pieza de un kit: agregá la pieza en el artículo del kit.');
+  const pdv = await db.prepare('SELECT * FROM produccion WHERE task_id = ?').bind(kit.pdv_task).first<FilaDb>();
+  const cfg = await produccionConfig(db);
+  if (!cfg.unidades.includes(pdv?.unidad ?? kit.unidad ?? '')) {
+    throw new HttpError(409, `Los PDV de ${pdv?.unidad ?? kit.unidad ?? 'esta unidad'} todavía se trabajan en ClickUp. Desde el CRM se editan: ${cfg.unidades.join(', ') || 'ninguna unidad'}.`);
+  }
+  const campos: Array<{ id: string; value: unknown }> = [];
+  if (pdv?.npdv) campos.push({ id: CAMPOS.npdv.id, value: `PDV - ${pdv.npdv}` });
+  if (kit.cliente ?? pdv?.cliente) campos.push({ id: CAMPOS.cliente.id, value: kit.cliente ?? pdv?.cliente });
+  if (kit.vendedor ?? pdv?.vendedor) campos.push({ id: CAMPOS.vendedor.id, value: kit.vendedor ?? pdv?.vendedor });
+  if (kit.cantidad != null) campos.push({ id: CAMPOS.cantidad.id, value: kit.cantidad });
+  const body = {
+    name: n, parent: kitTask, status: kit.estado || undefined, assignees: lista(kit.asignados).map(Number),
+    due_date: kit.vence ? msDe(kit.vence) : undefined, due_date_time: false, custom_fields: campos,
+    description: `Pieza del kit «${kit.nombre}»${pdv?.npdv ? ` del PDV ${pdv.npdv}` : ''}: se compra con el kit y se personaliza aparte (agregada desde el CRM por ${ctx.user.name}).`,
+  };
+  const t = await crear(env, `/list/${LIST}/task`, body);
+  await guardarTareas(db, [{ ...t, parent: kitTask, top_level_parent: kit.pdv_task }]);
+  return { pdv: await pdvVista(db, kit.pdv_task) };
+}
+async function crear(env: Env, path: string, body: unknown): Promise<CuTask> {
+  if (!env.CLICKUP_TOKEN) throw new HttpError(503, 'Falta conectar ClickUp (CLICKUP_TOKEN).');
+  const res = await fetch(API(env) + path, { method: 'POST', headers: { Authorization: env.CLICKUP_TOKEN, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const j = (await res.json().catch(() => null)) as (CuTask & { err?: string }) | null;
+  if (!res.ok || !j?.id) throw new HttpError(502, `ClickUp no creó la pieza (HTTP ${res.status}${j?.err ? `: ${j.err}` : ''}). No se cambió nada.`);
+  return j;
+}
+
 // Los artículos abiertos del PDV, a las mismas personas que el PDV. Se escriben en ClickUp de a varios a la vez; los que
 // ClickUp acepta quedan cambiados y, si alguno no, se avisa cuántos quedaron como estaban.
 async function reasignarArticulos(env: Env, pdv: FilaDb, nuevos: number[]) {
@@ -836,7 +911,7 @@ async function reasignarArticulos(env: Env, pdv: FilaDb, nuevos: number[]) {
 export async function refrescarPdv(env: Env, ctx: Ctx, pdvTask: string) {
   const b = Budget.of(env);
   const t = await cu<CuTask>(env, `/task/${encodeURIComponent(pdvTask)}`, { include_subtasks: 'true' }, b);
-  await guardarTareas(env.DB, [t, ...(t.subtasks ?? []).map((s) => ({ ...s, parent: s.parent ?? t.id }))]);
+  await guardarTareas(env.DB, [t, ...(await articulosDePdv(env, t, b))]);
   await upsertPdv(env, { ...ctx, source: 'clickup', sourceDetail: 'Producción (CRM)' }, t, null, b, ctx.actor ?? { name: ctx.user.name, userId: ctx.user.id });
 }
 

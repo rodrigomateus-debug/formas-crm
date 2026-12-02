@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
 import { PestanasVistas, esFija, useOrdenPestanas, type VistaGuardada } from '../vistas';
 import { UnidadFilter } from './QuickFilters';
-import { Avatar, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, OcLinks, type OcRef } from '../components';
+import { Avatar, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, OcLinks, type OcRef } from '../components';
 import { Select } from '../Select';
 import { SelectorFecha } from '../Fecha';
 import { cumple, cumpleCreado, DE_LISTA, FiltroEncabezado, FiltrosActivos, hayFiltros, limpiar, type ColFiltro, type Ctx as CtxFiltros, type FiltrosCol, type Rango } from './ProduccionFiltros';
@@ -75,7 +75,8 @@ interface Persona { clickup_id: number; nombre: string; user_id: number | null; 
 interface Opcion { campo: 'proveedor' | 'impresor'; option_id: string; nombre: string; color: string | null; orden: number; company_id: number | null; empresa: string | null }
 interface Estado { status: string; color: string; type: string }
 interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; config: { unidades: string[] }; unidades: string[]; puede_editar: boolean }
-type Campo = 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
+// 'pieza': no es un campo, es «Agregar pieza» en el artículo de un kit (valor: el nombre; POST /produccion/:task/piezas).
+type Campo = 'pieza' | 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
 
 const UNIDADES = [
   { value: 'FORMAS SHOP', label: 'Formas Shop' }, { value: 'CORPORATE', label: 'Corporate' },
@@ -232,6 +233,14 @@ export default function ProduccionPage() {
 
   // Editar: se ve el cambio enseguida y se manda a ClickUp; si ClickUp no lo acepta, vuelve como estaba.
   const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown) => {
+    if (campo === 'pieza') {
+      try {
+        const r = await http<{ pdv: Pdv | null }>('POST', `/produccion/${encodeURIComponent(taskId)}/piezas`, { nombre: valor });
+        if (r.pdv) setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
+        toast(`Listo: ${String(valor)} quedó como pieza del kit`);
+      } catch (e) { toast((e as Error).message, true); throw e; }
+      return;
+    }
     const antes = v;
     setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id !== pdv.task_id ? p : aplicar(p, taskId, campo, valor))) });
     try {
@@ -899,9 +908,39 @@ function FilaArticulo({ a, p, v, ed, editar, provs, imps, listo, clic, cls, ocul
       {ver('egreso_impresor') && <td><FechaCelda valor={a.egreso_impresor} editable={ed} onChange={set('egreso_impresor')} label={`Egreso al impresor de ${a.nombre}`} /></td>}
       {ver('retiro_impresor') && <td><FechaCelda valor={a.retiro_impresor} editable={ed} onChange={set('retiro_impresor')} label={`Retiro del impresor de ${a.nombre}`} /></td>}
       {ver('ingreso_impresor') && <td><FechaCelda valor={a.ingreso_impresor} editable={ed} onChange={set('ingreso_impresor')} label={`Ingreso del impresor de ${a.nombre}`} /></td>}
-      <td>{a.url && <a href={a.url} target="_blank" rel="noreferrer" className="btn ghost xs" title="Abrir en ClickUp" aria-label={`Abrir ${a.nombre} en ClickUp`}><Icon name="external" size={14} /></a>}</td>
+      <td><span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
+        {ed && !enGrupo && !a.kit && !a.grupo && !CERRADOS.includes(a.estado) && <BotonPieza a={a} agregar={(nombre) => editar(p, a.task_id, 'pieza', nombre)} />}
+        {a.url && <a href={a.url} target="_blank" rel="noreferrer" className="btn ghost xs" title="Abrir en ClickUp" aria-label={`Abrir ${a.nombre} en ClickUp`}><Icon name="external" size={14} /></a>}
+      </span></td>
     </tr>
   );
+}
+
+// «Agregar pieza» (kits desglosados): un kit que se le compra entero al proveedor y acá se separa en sus piezas para
+// personalizar cada una. La pieza se crea en ClickUp dentro de este artículo, así queda atada al kit y va con su OC.
+function BotonPieza({ a, agregar }: { a: Articulo; agregar: (nombre: string) => Promise<void> | void }) {
+  const [abierto, setAbierto] = useState(false);
+  const [nombre, setNombre] = useState('');
+  const [enviando, setEnviando] = useState(false);
+  const cerrar = () => { if (!enviando) { setAbierto(false); setNombre(''); } };
+  const enviar = async () => {
+    if (!nombre.trim() || enviando) return;
+    setEnviando(true);
+    try { await agregar(nombre.trim()); setAbierto(false); setNombre(''); } catch { /* el aviso ya salió */ } finally { setEnviando(false); }
+  };
+  return <>
+    <button type="button" className="btn ghost xs prod-pieza-btn" title="Agregar pieza: si es un kit, separarlo en sus piezas para personalizar cada una"
+      aria-label={`Agregar una pieza al kit ${a.nombre}`} onClick={(e) => { e.stopPropagation(); setAbierto(true); }}><Icon name="plus" size={14} /></button>
+    {abierto && <div onClick={(e) => e.stopPropagation()}><Modal title={`Agregar pieza a ${a.nombre}`} onClose={cerrar}
+      footer={<><button className="btn" onClick={cerrar} disabled={enviando}>Cancelar</button>
+        <button className="btn primary" onClick={enviar} disabled={!nombre.trim() || enviando}>{enviando ? 'Creando…' : 'Agregar pieza'}</button></>}>
+      <p className="small muted" style={{ marginTop: 0 }}>Para un kit que se compra entero (por ejemplo, un set de cuaderno y bolígrafo) y acá se personaliza
+        cada pieza. La pieza se crea en ClickUp dentro de este artículo, con su estado, su gente y su cantidad, y va con la misma OC.</p>
+      <label className="field">Nombre de la pieza
+        <input className="input" autoFocus value={nombre} maxLength={120} placeholder="Bolígrafos" onChange={(e) => setNombre(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter') enviar(); }} /></label>
+    </Modal></div>}
+  </>;
 }
 
 // El renglón de un producto con talles: foto, nombre sin el talle, los talles con su cantidad («XS 3 · S 4 · M 8») y lo de

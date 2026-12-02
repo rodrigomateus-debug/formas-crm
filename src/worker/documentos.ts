@@ -42,7 +42,7 @@ const emailValido = (s: unknown): string | null => {
 };
 
 interface Documento { id: number; nombre: string; categoria: string; r2_key: string; archivo: string; size: number | null; paginas: number | null;
-  owner_id: number | null; tapa_key: string | null; created_at: string; updated_at: string | null; archived_at: string | null }
+  owner_id: number | null; tapa_key: string | null; tapa_mini_key: string | null; created_at: string; updated_at: string | null; archived_at: string | null }
 interface Enlace { id: number; token: string; document_id: number; contact_id: number | null; email: string | null; nombre: string | null; created_by: number | null;
   pide_email: number; permite_descarga: number; vence_el: string | null; revocado_at: string | null; created_at: string }
 
@@ -77,7 +77,7 @@ documentosApi.use('*', async (c, next) => {
 documentosApi.get('/', async (c) => {
   const db = c.env.DB;
   const f = await filtroEnlaces(db, c.get('ctx'));
-  const { results } = await db.prepare(`SELECT d.id, d.nombre, d.categoria, d.archivo, d.size, d.paginas, d.owner_id, d.created_at, d.updated_at, d.tapa_key IS NOT NULL AS tiene_tapa,
+  const { results } = await db.prepare(`SELECT d.id, d.nombre, d.categoria, d.archivo, d.size, d.paginas, d.owner_id, d.created_at, d.updated_at, d.tapa_key IS NOT NULL AS tiene_tapa, d.tapa_mini_key IS NOT NULL AS tiene_mini,
       u.name AS owner_name,
       (SELECT COUNT(*) FROM document_links l WHERE l.document_id = d.id AND ${f}) AS enlaces,
       (SELECT COUNT(*) FROM document_sessions s JOIN document_links l ON l.id = s.link_id WHERE s.document_id = d.id AND ${f}) AS visitas,
@@ -161,16 +161,22 @@ documentosApi.post('/', async (c) => {
   await bucket(c.env).put(key, archivo.stream(), { httpMetadata: { contentType: 'application/pdf' }, customMetadata: { nombre: archivo.name.slice(0, 200) } });
   const tapa = form.get('tapa');
   const tapaKey = tapa instanceof File ? await guardarTapa(c.env, key, tapa) : null;
-  const r = await c.env.DB.prepare('INSERT INTO documents (nombre, categoria, r2_key, archivo, size, paginas, owner_id, tapa_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *')
-    .bind(nombre.slice(0, 200), categoria, key, archivo.name.slice(0, 200), archivo.size, paginas, ctx.user.id, tapaKey).first<Documento>();
+  const mini = form.get('mini');
+  const miniKey = mini instanceof File ? await guardarTapa(c.env, key, mini, true) : null;
+  const r = await c.env.DB.prepare('INSERT INTO documents (nombre, categoria, r2_key, archivo, size, paginas, owner_id, tapa_key, tapa_mini_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *')
+    .bind(nombre.slice(0, 200), categoria, key, archivo.name.slice(0, 200), archivo.size, paginas, ctx.user.id, tapaKey, miniKey).first<Documento>();
   return c.json(r, 201);
 });
 
 // La tapa: una imagen chica (JPEG/PNG/WebP, hasta 1,5 MB) que dibuja la pantalla con PDF.js. Se guarda al lado del PDF.
+// La «mini» (hasta 8 KB, unos 48 px de ancho) es la que ve el visor de fondo antes de que la persona ponga su mail.
 const TAPA_MAX = 1_500_000;
-async function guardarTapa(env: Env, pdfKey: string, tapa: File) {
-  if (!/^image\/(jpeg|png|webp)$/.test(tapa.type) || tapa.size > TAPA_MAX) throw new HttpError(400, 'La tapa tiene que ser una imagen de hasta 1,5 MB.');
-  const key = pdfKey.replace(/\.pdf$/, '') + '-tapa';
+const MINI_MAX = 8_000;
+async function guardarTapa(env: Env, pdfKey: string, tapa: File, mini = false) {
+  if (!/^image\/(jpeg|png|webp)$/.test(tapa.type) || tapa.size > (mini ? MINI_MAX : TAPA_MAX)) {
+    throw new HttpError(400, mini ? 'La tapa en miniatura tiene que ser una imagen de hasta 8 KB.' : 'La tapa tiene que ser una imagen de hasta 1,5 MB.');
+  }
+  const key = pdfKey.replace(/\.pdf$/, '') + (mini ? '-tapa-mini' : '-tapa');
   await bucket(env).put(key, tapa.stream(), { httpMetadata: { contentType: tapa.type } });
   return key;
 }
@@ -181,14 +187,17 @@ documentosApi.get('/:id/tapa', async (c) => {
   if (!obj) throw new HttpError(404, 'Todavía no tiene tapa.');
   return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType ?? 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
 });
-// Para los que se subieron sin tapa: la pantalla la dibuja la primera vez que los ve y la manda (formulario con «tapa»).
+// Para los que se subieron sin tapa (o sin la mini): la pantalla la dibuja la primera vez que los ve y la manda
+// (formulario con «tapa», «mini» o las dos).
 documentosApi.put('/:id/tapa', async (c) => {
   canWrite(c.get('ctx'));
   const d = await documento(c.env.DB, Number(c.req.param('id')));
-  const tapa = (await c.req.formData()).get('tapa');
-  if (!(tapa instanceof File)) throw new HttpError(400, 'Falta la imagen de la tapa.');
-  const key = await guardarTapa(c.env, d.r2_key, tapa);
-  await c.env.DB.prepare('UPDATE documents SET tapa_key = ? WHERE id = ?').bind(key, d.id).run();
+  const form = await c.req.formData();
+  const tapa = form.get('tapa');
+  const mini = form.get('mini');
+  if (!(tapa instanceof File) && !(mini instanceof File)) throw new HttpError(400, 'Falta la imagen de la tapa.');
+  if (tapa instanceof File) await c.env.DB.prepare('UPDATE documents SET tapa_key = ? WHERE id = ?').bind(await guardarTapa(c.env, d.r2_key, tapa), d.id).run();
+  if (mini instanceof File) await c.env.DB.prepare('UPDATE documents SET tapa_mini_key = ? WHERE id = ?').bind(await guardarTapa(c.env, d.r2_key, mini, true), d.id).run();
   return c.json({ ok: true });
 });
 
@@ -319,9 +328,9 @@ export const visor = new Hono<App>();
 
 async function enlaceVivo(db: D1Database, token: string) {
   if (!/^[A-Za-z0-9]{10,40}$/.test(token)) throw new HttpError(404, 'Este enlace no existe.');
-  const l = await db.prepare(`SELECT l.*, d.nombre AS doc_nombre, d.paginas AS doc_paginas, d.r2_key, d.archivo, d.archived_at
+  const l = await db.prepare(`SELECT l.*, d.nombre AS doc_nombre, d.paginas AS doc_paginas, d.r2_key, d.archivo, d.archived_at, d.tapa_mini_key
     FROM document_links l JOIN documents d ON d.id = l.document_id WHERE l.token = ?`).bind(token)
-    .first<Enlace & { doc_nombre: string; doc_paginas: number | null; r2_key: string; archivo: string; archived_at: string | null }>();
+    .first<Enlace & { doc_nombre: string; doc_paginas: number | null; r2_key: string; archivo: string; archived_at: string | null; tapa_mini_key: string | null }>();
   if (!l || l.archived_at) throw new HttpError(404, 'Este enlace no existe o el documento ya no está disponible.');
   if (l.revocado_at) throw new HttpError(410, 'Este enlace fue desactivado. Pedile uno nuevo a tu contacto en Formas.');
   // Vence al terminar ese día en Buenos Aires.
@@ -344,7 +353,7 @@ visor.get('/:token/info', async (c) => {
   const u = l.created_by ? await c.env.DB.prepare('SELECT name, email FROM users WHERE id = ?').bind(l.created_by).first<{ name: string; email: string }>() : null;
   // Enlace personal: el visor pregunta «¿Sos vos?» mostrando el mail tapado (d•••@empresa.com), por si se lo reenviaron a otra persona.
   return c.json({ nombre: l.doc_nombre, paginas: l.doc_paginas, pide_email: !!l.pide_email, permite_descarga: !!l.permite_descarga,
-    para: !l.pide_email && l.email ? tapar(l.email) : null,
+    para: !l.pide_email && l.email ? tapar(l.email) : null, fondo: !!l.tapa_mini_key,
     comercial: u ? { nombre: u.name, email: u.email } : null }, 200, { 'cache-control': 'no-store' });
 });
 
@@ -352,6 +361,15 @@ const tapar = (email: string) => {
   const [u, d] = email.split('@');
   return `${u.slice(0, 1)}•••@${d}`;
 };
+
+// El fondo de la pantalla que pide el mail (pedido de Rodrigo del 02/12/2026): solo la tapa en miniatura, que no se puede
+// leer; el visor la agranda y la desenfoca para que se vea que el documento es genuino.
+visor.get('/:token/fondo', async (c) => {
+  const l = await enlaceVivo(c.env.DB, c.req.param('token'));
+  const obj = l.tapa_mini_key ? await bucket(c.env).get(l.tapa_mini_key) : null;
+  if (!obj) throw new HttpError(404, 'Sin fondo.');
+  return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType ?? 'image/jpeg', 'cache-control': 'private, max-age=3600' } });
+});
 
 // Empieza una visita. Si el enlace pide el mail, tiene que venir. En un enlace personal, un mail distinto del destinatario
 // es alguien a quien se lo reenviaron: la visita va a su nombre (y a su contacto, si existe) y queda marcada como reenviada.

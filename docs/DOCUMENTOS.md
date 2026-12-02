@@ -33,6 +33,12 @@ cada enlace se puede desactivar o hacer vencer.
 `https://<hub>/d/<token>`: un visor propio con la marca de Formas y el nombre y mail del comercial arriba (nunca un PDF
 suelto). Se ve bien en el celular.
 
+Cuando el visor pide el mail (o pregunta «¿Sos vos?»), atrás se ve la tapa del documento grande y desenfocada, para que
+quien lo abre vea que es genuino (pedido de Rodrigo del 02/12/2026). No es la tapa ni el PDF: es una miniatura de 40 px
+de ancho (`/d/<token>/fondo`, hasta 8 KB, migración 0116) que se agranda y se desenfoca, así que no se puede leer. El
+PDF sigue saliendo solo después del mail. El Hub dibuja la miniatura al subir el PDF y completa sola la de los
+documentos que ya estaban la primera vez que alguien con permiso de escritura abre Documentos.
+
 ## Cómo se mide
 
 - Página actual: la que ocupa más lugar en la pantalla, si cubre más de la mitad de la pantalla o de sí misma.
@@ -89,7 +95,7 @@ Permisos: la tarea, el aviso y la nota son del comercial derivado y se ven con l
 | Pieza | Qué es |
 |---|---|
 | `migrations/0110_documentos.sql` | `documents`, `document_links`, `document_sessions` (cada visita) y `document_page_views` (ms por página). |
-| `src/worker/documentos.ts` | `/api/documentos` (con sesión) y el visor público `/d/<token>` (`/info`, `/visita`, `/senal`, `/pdf`). `cerrarVisitas` en el cron. |
+| `src/worker/documentos.ts` | `/api/documentos` (con sesión) y el visor público `/d/<token>` (`/info`, `/fondo`, `/visita`, `/senal`, `/pdf`). `cerrarVisitas` en el cron. |
 | `src/worker/documentosMcp.ts` | Fase 3: las herramientas para Claude (se suman en `mcp.ts`). |
 | `src/worker/documentosDerivar.ts` | Fase 2: comercial, tarea, avisos (`documento`, `documento_volvio`, `documento_fuerte`) y la nota en la ficha (migración 0112). |
 | `web/visor/` | El visor: PDF.js sin React, compilado aparte a `dist/d/` (`vite.visor.config.ts`). |

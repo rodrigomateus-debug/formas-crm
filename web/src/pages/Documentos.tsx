@@ -12,7 +12,7 @@ import { BotonArchivos, SoltarBocetos } from './Bocetos';
 const CATEGORIA: Record<string, string> = { catalogo: 'Catálogo', propuesta: 'Propuesta', otro: 'Otro' };
 
 interface Doc { id: number; nombre: string; categoria: string; archivo: string; size: number | null; paginas: number | null; owner_id: number | null; owner_name: string | null;
-  created_at: string; updated_at: string | null; tiene_tapa?: number; enlaces: number; visitas: number; visitantes: number; ultima_visita: string | null }
+  created_at: string; updated_at: string | null; tiene_tapa?: number; tiene_mini?: number; enlaces: number; visitas: number; visitantes: number; ultima_visita: string | null }
 interface Enlace { id: number; token: string; email: string | null; nombre: string | null; contacto: string | null; contact_id: number | null; creado_por: string | null; created_by: number | null;
   pide_email: number; permite_descarga: number; vence_el: string | null; revocado_at: string | null; created_at: string; visitas: number; ultima_visita: string | null }
 interface Visita { id: string; link_id: number; email: string | null; contacto: string | null; contact_id: number | null; inicio: string; ultima_senal: string; ultima_pagina: number | null;
@@ -29,14 +29,25 @@ export const fmtDuracion = (ms: number) => {
   return m < 60 ? `${m} min ${s % 60 ? `${s % 60} s` : ''}`.trim() : `${Math.floor(m / 60)} h ${m % 60} min`;
 };
 
-// Lee el PDF en la pantalla (PDF.js): cuántas páginas tiene y la tapa (página 1) como JPEG chico, para la vista previa.
-async function leerPdf(datos: ArrayBuffer): Promise<{ paginas: number | null; tapa: Blob | null }> {
+// La tapa en miniatura (40 px de ancho, ilegible): es el fondo borroso de la pantalla que pide el mail en el visor.
+function miniatura(img: CanvasImageSource, ancho: number, alto: number) {
+  const c = document.createElement('canvas');
+  c.width = 40;
+  c.height = Math.max(1, Math.round(40 * alto / ancho));
+  c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height);
+  return new Promise<Blob | null>((r) => c.toBlob(r, 'image/jpeg', 0.6));
+}
+
+// Lee el PDF en la pantalla (PDF.js): cuántas páginas tiene y la tapa (página 1) como JPEG chico, para la vista previa,
+// y su miniatura para el visor.
+async function leerPdf(datos: ArrayBuffer): Promise<{ paginas: number | null; tapa: Blob | null; mini: Blob | null }> {
   try {
     const pdfjs = await import('pdfjs-dist');
     pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
     const doc = await pdfjs.getDocument({ data: new Uint8Array(datos) }).promise;
     const paginas = doc.numPages;
     let tapa: Blob | null = null;
+    let mini: Blob | null = null;
     try {
       const page = await doc.getPage(1);
       const base = page.getViewport({ scale: 1 });
@@ -49,21 +60,33 @@ async function leerPdf(datos: ArrayBuffer): Promise<{ paginas: number | null; ta
       ctx.fillRect(0, 0, canvas.width, canvas.height);
       await page.render({ canvasContext: ctx, viewport: vp }).promise;
       tapa = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.82));
+      mini = await miniatura(canvas, canvas.width, canvas.height);
     } catch { /* sin tapa */ }
     await doc.destroy();
-    return { paginas, tapa };
-  } catch { return { paginas: null, tapa: null }; }
+    return { paginas, tapa, mini };
+  } catch { return { paginas: null, tapa: null, mini: null }; }
 }
 
-// Los que se subieron antes de que hubiera tapas: se dibuja la tapa la primera vez que se ven y se guarda.
-async function completarTapa(id: number) {
-  const res = await fetch(`/api/documentos/${id}/archivo`, { credentials: 'same-origin' });
-  if (!res.ok) return false;
-  const { tapa } = await leerPdf(await res.arrayBuffer());
-  if (!tapa) return false;
+// Los que se subieron antes de que hubiera tapas (o miniaturas): se dibujan la primera vez que se ven y se guardan.
+// Si ya tiene tapa, la miniatura sale de la tapa, sin bajar el PDF.
+async function completarTapa(d: Doc) {
   const fd = new FormData();
-  fd.append('tapa', new File([tapa], 'tapa.jpg', { type: 'image/jpeg' }));
-  await http('PUT', `/documentos/${id}/tapa`, fd);
+  if (d.tiene_tapa) {
+    const img = new Image();
+    img.src = `/api/documentos/${d.id}/tapa`;
+    await img.decode();
+    const mini = await miniatura(img, img.naturalWidth, img.naturalHeight);
+    if (!mini) return false;
+    fd.append('mini', new File([mini], 'mini.jpg', { type: 'image/jpeg' }));
+  } else {
+    const res = await fetch(`/api/documentos/${d.id}/archivo`, { credentials: 'same-origin' });
+    if (!res.ok) return false;
+    const { tapa, mini } = await leerPdf(await res.arrayBuffer());
+    if (!tapa) return false;
+    fd.append('tapa', new File([tapa], 'tapa.jpg', { type: 'image/jpeg' }));
+    if (mini) fd.append('mini', new File([mini], 'mini.jpg', { type: 'image/jpeg' }));
+  }
+  await http('PUT', `/documentos/${d.id}/tapa`, fd);
   return true;
 }
 
@@ -94,10 +117,10 @@ export default function DocumentosPage() {
   const [completando, setCompletando] = useState(false);
   useEffect(() => {
     if (!docs || completando || meta.me.role === 'viewer') return;
-    const faltan = docs.filter((d) => !d.tiene_tapa).slice(0, 5);
+    const faltan = docs.filter((d) => !d.tiene_tapa || !d.tiene_mini).slice(0, 5);
     if (!faltan.length) return;
     setCompletando(true);
-    (async () => { let alguna = false; for (const d of faltan) alguna = (await completarTapa(d.id).catch(() => false)) || alguna; if (alguna) await cargar(); })();
+    (async () => { let alguna = false; for (const d of faltan) alguna = (await completarTapa(d).catch(() => false)) || alguna; if (alguna) await cargar(); })();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docs]);
   return (
@@ -242,7 +265,7 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
   const [categoria, setCategoria] = useState('catalogo');
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState('');
-  const [leido, setLeido] = useState<{ paginas: number | null; tapa: Blob | null; url: string | null } | null>(null);
+  const [leido, setLeido] = useState<{ paginas: number | null; tapa: Blob | null; mini: Blob | null; url: string | null } | null>(null);
   useEffect(() => () => { if (leido?.url) URL.revokeObjectURL(leido.url); }, [leido]);
   const elegir = (f?: File) => {
     if (!f) return;
@@ -264,6 +287,7 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
       const r = leido ?? await leerPdf(await archivo.arrayBuffer());
       if (r.paginas) fd.append('paginas', String(r.paginas));
       if (r.tapa) fd.append('tapa', new File([r.tapa], 'tapa.jpg', { type: 'image/jpeg' }));
+      if (r.mini) fd.append('mini', new File([r.mini], 'mini.jpg', { type: 'image/jpeg' }));
       const d = await http<{ id: number }>('POST', '/documentos', fd);
       toast('Documento subido.');
       onListo(d.id);

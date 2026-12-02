@@ -361,6 +361,44 @@ test('documentos: enlace personal reenviado a otra persona', async () => {
   await api('DELETE', `/documentos/${doc.id}`);
 });
 
+test('documentos: fondo borroso del pedido de mail (solo la miniatura)', async () => {
+  asUser = null;
+  const jpg = (n) => new File([Buffer.alloc(n, 0xd8)], 'x.jpg', { type: 'image/jpeg' });
+  // Sin miniatura: el visor no muestra fondo.
+  const sin = (await api('POST', '/documentos', form({ nombre: `Sin mini ${RUN}`, categoria: 'catalogo' }))).data;
+  const ls = (await api('POST', `/documentos/${sin.id}/enlaces`, {})).data;
+  assert.equal((await visor('GET', `${ls.token}/info`)).data.fondo, false);
+  assert.equal((await visor('GET', `${ls.token}/fondo`)).status, 404);
+  // La miniatura sola (documentos que ya tenían tapa): hasta 8 KB.
+  const grande = new FormData(); grande.append('mini', jpg(9000));
+  assert.equal((await api('PUT', `/documentos/${sin.id}/tapa`, grande)).status, 400, 'la miniatura tiene que ser chica');
+  const mini = new FormData(); mini.append('mini', jpg(700));
+  assert.equal((await api('PUT', `/documentos/${sin.id}/tapa`, mini)).status, 200);
+  const enLista = (await api('GET', '/documentos')).data.documentos.find((d) => d.id === sin.id);
+  assert.deepEqual([enLista.tiene_tapa, enLista.tiene_mini], [0, 1]);
+  assert.equal((await visor('GET', `${ls.token}/info`)).data.fondo, true);
+  const f = await visor('GET', `${ls.token}/fondo`);
+  assert.equal(f.status, 200);
+  assert.equal(f.data.length, 700, 'la miniatura, no la tapa ni el PDF');
+  assert.match(f.headers.get('content-type'), /image\/jpeg/);
+
+  // Al subir con tapa y miniatura: el fondo es la miniatura.
+  const con = (await api('POST', '/documentos', form({ nombre: `Con mini ${RUN}`, categoria: 'catalogo', tapa: jpg(5000), mini: jpg(600) }))).data;
+  const lc = (await api('POST', `/documentos/${con.id}/enlaces`, {})).data;
+  assert.equal((await visor('GET', `${lc.token}/fondo`)).data.length, 600);
+  // Enlace dado de baja: sin fondo.
+  assert.equal((await api('DELETE', `/documentos/enlaces/${lc.id}`)).status, 200);
+  assert.notEqual((await visor('GET', `${lc.token}/fondo`)).status, 200);
+  // Un usuario de solo lectura no puede cambiarla.
+  const mira = (await api('POST', '/users', { email: `mira.fondo.${RUN}@formas.ar`, name: `Mira ${RUN}`, profile: 'comercial', role: 'viewer' })).data;
+  asUser = mira.email;
+  const otra = new FormData(); otra.append('mini', jpg(500));
+  assert.equal((await api('PUT', `/documentos/${sin.id}/tapa`, otra)).status, 403);
+  asUser = null;
+  await api('DELETE', `/documentos/${sin.id}`);
+  await api('DELETE', `/documentos/${con.id}`);
+});
+
 // Visitantes (pedido de Rodrigo del 02/12/2026): mails del enlace general que no están en el CRM; se convierten a mano.
 test('documentos: visitantes sin contacto y convertirlos', async () => {
   asUser = null;

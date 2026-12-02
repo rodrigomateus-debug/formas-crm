@@ -11,6 +11,7 @@ import { AvisoSubida, BocetoChips, BocetosNegocioCard, BocetoVisor, BotonArchivo
 import { useCambioArchivos } from './CargarAdjunto';
 import { Select, useFloating } from '../Select';
 import { RemitosCard } from './Remitos';
+import { VisitantesCard } from './Documentos';
 import { ConsultasCard } from './Consultas';
 import { ConversacionPanel, useNoLeidosDe } from './Conversacion';
 import { TareaPanel } from '../TareaPanel';
@@ -76,6 +77,8 @@ export default function RecordPage() {
               grupo={type === 'company' && (t === 'deal' || t === 'order') ? grupoRes.data?.grupo ?? null : null} />))}
           {/* Referidos, al final de la columna (pedido de Rodrigo del 30/11/2026). */}
           {(type === 'company' || type === 'contact' || type === 'deal') && <ReferidosCard type={type} record={record} onChange={refresh} />}
+          {/* Visitantes de Documentos de su dominio que todavía no son contactos (pedido de Rodrigo del 02/12/2026). */}
+          {type === 'company' && <VisitantesCard companyId={record.id} onChange={refresh} />}
         </aside>
         {peek && <RecordPreview type={peek.type} id={peek.id} onClose={() => setPeek(null)} onChange={refresh} />}
       </div>

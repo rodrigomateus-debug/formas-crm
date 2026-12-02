@@ -2,7 +2,10 @@ import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
 import { canWrite } from './auth';
-import { duenosVistos, esOperaciones } from './alcance';
+import { duenosVistos, esOperaciones, esSuyo, ladoComercial } from './alcance';
+import { associate } from './associations';
+import { emailDomain, type RecordRow } from './records';
+import { findCompany, upsertContact } from './upsert';
 import { derivarVisita, notasDeVisitas, revisarFuerte } from './documentosDerivar';
 
 // Documentos con tracking (pedido de Rodrigo del 01/12/2026; fase 1 de docs/DOCUMENTOS.md). Reemplaza Documentos de HubSpot:
@@ -83,6 +86,62 @@ documentosApi.get('/', async (c) => {
     FROM documents d LEFT JOIN users u ON u.id = d.owner_id WHERE d.archived_at IS NULL
     ORDER BY COALESCE(d.updated_at, d.created_at) DESC`).all();
   return c.json({ documentos: results, categorias: CATEGORIAS });
+});
+
+// Visitantes (pedido de Rodrigo del 02/12/2026): mails que abrieron un documento (sobre todo por el enlace general) y no están en el CRM. No se crean
+// contactos solos: quedan en esta lista (qué abrió, cuánto leyó) y el comercial lo convierte en contacto con un clic. Si el
+// dominio es de una empresa del CRM, se muestra y el contacto nuevo va a esa empresa. Cada uno ve los de sus enlaces y los
+// de quienes ve («Qué ve»); los administradores, todos. Las visitas de gente de Formas no aparecen.
+async function visitantes(db: D1Database, ctx: Ctx) {
+  const f = await filtroEnlaces(db, ctx);
+  const { results } = await db.prepare(`SELECT lower(s.email) AS email, COUNT(*) AS visitas, SUM(s.tiempo_ms) AS tiempo_ms, MAX(s.pct_leido) AS pct_leido,
+      MAX(s.descargo) AS descargo, MAX(s.inicio) AS ultima, MIN(s.inicio) AS primera, json_group_array(DISTINCT json_object('id', d.id, 'nombre', d.nombre)) AS documentos,
+      MAX(u.name) AS comercial
+    FROM document_sessions s JOIN document_links l ON l.id = s.link_id JOIN documents d ON d.id = s.document_id
+    LEFT JOIN users u ON u.id = COALESCE(s.comercial_id, l.created_by)
+    WHERE s.contact_id IS NULL AND s.email IS NOT NULL AND COALESCE(s.derivada, '') != 'interna' AND ${f}
+    GROUP BY lower(s.email) ORDER BY ultima DESC LIMIT 300`).all<Record<string, any>>();
+  const empresas = new Map<string, { id: number; name: string } | null>();
+  for (const r of results) {
+    const dom = emailDomain(r.email);
+    if (dom && !empresas.has(dom)) {
+      const e = await findCompany(db, { domain: dom });
+      empresas.set(dom, e ? { id: e.id, name: e.name } : null);
+    }
+  }
+  return results.map((r) => ({ email: String(r.email), visitas: Number(r.visitas), tiempo_ms: Number(r.tiempo_ms ?? 0), pct_leido: Number(r.pct_leido ?? 0),
+    ultima: String(r.ultima), primera: String(r.primera), comercial: (r.comercial as string | null) ?? null,
+    documentos: (JSON.parse(r.documentos) as (string | { id: number; nombre: string })[]).map((d) => (typeof d === 'string' ? JSON.parse(d) : d) as { id: number; nombre: string }), descargo: !!r.descargo,
+    empresa: empresas.get(emailDomain(r.email) ?? '') ?? null }));
+}
+documentosApi.get('/visitantes', async (c) => {
+  const lista = await visitantes(c.env.DB, c.get('ctx'));
+  const empresa = Number(c.req.query('company_id')) || null;
+  return c.json({ visitantes: empresa ? lista.filter((v) => v.empresa?.id === empresa) : lista });
+});
+// Convertirlo en contacto: a nombre de quien lo convierte, en la empresa del dominio si existe (y, con el perfil Ventas, si
+// es suya). Sus visitas pasan al contacto y el cron deja el evento «Vio …» en la ficha.
+documentosApi.post('/visitantes/convertir', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const db = c.env.DB;
+  const body = await c.req.json<{ email?: string; firstname?: string; lastname?: string }>();
+  const email = emailValido(body.email);
+  if (!email) throw new HttpError(400, 'Falta el mail.');
+  if (!(await visitantes(db, ctx)).some((v) => v.email === email)) throw new HttpError(404, 'Ese visitante no está en tu lista.');
+  const local = email.split('@')[0].replace(/[._-]+/g, ' ').trim();
+  const { row } = await upsertContact(db, ctx, {
+    email, firstname: body.firstname?.trim() || (local ? local.charAt(0).toUpperCase() + local.slice(1) : email), lastname: body.lastname?.trim() || undefined,
+    owner_id: ctx.user.id, origen_del_contacto: 'Contacto por email',
+  }, { autoCompany: false });
+  const dom = emailDomain(email);
+  const empresa: RecordRow | null = dom ? await findCompany(db, { domain: dom }) : null;
+  const asociar = empresa && (!ladoComercial(ctx.user) || await esSuyo(db, ctx.user, empresa)) ? empresa : null;
+  if (asociar) await associate(db, ctx, row.id, asociar.id, { primary: true });
+  const r = await db.prepare(`UPDATE document_sessions SET contact_id = ?, company_id = COALESCE(company_id, ?),
+      nota_id = CASE WHEN derivada IN ('primera', 'volvio') AND nota_id = -1 THEN NULL ELSE nota_id END
+    WHERE lower(email) = ? AND contact_id IS NULL`).bind(row.id, asociar?.id ?? null, email).run();
+  return c.json({ contacto: { id: row.id, name: row.name }, empresa: asociar ? { id: asociar.id, name: asociar.name } : null, visitas: r.meta.changes ?? 0 });
 });
 
 // Subir uno: formulario con «archivo» (PDF), «nombre», «categoria» y «paginas» (las cuenta la pantalla con PDF.js).

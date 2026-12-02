@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { http, Icon, fmtRelative, fmtDate, Cargando, useMeta, useToast } from '../lib';
+import { Link } from 'react-router-dom';
+import { http, Icon, fmtRelative, fmtDate, Cargando, useMeta, useToast, recordUrl, esOperaciones } from '../lib';
 import { Modal } from '../components';
 import { Select } from '../Select';
 import { BotonArchivos, SoltarBocetos } from './Bocetos';
@@ -83,6 +84,8 @@ export default function DocumentosPage() {
   const [error, setError] = useState('');
   const [subir, setSubir] = useState(false);
   const abierto = Number(sp.get('doc')) || null;
+  const pestana = sp.get('tab') === 'visitantes' ? 'visitantes' : 'biblioteca';
+  const irA = (t: string) => setSp((p) => { const n = new URLSearchParams(p); if (t === 'biblioteca') n.delete('tab'); else n.set('tab', t); return n; }, { replace: true });
   const abrir = (id: number | null) => setSp((p) => { const n = new URLSearchParams(p); if (id) n.set('doc', String(id)); else n.delete('doc'); return n; }, { replace: true });
   const cargar = () => http<{ documentos: Doc[] }>('GET', '/documentos').then((d) => { setDocs(d.documentos); setError(''); }, (e) => setError((e as Error).message));
   useEffect(() => { cargar(); }, []);
@@ -106,6 +109,12 @@ export default function DocumentosPage() {
       <p className="muted" style={{ marginTop: -8, marginBottom: 16, maxWidth: 760 }}>
         Catálogos y propuestas para mandar con un enlace por persona. Se ve quién lo abrió, hasta qué página llegó y cuánto tiempo estuvo en cada una.
       </p>
+      <div className="tabs" role="tablist">
+        {[['biblioteca', 'Biblioteca'], ['visitantes', 'Visitantes']].map(([k, n]) => (
+          <button key={k} type="button" role="tab" aria-selected={pestana === k} className={`tab${pestana === k ? ' on' : ''}`} onClick={() => irA(k)}>{n}</button>))}
+      </div>
+      {pestana === 'visitantes' && <Visitantes onAbrir={abrir} />}
+      {pestana === 'biblioteca' && <>
       {error && <div className="tag bad">{error}</div>}
       {!docs && !error && <Cargando />}
       {docs && !docs.length && <div className="panel"><div className="panel-body muted">Todavía no hay documentos. Subí un PDF para empezar.</div></div>}
@@ -131,9 +140,98 @@ export default function DocumentosPage() {
           </table>
         </div>
       )}
+      </>}
       {subir && <SubirDocumento onClose={() => setSubir(false)} onListo={(id) => { setSubir(false); cargar(); abrir(id); }} />}
       {abierto && <DetalleDocumento id={abierto} onClose={() => { abrir(null); cargar(); }} />}
     </div>
+  );
+}
+
+// Visitantes (pedido de Rodrigo del 02/12/2026; documentos.ts): mails que abrieron un enlace general y no están en el CRM.
+// No se crean contactos solos; desde acá se convierten con un clic (en la empresa del dominio, si existe).
+export interface Visitante { email: string; visitas: number; tiempo_ms: number; pct_leido: number; descargo: boolean; ultima: string; primera: string;
+  documentos: { id: number; nombre: string }[]; comercial: string | null; empresa: { id: number; name: string } | null }
+
+export function useVisitantes(companyId?: number, activo = true) {
+  const [lista, setLista] = useState<Visitante[] | null>(null);
+  const [error, setError] = useState('');
+  const cargar = () => http<{ visitantes: Visitante[] }>('GET', `/documentos/visitantes${companyId ? `?company_id=${companyId}` : ''}`)
+    .then((r) => { setLista(r.visitantes); setError(''); }, (e) => setError((e as Error).message));
+  useEffect(() => { if (activo) cargar(); }, [companyId, activo]);   // eslint-disable-line react-hooks/exhaustive-deps
+  return { lista, error, cargar };
+}
+
+export function BotonConvertir({ v, onListo }: { v: Visitante; onListo: () => void }) {
+  const toast = useToast();
+  const { meta } = useMeta();
+  const [enviando, setEnviando] = useState(false);
+  if (meta.me.role === 'viewer') return null;
+  const convertir = async () => {
+    setEnviando(true);
+    try {
+      const r = await http<{ contacto: { id: number; name: string }; empresa: { name: string } | null }>('POST', '/documentos/visitantes/convertir', { email: v.email });
+      toast(`Listo: ${r.contacto.name} quedó como contacto tuyo${r.empresa ? ` en ${r.empresa.name}` : ''}, con sus visitas.`);
+      onListo();
+    } catch (err) { toast((err as Error).message, true); } finally { setEnviando(false); }
+  };
+  return <button className="btn sm" disabled={enviando} onClick={convertir}><Icon name="plus" size={14} />{enviando ? 'Creando…' : 'Convertir en contacto'}</button>;
+}
+
+// En la ficha de una empresa: quiénes de su dominio abrieron documentos sin estar en el CRM (solo si hay alguno).
+export function VisitantesCard({ companyId, onChange }: { companyId: number; onChange?: () => void }) {
+  const { meta } = useMeta();
+  const ve = !esOperaciones(meta.me);
+  const { lista, cargar } = useVisitantes(companyId, ve);
+  if (!ve || !lista?.length) return null;
+  return (
+    <div className="panel assoc-card">
+      <div className="panel-head"><h3>Vieron documentos <span className="muted small">({lista.length})</span></h3></div>
+      <div className="panel-body small muted" style={{ paddingBottom: 0 }}>Mails de este dominio que abrieron un enlace y todavía no son contactos.</div>
+      {lista.map((v) => (
+        <div key={v.email} className="panel-body small stack" style={{ gap: 4 }}>
+          <b>{v.email}</b>
+          <span className="muted">{v.documentos.map((d) => d.nombre).join(', ')} · {v.visitas} {v.visitas === 1 ? 'visita' : 'visitas'} · {fmtDuracion(v.tiempo_ms)} · {fmtRelative(v.ultima)}</span>
+          <span><BotonConvertir v={v} onListo={() => { cargar(); onChange?.(); }} /></span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Visitantes({ onAbrir }: { onAbrir: (id: number) => void }) {
+  const { lista, error, cargar } = useVisitantes();
+  return (
+    <>
+      <p className="muted small" style={{ marginTop: 0, maxWidth: 760 }}>
+        Personas que abrieron un documento con un mail que no está en el CRM (sobre todo desde el enlace general, que pide el mail). No se cargan solas: si te interesa, convertila en contacto y sus visitas pasan a su ficha.
+      </p>
+      {error && <div className="tag bad">{error}</div>}
+      {!lista && !error && <Cargando />}
+      {lista && !lista.length && <div className="panel"><div className="panel-body muted">No hay visitantes sin contacto.</div></div>}
+      {lista && lista.length > 0 && (
+        <div className="table-wrap">
+          <table className="grid">
+            <thead><tr><th className="nosort">Mail</th><th className="nosort">Empresa</th><th className="nosort">Qué abrió</th><th className="nosort">Visitas</th>
+              <th className="nosort">Leído</th><th className="nosort">Tiempo</th><th className="nosort">Última</th><th className="nosort">Enlace de</th><th className="nosort"></th></tr></thead>
+            <tbody>
+              {lista.map((v) => (
+                <tr key={v.email}>
+                  <td><b>{v.email}</b>{v.descargo ? <span className="tag" style={{ marginLeft: 6 }}>Descargó</span> : null}</td>
+                  <td>{v.empresa ? <Link to={recordUrl('company', v.empresa.id)}>{v.empresa.name}</Link> : <span className="muted">—</span>}</td>
+                  <td style={{ whiteSpace: 'normal' }}>{v.documentos.map((d, i) => <Fragment key={d.id}>{i > 0 && ', '}<a href="#" onClick={(e) => { e.preventDefault(); onAbrir(d.id); }}>{d.nombre}</a></Fragment>)}</td>
+                  <td className="num">{v.visitas}</td>
+                  <td className="num">{Math.round(v.pct_leido)}%</td>
+                  <td className="num">{fmtDuracion(v.tiempo_ms)}</td>
+                  <td title={fmtDate(v.ultima, true)}>{fmtRelative(v.ultima)}</td>
+                  <td>{v.comercial ?? '—'}</td>
+                  <td style={{ textAlign: 'right' }}><BotonConvertir v={v} onListo={cargar} /></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
   );
 }
 

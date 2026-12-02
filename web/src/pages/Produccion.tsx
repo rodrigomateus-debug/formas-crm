@@ -38,6 +38,7 @@ interface Articulo {
   oc?: OcRef[];                    // sus órdenes de compra de Finnegans, con link (ordenescompra.ts)
   talle?: string | null;           // su talle, si es una prenda con talles (talles.ts)
   grupo?: string | null;           // los talles del mismo producto comparten la clave y vienen seguidos, en el orden de los talles
+  kit?: { task_id: string; nombre: string } | null;   // pieza de un kit que se compra entero y Producción desglosa (kitsDesglosados)
 }
 // Un producto con talles (talles.ts): el nombre sin el talle y el costo del logo del producto entero.
 interface GrupoTalles { nombre: string; costo_logo: CostoLogo | null }
@@ -1014,7 +1015,14 @@ function CostoLogoChip({ c, cantidad, talles }: { c?: CostoLogo | null; cantidad
 // `notaAparte`: en la tarjeta del tablero, «+ Nota» (sin notas todavía, solo al pasar el mouse) va en la esquina del
 // producto, así no deja un renglón vacío.
 function ChipsArticulo({ a, p, v, notaAparte }: { a: Articulo; p: Pdv; v: Vista; notaAparte?: boolean }) {
-  return <div className="prod-art-chips"><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{(!notaAparte || a.notas) && <Notas a={a} p={p} v={v} />}</div>;
+  return <div className="prod-art-chips"><KitChip a={a} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{(!notaAparte || a.notas) && <Notas a={a} p={p} v={v} />}</div>;
+}
+
+// La pieza de un kit desglosado: al proveedor se le compra el kit entero (va con la OC del kit), acá se personaliza aparte.
+function KitChip({ a }: { a: Articulo }) {
+  if (!a.kit) return null;
+  const title = `Va en el mismo kit que ${a.kit.nombre}: al proveedor se le compra el kit entero (un solo producto en el pedido y en la OC) y acá se personaliza cada pieza.`;
+  return <span className="prod-kit" title={title} aria-label={title}>Kit con {a.kit.nombre}</span>;
 }
 
 function AvisoLogo({ estado }: { estado?: string | null }) {

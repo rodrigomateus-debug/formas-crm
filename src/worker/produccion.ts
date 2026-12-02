@@ -493,6 +493,7 @@ export interface ArticuloVista {
   oc?: OcRef[];                    // sus órdenes de compra de Finnegans (ordenescompra.ts)
   talle?: string | null;           // su talle, si es una prenda con talles (talles.ts)
   grupo?: string | null;           // los talles del mismo producto comparten esta clave (vienen juntos, en el orden de los talles)
+  kit?: { task_id: string; nombre: string } | null;   // si es una pieza de un kit desglosado: el artículo del kit (kitsDesglosados)
 }
 // Un producto con talles: el nombre sin el talle y lo que se tomó para el logo del producto entero (con el setup una sola
 // vez, aunque el STP lo prorratee en cada talle).
@@ -564,6 +565,8 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
     const suyos = arts.filter((x) => x.grupo_talle === a.grupo_talle);
     grupos[a.grupo_talle] = { nombre: nombreSinTalle(a.nombre), costo_logo: costoLogoDeGrupo(suyos.map((x) => costos.get(x.task_id)), suyos.map((x) => x.cantidad)) };
   }
+  const kits = kitsDesglosados(arts, notas.skus);
+  const ocDe = (a: FilaDb) => ocsDeCodigo(ocs.get(p.record_id ?? -1), notas.skus.get(a.task_id));
   return {
     ...articulo(p), estado: ver(p.estado), npdv: p.npdv, unidad: p.unidad, vendedor: p.vendedor, record_id: p.record_id, pedido: p.pedido, owner_id: p.owner_id,
     entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, etapa, etapa_auto: auto, editable: editables.includes(p.unidad ?? ''),
@@ -571,9 +574,26 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
     articulos: ordenarArticulos(visibles).map((a) => ({ ...articulo(a), estado: ver(a.estado), foto: fotos.get(a.task_id) ?? null,
       // El aviso del logo, solo mientras falta producirlo (ya listo, entregado o anulado no importa).
       logo: LISTOS.includes(a.estado) || CERRADOS.includes(a.estado) ? null : logos.get(a.task_id) ?? null, ...notasDe(notas, a.task_id),
-      costo_logo: costos.get(a.task_id) ?? null, oc: ocsDeCodigo(ocs.get(p.record_id ?? -1), notas.skus.get(a.task_id)) })),
+      costo_logo: costos.get(a.task_id) ?? null,
+      // La pieza de un kit no tiene producto propio en el pedido: va con la OC del kit.
+      ...(kits.has(a.task_id) ? { kit: kits.get(a.task_id), oc: ocDe(arts.find((x) => x.task_id === kits.get(a.task_id)!.task_id)!) } : { oc: ocDe(a) }) })),
     ocs: sinCodigos(ocs.get(p.record_id ?? -1)),
   };
+}
+
+// Kits desglosados (pedido de Rodrigo del 02/12/2026): hay productos que se le compran al importador como kit (un set de
+// cuaderno y bolígrafo, por ejemplo), con un solo renglón en el pedido de venta y en la OC, pero que Producción separa en
+// una subtarea por pieza en ClickUp para personalizar cada una (PDV 31879: «Set Midnight Negro» → CUADERNOS y BOLÍGRAFOS).
+// La subtarea que agregan a mano no trae código de producto. Si el PDV tiene un solo producto con código, las piezas sin
+// código son de ese kit: se ven como parte del kit y con su OC. Con más de un producto con código no se sabe de cuál son,
+// y quedan como están. Los talles (que tampoco son un producto aparte) no cuentan.
+export function kitsDesglosados(arts: Array<{ task_id: string; nombre: string; grupo_talle?: string | null }>, skus: Map<string, string>) {
+  const out = new Map<string, { task_id: string; nombre: string }>();
+  const conCodigo = arts.filter((a) => skus.get(a.task_id));
+  if (conCodigo.length !== 1) return out;
+  const kit = conCodigo[0];
+  for (const a of arts) if (a !== kit && !skus.get(a.task_id) && !a.grupo_talle) out.set(a.task_id, { task_id: kit.task_id, nombre: kit.nombre });
+  return out;
 }
 
 // El SKU de cada artículo y las notas de producto de esos SKU (notasproducto.ts).

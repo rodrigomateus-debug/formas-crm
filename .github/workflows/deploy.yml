@@ -20,9 +20,10 @@ jobs:
       - run: npm run build
       # Cuenta de servicio y Google simulados (Gmail, Drive) para las pruebas; ver test/gmail-dev-vars.mjs.
       - run: cp .dev.vars.example .dev.vars && node test/gmail-dev-vars.mjs && npm run db:local
+      # --local-upstream: con el dominio propio en wrangler.jsonc, wrangler dev le pondría hub.formas.ar a cada pedido.
       - name: Pruebas de punta a punta contra wrangler dev
         run: |
-          npx wrangler dev --port 8787 > wrangler.log 2>&1 &
+          npx wrangler dev --port 8787 --local-upstream localhost:8787 > wrangler.log 2>&1 &
           for i in $(seq 1 60); do curl -sf localhost:8787/health && break; sleep 1; done
           npm test
       - if: failure()

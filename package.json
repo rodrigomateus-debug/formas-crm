@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "CRM propio de Formas Publicitarias (reemplazo de HubSpot)",
   "scripts": {
-    "dev": "npm run build && wrangler dev",
+    "dev": "npm run build && wrangler dev --local-upstream localhost:8787",
     "dev:web": "vite",
     "dev:chofer": "vite -c vite.chofer.config.ts",
     "build": "vite build && vite build -c vite.chofer.config.ts && vite build -c vite.visor.config.ts",

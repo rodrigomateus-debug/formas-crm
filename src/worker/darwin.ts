@@ -464,12 +464,16 @@ async function darwinApi<T>(env: Env, method: string, path: string, body?: unkno
   return (text ? JSON.parse(text) : null) as T;
 }
 
-const esDelCrm = (url: string, origen: string) => url.startsWith(`${origen}/hooks/darwin/evento`);
+// El Hub atiende en más de una dirección (hub.formas.ar y la vieja de workers.dev): la suscripción es «nuestra» si apunta
+// a cualquiera de ellas, así reconectar desde una dirección reemplaza la que se creó desde la otra.
+const DIRECCION_VIEJA = 'https://formas-crm.rodrigo-mateus.workers.dev';
+const esDelCrm = (env: Env, url: string, origen: string) =>
+  [origen, env.APP_URL, DIRECCION_VIEJA].filter(Boolean).some((o) => url.startsWith(`${o!.replace(/\/$/, '')}/hooks/darwin/evento`));
 
 export async function suscripcionDarwin(env: Env, origen: string) {
   if (!env.DARWIN_API_KEY) return { configurada: false, clave: false };
   const lista = await darwinApi<Suscripcion[]>(env, 'GET', '/v1/webhook');
-  const nuestra = lista.find((w) => esDelCrm(w.url, origen));
+  const nuestra = lista.find((w) => esDelCrm(env, w.url, origen));
   return { configurada: !!nuestra, clave: true, id: nuestra?.id ?? null, eventos: nuestra?.enabled_events ?? [] };
 }
 
@@ -481,7 +485,7 @@ export async function conectarDarwin(env: Env, ctx: Ctx, origen: string) {
     .bind('Darwin: actividad de las conversaciones', await sha256(token), ctx.user.id, 'darwin').first<{ id: number }>();
   const url = `${origen}/hooks/darwin/evento?token=${token}`;
   const lista = await darwinApi<Suscripcion[]>(env, 'GET', '/v1/webhook');
-  for (const w of lista.filter((x) => esDelCrm(x.url, origen))) await darwinApi(env, 'DELETE', `/v1/webhook/${w.id}`);
+  for (const w of lista.filter((x) => esDelCrm(env, x.url, origen))) await darwinApi(env, 'DELETE', `/v1/webhook/${w.id}`);
   const r = await darwinApi<{ webhookId: number; secret?: string }>(env, 'POST', '/v1/webhook', { webhookUrl: url, types: TIPOS_WEBHOOK });
   // El token de la suscripción anterior ya no sirve.
   const previa = await db.prepare("SELECT value FROM settings WHERE key = 'darwin_webhook'").first<{ value: string }>();

@@ -4,6 +4,10 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Formas Hub en hub.formas.ar (docs/DOMINIO.md). Cloudflare crea el registro DNS y el certificado solo; necesita la zona
+  // formas.ar activa en esta cuenta. La dirección de workers.dev sigue andando: links /d/ ya enviados, choferes y webhooks.
+  "routes": [{ "pattern": "hub.formas.ar", "custom_domain": true }],
+  "workers_dev": true,
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -28,7 +32,9 @@
     "ACCESS_TEAM_DOMAIN": "cold-mud-48f2.cloudflareaccess.com",
     // «Application Audience (AUD) Tag» de la aplicación de Access del CRM. No es secreto: va en cada redirección al login.
     "ACCESS_AUD": "aebdd096c8e7d18c6983122bb647d7f371a3388cbfe9eaf74ac4442a46df1a24",
-    "ADMIN_EMAIL": "rodrigo.mateus@formaspublicitarias.com"
+    "ADMIN_EMAIL": "rodrigo.mateus@formaspublicitarias.com",
+    // La dirección con la que salen los links nuevos (mails de avisos, enlaces de Documentos).
+    "APP_URL": "https://hub.formas.ar"
   },
   // :00, :10… ClickUp y Finnegans; :05, :15… Gmail (cada corrida tiene su propio tope de consultas). Ver index.ts.
   "triggers": { "crons": ["*/10 * * * *", "5-59/10 * * * *"] },

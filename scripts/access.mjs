@@ -5,7 +5,9 @@
 // dominios de abajo. No toca las otras políticas: si la aplicación usa la lista «Equipo Formas» del tablero, sigue
 // igual (cambiarla afectaría al tablero). Lo corre el workflow «Login de Cloudflare» con CLOUDFLARE_API_TOKEN.
 const TOKEN = process.env.CLOUDFLARE_API_TOKEN;
-const HOST = process.env.CRM_HOST ?? 'formas-crm.rodrigo-mateus.workers.dev';
+// La aplicación se busca por cualquiera de las direcciones del Hub (la nueva y la vieja de workers.dev).
+const HOSTS = (process.env.CRM_HOST ?? 'hub.formas.ar,formas-crm.rodrigo-mateus.workers.dev').split(',').map((h) => h.trim()).filter(Boolean);
+const HOST = HOSTS.join(' / ');
 const DOMINIOS = (process.env.CRM_DOMINIOS ?? 'formas.ar,formaspublicitarias.com,soutex.com.ar').split(',').map((d) => d.trim()).filter(Boolean);
 const NOMBRE = 'Mails de Formas (CRM)';
 if (!TOKEN) { console.error('Falta CLOUDFLARE_API_TOKEN.'); process.exit(1); }
@@ -28,7 +30,7 @@ for (const id of ids) {
   try {
     const apps = await api('GET', `/accounts/${id}/access/apps?per_page=100`);
     console.log(`Cuenta «${nombre}»: ${apps.length} aplicaciones de Access${apps.length ? ` (${apps.map((a) => a.domain).join(', ')})` : ''}.`);
-    app = apps.find((a) => a.domain === HOST) ?? apps.find((a) => (a.self_hosted_domains ?? []).includes(HOST));
+    app = apps.find((a) => HOSTS.includes(a.domain)) ?? apps.find((a) => (a.self_hosted_domains ?? []).some((d) => HOSTS.includes(d)));
     if (app) { account = id; break; }
   } catch (e) {
     console.log(`Cuenta «${nombre}»: no se pudo leer Access (${e.message}).`);

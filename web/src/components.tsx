@@ -531,7 +531,8 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
       if (otro) { toast(`El pedido «${r.name}» ya está en el negocio «${otro.name}». Un pedido va en un solo negocio.`, true); return; }
     }
     setPicked((p) => ({ ...p, [t]: [...p[t], r] }));
-    if (elegidos(t).length + 1 >= tope(t)) setPicking(null);
+    // Al elegir se cierra el buscador (y se borra lo escrito): queda solo el elegido con «Quitar». Para sumar otro, «Asociar» de nuevo.
+    setPicking(null);
   };
   const quitar = (t: ObjectType, id: number) => setPicked((p) => ({ ...p, [t]: p[t].filter((x) => x.id !== id) }));
   const save = async (openAfter: boolean) => {

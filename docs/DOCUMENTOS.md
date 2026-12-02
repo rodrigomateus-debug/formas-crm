@@ -76,9 +76,13 @@ los ve pero no convierte. Producción y Logística no tienen Documentos. Las vis
 
 ## Cada visita va a un comercial (fase 2, `documentosDerivar.ts`)
 
-- **Quién**: el dueño del contacto que abrió; si no tiene, el de su empresa; si no, quien creó el enlace (si sigue activo).
-- **Primera vez**: tarea «Seguimiento: <quién> abrió «<documento>»» para el próximo día hábil (sin feriados), prioridad
-  media, ligada al contacto, y aviso en la campanita y en el mail de avisos («Abrieron lo que mandaste»).
+- **Quién** (desde el 02/12/2026, el agente de aperturas de catálogos pasado al Hub): el dueño del contacto que abrió; si
+  no tiene, el de su empresa (la del contacto o, si no está en el Hub, la del dominio del mail); si no, el de otro contacto
+  de la misma empresa (el asignado más recientemente). Sin ninguno, va al jefe del equipo para que lo asigne (abajo).
+- **Primera vez**: tarea «Contactar: <quién> abrió «<documento>»» a 48 h hábiles (sin feriados), prioridad media, ligada
+  al contacto, y aviso en la campanita y en el mail de avisos con la ficha: empresa y tamaño, mail, teléfono, si es
+  cliente y el último contacto. Cierra con «Registralo en el Hub».
+- **Quien creó el enlace** recibe siempre «Catálogo abierto: <mail> · <catálogo>» (salvo que sea a quien le toca).
 - **Vuelve a abrirlo**: aviso «volvió a abrir», sin tarea nueva mientras la anterior siga abierta.
 - **Señal fuerte** (🔥): más de 3 minutos de lectura, más del 50 % leído o la 3ª visita. Un aviso por visita con el
   resumen (hasta qué página llegó, dónde se detuvo más, si descargó) y la tarea pasa a prioridad alta.
@@ -86,6 +90,23 @@ los ve pero no convierte. Producción y Logística no tienen Documentos. Las vis
   contacto, su empresa y hasta 5 negocios abiertos.
 - **No se derivan**: las visitas de gente de Formas (mails `formas.ar`, `formaspublicitarias.com`, `soutex.com.ar` o
   usuarios del Hub) ni las que no tienen mail ni comercial. En la tabla de visitas se ven como «Interna».
+
+### Sin comercial y seguimiento (`documentosSeguimiento.ts`)
+
+- **Equipo por tamaño**: la cantidad de empleados de la empresa; si no, el rango (se usa el piso). 500 o más → Corporate;
+  menos, mail personal o sin dato → Shop. El **jefe** es quien tiene la Gerencia de ese equipo (Configuración → Usuarios);
+  si nadie, el administrador principal (`ADMIN_EMAIL`).
+- El jefe recibe «Para asignar (Corporate/Shop): …» con el motivo y la ficha, y una tarea «Asignar». Asigna poniéndole
+  propietario al contacto o a la empresa (si no está en el Hub, convirtiéndolo desde Visitantes). En la próxima corrida
+  (cada 10 minutos) su tarea queda hecha y el comercial recibe «Contactar», con el plazo desde ahí. Si en 24 h hábiles no
+  lo asignó, un recordatorio, una vez.
+- **Si es cliente**: la empresa en «Activo ventas» o con pedidos → Cliente; en «Se te cayó ventas» → Ex cliente; el
+  contacto en un negocio abierto (o en «Activo cotización») → Oportunidad; otra etapa → Lead; sin registro → No está en Hub.
+- **48 h hábiles**: cuenta como contactado si se completa la tarea, si se registra una llamada, mail, reunión, WhatsApp o
+  nota en el contacto o su empresa, o si se crea o avanza un negocio. Si vence, se avisa una vez al jefe del equipo del
+  comercial («Sin contactar en 48 h»); si el comercial es el jefe, al administrador principal. A los 30 días se deja.
+- En la tabla de visitas: «Para asignar (Corporate)», «Contactado» o «Sin contactar».
+- Quedan afuera (por ahora): leer las respuestas a los mails, el resumen semanal y el tablero de puntaje de comerciales.
 
 Permisos: la tarea, el aviso y la nota son del comercial derivado y se ven con las reglas de siempre (tareas propias,
 «Qué ve», `alcance.ts`). Otro comercial no ve esas visitas ni sus avisos. Producción y Logística no reciben nada.
@@ -98,6 +119,7 @@ Permisos: la tarea, el aviso y la nota son del comercial derivado y se ven con l
 | `src/worker/documentos.ts` | `/api/documentos` (con sesión) y el visor público `/d/<token>` (`/info`, `/fondo`, `/visita`, `/senal`, `/pdf`). `cerrarVisitas` en el cron. |
 | `src/worker/documentosMcp.ts` | Fase 3: las herramientas para Claude (se suman en `mcp.ts`). |
 | `src/worker/documentosDerivar.ts` | Fase 2: comercial, tarea, avisos (`documento`, `documento_volvio`, `documento_fuerte`) y la nota en la ficha (migración 0112). |
+| `src/worker/documentosSeguimiento.ts` | Sin comercial (jefe por tamaño), si es cliente y el seguimiento de 48 h hábiles; avisos `documento_abierto`, `documento_asignar`, `documento_recordatorio`, `documento_vencido` (migración 0118). |
 | `web/visor/` | El visor: PDF.js sin React, compilado aparte a `dist/d/` (`vite.visor.config.ts`). |
 | `web/src/pages/Documentos.tsx` | La biblioteca en el Hub. |
 | R2 `formas-hub-documentos` | Los PDFs (binding `DOCUMENTOS`). El workflow de publicación lo crea si no existe (`scripts/ensure-r2.mjs`). |

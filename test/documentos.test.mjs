@@ -162,7 +162,7 @@ test('documentos: la visita va al comercial con tarea, aviso y evento en la fich
   assert.equal(tarea.type, 'task');
   assert.equal(tarea.owner_id, vend.id);
   assert.equal(tarea.priority, 'medium');
-  assert.match(tarea.subject, /^Seguimiento: Martín Paz .* abrió «Presentación/);
+  assert.match(tarea.subject, /^Contactar: Martín Paz .* abrió «Presentación/);
   assert.ok(new Date(tarea.due_at) > new Date(), 'vence más adelante');
   assert.ok(![0, 6].includes(new Date(new Date(tarea.due_at).getTime() - 3 * 3600_000).getUTCDay()), 'en día hábil');
   let avisos = await esperar(async () => { const a = await avisosDe(); return a.length ? a : null; });
@@ -453,5 +453,102 @@ test('documentos: visitantes sin contacto y convertirlos', async () => {
   await api('POST', `/documentos/visitas/${va}/terminar`);
   const notas = (await api('GET', `/records/contact/${conv.data.contacto.id}/timeline?types=note`)).data.activities;
   assert.ok(notas.some((a) => a.subject?.startsWith('Vio «')), 'el evento en la ficha');
+  await api('DELETE', `/documentos/${doc.id}`);
+});
+
+// Aperturas (pedido de Rodrigo del 02/12/2026, documentosSeguimiento.ts): aviso al creador, reparto sin comercial por tamaño
+// al jefe del equipo, estado del interesado y seguimiento de 48 h hábiles.
+test('documentos: reparto de aperturas y seguimiento', async () => {
+  asUser = null;
+  const CORPORATE = 58079782;
+  const yo = (await api('GET', '/me')).data;
+  // Una sola jefa de Corporate en esta base de prueba.
+  for (const u of (await api('GET', '/users')).data.filter((x) => x.gerencia_team === CORPORATE)) await api('PATCH', `/users/${u.id}`, { gerencia_team: null });
+  const jefa = (await api('POST', '/users', { email: `jefa.rep.${RUN}@formas.ar`, name: `Jefa ${RUN}`, profile: 'comercial', role: 'member', team_id: CORPORATE })).data;
+  assert.equal((await api('PATCH', `/users/${jefa.id}`, { gerencia_team: CORPORATE })).status, 200);
+  const vend = (await api('POST', '/users', { email: `vend.rep.${RUN}@formas.ar`, name: `Rita ${RUN}`, profile: 'comercial', role: 'member', team_id: CORPORATE })).data;
+  const sol = (await api('POST', '/users', { email: `sol.rep.${RUN}@formas.ar`, name: `Sol ${RUN}`, profile: 'comercial', role: 'member', team_id: CORPORATE })).data;
+  // El catálogo y los enlaces los crea Sol.
+  asUser = sol.email;
+  const doc = (await api('POST', '/documentos', form({ nombre: `Catálogo reparto ${RUN}`, categoria: 'catalogo', paginas: '4' }))).data;
+  asUser = null;
+  const avisos = async (u) => { asUser = u.email; const r = (await api('GET', '/notificaciones?limite=100')).data.items.filter((n) => n.document_id === doc.id); asUser = null; return r; };
+  const verVisita = async (id) => (await api('GET', `/documentos/${doc.id}`)).data.visitas.find((x) => x.id === id);
+  const abrir = async (email) => {
+    asUser = sol.email;
+    const l = (await api('POST', `/documentos/${doc.id}/enlaces`, { email })).data;
+    asUser = null;
+    const v = (await visor('POST', `${l.token}/visita`, {})).data.visita;
+    return esperar(async () => { const x = await verVisita(v); return x?.derivada ? x : null; });
+  };
+  const seguir = (v, horas = 0) => api('POST', `/documentos/visitas/${v.id}/seguimiento`, { horas }).then((r) => r.data);
+
+  // 1) Cliente con comercial: tarea «Contactar» y aviso con la ficha a Rita; Sol (que creó el enlace) recibe «Catálogo abierto».
+  const acme = (await api('POST', '/records/company', { props: { name: `Rep Acme ${RUN}`, domain: `repacme${RUN}.com`, lifecyclestage: 'customer', numberofemployees: 80 } })).data;
+  await api('PATCH', `/records/company/${acme.id}`, { props: { owner_id: null } });
+  const ana = (await api('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', firstname: 'Ana', lastname: `Rep Acme ${RUN}`, email: `ana@repacme${RUN}.com`, phone: '11 5555-1234', owner_id: vend.id } })).data;
+  await api('POST', '/associations', { from_id: ana.id, to_id: acme.id });
+  const v1 = await abrir(`ana@repacme${RUN}.com`);
+  assert.equal(v1.comercial, vend.name);
+  const t1 = (await api('GET', `/activities/${v1.tarea_id}`)).data;
+  assert.match(t1.subject, /^Contactar: Ana Rep Acme/);
+  assert.ok(Date.parse(t1.due_at) - Date.now() > 36 * 3600_000, '48 h hábiles');
+  const deRita = await esperar(async () => { const a = await avisos(vend); return a.length ? a : null; });
+  assert.equal(deRita[0].kind, 'documento');
+  assert.match(deRita[0].texto, new RegExp(`Rep Acme ${RUN} \\(80 empleados\\) · ana@repacme${RUN}\\.com · 1155551234 · Cliente · sin contactos registrados`));
+  const deSol = await esperar(async () => { const a = await avisos(sol); return a.length ? a : null; });
+  assert.deepEqual(deSol.map((a) => [a.kind, a.texto]), [['documento_abierto', `Catálogo abierto: ana@repacme${RUN}.com · Catálogo reparto ${RUN}`]]);
+  // Contactado: una llamada registrada en el contacto.
+  assert.equal((await seguir(v1)).contactados, 0);
+  await api('POST', '/activities', { type: 'call', subject: 'Llamada', owner_id: vend.id, links: [ana.id] });
+  assert.equal((await seguir(v1)).contactados, 1);
+
+  // 2) Sin comercial propio ni de la empresa: el de otro contacto de la misma empresa.
+  const beto = (await api('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', firstname: 'Beto', lastname: `Rep Acme ${RUN}`, email: `beto@repacme${RUN}.com` } })).data;
+  await api('POST', '/associations', { from_id: beto.id, to_id: acme.id });
+  await api('PATCH', `/records/contact/${beto.id}`, { props: { owner_id: null } });
+  const v2 = await abrir(`beto@repacme${RUN}.com`);
+  assert.equal(v2.comercial, vend.name);
+
+  // 3) Sin comercial, empresa de 1.200 empleados: a la jefa de Corporate, con el motivo, para asignar.
+  const big = (await api('POST', '/records/company', { props: { name: `Big ${RUN}`, domain: `big${RUN}.com`, numberofemployees: 1200 } })).data;
+  await api('PATCH', `/records/company/${big.id}`, { props: { owner_id: null } });
+  const caro = (await api('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', firstname: 'Caro', lastname: `Big ${RUN}`, email: `caro@big${RUN}.com` } })).data;
+  await api('POST', '/associations', { from_id: caro.id, to_id: big.id });
+  await api('PATCH', `/records/contact/${caro.id}`, { props: { owner_id: null } });
+  const v3 = await abrir(`caro@big${RUN}.com`);
+  assert.equal(v3.comercial, null);
+  const deJefa = await esperar(async () => { const a = await avisos(jefa); return a.length ? a : null; });
+  assert.equal(deJefa[0].kind, 'documento_asignar');
+  assert.match(deJefa[0].texto, /^Para asignar \(Corporate\): Caro Big .* Motivo: 1\.200 empleados: 500 o más → Corporate\./);
+  const asignar = (await api('GET', `/activities/${deJefa[0].activity_id}`)).data;
+  assert.deepEqual([asignar.owner_id, asignar.subject.startsWith('Asignar (Corporate): Caro Big')], [jefa.id, true]);
+  assert.match(asignar.body, /· Lead · sin contactos registrados/);
+  // Sin asignar en 24 h hábiles: un recordatorio, una sola vez.
+  assert.equal((await seguir(v3, 24 * 5)).recordatorios, 1);
+  assert.equal((await seguir(v3, 24 * 6)).recordatorios, 0);
+  // La jefa se lo asigna a Rita: Rita recibe «Contactar» y la tarea de la jefa queda hecha.
+  assert.equal((await api('PATCH', `/records/contact/${caro.id}`, { props: { owner_id: vend.id } })).status, 200);
+  assert.equal((await seguir(v3)).asignados, 1);
+  const v3b = await verVisita(v3.id);
+  assert.equal(v3b.comercial, vend.name);
+  assert.match((await api('GET', `/activities/${v3b.tarea_id}`)).data.subject, /^Contactar: Caro Big/);
+  assert.equal((await api('GET', `/activities/${asignar.id}`)).data.status, 'COMPLETED');
+  // Sin contacto en 48 h hábiles: aviso a la jefa del equipo de Rita, una vez.
+  assert.equal((await seguir(v3, 24 * 7)).vencidos, 1);
+  assert.equal((await seguir(v3, 24 * 8)).vencidos, 0);
+  const vencido = await esperar(async () => (await avisos(jefa)).find((a) => a.kind === 'documento_vencido'));
+  assert.match(vencido.texto, new RegExp(`Sin contacto en 48 h hábiles: Caro Big .* ${vend.name} no lo contactó`));
+
+  // 4) Mail personal, sin registro: Shop → al administrador principal, que lo tiene que pasar a contacto para asignarlo.
+  const v4 = await abrir(`dani.${RUN}@gmail.com`);
+  assert.equal(v4.comercial, null);
+  const deAdmin = await esperar(async () => (await avisos(yo)).find((a) => a.kind === 'documento_asignar'));
+  assert.match(deAdmin.texto, /^Para asignar \(Shop\): dani\..* Motivo: mail personal → Shop\./);
+
+  // Permisos: otra comercial no ve estos avisos.
+  const otra = (await api('POST', '/users', { email: `otra.rep.${RUN}@formas.ar`, name: `Otra R ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  assert.equal((await avisos(otra)).length, 0);
+  await api('PATCH', `/users/${jefa.id}`, { gerencia_team: null });
   await api('DELETE', `/documentos/${doc.id}`);
 });

@@ -4,10 +4,13 @@ import { associate, primaryCompanyId } from './associations';
 import { upsertContact } from './upsert';
 import { emailDomain } from './records';
 import { systemCtx } from './clickup';
+import { comercialDeLaEmpresa, equipoPorTamano, ficha, interesado, jefeDe, sumarHabiles } from './documentosSeguimiento';
 
 // Documentos, fase 2 (pedido de Rodrigo del 01/12/2026; docs/DOCUMENTOS.md): cada visita identificada termina en un comercial.
-// - Al abrir: se busca el comercial (dueño del contacto, si no el de su empresa, si no quien mandó el enlace).
-//   Primera vez → tarea «Seguimiento: … abrió «…»» para el próximo día hábil y aviso (campanita y mail de avisos).
+// - Al abrir: se busca el comercial (dueño del contacto, si no el de su empresa, si no el de otro contacto de la empresa).
+//   Primera vez → tarea «Contactar: … abrió «…»» a 48 h hábiles y aviso (campanita y mail de avisos) con la ficha del
+//   interesado. Sin comercial → tarea «Asignar» y aviso al jefe del equipo según el tamaño (documentosSeguimiento.ts).
+//   Quien creó el enlace recibe siempre «Catálogo abierto: <mail> · <catálogo>» (si no es a quien le toca).
 //   Vuelve a abrir → aviso «volvió a abrir», sin tarea nueva si la anterior sigue abierta.
 // - Señal fuerte (más de 3 minutos, más del 50 % leído o la 3ª visita) → aviso y la tarea pasa a prioridad alta. Una vez por visita.
 // - Al cerrarse la visita (30 min sin señales): el evento «Vio «…»» en la ficha del contacto, su empresa y sus negocios abiertos.
@@ -30,27 +33,14 @@ export const duracion = (ms: number) => {
   return m < 60 ? `${m} min${s % 60 ? ` ${s % 60} s` : ''}` : `${Math.floor(m / 60)} h ${m % 60} min`;
 };
 
-// Próximo día hábil (sin sábados, domingos ni feriados del cronograma), a las 12 de Buenos Aires.
-async function proximoHabil(db: D1Database, desde = new Date()) {
-  const { results } = await db.prepare('SELECT fecha FROM feriados WHERE fecha >= ?').bind(desde.toISOString().slice(0, 10)).all<{ fecha: string }>();
-  const feriados = new Set(results.map((r) => r.fecha));
-  const d = new Date(desde.getTime() - 3 * 3600_000);   // fecha en Buenos Aires
-  for (let i = 0; i < 15; i++) {
-    d.setUTCDate(d.getUTCDate() + 1);
-    const f = d.toISOString().slice(0, 10);
-    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6 && !feriados.has(f)) return `${f}T15:00:00.000Z`;
-  }
-  return new Date(desde.getTime() + 86_400_000).toISOString();
-}
-
 interface Visita {
   id: string; link_id: number; document_id: number; email: string | null; contact_id: number | null; company_id: number | null; comercial_id: number | null;
-  derivada: string | null; tarea_id: number | null; fuerte: number; inicio: string; tiempo_ms: number; pct_leido: number; pagina_max: number | null;
+  derivada: string | null; tarea_id: number | null; fuerte: number; jefe_id: number | null; categoria: string | null; inicio: string; tiempo_ms: number; pct_leido: number; pagina_max: number | null;
   ultima_pagina: number | null; descargo: number; created_by: number | null; doc_nombre: string; paginas: number | null;
   contacto: string | null; empresa: string | null;
   reenviado: number; link_contact_id: number | null; link_email: string | null; link_contacto: string | null;
 }
-const VISITA = `SELECT s.*, l.created_by, d.nombre AS doc_nombre, d.paginas, c.name AS contacto, e.name AS empresa,
+const VISITA = `SELECT s.*, l.created_by, d.nombre AS doc_nombre, d.categoria, d.paginas, c.name AS contacto, e.name AS empresa,
     l.contact_id AS link_contact_id, l.email AS link_email, lc.name AS link_contacto
   FROM document_sessions s JOIN document_links l ON l.id = s.link_id JOIN documents d ON d.id = s.document_id
   LEFT JOIN records c ON c.id = s.contact_id LEFT JOIN records e ON e.id = s.company_id LEFT JOIN records lc ON lc.id = l.contact_id WHERE s.id = ?`;
@@ -59,10 +49,12 @@ const quienEs = (v: Pick<Visita, 'contacto' | 'email' | 'empresa'>) => `${v.cont
 // Un enlace personal que abrió otra persona: quién se lo reenvió (el destinatario del enlace).
 const reenvioDe = (v: Visita) => (v.reenviado ? v.link_contacto?.trim() || v.link_email || 'el destinatario' : null);
 
+// Al comercial o, si todavía no tiene, al jefe que lo tiene que asignar.
 async function avisar(db: D1Database, v: Visita, kind: string, detalle: string) {
-  if (!v.comercial_id) return;
+  const a = v.comercial_id ?? v.jefe_id;
+  if (!a) return;
   await db.prepare('INSERT INTO avisos (user_id, kind, record_id, activity_id, document_id, detalle) VALUES (?, ?, ?, ?, ?, ?)')
-    .bind(v.comercial_id, kind, v.contact_id ?? v.company_id, v.tarea_id, v.document_id, detalle.slice(0, 500)).run();
+    .bind(a, kind, v.contact_id ?? v.company_id, v.tarea_id, v.document_id, detalle.slice(0, 500)).run();
 }
 
 // Al empezar una visita (documentos.ts, POST /d/<token>/visita).
@@ -77,25 +69,38 @@ export async function derivarVisita(env: Env, visitaId: string) {
     || !!(await db.prepare('SELECT 1 FROM users WHERE email = ? COLLATE NOCASE AND deleted_at IS NULL').bind(email).first());
   if (interno) { await marcar('interna', ', nota_id = -1'); return; }
 
-  // Contacto → empresa → comercial.
+  // Contacto → empresa → comercial (pedido de Rodrigo del 02/12/2026): el del contacto, el de su empresa (o la del dominio del
+  // mail), el del destinatario original si se lo reenviaron y, si no, el de otro contacto de la misma empresa.
   let companyId = v.contact_id ? await primaryCompanyId(db, v.contact_id) : null;
+  const info = await interesado(db, email, v.contact_id, companyId);
+  companyId = companyId ?? info.companyId;
   // Reenviado: si quien lo abrió no tiene comercial, va al del destinatario original (y su empresa).
   const linkCompany = v.reenviado && v.link_contact_id ? await primaryCompanyId(db, v.link_contact_id) : null;
   const duenos = await db.prepare('SELECT id, owner_id FROM records WHERE id IN (?, ?, ?, ?)')
     .bind(v.contact_id ?? 0, companyId ?? 0, v.reenviado ? v.link_contact_id ?? 0 : 0, linkCompany ?? 0).all<{ id: number; owner_id: number | null }>();
   const dueno = (id: number | null) => (id == null ? null : duenos.results.find((r) => r.id === id)?.owner_id ?? null);
-  const candidatos = [dueno(v.contact_id), dueno(companyId), v.reenviado ? dueno(v.link_contact_id) : null, dueno(linkCompany), v.created_by]
-    .filter((x): x is number => x != null);
   let comercial: number | null = null;
-  for (const u of candidatos) {
-    if (await db.prepare('SELECT 1 FROM users WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(u).first()) { comercial = u; break; }
+  for (const u of [dueno(v.contact_id), dueno(companyId), v.reenviado ? dueno(v.link_contact_id) : null, dueno(linkCompany)]) {
+    if (u != null && await db.prepare('SELECT 1 FROM users WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(u).first()) { comercial = u; break; }
   }
-  if (!comercial) { await marcar('sin_comercial', ', company_id = ' + (companyId ?? 'NULL') + ', nota_id = -1'); return; }
+  if (!comercial && companyId) comercial = await comercialDeLaEmpresa(db, companyId, v.contact_id);
+  // Sin comercial: al jefe del equipo según el tamaño de la empresa, para que lo asigne.
+  const eq = comercial ? null : equipoPorTamano(info);
+  const jefe = eq ? await jefeDe(env, eq.team) : null;
+  const avisarCreador = async (a: number | null) => {
+    if (!v!.created_by || v!.created_by === a) return;
+    if (!(await db.prepare('SELECT 1 FROM users WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(v!.created_by).first())) return;
+    // Sin registro: lleva al documento (quien creó el enlace ve sus visitas), aunque el contacto sea de otro comercial.
+    await db.prepare('INSERT INTO avisos (user_id, kind, document_id, detalle) VALUES (?, ?, ?, ?)')
+      .bind(v!.created_by, 'documento_abierto', v!.document_id,
+        `${v!.categoria === 'catalogo' ? 'Catálogo' : 'Documento'} abierto: ${email} · ${v!.doc_nombre}`.slice(0, 500)).run();
+  };
+  if (!comercial && !jefe) { await marcar('sin_comercial', ', company_id = ' + (companyId ?? 'NULL') + ', nota_id = -1'); await avisarCreador(null); return; }
 
   // Reenviado a alguien que no está en el CRM (decisión de Rodrigo del 02/12/2026): se crea el contacto a nombre del
   // comercial y, si el mail es del mismo dominio que el destinatario original, en su empresa. Así la tarea, el aviso y la
   // nota quedan en su ficha.
-  if (v.reenviado && !v.contact_id) {
+  if (comercial && v.reenviado && !v.contact_id) {
     const ctx = await ctxDocumentos(env);
     const local = email.split('@')[0].replace(/[._-]+/g, ' ').trim();
     const { row } = await upsertContact(db, ctx, {
@@ -116,32 +121,46 @@ export async function derivarVisita(env: Env, visitaId: string) {
       WHERE ${mismo('s.')} AND a.status != 'COMPLETED' AND a.archived = 0 ORDER BY s.inicio DESC LIMIT 1`)
     .bind(v.document_id, v.id, email, v.contact_id ?? -1).first<{ tarea_id: number }>();
   const fuerte = n >= FUERTE_VISITAS;
-  await db.prepare('UPDATE document_sessions SET company_id = ?, comercial_id = ?, derivada = ? WHERE id = ?').bind(companyId, comercial, n === 1 ? 'primera' : 'volvio', v.id).run();
+  await db.prepare('UPDATE document_sessions SET company_id = ?, comercial_id = ?, jefe_id = ?, derivada = ? WHERE id = ?')
+    .bind(companyId, comercial, jefe, n === 1 ? 'primera' : 'volvio', v.id).run();
   v = (await db.prepare(VISITA).bind(visitaId).first<Visita>())!;
   const quien = quienEs(v);
   const vez = n === 1 ? '' : ` (${n}ª vez)`;
   const de = reenvioDe(v);
   const reenvio = de ? ` (se lo reenvió ${de})` : '';
+  const fichaTxt = ficha(info);
 
   let tarea = abierta?.tarea_id ?? null;
   if (tarea) {
     if (fuerte) await db.prepare("UPDATE activities SET priority = 'high', updated_at = ? WHERE id = ? AND status != 'COMPLETED'").bind(new Date().toISOString(), tarea).run();
   } else {
     const ctx = await ctxDocumentos(env);
+    const ahora = new Date();
     const url = `${(env.APP_URL ?? '').replace(/\/$/, '')}/documentos?doc=${v.document_id}`;
-    const t = await createActivity(db, ctx, {
-      type: 'task', subject: `Seguimiento: ${quien} abrió «${v.doc_nombre}»${reenvio}`.slice(0, 200),
-      body: `${quien} abrió «${v.doc_nombre}»${reenvio}${vez}. El detalle de la visita (hasta qué página llegó y cuánto tiempo estuvo en cada una) está en Documentos: ${url}`,
-      owner_id: comercial, due_at: await proximoHabil(db), priority: fuerte ? 'high' : 'medium',
+    // Con comercial: «Contactar», 48 h hábiles. Sin comercial: «Asignar» para el jefe, 24 h hábiles.
+    const vence = await sumarHabiles(db, ahora, comercial ? 2 : 1);
+    const t = await createActivity(db, ctx, comercial ? {
+      type: 'task', subject: `Contactar: ${quien} abrió «${v.doc_nombre}»${reenvio}`.slice(0, 200),
+      body: `${quien} abrió «${v.doc_nombre}»${reenvio}${vez}. ${fichaTxt}.\n\nTenés 48 h hábiles para contactarlo; registralo en el Hub. El detalle de la visita (hasta qué página llegó y cuánto tiempo estuvo en cada una) está en Documentos: ${url}`,
+      owner_id: comercial, due_at: vence, priority: fuerte ? 'high' : 'medium',
+      links: [v.contact_id ?? companyId].filter((x): x is number => x != null),
+    } : {
+      type: 'task', subject: `Asignar (${eq!.equipo}): ${quien} abrió «${v.doc_nombre}»`.slice(0, 200),
+      body: `${quien} abrió «${v.doc_nombre}»${reenvio} y no tiene comercial. Es de ${eq!.equipo} porque ${eq!.motivo}. ${fichaTxt}.\n\nAsignalo poniéndole propietario al contacto o a la empresa${v.contact_id || companyId ? '' : ' (no está en el Hub: convertilo desde Documentos → Visitantes)'}; el comercial recibe la tarea de contactarlo. Detalle de la visita: ${url}`,
+      owner_id: jefe, due_at: vence, priority: 'medium',
       links: [v.contact_id ?? companyId].filter((x): x is number => x != null),
     });
     tarea = t.id;
+    await db.prepare('UPDATE document_sessions SET seguimiento = ?, seg_desde = ?, vence_at = ?, equipo = ? WHERE id = ?')
+      .bind(comercial ? 'pendiente' : 'para_asignar', ahora.toISOString(), comercial ? vence : null, eq?.equipo ?? null, v.id).run();
   }
   await db.prepare('UPDATE document_sessions SET tarea_id = ?, fuerte = ? WHERE id = ?').bind(tarea, fuerte ? 1 : 0, v.id).run();
   v.tarea_id = tarea;
-  if (fuerte) await avisar(db, v, 'documento_fuerte', `${quien} abrió «${v.doc_nombre}» por ${n}ª vez${reenvio}: señal fuerte.`);
-  else if (de && n === 1) await avisar(db, v, 'documento_reenviado', `${de} se lo reenvió a ${quien}: abrió «${v.doc_nombre}».`);
-  else await avisar(db, v, n === 1 ? 'documento' : 'documento_volvio', n === 1 ? `${quien} abrió «${v.doc_nombre}».` : `${quien} volvió a abrir «${v.doc_nombre}»${vez}.`);
+  if (!comercial && n === 1) await avisar(db, v, 'documento_asignar', `Para asignar (${eq!.equipo}): ${quien} abrió «${v.doc_nombre}». Motivo: ${eq!.motivo}. ${fichaTxt}.`);
+  else if (fuerte) await avisar(db, v, 'documento_fuerte', `${quien} abrió «${v.doc_nombre}» por ${n}ª vez${reenvio}: señal fuerte.`);
+  else if (de && n === 1) await avisar(db, v, 'documento_reenviado', `${de} se lo reenvió a ${quien}: abrió «${v.doc_nombre}». ${fichaTxt}. Registralo en el Hub.`);
+  else await avisar(db, v, n === 1 ? 'documento' : 'documento_volvio', n === 1 ? `${quien} abrió «${v.doc_nombre}». ${fichaTxt}. Registralo en el Hub.` : `${quien} volvió a abrir «${v.doc_nombre}»${vez}.`);
+  await avisarCreador(comercial ?? jefe);
 }
 
 // Después de cada señal (documentos.ts): si la visita ya es una lectura larga, se avisa una vez y la tarea pasa a prioridad alta.

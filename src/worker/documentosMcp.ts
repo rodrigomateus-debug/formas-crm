@@ -143,13 +143,13 @@ export const DOCUMENTOS_TOOLS: Tool[] = [
   },
   {
     name: 'vistas_sin_comercial',
-    description: 'Visitas a documentos que no se pudieron derivar a ningún comercial (sin mail, o el contacto, su empresa y quien mandó el enlace no tienen un '
-      + 'comercial activo): nadie recibió tarea ni aviso. Para repartirlas a mano.',
+    description: 'Visitas a documentos sin comercial: sin mail, o el contacto, su empresa y los otros contactos de la empresa no tienen un comercial '
+      + 'activo. Las que tienen mail le llegan al jefe del equipo (Corporate o Shop, por el tamaño de la empresa) para que las asigne. Para repartirlas.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { dias: { type: 'integer', description: 'Hasta cuántos días atrás (14 por defecto).' } } },
     run: async (a, ctx, env, base) => {
       soloComercial(ctx);
-      return visitas(env, ctx, base, "s.derivada = 'sin_comercial' AND s.inicio >= ?", [desde(a.dias ?? 14)], 100);
+      return visitas(env, ctx, base, "(s.derivada = 'sin_comercial' OR (s.derivada IN ('primera', 'volvio') AND s.comercial_id IS NULL)) AND s.inicio >= ?", [desde(a.dias ?? 14)], 100);
     },
   },
 ];

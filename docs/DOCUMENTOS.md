@@ -55,6 +55,19 @@ mail). Si se lo reenviaron:
 
 El enlace general (sin destinatario) siempre pide el mail; ahí no hay reenvío que detectar.
 
+## Visitantes
+
+Quien abre un documento con un mail que no está en el CRM (casi siempre por el enlace general, que pide el mail) **no**
+se carga como contacto solo (decisión de Rodrigo del 02/12/2026). Queda en **Documentos → Visitantes**: mail, empresa (si
+el dominio es de una empresa del CRM), qué abrió, visitas, % leído, tiempo y de quién era el enlace. **Convertir en
+contacto** lo crea a nombre de quien lo convierte, en la empresa del dominio si existe (con el perfil Ventas, solo si la
+empresa es suya), y le pasa sus visitas: el cron deja el evento «Vio …» en la ficha. En la ficha de una empresa, la tarjeta
+**Vieron documentos** muestra los visitantes de su dominio con el mismo botón.
+
+Permisos: cada uno ve los visitantes de sus enlaces y de quienes ve («Qué ve»); los administradores, todos. «Solo mira»
+los ve pero no convierte. Producción y Logística no tienen Documentos. Las visitas de gente de Formas no aparecen.
+(Los reenvíos de un enlace personal sí crean el contacto solos: ver arriba.)
+
 ## Cada visita va a un comercial (fase 2, `documentosDerivar.ts`)
 
 - **Quién**: el dueño del contacto que abrió; si no tiene, el de su empresa; si no, quien creó el enlace (si sigue activo).

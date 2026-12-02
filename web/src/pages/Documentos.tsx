@@ -15,7 +15,7 @@ interface Doc { id: number; nombre: string; categoria: string; archivo: string; 
 interface Enlace { id: number; token: string; email: string | null; nombre: string | null; contacto: string | null; contact_id: number | null; creado_por: string | null; created_by: number | null;
   pide_email: number; permite_descarga: number; vence_el: string | null; revocado_at: string | null; created_at: string; visitas: number; ultima_visita: string | null }
 interface Visita { id: string; link_id: number; email: string | null; contacto: string | null; contact_id: number | null; inicio: string; ultima_senal: string; ultima_pagina: number | null;
-  pagina_max: number | null; paginas_vistas: number; pct_leido: number; tiempo_ms: number; descargo: number; cerrada: number; enlace: string | null; comercial: string | null; derivada?: string | null; fuerte?: number; tarea_id?: number | null;
+  pagina_max: number | null; paginas_vistas: number; pct_leido: number; tiempo_ms: number; descargo: number; cerrada: number; enlace: string | null; comercial: string | null; derivada?: string | null; fuerte?: number; tarea_id?: number | null; reenviado?: number;
   paginas: Record<string, number> }
 interface Pagina { pagina: number; ms: number; visitas: number; pct: number }
 interface Detalle { documento: Doc; enlaces: Enlace[]; visitas: Visita[]; mapa?: Pagina[] }
@@ -261,6 +261,7 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
                   <tr onClick={() => setAbierta(abierta === v.id ? null : v.id)} style={{ cursor: 'pointer' }}>
                     <td>{v.contact_id ? <a href={`/contacts/${v.contact_id}`} onClick={(e) => e.stopPropagation()}>{v.contacto ?? v.email}</a> : (v.email ?? 'Sin mail')}
                       {v.descargo ? <span className="tag" style={{ marginLeft: 6 }}>Descargó</span> : null}
+                      {v.reenviado ? <span className="tag" style={{ marginLeft: 6 }} title="El enlace era para otra persona y se lo reenviaron">Reenviado</span> : null}
                       {v.fuerte ? <span className="tag" style={{ marginLeft: 6 }} title="Más de 3 minutos, más de la mitad leída o 3+ visitas">🔥 Interés</span> : null}
                       {v.derivada === 'interna' ? <span className="tag" style={{ marginLeft: 6 }} title="Alguien de Formas: no genera tarea ni aviso">Interna</span> : null}</td>
                     <td title={fmtDate(v.inicio, true)}>{fmtRelative(v.inicio)}{!v.cerrada ? <span className="tag ok" style={{ marginLeft: 6 }}>Leyendo</span> : null}</td>

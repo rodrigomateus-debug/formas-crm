@@ -152,7 +152,7 @@ documentosApi.get('/:id', async (c) => {
     FROM document_links l LEFT JOIN users u ON u.id = l.created_by LEFT JOIN records r ON r.id = l.contact_id
     WHERE l.document_id = ? AND ${f} ORDER BY l.created_at DESC`).bind(d.id).all<Enlace>();
   const { results: visitas } = await db.prepare(`SELECT s.id, s.link_id, s.email, s.contact_id, r.name AS contacto, s.inicio, s.ultima_senal, s.ultima_pagina,
-      s.pagina_max, s.paginas_vistas, s.pct_leido, s.tiempo_ms, s.descargo, s.cerrada, s.derivada, s.fuerte, s.tarea_id, l.nombre AS enlace, u.name AS comercial
+      s.pagina_max, s.paginas_vistas, s.pct_leido, s.tiempo_ms, s.descargo, s.cerrada, s.derivada, s.fuerte, s.tarea_id, s.reenviado, l.nombre AS enlace, u.name AS comercial
     FROM document_sessions s JOIN document_links l ON l.id = s.link_id LEFT JOIN records r ON r.id = s.contact_id LEFT JOIN users u ON u.id = COALESCE(s.comercial_id, l.created_by)
     WHERE s.document_id = ? AND ${f} ORDER BY s.inicio DESC LIMIT 300`).bind(d.id).all<{ id: string }>();
   const porPagina: Record<string, Record<number, number>> = {};
@@ -283,11 +283,19 @@ visor.get('/:token', async (c) => {
 visor.get('/:token/info', async (c) => {
   const l = await enlaceVivo(c.env.DB, c.req.param('token'));
   const u = l.created_by ? await c.env.DB.prepare('SELECT name, email FROM users WHERE id = ?').bind(l.created_by).first<{ name: string; email: string }>() : null;
+  // Enlace personal: el visor pregunta «¿Sos vos?» mostrando el mail tapado (d•••@empresa.com), por si se lo reenviaron a otra persona.
   return c.json({ nombre: l.doc_nombre, paginas: l.doc_paginas, pide_email: !!l.pide_email, permite_descarga: !!l.permite_descarga,
+    para: !l.pide_email && l.email ? tapar(l.email) : null,
     comercial: u ? { nombre: u.name, email: u.email } : null }, 200, { 'cache-control': 'no-store' });
 });
 
-// Empieza una visita. Si el enlace pide el mail, tiene que venir.
+const tapar = (email: string) => {
+  const [u, d] = email.split('@');
+  return `${u.slice(0, 1)}•••@${d}`;
+};
+
+// Empieza una visita. Si el enlace pide el mail, tiene que venir. En un enlace personal, un mail distinto del destinatario
+// es alguien a quien se lo reenviaron: la visita va a su nombre (y a su contacto, si existe) y queda marcada como reenviada.
 visor.post('/:token/visita', async (c) => {
   const db = c.env.DB;
   const l = await enlaceVivo(db, c.req.param('token'));
@@ -295,11 +303,13 @@ visor.post('/:token/visita', async (c) => {
   const escrito = emailValido(body.email);
   if (l.pide_email && !escrito) throw new HttpError(400, 'Escribí tu mail para ver el documento.');
   const email = escrito ?? l.email;
-  const contactId = (escrito && escrito !== l.email ? await contactoPorEmail(db, escrito) : l.contact_id) ?? null;
+  const otro = !!escrito && escrito !== l.email;
+  const contactId = (otro ? await contactoPorEmail(db, escrito) : l.contact_id) ?? null;
+  const reenviado = otro && !l.pide_email && !!l.email ? 1 : 0;
   const id = azar(24);
   const ahora = now();
-  await db.prepare(`INSERT INTO document_sessions (id, link_id, document_id, email, contact_id, ip, user_agent, inicio, ultima_senal)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, l.id, l.document_id, email, contactId, c.req.header('cf-connecting-ip') ?? null,
+  await db.prepare(`INSERT INTO document_sessions (id, link_id, document_id, email, contact_id, reenviado, ip, user_agent, inicio, ultima_senal)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(id, l.id, l.document_id, email, contactId, reenviado, c.req.header('cf-connecting-ip') ?? null,
     (c.req.header('user-agent') ?? '').slice(0, 300) || null, ahora, ahora).run();
   // Fase 2: al comercial, con una tarea y un aviso (documentosDerivar.ts), sin demorar al visor.
   c.executionCtx.waitUntil(derivarVisita(c.env, id).catch((e) => console.error('derivarVisita', (e as Error).message)));

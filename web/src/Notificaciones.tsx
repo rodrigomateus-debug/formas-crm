@@ -72,8 +72,8 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     case 'entrega': return { titulo: <>Faltan entregas en {reg}</>, detalle: 'Según los remitos, todavía falta entregar algo.', icono: 'truck', destino: aReg };
     // Documentos (documentosDerivar.ts): un cliente abrió lo que le mandaste, volvió a abrirlo o lo está leyendo en serio.
     // Lleva a la tarea de seguimiento si hay; si no, al documento con sus visitas.
-    case 'documento': case 'documento_volvio': case 'documento_fuerte': return {
-      titulo: n.kind === 'documento_fuerte' ? <>🔥 {reg} está leyendo en serio</> : n.kind === 'documento_volvio' ? <>{reg} volvió a abrir un documento</> : <>{reg} abrió un documento</>,
+    case 'documento': case 'documento_volvio': case 'documento_fuerte': case 'documento_reenviado': return {
+      titulo: n.kind === 'documento_reenviado' ? <>Reenviaron un documento a {reg}</> : n.kind === 'documento_fuerte' ? <>🔥 {reg} está leyendo en serio</> : n.kind === 'documento_volvio' ? <>{reg} volvió a abrir un documento</> : <>{reg} abrió un documento</>,
       detalle: n.texto, icono: 'clip', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };
     default: return { titulo: <><b>{quien}</b> te asignó {reg}</>, detalle: null, icono: n.object_type ?? 'note', destino: aReg };
   }

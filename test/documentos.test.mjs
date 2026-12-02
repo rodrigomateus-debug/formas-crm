@@ -294,3 +294,69 @@ test('documentos: herramientas para Claude y mapa de calor', async () => {
   assert.equal((await mcpMira('crear_enlace_documento', { documento: doc.id, email })).isError, true);
   await api('DELETE', `/documentos/${doc.id}`);
 });
+
+// Reenviados (pedido de Rodrigo del 02/12/2026): un enlace personal que abre otra persona.
+test('documentos: enlace personal reenviado a otra persona', async () => {
+  asUser = null;
+  const doc = (await api('POST', '/documentos', form({ nombre: `Propuesta reenvío ${RUN}`, categoria: 'propuesta', paginas: '3' }))).data;
+  const vend = (await api('POST', '/users', { email: `vend.reenvio.${RUN}@formas.ar`, name: `Rena ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  const dominio = `acme${RUN}.com`;
+  const empresa = (await api('POST', '/records/company', { props: { name: `Acme ${RUN}`, domain: dominio, owner_id: vend.id } })).data;
+  const dani = (await api('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', firstname: 'Dani', lastname: `Destinataria ${RUN}`, email: `dani@${dominio}`, owner_id: vend.id } })).data;
+  await api('POST', '/associations', { from_id: dani.id, to_id: empresa.id, primary: true });
+  const l = (await api('POST', `/documentos/${doc.id}/enlaces`, { email: `dani@${dominio}` })).data;
+
+  // El visor sabe para quién era (tapado) para preguntar «¿Sos vos?».
+  const info = (await visor('GET', `${l.token}/info`)).data;
+  assert.equal(info.para, `d•••@${dominio}`);
+  assert.equal(info.pide_email, false);
+
+  const verVisita = async (id) => esperar(async () => {
+    const x = (await api('GET', `/documentos/${doc.id}`)).data.visitas.find((y) => y.id === id);
+    return x?.derivada ? x : null;
+  });
+  // «Soy yo»: a nombre de la destinataria, sin marca.
+  const v1 = (await visor('POST', `${l.token}/visita`, {})).data.visita;
+  const d1 = await verVisita(v1);
+  assert.deepEqual([d1.contact_id, d1.reenviado], [dani.id, 0]);
+
+  // «Me lo reenviaron» con un mail de la misma empresa: contacto nuevo de Rena, en Acme; tarea y aviso de reenvío.
+  const juan = `juan.perez@${dominio}`;
+  const v2 = (await visor('POST', `${l.token}/visita`, { email: juan })).data.visita;
+  const d2 = await esperar(async () => { const x = await verVisita(v2); return x?.tarea_id ? x : null; });
+  assert.equal(d2.reenviado, 1);
+  assert.equal(d2.email, juan);
+  assert.notEqual(d2.contact_id, dani.id);
+  const nuevo = (await api('GET', `/records/contact/${d2.contact_id}`)).data;
+  assert.equal(nuevo.record.props.owner_id, vend.id);
+  assert.equal(nuevo.record.props.email, juan);
+  assert.ok(nuevo.associations.company.some((c) => c.id === empresa.id), 'en la misma empresa');
+  const tarea = (await api('GET', `/activities/${d2.tarea_id}`)).data;
+  assert.equal(tarea.owner_id, vend.id);
+  assert.match(tarea.subject, /se lo reenvió Dani Destinataria/);
+  asUser = vend.email;
+  const avisos = await esperar(async () => {
+    const a = (await api('GET', '/notificaciones?limite=100')).data.items.filter((n) => n.document_id === doc.id && n.kind === 'documento_reenviado');
+    return a.length ? a : null;
+  });
+  asUser = null;
+  assert.match(avisos[0].texto, new RegExp(`Dani Destinataria ${RUN} se lo reenvió a Juan perez`));
+
+  // Reenviado a un mail personal: contacto nuevo sin empresa.
+  const v3 = (await visor('POST', `${l.token}/visita`, { email: `alguien.${RUN}@gmail.com` })).data.visita;
+  const d3 = await esperar(async () => { const x = await verVisita(v3); return x?.contact_id ? x : null; });
+  assert.equal(d3.reenviado, 1);
+  const suelto = (await api('GET', `/records/contact/${d3.contact_id}`)).data;
+  assert.equal((suelto.associations.company ?? []).length, 0);
+  assert.equal(suelto.record.props.owner_id, vend.id);
+
+  // Si el mail ya es de un contacto, se usa ese (no se duplica).
+  const v4 = (await visor('POST', `${l.token}/visita`, { email: juan })).data.visita;
+  const d4 = await verVisita(v4);
+  assert.equal(d4.contact_id, d2.contact_id);
+
+  // El enlace general no marca reenviados.
+  const lg = (await api('POST', `/documentos/${doc.id}/enlaces`, {})).data;
+  assert.equal((await visor('GET', `${lg.token}/info`)).data.para, null);
+  await api('DELETE', `/documentos/${doc.id}`);
+});

@@ -72,6 +72,12 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     case 'entrega': return { titulo: <>Faltan entregas en {reg}</>, detalle: 'Según los remitos, todavía falta entregar algo.', icono: 'truck', destino: aReg };
     // Documentos (documentosDerivar.ts): un cliente abrió lo que le mandaste, volvió a abrirlo o lo está leyendo en serio.
     // Lleva a la tarea de seguimiento si hay; si no, al documento con sus visitas.
+    // Aperturas (documentosSeguimiento.ts): a quien creó el enlace; al jefe, para asignar, el recordatorio y los vencidos.
+    case 'documento_abierto': return { titulo: <>Abrieron tu documento{n.record_id ? <>: {n.name ? reg : <b>alguien que no está en el Hub</b>}</> : null}</>, detalle: n.texto, icono: 'clip', destino: `/documentos?doc=${n.document_id ?? ''}` };
+    case 'documento_asignar': case 'documento_recordatorio': return {
+      titulo: n.kind === 'documento_recordatorio' ? <>Sigue para asignar: {n.name ? reg : <b>alguien que no está en el Hub</b>}</> : <>Para asignar: {n.name ? reg : <b>alguien que no está en el Hub</b>}</>,
+      detalle: n.texto, icono: 'alert', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };
+    case 'documento_vencido': return { titulo: <>Sin contactar en 48 h: {n.name ? reg : <b>alguien que no está en el Hub</b>}</>, detalle: n.texto, icono: 'alert', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };
     case 'documento': case 'documento_volvio': case 'documento_fuerte': case 'documento_reenviado': return {
       titulo: n.kind === 'documento_reenviado' ? <>Reenviaron un documento a {reg}</> : n.kind === 'documento_fuerte' ? <>🔥 {reg} está leyendo en serio</> : n.kind === 'documento_volvio' ? <>{reg} volvió a abrir un documento</> : <>{reg} abrió un documento</>,
       detalle: n.texto, icono: 'clip', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };

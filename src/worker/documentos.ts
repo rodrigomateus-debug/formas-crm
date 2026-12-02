@@ -7,6 +7,7 @@ import { associate } from './associations';
 import { emailDomain, type RecordRow } from './records';
 import { findCompany, upsertContact } from './upsert';
 import { derivarVisita, notasDeVisitas, revisarFuerte } from './documentosDerivar';
+import { revisarSeguimientos } from './documentosSeguimiento';
 
 // Documentos con tracking (pedido de Rodrigo del 01/12/2026; fase 1 de docs/DOCUMENTOS.md). Reemplaza Documentos de HubSpot:
 // - Biblioteca: PDFs (catálogos, propuestas) guardados en R2 (binding DOCUMENTOS).
@@ -208,6 +209,12 @@ documentosApi.post('/visitas/:visita/terminar', async (c) => {
   await c.env.DB.prepare('UPDATE document_sessions SET ultima_senal = ? WHERE id = ?').bind(new Date(Date.now() - VISITA_MS - 60_000).toISOString(), c.req.param('visita')).run();
   return c.json(await cerrarVisitas(c.env));
 });
+// Solo en desarrollo: corre el seguimiento de una visita como si hubieran pasado `horas` horas (las pruebas).
+documentosApi.post('/visitas/:visita/seguimiento', async (c) => {
+  if (!c.env.DEV_USER_EMAIL) throw new HttpError(404, 'No existe.');
+  const horas = Number((await c.req.json<{ horas?: number }>().catch(() => ({}) as { horas?: number })).horas ?? 0);
+  return c.json(await revisarSeguimientos(c.env, new Date(Date.now() + horas * 3_600_000), c.req.param('visita')));
+});
 
 // Un documento con sus enlaces y sus visitas (con el tiempo por página).
 documentosApi.get('/:id', async (c) => {
@@ -220,8 +227,9 @@ documentosApi.get('/:id', async (c) => {
     FROM document_links l LEFT JOIN users u ON u.id = l.created_by LEFT JOIN records r ON r.id = l.contact_id
     WHERE l.document_id = ? AND ${f} ORDER BY l.created_at DESC`).bind(d.id).all<Enlace>();
   const { results: visitas } = await db.prepare(`SELECT s.id, s.link_id, s.email, s.contact_id, r.name AS contacto, s.inicio, s.ultima_senal, s.ultima_pagina,
-      s.pagina_max, s.paginas_vistas, s.pct_leido, s.tiempo_ms, s.descargo, s.cerrada, s.derivada, s.fuerte, s.tarea_id, s.reenviado, l.nombre AS enlace, u.name AS comercial
-    FROM document_sessions s JOIN document_links l ON l.id = s.link_id LEFT JOIN records r ON r.id = s.contact_id LEFT JOIN users u ON u.id = COALESCE(s.comercial_id, l.created_by)
+      s.pagina_max, s.paginas_vistas, s.pct_leido, s.tiempo_ms, s.descargo, s.cerrada, s.derivada, s.fuerte, s.tarea_id, s.reenviado, s.seguimiento, s.equipo, l.nombre AS enlace, u.name AS comercial
+    FROM document_sessions s JOIN document_links l ON l.id = s.link_id LEFT JOIN records r ON r.id = s.contact_id
+      LEFT JOIN users u ON u.id = CASE WHEN s.jefe_id IS NOT NULL AND s.comercial_id IS NULL THEN NULL ELSE COALESCE(s.comercial_id, l.created_by) END
     WHERE s.document_id = ? AND ${f} ORDER BY s.inicio DESC LIMIT 300`).bind(d.id).all<{ id: string }>();
   const porPagina: Record<string, Record<number, number>> = {};
   if (visitas.length) {
@@ -464,5 +472,6 @@ export async function cerrarVisitas(env: Env) {
   const limite = new Date(Date.now() - VISITA_MS).toISOString();
   const r = await env.DB.prepare('UPDATE document_sessions SET cerrada = 1 WHERE cerrada = 0 AND ultima_senal < ?').bind(limite).run();
   const notas = await notasDeVisitas(env);
-  return { cerradas: r.meta.changes ?? 0, notas };
+  const seguimiento = await revisarSeguimientos(env);
+  return { cerradas: r.meta.changes ?? 0, notas, seguimiento };
 }

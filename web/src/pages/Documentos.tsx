@@ -16,7 +16,7 @@ interface Doc { id: number; nombre: string; categoria: string; archivo: string; 
 interface Enlace { id: number; token: string; email: string | null; nombre: string | null; contacto: string | null; contact_id: number | null; creado_por: string | null; created_by: number | null;
   pide_email: number; permite_descarga: number; vence_el: string | null; revocado_at: string | null; created_at: string; visitas: number; ultima_visita: string | null }
 interface Visita { id: string; link_id: number; email: string | null; contacto: string | null; contact_id: number | null; inicio: string; ultima_senal: string; ultima_pagina: number | null;
-  pagina_max: number | null; paginas_vistas: number; pct_leido: number; tiempo_ms: number; descargo: number; cerrada: number; enlace: string | null; comercial: string | null; derivada?: string | null; fuerte?: number; tarea_id?: number | null; reenviado?: number;
+  pagina_max: number | null; paginas_vistas: number; pct_leido: number; tiempo_ms: number; descargo: number; cerrada: number; enlace: string | null; comercial: string | null; derivada?: string | null; fuerte?: number; tarea_id?: number | null; reenviado?: number; seguimiento?: string | null; equipo?: string | null;
   paginas: Record<string, number> }
 interface Pagina { pagina: number; ms: number; visitas: number; pct: number }
 interface Detalle { documento: Doc; enlaces: Enlace[]; visitas: Visita[]; mapa?: Pagina[] }
@@ -391,7 +391,10 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
                     <td className="num">{v.pagina_max ? `${v.pagina_max} de ${d.documento.paginas ?? '?'}` : '—'}</td>
                     <td className="num">{Math.round(v.pct_leido)}%</td>
                     <td className="num">{fmtDuracion(v.tiempo_ms)}</td>
-                    <td>{v.comercial ?? '—'}{enlaceDe(v.link_id)?.nombre ? ` · ${enlaceDe(v.link_id)!.nombre}` : ''}
+                    <td>{v.comercial ?? (v.seguimiento === 'para_asignar' ? '' : '—')}{enlaceDe(v.link_id)?.nombre ? ` · ${enlaceDe(v.link_id)!.nombre}` : ''}
+                      {v.seguimiento === 'para_asignar' ? <span className="tag" title="Sin comercial: el jefe del equipo lo tiene que asignar">Para asignar{v.equipo ? ` (${v.equipo})` : ''}</span>
+                        : v.seguimiento === 'contactado' ? <span className="tag ok" style={{ marginLeft: 6 }} title="Lo contactaron dentro del seguimiento">Contactado</span>
+                        : v.seguimiento === 'vencido' ? <span className="tag" style={{ marginLeft: 6 }} title="Pasaron 48 h hábiles sin contacto: se avisó al jefe">Sin contactar</span> : null}
                       {v.tarea_id ? <a href={`/tasks?tarea=${v.tarea_id}`} onClick={(e) => e.stopPropagation()} style={{ marginLeft: 6 }} title="Tarea de seguimiento">Tarea</a> : null}</td>
                   </tr>
                   {abierta === v.id && <tr><td colSpan={7} style={{ height: 'auto', padding: 12, whiteSpace: 'normal' }}>

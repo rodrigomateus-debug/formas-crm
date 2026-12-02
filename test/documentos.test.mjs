@@ -398,3 +398,60 @@ test('documentos: fondo borroso del pedido de mail (solo la miniatura)', async (
   await api('DELETE', `/documentos/${sin.id}`);
   await api('DELETE', `/documentos/${con.id}`);
 });
+
+// Visitantes (pedido de Rodrigo del 02/12/2026): mails del enlace general que no están en el CRM; se convierten a mano.
+test('documentos: visitantes sin contacto y convertirlos', async () => {
+  asUser = null;
+  const vend = (await api('POST', '/users', { email: `vend.visit.${RUN}@formas.ar`, name: `Vito ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  const dominio = `globex${RUN}.com`;
+  const globex = (await api('POST', '/records/company', { props: { name: `Globex ${RUN}`, domain: dominio, owner_id: vend.id } })).data;
+  asUser = vend.email;
+  const doc = (await api('POST', '/documentos', form({ nombre: `Catálogo visitantes ${RUN}`, categoria: 'catalogo', paginas: '4' }))).data;
+  const lg = (await api('POST', `/documentos/${doc.id}/enlaces`, {})).data;
+  asUser = null;
+  const ana = `ana.${RUN}@${dominio}`;
+  const pepe = `pepe.${RUN}@gmail.com`;
+  const va = (await visor('POST', `${lg.token}/visita`, { email: ana })).data.visita;
+  await senal(lg.token, { visita: va, actual: 2, paginas: { 1: 6000, 2: 9000 } });
+  await visor('POST', `${lg.token}/visita`, { email: pepe });
+  await visor('POST', `${lg.token}/visita`, { email: `interno.${RUN}@formas.ar` });
+  // Que termine la derivación (interna) antes de mirar.
+  await esperar(async () => (await api('GET', `/documentos/${doc.id}`)).data.visitas.every((x) => x.derivada));
+
+  asUser = vend.email;
+  const lista = (await api('GET', '/documentos/visitantes')).data.visitantes.filter((v) => v.email.includes(RUN));
+  assert.deepEqual(lista.map((v) => v.email).sort(), [ana, pepe].sort(), 'sin la visita interna');
+  const deAna = lista.find((v) => v.email === ana);
+  assert.deepEqual([deAna.empresa?.id, deAna.visitas, deAna.tiempo_ms, deAna.documentos[0].id], [globex.id, 1, 15000, doc.id]);
+  assert.equal(lista.find((v) => v.email === pepe).empresa, null);
+  assert.deepEqual((await api('GET', `/documentos/visitantes?company_id=${globex.id}`)).data.visitantes.map((v) => v.email), [ana]);
+
+  // Otra comercial no los ve ni los puede convertir; Producción no tiene Documentos; «Solo mira» no convierte.
+  asUser = null;
+  const otra = (await api('POST', '/users', { email: `otra.visit.${RUN}@formas.ar`, name: `Otra V ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  const prod = (await api('POST', '/users', { email: `prod.visit.${RUN}@formas.ar`, name: `Prod V ${RUN}`, profile: 'produccion', role: 'member' })).data;
+  const mira = (await api('POST', '/users', { email: `mira.visit.${RUN}@formas.ar`, name: `Mira V ${RUN}`, profile: 'comercial', role: 'viewer' })).data;
+  asUser = otra.email;
+  assert.ok(!(await api('GET', '/documentos/visitantes')).data.visitantes.some((v) => v.email === ana));
+  assert.equal((await api('POST', '/documentos/visitantes/convertir', { email: ana })).status, 404);
+  asUser = prod.email;
+  assert.equal((await api('GET', '/documentos/visitantes')).status, 403);
+  asUser = mira.email;
+  assert.equal((await api('POST', '/documentos/visitantes/convertir', { email: ana })).status, 403);
+
+  // Vito la convierte: contacto suyo, en Globex, con su visita; deja de ser visitante y queda el evento en la ficha.
+  asUser = vend.email;
+  const conv = await api('POST', '/documentos/visitantes/convertir', { email: ana.toUpperCase(), firstname: 'Ana', lastname: `Globex ${RUN}` });
+  assert.equal(conv.status, 200, JSON.stringify(conv.data));
+  assert.deepEqual([conv.data.empresa?.id, conv.data.visitas], [globex.id, 1]);
+  const cont = (await api('GET', `/records/contact/${conv.data.contacto.id}`)).data;
+  assert.equal(cont.record.props.owner_id, vend.id);
+  assert.ok(cont.associations.company.some((c) => c.id === globex.id));
+  assert.ok(!(await api('GET', '/documentos/visitantes')).data.visitantes.some((v) => v.email === ana));
+  assert.equal((await api('GET', `/documentos/${doc.id}`)).data.visitas.find((x) => x.id === va).contact_id, conv.data.contacto.id);
+  asUser = null;
+  await api('POST', `/documentos/visitas/${va}/terminar`);
+  const notas = (await api('GET', `/records/contact/${conv.data.contacto.id}/timeline?types=note`)).data.activities;
+  assert.ok(notas.some((a) => a.subject?.startsWith('Vio «')), 'el evento en la ficha');
+  await api('DELETE', `/documentos/${doc.id}`);
+});

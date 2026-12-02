@@ -16,7 +16,7 @@ const INACTIVO_MS = 3 * 60_000;
 const ENVIO_MS = 5_000;
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-interface Info { nombre: string; paginas: number | null; pide_email: boolean; permite_descarga: boolean; para: string | null; comercial: { nombre: string; email: string } | null }
+interface Info { nombre: string; paginas: number | null; pide_email: boolean; permite_descarga: boolean; para: string | null; fondo?: boolean; comercial: { nombre: string; email: string } | null }
 
 let visita = '';
 let total = 0;
@@ -215,6 +215,25 @@ async function mostrar() {
   medir(paginas);
 }
 
+// Mientras se pide el mail (o «¿Sos vos?»), atrás se ve la tapa grande y desenfocada, para que se note que el documento es
+// genuino. Es la miniatura de 40 px (/fondo), así que no se puede leer: el PDF recién se sirve después del mail.
+function fondo(mostrar: boolean) {
+  document.querySelector('.fondo-tapa')?.remove();
+  if (!mostrar) return;
+  const f = document.createElement('div');
+  f.className = 'fondo-tapa';
+  f.setAttribute('aria-hidden', 'true');
+  for (const clase of ['lavado', 'hoja-borrosa']) {
+    const img = new Image();
+    img.alt = '';
+    img.className = clase;
+    img.onload = () => f.classList.add('lista');
+    img.src = `${BASE}/fondo`;
+    f.appendChild(img);
+  }
+  document.body.insertBefore(f, document.body.firstChild);
+}
+
 async function arrancar() {
   if (!/^[A-Za-z0-9]{10,40}$/.test(TOKEN)) { mensaje('Este enlace no existe.'); return; }
   let info: Info;
@@ -230,8 +249,11 @@ async function arrancar() {
     c.appendChild(a);
   }
   puedeDescargar = info.permite_descarga;
+  const pregunta = !guardado() && (info.pide_email || (!!info.para && !esYo()));
+  fondo(pregunta && !!info.fondo);
   if (info.pide_email) mail = guardado() ?? await pedirMail(info);
   else if (info.para && !esYo()) mail = guardado() ?? ((await preguntarQuien(info)) === 'otro' ? await pedirMail(info) : null);
+  fondo(false);
   mensaje('Cargando…');
   try {
     await nuevaVisita();

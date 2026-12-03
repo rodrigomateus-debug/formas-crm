@@ -148,7 +148,7 @@ function Users() {
       <div className="table-wrap usuarios-tabla"><table className="grid">
         {/* Anchos fijos: los textos largos se cortan con «…» (y se leen enteros al pasar el mouse) en lugar de estirar la tabla. */}
         <colgroup><col style={{ width: 160 }} /><col style={{ width: 206 }} /><col style={{ width: 130 }} /><col style={{ width: 130 }} /><col style={{ width: 150 }} />
-          <col style={{ width: 126 }} /><col style={{ width: 78 }} /><col style={{ width: 60 }} /><col style={{ width: 62 }} /><col style={{ width: 66 }} /></colgroup>
+          <col style={{ width: 126 }} /><col style={{ width: 96 }} /><col style={{ width: 60 }} /><col style={{ width: 150 }} /><col style={{ width: 62 }} /><col style={{ width: 66 }} /></colgroup>
         <thead><tr><th className="nosort">Usuario</th><th className="nosort" title="Puede tener varios (por ejemplo, Comercial + Back office). El primero es el principal: con ese arranca el Hub. Admin va solo.">Perfiles</th><th className="nosort">Permisos</th>
           <th className="nosort" title="El primero es el principal: Negocios arranca en su pipeline.">Equipos</th>
           <th className="nosort" title="De quiénes ve los contactos, empresas, negocios y pedidos (perfil Comercial): lo suyo, lo de su equipo, todo o personas elegidas. Acá también va la Gerencia.">Qué ve</th>
@@ -190,7 +190,7 @@ function Users() {
                       : <span className="muted">Según sus equipos. Al marcar o desmarcar, quedan elegidos a mano.</span>} />}</td>
               <td className="centro"><input type="checkbox" checked={!!u.direccion} onChange={(e) => patch(u.id, { direccion: e.target.checked })} aria-label={`Dirección: ${u.name}`} /></td>
               <td className="centro"><input type="checkbox" checked={!!u.avisos_mail} onChange={(e) => patch(u.id, { avisos_mail: e.target.checked })} aria-label={`Avisos por mail para ${u.name}`} /></td>
-              <td><input key={u.whatsapp ?? ''} className="input sm" style={{ width: 140 }} type="tel" defaultValue={u.whatsapp ?? ''} placeholder="11 1234-5678"
+              <td><input key={u.whatsapp ?? ''} className="input sm" style={{ width: '100%' }} type="tel" defaultValue={u.whatsapp ?? ''} placeholder="11 1234-5678"
                 aria-label={`WhatsApp de ${u.name}`} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (u.whatsapp ?? '')) patch(u.id, { whatsapp: v || null }); }} /></td>
               <td className="centro"><input type="checkbox" checked={!!u.active} onChange={(e) => patch(u.id, { active: e.target.checked })} aria-label={`Activo: ${u.name}`} /></td>
               <td className="acciones"><span className="row" style={{ gap: 2, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>

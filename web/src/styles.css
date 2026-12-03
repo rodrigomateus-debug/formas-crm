@@ -3424,7 +3424,7 @@ body.movil .sb-mickey { bottom: calc(58px + env(safe-area-inset-bottom)); }   /*
 /* ---------- Configuración → Usuarios (pedido de Rodrigo del 20/11/2026: «quedó raro, desfasado») ----------
    La tabla se desplaza sola de costado, con el usuario fijo a la izquierda: antes desbordaba y se corría toda la página
    (título y pestañas incluidos). Cada celda va en una sola línea, así los controles de una fila quedan a la misma altura. */
-.usuarios-tabla table.grid { table-layout: fixed; min-width: 1168px; }
+.usuarios-tabla table.grid { table-layout: fixed; min-width: 1336px; }
 .usuarios-tabla table.grid td { height: 52px; padding: 0 6px; max-width: none; }
 .usuarios-tabla table.grid th { padding-left: 6px; padding-right: 6px; overflow: hidden; text-overflow: ellipsis; }
 .usuarios-tabla table.grid th:first-child, .usuarios-tabla table.grid td:first-child { position: sticky; left: 0; padding-left: 14px; box-shadow: 1px 0 0 var(--ui-line); }

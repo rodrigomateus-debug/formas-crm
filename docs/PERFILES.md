@@ -220,6 +220,15 @@ Eros Presa pasó de Admin a Marketing con permiso «Edita» (migración `0111_ma
 (`src/worker/alcance.ts`: `esMarketing`, `marketingPuedeCambiar`; las rutas cerradas en `api.ts`, `SIN_MARKETING`), así vale
 igual para la pantalla, la API y Claude (que tampoco crea ni cambia negocios o pedidos). Prueba: `test/marketing.test.mjs`.
 
+## Facturar pedidos (pedido de Rodrigo del 02/12/2026)
+
+El botón **Facturar** del pedido deja una solicitud que trabaja un agente; la factura se emite recién cuando alguien con
+**Aprueba facturas** la aprueba ([FACTURACION.md](FACTURACION.md#permisos)). Pedirla: administradores y back office (en
+los pedidos que edita como suyos). Ver el estado: quien ve el pedido (las vendedoras, el de los suyos; Producción,
+Logística y «Solo mira», solo lectura). Aprobar: solo con la marca «Aprueba facturas» (Configuración → Facturación, la dan
+los superadmins; el administrador principal aprueba siempre), desde la pantalla y nunca con un token o «Ver como».
+Marketing no ve pedidos. Se controla en `src/worker/facturacion.ts`. Prueba: `test/facturacion.test.mjs`.
+
 ## Barra lateral y pantalla de inicio (pedido de Rodrigo del 16/11/2026)
 
 La barra lateral va en grupos, cada uno con una línea sutil arriba (`App.tsx`):

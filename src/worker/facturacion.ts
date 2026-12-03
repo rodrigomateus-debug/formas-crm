@@ -1,0 +1,434 @@
+import type { Ctx, Env, User } from './env';
+import { HttpError, now } from './env';
+import { Meta } from './meta';
+import { getRow, updateRecord } from './records';
+import { assertVisible, esBackoffice, esSuyo } from './alcance';
+import { esSuperadmin } from './auth';
+import { createActivity } from './activities';
+
+// Facturar un pedido desde el Hub con un agente (pedido de Rodrigo del 02/12/2026; plan aprobado el 03/12/2026, docs/FACTURACION.md).
+//
+// El botón «Facturar» del pedido no emite nada: deja una solicitud. Un agente (Claude con el skill facturar-en-finnegans, con
+// su propio usuario del Hub) la toma por el MCP, revisa el pedido y al cliente, deja preguntas en el pedido y propone la tabla
+// de validación con el body exacto que va a mandar a Finnegans. La factura se graba y se pide el CAE recién cuando alguien con
+// «Aprueba facturas» toca «Aprobar y emitir» en la pantalla, sobre esa propuesta (su huella). Si algo cambió, vuelve a aprobación.
+//
+// Estados: solicitada → en_revision ⇄ con_preguntas → para_aprobar → aprobada → emitiendo → emitida (o cancelada / error).
+//
+// Permisos (todo se controla acá, para la pantalla, la API y el MCP):
+//   - Ver el estado: quien ve el pedido.
+//   - Pedir la factura: administradores y back office (de los pedidos que edita como suyos), y quien aprueba.
+//   - Contestar preguntas y pedir cambios: quien la pidió, quien puede pedirla en ese pedido y quien aprueba.
+//   - Aprobar y emitir: solo quien tiene «Aprueba facturas» (o el administrador principal), desde su sesión en la pantalla.
+//   - Lo del agente (tomar, preguntar, proponer, resultado): el usuario marcado como agente, o un administrador (para probar).
+//   - Todo se apaga con el interruptor de Configuración (settings «facturacion»): sin él no se pide ni se emite nada.
+
+export const ESTADOS = ['solicitada', 'en_revision', 'con_preguntas', 'para_aprobar', 'aprobada', 'emitiendo', 'emitida', 'cancelada', 'error'] as const;
+export type Estado = (typeof ESTADOS)[number];
+const CERRADOS: Estado[] = ['emitida', 'cancelada', 'error'];
+const APROBACION_VENCE = 24 * 3600_000;   // una aprobación de más de 24 horas vuelve a pedirse
+const TOMA_DURA = 30 * 60_000;            // un agente tiene la solicitud tomada 30 minutos; después la puede tomar otro
+const MAX_TEXTO = 4000;
+
+export interface FacturacionRow {
+  id: number; record_id: number; estado: Estado; nota: string | null; pedido_finnegans: string | null; solicitada_por: number;
+  pregunta: string | null; propuesta: string | null; huella: string | null; aprobada_por: number | null; aprobada_at: string | null;
+  aprobada_huella: string | null; enviar_mail: number | null; tomada_at: string | null; agente_sesion: string | null;
+  factura_ie: string | null; factura_numero: string | null; cae: string | null; cae_vto: string | null; total: number | null;
+  error: string | null; created_at: string; updated_at: string | null; cerrada_at: string | null;
+}
+
+// ---------- Configuración ----------
+
+export interface FacturacionConfig { activa: boolean }
+export async function facturacionConfig(db: D1Database): Promise<FacturacionConfig> {
+  const r = await db.prepare("SELECT value FROM settings WHERE key = 'facturacion'").first<{ value: string }>();
+  return { activa: false, ...(r ? JSON.parse(r.value) : {}) };
+}
+export async function guardarFacturacionConfig(env: Env, ctx: Ctx, body: Partial<FacturacionConfig>) {
+  if (!esSuperadmin(env, ctx.realUser ?? ctx.user)) throw new HttpError(403, 'Solo un superadmin prende o apaga la facturación desde el Hub.');
+  const cfg = { ...(await facturacionConfig(env.DB)), ...(body.activa !== undefined ? { activa: !!body.activa } : {}) };
+  await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('facturacion', ?)").bind(JSON.stringify(cfg)).run();
+  return cfg;
+}
+
+// ---------- Quién puede qué ----------
+
+export const esAgente = (u: User) => !!u.agente_facturacion || u.role === 'admin';
+export const apruebaFacturas = (env: Env, u: User) => u.role !== 'viewer' && u.active === 1 && !u.agente_facturacion
+  && (!!u.aprueba_facturas || (!!env.ADMIN_EMAIL && u.email.toLowerCase() === env.ADMIN_EMAIL.toLowerCase()));
+
+async function puedePedir(env: Env, u: User, pedido: { id: number; owner_id: number | null }) {
+  if (u.role === 'viewer' || u.agente_facturacion) return false;
+  if (u.role === 'admin' || apruebaFacturas(env, u)) return true;
+  return esBackoffice(u) && (await esSuyo(env.DB, u, pedido));
+}
+
+// ---------- Lectura ----------
+
+const ANULADO = '3c85a297-e9ce-400b-b42e-9f16853d69d6';
+const propsDe = (row: { props: string }) => (JSON.parse(row.props || '{}') as Record<string, unknown>);
+
+async function pedidoVisible(env: Env, ctx: Ctx, recordId: number) {
+  const row = await getRow(env.DB, recordId, 'order');
+  await assertVisible(env.DB, new Meta(env.DB), ctx.user, row);
+  return row;
+}
+
+async function fila(db: D1Database, id: number) {
+  const f = await db.prepare('SELECT * FROM facturaciones WHERE id = ?').bind(id).first<FacturacionRow>();
+  if (!f) throw new HttpError(404, 'No existe esa solicitud de facturación.');
+  return f;
+}
+
+async function eventos(db: D1Database, id: number) {
+  const { results } = await db.prepare(`SELECT e.id, e.tipo, e.texto, e.user_id, u.name AS user_name, e.created_at FROM facturacion_eventos e
+    LEFT JOIN users u ON u.id = e.user_id WHERE e.facturacion_id = ? ORDER BY e.id`).bind(id).all();
+  return results;
+}
+
+const json = <T>(s: string | null): T | null => { try { return s ? JSON.parse(s) as T : null; } catch { return null; } };
+
+async function vista(db: D1Database, f: FacturacionRow, conEventos = true) {
+  const nombres = await db.prepare('SELECT id, name FROM users WHERE id IN (?, ?)').bind(f.solicitada_por, f.aprobada_por ?? 0).all<{ id: number; name: string }>();
+  const nombre = (id: number | null) => nombres.results.find((u) => u.id === id)?.name ?? null;
+  return {
+    id: f.id, record_id: f.record_id, estado: f.estado, nota: f.nota, pedido_finnegans: f.pedido_finnegans,
+    solicitada_por: { id: f.solicitada_por, name: nombre(f.solicitada_por) }, created_at: f.created_at, updated_at: f.updated_at,
+    pregunta: f.estado === 'con_preguntas' ? json<{ texto: string; opciones?: string[] }>(f.pregunta) : null,
+    propuesta: json<Record<string, unknown>>(f.propuesta), huella: f.huella,
+    aprobada: f.aprobada_por ? { por: nombre(f.aprobada_por), at: f.aprobada_at, enviar_mail: !!f.enviar_mail } : null,
+    factura: f.factura_numero || f.factura_ie ? { ie: f.factura_ie, numero: f.factura_numero, cae: f.cae, cae_vto: f.cae_vto, total: f.total } : null,
+    error: f.error, agente_sesion: f.agente_sesion, cerrada_at: f.cerrada_at,
+    ...(conEventos ? { eventos: await eventos(db, f.id) } : {}),
+  };
+}
+
+// El recuadro «Facturación» del pedido: la solicitud abierta (o la última), las anteriores y qué puede hacer quien mira.
+export async function facturacionDelPedido(env: Env, ctx: Ctx, recordId: number) {
+  const row = await pedidoVisible(env, ctx, recordId);
+  const cfg = await facturacionConfig(env.DB);
+  const { results } = await env.DB.prepare('SELECT * FROM facturaciones WHERE record_id = ? ORDER BY id DESC LIMIT 10').bind(recordId).all<FacturacionRow>();
+  const abierta = results.find((f) => !CERRADOS.includes(f.estado)) ?? null;
+  const pide = await puedePedir(env, ctx.user, row);
+  const aprueba = apruebaFacturas(env, ctx.user);
+  const p = propsDe(row);
+  const conPedido = /PEDVTA/i.test(String(p.pedido_finnegans ?? '')) && p.hs_pipeline_stage !== ANULADO;
+  return {
+    activa: cfg.activa,
+    puede_pedir: cfg.activa && pide && !abierta && conPedido && !ctx.realUser,
+    sin_pedido_finnegans: !/PEDVTA/i.test(String(p.pedido_finnegans ?? '')),
+    puede_aprobar: aprueba && !ctx.realUser,
+    puede_responder: !!abierta && !ctx.realUser && (pide || aprueba || abierta.solicitada_por === ctx.user.id) && ctx.user.role !== 'viewer',
+    actual: abierta ? await vista(env.DB, abierta) : results[0] ? await vista(env.DB, results[0]) : null,
+    anteriores: await Promise.all(results.filter((f) => f !== (abierta ?? results[0])).map((f) => vista(env.DB, f, false))),
+  };
+}
+
+// ---------- Avisos (la campanita) y línea de tiempo ----------
+
+async function aprobadores(env: Env) {
+  const { results } = await env.DB.prepare('SELECT * FROM users WHERE active = 1 AND deleted_at IS NULL AND (aprueba_facturas = 1 OR LOWER(email) = LOWER(?))')
+    .bind(env.ADMIN_EMAIL ?? '').all<User>();
+  return results.filter((u) => apruebaFacturas(env, u)).map((u) => u.id);
+}
+
+async function avisar(env: Env, ctx: Ctx, f: FacturacionRow, a: { solicitante?: boolean; aprobadores?: boolean }, detalle: string) {
+  const ids = new Set<number>();
+  if (a.solicitante) ids.add(f.solicitada_por);
+  if (a.aprobadores) for (const id of await aprobadores(env)) ids.add(id);
+  ids.delete(ctx.user.id);
+  if (!ids.size) return;
+  await env.DB.batch([...ids].map((id) => env.DB.prepare('INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, 'facturacion', f.record_id, ctx.user.agente_facturacion ? null : ctx.user.id, detalle.slice(0, 300))));
+}
+
+async function evento(db: D1Database, ctx: Ctx, id: number, tipo: string, texto: string | null) {
+  await db.prepare('INSERT INTO facturacion_eventos (facturacion_id, tipo, texto, user_id) VALUES (?, ?, ?, ?)')
+    .bind(id, tipo, texto, ctx.user.agente_facturacion ? null : ctx.user.id).run();
+}
+
+async function nota(env: Env, ctx: Ctx, recordId: number, body: string) {
+  await createActivity(env.DB, ctx, { type: 'note', body, links: [recordId], link_primary_company: false });
+}
+
+const texto = (v: unknown, que: string, opcional = false) => {
+  const s = String(v ?? '').replace(/\r\n?/g, '\n').trim();
+  if (!s && !opcional) throw new HttpError(400, `Falta ${que}.`);
+  if (s.length > MAX_TEXTO) throw new HttpError(400, `${que[0].toUpperCase()}${que.slice(1)} es demasiado largo.`);
+  return s || null;
+};
+
+// Cambio de estado solo si sigue en el que se leyó (dos personas o dos agentes a la vez: gana el primero).
+async function pasar(db: D1Database, f: FacturacionRow, desde: Estado[], cambios: Record<string, unknown>) {
+  const cols = Object.keys(cambios);
+  const cerrar = CERRADOS.includes(cambios.estado as Estado);
+  const r = await db.prepare(`UPDATE facturaciones SET ${cols.map((c) => `${c} = ?`).join(', ')}, updated_at = ?${cerrar ? ', cerrada_at = ?' : ''}
+    WHERE id = ? AND estado IN (SELECT value FROM json_each(?))`)
+    .bind(...cols.map((c) => cambios[c]), now(), ...(cerrar ? [now()] : []), f.id, JSON.stringify(desde)).run();
+  if (!r.meta.changes) throw new HttpError(409, 'La solicitud cambió mientras tanto: actualizá la pantalla.');
+  return fila(db, f.id);
+}
+
+// ---------- Desde la pantalla ----------
+
+export async function pedirFactura(env: Env, ctx: Ctx, recordId: number, body: { nota?: unknown }) {
+  if (ctx.realUser) throw new HttpError(403, 'Mirando como otro usuario no se puede pedir una factura.');
+  const row = await pedidoVisible(env, ctx, recordId);
+  if (!(await facturacionConfig(env.DB)).activa) throw new HttpError(403, 'La facturación desde el Hub está apagada (Configuración).');
+  if (!(await puedePedir(env, ctx.user, row))) throw new HttpError(403, 'Tu perfil no puede pedir facturas de este pedido.');
+  const p = propsDe(row);
+  const pedido = String(p.pedido_finnegans ?? '');
+  if (!/PEDVTA/i.test(pedido)) throw new HttpError(400, 'El pedido no tiene su pedido de Finnegans (PEDVTA…): sin eso no se puede facturar.');
+  if (p.hs_pipeline_stage === ANULADO) throw new HttpError(400, 'El pedido está anulado.');
+  const n = texto(body.nota, 'la nota', true);
+  let f: FacturacionRow | null;
+  try {
+    f = await env.DB.prepare('INSERT INTO facturaciones (record_id, nota, pedido_finnegans, solicitada_por) VALUES (?, ?, ?, ?) RETURNING *')
+      .bind(recordId, n, pedido, ctx.user.id).first<FacturacionRow>();
+  } catch (e) {
+    if (/UNIQUE/i.test(String((e as Error).message))) throw new HttpError(409, 'Este pedido ya tiene una facturación en curso.');
+    throw e;
+  }
+  await evento(env.DB, ctx, f!.id, 'solicitud', n);
+  await avisar(env, ctx, f!, { aprobadores: true }, `pidió facturar ${pedido}${n ? `: ${n}` : ''}`);
+  await nota(env, ctx, recordId, `Pidió facturar el pedido ${pedido} desde el Hub.${n ? `\n${n}` : ''}`);
+  return vista(env.DB, f!);
+}
+
+async function abiertaPara(env: Env, ctx: Ctx, id: number) {
+  const f = await fila(env.DB, id);
+  const row = await pedidoVisible(env, ctx, f.record_id);
+  return { f, row };
+}
+
+async function puedeResponder(env: Env, ctx: Ctx, f: FacturacionRow, row: { id: number; owner_id: number | null }) {
+  if (ctx.realUser) throw new HttpError(403, 'Mirando como otro usuario no se puede cambiar nada.');
+  if (ctx.user.role === 'viewer') throw new HttpError(403, 'Tu usuario es de solo lectura.');
+  if (f.solicitada_por === ctx.user.id || apruebaFacturas(env, ctx.user) || (await puedePedir(env, ctx.user, row))) return;
+  throw new HttpError(403, 'Tu perfil no puede intervenir en esta facturación.');
+}
+
+export async function responder(env: Env, ctx: Ctx, id: number, body: { texto?: unknown }) {
+  const { f, row } = await abiertaPara(env, ctx, id);
+  await puedeResponder(env, ctx, f, row);
+  if (f.estado !== 'con_preguntas') throw new HttpError(409, 'No hay una pregunta abierta.');
+  const t = texto(body.texto, 'la respuesta')!;
+  const g = await pasar(env.DB, f, ['con_preguntas'], { estado: 'solicitada', pregunta: null });
+  await evento(env.DB, ctx, f.id, 'respuesta', t);
+  return vista(env.DB, g);
+}
+
+export async function pedirCambios(env: Env, ctx: Ctx, id: number, body: { texto?: unknown }) {
+  const { f, row } = await abiertaPara(env, ctx, id);
+  await puedeResponder(env, ctx, f, row);
+  if (!['para_aprobar', 'aprobada'].includes(f.estado)) throw new HttpError(409, 'Solo se piden cambios sobre una propuesta.');
+  const t = texto(body.texto, 'qué hay que cambiar')!;
+  const g = await pasar(env.DB, f, ['para_aprobar', 'aprobada'], { estado: 'solicitada', aprobada_por: null, aprobada_at: null, aprobada_huella: null, enviar_mail: null });
+  await evento(env.DB, ctx, f.id, 'cambios', t);
+  return vista(env.DB, g);
+}
+
+export async function aprobar(env: Env, ctx: Ctx, id: number, body: { huella?: unknown; enviar_mail?: unknown }) {
+  const { f } = await abiertaPara(env, ctx, id);
+  // Solo una persona, desde su sesión en la pantalla: nunca un token (ni el de Claude).
+  if (ctx.source !== 'crm' || ctx.tokenId || ctx.realUser) throw new HttpError(403, 'La emisión se aprueba en la pantalla del Hub, con tu sesión.');
+  if (!(await facturacionConfig(env.DB)).activa) throw new HttpError(403, 'La facturación desde el Hub está apagada (Configuración).');
+  if (!apruebaFacturas(env, ctx.user)) throw new HttpError(403, 'No tenés permiso para aprobar facturas.');
+  if (f.estado !== 'para_aprobar') throw new HttpError(409, 'No hay una propuesta para aprobar.');
+  if (!f.huella || body.huella !== f.huella) throw new HttpError(409, 'La propuesta cambió mientras la mirabas: revisala de nuevo.');
+  const g = await pasar(env.DB, f, ['para_aprobar'], { estado: 'aprobada', aprobada_por: ctx.user.id, aprobada_at: now(), aprobada_huella: f.huella, enviar_mail: body.enviar_mail === false ? 0 : 1 });
+  await evento(env.DB, ctx, f.id, 'aprobacion', body.enviar_mail === false ? 'Sin mail.' : null);
+  return vista(env.DB, g);
+}
+
+export async function cancelar(env: Env, ctx: Ctx, id: number, body: { texto?: unknown }) {
+  const { f, row } = await abiertaPara(env, ctx, id);
+  await puedeResponder(env, ctx, f, row);
+  if (!['solicitada', 'en_revision', 'con_preguntas', 'para_aprobar', 'aprobada'].includes(f.estado)) {
+    throw new HttpError(409, f.estado === 'emitiendo' ? 'Ya se está grabando en Finnegans: no se puede cancelar.' : 'Esta facturación ya terminó.');
+  }
+  const t = texto(body.texto, 'el motivo', true);
+  const g = await pasar(env.DB, f, ['solicitada', 'en_revision', 'con_preguntas', 'para_aprobar', 'aprobada'], { estado: 'cancelada', pregunta: null });
+  await evento(env.DB, ctx, f.id, 'cancelacion', t);
+  if (ctx.user.id !== f.solicitada_por) await avisar(env, ctx, g, { solicitante: true }, `canceló la facturación${t ? `: ${t}` : ''}`);
+  return vista(env.DB, g);
+}
+
+// ---------- El agente (por el MCP) ----------
+
+function soloAgente(ctx: Ctx) {
+  if (!esAgente(ctx.user)) throw new HttpError(403, 'Solo el agente de facturación (o un administrador) trabaja las solicitudes.');
+}
+
+// Las solicitudes que esperan al agente: nuevas o contestadas (revisar) y aprobadas (emitir). Las tomadas hace menos de 30
+// minutos no, salvo que se pida una por id.
+export async function pendientesAgente(env: Env, ctx: Ctx) {
+  soloAgente(ctx);
+  const { results } = await env.DB.prepare(`SELECT f.*, r.name AS pedido_nombre FROM facturaciones f JOIN records r ON r.id = f.record_id
+    WHERE f.estado IN ('solicitada', 'aprobada', 'emitiendo') ORDER BY f.id`).all<FacturacionRow & { pedido_nombre: string }>();
+  return results.map((f) => ({
+    id: f.id, pedido: f.pedido_nombre, record_id: f.record_id, pedido_finnegans: f.pedido_finnegans, estado: f.estado,
+    accion: f.estado === 'aprobada' ? 'emitir' : f.estado === 'emitiendo' ? 'retomar_emision' : 'revisar',
+    tomada: !!f.tomada_at && Date.now() - Date.parse(f.tomada_at) < TOMA_DURA,
+  }));
+}
+
+// Tomar una solicitud: devuelve todo lo que el agente necesita (pedido, historial, propuesta y aprobación) y qué hacer.
+export async function tomar(env: Env, ctx: Ctx, id: number, a: { sesion?: unknown }) {
+  soloAgente(ctx);
+  if (!(await facturacionConfig(env.DB)).activa) throw new HttpError(403, 'La facturación desde el Hub está apagada (Configuración): no tomes nada.');
+  let f = await fila(env.DB, id);
+  if (f.tomada_at && Date.now() - Date.parse(f.tomada_at) < TOMA_DURA && ['en_revision'].includes(f.estado)) {
+    throw new HttpError(409, 'Otro agente la está trabajando (la tomó hace menos de 30 minutos).');
+  }
+  const sesion = a.sesion ? String(a.sesion).slice(0, 500) : f.agente_sesion;
+  let accion: 'revisar' | 'emitir' | 'retomar_emision' | 'nada';
+  if (f.estado === 'solicitada') {
+    f = await pasar(env.DB, f, ['solicitada'], { estado: 'en_revision', tomada_at: now(), agente_sesion: sesion });
+    accion = 'revisar';
+  } else if (f.estado === 'en_revision') {
+    f = await pasar(env.DB, f, ['en_revision'], { tomada_at: now(), agente_sesion: sesion });
+    accion = 'revisar';
+  } else if (f.estado === 'aprobada') {
+    if (!f.aprobada_at || Date.now() - Date.parse(f.aprobada_at) > APROBACION_VENCE) {
+      f = await pasar(env.DB, f, ['aprobada'], { estado: 'para_aprobar', aprobada_por: null, aprobada_at: null, aprobada_huella: null });
+      await evento(env.DB, ctx, f.id, 'mensaje', 'La aprobación tenía más de 24 horas: hay que volver a aprobar.');
+      await avisar(env, ctx, f, { aprobadores: true }, 'la aprobación venció: hay que volver a aprobar la factura');
+      accion = 'nada';
+    } else {
+      f = await pasar(env.DB, f, ['aprobada'], { tomada_at: now(), agente_sesion: sesion });
+      accion = 'emitir';
+    }
+  } else if (f.estado === 'emitiendo') {
+    f = await pasar(env.DB, f, ['emitiendo'], { tomada_at: now(), agente_sesion: sesion });
+    accion = 'retomar_emision';
+  } else accion = 'nada';
+  const row = await getRow(env.DB, f.record_id, 'order');
+  const base = (env.APP_URL ?? '').replace(/\/$/, '');
+  return {
+    accion,
+    instrucciones: {
+      revisar: 'Revisá el pedido como dice el skill facturar-en-finnegans (solo lecturas en Finnegans). Contá lo que vas viendo con facturacion_mensaje. '
+        + 'Si algo es de criterio, preguntá con facturacion_preguntar y terminá. Si está todo, mandá la tabla y el body con facturacion_proponer y terminá. '
+        + 'No grabes nada en Finnegans: la emisión necesita la aprobación en el Hub.',
+      emitir: 'La propuesta está aprobada. Volvé a armar el body con los datos de hoy y compará su huella (SHA-256 del JSON canónico, ver facturacion_proponer) con aprobada_huella. '
+        + 'Si no coincide o algo cambió en Finnegans, mandá una propuesta nueva con facturacion_proponer y terminá. Si coincide, llamá a facturacion_emitiendo '
+        + 'con la IdentificacionExterna ANTES del POST, grabá, controlá con el GET, pedí el CAE según el skill y terminá con facturacion_resultado.',
+      retomar_emision: 'Una sesión anterior empezó a grabar y no terminó. NO repitas el POST: hacé GET facturaVenta/<factura_ie>. Si existe, seguí desde ahí '
+        + '(control y CAE) y terminá con facturacion_resultado; si da 404, nada quedó grabado: terminá con facturacion_resultado estado error explicándolo.',
+      nada: 'No hay nada para hacer con esta solicitud ahora.',
+    }[accion],
+    solicitud: await vista(env.DB, f),
+    aprobada_huella: f.aprobada_huella,
+    pedido: { id: row.id, nombre: row.name, url: `${base}/orders/${row.id}`, propiedades: propsDe(row) },
+  };
+}
+
+function abiertaAgente(f: FacturacionRow, estados: Estado[]) {
+  if (!estados.includes(f.estado)) throw new HttpError(409, `La solicitud está en «${f.estado}»: esto no corresponde ahora.`);
+}
+
+export async function mensajeAgente(env: Env, ctx: Ctx, id: number, a: { texto?: unknown }) {
+  soloAgente(ctx);
+  const f = await fila(env.DB, id);
+  abiertaAgente(f, ['en_revision', 'aprobada', 'emitiendo']);
+  await evento(env.DB, ctx, f.id, 'mensaje', texto(a.texto, 'el mensaje'));
+  return { ok: true };
+}
+
+export async function preguntar(env: Env, ctx: Ctx, id: number, a: { texto?: unknown; opciones?: unknown }) {
+  soloAgente(ctx);
+  const f = await fila(env.DB, id);
+  abiertaAgente(f, ['en_revision', 'aprobada']);
+  const t = texto(a.texto, 'la pregunta')!;
+  const opciones = Array.isArray(a.opciones) ? a.opciones.map((o) => String(o).trim().slice(0, 200)).filter(Boolean).slice(0, 6) : [];
+  const g = await pasar(env.DB, f, ['en_revision', 'aprobada'], { estado: 'con_preguntas', pregunta: JSON.stringify({ texto: t, opciones }),
+    aprobada_por: null, aprobada_at: null, aprobada_huella: null });
+  await evento(env.DB, ctx, f.id, 'pregunta', t);
+  await avisar(env, ctx, g, { solicitante: true, aprobadores: true }, `el agente de facturación pregunta: ${t}`);
+  return vista(env.DB, g, false);
+}
+
+// La huella del body: SHA-256 del JSON con las claves ordenadas (el agente la calcula igual para comparar).
+export function canonico(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonico).join(',')}]`;
+  if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonico((v as Record<string, unknown>)[k])}`).join(',')}}`;
+  return JSON.stringify(v ?? null);
+}
+export async function huellaDe(body: unknown) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonico(body)));
+  return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unknown; body?: unknown; avisos?: unknown; cambios_ficha?: unknown }) {
+  soloAgente(ctx);
+  const f = await fila(env.DB, id);
+  abiertaAgente(f, ['en_revision', 'aprobada']);
+  if (!a.body || typeof a.body !== 'object' || Array.isArray(a.body)) throw new HttpError(400, 'Falta el body que se va a mandar a Finnegans (un objeto).');
+  const tabla = a.tabla && typeof a.tabla === 'object' ? a.tabla : null;
+  if (!tabla) throw new HttpError(400, 'Falta la tabla de validación.');
+  const propuesta = {
+    tabla, body: a.body,
+    avisos: Array.isArray(a.avisos) ? a.avisos.map(String).slice(0, 20) : [],
+    cambios_ficha: Array.isArray(a.cambios_ficha) ? a.cambios_ficha.map(String).slice(0, 20) : [],
+  };
+  const raw = JSON.stringify(propuesta);
+  if (raw.length > 60_000) throw new HttpError(400, 'La propuesta es demasiado grande.');
+  const huella = await huellaDe(a.body);
+  const g = await pasar(env.DB, f, ['en_revision', 'aprobada'], { estado: 'para_aprobar', propuesta: raw, huella, pregunta: null,
+    aprobada_por: null, aprobada_at: null, aprobada_huella: null });
+  await evento(env.DB, ctx, f.id, 'propuesta', null);
+  await avisar(env, ctx, g, { aprobadores: true }, 'la factura está lista para aprobar');
+  return { ...(await vista(env.DB, g, false)), huella };
+}
+
+// Justo antes del POST a Finnegans: confirma que lo que se va a grabar es lo aprobado y deja anotada la identificación,
+// así una sesión que se corte no repite la factura (la siguiente arranca por el GET).
+export async function emitiendo(env: Env, ctx: Ctx, id: number, a: { huella?: unknown; factura_ie?: unknown }) {
+  soloAgente(ctx);
+  if (!(await facturacionConfig(env.DB)).activa) throw new HttpError(403, 'La facturación desde el Hub está apagada (Configuración): no grabes nada.');
+  const f = await fila(env.DB, id);
+  abiertaAgente(f, ['aprobada']);
+  if (!f.aprobada_huella || a.huella !== f.aprobada_huella) throw new HttpError(409, 'La huella no coincide con lo aprobado: no grabes. Mandá una propuesta nueva.');
+  if (!f.aprobada_at || Date.now() - Date.parse(f.aprobada_at) > APROBACION_VENCE) throw new HttpError(409, 'La aprobación venció: no grabes.');
+  const ie = texto(a.factura_ie, 'la IdentificacionExterna de la factura')!;
+  const g = await pasar(env.DB, f, ['aprobada'], { estado: 'emitiendo', factura_ie: ie.slice(0, 120) });
+  await evento(env.DB, ctx, f.id, 'mensaje', `Grabando en Finnegans (${ie}).`);
+  return vista(env.DB, g, false);
+}
+
+export async function resultado(env: Env, ctx: Ctx, id: number, a: Record<string, unknown>) {
+  soloAgente(ctx);
+  const f = await fila(env.DB, id);
+  const ok = a.estado === 'emitida';
+  if (!ok && a.estado !== 'error') throw new HttpError(400, 'estado: emitida o error.');
+  abiertaAgente(f, ok ? ['emitiendo'] : ['en_revision', 'aprobada', 'emitiendo']);
+  const detalle = texto(a.detalle, 'el detalle', ok);
+  if (!ok) {
+    const g = await pasar(env.DB, f, ['en_revision', 'aprobada', 'emitiendo'], { estado: 'error', error: detalle });
+    await evento(env.DB, ctx, f.id, 'error', detalle);
+    await avisar(env, ctx, g, { solicitante: true, aprobadores: true }, `no se pudo facturar: ${detalle}`);
+    return vista(env.DB, g, false);
+  }
+  const numero = texto(a.numero, 'el número de la factura')!;
+  const total = a.total == null || a.total === '' ? null : Number(a.total);
+  const datos = { factura_numero: numero.slice(0, 60), cae: a.cae ? String(a.cae).slice(0, 40) : null, cae_vto: a.cae_vto ? String(a.cae_vto).slice(0, 30) : null,
+    total: Number.isFinite(total) ? total : null };
+  const g = await pasar(env.DB, f, ['emitiendo'], { estado: 'emitida', ...datos, error: null });
+  await evento(env.DB, ctx, f.id, 'emitida', [numero, datos.cae ? `CAE ${datos.cae}` : 'sin CAE', detalle].filter(Boolean).join(' · '));
+  // La factura queda en el pedido enseguida (el sincronizador de finnegans.ts la reconoce por la misma identificación).
+  const fecha = a.fecha ? String(a.fecha).slice(0, 10) : now().slice(0, 10);
+  await env.DB.prepare(`INSERT OR IGNORE INTO files (record_id, kind, name, mime, source, source_ref, meta) SELECT ?, 'factura', ?, 'application/pdf', 'finnegans', ?, ?
+    WHERE NOT EXISTS (SELECT 1 FROM files WHERE record_id = ? AND source = 'finnegans' AND UPPER(TRIM(source_ref)) = UPPER(TRIM(?)))`)
+    .bind(f.record_id, `Factura ${numero}.pdf`, f.factura_ie, JSON.stringify({
+      numero, documento: a.documento ? String(a.documento).slice(0, 60) : null, fecha, cae: datos.cae, cae_vto: datos.cae_vto, total: datos.total,
+      razon_social: a.razon_social ? String(a.razon_social).slice(0, 200) : null, empresa: a.empresa ? String(a.empresa).slice(0, 20) : 'EMPRE01',
+    }), f.record_id, f.factura_ie).run();
+  // Si la factura tiene CAE, se marca en el pedido (como hace el sincronizador); sin CAE (Corporate) lo marca él cuando lo tenga.
+  if (datos.cae) await updateRecord(env.DB, { ...ctx, source: 'finnegans', sourceDetail: 'Agente de facturación' }, 'order', f.record_id, { factura_numero: numero }, { system: true, strict: false });
+  const quien = f.aprobada_por ? (await env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(f.aprobada_por).first<{ name: string }>())?.name : null;
+  await nota(env, ctx, f.record_id, `Factura ${numero} emitida desde el Hub${datos.cae ? ` (CAE ${datos.cae})` : ' (sin CAE)'}${quien ? `, aprobada por ${quien}` : ''}.`);
+  await avisar(env, ctx, g, { solicitante: true, aprobadores: true }, `factura ${numero} emitida${datos.cae ? '' : ' (sin CAE)'}`);
+  return vista(env.DB, g, false);
+}

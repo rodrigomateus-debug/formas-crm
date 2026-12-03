@@ -1,6 +1,7 @@
 import { procesarSalidaClickup } from './clickup';
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
+import { aprobar, cancelar, facturacionConfig, facturacionDelPedido, guardarFacturacionConfig, pedirCambios, pedirFactura, responder } from './facturacion';
 import { Hono } from 'hono';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, now, OBJECT_TYPES, PROFILES } from './env';
@@ -1223,6 +1224,16 @@ api.get('/export/:type', async (c) => {
 // Datos para facturar de un negocio: lo que falta y lo que conviene saber antes de que llegue a administración.
 api.get('/records/deal/:id/facturar', async (c) => c.json(await datosParaFacturar(c.env.DB, Number(c.req.param('id')))));
 
+// Facturar un pedido desde el Hub con un agente (facturacion.ts, docs/FACTURACION.md): el recuadro «Facturación» del pedido.
+api.get('/records/order/:id/facturacion', async (c) => c.json(await facturacionDelPedido(c.env, c.get('ctx'), Number(c.req.param('id')))));
+api.post('/records/order/:id/facturacion', async (c) => c.json(await pedirFactura(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json().catch(() => ({}))), 201));
+api.post('/facturaciones/:id/responder', async (c) => c.json(await responder(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
+api.post('/facturaciones/:id/cambios', async (c) => c.json(await pedirCambios(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
+api.post('/facturaciones/:id/aprobar', async (c) => c.json(await aprobar(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
+api.post('/facturaciones/:id/cancelar', async (c) => c.json(await cancelar(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json().catch(() => ({})))));
+api.get('/facturacion/config', async (c) => c.json(await facturacionConfig(c.env.DB)));
+api.put('/facturacion/config', async (c) => c.json(await guardarFacturacionConfig(c.env, c.get('ctx'), await c.req.json())));
+
 api.get('/records/:type/:id/files', async (c) => {
   const id = Number(c.req.param('id'));
   if (c.req.param('type') === 'order') {
@@ -2285,7 +2296,7 @@ api.post('/users/fotos', async (c) => {
 
 api.patch('/users/:id', async (c) => {
   requireRole(c.get('ctx'), 'admin');
-  const b = await c.req.json<{ name?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; direccion?: boolean; whatsapp?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
+  const b = await c.req.json<{ name?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; direccion?: boolean; whatsapp?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
   const cur = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').bind(Number(c.req.param('id'))).first<Record<string, unknown>>();
   if (!cur) throw new HttpError(404, 'No existe el usuario.');
   // Superadmin: lo dan y lo sacan solo los superadmins; el administrador principal (ADMIN_EMAIL) lo es siempre.
@@ -2295,6 +2306,12 @@ api.patch('/users/:id', async (c) => {
       throw new HttpError(400, 'Es el administrador principal del CRM (ADMIN_EMAIL): es superadmin siempre.');
     }
     await c.env.DB.prepare('UPDATE users SET superadmin = ? WHERE id = ?').bind(b.superadmin ? 1 : 0, cur.id).run();
+  }
+  // Facturación desde el Hub (facturacion.ts): quién aprueba la emisión y cuál es el usuario del agente. Solo superadmins.
+  for (const campo of ['aprueba_facturas', 'agente_facturacion'] as const) {
+    if (b[campo] === undefined) continue;
+    if (!esSuperadmin(c.env, c.get('ctx').user)) throw new HttpError(403, 'Solo un superadmin decide quién aprueba facturas y cuál es el agente de facturación.');
+    await c.env.DB.prepare(`UPDATE users SET ${campo} = ? WHERE id = ?`).bind(b[campo] ? 1 : 0, cur.id).run();
   }
   // WhatsApp: el botón «Me gustó esto» del visor de Documentos le escribe directo a este número (documentos.ts).
   if (b.whatsapp !== undefined) {

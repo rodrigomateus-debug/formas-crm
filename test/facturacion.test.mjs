@@ -1,0 +1,203 @@
+// Facturar un pedido desde el Hub con un agente (facturacion.ts, docs/FACTURACION.md): pedir, que el agente pregunte y proponga
+// por el MCP, aprobar en la pantalla (con la huella) y emitir. Permisos por perfil y el interruptor de Configuración.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
+
+const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
+const RUN = Date.now().toString(36);
+let asUser = null;
+async function api(method, path, body, headers = {}) {
+  const res = await fetch(`${BASE}/api${path}`, {
+    method, headers: { 'content-type': 'application/json', ...(asUser ? { 'x-dev-user': asUser } : {}), ...headers }, body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const type = res.headers.get('content-type') ?? '';
+  return { status: res.status, data: type.includes('json') ? await res.json() : await res.text() };
+}
+const como = (u) => { asUser = u?.email ?? u ?? null; };
+const sql = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', q], { stdio: 'pipe' });
+const canonico = (v) => (Array.isArray(v) ? `[${v.map(canonico).join(',')}]`
+  : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonico(v[k])}`).join(',')}}` : JSON.stringify(v ?? null));
+const huella = (b) => createHash('sha256').update(canonico(b)).digest('hex');
+
+after(async () => { como(null); await api('PUT', '/facturacion/config', { activa: false }); });
+
+test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', async () => {
+  como(null);
+  const bo = (await api('POST', '/users', { email: `bo.fact.${RUN}@formas.ar`, name: `Carmen ${RUN}`, perfiles: ['backoffice'], role: 'member' })).data;
+  const vend = (await api('POST', '/users', { email: `vend.fact.${RUN}@formas.ar`, name: `Mili ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  const prod = (await api('POST', '/users', { email: `prod.fact.${RUN}@formas.ar`, name: `Sole ${RUN}`, profile: 'produccion', role: 'member' })).data;
+  const agente = (await api('POST', '/users', { email: `agente.fact.${RUN}@formas.ar`, name: `Agente ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  assert.equal((await api('PATCH', `/users/${bo.id}`, { ve_usuarios: [vend.id] })).status, 200);
+  assert.equal((await api('PATCH', `/users/${agente.id}`, { agente_facturacion: true })).status, 200);
+  // Solo un superadmin marca quién aprueba.
+  como(bo);
+  assert.equal((await api('PATCH', `/users/${bo.id}`, { aprueba_facturas: true })).status, 403);
+  como(null);
+
+  const pedido = (await api('POST', '/records/order', { props: { hs_order_name: `PDV Fact ${RUN}`, owner_id: vend.id } })).data;
+  const sinPedido = (await api('POST', '/records/order', { props: { hs_order_name: `PDV Sin ${RUN}`, owner_id: vend.id } })).data;
+  sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - 9${RUN.length}${String(Date.now()).slice(-5)}') WHERE id = ${Number(pedido.id)}`);
+
+  // Apagado: no aparece y no se puede pedir.
+  assert.equal((await api('PUT', '/facturacion/config', { activa: false })).status, 200);
+  let v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
+  assert.equal(v.activa, false);
+  assert.equal(v.puede_pedir, false);
+  assert.equal((await api('POST', `/records/order/${pedido.id}/facturacion`, {})).status, 403);
+  // Solo un superadmin lo prende.
+  como(bo);
+  assert.equal((await api('PUT', '/facturacion/config', { activa: true })).status, 403);
+  como(null);
+  assert.equal((await api('PUT', '/facturacion/config', { activa: true })).data.activa, true);
+
+  // Sin pedido de Finnegans, no.
+  assert.equal((await api('GET', `/records/order/${sinPedido.id}/facturacion`)).data.puede_pedir, false);
+  assert.equal((await api('POST', `/records/order/${sinPedido.id}/facturacion`, {})).status, 400);
+
+  // La vendedora y Producción ven el recuadro pero no piden.
+  como(vend);
+  v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
+  assert.equal(v.puede_pedir, false);
+  assert.equal((await api('POST', `/records/order/${pedido.id}/facturacion`, {})).status, 403);
+  como(prod);
+  assert.equal((await api('GET', `/records/order/${pedido.id}/facturacion`)).status, 200);
+  assert.equal((await api('POST', `/records/order/${pedido.id}/facturacion`, {})).status, 403);
+
+  // El back office de la vendedora la pide.
+  como(bo);
+  v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
+  assert.equal(v.puede_pedir, true);
+  assert.equal(v.puede_aprobar, false);
+  const pedida = await api('POST', `/records/order/${pedido.id}/facturacion`, { nota: 'Parcial: 200 unidades' });
+  assert.equal(pedida.status, 201, JSON.stringify(pedida.data));
+  const id = pedida.data.id;
+  assert.equal(pedida.data.estado, 'solicitada');
+  assert.equal((await api('POST', `/records/order/${pedido.id}/facturacion`, {})).status, 409, 'una sola abierta por pedido');
+
+  // El agente, por el MCP.
+  como(null);
+  const tokenDe = async (u) => (await api('POST', '/tokens', { name: `MCP ${u.name}`, source: 'mcp', user_id: u.id })).data.token;
+  const mcpDe = (tok) => async (name, args = {}) => {
+    const res = await fetch(`${BASE}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) });
+    return (await res.json()).result;
+  };
+  const tokAgente = await tokenDe(agente);
+  const mcp = mcpDe(tokAgente);
+  // Otro usuario cualquiera no trabaja solicitudes.
+  assert.equal((await mcpDe(await tokenDe(vend))('facturacion_tomar', { id })).isError, true);
+
+  const pend = (await mcp('facturacion_pendientes')).structuredContent.results;
+  assert.ok(pend.some((p) => p.id === id && p.accion === 'revisar'));
+  let r = (await mcp('facturacion_tomar', { id, sesion: 'https://claude.ai/code/session_prueba' })).structuredContent;
+  assert.equal(r.accion, 'revisar');
+  assert.equal(r.solicitud.estado, 'en_revision');
+  assert.equal(r.solicitud.nota, 'Parcial: 200 unidades');
+  assert.match(r.pedido.propiedades.pedido_finnegans, /PEDVTASTP/);
+  // Tomada hace menos de 30 minutos: otro agente no la toma.
+  assert.equal((await mcp('facturacion_tomar', { id })).isError, true);
+  assert.equal((await mcp('facturacion_mensaje', { id, texto: 'El cliente es RI en ARCA.' })).isError, undefined);
+  // Antes de proponer no se puede marcar como emitiendo.
+  assert.equal((await mcp('facturacion_emitiendo', { id, huella: 'x', factura_ie: 'FC X 1' })).isError, true);
+
+  const preg = (await mcp('facturacion_preguntar', { id, texto: '¿Con fecha de este mes o del anterior?', opciones: ['Este mes', 'Mes anterior'] })).structuredContent;
+  assert.equal(preg.estado, 'con_preguntas');
+  // Le llega a quien la pidió y a quien aprueba (el administrador principal).
+  como(bo);
+  assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && n.record_id === pedido.id && /pregunta/.test(n.texto)));
+  como(null);
+  assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && n.record_id === pedido.id));
+  // La vendedora no contesta (no la pidió ni puede pedirla); el back office sí.
+  como(vend);
+  assert.equal((await api('POST', `/facturaciones/${id}/responder`, { texto: 'Este mes' })).status, 403);
+  como(bo);
+  v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
+  assert.deepEqual(v.actual.pregunta.opciones, ['Este mes', 'Mes anterior']);
+  assert.equal((await api('POST', `/facturaciones/${id}/responder`, { texto: 'Este mes' })).data.estado, 'solicitada');
+
+  // El agente vuelve, lee la respuesta y propone.
+  r = (await mcp('facturacion_tomar', { id })).structuredContent;
+  assert.equal(r.accion, 'revisar');
+  assert.ok(r.solicitud.eventos.some((e) => e.tipo === 'respuesta' && e.texto === 'Este mes'));
+  const body = { EmpresaCodigo: 'EMPRE01', TransaccionSubtipoCodigo: 'FCVTAELECT', Productos: [{ ProductoCodigo: 'X', Cantidad: 200, Precio: 100 }], Cliente: '2898' };
+  const tabla = { empresa: 'Formas Publicitarias SA', cliente: 'LABORATORIO CETUS SRL', comprobante: 'Factura A', items: [{ producto: 'X', cantidad: 200, precio: 100, subtotal: 20000 }],
+    neto: 20000, iva: 4200, percepcion: 0, total: 24200 };
+  assert.equal((await mcp('facturacion_proponer', { id, tabla })).isError, true, 'sin body no');
+  const prop = (await mcp('facturacion_proponer', { id, tabla, body, avisos: ['Cliente nuevo'], cambios_ficha: ['Razón social según ARCA'] })).structuredContent;
+  assert.equal(prop.estado, 'para_aprobar');
+  assert.equal(prop.huella, huella(body), 'la huella es el SHA-256 del JSON canónico');
+
+  // Aprobar: no el back office, no con un token (ni el de Claude), no con una huella vieja; sí el administrador principal.
+  como(bo);
+  assert.equal((await api('POST', `/facturaciones/${id}/aprobar`, { huella: prop.huella })).status, 403);
+  como(null);
+  const conToken = await fetch(`${BASE}/api/facturaciones/${id}/aprobar`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await tokenDe((await api('GET', '/users')).data.find((u) => u.principal))}` },
+    body: JSON.stringify({ huella: prop.huella }) });
+  assert.equal(conToken.status, 403);
+  assert.equal((await api('POST', `/facturaciones/${id}/aprobar`, { huella: 'otra' })).status, 409);
+  v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
+  assert.equal(v.puede_aprobar, true);
+  assert.equal(v.actual.propuesta.tabla.total, 24200);
+  const ap = await api('POST', `/facturaciones/${id}/aprobar`, { huella: v.actual.huella, enviar_mail: false });
+  assert.equal(ap.status, 200, JSON.stringify(ap.data));
+  assert.equal(ap.data.estado, 'aprobada');
+  assert.equal(ap.data.aprobada.enviar_mail, false);
+
+  // Emitir: el agente toma, confirma la huella antes del POST y cierra con el resultado.
+  r = (await mcp('facturacion_tomar', { id })).structuredContent;
+  assert.equal(r.accion, 'emitir');
+  assert.equal(r.aprobada_huella, prop.huella);
+  assert.equal((await mcp('facturacion_emitiendo', { id, huella: huella({ ...body, Cliente: 'otro' }), factura_ie: 'FC X 1' })).isError, true, 'otra huella: no se graba');
+  assert.equal((await mcp('facturacion_emitiendo', { id, huella: prop.huella, factura_ie: `FC PEDVTASTP-${RUN} 1` })).structuredContent.estado, 'emitiendo');
+  // Grabando no se cancela.
+  como(bo);
+  assert.equal((await api('POST', `/facturaciones/${id}/cancelar`, {})).status, 409);
+  // Si la sesión se corta, la siguiente retoma por el GET.
+  assert.equal((await mcp('facturacion_tomar', { id })).structuredContent.accion, 'retomar_emision');
+  const fin = (await mcp('facturacion_resultado', { id, estado: 'emitida', numero: 'A-00006-00010999', documento: 'FCVTAELECT - 9999', cae: '86400000000001',
+    cae_vto: '2026-12-13', total: 24200, razon_social: 'LABORATORIO CETUS SRL' })).structuredContent;
+  assert.equal(fin.estado, 'emitida');
+  assert.equal(fin.factura.numero, 'A-00006-00010999');
+  // La factura queda en el pedido.
+  como(null);
+  const files = (await api('GET', `/records/order/${pedido.id}/files`)).data;
+  assert.ok(files.some((f) => f.kind === 'factura' && f.meta.numero === 'A-00006-00010999' && f.meta.cae === '86400000000001'));
+  assert.equal((await api('GET', `/records/order/${pedido.id}`)).data.record.props.factura_numero, 'A-00006-00010999');
+  como(bo);
+  v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
+  assert.equal(v.actual.estado, 'emitida');
+  assert.equal(v.puede_pedir, true, 'se puede pedir otra (por ejemplo, una parcial más)');
+  assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && /emitida/.test(n.texto)));
+
+  // Otra: se cancela antes de emitir.
+  const otra = (await api('POST', `/records/order/${pedido.id}/facturacion`, {})).data;
+  assert.equal((await api('POST', `/facturaciones/${otra.id}/cancelar`, { texto: 'Me equivoqué' })).data.estado, 'cancelada');
+  assert.equal((await mcp('facturacion_tomar', { id: otra.id })).structuredContent.accion, 'nada');
+
+  // Una aprobación de más de 24 horas vuelve a pedirse.
+  const tercera = (await api('POST', `/records/order/${pedido.id}/facturacion`, {})).data;
+  await mcp('facturacion_tomar', { id: tercera.id });
+  const p3 = (await mcp('facturacion_proponer', { id: tercera.id, tabla, body })).structuredContent;
+  como(null);
+  assert.equal((await api('POST', `/facturaciones/${tercera.id}/aprobar`, { huella: p3.huella })).status, 200);
+  sql(`UPDATE facturaciones SET aprobada_at = '2020-01-01T00:00:00.000Z' WHERE id = ${Number(tercera.id)}`);
+  assert.equal((await mcp('facturacion_emitiendo', { id: tercera.id, huella: p3.huella, factura_ie: 'FC Y 1' })).isError, true);
+  r = (await mcp('facturacion_tomar', { id: tercera.id })).structuredContent;
+  assert.equal(r.accion, 'nada');
+  assert.equal(r.solicitud.estado, 'para_aprobar');
+  // El agente puede cerrar con error.
+  await api('POST', `/facturaciones/${tercera.id}/cancelar`, {});
+
+  // Apagado, el agente no toma nada.
+  como(bo);
+  const cuarta = (await api('POST', `/records/order/${pedido.id}/facturacion`, {})).data;
+  como(null);
+  await api('PUT', '/facturacion/config', { activa: false });
+  assert.equal((await mcp('facturacion_tomar', { id: cuarta.id })).isError, true);
+  await api('PUT', '/facturacion/config', { activa: true });
+  await mcp('facturacion_tomar', { id: cuarta.id });
+  const err = (await mcp('facturacion_resultado', { id: cuarta.id, estado: 'error', detalle: 'El pedido ya estaba facturado (Finalizado).' })).structuredContent;
+  assert.equal(err.estado, 'error');
+});

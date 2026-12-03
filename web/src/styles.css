@@ -801,6 +801,13 @@ table.grid th .col-menu:hover { background: var(--ui-line); color: var(--accent-
 .fact-row.bad { color: var(--bad); font-weight: 600; }
 .fact-row.warn { color: var(--warn); }
 .fact-row.ok { color: var(--text-3); }
+/* Tabla de validación de la facturación desde el Hub (pages/Facturacion.tsx). */
+.tabla-fact { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tabla-fact th, .tabla-fact td { padding: 5px 8px; border-bottom: 1px solid var(--ui-line); text-align: left; vertical-align: top; }
+.tabla-fact tbody th { width: 34%; color: var(--text-3); font-weight: 500; }
+.tabla-fact thead th { color: var(--text-3); font-weight: 600; }
+.tabla-fact .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tabla-fact tr.total th, .tabla-fact tr.total td { font-weight: 700; color: inherit; }
 
 /* Lista en tabla con alto fijo: encabezados, vistas y filtros quedan arriba; la tabla ocupa el resto de la pantalla y
    se desplaza adentro, para los costados y para abajo, con el paginado siempre visible (como HubSpot). En el celular la

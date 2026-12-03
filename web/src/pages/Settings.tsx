@@ -4,7 +4,7 @@ import { http, qs, useMeta, useToast, useAsync, propsOf, OBJECTS, fmtDate, TagCh
 import { Avatar, FilterRow, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
 import { Select } from '../Select';
 
-const TABS: Array<[string, string]> = [['users', 'Usuarios'], ['properties', 'Propiedades'], ['pipelines', 'Pipelines'], ['tags', 'Etiquetas'], ['integrations', 'Integraciones y Claude'], ['inbound', 'Registro de entradas']];
+const TABS: Array<[string, string]> = [['users', 'Usuarios'], ['properties', 'Propiedades'], ['pipelines', 'Pipelines'], ['tags', 'Etiquetas'], ['integrations', 'Integraciones y Claude'], ['facturacion', 'Facturación'], ['inbound', 'Registro de entradas']];
 const TYPES: Array<[string, string]> = [['string', 'Texto corto'], ['text', 'Texto largo'], ['number', 'Número'], ['currency', 'Moneda'], ['date', 'Fecha'], ['datetime', 'Fecha y hora'], ['enum', 'Lista desplegable'], ['multienum', 'Selección múltiple'], ['bool', 'Sí / No'], ['email', 'Email'], ['phone', 'Teléfono'], ['url', 'Link'], ['owner', 'Usuario']];
 
 export default function Settings() {
@@ -18,7 +18,49 @@ export default function Settings() {
       {tab === 'pipelines' && <Pipelines />}
       {tab === 'tags' && <Tags />}
       {tab === 'integrations' && <Integrations />}
+      {tab === 'facturacion' && <FacturacionConfig />}
       {tab === 'inbound' && <Inbound />}
+    </div>
+  );
+}
+
+// Facturación desde el Hub (src/worker/facturacion.ts, docs/FACTURACION.md): el interruptor, quién aprueba la emisión y el
+// usuario del agente. Lo cambian solo los superadmins.
+function FacturacionConfig() {
+  const { meta } = useMeta();
+  const toast = useToast();
+  const cfg = useAsync(() => http<{ activa: boolean }>('GET', '/facturacion/config'), []);
+  const users = useAsync(() => http<Array<UsuarioFila & { aprueba_facturas?: number; agente_facturacion?: number }>>('GET', '/users'), []);
+  const puede = !!meta.superadmin;
+  const patch = async (id: number, body: Record<string, unknown>) => {
+    try { await http('PATCH', `/users/${id}`, body); users.reload(); toast('Guardado'); } catch (e) { toast((e as Error).message, true); }
+  };
+  const activos = (users.data ?? []).filter((u) => u.active);
+  return (
+    <div className="stack" style={{ gap: 16, maxWidth: 720 }}>
+      <p className="muted small" style={{ margin: 0 }}>Con esto prendido, en los pedidos aparece «Facturar». El botón no emite nada: deja una solicitud que revisa el agente
+        de facturación (Claude con el skill de Finnegans), que pregunta lo que haga falta en el pedido y propone la factura. La factura se graba en Finnegans
+        recién cuando alguien con «Aprueba facturas» toca «Aprobar y emitir». La piden los administradores y el back office (de los pedidos que edita).</p>
+      <label className="row" style={{ gap: 8 }}>
+        <input type="checkbox" disabled={!puede || !cfg.data} checked={!!cfg.data?.activa} onChange={async (e) => {
+          try { await http('PUT', '/facturacion/config', { activa: e.target.checked }); cfg.reload(); toast(e.target.checked ? 'Facturación desde el Hub prendida' : 'Facturación desde el Hub apagada'); }
+          catch (err) { toast((err as Error).message, true); }
+        }} /><b>Facturar desde el Hub</b>{!cfg.data?.activa && <span className="muted small">(apagado: no aparece el botón y el agente no toma nada)</span>}
+      </label>
+      <table className="grid">
+        <thead><tr><th className="nosort">Usuario</th><th className="nosort centro" title="Aprueba la emisión, sobre la tabla que propone el agente. El administrador principal aprueba siempre.">Aprueba facturas</th>
+          <th className="nosort centro" title="El usuario con que entra el agente (su token del MCP). Solo puede trabajar las solicitudes; nunca aprueba.">Es el agente</th></tr></thead>
+        <tbody>{activos.map((u) => (
+          <tr key={u.id}>
+            <td><span className="user-chip"><Avatar name={u.name} photo={u.photo_url} /><span className="ellipsis">{u.name}</span></span></td>
+            <td className="centro"><input type="checkbox" disabled={!puede || u.principal || !!u.agente_facturacion || u.role === 'viewer'} checked={u.principal || !!u.aprueba_facturas}
+              title={u.principal ? 'Administrador principal: aprueba siempre.' : undefined} onChange={(e) => patch(u.id, { aprueba_facturas: e.target.checked })} aria-label={`Aprueba facturas: ${u.name}`} /></td>
+            <td className="centro"><input type="checkbox" disabled={!puede || u.principal} checked={!!u.agente_facturacion}
+              onChange={(e) => patch(u.id, { agente_facturacion: e.target.checked })} aria-label={`Agente de facturación: ${u.name}`} /></td>
+          </tr>
+        ))}</tbody>
+      </table>
+      {!puede && <p className="muted small" style={{ margin: 0 }}>Lo cambian solo los superadmins.</p>}
     </div>
   );
 }

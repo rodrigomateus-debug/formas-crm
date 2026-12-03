@@ -12,6 +12,7 @@ import { canSee, companiesFor, requireCompany, visiblePipelineIds } from './pipe
 import { buscarConsultas, cargarConversacion, CATALOGO, OCASIONES, pendientesDeRespuesta } from './darwin';
 import { cambiarEstadoIdea, listarIdeas } from './ideas';
 import { DOCUMENTOS_TOOLS } from './documentosMcp';
+import { emitiendo, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, visibleSql } from './alcance';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
@@ -519,6 +520,71 @@ const TOOLS: Tool[] = [
   },
   // Documentos (documentosMcp.ts): biblioteca, enlaces y quién leyó qué.
   ...DOCUMENTOS_TOOLS,
+  // Facturación desde el Hub (facturacion.ts, docs/FACTURACION.md): solo para el agente de facturación (o un administrador).
+  // El agente nunca aprueba: la emisión se aprueba en la pantalla, con la sesión de una persona con «Aprueba facturas».
+  {
+    name: 'facturacion_pendientes',
+    description: 'Agente de facturación: las solicitudes de facturar pedidos que esperan al agente. accion: revisar (nueva o con respuesta), emitir (aprobada en el Hub) '
+      + 'o retomar_emision (una sesión anterior empezó a grabar y no terminó). Seguí el skill facturar-en-finnegans, sección «Desde el Hub».',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env) => pendientesAgente(env, ctx),
+  },
+  {
+    name: 'facturacion_tomar',
+    description: 'Agente de facturación: toma una solicitud y devuelve qué hacer (accion + instrucciones), el pedido, el historial (preguntas, respuestas, cambios pedidos), '
+      + 'la propuesta y, si está aprobada, aprobada_huella. `sesion`: el link de esta sesión de Claude, para que se vea en el Hub.',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, sesion: { type: 'string' } }, required: ['id'] },
+    run: async (a, ctx, env) => tomar(env, ctx, Number(a.id), a),
+  },
+  {
+    name: 'facturacion_mensaje',
+    description: 'Agente de facturación: cuenta en el pedido lo que va revisando («El cliente es RI en ARCA; AGIP 1,5 %»). Frases cortas, en español.',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, texto: { type: 'string' } }, required: ['id', 'texto'] },
+    run: async (a, ctx, env) => mensajeAgente(env, ctx, Number(a.id), a),
+  },
+  {
+    name: 'facturacion_preguntar',
+    description: 'Agente de facturación: deja una pregunta de criterio en el pedido (avisa a quien la pidió y a quien aprueba) y la solicitud queda esperando. '
+      + '`opciones`: respuestas cortas para elegir con un toque («Fecha de este mes», «Fecha del mes anterior»). Después de preguntar, terminá la sesión.',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, texto: { type: 'string' }, opciones: { type: 'array', items: { type: 'string' } } }, required: ['id', 'texto'] },
+    run: async (a, ctx, env) => preguntar(env, ctx, Number(a.id), a),
+  },
+  {
+    name: 'facturacion_proponer',
+    description: 'Agente de facturación: la tabla de validación y el body EXACTO que se va a mandar a Finnegans (POST facturaVenta), para que una persona lo apruebe en el Hub. '
+      + 'tabla: {empresa, pedido, cliente, cuit, categoria, comprobante (subtipo y letra), numero, fecha, condicion, vendedor, descripcion, oc, destino, '
+      + 'items: [{producto, descripcion, cantidad, precio, subtotal}], neto, iva, percepcion, total, cae (si se pide o no), mail (a quién)}. '
+      + 'avisos: lo que conviene saber; cambios_ficha: cambios a la ficha del cliente que también se aprueban. Devuelve la huella: SHA-256 del body en JSON '
+      + 'canónico (claves ordenadas, sin espacios). Después de proponer, terminá la sesión.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: { type: 'integer' }, tabla: { type: 'object' }, body: { type: 'object' }, avisos: { type: 'array', items: { type: 'string' } }, cambios_ficha: { type: 'array', items: { type: 'string' } } },
+      required: ['id', 'tabla', 'body'],
+    },
+    run: async (a, ctx, env) => proponer(env, ctx, Number(a.id), a),
+  },
+  {
+    name: 'facturacion_emitiendo',
+    description: 'Agente de facturación: llamalo justo ANTES del POST a Finnegans, con la huella del body que vas a mandar y su IdentificacionExterna. '
+      + 'Si la huella no es la aprobada o la aprobación venció, devuelve error: no grabes.',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, huella: { type: 'string' }, factura_ie: { type: 'string' } }, required: ['id', 'huella', 'factura_ie'] },
+    run: async (a, ctx, env) => emitiendo(env, ctx, Number(a.id), a),
+  },
+  {
+    name: 'facturacion_resultado',
+    description: 'Agente de facturación: cierra la solicitud. estado emitida (con numero «A-00006-00010120», documento «FCVTAELECT - 2720», cae, cae_vto, total, fecha, '
+      + 'razon_social, empresa EMPRE01 o 7, detalle) o error (detalle: qué pasó y si quedó algo grabado en Finnegans). La factura queda enganchada al pedido.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'integer' }, estado: { type: 'string', enum: ['emitida', 'error'] }, numero: { type: 'string' }, documento: { type: 'string' }, cae: { type: 'string' },
+        cae_vto: { type: 'string' }, total: { type: 'number' }, fecha: { type: 'string' }, razon_social: { type: 'string' }, empresa: { type: 'string' }, detalle: { type: 'string' },
+      },
+      required: ['id', 'estado'],
+    },
+    run: async (a, ctx, env) => resultado(env, ctx, Number(a.id), a),
+  },
 ];
 
 export async function report(db: D1Database, ctx: Ctx, type: ObjectType, groupBy: string[], filters: Filter[], sumProp?: string) {

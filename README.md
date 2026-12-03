@@ -273,6 +273,10 @@ bandeja que hace más que no se lee; lo que falta sigue en la próxima. Con toke
 (estado), `PUT /hooks/gmail` (configuración, por ejemplo `{"enabled": true, "users": ["alguien@formas.ar"]}`) y
 `POST /hooks/gmail/sync` (leer ahora).
 
+Nadie tiene que conectar su Gmail: con `users: "all"` (lo de fábrica) se leen todos los usuarios activos con mail de un
+dominio propio. Si `users` es una lista, solo esas bandejas. En Configuración → Integraciones → «Mails (Gmail)» se ve
+qué bandejas se leen, cuándo se leyó cada una y su error, y si quedó una lista, el botón «Leer las de todo el equipo».
+
 ## Google Calendar
 
 Con la misma cuenta de servicio de `GOOGLE_SA_JSON` (código en `src/worker/calendar.ts`). Antes de prenderlo, en Google

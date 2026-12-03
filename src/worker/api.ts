@@ -12,7 +12,7 @@ import {
 import { associate, associationsOf, dissociate } from './associations';
 import { createActivity, getActivity, listTasks, timeline, unlinkActivity, updateActivity, type ActivityInput } from './activities';
 import { autoAssociateCompany, findCompany, findContact, upsertCompany, upsertContact } from './upsert';
-import { gmailConfig, syncAll, DEFAULT_GMAIL } from './gmail';
+import { gmailConfig, syncAll, mailboxesToRead, DEFAULT_GMAIL } from './gmail';
 import { agendarReunion, calendarConfig, DEFAULT_CALENDAR, syncCalendars, type NuevaReunion } from './calendar';
 import { assertDealVisible, canSee, companiesFor, requireCompany, teamsOf, visiblePipelineIds } from './pipelines';
 import { clickupAttachment, clickupRemitos, clickupStatus, syncClickup } from './clickup';
@@ -2430,10 +2430,14 @@ api.get('/gmail', async (c) => {
   requireRole(c.get('ctx'), 'admin');
   const db = c.env.DB;
   const { results } = await db.prepare("SELECT key, value FROM settings WHERE key LIKE 'gmail_state:%' OR key = 'gmail_last_run'").all<{ key: string; value: string }>();
+  const config = await gmailConfig(db);
+  // Todo el equipo que se podría leer (para ver en Configuración qué bandejas quedan afuera si `users` no es 'all').
+  const team = await mailboxesToRead(db, { ...config, users: 'all' });
   return c.json({
-    config: await gmailConfig(db),
+    config,
     defaults: DEFAULT_GMAIL,
     has_credentials: !!c.env.GOOGLE_SA_JSON,
+    team: team.map((u) => ({ email: u.email, name: u.name })),
     state: Object.fromEntries(results.map((r) => [r.key.replace('gmail_state:', ''), JSON.parse(r.value)])),
   });
 });

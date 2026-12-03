@@ -787,6 +787,7 @@ function Inbound() {
 interface GmailStatus {
   config: { enabled: boolean; internal_domains: string[]; ignore_domains: string[]; create_contacts_on_sent: boolean; users: string[] | 'all' };
   has_credentials: boolean;
+  team: Array<{ email: string; name: string }>;
   state: Record<string, { at?: string; logged?: number; seen?: number; pending?: number; out?: Array<{ mailbox?: string; error?: string; logged?: number }> }>;
 }
 
@@ -823,8 +824,55 @@ function Gmail() {
           {last?.at && <span className="small muted">Última pasada: {fmtDate(last.at, true)}</span>}
         </div>
         {last?.out?.some((o) => o.error) && <div className="small" style={{ color: 'var(--bad)' }}>{last.out.filter((o) => o.error).map((o) => `${o.mailbox}: ${o.error}`).join(' · ')}</div>}
+        <GmailBandejas data={st.data} last={last} save={save} />
       </div>
     </div>
+  );
+}
+
+// Qué bandejas se leen y cómo le fue a cada una. Si la configuración quedó con una lista (`users`, por ejemplo de una
+// prueba con una sola casilla), las demás no se leen: se avisa y se puede volver a todo el equipo.
+function GmailBandejas({ data, last, save }: {
+  data: GmailStatus;
+  last?: { out?: Array<{ mailbox?: string; error?: string; logged?: number; skipped?: string }> };
+  save: (patch: Partial<GmailStatus['config']>) => Promise<void>;
+}) {
+  const users = data.config.users;
+  const wanted = users === 'all' ? null : users.map((e) => e.toLowerCase());
+  const lee = (email: string) => !wanted || wanted.includes(email.toLowerCase());
+  const afuera = data.team.filter((u) => !lee(u.email));
+  const out = new Map((last?.out ?? []).filter((o) => o.mailbox).map((o) => [o.mailbox!.toLowerCase(), o]));
+  return (
+    <>
+      {wanted ? (
+        <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+          <span className="small" style={{ color: 'var(--bad)' }}>
+            Solo se leen {wanted.length === 1 ? 'la bandeja' : `${wanted.length} bandejas`} ({wanted.join(', ')}). {afuera.length} del equipo quedan afuera.
+          </span>
+          <button className="btn" disabled={!data.config.enabled} onClick={() => save({ users: 'all' })}>Leer las de todo el equipo</button>
+        </div>
+      ) : <span className="small muted">Se leen las bandejas de todo el equipo ({data.team.length}), con la cuenta de servicio: nadie tiene que conectar nada.</span>}
+      <div className="table-wrap"><table className="grid small">
+        <thead><tr><th>Bandeja</th><th>Última lectura</th><th>Registrados</th><th>Estado</th></tr></thead>
+        <tbody>
+          {data.team.map((u) => {
+            const s = data.state[u.email];
+            const o = out.get(u.email.toLowerCase());
+            return (
+              <tr key={u.email}>
+                <td>{u.name}<div className="muted">{u.email}</div></td>
+                <td>{s?.at ? fmtDate(s.at, true) : 'nunca'}</td>
+                <td>{s?.logged ?? '—'}{s?.pending ? ` · ${s.pending} pendientes` : ''}</td>
+                <td>{!lee(u.email) ? <span className="muted">No se lee</span>
+                  : o?.error ? <span style={{ color: 'var(--bad)' }}>{o.error}</span>
+                  : o?.skipped ? <span className="muted">Sigue en la próxima pasada</span>
+                  : s?.at ? 'Al día' : <span className="muted">Todavía no se leyó</span>}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table></div>
+    </>
   );
 }
 

@@ -38,6 +38,7 @@ import { adjunto, bandeja, borrarMensaje, conversacion, editarMensaje, escribir,
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { buscarGifs } from './gifs';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
+import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
 import { cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, permisoPorImportacion, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, validarPermisoImportacion, type CambioMarketing, type PermisoImportacion } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { actualizarBoceto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
@@ -1647,7 +1648,12 @@ api.get('/bocetos/:id/archivo', async (c) => {
 // ---------- Email marketing (marketing.ts, docs/EMAIL-MARKETING.md) ----------
 
 // El estado de marketing del contacto: lo ven todos menos Producción y Logística; lo cambian Marketing y Admin.
-api.get('/records/contact/:id/marketing', async (c) => c.json(await marketingDe(c.env.DB, c.get('ctx'), await registroVisible(c, Number(c.req.param('id'))))));
+api.get('/records/contact/:id/marketing', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  const mk = await marketingDe(c.env.DB, c.get('ctx'), rec);
+  // Las listas fijas en las que está (parte 3), para quien arma los segmentos.
+  return c.json({ ...mk, listas: mk.puede_cambiar ? await listasDeContacto(c.env.DB, rec.id) : [] });
+});
 api.patch('/records/contact/:id/marketing', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
   return c.json(await cambiarMarketing(c.env.DB, c.get('ctx'), rec, await c.req.json<CambioMarketing>()));
@@ -1671,6 +1677,20 @@ api.get('/marketing/supresion', async (c) => c.json(await listaSupresion(c.env.D
 api.post('/marketing/supresion/importar', async (c) => {
   const { filas, fuente } = await c.req.json<{ filas: Array<Record<string, unknown>>; fuente?: string }>();
   return c.json(await importarSupresion(c.env.DB, c.get('ctx'), filas, fuente ?? ''));
+});
+
+// Segmentos y listas (segmentos.ts, parte 3): los ven y arman Marketing y Admin.
+api.get('/marketing/segmentos', async (c) => c.json(await listarSegmentos(c.env.DB, c.get('ctx'))));
+api.post('/marketing/segmentos', async (c) => c.json(await guardarSegmento(c.env.DB, c.get('ctx'), null, await c.req.json<CuerpoSegmento>())));
+// El conteo en vivo (SEG-05): de uno guardado o de la regla que se está armando, con cuántos entran y por qué no el resto.
+api.post('/marketing/segmentos/contar', async (c) => c.json(await contarSegmento(c.env.DB, c.get('ctx'), await c.req.json<PedidoConteo>())));
+api.get('/marketing/segmentos/:id', async (c) => c.json(await verSegmento(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+api.put('/marketing/segmentos/:id', async (c) => c.json(await guardarSegmento(c.env.DB, c.get('ctx'), Number(c.req.param('id')), await c.req.json<CuerpoSegmento>())));
+api.delete('/marketing/segmentos/:id', async (c) => c.json(await borrarSegmento(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+api.post('/marketing/segmentos/:id/contactos', async (c) => c.json(await agregarALista(c.env.DB, c.get('ctx'), Number(c.req.param('id')), await c.req.json<{ ids?: unknown[]; emails?: unknown[] }>())));
+api.post('/marketing/segmentos/:id/quitar', async (c) => {
+  const { ids } = await c.req.json<{ ids: unknown[] }>();
+  return c.json(await quitarDeLista(c.env.DB, c.get('ctx'), Number(c.req.param('id')), ids));
 });
 
 // ---------- Logos del cliente (logos.ts, drive.ts) ----------

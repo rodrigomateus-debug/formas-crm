@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { http, qs, useMeta, useToast, propsOf, propOf, stageOf, faltanObligatorias, OBJECTS, Icon, type Filter, type ObjectType, type Property } from '../lib';
 import { Modal, PropertyInput, StageSelect, userOption } from '../components';
 import { Select } from '../Select';
+import { AgregarALista } from './Segmentos';
+import { veEmailMarketing } from './EmailMarketing';
 
 // Acciones masivas, como la barra de selección de HubSpot: Asignar, Editar, Crear tareas y Borrar, en la tabla y en el
 // tablero. Con «Seleccionar los N» se trabaja sobre todo lo filtrado (no solo la página). Se manda de a 200 y, al final,
@@ -9,7 +11,7 @@ import { Select } from '../Select';
 
 export type Selection = { ids: Set<number>; all: boolean };
 type Failed = { id: number; name?: string; error: string };
-type Kind = '' | 'assign' | 'edit' | 'tasks' | 'result';
+type Kind = '' | 'assign' | 'edit' | 'tasks' | 'result' | 'lista';
 
 export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone }: {
   type: ObjectType; sel: Selection; total?: number; query: { q?: string; groups?: Filter[][] };
@@ -53,6 +55,7 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
         {propOf(meta, type, 'owner_id') && <button className="btn sm" onClick={() => setShow('assign')}>Asignar</button>}
         <button className="btn sm" onClick={() => setShow('edit')}>Editar</button>
         <button className="btn sm" onClick={() => setShow('tasks')}>Crear tareas</button>
+        {type === 'contact' && veEmailMarketing(meta.me) && meta.me.role !== 'viewer' && <button className="btn sm" onClick={() => setShow('lista')}>Agregar a una lista</button>}
         {['admin', 'manager'].includes(meta.me.role) && (
           <button className="btn sm danger" onClick={() => {
             if (confirm(`¿Borrar ${count.toLocaleString('es-AR')} ${word}? Se pueden restaurar desde la ficha.`)) run('Borrados', { archive: true });
@@ -63,6 +66,7 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
       {show === 'assign' && <AssignModal count={count} onClose={() => setShow('')} onSave={(owner) => run('Asignados', { props: { owner_id: owner } })} />}
       {show === 'edit' && <BulkEdit type={type} count={count} onClose={() => setShow('')} onSave={(props) => run('Actualizados', { props })} />}
       {show === 'tasks' && <TasksModal type={type} count={count} onClose={() => setShow('')} onSave={(task) => run('Tareas creadas', { task })} />}
+      {show === 'lista' && <AgregarALista count={count} ids={ids} onClose={() => setShow('')} onListo={() => { setShow(''); onClear(); }} />}
       {show === 'result' && result && (
         <Modal title={`${result.verb}: ${result.done.toLocaleString('es-AR')} listos, ${result.failed.length.toLocaleString('es-AR')} no`} onClose={() => setShow('')}
           footer={<button className="btn primary" onClick={() => setShow('')}>Entendido</button>}>

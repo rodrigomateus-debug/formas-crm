@@ -4,10 +4,11 @@ import { http, qs, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, useDebo
 import { Modal } from '../components';
 import { Select } from '../Select';
 import { parseCsv } from './Import';
+import { SegmentosPanel } from './Segmentos';
 
 // Email marketing (pedido de Rodrigo del 03/12/2026, sobre los requisitos de Eros; src/worker/marketing.ts,
-// docs/EMAIL-MARKETING.md). Parte 1: el estado de marketing en la ficha del contacto y la lista de supresión. Las campañas,
-// plantillas y segmentos llegan en las partes siguientes, como pestañas de esta misma pantalla.
+// docs/EMAIL-MARKETING.md). Parte 1: el estado de marketing en la ficha del contacto y la lista de supresión. Parte 3: los
+// segmentos y listas (Segmentos.tsx). Las plantillas y campañas llegan como pestañas de esta misma pantalla.
 
 type Estado = 'puede_recibir' | 'sin_permiso' | 'pausa' | 'baja' | 'rebotado' | 'queja';
 export const ESTADO_MK: Record<Estado, { texto: string; clase: string }> = {
@@ -29,6 +30,7 @@ interface Marketing {
   actualizado: { at: string; quien: string | null } | null;
   supresion: { motivo: string; fuente: string; detalle: string | null; at: string; quien: string | null } | null;
   casilla: { tipo: 'personal' | 'laboral' | null; rol: boolean; descartable: boolean } | null;
+  listas?: Array<{ id: number; nombre: string }>;
   historial: Array<{ id: number; campo: string; antes: string | null; despues: string | null; motivo: string | null; origen: string; created_at: string; quien: string | null }>;
   opciones: { bases: Record<string, string>; temas: Array<{ clave: string; nombre: string }> };
   puede_cambiar: boolean; puede_dar_baja: boolean;
@@ -66,6 +68,7 @@ export function MarketingCard({ contactId, onCambio }: { contactId: number; onCa
         {!m.supresion && m.base && <div><span className="muted">Permiso:</span> {m.opciones.bases[m.base] ?? m.base}{m.base_at ? `, ${fmtDate(m.base_at)}` : ''}
           {m.evidencia?.detalle ? <div className="muted">{String(m.evidencia.detalle)}</div> : null}</div>}
         {!m.supresion && temas.length > 0 && <div><span className="muted">Temas:</span> {temas.join(', ')}</div>}
+        {m.listas && m.listas.length > 0 && <div><span className="muted">Listas:</span> {m.listas.map((l) => l.nombre).join(', ')}</div>}
         {m.casilla && <div className="muted">
           Casilla {m.casilla.tipo === 'personal' ? 'personal' : 'laboral'}{m.casilla.rol ? ' · de un sector (no de una persona)' : ''}{m.casilla.descartable ? ' · descartable' : ''}
         </div>}
@@ -194,17 +197,21 @@ interface Supresion { filas: Array<{ email: string; motivo: string; fuente: stri
 
 export default function EmailMarketingPage() {
   const [sp, setSp] = useSearchParams();
-  const pestana = sp.get('t') ?? 'supresion';
+  const pestana = sp.get('t') === 'supresion' ? 'supresion' : 'segmentos';
+  const tab = (k: string, texto: string) => (
+    <button type="button" role="tab" aria-selected={pestana === k} className={`tab${pestana === k ? ' on' : ''}`} onClick={() => setSp(k === 'segmentos' ? {} : { t: k }, { replace: true })}>{texto}</button>
+  );
   return (
     <div className="content">
       <div className="page-head"><h1>Marketing</h1></div>
       <p className="muted" style={{ marginTop: -8, marginBottom: 16, maxWidth: 760 }}>
-        Quién puede recibir mails de marketing y quién no. Las campañas, plantillas y segmentos se suman acá en las próximas partes.
+        A quién le pueden llegar mails de marketing y a quién no. Las plantillas y las campañas se suman acá en las próximas partes.
       </p>
       <div className="tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={pestana === 'supresion'} className={`tab${pestana === 'supresion' ? ' on' : ''}`} onClick={() => setSp({}, { replace: true })}>Supresión</button>
+        {tab('segmentos', 'Segmentos y listas')}
+        {tab('supresion', 'Supresión')}
       </div>
-      <SupresionPanel />
+      {pestana === 'segmentos' ? <SegmentosPanel /> : <SupresionPanel />}
     </div>
   );
 }

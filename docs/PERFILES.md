@@ -206,6 +206,7 @@ ni con operaciones:
 | Analíticas | Consultas por WhatsApp, todas | Mirar |
 | Notas de productos | Sí | Mirar |
 | Marketing (menú y ficha) | Estado de marketing de cualquier contacto y la lista de supresión ([EMAIL-MARKETING.md](EMAIL-MARKETING.md)) | Cambiar permiso, temas y estado (con motivo); no carga la supresión desde un archivo |
+| Segmentos y listas (menú Marketing) | Todos los segmentos y listas, con su conteo | Armarlos, cargar listas fijas (también desde Contactos, «Agregar a una lista») y borrarlos. Solo mira: los ve. Comercial, Back office y Operaciones: no los ven |
 | Producción, Cronograma, Recorridos, Entregas, Configuración | No | No |
 | Tareas, actividad y conversaciones | Las suyas y las de lo que ve | Lo de siempre |
 | Inicio | Los números de negocios de todo el equipo (o de una persona) y sus tareas; sin la estimación ni los pedidos | |

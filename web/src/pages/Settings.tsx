@@ -51,8 +51,8 @@ function FacturacionConfig() {
       </label>
       <div className="stack" style={{ gap: 4 }}>
         <b>El agente</b>
-        {!d?.configurado ? <span className="muted small">Todavía no arranca solo: falta conectar la tarea programada de Claude que hace de agente
-          (secretos FACT_AGENTE_URL y FACT_AGENTE_TOKEN del Worker, ver docs/FACTURACION.md). Mientras tanto, se corre a mano.</span>
+        {!d?.configurado ? <span className="muted small">Corre solo cada hora, de lunes a viernes de 9 a 19, desde la tarea programada de Claude de facturación.
+          Para lo urgente, en el pedido está «Urgente: revisarla ya» (GitHub Actions, ver docs/FACTURACION.md).</span>
           : <span className="small">{!d.ultimo_at ? 'Conectado. Todavía no se despertó nunca.'
             : <>{d.ok ? 'Se despertó' : 'Falló al despertarlo'} el {new Date(d.ultimo_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}
               {d.ok && d.sesion_url && <> · <a href={d.sesion_url} target="_blank" rel="noreferrer">ver la sesión</a></>}

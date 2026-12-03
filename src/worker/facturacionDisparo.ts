@@ -1,6 +1,6 @@
-import type { Env } from './env';
+import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
-import { facturacionConfig } from './facturacion';
+import { abiertaPara, evento, facturacionConfig, puedeResponder } from './facturacion';
 
 // Despertar al agente de facturación (docs/FACTURACION.md, etapa 2). El agente es una tarea programada de Claude sin horario,
 // en la cuenta de quien factura (corre con su suscripción), con un disparador por API: el Hub le hace un POST cuando hay algo
@@ -103,4 +103,46 @@ export async function despertarAgente(env: Env, origen: 'evento' | 'cron' | 'pru
     console.error('facturación: no se pudo despertar al agente', sig.error);
     return { disparado: false, motivo: 'error' };
   }
+}
+
+// ---------- Corrida urgente (GitHub Actions) ----------
+//
+// La tarea programada corre cada hora en horario laboral. Para lo que no puede esperar, el botón «Urgente: revisarla ya» del
+// pedido dispara el workflow `agente.yml` del repo privado del agente (FACT_GH_REPO), que corre Claude Code con el mismo
+// skill y el mismo usuario del Hub. Es privado porque sus registros muestran clientes e importes. Lo pueden tocar quien pidió
+// la factura, quien puede pedirla y quien aprueba; una vez cada 10 minutos por solicitud y 6 por hora en total.
+
+const REPO_AGENTE = 'rodrigomateus-debug/formas-facturacion-agente';
+const WORKFLOW_AGENTE = 'agente.yml';
+const URGENTE_ESPERA_MIN = 10;
+const URGENTE_TOPE_HORA = 6;
+
+export async function pedirUrgente(env: Env, ctx: Ctx, id: number) {
+  const { f, row } = await abiertaPara(env, ctx, id);
+  await puedeResponder(env, ctx, f, row);
+  if (!env.FACT_GH_TOKEN) throw new HttpError(400, 'La corrida urgente del agente no está configurada.');
+  if (!(await facturacionConfig(env.DB)).activa) throw new HttpError(403, 'La facturación desde el Hub está apagada (Configuración).');
+  const tomadaRecien = f.estado === 'en_revision' && !!f.tomada_at && Date.now() - Date.parse(f.tomada_at) < TOMA_DURA;
+  if (!['solicitada', 'en_revision', 'aprobada', 'emitiendo'].includes(f.estado) || tomadaRecien) {
+    throw new HttpError(409, tomadaRecien ? 'El agente ya la está revisando.'
+      : f.estado === 'con_preguntas' ? 'El agente está esperando una respuesta: contestá la pregunta primero.'
+      : f.estado === 'para_aprobar' ? 'La propuesta está esperando la aprobación.' : 'Esta facturación ya terminó.');
+  }
+  const reciente = await env.DB.prepare(`SELECT 1 FROM facturacion_eventos WHERE facturacion_id = ? AND tipo = 'urgente'
+    AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?)`).bind(id, `-${URGENTE_ESPERA_MIN} minutes`).first();
+  if (reciente) throw new HttpError(429, `Ya se pidió hace menos de ${URGENTE_ESPERA_MIN} minutos: el agente está en camino.`);
+  const enHora = await env.DB.prepare(`SELECT COUNT(*) AS n FROM facturacion_eventos WHERE tipo = 'urgente'
+    AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-60 minutes')`).first<{ n: number }>();
+  if ((enHora?.n ?? 0) >= URGENTE_TOPE_HORA) throw new HttpError(429, 'Se pidieron muchas corridas urgentes en la última hora: esperá la próxima corrida del agente.');
+
+  const url = `${env.GITHUB_API_URL ?? 'https://api.github.com'}/repos/${env.FACT_GH_REPO ?? REPO_AGENTE}/actions/workflows/${WORKFLOW_AGENTE}/dispatches`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.FACT_GH_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'formas-crm', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json' },
+    body: JSON.stringify({ ref: 'main', inputs: { solicitud: String(id) } }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new HttpError(502, `No se pudo despertar al agente (GitHub HTTP ${res.status}).`);
+  await evento(env.DB, ctx, id, 'urgente', null);
+  return { ok: true };
 }

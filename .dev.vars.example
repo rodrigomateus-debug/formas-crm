@@ -40,3 +40,6 @@ FACT_AGENTE_URL=http://localhost:8791/fire
 FACT_AGENTE_TOKEN=prueba
 # Revisión de mails al importar (test/email-marketing.test.mjs): DNS sobre HTTPS simulado en el puerto 8792.
 DNS_API_URL=http://localhost:8792/dns-query
+# Corrida urgente del agente (test/facturacion-disparo.test.mjs): GitHub simulado en el mismo puerto.
+FACT_GH_TOKEN=prueba
+GITHUB_API_URL=http://localhost:8791/github

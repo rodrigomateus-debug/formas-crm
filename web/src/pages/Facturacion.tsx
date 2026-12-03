@@ -19,7 +19,7 @@ interface Solicitud {
   error: string | null; agente_sesion: string | null; eventos?: Evento[];
 }
 interface Vista {
-  activa: boolean; puede_pedir: boolean; puede_aprobar: boolean; puede_responder: boolean; sin_pedido_finnegans: boolean;
+  activa: boolean; puede_pedir: boolean; puede_aprobar: boolean; puede_responder: boolean; sin_pedido_finnegans: boolean; urgente?: boolean;
   actual: Solicitud | null; anteriores: Solicitud[];
 }
 
@@ -37,7 +37,7 @@ const ESTADO: Record<Estado, { label: string; tag: string }> = {
 const ABIERTA: Estado[] = ['solicitada', 'en_revision', 'con_preguntas', 'para_aprobar', 'aprobada', 'emitiendo'];
 
 const EVENTO: Record<string, string> = {
-  solicitud: 'pidió la factura', respuesta: 'respondió', cambios: 'pidió cambios', aprobacion: 'aprobó la emisión', cancelacion: 'canceló',
+  solicitud: 'pidió la factura', urgente: 'pidió que el agente la revise ya', respuesta: 'respondió', cambios: 'pidió cambios', aprobacion: 'aprobó la emisión', cancelacion: 'canceló',
   pregunta: 'preguntó', propuesta: 'propuso la factura', emitida: 'emitió la factura', error: 'no pudo facturar', mensaje: '',
 };
 
@@ -204,6 +204,13 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
             )}
             {d.puede_aprobar && s.agente_sesion && /^https:\/\//.test(s.agente_sesion) && (
               <a className="small" href={s.agente_sesion} target="_blank" rel="noreferrer">Ver la sesión del agente</a>
+            )}
+            {d.urgente && d.puede_responder && ['solicitada', 'en_revision', 'aprobada', 'emitiendo'].includes(s.estado) && (
+              <div className="row wrap" style={{ gap: 8 }}>
+                <button className="btn sm" disabled={ocupado} title="El agente corre solo cada hora en horario laboral. Esto lo despierta ahora."
+                  onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/urgente`, {}), 'Listo: el agente arranca en un par de minutos')}>Urgente: revisarla ya</button>
+                <span className="small muted">Si no, la toma en la próxima corrida (cada hora, de lunes a viernes de 9 a 19).</span>
+              </div>
             )}
             {abierta && d.puede_responder && s.estado !== 'emitiendo' && (
               <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} disabled={ocupado}

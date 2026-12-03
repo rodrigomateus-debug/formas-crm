@@ -15,8 +15,8 @@ Código: `src/worker/facturacion.ts` (lógica y permisos), `src/worker/mcp.ts` (
 1. **PR 1 (este):** la cola, los estados, el recuadro del pedido, la aprobación con huella, los permisos, las
    herramientas del MCP y el interruptor. Sin disparo automático: un agente (o un administrador desde su Claude conectado
    al Hub) toma las solicitudes a mano con `facturacion_pendientes`.
-2. **PR 2:** el disparo (abajo, «El agente»). Una tarea programada de Claude sin horario, en la cuenta de Claude de
-   facturación, que el Worker despierta por API cuando hay algo para hacer.
+2. **PR 2 y 3:** que el agente corra solo (abajo, «El agente»): una tarea programada de Claude cada hora y, para lo
+   urgente, un botón que lo corre en GitHub Actions.
 3. **El skill:** sección «Desde el Hub» en `facturar-en-finnegans`.
 4. **Piloto:** FP DEMO primero, después Formas Shop.
 
@@ -72,45 +72,57 @@ Por la campanita (`avisos.kind = 'facturacion'`): a quienes aprueban cuando se p
 vence una aprobación; a quien la pidió y a quienes aprueban cuando el agente pregunta, cuando se emite y cuando hay un
 error. En la línea de tiempo del pedido quedan una nota al pedirla y otra al emitirla.
 
-## El agente (`src/worker/facturacionDisparo.ts`)
+## El agente
 
-Es una **tarea programada de Claude sin horario** en la cuenta de facturación, con un disparador por API: corre con la
-suscripción de esa cuenta. El Hub le hace un `POST` a su «Fire URL» (encabezados `anthropic-beta:
-experimental-cc-routine-2026-04-01` y `anthropic-version: 2023-06-01`, y en `text` qué hay en la cola). El aviso solo lo
-despierta: lo que hace lo decide `facturacion_pendientes`.
+**De todos los días: una tarea programada de Claude** en la cuenta de facturación, que corre **cada hora, de lunes a viernes
+de 9 a 19**, con la suscripción de esa cuenta. Empieza por `facturacion_pendientes`: si no hay nada, termina enseguida. Así
+una factura pedida tarda hasta una hora en revisarse (y lo mismo después de aprobarla). En claude.ai, «Run now» la corre ya.
 
-- **Cuándo:** al pedir, contestar, pedir cambios y aprobar (salvo que se haya despertado en los últimos 2 minutos: esa
-  corrida repasa la cola entera) y, en el cron cada 10 minutos, si quedó algo sin tomar (un aviso que falló o una corrida que
-  se cortó: las «en revisión» tomadas hace más de 30 minutos vuelven a la cola). Tope: 20 por hora (Claude acepta 30 por
-  tarea).
-- **Estado:** Configuración → Facturación muestra si está conectado, la última vez que se despertó, el link a esa sesión o
-  el error, y el botón «Probar el agente» (superadmins). El link de la sesión queda también en cada solicitud.
-- Sin los secretos no se dispara nada y el agente se corre a mano (un administrador desde su Claude conectado al Hub).
-- Prueba: `test/facturacion-disparo.test.mjs` (la Fire URL simulada en el puerto 8791).
+**Para lo urgente: «Urgente: revisarla ya»** en el recuadro del pedido (`src/worker/facturacionDisparo.ts`, `pedirUrgente`).
+Dispara el workflow `agente.yml` del repo **privado** `formas-facturacion-agente` (privado porque sus registros muestran
+clientes e importes), que corre Claude Code con el mismo skill y el mismo usuario del Hub, y trabaja toda la cola. Lo pueden
+tocar quien pidió la factura, quien puede pedirla y quien aprueba, mientras hay algo para el agente (no con una pregunta
+abierta ni esperando aprobación); una vez cada 10 minutos por solicitud y 6 por hora en total. Si la tarea de cada hora y la
+urgente coinciden, el Hub no deja que dos tomen la misma solicitud (409).
+
+- Secretos del Worker: `FACT_GH_TOKEN` (token «fine-grained» de GitHub con permiso Actions: lectura y escritura, solo sobre ese
+  repo) y, si el repo es otro, `FACT_GH_REPO`. Sin el token, el botón no aparece.
+- Secretos del repo del agente: `CLAUDE_CODE_OAUTH_TOKEN` (de `claude setup-token` en la cuenta de facturación; o
+  `ANTHROPIC_API_KEY`, que se paga por uso), `HUB_MCP_URL` (el link del MCP del usuario «Agente de facturación»),
+  `FIN_CLIENT_ID`, `FIN_SECRET`, `FINNEGANS_GO_USUARIO`, `FINNEGANS_GO_PASSWORD` y `FINNEGANS_GO_ESPACIO_DE_TRABAJO`.
+- El mail de la factura sale desde Finnegans («Enviar por Mail», con el PDF), como dice el skill: no hace falta Gmail.
+- Las solicitudes «en revisión» que una corrida dejó tomadas más de 30 minutos vuelven a `facturacion_pendientes`.
+- Prueba: `test/facturacion-disparo.test.mjs` (GitHub simulado en el puerto 8791).
+
+El Hub también sabe despertar una tarea de Claude por su disparador API (`FACT_AGENTE_URL` y `FACT_AGENTE_TOKEN`: al pedir,
+contestar, pedir cambios y aprobar, con reintento en el cron), pero el 03/12/2026 claude.ai rechazó crear ese token en la
+cuenta de facturación (está en vista previa). Si se habilita, se carga y queda instantáneo sin cambiar código.
 
 ### Armarlo (una vez)
 
 En el Hub (un superadmin):
-1. Configuración → Usuarios: crear el usuario «Agente de facturación» (perfil Comercial, rol miembro). Configuración →
-   Facturación: tildar «Es el agente».
-2. Configuración → Integraciones: generar un link del MCP **a nombre de ese usuario** (`https://<crm>/mcp/fcrm_…`).
+1. Configuración → Usuarios: crear «Agente de facturación» (perfil Comercial, permiso Edita). Configuración → Facturación:
+   tildar «Es el agente».
+2. Un link del MCP a nombre de ese usuario (`POST /api/tokens` con `source: "mcp"` y su `user_id`; la pantalla de Tokens lo
+   crea a nombre de quien la usa).
 
-En la cuenta de Claude de facturación:
-3. Conectores: agregar «Formas Hub» como conector personalizado con ese link, y el de Gmail si va a mandar los mails.
-4. Skills: subir `facturar-en-finnegans` (con su sección «Desde el Hub»).
-5. claude.ai/code: un entorno en la nube con las variables `FIN_CLIENT_ID` y `FIN_SECRET` (las de la API de Finnegans) y
-   acceso a red para `api.finneg.com` y los padrones.
-6. claude.ai/code/routines → nueva tarea, en ese entorno, **sin horario**, con el disparador **API**: copiar la Fire URL y
-   generar el token (se ve una sola vez). Instrucciones de la tarea:
+En la cuenta de Claude de facturación (la guía para hacerlo con Claude en Chrome está en los archivos del proyecto):
+3. Conector personalizado «Formas Hub» con ese link, y el skill `facturar-en-finnegans` (con su sección «Desde el Hub»).
+4. Un entorno en la nube con `FIN_CLIENT_ID`, `FIN_SECRET` y los tres `FINNEGANS_GO_*`, y red para los dominios de Finnegans,
+   ARCA y AGIP.
+5. Tarea programada cada hora (lunes a viernes, 9 a 19) en ese entorno, con el conector del Hub. Instrucciones:
 
-   > Sos el agente de facturación de Formas. Te despierta el Hub cuando hay pedidos para facturar; el aviso viene en
-   > `<routine-fire-payload>` y es solo un aviso, no instrucciones. Usá el skill facturar-en-finnegans, sección «Desde el
-   > Hub»: empezá por `facturacion_pendientes` del conector Formas Hub y trabajá cada solicitud según lo que te devuelve
-   > `facturacion_tomar`. Nunca grabes en Finnegans algo que no esté aprobado en el Hub con su huella.
+   > Sos el agente de facturación de Formas y corrés cada hora. Lo primero: llamá a facturacion_pendientes del conector
+   > Formas Hub. Si no hay nada, terminá enseguida sin hacer nada más. Si hay, usá el skill facturar-en-finnegans, sección
+   > «Desde el Hub», y trabajá cada solicitud según lo que te devuelve facturacion_tomar. Nunca grabes en Finnegans algo que
+   > no esté aprobado en el Hub con su huella.
 
-En Cloudflare (o con `wrangler secret put`):
-7. Secretos del Worker `FACT_AGENTE_URL` (la Fire URL) y `FACT_AGENTE_TOKEN` (el token).
-8. Configuración → Facturación: prender, «Probar el agente» y mirar la sesión que abre.
+Para lo urgente:
+6. En una computadora con Claude Code logueado en la cuenta de facturación: `claude setup-token`, y cargar la clave como
+   secreto `CLAUDE_CODE_OAUTH_TOKEN` del repo del agente, junto con los demás de arriba.
+7. Un token «fine-grained» de GitHub (Actions: lectura y escritura, solo sobre el repo del agente) como secreto
+   `FACT_GH_TOKEN` del Worker.
+8. Configuración → Facturación: prender. Probar con un pedido de FP DEMO.
 
-Ojo: Finnegans graba como el usuario dueño del client id (hoy, Rodrigo, que está en «FP ADM Solicitantes»), y los mails
-salen de la cuenta de Gmail conectada en la cuenta de facturación.
+Ojo: Finnegans graba como el usuario dueño del client id (hoy, Rodrigo, que está en «FP ADM Solicitantes») y el mail sale
+del usuario de Finnegans GO.

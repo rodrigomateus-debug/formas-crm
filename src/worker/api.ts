@@ -1,7 +1,7 @@
 import { procesarSalidaClickup } from './clickup';
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
-import { despertarAgente, estadoDisparo } from './facturacionDisparo';
+import { despertarAgente, estadoDisparo, pedirUrgente } from './facturacionDisparo';
 import { aprobar, cancelar, facturacionConfig, facturacionDelPedido, guardarFacturacionConfig, pedirCambios, pedirFactura, responder } from './facturacion';
 import { Hono } from 'hono';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
@@ -1241,6 +1241,7 @@ api.post('/records/order/:id/facturacion', async (c) => { const r = await pedirF
 api.post('/facturaciones/:id/responder', async (c) => { const r = await responder(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json()); despertar(c); return c.json(r); });
 api.post('/facturaciones/:id/cambios', async (c) => { const r = await pedirCambios(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json()); despertar(c); return c.json(r); });
 api.post('/facturaciones/:id/aprobar', async (c) => { const r = await aprobar(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json()); despertar(c); return c.json(r); });
+api.post('/facturaciones/:id/urgente', async (c) => c.json(await pedirUrgente(c.env, c.get('ctx'), Number(c.req.param('id')))));
 api.post('/facturaciones/:id/cancelar', async (c) => c.json(await cancelar(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json().catch(() => ({})))));
 api.get('/facturacion/config', async (c) => c.json({ ...(await facturacionConfig(c.env.DB)), disparo: await estadoDisparo(c.env) }));
 // «Probar el agente» de Configuración: lo despierta ahora aunque no haya nada (superadmins).

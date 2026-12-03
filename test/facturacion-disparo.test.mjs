@@ -20,11 +20,16 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // La «Fire URL» de Claude, simulada: guarda cada aviso y contesta como la API (o falla, si se le pide).
 const avisos = [];
+const dispatches = [];
 let falla = false;
 const server = createServer((req, res) => {
   let body = '';
   req.on('data', (d) => { body += d; });
   req.on('end', () => {
+    if (req.url.startsWith('/github/')) {
+      dispatches.push({ url: req.url, headers: req.headers, body: JSON.parse(body || '{}') });
+      res.writeHead(falla ? 500 : 204); res.end(); return;
+    }
     avisos.push({ headers: req.headers, body: JSON.parse(body || '{}') });
     if (falla) { res.writeHead(500, { 'content-type': 'application/json' }); res.end('{"error":"caído"}'); return; }
     res.writeHead(200, { 'content-type': 'application/json' });
@@ -82,4 +87,44 @@ test('el Hub despierta al agente cuando hay algo para hacer', async () => {
   await api('POST', `/facturaciones/${f2.id}/cancelar`, {});
   await api('PUT', '/facturacion/config', { activa: false });
   assert.equal((await api('POST', '/facturacion/despertar', {})).data.motivo, 'apagada');
+});
+
+test('«Urgente: revisarla ya» dispara al agente en GitHub Actions', async () => {
+  assert.equal((await api('PUT', '/facturacion/config', { activa: true })).status, 200);
+  const pedido = (await api('POST', '/records/order', { props: { hs_order_name: `PDV Urgente ${RUN}` } })).data;
+  sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - 6${String(Date.now()).slice(-6)}') WHERE id = ${Number(pedido.id)}`);
+  const f = (await api('POST', `/records/order/${pedido.id}/facturacion`, {})).data;
+  assert.equal((await api('GET', `/records/order/${pedido.id}/facturacion`)).data.urgente, true);
+
+  // Una vendedora que no la pidió no puede.
+  const vend = (await api('POST', '/users', { email: `vend.urg.${RUN}@formas.ar`, name: `Vale ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  asUser = vend.email;
+  assert.ok([403, 404].includes((await api('POST', `/facturaciones/${f.id}/urgente`, {})).status));
+  asUser = null;
+
+  const r = await api('POST', `/facturaciones/${f.id}/urgente`, {});
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(dispatches.length, 1);
+  assert.match(dispatches[0].url, /\/github\/repos\/rodrigomateus-debug\/formas-facturacion-agente\/actions\/workflows\/agente\.yml\/dispatches$/);
+  assert.equal(dispatches[0].headers.authorization, 'Bearer prueba');
+  assert.deepEqual(dispatches[0].body, { ref: 'main', inputs: { solicitud: String(f.id) } });
+  // Queda en el historial y no se repite enseguida.
+  const v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
+  assert.ok(v.actual.eventos.some((e) => e.tipo === 'urgente'));
+  assert.equal((await api('POST', `/facturaciones/${f.id}/urgente`, {})).status, 429);
+  assert.equal(dispatches.length, 1);
+
+  // Con una pregunta abierta, no: primero hay que contestar.
+  sql(`UPDATE facturaciones SET estado = 'con_preguntas', pregunta = '{"texto":"¿Mes anterior?"}' WHERE id = ${f.id}`);
+  assert.equal((await api('POST', `/facturaciones/${f.id}/urgente`, {})).status, 409);
+
+  // Si GitHub falla, se avisa y no queda registrado.
+  const p2 = (await api('POST', '/records/order', { props: { hs_order_name: `PDV Urgente2 ${RUN}` } })).data;
+  sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - 5${String(Date.now()).slice(-6)}') WHERE id = ${Number(p2.id)}`);
+  const f2 = (await api('POST', `/records/order/${p2.id}/facturacion`, {})).data;
+  falla = true;
+  assert.equal((await api('POST', `/facturaciones/${f2.id}/urgente`, {})).status, 502);
+  falla = false;
+  await api('POST', `/facturaciones/${f.id}/cancelar`, {});
+  await api('POST', `/facturaciones/${f2.id}/cancelar`, {});
 });

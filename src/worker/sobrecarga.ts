@@ -4,7 +4,9 @@ import { HttpError } from './env';
 // muchas, rechaza las que no entran en la cola. Es pasajero: se reintenta unas veces acá y, si sigue, se contesta 429 con
 // Retry-After para que la integración (Darwin) vuelva a mandar sola, en vez de un 500 que no reintenta.
 // Los mensajes son los que documenta Cloudflare como reintentables (developers.cloudflare.com/d1/observability/debug-d1).
-const REINTENTABLE = /overloaded|too many requests queued|network connection lost|storage operation exceeded timeout|storage caused object to be reset|object to be reset|cannot resolve D1 DB due to transient issue|internal error in D1 DB storage/i;
+// «exceeded its CPU time limit and was reset» (03/12/2026, al entrar con Google): otra consulta pesada hizo reiniciar la
+// base y se cayeron las que estaban en curso; vuelve a andar sola.
+const REINTENTABLE = /overloaded|exceeded its CPU time limit|was reset|too many requests queued|network connection lost|storage operation exceeded timeout|storage caused object to be reset|object to be reset|cannot resolve D1 DB due to transient issue|internal error in D1 DB storage/i;
 
 export const esSobrecargaD1 = (e: unknown) => REINTENTABLE.test(String((e as Error)?.message ?? e));
 

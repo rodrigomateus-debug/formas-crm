@@ -197,17 +197,19 @@ function RevisionMails({ rev, revisando, corregir, setCorregir, saltear, setSalt
   const [ver, setVer] = useState(false);
   if (revisando) return <div className="panel panel-body small muted">Revisando los mails…</div>;
   if (!rev) return null;
-  const items: Array<[number, string]> = [[rev.invalidos, 'mal escritos'], [rev.tipeos, 'con error de tipeo'], [rev.sin_correo, 'de dominios que no reciben mails'],
-    [rev.duplicados, 'repetidos en el archivo'], [rev.suprimidos, 'ya dados de baja o rebotados'], [rev.de_sector, 'de un sector (info@, ventas@…)'], [rev.descartables, 'descartables']];
+  const pl = (n: number, uno: string, varios: string) => (n === 1 ? uno : varios);
+  const items: Array<[number, string]> = [[rev.invalidos, pl(rev.invalidos, 'mal escrito', 'mal escritos')], [rev.tipeos, 'con error de tipeo'],
+    [rev.sin_correo, pl(rev.sin_correo, 'de un dominio que no recibe mails', 'de dominios que no reciben mails')], [rev.duplicados, pl(rev.duplicados, 'repetido en el archivo', 'repetidos en el archivo')],
+    [rev.suprimidos, pl(rev.suprimidos, 'ya dado de baja o rebotado', 'ya dados de baja o rebotados')], [rev.de_sector, 'de un sector (info@, ventas@…)'], [rev.descartables, pl(rev.descartables, 'descartable', 'descartables')]];
   const hay = items.filter(([n]) => n > 0);
   return (
     <div className="panel panel-body stack small" style={{ gap: 6 }}>
       <b>Mails: {rev.ok.toLocaleString('es-AR')} de {rev.total.toLocaleString('es-AR')} bien</b>
       {!hay.length && <span className="muted">No encontré problemas.</span>}
       {hay.length > 0 && <span>{hay.map(([n, t]) => `${n.toLocaleString('es-AR')} ${t}`).join(' · ')}</span>}
-      {rev.dominios_sin_revisar > 0 && <span className="muted">{rev.dominios_sin_revisar} dominios no se pudieron revisar.</span>}
+      {rev.dominios_sin_revisar > 0 && <span className="muted">{rev.dominios_sin_revisar === 1 ? 'Un dominio no se pudo revisar.' : `${rev.dominios_sin_revisar} dominios no se pudieron revisar.`}</span>}
       {rev.tipeos > 0 && <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={corregir} onChange={(e) => setCorregir(e.target.checked)} />Corregir los errores de tipeo (gmial.com → gmail.com)</label>}
-      {(rev.invalidos + rev.sin_correo + (corregir ? 0 : rev.tipeos)) > 0 && <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={saltear} onChange={(e) => setSaltear(e.target.checked)} />Saltear las {aSaltear} filas con el mail mal escrito o sin correo</label>}
+      {(rev.invalidos + rev.sin_correo + (corregir ? 0 : rev.tipeos)) > 0 && <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={saltear} onChange={(e) => setSaltear(e.target.checked)} />{aSaltear === 1 ? 'Saltear la fila con el mail mal escrito o sin correo' : `Saltear las ${aSaltear} filas con el mail mal escrito o sin correo`}</label>}
       {rev.suprimidos > 0 && <span className="muted">Los dados de baja o rebotados se importan igual, pero no reciben marketing.</span>}
       {rev.problemas.length > 0 && <button type="button" className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => setVer(!ver)}>{ver ? 'Ocultar el detalle' : 'Ver el detalle'}</button>}
       {ver && <div style={{ maxHeight: 200, overflow: 'auto' }}>

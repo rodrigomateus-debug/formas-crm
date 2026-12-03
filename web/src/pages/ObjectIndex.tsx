@@ -704,7 +704,7 @@ function IndexFor({ type }: { type: ObjectType }) {
         centro={mode === 'table' ? pager : undefined}
         onDescartar={() => applyView(activeView)} onGuardar={saveView}
         crear={crear} setCrear={setCrear} onRecargar={() => { list.reload(); setBoardKey((k) => k + 1); }}
-        onExportar={esVentas(meta.me) ? undefined : exportCsv} />
+        onExportar={esVentas(meta.me) || esMarketing(meta.me) ? undefined : exportCsv} />
     </div>
   );
 }

@@ -199,12 +199,13 @@ ni con operaciones:
 
 | Módulo | Ve | Puede hacer |
 |---|---|---|
-| Contactos y empresas | Todos | Crear, importar y exportar; editar los suyos y los sin propietario (leads). Los de una vendedora, «Solo para ver». |
+| Contactos y empresas | Todos | Crear e importar; editar los suyos y los sin propietario (leads). Los de una vendedora, «Solo para ver». Exportar no (desde el 03/12/2026, requisito PER-03 de Email marketing: solo Admin). |
 | Negocios | Todos, de todos los pipelines | Solo mirar (no crea, no edita, no los asocia) |
 | Pedidos | No (ni en la ficha de la empresa) | No |
 | Documentos | Toda la biblioteca y el tracking de todos los enlaces | Subir y crear enlaces |
 | Analíticas | Consultas por WhatsApp, todas | Mirar |
 | Notas de productos | Sí | Mirar |
+| Marketing (menú y ficha) | Estado de marketing de cualquier contacto y la lista de supresión ([EMAIL-MARKETING.md](EMAIL-MARKETING.md)) | Cambiar permiso, temas y estado (con motivo); no carga la supresión desde un archivo |
 | Producción, Cronograma, Recorridos, Entregas, Configuración | No | No |
 | Tareas, actividad y conversaciones | Las suyas y las de lo que ve | Lo de siempre |
 | Inicio | Los números de negocios de todo el equipo (o de una persona) y sus tareas; sin la estimación ni los pedidos | |

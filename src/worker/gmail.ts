@@ -186,13 +186,19 @@ export async function syncMailbox(env: Env, user: User, cfg: GmailConfig, b: Bud
   return { mailbox: user.email, seen: read, pending, logged };
 }
 
+// Las bandejas que se leen: los usuarios activos con mail de un dominio propio y, si `users` no es 'all', solo esos.
+// (La prueba del 2 de noviembre se hizo con `users` = la casilla de Rodrigo; mientras quede así, no se lee ninguna otra.)
+export async function mailboxesToRead(db: D1Database, cfg: GmailConfig) {
+  const { results } = await db.prepare('SELECT * FROM users WHERE active = 1').all<User>();
+  const wanted = cfg.users === 'all' ? null : cfg.users.map((e) => e.toLowerCase());
+  return results.filter((u) => cfg.internal_domains.some((d) => u.email.toLowerCase().endsWith(`@${d}`)) && (!wanted || wanted.includes(u.email.toLowerCase())));
+}
+
 export async function syncAll(env: Env, b: Budget = Budget.of(env)) {
   if (!env.GOOGLE_SA_JSON) return [{ error: 'Falta el secreto GOOGLE_SA_JSON.' }];
   const cfg = await gmailConfig(env.DB);
   if (!cfg.enabled) return [{ skipped: 'La sincronización de Gmail está apagada.' }];
-  const { results } = await env.DB.prepare('SELECT * FROM users WHERE active = 1').all<User>();
-  const wanted = cfg.users === 'all' ? null : cfg.users.map((e) => e.toLowerCase());
-  const users = results.filter((u) => cfg.internal_domains.some((d) => u.email.toLowerCase().endsWith(`@${d}`)) && (!wanted || wanted.includes(u.email.toLowerCase())));
+  const users = await mailboxesToRead(env.DB, cfg);
   // Primero la bandeja que hace más que no se lee.
   const states = await env.DB.prepare("SELECT key, json_extract(value, '$.at') AS at FROM settings WHERE key LIKE 'gmail_state:%'").all<{ key: string; at: string | null }>();
   const lastAt = new Map(states.results.map((r) => [r.key.slice('gmail_state:'.length), r.at ?? '']));

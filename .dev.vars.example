@@ -35,3 +35,6 @@ DARWIN_API_URL=http://localhost:8797/darwin
 # GIFs y stickers de los chats (src/worker/gifs.ts): GIPHY simulado en las pruebas (test/gifs.test.mjs).
 GIPHY_API_KEY=prueba
 GIPHY_API_URL=http://localhost:8797/giphy
+# Facturación desde el Hub (test/facturacion-disparo.test.mjs): la tarea programada de Claude que hace de agente, simulada.
+FACT_AGENTE_URL=http://localhost:8791/fire
+FACT_AGENTE_TOKEN=prueba

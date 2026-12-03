@@ -36,6 +36,9 @@ export interface Env {
   // Finnegans: las facturas de los pedidos. Solo lectura.
   FINNEGANS_CLIENT_ID?: string;
   FINNEGANS_CLIENT_SECRET?: string;
+  // Facturación desde el Hub (facturacionDisparo.ts): la «Fire URL» y el token de la tarea programada de Claude que hace de agente.
+  FACT_AGENTE_URL?: string;
+  FACT_AGENTE_TOKEN?: string;
   // Solo para pruebas: ClickUp y Finnegans simulados.
   CLICKUP_API_URL?: string;
   SUBREQUESTS?: string;   // consultas a otros servicios por corrida (default 45; ver budget.ts)

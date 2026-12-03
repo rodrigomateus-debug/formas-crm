@@ -29,7 +29,9 @@ export default function Settings() {
 function FacturacionConfig() {
   const { meta } = useMeta();
   const toast = useToast();
-  const cfg = useAsync(() => http<{ activa: boolean }>('GET', '/facturacion/config'), []);
+  const cfg = useAsync(() => http<{ activa: boolean; disparo: { configurado: boolean; ultimo_at?: string; ok?: boolean; sesion_url?: string; error?: string } }>('GET', '/facturacion/config'), []);
+  const [probando, setProbando] = useState(false);
+  const d = cfg.data?.disparo;
   const users = useAsync(() => http<Array<UsuarioFila & { aprueba_facturas?: number; agente_facturacion?: number }>>('GET', '/users'), []);
   const puede = !!meta.superadmin;
   const patch = async (id: number, body: Record<string, unknown>) => {
@@ -47,6 +49,20 @@ function FacturacionConfig() {
           catch (err) { toast((err as Error).message, true); }
         }} /><b>Facturar desde el Hub</b>{!cfg.data?.activa && <span className="muted small">(apagado: no aparece el botón y el agente no toma nada)</span>}
       </label>
+      <div className="stack" style={{ gap: 4 }}>
+        <b>El agente</b>
+        {!d?.configurado ? <span className="muted small">Todavía no arranca solo: falta conectar la tarea programada de Claude que hace de agente
+          (secretos FACT_AGENTE_URL y FACT_AGENTE_TOKEN del Worker, ver docs/FACTURACION.md). Mientras tanto, se corre a mano.</span>
+          : <span className="small">{!d.ultimo_at ? 'Conectado. Todavía no se despertó nunca.'
+            : <>{d.ok ? 'Se despertó' : 'Falló al despertarlo'} el {new Date(d.ultimo_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}
+              {d.ok && d.sesion_url && <> · <a href={d.sesion_url} target="_blank" rel="noreferrer">ver la sesión</a></>}
+              {!d.ok && d.error && <span className="muted"> ({d.error})</span>}</>}</span>}
+        {puede && d?.configurado && <div><button className="btn" disabled={probando || !cfg.data?.activa} title={cfg.data?.activa ? undefined : 'Primero prendé la facturación.'} onClick={async () => {
+          setProbando(true);
+          try { await http('POST', '/facturacion/despertar', {}); toast('El agente se despertó'); } catch (e) { toast((e as Error).message, true); }
+          finally { setProbando(false); cfg.reload(); }
+        }}>{probando ? 'Despertando…' : 'Probar el agente'}</button></div>}
+      </div>
       <table className="grid">
         <thead><tr><th className="nosort">Usuario</th><th className="nosort centro" title="Aprueba la emisión, sobre la tabla que propone el agente. El administrador principal aprueba siempre.">Aprueba facturas</th>
           <th className="nosort centro" title="El usuario con que entra el agente (su token del MCP). Solo puede trabajar las solicitudes; nunca aprueba.">Es el agente</th></tr></thead>

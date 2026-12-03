@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { despertarAgente } from './facturacionDisparo';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { authenticate } from './auth';
@@ -195,6 +196,9 @@ export default {
         await safe(() => completarTelefonos(env.DB));
         // Las visitas a Documentos con 30 minutos sin señales y su evento en la ficha (documentos.ts; solo la base de datos).
         await safe(() => cerrarVisitas(env));
+        // Facturación desde el Hub: si quedó algo para el agente sin tomar (un aviso que falló o una corrida que se cortó), lo
+        // vuelve a despertar (facturacionDisparo.ts; como mucho cada 10 minutos).
+        await safe(() => despertarAgente(env, 'cron'));
       }
     })());
   },

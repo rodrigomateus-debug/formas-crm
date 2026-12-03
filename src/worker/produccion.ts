@@ -242,6 +242,28 @@ export async function enlazarPedido(db: D1Database, pdvTask: string, recordId: n
   await db.prepare('UPDATE produccion SET record_id = ? WHERE pdv_task = ? AND (record_id IS NULL OR record_id != ?)').bind(recordId, pdvTask, recordId).run();
 }
 
+// Un PDV que se volvió a crear en ClickUp (aviso de Rodrigo del 03/12/2026, PDV 31923): la tarea del PDV se borró y se
+// cargó otra con el mismo número. El pedido del CRM pasa a la tarea nueva, pero la vieja seguía en la tabla (las tareas
+// borradas no aparecen entre las que cambiaron) y el PDV salía dos veces en Producción, el viejo con su estado de antes.
+// Al leer un PDV, los otros PDV del mismo pedido con el mismo número se buscan en ClickUp: si ya no existen (404), se sacan
+// con sus artículos. Si siguen ahí (un PDV cargado dos veces en ClickUp), quedan: eso se arregla en ClickUp. Un pedido
+// combinado tiene PDV con otros números y no se toca. Devuelve cuántos sacó.
+export async function podarPdvsReemplazados(env: Env, pdvTask: string, npdv: string, recordId: number, b?: Budget) {
+  const db = env.DB;
+  const otros = (await db.prepare('SELECT task_id FROM produccion WHERE es_pdv = 1 AND record_id = ? AND npdv = ? AND task_id != ?')
+    .bind(recordId, npdv, pdvTask).all<{ task_id: string }>()).results;
+  let sacados = 0;
+  for (const o of otros) {
+    if (b && b.left() < 1) break;
+    try { await cu(env, `/task/${encodeURIComponent(o.task_id)}`, {}, b); continue; } catch (e) {
+      if (!/HTTP 404/.test((e as Error).message)) { if (e instanceof OutOfBudget) throw e; console.error('produccion: PDV repetido', o.task_id, (e as Error).message); continue; }
+    }
+    await db.prepare('DELETE FROM produccion WHERE task_id = ?1 OR pdv_task = ?1').bind(o.task_id).run();
+    sacados++;
+  }
+  return sacados;
+}
+
 // Saca los artículos que ya no están en el PDV (los borraron o los movieron a otro PDV). `ids`: el PDV y sus subtareas.
 export async function podarArticulos(db: D1Database, pdvTask: string, ids: string[]) {
   const r = await db.prepare('DELETE FROM produccion WHERE pdv_task = ? AND task_id NOT IN (SELECT value FROM json_each(?))').bind(pdvTask, JSON.stringify(ids)).run();

@@ -10,7 +10,7 @@ import { encolarLogo, logoDelProducto } from './logos';
 import { tareaPostEntrega } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
-import { articulosDePdv, sincronizarKitsDePdv, completarProveedores, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, vincularOpciones } from './produccion';
+import { articulosDePdv, podarPdvsReemplazados, sincronizarKitsDePdv, completarProveedores, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, vincularOpciones } from './produccion';
 import { articulosServicio, relecturasPedidas } from './servicios';
 import { vincularPedido } from './vinculos';
 
@@ -501,6 +501,8 @@ export async function upsertPdv(env: Env, ctx: Ctx, t: CuTask, fin: string | nul
     id = existing.id;
     // El PDV queda atado a este pedido (si estaba atado a otro que se combinó en este, vuelve a verse en Producción).
     await enlazarPedido(db, t.id, id);
+    // Si el PDV se volvió a crear en ClickUp, el viejo (borrado) deja de verse en Producción.
+    await podarPdvsReemplazados(env, t.id, pdv.npdv, id, b).catch((e) => { if (e instanceof OutOfBudget) throw e; console.error('PDV repetido', pdv.npdv, (e as Error).message); });
     const cur = JSON.parse(existing.props) as Record<string, unknown>;
     const change: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(synced)) if (v != null && String(v) !== String(cur[k] ?? '')) change[k] = v;

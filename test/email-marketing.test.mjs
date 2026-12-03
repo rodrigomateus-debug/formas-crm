@@ -182,3 +182,96 @@ test('email marketing: importar revisa los mails y aplica el permiso con confirm
     assert.equal((await call('POST', '/import/company', { rows: [], marketing: { ...mk, confirmo: true } })).status, 400);
   } finally { srv.close(); }
 });
+
+// Parte 3 (src/worker/segmentos.ts): segmentos con los filtros del CRM, listas fijas, conteo con exclusiones y perfiles.
+test('email marketing: segmentos y listas con conteo y exclusiones', async () => {
+  const eva = await usuario('eva-seg', { perfiles: ['marketing'] });
+  const vio = await usuario('vio-seg', { perfiles: ['marketing'], role: 'viewer' });
+  const olga = await usuario('olga-seg', { profile: 'comercial' });
+  const E = { 'x-dev-user': eva.email };
+  const V = { 'x-dev-user': vio.email };
+  const O = { 'x-dev-user': olga.email };
+  const marca = `Seg${RUN}`;
+  const permiso = async (c, temas) => {
+    const r = await call('PATCH', `/records/contact/${c.id}/marketing`, { estado: 'puede_recibir', base: 'cliente', temas, motivo: 'cliente de hace años' }, E);
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+  };
+  const a = await crear({ firstname: 'Ana', lastname: marca, email: `ana.${RUN}@empresa-seg.com` });
+  const b = await crear({ firstname: 'Beto', lastname: marca, email: `beto.${RUN}@empresa-seg.com` });
+  const cc = await crear({ firstname: 'Ceci', lastname: marca, email: `ceci.${RUN}@empresa-seg.com` });
+  const d = await crear({ firstname: 'Dani', lastname: marca, email: `dani.${RUN}@empresa-seg.com` });
+  const e = await crear({ firstname: 'Ema', lastname: marca, email: `ema.${RUN}@formas.ar` });
+  const f = await crear({ firstname: 'Fede', lastname: marca });
+  await permiso(a, ['catalogos']);
+  await permiso(b, ['eventos']);
+  await permiso(d, ['catalogos']);
+  await permiso(e, ['catalogos']);
+  assert.equal((await call('POST', `/records/contact/${d.id}/marketing/baja`, { motivo: 'Lo pidió por mail' }, E)).status, 200);
+
+  // Perfiles: Marketing y Admin; la comercial no; Solo mira ve pero no arma.
+  assert.equal((await call('GET', '/marketing/segmentos', undefined, O)).status, 403);
+  assert.equal((await call('GET', '/marketing/segmentos', undefined, V)).status, 200);
+  const regla = { groups: [[{ prop: 'lastname', op: 'contains', value: marca }]] };
+  assert.equal((await call('POST', '/marketing/segmentos', { nombre: `X ${RUN}`, tipo: 'dinamico', regla }, V)).status, 403);
+  assert.equal((await call('POST', '/marketing/segmentos', { nombre: `X ${RUN}`, tipo: 'dinamico', regla: { groups: [] } }, E)).status, 400, 'sin filtros');
+  assert.equal((await call('POST', '/marketing/segmentos', { nombre: `X ${RUN}`, tipo: 'dinamico', regla: { groups: [[{ prop: 'no_existe', op: 'eq', value: 1 }]] } }, E)).status, 400, 'propiedad que no existe');
+
+  // «Activos» viene con el Hub y no se borra.
+  const lista0 = (await call('GET', '/marketing/segmentos', undefined, E)).data.segmentos;
+  const activos = lista0.find((s) => s.sistema);
+  assert.equal(activos?.nombre, 'Activos');
+  assert.equal((await call('DELETE', `/marketing/segmentos/${activos.id}`, undefined, E)).status, 400);
+  assert.equal((await call('POST', '/marketing/segmentos/contar', { segmento_id: activos.id }, E)).status, 200);
+
+  // Segmento dinámico: los 6 cumplen la regla; entran los que pueden recibir, cada uno con su motivo si no.
+  const seg = await call('POST', '/marketing/segmentos', { nombre: `Clientes ${RUN}`, tipo: 'dinamico', regla, exclusiones: { internos: true, negocio_abierto: true } }, E);
+  assert.equal(seg.status, 200, JSON.stringify(seg.data));
+  assert.equal((await call('POST', '/marketing/segmentos', { nombre: `clientes ${RUN}`, tipo: 'fijo' }, E)).status, 409, 'nombre repetido');
+  let k = (await call('POST', '/marketing/segmentos/contar', { segmento_id: seg.data.id }, E)).data;
+  assert.equal(k.total, 6);
+  assert.equal(k.entran, 2, JSON.stringify(k));
+  assert.deepEqual(k.muestra.map((m) => m.id).sort(), [a.id, b.id].sort());
+  assert.equal(k.excluidos.sin_permiso, 1);
+  assert.equal(k.excluidos.suprimido, 1);
+  assert.equal(k.excluidos.interno, 1);
+  assert.equal(k.excluidos.sin_email, 1);
+  // Para un tema: el que no lo tiene queda afuera.
+  k = (await call('POST', '/marketing/segmentos/contar', { segmento_id: seg.data.id, tema: 'catalogos' }, E)).data;
+  assert.equal(k.entran, 1);
+  assert.equal(k.excluidos.sin_tema, 1);
+  // Ver a los excluidos por un motivo.
+  k = (await call('POST', '/marketing/segmentos/contar', { segmento_id: seg.data.id, ver: 'suprimido' }, E)).data;
+  assert.deepEqual(k.muestra.map((m) => m.id), [d.id]);
+  // Sin excluir internos, Ema entra; contar lo que se está armando, sin guardar.
+  k = (await call('POST', '/marketing/segmentos/contar', { tipo: 'dinamico', regla, exclusiones: {} }, E)).data;
+  assert.equal(k.entran, 3);
+
+  // Lista fija: por id y por mail; los que no son contactos se avisan.
+  const lista = (await call('POST', '/marketing/segmentos', { nombre: `Feria ${RUN}`, tipo: 'fijo' }, E)).data;
+  let r = await call('POST', `/marketing/segmentos/${lista.id}/contactos`, { ids: [a.id], emails: [` BETO.${RUN}@empresa-seg.com`, `nadie.${RUN}@x.com`] }, E);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.agregados, 2);
+  assert.deepEqual(r.data.no_encontrados, [`nadie.${RUN}@x.com`]);
+  r = await call('POST', `/marketing/segmentos/${lista.id}/contactos`, { ids: [a.id, cc.id] }, E);
+  assert.equal(r.data.agregados, 1);
+  assert.equal(r.data.ya_estaban, 1);
+  k = (await call('POST', '/marketing/segmentos/contar', { segmento_id: lista.id }, E)).data;
+  assert.equal(k.total, 3);
+  assert.equal(k.entran, 2);
+  assert.equal((await call('POST', `/marketing/segmentos/${seg.data.id}/contactos`, { ids: [f.id] }, E)).status, 400, 'a un segmento no se agrega a mano');
+  // En la ficha, las listas en las que está.
+  const m = (await call('GET', `/records/contact/${a.id}/marketing`, undefined, E)).data;
+  assert.deepEqual(m.listas.map((l) => l.nombre), [`Feria ${RUN}`]);
+
+  // Excluir otra lista: los de la feria quedan afuera del segmento.
+  r = await call('PUT', `/marketing/segmentos/${seg.data.id}`, { exclusiones: { internos: true, segmentos: [lista.id] } }, E);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  k = (await call('POST', '/marketing/segmentos/contar', { segmento_id: seg.data.id }, E)).data;
+  assert.equal(k.entran, 0);
+  assert.equal(k.excluidos.otro_segmento, 2);
+
+  // Quitar y borrar.
+  assert.equal((await call('POST', `/marketing/segmentos/${lista.id}/quitar`, { ids: [a.id] }, E)).data.quitados, 1);
+  assert.equal((await call('DELETE', `/marketing/segmentos/${lista.id}`, undefined, E)).status, 200);
+  assert.equal((await call('GET', `/marketing/segmentos/${lista.id}`, undefined, E)).status, 404);
+});

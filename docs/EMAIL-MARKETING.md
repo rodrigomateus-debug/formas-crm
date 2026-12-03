@@ -9,8 +9,8 @@ Se hace en partes, cada una en su PR. La fase 1 del documento son 7:
 | Parte | Qué | Estado |
 |---|---|---|
 | 1 | Estado de marketing en el contacto, permiso con evidencia, temas, supresión e historial | Publicado (PR #201) |
-| 2 | Importador con base del permiso obligatoria y validación de mails | Abajo |
-| 3 | Segmentos y listas (sobre los filtros y etiquetas de siempre), con conteo y exclusiones | Pendiente |
+| 2 | Importador con base del permiso obligatoria y validación de mails | Publicado (PR #204) |
+| 3 | Segmentos y listas (sobre los filtros y etiquetas de siempre), con conteo y exclusiones | Abajo |
 | 4 | Plantillas de marca y editor por bloques, con pie legal | Pendiente |
 | 5 | Campañas: prueba, aprobación por otra persona, programación (solo en modo prueba) | Pendiente |
 | 6 | Envío real por un proveedor (Amazon SES propuesto), bajas en un clic, frenos y calentamiento | Pendiente |
@@ -61,12 +61,40 @@ Al importar contactos, Marketing y los administradores ven, antes de importar:
 API: `POST /api/marketing/revisar-emails` (Marketing y Admin), `GET /api/marketing/opciones` y el campo `marketing` de
 `POST /api/import/contact`. El DNS se consulta en `DNS_API_URL` (por defecto `https://cloudflare-dns.com/dns-query`).
 
+## Parte 3: segmentos y listas (`src/worker/segmentos.ts`, `Segmentos.tsx`, migración 0122)
+
+CRM → Marketing → **Segmentos y listas**. No hay una base aparte: todo sale de los contactos del Hub.
+
+- **Segmento** (SEG-01, SEG-02): una regla con los mismos filtros Y/O de las listas del CRM, sobre el contacto, su empresa
+  (empresa · rubro, estado del cliente, última compra…), sus etiquetas, la unidad de negocio y el tipo de relación. Se
+  recalcula cada vez, así que un contacto nuevo que cumple la regla entra solo. Los filtros por actividad de email (abrió,
+  hizo clic) llegan con las métricas (parte 7).
+- **Lista fija** (SEG-01): los que se cargan a mano. Desde Contactos, seleccionando y «Agregar a una lista» (también con
+  «Seleccionar los N» de un filtro), o pegando mails en la lista. Estar en una lista no da permiso. En la ficha del
+  contacto, la tarjeta Marketing muestra en qué listas está.
+- **Exclusiones que no se pueden sacar** (SEG-03): sin email, en la supresión, en pausa, sin permiso y, cuando se elige
+  el tema del envío, sin ese tema.
+- **Exclusiones a elección** de cada segmento (SEG-04): internos de Formas (mails de formas.ar, formaspublicitarias.com,
+  soutex.com.ar o tipo de relación «Equipo»), los que tienen un negocio abierto (ellos o su empresa) y los que están en
+  otro segmento o lista (la competencia, por ejemplo, se carga en una lista y se excluye). «Recibió un mail en los últimos
+  N días» llega con las campañas (parte 5).
+- **Conteo en vivo** (SEG-05): mientras se arma, cuántos entran, de cuántos, y cuántos quedan afuera por cada motivo; se
+  puede ver quiénes son en cada caso. Si dos contactos tienen el mismo mail, cuenta uno (le llega uno solo).
+- **Activos** (SEG-06) viene armado y no se borra: contactos de empresas que compraron en el último año y los que
+  hablaron con un comercial en los últimos 90 días. Los clics de DataCrush se suman cuando llegue ese export.
+
+Al combinar dos contactos, el permiso, el historial y las listas pasan al que queda (si el que queda ya tenía permiso,
+queda el suyo).
+
+API: `GET`/`POST /api/marketing/segmentos`, `GET`/`PUT`/`DELETE /api/marketing/segmentos/:id`,
+`POST /api/marketing/segmentos/contar`, `POST /api/marketing/segmentos/:id/contactos` y `.../quitar`.
+
 ## Quién puede qué
 
 | Perfil | Ficha → Marketing | CRM → Marketing (menú) |
 |---|---|---|
-| Admin | Ve y cambia; da de baja | Ve la supresión y la carga desde un CSV |
-| Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Ve la supresión; no la carga |
+| Admin | Ve y cambia; da de baja | Arma segmentos y listas; ve la supresión y la carga desde un CSV |
+| Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Arma segmentos y listas; ve la supresión, no la carga |
 | Comercial y Back office | Ve el estado de lo que ve (para no mandar masivos desde Gmail a quien se dio de baja); puede dar de baja, nunca dar de alta | No |
 | Producción y Logística | No | No |
 | Solo mira | Ve, no cambia | Según su perfil |

@@ -1,0 +1,303 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, useDebounced, recordUrl, type Filter } from '../lib';
+import { Modal, FilterRow, MultiPick, describeFilter, filterableProps, opsFor } from '../components';
+import { Select } from '../Select';
+
+// Email marketing, parte 3 (src/worker/segmentos.ts, docs/EMAIL-MARKETING.md): segmentos y listas.
+// Un segmento usa los mismos filtros Y/O de las listas del CRM y se actualiza solo; una lista fija se carga a mano (desde la
+// lista de contactos con «Agregar a una lista», o pegando mails). El conteo muestra cuántos entran y por qué no el resto.
+
+type Tipo = 'dinamico' | 'fijo';
+interface Exclusiones { internos?: boolean; negocio_abierto?: boolean; segmentos?: number[] }
+export interface Segmento {
+  id: number; nombre: string; descripcion: string; tipo: Tipo; regla: { groups: Filter[][] }; exclusiones: Exclusiones;
+  sistema: boolean; quien: string | null; miembros: number; updated_at: string;
+}
+type Motivo = 'sin_email' | 'suprimido' | 'pausa' | 'sin_permiso' | 'sin_tema' | 'interno' | 'negocio_abierto' | 'otro_segmento';
+interface Conteo {
+  total: number; entran: number; repetidos: number; excluidos: Record<Motivo, number>; ver: string;
+  otros_segmentos: Array<{ id: number; nombre: string }>;
+  muestra: Array<{ id: number; name: string; email: string | null; empresa: string | null }>;
+}
+const MOTIVOS: Array<[Motivo, string, string]> = [
+  ['sin_email', 'Sin email', 'siempre'],
+  ['suprimido', 'En la supresión', 'siempre'],
+  ['pausa', 'En pausa', 'siempre'],
+  ['sin_permiso', 'Sin permiso', 'siempre'],
+  ['sin_tema', 'Sin ese tema', 'siempre'],
+  ['interno', 'Internos de Formas', 'elegida'],
+  ['negocio_abierto', 'Con un negocio abierto', 'elegida'],
+  ['otro_segmento', 'En un segmento o lista excluido', 'elegida'],
+];
+const n = (x: number) => x.toLocaleString('es-AR');
+
+export function SegmentosPanel() {
+  const { meta } = useMeta();
+  const res = useAsync(() => http<{ segmentos: Segmento[] }>('GET', '/marketing/segmentos'), []);
+  const [abierto, setAbierto] = useState<Partial<Segmento> | null>(null);
+  const puede = meta.me.role !== 'viewer';
+  const segs = res.data?.segmentos ?? [];
+  return (
+    <>
+      <p className="muted small" style={{ maxWidth: 760 }}>
+        Un <b>segmento</b> se arma con los mismos filtros de las listas del CRM (datos del contacto, de su empresa, etiquetas, unidad) y se
+        actualiza solo. Una <b>lista fija</b> tiene a los que cargás a mano: desde Contactos, seleccionándolos y «Agregar a una lista», o pegando
+        sus mails. A nadie sin permiso, sin el tema, en pausa o en la supresión le llega nada, aunque esté en el segmento.
+      </p>
+      <div className="row wrap" style={{ gap: 8, margin: '12px 0' }}>
+        <span className="grow" />
+        {puede && <>
+          <button className="btn" onClick={() => setAbierto({ tipo: 'fijo', nombre: '', descripcion: '', exclusiones: { internos: true } })}><Icon name="plus" size={16} />Nueva lista fija</button>
+          <button className="btn primary" onClick={() => setAbierto({ tipo: 'dinamico', nombre: '', descripcion: '', regla: { groups: [[]] }, exclusiones: { internos: true } })}><Icon name="plus" size={16} />Nuevo segmento</button>
+        </>}
+      </div>
+      {res.error && <div className="panel panel-body muted">{res.error}</div>}
+      {!res.data && !res.error && <Cargando />}
+      {res.data && !segs.length && <div className="panel"><div className="panel-body muted">Todavía no hay segmentos.</div></div>}
+      {segs.length > 0 && (
+        <div className="table-wrap">
+          <table className="grid">
+            <thead><tr><th className="nosort">Nombre</th><th className="nosort">Tipo</th><th className="nosort">Quiénes</th><th className="nosort num">Entran hoy</th><th className="nosort">Cambiado</th></tr></thead>
+            <tbody>
+              {segs.map((s) => (
+                <tr key={s.id} onClick={() => setAbierto(s)} style={{ cursor: 'pointer' }}>
+                  <td><b>{s.nombre}</b>{s.descripcion && <div className="small muted">{s.descripcion}</div>}</td>
+                  <td>{s.tipo === 'fijo' ? 'Lista fija' : 'Segmento'}</td>
+                  <td className="small">{s.tipo === 'fijo' ? `${n(s.miembros)} ${s.miembros === 1 ? 'contacto' : 'contactos'}` : resumenRegla(meta, s.regla.groups)}</td>
+                  <td className="num"><EntranHoy id={s.id} /></td>
+                  <td className="small muted">{fmtDate(s.updated_at)}{s.quien ? ` · ${s.quien}` : ''}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+      {abierto && <EditorSegmento inicial={abierto} todos={segs} onClose={() => setAbierto(null)} onListo={() => { setAbierto(null); res.reload(); }} onCambio={res.reload} />}
+    </>
+  );
+}
+
+function resumenRegla(meta: ReturnType<typeof useMeta>['meta'], groups: Filter[][]) {
+  return groups.map((g) => g.map((f) => describeFilter(meta, 'contact', f)).join(' y ')).join(' — o — ');
+}
+
+function EntranHoy({ id }: { id: number }) {
+  const r = useAsync(() => http<Conteo>('POST', '/marketing/segmentos/contar', { segmento_id: id, limite: 1 }), [id]);
+  if (r.error) return <span className="muted">—</span>;
+  if (!r.data) return <span className="muted">…</span>;
+  return <span title={`${n(r.data.total)} en total`}>{n(r.data.entran)}</span>;
+}
+
+function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
+  inicial: Partial<Segmento>; todos: Segmento[]; onClose: () => void; onListo: () => void; onCambio: () => void;
+}) {
+  const { meta } = useMeta();
+  const toast = useToast();
+  const { meta: m0 } = useMeta();
+  // Un segmento nuevo arranca con un filtro vacío para completar.
+  const [s, setS] = useState<Partial<Segmento>>(() => {
+    if (inicial.id || inicial.tipo !== 'dinamico') return inicial;
+    const p0 = filterableProps(m0, 'contact')[0];
+    return { ...inicial, regla: { groups: [[{ prop: p0.name, op: opsFor(p0)[0][0] }]] } };
+  });
+  const [tema, setTema] = useState('');
+  const [ver, setVer] = useState('entra');
+  const [pegar, setPegar] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const [tick, setTick] = useState(0);
+  const temas = useAsync(() => http<{ temas: Array<{ clave: string; nombre: string }> }>('GET', '/marketing/opciones'), []);
+  const tipo = s.tipo as Tipo;
+  const puede = meta.me.role !== 'viewer';
+  const groups: Filter[][] = s.regla?.groups?.length ? s.regla.groups : [[]];
+  const props = filterableProps(meta, 'contact');
+  const blank = (): Filter => ({ prop: props[0].name, op: opsFor(props[0])[0][0] });
+  const setGroups = (g: Filter[][]) => setS((x) => ({ ...x, regla: { groups: g } }));
+  const excl = s.exclusiones ?? {};
+  const setExcl = (e: Exclusiones) => setS((x) => ({ ...x, exclusiones: { ...x.exclusiones, ...e } }));
+  // Solo los filtros completos (un «contiene» sin texto todavía no cuenta).
+  const completo = (f: Filter) => !!f.prop && (['known', 'unknown'].includes(f.op) || (f.values ? f.values.length > 0 : f.value != null && String(f.value).trim() !== ''));
+  const limpias = groups.map((g) => g.filter(completo)).filter((g) => g.length);
+
+  // Conteo en vivo de lo que se está armando (SEG-05).
+  const pedido = useDebounced(JSON.stringify({ segmento_id: s.id, tipo, regla: tipo === 'dinamico' ? { groups: limpias } : undefined, exclusiones: excl, tema: tema || undefined, ver }), 400);
+  const [conteo, setConteo] = useState<{ data?: Conteo; error?: string }>({});
+  useEffect(() => {
+    const p = JSON.parse(pedido);
+    if (p.tipo === 'dinamico' && !p.regla.groups.length) { setConteo({ error: 'Completá al menos un filtro para ver quiénes entran.' }); return; }
+    if (p.tipo === 'fijo' && !p.segmento_id) { setConteo({ error: 'Guardá la lista para cargarle contactos.' }); return; }
+    let vivo = true;
+    http<Conteo>('POST', '/marketing/segmentos/contar', p).then((data) => vivo && setConteo({ data }), (e) => vivo && setConteo({ error: (e as Error).message }));
+    return () => { vivo = false; };
+  }, [pedido, tick]);
+
+  const guardar = async (cerrar: boolean) => {
+    setGuardando(true);
+    try {
+      const body = { nombre: s.nombre, descripcion: s.descripcion, tipo, regla: { groups: limpias }, exclusiones: excl };
+      const r = await http<Segmento>(s.id ? 'PUT' : 'POST', s.id ? `/marketing/segmentos/${s.id}` : '/marketing/segmentos', body);
+      toast(tipo === 'fijo' ? 'Lista guardada' : 'Segmento guardado');
+      if (cerrar) onListo(); else { setS(r); onCambio(); }
+    } catch (e) { toast((e as Error).message, true); }
+    setGuardando(false);
+  };
+  const agregarMails = async () => {
+    const emails = pegar.split(/[\s,;]+/).map((x) => x.trim()).filter((x) => x.includes('@'));
+    if (!emails.length) return;
+    try {
+      const r = await http<{ agregados: number; ya_estaban: number; no_encontrados: string[] }>('POST', `/marketing/segmentos/${s.id}/contactos`, { emails });
+      toast(`${n(r.agregados)} agregados${r.ya_estaban ? `, ${n(r.ya_estaban)} ya estaban` : ''}${r.no_encontrados.length ? `, ${n(r.no_encontrados.length)} sin contacto en el CRM` : ''}`);
+      setPegar(''); setTick((t) => t + 1); onCambio();
+    } catch (e) { toast((e as Error).message, true); }
+  };
+  const quitar = async (id: number) => {
+    try { await http('POST', `/marketing/segmentos/${s.id}/quitar`, { ids: [id] }); setTick((t) => t + 1); onCambio(); } catch (e) { toast((e as Error).message, true); }
+  };
+  const borrar = async () => {
+    if (!confirm(`¿Borrar «${s.nombre}»? Los contactos no se tocan.`)) return;
+    try { await http('DELETE', `/marketing/segmentos/${s.id}`); toast('Borrado'); onListo(); } catch (e) { toast((e as Error).message, true); }
+  };
+
+  const c = conteo.data;
+  const otros = todos.filter((x) => x.id !== s.id).map((x) => ({ value: String(x.id), label: x.nombre }));
+  const titulo = s.id ? `«${inicial.nombre}»` : tipo === 'fijo' ? 'Nueva lista fija' : 'Nuevo segmento';
+  return (
+    <Modal title={titulo} wide onClose={onClose} footer={<>
+      {s.id && !s.sistema && puede && <button className="btn danger ghost" onClick={borrar}><Icon name="trash" size={14} />Borrar</button>}
+      <span className="grow" />
+      <button className="btn" onClick={onClose}>Cerrar</button>
+      {puede && <button className="btn primary" disabled={guardando || !s.nombre?.trim() || (tipo === 'dinamico' && !limpias.length)}
+        onClick={() => guardar(tipo === 'dinamico' || !!s.id)}>{tipo === 'fijo' && !s.id ? 'Crear y cargar contactos' : 'Guardar'}</button>}
+    </>}>
+      <div className="row wrap">
+        <label className="field" style={{ flex: 1 }}>Nombre<input className="input" autoFocus={!s.id} disabled={!puede} value={s.nombre ?? ''} onChange={(e) => setS({ ...s, nombre: e.target.value })} /></label>
+        <label className="field" style={{ flex: 2 }}>Para qué es<input className="input" disabled={!puede} value={s.descripcion ?? ''} onChange={(e) => setS({ ...s, descripcion: e.target.value })} placeholder="Ej.: clientes de Corporate de CABA para el catálogo de fin de año" /></label>
+      </div>
+
+      {tipo === 'dinamico' && (
+        <div className="field">Entran los contactos que cumplen
+          {groups.map((g, gi) => (
+            <div key={gi} className="panel" style={{ marginTop: 6 }}>
+              <div className="panel-body stack">
+                {gi > 0 && <b className="small">o bien</b>}
+                {g.map((f, fi) => (
+                  <FilterRow key={fi} type="contact" f={f} onChange={(nf) => setGroups(groups.map((gg, i) => i === gi ? gg.map((x, j) => j === fi ? nf : x) : gg))}
+                    onRemove={() => setGroups(groups.map((gg, i) => i === gi ? gg.filter((_, j) => j !== fi) : gg))} />
+                ))}
+                {puede && <div className="row">
+                  <button className="btn sm" onClick={() => setGroups(groups.map((gg, i) => i === gi ? [...gg, blank()] : gg))}>+ Agregar filtro (y)</button>
+                  {gi === groups.length - 1 && <button className="btn sm ghost" onClick={() => setGroups([...groups, [blank()]])}>+ Otro grupo (o)</button>}
+                </div>}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tipo === 'fijo' && s.id && puede && (
+        <div className="field">Agregar pegando mails (uno por línea o separados por coma; tienen que estar cargados como contactos)
+          <textarea className="input" rows={3} value={pegar} onChange={(e) => setPegar(e.target.value)} />
+          <div><button className="btn sm" disabled={!pegar.trim()} onClick={agregarMails}>Agregar</button></div>
+        </div>
+      )}
+
+      <div className="field">Excluir además
+        <label className="row small" style={{ gap: 8, alignItems: 'center' }}><input type="checkbox" disabled={!puede} checked={!!excl.internos} onChange={(e) => setExcl({ internos: e.target.checked })} />Internos de Formas (mails de Formas o tipo de relación «Equipo»)</label>
+        <label className="row small" style={{ gap: 8, alignItems: 'center' }}><input type="checkbox" disabled={!puede} checked={!!excl.negocio_abierto} onChange={(e) => setExcl({ negocio_abierto: e.target.checked })} />Los que tienen un negocio abierto (ellos o su empresa)</label>
+        {otros.length > 0 && <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          <span className="small">Los que están en</span>
+          <MultiPick small options={otros} values={(excl.segmentos ?? []).map(String)} onChange={(v) => setExcl({ segmentos: v.map(Number) })} ariaLabel="Segmentos o listas a excluir" />
+        </div>}
+        <span className="small muted">Siempre quedan afuera, sin poder sacarlo: sin email, en la supresión, en pausa, sin permiso y, al elegir el tema del envío, sin ese tema.</span>
+      </div>
+
+      <div className="panel">
+        <div className="panel-head">
+          <h3>{c ? <>Entran {n(c.entran)} <span className="muted small">de {n(c.total)} {c.total === 1 ? 'contacto' : 'contactos'}</span></> : 'Quiénes entran'}</h3>
+          <label className="row small" style={{ gap: 6, alignItems: 'center', whiteSpace: 'nowrap' }}>Para el tema
+            <Select className="input sm" value={tema} onChange={(e) => setTema(e.target.value)}>
+              <option value="">Cualquiera</option>
+              {(temas.data?.temas ?? []).map((t) => <option key={t.clave} value={t.clave}>{t.nombre}</option>)}
+            </Select>
+          </label>
+        </div>
+        <div className="panel-body stack small" style={{ gap: 8 }}>
+          {conteo.error && <div className="muted">{conteo.error}</div>}
+          {!c && !conteo.error && <Cargando chico />}
+          {c && <>
+            <div className="row wrap" style={{ gap: 6 }}>
+              <button type="button" className={`chip${ver === 'entra' ? ' on' : ''}`} onClick={() => setVer('entra')}>Entran <span className="num">{n(c.entran)}</span></button>
+              {MOTIVOS.filter(([k]) => c.excluidos[k] > 0).map(([k, texto]) => (
+                <button key={k} type="button" className={`chip${ver === k ? ' on' : ''}`} onClick={() => setVer(k)}>{texto} <span className="muted num">{n(c.excluidos[k])}</span></button>
+              ))}
+            </div>
+            {c.repetidos > 0 && <div className="muted">{n(c.repetidos)} {c.repetidos === 1 ? 'contacto tiene' : 'contactos tienen'} el mismo mail que otro: a cada mail le llega uno solo.</div>}
+            {c.muestra.length > 0 ? (
+              <div className="table-wrap" style={{ maxHeight: 320, overflow: 'auto' }}>
+                <table className="grid">
+                  <thead><tr><th className="nosort">Contacto</th><th className="nosort">Email</th><th className="nosort">Empresa</th>{tipo === 'fijo' && puede && <th className="nosort" />}</tr></thead>
+                  <tbody>
+                    {c.muestra.map((m) => (
+                      <tr key={m.id}>
+                        <td><Link to={recordUrl('contact', m.id)} target="_blank">{m.name || '(sin nombre)'}</Link></td>
+                        <td>{m.email ?? '—'}</td>
+                        <td>{m.empresa ?? '—'}</td>
+                        {tipo === 'fijo' && puede && <td><button className="btn sm ghost" onClick={() => quitar(m.id)}>Quitar</button></td>}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : <div className="muted">Nadie{ver === 'entra' ? ' entra todavía' : ''}.</div>}
+            {c.muestra.length >= 50 && <div className="muted">Se ven los primeros 50.</div>}
+          </>}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+// «Agregar a una lista» de la barra de selección de Contactos: a una lista fija que ya existe o a una nueva.
+export function AgregarALista({ count, ids, onClose, onListo }: { count: number; ids: () => Promise<number[]>; onClose: () => void; onListo: () => void }) {
+  const toast = useToast();
+  const res = useAsync(() => http<{ segmentos: Segmento[] }>('GET', '/marketing/segmentos'), []);
+  const fijas = (res.data?.segmentos ?? []).filter((s) => s.tipo === 'fijo');
+  const [elegida, setElegida] = useState('');
+  const [nueva, setNueva] = useState('');
+  const [progreso, setProgreso] = useState('');
+  const ir = async () => {
+    try {
+      let id = Number(elegida);
+      if (!id) id = (await http<Segmento>('POST', '/marketing/segmentos', { nombre: nueva, tipo: 'fijo', exclusiones: { internos: true } })).id;
+      const todos = await ids();
+      let agregados = 0; let ya = 0;
+      for (let i = 0; i < todos.length; i += 1000) {
+        setProgreso(`${n(Math.min(i + 1000, todos.length))} de ${n(todos.length)}…`);
+        const r = await http<{ agregados: number; ya_estaban: number }>('POST', `/marketing/segmentos/${id}/contactos`, { ids: todos.slice(i, i + 1000) });
+        agregados += r.agregados; ya += r.ya_estaban;
+      }
+      toast(`${n(agregados)} agregados a la lista${ya ? `, ${n(ya)} ya estaban` : ''}`);
+      onListo();
+    } catch (e) { setProgreso(''); toast((e as Error).message, true); }
+  };
+  return (
+    <Modal title={`Agregar ${n(count)} a una lista`} onClose={onClose} footer={<>
+      <button className="btn" onClick={onClose}>Cancelar</button>
+      <button className="btn primary" disabled={!!progreso || (elegida === 'nueva' ? !nueva.trim() : !elegida)} onClick={ir}>{progreso || 'Agregar'}</button>
+    </>}>
+      {!res.data && !res.error && <Cargando chico />}
+      {res.error && <div className="muted">{res.error}</div>}
+      {res.data && <>
+        <label className="field">Lista fija
+          <Select className="input" value={elegida} onChange={(e) => setElegida(e.target.value)}>
+            <option value="">Elegir…</option>
+            {fijas.map((s) => <option key={s.id} value={s.id}>{s.nombre} ({n(s.miembros)})</option>)}
+            <option value="nueva">+ Lista nueva</option>
+          </Select>
+        </label>
+        {elegida === 'nueva' && <label className="field">Nombre de la lista nueva<input className="input" autoFocus value={nueva} onChange={(e) => setNueva(e.target.value)} /></label>}
+        <p className="small muted" style={{ margin: 0 }}>Estar en una lista no da permiso: al mandar quedan afuera los que no tienen permiso, el tema o están en la supresión.</p>
+      </>}
+    </Modal>
+  );
+}

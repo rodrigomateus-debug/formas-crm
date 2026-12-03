@@ -2549,6 +2549,17 @@ table.grid tr.ped-art.entregado .ped-art-n { color: var(--ui-ink-2); }
 .oc-link { font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--accent-ink); text-decoration: none; }
 a.oc-link:hover { text-decoration: underline; }
 span.oc-link { color: var(--ui-ink-2); }
+/* El «+N» de las OC del pedido y el globo con todas (OcMas, components.tsx). */
+.oc-mas { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 999px; border: 1px solid var(--ui-line-strong);
+  background: var(--ui-surface); color: var(--accent-ink); font-size: 11.5px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; position: relative; }
+.oc-mas::before { content: ''; position: absolute; inset: -8px -4px; }   /* área de toque más grande en el celular */
+.oc-mas:hover, .oc-mas.on, .oc-mas:focus-visible { border-color: var(--accent-ink); background: var(--accent-soft); }
+.oc-globo { position: fixed; z-index: 1000; transform: translateX(-50%); width: max-content; max-width: min(260px, calc(100vw - 24px)); max-height: 260px; overflow: auto;
+  padding: 8px 10px 10px; border-radius: var(--r-control); background: var(--ui-surface); box-shadow: var(--shadow-pop); }
+.oc-globo.arriba { transform: translate(-50%, -100%); }
+.oc-globo-tit { font-size: 11px; color: var(--ui-ink-3); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .04em; }
+.oc-globo-lista { display: grid; grid-template-columns: repeat(3, auto); gap: 6px 14px; }
+.oc-globo-lista .oc-link { line-height: 1.6; }
 
 /* ---------- Cargando: el isotipo de Formas animado (Cargando en lib.tsx) ---------- */
 .formas-loader { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 40px 20px; color: var(--ui-ink-2); font-size: 13px; }

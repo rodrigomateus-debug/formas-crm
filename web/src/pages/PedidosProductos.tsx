@@ -19,9 +19,10 @@ export interface ArticuloPedido {
 }
 export interface ProduccionPedido { asignados: PersonaProduccion[]; listos: number; total: number; entrega_real: string | null; articulos: ArticuloPedido[]; ocs?: OcRef[] }
 
-// La columna «OC» del pedido: todas sus órdenes de compra de Finnegans, cada una con link.
+// La columna «OC» del pedido: sus órdenes de compra de Finnegans, cada una con link. Las 2 primeras y un «+N» que abre
+// todas, para que un pedido con muchas OC no estire la fila (cada producto, abajo, sigue mostrando las suyas enteras).
 export function CeldaOc({ p }: { p?: ProduccionPedido }) {
-  return <td className="ped-prod"><OcLinks ocs={p?.ocs} vacio={<span className="muted">—</span>} /></td>;
+  return <td className="ped-prod"><OcLinks ocs={p?.ocs} max={2} vacio={<span className="muted">—</span>} /></td>;
 }
 
 // Factura, remito, bocetos y conversación de cada pedido (los iconitos de la tarjeta del tablero, PropBoard.tsx).

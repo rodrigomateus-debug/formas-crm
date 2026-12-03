@@ -631,17 +631,22 @@ async function ponerDominios(db: D1Database, movs: Movimiento[]) {
 
 // La semana que se mira (`desde`–`hasta`) y, para la barra de semanas, cuánto hay y cuánto falta en cada día de un rango
 // más ancho (`rd`–`rh`).
-export async function vistaCronograma(db: D1Database, user: User, q: { desde: string; hasta: string; rd?: string; rh?: string }) {
+// `contar`: otra manera de contar la barra de semanas (la vendedora cuenta solo sus entregas, cronogramaVentas.ts); si
+// devuelve null, se cuenta todo.
+export type DiaResumen = { total: number; pendientes: number; atrasados: number; entregas?: number; encargos?: number };
+export async function vistaCronograma(db: D1Database, user: User, q: { desde: string; hasta: string; rd?: string; rh?: string },
+  contar?: (movs: Movimiento[], encs: EncargoDia[], hoy: string) => Promise<Record<string, DiaResumen> | null>) {
   if (!esDia(q.desde) || !esDia(q.hasta) || q.hasta < q.desde) throw new HttpError(400, 'Faltan las fechas (desde y hasta, AAAA-MM-DD).');
   const rd = esDia(q.rd) && q.rd < q.desde ? q.rd : q.desde;
   const rh = esDia(q.rh) && q.rh > q.hasta ? q.rh : q.hasta;
   if (Date.parse(rh) - Date.parse(rd) > 200 * 86_400_000) throw new HttpError(400, 'El rango es demasiado largo.');
   const [{ movs, feriados }, encs, colg] = await Promise.all([movimientos(db, rd, rh), encargosEntre(db, rd, rh), colgados(db)]);
   const hoy = hoyBsAs();
-  const dias: Record<string, { total: number; pendientes: number; atrasados: number }> = {};
+  const propios = contar ? await contar(movs, encs, hoy) : null;
+  const dias: Record<string, DiaResumen> = propios ?? {};
   // Los encargos (Recorridos) cuentan igual que un movimiento; uno que no se pudo hacer sigue pendiente hasta que Logística
   // lo pase a otro día o lo cancele.
-  for (const m of [...movs, ...encs.map((e) => ({ fecha: e.fecha, hecho: e.estado === 'hecho' }))]) {
+  if (!propios) for (const m of [...movs, ...encs.map((e) => ({ fecha: e.fecha, hecho: e.estado === 'hecho' }))]) {
     const d = (dias[m.fecha] ??= { total: 0, pendientes: 0, atrasados: 0 });
     d.total++;
     if (!m.hecho) { d.pendientes++; if (m.fecha < hoy) d.atrasados++; }
@@ -651,7 +656,7 @@ export async function vistaCronograma(db: D1Database, user: User, q: { desde: st
     db.prepare(`${SELECT_MOV} AND a.estado IN ('listo para entergar', 'listo para entregar') AND COALESCE(a.entrega_real, p.entrega_real) IS NULL
       ORDER BY p.npdv LIMIT 150`).all<FilaMov>(),
   ]);
-  for (const n of notas.results) { const d = (dias[n.fecha] ??= { total: 0, pendientes: 0, atrasados: 0 }); d.total++; if (!n.hecho) { d.pendientes++; if (n.fecha < hoy) d.atrasados++; } }
+  if (!propios) for (const n of notas.results) { const d = (dias[n.fecha] ??= { total: 0, pendientes: 0, atrasados: 0 }); d.total++; if (!n.hecho) { d.pendientes++; if (n.fecha < hoy) d.atrasados++; } }
   const deLaSemana = movs.filter((m) => m.fecha >= q.desde && m.fecha <= q.hasta);
   const encargos = encs.filter((e) => e.fecha >= q.desde && e.fecha <= q.hasta);
   const [, , quienes, horas] = await Promise.all([ponerDominios(db, deLaSemana), ponerChoferes(db, deLaSemana, encargos, q.desde, q.hasta), choferesYExpresos(db),

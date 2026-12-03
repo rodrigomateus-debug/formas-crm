@@ -7,7 +7,7 @@
 import type { User } from './env';
 import { duenosVistos } from './alcance';
 import { direccionesDePedidos } from './direcciones';
-import { llega, lugaresPara, lugaresPorId, ultimasEntregas, unicoLugar, type DireccionParada, type EncargoDia, type Movimiento, type Tipo } from './cronograma';
+import { llega, lugaresPara, lugaresPorId, ultimasEntregas, unicoLugar, type DiaResumen, type DireccionParada, type EncargoDia, type Movimiento, type Tipo } from './cronograma';
 import { nombreZona, zonaDe, type Zona } from '../../web/src/zonas';
 
 type VistaCr = {
@@ -150,4 +150,28 @@ export async function direccionesVentas(db: D1Database, user: User, r: { direcci
   const out: Record<string, DireccionParada> = {};
   for (const [k, d] of Object.entries(r.direcciones)) if (d.record_ids.length && d.record_ids.every((id) => suyo.pedido(id))) out[k] = d;
   return { direcciones: out, buscando: 0 };
+}
+
+// La barra de semanas de la vendedora (pedido de Rodrigo del 3/12/2026: «que en el recuadro de la semana le diga cuántas
+// entregas de ella hay»): por día, solo las entregas de sus pedidos (una por PDV, aunque lleve varios productos) y sus
+// encargos, con lo que falta y lo atrasado. Lo de los demás no cuenta. Null: ve todo, se cuenta todo.
+export async function diasVentas(db: D1Database, user: User, movs: Movimiento[], encs: EncargoDia[], hoy: string) {
+  const suyo = await suyosDelCronograma(db, user, movs.map((m) => m.record_id));
+  if (!suyo) return null;
+  const entregas = new Map<string, { fecha: string; hecho: boolean }>();
+  for (const m of movs) {
+    if (m.tipo !== 'entrega' || !suyo.pedido(m.record_id)) continue;
+    const k = `${m.fecha}|${m.pdv_task}`;
+    const e = entregas.get(k);
+    if (e) e.hecho = e.hecho && m.hecho; else entregas.set(k, { fecha: m.fecha, hecho: m.hecho });
+  }
+  const dias: Record<string, DiaResumen> = {};
+  const sumar = (fecha: string, hecho: boolean, que: 'entregas' | 'encargos') => {
+    const d = (dias[fecha] ??= { total: 0, pendientes: 0, atrasados: 0, entregas: 0, encargos: 0 });
+    d.total++; d[que] = (d[que] ?? 0) + 1;
+    if (!hecho) { d.pendientes++; if (fecha < hoy) d.atrasados++; }
+  };
+  for (const e of entregas.values()) sumar(e.fecha, e.hecho, 'entregas');
+  for (const e of encs) if (suyo.encargo(e) && e.estado !== 'cancelado') sumar(e.fecha, e.estado === 'hecho', 'encargos');
+  return dias;
 }

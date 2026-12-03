@@ -184,6 +184,10 @@ el detalle de las entregas y sus encargos, o los de sus comerciales en el caso d
   horario fijado y si ya se hizo. Sin el cliente, el PDV, los productos,
   el pago ni las anotaciones; no se abre. Una sola tarjeta por PDV (no se sabe cuántos productos lleva). Los ingresos (los
   trae el proveedor) no van: no son un viaje.
+- **La barra de semanas**, solo lo suyo (pedido de Rodrigo del 3/12/2026: «que en el recuadro de la semana le diga
+  cuántas entregas de ella hay»): cada semana dice «4 entregas» (una por PDV, aunque lleve varios productos) y, si tiene,
+  «· 1 enc.» por sus encargos; las barritas de cada día y el rojo de atrasado, también solo con lo suyo. Lo cuenta el
+  servidor (`diasVentas`); Logística, Producción y los administradores siguen viendo el total con pendientes y atrasados.
 - **Solo lo mío**, en la barra de filtros, saca lo de los demás.
 - Colgados y «Listos para entregar, sin fecha»: solo sus entregas. Las notas sueltas del día (texto libre de Logística) no van.
 - **Solo mira**: no mueve, no marca, no elige chofer ni cuelga, y no tiene la Ruta del día (el mapa con todas las

@@ -1,0 +1,59 @@
+# Email marketing
+
+Pedido de Rodrigo del 03/12/2026, sobre el documento «Módulo de Email Marketing — Requisitos» de Eros (los ID de abajo,
+como CON-02, son los de ese documento). El objetivo: armar, aprobar, mandar y medir mails de marketing a los contactos del
+Hub sin caer en spam y cumpliendo la ley 25.326, sin una segunda base de contactos y reusando lo que el Hub ya tiene.
+
+Se hace en partes, cada una en su PR. La fase 1 del documento son 7:
+
+| Parte | Qué | Estado |
+|---|---|---|
+| 1 | Estado de marketing en el contacto, permiso con evidencia, temas, supresión e historial | Este documento |
+| 2 | Importador con base del permiso obligatoria y validación de mails | Pendiente |
+| 3 | Segmentos y listas (sobre los filtros y etiquetas de siempre), con conteo y exclusiones | Pendiente |
+| 4 | Plantillas de marca y editor por bloques, con pie legal | Pendiente |
+| 5 | Campañas: prueba, aprobación por otra persona, programación (solo en modo prueba) | Pendiente |
+| 6 | Envío real por un proveedor (Amazon SES propuesto), bajas en un clic, frenos y calentamiento | Pendiente |
+| 7 | Métricas por campaña y tablero de salud en Analíticas | Pendiente |
+
+Antes de la parte 6 hacen falta cosas que no son código: OK del gasto del proveedor, nombre del subdominio y su DNS, casilla
+de respuestas, revisión del abogado, inscripción de la base y las bajas y rebotes de DataCrush.
+
+## Parte 1: estado de marketing y supresión (`src/worker/marketing.ts`, migración 0120)
+
+**En la ficha del contacto**, la tarjeta «Marketing» (`web/src/pages/EmailMarketing.tsx`, `MarketingCard`) muestra:
+
+- El estado: *Puede recibir*, *Sin permiso* (lo que tienen todos al principio), *En pausa*, y los que vienen de la supresión:
+  *Se dio de baja*, *Rebotado*, *Marcó spam*. La supresión manda sobre lo guardado (CON-02).
+- La base del permiso y su evidencia: cómo lo dio (se suscribió, es cliente, pidió presupuesto, evento, alta manual), cuándo,
+  quién lo cargó y el motivo (CON-03, LEG-03). Para que pueda recibir hacen falta base, al menos un tema y un motivo.
+- Los temas a los que está suscripto (CON-04). Por defecto: Catálogos y novedades, Eventos, Ofertas de formas.shop
+  (`settings.mk_temas`; todavía sin pantalla para cambiarlos).
+- Si la casilla es personal o laboral, de un sector (info@, ventas@…) o descartable (CON-06, CON-09). Se calcula del mail.
+- El historial: cada cambio de estado, permiso, temas o supresión, con quién, cuándo, desde dónde y por qué. No se borra
+  (CON-05) y va por email, así sigue aunque el contacto se borre o se vuelva a cargar.
+
+**La lista de supresión** (CRM → Email marketing → Supresión) guarda bajas, rebotes duros y quejas por email, no por
+contacto: un mail ahí no vuelve a poder recibir aunque se reimporte o lo cargue un comercial (IMP-03). Nadie lo saca a mano,
+ni un administrador: vuelve solo si la persona se suscribe de nuevo y lo confirma desde su casilla (BAJ-09, en una parte
+posterior). Se carga:
+
+- desde la ficha, con «Dar de baja», cuando alguien lo pide por teléfono o por mail (BAJ-03, BAJ-06);
+- desde un CSV (solo Admin): las 14 bajas y los 260 rebotes de HubSpot y lo que conserve DataCrush (IMP-05, IMP-06). Toma
+  las columnas email, motivo (baja, rebote, queja y sus nombres en inglés), fecha y detalle; lo que ya estaba queda como
+  estaba.
+
+## Quién puede qué
+
+| Perfil | Ficha → Marketing | Email marketing (menú) |
+|---|---|---|
+| Admin | Ve y cambia; da de baja | Ve la supresión y la carga desde un CSV |
+| Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Ve la supresión; no la carga |
+| Comercial y Back office | Ve el estado de lo que ve (para no mandar masivos desde Gmail a quien se dio de baja); puede dar de baja, nunca dar de alta | No |
+| Producción y Logística | No | No |
+| Solo mira | Ve, no cambia | Según su perfil |
+
+Además, desde esta parte **exportar contactos y empresas queda solo para Admin** (PER-03): Marketing ya no exporta.
+
+API: `GET`/`PATCH /api/records/contact/:id/marketing`, `POST /api/records/contact/:id/marketing/baja`,
+`GET /api/marketing/supresion`, `POST /api/marketing/supresion/importar`. Prueba: `test/email-marketing.test.mjs`.

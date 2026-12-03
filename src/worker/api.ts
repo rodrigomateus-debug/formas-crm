@@ -36,6 +36,7 @@ import { adjunto, bandeja, borrarMensaje, conversacion, editarMensaje, escribir,
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { buscarGifs } from './gifs';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
+import { cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { actualizarBoceto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
@@ -86,6 +87,8 @@ const SIN_MARKETING: Array<[RegExp, string]> = [
   [/\/produccion(\/|$)/, 'Producción'], [/\/(remitos|entrega|choferes|chofer|logistica)(\/|$)/, 'Entregas'], [/\/cronograma(\/|$)/, 'Cronograma'],
   [/\/recorridos(\/|$)/, 'Recorridos'], [/\/rendimiento(\/|$)/, 'Rendimiento de los recorridos'], [/\/(pedidos|ordenes-compra|facturas|finnegans|arca)(\/|$)/, 'Pedidos'],
   [/\/dashboard\/pedidos$/, 'El Inicio de Producción'], [/\/bocetos(\/|$)/, 'Bocetos'], [/\/import\/(deal|order)$/, 'Importar negocios o pedidos'],
+  // Exportar contactos queda para los administradores (requisito PER-03 de Email marketing, 03/12/2026).
+  [/\/export\//, 'Exportar listas'],
 ];
 const RUTA_REGISTRO = /\/records\/(?:contact|company|deal|order)\/(\d+)(?:\/|$)/;
 const REMITOS_VENTAS = [/\/records\/order\/\d+\/remitos$/, /\/remitos\/\d+\/archivo$/];
@@ -1614,6 +1617,28 @@ api.get('/bocetos/:id/archivo', async (c) => {
   return new Response(res.body, { headers: { 'content-type': b.mime ?? res.headers.get('content-type') ?? 'application/octet-stream',
     'content-disposition': `${disp}; filename*=UTF-8''${encodeURIComponent(b.nombre)}`, 'cache-control': 'private, max-age=3600' } });
 });
+// ---------- Email marketing (marketing.ts, docs/EMAIL-MARKETING.md) ----------
+
+// El estado de marketing del contacto: lo ven todos menos Producción y Logística; lo cambian Marketing y Admin.
+api.get('/records/contact/:id/marketing', async (c) => c.json(await marketingDe(c.env.DB, c.get('ctx'), await registroVisible(c, Number(c.req.param('id'))))));
+api.patch('/records/contact/:id/marketing', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  return c.json(await cambiarMarketing(c.env.DB, c.get('ctx'), rec, await c.req.json<CambioMarketing>()));
+});
+// Baja a pedido de la persona: cualquiera que vea el contacto y pueda editar.
+api.post('/records/contact/:id/marketing/baja', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  const { motivo } = await c.req.json<{ motivo?: string }>();
+  return c.json(await darDeBaja(c.env.DB, c.get('ctx'), rec, motivo ?? ''));
+});
+// La lista de supresión (Marketing y Admin) y su carga desde un CSV (solo Admin).
+api.get('/marketing/supresion', async (c) => c.json(await listaSupresion(c.env.DB, c.get('ctx'),
+  { buscar: c.req.query('q'), motivo: c.req.query('motivo'), limite: Number(c.req.query('limite')), desde: Number(c.req.query('desde')) })));
+api.post('/marketing/supresion/importar', async (c) => {
+  const { filas, fuente } = await c.req.json<{ filas: Array<Record<string, unknown>>; fuente?: string }>();
+  return c.json(await importarSupresion(c.env.DB, c.get('ctx'), filas, fuente ?? ''));
+});
+
 // ---------- Logos del cliente (logos.ts, drive.ts) ----------
 
 // Los logos de la empresa (en un pedido o negocio, los de su empresa, con el elegido en cada producto).

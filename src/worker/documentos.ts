@@ -227,8 +227,8 @@ documentosApi.get('/:id', async (c) => {
     FROM document_links l LEFT JOIN users u ON u.id = l.created_by LEFT JOIN records r ON r.id = l.contact_id
     WHERE l.document_id = ? AND ${f} ORDER BY l.created_at DESC`).bind(d.id).all<Enlace>();
   const { results: visitas } = await db.prepare(`SELECT s.id, s.link_id, s.email, s.contact_id, r.name AS contacto, s.inicio, s.ultima_senal, s.ultima_pagina,
-      s.pagina_max, s.paginas_vistas, s.pct_leido, s.tiempo_ms, s.descargo, s.cerrada, s.derivada, s.fuerte, s.tarea_id, s.reenviado, s.seguimiento, s.equipo, l.nombre AS enlace, u.name AS comercial
-    FROM document_sessions s JOIN document_links l ON l.id = s.link_id LEFT JOIN records r ON r.id = s.contact_id
+      s.pagina_max, s.paginas_vistas, s.pct_leido, s.tiempo_ms, s.descargo, s.cerrada, s.derivada, s.fuerte, s.tarea_id, s.reenviado, s.seguimiento, s.equipo, s.vence_at, s.company_id, e.name AS empresa, l.nombre AS enlace, u.name AS comercial
+    FROM document_sessions s JOIN document_links l ON l.id = s.link_id LEFT JOIN records r ON r.id = s.contact_id LEFT JOIN records e ON e.id = s.company_id
       LEFT JOIN users u ON u.id = CASE WHEN s.jefe_id IS NOT NULL AND s.comercial_id IS NULL THEN NULL ELSE COALESCE(s.comercial_id, l.created_by) END
     WHERE s.document_id = ? AND ${f} ORDER BY s.inicio DESC LIMIT 300`).bind(d.id).all<{ id: string }>();
   const porPagina: Record<string, Record<number, number>> = {};
@@ -242,7 +242,9 @@ documentosApi.get('/:id', async (c) => {
     }
   }
   const conPaginas = visitas.map((v) => ({ ...v, paginas: porPagina[v.id] ?? {} }));
-  return c.json({ documento: d, enlaces, visitas: conPaginas, mapa: mapaDeCalor(conPaginas, d.paginas) });
+  // El mapa es solo de clientes: las visitas de gente de Formas no cuentan (como en documentosMcp.ts).
+  const clientes = conPaginas.filter((v) => (v as { derivada?: string | null }).derivada !== 'interna');
+  return c.json({ documento: d, enlaces, visitas: conPaginas, mapa: mapaDeCalor(clientes, d.paginas) });
 });
 
 documentosApi.patch('/:id', async (c) => {
@@ -319,13 +321,19 @@ documentosApi.delete('/enlaces/:linkId', async (c) => {
 
 // Mapa de calor (fase 3): por página, el tiempo sumado de todas las visitas que ve quien mira, en cuántas visitas se vio
 // (2 s o más) y qué parte de las visitas llegó a verla. Lo usan la pantalla y Claude (documentosMcp.ts).
-export function mapaDeCalor(visitas: { paginas: Record<number, number> }[], total: number | null) {
+// Reporte nuevo (03/12/2026): también la mediana del tiempo de quienes la vieron (una pestaña olvidada no la infla como la
+// suma) y cuántas visitas llegaron hasta esa página (la más lejana a la que bajaron).
+export function mapaDeCalor(visitas: { paginas: Record<number, number>; pagina_max?: number | null }[], total: number | null) {
   const n = Math.max(total ?? 0, ...visitas.flatMap((v) => Object.keys(v.paginas).map(Number)), 0);
+  const hasta = visitas.map((v) => Math.max(v.pagina_max ?? 0, ...Object.keys(v.paginas).map(Number).filter((p) => (v.paginas[p] ?? 0) > 0), 0));
   return Array.from({ length: n }, (_, i) => {
     const p = i + 1;
     const ms = visitas.reduce((a, v) => a + (v.paginas[p] ?? 0), 0);
-    const vistas = visitas.filter((v) => (v.paginas[p] ?? 0) >= VISTA_MIN_MS).length;
-    return { pagina: p, ms, visitas: vistas, pct: visitas.length ? Math.round((vistas / visitas.length) * 100) : 0 };
+    const tiempos = visitas.map((v) => v.paginas[p] ?? 0).filter((t) => t >= VISTA_MIN_MS).sort((a, b) => a - b);
+    const vistas = tiempos.length;
+    const m = vistas >> 1;
+    const mediana_ms = !vistas ? 0 : vistas % 2 ? tiempos[m] : Math.round((tiempos[m - 1] + tiempos[m]) / 2);
+    return { pagina: p, ms, mediana_ms, visitas: vistas, llegaron: hasta.filter((h) => h >= p).length, pct: visitas.length ? Math.round((vistas / visitas.length) * 100) : 0 };
   });
 }
 

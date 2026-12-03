@@ -17,8 +17,8 @@ interface Enlace { id: number; token: string; email: string | null; nombre: stri
   pide_email: number; permite_descarga: number; vence_el: string | null; revocado_at: string | null; created_at: string; visitas: number; ultima_visita: string | null }
 interface Visita { id: string; link_id: number; email: string | null; contacto: string | null; contact_id: number | null; inicio: string; ultima_senal: string; ultima_pagina: number | null;
   pagina_max: number | null; paginas_vistas: number; pct_leido: number; tiempo_ms: number; descargo: number; cerrada: number; enlace: string | null; comercial: string | null; derivada?: string | null; fuerte?: number; tarea_id?: number | null; reenviado?: number; seguimiento?: string | null; equipo?: string | null;
-  paginas: Record<string, number> }
-interface Pagina { pagina: number; ms: number; visitas: number; pct: number }
+  vence_at?: string | null; company_id?: number | null; empresa?: string | null; paginas: Record<string, number> }
+interface Pagina { pagina: number; ms: number; visitas: number; pct: number; mediana_ms?: number; llegaron?: number }
 interface Detalle { documento: Doc; enlaces: Enlace[]; visitas: Visita[]; mapa?: Pagina[] }
 
 const linkDe = (token: string) => `${window.location.origin}/d/${token}`;
@@ -333,15 +333,72 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
   );
 }
 
+// Detalle de un documento (reporte nuevo, propuesta acordada el 03/12/2026): primero a quién llamar y en qué estado está su
+// seguimiento, después qué miraron. Una fila por persona (no por visita), las visitas internas aparte (no cuentan en ningún
+// número) y las páginas con la mediana de quienes las vieron, para que una pestaña olvidada no pinte sola una página.
+// Todo sale de lo que ya trae GET /documentos/:id: no agrega consultas.
+type Temp = 'caliente' | 'tibio' | 'frio';
+interface Persona {
+  clave: string; nombre: string; contactId: number | null; email: string | null; empresa: string | null; visitas: Visita[];
+  tiempo: number; pct: number; paginas: Record<string, number>; hasta: number; descargo: boolean; reenviado: boolean;
+  temp: Temp; ultima: string; leyendo: boolean; comercial: string | null; seg: Visita | null; tareaId: number | null;
+}
+const TEMP: Record<Temp, string> = { caliente: 'Caliente', tibio: 'Tibio', frio: 'Frío' };
+const PENDIENTE = ['vencido', 'pendiente', 'para_asignar'];
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+
+function hastaDe(v: Visita) {
+  return Math.max(v.pagina_max ?? 0, ...Object.entries(v.paginas).filter(([, ms]) => ms > 0).map(([p]) => Number(p)), 0);
+}
+function personas(visitas: Visita[]): Persona[] {
+  const grupos = new Map<string, Visita[]>();
+  for (const v of visitas) {
+    const k = v.contact_id ? `c${v.contact_id}` : v.email ? `m${v.email.toLowerCase()}` : `v${v.id}`;
+    grupos.set(k, [...(grupos.get(k) ?? []), v]);
+  }
+  const lista = [...grupos.entries()].map(([clave, vs]): Persona => {
+    vs.sort((a, b) => (a.inicio < b.inicio ? 1 : -1));
+    const paginas: Record<string, number> = {};
+    for (const v of vs) for (const [p, ms] of Object.entries(v.paginas)) paginas[p] = (paginas[p] ?? 0) + ms;
+    const tiempo = vs.reduce((a, v) => a + v.tiempo_ms, 0);
+    const pct = Math.max(...vs.map((v) => v.pct_leido));
+    // Caliente = la señal fuerte que ya calcula el Hub (más de 3 min, más del 50 % o la 3.ª visita; documentosDerivar.ts).
+    const temp: Temp = vs.some((v) => v.fuerte) || vs.length >= 3 || tiempo > 180_000 || pct > 50 ? 'caliente' : tiempo >= 30_000 || pct >= 20 ? 'tibio' : 'frio';
+    const seg = vs.find((v) => v.seguimiento && PENDIENTE.includes(v.seguimiento)) ?? vs.find((v) => v.seguimiento === 'contactado') ?? null;
+    const u = vs[0];
+    return {
+      clave, nombre: u.contacto?.trim() || u.email || 'Sin mail', contactId: u.contact_id, email: u.email, empresa: vs.find((v) => v.empresa)?.empresa ?? null,
+      visitas: vs, tiempo, pct, paginas, hasta: Math.max(...vs.map(hastaDe)), descargo: vs.some((v) => v.descargo), reenviado: vs.some((v) => v.reenviado),
+      temp, ultima: u.inicio, leyendo: vs.some((v) => !v.cerrada), comercial: (seg ?? u).comercial, seg, tareaId: (seg ?? u).tarea_id ?? null,
+    };
+  });
+  const rango = (p: Persona) => (p.seg?.seguimiento ? PENDIENTE.indexOf(p.seg.seguimiento) : -1);
+  const orden = (p: Persona) => { const r = rango(p); return r < 0 ? 9 : r; };
+  return lista.sort((a, b) => orden(a) - orden(b) || (a.seg?.vence_at ?? '').localeCompare(b.seg?.vence_at ?? '')
+    || ['caliente', 'tibio', 'frio'].indexOf(a.temp) - ['caliente', 'tibio', 'frio'].indexOf(b.temp) || (a.ultima < b.ultima ? 1 : -1));
+}
+function estado(p: Persona): { txt: string; cls: string } | null {
+  const s = p.seg;
+  if (!s?.seguimiento) return null;
+  if (s.seguimiento === 'contactado') return { txt: 'Contactado', cls: 'ok' };
+  if (s.seguimiento === 'para_asignar') return { txt: `Para asignar${s.equipo ? ` · ${s.equipo}` : ''}`, cls: 'warn' };
+  if (s.seguimiento === 'vencido') return { txt: 'Sin contactar · venció', cls: 'bad' };
+  const h = s.vence_at ? Math.ceil((new Date(s.vence_at).getTime() - Date.now()) / 3_600_000) : null;
+  return { txt: h == null ? 'Sin contactar' : h > 48 ? `Sin contactar · vence en ${Math.round(h / 24)} días` : h > 0 ? `Sin contactar · vence en ${h} h` : 'Sin contactar · venció', cls: 'bad' };
+}
+const mediana = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); const m = a.length >> 1; return !a.length ? 0 : a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
+const masLeidas = (paginas: Record<string, number>, n = 3) => Object.entries(paginas).filter(([, ms]) => ms >= 2000).sort((a, b) => b[1] - a[1]).slice(0, n);
+
 function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) {
   const { meta } = useMeta();
   const toast = useToast();
   const [d, setD] = useState<Detalle | null>(null);
   const [error, setError] = useState('');
   const [nuevo, setNuevo] = useState(false);
-  const [abierta, setAbierta] = useState<string | null>(null);
+  const [vista, setVista] = useState<'clientes' | 'sinabrir' | 'internas'>('clientes');
+  const [sel, setSel] = useState<string | null>(null);
   const cargar = () => http<Detalle>('GET', `/documentos/${id}`).then(setD, (e) => setError((e as Error).message));
-  useEffect(() => { cargar(); }, [id]);
+  useEffect(() => { cargar(); }, [id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const copiar = async (token: string) => {
     try { await navigator.clipboard.writeText(linkDe(token)); toast('Enlace copiado.'); } catch { window.prompt('Copiá el enlace:', linkDe(token)); }
   };
@@ -354,7 +411,12 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
     try { await http('DELETE', `/documentos/${id}`); onClose(); } catch (err) { toast((err as Error).message, true); }
   };
   const puedeQuitar = d && (meta.me.role === 'admin' || d.documento.owner_id === meta.me.id);
-  const enlaceDe = (linkId: number) => d?.enlaces.find((e) => e.id === linkId);
+  const esAdmin = meta.me.role === 'admin';
+  const clientes = d ? d.visitas.filter((v) => v.derivada !== 'interna') : [];
+  const internas = d ? d.visitas.filter((v) => v.derivada === 'interna') : [];
+  const gente = personas(clientes);
+  const sinAbrir = d ? d.enlaces.filter((e) => !e.visitas && !e.revocado_at && (e.contacto || e.email)) : [];
+  const elegida = gente.find((p) => p.clave === sel) ?? null;
   return (
     <Modal wide title={d?.documento.nombre ?? 'Documento'} onClose={onClose} footer={<>
       {puedeQuitar && <button className="btn ghost" onClick={quitar}><Icon name="trash" size={16} />Quitar</button>}
@@ -364,119 +426,236 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
       {error && <div className="tag bad">{error}</div>}
       {!d && !error && <Cargando />}
       {d && <>
-        <p className="muted small" style={{ marginTop: 0 }}>
-          {CATEGORIA[d.documento.categoria]} · {d.documento.paginas ?? '?'} páginas · subido {fmtDate(d.documento.created_at)}
-        </p>
-        {d.visitas.length > 0 && d.mapa && d.mapa.length > 0 && <>
-          <h3>Mapa de calor</h3>
-          <MapaDeCalor mapa={d.mapa} visitas={d.visitas.length} />
+        <div className="doc-rep-top">
+          <p className="muted small" style={{ margin: 0 }}>
+            {CATEGORIA[d.documento.categoria]} · {d.documento.paginas ?? '?'} páginas · subido {fmtDate(d.documento.created_at)}
+          </p>
+          <div className="doc-rep-seg" role="group" aria-label="Qué visitas mostrar">
+            <button type="button" aria-pressed={vista === 'clientes'} onClick={() => setVista('clientes')}>Clientes · {gente.length}</button>
+            <button type="button" aria-pressed={vista === 'sinabrir'} onClick={() => setVista('sinabrir')}>Sin abrir · {sinAbrir.length}</button>
+            {esAdmin && internas.length > 0 && <button type="button" aria-pressed={vista === 'internas'} onClick={() => setVista('internas')}>Internas · {internas.length}</button>}
+          </div>
+        </div>
+
+        {vista === 'clientes' && <>
+          <Resumen gente={gente} mapa={d.mapa ?? []} sinAbrir={sinAbrir.length} paginas={d.documento.paginas} onElegir={setSel} onListo={cargar} />
+          {gente.length > 0 && <div className="doc-rep-cols">
+            <div>
+              <div className="doc-rep-sh"><h3>Para seguir</h3><span className="small muted">Una fila por persona, primero lo que falta hacer</span></div>
+              <div className="doc-rep-lista">
+                {gente.map((p) => <FilaPersona key={p.clave} p={p} total={d.documento.paginas ?? p.hasta} activa={sel === p.clave}
+                  onClick={() => setSel(sel === p.clave ? null : p.clave)} />)}
+              </div>
+            </div>
+            <div>
+              <div className="doc-rep-sh">
+                <h3>{elegida ? `Qué miró ${elegida.nombre.split(/[\s@]/)[0]}` : 'Qué miraron'}</h3>
+                {elegida ? <button type="button" className="btn ghost sm" onClick={() => setSel(null)}>Ver todos</button>
+                  : <span className="small muted">Solo clientes · tiempo típico (mediana) por página</span>}
+              </div>
+              <div className="doc-rep-graf">
+                {elegida
+                  ? <Paginas tiempos={Array.from({ length: d.documento.paginas ?? elegida.hasta }, (_, i) => elegida.paginas[String(i + 1)] ?? 0)}
+                      llegan={Array.from({ length: d.documento.paginas ?? elegida.hasta }, (_, i) => (i + 1 <= elegida.hasta ? 1 : 0))} de={1} uno />
+                  : <Paginas tiempos={(d.mapa ?? []).map((p) => p.mediana_ms ?? 0)} llegan={(d.mapa ?? []).map((p) => p.llegaron ?? 0)} de={clientes.length} />}
+                {elegida ? <ParaLaLlamada p={elegida} total={d.documento.paginas} onListo={cargar} /> : <Hallazgos mapa={d.mapa ?? []} visitas={clientes.length} />}
+              </div>
+            </div>
+          </div>}
+          <details className="doc-rep-enlaces">
+            <summary>Enlaces ({d.enlaces.length})</summary>
+            {!d.enlaces.length && <p className="muted" style={{ padding: '0 14px' }}>Creá un enlace para cada persona a la que se lo mandes: así se sabe quién lo abrió.</p>}
+            {d.enlaces.length > 0 && <div className="table-wrap">
+              <table className="grid">
+                <thead><tr><th className="nosort">Para</th><th className="nosort">Creado</th><th className="nosort">Opciones</th><th className="nosort">Visitas</th><th className="nosort"></th></tr></thead>
+                <tbody>
+                  {d.enlaces.map((e) => (
+                    <tr key={e.id} style={e.revocado_at ? { opacity: .55 } : undefined}>
+                      <td>{e.nombre ? <b>{e.nombre} </b> : null}{e.contacto ?? e.email ?? <span className="muted">Cualquiera (pide el mail)</span>}</td>
+                      <td>{fmtRelative(e.created_at)}{e.creado_por ? ` · ${e.creado_por}` : ''}</td>
+                      <td className="small">{[e.pide_email ? 'Pide el mail' : null, e.permite_descarga ? 'Permite descargar' : null, e.vence_el ? `Vence ${fmtDate(e.vence_el)}` : null,
+                        e.revocado_at ? 'Desactivado' : null].filter(Boolean).join(' · ') || '—'}</td>
+                      <td className="num">{e.visitas}{e.ultima_visita ? ` · ${fmtRelative(e.ultima_visita)}` : ''}</td>
+                      <td style={{ textAlign: 'right' }}>
+                        {!e.revocado_at && <>
+                          <button className="btn ghost small" onClick={() => copiar(e.token)}><Icon name="copy" size={14} />Copiar</button>
+                          <button className="btn ghost small" onClick={() => desactivar(e)} aria-label="Desactivar enlace"><Icon name="x" size={14} /></button>
+                        </>}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>}
+          </details>
         </>}
-        <h3>Visitas</h3>
-        {!d.visitas.length && <p className="muted">Todavía nadie lo abrió.</p>}
-        {d.visitas.length > 0 && (
-          <div className="table-wrap" style={{ marginBottom: 20 }}>
-            <table className="grid">
-              <thead><tr><th className="nosort">Quién</th><th className="nosort">Cuándo</th><th className="nosort">Última pág.</th><th className="nosort">Llegó a</th>
-                <th className="nosort">Leído</th><th className="nosort">Tiempo</th><th className="nosort">Comercial</th></tr></thead>
-              <tbody>
-                {d.visitas.map((v) => <Fragment key={v.id}>
-                  <tr onClick={() => setAbierta(abierta === v.id ? null : v.id)} style={{ cursor: 'pointer' }}>
-                    <td>{v.contact_id ? <a href={`/contacts/${v.contact_id}`} onClick={(e) => e.stopPropagation()}>{v.contacto ?? v.email}</a> : (v.email ?? 'Sin mail')}
-                      {v.descargo ? <span className="tag" style={{ marginLeft: 6 }}>Descargó</span> : null}
-                      {v.reenviado ? <span className="tag" style={{ marginLeft: 6 }} title="El enlace era para otra persona y se lo reenviaron">Reenviado</span> : null}
-                      {v.fuerte ? <span className="tag" style={{ marginLeft: 6 }} title="Más de 3 minutos, más de la mitad leída o 3+ visitas">🔥 Interés</span> : null}
-                      {v.derivada === 'interna' ? <span className="tag" style={{ marginLeft: 6 }} title="Alguien de Formas: no genera tarea ni aviso">Interna</span> : null}</td>
-                    <td title={fmtDate(v.inicio, true)}>{fmtRelative(v.inicio)}{!v.cerrada ? <span className="tag ok" style={{ marginLeft: 6 }}>Leyendo</span> : null}</td>
-                    <td className="num">{v.ultima_pagina ?? '—'}</td>
-                    <td className="num">{v.pagina_max ? `${v.pagina_max} de ${d.documento.paginas ?? '?'}` : '—'}</td>
-                    <td className="num">{Math.round(v.pct_leido)}%</td>
-                    <td className="num">{fmtDuracion(v.tiempo_ms)}</td>
-                    <td>{v.comercial ?? (v.seguimiento === 'para_asignar' ? '' : '—')}{enlaceDe(v.link_id)?.nombre ? ` · ${enlaceDe(v.link_id)!.nombre}` : ''}
-                      {v.seguimiento === 'para_asignar' ? <span className="tag" title="Sin comercial: el jefe del equipo lo tiene que asignar">Para asignar{v.equipo ? ` (${v.equipo})` : ''}</span>
-                        : v.seguimiento === 'contactado' ? <span className="tag ok" style={{ marginLeft: 6 }} title="Lo contactaron dentro del seguimiento">Contactado</span>
-                        : v.seguimiento === 'vencido' ? <span className="tag" style={{ marginLeft: 6 }} title="Pasaron 48 h hábiles sin contacto: se avisó al jefe">Sin contactar</span> : null}
-                      {v.tarea_id ? <a href={`/tasks?tarea=${v.tarea_id}`} onClick={(e) => e.stopPropagation()} style={{ marginLeft: 6 }} title="Tarea de seguimiento">Tarea</a> : null}</td>
-                  </tr>
-                  {abierta === v.id && <tr><td colSpan={7} style={{ height: 'auto', padding: 12, whiteSpace: 'normal' }}>
-                    <TiempoPorPagina paginas={v.paginas} total={d.documento.paginas ?? v.pagina_max ?? 0} />
-                  </td></tr>}
-                </Fragment>)}
-              </tbody>
-            </table>
+
+        {vista === 'sinabrir' && <>
+          <p className="doc-rep-aviso">Enlaces personales que se mandaron y nadie abrió todavía. También es gente a la que volver a escribirle.</p>
+          {!sinAbrir.length && <p className="muted">Todos los enlaces personales se abrieron al menos una vez.</p>}
+          {sinAbrir.length > 0 && <div className="doc-rep-lista">
+            {sinAbrir.map((e) => <div key={e.id} className="doc-rep-fila">
+              <div>{e.contact_id ? <a href={`/contacts/${e.contact_id}`}><b>{e.contacto ?? e.email}</b></a> : <b>{e.contacto ?? e.email}</b>}{e.nombre ? <span className="muted"> · {e.nombre}</span> : null}</div>
+              <span className="small muted">Enviado {fmtRelative(e.created_at)}{e.creado_por ? ` por ${e.creado_por}` : ''}</span>
+              <button className="btn ghost small" onClick={() => copiar(e.token)}><Icon name="copy" size={14} />Copiar enlace</button>
+            </div>)}
+          </div>}
+        </>}
+
+        {vista === 'internas' && esAdmin && <>
+          <p className="doc-rep-aviso">Visitas de gente de Formas. No cuentan en ningún número ni en el gráfico, y no generan tarea ni aviso.</p>
+          <div className="doc-rep-lista">
+            {internas.map((v) => <div key={v.id} className="doc-rep-fila">
+              <div><b>{v.contacto ?? v.email ?? 'Sin mail'}</b> <span className="tag">Interna</span></div>
+              <span className="small muted">{fmtRelative(v.inicio)} · {fmtDuracion(v.tiempo_ms)} · llegó a la pág. {hastaDe(v) || '—'}</span>
+              <span />
+            </div>)}
           </div>
-        )}
-        <h3>Enlaces</h3>
-        {!d.enlaces.length && <p className="muted">Creá un enlace para cada persona a la que se lo mandes: así se sabe quién lo abrió.</p>}
-        {d.enlaces.length > 0 && (
-          <div className="table-wrap">
-            <table className="grid">
-              <thead><tr><th className="nosort">Para</th><th className="nosort">Creado</th><th className="nosort">Opciones</th><th className="nosort">Visitas</th><th className="nosort"></th></tr></thead>
-              <tbody>
-                {d.enlaces.map((e) => (
-                  <tr key={e.id} style={e.revocado_at ? { opacity: .55 } : undefined}>
-                    <td>{e.nombre ? <b>{e.nombre} </b> : null}{e.contacto ?? e.email ?? <span className="muted">Cualquiera (pide el mail)</span>}</td>
-                    <td>{fmtRelative(e.created_at)}{e.creado_por ? ` · ${e.creado_por}` : ''}</td>
-                    <td className="small">{[e.pide_email ? 'Pide el mail' : null, e.permite_descarga ? 'Permite descargar' : null, e.vence_el ? `Vence ${fmtDate(e.vence_el)}` : null,
-                      e.revocado_at ? 'Desactivado' : null].filter(Boolean).join(' · ') || '—'}</td>
-                    <td className="num">{e.visitas}{e.ultima_visita ? ` · ${fmtRelative(e.ultima_visita)}` : ''}</td>
-                    <td style={{ textAlign: 'right' }}>
-                      {!e.revocado_at && <>
-                        <button className="btn ghost small" onClick={() => copiar(e.token)}><Icon name="copy" size={14} />Copiar</button>
-                        <button className="btn ghost small" onClick={() => desactivar(e)} aria-label="Desactivar enlace"><Icon name="x" size={14} /></button>
-                      </>}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
+        </>}
       </>}
       {nuevo && <NuevoEnlace docId={id} onClose={() => setNuevo(false)} onListo={(token) => { setNuevo(false); cargar(); copiar(token); }} />}
     </Modal>
   );
 }
 
-// Segundos en cada página de una visita: una barra por página, la más larga marca la escala.
-// Todas las visitas juntas (fase 3): cada página es un cuadro, más oscuro cuanto más tiempo se quedaron en ella. Abajo, qué
-// parte de las visitas llegó a verla (2 s o más). Sirve para ver dónde se enganchan y dónde abandonan.
-function MapaDeCalor({ mapa, visitas }: { mapa: Pagina[]; visitas: number }) {
-  const max = Math.max(...mapa.map((p) => p.ms), 1);
-  const top = [...mapa].filter((p) => p.ms > 0).sort((a, b) => b.ms - a.ms).slice(0, 3);
+// Arriba: una frase que dice a quién llamar primero, con lo que hay que hacer, y cuatro cifras.
+function Resumen({ gente, mapa, sinAbrir, paginas, onElegir, onListo }: { gente: Persona[]; mapa: Pagina[]; sinAbrir: number; paginas: number | null;
+  onElegir: (clave: string) => void; onListo: () => void }) {
+  const esperan = gente.filter((p) => p.seg?.seguimiento && PENDIENTE.includes(p.seg.seguimiento));
+  const urgente = esperan[0];
+  const fuertes = gente.filter((p) => p.temp === 'caliente');
+  const empresas = new Set(gente.map((p) => p.empresa).filter(Boolean)).size;
+  const lectura = Math.round(mediana(gente.map((p) => p.pct)));
+  const top = [...mapa].filter((p) => (p.mediana_ms ?? 0) > 0).sort((a, b) => (b.mediana_ms ?? 0) - (a.mediana_ms ?? 0)).slice(0, 3).map((p) => p.pagina).sort((a, b) => a - b);
+  const est = urgente ? estado(urgente) : null;
   return (
-    <div style={{ marginBottom: 20 }}>
-      <div className="doc-calor" role="img" aria-label="Mapa de calor por página">
-        {mapa.map((p) => {
-          const t = p.ms / max;
-          return <div key={p.pagina} className="doc-calor-pag" title={`Pág. ${p.pagina}: ${fmtDuracion(p.ms)} en total · la vio el ${p.pct} % de las visitas`}
-            style={{ background: p.ms ? `color-mix(in srgb, var(--ui-accent, #000085) ${Math.round(12 + t * 88)}%, transparent)` : 'var(--ui-line)', color: t > .5 ? '#fff' : undefined }}>
-            <span>{p.pagina}</span><small>{p.pct}%</small>
-          </div>;
-        })}
+    <div className="doc-rep-res">
+      <div className="doc-rep-frase">
+        {!gente.length ? <>
+          <strong>Ningún cliente lo abrió todavía.</strong>
+          <span>{sinAbrir ? `Hay ${plural(sinAbrir, 'enlace enviado', 'enlaces enviados')} sin abrir: están en la pestaña Sin abrir.` : 'Creá un enlace para cada persona a la que se lo mandes.'}</span>
+        </> : <>
+          <strong>{urgente
+            ? `${plural(esperan.length, 'persona espera', 'personas esperan')} un llamado. ${esperan.length > 1 ? 'La más urgente: ' : ''}${urgente.nombre}${urgente.empresa ? ` (${urgente.empresa})` : ''}${est ? `, ${est.txt.toLowerCase()}` : ''}.`
+            : `${plural(gente.length, 'persona lo abrió', 'personas lo abrieron')} y no queda seguimiento pendiente.`}</strong>
+          {top.length > 0 && <span>Donde más se detienen: {top.map((p) => `pág. ${p}`).join(', ')}.</span>}
+          {urgente && <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+            <button type="button" className="btn sm" onClick={() => onElegir(urgente.clave)}>Ver qué miró</button>
+            <AccionPersona p={urgente} onListo={onListo} />
+          </div>}
+        </>}
       </div>
-      <div className="small muted" style={{ marginTop: 6 }}>
-        {visitas} {visitas === 1 ? 'visita' : 'visitas'}. Más oscuro = más tiempo; el % es la parte de las visitas que vio esa página.
-        {top.length ? ` Donde más se detienen: ${top.map((p) => `pág. ${p.pagina} (${fmtDuracion(p.ms)})`).join(', ')}.` : ''}
+      <div className="doc-rep-cifras">
+        <div><b>{gente.length}</b><span>{gente.length === 1 ? 'persona lo abrió' : 'personas lo abrieron'}</span>{empresas > 0 && <small>de {plural(empresas, 'empresa', 'empresas')}</small>}</div>
+        <div><b>{fuertes.length}</b><span>con interés fuerte</span>{fuertes.length > 0 && <small>{fuertes.filter((p) => p.seg?.seguimiento && PENDIENTE.includes(p.seg.seguimiento)).length} sin contactar</small>}</div>
+        <div><b>{gente.length ? `${lectura} %` : '—'}</b><span>lectura típica</span>{gente.length > 0 && paginas ? <small>unas {Math.round((lectura / 100) * paginas)} de {paginas} páginas</small> : null}</div>
+        <div><b>{gente.filter((p) => p.reenviado).length} · {gente.filter((p) => p.descargo).length}</b><span>reenvíos · descargas</span></div>
       </div>
     </div>
   );
 }
 
-function TiempoPorPagina({ paginas, total }: { paginas: Record<string, number>; total: number }) {
-  const n = Math.max(total, ...Object.keys(paginas).map(Number), 1);
-  const max = Math.max(...Object.values(paginas), 1);
+// La acción que corresponde: la tarea de seguimiento que ya creó el Hub, la ficha, o convertir al visitante en contacto.
+function AccionPersona({ p, onListo }: { p: Persona; onListo: () => void }) {
+  if (p.tareaId) return <a className="btn primary sm" href={`/tasks?tarea=${p.tareaId}`}>Abrir tarea de seguimiento</a>;
+  if (p.contactId) return <Link className="btn primary sm" to={`/contacts/${p.contactId}`}>Ver ficha</Link>;
+  if (p.email) return <BotonConvertir v={{ email: p.email } as Visitante} onListo={onListo} />;
+  return null;
+}
+
+function FilaPersona({ p, total, activa, onClick }: { p: Persona; total: number; activa: boolean; onClick: () => void }) {
+  const est = estado(p);
+  const n = Math.max(total, p.hasta, 1);
+  const max = Math.max(...Object.values(p.paginas), 1);
   return (
-    <div>
-      <div style={{ display: 'flex', alignItems: 'flex-end', gap: 2, height: 80 }} role="img" aria-label="Tiempo por página">
+    <div className="doc-rep-per" role="button" tabIndex={0} aria-pressed={activa} onClick={onClick}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick(); } }}>
+      <div className="doc-rep-quien">
+        <b>{p.nombre}</b>
+        <span>{p.empresa ?? (p.contactId ? '' : 'Sin contacto en el Hub')}</span>
+        <div className="doc-rep-tags">
+          {p.visitas.length > 1 && <span className="tag">{p.visitas.length} visitas</span>}
+          {p.descargo && <span className="tag">Descargó</span>}
+          {p.reenviado && <span className="tag info" title="El enlace era para otra persona y se lo reenviaron">Reenviado</span>}
+          {!p.contactId && p.email && <span className="tag info">Visitante</span>}
+          {p.leyendo && <span className="tag ok">Leyendo</span>}
+        </div>
+      </div>
+      <div className="doc-rep-der">
+        <span className={`doc-rep-temp ${p.temp}`} title="Caliente: más de 3 min, más de la mitad leída o 3 visitas">{TEMP[p.temp]}</span>
+        <span className="small muted">{fmtDuracion(p.tiempo)}</span>
+      </div>
+      <div className="doc-rep-tira" role="img" aria-label={`Leyó hasta la pág. ${p.hasta} de ${n}`}>
         {Array.from({ length: n }, (_, i) => {
-          const ms = paginas[String(i + 1)] ?? 0;
-          return <div key={i} title={`Pág. ${i + 1}: ${fmtDuracion(ms)}`}
-            style={{ flex: 1, minWidth: 3, height: `${Math.max(ms ? 4 : 1, (ms / max) * 100)}%`, background: ms ? 'var(--ui-accent, #000085)' : 'var(--ui-line)', borderRadius: 2 }} />;
+          const ms = p.paginas[String(i + 1)] ?? 0;
+          return <i key={i} title={`Pág. ${i + 1}: ${fmtDuracion(ms)}`} style={ms ? { background: `color-mix(in srgb, var(--doc-viz) ${Math.round(22 + (ms / max) * 78)}%, transparent)` } : undefined} />;
         })}
       </div>
-      <div className="small muted" style={{ display: 'flex', justifyContent: 'space-between', marginTop: 4 }}><span>Pág. 1</span><span>Pág. {n}</span></div>
-      <div className="small" style={{ marginTop: 6 }}>
-        {Object.entries(paginas).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([p, ms]) => `Pág. ${p}: ${fmtDuracion(ms)}`).join(' · ') || 'Sin tiempo medido.'}
+      <div className="doc-rep-pie">
+        {est ? <span className={`tag ${est.cls}`}>{est.txt}</span> : <span className="small muted">Sin seguimiento</span>}
+        <span className="small muted">{p.comercial ?? 'Sin comercial'} · {fmtRelative(p.ultima)}</span>
+      </div>
+    </div>
+  );
+}
+
+// Dos gráficos alineados: arriba cuánto se detienen en cada página, abajo cuántos llegaron hasta ahí.
+function Paginas({ tiempos, llegan, de, uno }: { tiempos: number[]; llegan: number[]; de: number; uno?: boolean }) {
+  const max = Math.max(...tiempos, 1);
+  const n = tiempos.length;
+  const top = tiempos.indexOf(Math.max(...tiempos));
+  return (
+    <div className="doc-rep-pags" role="img" aria-label={uno ? 'Tiempo por página de esta persona y hasta dónde llegó' : 'Tiempo típico por página y cuántos llegaron a cada una'}>
+      <div className="doc-rep-eje"><span>{fmtDuracion(max)}</span><span>0</span></div>
+      <div className="doc-rep-barras">
+        {tiempos.map((ms, i) => <div key={i} title={`Pág. ${i + 1}: ${fmtDuracion(ms)}${uno ? '' : ' típicos'}`}
+          style={{ height: `${ms ? Math.max(3, (ms / max) * 100) : 0}%`, opacity: ms >= max * .7 ? 1 : .45 }} />)}
+      </div>
+      <div className="doc-rep-eje"><span>{uno ? 'sí' : de}</span><span>{uno ? 'no' : 0}</span></div>
+      <div className="doc-rep-llegan">
+        {llegan.map((k, i) => <div key={i} title={uno ? `Pág. ${i + 1}: ${k ? 'llegó' : 'no llegó'}` : `Pág. ${i + 1}: llegaron ${k} de ${de}`} style={{ height: `${de ? (k / de) * 100 : 0}%` }} />)}
+      </div>
+      <span />
+      <div className="doc-rep-pies small muted"><span>Pág. 1</span>{n > 2 && top > 0 && tiempos[top] > 0 && <span>Más tiempo: pág. {top + 1}</span>}<span>Pág. {n}</span></div>
+    </div>
+  );
+}
+
+function Hallazgos({ mapa, visitas }: { mapa: Pagina[]; visitas: number }) {
+  if (!mapa.length || !visitas) return null;
+  const top = [...mapa].filter((p) => (p.mediana_ms ?? 0) > 0).sort((a, b) => (b.mediana_ms ?? 0) - (a.mediana_ms ?? 0)).slice(0, 3);
+  let caida = { p: 0, k: 0 };
+  for (let i = 1; i < mapa.length; i++) { const k = (mapa[i - 1].llegaron ?? 0) - (mapa[i].llegaron ?? 0); if (k > caida.k) caida = { p: i, k }; }
+  const ultima = mapa[mapa.length - 1].llegaron ?? 0;
+  return (
+    <ul className="doc-rep-hall">
+      {top.length > 0 && <li><b>Donde se detienen:</b> {top.map((p) => `pág. ${p.pagina} (${fmtDuracion(p.mediana_ms ?? 0)})`).join(', ')}.</li>}
+      {caida.k > 0 && <li><b>Donde se van:</b> entre la pág. {caida.p} y la {caida.p + 1} dejan {caida.k} de {visitas} visitas.</li>}
+      <li><b>Hasta el final:</b> {ultima} de {visitas} visitas llegaron a la última página.</li>
+    </ul>
+  );
+}
+
+function ParaLaLlamada({ p, total, onListo }: { p: Persona; total: number | null; onListo: () => void }) {
+  const top = masLeidas(p.paginas);
+  const frase = [
+    top.length ? `Donde más se detuvo: ${top.map(([pg, ms]) => `pág. ${pg} (${fmtDuracion(ms)})`).join(', ')}.` : 'Casi no se detuvo en ninguna página.',
+    `Llegó hasta la pág. ${p.hasta || 1}${total ? ` de ${total}` : ''}.`,
+    p.visitas.length > 1 ? `Lo abrió ${p.visitas.length} veces.` : '',
+    p.descargo ? 'Descargó el PDF.' : '',
+    p.reenviado ? 'Le llegó reenviado.' : '',
+  ].filter(Boolean).join(' ');
+  return (
+    <div className="doc-rep-llamada">
+      <b>Para la llamada</b>
+      <span>{frase}</span>
+      <ul>
+        {p.visitas.map((v) => <li key={v.id}><time title={fmtDate(v.inicio, true)}>{fmtRelative(v.inicio)}</time>
+          <span>{fmtDuracion(v.tiempo_ms)} · llegó a la pág. {hastaDe(v) || '—'}{v.descargo ? ' · descargó' : ''}{!v.cerrada ? ' · leyendo ahora' : ''}</span></li>)}
+      </ul>
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        {p.contactId && p.tareaId ? <Link className="btn sm" to={`/contacts/${p.contactId}`}>Ver ficha</Link> : null}
+        <AccionPersona p={p} onListo={onListo} />
       </div>
     </div>
   );

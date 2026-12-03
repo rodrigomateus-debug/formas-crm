@@ -240,6 +240,9 @@ test('cronograma: la vendedora ve lo suyo con detalle y lo de los demás en gene
     assert.deepEqual(e.llevar, []);
     assert.equal(e.zona, 'Zona Norte', 'la zona, por la dirección');
     assert.deepEqual(v.notas, []);
+    // La barra de semanas cuenta solo sus entregas (una por PDV) y sus encargos (3/12/2026).
+    assert.equal(v.dias[termo.fecha]?.entregas, 1, 'su entrega, una por PDV');
+    assert.ok(Object.values(v.dias).every((d) => d.total === (d.entregas ?? 0) + (d.encargos ?? 0)), 'nada de lo de los demás');
     // Su back office (Carmen) lo ve igual que ella.
     assert.equal(mov(await como(carmen), 'entrega', 'Termo')?.cliente, CLIENTE);
 
@@ -251,6 +254,7 @@ test('cronograma: la vendedora ve lo suyo con detalle y lo de los demás en gene
     assert.ok(!JSON.stringify(v).includes('Catálogo secreto'));
     const ajenas = v.movimientos.filter((m) => m.ajeno && m.fecha === '2026-11-18' && m.tipo === 'entrega');
     assert.ok(ajenas.length >= 1);
+    assert.ok(!v.dias['2026-11-18']?.entregas, 'las entregas de Vera no cuentan en la barra de Olga');
     assert.ok(ajenas.every((m) => m.cliente == null && m.npdv == null && m.record_id == null && !m.articulo && !m.despacho && !m.notas));
     const egreso = v.movimientos.find((m) => m.ajeno && m.tipo === 'egreso' && m.fecha === '2026-11-17' && /IMPREFAS/.test(m.lugar ?? ''));
     assert.ok(egreso, 'en un egreso se ve a qué impresor se va');

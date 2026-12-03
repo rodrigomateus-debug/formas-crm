@@ -23,7 +23,7 @@ import { borrarNota as borrarNotaLogistica, crearNota, horariosDePedido, notasDe
 import { textoPactada, type ModoHora } from '../../web/src/ruta';
 import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo, vehiculos } from './vehiculos';
 import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma } from './cronograma';
-import { cronogramaVentas, direccionesVentas } from './cronogramaVentas';
+import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { agregarPieza, editarProduccion, editarProduccionGrupo, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
@@ -1840,7 +1840,9 @@ api.post('/recorridos/historial', async (c) => c.json(await importarHistorial(c.
 api.get('/cronograma', async (c) => {
   const q = c.req.query();
   const user = c.get('ctx').user;
-  const v = await vistaCronograma(c.env.DB, user, { desde: q.desde, hasta: q.hasta, rd: q.rd, rh: q.rh });
+  // La barra de semanas de la vendedora cuenta solo sus entregas y sus encargos.
+  const v = await vistaCronograma(c.env.DB, user, { desde: q.desde, hasta: q.hasta, rd: q.rd, rh: q.rh },
+    esVentas(user) ? (movs, encs, hoy) => diasVentas(c.env.DB, user, movs, encs, hoy) : undefined);
   // La vendedora: lo suyo con todo el detalle y lo de los demás en general (quién va, a qué zona).
   return c.json(esVentas(user) ? await cronogramaVentas(c.env.DB, user, v) : v);
 });

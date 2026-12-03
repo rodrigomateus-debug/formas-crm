@@ -55,7 +55,8 @@ export interface Mov {
 export interface Nota { id: number; fecha: string; texto: string; hecho: number }
 export interface SinFecha { task_id: string; pdv_task: string; npdv: string | null; cliente: string | null; unidad: string | null; record_id: number | null; articulo: string; cantidad: number | null;
   talle?: string | null; grupo?: string | null; producto?: string | null }
-interface DiaResumen { total: number; pendientes: number; atrasados: number }
+// Para la vendedora (`solo_lo_suyo`), solo sus entregas (una por PDV) y sus encargos (pedido de Rodrigo del 3/12/2026).
+interface DiaResumen { total: number; pendientes: number; atrasados: number; entregas?: number; encargos?: number }
 export interface Vista {
   hoy: string; desde: string; hasta: string; movimientos: Mov[]; notas: Nota[]; feriados: Record<string, string>; dias: Record<string, DiaResumen>;
   sin_fecha: SinFecha[]; puede_editar: boolean; choferes?: string[]; expresos?: string[];
@@ -397,7 +398,7 @@ export default function CronogramaPage() {
         </div>
       </div>
 
-      <BarraSemanas semana={semana} centro={centro} dias={datos?.dias ?? {}} hoy={datos?.hoy ?? hoyIso()}
+      <BarraSemanas semana={semana} centro={centro} dias={datos?.dias ?? {}} hoy={datos?.hoy ?? hoyIso()} propias={privado}
         onElegir={(s) => ir({ semana: s, dia: null })} onCentro={setCentro} onHoy={() => { const h = lunesDe(hoyIso()); setCentro(h); ir({ semana: h, dia: null }); }} />
 
       {error && <div className="aviso warn small" style={{ marginBottom: 12 }}>{error}</div>}
@@ -637,8 +638,9 @@ function FiltroCr({ nombre, opciones, value, onChange, conNombre }: {
 
 // Trece semanas agrupadas por mes. Se arrastra para los costados (o con las flechas, de a un mes) y un clic elige la
 // semana. Cada semana muestra cuánto tiene cada día y cuánto quedó pendiente; en rojo, lo que ya pasó y no se hizo.
-function BarraSemanas({ semana, centro, dias, hoy, onElegir, onCentro, onHoy }: {
-  semana: string; centro: string; dias: Record<string, DiaResumen>; hoy: string; onElegir: (s: string) => void; onCentro: (s: string) => void; onHoy: () => void;
+// La vendedora (`propias`) ve en cada semana cuántas entregas suyas hay, no el total de Logística.
+function BarraSemanas({ semana, centro, dias, hoy, propias, onElegir, onCentro, onHoy }: {
+  semana: string; centro: string; dias: Record<string, DiaResumen>; hoy: string; propias: boolean; onElegir: (s: string) => void; onCentro: (s: string) => void; onHoy: () => void;
 }) {
   const caja = useRef<HTMLDivElement>(null);
   const tiro = useRef<{ x: number; scroll: number; movio: boolean } | null>(null);
@@ -693,16 +695,21 @@ function BarraSemanas({ semana, centro, dias, hoy, onElegir, onCentro, onHoy }: 
                 const ds = [0, 1, 2, 3, 4, 5, 6].map((i) => dias[sumar(s, i)]);
                 const pend = ds.reduce((n, d) => n + (d?.pendientes ?? 0), 0), atr = ds.reduce((n, d) => n + (d?.atrasados ?? 0), 0), tot = ds.reduce((n, d) => n + (d?.total ?? 0), 0);
                 const a = D(s), b = D(sumar(s, 4));
+                const ent = ds.reduce((n, d) => n + (d?.entregas ?? 0), 0), enc = ds.reduce((n, d) => n + (d?.encargos ?? 0), 0);
+                const cuenta = `${ent} entrega${ent === 1 ? '' : 's'}${enc ? ` · ${enc} enc.` : ''}`;
+                const detalle = propias
+                  ? `tus entregas: ${ent}${enc ? `; tus encargos: ${enc}` : ''}${atr ? ` (${atr} atrasado${atr === 1 ? '' : 's'})` : ''}`
+                  : `${tot} movimientos, ${pend} pendientes${atr ? `, ${atr} atrasados` : ''}`;
                 return (
                   <button key={s} type="button" data-s={s} className={`cr-sem${s === semana ? ' on' : ''}${s === estaSemana ? ' actual' : ''}${s < estaSemana ? ' pasada' : ''}`} aria-current={s === semana}
-                    title={`${s === estaSemana ? 'Esta semana. ' : ''}Semana del ${a.getDate()}/${a.getMonth() + 1} al ${b.getDate()}/${b.getMonth() + 1}: ${tot} movimientos, ${pend} pendientes${atr ? `, ${atr} atrasados` : ''}`}
+                    title={`${s === estaSemana ? 'Esta semana. ' : ''}Semana del ${a.getDate()}/${a.getMonth() + 1} al ${b.getDate()}/${b.getMonth() + 1}: ${detalle}`}
                     onClick={(e) => { if (tiro.current?.movio) { e.preventDefault(); return; } onElegir(s); }}>
                     {/* La actual: el fondo verde y un puntito (el nombre está en el botón «Esta semana» de la derecha). */}
                     <span className="cr-sem-rango num">{s === estaSemana && <i className="cr-sem-punto" aria-label="Esta semana" />}{a.getDate()}–{b.getDate()}{a.getMonth() !== b.getMonth() ? `/${b.getMonth() + 1}` : ''}</span>
                     <span className="cr-sem-barras" aria-hidden="true">
                       {ds.slice(0, 5).map((d, i) => <i key={i} className={d?.atrasados ? 'atr' : d?.pendientes ? 'pend' : d?.total ? 'ok' : ''} style={{ height: `${d?.total ? Math.max(18, (d.total / max) * 100) : 6}%` }} />)}
                     </span>
-                    <span className={`cr-sem-pie num${atr ? ' atr' : ''}`}>{!tot ? 'Sin nada' : atr ? `${atr} atrasado${atr === 1 ? '' : 's'}` : pend ? `${pend} pend.` : 'Todo hecho'}</span>
+                    <span className={`cr-sem-pie num${atr ? ' atr' : ''}`}>{propias ? (tot ? cuenta : 'Sin entregas') : !tot ? 'Sin nada' : atr ? `${atr} atrasado${atr === 1 ? '' : 's'}` : pend ? `${pend} pend.` : 'Todo hecho'}</span>
                   </button>
                 );
               })}

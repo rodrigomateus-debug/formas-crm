@@ -258,6 +258,8 @@ test('documentos: herramientas para Claude y mapa de calor', async () => {
   const det = (await api('GET', `/documentos/${doc.id}`)).data;
   assert.deepEqual(det.mapa.map((p) => [p.pagina, p.ms, p.pct]), [[1, 8000, 100], [2, 4000, 100], [3, 0, 0], [4, 1000, 0], [5, 0, 0], [6, 0, 0]]);
   assert.equal(det.visitas[0].pct_leido, 33, '2 de 6, entero');
+  // Reporte nuevo (03/12/2026): la mediana de quienes vieron la página (2 s o más) y cuántas visitas llegaron hasta ella.
+  assert.deepEqual(det.mapa.map((p) => [p.pagina, p.mediana_ms, p.llegaron]), [[1, 8000, 1], [2, 4000, 1], [3, 0, 1], [4, 0, 1], [5, 0, 0], [6, 0, 0]]);
 
   const vistas = (await mcp('documento_vistas', { documento: doc.id })).structuredContent;
   assert.deepEqual([vistas.visitas, vistas.visitantes], [1, 1]);

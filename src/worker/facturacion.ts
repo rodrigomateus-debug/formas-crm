@@ -261,13 +261,14 @@ function soloAgente(ctx: Ctx) {
   if (!esAgente(ctx.user)) throw new HttpError(403, 'Solo el agente de facturación (o un administrador) trabaja las solicitudes.');
 }
 
-// Las solicitudes que esperan al agente: nuevas o contestadas (revisar) y aprobadas (emitir). Las tomadas hace menos de 30
+// Las solicitudes que esperan al agente: nuevas o contestadas (revisar), aprobadas (emitir) y en revisión abandonadas. Las tomadas hace menos de 30
 // minutos no, salvo que se pida una por id.
 export async function pendientesAgente(env: Env, ctx: Ctx) {
   soloAgente(ctx);
   const { results } = await env.DB.prepare(`SELECT f.*, r.name AS pedido_nombre FROM facturaciones f JOIN records r ON r.id = f.record_id
-    WHERE f.estado IN ('solicitada', 'aprobada', 'emitiendo') ORDER BY f.id`).all<FacturacionRow & { pedido_nombre: string }>();
-  return results.map((f) => ({
+    WHERE f.estado IN ('solicitada', 'en_revision', 'aprobada', 'emitiendo') ORDER BY f.id`).all<FacturacionRow & { pedido_nombre: string }>();
+  // Las «en revisión» solo si la corrida que las tomó se cortó (más de 30 minutos): las retoma otra.
+  return results.filter((f) => f.estado !== 'en_revision' || !f.tomada_at || Date.now() - Date.parse(f.tomada_at) >= TOMA_DURA).map((f) => ({
     id: f.id, pedido: f.pedido_nombre, record_id: f.record_id, pedido_finnegans: f.pedido_finnegans, estado: f.estado,
     accion: f.estado === 'aprobada' ? 'emitir' : f.estado === 'emitiendo' ? 'retomar_emision' : 'revisar',
     tomada: !!f.tomada_at && Date.now() - Date.parse(f.tomada_at) < TOMA_DURA,

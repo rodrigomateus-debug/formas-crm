@@ -31,6 +31,7 @@ import { resumirPendientes } from './darwin';
 import { cerrarVisitas, documentosApi, visor } from './documentos';
 import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { dispararSincroPedidos } from './sincrostp';
+import { despertarAgente } from './facturacionDisparo';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const GMAIL_CRON = '5-59/10 * * * *';   // el mismo que en wrangler.jsonc
@@ -195,6 +196,9 @@ export default {
         await safe(() => completarTelefonos(env.DB));
         // Las visitas a Documentos con 30 minutos sin señales y su evento en la ficha (documentos.ts; solo la base de datos).
         await safe(() => cerrarVisitas(env));
+        // Facturación desde el Hub: si quedó algo para el agente sin tomar (un aviso que falló o una corrida que se cortó), lo
+        // vuelve a despertar (facturacionDisparo.ts; como mucho cada 10 minutos).
+        await safe(() => despertarAgente(env, 'cron'));
       }
     })());
   },

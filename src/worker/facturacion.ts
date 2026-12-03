@@ -119,6 +119,8 @@ export async function facturacionDelPedido(env: Env, ctx: Ctx, recordId: number)
     puede_pedir: cfg.activa && pide && !abierta && conPedido && !ctx.realUser,
     sin_pedido_finnegans: !/PEDVTA/i.test(String(p.pedido_finnegans ?? '')),
     puede_aprobar: aprueba && !ctx.realUser,
+    // Botón «Urgente: revisarla ya» (facturacionDisparo.ts): dispara al agente en GitHub Actions sin esperar la corrida de cada hora.
+    urgente: cfg.activa && !!env.FACT_GH_TOKEN,
     puede_responder: !!abierta && !ctx.realUser && (pide || aprueba || abierta.solicitada_por === ctx.user.id) && ctx.user.role !== 'viewer',
     actual: abierta ? await vista(env.DB, abierta) : results[0] ? await vista(env.DB, results[0]) : null,
     anteriores: await Promise.all(results.filter((f) => f !== (abierta ?? results[0])).map((f) => vista(env.DB, f, false))),
@@ -143,7 +145,7 @@ async function avisar(env: Env, ctx: Ctx, f: FacturacionRow, a: { solicitante?: 
     .bind(id, 'facturacion', f.record_id, ctx.user.agente_facturacion ? null : ctx.user.id, detalle.slice(0, 300))));
 }
 
-async function evento(db: D1Database, ctx: Ctx, id: number, tipo: string, texto: string | null) {
+export async function evento(db: D1Database, ctx: Ctx, id: number, tipo: string, texto: string | null) {
   await db.prepare('INSERT INTO facturacion_eventos (facturacion_id, tipo, texto, user_id) VALUES (?, ?, ?, ?)')
     .bind(id, tipo, texto, ctx.user.agente_facturacion ? null : ctx.user.id).run();
 }
@@ -196,13 +198,13 @@ export async function pedirFactura(env: Env, ctx: Ctx, recordId: number, body: {
   return vista(env.DB, f!);
 }
 
-async function abiertaPara(env: Env, ctx: Ctx, id: number) {
+export async function abiertaPara(env: Env, ctx: Ctx, id: number) {
   const f = await fila(env.DB, id);
   const row = await pedidoVisible(env, ctx, f.record_id);
   return { f, row };
 }
 
-async function puedeResponder(env: Env, ctx: Ctx, f: FacturacionRow, row: { id: number; owner_id: number | null }) {
+export async function puedeResponder(env: Env, ctx: Ctx, f: FacturacionRow, row: { id: number; owner_id: number | null }) {
   if (ctx.realUser) throw new HttpError(403, 'Mirando como otro usuario no se puede cambiar nada.');
   if (ctx.user.role === 'viewer') throw new HttpError(403, 'Tu usuario es de solo lectura.');
   if (f.solicitada_por === ctx.user.id || apruebaFacturas(env, ctx.user) || (await puedePedir(env, ctx.user, row))) return;

@@ -39,6 +39,9 @@ export interface Env {
   // Facturación desde el Hub (facturacionDisparo.ts): la «Fire URL» y el token de la tarea programada de Claude que hace de agente.
   FACT_AGENTE_URL?: string;
   FACT_AGENTE_TOKEN?: string;
+  // La corrida urgente del agente (facturacionDisparo.ts): token de GitHub con permiso Actions sobre el repo privado del agente.
+  FACT_GH_TOKEN?: string;
+  FACT_GH_REPO?: string;     // por defecto rodrigomateus-debug/formas-facturacion-agente
   // Solo para pruebas: ClickUp y Finnegans simulados.
   CLICKUP_API_URL?: string;
   DNS_API_URL?: string;   // DNS sobre HTTPS para revisar los dominios de los mails (marketing.ts); por defecto, Cloudflare

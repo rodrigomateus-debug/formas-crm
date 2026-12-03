@@ -187,7 +187,7 @@ function Historial({ m, onClose }: { m: Marketing; onClose: () => void }) {
   );
 }
 
-// ---------- La pantalla (CRM → Email marketing) ----------
+// ---------- La pantalla (CRM → Marketing) ----------
 
 interface Supresion { filas: Array<{ email: string; motivo: string; fuente: string; detalle: string | null; at: string; quien: string | null; contact_id: number | null }>;
   totales: Record<string, number>; total: number }
@@ -197,7 +197,7 @@ export default function EmailMarketingPage() {
   const pestana = sp.get('t') ?? 'supresion';
   return (
     <div className="content">
-      <div className="page-head"><h1>Email marketing</h1></div>
+      <div className="page-head"><h1>Marketing</h1></div>
       <p className="muted" style={{ marginTop: -8, marginBottom: 16, maxWidth: 760 }}>
         Quién puede recibir mails de marketing y quién no. Las campañas, plantillas y segmentos se suman acá en las próximas partes.
       </p>

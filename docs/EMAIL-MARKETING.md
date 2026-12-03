@@ -33,7 +33,7 @@ de respuestas, revisión del abogado, inscripción de la base y las bajas y rebo
 - El historial: cada cambio de estado, permiso, temas o supresión, con quién, cuándo, desde dónde y por qué. No se borra
   (CON-05) y va por email, así sigue aunque el contacto se borre o se vuelva a cargar.
 
-**La lista de supresión** (CRM → Email marketing → Supresión) guarda bajas, rebotes duros y quejas por email, no por
+**La lista de supresión** (CRM → Marketing → Supresión) guarda bajas, rebotes duros y quejas por email, no por
 contacto: un mail ahí no vuelve a poder recibir aunque se reimporte o lo cargue un comercial (IMP-03). Nadie lo saca a mano,
 ni un administrador: vuelve solo si la persona se suscribe de nuevo y lo confirma desde su casilla (BAJ-09, en una parte
 posterior). Se carga:
@@ -45,7 +45,7 @@ posterior). Se carga:
 
 ## Quién puede qué
 
-| Perfil | Ficha → Marketing | Email marketing (menú) |
+| Perfil | Ficha → Marketing | CRM → Marketing (menú) |
 |---|---|---|
 | Admin | Ve y cambia; da de baja | Ve la supresión y la carga desde un CSV |
 | Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Ve la supresión; no la carga |

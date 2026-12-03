@@ -78,8 +78,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {!produccion && <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink>}
         {!produccion && <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink>}
         {!marketing && <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>}
-        {/* Email marketing (EmailMarketing.tsx, marketing.ts): Marketing y los administradores. */}
-        {veEmailMarketing(meta.me) && <NavLink to="/email-marketing" className="nav-link"><Icon name="email" />Email marketing</NavLink>}
+        {/* Marketing (EmailMarketing.tsx, marketing.ts): los mails de marketing; lo ven Marketing y los administradores. */}
+        {veEmailMarketing(meta.me) && <NavLink to="/marketing" className="nav-link"><Icon name="email" />Marketing</NavLink>}
         {/* Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística).
             Perfil Ventas: Cronograma (para mirar: lo suyo con detalle, lo demás en general) y Recorridos. Marketing: nada. */}
         {!marketing && <div className="nav-group">Operaciones</div>}
@@ -134,7 +134,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <Route path="/rendimiento" element={<Navigate to="/analiticas" replace />} />
           <Route path="/productos" element={<ProductosPage />} />
           {!produccion && <Route path="/documentos" element={<DocumentosPage />} />}
-          {veEmailMarketing(meta.me) && <Route path="/email-marketing" element={<EmailMarketingPage />} />}
+          {veEmailMarketing(meta.me) && <Route path="/marketing" element={<EmailMarketingPage />} />}
           {/* Las consultas por WhatsApp pasaron a Analíticas; el link viejo sigue andando. */}
           <Route path="/consultas" element={<Navigate to="/analiticas?t=consultas" replace />} />
           {(logistica || meta.me.role === 'admin') && <Route path="/choferes" element={<ChoferesPage />} />}

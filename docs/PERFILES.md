@@ -205,7 +205,7 @@ ni con operaciones:
 | Documentos | Toda la biblioteca y el tracking de todos los enlaces | Subir y crear enlaces |
 | Analíticas | Consultas por WhatsApp, todas | Mirar |
 | Notas de productos | Sí | Mirar |
-| Email marketing | Estado de marketing de cualquier contacto y la lista de supresión ([EMAIL-MARKETING.md](EMAIL-MARKETING.md)) | Cambiar permiso, temas y estado (con motivo); no carga la supresión desde un archivo |
+| Marketing (menú y ficha) | Estado de marketing de cualquier contacto y la lista de supresión ([EMAIL-MARKETING.md](EMAIL-MARKETING.md)) | Cambiar permiso, temas y estado (con motivo); no carga la supresión desde un archivo |
 | Producción, Cronograma, Recorridos, Entregas, Configuración | No | No |
 | Tareas, actividad y conversaciones | Las suyas y las de lo que ve | Lo de siempre |
 | Inicio | Los números de negocios de todo el equipo (o de una persona) y sus tareas; sin la estimación ni los pedidos | |

@@ -1,5 +1,4 @@
 import { Hono } from 'hono';
-import { despertarAgente } from './facturacionDisparo';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { authenticate } from './auth';
@@ -32,6 +31,7 @@ import { resumirPendientes } from './darwin';
 import { cerrarVisitas, documentosApi, visor } from './documentos';
 import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { dispararSincroPedidos } from './sincrostp';
+import { despertarAgente } from './facturacionDisparo';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const GMAIL_CRON = '5-59/10 * * * *';   // el mismo que en wrangler.jsonc

@@ -20,7 +20,7 @@ export interface ArticuloPedido {
 export interface ProduccionPedido { asignados: PersonaProduccion[]; listos: number; total: number; entrega_real: string | null; articulos: ArticuloPedido[]; ocs?: OcRef[] }
 
 // La columna «OC» del pedido: sus órdenes de compra de Finnegans, cada una con link. Las 2 primeras y un «+N» que abre
-// todas, para que un pedido con muchas OC no estire la fila (cada producto, abajo, sigue mostrando las suyas enteras).
+// todas, para que un pedido con muchas OC no estire la fila (lo mismo en cada producto, abajo).
 export function CeldaOc({ p }: { p?: ProduccionPedido }) {
   return <td className="ped-prod"><OcLinks ocs={p?.ocs} max={2} vacio={<span className="muted">—</span>} /></td>;
 }
@@ -236,7 +236,7 @@ export function FilasProductos({ p, r, columns, sel, onAbrir }: { p: ProduccionP
   const celda = (a: ArticuloPedido, col: string) => (col === 'hs_pipeline_stage' ? <span className="ped-prod-in"><EstadoArticulo a={a} /><Entregado a={a} /></span>
     : col === '__produccion' ? <EntregaArticulo a={a} p={p} r={r} />
     : col === '__responsable' ? <QuienArticulo a={a} />
-    : col === '__oc' ? <OcLinks ocs={a.oc} /> : null);
+    : col === '__oc' ? <OcLinks ocs={a.oc} max={2} /> : null);
   return (
     <>
       {p.articulos.map((a, i) => (
@@ -290,7 +290,7 @@ export function ProductosTarjeta({ p, r, abierto, onToggle }: { p?: ProduccionPe
                     {a.cantidad != null && <span className="num">{a.cantidad.toLocaleString('es-AR')} u.</span>}
                     <Entregado a={a} />
                     <EntregaArticulo a={a} p={p} r={r} />
-                    <OcLinks ocs={a.oc} />
+                    <OcLinks ocs={a.oc} max={2} />
                   </div>
                 </div>
               </div>

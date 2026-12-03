@@ -13,6 +13,9 @@ on:
       owner:
         description: 'Solo el 1 a 1 de estos vendedores (id de propietario de HubSpot o mail, separados por coma). Vacío = la sincronización de siempre.'
         required: false
+      pausa:
+        description: 'Pausa entre escrituras al CRM, en ms (400 por defecto). Más alto = más lento pero el Hub sigue andando.'
+        required: false
 
 env:
   # Mili Formosa (Corporate): primera prueba con el CRM.
@@ -33,10 +36,11 @@ jobs:
           HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}
           CRM_URL: ${{ vars.CRM_URL }}
           CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
+          PAUSA: ${{ github.event.inputs.pausa || '400' }}
         run: |
           SINCE="${{ github.event.inputs.since }}"
-          if [ "$SINCE" = "todo" ]; then node scripts/migrate-hubspot.mjs
-          else node scripts/migrate-hubspot.mjs --since="${SINCE:-$(date -u -d '2 days ago' +%F)}"; fi
+          if [ "$SINCE" = "todo" ]; then node scripts/migrate-hubspot.mjs --pausa="$PAUSA"
+          else node scripts/migrate-hubspot.mjs --since="${SINCE:-$(date -u -d '2 days ago' +%F)}" --pausa="$PAUSA"; fi
       - name: 1 a 1 por vendedor
         if: always()
         env:
@@ -44,7 +48,8 @@ jobs:
           CRM_URL: ${{ vars.CRM_URL }}
           CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
           OWNER_INPUT: ${{ github.event.inputs.owner }}
-        run: node scripts/migrate-hubspot.mjs --owner="${OWNER_INPUT:-$OWNERS_1A1}" --report=control-1a1.json
+          PAUSA: ${{ github.event.inputs.pausa || '400' }}
+        run: node scripts/migrate-hubspot.mjs --owner="${OWNER_INPUT:-$OWNERS_1A1}" --report=control-1a1.json --pausa="$PAUSA"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

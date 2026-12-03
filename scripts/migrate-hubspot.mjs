@@ -34,6 +34,9 @@ const LIMIT = args.limit ? Number(args.limit) : Infinity;
 const SINCE = args.since ? new Date(args.since).getTime() : null;
 const ONLY = args.only ? new Set(String(args.only).split(',')) : null;
 const want = (k) => !ONLY || ONLY.has(k);
+// Pausa entre escrituras al CRM (ms). Una importación grande sin respiro deja a D1 sobrecargada y el Hub no abre para
+// el equipo (03/12/2026). 400 ms por defecto; --pausa=0 para cargas chicas o una base vacía.
+const PAUSA = args.pausa !== undefined ? Number(args.pausa) : 400;
 const OWNERS_1A1 = args.owner ? String(args.owner).split(',').map((x) => x.trim()).filter(Boolean) : [];
 // Tipos y asociaciones del modo --owner.
 const REC_TYPES = ['contacts', 'companies', 'deals', 'orders'];
@@ -73,15 +76,23 @@ async function crmJson(res, what) {
 
 async function crm(kind, items = [], extra = {}) {
   if (DRY) return { ok: true };
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 8; attempt++) {
     // Por /hooks/migrate y no por /api/migrate: /api pide el login de Cloudflare Access y devuelve su página.
     const res = await fetch(`${CRM}/hooks/migrate`, {
       method: 'POST', redirect: 'manual', headers: { authorization: `Bearer ${CRM_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ kind, items, ...extra }),
     });
+    // 429: el CRM avisa que la base está con mucha carga. Se espera lo que pide (Retry-After) y se reintenta, sin cortar.
+    if (res.status === 429) {
+      const espera = Math.max(Number(res.headers.get('retry-after')) || 60, 30);
+      log(`  CRM ${kind}: base con mucha carga, espero ${espera} s`);
+      await res.body?.cancel();
+      await sleep(espera * 1000);
+      continue;
+    }
     const data = await crmJson(res, kind);
-    if (res.ok) return data;
+    if (res.ok) { if (PAUSA) await sleep(PAUSA); return data; }
     if (res.status < 500) throw new Error(`CRM ${kind}: ${res.status} ${data.error ?? ''}`);
-    await sleep(2000 * (attempt + 1));
+    await sleep(5000 * (attempt + 1));
   }
   throw new Error(`CRM ${kind}: falló después de reintentos`);
 }
@@ -99,11 +110,11 @@ async function finalizeIds(ids) {
   const go = async (part) => {
     try { await crm('finalize', [], { ids: part }); }
     catch (e) {
-      if (part.length > 10) { const h = Math.ceil(part.length / 2); await go(part.slice(0, h)); await go(part.slice(h)); }
+      if (part.length > 5) { const h = Math.ceil(part.length / 2); await go(part.slice(0, h)); await go(part.slice(h)); }
       else { fallidos += part.length; log(`  sin recalcular ${part.length} registros: ${e.message}`); }
     }
   };
-  for (const part of chunks([...ids].map(String), 200)) await go(part);
+  for (const part of chunks([...ids].map(String), 50)) await go(part);
   if (fallidos) bump('sin_recalcular', fallidos);
 }
 

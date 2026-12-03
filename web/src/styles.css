@@ -3590,3 +3590,12 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
   .doc-rep-cifras > div:nth-child(n+3) { border-top: 1px solid var(--ui-line); }
   .doc-rep-fila { grid-template-columns: minmax(0, 1fr); gap: 4px; }
 }
+/* Documentos · «Me gustó esto» en el reporte: las páginas que gustaron, con la imagen y quiénes. */
+.doc-rep-gusto { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.doc-rep-gusto-lista { display: flex; flex-direction: column; gap: 8px; }
+.doc-rep-gusto-pag { display: grid; grid-template-columns: 56px 1fr; gap: 10px; align-items: center; }
+.doc-rep-gusto-vacio { margin: 12px 0 0; }
+.doc-rep-gustos { display: flex; gap: 8px; flex-wrap: wrap; }
+.doc-rep-mini { display: block; width: 56px; border-radius: 3px; overflow: hidden; box-shadow: 0 1px 4px rgba(10, 12, 40, .18); background: var(--ui-surface); }
+.doc-rep-mini img { display: block; width: 100%; height: auto; }
+.doc-rep-mini.vacia { height: 72px; display: grid; place-items: center; font-size: 11px; color: var(--ui-ink-2); }

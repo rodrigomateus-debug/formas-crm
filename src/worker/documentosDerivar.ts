@@ -212,3 +212,45 @@ export async function notasDeVisitas(env: Env) {
   }
   return n;
 }
+
+// «Me gustó esto» (pedido de Rodrigo del 03/12/2026; documentos.ts, POST /d/<token>/megusta): el cliente marcó una página.
+// Es la señal más clara que puede dar el visor, así que: aviso al comercial (o al jefe que lo tiene que asignar, o a quien
+// creó el enlace), la tarea de seguimiento pasa a prioridad alta y queda el evento «Le gustó la pág. N de «…»» en la ficha
+// del contacto (o de su empresa) y sus negocios abiertos. Las visitas de gente de Formas no avisan ni dejan evento.
+export async function derivarMeGusta(env: Env, likeId: string) {
+  const db = env.DB;
+  const g = await db.prepare('SELECT id, session_id, pagina, nota_id FROM document_likes WHERE id = ?').bind(likeId)
+    .first<{ id: string; session_id: string; pagina: number; nota_id: number | null }>();
+  if (!g || g.nota_id != null) return;
+  // La visita se deriva al abrirla; si el clic llega antes de que termine, se espera un poco.
+  let v = await db.prepare(VISITA).bind(g.session_id).first<Visita>();
+  for (let i = 0; i < 5 && v && !v.derivada; i++) {
+    await new Promise((r) => setTimeout(r, 400));
+    v = await db.prepare(VISITA).bind(g.session_id).first<Visita>();
+  }
+  if (!v) return;
+  const marcar = (nota: number) => db.prepare('UPDATE document_likes SET nota_id = ? WHERE id = ?').bind(nota, g.id).run();
+  if (v.derivada === 'interna') { await marcar(-1); return; }
+  const quien = quienEs(v);
+  const pag = `la pág. ${g.pagina}${v.paginas ? ` de ${v.paginas}` : ''}`;
+  const texto = `❤️ A ${quien} le gustó ${pag} de «${v.doc_nombre}». Te lo puede estar mandando por WhatsApp o mail.`;
+  if (v.tarea_id) await db.prepare("UPDATE activities SET priority = 'high', updated_at = ? WHERE id = ? AND status != 'COMPLETED'").bind(new Date().toISOString(), v.tarea_id).run();
+  // Al comercial (o al jefe que lo tiene que asignar) y, si es otra persona, también a quien creó el enlace.
+  for (const a of new Set([v.comercial_id ?? v.jefe_id ?? v.created_by, v.created_by])) {
+    if (!a || !(await db.prepare('SELECT 1 FROM users WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(a).first())) continue;
+    await db.prepare('INSERT INTO avisos (user_id, kind, record_id, activity_id, document_id, detalle) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(a, 'documento_megusta', v.contact_id ?? v.company_id, v.tarea_id, v.document_id, texto.slice(0, 500)).run();
+  }
+  const registro = v.contact_id ?? v.company_id;
+  if (!registro) { await marcar(-1); return; }
+  const { results: negocios } = await db.prepare(`SELECT DISTINCT a.from_id AS id FROM associations a JOIN records r ON r.id = a.from_id AND r.archived = 0
+      LEFT JOIN stages st ON st.id = r.stage_id
+    WHERE a.from_type = 'deal' AND a.to_id IN (?, ?) AND COALESCE(st.is_closed, 0) = 0 LIMIT 5`).bind(v.contact_id ?? 0, v.company_id ?? 0).all<{ id: number }>();
+  const url = `${(env.APP_URL ?? '').replace(/\/$/, '')}/documentos?doc=${v.document_id}`;
+  const nota = await createActivity(db, await ctxDocumentos(env), {
+    type: 'note', subject: `Le gustó la pág. ${g.pagina} de «${v.doc_nombre}»`.slice(0, 200), owner_id: v.comercial_id,
+    body: `${quien} tocó «Me gustó esto» en ${pag} de «${v.doc_nombre}».\n\nLo que les gustó, por página: ${url}`,
+    meta: { documento_id: v.document_id, visita: v.id, me_gusto: g.id, pagina: g.pagina }, links: [registro, ...negocios.map((d) => d.id)],
+  });
+  await marcar(nota.id);
+}

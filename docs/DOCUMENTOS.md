@@ -155,3 +155,34 @@ visitas, con el % de visitas que la vio (2 s o más). Muestra dónde se engancha
 ## Lo que viene
 
 - Ideas: comparar dos versiones de un catálogo con el mapa de calor; avisar cuando un enlace lleva una semana sin abrirse.
+
+## «Me gustó esto» (pedido de Rodrigo del 03/12/2026)
+
+En el visor, cada página tiene un botón **Me gustó esto**. Al tocarlo:
+
+1. La página queda marcada («Te gustó») y el visor manda esa página como imagen (JPG de hasta 900 px, la que ya dibujó).
+2. Se abre una hoja para **mandársela al comercial**: **WhatsApp** directo a su número (`wa.me`), **Mail** a su casilla y,
+   en el celular, **Más opciones** (compartir del sistema, con la imagen adjunta). El mensaje lleva un enlace corto
+   `/d/<token>/g/<id>` que muestra esa página grande (y es la vista previa de WhatsApp) con un botón para abrir el catálogo
+   en esa página (`/d/<token>#pagina-N`).
+3. A quién: al comercial al que se derivó la visita (el dueño del contacto o de su empresa) o, si todavía no tiene, a quien
+   creó el enlace. Su WhatsApp se carga en **Configuración → Usuarios → WhatsApp** (se guarda como lo pide wa.me: un celular
+   argentino `11 1234-5678` queda `5491112345678`). Sin número, WhatsApp se abre para que el cliente elija a quién.
+4. En el Hub: aviso «❤️ A X le gustó la pág. N de «…»» (campanita y mail de avisos) al comercial y a quien creó el enlace,
+   la tarea de seguimiento pasa a prioridad alta, la persona queda «Caliente», y el evento «Le gustó la pág. N de «…»» va a
+   la ficha del contacto (o de su empresa) y sus negocios abiertos. Las visitas de gente de Formas no avisan.
+5. En el reporte del documento: «Lo que más gustó» en el resumen, el panel **Lo que les gustó** (por página, de la que más
+   gustó a la que menos, con la imagen y quiénes), la marca ❤️ en la fila de cada persona y, en «Para la llamada», qué le
+   gustó y por dónde lo mandó.
+
+Una vez por página y visita (volver a tocarlo abre la misma hoja con el mismo enlace). Tabla `document_likes` (migración 0119).
+
+### Perfiles y permisos
+
+| Quién | Qué ve o hace |
+|---|---|
+| Cliente (visor, sin login) | Toca «Me gustó esto» y lo manda. El enlace corto lo abre cualquiera que lo tenga, como el del catálogo; deja de andar si el enlace se desactiva o vence. |
+| Administrador | Todos los «me gustó» en el reporte; carga el WhatsApp de cada usuario. |
+| Comercial y Back office | Los «me gustó» de los enlaces que ve (el mismo filtro que las visitas); recibe el aviso si el cliente es suyo. |
+| «Solo mira» (lado comercial) | Los ve en el reporte, según su «Qué ve». |
+| Producción y Logística | Nada (no ven Documentos). |

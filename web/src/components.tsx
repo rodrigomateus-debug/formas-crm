@@ -956,17 +956,68 @@ export function EstadoClickup({ estado, color }: { estado: string; color: string
 // Órdenes de compra de Finnegans (ordenescompra.ts, pedido de Rodrigo del 17/11/2026): «OC 1234», cada una con link a la OC
 // en Finnegans GO. En Producción y en Pedidos, en cada producto y en el pedido.
 export interface OcRef { numero: string; nombre: string | null; url: string | null; proveedor: string | null }
-export function OcLinks({ ocs, vacio }: { ocs?: OcRef[] | null; vacio?: ReactNode }) {
+function OcLink({ o }: { o: OcRef }) {
+  const title = [o.nombre, o.proveedor].filter(Boolean).join(' · ') + (o.url ? ' — abrir en Finnegans' : '');
+  return o.url
+    ? <a href={o.url} target="_blank" rel="noreferrer" className="oc-link" title={title} onClick={(e) => e.stopPropagation()}>{o.numero}</a>
+    : <span className="oc-link" title={title}>{o.numero}</span>;
+}
+// `max`: mostrar solo las primeras y un «+N» que abre todas (pedido de Rodrigo del 03/12/2026: un pedido con 12 OC
+// estiraba mucho la fila del pedido en Pedidos). Si sobra una sola, se muestran todas: «+1» no ahorra nada.
+export function OcLinks({ ocs, vacio, max }: { ocs?: OcRef[] | null; vacio?: ReactNode; max?: number }) {
   if (!ocs?.length) return <>{vacio ?? null}</>;
+  const cortar = max != null && ocs.length > max + 1;
   return (
     <span className="oc-links">
-      {ocs.map((o) => {
-        const title = [o.nombre, o.proveedor].filter(Boolean).join(' · ') + (o.url ? ' — abrir en Finnegans' : '');
-        return o.url
-          ? <a key={o.nombre ?? o.numero} href={o.url} target="_blank" rel="noreferrer" className="oc-link" title={title} onClick={(e) => e.stopPropagation()}>{o.numero}</a>
-          : <span key={o.nombre ?? o.numero} className="oc-link" title={title}>{o.numero}</span>;
-      })}
+      {(cortar ? ocs.slice(0, max) : ocs).map((o) => <OcLink key={o.nombre ?? o.numero} o={o} />)}
+      {cortar && <OcMas ocs={ocs} resto={ocs.length - max!} />}
     </span>
+  );
+}
+
+// El «+N» de las OC: al pasar el mouse muestra todas; con un clic (o un toque, en el celular) quedan abiertas hasta tocar
+// afuera. Se dibuja fuera de la tabla (portal, posición fija) para que ningún scroll la corte, y las OC del globo son
+// links, así que el mouse puede entrar al globo sin que se cierre.
+function OcMas({ ocs, resto }: { ocs: OcRef[]; resto: number }) {
+  const btn = useRef<HTMLButtonElement>(null);
+  const globo = useRef<HTMLDivElement>(null);
+  const timer = useRef<number>();
+  const [pos, setPos] = useState<{ x: number; y: number; arriba: boolean } | null>(null);
+  const [fijo, setFijo] = useState(false);
+  const abrir = () => {
+    window.clearTimeout(timer.current);
+    const r = btn.current?.getBoundingClientRect();
+    if (!r) return;
+    const alto = Math.min(60 + ocs.length * 12, 260);
+    const arriba = r.bottom + alto > window.innerHeight && r.top > alto;
+    setPos({ x: Math.min(Math.max(r.left + r.width / 2, 130), window.innerWidth - 130), y: arriba ? r.top - 6 : r.bottom + 6, arriba });
+  };
+  const cerrar = () => { window.clearTimeout(timer.current); setPos(null); setFijo(false); };
+  const cerrarLuego = () => { if (!fijo) { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setPos(null), 180); } };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!pos) return;
+    const fuera = (e: Event) => { const t = e.target as Node; if (!btn.current?.contains(t) && !globo.current?.contains(t)) cerrar(); };
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') cerrar(); };
+    const scroll = (e: Event) => { if (!globo.current?.contains(e.target as Node)) cerrar(); };
+    document.addEventListener('pointerdown', fuera);
+    window.addEventListener('scroll', scroll, true);
+    window.addEventListener('keydown', tecla);
+    return () => { document.removeEventListener('pointerdown', fuera); window.removeEventListener('scroll', scroll, true); window.removeEventListener('keydown', tecla); };
+  }, [pos]);
+  return (
+    <>
+      <button ref={btn} type="button" className={`oc-mas${pos ? ' on' : ''}`} aria-expanded={!!pos} aria-label={`Ver las ${ocs.length} OC`}
+        title={pos ? undefined : `Ver las ${ocs.length} OC`}
+        onMouseEnter={() => { if (!fijo) abrir(); }} onMouseLeave={cerrarLuego}
+        onClick={(e) => { e.stopPropagation(); if (fijo) cerrar(); else { setFijo(true); abrir(); } }}>+{resto}</button>
+      {pos && createPortal(
+        <div ref={globo} role="dialog" aria-label={`Las ${ocs.length} OC`} className={`oc-globo${pos.arriba ? ' arriba' : ''}`} style={{ left: pos.x, top: pos.y }}
+          onMouseEnter={() => window.clearTimeout(timer.current)} onMouseLeave={cerrarLuego} onClick={(e) => e.stopPropagation()}>
+          <div className="oc-globo-tit">{ocs.length} órdenes de compra</div>
+          <div className="oc-globo-lista">{ocs.map((o) => <OcLink key={o.nombre ?? o.numero} o={o} />)}</div>
+        </div>, document.body)}
+    </>
   );
 }
 

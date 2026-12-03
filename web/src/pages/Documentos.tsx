@@ -19,7 +19,9 @@ interface Visita { id: string; link_id: number; email: string | null; contacto: 
   pagina_max: number | null; paginas_vistas: number; pct_leido: number; tiempo_ms: number; descargo: number; cerrada: number; enlace: string | null; comercial: string | null; derivada?: string | null; fuerte?: number; tarea_id?: number | null; reenviado?: number; seguimiento?: string | null; equipo?: string | null;
   vence_at?: string | null; company_id?: number | null; empresa?: string | null; paginas: Record<string, number> }
 interface Pagina { pagina: number; ms: number; visitas: number; pct: number; mediana_ms?: number; llegaron?: number }
-interface Detalle { documento: Doc; enlaces: Enlace[]; visitas: Visita[]; mapa?: Pagina[] }
+// «Me gustó esto» del visor (documentos.ts): una página que le gustó a alguien en una visita, y por dónde la mandó.
+interface MeGusta { id: string; session_id: string; pagina: number; canal: string | null; created_at: string; imagen: number }
+interface Detalle { documento: Doc; enlaces: Enlace[]; visitas: Visita[]; megusta?: MeGusta[]; mapa?: Pagina[] }
 
 const linkDe = (token: string) => `${window.location.origin}/d/${token}`;
 export const fmtDuracion = (ms: number) => {
@@ -341,7 +343,7 @@ type Temp = 'caliente' | 'tibio' | 'frio';
 interface Persona {
   clave: string; nombre: string; contactId: number | null; email: string | null; empresa: string | null; visitas: Visita[];
   tiempo: number; pct: number; paginas: Record<string, number>; hasta: number; descargo: boolean; reenviado: boolean;
-  temp: Temp; ultima: string; leyendo: boolean; comercial: string | null; seg: Visita | null; tareaId: number | null;
+  temp: Temp; ultima: string; leyendo: boolean; comercial: string | null; seg: Visita | null; tareaId: number | null; megusta: MeGusta[];
 }
 const TEMP: Record<Temp, string> = { caliente: 'Caliente', tibio: 'Tibio', frio: 'Frío' };
 const PENDIENTE = ['vencido', 'pendiente', 'para_asignar'];
@@ -350,7 +352,7 @@ const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno
 function hastaDe(v: Visita) {
   return Math.max(v.pagina_max ?? 0, ...Object.entries(v.paginas).filter(([, ms]) => ms > 0).map(([p]) => Number(p)), 0);
 }
-function personas(visitas: Visita[]): Persona[] {
+function personas(visitas: Visita[], megusta: MeGusta[] = []): Persona[] {
   const grupos = new Map<string, Visita[]>();
   for (const v of visitas) {
     const k = v.contact_id ? `c${v.contact_id}` : v.email ? `m${v.email.toLowerCase()}` : `v${v.id}`;
@@ -363,13 +365,14 @@ function personas(visitas: Visita[]): Persona[] {
     const tiempo = vs.reduce((a, v) => a + v.tiempo_ms, 0);
     const pct = Math.max(...vs.map((v) => v.pct_leido));
     // Caliente = la señal fuerte que ya calcula el Hub (más de 3 min, más del 50 % o la 3.ª visita; documentosDerivar.ts).
-    const temp: Temp = vs.some((v) => v.fuerte) || vs.length >= 3 || tiempo > 180_000 || pct > 50 ? 'caliente' : tiempo >= 30_000 || pct >= 20 ? 'tibio' : 'frio';
+    const temp: Temp = vs.some((v) => v.fuerte) || megusta.some((g) => vs.some((v) => v.id === g.session_id)) || vs.length >= 3 || tiempo > 180_000 || pct > 50 ? 'caliente' : tiempo >= 30_000 || pct >= 20 ? 'tibio' : 'frio';
     const seg = vs.find((v) => v.seguimiento && PENDIENTE.includes(v.seguimiento)) ?? vs.find((v) => v.seguimiento === 'contactado') ?? null;
     const u = vs[0];
     return {
       clave, nombre: u.contacto?.trim() || u.email || 'Sin mail', contactId: u.contact_id, email: u.email, empresa: vs.find((v) => v.empresa)?.empresa ?? null,
       visitas: vs, tiempo, pct, paginas, hasta: Math.max(...vs.map(hastaDe)), descargo: vs.some((v) => v.descargo), reenviado: vs.some((v) => v.reenviado),
       temp, ultima: u.inicio, leyendo: vs.some((v) => !v.cerrada), comercial: (seg ?? u).comercial, seg, tareaId: (seg ?? u).tarea_id ?? null,
+      megusta: megusta.filter((g) => vs.some((v) => v.id === g.session_id)),
     };
   });
   const rango = (p: Persona) => (p.seg?.seguimiento ? PENDIENTE.indexOf(p.seg.seguimiento) : -1);
@@ -414,7 +417,8 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
   const esAdmin = meta.me.role === 'admin';
   const clientes = d ? d.visitas.filter((v) => v.derivada !== 'interna') : [];
   const internas = d ? d.visitas.filter((v) => v.derivada === 'interna') : [];
-  const gente = personas(clientes);
+  const deClientes = d ? (d.megusta ?? []).filter((g) => clientes.some((v) => v.id === g.session_id)) : [];
+  const gente = personas(clientes, deClientes);
   const sinAbrir = d ? d.enlaces.filter((e) => !e.visitas && !e.revocado_at && (e.contacto || e.email)) : [];
   const elegida = gente.find((p) => p.clave === sel) ?? null;
   return (
@@ -458,7 +462,10 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
                   ? <Paginas tiempos={Array.from({ length: d.documento.paginas ?? elegida.hasta }, (_, i) => elegida.paginas[String(i + 1)] ?? 0)}
                       llegan={Array.from({ length: d.documento.paginas ?? elegida.hasta }, (_, i) => (i + 1 <= elegida.hasta ? 1 : 0))} de={1} uno />
                   : <Paginas tiempos={(d.mapa ?? []).map((p) => p.mediana_ms ?? 0)} llegan={(d.mapa ?? []).map((p) => p.llegaron ?? 0)} de={clientes.length} />}
-                {elegida ? <ParaLaLlamada p={elegida} total={d.documento.paginas} onListo={cargar} /> : <Hallazgos mapa={d.mapa ?? []} visitas={clientes.length} />}
+                {elegida ? <ParaLaLlamada p={elegida} total={d.documento.paginas} onListo={cargar} /> : <>
+                  <LoQueGusto megusta={deClientes} gente={gente} />
+                  <Hallazgos mapa={d.mapa ?? []} visitas={clientes.length} />
+                </>}
               </div>
             </div>
           </div>}
@@ -528,6 +535,7 @@ function Resumen({ gente, mapa, sinAbrir, paginas, onElegir, onListo }: { gente:
   const lectura = Math.round(mediana(gente.map((p) => p.pct)));
   const top = [...mapa].filter((p) => (p.mediana_ms ?? 0) > 0).sort((a, b) => (b.mediana_ms ?? 0) - (a.mediana_ms ?? 0)).slice(0, 3).map((p) => p.pagina).sort((a, b) => a - b);
   const est = urgente ? estado(urgente) : null;
+  const gustos = porPagina(gente);
   return (
     <div className="doc-rep-res">
       <div className="doc-rep-frase">
@@ -539,6 +547,7 @@ function Resumen({ gente, mapa, sinAbrir, paginas, onElegir, onListo }: { gente:
             ? `${plural(esperan.length, 'persona espera', 'personas esperan')} un llamado. ${esperan.length > 1 ? 'La más urgente: ' : ''}${urgente.nombre}${urgente.empresa ? ` (${urgente.empresa})` : ''}${est ? `, ${est.txt.toLowerCase()}` : ''}.`
             : `${plural(gente.length, 'persona lo abrió', 'personas lo abrieron')} y no queda seguimiento pendiente.`}</strong>
           {top.length > 0 && <span>Donde más se detienen: {top.map((p) => `pág. ${p}`).join(', ')}.</span>}
+          {gustos.length > 0 && <span>Lo que más gustó: {gustos.slice(0, 3).map(([p, n]) => `pág. ${p}${n > 1 ? ` (${n} personas)` : ''}`).join(', ')}.</span>}
           {urgente && <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
             <button type="button" className="btn sm" onClick={() => onElegir(urgente.clave)}>Ver qué miró</button>
             <AccionPersona p={urgente} onListo={onListo} />
@@ -575,6 +584,7 @@ function FilaPersona({ p, total, activa, onClick }: { p: Persona; total: number;
         <span>{p.empresa ?? (p.contactId ? '' : 'Sin contacto en el Hub')}</span>
         <div className="doc-rep-tags">
           {p.visitas.length > 1 && <span className="tag">{p.visitas.length} visitas</span>}
+          {p.megusta.length > 0 && <span className="tag bad" title={`Tocó «Me gustó esto» en ${p.megusta.map((g) => `la pág. ${g.pagina}`).join(', ')}`}>❤️ {p.megusta.length === 1 ? `Pág. ${p.megusta[0].pagina}` : `${p.megusta.length} páginas`}</span>}
           {p.descargo && <span className="tag">Descargó</span>}
           {p.reenviado && <span className="tag info" title="El enlace era para otra persona y se lo reenviaron">Reenviado</span>}
           {!p.contactId && p.email && <span className="tag info">Visitante</span>}
@@ -621,6 +631,41 @@ function Paginas({ tiempos, llegan, de, uno }: { tiempos: number[]; llegan: numb
   );
 }
 
+// «Me gustó esto»: por página, cuántas personas la marcaron (una persona cuenta una vez por página), de mayor a menor.
+function porPagina(gente: Persona[]): [number, number][] {
+  const n = new Map<number, number>();
+  for (const p of gente) for (const pg of new Set(p.megusta.map((g) => g.pagina))) n.set(pg, (n.get(pg) ?? 0) + 1);
+  return [...n.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+}
+const CANAL: Record<string, string> = { whatsapp: 'WhatsApp', mail: 'mail', compartir: 'el celular' };
+
+function Miniatura({ g }: { g: MeGusta }) {
+  if (!g.imagen) return <span className="doc-rep-mini vacia">Pág. {g.pagina}</span>;
+  return <a className="doc-rep-mini" href={`/api/documentos/megusta/${g.id}/imagen`} target="_blank" rel="noreferrer" title={`Pág. ${g.pagina}: abrir la imagen`}>
+    <img src={`/api/documentos/megusta/${g.id}/imagen`} alt={`Página ${g.pagina}`} loading="lazy" /></a>;
+}
+
+// Lo que les gustó: las páginas con «Me gustó esto», de la que más gustó a la que menos, con la imagen y quiénes.
+function LoQueGusto({ megusta, gente }: { megusta: MeGusta[]; gente: Persona[] }) {
+  const paginas = porPagina(gente);
+  if (!paginas.length) return <p className="doc-rep-gusto-vacio small muted">❤️ Nadie tocó «Me gustó esto» todavía. Cuando alguien lo toque en una página, aparece acá y le llega al comercial.</p>;
+  return (
+    <div className="doc-rep-gusto">
+      <b>❤️ Lo que les gustó</b>
+      <div className="doc-rep-gusto-lista">
+        {paginas.map(([pg, n]) => {
+          const quienes = gente.filter((p) => p.megusta.some((g) => g.pagina === pg));
+          const g = megusta.find((x) => x.pagina === pg && x.imagen) ?? megusta.find((x) => x.pagina === pg)!;
+          return <div key={pg} className="doc-rep-gusto-pag">
+            <Miniatura g={g} />
+            <div><b>Pág. {pg}</b> · {plural(n, 'persona', 'personas')}<br /><span className="small muted">{quienes.map((p) => p.nombre).join(', ')}</span></div>
+          </div>;
+        })}
+      </div>
+    </div>
+  );
+}
+
 function Hallazgos({ mapa, visitas }: { mapa: Pagina[]; visitas: number }) {
   if (!mapa.length || !visitas) return null;
   const top = [...mapa].filter((p) => (p.mediana_ms ?? 0) > 0).sort((a, b) => (b.mediana_ms ?? 0) - (a.mediana_ms ?? 0)).slice(0, 3);
@@ -645,10 +690,15 @@ function ParaLaLlamada({ p, total, onListo }: { p: Persona; total: number | null
     p.descargo ? 'Descargó el PDF.' : '',
     p.reenviado ? 'Le llegó reenviado.' : '',
   ].filter(Boolean).join(' ');
+  const gustos = [...new Map(p.megusta.map((g) => [g.pagina, g])).values()].sort((a, b) => a.pagina - b.pagina);
   return (
     <div className="doc-rep-llamada">
       <b>Para la llamada</b>
       <span>{frase}</span>
+      {gustos.length > 0 && <>
+        <span><b>❤️ Le gustó:</b> {gustos.map((g) => `pág. ${g.pagina}${g.canal ? ` (te la mandó por ${CANAL[g.canal] ?? g.canal})` : ''}`).join(', ')}. Empezá por ahí.</span>
+        <div className="doc-rep-gustos">{gustos.map((g) => <Miniatura key={g.id} g={g} />)}</div>
+      </>}
       <ul>
         {p.visitas.map((v) => <li key={v.id}><time title={fmtDate(v.inicio, true)}>{fmtRelative(v.inicio)}</time>
           <span>{fmtDuracion(v.tiempo_ms)} · llegó a la pág. {hastaDe(v) || '—'}{v.descargo ? ' · descargó' : ''}{!v.cerrada ? ' · leyendo ahora' : ''}</span></li>)}

@@ -6,5 +6,5 @@ export default defineConfig({
   root: 'web/visor',
   base: '/d/',
   build: { outDir: '../../dist/d', emptyOutDir: true },
-  server: { proxy: { '^/d/[A-Za-z0-9]+/(info|visita|senal|pdf)': 'http://localhost:8787' } },
+  server: { proxy: { '^/d/[A-Za-z0-9]+/(info|visita|senal|pdf|megusta|g)': 'http://localhost:8787' } },
 });

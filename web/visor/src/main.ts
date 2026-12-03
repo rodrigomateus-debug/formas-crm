@@ -205,6 +205,7 @@ async function mostrar() {
     canvas.height = Math.floor(vp.height);
     div.appendChild(canvas);
     await page.render({ canvasContext: canvas.getContext('2d')!, viewport: vp }).promise;
+    botonMeGusta(div, n, canvas);
   };
   const cerca = new IntersectionObserver((entradas) => {
     for (const e of entradas) if (e.isIntersecting) void dibujar(Number((e.target as HTMLElement).dataset.pagina));
@@ -213,6 +214,140 @@ async function mostrar() {
   $('pie').hidden = false;
   $('pagina').textContent = `Página 1 de ${total}`;
   medir(paginas);
+  // /d/<token>#pagina-7 (el enlace que recibe el comercial desde «Me gustó esto»): abre en esa página.
+  const ir = Number(/^#pagina-(\d+)$/.exec(location.hash)?.[1]);
+  if (ir >= 1 && ir <= total) paginas[ir - 1].scrollIntoView();
+}
+
+// ---------- «Me gustó esto» (src/worker/documentos.ts) ----------
+// En cada página, un botón: manda la página como imagen y abre para mandársela al comercial por WhatsApp o mail, con un
+// enlace que muestra esa página. Queda registrado en el Hub (reporte del documento y aviso al comercial).
+
+interface MeGusta { id: string; url: string; pagina: number; comercial: { nombre: string; email: string; whatsapp: string | null } | null }
+const meGustas = new Map<number, MeGusta>();
+const CORAZON = '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20.5s-7.5-4.6-9.3-9.2C1.4 8 3.4 4.5 6.9 4.5c2 0 3.5 1.1 4.3 2.6h1.6c.8-1.5 2.3-2.6 4.3-2.6 3.5 0 5.5 3.5 4.2 6.8-1.8 4.6-9.3 9.2-9.3 9.2z"/></svg>';
+
+function botonMeGusta(div: HTMLElement, n: number, canvas: HTMLCanvasElement) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'megusta';
+  b.innerHTML = `${CORAZON}<span>Me gustó esto</span>`;
+  b.setAttribute('aria-label', `Me gustó la página ${n}: mandársela a tu comercial`);
+  b.addEventListener('click', () => { void meGusta(n, canvas, b); });
+  div.appendChild(b);
+}
+
+// La página como JPG de hasta 900 px de ancho (para la vista previa de WhatsApp y el reporte).
+function imagenDe(canvas: HTMLCanvasElement): Promise<Blob | null> {
+  const ancho = Math.min(canvas.width, 900);
+  const c = document.createElement('canvas');
+  c.width = ancho;
+  c.height = Math.round(canvas.height * (ancho / canvas.width));
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(canvas, 0, 0, c.width, c.height);
+  return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82));
+}
+
+async function meGusta(n: number, canvas: HTMLCanvasElement, b: HTMLButtonElement) {
+  let g = meGustas.get(n);
+  if (!g) {
+    b.disabled = true;
+    try {
+      const fd = new FormData();
+      fd.append('visita', visita);
+      fd.append('pagina', String(n));
+      const img = await imagenDe(canvas).catch(() => null);
+      if (img) fd.append('imagen', img, `pagina-${n}.jpg`);
+      const res = await fetch(`${BASE}/megusta`, { method: 'POST', body: fd });
+      if (!res.ok) throw new Error();
+      g = (await res.json()) as MeGusta;
+      meGustas.set(n, g);
+      b.classList.add('marcado');
+      b.querySelector('span')!.textContent = 'Te gustó';
+    } catch {
+      b.disabled = false;
+      aviso('No se pudo guardar. Probá de nuevo.');
+      return;
+    }
+    b.disabled = false;
+  }
+  compartir(g, canvas);
+}
+
+function aviso(texto: string) {
+  const t = document.createElement('div');
+  t.className = 'aviso';
+  t.textContent = texto;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 3500);
+}
+
+const canal = (g: MeGusta, c: 'whatsapp' | 'mail' | 'compartir') => {
+  const cuerpo = JSON.stringify({ canal: c });
+  if (!navigator.sendBeacon?.(`${BASE}/megusta/${g.id}/canal`, new Blob([cuerpo], { type: 'text/plain' }))) {
+    fetch(`${BASE}/megusta/${g.id}/canal`, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: cuerpo, keepalive: true }).catch(() => undefined);
+  }
+};
+
+// La hoja para mandarlo: WhatsApp directo al comercial (si tiene el número cargado), mail y, en el celular, compartir
+// con la imagen adjunta.
+function compartir(g: MeGusta, canvas: HTMLCanvasElement) {
+  document.querySelector('.compartir')?.remove();
+  const nombreDoc = $('titulo').textContent ?? 'el catálogo';
+  const c = g.comercial;
+  const primer = c?.nombre.split(' ')[0] ?? '';
+  const texto = `Hola${primer ? ` ${primer}` : ''}! Me gustó esto del catálogo «${nombreDoc}» (pág. ${g.pagina}): ${g.url}`;
+  const fondo = document.createElement('div');
+  fondo.className = 'compartir';
+  fondo.setAttribute('role', 'dialog');
+  fondo.setAttribute('aria-modal', 'true');
+  fondo.setAttribute('aria-labelledby', 'compartir-titulo');
+  fondo.innerHTML = `<div class="compartir-caja">
+      <button type="button" class="cerrar" aria-label="Cerrar">×</button>
+      <img alt="" />
+      <h2 id="compartir-titulo"></h2>
+      <p class="sub"></p>
+      <div class="acciones">
+        <a class="boton wa" target="_blank" rel="noopener">WhatsApp</a>
+        <a class="boton mail">Mail</a>
+        <button type="button" class="boton otro" hidden>Más opciones</button>
+      </div>
+      <button type="button" class="copiar">Copiar el enlace</button>
+    </div>`;
+  const q = <T extends HTMLElement>(sel: string) => fondo.querySelector(sel) as T;
+  q<HTMLImageElement>('img').src = canvas.toDataURL('image/jpeg', 0.6);
+  q('h2').textContent = c ? `Mandáselo a ${primer || c.nombre}` : 'Mandáselo a tu comercial';
+  q('.sub').textContent = c ? `${c.nombre}, tu comercial en Formas, va a ver la página ${g.pagina} que te gustó.` : `Con el enlace se ve la página ${g.pagina} que te gustó.`;
+  const wa = q<HTMLAnchorElement>('.wa');
+  wa.href = `https://wa.me/${c?.whatsapp ?? ''}?text=${encodeURIComponent(texto)}`;
+  wa.addEventListener('click', () => canal(g, 'whatsapp'));
+  const mail = q<HTMLAnchorElement>('.mail');
+  mail.href = `mailto:${c?.email ?? ''}?subject=${encodeURIComponent(`Me gustó esto: «${nombreDoc}», pág. ${g.pagina}`)}&body=${encodeURIComponent(texto)}`;
+  mail.addEventListener('click', () => canal(g, 'mail'));
+  // Compartir del sistema (celular): con la imagen adjunta, a quien elija.
+  const otro = q<HTMLButtonElement>('.otro');
+  if (navigator.share) {
+    otro.hidden = false;
+    otro.addEventListener('click', async () => {
+      const blob = await imagenDe(canvas).catch(() => null);
+      const archivo = blob ? new File([blob], `pagina-${g.pagina}.jpg`, { type: 'image/jpeg' }) : null;
+      const datos: ShareData = { title: `Me gustó esto: pág. ${g.pagina}`, text: texto };
+      if (archivo && navigator.canShare?.({ files: [archivo] })) datos.files = [archivo];
+      try { await navigator.share(datos); canal(g, 'compartir'); } catch { /* lo canceló */ }
+    });
+  }
+  q('.copiar').addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(g.url); aviso('Enlace copiado.'); } catch { window.prompt('Copiá el enlace:', g.url); }
+  });
+  const cerrar = () => { fondo.remove(); document.removeEventListener('keydown', esc); };
+  const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') cerrar(); };
+  document.addEventListener('keydown', esc);
+  q('.cerrar').addEventListener('click', cerrar);
+  fondo.addEventListener('click', (e) => { if (e.target === fondo) cerrar(); });
+  document.body.appendChild(fondo);
+  wa.focus();
 }
 
 // Mientras se pide el mail (o «¿Sos vos?»), atrás se ve la tapa grande y desenfocada, para que se note que el documento es

@@ -554,3 +554,69 @@ test('documentos: reparto de aperturas y seguimiento', async () => {
   await api('PATCH', `/users/${jefa.id}`, { gerencia_team: null });
   await api('DELETE', `/documentos/${doc.id}`);
 });
+
+test('documentos: «Me gustó esto» va al comercial y queda en el reporte', async () => {
+  asUser = null;
+  const doc = (await api('POST', '/documentos', form({ nombre: `Catálogo gustos ${RUN}`, categoria: 'catalogo', paginas: '8' }))).data;
+  const vend = (await api('POST', '/users', { email: `vend.gusta.${RUN}@formas.ar`, name: `Gala ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  // El WhatsApp del comercial: se guarda como lo pide wa.me (con 549 para un celular argentino); uno inválido no.
+  assert.equal((await api('PATCH', `/users/${vend.id}`, { whatsapp: '011 15-2345-6789' })).status, 200);
+  assert.equal((await api('GET', '/users')).data.find((u) => u.id === vend.id).whatsapp, '5491123456789');
+  assert.equal((await api('PATCH', `/users/${vend.id}`, { whatsapp: '123' })).status, 400);
+  const email = `lucia.${RUN}@gustos.com`;
+  const contacto = (await api('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', firstname: 'Lucía', lastname: `Sol ${RUN}`, email, owner_id: vend.id } })).data;
+  const l = (await api('POST', `/documentos/${doc.id}/enlaces`, { email })).data;
+  const v = (await visor('POST', `${l.token}/visita`, {})).data.visita;
+  const verVisita = async () => (await api('GET', `/documentos/${doc.id}`)).data.visitas.find((x) => x.id === v);
+  await esperar(async () => (await verVisita())?.derivada);
+
+  const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
+  const gusta = async (pagina, conImagen = true, visita = v) => {
+    const fd = new FormData();
+    fd.append('visita', visita);
+    fd.append('pagina', String(pagina));
+    if (conImagen) fd.append('imagen', new File([JPG], 'p.jpg', { type: 'image/jpeg' }));
+    const res = await fetch(`${BASE}/d/${l.token}/megusta`, { method: 'POST', body: fd });
+    return { status: res.status, data: await res.json() };
+  };
+  // Le gustó la pág. 3: el enlace para mandar, al comercial dueño del contacto con su WhatsApp.
+  const g = await gusta(3);
+  assert.equal(g.status, 201, JSON.stringify(g.data));
+  assert.match(g.data.url, new RegExp(`/d/${l.token}/g/${g.data.id}$`));
+  assert.deepEqual(g.data.comercial, { nombre: vend.name, email: vend.email, whatsapp: '5491123456789' });
+  // Otra vez la misma página: el mismo enlace, sin duplicar. Páginas que no existen o visitas ajenas, no.
+  const otra = await gusta(3, false);
+  assert.deepEqual([otra.status, otra.data.id], [200, g.data.id]);
+  assert.equal((await gusta(9)).status, 400);
+  assert.equal((await gusta(2, true, 'x'.repeat(24))).status, 404);
+  // Por dónde lo mandó.
+  assert.equal((await visor('POST', `${l.token}/megusta/${g.data.id}/canal`, JSON.stringify({ canal: 'whatsapp' }), 'text/plain')).status, 200);
+  assert.equal((await visor('POST', `${l.token}/megusta/${g.data.id}/canal`, JSON.stringify({ canal: 'fax' }), 'text/plain')).status, 400);
+
+  // Lo que abre el comercial: la página con la imagen (og:image para la vista previa de WhatsApp) y la imagen sola.
+  const pag = await visor('GET', `${l.token}/g/${g.data.id}`);
+  assert.equal(pag.status, 200);
+  const html = pag.data.toString();
+  assert.match(html, /Me gustó esto: pág\. 3 de «Catálogo gustos/);
+  assert.match(html, new RegExp(`og:image" content="[^"]*/d/${l.token}/g/${g.data.id}\\.jpg"`));
+  assert.match(html, /#pagina-3/);
+  assert.equal(Buffer.compare((await visor('GET', `${l.token}/g/${g.data.id}.jpg`)).data, JPG), 0);
+  assert.equal((await visor('GET', `${l.token}/g/AAAAAAAAAAAAAAAA`)).status, 404);
+
+  // En el Hub: aviso al comercial, evento en la ficha y la tarea de seguimiento en prioridad alta.
+  asUser = vend.email;
+  const aviso = await esperar(async () => (await api('GET', '/notificaciones?limite=100')).data.items.find((n) => n.document_id === doc.id && n.kind === 'documento_megusta'));
+  asUser = null;
+  assert.ok(aviso, 'aviso al comercial');
+  assert.match(aviso.texto, /le gustó la pág\. 3 de 8 de «Catálogo gustos/);
+  const nota = await esperar(async () => (await api('GET', `/records/contact/${contacto.id}/timeline?types=note`)).data.activities.find((a) => /^Le gustó la pág\. 3/.test(a.subject ?? '')));
+  assert.ok(nota, 'evento en la ficha');
+  const vis = await verVisita();
+  assert.equal((await api('GET', `/activities/${vis.tarea_id}`)).data.priority, 'high');
+
+  // El reporte: qué página, de qué visita, por dónde, con la imagen.
+  await gusta(6, false);
+  const rep = (await api('GET', `/documentos/${doc.id}`)).data;
+  assert.deepEqual(rep.megusta.map((x) => [x.pagina, x.session_id, x.canal, x.imagen]).sort(), [[3, v, 'whatsapp', 1], [6, v, null, 0]]);
+  assert.equal(Buffer.compare((await api('GET', `/documentos/megusta/${g.data.id}/imagen`)).data, JPG), 0);
+});

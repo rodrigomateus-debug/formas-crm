@@ -6,7 +6,7 @@ import { duenosVistos, esOperaciones, esSuyo, ladoComercial } from './alcance';
 import { associate } from './associations';
 import { emailDomain, type RecordRow } from './records';
 import { findCompany, upsertContact } from './upsert';
-import { derivarVisita, notasDeVisitas, revisarFuerte } from './documentosDerivar';
+import { derivarMeGusta, derivarVisita, notasDeVisitas, revisarFuerte } from './documentosDerivar';
 import { revisarSeguimientos } from './documentosSeguimiento';
 
 // Documentos con tracking (pedido de Rodrigo del 01/12/2026; fase 1 de docs/DOCUMENTOS.md). Reemplaza Documentos de HubSpot:
@@ -216,6 +216,17 @@ documentosApi.post('/visitas/:visita/seguimiento', async (c) => {
   return c.json(await revisarSeguimientos(c.env, new Date(Date.now() + horas * 3_600_000), c.req.param('visita')));
 });
 
+// La página que le gustó a un cliente (la imagen que mandó el visor), para el reporte. Con el mismo filtro que las visitas.
+documentosApi.get('/megusta/:likeId/imagen', async (c) => {
+  const db = c.env.DB;
+  const f = await filtroEnlaces(db, c.get('ctx'));
+  const g = await db.prepare(`SELECT g.imagen_key FROM document_likes g JOIN document_links l ON l.id = g.link_id WHERE g.id = ? AND ${f}`)
+    .bind(c.req.param('likeId')).first<{ imagen_key: string | null }>();
+  const obj = g?.imagen_key ? await bucket(c.env).get(g.imagen_key) : null;
+  if (!obj) throw new HttpError(404, 'Sin imagen.');
+  return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType ?? 'image/jpeg', 'cache-control': 'private, max-age=86400' } });
+});
+
 // Un documento con sus enlaces y sus visitas (con el tiempo por página).
 documentosApi.get('/:id', async (c) => {
   const db = c.env.DB;
@@ -242,9 +253,12 @@ documentosApi.get('/:id', async (c) => {
     }
   }
   const conPaginas = visitas.map((v) => ({ ...v, paginas: porPagina[v.id] ?? {} }));
+  // «Me gustó esto»: qué página, de qué visita y por dónde lo mandó (el reporte los junta por página y por persona).
+  const { results: megusta } = await db.prepare(`SELECT g.id, g.session_id, g.pagina, g.canal, g.created_at, g.imagen_key IS NOT NULL AS imagen
+    FROM document_likes g JOIN document_links l ON l.id = g.link_id WHERE g.document_id = ? AND ${f} ORDER BY g.created_at DESC LIMIT 500`).bind(d.id).all();
   // El mapa es solo de clientes: las visitas de gente de Formas no cuentan (como en documentosMcp.ts).
   const clientes = conPaginas.filter((v) => (v as { derivada?: string | null }).derivada !== 'interna');
-  return c.json({ documento: d, enlaces, visitas: conPaginas, mapa: mapaDeCalor(clientes, d.paginas) });
+  return c.json({ documento: d, enlaces, visitas: conPaginas, megusta, mapa: mapaDeCalor(clientes, d.paginas) });
 });
 
 documentosApi.patch('/:id', async (c) => {
@@ -471,6 +485,123 @@ visor.get('/:token/pdf', async (c) => {
   const nombre = /\.pdf$/i.test(l.doc_nombre) ? l.doc_nombre : `${l.doc_nombre}.pdf`;
   return new Response(obj.body, { headers: { 'content-type': 'application/pdf', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex',
     'content-disposition': `${descargar ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(nombre)}` } });
+});
+
+// ---------- «Me gustó esto» (pedido de Rodrigo del 03/12/2026) ----------
+// En cada página del visor, un botón «Me gustó esto»: el visor manda la página como imagen (la que ya dibujó, en JPG) y
+// recibe un enlace corto (/d/<token>/g/<id>) con esa imagen, para mandárselo al comercial por WhatsApp (wa.me con su número,
+// Configuración → Usuarios) o por mail. Queda en el reporte del documento (qué páginas gustaron más y a quién) y avisa al
+// comercial (documentosDerivar.ts, derivarMeGusta). Una vez por página y visita: volver a tocarlo devuelve el mismo enlace.
+const IMAGEN_MAX = 900 * 1024;
+const CANALES = ['whatsapp', 'mail', 'compartir'] as const;
+
+// El número de WhatsApp como lo pide wa.me: solo dígitos, con código de país. Un celular argentino cargado como
+// 011 15-1234-5678, 11 1234-5678 o +54 11 1234 5678 queda 5491112345678.
+export function numeroWhatsapp(s: unknown): string | null {
+  let d = typeof s === 'string' ? s.replace(/\D/g, '') : '';
+  if (!d) return null;
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('0')) d = d.slice(1);
+  if (!d.startsWith('54') && d.length === 12 && /^\d{2,4}15/.test(d)) d = d.replace(/^(\d{2,4})15/, '$1');   // 11 15 1234 5678
+  if (d.length === 10) d = `549${d}`;
+  if (d.startsWith('54') && !d.startsWith('549') && d.length === 12) d = `549${d.slice(2)}`;
+  return d.length >= 10 && d.length <= 15 ? d : null;
+}
+
+const esImagen = (b: Uint8Array) => (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? 'image/jpeg'
+  : b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? 'image/png'
+  : b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 ? 'image/webp' : null);
+
+const urlMeGusta = (env: Env, origen: string, token: string, id: string) => `${(env.APP_URL ?? origen).replace(/\/$/, '')}/d/${token}/g/${id}`;
+
+visor.post('/:token/megusta', async (c) => {
+  const db = c.env.DB;
+  const l = await enlaceVivo(db, c.req.param('token'));
+  const form = await c.req.formData().catch(() => null);
+  if (!form) throw new HttpError(400, 'Faltan los datos.');
+  const s = await visitaDe(db, l.id, form.get('visita'));
+  const total = l.doc_paginas ?? PAGINAS_MAX;
+  const pagina = Math.round(Number(form.get('pagina')));
+  if (!(pagina >= 1 && pagina <= total)) throw new HttpError(400, 'Esa página no existe.');
+  let g = await db.prepare('SELECT id, imagen_key FROM document_likes WHERE session_id = ? AND pagina = ?').bind(s.id, pagina).first<{ id: string; imagen_key: string | null }>();
+  const nuevo = !g;
+  if (!g) {
+    g = { id: azar(16), imagen_key: null };
+    await db.prepare('INSERT INTO document_likes (id, session_id, link_id, document_id, pagina) VALUES (?, ?, ?, ?, ?) ON CONFLICT (session_id, pagina) DO NOTHING')
+      .bind(g.id, s.id, l.id, l.document_id, pagina).run();
+    g = (await db.prepare('SELECT id, imagen_key FROM document_likes WHERE session_id = ? AND pagina = ?').bind(s.id, pagina).first<{ id: string; imagen_key: string | null }>())!;
+  }
+  const imagen = form.get('imagen');
+  if (!g.imagen_key && imagen instanceof File && imagen.size > 0 && imagen.size <= IMAGEN_MAX) {
+    const bytes = new Uint8Array(await imagen.arrayBuffer());
+    const tipo = esImagen(bytes);
+    if (tipo) {
+      const key = `documentos/megusta/${l.document_id}/${g.id}.${tipo.split('/')[1]}`;
+      await bucket(c.env).put(key, bytes, { httpMetadata: { contentType: tipo } });
+      await db.prepare('UPDATE document_likes SET imagen_key = ? WHERE id = ?').bind(key, g.id).run();
+    }
+  }
+  if (nuevo) c.executionCtx.waitUntil(derivarMeGusta(c.env, g.id).catch((e) => console.error('derivarMeGusta', (e as Error).message)));
+  // A quién se lo manda: el comercial al que se derivó la visita o, si todavía no tiene, quien creó el enlace.
+  const v = await db.prepare('SELECT comercial_id FROM document_sessions WHERE id = ?').bind(s.id).first<{ comercial_id: number | null }>();
+  const uid = v?.comercial_id ?? l.created_by;
+  const u = uid ? await db.prepare('SELECT name, email, whatsapp FROM users WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(uid)
+    .first<{ name: string; email: string; whatsapp: string | null }>() : null;
+  return c.json({ id: g.id, url: urlMeGusta(c.env, new URL(c.req.url).origin, l.token, g.id), pagina,
+    comercial: u ? { nombre: u.name, email: u.email, whatsapp: numeroWhatsapp(u.whatsapp) } : null }, nuevo ? 201 : 200);
+});
+
+// Por dónde lo mandó (el visor lo avisa al tocar WhatsApp, Mail o Compartir; con sendBeacon, que manda texto).
+visor.post('/:token/megusta/:id/canal', async (c) => {
+  const db = c.env.DB;
+  const l = await enlaceVivo(db, c.req.param('token'));
+  let body: { canal?: string };
+  try { body = JSON.parse(await c.req.text()); } catch { throw new HttpError(400, 'Falta el canal.'); }
+  if (!(CANALES as readonly string[]).includes(body.canal ?? '')) throw new HttpError(400, 'Canal desconocido.');
+  await db.prepare('UPDATE document_likes SET canal = ? WHERE id = ? AND link_id = ?').bind(body.canal, c.req.param('id'), l.id).run();
+  return c.json({ ok: true });
+});
+
+async function meGustaDe(db: D1Database, linkId: number, id: string) {
+  if (!/^[A-Za-z0-9]{16}$/.test(id)) throw new HttpError(404, 'No existe.');
+  const g = await db.prepare(`SELECT g.*, s.email, r.name AS contacto FROM document_likes g JOIN document_sessions s ON s.id = g.session_id
+    LEFT JOIN records r ON r.id = s.contact_id WHERE g.id = ? AND g.link_id = ?`).bind(id, linkId)
+    .first<{ id: string; pagina: number; imagen_key: string | null; email: string | null; contacto: string | null; created_at: string }>();
+  if (!g) throw new HttpError(404, 'No existe.');
+  return g;
+}
+const html = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!);
+
+// Lo que abre el comercial (y la vista previa de WhatsApp): la página que le gustó, grande, con el catálogo y quién fue.
+// /d/<token>/g/<id>.jpg es la imagen sola (og:image).
+visor.get('/:token/g/:id', async (c) => {
+  const l = await enlaceVivo(c.env.DB, c.req.param('token'));
+  const [id, ext] = c.req.param('id').split('.');
+  const g = await meGustaDe(c.env.DB, l.id, id);
+  if (ext) {
+    const obj = g.imagen_key ? await bucket(c.env).get(g.imagen_key) : null;
+    if (!obj) throw new HttpError(404, 'Sin imagen.');
+    return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType ?? 'image/jpeg', 'cache-control': 'public, max-age=86400', 'x-robots-tag': 'noindex' } });
+  }
+  const base = `${(c.env.APP_URL ?? new URL(c.req.url).origin).replace(/\/$/, '')}/d/${l.token}`;
+  const titulo = `Me gustó esto: pág. ${g.pagina} de «${l.doc_nombre}»`;
+  const quien = g.contacto?.trim() || g.email || '';
+  const img = g.imagen_key ? `${base}/g/${g.id}.jpg` : null;
+  const pagina = `<!doctype html><html lang="es-AR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${html(titulo)}</title><meta name="robots" content="noindex, nofollow">
+<meta property="og:title" content="${html(titulo)}"><meta property="og:description" content="${html(`${quien ? `${quien} · ` : ''}Formas Publicitarias`)}">
+${img ? `<meta property="og:image" content="${html(img)}"><meta name="twitter:card" content="summary_large_image">` : ''}<meta property="og:type" content="website">
+<link rel="icon" href="/d/formas-favicon.svg" type="image/svg+xml">
+<style>body{margin:0;background:#eef0f6;color:#14152b;font-family:Poppins,system-ui,-apple-system,'Segoe UI',sans-serif}
+header{background:#000085;color:#fff;padding:10px 16px;display:flex;align-items:center;gap:14px}header img{height:24px}
+main{max-width:720px;margin:0 auto;padding:16px}h1{font-size:18px;margin:4px 0 4px}p{color:#5c6079;margin:0 0 14px;font-size:14px}
+.hoja{width:100%;display:block;background:#fff;box-shadow:0 2px 10px rgba(10,12,40,.12);border-radius:2px}
+a.boton{display:inline-block;margin-top:16px;padding:10px 16px;border-radius:8px;background:#000085;color:#fff;text-decoration:none;font-weight:600}</style>
+</head><body><header><img src="/d/formas-logo-white.png" alt="Formas Publicitarias"></header><main>
+<h1>❤️ ${html(titulo)}</h1><p>${quien ? `${html(quien)} · ` : ''}${html(new Date(g.created_at).toLocaleDateString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' }))}</p>
+${img ? `<img class="hoja" src="${html(img)}" alt="Página ${g.pagina}">` : ''}
+<a class="boton" href="${html(`${base}#pagina-${g.pagina}`)}">Ver el catálogo en esa página</a></main></body></html>`;
+  return new Response(pagina, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex, nofollow' } });
 });
 
 // ---------- Cron ----------

@@ -78,6 +78,9 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
       titulo: n.kind === 'documento_recordatorio' ? <>Sigue para asignar: {n.name ? reg : <b>alguien que no está en el Hub</b>}</> : <>Para asignar: {n.name ? reg : <b>alguien que no está en el Hub</b>}</>,
       detalle: n.texto, icono: 'alert', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };
     case 'documento_vencido': return { titulo: <>Sin contactar en 48 h: {n.name ? reg : <b>alguien que no está en el Hub</b>}</>, detalle: n.texto, icono: 'alert', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };
+    // «Me gustó esto» en el visor (documentosDerivar.ts, derivarMeGusta): la página que le gustó y que le puede estar mandando.
+    case 'documento_megusta': return { titulo: <>❤️ A {n.name ? reg : <b>un cliente</b>} le gustó algo</>, detalle: n.texto, icono: 'clip',
+      destino: `/documentos?doc=${n.document_id ?? ''}` };
     case 'documento': case 'documento_volvio': case 'documento_fuerte': case 'documento_reenviado': return {
       titulo: n.kind === 'documento_reenviado' ? <>Reenviaron un documento a {reg}</> : n.kind === 'documento_fuerte' ? <>🔥 {reg} está leyendo en serio</> : n.kind === 'documento_volvio' ? <>{reg} volvió a abrir un documento</> : <>{reg} abrió un documento</>,
       detalle: n.texto, icono: 'clip', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };

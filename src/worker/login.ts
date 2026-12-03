@@ -1,6 +1,7 @@
 import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
+import { conReintentos, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { COOKIE_SESION, DIAS_SESION, firmar, leerCookie, leerFirmado, nuevaSesion, userByEmail } from './auth';
 
 // Login propio del CRM (pedido de Rodrigo del 12/11/2026): una pantalla con el Design System de Formas, la imagen
@@ -29,11 +30,13 @@ const ERRORES: Record<string, string> = {
   vencido: 'Pasó demasiado tiempo desde que tocaste el botón. Probá de nuevo.',
   google: 'Google no respondió bien. Probá de nuevo en un rato.',
   config: 'El ingreso con Google todavía no está configurado en el CRM.',
+  carga: 'El Hub está con mucha carga en este momento. Esperá un minuto y probá de nuevo.',
 };
 
 login.get('/login', async (c) => {
   // Con la sesión todavía vigente, directo al CRM.
-  if (c.env.SESSION_SECRET && await leerFirmado(c.env.SESSION_SECRET, leerCookie(c.req.raw, COOKIE_SESION))) return c.redirect(volverSeguro(c.req.query('volver')));
+  // Con aviso de carga se muestra la pantalla aunque haya sesión: si no, volvería a la página que falló, en ronda.
+  if (c.req.query('error') !== 'carga' && c.env.SESSION_SECRET && await leerFirmado(c.env.SESSION_SECRET, leerCookie(c.req.raw, COOKIE_SESION))) return c.redirect(volverSeguro(c.req.query('volver')));
   const error = c.req.query('error');
   const aviso = !configurado(c.env) ? ERRORES.config : error ? ERRORES[error] ?? ERRORES.cancelado : c.req.query('salio') ? 'Saliste del CRM.' : '';
   return c.html(pagina({ volver: volverSeguro(c.req.query('volver')), aviso, esError: !!error || !configurado(c.env), habilitado: configurado(c.env) }), 200,
@@ -87,8 +90,10 @@ login.get('/auth/google/callback', async (c) => {
   const email = claims!.email!.toLowerCase();
   if (!DOMINIOS(c.env).includes(email.split('@')[1] ?? '')) return fallo('dominio', ida.volver);
   try {
-    await userByEmail(c.env, email);
+    await conReintentos(() => userByEmail(c.env, email));
   } catch (e) {
+    // Base con mucha carga: un aviso en la pantalla de ingreso, nunca el error crudo de D1.
+    if (e instanceof Sobrecarga || esSobrecargaD1(e)) return fallo('carga', ida.volver);
     return fallo(e instanceof HttpError && /desactivado/.test(e.message) ? 'desactivado' : 'usuario', ida.volver);
   }
   c.header('set-cookie', borrarIda);

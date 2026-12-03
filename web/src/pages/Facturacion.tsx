@@ -1,0 +1,234 @@
+import { useState } from 'react';
+import { http, useAsync, useToast, fmtDate, Cargando, type CrmRecord } from '../lib';
+import { Modal } from '../components';
+
+// Facturar el pedido desde el Hub con un agente (src/worker/facturacion.ts, docs/FACTURACION.md). El botón «Facturar» deja
+// una solicitud; el agente pregunta acá lo que es de criterio y propone la tabla de validación; la factura se emite recién
+// cuando alguien con «Aprueba facturas» toca «Aprobar y emitir».
+
+type Estado = 'solicitada' | 'en_revision' | 'con_preguntas' | 'para_aprobar' | 'aprobada' | 'emitiendo' | 'emitida' | 'cancelada' | 'error';
+interface Evento { id: number; tipo: string; texto: string | null; user_id: number | null; user_name: string | null; created_at: string }
+interface Item { producto?: string; descripcion?: string; cantidad?: number; precio?: number; subtotal?: number }
+type Tabla = Record<string, unknown> & { items?: Item[] };
+interface Solicitud {
+  id: number; estado: Estado; nota: string | null; pedido_finnegans: string | null; solicitada_por: { id: number; name: string | null };
+  created_at: string; pregunta: { texto: string; opciones?: string[] } | null;
+  propuesta: { tabla: Tabla; body: unknown; avisos: string[]; cambios_ficha: string[] } | null; huella: string | null;
+  aprobada: { por: string | null; at: string | null; enviar_mail: boolean } | null;
+  factura: { ie: string | null; numero: string | null; cae: string | null; cae_vto: string | null; total: number | null } | null;
+  error: string | null; agente_sesion: string | null; eventos?: Evento[];
+}
+interface Vista {
+  activa: boolean; puede_pedir: boolean; puede_aprobar: boolean; puede_responder: boolean; sin_pedido_finnegans: boolean;
+  actual: Solicitud | null; anteriores: Solicitud[];
+}
+
+const ESTADO: Record<Estado, { label: string; tag: string }> = {
+  solicitada: { label: 'Esperando al agente', tag: 'info' },
+  en_revision: { label: 'En revisión', tag: 'info' },
+  con_preguntas: { label: 'Con preguntas', tag: 'warn' },
+  para_aprobar: { label: 'Para aprobar', tag: 'warn' },
+  aprobada: { label: 'Aprobada', tag: 'ok' },
+  emitiendo: { label: 'Emitiendo', tag: 'info' },
+  emitida: { label: 'Emitida', tag: 'ok' },
+  cancelada: { label: 'Cancelada', tag: 'bad' },
+  error: { label: 'Error', tag: 'bad' },
+};
+const ABIERTA: Estado[] = ['solicitada', 'en_revision', 'con_preguntas', 'para_aprobar', 'aprobada', 'emitiendo'];
+
+const EVENTO: Record<string, string> = {
+  solicitud: 'pidió la factura', respuesta: 'respondió', cambios: 'pidió cambios', aprobacion: 'aprobó la emisión', cancelacion: 'canceló',
+  pregunta: 'preguntó', propuesta: 'propuso la factura', emitida: 'emitió la factura', error: 'no pudo facturar', mensaje: '',
+};
+
+// Importes exactos, con centavos: es lo que se aprueba (fmtMoney redondea a «$ 2,5 M»).
+const plata = (v: unknown) => (typeof v === 'number' ? `$ ${v.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : v == null || v === '' ? '' : String(v));
+const hora = (s: string) => new Date(s).toLocaleString('es-AR', { day: 'numeric', month: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+// Los campos de la tabla de validación, en el orden en que se leen (lo que el agente mande de más va al final).
+const CAMPOS: Array<[string, string]> = [
+  ['empresa', 'Empresa'], ['pedido', 'Pedido'], ['cliente', 'Cliente'], ['cuit', 'CUIT'], ['categoria', 'Categoría'], ['comprobante', 'Comprobante'],
+  ['numero', 'Número'], ['fecha', 'Fecha'], ['condicion', 'Condición de pago'], ['vendedor', 'Vendedor'], ['descripcion', 'Descripción'], ['oc', 'OC'],
+  ['destino', 'Destino'], ['cae', 'CAE'], ['mail', 'Mail'],
+];
+const TOTALES: Array<[string, string]> = [['neto', 'Neto'], ['iva', 'IVA'], ['percepcion', 'Percepción IIBB'], ['total', 'Total']];
+
+function TablaValidacion({ p }: { p: NonNullable<Solicitud['propuesta']> }) {
+  const t = p.tabla ?? {};
+  const conocidos = new Set([...CAMPOS, ...TOTALES].map(([k]) => k).concat('items'));
+  const extra = Object.entries(t).filter(([k, v]) => !conocidos.has(k) && v != null && typeof v !== 'object');
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      <table className="tabla-fact">
+        <tbody>
+          {[...CAMPOS.filter(([k]) => t[k] != null && t[k] !== ''), ...extra.map(([k]) => [k, k] as [string, string])].map(([k, l]) => (
+            <tr key={k}><th>{l}</th><td>{String(t[k])}</td></tr>
+          ))}
+        </tbody>
+      </table>
+      {!!t.items?.length && (
+        <table className="tabla-fact">
+          <thead><tr><th>Producto</th><th className="num">Cant.</th><th className="num">Precio</th><th className="num">Subtotal</th></tr></thead>
+          <tbody>
+            {t.items.map((it, i) => (
+              <tr key={i}><td>{it.producto}{it.descripcion ? <div className="small muted">{it.descripcion}</div> : null}</td>
+                <td className="num">{it.cantidad?.toLocaleString('es-AR')}</td><td className="num">{plata(it.precio)}</td><td className="num">{plata(it.subtotal)}</td></tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <table className="tabla-fact">
+        <tbody>{TOTALES.filter(([k]) => t[k] != null).map(([k, l]) => <tr key={k} className={k === 'total' ? 'total' : ''}><th>{l}</th><td className="num">{plata(t[k])}</td></tr>)}</tbody>
+      </table>
+      {!!p.cambios_ficha?.length && (
+        <div><b className="small">Cambios en la ficha del cliente (se aprueban con la factura)</b>
+          <ul className="small" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{p.cambios_ficha.map((c) => <li key={c}>{c}</li>)}</ul></div>
+      )}
+      {!!p.avisos?.length && (
+        <div><b className="small">Para tener en cuenta</b>
+          <ul className="small" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{p.avisos.map((c) => <li key={c}>{c}</li>)}</ul></div>
+      )}
+    </div>
+  );
+}
+
+function Aprobacion({ s, puedeAprobar, puedeResponder, onCambio, onClose }: { s: Solicitud; puedeAprobar: boolean; puedeResponder: boolean; onCambio: () => void; onClose: () => void }) {
+  const toast = useToast();
+  const [mail, setMail] = useState(true);
+  const [cambios, setCambios] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState(false);
+  const hacer = async (fn: () => Promise<unknown>, ok: string) => {
+    setOcupado(true);
+    try { await fn(); toast(ok); onCambio(); onClose(); } catch (e) { toast((e as Error).message, true); } finally { setOcupado(false); }
+  };
+  return (
+    <Modal wide title="Factura para aprobar" onClose={onClose} footer={s.estado === 'para_aprobar' && (puedeAprobar || puedeResponder) ? <>
+      {cambios == null
+        ? puedeResponder && <button className="btn" disabled={ocupado} onClick={() => setCambios('')}>Pedir cambios</button>
+        : <button className="btn" disabled={ocupado || !cambios.trim()} onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/cambios`, { texto: cambios }), 'Listo: el agente la va a rehacer')}>Mandar cambios</button>}
+      {puedeAprobar && cambios == null && (
+        <button className="btn primary" disabled={ocupado} onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/aprobar`, { huella: s.huella, enviar_mail: mail }), 'Aprobada: el agente la emite ahora')}>
+          Aprobar y emitir
+        </button>
+      )}
+    </> : undefined}>
+      {s.propuesta ? <TablaValidacion p={s.propuesta} /> : <div className="muted">Sin propuesta.</div>}
+      {s.estado === 'para_aprobar' && puedeAprobar && cambios == null && (
+        <label className="row small" style={{ marginTop: 12 }}>
+          <input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />Mandar la factura por mail al emitirla
+        </label>
+      )}
+      {s.estado === 'para_aprobar' && !puedeAprobar && <p className="small muted" style={{ marginTop: 12 }}>La aprueba quien tiene «Aprueba facturas».</p>}
+      {cambios != null && (
+        <textarea className="input" style={{ marginTop: 12, width: '100%' }} autoFocus placeholder="Qué hay que cambiar (por ejemplo: «va con fecha del mes anterior»)"
+          value={cambios} onChange={(e) => setCambios(e.target.value)} />
+      )}
+    </Modal>
+  );
+}
+
+export function FacturacionCard({ record }: { record: CrmRecord }) {
+  const toast = useToast();
+  const v = useAsync(() => http<Vista>('GET', `/records/order/${record.id}/facturacion`), [record.id]);
+  const [pidiendo, setPidiendo] = useState<string | null>(null);
+  const [respuesta, setRespuesta] = useState('');
+  const [verTabla, setVerTabla] = useState(false);
+  const [verTodo, setVerTodo] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const d = v.data;
+  if (!d) return v.loading ? null : null;
+  const s = d.actual;
+  // Sin la facturación prendida y sin nada pedido antes, el recuadro no aparece.
+  if (!d.activa && !s) return null;
+  if (!s && !d.puede_pedir) return null;
+  const abierta = !!s && ABIERTA.includes(s.estado);
+  const hacer = async (fn: () => Promise<unknown>, ok: string) => {
+    setOcupado(true);
+    try { await fn(); toast(ok); setPidiendo(null); setRespuesta(''); v.reload(); } catch (e) { toast((e as Error).message, true); } finally { setOcupado(false); }
+  };
+  const eventos = s?.eventos ?? [];
+  const mostrados = verTodo ? eventos : eventos.slice(-4);
+  return (
+    <div className="panel">
+      <div className="panel-head"><h3>Facturación</h3>{s && <span className={`tag ${ESTADO[s.estado].tag}`}>{ESTADO[s.estado].label}</span>}</div>
+      <div className="panel-body stack" style={{ gap: 10 }}>
+        {s && (abierta || s.estado !== 'cancelada') && (
+          <>
+            {s.estado === 'emitida' && s.factura && (
+              <div className="fact-row ok" style={{ color: 'inherit' }}>
+                <b>{s.factura.numero}</b>{s.factura.total != null ? ` · ${plata(s.factura.total)}` : ''}
+                <div className="small muted">{s.factura.cae ? `CAE ${s.factura.cae}${s.factura.cae_vto ? ` (vence ${fmtDate(s.factura.cae_vto)})` : ''}` : 'Sin CAE: lo pide administración a mano.'}</div>
+              </div>
+            )}
+            {s.estado === 'error' && s.error && <div className="fact-row bad">{s.error}</div>}
+            {s.estado === 'con_preguntas' && s.pregunta && (
+              <div className="stack" style={{ gap: 6 }}>
+                <div className="fact-row warn"><b>El agente pregunta:</b> {s.pregunta.texto}</div>
+                {d.puede_responder && (
+                  <>
+                    {!!s.pregunta.opciones?.length && (
+                      <div className="row wrap" style={{ gap: 6 }}>
+                        {s.pregunta.opciones.map((o) => <button key={o} className="btn sm" disabled={ocupado}
+                          onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/responder`, { texto: o }), 'Listo: el agente sigue')}>{o}</button>)}
+                      </div>
+                    )}
+                    <div className="row" style={{ gap: 6 }}>
+                      <input className="input grow" placeholder="Otra respuesta…" value={respuesta} onChange={(e) => setRespuesta(e.target.value)}
+                        onKeyDown={(e) => { if (e.key === 'Enter' && respuesta.trim()) hacer(() => http('POST', `/facturaciones/${s.id}/responder`, { texto: respuesta }), 'Listo: el agente sigue'); }} />
+                      <button className="btn sm" disabled={ocupado || !respuesta.trim()} onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/responder`, { texto: respuesta }), 'Listo: el agente sigue')}>Responder</button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+            {s.propuesta && ['para_aprobar', 'aprobada', 'emitiendo', 'emitida'].includes(s.estado) && (
+              <div className="row" style={{ gap: 8 }}>
+                <span className="grow small">{s.propuesta.tabla?.comprobante ? String(s.propuesta.tabla.comprobante) : 'Factura'}
+                  {s.propuesta.tabla?.total != null ? <> · <b>{plata(s.propuesta.tabla.total)}</b></> : null}</span>
+                <button className={`btn sm${s.estado === 'para_aprobar' && d.puede_aprobar ? ' primary' : ''}`} onClick={() => setVerTabla(true)}>
+                  {s.estado === 'para_aprobar' && d.puede_aprobar ? 'Revisar y aprobar' : 'Ver tabla'}
+                </button>
+              </div>
+            )}
+            {s.aprobada && <div className="small muted">Aprobada por {s.aprobada.por ?? 'alguien'}{s.aprobada.at ? ` el ${hora(s.aprobada.at)}` : ''}{s.aprobada.enviar_mail ? '' : ' (sin mail)'}.</div>}
+            {!!eventos.length && (
+              <div className="stack small" style={{ gap: 4 }}>
+                {eventos.length > 4 && !verTodo && <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setVerTodo(true)}>Ver todo ({eventos.length})</button>}
+                {mostrados.map((e) => (
+                  <div key={e.id}>
+                    <span className="muted">{hora(e.created_at)} · </span>
+                    <b>{e.user_id ? e.user_name ?? 'Alguien' : 'Agente'}</b>{EVENTO[e.tipo] ? ` ${EVENTO[e.tipo]}` : ''}{e.texto ? `${EVENTO[e.tipo] ? ': ' : ': '}${e.texto}` : ''}
+                  </div>
+                ))}
+              </div>
+            )}
+            {d.puede_aprobar && s.agente_sesion && /^https:\/\//.test(s.agente_sesion) && (
+              <a className="small" href={s.agente_sesion} target="_blank" rel="noreferrer">Ver la sesión del agente</a>
+            )}
+            {abierta && d.puede_responder && s.estado !== 'emitiendo' && (
+              <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} disabled={ocupado}
+                onClick={() => { if (confirm('¿Cancelar esta facturación? No se graba nada en Finnegans.')) hacer(() => http('POST', `/facturaciones/${s.id}/cancelar`, {}), 'Cancelada'); }}>
+                Cancelar facturación
+              </button>
+            )}
+          </>
+        )}
+        {d.puede_pedir && (pidiendo == null
+          ? <button className="btn primary sm" style={{ alignSelf: 'flex-start' }} onClick={() => setPidiendo('')}>Facturar</button>
+          : (
+            <div className="stack" style={{ gap: 6 }}>
+              <textarea className="input" style={{ minHeight: 60 }} autoFocus placeholder="Algo que el agente tenga que saber (opcional): «parcial, solo 200 unidades», «con fecha del mes anterior»…"
+                value={pidiendo} onChange={(e) => setPidiendo(e.target.value)} />
+              <div className="row" style={{ gap: 6 }}>
+                <button className="btn primary sm" disabled={ocupado} onClick={() => hacer(() => http('POST', `/records/order/${record.id}/facturacion`, { nota: pidiendo }), 'Pedida: el agente la revisa y te avisa')}>Pedir factura</button>
+                <button className="btn ghost sm" onClick={() => setPidiendo(null)}>Cancelar</button>
+              </div>
+              <div className="small muted">No se emite nada todavía: el agente revisa el pedido y la factura sale cuando alguien la aprueba.</div>
+            </div>
+          ))}
+        {v.loading && <Cargando chico />}
+      </div>
+      {verTabla && s && <Aprobacion s={s} puedeAprobar={d.puede_aprobar} puedeResponder={d.puede_responder} onCambio={v.reload} onClose={() => setVerTabla(false)} />}
+    </div>
+  );
+}

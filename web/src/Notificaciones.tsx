@@ -84,6 +84,11 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     case 'documento': case 'documento_volvio': case 'documento_fuerte': case 'documento_reenviado': return {
       titulo: n.kind === 'documento_reenviado' ? <>Reenviaron un documento a {reg}</> : n.kind === 'documento_fuerte' ? <>🔥 {reg} está leyendo en serio</> : n.kind === 'documento_volvio' ? <>{reg} volvió a abrir un documento</> : <>{reg} abrió un documento</>,
       detalle: n.texto, icono: 'clip', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };
+    // Facturación desde el Hub (facturacion.ts): pedidos, preguntas del agente, propuestas para aprobar y facturas emitidas.
+    case 'facturacion': {
+      const t = n.texto ?? '';
+      return { titulo: <>Facturación de {reg}</>, detalle: n.by_user ? `${quien} ${t}` : t.charAt(0).toUpperCase() + t.slice(1), icono: 'task', destino: aReg };
+    }
     default: return { titulo: <><b>{quien}</b> te asignó {reg}</>, detalle: null, icono: n.object_type ?? 'note', destino: aReg };
   }
 }

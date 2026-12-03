@@ -24,6 +24,7 @@ Claude (MCP) y una API compatible con la de HubSpot para que los tableros sigan 
 - Referidos (quién nos recomendó a quién: desde el Workspace de Formas Shop o la ficha del cliente, con negocio en Lead, nota, tarea y el agradecimiento al ganar): [docs/REFERIDOS.md](docs/REFERIDOS.md).
 - Documentos con tracking (reemplaza Documentos de HubSpot: catálogos y propuestas con un enlace por persona, un visor propio en `/d/<token>` y, de cada visita, la última página, hasta dónde llegó, el % leído y el tiempo por página): [docs/DOCUMENTOS.md](docs/DOCUMENTOS.md).
 - Buzón de ideas (Chispín, el personaje de abajo a la derecha: todos proponen mejoras para el Hub y votan las de los demás, quedan rankeadas por votos y los administradores las marcan en marcha, hechas o «no va», con avisos en la campanita y desde Claude): [docs/IDEAS.md](docs/IDEAS.md).
+- Facturar pedidos desde el Hub (botón «Facturar» en el pedido: un agente con el skill de Finnegans revisa, pregunta lo que es de criterio y propone la factura; se emite recién cuando alguien con «Aprueba facturas» la aprueba; arranca apagado en Configuración → Facturación): [docs/FACTURACION.md](docs/FACTURACION.md).
 
 ## Cómo está hecho
 

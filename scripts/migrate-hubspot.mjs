@@ -73,13 +73,15 @@ async function crmJson(res, what) {
 
 async function crm(kind, items = [], extra = {}) {
   if (DRY) return { ok: true };
-  for (let attempt = 0; attempt < 4; attempt++) {
+  for (let attempt = 0; attempt < 8; attempt++) {
     // Por /hooks/migrate y no por /api/migrate: /api pide el login de Cloudflare Access y devuelve su página.
     const res = await fetch(`${CRM}/hooks/migrate`, {
       method: 'POST', redirect: 'manual', headers: { authorization: `Bearer ${CRM_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ kind, items, ...extra }),
     });
     const data = await crmJson(res, kind);
     if (res.ok) return data;
+    // 429: la base del CRM (D1) está con mucha carga; se espera lo que pide (Retry-After) o un rato creciente y se reintenta.
+    if (res.status === 429) { await sleep(Math.max(Number(res.headers.get('retry-after')) * 1000 || 0, 5000 * (attempt + 1))); continue; }
     if (res.status < 500) throw new Error(`CRM ${kind}: ${res.status} ${data.error ?? ''}`);
     await sleep(2000 * (attempt + 1));
   }

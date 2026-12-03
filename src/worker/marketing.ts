@@ -264,3 +264,133 @@ export async function importarSupresion(db: D1Database, ctx: Ctx, filas: Array<R
   }
   return res;
 }
+
+// ---------- Importar con permiso (parte 2: IMP-02, IMP-03, IMP-04, IMP-07) ----------
+
+// Errores de tipeo comunes en los dominios de las casillas personales (IMP-04): se sugiere la corrección.
+const TIPEOS: Record<string, string> = {
+  'gmial.com': 'gmail.com', 'gmai.com': 'gmail.com', 'gmal.com': 'gmail.com', 'gamil.com': 'gmail.com', 'gnail.com': 'gmail.com', 'gmaill.com': 'gmail.com',
+  'gmail.co': 'gmail.com', 'gmail.cm': 'gmail.com', 'gmail.om': 'gmail.com', 'gmail.comm': 'gmail.com', 'gmail.com.ar': 'gmail.com', 'gmeil.com': 'gmail.com',
+  'hotmal.com': 'hotmail.com', 'hotmial.com': 'hotmail.com', 'hotmai.com': 'hotmail.com', 'hotmil.com': 'hotmail.com', 'hotamil.com': 'hotmail.com',
+  'homail.com': 'hotmail.com', 'hormail.com': 'hotmail.com', 'hotmail.co': 'hotmail.com', 'hotmail.cm': 'hotmail.com', 'hotmaill.com': 'hotmail.com',
+  'hotmail.com.arg': 'hotmail.com.ar', 'hotmal.com.ar': 'hotmail.com.ar', 'hotmial.com.ar': 'hotmail.com.ar',
+  'yaho.com': 'yahoo.com', 'yahooo.com': 'yahoo.com', 'yahoo.co': 'yahoo.com', 'yaho.com.ar': 'yahoo.com.ar',
+  'outlok.com': 'outlook.com', 'outllok.com': 'outlook.com', 'outlook.co': 'outlook.com', 'otlook.com': 'outlook.com',
+  'icloud.co': 'icloud.com', 'iclod.com': 'icloud.com', 'live.co': 'live.com',
+};
+export function sugerenciaTipeo(email: string): string | null {
+  const [local, dominio = ''] = normEmail(email).split('@');
+  if (!local || !dominio) return null;
+  let d = TIPEOS[dominio];
+  if (!d && /\.(con|cpm|cmo|vom|xom)(\.ar)?$/.test(dominio)) d = dominio.replace(/\.(con|cpm|cmo|vom|xom)(\.ar)?$/, '.com$2');
+  if (!d && /\.com\.ra$/.test(dominio)) d = dominio.replace(/\.com\.ra$/, '.com.ar');
+  return d && d !== dominio ? `${local}@${d}` : null;
+}
+
+// ¿El dominio recibe mails? Se pregunta por DNS sobre HTTPS (MX y, si no hay, A). Si la consulta falla, no se sabe: null.
+async function recibeCorreo(dns: string, dominio: string): Promise<boolean | null> {
+  const q = async (tipo: 'MX' | 'A') => {
+    const r = await fetch(`${dns}?name=${encodeURIComponent(dominio)}&type=${tipo}`, { headers: { accept: 'application/dns-json' } });
+    if (!r.ok) throw new Error(String(r.status));
+    return r.json<{ Status: number; Answer?: Array<{ type: number }> }>();
+  };
+  try {
+    const mx = await q('MX');
+    if (mx.Status === 3) return false;   // NXDOMAIN: el dominio no existe
+    if (mx.Answer?.some((a) => a.type === 15)) return true;
+    const a = await q('A');
+    return !!a.Answer?.some((x) => x.type === 1);
+  } catch { return null; }
+}
+
+export type ProblemaEmail = 'invalido' | 'tipeo' | 'sin_correo' | 'suprimido' | 'duplicado';
+export interface RevisionEmail { fila: number; email: string; problema: ProblemaEmail | null; sugerencia?: string; rol?: boolean; descartable?: boolean; motivo_supresion?: string }
+
+// Revisa los mails de un archivo antes de importarlo: mal escritos, errores de tipeo, dominios que no reciben mails,
+// repetidos en el archivo y los que están en la supresión. Lo usan Marketing y los administradores.
+export async function revisarEmails(db: D1Database, ctx: Ctx, emails: unknown[], dnsUrl?: string) {
+  if (!puedeCambiarMarketing(ctx.user)) throw new HttpError(403, 'Revisar mails para marketing es de Marketing y los administradores.');
+  if (!Array.isArray(emails)) throw new HttpError(400, 'Faltan los mails.');
+  if (emails.length > 5000) throw new HttpError(400, 'Hasta 5.000 mails por vez.');
+  const lista = emails.map((e, i) => ({ fila: i + 1, email: normEmail(e) })).filter((x) => x.email);
+  const vistos = new Set<string>();
+  const out: RevisionEmail[] = [];
+  const validos: RevisionEmail[] = [];
+  for (const { fila, email } of lista) {
+    const c = casilla(email);
+    const r: RevisionEmail = { fila, email, problema: null, ...(c.rol ? { rol: true } : {}), ...(c.descartable ? { descartable: true } : {}) };
+    const sug = sugerenciaTipeo(email);
+    if (!emailValido(email)) r.problema = 'invalido';
+    else if (sug) { r.problema = 'tipeo'; r.sugerencia = sug; }
+    else if (vistos.has(email)) r.problema = 'duplicado';
+    vistos.add(email);
+    out.push(r);
+    if (!r.problema) validos.push(r);
+  }
+  // Supresión, de a 100.
+  const unicos = [...new Set(validos.map((v) => v.email))];
+  const sup = new Map<string, string>();
+  for (let i = 0; i < unicos.length; i += 100) {
+    const t = unicos.slice(i, i + 100);
+    for (const s of (await db.prepare(`SELECT email, motivo FROM mk_supresion WHERE email IN (${t.map(() => '?').join(',')})`).bind(...t).all<{ email: string; motivo: string }>()).results) sup.set(s.email, s.motivo);
+  }
+  // Dominios: los personales conocidos reciben seguro; el resto se pregunta (hasta 150 dominios por revisión).
+  const dominios = [...new Set(validos.map((v) => v.email.split('@')[1]))].filter((d) => !PERSONALES.has(d)).slice(0, 150);
+  const recibe = new Map<string, boolean | null>();
+  const dns = (dnsUrl || 'https://cloudflare-dns.com/dns-query').replace(/\/$/, '');
+  for (let i = 0; i < dominios.length; i += 15) {
+    const t = dominios.slice(i, i + 15);
+    (await Promise.all(t.map((d) => recibeCorreo(dns, d)))).forEach((ok, j) => recibe.set(t[j], ok));
+  }
+  for (const v of validos) {
+    if (sup.has(v.email)) { v.problema = 'suprimido'; v.motivo_supresion = sup.get(v.email); }
+    else if (recibe.get(v.email.split('@')[1]) === false) v.problema = 'sin_correo';
+  }
+  const cuenta = (p: ProblemaEmail) => out.filter((r) => r.problema === p).length;
+  return {
+    total: out.length,
+    ok: out.filter((r) => !r.problema).length,
+    invalidos: cuenta('invalido'), tipeos: cuenta('tipeo'), sin_correo: cuenta('sin_correo'), suprimidos: cuenta('suprimido'), duplicados: cuenta('duplicado'),
+    de_sector: out.filter((r) => r.rol).length, descartables: out.filter((r) => r.descartable).length,
+    dominios_sin_revisar: [...new Set(validos.map((v) => v.email.split('@')[1]))].filter((d) => !PERSONALES.has(d) && recibe.get(d) == null).length,
+    problemas: out.filter((r) => r.problema || r.rol || r.descartable),
+  };
+}
+
+// El permiso de marketing que se elige al importar (IMP-02): se aplica a cada contacto con email del archivo.
+export interface PermisoImportacion { base: string; temas: string[]; detalle: string; confirmo: boolean; archivo?: string }
+export async function validarPermisoImportacion(db: D1Database, ctx: Ctx, mk: PermisoImportacion) {
+  if (!puedeCambiarMarketing(ctx.user)) throw new HttpError(403, 'El permiso de marketing al importar lo eligen Marketing y los administradores.');
+  if (!BASES[mk.base]) throw new HttpError(400, 'Base del permiso inválida.');
+  const validos = new Set((await temasConfig(db)).map((t) => t.clave));
+  if (!Array.isArray(mk.temas) || !mk.temas.length || mk.temas.some((t) => !validos.has(t))) throw new HttpError(400, 'Elegí al menos un tema válido.');
+  if (!String(mk.detalle ?? '').trim()) throw new HttpError(400, 'Contá de dónde sale el archivo y cómo dieron el permiso (queda como evidencia).');
+  // IMP-07: quien importa confirma que son clientes o dieron permiso; queda registrado con su usuario.
+  if (mk.confirmo !== true) throw new HttpError(400, 'Falta confirmar que estos contactos son clientes o dieron su permiso.');
+}
+
+export const TEXTO_CONFIRMACION = 'Confirmo que estos contactos son clientes de Formas o dieron su permiso para recibir mails, y que no es una base comprada ni armada a mano.';
+
+// Devuelve qué pasó con ese contacto: 'con_permiso' | 'ya_tenia' | 'suprimido' | 'sin_email'.
+export async function permisoPorImportacion(db: D1Database, ctx: Ctx, contactId: number, emailCrudo: unknown, mk: PermisoImportacion, fila: number) {
+  const email = normEmail(emailCrudo);
+  if (!email || !emailValido(email)) return 'sin_email' as const;
+  if (await supresionDe(db, email)) return 'suprimido' as const;   // IMP-03: la supresión manda
+  const antes = await db.prepare('SELECT estado, temas FROM mk_estado WHERE contact_id = ?').bind(contactId).first<{ estado: string; temas: string }>();
+  if (antes?.estado === 'puede_recibir') return 'ya_tenia' as const;
+  const evidencia = JSON.stringify({ detalle: String(mk.detalle).trim(), archivo: mk.archivo ?? null, fila, confirmacion: TEXTO_CONFIRMACION,
+    confirmado_por: ctx.user.name, cargado_por: ctx.user.name, origen: 'importacion' });
+  const temas = [...new Set(mk.temas)];
+  const motivo = `Importación${mk.archivo ? ` de ${mk.archivo}` : ''}: ${String(mk.detalle).trim()}`.slice(0, 500);
+  const r = { email, contactId, motivo, origen: 'importacion' };
+  await db.batch([
+    db.prepare(`INSERT INTO mk_estado (contact_id, estado, base, evidencia, base_at, temas, user_id, updated_at)
+      VALUES (?1, 'puede_recibir', ?2, ?3, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+      ON CONFLICT(contact_id) DO UPDATE SET estado = 'puede_recibir', base = ?2, evidencia = ?3, base_at = excluded.base_at, temas = ?4, user_id = ?5, updated_at = excluded.updated_at`)
+      .bind(contactId, mk.base, evidencia, JSON.stringify(temas), ctx.user.id),
+    hist(db, ctx, { ...r, campo: 'estado', antes: antes?.estado ?? 'sin_permiso', despues: 'puede_recibir' }),
+    hist(db, ctx, { ...r, campo: 'base', antes: null, despues: mk.base }),
+    hist(db, ctx, { ...r, campo: 'temas', antes: antes ? (JSON.parse(antes.temas) as string[]).join(', ') : '', despues: temas.join(', ') }),
+  ]);
+  return 'con_permiso' as const;
+}

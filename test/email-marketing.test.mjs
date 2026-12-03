@@ -116,3 +116,69 @@ test('email marketing: lista de supresión, carga desde CSV (solo Admin) y expor
   assert.equal((await call('GET', '/export/contact', undefined, E)).status, 403);
   assert.equal((await call('GET', '/export/contact')).status, 200);
 });
+
+// Parte 2: importar con permiso. DNS simulado en el puerto 8792 (DNS_API_URL en .dev.vars): «nada.com.ar» no existe.
+import http from 'node:http';
+function dnsFalso() {
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    const name = u.searchParams.get('name'); const type = u.searchParams.get('type');
+    const body = name.startsWith('nada') ? { Status: 3 } : { Status: 0, Answer: [{ type: type === 'MX' ? 15 : 1 }] };
+    res.setHeader('content-type', 'application/dns-json'); res.end(JSON.stringify(body));
+  });
+  return new Promise((r) => srv.listen(8792, () => r(srv)));
+}
+
+test('email marketing: importar revisa los mails y aplica el permiso con confirmación', async () => {
+  const srv = await dnsFalso();
+  try {
+    const eva = await usuario('eva-imp', { perfiles: ['marketing'] });
+    const olga = await usuario('olga-imp', { profile: 'comercial' });
+    const E = { 'x-dev-user': eva.email };
+    // Uno ya dado de baja.
+    await call('POST', '/marketing/supresion/importar', { filas: [{ email: `baja.imp.${RUN}@empresa.com`, motivo: 'baja' }] });
+
+    const emails = [`ok.${RUN}@empresa.com`, `tipeo.${RUN}@gmial.com`, 'mal escrito', `x.${RUN}@nada${RUN}.com.ar`, `ok.${RUN}@empresa.com`, `baja.imp.${RUN}@empresa.com`, `info@sector${RUN}.com`, ''];
+    const rev = (await call('POST', '/marketing/revisar-emails', { emails }, E)).data;
+    assert.equal(rev.total, 7, JSON.stringify(rev));
+    assert.equal(rev.invalidos, 1);
+    assert.equal(rev.tipeos, 1);
+    assert.equal(rev.problemas.find((p) => p.problema === 'tipeo').sugerencia, `tipeo.${RUN}@gmail.com`);
+    assert.equal(rev.sin_correo, 1);
+    assert.equal(rev.duplicados, 1);
+    assert.equal(rev.suprimidos, 1);
+    assert.equal(rev.de_sector, 1);
+    assert.equal(rev.problemas.find((p) => p.problema === 'invalido').fila, 3, 'la fila es la posición en el archivo');
+    assert.equal((await call('POST', '/marketing/revisar-emails', { emails }, { 'x-dev-user': olga.email })).status, 403);
+
+    // Permiso al importar: sin confirmar, no.
+    const filas = [{ firstname: 'Ok', lastname: `Imp ${RUN}`, email: `ok.${RUN}@empresa.com` }, { firstname: 'Baja', lastname: `Imp ${RUN}`, email: `baja.imp.${RUN}@empresa.com` }, { firstname: 'Sin', lastname: `Mail ${RUN}` }];
+    const mk = { base: 'evento', temas: ['eventos'], detalle: 'Inscriptos a la feria', archivo: 'feria.csv' };
+    assert.equal((await call('POST', '/import/contact', { rows: filas, marketing: { ...mk, confirmo: false } }, E)).status, 400);
+    assert.equal((await call('POST', '/import/contact', { rows: filas, marketing: { ...mk, detalle: '', confirmo: true } }, E)).status, 400);
+    const r = (await call('POST', '/import/contact', { rows: filas, marketing: { ...mk, confirmo: true }, desde_fila: 1 }, E)).data;
+    assert.deepEqual(r.marketing, { con_permiso: 1, ya_tenia: 0, suprimido: 1, sin_email: 1 }, JSON.stringify(r));
+
+    const buscar = async (q) => (await call('GET', `/records/contact?q=${encodeURIComponent(q)}`, undefined, E)).data.results[0];
+    const ok = await buscar(`ok.${RUN}@empresa.com`);
+    let m = (await call('GET', `/records/contact/${ok.id}/marketing`, undefined, E)).data;
+    assert.equal(m.estado, 'puede_recibir');
+    assert.equal(m.base, 'evento');
+    assert.equal(m.evidencia.archivo, 'feria.csv');
+    assert.equal(m.evidencia.confirmado_por, eva.name);
+    assert.ok(m.evidencia.confirmacion.startsWith('Confirmo'));
+    assert.equal(m.evidencia.fila, 2);
+    assert.ok(m.historial.some((h) => h.origen === 'importacion'));
+    const baja = await buscar(`baja.imp.${RUN}@empresa.com`);
+    m = (await call('GET', `/records/contact/${baja.id}/marketing`, undefined, E)).data;
+    assert.equal(m.estado, 'baja', 'la supresión manda aunque se importe con permiso');
+
+    // Importar sin permiso no le saca el permiso a quien ya lo tenía; otra vez con permiso, «ya lo tenía».
+    await call('POST', '/import/contact', { rows: [filas[0]] }, E);
+    assert.equal((await call('GET', `/records/contact/${ok.id}/marketing`, undefined, E)).data.estado, 'puede_recibir');
+    const r2 = (await call('POST', '/import/contact', { rows: [filas[0]], marketing: { ...mk, confirmo: true } }, E)).data;
+    assert.equal(r2.marketing.ya_tenia, 1);
+    // Empresas: el permiso va con los contactos.
+    assert.equal((await call('POST', '/import/company', { rows: [], marketing: { ...mk, confirmo: true } })).status, 400);
+  } finally { srv.close(); }
+});

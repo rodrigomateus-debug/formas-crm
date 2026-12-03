@@ -36,7 +36,7 @@ import { adjunto, bandeja, borrarMensaje, conversacion, editarMensaje, escribir,
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { buscarGifs } from './gifs';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
-import { cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, type CambioMarketing } from './marketing';
+import { cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, permisoPorImportacion, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, validarPermisoImportacion, type CambioMarketing, type PermisoImportacion } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { actualizarBoceto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
@@ -1134,8 +1134,14 @@ api.post('/import/:type', async (c) => {
   const ctx: Ctx = { ...c.get('ctx'), source: 'import' };
   canWrite(ctx);
   const type = assertType(c.req.param('type'));
-  const { rows, company_by_name } = await c.req.json<{ rows: Array<Record<string, unknown>>; company_by_name?: boolean }>();
-  const result = { created: 0, updated: 0, errors: [] as Array<{ row: number; error: string }> };
+  const { rows, company_by_name, marketing, desde_fila } = await c.req.json<{ rows: Array<Record<string, unknown>>; company_by_name?: boolean; marketing?: PermisoImportacion | null; desde_fila?: number }>();
+  const result = { created: 0, updated: 0, errors: [] as Array<{ row: number; error: string }>,
+    marketing: { con_permiso: 0, ya_tenia: 0, suprimido: 0, sin_email: 0 } };
+  // Email marketing (marketing.ts, IMP-02/07): el permiso elegido para todo el archivo, con la confirmación de quien importa.
+  if (marketing) {
+    if (type !== 'contact') throw new HttpError(400, 'El permiso de marketing va con los contactos.');
+    await validarPermisoImportacion(c.env.DB, ctx, marketing);
+  }
   for (const [i, raw] of rows.slice(0, 200).entries()) {
     try {
       const { __company, ...props } = raw as Record<string, unknown> & { __company?: string };
@@ -1148,6 +1154,7 @@ api.post('/import/:type', async (c) => {
       if (type === 'contact') {
         const r = await upsertContact(c.env.DB, ctx, props, { autoCompany: !__company });
         row = r.row; r.created ? result.created++ : result.updated++;
+        if (marketing) result.marketing[await permisoPorImportacion(c.env.DB, ctx, row.id, props.email ?? row.email, marketing, (Number(desde_fila) || 0) + i + 1)]++;
         if (__company && company_by_name !== false) {
           const comp = await upsertCompany(c.env.DB, ctx, { name: __company });
           await associate(c.env.DB, ctx, row.id, comp.row.id);
@@ -1630,6 +1637,13 @@ api.post('/records/contact/:id/marketing/baja', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
   const { motivo } = await c.req.json<{ motivo?: string }>();
   return c.json(await darDeBaja(c.env.DB, c.get('ctx'), rec, motivo ?? ''));
+});
+// Las opciones del permiso (bases y temas), para la pantalla de importar.
+api.get('/marketing/opciones', async (c) => c.json({ bases: BASES, temas: await temasConfig(c.env.DB), confirmacion: TEXTO_CONFIRMACION }));
+// Revisar los mails de un archivo antes de importarlo (Marketing y Admin): mal escritos, tipeos, dominios sin correo, supresión.
+api.post('/marketing/revisar-emails', async (c) => {
+  const { emails } = await c.req.json<{ emails: unknown[] }>();
+  return c.json(await revisarEmails(c.env.DB, c.get('ctx'), emails, c.env.DNS_API_URL));
 });
 // La lista de supresión (Marketing y Admin) y su carga desde un CSV (solo Admin).
 api.get('/marketing/supresion', async (c) => c.json(await listaSupresion(c.env.DB, c.get('ctx'),

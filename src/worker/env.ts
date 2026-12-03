@@ -38,6 +38,7 @@ export interface Env {
   FINNEGANS_CLIENT_SECRET?: string;
   // Solo para pruebas: ClickUp y Finnegans simulados.
   CLICKUP_API_URL?: string;
+  DNS_API_URL?: string;   // DNS sobre HTTPS para revisar los dominios de los mails (marketing.ts); por defecto, Cloudflare
   SUBREQUESTS?: string;   // consultas a otros servicios por corrida (default 45; ver budget.ts)
   FINNEGANS_API_URL?: string;
   // Google Maps (Places API): valida las direcciones de entrega de los pedidos (direcciones.ts). Sin la clave, las direcciones

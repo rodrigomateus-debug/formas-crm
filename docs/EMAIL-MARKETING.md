@@ -8,8 +8,8 @@ Se hace en partes, cada una en su PR. La fase 1 del documento son 7:
 
 | Parte | Qué | Estado |
 |---|---|---|
-| 1 | Estado de marketing en el contacto, permiso con evidencia, temas, supresión e historial | Este documento |
-| 2 | Importador con base del permiso obligatoria y validación de mails | Pendiente |
+| 1 | Estado de marketing en el contacto, permiso con evidencia, temas, supresión e historial | Publicado (PR #201) |
+| 2 | Importador con base del permiso obligatoria y validación de mails | Abajo |
 | 3 | Segmentos y listas (sobre los filtros y etiquetas de siempre), con conteo y exclusiones | Pendiente |
 | 4 | Plantillas de marca y editor por bloques, con pie legal | Pendiente |
 | 5 | Campañas: prueba, aprobación por otra persona, programación (solo en modo prueba) | Pendiente |
@@ -42,6 +42,24 @@ posterior). Se carga:
 - desde un CSV (solo Admin): las 14 bajas y los 260 rebotes de HubSpot y lo que conserve DataCrush (IMP-05, IMP-06). Toma
   las columnas email, motivo (baja, rebote, queja y sus nombres en inglés), fecha y detalle; lo que ya estaba queda como
   estaba.
+
+## Parte 2: importar contactos con permiso (`marketing.ts`, `Import.tsx`)
+
+Al importar contactos, Marketing y los administradores ven, antes de importar:
+
+- **Cómo vienen los mails** (IMP-04): mal escritos, errores de tipeo con la corrección sugerida (gmial.com → gmail.com,
+  .con → .com…), dominios que no reciben mails (se pregunta por DNS: MX o A; hasta 150 dominios por archivo), repetidos en
+  el archivo, los que ya están en la supresión, de un sector (info@, ventas@) y descartables. Se puede corregir los tipeos y
+  saltear las filas con el mail mal escrito o sin correo.
+- **El permiso de marketing de todo el archivo** (IMP-02): por defecto «Sin permiso». Para que puedan recibir, se elige la base,
+  los temas y de dónde sale el archivo, y se confirma que son clientes o dieron su permiso y que no es una base comprada ni
+  armada a mano (IMP-07). La confirmación, el archivo, la fila y quién importó quedan como evidencia en cada contacto y en
+  el historial (origen «importacion»).
+- La supresión manda (IMP-03): un dado de baja o rebotado se importa igual pero sigue sin recibir. Quien ya podía recibir queda
+  como estaba (no se le pisa la evidencia).
+
+API: `POST /api/marketing/revisar-emails` (Marketing y Admin), `GET /api/marketing/opciones` y el campo `marketing` de
+`POST /api/import/contact`. El DNS se consulta en `DNS_API_URL` (por defecto `https://cloudflare-dns.com/dns-query`).
 
 ## Quién puede qué
 

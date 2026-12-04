@@ -51,6 +51,9 @@ Cómo se suma una herramienta (`src/worker/mcpPuente.ts`):
   línea en `TOOLS` de `mcp.ts`. Las que no cambian nada llevan `readOnly: true` («Solo mira» puede usarlas).
 - En lo comercial (contactos, empresas, negocios, pedidos, tareas) sigue valiendo `soloLoSuyo`: desde Claude cada uno
   cambia lo suyo.
+- `create_record`, `update_record` y `associate_records` también pasan por las rutas de la pantalla (04/12/2026), así
+  replican lo mismo: el estado del pedido sale a ClickUp, el total y el estado del pedido mueven el monto del negocio,
+  el N° de PDV vincula negocio y pedido, un pedido va en un solo negocio y la empresa del negocio queda en sus pedidos.
 - Prueba: `test/conector.test.mjs` (un perfil sin permiso recibe el mismo «no» que en la pantalla).
 - Plan de lo que falta, módulo por módulo: Producción, Entregas y Cronograma, Recorridos, Analíticas, la conversación
   de las fichas, el lado de las personas en Facturación, Documentos completo y Configuración (solo mirar).

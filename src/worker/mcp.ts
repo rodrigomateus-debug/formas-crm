@@ -1,21 +1,21 @@
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, OBJECT_TYPES } from './env';
 import { Meta } from './meta';
-import { createRecord, getRow, mergeRecords, rowToRecord, searchRecords, sqlFor, updateRecord, type Filter } from './records';
-import { associate, associationsOf, dissociate, primaryCompanyId } from './associations';
+import { getRow, mergeRecords, rowToRecord, searchRecords, sqlFor, type Filter } from './records';
+import { associationsOf, primaryCompanyId } from './associations';
 import { limpiarGrupales } from './calendar';
 import { createActivity, getActivity, listTasks, timeline, updateActivity, ACTIVITY_TYPES } from './activities';
-import { applyBundle, autoAssociateCompany, type Bundle } from './upsert';
+import { applyBundle, type Bundle } from './upsert';
 import { orderProducts } from './productos';
 import { comentar, comentarios, resumenTareas } from './tareas';
-import { canSee, companiesFor, requireCompany, visiblePipelineIds } from './pipelines';
+import { canSee, visiblePipelineIds } from './pipelines';
 import { buscarConsultas, cargarConversacion, CATALOGO, OCASIONES, pendientesDeRespuesta } from './darwin';
 import { cambiarEstadoIdea, listarIdeas } from './ideas';
 import { DOCUMENTOS_TOOLS } from './documentosMcp';
 import { MARKETING_TOOLS } from './marketingMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
-import type { Exec } from './mcpPuente';
+import { llamarApi, type Exec } from './mcpPuente';
 import { emitiendo, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, visibleSql } from './alcance';
 
@@ -132,21 +132,12 @@ const TOOLS: Tool[] = [
       },
       required: ['object_type', 'properties'],
     },
-    run: async (a, ctx, env, base) => {
+    // Por la misma ruta que la pantalla (mcpPuente.ts): un pedido en un solo negocio, la empresa obligatoria del pipeline,
+    // el monto del negocio desde sus pedidos, el N° de PDV que vincula negocio y pedido, a nombre de quién se puede crear…
+    run: async (a, ctx, env, base, exec) => {
       const type = assertType(a.object_type);
-      const assoc: number[] = [...new Set<number>((a.associate_with ?? []).map(Number))];
-      if (type === 'deal') {
-        const companies = await companiesFor(env.DB, assoc);
-        const pipeline = (await new Meta(env.DB).pipelines()).find((p) => p.id === (a.properties?.pipeline ?? 'default') || p.label === a.properties?.pipeline);
-        requireCompany(ctx, pipeline, companies.length);
-        for (const co of companies) if (!assoc.includes(co)) assoc.push(co);
-      }
-      const row = await createRecord(env.DB, ctx, type, a.properties ?? {});
-      for (const id of assoc) await associate(env.DB, ctx, row.id, id);
-      if (row.object_type === 'contact' && !(await env.DB.prepare("SELECT 1 FROM associations WHERE from_id = ? AND to_type = 'company'").bind(row.id).first())) {
-        await autoAssociateCompany(env.DB, ctx, row);
-      }
-      return slim(base, rowToRecord(await getRow(env.DB, row.id)));
+      const rec = await llamarApi(env, ctx, exec, 'POST', `/records/${type}`, { body: { props: a.properties ?? {}, associations: a.associate_with ?? [] } });
+      return slim(base, rowToRecord(await getRow(env.DB, Number(rec.id))));
     },
   },
   {
@@ -157,10 +148,14 @@ const TOOLS: Tool[] = [
       properties: { id: { type: 'integer' }, properties: { type: 'object' } },
       required: ['id', 'properties'],
     },
-    run: async (a, ctx, env, base) => {
+    // Por la misma ruta que la pantalla (mcpPuente.ts), con todo lo que se replica: el estado del pedido sale a ClickUp
+    // («Listo para producción», anulado), el total y el estado del pedido mueven el monto de su negocio, el N° de PDV
+    // vincula el negocio con su pedido, «Monto a mano»…
+    run: async (a, ctx, env, base, exec) => {
       const cur = await getRow(env.DB, Number(a.id));
       await assertVisible(env.DB, new Meta(env.DB), ctx.user, cur);
-      return slim(base, rowToRecord(await updateRecord(env.DB, ctx, cur.object_type, cur.id, a.properties ?? {})));
+      await llamarApi(env, ctx, exec, 'PATCH', `/records/${cur.object_type}/${cur.id}`, { body: { props: a.properties ?? {} } });
+      return slim(base, rowToRecord(await getRow(env.DB, cur.id)));
     },
   },
   {
@@ -185,11 +180,10 @@ const TOOLS: Tool[] = [
       properties: { from_id: { type: 'integer' }, to_id: { type: 'integer' }, label: { type: 'string' }, primary: { type: 'boolean' }, remove: { type: 'boolean', description: 'true para desasociar.' } },
       required: ['from_id', 'to_id'],
     },
-    run: async (a, ctx, env) => {
-      if (a.remove) await dissociate(env.DB, ctx, Number(a.from_id), Number(a.to_id));
-      else await associate(env.DB, ctx, Number(a.from_id), Number(a.to_id), { label: a.label, primary: a.primary });
-      return { ok: true };
-    },
+    // Por la misma ruta que la pantalla (mcpPuente.ts): un pedido va en un solo negocio, el monto del negocio pasa a ser el
+    // de sus pedidos y la empresa y la razón social del negocio quedan en sus pedidos.
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, a.remove ? 'DELETE' : 'POST', '/associations',
+      { body: { from_id: Number(a.from_id), to_id: Number(a.to_id), ...(a.remove ? {} : { label: a.label, primary: a.primary }) } }),
   },
   {
     name: 'log_activity',

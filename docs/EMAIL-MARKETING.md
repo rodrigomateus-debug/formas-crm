@@ -195,6 +195,39 @@ ancho y unos 300 KB, en el navegador; los GIF no se tocan).
 
 Prueba: `test/plantillas-secciones.test.mjs` (revisión antispam).
 
+### Parte 4.4: IA en el editor (`src/worker/plantillasia.ts`, migración 0125)
+
+Usa la API de Claude que el Hub ya tiene (la misma de Darwin, destinos y remitos). Lo que devuelve es siempre un
+**borrador**: se ve, se elige y entra como cualquier cambio del mail (Ctrl+Z lo deshace). Nada se guarda ni se manda solo.
+
+- **Asunto y preheader** (panel «El mail», «✨ Sugerir asunto»): 3 opciones para el mail que se está armando, y «Otras».
+- **Texto de un bloque** (título, texto, botón, destacado: «✨ Escribir o mejorar con IA»): escribir a partir de un pedido,
+  acortar, alargar, más cercano, más formal, más entusiasta (3 versiones), corregir o pasar a voseo (1 versión).
+- **Una sección** (pestaña «✨ IA» de la paleta): a partir de un pedido («una vidriera de 3 productos»), 2 opciones armadas
+  con nuestros bloques; se agrega abajo de la sección elegida o al final.
+- **El mail entero** («✨ Armar el mail entero», o «✨ Nueva con IA» en la lista): desde un brief, 2 propuestas con la vista
+  previa real de cada una; usar una reemplaza el contenido (pide confirmar si ya había) y completa nombre, asunto y
+  preheader.
+
+Cómo se cuida: Claude escribe en voseo, para Formas (B2B), con la lista de palabras de riesgo de la 4.3 prohibida, las
+variables bien escritas y sin inventar precios ni plazos (deja `[fecha]`, `[precio]` para completar). Lo que vuelve pasa por
+`validar`: se **descarta** la opción con errores (una variable sin valor por defecto, un link sin https) y se **avisa** la
+que suena a spam (`riesgo`). No genera imágenes: deja el bloque de imagen vacío con la descripción de la foto, que la
+revisión marca como «falta subir la imagen». Los catálogos que propone son solo los de Documentos; los fondos, los claros
+de la marca. Si Claude no quiere contestar algo, la misma llamada lo reintenta con otro modelo (`fallbacks: "default"`).
+
+Tope: **50 pedidos por persona por día** (hora de Buenos Aires). Cada pedido queda en `mk_ia_usos` con los tokens de
+entrada y salida; un pedido que falla no cuenta. Al llegar al tope contesta 429.
+
+Quién: Admin y Marketing (los que editan plantillas). Solo mira y el resto de los perfiles, no (403), tampoco por la API.
+
+API: `POST /api/marketing/plantillas/ia` con `accion` (`asunto`, `texto`, `seccion`, `plantilla`), `pedido`, y para
+`texto` `modo` (`escribir`, `acortar`, `alargar`, `cercano`, `formal`, `entusiasta`, `corregir`, `voseo`), `tipo` y `texto`;
+opcionales `asunto`, `preheader` y `bloques` del mail que se está armando, de contexto. Devuelve `{ accion, opciones,
+quedan }`. `GET /api/marketing/plantillas/ia/cupo` → `{ tope, usados, quedan }`.
+
+Prueba: `test/plantillas-ia.test.mjs` (Claude simulado).
+
 API: `GET`/`POST /api/marketing/plantillas`, `GET`/`PUT`/`DELETE /api/marketing/plantillas/:id`,
 `POST /api/marketing/plantillas/vista-previa`, `GET`/`PUT /api/marketing/pie`, `POST /api/marketing/imagenes`,
 `GET /api/marketing/catalogos`.

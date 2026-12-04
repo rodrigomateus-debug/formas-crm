@@ -3746,3 +3746,15 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .mkc-checks { list-style: none; margin: 0; padding: 8px 12px; font-size: 12px; display: grid; gap: 2px; }
 .mkc-checks li.ok { color: var(--ui-positive-ink); }
 .mkc-checks li.no { color: var(--ui-warning-ink); }
+
+/* Email marketing, parte 4.4: la IA del editor de mails. */
+.mkc-ia { border: 1px solid var(--ui-line); border-radius: 10px; padding: 8px; display: grid; gap: 6px; background: var(--ui-surface); }
+.mkc-ia-abrir { justify-self: start; }
+.mkc-ia-op { display: flex; gap: 8px; align-items: flex-start; border-top: 1px solid var(--ui-line); padding-top: 6px; font-size: 13px; }
+.mkc-ia-riesgo { display: block; color: var(--ui-warning-ink); margin-top: 2px; }
+.mkc-ia-error { color: var(--ui-negative-ink, #b42318); }
+.mkc-ia-pensando { animation: mkc-ia-latido 1.2s ease-in-out infinite; }
+@keyframes mkc-ia-latido { 50% { opacity: .45; } }
+.mkc-ia-mini { display: flex; gap: 6px; border: 1px solid var(--ui-line); border-radius: 8px; padding: 6px 8px; font-size: 12px; background: #fff; color: #1f2333; }
+.mkc-paleta .tabs { gap: 8px; justify-content: space-between; }
+.mkc-paleta .tabs .tab { font-size: 12px; }

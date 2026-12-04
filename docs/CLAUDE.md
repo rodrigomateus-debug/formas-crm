@@ -29,6 +29,11 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   ([EMAIL-MARKETING.md](EMAIL-MARKETING.md#desde-claude-srcworkermarketingmcpts)). Las herramientas que no le
   corresponden a alguien no le aparecen en Claude.
 - **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
+- **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros), `produccion_editar` (estado, asignados,
+  proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
+  `produccion_agregar_pieza` (kits desglosados) y `produccion_de_empresa` (lo que está en un proveedor o impresor). La
+  editan Producción y admin, solo en las unidades que ya se trabajan en el CRM; Logística la mira; Ventas y Marketing no
+  la tienen.
 - **Cronograma y Entregas** (`cronogramaMcp.ts`): `cronograma_semana`, `cronograma_ruta`, `cronograma_accion` (mover,
   hecho, colgar, enviado, bultos, chofer, hora, expreso, nota del día, sugerencia), `notas_logistica`, `remitos_pedido`,
   `remitos_para_revisar` y `entrega_accion` (revisar remito, asignar renglón, finalizar o reabrir la entrega). Editan
@@ -42,8 +47,6 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   recuadro Facturación), `negocio_datos_para_facturar`, `facturar_pedido` (pedir, responder al agente, pedir cambios,
   urgente, cancelar; **aprobar sigue solo en la pantalla**), `razon_social_pedido` y `direcciones_pedido`. Mismos
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
-- **Producción de una empresa** (`produccionMcp.ts`): lo que está en producción en un proveedor o impresor. Como en la
-  pantalla, no está en Ventas ni Marketing, y Producción ve solo las empresas que son proveedores o están en un pedido.
 
 ## Todo el Hub desde Claude (regla del 04/12/2026)
 

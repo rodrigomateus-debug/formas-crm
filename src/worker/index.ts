@@ -34,6 +34,7 @@ import { dispararSincroPedidos } from './sincrostp';
 import { despertarAgente } from './facturacionDisparo';
 import { servirImagen, servirTapa } from './plantillas';
 import { correrCampanas } from './campanas';
+import { permisoPorDefecto } from './marketing';
 import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPreferencias, preferencias, recibirSes } from './envio';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
@@ -181,7 +182,12 @@ export default {
       await ensureSeeded(env.DB);
       // Campañas de marketing: las programadas y las que se están mandando. Con el envío real (parte 6) manda hasta 4
       // minutos por corrida, a la tasa de la configuración, así que va sola y no le quita tiempo ni consultas al resto.
-      if (event.cron === MARKETING_CRON) { await safe(() => correrCampanas(env)); return; }
+      if (event.cron === MARKETING_CRON) {
+        await safe(() => correrCampanas(env));
+        // El permiso por defecto (marketing.ts): una vez por hora, en la primera corrida de la hora, de a tandas.
+        if (new Date(event.scheduledTime).getUTCMinutes() < 5) await safe(() => permisoPorDefecto(env.DB));
+        return;
+      }
       if (event.cron === GMAIL_CRON) {
         // Primero los avisos por mail (pocos y con hora), después la lectura de Gmail con lo que quede del tope.
         const b = Budget.of(env);

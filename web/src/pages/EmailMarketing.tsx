@@ -8,6 +8,7 @@ import { SegmentosPanel } from './Segmentos';
 import { PlantillasPanel } from './Plantillas';
 import { EnvioPanel } from './Envio';
 import { CampanasPanel } from './Campanas';
+import { PermisoPorDefecto } from './PermisoLote';
 
 // Email marketing (pedido de Rodrigo del 03/12/2026, sobre los requisitos de Eros; src/worker/marketing.ts,
 // docs/EMAIL-MARKETING.md). Parte 1: el estado de marketing en la ficha del contacto y la lista de supresión. Parte 3: los
@@ -233,6 +234,7 @@ function SupresionPanel() {
   const d = res.data;
   return (
     <>
+      <PermisoPorDefecto />
       <p className="muted small" style={{ maxWidth: 760 }}>
         Bajas, rebotes duros y quejas de spam. A estos mails no les llega marketing nunca más, aunque se vuelvan a importar o los cargue un comercial.
         Solo vuelven si la persona se suscribe de nuevo y lo confirma desde su casilla.

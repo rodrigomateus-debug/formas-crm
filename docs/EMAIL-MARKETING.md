@@ -77,6 +77,27 @@ Marketing y Admin, sobre los contactos que ven; «Solo mira» no. Hasta 500 por 
 `POST /api/marketing/segmentos/ids` (los contactos de un segmento, con `motivo: 'sin_permiso'` solo esos). Prueba:
 `test/permiso-lote.test.mjs`.
 
+### Permiso por defecto (decisión de Rodrigo del 04/12/2026)
+
+Rodrigo pidió que los contactos arranquen con permiso y que se les saque cuando haga falta. Se eligió hacerlo con los que
+tienen relación con Formas, para cuidar la ley 25.326 y la cuenta de SES (lo que más rebota y genera quejas es mandarle a
+quien nunca nos dio el mail):
+
+- **Base «cliente»**: contactos de empresas que compraron (con «Última compra» de Finnegans).
+- **Base «conversacion»** («Habló con un comercial»): contactos con una llamada, una reunión, un WhatsApp o un mail que
+  respondieron. Un mail que solo mandamos nosotros no cuenta (es prospección).
+- Con todos los temas. En el historial, origen `automatico` y sin persona.
+- **No toca** a quien ya tiene un estado guardado: a quien le sacaron el permiso, lo pausaron o ya lo tenía, no se le vuelve
+  a dar. Tampoco a la supresión ni a los de Formas. Un mail mal escrito queda «sin permiso».
+- Corre solo, en el cron de marketing, una vez por hora (en la primera corrida de cada hora), hasta 1.000 contactos por
+  vez en tandas de 200. Los contactos nuevos que cumplen entran en la hora siguiente.
+- Se ve arriba de Marketing → Supresión. Lo prende o apaga un administrador (`settings.mk_permiso_auto`, queda en
+  `mk_config_cambios`); apagado, los que ya tienen permiso lo conservan.
+- El pie legal suma el «por qué le llega» de la base nueva: «estuviste en contacto con nuestro equipo comercial».
+
+API: `GET /api/marketing/permiso-por-defecto` (Marketing y Admin), `PUT` con `activo` y `POST …/correr` (Admin). Prueba:
+`test/permiso-defecto.test.mjs`.
+
 ## Parte 3: segmentos y listas (`src/worker/segmentos.ts`, `Segmentos.tsx`, migración 0122)
 
 CRM → Marketing → **Segmentos y listas**. No hay una base aparte: todo sale de los contactos del Hub.
@@ -431,7 +452,7 @@ igual, dan error.
 | Herramientas | Quién las ve |
 |---|---|
 | `marketing_contacto` (estado, permiso, temas, historial), `marketing_baja` | Todos menos Producción y Logística (lo que ve cada uno) |
-| `marketing_opciones` (empezar acá), `marketing_supresion`, `marketing_revisar_emails`, `marketing_importar_contactos`, `marketing_cambiar_contacto`, `marketing_permiso_lote` (dar o sacar el permiso a varios contactos o a los «sin permiso» de un segmento) | Marketing y Admin |
+| `marketing_opciones` (empezar acá), `marketing_supresion`, `marketing_revisar_emails`, `marketing_importar_contactos`, `marketing_cambiar_contacto`, `marketing_permiso_lote` (dar o sacar el permiso a varios contactos o a los «sin permiso» de un segmento), `marketing_permiso_por_defecto` (ver; prender, apagar o correr solo Admin) | Marketing y Admin |
 | `marketing_segmentos`, `marketing_contar_segmento`, `marketing_guardar_segmento`, `marketing_borrar_segmento`, `marketing_lista` | Marketing y Admin |
 | `marketing_plantillas`, `marketing_vista_previa` (con la revisión antispam), `marketing_guardar_plantilla` (secciones, columnas y estilos), `marketing_borrar_plantilla`, `marketing_ia` (asunto, texto, sección o mail entero; por la misma ruta que la pantalla, con su tope diario), `marketing_subir_imagen` (url o base64), `marketing_catalogos`, `marketing_pie`, `marketing_marca`, `marketing_secciones`, `marketing_guardar_seccion`, `marketing_borrar_seccion`, `marketing_inicios` (parte 4.5), `marketing_versiones`, `marketing_restaurar_version` (parte 4.6) | Marketing y Admin |
 | `marketing_campanas`, `marketing_guardar_campana`, `marketing_campana_copiar`, `marketing_borrar_campana`, `marketing_campana_vista_previa`, `marketing_campana_prueba`, `marketing_campana_estado` (revisión, aprobar, devolver, programar, pausar, cancelar…), `marketing_campana_envios` | Marketing y Admin |

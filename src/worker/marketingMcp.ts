@@ -601,6 +601,22 @@ export const MARKETING_TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/marketing/campanas/correr'),
   },
+  // Permiso por defecto (04/12/2026): clientes y quienes hablaron con un comercial arrancan con permiso, solos, una vez por hora.
+  {
+    name: 'marketing_permiso_por_defecto',
+    description: 'El permiso de marketing por defecto: arrancan con permiso, solos, los contactos de empresas que compraron y los que hablaron con un comercial '
+      + '(llamada, reunión, WhatsApp o mail respondido). No toca a quien ya tiene un estado guardado (le sacaron el permiso, está en pausa), la supresión ni a los de Formas. '
+      + 'accion ver (Marketing y Admin): si está prendido y cuántos se sumaron. prender, apagar o correr (ya, hasta 1.000): solo administradores.',
+    ver: deMarketing,
+    readOnly: false,
+    inputSchema: { type: 'object', properties: { accion: { type: 'string', enum: ['ver', 'prender', 'apagar', 'correr'] } } },
+    run: async (a, ctx, env, _base, exec) => {
+      const accion = String(a.accion ?? 'ver');
+      if (accion === 'correr') return llamarApi(env, ctx, exec, 'POST', '/marketing/permiso-por-defecto/correr');
+      if (accion === 'prender' || accion === 'apagar') return llamarApi(env, ctx, exec, 'PUT', '/marketing/permiso-por-defecto', { body: { activo: accion === 'prender' } });
+      return llamarApi(env, ctx, exec, 'GET', '/marketing/permiso-por-defecto');
+    },
+  },
   // Permiso en lote (04/12/2026), por las mismas rutas que la barra de Contactos y el segmento.
   {
     name: 'marketing_permiso_lote',

@@ -336,6 +336,7 @@ export const PIE_DEFAULT: Pie = {
     presupuesto: 'nos pediste un presupuesto',
     evento: 'nos dejaste tus datos en un evento o feria',
     manual: 'nos diste tu permiso para recibir novedades',
+    conversacion: 'estuviste en contacto con nuestro equipo comercial',
   },
   sin_base: 'tenés relación con Formas',
 };

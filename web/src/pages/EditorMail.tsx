@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Link, useNavigate } from 'react-router-dom';
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, type CollisionDetection, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import { http, Icon, Cargando, useMeta, useToast, useDebounced, achicarImagen } from '../lib';
-import { Modal } from '../components';
+import { Modal, RecordPicker } from '../components';
 import { Select } from '../Select';
 
 // Email marketing, parte 4.2 (docs/EMAIL-MARKETING.md): el editor de mails de arrastrar y soltar.
@@ -24,13 +24,32 @@ interface Producto { src: string; alt?: string; nombre: string; detalle?: string
 export interface Bloque {
   tipo: Tipo; texto?: string; src?: string; alt?: string; url?: string; items?: Producto[]; documento_id?: number; titulo?: string; boton?: string;
   alto?: number; links?: Array<{ red: string; url: string }>; codigo?: string; filas?: string[][]; encabezado?: boolean;
-  estilo?: { alinear?: Alinear; color?: string; tam?: number; fondo?: string }; movil?: { alinear?: Alinear; tam?: number }; ver?: Ver;
+  estilo?: { alinear?: Alinear; color?: string; tam?: number; fondo?: string }; movil?: { alinear?: Alinear; tam?: number }; ver?: Ver; si?: Si;
 }
-export interface Seccion { tipo: 'seccion'; columnas: Array<{ bloques: Bloque[] }>; anchos?: number[]; estilo?: { fondo?: string; espacio?: number }; movil?: { invertir?: boolean }; ver?: Ver;
+// Parte 4.6: mostrar solo a algunos contactos según sus datos (plantillas.ts, cumple()).
+export interface Si { campo: 'nombre' | 'empresa' | 'comercial' | 'base'; op: 'tiene' | 'no_tiene' | 'es' | 'no_es'; valor?: string }
+const BASES_SI: Array<[string, string]> = [['cliente', 'es cliente'], ['suscripcion', 'se suscribió'], ['presupuesto', 'pidió presupuesto'], ['evento', 'vino de un evento o feria'], ['manual', 'fue dado de alta a mano']];
+const OPCIONES_SI: Array<[string, string]> = [
+  ['', 'A todos'],
+  ['empresa:tiene', 'Solo si tiene empresa'], ['empresa:no_tiene', 'Solo si no tiene empresa'],
+  ['nombre:tiene', 'Solo si tiene nombre'], ['nombre:no_tiene', 'Solo si no tiene nombre'],
+  ['comercial:tiene', 'Solo si tiene comercial'], ['comercial:no_tiene', 'Solo si no tiene comercial'],
+  ...BASES_SI.flatMap(([k, l]): Array<[string, string]> => [[`base:es:${k}`, `Solo si ${l}`], [`base:no_es:${k}`, `Solo si no ${l}`]]),
+];
+const claveSi = (si?: Si) => !si ? '' : [si.campo, si.op, si.valor].filter(Boolean).join(':');
+export const textoSi = (si?: Si) => OPCIONES_SI.find(([k]) => k === claveSi(si))?.[1] ?? '';
+function MostrarA({ value, onChange, disabled }: { value?: Si; onChange: (v: Si | undefined) => void; disabled?: boolean }) {
+  return <Select className="input sm" disabled={disabled} value={claveSi(value)} aria-label="A quién se le muestra" onChange={(e) => {
+    const [campo, op, valor] = e.target.value.split(':');
+    onChange(campo ? { campo: campo as Si['campo'], op: op as Si['op'], ...(valor ? { valor } : {}) } : undefined);
+  }}>{OPCIONES_SI.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select>;
+}
+export interface Seccion { tipo: 'seccion'; columnas: Array<{ bloques: Bloque[] }>; anchos?: number[]; estilo?: { fondo?: string; espacio?: number }; movil?: { invertir?: boolean }; ver?: Ver; si?: Si;
   guardada?: { id: number; version: number } }
 export interface Plantilla { id?: number; nombre: string; asunto: string; preheader: string; bloques: Array<Bloque | Seccion>; secciones?: Seccion[]; updated_at?: string; quien?: string | null }
 interface Doc { nombre: string; asunto: string; preheader: string; secciones: Seccion[] }
-interface Vista { asunto: string; preheader: string; html: string; texto: string; kb: number; max_kb?: number; errores: string[]; avisos: string[]; riesgo?: string[] }
+interface Vista { asunto: string; preheader: string; html: string; texto: string; kb: number; max_kb?: number; errores: string[]; avisos: string[]; riesgo?: string[];
+  ocultos?: number; condiciones?: Array<{ donde: string; condicion: string }>; datos?: Record<string, string | null> }
 
 const MARCA = { navy: '#000085', verde: '#8cc63f', texto: '#1f2333', suave: '#5b6070', fondo: '#f2f3f7', linea: '#e3e5ec' };
 // Parte 4.5: la marca que carga Admin (src/worker/plantillas.ts). El lienzo la usa para parecerse al mail que sale.
@@ -144,6 +163,7 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
   const [modo, setModo] = useState<'pc' | 'movil'>('pc');
   const [arrastrando, setArrastrando] = useState<string | null>(null);
   const [previa, setPrevia] = useState(false);
+  const [historial, setHistorial] = useState(false);
   const [iaMail, setIaMail] = useState(() => !inicial.id && new URLSearchParams(window.location.search).has('ia'));
   const [guardado, setGuardado] = useState<{ json: string; at: Date | null }>({ json: JSON.stringify(aDoc(inicial)), at: null });
   const [guardando, setGuardando] = useState(false);
@@ -372,6 +392,7 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
           <h1>{id ? d.nombre || 'Plantilla' : 'Nueva plantilla'}</h1></div>
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
           <span className="small muted">{estado}</span>
+          {id && <button className="btn ghost" onClick={() => setHistorial(true)} title="Versiones anteriores de la plantilla">Historial</button>}
           <button className="btn" onClick={() => setPrevia(true)}><Icon name="eye" size={14} />Vista previa</button>
           {id && puede && <button className="btn ghost danger" onClick={async () => {
             if (!confirm(`¿Borrar la plantilla «${d.nombre}»?`)) return;
@@ -415,6 +436,10 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
         <DragOverlay dropAnimation={null}>{arrastrando ? <div className="mkc-fantasma">{arrastrando}</div> : null}</DragOverlay>
       </DndContext>
       {iaMail && puede && <MailConIA hayContenido={d.secciones.length > 0} onUsar={usarPropuesta} onCerrar={() => setIaMail(false)} />}
+      {historial && id && <Modal title="Historial de versiones" wide onClose={() => setHistorial(false)}>
+        <Historial id={id} puede={puede} onUsar={(v) => { cambiar((x) => { x.nombre = v.nombre; x.asunto = v.asunto; x.preheader = v.preheader; x.secciones = v.secciones; }); setSel(null); setHistorial(false);
+          toast('Volviste a esa versión. Se guarda como una versión nueva; Ctrl+Z lo deshace.'); }} />
+      </Modal>}
       {previa && <Modal title="Vista previa: así sale el mail" wide onClose={() => setPrevia(false)}><VistaPrevia bloques={compactar(d.secciones)} asunto={d.asunto} preheader={d.preheader} /></Modal>}
     </div>
     </MarcaCtx.Provider>
@@ -526,7 +551,7 @@ function SeccionVista({ s, i, sel, setSel, modo, puede, arrastrando, acciones, t
   return (
     <div ref={drag.setNodeRef} className={`mkc-seccion${elegida ? ' elegida' : ''}${oculta ? ' oculta' : ''}`} style={{ background: s.estilo?.fondo || undefined, paddingTop: s.estilo?.espacio ?? (s.estilo?.fondo ? 24 : 0), paddingBottom: s.estilo?.espacio ?? (s.estilo?.fondo ? 6 : 0), opacity: drag.isDragging ? 0.35 : undefined }}
       onClick={(e) => { e.stopPropagation(); setSel({ s: i }); }}>
-      {(multi || s.estilo?.fondo || elegida || s.guardada) && <span className="mkc-etiqueta">{s.guardada ? 'Sección del equipo' : 'Sección'}{multi ? ` · ${s.columnas.length} columnas` : ''}{oculta ? ` · solo ${s.ver === 'pc' ? 'computadora' : 'celular'}` : ''}</span>}
+      {(multi || s.estilo?.fondo || elegida || s.guardada || s.si) && <span className="mkc-etiqueta">{s.guardada ? 'Sección del equipo' : 'Sección'}{multi ? ` · ${s.columnas.length} columnas` : ''}{oculta ? ` · solo ${s.ver === 'pc' ? 'computadora' : 'celular'}` : ''}{s.si ? ` · ${textoSi(s.si).toLowerCase()}` : ''}</span>}
       {puede && <div className="mkc-herr seccion">
         <button type="button" className="mkc-asa" {...drag.listeners} {...drag.attributes} title="Arrastrar la sección" aria-label="Arrastrar la sección" onClick={(e) => e.stopPropagation()}>⠿</button>
         <button type="button" disabled={i === 0} onClick={(e) => { e.stopPropagation(); acciones.moverSeccion(i, -1); }} aria-label="Subir">↑</button>
@@ -593,7 +618,7 @@ function BloqueVista({ b, pos, sel, setSel, modo, puede, acciones, ancho }: { b:
     <div ref={drag.setNodeRef} {...drag.listeners} {...drag.attributes} role="button" tabIndex={0}
       className={`mkc-bloque${elegido ? ' elegido' : ''}${oculto ? ' oculto' : ''}`} style={{ textAlign: al, opacity: drag.isDragging ? 0.35 : undefined }}
       onClick={(ev) => { ev.stopPropagation(); setSel(pos); }}>
-      {oculto && <span className="mkc-etiqueta">Solo {b.ver === 'pc' ? 'computadora' : 'celular'}</span>}
+      {(oculto || b.si) && <span className="mkc-etiqueta">{[oculto ? `Solo ${b.ver === 'pc' ? 'computadora' : 'celular'}` : '', b.si ? textoSi(b.si) : ''].filter(Boolean).join(' · ')}</span>}
       {elegido && puede && <div className="mkc-herr">
         <button type="button" onClick={(ev) => { ev.stopPropagation(); acciones.duplicar(pos); }} title="Duplicar" aria-label="Duplicar">⧉</button>
         <button type="button" onClick={(ev) => { ev.stopPropagation(); acciones.quitar(pos); }} title="Quitar" aria-label="Quitar"><Icon name="x" size={12} /></button>
@@ -801,6 +826,8 @@ function PanelSeccion({ s, puede, onChange, onCerrar, equipo, onGuardar, onSubir
           Invertir el orden al apilar (la columna de la derecha queda arriba)</label>}
         <MostrarEn disabled={!puede} value={s.ver} onChange={(v) => onChange((x) => { if (v === 'todos') delete x.ver; else x.ver = v; })} />
       </div>
+      <div className="field">A quién<MostrarA disabled={!puede} value={s.si} onChange={(v) => onChange((x) => { if (v) x.si = v; else delete x.si; })} />
+        {s.si && <span className="small muted">Mirá cómo le llega a cada uno en Vista previa → Un contacto real.</span>}</div>
       <DelEquipo s={s} puede={puede} equipo={equipo} onGuardar={onGuardar} onSubir={onSubir} onTraer={onTraer} onDesvincular={() => onChange((x) => { delete x.guardada; })} />
     </div>
   );
@@ -881,6 +908,7 @@ function EstiloBloque({ b, modo, puede, onChange }: { b: Bloque; modo: 'pc' | 'm
       {conFondo && <div className="field">{b.tipo === 'boton' ? 'Color del botón' : 'Fondo'}<Colores disabled={!puede} value={e.fondo} onChange={(v) => est((x) => { if (v) x.fondo = v; else delete x.fondo; })} /></div>}
       {b.tipo === 'espaciador' && <label className="field">Alto: {b.alto ?? 24} px<input type="range" min={8} max={96} step={4} disabled={!puede} value={b.alto ?? 24} onChange={(ev) => onChange((x) => { x.alto = Number(ev.target.value); }, 'alto')} /></label>}
       <div className="field">Mostrar<MostrarEn disabled={!puede} value={b.ver} onChange={(v) => onChange((x) => { if (v === 'todos') delete x.ver; else x.ver = v; })} /></div>
+      <div className="field">A quién<MostrarA disabled={!puede} value={b.si} onChange={(v) => onChange((x) => { if (v) x.si = v; else delete x.si; })} /></div>
       {(t || conAlinear) && <div className="field mkc-celu">
         <label className="row small" style={{ gap: 6, alignItems: 'center' }}>
           <input type="checkbox" disabled={!puede} checked={!propioMovil} onChange={(ev) => onChange((x) => { if (ev.target.checked) delete x.movil; else x.movil = { tam: t ? Math.max(t[0], Math.round((x.estilo?.tam ?? t[2]) * 0.85)) : undefined, alinear: x.estilo?.alinear ?? 'left' }; })} />
@@ -1053,12 +1081,16 @@ function Revision({ vista, onIr }: { vista: Vista | null; onIr: (msg: string) =>
 
 // ---------- Vista previa real (la del servidor) ----------
 
-function VistaPrevia({ bloques, asunto, preheader }: { bloques: Array<Bloque | Seccion>; asunto: string; preheader: string }) {
+const BASE_TXT: Record<string, string> = { cliente: 'cliente', suscripcion: 'se suscribió', presupuesto: 'pidió presupuesto', evento: 'evento o feria', manual: 'alta manual' };
+export function VistaPrevia({ bloques, asunto, preheader }: { bloques: Array<Bloque | Seccion>; asunto: string; preheader: string }) {
   const [celu, setCelu] = useState(false);
   const [oscuro, setOscuro] = useState(false);
   const [ver, setVer] = useState('ejemplo');
   const [plano, setPlano] = useState(false);
-  const pedido = useMemo(() => JSON.stringify({ asunto, preheader, bloques, oscuro, ver }), [asunto, preheader, bloques, oscuro, ver]);
+  // Parte 4.6: ver el mail como le llega a un contacto real (sus datos y lo que se le muestra según las condiciones).
+  const [contacto, setContacto] = useState<{ id: number; name: string } | null>(null);
+  const pedido = useMemo(() => JSON.stringify({ asunto, preheader, bloques, oscuro, ver: ver === 'contacto' ? undefined : ver, contact_id: ver === 'contacto' ? contacto?.id : undefined }),
+    [asunto, preheader, bloques, oscuro, ver, contacto]);
   const [v, setV] = useState<{ data?: Vista; error?: string }>({});
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
@@ -1081,8 +1113,23 @@ function VistaPrevia({ bloques, asunto, preheader }: { bloques: Array<Bloque | S
         <Select className="input sm" value={ver} onChange={(e) => setVer(e.target.value)} aria-label="Datos de la vista previa">
           <option value="ejemplo">Con datos de ejemplo</option>
           <option value="vacio">Sin datos (valores por defecto)</option>
+          <option value="contacto">Como le llega a un contacto real</option>
         </Select>
       </div>
+      {ver === 'contacto' && (contacto
+        ? <div className="mkc-como row wrap small" style={{ gap: 6 }}>
+            <span>Como le llega a <b>{contacto.name}</b></span>
+            {d?.datos && <span className="muted">· {[d.datos.nombre ? `nombre ${d.datos.nombre}` : 'sin nombre', d.datos.empresa ? `empresa ${d.datos.empresa}` : 'sin empresa',
+              d.datos.comercial ? `comercial ${d.datos.comercial}` : 'sin comercial', d.datos.base ? `base: ${BASE_TXT[d.datos.base] ?? d.datos.base}` : 'sin base del permiso'].join(' · ')}</span>}
+            <span className="grow" />
+            <button type="button" className="btn sm ghost" onClick={() => setContacto(null)}>Elegir otro</button>
+          </div>
+        : <div style={{ maxWidth: 420 }}><RecordPicker type="contact" placeholder="Buscar el contacto…" onPick={(r) => setContacto({ id: r.id, name: r.name })} /></div>)}
+      {d && !!d.condiciones?.length && <div className="small muted">
+        {ver === 'ejemplo' ? `Con datos de ejemplo se ve todo, también lo que tiene condición (${d.condiciones.length}). Elegí un contacto real para ver qué le llega a cada uno.`
+          : d.ocultos ? `A ${ver === 'contacto' ? 'este contacto' : 'un contacto sin datos'} no le salen ${d.ocultos === 1 ? '1 bloque o sección' : `${d.ocultos} bloques o secciones`} por su condición.`
+          : `${ver === 'contacto' ? 'Este contacto' : 'Un contacto sin datos'} ve todo lo que tiene condición.`}
+      </div>}
       {v.error && <div className="panel panel-body muted">{v.error}</div>}
       {d && <>
         <div className="panel panel-body small" style={{ padding: '8px 12px' }}>
@@ -1095,7 +1142,43 @@ function VistaPrevia({ bloques, asunto, preheader }: { bloques: Array<Bloque | S
               <iframe ref={frame} title="Vista previa del mail" srcDoc={d.html} onLoad={alto} sandbox="allow-same-origin" style={{ colorScheme: oscuro ? 'dark' : 'light', width: '100%', border: 0, minHeight: 400, display: 'block', borderRadius: 8 }} />
             </div>}
       </>}
-      {!d && !v.error && <Cargando />}
+      {!d && !v.error && (ver !== 'contacto' || contacto) && <Cargando />}
+    </div>
+  );
+}
+
+// ---------- Historial de versiones (parte 4.6) ----------
+
+interface VersionFila { id: number; numero: number; actual: boolean; nombre: string; asunto: string; quien: string | null; nota: string | null; created_at: string; cambios: string }
+function Historial({ id, puede, onUsar }: { id: number; puede: boolean; onUsar: (v: { nombre: string; asunto: string; preheader: string; secciones: Seccion[] }) => void }) {
+  const [lista, setLista] = useState<VersionFila[] | null>(null);
+  const [error, setError] = useState('');
+  const [elegida, setElegida] = useState<number | null>(null);
+  const [v, setV] = useState<{ nombre: string; asunto: string; preheader: string; bloques: Array<Bloque | Seccion>; secciones: Seccion[] } | null>(null);
+  useEffect(() => { http<{ versiones: VersionFila[] }>('GET', `/marketing/plantillas/${id}/versiones`).then((r) => { setLista(r.versiones); setElegida(r.versiones[1]?.id ?? r.versiones[0]?.id ?? null); }, (e) => setError((e as Error).message)); }, [id]);
+  useEffect(() => { setV(null); if (elegida) http<typeof v>('GET', `/marketing/plantillas/${id}/versiones/${elegida}`).then(setV, (e) => setError((e as Error).message)); }, [id, elegida]);
+  if (error) return <div className="muted">{error}</div>;
+  if (!lista) return <Cargando />;
+  const fecha = (t: string) => new Date(t).toLocaleString('es-AR', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const fila = lista.find((x) => x.id === elegida);
+  return (
+    <div className="mkc-historial">
+      <div className="mkc-versiones">
+        {lista.map((x) => (
+          <button key={x.id} type="button" className={`mkc-version${x.id === elegida ? ' on' : ''}`} onClick={() => setElegida(x.id)}>
+            <span className="row" style={{ gap: 6 }}><b>{fecha(x.created_at)}</b>{x.actual && <span className="chip on sm">Actual</span>}</span>
+            <span className="small">{x.quien ?? 'Alguien'} · {x.nota ?? x.cambios}</span>
+          </button>))}
+        {lista.length === 1 && <p className="small muted">Todavía hay una sola versión. Cada vez que se guarda queda una nueva.</p>}
+      </div>
+      <div className="stack" style={{ gap: 8, minWidth: 0 }}>
+        {fila && <div className="row wrap" style={{ gap: 8 }}>
+          <span className="small muted">Versión {fila.numero} · {fila.asunto}</span>
+          <span className="grow" />
+          {puede && !fila.actual && v && <button type="button" className="btn primary sm" onClick={() => onUsar(v)}>Volver a esta versión</button>}
+        </div>}
+        {v ? <VistaPrevia bloques={v.bloques} asunto={v.asunto} preheader={v.preheader} /> : <Cargando />}
+      </div>
     </div>
   );
 }

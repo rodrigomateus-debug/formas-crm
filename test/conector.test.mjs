@@ -271,6 +271,29 @@ test('conector: producción, con los perfiles de la pantalla', async () => {
   await igual(await deSole('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, sole);
 });
 
+// PR 5 del plan: los tableros por el conector (Inicio, Dirección, Inicio de Producción, Rendimiento), con los mismos números y permisos.
+test('conector: tableros, los mismos números y permisos que la pantalla', async () => {
+  const yo = (await call('GET', '/me')).data;
+  const vera = await usuario('vera-tab', { profile: 'comercial' });
+  const admin = herramienta(mcpDe(await tokenDe({ id: yo.id, name: 'admin' })));
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  // Inicio de la vendedora: lo mismo que su pantalla, aunque pida los de todos.
+  const v = await deVera('tablero', { cual: 'inicio', owner: 'all' });
+  assert.equal(v.isError, undefined, v.content?.[0]?.text);
+  assert.deepEqual(v.structuredContent, (await call('GET', '/dashboard?owner=all', undefined, { 'x-dev-user': vera.email })).data);
+  const vv = await deVera('tablero', { cual: 'vendedora' });
+  assert.equal(vv.isError, undefined, vv.content?.[0]?.text);
+  // Dirección y Rendimiento: el mismo «no» que en la pantalla.
+  for (const [cual, ruta] of [['direccion', '/dashboard/direccion'], ['rendimiento', '/rendimiento']]) {
+    const r = await deVera('tablero', { cual });
+    const p = await call('GET', ruta, undefined, { 'x-dev-user': vera.email });
+    assert.equal(p.status, 403, ruta);
+    assert.equal(r.content[0].text, `Error: ${p.data.error}`);
+  }
+  assert.equal((await admin('tablero', { cual: 'produccion', desde: '2026-11-01', hasta: '2026-11-30' })).isError, undefined);
+  assert.equal((await admin('tablero', { cual: 'rendimiento' })).isError, undefined);
+});
+
 // Recorridos y choferes por el conector: encargos (pedir, cambiar, estados), la libreta y las camionetas, con los permisos de la pantalla.
 test('conector: recorridos y choferes, con los permisos de la pantalla', async () => {
   const lu = await usuario('lu-reco', { profile: 'logistica' });

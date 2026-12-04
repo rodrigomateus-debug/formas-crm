@@ -20,7 +20,7 @@ interface Conteo {
   otros_segmentos: Array<{ id: number; nombre: string }>;
   muestra: Array<{ id: number; name: string; email: string | null; empresa: string | null }>;
 }
-const MOTIVOS: Array<[Motivo, string, string]> = [
+export const MOTIVOS: Array<[Motivo, string, string]> = [
   ['sin_email', 'Sin email', 'siempre'],
   ['suprimido', 'En la supresión', 'siempre'],
   ['pausa', 'En pausa', 'siempre'],

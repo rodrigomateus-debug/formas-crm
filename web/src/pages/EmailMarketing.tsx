@@ -6,10 +6,11 @@ import { Select } from '../Select';
 import { parseCsv } from './Import';
 import { SegmentosPanel } from './Segmentos';
 import { PlantillasPanel } from './Plantillas';
+import { CampanasPanel } from './Campanas';
 
 // Email marketing (pedido de Rodrigo del 03/12/2026, sobre los requisitos de Eros; src/worker/marketing.ts,
 // docs/EMAIL-MARKETING.md). Parte 1: el estado de marketing en la ficha del contacto y la lista de supresión. Parte 3: los
-// segmentos y listas (Segmentos.tsx). Las plantillas y campañas llegan como pestañas de esta misma pantalla.
+// segmentos y listas (Segmentos.tsx). Parte 4: plantillas (Plantillas.tsx). Parte 5: campañas (Campanas.tsx).
 
 type Estado = 'puede_recibir' | 'sin_permiso' | 'pausa' | 'baja' | 'rebotado' | 'queja';
 export const ESTADO_MK: Record<Estado, { texto: string; clase: string }> = {
@@ -199,7 +200,7 @@ interface Supresion { filas: Array<{ email: string; motivo: string; fuente: stri
 export default function EmailMarketingPage() {
   const [sp, setSp] = useSearchParams();
   const t = sp.get('t');
-  const pestana = t === 'supresion' || t === 'plantillas' ? t : 'segmentos';
+  const pestana = t === 'supresion' || t === 'plantillas' || t === 'campanas' ? t : 'segmentos';
   const tab = (k: string, texto: string) => (
     <button type="button" role="tab" aria-selected={pestana === k} className={`tab${pestana === k ? ' on' : ''}`} onClick={() => setSp(k === 'segmentos' ? {} : { t: k }, { replace: true })}>{texto}</button>
   );
@@ -207,14 +208,15 @@ export default function EmailMarketingPage() {
     <div className="content">
       <div className="page-head"><h1>Marketing</h1></div>
       <p className="muted" style={{ marginTop: -8, marginBottom: 16, maxWidth: 760 }}>
-        A quién le pueden llegar mails de marketing, a quién no y con qué contenido. Las campañas se suman acá en la próxima parte.
+        A quién le pueden llegar mails de marketing, a quién no, con qué contenido y cuándo.
       </p>
       <div className="tabs" role="tablist">
         {tab('segmentos', 'Segmentos y listas')}
+        {tab('campanas', 'Campañas')}
         {tab('plantillas', 'Plantillas')}
         {tab('supresion', 'Supresión')}
       </div>
-      {pestana === 'segmentos' ? <SegmentosPanel /> : pestana === 'plantillas' ? <PlantillasPanel /> : <SupresionPanel />}
+      {pestana === 'segmentos' ? <SegmentosPanel /> : pestana === 'campanas' ? <CampanasPanel /> : pestana === 'plantillas' ? <PlantillasPanel /> : <SupresionPanel />}
     </div>
   );
 }

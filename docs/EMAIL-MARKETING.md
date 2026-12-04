@@ -11,8 +11,8 @@ Se hace en partes, cada una en su PR. La fase 1 del documento son 7:
 | 1 | Estado de marketing en el contacto, permiso con evidencia, temas, supresión e historial | Publicado (PR #201) |
 | 2 | Importador con base del permiso obligatoria y validación de mails | Publicado (PR #204) |
 | 3 | Segmentos y listas (sobre los filtros y etiquetas de siempre), con conteo y exclusiones | Publicado (PR #206) |
-| 4 | Plantillas de marca y editor por bloques, con pie legal | Abajo |
-| 5 | Campañas: prueba, aprobación por otra persona, programación (solo en modo prueba) | Pendiente |
+| 4 | Plantillas de marca y editor por bloques, con pie legal | Publicado (PR #210) |
+| 5 | Campañas: prueba, aprobación por otra persona, programación (solo en modo prueba) | Abajo |
 | 6 | Envío real por un proveedor (Amazon SES propuesto), bajas en un clic, frenos y calentamiento | Pendiente |
 | 7 | Métricas por campaña y tablero de salud en Analíticas | Pendiente |
 
@@ -77,7 +77,7 @@ CRM → Marketing → **Segmentos y listas**. No hay una base aparte: todo sale 
 - **Exclusiones a elección** de cada segmento (SEG-04): internos de Formas (mails de formas.ar, formaspublicitarias.com,
   soutex.com.ar o tipo de relación «Equipo»), los que tienen un negocio abierto (ellos o su empresa) y los que están en
   otro segmento o lista (la competencia, por ejemplo, se carga en una lista y se excluye). «Recibió un mail en los últimos
-  N días» llega con las campañas (parte 5).
+  N días» llega con el envío real (parte 6); mientras tanto lo cubre el tope de la semana de las campañas.
 - **Conteo en vivo** (SEG-05): mientras se arma, cuántos entran, de cuántos, y cuántos quedan afuera por cada motivo; se
   puede ver quiénes son en cada caso. Si dos contactos tienen el mismo mail, cuenta uno (le llega uno solo).
 - **Activos** (SEG-06) viene armado y no se borra: contactos de empresas que compraron en el último año y los que
@@ -123,12 +123,47 @@ API: `GET`/`POST /api/marketing/plantillas`, `GET`/`PUT`/`DELETE /api/marketing/
 `POST /api/marketing/plantillas/vista-previa`, `GET`/`PUT /api/marketing/pie`, `POST /api/marketing/imagenes`,
 `GET /api/marketing/catalogos`.
 
+## Parte 5: campañas en modo prueba (`src/worker/campanas.ts`, `Campanas.tsx`, migración 0124)
+
+En **CRM → Marketing → Campañas**. Una campaña es un mail copiado de una plantilla (cambiar la plantilla no cambia lo
+aprobado; «Traer de nuevo la plantilla» vuelve a copiarla), a un segmento o lista, de un tema, con su remitente.
+
+- **Estados** (CAM-01): borrador, en revisión, aprobada, programada, mandándose, enviada, pausada y cancelada.
+- **Aprobación por otra persona** (CAM-03): la aprueba un administrador o alguien de Marketing que no sea quien la creó,
+  quien la cambió por última vez ni quien pidió la revisión (Solo mira no aprueba). Se puede devolver con comentarios.
+  Cualquier cambio después de aprobada (salvo el nombre) la vuelve a revisión y la desprograma.
+- **Controles** antes de pedir revisión, aprobar y programar: el mail sin errores (los de la plantilla, EDI-08), asunto,
+  segmento, tema, domicilio legal en el pie y que le llegue a alguien.
+- **Programación en hora de Argentina** (CAM-04): se pasa a UTC con la zona horaria, así que si vuelve el horario de
+  verano se ajusta solo. También «Mandar ahora». Se puede desprogramar, pausar, reanudar y cancelar: lo que no salió, no
+  sale (CAM-07).
+- **El envío** (cron cada 10 minutos): al llegar la hora se arma la lista con la misma consulta del conteo y se guarda un
+  renglón por casilla (`mk_envios`, único por campaña: nunca dos veces lo mismo a la misma casilla aunque esté en dos
+  listas o se corte y se reintente, CAM-05). Después, de a lotes, justo antes de cada mail se vuelve a mirar la
+  supresión, el permiso, el tema y el **tope de la semana** (CAM-06: 2 mails de marketing por contacto en 7 días; lo cambia
+  Admin). El que no pasa queda «salteado» con su motivo.
+- **Modo prueba**: hasta la parte 6 no sale ningún mail; cada renglón queda «simulado». La campaña muestra a quién le
+  habría llegado, a quién se salteó y por qué. En modo prueba el tope cuenta las otras simulaciones; el envío real va a
+  contar solo lo enviado.
+- **Pruebas** (CAM-02): el mail tal cual, con «[Prueba]» en el asunto y los datos de un contacto real si se elige, solo a
+  casillas de Formas (hasta 10), desde la casilla de quien la pide (Gmail del Hub).
+- **Remitente** (CAM-08): «Formas» o «Nombre de Formas». La dirección y la casilla de respuestas llegan con la parte 6.
+- **UTM** (CAM-09): todos los links salen con `utm_source=formas_hub`, `utm_medium=email`, `utm_campaign` (nombre de la
+  campaña y su número) y `utm_content` (link-1, link-2…). Los que ya traen UTM quedan como están.
+- **Duplicar y guardar como plantilla** (CAM-11). Todo lo que pasa queda en el historial de la campaña
+  (`mk_campana_eventos`, PER-02).
+
+API: `GET`/`POST /api/marketing/campanas`, `GET`/`PUT`/`DELETE /api/marketing/campanas/:id`, y `POST` a
+`/:id/vista-previa`, `/prueba`, `/revision`, `/aprobar`, `/devolver`, `/programar`, `/desprogramar`, `/pausar`,
+`/reanudar`, `/cancelar`, `/duplicar`, `/como-plantilla`; `GET /:id/envios`; `GET`/`PUT /api/marketing/campanas/tope`;
+`POST /api/marketing/campanas/correr` (Admin: corre ya lo que hace el cron).
+
 ## Quién puede qué
 
 | Perfil | Ficha → Marketing | CRM → Marketing (menú) |
 |---|---|---|
-| Admin | Ve y cambia; da de baja | Arma segmentos, listas y plantillas; cambia el pie legal; ve la supresión y la carga desde un CSV |
-| Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Arma segmentos, listas y plantillas; ve el pie legal y la supresión, no los cambia |
+| Admin | Ve y cambia; da de baja | Arma segmentos, listas, plantillas y campañas; aprueba campañas de otros; cambia el pie legal y el tope semanal; ve la supresión y la carga desde un CSV |
+| Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Arma segmentos, listas, plantillas y campañas; manda pruebas; aprueba campañas que no armó ni cambió; ve el pie legal y la supresión, no los cambia |
 | Comercial y Back office | Ve el estado de lo que ve (para no mandar masivos desde Gmail a quien se dio de baja); puede dar de baja, nunca dar de alta | No |
 | Producción y Logística | No | No |
 | Solo mira | Ve, no cambia | Según su perfil |

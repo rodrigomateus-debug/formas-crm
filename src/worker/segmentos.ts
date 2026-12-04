@@ -211,7 +211,9 @@ const NEGOCIO_ABIERTO = `EXISTS (SELECT 1 FROM associations an JOIN records d ON
   WHERE an.to_type = 'deal' AND (an.from_id = r.id OR an.from_id IN (SELECT ac.to_id FROM associations ac WHERE ac.from_id = r.id AND ac.to_type = 'company')))`;
 
 export interface PedidoConteo { segmento_id?: number; tipo?: string; regla?: unknown; exclusiones?: unknown; tema?: string; ver?: string; limite?: number }
-export async function contarSegmento(db: D1Database, ctx: Ctx, body: PedidoConteo) {
+// La consulta de quiénes entran y por qué no los otros (una fila por contacto: id, name, em, motivo). La usan el conteo y
+// las campañas, al arrancar el envío, para que lo que se ve al contar sea lo que se manda.
+export async function consultaSegmento(db: D1Database, ctx: Ctx, body: PedidoConteo) {
   asegurarVer(ctx.user);
   const meta = new Meta(db);
   const guardado = body.segmento_id ? await fila(db, Number(body.segmento_id)) : null;
@@ -248,14 +250,19 @@ export async function contarSegmento(db: D1Database, ctx: Ctx, body: PedidoConte
   const base = `SELECT r.id, r.name, LOWER(TRIM(r.email)) AS em, CASE ${cuando.join(' ')} ELSE 'entra' END AS motivo
     FROM records r LEFT JOIN mk_supresion s ON s.email = LOWER(TRIM(r.email)) LEFT JOIN mk_estado e ON e.contact_id = r.id
     WHERE ${whereSql}`;
+  return { base, binds: [...caseBinds, ...binds], otros };
+}
+
+export async function contarSegmento(db: D1Database, ctx: Ctx, body: PedidoConteo) {
+  const { base, binds: todos, otros } = await consultaSegmento(db, ctx, body);
   const ver = body.ver && [...MOTIVOS_EXCLUSION, 'entra'].includes(body.ver) ? body.ver : 'entra';
   const limite = Math.min(Math.max(Number(body.limite) || 50, 1), 200);
   const [conteo, muestra] = await db.batch([
-    db.prepare(`SELECT motivo, COUNT(*) AS n, COUNT(DISTINCT em) AS distintos FROM (${base}) GROUP BY motivo`).bind(...caseBinds, ...binds),
+    db.prepare(`SELECT motivo, COUNT(*) AS n, COUNT(DISTINCT em) AS distintos FROM (${base}) GROUP BY motivo`).bind(...todos),
     db.prepare(`SELECT b.id, b.name, b.em AS email,
         (SELECT y.name FROM associations a JOIN records y ON y.id = a.to_id AND y.archived = 0 WHERE a.from_id = b.id AND a.to_type = 'company'
           ORDER BY a.is_primary DESC, a.created_at LIMIT 1) AS empresa
-      FROM (${base}) b WHERE b.motivo = ? ORDER BY b.name COLLATE NOCASE LIMIT ${limite}`).bind(...caseBinds, ...binds, ver),
+      FROM (${base}) b WHERE b.motivo = ? ORDER BY b.name COLLATE NOCASE LIMIT ${limite}`).bind(...todos, ver),
   ]);
   const excluidos = Object.fromEntries(MOTIVOS_EXCLUSION.map((m) => [m, 0])) as Record<MotivoExclusion, number>;
   let total = 0; let entran = 0; let repetidos = 0;

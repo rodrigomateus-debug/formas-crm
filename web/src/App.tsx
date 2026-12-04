@@ -17,6 +17,7 @@ import ProductosPage from './pages/Productos';
 import DocumentosPage from './pages/Documentos';
 import EmailMarketingPage, { veEmailMarketing } from './pages/EmailMarketing';
 import { EditorPlantillaPage } from './pages/Plantillas';
+import { CampanaPage } from './pages/Campanas';
 import ChoferesPage from './pages/Choferes';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
 import { TEMAS, useTema } from './theme';
@@ -137,6 +138,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {!produccion && <Route path="/documentos" element={<DocumentosPage />} />}
           {veEmailMarketing(meta.me) && <Route path="/marketing" element={<EmailMarketingPage />} />}
           {veEmailMarketing(meta.me) && <Route path="/marketing/plantillas/:id" element={<EditorPlantillaPage />} />}
+          {veEmailMarketing(meta.me) && <Route path="/marketing/campanas/:id" element={<CampanaPage />} />}
           {/* Las consultas por WhatsApp pasaron a Analíticas; el link viejo sigue andando. */}
           <Route path="/consultas" element={<Navigate to="/analiticas?t=consultas" replace />} />
           {(logistica || meta.me.role === 'admin') && <Route path="/choferes" element={<ChoferesPage />} />}

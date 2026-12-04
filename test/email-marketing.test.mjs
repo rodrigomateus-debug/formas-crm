@@ -375,3 +375,162 @@ test('email marketing: plantillas, vista previa, pie legal e imágenes', async (
   assert.equal((await call('DELETE', `/marketing/plantillas/${g.data.id}`, undefined, E)).status, 200);
   assert.equal((await call('GET', `/marketing/plantillas/${g.data.id}`, undefined, E)).status, 404);
 });
+
+test('email marketing: campañas con aprobación de otra persona, programación y envío simulado', async (t) => {
+  const http = await import('node:http');
+  const eva = await usuario('eva-cam', { perfiles: ['marketing'] });
+  const mia = await usuario('mia-cam', { perfiles: ['marketing'] });
+  const vio = await usuario('vio-cam', { perfiles: ['marketing'], role: 'viewer' });
+  const olga = await usuario('olga-cam', { profile: 'comercial' });
+  const E = { 'x-dev-user': eva.email };
+  const M = { 'x-dev-user': mia.email };
+  const V = { 'x-dev-user': vio.email };
+  const O = { 'x-dev-user': olga.email };
+  const marca = `Cam${RUN}`;
+  assert.equal((await call('PUT', '/marketing/pie', { domicilio: 'Matienzo 1308, Florida' })).status, 200);
+  const permiso = async (c, temas) => assert.equal((await call('PATCH', `/records/contact/${c.id}/marketing`, { estado: 'puede_recibir', base: 'cliente', temas, motivo: 'cliente' }, E)).status, 200);
+  const a = await crear({ firstname: 'Ana', lastname: marca, email: `ana.${RUN}@empresa-cam.com` });
+  const b = await crear({ firstname: 'Beto', lastname: marca, email: `beto.${RUN}@empresa-cam.com` });
+  const c = await crear({ firstname: 'Ceci', lastname: marca, email: `ceci.${RUN}@empresa-cam.com` });
+  const d = await crear({ firstname: 'Dani', lastname: marca, email: `dani.${RUN}@empresa-cam.com` });
+  await crear({ firstname: 'Ema', lastname: marca, email: `ema.${RUN}@empresa-cam.com` });   // sin permiso
+  await permiso(a, ['catalogos']); await permiso(b, ['catalogos']); await permiso(c, ['eventos']); await permiso(d, ['catalogos']);
+  const seg = (await call('POST', '/marketing/segmentos', { nombre: `Camp ${RUN}`, tipo: 'dinamico', regla: { groups: [[{ prop: 'lastname', op: 'contains', value: marca }]] } }, E)).data;
+  const pl = (await call('POST', '/marketing/plantillas', { nombre: `Pl cam ${RUN}`, asunto: 'Novedades de fin de año', preheader: 'Lo nuevo',
+    bloques: [{ tipo: 'titulo', texto: 'Hola {{nombre|a todos}}' }, { tipo: 'boton', texto: 'Ver más', url: 'https://formas.shop/novedades' }] }, E)).data;
+  assert.ok(pl.id && seg.id);
+
+  // Perfiles: Marketing y Admin; la comercial no; Solo mira ve pero no arma.
+  assert.equal((await call('GET', '/marketing/campanas', undefined, O)).status, 403);
+  assert.equal((await call('GET', '/marketing/campanas', undefined, V)).status, 200);
+  assert.equal((await call('POST', '/marketing/campanas', { nombre: 'x', plantilla_id: pl.id }, V)).status, 403);
+  assert.equal((await call('POST', '/marketing/campanas', { nombre: 'x', plantilla_id: 999999 }, E)).status, 400);
+
+  const nueva = await call('POST', '/marketing/campanas', { nombre: `Fin de año ${RUN}`, plantilla_id: pl.id, segmento_id: seg.id }, E);
+  assert.equal(nueva.status, 200, JSON.stringify(nueva.data));
+  let k = nueva.data;
+  assert.equal(k.estado, 'borrador');
+  assert.equal(k.asunto, 'Novedades de fin de año', 'copia el contenido de la plantilla');
+  assert.equal(k.remitente, 'Formas');
+  assert.match(k.utm_campaign, new RegExp(`^fin-de-ano-${RUN.toLowerCase()}-${k.id}$`));
+  const id = k.id;
+  const P = (accion, body = {}, h = E) => call('POST', `/marketing/campanas/${id}/${accion}`, body, h);
+
+  // Sin tema no se pide revisión.
+  let r = await P('revision');
+  assert.equal(r.status, 400);
+  assert.match(r.data.error, /tema/);
+  k = (await call('PUT', `/marketing/campanas/${id}`, { tema: 'catalogos', remitente_user_id: eva.id }, E)).data;
+  assert.equal(k.remitente, `eva-cam de Formas`);
+
+  // Vista previa: UTM en los links y el conteo con el tema.
+  const vp = (await P('vista-previa', { contact_id: a.id })).data;
+  assert.deepEqual(vp.errores, []);
+  assert.match(vp.html, new RegExp(`utm_campaign=${k.utm_campaign}&amp;utm_content=link-1`));
+  assert.match(vp.texto, /formas\.shop\/novedades\?utm_source=formas_hub/);
+  assert.match(vp.html, /Hola Ana/);
+  assert.equal(vp.conteo.entran, 3, 'Ana, Beto y Dani (Ceci es de otro tema, Ema no tiene permiso)');
+
+  // Revisión y aprobación por otra persona (CAM-03).
+  r = await P('revision');
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.estado, 'en_revision');
+  assert.equal(r.data.aprueba_otro, true);
+  assert.equal((await P('aprobar')).status, 403, 'quien la armó no la aprueba');
+  assert.equal((await P('aprobar', {}, V)).status, 403, 'Solo mira no aprueba');
+  assert.equal((await P('devolver', {}, M)).status, 400, 'devolver pide motivo');
+  r = await P('aprobar', {}, M);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.estado, 'aprobada');
+  assert.equal(r.data.aprobo, `mia-cam ${RUN}`);
+
+  // Programar en hora de Argentina; cambiar algo después la devuelve a revisión.
+  assert.equal((await P('programar', { fecha: '2020-01-01 10:00' })).status, 400, 'hora pasada');
+  const dia = new Date(Date.now() + 2 * 86400_000 - 3 * 3600_000).toISOString().slice(0, 10);
+  r = await P('programar', { fecha: `${dia} 09:30` });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.estado, 'programada');
+  assert.equal(r.data.programada_para, `${dia}T12:30:00.000Z`, '09:30 de Argentina son las 12:30 UTC');
+  assert.equal((await call('POST', '/marketing/campanas/correr')).status, 200);
+  assert.equal((await call('GET', `/marketing/campanas/${id}`, undefined, E)).data.estado, 'programada', 'todavía no es la hora');
+  r = await call('PUT', `/marketing/campanas/${id}`, { asunto: 'Novedades 2027' }, E);
+  assert.equal(r.data.estado, 'en_revision');
+  assert.equal(r.data.programada_para, null);
+  assert.ok(r.data.eventos.some((e) => e.accion === 'volvio_a_revision'));
+  assert.equal((await call('PUT', `/marketing/campanas/${id}`, { nombre: `Fin de año ${RUN}` }, E)).data.estado, 'en_revision');
+  assert.equal((await P('aprobar', {}, M)).data.estado, 'aprobada');
+  assert.equal((await P('programar', { fecha: `${dia} 09:30` })).data.estado, 'programada');
+  assert.equal((await P('desprogramar')).data.estado, 'aprobada');
+
+  // Mandar ahora: en modo prueba no sale nada; quedan simulados (CAM-05: una vez por casilla, aunque se corra de nuevo).
+  r = await P('programar', { ahora: true });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.estado, 'enviada');
+  assert.equal(r.data.modo, 'prueba');
+  assert.equal(r.data.envios.simulado, 3);
+  assert.equal(r.data.resumen.excluidos.sin_tema, 1);
+  assert.equal(r.data.resumen.excluidos.sin_permiso, 1);
+  assert.equal((await call('POST', '/marketing/campanas/correr')).status, 200);
+  assert.equal((await call('GET', `/marketing/campanas/${id}`, undefined, E)).data.envios.simulado, 3, 'no duplica');
+  assert.equal((await call('PUT', `/marketing/campanas/${id}`, { asunto: 'otro' }, E)).status, 409, 'ya salió');
+  const lista = (await call('GET', `/marketing/campanas/${id}/envios`, undefined, V)).data.envios;
+  assert.deepEqual(lista.map((x) => x.email).sort(), ['ana', 'beto', 'dani'].map((n) => `${n}.${RUN}@empresa-cam.com`));
+
+  // Tope de la semana (CAM-06): con tope 1, la copia se saltea a los que ya recibieron. Dani se dio de baja: no entra.
+  assert.equal((await call('PUT', '/marketing/campanas/tope', { por_semana: 1 }, E)).status, 403, 'el tope lo cambia Admin');
+  assert.equal((await call('PUT', '/marketing/campanas/tope', { por_semana: 1 })).status, 200);
+  try {
+    assert.equal((await call('POST', `/records/contact/${d.id}/marketing/baja`, { motivo: 'Lo pidió' }, E)).status, 200);
+    const copia = (await P('duplicar')).data;
+    assert.equal(copia.estado, 'borrador');
+    assert.equal(copia.segmento_id, seg.id);
+    const Q = (accion, body = {}, h = E) => call('POST', `/marketing/campanas/${copia.id}/${accion}`, body, h);
+    assert.equal((await Q('revision', {}, M)).status, 200);
+    assert.equal((await Q('aprobar', {}, M)).status, 403, 'quien pidió la revisión no aprueba');
+    assert.equal((await Q('aprobar')).status, 403, 'quien la creó tampoco');
+    assert.equal((await Q('aprobar', {}, {})).status, 200, 'un administrador sí');
+    const fin = (await Q('programar', { ahora: true })).data;
+    assert.equal(fin.estado, 'enviada');
+    assert.equal(fin.envios.simulado, 0);
+    assert.equal(fin.envios.salteados.tope, 2);
+    assert.equal(fin.resumen.excluidos.suprimido, 1);
+
+    // Cancelar y borrar; guardar el mail como plantilla (CAM-11).
+    const otra = (await P('duplicar')).data;
+    assert.equal((await call('POST', `/marketing/campanas/${otra.id}/cancelar`, {}, E)).data.estado, 'cancelada');
+    assert.equal((await call('DELETE', `/marketing/campanas/${otra.id}`, undefined, E)).status, 200);
+    assert.equal((await call('GET', `/marketing/campanas/${otra.id}`, undefined, E)).status, 404);
+    const comoPl = await P('como-plantilla', { nombre: `Desde campaña ${RUN}` });
+    assert.equal(comoPl.status, 200, JSON.stringify(comoPl.data));
+    assert.equal(comoPl.data.asunto, 'Novedades 2027');
+  } finally {
+    await call('PUT', '/marketing/campanas/tope', { por_semana: 2 });
+  }
+
+  // Prueba (CAM-02): solo a casillas de Formas, desde la casilla de quien la pide, con los datos de un contacto real.
+  assert.equal((await P('prueba', { emails: ['alguien@gmail.com'] })).status, 400);
+  const sent = [];
+  const server = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const ch of req) body += ch;
+    const send = (x) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(x)); };
+    if (req.url === '/token') return send({ access_token: 'tok', expires_in: 3600 });
+    if (req.url === '/gmail/v1/users/me/messages/send') { sent.push(Buffer.from(JSON.parse(body).raw, 'base64url').toString()); return send({ id: 'x' }); }
+    res.statusCode = 404; send({});
+  });
+  const libre = await new Promise((ok) => server.once('error', () => ok(false)).listen(8799, () => ok(true)));
+  try {
+    r = await P('prueba', { emails: [`equipo.${RUN}@formas.ar`], contact_id: b.id });
+    if (r.status === 400 && /Gmail no está conectado/.test(r.data.error)) { t.diagnostic('wrangler dev sin GOOGLE_SA_JSON de prueba'); return; }
+    if (!libre) { t.diagnostic('el puerto 8799 está ocupado'); return; }
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(sent.length, 1);
+    const raw = sent[0];
+    assert.match(raw, new RegExp(`To: <equipo.${RUN}@formas.ar>`));
+    assert.match(raw, new RegExp(`<${eva.email}>`));
+    const cuerpo = raw.split(/--fcrm\w+/).map((p) => { const [h, ...x] = p.split('\r\n\r\n'); return /base64/.test(h) ? Buffer.from(x.join('').replace(/\s+/g, ''), 'base64').toString() : ''; }).join('\n');
+    assert.match(cuerpo, /Hola Beto/);
+    assert.match(cuerpo, /utm_source=formas_hub/);
+    assert.ok((await call('GET', `/marketing/campanas/${id}`, undefined, E)).data.eventos.some((e) => e.accion === 'prueba'));
+  } finally { server.close(); }
+});

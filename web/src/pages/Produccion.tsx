@@ -1102,8 +1102,10 @@ export function FotoProducto({ url, nombre, grande }: { url?: string | null; nom
 // Pedido de Rodrigo del 12/11/2026: el PDV es la tarjeta y sus productos van como hijos, cada uno con su estado. Las
 // columnas son la etapa general del PDV (la misma de la lista y de Pedidos), que sale sola de sus artículos.
 const SIN_ETAPA = '__sin_etapa';
-// Las etapas de producción se ven siempre, aunque estén vacías; las demás, solo si tienen algún PDV.
-const SIEMPRE = ['esperando_boceto', '1237498994', '1237498996'];
+// Todas las etapas en curso se ven siempre, aunque estén vacías, en cualquier vista (pedido de Rodrigo del 04/12/2026:
+// en «Míos» faltaban columnas porque antes solo se veían las que tenían algún PDV). Para achicarlas está «Colapsar
+// vacías». Entregado y Anulado, solo si tienen algún PDV (aparecen con «Ver entregados»).
+const SOLO_CON_PDV = ['1237498998', '3c85a297-e9ce-400b-b42e-9f16853d69d6'];
 const MAX_ARTICULOS = 4;
 
 function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }: {
@@ -1118,10 +1120,10 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
   const conocidas = new Set(etapas.map((o) => o.value));
   const otras = [...new Set(pdvs.map((p) => p.etapa ?? SIN_ETAPA))].filter((e) => e !== SIN_ETAPA && !conocidas.has(e));
   const cols = [
-    ...(pdvs.some((p) => !p.etapa) ? [{ value: SIN_ETAPA, label: 'Sin arrancar' }] : []),
+    { value: SIN_ETAPA, label: 'Sin arrancar' },
     ...etapas.map((o) => ({ value: o.value, label: o.label })),
     ...otras.map((e) => ({ value: e, label: e })),
-  ].filter((c) => SIEMPRE.includes(c.value) || deEtapa(c.value).length);
+  ].filter((c) => !SOLO_CON_PDV.includes(c.value) || deEtapa(c.value).length);
   return (
     <div className="board prod-board">
       {cols.map((c) => {

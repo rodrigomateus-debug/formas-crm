@@ -38,6 +38,7 @@ import { adjunto, bandeja, borrarMensaje, conversacion, editarMensaje, escribir,
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { buscarGifs } from './gifs';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
+import { borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, listarPlantillas, subirImagen, verPie, verPlantilla, vistaPrevia, type Pie, type Plantilla } from './plantillas';
 import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
 import { cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, permisoPorImportacion, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, validarPermisoImportacion, type CambioMarketing, type PermisoImportacion } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
@@ -1693,6 +1694,21 @@ api.post('/marketing/segmentos/:id/quitar', async (c) => {
   const { ids } = await c.req.json<{ ids: unknown[] }>();
   return c.json(await quitarDeLista(c.env.DB, c.get('ctx'), Number(c.req.param('id')), ids));
 });
+
+// Plantillas de mail por bloques (plantillas.ts, parte 4): las ven y arman Marketing y Admin; el pie legal lo cambia Admin.
+// Las imágenes y links del mail van con la dirección pública del Hub (https), no con la del pedido.
+const origen = (c: { env: Env; req: { url: string } }) => (c.env.APP_URL ?? new URL(c.req.url).origin).replace(/\/$/, '');
+api.get('/marketing/plantillas', async (c) => c.json(await listarPlantillas(c.env.DB, c.get('ctx'))));
+api.post('/marketing/plantillas', async (c) => c.json(await guardarPlantilla(c.env.DB, c.get('ctx'), origen(c), null, await c.req.json<Partial<Plantilla>>())));
+// El mail armado como sale (HTML y texto plano), con lo que falta corregir y los avisos.
+api.post('/marketing/plantillas/vista-previa', async (c) => c.json(await vistaPrevia(c.env.DB, c.get('ctx'), origen(c), await c.req.json())));
+api.get('/marketing/plantillas/:id', async (c) => c.json(await verPlantilla(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+api.put('/marketing/plantillas/:id', async (c) => c.json(await guardarPlantilla(c.env.DB, c.get('ctx'), origen(c), Number(c.req.param('id')), await c.req.json<Partial<Plantilla>>())));
+api.delete('/marketing/plantillas/:id', async (c) => c.json(await borrarPlantilla(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+api.get('/marketing/pie', async (c) => c.json(await verPie(c.env.DB, c.get('ctx'))));
+api.put('/marketing/pie', async (c) => c.json(await guardarPie(c.env.DB, c.get('ctx'), await c.req.json<Partial<Pie>>())));
+api.post('/marketing/imagenes', async (c) => c.json(await subirImagen(c.env, c.get('ctx'), origen(c), (await c.req.formData()).get('imagen'))));
+api.get('/marketing/catalogos', async (c) => c.json(await catalogosParaMail(c.env.DB, c.get('ctx'))));
 
 // ---------- Logos del cliente (logos.ts, drive.ts) ----------
 

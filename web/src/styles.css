@@ -3617,3 +3617,12 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .doc-rep-mini { display: block; width: 56px; border-radius: 3px; overflow: hidden; box-shadow: 0 1px 4px rgba(10, 12, 40, .18); background: var(--ui-surface); }
 .doc-rep-mini img { display: block; width: 100%; height: auto; }
 .doc-rep-mini.vacia { height: 72px; display: grid; place-items: center; font-size: 11px; color: var(--ui-ink-2); }
+
+/* Marketing: editor de plantillas (Plantillas.tsx). Bloques a la izquierda, vista previa fija a la derecha. */
+.mk-editor { display: grid; grid-template-columns: minmax(340px, 1fr) minmax(0, 660px); gap: 20px; align-items: start; }
+.mk-vista { position: sticky; top: 12px; }
+.mk-marco { margin: 0 auto; background: var(--ui-surface-sunken); border-radius: 10px; padding: 8px; }
+.mk-errores { border-color: var(--danger, #c62828); color: var(--danger, #c62828); }
+.mk-avisos { border-color: #e0a100; }
+.mk-errores ul, .mk-avisos ul { margin: 4px 0 0; padding-left: 18px; }
+@media (max-width: 1000px) { .mk-editor { grid-template-columns: 1fr; } .mk-vista { position: static; } }

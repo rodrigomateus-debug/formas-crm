@@ -5,6 +5,7 @@ import { Modal } from '../components';
 import { Select } from '../Select';
 import { parseCsv } from './Import';
 import { SegmentosPanel } from './Segmentos';
+import { PlantillasPanel } from './Plantillas';
 
 // Email marketing (pedido de Rodrigo del 03/12/2026, sobre los requisitos de Eros; src/worker/marketing.ts,
 // docs/EMAIL-MARKETING.md). Parte 1: el estado de marketing en la ficha del contacto y la lista de supresión. Parte 3: los
@@ -197,7 +198,8 @@ interface Supresion { filas: Array<{ email: string; motivo: string; fuente: stri
 
 export default function EmailMarketingPage() {
   const [sp, setSp] = useSearchParams();
-  const pestana = sp.get('t') === 'supresion' ? 'supresion' : 'segmentos';
+  const t = sp.get('t');
+  const pestana = t === 'supresion' || t === 'plantillas' ? t : 'segmentos';
   const tab = (k: string, texto: string) => (
     <button type="button" role="tab" aria-selected={pestana === k} className={`tab${pestana === k ? ' on' : ''}`} onClick={() => setSp(k === 'segmentos' ? {} : { t: k }, { replace: true })}>{texto}</button>
   );
@@ -205,13 +207,14 @@ export default function EmailMarketingPage() {
     <div className="content">
       <div className="page-head"><h1>Marketing</h1></div>
       <p className="muted" style={{ marginTop: -8, marginBottom: 16, maxWidth: 760 }}>
-        A quién le pueden llegar mails de marketing y a quién no. Las plantillas y las campañas se suman acá en las próximas partes.
+        A quién le pueden llegar mails de marketing, a quién no y con qué contenido. Las campañas se suman acá en la próxima parte.
       </p>
       <div className="tabs" role="tablist">
         {tab('segmentos', 'Segmentos y listas')}
+        {tab('plantillas', 'Plantillas')}
         {tab('supresion', 'Supresión')}
       </div>
-      {pestana === 'segmentos' ? <SegmentosPanel /> : <SupresionPanel />}
+      {pestana === 'segmentos' ? <SegmentosPanel /> : pestana === 'plantillas' ? <PlantillasPanel /> : <SupresionPanel />}
     </div>
   );
 }

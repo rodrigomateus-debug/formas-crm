@@ -32,21 +32,35 @@ export const MOTIVOS: Array<[Motivo, string, string]> = [
 ];
 const n = (x: number) => x.toLocaleString('es-AR');
 
+// Sugeridos (segmentos.ts, SUGERIDOS): segmentos de partida con criterio, para elegir, ajustar y guardar.
+interface Sugerido {
+  clave: string; nombre: string; descripcion: string; para_que: string; consejo: string; tema?: string; ajustar?: string;
+  regla: { groups: Filter[][] }; exclusiones: Exclusiones; ya_existe: boolean;
+}
+type Abierto = Partial<Segmento> & { sugerido?: Sugerido };
+
 export function SegmentosPanel() {
   const { meta } = useMeta();
   const res = useAsync(() => http<{ segmentos: Segmento[] }>('GET', '/marketing/segmentos'), []);
-  const [abierto, setAbierto] = useState<Partial<Segmento> | null>(null);
+  const sug = useAsync(() => http<{ sugeridos: Sugerido[]; buenas_practicas: string[] }>('GET', '/marketing/segmentos/sugeridos'), [res.data]);
+  const [abierto, setAbierto] = useState<Abierto | null>(null);
+  const [verSug, setVerSug] = useState<boolean | null>(null);
   const puede = meta.me.role !== 'viewer';
   const segs = res.data?.segmentos ?? [];
+  // Abiertos de entrada mientras haya pocos segmentos propios; después, con el botón.
+  const mostrarSug = verSug ?? (!!res.data && segs.filter((x) => !x.sistema).length < 3);
+  const usar = (x: Sugerido) => setAbierto({ tipo: 'dinamico', nombre: x.nombre, descripcion: x.descripcion, regla: JSON.parse(JSON.stringify(x.regla)), exclusiones: { ...x.exclusiones }, sugerido: x });
   return (
     <>
       <p className="muted small" style={{ maxWidth: 760 }}>
-        Un <b>segmento</b> se arma con los mismos filtros de las listas del CRM (datos del contacto, de su empresa, etiquetas, unidad) y se
-        actualiza solo. Una <b>lista fija</b> tiene a los que cargás a mano: desde Contactos, seleccionándolos y «Agregar a una lista», o pegando
-        sus mails. A nadie sin permiso, sin el tema, en pausa o en la supresión le llega nada, aunque esté en el segmento.
+        Un <b>segmento</b> es una regla con los mismos filtros de las listas del CRM (datos del contacto, de su empresa, etiquetas, unidad) y
+        <b> se actualiza solo</b>: cada vez que se cuenta o sale una campaña entran los que la cumplen en ese momento, también los contactos nuevos.
+        Una <b>lista fija</b> tiene solo a los que cargás a mano (desde Contactos, con «Agregar a una lista», o pegando sus mails) y no suma a nadie sola.
+        A nadie sin permiso, sin el tema, en pausa o en la supresión le llega nada, aunque esté en el segmento.
       </p>
       <div className="row wrap" style={{ gap: 8, margin: '12px 0' }}>
         <span className="grow" />
+        <button className={`btn${mostrarSug ? ' on' : ''}`} onClick={() => setVerSug(!mostrarSug)}><Icon name="star" size={16} />Sugeridos</button>
         {puede && <>
           <button className="btn" onClick={() => setAbierto({ tipo: 'fijo', nombre: '', descripcion: '', exclusiones: { internos: true } })}><Icon name="plus" size={16} />Nueva lista fija</button>
           <button className="btn primary" onClick={() => setAbierto({ tipo: 'dinamico', nombre: '', descripcion: '', regla: { groups: [[]] }, exclusiones: { internos: true } })}><Icon name="plus" size={16} />Nuevo segmento</button>
@@ -63,7 +77,7 @@ export function SegmentosPanel() {
               {segs.map((s) => (
                 <tr key={s.id} onClick={() => setAbierto(s)} style={{ cursor: 'pointer' }}>
                   <td><b>{s.nombre}</b>{s.descripcion && <div className="small muted">{s.descripcion}</div>}</td>
-                  <td>{s.tipo === 'fijo' ? 'Lista fija' : 'Segmento'}</td>
+                  <td>{s.tipo === 'fijo' ? <>Lista fija<div className="small muted">se carga a mano</div></> : <>Segmento<div className="small muted">se actualiza solo</div></>}</td>
                   <td className="small">{s.tipo === 'fijo' ? `${n(s.miembros)} ${s.miembros === 1 ? 'contacto' : 'contactos'}` : resumenRegla(meta, s.regla.groups)}</td>
                   <td className="num"><EntranHoy id={s.id} /></td>
                   <td className="small muted">{fmtDate(s.updated_at)}{s.quien ? ` · ${s.quien}` : ''}</td>
@@ -71,6 +85,32 @@ export function SegmentosPanel() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      {mostrarSug && sug.data && (
+        <div className="panel" style={{ marginTop: 16 }}>
+          <div className="panel-head"><h3>Segmentos sugeridos</h3><button className="btn sm ghost" onClick={() => setVerSug(false)}>Ocultar</button></div>
+          <div className="panel-body stack" style={{ gap: 12 }}>
+            <p className="small muted" style={{ margin: 0 }}>Puntos de partida con los datos que ya tiene el Hub. Elegí uno, ajustalo si hace falta y guardalo: queda como segmento y se actualiza solo.</p>
+            <div className="mk-sugeridos">
+              {sug.data.sugeridos.map((x) => (
+                <div key={x.clave} className="mk-sugerido">
+                  <b>{x.nombre}</b>
+                  <div className="small">{x.descripcion}</div>
+                  <div className="small muted"><b>Para:</b> {x.para_que}</div>
+                  <div className="row" style={{ gap: 6, marginTop: 'auto', paddingTop: 6 }}>
+                    {x.ya_existe ? <span className="small muted">Ya lo tenés</span>
+                      : puede ? <button className="btn sm" onClick={() => usar(x)}>Usar</button>
+                      : <button className="btn sm ghost" onClick={() => usar(x)}>Ver</button>}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="small">
+              <b>Buenas prácticas</b>
+              <ul style={{ margin: '4px 0 0', paddingLeft: 18 }}>{sug.data.buenas_practicas.map((b) => <li key={b}>{b}</li>)}</ul>
+            </div>
+          </div>
         </div>
       )}
       {abierto && <EditorSegmento inicial={abierto} todos={segs} onClose={() => setAbierto(null)} onListo={() => { setAbierto(null); res.reload(); }} onCambio={res.reload} />}
@@ -90,18 +130,18 @@ function EntranHoy({ id }: { id: number }) {
 }
 
 function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
-  inicial: Partial<Segmento>; todos: Segmento[]; onClose: () => void; onListo: () => void; onCambio: () => void;
+  inicial: Abierto; todos: Segmento[]; onClose: () => void; onListo: () => void; onCambio: () => void;
 }) {
   const { meta } = useMeta();
   const toast = useToast();
   const { meta: m0 } = useMeta();
   // Un segmento nuevo arranca con un filtro vacío para completar.
   const [s, setS] = useState<Partial<Segmento>>(() => {
-    if (inicial.id || inicial.tipo !== 'dinamico') return inicial;
+    if (inicial.id || inicial.tipo !== 'dinamico' || inicial.regla?.groups?.some((g) => g.length)) return inicial;
     const p0 = filterableProps(m0, 'contact')[0];
     return { ...inicial, regla: { groups: [[{ prop: p0.name, op: opsFor(p0)[0][0] }]] } };
   });
-  const [tema, setTema] = useState('');
+  const [tema, setTema] = useState(inicial.sugerido?.tema ?? '');
   const [ver, setVer] = useState('entra');
   const [pegar, setPegar] = useState('');
   const [guardando, setGuardando] = useState(false);
@@ -173,6 +213,14 @@ function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
         <label className="field" style={{ flex: 1 }}>Nombre<input className="input" autoFocus={!s.id} disabled={!puede} value={s.nombre ?? ''} onChange={(e) => setS({ ...s, nombre: e.target.value })} /></label>
         <label className="field" style={{ flex: 2 }}>Para qué es<input className="input" disabled={!puede} value={s.descripcion ?? ''} onChange={(e) => setS({ ...s, descripcion: e.target.value })} placeholder="Ej.: clientes de Corporate de CABA para el catálogo de fin de año" /></label>
       </div>
+      {inicial.sugerido && <div className="panel panel-body small mk-avisos stack" style={{ gap: 4 }}>
+        <div><b>Para:</b> {inicial.sugerido.para_que}</div>
+        <div><b>Consejo:</b> {inicial.sugerido.consejo}</div>
+        {inicial.sugerido.ajustar && <div><b>Ajustá:</b> {inicial.sugerido.ajustar}</div>}
+      </div>}
+      <p className="small muted" style={{ margin: 0 }}>{tipo === 'fijo'
+        ? 'Lista fija: están solo los contactos que cargues a mano. Si querés que se sumen solos los que cumplan un criterio, armá un segmento.'
+        : 'Segmento: se actualiza solo. Cada vez que se cuenta o sale una campaña entran los contactos que cumplen la regla en ese momento, también los nuevos.'}</p>
 
       {tipo === 'dinamico' && (
         <div className="field">Entran los contactos que cumplen

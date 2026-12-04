@@ -272,3 +272,100 @@ export async function contarSegmento(db: D1Database, ctx: Ctx, body: PedidoConte
   }
   return { total, entran, repetidos, excluidos, otros_segmentos: otros, ver, muestra: muestra.results };
 }
+
+// ---------- Sugeridos (pedido de Rodrigo del 04/12/2026) ----------
+
+// Segmentos de partida con criterio de email marketing B2B, armados solo con datos que el Hub ya tiene (la empresa y sus
+// compras de Finnegans, el último contacto con un comercial, el origen del contacto, la unidad). Son dinámicos: entran solos
+// los contactos nuevos que cumplen la regla. No se guardan hasta que alguien elige uno, lo ajusta y lo guarda.
+// Lo que dependa de aperturas y clics (por ejemplo «no abrió en 90 días») llega con las métricas (parte 7).
+export interface Sugerido {
+  clave: string; nombre: string; descripcion: string; para_que: string; consejo: string; tema?: string;
+  regla: Regla; exclusiones: Exclusiones; ajustar?: string;
+}
+const f = (prop: string, op: Filter['op'], value?: unknown, values?: string[]): Filter => ({ prop, op, ...(value !== undefined ? { value } : {}), ...(values ? { values } : {}) } as Filter);
+export const SUGERIDOS: Sugerido[] = [
+  {
+    clave: 'clientes_12m', nombre: 'Clientes del último año',
+    descripcion: 'Contactos de empresas que compraron en los últimos 12 meses.',
+    para_que: 'Novedades, catálogos y recompra. Es la base más segura: conocen a Formas y esperan saber de nosotros.',
+    consejo: 'Es el mejor grupo para los primeros envíos y para calentar el dominio.', tema: 'catalogos',
+    regla: { groups: [[f('company.fecha_ultima_compra', 'within_last', 365)]] }, exclusiones: { internos: true },
+  },
+  {
+    clave: 'mejores_clientes', nombre: 'Mejores clientes',
+    descripcion: 'Empresas con 3 compras o más y alguna en el último año.',
+    para_que: 'Lanzamientos, preventas y fechas especiales antes que al resto.',
+    consejo: 'Mandales menos y más elegido: son los que más valen y los que más notan un mail de relleno.', tema: 'catalogos',
+    regla: { groups: [[f('company.cantidad_de_compras', 'gte', 3), f('company.fecha_ultima_compra', 'within_last', 365)]] }, exclusiones: { internos: true },
+    ajustar: 'Podés subir o bajar la cantidad de compras.',
+  },
+  {
+    clave: 'en_riesgo', nombre: 'Clientes en riesgo',
+    descripcion: 'Empresas en estado «En riesgo»: compran menos de lo que solían.',
+    para_que: 'Un mail con algo concreto (novedad, propuesta, contacto del comercial) antes de que se enfríen del todo.',
+    consejo: 'Excluí a los que tienen un negocio abierto, para no pisar al comercial que ya está hablando con ellos.',
+    regla: { groups: [[f('company.estado_cliente', 'in', undefined, ['En riesgo'])]] }, exclusiones: { internos: true, negocio_abierto: true },
+  },
+  {
+    clave: 'reactivar', nombre: 'Clientes para reactivar',
+    descripcion: 'Empresas que compraron alguna vez, pero no en el último año.',
+    para_que: 'Campañas de reactivación con una oferta o novedad clara.',
+    consejo: 'Mandá poco y a un grupo chico primero: los mails viejos rebotan más y los rebotes dañan la reputación.',
+    regla: { groups: [[f('company.fecha_ultima_compra', 'known'), f('company.fecha_ultima_compra', 'before_days_ago', 365)]] },
+    exclusiones: { internos: true, negocio_abierto: true },
+    ajustar: 'Podés cambiar los días (por ejemplo, 730 para los que no compran hace dos años).',
+  },
+  {
+    clave: 'prospectos_conversando', nombre: 'Prospectos en conversación',
+    descripcion: 'Contactos de empresas que todavía no compraron y hablaron con un comercial en los últimos 6 meses.',
+    para_que: 'Contenido que ayude a decidir: catálogos, casos y novedades, sin presionar.',
+    consejo: 'Sin negocio abierto: a esos los sigue el comercial.', tema: 'catalogos',
+    regla: { groups: [[f('company.fecha_ultima_compra', 'unknown'), f('notes_last_contacted', 'within_last', 180)]] },
+    exclusiones: { internos: true, negocio_abierto: true },
+  },
+  {
+    clave: 'nuevos_30', nombre: 'Contactos nuevos (bienvenida)',
+    descripcion: 'Contactos cargados en los últimos 30 días.',
+    para_que: 'Un mail de bienvenida o presentación de Formas mientras todavía se acuerdan de nosotros.',
+    consejo: 'Un solo mail de bienvenida, cerca del alta, rinde más que sumarlos a la newsletter de una.',
+    regla: { groups: [[f('createdate', 'within_last', 30)]] }, exclusiones: { internos: true },
+  },
+  {
+    clave: 'eventos', nombre: 'Conocidos en eventos y ferias',
+    descripcion: 'Contactos que llegaron por un evento o una exposición.',
+    para_que: 'Invitaciones a próximos eventos y seguimiento después de una feria.',
+    consejo: 'Usá el tema «Eventos»: solo les llega a los que lo aceptaron.', tema: 'eventos',
+    regla: { groups: [[f('tipo_de_origen', 'eq', 'Evento')], [f('origen_del_contacto', 'eq', 'Evento/ Exposicion')]] }, exclusiones: { internos: true },
+  },
+  {
+    clave: 'por_unidad', nombre: 'Clientes de una unidad de negocio',
+    descripcion: 'Contactos de una unidad (Corporate, Shop o No Estrés) que compraron en los últimos 2 años.',
+    para_que: 'Mails con productos de esa unidad, para no mandarle a todos lo que le interesa a una parte.',
+    consejo: 'Varios segmentos chicos y relevantes funcionan mejor que un mail a toda la base.',
+    regla: { groups: [[f('__unidad', 'in', undefined, ['corporate']), f('company.fecha_ultima_compra', 'within_last', 730)]] }, exclusiones: { internos: true },
+    ajustar: 'Elegí la unidad.',
+  },
+  {
+    clave: 'por_zona', nombre: 'Clientes de una provincia',
+    descripcion: 'Contactos de empresas de una provincia.',
+    para_que: 'Eventos, entregas o visitas en esa zona.',
+    consejo: 'Completá la provincia como está cargada en las empresas.',
+    regla: { groups: [[f('company.state', 'contains', '')]] }, exclusiones: { internos: true },
+    ajustar: 'Escribí la provincia.',
+  },
+];
+export const BUENAS_PRACTICAS = [
+  'Mejor varios segmentos chicos y con un motivo claro que un mail a toda la base: lo que no le interesa a alguien termina en spam.',
+  'Los primeros envíos, a los más activos (Activos o Clientes del último año): así el dominio gana reputación.',
+  'En envíos promocionales, excluí a los que tienen un negocio abierto, para no pisar al comercial.',
+  'Elegí siempre el tema del envío: solo les llega a los que lo aceptaron.',
+  'Un segmento se actualiza solo; una lista fija, no. Si querés que se sumen los contactos nuevos, usá un segmento.',
+];
+
+export async function segmentosSugeridos(db: D1Database, ctx: Ctx) {
+  asegurarVer(ctx.user);
+  const { results } = await db.prepare('SELECT nombre FROM mk_segmentos WHERE archivado_at IS NULL').all<{ nombre: string }>();
+  const ya = new Set(results.map((r) => r.nombre.toLowerCase()));
+  return { sugeridos: SUGERIDOS.map((s) => ({ ...s, tipo: 'dinamico' as const, ya_existe: ya.has(s.nombre.toLowerCase()) })), buenas_practicas: BUENAS_PRACTICAS };
+}

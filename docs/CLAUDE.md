@@ -29,6 +29,14 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   ([EMAIL-MARKETING.md](EMAIL-MARKETING.md#desde-claude-srcworkermarketingmcpts)). Las herramientas que no le
   corresponden a alguien no le aparecen en Claude.
 - **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
+- **Tableros** (`analiticasMcp.ts`): `tablero` (Inicio, Inicio de la vendedora, Dirección, Inicio de Producción y
+  Rendimiento), con los mismos números que cada uno ve en su pantalla: Ventas lo suyo, Dirección solo con esa marca,
+  Rendimiento Logística y admin.
+- **Recorridos y choferes** (`recorridosMcp.ts`): `recorridos_agenda`, `recorridos_encargos`, `recorridos_pedir`,
+  `recorridos_editar` (estado, juntar paradas), `recorridos_remito`, `recorridos_destinos`, `recorridos_guardar_destino`,
+  `choferes` y `chofer_camioneta`. Cada uno pide y ve lo suyo (Ventas, también lo de quien atiende); Logística organiza
+  todo y carga las camionetas. Los links y códigos de la app de los choferes y la configuración de remitos quedan solo en
+  pantalla (son credenciales y configuración).
 - **Calendario y Darwin** (`calendarioMcp.ts`): `agendar_reunion` (como el botón de la ficha, en el calendario propio;
   no «Solo mira»), `darwin_estado` y `darwin_resumir` (administradores). Conectar Darwin y configurar el calendario
   quedan en Configuración.

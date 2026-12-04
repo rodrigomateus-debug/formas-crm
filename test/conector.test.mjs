@@ -271,6 +271,78 @@ test('conector: producción, con los perfiles de la pantalla', async () => {
   await igual(await deSole('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, sole);
 });
 
+// PR 5 del plan: los tableros por el conector (Inicio, Dirección, Inicio de Producción, Rendimiento), con los mismos números y permisos.
+test('conector: tableros, los mismos números y permisos que la pantalla', async () => {
+  const yo = (await call('GET', '/me')).data;
+  const vera = await usuario('vera-tab', { profile: 'comercial' });
+  const admin = herramienta(mcpDe(await tokenDe({ id: yo.id, name: 'admin' })));
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  // Inicio de la vendedora: lo mismo que su pantalla, aunque pida los de todos.
+  const v = await deVera('tablero', { cual: 'inicio', owner: 'all' });
+  assert.equal(v.isError, undefined, v.content?.[0]?.text);
+  assert.deepEqual(v.structuredContent, (await call('GET', '/dashboard?owner=all', undefined, { 'x-dev-user': vera.email })).data);
+  const vv = await deVera('tablero', { cual: 'vendedora' });
+  assert.equal(vv.isError, undefined, vv.content?.[0]?.text);
+  // Dirección y Rendimiento: el mismo «no» que en la pantalla.
+  for (const [cual, ruta] of [['direccion', '/dashboard/direccion'], ['rendimiento', '/rendimiento']]) {
+    const r = await deVera('tablero', { cual });
+    const p = await call('GET', ruta, undefined, { 'x-dev-user': vera.email });
+    assert.equal(p.status, 403, ruta);
+    assert.equal(r.content[0].text, `Error: ${p.data.error}`);
+  }
+  assert.equal((await admin('tablero', { cual: 'produccion', desde: '2026-11-01', hasta: '2026-11-30' })).isError, undefined);
+  assert.equal((await admin('tablero', { cual: 'rendimiento' })).isError, undefined);
+});
+
+// Recorridos y choferes por el conector: encargos (pedir, cambiar, estados), la libreta y las camionetas, con los permisos de la pantalla.
+test('conector: recorridos y choferes, con los permisos de la pantalla', async () => {
+  const lu = await usuario('lu-reco', { profile: 'logistica' });
+  const vera = await usuario('vera-reco', { profile: 'comercial' });
+  const ana = await usuario('ana-reco', { profile: 'comercial' });
+  const deLu = herramienta(mcpDe(await tokenDe(lu)));
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  const deAna = herramienta(mcpDe(await tokenDe(ana)));
+  const ok = (r) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent; };
+  const igual = async (r, metodo, ruta, body, u) => {
+    const p = await call(metodo, ruta, body, { 'x-dev-user': u.email });
+    assert.ok(p.status >= 400, `${ruta}: ${p.status}`);
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, `Error: ${p.data.error}`);
+  };
+  const dia = new Date(Date.now() + 9 * 86400_000).toISOString().slice(0, 10);
+  // Pedir: queda a su nombre, igual que desde la pantalla.
+  const e = ok(await deVera('recorridos_pedir', { fecha: dia, nombre: `Destino prueba ${RUN}`, direccion: 'Calle Falsa 123', notas: 'Retirar muestras' }));
+  assert.equal(e.user_id, vera.id);
+  assert.equal(e.estado, 'pendiente');
+  // Las validaciones de la pantalla: sin nada para hacer no se carga.
+  await igual(await deVera('recorridos_pedir', { fecha: dia, nombre: 'X', direccion: 'Y' }), 'POST', '/recorridos/encargos', { fecha: dia, nombre: 'X', direccion: 'Y' }, vera);
+  // Otra vendedora no lo ve ni lo cambia.
+  await igual(await deAna('recorridos_encargos', { id: e.id }), 'GET', `/recorridos/encargos/${e.id}`, undefined, ana);
+  await igual(await deAna('recorridos_editar', { id: e.id, notas: 'otra' }), 'PATCH', `/recorridos/encargos/${e.id}`, { notas: 'otra' }, ana);
+  // Marcarlo hecho es de Logística.
+  await igual(await deVera('recorridos_editar', { id: e.id, estado: 'hecho' }), 'PATCH', `/recorridos/encargos/${e.id}`, { estado: 'hecho' }, vera);
+  assert.equal(ok(await deVera('recorridos_editar', { id: e.id, horario: 'de 9 a 13' })).horario, 'de 9 a 13');
+  assert.equal(ok(await deLu('recorridos_editar', { id: e.id, estado: 'hecho' })).estado, 'hecho');
+  const lista = ok(await deVera('recorridos_encargos', { desde: dia, hasta: dia }));
+  assert.ok(JSON.stringify(lista).includes(`Destino prueba ${RUN}`));
+  ok(await deVera('recorridos_agenda', { dias: 3 }));
+  // La libreta.
+  const d = ok(await deVera('recorridos_guardar_destino', { nombre: `Libreta ${RUN}`, direccion: 'Av. Siempreviva 742' }));
+  assert.ok(d.id);
+  await igual(await deVera('recorridos_guardar_destino', { id: d.id, email: 'no-es-mail' }), 'PATCH', `/recorridos/libreta/${d.id}`, { email: 'no-es-mail' }, vera);
+  assert.ok(JSON.stringify(ok(await deVera('recorridos_destinos', { q: `Libreta ${RUN}` }))).includes(`Libreta ${RUN}`));
+  // Camionetas: las carga Logística; una vendedora recibe el mismo error que en la pantalla.
+  const cam = { nombre: `Chofer ${RUN}`, modelo: 'Kangoo', cap_c40: 20 };
+  await igual(await deVera('chofer_camioneta', cam), 'PUT', '/choferes/vehiculo', cam, vera);
+  assert.equal(ok(await deLu('chofer_camioneta', cam)).modelo, 'Kangoo');
+  assert.ok(JSON.stringify(ok(await deLu('choferes', { que: 'camionetas' }))).includes(`Chofer ${RUN}`));
+  // Ventas no tiene Choferes en la pantalla: tampoco por Claude.
+  await igual(await deVera('choferes', { que: 'camionetas' }), 'GET', '/choferes/vehiculos', undefined, vera);
+  await igual(await deVera('choferes', { que: 'links' }), 'GET', '/choferes', undefined, vera);
+  // Los links y códigos de los choferes no salen por Claude.
+  assert.ok(!JSON.stringify(ok(await deLu('choferes', { que: 'links' }))).includes('chofer_token'));
+});
+
 // Calendario y Darwin por el conector, con los permisos de la pantalla.
 test('conector: agendar reunión y Darwin, con los permisos de la pantalla', async () => {
   const yo = (await call('GET', '/me')).data;

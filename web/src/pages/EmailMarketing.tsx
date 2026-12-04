@@ -6,6 +6,7 @@ import { Select } from '../Select';
 import { parseCsv } from './Import';
 import { SegmentosPanel } from './Segmentos';
 import { PlantillasPanel } from './Plantillas';
+import { EnvioPanel } from './Envio';
 import { CampanasPanel } from './Campanas';
 
 // Email marketing (pedido de Rodrigo del 03/12/2026, sobre los requisitos de Eros; src/worker/marketing.ts,
@@ -200,7 +201,7 @@ interface Supresion { filas: Array<{ email: string; motivo: string; fuente: stri
 export default function EmailMarketingPage() {
   const [sp, setSp] = useSearchParams();
   const t = sp.get('t');
-  const pestana = t === 'supresion' || t === 'plantillas' || t === 'campanas' ? t : 'segmentos';
+  const pestana = t === 'supresion' || t === 'plantillas' || t === 'campanas' || t === 'envio' ? t : 'segmentos';
   const tab = (k: string, texto: string) => (
     <button type="button" role="tab" aria-selected={pestana === k} className={`tab${pestana === k ? ' on' : ''}`} onClick={() => setSp(k === 'segmentos' ? {} : { t: k }, { replace: true })}>{texto}</button>
   );
@@ -215,8 +216,9 @@ export default function EmailMarketingPage() {
         {tab('campanas', 'Campañas')}
         {tab('plantillas', 'Plantillas')}
         {tab('supresion', 'Supresión')}
+        {tab('envio', 'Envío')}
       </div>
-      {pestana === 'segmentos' ? <SegmentosPanel /> : pestana === 'campanas' ? <CampanasPanel /> : pestana === 'plantillas' ? <PlantillasPanel /> : <SupresionPanel />}
+      {pestana === 'segmentos' ? <SegmentosPanel /> : pestana === 'campanas' ? <CampanasPanel /> : pestana === 'plantillas' ? <PlantillasPanel /> : pestana === 'envio' ? <EnvioPanel /> : <SupresionPanel />}
     </div>
   );
 }

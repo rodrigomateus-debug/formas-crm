@@ -13,6 +13,12 @@ export interface Env {
   GOOGLE_OAUTH_CLIENT_ID?: string;
   GOOGLE_OAUTH_CLIENT_SECRET?: string;
   SESSION_SECRET?: string;
+  // Email marketing, envío real (envio.ts, docs/EMAIL-MARKETING.md parte 6): las claves de un usuario de AWS con permiso
+  // para mandar por SES, y la clave con que se firman los links de baja de cada mail (si falta, se usa SESSION_SECRET).
+  AWS_SES_ACCESS_KEY_ID?: string;
+  AWS_SES_SECRET_ACCESS_KEY?: string;
+  MK_SECRET?: string;
+  SES_API_URL?: string;   // solo para pruebas: SES simulado
   // Dominios de mail que pueden iniciar sesión (separados por coma). Por defecto, los de Formas.
   LOGIN_DOMINIOS?: string;
   // Solo para pruebas: Google simulado.

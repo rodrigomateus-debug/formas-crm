@@ -700,22 +700,34 @@ ${html.join('\n')}
 export const EJEMPLO: Datos = { nombre: 'Lucía', apellido: 'Pérez', empresa: 'Acme S.A.', comercial: 'Martina Gómez',
   comercial_email: 'martina@formas.ar', comercial_whatsapp: '+54 9 11 5555-0000', base: 'cliente' };
 
-export async function datosDeContacto(db: D1Database, contactId: number): Promise<Datos> {
-  const r = await db.prepare(`SELECT r.name, r.props, u.name AS comercial, u.email AS comercial_email, u.whatsapp AS comercial_whatsapp, e.base,
+// Los datos de un contacto para las variables (o de muchos, para el envío de una campaña: una consulta por lote).
+const SQL_DATOS = `SELECT r.id, r.name, r.props, u.name AS comercial, u.email AS comercial_email, u.whatsapp AS comercial_whatsapp, e.base,
       (SELECT y.name FROM associations a JOIN records y ON y.id = a.to_id AND y.archived = 0 WHERE a.from_id = r.id AND a.to_type = 'company'
         ORDER BY a.is_primary DESC, a.created_at LIMIT 1) AS empresa
     FROM records r LEFT JOIN users u ON u.id = r.owner_id LEFT JOIN mk_estado e ON e.contact_id = r.id
-    WHERE r.id = ? AND r.object_type = 'contact'`).bind(contactId)
-    .first<{ name: string; props: string; comercial: string | null; comercial_email: string | null; comercial_whatsapp: string | null; base: string | null; empresa: string | null }>();
-  if (!r) throw new HttpError(404, 'Ese contacto no existe.');
+    WHERE r.object_type = 'contact' AND r.id IN (SELECT value FROM json_each(?))`;
+type FilaDatos = { id: number; name: string; props: string; comercial: string | null; comercial_email: string | null; comercial_whatsapp: string | null; base: string | null; empresa: string | null };
+function aDatos(r: FilaDatos): Datos {
   let props: Record<string, unknown> = {};
   try { props = JSON.parse(r.props); } catch { /* sin datos */ }
   return { nombre: String(props.firstname ?? '').trim() || null, apellido: String(props.lastname ?? '').trim() || null,
     empresa: r.empresa ?? (String(props.company ?? '').trim() || null), comercial: r.comercial, comercial_email: r.comercial_email,
     comercial_whatsapp: r.comercial_whatsapp, base: r.base };
 }
+export async function datosDeContactos(db: D1Database, ids: number[]) {
+  const out = new Map<number, Datos>();
+  if (!ids.length) return out;
+  const { results } = await db.prepare(SQL_DATOS).bind(JSON.stringify([...new Set(ids)])).all<FilaDatos>();
+  for (const r of results) out.set(r.id, aDatos(r));
+  return out;
+}
+export async function datosDeContacto(db: D1Database, contactId: number): Promise<Datos> {
+  const d = (await datosDeContactos(db, [contactId])).get(contactId);
+  if (!d) throw new HttpError(404, 'Ese contacto no existe.');
+  return d;
+}
 
-async function catalogos(db: D1Database, bloques: Bloque[]) {
+export async function catalogos(db: D1Database, bloques: Bloque[]) {
   const ids = bloques.filter((b) => b.tipo === 'catalogo').map((b) => Number((b as { documento_id: number }).documento_id)).filter(Boolean);
   const out = new Map<number, { nombre: string; tapa: boolean }>();
   if (!ids.length) return out;

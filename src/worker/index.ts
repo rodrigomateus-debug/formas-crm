@@ -34,9 +34,11 @@ import { dispararSincroPedidos } from './sincrostp';
 import { despertarAgente } from './facturacionDisparo';
 import { servirImagen, servirTapa } from './plantillas';
 import { correrCampanas } from './campanas';
+import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPreferencias, preferencias, recibirSes } from './envio';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const GMAIL_CRON = '5-59/10 * * * *';   // el mismo que en wrangler.jsonc
+const MARKETING_CRON = '2-59/5 * * * *';   // campañas de marketing (campanas.ts), en su propia corrida
 const app = new Hono<App>();
 
 app.onError((err, c) => {
@@ -88,6 +90,8 @@ app.use('/hooks/migrate/*', async (c, next) => {
   await next();
 });
 app.route('/hooks/migrate', migrate);
+// Los avisos de Amazon SES por SNS (envio.ts): entregas, rebotes y quejas. La clave de la dirección la da Marketing → Envío.
+app.post('/hooks/ses/:clave', async (c) => c.json(await recibirSes(c.env, c.req.param('clave'), await c.req.text())));
 app.route('/hooks', hooks);
 
 // MCP para Claude. El token puede ir en el header Authorization o en la URL (/mcp/fcrm_…),
@@ -118,6 +122,33 @@ app.get('/contacts/:portal/record/:typeId/:id', (c) => {
 // Las imágenes de los mails de marketing y las tapas de los catálogos que llevan (plantillas.ts): públicas, las ven los destinatarios.
 app.get('/d/mk/img/:key', (c) => servirImagen(c.env, c.req.param('key')));
 app.get('/d/mk/tapa/:id', (c) => servirTapa(c.env, Number(c.req.param('id'))));
+// Lo que la persona hace desde un mail de marketing (envio.ts, parte 6), con el link firmado de ese mail: elegir qué
+// recibir o darse de baja (la página), la baja en un clic de Gmail y Yahoo (POST, RFC 8058) y su enlace al catálogo.
+app.get('/d/mk/p/:t', async (c) => {
+  const id = await idDeToken(c.env, c.req.param('t'));
+  const p = id ? await preferencias(c.env, id) : null;
+  return c.html(paginaPreferencias(p, { accion: c.req.path, pedirBaja: c.req.query('baja') === '1' }), p ? 200 : 404);
+});
+app.post('/d/mk/p/:t', async (c) => {
+  const id = await idDeToken(c.env, c.req.param('t'));
+  if (!id) return c.html(paginaPreferencias(null, { accion: c.req.path }), 404);
+  const f = await c.req.parseBody({ all: true });
+  if (f.accion === 'baja') await bajaDesdeMail(c.env, id, 'link');
+  const temas = ([] as unknown[]).concat(f.tema ?? []).map(String);
+  const p = f.accion === 'baja' ? await preferencias(c.env, id) : await guardarPreferencias(c.env, id, temas);
+  return c.html(paginaPreferencias(p, { accion: c.req.path, listo: 'Listo, guardamos lo que elegiste.' }));
+});
+app.get('/d/mk/baja/:t', (c) => c.redirect(`/d/mk/p/${c.req.param('t')}?baja=1`));
+app.post('/d/mk/baja/:t', async (c) => {
+  const id = await idDeToken(c.env, c.req.param('t'));
+  if (!id || !(await bajaDesdeMail(c.env, id, 'un_clic'))) return c.text('Link inválido', 404);
+  return c.text('Listo: no te vamos a mandar más mails de marketing.');
+});
+app.get('/d/mk/c/:t/:doc', async (c) => {
+  const id = await idDeToken(c.env, c.req.param('t'));
+  const token = id ? await enlaceCatalogo(c.env, id, Number(c.req.param('doc'))) : null;
+  return token ? c.redirect(`/d/${token}`) : c.text('Ese catálogo ya no está disponible.', 404);
+});
 app.route('/d', visor);
 
 app.get('/health', (c) => c.json({ ok: true }));
@@ -148,6 +179,9 @@ export default {
     // quitarle consultas a ClickUp y Finnegans (a los :00, :10…).
     ctx.waitUntil((async () => {
       await ensureSeeded(env.DB);
+      // Campañas de marketing: las programadas y las que se están mandando. Con el envío real (parte 6) manda hasta 4
+      // minutos por corrida, a la tasa de la configuración, así que va sola y no le quita tiempo ni consultas al resto.
+      if (event.cron === MARKETING_CRON) { await safe(() => correrCampanas(env)); return; }
       if (event.cron === GMAIL_CRON) {
         // Primero los avisos por mail (pocos y con hora), después la lectura de Gmail con lo que quede del tope.
         const b = Budget.of(env);
@@ -156,7 +190,6 @@ export default {
         // Lo que se entrega el próximo día hábil, a cada vendedora (a las 16, una vez por día): sale en los avisos de abajo.
         await safe(() => avisarEntregasManana(env));
         await safe(() => correrAvisos(env, b));
-        await safe(() => correrCampanas(env));             // campañas de marketing (campanas.ts): las programadas y las que se están mandando
         await safe(() => procesarSalidaClickup(env, b));   // lo que quedó pendiente para ClickUp (pedidos a «pdv»)
         await safe(() => actualizarFotos(env, b));          // fotos de Google de los usuarios: unas pocas, una vez por semana
         await safe(() => leerPendientes(env, b, 2));        // remitos sin leer (los del chofer se leen al llegar; acá los reintentos y ClickUp)

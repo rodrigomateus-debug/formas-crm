@@ -3726,3 +3726,23 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
   .mkc-fichas { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
   .mkc-fondo { padding: 12px 0; }
 }
+
+/* Email marketing, parte 4.3: revisión antispam en el editor (EditorMail.tsx). */
+.mkc-semaforo { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.mkc-semaforo.verde { background: var(--ui-positive); }
+.mkc-semaforo.amarillo { background: var(--ui-warning); }
+.mkc-semaforo.rojo { background: var(--ui-negative); }
+.mkc-peso { position: relative; height: 6px; margin-top: 4px; border-radius: 3px; background: var(--ui-surface-sunken); overflow: visible; }
+.mkc-peso i { display: block; height: 100%; border-radius: 3px; }
+.mkc-peso i.verde { background: var(--ui-positive); }
+.mkc-peso i.amarillo { background: var(--ui-warning); }
+.mkc-peso i.rojo { background: var(--ui-negative); }
+.mkc-peso span { position: absolute; top: -2px; width: 1px; height: 10px; background: var(--ui-line-strong); }
+.mkc-riesgo { background: none; color: inherit; text-decoration: underline wavy #e0a100; text-underline-offset: 3px; }
+.mkc-asunto { border: 1px solid var(--ui-line); border-radius: 10px; overflow: hidden; }
+.mkc-bandeja { display: flex; gap: 10px; padding: 10px 12px; background: var(--ui-surface-sunken); font-size: 13px; }
+.mkc-avatar { width: 32px; height: 32px; flex: none; border-radius: 50%; background: #000085; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; }
+.mkc-cortar { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+.mkc-checks { list-style: none; margin: 0; padding: 8px 12px; font-size: 12px; display: grid; gap: 2px; }
+.mkc-checks li.ok { color: var(--ui-positive-ink); }
+.mkc-checks li.no { color: var(--ui-warning-ink); }

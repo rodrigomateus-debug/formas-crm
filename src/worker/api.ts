@@ -13,7 +13,8 @@ import {
   type CrmRecord, type Filter, type RecordRow, type SearchParams, UNIDADES, unidadesDeContactos } from './records';
 import { associate, associationsOf, dissociate } from './associations';
 import { createActivity, getActivity, listTasks, timeline, unlinkActivity, updateActivity, type ActivityInput } from './activities';
-import { autoAssociateCompany, findCompany, findContact, upsertCompany, upsertContact } from './upsert';
+import { autoAssociateCompany } from './upsert';
+import { importarFilas, type CuerpoImportacion } from './importar';
 import { gmailConfig, syncAll, mailboxesToRead, DEFAULT_GMAIL } from './gmail';
 import { agendarReunion, calendarConfig, DEFAULT_CALENDAR, syncCalendars, type NuevaReunion } from './calendar';
 import { assertDealVisible, canSee, companiesFor, requireCompany, teamsOf, visiblePipelineIds } from './pipelines';
@@ -42,7 +43,7 @@ import { cupoIA, pedirIA, type PedidoIA } from './plantillasia';
 import { borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, listarPlantillas, subirImagen, verPie, verPlantilla, vistaPrevia, type Pie, type Plantilla } from './plantillas';
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
 import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
-import { cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, permisoPorImportacion, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, validarPermisoImportacion, type CambioMarketing, type PermisoImportacion } from './marketing';
+import { cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { actualizarBoceto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
@@ -1140,47 +1141,7 @@ api.post('/import/:type', async (c) => {
   const ctx: Ctx = { ...c.get('ctx'), source: 'import' };
   canWrite(ctx);
   const type = assertType(c.req.param('type'));
-  const { rows, company_by_name, marketing, desde_fila } = await c.req.json<{ rows: Array<Record<string, unknown>>; company_by_name?: boolean; marketing?: PermisoImportacion | null; desde_fila?: number }>();
-  const result = { created: 0, updated: 0, errors: [] as Array<{ row: number; error: string }>,
-    marketing: { con_permiso: 0, ya_tenia: 0, suprimido: 0, sin_email: 0 } };
-  // Email marketing (marketing.ts, IMP-02/07): el permiso elegido para todo el archivo, con la confirmación de quien importa.
-  if (marketing) {
-    if (type !== 'contact') throw new HttpError(400, 'El permiso de marketing va con los contactos.');
-    await validarPermisoImportacion(c.env.DB, ctx, marketing);
-  }
-  for (const [i, raw] of rows.slice(0, 200).entries()) {
-    try {
-      const { __company, ...props } = raw as Record<string, unknown> & { __company?: string };
-      // Marketing (alcance.ts): lo que ya existe y es de otra persona no lo completa (lo deja como está y lo avisa).
-      if (esMarketing(ctx.user)) {
-        const ya = type === 'contact' ? await findContact(c.env.DB, props) : type === 'company' ? await findCompany(c.env.DB, props) : null;
-        await marketingPuedeCambiar(c.env.DB, ctx.user, ya ?? { object_type: type, name: '', owner_id: null }, props);
-      }
-      let row: RecordRow;
-      if (type === 'contact') {
-        const r = await upsertContact(c.env.DB, ctx, props, { autoCompany: !__company });
-        row = r.row; r.created ? result.created++ : result.updated++;
-        if (marketing) result.marketing[await permisoPorImportacion(c.env.DB, ctx, row.id, props.email ?? row.email, marketing, (Number(desde_fila) || 0) + i + 1)]++;
-        if (__company && company_by_name !== false) {
-          const comp = await upsertCompany(c.env.DB, ctx, { name: __company });
-          await associate(c.env.DB, ctx, row.id, comp.row.id);
-        }
-      } else if (type === 'company') {
-        const r = await upsertCompany(c.env.DB, ctx, props);
-        r.created ? result.created++ : result.updated++;
-      } else {
-        row = await createRecord(c.env.DB, ctx, type as ObjectType, props, { strict: false });
-        result.created++;
-        if (__company) {
-          const comp = await upsertCompany(c.env.DB, ctx, { name: __company });
-          await associate(c.env.DB, ctx, row.id, comp.row.id);
-        }
-      }
-    } catch (e) {
-      result.errors.push({ row: i + 1, error: (e as Error).message });
-    }
-  }
-  return c.json(result);
+  return c.json(await importarFilas(c.env.DB, ctx, type, await c.req.json<CuerpoImportacion>()));
 });
 
 // Exportar a CSV con los filtros de la lista. Sale como se lee en pantalla: nombre del propietario, de la etapa y del

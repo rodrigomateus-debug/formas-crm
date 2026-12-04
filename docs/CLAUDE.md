@@ -24,6 +24,10 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   administradores. Todo queda en el historial a nombre de la persona, con origen «Claude».
 - **Documentos** (`documentosMcp.ts`): ver la biblioteca, crear enlaces y preguntar quién leyó qué, con los mismos
   permisos que la pantalla ([DOCUMENTOS.md](DOCUMENTOS.md#desde-claude-y-mapa-de-calor-fase-3-documentosmcpts)).
+- **Email marketing** (`marketingMcp.ts`): todo el módulo (estado y supresión, importar con permiso, segmentos, plantillas,
+  campañas) para Marketing y los administradores, con los mismos permisos y validaciones que la pantalla
+  ([EMAIL-MARKETING.md](EMAIL-MARKETING.md#desde-claude-srcworkermarketingmcpts)). Las herramientas que no le
+  corresponden a alguien no le aparecen en Claude.
 - **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
 - **Pedidos y Facturación** (`pedidosMcp.ts`): `pedido_detalle` (productos, razón social, direcciones, archivos y el
   recuadro Facturación), `negocio_datos_para_facturar`, `facturar_pedido` (pedir, responder al agente, pedir cambios,
@@ -51,6 +55,9 @@ Cómo se suma una herramienta (`src/worker/mcpPuente.ts`):
   línea en `TOOLS` de `mcp.ts`. Las que no cambian nada llevan `readOnly: true` («Solo mira» puede usarlas).
 - En lo comercial (contactos, empresas, negocios, pedidos, tareas) sigue valiendo `soloLoSuyo`: desde Claude cada uno
   cambia lo suyo.
+- `create_record`, `update_record` y `associate_records` también pasan por las rutas de la pantalla (04/12/2026), así
+  replican lo mismo: el estado del pedido sale a ClickUp, el total y el estado del pedido mueven el monto del negocio,
+  el N° de PDV vincula negocio y pedido, un pedido va en un solo negocio y la empresa del negocio queda en sus pedidos.
 - Prueba: `test/conector.test.mjs` (un perfil sin permiso recibe el mismo «no» que en la pantalla).
 - Plan de lo que falta, módulo por módulo: Producción, Entregas y Cronograma, Recorridos, Analíticas, la conversación
   de las fichas, el lado de las personas en Facturación, Documentos completo y Configuración (solo mirar).

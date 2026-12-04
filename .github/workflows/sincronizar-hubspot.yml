@@ -16,6 +16,9 @@ on:
       pausa:
         description: 'Pausa entre escrituras al CRM, en ms (400 por defecto). Más alto = más lento pero el Hub sigue andando.'
         required: false
+      solo_fechas:
+        description: 'Con owner: "si" = no trae nada de HubSpot, solo recalcula última y próxima actividad de sus registros.'
+        required: false
 
 env:
   # Mili Formosa (Corporate): primera prueba con el CRM.
@@ -49,7 +52,10 @@ jobs:
           CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
           OWNER_INPUT: ${{ github.event.inputs.owner }}
           PAUSA: ${{ github.event.inputs.pausa || '400' }}
-        run: node scripts/migrate-hubspot.mjs --owner="${OWNER_INPUT:-$OWNERS_1A1}" --report=control-1a1.json --pausa="$PAUSA"
+          SOLO_FECHAS: ${{ github.event.inputs.solo_fechas }}
+        run: |
+          if [ "$SOLO_FECHAS" = "si" ] && [ -n "$OWNER_INPUT" ]; then node scripts/migrate-hubspot.mjs --owner="$OWNER_INPUT" --solo-fechas --pausa="$PAUSA"
+          else node scripts/migrate-hubspot.mjs --owner="${OWNER_INPUT:-$OWNERS_1A1}" --report=control-1a1.json --pausa="$PAUSA"; fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

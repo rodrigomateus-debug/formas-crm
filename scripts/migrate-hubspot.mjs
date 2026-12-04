@@ -20,6 +20,8 @@
 //                        registros, y archiva lo que ya no está en HubSpot. HubSpot manda (pisa lo editado en el CRM,
 //                        salvo lo que es solo del CRM). Al final compara los totales de los dos lados.
 //   --report=archivo.json  con --owner, deja el control en ese archivo
+//   --solo-fechas         con --owner, no trae nada de HubSpot: solo recalcula última y próxima actividad de los registros
+//                         que el CRM tiene a su nombre (no pisa lo que el vendedor editó en el CRM)
 //
 // Alcances que necesita la app privada de HubSpot: crm.objects.contacts/companies/deals/orders.read,
 // crm.objects.owners.read, crm.schemas.*.read, sales-email-read (cuerpo de los mails) y e-commerce (pedidos).
@@ -389,6 +391,17 @@ async function engagementLinks(hsType, ids) {
     for (const [from, list] of Object.entries(map)) (out[from] ??= []).push(...list.map((x) => Number(x.to)));
   }
   return out;
+}
+
+if (OWNERS_1A1.length && args['solo-fechas']) {
+  for (const o of OWNERS_1A1) {
+    const oid = String((await resolveOwner(o)).id);
+    const { records } = await crm('owned', [], { owner_hs: oid });
+    log(`Recalculando última y próxima actividad de ${records.length} registros del propietario ${oid}…`);
+    await finalizeIds(records.map((r) => r.id));
+  }
+  log('Listo.', JSON.stringify(stats));
+  process.exit(stats.sin_recalcular ? 2 : 0);
 }
 
 if (OWNERS_1A1.length) {

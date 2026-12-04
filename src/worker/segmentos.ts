@@ -4,7 +4,7 @@ import { Meta } from './meta';
 import { buildWhere, type Filter } from './records';
 import { esMarketing } from './alcance';
 import { DOMINIOS_FORMAS } from './relacion';
-import { normEmail, temasConfig } from './marketing';
+import { normEmail, permisoPorImportacion, puedeCambiarMarketing, quitarPermisos, temasConfig, validarPermisoImportacion } from './marketing';
 
 // Email marketing, parte 3 (docs/EMAIL-MARKETING.md, SEG-01 a SEG-06): segmentos y listas.
 //
@@ -368,4 +368,41 @@ export async function segmentosSugeridos(db: D1Database, ctx: Ctx) {
   const { results } = await db.prepare('SELECT nombre FROM mk_segmentos WHERE archivado_at IS NULL').all<{ nombre: string }>();
   const ya = new Set(results.map((r) => r.nombre.toLowerCase()));
   return { sugeridos: SUGERIDOS.map((s) => ({ ...s, tipo: 'dinamico' as const, ya_existe: ya.has(s.nombre.toLowerCase()) })), buenas_practicas: BUENAS_PRACTICAS };
+}
+
+// ---------- Permiso de marketing en lote (pedido de Rodrigo del 04/12/2026) ----------
+
+// Los contactos de un segmento (guardado o el que se está armando) con un motivo del conteo: «sin_permiso», por ejemplo,
+// para darles el permiso en lote desde el segmento.
+export async function idsDeSegmento(db: D1Database, ctx: Ctx, body: PedidoConteo & { motivo?: string }) {
+  const { base, binds } = await consultaSegmento(db, ctx, body);
+  const motivo = String(body.motivo ?? 'entra');
+  const { results } = await db.prepare(`SELECT id FROM (${base}) WHERE motivo = ? LIMIT ${MAX_MAILS}`).bind(...binds, motivo).all<{ id: number }>();
+  return { ids: results.map((r) => r.id) };
+}
+
+// El permiso a muchos contactos que ya están en el Hub (desde Contactos o desde un segmento), con la misma base, temas,
+// evidencia y confirmación que el importador (IMP-02, IMP-07). La supresión manda; los que ya tenían permiso, los que están
+// en pausa y los que no tienen mail quedan como estaban. Solo los contactos que la persona ve.
+// accion «quitar»: los deja «sin permiso», con el motivo en el historial.
+export async function permisoEnLote(db: D1Database, ctx: Ctx, body: { accion?: string; ids?: unknown[]; base?: string; temas?: string[]; detalle?: string; confirmo?: boolean }) {
+  if (ctx.user.role === 'viewer') throw new HttpError(403, 'Tu usuario es de solo lectura.');
+  if (!puedeCambiarMarketing(ctx.user)) throw new HttpError(403, 'El permiso de marketing lo cambian Marketing y los administradores.');
+  const quitar = body.accion === 'quitar';
+  const mk = { base: String(body.base ?? ''), temas: Array.isArray(body.temas) ? body.temas.map(String) : [], detalle: String(body.detalle ?? '').trim(), confirmo: body.confirmo === true, origen: 'lote' as const };
+  if (quitar) { if (!mk.detalle) throw new HttpError(400, 'Contá por qué se lo sacás (queda en el historial).'); }
+  else await validarPermisoImportacion(db, ctx, mk);
+  const ids = [...new Set((body.ids ?? []).map(Number).filter((x) => Number.isInteger(x) && x > 0))];
+  if (!ids.length) throw new HttpError(400, 'Elegí los contactos.');
+  if (ids.length > 500) throw new HttpError(400, 'Hasta 500 por vez.');
+  const { whereSql, binds } = await buildWhere(new Meta(db), ctx, 'contact', {});
+  const { results } = await db.prepare(`SELECT r.id, r.email FROM records r WHERE ${whereSql} AND r.id IN (SELECT value FROM json_each(?))`)
+    .bind(...binds, JSON.stringify(ids)).all<{ id: number; email: string | null }>();
+  if (quitar) {
+    const n = await quitarPermisos(db, ctx, results, mk.detalle);
+    return { sin_permiso: n, no_tenian: results.length - n, no_visible: ids.length - results.length };
+  }
+  const out = { con_permiso: 0, ya_tenia: 0, suprimido: 0, sin_email: 0, en_pausa: 0, no_visible: ids.length - results.length };
+  for (const r of results) out[await permisoPorImportacion(db, ctx, r.id, r.email, mk, 0)]++;
+  return out;
 }

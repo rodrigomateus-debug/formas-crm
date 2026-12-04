@@ -46,7 +46,7 @@ import { guardarMarca, listarVersiones, restaurarVersion, verMarca, verVersion, 
 import { borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, listarPlantillas, subirImagen, verPie, verPlantilla, vistaPrevia, type Pie, type Plantilla } from './plantillas';
 import { guardarEnvio, verEnvio } from './envio';
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
-import { segmentosSugeridos, agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
+import { idsDeSegmento, permisoEnLote, segmentosSugeridos, agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
 import { cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { actualizarBoceto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
@@ -1653,6 +1653,9 @@ api.get('/marketing/segmentos', async (c) => c.json(await listarSegmentos(c.env.
 api.get('/marketing/segmentos/sugeridos', async (c) => c.json(await segmentosSugeridos(c.env.DB, c.get('ctx'))));
 api.post('/marketing/segmentos', async (c) => c.json(await guardarSegmento(c.env.DB, c.get('ctx'), null, await c.req.json<CuerpoSegmento>())));
 // El conteo en vivo (SEG-05): de uno guardado o de la regla que se está armando, con cuántos entran y por qué no el resto.
+// Permiso de marketing en lote (dar o sacar), desde Contactos o desde un segmento; y los contactos de un segmento con un motivo.
+api.post('/marketing/permiso-lote', async (c) => c.json(await permisoEnLote(c.env.DB, c.get('ctx'), await c.req.json())));
+api.post('/marketing/segmentos/ids', async (c) => c.json(await idsDeSegmento(c.env.DB, c.get('ctx'), await c.req.json())));
 api.post('/marketing/segmentos/contar', async (c) => c.json(await contarSegmento(c.env.DB, c.get('ctx'), await c.req.json<PedidoConteo>())));
 api.get('/marketing/segmentos/:id', async (c) => c.json(await verSegmento(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
 api.put('/marketing/segmentos/:id', async (c) => c.json(await guardarSegmento(c.env.DB, c.get('ctx'), Number(c.req.param('id')), await c.req.json<CuerpoSegmento>())));

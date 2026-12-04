@@ -62,6 +62,21 @@ Al importar contactos, Marketing y los administradores ven, antes de importar:
 API: `POST /api/marketing/revisar-emails` (Marketing y Admin), `GET /api/marketing/opciones` y el campo `marketing` de
 `POST /api/import/contact`. El DNS se consulta en `DNS_API_URL` (por defecto `https://cloudflare-dns.com/dns-query`).
 
+### Permiso en lote (pedido de Rodrigo del 04/12/2026)
+
+Para los contactos que ya están en el Hub, sin volver a importarlos: en **Contactos**, con varios elegidos, «Permiso de
+marketing»; y en un segmento, al ver los «sin permiso», «Darles permiso a los N». Se puede:
+
+- **Dar el permiso**: con las mismas reglas que el importador (base, temas, de dónde sale y la confirmación). La supresión
+  manda, quien está en pausa sigue en pausa y quien ya podía recibir queda como estaba. Queda en el historial de cada
+  contacto como «En lote: …» (origen `lote`), con quién lo hizo.
+- **Sacar el permiso**: con motivo obligatorio; pasan a «sin permiso» (no es una baja: no van a la supresión).
+
+Marketing y Admin, sobre los contactos que ven; «Solo mira» no. Hasta 500 por vez (la pantalla y Claude los mandan de a
+500). API: `POST /api/marketing/permiso-lote` (`accion` dar o quitar, `ids`, `base`, `temas`, `detalle`, `confirmo`) y
+`POST /api/marketing/segmentos/ids` (los contactos de un segmento, con `motivo: 'sin_permiso'` solo esos). Prueba:
+`test/permiso-lote.test.mjs`.
+
 ## Parte 3: segmentos y listas (`src/worker/segmentos.ts`, `Segmentos.tsx`, migración 0122)
 
 CRM → Marketing → **Segmentos y listas**. No hay una base aparte: todo sale de los contactos del Hub.
@@ -416,7 +431,7 @@ igual, dan error.
 | Herramientas | Quién las ve |
 |---|---|
 | `marketing_contacto` (estado, permiso, temas, historial), `marketing_baja` | Todos menos Producción y Logística (lo que ve cada uno) |
-| `marketing_opciones` (empezar acá), `marketing_supresion`, `marketing_revisar_emails`, `marketing_importar_contactos`, `marketing_cambiar_contacto` | Marketing y Admin |
+| `marketing_opciones` (empezar acá), `marketing_supresion`, `marketing_revisar_emails`, `marketing_importar_contactos`, `marketing_cambiar_contacto`, `marketing_permiso_lote` (dar o sacar el permiso a varios contactos o a los «sin permiso» de un segmento) | Marketing y Admin |
 | `marketing_segmentos`, `marketing_contar_segmento`, `marketing_guardar_segmento`, `marketing_borrar_segmento`, `marketing_lista` | Marketing y Admin |
 | `marketing_plantillas`, `marketing_vista_previa` (con la revisión antispam), `marketing_guardar_plantilla` (secciones, columnas y estilos), `marketing_borrar_plantilla`, `marketing_ia` (asunto, texto, sección o mail entero; por la misma ruta que la pantalla, con su tope diario), `marketing_subir_imagen` (url o base64), `marketing_catalogos`, `marketing_pie`, `marketing_marca`, `marketing_secciones`, `marketing_guardar_seccion`, `marketing_borrar_seccion`, `marketing_inicios` (parte 4.5), `marketing_versiones`, `marketing_restaurar_version` (parte 4.6) | Marketing y Admin |
 | `marketing_campanas`, `marketing_guardar_campana`, `marketing_campana_copiar`, `marketing_borrar_campana`, `marketing_campana_vista_previa`, `marketing_campana_prueba`, `marketing_campana_estado` (revisión, aprobar, devolver, programar, pausar, cancelar…), `marketing_campana_envios` | Marketing y Admin |

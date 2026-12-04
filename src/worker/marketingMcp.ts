@@ -601,6 +601,36 @@ export const MARKETING_TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/marketing/campanas/correr'),
   },
+  // Permiso en lote (04/12/2026), por las mismas rutas que la barra de Contactos y el segmento.
+  {
+    name: 'marketing_permiso_lote',
+    description: 'Da o saca el permiso de marketing a muchos contactos que ya están en el Hub: por contact_ids, o a los «sin permiso» de un segmento (segmento_id). '
+      + 'accion dar: pide base (ver marketing_opciones), temas, detalle (de dónde sale y cómo dieron el permiso) y confirmo: true, que solo podés mandar si la persona '
+      + 'confirmó en la conversación el texto de confirmación de marketing_opciones; la supresión, los que están en pausa y los sin mail quedan como estaban. '
+      + 'accion quitar: los deja «sin permiso» con el detalle como motivo.',
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accion: { type: 'string', enum: ['dar', 'quitar'] }, contact_ids: { type: 'array', items: { type: 'integer' } },
+        segmento_id: { type: 'integer', description: 'Para dar permiso a los que quedan afuera de ese segmento por no tener permiso.' },
+        base: { type: 'string' }, temas: { type: 'array', items: { type: 'string' } }, detalle: { type: 'string' }, confirmo: { type: 'boolean' },
+      },
+      required: ['accion', 'detalle'],
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      const ids: number[] = a.segmento_id
+        ? ((await llamarApi(env, ctx, exec, 'POST', '/marketing/segmentos/ids', { body: { segmento_id: Number(a.segmento_id), motivo: 'sin_permiso' } })) as { ids: number[] }).ids
+        : (a.contact_ids ?? []).map(Number);
+      if (!ids.length) return { contactos: 0 };
+      const suma: Record<string, number> = {};
+      for (let i = 0; i < ids.length; i += 500) {
+        const r = await llamarApi(env, ctx, exec, 'POST', '/marketing/permiso-lote', { body: { accion: a.accion, ids: ids.slice(i, i + 500), base: a.base, temas: a.temas, detalle: a.detalle, confirmo: a.confirmo === true } }) as Record<string, number>;
+        for (const [k, v] of Object.entries(r)) suma[k] = (suma[k] ?? 0) + v;
+      }
+      return { contactos: ids.length, ...suma };
+    },
+  },
   // Parte 6: el envío real por Amazon SES (envio.ts), por las mismas rutas que la pantalla «Envío».
   {
     name: 'marketing_envio',

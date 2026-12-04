@@ -358,7 +358,7 @@ export async function revisarEmails(db: D1Database, ctx: Ctx, emails: unknown[],
 }
 
 // El permiso de marketing que se elige al importar (IMP-02): se aplica a cada contacto con email del archivo.
-export interface PermisoImportacion { base: string; temas: string[]; detalle: string; confirmo: boolean; archivo?: string }
+export interface PermisoImportacion { base: string; temas: string[]; detalle: string; confirmo: boolean; archivo?: string; origen?: 'importacion' | 'lote' }
 export async function validarPermisoImportacion(db: D1Database, ctx: Ctx, mk: PermisoImportacion) {
   if (!puedeCambiarMarketing(ctx.user)) throw new HttpError(403, 'El permiso de marketing al importar lo eligen Marketing y los administradores.');
   if (!BASES[mk.base]) throw new HttpError(400, 'Base del permiso inválida.');
@@ -372,17 +372,21 @@ export async function validarPermisoImportacion(db: D1Database, ctx: Ctx, mk: Pe
 export const TEXTO_CONFIRMACION = 'Confirmo que estos contactos son clientes de Formas o dieron su permiso para recibir mails, y que no es una base comprada ni armada a mano.';
 
 // Devuelve qué pasó con ese contacto: 'con_permiso' | 'ya_tenia' | 'suprimido' | 'sin_email'.
+// También el permiso en lote de los contactos que ya están (segmentos.ts, permisoEnLote), con origen «lote»: ahí un contacto
+// «en pausa» queda como está (alguien lo pausó a propósito).
 export async function permisoPorImportacion(db: D1Database, ctx: Ctx, contactId: number, emailCrudo: unknown, mk: PermisoImportacion, fila: number) {
   const email = normEmail(emailCrudo);
+  const origen = mk.origen ?? 'importacion';
   if (!email || !emailValido(email)) return 'sin_email' as const;
   if (await supresionDe(db, email)) return 'suprimido' as const;   // IMP-03: la supresión manda
   const antes = await db.prepare('SELECT estado, temas FROM mk_estado WHERE contact_id = ?').bind(contactId).first<{ estado: string; temas: string }>();
   if (antes?.estado === 'puede_recibir') return 'ya_tenia' as const;
-  const evidencia = JSON.stringify({ detalle: String(mk.detalle).trim(), archivo: mk.archivo ?? null, fila, confirmacion: TEXTO_CONFIRMACION,
-    confirmado_por: ctx.user.name, cargado_por: ctx.user.name, origen: 'importacion' });
+  if (antes?.estado === 'pausa' && origen === 'lote') return 'en_pausa' as const;
+  const evidencia = JSON.stringify({ detalle: String(mk.detalle).trim(), archivo: mk.archivo ?? null, fila: origen === 'lote' ? null : fila, confirmacion: TEXTO_CONFIRMACION,
+    confirmado_por: ctx.user.name, cargado_por: ctx.user.name, origen });
   const temas = [...new Set(mk.temas)];
-  const motivo = `Importación${mk.archivo ? ` de ${mk.archivo}` : ''}: ${String(mk.detalle).trim()}`.slice(0, 500);
-  const r = { email, contactId, motivo, origen: 'importacion' };
+  const motivo = (origen === 'lote' ? `En lote: ${String(mk.detalle).trim()}` : `Importación${mk.archivo ? ` de ${mk.archivo}` : ''}: ${String(mk.detalle).trim()}`).slice(0, 500);
+  const r = { email, contactId, motivo, origen };
   await db.batch([
     db.prepare(`INSERT INTO mk_estado (contact_id, estado, base, evidencia, base_at, temas, user_id, updated_at)
       VALUES (?1, 'puede_recibir', ?2, ?3, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -393,4 +397,20 @@ export async function permisoPorImportacion(db: D1Database, ctx: Ctx, contactId:
     hist(db, ctx, { ...r, campo: 'temas', antes: antes ? (JSON.parse(antes.temas) as string[]).join(', ') : '', despues: temas.join(', ') }),
   ]);
   return 'con_permiso' as const;
+}
+
+// Sacar el permiso a muchos (segmentos.ts, permisoEnLote): quedan «sin permiso» los que podían recibir, con el motivo en el
+// historial. No toca la supresión (para eso está la baja) ni a los que ya no tenían permiso.
+export async function quitarPermisos(db: D1Database, ctx: Ctx, contactos: { id: number; email: string | null }[], motivo: string) {
+  if (!contactos.length) return 0;
+  const { results } = await db.prepare("SELECT contact_id FROM mk_estado WHERE estado = 'puede_recibir' AND contact_id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(contactos.map((c) => c.id))).all<{ contact_id: number }>();
+  const con = new Set(results.map((r) => r.contact_id));
+  const stmts: D1PreparedStatement[] = [];
+  for (const c of contactos.filter((x) => con.has(x.id))) {
+    stmts.push(db.prepare("UPDATE mk_estado SET estado = 'sin_permiso', user_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE contact_id = ?").bind(ctx.user.id, c.id));
+    stmts.push(hist(db, ctx, { email: normEmail(c.email), contactId: c.id, campo: 'estado', antes: 'puede_recibir', despues: 'sin_permiso', motivo: `En lote: ${motivo}`.slice(0, 500) }));
+  }
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  return con.size;
 }

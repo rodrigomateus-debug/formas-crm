@@ -45,7 +45,7 @@ import { listarInicios, verInicio } from './inicios';
 import { guardarMarca, listarVersiones, restaurarVersion, verMarca, verVersion, type Marca } from './plantillas';
 import { borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, listarPlantillas, subirImagen, verPie, verPlantilla, vistaPrevia, type Pie, type Plantilla } from './plantillas';
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
-import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
+import { segmentosSugeridos, agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
 import { cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { actualizarBoceto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
@@ -1649,6 +1649,7 @@ api.post('/marketing/supresion/importar', async (c) => {
 
 // Segmentos y listas (segmentos.ts, parte 3): los ven y arman Marketing y Admin.
 api.get('/marketing/segmentos', async (c) => c.json(await listarSegmentos(c.env.DB, c.get('ctx'))));
+api.get('/marketing/segmentos/sugeridos', async (c) => c.json(await segmentosSugeridos(c.env.DB, c.get('ctx'))));
 api.post('/marketing/segmentos', async (c) => c.json(await guardarSegmento(c.env.DB, c.get('ctx'), null, await c.req.json<CuerpoSegmento>())));
 // El conteo en vivo (SEG-05): de uno guardado o de la regla que se está armando, con cuántos entran y por qué no el resto.
 api.post('/marketing/segmentos/contar', async (c) => c.json(await contarSegmento(c.env.DB, c.get('ctx'), await c.req.json<PedidoConteo>())));

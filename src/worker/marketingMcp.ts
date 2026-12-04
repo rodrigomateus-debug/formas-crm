@@ -216,6 +216,14 @@ export const MARKETING_TOOLS: Tool[] = [
     run: async (a, ctx, env) => (a.id ? verSegmento(env.DB, ctx, Number(a.id)) : listarSegmentos(env.DB, ctx)),
   },
   {
+    name: 'marketing_segmentos_sugeridos',
+    description: 'Segmentos sugeridos con criterio de email marketing B2B (clientes del último año, mejores clientes, en riesgo, para reactivar, prospectos en conversación, contactos nuevos, eventos, por unidad, por provincia), con para qué sirve cada uno, un consejo y las buenas prácticas. Son plantillas: no se guardan solas. Para usar uno, ajustá su regla si hace falta (los que traen «ajustar» lo piden), contalo con marketing_contar_segmento y guardalo con marketing_guardar_segmento (tipo dinamico, con su regla y exclusiones). Dice si ya existe uno con ese nombre.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/marketing/segmentos/sugeridos'),
+  },
+  {
     name: 'marketing_contar_segmento',
     description: 'Cuántos contactos entran en un segmento (guardado con segmento_id, o la regla que se está armando) y por qué no entra el resto: sin_email, suprimido, pausa, sin_permiso, '
       + 'sin_tema, interno, negocio_abierto, otro_segmento. Con tema, cuenta solo a los suscriptos a ese tema. ver elige qué muestra (default "entra"; o un motivo).',

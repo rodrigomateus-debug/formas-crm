@@ -89,6 +89,23 @@ queda el suyo).
 API: `GET`/`POST /api/marketing/segmentos`, `GET`/`PUT`/`DELETE /api/marketing/segmentos/:id`,
 `POST /api/marketing/segmentos/contar`, `POST /api/marketing/segmentos/:id/contactos` y `.../quitar`.
 
+### Segmentos sugeridos (pedido de Rodrigo del 04/12/2026)
+
+En la pestaña, el botón **Sugeridos** (abierto de entrada mientras haya menos de 3 segmentos propios) muestra segmentos de
+partida con criterio de email marketing B2B, armados solo con datos que el Hub ya tiene (`SUGERIDOS` en `segmentos.ts`):
+clientes del último año, mejores clientes (3 compras o más), en riesgo, para reactivar (compraron pero no en el último
+año), prospectos en conversación (sin compras y con contacto en 6 meses), contactos nuevos (bienvenida), conocidos en
+eventos, por unidad de negocio y por provincia. Cada uno dice para qué sirve, un consejo, el tema sugerido y qué ajustar.
+«Usar» abre el editor ya cargado; no se guarda nada hasta que se toca Guardar. Son dinámicos: suman solos a los contactos
+nuevos que cumplen la regla. Abajo, una lista corta de buenas prácticas. Lo que dependa de aperturas y clics («no abrió en
+90 días») llega con las métricas (parte 7).
+
+La pantalla deja explícita la diferencia: un segmento **se actualiza solo** (entran los que cumplen la regla cada vez que
+se cuenta o sale una campaña, también los nuevos); una lista fija **se carga a mano** y no suma a nadie sola.
+
+API: `GET /api/marketing/segmentos/sugeridos`. Conector: `marketing_segmentos_sugeridos` (Marketing y Admin), y para
+guardarlo, `marketing_guardar_segmento`.
+
 ## Parte 4: plantillas y editor por bloques (`src/worker/plantillas.ts`, `Plantillas.tsx`, migración 0123)
 
 CRM → Marketing → **Plantillas**. Una plantilla es el contenido: asunto, preheader (EDI-05) y bloques. El marco lo pone el

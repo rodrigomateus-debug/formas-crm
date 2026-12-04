@@ -417,3 +417,39 @@ test('conector: ficha extendida, con los permisos de la pantalla', async () => {
   ok(await admin('archivar_registro', { type: 'deal', id: copia.id }));
   ok(await admin('archivar_registro', { type: 'deal', id: copia.id, restaurar: true }));
 });
+
+// Documentos por el conector: editar, enlaces, desactivar y quitar, con los permisos de la pantalla (subir queda en pantalla).
+test('conector: documentos completo, con los permisos de la pantalla', async () => {
+  const vera = await usuario('vera-docs', { profile: 'comercial' });
+  const ana = await usuario('ana-docs', { profile: 'comercial' });
+  const lu = await usuario('lu-docs', { profile: 'logistica' });
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  const deAna = herramienta(mcpDe(await tokenDe(ana)));
+  const deLu = herramienta(mcpDe(await tokenDe(lu)));
+  const ok = (r) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent; };
+  const igual = async (r, metodo, ruta, body, u) => {
+    const p = await call(metodo, ruta, body, { 'x-dev-user': u.email });
+    assert.ok(p.status >= 400, `${ruta}: ${p.status}`);
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, `Error: ${p.data.error}`);
+  };
+  const fd = new FormData();
+  fd.append('archivo', new File([Buffer.from(`%PDF-1.4\n% Conector ${RUN}\n%%EOF`)], `Conector ${RUN}.pdf`, { type: 'application/pdf' }));
+  fd.append('nombre', `Doc conector ${RUN}`); fd.append('categoria', 'catalogo'); fd.append('paginas', '3');
+  const doc = await (await fetch(`${CRM}/api/documentos`, { method: 'POST', body: fd, headers: { 'x-dev-user': vera.email } })).json();
+  assert.ok(doc.id, JSON.stringify(doc));
+  // Logística no tiene Documentos: el mismo error que en la pantalla.
+  await igual(await deLu('documento_visitantes'), 'GET', '/documentos/visitantes', undefined, lu);
+  ok(await deVera('documento_visitantes'));
+  assert.equal(ok(await deVera('documento_editar', { documento: doc.id, nombre: `Doc conector renombrado ${RUN}` })).nombre, `Doc conector renombrado ${RUN}`);
+  const enl = ok(await deVera('crear_enlace_documento', { documento: doc.id, email: `cliente.${RUN}@example.com` }));
+  const lista = ok(await deVera('documento_enlaces', { documento: doc.id }));
+  const mio = lista.enlaces.find((l) => l.email === `cliente.${RUN}@example.com`);
+  assert.ok(mio?.url?.includes('/d/'));
+  // Otra vendedora no desactiva un enlace ajeno ni quita el documento.
+  await igual(await deAna('desactivar_enlace_documento', { enlace_id: mio.id }), 'DELETE', `/documentos/enlaces/${mio.id}`, undefined, ana);
+  await igual(await deAna('documento_editar', { documento: doc.id, quitar: true }), 'DELETE', `/documentos/${doc.id}`, undefined, ana);
+  ok(await deVera('desactivar_enlace_documento', { enlace_id: mio.id }));
+  ok(await deVera('documento_editar', { documento: doc.id, quitar: true }));
+  assert.ok(enl);
+});

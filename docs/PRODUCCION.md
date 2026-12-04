@@ -369,7 +369,11 @@ del mismo PDV estén en estados distintos (un producto con talles es una sola ta
 
 - **Tablero**: una tarjeta por producto. Arriba dice de qué PDV es: la unidad y «PDV 31901», como en el
   tablero por PDV, el cliente y «2 de 3» (cuál de los productos del PDV es). Sin colores por PDV: el color queda para
-  el estado. Al pasar el mouse se marcan los demás productos del mismo PDV en las otras columnas, como una selección. Clic en la tarjeta abre el pedido.
+  el estado. Al pasar el mouse se marcan los demás productos del mismo PDV en las otras columnas, como una selección.
+- **Clic en una tarjeta** deja elegido su PDV: sus productos quedan marcados en todas las columnas y los demás se apagan.
+  Arriba aparece un resumen («PDV 31901 · 3 productos en 2 estados») con los estados (clic en uno lleva a la tarjeta) y
+  «Ver pedido». Otro clic en la tarjeta, la ✕ o Esc lo sueltan. El pedido se abre con «Ver pedido» o el «PDV n» de la
+  tarjeta. 
 - **Juntos por empresa**: en «pedido al proveedor» e «ingreso proveedor/ stock», los del mismo proveedor; en «en control
   de depósito», «en el impresor» e «impresión aprobada», los del mismo impresor (lo que hay que mandar, retirar o
   reclamar a cada uno). Los que no tienen la empresa cargada, al final («Sin proveedor», «Sin impresor»). En los demás

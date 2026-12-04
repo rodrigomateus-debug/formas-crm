@@ -1244,6 +1244,19 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
   // Cuántos productos tiene cada PDV (los que se ven) y en qué orden, para el «2 de 3».
   const totales = useMemo(() => new Map(pdvs.map((p) => [p.task_id, productosDe(p).map(claveProducto)])), [pdvs]);
   const [hl, setHl] = useState<string | null>(null);
+  // Clic en una tarjeta (pedido de Rodrigo del 04/12/2026): quedan elegidos todos los productos de ese PDV, en todas las
+  // columnas, y los demás se apagan; arriba, un resumen con los estados en que están. Otro clic, la ✕ o Esc lo sueltan.
+  const [fijo, setFijo] = useState<string | null>(null);
+  const elegir = useCallback((id: string) => setFijo((f) => (f === id ? null : id)), []);
+  useEffect(() => {
+    if (!fijo) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setFijo(null); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [fijo]);
+  const pdvFijo = fijo ? pdvs.find((p) => p.task_id === fijo) ?? null : null;
+  useEffect(() => { if (fijo && !pdvFijo) setFijo(null); }, [fijo, pdvFijo]);
+  const marcado = pdvFijo ? pdvFijo.task_id : hl;
   // Arrastrar una tarjeta a otra columna le cambia el estado (como elegirlo en su desplegable).
   const arrastre = useRef<{ p: Pdv; tareas: string[] } | null>(null);
   const [sobre, setSobre] = useState<string | null>(null);
@@ -1256,11 +1269,13 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
   };
   const onDrag = useCallback((d: { p: Pdv; tareas: string[] } | null) => { arrastre.current = d; if (!d) setSobre(null); }, []);
   return (
-    <div className="board prod-board prod-estado-board"
+    <>
+    {pdvFijo && <ResumenPdvFijo p={pdvFijo} v={v} onAbrir={onAbrir} onCerrar={() => setFijo(null)} />}
+    <div className={`board prod-board prod-estado-board${pdvFijo ? ' con-fijo' : ''}`}
       onMouseOver={(e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-pdv]')?.dataset.pdv ?? null; if (t !== hl) setHl(t); }}
       onMouseLeave={() => setHl(null)}>
-      {hl && <style>{`.prod-estado-board .card.prod-prod-card[data-pdv="${CSS.escape(hl)}"] { border-color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent-ink); background: var(--row-sel); }
-        .prod-estado-board .card.prod-prod-card[data-pdv="${CSS.escape(hl)}"] .prod-hijos { background: transparent; }`}</style>}
+      {marcado && <style>{`.prod-estado-board .card.prod-prod-card[data-pdv="${CSS.escape(marcado)}"] { border-color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent-ink); background: var(--row-sel); opacity: 1; }
+        .prod-estado-board .card.prod-prod-card[data-pdv="${CSS.escape(marcado)}"] .prod-hijos { background: transparent; }`}</style>}
       {cols.map((c) => {
         const color = v.estados.find((e) => e.status === c.estado)?.color;
         const dnd = {
@@ -1286,7 +1301,7 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
                   {g.label && <div className="prod-subgrupo" title={g.campo === 'impresor' ? 'Impresor' : 'Proveedor'}>
                     <span className="ellipsis">{g.k === '\uffff' ? g.label : <>{g.campo === 'impresor' && <span className="muted">imp. </span>}<NombreProveedor>{g.label}</NombreProveedor></>}</span><span className="n">{g.n}</span></div>}
                   {g.pdvs.flatMap((p) => productosDe(p).map((x) => (
-                    <TarjetaProducto key={`${p.task_id}:${claveProducto(x)}`} x={x} p={p} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={onAbrir} onDrag={onDrag}
+                    <TarjetaProducto key={`${p.task_id}:${claveProducto(x)}`} x={x} p={p} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={onAbrir} onElegir={elegir} onDrag={onDrag}
                       pos={(totales.get(p.task_id) ?? []).indexOf(claveProducto(x)) + 1} total={totales.get(p.task_id)?.length ?? 1} />
                   )))}
                 </Fragment>
@@ -1297,12 +1312,37 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
         );
       })}
     </div>
+    </>
   );
 }
 const claveProducto = (x: Producto) => (x.k === 'art' ? x.a.task_id : `g:${x.clave}`);
 
-const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarGrupo, onAbrir, onDrag, pos, total }: {
-  x: Producto; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void;
+// El PDV elegido: en qué estados están sus productos, con el link al pedido.
+function ResumenPdvFijo({ p, v, onAbrir, onCerrar }: { p: Pdv; v: Vista; onAbrir: (p: Pdv) => void; onCerrar: () => void }) {
+  const productos = productosDe(p);
+  const porEstado = new Map<string, number>();
+  for (const x of productos) for (const e of new Set((x.k === 'art' ? [x.a] : x.talles).map((a) => a.estado))) porEstado.set(e, (porEstado.get(e) ?? 0) + 1);
+  const orden = v.estados.map((e) => e.status);
+  const estados = [...porEstado.entries()].sort(([a], [b]) => orden.indexOf(a) - orden.indexOf(b));
+  return (
+    <div className="prod-fijo" role="status">
+      {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
+      <b className="prod-npdv">PDV {p.npdv ?? '—'}</b>
+      <span className="ellipsis prod-fijo-cliente">{p.cliente ?? 'Sin cliente'}</span>
+      <span className="muted small">{productos.length === 1 ? '1 producto' : `${productos.length} productos`}{estados.length > 1 ? ` en ${estados.length} estados` : ''}:</span>
+      {/* Clic en un estado: lleva a la tarjeta (la columna puede estar lejos o más abajo). */}
+      {estados.map(([e, n]) => <button key={e} type="button" className="prod-fijo-estado" title="Ir a la tarjeta"
+        onClick={() => document.querySelector(`.prod-estado-board .card.prod-prod-card[data-pdv="${CSS.escape(p.task_id)}"][data-estado="${CSS.escape(e)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' })}>
+        <EstadoPec estado={e} estados={v.estados} />{estados.length > 1 && <span className="small muted">{n}</span>}</button>)}
+      <span className="grow" />
+      {p.record_id && <button type="button" className="btn sm" onClick={() => onAbrir(p)}>Ver pedido</button>}
+      <button type="button" className="btn ghost sm icon" onClick={onCerrar} aria-label="Soltar el PDV" title="Soltar (Esc)"><Icon name="x" size={14} /></button>
+    </div>
+  );
+}
+
+const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarGrupo, onAbrir, onElegir, onDrag, pos, total }: {
+  x: Producto; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; onElegir: (id: string) => void;
   onDrag: (d: { p: Pdv; tareas: string[] } | null) => void; pos: number; total: number;
 }) {
   const ed = v.puede_editar && p.editable;
@@ -1310,13 +1350,15 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
   // Un kit con piezas no se mueve (su estado sale de las piezas), ni lo que espera el anticipo.
   const mueve = ed && arts.every((a) => !a.piezas && a.estado !== ANTICIPO_PEC);
   return (
-    <div className={`card prod-prod-card${p.record_id ? ' abre' : ''}`} data-pdv={p.task_id}
+    <div className="card prod-prod-card abre" data-pdv={p.task_id} data-estado={arts[0]?.estado}
       draggable={mueve} onDragStart={(e) => { if ((e.target as HTMLElement).closest('select, input')) { e.preventDefault(); return; } e.dataTransfer.effectAllowed = 'move'; onDrag({ p, tareas: arts.map((a) => a.task_id) }); }}
       onDragEnd={() => onDrag(null)}
-      onClick={(e) => { if (p.record_id && !clicAdentro(e)) onAbrir(p); }} title={p.record_id ? `Ver el pedido del PDV ${p.npdv}` : undefined}>
+      onClick={(e) => { if (!clicAdentro(e)) onElegir(p.task_id); }} title={`Clic para ver todos los productos del PDV ${p.npdv ?? ""}`}>
       <div className="prod-prod-pdv">
         {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
-        {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv">PDV {p.npdv}</Link> : <span className="prod-npdv">PDV {p.npdv ?? '—'}</span>}
+        {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv" title="Ver el pedido"
+          onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onAbrir(p); } }}>PDV {p.npdv}</Link>
+          : <span className="prod-npdv">PDV {p.npdv ?? '—'}</span>}
         <span className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</span>
         {total > 1 && <span className="small muted prod-de" title={`Producto ${pos} de ${total} del PDV ${p.npdv ?? ''}`}>{pos} de {total}</span>}
       </div>

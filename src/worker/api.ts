@@ -40,6 +40,9 @@ import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { buscarGifs } from './gifs';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
 import { cupoIA, pedirIA, type PedidoIA } from './plantillasia';
+import { borrarSeccion, cambiarSeccion, crearSeccion, listarSecciones } from './secciones';
+import { listarInicios, verInicio } from './inicios';
+import { guardarMarca, verMarca, type Marca } from './plantillas';
 import { borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, listarPlantillas, subirImagen, verPie, verPlantilla, vistaPrevia, type Pie, type Plantilla } from './plantillas';
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
 import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
@@ -1664,6 +1667,15 @@ const origen = (c: { env: Env; req: { url: string } }) => (c.env.APP_URL ?? new 
 api.get('/marketing/plantillas', async (c) => c.json(await listarPlantillas(c.env.DB, c.get('ctx'))));
 api.post('/marketing/plantillas', async (c) => c.json(await guardarPlantilla(c.env.DB, c.get('ctx'), origen(c), null, await c.req.json<Partial<Plantilla>>())));
 // El mail armado como sale (HTML y texto plano), con lo que falta corregir y los avisos.
+// Parte 4.5: la galería de inicio, la marca (la cambia Admin) y las secciones guardadas del equipo.
+api.get('/marketing/plantillas/inicios', (c) => c.json(listarInicios(c.get('ctx'))));
+api.get('/marketing/plantillas/inicios/:clave', (c) => c.json(verInicio(c.get('ctx'), c.req.param('clave'))));
+api.get('/marketing/marca', async (c) => c.json(await verMarca(c.env.DB, c.get('ctx'))));
+api.put('/marketing/marca', async (c) => c.json(await guardarMarca(c.env.DB, c.get('ctx'), await c.req.json<Partial<Marca>>())));
+api.get('/marketing/secciones', async (c) => c.json(await listarSecciones(c.env.DB, c.get('ctx'))));
+api.post('/marketing/secciones', async (c) => c.json(await crearSeccion(c.env.DB, c.get('ctx'), await c.req.json())));
+api.put('/marketing/secciones/:id', async (c) => c.json(await cambiarSeccion(c.env.DB, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
+api.delete('/marketing/secciones/:id', async (c) => c.json(await borrarSeccion(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
 // Parte 4.4: la IA del editor (asunto, texto de un bloque, sección y mail entero), con tope diario por persona.
 api.get('/marketing/plantillas/ia/cupo', async (c) => c.json(await cupoIA(c.env.DB, c.get('ctx'))));
 api.post('/marketing/plantillas/ia', async (c) => c.json(await pedirIA(c.env, c.get('ctx'), await c.req.json<PedidoIA>())));

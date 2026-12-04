@@ -26,12 +26,23 @@ export interface Bloque {
   alto?: number; links?: Array<{ red: string; url: string }>; codigo?: string; filas?: string[][]; encabezado?: boolean;
   estilo?: { alinear?: Alinear; color?: string; tam?: number; fondo?: string }; movil?: { alinear?: Alinear; tam?: number }; ver?: Ver;
 }
-export interface Seccion { tipo: 'seccion'; columnas: Array<{ bloques: Bloque[] }>; anchos?: number[]; estilo?: { fondo?: string; espacio?: number }; movil?: { invertir?: boolean }; ver?: Ver }
+export interface Seccion { tipo: 'seccion'; columnas: Array<{ bloques: Bloque[] }>; anchos?: number[]; estilo?: { fondo?: string; espacio?: number }; movil?: { invertir?: boolean }; ver?: Ver;
+  guardada?: { id: number; version: number } }
 export interface Plantilla { id?: number; nombre: string; asunto: string; preheader: string; bloques: Array<Bloque | Seccion>; secciones?: Seccion[]; updated_at?: string; quien?: string | null }
 interface Doc { nombre: string; asunto: string; preheader: string; secciones: Seccion[] }
 interface Vista { asunto: string; preheader: string; html: string; texto: string; kb: number; max_kb?: number; errores: string[]; avisos: string[]; riesgo?: string[] }
 
 const MARCA = { navy: '#000085', verde: '#8cc63f', texto: '#1f2333', suave: '#5b6070', fondo: '#f2f3f7', linea: '#e3e5ec' };
+// Parte 4.5: la marca que carga Admin (src/worker/plantillas.ts). El lienzo la usa para parecerse al mail que sale.
+export interface Marca { principal: string; acento: string; texto: string; fondo: string; boton: string; boton_texto: string; redondeo: number;
+  encabezado: 'color' | 'blanco'; logo_claro: string; logo_color: string }
+export const MARCA_DEFAULT: Marca = { principal: MARCA.navy, acento: MARCA.verde, texto: MARCA.texto, fondo: MARCA.fondo, boton: MARCA.navy, boton_texto: '#ffffff', redondeo: 8,
+  encabezado: 'color', logo_claro: '', logo_color: '' };
+const MarcaCtx = createContext<Marca>(MARCA_DEFAULT);
+// Las secciones guardadas del equipo (src/worker/secciones.ts).
+export interface Guardada { id: number; nombre: string; seccion: Seccion; version: number; sincronizada: boolean; quien: string | null; updated_at: string; usos: number }
+const sinRef = (s: Seccion) => { const { guardada: _g, ...r } = s; return JSON.stringify(r); };
+const copiaDe = (g: Guardada): Seccion => ({ ...clon(g.seccion), ...(g.sincronizada ? { guardada: { id: g.id, version: g.version } } : {}) });
 const PALETA = ['#000085', '#8cc63f', '#1f2333', '#5b6070', '#f2f3f7', '#eef6e4', '#e8e8ff', '#fff4d6', '#ffffff'];
 const REDES: Record<string, string> = { instagram: 'Instagram', linkedin: 'LinkedIn', facebook: 'Facebook', whatsapp: 'WhatsApp', youtube: 'YouTube', web: 'Sitio web' };
 const EJEMPLO: Record<string, string> = { nombre: 'Lucía', apellido: 'Pérez', empresa: 'Acme S.A.', comercial: 'Martina Gómez' };
@@ -79,7 +90,7 @@ const ANCHOS: Record<number, number[][]> = { 1: [[100]], 2: [[50, 50], [33, 67],
 // Lo que se manda al servidor: una sección de una columna sin nada propio vuelve a ser un bloque suelto, como en la parte 4.
 function compactar(ss: Seccion[]): Array<Bloque | Seccion> {
   return ss.flatMap((s): Array<Bloque | Seccion> => {
-    const simple = s.columnas.length === 1 && !s.estilo?.fondo && s.estilo?.espacio === undefined && (!s.ver || s.ver === 'todos') && !s.movil?.invertir;
+    const simple = s.columnas.length === 1 && !s.guardada && !s.estilo?.fondo && s.estilo?.espacio === undefined && (!s.ver || s.ver === 'todos') && !s.movil?.invertir;
     return simple ? s.columnas[0].bloques : [s];
   });
 }
@@ -149,6 +160,16 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
   }, [pedido]);
 
   const ctxIA: Contexto = useMemo(() => JSON.parse(pedido), [pedido]);
+
+  // Parte 4.5: la marca (para el lienzo) y las secciones guardadas del equipo.
+  const [marca, setMarca] = useState<Marca>(MARCA_DEFAULT);
+  useEffect(() => { http<{ marca: Marca }>('GET', '/marketing/marca').then((r) => setMarca(r.marca), () => undefined); }, []);
+  const [equipo, setEquipo] = useState<Guardada[]>([]);
+  const cargarEquipo = useCallback(() => http<{ secciones: Guardada[] }>('GET', '/marketing/secciones').then((r) => setEquipo(r.secciones), () => undefined), []);
+  useEffect(() => { cargarEquipo(); }, [cargarEquipo]);
+  // Secciones sincronizadas con una versión nueva en el equipo: se avisan arriba del mail y en su panel.
+  const viejas = d.secciones.map((x, i) => ({ x, i, g: x.guardada ? equipo.find((g) => g.id === x.guardada!.id) : undefined }))
+    .filter(({ x, g }) => g && g.version > x.guardada!.version);
   const reRiesgo = useMemo(() => regexRiesgo(vista?.riesgo), [vista?.riesgo?.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cambiar = (fn: (x: Doc) => void, clave = '') => doc.set((x) => { const y = clon(x); fn(y); return y; }, clave);
@@ -232,6 +253,34 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
       setSel({ s: d.secciones.length, c: 0, k: 0 });
     }
   }
+  function agregarGuardada(g: Guardada) {
+    if (!puede) return;
+    const donde = sel ? sel.s + 1 : d.secciones.length;
+    cambiar((y) => { y.secciones.splice(donde, 0, copiaDe(g)); });
+    setSel({ s: donde });
+  }
+  // Traer la versión nueva de una sección del equipo (se ve antes en el panel; Ctrl+Z la deshace).
+  function actualizarDesdeEquipo(idxs: number[]) {
+    cambiar((y) => { for (const i of idxs) { const g = equipo.find((e) => e.id === y.secciones[i].guardada?.id); if (g) y.secciones[i] = copiaDe(g); } });
+  }
+  async function guardarEnEquipo(i: number, nombre: string, sincronizada: boolean) {
+    try {
+      const g = await http<Guardada>('POST', '/marketing/secciones', { nombre, sincronizada, seccion: d.secciones[i] });
+      if (g.sincronizada) cambiar((y) => { y.secciones[i].guardada = { id: g.id, version: g.version }; });
+      await cargarEquipo();
+      toast(`«${g.nombre}» quedó en Secciones del equipo`);
+    } catch (e) { toast((e as Error).message, true); }
+  }
+  async function subirCambiosAlEquipo(i: number) {
+    const ref = d.secciones[i].guardada; if (!ref) return;
+    try {
+      const g = await http<Guardada>('PUT', `/marketing/secciones/${ref.id}`, { seccion: d.secciones[i] });
+      cambiar((y) => { y.secciones[i].guardada = { id: g.id, version: g.version }; });
+      await cargarEquipo();
+      toast(g.usos > 1 ? `Listo: las otras ${g.usos - 1} plantillas que la usan van a ver el aviso para actualizarla` : 'Listo: la sección del equipo quedó actualizada');
+    } catch (e) { toast((e as Error).message, true); }
+  }
+
   // Parte 4.4: lo que arma la IA entra como cualquier otro cambio (Ctrl+Z lo deshace).
   function agregarSeccionIA(s: Seccion) {
     if (!puede) return;
@@ -256,7 +305,7 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
   const sensores = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
   const alEmpezar = (e: DragStartEvent) => {
     const a = e.active.data.current as Origen;
-    setArrastrando(a.origen === 'paleta' ? NOMBRE[a.tipo] : a.origen === 'prearmada' ? PREARMADAS[a.i].nombre : a.origen === 'seccion' ? 'Sección' : NOMBRE[d.secciones[a.s].columnas[a.c].bloques[a.k].tipo]);
+    setArrastrando(a.origen === 'paleta' ? NOMBRE[a.tipo] : a.origen === 'prearmada' ? PREARMADAS[a.i].nombre : a.origen === 'guardada' ? (equipo.find((g) => g.id === a.id)?.nombre ?? 'Sección') : a.origen === 'seccion' ? 'Sección' : NOMBRE[d.secciones[a.s].columnas[a.c].bloques[a.k].tipo]);
   };
   const alSoltar = (e: DragEndEvent) => {
     setArrastrando(null);
@@ -267,7 +316,7 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
     if (z.zona === 'col' && tipoQueVa && SOLO_UNA_COLUMNA.includes(tipoQueVa) && d.secciones[z.s].columnas.length > 1) {
       toast(`${NOMBRE[tipoQueVa]} va en una sección de una sola columna.`, true); return;
     }
-    if (z.zona === 'col' && (a.origen === 'seccion' || a.origen === 'prearmada')) return;
+    if (z.zona === 'col' && (a.origen === 'seccion' || a.origen === 'prearmada' || a.origen === 'guardada')) return;
     let nuevaSel: Sel = null;
     cambiar((y) => {
       // Se marca lo que se mueve con null, se inserta en el destino y después se limpian los null: así los índices del
@@ -278,6 +327,7 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
       const fuente = a.origen === 'bloque' ? ss[a.s] : null;
       if (a.origen === 'paleta') bloque = nuevo(a.tipo);
       else if (a.origen === 'prearmada') { const p = PREARMADAS[a.i]; seccion = p.arma ? p.arma() : seccionDe(p.anchos); }
+      else if (a.origen === 'guardada') { const g = equipo.find((e) => e.id === a.id); if (!g) return; seccion = copiaDe(g); }
       else if (a.origen === 'bloque') {
         const bs = ss[a.s]!.columnas[a.c].bloques as Array<Bloque | null>;
         bloque = bs[a.k]; bs[a.k] = null;
@@ -315,6 +365,7 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
   };
 
   return (
+    <MarcaCtx.Provider value={marca}>
     <div className="content mkc">
       <div className="page-head">
         <div><Link to="/marketing?t=plantillas" className="small muted">← Plantillas</Link>
@@ -331,7 +382,7 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
       </div>
       <DndContext sensors={sensores} collisionDetection={colision} onDragStart={alEmpezar} onDragEnd={alSoltar} onDragCancel={() => setArrastrando(null)}>
         <div className={`mkc-grilla${arrastrando ? ' arrastrando' : ''}`}>
-          {puede && <Paleta onBloque={agregar} onSeccion={agregarSeccion} ctx={ctxIA} onSeccionIA={agregarSeccionIA} onMailEntero={() => setIaMail(true)} />}
+          {puede && <Paleta onBloque={agregar} onSeccion={agregarSeccion} equipo={equipo} onGuardada={agregarGuardada} ctx={ctxIA} onSeccionIA={agregarSeccionIA} onMailEntero={() => setIaMail(true)} />}
           <div className="mkc-centro">
             <div className="mkc-barra row" style={{ gap: 6 }}>
               <button type="button" className={`chip${modo === 'pc' ? ' on' : ''}`} onClick={() => setModo('pc')}>Computadora</button>
@@ -340,6 +391,11 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
               <button className="btn sm ghost icon" disabled={!doc.puedeDeshacer} onClick={doc.deshacer} title="Deshacer (Ctrl+Z)" aria-label="Deshacer"><Icon name="undo" size={15} /></button>
               <button className="btn sm ghost icon" disabled={!doc.puedeRehacer} onClick={doc.rehacer} title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer"><span style={{ display: 'inline-flex', transform: 'scaleX(-1)' }}><Icon name="undo" size={15} /></span></button>
             </div>
+            {viejas.length > 0 && <div className="mkc-aviso-equipo small">
+              <span className="grow">{viejas.length === 1 ? `La sección del equipo «${viejas[0].g!.nombre}» tiene una versión nueva.` : `${viejas.length} secciones del equipo tienen una versión nueva.`}</span>
+              <button type="button" className="btn sm ghost" onClick={() => setSel({ s: viejas[0].i })}>Revisar</button>
+              {puede && <button type="button" className="btn sm" onClick={() => actualizarDesdeEquipo(viejas.map((v) => v.i))}>Actualizar {viejas.length > 1 ? 'todas' : ''}</button>}
+            </div>}
             <RiesgoCtx.Provider value={reRiesgo}>
               <Lienzo d={d} sel={sel} setSel={setSel} modo={modo} puede={puede} arrastrando={!!arrastrando}
                 acciones={{ quitar, duplicar, moverSeccion }} />
@@ -350,7 +406,8 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
               ? <PanelBloque key={`${sel.s}-${sel.c}-${sel.k}`} b={bloqueSel} modo={modo} puede={puede} ctx={ctxIA} onCerrar={() => setSel(null)}
                   onChange={(fn, clave) => setBloque(sel.s, sel.c, sel.k, fn, clave)} />
               : seccionSel && sel
-                ? <PanelSeccion key={sel.s} s={seccionSel} puede={puede} onCerrar={() => setSel(null)} onChange={(fn, clave) => cambiar((y) => fn(y.secciones[sel.s]), clave)} />
+                ? <PanelSeccion key={sel.s} s={seccionSel} puede={puede} onCerrar={() => setSel(null)} onChange={(fn, clave) => cambiar((y) => fn(y.secciones[sel.s]), clave)}
+                    equipo={equipo} onGuardar={(nombre, sinc) => guardarEnEquipo(sel.s, nombre, sinc)} onSubir={() => subirCambiosAlEquipo(sel.s)} onTraer={() => actualizarDesdeEquipo([sel.s])} />
                 : <PanelMail d={d} puede={puede} vista={vista} ctx={ctxIA} onChange={(x, clave) => cambiar((y) => Object.assign(y, x), clave)} />}
             <Revision vista={vista} onIr={irA} />
           </div>
@@ -360,6 +417,7 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
       {iaMail && puede && <MailConIA hayContenido={d.secciones.length > 0} onUsar={usarPropuesta} onCerrar={() => setIaMail(false)} />}
       {previa && <Modal title="Vista previa: así sale el mail" wide onClose={() => setPrevia(false)}><VistaPrevia bloques={compactar(d.secciones)} asunto={d.asunto} preheader={d.preheader} /></Modal>}
     </div>
+    </MarcaCtx.Provider>
   );
 }
 
@@ -379,7 +437,7 @@ const colision: CollisionDetection = (args) => {
   return mejor ? [{ id: mejor.id, data: { droppableContainer: args.droppableContainers.find((c) => c.id === mejor!.id), value: mejor.d } }] : [];
 };
 
-type Origen = { origen: 'paleta'; tipo: Tipo } | { origen: 'prearmada'; i: number } | { origen: 'bloque'; s: number; c: number; k: number } | { origen: 'seccion'; s: number };
+type Origen = { origen: 'paleta'; tipo: Tipo } | { origen: 'prearmada'; i: number } | { origen: 'guardada'; id: number } | { origen: 'bloque'; s: number; c: number; k: number } | { origen: 'seccion'; s: number };
 type Destino = { zona: 'entre'; i: number } | { zona: 'col'; s: number; c: number; k: number };
 
 // ---------- Paleta ----------
@@ -389,7 +447,8 @@ function Arrastrable({ id, data, children, className, onClick, title }: { id: st
   return <button type="button" ref={setNodeRef} {...listeners} {...attributes} className={className} onClick={onClick} title={title} style={{ opacity: isDragging ? 0.4 : 1 }}>{children}</button>;
 }
 
-function Paleta({ onBloque, onSeccion, ctx, onSeccionIA, onMailEntero }: { onBloque: (t: Tipo) => void; onSeccion: (i: number) => void; ctx: Contexto; onSeccionIA: (s: Seccion) => void; onMailEntero: () => void }) {
+function Paleta({ onBloque, onSeccion, equipo, onGuardada, ctx, onSeccionIA, onMailEntero }: { onBloque: (t: Tipo) => void; onSeccion: (i: number) => void; equipo: Guardada[]; onGuardada: (g: Guardada) => void;
+  ctx: Contexto; onSeccionIA: (s: Seccion) => void; onMailEntero: () => void }) {
   const [tab, setTab] = useState<'bloques' | 'secciones' | 'ia'>('bloques');
   return (
     <div className="mkc-paleta">
@@ -403,10 +462,20 @@ function Paleta({ onBloque, onSeccion, ctx, onSeccionIA, onMailEntero }: { onBlo
             <Arrastrable key={t} id={`pal-${t}`} data={{ origen: 'paleta', tipo: t }} className="mkc-ficha" onClick={() => onBloque(t)} title="Arrastralo al mail, o tocalo para agregarlo">
               <Icon name={ic} size={18} /><span>{l}</span>
             </Arrastrable>))}</div>
-        : <div className="mkc-fichas una">{PREARMADAS.map((p, i) => (
+        : <>
+          <div className="mkc-fichas una">{PREARMADAS.map((p, i) => (
             <Arrastrable key={p.nombre} id={`pre-${i}`} data={{ origen: 'prearmada', i }} className="mkc-ficha ancha" onClick={() => onSeccion(i)} title="Arrastrala al mail, o tocala para agregarla al final">
               <span className="mkc-mini">{p.anchos.map((a, j) => <i key={j} style={{ flex: a }} />)}</span><span>{p.nombre}</span>
-            </Arrastrable>))}</div>}
+            </Arrastrable>))}</div>
+          <div className="small muted" style={{ margin: '12px 2px 6px', fontWeight: 600 }}>Del equipo</div>
+          {equipo.length ? <div className="mkc-fichas una">{equipo.map((g) => (
+            <Arrastrable key={g.id} id={`eq-${g.id}`} data={{ origen: 'guardada', id: g.id }} className="mkc-ficha ancha" onClick={() => onGuardada(g)}
+              title={`${g.sincronizada ? 'Sincronizada: si alguien la cambia, avisa en las plantillas que la usan' : 'Se copia: cada plantilla la cambia por su lado'}${g.quien ? `. Última vez: ${g.quien}` : ''}`}>
+              <span className="mkc-mini">{g.seccion.columnas.map((_, j) => <i key={j} style={{ flex: g.seccion.anchos?.[j] ?? 1 }} />)}</span>
+              <span className="grow" style={{ textAlign: 'left' }}>{g.nombre}</span>{g.sincronizada && <span title="Sincronizada">⟳</span>}
+            </Arrastrable>))}</div>
+            : <p className="small muted" style={{ margin: '0 2px' }}>Elegí una sección del mail y tocá «Guardar para el equipo» para reusarla en otras plantillas.</p>}
+        </>}
       {tab !== 'ia' && <p className="small muted" style={{ margin: '10px 2px 0' }}>Arrastrá al mail o tocá para agregar. Ctrl+Z deshace.</p>}
     </div>
   );
@@ -422,11 +491,13 @@ function Soltar({ id, data, vacia, children }: { id: string; data: Destino; vaci
 interface Acciones { quitar: (x: Sel) => void; duplicar: (x: Sel) => void; moverSeccion: (s: number, d: number) => void }
 
 function Lienzo({ d, sel, setSel, modo, puede, arrastrando, acciones }: { d: Doc; sel: Sel; setSel: (x: Sel) => void; modo: 'pc' | 'movil'; puede: boolean; arrastrando: boolean; acciones: Acciones }) {
+  const m = useContext(MarcaCtx);
+  const blanca = m.encabezado === 'blanco' && !!m.logo_color;
   return (
     <div className="mkc-fondo" onClick={() => setSel(null)}>
       <div className={`mkc-mail${modo === 'movil' ? ' movil' : ''}`}>
-        <div className="mkc-cabecera"><img src="/d/formas-logo-white.png" alt="Formas" /></div>
-        <div className="mkc-franja" />
+        <div className="mkc-cabecera" style={{ background: blanca ? '#ffffff' : m.principal }}><img src={blanca ? m.logo_color : m.logo_claro || '/d/formas-logo-white.png'} alt="Formas" /></div>
+        <div className="mkc-franja" style={{ background: m.acento }} />
         <div style={{ height: 20 }} />
         {puede && <Soltar id="entre-0" data={{ zona: 'entre', i: 0 }} />}
         {d.secciones.map((s, i) => (
@@ -455,7 +526,7 @@ function SeccionVista({ s, i, sel, setSel, modo, puede, arrastrando, acciones, t
   return (
     <div ref={drag.setNodeRef} className={`mkc-seccion${elegida ? ' elegida' : ''}${oculta ? ' oculta' : ''}`} style={{ background: s.estilo?.fondo || undefined, paddingTop: s.estilo?.espacio ?? (s.estilo?.fondo ? 24 : 0), paddingBottom: s.estilo?.espacio ?? (s.estilo?.fondo ? 6 : 0), opacity: drag.isDragging ? 0.35 : undefined }}
       onClick={(e) => { e.stopPropagation(); setSel({ s: i }); }}>
-      {(multi || s.estilo?.fondo || elegida) && <span className="mkc-etiqueta">Sección{multi ? ` · ${s.columnas.length} columnas` : ''}{oculta ? ` · solo ${s.ver === 'pc' ? 'computadora' : 'celular'}` : ''}</span>}
+      {(multi || s.estilo?.fondo || elegida || s.guardada) && <span className="mkc-etiqueta">{s.guardada ? 'Sección del equipo' : 'Sección'}{multi ? ` · ${s.columnas.length} columnas` : ''}{oculta ? ` · solo ${s.ver === 'pc' ? 'computadora' : 'celular'}` : ''}</span>}
       {puede && <div className="mkc-herr seccion">
         <button type="button" className="mkc-asa" {...drag.listeners} {...drag.attributes} title="Arrastrar la sección" aria-label="Arrastrar la sección" onClick={(e) => e.stopPropagation()}>⠿</button>
         <button type="button" disabled={i === 0} onClick={(e) => { e.stopPropagation(); acciones.moverSeccion(i, -1); }} aria-label="Subir">↑</button>
@@ -539,14 +610,15 @@ function Hueco({ texto, alto = 120 }: { texto: string; alto?: number }) {
 function Contenido({ b, al, tam, ancho }: { b: Bloque; al?: Alinear; tam?: number; ancho: number }) {
   const e = b.estilo ?? {};
   const re = useContext(RiesgoCtx);
+  const m = useContext(MarcaCtx);
   const conVariables = (x: string) => marcarRiesgo(conVariablesBase(x), re);
   const textoAHtml = (x: string) => marcarRiesgo(textoAHtmlBase(x), re);
   const enLinea = (x: string) => marcarRiesgo(enLineaBase(x), re);
   switch (b.tipo) {
-    case 'titulo': return <h1 className="mkc-h1" style={{ fontSize: tam ?? 24, color: e.color || MARCA.navy }} dangerouslySetInnerHTML={{ __html: conVariables(escHtml(b.texto || 'Título')) }} />;
-    case 'texto': return <div className="mkc-texto" style={{ fontSize: tam ?? 16, color: e.color || MARCA.texto }} dangerouslySetInnerHTML={{ __html: textoAHtml(b.texto || 'Texto') }} />;
+    case 'titulo': return <h1 className="mkc-h1" style={{ fontSize: tam ?? 24, color: e.color || m.principal }} dangerouslySetInnerHTML={{ __html: conVariables(escHtml(b.texto || 'Título')) }} />;
+    case 'texto': return <div className="mkc-texto" style={{ fontSize: tam ?? 16, color: e.color || m.texto }} dangerouslySetInnerHTML={{ __html: textoAHtml(b.texto || 'Texto') }} />;
     case 'imagen': return b.src ? <img src={b.src} alt={b.alt} className="mkc-img" style={{ maxWidth: ancho, marginLeft: al === 'center' || al === 'right' ? 'auto' : undefined, marginRight: al === 'center' ? 'auto' : undefined }} /> : <Hueco texto="Imagen: elegila en el panel" />;
-    case 'boton': return <div style={{ textAlign: al ?? 'left' }}><span className="mkc-boton" style={{ background: e.fondo || MARCA.navy }} dangerouslySetInnerHTML={{ __html: conVariables(escHtml(b.texto || 'Botón')) }} /></div>;
+    case 'boton': return <div style={{ textAlign: al ?? 'left' }}><span className="mkc-boton" style={{ background: e.fondo || m.boton, color: e.fondo ? '#ffffff' : m.boton_texto, borderRadius: m.redondeo }} dangerouslySetInnerHTML={{ __html: conVariables(escHtml(b.texto || 'Botón')) }} /></div>;
     case 'productos': return <div className="mkc-productos">{(b.items ?? []).map((it, i) => (
       <div key={i}>{it.src ? <img src={it.src} alt={it.alt || it.nombre} /> : <Hueco texto="Foto" alto={100} />}<b>{it.nombre || 'Producto'}</b>{it.detalle && <span>{it.detalle}</span>}</div>))}</div>;
     case 'catalogo': return <div className="mkc-caja row" style={{ gap: 14 }}><Hueco texto="Tapa" alto={110} /><div><b className="mkc-cajat">{b.titulo || 'Catálogo'}</b>{b.texto && <div className="mkc-texto" dangerouslySetInnerHTML={{ __html: textoAHtml(b.texto) }} />}<span className="mkc-boton">{b.boton || 'Ver el catálogo'}</span></div></div>;
@@ -554,11 +626,11 @@ function Contenido({ b, al, tam, ancho }: { b: Bloque; al?: Alinear; tam?: numbe
     case 'separador': return <hr className="mkc-hr" />;
     case 'espaciador': return <div className="mkc-espacio" style={{ height: b.alto ?? 24 }} />;
     case 'redes': return <div style={{ textAlign: al ?? 'center' }}>{(b.links ?? []).map((l, i) => <span key={i} className="mkc-red">{REDES[l.red] ?? 'Red'}</span>)}</div>;
-    case 'destacado': return <div className="mkc-caja" style={{ background: e.fondo || MARCA.fondo, textAlign: al ?? 'center' }}>
-      <b className="mkc-cajat" style={{ color: e.color || MARCA.navy }} dangerouslySetInnerHTML={{ __html: conVariables(escHtml(b.titulo || 'Destacado')) }} />
+    case 'destacado': return <div className="mkc-caja" style={{ background: e.fondo || m.fondo, textAlign: al ?? 'center' }}>
+      <b className="mkc-cajat" style={{ color: e.color || m.principal }} dangerouslySetInnerHTML={{ __html: conVariables(escHtml(b.titulo || 'Destacado')) }} />
       {b.texto && <div className="mkc-texto" style={{ fontSize: 15 }} dangerouslySetInnerHTML={{ __html: textoAHtml(b.texto) }} />}
       {b.codigo && <span className="mkc-codigo">{b.codigo}</span>}</div>;
-    case 'video': return <div>{b.src ? <img src={b.src} alt={b.alt} className="mkc-img" /> : <Hueco texto="Miniatura del video" />}<p className="mkc-texto" style={{ textAlign: al ?? 'left', fontWeight: 600, color: MARCA.navy, margin: '8px 0 0' }}>▶ Ver el video</p></div>;
+    case 'video': return <div>{b.src ? <img src={b.src} alt={b.alt} className="mkc-img" /> : <Hueco texto="Miniatura del video" />}<p className="mkc-texto" style={{ textAlign: al ?? 'left', fontWeight: 600, color: m.principal, margin: '8px 0 0' }}>▶ Ver el video</p></div>;
     case 'tabla': return <table className="mkc-tabla"><tbody>{(b.filas ?? []).map((f, i) => <tr key={i}>{f.map((c, j) => <td key={j} style={{ fontWeight: b.encabezado && i === 0 ? 700 : undefined, textAlign: al }} dangerouslySetInnerHTML={{ __html: enLinea(c) }} />)}</tr>)}</tbody></table>;
   }
   return null;
@@ -696,7 +768,8 @@ function MostrarEn({ value, onChange, disabled }: { value?: Ver; onChange: (v: V
     <button key={k} type="button" disabled={disabled} className={`chip${(value ?? 'todos') === k ? ' on' : ''}`} onClick={() => onChange(k)}>{l}</button>)}</div>;
 }
 
-function PanelSeccion({ s, puede, onChange, onCerrar }: { s: Seccion; puede: boolean; onChange: (fn: (s: Seccion) => void, clave?: string) => void; onCerrar: () => void }) {
+function PanelSeccion({ s, puede, onChange, onCerrar, equipo, onGuardar, onSubir, onTraer }: { s: Seccion; puede: boolean; onChange: (fn: (s: Seccion) => void, clave?: string) => void; onCerrar: () => void;
+  equipo: Guardada[]; onGuardar: (nombre: string, sincronizada: boolean) => void; onSubir: () => void; onTraer: () => void }) {
   const n = s.columnas.length;
   const anchos = s.anchos ?? ANCHOS[n][0];
   const columnas = (m: number) => onChange((x) => {
@@ -727,6 +800,49 @@ function PanelSeccion({ s, puede, onChange, onCerrar }: { s: Seccion; puede: boo
         {n > 1 && <label className="row small" style={{ gap: 6, alignItems: 'center' }}><input type="checkbox" disabled={!puede} checked={!!s.movil?.invertir} onChange={(e) => onChange((x) => { x.movil = { ...x.movil, invertir: e.target.checked }; })} />
           Invertir el orden al apilar (la columna de la derecha queda arriba)</label>}
         <MostrarEn disabled={!puede} value={s.ver} onChange={(v) => onChange((x) => { if (v === 'todos') delete x.ver; else x.ver = v; })} />
+      </div>
+      <DelEquipo s={s} puede={puede} equipo={equipo} onGuardar={onGuardar} onSubir={onSubir} onTraer={onTraer} onDesvincular={() => onChange((x) => { delete x.guardada; })} />
+    </div>
+  );
+}
+
+// Parte 4.5: guardar la sección para el equipo, o (si es una sincronizada) traer la versión nueva o subir los cambios.
+function DelEquipo({ s, puede, equipo, onGuardar, onSubir, onTraer, onDesvincular }: { s: Seccion; puede: boolean; equipo: Guardada[];
+  onGuardar: (nombre: string, sincronizada: boolean) => void; onSubir: () => void; onTraer: () => void; onDesvincular: () => void }) {
+  const [abierto, setAbierto] = useState(false);
+  const [nombre, setNombre] = useState('');
+  const [sinc, setSinc] = useState(true);
+  const g = s.guardada ? equipo.find((e) => e.id === s.guardada!.id) : undefined;
+  if (s.guardada) {
+    return (
+      <div className="mkc-equipo stack small" style={{ gap: 6 }}>
+        <b>Sección del equipo{g ? `: ${g.nombre}` : ''}</b>
+        {!g && <span className="muted">Ya no está en Secciones del equipo. Esta plantilla se queda con su copia.</span>}
+        {g && g.version > s.guardada.version && <>
+          <span>Hay una versión nueva{g.quien ? ` (la cambió ${g.quien})` : ''}. Así queda:</span>
+          <MiniSeccion s={g.seccion} />
+          {puede && <button type="button" className="btn sm primary" onClick={onTraer}>Actualizar esta sección</button>}
+        </>}
+        {g && g.version === s.guardada.version && sinRef(s) !== sinRef(g.seccion) && <>
+          <span className="muted">La cambiaste en esta plantilla. {g.usos > 1 ? `Se usa en ${g.usos} plantillas: si subís los cambios, las otras van a ver el aviso para actualizarla.` : ''}</span>
+          {puede && <button type="button" className="btn sm" onClick={onSubir}>Guardar los cambios para el equipo</button>}
+        </>}
+        {g && g.version === s.guardada.version && sinRef(s) === sinRef(g.seccion) && <span className="muted">Está igual a la del equipo{g.usos > 1 ? ` (se usa en ${g.usos} plantillas)` : ''}.</span>}
+        {puede && <button type="button" className="btn sm ghost" style={{ justifySelf: 'start' }} onClick={onDesvincular}>Desvincular (que quede como copia)</button>}
+      </div>
+    );
+  }
+  if (!puede) return null;
+  if (!abierto) return <button type="button" className="btn sm ghost" style={{ justifySelf: 'start' }} onClick={() => setAbierto(true)}><Icon name="plus" size={13} />Guardar para el equipo</button>;
+  return (
+    <div className="mkc-equipo stack small" style={{ gap: 6 }}>
+      <b>Guardar para el equipo</b>
+      <input className="input" autoFocus placeholder="Nombre (ej.: Cierre con datos de contacto)" value={nombre} onChange={(e) => setNombre(e.target.value)} />
+      <label className="row" style={{ gap: 6, alignItems: 'flex-start' }}><input type="checkbox" checked={sinc} onChange={(e) => setSinc(e.target.checked)} />
+        <span>Sincronizada: si alguien la cambia, las plantillas que la usan muestran un aviso para revisarla y actualizarla. Sin esto, se copia y cada plantilla la cambia por su lado.</span></label>
+      <div className="row" style={{ gap: 6 }}>
+        <button type="button" className="btn sm primary" disabled={!nombre.trim()} onClick={() => { onGuardar(nombre.trim(), sinc); setAbierto(false); setNombre(''); }}>Guardar</button>
+        <button type="button" className="btn sm ghost" onClick={() => setAbierto(false)}>Cancelar</button>
       </div>
     </div>
   );

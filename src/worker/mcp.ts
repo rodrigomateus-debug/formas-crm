@@ -14,6 +14,7 @@ import { cambiarEstadoIdea, listarIdeas } from './ideas';
 import { DOCUMENTOS_TOOLS } from './documentosMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
+import { CRONOGRAMA_TOOLS } from './cronogramaMcp';
 import type { Exec } from './mcpPuente';
 import { emitiendo, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, visibleSql } from './alcance';
@@ -527,6 +528,7 @@ const TOOLS: Tool[] = [
   // Herramientas que pasan por las rutas de la pantalla (mcpPuente.ts): mismos permisos de perfil y validaciones.
   ...NOTIFICACIONES_TOOLS,
   ...PRODUCCION_TOOLS,
+  ...CRONOGRAMA_TOOLS,
   // Facturación desde el Hub (facturacion.ts, docs/FACTURACION.md): solo para el agente de facturación (o un administrador).
   // El agente nunca aprueba: la emisión se aprueba en la pantalla, con la sesión de una persona con «Aprueba facturas».
   {

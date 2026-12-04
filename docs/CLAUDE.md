@@ -25,6 +25,11 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
 - **Documentos** (`documentosMcp.ts`): ver la biblioteca, crear enlaces y preguntar quién leyó qué, con los mismos
   permisos que la pantalla ([DOCUMENTOS.md](DOCUMENTOS.md#desde-claude-y-mapa-de-calor-fase-3-documentosmcpts)).
 - **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
+- **Cronograma y Entregas** (`cronogramaMcp.ts`): `cronograma_semana`, `cronograma_ruta`, `cronograma_accion` (mover,
+  hecho, colgar, enviado, bultos, chofer, hora, expreso, nota del día, sugerencia), `notas_logistica`, `remitos_pedido`,
+  `remitos_para_revisar` y `entrega_accion` (revisar remito, asignar renglón, finalizar o reabrir la entrega). Editan
+  Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
+  Marketing no lo tiene.
 - **Producción de una empresa** (`produccionMcp.ts`): lo que está en producción en un proveedor o impresor. Como en la
   pantalla, no está en Ventas ni Marketing, y Producción ve solo las empresas que son proveedores o están en un pedido.
 

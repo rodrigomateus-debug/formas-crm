@@ -60,3 +60,44 @@ test('conector: las herramientas que pasan por la API tienen los permisos de la 
   // Las de Pepe no las ve Vera.
   assert.ok(!(await deVera('notificaciones')).structuredContent.items.some((n) => n.id === aviso.id));
 });
+
+// PR 3 del plan: Cronograma y Entregas por el conector, con los perfiles de la pantalla (cronograma.ts, remitos.ts, logistica.ts).
+test('conector: cronograma y entregas, con los perfiles de la pantalla', async () => {
+  const lu = await usuario('lu-crono', { profile: 'logistica' });
+  const vera = await usuario('vera-crono', { profile: 'comercial' });
+  const eva = await usuario('eva-crono', { perfiles: ['marketing'] });
+  const deLu = herramienta(mcpDe(await tokenDe(lu)));
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  const deEva = herramienta(mcpDe(await tokenDe(eva)));
+  const ok = (r) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent; };
+  const igual = async (r, metodo, ruta, body, u) => {
+    const p = await call(metodo, ruta, body, { 'x-dev-user': u.email });
+    assert.ok(p.status >= 400, `${ruta}: ${p.status}`);
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, `Error: ${p.data.error}`);
+  };
+  const pedido = (await call('POST', '/records/order', { props: { hs_order_name: `Cronograma conector ${RUN}`, owner_id: vera.id } })).data;
+
+  // Logística: ve la semana y la ruta, y anota la nota del día.
+  const semana = ok(await deLu('cronograma_semana', { desde: '2026-12-07', hasta: '2026-12-11' }));
+  assert.equal(semana.puede_editar, true);
+  assert.ok(Array.isArray(semana.movimientos));
+  ok(await deLu('cronograma_ruta', { fecha: '2026-12-09' }));
+  const nota = ok(await deLu('cronograma_accion', { accion: 'nota_del_dia', datos: { fecha: '2026-12-09', texto: `Camioneta al service ${RUN}` } }));
+  assert.ok(nota.id);
+  assert.ok(ok(await deLu('cronograma_semana', { desde: '2026-12-09', hasta: '2026-12-09' })).notas.some((n) => n.id === nota.id));
+  ok(await deLu('remitos_para_revisar', {}));
+
+  // Ventas: mira la semana (lo suyo), anota sobre la entrega de su pedido y ve sus remitos; no cambia el cronograma ni ve la bandeja.
+  assert.equal(ok(await deVera('cronograma_semana', {})).puede_editar, false);
+  const nv = ok(await deVera('notas_logistica', { accion: 'anotar', record_id: pedido.id, texto: 'Recibe Juan de 9 a 13' }));
+  assert.ok(ok(await deLu('notas_logistica', { accion: 'ver', record_id: pedido.id })).notas.some((n) => n.id === nv.id));
+  ok(await deVera('remitos_pedido', { id: pedido.id }));
+  await igual(await deVera('cronograma_accion', { accion: 'nota_del_dia', datos: { fecha: '2026-12-09', texto: 'x' } }), 'POST', '/cronograma/notas', { fecha: '2026-12-09', texto: 'x' }, vera);
+  await igual(await deVera('remitos_para_revisar', {}), 'GET', '/remitos/revisar', undefined, vera);
+  await igual(await deVera('entrega_accion', { accion: 'finalizar', pedido: pedido.id, datos: { motivo: 'falta' } }), 'POST', `/records/order/${pedido.id}/entrega/finalizar`, { motivo: 'falta' }, vera);
+
+  // Marketing no tiene Cronograma ni Entregas.
+  await igual(await deEva('cronograma_semana', { desde: '2026-12-07', hasta: '2026-12-11' }), 'GET', '/cronograma?desde=2026-12-07&hasta=2026-12-11', undefined, eva);
+  await igual(await deEva('remitos_pedido', { id: pedido.id }), 'GET', `/records/order/${pedido.id}/remitos`, undefined, eva);
+});

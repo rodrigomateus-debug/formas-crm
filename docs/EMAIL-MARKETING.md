@@ -232,6 +232,31 @@ API: `GET`/`POST /api/marketing/plantillas`, `GET`/`PUT`/`DELETE /api/marketing/
 `POST /api/marketing/plantillas/vista-previa`, `GET`/`PUT /api/marketing/pie`, `POST /api/marketing/imagenes`,
 `GET /api/marketing/catalogos`.
 
+### Parte 4.5: marca, secciones del equipo y galería de inicio (`secciones.ts`, `inicios.ts`, migración 0126)
+
+**Marca** (Plantillas → Marca; `GET`/`PUT /api/marketing/marca`, setting `mk_marca`): colores principal (títulos, links,
+encabezado), acento (la línea del encabezado), texto, fondo, botón y texto del botón, redondeo del botón (0 a 24 px),
+encabezado de color con el logo claro o blanco con el logo a color (en modo oscuro pasa al claro), y los dos logos (https).
+Se aplica a todas las plantillas al armar el mail (`armar` con `marca`). La ve Marketing; la cambia solo Admin y queda en
+`mk_config_cambios`. Se rechaza si el texto se lee poco sobre blanco (menos de 4,5:1), el principal o el botón no
+contrastan (menos de 3:1) o el encabezado es blanco sin logo a color. «Volver a la de Formas» restaura la de fábrica.
+
+**Secciones del equipo** (tabla `mk_secciones`; `GET`/`POST /api/marketing/secciones`, `PUT`/`DELETE …/:id`): desde el
+panel de una sección, «Guardar en el equipo» como copia suelta o **sincronizada**. La sincronizada queda en la plantilla
+con `guardada: {id, version}`; cambiar el contenido de la sección del equipo sube la versión (el nombre no), y las
+plantillas que la usan **no cambian solas**: el editor avisa «tiene una versión nueva» con Revisar (muestra cómo queda) y
+Actualizar, o Desvincular para quedarse con la copia. «Subir mis cambios al equipo» actualiza la del equipo desde la
+plantilla. Se ve en Paleta → Secciones → Del equipo, con en cuántas plantillas se usa. Borrar archiva; las plantillas
+se quedan con su copia. Pasan la misma revisión que el editor (sin exigir texto, porque es un pedazo de mail).
+
+**Galería de inicio** (`GET /api/marketing/plantillas/inicios`, `…/:clave`): «Nueva plantilla» abre En blanco, Con IA y
+7 de Formas (bienvenida, lanzamiento, fin de año, catálogo, reactivación, novedades del mes, evento), con miniatura.
+Sin fotos, lo que hay que completar va entre corchetes y las variables llevan valor por defecto. Pasan la revisión
+antispam sin avisos. Se abre como plantilla nueva (`?inicio=clave`).
+
+Desde Claude: `marketing_marca`, `marketing_guardar_marca` (Admin), `marketing_secciones`, `marketing_guardar_seccion`,
+`marketing_borrar_seccion`, `marketing_inicios`, todas por `llamarApi`. Prueba: `test/plantillas-marca.test.mjs`.
+
 ## Parte 5: campañas en modo prueba (`src/worker/campanas.ts`, `Campanas.tsx`, migración 0124)
 
 En **CRM → Marketing → Campañas**. Una campaña es un mail copiado de una plantilla (cambiar la plantilla no cambia lo
@@ -280,9 +305,9 @@ igual, dan error.
 | `marketing_contacto` (estado, permiso, temas, historial), `marketing_baja` | Todos menos Producción y Logística (lo que ve cada uno) |
 | `marketing_opciones` (empezar acá), `marketing_supresion`, `marketing_revisar_emails`, `marketing_importar_contactos`, `marketing_cambiar_contacto` | Marketing y Admin |
 | `marketing_segmentos`, `marketing_contar_segmento`, `marketing_guardar_segmento`, `marketing_borrar_segmento`, `marketing_lista` | Marketing y Admin |
-| `marketing_plantillas`, `marketing_vista_previa` (con la revisión antispam), `marketing_guardar_plantilla` (secciones, columnas y estilos), `marketing_borrar_plantilla`, `marketing_ia` (asunto, texto, sección o mail entero; por la misma ruta que la pantalla, con su tope diario), `marketing_subir_imagen` (url o base64), `marketing_catalogos`, `marketing_pie` | Marketing y Admin |
+| `marketing_plantillas`, `marketing_vista_previa` (con la revisión antispam), `marketing_guardar_plantilla` (secciones, columnas y estilos), `marketing_borrar_plantilla`, `marketing_ia` (asunto, texto, sección o mail entero; por la misma ruta que la pantalla, con su tope diario), `marketing_subir_imagen` (url o base64), `marketing_catalogos`, `marketing_pie`, `marketing_marca`, `marketing_secciones`, `marketing_guardar_seccion`, `marketing_borrar_seccion`, `marketing_inicios` (parte 4.5) | Marketing y Admin |
 | `marketing_campanas`, `marketing_guardar_campana`, `marketing_campana_copiar`, `marketing_borrar_campana`, `marketing_campana_vista_previa`, `marketing_campana_prueba`, `marketing_campana_estado` (revisión, aprobar, devolver, programar, pausar, cancelar…), `marketing_campana_envios` | Marketing y Admin |
-| `marketing_guardar_pie`, `marketing_tope`, `marketing_importar_supresion`, `marketing_correr_campanas` | Solo Admin |
+| `marketing_guardar_pie`, `marketing_guardar_marca`, `marketing_tope`, `marketing_importar_supresion`, `marketing_correr_campanas` | Solo Admin |
 
 «Solo mira» con perfil Marketing ve las de lectura; las que cambian algo le dan error, como en la pantalla. Importar desde
 Claude exige `confirmo: true`, que Claude solo puede mandar si la persona confirmó en la conversación el texto de
@@ -290,8 +315,8 @@ confirmación; queda registrado con su usuario. La importación de la pantalla y
 (`src/worker/importar.ts`).
 
 Estas herramientas llaman directo a las funciones del módulo: las rutas `/marketing/*` no tienen reglas en el middleware de
-`api.ts`, los permisos están dentro de cada función y la ficha se revisa con `assertVisible`. La IA (`marketing_ia`) ya va
-por `llamarApi`. El envío real (parte 6) no necesita herramientas nuevas (programar y ver envíos siguen igual, y la campaña
+`api.ts`, los permisos están dentro de cada función y la ficha se revisa con `assertVisible`. La IA (`marketing_ia`) y lo de la parte 4.5
+(marca, secciones del equipo, galería) ya van por `llamarApi`. El envío real (parte 6) no necesita herramientas nuevas (programar y ver envíos siguen igual, y la campaña
 dice su `modo`).
 Prueba: `test/marketing-mcp.test.mjs`.
 

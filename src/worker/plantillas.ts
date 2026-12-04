@@ -2,7 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { esMarketing } from './alcance';
 import { BASES } from './marketing';
-import { revisarSpam } from './antispam';
+import { contraste, revisarSpam } from './antispam';
 
 // Email marketing, parte 4 (docs/EMAIL-MARKETING.md, EDI-01 a EDI-07, LEG-01): plantillas de mail por bloques.
 //
@@ -19,8 +19,8 @@ import { revisarSpam } from './antispam';
 
 // ---------- Permisos ----------
 
-const puedeVer = (u: User) => u.role === 'admin' || esMarketing(u);
-function asegurarVer(u: User) { if (!puedeVer(u)) throw new HttpError(403, 'Las plantillas son de Marketing y los administradores.'); }
+export const puedeVer = (u: User) => u.role === 'admin' || esMarketing(u);
+export function asegurarVer(u: User) { if (!puedeVer(u)) throw new HttpError(403, 'Las plantillas son de Marketing y los administradores.'); }
 export function asegurarEditar(u: User) {
   asegurarVer(u);
   if (u.role === 'viewer') throw new HttpError(403, 'Tu usuario es de solo lectura.');
@@ -63,7 +63,10 @@ export const REDES: Record<string, string> = { instagram: 'Instagram', linkedin:
 // (y las campañas que las copiaron) se leen igual, sin convertir nada en la base.
 export interface Columna { bloques: Bloque[] }
 export interface Seccion { tipo: 'seccion'; columnas: Columna[]; anchos?: number[]; estilo?: { fondo?: string; espacio?: number };
-  movil?: { invertir?: boolean }; ver?: Ver }
+  movil?: { invertir?: boolean }; ver?: Ver;
+  // Parte 4.5: copia de una sección guardada del equipo «sincronizada» (secciones.ts). La versión es la que se copió:
+  // si la del equipo cambia, el editor avisa y deja actualizar.
+  guardada?: { id: number; version: number } }
 export type Fila = Bloque | Seccion;
 export const MAX_COLUMNAS = 4;
 const SOLO_UNA_COLUMNA = ['productos', 'catalogo'];
@@ -271,6 +274,9 @@ export function validar(p: Plantilla) {
     revisarColor(f.estilo?.fondo, `${donde} (fondo)`, errores);
     if (f.estilo?.espacio !== undefined && !rango(f.estilo.espacio, 0, 64)) errores.push(`${donde}: el espacio arriba y abajo va de 0 a 64 px.`);
     revisarVer(f.ver, donde, errores);
+    if (f.guardada !== undefined && !(Number.isInteger(f.guardada?.id) && f.guardada.id > 0 && Number.isInteger(f.guardada?.version) && f.guardada.version > 0)) {
+      errores.push(`${donde}: la referencia a la sección del equipo está mal.`);
+    }
     cols.forEach((c, j) => {
       const bs = Array.isArray(c?.bloques) ? c.bloques : [];
       if (!bs.length) avisos.push(`${donde}${cols.length > 1 ? `, columna ${j + 1}` : ''}: está vacía.`);
@@ -339,9 +345,80 @@ export async function guardarPie(db: D1Database, ctx: Ctx, body: Partial<Pie>) {
   return verPie(db, ctx);
 }
 
+// ---------- La marca (parte 4.5) ----------
+//
+// Los colores, el botón y el logo del marco de todos los mails. La cambia solo Admin y cada cambio queda registrado; Marketing
+// la ve. Vale para todas las plantillas (también las que ya existen) desde la próxima vista previa o envío. Los colores
+// tienen que leerse: el servidor no deja guardar un texto o un botón con poco contraste.
+
+export interface Marca {
+  principal: string;     // títulos, links y fondo del encabezado
+  acento: string;        // la línea de abajo del encabezado
+  texto: string;         // el texto de los párrafos
+  fondo: string;         // el fondo alrededor del mail y de los destacados
+  boton: string; boton_texto: string; redondeo: number;   // el botón por defecto
+  encabezado: 'color' | 'blanco';   // el encabezado con el color principal (y el logo claro) o blanco (y el logo a color)
+  logo_claro: string;    // logo blanco o claro, para el encabezado de color (vacío: el de Formas)
+  logo_color: string;    // logo a color, para el encabezado blanco
+}
+export const MARCA_DEFAULT: Marca = { principal: '#000085', acento: '#8cc63f', texto: '#1f2333', fondo: '#f2f3f7', boton: '#000085', boton_texto: '#ffffff', redondeo: 8,
+  encabezado: 'color', logo_claro: '', logo_color: '' };
+
+export async function leerMarca(db: D1Database): Promise<Marca> {
+  const r = await db.prepare("SELECT value FROM settings WHERE key = 'mk_marca'").first<{ value: string }>();
+  let g: Partial<Marca> = {};
+  try { g = r ? JSON.parse(r.value) : {}; } catch { /* default */ }
+  return { ...MARCA_DEFAULT, ...g };
+}
+export async function verMarca(db: D1Database, ctx: Ctx) {
+  asegurarVer(ctx.user);
+  const { results } = await db.prepare(`SELECT c.created_at, u.name AS quien FROM mk_config_cambios c LEFT JOIN users u ON u.id = c.user_id
+    WHERE c.clave = 'mk_marca' ORDER BY c.created_at DESC LIMIT 30`).all();
+  return { marca: await leerMarca(db), defecto: MARCA_DEFAULT, puede_cambiar: ctx.user.role === 'admin', cambios: results };
+}
+export async function guardarMarca(db: D1Database, ctx: Ctx, body: Partial<Marca>) {
+  if (ctx.user.role !== 'admin') throw new HttpError(403, 'La marca la cambia un administrador.');
+  const antes = await leerMarca(db);
+  const m: Marca = { ...antes };
+  const errores: string[] = [];
+  const colores: Array<[keyof Marca, string]> = [['principal', 'El color principal'], ['acento', 'El color de acento'], ['texto', 'El color del texto'], ['fondo', 'El color de fondo'],
+    ['boton', 'El color del botón'], ['boton_texto', 'El color del texto del botón']];
+  for (const [k, nombre] of colores) {
+    if (body[k] === undefined) continue;
+    const v = String(body[k]).trim().toLowerCase();
+    if (!HEX.test(v)) errores.push(`${nombre} tiene que ser del tipo #1A2B3C.`);
+    else (m as unknown as Record<string, unknown>)[k] = v;
+  }
+  if (body.redondeo !== undefined) { if (!rango(body.redondeo, 0, 24)) errores.push('El redondeo del botón va de 0 a 24 px.'); else m.redondeo = Math.round(body.redondeo); }
+  if (body.encabezado !== undefined) { if (!['color', 'blanco'].includes(body.encabezado)) errores.push('El encabezado es «color» o «blanco».'); else m.encabezado = body.encabezado; }
+  for (const k of ['logo_claro', 'logo_color'] as const) {
+    if (body[k] === undefined) continue;
+    const v = String(body[k] ?? '').trim();
+    if (v && !/^https:\/\/\S+$/.test(v)) errores.push('El logo tiene que ser un link https:// (subilo con el botón).');
+    else m[k] = v.slice(0, 500);
+  }
+  if (errores.length) throw new HttpError(400, errores.join(' '));
+  // Que se lea: el texto y los títulos sobre el blanco del mail, y el texto del botón sobre el botón.
+  if (contraste(m.texto, '#ffffff') < 4.5) errores.push('El color del texto se lee poco sobre el blanco del mail: elegí uno más oscuro.');
+  if (contraste(m.principal, '#ffffff') < 3) errores.push('El color principal (títulos y links) se lee poco sobre el blanco: elegí uno más oscuro.');
+  if (contraste(m.boton_texto, m.boton) < 3) errores.push('El texto del botón se lee poco sobre el color del botón.');
+  if (m.encabezado === 'blanco' && !m.logo_color) errores.push('Para el encabezado blanco falta el logo a color.');
+  if (errores.length) throw new HttpError(400, errores.join(' '));
+  if (JSON.stringify(m) === JSON.stringify(antes)) return verMarca(db, ctx);
+  await db.batch([
+    db.prepare("INSERT INTO settings (key, value) VALUES ('mk_marca', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(m)),
+    db.prepare("INSERT INTO mk_config_cambios (clave, antes, despues, user_id) VALUES ('mk_marca', ?, ?, ?)").bind(JSON.stringify(antes), JSON.stringify(m), ctx.user.id),
+  ]);
+  return verMarca(db, ctx);
+}
+
 // ---------- Armar el mail ----------
 
-const C = { navy: '#000085', verde: '#8cc63f', texto: '#1f2333', suave: '#5b6070', fondo: '#f2f3f7', papel: '#ffffff', linea: '#e3e5ec' };
+// Los colores con que se arma el mail. Son los de la marca: armar() los pone al empezar y los vuelve a los de fábrica al
+// terminar (es sincrónica, así que no se mezclan dos mails).
+const C_BASE = { navy: '#000085', verde: '#8cc63f', texto: '#1f2333', suave: '#5b6070', fondo: '#f2f3f7', papel: '#ffffff', linea: '#e3e5ec' };
+let C = C_BASE;
+let BTN = { fondo: '#000085', texto: '#ffffff', radio: 8 };
 const FUENTE = "'Poppins', 'Segoe UI', Helvetica, Arial, sans-serif";
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
@@ -363,12 +440,12 @@ function textoPlano(t: string) {
   return t.trim().replace(/\*\*(.+?)\*\*/g, '$1').replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1$2')
     .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '$1 ($2)').replace(/^\s*•\s+/gm, '- ');
 }
-const boton = (texto: string, url: string, fondo: string = C.navy, alinear: Alinear = 'left') => `<table role="presentation" cellpadding="0" cellspacing="0" border="0"${alinear !== 'left' ? ` align="${alinear}"` : ''} style="margin:6px ${alinear === 'center' ? 'auto' : '0'} 18px"><tr>
-  <td class="mk-btn" bgcolor="${fondo}" style="border-radius:8px"><a href="${esc(url)}" style="display:inline-block;padding:13px 26px;font-family:${FUENTE};font-size:16px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px">${esc(texto)}</a></td>
+const boton = (texto: string, url: string, fondo: string = BTN.fondo, alinear: Alinear = 'left') => `<table role="presentation" cellpadding="0" cellspacing="0" border="0"${alinear !== 'left' ? ` align="${alinear}"` : ''} style="margin:6px ${alinear === 'center' ? 'auto' : '0'} 18px"><tr>
+  <td class="mk-btn" bgcolor="${fondo}" style="border-radius:${BTN.radio}px"><a href="${esc(url)}" style="display:inline-block;padding:13px 26px;font-family:${FUENTE};font-size:16px;font-weight:600;color:${fondo === BTN.fondo ? BTN.texto : '#ffffff'};text-decoration:none;border-radius:${BTN.radio}px">${esc(texto)}</a></td>
 </tr></table>`;
 const fila = (inner: string, pad = '0 32px') => `<tr><td class="mk-pad" style="padding:${pad}">${inner}</td></tr>`;
 
-export interface Opciones { origin: string; datos: Datos; pie: Pie; catalogos: Map<number, { nombre: string; tapa: boolean }>; oscuro?: boolean;
+export interface Opciones { origin: string; datos: Datos; pie: Pie; marca?: Marca; catalogos: Map<number, { nombre: string; tapa: boolean }>; oscuro?: boolean;
   bajaUrl?: string; preferenciasUrl?: string; catalogoUrl?: (docId: number) => string }
 
 // Ancho útil del mail (600 px menos 32 de margen de cada lado) y, en una sección con columnas, el de cada columna.
@@ -394,7 +471,7 @@ function bloqueHtml(b: Bloque, ancho: number, o: Opciones, r: (s: string | undef
       const img = `<img src="${esc(b.src)}" alt="${esc(b.alt)}" width="${ancho}" style="display:block;width:100%;max-width:${ancho}px;height:auto;border:0;border-radius:8px;margin:${margen}">`;
       return { html: b.url ? `<a href="${esc(b.url)}">${img}</a>` : img, texto: [`[${b.alt}]${b.url ? ` ${b.url}` : ''}`, ''] };
     }
-    case 'boton': return { html: boton(r(b.texto), b.url, e.fondo || C.navy, al ?? 'left'), texto: [`${r(b.texto)}: ${b.url}`, ''] };
+    case 'boton': return { html: boton(r(b.texto), b.url, e.fondo || BTN.fondo, al ?? 'left'), texto: [`${r(b.texto)}: ${b.url}`, ''] };
     case 'productos': {
       const items = (b.items ?? []).slice(0, 6);
       const celdas = items.map((it) => `<td class="mk-col" width="50%" valign="top" style="padding:0 8px 18px;width:50%">
@@ -480,6 +557,12 @@ function envolverVer(html: string, ver: Ver | undefined, clase = '') {
 }
 
 export function armar(p: Plantilla, o: Opciones) {
+  const m = o.marca ?? MARCA_DEFAULT;
+  C = { ...C_BASE, navy: m.principal, verde: m.acento, texto: m.texto, fondo: m.fondo };
+  BTN = { fondo: m.boton, texto: m.boton_texto, radio: m.redondeo };
+  try { return armarConMarca(p, o, m); } finally { C = C_BASE; BTN = { fondo: C_BASE.navy, texto: '#ffffff', radio: 8 }; }
+}
+function armarConMarca(p: Plantilla, o: Opciones, m: Marca) {
   const d = o.datos;
   const r = (s: string | undefined) => reemplazar(s ?? '', d);
   const html: string[] = [];
@@ -540,6 +623,13 @@ export function armar(p: Plantilla, o: Opciones) {
 
   const oscuroCss = `.mk-fondo{background:#121212!important}.mk-papel{background:#1e1f24!important}.mk-t,.mk-t a{color:#f1f1f4!important}
     .mk-s{color:#b8bcc8!important}.mk-s a{color:#a9b0ff!important}.mk-caja{background:#2a2b31!important}.mk-linea{border-color:#3a3b42!important}.mk-pie{background:#17181c!important}.mk-secf{background:#2a2b31!important}`;
+  // El encabezado: con el color principal y el logo claro, o blanco con el logo a color (en modo oscuro pasa al claro).
+  const logoClaro = esc(m.logo_claro || `${o.origin}/d/formas-logo-white.png`);
+  const logo = (src: string, extra = '', clase = '') => `<img${clase ? ` class="${clase}"` : ''} src="${src}" alt="Formas" width="110" style="display:block;width:110px;height:auto;border:0${extra}">`;
+  const cabecera = m.encabezado === 'blanco' && m.logo_color
+    ? `<tr><td class="mk-cab mk-pad" bgcolor="#ffffff" style="background:#ffffff;padding:22px 32px">${logo(esc(m.logo_color), '', 'mk-logo-c')}<!--[if !mso]><!-->${logo(logoClaro, ';display:none;max-height:0;overflow:hidden', 'mk-logo-o')}<!--<![endif]--></td></tr>`
+    : `<tr><td bgcolor="${C.navy}" style="background:${C.navy};padding:22px 32px" class="mk-pad">${logo(logoClaro)}</td></tr>`;
+  const oscuroMarca = `${oscuroCss}.mk-cab{background:#1e1f24!important}.mk-logo-c{display:none!important}.mk-logo-o{display:block!important;max-height:none!important}`;
   const preheader = r(p.preheader).trim();
   const asunto = r(p.asunto).trim();
   const doc = `<!DOCTYPE html>
@@ -552,14 +642,14 @@ export function armar(p: Plantilla, o: Opciones) {
     .mk-col{display:block!important;width:100%!important;padding-left:0!important;padding-right:0!important}
     .mk-solo-pc{display:none!important}.mk-solo-movil{display:block!important;max-height:none!important;overflow:visible!important}
     ${movilCss.join('')}}
-  @media (prefers-color-scheme:dark){${oscuroCss}}
-  ${o.oscuro ? oscuroCss : ''}
+  @media (prefers-color-scheme:dark){${oscuroMarca}}
+  ${o.oscuro ? oscuroMarca : ''}
 </style></head>
 <body class="mk-fondo" style="margin:0;padding:0;background:${C.fondo}">
 ${preheader ? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${C.fondo}">${esc(preheader)}${'&#8199;&#65279;&#847; '.repeat(40)}</div>` : ''}
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="mk-fondo" bgcolor="${C.fondo}" style="background:${C.fondo}"><tr><td align="center" style="padding:24px 0">
 <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" class="mk-papel" bgcolor="${C.papel}" style="width:600px;max-width:600px;background:${C.papel};border-radius:14px;overflow:hidden">
-<tr><td bgcolor="${C.navy}" style="background:${C.navy};padding:22px 32px" class="mk-pad"><img src="${o.origin}/d/formas-logo-white.png" alt="Formas" width="110" style="display:block;width:110px;height:auto;border:0"></td></tr>
+${cabecera}
 <tr><td style="height:6px;background:${C.verde};font-size:0;line-height:0">&nbsp;</td></tr>
 <tr><td style="height:28px;font-size:0;line-height:0">&nbsp;</td></tr>
 ${html.join('\n')}
@@ -613,14 +703,14 @@ export async function vistaPrevia(db: D1Database, ctx: Ctx, origin: string, body
   const p = limpiar(body);
   const { errores, avisos, riesgo } = validar(p);
   const datos = body.contact_id ? await datosDeContacto(db, Number(body.contact_id)) : body.ver === 'vacio' ? {} : EJEMPLO;
-  const pie = await leerPie(db);
+  const [pie, marca] = await Promise.all([leerPie(db), leerMarca(db)]);
   const todos = todosLosBloques(p.bloques);
   const cats = await catalogos(db, todos);
   for (const b of todos) {
     if (b.tipo === 'catalogo' && b.documento_id && !cats.has(Number(b.documento_id))) errores.push('Uno de los catálogos ya no está en Documentos.');
   }
   if (!pie.domicilio) avisos.push('Falta el domicilio legal en el pie (lo carga un administrador en «Pie legal»). Sin eso no se puede mandar.');
-  const m = armar(p, { origin, datos, pie, catalogos: cats, oscuro: !!body.oscuro });
+  const m = armar(p, { origin, datos, pie, marca, catalogos: cats, oscuro: !!body.oscuro });
   const kb = Math.round(new TextEncoder().encode(m.html).length / 102.4) / 10;
   if (kb > MAX_KB) errores.push(`El mail pesa ${kb} KB: Gmail corta los de más de 100 KB y esconde el pie y la baja. Sacá contenido hasta quedar debajo de ${MAX_KB} KB.`);
   else if (kb > AVISO_KB) avisos.push(`El mail pesa ${kb} KB: se acerca al límite (${MAX_KB} KB). Gmail corta los de más de 100 KB y esconde el pie y la baja.`);

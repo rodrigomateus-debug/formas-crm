@@ -189,3 +189,30 @@ test('marketing por MCP: de punta a punta (importar, segmento, plantilla, campaÃ
   assert.equal(ok(await A('marketing_tope')).por_semana >= 1, true);
   ok(await A('marketing_correr_campanas'));
 });
+
+test('segmentos sugeridos: pantalla y conector, cada regla cuenta y se puede guardar', async () => {
+  const eva = await usuario('eva-sug', { perfiles: ['marketing'] });
+  const olga = await usuario('olga-sug', { profile: 'comercial' });
+  const H = { 'x-dev-user': eva.email };
+  assert.equal((await call('GET', '/marketing/segmentos/sugeridos', undefined, { 'x-dev-user': olga.email })).status, 403);
+  const r = await call('GET', '/marketing/segmentos/sugeridos', undefined, H);
+  assert.equal(r.status, 200);
+  const { sugeridos, buenas_practicas } = r.data;
+  assert.ok(sugeridos.length >= 8 && buenas_practicas.length >= 3);
+  for (const s of sugeridos) {
+    assert.equal(s.tipo, 'dinamico');
+    assert.ok(s.para_que && s.consejo, s.clave);
+    const c = await call('POST', '/marketing/segmentos/contar', { tipo: 'dinamico', regla: s.regla, exclusiones: s.exclusiones, tema: s.tema, limite: 1 }, H);
+    assert.equal(c.status, 200, `${s.clave}: ${JSON.stringify(c.data)}`);
+  }
+  // Guardar uno con otro nombre (para no chocar con otras corridas) y por el conector.
+  const x = sugeridos.find((s) => s.clave === 'clientes_12m');
+  const g = await call('POST', '/marketing/segmentos', { nombre: `${x.nombre} ${RUN}`, tipo: 'dinamico', regla: x.regla, exclusiones: x.exclusiones }, H);
+  assert.equal(g.status, 200, JSON.stringify(g.data));
+  const E = await clienteDe(eva);
+  const O = await clienteDe(olga);
+  assert.ok((await E.herramientas()).includes('marketing_segmentos_sugeridos'));
+  assert.ok(!(await O.herramientas()).includes('marketing_segmentos_sugeridos'));
+  const m = ok(await E('marketing_segmentos_sugeridos'));
+  assert.equal(m.sugeridos.length, sugeridos.length);
+});

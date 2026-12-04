@@ -1,4 +1,4 @@
-import type { Ctx, Env, ObjectType, Profile } from './env';
+import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, OBJECT_TYPES } from './env';
 import { Meta } from './meta';
 import { createRecord, getRow, mergeRecords, rowToRecord, searchRecords, sqlFor, updateRecord, type Filter } from './records';
@@ -12,6 +12,7 @@ import { canSee, companiesFor, requireCompany, visiblePipelineIds } from './pipe
 import { buscarConsultas, cargarConversacion, CATALOGO, OCASIONES, pendientesDeRespuesta } from './darwin';
 import { cambiarEstadoIdea, listarIdeas } from './ideas';
 import { DOCUMENTOS_TOOLS } from './documentosMcp';
+import { MARKETING_TOOLS } from './marketingMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
 import type { Exec } from './mcpPuente';
@@ -43,6 +44,8 @@ interface Tool {
   description: string;
   inputSchema: Record<string, unknown>;
   readOnly?: boolean;
+  // A quién le aparece (sin `ver`, a todos). Las que no le corresponden no salen en tools/list y dan 403 si se llaman.
+  ver?: (u: User) => boolean;
   // exec: el ExecutionContext del pedido, para las herramientas que pasan por la API (mcpPuente.ts).
   run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
 }
@@ -524,6 +527,7 @@ const TOOLS: Tool[] = [
   },
   // Documentos (documentosMcp.ts): biblioteca, enlaces y quién leyó qué.
   ...DOCUMENTOS_TOOLS,
+  ...MARKETING_TOOLS,
   // Herramientas que pasan por las rutas de la pantalla (mcpPuente.ts): mismos permisos de perfil y validaciones.
   ...NOTIFICACIONES_TOOLS,
   ...PRODUCCION_TOOLS,
@@ -703,13 +707,14 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'list_pipelines para etapas y list_users para propietarios. Todo lo que hagas queda en el historial con origen "mcp". '
           + 'Salvo los administradores, cada usuario puede cambiar desde acá solo lo suyo (lo que tiene de propietario o sin propietario, y sus tareas). '
           + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
+          + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',
       });
     case 'ping':
       return ok({});
     case 'tools/list':
       return ok({
-        tools: TOOLS.map((t) => ({
+        tools: TOOLS.filter((t) => !t.ver || t.ver(ctx.user)).map((t) => ({
           name: t.name, description: t.description, inputSchema: t.inputSchema,
           annotations: { readOnlyHint: !!t.readOnly, destructiveHint: false, openWorldHint: false },
         })),
@@ -718,6 +723,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
       const tool = TOOLS.find((t) => t.name === msg.params?.name);
       if (!tool) return fail(-32602, `Herramienta desconocida: ${msg.params?.name}`);
       try {
+        if (tool.ver && !tool.ver(ctx.user)) throw new HttpError(403, 'Esta herramienta no está en tu perfil.');
         if (!tool.readOnly && ctx.user.role === 'viewer') throw new HttpError(403, 'El usuario del token es de solo lectura.');
         if (restringido(ctx.user)) await alcanceVentas(tool.name, msg.params?.arguments ?? {}, ctx, env);
         if (!tool.readOnly && ctx.user.role !== 'admin') await soloLoSuyo(tool.name, msg.params?.arguments ?? {}, ctx, env);

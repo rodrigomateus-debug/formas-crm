@@ -29,6 +29,11 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   ([EMAIL-MARKETING.md](EMAIL-MARKETING.md#desde-claude-srcworkermarketingmcpts)). Las herramientas que no le
   corresponden a alguien no le aparecen en Claude.
 - **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
+- **Cronograma y Entregas** (`cronogramaMcp.ts`): `cronograma_semana`, `cronograma_ruta`, `cronograma_accion` (mover,
+  hecho, colgar, enviado, bultos, chofer, hora, expreso, nota del día, sugerencia), `notas_logistica`, `remitos_pedido`,
+  `remitos_para_revisar` y `entrega_accion` (revisar remito, asignar renglón, finalizar o reabrir la entrega). Editan
+  Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
+  Marketing no lo tiene.
 - **Conversación de las fichas y tareas** (`conversacionMcp.ts`): `conversacion_ficha`, `escribir_en_ficha` (con
   @menciones), `mensaje_ficha` (editar, borrar o reaccionar; solo los propios), `conversaciones` (la bandeja),
   `marcar_conversacion` (leída, no leída, seguir), `comentario_tarea` (editar o borrar los propios) y `tarea_leida`.

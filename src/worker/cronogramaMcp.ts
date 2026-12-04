@@ -1,0 +1,124 @@
+import type { Ctx, Env } from './env';
+import { HttpError } from './env';
+import { llamarApi, type Exec, type Pedido } from './mcpPuente';
+
+// Cronograma y Entregas desde Claude (PR 3 del plan «todo el Hub desde Claude», 04/12/2026; cronograma.ts, remitos.ts,
+// logistica.ts, docs/CRONOGRAMA.md y docs/REMITOS.md). Por las rutas de la pantalla (mcpPuente.ts), con los mismos perfiles:
+// lo editan Logística, Producción y los administradores; Ventas mira la semana (lo suyo con detalle) y los remitos de
+// entrega de sus pedidos, y anota sobre la entrega de un pedido que ve; Marketing no tiene Cronograma ni Entregas.
+
+interface Tool {
+  name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean;
+  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
+}
+
+const DIA = { type: 'string', description: 'AAAA-MM-DD' };
+const hoyAR = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+const masDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+
+// Cada acción del cronograma, con su ruta y lo que lleva (los ids, dirs y claves salen de cronograma_semana y cronograma_ruta).
+const ACCIONES: Record<string, { metodo: 'POST' | 'PUT'; ruta: string; lleva: string }> = {
+  mover: { metodo: 'POST', ruta: '/cronograma/mover', lleva: '{tipo, ids (o dirs en las entregas), fecha AAAA-MM-DD o null para «sin fecha»}' },
+  hecho: { metodo: 'POST', ruta: '/cronograma/hecho', lleva: '{tipo, ids (o dirs), hecho: true|false}' },
+  colgar: { metodo: 'POST', ruta: '/cronograma/colgar', lleva: '{tipo, ids (o dirs), motivo: por qué queda pendiente}' },
+  enviado: { metodo: 'POST', ruta: '/cronograma/enviado', lleva: '{id, tipo (ingreso, retiro o egreso), cantidad, motivo}' },
+  bultos: { metodo: 'POST', ruta: '/cronograma/bultos', lleva: '{claves (de la tarjeta), c40, c60, otros}' },
+  chofer: { metodo: 'PUT', ruta: '/cronograma/chofer', lleva: '{fecha, ids, chofer (nombre, o null para sacarlo)}' },
+  hora: { metodo: 'PUT', ruta: '/cronograma/hora', lleva: '{fecha, clave (de la parada), modo (a_las, antes, desde, entre o null para sacarla), hora HH:MM, hasta HH:MM}' },
+  expreso: { metodo: 'PUT', ruta: '/cronograma/expreso', lleva: '{clave (de la entrega), record_id, expreso (vacío lo saca), guia}' },
+  nota_del_dia: { metodo: 'POST', ruta: '/cronograma/notas', lleva: '{fecha, texto}' },
+  sugerencia: { metodo: 'POST', ruta: '/cronograma/sugerencia', lleva: '{record_id, aceptar: true|false} (la fecha de entrega que propone ClickUp o Finnegans)' },
+};
+
+export const CRONOGRAMA_TOOLS: Tool[] = [
+  {
+    name: 'cronograma_semana',
+    description: 'El cronograma de Logística entre dos días: entregas, ingresos, retiros y egresos por día (movimientos, con sus ids y dirs), encargos de '
+      + 'Recorridos, colgados (pendientes con motivo), notas del día, feriados, choferes y expresos. Por defecto, de hoy a 6 días. El perfil Ventas ve lo '
+      + 'suyo con detalle y lo de los demás en general.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { desde: DIA, hasta: DIA } },
+    run: (a, ctx, env, _base, exec) => {
+      const desde = a.desde ?? hoyAR();
+      return llamarApi(env, ctx, exec, 'GET', '/cronograma', { query: { desde, hasta: a.hasta ?? masDias(desde, 6) } });
+    },
+  },
+  {
+    name: 'cronograma_ruta',
+    description: 'La ruta de un día: las paradas (con su clave), qué llega y qué se retira, los recorridos de cada chofer con su orden y horarios fijados, y los expresos.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { fecha: DIA } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/cronograma/ruta', { query: { fecha: a.fecha ?? hoyAR() } }),
+  },
+  {
+    name: 'cronograma_accion',
+    description: 'Cambia algo del cronograma, como en la pantalla (Logística, Producción y administradores). accion y `datos`:\n'
+      + Object.entries(ACCIONES).map(([k, v]) => `- ${k}: ${v.lleva}`).join('\n')
+      + '\ntipo: entrega, ingreso, retiro o egreso. Leé antes cronograma_semana o cronograma_ruta para los ids, dirs y claves.',
+    inputSchema: { type: 'object', properties: { accion: { type: 'string', enum: Object.keys(ACCIONES) }, datos: { type: 'object' } }, required: ['accion', 'datos'] },
+    run: (a, ctx, env, _base, exec) => {
+      const x = ACCIONES[String(a.accion)];
+      if (!x) throw new HttpError(400, `accion: ${Object.keys(ACCIONES).join(', ')}.`);
+      return llamarApi(env, ctx, exec, x.metodo, x.ruta, { body: a.datos ?? {} });
+    },
+  },
+  {
+    name: 'notas_logistica',
+    description: 'Anotaciones de Logística de un pedido («tocar timbre», «recibe Juan de 9 a 13»): ver (las del pedido, las de siempre de su empresa y el horario '
+      + 'fijado), anotar (`texto`; `alcance`: puntual (esta entrega) o siempre (todas las entregas a ese destino); `traba`: info, nopago o nollego para que la entrega no salga) o borrar (`nota`). tipo: entrega (default), ingreso, retiro o egreso. '
+      + 'La vendedora anota sobre la entrega de un pedido que ve; Logística y Producción, sobre cualquiera.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accion: { type: 'string', enum: ['ver', 'anotar', 'borrar'] }, record_id: { type: 'integer' }, tipo: { type: 'string' },
+        alcance: { type: 'string', enum: ['puntual', 'siempre'] }, traba: { type: 'string', enum: ['info', 'nopago', 'nollego'] }, texto: { type: 'string' }, nota: { type: 'integer' },
+      },
+      required: ['accion'],
+    },
+    run: (a, ctx, env, _base, exec) => {
+      if (a.accion === 'borrar') return llamarApi(env, ctx, exec, 'DELETE', `/logistica/notas/${Number(a.nota)}`);
+      if (a.accion === 'anotar') return llamarApi(env, ctx, exec, 'POST', '/logistica/notas', { body: { record_id: a.record_id, tipo: a.tipo ?? 'entrega', alcance: a.alcance ?? 'puntual', texto: a.texto, traba: a.traba } });
+      return llamarApi(env, ctx, exec, 'GET', '/logistica/notas', { query: { record_id: a.record_id, tipo: a.tipo } });
+    },
+  },
+  {
+    name: 'remitos_pedido',
+    description: 'Los remitos de un pedido (de ClickUp, del CRM y del chofer), qué se entregó de cada producto y qué falta. El perfil Ventas ve solo los de entrega de sus pedidos.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'id del pedido' } }, required: ['id'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/records/order/${Number(a.id)}/remitos`),
+  },
+  {
+    name: 'remitos_para_revisar',
+    description: 'La bandeja de remitos de Logística: los que no se pudieron adjuntar solos o no se pudieron leer (revisados=true: los que ya revisó una persona).',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { revisados: { type: 'boolean' } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', a.revisados ? '/remitos/revisados' : '/remitos/revisar'),
+  },
+  {
+    name: 'entrega_accion',
+    description: 'Entregas de un pedido, como en la pantalla (Logística y administradores):\n'
+      + '- revisar_remito: `remito` y `datos` {accion: asignar (pedido o pedidos) | confirmar | descartar (motivo) | releer, productos?: [{position, i, pedido}]}\n'
+      + '- asignar_renglon: `pedido` y `datos` {clave del renglón del remito, lineas: [{i, cantidad}] (vacío deshace)}\n'
+      + '- finalizar: `pedido` y `datos` {motivo}: cierra la entrega con faltante\n'
+      + '- reabrir: `pedido`: vuelve a abrir una entrega finalizada\n'
+      + '- tipo_remito: `remito` y `datos` {tipo}',
+    inputSchema: {
+      type: 'object',
+      properties: { accion: { type: 'string', enum: ['revisar_remito', 'asignar_renglon', 'finalizar', 'reabrir', 'tipo_remito'] }, pedido: { type: 'integer' }, remito: { type: 'integer' }, datos: { type: 'object' } },
+      required: ['accion'],
+    },
+    run: (a, ctx, env, _base, exec) => {
+      const d: Pedido = { body: a.datos ?? {} };
+      const falta = (k: string) => { if (a[k] == null) throw new HttpError(400, `Falta \`${k}\`.`); return Number(a[k]); };
+      switch (a.accion) {
+        case 'revisar_remito': return llamarApi(env, ctx, exec, 'POST', `/remitos/${falta('remito')}/revisar`, d);
+        case 'tipo_remito': return llamarApi(env, ctx, exec, 'PATCH', `/remitos/${falta('remito')}/tipo`, d);
+        case 'asignar_renglon': return llamarApi(env, ctx, exec, 'POST', `/records/order/${falta('pedido')}/entrega/asignar`, d);
+        case 'finalizar': return llamarApi(env, ctx, exec, 'POST', `/records/order/${falta('pedido')}/entrega/finalizar`, d);
+        case 'reabrir': return llamarApi(env, ctx, exec, 'DELETE', `/records/order/${falta('pedido')}/entrega/finalizar`);
+        default: throw new HttpError(400, 'accion: revisar_remito, asignar_renglon, finalizar, reabrir o tipo_remito.');
+      }
+    },
+  },
+];

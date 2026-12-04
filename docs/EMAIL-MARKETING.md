@@ -119,6 +119,24 @@ pie legal.
   previa lo avisa: sin eso no se va a poder mandar. El texto lo tiene que revisar el abogado antes del primer envío.
   Los links de baja y de preferencias se activan con el envío real (parte 6).
 
+### Parte 4.1: secciones y columnas (base del editor de arrastrar y soltar)
+
+Primera de seis entregas del editor de arrastrar y soltar (propuesta aprobada por Rodrigo el 04/12/2026: editor propio
+sobre dnd-kit, reusando este armado de HTML). Esta parte no cambia la pantalla: prepara el formato y el HTML.
+
+- **Secciones**: además de bloques sueltos, la lista `bloques` de una plantilla acepta
+  `{ tipo: 'seccion', columnas: [{ bloques: [...] }], anchos?: [40, 60], estilo?: { fondo, espacio }, movil?: { invertir }, ver? }`,
+  de 1 a 4 columnas. Los anchos suman 100 y ninguno baja de 15%. Los productos y el catálogo van solo en secciones de una
+  columna. En el celular las columnas se apilan; con `invertir`, al revés (la de la derecha arriba).
+- **Estilo del bloque** (`estilo`): alineación, color del texto, tamaño de letra (título de 18 a 40 px, texto de 12 a 22) y
+  color del botón. **Celular** (`movil`): tamaño y alineación propios sin duplicar el bloque. **Mostrar en** (`ver`):
+  todos, solo computadora o solo celular (el texto plano lleva la versión de computadora).
+- **Compatibilidad**: un bloque suelto es una sección de una columna, así que las plantillas de la parte 4 y las campañas
+  que las copiaron salen igual que antes, sin convertir nada en la base. `GET /api/marketing/plantillas/:id` devuelve
+  además `secciones`, la misma plantilla con todo como secciones, para el editor nuevo.
+- Los bloques se numeran de arriba abajo y, en cada sección, de izquierda a derecha («Bloque 3: …»).
+- Prueba: `test/plantillas-secciones.test.mjs`.
+
 API: `GET`/`POST /api/marketing/plantillas`, `GET`/`PUT`/`DELETE /api/marketing/plantillas/:id`,
 `POST /api/marketing/plantillas/vista-previa`, `GET`/`PUT /api/marketing/pie`, `POST /api/marketing/imagenes`,
 `GET /api/marketing/catalogos`.

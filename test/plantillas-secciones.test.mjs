@@ -1,0 +1,91 @@
+// Email marketing, parte 4.1 (src/worker/plantillas.ts): secciones de 1 a 4 columnas, estilo por bloque, ajustes para el
+// celular y mostrar solo en un dispositivo. Las plantillas de la parte 4 (bloques sueltos) se siguen leyendo igual.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
+const RUN = Date.now().toString(36);
+async function call(method, path, body, headers = {}) {
+  const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  return { status: res.status, data };
+}
+const usuario = async (nombre, extra) => (await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', ...extra })).data;
+
+test('plantillas: secciones con columnas, estilos, celular y compatibilidad con la parte 4', async () => {
+  const eva = await usuario('eva-sec', { perfiles: ['marketing'] });
+  const E = { 'x-dev-user': eva.email };
+  const vista = (bloques) => call('POST', '/marketing/plantillas/vista-previa', { asunto: 'Novedades', preheader: 'Lo nuevo', bloques }, E);
+  const img = { tipo: 'imagen', src: 'https://formas.ar/a.png', alt: 'Termo' };
+  const txt = { tipo: 'texto', texto: 'Hola {{nombre|che}}, mirá esto.' };
+
+  // Dos columnas 33/67, invertidas en el celular, con fondo.
+  let v = await vista([{ tipo: 'titulo', texto: 'Fin de año' },
+    { tipo: 'seccion', columnas: [{ bloques: [img] }, { bloques: [txt, { tipo: 'boton', texto: 'Pedí muestra', url: 'https://formas.ar', estilo: { fondo: '#8cc63f', alinear: 'center' } }] }],
+      anchos: [33, 67], movil: { invertir: true }, estilo: { fondo: '#eef6e4' } }]);
+  assert.equal(v.status, 200, JSON.stringify(v.data));
+  assert.deepEqual(v.data.errores, []);
+  assert.match(v.data.html, /width="33%"/);
+  assert.match(v.data.html, /width="67%"/);
+  assert.match(v.data.html, /dir="rtl"/);
+  assert.match(v.data.html, /class="mk-secf" bgcolor="#eef6e4"/);
+  assert.match(v.data.html, /bgcolor="#8cc63f"/);
+  assert.match(v.data.html, /align="center"/);
+  // La imagen de una columna de 33% se achica a su ancho.
+  assert.match(v.data.html, /width="166" style="display:block/);
+  // Invertida: en el HTML va primero la columna de la derecha, pero el texto plano sigue el orden de lectura.
+  assert.ok(v.data.html.indexOf('Pedí muestra') < v.data.html.indexOf('a.png'));
+  assert.ok(v.data.texto.indexOf('[Termo]') < v.data.texto.indexOf('Pedí muestra'));
+
+  // Estilo del bloque y ajustes solo para el celular.
+  v = await vista([{ tipo: 'titulo', texto: 'Grande', estilo: { tam: 32, color: '#123456' }, movil: { tam: 22, alinear: 'center' } }, txt]);
+  assert.deepEqual(v.data.errores, []);
+  assert.match(v.data.html, /font-size:32px;line-height:1.3;font-weight:700;color:#123456/);
+  assert.match(v.data.html, /\.mk-b1,\.mk-b1 \.mk-t\{font-size:22px!important;text-align:center!important\}/);
+  assert.match(v.data.html, /<div class="mk-b1">/);
+
+  // Solo en celular / solo en computadora. El texto plano lleva la versión de computadora.
+  v = await vista([{ tipo: 'texto', texto: 'Versión compu', ver: 'pc' }, { tipo: 'texto', texto: 'Versión celu', ver: 'movil' }]);
+  assert.deepEqual(v.data.errores, []);
+  assert.match(v.data.html, /class="mk-solo-pc"/);
+  assert.match(v.data.html, /class="mk-solo-movil" style="display:none;max-height:0;overflow:hidden;mso-hide:all"/);
+  assert.match(v.data.texto, /Versión compu/);
+  assert.doesNotMatch(v.data.texto, /Versión celu/);
+
+  // Lo que no deja guardar.
+  const errores = async (bloques) => (await vista(bloques)).data.errores.join(' | ');
+  assert.match(await errores([txt, { tipo: 'seccion', columnas: [{ bloques: [txt] }, { bloques: [txt] }], anchos: [50, 40] }]), /sumar 100%/);
+  assert.match(await errores([txt, { tipo: 'seccion', columnas: [{ bloques: [txt] }, { bloques: [txt] }], anchos: [90, 10] }]), /menos de 15%/);
+  assert.match(await errores([txt, { tipo: 'seccion', columnas: [1, 2, 3, 4, 5].map(() => ({ bloques: [txt] })) }]), /de 1 a 4 columnas/);
+  assert.match(await errores([txt, { tipo: 'seccion', columnas: [{ bloques: [{ tipo: 'productos', items: [{ src: 'https://formas.ar/p.png', nombre: 'Taza', url: 'https://formas.ar' }] }] }, { bloques: [txt] }] }]),
+    /van en una sección de una sola columna/);
+  assert.match(await errores([{ tipo: 'texto', texto: 'Chiquito', estilo: { tam: 10 } }]), /de 12 a 22 px/);
+  assert.match(await errores([{ tipo: 'texto', texto: 'Rojo', estilo: { color: 'red' } }]), /#1A2B3C/);
+  assert.match(await errores([{ tipo: 'texto', texto: 'Hola', ver: 'tablet' }]), /mostrar en/);
+  assert.match(await errores([{ tipo: 'seccion', columnas: [{ bloques: [img] }, { bloques: [img] }] }]), /solo imágenes/);
+  // Los bloques se numeran de arriba abajo, también adentro de las columnas.
+  assert.match(await errores([txt, { tipo: 'seccion', columnas: [{ bloques: [txt] }, { bloques: [{ tipo: 'boton', texto: 'Ir', url: 'http://formas.ar' }] }] }]), /Bloque 3: el link tiene que empezar con https/);
+  // Una columna vacía es un aviso, no un error.
+  v = await vista([txt, { tipo: 'seccion', columnas: [{ bloques: [txt] }, { bloques: [] }] }]);
+  assert.deepEqual(v.data.errores, []);
+  assert.ok(v.data.avisos.some((a) => /columna 2: está vacía/.test(a)));
+
+  // Una plantilla de la parte 4 (bloques sueltos) sale igual que antes y además trae «secciones» para el editor nuevo.
+  const vieja = await call('POST', '/marketing/plantillas', { nombre: `Vieja ${RUN}`, asunto: 'Hola', preheader: 'Pre', bloques: [{ tipo: 'titulo', texto: 'Título' }, txt] }, E);
+  assert.equal(vieja.status, 200, JSON.stringify(vieja.data));
+  assert.equal(vieja.data.bloques.length, 2);
+  assert.equal(vieja.data.secciones.length, 2);
+  assert.deepEqual(vieja.data.secciones[0], { tipo: 'seccion', columnas: [{ bloques: [{ tipo: 'titulo', texto: 'Título' }] }] });
+  v = await vista([{ tipo: 'titulo', texto: 'Título' }]);
+  assert.match(v.data.html, /<tr><td class="mk-pad" style="padding:0 32px"><h1 class="mk-t" style="margin:0 0 14px;font-family:[^"]*;font-size:24px;line-height:1.3;font-weight:700;color:#000085">Título<\/h1><\/td><\/tr>/);
+
+  // Se guarda una con secciones y vuelve igual.
+  const sec = { tipo: 'seccion', columnas: [{ bloques: [img] }, { bloques: [txt] }], anchos: [40, 60] };
+  const nueva = await call('POST', '/marketing/plantillas', { nombre: `Columnas ${RUN}`, asunto: 'Hola', preheader: 'Pre', bloques: [sec] }, E);
+  assert.equal(nueva.status, 200, JSON.stringify(nueva.data));
+  assert.deepEqual((await call('GET', `/marketing/plantillas/${nueva.data.id}`, undefined, E)).data.bloques, [sec]);
+  for (const id of [vieja.data.id, nueva.data.id]) await call('DELETE', `/marketing/plantillas/${id}`, undefined, E);
+});

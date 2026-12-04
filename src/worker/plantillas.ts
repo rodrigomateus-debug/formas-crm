@@ -28,7 +28,16 @@ function asegurarEditar(u: User) {
 // ---------- Bloques ----------
 
 export interface Producto { src: string; alt?: string; nombre: string; detalle?: string; url: string }
-export type Bloque =
+
+// Estilo de cada bloque (parte 4.1, editor de arrastrar y soltar): alineación, color y tamaño de letra, y el color del
+// botón. En el celular se puede cambiar solo el tamaño y la alineación, sin duplicar el bloque. «ver» lo muestra solo en
+// computadora o solo en celular. Todo es opcional: sin nada, el bloque sale con el estilo de Formas, como en la parte 4.
+export type Alinear = 'left' | 'center' | 'right';
+export type Ver = 'todos' | 'pc' | 'movil';
+export interface EstiloBloque { alinear?: Alinear; color?: string; tam?: number; fondo?: string }
+export interface MovilBloque { alinear?: Alinear; tam?: number }
+interface Extra { estilo?: EstiloBloque; movil?: MovilBloque; ver?: Ver }
+export type Bloque = Extra & (
   | { tipo: 'titulo'; texto: string }
   | { tipo: 'texto'; texto: string }
   | { tipo: 'imagen'; src: string; alt: string; url?: string }
@@ -36,10 +45,38 @@ export type Bloque =
   | { tipo: 'productos'; items: Producto[] }
   | { tipo: 'catalogo'; documento_id: number; titulo: string; texto?: string; boton?: string }
   | { tipo: 'firma' }
-  | { tipo: 'separador' };
+  | { tipo: 'separador' });
 export const TIPOS = ['titulo', 'texto', 'imagen', 'boton', 'productos', 'catalogo', 'firma', 'separador'] as const;
 
-export interface Plantilla { nombre?: string; asunto: string; preheader: string; bloques: Bloque[] }
+// Secciones (parte 4.1): una fila del mail con 1 a 4 columnas, cada una con sus bloques. Puede tener fondo y espacio
+// arriba y abajo; en el celular las columnas se apilan (en orden o invertidas) y se puede mostrar solo en un dispositivo.
+// La plantilla sigue siendo una lista: un bloque suelto es una sección de una columna, así que las plantillas de la parte 4
+// (y las campañas que las copiaron) se leen igual, sin convertir nada en la base.
+export interface Columna { bloques: Bloque[] }
+export interface Seccion { tipo: 'seccion'; columnas: Columna[]; anchos?: number[]; estilo?: { fondo?: string; espacio?: number };
+  movil?: { invertir?: boolean }; ver?: Ver }
+export type Fila = Bloque | Seccion;
+export const MAX_COLUMNAS = 4;
+const SOLO_UNA_COLUMNA = ['productos', 'catalogo'];
+
+export interface Plantilla { nombre?: string; asunto: string; preheader: string; bloques: Fila[] }
+
+const esSeccion = (f: Fila | null | undefined): f is Seccion => !!f && (f as Seccion).tipo === 'seccion';
+// Todas las filas como secciones (un bloque suelto pasa a ser una sección de una columna): lo que usa el editor nuevo.
+export function aSecciones(filas: Fila[]): Seccion[] {
+  return (filas ?? []).filter(Boolean).map((f) => (esSeccion(f) ? f : { tipo: 'seccion', columnas: [{ bloques: [f] }] }));
+}
+// Todos los bloques del mail, en orden (de arriba abajo y, en cada sección, de izquierda a derecha).
+export function todosLosBloques(filas: Fila[]): Bloque[] {
+  return (filas ?? []).flatMap((f) => (esSeccion(f) ? (Array.isArray(f.columnas) ? f.columnas : []).flatMap((c) => (Array.isArray(c?.bloques) ? c.bloques : [])) : f ? [f] : []));
+}
+// Anchos de las columnas en %, que suman 100 (por defecto, iguales).
+export function anchosDe(s: Seccion): number[] {
+  const n = Math.max(1, s.columnas?.length ?? 1);
+  if (Array.isArray(s.anchos) && s.anchos.length === n) return s.anchos.map(Number);
+  const base = Math.floor(100 / n);
+  return Array.from({ length: n }, (_, i) => (i === n - 1 ? 100 - base * (n - 1) : base));
+}
 
 // ---------- Variables ----------
 
@@ -92,6 +129,72 @@ const LINKS_TEXTO = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 
 export const MAX_KB = 80;
 
+const HEX = /^#[0-9a-f]{6}$/i;
+const ALINEAR = ['left', 'center', 'right'];
+const VER = ['todos', 'pc', 'movil'];
+const rango = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isFinite(v) && v >= min && v <= max;
+function revisarColor(c: unknown, donde: string, errores: string[]) {
+  if (c !== undefined && c !== '' && !(typeof c === 'string' && HEX.test(c))) errores.push(`${donde}: el color tiene que ser del tipo #1A2B3C.`);
+}
+function revisarVer(v: unknown, donde: string, errores: string[]) {
+  if (v !== undefined && !VER.includes(String(v))) errores.push(`${donde}: «mostrar en» tiene que ser todos, computadora o celular.`);
+}
+// Tamaños de letra permitidos: debajo de 12 px no se lee (y los filtros desconfían del texto chiquito).
+const TAM: Record<string, [number, number]> = { titulo: [18, 40], texto: [12, 22] };
+function revisarEstilo(b: Bloque, donde: string, errores: string[]) {
+  const e = b.estilo ?? {};
+  const m = b.movil ?? {};
+  for (const al of [e.alinear, m.alinear]) if (al !== undefined && !ALINEAR.includes(String(al))) errores.push(`${donde}: la alineación tiene que ser izquierda, centro o derecha.`);
+  revisarColor(e.color, `${donde} (color del texto)`, errores);
+  revisarColor(e.fondo, `${donde} (color del botón)`, errores);
+  const t = TAM[b.tipo];
+  for (const tam of [e.tam, m.tam]) {
+    if (tam === undefined) continue;
+    if (!t) errores.push(`${donde}: este bloque no tiene tamaño de letra.`);
+    else if (!rango(tam, t[0], t[1])) errores.push(`${donde}: el tamaño de letra va de ${t[0]} a ${t[1]} px.`);
+  }
+  revisarVer(b.ver, donde, errores);
+}
+
+// Revisa un bloque; devuelve si aporta texto (un mail que es solo imágenes no se puede guardar).
+function revisarBloque(b: Bloque, donde: string, errores: string[], columnas: number): boolean {
+  if (!b || !(TIPOS as readonly string[]).includes(b.tipo)) { errores.push(`${donde}: tipo de bloque desconocido.`); return false; }
+  if (columnas > 1 && SOLO_UNA_COLUMNA.includes(b.tipo)) errores.push(`${donde}: ${b.tipo === 'productos' ? 'los productos' : 'el catálogo'} van en una sección de una sola columna.`);
+  revisarEstilo(b, donde, errores);
+  switch (b.tipo) {
+    case 'titulo':
+    case 'texto':
+      revisarVariables(b.texto ?? '', donde, errores);
+      for (const m of (b.texto ?? '').matchAll(LINKS_TEXTO)) revisarLink(m[2], donde, errores);
+      if (!(b.texto ?? '').trim()) { errores.push(`${donde}: está vacío.`); return false; }
+      return true;
+    case 'imagen': revisarImagen(b.src, b.alt, donde, errores); revisarLink(b.url ?? '', donde, errores, true); return false;
+    case 'boton':
+      if (!(b.texto ?? '').trim()) errores.push(`${donde}: el botón no tiene texto.`);
+      revisarVariables(b.texto ?? '', donde, errores);
+      revisarLink(b.url, donde, errores);
+      return false;
+    case 'productos':
+      if (!Array.isArray(b.items) || !b.items.length) { errores.push(`${donde}: agregá al menos un producto.`); return false; }
+      if (b.items.length > 6) errores.push(`${donde}: hasta 6 productos.`);
+      b.items.forEach((it, j) => {
+        const d = `${donde}, producto ${j + 1}`;
+        if (!(it.nombre ?? '').trim()) errores.push(`${d}: falta el nombre.`);
+        revisarImagen(it.src, it.alt || it.nombre, d, errores);
+        revisarLink(it.url, d, errores);
+      });
+      return true;
+    case 'catalogo':
+      if (!Number(b.documento_id)) errores.push(`${donde}: elegí el catálogo de Documentos.`);
+      if (!(b.titulo ?? '').trim()) errores.push(`${donde}: falta el título.`);
+      revisarVariables(`${b.titulo ?? ''} ${b.texto ?? ''}`, donde, errores);
+      return true;
+    case 'firma': return true;
+    case 'separador': return false;
+  }
+  return false;
+}
+
 export function validar(p: Plantilla) {
   const errores: string[] = [];
   const avisos: string[] = [];
@@ -109,44 +212,28 @@ export function validar(p: Plantilla) {
   revisarVariables(pre, 'Preheader', errores);
   if (!Array.isArray(p.bloques) || !p.bloques.length) errores.push('El mail no tiene contenido.');
   let hayTexto = false;
-  (p.bloques ?? []).forEach((b, i) => {
-    const donde = `Bloque ${i + 1}`;
-    if (!b || !(TIPOS as readonly string[]).includes(b.tipo)) { errores.push(`${donde}: tipo de bloque desconocido.`); return; }
-    switch (b.tipo) {
-      case 'titulo':
-      case 'texto':
-        if (!(b.texto ?? '').trim()) errores.push(`${donde}: está vacío.`);
-        else hayTexto = true;
-        revisarVariables(b.texto ?? '', donde, errores);
-        for (const m of (b.texto ?? '').matchAll(LINKS_TEXTO)) revisarLink(m[2], donde, errores);
-        break;
-      case 'imagen': revisarImagen(b.src, b.alt, donde, errores); revisarLink(b.url ?? '', donde, errores, true); break;
-      case 'boton':
-        if (!(b.texto ?? '').trim()) errores.push(`${donde}: el botón no tiene texto.`);
-        revisarVariables(b.texto ?? '', donde, errores);
-        revisarLink(b.url, donde, errores);
-        break;
-      case 'productos':
-        if (!Array.isArray(b.items) || !b.items.length) { errores.push(`${donde}: agregá al menos un producto.`); break; }
-        if (b.items.length > 6) errores.push(`${donde}: hasta 6 productos.`);
-        b.items.forEach((it, j) => {
-          const d = `${donde}, producto ${j + 1}`;
-          if (!(it.nombre ?? '').trim()) errores.push(`${d}: falta el nombre.`);
-          revisarImagen(it.src, it.alt || it.nombre, d, errores);
-          revisarLink(it.url, d, errores);
-        });
-        hayTexto = true;
-        break;
-      case 'catalogo':
-        if (!Number(b.documento_id)) errores.push(`${donde}: elegí el catálogo de Documentos.`);
-        if (!(b.titulo ?? '').trim()) errores.push(`${donde}: falta el título.`);
-        revisarVariables(`${b.titulo ?? ''} ${b.texto ?? ''}`, donde, errores);
-        hayTexto = true;
-        break;
-      case 'firma': hayTexto = true; break;
-      case 'separador': break;
+  let n = 0;
+  (Array.isArray(p.bloques) ? p.bloques : []).forEach((f, i) => {
+    if (!esSeccion(f)) { n++; if (revisarBloque(f, `Bloque ${n}`, errores, 1)) hayTexto = true; return; }
+    const donde = `Sección ${i + 1}`;
+    const cols = Array.isArray(f.columnas) ? f.columnas : [];
+    if (!cols.length || cols.length > MAX_COLUMNAS) { errores.push(`${donde}: tiene que tener de 1 a ${MAX_COLUMNAS} columnas.`); return; }
+    if (f.anchos !== undefined) {
+      const an = Array.isArray(f.anchos) ? f.anchos.map(Number) : [];
+      if (an.length !== cols.length || an.some((x) => !Number.isInteger(x) || x < 15) || an.reduce((x, y) => x + y, 0) !== 100) {
+        errores.push(`${donde}: los anchos de las columnas tienen que sumar 100% y ninguna puede tener menos de 15%.`);
+      }
     }
+    revisarColor(f.estilo?.fondo, `${donde} (fondo)`, errores);
+    if (f.estilo?.espacio !== undefined && !rango(f.estilo.espacio, 0, 64)) errores.push(`${donde}: el espacio arriba y abajo va de 0 a 64 px.`);
+    revisarVer(f.ver, donde, errores);
+    cols.forEach((c, j) => {
+      const bs = Array.isArray(c?.bloques) ? c.bloques : [];
+      if (!bs.length) avisos.push(`${donde}${cols.length > 1 ? `, columna ${j + 1}` : ''}: está vacía.`);
+      for (const bl of bs) { n++; if (revisarBloque(bl, `Bloque ${n}`, errores, cols.length)) hayTexto = true; }
+    });
   });
+  if (n > 120) errores.push('El mail tiene demasiados bloques (hasta 120).');
   if ((p.bloques ?? []).length && !hayTexto) errores.push('El mail no puede ser solo imágenes: sumá un título o un texto (los filtros de spam desconfían de un mail que es una imagen).');
   return { errores, avisos };
 }
@@ -213,85 +300,141 @@ const FUENTE = "'Poppins', 'Segoe UI', Helvetica, Arial, sans-serif";
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // Texto con **negrita** y [links](https://…), en párrafos (línea en blanco) y saltos de línea.
-function textoHtml(t: string, color = C.texto) {
+function textoHtml(t: string, color = C.texto, tam = 16) {
   return t.trim().split(/\n\s*\n/).map((par) => {
     const h = esc(par).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_m, txt, url) => `<a href="${url}" style="color:${C.navy};text-decoration:underline">${txt}</a>`)
       .replace(/\n/g, '<br>');
-    return `<p class="mk-t" style="margin:0 0 14px;font-family:${FUENTE};font-size:16px;line-height:1.55;color:${color}">${h}</p>`;
+    return `<p class="mk-t" style="margin:0 0 14px;font-family:${FUENTE};font-size:${tam}px;line-height:1.55;color:${color}">${h}</p>`;
   }).join('');
 }
 function textoPlano(t: string) {
   return t.trim().replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '$1 ($2)');
 }
-const boton = (texto: string, url: string) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 18px"><tr>
-  <td class="mk-btn" bgcolor="${C.navy}" style="border-radius:8px"><a href="${esc(url)}" style="display:inline-block;padding:13px 26px;font-family:${FUENTE};font-size:16px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px">${esc(texto)}</a></td>
+const boton = (texto: string, url: string, fondo: string = C.navy, alinear: Alinear = 'left') => `<table role="presentation" cellpadding="0" cellspacing="0" border="0"${alinear !== 'left' ? ` align="${alinear}"` : ''} style="margin:6px ${alinear === 'center' ? 'auto' : '0'} 18px"><tr>
+  <td class="mk-btn" bgcolor="${fondo}" style="border-radius:8px"><a href="${esc(url)}" style="display:inline-block;padding:13px 26px;font-family:${FUENTE};font-size:16px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px">${esc(texto)}</a></td>
 </tr></table>`;
 const fila = (inner: string, pad = '0 32px') => `<tr><td class="mk-pad" style="padding:${pad}">${inner}</td></tr>`;
 
 export interface Opciones { origin: string; datos: Datos; pie: Pie; catalogos: Map<number, { nombre: string; tapa: boolean }>; oscuro?: boolean;
   bajaUrl?: string; preferenciasUrl?: string; catalogoUrl?: (docId: number) => string }
 
+// Ancho útil del mail (600 px menos 32 de margen de cada lado) y, en una sección con columnas, el de cada columna.
+const ANCHO = 536;
+const ANCHO_COLUMNAS = 552; // 600 menos 24 de cada lado; cada columna tiene 8 px de cada lado
+const anchoColumna = (pct: number) => Math.floor((ANCHO_COLUMNAS * pct) / 100) - 16;
+
+// El HTML de un bloque, sin la fila que lo contiene, para el ancho disponible.
+function bloqueHtml(b: Bloque, ancho: number, o: Opciones, r: (s: string | undefined) => string): { html: string; texto: string[]; pad?: string } {
+  const d = o.datos;
+  const e = b.estilo ?? {};
+  const al = e.alinear;
+  switch (b.tipo) {
+    case 'titulo':
+      return { html: `<h1 class="mk-t" style="margin:0 0 14px;font-family:${FUENTE};font-size:${e.tam ?? 24}px;line-height:1.3;font-weight:700;color:${e.color || C.navy}${al ? `;text-align:${al}` : ''}">${esc(r(b.texto))}</h1>`,
+        texto: [r(b.texto).toUpperCase(), ''] };
+    case 'texto': {
+      const h = textoHtml(r(b.texto), e.color || C.texto, e.tam ?? 16);
+      return { html: al ? `<div style="text-align:${al}">${h}</div>` : h, texto: [textoPlano(r(b.texto)), ''] };
+    }
+    case 'imagen': {
+      const margen = al === 'center' ? '0 auto 18px' : al === 'right' ? '0 0 18px auto' : '0 0 18px';
+      const img = `<img src="${esc(b.src)}" alt="${esc(b.alt)}" width="${ancho}" style="display:block;width:100%;max-width:${ancho}px;height:auto;border:0;border-radius:8px;margin:${margen}">`;
+      return { html: b.url ? `<a href="${esc(b.url)}">${img}</a>` : img, texto: [`[${b.alt}]${b.url ? ` ${b.url}` : ''}`, ''] };
+    }
+    case 'boton': return { html: boton(r(b.texto), b.url, e.fondo || C.navy, al ?? 'left'), texto: [`${r(b.texto)}: ${b.url}`, ''] };
+    case 'productos': {
+      const items = (b.items ?? []).slice(0, 6);
+      const celdas = items.map((it) => `<td class="mk-col" width="50%" valign="top" style="padding:0 8px 18px;width:50%">
+          <a href="${esc(it.url)}" style="text-decoration:none"><img src="${esc(it.src)}" alt="${esc(it.alt || it.nombre)}" width="252" style="display:block;width:100%;max-width:252px;height:auto;border:0;border-radius:8px;background:${C.fondo}"></a>
+          <p class="mk-t" style="margin:10px 0 2px;font-family:${FUENTE};font-size:15px;font-weight:600;color:${C.texto}"><a href="${esc(it.url)}" style="color:${C.texto};text-decoration:none">${esc(it.nombre)}</a></p>
+          ${it.detalle ? `<p class="mk-s" style="margin:0;font-family:${FUENTE};font-size:14px;color:${C.suave}">${esc(it.detalle)}</p>` : ''}</td>`);
+      const filas: string[] = [];
+      for (let i = 0; i < celdas.length; i += 2) filas.push(`<tr>${celdas[i]}${celdas[i + 1] ?? '<td class="mk-col" width="50%" style="width:50%"></td>'}</tr>`);
+      return { html: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 -8px">${filas.join('')}</table>`,
+        texto: [...items.map((it) => `- ${it.nombre}${it.detalle ? ` (${it.detalle})` : ''}: ${it.url}`), ''], pad: '0 24px' };
+    }
+    case 'catalogo': {
+      const doc = o.catalogos.get(Number(b.documento_id));
+      const url = o.catalogoUrl ? o.catalogoUrl(Number(b.documento_id)) : '#';
+      const tapa = doc?.tapa ? `<a href="${esc(url)}"><img src="${o.origin}/d/mk/tapa/${Number(b.documento_id)}" alt="${esc(r(b.titulo))}" width="180" style="display:block;width:180px;max-width:100%;height:auto;border:0;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.12)"></a>` : '';
+      return { html: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="mk-caja" style="background:${C.fondo};border-radius:12px;margin:0 0 18px"><tr>
+          ${tapa ? `<td class="mk-col" width="200" valign="top" style="padding:20px 0 20px 20px;width:200px">${tapa}</td>` : ''}
+          <td class="mk-col" valign="middle" style="padding:20px">
+            <p class="mk-t" style="margin:0 0 8px;font-family:${FUENTE};font-size:19px;font-weight:700;color:${C.navy}">${esc(r(b.titulo))}</p>
+            ${b.texto ? textoHtml(r(b.texto)) : ''}${boton(r(b.boton) || 'Ver el catálogo', url)}
+          </td></tr></table>`,
+        texto: [r(b.titulo), ...(b.texto ? [textoPlano(r(b.texto))] : []), `${r(b.boton) || 'Ver el catálogo'}: ${url}`, ''] };
+    }
+    case 'firma': {
+      const nombre = (d.comercial ?? '').trim();
+      const lineas = nombre
+        ? [`<strong>${esc(nombre)}</strong>`, 'Formas Publicitarias', d.comercial_email ? `<a href="mailto:${esc(d.comercial_email)}" style="color:${C.navy}">${esc(d.comercial_email)}</a>` : '',
+          d.comercial_whatsapp ? `WhatsApp ${esc(d.comercial_whatsapp)}` : ''].filter(Boolean)
+        : ['<strong>El equipo de Formas</strong>', 'Formas Publicitarias'];
+      return { html: `<p class="mk-t" style="margin:4px 0 18px;font-family:${FUENTE};font-size:15px;line-height:1.5;color:${C.texto}${al ? `;text-align:${al}` : ''}">${lineas.join('<br>')}</p>`,
+        texto: [...(nombre ? [nombre, 'Formas Publicitarias', d.comercial_email ?? '', d.comercial_whatsapp ? `WhatsApp ${d.comercial_whatsapp}` : ''].filter(Boolean) : ['El equipo de Formas', 'Formas Publicitarias']), ''] };
+    }
+    case 'separador':
+      return { html: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="mk-linea" style="border-top:1px solid ${C.linea};font-size:0;line-height:0;height:1px;padding:0">&nbsp;</td></tr></table>`,
+        texto: ['—', ''], pad: '4px 32px 20px' };
+  }
+  return { html: '', texto: [] };
+}
+
+// Mostrar solo en un dispositivo: lo de celular se esconde en computadora (también en Outlook) y se muestra con la media
+// query; lo de computadora se esconde con la media query.
+const OCULTO_PC = 'display:none;max-height:0;overflow:hidden;mso-hide:all';
+function envolverVer(html: string, ver: Ver | undefined, clase = '') {
+  const cls = [clase, ver === 'pc' ? 'mk-solo-pc' : ver === 'movil' ? 'mk-solo-movil' : ''].filter(Boolean).join(' ');
+  if (!cls) return html;
+  return `<div class="${cls}"${ver === 'movil' ? ` style="${OCULTO_PC}"` : ''}>${html}</div>`;
+}
+
 export function armar(p: Plantilla, o: Opciones) {
   const d = o.datos;
   const r = (s: string | undefined) => reemplazar(s ?? '', d);
   const html: string[] = [];
   const texto: string[] = [];
-  for (const b of p.bloques ?? []) {
-    switch (b.tipo) {
-      case 'titulo':
-        html.push(fila(`<h1 class="mk-t" style="margin:0 0 14px;font-family:${FUENTE};font-size:24px;line-height:1.3;font-weight:700;color:${C.navy}">${esc(r(b.texto))}</h1>`));
-        texto.push(r(b.texto).toUpperCase(), '');
-        break;
-      case 'texto': html.push(fila(textoHtml(r(b.texto)))); texto.push(textoPlano(r(b.texto)), ''); break;
-      case 'imagen': {
-        const img = `<img src="${esc(b.src)}" alt="${esc(b.alt)}" width="536" style="display:block;width:100%;max-width:536px;height:auto;border:0;border-radius:8px;margin:0 0 18px">`;
-        html.push(fila(b.url ? `<a href="${esc(b.url)}">${img}</a>` : img));
-        texto.push(`[${b.alt}]${b.url ? ` ${b.url}` : ''}`, '');
-        break;
-      }
-      case 'boton': html.push(fila(boton(r(b.texto), b.url))); texto.push(`${r(b.texto)}: ${b.url}`, ''); break;
-      case 'productos': {
-        const items = (b.items ?? []).slice(0, 6);
-        const celdas = items.map((it) => `<td class="mk-col" width="50%" valign="top" style="padding:0 8px 18px;width:50%">
-          <a href="${esc(it.url)}" style="text-decoration:none"><img src="${esc(it.src)}" alt="${esc(it.alt || it.nombre)}" width="252" style="display:block;width:100%;max-width:252px;height:auto;border:0;border-radius:8px;background:${C.fondo}"></a>
-          <p class="mk-t" style="margin:10px 0 2px;font-family:${FUENTE};font-size:15px;font-weight:600;color:${C.texto}"><a href="${esc(it.url)}" style="color:${C.texto};text-decoration:none">${esc(it.nombre)}</a></p>
-          ${it.detalle ? `<p class="mk-s" style="margin:0;font-family:${FUENTE};font-size:14px;color:${C.suave}">${esc(it.detalle)}</p>` : ''}</td>`);
-        const filas: string[] = [];
-        for (let i = 0; i < celdas.length; i += 2) filas.push(`<tr>${celdas[i]}${celdas[i + 1] ?? '<td class="mk-col" width="50%" style="width:50%"></td>'}</tr>`);
-        html.push(fila(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 -8px">${filas.join('')}</table>`, '0 24px'));
-        for (const it of items) texto.push(`- ${it.nombre}${it.detalle ? ` (${it.detalle})` : ''}: ${it.url}`);
-        texto.push('');
-        break;
-      }
-      case 'catalogo': {
-        const doc = o.catalogos.get(Number(b.documento_id));
-        const url = o.catalogoUrl ? o.catalogoUrl(Number(b.documento_id)) : '#';
-        const tapa = doc?.tapa ? `<a href="${esc(url)}"><img src="${o.origin}/d/mk/tapa/${Number(b.documento_id)}" alt="${esc(r(b.titulo))}" width="180" style="display:block;width:180px;max-width:100%;height:auto;border:0;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.12)"></a>` : '';
-        html.push(fila(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="mk-caja" style="background:${C.fondo};border-radius:12px;margin:0 0 18px"><tr>
-          ${tapa ? `<td class="mk-col" width="200" valign="top" style="padding:20px 0 20px 20px;width:200px">${tapa}</td>` : ''}
-          <td class="mk-col" valign="middle" style="padding:20px">
-            <p class="mk-t" style="margin:0 0 8px;font-family:${FUENTE};font-size:19px;font-weight:700;color:${C.navy}">${esc(r(b.titulo))}</p>
-            ${b.texto ? textoHtml(r(b.texto)) : ''}${boton(r(b.boton) || 'Ver el catálogo', url)}
-          </td></tr></table>`));
-        texto.push(r(b.titulo), ...(b.texto ? [textoPlano(r(b.texto))] : []), `${r(b.boton) || 'Ver el catálogo'}: ${url}`, '');
-        break;
-      }
-      case 'firma': {
-        const nombre = (d.comercial ?? '').trim();
-        const lineas = nombre
-          ? [`<strong>${esc(nombre)}</strong>`, 'Formas Publicitarias', d.comercial_email ? `<a href="mailto:${esc(d.comercial_email)}" style="color:${C.navy}">${esc(d.comercial_email)}</a>` : '',
-            d.comercial_whatsapp ? `WhatsApp ${esc(d.comercial_whatsapp)}` : ''].filter(Boolean)
-          : ['<strong>El equipo de Formas</strong>', 'Formas Publicitarias'];
-        html.push(fila(`<p class="mk-t" style="margin:4px 0 18px;font-family:${FUENTE};font-size:15px;line-height:1.5;color:${C.texto}">${lineas.join('<br>')}</p>`));
-        texto.push(...(nombre ? [nombre, 'Formas Publicitarias', d.comercial_email ?? '', d.comercial_whatsapp ? `WhatsApp ${d.comercial_whatsapp}` : ''].filter(Boolean) : ['El equipo de Formas', 'Formas Publicitarias']), '');
-        break;
-      }
-      case 'separador':
-        html.push(fila(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="mk-linea" style="border-top:1px solid ${C.linea};font-size:0;line-height:0;height:1px;padding:0">&nbsp;</td></tr></table>`, '4px 32px 20px'));
-        texto.push('—', '');
-        break;
+  const movilCss: string[] = [];
+  let k = 0;
+  // Cada bloque con algo propio para el celular lleva una clase mk-bN, y la media query le cambia tamaño o alineación.
+  const bloque = (b: Bloque, ancho: number) => {
+    const x = bloqueHtml(b, ancho, o, r);
+    // El texto plano es uno solo: va la versión de computadora (lo que es solo de celular no se repite).
+    if (b.ver !== 'movil') texto.push(...x.texto);
+    k++;
+    const m = b.movil ?? {};
+    let clase = '';
+    if (m.tam !== undefined || m.alinear) {
+      clase = `mk-b${k}`;
+      const reglas = [m.tam !== undefined ? `font-size:${Number(m.tam)}px!important` : '', m.alinear ? `text-align:${m.alinear}!important` : ''].filter(Boolean).join(';');
+      movilCss.push(`.${clase},.${clase} .mk-t{${reglas}}`);
+      if (m.alinear && b.tipo === 'imagen') movilCss.push(`.${clase} img{margin-left:${m.alinear === 'left' ? '0' : 'auto'}!important;margin-right:${m.alinear === 'right' ? '0' : 'auto'}!important}`);
     }
+    return { html: envolverVer(x.html, b.ver, clase), pad: x.pad };
+  };
+  for (const f of p.bloques ?? []) {
+    if (!f) continue;
+    if (!esSeccion(f)) { const x = bloque(f, ANCHO); html.push(fila(x.html, x.pad)); continue; }
+    const cols = (f.columnas ?? []).slice(0, MAX_COLUMNAS);
+    const fondo = f.estilo?.fondo;
+    const esp = f.estilo?.espacio;
+    let filas: string;
+    if (cols.length <= 1) {
+      filas = (cols[0]?.bloques ?? []).map((b) => { const x = bloque(b, ANCHO); return fila(x.html, x.pad); }).join('\n');
+    } else {
+      const anchos = anchosDe(f);
+      const celdas = cols.map((c, j) => `<td class="mk-col" width="${anchos[j]}%" valign="top" dir="ltr" style="padding:0 8px;width:${anchos[j]}%">
+          ${(c.bloques ?? []).map((b) => bloque(b, anchoColumna(anchos[j])).html).join('\n')}</td>`);
+      // Invertir en el celular: las columnas van al revés en el HTML y dir="rtl" las vuelve a poner en orden en la
+      // computadora; en el celular se apilan en el orden del HTML, o sea invertidas.
+      const inv = !!f.movil?.invertir;
+      filas = fila(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"${inv ? ' dir="rtl"' : ''}><tr>${(inv ? [...celdas].reverse() : celdas).join('')}</tr></table>`, '0 24px');
+    }
+    if (!fondo && esp === undefined && (!f.ver || f.ver === 'todos')) { html.push(filas); continue; }
+    const caja = `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${filas}</table>`;
+    html.push(`<tr><td${fondo ? ` class="mk-secf" bgcolor="${fondo}"` : ''} style="${fondo ? `background:${fondo};` : ''}padding:${esp ?? (fondo ? 24 : 0)}px 0${fondo && esp === undefined ? ' 6px' : ''}">${envolverVer(caja, f.ver)}</td></tr>`);
   }
 
   // Pie legal: lo arma el Hub, no la plantilla.
@@ -308,7 +451,7 @@ export function armar(p: Plantilla, o: Opciones) {
     `Darme de baja: ${baja}`, `Elegir qué recibir: ${pref}`, '', ...NORMAS);
 
   const oscuroCss = `.mk-fondo{background:#121212!important}.mk-papel{background:#1e1f24!important}.mk-t,.mk-t a{color:#f1f1f4!important}
-    .mk-s{color:#b8bcc8!important}.mk-s a{color:#a9b0ff!important}.mk-caja{background:#2a2b31!important}.mk-linea{border-color:#3a3b42!important}.mk-pie{background:#17181c!important}`;
+    .mk-s{color:#b8bcc8!important}.mk-s a{color:#a9b0ff!important}.mk-caja{background:#2a2b31!important}.mk-linea{border-color:#3a3b42!important}.mk-pie{background:#17181c!important}.mk-secf{background:#2a2b31!important}`;
   const preheader = r(p.preheader).trim();
   const asunto = r(p.asunto).trim();
   const doc = `<!DOCTYPE html>
@@ -318,7 +461,9 @@ export function armar(p: Plantilla, o: Opciones) {
 <style>
   body{margin:0;padding:0;width:100%!important;-webkit-text-size-adjust:100%}
   @media only screen and (max-width:620px){.mk-papel{width:100%!important;border-radius:0!important}.mk-pad{padding-left:20px!important;padding-right:20px!important}
-    .mk-col{display:block!important;width:100%!important;padding-left:0!important;padding-right:0!important}}
+    .mk-col{display:block!important;width:100%!important;padding-left:0!important;padding-right:0!important}
+    .mk-solo-pc{display:none!important}.mk-solo-movil{display:block!important;max-height:none!important;overflow:visible!important}
+    ${movilCss.join('')}}
   @media (prefers-color-scheme:dark){${oscuroCss}}
   ${o.oscuro ? oscuroCss : ''}
 </style></head>
@@ -381,8 +526,9 @@ export async function vistaPrevia(db: D1Database, ctx: Ctx, origin: string, body
   const { errores, avisos } = validar(p);
   const datos = body.contact_id ? await datosDeContacto(db, Number(body.contact_id)) : body.ver === 'vacio' ? {} : EJEMPLO;
   const pie = await leerPie(db);
-  const cats = await catalogos(db, p.bloques);
-  for (const b of p.bloques) {
+  const todos = todosLosBloques(p.bloques);
+  const cats = await catalogos(db, todos);
+  for (const b of todos) {
     if (b.tipo === 'catalogo' && b.documento_id && !cats.has(Number(b.documento_id))) errores.push('Uno de los catálogos ya no está en Documentos.');
   }
   if (!pie.domicilio) avisos.push('Falta el domicilio legal en el pie (lo carga un administrador en «Pie legal»). Sin eso no se puede mandar.');
@@ -397,9 +543,10 @@ export async function vistaPrevia(db: D1Database, ctx: Ctx, origin: string, body
 interface FilaPlantilla { id: number; nombre: string; asunto: string; preheader: string; bloques: string; user_id: number | null; updated_by: number | null;
   created_at: string; updated_at: string; archivado_at: string | null }
 const aPlantilla = (r: FilaPlantilla & { quien?: string | null }) => {
-  let bloques: Bloque[] = [];
+  let bloques: Fila[] = [];
   try { bloques = JSON.parse(r.bloques); } catch { /* vacía */ }
-  return { ...r, bloques };
+  // «secciones»: la misma plantilla con cada bloque suelto como sección de una columna, para el editor nuevo.
+  return { ...r, bloques, secciones: aSecciones(Array.isArray(bloques) ? bloques : []) };
 };
 
 export async function listarPlantillas(db: D1Database, ctx: Ctx) {

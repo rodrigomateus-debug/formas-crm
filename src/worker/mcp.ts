@@ -16,6 +16,10 @@ import { MARKETING_TOOLS } from './marketingMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
 import { CRONOGRAMA_TOOLS } from './cronogramaMcp';
+import { FICHA_TOOLS } from './fichaMcp';
+import { CALENDARIO_TOOLS } from './calendarioMcp';
+import { RECORRIDOS_TOOLS } from './recorridosMcp';
+import { ANALITICAS_TOOLS } from './analiticasMcp';
 import { llamarApi, type Exec } from './mcpPuente';
 import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
@@ -529,6 +533,10 @@ const TOOLS: Tool[] = [
   ...NOTIFICACIONES_TOOLS,
   ...PRODUCCION_TOOLS,
   ...CRONOGRAMA_TOOLS,
+  ...FICHA_TOOLS,
+  ...CALENDARIO_TOOLS,
+  ...RECORRIDOS_TOOLS,
+  ...ANALITICAS_TOOLS,
   ...CONVERSACION_TOOLS,
   ...PEDIDOS_TOOLS,
   // Facturación desde el Hub (facturacion.ts, docs/FACTURACION.md): solo para el agente de facturación (o un administrador).

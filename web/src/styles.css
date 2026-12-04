@@ -3775,3 +3775,15 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .mk-marca-prev .franja { height: 5px; }
 .mk-marca-prev .cuerpo { padding: 16px 20px; display: grid; gap: 8px; }
 .mk-marca-prev .btn-prev { display: inline-block; padding: 10px 20px; font-weight: 600; justify-self: start; }
+
+/* Email marketing, parte 4.6: ver como contacto e historial de versiones. */
+.mkc-como { align-items: center; padding: 8px 12px; border-radius: 8px; background: var(--ui-surface-sunken); }
+.mkc-historial { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+.mkc-versiones { display: flex; flex-direction: column; gap: 4px; max-height: 70vh; overflow: auto; }
+.mkc-version { display: flex; flex-direction: column; gap: 2px; text-align: left; padding: 8px 10px; border: 1px solid transparent; border-radius: 8px; background: none; cursor: pointer; color: inherit; font: inherit; }
+.mkc-version:hover { background: var(--ui-surface-sunken); }
+.mkc-version.on { border-color: #4b55e0; background: var(--ui-surface-sunken); }
+@media (max-width: 760px) { .mkc-historial { grid-template-columns: 1fr; } .mkc-versiones { max-height: 200px; } }
+
+.mk-sugeridos { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.mk-sugerido { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--ui-line); border-radius: 10px; background: var(--ui-surface); }

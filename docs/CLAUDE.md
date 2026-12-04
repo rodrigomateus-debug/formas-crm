@@ -25,6 +25,10 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
 - **Documentos** (`documentosMcp.ts`): ver la biblioteca, crear enlaces y preguntar quién leyó qué, con los mismos
   permisos que la pantalla ([DOCUMENTOS.md](DOCUMENTOS.md#desde-claude-y-mapa-de-calor-fase-3-documentosmcpts)).
 - **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
+- **Conversación de las fichas y tareas** (`conversacionMcp.ts`): `conversacion_ficha`, `escribir_en_ficha` (con
+  @menciones), `mensaje_ficha` (editar, borrar o reaccionar; solo los propios), `conversaciones` (la bandeja),
+  `marcar_conversacion` (leída, no leída, seguir), `comentario_tarea` (editar o borrar los propios) y `tarea_leida`.
+  Todos los perfiles, en las fichas que ven; «Solo mira» lee pero no escribe.
 - **Producción de una empresa** (`produccionMcp.ts`): lo que está en producción en un proveedor o impresor. Como en la
   pantalla, no está en Ventas ni Marketing, y Producción ve solo las empresas que son proveedores o están en un pedido.
 

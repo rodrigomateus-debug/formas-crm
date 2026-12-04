@@ -3784,5 +3784,6 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .mkc-version:hover { background: var(--ui-surface-sunken); }
 .mkc-version.on { border-color: #4b55e0; background: var(--ui-surface-sunken); }
 @media (max-width: 760px) { .mkc-historial { grid-template-columns: 1fr; } .mkc-versiones { max-height: 200px; } }
+
 .mk-sugeridos { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
 .mk-sugerido { display: flex; flex-direction: column; gap: 4px; padding: 12px; border: 1px solid var(--ui-line); border-radius: 10px; background: var(--ui-surface); }

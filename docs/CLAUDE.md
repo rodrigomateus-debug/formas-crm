@@ -37,6 +37,9 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   `choferes` y `chofer_camioneta`. Cada uno pide y ve lo suyo (Ventas, también lo de quien atiende); Logística organiza
   todo y carga las camionetas. Los links y códigos de la app de los choferes y la configuración de remitos quedan solo en
   pantalla (son credenciales y configuración).
+- **Calendario y Darwin** (`calendarioMcp.ts`): `agendar_reunion` (como el botón de la ficha, en el calendario propio;
+  no «Solo mira»), `darwin_estado` y `darwin_resumir` (administradores). Conectar Darwin y configurar el calendario
+  quedan en Configuración.
 - **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros), `produccion_editar` (estado, asignados,
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
   `produccion_agregar_pieza` (kits desglosados) y `produccion_de_empresa` (lo que está en un proveedor o impresor). La

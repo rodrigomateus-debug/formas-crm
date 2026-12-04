@@ -2,6 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { esMarketing } from './alcance';
 import { BASES } from './marketing';
+import { revisarSpam } from './antispam';
 
 // Email marketing, parte 4 (docs/EMAIL-MARKETING.md, EDI-01 a EDI-07, LEG-01): plantillas de mail por bloques.
 //
@@ -20,7 +21,7 @@ import { BASES } from './marketing';
 
 const puedeVer = (u: User) => u.role === 'admin' || esMarketing(u);
 function asegurarVer(u: User) { if (!puedeVer(u)) throw new HttpError(403, 'Las plantillas son de Marketing y los administradores.'); }
-function asegurarEditar(u: User) {
+export function asegurarEditar(u: User) {
   asegurarVer(u);
   if (u.role === 'viewer') throw new HttpError(403, 'Tu usuario es de solo lectura.');
 }
@@ -130,12 +131,14 @@ function revisarLink(url: string, donde: string, errores: string[], opcional = f
   if (ACORTADORES.includes(p.hostname.replace(/^www\./, ''))) errores.push(`${donde}: nada de acortadores (${p.hostname}); poné el link completo.`);
 }
 function revisarImagen(src: string, alt: string | undefined, donde: string, errores: string[]) {
-  revisarLink(src, `${donde} (imagen)`, errores);
+  if (!(src ?? '').trim()) errores.push(`${donde}: falta subir la imagen.`);
+  else revisarLink(src, `${donde} (imagen)`, errores);
   if (!(alt ?? '').trim()) errores.push(`${donde}: falta el texto alternativo de la imagen (lo que se lee si no se ve).`);
 }
 const LINKS_TEXTO = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 
 export const MAX_KB = 80;
+export const AVISO_KB = 60;
 
 const HEX = /^#[0-9a-f]{6}$/i;
 const ALINEAR = ['left', 'center', 'right'];
@@ -276,7 +279,9 @@ export function validar(p: Plantilla) {
   });
   if (n > 120) errores.push('El mail tiene demasiados bloques (hasta 120).');
   if ((p.bloques ?? []).length && !hayTexto) errores.push('El mail no puede ser solo imágenes: sumá un título o un texto (los filtros de spam desconfían de un mail que es una imagen).');
-  return { errores, avisos };
+  // Parte 4.3: la revisión antispam (antispam.ts).
+  const spam = revisarSpam({ asunto: p.asunto ?? '', preheader: p.preheader ?? '', bloques: Array.isArray(p.bloques) ? p.bloques : [] });
+  return { errores: [...errores, ...spam.errores], avisos: [...avisos, ...spam.avisos], riesgo: spam.riesgo };
 }
 
 // ---------- Pie legal (LEG-01) ----------
@@ -606,7 +611,7 @@ function limpiar(body: Partial<Plantilla>): Plantilla {
 export async function vistaPrevia(db: D1Database, ctx: Ctx, origin: string, body: Partial<Plantilla> & { oscuro?: boolean; ver?: string; contact_id?: number }) {
   asegurarVer(ctx.user);
   const p = limpiar(body);
-  const { errores, avisos } = validar(p);
+  const { errores, avisos, riesgo } = validar(p);
   const datos = body.contact_id ? await datosDeContacto(db, Number(body.contact_id)) : body.ver === 'vacio' ? {} : EJEMPLO;
   const pie = await leerPie(db);
   const todos = todosLosBloques(p.bloques);
@@ -618,7 +623,8 @@ export async function vistaPrevia(db: D1Database, ctx: Ctx, origin: string, body
   const m = armar(p, { origin, datos, pie, catalogos: cats, oscuro: !!body.oscuro });
   const kb = Math.round(new TextEncoder().encode(m.html).length / 102.4) / 10;
   if (kb > MAX_KB) errores.push(`El mail pesa ${kb} KB: Gmail corta los de más de 100 KB y esconde el pie y la baja. Sacá contenido hasta quedar debajo de ${MAX_KB} KB.`);
-  return { ...m, kb, errores, avisos };
+  else if (kb > AVISO_KB) avisos.push(`El mail pesa ${kb} KB: se acerca al límite (${MAX_KB} KB). Gmail corta los de más de 100 KB y esconde el pie y la baja.`);
+  return { ...m, kb, max_kb: MAX_KB, errores, avisos, riesgo };
 }
 
 // ---------- Guardar ----------

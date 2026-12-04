@@ -178,6 +178,13 @@ test('marketing por MCP: de punta a punta (importar, segmento, plantilla, campaÃ
   ok(await E('marketing_borrar_campana', { id: copia.id }));
   ok(await E('marketing_borrar_plantilla', { id: comoPl.id }));
 
+  // La IA del editor (por la misma ruta que la pantalla): el cupo, y los pedidos incompletos no gastan.
+  const cupo = ok(await E('marketing_ia'));
+  assert.equal(cupo.tope, 50);
+  assert.match((await E('marketing_ia', { accion: 'seccion', plantilla_id: pl.id })).error, /secciÃ³n/);
+  assert.equal(ok(await E('marketing_ia')).usados, cupo.usados);
+  assert.match((await O('marketing_ia')).error, /perfil/);
+
   // Lo de administradores.
   assert.equal(ok(await A('marketing_tope')).por_semana >= 1, true);
   ok(await A('marketing_correr_campanas'));

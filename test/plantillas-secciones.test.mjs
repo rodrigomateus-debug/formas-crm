@@ -127,3 +127,54 @@ test('plantillas: espaciador, redes, destacado, video, tabla, cursiva y listas',
   assert.match(await errores([{ tipo: 'tabla', filas: [['a', 'b'], ['c']] }]), /mismas columnas/);
   assert.match(await errores([{ tipo: 'tabla', filas: [['', '']] }]), /tabla está vacía/);
 });
+
+// Parte 4.3 (src/worker/antispam.ts): la revisión antispam.
+test('plantillas: revisión antispam (palabras, contraste, texto e imagen, links, emojis, peso)', async () => {
+  const eva = await usuario('eva-spam', { perfiles: ['marketing'] });
+  const E = { 'x-dev-user': eva.email };
+  const vista = (bloques, asunto = 'Novedades de diciembre', preheader = 'Lo nuevo') => call('POST', '/marketing/plantillas/vista-previa', { asunto, preheader, bloques }, E);
+  const largo = 'Te contamos las novedades de diciembre para tu empresa, con productos personalizados y entregas en todo el país. '.repeat(2);
+
+  // Un mail prolijo no tiene avisos.
+  let v = await vista([{ tipo: 'titulo', texto: 'Fin de año' }, { tipo: 'texto', texto: largo }, { tipo: 'boton', texto: 'Ver el catálogo', url: 'https://formas.ar' }]);
+  assert.deepEqual(v.data.errores, []);
+  assert.deepEqual(v.data.avisos, []);
+  assert.deepEqual(v.data.riesgo, []);
+  assert.equal(v.data.max_kb, 80);
+
+  // Palabras de riesgo, sin importar mayúsculas ni tildes; en el asunto y en el bloque, con la alternativa.
+  v = await vista([{ tipo: 'texto', texto: `${largo} Envío GRATIS. Hacé clic acá.` }], 'Premio para vos 🎁🎉');
+  const av = v.data.avisos.join(' | ');
+  assert.match(av, /Asunto: «premio» suena a spam\. Mejor: «beneficio» o «regalo»/);
+  assert.match(av, /Asunto: tiene 2 emojis/);
+  assert.match(av, /Bloque 1: «gratis», «hacé clic acá» suenan a spam/);
+  assert.deepEqual(v.data.riesgo.sort(), ['gratis', 'hacé clic acá', 'premio']);
+  assert.deepEqual(v.data.errores, []);
+
+  // Texto invisible (error) y poco contraste (aviso), contra el fondo de la sección.
+  v = await vista([{ tipo: 'seccion', columnas: [{ bloques: [{ tipo: 'texto', texto: largo, estilo: { color: '#eef6e4' } }] }], estilo: { fondo: '#eef6e4' } }]);
+  assert.match(v.data.errores.join(' '), /Bloque 1: el texto es del mismo color que el fondo/);
+  v = await vista([{ tipo: 'texto', texto: largo, estilo: { color: '#bbbbbb' } }, { tipo: 'boton', texto: 'Ir', url: 'https://formas.ar', estilo: { fondo: '#8cc63f' } }]);
+  assert.match(v.data.avisos.join(' '), /Bloque 1: el texto se lee poco/);
+  assert.match(v.data.avisos.join(' '), /Bloque 2: el texto blanco del botón se lee poco/);
+
+  // Mucha imagen y poco texto; una imagen que hace de botón.
+  v = await vista([{ tipo: 'titulo', texto: 'Mirá' }, { tipo: 'imagen', src: 'https://formas.ar/a.png', alt: 'Comprar ahora', url: 'https://formas.ar' }, { tipo: 'imagen', src: 'https://formas.ar/b.png', alt: 'Termo' }]);
+  assert.match(v.data.avisos.join(' '), /Hay 2 imágenes y poco texto/);
+  assert.match(v.data.avisos.join(' '), /Bloque 2: parece un botón hecho con una imagen/);
+
+  // Muchos links y a muchos sitios.
+  const sitios = ['a.com', 'b.com', 'c.com', 'd.com', 'e.com', 'f.com'];
+  v = await vista([{ tipo: 'texto', texto: `${largo} ${sitios.map((x) => `[${x}](https://${x}/)`).join(' ')}` },
+    ...Array.from({ length: 11 }, () => ({ tipo: 'boton', texto: 'Ir', url: 'https://formas.ar' }))]);
+  assert.match(v.data.avisos.join(' '), /El mail tiene 17 links/);
+  assert.match(v.data.avisos.join(' '), /van a 7 sitios distintos/);
+
+  // Guardar con avisos se puede; con texto invisible, no.
+  const ok = await call('POST', '/marketing/plantillas', { nombre: `Spam ok ${RUN}`, asunto: 'Envío gratis', preheader: 'x', bloques: [{ tipo: 'texto', texto: largo }] }, E);
+  assert.equal(ok.status, 200);
+  const no = await call('POST', '/marketing/plantillas', { nombre: `Spam no ${RUN}`, asunto: 'Hola', preheader: 'x', bloques: [{ tipo: 'texto', texto: largo, estilo: { color: '#ffffff' } }] }, E);
+  assert.equal(no.status, 400);
+  assert.match(no.data.error ?? JSON.stringify(no.data), /no se ve/);
+  await call('DELETE', `/marketing/plantillas/${ok.data.id}`, undefined, E);
+});

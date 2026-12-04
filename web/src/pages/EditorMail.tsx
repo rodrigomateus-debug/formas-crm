@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, type CollisionDetection, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
-import { http, Icon, Cargando, useMeta, useToast, useDebounced } from '../lib';
+import { http, Icon, Cargando, useMeta, useToast, useDebounced, achicarImagen } from '../lib';
 import { Modal } from '../components';
 import { Select } from '../Select';
 
@@ -29,7 +29,7 @@ export interface Bloque {
 export interface Seccion { tipo: 'seccion'; columnas: Array<{ bloques: Bloque[] }>; anchos?: number[]; estilo?: { fondo?: string; espacio?: number }; movil?: { invertir?: boolean }; ver?: Ver }
 export interface Plantilla { id?: number; nombre: string; asunto: string; preheader: string; bloques: Array<Bloque | Seccion>; secciones?: Seccion[]; updated_at?: string; quien?: string | null }
 interface Doc { nombre: string; asunto: string; preheader: string; secciones: Seccion[] }
-interface Vista { asunto: string; preheader: string; html: string; texto: string; kb: number; errores: string[]; avisos: string[] }
+interface Vista { asunto: string; preheader: string; html: string; texto: string; kb: number; max_kb?: number; errores: string[]; avisos: string[]; riesgo?: string[] }
 
 const MARCA = { navy: '#000085', verde: '#8cc63f', texto: '#1f2333', suave: '#5b6070', fondo: '#f2f3f7', linea: '#e3e5ec' };
 const PALETA = ['#000085', '#8cc63f', '#1f2333', '#5b6070', '#f2f3f7', '#eef6e4', '#e8e8ff', '#fff4d6', '#ffffff'];
@@ -133,6 +133,7 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
   const [modo, setModo] = useState<'pc' | 'movil'>('pc');
   const [arrastrando, setArrastrando] = useState<string | null>(null);
   const [previa, setPrevia] = useState(false);
+  const [iaMail, setIaMail] = useState(() => !inicial.id && new URLSearchParams(window.location.search).has('ia'));
   const [guardado, setGuardado] = useState<{ json: string; at: Date | null }>({ json: JSON.stringify(aDoc(inicial)), at: null });
   const [guardando, setGuardando] = useState(false);
   const json = JSON.stringify(d);
@@ -146,6 +147,9 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
     http<Vista>('POST', '/marketing/plantillas/vista-previa', JSON.parse(pedido)).then((v) => vivo && setVista(v), () => undefined);
     return () => { vivo = false; };
   }, [pedido]);
+
+  const ctxIA: Contexto = useMemo(() => JSON.parse(pedido), [pedido]);
+  const reRiesgo = useMemo(() => regexRiesgo(vista?.riesgo), [vista?.riesgo?.join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cambiar = (fn: (x: Doc) => void, clave = '') => doc.set((x) => { const y = clon(x); fn(y); return y; }, clave);
   const setBloque = (s: number, c: number, k: number, fn: (b: Bloque) => void, clave = '') => cambiar((x) => fn(x.secciones[s].columnas[c].bloques[k]), clave);
@@ -227,6 +231,18 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
       cambiar((y) => { y.secciones.push(unaColumna([nuevo(tipo)])); });
       setSel({ s: d.secciones.length, c: 0, k: 0 });
     }
+  }
+  // Parte 4.4: lo que arma la IA entra como cualquier otro cambio (Ctrl+Z lo deshace).
+  function agregarSeccionIA(s: Seccion) {
+    if (!puede) return;
+    const donde = sel ? sel.s + 1 : d.secciones.length;
+    cambiar((y) => { y.secciones.splice(donde, 0, clon(s)); });
+    setSel({ s: donde });
+  }
+  function usarPropuesta(p: PropuestaIA) {
+    cambiar((y) => { y.secciones = clon(p.secciones); y.asunto = p.asunto; y.preheader = p.preheader; if (!y.nombre.trim()) y.nombre = p.nombre; });
+    setSel(null); setIaMail(false);
+    toast('Listo: revisá el mail y completá lo que marca la revisión');
   }
   function agregarSeccion(i: number) {
     if (!puede) return;
@@ -315,7 +331,7 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
       </div>
       <DndContext sensors={sensores} collisionDetection={colision} onDragStart={alEmpezar} onDragEnd={alSoltar} onDragCancel={() => setArrastrando(null)}>
         <div className={`mkc-grilla${arrastrando ? ' arrastrando' : ''}`}>
-          {puede && <Paleta onBloque={agregar} onSeccion={agregarSeccion} />}
+          {puede && <Paleta onBloque={agregar} onSeccion={agregarSeccion} ctx={ctxIA} onSeccionIA={agregarSeccionIA} onMailEntero={() => setIaMail(true)} />}
           <div className="mkc-centro">
             <div className="mkc-barra row" style={{ gap: 6 }}>
               <button type="button" className={`chip${modo === 'pc' ? ' on' : ''}`} onClick={() => setModo('pc')}>Computadora</button>
@@ -324,21 +340,24 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
               <button className="btn sm ghost icon" disabled={!doc.puedeDeshacer} onClick={doc.deshacer} title="Deshacer (Ctrl+Z)" aria-label="Deshacer"><Icon name="undo" size={15} /></button>
               <button className="btn sm ghost icon" disabled={!doc.puedeRehacer} onClick={doc.rehacer} title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer"><span style={{ display: 'inline-flex', transform: 'scaleX(-1)' }}><Icon name="undo" size={15} /></span></button>
             </div>
-            <Lienzo d={d} sel={sel} setSel={setSel} modo={modo} puede={puede} arrastrando={!!arrastrando}
-              acciones={{ quitar, duplicar, moverSeccion }} />
+            <RiesgoCtx.Provider value={reRiesgo}>
+              <Lienzo d={d} sel={sel} setSel={setSel} modo={modo} puede={puede} arrastrando={!!arrastrando}
+                acciones={{ quitar, duplicar, moverSeccion }} />
+            </RiesgoCtx.Provider>
           </div>
           <div className="mkc-panel stack" style={{ gap: 12 }}>
             {bloqueSel && esBloqueSel(sel)
-              ? <PanelBloque key={`${sel.s}-${sel.c}-${sel.k}`} b={bloqueSel} modo={modo} puede={puede} onCerrar={() => setSel(null)}
+              ? <PanelBloque key={`${sel.s}-${sel.c}-${sel.k}`} b={bloqueSel} modo={modo} puede={puede} ctx={ctxIA} onCerrar={() => setSel(null)}
                   onChange={(fn, clave) => setBloque(sel.s, sel.c, sel.k, fn, clave)} />
               : seccionSel && sel
                 ? <PanelSeccion key={sel.s} s={seccionSel} puede={puede} onCerrar={() => setSel(null)} onChange={(fn, clave) => cambiar((y) => fn(y.secciones[sel.s]), clave)} />
-                : <PanelMail d={d} puede={puede} onChange={(x, clave) => cambiar((y) => Object.assign(y, x), clave)} />}
+                : <PanelMail d={d} puede={puede} vista={vista} ctx={ctxIA} onChange={(x, clave) => cambiar((y) => Object.assign(y, x), clave)} />}
             <Revision vista={vista} onIr={irA} />
           </div>
         </div>
         <DragOverlay dropAnimation={null}>{arrastrando ? <div className="mkc-fantasma">{arrastrando}</div> : null}</DragOverlay>
       </DndContext>
+      {iaMail && puede && <MailConIA hayContenido={d.secciones.length > 0} onUsar={usarPropuesta} onCerrar={() => setIaMail(false)} />}
       {previa && <Modal title="Vista previa: así sale el mail" wide onClose={() => setPrevia(false)}><VistaPrevia bloques={compactar(d.secciones)} asunto={d.asunto} preheader={d.preheader} /></Modal>}
     </div>
   );
@@ -370,15 +389,16 @@ function Arrastrable({ id, data, children, className, onClick, title }: { id: st
   return <button type="button" ref={setNodeRef} {...listeners} {...attributes} className={className} onClick={onClick} title={title} style={{ opacity: isDragging ? 0.4 : 1 }}>{children}</button>;
 }
 
-function Paleta({ onBloque, onSeccion }: { onBloque: (t: Tipo) => void; onSeccion: (i: number) => void }) {
-  const [tab, setTab] = useState<'bloques' | 'secciones'>('bloques');
+function Paleta({ onBloque, onSeccion, ctx, onSeccionIA, onMailEntero }: { onBloque: (t: Tipo) => void; onSeccion: (i: number) => void; ctx: Contexto; onSeccionIA: (s: Seccion) => void; onMailEntero: () => void }) {
+  const [tab, setTab] = useState<'bloques' | 'secciones' | 'ia'>('bloques');
   return (
     <div className="mkc-paleta">
       <div className="tabs" style={{ marginBottom: 8 }}>
         <button className={`tab${tab === 'bloques' ? ' on' : ''}`} onClick={() => setTab('bloques')}>Bloques</button>
         <button className={`tab${tab === 'secciones' ? ' on' : ''}`} onClick={() => setTab('secciones')}>Secciones</button>
+        <button className={`tab${tab === 'ia' ? ' on' : ''}`} onClick={() => setTab('ia')}>✨ IA</button>
       </div>
-      {tab === 'bloques'
+      {tab === 'ia' ? <PaletaIA ctx={ctx} onSeccion={onSeccionIA} onMailEntero={onMailEntero} /> : tab === 'bloques'
         ? <div className="mkc-fichas">{BLOQUES.map(([t, l, ic]) => (
             <Arrastrable key={t} id={`pal-${t}`} data={{ origen: 'paleta', tipo: t }} className="mkc-ficha" onClick={() => onBloque(t)} title="Arrastralo al mail, o tocalo para agregarlo">
               <Icon name={ic} size={18} /><span>{l}</span>
@@ -387,7 +407,7 @@ function Paleta({ onBloque, onSeccion }: { onBloque: (t: Tipo) => void; onSeccio
             <Arrastrable key={p.nombre} id={`pre-${i}`} data={{ origen: 'prearmada', i }} className="mkc-ficha ancha" onClick={() => onSeccion(i)} title="Arrastrala al mail, o tocala para agregarla al final">
               <span className="mkc-mini">{p.anchos.map((a, j) => <i key={j} style={{ flex: a }} />)}</span><span>{p.nombre}</span>
             </Arrastrable>))}</div>}
-      <p className="small muted" style={{ margin: '10px 2px 0' }}>Arrastrá al mail o tocá para agregar. Ctrl+Z deshace.</p>
+      {tab !== 'ia' && <p className="small muted" style={{ margin: '10px 2px 0' }}>Arrastrá al mail o tocá para agregar. Ctrl+Z deshace.</p>}
     </div>
   );
 }
@@ -462,19 +482,32 @@ function SeccionVista({ s, i, sel, setSel, modo, puede, arrastrando, acciones, t
   );
 }
 
+// Parte 4.3: las palabras de riesgo que encontró la revisión se marcan en el lienzo (subrayado amarillo).
+const RiesgoCtx = createContext<RegExp | null>(null);
+const VOCALES: Record<string, string> = { a: '[aá]', e: '[eé]', i: '[ií]', o: '[oó]', u: '[uú]' };
+function regexRiesgo(palabras: string[] | undefined) {
+  const ps = (palabras ?? []).filter((w) => !w.includes('…')).map((w) => w.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+    .replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/[aeiou]/g, (v) => VOCALES[v]));
+  return ps.length ? new RegExp(`(${ps.join('|')})`, 'gi') : null;
+}
+function marcarRiesgo(html: string, re: RegExp | null) {
+  if (!re) return html;
+  return html.split(/(<[^>]+>)/).map((x) => (x.startsWith('<') ? x : x.replace(re, '<mark class="mkc-riesgo" title="Suena a spam: mirá la revisión">$1</mark>'))).join('');
+}
+
 // Texto con **negrita**, *cursiva*, [links](https://…), listas y variables con su valor de ejemplo, para el lienzo.
 const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-function conVariables(s: string) {
+function conVariablesBase(s: string) {
   return s.replace(/\{\{\s*([a-z_]+)\s*(?:\|([^}]*))?\}\}/gi, (_m, k: string, def?: string) => `<span class="mkc-var" title="{{${k}}}">${escHtml(EJEMPLO[k.toLowerCase()] ?? def ?? k)}</span>`);
 }
-function enLinea(s: string) {
-  return conVariables(escHtml(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>')
+function enLineaBase(s: string) {
+  return conVariablesBase(escHtml(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>')
     .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a>$1</a>'));
 }
-export function textoAHtml(t: string) {
+export function textoAHtmlBase(t: string) {
   return (t ?? '').trim().split(/\n\s*\n/).map((par) => (par.split('\n').every((l) => /^\s*[-•]\s+/.test(l))
-    ? `<ul>${par.split('\n').map((l) => `<li>${enLinea(l.replace(/^\s*[-•]\s+/, ''))}</li>`).join('')}</ul>`
-    : `<p>${enLinea(par).replace(/\n/g, '<br>')}</p>`)).join('');
+    ? `<ul>${par.split('\n').map((l) => `<li>${enLineaBase(l.replace(/^\s*[-•]\s+/, ''))}</li>`).join('')}</ul>`
+    : `<p>${enLineaBase(par).replace(/\n/g, '<br>')}</p>`)).join('');
 }
 
 function BloqueVista({ b, pos, sel, setSel, modo, puede, acciones, ancho }: { b: Bloque; pos: { s: number; c: number; k: number }; sel: Sel; setSel: (x: Sel) => void; modo: 'pc' | 'movil'; puede: boolean; acciones: Acciones; ancho: number }) {
@@ -505,6 +538,10 @@ function Hueco({ texto, alto = 120 }: { texto: string; alto?: number }) {
 
 function Contenido({ b, al, tam, ancho }: { b: Bloque; al?: Alinear; tam?: number; ancho: number }) {
   const e = b.estilo ?? {};
+  const re = useContext(RiesgoCtx);
+  const conVariables = (x: string) => marcarRiesgo(conVariablesBase(x), re);
+  const textoAHtml = (x: string) => marcarRiesgo(textoAHtmlBase(x), re);
+  const enLinea = (x: string) => marcarRiesgo(enLineaBase(x), re);
   switch (b.tipo) {
     case 'titulo': return <h1 className="mkc-h1" style={{ fontSize: tam ?? 24, color: e.color || MARCA.navy }} dangerouslySetInnerHTML={{ __html: conVariables(escHtml(b.texto || 'Título')) }} />;
     case 'texto': return <div className="mkc-texto" style={{ fontSize: tam ?? 16, color: e.color || MARCA.texto }} dangerouslySetInnerHTML={{ __html: textoAHtml(b.texto || 'Texto') }} />;
@@ -591,14 +628,50 @@ function TextoConBarra({ value, onChange, disabled, filas = 6 }: { value: string
   );
 }
 
-function PanelMail({ d, puede, onChange }: { d: Doc; puede: boolean; onChange: (x: Partial<Doc>, clave: string) => void }) {
+function PanelMail({ d, puede, vista, ctx, onChange }: { d: Doc; puede: boolean; vista: Vista | null; ctx: Contexto; onChange: (x: Partial<Doc>, clave: string) => void }) {
   return (
     <div className="panel panel-body stack" style={{ gap: 10 }}>
       <Cabecera titulo="El mail" />
       <label className="field">Nombre de la plantilla<input className="input" disabled={!puede} value={d.nombre} onChange={(e) => onChange({ nombre: e.target.value }, 'nombre')} placeholder="Ej.: Newsletter de diciembre" /></label>
       <div className="field">Asunto<CampoLinea disabled={!puede} value={d.asunto} onChange={(v) => onChange({ asunto: v }, 'asunto')} placeholder="Ej.: {{nombre|Hola}}, llegó el catálogo de fin de año" /></div>
       <div className="field">Preheader (lo que se ve al lado del asunto)<CampoLinea disabled={!puede} value={d.preheader} onChange={(v) => onChange({ preheader: v }, 'preheader')} /></div>
+      {puede && <IAAsunto ctx={ctx} onUsar={(asunto, preheader) => onChange({ asunto, preheader }, '')} />}
+      <AyudaAsunto asunto={d.asunto} preheader={d.preheader} vista={vista} />
       <p className="small muted" style={{ margin: 0 }}>Tocá un bloque o una sección del mail para cambiarlo. Las variables llevan después de la barra lo que sale si el contacto no tiene el dato.</p>
+    </div>
+  );
+}
+
+// Parte 4.3: ayudante de asunto. Cómo se ve en la bandeja del celular y qué cumple (lo de las palabras sale de la revisión
+// del servidor, que es la misma lista que usa para avisar).
+const conEjemplo = (s: string) => s.replace(/\{\{\s*([a-z_]+)\s*(?:\|([^}]*))?\}\}/gi, (_m, k: string, def?: string) => EJEMPLO[k.toLowerCase()] ?? def ?? '');
+function AyudaAsunto({ asunto, preheader, vista }: { asunto: string; preheader: string; vista: Vista | null }) {
+  const a = conEjemplo(asunto).trim();
+  const letras = a.replace(/[^a-záéíóúñü]/gi, '');
+  const emojis = a.match(/\p{Extended_Pictographic}/gu)?.length ?? 0;
+  const palabras = (vista?.avisos ?? []).some((x) => /^Asunto: «/.test(x));
+  const mayus = letras.length >= 8 && letras === letras.toUpperCase();
+  const signos = /[!?¡¿]{2,}|\$\$|%{2,}/.test(a);
+  const checks: Array<[boolean, string]> = [
+    [!!a && a.length <= 60, a.length > 60 ? `Largo: ${a.length} caracteres, en el celular se corta en 40-60` : `Largo: ${a.length} caracteres`],
+    [!mayus, mayus ? 'Está todo en mayúsculas' : 'Sin todo en mayúsculas'],
+    [!signos, signos ? 'Tiene signos de más (!!, ??, $$)' : 'Sin signos de más'],
+    [emojis <= 1, emojis ? `${emojis} emoji${emojis > 1 ? 's (con uno alcanza)' : ''}` : 'Sin emojis (uno está bien)'],
+    [!palabras, palabras ? 'Tiene palabras que suenan a spam' : 'Sin palabras de riesgo'],
+    [/\{\{/.test(asunto), /\{\{/.test(asunto) ? 'Personalizado con una variable' : 'Sin personalizar (probá con {{nombre|…}} o {{empresa}})'],
+    [!!preheader.trim(), preheader.trim() ? 'Con preheader' : 'Falta el preheader'],
+  ];
+  return (
+    <div className="mkc-asunto">
+      <div className="mkc-bandeja">
+        <span className="mkc-avatar">F</span>
+        <div style={{ minWidth: 0 }}>
+          <div className="row" style={{ gap: 6 }}><b className="grow">Formas</b><span className="muted">10:24</span></div>
+          <div className="mkc-cortar"><b>{a || 'Sin asunto'}</b></div>
+          <div className="mkc-cortar muted">{conEjemplo(preheader).trim() || 'El principio del mail…'}</div>
+        </div>
+      </div>
+      <ul className="mkc-checks">{checks.map(([ok, t]) => <li key={t} className={ok ? 'ok' : 'no'}>{ok ? '✓' : '•'} {t}</li>)}</ul>
     </div>
   );
 }
@@ -659,7 +732,7 @@ function PanelSeccion({ s, puede, onChange, onCerrar }: { s: Seccion; puede: boo
   );
 }
 
-function PanelBloque({ b, modo, puede, onChange, onCerrar }: { b: Bloque; modo: 'pc' | 'movil'; puede: boolean; onChange: (fn: (b: Bloque) => void, clave?: string) => void; onCerrar: () => void }) {
+function PanelBloque({ b, modo, puede, ctx, onChange, onCerrar }: { b: Bloque; modo: 'pc' | 'movil'; puede: boolean; ctx: Contexto; onChange: (fn: (b: Bloque) => void, clave?: string) => void; onCerrar: () => void }) {
   const [tab, setTab] = useState<'contenido' | 'estilo'>('contenido');
   return (
     <div className="panel panel-body stack" style={{ gap: 10 }}>
@@ -669,6 +742,8 @@ function PanelBloque({ b, modo, puede, onChange, onCerrar }: { b: Bloque; modo: 
         <button className={`tab${tab === 'estilo' ? ' on' : ''}`} onClick={() => setTab('estilo')}>Estilo</button>
       </div>
       {tab === 'contenido' ? <CamposBloque b={b} puede={puede} onChange={onChange} /> : <EstiloBloque b={b} modo={modo} puede={puede} onChange={onChange} />}
+      {tab === 'contenido' && puede && ['titulo', 'texto', 'boton', 'destacado'].includes(b.tipo) &&
+        <IATexto b={b} ctx={ctx} onUsar={(t) => onChange((x) => { if (x.tipo === 'destacado') x.titulo = t; else x.texto = t; })} />}
     </div>
   );
 }
@@ -823,7 +898,7 @@ export function CampoImagen({ src, puede, onChange }: { src: string; puede: bool
           const file = e.target.files?.[0]; e.target.value = '';
           if (!file) return;
           setSubiendo(true);
-          try { const fd = new FormData(); fd.append('imagen', file); onChange((await http<{ url: string }>('POST', '/marketing/imagenes', fd)).url); } catch (err) { toast((err as Error).message, true); }
+          try { const chica = await achicarImagen(file, 1200, 300_000); const fd = new FormData(); fd.append('imagen', chica); onChange((await http<{ url: string }>('POST', '/marketing/imagenes', fd)).url); } catch (err) { toast((err as Error).message, true); }
           setSubiendo(false);
         }} />
         <button className="btn sm" disabled={subiendo} onClick={() => input.current?.click()}><Icon name="upload" size={14} />{subiendo ? 'Subiendo…' : 'Subir'}</button>
@@ -836,19 +911,26 @@ export function CampoImagen({ src, puede, onChange }: { src: string; puede: bool
 
 function Revision({ vista, onIr }: { vista: Vista | null; onIr: (msg: string) => void }) {
   if (!vista) return <div className="panel panel-body"><Cargando chico /></div>;
-  const ok = !vista.errores.length && !vista.avisos.length;
+  const max = vista.max_kb ?? 80;
+  const color = vista.errores.length ? 'rojo' : vista.avisos.length ? 'amarillo' : 'verde';
+  const pct = Math.min(100, (vista.kb / 102) * 100);
   return (
     <div className="panel panel-body stack small" style={{ gap: 6 }}>
       <div className="row" style={{ alignItems: 'center', gap: 8 }}>
-        <b className="grow">Revisión</b>
+        <span className={`mkc-semaforo ${color}`} aria-hidden="true" />
+        <b className="grow">Revisión antispam</b>
         {vista.errores.length > 0 && <span className="mkc-cuenta error">{vista.errores.length} {vista.errores.length === 1 ? 'error' : 'errores'}</span>}
         {vista.avisos.length > 0 && <span className="mkc-cuenta aviso">{vista.avisos.length} {vista.avisos.length === 1 ? 'aviso' : 'avisos'}</span>}
-        <span className="muted">{vista.kb.toLocaleString('es-AR')} KB</span>
       </div>
-      {ok && <span className="mkc-ok">✓ Todo en orden para guardar.</span>}
+      <div title="Gmail corta los mails de más de 102 KB y esconde el pie con la baja">
+        <div className="row small" style={{ gap: 6 }}><span className="grow muted">Peso</span><b>{vista.kb.toLocaleString('es-AR')} KB</b><span className="muted">de {max} KB</span></div>
+        <div className="mkc-peso"><i className={vista.kb > max ? 'rojo' : vista.kb > 60 ? 'amarillo' : 'verde'} style={{ width: `${pct}%` }} /><span style={{ left: `${(60 / 102) * 100}%` }} /><span style={{ left: `${(max / 102) * 100}%` }} /></div>
+      </div>
+      {color === 'verde' && <span className="mkc-ok">✓ Todo en orden: no encontramos nada que lo mande a spam.</span>}
       {vista.errores.map((e) => <button key={e} type="button" className="mkc-item error" onClick={() => onIr(e)}>{e}</button>)}
       {vista.avisos.map((e) => <button key={e} type="button" className="mkc-item aviso" onClick={() => onIr(e)}>{e}</button>)}
-      {vista.errores.length > 0 && <span className="muted">Los errores no dejan guardar. Tocá uno para ir al bloque.</span>}
+      {vista.errores.length > 0 && <span className="muted">Los errores no dejan guardar. Los avisos sí: son recomendaciones. Tocá uno para ir al bloque.</span>}
+      {!vista.errores.length && vista.avisos.length > 0 && <span className="muted">Los avisos dejan guardar: son recomendaciones. Tocá uno para ir al bloque.</span>}
     </div>
   );
 }
@@ -899,5 +981,154 @@ function VistaPrevia({ bloques, asunto, preheader }: { bloques: Array<Bloque | S
       </>}
       {!d && !v.error && <Cargando />}
     </div>
+  );
+}
+
+// ---------- IA (parte 4.4) ----------
+//
+// Todo lo que devuelve la IA es un borrador: se ve antes y se elige. Usarlo es un cambio más del mail (Ctrl+Z lo deshace).
+
+const MODOS_TEXTO: Array<[string, string]> = [['acortar', 'Acortar'], ['alargar', 'Alargar'], ['cercano', 'Más cercano'], ['formal', 'Más formal'],
+  ['entusiasta', 'Más entusiasta'], ['corregir', 'Corregir'], ['voseo', 'Pasar a voseo']];
+interface Contexto { asunto: string; preheader: string; bloques: Array<Bloque | Seccion> }
+interface PropuestaIA { nombre: string; asunto: string; preheader: string; secciones: Seccion[]; pendientes: number }
+
+function useIA<T>() {
+  const [estado, setEstado] = useState<{ cargando: boolean; opciones: T[] | null; error?: string; quedan?: number }>({ cargando: false, opciones: null });
+  const pedir = useCallback(async (body: Record<string, unknown>) => {
+    setEstado((e) => ({ ...e, cargando: true, error: undefined }));
+    try {
+      const r = await http<{ opciones: T[]; quedan: number }>('POST', '/marketing/plantillas/ia', body);
+      setEstado({ cargando: false, opciones: r.opciones, quedan: r.quedan, error: r.opciones.length ? undefined : 'La IA no trajo opciones que pasen la revisión. Probá de nuevo o contalo de otra forma.' });
+    } catch (e) { setEstado((x) => ({ ...x, cargando: false, error: (e as Error).message })); }
+  }, []);
+  const limpiar = useCallback(() => setEstado({ cargando: false, opciones: null }), []);
+  return { ...estado, pedir, limpiar };
+}
+function PieIA({ cargando, error, quedan }: { cargando: boolean; error?: string; quedan?: number }) {
+  return <>
+    {cargando && <span className="small muted mkc-ia-pensando">✨ Pensando…</span>}
+    {error && <span className="small mkc-ia-error">{error}</span>}
+    {quedan !== undefined && quedan <= 10 && <span className="small muted">Te quedan {quedan} pedidos de IA hoy.</span>}
+  </>;
+}
+const Riesgo = ({ r }: { r?: string[] }) => (r?.length ? <span className="small mkc-ia-riesgo">Suena a spam: {r.map((x) => `«${x}»`).join(', ')}</span> : null);
+
+// Asunto y preheader: 3 opciones (ya pasadas por la revisión antispam).
+function IAAsunto({ ctx, onUsar }: { ctx: Contexto; onUsar: (asunto: string, preheader: string) => void }) {
+  const ia = useIA<{ asunto: string; preheader: string; riesgo: string[] }>();
+  const [pedido, setPedido] = useState('');
+  return (
+    <div className="mkc-ia">
+      <div className="row" style={{ gap: 6 }}>
+        <input className="input grow" value={pedido} onChange={(e) => setPedido(e.target.value)} placeholder="Opcional: qué querés destacar" />
+        <button type="button" className="btn sm" disabled={ia.cargando} onClick={() => ia.pedir({ accion: 'asunto', pedido, ...ctx })}>✨ {ia.opciones ? 'Otras' : 'Sugerir asunto'}</button>
+      </div>
+      <PieIA {...ia} />
+      {ia.opciones?.map((o, i) => (
+        <div key={i} className="mkc-ia-op">
+          <div className="grow" style={{ minWidth: 0 }}><b>{o.asunto}</b><div className="small muted">{o.preheader}</div><Riesgo r={o.riesgo} /></div>
+          <button type="button" className="btn sm" onClick={() => onUsar(o.asunto, o.preheader)}>Usar</button>
+        </div>))}
+    </div>
+  );
+}
+
+// El texto de un bloque: escribirlo o cambiarlo (acortar, tono, corregir…). 3 versiones (1 al corregir o pasar a voseo).
+export function IATexto({ b, ctx, onUsar }: { b: Bloque; ctx: Contexto; onUsar: (t: string) => void }) {
+  const ia = useIA<{ texto: string; riesgo: string[] }>();
+  const [pedido, setPedido] = useState('');
+  const [abierto, setAbierto] = useState(false);
+  const actual = String((b.tipo === 'destacado' ? b.titulo : b.texto) ?? '');
+  const pedir = (modo: string) => ia.pedir({ accion: 'texto', modo, tipo: b.tipo, texto: actual, pedido, ...ctx });
+  if (!abierto) return <button type="button" className="btn sm ghost mkc-ia-abrir" onClick={() => setAbierto(true)}>✨ Escribir o mejorar con IA</button>;
+  return (
+    <div className="mkc-ia">
+      <div className="row" style={{ alignItems: 'center' }}><b className="grow small">✨ IA</b>
+        <button type="button" className="btn sm ghost icon" onClick={() => { setAbierto(false); ia.limpiar(); }} aria-label="Cerrar"><Icon name="x" size={13} /></button></div>
+      <div className="row" style={{ gap: 6 }}>
+        <input className="input grow" value={pedido} onChange={(e) => setPedido(e.target.value)} placeholder={b.tipo === 'boton' ? 'Ej.: que pidan una muestra' : 'Ej.: contá que llegaron los termos nuevos'}
+          onKeyDown={(e) => { if (e.key === 'Enter' && pedido.trim()) pedir('escribir'); }} />
+        <button type="button" className="btn sm" disabled={ia.cargando || (!pedido.trim() && !actual.trim())} onClick={() => pedir('escribir')}>Escribir</button>
+      </div>
+      {actual.trim() && <div className="row wrap" style={{ gap: 4 }}>
+        {MODOS_TEXTO.filter(([m]) => b.tipo === 'texto' || !['alargar'].includes(m)).map(([m, l]) => <button key={m} type="button" className="chip" disabled={ia.cargando} onClick={() => pedir(m)}>{l}</button>)}
+      </div>}
+      <PieIA {...ia} />
+      {ia.opciones?.map((o, i) => (
+        <div key={i} className="mkc-ia-op">
+          <div className="grow" style={{ minWidth: 0, whiteSpace: 'pre-wrap' }}>{o.texto}<Riesgo r={o.riesgo} /></div>
+          <button type="button" className="btn sm" onClick={() => onUsar(o.texto)}>Usar</button>
+        </div>))}
+    </div>
+  );
+}
+
+// Lo que tiene una sección, en una línea por columna («Título · Texto · Botón»), para elegir entre opciones.
+function resumenSeccion(s: Seccion) {
+  return s.columnas.map((c) => c.bloques.map((b) => {
+    const t = String((b.tipo === 'destacado' || b.tipo === 'catalogo' ? b.titulo : b.tipo === 'imagen' ? b.alt : b.texto) ?? '');
+    return `${NOMBRE[b.tipo]}${t ? `: ${t.replace(/[*[\]]/g, '').slice(0, 60)}${t.length > 60 ? '…' : ''}` : ''}`;
+  }));
+}
+function MiniSeccion({ s }: { s: Seccion }) {
+  return <div className="mkc-ia-mini" style={{ background: s.estilo?.fondo }}>
+    {resumenSeccion(s).map((col, i) => <div key={i} className="grow" style={{ minWidth: 0 }}>{col.map((x, j) => <div key={j} className="mkc-cortar">{x}</div>)}</div>)}
+  </div>;
+}
+
+// Pestaña IA de la paleta: una sección a pedido y el mail entero desde un brief.
+function PaletaIA({ ctx, onSeccion, onMailEntero }: { ctx: Contexto; onSeccion: (s: Seccion) => void; onMailEntero: () => void }) {
+  const ia = useIA<Seccion>();
+  const [pedido, setPedido] = useState('');
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <button type="button" className="btn primary sm" onClick={onMailEntero}>✨ Armar el mail entero</button>
+      <div className="field small">Una sección
+        <textarea className="input" rows={3} value={pedido} onChange={(e) => setPedido(e.target.value)} placeholder="Ej.: una vidriera de 3 productos para fin de año, o un bloque de evento con fecha y botón" />
+      </div>
+      <button type="button" className="btn sm" disabled={ia.cargando || !pedido.trim()} onClick={() => ia.pedir({ accion: 'seccion', pedido, ...ctx })}>✨ Armar la sección</button>
+      <PieIA {...ia} />
+      {ia.opciones?.map((s, i) => (
+        <div key={i} className="stack" style={{ gap: 4 }}>
+          <MiniSeccion s={s} />
+          <button type="button" className="btn sm" onClick={() => onSeccion(s)}>Agregar al mail</button>
+        </div>))}
+      <p className="small muted" style={{ margin: 0 }}>Las fotos no las inventa: deja el lugar con lo que hay que subir.</p>
+    </div>
+  );
+}
+
+// El mail entero desde un brief: 2 propuestas, con la vista previa real de cada una.
+function MailConIA({ hayContenido, onUsar, onCerrar }: { hayContenido: boolean; onUsar: (p: PropuestaIA) => void; onCerrar: () => void }) {
+  const ia = useIA<PropuestaIA>();
+  const [brief, setBrief] = useState('');
+  const [cual, setCual] = useState(0);
+  const p = ia.opciones?.[cual];
+  return (
+    <Modal title="Armar el mail con IA" wide onClose={onCerrar}>
+      <div className="stack" style={{ gap: 10 }}>
+        <label className="field">De qué es el mail, para quién y qué tienen que hacer
+          <textarea className="input" rows={3} autoFocus value={brief} onChange={(e) => setBrief(e.target.value)}
+            placeholder="Ej.: Lanzamiento de termos personalizados para fin de año, para empresas medianas. Que pidan una muestra sin cargo." /></label>
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          <button type="button" className="btn primary" disabled={ia.cargando || brief.trim().length < 10} onClick={() => { setCual(0); ia.pedir({ accion: 'plantilla', pedido: brief }); }}>✨ {ia.opciones ? 'Armar otras' : 'Armar 2 propuestas'}</button>
+          <PieIA {...ia} />
+        </div>
+        {ia.cargando && !ia.opciones && <Cargando />}
+        {p && <>
+          <div className="row wrap" style={{ gap: 6, alignItems: 'center' }}>
+            {ia.opciones!.map((o, i) => <button key={i} type="button" className={`chip${i === cual ? ' on' : ''}`} onClick={() => setCual(i)}>Propuesta {i + 1}: {o.nombre}</button>)}
+            <span className="grow" />
+            <button type="button" className="btn primary" onClick={() => {
+              if (hayContenido && !confirm('Reemplaza el contenido del mail por esta propuesta. Se puede volver atrás con Deshacer. ¿Seguimos?')) return;
+              onUsar(p);
+            }}>Usar esta propuesta</button>
+          </div>
+          {p.pendientes > 0 && <span className="small muted">Tiene {p.pendientes} {p.pendientes === 1 ? 'cosa' : 'cosas'} para completar (fotos para subir, datos entre corchetes): se ven en la revisión del editor.</span>}
+          <VistaPrevia key={cual} bloques={compactar(p.secciones)} asunto={p.asunto} preheader={p.preheader} />
+        </>}
+      </div>
+    </Modal>
   );
 }

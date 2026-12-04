@@ -169,6 +169,65 @@ CRM → Marketing → Plantillas → una plantilla. Reemplaza al editor de bloqu
   compatible con la parte 4.
 - Prueba: `test/plantillas-secciones.test.mjs` (bloques nuevos, cursiva, listas y sus errores).
 
+### Parte 4.3: revisión antispam en vivo (`src/worker/antispam.ts`)
+
+Son nuestros propios controles, no un «puntaje de spam» de afuera. Corren en cada vista previa (el editor la pide sola
+mientras se edita) y al guardar. Casi todo es **aviso** (deja guardar); es **error** solo el texto que no se ve.
+
+- **Palabras de riesgo** (sin importar mayúsculas ni tildes), en el asunto, el preheader y cada bloque, con una
+  alternativa: gratis, gratuito, 100%, garantizado, ganaste, premio, urgente, «… ya», hacé clic acá, última oportunidad,
+  tiempo limitado, oferta exclusiva, sin riesgo, dinero fácil, mejor precio, increíble, «no es spam», free, click here, $$.
+  En el lienzo se marcan con un subrayado amarillo.
+- **Texto invisible**: el color del texto igual (contraste menor a 1,3) al fondo de su sección o del destacado es error.
+  Con contraste menor a 3 avisa que se lee poco; también el texto blanco de un botón de color claro.
+- **Texto e imagen**: avisa si hay menos de unas 120 letras por imagen (las imágenes de productos y la miniatura de un
+  video cuentan). Sigue siendo error un mail que es solo imágenes.
+- **Imagen que hace de botón** (una imagen con link cuyo texto alternativo dice comprar, ver más, clic, pedí, etc.).
+- **Links**: más de 15, o a más de 5 sitios distintos.
+- **Asunto**: más de un emoji (además de lo de la parte 4: largo, mayúsculas, signos de más).
+- **Peso**: aviso desde 60 KB (sigue siendo error desde 80 KB).
+- La vista previa devuelve además `riesgo` (las palabras encontradas) y `max_kb`.
+
+En el editor: la **Revisión antispam** tiene semáforo (verde, amarillo, rojo), contador y una **barra de peso** con marcas
+en 60 y 80 KB; tocar un mensaje lleva al bloque. El panel «El mail» suma el **ayudante de asunto**: cómo se ve en la bandeja
+del celular (con datos de ejemplo) y la lista de lo que cumple. Las **imágenes se achican al subirlas** (hasta 1200 px de
+ancho y unos 300 KB, en el navegador; los GIF no se tocan).
+
+Prueba: `test/plantillas-secciones.test.mjs` (revisión antispam).
+
+### Parte 4.4: IA en el editor (`src/worker/plantillasia.ts`, migración 0125)
+
+Usa la API de Claude que el Hub ya tiene (la misma de Darwin, destinos y remitos). Lo que devuelve es siempre un
+**borrador**: se ve, se elige y entra como cualquier cambio del mail (Ctrl+Z lo deshace). Nada se guarda ni se manda solo.
+
+- **Asunto y preheader** (panel «El mail», «✨ Sugerir asunto»): 3 opciones para el mail que se está armando, y «Otras».
+- **Texto de un bloque** (título, texto, botón, destacado: «✨ Escribir o mejorar con IA»): escribir a partir de un pedido,
+  acortar, alargar, más cercano, más formal, más entusiasta (3 versiones), corregir o pasar a voseo (1 versión).
+- **Una sección** (pestaña «✨ IA» de la paleta): a partir de un pedido («una vidriera de 3 productos»), 2 opciones armadas
+  con nuestros bloques; se agrega abajo de la sección elegida o al final.
+- **El mail entero** («✨ Armar el mail entero», o «✨ Nueva con IA» en la lista): desde un brief, 2 propuestas con la vista
+  previa real de cada una; usar una reemplaza el contenido (pide confirmar si ya había) y completa nombre, asunto y
+  preheader.
+
+Cómo se cuida: Claude escribe en voseo, para Formas (B2B), con la lista de palabras de riesgo de la 4.3 prohibida, las
+variables bien escritas y sin inventar precios ni plazos (deja `[fecha]`, `[precio]` para completar). Lo que vuelve pasa por
+`validar`: se **descarta** la opción con errores (una variable sin valor por defecto, un link sin https) y se **avisa** la
+que suena a spam (`riesgo`). No genera imágenes: deja el bloque de imagen vacío con la descripción de la foto, que la
+revisión marca como «falta subir la imagen». Los catálogos que propone son solo los de Documentos; los fondos, los claros
+de la marca. Si Claude no quiere contestar algo, la misma llamada lo reintenta con otro modelo (`fallbacks: "default"`).
+
+Tope: **50 pedidos por persona por día** (hora de Buenos Aires). Cada pedido queda en `mk_ia_usos` con los tokens de
+entrada y salida; un pedido que falla no cuenta. Al llegar al tope contesta 429.
+
+Quién: Admin y Marketing (los que editan plantillas). Solo mira y el resto de los perfiles, no (403), tampoco por la API.
+
+API: `POST /api/marketing/plantillas/ia` con `accion` (`asunto`, `texto`, `seccion`, `plantilla`), `pedido`, y para
+`texto` `modo` (`escribir`, `acortar`, `alargar`, `cercano`, `formal`, `entusiasta`, `corregir`, `voseo`), `tipo` y `texto`;
+opcionales `asunto`, `preheader` y `bloques` del mail que se está armando, de contexto. Devuelve `{ accion, opciones,
+quedan }`. `GET /api/marketing/plantillas/ia/cupo` → `{ tope, usados, quedan }`.
+
+Prueba: `test/plantillas-ia.test.mjs` (Claude simulado).
+
 API: `GET`/`POST /api/marketing/plantillas`, `GET`/`PUT`/`DELETE /api/marketing/plantillas/:id`,
 `POST /api/marketing/plantillas/vista-previa`, `GET`/`PUT /api/marketing/pie`, `POST /api/marketing/imagenes`,
 `GET /api/marketing/catalogos`.
@@ -221,7 +280,7 @@ igual, dan error.
 | `marketing_contacto` (estado, permiso, temas, historial), `marketing_baja` | Todos menos Producción y Logística (lo que ve cada uno) |
 | `marketing_opciones` (empezar acá), `marketing_supresion`, `marketing_revisar_emails`, `marketing_importar_contactos`, `marketing_cambiar_contacto` | Marketing y Admin |
 | `marketing_segmentos`, `marketing_contar_segmento`, `marketing_guardar_segmento`, `marketing_borrar_segmento`, `marketing_lista` | Marketing y Admin |
-| `marketing_plantillas`, `marketing_vista_previa` (con la revisión antispam), `marketing_guardar_plantilla` (secciones, columnas y estilos), `marketing_borrar_plantilla`, `marketing_subir_imagen` (url o base64), `marketing_catalogos`, `marketing_pie` | Marketing y Admin |
+| `marketing_plantillas`, `marketing_vista_previa` (con la revisión antispam), `marketing_guardar_plantilla` (secciones, columnas y estilos), `marketing_borrar_plantilla`, `marketing_ia` (asunto, texto, sección o mail entero; por la misma ruta que la pantalla, con su tope diario), `marketing_subir_imagen` (url o base64), `marketing_catalogos`, `marketing_pie` | Marketing y Admin |
 | `marketing_campanas`, `marketing_guardar_campana`, `marketing_campana_copiar`, `marketing_borrar_campana`, `marketing_campana_vista_previa`, `marketing_campana_prueba`, `marketing_campana_estado` (revisión, aprobar, devolver, programar, pausar, cancelar…), `marketing_campana_envios` | Marketing y Admin |
 | `marketing_guardar_pie`, `marketing_tope`, `marketing_importar_supresion`, `marketing_correr_campanas` | Solo Admin |
 
@@ -230,8 +289,10 @@ Claude exige `confirmo: true`, que Claude solo puede mandar si la persona confir
 confirmación; queda registrado con su usuario. La importación de la pantalla y la de Claude usan el mismo código
 (`src/worker/importar.ts`).
 
-Lo que viene: las funciones de IA del editor (parte 4.4) se suman como herramientas nuevas en `MARKETING_TOOLS`; el envío
-real (parte 6) no necesita herramientas nuevas (programar y ver envíos siguen igual, y la campaña dice su `modo`).
+Estas herramientas llaman directo a las funciones del módulo: las rutas `/marketing/*` no tienen reglas en el middleware de
+`api.ts`, los permisos están dentro de cada función y la ficha se revisa con `assertVisible`. La IA (`marketing_ia`) ya va
+por `llamarApi`. El envío real (parte 6) no necesita herramientas nuevas (programar y ver envíos siguen igual, y la campaña
+dice su `modo`).
 Prueba: `test/marketing-mcp.test.mjs`.
 
 ## Quién puede qué

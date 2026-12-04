@@ -5,6 +5,7 @@ import { getRow } from './records';
 import { assertVisible, esMarketing, esOperaciones } from './alcance';
 import { BASES, cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, MOTIVOS_SUPRESION, revisarEmails, temasConfig, TEXTO_CONFIRMACION, type PermisoImportacion } from './marketing';
 import { importarFilas, MAX_FILAS } from './importar';
+import { llamarApi, type Exec } from './mcpPuente';
 import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, MOTIVOS_EXCLUSION, quitarDeLista, verSegmento } from './segmentos';
 import {
   borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, listarPlantillas, MAX_COLUMNAS, MAX_KB, REDES, subirImagen, TIPOS, VARIABLES, verPie, verPlantilla,
@@ -27,14 +28,16 @@ import {
 // - El resto del módulo: Marketing y los administradores. «Solo mira» las ve, pero mcp.ts le corta las que escriben.
 // - Pie legal, tope semanal, cargar supresión desde archivo y correr lo programado: solo administradores.
 //
-// Para sumar lo que viene: las funciones de IA del editor (parte 4.4) van como herramientas nuevas en esta lista, con
-// ver: deMarketing; el envío real (parte 6) no necesita herramientas nuevas: marketing_campana_estado (programar) y
-// marketing_campana_envios siguen sirviendo, y la campaña dice en `modo` si es prueba o real.
+// Estas herramientas llaman directo a las funciones del módulo y no pasan por los middlewares de api.ts: no hace falta,
+// porque /marketing/* no tiene reglas de perfil en el middleware (SIN_MARKETING no lo toca), los permisos están adentro de
+// cada función y la ficha del contacto se revisa con assertVisible, como en registroVisible. Lo nuevo (la IA, parte 4.4)
+// ya va por llamarApi (mcpPuente.ts). El envío real (parte 6) no necesita herramientas nuevas: marketing_campana_estado
+// (programar) y marketing_campana_envios siguen sirviendo, y la campaña dice en `modo` si es prueba o real.
 
 interface Tool {
   name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean;
   ver?: (u: User) => boolean;
-  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string) => Promise<unknown>;
+  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
 }
 
 const deMarketing = (u: User) => u.role === 'admin' || esMarketing(u);
@@ -331,6 +334,35 @@ export const MARKETING_TOOLS: Tool[] = [
       properties: { url: { type: 'string' }, base64: { type: 'string' }, tipo: { type: 'string', enum: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] }, nombre: { type: 'string' } },
     },
     run: async (a, ctx, env, base) => subirImagen(env, ctx, origen(env, base), await archivoDe(a)),
+  },
+  {
+    name: 'marketing_ia',
+    description: 'La IA del editor de mails (parte 4.4): devuelve borradores, no guarda nada. accion: "asunto" (3 asuntos con preheader para el mail), '
+      + '"texto" (reescribe un bloque: modo escribir, acortar, alargar, cercano, formal, entusiasta, corregir o voseo; tipo titulo, texto, boton o destacado; texto actual), '
+      + '"seccion" (2 opciones de una sección a partir de pedido) o "plantilla" (2 mails enteros a partir de un brief en pedido). Mandá asunto, preheader y bloques del mail '
+      + 'como contexto. Cada sugerencia pasa por los controles del editor (antispam incluida). Tope: 50 pedidos por persona por día. Sin accion, devuelve el cupo del día. '
+      + 'Para usar una sugerencia, guardala con marketing_guardar_plantilla.',
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accion: { type: 'string', enum: ['asunto', 'texto', 'seccion', 'plantilla'] },
+        pedido: { type: 'string', description: 'Lo que se pide (texto, sección o brief).' },
+        modo: { type: 'string', enum: ['escribir', 'acortar', 'alargar', 'cercano', 'formal', 'entusiasta', 'corregir', 'voseo'] },
+        tipo: { type: 'string', enum: ['titulo', 'texto', 'boton', 'destacado'] },
+        texto: { type: 'string', description: 'El texto actual del bloque (accion texto).' },
+        plantilla_id: { ...ID, description: 'Usar de contexto una plantilla guardada.' },
+        asunto: { type: 'string' }, preheader: { type: 'string' }, bloques: { type: 'array', items: { type: 'object' } },
+      },
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      if (!a.accion) return llamarApi(env, ctx, exec, 'GET', '/marketing/plantillas/ia/cupo');
+      const pl = a.plantilla_id ? await verPlantilla(env.DB, ctx, Number(a.plantilla_id)) : null;
+      return llamarApi(env, ctx, exec, 'POST', '/marketing/plantillas/ia', { body: {
+        accion: a.accion, pedido: a.pedido, modo: a.modo, tipo: a.tipo, texto: a.texto,
+        asunto: a.asunto ?? pl?.asunto, preheader: a.preheader ?? pl?.preheader, bloques: a.bloques ?? pl?.bloques,
+      } });
+    },
   },
   {
     name: 'marketing_catalogos',

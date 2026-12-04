@@ -1,0 +1,57 @@
+// Puente del conector de Claude (mcp.ts) a la API de la pantalla (api.ts, documentos.ts).
+//
+// Regla del Hub (04/12/2026): todo lo que se hace en la pantalla tiene que poder hacerse desde Claude, con los mismos
+// permisos de perfil y las mismas validaciones. El MCP no pasa por los middlewares de api.ts (Ventas sin Producción,
+// Marketing sin operaciones, la ficha solo si el registro es visible, «Ver como»…), así que una herramienta que llame
+// directo a las funciones tiene que repetir esos controles a mano. Con `llamarApi`, la herramienta llama a la misma ruta
+// que usa la pantalla, con el usuario del token, y hereda todo eso sin copiarlo.
+//
+// Los errores de la ruta (HttpError, StageError, sobrecarga) salen tal cual, y mcp.ts los muestra como «Error: …».
+import { Hono } from 'hono';
+import type { Ctx, Env } from './env';
+import { HttpError } from './env';
+import { api } from './api';
+import { documentosApi } from './documentos';
+
+type App = { Bindings: Env; Variables: { ctx: Ctx } };
+
+// Lo mínimo de ExecutionContext que usan las rutas (waitUntil). Sin uno real (tests), se espera la promesa en el momento.
+export type Exec = { waitUntil(p: Promise<unknown>): void; passThroughOnException?(): void };
+const sinExec = (pendientes: Promise<unknown>[]): Exec => ({ waitUntil: (p) => { pendientes.push(p.catch(() => undefined)); }, passThroughOnException: () => undefined });
+
+function puente(ctx: Ctx) {
+  const app = new Hono<App>();
+  app.use('*', async (c, next) => { c.set('ctx', ctx); await next(); });
+  // El error sigue de largo hasta mcp.ts (no se convierte en una respuesta 500).
+  app.onError((err) => { throw err; });
+  app.route('/api/documentos', documentosApi);
+  app.route('/api', api);
+  return app;
+}
+
+export type Pedido = { query?: Record<string, string | number | boolean | null | undefined>; body?: unknown };
+
+// Llama a una ruta de la API («GET /records/order/12/products») como el usuario del token y devuelve el JSON.
+export async function llamarApi(env: Env, ctx: Ctx, exec: Exec | undefined, metodo: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', ruta: string, pedido: Pedido = {}) {
+  if (!ruta.startsWith('/')) throw new Error(`Ruta inválida: ${ruta}`);
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(pedido.query ?? {})) if (v != null && v !== '') q.set(k, String(v));
+  const url = `http://mcp.local/api${ruta}${q.size ? `?${q}` : ''}`;
+  const init: RequestInit = { method: metodo, headers: { accept: 'application/json' } };
+  if (pedido.body !== undefined) {
+    init.body = JSON.stringify(pedido.body);
+    (init.headers as Record<string, string>)['content-type'] = 'application/json';
+  }
+  const pendientes: Promise<unknown>[] = [];
+  const res = await puente(ctx).fetch(new Request(url, init), env, (exec ?? sinExec(pendientes)) as ExecutionContext);
+  await Promise.all(pendientes);
+  const texto = await res.text();
+  const tipo = res.headers.get('content-type') ?? '';
+  if (!tipo.includes('json')) {
+    if (!res.ok) throw new HttpError(res.status, texto.slice(0, 300) || `Error ${res.status}`);
+    throw new HttpError(415, 'Esa ruta devuelve un archivo, no datos: abrilo desde el Hub.');
+  }
+  const data = texto ? JSON.parse(texto) : null;
+  if (!res.ok) throw new HttpError(res.status, data?.error ?? `Error ${res.status}`, data && typeof data === 'object' ? data : undefined);
+  return data;
+}

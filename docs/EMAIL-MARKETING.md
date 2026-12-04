@@ -169,6 +169,32 @@ CRM → Marketing → Plantillas → una plantilla. Reemplaza al editor de bloqu
   compatible con la parte 4.
 - Prueba: `test/plantillas-secciones.test.mjs` (bloques nuevos, cursiva, listas y sus errores).
 
+### Parte 4.3: revisión antispam en vivo (`src/worker/antispam.ts`)
+
+Son nuestros propios controles, no un «puntaje de spam» de afuera. Corren en cada vista previa (el editor la pide sola
+mientras se edita) y al guardar. Casi todo es **aviso** (deja guardar); es **error** solo el texto que no se ve.
+
+- **Palabras de riesgo** (sin importar mayúsculas ni tildes), en el asunto, el preheader y cada bloque, con una
+  alternativa: gratis, gratuito, 100%, garantizado, ganaste, premio, urgente, «… ya», hacé clic acá, última oportunidad,
+  tiempo limitado, oferta exclusiva, sin riesgo, dinero fácil, mejor precio, increíble, «no es spam», free, click here, $$.
+  En el lienzo se marcan con un subrayado amarillo.
+- **Texto invisible**: el color del texto igual (contraste menor a 1,3) al fondo de su sección o del destacado es error.
+  Con contraste menor a 3 avisa que se lee poco; también el texto blanco de un botón de color claro.
+- **Texto e imagen**: avisa si hay menos de unas 120 letras por imagen (las imágenes de productos y la miniatura de un
+  video cuentan). Sigue siendo error un mail que es solo imágenes.
+- **Imagen que hace de botón** (una imagen con link cuyo texto alternativo dice comprar, ver más, clic, pedí, etc.).
+- **Links**: más de 15, o a más de 5 sitios distintos.
+- **Asunto**: más de un emoji (además de lo de la parte 4: largo, mayúsculas, signos de más).
+- **Peso**: aviso desde 60 KB (sigue siendo error desde 80 KB).
+- La vista previa devuelve además `riesgo` (las palabras encontradas) y `max_kb`.
+
+En el editor: la **Revisión antispam** tiene semáforo (verde, amarillo, rojo), contador y una **barra de peso** con marcas
+en 60 y 80 KB; tocar un mensaje lleva al bloque. El panel «El mail» suma el **ayudante de asunto**: cómo se ve en la bandeja
+del celular (con datos de ejemplo) y la lista de lo que cumple. Las **imágenes se achican al subirlas** (hasta 1200 px de
+ancho y unos 300 KB, en el navegador; los GIF no se tocan).
+
+Prueba: `test/plantillas-secciones.test.mjs` (revisión antispam).
+
 API: `GET`/`POST /api/marketing/plantillas`, `GET`/`PUT`/`DELETE /api/marketing/plantillas/:id`,
 `POST /api/marketing/plantillas/vista-previa`, `GET`/`PUT /api/marketing/pie`, `POST /api/marketing/imagenes`,
 `GET /api/marketing/catalogos`.

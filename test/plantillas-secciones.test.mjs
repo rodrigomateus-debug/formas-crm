@@ -89,3 +89,41 @@ test('plantillas: secciones con columnas, estilos, celular y compatibilidad con 
   assert.deepEqual((await call('GET', `/marketing/plantillas/${nueva.data.id}`, undefined, E)).data.bloques, [sec]);
   for (const id of [vieja.data.id, nueva.data.id]) await call('DELETE', `/marketing/plantillas/${id}`, undefined, E);
 });
+
+// Parte 4.2: bloques nuevos del editor de arrastrar y soltar, cursiva y listas.
+test('plantillas: espaciador, redes, destacado, video, tabla, cursiva y listas', async () => {
+  const eva = await usuario('eva-blq', { perfiles: ['marketing'] });
+  const E = { 'x-dev-user': eva.email };
+  const vista = (bloques) => call('POST', '/marketing/plantillas/vista-previa', { asunto: 'Novedades', preheader: 'Lo nuevo', bloques }, E);
+  let v = await vista([
+    { tipo: 'texto', texto: 'Esto es *importante* y **muy**.\n\n- Uno\n- Dos' },
+    { tipo: 'espaciador', alto: 32 },
+    { tipo: 'redes', links: [{ red: 'instagram', url: 'https://instagram.com/formas' }, { red: 'whatsapp', url: 'https://wa.me/5491155550000' }] },
+    { tipo: 'destacado', titulo: '10% off', texto: 'Hasta el 31/12', codigo: 'FORMAS10', estilo: { fondo: '#fff4d6' } },
+    { tipo: 'video', src: 'https://formas.ar/v.png', alt: 'Cómo se hace', url: 'https://youtube.com/watch?v=1' },
+    { tipo: 'tabla', encabezado: true, filas: [['Producto', 'Mínimo'], ['Termo', '50']] },
+  ]);
+  assert.equal(v.status, 200, JSON.stringify(v.data));
+  assert.deepEqual(v.data.errores, []);
+  assert.match(v.data.html, /<em>importante<\/em> y <strong>muy<\/strong>/);
+  assert.match(v.data.html, /<ul class="mk-t"[^>]*><li style="margin:0 0 4px">Uno<\/li><li style="margin:0 0 4px">Dos<\/li><\/ul>/);
+  assert.match(v.data.html, /height:32px/);
+  assert.match(v.data.html, />Instagram<\/a>/);
+  assert.match(v.data.html, /bgcolor="#fff4d6"/);
+  assert.match(v.data.html, /FORMAS10/);
+  assert.match(v.data.html, /&#9654; Ver el video/);
+  assert.match(v.data.html, /font-weight:700;text-align:left">Producto/);
+  assert.match(v.data.texto, /Esto es importante y muy\./);
+  assert.match(v.data.texto, /Código: FORMAS10/);
+  assert.match(v.data.texto, /Termo \| 50/);
+  assert.match(v.data.texto, /Instagram: https:\/\/instagram.com\/formas/);
+
+  const errores = async (bloques) => (await vista([{ tipo: 'texto', texto: 'Hola' }, ...bloques])).data.errores.join(' | ');
+  assert.match(await errores([{ tipo: 'espaciador', alto: 200 }]), /de 8 a 96 px/);
+  assert.match(await errores([{ tipo: 'redes', links: [] }]), /al menos una red/);
+  assert.match(await errores([{ tipo: 'redes', links: [{ red: 'tiktok', url: 'https://tiktok.com' }] }]), /elegí cuál es/);
+  assert.match(await errores([{ tipo: 'destacado', titulo: '' }]), /falta el título/);
+  assert.match(await errores([{ tipo: 'video', src: 'https://formas.ar/v.png', alt: '', url: 'https://youtube.com' }]), /texto alternativo/);
+  assert.match(await errores([{ tipo: 'tabla', filas: [['a', 'b'], ['c']] }]), /mismas columnas/);
+  assert.match(await errores([{ tipo: 'tabla', filas: [['', '']] }]), /tabla está vacía/);
+});

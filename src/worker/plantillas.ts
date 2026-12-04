@@ -45,8 +45,16 @@ export type Bloque = Extra & (
   | { tipo: 'productos'; items: Producto[] }
   | { tipo: 'catalogo'; documento_id: number; titulo: string; texto?: string; boton?: string }
   | { tipo: 'firma' }
-  | { tipo: 'separador' });
-export const TIPOS = ['titulo', 'texto', 'imagen', 'boton', 'productos', 'catalogo', 'firma', 'separador'] as const;
+  | { tipo: 'separador' }
+  // Parte 4.2: bloques nuevos del editor de arrastrar y soltar.
+  | { tipo: 'espaciador'; alto: number }
+  | { tipo: 'redes'; links: Array<{ red: string; url: string }> }
+  | { tipo: 'destacado'; titulo: string; texto?: string; codigo?: string }
+  | { tipo: 'video'; src: string; alt: string; url: string }
+  | { tipo: 'tabla'; filas: string[][]; encabezado?: boolean });
+export const TIPOS = ['titulo', 'texto', 'imagen', 'boton', 'productos', 'catalogo', 'firma', 'separador',
+  'espaciador', 'redes', 'destacado', 'video', 'tabla'] as const;
+export const REDES: Record<string, string> = { instagram: 'Instagram', linkedin: 'LinkedIn', facebook: 'Facebook', whatsapp: 'WhatsApp', youtube: 'YouTube', web: 'Sitio web' };
 
 // Secciones (parte 4.1): una fila del mail con 1 a 4 columnas, cada una con sus bloques. Puede tener fondo y espacio
 // arriba y abajo; en el celular las columnas se apilan (en orden o invertidas) y se puede mostrar solo en un dispositivo.
@@ -191,6 +199,39 @@ function revisarBloque(b: Bloque, donde: string, errores: string[], columnas: nu
       return true;
     case 'firma': return true;
     case 'separador': return false;
+    case 'espaciador':
+      if (!rango(b.alto, 8, 96)) errores.push(`${donde}: el espacio va de 8 a 96 px.`);
+      return false;
+    case 'redes': {
+      const ls = Array.isArray(b.links) ? b.links : [];
+      if (!ls.length) errores.push(`${donde}: agregá al menos una red.`);
+      if (ls.length > 6) errores.push(`${donde}: hasta 6 redes.`);
+      ls.forEach((l, j) => {
+        if (!REDES[l?.red]) errores.push(`${donde}, red ${j + 1}: elegí cuál es.`);
+        if (l?.red === 'whatsapp' && /^https:\/\/(wa\.me|api\.whatsapp\.com)\//.test(l.url ?? '')) return;
+        revisarLink(l?.url, `${donde}, ${REDES[l?.red] ?? `red ${j + 1}`}`, errores);
+      });
+      return false;
+    }
+    case 'destacado':
+      if (!(b.titulo ?? '').trim()) errores.push(`${donde}: falta el título.`);
+      if ((b.codigo ?? '').length > 40) errores.push(`${donde}: el código es muy largo (hasta 40 caracteres).`);
+      revisarVariables(`${b.titulo ?? ''} ${b.texto ?? ''}`, donde, errores);
+      for (const m of (b.texto ?? '').matchAll(LINKS_TEXTO)) revisarLink(m[2], donde, errores);
+      return !!(b.titulo ?? '').trim();
+    case 'video':
+      revisarImagen(b.src, b.alt, `${donde} (miniatura)`, errores);
+      revisarLink(b.url, donde, errores);
+      return false;
+    case 'tabla': {
+      const fs = Array.isArray(b.filas) ? b.filas : [];
+      if (!fs.length || fs.every((f) => !Array.isArray(f) || f.every((c) => !String(c ?? '').trim()))) { errores.push(`${donde}: la tabla está vacía.`); return false; }
+      if (fs.length > 20) errores.push(`${donde}: hasta 20 filas.`);
+      const n = Array.isArray(fs[0]) ? fs[0].length : 0;
+      if (n < 1 || n > 4 || fs.some((f) => !Array.isArray(f) || f.length !== n)) errores.push(`${donde}: todas las filas tienen que tener las mismas columnas (de 1 a 4).`);
+      revisarVariables(fs.flat().join(' '), donde, errores);
+      return true;
+    }
   }
   return false;
 }
@@ -300,16 +341,22 @@ const FUENTE = "'Poppins', 'Segoe UI', Helvetica, Arial, sans-serif";
 const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 // Texto con **negrita** y [links](https://…), en párrafos (línea en blanco) y saltos de línea.
+// Parte 4.2: además, *cursiva* y listas (un párrafo con todas sus líneas empezando con «- »).
+const enLinea = (s: string) => esc(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>')
+  .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_m, txt, url) => `<a href="${url}" style="color:${C.navy};text-decoration:underline">${txt}</a>`);
+const esLista = (par: string) => par.split('\n').every((l) => /^\s*[-•]\s+/.test(l));
 function textoHtml(t: string, color = C.texto, tam = 16) {
+  const estilo = `font-family:${FUENTE};font-size:${tam}px;line-height:1.55;color:${color}`;
   return t.trim().split(/\n\s*\n/).map((par) => {
-    const h = esc(par).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-      .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_m, txt, url) => `<a href="${url}" style="color:${C.navy};text-decoration:underline">${txt}</a>`)
-      .replace(/\n/g, '<br>');
-    return `<p class="mk-t" style="margin:0 0 14px;font-family:${FUENTE};font-size:${tam}px;line-height:1.55;color:${color}">${h}</p>`;
+    if (esLista(par)) {
+      return `<ul class="mk-t" style="margin:0 0 14px;padding-left:22px;${estilo}">${par.split('\n').map((l) => `<li style="margin:0 0 4px">${enLinea(l.replace(/^\s*[-•]\s+/, ''))}</li>`).join('')}</ul>`;
+    }
+    return `<p class="mk-t" style="margin:0 0 14px;${estilo}">${enLinea(par).replace(/\n/g, '<br>')}</p>`;
   }).join('');
 }
 function textoPlano(t: string) {
-  return t.trim().replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '$1 ($2)');
+  return t.trim().replace(/\*\*(.+?)\*\*/g, '$1').replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1$2')
+    .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '$1 ($2)').replace(/^\s*•\s+/gm, '- ');
 }
 const boton = (texto: string, url: string, fondo: string = C.navy, alinear: Alinear = 'left') => `<table role="presentation" cellpadding="0" cellspacing="0" border="0"${alinear !== 'left' ? ` align="${alinear}"` : ''} style="margin:6px ${alinear === 'center' ? 'auto' : '0'} 18px"><tr>
   <td class="mk-btn" bgcolor="${fondo}" style="border-radius:8px"><a href="${esc(url)}" style="display:inline-block;padding:13px 26px;font-family:${FUENTE};font-size:16px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px">${esc(texto)}</a></td>
@@ -378,6 +425,42 @@ function bloqueHtml(b: Bloque, ancho: number, o: Opciones, r: (s: string | undef
     case 'separador':
       return { html: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="mk-linea" style="border-top:1px solid ${C.linea};font-size:0;line-height:0;height:1px;padding:0">&nbsp;</td></tr></table>`,
         texto: ['—', ''], pad: '4px 32px 20px' };
+    case 'espaciador': {
+      const h = Math.round(Number(b.alto) || 24);
+      return { html: `<div style="height:${h}px;line-height:${h}px;font-size:1px">&nbsp;</div>`, texto: [] };
+    }
+    case 'redes': {
+      const ls = (b.links ?? []).filter((l) => REDES[l.red]);
+      const pills = ls.map((l) => `<a href="${esc(l.url)}" style="display:inline-block;margin:0 4px 8px;padding:7px 14px;border:1px solid ${C.linea};border-radius:999px;font-family:${FUENTE};font-size:14px;font-weight:600;color:${C.navy};text-decoration:none">${REDES[l.red]}</a>`);
+      return { html: `<div class="mk-t" style="text-align:${al ?? 'center'};margin:0 0 10px">${pills.join('')}</div>`,
+        texto: [ls.map((l) => `${REDES[l.red]}: ${l.url}`).join('\n'), ''] };
+    }
+    case 'destacado': {
+      const fondo = e.fondo || C.fondo;
+      const codigo = (b.codigo ?? '').trim();
+      return { html: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="mk-caja" bgcolor="${fondo}" style="background:${fondo};border-radius:12px;margin:0 0 18px"><tr>
+          <td style="padding:22px;text-align:${al ?? 'center'}">
+            <p class="mk-t" style="margin:0 0 8px;font-family:${FUENTE};font-size:20px;font-weight:700;color:${e.color || C.navy}">${esc(r(b.titulo))}</p>
+            ${b.texto ? textoHtml(r(b.texto), C.texto, 15) : ''}
+            ${codigo ? `<p class="mk-t" style="margin:4px 0 0;font-family:'Courier New',monospace;font-size:20px;font-weight:700;letter-spacing:2px;color:${C.texto}"><span style="display:inline-block;padding:8px 16px;border:2px dashed ${C.navy};border-radius:8px">${esc(codigo)}</span></p>` : ''}
+          </td></tr></table>`,
+        texto: [r(b.titulo), ...(b.texto ? [textoPlano(r(b.texto))] : []), ...(codigo ? [`Código: ${codigo}`] : []), ''] };
+    }
+    case 'video': {
+      const img = `<img src="${esc(b.src)}" alt="${esc(b.alt)}" width="${ancho}" style="display:block;width:100%;max-width:${ancho}px;height:auto;border:0;border-radius:8px">`;
+      return { html: `<a href="${esc(b.url)}" style="text-decoration:none">${img}</a>
+          <p class="mk-t" style="margin:8px 0 18px;font-family:${FUENTE};font-size:15px;font-weight:600;text-align:${al ?? 'left'}"><a href="${esc(b.url)}" style="color:${C.navy};text-decoration:none">&#9654; Ver el video</a></p>`,
+        texto: [`Video: ${b.alt} ${b.url}`, ''] };
+    }
+    case 'tabla': {
+      const fs = (b.filas ?? []).slice(0, 20);
+      const filas = fs.map((f, i) => {
+        const cab = !!b.encabezado && i === 0;
+        return `<tr>${f.map((c) => `<td class="mk-t mk-linea" style="padding:9px 10px;border-bottom:1px solid ${C.linea};font-family:${FUENTE};font-size:15px;color:${C.texto};${cab ? 'font-weight:700;' : ''}text-align:${al ?? 'left'}">${enLinea(r(String(c ?? '')))}</td>`).join('')}</tr>`;
+      });
+      return { html: `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 0 18px;border-collapse:collapse">${filas.join('')}</table>`,
+        texto: [fs.map((f) => f.map((c) => textoPlano(r(String(c ?? '')))).join(' | ')).join('\n'), ''] };
+    }
   }
   return { html: '', texto: [] };
 }

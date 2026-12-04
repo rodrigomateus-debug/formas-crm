@@ -2,6 +2,7 @@
 // rutas de api.ts heredan los permisos de perfil y las validaciones, igual que en el Hub (regla del 04/12/2026).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -59,6 +60,188 @@ test('conector: las herramientas que pasan por la API tienen los permisos de la 
   assert.ok(!(await dePepe('notificaciones', { no_leidas: true })).structuredContent.items.some((n) => n.id === aviso.id));
   // Las de Pepe no las ve Vera.
   assert.ok(!(await deVera('notificaciones')).structuredContent.items.some((n) => n.id === aviso.id));
+});
+
+// PR 3 del plan: Cronograma y Entregas por el conector, con los perfiles de la pantalla (cronograma.ts, remitos.ts, logistica.ts).
+test('conector: cronograma y entregas, con los perfiles de la pantalla', async () => {
+  const lu = await usuario('lu-crono', { profile: 'logistica' });
+  const vera = await usuario('vera-crono', { profile: 'comercial' });
+  const eva = await usuario('eva-crono', { perfiles: ['marketing'] });
+  const deLu = herramienta(mcpDe(await tokenDe(lu)));
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  const deEva = herramienta(mcpDe(await tokenDe(eva)));
+  const ok = (r) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent; };
+  const igual = async (r, metodo, ruta, body, u) => {
+    const p = await call(metodo, ruta, body, { 'x-dev-user': u.email });
+    assert.ok(p.status >= 400, `${ruta}: ${p.status}`);
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, `Error: ${p.data.error}`);
+  };
+  const pedido = (await call('POST', '/records/order', { props: { hs_order_name: `Cronograma conector ${RUN}`, owner_id: vera.id } })).data;
+
+  // Logística: ve la semana y la ruta, y anota la nota del día.
+  const semana = ok(await deLu('cronograma_semana', { desde: '2026-12-07', hasta: '2026-12-11' }));
+  assert.equal(semana.puede_editar, true);
+  assert.ok(Array.isArray(semana.movimientos));
+  ok(await deLu('cronograma_ruta', { fecha: '2026-12-09' }));
+  const nota = ok(await deLu('cronograma_accion', { accion: 'nota_del_dia', datos: { fecha: '2026-12-09', texto: `Camioneta al service ${RUN}` } }));
+  assert.ok(nota.id);
+  assert.ok(ok(await deLu('cronograma_semana', { desde: '2026-12-09', hasta: '2026-12-09' })).notas.some((n) => n.id === nota.id));
+  ok(await deLu('remitos_para_revisar', {}));
+
+  // Ventas: mira la semana (lo suyo), anota sobre la entrega de su pedido y ve sus remitos; no cambia el cronograma ni ve la bandeja.
+  assert.equal(ok(await deVera('cronograma_semana', {})).puede_editar, false);
+  const nv = ok(await deVera('notas_logistica', { accion: 'anotar', record_id: pedido.id, texto: 'Recibe Juan de 9 a 13' }));
+  assert.ok(ok(await deLu('notas_logistica', { accion: 'ver', record_id: pedido.id })).notas.some((n) => n.id === nv.id));
+  ok(await deVera('remitos_pedido', { id: pedido.id }));
+  await igual(await deVera('cronograma_accion', { accion: 'nota_del_dia', datos: { fecha: '2026-12-09', texto: 'x' } }), 'POST', '/cronograma/notas', { fecha: '2026-12-09', texto: 'x' }, vera);
+  await igual(await deVera('remitos_para_revisar', {}), 'GET', '/remitos/revisar', undefined, vera);
+  await igual(await deVera('entrega_accion', { accion: 'finalizar', pedido: pedido.id, datos: { motivo: 'falta' } }), 'POST', `/records/order/${pedido.id}/entrega/finalizar`, { motivo: 'falta' }, vera);
+
+  // Marketing no tiene Cronograma ni Entregas.
+  await igual(await deEva('cronograma_semana', { desde: '2026-12-07', hasta: '2026-12-11' }), 'GET', '/cronograma?desde=2026-12-07&hasta=2026-12-11', undefined, eva);
+  await igual(await deEva('remitos_pedido', { id: pedido.id }), 'GET', `/records/order/${pedido.id}/remitos`, undefined, eva);
+});
+
+// PR 2 del plan: la conversación interna de las fichas y los comentarios de tareas por el conector (conversacion.ts, tareas.ts).
+test('conector: conversación de la ficha y comentarios de tareas, con los permisos de la pantalla', async () => {
+  const yo = (await call('GET', '/me')).data;
+  const olga = await usuario('olga-conv', { profile: 'comercial' });
+  const vera = await usuario('vera-conv', { profile: 'comercial' });
+  const admin = herramienta(mcpDe(await tokenDe({ id: yo.id, name: 'admin' })));
+  const deOlga = herramienta(mcpDe(await tokenDe(olga)));
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  const ok = (r) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent; };
+  const pedido = (await call('POST', '/records/order', { props: { hs_order_name: `Conversación conector ${RUN}`, owner_id: olga.id } })).data;
+
+  // Escribir con mención: le llega a Olga y aparece en su bandeja sin leer.
+  const m = ok(await admin('escribir_en_ficha', { id: pedido.id, texto: `¿Ya mandaron la OC, @[${olga.name}](${olga.id})?` }));
+  const bandeja = ok(await deOlga('conversaciones', { no_leidas: true }));
+  assert.ok(JSON.stringify(bandeja).includes(String(pedido.id)), JSON.stringify(bandeja));
+  const conv = ok(await deOlga('conversacion_ficha', { id: pedido.id }));
+  assert.ok(JSON.stringify(conv).includes('Ya mandaron la OC'));
+  ok(await deOlga('marcar_conversacion', { id: pedido.id, accion: 'leida' }));
+  assert.ok(!JSON.stringify(ok(await deOlga('conversaciones', { no_leidas: true }))).includes(`"${pedido.id}"`));
+  ok(await deOlga('mensaje_ficha', { mensaje: m.id, accion: 'reaccionar', emoji: '👍' }));
+  ok(await deOlga('escribir_en_ficha', { id: pedido.id, texto: 'Sí, ayer', responde_a: m.id }));
+
+  // Editar o borrar un mensaje ajeno, no (el mismo «no» que en la pantalla).
+  const ajeno = await deOlga('mensaje_ficha', { mensaje: m.id, accion: 'editar', texto: 'otra cosa' });
+  const ajenoPantalla = await call('PATCH', `/mensajes/${m.id}`, { body: 'otra cosa' }, { 'x-dev-user': olga.email });
+  assert.equal(ajeno.isError, true);
+  assert.equal(ajeno.content[0].text, `Error: ${ajenoPantalla.data.error}`);
+  ok(await admin('mensaje_ficha', { mensaje: m.id, accion: 'editar', texto: '¿Ya mandaron la orden de compra?' }));
+
+  // Otra vendedora no ve la conversación de un pedido que no es suyo.
+  const v = await deVera('conversacion_ficha', { id: pedido.id });
+  const vPantalla = await call('GET', `/records/order/${pedido.id}/conversacion`, undefined, { 'x-dev-user': vera.email });
+  assert.equal(vPantalla.status, 403);
+  assert.equal(v.isError, true);
+  assert.equal(v.content[0].text, `Error: ${vPantalla.data.error}`);
+  assert.equal((await deVera('escribir_en_ficha', { id: pedido.id, texto: 'hola' })).isError, true);
+
+  // Comentarios de tareas: editar el propio, no el ajeno; marcar la tarea leída.
+  const tarea = (await call('POST', '/activities', { type: 'task', subject: `Tarea conv ${RUN}`, owner_id: olga.id, record_ids: [pedido.id] })).data;
+  const com = (await call('POST', `/tasks/${tarea.id}/comentarios`, { body: 'Primer comentario' })).data;
+  assert.equal((await deOlga('comentario_tarea', { comentario: com.id, accion: 'editar', texto: 'cambio' })).isError, true);
+  ok(await admin('comentario_tarea', { comentario: com.id, accion: 'editar', texto: 'Primer comentario, corregido' }));
+  ok(await deOlga('tarea_leida', { id: tarea.id }));
+  ok(await admin('comentario_tarea', { comentario: com.id, accion: 'borrar' }));
+});
+
+// PR 1 del plan: pedidos y facturación por el conector, con los permisos de la pantalla (facturacion.ts, direcciones.ts).
+test('conector: detalle del pedido, pedir factura y direcciones, como en la pantalla', async () => {
+  const sql = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', q], { stdio: 'pipe' });
+  const bo = await usuario('bo-con', { perfiles: ['backoffice'] });
+  const mili = await usuario('mili-con', { profile: 'comercial' });
+  const eva = await usuario('eva-ped', { perfiles: ['marketing'] });
+  assert.equal((await call('PATCH', `/users/${bo.id}`, { ve_usuarios: [mili.id] })).status, 200);
+  const pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV Conector Fact ${RUN}`, owner_id: mili.id } })).data;
+  sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - 7${String(Date.now()).slice(-6)}') WHERE id = ${Number(pedido.id)}`);
+  const antes = (await call('GET', '/facturacion/config')).data.activa;
+  assert.equal((await call('PUT', '/facturacion/config', { activa: true })).status, 200);
+  try {
+    const deBo = herramienta(mcpDe(await tokenDe(bo)));
+    const deMili = herramienta(mcpDe(await tokenDe(mili)));
+    const deEva = herramienta(mcpDe(await tokenDe(eva)));
+
+    // El detalle: el recuadro de facturación dice lo mismo que en la pantalla.
+    const det = await deBo('pedido_detalle', { id: pedido.id, partes: ['facturacion', 'direcciones', 'razon_social'] });
+    assert.equal(det.isError, undefined, det.content?.[0]?.text);
+    const pantalla = (await call('GET', `/records/order/${pedido.id}/facturacion`, undefined, { 'x-dev-user': bo.email })).data;
+    assert.deepEqual(det.structuredContent.facturacion, pantalla);
+    assert.equal(pantalla.puede_pedir, true);
+
+    // La vendedora no pide facturas (como en la pantalla); el back office sí.
+    const noMili = await deMili('facturar_pedido', { accion: 'pedir', pedido: pedido.id });
+    const noMiliPantalla = await call('POST', `/records/order/${pedido.id}/facturacion`, {}, { 'x-dev-user': mili.email });
+    assert.equal(noMili.isError, true);
+    assert.equal(noMili.content[0].text, `Error: ${noMiliPantalla.data.error}`);
+    const pide = await deBo('facturar_pedido', { accion: 'pedir', pedido: pedido.id, nota: 'Facturar con la OC del cliente' });
+    assert.equal(pide.isError, undefined, pide.content?.[0]?.text);
+    const sol = (await call('GET', `/records/order/${pedido.id}/facturacion`)).data;
+    const id = sol.actual?.id;
+    assert.ok(id, JSON.stringify(sol));
+    // No hay pregunta abierta: responder rebota con el mensaje de la pantalla; aprobar no existe por Claude.
+    const resp = await deBo('facturar_pedido', { accion: 'responder', solicitud: id, texto: 'Sí' });
+    assert.equal(resp.isError, true);
+    assert.match(resp.content[0].text, /No hay una pregunta abierta/);
+    assert.equal((await deBo('facturar_pedido', { accion: 'aprobar', solicitud: id })).isError, true);
+    assert.equal((await deBo('facturar_pedido', { accion: 'cancelar', solicitud: id, texto: 'Prueba' })).isError, undefined);
+
+    // Direcciones: el back office las carga; Marketing, que los pedidos los mira, no.
+    const dir = await deBo('direcciones_pedido', { id: pedido.id, direcciones: [{ direccion: 'Av. Siempre Viva 742, CABA', nombre: 'Depósito' }] });
+    assert.equal(dir.isError, undefined, dir.content?.[0]?.text);
+    assert.equal((await call('GET', `/records/order/${pedido.id}/direcciones`)).data.direcciones.length, 1);
+    const mk = await deEva('direcciones_pedido', { id: pedido.id, direcciones: [] });
+    assert.equal(mk.isError, true);
+    assert.match(mk.content[0].text, /perfil Marketing/);
+  } finally {
+    await call('PUT', '/facturacion/config', { activa: antes });
+  }
+});
+
+// Pedido de Rodrigo (04/12/2026): por Claude, cambiar un pedido o vincularlo con un negocio replica lo mismo que en la
+// pantalla (montos, N° de PDV, un pedido en un solo negocio, empresa del negocio en sus pedidos).
+test('conector: crear, cambiar y asociar pedidos y negocios replica como en la pantalla', async () => {
+  const yo = (await call('GET', '/me')).data;
+  const mcp = herramienta(mcpDe(await tokenDe({ id: yo.id, name: 'admin' })));
+  const ok = (r) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent; };
+  const monto = async (id) => Number((await call('GET', `/records/deal/${id}`)).data.record.props.amount);
+  const N = 880000 + Math.floor(Math.random() * 99999);
+
+  const empresa = ok(await mcp('create_record', { object_type: 'company', properties: { name: `Conector Pedidos ${RUN} SA` } }));
+  const d1 = ok(await mcp('create_record', { object_type: 'deal', properties: { dealname: `Conector uno ${RUN}`, pipeline: 'default', amount: 1 }, associate_with: [empresa.id] }));
+  const d2 = ok(await mcp('create_record', { object_type: 'deal', properties: { dealname: `Conector dos ${RUN}`, pipeline: 'default', amount: 2 }, associate_with: [empresa.id] }));
+
+  // Un pedido creado en un negocio: el monto del negocio pasa a ser el del pedido.
+  const o1 = ok(await mcp('create_record', { object_type: 'order', properties: { hs_order_name: `Conector pedido ${RUN}`, hs_total_price: 120000 }, associate_with: [d1.id] }));
+  assert.equal(await monto(d1.id), 120000);
+  // Un pedido en dos negocios, no: ni al crearlo ni al asociarlo.
+  const dos = await mcp('create_record', { object_type: 'order', properties: { hs_order_name: `Conector doble ${RUN}` }, associate_with: [d1.id, d2.id] });
+  assert.equal(dos.isError, true);
+  assert.match(dos.content[0].text, /un solo negocio/);
+  const otro = await mcp('associate_records', { from_id: o1.id, to_id: d2.id });
+  assert.equal(otro.isError, true);
+  assert.match(otro.content[0].text, /ya está en el negocio/);
+  // Cambiar el total del pedido mueve el monto de su negocio.
+  ok(await mcp('update_record', { id: o1.id, properties: { hs_total_price: 150000 } }));
+  assert.equal(await monto(d1.id), 150000);
+  // Quitarlo del negocio y sumarlo al otro: los montos siguen al pedido.
+  ok(await mcp('associate_records', { from_id: o1.id, to_id: d1.id, remove: true }));
+  ok(await mcp('associate_records', { from_id: o1.id, to_id: d2.id }));
+  assert.equal(await monto(d2.id), 150000);
+
+  // El N° de PDV en un negocio lo vincula con su pedido; el mismo número en otro negocio rebota sin cambiar nada.
+  const o3 = ok(await mcp('create_record', { object_type: 'order', properties: { hs_order_name: `PDV ${N} · Conector ${RUN}`, pdv_finnegans: String(N), hs_total_price: 77000 } }));
+  const d3 = ok(await mcp('create_record', { object_type: 'deal', properties: { dealname: `Conector tres ${RUN}`, pipeline: 'default', amount: 3 }, associate_with: [empresa.id] }));
+  ok(await mcp('update_record', { id: d3.id, properties: { pdv_finnegans: `PDV ${N}` } }));
+  const a3 = (await call('GET', `/records/deal/${d3.id}`)).data;
+  assert.ok(a3.associations.order.some((x) => x.id === o3.id), 'asociado con su pedido');
+  assert.equal(Number(a3.record.props.amount), 77000);
+  const rep = await mcp('update_record', { id: d1.id, properties: { pdv_finnegans: String(N) } });
+  assert.equal(rep.isError, true);
+  assert.match(rep.content[0].text, /ya está cargado en el negocio/);
 });
 
 // PR 4 del plan: Producción por el conector (produccion.ts), con los perfiles de la pantalla.

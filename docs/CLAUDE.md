@@ -24,12 +24,29 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   administradores. Todo queda en el historial a nombre de la persona, con origen «Claude».
 - **Documentos** (`documentosMcp.ts`): ver la biblioteca, crear enlaces y preguntar quién leyó qué, con los mismos
   permisos que la pantalla ([DOCUMENTOS.md](DOCUMENTOS.md#desde-claude-y-mapa-de-calor-fase-3-documentosmcpts)).
+- **Email marketing** (`marketingMcp.ts`): todo el módulo (estado y supresión, importar con permiso, segmentos, plantillas,
+  campañas) para Marketing y los administradores, con los mismos permisos y validaciones que la pantalla
+  ([EMAIL-MARKETING.md](EMAIL-MARKETING.md#desde-claude-srcworkermarketingmcpts)). Las herramientas que no le
+  corresponden a alguien no le aparecen en Claude.
 - **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
 - **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros), `produccion_editar` (estado, asignados,
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
   `produccion_agregar_pieza` (kits desglosados) y `produccion_de_empresa` (lo que está en un proveedor o impresor). La
   editan Producción y admin, solo en las unidades que ya se trabajan en el CRM; Logística la mira; Ventas y Marketing no
   la tienen.
+- **Cronograma y Entregas** (`cronogramaMcp.ts`): `cronograma_semana`, `cronograma_ruta`, `cronograma_accion` (mover,
+  hecho, colgar, enviado, bultos, chofer, hora, expreso, nota del día, sugerencia), `notas_logistica`, `remitos_pedido`,
+  `remitos_para_revisar` y `entrega_accion` (revisar remito, asignar renglón, finalizar o reabrir la entrega). Editan
+  Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
+  Marketing no lo tiene.
+- **Conversación de las fichas y tareas** (`conversacionMcp.ts`): `conversacion_ficha`, `escribir_en_ficha` (con
+  @menciones), `mensaje_ficha` (editar, borrar o reaccionar; solo los propios), `conversaciones` (la bandeja),
+  `marcar_conversacion` (leída, no leída, seguir), `comentario_tarea` (editar o borrar los propios) y `tarea_leida`.
+  Todos los perfiles, en las fichas que ven; «Solo mira» lee pero no escribe.
+- **Pedidos y Facturación** (`pedidosMcp.ts`): `pedido_detalle` (productos, razón social, direcciones, archivos y el
+  recuadro Facturación), `negocio_datos_para_facturar`, `facturar_pedido` (pedir, responder al agente, pedir cambios,
+  urgente, cancelar; **aprobar sigue solo en la pantalla**), `razon_social_pedido` y `direcciones_pedido`. Mismos
+  permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
 
 ## Todo el Hub desde Claude (regla del 04/12/2026)
 
@@ -50,6 +67,9 @@ Cómo se suma una herramienta (`src/worker/mcpPuente.ts`):
   línea en `TOOLS` de `mcp.ts`. Las que no cambian nada llevan `readOnly: true` («Solo mira» puede usarlas).
 - En lo comercial (contactos, empresas, negocios, pedidos, tareas) sigue valiendo `soloLoSuyo`: desde Claude cada uno
   cambia lo suyo.
+- `create_record`, `update_record` y `associate_records` también pasan por las rutas de la pantalla (04/12/2026), así
+  replican lo mismo: el estado del pedido sale a ClickUp, el total y el estado del pedido mueven el monto del negocio,
+  el N° de PDV vincula negocio y pedido, un pedido va en un solo negocio y la empresa del negocio queda en sus pedidos.
 - Prueba: `test/conector.test.mjs` (un perfil sin permiso recibe el mismo «no» que en la pantalla).
 - Plan de lo que falta, módulo por módulo: Producción, Entregas y Cronograma, Recorridos, Analíticas, la conversación
   de las fichas, el lado de las personas en Facturación, Documentos completo y Configuración (solo mirar).

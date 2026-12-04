@@ -1,0 +1,530 @@
+import type { Ctx, Env, User } from './env';
+import { HttpError } from './env';
+import { Meta } from './meta';
+import { getRow } from './records';
+import { assertVisible, esMarketing, esOperaciones } from './alcance';
+import { BASES, cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, MOTIVOS_SUPRESION, revisarEmails, temasConfig, TEXTO_CONFIRMACION, type PermisoImportacion } from './marketing';
+import { importarFilas, MAX_FILAS } from './importar';
+import { llamarApi, type Exec } from './mcpPuente';
+import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, MOTIVOS_EXCLUSION, quitarDeLista, verSegmento } from './segmentos';
+import {
+  borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, listarPlantillas, MAX_COLUMNAS, MAX_KB, REDES, subirImagen, TIPOS, VARIABLES, verPie, verPlantilla,
+  vistaPrevia, type Plantilla,
+} from './plantillas';
+import {
+  aprobar, borrarCampana, cambiarCampana, cancelar, comoPlantilla, correrCampanas, crearCampana, desprogramar, devolver, duplicarCampana, enviosDeCampana, ESTADOS,
+  guardarTope, leerTope, listarCampanas, mandarPrueba, pausar, pedirRevision, programar, reanudar, verCampana, vistaPreviaCampana, type CuerpoCampana,
+} from './campanas';
+
+// Email marketing desde Claude (pedido de Rodrigo del 04/12/2026: «que el de marketing pueda pedirle a su Claude y que trabaje
+// con todas las funciones del módulo»). Cada herramienta llama a la misma función que usa la pantalla (marketing.ts,
+// segmentos.ts, plantillas.ts, campanas.ts), así que los permisos y las validaciones son los mismos: pie legal fijo,
+// supresión que manda, aprobación por otra persona, revisión antispam (la de validar(), parte 4.3), tope semanal, pruebas
+// solo a casillas de Formas y envío en modo prueba hasta la parte 6. Acá no hay reglas propias: si algo cambia en el módulo,
+// Claude lo hereda solo.
+//
+// Quién ve cada herramienta (`ver`, mcp.ts las saca de tools/list y las rechaza en tools/call):
+// - Estado de marketing de un contacto y registrar una baja: todos menos Producción y Logística (como la tarjeta de la ficha).
+// - El resto del módulo: Marketing y los administradores. «Solo mira» las ve, pero mcp.ts le corta las que escriben.
+// - Pie legal, tope semanal, cargar supresión desde archivo y correr lo programado: solo administradores.
+//
+// Estas herramientas llaman directo a las funciones del módulo y no pasan por los middlewares de api.ts: no hace falta,
+// porque /marketing/* no tiene reglas de perfil en el middleware (SIN_MARKETING no lo toca), los permisos están adentro de
+// cada función y la ficha del contacto se revisa con assertVisible, como en registroVisible. Lo nuevo (la IA, parte 4.4)
+// ya va por llamarApi (mcpPuente.ts). El envío real (parte 6) no necesita herramientas nuevas: marketing_campana_estado
+// (programar) y marketing_campana_envios siguen sirviendo, y la campaña dice en `modo` si es prueba o real.
+
+interface Tool {
+  name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean;
+  ver?: (u: User) => boolean;
+  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
+}
+
+const deMarketing = (u: User) => u.role === 'admin' || esMarketing(u);
+const comercial = (u: User) => !esOperaciones(u);
+const admin = (u: User) => u.role === 'admin';
+
+const ID = { type: 'integer' };
+const origen = (env: Env, base: string) => (env.APP_URL ?? base).replace(/\/$/, '');
+
+async function contacto(env: Env, ctx: Ctx, id: unknown) {
+  if (id == null || !Number.isInteger(Number(id))) throw new HttpError(400, 'Falta contact_id (buscalo con search_records).');
+  const rec = await getRow(env.DB, Number(id));
+  await assertVisible(env.DB, new Meta(env.DB), ctx.user, rec);
+  return rec;
+}
+
+// El HTML del mail es largo: va solo si se pide (incluir_html), así Claude no se llena de markup para revisar textos.
+function sinHtml<T extends { html?: string }>(m: T, incluir: unknown) {
+  if (incluir) return m;
+  const { html, ...resto } = m;
+  return { ...resto, html_omitido: html ? 'Pedilo con incluir_html: true.' : undefined };
+}
+
+const GUIA_BLOQUES = 'bloques: lista de filas; cada fila es un bloque suelto o una sección. '
+  + 'Bloques: {tipo:"titulo",texto}, {tipo:"texto",texto} (admite **negrita**, links [texto](https://…) y saltos de línea), {tipo:"imagen",src,alt,url?}, '
+  + '{tipo:"boton",texto,url}, {tipo:"productos",items:[{src,alt?,nombre,detalle?,url}]}, {tipo:"catalogo",documento_id,titulo,texto?,boton?} (documento_id de marketing_catalogos), '
+  + '{tipo:"firma"} (la del comercial del contacto), {tipo:"separador"}, {tipo:"espaciador",alto}, {tipo:"redes",links:[{red,url}]}, {tipo:"destacado",titulo,texto?,codigo?}, '
+  + '{tipo:"video",src,alt,url} (miniatura con link), {tipo:"tabla",filas:[["a","b"]],encabezado?}. '
+  + 'Cada bloque acepta estilo {alinear:left|center|right, color:"#rrggbb", tam (px), fondo:"#rrggbb" (botón)}, movil {alinear, tam} y ver: todos|pc|movil. '
+  + `Sección: {tipo:"seccion",columnas:[{bloques:[…]}] (1 a ${MAX_COLUMNAS}), anchos?:[% que suman 100, mínimo 15], estilo?:{fondo,espacio (0-64)}, movil?:{invertir}, ver?}. `
+  + 'productos y catalogo van solo en secciones de una columna. Variables en textos y asunto: {{nombre}}, {{empresa}}, {{comercial}}, {{apellido}}, con valor por defecto {{nombre|hola}}. '
+  + 'El pie legal y el link de baja los agrega el Hub siempre: no los pongas. Las imágenes: subilas con marketing_subir_imagen y usá la url que devuelve.';
+
+export const MARKETING_TOOLS: Tool[] = [
+  // ---------- Para empezar ----------
+  {
+    name: 'marketing_opciones',
+    description: 'Email marketing (CRM → Marketing): punto de partida. Devuelve las bases del permiso, los temas, el texto de confirmación para importar, '
+      + 'los tipos de bloque y variables de las plantillas, los estados de campaña, el tope semanal y qué puede hacer el usuario. Leelo antes de armar algo.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env) => ({
+      bases_del_permiso: BASES,
+      temas: await temasConfig(env.DB),
+      texto_confirmacion_importar: TEXTO_CONFIRMACION,
+      motivos_supresion: MOTIVOS_SUPRESION,
+      motivos_exclusion_segmento: MOTIVOS_EXCLUSION,
+      plantillas: { tipos_de_bloque: TIPOS, redes: REDES, variables: VARIABLES, max_columnas: MAX_COLUMNAS, max_kb: MAX_KB, guia: GUIA_BLOQUES },
+      campanas: { estados: ESTADOS, tope_por_semana: await leerTope(env.DB),
+        flujo: 'borrador → pedir_revision → (otra persona) aprobar o devolver → programar (fecha en hora de Argentina, o ahora) → enviando → enviada. Se puede pausar, reanudar, desprogramar o cancelar.' },
+      envio: 'Modo prueba: las campañas simulan el envío (no sale ningún mail a clientes) hasta que esté el envío real. Las pruebas sí llegan, solo a casillas de Formas.',
+      yo: { id: ctx.user.id, nombre: ctx.user.name, perfil: ctx.user.role === 'admin' ? 'admin' : 'marketing', solo_mira: ctx.user.role === 'viewer',
+        puede_cambiar_pie_tope_y_cargar_supresion: ctx.user.role === 'admin' },
+    }),
+  },
+
+  // ---------- Contactos: estado de marketing y supresión (parte 1) ----------
+  {
+    name: 'marketing_contacto',
+    description: 'El estado de marketing de un contacto: si puede recibir, la base del permiso con su evidencia, los temas, si está en la lista de supresión (baja, rebote, queja), '
+      + 'el tipo de casilla, el historial de cambios y las listas fijas en las que está.',
+    readOnly: true,
+    ver: comercial,
+    inputSchema: { type: 'object', properties: { contact_id: ID }, required: ['contact_id'] },
+    run: async (a, ctx, env) => {
+      const rec = await contacto(env, ctx, a.contact_id);
+      const mk = await marketingDe(env.DB, ctx, rec);
+      return { contact_id: rec.id, nombre: rec.name, ...mk, listas: mk.puede_cambiar ? await listasDeContacto(env.DB, rec.id) : [] };
+    },
+  },
+  {
+    name: 'marketing_cambiar_contacto',
+    description: 'Cambia el estado de marketing de un contacto: estado (puede_recibir, sin_permiso, pausa), base del permiso, temas. motivo es obligatorio (queda en el historial). '
+      + 'Para puede_recibir hacen falta base, al menos un tema y un mail válido. Un mail en la lista de supresión no vuelve a puede_recibir (ni con un administrador). '
+      + 'Las bajas van con marketing_baja.',
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        contact_id: ID,
+        estado: { type: 'string', enum: ['puede_recibir', 'sin_permiso', 'pausa'] },
+        base: { type: 'string', description: 'Clave de bases_del_permiso (marketing_opciones).' },
+        temas: { type: 'array', items: { type: 'string' }, description: 'Claves de temas (reemplaza la lista).' },
+        evidencia: { type: 'object', description: 'Datos de cómo dio el permiso (formulario, archivo, texto aceptado, detalle).' },
+        base_at: { type: 'string', description: 'Cuándo dio el permiso (ISO). Por defecto, ahora.' },
+        motivo: { type: 'string', description: 'Por qué se cambia (obligatorio).' },
+      },
+      required: ['contact_id', 'motivo'],
+    },
+    run: async (a, ctx, env) => {
+      const rec = await contacto(env, ctx, a.contact_id);
+      return cambiarMarketing(env.DB, ctx, rec, { estado: a.estado, base: a.base, temas: a.temas, evidencia: a.evidencia, base_at: a.base_at, motivo: a.motivo });
+    },
+  },
+  {
+    name: 'marketing_baja',
+    description: 'Registra que el contacto pidió no recibir más mails de marketing (por teléfono, por mail a su comercial). Vale al instante, para todos los temas, '
+      + 'y va por mail: aunque se reimporte, no vuelve a recibir. motivo: cómo lo pidió (obligatorio).',
+    ver: comercial,
+    inputSchema: { type: 'object', properties: { contact_id: ID, motivo: { type: 'string' } }, required: ['contact_id', 'motivo'] },
+    run: async (a, ctx, env) => darDeBaja(env.DB, ctx, await contacto(env, ctx, a.contact_id), a.motivo ?? ''),
+  },
+  {
+    name: 'marketing_supresion',
+    description: 'La lista de supresión (bajas, rebotes duros, quejas), por mail. buscar filtra por mail; motivo: baja, rebote_duro o queja.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: { buscar: { type: 'string' }, motivo: { type: 'string', enum: [...MOTIVOS_SUPRESION] }, limite: { type: 'integer' }, desde: { type: 'integer', description: 'Para paginar.' } },
+    },
+    run: async (a, ctx, env) => listaSupresion(env.DB, ctx, { buscar: a.buscar, motivo: a.motivo, limite: Number(a.limite), desde: Number(a.desde) }),
+  },
+  {
+    name: 'marketing_importar_supresion',
+    description: 'Solo administradores: carga mails a la lista de supresión (por ejemplo, las bajas y rebotes de otra herramienta). filas: [{email, motivo?: baja|rebote_duro|queja, detalle?, fecha?}]. '
+      + 'fuente: de dónde salen.',
+    ver: admin,
+    inputSchema: {
+      type: 'object',
+      properties: { filas: { type: 'array', items: { type: 'object' } }, fuente: { type: 'string' } },
+      required: ['filas'],
+    },
+    run: async (a, ctx, env) => importarSupresion(env.DB, ctx, Array.isArray(a.filas) ? a.filas : [], a.fuente ?? ''),
+  },
+
+  // ---------- Importar con permiso (parte 2) ----------
+  {
+    name: 'marketing_revisar_emails',
+    description: 'Revisa una lista de mails antes de importarlos: mal escritos, tipeos (gmial.com), dominios sin correo, casillas de un sector o descartables, repetidos y los que están en supresión. '
+      + 'No cambia nada. Usalo antes de marketing_importar_contactos y mostrale los problemas a la persona.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { emails: { type: 'array', items: { type: 'string' } } }, required: ['emails'] },
+    run: async (a, ctx, env) => revisarEmails(env.DB, ctx, Array.isArray(a.emails) ? a.emails : [], env.DNS_API_URL),
+  },
+  {
+    name: 'marketing_importar_contactos',
+    description: `Importa contactos (hasta ${MAX_FILAS} por llamada; para más, partilos y pasá desde_fila) con el permiso de marketing para todo el lote, igual que la pantalla de importar. `
+      + 'filas: [{email, firstname, lastname, phone, jobtitle, __company: "nombre de la empresa", …}] (nombres internos de list_properties). '
+      + 'permiso: {base, temas, detalle (de dónde sale el archivo y cómo dieron el permiso), archivo?, confirmo}. '
+      + 'confirmo: true SOLO si la persona confirmó en la conversación el texto de texto_confirmacion_importar (marketing_opciones) después de leerlo: '
+      + 'queda registrado con su usuario como evidencia. Los mails en supresión no reciben el permiso; los contactos de otra persona no se pisan.',
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        filas: { type: 'array', items: { type: 'object' } },
+        permiso: {
+          type: 'object',
+          properties: { base: { type: 'string' }, temas: { type: 'array', items: { type: 'string' } }, detalle: { type: 'string' }, archivo: { type: 'string' }, confirmo: { type: 'boolean' } },
+          required: ['base', 'temas', 'detalle', 'confirmo'],
+        },
+        empresa_por_nombre: { type: 'boolean', description: 'Asociar a la empresa de __company, creándola si no existe (default true).' },
+        desde_fila: { type: 'integer', description: 'Número de la primera fila de este lote dentro del archivo (para la evidencia).' },
+      },
+      required: ['filas', 'permiso'],
+    },
+    run: async (a, ctx, env) => {
+      if (!a.permiso) throw new HttpError(400, 'Falta el permiso de marketing del lote (base, temas, detalle y confirmo).');
+      if (Array.isArray(a.filas) && a.filas.length > MAX_FILAS) throw new HttpError(400, `Hasta ${MAX_FILAS} filas por llamada: partilo y pasá desde_fila.`);
+      return importarFilas(env.DB, ctx, 'contact', { rows: a.filas, company_by_name: a.empresa_por_nombre, marketing: a.permiso as PermisoImportacion, desde_fila: a.desde_fila });
+    },
+  },
+
+  // ---------- Segmentos y listas (parte 3) ----------
+  {
+    name: 'marketing_segmentos',
+    description: 'Los segmentos (dinámicos: entran solos los que cumplen la regla) y las listas fijas, con cuántos miembros tiene cada lista. Sin id, todos; con id, uno con su regla y exclusiones.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID } },
+    run: async (a, ctx, env) => (a.id ? verSegmento(env.DB, ctx, Number(a.id)) : listarSegmentos(env.DB, ctx)),
+  },
+  {
+    name: 'marketing_contar_segmento',
+    description: 'Cuántos contactos entran en un segmento (guardado con segmento_id, o la regla que se está armando) y por qué no entra el resto: sin_email, suprimido, pausa, sin_permiso, '
+      + 'sin_tema, interno, negocio_abierto, otro_segmento. Con tema, cuenta solo a los suscriptos a ese tema. ver elige qué muestra (default "entra"; o un motivo).',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        segmento_id: ID, tipo: { type: 'string', enum: ['dinamico', 'fijo'] },
+        regla: { type: 'object', description: '{groups: [[filtro, …], …]}: grupos unidos por O, filtros dentro de un grupo por Y. Filtro: {prop, op, value|values|high} como en search_records (contactos).' },
+        exclusiones: { type: 'object', description: '{internos: bool (gente de Formas), negocio_abierto: bool, segmentos: [ids]}' },
+        tema: { type: 'string' }, ver: { type: 'string', enum: ['entra', ...MOTIVOS_EXCLUSION] }, limite: { type: 'integer', description: 'Muestra, hasta 200 (default 50).' },
+      },
+    },
+    run: async (a, ctx, env) => contarSegmento(env.DB, ctx, a),
+  },
+  {
+    name: 'marketing_guardar_segmento',
+    description: 'Crea (sin id) o cambia (con id) un segmento dinámico o una lista fija. tipo no se cambia después. Un dinámico necesita al menos un filtro; probalo antes con marketing_contar_segmento. '
+      + 'Lo que no mandes queda como estaba.',
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: ID, nombre: { type: 'string' }, descripcion: { type: 'string' }, tipo: { type: 'string', enum: ['dinamico', 'fijo'] },
+        regla: { type: 'object', description: 'Como en marketing_contar_segmento.' }, exclusiones: { type: 'object' },
+      },
+    },
+    run: async (a, ctx, env) => guardarSegmento(env.DB, ctx, a.id ? Number(a.id) : null, a),
+  },
+  {
+    name: 'marketing_borrar_segmento',
+    description: 'Archiva un segmento o lista (las campañas que lo usaron lo siguen nombrando). «Activos» viene con el Hub y no se borra.',
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID }, required: ['id'] },
+    run: async (a, ctx, env) => borrarSegmento(env.DB, ctx, Number(a.id)),
+  },
+  {
+    name: 'marketing_lista',
+    description: 'Agrega o quita contactos de una lista fija. Agregar: por ids de contacto o por mails (los que no existen o no ve, los devuelve aparte). Quitar: por ids.',
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: { id: ID, accion: { type: 'string', enum: ['agregar', 'quitar'] }, ids: { type: 'array', items: { type: 'integer' } }, emails: { type: 'array', items: { type: 'string' } } },
+      required: ['id', 'accion'],
+    },
+    run: async (a, ctx, env) => (a.accion === 'quitar'
+      ? quitarDeLista(env.DB, ctx, Number(a.id), a.ids ?? [])
+      : agregarALista(env.DB, ctx, Number(a.id), { ids: a.ids, emails: a.emails })),
+  },
+
+  // ---------- Plantillas (parte 4, editor de secciones 4.1/4.2, revisión antispam 4.3) ----------
+  {
+    name: 'marketing_plantillas',
+    description: 'Las plantillas de mail. Sin id, la lista (nombre, asunto, preheader, quién la tocó); con id, una completa con sus bloques y secciones.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID } },
+    run: async (a, ctx, env) => {
+      if (a.id) return verPlantilla(env.DB, ctx, Number(a.id));
+      const r = await listarPlantillas(env.DB, ctx);
+      return { plantillas: r.plantillas.map((p) => ({ id: p.id, nombre: p.nombre, asunto: p.asunto, preheader: p.preheader, filas: p.bloques.length, quien: p.quien, updated_at: p.updated_at })),
+        variables: r.variables, max_kb: r.max_kb };
+    },
+  },
+  {
+    name: 'marketing_vista_previa',
+    description: 'El mail como sale (asunto, preheader, texto plano y, si se pide, HTML), con los errores que impiden guardar o mandar y los avisos: revisión antispam (palabras de riesgo, '
+      + 'texto invisible, texto e imagen, links, emojis, peso), variables sin valor, pie legal. Sirve para una plantilla guardada (id) o una que se está armando (asunto, preheader, bloques). '
+      + 'contact_id usa los datos de ese contacto; datos: "ejemplo" (default) o "vacio" (los valores por defecto). ' + GUIA_BLOQUES,
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: ID, asunto: { type: 'string' }, preheader: { type: 'string' }, bloques: { type: 'array', items: { type: 'object' } },
+        contact_id: ID, datos: { type: 'string', enum: ['ejemplo', 'vacio'] }, oscuro: { type: 'boolean', description: 'Como se ve en modo oscuro.' },
+        incluir_html: { type: 'boolean' },
+      },
+    },
+    run: async (a, ctx, env, base) => {
+      const guardada = a.id ? await verPlantilla(env.DB, ctx, Number(a.id)) : null;
+      const p: Partial<Plantilla> = { asunto: a.asunto ?? guardada?.asunto, preheader: a.preheader ?? guardada?.preheader, bloques: a.bloques ?? guardada?.bloques };
+      const v = await vistaPrevia(env.DB, ctx, origen(env, base), { ...p, contact_id: a.contact_id, oscuro: a.oscuro, ver: a.datos === 'vacio' ? 'vacio' : undefined });
+      return { ...sinHtml(v, a.incluir_html), se_puede_guardar: !v.errores.length };
+    },
+  },
+  {
+    name: 'marketing_guardar_plantilla',
+    description: 'Crea (sin id) o cambia (con id) una plantilla. Lo que no mandes queda como estaba (bloques se reemplaza entero). Se guarda solo si no tiene errores '
+      + '(los avisos dejan guardar): mirala antes con marketing_vista_previa. ' + GUIA_BLOQUES,
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: { id: ID, nombre: { type: 'string' }, asunto: { type: 'string' }, preheader: { type: 'string' }, bloques: { type: 'array', items: { type: 'object' } } },
+    },
+    run: async (a, ctx, env, base) => {
+      const id = a.id ? Number(a.id) : null;
+      const antes = id ? await verPlantilla(env.DB, ctx, id) : null;
+      const p: Partial<Plantilla> = { nombre: a.nombre ?? antes?.nombre, asunto: a.asunto ?? antes?.asunto, preheader: a.preheader ?? antes?.preheader, bloques: a.bloques ?? antes?.bloques };
+      return guardarPlantilla(env.DB, ctx, origen(env, base), id, p);
+    },
+  },
+  {
+    name: 'marketing_borrar_plantilla',
+    description: 'Archiva una plantilla (las campañas que la copiaron no cambian).',
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID }, required: ['id'] },
+    run: async (a, ctx, env) => borrarPlantilla(env.DB, ctx, Number(a.id)),
+  },
+  {
+    name: 'marketing_subir_imagen',
+    description: 'Sube una imagen para usar en un mail (JPG, PNG, GIF o WebP, hasta 1 MB; para un mail alcanza con 1200 px de ancho) y devuelve su url pública. '
+      + 'Mandá url (una imagen pública https) o base64 con tipo (image/png…).',
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: { url: { type: 'string' }, base64: { type: 'string' }, tipo: { type: 'string', enum: ['image/jpeg', 'image/png', 'image/gif', 'image/webp'] }, nombre: { type: 'string' } },
+    },
+    run: async (a, ctx, env, base) => subirImagen(env, ctx, origen(env, base), await archivoDe(a)),
+  },
+  {
+    name: 'marketing_ia',
+    description: 'La IA del editor de mails (parte 4.4): devuelve borradores, no guarda nada. accion: "asunto" (3 asuntos con preheader para el mail), '
+      + '"texto" (reescribe un bloque: modo escribir, acortar, alargar, cercano, formal, entusiasta, corregir o voseo; tipo titulo, texto, boton o destacado; texto actual), '
+      + '"seccion" (2 opciones de una sección a partir de pedido) o "plantilla" (2 mails enteros a partir de un brief en pedido). Mandá asunto, preheader y bloques del mail '
+      + 'como contexto. Cada sugerencia pasa por los controles del editor (antispam incluida). Tope: 50 pedidos por persona por día. Sin accion, devuelve el cupo del día. '
+      + 'Para usar una sugerencia, guardala con marketing_guardar_plantilla.',
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accion: { type: 'string', enum: ['asunto', 'texto', 'seccion', 'plantilla'] },
+        pedido: { type: 'string', description: 'Lo que se pide (texto, sección o brief).' },
+        modo: { type: 'string', enum: ['escribir', 'acortar', 'alargar', 'cercano', 'formal', 'entusiasta', 'corregir', 'voseo'] },
+        tipo: { type: 'string', enum: ['titulo', 'texto', 'boton', 'destacado'] },
+        texto: { type: 'string', description: 'El texto actual del bloque (accion texto).' },
+        plantilla_id: { ...ID, description: 'Usar de contexto una plantilla guardada.' },
+        asunto: { type: 'string' }, preheader: { type: 'string' }, bloques: { type: 'array', items: { type: 'object' } },
+      },
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      if (!a.accion) return llamarApi(env, ctx, exec, 'GET', '/marketing/plantillas/ia/cupo');
+      const pl = a.plantilla_id ? await verPlantilla(env.DB, ctx, Number(a.plantilla_id)) : null;
+      return llamarApi(env, ctx, exec, 'POST', '/marketing/plantillas/ia', { body: {
+        accion: a.accion, pedido: a.pedido, modo: a.modo, tipo: a.tipo, texto: a.texto,
+        asunto: a.asunto ?? pl?.asunto, preheader: a.preheader ?? pl?.preheader, bloques: a.bloques ?? pl?.bloques,
+      } });
+    },
+  },
+  {
+    name: 'marketing_catalogos',
+    description: 'Los catálogos de Documentos que se pueden poner en un mail (bloque catalogo, con su documento_id).',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env) => catalogosParaMail(env.DB, ctx),
+  },
+  {
+    name: 'marketing_pie',
+    description: 'El pie legal que el Hub agrega a todos los mails (razón social, domicilio, por qué le llega según la base del permiso, normas) y sus cambios. Lo cambia un administrador.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env) => verPie(env.DB, ctx),
+  },
+  {
+    name: 'marketing_guardar_pie',
+    description: 'Solo administradores: cambia el pie legal (queda registrado quién y cuándo). Lo que no mandes queda como estaba.',
+    ver: admin,
+    inputSchema: {
+      type: 'object',
+      properties: { razon_social: { type: 'string' }, domicilio: { type: 'string' }, sin_base: { type: 'string', description: 'Por qué le llega, si no tiene base del permiso.' },
+        motivos: { type: 'object', description: 'Por qué le llega, por base del permiso: {suscripcion, cliente, presupuesto, evento, manual}.' } },
+    },
+    run: async (a, ctx, env) => guardarPie(env.DB, ctx, a),
+  },
+
+  // ---------- Campañas (parte 5; envío real en la parte 6) ----------
+  {
+    name: 'marketing_campanas',
+    description: 'Las campañas. Sin id, la lista con su estado; con id, una completa (plantilla, segmento, tema, remitente, aprobación, programación, conteo de envíos e historial).',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID } },
+    run: async (a, ctx, env) => (a.id ? verCampana(env.DB, ctx, Number(a.id)) : listarCampanas(env.DB, ctx)),
+  },
+  {
+    name: 'marketing_guardar_campana',
+    description: 'Crea (sin id: nombre y plantilla_id obligatorios; copia el contenido de la plantilla) o cambia (con id) una campaña: nombre, plantilla, segmento, tema, remitente '
+      + '(id de usuario: sale como «Nombre de Formas»), asunto, preheader; recargar_plantilla vuelve a copiar la plantilla. Cambiar algo que no sea el nombre en una campaña aprobada o '
+      + 'programada la devuelve a revisión. Una que ya arrancó no se cambia.',
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: ID, nombre: { type: 'string' }, plantilla_id: ID, segmento_id: ID, tema: { type: 'string' }, remitente_user_id: ID,
+        asunto: { type: 'string' }, preheader: { type: 'string' }, recargar_plantilla: { type: 'boolean' },
+      },
+    },
+    run: async (a, ctx, env) => (a.id ? cambiarCampana(env.DB, ctx, Number(a.id), a as CuerpoCampana) : crearCampana(env.DB, ctx, a as CuerpoCampana)),
+  },
+  {
+    name: 'marketing_campana_copiar',
+    description: 'Duplica una campaña (como: "campana", queda en borrador y sin aprobación) o la guarda como plantilla nueva (como: "plantilla", con nombre opcional).',
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID, como: { type: 'string', enum: ['campana', 'plantilla'] }, nombre: { type: 'string' } }, required: ['id', 'como'] },
+    run: async (a, ctx, env, base) => (a.como === 'plantilla'
+      ? comoPlantilla(env.DB, ctx, origen(env, base), Number(a.id), { nombre: a.nombre })
+      : duplicarCampana(env.DB, ctx, Number(a.id))),
+  },
+  {
+    name: 'marketing_borrar_campana',
+    description: 'Archiva una campaña en borrador, en revisión, aprobada o cancelada (una programada, primero desprogramala o cancelala).',
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID }, required: ['id'] },
+    run: async (a, ctx, env) => borrarCampana(env.DB, ctx, Number(a.id)),
+  },
+  {
+    name: 'marketing_campana_vista_previa',
+    description: 'El mail de la campaña como sale (con los UTM y el remitente), con los controles antes de mandar: errores, avisos (antispam incluida) y cuántos le llegan con ese segmento y tema.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID, contact_id: ID, oscuro: { type: 'boolean' }, incluir_html: { type: 'boolean' } }, required: ['id'] },
+    run: async (a, ctx, env, base) => sinHtml(await vistaPreviaCampana(env.DB, ctx, origen(env, base), Number(a.id), { contact_id: a.contact_id, oscuro: a.oscuro }), a.incluir_html),
+  },
+  {
+    name: 'marketing_campana_prueba',
+    description: 'Manda la campaña de prueba, tal cual sale, a casillas de Formas (hasta 10; por defecto, la del usuario). Sale desde la casilla del usuario, con [Prueba] en el asunto. '
+      + 'contact_id usa los datos de ese contacto.',
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID, emails: { type: 'array', items: { type: 'string' } }, contact_id: ID }, required: ['id'] },
+    run: async (a, ctx, env, base) => mandarPrueba(env, ctx, origen(env, base), Number(a.id), { emails: a.emails, contact_id: a.contact_id }),
+  },
+  {
+    name: 'marketing_campana_estado',
+    description: 'Mueve una campaña en su flujo. accion: pedir_revision (de borrador; corre los controles), aprobar (la aprueba otra persona: no quien la armó, la cambió o pidió la revisión), '
+      + 'devolver (con motivo, vuelve a borrador), programar (fecha "2026-12-10 09:30" en hora de Argentina, hasta 90 días, o ahora: true), desprogramar, pausar, reanudar, cancelar '
+      + '(lo que no salió, no sale). Antes de aprobar o programar, confirmalo con la persona.',
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: ID,
+        accion: { type: 'string', enum: ['pedir_revision', 'aprobar', 'devolver', 'programar', 'desprogramar', 'pausar', 'reanudar', 'cancelar'] },
+        motivo: { type: 'string', description: 'Para devolver: qué hay que cambiar.' },
+        fecha: { type: 'string', description: 'Para programar: día y hora de Argentina (AAAA-MM-DD HH:MM).' },
+        ahora: { type: 'boolean', description: 'Para programar: arrancar ya.' },
+      },
+      required: ['id', 'accion'],
+    },
+    run: async (a, ctx, env, base) => {
+      const id = Number(a.id);
+      const o = origen(env, base);
+      switch (a.accion) {
+        case 'pedir_revision': return pedirRevision(env.DB, ctx, o, id);
+        case 'aprobar': return aprobar(env.DB, ctx, o, id);
+        case 'devolver': return devolver(env.DB, ctx, id, { motivo: a.motivo });
+        case 'programar': return programar(env, ctx, o, id, { fecha: a.fecha, ahora: a.ahora });
+        case 'desprogramar': return desprogramar(env.DB, ctx, id);
+        case 'pausar': return pausar(env.DB, ctx, id);
+        case 'reanudar': return reanudar(env.DB, ctx, id);
+        case 'cancelar': return cancelar(env.DB, ctx, id);
+        default: throw new HttpError(400, 'accion: pedir_revision, aprobar, devolver, programar, desprogramar, pausar, reanudar o cancelar.');
+      }
+    },
+  },
+  {
+    name: 'marketing_campana_envios',
+    description: 'A quiénes les salió (o se simuló, en modo prueba) una campaña y a quiénes no y por qué. estado: pendiente, simulado, enviado, salteado, cancelado; motivo filtra los salteados.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID, estado: { type: 'string' }, motivo: { type: 'string' }, limite: { type: 'integer' } }, required: ['id'] },
+    run: async (a, ctx, env) => enviosDeCampana(env.DB, ctx, Number(a.id), { estado: a.estado, motivo: a.motivo, limite: Number(a.limite) || undefined }),
+  },
+  {
+    name: 'marketing_tope',
+    description: 'Solo administradores: el tope de mails de marketing por contacto por semana (1 a 7). Sin por_semana, lo muestra.',
+    ver: admin,
+    inputSchema: { type: 'object', properties: { por_semana: { type: 'integer' } } },
+    run: async (a, ctx, env) => (a.por_semana == null ? { por_semana: await leerTope(env.DB) } : guardarTope(env.DB, ctx, a)),
+  },
+  {
+    name: 'marketing_correr_campanas',
+    description: 'Solo administradores: corre ya lo programado (lo mismo que hace el Hub solo cada 10 minutos).',
+    ver: admin,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env) => {
+      if (ctx.user.role !== 'admin') throw new HttpError(403, 'Solo un administrador.');
+      return correrCampanas(env);
+    },
+  },
+];
+
+// La imagen desde Claude: una url pública o el archivo en base64 (subirImagen revisa tipo y tamaño, igual que la pantalla).
+const MAX_BAJAR = 1024 * 1024;
+async function archivoDe(a: Record<string, any>): Promise<File> {
+  if (a.base64) {
+    const limpio = String(a.base64).replace(/^data:([^;]+);base64,/, (_m, t: string) => { a.tipo ??= t; return ''; }).replace(/\s/g, '');
+    if (limpio.length > MAX_BAJAR * 1.4) throw new HttpError(400, 'La imagen pesa más de 1 MB: achicala (para un mail alcanza con 1200 px de ancho).');
+    let bytes: Uint8Array<ArrayBuffer>;
+    try { bytes = Uint8Array.from(atob(limpio), (ch) => ch.charCodeAt(0)); } catch { throw new HttpError(400, 'El base64 de la imagen no es válido.'); }
+    return new File([bytes], a.nombre || 'imagen', { type: String(a.tipo ?? '') });
+  }
+  const url = String(a.url ?? '').trim();
+  if (!/^https:\/\//i.test(url)) throw new HttpError(400, 'Mandá url (https) o base64 con tipo.');
+  const res = await fetch(url, { redirect: 'follow' }).catch(() => null);
+  if (!res?.ok) throw new HttpError(400, `No pude bajar la imagen (${res ? res.status : 'sin respuesta'}).`);
+  const tipo = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  const largo = Number(res.headers.get('content-length') ?? 0);
+  if (largo > MAX_BAJAR) throw new HttpError(400, 'La imagen pesa más de 1 MB: achicala (para un mail alcanza con 1200 px de ancho).');
+  const buf = await res.arrayBuffer();
+  return new File([buf], a.nombre || url.split('/').pop() || 'imagen', { type: tipo });
+}

@@ -16,6 +16,7 @@ import { MARKETING_TOOLS } from './marketingMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
 import { CRONOGRAMA_TOOLS } from './cronogramaMcp';
+import { CONFIGURACION_TOOLS } from './configuracionMcp';
 import { FICHA_TOOLS } from './fichaMcp';
 import { CALENDARIO_TOOLS } from './calendarioMcp';
 import { RECORRIDOS_TOOLS } from './recorridosMcp';
@@ -533,6 +534,7 @@ const TOOLS: Tool[] = [
   ...NOTIFICACIONES_TOOLS,
   ...PRODUCCION_TOOLS,
   ...CRONOGRAMA_TOOLS,
+  ...CONFIGURACION_TOOLS,
   ...FICHA_TOOLS,
   ...CALENDARIO_TOOLS,
   ...RECORRIDOS_TOOLS,

@@ -453,3 +453,20 @@ test('conector: documentos completo, con los permisos de la pantalla', async () 
   ok(await deVera('documento_editar', { documento: doc.id, quitar: true }));
   assert.ok(enl);
 });
+
+// Configuración por el conector: solo para mirar y solo administradores.
+test('conector: configuración, solo para mirar y solo administradores', async () => {
+  const yo = (await call('GET', '/me')).data;
+  const vera = await usuario('vera-conf', { profile: 'comercial' });
+  const admin = mcpDe(await tokenDe({ id: yo.id, name: 'admin' }));
+  const deVera = mcpDe(await tokenDe(vera));
+  const nombres = async (m) => (await m('tools/list', {})).tools.map((t) => t.name);
+  assert.ok((await nombres(admin)).includes('configuracion'));
+  assert.ok(!(await nombres(deVera)).includes('configuracion'));
+  assert.equal((await herramienta(deVera)('configuracion', { que: 'usuarios' })).isError, true);
+  for (const que of ['integraciones', 'gmail', 'calendario', 'facturacion', 'recorridos', 'usuarios']) {
+    const r = await herramienta(admin)('configuracion', { que });
+    assert.equal(r.isError, undefined, `${que}: ${r.content?.[0]?.text}`);
+  }
+  assert.equal((await herramienta(admin)('configuracion', { usuario_id: vera.id })).isError, undefined);
+});

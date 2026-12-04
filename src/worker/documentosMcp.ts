@@ -3,6 +3,7 @@ import { HttpError } from './env';
 import { esOperaciones } from './alcance';
 import { crearEnlace, documento, filtroEnlaces, mapaDeCalor } from './documentos';
 import { duracion } from './documentosDerivar';
+import { llamarApi, type Exec } from './mcpPuente';
 
 // Documentos desde Claude (fase 3, pedido de Rodrigo del 01/12/2026; docs/DOCUMENTOS.md). Mismos permisos que la pantalla:
 // Producción y Logística no lo tienen; cada uno ve las visitas de los enlaces suyos y de quienes ve («Qué ve», alcance.ts);
@@ -10,7 +11,7 @@ import { duracion } from './documentosDerivar';
 
 interface Tool {
   name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean;
-  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string) => Promise<unknown>;
+  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
 }
 
 const DOC = { description: 'El documento: su id o parte del nombre («catálogo 2027»).', anyOf: [{ type: 'integer' }, { type: 'string' }] };
@@ -151,5 +152,52 @@ export const DOCUMENTOS_TOOLS: Tool[] = [
       soloComercial(ctx);
       return visitas(env, ctx, base, "(s.derivada = 'sin_comercial' OR (s.derivada IN ('primera', 'volvio') AND s.comercial_id IS NULL)) AND s.inicio >= ?", [desde(a.dias ?? 14)], 100);
     },
+  },
+  // El resto de la pantalla (plan «todo el Hub desde Claude», 04/12/2026), por las mismas rutas (mcpPuente.ts). Subir un PDF
+  // y cambiar la tapa quedan en pantalla (son archivos).
+  {
+    name: 'documento_visitantes',
+    description: 'Los que vieron documentos y todavía no son contactos del Hub (visitantes): mail, visitas, tiempo, cuánto leyeron, qué documentos y '
+      + 'la empresa de su dominio. Con company_id, solo los de esa empresa.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { company_id: { type: 'integer' } } },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/documentos/visitantes', { query: { company_id: a.company_id } }),
+  },
+  {
+    name: 'convertir_visitante',
+    description: 'Convertir un visitante en contacto, a tu nombre y en la empresa de su dominio (si la ves), con sus visitas pasadas a la ficha: '
+      + 'email, firstname y lastname.',
+    inputSchema: { type: 'object', properties: { email: { type: 'string' }, firstname: { type: 'string' }, lastname: { type: 'string' } }, required: ['email'] },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', '/documentos/visitantes/convertir', { body: a }),
+  },
+  {
+    name: 'documento_editar',
+    description: 'Cambiarle a un documento el nombre o la categoría (catalogo, propuesta, otro), o quitarlo de la biblioteca (quitar: true; solo '
+      + 'quien lo subió o un administrador; sus enlaces dejan de andar y las visitas quedan).',
+    inputSchema: { type: 'object', properties: { documento: DOC, nombre: { type: 'string' }, categoria: { type: 'string' }, quitar: { type: 'boolean' } }, required: ['documento'] },
+    run: async (a, ctx, env, _b, exec) => {
+      const d = await resolverDocumento(env.DB, a.documento);
+      if (a.quitar) return llamarApi(env, ctx, exec, 'DELETE', `/documentos/${d.id}`);
+      return llamarApi(env, ctx, exec, 'PATCH', `/documentos/${d.id}`, { body: { nombre: a.nombre, categoria: a.categoria } });
+    },
+  },
+  {
+    name: 'documento_enlaces',
+    description: 'Los enlaces de un documento que ves: id, destinatario, si pide mail o deja descargar, vencimiento y si está desactivado.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { documento: DOC }, required: ['documento'] },
+    run: async (a, ctx, env, base, exec) => {
+      const d = await resolverDocumento(env.DB, a.documento);
+      const r = await llamarApi(env, ctx, exec, 'GET', `/documentos/${d.id}`) as { enlaces?: Array<Record<string, unknown>> };
+      // El token del enlace es lo que abre el documento: va como dirección para mandar, igual que al crearlo.
+      return { documento: d.nombre, id: d.id, enlaces: (r.enlaces ?? []).map(({ token, ...l }) => ({ ...l, url: token ? `${base}/d/${token}` : null })) };
+    },
+  },
+  {
+    name: 'desactivar_enlace_documento',
+    description: 'Desactivar un enlace de documento (deja de abrir; sus visitas quedan). Solo quien lo creó o un administrador. El id del enlace sale '
+      + 'de documento_enlaces.',
+    inputSchema: { type: 'object', properties: { enlace_id: { type: 'integer' } }, required: ['enlace_id'] },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'DELETE', `/documentos/enlaces/${Number(a.enlace_id)}`),
   },
 ];

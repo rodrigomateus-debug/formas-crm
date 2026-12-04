@@ -25,8 +25,11 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
 - **Documentos** (`documentosMcp.ts`): ver la biblioteca, crear enlaces y preguntar quién leyó qué, con los mismos
   permisos que la pantalla ([DOCUMENTOS.md](DOCUMENTOS.md#desde-claude-y-mapa-de-calor-fase-3-documentosmcpts)).
 - **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
-- **Producción de una empresa** (`produccionMcp.ts`): lo que está en producción en un proveedor o impresor. Como en la
-  pantalla, no está en Ventas ni Marketing, y Producción ve solo las empresas que son proveedores o están en un pedido.
+- **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros), `produccion_editar` (estado, asignados,
+  proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
+  `produccion_agregar_pieza` (kits desglosados) y `produccion_de_empresa` (lo que está en un proveedor o impresor). La
+  editan Producción y admin, solo en las unidades que ya se trabajan en el CRM; Logística la mira; Ventas y Marketing no
+  la tienen.
 
 ## Todo el Hub desde Claude (regla del 04/12/2026)
 

@@ -60,3 +60,30 @@ test('conector: las herramientas que pasan por la API tienen los permisos de la 
   // Las de Pepe no las ve Vera.
   assert.ok(!(await deVera('notificaciones')).structuredContent.items.some((n) => n.id === aviso.id));
 });
+
+// PR 4 del plan: Producción por el conector (produccion.ts), con los perfiles de la pantalla.
+test('conector: producción, con los perfiles de la pantalla', async () => {
+  const sole = await usuario('sole-prod', { profile: 'produccion' });
+  const lu = await usuario('lu-prod', { profile: 'logistica' });
+  const vera = await usuario('vera-prod', { profile: 'comercial' });
+  const deSole = herramienta(mcpDe(await tokenDe(sole)));
+  const deLu = herramienta(mcpDe(await tokenDe(lu)));
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  const igual = async (r, metodo, ruta, body, u) => {
+    const p = await call(metodo, ruta, body, { 'x-dev-user': u.email });
+    assert.ok(p.status >= 400, `${ruta}: ${p.status}`);
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, `Error: ${p.data.error}`);
+  };
+  const t = await deSole('produccion', { limite: 5 });
+  assert.equal(t.isError, undefined, t.content?.[0]?.text);
+  assert.equal(t.structuredContent.puede_editar, true);
+  assert.ok(t.structuredContent.pdvs.length <= 5);
+  // Logística la mira pero no la edita; Ventas no la tiene.
+  assert.equal((await deLu('produccion', {})).structuredContent.puede_editar, false);
+  await igual(await deLu('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, lu);
+  await igual(await deVera('produccion', {}), 'GET', '/produccion', undefined, vera);
+  await igual(await deVera('produccion_agregar_pieza', { kit: `k-${RUN}`, nombre: 'Taza' }), 'POST', `/produccion/k-${RUN}/piezas`, { nombre: 'Taza' }, vera);
+  // Producción: una tarea que no está da el mismo aviso que la pantalla.
+  await igual(await deSole('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, sole);
+});

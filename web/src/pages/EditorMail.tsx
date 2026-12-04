@@ -1,0 +1,903 @@
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { DndContext, DragOverlay, PointerSensor, pointerWithin, type CollisionDetection, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
+import { http, Icon, Cargando, useMeta, useToast, useDebounced } from '../lib';
+import { Modal } from '../components';
+import { Select } from '../Select';
+
+// Email marketing, parte 4.2 (docs/EMAIL-MARKETING.md): el editor de mails de arrastrar y soltar.
+//
+// Tres columnas: a la izquierda la paleta (bloques y secciones prearmadas), en el medio el mail como se va a ver, donde se
+// arrastra y se suelta, y a la derecha el panel del elemento elegido (Contenido y Estilo) con la revisión del servidor.
+// El lienzo es una aproximación para editar; la vista previa real (el HTML que sale) la arma el servidor y se abre con
+// «Vista previa». El encabezado con el logo y el pie legal los pone el Hub: se ven, pero no se mueven ni se borran.
+//
+// El arrastre es de dnd-kit (@dnd-kit/core, MIT). Nada cambia mientras se arrastra: el movimiento se aplica al soltar, así
+// deshacer lo vuelve atrás en un paso.
+
+// ---------- Tipos (los mismos que src/worker/plantillas.ts) ----------
+
+export type Tipo = 'titulo' | 'texto' | 'imagen' | 'boton' | 'productos' | 'catalogo' | 'firma' | 'separador' | 'espaciador' | 'redes' | 'destacado' | 'video' | 'tabla';
+type Alinear = 'left' | 'center' | 'right';
+type Ver = 'todos' | 'pc' | 'movil';
+interface Producto { src: string; alt?: string; nombre: string; detalle?: string; url: string }
+export interface Bloque {
+  tipo: Tipo; texto?: string; src?: string; alt?: string; url?: string; items?: Producto[]; documento_id?: number; titulo?: string; boton?: string;
+  alto?: number; links?: Array<{ red: string; url: string }>; codigo?: string; filas?: string[][]; encabezado?: boolean;
+  estilo?: { alinear?: Alinear; color?: string; tam?: number; fondo?: string }; movil?: { alinear?: Alinear; tam?: number }; ver?: Ver;
+}
+export interface Seccion { tipo: 'seccion'; columnas: Array<{ bloques: Bloque[] }>; anchos?: number[]; estilo?: { fondo?: string; espacio?: number }; movil?: { invertir?: boolean }; ver?: Ver }
+export interface Plantilla { id?: number; nombre: string; asunto: string; preheader: string; bloques: Array<Bloque | Seccion>; secciones?: Seccion[]; updated_at?: string; quien?: string | null }
+interface Doc { nombre: string; asunto: string; preheader: string; secciones: Seccion[] }
+interface Vista { asunto: string; preheader: string; html: string; texto: string; kb: number; errores: string[]; avisos: string[] }
+
+const MARCA = { navy: '#000085', verde: '#8cc63f', texto: '#1f2333', suave: '#5b6070', fondo: '#f2f3f7', linea: '#e3e5ec' };
+const PALETA = ['#000085', '#8cc63f', '#1f2333', '#5b6070', '#f2f3f7', '#eef6e4', '#e8e8ff', '#fff4d6', '#ffffff'];
+const REDES: Record<string, string> = { instagram: 'Instagram', linkedin: 'LinkedIn', facebook: 'Facebook', whatsapp: 'WhatsApp', youtube: 'YouTube', web: 'Sitio web' };
+const EJEMPLO: Record<string, string> = { nombre: 'Lucía', apellido: 'Pérez', empresa: 'Acme S.A.', comercial: 'Martina Gómez' };
+const VARIABLES: Array<[string, string]> = [['{{nombre|Hola}}', 'Nombre'], ['{{apellido|}}', 'Apellido'], ['{{empresa}}', 'Empresa'], ['{{comercial}}', 'Comercial']];
+
+export const BLOQUES: Array<[Tipo, string, string]> = [
+  ['titulo', 'Título', 'edit'], ['texto', 'Texto', 'note'], ['imagen', 'Imagen', 'image'], ['boton', 'Botón', 'external'],
+  ['destacado', 'Destacado', 'star'], ['productos', 'Productos', 'bag'], ['catalogo', 'Catálogo', 'boceto'], ['video', 'Video', 'eye'],
+  ['tabla', 'Tabla', 'table'], ['redes', 'Redes', 'at'], ['firma', 'Firma', 'contact'], ['separador', 'Separador', 'menu'], ['espaciador', 'Espacio', 'updown'],
+];
+export const NOMBRE = Object.fromEntries(BLOQUES.map(([k, l]) => [k, l])) as Record<Tipo, string>;
+const SOLO_UNA_COLUMNA: Tipo[] = ['productos', 'catalogo'];
+const TAM: Partial<Record<Tipo, [number, number, number]>> = { titulo: [18, 40, 24], texto: [12, 22, 16] };
+
+export const nuevo = (tipo: Tipo): Bloque => {
+  switch (tipo) {
+    case 'titulo': return { tipo, texto: 'Un título' };
+    case 'texto': return { tipo, texto: 'Contá acá la novedad.' };
+    case 'imagen': return { tipo, src: '', alt: '', url: '' };
+    case 'boton': return { tipo, texto: 'Ver más', url: 'https://formas.ar' };
+    case 'productos': return { tipo, items: [{ src: '', nombre: '', detalle: '', url: 'https://' }, { src: '', nombre: '', detalle: '', url: 'https://' }] };
+    case 'catalogo': return { tipo, documento_id: 0, titulo: '', texto: '', boton: 'Ver el catálogo' };
+    case 'espaciador': return { tipo, alto: 24 };
+    case 'redes': return { tipo, links: [{ red: 'instagram', url: 'https://www.instagram.com/' }, { red: 'linkedin', url: 'https://www.linkedin.com/company/' }, { red: 'web', url: 'https://formas.ar' }] };
+    case 'destacado': return { tipo, titulo: '10% en tu primer pedido', texto: 'Usá este código hasta el 31/12.', codigo: 'FORMAS10' };
+    case 'video': return { tipo, src: '', alt: '', url: 'https://' };
+    case 'tabla': return { tipo, encabezado: true, filas: [['Producto', 'Mínimo', 'Entrega'], ['Termo', '50', '15 días']] };
+    default: return { tipo };
+  }
+};
+const unaColumna = (b: Bloque[]): Seccion => ({ tipo: 'seccion', columnas: [{ bloques: b }] });
+const seccionDe = (anchos: number[], bloques?: Bloque[][]): Seccion => ({ tipo: 'seccion', columnas: anchos.map((_, i) => ({ bloques: bloques?.[i] ?? [] })), ...(anchos.length > 1 ? { anchos } : {}) });
+const PREARMADAS: Array<{ nombre: string; anchos: number[]; arma?: () => Seccion }> = [
+  { nombre: '1 columna', anchos: [100] },
+  { nombre: '2 columnas', anchos: [50, 50] },
+  { nombre: '3 columnas', anchos: [33, 34, 33] },
+  { nombre: '4 columnas', anchos: [25, 25, 25, 25] },
+  { nombre: 'Imagen + texto', anchos: [40, 60], arma: () => ({ ...seccionDe([40, 60], [[nuevo('imagen')], [{ tipo: 'titulo', texto: 'Novedad', estilo: { tam: 20 } }, nuevo('texto'), nuevo('boton')]]), movil: {} }) },
+  { nombre: 'Texto + imagen', anchos: [60, 40], arma: () => ({ ...seccionDe([60, 40], [[{ tipo: 'titulo', texto: 'Novedad', estilo: { tam: 20 } }, nuevo('texto'), nuevo('boton')], [nuevo('imagen')]]), movil: { invertir: true } }) },
+  { nombre: 'Tres beneficios', anchos: [33, 34, 33], arma: () => seccionDe([33, 34, 33], [0, 1, 2].map(() => [{ tipo: 'titulo', texto: 'Beneficio', estilo: { tam: 18, alinear: 'center' } }, { tipo: 'texto', texto: 'Una línea que lo explique.', estilo: { tam: 14, alinear: 'center' } }])) },
+  { nombre: 'Cupón', anchos: [100], arma: () => ({ ...unaColumna([nuevo('destacado')]), estilo: { espacio: 8 } }) },
+];
+const ANCHOS: Record<number, number[][]> = { 1: [[100]], 2: [[50, 50], [33, 67], [67, 33], [40, 60], [60, 40]], 3: [[33, 34, 33], [25, 50, 25], [50, 25, 25]], 4: [[25, 25, 25, 25]] };
+
+// Lo que se manda al servidor: una sección de una columna sin nada propio vuelve a ser un bloque suelto, como en la parte 4.
+function compactar(ss: Seccion[]): Array<Bloque | Seccion> {
+  return ss.flatMap((s): Array<Bloque | Seccion> => {
+    const simple = s.columnas.length === 1 && !s.estilo?.fondo && s.estilo?.espacio === undefined && (!s.ver || s.ver === 'todos') && !s.movil?.invertir;
+    return simple ? s.columnas[0].bloques : [s];
+  });
+}
+const aDoc = (p: Plantilla): Doc => ({ nombre: p.nombre, asunto: p.asunto, preheader: p.preheader,
+  secciones: p.secciones ?? p.bloques.map((f) => ((f as Seccion).tipo === 'seccion' ? (f as Seccion) : unaColumna([f as Bloque]))) });
+const clon = <T,>(x: T): T => JSON.parse(JSON.stringify(x));
+
+// ---------- Historial (deshacer y rehacer) ----------
+
+// Los cambios seguidos del mismo campo (tipear) se juntan en un solo paso.
+function useHistorial<T>(inicial: T) {
+  const [h, setH] = useState({ pasado: [] as T[], actual: inicial, futuro: [] as T[] });
+  const ultimo = useRef({ clave: '', t: 0 });
+  const set = useCallback((fn: (v: T) => T, clave = '') => {
+    setH((x) => {
+      const ahora = Date.now();
+      const juntar = clave && clave === ultimo.current.clave && ahora - ultimo.current.t < 1000;
+      ultimo.current = { clave, t: ahora };
+      const nuevoActual = fn(x.actual);
+      return { pasado: juntar ? x.pasado : [...x.pasado.slice(-80), x.actual], actual: nuevoActual, futuro: [] };
+    });
+  }, []);
+  const deshacer = useCallback(() => setH((x) => (x.pasado.length ? { pasado: x.pasado.slice(0, -1), actual: x.pasado[x.pasado.length - 1], futuro: [x.actual, ...x.futuro] } : x)), []);
+  const rehacer = useCallback(() => setH((x) => (x.futuro.length ? { pasado: [...x.pasado, x.actual], actual: x.futuro[0], futuro: x.futuro.slice(1) } : x)), []);
+  return { v: h.actual, set, deshacer, rehacer, puedeDeshacer: h.pasado.length > 0, puedeRehacer: h.futuro.length > 0 };
+}
+
+// ---------- Selección ----------
+
+type Sel = null | { s: number } | { s: number; c: number; k: number };
+const esBloqueSel = (x: Sel): x is { s: number; c: number; k: number } => !!x && 'k' in x;
+
+// El número de bloque que usa el servidor en sus mensajes («Bloque 3: …»): de arriba abajo e izquierda a derecha.
+function ubicarBloque(ss: Seccion[], n: number): Sel {
+  let i = 0;
+  for (let s = 0; s < ss.length; s++) for (let c = 0; c < ss[s].columnas.length; c++) for (let k = 0; k < ss[s].columnas[c].bloques.length; k++) if (++i === n) return { s, c, k };
+  return null;
+}
+
+// ---------- El editor ----------
+
+export function EditorMail({ inicial }: { inicial: Plantilla }) {
+  const { meta } = useMeta();
+  const toast = useToast();
+  const nav = useNavigate();
+  const puede = meta.me.role !== 'viewer';
+  const [id, setId] = useState(inicial.id);
+  const doc = useHistorial<Doc>(aDoc(inicial));
+  const d = doc.v;
+  const [sel, setSel] = useState<Sel>(null);
+  const [modo, setModo] = useState<'pc' | 'movil'>('pc');
+  const [arrastrando, setArrastrando] = useState<string | null>(null);
+  const [previa, setPrevia] = useState(false);
+  const [guardado, setGuardado] = useState<{ json: string; at: Date | null }>({ json: JSON.stringify(aDoc(inicial)), at: null });
+  const [guardando, setGuardando] = useState(false);
+  const json = JSON.stringify(d);
+  const cambio = json !== guardado.json;
+
+  // La revisión del servidor (los mismos controles que al guardar).
+  const pedido = useDebounced(JSON.stringify({ asunto: d.asunto, preheader: d.preheader, bloques: compactar(d.secciones) }), 600);
+  const [vista, setVista] = useState<Vista | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    http<Vista>('POST', '/marketing/plantillas/vista-previa', JSON.parse(pedido)).then((v) => vivo && setVista(v), () => undefined);
+    return () => { vivo = false; };
+  }, [pedido]);
+
+  const cambiar = (fn: (x: Doc) => void, clave = '') => doc.set((x) => { const y = clon(x); fn(y); return y; }, clave);
+  const setBloque = (s: number, c: number, k: number, fn: (b: Bloque) => void, clave = '') => cambiar((x) => fn(x.secciones[s].columnas[c].bloques[k]), clave);
+
+  const guardar = useCallback(async (auto = false) => {
+    if (!puede) return;
+    const actual = JSON.parse(json) as Doc;
+    if (!actual.nombre.trim()) { if (!auto) toast('Ponele un nombre a la plantilla.', true); return; }
+    setGuardando(true);
+    try {
+      const body = { nombre: actual.nombre, asunto: actual.asunto, preheader: actual.preheader, bloques: compactar(actual.secciones) };
+      const r = await http<Plantilla>(id ? 'PUT' : 'POST', id ? `/marketing/plantillas/${id}` : '/marketing/plantillas', body);
+      setGuardado({ json, at: new Date() });
+      if (!id) { setId(r.id); nav(`/marketing/plantillas/${r.id}`, { replace: true }); }
+      if (!auto) toast('Plantilla guardada');
+    } catch (e) { if (!auto) toast((e as Error).message, true); }
+    setGuardando(false);
+  }, [json, id, puede, nav, toast]);
+
+  // Guardado automático: una plantilla ya creada se guarda sola a los 3 segundos de dejar de editar, si no tiene errores.
+  const quieto = useDebounced(json, 3000);
+  useEffect(() => {
+    if (id && puede && cambio && quieto === json && vista && !vista.errores.length && pedido === JSON.stringify({ asunto: d.asunto, preheader: d.preheader, bloques: compactar(d.secciones) })) guardar(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quieto, vista]);
+
+  // Atajos: deshacer, rehacer y borrar lo elegido (fuera de los campos de texto, donde manda el navegador).
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); doc.deshacer(); }
+      else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); doc.rehacer(); }
+      else if ((e.key === 'Delete' || e.key === 'Backspace') && sel && puede) { e.preventDefault(); quitar(sel); }
+      else if (e.key === 'Escape') setSel(null);
+    };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  });
+  useEffect(() => {
+    if (!cambio) return;
+    const f = (e: BeforeUnloadEvent) => { e.preventDefault(); };
+    window.addEventListener('beforeunload', f);
+    return () => window.removeEventListener('beforeunload', f);
+  }, [cambio]);
+
+  function quitar(x: Sel) {
+    if (!x) return;
+    cambiar((y) => {
+      if (esBloqueSel(x)) {
+        const col = y.secciones[x.s].columnas[x.c];
+        col.bloques.splice(x.k, 1);
+        if (y.secciones[x.s].columnas.length === 1 && !col.bloques.length) y.secciones.splice(x.s, 1);
+      } else y.secciones.splice(x.s, 1);
+    });
+    setSel(null);
+  }
+  function duplicar(x: Sel) {
+    if (!x) return;
+    cambiar((y) => {
+      if (esBloqueSel(x)) { const bs = y.secciones[x.s].columnas[x.c].bloques; bs.splice(x.k + 1, 0, clon(bs[x.k])); }
+      else y.secciones.splice(x.s + 1, 0, clon(y.secciones[x.s]));
+    });
+  }
+  function moverSeccion(s: number, dir: number) {
+    if (s + dir < 0 || s + dir >= d.secciones.length) return;
+    cambiar((y) => { const [x] = y.secciones.splice(s, 1); y.secciones.splice(s + dir, 0, x); });
+    setSel({ s: s + dir });
+  }
+  // Tocar un bloque de la paleta lo agrega: en la columna elegida, o al final del mail.
+  function agregar(tipo: Tipo) {
+    if (!puede) return;
+    if (sel && esBloqueSel(sel)) {
+      if (SOLO_UNA_COLUMNA.includes(tipo) && d.secciones[sel.s].columnas.length > 1) { toast(`${NOMBRE[tipo]} va en una sección de una sola columna.`, true); return; }
+      cambiar((y) => { y.secciones[sel.s].columnas[sel.c].bloques.splice(sel.k + 1, 0, nuevo(tipo)); });
+      setSel({ ...sel, k: sel.k + 1 });
+    } else {
+      cambiar((y) => { y.secciones.push(unaColumna([nuevo(tipo)])); });
+      setSel({ s: d.secciones.length, c: 0, k: 0 });
+    }
+  }
+  function agregarSeccion(i: number) {
+    if (!puede) return;
+    const p = PREARMADAS[i];
+    cambiar((y) => { y.secciones.push(p.arma ? p.arma() : seccionDe(p.anchos)); });
+    setSel({ s: d.secciones.length });
+  }
+
+  // ---------- Arrastrar y soltar ----------
+
+  const sensores = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const alEmpezar = (e: DragStartEvent) => {
+    const a = e.active.data.current as Origen;
+    setArrastrando(a.origen === 'paleta' ? NOMBRE[a.tipo] : a.origen === 'prearmada' ? PREARMADAS[a.i].nombre : a.origen === 'seccion' ? 'Sección' : NOMBRE[d.secciones[a.s].columnas[a.c].bloques[a.k].tipo]);
+  };
+  const alSoltar = (e: DragEndEvent) => {
+    setArrastrando(null);
+    if (!e.over || !puede) return;
+    const a = e.active.data.current as Origen;
+    const z = e.over.data.current as Destino;
+    const tipoQueVa = a.origen === 'paleta' ? a.tipo : a.origen === 'bloque' ? d.secciones[a.s].columnas[a.c].bloques[a.k].tipo : null;
+    if (z.zona === 'col' && tipoQueVa && SOLO_UNA_COLUMNA.includes(tipoQueVa) && d.secciones[z.s].columnas.length > 1) {
+      toast(`${NOMBRE[tipoQueVa]} va en una sección de una sola columna.`, true); return;
+    }
+    if (z.zona === 'col' && (a.origen === 'seccion' || a.origen === 'prearmada')) return;
+    let nuevaSel: Sel = null;
+    cambiar((y) => {
+      // Se marca lo que se mueve con null, se inserta en el destino y después se limpian los null: así los índices del
+      // destino siguen valiendo aunque el origen esté antes en la misma columna o sección.
+      const ss = y.secciones as Array<Seccion | null>;
+      let bloque: Bloque | null = null;
+      let seccion: Seccion | null = null;
+      const fuente = a.origen === 'bloque' ? ss[a.s] : null;
+      if (a.origen === 'paleta') bloque = nuevo(a.tipo);
+      else if (a.origen === 'prearmada') { const p = PREARMADAS[a.i]; seccion = p.arma ? p.arma() : seccionDe(p.anchos); }
+      else if (a.origen === 'bloque') {
+        const bs = ss[a.s]!.columnas[a.c].bloques as Array<Bloque | null>;
+        bloque = bs[a.k]; bs[a.k] = null;
+      } else { seccion = ss[a.s]; ss[a.s] = null; }
+      if (z.zona === 'entre') ss.splice(z.i, 0, seccion ?? unaColumna([bloque!]));
+      else (ss[z.s]!.columnas[z.c].bloques as Array<Bloque | null>).splice(z.k, 0, bloque);
+      // Limpiar: sacar los null y las secciones de una columna que quedaron vacías por el movimiento.
+      const marca = seccion ?? bloque;
+      const limpias: Seccion[] = [];
+      for (const s of ss) {
+        if (!s) continue;
+        s.columnas.forEach((c) => { c.bloques = c.bloques.filter(Boolean); });
+        if (s === fuente && s.columnas.length === 1 && !s.columnas[0].bloques.length) continue;
+        limpias.push(s);
+      }
+      y.secciones = limpias;
+      // Elegir lo que se soltó.
+      limpias.forEach((s, si) => {
+        if (s === marca) nuevaSel = { s: si };
+        s.columnas.forEach((c, ci) => c.bloques.forEach((b, bi) => { if (b === marca) nuevaSel = { s: si, c: ci, k: bi }; }));
+      });
+    });
+    setSel(nuevaSel);
+  };
+
+  const bloqueSel = esBloqueSel(sel) ? d.secciones[sel.s]?.columnas[sel.c]?.bloques[sel.k] : undefined;
+  const seccionSel = sel && !esBloqueSel(sel) ? d.secciones[sel.s] : undefined;
+  const estado = guardando ? 'Guardando…' : !id ? 'Sin guardar' : cambio ? (vista?.errores.length ? 'Con errores: no se guarda solo' : 'Cambios sin guardar') : guardado.at ? `Guardado ${guardado.at.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}` : 'Guardado';
+
+  const irA = (msg: string) => {
+    const b = /^Bloque (\d+)/.exec(msg);
+    const s = /^Sección (\d+)/.exec(msg);
+    if (b) { const x = ubicarBloque(d.secciones, Number(b[1])); if (x) setSel(x); }
+    else if (s) setSel({ s: Number(s[1]) - 1 });
+  };
+
+  return (
+    <div className="content mkc">
+      <div className="page-head">
+        <div><Link to="/marketing?t=plantillas" className="small muted">← Plantillas</Link>
+          <h1>{id ? d.nombre || 'Plantilla' : 'Nueva plantilla'}</h1></div>
+        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+          <span className="small muted">{estado}</span>
+          <button className="btn" onClick={() => setPrevia(true)}><Icon name="eye" size={14} />Vista previa</button>
+          {id && puede && <button className="btn ghost danger" onClick={async () => {
+            if (!confirm(`¿Borrar la plantilla «${d.nombre}»?`)) return;
+            try { await http('DELETE', `/marketing/plantillas/${id}`); toast('Plantilla borrada'); nav('/marketing?t=plantillas'); } catch (e) { toast((e as Error).message, true); }
+          }}><Icon name="trash" size={14} />Borrar</button>}
+          {puede && <button className="btn primary" disabled={guardando || (!cambio && !!id)} onClick={() => guardar()}>Guardar</button>}
+        </div>
+      </div>
+      <DndContext sensors={sensores} collisionDetection={colision} onDragStart={alEmpezar} onDragEnd={alSoltar} onDragCancel={() => setArrastrando(null)}>
+        <div className={`mkc-grilla${arrastrando ? ' arrastrando' : ''}`}>
+          {puede && <Paleta onBloque={agregar} onSeccion={agregarSeccion} />}
+          <div className="mkc-centro">
+            <div className="mkc-barra row" style={{ gap: 6 }}>
+              <button type="button" className={`chip${modo === 'pc' ? ' on' : ''}`} onClick={() => setModo('pc')}>Computadora</button>
+              <button type="button" className={`chip${modo === 'movil' ? ' on' : ''}`} onClick={() => setModo('movil')}>Celular</button>
+              <span className="grow" />
+              <button className="btn sm ghost icon" disabled={!doc.puedeDeshacer} onClick={doc.deshacer} title="Deshacer (Ctrl+Z)" aria-label="Deshacer"><Icon name="undo" size={15} /></button>
+              <button className="btn sm ghost icon" disabled={!doc.puedeRehacer} onClick={doc.rehacer} title="Rehacer (Ctrl+Shift+Z)" aria-label="Rehacer"><span style={{ display: 'inline-flex', transform: 'scaleX(-1)' }}><Icon name="undo" size={15} /></span></button>
+            </div>
+            <Lienzo d={d} sel={sel} setSel={setSel} modo={modo} puede={puede} arrastrando={!!arrastrando}
+              acciones={{ quitar, duplicar, moverSeccion }} />
+          </div>
+          <div className="mkc-panel stack" style={{ gap: 12 }}>
+            {bloqueSel && esBloqueSel(sel)
+              ? <PanelBloque key={`${sel.s}-${sel.c}-${sel.k}`} b={bloqueSel} modo={modo} puede={puede} onCerrar={() => setSel(null)}
+                  onChange={(fn, clave) => setBloque(sel.s, sel.c, sel.k, fn, clave)} />
+              : seccionSel && sel
+                ? <PanelSeccion key={sel.s} s={seccionSel} puede={puede} onCerrar={() => setSel(null)} onChange={(fn, clave) => cambiar((y) => fn(y.secciones[sel.s]), clave)} />
+                : <PanelMail d={d} puede={puede} onChange={(x, clave) => cambiar((y) => Object.assign(y, x), clave)} />}
+            <Revision vista={vista} onIr={irA} />
+          </div>
+        </div>
+        <DragOverlay dropAnimation={null}>{arrastrando ? <div className="mkc-fantasma">{arrastrando}</div> : null}</DragOverlay>
+      </DndContext>
+      {previa && <Modal title="Vista previa: así sale el mail" wide onClose={() => setPrevia(false)}><VistaPrevia bloques={compactar(d.secciones)} asunto={d.asunto} preheader={d.preheader} /></Modal>}
+    </div>
+  );
+}
+
+// Manda la punta del mouse (o del dedo): se suelta donde está el puntero, no donde cae la ficha que se arrastra.
+// Si el puntero no está justo sobre una franja, vale la más cercana arriba o abajo (hasta 60 px) en esa misma vertical.
+const colision: CollisionDetection = (args) => {
+  const p = pointerWithin(args);
+  if (p.length || !args.pointerCoordinates) return p;
+  const { x, y } = args.pointerCoordinates;
+  let mejor: { id: string | number; d: number } | null = null;
+  for (const c of args.droppableContainers) {
+    const r = args.droppableRects.get(c.id);
+    if (!r || x < r.left || x > r.left + r.width) continue;
+    const d = Math.min(Math.abs(y - r.top), Math.abs(y - (r.top + r.height)));
+    if (d <= 60 && (!mejor || d < mejor.d)) mejor = { id: c.id, d };
+  }
+  return mejor ? [{ id: mejor.id, data: { droppableContainer: args.droppableContainers.find((c) => c.id === mejor!.id), value: mejor.d } }] : [];
+};
+
+type Origen = { origen: 'paleta'; tipo: Tipo } | { origen: 'prearmada'; i: number } | { origen: 'bloque'; s: number; c: number; k: number } | { origen: 'seccion'; s: number };
+type Destino = { zona: 'entre'; i: number } | { zona: 'col'; s: number; c: number; k: number };
+
+// ---------- Paleta ----------
+
+function Arrastrable({ id, data, children, className, onClick, title }: { id: string; data: Origen; children: ReactNode; className?: string; onClick?: () => void; title?: string }) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id, data });
+  return <button type="button" ref={setNodeRef} {...listeners} {...attributes} className={className} onClick={onClick} title={title} style={{ opacity: isDragging ? 0.4 : 1 }}>{children}</button>;
+}
+
+function Paleta({ onBloque, onSeccion }: { onBloque: (t: Tipo) => void; onSeccion: (i: number) => void }) {
+  const [tab, setTab] = useState<'bloques' | 'secciones'>('bloques');
+  return (
+    <div className="mkc-paleta">
+      <div className="tabs" style={{ marginBottom: 8 }}>
+        <button className={`tab${tab === 'bloques' ? ' on' : ''}`} onClick={() => setTab('bloques')}>Bloques</button>
+        <button className={`tab${tab === 'secciones' ? ' on' : ''}`} onClick={() => setTab('secciones')}>Secciones</button>
+      </div>
+      {tab === 'bloques'
+        ? <div className="mkc-fichas">{BLOQUES.map(([t, l, ic]) => (
+            <Arrastrable key={t} id={`pal-${t}`} data={{ origen: 'paleta', tipo: t }} className="mkc-ficha" onClick={() => onBloque(t)} title="Arrastralo al mail, o tocalo para agregarlo">
+              <Icon name={ic} size={18} /><span>{l}</span>
+            </Arrastrable>))}</div>
+        : <div className="mkc-fichas una">{PREARMADAS.map((p, i) => (
+            <Arrastrable key={p.nombre} id={`pre-${i}`} data={{ origen: 'prearmada', i }} className="mkc-ficha ancha" onClick={() => onSeccion(i)} title="Arrastrala al mail, o tocala para agregarla al final">
+              <span className="mkc-mini">{p.anchos.map((a, j) => <i key={j} style={{ flex: a }} />)}</span><span>{p.nombre}</span>
+            </Arrastrable>))}</div>}
+      <p className="small muted" style={{ margin: '10px 2px 0' }}>Arrastrá al mail o tocá para agregar. Ctrl+Z deshace.</p>
+    </div>
+  );
+}
+
+// ---------- Lienzo ----------
+
+function Soltar({ id, data, vacia, children }: { id: string; data: Destino; vacia?: boolean; children?: ReactNode }) {
+  const { setNodeRef, isOver } = useDroppable({ id, data });
+  return <div ref={setNodeRef} className={`mkc-soltar${vacia ? ' vacia' : ''}${isOver ? ' sobre' : ''}`}>{children}</div>;
+}
+
+interface Acciones { quitar: (x: Sel) => void; duplicar: (x: Sel) => void; moverSeccion: (s: number, d: number) => void }
+
+function Lienzo({ d, sel, setSel, modo, puede, arrastrando, acciones }: { d: Doc; sel: Sel; setSel: (x: Sel) => void; modo: 'pc' | 'movil'; puede: boolean; arrastrando: boolean; acciones: Acciones }) {
+  return (
+    <div className="mkc-fondo" onClick={() => setSel(null)}>
+      <div className={`mkc-mail${modo === 'movil' ? ' movil' : ''}`}>
+        <div className="mkc-cabecera"><img src="/d/formas-logo-white.png" alt="Formas" /></div>
+        <div className="mkc-franja" />
+        <div style={{ height: 20 }} />
+        {puede && <Soltar id="entre-0" data={{ zona: 'entre', i: 0 }} />}
+        {d.secciones.map((s, i) => (
+          <div key={i}>
+            <SeccionVista s={s} i={i} sel={sel} setSel={setSel} modo={modo} puede={puede} arrastrando={arrastrando} acciones={acciones} total={d.secciones.length} />
+            {puede && <Soltar id={`entre-${i + 1}`} data={{ zona: 'entre', i: i + 1 }} />}
+          </div>
+        ))}
+        {!d.secciones.length && <div className="mkc-vacio">Arrastrá acá un bloque o una sección de la izquierda.</div>}
+        <div className="mkc-pie">
+          <b>Pie legal</b> · lo pone el Hub en todos los mails: quién escribe, por qué le llega, «Darme de baja» y las normas. No se edita acá.
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function SeccionVista({ s, i, sel, setSel, modo, puede, arrastrando, acciones, total }: { s: Seccion; i: number; sel: Sel; setSel: (x: Sel) => void; modo: 'pc' | 'movil'; puede: boolean; arrastrando: boolean; acciones: Acciones; total: number }) {
+  const elegida = !!sel && !esBloqueSel(sel) && sel.s === i;
+  const drag = useDraggable({ id: `sec-${i}`, data: { origen: 'seccion', s: i } satisfies Origen, disabled: !puede });
+  const anchos = s.anchos && s.anchos.length === s.columnas.length ? s.anchos : s.columnas.map(() => 100 / s.columnas.length);
+  const multi = s.columnas.length > 1;
+  const cols = s.columnas.map((c, ci) => ({ c, ci }));
+  const orden = modo === 'movil' && s.movil?.invertir ? [...cols].reverse() : cols;
+  const oculta = (modo === 'pc' && s.ver === 'movil') || (modo === 'movil' && s.ver === 'pc');
+  return (
+    <div ref={drag.setNodeRef} className={`mkc-seccion${elegida ? ' elegida' : ''}${oculta ? ' oculta' : ''}`} style={{ background: s.estilo?.fondo || undefined, paddingTop: s.estilo?.espacio ?? (s.estilo?.fondo ? 24 : 0), paddingBottom: s.estilo?.espacio ?? (s.estilo?.fondo ? 6 : 0), opacity: drag.isDragging ? 0.35 : undefined }}
+      onClick={(e) => { e.stopPropagation(); setSel({ s: i }); }}>
+      {(multi || s.estilo?.fondo || elegida) && <span className="mkc-etiqueta">Sección{multi ? ` · ${s.columnas.length} columnas` : ''}{oculta ? ` · solo ${s.ver === 'pc' ? 'computadora' : 'celular'}` : ''}</span>}
+      {puede && <div className="mkc-herr seccion">
+        <button type="button" className="mkc-asa" {...drag.listeners} {...drag.attributes} title="Arrastrar la sección" aria-label="Arrastrar la sección" onClick={(e) => e.stopPropagation()}>⠿</button>
+        <button type="button" disabled={i === 0} onClick={(e) => { e.stopPropagation(); acciones.moverSeccion(i, -1); }} aria-label="Subir">↑</button>
+        <button type="button" disabled={i === total - 1} onClick={(e) => { e.stopPropagation(); acciones.moverSeccion(i, 1); }} aria-label="Bajar">↓</button>
+        <button type="button" onClick={(e) => { e.stopPropagation(); acciones.duplicar({ s: i }); }} title="Duplicar" aria-label="Duplicar">⧉</button>
+        <button type="button" onClick={(e) => { e.stopPropagation(); acciones.quitar({ s: i }); }} title="Quitar" aria-label="Quitar"><Icon name="x" size={12} /></button>
+      </div>}
+      <div className={`mkc-columnas${modo === 'movil' ? ' apiladas' : ''}`} style={{ padding: multi ? '0 24px' : '0 32px' }}>
+        {orden.map(({ c, ci }) => (
+          <div key={ci} className={`mkc-columna${multi ? ' borde' : ''}`} style={{ flex: modo === 'movil' ? undefined : `${anchos[ci]} 1 0`, padding: multi ? '0 8px' : 0 }}>
+            {c.bloques.map((b, k) => (
+              <div key={k}>
+                {puede && <Soltar id={`col-${i}-${ci}-${k}`} data={{ zona: 'col', s: i, c: ci, k }} />}
+                <BloqueVista b={b} pos={{ s: i, c: ci, k }} sel={sel} setSel={setSel} modo={modo} puede={puede} acciones={acciones} ancho={multi ? 552 * (anchos[ci] / 100) - 16 : 536} />
+              </div>
+            ))}
+            {puede && <Soltar id={`col-${i}-${ci}-${c.bloques.length}`} data={{ zona: 'col', s: i, c: ci, k: c.bloques.length }} vacia={!c.bloques.length}>
+              {!c.bloques.length ? (arrastrando ? 'Soltá acá' : 'Columna vacía: arrastrá un bloque') : null}
+            </Soltar>}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+// Texto con **negrita**, *cursiva*, [links](https://…), listas y variables con su valor de ejemplo, para el lienzo.
+const escHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+function conVariables(s: string) {
+  return s.replace(/\{\{\s*([a-z_]+)\s*(?:\|([^}]*))?\}\}/gi, (_m, k: string, def?: string) => `<span class="mkc-var" title="{{${k}}}">${escHtml(EJEMPLO[k.toLowerCase()] ?? def ?? k)}</span>`);
+}
+function enLinea(s: string) {
+  return conVariables(escHtml(s).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/(^|[^*])\*([^*\n]+?)\*(?!\*)/g, '$1<em>$2</em>')
+    .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a>$1</a>'));
+}
+export function textoAHtml(t: string) {
+  return (t ?? '').trim().split(/\n\s*\n/).map((par) => (par.split('\n').every((l) => /^\s*[-•]\s+/.test(l))
+    ? `<ul>${par.split('\n').map((l) => `<li>${enLinea(l.replace(/^\s*[-•]\s+/, ''))}</li>`).join('')}</ul>`
+    : `<p>${enLinea(par).replace(/\n/g, '<br>')}</p>`)).join('');
+}
+
+function BloqueVista({ b, pos, sel, setSel, modo, puede, acciones, ancho }: { b: Bloque; pos: { s: number; c: number; k: number }; sel: Sel; setSel: (x: Sel) => void; modo: 'pc' | 'movil'; puede: boolean; acciones: Acciones; ancho: number }) {
+  const elegido = esBloqueSel(sel) && sel.s === pos.s && sel.c === pos.c && sel.k === pos.k;
+  const drag = useDraggable({ id: `blk-${pos.s}-${pos.c}-${pos.k}`, data: { origen: 'bloque', ...pos } satisfies Origen, disabled: !puede });
+  const e = b.estilo ?? {};
+  const m = modo === 'movil' ? b.movil ?? {} : {};
+  const al = m.alinear ?? e.alinear;
+  const tam = m.tam ?? e.tam;
+  const oculto = (modo === 'pc' && b.ver === 'movil') || (modo === 'movil' && b.ver === 'pc');
+  return (
+    <div ref={drag.setNodeRef} {...drag.listeners} {...drag.attributes} role="button" tabIndex={0}
+      className={`mkc-bloque${elegido ? ' elegido' : ''}${oculto ? ' oculto' : ''}`} style={{ textAlign: al, opacity: drag.isDragging ? 0.35 : undefined }}
+      onClick={(ev) => { ev.stopPropagation(); setSel(pos); }}>
+      {oculto && <span className="mkc-etiqueta">Solo {b.ver === 'pc' ? 'computadora' : 'celular'}</span>}
+      {elegido && puede && <div className="mkc-herr">
+        <button type="button" onClick={(ev) => { ev.stopPropagation(); acciones.duplicar(pos); }} title="Duplicar" aria-label="Duplicar">⧉</button>
+        <button type="button" onClick={(ev) => { ev.stopPropagation(); acciones.quitar(pos); }} title="Quitar" aria-label="Quitar"><Icon name="x" size={12} /></button>
+      </div>}
+      <Contenido b={b} al={al} tam={tam} ancho={ancho} />
+    </div>
+  );
+}
+
+function Hueco({ texto, alto = 120 }: { texto: string; alto?: number }) {
+  return <div className="mkc-hueco" style={{ height: alto }}><Icon name="image" size={20} />{texto}</div>;
+}
+
+function Contenido({ b, al, tam, ancho }: { b: Bloque; al?: Alinear; tam?: number; ancho: number }) {
+  const e = b.estilo ?? {};
+  switch (b.tipo) {
+    case 'titulo': return <h1 className="mkc-h1" style={{ fontSize: tam ?? 24, color: e.color || MARCA.navy }} dangerouslySetInnerHTML={{ __html: conVariables(escHtml(b.texto || 'Título')) }} />;
+    case 'texto': return <div className="mkc-texto" style={{ fontSize: tam ?? 16, color: e.color || MARCA.texto }} dangerouslySetInnerHTML={{ __html: textoAHtml(b.texto || 'Texto') }} />;
+    case 'imagen': return b.src ? <img src={b.src} alt={b.alt} className="mkc-img" style={{ maxWidth: ancho, marginLeft: al === 'center' || al === 'right' ? 'auto' : undefined, marginRight: al === 'center' ? 'auto' : undefined }} /> : <Hueco texto="Imagen: elegila en el panel" />;
+    case 'boton': return <div style={{ textAlign: al ?? 'left' }}><span className="mkc-boton" style={{ background: e.fondo || MARCA.navy }} dangerouslySetInnerHTML={{ __html: conVariables(escHtml(b.texto || 'Botón')) }} /></div>;
+    case 'productos': return <div className="mkc-productos">{(b.items ?? []).map((it, i) => (
+      <div key={i}>{it.src ? <img src={it.src} alt={it.alt || it.nombre} /> : <Hueco texto="Foto" alto={100} />}<b>{it.nombre || 'Producto'}</b>{it.detalle && <span>{it.detalle}</span>}</div>))}</div>;
+    case 'catalogo': return <div className="mkc-caja row" style={{ gap: 14 }}><Hueco texto="Tapa" alto={110} /><div><b className="mkc-cajat">{b.titulo || 'Catálogo'}</b>{b.texto && <div className="mkc-texto" dangerouslySetInnerHTML={{ __html: textoAHtml(b.texto) }} />}<span className="mkc-boton">{b.boton || 'Ver el catálogo'}</span></div></div>;
+    case 'firma': return <p className="mkc-firma"><b>Martina Gómez</b><br />Formas Publicitarias<br /><u>martina@formas.ar</u><br />WhatsApp +54 9 11 5555-0000<br /><span className="small muted">(el comercial de cada contacto)</span></p>;
+    case 'separador': return <hr className="mkc-hr" />;
+    case 'espaciador': return <div className="mkc-espacio" style={{ height: b.alto ?? 24 }} />;
+    case 'redes': return <div style={{ textAlign: al ?? 'center' }}>{(b.links ?? []).map((l, i) => <span key={i} className="mkc-red">{REDES[l.red] ?? 'Red'}</span>)}</div>;
+    case 'destacado': return <div className="mkc-caja" style={{ background: e.fondo || MARCA.fondo, textAlign: al ?? 'center' }}>
+      <b className="mkc-cajat" style={{ color: e.color || MARCA.navy }} dangerouslySetInnerHTML={{ __html: conVariables(escHtml(b.titulo || 'Destacado')) }} />
+      {b.texto && <div className="mkc-texto" style={{ fontSize: 15 }} dangerouslySetInnerHTML={{ __html: textoAHtml(b.texto) }} />}
+      {b.codigo && <span className="mkc-codigo">{b.codigo}</span>}</div>;
+    case 'video': return <div>{b.src ? <img src={b.src} alt={b.alt} className="mkc-img" /> : <Hueco texto="Miniatura del video" />}<p className="mkc-texto" style={{ textAlign: al ?? 'left', fontWeight: 600, color: MARCA.navy, margin: '8px 0 0' }}>▶ Ver el video</p></div>;
+    case 'tabla': return <table className="mkc-tabla"><tbody>{(b.filas ?? []).map((f, i) => <tr key={i}>{f.map((c, j) => <td key={j} style={{ fontWeight: b.encabezado && i === 0 ? 700 : undefined, textAlign: al }} dangerouslySetInnerHTML={{ __html: enLinea(c) }} />)}</tr>)}</tbody></table>;
+  }
+  return null;
+}
+
+// ---------- Paneles ----------
+
+function Cabecera({ titulo, onCerrar }: { titulo: string; onCerrar?: () => void }) {
+  return <div className="row" style={{ alignItems: 'center' }}><h3 className="grow" style={{ margin: 0 }}>{titulo}</h3>
+    {onCerrar && <button className="btn sm ghost icon" onClick={onCerrar} aria-label="Cerrar"><Icon name="x" size={14} /></button>}</div>;
+}
+
+function MenuVariables({ onElegir }: { onElegir: (v: string) => void }) {
+  return <Select className="input sm" value="" onChange={(e) => { if (e.target.value) onElegir(e.target.value); }} aria-label="Insertar variable" style={{ width: 'auto' }}>
+    <option value="">+ Variable</option>{VARIABLES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+  </Select>;
+}
+
+// Un campo de una línea con el menú de variables al lado.
+function CampoLinea({ value, onChange, placeholder, disabled }: { value: string; onChange: (v: string) => void; placeholder?: string; disabled?: boolean }) {
+  const ref = useRef<HTMLInputElement>(null);
+  const insertar = (v: string) => {
+    const el = ref.current; const a = el?.selectionStart ?? value.length; const z = el?.selectionEnd ?? value.length;
+    onChange(value.slice(0, a) + v + value.slice(z));
+    requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(a + v.length, a + v.length); });
+  };
+  return <div className="row" style={{ gap: 6 }}><input ref={ref} className="input grow" disabled={disabled} value={value} placeholder={placeholder} onChange={(e) => onChange(e.target.value)} />{!disabled && <MenuVariables onElegir={insertar} />}</div>;
+}
+
+// Texto con barra: negrita, cursiva, link, lista y variables. Se guarda como **negrita**, *cursiva*, [texto](https://…) y «- ».
+function TextoConBarra({ value, onChange, disabled, filas = 6 }: { value: string; onChange: (v: string) => void; disabled?: boolean; filas?: number }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  const envolver = (antes: string, despues = antes, vacio = 'texto') => {
+    const el = ref.current; if (!el) return;
+    const a = el.selectionStart; const z = el.selectionEnd;
+    const medio = value.slice(a, z) || vacio;
+    onChange(value.slice(0, a) + antes + medio + despues + value.slice(z));
+    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(a + antes.length, a + antes.length + medio.length); });
+  };
+  const lista = () => {
+    const el = ref.current; if (!el) return;
+    const a = value.lastIndexOf('\n', el.selectionStart - 1) + 1;
+    const zz = value.indexOf('\n', el.selectionEnd); const z = zz < 0 ? value.length : zz;
+    const lineas = value.slice(a, z).split('\n').map((l) => (/^\s*-\s+/.test(l) ? l.replace(/^\s*-\s+/, '') : `- ${l}`));
+    onChange(value.slice(0, a) + lineas.join('\n') + value.slice(z));
+  };
+  const link = () => {
+    const url = prompt('Link (https://…)', 'https://');
+    if (url) envolver('[', `](${url.trim()})`, 'texto del link');
+  };
+  return (
+    <div className="mkc-rico">
+      {!disabled && <div className="row" style={{ gap: 2 }}>
+        <button type="button" className="btn sm ghost" onClick={() => envolver('**')} title="Negrita"><b>N</b></button>
+        <button type="button" className="btn sm ghost" onClick={() => envolver('*')} title="Cursiva"><i>C</i></button>
+        <button type="button" className="btn sm ghost" onClick={link} title="Link">Link</button>
+        <button type="button" className="btn sm ghost" onClick={lista} title="Lista">• Lista</button>
+        <span className="grow" />
+        <MenuVariables onElegir={(v) => {
+          const el = ref.current; const a = el?.selectionStart ?? value.length; const z = el?.selectionEnd ?? value.length;
+          onChange(value.slice(0, a) + v + value.slice(z));
+          requestAnimationFrame(() => { el?.focus(); el?.setSelectionRange(a + v.length, a + v.length); });
+        }} />
+      </div>}
+      <textarea ref={ref} className="input" rows={filas} disabled={disabled} value={value} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  );
+}
+
+function PanelMail({ d, puede, onChange }: { d: Doc; puede: boolean; onChange: (x: Partial<Doc>, clave: string) => void }) {
+  return (
+    <div className="panel panel-body stack" style={{ gap: 10 }}>
+      <Cabecera titulo="El mail" />
+      <label className="field">Nombre de la plantilla<input className="input" disabled={!puede} value={d.nombre} onChange={(e) => onChange({ nombre: e.target.value }, 'nombre')} placeholder="Ej.: Newsletter de diciembre" /></label>
+      <div className="field">Asunto<CampoLinea disabled={!puede} value={d.asunto} onChange={(v) => onChange({ asunto: v }, 'asunto')} placeholder="Ej.: {{nombre|Hola}}, llegó el catálogo de fin de año" /></div>
+      <div className="field">Preheader (lo que se ve al lado del asunto)<CampoLinea disabled={!puede} value={d.preheader} onChange={(v) => onChange({ preheader: v }, 'preheader')} /></div>
+      <p className="small muted" style={{ margin: 0 }}>Tocá un bloque o una sección del mail para cambiarlo. Las variables llevan después de la barra lo que sale si el contacto no tiene el dato.</p>
+    </div>
+  );
+}
+
+function Colores({ value, onChange, disabled, vacio = 'De la marca' }: { value?: string; onChange: (v: string | undefined) => void; disabled?: boolean; vacio?: string }) {
+  return (
+    <div className="row wrap" style={{ gap: 4, alignItems: 'center' }}>
+      <button type="button" disabled={disabled} className={`mkc-color nada${!value ? ' on' : ''}`} onClick={() => onChange(undefined)} title={vacio}>×</button>
+      {PALETA.map((c) => <button key={c} type="button" disabled={disabled} className={`mkc-color${value?.toLowerCase() === c ? ' on' : ''}`} style={{ background: c }} onClick={() => onChange(c)} title={c} aria-label={c} />)}
+      <input type="color" disabled={disabled} value={value || '#000085'} onChange={(e) => onChange(e.target.value)} title="Otro color" style={{ width: 30, height: 26, padding: 0, border: 0, background: 'none' }} />
+    </div>
+  );
+}
+
+function Alineacion({ value, onChange, disabled }: { value?: Alinear; onChange: (v: Alinear) => void; disabled?: boolean }) {
+  return <div className="row" style={{ gap: 4 }}>{([['left', 'Izquierda'], ['center', 'Centro'], ['right', 'Derecha']] as Array<[Alinear, string]>).map(([k, l]) =>
+    <button key={k} type="button" disabled={disabled} className={`chip${value === k ? ' on' : ''}`} onClick={() => onChange(k)}>{l}</button>)}</div>;
+}
+
+function MostrarEn({ value, onChange, disabled }: { value?: Ver; onChange: (v: Ver) => void; disabled?: boolean }) {
+  return <div className="row" style={{ gap: 4 }}>{([['todos', 'Siempre'], ['pc', 'Solo computadora'], ['movil', 'Solo celular']] as Array<[Ver, string]>).map(([k, l]) =>
+    <button key={k} type="button" disabled={disabled} className={`chip${(value ?? 'todos') === k ? ' on' : ''}`} onClick={() => onChange(k)}>{l}</button>)}</div>;
+}
+
+function PanelSeccion({ s, puede, onChange, onCerrar }: { s: Seccion; puede: boolean; onChange: (fn: (s: Seccion) => void, clave?: string) => void; onCerrar: () => void }) {
+  const n = s.columnas.length;
+  const anchos = s.anchos ?? ANCHOS[n][0];
+  const columnas = (m: number) => onChange((x) => {
+    if (m < x.columnas.length) {
+      // Lo de las columnas que se sacan pasa a la última que queda: no se pierde nada.
+      const sobran = x.columnas.splice(m);
+      x.columnas[m - 1].bloques.push(...sobran.flatMap((c) => c.bloques));
+    } else while (x.columnas.length < m) x.columnas.push({ bloques: [] });
+    if (m > 1) x.anchos = ANCHOS[m][0]; else delete x.anchos;
+  });
+  return (
+    <div className="panel panel-body stack" style={{ gap: 12 }}>
+      <Cabecera titulo="Sección" onCerrar={onCerrar} />
+      <div className="field">Columnas
+        <div className="row" style={{ gap: 4 }}>{[1, 2, 3, 4].map((m) => <button key={m} type="button" disabled={!puede} className={`chip${n === m ? ' on' : ''}`} onClick={() => columnas(m)}>{m}</button>)}</div>
+      </div>
+      {n > 1 && <div className="field">Anchos
+        <div className="row wrap" style={{ gap: 4 }}>{ANCHOS[n].map((a) => (
+          <button key={a.join('-')} type="button" disabled={!puede} className={`chip${a.join() === anchos.join() ? ' on' : ''}`} onClick={() => onChange((x) => { x.anchos = a; })}>
+            <span className="mkc-mini chico">{a.map((w, j) => <i key={j} style={{ flex: w }} />)}</span>{a.join(' / ')}
+          </button>))}</div>
+      </div>}
+      <div className="field">Fondo<Colores disabled={!puede} value={s.estilo?.fondo} vacio="Sin fondo" onChange={(v) => onChange((x) => { x.estilo = { ...x.estilo, fondo: v }; if (!v) delete x.estilo.fondo; })} /></div>
+      <label className="field">Espacio arriba y abajo: {s.estilo?.espacio ?? 'automático'}{s.estilo?.espacio !== undefined ? ' px' : ''}
+        <input type="range" min={0} max={64} step={4} disabled={!puede} value={s.estilo?.espacio ?? (s.estilo?.fondo ? 24 : 0)} onChange={(e) => onChange((x) => { x.estilo = { ...x.estilo, espacio: Number(e.target.value) }; }, 'espacio')} />
+      </label>
+      <div className="field">En el celular
+        {n > 1 && <label className="row small" style={{ gap: 6, alignItems: 'center' }}><input type="checkbox" disabled={!puede} checked={!!s.movil?.invertir} onChange={(e) => onChange((x) => { x.movil = { ...x.movil, invertir: e.target.checked }; })} />
+          Invertir el orden al apilar (la columna de la derecha queda arriba)</label>}
+        <MostrarEn disabled={!puede} value={s.ver} onChange={(v) => onChange((x) => { if (v === 'todos') delete x.ver; else x.ver = v; })} />
+      </div>
+    </div>
+  );
+}
+
+function PanelBloque({ b, modo, puede, onChange, onCerrar }: { b: Bloque; modo: 'pc' | 'movil'; puede: boolean; onChange: (fn: (b: Bloque) => void, clave?: string) => void; onCerrar: () => void }) {
+  const [tab, setTab] = useState<'contenido' | 'estilo'>('contenido');
+  return (
+    <div className="panel panel-body stack" style={{ gap: 10 }}>
+      <Cabecera titulo={NOMBRE[b.tipo]} onCerrar={onCerrar} />
+      <div className="tabs" style={{ marginBottom: 0 }}>
+        <button className={`tab${tab === 'contenido' ? ' on' : ''}`} onClick={() => setTab('contenido')}>Contenido</button>
+        <button className={`tab${tab === 'estilo' ? ' on' : ''}`} onClick={() => setTab('estilo')}>Estilo</button>
+      </div>
+      {tab === 'contenido' ? <CamposBloque b={b} puede={puede} onChange={onChange} /> : <EstiloBloque b={b} modo={modo} puede={puede} onChange={onChange} />}
+    </div>
+  );
+}
+
+function EstiloBloque({ b, modo, puede, onChange }: { b: Bloque; modo: 'pc' | 'movil'; puede: boolean; onChange: (fn: (b: Bloque) => void, clave?: string) => void }) {
+  const e = b.estilo ?? {};
+  const t = TAM[b.tipo];
+  const conColor = ['titulo', 'texto', 'destacado'].includes(b.tipo);
+  const conFondo = ['boton', 'destacado'].includes(b.tipo);
+  const conAlinear = !['separador', 'espaciador', 'productos', 'catalogo'].includes(b.tipo);
+  const propioMovil = !!b.movil && (b.movil.tam !== undefined || !!b.movil.alinear);
+  const est = (fn: (x: NonNullable<Bloque['estilo']>) => void, clave?: string) => onChange((x) => { x.estilo = { ...x.estilo }; fn(x.estilo); }, clave);
+  return (
+    <div className="stack" style={{ gap: 12 }}>
+      {conAlinear && <div className="field">Alineación<Alineacion disabled={!puede} value={e.alinear} onChange={(v) => est((x) => { x.alinear = v; })} /></div>}
+      {t && <label className="field">Tamaño de letra: {e.tam ?? t[2]} px
+        <input type="range" min={t[0]} max={t[1]} disabled={!puede} value={e.tam ?? t[2]} onChange={(ev) => est((x) => { x.tam = Number(ev.target.value); }, 'tam')} /></label>}
+      {conColor && <div className="field">Color del texto<Colores disabled={!puede} value={e.color} onChange={(v) => est((x) => { if (v) x.color = v; else delete x.color; })} /></div>}
+      {conFondo && <div className="field">{b.tipo === 'boton' ? 'Color del botón' : 'Fondo'}<Colores disabled={!puede} value={e.fondo} onChange={(v) => est((x) => { if (v) x.fondo = v; else delete x.fondo; })} /></div>}
+      {b.tipo === 'espaciador' && <label className="field">Alto: {b.alto ?? 24} px<input type="range" min={8} max={96} step={4} disabled={!puede} value={b.alto ?? 24} onChange={(ev) => onChange((x) => { x.alto = Number(ev.target.value); }, 'alto')} /></label>}
+      <div className="field">Mostrar<MostrarEn disabled={!puede} value={b.ver} onChange={(v) => onChange((x) => { if (v === 'todos') delete x.ver; else x.ver = v; })} /></div>
+      {(t || conAlinear) && <div className="field mkc-celu">
+        <label className="row small" style={{ gap: 6, alignItems: 'center' }}>
+          <input type="checkbox" disabled={!puede} checked={!propioMovil} onChange={(ev) => onChange((x) => { if (ev.target.checked) delete x.movil; else x.movil = { tam: t ? Math.max(t[0], Math.round((x.estilo?.tam ?? t[2]) * 0.85)) : undefined, alinear: x.estilo?.alinear ?? 'left' }; })} />
+          En el celular, igual que en la computadora</label>
+        {propioMovil && <>
+          {modo !== 'movil' && <span className="small muted">Pasá a «Celular» arriba del mail para verlo.</span>}
+          {t && <label className="field">Tamaño en el celular: {b.movil?.tam ?? e.tam ?? t[2]} px
+            <input type="range" min={t[0]} max={t[1]} disabled={!puede} value={b.movil?.tam ?? e.tam ?? t[2]} onChange={(ev) => onChange((x) => { x.movil = { ...x.movil, tam: Number(ev.target.value) }; }, 'mtam')} /></label>}
+          {conAlinear && <div className="field">Alineación en el celular<Alineacion disabled={!puede} value={b.movil?.alinear} onChange={(v) => onChange((x) => { x.movil = { ...x.movil, alinear: v }; })} /></div>}
+        </>}
+      </div>}
+    </div>
+  );
+}
+
+function CamposBloque({ b, puede, onChange }: { b: Bloque; puede: boolean; onChange: (fn: (b: Bloque) => void, clave?: string) => void }) {
+  const cat = useCatalogos(b.tipo === 'catalogo');
+  const f = (k: 'texto' | 'alt' | 'url' | 'titulo' | 'boton' | 'codigo') => ({ disabled: !puede, value: String(b[k] ?? ''), onChange: (e: { target: { value: string } }) => onChange((x) => { x[k] = e.target.value; }, k) });
+  const set = (k: 'texto' | 'titulo' | 'boton') => (v: string) => onChange((x) => { x[k] = v; }, k);
+  switch (b.tipo) {
+    case 'titulo': return <CampoLinea disabled={!puede} value={b.texto ?? ''} onChange={set('texto')} placeholder="El título" />;
+    case 'texto': return <TextoConBarra disabled={!puede} value={b.texto ?? ''} onChange={set('texto')} />;
+    case 'imagen': return <>
+      <CampoImagen src={b.src ?? ''} puede={puede} onChange={(src) => onChange((x) => { x.src = src; })} />
+      <input className="input" placeholder="Texto alternativo (qué muestra la imagen)" {...f('alt')} />
+      <input className="input" placeholder="Link al tocarla (opcional, https://…)" {...f('url')} />
+    </>;
+    case 'video': return <>
+      <span className="small muted">Los mails no reproducen video: va una imagen con «▶ Ver el video» que lleva al link.</span>
+      <input className="input" placeholder="Link del video (https://youtube.com/…)" {...f('url')} />
+      <CampoImagen src={b.src ?? ''} puede={puede} onChange={(src) => onChange((x) => { x.src = src; })} />
+      <input className="input" placeholder="Texto alternativo de la miniatura" {...f('alt')} />
+    </>;
+    case 'boton': return <>
+      <CampoLinea disabled={!puede} value={b.texto ?? ''} onChange={set('texto')} placeholder="Texto del botón" />
+      <input className="input" placeholder="https://…" {...f('url')} />
+    </>;
+    case 'destacado': return <>
+      <CampoLinea disabled={!puede} value={b.titulo ?? ''} onChange={set('titulo')} placeholder="Título" />
+      <TextoConBarra disabled={!puede} value={b.texto ?? ''} onChange={set('texto')} filas={3} />
+      <input className="input" placeholder="Código de descuento (opcional)" {...f('codigo')} />
+    </>;
+    case 'redes': {
+      const ls = b.links ?? [];
+      return <>
+        {ls.map((l, i) => (
+          <div key={i} className="row" style={{ gap: 6 }}>
+            <Select className="input" disabled={!puede} value={l.red} onChange={(e) => onChange((x) => { x.links![i].red = e.target.value; })} style={{ width: 130, flex: 'none' }}>
+              {Object.entries(REDES).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            </Select>
+            <input className="input grow" disabled={!puede} value={l.url} placeholder="https://…" onChange={(e) => onChange((x) => { x.links![i].url = e.target.value; }, `red${i}`)} />
+            {puede && <button className="btn sm ghost icon" onClick={() => onChange((x) => { x.links!.splice(i, 1); })} aria-label="Quitar"><Icon name="x" size={14} /></button>}
+          </div>))}
+        {puede && ls.length < 6 && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => onChange((x) => { x.links = [...(x.links ?? []), { red: 'web', url: 'https://' }]; })}>+ Red</button>}
+      </>;
+    }
+    case 'tabla': {
+      const fs = b.filas ?? [];
+      const n = fs[0]?.length ?? 2;
+      return <>
+        <div className="mkc-editabla">{fs.map((fila, i) => (
+          <div key={i} className="row" style={{ gap: 4 }}>
+            {fila.map((c, j) => <input key={j} className="input" disabled={!puede} value={c} style={{ fontWeight: b.encabezado && i === 0 ? 700 : undefined }} onChange={(e) => onChange((x) => { x.filas![i][j] = e.target.value; }, `t${i}-${j}`)} />)}
+            {puede && <button className="btn sm ghost icon" onClick={() => onChange((x) => { x.filas!.splice(i, 1); })} aria-label="Quitar fila"><Icon name="x" size={12} /></button>}
+          </div>))}</div>
+        {puede && <div className="row wrap" style={{ gap: 6 }}>
+          <button className="btn sm" disabled={fs.length >= 20} onClick={() => onChange((x) => { x.filas = [...(x.filas ?? []), Array(n).fill('')]; })}>+ Fila</button>
+          <button className="btn sm" disabled={n >= 4} onClick={() => onChange((x) => { x.filas = (x.filas ?? []).map((r) => [...r, '']); })}>+ Columna</button>
+          <button className="btn sm" disabled={n <= 1} onClick={() => onChange((x) => { x.filas = (x.filas ?? []).map((r) => r.slice(0, -1)); })}>− Columna</button>
+          <label className="row small" style={{ gap: 6, alignItems: 'center' }}><input type="checkbox" checked={!!b.encabezado} onChange={(e) => onChange((x) => { x.encabezado = e.target.checked; })} />Primera fila en negrita</label>
+        </div>}
+      </>;
+    }
+    case 'productos': {
+      const items = b.items ?? [];
+      const setItem = (i: number, k: keyof Producto, v: string) => onChange((x) => { (x.items![i] as unknown as Record<string, string>)[k] = v; }, `p${i}${k}`);
+      return <>
+        {items.map((it, i) => (
+          <div key={i} className="stack" style={{ gap: 6, paddingBottom: 8, borderBottom: '1px solid var(--ui-line)' }}>
+            <div className="row" style={{ gap: 8 }}><b className="small grow">Producto {i + 1}</b>
+              {puede && <button className="btn sm ghost icon" onClick={() => onChange((x) => { x.items!.splice(i, 1); })} aria-label="Quitar producto"><Icon name="x" size={14} /></button>}</div>
+            <CampoImagen src={it.src} puede={puede} onChange={(src) => setItem(i, 'src', src)} />
+            <input className="input" disabled={!puede} placeholder="Nombre" value={it.nombre} onChange={(e) => setItem(i, 'nombre', e.target.value)} />
+            <input className="input" disabled={!puede} placeholder="Detalle o precio (opcional)" value={it.detalle ?? ''} onChange={(e) => setItem(i, 'detalle', e.target.value)} />
+            <input className="input" disabled={!puede} placeholder="Link (https://formas.shop/…)" value={it.url} onChange={(e) => setItem(i, 'url', e.target.value)} />
+          </div>
+        ))}
+        {puede && items.length < 6 && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => onChange((x) => { x.items = [...(x.items ?? []), { src: '', nombre: '', detalle: '', url: 'https://' }]; })}>+ Producto</button>}
+      </>;
+    }
+    case 'catalogo': return <>
+      <Select className="input" disabled={!puede} value={String(b.documento_id || '')} onChange={(e) => {
+        const doc = cat?.find((x) => String(x.id) === e.target.value);
+        onChange((x) => { x.documento_id = Number(e.target.value); x.titulo = x.titulo || doc?.nombre || ''; });
+      }}>
+        <option value="">Elegir un catálogo de Documentos…</option>
+        {(cat ?? []).map((x) => <option key={x.id} value={x.id}>{x.nombre}</option>)}
+      </Select>
+      <CampoLinea disabled={!puede} value={b.titulo ?? ''} onChange={set('titulo')} placeholder="Título" />
+      <TextoConBarra disabled={!puede} value={b.texto ?? ''} onChange={set('texto')} filas={2} />
+      <input className="input" placeholder="Texto del botón" {...f('boton')} />
+      <span className="small muted">Al mandarlo, cada contacto recibe su propio enlace de Documentos, así se ve quién lo leyó.</span>
+    </>;
+    case 'firma': return <span className="small muted">El nombre, el mail y el WhatsApp del comercial de cada contacto. Sin comercial, firma «El equipo de Formas».</span>;
+    case 'espaciador': return <span className="small muted">Un espacio en blanco. El alto se cambia en Estilo.</span>;
+    default: return <span className="small muted">Una línea para separar.</span>;
+  }
+}
+
+let catalogosCache: Promise<Array<{ id: number; nombre: string }>> | null = null;
+function useCatalogos(activo: boolean) {
+  const [c, setC] = useState<Array<{ id: number; nombre: string }> | null>(null);
+  useEffect(() => {
+    if (!activo) return;
+    catalogosCache ??= http<{ catalogos: Array<{ id: number; nombre: string }> }>('GET', '/marketing/catalogos').then((r) => r.catalogos);
+    catalogosCache.then(setC, () => setC([]));
+  }, [activo]);
+  return c;
+}
+
+export function CampoImagen({ src, puede, onChange }: { src: string; puede: boolean; onChange: (src: string) => void }) {
+  const toast = useToast();
+  const input = useRef<HTMLInputElement>(null);
+  const [subiendo, setSubiendo] = useState(false);
+  return (
+    <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+      {src && /^https:\/\//.test(src) && <img src={src} alt="" style={{ width: 40, height: 40, objectFit: 'cover', borderRadius: 6, flex: 'none' }} />}
+      <input className="input grow" disabled={!puede} placeholder="Link de la imagen (https://…) o subila" value={src} onChange={(e) => onChange(e.target.value)} />
+      {puede && <>
+        <input ref={input} type="file" accept="image/jpeg,image/png,image/gif,image/webp" hidden onChange={async (e) => {
+          const file = e.target.files?.[0]; e.target.value = '';
+          if (!file) return;
+          setSubiendo(true);
+          try { const fd = new FormData(); fd.append('imagen', file); onChange((await http<{ url: string }>('POST', '/marketing/imagenes', fd)).url); } catch (err) { toast((err as Error).message, true); }
+          setSubiendo(false);
+        }} />
+        <button className="btn sm" disabled={subiendo} onClick={() => input.current?.click()}><Icon name="upload" size={14} />{subiendo ? 'Subiendo…' : 'Subir'}</button>
+      </>}
+    </div>
+  );
+}
+
+// ---------- Revisión ----------
+
+function Revision({ vista, onIr }: { vista: Vista | null; onIr: (msg: string) => void }) {
+  if (!vista) return <div className="panel panel-body"><Cargando chico /></div>;
+  const ok = !vista.errores.length && !vista.avisos.length;
+  return (
+    <div className="panel panel-body stack small" style={{ gap: 6 }}>
+      <div className="row" style={{ alignItems: 'center', gap: 8 }}>
+        <b className="grow">Revisión</b>
+        {vista.errores.length > 0 && <span className="mkc-cuenta error">{vista.errores.length} {vista.errores.length === 1 ? 'error' : 'errores'}</span>}
+        {vista.avisos.length > 0 && <span className="mkc-cuenta aviso">{vista.avisos.length} {vista.avisos.length === 1 ? 'aviso' : 'avisos'}</span>}
+        <span className="muted">{vista.kb.toLocaleString('es-AR')} KB</span>
+      </div>
+      {ok && <span className="mkc-ok">✓ Todo en orden para guardar.</span>}
+      {vista.errores.map((e) => <button key={e} type="button" className="mkc-item error" onClick={() => onIr(e)}>{e}</button>)}
+      {vista.avisos.map((e) => <button key={e} type="button" className="mkc-item aviso" onClick={() => onIr(e)}>{e}</button>)}
+      {vista.errores.length > 0 && <span className="muted">Los errores no dejan guardar. Tocá uno para ir al bloque.</span>}
+    </div>
+  );
+}
+
+// ---------- Vista previa real (la del servidor) ----------
+
+function VistaPrevia({ bloques, asunto, preheader }: { bloques: Array<Bloque | Seccion>; asunto: string; preheader: string }) {
+  const [celu, setCelu] = useState(false);
+  const [oscuro, setOscuro] = useState(false);
+  const [ver, setVer] = useState('ejemplo');
+  const [plano, setPlano] = useState(false);
+  const pedido = useMemo(() => JSON.stringify({ asunto, preheader, bloques, oscuro, ver }), [asunto, preheader, bloques, oscuro, ver]);
+  const [v, setV] = useState<{ data?: Vista; error?: string }>({});
+  const frame = useRef<HTMLIFrameElement>(null);
+  useEffect(() => {
+    let vivo = true;
+    http<Vista>('POST', '/marketing/plantillas/vista-previa', JSON.parse(pedido)).then((data) => vivo && setV({ data }), (e) => vivo && setV({ error: (e as Error).message }));
+    return () => { vivo = false; };
+  }, [pedido]);
+  const alto = () => { const d = frame.current?.contentDocument; if (d && frame.current) frame.current.style.height = `${d.documentElement.scrollHeight + 4}px`; };
+  const d = v.data;
+  const chip = (on: boolean, t: string, fn: () => void) => <button type="button" className={`chip${on ? ' on' : ''}`} onClick={fn}>{t}</button>;
+  return (
+    <div className="stack" style={{ gap: 8 }}>
+      <div className="row wrap" style={{ gap: 6 }}>
+        {chip(!celu, 'Computadora', () => setCelu(false))}{chip(celu, 'Celular', () => setCelu(true))}
+        <span style={{ width: 8 }} />
+        {chip(!oscuro, 'Claro', () => setOscuro(false))}{chip(oscuro, 'Oscuro', () => setOscuro(true))}
+        <span style={{ width: 8 }} />
+        {chip(!plano, 'Diseño', () => setPlano(false))}{chip(plano, 'Texto plano', () => setPlano(true))}
+        <span className="grow" />
+        <Select className="input sm" value={ver} onChange={(e) => setVer(e.target.value)} aria-label="Datos de la vista previa">
+          <option value="ejemplo">Con datos de ejemplo</option>
+          <option value="vacio">Sin datos (valores por defecto)</option>
+        </Select>
+      </div>
+      {v.error && <div className="panel panel-body muted">{v.error}</div>}
+      {d && <>
+        <div className="panel panel-body small" style={{ padding: '8px 12px' }}>
+          <div><span className="muted">Asunto:</span> <b>{d.asunto || '—'}</b></div>
+          {d.preheader && <div className="muted">{d.preheader}</div>}
+        </div>
+        {plano
+          ? <pre className="panel panel-body small" style={{ whiteSpace: 'pre-wrap', margin: 0, fontFamily: 'inherit' }}>{d.texto}</pre>
+          : <div className="mk-marco" style={{ width: celu ? 390 : '100%', maxWidth: '100%' }}>
+              <iframe ref={frame} title="Vista previa del mail" srcDoc={d.html} onLoad={alto} sandbox="allow-same-origin" style={{ colorScheme: oscuro ? 'dark' : 'light', width: '100%', border: 0, minHeight: 400, display: 'block', borderRadius: 8 }} />
+            </div>}
+      </>}
+      {!d && !v.error && <Cargando />}
+    </div>
+  );
+}

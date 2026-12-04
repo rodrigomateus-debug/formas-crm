@@ -137,6 +137,38 @@ sobre dnd-kit, reusando este armado de HTML). Esta parte no cambia la pantalla: 
 - Los bloques se numeran de arriba abajo y, en cada sección, de izquierda a derecha («Bloque 3: …»).
 - Prueba: `test/plantillas-secciones.test.mjs`.
 
+### Parte 4.2: el editor de arrastrar y soltar (`web/src/pages/EditorMail.tsx`)
+
+CRM → Marketing → Plantillas → una plantilla. Reemplaza al editor de bloques en fila de la parte 4.
+
+- **Tres columnas**: a la izquierda la **paleta** (pestañas Bloques y Secciones), en el medio el **mail como se va a ver**
+  (con el encabezado de Formas y el pie legal, que se ven pero no se tocan) y a la derecha el **panel** del elemento
+  elegido, con **Contenido** y **Estilo**, y debajo la **Revisión**.
+- **Arrastrar y soltar** con dnd-kit (`@dnd-kit/core`, MIT): bloques y secciones desde la paleta o dentro del mail, entre
+  secciones o adentro de una columna. Manda la posición del puntero; si no está justo sobre una franja, vale la más
+  cercana (hasta 60 px) en esa vertical. Tocar una ficha de la paleta la agrega (después del bloque elegido, o al final).
+  Los productos y el catálogo no se pueden soltar en una sección con columnas.
+- **Secciones prearmadas**: 1 a 4 columnas, imagen + texto, texto + imagen (invertida en el celular), tres beneficios y
+  cupón. El panel de la sección cambia columnas (lo de una columna que se saca pasa a la anterior, no se pierde nada),
+  anchos, fondo, espacio, orden en el celular y en qué dispositivo se ve.
+- **Bloques nuevos**: espacio, redes (Instagram, LinkedIn, Facebook, WhatsApp, YouTube, sitio web, como botones de texto),
+  destacado (título, texto y código de descuento), video (miniatura con «▶ Ver el video»: los mails no reproducen video) y
+  tabla (hasta 20 filas y 4 columnas). El texto suma *cursiva* y listas («- » al principio de cada línea), con una barra
+  de negrita, cursiva, link, lista y variables. Las variables se insertan desde un menú y en el lienzo se ven con el valor
+  de ejemplo resaltado.
+- **Celular**: el botón «Celular» angosta el mail y apila las columnas como en el teléfono. En Estilo, «En el celular,
+  igual que en la computadora» se puede destildar para darle tamaño y alineación propios sin duplicar el bloque.
+- **Deshacer y rehacer** (Ctrl+Z, Ctrl+Shift+Z; tipear seguido cuenta como un paso), Supr borra lo elegido, Esc suelta.
+- **Guardado automático**: una plantilla ya creada se guarda sola a los 3 segundos de dejar de editar, si la revisión no
+  tiene errores. Arriba dice «Guardado hh:mm», «Cambios sin guardar» o «Con errores: no se guarda solo». Avisa si se cierra
+  la pestaña con cambios sin guardar.
+- **Revisión**: los mismos controles del servidor, con contador de errores y avisos y el peso. Tocar un mensaje elige el
+  bloque o la sección de la que habla. «Vista previa» abre el HTML real del servidor (computadora o celular, claro u
+  oscuro, diseño o texto plano).
+- Al guardar, una sección de una columna sin nada propio vuelve a ser un bloque suelto, así lo guardado sigue siendo
+  compatible con la parte 4.
+- Prueba: `test/plantillas-secciones.test.mjs` (bloques nuevos, cursiva, listas y sus errores).
+
 API: `GET`/`POST /api/marketing/plantillas`, `GET`/`PUT`/`DELETE /api/marketing/plantillas/:id`,
 `POST /api/marketing/plantillas/vista-previa`, `GET`/`PUT /api/marketing/pie`, `POST /api/marketing/imagenes`,
 `GET /api/marketing/catalogos`.

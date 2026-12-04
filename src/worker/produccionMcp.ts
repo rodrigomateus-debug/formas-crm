@@ -16,11 +16,16 @@ export const PRODUCCION_TOOLS: Tool[] = [
     name: 'produccion',
     description: 'El tablero de Producción: los PDV abiertos con sus artículos (estado, quién los tiene, cantidad, proveedor, impresor y fechas), las personas, '
       + 'las opciones de proveedor e impresor y los estados posibles. Filtros: `buscar` (texto en el PDV, el cliente o el artículo), `pedido` (id del pedido), '
-      + '`unidades` (FORMAS SHOP, CORPORATE…), `cerrados` (también los entregados del último mes), `limite` de PDV (default 30). No está en Ventas ni Marketing.',
+      + '`unidades` (FORMAS SHOP, CORPORATE…), `cerrados` (también los entregados del último mes), `limite` de PDV (default 30). '
+      + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
+      + 'y dentro de cada estado juntos los del mismo proveedor (pedido al proveedor, ingreso proveedor) o impresor (en control de depósito, en el impresor, '
+      + 'impresión aprobada); cada producto dice su PDV, cliente y «2 de 3» (cuántos productos tiene el PDV). `limite` cuenta productos (default 200). '
+      + 'No está en Ventas ni Marketing.',
     readOnly: true,
     inputSchema: {
       type: 'object',
-      properties: { buscar: { type: 'string' }, pedido: { type: 'integer' }, unidades: { type: 'array', items: { type: 'string' } }, cerrados: { type: 'boolean' }, limite: { type: 'integer' } },
+      properties: { buscar: { type: 'string' }, pedido: { type: 'integer' }, unidades: { type: 'array', items: { type: 'string' } }, cerrados: { type: 'boolean' }, limite: { type: 'integer' },
+        agrupar: { type: 'string', enum: ['pdv', 'estado_producto'], description: 'pdv (default): los PDV con sus artículos. estado_producto: los productos por estado y proveedor o impresor.' } },
     },
     run: async (a, ctx, env, _base, exec) => {
       const v = await llamarApi(env, ctx, exec, 'GET', '/produccion', { query: { unidades: Array.isArray(a.unidades) ? a.unidades.join(',') : undefined, cerrados: a.cerrados ? 1 : undefined } });
@@ -28,6 +33,10 @@ export const PRODUCCION_TOOLS: Tool[] = [
       let pdvs: Array<Record<string, unknown>> = v.pdvs ?? [];
       if (a.pedido != null) pdvs = pdvs.filter((p) => Number(p.record_id) === Number(a.pedido));
       if (texto) pdvs = pdvs.filter((p) => JSON.stringify(p).toLowerCase().includes(texto));
+      if (a.agrupar === 'estado_producto') {
+        const limite = Math.min(Math.max(Number(a.limite) || 200, 1), 1000);
+        return { estados: v.estados, ...porEstadoDeProducto(pdvs as unknown as PdvMcp[], v.opciones ?? [], v.estados ?? [], limite) };
+      }
       const limite = Math.min(Math.max(Number(a.limite) || 30, 1), 200);
       return { ...v, total: pdvs.length, pdvs: pdvs.slice(0, limite) };
     },
@@ -64,3 +73,40 @@ export const PRODUCCION_TOOLS: Tool[] = [
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/records/company/${Number(a.company_id)}/produccion`),
   },
 ];
+
+// «Agrupar por: Estado del producto» (pedido de Rodrigo del 04/12/2026), como el tablero (Produccion.tsx, agruparPorEstado):
+// si se cambian estas listas, cambiarlas también ahí.
+const sinTilde = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const POR_PROVEEDOR = ['pedido al proveedor', 'ingreso proveedor/ stock'];
+const POR_IMPRESOR = ['en control de deposito', 'en el impresor', 'impresion aprobada'];
+export const juntarPor = (estado: string): 'proveedor' | 'impresor' | null => {
+  const e = sinTilde(estado);
+  return POR_PROVEEDOR.includes(e) ? 'proveedor' : POR_IMPRESOR.includes(e) ? 'impresor' : null;
+};
+interface ArtMcp { task_id: string; nombre: string; estado: string; cantidad: number | null; proveedor: string | null; impresor: string | null; entrega_real: string | null; asignados: number[]; grupo?: string | null; talle?: string | null }
+interface PdvMcp { task_id: string; npdv: string | null; cliente: string | null; record_id: number | null; articulos: ArtMcp[] }
+interface OpMcp { campo: string; option_id: string; nombre: string; empresa: string | null; company_id: number | null }
+export function porEstadoDeProducto(pdvs: PdvMcp[], opciones: OpMcp[], estados: Array<{ status: string }>, limite: number) {
+  const grupos = new Map<string, { estado: string; por: 'proveedor' | 'impresor' | null; empresa: string | null; company_id: number | null; productos: unknown[] }>();
+  let total = 0;
+  for (const p of pdvs) {
+    // Un producto con talles cuenta una vez para el «2 de 3».
+    const claves = [...new Set(p.articulos.map((x) => x.grupo || x.task_id))];
+    for (const x of p.articulos) {
+      const por = juntarPor(x.estado);
+      const o = por ? opciones.find((y) => y.campo === por && y.option_id === x[por]) : undefined;
+      const empresa = por ? (o ? (o.empresa ?? o.nombre) : x[por] ?? null) : null;
+      const k = `${x.estado}|${por ? (o?.company_id ? `c${o.company_id}` : sinTilde(empresa ?? '')) : ''}`;
+      const g = grupos.get(k) ?? { estado: x.estado, por, empresa, company_id: o?.company_id ?? null, productos: [] };
+      grupos.set(k, g);
+      total++;
+      if (total > limite) continue;
+      g.productos.push({ task_id: x.task_id, nombre: x.nombre, talle: x.talle ?? null, cantidad: x.cantidad, entrega_real: x.entrega_real, asignados: x.asignados,
+        pdv: p.npdv, pdv_task: p.task_id, pedido: p.record_id, cliente: p.cliente, del_pdv: `${claves.indexOf(x.grupo || x.task_id) + 1} de ${claves.length}` });
+    }
+  }
+  const orden = estados.map((e) => e.status);
+  const pos = (e: string) => (orden.indexOf(e) < 0 ? 999 : orden.indexOf(e));
+  const lista = [...grupos.values()].sort((a, b) => pos(a.estado) - pos(b.estado) || (a.empresa === null ? 1 : 0) - (b.empresa === null ? 1 : 0) || (a.empresa ?? '').localeCompare(b.empresa ?? '', 'es'));
+  return { total_productos: total, grupos: lista.filter((g) => g.productos.length) };
+}

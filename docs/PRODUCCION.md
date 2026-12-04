@@ -361,3 +361,29 @@ Pedido de Rodrigo del 19/11/2026: los PDV vienen ordenados por fecha de creació
   sin fecha o entre dos fechas. A diferencia de los otros filtros por columna, filtra **el PDV entero** (no sus
   productos).
 
+
+## Agrupar por estado del producto (pedido de Rodrigo del 04/12/2026)
+
+«Agrupar por: Estado del producto», en el tablero y en la tabla. Cada producto va en la columna de su estado, aunque los
+del mismo PDV estén en estados distintos (un producto con talles es una sola tarjeta, como siempre).
+
+- **Tablero**: una tarjeta por producto. Arriba dice de qué PDV es: la unidad y «PDV 31901», como en el
+  tablero por PDV, el cliente y «2 de 3» (cuál de los productos del PDV es). Sin colores por PDV: el color queda para
+  el estado. Al pasar el mouse se marcan los demás productos del mismo PDV en las otras columnas, como una selección.
+- **Clic en una tarjeta** deja elegido su PDV: sus productos quedan marcados en todas las columnas y los demás se apagan.
+  Arriba aparece un resumen («PDV 31901 · 3 productos en 2 estados») con los estados (clic en uno lleva a la tarjeta) y
+  «Ver pedido». Otro clic en la tarjeta, la ✕ o Esc lo sueltan. El pedido se abre con «Ver pedido» o el «PDV n» de la
+  tarjeta. 
+- **Juntos por empresa**: en «pedido al proveedor» e «ingreso proveedor/ stock», los del mismo proveedor; en «en control
+  de depósito», «en el impresor» e «impresión aprobada», los del mismo impresor (lo que hay que mandar, retirar o
+  reclamar a cada uno). Los que no tienen la empresa cargada, al final («Sin proveedor», «Sin impresor»). En los demás
+  estados, por PDV.
+- **Arrastrar** una tarjeta a otra columna le cambia el estado, como elegirlo en el desplegable (quien puede editar
+  Producción). Un kit con piezas y lo que espera el anticipo no se arrastran.
+- **Tabla**: un grupo por estado y empresa, con los PDV y solo sus productos en ese estado.
+- Se ven todas las columnas de estados, también las vacías («Colapsar vacías» las achica); entregados y anulados, solo
+  si hay (con «Ver entregados»).
+- **Perfiles**: los mismos de la pantalla Producción (la editan Producción y administradores; Logística la mira).
+- **Conector**: la herramienta `produccion` con `agrupar: "estado_producto"` devuelve `grupos` (estado, si junta por
+  proveedor o impresor, la empresa y sus productos con PDV, cliente y «2 de 3»). Las listas de estados que juntan por
+  empresa están en `Produccion.tsx` (`juntarPor`) y en `produccionMcp.ts`: si se cambian, cambiarlas en los dos.

@@ -1213,6 +1213,24 @@ table.prod-grid td.opcion-cell .input { width: 100%; }
 .prod-hijo-pie { flex-wrap: nowrap; }
 .prod-hijo-pie > :last-child, .prod-hijo-pie .asignados { flex: none; max-width: none; white-space: nowrap; }
 .prod-hijo-pie .asignados-btn { flex: none; max-width: none; }
+.prod-estado-board .col-body .card.prod-prod-card { transition: border-color .12s, background-color .12s; }
+.prod-estado-board .card.prod-prod-card[draggable="true"] { cursor: grab; }
+.prod-prod-pdv { display: flex; align-items: center; gap: 6px; padding: 8px 12px 4px; min-width: 0; }
+.prod-prod-pdv .prod-npdv { flex: none; font-size: 12.5px; font-variant-numeric: tabular-nums; text-decoration: none; }
+.prod-prod-pdv .prod-npdv:hover { text-decoration: underline; }
+.prod-prod-pdv .prod-cliente { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 500; color: var(--ui-ink-2); }
+.prod-de { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.prod-prod-card .prod-hijos { padding: 2px 12px 8px; }
+.prod-prod-card .prod-hijo { padding-left: 0; }
+.prod-prod-card .prod-hijo::before, .prod-prod-card .prod-hijo::after { display: none; }
+.prod-subgrupo { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ui-ink-3); padding: 10px 4px 2px; min-width: 0; }
+.prod-estado-board.con-fijo .card.prod-prod-card { opacity: .45; }
+.prod-fijo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px 8px 12px; margin-bottom: 10px; border: 1px solid var(--accent-ink);
+  background: var(--row-sel); border-radius: var(--r-panel); min-width: 0; }
+.prod-fijo-estado { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; cursor: pointer; font: inherit; color: inherit; }
+.prod-fijo-estado:hover .small { text-decoration: underline; }
+.prod-fijo-cliente { font-weight: 600; font-size: 13px; max-width: 320px; }
+.prod-subgrupo:first-child { padding-top: 0; }
 .prod-hijo-pie .input.st-select, .prod-hijo-pie > .st-pec { flex: 0 1 auto; min-width: 0; max-width: none; }
 .st-pec { min-width: 0; }
 .st-pec .st-txt { overflow: hidden; text-overflow: ellipsis; min-width: 0; }

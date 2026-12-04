@@ -98,9 +98,11 @@ interface ConfigProd { q: string; unidades: string[]; persona: string; vendedor?
 // tabla es un nivel más del árbol (el grupo, sus PDV y los artículos de cada uno); en el tablero, las columnas (por
 // defecto, el estado).
 // También por familia o subfamilia del producto (pedido de Rodrigo del 23/11/2026, agruparPorProducto).
-type AgruparProd = '' | 'etapa' | 'unidad' | 'vendedor' | 'cliente' | 'familia' | 'subfamilia';
-const AGRUPAR_PROD: Array<[AgruparProd, string]> = [['etapa', 'Estado del PDV'], ['unidad', 'Unidad de negocio'], ['vendedor', 'Vendedor'], ['cliente', 'Cliente'],
-  ['familia', 'Familia'], ['subfamilia', 'Subfamilia']];
+// Y por estado de cada producto (pedido de Rodrigo del 04/12/2026, agruparPorEstado): cada producto en la columna de su
+// estado, aunque los del mismo PDV estén en estados distintos.
+type AgruparProd = '' | 'etapa' | 'estado_producto' | 'unidad' | 'vendedor' | 'cliente' | 'familia' | 'subfamilia';
+const AGRUPAR_PROD: Array<[AgruparProd, string]> = [['etapa', 'Estado del PDV'], ['estado_producto', 'Estado del producto'], ['unidad', 'Unidad de negocio'], ['vendedor', 'Vendedor'],
+  ['cliente', 'Cliente'], ['familia', 'Familia'], ['subfamilia', 'Subfamilia']];
 // Las columnas de la tabla que se pueden sacar o agregar («Columnas»), en orden. «PDV / artículo» va siempre.
 const COLUMNAS_PROD: Array<[string, string]> = [['creado', 'Creado'], ['estado', 'Estado'], ['asignado', 'Asignado'], ['cantidad', 'Cantidad'], ['pactada', 'Pactada'],
   ['real', 'Real'], ['oc', 'OC'], ['proveedor', 'Proveedor'], ['impresor', 'Impresor'], ['ingreso_proveedor', 'Ingreso prov.'], ['retiro_proveedor', 'Retiro prov.'],
@@ -741,7 +743,7 @@ function Lista({ pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbr
   const nCols = 2 + COLUMNAS_PROD.filter(([k]) => ver(k)).length;   // «PDV / artículo», las que se ven y ClickUp
   // Los grupos cerrados (mientras se está en la pantalla).
   const [cerradosG, setCerradosG] = useState<Set<string>>(new Set());
-  const grupos = useMemo(() => (agrupar ? agruparPdvs(meta, pdvs, agrupar) : []), [meta, pdvs, agrupar]);
+  const grupos = useMemo(() => (agrupar === 'estado_producto' ? gruposPorEstado(v, pdvs) : agrupar ? agruparPdvs(meta, pdvs, agrupar) : []), [meta, v, pdvs, agrupar]);
   const fila = (p: Pdv) => <GrupoPdv key={p.task_id} p={p} v={v} editar={editar} editarGrupo={editarGrupo} abierto={abierto(p.task_id)} onToggle={onToggle} provs={provs} imps={imps} onAbrir={onAbrir} elegido={!!p.record_id && p.record_id === sel} ocultas={ocultas} />;
   // El embudo de cada columna (ProduccionFiltros.tsx).
   // En un encabezado que ordena, el clic en el embudo (y en su ventana, que sube por React) no cambia el orden.
@@ -1112,6 +1114,7 @@ function Tablero({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, agrupar }
   pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; sel: number | null; vacias: boolean; agrupar: AgruparProd;
 }) {
   const { meta } = useMeta();
+  if (agrupar === 'estado_producto') return <TableroPorEstado pdvs={pdvs} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={onAbrir} vacias={vacias} />;
   if (agrupar && agrupar !== 'etapa') return <TableroAgrupado pdvs={pdvs} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={onAbrir} sel={sel} vacias={vacias} agrupar={agrupar} />;
   // Columnas angostas: a mano (la flechita) o, con «Colapsar vacías», las que no tienen nada (se abren solas).
   const colapso = useColapso('crm.board.collapsed.produccion', vacias);
@@ -1184,6 +1187,189 @@ function TableroAgrupado({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, a
     </div>
   );
 }
+
+// ---------- Por estado del producto (pedido de Rodrigo del 04/12/2026) ----------
+// Una columna por estado del producto (los de ClickUp, en su orden) y una tarjeta por producto. Como un mismo PDV puede
+// tener productos en varios estados, cada tarjeta dice de qué PDV es («PDV 31901», como en el tablero
+// por PDV, el cliente y «2 de 3») y al pasar el mouse se marcan los demás productos del mismo PDV como una selección. Sin
+// colores por PDV: el color queda para el estado (revisión de diseño del 04/12/2026). Dentro de la columna se juntan los del mismo proveedor
+// (en los estados de compra) o del mismo impresor (en los de impresión); en los demás, por PDV. En la tabla, un grupo por
+// estado y empresa. El conector hace lo mismo (produccionMcp.ts, `agrupar: 'estado_producto'`): si se cambian estas
+// listas, cambiarlas también ahí.
+const sinTilde = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const POR_PROVEEDOR = ['pedido al proveedor', 'ingreso proveedor/ stock'];
+const POR_IMPRESOR = ['en control de deposito', 'en el impresor', 'impresion aprobada'];
+export function juntarPor(estado: string): 'proveedor' | 'impresor' | null {
+  const e = sinTilde(estado);
+  return POR_PROVEEDOR.includes(e) ? 'proveedor' : POR_IMPRESOR.includes(e) ? 'impresor' : null;
+}
+type SubEstado = { k: string; label: string | null; campo: 'proveedor' | 'impresor' | null; pdvs: Pdv[]; n: number };
+type ColEstado = { estado: string; subgrupos: SubEstado[]; n: number };
+const ANTICIPO_PEC = 'pendiente de anticipo';
+// Los PDV que llegan (ya filtrados y ordenados) se parten: en cada estado y empresa, el PDV solo con esos productos.
+function agruparPorEstado(v: Vista, pdvs: Pdv[]): ColEstado[] {
+  const cols = new Map<string, Map<string, { label: string | null; campo: 'proveedor' | 'impresor' | null; arts: Map<Pdv, Articulo[]> }>>();
+  for (const e of v.estados) if (!CERRADOS.includes(e.status)) cols.set(e.status, new Map());
+  for (const p of pdvs) for (const a of p.articulos) {
+    const campo = juntarPor(a.estado);
+    const op = campo ? etiquetaOpcion(v, campo, a[campo]) : null;
+    const k = !campo ? '' : !op ? '￿' : op.company ? `c${op.company}` : sinTilde(op.label);
+    const col = cols.get(a.estado) ?? new Map();
+    cols.set(a.estado, col);
+    const sub = col.get(k) ?? { label: campo ? (op?.label ?? `Sin ${campo}`) : null, campo, arts: new Map() };
+    col.set(k, sub);
+    sub.arts.set(p, [...(sub.arts.get(p) ?? []), a]);
+  }
+  const orden = [...v.estados.map((e) => e.status)];
+  return [...cols.entries()].sort(([a], [b]) => (orden.indexOf(a) < 0 ? 999 : orden.indexOf(a)) - (orden.indexOf(b) < 0 ? 999 : orden.indexOf(b))).map(([estado, subs]) => {
+    const subgrupos = [...subs.entries()].sort(([a, x], [b, y]) => (a === '￿' ? 1 : 0) - (b === '￿' ? 1 : 0) || (x.label ?? '').localeCompare(y.label ?? '', 'es'))
+      .map(([k, x]) => {
+        const partes = [...x.arts.entries()].map(([p, arts]) => (arts.length === p.articulos.length ? p : { ...p, articulos: arts }));
+        return { k, label: x.label, campo: x.campo, pdvs: partes, n: partes.reduce((n, p) => n + productosDe(p).length, 0) };
+      });
+    return { estado, subgrupos, n: subgrupos.reduce((n, g) => n + g.n, 0) };
+  });
+}
+// En la tabla: un grupo por estado y empresa, solo los que tienen algo.
+function gruposPorEstado(v: Vista, pdvs: Pdv[]): GrupoProd[] {
+  return agruparPorEstado(v, pdvs).flatMap((c, i) => c.subgrupos.map((g, j) => ({
+    k: `${c.estado}|${g.k}`, orden: `${String(i).padStart(3, '0')}${String(j).padStart(4, '0')}`, pdvs: g.pdvs,
+    label: <><EstadoPec estado={c.estado} estados={v.estados} />{g.label && <span> · {g.k === '\uffff' ? g.label : <>{g.campo === 'impresor' ? 'imp. ' : ''}<NombreProveedor>{g.label}</NombreProveedor></>}</span>}</>,
+  })));
+}
+
+function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
+  pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; vacias: boolean;
+}) {
+  const colapso = useColapso('crm.board.collapsed.produccion.estado_producto', vacias);
+  const cols = useMemo(() => agruparPorEstado(v, pdvs), [v, pdvs]);
+  // Cuántos productos tiene cada PDV (los que se ven) y en qué orden, para el «2 de 3».
+  const totales = useMemo(() => new Map(pdvs.map((p) => [p.task_id, productosDe(p).map(claveProducto)])), [pdvs]);
+  const [hl, setHl] = useState<string | null>(null);
+  // Clic en una tarjeta (pedido de Rodrigo del 04/12/2026): quedan elegidos todos los productos de ese PDV, en todas las
+  // columnas, y los demás se apagan; arriba, un resumen con los estados en que están. Otro clic, la ✕ o Esc lo sueltan.
+  const [fijo, setFijo] = useState<string | null>(null);
+  const elegir = useCallback((id: string) => setFijo((f) => (f === id ? null : id)), []);
+  useEffect(() => {
+    if (!fijo) return;
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setFijo(null); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [fijo]);
+  const pdvFijo = fijo ? pdvs.find((p) => p.task_id === fijo) ?? null : null;
+  useEffect(() => { if (fijo && !pdvFijo) setFijo(null); }, [fijo, pdvFijo]);
+  const marcado = pdvFijo ? pdvFijo.task_id : hl;
+  // Arrastrar una tarjeta a otra columna le cambia el estado (como elegirlo en su desplegable).
+  const arrastre = useRef<{ p: Pdv; tareas: string[] } | null>(null);
+  const [sobre, setSobre] = useState<string | null>(null);
+  const soltar = (estado: string) => {
+    const d = arrastre.current; arrastre.current = null; setSobre(null);
+    if (!d || estado === ANTICIPO_PEC) return;
+    const tareas = d.tareas.filter((t) => d.p.articulos.find((a) => a.task_id === t)?.estado !== estado);
+    if (tareas.length === 1) editar(d.p, tareas[0], 'estado', estado);
+    else if (tareas.length) editarGrupo(d.p, tareas, 'estado', estado);
+  };
+  const onDrag = useCallback((d: { p: Pdv; tareas: string[] } | null) => { arrastre.current = d; if (!d) setSobre(null); }, []);
+  return (
+    <>
+    {pdvFijo && <ResumenPdvFijo p={pdvFijo} v={v} onAbrir={onAbrir} onCerrar={() => setFijo(null)} />}
+    <div className={`board prod-board prod-estado-board${pdvFijo ? ' con-fijo' : ''}`}
+      onMouseOver={(e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-pdv]')?.dataset.pdv ?? null; if (t !== hl) setHl(t); }}
+      onMouseLeave={() => setHl(null)}>
+      {marcado && <style>{`.prod-estado-board .card.prod-prod-card[data-pdv="${CSS.escape(marcado)}"] { border-color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent-ink); background: var(--row-sel); opacity: 1; }
+        .prod-estado-board .card.prod-prod-card[data-pdv="${CSS.escape(marcado)}"] .prod-hijos { background: transparent; }`}</style>}
+      {cols.map((c) => {
+        const color = v.estados.find((e) => e.status === c.estado)?.color;
+        const dnd = {
+          onDragOver: (e: React.DragEvent) => { if (arrastre.current && c.estado !== ANTICIPO_PEC) { e.preventDefault(); if (sobre !== c.estado) setSobre(c.estado); } },
+          onDragLeave: (e: React.DragEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setSobre((s) => (s === c.estado ? null : s)); },
+          onDrop: (e: React.DragEvent) => { e.preventDefault(); soltar(c.estado); },
+        };
+        if (colapso.cerrada(c.estado, c.n)) return (
+          <div key={c.estado} className={`col collapsed${color ? ' etapa-col' : ''}${sobre === c.estado ? ' over' : ''}`} style={color ? ({ '--e': color } as React.CSSProperties) : undefined} onClick={() => colapso.alternar(c.estado, c.n)} {...dnd}
+            title={`${c.estado}: ${c.n}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${c.estado}`}>
+            <Icon name="chevron" size={14} /><span className="n num">{c.n}</span><span className="vlabel"><EstadoPec estado={c.estado} estados={v.estados} /></span>
+          </div>
+        );
+        return (
+          <div key={c.estado} className={`col${sobre === c.estado ? ' over' : ''}`} {...dnd}>
+            <div className={`col-head${color ? ' etapa-col' : ''}`} style={color ? ({ '--e': color } as React.CSSProperties) : undefined}>
+              <div className="t"><EstadoPec estado={c.estado} estados={v.estados} /><span className="n">{c.n}</span>
+                <button className="col-fold" title="Achicar la columna" aria-label={`Achicar la columna ${c.estado}`} onClick={() => colapso.alternar(c.estado, c.n)}><Icon name="chevron" size={14} /></button></div>
+            </div>
+            <div className="col-body">
+              {c.subgrupos.map((g) => (
+                <Fragment key={g.k || '-'}>
+                  {g.label && <div className="prod-subgrupo" title={g.campo === 'impresor' ? 'Impresor' : 'Proveedor'}>
+                    <span className="ellipsis">{g.k === '\uffff' ? g.label : <>{g.campo === 'impresor' && <span className="muted">imp. </span>}<NombreProveedor>{g.label}</NombreProveedor></>}</span><span className="n">{g.n}</span></div>}
+                  {g.pdvs.flatMap((p) => productosDe(p).map((x) => (
+                    <TarjetaProducto key={`${p.task_id}:${claveProducto(x)}`} x={x} p={p} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={onAbrir} onElegir={elegir} onDrag={onDrag}
+                      pos={(totales.get(p.task_id) ?? []).indexOf(claveProducto(x)) + 1} total={totales.get(p.task_id)?.length ?? 1} />
+                  )))}
+                </Fragment>
+              ))}
+              {!c.n && <div className="small muted" style={{ padding: '4px 4px 8px' }}>—</div>}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+    </>
+  );
+}
+const claveProducto = (x: Producto) => (x.k === 'art' ? x.a.task_id : `g:${x.clave}`);
+
+// El PDV elegido: en qué estados están sus productos, con el link al pedido.
+function ResumenPdvFijo({ p, v, onAbrir, onCerrar }: { p: Pdv; v: Vista; onAbrir: (p: Pdv) => void; onCerrar: () => void }) {
+  const productos = productosDe(p);
+  const porEstado = new Map<string, number>();
+  for (const x of productos) for (const e of new Set((x.k === 'art' ? [x.a] : x.talles).map((a) => a.estado))) porEstado.set(e, (porEstado.get(e) ?? 0) + 1);
+  const orden = v.estados.map((e) => e.status);
+  const estados = [...porEstado.entries()].sort(([a], [b]) => orden.indexOf(a) - orden.indexOf(b));
+  return (
+    <div className="prod-fijo" role="status">
+      {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
+      <b className="prod-npdv">PDV {p.npdv ?? '—'}</b>
+      <span className="ellipsis prod-fijo-cliente">{p.cliente ?? 'Sin cliente'}</span>
+      <span className="muted small">{productos.length === 1 ? '1 producto' : `${productos.length} productos`}{estados.length > 1 ? ` en ${estados.length} estados` : ''}:</span>
+      {/* Clic en un estado: lleva a la tarjeta (la columna puede estar lejos o más abajo). */}
+      {estados.map(([e, n]) => <button key={e} type="button" className="prod-fijo-estado" title="Ir a la tarjeta"
+        onClick={() => document.querySelector(`.prod-estado-board .card.prod-prod-card[data-pdv="${CSS.escape(p.task_id)}"][data-estado="${CSS.escape(e)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center', inline: 'center' })}>
+        <EstadoPec estado={e} estados={v.estados} />{estados.length > 1 && <span className="small muted">{n}</span>}</button>)}
+      <span className="grow" />
+      {p.record_id && <button type="button" className="btn sm" onClick={() => onAbrir(p)}>Ver pedido</button>}
+      <button type="button" className="btn ghost sm icon" onClick={onCerrar} aria-label="Soltar el PDV" title="Soltar (Esc)"><Icon name="x" size={14} /></button>
+    </div>
+  );
+}
+
+const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarGrupo, onAbrir, onElegir, onDrag, pos, total }: {
+  x: Producto; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; onElegir: (id: string) => void;
+  onDrag: (d: { p: Pdv; tareas: string[] } | null) => void; pos: number; total: number;
+}) {
+  const ed = v.puede_editar && p.editable;
+  const arts = x.k === 'art' ? [x.a] : x.talles;
+  // Un kit con piezas no se mueve (su estado sale de las piezas), ni lo que espera el anticipo.
+  const mueve = ed && arts.every((a) => !a.piezas && a.estado !== ANTICIPO_PEC);
+  return (
+    <div className="card prod-prod-card abre" data-pdv={p.task_id} data-estado={arts[0]?.estado}
+      draggable={mueve} onDragStart={(e) => { if ((e.target as HTMLElement).closest('select, input')) { e.preventDefault(); return; } e.dataTransfer.effectAllowed = 'move'; onDrag({ p, tareas: arts.map((a) => a.task_id) }); }}
+      onDragEnd={() => onDrag(null)}
+      onClick={(e) => { if (!clicAdentro(e)) onElegir(p.task_id); }} title={`Clic para ver todos los productos del PDV ${p.npdv ?? ""}`}>
+      <div className="prod-prod-pdv">
+        {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
+        {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv" title="Ver el pedido"
+          onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onAbrir(p); } }}>PDV {p.npdv}</Link>
+          : <span className="prod-npdv">PDV {p.npdv ?? '—'}</span>}
+        <span className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</span>
+        {total > 1 && <span className="small muted prod-de" title={`Producto ${pos} de ${total} del PDV ${p.npdv ?? ''}`}>{pos} de {total}</span>}
+      </div>
+      <div className="prod-hijos">
+        {x.k === 'art' ? <HijoArticulo a={x.a} p={p} v={v} ed={ed} editar={editar} /> : <HijoTalles g={x} p={p} v={v} ed={ed} editarGrupo={editarGrupo} />}
+      </div>
+    </div>
+  );
+});
 
 const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir, elegido }: {
   p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; elegido: boolean;

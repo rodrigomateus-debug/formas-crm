@@ -60,3 +60,46 @@ test('conector: las herramientas que pasan por la API tienen los permisos de la 
   // Las de Pepe no las ve Vera.
   assert.ok(!(await deVera('notificaciones')).structuredContent.items.some((n) => n.id === aviso.id));
 });
+
+// Pedido de Rodrigo (04/12/2026): por Claude, cambiar un pedido o vincularlo con un negocio replica lo mismo que en la
+// pantalla (montos, N° de PDV, un pedido en un solo negocio, empresa del negocio en sus pedidos).
+test('conector: crear, cambiar y asociar pedidos y negocios replica como en la pantalla', async () => {
+  const yo = (await call('GET', '/me')).data;
+  const mcp = herramienta(mcpDe(await tokenDe({ id: yo.id, name: 'admin' })));
+  const ok = (r) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent; };
+  const monto = async (id) => Number((await call('GET', `/records/deal/${id}`)).data.record.props.amount);
+  const N = 880000 + Math.floor(Math.random() * 99999);
+
+  const empresa = ok(await mcp('create_record', { object_type: 'company', properties: { name: `Conector Pedidos ${RUN} SA` } }));
+  const d1 = ok(await mcp('create_record', { object_type: 'deal', properties: { dealname: `Conector uno ${RUN}`, pipeline: 'default', amount: 1 }, associate_with: [empresa.id] }));
+  const d2 = ok(await mcp('create_record', { object_type: 'deal', properties: { dealname: `Conector dos ${RUN}`, pipeline: 'default', amount: 2 }, associate_with: [empresa.id] }));
+
+  // Un pedido creado en un negocio: el monto del negocio pasa a ser el del pedido.
+  const o1 = ok(await mcp('create_record', { object_type: 'order', properties: { hs_order_name: `Conector pedido ${RUN}`, hs_total_price: 120000 }, associate_with: [d1.id] }));
+  assert.equal(await monto(d1.id), 120000);
+  // Un pedido en dos negocios, no: ni al crearlo ni al asociarlo.
+  const dos = await mcp('create_record', { object_type: 'order', properties: { hs_order_name: `Conector doble ${RUN}` }, associate_with: [d1.id, d2.id] });
+  assert.equal(dos.isError, true);
+  assert.match(dos.content[0].text, /un solo negocio/);
+  const otro = await mcp('associate_records', { from_id: o1.id, to_id: d2.id });
+  assert.equal(otro.isError, true);
+  assert.match(otro.content[0].text, /ya está en el negocio/);
+  // Cambiar el total del pedido mueve el monto de su negocio.
+  ok(await mcp('update_record', { id: o1.id, properties: { hs_total_price: 150000 } }));
+  assert.equal(await monto(d1.id), 150000);
+  // Quitarlo del negocio y sumarlo al otro: los montos siguen al pedido.
+  ok(await mcp('associate_records', { from_id: o1.id, to_id: d1.id, remove: true }));
+  ok(await mcp('associate_records', { from_id: o1.id, to_id: d2.id }));
+  assert.equal(await monto(d2.id), 150000);
+
+  // El N° de PDV en un negocio lo vincula con su pedido; el mismo número en otro negocio rebota sin cambiar nada.
+  const o3 = ok(await mcp('create_record', { object_type: 'order', properties: { hs_order_name: `PDV ${N} · Conector ${RUN}`, pdv_finnegans: String(N), hs_total_price: 77000 } }));
+  const d3 = ok(await mcp('create_record', { object_type: 'deal', properties: { dealname: `Conector tres ${RUN}`, pipeline: 'default', amount: 3 }, associate_with: [empresa.id] }));
+  ok(await mcp('update_record', { id: d3.id, properties: { pdv_finnegans: `PDV ${N}` } }));
+  const a3 = (await call('GET', `/records/deal/${d3.id}`)).data;
+  assert.ok(a3.associations.order.some((x) => x.id === o3.id), 'asociado con su pedido');
+  assert.equal(Number(a3.record.props.amount), 77000);
+  const rep = await mcp('update_record', { id: d1.id, properties: { pdv_finnegans: String(N) } });
+  assert.equal(rep.isError, true);
+  assert.match(rep.content[0].text, /ya está cargado en el negocio/);
+});

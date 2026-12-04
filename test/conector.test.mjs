@@ -2,6 +2,7 @@
 // rutas de api.ts heredan los permisos de perfil y las validaciones, igual que en el Hub (regla del 04/12/2026).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -59,4 +60,56 @@ test('conector: las herramientas que pasan por la API tienen los permisos de la 
   assert.ok(!(await dePepe('notificaciones', { no_leidas: true })).structuredContent.items.some((n) => n.id === aviso.id));
   // Las de Pepe no las ve Vera.
   assert.ok(!(await deVera('notificaciones')).structuredContent.items.some((n) => n.id === aviso.id));
+});
+
+// PR 1 del plan: pedidos y facturación por el conector, con los permisos de la pantalla (facturacion.ts, direcciones.ts).
+test('conector: detalle del pedido, pedir factura y direcciones, como en la pantalla', async () => {
+  const sql = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', q], { stdio: 'pipe' });
+  const bo = await usuario('bo-con', { perfiles: ['backoffice'] });
+  const mili = await usuario('mili-con', { profile: 'comercial' });
+  const eva = await usuario('eva-ped', { perfiles: ['marketing'] });
+  assert.equal((await call('PATCH', `/users/${bo.id}`, { ve_usuarios: [mili.id] })).status, 200);
+  const pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV Conector Fact ${RUN}`, owner_id: mili.id } })).data;
+  sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - 7${String(Date.now()).slice(-6)}') WHERE id = ${Number(pedido.id)}`);
+  const antes = (await call('GET', '/facturacion/config')).data.activa;
+  assert.equal((await call('PUT', '/facturacion/config', { activa: true })).status, 200);
+  try {
+    const deBo = herramienta(mcpDe(await tokenDe(bo)));
+    const deMili = herramienta(mcpDe(await tokenDe(mili)));
+    const deEva = herramienta(mcpDe(await tokenDe(eva)));
+
+    // El detalle: el recuadro de facturación dice lo mismo que en la pantalla.
+    const det = await deBo('pedido_detalle', { id: pedido.id, partes: ['facturacion', 'direcciones', 'razon_social'] });
+    assert.equal(det.isError, undefined, det.content?.[0]?.text);
+    const pantalla = (await call('GET', `/records/order/${pedido.id}/facturacion`, undefined, { 'x-dev-user': bo.email })).data;
+    assert.deepEqual(det.structuredContent.facturacion, pantalla);
+    assert.equal(pantalla.puede_pedir, true);
+
+    // La vendedora no pide facturas (como en la pantalla); el back office sí.
+    const noMili = await deMili('facturar_pedido', { accion: 'pedir', pedido: pedido.id });
+    const noMiliPantalla = await call('POST', `/records/order/${pedido.id}/facturacion`, {}, { 'x-dev-user': mili.email });
+    assert.equal(noMili.isError, true);
+    assert.equal(noMili.content[0].text, `Error: ${noMiliPantalla.data.error}`);
+    const pide = await deBo('facturar_pedido', { accion: 'pedir', pedido: pedido.id, nota: 'Facturar con la OC del cliente' });
+    assert.equal(pide.isError, undefined, pide.content?.[0]?.text);
+    const sol = (await call('GET', `/records/order/${pedido.id}/facturacion`)).data;
+    const id = sol.actual?.id;
+    assert.ok(id, JSON.stringify(sol));
+    // No hay pregunta abierta: responder rebota con el mensaje de la pantalla; aprobar no existe por Claude.
+    const resp = await deBo('facturar_pedido', { accion: 'responder', solicitud: id, texto: 'Sí' });
+    assert.equal(resp.isError, true);
+    assert.match(resp.content[0].text, /No hay una pregunta abierta/);
+    assert.equal((await deBo('facturar_pedido', { accion: 'aprobar', solicitud: id })).isError, true);
+    assert.equal((await deBo('facturar_pedido', { accion: 'cancelar', solicitud: id, texto: 'Prueba' })).isError, undefined);
+
+    // Direcciones: el back office las carga; Marketing, que los pedidos los mira, no.
+    const dir = await deBo('direcciones_pedido', { id: pedido.id, direcciones: [{ direccion: 'Av. Siempre Viva 742, CABA', nombre: 'Depósito' }] });
+    assert.equal(dir.isError, undefined, dir.content?.[0]?.text);
+    assert.equal((await call('GET', `/records/order/${pedido.id}/direcciones`)).data.direcciones.length, 1);
+    const mk = await deEva('direcciones_pedido', { id: pedido.id, direcciones: [] });
+    assert.equal(mk.isError, true);
+    assert.match(mk.content[0].text, /perfil Marketing/);
+  } finally {
+    await call('PUT', '/facturacion/config', { activa: antes });
+  }
 });

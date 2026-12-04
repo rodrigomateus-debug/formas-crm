@@ -1,0 +1,106 @@
+import type { Ctx, Env } from './env';
+import { HttpError } from './env';
+import { llamarApi, type Exec } from './mcpPuente';
+
+// Pedidos y Facturación desde Claude (PR 1 del plan «todo el Hub desde Claude», 04/12/2026). Todo pasa por las rutas de
+// la pantalla (mcpPuente.ts), así que valen los mismos perfiles y validaciones: Ventas solo sus pedidos (o los asociados a
+// lo suyo), Marketing los pedidos solo los mira, pedir una factura según «puede pedir facturas» (facturacion.ts).
+// Aprobar la emisión queda en la pantalla, con la sesión de una persona con «Aprueba facturas» (docs/FACTURACION.md).
+
+interface Tool {
+  name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean;
+  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
+}
+
+const ID = { type: 'integer', description: 'id del pedido (search_records con object_type order).' };
+const PARTES = ['productos', 'razon_social', 'direcciones', 'archivos', 'facturacion'] as const;
+
+export const PEDIDOS_TOOLS: Tool[] = [
+  {
+    name: 'pedido_detalle',
+    description: 'Lo que muestra la ficha de un pedido además de sus propiedades (para eso, get_record): productos (de Finnegans o, si no tiene renglones, '
+      + 'los artículos de ClickUp), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC) '
+      + 'y el recuadro Facturación (solicitud, preguntas del agente, propuesta y factura emitida). `partes` elige cuáles (default: todas).',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { id: ID, partes: { type: 'array', items: { type: 'string', enum: [...PARTES] } } }, required: ['id'] },
+    run: async (a, ctx, env, base, exec) => {
+      const id = Number(a.id);
+      const partes: string[] = Array.isArray(a.partes) && a.partes.length ? a.partes : [...PARTES];
+      const rutas: Record<string, string> = {
+        productos: `/records/order/${id}/products`, razon_social: `/records/order/${id}/razon-social`, direcciones: `/records/order/${id}/direcciones`,
+        archivos: `/records/order/${id}/files`, facturacion: `/records/order/${id}/facturacion`,
+      };
+      const out: Record<string, unknown> = { id, url: `${base}/orders/${id}` };
+      // La primera parte va sola: si el pedido no existe o no lo puede ver, el error es uno solo (el de la pantalla).
+      const [primera, ...resto] = partes.filter((p) => rutas[p]);
+      if (!primera) throw new HttpError(400, `partes: ${PARTES.join(', ')}.`);
+      out[primera] = await llamarApi(env, ctx, exec, 'GET', rutas[primera]);
+      for (const p of resto) {
+        try { out[p] = await llamarApi(env, ctx, exec, 'GET', rutas[p]); } catch (e) { out[p] = { error: (e as Error).message }; }
+      }
+      if (Array.isArray(out.archivos)) out.archivos = (out.archivos as Array<{ id: number }>).map((f) => ({ ...f, url: `${base}/api/files/${f.id}` }));
+      return out;
+    },
+  },
+  {
+    name: 'negocio_datos_para_facturar',
+    description: 'Datos para facturar de un negocio: lo que falta y lo que conviene saber antes de que llegue a administración (lo mismo que avisa la ficha del negocio).',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'id del negocio.' } }, required: ['id'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/records/deal/${Number(a.id)}/facturar`),
+  },
+  {
+    name: 'facturar_pedido',
+    description: 'Facturación de un pedido desde el Hub, del lado de las personas (el agente usa las herramientas facturacion_*). accion: '
+      + 'pedir (pide la factura de un pedido; `nota` opcional para el agente), responder (contesta la pregunta abierta del agente, `texto`), '
+      + 'pedir_cambios (sobre una propuesta, `texto` con qué cambiar), urgente (pide que el agente corra ya) o cancelar (`texto` con el motivo, opcional). '
+      + 'Para pedir: `pedido` es el id del pedido; para lo demás, `solicitud` es el id de la solicitud (pedido_detalle → facturacion). '
+      + 'Aprobar la emisión no se puede desde Claude: se aprueba en la pantalla del pedido.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accion: { type: 'string', enum: ['pedir', 'responder', 'pedir_cambios', 'urgente', 'cancelar'] },
+        pedido: { type: 'integer' }, solicitud: { type: 'integer' }, nota: { type: 'string' }, texto: { type: 'string' },
+      },
+      required: ['accion'],
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      if (a.accion === 'pedir') {
+        if (a.pedido == null) throw new HttpError(400, 'Falta `pedido` (id del pedido).');
+        return llamarApi(env, ctx, exec, 'POST', `/records/order/${Number(a.pedido)}/facturacion`, { body: { nota: a.nota } });
+      }
+      const ruta = { responder: 'responder', pedir_cambios: 'cambios', urgente: 'urgente', cancelar: 'cancelar' }[String(a.accion)];
+      if (!ruta) throw new HttpError(400, 'accion: pedir, responder, pedir_cambios, urgente o cancelar. Aprobar se hace en la pantalla del pedido.');
+      if (a.solicitud == null) throw new HttpError(400, 'Falta `solicitud` (id de la solicitud de facturación; está en pedido_detalle → facturacion).');
+      return llamarApi(env, ctx, exec, 'POST', `/facturaciones/${Number(a.solicitud)}/${ruta}`, { body: ruta === 'urgente' ? {} : { texto: a.texto } });
+    },
+  },
+  {
+    name: 'razon_social_pedido',
+    description: 'Resuelve la razón social de un pedido que vino de Finnegans sin empresa en el CRM. accion: asignar (a una empresa existente, `company_id`), '
+      + 'crear (crea la empresa con la razón social de Finnegans) o crear_con_nombre (crea la empresa con `name`).',
+    inputSchema: {
+      type: 'object',
+      properties: { id: ID, accion: { type: 'string', enum: ['asignar', 'crear', 'crear_con_nombre'] }, company_id: { type: 'integer' }, name: { type: 'string' } },
+      required: ['id', 'accion'],
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/records/order/${Number(a.id)}/razon-social`, { body: { accion: a.accion, company_id: a.company_id, name: a.name } }),
+  },
+  {
+    name: 'direcciones_pedido',
+    description: 'Guarda las direcciones de entrega de un pedido y cuánto de cada producto va a cada una. Reemplaza todas de una vez (o queda todo, o no cambia nada): '
+      + 'leé antes pedido_detalle → direcciones y mandá la lista completa. Cada dirección: {id (si ya existía), direccion, detalle, observaciones, nombre, '
+      + 'retira (base de Formas si el cliente retira)}. cantidades: [{direccion: posición en la lista (desde 0), clave: la del producto, cantidad}]. '
+      + 'Las direcciones escritas a mano no se validan con Google Maps.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: ID,
+        direcciones: { type: 'array', items: { type: 'object' } },
+        cantidades: { type: 'array', items: { type: 'object', properties: { direccion: { type: 'integer' }, clave: { type: 'string' }, cantidad: { type: 'number' } } } },
+      },
+      required: ['id', 'direcciones'],
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/direcciones`, { body: { direcciones: a.direcciones, cantidades: a.cantidades } }),
+  },
+];

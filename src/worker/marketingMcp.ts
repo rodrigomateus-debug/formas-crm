@@ -67,6 +67,8 @@ const GUIA_BLOQUES = 'bloques: lista de filas; cada fila es un bloque suelto o u
   + '{tipo:"firma"} (la del comercial del contacto), {tipo:"separador"}, {tipo:"espaciador",alto}, {tipo:"redes",links:[{red,url}]}, {tipo:"destacado",titulo,texto?,codigo?}, '
   + '{tipo:"video",src,alt,url} (miniatura con link), {tipo:"tabla",filas:[["a","b"]],encabezado?}. '
   + 'Cada bloque acepta estilo {alinear:left|center|right, color:"#rrggbb", tam (px), fondo:"#rrggbb" (botón)}, movil {alinear, tam} y ver: todos|pc|movil. '
+  + 'Bloques y secciones aceptan si:{campo,op,valor?} para mostrarlos solo a algunos contactos: campo nombre|empresa|comercial con op tiene|no_tiene, '
+  + 'o campo base con op es|no_es y valor suscripcion|cliente|presupuesto|evento|manual (mirá cómo le llega a un contacto con marketing_vista_previa y contact_id). '
   + `Sección: {tipo:"seccion",columnas:[{bloques:[…]}] (1 a ${MAX_COLUMNAS}), anchos?:[% que suman 100, mínimo 15], estilo?:{fondo,espacio (0-64)}, movil?:{invertir}, ver?}. `
   + 'productos y catalogo van solo en secciones de una columna. Variables en textos y asunto: {{nombre}}, {{empresa}}, {{comercial}}, {{apellido}}, con valor por defecto {{nombre|hola}}. '
   + 'El pie legal y el link de baja los agrega el Hub siempre: no los pongas. Las imágenes: subilas con marketing_subir_imagen y usá la url que devuelve.';
@@ -214,6 +216,14 @@ export const MARKETING_TOOLS: Tool[] = [
     run: async (a, ctx, env) => (a.id ? verSegmento(env.DB, ctx, Number(a.id)) : listarSegmentos(env.DB, ctx)),
   },
   {
+    name: 'marketing_segmentos_sugeridos',
+    description: 'Segmentos sugeridos con criterio de email marketing B2B (clientes del último año, mejores clientes, en riesgo, para reactivar, prospectos en conversación, contactos nuevos, eventos, por unidad, por provincia), con para qué sirve cada uno, un consejo y las buenas prácticas. Son plantillas: no se guardan solas. Para usar uno, ajustá su regla si hace falta (los que traen «ajustar» lo piden), contalo con marketing_contar_segmento y guardalo con marketing_guardar_segmento (tipo dinamico, con su regla y exclusiones). Dice si ya existe uno con ese nombre.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/marketing/segmentos/sugeridos'),
+  },
+  {
     name: 'marketing_contar_segmento',
     description: 'Cuántos contactos entran en un segmento (guardado con segmento_id, o la regla que se está armando) y por qué no entra el resto: sin_email, suprimido, pausa, sin_permiso, '
       + 'sin_tema, interno, negocio_abierto, otro_segmento. Con tema, cuenta solo a los suscriptos a ese tema. ver elige qué muestra (default "entra"; o un motivo).',
@@ -283,7 +293,7 @@ export const MARKETING_TOOLS: Tool[] = [
     name: 'marketing_vista_previa',
     description: 'El mail como sale (asunto, preheader, texto plano y, si se pide, HTML), con los errores que impiden guardar o mandar y los avisos: revisión antispam (palabras de riesgo, '
       + 'texto invisible, texto e imagen, links, emojis, peso), variables sin valor, pie legal. Sirve para una plantilla guardada (id) o una que se está armando (asunto, preheader, bloques). '
-      + 'contact_id usa los datos de ese contacto; datos: "ejemplo" (default) o "vacio" (los valores por defecto). ' + GUIA_BLOQUES,
+      + 'contact_id usa los datos de ese contacto; datos: "ejemplo" (default) o "vacio" (los valores por defecto). Con ejemplo se ve todo lo condicional; con contact_id o vacio, solo lo que le llega a ese contacto (ocultos dice cuántos bloques no le salen; condiciones, cuáles tienen condición). ' + GUIA_BLOQUES,
     readOnly: true,
     ver: deMarketing,
     inputSchema: {
@@ -363,6 +373,25 @@ export const MARKETING_TOOLS: Tool[] = [
         asunto: a.asunto ?? pl?.asunto, preheader: a.preheader ?? pl?.preheader, bloques: a.bloques ?? pl?.bloques,
       } });
     },
+  },
+  // Parte 4.6: historial de versiones, por llamarApi.
+  {
+    name: 'marketing_versiones',
+    description: 'El historial de versiones de una plantilla (cada guardado deja una, con quién, cuándo y qué cambió; las últimas 100). Con version_id, esa versión completa '
+      + '(asunto, preheader, bloques) para compararla o mirarla con marketing_vista_previa.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: { ...ID, description: 'La plantilla.' }, version_id: ID }, required: ['id'] },
+    run: async (a, ctx, env, _base, exec) => a.version_id
+      ? llamarApi(env, ctx, exec, 'GET', `/marketing/plantillas/${Number(a.id)}/versiones/${Number(a.version_id)}`)
+      : llamarApi(env, ctx, exec, 'GET', `/marketing/plantillas/${Number(a.id)}/versiones`),
+  },
+  {
+    name: 'marketing_restaurar_version',
+    description: 'Vuelve una plantilla a una versión anterior. No borra nada: queda como una versión nueva («Vuelta a la versión del…»), con la misma revisión que al guardar.',
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: { ...ID, description: 'La plantilla.' }, version_id: ID }, required: ['id', 'version_id'] },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/marketing/plantillas/${Number(a.id)}/versiones/${Number(a.version_id)}/restaurar`),
   },
   // Parte 4.5: marca, secciones del equipo y galería de inicio, por llamarApi (las mismas rutas que la pantalla).
   {

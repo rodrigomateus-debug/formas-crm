@@ -37,7 +37,12 @@ export type Alinear = 'left' | 'center' | 'right';
 export type Ver = 'todos' | 'pc' | 'movil';
 export interface EstiloBloque { alinear?: Alinear; color?: string; tam?: number; fondo?: string }
 export interface MovilBloque { alinear?: Alinear; tam?: number }
-interface Extra { estilo?: EstiloBloque; movil?: MovilBloque; ver?: Ver }
+// Parte 4.6: mostrar un bloque o una sección solo a algunos contactos, según sus datos (si tiene empresa, la base del
+// permiso…). Se decide al armar el mail de cada contacto; lo que no cumple no sale, ni en el HTML ni en el texto plano.
+export type CampoSi = 'nombre' | 'empresa' | 'comercial' | 'base';
+export interface Si { campo: CampoSi; op: 'tiene' | 'no_tiene' | 'es' | 'no_es'; valor?: string }
+export const CAMPOS_SI: Record<CampoSi, string> = { nombre: 'Nombre', empresa: 'Empresa', comercial: 'Comercial', base: 'Base del permiso' };
+interface Extra { estilo?: EstiloBloque; movil?: MovilBloque; ver?: Ver; si?: Si }
 export type Bloque = Extra & (
   | { tipo: 'titulo'; texto: string }
   | { tipo: 'texto'; texto: string }
@@ -63,7 +68,7 @@ export const REDES: Record<string, string> = { instagram: 'Instagram', linkedin:
 // (y las campañas que las copiaron) se leen igual, sin convertir nada en la base.
 export interface Columna { bloques: Bloque[] }
 export interface Seccion { tipo: 'seccion'; columnas: Columna[]; anchos?: number[]; estilo?: { fondo?: string; espacio?: number };
-  movil?: { invertir?: boolean }; ver?: Ver;
+  movil?: { invertir?: boolean }; ver?: Ver; si?: Si;
   // Parte 4.5: copia de una sección guardada del equipo «sincronizada» (secciones.ts). La versión es la que se copió:
   // si la del equipo cambia, el editor avisa y deja actualizar.
   guardada?: { id: number; version: number } }
@@ -150,6 +155,33 @@ const rango = (v: unknown, min: number, max: number) => typeof v === 'number' &&
 function revisarColor(c: unknown, donde: string, errores: string[]) {
   if (c !== undefined && c !== '' && !(typeof c === 'string' && HEX.test(c))) errores.push(`${donde}: el color tiene que ser del tipo #1A2B3C.`);
 }
+function revisarSi(si: unknown, donde: string, errores: string[]) {
+  if (si === undefined || si === null) return;
+  const x = si as Partial<Si>;
+  if (typeof si !== 'object' || !x.campo || !(x.campo in CAMPOS_SI)) { errores.push(`${donde}: la condición para mostrarlo está mal (campo).`); return; }
+  if (x.campo === 'base') {
+    if (x.op !== 'es' && x.op !== 'no_es') errores.push(`${donde}: con la base del permiso, la condición es «es» o «no es».`);
+    else if (!x.valor || !BASES[x.valor]) errores.push(`${donde}: la base del permiso de la condición no existe.`);
+  } else if (x.op !== 'tiene' && x.op !== 'no_tiene') errores.push(`${donde}: con ${CAMPOS_SI[x.campo].toLowerCase()}, la condición es «tiene» o «no tiene».`);
+}
+// ¿Este contacto ve el bloque? Sin condición, sí.
+export function cumple(si: Si | undefined, d: Datos) {
+  if (!si) return true;
+  const v = String((d as Record<string, unknown>)[si.campo] ?? '').trim();
+  switch (si.op) {
+    case 'tiene': return !!v;
+    case 'no_tiene': return !v;
+    case 'es': return v === si.valor;
+    case 'no_es': return v !== si.valor;
+    default: return true;
+  }
+}
+// Cómo se lee una condición («Solo si tiene empresa»), para el editor, la vista previa y Claude.
+export function textoSi(si: Si) {
+  const c = CAMPOS_SI[si.campo]?.toLowerCase() ?? si.campo;
+  if (si.campo === 'base') return `Solo si la base del permiso ${si.op === 'es' ? 'es' : 'no es'} «${BASES[si.valor ?? ''] ?? si.valor}»`;
+  return `Solo si ${si.op === 'tiene' ? 'tiene' : 'no tiene'} ${c}`;
+}
 function revisarVer(v: unknown, donde: string, errores: string[]) {
   if (v !== undefined && !VER.includes(String(v))) errores.push(`${donde}: «mostrar en» tiene que ser todos, computadora o celular.`);
 }
@@ -168,6 +200,7 @@ function revisarEstilo(b: Bloque, donde: string, errores: string[]) {
     else if (!rango(tam, t[0], t[1])) errores.push(`${donde}: el tamaño de letra va de ${t[0]} a ${t[1]} px.`);
   }
   revisarVer(b.ver, donde, errores);
+  revisarSi(b.si, donde, errores);
 }
 
 // Revisa un bloque; devuelve si aporta texto (un mail que es solo imágenes no se puede guardar).
@@ -274,6 +307,7 @@ export function validar(p: Plantilla) {
     revisarColor(f.estilo?.fondo, `${donde} (fondo)`, errores);
     if (f.estilo?.espacio !== undefined && !rango(f.estilo.espacio, 0, 64)) errores.push(`${donde}: el espacio arriba y abajo va de 0 a 64 px.`);
     revisarVer(f.ver, donde, errores);
+    revisarSi(f.si, donde, errores);
     if (f.guardada !== undefined && !(Number.isInteger(f.guardada?.id) && f.guardada.id > 0 && Number.isInteger(f.guardada?.version) && f.guardada.version > 0)) {
       errores.push(`${donde}: la referencia a la sección del equipo está mal.`);
     }
@@ -585,10 +619,13 @@ function armarConMarca(p: Plantilla, o: Opciones, m: Marca) {
     }
     return { html: envolverVer(x.html, b.ver, clase), pad: x.pad };
   };
+  let ocultos = 0;
+  const ve = (x: { si?: Si }) => { if (cumple(x.si, d)) return true; ocultos++; return false; };
   for (const f of p.bloques ?? []) {
     if (!f) continue;
+    if (!ve(f)) continue;
     if (!esSeccion(f)) { const x = bloque(f, ANCHO); html.push(fila(x.html, x.pad)); continue; }
-    const cols = (f.columnas ?? []).slice(0, MAX_COLUMNAS);
+    const cols = (f.columnas ?? []).slice(0, MAX_COLUMNAS).map((c) => ({ ...c, bloques: (c.bloques ?? []).filter(ve) }));
     const fondo = f.estilo?.fondo;
     const esp = f.estilo?.espacio;
     let filas: string;
@@ -655,7 +692,7 @@ ${cabecera}
 ${html.join('\n')}
 <tr><td class="mk-pie mk-pad" bgcolor="#f7f8fb" style="background:#f7f8fb;padding:22px 32px 26px;border-top:1px solid ${C.linea}">${pieHtml}</td></tr>
 </table></td></tr></table></body></html>`;
-  return { asunto, preheader, html: doc, texto: texto.join('\n').replace(/\n{3,}/g, '\n\n').trim() };
+  return { asunto, preheader, html: doc, texto: texto.join('\n').replace(/\n{3,}/g, '\n\n').trim(), ocultos };
 }
 
 // ---------- Datos para la vista previa ----------
@@ -703,6 +740,9 @@ export async function vistaPrevia(db: D1Database, ctx: Ctx, origin: string, body
   const p = limpiar(body);
   const { errores, avisos, riesgo } = validar(p);
   const datos = body.contact_id ? await datosDeContacto(db, Number(body.contact_id)) : body.ver === 'vacio' ? {} : EJEMPLO;
+  // Parte 4.6: lo que se muestra según los datos. Con «ejemplo», todo lo condicional se ve (para revisarlo);
+  // con un contacto real o sin datos, solo lo que le llega a ese contacto.
+  const condiciones = conCondicion(p.bloques);
   const [pie, marca] = await Promise.all([leerPie(db), leerMarca(db)]);
   const todos = todosLosBloques(p.bloques);
   const cats = await catalogos(db, todos);
@@ -710,11 +750,28 @@ export async function vistaPrevia(db: D1Database, ctx: Ctx, origin: string, body
     if (b.tipo === 'catalogo' && b.documento_id && !cats.has(Number(b.documento_id))) errores.push('Uno de los catálogos ya no está en Documentos.');
   }
   if (!pie.domicilio) avisos.push('Falta el domicilio legal en el pie (lo carga un administrador en «Pie legal»). Sin eso no se puede mandar.');
-  const m = armar(p, { origin, datos, pie, marca, catalogos: cats, oscuro: !!body.oscuro });
+  const m = armar(body.contact_id || body.ver === 'vacio' ? p : { ...p, bloques: sinCondiciones(p.bloques) }, { origin, datos, pie, marca, catalogos: cats, oscuro: !!body.oscuro });
   const kb = Math.round(new TextEncoder().encode(m.html).length / 102.4) / 10;
   if (kb > MAX_KB) errores.push(`El mail pesa ${kb} KB: Gmail corta los de más de 100 KB y esconde el pie y la baja. Sacá contenido hasta quedar debajo de ${MAX_KB} KB.`);
   else if (kb > AVISO_KB) avisos.push(`El mail pesa ${kb} KB: se acerca al límite (${MAX_KB} KB). Gmail corta los de más de 100 KB y esconde el pie y la baja.`);
-  return { ...m, kb, max_kb: MAX_KB, errores, avisos, riesgo };
+  return { ...m, kb, max_kb: MAX_KB, errores, avisos, riesgo, condiciones, datos: body.contact_id ? datos : undefined };
+}
+
+// Los bloques y secciones con condición, en orden, con cómo se leen (para la vista previa y Claude).
+function conCondicion(filas: Fila[]) {
+  const out: Array<{ donde: string; condicion: string }> = [];
+  let n = 0;
+  filas.forEach((f, i) => {
+    if (!f) return;
+    if (!esSeccion(f)) { n++; if (f.si) out.push({ donde: `Bloque ${n}`, condicion: textoSi(f.si) }); return; }
+    if (f.si) out.push({ donde: `Sección ${i + 1}`, condicion: textoSi(f.si) });
+    for (const c of f.columnas ?? []) for (const b of c.bloques ?? []) { n++; if (b?.si) out.push({ donde: `Bloque ${n}`, condicion: textoSi(b.si) }); }
+  });
+  return out;
+}
+function sinCondiciones(filas: Fila[]): Fila[] {
+  const fuera = <T extends { si?: Si }>(x: T): T => { const { si: _si, ...r } = x; return r as T; };
+  return filas.map((f) => !f ? f : esSeccion(f) ? { ...fuera(f), columnas: (f.columnas ?? []).map((c) => ({ ...c, bloques: (c.bloques ?? []).map(fuera) })) } : fuera(f));
 }
 
 // ---------- Guardar ----------
@@ -742,7 +799,7 @@ async function fila1(db: D1Database, id: number) {
 }
 export async function verPlantilla(db: D1Database, ctx: Ctx, id: number) { asegurarVer(ctx.user); return aPlantilla(await fila1(db, id)); }
 
-export async function guardarPlantilla(db: D1Database, ctx: Ctx, origin: string, id: number | null, body: Partial<Plantilla>) {
+export async function guardarPlantilla(db: D1Database, ctx: Ctx, origin: string, id: number | null, body: Partial<Plantilla>, nota?: string) {
   asegurarEditar(ctx.user);
   if (id) await fila1(db, id);
   const p = limpiar(body);
@@ -754,11 +811,78 @@ export async function guardarPlantilla(db: D1Database, ctx: Ctx, origin: string,
   if (id) {
     await db.prepare('UPDATE mk_plantillas SET nombre = ?, asunto = ?, preheader = ?, bloques = ?, updated_by = ?, updated_at = ? WHERE id = ?')
       .bind(p.nombre, p.asunto, p.preheader, JSON.stringify(p.bloques), ctx.user.id, ts, id).run();
+    await guardarVersion(db, ctx, id, p, ts, nota);
     return verPlantilla(db, ctx, id);
   }
   const r = await db.prepare('INSERT INTO mk_plantillas (nombre, asunto, preheader, bloques, user_id, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id')
     .bind(p.nombre, p.asunto, p.preheader, JSON.stringify(p.bloques), ctx.user.id, ctx.user.id, ts, ts).first<{ id: number }>();
+  await guardarVersion(db, ctx, r!.id, p, ts, nota);
   return verPlantilla(db, ctx, r!.id);
+}
+
+// ---------- Historial de versiones (parte 4.6) ----------
+
+// Cada guardado deja una versión (si cambió algo respecto de la última). Se guardan las últimas MAX_VERSIONES.
+export const MAX_VERSIONES = 100;
+async function guardarVersion(db: D1Database, ctx: Ctx, id: number, p: Plantilla, ts: string, nota?: string) {
+  const ult = await db.prepare('SELECT nombre, asunto, preheader, bloques FROM mk_plantilla_versiones WHERE plantilla_id = ? ORDER BY id DESC LIMIT 1').bind(id)
+    .first<{ nombre: string; asunto: string; preheader: string; bloques: string }>();
+  const bloques = JSON.stringify(p.bloques);
+  if (ult && ult.nombre === p.nombre && ult.asunto === p.asunto && ult.preheader === p.preheader && ult.bloques === bloques) return;
+  await db.batch([
+    db.prepare('INSERT INTO mk_plantilla_versiones (plantilla_id, nombre, asunto, preheader, bloques, user_id, nota, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, p.nombre ?? '', p.asunto, p.preheader, bloques, ctx.user.id, nota ?? null, ts),
+    db.prepare(`DELETE FROM mk_plantilla_versiones WHERE plantilla_id = ? AND id NOT IN
+      (SELECT id FROM mk_plantilla_versiones WHERE plantilla_id = ? ORDER BY id DESC LIMIT ${MAX_VERSIONES})`).bind(id, id),
+  ]);
+}
+
+interface FilaVersion { id: number; plantilla_id: number; nombre: string; asunto: string; preheader: string; bloques: string; user_id: number | null; nota: string | null;
+  created_at: string; quien: string | null }
+// Qué cambió entre una versión y la anterior, en palabras («asunto, 2 bloques»).
+function cambiosEntre(a: FilaVersion, b: FilaVersion | undefined) {
+  if (!b) return 'Primera versión';
+  const c: string[] = [];
+  if (a.nombre !== b.nombre) c.push('nombre');
+  if (a.asunto !== b.asunto) c.push('asunto');
+  if (a.preheader !== b.preheader) c.push('preheader');
+  if (a.bloques !== b.bloques) {
+    let fa: Fila[] = []; let fb: Fila[] = [];
+    try { fa = JSON.parse(a.bloques); fb = JSON.parse(b.bloques); } catch { /* sin detalle */ }
+    const ja = fa.map((x) => JSON.stringify(x)); const jb = fb.map((x) => JSON.stringify(x));
+    const dif = Math.max(ja.length, jb.length) - ja.filter((x, i) => x === jb[i]).length;
+    c.push(ja.length !== jb.length ? `contenido (${ja.length > jb.length ? 'sumó' : 'sacó'} ${Math.abs(ja.length - jb.length)} ${Math.abs(ja.length - jb.length) === 1 ? 'fila' : 'filas'})`
+      : `contenido (${dif} ${dif === 1 ? 'fila' : 'filas'})`);
+  }
+  return c.length ? `Cambió ${c.join(', ')}` : 'Sin cambios';
+}
+export async function listarVersiones(db: D1Database, ctx: Ctx, id: number) {
+  asegurarVer(ctx.user);
+  await fila1(db, id);
+  const { results } = await db.prepare(`SELECT v.*, u.name AS quien FROM mk_plantilla_versiones v LEFT JOIN users u ON u.id = v.user_id
+    WHERE v.plantilla_id = ? ORDER BY v.id DESC`).bind(id).all<FilaVersion>();
+  return {
+    versiones: results.map((v, i) => ({ id: v.id, numero: results.length - i, actual: i === 0, nombre: v.nombre, asunto: v.asunto, quien: v.quien, nota: v.nota,
+      created_at: v.created_at, cambios: cambiosEntre(v, results[i + 1]) })),
+    max: MAX_VERSIONES,
+  };
+}
+export async function verVersion(db: D1Database, ctx: Ctx, id: number, vid: number) {
+  asegurarVer(ctx.user);
+  await fila1(db, id);
+  const v = await db.prepare('SELECT v.*, u.name AS quien FROM mk_plantilla_versiones v LEFT JOIN users u ON u.id = v.user_id WHERE v.id = ? AND v.plantilla_id = ?')
+    .bind(vid, id).first<FilaVersion>();
+  if (!v) throw new HttpError(404, 'Esa versión no existe.');
+  let bloques: Fila[] = [];
+  try { bloques = JSON.parse(v.bloques); } catch { /* vacía */ }
+  return { id: v.id, nombre: v.nombre, asunto: v.asunto, preheader: v.preheader, bloques, secciones: aSecciones(bloques), quien: v.quien, nota: v.nota, created_at: v.created_at };
+}
+// Volver a una versión: se guarda como una versión nueva (no se borra nada), con la misma revisión que al guardar.
+export async function restaurarVersion(db: D1Database, ctx: Ctx, origin: string, id: number, vid: number) {
+  asegurarEditar(ctx.user);
+  const v = await verVersion(db, ctx, id, vid);
+  const fecha = new Date(v.created_at).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return guardarPlantilla(db, ctx, origin, id, { nombre: v.nombre, asunto: v.asunto, preheader: v.preheader, bloques: v.bloques }, `Vuelta a la versión del ${fecha}`);
 }
 
 export async function borrarPlantilla(db: D1Database, ctx: Ctx, id: number) {

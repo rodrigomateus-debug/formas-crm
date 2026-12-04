@@ -208,6 +208,32 @@ API: `GET`/`POST /api/marketing/campanas`, `GET`/`PUT`/`DELETE /api/marketing/ca
 `/reanudar`, `/cancelar`, `/duplicar`, `/como-plantilla`; `GET /:id/envios`; `GET`/`PUT /api/marketing/campanas/tope`;
 `POST /api/marketing/campanas/correr` (Admin: corre ya lo que hace el cron).
 
+## Desde Claude (`src/worker/marketingMcp.ts`)
+
+Pedido de Rodrigo del 04/12/2026: que Marketing pueda manejar todo el módulo pidiéndoselo a su Claude, por el conector
+«Formas Hub» ([CLAUDE.md](CLAUDE.md)). Cada herramienta llama a la misma función que la pantalla, así que los permisos y
+las validaciones son los mismos (pie legal fijo, supresión, antispam, aprobación por otra persona, tope, modo prueba). Las
+que no le corresponden a alguien no le aparecen en Claude (campo `ver` de la herramienta en `mcp.ts`) y, si las llama
+igual, dan error.
+
+| Herramientas | Quién las ve |
+|---|---|
+| `marketing_contacto` (estado, permiso, temas, historial), `marketing_baja` | Todos menos Producción y Logística (lo que ve cada uno) |
+| `marketing_opciones` (empezar acá), `marketing_supresion`, `marketing_revisar_emails`, `marketing_importar_contactos`, `marketing_cambiar_contacto` | Marketing y Admin |
+| `marketing_segmentos`, `marketing_contar_segmento`, `marketing_guardar_segmento`, `marketing_borrar_segmento`, `marketing_lista` | Marketing y Admin |
+| `marketing_plantillas`, `marketing_vista_previa` (con la revisión antispam), `marketing_guardar_plantilla` (secciones, columnas y estilos), `marketing_borrar_plantilla`, `marketing_subir_imagen` (url o base64), `marketing_catalogos`, `marketing_pie` | Marketing y Admin |
+| `marketing_campanas`, `marketing_guardar_campana`, `marketing_campana_copiar`, `marketing_borrar_campana`, `marketing_campana_vista_previa`, `marketing_campana_prueba`, `marketing_campana_estado` (revisión, aprobar, devolver, programar, pausar, cancelar…), `marketing_campana_envios` | Marketing y Admin |
+| `marketing_guardar_pie`, `marketing_tope`, `marketing_importar_supresion`, `marketing_correr_campanas` | Solo Admin |
+
+«Solo mira» con perfil Marketing ve las de lectura; las que cambian algo le dan error, como en la pantalla. Importar desde
+Claude exige `confirmo: true`, que Claude solo puede mandar si la persona confirmó en la conversación el texto de
+confirmación; queda registrado con su usuario. La importación de la pantalla y la de Claude usan el mismo código
+(`src/worker/importar.ts`).
+
+Lo que viene: las funciones de IA del editor (parte 4.4) se suman como herramientas nuevas en `MARKETING_TOOLS`; el envío
+real (parte 6) no necesita herramientas nuevas (programar y ver envíos siguen igual, y la campaña dice su `modo`).
+Prueba: `test/marketing-mcp.test.mjs`.
+
 ## Quién puede qué
 
 | Perfil | Ficha → Marketing | CRM → Marketing (menú) |

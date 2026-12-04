@@ -24,6 +24,10 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   administradores. Todo queda en el historial a nombre de la persona, con origen «Claude».
 - **Documentos** (`documentosMcp.ts`): ver la biblioteca, crear enlaces y preguntar quién leyó qué, con los mismos
   permisos que la pantalla ([DOCUMENTOS.md](DOCUMENTOS.md#desde-claude-y-mapa-de-calor-fase-3-documentosmcpts)).
+- **Email marketing** (`marketingMcp.ts`): todo el módulo (estado y supresión, importar con permiso, segmentos, plantillas,
+  campañas) para Marketing y los administradores, con los mismos permisos y validaciones que la pantalla
+  ([EMAIL-MARKETING.md](EMAIL-MARKETING.md#desde-claude-srcworkermarketingmcpts)). Las herramientas que no le
+  corresponden a alguien no le aparecen en Claude.
 
 ## Una sola vez, el administrador
 

@@ -29,6 +29,10 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   ([EMAIL-MARKETING.md](EMAIL-MARKETING.md#desde-claude-srcworkermarketingmcpts)). Las herramientas que no le
   corresponden a alguien no le aparecen en Claude.
 - **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
+- **Ficha extendida** (`fichaMcp.ts`): `referidos`, `cargar_referido`, `grupo_empresas`, `grupo_empresas_cambiar`,
+  `bocetos`, `boceto_cambiar`, `logos`, `logo_cambiar`, `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
+  `editar_en_lote` y `archivar_registro` (administradores y managers). Subir archivos (bocetos, logos, fotos), quitar
+  bocetos y logos y borrar notas quedan en pantalla.
 - **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros), `produccion_editar` (estado, asignados,
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
   `produccion_agregar_pieza` (kits desglosados) y `produccion_de_empresa` (lo que está en un proveedor o impresor). La

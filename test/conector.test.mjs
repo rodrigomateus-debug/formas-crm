@@ -270,3 +270,51 @@ test('conector: producción, con los perfiles de la pantalla', async () => {
   // Producción: una tarea que no está da el mismo aviso que la pantalla.
   await igual(await deSole('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, sole);
 });
+
+// Ficha extendida por el conector: referidos, grupos, notas de producto, clonar, lote y archivar, con los permisos de la pantalla.
+test('conector: ficha extendida, con los permisos de la pantalla', async () => {
+  const yo = (await call('GET', '/me')).data;
+  const vera = await usuario('vera-ficha', { profile: 'comercial' });
+  const ana = await usuario('ana-ficha', { profile: 'comercial' });
+  const prod = await usuario('pro-ficha', { profile: 'produccion' });
+  const admin = herramienta(mcpDe(await tokenDe({ id: yo.id, name: 'admin' })));
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  const deAna = herramienta(mcpDe(await tokenDe(ana)));
+  const deProd = herramienta(mcpDe(await tokenDe(prod)));
+  const ok = (r) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent; };
+  const igual = async (r, metodo, ruta, body, u) => {
+    const p = await call(metodo, ruta, body, { 'x-dev-user': u.email });
+    assert.ok(p.status >= 400, `${ruta}: ${p.status}`);
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, `Error: ${p.data.error}`);
+  };
+  const emp = (await call('POST', '/records/company', { props: { name: `Ficha conector ${RUN}`, owner_id: vera.id } })).data;
+  const emp2 = (await call('POST', '/records/company', { props: { name: `Ficha conector B ${RUN}`, owner_id: vera.id } })).data;
+  // Referidos: de su cliente sí; de un cliente de otra, el mismo error que en la pantalla.
+  ok(await deVera('cargar_referido', { referidor_id: emp.id, nombre: `Recomendado ${RUN}`, empresa: `Empresa recomendada ${RUN}`, contacto: 'recomendado@example.com' }));
+  assert.ok(JSON.stringify(ok(await deVera('referidos', { type: 'company', id: emp.id }))).includes(`Recomendado ${RUN}`));
+  await igual(await deAna('referidos', { type: 'company', id: emp.id }), 'GET', `/records/company/${emp.id}/referidos`, undefined, ana);
+  // Grupos de empresas.
+  ok(await deVera('grupo_empresas_cambiar', { accion: 'junto', company_id: emp.id, con: emp2.id }));
+  assert.ok(JSON.stringify(ok(await deVera('grupo_empresas', { company_id: emp.id }))).includes(`Ficha conector B ${RUN}`));
+  await igual(await deAna('grupo_empresas_cambiar', { accion: 'aparte', company_id: emp.id, con: emp2.id }), 'PUT', `/grupos/empresa/${emp.id}`, { con: emp2.id, modo: 'aparte' }, ana);
+  // Notas de producto: las escribe Producción; Ventas las lee pero no las escribe.
+  const sku = `TST${RUN}`.toUpperCase().slice(0, 12);
+  const nota = { sku, texto: 'La tinta blanca no agarra', tipo: 'serigrafia', gravedad: 'ojo' };
+  await igual(await deVera('nota_de_producto', nota), 'POST', `/productos/sku/${sku}/notas`, { texto: nota.texto, tipo: nota.tipo, gravedad: nota.gravedad }, vera);
+  const n = ok(await deProd('nota_de_producto', nota));
+  assert.ok(JSON.stringify(ok(await deVera('notas_de_producto', { sku }))).includes('La tinta blanca'));
+  ok(await deProd('nota_de_producto', { id: n.id ?? n.nota?.id, archivada: true }));
+  // Clonar y editar en lote, con el mismo alcance.
+  const deal = (await call('POST', '/records/deal', { props: { dealname: `Ficha conector ${RUN}`, owner_id: vera.id } })).data;
+  const copia = ok(await deVera('clonar_registro', { type: 'deal', id: deal.id }));
+  assert.equal(copia.name, `Ficha conector ${RUN} (copia)`);
+  const lote = ok(await deAna('editar_en_lote', { type: 'deal', ids: [deal.id], props: { description: 'de otra' } }));
+  assert.equal(lote.updated, 0);
+  assert.equal(lote.failed.length, 1);
+  assert.equal(ok(await deVera('editar_en_lote', { type: 'deal', ids: [deal.id, copia.id], props: { description: 'lote' } })).updated, 2);
+  // Archivar: administradores y managers; se restaura.
+  await igual(await deVera('archivar_registro', { type: 'deal', id: copia.id }), 'DELETE', `/records/deal/${copia.id}`, undefined, vera);
+  ok(await admin('archivar_registro', { type: 'deal', id: copia.id }));
+  ok(await admin('archivar_registro', { type: 'deal', id: copia.id, restaurar: true }));
+});

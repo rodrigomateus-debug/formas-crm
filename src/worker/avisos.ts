@@ -42,11 +42,11 @@ function mimeB64(s: string) {
   return btoa(bin).replace(/.{76}/g, '$&\r\n');
 }
 
-export function armarMail(from: string, to: string, subject: string, text: string, html: string) {
+export function armarMail(from: string, to: string, subject: string, text: string, html: string, fromName = 'Formas Hub') {
   const boundary = `fcrm${Date.now().toString(36)}`;
   const enc = (s: string) => `=?UTF-8?B?${mimeB64(s).replace(/\r\n/g, '')}?=`;
   return [
-    `From: ${enc('Formas Hub')} <${from}>`, `To: <${to}>`, `Subject: ${enc(subject)}`, 'MIME-Version: 1.0',
+    `From: ${enc(fromName)} <${from}>`, `To: <${to}>`, `Subject: ${enc(subject)}`, 'MIME-Version: 1.0',
     `Content-Type: multipart/alternative; boundary="${boundary}"`, '',
     `--${boundary}`, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', mimeB64(text),
     `--${boundary}`, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', mimeB64(html),
@@ -57,12 +57,17 @@ export function armarMail(from: string, to: string, subject: string, text: strin
 async function enviar(env: Env, cfg: AvisosConfig, to: string, subject: string, text: string, html: string, b: Budget) {
   const from = cfg.desde || to;
   b.take();
-  const token = await serviceToken(env, from, SEND_SCOPE);
   b.take();
+  await mandarPorGmail(env, from, to, subject, text, html);
+}
+
+// Un mail desde la casilla `from` (del dominio), con la cuenta de servicio. Lo usan los avisos y las pruebas de las campañas.
+export async function mandarPorGmail(env: Env, from: string, to: string, subject: string, text: string, html: string, fromName?: string) {
+  const token = await serviceToken(env, from, SEND_SCOPE);
   const api = env.GMAIL_API_URL ?? 'https://gmail.googleapis.com';
   const res = await fetch(`${api}/gmail/v1/users/me/messages/send`, {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ raw: b64url(armarMail(from, to, subject, text, html)) }),
+    body: JSON.stringify({ raw: b64url(armarMail(from, to, subject, text, html, fromName)) }),
   });
   if (!res.ok) throw new Error(`Gmail no mandó el mail a ${to}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
 }

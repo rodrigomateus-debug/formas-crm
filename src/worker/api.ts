@@ -39,6 +39,7 @@ import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { buscarGifs } from './gifs';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
 import { borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, listarPlantillas, subirImagen, verPie, verPlantilla, vistaPrevia, type Pie, type Plantilla } from './plantillas';
+import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
 import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
 import { cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, permisoPorImportacion, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, validarPermisoImportacion, type CambioMarketing, type PermisoImportacion } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
@@ -1709,6 +1710,35 @@ api.get('/marketing/pie', async (c) => c.json(await verPie(c.env.DB, c.get('ctx'
 api.put('/marketing/pie', async (c) => c.json(await guardarPie(c.env.DB, c.get('ctx'), await c.req.json<Partial<Pie>>())));
 api.post('/marketing/imagenes', async (c) => c.json(await subirImagen(c.env, c.get('ctx'), origen(c), (await c.req.formData()).get('imagen'))));
 api.get('/marketing/catalogos', async (c) => c.json(await catalogosParaMail(c.env.DB, c.get('ctx'))));
+
+// Campañas (campanas.ts, parte 5): en modo prueba hasta que esté el envío real (parte 6).
+const idc = (c: { req: { param: (k: string) => string } }) => Number(c.req.param('id'));
+api.get('/marketing/campanas', async (c) => c.json(await listarCampanas(c.env.DB, c.get('ctx'))));
+api.post('/marketing/campanas', async (c) => c.json(await crearCampana(c.env.DB, c.get('ctx'), await c.req.json<CuerpoCampana>())));
+api.get('/marketing/campanas/tope', async (c) => c.json({ por_semana: await leerTope(c.env.DB) }));
+api.put('/marketing/campanas/tope', async (c) => c.json(await guardarTope(c.env.DB, c.get('ctx'), await c.req.json())));
+// Correr ya lo programado (lo mismo que hace el cron cada 10 minutos): para un administrador que no quiere esperar.
+api.post('/marketing/campanas/correr', async (c) => {
+  if (c.get('ctx').user.role !== 'admin') throw new HttpError(403, 'Solo un administrador.');
+  return c.json(await correrCampanas(c.env));
+});
+api.get('/marketing/campanas/:id', async (c) => c.json(await verCampana(c.env.DB, c.get('ctx'), idc(c))));
+api.put('/marketing/campanas/:id', async (c) => c.json(await cambiarCampana(c.env.DB, c.get('ctx'), idc(c), await c.req.json<CuerpoCampana>())));
+api.delete('/marketing/campanas/:id', async (c) => c.json(await borrarCampana(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/marketing/campanas/:id/duplicar', async (c) => c.json(await duplicarCampana(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/marketing/campanas/:id/como-plantilla', async (c) => c.json(await comoPlantilla(c.env.DB, c.get('ctx'), origen(c), idc(c), await c.req.json().catch(() => ({})))));
+api.post('/marketing/campanas/:id/vista-previa', async (c) => c.json(await vistaPreviaCampana(c.env.DB, c.get('ctx'), origen(c), idc(c), await c.req.json().catch(() => ({})))));
+api.post('/marketing/campanas/:id/prueba', async (c) => c.json(await mandarPrueba(c.env, c.get('ctx'), origen(c), idc(c), await c.req.json().catch(() => ({})))));
+api.post('/marketing/campanas/:id/revision', async (c) => c.json(await pedirRevision(c.env.DB, c.get('ctx'), origen(c), idc(c))));
+api.post('/marketing/campanas/:id/aprobar', async (c) => c.json(await aprobarCampana(c.env.DB, c.get('ctx'), origen(c), idc(c))));
+api.post('/marketing/campanas/:id/devolver', async (c) => c.json(await devolverCampana(c.env.DB, c.get('ctx'), idc(c), await c.req.json())));
+api.post('/marketing/campanas/:id/programar', async (c) => c.json(await programarCampana(c.env, c.get('ctx'), origen(c), idc(c), await c.req.json())));
+api.post('/marketing/campanas/:id/desprogramar', async (c) => c.json(await desprogramarCampana(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/marketing/campanas/:id/pausar', async (c) => c.json(await pausarCampana(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/marketing/campanas/:id/reanudar', async (c) => c.json(await reanudarCampana(c.env.DB, c.get('ctx'), idc(c))));
+api.post('/marketing/campanas/:id/cancelar', async (c) => c.json(await cancelarCampana(c.env.DB, c.get('ctx'), idc(c))));
+api.get('/marketing/campanas/:id/envios', async (c) => c.json(await enviosDeCampana(c.env.DB, c.get('ctx'), idc(c),
+  { estado: c.req.query('estado'), motivo: c.req.query('motivo'), limite: Number(c.req.query('limite')) || undefined })));
 
 // ---------- Logos del cliente (logos.ts, drive.ts) ----------
 

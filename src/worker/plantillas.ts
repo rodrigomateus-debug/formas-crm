@@ -21,7 +21,7 @@ import { revisarSpam } from './antispam';
 
 const puedeVer = (u: User) => u.role === 'admin' || esMarketing(u);
 function asegurarVer(u: User) { if (!puedeVer(u)) throw new HttpError(403, 'Las plantillas son de Marketing y los administradores.'); }
-function asegurarEditar(u: User) {
+export function asegurarEditar(u: User) {
   asegurarVer(u);
   if (u.role === 'viewer') throw new HttpError(403, 'Tu usuario es de solo lectura.');
 }
@@ -131,7 +131,8 @@ function revisarLink(url: string, donde: string, errores: string[], opcional = f
   if (ACORTADORES.includes(p.hostname.replace(/^www\./, ''))) errores.push(`${donde}: nada de acortadores (${p.hostname}); poné el link completo.`);
 }
 function revisarImagen(src: string, alt: string | undefined, donde: string, errores: string[]) {
-  revisarLink(src, `${donde} (imagen)`, errores);
+  if (!(src ?? '').trim()) errores.push(`${donde}: falta subir la imagen.`);
+  else revisarLink(src, `${donde} (imagen)`, errores);
   if (!(alt ?? '').trim()) errores.push(`${donde}: falta el texto alternativo de la imagen (lo que se lee si no se ve).`);
 }
 const LINKS_TEXTO = /\[([^\]]+)\]\(([^)\s]+)\)/g;

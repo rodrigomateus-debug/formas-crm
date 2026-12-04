@@ -29,6 +29,7 @@ export function PlantillasPanel() {
       <div className="row wrap" style={{ gap: 8, margin: '12px 0' }}>
         <span className="grow" />
         <button className="btn" onClick={() => setPie(true)}>Pie legal</button>
+        {puede && <button className="btn" onClick={() => nav('/marketing/plantillas/nueva?ia=1')}>✨ Nueva con IA</button>}
         {puede && <button className="btn primary" onClick={() => nav('/marketing/plantillas/nueva')}><Icon name="plus" size={16} />Nueva plantilla</button>}
       </div>
       {res.error && <div className="panel panel-body muted">{res.error}</div>}

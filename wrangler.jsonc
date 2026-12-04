@@ -37,7 +37,8 @@
     "APP_URL": "https://hub.formas.ar"
   },
   // :00, :10… ClickUp y Finnegans; :05, :15… Gmail (cada corrida tiene su propio tope de consultas). Ver index.ts.
-  "triggers": { "crons": ["*/10 * * * *", "5-59/10 * * * *"] },
+  // :02, :07, :12… las campañas de email marketing (campanas.ts): el envío real va en su propia corrida.
+  "triggers": { "crons": ["*/10 * * * *", "5-59/10 * * * *", "2-59/5 * * * *"] },
   // La base D1 no tiene región en Sudamérica: con Smart Placement el Worker corre al lado de la base y cada pantalla
   // hace un solo viaje largo (navegador → Worker) en vez de uno por consulta.
   "placement": { "mode": "smart" },

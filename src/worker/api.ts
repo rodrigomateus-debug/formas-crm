@@ -44,6 +44,7 @@ import { borrarSeccion, cambiarSeccion, crearSeccion, listarSecciones } from './
 import { listarInicios, verInicio } from './inicios';
 import { guardarMarca, listarVersiones, restaurarVersion, verMarca, verVersion, type Marca } from './plantillas';
 import { borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, listarPlantillas, subirImagen, verPie, verPlantilla, vistaPrevia, type Pie, type Plantilla } from './plantillas';
+import { guardarEnvio, verEnvio } from './envio';
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
 import { segmentosSugeridos, agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
 import { cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
@@ -1702,8 +1703,12 @@ api.put('/marketing/campanas/tope', async (c) => c.json(await guardarTope(c.env.
 // Correr ya lo programado (lo mismo que hace el cron cada 10 minutos): para un administrador que no quiere esperar.
 api.post('/marketing/campanas/correr', async (c) => {
   if (c.get('ctx').user.role !== 'admin') throw new HttpError(403, 'Solo un administrador.');
-  return c.json(await correrCampanas(c.env));
+  // Desde un botón manda mails reales a lo sumo 20 segundos; lo demás sigue en el cron de marketing (cada 5 minutos).
+  return c.json(await correrCampanas(c.env, { hasta: Date.now() + 20_000 }));
 });
+// Envío real (envio.ts, parte 6): la configuración (la ven Marketing y Admin; la cambia Admin) y cómo está la cuenta de SES.
+api.get('/marketing/envio', async (c) => c.json(await verEnvio(c.env, c.get('ctx'), origen(c), { probar: c.req.query('probar') === '1' })));
+api.put('/marketing/envio', async (c) => c.json(await guardarEnvio(c.env, c.get('ctx'), await c.req.json())));
 api.get('/marketing/campanas/:id', async (c) => c.json(await verCampana(c.env.DB, c.get('ctx'), idc(c))));
 api.put('/marketing/campanas/:id', async (c) => c.json(await cambiarCampana(c.env.DB, c.get('ctx'), idc(c), await c.req.json<CuerpoCampana>())));
 api.delete('/marketing/campanas/:id', async (c) => c.json(await borrarCampana(c.env.DB, c.get('ctx'), idc(c))));

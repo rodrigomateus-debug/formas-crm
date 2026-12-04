@@ -13,11 +13,12 @@ Se hace en partes, cada una en su PR. La fase 1 del documento son 7:
 | 3 | Segmentos y listas (sobre los filtros y etiquetas de siempre), con conteo y exclusiones | Publicado (PR #206) |
 | 4 | Plantillas de marca y editor por bloques, con pie legal | Publicado (PR #210) |
 | 5 | Campañas: prueba, aprobación por otra persona, programación (solo en modo prueba) | Abajo |
-| 6 | Envío real por un proveedor (Amazon SES propuesto), bajas en un clic, frenos y calentamiento | Pendiente |
+| 6 | Envío real por Amazon SES (elegido el 04/12/2026), bajas en un clic, frenos y calentamiento | Abajo |
 | 7 | Métricas por campaña y tablero de salud en Analíticas | Pendiente |
 
-Antes de la parte 6 hacen falta cosas que no son código: OK del gasto del proveedor, nombre del subdominio y su DNS, casilla
-de respuestas, revisión del abogado, inscripción de la base y las bajas y rebotes de DataCrush.
+Para prender el envío real (parte 6) hacen falta cosas que no son código: la cuenta de AWS y su salida del sandbox, el
+subdominio y su DNS, la casilla de respuestas, la revisión del abogado, la inscripción de la base y las bajas y rebotes de
+DataCrush (ver [Puesta en marcha](#puesta-en-marcha-lo-que-no-es-código)).
 
 ## Parte 1: estado de marketing y supresión (`src/worker/marketing.ts`, migración 0120)
 
@@ -313,7 +314,7 @@ aprobado; «Traer de nuevo la plantilla» vuelve a copiarla), a un segmento o li
 - **Programación en hora de Argentina** (CAM-04): se pasa a UTC con la zona horaria, así que si vuelve el horario de
   verano se ajusta solo. También «Mandar ahora». Se puede desprogramar, pausar, reanudar y cancelar: lo que no salió, no
   sale (CAM-07).
-- **El envío** (cron cada 10 minutos): al llegar la hora se arma la lista con la misma consulta del conteo y se guarda un
+- **El envío** (cron de marketing, cada 5 minutos): al llegar la hora se arma la lista con la misma consulta del conteo y se guarda un
   renglón por casilla (`mk_envios`, único por campaña: nunca dos veces lo mismo a la misma casilla aunque esté en dos
   listas o se corte y se reintente, CAM-05). Después, de a lotes, justo antes de cada mail se vuelve a mirar la
   supresión, el permiso, el tema y el **tope de la semana** (CAM-06: 2 mails de marketing por contacto en 7 días; lo cambia
@@ -334,6 +335,76 @@ API: `GET`/`POST /api/marketing/campanas`, `GET`/`PUT`/`DELETE /api/marketing/ca
 `/reanudar`, `/cancelar`, `/duplicar`, `/como-plantilla`; `GET /:id/envios`; `GET`/`PUT /api/marketing/campanas/tope`;
 `POST /api/marketing/campanas/correr` (Admin: corre ya lo que hace el cron).
 
+## Parte 6: envío real por Amazon SES (`src/worker/envio.ts`, `Envio.tsx`, migración 0128)
+
+Rodrigo eligió Amazon SES el 04/12/2026 (análisis de proveedores en el doc «Proveedor de envío para Email marketing»).
+En **CRM → Marketing → Envío**, la configuración y cómo está la cuenta. La ven Marketing y Admin; la cambia solo Admin y
+cada cambio queda en `mk_config_cambios`.
+
+- **La llave «envío real»**: apagada, todo sigue en modo prueba. Prendida, la campaña que se programa queda en modo
+  «real» y sale de verdad. Programarla pide confirmar que sale de verdad (`confirmo_real`, en la pantalla con el número
+  de contactos de hoy). No se prende si falta algo: claves de AWS, clave de los links, dirección de envío, casilla de
+  respuestas, configuration set o el domicilio del pie. Apagarla deja esperando las campañas que se estaban mandando.
+- **Cómo sale**: el cron de marketing (`2-59/5 * * * *`, su propia corrida para no quitarle tiempo ni consultas al
+  resto) manda hasta 4 minutos por corrida, de a lotes de 100, a la **tasa por segundo** configurada (y nunca más de lo
+  que permite la cuenta de SES), hasta el **tope por día** (24 horas corridas; también se respeta el cupo de SES). Una
+  sola corrida manda a la vez. Cada mail se arma con los datos de su contacto (variables, bloques condicionales, firma)
+  y justo antes de salir se vuelve a mirar supresión, permiso, tema y el tope de la semana.
+- **Remitente**: «Formas» o «Nombre de Formas» desde la dirección configurada (el subdominio verificado en SES). Las
+  respuestas van a quien firma, si es de Formas, o a la casilla de respuestas.
+- **Baja y preferencias** (LEG-01, BAJ-01): cada mail lleva links firmados (`/d/mk/p/<envío>.<firma>`, nadie da de baja a
+  otro cambiando el número; clave `MK_SECRET`). «Darme de baja» y «Elegir qué recibir» abren una página sin login donde
+  la persona elige temas o se da de baja de todo. Además va `List-Unsubscribe` + `List-Unsubscribe-Post` para el botón
+  de baja en un clic de Gmail y Yahoo (RFC 8058: un POST a `/d/mk/baja/<token>`). La baja es al instante, por mail, y
+  queda en el historial con origen «contacto». Sacar todos los temas es darse de baja.
+- **Catálogos**: el botón de un bloque catálogo lleva a `/d/mk/c/<token>/<documento>`, que crea (la primera vez) el
+  enlace de Documentos propio de ese contacto, así se ve quién lo leyó.
+- **Lo que avisa SES** (por SNS a `/hooks/ses/<clave>`; la dirección con su clave la ve solo Admin, en la pantalla):
+  rebote duro → supresión «rebote_duro»; queja → supresión «queja» (si el proveedor tapó la dirección, vale la del
+  envío); entrega, rechazo y lo demás quedan en `mk_ses_eventos` para las métricas (parte 7). La suscripción de SNS se
+  confirma sola.
+- **Reintentos y errores**: si SES pide esperar (tasa, cupo, caído), el mail vuelve a la fila y sigue en la próxima
+  corrida, con «Esperando» en el historial de la campaña. Si SES lo rechaza (dirección inválida, sandbox), queda «error»
+  con el motivo. Si una corrida se corta mientras mandaba, esos quedan «dudoso» y no se reintentan, para no mandar dos
+  veces.
+- **Frenos**: la campaña se pausa sola con 4% o más de rebotes duros (desde 100 enviados) o 0,1% o más de quejas (desde 2
+  quejas). AWS revisa la cuenta con 5% de rebotes o 0,1% de quejas y puede pausarla con 10% o 0,5%. Si AWS pausó la
+  cuenta o las claves no andan, se pausan las campañas que se estaban mandando. Se reanudan a mano.
+- **Números**: en Envío, lo mandado en 24 horas contra el tope, y en 30 días enviados, rebotes y quejas. En la campaña,
+  entregados, rebotes, quejas, rechazados y dudosos, con la lista de cada uno.
+
+Secretos del Worker: `AWS_SES_ACCESS_KEY_ID`, `AWS_SES_SECRET_ACCESS_KEY` y `MK_SECRET` (si falta, se usa
+`SESSION_SECRET`). La firma de AWS (Signature Version 4) está hecha a mano con WebCrypto (`firmaV4`, probada con el
+ejemplo de la documentación de AWS).
+
+API: `GET /api/marketing/envio` (`?probar=1` consulta la cuenta de SES), `PUT /api/marketing/envio` (Admin);
+`/d/mk/p/:t` (GET y POST), `/d/mk/baja/:t` (POST, un clic), `/d/mk/c/:t/:doc`, `POST /hooks/ses/:clave`. Prueba:
+`test/envio-real.test.mjs` (SES simulado).
+
+### Puesta en marcha: lo que no es código
+
+En este orden (el DNS y AWS los hace quien administre el dominio y la cuenta de AWS):
+
+1. **Cuenta de AWS y SES** en una región (por ejemplo us-east-1).
+2. **Subdominio de envío** (por ejemplo `novedades.formas.ar`, sin mezclar con el dominio de los mails del equipo): en
+   SES → Identities, crearlo como dominio con Easy DKIM y cargar en el DNS los 3 registros CNAME que da. Configurar un
+   MAIL FROM propio (MX y TXT de SPF que da SES) y un DMARC para el subdominio (para empezar, `p=none` con un mail que
+   reciba los reportes).
+3. **Configuration set** (por ejemplo `hub-marketing`) con un destino de eventos a **SNS** con rebotes, quejas, entregas y
+   rechazos. En SNS, suscribir por HTTPS la dirección que muestra Marketing → Envío (se confirma sola).
+4. **Usuario de AWS** solo con permiso para mandar y consultar la cuenta (`ses:SendEmail` y `ses:GetAccount`), y sus
+   claves como secretos del Worker en Cloudflare: `AWS_SES_ACCESS_KEY_ID` y `AWS_SES_SECRET_ACCESS_KEY`. Además
+   `MK_SECRET`, cualquier texto largo al azar.
+5. **Casilla de respuestas** (por ejemplo un grupo de Google) para las campañas que firma «Formas».
+6. **Salir del sandbox**: en SES → «Request production access», tipo Marketing, contando que la base es de clientes y
+   personas que dieron permiso, que cada mail tiene baja en un clic y que rebotes y quejas van solos a la supresión.
+   Mientras tanto se puede probar de punta a punta mandando solo a casillas verificadas en SES (hasta 200 por día).
+7. **Abogado**: revisar el pie legal y la página de baja y preferencias. **Inscripción de la base** y cargar las bajas y
+   rebotes de DataCrush en la supresión (Supresión → Cargar desde CSV) antes del primer envío.
+8. En **Marketing → Envío**: cargar dirección, casilla, región y configuration set, «Consultar la cuenta de SES», y
+   «Prender el envío real». Para calentar el subdominio, empezar con un tope por día bajo, con los contactos más
+   comprometidos, y subirlo de a poco mientras no haya rebotes ni quejas.
+
 ## Desde Claude (`src/worker/marketingMcp.ts`)
 
 Pedido de Rodrigo del 04/12/2026: que Marketing pueda manejar todo el módulo pidiéndoselo a su Claude, por el conector
@@ -349,7 +420,8 @@ igual, dan error.
 | `marketing_segmentos`, `marketing_contar_segmento`, `marketing_guardar_segmento`, `marketing_borrar_segmento`, `marketing_lista` | Marketing y Admin |
 | `marketing_plantillas`, `marketing_vista_previa` (con la revisión antispam), `marketing_guardar_plantilla` (secciones, columnas y estilos), `marketing_borrar_plantilla`, `marketing_ia` (asunto, texto, sección o mail entero; por la misma ruta que la pantalla, con su tope diario), `marketing_subir_imagen` (url o base64), `marketing_catalogos`, `marketing_pie`, `marketing_marca`, `marketing_secciones`, `marketing_guardar_seccion`, `marketing_borrar_seccion`, `marketing_inicios` (parte 4.5), `marketing_versiones`, `marketing_restaurar_version` (parte 4.6) | Marketing y Admin |
 | `marketing_campanas`, `marketing_guardar_campana`, `marketing_campana_copiar`, `marketing_borrar_campana`, `marketing_campana_vista_previa`, `marketing_campana_prueba`, `marketing_campana_estado` (revisión, aprobar, devolver, programar, pausar, cancelar…), `marketing_campana_envios` | Marketing y Admin |
-| `marketing_guardar_pie`, `marketing_guardar_marca`, `marketing_tope`, `marketing_importar_supresion`, `marketing_correr_campanas` | Solo Admin |
+| `marketing_envio` (parte 6: configuración, lo que falta, números y, con `probar`, la cuenta de SES) | Marketing y Admin |
+| `marketing_guardar_pie`, `marketing_guardar_marca`, `marketing_tope`, `marketing_importar_supresion`, `marketing_correr_campanas`, `marketing_guardar_envio` (prender o apagar el envío real, dirección, tasa, tope por día) | Solo Admin |
 
 «Solo mira» con perfil Marketing ve las de lectura; las que cambian algo le dan error, como en la pantalla. Importar desde
 Claude exige `confirmo: true`, que Claude solo puede mandar si la persona confirmó en la conversación el texto de
@@ -358,16 +430,17 @@ confirmación; queda registrado con su usuario. La importación de la pantalla y
 
 Estas herramientas llaman directo a las funciones del módulo: las rutas `/marketing/*` no tienen reglas en el middleware de
 `api.ts`, los permisos están dentro de cada función y la ficha se revisa con `assertVisible`. La IA (`marketing_ia`) y lo de la parte 4.5
-(marca, secciones del equipo, galería) ya van por `llamarApi`. El envío real (parte 6) no necesita herramientas nuevas (programar y ver envíos siguen igual, y la campaña
-dice su `modo`).
+(marca, secciones del equipo, galería) ya van por `llamarApi`. El envío real (parte 6) suma `marketing_envio` y
+`marketing_guardar_envio` por `llamarApi`; programar con el envío real prendido pide `confirmo_real: true`, que Claude
+solo manda si la persona lo confirmó. La dirección de SNS (lleva una clave) y las claves de AWS no salen por Claude.
 Prueba: `test/marketing-mcp.test.mjs`.
 
 ## Quién puede qué
 
 | Perfil | Ficha → Marketing | CRM → Marketing (menú) |
 |---|---|---|
-| Admin | Ve y cambia; da de baja | Arma segmentos, listas, plantillas y campañas; aprueba campañas de otros; cambia el pie legal y el tope semanal; ve la supresión y la carga desde un CSV |
-| Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Arma segmentos, listas, plantillas y campañas; manda pruebas; aprueba campañas que no armó ni cambió; ve el pie legal y la supresión, no los cambia |
+| Admin | Ve y cambia; da de baja | Arma segmentos, listas, plantillas y campañas; aprueba campañas de otros; cambia el pie legal y el tope semanal; ve la supresión y la carga desde un CSV; configura el envío real y lo prende o apaga |
+| Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Arma segmentos, listas, plantillas y campañas; manda pruebas; aprueba campañas que no armó ni cambió; programa campañas reales (confirmando); ve el pie legal, la supresión y el envío, no los cambia |
 | Comercial y Back office | Ve el estado de lo que ve (para no mandar masivos desde Gmail a quien se dio de baja); puede dar de baja, nunca dar de alta | No |
 | Producción y Logística | No | No |
 | Solo mira | Ve, no cambia | Según su perfil |

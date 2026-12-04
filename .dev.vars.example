@@ -43,3 +43,8 @@ DNS_API_URL=http://localhost:8792/dns-query
 # Corrida urgente del agente (test/facturacion-disparo.test.mjs): GitHub simulado en el mismo puerto.
 FACT_GH_TOKEN=prueba
 GITHUB_API_URL=http://localhost:8791/github
+# Envío real de marketing (test/envio-real.test.mjs): Amazon SES simulado en el puerto 8789, claves de prueba.
+AWS_SES_ACCESS_KEY_ID=prueba
+AWS_SES_SECRET_ACCESS_KEY=prueba
+SES_API_URL=http://localhost:8789
+MK_SECRET=prueba-links-de-baja

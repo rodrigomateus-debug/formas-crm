@@ -6,8 +6,8 @@ import { Select } from '../Select';
 import { MOTIVOS } from './Segmentos';
 
 // Email marketing, parte 5 (src/worker/campanas.ts, docs/EMAIL-MARKETING.md): campañas. Se arman con una plantilla, un
-// segmento o lista y un tema; las aprueba otra persona y se programan en hora de Argentina. Hasta la parte 6 corren en modo
-// prueba: se ve a quién le habría llegado y a quién se salteó y por qué, sin mandar nada (salvo las pruebas a casillas de Formas).
+// segmento o lista y un tema; las aprueba otra persona y se programan en hora de Argentina. Hasta que se prende el envío real
+// (parte 6, pestaña Envío) corren en modo prueba: se ve a quién le habría llegado y a quién se salteó y por qué, sin mandar nada.
 
 type Estado = 'borrador' | 'en_revision' | 'aprobada' | 'programada' | 'enviando' | 'enviada' | 'pausada' | 'cancelada';
 const ESTADO: Record<Estado, { texto: string; clase: string }> = {
@@ -25,6 +25,7 @@ const ACCION: Record<string, string> = {
   creada: 'La creó', cambiada: 'La cambió', volvio_a_revision: 'Volvió a revisión', pidio_revision: 'Pidió revisión', aprobada: 'La aprobó',
   devuelta: 'La devolvió', programada: 'La programó', desprogramada: 'La desprogramó', arranco: 'Arrancó el envío', terminada: 'Terminó',
   pausada: 'La pausó', reanudada: 'La reanudó', cancelada: 'La canceló', borrada: 'La borró', prueba: 'Mandó una prueba', error: 'Error',
+  frenada: 'Se pausó sola', en_espera: 'Esperando',
 };
 const n = (x: number) => (x ?? 0).toLocaleString('es-AR');
 const ZONA = 'America/Argentina/Buenos_Aires';
@@ -45,7 +46,7 @@ interface Fila {
 export function CampanasPanel() {
   const { meta } = useMeta();
   const nav = useNavigate();
-  const res = useAsync(() => http<{ campanas: Fila[]; tope: number; temas: Array<{ clave: string; nombre: string }> }>('GET', '/marketing/campanas'), []);
+  const res = useAsync(() => http<{ campanas: Fila[]; tope: number; temas: Array<{ clave: string; nombre: string }>; envio_real: boolean }>('GET', '/marketing/campanas'), []);
   const [nueva, setNueva] = useState(false);
   const [tope, setTope] = useState(false);
   const puede = meta.me.role !== 'viewer';
@@ -55,7 +56,9 @@ export function CampanasPanel() {
     <>
       <p className="muted small" style={{ maxWidth: 760 }}>
         Un mail a un segmento o lista, de un tema. La aprueba otra persona antes de programarla, y si se cambia algo después vuelve a revisión.
-        <b> Por ahora corren en modo prueba:</b> se ve a quién le habría llegado y a quién se salteó y por qué, pero no sale ningún mail hasta que esté el envío real.
+        {res.data?.envio_real
+          ? <b> El envío real está prendido: las que se programen salen de verdad por Amazon SES.</b>
+          : <><b> Por ahora corren en modo prueba:</b> se ve a quién le habría llegado y a quién se salteó y por qué, pero no sale ningún mail hasta que un administrador prenda el envío real (pestaña Envío).</>}
       </p>
       <div className="row wrap" style={{ gap: 8, margin: '12px 0' }}>
         <span className="small muted">Tope: {res.data?.tope ?? '…'} mails de marketing por contacto en 7 días</span>
@@ -150,11 +153,14 @@ interface Campana {
   modo: 'prueba' | 'real'; estado: Estado; creo: string | null; pidio: string | null; aprobo: string | null; aprobada_at: string | null;
   programada_para: string | null; iniciada_at: string | null; terminada_at: string | null; updated_at: string;
   resumen: { total: number; entran: number; repetidos: number; excluidos: Record<string, number> } | null;
-  envios: { pendiente: number; simulado: number; enviado: number; salteado: number; cancelado: number; salteados: Record<string, number> };
+  envios: { pendiente: number; enviando: number; simulado: number; enviado: number; salteado: number; cancelado: number; error: number; dudoso: number;
+    salteados: Record<string, number>; entregados: number; rebotes: number; quejas: number };
+  envio_real: boolean;
   eventos: Array<{ accion: string; detalle: unknown; created_at: string; quien: string | null }>;
   puede: Record<'editar' | 'pedir_revision' | 'aprobar' | 'devolver' | 'programar' | 'desprogramar' | 'pausar' | 'reanudar' | 'cancelar' | 'borrar' | 'probar', boolean>;
   aprueba_otro: boolean; tope: number;
 }
+const real = (c: Campana) => c.modo === 'real' || (c.envio_real && ['borrador', 'en_revision', 'aprobada'].includes(c.estado));
 interface Vista {
   asunto: string; preheader: string; html: string; texto: string; kb: number; remitente: string; errores: string[]; avisos: string[];
   conteo: { total: number; entran: number; repetidos: number; excluidos: Record<string, number> } | null;
@@ -206,9 +212,12 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
         </div>
       </div>
 
-      {c.modo === 'prueba' && <div className="panel panel-body small mk-avisos" style={{ marginBottom: 12 }}>
+      {real(c) && c.modo === 'prueba' && <div className="panel panel-body small mk-avisos" style={{ marginBottom: 12 }}>
+        <b>El envío real está prendido.</b> Cuando la programes, sale de verdad por Amazon SES, a la tasa y con el tope por día de Marketing → Envío.
+      </div>}
+      {!real(c) && c.modo === 'prueba' && <div className="panel panel-body small mk-avisos" style={{ marginBottom: 12 }}>
         <b>Modo prueba.</b> Al llegar la hora se arma la lista y se controla cada mail como si saliera, pero no se manda ninguno: queda «simulado».
-        El envío real llega con la conexión al proveedor de mails.
+        Para mandar de verdad, un administrador prende el envío real en Marketing → Envío.
       </div>}
 
       <Pasos c={c} accion={accion} abrir={setModal} />
@@ -292,31 +301,38 @@ function Pasos({ c, accion, abrir }: { c: Campana; accion: (a: string, ok: strin
 function Resultado({ c }: { c: Campana }) {
   const [ver, setVer] = useState<string | null>(null);
   const e = c.envios;
-  if (!c.resumen && !e.simulado && !e.enviado && !e.salteado && !e.pendiente) return null;
+  if (!c.resumen && !e.simulado && !e.enviado && !e.salteado && !e.pendiente && !e.error) return null;
   const llegaron = e.simulado + e.enviado;
+  const chip = (k: string, texto: string) => <button className={`chip${ver === k ? ' on' : ''}`} onClick={() => setVer(ver === k ? null : k)}>{texto}</button>;
   return (
     <div className="panel"><div className="panel-head"><h3>{c.modo === 'prueba' ? 'Resultado de la simulación' : 'Resultado'}</h3></div>
       <div className="panel-body stack small" style={{ gap: 6 }}>
-        <div>{c.modo === 'prueba' ? 'Le habría llegado a' : 'Le llegó a'} <b>{n(llegaron)}</b>{e.pendiente ? ` · faltan ${n(e.pendiente)}` : ''}{e.cancelado ? ` · ${n(e.cancelado)} no salieron por la cancelación` : ''}</div>
+        <div>{c.modo === 'prueba' ? 'Le habría llegado a' : 'Salió a'} <b>{n(llegaron)}</b>{e.pendiente + e.enviando ? ` · faltan ${n(e.pendiente + e.enviando)}` : ''}{e.cancelado ? ` · ${n(e.cancelado)} no salieron por la cancelación` : ''}</div>
+        {c.modo === 'real' && e.enviado > 0 && <div>Entregados {n(e.entregados)} · rebotes duros {n(e.rebotes)} · marcaron spam {n(e.quejas)}
+          <span className="muted"> (los rebotes y las quejas ya están en la supresión; las aperturas y los clics llegan con las métricas)</span></div>}
+        {e.error > 0 && <div>SES no aceptó {n(e.error)}.</div>}
+        {e.dudoso > 0 && <div>{n(e.dudoso)} quedaron en duda: la corrida se cortó mientras salían y no se reintentan, para no mandarlos dos veces.</div>}
         {e.salteado > 0 && <div>Salteados al mandar: {Object.entries(e.salteados).map(([k, v]) => `${MOTIVO[k] ?? k} ${n(v)}`).join(' · ')}</div>}
         {c.resumen && <div className="muted">Al arrancar: {n(c.resumen.total)} en el segmento, {n(c.resumen.entran)} con mail que podía recibir
           {Object.entries(c.resumen.excluidos).filter(([, v]) => v).map(([k, v]) => ` · ${MOTIVO[k] ?? k} ${n(v)}`).join('')}.</div>}
         <div className="row wrap" style={{ gap: 6 }}>
-          <button className={`chip${ver === 'llegaron' ? ' on' : ''}`} onClick={() => setVer(ver === 'llegaron' ? null : 'llegaron')}>Ver a quiénes</button>
-          {e.salteado > 0 && <button className={`chip${ver === 'salteado' ? ' on' : ''}`} onClick={() => setVer(ver === 'salteado' ? null : 'salteado')}>Ver salteados</button>}
+          {chip('llegaron', 'Ver a quiénes')}
+          {e.salteado > 0 && chip('salteado', 'Ver salteados')}
+          {e.error > 0 && chip('error', 'Ver los que no aceptó')}
+          {e.dudoso > 0 && chip('dudoso', 'Ver los dudosos')}
         </div>
-        {ver && <ListaEnvios id={c.id} estado={ver === 'llegaron' ? (c.modo === 'prueba' ? 'simulado' : 'enviado') : 'salteado'} />}
+        {ver && <ListaEnvios id={c.id} estado={ver === 'llegaron' ? (c.modo === 'prueba' ? 'simulado' : 'enviado') : ver} />}
       </div>
     </div>
   );
 }
 
 function ListaEnvios({ id, estado }: { id: number; estado: string }) {
-  const res = useAsync(() => http<{ envios: Array<{ email: string; contact_id: number | null; name: string | null; motivo: string | null }> }>('GET', `/marketing/campanas/${id}/envios?estado=${estado}&limite=200`), [id, estado]);
+  const res = useAsync(() => http<{ envios: Array<{ email: string; contact_id: number | null; name: string | null; motivo: string | null; error: string | null; rebote: string | null; queja_at: string | null }> }>('GET', `/marketing/campanas/${id}/envios?estado=${estado}&limite=200`), [id, estado]);
   if (!res.data) return <Cargando chico />;
   return (
     <ul style={{ margin: 0, paddingLeft: 18 }}>
-      {res.data.envios.map((v) => <li key={v.email}>{v.contact_id ? <Link to={recordUrl('contact', v.contact_id)}>{v.name || v.email}</Link> : v.email} <span className="muted">{v.email}{v.motivo ? ` · ${MOTIVO[v.motivo] ?? v.motivo}` : ''}</span></li>)}
+      {res.data.envios.map((v) => <li key={v.email}>{v.contact_id ? <Link to={recordUrl('contact', v.contact_id)}>{v.name || v.email}</Link> : v.email} <span className="muted">{v.email}{v.motivo ? ` · ${MOTIVO[v.motivo] ?? v.motivo}` : ''}{v.error ? ` · ${v.error}` : ''}{v.rebote === 'Permanent' ? ' · rebotó' : ''}{v.queja_at ? ' · marcó spam' : ''}</span></li>)}
       {res.data.envios.length === 200 && <li className="muted">Se muestran los primeros 200.</li>}
     </ul>
   );
@@ -407,22 +423,31 @@ function Programar({ c, onClose, onListo }: { c: Campana; onClose: () => void; o
   const [fecha, setFecha] = useState(manana);
   const [hora, setHora] = useState('10:00');
   const [guardando, setGuardando] = useState(false);
-  const ir = async (body: unknown) => {
+  // Con el envío real: a cuántos le llega hoy (el conteo de la vista previa) y la confirmación de que sale de verdad.
+  const esReal = real(c);
+  const [confirmo, setConfirmo] = useState(false);
+  const conteo = useAsync(() => (esReal ? http<Vista>('POST', `/marketing/campanas/${c.id}/vista-previa`, {}) : Promise.resolve(null)), [c.id, esReal]);
+  const ir = async (body: Record<string, unknown>) => {
     setGuardando(true);
-    try { await http('POST', `/marketing/campanas/${c.id}/programar`, body); toast('Campaña programada'); onListo(); }
+    try { await http('POST', `/marketing/campanas/${c.id}/programar`, { ...body, ...(esReal ? { confirmo_real: confirmo } : {}) }); toast('Campaña programada'); onListo(); }
     catch (e) { toast((e as Error).message, true); setGuardando(false); }
   };
   return (
     <Modal title="Programar el envío" onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Cancelar</button>
-      <button className="btn" disabled={guardando} onClick={() => confirm('¿Arrancar ahora?') && ir({ ahora: true })}>Mandar ahora</button>
-      <button className="btn primary" disabled={guardando || !fecha || !hora} onClick={() => ir({ fecha: `${fecha} ${hora}` })}>Programar</button>
+      <button className="btn" disabled={guardando || (esReal && !confirmo)} onClick={() => confirm('¿Arrancar ahora?') && ir({ ahora: true })}>Mandar ahora</button>
+      <button className="btn primary" disabled={guardando || !fecha || !hora || (esReal && !confirmo)} onClick={() => ir({ fecha: `${fecha} ${hora}` })}>Programar</button>
     </>}>
       <div className="row wrap" style={{ gap: 10 }}>
         <label className="field">Día<input className="input" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
         <label className="field">Hora (Argentina)<input className="input" type="time" value={hora} onChange={(e) => setHora(e.target.value)} /></label>
       </div>
-      {c.modo === 'prueba' && <p className="small muted">En modo prueba no sale ningún mail: se simula.</p>}
+      {!esReal && <p className="small muted">En modo prueba no sale ningún mail: se simula.</p>}
+      {esReal && <div className="panel panel-body small mk-avisos" style={{ marginTop: 12 }}>
+        <b>Sale de verdad.</b> {conteo.data?.conteo ? <>Hoy le llega a <b>{n(conteo.data.conteo.entran)}</b> {conteo.data.conteo.entran === 1 ? 'contacto' : 'contactos'}. </> : null}
+        Arranca a la hora elegida (con «Mandar ahora», en los próximos 5 minutos) y sale de a poco, a la tasa y con el tope por día de Marketing → Envío.
+        <label className="row" style={{ gap: 8, marginTop: 8 }}><input type="checkbox" checked={confirmo} onChange={(e) => setConfirmo(e.target.checked)} />Confirmo que esta campaña sale de verdad</label>
+      </div>}
     </Modal>
   );
 }

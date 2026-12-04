@@ -31,8 +31,8 @@ import {
 // Estas herramientas llaman directo a las funciones del módulo y no pasan por los middlewares de api.ts: no hace falta,
 // porque /marketing/* no tiene reglas de perfil en el middleware (SIN_MARKETING no lo toca), los permisos están adentro de
 // cada función y la ficha del contacto se revisa con assertVisible, como en registroVisible. Lo nuevo (la IA, parte 4.4)
-// ya va por llamarApi (mcpPuente.ts). El envío real (parte 6) no necesita herramientas nuevas: marketing_campana_estado
-// (programar) y marketing_campana_envios siguen sirviendo, y la campaña dice en `modo` si es prueba o real.
+// ya va por llamarApi (mcpPuente.ts). El envío real (parte 6) suma marketing_envio y marketing_guardar_envio (por llamarApi);
+// programar una campaña con el envío real prendido pide confirmo_real, y marketing_campana_envios muestra lo que pasó.
 
 interface Tool {
   name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean;
@@ -547,7 +547,8 @@ export const MARKETING_TOOLS: Tool[] = [
     name: 'marketing_campana_estado',
     description: 'Mueve una campaña en su flujo. accion: pedir_revision (de borrador; corre los controles), aprobar (la aprueba otra persona: no quien la armó, la cambió o pidió la revisión), '
       + 'devolver (con motivo, vuelve a borrador), programar (fecha "2026-12-10 09:30" en hora de Argentina, hasta 90 días, o ahora: true), desprogramar, pausar, reanudar, cancelar '
-      + '(lo que no salió, no sale). Antes de aprobar o programar, confirmalo con la persona.',
+      + '(lo que no salió, no sale). Antes de aprobar o programar, confirmalo con la persona. Si el envío real está prendido (marketing_envio), programar manda mails de verdad '
+      + 'y pide confirmo_real: true, que solo podés mandar si la persona lo confirmó en la conversación sabiendo a cuántos le llega.',
     ver: deMarketing,
     inputSchema: {
       type: 'object',
@@ -556,7 +557,8 @@ export const MARKETING_TOOLS: Tool[] = [
         accion: { type: 'string', enum: ['pedir_revision', 'aprobar', 'devolver', 'programar', 'desprogramar', 'pausar', 'reanudar', 'cancelar'] },
         motivo: { type: 'string', description: 'Para devolver: qué hay que cambiar.' },
         fecha: { type: 'string', description: 'Para programar: día y hora de Argentina (AAAA-MM-DD HH:MM).' },
-        ahora: { type: 'boolean', description: 'Para programar: arrancar ya.' },
+        ahora: { type: 'boolean', description: 'Para programar: arrancar ya (con el envío real, arranca en los próximos 5 minutos).' },
+        confirmo_real: { type: 'boolean', description: 'Para programar con el envío real prendido: la persona confirmó que sale de verdad.' },
       },
       required: ['id', 'accion'],
     },
@@ -567,7 +569,7 @@ export const MARKETING_TOOLS: Tool[] = [
         case 'pedir_revision': return pedirRevision(env.DB, ctx, o, id);
         case 'aprobar': return aprobar(env.DB, ctx, o, id);
         case 'devolver': return devolver(env.DB, ctx, id, { motivo: a.motivo });
-        case 'programar': return programar(env, ctx, o, id, { fecha: a.fecha, ahora: a.ahora });
+        case 'programar': return programar(env, ctx, o, id, { fecha: a.fecha, ahora: a.ahora, confirmo_real: a.confirmo_real === true });
         case 'desprogramar': return desprogramar(env.DB, ctx, id);
         case 'pausar': return pausar(env.DB, ctx, id);
         case 'reanudar': return reanudar(env.DB, ctx, id);
@@ -578,7 +580,8 @@ export const MARKETING_TOOLS: Tool[] = [
   },
   {
     name: 'marketing_campana_envios',
-    description: 'A quiénes les salió (o se simuló, en modo prueba) una campaña y a quiénes no y por qué. estado: pendiente, simulado, enviado, salteado, cancelado; motivo filtra los salteados.',
+    description: 'A quiénes les salió (o se simuló, en modo prueba) una campaña y a quiénes no y por qué. estado: pendiente, enviando, simulado, enviado, salteado, cancelado, '
+      + 'error (SES no lo aceptó) o dudoso (se cortó mientras salía; no se reintenta); motivo filtra los salteados.',
     readOnly: true,
     ver: deMarketing,
     inputSchema: { type: 'object', properties: { id: ID, estado: { type: 'string' }, motivo: { type: 'string' }, limite: { type: 'integer' } }, required: ['id'] },
@@ -593,13 +596,38 @@ export const MARKETING_TOOLS: Tool[] = [
   },
   {
     name: 'marketing_correr_campanas',
-    description: 'Solo administradores: corre ya lo programado (lo mismo que hace el Hub solo cada 10 minutos).',
+    description: 'Solo administradores: corre ya lo programado (lo mismo que hace el Hub solo cada 5 minutos). Mails reales, a lo sumo 20 segundos; el resto sigue solo.',
     ver: admin,
     inputSchema: { type: 'object', properties: {} },
-    run: async (_a, ctx, env) => {
-      if (ctx.user.role !== 'admin') throw new HttpError(403, 'Solo un administrador.');
-      return correrCampanas(env);
+    run: async (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/marketing/campanas/correr'),
+  },
+  // Parte 6: el envío real por Amazon SES (envio.ts), por las mismas rutas que la pantalla «Envío».
+  {
+    name: 'marketing_envio',
+    description: 'El envío real por Amazon SES (parte 6): si está prendido, la dirección de envío, la casilla de respuestas, la región, los mails por segundo y el tope por día, '
+      + 'lo que falta para poder mandar, lo mandado en 24 horas y los rebotes y quejas de 30 días. Con probar: true consulta además la cuenta de SES (si salió del sandbox, '
+      + 'cupo del día, tasa máxima y si AWS la tiene en revisión o pausada).',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { probar: { type: 'boolean' } } },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/marketing/envio', { query: a.probar ? { probar: '1' } : {} }),
+  },
+  {
+    name: 'marketing_guardar_envio',
+    description: 'Solo administradores: cambia la configuración del envío real (queda registrado quién y cuándo). Lo que no mandes queda como estaba. activo: true prende el envío '
+      + 'real (desde ahí, las campañas que se programen salen de verdad); se rechaza si falta algo (claves, dirección, casilla de respuestas, configuration set o domicilio del pie). '
+      + 'Para calentar un dominio nuevo, empezá con un tope por día bajo y subilo de a poco. Confirmá con la persona antes de prender el envío real.',
+    ver: admin,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        activo: { type: 'boolean' }, region: { type: 'string', description: 'Región de AWS, por ejemplo us-east-1.' },
+        desde: { type: 'string', description: 'Dirección de envío, del subdominio verificado en SES.' }, responder_a: { type: 'string', description: 'Casilla de respuestas.' },
+        config_set: { type: 'string', description: 'Configuration set de SES (manda los eventos a SNS).' }, topic_arn: { type: 'string', description: 'ARN del tema de SNS (opcional, para validar).' },
+        por_segundo: { type: 'integer', minimum: 1, maximum: 50 }, por_dia: { type: 'integer', minimum: 1 },
+      },
     },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', '/marketing/envio', { body: a }),
   },
 ];
 

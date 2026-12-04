@@ -4,8 +4,9 @@ import { esMarketing } from './alcance';
 import { DOMINIOS_FORMAS } from './relacion';
 import { normEmail, temasConfig } from './marketing';
 import { consultaSegmento, contarSegmento } from './segmentos';
-import { guardarPlantilla, vistaPrevia, type Bloque } from './plantillas';
+import { armar, catalogos, datosDeContactos, guardarPlantilla, leerMarca, leerPie, todosLosBloques, vistaPrevia, type Bloque } from './plantillas';
 import { mandarPorGmail } from './avisos';
+import { cuentaSes, ErrorSes, FRENO, faltan, leerEnvio, linksDe, mandarSes, remitenteSes, tokenEnvio, type ConfigEnvio } from './envio';
 
 // Email marketing, parte 5 (docs/EMAIL-MARKETING.md, CAM-01 a CAM-09 y CAM-11): campañas, en modo prueba.
 //
@@ -18,6 +19,8 @@ import { mandarPorGmail } from './avisos';
 // «mandar» cada uno se vuelve a mirar la supresión, el permiso, el tema y el tope de la semana (CAM-06). En modo prueba (hasta
 // la parte 6) el renglón queda «simulado»: se ve a quién le habría llegado y a quién se salteó y por qué, sin mandar nada.
 // Lo único que sale de verdad son las pruebas (CAM-02), y solo a casillas de Formas, desde la casilla de quien la pide.
+// Parte 6: con el envío real prendido (envio.ts), la campaña que se programa queda en modo «real» y cada mail sale por SES,
+// a la tasa por segundo y con el tope por día de la configuración, cada uno con sus datos y su link de baja.
 //
 // Quién: ven Admin y Marketing (Solo mira, solo ve). Arman, piden revisión y mandan pruebas Admin y Marketing. Aprueba un
 // administrador o alguien de Marketing que no sea quien la creó, quien la cambió por última vez ni quien pidió la revisión.
@@ -114,11 +117,15 @@ function puedeAprobar(u: User, c: FilaCampana) {
 async function envios(db: D1Database, id: number) {
   const { results } = await db.prepare('SELECT estado, motivo, COUNT(*) AS n FROM mk_envios WHERE campana_id = ? GROUP BY estado, motivo').bind(id)
     .all<{ estado: string; motivo: string | null; n: number }>();
-  const out = { pendiente: 0, simulado: 0, enviado: 0, salteado: 0, cancelado: 0, salteados: {} as Record<string, number> };
+  const out = { pendiente: 0, enviando: 0, simulado: 0, enviado: 0, salteado: 0, cancelado: 0, error: 0, dudoso: 0, salteados: {} as Record<string, number>,
+    entregados: 0, rebotes: 0, quejas: 0 };
   for (const r of results) {
     (out as unknown as Record<string, number>)[r.estado] = ((out as unknown as Record<string, number>)[r.estado] ?? 0) + r.n;
     if (r.estado === 'salteado' && r.motivo) out.salteados[r.motivo] = (out.salteados[r.motivo] ?? 0) + r.n;
   }
+  const m = await db.prepare(`SELECT COUNT(entregado_at) AS entregados, SUM(rebote = 'Permanent') AS rebotes, COUNT(queja_at) AS quejas
+    FROM mk_envios WHERE campana_id = ? AND estado = 'enviado'`).bind(id).first<{ entregados: number; rebotes: number | null; quejas: number }>();
+  out.entregados = m?.entregados ?? 0; out.rebotes = m?.rebotes ?? 0; out.quejas = m?.quejas ?? 0;
   return out;
 }
 
@@ -135,7 +142,7 @@ export async function listarCampanas(db: D1Database, ctx: Ctx) {
     FROM mk_campanas c ${JOINS} WHERE c.archivado_at IS NULL
     ORDER BY CASE c.estado WHEN 'enviando' THEN 0 WHEN 'pausada' THEN 1 WHEN 'programada' THEN 2 WHEN 'en_revision' THEN 3 WHEN 'aprobada' THEN 4 WHEN 'borrador' THEN 5 ELSE 6 END,
       COALESCE(c.programada_para, c.updated_at) DESC`).all();
-  return { campanas: results, tope: await leerTope(db), temas: await temasConfig(db) };
+  return { campanas: results, tope: await leerTope(db), temas: await temasConfig(db), envio_real: (await leerEnvio(db)).activo };
 }
 
 export async function verCampana(db: D1Database, ctx: Ctx, id: number) {
@@ -149,6 +156,8 @@ export async function verCampana(db: D1Database, ctx: Ctx, id: number) {
   return {
     ...c, bloques: parse<Bloque[]>(c.bloques, []), resumen: parse(c.resumen, null), remitente: await remitente(db, c.remitente_user_id),
     eventos: eventos.map((e) => ({ ...e, detalle: parse(e.detalle, e.detalle) })), envios: await envios(db, id), tope: await leerTope(db),
+    // Parte 6: si el envío real está prendido, lo que se programe desde ahora sale de verdad.
+    envio_real: (await leerEnvio(db)).activo,
     puede: {
       editar: armar && EDITABLE.includes(c.estado),
       pedir_revision: armar && c.estado === 'borrador',
@@ -285,11 +294,12 @@ export async function borrarCampana(db: D1Database, ctx: Ctx, id: number) {
 // ---------- El mail como sale (vista previa, controles, pruebas) ----------
 
 // UTM en todos los links (CAM-09): de qué campaña y de qué link vino cada visita. Los que ya traen UTM quedan como están.
-export function conUtm(html: string, texto: string, campana: string) {
+// `salvo`: los links propios del mail (baja, preferencias, catálogo) no llevan UTM.
+export function conUtm(html: string, texto: string, campana: string, salvo?: string) {
   const vistos = new Map<string, string>();
   const out = html.replace(/href="(https:\/\/[^"]+)"/g, (m, crudo: string) => {
     const raw = crudo.replace(/&amp;/g, '&');
-    if (/[?&]utm_[a-z]+=/i.test(raw)) return m;
+    if (/[?&]utm_[a-z]+=/i.test(raw) || (salvo && raw.startsWith(salvo))) return m;
     let u: URL;
     try { u = new URL(raw); } catch { return m; }
     if (!vistos.has(raw)) {
@@ -415,11 +425,19 @@ export async function devolver(db: D1Database, ctx: Ctx, id: number, body: { mot
   return verCampana(db, ctx, id);
 }
 
-export async function programar(env: Env, ctx: Ctx, origin: string, id: number, body: { fecha?: string; ahora?: boolean }) {
+export async function programar(env: Env, ctx: Ctx, origin: string, id: number, body: { fecha?: string; ahora?: boolean; confirmo_real?: boolean }) {
   asegurarArmar(ctx.user);
   const db = env.DB;
   const c = await fila(db, id);
   exigir(c, 'aprobada');
+  // Parte 6: con el envío real prendido, la campaña sale de verdad. Se pide confirmarlo (en la pantalla y en Claude).
+  const cfg = await leerEnvio(db);
+  const modo = cfg.activo ? 'real' : 'prueba';
+  if (modo === 'real') {
+    const f = await faltan(env, cfg);
+    if (f.length) throw new HttpError(400, `El envío real está prendido pero falta: ${f.join(' ')}`);
+    if (body.confirmo_real !== true) throw new HttpError(400, 'Esta campaña sale de verdad (el envío real está prendido): confirmalo para programarla.');
+  }
   const ahora = Date.now();
   const cuando = body.ahora ? new Date(ahora).toISOString() : deArgentina(String(body.fecha ?? ''));
   if (Date.parse(cuando) < ahora - 60_000) throw new HttpError(400, 'Esa hora ya pasó.');
@@ -427,12 +445,13 @@ export async function programar(env: Env, ctx: Ctx, origin: string, id: number, 
   const ctl = await controles(db, ctx, origin, c);
   if (ctl.errores.length) throw new HttpError(400, ctl.errores.join(' '));
   await db.batch([
-    db.prepare("UPDATE mk_campanas SET estado = 'programada', programada_para = ?, programada_por = ?, updated_at = ? WHERE id = ?")
-      .bind(cuando, ctx.user.id, new Date().toISOString(), id),
-    evento(db, id, 'programada', ctx.user.id, { para: cuando }),
+    db.prepare("UPDATE mk_campanas SET estado = 'programada', modo = ?, programada_para = ?, programada_por = ?, updated_at = ? WHERE id = ?")
+      .bind(modo, cuando, ctx.user.id, new Date().toISOString(), id),
+    evento(db, id, 'programada', ctx.user.id, { para: cuando, modo }),
   ]);
-  // «Ahora»: arranca en el momento (en modo prueba es solo la base de datos); lo que no entre en este lote sigue en el cron.
-  if (body.ahora) await correrCampanas(env, { id });
+  // «Ahora» en modo prueba: arranca en el momento (es solo la base de datos); lo que no entre en este lote sigue en el cron.
+  // En modo real lo arranca el cron de marketing (cada 5 minutos), que es el que respeta la tasa y el tope del día.
+  if (body.ahora && modo === 'prueba') await correrCampanas(env, { id });
   return verCampana(db, ctx, id);
 }
 
@@ -492,7 +511,7 @@ async function procesar(db: D1Database, c: FilaCampana, tope: number) {
   const ids = JSON.stringify(results.map((r) => r.id));
   const ts = new Date().toISOString();
   const hace7 = new Date(Date.now() - 7 * 86400_000).toISOString();
-  const contados = c.modo === 'real' ? "('enviado')" : "('enviado', 'simulado')";
+  const contados = c.modo === 'real' ? "('enviado', 'enviando')" : "('enviado', 'simulado')";
   await db.batch([
     db.prepare(`UPDATE mk_envios AS v SET procesado_at = ?, motivo = CASE
         WHEN EXISTS (SELECT 1 FROM mk_supresion s WHERE s.email = v.email) THEN 'suprimido'
@@ -509,7 +528,7 @@ async function procesar(db: D1Database, c: FilaCampana, tope: number) {
 }
 
 async function terminarSiListo(db: D1Database, id: number) {
-  const queda = await db.prepare("SELECT 1 FROM mk_envios WHERE campana_id = ? AND estado = 'pendiente' LIMIT 1").bind(id).first();
+  const queda = await db.prepare("SELECT 1 FROM mk_envios WHERE campana_id = ? AND estado IN ('pendiente', 'enviando') LIMIT 1").bind(id).first();
   if (queda) return false;
   const ts = new Date().toISOString();
   const e = await envios(db, id);
@@ -520,9 +539,181 @@ async function terminarSiListo(db: D1Database, id: number) {
   return true;
 }
 
-// Del cron (cada 10 minutos) o de «Mandar ahora»: arranca las programadas que ya llegaron a su hora y avanza las que se
-// están mandando, de a lotes. Una pausada o cancelada no avanza (CAM-07).
-export async function correrCampanas(env: Env, o: { id?: number; lotes?: number } = {}) {
+// ---------- El envío real (parte 6) ----------
+
+const LOTE_REAL = 100;
+const DUDOSO_MIN = 15;
+// Una corrida del cron de marketing (cada 5 minutos) manda durante hasta 4 minutos, así no se pisa con la siguiente.
+export const CORRIDA_MS = 4 * 60_000;
+
+interface Plan { cfg: ConfigEnvio; app: string; porSegundo: number; quedan: number; hasta: number; parar: string | null; frena: boolean }
+
+// Cuánto se puede mandar en esta corrida: la tasa y el tope del día de la configuración, y lo que permite la cuenta de SES.
+async function planDeEnvio(env: Env, hasta: number): Promise<Plan> {
+  const db = env.DB;
+  const cfg = await leerEnvio(db);
+  const plan: Plan = { cfg, app: (env.APP_URL ?? '').replace(/\/$/, ''), porSegundo: cfg.por_segundo, quedan: 0, hasta, parar: null, frena: false };
+  if (!cfg.activo) { plan.parar = 'El envío real está apagado (Marketing → Envío): espera a que lo prendan.'; return plan; }
+  const f = await faltan(env, cfg);
+  if (!plan.app) f.push('La dirección pública del Hub (APP_URL).');
+  if (f.length) { plan.parar = `Falta: ${f.join(' ')}`; return plan; }
+  const hace24 = new Date(Date.now() - 86400_000).toISOString();
+  const r = await db.prepare("SELECT COUNT(*) AS n FROM mk_envios WHERE estado IN ('enviado', 'enviando', 'dudoso') AND enviado_at >= ?").bind(hace24).first<{ n: number }>();
+  plan.quedan = cfg.por_dia - (r?.n ?? 0);
+  try {
+    const a = await cuentaSes(env, cfg.region);
+    if (!a.enviando || a.estado === 'SHUTDOWN') { plan.parar = 'SES tiene pausados los envíos de la cuenta.'; plan.frena = true; return plan; }
+    if (a.por_segundo_max && a.por_segundo_max > 0) plan.porSegundo = Math.max(1, Math.min(plan.porSegundo, Math.floor(a.por_segundo_max)));
+    if (a.max_24h != null && a.max_24h > 0 && a.enviados_24h != null) plan.quedan = Math.min(plan.quedan, Math.floor(a.max_24h - a.enviados_24h));
+  } catch (e) {
+    plan.parar = `No se pudo consultar la cuenta de SES: ${(e as Error).message}`;
+    plan.frena = e instanceof ErrorSes && e.frenaTodo;
+  }
+  return plan;
+}
+
+// Un evento por motivo: si la campaña ya está esperando por lo mismo, no se repite cada 5 minutos.
+async function eventoUnaVez(db: D1Database, id: number, accion: string, detalle: string) {
+  const u = await db.prepare('SELECT accion, detalle FROM mk_campana_eventos WHERE campana_id = ? ORDER BY id DESC LIMIT 1').bind(id).first<{ accion: string; detalle: string | null }>();
+  if (u?.accion === accion && u.detalle === detalle) return;
+  await evento(db, id, accion, null, detalle).run();
+}
+
+async function frenar(db: D1Database, id: number, motivo: string) {
+  const ts = new Date().toISOString();
+  await db.batch([
+    db.prepare("UPDATE mk_campanas SET estado = 'pausada', updated_at = ? WHERE id = ? AND estado = 'enviando'").bind(ts, id),
+    evento(db, id, 'frenada', null, motivo),
+  ]);
+}
+
+// Los frenos de la campaña (envio.ts, FRENO): muchos rebotes o quejas la pausan. Se reanuda a mano, después de revisar.
+async function revisarFrenos(db: D1Database, id: number) {
+  const r = await db.prepare(`SELECT COUNT(*) AS enviados, SUM(rebote = 'Permanent') AS rebotes, COUNT(queja_at) AS quejas
+    FROM mk_envios WHERE campana_id = ? AND estado = 'enviado'`).bind(id).first<{ enviados: number; rebotes: number | null; quejas: number }>();
+  const n = r?.enviados ?? 0;
+  const reb = r?.rebotes ?? 0;
+  const qj = r?.quejas ?? 0;
+  const pct = (x: number) => `${(Math.round((x / n) * 1000) / 10).toLocaleString('es-AR')}%`;
+  if (n >= FRENO.rebotes_min && reb / n >= FRENO.rebotes) {
+    await frenar(db, id, `Rebotó el ${pct(reb)} (${reb} de ${n}): se pausó sola para no dañar la reputación del dominio. Revisá la lista antes de reanudar.`);
+    return true;
+  }
+  if (qj >= FRENO.quejas_min && qj / n >= FRENO.quejas) {
+    await frenar(db, id, `${qj} personas marcaron el mail como spam (${pct(qj)}): se pausó sola. Revisá el segmento y el contenido antes de reanudar.`);
+    return true;
+  }
+  return false;
+}
+
+// Remitente: «Formas» o «<Nombre> de Formas», desde la dirección configurada. Las respuestas van a la persona que firma
+// (si es de Formas) o a la casilla de respuestas.
+async function remitenteReal(db: D1Database, c: FilaCampana, cfg: ConfigEnvio) {
+  const nombre = await remitente(db, c.remitente_user_id);
+  const u = c.remitente_user_id ? await db.prepare('SELECT email FROM users WHERE id = ? AND active = 1').bind(c.remitente_user_id).first<{ email: string }>() : null;
+  const suyo = normEmail(u?.email);
+  const deFormas = !!suyo && DOMINIOS_FORMAS.includes(suyo.split('@')[1] ?? '');
+  return { de: remitenteSes(nombre, cfg.desde), responder_a: [deFormas ? suyo : cfg.responder_a] };
+}
+
+const espera = (ms: number) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
+
+// Un lote real: los mismos controles que en modo prueba justo antes de mandar; los que pasan quedan «enviando» (tomados por
+// esta corrida) y salen de a `porSegundo` por segundo. Devuelve cuántos tomó (0 = no queda nada para esta campaña).
+async function procesarReal(env: Env, c: FilaCampana, tope: number, plan: Plan, mail: Awaited<ReturnType<typeof prepararReal>>) {
+  const db = env.DB;
+  const n = Math.min(LOTE_REAL, plan.quedan);
+  if (n <= 0 || Date.now() >= plan.hasta) return 0;
+  const { results } = await db.prepare("SELECT id FROM mk_envios WHERE campana_id = ? AND estado = 'pendiente' ORDER BY id LIMIT ?").bind(c.id, n).all<{ id: number }>();
+  if (!results.length) return 0;
+  const ids = JSON.stringify(results.map((r) => r.id));
+  const ts = new Date().toISOString();
+  const hace7 = new Date(Date.now() - 7 * 86400_000).toISOString();
+  await db.batch([
+    db.prepare(`UPDATE mk_envios AS v SET procesado_at = ?, motivo = CASE
+        WHEN EXISTS (SELECT 1 FROM mk_supresion s WHERE s.email = v.email) THEN 'suprimido'
+        WHEN (SELECT e.estado FROM mk_estado e WHERE e.contact_id = v.contact_id) = 'pausa' THEN 'pausa'
+        WHEN COALESCE((SELECT e.estado FROM mk_estado e WHERE e.contact_id = v.contact_id), 'sin_permiso') != 'puede_recibir' THEN 'sin_permiso'
+        WHEN ? IS NOT NULL AND NOT EXISTS (SELECT 1 FROM mk_estado e, json_each(COALESCE(e.temas, '[]')) j WHERE e.contact_id = v.contact_id AND j.value = ?) THEN 'sin_tema'
+        WHEN (SELECT COUNT(*) FROM mk_envios w WHERE w.email = v.email AND w.campana_id != v.campana_id AND w.estado IN ('enviado', 'enviando') AND w.procesado_at >= ?) >= ? THEN 'tope'
+        ELSE NULL END
+      WHERE v.id IN (SELECT value FROM json_each(?)) AND v.estado = 'pendiente'`).bind(ts, c.tema, c.tema, hace7, tope, ids),
+    db.prepare(`UPDATE mk_envios SET estado = CASE WHEN motivo IS NULL THEN 'enviando' ELSE 'salteado' END, enviado_at = CASE WHEN motivo IS NULL THEN ? END
+      WHERE id IN (SELECT value FROM json_each(?)) AND estado = 'pendiente' AND procesado_at = ?`).bind(ts, ids, ts),
+  ]);
+  const { results: tomados } = await db.prepare("SELECT id, email, contact_id FROM mk_envios WHERE id IN (SELECT value FROM json_each(?)) AND estado = 'enviando' AND procesado_at = ?")
+    .bind(ids, ts).all<{ id: number; email: string; contact_id: number | null }>();
+  const datos = await datosDeContactos(db, tomados.map((t) => t.contact_id).filter((x): x is number => !!x));
+  const enviados: { id: number; mensaje: string }[] = [];
+  const errores: { id: number; error: string }[] = [];
+  const devolver: number[] = [];
+  for (let i = 0; i < tomados.length; i += plan.porSegundo) {
+    const tanda = tomados.slice(i, i + plan.porSegundo);
+    // Sin tiempo, sin cupo o con SES frenando: lo que falta vuelve a la fila para la próxima corrida.
+    if (plan.parar || Date.now() >= plan.hasta || plan.quedan <= 0) { devolver.push(...tanda.map((t) => t.id)); continue; }
+    const inicio = Date.now();
+    await Promise.all(tanda.map(async (t) => {
+      if (plan.parar || plan.quedan <= 0) { devolver.push(t.id); return; }
+      plan.quedan--;
+      try {
+        const m = await mail.para(t.id, t.email, datos.get(t.contact_id ?? 0) ?? {});
+        enviados.push({ id: t.id, mensaje: await mandarSes(env, plan.cfg, m) });
+      } catch (e) {
+        plan.quedan++;
+        if (e instanceof ErrorSes && (e.reintentar || e.frenaTodo)) {
+          devolver.push(t.id);
+          if (e.frenaTodo) { plan.parar = `SES no deja mandar: ${e.message}`; plan.frena = true; }
+          else plan.parar ??= `SES pidió esperar: ${e.message}`;
+        } else errores.push({ id: t.id, error: (e as Error).message.slice(0, 500) });
+      }
+    }));
+    await espera(1000 - (Date.now() - inicio));
+  }
+  const fin = new Date().toISOString();
+  const stmts: D1PreparedStatement[] = [];
+  for (const e of enviados) stmts.push(db.prepare("UPDATE mk_envios SET estado = 'enviado', mensaje_id = ?, enviado_at = ? WHERE id = ?").bind(e.mensaje, fin, e.id));
+  for (const e of errores) stmts.push(db.prepare("UPDATE mk_envios SET estado = 'error', error = ?, enviado_at = NULL WHERE id = ?").bind(e.error, e.id));
+  if (devolver.length) stmts.push(db.prepare("UPDATE mk_envios SET estado = 'pendiente', procesado_at = NULL, enviado_at = NULL WHERE id IN (SELECT value FROM json_each(?)) AND estado = 'enviando'").bind(JSON.stringify(devolver)));
+  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+  return enviados.length + errores.length || (plan.parar || Date.now() >= plan.hasta ? 0 : results.length);
+}
+
+// Lo que se arma una vez por campaña (pie, marca, catálogos, remitente) y, con eso, el mail de cada persona.
+async function prepararReal(env: Env, c: FilaCampana, plan: Plan) {
+  const db = env.DB;
+  const bloques = parse<Bloque[]>(c.bloques, []);
+  const [pie, marca, cats, rem] = await Promise.all([leerPie(db), leerMarca(db), catalogos(db, todosLosBloques(bloques)), remitenteReal(db, c, plan.cfg)]);
+  const propios = `${plan.app}/d/mk/`;
+  return {
+    async para(envioId: number, email: string, datos: Parameters<typeof armar>[1]['datos']) {
+      const l = linksDe(plan.app, await tokenEnvio(env, envioId));
+      const m = armar({ asunto: c.asunto, preheader: c.preheader, bloques }, {
+        origin: plan.app, datos, pie, marca, catalogos: cats, bajaUrl: `${l.preferencias}?baja=1`, preferenciasUrl: l.preferencias, catalogoUrl: l.catalogo,
+      });
+      const u = conUtm(m.html, m.texto, c.utm_campaign, propios);
+      return {
+        para: email, de: rem.de, responder_a: rem.responder_a, asunto: m.asunto, html: u.html, texto: u.texto,
+        // Baja en un clic (RFC 8058): Gmail y Yahoo muestran «Darse de baja» y hacen un POST a esta dirección.
+        encabezados: [{ Name: 'List-Unsubscribe', Value: `<${l.baja}>` }, { Name: 'List-Unsubscribe-Post', Value: 'List-Unsubscribe=One-Click' }],
+        etiquetas: [{ Name: 'campana', Value: String(c.id) }, { Name: 'envio', Value: String(envioId) }],
+      };
+    },
+  };
+}
+
+// Que dos corridas no manden a la vez (duplicarían la tasa por segundo): una sola tiene la llave hasta que termina o vence.
+async function tomarLlave(db: D1Database, hasta: number) {
+  const ahora = new Date().toISOString();
+  const r = await db.prepare(`INSERT INTO settings (key, value) VALUES ('mk_envio_llave', ?1) ON CONFLICT (key) DO UPDATE SET value = ?1 WHERE settings.value < ?2`)
+    .bind(new Date(hasta + 30_000).toISOString(), ahora).run();
+  return (r.meta.changes ?? 0) > 0;
+}
+const soltarLlave = (db: D1Database) => db.prepare("UPDATE settings SET value = '' WHERE key = 'mk_envio_llave'").run();
+
+// Del cron de marketing (cada 5 minutos) o de «Mandar ahora» (modo prueba): arranca las programadas que ya llegaron a su
+// hora y avanza las que se están mandando, de a lotes. Una pausada o cancelada no avanza (CAM-07). `hasta`: hasta cuándo
+// puede mandar mails reales esta corrida (desde un botón, unos segundos).
+export async function correrCampanas(env: Env, o: { id?: number; lotes?: number; hasta?: number } = {}) {
   const db = env.DB;
   const ahora = new Date().toISOString();
   const filtro = o.id ? 'AND id = ?' : '';
@@ -536,20 +727,55 @@ export async function correrCampanas(env: Env, o: { id?: number; lotes?: number 
       await evento(db, c.id, 'error', null, (e as Error).message).run();
     }
   }
+  // Los que una corrida tomó y no terminó (se cortó en el medio): no se sabe si salieron, así que no se reintentan.
+  await db.prepare(`UPDATE mk_envios SET estado = 'dudoso', error = 'La corrida se cortó mientras salía: no se sabe si llegó y no se reintenta, para no mandarlo dos veces.'
+    WHERE estado = 'enviando' AND procesado_at < ?`).bind(new Date(Date.now() - DUDOSO_MIN * 60_000).toISOString()).run();
   const tope = await leerTope(db);
   let lotes = o.lotes ?? 10;
   const { results: activas } = await db.prepare(`SELECT * FROM mk_campanas WHERE archivado_at IS NULL AND estado = 'enviando' ${filtro} ORDER BY iniciada_at`)
     .bind(...binds).all<FilaCampana>();
-  for (const c of activas) {
-    while (lotes > 0) {
-      // Si la pausaron o cancelaron en el medio, para acá.
-      const sigue = await db.prepare("SELECT 1 FROM mk_campanas WHERE id = ? AND estado = 'enviando'").bind(c.id).first();
-      if (!sigue) break;
-      lotes--;
-      if (!(await procesar(db, c, tope))) break;
+  let plan: Plan | null = null;
+  let llave = false;
+  const sigue = async (id: number) => !!(await db.prepare("SELECT 1 FROM mk_campanas WHERE id = ? AND estado = 'enviando'").bind(id).first());
+  try {
+    for (const c of activas) {
+      if (c.modo === 'real') {
+        const hasta = o.hasta ?? Date.now() + CORRIDA_MS;
+        if (!plan) {
+          llave = await tomarLlave(db, hasta);
+          plan = llave ? await planDeEnvio(env, hasta) : null;
+        }
+        if (!plan) continue;   // otra corrida está mandando
+        if (plan.parar) {
+          if (plan.frena) await frenar(db, c.id, plan.parar);
+          else await eventoUnaVez(db, c.id, 'en_espera', plan.parar);
+          continue;
+        }
+        if (await revisarFrenos(db, c.id)) continue;
+        if (plan.quedan <= 0) { await eventoUnaVez(db, c.id, 'en_espera', 'Se llegó al tope de mails del día: sigue cuando haya cupo.'); continue; }
+        const mail = await prepararReal(env, c, plan);
+        while (await sigue(c.id)) {
+          if (!(await procesarReal(env, c, tope, plan, mail))) break;
+          if (plan.parar) break;
+          if (await revisarFrenos(db, c.id)) break;
+        }
+        if (plan.parar) {
+          if (plan.frena) await frenar(db, c.id, plan.parar);
+          else await eventoUnaVez(db, c.id, 'en_espera', plan.parar);
+        }
+      } else {
+        while (lotes > 0) {
+          // Si la pausaron o cancelaron en el medio, para acá.
+          if (!(await sigue(c.id))) break;
+          lotes--;
+          if (!(await procesar(db, c, tope))) break;
+        }
+        if (lotes <= 0) { await terminarSiListo(db, c.id); break; }
+      }
+      await terminarSiListo(db, c.id);
     }
-    await terminarSiListo(db, c.id);
-    if (lotes <= 0) break;
+  } finally {
+    if (llave) await soltarLlave(db);
   }
   return { arrancadas: listas.length, activas: activas.length };
 }
@@ -563,7 +789,7 @@ export async function enviosDeCampana(db: D1Database, ctx: Ctx, id: number, q: {
   const b: unknown[] = [id];
   if (q.estado) { w.push('v.estado = ?'); b.push(q.estado); }
   if (q.motivo) { w.push('v.motivo = ?'); b.push(q.motivo); }
-  const { results } = await db.prepare(`SELECT v.email, v.contact_id, v.estado, v.motivo, v.procesado_at, r.name FROM mk_envios v LEFT JOIN records r ON r.id = v.contact_id
+  const { results } = await db.prepare(`SELECT v.email, v.contact_id, v.estado, v.motivo, v.procesado_at, v.enviado_at, v.entregado_at, v.rebote, v.queja_at, v.error, r.name FROM mk_envios v LEFT JOIN records r ON r.id = v.contact_id
     WHERE ${w.join(' AND ')} ORDER BY v.id LIMIT ${limite}`).bind(...b).all();
   return { envios: results };
 }

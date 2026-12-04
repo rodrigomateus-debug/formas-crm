@@ -42,7 +42,7 @@ import { borrarComentario, comentar, comentarios, editarComentario, guardarColab
 import { cupoIA, pedirIA, type PedidoIA } from './plantillasia';
 import { borrarSeccion, cambiarSeccion, crearSeccion, listarSecciones } from './secciones';
 import { listarInicios, verInicio } from './inicios';
-import { guardarMarca, verMarca, type Marca } from './plantillas';
+import { guardarMarca, listarVersiones, restaurarVersion, verMarca, verVersion, type Marca } from './plantillas';
 import { borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, listarPlantillas, subirImagen, verPie, verPlantilla, vistaPrevia, type Pie, type Plantilla } from './plantillas';
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
 import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
@@ -1680,6 +1680,10 @@ api.delete('/marketing/secciones/:id', async (c) => c.json(await borrarSeccion(c
 api.get('/marketing/plantillas/ia/cupo', async (c) => c.json(await cupoIA(c.env.DB, c.get('ctx'))));
 api.post('/marketing/plantillas/ia', async (c) => c.json(await pedirIA(c.env, c.get('ctx'), await c.req.json<PedidoIA>())));
 api.post('/marketing/plantillas/vista-previa', async (c) => c.json(await vistaPrevia(c.env.DB, c.get('ctx'), origen(c), await c.req.json())));
+// Parte 4.6: historial de versiones de una plantilla.
+api.get('/marketing/plantillas/:id/versiones', async (c) => c.json(await listarVersiones(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+api.get('/marketing/plantillas/:id/versiones/:vid', async (c) => c.json(await verVersion(c.env.DB, c.get('ctx'), Number(c.req.param('id')), Number(c.req.param('vid')))));
+api.post('/marketing/plantillas/:id/versiones/:vid/restaurar', async (c) => c.json(await restaurarVersion(c.env.DB, c.get('ctx'), origen(c), Number(c.req.param('id')), Number(c.req.param('vid')))));
 api.get('/marketing/plantillas/:id', async (c) => c.json(await verPlantilla(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
 api.put('/marketing/plantillas/:id', async (c) => c.json(await guardarPlantilla(c.env.DB, c.get('ctx'), origen(c), Number(c.req.param('id')), await c.req.json<Partial<Plantilla>>())));
 api.delete('/marketing/plantillas/:id', async (c) => c.json(await borrarPlantilla(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));

@@ -257,6 +257,31 @@ antispam sin avisos. Se abre como plantilla nueva (`?inicio=clave`).
 Desde Claude: `marketing_marca`, `marketing_guardar_marca` (Admin), `marketing_secciones`, `marketing_guardar_seccion`,
 `marketing_borrar_seccion`, `marketing_inicios`, todas por `llamarApi`. Prueba: `test/plantillas-marca.test.mjs`.
 
+### Parte 4.6: ver como contacto, mostrar según los datos e historial (`plantillas.ts`, migración 0127)
+
+**Mostrar a quién** (panel del bloque, pestaña Estilo, o de la sección → «A quién»): un bloque o una sección puede salir
+solo a algunos contactos, según sus datos: `si: {campo, op, valor?}` con `nombre`, `empresa` o `comercial` (`tiene` /
+`no_tiene`) o `base` del permiso (`es` / `no_es` cliente, suscripción, presupuesto, evento, manual). Se decide al armar el
+mail de cada contacto (`cumple()` en `armar`): lo que no cumple no sale, ni en el HTML ni en el texto plano. En el lienzo
+lleva la etiqueta «Solo si …». Una condición mal armada no deja guardar.
+
+**Ver como un contacto real** (Vista previa → «Como le llega a un contacto real»): se busca el contacto y se ve el mail
+con sus datos (nombre, empresa, comercial y firma, base del permiso) y solo lo que le llega; arriba dice cuántos bloques no
+le salen. «Con datos de ejemplo» muestra todo, también lo condicional, para revisarlo; «Sin datos» muestra lo que le
+llega a un contacto sin datos. La vista previa devuelve `condiciones` (qué tiene condición y cuál), `ocultos` y `datos`.
+
+**Historial de versiones** (botón Historial del editor; tabla `mk_plantilla_versiones`): cada guardado (también el
+automático) deja una versión si cambió algo, con quién, cuándo y qué cambió («Cambió asunto», «contenido (sumó 1 fila)»);
+se guardan las últimas 100. Las plantillas que ya existían arrancan con su estado como primera versión. Se ve cada
+versión con la vista previa completa y «Volver a esta versión» la carga en el editor (Ctrl+Z lo deshace) y se guarda como
+una versión nueva: nunca se borra nada. API: `GET /api/marketing/plantillas/:id/versiones`, `GET …/versiones/:vid`,
+`POST …/versiones/:vid/restaurar` (la usa Claude; guarda con la nota «Vuelta a la versión del…» y la misma revisión que al
+guardar). Ven el historial Marketing, Admin y «Solo mira» de Marketing; vuelven a una versión Marketing y Admin.
+
+Desde Claude: `marketing_versiones`, `marketing_restaurar_version` (por `llamarApi`); las condiciones van en los bloques de
+`marketing_guardar_plantilla` y `marketing_vista_previa` con `contact_id` muestra cómo le llega a ese contacto.
+Prueba: `test/plantillas-versiones.test.mjs`.
+
 ## Parte 5: campañas en modo prueba (`src/worker/campanas.ts`, `Campanas.tsx`, migración 0124)
 
 En **CRM → Marketing → Campañas**. Una campaña es un mail copiado de una plantilla (cambiar la plantilla no cambia lo
@@ -305,7 +330,7 @@ igual, dan error.
 | `marketing_contacto` (estado, permiso, temas, historial), `marketing_baja` | Todos menos Producción y Logística (lo que ve cada uno) |
 | `marketing_opciones` (empezar acá), `marketing_supresion`, `marketing_revisar_emails`, `marketing_importar_contactos`, `marketing_cambiar_contacto` | Marketing y Admin |
 | `marketing_segmentos`, `marketing_contar_segmento`, `marketing_guardar_segmento`, `marketing_borrar_segmento`, `marketing_lista` | Marketing y Admin |
-| `marketing_plantillas`, `marketing_vista_previa` (con la revisión antispam), `marketing_guardar_plantilla` (secciones, columnas y estilos), `marketing_borrar_plantilla`, `marketing_ia` (asunto, texto, sección o mail entero; por la misma ruta que la pantalla, con su tope diario), `marketing_subir_imagen` (url o base64), `marketing_catalogos`, `marketing_pie`, `marketing_marca`, `marketing_secciones`, `marketing_guardar_seccion`, `marketing_borrar_seccion`, `marketing_inicios` (parte 4.5) | Marketing y Admin |
+| `marketing_plantillas`, `marketing_vista_previa` (con la revisión antispam), `marketing_guardar_plantilla` (secciones, columnas y estilos), `marketing_borrar_plantilla`, `marketing_ia` (asunto, texto, sección o mail entero; por la misma ruta que la pantalla, con su tope diario), `marketing_subir_imagen` (url o base64), `marketing_catalogos`, `marketing_pie`, `marketing_marca`, `marketing_secciones`, `marketing_guardar_seccion`, `marketing_borrar_seccion`, `marketing_inicios` (parte 4.5), `marketing_versiones`, `marketing_restaurar_version` (parte 4.6) | Marketing y Admin |
 | `marketing_campanas`, `marketing_guardar_campana`, `marketing_campana_copiar`, `marketing_borrar_campana`, `marketing_campana_vista_previa`, `marketing_campana_prueba`, `marketing_campana_estado` (revisión, aprobar, devolver, programar, pausar, cancelar…), `marketing_campana_envios` | Marketing y Admin |
 | `marketing_guardar_pie`, `marketing_guardar_marca`, `marketing_tope`, `marketing_importar_supresion`, `marketing_correr_campanas` | Solo Admin |
 

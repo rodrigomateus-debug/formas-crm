@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { EditorMail, type Plantilla } from './EditorMail';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { CampoImagen, EditorMail, MARCA_DEFAULT, type Marca, type Plantilla } from './EditorMail';
 import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync } from '../lib';
 import { Modal } from '../components';
 
@@ -18,6 +18,8 @@ export function PlantillasPanel() {
   const nav = useNavigate();
   const res = useAsync(() => http<{ plantillas: Plantilla[] }>('GET', '/marketing/plantillas'), []);
   const [pie, setPie] = useState(false);
+  const [marca, setMarca] = useState(false);
+  const [galeria, setGaleria] = useState(false);
   const puede = meta.me.role !== 'viewer';
   const ps = res.data?.plantillas ?? [];
   return (
@@ -28,9 +30,9 @@ export function PlantillasPanel() {
       </p>
       <div className="row wrap" style={{ gap: 8, margin: '12px 0' }}>
         <span className="grow" />
+        <button className="btn" onClick={() => setMarca(true)}>Marca</button>
         <button className="btn" onClick={() => setPie(true)}>Pie legal</button>
-        {puede && <button className="btn" onClick={() => nav('/marketing/plantillas/nueva?ia=1')}>✨ Nueva con IA</button>}
-        {puede && <button className="btn primary" onClick={() => nav('/marketing/plantillas/nueva')}><Icon name="plus" size={16} />Nueva plantilla</button>}
+        {puede && <button className="btn primary" onClick={() => setGaleria(true)}><Icon name="plus" size={16} />Nueva plantilla</button>}
       </div>
       {res.error && <div className="panel panel-body muted">{res.error}</div>}
       {!res.data && !res.error && <Cargando />}
@@ -53,7 +55,113 @@ export function PlantillasPanel() {
         </div>
       )}
       {pie && <PieLegal onClose={() => setPie(false)} />}
+      {marca && <MarcaModal onClose={() => setMarca(false)} />}
+      {galeria && <Galeria onClose={() => setGaleria(false)} onElegir={(q) => nav(`/marketing/plantillas/nueva${q}`)} />}
     </>
+  );
+}
+
+// ---------- Galería de inicio (parte 4.5) ----------
+
+interface Inicio { clave: string; nombre: string; descripcion: string; asunto: string; preheader: string; bloques: Plantilla['bloques'] }
+function Miniatura({ i }: { i: Inicio }) {
+  const [html, setHtml] = useState<string | null>(null);
+  useEffect(() => {
+    let vivo = true;
+    http<{ html: string }>('POST', '/marketing/plantillas/vista-previa', { asunto: i.asunto, preheader: i.preheader, bloques: i.bloques }).then((v) => vivo && setHtml(v.html), () => undefined);
+    return () => { vivo = false; };
+  }, [i]);
+  return <div className="mk-inicio-mini">{html && <iframe title={i.nombre} srcDoc={html} sandbox="" tabIndex={-1} />}</div>;
+}
+function Galeria({ onClose, onElegir }: { onClose: () => void; onElegir: (query: string) => void }) {
+  const res = useAsync(() => http<{ inicios: Inicio[] }>('GET', '/marketing/plantillas/inicios'), []);
+  return (
+    <Modal title="Nueva plantilla" wide onClose={onClose}>
+      <div className="mk-galeria">
+        <button type="button" className="mk-inicio" onClick={() => onElegir('')}>
+          <div className="mk-inicio-vacio"><Icon name="plus" size={30} /></div>
+          <div className="mk-inicio-txt"><b>En blanco</b><span className="small muted">Un título, un texto, un botón y tu firma, para armar a tu manera.</span></div>
+        </button>
+        <button type="button" className="mk-inicio" onClick={() => onElegir('?ia=1')}>
+          <div className="mk-inicio-vacio">✨</div>
+          <div className="mk-inicio-txt"><b>Con IA</b><span className="small muted">Contás de qué es el mail y la IA arma 2 propuestas.</span></div>
+        </button>
+        {res.data?.inicios.map((i) => (
+          <button key={i.clave} type="button" className="mk-inicio" onClick={() => onElegir(`?inicio=${i.clave}`)}>
+            <Miniatura i={i} />
+            <div className="mk-inicio-txt"><b>{i.nombre}</b><span className="small muted">{i.descripcion}</span></div>
+          </button>))}
+      </div>
+      {!res.data && !res.error && <Cargando chico />}
+      <p className="small muted" style={{ margin: '12px 0 0' }}>Se abre como una plantilla nueva: lo que cambies no toca la de inicio. Lo que está entre corchetes es para completar.</p>
+    </Modal>
+  );
+}
+
+// ---------- La marca (parte 4.5; solo Admin la cambia) ----------
+
+const COLORES_MARCA: Array<[keyof Marca, string, string]> = [
+  ['principal', 'Principal', 'Títulos, links y fondo del encabezado'], ['acento', 'Acento', 'La línea de abajo del encabezado'],
+  ['texto', 'Texto', 'Los párrafos'], ['fondo', 'Fondo', 'Alrededor del mail y de los destacados'],
+  ['boton', 'Botón', 'El color del botón'], ['boton_texto', 'Texto del botón', 'Tiene que leerse sobre el botón'],
+];
+function MarcaModal({ onClose }: { onClose: () => void }) {
+  const toast = useToast();
+  const res = useAsync(() => http<{ marca: Marca; defecto: Marca; puede_cambiar: boolean; cambios: Array<{ created_at: string; quien: string | null }> }>('GET', '/marketing/marca'), []);
+  const [m, setM] = useState<Marca | null>(null);
+  const guardando = useRef(false);
+  useEffect(() => { if (res.data) setM(res.data.marca); }, [res.data]);
+  const d = res.data;
+  const puede = !!d?.puede_cambiar;
+  const set = (x: Partial<Marca>) => setM((y) => (y ? { ...y, ...x } : y));
+  const blanca = m?.encabezado === 'blanco' && !!m.logo_color;
+  return (
+    <Modal title="Marca de los mails" wide onClose={onClose} footer={<>
+      {puede && <button className="btn ghost" onClick={() => setM({ ...(d?.defecto ?? MARCA_DEFAULT) })}>Volver a la de Formas</button>}
+      <span className="grow" />
+      <button className="btn" onClick={onClose}>{puede ? 'Cancelar' : 'Cerrar'}</button>
+      {puede && <button className="btn primary" onClick={async () => {
+        if (guardando.current) return; guardando.current = true;
+        try { await http('PUT', '/marketing/marca', m); toast('Marca guardada: vale para todos los mails desde ahora'); onClose(); } catch (e) { toast((e as Error).message, true); }
+        guardando.current = false;
+      }}>Guardar</button>}
+    </>}>
+      {!d || !m ? <Cargando chico /> : <div className="row wrap" style={{ gap: 20, alignItems: 'flex-start' }}>
+        <div className="stack" style={{ gap: 10, flex: '1 1 320px' }}>
+          <p className="small muted" style={{ margin: 0 }}>Los colores, el botón y el logo del marco de todos los mails (también los de las plantillas que ya existen). {puede ? 'Cada cambio queda registrado.' : 'La cambia un administrador.'}</p>
+          {COLORES_MARCA.map(([k, l, ayuda]) => (
+            <label key={k} className="row small" style={{ gap: 8, alignItems: 'center' }}>
+              <input type="color" disabled={!puede} value={String(m[k])} onChange={(e) => set({ [k]: e.target.value } as Partial<Marca>)} style={{ width: 34, height: 28, padding: 0, border: 0, background: 'none', flex: 'none' }} />
+              <span style={{ width: 120, flex: 'none' }}><b>{l}</b></span><span className="muted grow">{ayuda}</span><code>{String(m[k])}</code>
+            </label>))}
+          <label className="field small">Redondeo del botón: {m.redondeo} px
+            <input type="range" min={0} max={24} disabled={!puede} value={m.redondeo} onChange={(e) => set({ redondeo: Number(e.target.value) })} /></label>
+          <div className="field small">Encabezado
+            <div className="row" style={{ gap: 4 }}>
+              <button type="button" disabled={!puede} className={`chip${m.encabezado === 'color' ? ' on' : ''}`} onClick={() => set({ encabezado: 'color' })}>Con el color principal</button>
+              <button type="button" disabled={!puede} className={`chip${m.encabezado === 'blanco' ? ' on' : ''}`} onClick={() => set({ encabezado: 'blanco' })}>Blanco</button>
+            </div></div>
+          <div className="field small">Logo claro (para el encabezado de color; vacío: el de Formas)<CampoImagen src={m.logo_claro} puede={puede} onChange={(v) => set({ logo_claro: v })} /></div>
+          <div className="field small">Logo a color (para el encabezado blanco)<CampoImagen src={m.logo_color} puede={puede} onChange={(v) => set({ logo_color: v })} /></div>
+          {d.cambios.length > 0 && <p className="small muted" style={{ margin: 0 }}>Último cambio: {fmtDate(d.cambios[0].created_at)}{d.cambios[0].quien ? `, ${d.cambios[0].quien}` : ''}.</p>}
+        </div>
+        <div style={{ flex: '1 1 280px' }}>
+          <div className="small muted" style={{ marginBottom: 6 }}>Así se ve</div>
+          <div className="mk-marca-prev" style={{ background: m.fondo, padding: 14 }}>
+            <div style={{ background: '#fff', borderRadius: 10, overflow: 'hidden' }}>
+              <div className="cab" style={{ background: blanca ? '#fff' : m.principal }}><img src={blanca ? m.logo_color : m.logo_claro || '/d/formas-logo-white.png'} alt="Logo" /></div>
+              <div className="franja" style={{ background: m.acento }} />
+              <div className="cuerpo">
+                <b style={{ color: m.principal, fontSize: 20 }}>Un título del mail</b>
+                <span style={{ color: m.texto }}>El texto de los párrafos, con <u style={{ color: m.principal }}>un link</u>.</span>
+                <span className="btn-prev" style={{ background: m.boton, color: m.boton_texto, borderRadius: m.redondeo }}>Pedí una muestra</span>
+                <div style={{ background: m.fondo, borderRadius: 10, padding: 12, textAlign: 'center' }}><b style={{ color: m.principal }}>Un destacado</b></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>}
+    </Modal>
   );
 }
 
@@ -103,10 +211,15 @@ function PieLegal({ onClose }: { onClose: () => void }) {
 
 export function EditorPlantillaPage() {
   const { id } = useParams();
+  const [q] = useSearchParams();
   const nueva = id === 'nueva';
-  const res = useAsync(() => (nueva ? Promise.resolve(null) : http<Plantilla>('GET', `/marketing/plantillas/${id}`)), [id]);
+  const inicio = nueva ? q.get('inicio') : null;
+  // Parte 4.5: una nueva puede arrancar de una plantilla de inicio de la galería (se abre como nueva, sin guardar).
+  const res = useAsync(() => (nueva
+    ? (inicio ? http<Inicio>('GET', `/marketing/plantillas/inicios/${encodeURIComponent(inicio)}`).then((i): Plantilla => ({ nombre: i.nombre, asunto: i.asunto, preheader: i.preheader, bloques: i.bloques })) : Promise.resolve(null))
+    : http<Plantilla>('GET', `/marketing/plantillas/${id}`)), [id, inicio]);
   if (res.error) return <div className="content"><div className="panel panel-body muted">{res.error}</div></div>;
-  if (!nueva && !res.data) return <div className="content"><Cargando /></div>;
+  if ((!nueva || inicio) && !res.data) return <div className="content"><Cargando /></div>;
   const inicial: Plantilla = res.data ?? { nombre: '', asunto: '', preheader: '', bloques: [{ tipo: 'titulo', texto: 'Un título' }, { tipo: 'texto', texto: '{{nombre|Hola}}, contá acá la novedad.' }, { tipo: 'boton', texto: 'Ver más', url: 'https://formas.ar' }, { tipo: 'firma' }] };
-  return <EditorMail key={nueva ? 'nueva' : String(res.data?.id)} inicial={inicial} />;
+  return <EditorMail key={nueva ? `nueva-${inicio ?? ''}` : String(res.data?.id)} inicial={inicial} />;
 }

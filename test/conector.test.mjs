@@ -270,3 +270,30 @@ test('conector: producción, con los perfiles de la pantalla', async () => {
   // Producción: una tarea que no está da el mismo aviso que la pantalla.
   await igual(await deSole('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, sole);
 });
+
+// Calendario y Darwin por el conector, con los permisos de la pantalla.
+test('conector: agendar reunión y Darwin, con los permisos de la pantalla', async () => {
+  const yo = (await call('GET', '/me')).data;
+  const vera = await usuario('vera-cal', { profile: 'comercial' });
+  const mira = await usuario('mira-cal', { role: 'viewer' });
+  const admin = herramienta(mcpDe(await tokenDe({ id: yo.id, name: 'admin' })));
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  const deMira = herramienta(mcpDe(await tokenDe(mira)));
+  const igual = async (r, metodo, ruta, body, u) => {
+    const p = await call(metodo, ruta, body, { 'x-dev-user': u.email });
+    assert.ok(p.status >= 400, `${ruta}: ${p.status}`);
+    assert.equal(r.isError, true);
+    assert.equal(r.content[0].text, `Error: ${p.data.error}`);
+  };
+  const reu = { subject: 'Prueba', start: '2026-12-10T15:00:00-03:00', end: '2026-12-10T14:00:00-03:00', attendees: ['alguien@example.com'] };
+  // Con «Solo mira» no se agenda; con fin antes del comienzo, el mismo error que en la ficha.
+  // («Solo mira» ni siquiera llega a la ruta: el conector no le deja usar herramientas que cambian cosas.)
+  assert.equal((await deMira('agendar_reunion', reu)).isError, true);
+  assert.equal((await call('POST', '/calendar/reunion', reu, { 'x-dev-user': mira.email })).status, 403);
+  await igual(await deVera('agendar_reunion', reu), 'POST', '/calendar/reunion', reu, vera);
+  // Darwin: el estado lo mira cualquiera; resumir a mano, solo administradores.
+  assert.equal((await deVera('darwin_estado')).isError, undefined);
+  await igual(await deVera('darwin_resumir'), 'POST', '/darwin/resumir', {}, vera);
+  const r = await admin('darwin_resumir', { hasta: '2026-01-01' });
+  assert.equal(r.isError, undefined, r.content?.[0]?.text);
+});

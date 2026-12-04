@@ -15,7 +15,8 @@ export async function importarFilas(db: D1Database, ctx: Ctx, type: ObjectType, 
   const { rows, company_by_name, marketing, desde_fila } = body;
   if (!Array.isArray(rows)) throw new HttpError(400, 'Faltan las filas.');
   const result = { created: 0, updated: 0, errors: [] as Array<{ row: number; error: string }>,
-    marketing: { con_permiso: 0, ya_tenia: 0, suprimido: 0, sin_email: 0 } };
+    marketing: { con_permiso: 0, ya_tenia: 0, suprimido: 0, sin_email: 0 } as Record<'con_permiso' | 'ya_tenia' | 'suprimido' | 'sin_email' | 'en_pausa', number> };
+  // («en_pausa» solo sale en lote: el importador no cambia la pausa ni la cuenta.)
   // Email marketing (marketing.ts, IMP-02/07): el permiso elegido para todo el archivo, con la confirmación de quien importa.
   if (marketing) {
     if (type !== 'contact') throw new HttpError(400, 'El permiso de marketing va con los contactos.');
@@ -33,7 +34,7 @@ export async function importarFilas(db: D1Database, ctx: Ctx, type: ObjectType, 
       if (type === 'contact') {
         const r = await upsertContact(db, ctx, props, { autoCompany: !__company });
         row = r.row; r.created ? result.created++ : result.updated++;
-        if (marketing) result.marketing[await permisoPorImportacion(db, ctx, row.id, props.email ?? row.email, marketing, (Number(desde_fila) || 0) + i + 1)]++;
+        if (marketing) { const k = await permisoPorImportacion(db, ctx, row.id, props.email ?? row.email, marketing, (Number(desde_fila) || 0) + i + 1); result.marketing[k] = (result.marketing[k] ?? 0) + 1; }
         if (__company && company_by_name !== false) {
           const comp = await upsertCompany(db, ctx, { name: __company });
           await associate(db, ctx, row.id, comp.row.id);

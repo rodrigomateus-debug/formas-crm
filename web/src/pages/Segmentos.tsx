@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, useDebounced, recordUrl, type Filter } from '../lib';
 import { Modal, FilterRow, MultiPick, describeFilter, filterableProps, opsFor } from '../components';
 import { Select } from '../Select';
+import { PermisoEnLote } from './PermisoLote';
 
 // Email marketing, parte 3 (src/worker/segmentos.ts, docs/EMAIL-MARKETING.md): segmentos y listas.
 // Un segmento usa los mismos filtros Y/O de las listas del CRM y se actualiza solo; una lista fija se carga a mano (desde la
@@ -162,6 +163,7 @@ function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
   // Conteo en vivo de lo que se está armando (SEG-05).
   const pedido = useDebounced(JSON.stringify({ segmento_id: s.id, tipo, regla: tipo === 'dinamico' ? { groups: limpias } : undefined, exclusiones: excl, tema: tema || undefined, ver }), 400);
   const [conteo, setConteo] = useState<{ data?: Conteo; error?: string }>({});
+  const [permiso, setPermiso] = useState(false);
   useEffect(() => {
     const p = JSON.parse(pedido);
     if (p.tipo === 'dinamico' && !p.regla.groups.length) { setConteo({ error: 'Completá al menos un filtro para ver quiénes entran.' }); return; }
@@ -279,6 +281,12 @@ function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
                 <button key={k} type="button" className={`chip${ver === k ? ' on' : ''}`} onClick={() => setVer(k)}>{texto} <span className="muted num">{n(c.excluidos[k])}</span></button>
               ))}
             </div>
+            {ver === 'sin_permiso' && puede && c.excluidos.sin_permiso > 0 && <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+              <button className="btn sm" onClick={() => setPermiso(true)}>Darles permiso a los {n(c.excluidos.sin_permiso)}</button>
+              <span className="muted">Con la base, los temas y la confirmación, como al importar.</span>
+            </div>}
+            {permiso && <PermisoEnLote count={c.excluidos.sin_permiso} onClose={() => setPermiso(false)} onListo={() => { setPermiso(false); setTick((x) => x + 1); }}
+              ids={async () => (await http<{ ids: number[] }>('POST', '/marketing/segmentos/ids', { ...JSON.parse(pedido), motivo: 'sin_permiso' })).ids} />}
             {c.repetidos > 0 && <div className="muted">{n(c.repetidos)} {c.repetidos === 1 ? 'contacto tiene' : 'contactos tienen'} el mismo mail que otro: a cada mail le llega uno solo.</div>}
             {c.muestra.length > 0 ? (
               <div className="table-wrap" style={{ maxHeight: 320, overflow: 'auto' }}>

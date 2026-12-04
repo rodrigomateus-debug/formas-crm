@@ -24,6 +24,32 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   administradores. Todo queda en el historial a nombre de la persona, con origen «Claude».
 - **Documentos** (`documentosMcp.ts`): ver la biblioteca, crear enlaces y preguntar quién leyó qué, con los mismos
   permisos que la pantalla ([DOCUMENTOS.md](DOCUMENTOS.md#desde-claude-y-mapa-de-calor-fase-3-documentosmcpts)).
+- **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
+- **Producción de una empresa** (`produccionMcp.ts`): lo que está en producción en un proveedor o impresor. Como en la
+  pantalla, no está en Ventas ni Marketing, y Producción ve solo las empresas que son proveedores o están en un pedido.
+
+## Todo el Hub desde Claude (regla del 04/12/2026)
+
+Pedido de Rodrigo: todo lo que se hace en el Hub tiene que poder hacerse también desde Claude, con los mismos permisos de
+perfil y las mismas validaciones que la pantalla. **Cada PR de una función nueva suma sus herramientas al conector, o
+explica en el PR por qué no aplica.** Quedan solo en la pantalla, a propósito: aprobar facturas, importar y exportar
+listas, borrar (desde Claude se archiva), y tokens, conexiones y credenciales de integraciones.
+
+Cómo se suma una herramienta (`src/worker/mcpPuente.ts`):
+
+- El MCP **no** pasa por los middlewares de `api.ts` (Ventas sin Producción ni Entregas, Marketing sin operaciones, la
+  ficha solo si el registro es visible, «Ver como»). Una herramienta que llama directo a las funciones tiene que repetir
+  esos controles a mano.
+- Por eso, lo nuevo usa `llamarApi(env, ctx, exec, 'GET', '/ruta', { query, body })`: llama a la **misma ruta** que la
+  pantalla, como el usuario del token (con origen «mcp»), y hereda todos los controles. Los errores salen con el mismo
+  texto que en el Hub.
+- Cada módulo va en su archivo (`notificacionesMcp.ts`, `produccionMcp.ts`, `documentosMcp.ts`…) y se suma con una
+  línea en `TOOLS` de `mcp.ts`. Las que no cambian nada llevan `readOnly: true` («Solo mira» puede usarlas).
+- En lo comercial (contactos, empresas, negocios, pedidos, tareas) sigue valiendo `soloLoSuyo`: desde Claude cada uno
+  cambia lo suyo.
+- Prueba: `test/conector.test.mjs` (un perfil sin permiso recibe el mismo «no» que en la pantalla).
+- Plan de lo que falta, módulo por módulo: Producción, Entregas y Cronograma, Recorridos, Analíticas, la conversación
+  de las fichas, el lado de las personas en Facturación, Documentos completo y Configuración (solo mirar).
 
 ## Una sola vez, el administrador
 

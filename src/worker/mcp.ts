@@ -12,6 +12,9 @@ import { canSee, companiesFor, requireCompany, visiblePipelineIds } from './pipe
 import { buscarConsultas, cargarConversacion, CATALOGO, OCASIONES, pendientesDeRespuesta } from './darwin';
 import { cambiarEstadoIdea, listarIdeas } from './ideas';
 import { DOCUMENTOS_TOOLS } from './documentosMcp';
+import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
+import { PRODUCCION_TOOLS } from './produccionMcp';
+import type { Exec } from './mcpPuente';
 import { emitiendo, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, visibleSql } from './alcance';
 
@@ -40,7 +43,8 @@ interface Tool {
   description: string;
   inputSchema: Record<string, unknown>;
   readOnly?: boolean;
-  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string) => Promise<unknown>;
+  // exec: el ExecutionContext del pedido, para las herramientas que pasan por la API (mcpPuente.ts).
+  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
 }
 
 const link = (base: string, type: string, id: number) => `${base}/${type === 'company' ? 'companies' : `${type}s`}/${id}`;
@@ -520,6 +524,9 @@ const TOOLS: Tool[] = [
   },
   // Documentos (documentosMcp.ts): biblioteca, enlaces y quién leyó qué.
   ...DOCUMENTOS_TOOLS,
+  // Herramientas que pasan por las rutas de la pantalla (mcpPuente.ts): mismos permisos de perfil y validaciones.
+  ...NOTIFICACIONES_TOOLS,
+  ...PRODUCCION_TOOLS,
   // Facturación desde el Hub (facturacion.ts, docs/FACTURACION.md): solo para el agente de facturación (o un administrador).
   // El agente nunca aprueba: la emisión se aprueba en la pantalla, con la sesión de una persona con «Aprueba facturas».
   {
@@ -680,7 +687,7 @@ async function soloLoSuyo(tool: string, a: Record<string, any>, ctx: Ctx, env: E
 
 type RpcReq = { jsonrpc: '2.0'; id?: string | number | null; method: string; params?: Record<string, any> };
 
-async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string) {
+async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: Exec) {
   const ok = (result: unknown) => ({ jsonrpc: '2.0', id: msg.id ?? null, result });
   const fail = (code: number, message: string) => ({ jsonrpc: '2.0', id: msg.id ?? null, error: { code, message } });
   switch (msg.method) {
@@ -695,7 +702,8 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string) {
           + 'Antes de crear, buscá (search_records) para no duplicar, o usá upsert_bundle. Usá list_properties para nombres internos y opciones válidas, '
           + 'list_pipelines para etapas y list_users para propietarios. Todo lo que hagas queda en el historial con origen "mcp". '
           + 'Salvo los administradores, cada usuario puede cambiar desde acá solo lo suyo (lo que tiene de propietario o sin propietario, y sus tareas). '
-          + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial.',
+          + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
+          + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',
       });
     case 'ping':
       return ok({});
@@ -713,7 +721,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string) {
         if (!tool.readOnly && ctx.user.role === 'viewer') throw new HttpError(403, 'El usuario del token es de solo lectura.');
         if (restringido(ctx.user)) await alcanceVentas(tool.name, msg.params?.arguments ?? {}, ctx, env);
         if (!tool.readOnly && ctx.user.role !== 'admin') await soloLoSuyo(tool.name, msg.params?.arguments ?? {}, ctx, env);
-        const result = await tool.run(msg.params?.arguments ?? {}, ctx, env, base);
+        const result = await tool.run(msg.params?.arguments ?? {}, ctx, env, base, exec);
         return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 1) }], structuredContent: Array.isArray(result) ? { results: result } : result });
       } catch (e) {
         return ok({ content: [{ type: 'text', text: `Error: ${(e as Error).message}` }], isError: true });
@@ -725,17 +733,17 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string) {
   }
 }
 
-export async function handleMcp(req: Request, ctx: Ctx, env: Env) {
+export async function handleMcp(req: Request, ctx: Ctx, env: Env, exec?: Exec) {
   if (req.method !== 'POST') return new Response('Este endpoint MCP acepta POST (Streamable HTTP).', { status: 405, headers: { allow: 'POST' } });
   const base = new URL(req.url).origin;
   let body: RpcReq | RpcReq[];
   try { body = await req.json(); } catch { return Response.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON inválido' } }, { status: 400 }); }
   const mcpCtx: Ctx = { ...ctx, source: ctx.source === 'crm' ? 'mcp' : ctx.source };
   if (Array.isArray(body)) {
-    const out = (await Promise.all(body.map((m) => handleOne(m, mcpCtx, env, base)))).filter(Boolean);
+    const out = (await Promise.all(body.map((m) => handleOne(m, mcpCtx, env, base, exec)))).filter(Boolean);
     return out.length ? Response.json(out) : new Response(null, { status: 202 });
   }
-  const res = await handleOne(body, mcpCtx, env, base);
+  const res = await handleOne(body, mcpCtx, env, base, exec);
   if (!res) return new Response(null, { status: 202 });
   const headers: Record<string, string> = {};
   if (body.method === 'initialize') headers['mcp-session-id'] = crypto.randomUUID();

@@ -103,9 +103,9 @@ app.all('/mcp', async (c) => {
     if (e instanceof HttpError && e.status === 401) return sinPermiso(c.req.raw, e.message, true);
     throw e;
   }
-  return handleMcp(c.req.raw, ctx, c.env);
+  return handleMcp(c.req.raw, ctx, c.env, c.executionCtx);
 });
-app.all('/mcp/:token', async (c) => handleMcp(c.req.raw, await authenticate(c.env, c.req.raw, c.req.param('token')), c.env));
+app.all('/mcp/:token', async (c) => handleMcp(c.req.raw, await authenticate(c.env, c.req.raw, c.req.param('token')), c.env, c.executionCtx));
 
 // Links viejos de HubSpot (app.hubspot.com/contacts/47666798/record/0-3/123) → misma ficha acá.
 app.get('/contacts/:portal/record/:typeId/:id', (c) => {

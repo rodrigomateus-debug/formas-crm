@@ -29,6 +29,9 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   ([EMAIL-MARKETING.md](EMAIL-MARKETING.md#desde-claude-srcworkermarketingmcpts)). Las herramientas que no le
   corresponden a alguien no le aparecen en Claude.
 - **Notificaciones** (`notificacionesMcp.ts`): la campanita propia; verla y marcarla leída.
+- **Configuración** (`configuracionMcp.ts`): `configuracion`, solo para mirar y solo administradores (integraciones,
+  Gmail, calendario, agente de facturación, remitos de Recorridos, usuarios y cuánto tiene cada uno). Cambiarla, los
+  tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.
 - **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros), `produccion_editar` (estado, asignados,
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
   `produccion_agregar_pieza` (kits desglosados) y `produccion_de_empresa` (lo que está en un proveedor o impresor). La

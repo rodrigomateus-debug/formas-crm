@@ -32,6 +32,7 @@ import { cerrarVisitas, documentosApi, visor } from './documentos';
 import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { dispararSincroPedidos } from './sincrostp';
 import { despertarAgente } from './facturacionDisparo';
+import { servirImagen, servirTapa } from './plantillas';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const GMAIL_CRON = '5-59/10 * * * *';   // el mismo que en wrangler.jsonc
@@ -113,6 +114,9 @@ app.get('/contacts/:portal/record/:typeId/:id', (c) => {
 
 // El visor de Documentos (documentos.ts, web/visor): /d/<token>, sin login, para los clientes. En Cloudflare Access, /d/* va sin
 // Access (Bypass), como /hooks/*. Los archivos del visor (/d/assets/…) siguen de largo a ASSETS.
+// Las imágenes de los mails de marketing y las tapas de los catálogos que llevan (plantillas.ts): públicas, las ven los destinatarios.
+app.get('/d/mk/img/:key', (c) => servirImagen(c.env, c.req.param('key')));
+app.get('/d/mk/tapa/:id', (c) => servirTapa(c.env, Number(c.req.param('id'))));
 app.route('/d', visor);
 
 app.get('/health', (c) => c.json({ ok: true }));

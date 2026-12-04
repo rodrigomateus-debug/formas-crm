@@ -275,3 +275,103 @@ test('email marketing: segmentos y listas con conteo y exclusiones', async () =>
   assert.equal((await call('DELETE', `/marketing/segmentos/${lista.id}`, undefined, E)).status, 200);
   assert.equal((await call('GET', `/marketing/segmentos/${lista.id}`, undefined, E)).status, 404);
 });
+
+// Parte 4 (src/worker/plantillas.ts): plantillas por bloques, variables con valor por defecto, pie legal fijo, imágenes.
+test('email marketing: plantillas, vista previa, pie legal e imágenes', async () => {
+  const eva = await usuario('eva-pl', { perfiles: ['marketing'] });
+  const vio = await usuario('vio-pl', { perfiles: ['marketing'], role: 'viewer' });
+  const olga = await usuario('olga-pl', { profile: 'comercial' });
+  const E = { 'x-dev-user': eva.email };
+  const V = { 'x-dev-user': vio.email };
+  const O = { 'x-dev-user': olga.email };
+  const base = {
+    nombre: `Novedades ${RUN}`, asunto: '{{nombre|Hola}}, llegó el catálogo', preheader: 'Lo nuevo de fin de año',
+    bloques: [
+      { tipo: 'titulo', texto: 'Hola {{nombre|a todos}}' },
+      { tipo: 'texto', texto: 'Mirá lo nuevo para **{{empresa}}**: [entrá acá](https://formas.shop/novedades).' },
+      { tipo: 'boton', texto: 'Ver más', url: 'https://formas.shop' },
+      { tipo: 'firma' },
+    ],
+  };
+  const vista = async (p, h = E) => call('POST', '/marketing/plantillas/vista-previa', p, h);
+
+  // Perfiles.
+  assert.equal((await call('GET', '/marketing/plantillas', undefined, O)).status, 403);
+  assert.equal((await call('GET', '/marketing/plantillas', undefined, V)).status, 200);
+  assert.equal((await call('POST', '/marketing/plantillas', base, V)).status, 403);
+
+  // Vista previa: datos de ejemplo, valores por defecto, texto plano y pie legal.
+  let v = (await vista(base)).data;
+  assert.deepEqual(v.errores, []);
+  assert.equal(v.asunto, 'Lucía, llegó el catálogo');
+  assert.match(v.html, /Hola Lucía/);
+  assert.match(v.html, /<strong>Acme S\.A\.<\/strong>/);
+  assert.match(v.html, /\/d\/formas-logo-white\.png/);
+  assert.match(v.html, /Darme de baja/);
+  assert.match(v.html, /Lucía|Martina Gómez/);
+  assert.match(v.texto, /Ley 25\.326, art\. 27, inc\. 3/);
+  assert.match(v.texto, /entrá acá \(https:\/\/formas\.shop\/novedades\)/);
+  v = (await vista({ ...base, ver: 'vacio' })).data;
+  assert.equal(v.asunto, 'Hola, llegó el catálogo');
+  assert.match(v.html, /Hola a todos/);
+  assert.match(v.html, /tu empresa/);
+  assert.match(v.html, /El equipo de Formas/);
+  assert.doesNotMatch(v.html + v.asunto + v.texto, /\{\{\s*[a-z]/i);
+
+  // Lo que no deja guardar: variable sin valor por defecto, variable que no existe, links sin https o acortados,
+  // imagen sin texto alternativo y un mail que es solo una imagen.
+  const errores = async (bloques, extra = {}) => (await vista({ ...base, ...extra, bloques })).data.errores.join(' ');
+  assert.match(await errores([{ tipo: 'texto', texto: 'Hola {{nombre}},' }]), /valor por defecto/);
+  assert.match(await errores([{ tipo: 'texto', texto: 'Hola {{cargo|x}}' }]), /no es una variable/);
+  assert.match(await errores([{ tipo: 'boton', texto: 'Ir', url: 'http://formas.shop' }, { tipo: 'firma' }]), /https/);
+  assert.match(await errores([{ tipo: 'boton', texto: 'Ir', url: 'https://bit.ly/abc' }, { tipo: 'firma' }]), /acortadores/);
+  assert.match(await errores([{ tipo: 'imagen', src: 'https://formas.shop/a.png', alt: '' }]), /texto alternativo/);
+  assert.match(await errores([{ tipo: 'imagen', src: 'https://formas.shop/a.png', alt: 'Promo' }]), /solo imágenes/);
+  assert.match(await errores(base.bloques, { asunto: '' }), /Falta el asunto/);
+  assert.match((await vista({ ...base, asunto: 'OFERTA IMPERDIBLE PARA VOS' })).data.avisos.join(' '), /mayúsculas/);
+
+  // Guardar: con errores no; bien, sí. Editar y borrar.
+  assert.equal((await call('POST', '/marketing/plantillas', { ...base, bloques: [{ tipo: 'texto', texto: 'Hola {{nombre}}' }] }, E)).status, 400);
+  const g = await call('POST', '/marketing/plantillas', base, E);
+  assert.equal(g.status, 200, JSON.stringify(g.data));
+  assert.equal(g.data.bloques.length, 4);
+  const up = await call('PUT', `/marketing/plantillas/${g.data.id}`, { ...base, asunto: 'Cambiado {{nombre|}}y listo' }, E);
+  assert.equal(up.status, 400, 'nombre sin valor por defecto (vacío)');
+  assert.equal((await call('PUT', `/marketing/plantillas/${g.data.id}`, { ...base, asunto: 'Novedades de diciembre' }, E)).data.asunto, 'Novedades de diciembre');
+  assert.ok((await call('GET', '/marketing/plantillas', undefined, V)).data.plantillas.some((p) => p.id === g.data.id));
+
+  // Pie legal: lo cambia solo Admin, queda registrado y sale en todos los mails; el motivo, según la base del contacto.
+  assert.equal((await call('PUT', '/marketing/pie', { domicilio: 'x' }, E)).status, 403);
+  const dom = `Av. Siempreviva ${RUN}, CABA`;
+  const pie = await call('PUT', '/marketing/pie', { domicilio: dom, motivos: { evento: `nos conociste en una feria ${RUN}` } });
+  assert.equal(pie.status, 200, JSON.stringify(pie.data));
+  assert.ok(pie.data.cambios.length >= 1);
+  assert.equal((await call('PUT', '/marketing/pie', { razon_social: '' })).status, 400);
+  const c = await crear({ firstname: '', lastname: `Pl ${RUN}`, email: `pl.${RUN}@empresa-pl.com`, owner_id: olga.id });
+  assert.equal((await call('PATCH', `/records/contact/${c.id}/marketing`, { estado: 'puede_recibir', base: 'evento', temas: ['eventos'], motivo: 'feria' }, E)).status, 200);
+  v = (await vista({ ...base, contact_id: c.id })).data;
+  assert.match(v.html, new RegExp(`Av\\. Siempreviva ${RUN}`));
+  assert.match(v.html, new RegExp(`nos conociste en una feria ${RUN}`));
+  assert.match(v.html, /Hola a todos/, 'sin nombre: el valor por defecto');
+  assert.match(v.html, new RegExp(`olga-pl ${RUN}`), 'firma del comercial del contacto');
+  assert.match(v.html, new RegExp(`olga-pl\\.${RUN}@formas\\.ar`), 'con su mail');
+  assert.ok(!v.avisos.some((a) => /domicilio/.test(a)));
+
+  // Imágenes: se suben a R2 y se ven sin login en /d/mk/img/…
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const fd = new FormData();
+  fd.append('imagen', new Blob([png], { type: 'image/png' }), 'pixel.png');
+  const sub = await fetch(`${CRM}/api/marketing/imagenes`, { method: 'POST', body: fd, headers: E });
+  const subData = await sub.json();
+  assert.equal(sub.status, 200, JSON.stringify(subData));
+  const img = await fetch(`${CRM}${new URL(subData.url).pathname}`);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  const mal = new FormData();
+  mal.append('imagen', new Blob(['hola'], { type: 'text/plain' }), 'a.txt');
+  assert.equal((await fetch(`${CRM}/api/marketing/imagenes`, { method: 'POST', body: mal, headers: E })).status, 400);
+  assert.equal((await fetch(`${CRM}/d/mk/img/nada.exe`)).status, 404);
+
+  assert.equal((await call('DELETE', `/marketing/plantillas/${g.data.id}`, undefined, E)).status, 200);
+  assert.equal((await call('GET', `/marketing/plantillas/${g.data.id}`, undefined, E)).status, 404);
+});

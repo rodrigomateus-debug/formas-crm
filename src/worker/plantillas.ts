@@ -1,0 +1,484 @@
+import type { Ctx, Env, User } from './env';
+import { HttpError } from './env';
+import { esMarketing } from './alcance';
+import { BASES } from './marketing';
+
+// Email marketing, parte 4 (docs/EMAIL-MARKETING.md, EDI-01 a EDI-07, LEG-01): plantillas de mail por bloques.
+//
+// Marketing arma el contenido con bloques fijos (título, texto, imagen, botón, productos, catálogo de Documentos, firma
+// del comercial, separador) y el Hub lo pone dentro del marco de la marca, que nadie edita: encabezado con el logo, los
+// colores y la tipografía de Formas, y el pie legal (razón social, domicilio, por qué le llega, cómo darse de baja y las dos
+// normas transcriptas tal cual). El HTML es de tablas con estilos en línea, el que leen bien Outlook, Gmail y Apple Mail,
+// en computadora y en celular, con modo oscuro. La versión en texto plano sale sola de los mismos bloques (EDI-04).
+//
+// Variables (EDI-06): {{nombre|valor por defecto}}. Nombre y apellido piden valor por defecto; empresa y comercial tienen
+// uno de fábrica. Un mail nunca sale con «Hola ,» ni con una variable sin reemplazar: la plantilla no se guarda si no.
+//
+// Quién: ven, arman y editan las plantillas Admin y Marketing (Solo mira, solo ve). El pie legal lo cambia solo Admin.
+
+// ---------- Permisos ----------
+
+const puedeVer = (u: User) => u.role === 'admin' || esMarketing(u);
+function asegurarVer(u: User) { if (!puedeVer(u)) throw new HttpError(403, 'Las plantillas son de Marketing y los administradores.'); }
+function asegurarEditar(u: User) {
+  asegurarVer(u);
+  if (u.role === 'viewer') throw new HttpError(403, 'Tu usuario es de solo lectura.');
+}
+
+// ---------- Bloques ----------
+
+export interface Producto { src: string; alt?: string; nombre: string; detalle?: string; url: string }
+export type Bloque =
+  | { tipo: 'titulo'; texto: string }
+  | { tipo: 'texto'; texto: string }
+  | { tipo: 'imagen'; src: string; alt: string; url?: string }
+  | { tipo: 'boton'; texto: string; url: string }
+  | { tipo: 'productos'; items: Producto[] }
+  | { tipo: 'catalogo'; documento_id: number; titulo: string; texto?: string; boton?: string }
+  | { tipo: 'firma' }
+  | { tipo: 'separador' };
+export const TIPOS = ['titulo', 'texto', 'imagen', 'boton', 'productos', 'catalogo', 'firma', 'separador'] as const;
+
+export interface Plantilla { nombre?: string; asunto: string; preheader: string; bloques: Bloque[] }
+
+// ---------- Variables ----------
+
+export const VARIABLES: Record<string, { nombre: string; defecto: string | null }> = {
+  nombre: { nombre: 'Nombre', defecto: null },
+  apellido: { nombre: 'Apellido', defecto: null },
+  empresa: { nombre: 'Empresa', defecto: 'tu empresa' },
+  comercial: { nombre: 'Comercial', defecto: 'el equipo de Formas' },
+};
+const VAR = /\{\{\s*([a-z_]+)\s*(?:\|([^}]*))?\}\}/gi;
+
+export interface Datos { nombre?: string | null; apellido?: string | null; empresa?: string | null; comercial?: string | null;
+  comercial_email?: string | null; comercial_whatsapp?: string | null; base?: string | null }
+
+function reemplazar(texto: string, d: Datos) {
+  return texto.replace(VAR, (_m, k: string, def?: string) => {
+    const v = String((d as Record<string, unknown>)[k.toLowerCase()] ?? '').trim();
+    return v || (def ?? '').trim() || VARIABLES[k.toLowerCase()]?.defecto || '';
+  });
+}
+
+function revisarVariables(texto: string, donde: string, errores: string[]) {
+  for (const m of texto.matchAll(VAR)) {
+    const k = m[1].toLowerCase();
+    const v = VARIABLES[k];
+    if (!v) { errores.push(`${donde}: «{{${m[1]}}}» no es una variable. Se pueden usar ${Object.keys(VARIABLES).map((x) => `{{${x}}}`).join(', ')}.`); continue; }
+    if (!v.defecto && !(m[2] ?? '').trim()) errores.push(`${donde}: {{${k}}} necesita un valor por defecto para quien no lo tiene cargado, por ejemplo {{${k}|Hola}}.`);
+  }
+  // Llaves sueltas que no son una variable bien escrita: saldrían tal cual.
+  const sinVars = texto.replace(VAR, '');
+  if (/\{\{|\}\}/.test(sinVars)) errores.push(`${donde}: hay llaves {{ }} que no forman una variable.`);
+}
+
+// ---------- Validar ----------
+
+const ACORTADORES = ['bit.ly', 'tinyurl.com', 'goo.gl', 't.co', 'ow.ly', 'is.gd', 'buff.ly', 'cutt.ly', 'rebrand.ly', 'shorturl.at', 'tiny.cc', 'rb.gy'];
+function revisarLink(url: string, donde: string, errores: string[], opcional = false) {
+  const u = (url ?? '').trim();
+  if (!u) { if (!opcional) errores.push(`${donde}: falta el link.`); return; }
+  let p: URL;
+  try { p = new URL(u); } catch { errores.push(`${donde}: «${u}» no es un link.`); return; }
+  if (p.protocol !== 'https:') errores.push(`${donde}: el link tiene que empezar con https://.`);
+  if (ACORTADORES.includes(p.hostname.replace(/^www\./, ''))) errores.push(`${donde}: nada de acortadores (${p.hostname}); poné el link completo.`);
+}
+function revisarImagen(src: string, alt: string | undefined, donde: string, errores: string[]) {
+  revisarLink(src, `${donde} (imagen)`, errores);
+  if (!(alt ?? '').trim()) errores.push(`${donde}: falta el texto alternativo de la imagen (lo que se lee si no se ve).`);
+}
+const LINKS_TEXTO = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+
+export const MAX_KB = 80;
+
+export function validar(p: Plantilla) {
+  const errores: string[] = [];
+  const avisos: string[] = [];
+  const asunto = (p.asunto ?? '').trim();
+  if (!asunto) errores.push('Falta el asunto.');
+  if (asunto.length > 120) errores.push('El asunto es muy largo (hasta 120 caracteres; mejor menos de 60).');
+  else if (asunto.length > 60) avisos.push('El asunto pasa los 60 caracteres: en el celular se corta.');
+  const letras = asunto.replace(/[^a-záéíóúñü]/gi, '');
+  if (letras.length >= 8 && letras === letras.toUpperCase()) avisos.push('El asunto está todo en mayúsculas: los filtros de spam lo castigan.');
+  if (/[!?¡¿]{2,}|\$\$|%{2,}/.test(asunto)) avisos.push('El asunto tiene signos de más (!!, ??, $$).');
+  revisarVariables(asunto, 'Asunto', errores);
+  const pre = (p.preheader ?? '').trim();
+  if (!pre) avisos.push('Sin preheader: la bandeja va a mostrar el principio del mail al lado del asunto.');
+  if (pre.length > 150) errores.push('El preheader es muy largo (hasta 150 caracteres).');
+  revisarVariables(pre, 'Preheader', errores);
+  if (!Array.isArray(p.bloques) || !p.bloques.length) errores.push('El mail no tiene contenido.');
+  let hayTexto = false;
+  (p.bloques ?? []).forEach((b, i) => {
+    const donde = `Bloque ${i + 1}`;
+    if (!b || !(TIPOS as readonly string[]).includes(b.tipo)) { errores.push(`${donde}: tipo de bloque desconocido.`); return; }
+    switch (b.tipo) {
+      case 'titulo':
+      case 'texto':
+        if (!(b.texto ?? '').trim()) errores.push(`${donde}: está vacío.`);
+        else hayTexto = true;
+        revisarVariables(b.texto ?? '', donde, errores);
+        for (const m of (b.texto ?? '').matchAll(LINKS_TEXTO)) revisarLink(m[2], donde, errores);
+        break;
+      case 'imagen': revisarImagen(b.src, b.alt, donde, errores); revisarLink(b.url ?? '', donde, errores, true); break;
+      case 'boton':
+        if (!(b.texto ?? '').trim()) errores.push(`${donde}: el botón no tiene texto.`);
+        revisarVariables(b.texto ?? '', donde, errores);
+        revisarLink(b.url, donde, errores);
+        break;
+      case 'productos':
+        if (!Array.isArray(b.items) || !b.items.length) { errores.push(`${donde}: agregá al menos un producto.`); break; }
+        if (b.items.length > 6) errores.push(`${donde}: hasta 6 productos.`);
+        b.items.forEach((it, j) => {
+          const d = `${donde}, producto ${j + 1}`;
+          if (!(it.nombre ?? '').trim()) errores.push(`${d}: falta el nombre.`);
+          revisarImagen(it.src, it.alt || it.nombre, d, errores);
+          revisarLink(it.url, d, errores);
+        });
+        hayTexto = true;
+        break;
+      case 'catalogo':
+        if (!Number(b.documento_id)) errores.push(`${donde}: elegí el catálogo de Documentos.`);
+        if (!(b.titulo ?? '').trim()) errores.push(`${donde}: falta el título.`);
+        revisarVariables(`${b.titulo ?? ''} ${b.texto ?? ''}`, donde, errores);
+        hayTexto = true;
+        break;
+      case 'firma': hayTexto = true; break;
+      case 'separador': break;
+    }
+  });
+  if ((p.bloques ?? []).length && !hayTexto) errores.push('El mail no puede ser solo imágenes: sumá un título o un texto (los filtros de spam desconfían de un mail que es una imagen).');
+  return { errores, avisos };
+}
+
+// ---------- Pie legal (LEG-01) ----------
+
+export interface Pie { razon_social: string; domicilio: string; motivos: Record<string, string>; sin_base: string }
+export const PIE_DEFAULT: Pie = {
+  razon_social: 'Formas Publicitarias S.A.',
+  domicilio: '',
+  motivos: {
+    suscripcion: 'te suscribiste a nuestras novedades',
+    cliente: 'sos cliente de Formas',
+    presupuesto: 'nos pediste un presupuesto',
+    evento: 'nos dejaste tus datos en un evento o feria',
+    manual: 'nos diste tu permiso para recibir novedades',
+  },
+  sin_base: 'tenés relación con Formas',
+};
+// Las dos normas, transcriptas tal cual (copiadas del texto oficial el 03/12/2026). No se editan.
+export const NORMAS = [
+  'Ley 25.326, art. 27, inc. 3: «El titular podrá en cualquier momento solicitar el retiro o bloqueo de su nombre de los bancos de datos a los que se refiere el presente artículo.»',
+  'Decreto 1558/2001, Anexo I, art. 27, párrafo tercero: «En toda comunicación con fines de publicidad que se realice por correo, teléfono, correo electrónico, Internet u otro medio a distancia a conocer, se deberá indicar, en forma expresa y destacada, la posibilidad del titular del dato de solicitar el retiro o bloqueo, total o parcial, de su nombre de la base de datos. A pedido del interesado, se deberá informar el nombre del responsable o usuario del banco de datos que proveyó la información.»',
+];
+
+export async function leerPie(db: D1Database): Promise<Pie> {
+  const r = await db.prepare("SELECT value FROM settings WHERE key = 'mk_pie'").first<{ value: string }>();
+  let g: Partial<Pie> = {};
+  try { g = r ? JSON.parse(r.value) : {}; } catch { /* default */ }
+  return { ...PIE_DEFAULT, ...g, motivos: { ...PIE_DEFAULT.motivos, ...(g.motivos ?? {}) } };
+}
+
+export async function verPie(db: D1Database, ctx: Ctx) {
+  asegurarVer(ctx.user);
+  const { results } = await db.prepare(`SELECT c.antes, c.despues, c.created_at, u.name AS quien FROM mk_config_cambios c LEFT JOIN users u ON u.id = c.user_id
+    WHERE c.clave = 'mk_pie' ORDER BY c.created_at DESC LIMIT 30`).all();
+  return { pie: await leerPie(db), normas: NORMAS, bases: BASES, puede_cambiar: ctx.user.role === 'admin', cambios: results };
+}
+
+export async function guardarPie(db: D1Database, ctx: Ctx, body: Partial<Pie>) {
+  if (ctx.user.role !== 'admin') throw new HttpError(403, 'El pie legal lo cambia un administrador.');
+  const antes = await leerPie(db);
+  const txt = (v: unknown, max: number) => String(v ?? '').trim().slice(0, max);
+  const nuevo: Pie = {
+    razon_social: txt(body.razon_social ?? antes.razon_social, 200),
+    domicilio: txt(body.domicilio ?? antes.domicilio, 300),
+    sin_base: txt(body.sin_base ?? antes.sin_base, 200),
+    motivos: Object.fromEntries(Object.keys(BASES).map((k) => [k, txt(body.motivos?.[k] ?? antes.motivos[k], 200)])),
+  };
+  if (!nuevo.razon_social) throw new HttpError(400, 'Falta la razón social.');
+  if (!nuevo.sin_base || Object.values(nuevo.motivos).some((m) => !m)) throw new HttpError(400, 'Cada base del permiso necesita su «por qué le llega».');
+  if (JSON.stringify(nuevo) === JSON.stringify(antes)) return verPie(db, ctx);
+  await db.batch([
+    db.prepare("INSERT INTO settings (key, value) VALUES ('mk_pie', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").bind(JSON.stringify(nuevo)),
+    db.prepare("INSERT INTO mk_config_cambios (clave, antes, despues, user_id) VALUES ('mk_pie', ?, ?, ?)").bind(JSON.stringify(antes), JSON.stringify(nuevo), ctx.user.id),
+  ]);
+  return verPie(db, ctx);
+}
+
+// ---------- Armar el mail ----------
+
+const C = { navy: '#000085', verde: '#8cc63f', texto: '#1f2333', suave: '#5b6070', fondo: '#f2f3f7', papel: '#ffffff', linea: '#e3e5ec' };
+const FUENTE = "'Poppins', 'Segoe UI', Helvetica, Arial, sans-serif";
+const esc = (s: unknown) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+// Texto con **negrita** y [links](https://…), en párrafos (línea en blanco) y saltos de línea.
+function textoHtml(t: string, color = C.texto) {
+  return t.trim().split(/\n\s*\n/).map((par) => {
+    const h = esc(par).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_m, txt, url) => `<a href="${url}" style="color:${C.navy};text-decoration:underline">${txt}</a>`)
+      .replace(/\n/g, '<br>');
+    return `<p class="mk-t" style="margin:0 0 14px;font-family:${FUENTE};font-size:16px;line-height:1.55;color:${color}">${h}</p>`;
+  }).join('');
+}
+function textoPlano(t: string) {
+  return t.trim().replace(/\*\*(.+?)\*\*/g, '$1').replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '$1 ($2)');
+}
+const boton = (texto: string, url: string) => `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:6px 0 18px"><tr>
+  <td class="mk-btn" bgcolor="${C.navy}" style="border-radius:8px"><a href="${esc(url)}" style="display:inline-block;padding:13px 26px;font-family:${FUENTE};font-size:16px;font-weight:600;color:#ffffff;text-decoration:none;border-radius:8px">${esc(texto)}</a></td>
+</tr></table>`;
+const fila = (inner: string, pad = '0 32px') => `<tr><td class="mk-pad" style="padding:${pad}">${inner}</td></tr>`;
+
+export interface Opciones { origin: string; datos: Datos; pie: Pie; catalogos: Map<number, { nombre: string; tapa: boolean }>; oscuro?: boolean;
+  bajaUrl?: string; preferenciasUrl?: string; catalogoUrl?: (docId: number) => string }
+
+export function armar(p: Plantilla, o: Opciones) {
+  const d = o.datos;
+  const r = (s: string | undefined) => reemplazar(s ?? '', d);
+  const html: string[] = [];
+  const texto: string[] = [];
+  for (const b of p.bloques ?? []) {
+    switch (b.tipo) {
+      case 'titulo':
+        html.push(fila(`<h1 class="mk-t" style="margin:0 0 14px;font-family:${FUENTE};font-size:24px;line-height:1.3;font-weight:700;color:${C.navy}">${esc(r(b.texto))}</h1>`));
+        texto.push(r(b.texto).toUpperCase(), '');
+        break;
+      case 'texto': html.push(fila(textoHtml(r(b.texto)))); texto.push(textoPlano(r(b.texto)), ''); break;
+      case 'imagen': {
+        const img = `<img src="${esc(b.src)}" alt="${esc(b.alt)}" width="536" style="display:block;width:100%;max-width:536px;height:auto;border:0;border-radius:8px;margin:0 0 18px">`;
+        html.push(fila(b.url ? `<a href="${esc(b.url)}">${img}</a>` : img));
+        texto.push(`[${b.alt}]${b.url ? ` ${b.url}` : ''}`, '');
+        break;
+      }
+      case 'boton': html.push(fila(boton(r(b.texto), b.url))); texto.push(`${r(b.texto)}: ${b.url}`, ''); break;
+      case 'productos': {
+        const items = (b.items ?? []).slice(0, 6);
+        const celdas = items.map((it) => `<td class="mk-col" width="50%" valign="top" style="padding:0 8px 18px;width:50%">
+          <a href="${esc(it.url)}" style="text-decoration:none"><img src="${esc(it.src)}" alt="${esc(it.alt || it.nombre)}" width="252" style="display:block;width:100%;max-width:252px;height:auto;border:0;border-radius:8px;background:${C.fondo}"></a>
+          <p class="mk-t" style="margin:10px 0 2px;font-family:${FUENTE};font-size:15px;font-weight:600;color:${C.texto}"><a href="${esc(it.url)}" style="color:${C.texto};text-decoration:none">${esc(it.nombre)}</a></p>
+          ${it.detalle ? `<p class="mk-s" style="margin:0;font-family:${FUENTE};font-size:14px;color:${C.suave}">${esc(it.detalle)}</p>` : ''}</td>`);
+        const filas: string[] = [];
+        for (let i = 0; i < celdas.length; i += 2) filas.push(`<tr>${celdas[i]}${celdas[i + 1] ?? '<td class="mk-col" width="50%" style="width:50%"></td>'}</tr>`);
+        html.push(fila(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:0 -8px">${filas.join('')}</table>`, '0 24px'));
+        for (const it of items) texto.push(`- ${it.nombre}${it.detalle ? ` (${it.detalle})` : ''}: ${it.url}`);
+        texto.push('');
+        break;
+      }
+      case 'catalogo': {
+        const doc = o.catalogos.get(Number(b.documento_id));
+        const url = o.catalogoUrl ? o.catalogoUrl(Number(b.documento_id)) : '#';
+        const tapa = doc?.tapa ? `<a href="${esc(url)}"><img src="${o.origin}/d/mk/tapa/${Number(b.documento_id)}" alt="${esc(r(b.titulo))}" width="180" style="display:block;width:180px;max-width:100%;height:auto;border:0;border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.12)"></a>` : '';
+        html.push(fila(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="mk-caja" style="background:${C.fondo};border-radius:12px;margin:0 0 18px"><tr>
+          ${tapa ? `<td class="mk-col" width="200" valign="top" style="padding:20px 0 20px 20px;width:200px">${tapa}</td>` : ''}
+          <td class="mk-col" valign="middle" style="padding:20px">
+            <p class="mk-t" style="margin:0 0 8px;font-family:${FUENTE};font-size:19px;font-weight:700;color:${C.navy}">${esc(r(b.titulo))}</p>
+            ${b.texto ? textoHtml(r(b.texto)) : ''}${boton(r(b.boton) || 'Ver el catálogo', url)}
+          </td></tr></table>`));
+        texto.push(r(b.titulo), ...(b.texto ? [textoPlano(r(b.texto))] : []), `${r(b.boton) || 'Ver el catálogo'}: ${url}`, '');
+        break;
+      }
+      case 'firma': {
+        const nombre = (d.comercial ?? '').trim();
+        const lineas = nombre
+          ? [`<strong>${esc(nombre)}</strong>`, 'Formas Publicitarias', d.comercial_email ? `<a href="mailto:${esc(d.comercial_email)}" style="color:${C.navy}">${esc(d.comercial_email)}</a>` : '',
+            d.comercial_whatsapp ? `WhatsApp ${esc(d.comercial_whatsapp)}` : ''].filter(Boolean)
+          : ['<strong>El equipo de Formas</strong>', 'Formas Publicitarias'];
+        html.push(fila(`<p class="mk-t" style="margin:4px 0 18px;font-family:${FUENTE};font-size:15px;line-height:1.5;color:${C.texto}">${lineas.join('<br>')}</p>`));
+        texto.push(...(nombre ? [nombre, 'Formas Publicitarias', d.comercial_email ?? '', d.comercial_whatsapp ? `WhatsApp ${d.comercial_whatsapp}` : ''].filter(Boolean) : ['El equipo de Formas', 'Formas Publicitarias']), '');
+        break;
+      }
+      case 'separador':
+        html.push(fila(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="mk-linea" style="border-top:1px solid ${C.linea};font-size:0;line-height:0;height:1px;padding:0">&nbsp;</td></tr></table>`, '4px 32px 20px'));
+        texto.push('—', '');
+        break;
+    }
+  }
+
+  // Pie legal: lo arma el Hub, no la plantilla.
+  const pie = o.pie;
+  const motivo = (d.base && pie.motivos[d.base]) || pie.sin_base;
+  const baja = o.bajaUrl ?? '#';
+  const pref = o.preferenciasUrl ?? '#';
+  const quien = `${pie.razon_social}${pie.domicilio ? `, ${pie.domicilio}` : ''}`;
+  const pieHtml = `<p class="mk-s" style="margin:0 0 10px;font-family:${FUENTE};font-size:13px;line-height:1.5;color:${C.suave}">
+      Te escribe ${esc(quien)}, porque ${esc(motivo)}. <strong>Podés pedir en cualquier momento que retiremos o bloqueemos tus datos de esta base, en forma total o parcial:</strong>
+      <a href="${esc(baja)}" style="color:${C.navy};font-weight:600">Darme de baja</a> · <a href="${esc(pref)}" style="color:${C.navy}">Elegir qué recibir</a></p>
+    ${NORMAS.map((n) => `<p class="mk-s" style="margin:0 0 8px;font-family:${FUENTE};font-size:11px;line-height:1.45;color:${C.suave}">${esc(n)}</p>`).join('')}`;
+  texto.push('—', `Te escribe ${quien}, porque ${motivo}. Podés pedir en cualquier momento que retiremos o bloqueemos tus datos de esta base, en forma total o parcial.`,
+    `Darme de baja: ${baja}`, `Elegir qué recibir: ${pref}`, '', ...NORMAS);
+
+  const oscuroCss = `.mk-fondo{background:#121212!important}.mk-papel{background:#1e1f24!important}.mk-t,.mk-t a{color:#f1f1f4!important}
+    .mk-s{color:#b8bcc8!important}.mk-s a{color:#a9b0ff!important}.mk-caja{background:#2a2b31!important}.mk-linea{border-color:#3a3b42!important}.mk-pie{background:#17181c!important}`;
+  const preheader = r(p.preheader).trim();
+  const asunto = r(p.asunto).trim();
+  const doc = `<!DOCTYPE html>
+<html lang="es" xmlns="http://www.w3.org/1999/xhtml"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark"><title>${esc(asunto)}</title>
+<!--[if mso]><style>table,td,p,a,h1{font-family:Arial,sans-serif!important}</style><![endif]-->
+<style>
+  body{margin:0;padding:0;width:100%!important;-webkit-text-size-adjust:100%}
+  @media only screen and (max-width:620px){.mk-papel{width:100%!important;border-radius:0!important}.mk-pad{padding-left:20px!important;padding-right:20px!important}
+    .mk-col{display:block!important;width:100%!important;padding-left:0!important;padding-right:0!important}}
+  @media (prefers-color-scheme:dark){${oscuroCss}}
+  ${o.oscuro ? oscuroCss : ''}
+</style></head>
+<body class="mk-fondo" style="margin:0;padding:0;background:${C.fondo}">
+${preheader ? `<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:${C.fondo}">${esc(preheader)}${'&#8199;&#65279;&#847; '.repeat(40)}</div>` : ''}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="mk-fondo" bgcolor="${C.fondo}" style="background:${C.fondo}"><tr><td align="center" style="padding:24px 0">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" class="mk-papel" bgcolor="${C.papel}" style="width:600px;max-width:600px;background:${C.papel};border-radius:14px;overflow:hidden">
+<tr><td bgcolor="${C.navy}" style="background:${C.navy};padding:22px 32px" class="mk-pad"><img src="${o.origin}/d/formas-logo-white.png" alt="Formas" width="110" style="display:block;width:110px;height:auto;border:0"></td></tr>
+<tr><td style="height:6px;background:${C.verde};font-size:0;line-height:0">&nbsp;</td></tr>
+<tr><td style="height:28px;font-size:0;line-height:0">&nbsp;</td></tr>
+${html.join('\n')}
+<tr><td class="mk-pie mk-pad" bgcolor="#f7f8fb" style="background:#f7f8fb;padding:22px 32px 26px;border-top:1px solid ${C.linea}">${pieHtml}</td></tr>
+</table></td></tr></table></body></html>`;
+  return { asunto, preheader, html: doc, texto: texto.join('\n').replace(/\n{3,}/g, '\n\n').trim() };
+}
+
+// ---------- Datos para la vista previa ----------
+
+export const EJEMPLO: Datos = { nombre: 'Lucía', apellido: 'Pérez', empresa: 'Acme S.A.', comercial: 'Martina Gómez',
+  comercial_email: 'martina@formas.ar', comercial_whatsapp: '+54 9 11 5555-0000', base: 'cliente' };
+
+export async function datosDeContacto(db: D1Database, contactId: number): Promise<Datos> {
+  const r = await db.prepare(`SELECT r.name, r.props, u.name AS comercial, u.email AS comercial_email, u.whatsapp AS comercial_whatsapp, e.base,
+      (SELECT y.name FROM associations a JOIN records y ON y.id = a.to_id AND y.archived = 0 WHERE a.from_id = r.id AND a.to_type = 'company'
+        ORDER BY a.is_primary DESC, a.created_at LIMIT 1) AS empresa
+    FROM records r LEFT JOIN users u ON u.id = r.owner_id LEFT JOIN mk_estado e ON e.contact_id = r.id
+    WHERE r.id = ? AND r.object_type = 'contact'`).bind(contactId)
+    .first<{ name: string; props: string; comercial: string | null; comercial_email: string | null; comercial_whatsapp: string | null; base: string | null; empresa: string | null }>();
+  if (!r) throw new HttpError(404, 'Ese contacto no existe.');
+  let props: Record<string, unknown> = {};
+  try { props = JSON.parse(r.props); } catch { /* sin datos */ }
+  return { nombre: String(props.firstname ?? '').trim() || null, apellido: String(props.lastname ?? '').trim() || null,
+    empresa: r.empresa ?? (String(props.company ?? '').trim() || null), comercial: r.comercial, comercial_email: r.comercial_email,
+    comercial_whatsapp: r.comercial_whatsapp, base: r.base };
+}
+
+async function catalogos(db: D1Database, bloques: Bloque[]) {
+  const ids = bloques.filter((b) => b.tipo === 'catalogo').map((b) => Number((b as { documento_id: number }).documento_id)).filter(Boolean);
+  const out = new Map<number, { nombre: string; tapa: boolean }>();
+  if (!ids.length) return out;
+  const { results } = await db.prepare("SELECT id, nombre, tapa_key IS NOT NULL AS tapa FROM documents WHERE categoria = 'catalogo' AND archived_at IS NULL AND id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify(ids)).all<{ id: number; nombre: string; tapa: number }>();
+  for (const d of results) out.set(d.id, { nombre: d.nombre, tapa: !!d.tapa });
+  return out;
+}
+
+function limpiar(body: Partial<Plantilla>): Plantilla {
+  return {
+    nombre: String(body.nombre ?? '').trim().slice(0, 200),
+    asunto: String(body.asunto ?? '').trim(),
+    preheader: String(body.preheader ?? '').trim(),
+    bloques: Array.isArray(body.bloques) ? body.bloques.slice(0, 60) : [],
+  };
+}
+
+// La vista previa (EDI-07): el mail como sale, con datos de ejemplo, sin datos (los valores por defecto) o de un contacto.
+export async function vistaPrevia(db: D1Database, ctx: Ctx, origin: string, body: Partial<Plantilla> & { oscuro?: boolean; ver?: string; contact_id?: number }) {
+  asegurarVer(ctx.user);
+  const p = limpiar(body);
+  const { errores, avisos } = validar(p);
+  const datos = body.contact_id ? await datosDeContacto(db, Number(body.contact_id)) : body.ver === 'vacio' ? {} : EJEMPLO;
+  const pie = await leerPie(db);
+  const cats = await catalogos(db, p.bloques);
+  for (const b of p.bloques) {
+    if (b.tipo === 'catalogo' && b.documento_id && !cats.has(Number(b.documento_id))) errores.push('Uno de los catálogos ya no está en Documentos.');
+  }
+  if (!pie.domicilio) avisos.push('Falta el domicilio legal en el pie (lo carga un administrador en «Pie legal»). Sin eso no se puede mandar.');
+  const m = armar(p, { origin, datos, pie, catalogos: cats, oscuro: !!body.oscuro });
+  const kb = Math.round(new TextEncoder().encode(m.html).length / 102.4) / 10;
+  if (kb > MAX_KB) errores.push(`El mail pesa ${kb} KB: Gmail corta los de más de 100 KB y esconde el pie y la baja. Sacá contenido hasta quedar debajo de ${MAX_KB} KB.`);
+  return { ...m, kb, errores, avisos };
+}
+
+// ---------- Guardar ----------
+
+interface FilaPlantilla { id: number; nombre: string; asunto: string; preheader: string; bloques: string; user_id: number | null; updated_by: number | null;
+  created_at: string; updated_at: string; archivado_at: string | null }
+const aPlantilla = (r: FilaPlantilla & { quien?: string | null }) => {
+  let bloques: Bloque[] = [];
+  try { bloques = JSON.parse(r.bloques); } catch { /* vacía */ }
+  return { ...r, bloques };
+};
+
+export async function listarPlantillas(db: D1Database, ctx: Ctx) {
+  asegurarVer(ctx.user);
+  const { results } = await db.prepare(`SELECT p.*, u.name AS quien FROM mk_plantillas p LEFT JOIN users u ON u.id = COALESCE(p.updated_by, p.user_id)
+    WHERE p.archivado_at IS NULL ORDER BY p.updated_at DESC`).all<FilaPlantilla & { quien: string | null }>();
+  return { plantillas: results.map(aPlantilla), variables: VARIABLES, max_kb: MAX_KB };
+}
+
+async function fila1(db: D1Database, id: number) {
+  const r = await db.prepare('SELECT * FROM mk_plantillas WHERE id = ? AND archivado_at IS NULL').bind(id).first<FilaPlantilla>();
+  if (!r) throw new HttpError(404, 'Esa plantilla no existe.');
+  return r;
+}
+export async function verPlantilla(db: D1Database, ctx: Ctx, id: number) { asegurarVer(ctx.user); return aPlantilla(await fila1(db, id)); }
+
+export async function guardarPlantilla(db: D1Database, ctx: Ctx, origin: string, id: number | null, body: Partial<Plantilla>) {
+  asegurarEditar(ctx.user);
+  if (id) await fila1(db, id);
+  const p = limpiar(body);
+  if (!p.nombre) throw new HttpError(400, 'Ponele un nombre a la plantilla.');
+  // Se guarda solo si se puede mandar como está: sin variables sin valor por defecto, links rotos ni de más de 80 KB.
+  const v = await vistaPrevia(db, ctx, origin, p);
+  if (v.errores.length) throw new HttpError(400, v.errores.join(' '));
+  const ts = new Date().toISOString();
+  if (id) {
+    await db.prepare('UPDATE mk_plantillas SET nombre = ?, asunto = ?, preheader = ?, bloques = ?, updated_by = ?, updated_at = ? WHERE id = ?')
+      .bind(p.nombre, p.asunto, p.preheader, JSON.stringify(p.bloques), ctx.user.id, ts, id).run();
+    return verPlantilla(db, ctx, id);
+  }
+  const r = await db.prepare('INSERT INTO mk_plantillas (nombre, asunto, preheader, bloques, user_id, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id')
+    .bind(p.nombre, p.asunto, p.preheader, JSON.stringify(p.bloques), ctx.user.id, ctx.user.id, ts, ts).first<{ id: number }>();
+  return verPlantilla(db, ctx, r!.id);
+}
+
+export async function borrarPlantilla(db: D1Database, ctx: Ctx, id: number) {
+  asegurarEditar(ctx.user);
+  await fila1(db, id);
+  await db.prepare('UPDATE mk_plantillas SET archivado_at = ? WHERE id = ?').bind(new Date().toISOString(), id).run();
+  return { ok: true };
+}
+
+// ---------- Imágenes ----------
+
+// Las imágenes de los mails van a R2 (el mismo almacenamiento de Documentos, bajo mk/img/) y se sirven en /d/mk/img/…,
+// que no pide login (en Cloudflare Access, /d/* ya va sin Access), porque las ven los destinatarios.
+const IMG_MAX = 1024 * 1024;
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp' };
+export async function subirImagen(env: Env, ctx: Ctx, origin: string, archivo: unknown) {
+  asegurarEditar(ctx.user);
+  if (!env.DOCUMENTOS) throw new HttpError(503, 'Falta el almacenamiento de imágenes (R2, binding DOCUMENTOS).');
+  if (!(archivo instanceof File)) throw new HttpError(400, 'Falta la imagen.');
+  const ext = EXT[archivo.type];
+  if (!ext) throw new HttpError(400, 'La imagen tiene que ser JPG, PNG, GIF o WebP.');
+  if (archivo.size > IMG_MAX) throw new HttpError(400, 'La imagen pesa más de 1 MB: achicala (para un mail alcanza con 1200 px de ancho).');
+  const key = `${crypto.randomUUID().replace(/-/g, '')}.${ext}`;
+  await env.DOCUMENTOS.put(`mk/img/${key}`, archivo.stream(), { httpMetadata: { contentType: archivo.type, cacheControl: 'public, max-age=31536000, immutable' } });
+  return { url: `${origin}/d/mk/img/${key}` };
+}
+
+export async function servirImagen(env: Env, key: string) {
+  if (!/^[a-f0-9]{32}\.(jpg|png|gif|webp)$/.test(key) || !env.DOCUMENTOS) return new Response('No existe', { status: 404 });
+  const obj = await env.DOCUMENTOS.get(`mk/img/${key}`);
+  if (!obj) return new Response('No existe', { status: 404 });
+  return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType ?? 'application/octet-stream', 'cache-control': 'public, max-age=31536000, immutable' } });
+}
+
+// La tapa de un catálogo de Documentos, para el bloque «Catálogo» (solo los de categoría catálogo y no archivados).
+export async function servirTapa(env: Env, id: number) {
+  const d = await env.DB.prepare("SELECT tapa_key FROM documents WHERE id = ? AND categoria = 'catalogo' AND archived_at IS NULL").bind(id).first<{ tapa_key: string | null }>();
+  if (!d?.tapa_key || !env.DOCUMENTOS) return new Response('No existe', { status: 404 });
+  const obj = await env.DOCUMENTOS.get(d.tapa_key);
+  if (!obj) return new Response('No existe', { status: 404 });
+  return new Response(obj.body, { headers: { 'content-type': obj.httpMetadata?.contentType ?? 'image/jpeg', 'cache-control': 'public, max-age=3600' } });
+}
+
+// Los catálogos que se pueden poner en un mail.
+export async function catalogosParaMail(db: D1Database, ctx: Ctx) {
+  asegurarVer(ctx.user);
+  const { results } = await db.prepare("SELECT id, nombre, tapa_key IS NOT NULL AS tapa FROM documents WHERE categoria = 'catalogo' AND archived_at IS NULL ORDER BY nombre COLLATE NOCASE").all();
+  return { catalogos: results };
+}

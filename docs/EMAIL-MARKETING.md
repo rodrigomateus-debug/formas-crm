@@ -10,8 +10,8 @@ Se hace en partes, cada una en su PR. La fase 1 del documento son 7:
 |---|---|---|
 | 1 | Estado de marketing en el contacto, permiso con evidencia, temas, supresión e historial | Publicado (PR #201) |
 | 2 | Importador con base del permiso obligatoria y validación de mails | Publicado (PR #204) |
-| 3 | Segmentos y listas (sobre los filtros y etiquetas de siempre), con conteo y exclusiones | Abajo |
-| 4 | Plantillas de marca y editor por bloques, con pie legal | Pendiente |
+| 3 | Segmentos y listas (sobre los filtros y etiquetas de siempre), con conteo y exclusiones | Publicado (PR #206) |
+| 4 | Plantillas de marca y editor por bloques, con pie legal | Abajo |
 | 5 | Campañas: prueba, aprobación por otra persona, programación (solo en modo prueba) | Pendiente |
 | 6 | Envío real por un proveedor (Amazon SES propuesto), bajas en un clic, frenos y calentamiento | Pendiente |
 | 7 | Métricas por campaña y tablero de salud en Analíticas | Pendiente |
@@ -89,12 +89,46 @@ queda el suyo).
 API: `GET`/`POST /api/marketing/segmentos`, `GET`/`PUT`/`DELETE /api/marketing/segmentos/:id`,
 `POST /api/marketing/segmentos/contar`, `POST /api/marketing/segmentos/:id/contactos` y `.../quitar`.
 
+## Parte 4: plantillas y editor por bloques (`src/worker/plantillas.ts`, `Plantillas.tsx`, migración 0123)
+
+CRM → Marketing → **Plantillas**. Una plantilla es el contenido: asunto, preheader (EDI-05) y bloques. El marco lo pone el
+Hub y nadie lo edita (EDI-02): encabezado azul con el logo y la franja verde, la tipografía y los colores de Formas, y el
+pie legal.
+
+- **Bloques** (EDI-01, EDI-03): título, texto (con `**negrita**` y `[links](https://…)`), imagen, botón, productos (hasta
+  6, en grilla de dos que en el celular pasa a una), catálogo (uno de Documentos, con su tapa; al mandarlo, cada contacto
+  recibe su propio enlace para ver quién lo leyó), firma del comercial de cada contacto y separador. Se suben, bajan,
+  duplican y quitan. Sin arrastrar y soltar: bloques fijos que siempre se ven bien.
+- **HTML de mail**: tablas con estilos en línea, 600 px, que pasa a una columna en el celular, con modo oscuro y con la
+  versión en **texto plano** armada sola de los mismos bloques (EDI-04).
+- **Variables** (EDI-06): `{{nombre|Hola}}`, `{{apellido|…}}`, `{{empresa}}` (por defecto «tu empresa»),
+  `{{comercial}}` (por defecto «el equipo de Formas»). Nombre y apellido piden su valor por defecto. Una variable que no
+  existe, sin valor por defecto o mal escrita no deja guardar.
+- **Vista previa** (EDI-07): la del servidor, la misma que va a salir. En computadora o celular, claro u oscuro, diseño o
+  texto plano, con datos de ejemplo o sin datos (para ver los valores por defecto).
+- **Controles** (lo que no deja guardar): falta el asunto o el contenido, links que no son https o son acortadores,
+  imágenes sin texto alternativo, un mail que es solo imágenes y más de 80 KB (Gmail corta los de 102 KB y esconde el
+  pie). Avisa además el asunto largo (más de 60 caracteres), en mayúsculas o con signos de más, y la falta de preheader.
+- **Imágenes**: se suben (JPG, PNG, GIF o WebP, hasta 1 MB) a R2, al lado de Documentos (`mk/img/`), y se sirven en
+  `/d/mk/img/…`, sin login, porque las ven los destinatarios. Las tapas de los catálogos, en `/d/mk/tapa/<id>`. Como
+  `/d/*` ya va sin Cloudflare Access, no hay que tocar nada.
+- **Pie legal** (LEG-01), en «Pie legal»: «Te escribe [razón social], [domicilio], porque [motivo según la base del
+  permiso]. Podés pedir en cualquier momento que retiremos o bloqueemos tus datos…: Darme de baja · Elegir qué recibir»,
+  y debajo las dos normas transcriptas tal cual (no se editan). La razón social, el domicilio y los motivos los cambia
+  solo un administrador y cada cambio queda registrado (`mk_config_cambios`). Mientras falte el domicilio, la vista
+  previa lo avisa: sin eso no se va a poder mandar. El texto lo tiene que revisar el abogado antes del primer envío.
+  Los links de baja y de preferencias se activan con el envío real (parte 6).
+
+API: `GET`/`POST /api/marketing/plantillas`, `GET`/`PUT`/`DELETE /api/marketing/plantillas/:id`,
+`POST /api/marketing/plantillas/vista-previa`, `GET`/`PUT /api/marketing/pie`, `POST /api/marketing/imagenes`,
+`GET /api/marketing/catalogos`.
+
 ## Quién puede qué
 
 | Perfil | Ficha → Marketing | CRM → Marketing (menú) |
 |---|---|---|
-| Admin | Ve y cambia; da de baja | Arma segmentos y listas; ve la supresión y la carga desde un CSV |
-| Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Arma segmentos y listas; ve la supresión, no la carga |
+| Admin | Ve y cambia; da de baja | Arma segmentos, listas y plantillas; cambia el pie legal; ve la supresión y la carga desde un CSV |
+| Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Arma segmentos, listas y plantillas; ve el pie legal y la supresión, no los cambia |
 | Comercial y Back office | Ve el estado de lo que ve (para no mandar masivos desde Gmail a quien se dio de baja); puede dar de baja, nunca dar de alta | No |
 | Producción y Logística | No | No |
 | Solo mira | Ve, no cambia | Según su perfil |

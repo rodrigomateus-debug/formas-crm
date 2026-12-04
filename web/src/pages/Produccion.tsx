@@ -1188,8 +1188,9 @@ function TableroAgrupado({ pdvs, v, editar, editarGrupo, onAbrir, sel, vacias, a
 
 // ---------- Por estado del producto (pedido de Rodrigo del 04/12/2026) ----------
 // Una columna por estado del producto (los de ClickUp, en su orden) y una tarjeta por producto. Como un mismo PDV puede
-// tener productos en varios estados, cada tarjeta dice de qué PDV es (número con un color fijo por PDV, cliente y «2 de 3»)
-// y al pasar el mouse se marcan los demás productos del mismo PDV. Dentro de la columna se juntan los del mismo proveedor
+// tener productos en varios estados, cada tarjeta dice de qué PDV es («PDV 31901», como en el tablero
+// por PDV, el cliente y «2 de 3») y al pasar el mouse se marcan los demás productos del mismo PDV como una selección. Sin
+// colores por PDV: el color queda para el estado (revisión de diseño del 04/12/2026). Dentro de la columna se juntan los del mismo proveedor
 // (en los estados de compra) o del mismo impresor (en los de impresión); en los demás, por PDV. En la tabla, un grupo por
 // estado y empresa. El conector hace lo mismo (produccionMcp.ts, `agrupar: 'estado_producto'`): si se cambian estas
 // listas, cambiarlas también ahí.
@@ -1234,9 +1235,6 @@ function gruposPorEstado(v: Vista, pdvs: Pdv[]): GrupoProd[] {
     label: <><EstadoPec estado={c.estado} estados={v.estados} />{g.label && <span> · {g.k === '\uffff' ? g.label : <>{g.campo === 'impresor' ? 'imp. ' : ''}<NombreProveedor>{g.label}</NombreProveedor></>}</span>}</>,
   })));
 }
-// Un color fijo por PDV (sale del número), para reconocer sus productos en las distintas columnas.
-const COLORES_PDV = ['#6e56cf', '#0d74ce', '#12a594', '#e5484d', '#d6409f', '#ad5700', '#3e63dd', '#30a46c', '#8e4ec6', '#c2410c', '#0f766e', '#be185d'];
-const colorPdv = (p: Pdv) => { const t = p.npdv ?? p.task_id; let h = 0; for (const c of t) h = (h * 31 + c.charCodeAt(0)) | 0; return COLORES_PDV[Math.abs(h) % COLORES_PDV.length]; };
 
 function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
   pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; onAbrir: (p: Pdv) => void; vacias: boolean;
@@ -1261,7 +1259,8 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
     <div className="board prod-board prod-estado-board"
       onMouseOver={(e) => { const t = (e.target as HTMLElement).closest<HTMLElement>('[data-pdv]')?.dataset.pdv ?? null; if (t !== hl) setHl(t); }}
       onMouseLeave={() => setHl(null)}>
-      {hl && <style>{`.prod-estado-board [data-pdv="${CSS.escape(hl)}"] { box-shadow: 0 0 0 2px var(--pdv); }`}</style>}
+      {hl && <style>{`.prod-estado-board .card.prod-prod-card[data-pdv="${CSS.escape(hl)}"] { border-color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent-ink); background: var(--row-sel); }
+        .prod-estado-board .card.prod-prod-card[data-pdv="${CSS.escape(hl)}"] .prod-hijos { background: transparent; }`}</style>}
       {cols.map((c) => {
         const color = v.estados.find((e) => e.status === c.estado)?.color;
         const dnd = {
@@ -1270,14 +1269,14 @@ function TableroPorEstado({ pdvs, v, editar, editarGrupo, onAbrir, vacias }: {
           onDrop: (e: React.DragEvent) => { e.preventDefault(); soltar(c.estado); },
         };
         if (colapso.cerrada(c.estado, c.n)) return (
-          <div key={c.estado} className={`col collapsed${sobre === c.estado ? ' over' : ''}`} onClick={() => colapso.alternar(c.estado, c.n)} {...dnd}
+          <div key={c.estado} className={`col collapsed${color ? ' etapa-col' : ''}${sobre === c.estado ? ' over' : ''}`} style={color ? ({ '--e': color } as React.CSSProperties) : undefined} onClick={() => colapso.alternar(c.estado, c.n)} {...dnd}
             title={`${c.estado}: ${c.n}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${c.estado}`}>
             <Icon name="chevron" size={14} /><span className="n num">{c.n}</span><span className="vlabel"><EstadoPec estado={c.estado} estados={v.estados} /></span>
           </div>
         );
         return (
           <div key={c.estado} className={`col${sobre === c.estado ? ' over' : ''}`} {...dnd}>
-            <div className="col-head" style={color ? { borderTop: `3px solid ${color}` } : undefined}>
+            <div className={`col-head${color ? ' etapa-col' : ''}`} style={color ? ({ '--e': color } as React.CSSProperties) : undefined}>
               <div className="t"><EstadoPec estado={c.estado} estados={v.estados} /><span className="n">{c.n}</span>
                 <button className="col-fold" title="Achicar la columna" aria-label={`Achicar la columna ${c.estado}`} onClick={() => colapso.alternar(c.estado, c.n)}><Icon name="chevron" size={14} /></button></div>
             </div>
@@ -1310,14 +1309,14 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
   const arts = x.k === 'art' ? [x.a] : x.talles;
   // Un kit con piezas no se mueve (su estado sale de las piezas), ni lo que espera el anticipo.
   const mueve = ed && arts.every((a) => !a.piezas && a.estado !== ANTICIPO_PEC);
-  const color = colorPdv(p);
   return (
-    <div className={`card prod-prod-card${p.record_id ? ' abre' : ''}`} data-pdv={p.task_id} style={{ '--pdv': color } as React.CSSProperties}
+    <div className={`card prod-prod-card${p.record_id ? ' abre' : ''}`} data-pdv={p.task_id}
       draggable={mueve} onDragStart={(e) => { if ((e.target as HTMLElement).closest('select, input')) { e.preventDefault(); return; } e.dataTransfer.effectAllowed = 'move'; onDrag({ p, tareas: arts.map((a) => a.task_id) }); }}
       onDragEnd={() => onDrag(null)}
       onClick={(e) => { if (p.record_id && !clicAdentro(e)) onAbrir(p); }} title={p.record_id ? `Ver el pedido del PDV ${p.npdv}` : undefined}>
       <div className="prod-prod-pdv">
-        {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-pdv-tag">{p.npdv ?? 'PDV'}</Link> : <span className="prod-pdv-tag">{p.npdv ?? 'PDV'}</span>}
+        {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
+        {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv">PDV {p.npdv}</Link> : <span className="prod-npdv">PDV {p.npdv ?? '—'}</span>}
         <span className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</span>
         {total > 1 && <span className="small muted prod-de" title={`Producto ${pos} de ${total} del PDV ${p.npdv ?? ''}`}>{pos} de {total}</span>}
       </div>

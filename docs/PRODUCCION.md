@@ -367,9 +367,9 @@ Pedido de Rodrigo del 19/11/2026: los PDV vienen ordenados por fecha de creació
 «Agrupar por: Estado del producto», en el tablero y en la tabla. Cada producto va en la columna de su estado, aunque los
 del mismo PDV estén en estados distintos (un producto con talles es una sola tarjeta, como siempre).
 
-- **Tablero**: una tarjeta por producto. Arriba dice de qué PDV es: el número en un color fijo por PDV (la misma franja
-  al costado), el cliente y «2 de 3» (cuál de los productos del PDV es). Al pasar el mouse se marcan los demás
-  productos del mismo PDV en las otras columnas. Clic en la tarjeta abre el pedido.
+- **Tablero**: una tarjeta por producto. Arriba dice de qué PDV es: la unidad y «PDV 31901», como en el
+  tablero por PDV, el cliente y «2 de 3» (cuál de los productos del PDV es). Sin colores por PDV: el color queda para
+  el estado. Al pasar el mouse se marcan los demás productos del mismo PDV en las otras columnas, como una selección. Clic en la tarjeta abre el pedido.
 - **Juntos por empresa**: en «pedido al proveedor» e «ingreso proveedor/ stock», los del mismo proveedor; en «en control
   de depósito», «en el impresor» e «impresión aprobada», los del mismo impresor (lo que hay que mandar, retirar o
   reclamar a cada uno). Los que no tienen la empresa cargada, al final («Sin proveedor», «Sin impresor»). En los demás

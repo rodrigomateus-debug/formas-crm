@@ -1213,17 +1213,17 @@ table.prod-grid td.opcion-cell .input { width: 100%; }
 .prod-hijo-pie { flex-wrap: nowrap; }
 .prod-hijo-pie > :last-child, .prod-hijo-pie .asignados { flex: none; max-width: none; white-space: nowrap; }
 .prod-hijo-pie .asignados-btn { flex: none; max-width: none; }
-.prod-estado-board .col-body .card.prod-prod-card { border-left: 4px solid var(--pdv); transition: box-shadow .12s; }
+.prod-estado-board .col-body .card.prod-prod-card { transition: border-color .12s, background-color .12s; }
 .prod-estado-board .card.prod-prod-card[draggable="true"] { cursor: grab; }
-.prod-prod-pdv { display: flex; align-items: center; gap: 6px; padding: 8px 10px 6px 10px; min-width: 0; }
-.prod-prod-pdv .prod-cliente { flex: 1; min-width: 0; font-size: 12.5px; }
-.prod-pdv-tag { background: var(--pdv); color: #fff; font-weight: 700; font-size: 11.5px; border-radius: 5px; padding: 1px 6px; text-decoration: none; flex: none; font-variant-numeric: tabular-nums; }
-.prod-pdv-tag:hover { text-decoration: underline; }
+.prod-prod-pdv { display: flex; align-items: center; gap: 6px; padding: 8px 12px 4px; min-width: 0; }
+.prod-prod-pdv .prod-npdv { flex: none; font-size: 12.5px; font-variant-numeric: tabular-nums; text-decoration: none; }
+.prod-prod-pdv .prod-npdv:hover { text-decoration: underline; }
+.prod-prod-pdv .prod-cliente { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 500; color: var(--ui-ink-2); }
 .prod-de { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.prod-prod-card .prod-hijos { padding: 2px 10px 8px; }
+.prod-prod-card .prod-hijos { padding: 2px 12px 8px; }
 .prod-prod-card .prod-hijo { padding-left: 0; }
 .prod-prod-card .prod-hijo::before, .prod-prod-card .prod-hijo::after { display: none; }
-.prod-subgrupo { display: flex; justify-content: space-between; gap: 8px; font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; color: var(--ui-ink-2); padding: 8px 4px 2px; min-width: 0; }
+.prod-subgrupo { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ui-ink-3); padding: 10px 4px 2px; min-width: 0; }
 .prod-subgrupo:first-child { padding-top: 0; }
 .prod-hijo-pie .input.st-select, .prod-hijo-pie > .st-pec { flex: 0 1 auto; min-width: 0; max-width: none; }
 .st-pec { min-width: 0; }

@@ -662,3 +662,30 @@ test('talles: la prenda en varios talles es un producto; otro color, otro produc
   assert.equal(lista.adjuntos[p.record_id].productos, 3, 'la tarjeta cuenta tres productos');
 });
 
+
+// Por estado del producto (pedido de Rodrigo del 04/12/2026): el conector devuelve los productos por estado y, en los
+// estados de impresión o de compra, juntos los del mismo impresor o proveedor; cada uno con su PDV y «1 de 2».
+test('conector: producción agrupada por estado del producto, con su PDV y su impresor', async (t) => {
+  asUser = null;
+  const st = (await api('GET', '/integrations/pedidos')).data;
+  if (!st.clickup.configured) { t.skip('wrangler dev sin CLICKUP_TOKEN de prueba (ver .dev.vars.example)'); return; }
+  const yo = (await api('GET', '/me')).data;
+  const token = async (user_id) => (await api('POST', '/tokens', { name: `MCP prod ${RUN}`, source: 'mcp', user_id })).data.token;
+  const usar = (tok) => async (name, args) => (await (await fetch(`${BASE}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
+  const r = await usar(await token(yo.id))('produccion', { buscar: RUN, agrupar: 'estado_producto' });
+  const d = JSON.parse(r.content[0].text);
+  const imp = d.grupos.filter((g) => g.estado === 'en el impresor' && g.productos.some((p) => p.pdv === PDV_R));
+  assert.equal(imp.length, 1, 'los dos productos del PDV en el impresor van juntos');
+  assert.equal(imp[0].por, 'impresor');
+  assert.deepEqual(imp[0].productos.filter((p) => p.pdv === PDV_R).map((p) => p.del_pdv).sort(), ['1 de 2', '2 de 2']);
+  // Los estados van en el orden de ClickUp: «en el impresor» antes que «listo para entergar».
+  const orden = d.grupos.map((g) => g.estado);
+  assert.ok(orden.indexOf('en el impresor') < orden.lastIndexOf('listo para entergar'));
+  // Un producto en un estado que no junta por empresa no dice proveedor ni impresor.
+  assert.ok(d.grupos.filter((g) => g.estado === 'listo para entergar').every((g) => g.por === null && g.empresa === null));
+  // Una vendedora no tiene Producción, tampoco por acá.
+  const vera = (await api('POST', '/users', { email: `vera-prod.${RUN}@formas.ar`, name: `Vera prod ${RUN}`, role: 'member', profile: 'comercial' })).data;
+  const rv = await usar(await token(vera.id))('produccion', { agrupar: 'estado_producto' });
+  assert.ok(rv.isError, `la vendedora no la ve: ${rv.content?.[0]?.text}`);
+});

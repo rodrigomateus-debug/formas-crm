@@ -364,6 +364,72 @@ export const MARKETING_TOOLS: Tool[] = [
       } });
     },
   },
+  // Parte 4.5: marca, secciones del equipo y galería de inicio, por llamarApi (las mismas rutas que la pantalla).
+  {
+    name: 'marketing_marca',
+    description: 'La marca de los mails (parte 4.5): colores principal, acento, texto, fondo, botón y texto del botón, redondeo del botón, encabezado (color o blanco) y logos claro y a color, '
+      + 'con la de Formas por defecto y los últimos cambios. Se aplica a todas las plantillas al armar el mail.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/marketing/marca'),
+  },
+  {
+    name: 'marketing_guardar_marca',
+    description: 'Solo administradores: cambia la marca de los mails (queda registrado quién y cuándo). Lo que no mandes queda como estaba. Colores en #rrggbb; se rechaza si el texto '
+      + 'o el botón no tienen contraste suficiente, o si el encabezado es blanco sin logo a color. Los logos son url https (subilos con marketing_subir_imagen).',
+    ver: admin,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        principal: { type: 'string' }, acento: { type: 'string' }, texto: { type: 'string' }, fondo: { type: 'string' }, boton: { type: 'string' }, boton_texto: { type: 'string' },
+        redondeo: { type: 'integer', minimum: 0, maximum: 24 }, encabezado: { type: 'string', enum: ['color', 'blanco'] },
+        logo_claro: { type: 'string', description: 'Para el encabezado de color y el modo oscuro.' }, logo_color: { type: 'string', description: 'Para el encabezado blanco.' },
+      },
+    },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', '/marketing/marca', { body: a }),
+  },
+  {
+    name: 'marketing_secciones',
+    description: 'Las secciones guardadas del equipo (parte 4.5): nombre, la sección, versión, si es sincronizada y en cuántas plantillas se usa. Para usar una en una plantilla, '
+      + 'copiala en bloques; si es sincronizada, agregale guardada:{id,version} para que el editor avise cuando haya una versión nueva.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/marketing/secciones'),
+  },
+  {
+    name: 'marketing_guardar_seccion',
+    description: 'Crea (sin id) o cambia (con id) una sección del equipo. Cambiar el contenido sube la versión; las plantillas que la usan no cambian solas, el editor les avisa. '
+      + 'sincronizada: true para que avise; false es una copia suelta. ' + GUIA_BLOQUES,
+    ver: deMarketing,
+    inputSchema: {
+      type: 'object',
+      properties: { id: ID, nombre: { type: 'string' }, seccion: { type: 'object', description: 'Una sección {tipo:"seccion",columnas,…}.' }, sincronizada: { type: 'boolean' } },
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      const body = { nombre: a.nombre, seccion: a.seccion, sincronizada: a.sincronizada };
+      return a.id ? llamarApi(env, ctx, exec, 'PUT', `/marketing/secciones/${Number(a.id)}`, { body }) : llamarApi(env, ctx, exec, 'POST', '/marketing/secciones', { body });
+    },
+  },
+  {
+    name: 'marketing_borrar_seccion',
+    description: 'Archiva una sección del equipo. Las plantillas que la usaban se quedan con su copia.',
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID }, required: ['id'] },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'DELETE', `/marketing/secciones/${Number(a.id)}`),
+  },
+  {
+    name: 'marketing_inicios',
+    description: 'La galería de plantillas de inicio de Formas (bienvenida, lanzamiento, fin de año, catálogo, reactivación, novedades, evento). Sin clave, la lista; con clave, '
+      + 'una con asunto, preheader y bloques. Para usarla, guardala con marketing_guardar_plantilla y completá lo que está entre corchetes.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { clave: { type: 'string' } } },
+    run: async (a, ctx, env, _base, exec) => a.clave
+      ? llamarApi(env, ctx, exec, 'GET', `/marketing/plantillas/inicios/${encodeURIComponent(String(a.clave))}`)
+      : llamarApi(env, ctx, exec, 'GET', '/marketing/plantillas/inicios'),
+  },
   {
     name: 'marketing_catalogos',
     description: 'Los catálogos de Documentos que se pueden poner en un mail (bloque catalogo, con su documento_id).',

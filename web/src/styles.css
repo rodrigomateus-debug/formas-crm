@@ -3758,3 +3758,20 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .mkc-ia-mini { display: flex; gap: 6px; border: 1px solid var(--ui-line); border-radius: 8px; padding: 6px 8px; font-size: 12px; background: #fff; color: #1f2333; }
 .mkc-paleta .tabs { gap: 8px; justify-content: space-between; }
 .mkc-paleta .tabs .tab { font-size: 12px; }
+
+/* Email marketing, parte 4.5: secciones del equipo, marca y galería. */
+.mkc-aviso-equipo { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; padding: 8px 12px; border-radius: 10px; background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
+.mkc-equipo { border-top: 1px solid var(--ui-line); padding-top: 10px; }
+.mk-galeria { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.mk-inicio { display: flex; flex-direction: column; text-align: left; border: 1px solid var(--ui-line); border-radius: 12px; background: var(--ui-surface); padding: 0; overflow: hidden; cursor: pointer; color: inherit; font: inherit; }
+.mk-inicio:hover { border-color: var(--accent-ink); box-shadow: 0 2px 10px rgba(0,0,0,.08); }
+.mk-inicio-mini { height: 220px; overflow: hidden; background: #f2f3f7; position: relative; pointer-events: none; }
+.mk-inicio-mini iframe { width: 640px; height: 900px; border: 0; transform: scale(.33); transform-origin: 0 0; position: absolute; left: 0; top: 0; }
+.mk-inicio-vacio { height: 220px; display: grid; place-items: center; font-size: 34px; background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
+.mk-inicio-txt { padding: 10px 12px 12px; display: grid; gap: 2px; }
+.mk-marca-prev { border: 1px solid var(--ui-line); border-radius: 12px; overflow: hidden; background: #fff; color: #1f2333; }
+.mk-marca-prev .cab { padding: 16px 20px; }
+.mk-marca-prev .cab img { width: 100px; display: block; }
+.mk-marca-prev .franja { height: 5px; }
+.mk-marca-prev .cuerpo { padding: 16px 20px; display: grid; gap: 8px; }
+.mk-marca-prev .btn-prev { display: inline-block; padding: 10px 20px; font-weight: 600; justify-self: start; }

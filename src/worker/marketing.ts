@@ -431,8 +431,8 @@ export const PERMISO_AUTO_DETALLE = {
 export async function permisoPorDefecto(db: D1Database, opts: { tanda?: number; maximo?: number } = {}) {
   const apagado = await db.prepare("SELECT value FROM settings WHERE key = 'mk_permiso_auto'").first<{ value: string }>();
   if (apagado?.value === '0') return { con_permiso: 0, apagado: true };
-  const tanda = opts.tanda ?? 200;
-  const maximo = opts.maximo ?? 1000;
+  const tanda = opts.tanda ?? 50;
+  const maximo = opts.maximo ?? 300;
   const temas = JSON.stringify((await temasConfig(db)).map((t) => t.clave));
   let total = 0;
   const vistos = new Set<number>();

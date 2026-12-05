@@ -184,7 +184,8 @@ export default {
       // minutos por corrida, a la tasa de la configuración, así que va sola y no le quita tiempo ni consultas al resto.
       if (event.cron === MARKETING_CRON) {
         await safe(() => correrCampanas(env));
-        // El permiso por defecto (marketing.ts): una vez por hora, en la primera corrida de la hora, de a tandas.
+        // El permiso por defecto (marketing.ts): una vez por hora, en la primera corrida de la hora, liviano (hasta 300 en tandas de
+        // 50) para no pisarse con otras cargas de D1; si la base está sobrecargada, safe lo corta y sigue la hora siguiente.
         if (new Date(event.scheduledTime).getUTCMinutes() < 5) await safe(() => permisoPorDefecto(env.DB));
         return;
       }

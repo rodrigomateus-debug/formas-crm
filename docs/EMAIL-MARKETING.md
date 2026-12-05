@@ -89,8 +89,9 @@ quien nunca nos dio el mail):
 - Con todos los temas. En el historial, origen `automatico` y sin persona.
 - **No toca** a quien ya tiene un estado guardado: a quien le sacaron el permiso, lo pausaron o ya lo tenía, no se le vuelve
   a dar. Tampoco a la supresión ni a los de Formas. Un mail mal escrito queda «sin permiso».
-- Corre solo, en el cron de marketing, una vez por hora (en la primera corrida de cada hora), hasta 1.000 contactos por
-  vez en tandas de 200. Los contactos nuevos que cumplen entran en la hora siguiente.
+- Corre solo, en el cron de marketing, una vez por hora (en la primera corrida de cada hora), hasta 300 contactos por
+  vez en tandas de 50, liviano para no cargar D1 (si la base está sobrecargada, sigue la hora siguiente). Lo que ya está
+  entra en unas horas; los contactos nuevos que cumplen, en la hora siguiente. Un administrador puede correrlo ya (hasta 1.000).
 - Se ve arriba de Marketing → Supresión. Lo prende o apaga un administrador (`settings.mk_permiso_auto`, queda en
   `mk_config_cambios`); apagado, los que ya tienen permiso lo conservan.
 - El pie legal suma el «por qué le llega» de la base nueva: «estuviste en contacto con nuestro equipo comercial».

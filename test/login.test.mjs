@@ -93,6 +93,20 @@ test('login con Google: la página, la sesión y los rechazos', async () => {
   // No se vuelve a otro sitio.
   for (const v of ['%2F%2Fevil.example', 'https%3A%2F%2Fevil.example', '%2Fauth%2Fsalir']) assert.equal((await ingresar(email, {}, v)).headers.get('location'), '/', v);
 
+  // Un mail de afuera de Formas (03/12/2026) entra solo con «Solo mira».
+  const invitado = `invitado.${RUN}@afuera.example`;
+  const conEdita = await fetch(`${CRM}/api/users`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: invitado, name: 'Invitado', profile: 'comercial', role: 'member' }) });
+  assert.equal(conEdita.status, 400, 'no se da de alta con «Edita»');
+  const altaInv = await (await fetch(`${CRM}/api/users`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: invitado, name: 'Invitado', profile: 'comercial', role: 'viewer' }) })).json();
+  assert.ok(altaInv.id, 'con «Solo mira» sí');
+  const vInv = await ingresar(invitado, {}, '%2F');
+  assert.equal(vInv.headers.get('location'), '/', 'entra');
+  const sesInv = cookiesDe(vInv).find((c) => c.startsWith('crm_sesion=') && c.length > 'crm_sesion='.length);
+  assert.equal((await (await fetch(`${CRM}/api/me`, { headers: { cookie: sesInv } })).json()).email, invitado);
+  const aEdita = await fetch(`${CRM}/api/users/${altaInv.id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ role: 'member' }) });
+  assert.equal(aEdita.status, 400, 'no se le puede dar «Edita»');
+  assert.equal((await ingresar(`otro.${RUN}@afuera.example`)).headers.get('location'), '/login?error=dominio&volver=%2Forders%2F123', 'sin usuario, el aviso de siempre');
+
   // Salir borra la sesión.
   const salir = await sinSeguir('/auth/salir', sesion);
   assert.equal(salir.headers.get('location'), '/login?salio=1');

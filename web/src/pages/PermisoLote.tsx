@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { http, Cargando, useToast, useAsync } from '../lib';
+import { http, Cargando, useMeta, useToast, useAsync } from '../lib';
 import { Modal } from '../components';
 import { Select } from '../Select';
 
@@ -70,5 +70,33 @@ export function PermisoEnLote({ count, ids, accionInicial = 'dar', onClose, onLi
           : 'Quedan «sin permiso» (no les llega marketing hasta que se lo vuelvan a dar). Para una baja pedida por la persona, usá «Dar de baja» en la ficha.'}</p>
       </div>}
     </Modal>
+  );
+}
+
+// Permiso por defecto (decisión de Rodrigo del 04/12/2026, src/worker/marketing.ts): clientes y quienes hablaron con un
+// comercial arrancan con permiso solos. Lo ven Marketing y Admin; lo prende o apaga un administrador.
+interface PorDefecto { activo: boolean; criterio: string[]; no_toca: string; dados: { total: number; ultimas_24h: number }; puede_cambiar: boolean }
+export function PermisoPorDefecto() {
+  const { meta } = useMeta();
+  const toast = useToast();
+  const res = useAsync(() => http<PorDefecto>('GET', '/marketing/permiso-por-defecto'), []);
+  const d = res.data;
+  if (!d) return null;
+  const admin = d.puede_cambiar && !meta.real_user;
+  const cambiar = async (activo: boolean) => {
+    try { await http('PUT', '/marketing/permiso-por-defecto', { activo }); toast(activo ? 'Prendido' : 'Apagado'); res.reload?.(); } catch (e) { toast((e as Error).message, true); }
+  };
+  return (
+    <div className="panel" style={{ marginBottom: 12 }}><div className="panel-body small stack" style={{ gap: 6 }}>
+      <div className="row wrap" style={{ gap: 10, alignItems: 'center' }}>
+        <b>Permiso por defecto</b>
+        <span className={`estado-cliente ${d.activo ? 'ec-activo' : 'ec-dormido'}`}>{d.activo ? 'Prendido' : 'Apagado'}</span>
+        <span className="muted">{d.dados.total.toLocaleString('es-AR')} contactos lo recibieron así{d.dados.ultimas_24h ? ` (${d.dados.ultimas_24h.toLocaleString('es-AR')} en las últimas 24 horas)` : ''}</span>
+        <span className="grow" />
+        {admin && <button className="btn" onClick={() => (d.activo ? confirm('Los contactos nuevos dejan de arrancar con permiso. Los que ya lo tienen lo conservan. ¿Apagar?') && cambiar(false) : cambiar(true))}>{d.activo ? 'Apagar' : 'Prender'}</button>}
+      </div>
+      <div>Arrancan con permiso, solos (se revisa una vez por hora), los contactos de empresas que compraron y los que hablaron con un comercial: una llamada, una reunión, un WhatsApp o un mail que respondieron. Un mail que solo mandamos nosotros no cuenta.</div>
+      <div className="muted">{d.no_toca} Para sacárselo a alguien: en su ficha, o a varios desde Contactos con «Permiso de marketing».</div>
+    </div></div>
   );
 }

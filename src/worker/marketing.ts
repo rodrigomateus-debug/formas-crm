@@ -2,6 +2,7 @@ import type { Ctx, User } from './env';
 import { HttpError } from './env';
 import { esMarketing, esOperaciones } from './alcance';
 import type { RecordRow } from './records';
+import { DOMINIOS_FORMAS } from './relacion';
 
 // Email marketing, parte 1 (pedido de Rodrigo del 03/12/2026, sobre los requisitos de Eros; docs/EMAIL-MARKETING.md):
 // el estado de marketing de cada contacto, la base de su permiso con evidencia, sus temas, la lista de supresión y un
@@ -29,6 +30,7 @@ export const BASES: Record<string, string> = {
   presupuesto: 'Pidió presupuesto',
   evento: 'Evento o feria',
   manual: 'Alta manual con motivo',
+  conversacion: 'Habló con un comercial',
 };
 
 export interface Tema { clave: string; nombre: string }
@@ -413,4 +415,92 @@ export async function quitarPermisos(db: D1Database, ctx: Ctx, contactos: { id: 
   }
   for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
   return con.size;
+}
+
+// ---------- Permiso por defecto (decisión de Rodrigo del 04/12/2026) ----------
+
+// Arrancan con permiso, solos, los contactos con mail de empresas que compraron (base «cliente») y los que hablaron con un
+// comercial: una llamada, una reunión, un WhatsApp o un mail que respondieron (base «conversacion»). Un mail que solo
+// mandamos nosotros no cuenta: eso es prospección. Nunca toca a quien ya tiene estado guardado (así, a quien le sacaron el
+// permiso, lo pausaron o ya lo tenía, no se le vuelve a dar), ni a la supresión, ni a los de Formas.
+// Corre en el cron de marketing una vez por hora, de a tandas, para no cargar la base. Se apaga con mk_permiso_auto = '0'.
+export const PERMISO_AUTO_DETALLE = {
+  cliente: 'Permiso por defecto: la empresa compró en Formas.',
+  conversacion: 'Permiso por defecto: habló con un comercial de Formas (llamada, reunión, WhatsApp o mail respondido).',
+};
+export async function permisoPorDefecto(db: D1Database, opts: { tanda?: number; maximo?: number } = {}) {
+  const apagado = await db.prepare("SELECT value FROM settings WHERE key = 'mk_permiso_auto'").first<{ value: string }>();
+  if (apagado?.value === '0') return { con_permiso: 0, apagado: true };
+  const tanda = opts.tanda ?? 50;
+  const maximo = opts.maximo ?? 300;
+  const temas = JSON.stringify((await temasConfig(db)).map((t) => t.clave));
+  let total = 0;
+  const vistos = new Set<number>();
+  while (vistos.size < maximo) {
+    const { results } = await db.prepare(`SELECT r.id, LOWER(TRIM(r.email)) AS email,
+        EXISTS (SELECT 1 FROM associations a JOIN records c ON c.id = a.to_id AND c.archived = 0
+          WHERE a.from_id = r.id AND a.to_type = 'company' AND json_extract(c.props, '$.fecha_ultima_compra') IS NOT NULL) AS compro
+      FROM records r
+      WHERE r.object_type = 'contact' AND r.archived = 0 AND r.email IS NOT NULL AND TRIM(r.email) != ''
+        AND NOT EXISTS (SELECT 1 FROM mk_estado e WHERE e.contact_id = r.id)
+        AND NOT EXISTS (SELECT 1 FROM mk_supresion s WHERE s.email = LOWER(TRIM(r.email)))
+        AND SUBSTR(LOWER(TRIM(r.email)), INSTR(TRIM(r.email), '@') + 1) NOT IN (${DOMINIOS_FORMAS.map(() => '?').join(', ')})
+        AND COALESCE(json_extract(r.props, '$.tipo_de_relacion'), '') != 'equipo'
+        AND (EXISTS (SELECT 1 FROM associations a JOIN records c ON c.id = a.to_id AND c.archived = 0
+              WHERE a.from_id = r.id AND a.to_type = 'company' AND json_extract(c.props, '$.fecha_ultima_compra') IS NOT NULL)
+          OR EXISTS (SELECT 1 FROM activity_links l JOIN activities x ON x.id = l.activity_id AND x.archived = 0
+              WHERE l.record_id = r.id AND (x.type IN ('call', 'meeting', 'whatsapp') OR (x.type = 'email' AND x.direction = 'in'))))
+      ORDER BY r.id LIMIT ?`).bind(...DOMINIOS_FORMAS, tanda).all<{ id: number; email: string; compro: number }>();
+    const nuevos = results.filter((r) => !vistos.has(r.id));
+    if (!nuevos.length) break;
+    const stmts: D1PreparedStatement[] = [];
+    for (const r of nuevos) {
+      vistos.add(r.id);
+      // Un mail mal escrito no recibe: queda «sin permiso» guardado, así no se lo vuelve a mirar en cada corrida.
+      const ok = emailValido(r.email);
+      const base = r.compro ? 'cliente' : 'conversacion';
+      const detalle = PERMISO_AUTO_DETALLE[base];
+      const ev = JSON.stringify({ detalle, origen: 'automatico' });
+      stmts.push(db.prepare(`INSERT INTO mk_estado (contact_id, estado, base, evidencia, base_at, temas, user_id, updated_at)
+        VALUES (?1, ?2, ?3, ?4, CASE WHEN ?2 = 'puede_recibir' THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END, ?5, NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+        ON CONFLICT(contact_id) DO NOTHING`).bind(r.id, ok ? 'puede_recibir' : 'sin_permiso', ok ? base : null, ok ? ev : null, ok ? temas : '[]'));
+      if (!ok) continue;
+      const h = (campo: string, antes: string | null, despues: string) => db.prepare(`INSERT INTO mk_historial (email, contact_id, campo, antes, despues, motivo, origen, user_id)
+        VALUES (?, ?, ?, ?, ?, ?, 'automatico', NULL)`).bind(r.email, r.id, campo, antes, despues, detalle);
+      stmts.push(h('estado', 'sin_permiso', 'puede_recibir'), h('base', null, base), h('temas', '', (JSON.parse(temas) as string[]).join(', ')));
+      total++;
+    }
+    for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+    if (results.length < tanda) break;
+  }
+  return { con_permiso: total, apagado: false };
+}
+
+// Lo ven Marketing y Admin (Marketing → Supresión y permisos); prender, apagar o correrlo ya: solo Admin.
+export async function verPermisoPorDefecto(db: D1Database, ctx: Ctx) {
+  asegurarVer(ctx.user);
+  if (!puedeCambiarMarketing(ctx.user)) throw new HttpError(403, 'El permiso por defecto lo ven Marketing y los administradores.');
+  const [cfg, n] = await db.batch([
+    db.prepare("SELECT value FROM settings WHERE key = 'mk_permiso_auto'"),
+    db.prepare(`SELECT COUNT(*) AS total, SUM(created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-1 day')) AS ultimas_24h
+      FROM mk_historial WHERE origen = 'automatico' AND campo = 'estado' AND despues = 'puede_recibir'`),
+  ]);
+  const fila = n.results[0] as { total: number; ultimas_24h: number | null };
+  return {
+    activo: (cfg.results[0] as { value: string } | undefined)?.value !== '0',
+    criterio: [PERMISO_AUTO_DETALLE.cliente, PERMISO_AUTO_DETALLE.conversacion],
+    no_toca: 'A quien ya tiene un estado guardado (le sacaron el permiso, está en pausa o ya lo tenía), la supresión y los de Formas.',
+    dados: { total: fila.total ?? 0, ultimas_24h: fila.ultimas_24h ?? 0 },
+    puede_cambiar: ctx.user.role === 'admin',
+  };
+}
+export async function cambiarPermisoPorDefecto(db: D1Database, ctx: Ctx, activo: unknown) {
+  if (ctx.user.role !== 'admin') throw new HttpError(403, 'Lo prende o apaga un administrador.');
+  if (typeof activo !== 'boolean') throw new HttpError(400, 'Falta activo (true o false).');
+  const antes = (await verPermisoPorDefecto(db, ctx)).activo;
+  await db.batch([
+    db.prepare("INSERT INTO settings (key, value) VALUES ('mk_permiso_auto', ?1) ON CONFLICT(key) DO UPDATE SET value = ?1").bind(activo ? '1' : '0'),
+    db.prepare("INSERT INTO mk_config_cambios (clave, antes, despues, user_id) VALUES ('mk_permiso_auto', ?, ?, ?)").bind(String(antes), String(activo), ctx.user.id),
+  ]);
+  return verPermisoPorDefecto(db, ctx);
 }

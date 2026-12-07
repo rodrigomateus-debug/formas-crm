@@ -71,7 +71,7 @@ conectados». La lista de grupos es **la del Hub**; el tablero (formas-tablero) 
   que vino escrita en los pedidos de Finnegans), con su empresa y su grupo; y cada grupo con sus empresas. El tablero la baja
   cada noche antes de armarse. Solo las empresas que ve quien pide (el token del tablero ve todo).
 - `POST /api/grupos/razon` (`{razon, op: 'asignar', grupo}` o `{razon, op: 'sacar'}`): el botón «cambiar grupo» del tablero.
-  Busca la empresa de esa razón social (sin mayúsculas, tildes ni puntuación) y la junta con el grupo, o la empresa, de ese
+  Busca la empresa de esa razón social (sin mayúsculas, tildes, espacios ni puntuación: «S.A.» = «SA») y la junta con el grupo, o la empresa, de ese
   nombre; o la saca de su grupo (queda relacionada). Mismos permisos que en la ficha. Si la razón social no está en el Hub, o
   hay dos empresas que coinciden, no adivina: contesta qué falta.
 - Claude: `grupos_lista` y `grupo_razon_social`.

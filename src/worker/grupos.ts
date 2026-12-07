@@ -165,9 +165,10 @@ export async function guardarComprasGrupos(db: D1Database, grupos: Array<{ id: n
 // de grupos de ambos; el Hub y el tablero van a estar muy conectados»). El tablero (formas-tablero) baja esta lista cada noche
 // antes de armarse, y su botón «cambiar grupo» escribe acá. Ver docs/GRUPOS.md → «El tablero».
 
-// Las razones sociales se comparan sin mayúsculas, tildes ni puntuación: Finnegans escribe «S A», «S.A.» o «S. A.».
-export const normRazon = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
-  .replace(/[^A-Z0-9]+/g, ' ').trim();
+// Las razones sociales se comparan sin mayúsculas, tildes, espacios ni puntuación: Finnegans escribe «S A», «S.A.», «S. A.»
+// o «SA». El tablero compara igual (formas-tablero, claude/grupos_hub.py).
+export const normRazon = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase()
+  .replace(/[^A-Z0-9]+/g, '');
 
 interface FilaLista { cuit: string | null; razon: string; company_id: number; empresa: string; grupo_id: number | null; grupo: string | null }
 

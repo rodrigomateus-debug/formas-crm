@@ -187,6 +187,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-ink); w
 .btn:active:not(:disabled) { transform: scale(.98); }
 .btn.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
 .btn.primary:hover { background: var(--accent-hover); }
+/* Acciones de la facturación según el caso (Facturacion.tsx): aprobar (verde), volver a autorizar (ámbar), contestar (azul suave). */
+.btn.ok { background: var(--ui-positive); border-color: transparent; color: var(--ui-positive-soft); font-weight: 600; }
+.btn.ok:hover { filter: brightness(0.94); }
+.btn.warn { background: var(--ui-warning-soft); border: 1.5px solid var(--ui-warning); color: var(--ui-warning-ink); font-weight: 600; }
+.btn.warn:hover { background: var(--ui-warning); color: var(--ui-warning-soft); }
+.btn.info { background: var(--accent-soft); border-color: var(--accent-ink); color: var(--accent-ink); }
 .btn.danger { color: var(--ui-negative-ink); }
 .btn.danger:hover { background: var(--ui-negative-soft); border-color: var(--ui-negative); }
 .btn.ghost { border-color: transparent; background: transparent; color: var(--ui-ink-2); }

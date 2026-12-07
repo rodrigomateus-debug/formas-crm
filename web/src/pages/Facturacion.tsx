@@ -48,6 +48,13 @@ function MailFactura({ s }: { s: Solicitud }) {
   return <div className="small" style={s.mail.enviado ? undefined : { color: 'var(--ui-negative-ink)' }}>{s.mail.enviado ? 'Mail enviado' : 'El mail no salió'}{s.mail.texto ? `: ${s.mail.texto}` : ''}</div>;
 }
 
+// Ya se había aprobado y el agente volvió a proponer (corrigió algo antes de grabar): es una segunda vuelta.
+function esReaprobacion(s: Solicitud) {
+  const ev = s.eventos ?? [];
+  const ultimaProp = ev.map((e) => e.tipo).lastIndexOf('propuesta');
+  return s.estado === 'para_aprobar' && ultimaProp > 0 && ev.slice(0, ultimaProp).some((e) => e.tipo === 'aprobacion');
+}
+
 function EstadoClaro({ s, d }: { s: Solicitud; d: Vista }) {
   const prox = d.agente?.activa && d.agente.proxima ? cuandoTanda(d.agente.proxima) : null;
   const apagado = d.agente && !d.agente.activa;
@@ -64,8 +71,7 @@ function EstadoClaro({ s, d }: { s: Solicitud; d: Vista }) {
       case 'para_aprobar': {
         const quien = quienes.length ? `La tiene que autorizar ${lista(quienes)}.` : 'La autoriza quien tiene «Aprueba facturas».';
         // Si ya se había aprobado y el agente propuso de nuevo, por qué (su primer aviso), para que no parezca un error.
-        const ultimaProp = ev.map((e) => e.tipo).lastIndexOf('propuesta');
-        const reaprobar = ultimaProp > 0 && ev.slice(0, ultimaProp).some((e) => e.tipo === 'aprobacion');
+        const reaprobar = esReaprobacion(s);
         const avisos = (s.propuesta as { avisos?: unknown } | null)?.avisos;
         const motivo = Array.isArray(avisos) && avisos.length ? String(avisos[0]).slice(0, 280) : null;
         return ['warn', reaprobar ? 'Hay que volver a autorizarla' : 'Esperando autorización',
@@ -165,13 +171,13 @@ function Aprobacion({ s, puedeAprobar, puedeResponder, onCambio, onClose }: { s:
     try { await fn(); toast(ok); onCambio(); onClose(); } catch (e) { toast((e as Error).message, true); } finally { setOcupado(false); }
   };
   return (
-    <Modal wide title="Factura para aprobar" onClose={onClose} footer={s.estado === 'para_aprobar' && (puedeAprobar || puedeResponder) ? <>
+    <Modal wide title={esReaprobacion(s) ? 'Factura corregida: volver a autorizar' : 'Factura para aprobar'} onClose={onClose} footer={s.estado === 'para_aprobar' && (puedeAprobar || puedeResponder) ? <>
       {cambios == null
         ? puedeResponder && <button className="btn" disabled={ocupado} onClick={() => setCambios('')}>Pedir cambios</button>
         : <button className="btn" disabled={ocupado || !cambios.trim()} onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/cambios`, { texto: cambios }), 'Listo: el agente la va a rehacer')}>Mandar cambios</button>}
       {puedeAprobar && cambios == null && (
-        <button className="btn primary" disabled={ocupado} onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/aprobar`, { huella: s.huella, enviar_mail: mail }), 'Aprobada: el agente la emite ahora')}>
-          Aprobar y emitir
+        <button className={`btn ${esReaprobacion(s) ? 'warn' : 'ok'}`} disabled={ocupado} onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/aprobar`, { huella: s.huella, enviar_mail: mail }), 'Aprobada: el agente la emite ahora')}>
+          <Icon name={esReaprobacion(s) ? 'refresh' : 'check'} size={14} />{esReaprobacion(s) ? 'Autorizar de nuevo y emitir' : 'Aprobar y emitir'}
         </button>
       )}
     </> : undefined}>
@@ -241,7 +247,7 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
   }
   return (
     <div className="panel">
-      <div className="panel-head"><h3>Facturación</h3>{s && <span className={`tag ${ESTADO[s.estado].tag}`}>{ESTADO[s.estado].label}</span>}</div>
+      <div className="panel-head"><h3>Facturación</h3>{s && <span className={`tag ${ESTADO[s.estado].tag}`}>{esReaprobacion(s) ? 'Volver a autorizar' : ESTADO[s.estado].label}</span>}</div>
       <div className="panel-body stack" style={{ gap: 10 }}>
         {s && (abierta || s.estado !== 'cancelada') && (
           <>
@@ -261,14 +267,14 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
                   <>
                     {!!s.pregunta.opciones?.length && (
                       <div className="row wrap" style={{ gap: 6 }}>
-                        {s.pregunta.opciones.map((o) => <button key={o} className="btn sm" disabled={ocupado}
+                        {s.pregunta.opciones.map((o) => <button key={o} className="btn sm info" disabled={ocupado}
                           onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/responder`, { texto: o }), 'Listo: el agente sigue')}>{o}</button>)}
                       </div>
                     )}
                     <div className="row" style={{ gap: 6 }}>
                       <input className="input grow" placeholder="Otra respuesta…" value={respuesta} onChange={(e) => setRespuesta(e.target.value)}
                         onKeyDown={(e) => { if (e.key === 'Enter' && respuesta.trim()) hacer(() => http('POST', `/facturaciones/${s.id}/responder`, { texto: respuesta }), 'Listo: el agente sigue'); }} />
-                      <button className="btn sm" disabled={ocupado || !respuesta.trim()} onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/responder`, { texto: respuesta }), 'Listo: el agente sigue')}>Responder</button>
+                      <button className="btn sm info" disabled={ocupado || !respuesta.trim()} onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/responder`, { texto: respuesta }), 'Listo: el agente sigue')}><Icon name="reply" size={14} />Contestar al agente</button>
                     </div>
                   </>
                 )}
@@ -278,9 +284,13 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
               <div className="row" style={{ gap: 8 }}>
                 <span className="grow small">{s.propuesta.tabla?.comprobante ? String(s.propuesta.tabla.comprobante) : 'Factura'}
                   {s.propuesta.tabla?.total != null ? <> · <b>{plata(s.propuesta.tabla.total)}</b></> : null}</span>
-                <button className={`btn sm${s.estado === 'para_aprobar' && d.puede_aprobar ? ' primary' : ''}`} onClick={() => setVerTabla(true)}>
-                  {s.estado === 'para_aprobar' && d.puede_aprobar ? 'Revisar y aprobar' : 'Ver tabla'}
-                </button>
+                {/* El botón cambia según el caso (pedido de Rodrigo del 07/12/2026): aprobar por primera vez (verde), volver a
+                    autorizar una corregida (ámbar) o solo mirar la tabla. */}
+                {s.estado === 'para_aprobar' && d.puede_aprobar
+                  ? esReaprobacion(s)
+                    ? <button className="btn sm warn" onClick={() => setVerTabla(true)}><Icon name="refresh" size={14} />Volver a autorizar</button>
+                    : <button className="btn sm ok" onClick={() => setVerTabla(true)}><Icon name="check" size={14} />Revisar y aprobar</button>
+                  : <button className="btn sm" onClick={() => setVerTabla(true)}><Icon name="eye" size={14} />Ver tabla</button>}
               </div>
             )}
             {s.aprobada && <div className="small muted">Aprobada por {s.aprobada.por ?? 'alguien'}{s.aprobada.at ? ` el ${hora(s.aprobada.at)}` : ''}{s.aprobada.enviar_mail ? '' : ' (sin mail)'}.</div>}
@@ -301,7 +311,7 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
             {d.urgente && d.puede_responder && ['solicitada', 'en_revision', 'aprobada', 'emitiendo'].includes(s.estado) && (
               <div className="row wrap" style={{ gap: 8 }}>
                 <button className="btn sm" disabled={ocupado} title="El agente corre solo cada hora en horario laboral. Esto lo despierta ahora."
-                  onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/urgente`, {}), 'Listo: el agente arranca en un par de minutos')}>Urgente: revisarla ya</button>
+                  onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/urgente`, {}), 'Listo: el agente arranca en un par de minutos')}><Icon name="timer" size={14} />Urgente: revisarla ya</button>
                 <span className="small muted">Si no, la toma en la próxima corrida (cada hora, de lunes a viernes de 9 a 19).</span>
               </div>
             )}

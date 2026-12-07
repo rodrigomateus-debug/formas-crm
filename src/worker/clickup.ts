@@ -10,7 +10,7 @@ import { encolarLogo, logoDelProducto } from './logos';
 import { tareaPostEntrega } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
-import { articulosDePdv, podarPdvsReemplazados, sincronizarKitsDePdv, completarProveedores, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, vincularOpciones } from './produccion';
+import { articulosDePdv, CERRADOS, podarPdvsReemplazados, sincronizarKitsDePdv, completarProveedores, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, vincularOpciones } from './produccion';
 import { articulosServicio, relecturasPedidas } from './servicios';
 import { vincularPedido } from './vinculos';
 
@@ -654,6 +654,20 @@ export interface ClickupState {
   produccion?: number;              // 1: ya se hizo la lectura completa que llena la vista de Producción (produccion.ts)
 }
 
+// Los PDV que Producción del CRM tiene abiertos (no entregados ni anulados). El repaso de abiertos los vuelve a leer aunque no
+// estén en la lista de ClickUp ni enganchados a un pedido: así se entera de los que se borraron allá (un PDV borrado y vuelto
+// a cargar con otra tarea deja la vieja sin pedido que la nombre).
+async function pdvsAbiertosEnProduccion(db: D1Database) {
+  const { results } = await db.prepare(`SELECT task_id FROM produccion WHERE es_pdv = 1
+      AND estado NOT IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(CERRADOS)).all<{ task_id: string }>();
+  return results.map((r) => r.task_id);
+}
+
+// Saca de Producción un PDV que ya no existe en ClickUp, con sus artículos.
+export async function sacarDeProduccion(db: D1Database, pdvTask: string) {
+  await db.prepare('DELETE FROM produccion WHERE task_id = ?1 OR pdv_task = ?1').bind(pdvTask).run();
+}
+
 export async function clickupState(db: D1Database): Promise<ClickupState> {
   const r = await db.prepare("SELECT value FROM settings WHERE key = 'clickup_state'").first<{ value: string }>();
   return r ? JSON.parse(r.value) : {};
@@ -697,6 +711,8 @@ export async function syncClickup(env: Env, opts: { full?: boolean; abiertos?: b
   }
   else if (opts.full || llenarProduccion || (!state.last && !state.scan)) out.scan = { full: true, step: 0, page: 0, since: started - 45 * 86_400_000, started };
   else if (!state.scan) out.scan = { full: false, step: 0, page: 0, since: state.last! - 5 * 60_000, started };
+  // Al arrancar una lectura completa o el repaso de abiertos, también los PDV abiertos que el CRM tiene en Producción.
+  if (out.scan?.full && out.scan !== state.scan) for (const pid of await pdvsAbiertosEnProduccion(db)) queue.set(pid, Math.max(queue.get(pid) ?? 0, started));
   try {
     const ctx = await systemCtx(env);
     // 1. La lista, de a páginas de 100 tareas (PDV y artículos).
@@ -733,7 +749,11 @@ export async function syncClickup(env: Env, opts: { full?: boolean; abiertos?: b
         t = await cu<CuTask>(env, `/task/${pid}`, { include_subtasks: 'true' }, b);
       } catch (e) {
         if (e instanceof OutOfBudget) throw e;
-        queue.delete(pid);   // la tarea ya no está (la borraron o la movieron de lista)
+        // La tarea ya no está (la borraron o la movieron de lista). Si ClickUp dice que no existe, sale también de
+        // Producción con sus artículos (si no, el PDV borrado seguía en la vista: 31705, 31707, 2437, 31675 y 2441,
+        // auditoría del 07/12/2026). Ante otro error (429, 5xx) no se toca nada.
+        if (/HTTP 404/.test((e as Error).message)) await sacarDeProduccion(db, pid);
+        queue.delete(pid);
         continue;
       }
       if (!t.parent && /PDV/i.test(t.name)) {

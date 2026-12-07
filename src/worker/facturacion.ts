@@ -2,7 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Meta } from './meta';
 import { getRow, updateRecord } from './records';
-import { assertVisible, atiende, esBackoffice, esSuyo } from './alcance';
+import { assertVisible, atiende, esBackoffice, esSuyo, tienePerfil } from './alcance';
 import { esSuperadmin } from './auth';
 import { createActivity } from './activities';
 import { completarFacturaEmitida } from './finnegans';
@@ -97,7 +97,11 @@ export const apruebaFacturas = (env: Env, u: User) => u.role !== 'viewer' && u.a
 async function puedePedir(env: Env, u: User, pedido: { id: number; owner_id: number | null }) {
   if (u.role === 'viewer' || u.agente_facturacion) return false;
   if (u.role === 'admin' || apruebaFacturas(env, u)) return true;
-  return esBackoffice(u) && (await esSuyo(env.DB, u, pedido));
+  if (esBackoffice(u)) return esSuyo(env.DB, u, pedido);
+  // Las vendedoras piden la factura de sus propios pedidos (o los de su equipo, si lo gerencian), no de los sin
+  // propietario (pedido de Rodrigo del 07/12/2026: «las vendedoras deberían poder solicitar facturas»). Aprobar, no.
+  if (tienePerfil(u, 'comercial')) return pedido.owner_id != null && (await esSuyo(env.DB, u, pedido));
+  return false;
 }
 
 // ---------- Lectura ----------
@@ -188,6 +192,14 @@ export async function facturacionDelPedido(env: Env, ctx: Ctx, recordId: number)
     puede_pedir: cfg.activa && pide && !abierta && conPedido && !facturado && !ctx.realUser,
     ya_facturado: facturado,
     sin_pedido_finnegans: !/PEDVTA/i.test(String(p.pedido_finnegans ?? '')),
+    // Por qué no aparece «Facturar», para decirlo en el recuadro en vez de esconderlo (07/12/2026: una admin no veía el
+    // botón y no sabía por qué).
+    motivo_no_pide: !cfg.activa || abierta || !pide ? null
+      : ctx.realUser ? 'Estás viendo el Hub como otra persona: para pedir la factura, volvé a tu usuario.'
+      : p.hs_pipeline_stage === ANULADO ? 'El pedido está anulado.'
+      : !/PEDVTA/i.test(String(p.pedido_finnegans ?? '')) ? 'Todavía no tiene el pedido de Finnegans (PEDVTA…): el botón aparece cuando se sincroniza.'
+      : facturado ? 'Ya está facturado: la factura está adjunta en el pedido y Finnegans no tiene nada pendiente.'
+      : null,
     puede_aprobar: aprueba && !ctx.realUser,
     // Botón «Urgente: revisarla ya» (facturacionDisparo.ts): dispara al agente en GitHub Actions sin esperar la corrida de cada hora.
     urgente: cfg.activa && !!env.FACT_GH_TOKEN,

@@ -20,7 +20,7 @@ interface Solicitud {
   mail?: { enviado: boolean; texto: string | null; at: string } | null;
 }
 interface Vista {
-  activa: boolean; puede_pedir: boolean; puede_aprobar: boolean; puede_responder: boolean; sin_pedido_finnegans: boolean; urgente?: boolean;
+  activa: boolean; puede_pedir: boolean; puede_aprobar: boolean; puede_responder: boolean; sin_pedido_finnegans: boolean; motivo_no_pide?: string | null; urgente?: boolean;
   actual: Solicitud | null; anteriores: Solicitud[];
   agente?: { activa: boolean; proxima: string | null }; aprobadores?: Array<{ id: number; name: string }>; ya_facturado?: boolean;
 }
@@ -237,7 +237,16 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
   const s = d.actual;
   // Sin la facturación prendida y sin nada pedido antes, el recuadro no aparece.
   if (!d.activa && !s) return null;
-  if (!s && !d.puede_pedir) return null;
+  // Sin solicitud y sin poder pedir: si quien mira podría pedirla, se dice por qué no se puede todavía (07/12/2026).
+  if (!s && !d.puede_pedir) {
+    if (!d.motivo_no_pide) return null;
+    return (
+      <div className="panel">
+        <div className="panel-head"><h3>Facturación</h3></div>
+        <div className="panel-body small muted">{d.motivo_no_pide}</div>
+      </div>
+    );
+  }
   const abierta = !!s && ABIERTA.includes(s.estado);
   const hacer = async (fn: () => Promise<unknown>, ok: string) => {
     setOcupado(true);

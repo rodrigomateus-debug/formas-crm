@@ -55,15 +55,21 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   como(null);
   assert.equal((await api('PUT', '/facturacion/config', { activa: true })).data.activa, true);
 
-  // Sin pedido de Finnegans, no.
+  // Sin pedido de Finnegans, no, y el recuadro dice por qué.
   assert.equal((await api('GET', `/records/order/${sinPedido.id}/facturacion`)).data.puede_pedir, false);
+  assert.match((await api('GET', `/records/order/${sinPedido.id}/facturacion`)).data.motivo_no_pide, /pedido de Finnegans/);
   assert.equal((await api('POST', `/records/order/${sinPedido.id}/facturacion`, {})).status, 400);
 
-  // La vendedora y Producción ven el recuadro pero no piden.
+  // La vendedora puede pedir la factura de su pedido (07/12/2026), pero no la de un pedido sin propietario ni aprobarla.
+  // Producción ve el recuadro y no pide.
+  const sinDueno = (await api('POST', '/records/order', { props: { hs_order_name: `PDV SinDueno ${RUN}` } })).data;
+  sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - 8${String(Date.now()).slice(-5)}') WHERE id = ${Number(sinDueno.id)}`);
   como(vend);
   v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
-  assert.equal(v.puede_pedir, false);
-  assert.equal((await api('POST', `/records/order/${pedido.id}/facturacion`, {})).status, 403);
+  assert.equal(v.puede_pedir, true, 'la vendedora pide la de su pedido');
+  assert.equal(v.puede_aprobar, false);
+  const deSinDueno = await api('POST', `/records/order/${sinDueno.id}/facturacion`, {});
+  assert.ok([403, 404].includes(deSinDueno.status), `sin propietario no: ${deSinDueno.status}`);
   como(prod);
   assert.equal((await api('GET', `/records/order/${pedido.id}/facturacion`)).status, 200);
   assert.equal((await api('POST', `/records/order/${pedido.id}/facturacion`, {})).status, 403);
@@ -91,6 +97,17 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   const mcp = mcpDe(tokAgente);
   // Otro usuario cualquiera no trabaja solicitudes.
   assert.equal((await mcpDe(await tokenDe(vend))('facturacion_tomar', { id })).isError, true);
+  // La vendedora también pide desde el conector, con los mismos permisos que en la pantalla.
+  const mcpVend = mcpDe(await tokenDe(vend));
+  const suyo = (await api('POST', '/records/order', { props: { hs_order_name: `PDV Vend ${RUN}`, owner_id: vend.id } })).data;
+  sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - 7${String(Date.now()).slice(-5)}') WHERE id = ${Number(suyo.id)}`);
+  const porClaude = await mcpVend('facturar_pedido', { accion: 'pedir', pedido: suyo.id, nota: 'Desde Claude' });
+  assert.equal(porClaude.isError, undefined, JSON.stringify(porClaude));
+  assert.equal((await mcpVend('facturar_pedido', { accion: 'pedir', pedido: sinDueno.id })).isError, true, 'sin propietario: no');
+  como(null);
+  const deVend = (await api('GET', `/records/order/${suyo.id}/facturacion`)).data.actual;
+  assert.equal(deVend.solicitada_por.id, vend.id);
+  assert.equal((await api('POST', `/facturaciones/${deVend.id}/cancelar`, { texto: 'prueba' })).data.estado, 'cancelada');
 
   const pend = (await mcp('facturacion_pendientes')).structuredContent.results;
   assert.ok(pend.some((p) => p.id === id && p.accion === 'revisar'));
@@ -112,8 +129,8 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && n.record_id === pedido.id && /pregunta/.test(n.texto)));
   como(null);
   assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && n.record_id === pedido.id));
-  // La vendedora no contesta (no la pidió ni puede pedirla); el back office sí.
-  como(vend);
+  // Producción no contesta (no la pidió ni puede pedirla); el back office sí.
+  como(prod);
   assert.equal((await api('POST', `/facturaciones/${id}/responder`, { texto: 'Este mes' })).status, 403);
   como(bo);
   v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;

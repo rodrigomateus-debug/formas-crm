@@ -298,6 +298,19 @@ export const fmtNumber = (v: unknown) => (v == null || v === '' ? '' : number.fo
 // (aviso de Rodrigo del 20/11/2026: el PDV 31748 figuraba con el 17 % pagado, que era un IVA que su factura no tenía). Solo mientras no llegó
 // lo cobrado se usa esa resta. Menos del 1 % cuenta como nada (redondeos, percepciones). Sin saldo, ya todo pago o sin con
 // qué comparar: null.
+// ¿Está facturado el pedido? Según lo que Finnegans dice que falta facturar (importe_por_facturar), con la misma regla que
+// src/worker/facturado.ts (el conector de Claude devuelve lo mismo): «sin_facturar» si falta el pedido entero, «en_parte»
+// si ya tiene alguna factura y queda algo, null si está facturado, anulado o sin dato de Finnegans (no saber no es «sin
+// facturar»; pedido de Rodrigo del 07/12/2026: sin falsos positivos).
+export function facturacionPedido(p: Record<string, unknown>): { estado: 'sin_facturar' | 'en_parte'; falta: number } | null {
+  const n = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  if (p.hs_pipeline_stage === '3c85a297-e9ce-400b-b42e-9f16853d69d6') return null;
+  const pf = n(p.importe_por_facturar);
+  if (pf == null || pf <= 0) return null;
+  const total = n(p.hs_total_price);
+  return { estado: p.factura_numero || (total != null && pf < total - 1) ? 'en_parte' : 'sin_facturar', falta: pf };
+}
+
 export function cobroPedido(p: Record<string, unknown>) {
   const num = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
   const saldo = num(p.saldo_pendiente_de_pago_mxn), cobrado = num(p.importe_cobrado);

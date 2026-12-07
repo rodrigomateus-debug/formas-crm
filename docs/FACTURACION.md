@@ -13,6 +13,13 @@ previa. Con la factura adjunta vuelve a su lugar, abajo de los productos.
 Ya facturado (factura adjunta y `importe_por_facturar` en cero o vacío): el botón **Facturar** no aparece y la API (y el
 conector) rechazan pedir otra con 409. Si Finnegans dice que falta facturar una parte, se puede pedir la siguiente.
 
+Tag **Sin facturar** en Pedidos (07/12/2026): en la tarjeta del tablero y al lado del nombre en la tabla, con el botón
+«Sin facturar» entre los filtros. Sale de lo que Finnegans dice que falta facturar (`importe_por_facturar`, que calcula
+`scripts/pedidos-totales.mjs` cada hora y desde 2023 una vez por día): rojo «Sin facturar» si falta el pedido entero, ámbar
+«Facturado en parte» si ya tiene alguna factura y queda algo. Sin ese dato (sin PDV de Finnegans o que todavía no cruzó) o
+anulado, no se marca. Regla en `src/worker/facturado.ts` (y la misma en `web/src/lib.tsx`); el conector la devuelve como
+`facturacion` en cada pedido de `search_records`. Prueba: `test/sin-facturar.test.mjs`.
+
 Código: `src/worker/facturacion.ts` (lógica y permisos), `src/worker/mcp.ts` (herramientas del agente),
 `web/src/pages/Facturacion.tsx` (recuadro del pedido), Configuración → Facturación. Tablas: `facturaciones` y
 `facturacion_eventos` (migración 0121). Prueba: `test/facturacion.test.mjs`.

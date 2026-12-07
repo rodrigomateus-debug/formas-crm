@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtMoneyExact, cobroPedido, fmtRelative, recordUrl, userName, propsOf, propOf, formatValue, Icon, Cargando, unidadesDe, type Activity, type CrmRecord, type ObjectType, type Filter, type Meta } from '../lib';
+import { http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtMoneyExact, cobroPedido, facturacionPedido, fmtRelative, recordUrl, userName, propsOf, propOf, formatValue, Icon, Cargando, unidadesDe, type Activity, type CrmRecord, type ObjectType, type Filter, type Meta } from '../lib';
 import { AREAS_PEDIDO, Avatar, EtapaIcono, MultiPick, QuienProduce, UnidadBadge, UserAvatar, areaPedido, etapaPedidoSlug, type AreaPedido, type PersonaProduccion } from '../components';
 import { BotonVacias, SortPick, useColapso, type CardActions } from './Board';
 import { Select } from '../Select';
@@ -22,6 +22,20 @@ const fullDate = (v: string) => new Date(`${String(v).slice(0, 10)}T12:00:00`).t
 const falta = (n: number) => (n === 0 ? 'hoy' : n === 1 ? 'mañana' : n > 1 ? `${n} d` : `vencida ${-n} d`);
 const faltaLargo = (n: number) => (n === 0 ? 'es hoy' : n === 1 ? 'es mañana' : n > 1 ? `faltan ${n} días` : `venció hace ${-n} ${n === -1 ? 'día' : 'días'}`);
 
+// Tag «Sin facturar» (rojo: falta facturar todo) o «Facturado en parte» (ámbar), según Finnegans (facturacionPedido en
+// lib.tsx). En la tarjeta del tablero y en la tabla de Pedidos (pedido de Rodrigo del 07/12/2026).
+export function SinFacturar({ r }: { r: CrmRecord }) {
+  const f = facturacionPedido(r.props);
+  if (!f) return null;
+  const parte = f.estado === 'en_parte';
+  return (
+    <span className={`chip-facturar${parte ? ' parte' : ''}`}
+      title={parte ? `Ya tiene factura, pero en Finnegans falta facturar ${fmtMoneyExact(f.falta, 'ARS')} sin IVA.` : `En Finnegans no tiene factura: falta facturar ${fmtMoneyExact(f.falta, 'ARS')} sin IVA.`}>
+      <Icon name="receipt" size={12} />{parte ? 'Facturado en parte' : 'Sin facturar'}
+    </span>
+  );
+}
+
 // La línea del pedido en la tarjeta: «Evento» (los normales no llevan marca) y la entrega. Uno ya entregado dice cuándo se
 // entregó; uno anulado, nada; el resto, la fecha prometida y cuánto falta (en rojo si ya pasó, en ámbar si es hoy o mañana).
 function OrderLine({ r }: { r: CrmRecord }) {
@@ -40,11 +54,13 @@ function OrderLine({ r }: { r: CrmRecord }) {
     };
   }
   const unidad = unidadesDe(meta, 'order', p)[0];
-  if (!evento && !when && !unidad) return null;
+  const sinFacturar = !!facturacionPedido(p);
+  if (!evento && !when && !unidad && !sinFacturar) return null;
   return (
     <div className="meta order-line">
       {unidad && <UnidadBadge k={unidad} compact />}
       {evento && <span className="chip-evento">Evento</span>}
+      <SinFacturar r={r} />
       {when && <span className={`when${when.cls}`} title={when.title}><Icon name="meeting" size={13} /><span className="ellipsis">{when.text}</span></span>}
     </div>
   );

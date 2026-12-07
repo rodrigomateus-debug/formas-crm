@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { http, useMeta, useToast, Icon, fmtDate, fmtRelative, fmtMoney, userOf, CINTA, type Stage } from './lib';
 import { UserAvatar, etapaPedidoSlug } from './components';
+import { useFloating } from './Select';
 import { agruparProductos, svgIcono, type Subcategoria } from './iconosProducto';
 
 // Chispín (pedido de Rodrigo del 19/11/2026; src/worker/ideas.ts, docs/IDEAS.md): el personaje de abajo a la derecha del Hub,
@@ -1010,6 +1011,17 @@ function Tarjeta({ idea, puesto, admin, yo, resaltada, cambiar, quitar, festejo,
               {otros.length > 3 && <span className="chispin-mas">+{otros.length - 3}</span>}
             </span>
           )}
+          {/* Las acciones (marcar, responder, corregir, borrar) van en un menú de tres puntos al final de esta fila, para que no tapen
+              el texto ni el voto (pedido de Rodrigo, 07/12). */}
+          {!editando && !marcar && (admin || idea.puede_editar) && <MenuIdea items={[
+            ...(admin && idea.estado === 'pendiente' ? [{ label: 'Poner en marcha', icon: 'settings', onClick: () => setMarcar('en_curso') }] : []),
+            ...(admin && idea.estado !== 'hecha' ? [{ label: 'Marcar hecha', icon: 'check', positivo: true, onClick: () => setMarcar('hecha') }] : []),
+            ...(admin && idea.estado !== 'descartada' && idea.estado !== 'hecha' ? [{ label: 'No va', icon: 'x', onClick: () => setMarcar('descartada') }] : []),
+            ...(admin && idea.estado !== 'pendiente' ? [{ label: 'Volver a pendiente', icon: 'undo', onClick: () => setMarcar('pendiente') }] : []),
+            ...(admin ? [{ label: idea.respuesta ? 'Cambiar respuesta' : 'Responder', icon: 'chat', onClick: () => setMarcar(idea.estado) }] : []),
+            ...(idea.puede_editar ? [{ label: 'Corregir el texto', icon: 'edit', separa: admin, onClick: () => setEditando(true) }] : []),
+            ...(idea.puede_editar ? [{ label: 'Borrar', icon: 'trash', danger: true, onClick: borrar }] : []),
+          ]} />}
         </div>
         {idea.respuesta && !marcar && (
           <div className="chispin-respuesta">
@@ -1029,18 +1041,46 @@ function Tarjeta({ idea, puesto, admin, yo, resaltada, cambiar, quitar, festejo,
             </div>
           </div>
         )}
-        {!editando && !marcar && (admin || idea.puede_editar) && (
-          <div className="chispin-acciones">
-            {admin && idea.estado === 'pendiente' && <button type="button" className="btn ghost sm" onClick={() => setMarcar('en_curso')}><Icon name="settings" size={12} />En marcha</button>}
-            {admin && idea.estado !== 'hecha' && <button type="button" className="btn ghost sm chispin-hecha" onClick={() => setMarcar('hecha')}><Icon name="check" size={12} />Hecha</button>}
-            {admin && idea.estado !== 'descartada' && idea.estado !== 'hecha' && <button type="button" className="btn ghost sm" onClick={() => setMarcar('descartada')}>No va</button>}
-            {admin && idea.estado !== 'pendiente' && <button type="button" className="btn ghost sm" onClick={() => setMarcar('pendiente')}>A pendiente</button>}
-            {admin && <button type="button" className="btn ghost sm" onClick={() => setMarcar(idea.estado)}>{idea.respuesta ? 'Cambiar respuesta' : 'Responder'}</button>}
-            {idea.puede_editar && <button type="button" className="btn ghost sm" onClick={() => setEditando(true)}>Corregir</button>}
-            {idea.puede_editar && <button type="button" className="btn ghost sm danger" onClick={borrar}>Borrar</button>}
-          </div>
-        )}
       </div>
     </article>
+  );
+}
+
+// Menú «⋯» de cada idea: abre las acciones en un desplegable flotante, así nada se superpone a la tarjeta.
+type ItemMenu = { label: string; icon: string; danger?: boolean; positivo?: boolean; separa?: boolean; onClick: () => void };
+function MenuIdea({ items }: { items: ItemMenu[] }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLSpanElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const { style } = useFloating(btn, pop, open, () => setOpen(false), 320);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => { const t = e.target as Node; if (!ref.current?.contains(t) && !pop.current?.contains(t)) setOpen(false); };
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); btn.current?.focus(); } };
+    document.addEventListener('mousedown', h);
+    document.addEventListener('keydown', k, true);
+    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k, true); };
+  }, [open]);
+  if (!items.length) return null;
+  // Alineado por la derecha con el «⋯», para que no se salga del buzón.
+  const r = open ? btn.current?.getBoundingClientRect() : undefined;
+  const pos = r && 'left' in style ? { ...style, left: Math.max(8, r.right - 190) } : style;
+  return (
+    <span className="chispin-menu" ref={ref}>
+      <button ref={btn} type="button" className={`chispin-menu-btn${open ? ' on' : ''}`} aria-label="Acciones de la idea" aria-haspopup="menu" aria-expanded={open}
+        title="Acciones" onClick={() => setOpen(!open)}><Icon name="dots" size={16} /></button>
+      {/* Va al body: la tarjeta tiene animación (transform) y un «fixed» adentro quedaría corrido. */}
+      {open && createPortal(
+        <div ref={pop} className="popover chispin-menu-pop" role="menu" style={{ ...pos, width: 190, minWidth: 190 }}>
+          {items.map((it) => (
+            <button key={it.label} type="button" role="menuitem"
+              className={`opt${it.danger ? ' danger-text' : ''}${it.positivo ? ' positivo' : ''}${it.separa ? ' separa' : ''}`}
+              onClick={() => { setOpen(false); it.onClick(); }}><Icon name={it.icon} size={14} />{it.label}</button>
+          ))}
+        </div>,
+        document.body,
+      )}
+    </span>
   );
 }

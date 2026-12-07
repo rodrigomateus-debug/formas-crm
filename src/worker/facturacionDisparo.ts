@@ -37,10 +37,15 @@ async function guardar(db: D1Database, e: DisparoEstado) {
   await db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(CLAVE, JSON.stringify(e)).run();
 }
 
-export const disparoConfigurado = (env: Env) => !!env.FACT_AGENTE_URL && !!env.FACT_AGENTE_TOKEN;
+const rutinaConfigurada = (env: Env) => !!env.FACT_AGENTE_URL && !!env.FACT_AGENTE_TOKEN;
+// Por dónde se despierta al agente: la tarea programada de Claude con disparador por API (si está configurada) o, si no, el
+// workflow del repo privado del agente en GitHub Actions (el mismo de «Urgente»). Desde el 07/12/2026 «Facturar» y «Aprobar»
+// lo despiertan en el momento por GitHub (pedido de Rodrigo: que facture al aprobar, sin esperar la corrida de la hora).
+export const canalDisparo = (env: Env): 'rutina' | 'github' | null => (rutinaConfigurada(env) ? 'rutina' : env.FACT_GH_TOKEN ? 'github' : null);
+export const disparoConfigurado = (env: Env) => canalDisparo(env) !== null;
 
 export async function estadoDisparo(env: Env) {
-  return { configurado: disparoConfigurado(env), ...(await leer(env.DB)) };
+  return { configurado: disparoConfigurado(env), canal: canalDisparo(env), ...(await leer(env.DB)) };
 }
 
 // Lo que espera al agente y nadie está trabajando: nuevas o contestadas (siempre), y aprobadas, a medio grabar o en revisión
@@ -54,10 +59,12 @@ async function sinTomar(db: D1Database) {
 export type ResultadoDisparo = { disparado: boolean; motivo: string; sesion_url?: string };
 
 export async function despertarAgente(env: Env, origen: 'evento' | 'cron' | 'prueba'): Promise<ResultadoDisparo> {
-  if (!disparoConfigurado(env)) return { disparado: false, motivo: 'sin_configurar' };
+  const canal = canalDisparo(env);
+  if (!canal) return { disparado: false, motivo: 'sin_configurar' };
   if (!(await facturacionConfig(env.DB)).activa) return { disparado: false, motivo: 'apagada' };
   const cola = await sinTomar(env.DB);
   if (!cola.length && origen !== 'prueba') return { disparado: false, motivo: 'nada_pendiente' };
+  if (canal === 'github') return despertarPorGithub(env, origen, cola);
   const e = await leer(env.DB);
   const desde = e.ultimo_at ? Date.now() - Date.parse(e.ultimo_at) : Infinity;
   if (origen !== 'prueba' && e.ok && desde < (origen === 'cron' ? ESPERA_CRON : ESPERA_EVENTO)) return { disparado: false, motivo: 'reciente' };
@@ -116,6 +123,46 @@ const REPO_AGENTE = 'rodrigomateus-debug/formas-facturacion-agente';
 const WORKFLOW_AGENTE = 'agente.yml';
 const URGENTE_ESPERA_MIN = 10;
 const URGENTE_TOPE_HORA = 6;
+const GH_ESPERA_CRON = 30 * 60_000;   // el cron reintenta por GitHub cada 30 minutos como mucho (cada corrida gasta minutos de Actions)
+
+async function dispararWorkflow(env: Env, solicitud: string) {
+  const url = `${env.GITHUB_API_URL ?? 'https://api.github.com'}/repos/${env.FACT_GH_REPO ?? REPO_AGENTE}/actions/workflows/${WORKFLOW_AGENTE}/dispatches`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${env.FACT_GH_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'formas-crm', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json' },
+    body: JSON.stringify({ ref: 'main', inputs: { solicitud } }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`GitHub HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+}
+
+// Sin tarea programada con disparador, cada paso que deja trabajo para el agente (pedir, contestar, pedir cambios, aprobar) lo
+// despierta enseguida en GitHub Actions. No hace falta esperar entre avisos: el workflow corre de a uno y GitHub deja uno solo
+// en espera, que repasa la cola entera. Queda anotado en cada solicitud («el agente arrancó») para que el pedido lo diga.
+async function despertarPorGithub(env: Env, origen: 'evento' | 'cron' | 'prueba', cola: { id: number }[]): Promise<ResultadoDisparo> {
+  const e = await leer(env.DB);
+  const desde = e.ultimo_at ? Date.now() - Date.parse(e.ultimo_at) : Infinity;
+  if (origen === 'cron' && desde < GH_ESPERA_CRON) return { disparado: false, motivo: 'reciente' };
+  const hora = new Date().toISOString().slice(0, 13);
+  const enHora = e.hora === hora ? e.en_hora ?? 0 : 0;
+  if (origen !== 'prueba' && enHora >= TOPE_HORA) return { disparado: false, motivo: 'tope_hora' };
+  const sig: DisparoEstado = { ...e, ultimo_at: now(), hora, en_hora: enHora + 1, sesion_url: undefined };
+  try {
+    await dispararWorkflow(env, cola.map((f) => f.id).join(',') || 'prueba');
+    sig.ok = true; sig.error = undefined;
+    await guardar(env.DB, sig);
+    if (cola.length) {
+      await env.DB.batch(cola.map((f) => env.DB.prepare("INSERT INTO facturacion_eventos (facturacion_id, tipo, texto, user_id) VALUES (?, 'disparo', NULL, NULL)").bind(f.id)));
+    }
+    return { disparado: true, motivo: 'ok' };
+  } catch (err) {
+    sig.ok = false; sig.error = String((err as Error).message).slice(0, 500);
+    await guardar(env.DB, sig);
+    if (origen === 'prueba') throw new HttpError(502, `No se pudo despertar al agente: ${sig.error}`);
+    console.error('facturación: no se pudo despertar al agente por GitHub', sig.error);
+    return { disparado: false, motivo: 'error' };
+  }
+}
 
 export async function pedirUrgente(env: Env, ctx: Ctx, id: number) {
   const { f, row } = await abiertaPara(env, ctx, id);
@@ -135,14 +182,9 @@ export async function pedirUrgente(env: Env, ctx: Ctx, id: number) {
     AND created_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-60 minutes')`).first<{ n: number }>();
   if ((enHora?.n ?? 0) >= URGENTE_TOPE_HORA) throw new HttpError(429, 'Se pidieron muchas corridas urgentes en la última hora: esperá la próxima corrida del agente.');
 
-  const url = `${env.GITHUB_API_URL ?? 'https://api.github.com'}/repos/${env.FACT_GH_REPO ?? REPO_AGENTE}/actions/workflows/${WORKFLOW_AGENTE}/dispatches`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { authorization: `Bearer ${env.FACT_GH_TOKEN}`, accept: 'application/vnd.github+json', 'user-agent': 'formas-crm', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json' },
-    body: JSON.stringify({ ref: 'main', inputs: { solicitud: String(id) } }),
-    signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) throw new HttpError(502, `No se pudo despertar al agente (GitHub HTTP ${res.status}).`);
+  try { await dispararWorkflow(env, String(id)); } catch (err) {
+    throw new HttpError(502, `No se pudo despertar al agente (${String((err as Error).message).split(':')[0]}).`);
+  }
   await evento(env.DB, ctx, id, 'urgente', null);
   return { ok: true };
 }

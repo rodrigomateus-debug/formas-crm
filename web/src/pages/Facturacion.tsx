@@ -44,14 +44,17 @@ function EstadoClaro({ s, d }: { s: Solicitud; d: Vista }) {
   const prox = d.agente?.activa && d.agente.proxima ? cuandoTanda(d.agente.proxima) : null;
   const apagado = d.agente && !d.agente.activa;
   const quienes = (d.aprobadores ?? []).map((u) => u.name).filter(Boolean);
+  // Si lo último que pasó es que el Hub despertó al agente (facturacionDisparo.ts), ya está en camino: no espera la tanda.
+  const ev = s.eventos ?? [];
+  const enCamino = ev.length > 0 && ev[ev.length - 1].tipo === 'disparo';
   const [clase, titulo, detalle]: [string, string, string | null] = (() => {
     switch (s.estado) {
-      case 'solicitada': return ['info', 'En cola', apagado ? 'El agente está apagado: no la toma hasta que prendan la facturación (Configuración → Facturación).'
+      case 'solicitada': return ['info', 'En cola', enCamino ? 'El agente ya arrancó: la revisa en unos minutos.' : apagado ? 'El agente está apagado: no la toma hasta que prendan la facturación (Configuración → Facturación).'
         : prox ? `El agente la toma en la próxima tanda, ${prox}.` : 'El agente la toma en la próxima tanda.'];
       case 'en_revision': return ['info', 'En proceso', 'El agente la está revisando.'];
       case 'con_preguntas': return ['warn', 'Esperando una respuesta', 'El agente preguntó algo: contestalo acá abajo para que siga.'];
       case 'para_aprobar': return ['warn', 'Esperando autorización', quienes.length ? `La tiene que autorizar ${lista(quienes)}.` : 'La autoriza quien tiene «Aprueba facturas».'];
-      case 'aprobada': return ['ok', 'Autorizada', apagado ? 'El agente está apagado: la emite cuando prendan la facturación.'
+      case 'aprobada': return ['ok', 'Autorizada', enCamino ? 'El agente ya arrancó: la emite en unos minutos.' : apagado ? 'El agente está apagado: la emite cuando prendan la facturación.'
         : prox ? `El agente la emite en la próxima tanda, ${prox}.` : 'El agente la emite en la próxima tanda.'];
       case 'emitiendo': return ['info', 'Emitiendo', 'El agente la está grabando en Finnegans.'];
       case 'emitida': return ['ok', 'Facturado', null];
@@ -80,7 +83,7 @@ const ESTADO: Record<Estado, { label: string; tag: string }> = {
 const ABIERTA: Estado[] = ['solicitada', 'en_revision', 'con_preguntas', 'para_aprobar', 'aprobada', 'emitiendo'];
 
 const EVENTO: Record<string, string> = {
-  solicitud: 'pidió la factura', urgente: 'pidió que el agente la revise ya', respuesta: 'respondió', cambios: 'pidió cambios', aprobacion: 'aprobó la emisión', cancelacion: 'canceló',
+  solicitud: 'pidió la factura', urgente: 'pidió que el agente la revise ya', disparo: 'arrancó a trabajarla', respuesta: 'respondió', cambios: 'pidió cambios', aprobacion: 'aprobó la emisión', cancelacion: 'canceló',
   pregunta: 'preguntó', propuesta: 'propuso la factura', emitida: 'emitió la factura', error: 'no pudo facturar', mensaje: '',
 };
 

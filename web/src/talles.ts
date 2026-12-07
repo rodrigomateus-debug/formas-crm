@@ -52,15 +52,21 @@ export function lineasMovs<T extends MovTalle>(movs: T[]) {
 // vez, sin los servicios. El de talles va con el nombre sin el talle y con el código de su primer talle, que es donde se
 // guardan su boceto y su logo (los mismos que en la tarjeta de productos del pedido). Aviso de Rodrigo del 21/11/2026: al
 // cargar un boceto desde el chat aparecía cada talle de la Campera Stone.
-export interface RenglonPedido extends ConTalle { code: string | null; name: string; tipo?: string | null }
+export interface RenglonPedido extends ConTalle { code: string | null; name: string; tipo?: string | null; image_url?: string | null }
+// `claves`: los códigos de todos sus talles (un boceto o un logo guardado en cualquiera es del producto). `foto`: la primera
+// foto que tenga.
 export function productosParaElegir(items: RenglonPedido[], grupos?: Record<string, { nombre: string }> | null) {
-  const out: Array<{ key: string; nombre: string }> = [];
-  const vistos = new Set<string>();
+  const out: Array<{ key: string; nombre: string; claves: string[]; foto: string | null }> = [];
+  const deGrupo = new Map<string, (typeof out)[number]>();
   for (const it of items) {
     const g = it.grupo ? grupos?.[it.grupo] : undefined;
-    if (g) { if (vistos.has(it.grupo!)) continue; vistos.add(it.grupo!); }
-    else if (it.tipo === 'servicio') continue;
-    out.push({ key: it.code || it.name, nombre: g?.nombre ?? it.name });
+    const clave = it.code || it.name;
+    const ya = g ? deGrupo.get(it.grupo!) : undefined;
+    if (ya) { ya.claves.push(clave); ya.foto ??= it.image_url ?? null; continue; }
+    if (!g && it.tipo === 'servicio') continue;
+    const p = { key: clave, nombre: g?.nombre ?? it.name, claves: [clave], foto: it.image_url ?? null };
+    if (g) deGrupo.set(it.grupo!, p);
+    out.push(p);
   }
   return out;
 }

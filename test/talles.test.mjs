@@ -186,13 +186,14 @@ test('elegir el producto (boceto o logo desde el chat): la prenda con talles apa
     { code: 'ZEC_99030777273D00D62D54', name: 'Campera Stone X Small - Negro - Algodon 100%', talle: 'XS', grupo: 'g1' },
     { code: 'ZEC_99030777273D01D62D54', name: 'Campera Stone Small - Negro - Algodon 100%', talle: 'S', grupo: 'g1' },
     { code: 'ZEC_99030777273D02D62D54', name: 'Campera Stone Medium - Negro - Algodon 100%', talle: 'M', grupo: 'g1' },
-    { code: 'GORRO1', name: 'Gorro Trucker Fluo' },
+    { code: 'GORRO1', name: 'Gorro Trucker Fluo', image_url: 'https://ejemplo.test/gorro.jpg' },
     { code: 'ENVIO', name: 'Envío', tipo: 'servicio' },
   ];
-  // El boceto de la prenda va con el código de su primer talle, como en la tarjeta de productos del pedido.
+  // El boceto de la prenda va con el código de su primer talle, como en la tarjeta de productos del pedido; `claves` son los
+  // códigos de todos sus talles (para ver si ya tiene logo y boceto) y `foto`, la primera que tenga.
   assert.deepEqual(productosParaElegir(items, { g1: { nombre: 'Campera Stone - Negro - Algodon 100%' } }), [
-    { key: 'ZEC_99030777273D00D62D54', nombre: 'Campera Stone - Negro - Algodon 100%' },
-    { key: 'GORRO1', nombre: 'Gorro Trucker Fluo' },
+    { key: 'ZEC_99030777273D00D62D54', nombre: 'Campera Stone - Negro - Algodon 100%', claves: ['ZEC_99030777273D00D62D54', 'ZEC_99030777273D01D62D54', 'ZEC_99030777273D02D62D54'], foto: null },
+    { key: 'GORRO1', nombre: 'Gorro Trucker Fluo', claves: ['GORRO1'], foto: 'https://ejemplo.test/gorro.jpg' },
   ]);
   // Sin la lista de grupos (un servidor viejo), cada renglón como antes.
   assert.equal(productosParaElegir(items).length, 4);

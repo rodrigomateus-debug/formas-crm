@@ -226,3 +226,34 @@ test('facturación: un pedido ya facturado (factura adjunta y nada por facturar)
   assert.equal(v.puede_pedir, true);
   assert.equal(v.ya_facturado, false);
 });
+
+test('facturación: próxima tanda según el horario de Configuración y quién autoriza', async () => {
+  como(null);
+  assert.equal((await api('PUT', '/facturacion/config', { activa: true })).data.activa, true);
+  // Horario por defecto: cada hora, lunes a viernes de 9 a 19 (hora de Argentina).
+  let cfg = (await api('GET', '/facturacion/config')).data;
+  assert.deepEqual(cfg.horario, { dias: [1, 2, 3, 4, 5], desde: 9, hasta: 19, minuto: 0 });
+  // Validaciones y permisos: solo superadmin, con días y horas válidas.
+  assert.equal((await api('PUT', '/facturacion/config', { horario: { dias: [], desde: 9, hasta: 19 } })).status, 400);
+  assert.equal((await api('PUT', '/facturacion/config', { horario: { dias: [1], desde: 20, hasta: 9 } })).status, 400);
+  const bo = (await api('POST', '/users', { email: `bo.tanda.${RUN}@formas.ar`, name: `Tanda ${RUN}`, perfiles: ['backoffice'], role: 'member' })).data;
+  como(bo);
+  assert.equal((await api('PUT', '/facturacion/config', { horario: { dias: [1], desde: 9, hasta: 9 } })).status, 403);
+  como(null);
+  // Todos los días, todas las horas, a los 30: la próxima es dentro de una hora como mucho, en el minuto 30.
+  cfg = (await api('PUT', '/facturacion/config', { horario: { dias: [0, 1, 2, 3, 4, 5, 6], desde: 0, hasta: 23, minuto: 30 } })).data;
+  assert.equal(cfg.horario.minuto, 30);
+  const pedido = (await api('POST', '/records/order', { props: { hs_order_name: `PDV Tanda ${RUN}` } })).data;
+  let v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
+  const prox = new Date(v.agente.proxima);
+  assert.equal(prox.getUTCMinutes(), 30);
+  assert.ok(prox.getTime() > Date.now() && prox.getTime() - Date.now() <= 3600_000);
+  assert.ok(Array.isArray(v.aprobadores) && v.aprobadores.length >= 1, 'el administrador principal aprueba siempre');
+  // Apagado: sin próxima tanda.
+  assert.equal((await api('PUT', '/facturacion/config', { activa: false })).status, 200);
+  v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
+  assert.equal(v.agente.activa, false);
+  assert.equal(v.agente.proxima, null);
+  // Vuelve al horario por defecto.
+  assert.equal((await api('PUT', '/facturacion/config', { activa: true, horario: { dias: [1, 2, 3, 4, 5], desde: 9, hasta: 19, minuto: 0 } })).status, 200);
+});

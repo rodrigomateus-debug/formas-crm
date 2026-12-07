@@ -20,6 +20,15 @@ Tag **Sin facturar** en Pedidos (07/12/2026): en la tarjeta del tablero y al lad
 anulado, no se marca. Regla en `src/worker/facturado.ts` (y la misma en `web/src/lib.tsx`); el conector la devuelve como
 `facturacion` en cada pedido de `search_records`. Prueba: `test/sin-facturar.test.mjs`.
 
+Estado y próxima tanda (07/12/2026): arriba del recuadro dice en qué está la factura (en cola, en proceso, esperando una
+respuesta, esperando la autorización y de quién, autorizada, emitiendo, facturado o con error) y cuándo la toma el agente
+(«Próxima facturación: hoy a las 12:00»). El horario sale de Configuración → Facturación (cada hora a los N minutos, de tal a
+tal hora, qué días; por defecto lunes a viernes de 9 a 19, hora de Argentina); lo cambian los superadmins y tiene que
+coincidir con la tarea programada de Claude (cambiarlo en el Hub no cambia la tarea). Con la facturación apagada, el
+recuadro lo dice. Facturado y con la factura adjunta, el recuadro muestra solo la factura («Ver detalle» abre el resto).
+La vista del pedido (`GET /records/order/:id/facturacion`, y `pedido_detalle` → facturacion en el conector) trae `agente`
+(`activa`, `proxima`, `horario`) y `aprobadores`; el horario se ve en el conector con `configuracion` → facturacion.
+
 Código: `src/worker/facturacion.ts` (lógica y permisos), `src/worker/mcp.ts` (herramientas del agente),
 `web/src/pages/Facturacion.tsx` (recuadro del pedido), Configuración → Facturación. Tablas: `facturaciones` y
 `facturacion_eventos` (migración 0121). Prueba: `test/facturacion.test.mjs`.

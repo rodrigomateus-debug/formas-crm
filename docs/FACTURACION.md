@@ -6,6 +6,11 @@ pregunta en el pedido lo que es de criterio y propone la tabla de validación co
 La factura se graba y se pide el CAE **recién cuando una persona con «Aprueba facturas» toca «Aprobar y emitir»** sobre esa
 propuesta. Si algo cambia, vuelve a aprobación.
 
+Dónde aparece (07/12/2026): el recuadro **Facturación** está en la ficha del pedido y en su vista previa (el panel que se
+abre al tocar un pedido), el mismo componente con los mismos permisos. Mientras el pedido no tenga la factura adjunta (el PDF
+que baja de Finnegans), va primero: arriba de la columna derecha de la ficha y arriba de «Acerca de este pedido» en la vista
+previa. Con la factura adjunta vuelve a su lugar, abajo de los productos.
+
 Código: `src/worker/facturacion.ts` (lógica y permisos), `src/worker/mcp.ts` (herramientas del agente),
 `web/src/pages/Facturacion.tsx` (recuadro del pedido), Configuración → Facturación. Tablas: `facturaciones` y
 `facturacion_eventos` (migración 0121). Prueba: `test/facturacion.test.mjs`.

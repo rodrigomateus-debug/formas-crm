@@ -54,7 +54,8 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
 - **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros), `produccion_editar` (estado, asignados,
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
   `produccion_agregar_pieza` (kits desglosados), `produccion_de_empresa` (lo que está en un proveedor o impresor) y
-  `produccion_config` (unidades y réplica a ClickUp: mirarla Producción, cambiarla admin). La editan Producción y admin,
+  `produccion_config` (unidades y réplica a ClickUp: mirarla Producción, cambiarla admin) y `produccion_mail_impresor`
+  (el mail al impresor armado para abrir en Gmail). La editan Producción y admin,
   solo en las unidades que ya se trabajan en el CRM (todas, con la réplica apagada); Logística la mira; Ventas y
   Marketing no la tienen.
 - **Cronograma y Entregas** (`cronogramaMcp.ts`): `cronograma_semana`, `cronograma_ruta`, `cronograma_accion` (mover,

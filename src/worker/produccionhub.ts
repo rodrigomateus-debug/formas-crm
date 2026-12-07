@@ -1,8 +1,8 @@
-import type { Ctx, Env } from './env';
-import { now } from './env';
+import type { Ctx, Env, User } from './env';
+import { HttpError, now } from './env';
 import { updateRecord, ORDER_READY } from './records';
 import { anulacionPorSalir, readPdv, STAGE, type CuTask } from './clickup';
-import { CAMPOS, enlazarPedido, estadoDeKit, estadosPec, guardarTareas, msDe, produccionConfig, UNIDADES_PEC } from './produccion';
+import { CAMPOS, enlazarPedido, puedeEditarProduccion, type FilaDb, estadoDeKit, estadosPec, guardarTareas, msDe, produccionConfig, UNIDADES_PEC } from './produccion';
 import { articulosServicio, TIPO_SQL } from './servicios';
 import { orderProducts } from './productos';
 import { tareaPostEntrega } from './postentrega';
@@ -216,4 +216,42 @@ export async function recordatoriosProduccion(env: Env, ahora = new Date()) {
     n += users.length;
   }
   return { pdvs: pdvs.length, avisos: n };
+}
+
+// ---------- Borrador de mail al impresor ----------
+
+// Lo que hacía el bot de ClickUp para Ceci y Sole: el mail al impresor con lo que tiene que imprimir de un PDV. Desde el
+// artículo, junta los artículos abiertos del mismo PDV que van a ese impresor, con su cantidad, talle, boceto aprobado y
+// fechas, y devuelve el mail armado y el link que abre Gmail con el mail listo para revisar y mandar (desde la casilla de
+// quien lo abre: el Hub no manda nada). Producción y administradores.
+export async function borradorImpresor(db: D1Database, user: User, artTask: string) {
+  if (!puedeEditarProduccion(user)) throw new HttpError(403, 'El mail al impresor lo arman las usuarias con perfil Producción y los administradores.');
+  const art = await db.prepare('SELECT * FROM produccion WHERE task_id = ? AND es_pdv = 0').bind(artTask).first<FilaDb>();
+  if (!art) throw new HttpError(404, 'No está ese artículo.');
+  if (!art.impresor) throw new HttpError(400, 'Ese artículo todavía no tiene impresor.');
+  const pdv = await db.prepare('SELECT * FROM produccion WHERE task_id = ?').bind(art.pdv_task).first<FilaDb>();
+  const imp = await db.prepare(`SELECT o.nombre, o.company_id, (SELECT json_extract(c.props, '$.email') FROM associations x JOIN records c ON c.archived = 0 AND c.object_type = 'contact'
+      AND COALESCE(json_extract(c.props, '$.email'), '') != '' AND ((x.from_id = o.company_id AND c.id = x.to_id) OR (x.to_id = o.company_id AND c.id = x.from_id))
+      ORDER BY x.is_primary DESC, x.created_at LIMIT 1) AS email
+    FROM produccion_opciones o WHERE o.campo = 'impresor' AND o.option_id = ?`).bind(art.impresor).first<{ nombre: string; company_id: number | null; email: string | null }>();
+  const arts = (await db.prepare(`SELECT * FROM produccion WHERE pdv_task = ? AND es_pdv = 0 AND impresor = ? AND estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado')
+      ORDER BY orden`).bind(art.pdv_task, art.impresor).all<FilaDb>()).results;
+  const recordId = art.record_id ?? pdv?.record_id ?? null;
+  const bocetos = recordId ? (await db.prepare(`SELECT producto, producto_nombre, nombre, drive_link, drive_id FROM bocetos WHERE record_id = ? AND estado = 'aprobado' ORDER BY version DESC`)
+    .bind(recordId).all<{ producto: string | null; producto_nombre: string | null; nombre: string; drive_link: string | null; drive_id: string }>()).results : [];
+  const norm = (s: string | null | undefined) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const dia = (d: string | null) => (d ? d.split('-').reverse().slice(0, 2).join('/') : '');
+  const lineas = arts.map((a) => {
+    const b = bocetos.find((x) => (a.codigo && x.producto === a.codigo) || (x.producto_nombre && norm(a.nombre).startsWith(norm(x.producto_nombre))));
+    const link = b ? b.drive_link ?? `https://drive.google.com/file/d/${b.drive_id}/view` : null;
+    return `- ${a.nombre}${a.talle ? ` (talle ${a.talle})` : ''}: ${a.cantidad ?? '?'} u.${link ? `\n  Boceto: ${link}` : ''}`;
+  });
+  const egreso = arts.map((a) => a.egreso_impresor).filter(Boolean).sort()[0] ?? null;
+  const retiro = arts.map((a) => a.retiro_impresor).filter(Boolean).sort()[0] ?? null;
+  const subject = `PDV ${pdv?.npdv ?? ''}${pdv?.cliente ? ` · ${pdv.cliente}` : ''} · para imprimir`;
+  const body = [`Hola${imp?.nombre ? ` ${imp.nombre}` : ''}, ¿cómo estás?`, '', `Te paso lo del PDV ${pdv?.npdv ?? ''} para imprimir:`, '', ...lineas, '',
+    egreso ? `Les llega el ${dia(egreso)}.` : '', retiro ? `Lo pasamos a retirar el ${dia(retiro)}.` : '', 'Cualquier duda, avisame.', '', 'Gracias,', user.name]
+    .filter((l, i, xs) => l !== '' || xs[i - 1] !== '').join('\n');
+  const q = new URLSearchParams({ view: 'cm', fs: '1', su: subject, body, ...(imp?.email ? { to: imp.email } : {}) });
+  return { impresor: imp?.nombre ?? null, para: imp?.email ?? null, asunto: subject, cuerpo: body, articulos: arts.length, gmail_url: `https://mail.google.com/mail/?${q}` };
 }

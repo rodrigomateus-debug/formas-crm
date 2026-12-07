@@ -99,6 +99,15 @@ test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hu
   const vuelto = await hasta(async () => { const x = await pdvDe(n); return x.articulos.every((a) => a.estado !== 'anulado') && x; });
   assert.ok(vuelto, 'desanulados');
   assert.deepEqual(vuelto.articulos.map((a) => a.estado).sort(), ['en el impresor', 'ingreso de pedido']);
+  // El mail al impresor: con los artículos del PDV que van a ese impresor, para abrir en Gmail (no se manda nada).
+  sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
+  const conImp = vuelto.articulos.find((a) => a.estado === 'en el impresor');
+  assert.equal((await call('PATCH', `/produccion/${conImp.task_id}`, { campo: 'impresor', valor: `imp-${RUN}` })).status, 200);
+  const mail = (await call('GET', `/produccion/${conImp.task_id}/borrador-impresor`)).data;
+  assert.equal(mail.articulos, 1);
+  assert.match(mail.asunto, new RegExp(`PDV ${n}`));
+  assert.match(mail.cuerpo, /Gorra|Taza/);
+  assert.ok(mail.gmail_url.startsWith('https://mail.google.com/mail/?view=cm'));
   // Un kit desglosado: la pieza nace en el Hub.
   const kit = vuelto.articulos.find((a) => a.estado === 'ingreso de pedido');
   const r = await call('POST', `/produccion/${kit.task_id}/piezas`, { nombre: `Visera ${RUN}` });

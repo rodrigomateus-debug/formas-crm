@@ -122,15 +122,19 @@ test('el tablero baja la lista y cambia el grupo de una razón social', async ()
 
   let l = (await call('GET', '/grupos/lista')).data;
   assert.equal(l.razones.find((z) => z.company_id === arcos.id)?.razon, rsB, 'el CUIT de la empresa ya figura');
+  const sinCuit = await empresa('Nuevo Puerto', { razon_social: `NUEVO PUERTO STA FE ${RUN} S.A` });
+  l = (await call('GET', '/grupos/lista')).data;
+  assert.deepEqual(l.razones.filter((z) => z.company_id === sinCuit.id).map((z) => [z.cuit, z.razon]), [[null, `NUEVO PUERTO STA FE ${RUN} S.A`]], 'sin CUIT, por su razón social');
+  assert.equal((await call('POST', '/grupos/razon', { razon: `Nuevo Puerto Sta. Fe ${RUN} S.A.`, op: 'asignar', grupo: irsa.name })).status, 200);
 
   // Asignar: Finnegans escribe distinto («S.A.» / «S A»), igual la encuentra; el grupo de destino se nombra con la empresa.
   let r = await call('POST', '/grupos/razon', { razon: `ARCOS DEL GOURMET ${RUN} S.A.`, op: 'asignar', grupo: irsa.name });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.empresa.id, arcos.id);
-  assert.deepEqual(r.data.grupo.empresas.map((e) => e.id).sort(), [irsa.id, arcos.id].sort());
+  assert.deepEqual(r.data.grupo.empresas.map((e) => e.id).sort(), [irsa.id, arcos.id, sinCuit.id].sort());
   l = (await call('GET', '/grupos/lista')).data;
   assert.equal(l.razones.find((z) => z.company_id === arcos.id)?.grupo, irsa.name);
-  assert.ok(l.grupos.some((g) => g.empresas.length === 2 && g.empresas.some((e) => e.id === arcos.id)));
+  assert.ok(l.grupos.some((g) => g.empresas.length === 3 && g.empresas.some((e) => e.id === arcos.id)));
 
   // Otra vez lo mismo: sin cambios.
   r = await call('POST', '/grupos/razon', { razon: rsB, op: 'asignar', grupo: irsa.name });

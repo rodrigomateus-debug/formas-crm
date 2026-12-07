@@ -169,9 +169,9 @@ export async function guardarComprasGrupos(db: D1Database, grupos: Array<{ id: n
 export const normRazon = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
   .replace(/[^A-Z0-9]+/g, ' ').trim();
 
-interface FilaLista { cuit: string; razon: string; company_id: number; empresa: string; grupo_id: number | null; grupo: string | null }
+interface FilaLista { cuit: string | null; razon: string; company_id: number; empresa: string; grupo_id: number | null; grupo: string | null }
 
-// Cada razón social que conoce el Hub (por CUIT), con su empresa y, si la empresa está en un grupo «se mide junto», el grupo.
+// Cada razón social que conoce el Hub (por CUIT; las empresas sin CUIT, por su razón social o nombre), con su empresa y, si la empresa está en un grupo «se mide junto», el grupo.
 // Además de la razón anotada, cada forma en que vino escrita en los pedidos de Finnegans, para que el tablero la cruce tal cual.
 // Las relacionadas «se mide aparte» no figuran: en el tablero cada una se mide sola. Solo las empresas que ve quien pide.
 export async function listaGrupos(db: D1Database, user: User) {
@@ -185,6 +185,12 @@ export async function listaGrupos(db: D1Database, user: User) {
         FROM (SELECT id, replace(replace(replace(COALESCE(json_extract(props, '$.cuit'), ''), '-', ''), ' ', ''), '.', '') AS cuit FROM records
                WHERE object_type = 'company' AND archived = 0) c JOIN records e ON e.id = c.id
        WHERE length(c.cuit) = 11 AND NOT EXISTS (SELECT 1 FROM razones_sociales y WHERE y.cuit = c.cuit)
+      UNION
+      -- Las empresas sin ningún CUIT: su razón social (o su nombre), para cruzar por nombre.
+      SELECT NULL, COALESCE(NULLIF(TRIM(json_extract(e.props, '$.razon_social')), ''), e.name), e.id FROM records e
+       WHERE e.object_type = 'company' AND e.archived = 0 AND COALESCE(e.name, '') != ''
+         AND length(replace(replace(replace(COALESCE(json_extract(e.props, '$.cuit'), ''), '-', ''), ' ', ''), '.', '')) != 11
+         AND NOT EXISTS (SELECT 1 FROM razones_sociales y WHERE y.company_id = e.id)
       UNION
       SELECT x.cuit, TRIM(json_extract(o.props, '$.razon_social')), x.company_id FROM records o
         JOIN razones_sociales x ON x.cuit = replace(replace(replace(COALESCE(json_extract(o.props, '$.cuit'), ''), '-', ''), ' ', ''), '.', '')

@@ -21,7 +21,12 @@ const crm = (path, init = {}) => fetch(`${CRM}${path}`, { ...init, headers: { au
 
 // Las pendientes, de a 100. La corrida sigue hasta bajarlas todas (o hasta 20 minutos): GitHub a veces saltea corridas
 // programadas y, de a 50 por corrida, se acumulaban.
-const saltear = new Set();   // las que Finnegans no devolvió en esta corrida
+const saltear = new Set();   // las que Finnegans no devolvió en esta corrida, después de los reintentos
+// Una factura recién emitida (el Hub dispara esta tarea al emitir) a veces todavía no tiene el PDF armado en Finnegans: se
+// reintenta hasta 4 veces, con un minuto entre vueltas, antes de dejarla para la próxima corrida (pedido de Rodrigo del
+// 07/12/2026: «que siempre muestre la factura»).
+const intentos = new Map();
+const REINTENTOS = 4;
 async function pendientes() {
   const res = await crm('/hooks/facturas/pendientes?limit=100');
   if (!res.ok) { console.error(`CRM: HTTP ${res.status} ${await res.text()}`); process.exit(1); }
@@ -58,11 +63,19 @@ for (const f of pending) {
     + `&MULTIREPORTPARAMS=FacturaSF.jrxml%7CSOUTEXVF_0240%7CFACTURA%20DE%20VENTA%20FP%7C1%7C&EMPRESAIDTRANSACCION=${EMPRESA_ID[f.empresa ?? 'EMPRE01']}`;
   const pdf = await ctx.request.get(url);
   const body = await pdf.body();
-  if (!pdf.ok() || body.subarray(0, 5).toString() !== '%PDF-') { console.error(`${f.numero}: Finnegans no devolvió el PDF (HTTP ${pdf.status()}).`); saltear.add(f.id); fallidas++; continue; }
+  if (!pdf.ok() || body.subarray(0, 5).toString() !== '%PDF-') {
+    const n = (intentos.get(f.id) ?? 0) + 1;
+    intentos.set(f.id, n);
+    if (n >= REINTENTOS) { console.error(`${f.numero}: Finnegans no devolvió el PDF (HTTP ${pdf.status()}) en ${n} intentos.`); saltear.add(f.id); fallidas++; }
+    else console.log(`${f.numero}: el PDF todavía no está (HTTP ${pdf.status()}), reintento ${n}/${REINTENTOS - 1}.`);
+    continue;
+  }
   const up = await crm(`/hooks/facturas/${f.id}/pdf`, { method: 'PUT', headers: { 'content-type': 'application/pdf' }, body });
   if (up.ok) { ok++; console.log(`${f.numero}: listo (${body.length} bytes).`); } else { console.error(`${f.numero}: el CRM respondió ${up.status} ${await up.text()}`); saltear.add(f.id); fallidas++; }
 }
 ({ list: pending } = await pendientes());
+// Si solo quedan las que se están reintentando, un minuto de espera antes de la próxima vuelta.
+if (pending.length && pending.every((f) => intentos.has(f.id))) await page.waitForTimeout(60_000);
 }
 await browser.close();
 console.log(`${ok} PDF subidos${fallidas ? `, ${fallidas} no se pudieron bajar` : ''}${pending.length ? `; quedan ${pending.length} para la próxima corrida` : ''}.`);

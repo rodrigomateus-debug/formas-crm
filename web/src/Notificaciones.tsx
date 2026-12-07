@@ -89,6 +89,8 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
       const t = n.texto ?? '';
       return { titulo: <>Facturación de {reg}</>, detalle: n.by_user ? `${quien} ${t}` : t.charAt(0).toUpperCase() + t.slice(1), icono: 'task', destino: aReg };
     }
+    // Ya está facturado (facturacion.ts, avisarFacturado): a la vendedora y su back office; lleva al pedido, donde está la factura.
+    case 'facturado': return { titulo: <>Ya está facturado {reg}</>, detalle: n.texto ? `${n.texto} · ver la factura` : 'Ver la factura', icono: 'receipt', destino: aReg };
     default: return { titulo: <><b>{quien}</b> te asignó {reg}</>, detalle: null, icono: n.object_type ?? 'note', destino: aReg };
   }
 }

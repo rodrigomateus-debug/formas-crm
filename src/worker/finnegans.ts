@@ -202,8 +202,16 @@ export async function syncFacturas(env: Env, opts: { barrido?: boolean; budget?:
       const props = JSON.parse(r.props) as Record<string, string>;
       const facturas = await facturasDelPedido(env, token, props.pedido_finnegans, b);
       for (const f of facturas) {
-        const known = await db.prepare("SELECT id FROM files WHERE record_id = ? AND source = 'finnegans' AND source_ref = ?").bind(r.id, f.DESTINOIDENTIFICACIONEXTERNA).first();
-        if (known) continue;
+        const known = await db.prepare("SELECT id, meta FROM files WHERE record_id = ? AND source = 'finnegans' AND UPPER(TRIM(source_ref)) = UPPER(TRIM(?))")
+          .bind(r.id, f.DESTINOIDENTIFICACIONEXTERNA).first<{ id: number; meta: string | null }>();
+        if (known) {
+          // La que dejó el agente de facturación al emitir (facturacion.ts) no trae el id interno de Finnegans, y sin él no se baja
+          // el PDF (scripts/facturas-pdf.mjs): se completa acá (el 07/12/2026 la del 31983 quedó en «PDF en camino»).
+          if (f.DESTINOTRANSACCIONID && !JSON.parse(known.meta || '{}').transaccion_id) {
+            await db.prepare("UPDATE files SET meta = json_set(COALESCE(meta, '{}'), '$.transaccion_id', ?) WHERE id = ?").bind(f.DESTINOTRANSACCIONID, known.id).run();
+          }
+          continue;
+        }
         const det = await fin<{ NumeroComprobante?: string; Fecha?: string; CAE?: string; CAEFechaVto?: string; RazonSocial?: string }>(
           env, token, `facturaVenta/${encodeURIComponent(f.DESTINOIDENTIFICACIONEXTERNA)}`, {}, b);
         const numero = det?.NumeroComprobante ?? f.DESTINONOMBRE;
@@ -248,4 +256,16 @@ export async function syncFacturas(env: Env, opts: { barrido?: boolean; budget?:
   }
   await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('finnegans_state', ?)").bind(JSON.stringify(out)).run();
   return out;
+}
+
+// Al emitir desde el Hub (facturacion.ts): busca el id interno de la factura en Finnegans, lo deja en el archivo y dispara
+// la bajada del PDF, para que el pedido tenga el PDF en minutos. Si algo falla, queda el sincronizador de facturas.
+export async function completarFacturaEmitida(env: Env, recordId: number, pedido: string, ie: string) {
+  const token = await finnegansToken(env);
+  if (!token) return 'sin_finnegans';
+  const f = (await facturasDelPedido(env, token, pedido)).find((d) => d.DESTINOIDENTIFICACIONEXTERNA?.trim().toUpperCase() === ie.trim().toUpperCase());
+  if (!f?.DESTINOTRANSACCIONID) return 'no_aparece';
+  await env.DB.prepare(`UPDATE files SET meta = json_set(COALESCE(meta, '{}'), '$.transaccion_id', ?) WHERE record_id = ? AND source = 'finnegans'
+    AND UPPER(TRIM(source_ref)) = UPPER(TRIM(?))`).bind(f.DESTINOTRANSACCIONID, recordId, ie).run();
+  return 'ok';
 }

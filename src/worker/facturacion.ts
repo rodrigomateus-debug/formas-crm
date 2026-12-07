@@ -5,6 +5,8 @@ import { getRow, updateRecord } from './records';
 import { assertVisible, esBackoffice, esSuyo } from './alcance';
 import { esSuperadmin } from './auth';
 import { createActivity } from './activities';
+import { completarFacturaEmitida } from './finnegans';
+import { dispararWorkflowCrm } from './sincrostp';
 
 // Facturar un pedido desde el Hub con un agente (pedido de Rodrigo del 02/12/2026; plan aprobado el 03/12/2026, docs/FACTURACION.md).
 //
@@ -517,6 +519,15 @@ export async function resultado(env: Env, ctx: Ctx, id: number, a: Record<string
       numero, documento: a.documento ? String(a.documento).slice(0, 60) : null, fecha, cae: datos.cae, cae_vto: datos.cae_vto, total: datos.total,
       razon_social: a.razon_social ? String(a.razon_social).slice(0, 200) : null, empresa: a.empresa ? String(a.empresa).slice(0, 20) : 'EMPRE01',
     }), f.record_id, f.factura_ie).run();
+  // El PDF: con el id interno de Finnegans, se dispara ya la bajada (facturas-pdf.yml) en vez de esperar la media hora. Si no
+  // aparece todavía, queda en la cola del sincronizador de facturas, que completa el id y el PDF baja en la próxima corrida.
+  const empresa = a.empresa ? String(a.empresa) : 'EMPRE01';
+  if (f.factura_ie && empresa === 'EMPRE01') {
+    await env.DB.prepare('INSERT OR IGNORE INTO facturas_pendientes (record_id, ie) VALUES (?, ?)').bind(f.record_id, f.factura_ie).run();
+    try {
+      if ((await completarFacturaEmitida(env, f.record_id, f.pedido_finnegans ?? '', f.factura_ie)) === 'ok') await dispararWorkflowCrm(env, 'facturas-pdf.yml');
+    } catch (e) { console.error('facturación: PDF de la factura emitida', (e as Error).message); }
+  }
   // Si la factura tiene CAE, se marca en el pedido (como hace el sincronizador); sin CAE (Corporate) lo marca él cuando lo tenga.
   if (datos.cae) await updateRecord(env.DB, { ...ctx, source: 'finnegans', sourceDetail: 'Agente de facturación' }, 'order', f.record_id, { factura_numero: numero }, { system: true, strict: false });
   const quien = f.aprobada_por ? (await env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(f.aprobada_por).first<{ name: string }>())?.name : null;

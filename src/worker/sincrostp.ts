@@ -28,6 +28,20 @@ export function hayQueDisparar(ultima: Corrida | null | undefined, ahora: number
   return ahora - Date.parse(ultima.created_at) >= MARGEN_MS;
 }
 
+// Disparar un workflow de este repo ya, sin mirar las corridas (por ejemplo «Facturas de pedidos (PDF)» al emitir una factura
+// desde el Hub, para que el PDF llegue en minutos y no en la próxima media hora).
+export async function dispararWorkflowCrm(env: Env, workflow: string) {
+  const token = env.GITHUB_DISPATCH_TOKEN;
+  if (!token) return 'sin_token';
+  const res = await fetch(`${env.GITHUB_API_URL ?? 'https://api.github.com'}/repos/${env.GITHUB_REPO ?? REPO}/actions/workflows/${workflow}/dispatches`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'formas-crm', 'x-github-api-version': '2022-11-28', 'content-type': 'application/json' },
+    body: JSON.stringify({ ref: 'main' }),
+  });
+  if (!res.ok) throw new Error(`GitHub: no se pudo disparar ${workflow} (HTTP ${res.status}).`);
+  return 'disparado';
+}
+
 // Por un PDV nuevo: no frena el alta si GitHub falla (queda el respaldo de cada hora).
 export async function sincroPorPdvNuevo(env: Env, pedido: string) {
   try { return await dispararSincroPedidos(env, Date.now(), true); }

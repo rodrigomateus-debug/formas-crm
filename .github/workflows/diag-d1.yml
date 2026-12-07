@@ -12,19 +12,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - run: node scripts/ensure-d1.mjs
-      - name: Insights suma de tiempo 7d
-        run: npx wrangler d1 insights formas-crm --time-period 7d --sort-by time --sort-type sum --limit 25 --json > sum.json; node -e 'for(const q of require("./sum.json"))console.log(JSON.stringify({tot:Math.round(q.totalDurationMs??0),avg:Math.round(q.avgDurationMs??0),n:q.numberOfTimesRun,rr:q.totalRowsRead,rw:q.totalRowsWritten,q:String(q.query).slice(0,250)}))'
-        continue-on-error: true
-      - name: Insights promedio 7d
-        run: npx wrangler d1 insights formas-crm --time-period 7d --sort-by time --sort-type avg --limit 15 --json > avg.json; node -e 'for(const q of require("./avg.json"))console.log(JSON.stringify({avg:Math.round(q.avgDurationMs??0),n:q.numberOfTimesRun,rr:q.avgRowsRead,q:String(q.query).slice(0,250)}))'
-        continue-on-error: true
-      - name: Errores en inbound_log desde 24/11
-        run: |
-          npx wrangler d1 execute formas-crm --remote --json --command "SELECT source, created_at AS at, substr(result,1,120) AS r FROM inbound_log WHERE ok = 0 AND created_at >= '2026-11-24' ORDER BY id DESC LIMIT 60" > e.json; node -e 'for(const r of require("./e.json")[0].results)console.log(r.source,r.at,r.r)'
-        continue-on-error: true
-      - name: Info
-        run: npx wrangler d1 info formas-crm
-        continue-on-error: true
+        with: { node-version: 22 }
+      - run: node scripts/diag-d1.mjs
+        env:
+          DESDE: '2026-12-07T09:00:00Z'
+          HASTA: '2026-12-07T16:00:00Z'
+          VDESDE: '2026-12-07T15:15:00Z'
+          VHASTA: '2026-12-07T15:40:00Z'

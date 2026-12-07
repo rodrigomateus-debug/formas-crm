@@ -291,7 +291,8 @@ export async function aprobar(env: Env, ctx: Ctx, id: number, body: { huella?: u
   if (!apruebaFacturas(env, ctx.user)) throw new HttpError(403, 'No tenés permiso para aprobar facturas.');
   if (f.estado !== 'para_aprobar') throw new HttpError(409, 'No hay una propuesta para aprobar.');
   if (!f.huella || body.huella !== f.huella) throw new HttpError(409, 'La propuesta cambió mientras la mirabas: revisala de nuevo.');
-  const g = await pasar(env.DB, f, ['para_aprobar'], { estado: 'aprobada', aprobada_por: ctx.user.id, aprobada_at: now(), aprobada_huella: f.huella, enviar_mail: body.enviar_mail === false ? 0 : 1 });
+  // tomada_at en blanco: la aprobada queda «sin tomar» y el aviso despierta al agente enseguida para que la emita.
+  const g = await pasar(env.DB, f, ['para_aprobar'], { estado: 'aprobada', aprobada_por: ctx.user.id, aprobada_at: now(), aprobada_huella: f.huella, enviar_mail: body.enviar_mail === false ? 0 : 1, tomada_at: null });
   await evento(env.DB, ctx, f.id, 'aprobacion', body.enviar_mail === false ? 'Sin mail.' : null);
   return vista(env.DB, g);
 }
@@ -432,7 +433,7 @@ export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unkn
   if (raw.length > 60_000) throw new HttpError(400, 'La propuesta es demasiado grande.');
   const huella = await huellaDe(a.body);
   const g = await pasar(env.DB, f, ['en_revision', 'aprobada'], { estado: 'para_aprobar', propuesta: raw, huella, pregunta: null,
-    aprobada_por: null, aprobada_at: null, aprobada_huella: null });
+    aprobada_por: null, aprobada_at: null, aprobada_huella: null, tomada_at: null });
   await evento(env.DB, ctx, f.id, 'propuesta', null);
   await avisar(env, ctx, g, { aprobadores: true }, 'la factura está lista para aprobar');
   return { ...(await vista(env.DB, g, false)), huella };

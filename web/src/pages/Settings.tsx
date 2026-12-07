@@ -56,7 +56,7 @@ function HorarioAgente({ h, puede, onGuardado }: { h: { dias: number[]; desde: n
 function FacturacionConfig() {
   const { meta } = useMeta();
   const toast = useToast();
-  const cfg = useAsync(() => http<{ activa: boolean; horario?: { dias: number[]; desde: number; hasta: number; minuto: number }; disparo: { configurado: boolean; ultimo_at?: string; ok?: boolean; sesion_url?: string; error?: string } }>('GET', '/facturacion/config'), []);
+  const cfg = useAsync(() => http<{ activa: boolean; horario?: { dias: number[]; desde: number; hasta: number; minuto: number }; disparo: { configurado: boolean; canal?: 'rutina' | 'github' | null; ultimo_at?: string; ok?: boolean; sesion_url?: string; error?: string } }>('GET', '/facturacion/config'), []);
   const [probando, setProbando] = useState(false);
   const d = cfg.data?.disparo;
   const users = useAsync(() => http<Array<UsuarioFila & { aprueba_facturas?: number; agente_facturacion?: number }>>('GET', '/users'), []);
@@ -81,7 +81,8 @@ function FacturacionConfig() {
         {cfg.data?.horario && <HorarioAgente h={cfg.data.horario} puede={puede} onGuardado={cfg.reload} />}
         {!d?.configurado ? <span className="muted small">Corre solo según ese horario, desde la tarea programada de Claude de facturación.
           Para lo urgente, en el pedido está «Urgente: revisarla ya» (GitHub Actions, ver docs/FACTURACION.md).</span>
-          : <span className="small">{!d.ultimo_at ? 'Conectado. Todavía no se despertó nunca.'
+          : <span className="small">{d.canal === 'github' && <span className="muted">Al tocar «Facturar», contestar o aprobar, el agente arranca en el momento (GitHub Actions). La tarea de cada hora queda de respaldo. </span>}
+            {!d.ultimo_at ? 'Conectado. Todavía no se despertó nunca.'
             : <>{d.ok ? 'Se despertó' : 'Falló al despertarlo'} el {new Date(d.ultimo_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}
               {d.ok && d.sesion_url && <> · <a href={d.sesion_url} target="_blank" rel="noreferrer">ver la sesión</a></>}
               {!d.ok && d.error && <span className="muted"> ({d.error})</span>}</>}</span>}

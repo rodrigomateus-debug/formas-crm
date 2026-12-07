@@ -904,8 +904,10 @@ export async function searchRecords(db: D1Database, ctx: Ctx, type: ObjectType, 
 // ya es actividad. Cuenta el alta, las notas, mails, llamadas, reuniones y WhatsApp, las tareas completadas, los mensajes
 // de la conversación, los cambios de etapa (de negocios y pedidos) y los bocetos y logos que se suben. Va sobre la fila
 // de `records` que se actualiza; `ts` es el parámetro con la hora de ahora (las reuniones por venir no cuentan).
+// INDEXED BY activities_fechas (migración 0129): las fechas salen del índice sin leer el cuerpo de cada mail; sin él, una
+// empresa con miles de mails frenaba la base varios segundos (07/12/2026).
 export const ultimaActividadSql = (ts: string) => `MAX(records.created_at, COALESCE(records.stage_entered_at, ''),
-    COALESCE((SELECT MAX(CASE WHEN a.type = 'task' THEN a.completed_at ELSE a.occurred_at END) FROM activities a JOIN activity_links l ON l.activity_id = a.id
+    COALESCE((SELECT MAX(CASE WHEN a.type = 'task' THEN a.completed_at ELSE a.occurred_at END) FROM activities a INDEXED BY activities_fechas JOIN activity_links l ON l.activity_id = a.id
       WHERE l.record_id = records.id AND a.archived = 0 AND (a.type != 'task' OR a.status = 'COMPLETED') AND a.occurred_at <= ${ts}), ''),
     COALESCE((SELECT MAX(m.created_at) FROM mensajes m WHERE m.record_id = records.id AND m.borrado_at IS NULL), ''),
     COALESCE((SELECT MAX(c.changed_at) FROM changes c WHERE c.record_id = records.id AND c.prop IN ('dealstage', 'hs_pipeline_stage')), ''),
@@ -923,10 +925,10 @@ export async function refreshActivityDates(db: D1Database, recordIds: number[]) 
   const ts = now();
   const stmts = ids.map((id) => db.prepare(`UPDATE records SET
     last_activity_at = ${ultimaActividadSql('?2')},
-    last_contacted_at = (SELECT MAX(a.occurred_at) FROM activities a JOIN activity_links l ON l.activity_id = a.id
+    last_contacted_at = (SELECT MAX(a.occurred_at) FROM activities a INDEXED BY activities_fechas JOIN activity_links l ON l.activity_id = a.id
       WHERE l.record_id = ?1 AND a.archived = 0 AND a.type IN ('email', 'call', 'meeting', 'whatsapp') AND a.occurred_at <= ?2
       AND (a.type != 'email' OR a.direction = 'out')),
-    next_activity_at = (SELECT MIN(COALESCE(a.due_at, a.occurred_at)) FROM activities a JOIN activity_links l ON l.activity_id = a.id
+    next_activity_at = (SELECT MIN(COALESCE(a.due_at, a.occurred_at)) FROM activities a INDEXED BY activities_fechas JOIN activity_links l ON l.activity_id = a.id
       WHERE l.record_id = ?1 AND a.archived = 0 AND ((a.type = 'task' AND a.status != 'COMPLETED') OR (a.type = 'meeting' AND a.occurred_at > ?2)))
     WHERE id = ?1`).bind(id, ts));
   for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));

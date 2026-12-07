@@ -104,6 +104,15 @@ async function vista(db: D1Database, f: FacturacionRow, conEventos = true) {
   };
 }
 
+// Ya facturado: tiene la factura adjunta (el PDF de Finnegans) y no queda nada por facturar. Entonces el botón «Facturar» no
+// aparece y no se puede pedir otra (pedido de Rodrigo del 07/12/2026). Si Finnegans dice que falta facturar una parte
+// (`importe_por_facturar`), una factura parcial, se puede pedir la siguiente.
+async function yaFacturado(db: D1Database, row: { id: number; props: string }) {
+  const porFacturar = Number(propsDe(row).importe_por_facturar ?? 0);
+  if (Number.isFinite(porFacturar) && porFacturar > 0) return false;
+  return !!(await db.prepare("SELECT 1 FROM files WHERE record_id = ? AND kind = 'factura' LIMIT 1").bind(row.id).first());
+}
+
 // El recuadro «Facturación» del pedido: la solicitud abierta (o la última), las anteriores y qué puede hacer quien mira.
 export async function facturacionDelPedido(env: Env, ctx: Ctx, recordId: number) {
   const row = await pedidoVisible(env, ctx, recordId);
@@ -114,9 +123,11 @@ export async function facturacionDelPedido(env: Env, ctx: Ctx, recordId: number)
   const aprueba = apruebaFacturas(env, ctx.user);
   const p = propsDe(row);
   const conPedido = /PEDVTA/i.test(String(p.pedido_finnegans ?? '')) && p.hs_pipeline_stage !== ANULADO;
+  const facturado = !abierta && (await yaFacturado(env.DB, row));
   return {
     activa: cfg.activa,
-    puede_pedir: cfg.activa && pide && !abierta && conPedido && !ctx.realUser,
+    puede_pedir: cfg.activa && pide && !abierta && conPedido && !facturado && !ctx.realUser,
+    ya_facturado: facturado,
     sin_pedido_finnegans: !/PEDVTA/i.test(String(p.pedido_finnegans ?? '')),
     puede_aprobar: aprueba && !ctx.realUser,
     // Botón «Urgente: revisarla ya» (facturacionDisparo.ts): dispara al agente en GitHub Actions sin esperar la corrida de cada hora.
@@ -183,6 +194,7 @@ export async function pedirFactura(env: Env, ctx: Ctx, recordId: number, body: {
   const pedido = String(p.pedido_finnegans ?? '');
   if (!/PEDVTA/i.test(pedido)) throw new HttpError(400, 'El pedido no tiene su pedido de Finnegans (PEDVTA…): sin eso no se puede facturar.');
   if (p.hs_pipeline_stage === ANULADO) throw new HttpError(400, 'El pedido está anulado.');
+  if (await yaFacturado(env.DB, row)) throw new HttpError(409, 'Este pedido ya está facturado (tiene la factura adjunta y no queda nada por facturar).');
   const n = texto(body.nota, 'la nota', true);
   let f: FacturacionRow | null;
   try {

@@ -10,6 +10,8 @@ Dónde aparece (07/12/2026): el recuadro **Facturación** está en la ficha del 
 abre al tocar un pedido), el mismo componente con los mismos permisos. Mientras el pedido no tenga la factura adjunta (el PDF
 que baja de Finnegans), va primero: arriba de la columna derecha de la ficha y arriba de «Acerca de este pedido» en la vista
 previa. Con la factura adjunta vuelve a su lugar, abajo de los productos.
+Ya facturado (factura adjunta y `importe_por_facturar` en cero o vacío): el botón **Facturar** no aparece y la API (y el
+conector) rechazan pedir otra con 409. Si Finnegans dice que falta facturar una parte, se puede pedir la siguiente.
 
 Código: `src/worker/facturacion.ts` (lógica y permisos), `src/worker/mcp.ts` (herramientas del agente),
 `web/src/pages/Facturacion.tsx` (recuadro del pedido), Configuración → Facturación. Tablas: `facturaciones` y

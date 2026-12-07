@@ -3148,13 +3148,22 @@ body:has(#barra-vista > *) .chispin-panel { max-height: min(680px, calc(100vh - 
 .chispin-acciones .chispin-hecha { color: var(--ui-positive-ink); }
 .chispin-editar { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
 .chispin-editar .chispin-acciones { justify-content: flex-end; gap: 6px; margin-top: 0; }
-/* Con mouse, las acciones flotan arriba a la derecha de la idea al pasar por encima (sin dejar un hueco); en el celular, abajo. */
 .chispin-idea { position: relative; }
-@media (hover: hover) {
-  .chispin-idea > .chispin-idea-cuerpo > .chispin-acciones { position: absolute; top: 6px; right: 6px; z-index: 1; margin: 0; padding: 2px; border: 1px solid var(--ui-line);
-    border-radius: 8px; background: var(--ui-surface); box-shadow: var(--shadow-pop); opacity: 0; pointer-events: none; }
-  .chispin-idea:hover > .chispin-idea-cuerpo > .chispin-acciones, .chispin-idea:focus-within > .chispin-idea-cuerpo > .chispin-acciones { opacity: 1; pointer-events: auto; }
-}
+/* Menú «⋯» al final de la fila de autor: no tapa el texto ni el voto, en computadora y en el celular. */
+.chispin-menu { display: inline-flex; margin-left: auto; flex: none; }
+.chispin-votantes ~ .chispin-menu { margin-left: 2px; }
+.chispin-menu-btn { width: 26px; height: 22px; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: 6px; background: none;
+  color: var(--ui-ink-3); cursor: pointer; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.chispin-menu-btn:hover, .chispin-menu-btn.on { background: var(--ui-surface-sunken); color: var(--accent-ink); }
+.chispin-menu-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.popover.chispin-menu-pop { z-index: 60; min-width: 180px; }
+.chispin-menu-pop .opt { width: 100%; border: 0; background: none; font: inherit; font-size: 13px; color: inherit; text-align: left; }
+.chispin-menu-pop .opt:hover, .chispin-menu-pop .opt:focus-visible { background: var(--ui-surface-sunken); outline: none; }
+.chispin-menu-pop .opt.positivo { color: var(--ui-positive-ink); }
+.chispin-menu-pop .opt.danger-text { color: var(--ui-negative-ink); }
+.chispin-menu-pop .opt.danger-text:hover { background: var(--ui-negative-soft); }
+.chispin-menu-pop .opt.separa { margin-top: 4px; position: relative; }
+.chispin-menu-pop .opt.separa::before { content: ''; position: absolute; left: 8px; right: 8px; top: -3px; border-top: 1px solid var(--ui-line); }
 .chispin-fama { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: 10px;
   background: linear-gradient(130deg, color-mix(in srgb, var(--formas-green) 16%, var(--ui-surface)), var(--ui-surface)); }
 .chispin-fama-lista { display: flex; flex-wrap: wrap; gap: 12px; }

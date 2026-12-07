@@ -79,6 +79,10 @@ test('réplica a ClickUp apagada: el Hub arma el PDV, se edita solo acá y mueve
   pdv = await pdvDe(NPDV);
   assert.equal(pdv.estado, 'entregados');
   assert.equal(pdv.articulos.find((a) => a.task_id === a1.task_id).cantidad_controlada, 98);
+  // Al vendedor del pedido (quien lo cargó, en la prueba): «entrega completada», una sola vez (lo que mandaba ClickUp).
+  const avisos = (await call('GET', '/notificaciones?limite=50')).data.items.filter((x) => x.record_id === p.id && x.kind === 'pdv_entregado');
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0].texto, /Se entregó completo/);
 });
 
 test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hub, y desanularlo los deja como estaban', async () => {

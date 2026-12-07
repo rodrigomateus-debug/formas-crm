@@ -1,4 +1,5 @@
-import { avisarAsignacion } from './avisos';
+import { avisarAsignacion, avisarVendedoresPdv } from './avisos';
+import { replicaClickup } from './produccion';
 import { controlAlGanar } from './facturar';
 import { agradecerReferido } from './referidos';
 import type { Ctx, ObjectType } from './env';
@@ -369,6 +370,8 @@ export const ORDER_ANTICIPO = '937ea84d-0a4f-4dcf-9028-3f9c2aafbf03';
 export const ORDER_BOCETO_DIGITAL = 'aa99e8d0-c1d5-4071-b915-d240bbb1aed9';
 export const ORDER_READY = '3725360f-519b-4b18-a593-494d60a29c9f';
 export const ORDER_ANULADO = '3c85a297-e9ce-400b-b42e-9f16853d69d6';
+export const ORDER_LISTO_ENTREGAR = '1237498996';
+export const ORDER_ENTREGADO = '1237498998';
 // Antes de producción: de cualquiera de estas, pasar a «Listo para producción» mueve el PDV en ClickUp.
 export const ORDER_PREVIAS = [ORDER_CONFIRMED, ORDER_ANTICIPO, ORDER_BOCETO_DIGITAL];
 const ORDER_MANUAL = [...ORDER_PREVIAS, ORDER_READY];
@@ -497,6 +500,17 @@ export async function updateRecord(db: D1Database, ctx: Ctx, type: ObjectType, i
   if (type === 'company' && changed.includes('tipo_de_relacion')) await propagarRelacion(db, ctx, id, current.tipo_de_relacion, next.tipo_de_relacion);
   // La vendedora pasó el pedido a «Listo para producción» (desde «Pedido confirmado», «$ Pendiente de Anticipo» o
   // «Pendiente Boceto Digital»): en ClickUp, el PDV pasa de «ingreso de pedido» a «pdv».
+  // Producción sin ClickUp (produccionhub.ts): a cada vendedor del pedido, «artículos completos» cuando todo está listo para
+  // entregar y «entrega completada» cuando se entregó entero (lo que mandaba ClickUp; con la réplica prendida, lo sigue
+  // mandando ClickUp).
+  if (type === 'order' && changed.includes('hs_pipeline_stage') && (next.hs_pipeline_stage === ORDER_LISTO_ENTREGAR || next.hs_pipeline_stage === ORDER_ENTREGADO)
+    && !(await replicaClickup(db))) {
+    const entregado = next.hs_pipeline_stage === ORDER_ENTREGADO;
+    const dia = typeof next.entregado_el === 'string' ? next.entregado_el.slice(0, 10).split('-').reverse().slice(0, 2).join('/') : '';
+    await avisarVendedoresPdv(db, id, entregado ? 'pdv_entregado' : 'pdv_completo',
+      entregado ? `Se entregó completo${dia ? ` el ${dia}` : ''}.` : 'Todos los artículos están listos para entregar.')
+      .catch((e) => console.error('avisos de producción', id, (e as Error).message));
+  }
   if (type === 'order' && changed.includes('hs_pipeline_stage') && ORDER_PREVIAS.includes(String(current.hs_pipeline_stage ?? ORDER_CONFIRMED))
     && next.hs_pipeline_stage === ORDER_READY && !opts.system && ['crm', 'mcp', 'api'].includes(ctx.source)) {
     await db.prepare("INSERT INTO clickup_salida (record_id, action, user_id) VALUES (?, 'pasar_a_pdv', ?)").bind(id, ctx.user.id).run();

@@ -175,3 +175,45 @@ async function armarPdv(db: D1Database, recordId: number, props: Record<string, 
   await db.batch(arts.map((a) => db.prepare('UPDATE line_items SET clickup_task = ?, status = ? WHERE id = ?').bind(a.t.id, estado, a.li.id)));
   return pdv.id;
 }
+
+// ---------- Recordatorio por fecha límite ----------
+
+// Lo que hacía la automatización «Recordatorio por fecha límite» de ClickUp: una vez por día hábil (desde las 9 de Buenos
+// Aires), a quienes tienen asignado el PDV o algún artículo abierto, los PDV que vencen el próximo día y todavía no están
+// listos para entregar. Solo con la réplica a ClickUp apagada (prendida, lo sigue haciendo ClickUp).
+export async function recordatoriosProduccion(env: Env, ahora = new Date()) {
+  const db = env.DB;
+  if ((await produccionConfig(db)).replica_clickup) return { skipped: 'Réplica a ClickUp prendida.' };
+  const local = new Date(ahora.getTime() - 3 * 3600_000);
+  const hoy = local.toISOString().slice(0, 10);
+  const dia = local.getUTCDay();
+  if (dia === 0 || dia === 6 || local.getUTCHours() < 9) return { skipped: 'Fuera de horario.' };
+  const hecho = await db.prepare("SELECT value FROM settings WHERE key = 'produccion_recordatorio'").first<{ value: string }>();
+  if (hecho?.value === hoy) return { skipped: 'Ya salió hoy.' };
+  await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('produccion_recordatorio', ?)").bind(hoy).run();
+  // El próximo día hábil (el viernes avisa lo del lunes).
+  const prox = new Date(Date.parse(`${hoy}T12:00:00Z`) + (dia === 5 ? 3 : 1) * 86_400_000).toISOString().slice(0, 10);
+  const pdvs = (await db.prepare(`SELECT p.task_id, p.record_id, p.asignados FROM produccion p
+      LEFT JOIN records r ON r.id = p.record_id AND r.archived = 0
+      WHERE p.es_pdv = 1 AND p.record_id IS NOT NULL AND p.estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado', 'listo para entergar', 'listo para entregar')
+        AND COALESCE(json_extract(r.props, '$.fecha_de_entrega'), p.vence) = ?`).bind(prox)
+    .all<{ task_id: string; record_id: number; asignados: string }>()).results;
+  let n = 0;
+  for (const p of pdvs) {
+    const arts = (await db.prepare(`SELECT estado, asignados FROM produccion WHERE pdv_task = ? AND es_pdv = 0 AND kit_task IS NULL
+        AND estado NOT IN ('anulado', 'anulada', 'cancelado')`).bind(p.task_id).all<{ estado: string; asignados: string }>()).results;
+    const listos = arts.filter((a) => /^listo para ent|^entregados$/.test(a.estado)).length;
+    if (arts.length && listos === arts.length) continue;
+    const cu = new Set<number>();
+    for (const x of [p.asignados, ...arts.filter((a) => !/^listo para ent|^entregados$/.test(a.estado)).map((a) => a.asignados)]) {
+      try { for (const id of JSON.parse(x ?? '[]') as number[]) cu.add(Number(id)); } catch { /* sin asignados */ }
+    }
+    if (!cu.size) continue;
+    const users = (await db.prepare(`SELECT DISTINCT cp.user_id FROM clickup_personas cp JOIN users u ON u.id = cp.user_id AND u.active = 1 AND u.deleted_at IS NULL
+        WHERE cp.clickup_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify([...cu])).all<{ user_id: number }>()).results;
+    const detalle = `Vence el ${prox.split('-').reverse().slice(0, 2).join('/')} · ${listos} de ${arts.length} artículos listos.`;
+    if (users.length) await db.batch(users.map((u) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, 'pdv_vence', ?, NULL, ?)").bind(u.user_id, p.record_id, detalle)));
+    n += users.length;
+  }
+  return { pdvs: pdvs.length, avisos: n };
+}

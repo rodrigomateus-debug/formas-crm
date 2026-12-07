@@ -15,6 +15,7 @@ import { correrAvisos } from './avisos';
 import { Budget } from './budget';
 import { actualizarFotos } from './fotos';
 import { procesarSalidaClickup, syncClickup } from './clickup';
+import { recordatoriosProduccion } from './produccionhub';
 import { revisarRemitos, syncFacturas } from './finnegans';
 import { avisarEntregasManana, revisarColgados } from './cronograma';
 import { sincronizarOrdenesCompra } from './ordenescompra';
@@ -196,6 +197,8 @@ export default {
         if (turno === 2) await safe(() => revisarColgados(env));
         // Lo que se entrega el próximo día hábil, a cada vendedora (a las 16, una vez por día): sale en los avisos de abajo.
         await safe(() => avisarEntregasManana(env));
+        // Producción sin ClickUp: el recordatorio de lo que vence el próximo día hábil (una vez por día, produccionhub.ts).
+        await safe(() => recordatoriosProduccion(env));
         await safe(() => correrAvisos(env, b));
         await safe(() => procesarSalidaClickup(env, b));   // lo que quedó pendiente para ClickUp (pedidos a «pdv»)
         await safe(() => actualizarFotos(env, b));          // fotos de Google de los usuarios: unas pocas, una vez por semana

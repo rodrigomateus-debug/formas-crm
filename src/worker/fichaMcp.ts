@@ -90,6 +90,24 @@ export const FICHA_TOOLS: Tool[] = [
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/records/${tipoDe(a.type)}/${Number(a.id)}/logos`),
   },
   {
+    name: 'productos_logo_boceto',
+    description: 'Cada producto de un pedido (sin los servicios; una prenda con talles es un producto) con su foto y si ya tiene logo y boceto, '
+      + 'como la lista de «Cargar en un producto» de la conversación: logo elegido, principal (no se eligió y va el de la empresa) o falta; '
+      + 'boceto aprobado, para_aprobar o falta. `producto` es la clave para logo_cambiar y boceto_cambiar.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { id: { type: 'number', description: 'Id del pedido' } }, required: ['id'] },
+    run: async (a, ctx, env, _b, exec) => {
+      const id = Number(a.id);
+      // Primero los bocetos: si el pedido no se ve, el mismo «no» que en la pantalla, antes de leer los productos.
+      const bocetos = await llamarApi(env, ctx, exec, 'GET', `/records/order/${id}/bocetos`);
+      const [prods, logos] = await Promise.all([
+        llamarApi(env, ctx, exec, 'GET', `/records/order/${id}/products`),
+        llamarApi(env, ctx, exec, 'GET', `/records/order/${id}/logos`),
+      ]);
+      return { productos: logoYBocetoPorProducto(prods, bocetos, logos) };
+    },
+  },
+  {
     name: 'logo_cambiar',
     description: 'Elegir el logo de un producto de un negocio o pedido (type, id, producto, logo_id; null = el principal; en un pedido sale a '
       + 'ClickUp), o cambiar un logo de la empresa (logo_id con etiqueta o principal: true).',
@@ -159,3 +177,39 @@ export const FICHA_TOOLS: Tool[] = [
       : llamarApi(env, ctx, exec, 'DELETE', `/records/${tipoDe(a.type)}/${Number(a.id)}`),
   },
 ];
+
+// Lo de la herramienta productos_logo_boceto, igual que la lista de CargarAdjunto.tsx (productosParaElegir de web/src/talles.ts
+// y estadoArchivos): un producto por grupo de talles, sin servicios; el boceto o logo guardado en cualquiera de sus talles
+// es del producto.
+type Renglon = { code: string | null; name: string; tipo?: string | null; grupo?: string | null; image_url?: string | null };
+type LogoRes = { logos: Array<{ id: number; etiqueta: string | null; nombre: string; principal: number; curvas: string }>; elegidos: Array<{ producto: string; logo_id: number }> };
+type BocetoRes = { bocetos: Array<{ id: number; producto: string | null; estado: string; tipo: string; version: number }> };
+export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Record<string, { nombre: string }> | null }, bocetos: BocetoRes, logos: LogoRes) {
+  const lista: Array<{ producto: string; nombre: string; foto: string | null; claves: string[] }> = [];
+  const deGrupo = new Map<string, (typeof lista)[number]>();
+  for (const it of prods.items ?? []) {
+    const g = it.grupo ? prods.grupos?.[it.grupo] : undefined;
+    const clave = it.code || it.name;
+    const ya = g ? deGrupo.get(it.grupo!) : undefined;
+    if (ya) { ya.claves.push(clave); ya.foto ??= it.image_url ?? null; continue; }
+    if (!g && it.tipo === 'servicio') continue;
+    const p = { producto: clave, nombre: g?.nombre ?? it.name, foto: it.image_url ?? null, claves: [clave] };
+    if (g) deGrupo.set(it.grupo!, p);
+    lista.push(p);
+  }
+  const nombre = (l: LogoRes['logos'][number]) => l.etiqueta || l.nombre.replace(/\.[a-z0-9]+$/i, '');
+  const principal = logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null;
+  return lista.map(({ claves, ...p }) => {
+    const bs = bocetos.bocetos.filter((b) => b.producto != null && claves.includes(b.producto));
+    const idElegido = logos.elegidos.find((e) => claves.includes(e.producto))?.logo_id;
+    const elegido = idElegido ? logos.logos.find((l) => l.id === idElegido) ?? null : null;
+    const logo = elegido ?? principal;
+    return {
+      ...p,
+      logo: elegido ? 'elegido' : logo ? 'principal' : 'falta',
+      logo_id: logo?.id ?? null, logo_nombre: logo ? nombre(logo) : null, logo_curvas: logo?.curvas ?? null,
+      boceto: bs.some((b) => b.estado === 'aprobado') ? 'aprobado' : bs.length ? 'para_aprobar' : 'falta',
+      bocetos: bs.map((b) => ({ id: b.id, estado: b.estado, tipo: b.tipo, version: b.version })),
+    };
+  });
+}

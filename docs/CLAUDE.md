@@ -41,7 +41,7 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   no «Solo mira»), `darwin_estado` y `darwin_resumir` (administradores). Conectar Darwin y configurar el calendario
   quedan en Configuración.
 - **Ficha extendida** (`fichaMcp.ts`): `referidos`, `cargar_referido`, `grupo_empresas`, `grupo_empresas_cambiar`,
-  `bocetos`, `boceto_cambiar`, `logos`, `logo_cambiar`, `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
+  `bocetos`, `boceto_cambiar`, `logos`, `logo_cambiar`, `productos_logo_boceto`, `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
   `editar_en_lote` y `archivar_registro` (administradores y managers). Subir archivos (bocetos, logos, fotos), quitar
   bocetos y logos y borrar notas quedan en pantalla.
 - **Documentos completo** (`documentosMcp.ts`): además de la biblioteca, enlaces y visitas, `documento_visitantes`,

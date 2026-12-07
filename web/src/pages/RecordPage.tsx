@@ -59,6 +59,10 @@ export default function RecordPage() {
         <section className="center">
           {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. <RestoreButton type={type} id={record.id} onDone={refresh} /></div>}
           {type === 'deal' && <StageBar record={record} onChange={refresh} />}
+          {/* En pantallas angostas (menos de 1200 px) la columna derecha baja al final de la página, debajo de toda la
+              historia, y el recuadro de Facturación no se veía (07/12/2026: a una admin con notebook no le aparecía
+              «Facturar»). Ahí va arriba del centro; en pantallas anchas sigue en la columna derecha. */}
+          {type === 'order' && <div className="solo-angosto" style={{ marginBottom: 16 }}><FacturacionCard record={record} /></div>}
           {type === 'order' || type === 'deal'
             ? <CentroConConversacion type={type} record={record}>
               <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />
@@ -67,7 +71,7 @@ export default function RecordPage() {
         </section>
         <aside className="right">
           {/* Facturación va primero hasta que el pedido tenga la factura adjunta; después, en su lugar de siempre. */}
-          {type === 'order' && facturaPendiente && <FacturacionCard record={record} />}
+          {type === 'order' && facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
           {type === 'company' && <ComprasCard record={record} grupo={grupoRes.data?.grupo ?? null} />}
           {(type === 'contact' || type === 'company') && <ConsultasCard type={type} id={record.id} />}
           {/* Email marketing (marketing.ts): si puede recibir, con qué permiso, o si se dio de baja. No en Producción ni Logística. */}
@@ -78,7 +82,7 @@ export default function RecordPage() {
           {type === 'deal' && <BocetosNegocioCard dealId={record.id} empresas={claveEmpresas(associations)} />}
           {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
           {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
-          {type === 'order' && !facturaPendiente && <FacturacionCard record={record} />}
+          {type === 'order' && !facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
           {type === 'order' && <RemitosCard record={record} onChange={refresh} />}
           {type === 'order' && <FilesCard recordId={record.id} />}
           {RELATED[type].map((t) => (type === 'company' && t === 'company'
@@ -1352,7 +1356,7 @@ function FilesCard({ recordId }: { recordId: number }) {
             : <span className="small muted" title="Se baja sola de Finnegans en la próxima hora">PDF en camino</span>}
         </div>
       ))}
-      {!list.length && <div className="panel-body muted small">{files.loading ? <Cargando chico /> : 'Cuando Finnegans tenga la factura con CAE, aparece acá sola.'}</div>}
+      {!list.length && <div className="panel-body muted small">{files.loading ? <Cargando chico /> : 'Cuando Finnegans tenga la factura con CAE, aparece acá sola. Para pedirla, el botón «Facturar» está arriba, en el recuadro Facturación.'}</div>}
     </div>
   );
 }

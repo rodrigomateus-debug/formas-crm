@@ -172,9 +172,11 @@ test('conector: detalle del pedido, pedir factura y direcciones, como en la pant
     assert.deepEqual(det.structuredContent.facturacion, pantalla);
     assert.equal(pantalla.puede_pedir, true);
 
-    // La vendedora no pide facturas (como en la pantalla); el back office sí.
-    const noMili = await deMili('facturar_pedido', { accion: 'pedir', pedido: pedido.id });
-    const noMiliPantalla = await call('POST', `/records/order/${pedido.id}/facturacion`, {}, { 'x-dev-user': mili.email });
+    // Otra vendedora no pide la factura de un pedido que no es suyo (como en la pantalla); el back office sí. La dueña
+    // también podría (07/12/2026), pero acá la pide el back office.
+    const otra = await usuario('otra-con', { profile: 'comercial' });
+    const noMili = await herramienta(mcpDe(await tokenDe(otra)))('facturar_pedido', { accion: 'pedir', pedido: pedido.id });
+    const noMiliPantalla = await call('POST', `/records/order/${pedido.id}/facturacion`, {}, { 'x-dev-user': otra.email });
     assert.equal(noMili.isError, true);
     assert.equal(noMili.content[0].text, `Error: ${noMiliPantalla.data.error}`);
     const pide = await deBo('facturar_pedido', { accion: 'pedir', pedido: pedido.id, nota: 'Facturar con la OC del cliente' });

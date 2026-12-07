@@ -729,7 +729,10 @@ table.grid tr:hover td.name .peek, table.grid td.name .peek:focus-visible { disp
 .colpick { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 16px; }
 .colpick label { display: flex; gap: 8px; align-items: center; font-size: 13px; padding: 3px 0; }
 
+.solo-angosto { display: none; }
 @media (max-width: 1200px) {
+  .solo-angosto { display: block; }
+  .solo-ancho { display: none; }
   .record { grid-template-columns: 300px minmax(0, 1fr); }
   .record .right { grid-column: 1 / -1; border-left: 0; border-top: 1px solid var(--ui-line); }
   .record { height: auto; }

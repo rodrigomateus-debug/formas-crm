@@ -350,8 +350,11 @@ const TOOLS: Tool[] = [
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env) => {
-      const { results } = await env.DB.prepare('SELECT u.id, u.name, u.email, u.role, u.profile, u.perfiles AS lista, u.active, t.name AS team FROM users u LEFT JOIN teams t ON t.id = u.team_id WHERE u.deleted_at IS NULL ORDER BY u.active DESC, u.name').all<Record<string, unknown>>();
-      const users = results.map(({ lista, ...u }) => ({ ...u, perfiles: perfilesDe({ profile: u.profile as Profile, perfiles: lista == null ? null : String(lista) }) }));
+      const { results } = await env.DB.prepare('SELECT u.id, u.name, u.email, u.role, u.profile, u.perfiles AS lista, u.active, u.aprueba_facturas, u.agente_facturacion, t.name AS team FROM users u LEFT JOIN teams t ON t.id = u.team_id WHERE u.deleted_at IS NULL ORDER BY u.active DESC, u.name').all<Record<string, unknown>>();
+      // Las marcas de facturación (Configuración → Facturación), para poder ver desde Claude por qué alguien no pide o no
+      // aprueba facturas (07/12/2026: una admin marcada como agente no veía «Facturar»).
+      const users = results.map(({ lista, aprueba_facturas, agente_facturacion, ...u }) => ({ ...u, perfiles: perfilesDe({ profile: u.profile as Profile, perfiles: lista == null ? null : String(lista) }),
+        ...(aprueba_facturas ? { aprueba_facturas: true } : {}), ...(agente_facturacion ? { agente_facturacion: true } : {}) }));
       return { me: { id: ctx.user.id, name: ctx.user.name, ...(atiende(ctx.user).length ? { atiende: atiende(ctx.user) } : {}) }, users };
     },
   },

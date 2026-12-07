@@ -227,8 +227,8 @@ igual para la pantalla, la API y Claude (que tampoco crea ni cambia negocios o p
 ## Facturar pedidos (pedido de Rodrigo del 02/12/2026)
 
 El botón **Facturar** del pedido deja una solicitud que trabaja un agente; la factura se emite recién cuando alguien con
-**Aprueba facturas** la aprueba ([FACTURACION.md](FACTURACION.md#permisos)). Pedirla: administradores y back office (en
-los pedidos que edita como suyos). Ver el estado: quien ve el pedido (las vendedoras, el de los suyos; Producción,
+**Aprueba facturas** la aprueba ([FACTURACION.md](FACTURACION.md#permisos)). Pedirla: administradores, back office (en
+los pedidos que edita como suyos) y vendedoras (de sus propios pedidos, desde el 07/12/2026). Ver el estado: quien ve el pedido (las vendedoras, el de los suyos; Producción,
 Logística y «Solo mira», solo lectura). Aprobar: solo con la marca «Aprueba facturas» (Configuración → Facturación, la dan
 los superadmins; el administrador principal aprueba siempre), desde la pantalla y nunca con un token o «Ver como».
 Marketing no ve pedidos. Se controla en `src/worker/facturacion.ts`. Prueba: `test/facturacion.test.mjs`.

@@ -20,7 +20,7 @@ interface Solicitud {
   mail?: { enviado: boolean; texto: string | null; at: string } | null;
 }
 interface Vista {
-  activa: boolean; puede_pedir: boolean; puede_aprobar: boolean; puede_responder: boolean; sin_pedido_finnegans: boolean; urgente?: boolean;
+  activa: boolean; puede_pedir: boolean; puede_aprobar: boolean; puede_responder: boolean; sin_pedido_finnegans: boolean; motivo_no_pide?: string | null; urgente?: boolean;
   actual: Solicitud | null; anteriores: Solicitud[];
   agente?: { activa: boolean; proxima: string | null }; aprobadores?: Array<{ id: number; name: string }>; ya_facturado?: boolean;
 }
@@ -233,11 +233,32 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
   const [verTodo, setVerTodo] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const d = v.data;
-  if (!d) return v.loading ? null : null;
+  // Si no se pudo leer, se dice (07/12/2026: a una admin el recuadro le desaparecía sin explicación).
+  if (!d) {
+    if (v.loading || !v.error) return null;
+    return (
+      <div className="panel">
+        <div className="panel-head"><h3>Facturación</h3></div>
+        <div className="panel-body stack small" style={{ gap: 6 }}>
+          <div className="fact-row bad">No se pudo cargar la facturación de este pedido: {String(v.error)}</div>
+          <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={v.reload}><Icon name="refresh" size={14} />Reintentar</button>
+        </div>
+      </div>
+    );
+  }
   const s = d.actual;
   // Sin la facturación prendida y sin nada pedido antes, el recuadro no aparece.
   if (!d.activa && !s) return null;
-  if (!s && !d.puede_pedir) return null;
+  // Sin solicitud y sin poder pedir: si quien mira podría pedirla, se dice por qué no se puede todavía (07/12/2026).
+  if (!s && !d.puede_pedir) {
+    if (!d.motivo_no_pide) return null;
+    return (
+      <div className="panel">
+        <div className="panel-head"><h3>Facturación</h3></div>
+        <div className="panel-body small muted">{d.motivo_no_pide}</div>
+      </div>
+    );
+  }
   const abierta = !!s && ABIERTA.includes(s.estado);
   const hacer = async (fn: () => Promise<unknown>, ok: string) => {
     setOcupado(true);

@@ -63,7 +63,7 @@ Una sola solicitud abierta por pedido. Se cancela en cualquier estado antes de `
 |---|---|---|---|---|
 | Administradores | Sí | Sí | Sí | Solo con «Aprueba facturas» |
 | Back office | De los pedidos que ve | De los pedidos que edita como suyos | Sí | Solo con «Aprueba facturas» |
-| Comercial | De sus pedidos | No | No | No |
+| Comercial | De sus pedidos | De sus pedidos (o los de su equipo si lo gerencia; no los sin propietario) | De las que puede pedir | No |
 | Producción y Logística | Sí, solo lectura | No | No | No |
 | Marketing | No (no ve pedidos) | No | No | No |
 | Solo mira | Sí, solo lectura | No | No | No |
@@ -171,3 +171,9 @@ Para lo urgente:
 
 Ojo: Finnegans graba como el usuario dueño del client id (hoy, Rodrigo, que está en «FP ADM Solicitantes») y el mail sale
 del usuario de Finnegans GO.
+
+## Por qué no aparece «Facturar» (07/12/2026)
+
+Si quien mira podría pedir la factura pero el pedido todavía no la deja pedir, el recuadro lo dice en vez de desaparecer
+(`motivo_no_pide`): sin pedido de Finnegans (PEDVTA…), anulado, ya facturado o mirando el Hub «como» otra persona. Con
+una solicitud abierta se ve la solicitud.

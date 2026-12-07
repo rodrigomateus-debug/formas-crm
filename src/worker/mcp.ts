@@ -1,3 +1,4 @@
+import { facturacionPedido } from './facturado';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, OBJECT_TYPES } from './env';
 import { Meta } from './meta';
@@ -62,7 +63,9 @@ const link = (base: string, type: string, id: number) => `${base}/${type === 'co
 
 function slim(base: string, r: ReturnType<typeof rowToRecord>, props?: string[]) {
   const p = props?.length ? Object.fromEntries(props.map((k) => [k, r.props[k] ?? null])) : Object.fromEntries(Object.entries(r.props).filter(([, v]) => v != null && v !== ''));
-  return { id: r.id, type: r.type, name: r.name, url: link(base, r.type, r.id), properties: p };
+  // Pedidos: si está sin facturar o facturado en parte según Finnegans (facturado.ts), lo mismo que el tag de la pantalla.
+  return { id: r.id, type: r.type, name: r.name, url: link(base, r.type, r.id), properties: p,
+    ...(r.type === 'order' ? { facturacion: facturacionPedido(r.props) } : {}) };
 }
 
 const TOOLS: Tool[] = [
@@ -70,7 +73,9 @@ const TOOLS: Tool[] = [
     name: 'search_records',
     description: 'Busca contactos, empresas, negocios o pedidos. Texto libre (nombre, mail, dominio, teléfono, id) y/o filtros por propiedad. Devuelve total y registros con link al CRM. Para ver qué propiedades existen usá list_properties. '
       + 'Contactos y empresas tienen tipo_de_relacion: cliente (o vacío), proveedor, equipo (gente de Formas) u otro. Para clientes y prospectos (prospectar, '
-      + 'seguimientos, listados comerciales) filtrá con { prop: "__relacion", op: "in", values: ["cliente"] }: los proveedores y el equipo no son clientes.',
+      + 'seguimientos, listados comerciales) filtrá con { prop: "__relacion", op: "in", values: ["cliente"] }: los proveedores y el equipo no son clientes. '
+      + 'Cada pedido trae `facturacion`: "sin_facturar" (Finnegans dice que falta facturarlo entero), "en_parte" (tiene factura y queda algo por facturar) o null '
+      + '(facturado, anulado o sin dato de Finnegans). Para listar los que tienen algo sin facturar: { prop: "importe_por_facturar", op: "gt", value: 0 }.',
     readOnly: true,
     inputSchema: {
       type: 'object',
@@ -453,7 +458,7 @@ const TOOLS: Tool[] = [
         negocios_ganados: deals.filter((d) => d.ganado).slice(0, 5),
         pedidos: assoc.order.slice(0, 10).map((o) => ({ id: o.id, name: o.name, estado: orderStage.get(String(o.props.hs_pipeline_stage)) ?? o.props.hs_pipeline_stage ?? null,
           entrega_prometida: o.props.fecha_de_entrega ?? null, entregado_el: o.props.entregado_el ?? null, detalle_produccion: o.props.detalle_produccion ?? null,
-          evento: o.props.tipo_de_pedido === 'EVENTO', factura: o.props.factura_numero ?? null, url: link(base, 'order', o.id) })),
+          evento: o.props.tipo_de_pedido === 'EVENTO', factura: o.props.factura_numero ?? null, facturacion: facturacionPedido(o.props), url: link(base, 'order', o.id) })),
         tareas_abiertas: tl.activities.filter((x) => x.type === 'task' && x.status !== 'COMPLETED').map((x) => ({ id: x.id, subject: x.subject, vence: x.due_at, owner_id: x.owner_id })),
         actividad_reciente: tl.activities.filter((x) => x.type !== 'task').map((x) => ({ id: x.id, type: x.type, when: x.occurred_at, direction: x.direction, subject: x.subject, body: x.body.slice(0, 700) })),
         hoy: new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10),

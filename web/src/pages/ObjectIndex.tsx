@@ -7,7 +7,7 @@ import {
 } from '../lib';
 import { Avatar, CreateRecord, Drawer, FilterRow, Modal, PropertyInput, StageSelect, describeFilter, filterableProps, opsFor } from '../components';
 import Board from './Board';
-import { Adjuntos, Saldo } from './PropBoard';
+import { Adjuntos, Saldo, SinFacturar } from './PropBoard';
 import PropBoard, { urlTableroProp } from './PropBoard';
 import ImportModal from './Import';
 import { RecordPreview } from './RecordPage';
@@ -505,12 +505,22 @@ function IndexFor({ type }: { type: ObjectType }) {
     const f: Filter = { prop: 'estado_entrega', op: 'in', values: FALTAN };
     return { ...c, groups: c.groups.length ? c.groups.map((g) => [...g, f]) : [[f]] };
   });
+  // Sin facturar: lo que Finnegans dice que falta facturar (importe_por_facturar > 0; anulados y sin dato no entran).
+  const esSinFacturar = (f: Filter) => f.prop === 'importe_por_facturar' && f.op === 'gt';
+  const sinFacturar = type === 'order' && cfg.groups.some((g) => g.some(esSinFacturar));
+  const toggleSinFacturar = () => setCfg((c) => {
+    if (sinFacturar) return { ...c, groups: c.groups.map((g) => g.filter((f) => !esSinFacturar(f))).filter((g) => g.length) };
+    const f: Filter = { prop: 'importe_por_facturar', op: 'gt', value: 0 };
+    return { ...c, groups: c.groups.length ? c.groups.map((g) => [...g, f]) : [[f]] };
+  });
   // Los filtros propios de los pedidos van después de la unidad y el propietario (QuickFilterBar, `propios`).
   const propios = type === 'order' && (
     <>
       <div className="qf"><button className={`btn qf-btn${sinNegocio ? ' on' : ''}`} aria-pressed={sinNegocio} onClick={toggleSinNegocio}
         title="Pedidos que no están en ningún negocio (para control)">Sin negocio</button></div>
       <CobroFilter value={cobroDe(cfg.groups)} onChange={(v) => setCfg((c) => ({ ...c, groups: conCobro(c.groups, v) }))} />
+      <div className="qf"><button className={`btn qf-btn${sinFacturar ? ' on' : ''}`} aria-pressed={sinFacturar} onClick={toggleSinFacturar}
+        title="Pedidos que en Finnegans tienen algo por facturar: sin factura o facturados en parte (los anulados y los que no tienen dato de Finnegans no entran)">Sin facturar</button></div>
       <div className="qf"><button className={`btn qf-btn${faltanEntregas ? ' on' : ''}`} aria-pressed={faltanEntregas} onClick={toggleFaltan}
         title="Pedidos a los que les falta entregar algo según sus remitos, con diferencias, o entregados sin remito">Faltan entregas</button></div>
     </>
@@ -669,7 +679,7 @@ function IndexFor({ type }: { type: ObjectType }) {
                   <td className="check"><input type="checkbox" aria-label={`Seleccionar ${r.name}`} checked={selected.has(r.id)} onChange={() => toggleSel(r.id)} /></td>
                   <td className="name">{type === 'company' || type === 'contact'
                     ? <Link to={recordUrl(type, r.id)} className="with-logo" title={r.name}><Avatar name={r.name} type={type} domain={r.props.domain} email={r.props.email} /><span className="ellipsis">{r.name}</span></Link>
-                    : esPedidos ? <span className="ped-nombre"><FlechaPedido p={p} abierto={abierto} onToggle={() => productos.alternar(r.id)} nombre={r.name} /><Link to={recordUrl(type, r.id)} title={r.name} className="ellipsis">{r.name}</Link></span>
+                    : esPedidos ? <span className="ped-nombre"><FlechaPedido p={p} abierto={abierto} onToggle={() => productos.alternar(r.id)} nombre={r.name} /><Link to={recordUrl(type, r.id)} title={r.name} className="ellipsis">{r.name}</Link><SinFacturar r={r} /></span>
                     : <Link to={recordUrl(type, r.id)} title={r.name}>{r.name}</Link>}
                     <button className="btn sm peek" onClick={() => setPreview(r.id)}>Vista previa</button></td>
                   {columns.map((col) => (col === '__company'

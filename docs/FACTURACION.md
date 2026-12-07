@@ -111,6 +111,12 @@ Aprobar deja la solicitud «sin tomar» (`tomada_at` en blanco) para que se desp
 un rato. La emisión sigue igual: el agente rearma el body y lo graba solo si la huella coincide con la aprobada. La tarea de
 cada hora queda de respaldo. Tarda lo que tarda el workflow en arrancar e instalar (unos minutos).
 
+**El mail y las repetidas (07/12/2026).** Después de emitir, el agente informa con `facturacion_mail` si salió el mail
+de la factura y a quién (o por qué no): el recuadro dice «Mail enviado: …», queda una nota en el pedido y, si no salió, avisa
+a quien la pidió y a quien aprueba. Y mientras el «por facturar» de Finnegans no se actualiza, un pedido cuyo neto ya está
+cubierto por facturas emitidas desde el Hub cuenta como facturado (no deja pedir otra; `netoFacturadoHub`). Con el pedido
+facturado, el recuadro muestra la factura emitida aunque después haya quedado una solicitud cancelada o con error.
+
 **Para lo urgente: «Urgente: revisarla ya»** en el recuadro del pedido (`src/worker/facturacionDisparo.ts`, `pedirUrgente`).
 Dispara el workflow `agente.yml` del repo **privado** `formas-facturacion-agente` (privado porque sus registros muestran
 clientes e importes), que corre Claude Code con el mismo skill y el mismo usuario del Hub, y trabaja toda la cola. Lo pueden

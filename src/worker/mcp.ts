@@ -25,7 +25,7 @@ import { ANALITICAS_TOOLS } from './analiticasMcp';
 import { llamarApi, type Exec } from './mcpPuente';
 import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
-import { emitiendo, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
+import { emitiendo, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, visibleSql } from './alcance';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
@@ -610,6 +610,14 @@ const TOOLS: Tool[] = [
       required: ['id', 'estado'],
     },
     run: async (a, ctx, env) => resultado(env, ctx, Number(a.id), a),
+  },
+  {
+    name: 'facturacion_mail',
+    description: 'Agente de facturación: después de facturacion_resultado (emitida), informá si salió el mail de la factura. enviado true con `texto` '
+      + '«a Jorgelina Carrasco y Lara Orcellet, con el PDF y el texto para el cliente»; o enviado false con el motivo (no hubo tilde de mail, falló Finnegans…). '
+      + 'Queda en el pedido y, si no salió, avisa a quien la pidió y a quien aprueba.',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, enviado: { type: 'boolean' }, texto: { type: 'string' } }, required: ['id', 'enviado', 'texto'] },
+    run: async (a, ctx, env) => mailAgente(env, ctx, Number(a.id), a),
   },
 ];
 

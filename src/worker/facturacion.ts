@@ -134,16 +134,37 @@ async function vista(db: D1Database, f: FacturacionRow, conEventos = true) {
     aprobada: f.aprobada_por ? { por: nombre(f.aprobada_por), at: f.aprobada_at, enviar_mail: !!f.enviar_mail } : null,
     factura: f.factura_numero || f.factura_ie ? { ie: f.factura_ie, numero: f.factura_numero, cae: f.cae, cae_vto: f.cae_vto, total: f.total } : null,
     error: f.error, agente_sesion: f.agente_sesion, cerrada_at: f.cerrada_at,
+    // Si salió el mail de la factura y a quién (lo deja el agente con facturacion_mail; pedido de Rodrigo del 07/12/2026).
+    mail: f.estado === 'emitida' ? await mailDe(db, f.id) : null,
     ...(conEventos ? { eventos: await eventos(db, f.id) } : {}),
   };
+}
+
+async function mailDe(db: D1Database, id: number) {
+  const r = await db.prepare("SELECT tipo, texto, created_at FROM facturacion_eventos WHERE facturacion_id = ? AND tipo IN ('mail', 'mail_error') ORDER BY id DESC LIMIT 1")
+    .bind(id).first<{ tipo: string; texto: string | null; created_at: string }>();
+  return r ? { enviado: r.tipo === 'mail', texto: r.texto, at: r.created_at } : null;
+}
+
+// Neto ya facturado desde el Hub para el pedido (la suma del neto de las propuestas emitidas). Sirve mientras el
+// «por facturar» de Finnegans no se actualiza (pedidos-totales corre cada hora): el 07/12/2026 el Hub dejó pedir de nuevo
+// el 31983 un rato después de emitir su factura, porque todavía decía que faltaba todo.
+async function netoFacturadoHub(db: D1Database, recordId: number) {
+  const { results } = await db.prepare("SELECT propuesta FROM facturaciones WHERE record_id = ? AND estado = 'emitida'").bind(recordId).all<{ propuesta: string | null }>();
+  return results.reduce((t, r) => t + (Number(json<{ tabla?: { neto?: unknown } }>(r.propuesta)?.tabla?.neto) || 0), 0);
 }
 
 // Ya facturado: tiene la factura adjunta (el PDF de Finnegans) y no queda nada por facturar. Entonces el botón «Facturar» no
 // aparece y no se puede pedir otra (pedido de Rodrigo del 07/12/2026). Si Finnegans dice que falta facturar una parte
 // (`importe_por_facturar`), una factura parcial, se puede pedir la siguiente.
 async function yaFacturado(db: D1Database, row: { id: number; props: string }) {
-  const porFacturar = Number(propsDe(row).importe_por_facturar ?? 0);
-  if (Number.isFinite(porFacturar) && porFacturar > 0) return false;
+  const p = propsDe(row);
+  const porFacturar = Number(p.importe_por_facturar ?? 0);
+  if (Number.isFinite(porFacturar) && porFacturar > 0) {
+    // Finnegans todavía dice que falta, pero lo emitido desde el Hub ya cubre el total del pedido: está facturado.
+    const total = Number(p.hs_total_price ?? 0);
+    return total > 0 && (await netoFacturadoHub(db, row.id)) >= total - 1;
+  }
   return !!(await db.prepare("SELECT 1 FROM files WHERE record_id = ? AND kind = 'factura' LIMIT 1").bind(row.id).first());
 }
 
@@ -158,6 +179,8 @@ export async function facturacionDelPedido(env: Env, ctx: Ctx, recordId: number)
   const p = propsDe(row);
   const conPedido = /PEDVTA/i.test(String(p.pedido_finnegans ?? '')) && p.hs_pipeline_stage !== ANULADO;
   const facturado = !abierta && (await yaFacturado(env.DB, row));
+  // Ya facturado: arriba va la factura emitida, aunque después haya quedado una solicitud cancelada o con error.
+  const actual = abierta ?? (facturado ? results.find((f) => f.estado === 'emitida') : undefined) ?? results[0] ?? null;
   return {
     activa: cfg.activa,
     puede_pedir: cfg.activa && pide && !abierta && conPedido && !facturado && !ctx.realUser,
@@ -170,8 +193,8 @@ export async function facturacionDelPedido(env: Env, ctx: Ctx, recordId: number)
     // Cuándo corre el agente y quién aprueba, para que el pedido diga en qué está y a quién pedirle que apure (07/12/2026).
     agente: { activa: cfg.activa, proxima: cfg.activa ? proximaTanda(cfg.horario) : null, horario: cfg.horario },
     aprobadores: await quienesAprueban(env),
-    actual: abierta ? await vista(env.DB, abierta) : results[0] ? await vista(env.DB, results[0]) : null,
-    anteriores: await Promise.all(results.filter((f) => f !== (abierta ?? results[0])).map((f) => vista(env.DB, f, false))),
+    actual: actual ? await vista(env.DB, actual) : null,
+    anteriores: await Promise.all(results.filter((f) => f !== actual).map((f) => vista(env.DB, f, false))),
   };
 }
 
@@ -390,6 +413,19 @@ export async function mensajeAgente(env: Env, ctx: Ctx, id: number, a: { texto?:
   const f = await fila(env.DB, id);
   abiertaAgente(f, ['en_revision', 'aprobada', 'emitiendo']);
   await evento(env.DB, ctx, f.id, 'mensaje', texto(a.texto, 'el mensaje'));
+  return { ok: true };
+}
+
+// Después de emitir: si salió el mail de la factura (desde Finnegans, «Enviar por Mail») y a quién, o por qué no.
+export async function mailAgente(env: Env, ctx: Ctx, id: number, a: { enviado?: unknown; texto?: unknown }) {
+  soloAgente(ctx);
+  const f = await fila(env.DB, id);
+  if (f.estado !== 'emitida') throw new HttpError(409, 'El mail se informa después de facturacion_resultado con estado emitida.');
+  const t = texto(a.texto, 'a quién salió (o por qué no)')!;
+  const ok = a.enviado !== false;
+  await evento(env.DB, ctx, f.id, ok ? 'mail' : 'mail_error', t);
+  await nota(env, ctx, f.record_id, ok ? `Mail de la factura ${f.factura_numero ?? ''} enviado: ${t}`.replace('  ', ' ') : `El mail de la factura ${f.factura_numero ?? ''} no salió: ${t}`.replace('  ', ' '));
+  if (!ok) await avisar(env, ctx, f, { solicitante: true, aprobadores: true }, `el mail de la factura ${f.factura_numero ?? ''} no salió: ${t}`);
   return { ok: true };
 }
 

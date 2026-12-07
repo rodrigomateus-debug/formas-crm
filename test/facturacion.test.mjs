@@ -160,6 +160,9 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
     cae_vto: '2026-12-13', total: 24200, razon_social: 'LABORATORIO CETUS SRL' })).structuredContent;
   assert.equal(fin.estado, 'emitida');
   assert.equal(fin.factura.numero, 'A-00006-00010999');
+  // El agente informa el mail (antes de eso, el recuadro dice que todavía no lo informó).
+  assert.equal(fin.mail, null);
+  assert.equal((await mcp('facturacion_mail', { id, enviado: true, texto: 'a la vendedora y a cobranzas, con el PDF' })).isError, undefined);
   // La factura queda en el pedido.
   como(null);
   const files = (await api('GET', `/records/order/${pedido.id}/files`)).data;
@@ -173,6 +176,14 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && /emitida/.test(n.texto)));
   sql(`UPDATE records SET props = json_set(props, '$.importe_por_facturar', 5000) WHERE id = ${Number(pedido.id)}`);
   assert.equal((await api('GET', `/records/order/${pedido.id}/facturacion`)).data.puede_pedir, true, 'se puede pedir otra (por ejemplo, una parcial más)');
+  assert.deepEqual((({ enviado, texto }) => ({ enviado, texto }))((await api('GET', `/records/order/${pedido.id}/facturacion`)).data.actual.mail),
+    { enviado: true, texto: 'a la vendedora y a cobranzas, con el PDF' });
+  // Finnegans todavía no se enteró (dice que falta todo), pero lo emitido desde el Hub cubre el total: no deja pedir otra
+  // (07/12/2026: pasó con un pedido real un rato después de emitir). Si el pedido es más grande que lo emitido, sí.
+  sql(`UPDATE records SET props = json_set(props, '$.importe_por_facturar', 20000, '$.hs_total_price', 20000) WHERE id = ${Number(pedido.id)}`);
+  assert.equal((await api('GET', `/records/order/${pedido.id}/facturacion`)).data.puede_pedir, false, 'lo emitido desde el Hub cubre el total');
+  sql(`UPDATE records SET props = json_set(props, '$.importe_por_facturar', 5000, '$.hs_total_price', 25000) WHERE id = ${Number(pedido.id)}`);
+  assert.equal((await api('GET', `/records/order/${pedido.id}/facturacion`)).data.puede_pedir, true, 'falta una parte');
 
   // Otra: se cancela antes de emitir.
   const otra = (await api('POST', `/records/order/${pedido.id}/facturacion`, {})).data;

@@ -349,7 +349,7 @@ test('producción: editar desde el CRM escribe en ClickUp y cambia el pedido', a
   assert.match(r.data.error, /ClickUp/);
   assert.equal((await api('PUT', '/produccion/config', { unidades: ['FORMAS SHOP', 'CORPORATE'] })).status, 403, 'la configuración es del administrador');
   asUser = null;
-  assert.deepEqual((await api('PUT', '/produccion/config', { unidades: ['FORMAS SHOP', 'CORPORATE', 'inventada'] })).data, { unidades: ['FORMAS SHOP', 'CORPORATE'] });
+  assert.deepEqual((await api('PUT', '/produccion/config', { unidades: ['FORMAS SHOP', 'CORPORATE', 'inventada'] })).data, { unidades: ['FORMAS SHOP', 'CORPORATE'], replica_clickup: true, hub_desde: null });
   asUser = CECI.email;
   assert.equal((await api('PATCH', `/produccion/${corp.articulos[0].task_id}`, { campo: 'estado', valor: 'en el impresor' })).status, 200);
   asUser = null;

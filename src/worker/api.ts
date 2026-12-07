@@ -27,7 +27,7 @@ import { textoPactada, type ModoHora } from '../../web/src/ruta';
 import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo, vehiculos } from './vehiculos';
 import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
-import { agregarPieza, editarProduccion, editarProduccionGrupo, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, vistaProduccion } from './produccion';
+import { agregarPieza, editarProduccion, editarProduccionGrupo, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, replicaClickup, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
@@ -367,7 +367,9 @@ async function confirmarAnulacion(c: { env: Env; req: { header: (k: string) => s
   const uno = pedidos.length === 1;
   const partes = [
     uno ? `¿Anular el pedido «${pedidos[0].name}»?` : `¿Anular ${pedidos.length} pedidos?`,
-    pedidos.some((p) => p.cu) ? `En ClickUp también se ${uno ? 'anula el PDV' : 'anulan sus PDV'}${anula ? ` y ${anula === 1 ? 'su artículo' : `${anula} artículos`}` : ''}.` : '',
+    // Sin réplica a ClickUp, lo anula el Hub en Producción (produccionhub.ts).
+    (await replicaClickup(db) ? pedidos.some((p) => p.cu) : arts.length > 0)
+      ? `En ${await replicaClickup(db) ? 'ClickUp' : 'Producción'} también se ${uno ? 'anula el PDV' : 'anulan sus PDV'}${anula ? ` y ${anula === 1 ? 'su artículo' : `${anula} artículos`}` : ''}.` : '',
     entregados === 1 ? 'El artículo ya entregado queda como está.' : entregados > 1 ? `Los ${entregados} artículos ya entregados quedan como están.` : '',
     pedidos.some((p) => p.fin) ? 'En Finnegans hay que anularlo a mano.' : '',
     pedidos.some((p) => p.cu) ? 'Si te equivocás, volverlo a otra etapa deja ClickUp como estaba.' : '',

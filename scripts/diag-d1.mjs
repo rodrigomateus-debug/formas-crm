@@ -10,6 +10,7 @@ const gql = async (query, variables) => {
   return r.data?.viewer?.accounts?.[0];
 };
 const desde = process.env.DESDE, hasta = process.env.HASTA, vdesde = process.env.VDESDE, vhasta = process.env.VHASTA;
+process.exit(0);
 const porMin = await gql(`query($a:String!,$d:String!,$g:Time!,$l:Time!){viewer{accounts(filter:{accountTag:$a}){d1AnalyticsAdaptiveGroups(limit:10000,filter:{databaseId:$d,datetimeMinute_geq:$g,datetimeMinute_leq:$l},orderBy:[datetimeMinute_ASC]){dimensions{datetimeMinute} sum{readQueries writeQueries rowsRead rowsWritten queryBatchResponseBytes}}}}}`, { a: acc, d: dbId, g: desde, l: hasta });
 console.log('\n== Por minuto (UTC): lecturas, escrituras, filas leídas, ms de base ==');
 const rows = porMin?.d1AnalyticsAdaptiveGroups ?? []; console.log('minutos', rows.length);

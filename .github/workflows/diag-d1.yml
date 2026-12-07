@@ -19,3 +19,8 @@ jobs:
           HASTA: '2026-12-07T16:30:00Z'
           VDESDE: '2026-12-07T16:19:00Z'
           VHASTA: '2026-12-07T16:30:00Z'
+      - run: npm ci && node scripts/ensure-d1.mjs
+      - name: Plan de la consulta de PDV
+        run: |
+          npx wrangler d1 execute formas-crm --remote --json --command "EXPLAIN QUERY PLAN SELECT id, pipeline_id, json_extract(props, '\$.pdv_finnegans') AS pdv FROM records WHERE object_type = 'deal' AND archived = 0 AND json_extract(props, '\$.pdv_finnegans') IS NOT NULL AND CAST(json_extract(props, '\$.pdv_finnegans') AS TEXT) LIKE '%' || '123'" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const r of JSON.parse(s)[0].results)console.log(r.detail)})'
+          npx wrangler d1 execute formas-crm --remote --json --command "SELECT name FROM sqlite_master WHERE type='index' AND name IN ('records_pdv_finnegans','activities_fechas')" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{console.log(JSON.stringify(JSON.parse(s)[0].results))})'

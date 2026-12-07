@@ -36,8 +36,9 @@ DARWIN_API_URL=http://localhost:8797/darwin
 GIPHY_API_KEY=prueba
 GIPHY_API_URL=http://localhost:8797/giphy
 # Facturación desde el Hub (test/facturacion-disparo.test.mjs): la tarea programada de Claude que hace de agente, simulada.
-FACT_AGENTE_URL=http://localhost:8791/fire
-FACT_AGENTE_TOKEN=prueba
+# Sin estas dos, el agente se despierta por GitHub Actions (como en producción). Para probar la tarea programada, descomentarlas.
+# FACT_AGENTE_URL=http://localhost:8791/fire
+# FACT_AGENTE_TOKEN=prueba
 # Revisión de mails al importar (test/email-marketing.test.mjs): DNS sobre HTTPS simulado en el puerto 8792.
 DNS_API_URL=http://localhost:8792/dns-query
 # Corrida urgente del agente (test/facturacion-disparo.test.mjs): GitHub simulado en el mismo puerto.

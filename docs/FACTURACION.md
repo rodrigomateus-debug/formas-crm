@@ -101,6 +101,16 @@ error. En la línea de tiempo del pedido quedan una nota al pedirla y otra al em
 de 9 a 19**, con la suscripción de esa cuenta. Empieza por `facturacion_pendientes`: si no hay nada, termina enseguida. Así
 una factura pedida tarda hasta una hora en revisarse (y lo mismo después de aprobarla). En claude.ai, «Run now» la corre ya.
 
+**Al instante: «Facturar», contestar, pedir cambios y «Aprobar» despiertan al agente en el momento** (pedido de Rodrigo del
+07/12/2026: que al aprobar se facture enseguida, todo desde el Hub). Sin la tarea con disparador por API (`FACT_AGENTE_URL`,
+que claude.ai no deja crear), el Hub dispara el mismo workflow de GitHub Actions de «Urgente» (abajo) con la cola sin tomar
+(`despertarPorGithub` en `facturacionDisparo.ts`). No espera entre avisos: el workflow corre de a uno y GitHub deja uno solo en
+espera, que repasa la cola entera. Tope: 20 por hora; el cron reintenta cada 30 minutos si quedó algo sin tomar. Cada disparo
+queda en la solicitud («Agente arrancó a trabajarla») y el recuadro dice «El agente ya arrancó: la emite en unos minutos».
+Aprobar deja la solicitud «sin tomar» (`tomada_at` en blanco) para que se despierte aunque el agente la haya revisado hace
+un rato. La emisión sigue igual: el agente rearma el body y lo graba solo si la huella coincide con la aprobada. La tarea de
+cada hora queda de respaldo. Tarda lo que tarda el workflow en arrancar e instalar (unos minutos).
+
 **Para lo urgente: «Urgente: revisarla ya»** en el recuadro del pedido (`src/worker/facturacionDisparo.ts`, `pedirUrgente`).
 Dispara el workflow `agente.yml` del repo **privado** `formas-facturacion-agente` (privado porque sus registros muestran
 clientes e importes), que corre Claude Code con el mismo skill y el mismo usuario del Hub, y trabaja toda la cola. Lo pueden

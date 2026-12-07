@@ -32,8 +32,12 @@ const pdv = (id, estado) => ({
   subtasks: [art(id, estado)],
 });
 // Qué hay en ClickUp: al principio solo el viejo.
-const cu = { viejo: true, nuevo: false };
-const tareas = () => [...(cu.viejo ? [pdv(VIEJO, 'en el impresor')] : []), ...(cu.nuevo ? [pdv(NUEVO, 'ingreso de pedido')] : [])];
+const cu = { viejo: true, nuevo: false, solo: false };
+// Un PDV que se borra en ClickUp sin que se cargue otro (auditoría del 07/12/2026: 2441, 31675).
+const SOLO = `rs${RUN}`;
+const tareas = () => [...(cu.viejo ? [pdv(VIEJO, 'en el impresor')] : []), ...(cu.nuevo ? [pdv(NUEVO, 'ingreso de pedido')] : []),
+  ...(cu.solo ? [{ ...pdv(SOLO, 'pedido al proveedor'), name: `PDV - ${Number(NPDV) + 1}`, custom_fields: [{ id: F.npdv, name: 'N° PDV', type: 'short_text', value: `PDV - ${Number(NPDV) + 1}` }, unidad],
+    text_content: `Pedido: PEDVTASTP - ${Number(NPDV) + 1}\nCliente: Borrado ${RUN} S.A.\nVendedor: Rodrigo Mateus` }] : [])];
 
 let server;
 before(async () => {
@@ -86,4 +90,16 @@ test('PDV repetido: si se borró el PDV en ClickUp y se cargó otro con el mismo
   assert.equal(ps[0].articulos[0].estado, 'ingreso de pedido');
   const pedido = (await api('GET', `/records/order/${ps[0].record_id}`)).data.record;
   assert.equal(pedido.props.url_clickup, `https://app.clickup.com/t/${NUEVO}`);
+});
+
+test('PDV borrado en ClickUp sin otro que lo reemplace: sale de Producción con sus artículos en la próxima lectura completa', async () => {
+  cu.solo = true;
+  await sync();
+  const esta = async () => (await api('GET', '/produccion')).data.pdvs.filter((x) => x.task_id === SOLO);
+  assert.equal((await esta()).length, 1, 'el PDV está en Producción');
+  cu.solo = false;
+  await sync();
+  assert.equal((await esta()).length, 0, 'ya no está');
+  const sueltos = (await api('GET', '/produccion')).data.pdvs.flatMap((x) => x.articulos).filter((a) => a.task_id === `${SOLO}-a`);
+  assert.equal(sueltos.length, 0, 'ni su artículo');
 });

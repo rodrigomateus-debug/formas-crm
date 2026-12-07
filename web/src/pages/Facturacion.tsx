@@ -235,7 +235,8 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
   const d = v.data;
   // Si no se pudo leer, se dice (07/12/2026: a una admin el recuadro le desaparecía sin explicación).
   if (!d) {
-    if (v.loading || !v.error) return null;
+    // Mientras carga, el recuadro ya está, así nunca parece que no existe.
+    if (!v.error) return <div className="panel"><div className="panel-head"><h3>Facturación</h3></div><div className="panel-body"><Cargando chico /></div></div>;
     return (
       <div className="panel">
         <div className="panel-head"><h3>Facturación</h3></div>

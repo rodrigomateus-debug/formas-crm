@@ -250,18 +250,22 @@ migrate.post('/', async (c) => {
     }
     case 'finalize': {
       // Recalcula Última actividad / Último contacto / Próxima actividad por tramos de ids (o solo los `ids` que se tocaron).
-      const limit = Math.min(body.limit ?? 2000, 5000);
-      const results = body.ids ? body.ids.slice(0, 5000).map((id) => ({ id: Number(id) }))
+      const limit = Math.min(body.limit ?? 500, 1000);
+      const results = body.ids ? body.ids.slice(0, 1000).map((id) => ({ id: Number(id) }))
         : (await db.prepare('SELECT id FROM records ORDER BY id LIMIT ? OFFSET ?').bind(limit, body.offset ?? 0).all<{ id: number }>()).results;
       if (!results.length) return c.json({ done: true });
       const ts = now();
-      await db.prepare(`UPDATE records SET
+      // De a 5 registros por consulta, una después de otra: D1 atiende una consulta por vez, y un UPDATE con 50 empresas
+      // llenas de mails la tenía ocupada ~8 segundos (semana del 30/11/2026: lo que más cargó la base). Entre una tanda
+      // chica y la siguiente pasan las consultas de las pantallas.
+      const ids = results.map((r) => r.id);
+      for (let i = 0; i < ids.length; i += 5) await db.prepare(`UPDATE records SET
         last_activity_at = ${ultimaActividadSql('?1')},
         last_contacted_at = (SELECT MAX(a.occurred_at) FROM activities a JOIN activity_links l ON l.activity_id = a.id
           WHERE l.record_id = records.id AND a.archived = 0 AND a.type IN ('email', 'call', 'meeting', 'whatsapp') AND a.occurred_at <= ?1 AND (a.type != 'email' OR a.direction = 'out')),
         next_activity_at = (SELECT MIN(COALESCE(a.due_at, a.occurred_at)) FROM activities a JOIN activity_links l ON l.activity_id = a.id
           WHERE l.record_id = records.id AND a.archived = 0 AND ((a.type = 'task' AND a.status != 'COMPLETED') OR (a.type = 'meeting' AND a.occurred_at > ?1)))
-        WHERE id IN (SELECT value FROM json_each(?2))`).bind(ts, JSON.stringify(results.map((r) => r.id))).run();
+        WHERE id IN (SELECT value FROM json_each(?2))`).bind(ts, JSON.stringify(ids.slice(i, i + 5))).run();
       return c.json({ done: !!body.ids || results.length < limit, next: (body.offset ?? 0) + results.length });
     }
     case 'owned': {

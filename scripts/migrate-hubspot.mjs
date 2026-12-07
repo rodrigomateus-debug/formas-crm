@@ -442,7 +442,7 @@ if (want('finalize') && !DRY && SINCE) {
   log('Recalculando última y próxima actividad…');
   let offset = 0;
   for (;;) {
-    const r = await crm('finalize', [], { offset, limit: 2000 });
+    const r = await crm('finalize', [], { offset, limit: 500 });
     if (r.done) break;
     offset = r.next;
   }

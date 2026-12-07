@@ -13,9 +13,9 @@ const desde = process.env.DESDE, hasta = process.env.HASTA, vdesde = process.env
 const porMin = await gql(`query($a:String!,$d:String!,$g:Time!,$l:Time!){viewer{accounts(filter:{accountTag:$a}){d1AnalyticsAdaptiveGroups(limit:10000,filter:{databaseId:$d,datetimeMinute_geq:$g,datetimeMinute_leq:$l},orderBy:[datetimeMinute_ASC]){dimensions{datetimeMinute} sum{readQueries writeQueries rowsRead rowsWritten queryBatchResponseBytes}}}}}`, { a: acc, d: dbId, g: desde, l: hasta });
 console.log('\n== Por minuto (UTC): lecturas, escrituras, filas leídas, ms de base ==');
 const rows = porMin?.d1AnalyticsAdaptiveGroups ?? []; console.log('minutos', rows.length);
-for (const r of rows) { const s = r.sum; if (s.rowsRead > 4e6) console.log('PESADO', r.dimensions.datetimeMinute.slice(0, 16), s.readQueries, s.writeQueries, s.rowsRead, s.rowsWritten); }
+for (const r of rows) { const s = r.sum; console.log('PESADO', r.dimensions.datetimeMinute.slice(0, 16), s.readQueries, s.writeQueries, s.rowsRead, s.rowsWritten); }
 // Huecos de 2+ minutos sin ninguna consulta (la base no atendió) en horario de trabajo (12 a 23 UTC).
-for (let i = 1; i < rows.length; i++) { const a = Date.parse(rows[i-1].dimensions.datetimeMinute), b = Date.parse(rows[i].dimensions.datetimeMinute); const h = new Date(a).getUTCHours(); if (b - a >= 180000 && h >= 12 && h <= 22) console.log('HUECO', rows[i-1].dimensions.datetimeMinute.slice(0,16), (b-a)/60000 - 1, 'min'); }
+// for (let i = 1; i < rows.length; i++) { const a = Date.parse(rows[i-1].dimensions.datetimeMinute), b = Date.parse(rows[i].dimensions.datetimeMinute); const h = new Date(a).getUTCHours(); if (b - a >= 180000 && h >= 12 && h <= 22) console.log('HUECO', rows[i-1].dimensions.datetimeMinute.slice(0,16), (b-a)/60000 - 1, 'min'); }
 const top = async (g, l, t) => {
   const d = await gql(`query($a:String!,$d:String!,$g:Time!,$l:Time!){viewer{accounts(filter:{accountTag:$a}){d1QueriesAdaptiveGroups(limit:30,filter:{databaseId:$d,datetime_geq:$g,datetime_leq:$l},orderBy:[sum_queryDurationMs_DESC]){count dimensions{query} sum{queryDurationMs rowsRead rowsWritten} avg{queryDurationMs}}}}}`, { a: acc, d: dbId, g, l });
   console.log(`\n== ${t}: total ms | n | ms prom | filas leídas | escritas | consulta ==`);
@@ -34,4 +34,4 @@ const tl = await (await fetch(`https://api.cloudflare.com/client/v4/accounts/${a
 }) })).json();
 console.log('\n== Registros con «overloaded» ==', tl.success, JSON.stringify(tl.errors ?? []).slice(0, 300));
 for (const e of tl.result?.events?.events ?? []) console.log(new Date(e.timestamp).toISOString().slice(11, 19), e.$workers?.event?.request?.path ?? e.$workers?.event?.request?.url?.replace(/^https?:\/\/[^/]+/, '').slice(0, 60) ?? e.$workers?.eventType ?? '', e.$workers?.event?.cron ?? '');
-await top(desde, hasta, `Todo ${desde}–${hasta}`);
+// await top(desde, hasta, `Todo ${desde}–${hasta}`);

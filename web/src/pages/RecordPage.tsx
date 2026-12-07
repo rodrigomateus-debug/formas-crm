@@ -1736,6 +1736,9 @@ function saldoPedido(p: Record<string, any>) {
   const c = cobroPedido(p);
   return [fmtMoney(saldo),
     c && (c.parcial ? `parcial: ya pagó ${fmtMoney(c.pagado)} (${c.pct} %)` : 'total: no pagó nada'),
-    pf ? (pf >= saldo - 1 ? 'sin facturar' : `${fmtMoney(pf)} sin facturar`) : null].filter(Boolean).join(' · ');
+    // «sin facturar» solo si no se facturó nada; con una factura parcial (por ejemplo el anticipo), dice que falta el resto
+    // (07/12/2026: el 31904 tenía la factura del anticipo y decía «sin facturar»).
+    pf ? (pf >= (num(p.hs_total_price) ?? Infinity) - 1 ? 'sin facturar'
+      : pf >= saldo - 1 ? 'facturado en parte: falta facturar el saldo' : `${fmtMoney(pf)} sin facturar`) : null].filter(Boolean).join(' · ');
 }
 

@@ -111,3 +111,40 @@ test('el cálculo de cada noche guarda los totales del grupo y la ficha los mues
   assert.deepEqual([p.estado_cliente, p.estado_propio], ['Activo', 'En riesgo']);
   assert.equal((await vista(b.id)).grupo.compras.compra_12m_usd, 900);
 });
+
+// Una sola lista con el tablero (pedido de Rodrigo del 07/12/2026): la lista entera y el botón «cambiar grupo» del tablero,
+// que habla en razones sociales de Finnegans y nombres de grupo.
+test('el tablero baja la lista y cambia el grupo de una razón social', async () => {
+  const cuit = () => '30' + String(Math.floor(Math.random() * 1e9)).padStart(9, '0');
+  const rsA = `IRSA INVERSIONES ${RUN} S.A.`, rsB = `ARCOS DEL GOURMET ${RUN} S A`;
+  const irsa = await empresa('IRSA', { cuit: cuit(), razon_social: rsA });
+  const arcos = await empresa('Arcos', { cuit: cuit(), razon_social: rsB });
+
+  let l = (await call('GET', '/grupos/lista')).data;
+  assert.equal(l.razones.find((z) => z.company_id === arcos.id)?.razon, rsB, 'el CUIT de la empresa ya figura');
+
+  // Asignar: Finnegans escribe distinto («S.A.» / «S A»), igual la encuentra; el grupo de destino se nombra con la empresa.
+  let r = await call('POST', '/grupos/razon', { razon: `ARCOS DEL GOURMET ${RUN} S.A.`, op: 'asignar', grupo: irsa.name });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.empresa.id, arcos.id);
+  assert.deepEqual(r.data.grupo.empresas.map((e) => e.id).sort(), [irsa.id, arcos.id].sort());
+  l = (await call('GET', '/grupos/lista')).data;
+  assert.equal(l.razones.find((z) => z.company_id === arcos.id)?.grupo, irsa.name);
+  assert.ok(l.grupos.some((g) => g.empresas.length === 2 && g.empresas.some((e) => e.id === arcos.id)));
+
+  // Otra vez lo mismo: sin cambios.
+  r = await call('POST', '/grupos/razon', { razon: rsB, op: 'asignar', grupo: irsa.name });
+  assert.equal(r.data.sin_cambios, true);
+
+  // Errores que el tablero le muestra a quien apretó el botón.
+  assert.equal((await call('POST', '/grupos/razon', { razon: `NADIE ${RUN}`, op: 'asignar', grupo: irsa.name })).status, 404);
+  assert.equal((await call('POST', '/grupos/razon', { razon: rsB, op: 'asignar', grupo: `GRUPO QUE NO EXISTE ${RUN}` })).status, 404);
+  assert.equal((await call('POST', '/grupos/razon', { razon: rsB, op: 'mover' })).status, 400);
+
+  // Sacar: sale del grupo (queda relacionada) y la lista lo refleja.
+  r = await call('POST', '/grupos/razon', { razon: rsB, op: 'sacar' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.grupo, null);
+  l = (await call('GET', '/grupos/lista')).data;
+  assert.equal(l.razones.find((z) => z.company_id === arcos.id)?.grupo, null);
+});

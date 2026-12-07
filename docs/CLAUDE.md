@@ -40,7 +40,8 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
 - **Calendario y Darwin** (`calendarioMcp.ts`): `agendar_reunion` (como el botón de la ficha, en el calendario propio;
   no «Solo mira»), `darwin_estado` y `darwin_resumir` (administradores). Conectar Darwin y configurar el calendario
   quedan en Configuración.
-- **Ficha extendida** (`fichaMcp.ts`): `referidos`, `cargar_referido`, `grupo_empresas`, `grupo_empresas_cambiar`,
+- **Ficha extendida** (`fichaMcp.ts`): `referidos`, `cargar_referido`, `grupo_empresas`, `grupo_empresas_cambiar`, `grupos_lista`,
+  `grupo_razon_social`,
   `bocetos`, `boceto_cambiar`, `logos`, `logo_cambiar`, `productos_logo_boceto`, `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
   `editar_en_lote` y `archivar_registro` (administradores y managers). Subir archivos (bocetos, logos, fotos), quitar
   bocetos y logos y borrar notas quedan en pantalla.

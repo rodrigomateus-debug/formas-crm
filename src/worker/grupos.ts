@@ -2,6 +2,7 @@ import type { Ctx, User } from './env';
 import { HttpError } from './env';
 import { associate, associationsOf, dissociate } from './associations';
 import { updateRecord } from './records';
+import { visibleSql } from './alcance';
 
 // Grupos de empresas (pedido de Rodrigo del 30/11/2026: «DeltaPatagonia es una razón social de Gulf; están separadas porque
 // son dominios distintos y no necesariamente DeltaPatagonia va a ser únicamente Gulf en el futuro. Que haya dos versiones:
@@ -158,4 +159,80 @@ export async function guardarComprasGrupos(db: D1Database, grupos: Array<{ id: n
   const at = new Date().toISOString();
   const stmts = grupos.filter((g) => Number.isInteger(g.id)).map((g) => db.prepare('UPDATE grupos SET compras = ?, compras_at = ? WHERE id = ?').bind(g.compras ? JSON.stringify(g.compras) : null, at, g.id));
   for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
+}
+
+// ---------- Una sola lista de grupos con el tablero (pedido de Rodrigo del 07/12/2026: «unifiquemos el criterio y la lista
+// de grupos de ambos; el Hub y el tablero van a estar muy conectados»). El tablero (formas-tablero) baja esta lista cada noche
+// antes de armarse, y su botón «cambiar grupo» escribe acá. Ver docs/GRUPOS.md → «El tablero».
+
+// Las razones sociales se comparan sin mayúsculas, tildes ni puntuación: Finnegans escribe «S A», «S.A.» o «S. A.».
+export const normRazon = (t: unknown) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase()
+  .replace(/[^A-Z0-9]+/g, ' ').trim();
+
+interface FilaLista { cuit: string; razon: string; company_id: number; empresa: string; grupo_id: number | null; grupo: string | null }
+
+// Cada razón social que conoce el Hub (por CUIT), con su empresa y, si la empresa está en un grupo «se mide junto», el grupo.
+// Además de la razón anotada, cada forma en que vino escrita en los pedidos de Finnegans, para que el tablero la cruce tal cual.
+// Las relacionadas «se mide aparte» no figuran: en el tablero cada una se mide sola. Solo las empresas que ve quien pide.
+export async function listaGrupos(db: D1Database, user: User) {
+  const vis = visibleSql('r', user);
+  const { results } = await db.prepare(`
+    WITH z AS (
+      SELECT cuit, razon, company_id FROM razones_sociales
+      UNION
+      -- El CUIT cargado en la empresa, aunque ningún pedido lo haya anotado todavía (como en razones.ts).
+      SELECT c.cuit, COALESCE(NULLIF(TRIM(json_extract(e.props, '$.razon_social')), ''), e.name), e.id
+        FROM (SELECT id, replace(replace(replace(COALESCE(json_extract(props, '$.cuit'), ''), '-', ''), ' ', ''), '.', '') AS cuit FROM records
+               WHERE object_type = 'company' AND archived = 0) c JOIN records e ON e.id = c.id
+       WHERE length(c.cuit) = 11 AND NOT EXISTS (SELECT 1 FROM razones_sociales y WHERE y.cuit = c.cuit)
+      UNION
+      SELECT x.cuit, TRIM(json_extract(o.props, '$.razon_social')), x.company_id FROM records o
+        JOIN razones_sociales x ON x.cuit = replace(replace(replace(COALESCE(json_extract(o.props, '$.cuit'), ''), '-', ''), ' ', ''), '.', '')
+       WHERE o.object_type = 'order' AND o.archived = 0 AND COALESCE(TRIM(json_extract(o.props, '$.razon_social')), '') != ''
+    )
+    SELECT z.cuit, z.razon, r.id AS company_id, r.name AS empresa, g.id AS grupo_id, g.nombre AS grupo
+      FROM z JOIN records r ON r.id = z.company_id AND r.object_type = 'company' AND r.archived = 0 AND ${vis}
+      LEFT JOIN grupo_empresas ge ON ge.company_id = r.id LEFT JOIN grupos g ON g.id = ge.grupo_id
+     ORDER BY r.name, z.razon`).all<FilaLista>();
+  const grupos = (await db.prepare(`SELECT g.id, g.nombre, r.id AS company_id, r.name FROM grupos g JOIN grupo_empresas ge ON ge.grupo_id = g.id
+      JOIN records r ON r.id = ge.company_id AND r.archived = 0 AND ${vis} ORDER BY g.nombre, r.name`).all<{ id: number; nombre: string; company_id: number; name: string }>()).results;
+  const porGrupo = new Map<number, { id: number; nombre: string; empresas: Array<{ id: number; name: string }> }>();
+  for (const g of grupos) {
+    if (!porGrupo.has(g.id)) porGrupo.set(g.id, { id: g.id, nombre: g.nombre, empresas: [] });
+    porGrupo.get(g.id)!.empresas.push({ id: g.company_id, name: g.name });
+  }
+  return { generado: new Date().toISOString(), razones: results, grupos: [...porGrupo.values()] };
+}
+
+// La empresa del Hub de una razón social escrita como en Finnegans: la razón anotada, la de algún pedido o, si no, una empresa
+// con ese nombre. Si hay más de una, no se adivina.
+export async function empresaDeRazon(db: D1Database, user: User, razon: string) {
+  const clave = normRazon(razon);
+  if (!clave) throw new HttpError(400, 'Falta la razón social.');
+  const { razones } = await listaGrupos(db, user);
+  let ids = [...new Set(razones.filter((z) => normRazon(z.razon) === clave).map((z) => z.company_id))];
+  if (!ids.length) {
+    const { results } = await db.prepare(`SELECT r.id, r.name, json_extract(r.props, '$.razon_social') AS rs FROM records r
+      WHERE r.object_type = 'company' AND r.archived = 0 AND ${visibleSql('r', user)}`).all<{ id: number; name: string | null; rs: string | null }>();
+    ids = results.filter((r) => normRazon(r.name) === clave || normRazon(r.rs) === clave).map((r) => r.id);
+  }
+  if (ids.length > 1) throw new HttpError(409, `«${razon}» está en más de una empresa del Hub: combinalas o elegí desde la ficha de la empresa.`);
+  if (!ids.length) throw new HttpError(404, `«${razon}» no está en el Hub: cargá la empresa (o su CUIT) en el Hub y probá de nuevo.`);
+  return ids[0];
+}
+
+// Un grupo por su nombre o, si no hay, una empresa con ese nombre (para «pasá esta razón social al grupo X»).
+export async function empresaDeGrupo(db: D1Database, user: User, nombre: string) {
+  const clave = normRazon(nombre);
+  if (!clave) throw new HttpError(400, 'Falta el nombre del grupo.');
+  const { grupos } = await listaGrupos(db, user);
+  const g = grupos.filter((x) => normRazon(x.nombre) === clave);
+  if (g.length > 1) throw new HttpError(409, `Hay más de un grupo «${nombre}» en el Hub: renombrá uno.`);
+  if (g.length) return { grupoId: g[0].id, companyId: g[0].empresas[0].id };
+  const { results } = await db.prepare(`SELECT r.id, r.name FROM records r WHERE r.object_type = 'company' AND r.archived = 0 AND ${visibleSql('r', user)}`)
+    .all<{ id: number; name: string | null }>();
+  const e = results.filter((r) => normRazon(r.name) === clave);
+  if (e.length > 1) throw new HttpError(409, `Hay más de una empresa «${nombre}» en el Hub: combinalas primero.`);
+  if (!e.length) throw new HttpError(404, `No hay en el Hub un grupo ni una empresa «${nombre}». Para un grupo nuevo, elegí la empresa que le da el nombre.`);
+  return { grupoId: null, companyId: e[0].id };
 }

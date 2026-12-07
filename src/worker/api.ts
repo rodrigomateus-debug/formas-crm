@@ -34,7 +34,7 @@ import { numeroPdv, vincularNegocio } from './vinculos';
 import { pedidosDuplicados } from './pedidosfin';
 import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
 import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from './razones';
-import { cambiarModo, grupoAEmpresa, grupoPorId, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
+import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoAEmpresa, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
 import { adjunto, bandeja, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { buscarGifs } from './gifs';
@@ -722,6 +722,40 @@ api.patch('/grupos/:id', async (c) => {
   if (!ok) throw error ?? new HttpError(403, 'No podés cambiar este grupo.');
   const b = await c.req.json<{ nombre?: string }>();
   return c.json(await renombrar(c.env.DB, c.get('ctx'), g.id, String(b.nombre ?? '')));
+});
+
+// La lista entera para el tablero (formas-tablero baja esto cada noche): cada razón social con su empresa y su grupo.
+api.get('/grupos/lista', async (c) => c.json(await listaGrupos(c.env.DB, c.get('ctx').user)));
+
+// El botón «cambiar grupo» del tablero, que habla en razones sociales de Finnegans y nombres de grupo:
+// {razon, op: 'asignar', grupo} junta la empresa de esa razón social con el grupo (o la empresa) de ese nombre;
+// {razon, op: 'sacar'} la saca de su grupo (queda relacionada, «se mide aparte»). Mismos permisos que en la ficha.
+api.post('/grupos/razon', async (c) => {
+  canWrite(c.get('ctx'));
+  const { DB } = c.env, ctx = c.get('ctx');
+  const b = await c.req.json<{ razon?: string; op?: string; grupo?: string }>();
+  if (b.op !== 'asignar' && b.op !== 'sacar') throw new HttpError(400, 'La operación es «asignar» o «sacar».');
+  const razon = String(b.razon ?? '').trim().slice(0, 160);
+  const empresa = await empresaDeRazon(DB, ctx.user, razon);
+  const antes = await grupoIdDe(DB, empresa);
+  const nombreAntes = antes ? (await grupoPorId(DB, antes))?.nombre ?? null : null;
+  if (b.op === 'asignar') {
+    const destino = await empresaDeGrupo(DB, ctx.user, String(b.grupo ?? '').trim().slice(0, 120));
+    if (destino.companyId !== empresa && !(destino.grupoId && destino.grupoId === antes)) {
+      await puedeRelacionar(c, destino.companyId, empresa);
+      await cambiarModo(DB, ctx, destino.companyId, empresa, 'junto');
+    }
+  } else if (antes) {
+    const otra = (await grupoPorId(DB, antes))!.empresas.find((e) => e.id !== empresa);
+    if (otra) {
+      await puedeRelacionar(c, otra.id, empresa);
+      await cambiarModo(DB, ctx, otra.id, empresa, 'aparte');
+    }
+  }
+  const ahora = await grupoIdDe(DB, empresa);
+  const g = ahora ? await grupoPorId(DB, ahora) : null;
+  const e = await DB.prepare('SELECT id, name FROM records WHERE id = ?').bind(empresa).first<{ id: number; name: string }>();
+  return c.json({ ok: true, razon, empresa: e, grupo: g ? { id: g.id, nombre: g.nombre, empresas: g.empresas } : null, antes: nombreAntes, sin_cambios: ahora === antes });
 });
 
 // ---------- Actividades y tareas ----------

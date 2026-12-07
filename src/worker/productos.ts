@@ -11,6 +11,7 @@ import { admiteNotas, avisarNotasDelPedido, resumenNotas, skuDe } from './notasp
 import { ocsDeCodigo, ocsDePedidos } from './ordenescompra';
 import { recalcularTallesPdvs, recalcularTallesPedidos } from './tallesdb';
 import { compararTalles, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION } from './talles';
+import { limpiarTextoWeb } from './textoweb';
 
 // Productos de un pedido (pedido de Rodrigo del 02/11/2026): los renglones del pedido de venta de Finnegans (cantidad,
 // precio y descuentos) con la ficha de cada producto (nombre, descripción y foto). Se leen de Finnegans al abrir el
@@ -73,7 +74,7 @@ async function refresh(env: Env, recordId: number, pedido: string | null, taskId
       const discount = 1 - (1 - (it.Descuento1 ?? 0) / 100) * (1 - (it.Descuento2 ?? 0) / 100);
       const art = asignados[i];
       return db.prepare(`INSERT INTO line_items (record_id, position, code, description, quantity, unit_price, discount, tax_included, currency, status, clickup_task)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(recordId, i, it.ProductoCodigo ?? null, it.Descripcion?.trim() || null, it.Cantidad ?? null,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(recordId, i, it.ProductoCodigo ?? null, limpiarTextoWeb(it.Descripcion), it.Cantidad ?? null,
         it.Precio ?? null, Math.round(discount * 10000) / 100, it.IncluyeImpuesto ? 1 : 0, currency, art?.status || null, art?.task_id ?? null);
     }),
   ]);
@@ -181,7 +182,7 @@ async function fichas(env: Env, token: string, all: Array<string | null | undefi
       // El tipo (producto o servicio) sale del rubro de la ficha o de la lista de códigos de cobro (servicios.ts).
       const rubro = f?.ProductoRubroCodigo?.trim() || null;
       await db.prepare('INSERT OR REPLACE INTO products (code, name, description, image_url, rubro, tipo, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .bind(code, f?.Nombre?.trim() || null, f?.Descripcion?.trim() || null, /^https?:\/\//.test(f?.ProductoImagen ?? '') ? f!.ProductoImagen : null,
+        .bind(code, f?.Nombre?.trim() || null, limpiarTextoWeb(f?.Descripcion), /^https?:\/\//.test(f?.ProductoImagen ?? '') ? f!.ProductoImagen : null,
           rubro, tipoPorDefecto(code, rubro), new Date().toISOString()).run();
     }
   }
@@ -250,7 +251,8 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   const ocs = (await ocsDePedidos(db, [recordId])).get(recordId);
   // Un servicio (envío, setup, un adicional) no se produce: va sin estado de producción ni asignados (servicios.ts).
   const items = results.map((r, i) => ({
-    code: r.code, name: r.name ?? r.li_name ?? r.code ?? 'Producto', description: r.description ?? r.product_description, image_url: fotos[i], tipo: r.tipo,
+    code: r.code, name: r.name ?? r.li_name ?? r.code ?? 'Producto', // Las fichas copiadas de WordPress traen «[vc_row]…» o HTML (textoweb.ts); también las ya guardadas.
+    description: limpiarTextoWeb(r.description) ?? limpiarTextoWeb(r.product_description), image_url: fotos[i], tipo: r.tipo,
     status: r.tipo === 'servicio' ? null : r.status, clickup_task: r.clickup_task,
     // El SKU, si puede llevar notas (los genéricos no), y el resumen de sus notas vigentes.
     sku: r.tipo !== 'servicio' && admiteNotas(r.code) ? skuDe(r.code) : null, notas: r.tipo !== 'servicio' ? notas.get(skuDe(r.code)) ?? null : null,

@@ -135,7 +135,34 @@ export function verComo(id: number | null) {
 
 // ---------- HTTP ----------
 
+// Base ocupada (429 con `reintentar`, sobrecarga.ts): D1 atiende una consulta por vez y, si una tarda unos segundos, rechaza
+// las que se le juntan. Pasa en segundos (07/12/2026: «No se pudo abrir el CRM: La base del CRM está con mucha carga»), así
+// que las lecturas (GET) se reintentan solas, esperando cada vez más, con un aviso abajo, en vez de mostrar el error.
+// Los cambios (POST, PATCH, DELETE) no se repiten solos: el error se muestra y quien lo hizo decide.
+const ESPERAS_OCUPADA = [1500, 3000, 6000, 12000];   // unos 22 segundos en total
+const avisarOcupada = (ocupada: boolean) => window.dispatchEvent(new CustomEvent('crm:base-ocupada', { detail: ocupada }));
+let reintentando = 0;
 export async function http<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
+  if (method !== 'GET') return httpUnaVez<T>(method, path, body, extra);
+  for (let i = 0; ; i++) {
+    try {
+      const r = await httpUnaVez<T>(method, path, body, extra);
+      if (i > 0 && --reintentando === 0) avisarOcupada(false);
+      return r;
+    } catch (e) {
+      const ocupada = !!(e as Error & { data?: { reintentar?: boolean } }).data?.reintentar;
+      if (!ocupada || i >= ESPERAS_OCUPADA.length) {
+        if (i > 0 && --reintentando === 0) avisarOcupada(false);
+        throw e;
+      }
+      if (i === 0 && reintentando++ === 0) avisarOcupada(true);
+      // Con algo de azar, para que las pantallas abiertas no vuelvan todas juntas.
+      await new Promise((r) => setTimeout(r, ESPERAS_OCUPADA[i] * (0.75 + Math.random() / 2)));
+    }
+  }
+}
+
+async function httpUnaVez<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
@@ -204,7 +231,12 @@ export function MetaProvider({ children }: { children: ReactNode }) {
     try { setMeta(await http<Meta>('GET', '/meta')); } catch (e) { setError((e as Error).message); }
   }, []);
   useEffect(() => { reload(); }, [reload]);
-  if (error) return <div className="empty">No se pudo abrir el CRM: {error}</div>;
+  if (error) return (
+    <div className="empty">
+      No se pudo abrir el CRM: {error}
+      <div><button type="button" className="btn" onClick={() => { setError(null); reload(); }}>Reintentar</button></div>
+    </div>
+  );
   if (!meta) return <Cargando pantalla texto="Abriendo Formas Hub…" />;
   return <MetaCtx.Provider value={{ meta, reload }}>{children}</MetaCtx.Provider>;
 }
@@ -425,6 +457,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   return (
     <ToastCtx.Provider value={show}>
       {children}
+      <AvisoBaseOcupada />
       {t && (
         <div className={`toast${t.err ? ' err' : ''}`} role={t.err ? 'alert' : 'status'}>
           <span className="toast-ic" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d={t.err ? 'M5 5l6 6M11 5l-6 6' : 'M4 8.5 6.8 11 12 5'} /></svg></span>
@@ -436,6 +469,22 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 export const useToast = () => useContext(ToastCtx);
+
+// Mientras alguna lectura está esperando que la base se libere (http, arriba): un aviso abajo, sin error.
+function AvisoBaseOcupada() {
+  const [ocupada, setOcupada] = useState(false);
+  useEffect(() => {
+    const f = (e: Event) => setOcupada(!!(e as CustomEvent<boolean>).detail);
+    window.addEventListener('crm:base-ocupada', f);
+    return () => window.removeEventListener('crm:base-ocupada', f);
+  }, []);
+  if (!ocupada) return null;
+  return (
+    <div className="toast toast-ocupada" role="status">
+      <span className="toast-msg">La base está ocupada un momento. Reintentando…</span>
+    </div>
+  );
+}
 
 // Lo último que trajo cada pedido al servidor (tableros y listas), para mostrarlo al toque al volver a una pestaña o vista
 // mientras se actualiza (como HubSpot). Se guarda solo en la memoria de la página; las últimas 40 respuestas.

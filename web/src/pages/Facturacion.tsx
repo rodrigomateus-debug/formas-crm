@@ -17,6 +17,7 @@ interface Solicitud {
   aprobada: { por: string | null; at: string | null; enviar_mail: boolean } | null;
   factura: { ie: string | null; numero: string | null; cae: string | null; cae_vto: string | null; total: number | null } | null;
   error: string | null; agente_sesion: string | null; eventos?: Evento[];
+  mail?: { enviado: boolean; texto: string | null; at: string } | null;
 }
 interface Vista {
   activa: boolean; puede_pedir: boolean; puede_aprobar: boolean; puede_responder: boolean; sin_pedido_finnegans: boolean; urgente?: boolean;
@@ -40,6 +41,13 @@ const lista = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -
 // En qué está la factura, dicho claro arriba del recuadro: en cola (y cuándo la toma el agente), en proceso, esperando una
 // respuesta, esperando la autorización (y de quién, para pedirle que apure), autorizada, facturada o con error
 // (pedido de Rodrigo del 07/12/2026).
+// Si salió el mail de la factura y a quién (lo informa el agente después de emitir; pedido de Rodrigo del 07/12/2026).
+function MailFactura({ s }: { s: Solicitud }) {
+  if (s.estado !== 'emitida') return null;
+  if (!s.mail) return <div className="small muted">{s.aprobada && !s.aprobada.enviar_mail ? 'Sin mail (así se aprobó).' : 'Mail: el agente todavía no informó si salió.'}</div>;
+  return <div className="small" style={s.mail.enviado ? undefined : { color: 'var(--ui-negative-ink)' }}>{s.mail.enviado ? 'Mail enviado' : 'El mail no salió'}{s.mail.texto ? `: ${s.mail.texto}` : ''}</div>;
+}
+
 function EstadoClaro({ s, d }: { s: Solicitud; d: Vista }) {
   const prox = d.agente?.activa && d.agente.proxima ? cuandoTanda(d.agente.proxima) : null;
   const apagado = d.agente && !d.agente.activa;
@@ -83,7 +91,7 @@ const ESTADO: Record<Estado, { label: string; tag: string }> = {
 const ABIERTA: Estado[] = ['solicitada', 'en_revision', 'con_preguntas', 'para_aprobar', 'aprobada', 'emitiendo'];
 
 const EVENTO: Record<string, string> = {
-  solicitud: 'pidió la factura', urgente: 'pidió que el agente la revise ya', disparo: 'arrancó a trabajarla', respuesta: 'respondió', cambios: 'pidió cambios', aprobacion: 'aprobó la emisión', cancelacion: 'canceló',
+  solicitud: 'pidió la factura', urgente: 'pidió que el agente la revise ya', disparo: 'arrancó a trabajarla', mail: 'mandó el mail', mail_error: 'no pudo mandar el mail', respuesta: 'respondió', cambios: 'pidió cambios', aprobacion: 'aprobó la emisión', cancelacion: 'canceló',
   pregunta: 'preguntó', propuesta: 'propuso la factura', emitida: 'emitió la factura', error: 'no pudo facturar', mensaje: '',
 };
 
@@ -216,6 +224,7 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
               {s.factura.cae && <div className="small muted">CAE {s.factura.cae}{s.factura.cae_vto ? ` (vence ${fmtDate(s.factura.cae_vto)})` : ''}</div>}
             </div>
           )}
+          <MailFactura s={s} />
           <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setVerTodo(true)}>Ver detalle</button>
         </div>
       </div>
@@ -234,6 +243,7 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
                 <div className="small muted">{s.factura.cae ? `CAE ${s.factura.cae}${s.factura.cae_vto ? ` (vence ${fmtDate(s.factura.cae_vto)})` : ''}` : 'Sin CAE: lo pide administración a mano.'}</div>
               </div>
             )}
+            <MailFactura s={s} />
             {s.estado === 'error' && s.error && <div className="fact-row bad">{s.error}</div>}
             {s.estado === 'con_preguntas' && s.pregunta && (
               <div className="stack" style={{ gap: 6 }}>

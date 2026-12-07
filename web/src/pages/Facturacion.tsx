@@ -61,7 +61,16 @@ function EstadoClaro({ s, d }: { s: Solicitud; d: Vista }) {
         : prox ? `El agente la toma en la próxima tanda, ${prox}.` : 'El agente la toma en la próxima tanda.'];
       case 'en_revision': return ['info', 'En proceso', 'El agente la está revisando.'];
       case 'con_preguntas': return ['warn', 'Esperando una respuesta', 'El agente preguntó algo: contestalo acá abajo para que siga.'];
-      case 'para_aprobar': return ['warn', 'Esperando autorización', quienes.length ? `La tiene que autorizar ${lista(quienes)}.` : 'La autoriza quien tiene «Aprueba facturas».'];
+      case 'para_aprobar': {
+        const quien = quienes.length ? `La tiene que autorizar ${lista(quienes)}.` : 'La autoriza quien tiene «Aprueba facturas».';
+        // Si ya se había aprobado y el agente propuso de nuevo, por qué (su primer aviso), para que no parezca un error.
+        const ultimaProp = ev.map((e) => e.tipo).lastIndexOf('propuesta');
+        const reaprobar = ultimaProp > 0 && ev.slice(0, ultimaProp).some((e) => e.tipo === 'aprobacion');
+        const avisos = (s.propuesta as { avisos?: unknown } | null)?.avisos;
+        const motivo = Array.isArray(avisos) && avisos.length ? String(avisos[0]).slice(0, 280) : null;
+        return ['warn', reaprobar ? 'Hay que volver a autorizarla' : 'Esperando autorización',
+          reaprobar ? `${motivo ? `El agente cambió algo antes de grabar: ${motivo} ` : 'El agente cambió algo antes de grabar y no grabó nada. '}${quien}` : quien];
+      }
       case 'aprobada': return ['ok', 'Autorizada', enCamino ? 'El agente ya arrancó: la emite en unos minutos.' : apagado ? 'El agente está apagado: la emite cuando prendan la facturación.'
         : prox ? `El agente la emite en la próxima tanda, ${prox}.` : 'El agente la emite en la próxima tanda.'];
       case 'emitiendo': return ['info', 'Emitiendo', 'El agente la está grabando en Finnegans.'];

@@ -117,6 +117,12 @@ a quien la pidió y a quien aprueba. Y mientras el «por facturar» de Finnegans
 cubierto por facturas emitidas desde el Hub cuenta como facturado (no deja pedir otra; `netoFacturadoHub`). Con el pedido
 facturado, el recuadro muestra la factura emitida aunque después haya quedado una solicitud cancelada o con error.
 
+**El número no se aprueba (07/12/2026).** La huella de la aprobación es la del body **sin `NumeroComprobante`**: el número es
+correlativo y lo toma el agente al emitir (última con CAE + 1). Si otra factura se gana el de la propuesta, usa el siguiente sin
+volver a pedir aprobación. Al emitir, el agente le pasa el body a `facturacion_emitiendo` y el Hub compara (también acepta la
+huella con número de las aprobadas antes del cambio). Cualquier otro cambio sí vuelve a pedir aprobación, y el recuadro dice
+«Hay que volver a autorizarla» con el motivo (el primer aviso de la propuesta nueva).
+
 **Para lo urgente: «Urgente: revisarla ya»** en el recuadro del pedido (`src/worker/facturacionDisparo.ts`, `pedirUrgente`).
 Dispara el workflow `agente.yml` del repo **privado** `formas-facturacion-agente` (privado porque sus registros muestran
 clientes e importes), que corre Claude Code con el mismo skill y el mismo usuario del Hub, y trabaja toda la cola. Lo pueden

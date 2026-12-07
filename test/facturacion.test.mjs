@@ -168,8 +168,11 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   como(bo);
   v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
   assert.equal(v.actual.estado, 'emitida');
-  assert.equal(v.puede_pedir, true, 'se puede pedir otra (por ejemplo, una parcial más)');
+  // Ya facturado (factura adjunta y nada por facturar): no se pide otra. Si Finnegans dice que falta una parte, sí.
+  assert.equal(v.puede_pedir, false, 'ya facturado: sin botón Facturar');
   assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && /emitida/.test(n.texto)));
+  sql(`UPDATE records SET props = json_set(props, '$.importe_por_facturar', 5000) WHERE id = ${Number(pedido.id)}`);
+  assert.equal((await api('GET', `/records/order/${pedido.id}/facturacion`)).data.puede_pedir, true, 'se puede pedir otra (por ejemplo, una parcial más)');
 
   // Otra: se cancela antes de emitir.
   const otra = (await api('POST', `/records/order/${pedido.id}/facturacion`, {})).data;
@@ -200,4 +203,26 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   await mcp('facturacion_tomar', { id: cuarta.id });
   const err = (await mcp('facturacion_resultado', { id: cuarta.id, estado: 'error', detalle: 'El pedido ya estaba facturado (Finalizado).' })).structuredContent;
   assert.equal(err.estado, 'error');
+});
+
+test('facturación: un pedido ya facturado (factura adjunta y nada por facturar) no muestra Facturar ni deja pedir', async () => {
+  como(null);
+  assert.equal((await api('PUT', '/facturacion/config', { activa: true })).data.activa, true);
+  const pedido = (await api('POST', '/records/order', { props: { hs_order_name: `PDV Facturado ${RUN}` } })).data;
+  const id = Number(pedido.id);
+  sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - 8${String(Date.now()).slice(-6)}') WHERE id = ${id}`);
+  assert.equal((await api('GET', `/records/order/${id}/facturacion`)).data.puede_pedir, true);
+
+  // Con la factura de Finnegans adjunta: sin botón y la API lo rechaza (el conector pasa por la misma ruta).
+  sql(`INSERT INTO files (record_id, kind, name, mime, source, source_ref, meta) VALUES (${id}, 'factura', 'Factura prueba.pdf', 'application/pdf', 'finnegans', 'prueba-${RUN}', '{}')`);
+  let v = (await api('GET', `/records/order/${id}/facturacion`)).data;
+  assert.equal(v.puede_pedir, false);
+  assert.equal(v.ya_facturado, true);
+  assert.equal((await api('POST', `/records/order/${id}/facturacion`, {})).status, 409);
+
+  // Factura parcial: si Finnegans dice que falta facturar una parte, se puede pedir la siguiente.
+  sql(`UPDATE records SET props = json_set(props, '$.importe_por_facturar', 1000) WHERE id = ${id}`);
+  v = (await api('GET', `/records/order/${id}/facturacion`)).data;
+  assert.equal(v.puede_pedir, true);
+  assert.equal(v.ya_facturado, false);
 });

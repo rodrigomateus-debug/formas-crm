@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { http, useAsync, useToast, fmtDate, Cargando, type CrmRecord } from '../lib';
+import { http, useAsync, useToast, fmtDate, Cargando, Icon, type CrmRecord } from '../lib';
 import { Modal } from '../components';
 
 // Facturar el pedido desde el Hub con un agente (src/worker/facturacion.ts, docs/FACTURACION.md). El botón «Facturar» deja
@@ -127,6 +127,15 @@ function Aprobacion({ s, puedeAprobar, puedeResponder, onCambio, onClose }: { s:
   );
 }
 
+// ¿El pedido ya está facturado con la factura adjunta (un archivo de factura de Finnegans en el pedido)? Mientras no,
+// el recuadro de Facturación va primero en la columna de la ficha y arriba en la vista previa (pedido de Rodrigo del
+// 07/12/2026); después vuelve a su lugar. Mientras carga, se guía por el número de factura del pedido para no saltar.
+export function useFacturaPendiente(recordId: number | null, facturaNumero?: unknown) {
+  const files = useAsync(() => (recordId ? http<Array<{ kind: string }>>('GET', `/records/order/${recordId}/files`) : Promise.resolve(null)), [recordId]);
+  const adjunta = files.data ? files.data.some((f) => f.kind === 'factura') : !!facturaNumero;
+  return !adjunta;
+}
+
 export function FacturacionCard({ record }: { record: CrmRecord }) {
   const toast = useToast();
   const v = useAsync(() => http<Vista>('GET', `/records/order/${record.id}/facturacion`), [record.id]);
@@ -221,13 +230,14 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
           </>
         )}
         {d.puede_pedir && (pidiendo == null
-          ? <button className="btn primary sm" style={{ alignSelf: 'flex-start' }} onClick={() => setPidiendo('')}>Facturar</button>
+          ? <button className="btn primary sm" style={{ alignSelf: 'flex-start' }} onClick={() => setPidiendo('')}
+            title="Pide la factura: el agente revisa el pedido y la propone para aprobar"><Icon name="receipt" size={14} />Facturar</button>
           : (
             <div className="stack" style={{ gap: 6 }}>
               <textarea className="input" style={{ minHeight: 60 }} autoFocus placeholder="Algo que el agente tenga que saber (opcional): «parcial, solo 200 unidades», «con fecha del mes anterior»…"
                 value={pidiendo} onChange={(e) => setPidiendo(e.target.value)} />
               <div className="row" style={{ gap: 6 }}>
-                <button className="btn primary sm" disabled={ocupado} onClick={() => hacer(() => http('POST', `/records/order/${record.id}/facturacion`, { nota: pidiendo }), 'Pedida: el agente la revisa y te avisa')}>Pedir factura</button>
+                <button className="btn primary sm" disabled={ocupado} onClick={() => hacer(() => http('POST', `/records/order/${record.id}/facturacion`, { nota: pidiendo }), 'Pedida: el agente la revisa y te avisa')}><Icon name="receipt" size={14} />Pedir factura</button>
                 <button className="btn ghost sm" onClick={() => setPidiendo(null)}>Cancelar</button>
               </div>
               <div className="small muted">No se emite nada todavía: el agente revisa el pedido y la factura sale cuando alguien la aprueba.</div>

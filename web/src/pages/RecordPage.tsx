@@ -12,7 +12,7 @@ import { AvisoSubida, BocetoChips, BocetosNegocioCard, BocetoVisor, BotonArchivo
 import { useCambioArchivos } from './CargarAdjunto';
 import { Select, useFloating } from '../Select';
 import { RemitosCard } from './Remitos';
-import { FacturacionCard } from './Facturacion';
+import { FacturacionCard, useFacturaPendiente } from './Facturacion';
 import { VisitantesCard } from './Documentos';
 import { ConsultasCard } from './Consultas';
 import { ConversacionPanel, useNoLeidosDe } from './Conversacion';
@@ -46,6 +46,7 @@ export default function RecordPage() {
   const ventas = esVentas(yo);
   const operaciones = esOperaciones(yo);
   const [peek, setPeek] = useState<{ type: ObjectType; id: number } | null>(null);
+  const facturaPendiente = useFacturaPendiente(type === 'order' ? Number(id) : null, data.data?.record?.props.factura_numero);
   useEffect(() => { if (data.data?.redirect) navigate(recordUrl(type, data.data.redirect), { replace: true }); }, [data.data, navigate, type]);
   if (data.error) return <div className="content"><div className="empty plain">{data.error} <Link to={`/${objectPath}`}>Volver</Link></div></div>;
   if (!data.data?.record) return <div className="content"><Cargando /></div>;
@@ -65,6 +66,8 @@ export default function RecordPage() {
             : <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />}
         </section>
         <aside className="right">
+          {/* Facturación va primero hasta que el pedido tenga la factura adjunta; después, en su lugar de siempre. */}
+          {type === 'order' && facturaPendiente && <FacturacionCard record={record} />}
           {type === 'company' && <ComprasCard record={record} grupo={grupoRes.data?.grupo ?? null} />}
           {(type === 'contact' || type === 'company') && <ConsultasCard type={type} id={record.id} />}
           {/* Email marketing (marketing.ts): si puede recibir, con qué permiso, o si se dio de baja. No en Producción ni Logística. */}
@@ -75,7 +78,7 @@ export default function RecordPage() {
           {type === 'deal' && <BocetosNegocioCard dealId={record.id} empresas={claveEmpresas(associations)} />}
           {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
           {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
-          {type === 'order' && <FacturacionCard record={record} />}
+          {type === 'order' && !facturaPendiente && <FacturacionCard record={record} />}
           {type === 'order' && <RemitosCard record={record} onChange={refresh} />}
           {type === 'order' && <FilesCard recordId={record.id} />}
           {RELATED[type].map((t) => (type === 'company' && t === 'company'
@@ -1589,6 +1592,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
   });
   const setChat = (v: boolean) => { setChatState(v); try { localStorage.setItem('crm:preview-chat', v ? '1' : '0'); } catch { /* sin memoria */ } };
   const sinLeer = useNoLeidosDe(id);
+  const facturaPendiente = useFacturaPendiente(type === 'order' ? id : null, data.data?.record?.props.factura_numero);
   const record = data.data?.record;
   const associations = data.data?.associations;
   const changed = () => { data.reload(); tl.reload(); onChange?.(); };
@@ -1685,6 +1689,9 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
           ))}
         </div>
         {compose && <Composer type={compose} record={record} associations={associations!} onClose={() => setCompose(null)} onSaved={() => { setCompose(null); changed(); }} />}
+        {/* El mismo recuadro de Facturación de la ficha (botón Facturar, preguntas del agente, aprobar), con sus mismos permisos.
+            Arriba de todo mientras el pedido no tenga la factura adjunta; después, abajo de los productos como en la ficha. */}
+        {type === 'order' && facturaPendiente && <FacturacionCard record={record} />}
         <div className="panel">
           <div className="panel-head"><h3>Acerca de {type === 'deal' ? 'este negocio' : type === 'company' ? 'esta empresa' : type === 'order' ? 'este pedido' : 'este contacto'}</h3></div>
           <div className="prop-list">{keyProps.map((p) => <PropRow key={p.name} type={type} prop={p} record={record} onSave={save} onHistory={setHist} />)}</div>
@@ -1695,6 +1702,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         {type === 'deal' && <FacturarCard record={record} />}
         {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={id} clave={claveEmpresas(associations)} onCambio={changed} />}
         {type === 'order' && <ProductsCard recordId={id} max={3} onCambio={onChange} empresas={claveEmpresas(associations)} />}
+        {type === 'order' && !facturaPendiente && <FacturacionCard record={record} />}
         {/* Los remitos y qué falta entregar, igual que en la ficha (el camioncito de la tarjeta del tablero los cuenta). */}
         {type === 'order' && <RemitosCard record={record} onChange={changed} />}
         {type === 'order' && <FilesCard recordId={id} />}

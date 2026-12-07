@@ -62,6 +62,32 @@ export const FICHA_TOOLS: Tool[] = [
     },
   },
   {
+    name: 'grupos_lista',
+    description: 'La lista de grupos económicos que usa el tablero: cada razón social (CUIT y cómo vino escrita en Finnegans) con su empresa y, '
+      + 'si está en un grupo «se mide junto», el grupo; y cada grupo con sus empresas. Con `buscar`, solo las filas que lo contienen.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { buscar: { type: 'string' } } },
+    run: async (a, ctx, env, _b, exec) => {
+      const l = await llamarApi(env, ctx, exec, 'GET', '/grupos/lista') as { razones: Array<Record<string, unknown>>; grupos: Array<{ nombre: string; empresas: Array<{ name: string }> }> };
+      const q = String(a.buscar ?? '').trim().toLowerCase();
+      if (!q) return l;
+      const t = (x: unknown) => String(x ?? '').toLowerCase().includes(q);
+      return { ...l, razones: l.razones.filter((z) => t(z.razon) || t(z.empresa) || t(z.grupo) || t(z.cuit)),
+        grupos: l.grupos.filter((g) => t(g.nombre) || g.empresas.some((e) => t(e.name))) };
+    },
+  },
+  {
+    name: 'grupo_razon_social',
+    description: 'Como el botón «cambiar grupo» del tablero: pasar una razón social (escrita como en Finnegans) al grupo de nombre `grupo` '
+      + '(op asignar; si no hay grupo con ese nombre, se junta con la empresa de ese nombre), o sacarla de su grupo (op sacar; queda relacionada).',
+    inputSchema: {
+      type: 'object',
+      properties: { razon: { type: 'string' }, op: { type: 'string', enum: ['asignar', 'sacar'] }, grupo: { type: 'string' } },
+      required: ['razon', 'op'],
+    },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', '/grupos/razon', { body: { razon: a.razon, op: a.op, grupo: a.grupo } }),
+  },
+  {
     name: 'bocetos',
     description: 'Los bocetos de un negocio o pedido (y, en un pedido, los de sus negocios), con estado (para_aprobar, aprobado), tipo y producto. '
       + 'Se suben desde la pantalla.',

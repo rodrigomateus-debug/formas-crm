@@ -397,6 +397,9 @@ test('conector: ficha extendida, con los permisos de la pantalla', async () => {
   ok(await deVera('grupo_empresas_cambiar', { accion: 'junto', company_id: emp.id, con: emp2.id }));
   assert.ok(JSON.stringify(ok(await deVera('grupo_empresas', { company_id: emp.id }))).includes(`Ficha conector B ${RUN}`));
   await igual(await deAna('grupo_empresas_cambiar', { accion: 'aparte', company_id: emp.id, con: emp2.id }), 'PUT', `/grupos/empresa/${emp.id}`, { con: emp2.id, modo: 'aparte' }, ana);
+  // La lista del tablero y su botón «cambiar grupo»: lo que ve Ana es lo mismo que le da la pantalla.
+  assert.ok(Array.isArray(ok(await deVera('grupos_lista', { buscar: RUN })).razones));
+  await igual(await deAna('grupo_razon_social', { razon: `NADIE ${RUN}`, op: 'sacar' }), 'POST', '/grupos/razon', { razon: `NADIE ${RUN}`, op: 'sacar' }, ana);
   // Notas de producto: las escribe Producción; Ventas las lee pero no las escribe.
   const sku = `TST${RUN}`.toUpperCase().slice(0, 12);
   const nota = { sku, texto: 'La tinta blanca no agarra', tipo: 'serigrafia', gravedad: 'ojo' };

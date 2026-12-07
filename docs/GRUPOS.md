@@ -58,3 +58,22 @@ Al combinar dos empresas, la que queda toma el lugar de la otra en su grupo (si 
   (`{nombre}`) y `GET /api/grupos/empresa/:id/registros?tipo=deal|order`.
 - Propiedades `grupo` y `estado_propio` (de solo lectura). Claude las ve en las compras de la empresa.
 - Pruebas: `test/grupos.test.mjs` y la de razones sociales y grupos en `test/clientes.test.mjs`.
+
+## El tablero (una sola lista)
+
+Pedido de Rodrigo del 07/12/2026: «unifiquemos el criterio y la lista de grupos de ambos; el Hub y el tablero van a estar muy
+conectados». La lista de grupos es **la del Hub**; el tablero (formas-tablero) ya no tiene una propia.
+
+- **Qué es un grupo para el tablero**: la empresa del Hub (que junta sus razones sociales por CUIT) o, si está en un grupo
+  «se mide junto», el grupo. Las relacionadas «se mide aparte» no se suman.
+- `GET /api/grupos/lista`: cada razón social que conoce el Hub (las anotadas, el CUIT cargado en cada empresa, la razón social
+  o el nombre de las empresas sin CUIT, y cada forma en
+  que vino escrita en los pedidos de Finnegans), con su empresa y su grupo; y cada grupo con sus empresas. El tablero la baja
+  cada noche antes de armarse. Solo las empresas que ve quien pide (el token del tablero ve todo).
+- `POST /api/grupos/razon` (`{razon, op: 'asignar', grupo}` o `{razon, op: 'sacar'}`): el botón «cambiar grupo» del tablero.
+  Busca la empresa de esa razón social (sin mayúsculas, tildes, espacios ni puntuación: «S.A.» = «SA») y la junta con el grupo, o la empresa, de ese
+  nombre; o la saca de su grupo (queda relacionada). Mismos permisos que en la ficha. Si la razón social no está en el Hub, o
+  hay dos empresas que coinciden, no adivina: contesta qué falta.
+- Claude: `grupos_lista` y `grupo_razon_social`.
+- **Intermediario de compra** (HH Global, Adare): compra a nombre de marcas y no es un grupo. Su venta va a la marca del
+  «Cliente final» del negocio (pendiente).

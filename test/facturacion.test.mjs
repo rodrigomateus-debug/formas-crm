@@ -121,13 +121,15 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   r = (await mcp('facturacion_tomar', { id })).structuredContent;
   assert.equal(r.accion, 'revisar');
   assert.ok(r.solicitud.eventos.some((e) => e.tipo === 'respuesta' && e.texto === 'Este mes'));
-  const body = { EmpresaCodigo: 'EMPRE01', TransaccionSubtipoCodigo: 'FCVTAELECT', Productos: [{ ProductoCodigo: 'X', Cantidad: 200, Precio: 100 }], Cliente: '2898' };
+  const body = { EmpresaCodigo: 'EMPRE01', TransaccionSubtipoCodigo: 'FCVTAELECT', Productos: [{ ProductoCodigo: 'X', Cantidad: 200, Precio: 100 }], Cliente: '2898',
+    NumeroComprobante: 'A-00006-00010998' };
+  const { NumeroComprobante: _n, ...sinNumero } = body;
   const tabla = { empresa: 'Formas Publicitarias SA', cliente: 'LABORATORIO CETUS SRL', comprobante: 'Factura A', items: [{ producto: 'X', cantidad: 200, precio: 100, subtotal: 20000 }],
     neto: 20000, iva: 4200, percepcion: 0, total: 24200 };
   assert.equal((await mcp('facturacion_proponer', { id, tabla })).isError, true, 'sin body no');
   const prop = (await mcp('facturacion_proponer', { id, tabla, body, avisos: ['Cliente nuevo'], cambios_ficha: ['Razón social según ARCA'] })).structuredContent;
   assert.equal(prop.estado, 'para_aprobar');
-  assert.equal(prop.huella, huella(body), 'la huella es el SHA-256 del JSON canónico');
+  assert.equal(prop.huella, huella(sinNumero), 'la huella es el SHA-256 del JSON canónico, sin el número de comprobante');
 
   // Aprobar: no el back office, no con un token (ni el de Claude), no con una huella vieja; sí el administrador principal.
   como(bo);
@@ -150,7 +152,9 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   assert.equal(r.accion, 'emitir');
   assert.equal(r.aprobada_huella, prop.huella);
   assert.equal((await mcp('facturacion_emitiendo', { id, huella: huella({ ...body, Cliente: 'otro' }), factura_ie: 'FC X 1' })).isError, true, 'otra huella: no se graba');
-  assert.equal((await mcp('facturacion_emitiendo', { id, huella: prop.huella, factura_ie: `FC PEDVTASTP-${RUN} 1` })).structuredContent.estado, 'emitiendo');
+  assert.equal((await mcp('facturacion_emitiendo', { id, body: { ...body, Cliente: 'otro' }, factura_ie: 'FC X 1' })).isError, true, 'otro body: no se graba');
+  // Otro número de comprobante (otra factura se ganó el aprobado): la aprobación sigue valiendo.
+  assert.equal((await mcp('facturacion_emitiendo', { id, body: { ...body, NumeroComprobante: 'A-00006-00010999' }, factura_ie: `FC PEDVTASTP-${RUN} 1` })).structuredContent.estado, 'emitiendo');
   // Grabando no se cancela.
   como(bo);
   assert.equal((await api('POST', `/facturaciones/${id}/cancelar`, {})).status, 409);

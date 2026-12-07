@@ -592,9 +592,10 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'facturacion_emitiendo',
-    description: 'Agente de facturación: llamalo justo ANTES del POST a Finnegans, con la huella del body que vas a mandar y su IdentificacionExterna. '
-      + 'Si la huella no es la aprobada o la aprobación venció, devuelve error: no grabes.',
-    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, huella: { type: 'string' }, factura_ie: { type: 'string' } }, required: ['id', 'huella', 'factura_ie'] },
+    description: 'Agente de facturación: llamalo justo ANTES del POST a Finnegans, con el `body` EXACTO que vas a mandar y su IdentificacionExterna (factura_ie). '
+      + 'El Hub lo compara con lo aprobado sin mirar NumeroComprobante: el número lo tomás al emitir (última con CAE + 1) y puede ser otro que el de la propuesta '
+      + 'sin volver a aprobar. Si cambió cualquier otra cosa o la aprobación venció, devuelve error: no grabes. (`huella` en vez de `body` sigue andando.)',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, body: { type: 'object' }, huella: { type: 'string' }, factura_ie: { type: 'string' } }, required: ['id', 'factura_ie'] },
     run: async (a, ctx, env) => emitiendo(env, ctx, Number(a.id), a),
   },
   {

@@ -450,10 +450,22 @@ export function canonico(v: unknown): string {
   if (v && typeof v === 'object') return `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonico((v as Record<string, unknown>)[k])}`).join(',')}}`;
   return JSON.stringify(v ?? null);
 }
-export async function huellaDe(body: unknown) {
-  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonico(body)));
+async function sha256(t: string) {
+  const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
+// La huella de lo que se aprueba: el body sin el número de comprobante. El número es correlativo y lo toma el agente al
+// emitir (última con CAE + 1): si otra factura se lo gana entre la aprobación y la emisión, la aprobación sigue valiendo
+// (07/12/2026: el 31983 tuvo que volver a aprobarse solo por el número).
+export async function huellaDe(body: unknown) {
+  if (body && typeof body === 'object' && !Array.isArray(body) && 'NumeroComprobante' in body) {
+    const { NumeroComprobante: _n, ...resto } = body as Record<string, unknown>;
+    return sha256(canonico(resto));
+  }
+  return sha256(canonico(body));
+}
+// La de antes (con el número), para las aprobadas antes del cambio.
+const huellaConNumero = (body: unknown) => sha256(canonico(body));
 
 export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unknown; body?: unknown; avisos?: unknown; cambios_ficha?: unknown }) {
   soloAgente(ctx);
@@ -479,12 +491,16 @@ export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unkn
 
 // Justo antes del POST a Finnegans: confirma que lo que se va a grabar es lo aprobado y deja anotada la identificación,
 // así una sesión que se corte no repite la factura (la siguiente arranca por el GET).
-export async function emitiendo(env: Env, ctx: Ctx, id: number, a: { huella?: unknown; factura_ie?: unknown }) {
+export async function emitiendo(env: Env, ctx: Ctx, id: number, a: { huella?: unknown; body?: unknown; factura_ie?: unknown }) {
   soloAgente(ctx);
   if (!(await facturacionConfig(env.DB)).activa) throw new HttpError(403, 'La facturación desde el Hub está apagada (Configuración): no grabes nada.');
   const f = await fila(env.DB, id);
   abiertaAgente(f, ['aprobada']);
-  if (!f.aprobada_huella || a.huella !== f.aprobada_huella) throw new HttpError(409, 'La huella no coincide con lo aprobado: no grabes. Mandá una propuesta nueva.');
+  // Con el body, la huella la calcula el Hub (sin el número; o con él, para las aprobadas antes del 07/12/2026).
+  const coincide = !!f.aprobada_huella && (a.body !== undefined
+    ? [await huellaDe(a.body), await huellaConNumero(a.body)].includes(f.aprobada_huella)
+    : a.huella === f.aprobada_huella);
+  if (!coincide) throw new HttpError(409, 'Lo que vas a grabar no es lo aprobado (fuera del número de comprobante): no grabes. Mandá una propuesta nueva.');
   if (!f.aprobada_at || Date.now() - Date.parse(f.aprobada_at) > APROBACION_VENCE) throw new HttpError(409, 'La aprobación venció: no grabes.');
   const ie = texto(a.factura_ie, 'la IdentificacionExterna de la factura')!;
   const g = await pasar(env.DB, f, ['aprobada'], { estado: 'emitiendo', factura_ie: ie.slice(0, 120) });

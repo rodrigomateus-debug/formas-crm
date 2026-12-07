@@ -711,8 +711,10 @@ export async function syncClickup(env: Env, opts: { full?: boolean; abiertos?: b
   }
   else if (opts.full || llenarProduccion || (!state.last && !state.scan)) out.scan = { full: true, step: 0, page: 0, since: started - 45 * 86_400_000, started };
   else if (!state.scan) out.scan = { full: false, step: 0, page: 0, since: state.last! - 5 * 60_000, started };
-  // Al arrancar una lectura completa o el repaso de abiertos, también los PDV abiertos que el CRM tiene en Producción.
-  if (out.scan?.full && out.scan !== state.scan) for (const pid of await pdvsAbiertosEnProduccion(db)) queue.set(pid, Math.max(queue.get(pid) ?? 0, started));
+  // Al arrancar una lectura completa o el repaso de abiertos, también los PDV abiertos que el CRM tiene en Producción. Van
+  // al final de la cola (prioridad 1): primero lo que cambió en ClickUp; estos se repasan con lo que sobre, en esta corrida
+  // o en las siguientes.
+  if (out.scan?.full && out.scan !== state.scan) for (const pid of await pdvsAbiertosEnProduccion(db)) queue.set(pid, Math.max(queue.get(pid) ?? 0, 1));
   try {
     const ctx = await systemCtx(env);
     // 1. La lista, de a páginas de 100 tareas (PDV y artículos).

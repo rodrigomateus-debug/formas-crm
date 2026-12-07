@@ -2,7 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Meta } from './meta';
 import { getRow, updateRecord } from './records';
-import { assertVisible, esBackoffice, esSuyo } from './alcance';
+import { assertVisible, atiende, esBackoffice, esSuyo } from './alcance';
 import { esSuperadmin } from './auth';
 import { createActivity } from './activities';
 import { completarFacturaEmitida } from './finnegans';
@@ -219,6 +219,26 @@ async function avisar(env: Env, ctx: Ctx, f: FacturacionRow, a: { solicitante?: 
   if (!ids.size) return;
   await env.DB.batch([...ids].map((id) => env.DB.prepare('INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, ?, ?, ?, ?)')
     .bind(id, 'facturacion', f.record_id, ctx.user.agente_facturacion ? null : ctx.user.id, detalle.slice(0, 300))));
+}
+
+// Pedido facturado (pedido de Rodrigo del 07/12/2026): a la vendedora del pedido y a su back office (quien la atiende, según
+// «Qué ve» con el perfil Back office), una notificación en el Hub y, a quien tiene «Avisos por mail», un mail con el link
+// al pedido, donde está la factura. A quien ya recibe el aviso de la solicitud (quien la pidió, quien aprueba) no se le repite.
+async function avisarFacturado(env: Env, ctx: Ctx, f: FacturacionRow, detalle: string) {
+  const row = await env.DB.prepare('SELECT props FROM records WHERE id = ?').bind(f.record_id).first<{ props: string }>();
+  const owner = Number(JSON.parse(row?.props ?? '{}').owner_id) || null;
+  if (!owner) return;
+  const ids = new Set<number>();
+  const vend = await env.DB.prepare('SELECT id FROM users WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(owner).first<{ id: number }>();
+  if (vend) ids.add(vend.id);
+  const { results } = await env.DB.prepare("SELECT * FROM users WHERE active = 1 AND deleted_at IS NULL AND ve_usuarios IS NOT NULL AND ve_usuarios != '[]'").all<User>();
+  for (const u of results) if (atiende(u).includes(owner)) ids.add(u.id);
+  ids.delete(ctx.user.id);
+  ids.delete(f.solicitada_por);
+  for (const id of await aprobadores(env)) ids.delete(id);
+  if (!ids.size) return;
+  await env.DB.batch([...ids].map((id) => env.DB.prepare('INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, 'facturado', f.record_id, null, detalle.slice(0, 300))));
 }
 
 export async function evento(db: D1Database, ctx: Ctx, id: number, tipo: string, texto: string | null) {
@@ -549,5 +569,6 @@ export async function resultado(env: Env, ctx: Ctx, id: number, a: Record<string
   const quien = f.aprobada_por ? (await env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(f.aprobada_por).first<{ name: string }>())?.name : null;
   await nota(env, ctx, f.record_id, `Factura ${numero} emitida desde el Hub${datos.cae ? ` (CAE ${datos.cae})` : ' (sin CAE)'}${quien ? `, aprobada por ${quien}` : ''}.`);
   await avisar(env, ctx, g, { solicitante: true, aprobadores: true }, `factura ${numero} emitida${datos.cae ? '' : ' (sin CAE)'}`);
+  await avisarFacturado(env, ctx, g, `Factura ${numero}${datos.total != null ? ` por $ ${datos.total.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ''}${datos.cae ? '' : ' (sin CAE)'}`);
   return vista(env.DB, g, false);
 }

@@ -205,9 +205,28 @@ export function useFacturaPendiente(recordId: number | null, facturaNumero?: unk
   return !adjunta;
 }
 
+interface ArchivoFactura { id: number; kind: string; ready?: boolean; meta: { numero?: string } }
+
+// El PDF de la factura emitida: «Ver factura» si ya bajó de Finnegans; si no, avisa que está en camino (la tarea
+// facturas-pdf.yml se dispara al emitir y reintenta) y deja volver a mirar sin recargar la página.
+function PdfFactura({ numero, archivos, onRecargar }: { numero?: string | null; archivos: ArchivoFactura[] | null | undefined; onRecargar: () => void }) {
+  if (!archivos) return null;
+  const facturas = archivos.filter((f) => f.kind === 'factura');
+  const f = facturas.find((x) => x.meta?.numero === numero) ?? facturas[0];
+  if (f?.ready) return <a className="btn sm ok" style={{ alignSelf: 'flex-start' }} href={`/api/files/${f.id}`} target="_blank" rel="noreferrer"><Icon name="receipt" size={14} />Ver factura</a>;
+  return (
+    <div className="row small muted" style={{ gap: 6 }}>
+      <span>PDF en camino: se baja solo de Finnegans en unos minutos.</span>
+      <button className="btn ghost sm" onClick={onRecargar}><Icon name="refresh" size={14} />Ver si llegó</button>
+    </div>
+  );
+}
+
 export function FacturacionCard({ record }: { record: CrmRecord }) {
   const toast = useToast();
   const v = useAsync(() => http<Vista>('GET', `/records/order/${record.id}/facturacion`), [record.id]);
+  // El PDF de la factura, para abrirlo desde el recuadro (pedido de Rodrigo del 07/12/2026: «que siempre muestre la factura»).
+  const archivos = useAsync(() => http<ArchivoFactura[]>('GET', `/records/order/${record.id}/files`), [record.id]);
   const [pidiendo, setPidiendo] = useState<string | null>(null);
   const [respuesta, setRespuesta] = useState('');
   const [verTabla, setVerTabla] = useState(false);
@@ -226,9 +245,10 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
   };
   const eventos = s?.eventos ?? [];
   const mostrados = verTodo ? eventos : eventos.slice(-4);
-  // Facturado y con la factura adjunta: solo la factura, para que la ficha y la vista previa queden limpias (pedido de
-  // Rodrigo del 07/12/2026). «Ver detalle» muestra la tabla, quién la aprobó y la historia.
-  if (s?.estado === 'emitida' && d.ya_facturado && !verTodo) {
+  // Emitida: solo la factura, para que la ficha y la vista previa queden limpias (pedido de Rodrigo del 07/12/2026). Se
+  // muestra apenas existe, aunque el PDF todavía no haya bajado o Finnegans no haya actualizado el saldo del pedido.
+  // «Ver detalle» muestra la tabla, quién la aprobó y la historia.
+  if (s?.estado === 'emitida' && s.factura && !verTodo) {
     return (
       <div className="panel">
         <div className="panel-head"><h3>Facturación</h3><span className="tag ok">Facturado</span></div>
@@ -239,6 +259,7 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
               {s.factura.cae && <div className="small muted">CAE {s.factura.cae}{s.factura.cae_vto ? ` (vence ${fmtDate(s.factura.cae_vto)})` : ''}</div>}
             </div>
           )}
+          <PdfFactura numero={s.factura?.numero} archivos={archivos.data} onRecargar={archivos.reload} />
           <MailFactura s={s} />
           <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setVerTodo(true)}>Ver detalle</button>
         </div>

@@ -194,6 +194,10 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ? { titulo: r.rec_name || 'Pedido', detalle: r.detalle ?? '', url: `${APP_URL(env)}/orders/${r.record_id}` }
       : r.kind === 'entrega'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.entrega === 'diferencias' ? `con diferencias${r.falta ? ` · falta ${r.falta}` : ''}` : `falta ${r.falta ?? 'entregar'}`, url: `${APP_URL(env)}/orders/${r.record_id}` }
+      // Facturación desde el Hub (facturacion.ts): el pedido ya está facturado (a la vendedora y su back office) y las novedades
+      // de una solicitud (a quien la pidió y a quien aprueba). El link lleva al pedido, donde está la factura.
+      : r.kind === 'facturado' || r.kind === 'facturacion'
+      ? { titulo: r.rec_name || 'Pedido', detalle: r.kind === 'facturado' ? `ya está facturado · ${r.detalle ?? ''} · ver la factura en el pedido` : (r.detalle ?? ''), url: `${APP_URL(env)}/orders/${r.record_id}` }
       : r.kind === 'tarea'
       ? { titulo: r.act_subject || 'Tarea', detalle: [r.act_due && `vence el ${fecha(r.act_due)}`, r.by_name && (r.detalle === 'colaborador' ? `te sumó ${r.by_name}` : `te la asignó ${r.by_name}`)].filter(Boolean).join(' · '),
           url: `${APP_URL(env)}/tasks?tarea=${r.activity_id}` }
@@ -204,14 +208,17 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
     const colgados = rows.filter((r) => r.kind.startsWith('colgado'));
     const manana = rows.filter((r) => r.kind === 'entrega_manana');
     const docs = rows.filter((r) => esDoc(r.kind));
-    const subject = docs.length === rows.length
+    const facturados = rows.filter((r) => r.kind === 'facturado');
+    const subject = facturados.length === rows.length
+      ? (rows.length === 1 ? `Ya está facturado: ${rows[0].rec_name ?? 'tu pedido'}` : `${rows.length} pedidos tuyos ya están facturados`)
+      : docs.length === rows.length
       ? (rows.length === 1 ? (rows[0].detalle ?? 'Abrieron un documento').replace(/:.*$/, '').replace(/\.$/, '').slice(0, 120) : `${rows.length} novedades de tus documentos`)
       : manana.length === rows.length
       ? (rows.length === 1 ? `Próxima entrega: ${rows[0].rec_name ?? 'un pedido'}` : `Próximas entregas: ${rows.length} pedidos`)
       : colgados.length === rows.length
       ? (rows.length === 1 ? (rows[0].kind === 'colgado_listo' ? `Ya se puede reprogramar: ${rows[0].rec_name ?? 'un pedido'}` : rows[0].kind === 'colgado_reaviso' ? `Sigue colgado en el cronograma: ${rows[0].rec_name ?? 'un pedido'}`
         : `Quedó pendiente en el cronograma: ${rows[0].rec_name ?? 'un pedido'}`) : `${rows.length} novedades de lo colgado en el cronograma`)
-      : colgados.length || manana.length || docs.length ? `Tenés ${rows.length} novedades en Formas Hub`
+      : colgados.length || manana.length || docs.length || facturados.length || rows.some((r) => r.kind === 'facturacion') ? `Tenés ${rows.length} novedades en Formas Hub`
       : menciones.length === rows.length
       ? (rows.length === 1 ? `${quien[0] ?? 'Alguien'} te mencionó en «${(rows[0].kind === 'tarea_mencion' ? rows[0].act_subject : rows[0].rec_name) ?? 'una conversación'}»` : `Te mencionaron ${rows.length} veces en Formas Hub`)
       : entregas.length === rows.length
@@ -227,12 +234,16 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Quedó pendiente en el cronograma (no se pudo hacer)', lineas.filter((_, i) => rows[i].kind === 'colgado')],
       ['Ya se puede reprogramar (se destrabó lo que lo colgó)', lineas.filter((_, i) => rows[i].kind === 'colgado_listo')],
       ['Sigue colgado hace más de una semana', lineas.filter((_, i) => rows[i].kind === 'colgado_reaviso')],
-      ['Asignado a vos', lineas.filter((_, i) => rows[i].kind !== 'entrega' && rows[i].kind !== 'entrega_manana' && !rows[i].kind.startsWith('colgado') && !esMencion(rows[i].kind) && !esDoc(rows[i].kind))],
+      ['Pedidos facturados', lineas.filter((_, i) => rows[i].kind === 'facturado')],
+      ['Facturación', lineas.filter((_, i) => rows[i].kind === 'facturacion')],
+      ['Asignado a vos', lineas.filter((_, i) => rows[i].kind !== 'entrega' && rows[i].kind !== 'entrega_manana' && !rows[i].kind.startsWith('colgado') && !esMencion(rows[i].kind) && !esDoc(rows[i].kind)
+        && rows[i].kind !== 'facturado' && rows[i].kind !== 'facturacion')],
     ].filter(([, ls]) => ls.length) as Array<[string, Linea[]]>;
-    const { text, html } = cuerpo(env, docs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo que mandaste desde Documentos:`
+    const { text, html } = cuerpo(env, facturados.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, ${rows.length === 1 ? 'este pedido ya está facturado' : 'estos pedidos ya están facturados'}:`
+      : docs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo que mandaste desde Documentos:`
       : manana.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, estos pedidos se entregan el próximo día hábil:`
       : colgados.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo colgado en el cronograma:`
-      : colgados.length || manana.length || docs.length ? `Hola ${u.user_name.split(' ')[0]}, tenés estas novedades en Formas Hub:`
+      : colgados.length || manana.length || docs.length || facturados.length || rows.some((r) => r.kind === 'facturacion') ? `Hola ${u.user_name.split(' ')[0]}, tenés estas novedades en Formas Hub:`
       : menciones.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, te mencionaron en:`
       : entregas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, a estos pedidos les falta entregar algo según sus remitos:`
       : `Hola ${u.user_name.split(' ')[0]}, te asignaron esto en Formas Hub:`, grupos);

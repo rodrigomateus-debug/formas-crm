@@ -30,6 +30,9 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   const prod = (await api('POST', '/users', { email: `prod.fact.${RUN}@formas.ar`, name: `Sole ${RUN}`, profile: 'produccion', role: 'member' })).data;
   const agente = (await api('POST', '/users', { email: `agente.fact.${RUN}@formas.ar`, name: `Agente ${RUN}`, profile: 'comercial', role: 'member' })).data;
   assert.equal((await api('PATCH', `/users/${bo.id}`, { ve_usuarios: [vend.id] })).status, 200);
+  // Otra back office de la misma vendedora, que no pidió la factura: igual se entera cuando sale.
+  const bo2 = (await api('POST', '/users', { email: `bo2.fact.${RUN}@formas.ar`, name: `Paula ${RUN}`, perfiles: ['backoffice'], role: 'member' })).data;
+  assert.equal((await api('PATCH', `/users/${bo2.id}`, { ve_usuarios: [vend.id] })).status, 200);
   assert.equal((await api('PATCH', `/users/${agente.id}`, { agente_facturacion: true })).status, 200);
   // Solo un superadmin marca quién aprueba.
   como(bo);
@@ -178,6 +181,15 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   // Ya facturado (factura adjunta y nada por facturar): no se pide otra. Si Finnegans dice que falta una parte, sí.
   assert.equal(v.puede_pedir, false, 'ya facturado: sin botón Facturar');
   assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && /emitida/.test(n.texto)));
+  // La vendedora y su otra back office reciben «Ya está facturado» con el número; quien la pidió ya tiene el aviso de arriba.
+  for (const u of [vend, bo2]) {
+    como(u);
+    const n = (await api('GET', '/notificaciones')).data.items.find((x) => x.kind === 'facturado' && x.record_id === pedido.id);
+    assert.ok(n, `aviso de facturado para ${u.email}`);
+    assert.match(n.texto, /A-00006-00010999/);
+  }
+  como(bo);
+  assert.ok(!(await api('GET', '/notificaciones')).data.items.some((x) => x.kind === 'facturado' && x.record_id === pedido.id), 'quien la pidió no recibe dos avisos');
   sql(`UPDATE records SET props = json_set(props, '$.importe_por_facturar', 5000) WHERE id = ${Number(pedido.id)}`);
   assert.equal((await api('GET', `/records/order/${pedido.id}/facturacion`)).data.puede_pedir, true, 'se puede pedir otra (por ejemplo, una parcial más)');
   assert.deepEqual((({ enviado, texto }) => ({ enviado, texto }))((await api('GET', `/records/order/${pedido.id}/facturacion`)).data.actual.mail),

@@ -194,7 +194,9 @@ export async function facturacionDelPedido(env: Env, ctx: Ctx, recordId: number)
     sin_pedido_finnegans: !/PEDVTA/i.test(String(p.pedido_finnegans ?? '')),
     // Por qué no aparece «Facturar», para decirlo en el recuadro en vez de esconderlo (07/12/2026: una admin no veía el
     // botón y no sabía por qué).
-    motivo_no_pide: !cfg.activa || abierta || !pide ? null
+    motivo_no_pide: !cfg.activa || abierta ? null
+      : ctx.user.agente_facturacion && ctx.user.role === 'admin' ? 'Tu usuario está marcado como «Agente de facturación» (Configuración → Facturación): así no pide facturas. Esa marca va solo en el usuario del agente.'
+      : !pide ? null
       : ctx.realUser ? 'Estás viendo el Hub como otra persona: para pedir la factura, volvé a tu usuario.'
       : p.hs_pipeline_stage === ANULADO ? 'El pedido está anulado.'
       : !/PEDVTA/i.test(String(p.pedido_finnegans ?? '')) ? 'Todavía no tiene el pedido de Finnegans (PEDVTA…): el botón aparece cuando se sincroniza.'

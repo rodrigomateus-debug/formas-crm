@@ -21,7 +21,7 @@ const top = async (g, l, t) => {
   console.log(`\n== ${t}: total ms | n | ms prom | filas leídas | escritas | consulta ==`);
   for (const r of d?.d1QueriesAdaptiveGroups ?? []) console.log(Math.round(r.sum.queryDurationMs), r.count, Math.round(r.avg.queryDurationMs), r.sum.rowsRead, r.sum.rowsWritten, String(r.dimensions.query).replace(/\s+/g, ' ').slice(0, 260));
 };
-// await top(vdesde, vhasta, `Ventana ${vdesde}–${vhasta}`);
+await top(vdesde, vhasta, `Ventana ${vdesde}–${vhasta}`);
 
 // Por minuto, las consultas más pesadas de la ventana.
 const pm = await gql(`query($a:String!,$d:String!,$g:Time!,$l:Time!){viewer{accounts(filter:{accountTag:$a}){d1QueriesAdaptiveGroups(limit:40,filter:{databaseId:$d,datetime_geq:$g,datetime_leq:$l},orderBy:[sum_queryDurationMs_DESC]){count dimensions{datetimeMinute query} sum{queryDurationMs rowsRead}}}}}`, { a: acc, d: dbId, g: vdesde, l: vhasta });

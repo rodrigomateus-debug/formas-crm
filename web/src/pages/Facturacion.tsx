@@ -233,7 +233,19 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
   const [verTodo, setVerTodo] = useState(false);
   const [ocupado, setOcupado] = useState(false);
   const d = v.data;
-  if (!d) return v.loading ? null : null;
+  // Si no se pudo leer, se dice (07/12/2026: a una admin el recuadro le desaparecía sin explicación).
+  if (!d) {
+    if (v.loading || !v.error) return null;
+    return (
+      <div className="panel">
+        <div className="panel-head"><h3>Facturación</h3></div>
+        <div className="panel-body stack small" style={{ gap: 6 }}>
+          <div className="fact-row bad">No se pudo cargar la facturación de este pedido: {String(v.error)}</div>
+          <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={v.reload}><Icon name="refresh" size={14} />Reintentar</button>
+        </div>
+      </div>
+    );
+  }
   const s = d.actual;
   // Sin la facturación prendida y sin nada pedido antes, el recuadro no aparece.
   if (!d.activa && !s) return null;

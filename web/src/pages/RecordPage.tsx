@@ -1356,7 +1356,7 @@ function FilesCard({ recordId }: { recordId: number }) {
             : <span className="small muted" title="Se baja sola de Finnegans en la próxima hora">PDF en camino</span>}
         </div>
       ))}
-      {!list.length && <div className="panel-body muted small">{files.loading ? <Cargando chico /> : 'Cuando Finnegans tenga la factura con CAE, aparece acá sola.'}</div>}
+      {!list.length && <div className="panel-body muted small">{files.loading ? <Cargando chico /> : 'Cuando Finnegans tenga la factura con CAE, aparece acá sola. Para pedirla, el botón «Facturar» está arriba, en el recuadro Facturación.'}</div>}
     </div>
   );
 }

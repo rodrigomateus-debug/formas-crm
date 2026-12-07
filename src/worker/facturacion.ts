@@ -40,14 +40,48 @@ export interface FacturacionRow {
 
 // ---------- Configuración ----------
 
-export interface FacturacionConfig { activa: boolean }
+// `horario`: cuándo corre la tarea programada del agente (hora de Argentina), para que el pedido diga «Próxima facturación:
+// hoy a las 12:00» (pedido de Rodrigo del 07/12/2026). Tiene que coincidir con la tarea programada de Claude: cambiarlo acá
+// no cambia la tarea. Por defecto, lo acordado el 03/12/2026: cada hora, de lunes a viernes de 9 a 19.
+export interface Horario { dias: number[]; desde: number; hasta: number; minuto: number }
+export const HORARIO_DEFECTO: Horario = { dias: [1, 2, 3, 4, 5], desde: 9, hasta: 19, minuto: 0 };
+export interface FacturacionConfig { activa: boolean; horario: Horario }
 export async function facturacionConfig(db: D1Database): Promise<FacturacionConfig> {
   const r = await db.prepare("SELECT value FROM settings WHERE key = 'facturacion'").first<{ value: string }>();
-  return { activa: false, ...(r ? JSON.parse(r.value) : {}) };
+  const v = r ? JSON.parse(r.value) : {};
+  return { activa: false, ...v, horario: { ...HORARIO_DEFECTO, ...(v.horario ?? {}) } };
 }
+function horarioValido(h: unknown): Horario {
+  const o = (h && typeof h === 'object' ? h : {}) as Record<string, unknown>;
+  const ent = (v: unknown, min: number, max: number, nombre: string) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < min || n > max) throw new HttpError(400, `Horario: ${nombre} tiene que ser un número entre ${min} y ${max}.`);
+    return n;
+  };
+  const dias = Array.isArray(o.dias) ? [...new Set(o.dias.map((d) => ent(d, 0, 6, 'cada día (0 domingo … 6 sábado)')))].sort() : [];
+  if (!dias.length) throw new HttpError(400, 'Horario: elegí al menos un día.');
+  const desde = ent(o.desde, 0, 23, 'la hora de la primera corrida');
+  const hasta = ent(o.hasta, 0, 23, 'la hora de la última corrida');
+  if (hasta < desde) throw new HttpError(400, 'Horario: la última corrida no puede ser antes que la primera.');
+  return { dias, desde, hasta, minuto: ent(o.minuto ?? 0, 0, 59, 'el minuto') };
+}
+
+// La próxima corrida del agente según el horario, en hora de Argentina (UTC−3, sin horario de verano). null si no hay.
+const AR = -3 * 3600_000;
+export function proximaTanda(h: Horario, desde: Date = new Date()): string | null {
+  const local = new Date(desde.getTime() + AR);
+  for (let i = 0; i < 8 * 24; i++) {
+    const t = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), local.getUTCHours() + i, h.minuto));
+    if (t.getTime() <= local.getTime()) continue;
+    if (h.dias.includes(t.getUTCDay()) && t.getUTCHours() >= h.desde && t.getUTCHours() <= h.hasta) return new Date(t.getTime() - AR).toISOString();
+  }
+  return null;
+}
+
 export async function guardarFacturacionConfig(env: Env, ctx: Ctx, body: Partial<FacturacionConfig>) {
   if (!esSuperadmin(env, ctx.realUser ?? ctx.user)) throw new HttpError(403, 'Solo un superadmin prende o apaga la facturación desde el Hub.');
-  const cfg = { ...(await facturacionConfig(env.DB)), ...(body.activa !== undefined ? { activa: !!body.activa } : {}) };
+  const cfg = { ...(await facturacionConfig(env.DB)), ...(body.activa !== undefined ? { activa: !!body.activa } : {}),
+    ...(body.horario !== undefined ? { horario: horarioValido(body.horario) } : {}) };
   await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('facturacion', ?)").bind(JSON.stringify(cfg)).run();
   return cfg;
 }
@@ -133,6 +167,9 @@ export async function facturacionDelPedido(env: Env, ctx: Ctx, recordId: number)
     // Botón «Urgente: revisarla ya» (facturacionDisparo.ts): dispara al agente en GitHub Actions sin esperar la corrida de cada hora.
     urgente: cfg.activa && !!env.FACT_GH_TOKEN,
     puede_responder: !!abierta && !ctx.realUser && (pide || aprueba || abierta.solicitada_por === ctx.user.id) && ctx.user.role !== 'viewer',
+    // Cuándo corre el agente y quién aprueba, para que el pedido diga en qué está y a quién pedirle que apure (07/12/2026).
+    agente: { activa: cfg.activa, proxima: cfg.activa ? proximaTanda(cfg.horario) : null, horario: cfg.horario },
+    aprobadores: await quienesAprueban(env),
     actual: abierta ? await vista(env.DB, abierta) : results[0] ? await vista(env.DB, results[0]) : null,
     anteriores: await Promise.all(results.filter((f) => f !== (abierta ?? results[0])).map((f) => vista(env.DB, f, false))),
   };
@@ -140,11 +177,14 @@ export async function facturacionDelPedido(env: Env, ctx: Ctx, recordId: number)
 
 // ---------- Avisos (la campanita) y línea de tiempo ----------
 
-async function aprobadores(env: Env) {
+// Quiénes pueden aprobar la emisión: los mismos a los que les llega el aviso. Con nombre, para que el pedido diga
+// «Esperando la autorización de …» y el comercial sepa a quién pedirle que apure (07/12/2026).
+async function quienesAprueban(env: Env) {
   const { results } = await env.DB.prepare('SELECT * FROM users WHERE active = 1 AND deleted_at IS NULL AND (aprueba_facturas = 1 OR LOWER(email) = LOWER(?))')
     .bind(env.ADMIN_EMAIL ?? '').all<User>();
-  return results.filter((u) => apruebaFacturas(env, u)).map((u) => u.id);
+  return results.filter((u) => apruebaFacturas(env, u)).map((u) => ({ id: u.id, name: u.name }));
 }
+async function aprobadores(env: Env) { return (await quienesAprueban(env)).map((u) => u.id); }
 
 async function avisar(env: Env, ctx: Ctx, f: FacturacionRow, a: { solicitante?: boolean; aprobadores?: boolean }, detalle: string) {
   const ids = new Set<number>();

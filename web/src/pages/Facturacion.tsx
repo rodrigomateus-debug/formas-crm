@@ -21,6 +21,49 @@ interface Solicitud {
 interface Vista {
   activa: boolean; puede_pedir: boolean; puede_aprobar: boolean; puede_responder: boolean; sin_pedido_finnegans: boolean; urgente?: boolean;
   actual: Solicitud | null; anteriores: Solicitud[];
+  agente?: { activa: boolean; proxima: string | null }; aprobadores?: Array<{ id: number; name: string }>; ya_facturado?: boolean;
+}
+
+// «hoy a las 12:00», «mañana a las 9:00», «el lunes a las 9:00»: la próxima tanda del agente, en hora de Argentina.
+const AR = 'America/Argentina/Buenos_Aires';
+const diaAr = (d: Date) => d.toLocaleDateString('en-CA', { timeZone: AR });
+export function cuandoTanda(iso: string) {
+  const d = new Date(iso);
+  const hora = d.toLocaleTimeString('es-AR', { timeZone: AR, hour: '2-digit', minute: '2-digit', hour12: false });
+  const hoy = new Date();
+  if (diaAr(d) === diaAr(hoy)) return `hoy a las ${hora}`;
+  if (diaAr(d) === diaAr(new Date(hoy.getTime() + 86_400_000))) return `mañana a las ${hora}`;
+  return `el ${d.toLocaleDateString('es-AR', { timeZone: AR, weekday: 'long' })} a las ${hora}`;
+}
+const lista = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} o ${xs[xs.length - 1]}`);
+
+// En qué está la factura, dicho claro arriba del recuadro: en cola (y cuándo la toma el agente), en proceso, esperando una
+// respuesta, esperando la autorización (y de quién, para pedirle que apure), autorizada, facturada o con error
+// (pedido de Rodrigo del 07/12/2026).
+function EstadoClaro({ s, d }: { s: Solicitud; d: Vista }) {
+  const prox = d.agente?.activa && d.agente.proxima ? cuandoTanda(d.agente.proxima) : null;
+  const apagado = d.agente && !d.agente.activa;
+  const quienes = (d.aprobadores ?? []).map((u) => u.name).filter(Boolean);
+  const [clase, titulo, detalle]: [string, string, string | null] = (() => {
+    switch (s.estado) {
+      case 'solicitada': return ['info', 'En cola', apagado ? 'El agente está apagado: no la toma hasta que prendan la facturación (Configuración → Facturación).'
+        : prox ? `El agente la toma en la próxima tanda, ${prox}.` : 'El agente la toma en la próxima tanda.'];
+      case 'en_revision': return ['info', 'En proceso', 'El agente la está revisando.'];
+      case 'con_preguntas': return ['warn', 'Esperando una respuesta', 'El agente preguntó algo: contestalo acá abajo para que siga.'];
+      case 'para_aprobar': return ['warn', 'Esperando autorización', quienes.length ? `La tiene que autorizar ${lista(quienes)}.` : 'La autoriza quien tiene «Aprueba facturas».'];
+      case 'aprobada': return ['ok', 'Autorizada', apagado ? 'El agente está apagado: la emite cuando prendan la facturación.'
+        : prox ? `El agente la emite en la próxima tanda, ${prox}.` : 'El agente la emite en la próxima tanda.'];
+      case 'emitiendo': return ['info', 'Emitiendo', 'El agente la está grabando en Finnegans.'];
+      case 'emitida': return ['ok', 'Facturado', null];
+      case 'error': return ['bad', 'Con error', 'El agente no pudo facturarla. Revisá el motivo y pedila de nuevo.'];
+      default: return ['bad', 'Cancelada', null];
+    }
+  })();
+  return (
+    <div className={`fact-estado ${clase}`} role="status">
+      <b>{titulo}</b>{detalle && <span> · {detalle}</span>}
+    </div>
+  );
 }
 
 const ESTADO: Record<Estado, { label: string; tag: string }> = {
@@ -157,12 +200,31 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
   };
   const eventos = s?.eventos ?? [];
   const mostrados = verTodo ? eventos : eventos.slice(-4);
+  // Facturado y con la factura adjunta: solo la factura, para que la ficha y la vista previa queden limpias (pedido de
+  // Rodrigo del 07/12/2026). «Ver detalle» muestra la tabla, quién la aprobó y la historia.
+  if (s?.estado === 'emitida' && d.ya_facturado && !verTodo) {
+    return (
+      <div className="panel">
+        <div className="panel-head"><h3>Facturación</h3><span className="tag ok">Facturado</span></div>
+        <div className="panel-body stack" style={{ gap: 6 }}>
+          {s.factura && (
+            <div className="fact-row ok" style={{ color: 'inherit' }}>
+              <b>{s.factura.numero}</b>{s.factura.total != null ? ` · ${plata(s.factura.total)}` : ''}
+              {s.factura.cae && <div className="small muted">CAE {s.factura.cae}{s.factura.cae_vto ? ` (vence ${fmtDate(s.factura.cae_vto)})` : ''}</div>}
+            </div>
+          )}
+          <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setVerTodo(true)}>Ver detalle</button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className="panel">
       <div className="panel-head"><h3>Facturación</h3>{s && <span className={`tag ${ESTADO[s.estado].tag}`}>{ESTADO[s.estado].label}</span>}</div>
       <div className="panel-body stack" style={{ gap: 10 }}>
         {s && (abierta || s.estado !== 'cancelada') && (
           <>
+            <EstadoClaro s={s} d={d} />
             {s.estado === 'emitida' && s.factura && (
               <div className="fact-row ok" style={{ color: 'inherit' }}>
                 <b>{s.factura.numero}</b>{s.factura.total != null ? ` · ${plata(s.factura.total)}` : ''}
@@ -230,8 +292,11 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
           </>
         )}
         {d.puede_pedir && (pidiendo == null
-          ? <button className="btn primary sm" style={{ alignSelf: 'flex-start' }} onClick={() => setPidiendo('')}
-            title="Pide la factura: el agente revisa el pedido y la propone para aprobar"><Icon name="receipt" size={14} />Facturar</button>
+          ? <div className="row wrap" style={{ gap: 8 }}>
+            <button className="btn primary sm" onClick={() => setPidiendo('')}
+              title="Pide la factura: el agente revisa el pedido y la propone para aprobar"><Icon name="receipt" size={14} />Facturar</button>
+            {d.agente?.proxima && <span className="small muted">Próxima facturación: {cuandoTanda(d.agente.proxima)}</span>}
+          </div>
           : (
             <div className="stack" style={{ gap: 6 }}>
               <textarea className="input" style={{ minHeight: 60 }} autoFocus placeholder="Algo que el agente tenga que saber (opcional): «parcial, solo 200 unidades», «con fecha del mes anterior»…"
@@ -240,7 +305,7 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
                 <button className="btn primary sm" disabled={ocupado} onClick={() => hacer(() => http('POST', `/records/order/${record.id}/facturacion`, { nota: pidiendo }), 'Pedida: el agente la revisa y te avisa')}><Icon name="receipt" size={14} />Pedir factura</button>
                 <button className="btn ghost sm" onClick={() => setPidiendo(null)}>Cancelar</button>
               </div>
-              <div className="small muted">No se emite nada todavía: el agente revisa el pedido y la factura sale cuando alguien la aprueba.</div>
+              <div className="small muted">No se emite nada todavía: el agente revisa el pedido{d.agente?.proxima ? ` en la próxima tanda (${cuandoTanda(d.agente.proxima)})` : ''} y la factura sale cuando alguien la aprueba.</div>
             </div>
           ))}
         {v.loading && <Cargando chico />}

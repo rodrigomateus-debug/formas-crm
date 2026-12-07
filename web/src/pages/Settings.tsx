@@ -24,12 +24,39 @@ export default function Settings() {
   );
 }
 
+// Cuándo corre el agente (hora de Argentina): con esto el pedido dice «Próxima facturación: hoy a las 12:00». Tiene que
+// coincidir con la tarea programada de Claude; cambiarlo acá no cambia la tarea (pedido de Rodrigo del 07/12/2026).
+const DIAS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
+function HorarioAgente({ h, puede, onGuardado }: { h: { dias: number[]; desde: number; hasta: number; minuto: number }; puede: boolean; onGuardado: () => void }) {
+  const toast = useToast();
+  const [v, setV] = useState(h);
+  const cambiado = JSON.stringify(v) !== JSON.stringify(h);
+  const horas = Array.from({ length: 24 }, (_, i) => i);
+  const dos = (n: number) => String(n).padStart(2, '0');
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <span className="small">Corre cada hora, a los <input className="input" type="number" min={0} max={59} disabled={!puede} style={{ width: 64 }} value={v.minuto}
+        onChange={(e) => setV({ ...v, minuto: Math.max(0, Math.min(59, Number(e.target.value) || 0)) })} aria-label="Minuto de cada hora" /> minutos, de las{' '}
+        <Select style={{ width: 80, display: 'inline-flex' }} disabled={!puede} value={v.desde} onChange={(e) => setV({ ...v, desde: Number(e.target.value) })} aria-label="Primera corrida">{horas.map((x) => <option key={x} value={x}>{dos(x)}</option>)}</Select> a las{' '}
+        <Select style={{ width: 80, display: 'inline-flex' }} disabled={!puede} value={v.hasta} onChange={(e) => setV({ ...v, hasta: Number(e.target.value) })} aria-label="Última corrida">{horas.map((x) => <option key={x} value={x}>{dos(x)}</option>)}</Select> (hora de Argentina).</span>
+      <div className="row wrap" style={{ gap: 10 }}>
+        {DIAS.map((n, i) => <label key={n} className="row small" style={{ gap: 4 }}><input type="checkbox" disabled={!puede} checked={v.dias.includes(i)}
+          onChange={() => setV({ ...v, dias: v.dias.includes(i) ? v.dias.filter((x) => x !== i) : [...v.dias, i].sort() })} />{n}</label>)}
+        {puede && cambiado && <button className="btn sm primary" onClick={async () => {
+          try { await http('PUT', '/facturacion/config', { horario: v }); toast('Horario guardado'); onGuardado(); } catch (e) { toast((e as Error).message, true); }
+        }}>Guardar horario</button>}
+      </div>
+      <span className="muted small">Es lo que el pedido muestra como «Próxima facturación». Tiene que coincidir con la tarea programada de Claude: cambiarlo acá no la cambia.</span>
+    </div>
+  );
+}
+
 // Facturación desde el Hub (src/worker/facturacion.ts, docs/FACTURACION.md): el interruptor, quién aprueba la emisión y el
 // usuario del agente. Lo cambian solo los superadmins.
 function FacturacionConfig() {
   const { meta } = useMeta();
   const toast = useToast();
-  const cfg = useAsync(() => http<{ activa: boolean; disparo: { configurado: boolean; ultimo_at?: string; ok?: boolean; sesion_url?: string; error?: string } }>('GET', '/facturacion/config'), []);
+  const cfg = useAsync(() => http<{ activa: boolean; horario?: { dias: number[]; desde: number; hasta: number; minuto: number }; disparo: { configurado: boolean; ultimo_at?: string; ok?: boolean; sesion_url?: string; error?: string } }>('GET', '/facturacion/config'), []);
   const [probando, setProbando] = useState(false);
   const d = cfg.data?.disparo;
   const users = useAsync(() => http<Array<UsuarioFila & { aprueba_facturas?: number; agente_facturacion?: number }>>('GET', '/users'), []);
@@ -51,7 +78,8 @@ function FacturacionConfig() {
       </label>
       <div className="stack" style={{ gap: 4 }}>
         <b>El agente</b>
-        {!d?.configurado ? <span className="muted small">Corre solo cada hora, de lunes a viernes de 9 a 19, desde la tarea programada de Claude de facturación.
+        {cfg.data?.horario && <HorarioAgente h={cfg.data.horario} puede={puede} onGuardado={cfg.reload} />}
+        {!d?.configurado ? <span className="muted small">Corre solo según ese horario, desde la tarea programada de Claude de facturación.
           Para lo urgente, en el pedido está «Urgente: revisarla ya» (GitHub Actions, ver docs/FACTURACION.md).</span>
           : <span className="small">{!d.ultimo_at ? 'Conectado. Todavía no se despertó nunca.'
             : <>{d.ok ? 'Se despertó' : 'Falló al despertarlo'} el {new Date(d.ultimo_at).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' })}

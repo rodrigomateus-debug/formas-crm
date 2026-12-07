@@ -2,6 +2,7 @@
 // Necesita en .dev.vars las variables de .dev.vars.example (CLICKUP_* y FINNEGANS_* apuntando a localhost:8797).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { googleFalso } from './google-falso.mjs';
 
@@ -246,6 +247,14 @@ test('pedidos desde ClickUp: alta, regla de la vendedora, estado por artículos,
   const auth = { authorization: `Bearer ${tok}` };
   const pend = (await api('GET', '/hooks/facturas/pendientes', undefined, auth)).data;
   assert.ok(pend.some((p) => p.id === fac.id && p.transaccion_id === 555));
+  // La que deja el agente de facturación al emitir no trae el id interno: el sincronizador lo completa, así baja el PDF
+  // (07/12/2026, una quedó en «PDF en camino»). La migración 0131 pone esas en la cola.
+  const d1 = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', q], { stdio: 'pipe' });
+  d1(`UPDATE files SET meta = json_remove(meta, '$.transaccion_id') WHERE id = ${fac.id}`);
+  assert.ok((await api('GET', '/hooks/facturas/pendientes', undefined, auth)).data.some((p) => p.id === fac.id && !p.transaccion_id));
+  d1(`INSERT OR IGNORE INTO facturas_pendientes (record_id, ie) VALUES (${o.id}, 'FC PEDVTASTP-${PDV.padStart(8, '0')} 1')`);
+  await api('POST', '/integrations/finnegans/sync');
+  assert.ok((await api('GET', '/hooks/facturas/pendientes', undefined, auth)).data.some((p) => p.id === fac.id && p.transaccion_id === 555), 'el sincronizador completa el id');
   assert.equal((await api('PUT', `/hooks/facturas/${fac.id}/pdf`, 'no soy un pdf', { ...auth, 'content-type': 'application/pdf' })).status, 400);
   assert.equal((await api('PUT', `/hooks/facturas/${fac.id}/pdf`, new Uint8Array(PDF), { ...auth, 'content-type': 'application/pdf' })).status, 200);
   const pdf = await api('GET', `/files/${fac.id}`);

@@ -11,6 +11,7 @@ import { costosLogoDeArticulos, type CostoLogo } from './costoslogo';
 import { ocsDeCodigo, ocsDePedidos, sinCodigos, type OcRef } from './ordenescompra';
 import { conPerfilSql, tienePerfil } from './alcance';
 import { recalcularTallesPdvs } from './tallesdb';
+import { etapaDesdeProduccion, tareaDelHub, type TareaNueva } from './produccionhub';
 import { compararTalles, costoLogoDeGrupo, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION, type CostoLogoTalles } from './talles';
 
 // Producción en el CRM (pedido de Rodrigo del 12/11/2026). Producción (Ceci y Sole) trabaja en ClickUp con la vista «Estado
@@ -468,17 +469,38 @@ export async function completarProveedores(env: Env, b: Budget, opts: { max?: nu
 
 // ---------- Configuración: qué unidades se trabajan desde el CRM ----------
 
-export interface ProduccionConfig { unidades: string[] }
+// `replica_clickup`: si el Hub le escribe a ClickUp y lee de ClickUp (como hasta diciembre de 2026). Apagada, el Hub es la
+// fuente de Producción (produccionhub.ts): los cambios quedan solo acá, los PDV nuevos los arma el Hub con los productos
+// del pedido de Finnegans y la sincronización con ClickUp no corre. `hub_desde`: cuándo se apagó (los pedidos creados
+// desde entonces arman su PDV en el Hub; los anteriores ya tienen el suyo, el que vino de ClickUp).
+export interface ProduccionConfig { unidades: string[]; replica_clickup: boolean; hub_desde: string | null }
 export const UNIDADES_PEC = ['FORMAS SHOP', 'CORPORATE', 'NO ESTRÉS', 'MERCADO LIBRE'];
 export async function produccionConfig(db: D1Database): Promise<ProduccionConfig> {
   const r = await db.prepare("SELECT value FROM settings WHERE key = 'produccion'").first<{ value: string }>();
-  try { const c = r ? JSON.parse(r.value) : null; if (c && Array.isArray(c.unidades)) return { unidades: c.unidades }; } catch { /* rota: la de siempre */ }
-  return { unidades: ['FORMAS SHOP'] };
+  try {
+    const c = r ? JSON.parse(r.value) : null;
+    // Sin réplica, todas las unidades se trabajan en el Hub (en ClickUp ya no se lee nada).
+    if (c && Array.isArray(c.unidades)) {
+      const replica_clickup = c.replica_clickup !== false;
+      return { unidades: replica_clickup ? c.unidades : [...UNIDADES_PEC], replica_clickup, hub_desde: c.hub_desde ?? null };
+    }
+  } catch { /* rota: la de siempre */ }
+  return { unidades: ['FORMAS SHOP'], replica_clickup: true, hub_desde: null };
 }
-export async function guardarProduccionConfig(db: D1Database, cfg: ProduccionConfig) {
-  const unidades = (cfg.unidades ?? []).map((u) => String(u).trim().toUpperCase()).filter((u) => UNIDADES_PEC.includes(u));
-  await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('produccion', ?)").bind(JSON.stringify({ unidades })).run();
-  return { unidades };
+// ¿El Hub sigue escribiéndole a ClickUp (y leyendo de ahí)?
+export const replicaClickup = async (db: D1Database) => (await produccionConfig(db)).replica_clickup;
+export async function guardarProduccionConfig(db: D1Database, cfg: Partial<ProduccionConfig>) {
+  const antes = await produccionConfig(db);
+  // Las unidades guardadas (no las de la réplica apagada, que son todas).
+  const guardadas = await db.prepare("SELECT json_extract(value, '$.unidades') AS u FROM settings WHERE key = 'produccion'").first<{ u: string | null }>();
+  const unidades = cfg.unidades === undefined ? (guardadas ? (lista(guardadas.u) as string[]).filter((u) => UNIDADES_PEC.includes(u)) : ['FORMAS SHOP'])
+    : (cfg.unidades ?? []).map((u) => String(u).trim().toUpperCase()).filter((u) => UNIDADES_PEC.includes(u));
+  const replica_clickup = typeof cfg.replica_clickup === 'boolean' ? cfg.replica_clickup : antes.replica_clickup;
+  // Al apagarla queda la fecha (desde ahí el Hub arma los PDV nuevos); al volver a prenderla se borra.
+  const hub_desde = replica_clickup ? null : antes.replica_clickup ? now() : antes.hub_desde ?? now();
+  const out: ProduccionConfig = { unidades, replica_clickup, hub_desde };
+  await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('produccion', ?)").bind(JSON.stringify(out)).run();
+  return produccionConfig(db);
 }
 // Producción (el perfil) y los administradores editan; los de «Solo mira», no.
 export const puedeEditarProduccion = (u: User) => u.role !== 'viewer' && (u.role === 'admin' || tienePerfil(u, 'produccion'));
@@ -792,7 +814,10 @@ async function pdvVista(db: D1Database, pdvTask: string) {
 
 // ---------- Editar: se escribe en ClickUp y después en el CRM ----------
 
+// Con la réplica a ClickUp apagada (el Hub es la fuente), no se escribe nada allá: el cambio queda solo en el Hub.
+// Lo que nació en el Hub (id «hub-…») no está en ClickUp: tampoco se escribe.
 async function escribir(env: Env, method: string, path: string, body?: unknown) {
+  if (path.startsWith('/task/hub-') || !(await replicaClickup(env.DB))) return;
   if (!env.CLICKUP_TOKEN) throw new HttpError(503, 'Falta conectar ClickUp (CLICKUP_TOKEN).');
   const res = await fetch(API(env) + path, {
     method, headers: { Authorization: env.CLICKUP_TOKEN, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
@@ -954,6 +979,8 @@ export async function agregarPieza(env: Env, ctx: Ctx, kitTask: string, nombre: 
   return { pdv: await pdvVista(db, kit.pdv_task) };
 }
 async function crear(env: Env, path: string, body: unknown): Promise<CuTask> {
+  // Sin réplica a ClickUp, la pieza nace en el Hub, con su id propio y los mismos datos.
+  if (!(await replicaClickup(env.DB))) return tareaDelHub(body as TareaNueva);
   if (!env.CLICKUP_TOKEN) throw new HttpError(503, 'Falta conectar ClickUp (CLICKUP_TOKEN).');
   const res = await fetch(API(env) + path, { method: 'POST', headers: { Authorization: env.CLICKUP_TOKEN, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const j = (await res.json().catch(() => null)) as (CuTask & { err?: string }) | null;
@@ -986,6 +1013,8 @@ async function reasignarArticulos(env: Env, pdv: FilaDb, nuevos: number[]) {
 }
 
 export async function refrescarPdv(env: Env, ctx: Ctx, pdvTask: string) {
+  // El Hub es la fuente: la etapa del pedido sale de lo que ya está acá, sin leer ClickUp (produccionhub.ts).
+  if (!(await replicaClickup(env.DB))) { await etapaDesdeProduccion(env, ctx, pdvTask); return; }
   const b = Budget.of(env);
   const t = await cu<CuTask>(env, `/task/${encodeURIComponent(pdvTask)}`, { include_subtasks: 'true' }, b);
   await guardarTareas(env.DB, [t, ...(await articulosDePdv(env, t, b))]);

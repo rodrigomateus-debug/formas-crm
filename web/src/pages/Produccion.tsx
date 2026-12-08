@@ -75,7 +75,9 @@ const VARIOS = '__varios';
 interface Persona { clickup_id: number; nombre: string; user_id: number | null; foto: string | null; produccion?: number }
 interface Opcion { campo: 'proveedor' | 'impresor'; option_id: string; nombre: string; color: string | null; orden: number; company_id: number | null; empresa: string | null }
 interface Estado { status: string; color: string; type: string }
-interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; config: { unidades: string[] }; unidades: string[]; puede_editar: boolean }
+interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; config: ConfigProduccion; unidades: string[]; puede_editar: boolean }
+// `replica_clickup` apagada: el Hub es la fuente de Producción y no se escribe ni se lee ClickUp (produccionhub.ts).
+interface ConfigProduccion { unidades: string[]; replica_clickup?: boolean; hub_desde?: string | null }
 // 'pieza': no es un campo, es «Agregar pieza» en el artículo de un kit (valor: el nombre; POST /produccion/:task/piezas).
 type Campo = 'pieza' | 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
 
@@ -468,13 +470,14 @@ function aplicar(p: Pdv, taskId: string, campo: Campo, valor: unknown): Pdv {
 
 function AvisoUnidades({ v, unidades }: { v: Vista; unidades: string[] }) {
   const fuera = unidades.filter((u) => !v.config.unidades.includes(u));
-  if (!fuera.length) return null;
+  if (v.config.replica_clickup === false || !fuera.length) return null;
   const nombre = (u: string) => UNIDADES.find((x) => x.value === u)?.label ?? u;
   return <div className="aviso info small" style={{ marginBottom: 12 }}>{fuera.map(nombre).join(', ')}: se ve{fuera.length > 1 ? 'n' : ''} acá, pero se sigue{fuera.length > 1 ? 'n' : ''} trabajando en ClickUp. Desde el CRM se edita{v.config.unidades.length > 1 ? 'n' : ''}: {v.config.unidades.map(nombre).join(', ') || 'ninguna'}.</div>;
 }
 
-// Para el administrador: qué unidades se trabajan desde el CRM (el resto, en ClickUp).
-function ConfigUnidades({ config, onGuardado }: { config: { unidades: string[] }; onGuardado: () => void }) {
+// Para el administrador: qué unidades se trabajan desde el CRM (el resto, en ClickUp) y la réplica a ClickUp. Con la
+// réplica apagada, el Hub es la fuente: todas las unidades se editan acá y ClickUp queda como estaba.
+function ConfigUnidades({ config, onGuardado }: { config: ConfigProduccion; onGuardado: () => void }) {
   const toast = useToast();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -484,22 +487,38 @@ function ConfigUnidades({ config, onGuardado }: { config: { unidades: string[] }
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
   }, [open]);
-  const guardar = async (u: string[]) => {
-    try { await http('PUT', '/produccion/config', { unidades: u }); toast('Listo'); onGuardado(); } catch (e) { toast((e as Error).message, true); }
+  const replica = config.replica_clickup !== false;
+  const guardar = async (cambio: Partial<ConfigProduccion>) => {
+    try { await http('PUT', '/produccion/config', cambio); toast('Listo'); onGuardado(); } catch (e) { toast((e as Error).message, true); }
+  };
+  const cambiarReplica = (v: boolean) => {
+    const aviso = v
+      ? '¿Volver a prender la réplica a ClickUp? Lo que se edite en Producción se escribe también en ClickUp y lo de ClickUp vuelve a leerse. Los PDV que armó el Hub mientras estuvo apagada siguen solo en el Hub.'
+      : '¿Apagar la réplica a ClickUp? Desde ahora el Hub es la fuente de Producción: lo que se edita queda solo acá, el Hub arma los PDV de los pedidos nuevos y ClickUp deja de leerse (queda como está).';
+    if (confirm(aviso)) guardar({ replica_clickup: v });
   };
   return (
     <div ref={ref} style={{ position: 'relative' }}>
       <button type="button" className="btn ghost" onClick={() => setOpen(!open)} aria-expanded={open}><Icon name="settings" size={15} />Qué se edita acá</button>
       {open && (
-        <div className="popover" style={{ right: 0, top: 36, minWidth: 260 }}>
-          <div className="grp">Se trabaja desde el CRM</div>
-          {UNIDADES_VISIBLES.map((u) => (
-            <label key={u.value} className="opt small">
-              <input type="checkbox" checked={config.unidades.includes(u.value)}
-                onChange={(e) => guardar(e.target.checked ? [...config.unidades, u.value] : config.unidades.filter((x) => x !== u.value))} />{u.label}
-            </label>
-          ))}
-          <div className="small muted" style={{ padding: '6px 10px 4px' }}>Las otras se ven, pero se editan en ClickUp.</div>
+        <div className="popover" style={{ right: 0, top: 36, minWidth: 280 }}>
+          <div className="grp">Réplica a ClickUp</div>
+          <label className="opt small">
+            <input type="checkbox" checked={replica} onChange={(e) => cambiarReplica(e.target.checked)} />Escribir y leer en ClickUp
+          </label>
+          <div className="small muted" style={{ padding: '2px 10px 6px' }}>
+            {replica ? 'Apagada, el Hub es la fuente de Producción.' : `Apagada${config.hub_desde ? ` desde el ${new Date(config.hub_desde).toLocaleDateString('es-AR')}` : ''}: todo se edita acá.`}
+          </div>
+          {replica && <>
+            <div className="grp">Se trabaja desde el CRM</div>
+            {UNIDADES_VISIBLES.map((u) => (
+              <label key={u.value} className="opt small">
+                <input type="checkbox" checked={config.unidades.includes(u.value)}
+                  onChange={(e) => guardar({ unidades: e.target.checked ? [...config.unidades, u.value] : config.unidades.filter((x) => x !== u.value) })} />{u.label}
+              </label>
+            ))}
+            <div className="small muted" style={{ padding: '6px 10px 4px' }}>Las otras se ven, pero se editan en ClickUp.</div>
+          </>}
         </div>
       )}
     </div>

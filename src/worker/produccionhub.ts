@@ -1,0 +1,177 @@
+import type { Ctx, Env } from './env';
+import { now } from './env';
+import { updateRecord, ORDER_READY } from './records';
+import { anulacionPorSalir, readPdv, STAGE, type CuTask } from './clickup';
+import { CAMPOS, enlazarPedido, estadoDeKit, estadosPec, guardarTareas, msDe, produccionConfig, UNIDADES_PEC } from './produccion';
+import { articulosServicio, TIPO_SQL } from './servicios';
+import { orderProducts } from './productos';
+import { tareaPostEntrega } from './postentrega';
+import { montosDesdePedidos } from './montos';
+import { recalcularEntrega } from './remitos';
+
+// El Hub como fuente de Producción (pedido de Rodrigo del 07/12/2026: desde el 09/12 Producción trabaja solo en el Hub).
+// Con la réplica a ClickUp apagada (Configuración de Producción, `replica_clickup`):
+//   - lo que se edita en Producción queda solo en el Hub (produccion.ts, `escribir` no sale);
+//   - la etapa del pedido sale de los estados guardados acá (etapaDesdeProduccion), no de releer ClickUp;
+//   - los PDV de los pedidos nuevos los arma el Hub con los productos del pedido de Finnegans (crearPdvsDelHub);
+//   - pasar a «pdv», anular y desanular el pedido cambian los estados acá (salidaLocal);
+//   - la sincronización con ClickUp no corre. Volver a prenderla deja todo como antes: lo que nació en el Hub (id «hub-…»)
+//     sigue solo en el Hub.
+
+// Literales: este módulo y produccion.ts se importan entre sí (CERRADOS todavía no existe al cargar).
+const ANULADOS = ['anulado', 'anulada', 'cancelado'];
+const NO_SE_ANULAN = ['entregados', 'parcial entregado', ...ANULADOS];
+export const esDelHub = (taskId: string) => taskId.startsWith('hub-');
+const idNuevo = () => `hub-${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
+
+// Lo que se le mandaría a ClickUp para crear una tarea (produccion.ts, agregarPieza).
+export interface TareaNueva {
+  name: string; parent?: string; status?: string; assignees?: number[]; due_date?: number; description?: string;
+  custom_fields?: Array<{ id: string; value: unknown }>;
+}
+// La misma tarea, nacida en el Hub: con su id propio y la forma que guardarTareas sabe leer.
+export function tareaDelHub(t: TareaNueva, id = idNuevo()): CuTask {
+  const ms = String(Date.now());
+  return {
+    id, name: t.name, parent: t.parent ?? null, url: '', status: { status: t.status ?? 'ingreso de pedido' }, description: t.description ?? '',
+    text_content: t.description ?? '', due_date: t.due_date ? String(t.due_date) : null, date_created: ms, date_updated: ms,
+    assignees: (t.assignees ?? []).map((a) => ({ id: a })),
+    custom_fields: (t.custom_fields ?? []).map((c) => ({ id: c.id, name: '', type: 'text', value: c.value })),
+  };
+}
+
+interface FilaHub { task_id: string; pdv_task: string; es_pdv: number; estado: string; npdv: string | null; codigo: string | null; kit_task: string | null;
+  record_id: number | null; entrega_real: string | null; url: string | null; cliente: string | null; vendedor: string | null }
+
+// El estado del PDV y la etapa del pedido, con lo que está en el Hub (lo que hacían las automatizaciones de ClickUp con el
+// estado del PDV y la sincronización con el pedido: clickup.ts, upsertPdv).
+export async function etapaDesdeProduccion(env: Env, ctx: Ctx, pdvTask: string) {
+  const db = env.DB;
+  const pdv = await db.prepare('SELECT * FROM produccion WHERE task_id = ? AND es_pdv = 1').bind(pdvTask).first<FilaHub>();
+  if (!pdv) return 'omitido';
+  const arts = (await db.prepare('SELECT task_id, estado, codigo, kit_task FROM produccion WHERE pdv_task = ? AND es_pdv = 0').bind(pdvTask)
+    .all<Pick<FilaHub, 'task_id' | 'estado' | 'codigo' | 'kit_task'>>()).results.filter((a) => !a.kit_task);
+  const servicios = await articulosServicio(db, pdv.record_id, arts.map((a) => ({ task_id: a.task_id, code: a.codigo })));
+  // El estado del PDV sale de sus artículos (sin los servicios), como el de un kit; anulado queda anulado.
+  let estado = pdv.estado;
+  const reales = arts.filter((a) => !servicios.has(a.task_id));
+  if (!ANULADOS.includes(estado) && reales.length) {
+    const e = estadoDeKit(reales.map((a) => a.estado), (await estadosPec(db)).map((x) => x.status));
+    if (e && e !== estado) {
+      await db.prepare('UPDATE produccion SET estado = ?, actualizado = ?, leido_at = ? WHERE task_id = ?').bind(e, Date.now(), now(), pdvTask).run();
+      estado = e;
+    }
+  }
+  if (!pdv.record_id) return 'omitido';
+  const rec = await db.prepare("SELECT props FROM records WHERE id = ? AND object_type = 'order' AND archived = 0").bind(pdv.record_id).first<{ props: string }>();
+  if (!rec) return 'omitido';
+  const grupos = new Map((await db.prepare('SELECT task_id, grupo_talle FROM produccion WHERE pdv_task = ? AND grupo_talle IS NOT NULL').bind(pdvTask)
+    .all<{ task_id: string; grupo_talle: string }>()).results.map((r) => [r.task_id, r.grupo_talle]));
+  const t: CuTask = {
+    id: pdvTask, name: `PDV ${pdv.npdv ?? ''}`, url: pdv.url ?? '', status: { status: estado },
+    custom_fields: pdv.entrega_real ? [{ name: 'ENTREGAS (FECHA REAL)', type: 'text', value: pdv.entrega_real }] : [],
+    subtasks: arts.map((a) => ({ id: a.task_id, name: '', url: '', status: { status: a.estado } })),
+  };
+  const r = readPdv(t, servicios, grupos);
+  const cur = JSON.parse(rec.props) as Record<string, unknown>;
+  const change: Record<string, unknown> = {};
+  if (r.detalle && r.detalle !== cur.detalle_produccion) change.detalle_produccion = r.detalle;
+  const entregado = r.stage === STAGE.entregado || r.stage === STAGE.parcial ? r.entregado : null;
+  if (entregado && entregado !== cur.entregado_el) change.entregado_el = entregado;
+  if (r.stage && r.stage !== cur.hs_pipeline_stage && !(await anulacionPorSalir(db, pdv.record_id))) change.hs_pipeline_stage = r.stage;
+  if (!Object.keys(change).length) return 'igual';
+  const actor = ctx.actor ?? { name: ctx.user.name, userId: ctx.user.id };
+  await updateRecord(db, { ...ctx, actor }, 'order', pdv.record_id, change, { system: true, strict: false });
+  if ('hs_pipeline_stage' in change) {
+    if (change.hs_pipeline_stage === STAGE.anulado || cur.hs_pipeline_stage === STAGE.anulado) await montosDesdePedidos(db, [pdv.record_id], ctx);
+    if (change.hs_pipeline_stage === STAGE.entregado) {
+      await tareaPostEntrega(db, ctx, pdv.record_id, { npdv: pdv.npdv ?? '', cliente: pdv.cliente ?? '', vendedor: pdv.vendedor ?? '', recibido: entregado,
+        ownerId: (cur.owner_id ?? null) as number | null }).catch((e) => console.error('post-entrega', pdv.npdv, (e as Error).message));
+    }
+    await recalcularEntrega(env, pdv.record_id).catch((e) => console.error('entrega', pdv.npdv, (e as Error).message));
+  }
+  return 'actualizado';
+}
+
+// ---------- Lo que el pedido le pedía a ClickUp, hecho en el Hub ----------
+
+type CambioEstado = { id: string; antes: string; despues: string };
+// Una acción de la cola clickup_salida sin réplica: devuelve el resultado (el mismo formato que contra ClickUp) y los PDV
+// del pedido, para releer su etapa.
+export async function salidaLocal(db: D1Database, recordId: number, action: string, antes: Record<string, string>) {
+  const filas = (await db.prepare(`SELECT task_id, estado, es_pdv FROM produccion
+      WHERE pdv_task IN (SELECT task_id FROM produccion WHERE es_pdv = 1 AND record_id = ?)`).bind(recordId)
+    .all<{ task_id: string; estado: string; es_pdv: number }>()).results;
+  const pdvs = filas.filter((f) => f.es_pdv).map((f) => f.task_id);
+  const cambios: CambioEstado[] = [];
+  if (action === 'adjuntar_boceto' || action === 'adjuntar_logo') return { result: { omitido: 'Sin réplica a ClickUp: el boceto y el logo quedan en el Hub.' }, cambios, pdvs };
+  if (!pdvs.length) return { result: { sin_pdv: true }, cambios, pdvs };
+  if (action === 'pasar_a_pdv') {
+    for (const f of filas) if (f.estado === 'ingreso de pedido') cambios.push({ id: f.task_id, antes: f.estado, despues: 'pdv' });
+    return { result: { movidas: cambios.length }, cambios, pdvs };
+  }
+  if (action === 'anular') {
+    for (const f of filas) if (f.es_pdv ? !ANULADOS.includes(f.estado) : !NO_SE_ANULAN.includes(f.estado)) cambios.push({ id: f.task_id, antes: f.estado, despues: 'anulado' });
+    return { result: { anuladas: cambios.length, antes: Object.fromEntries(cambios.map((c) => [c.id, c.antes])), cambios }, cambios, pdvs };
+  }
+  // Desanular: cada una vuelve al estado que tenía, si sigue anulada.
+  for (const f of filas) if (antes[f.task_id] && ANULADOS.includes(f.estado)) cambios.push({ id: f.task_id, antes: f.estado, despues: antes[f.task_id] });
+  return { result: { vueltas: cambios.length, cambios }, cambios, pdvs };
+}
+
+// ---------- Los PDV de los pedidos nuevos ----------
+
+// Los pedidos de Finnegans creados desde que se apagó la réplica que todavía no tienen PDV en Producción: el Hub les arma
+// el PDV (con el número de PDV de Finnegans) y un artículo por cada producto del pedido (los servicios no se producen).
+// Arrancan en «ingreso de pedido», o en «pdv» si el pedido ya está listo para producción. De a pocos por corrida.
+export async function crearPdvsDelHub(env: Env, limite = 10) {
+  const db = env.DB;
+  const cfg = await produccionConfig(db);
+  if (cfg.replica_clickup || !cfg.hub_desde) return { skipped: 'La réplica a ClickUp está prendida: los PDV vienen de ClickUp.' };
+  const { results } = await db.prepare(`SELECT r.id, r.name, r.owner_id, r.props FROM records r
+    WHERE r.object_type = 'order' AND r.archived = 0 AND r.created_at >= ?1
+      AND json_extract(r.props, '$.pdv_finnegans') IS NOT NULL AND json_extract(r.props, '$.pedido_finnegans') IS NOT NULL
+      AND upper(json_extract(r.props, '$.unidad_de_negocio')) IN (SELECT value FROM json_each(?2))
+      AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') NOT IN (SELECT value FROM json_each(?3))
+      AND NOT EXISTS (SELECT 1 FROM produccion p WHERE p.record_id = r.id AND p.es_pdv = 1)
+    ORDER BY r.created_at LIMIT ?4`).bind(cfg.hub_desde, JSON.stringify(UNIDADES_PEC), JSON.stringify([STAGE.anulado, STAGE.entregado]), limite)
+    .all<{ id: number; name: string; owner_id: number | null; props: string }>();
+  let creados = 0, sinProductos = 0;
+  for (const r of results) {
+    const props = JSON.parse(r.props) as Record<string, unknown>;
+    // Los productos del pedido, de Finnegans (si todavía no se leyeron).
+    await orderProducts(env, r.id, props).catch((e) => console.error('produccion hub: productos', r.id, (e as Error).message));
+    const renglones = (await db.prepare(`SELECT li.id, li.code, li.quantity, COALESCE(p.name, li.name, li.description, li.code, 'Producto') AS nombre
+        FROM line_items li LEFT JOIN products p ON p.code = li.code WHERE li.record_id = ? AND ${TIPO_SQL()} = 'producto' ORDER BY li.position`)
+      .bind(r.id).all<{ id: number; code: string | null; quantity: number | null; nombre: string }>()).results;
+    if (!renglones.length) { sinProductos++; continue; }
+    await armarPdv(db, r.id, props, renglones);
+    creados++;
+  }
+  return { creados, sin_productos: sinProductos, revisados: results.length };
+}
+
+async function armarPdv(db: D1Database, recordId: number, props: Record<string, unknown>, renglones: Array<{ id: number; code: string | null; quantity: number | null; nombre: string }>) {
+  const npdv = String(props.pdv_finnegans ?? '').match(/(\d+)/)?.[1] ?? '';
+  const unidad = String(props.unidad_de_negocio ?? '').toUpperCase();
+  const estado = props.hs_pipeline_stage === ORDER_READY ? 'pdv' : 'ingreso de pedido';
+  const vence = typeof props.fecha_de_entrega === 'string' && /^\d{4}-\d{2}-\d{2}/.test(props.fecha_de_entrega) ? msDe(props.fecha_de_entrega.slice(0, 10)) : undefined;
+  const cliente = String(props.cliente_clickup ?? '').trim() || null;
+  const vendedor = props.owner_id != null ? (await db.prepare('SELECT name FROM users WHERE id = ?').bind(props.owner_id).first<{ name: string }>())?.name ?? null : null;
+  // Los mismos campos que traían las tareas de ClickUp (produccion.ts, CAMPOS): N° PDV, unidad, cliente, vendedor, cantidad.
+  const comunes = [
+    { id: CAMPOS.npdv.id, value: `PDV - ${npdv}` }, { id: CAMPOS.unidad.id, value: unidad },
+    ...(cliente ? [{ id: CAMPOS.cliente.id, value: cliente }] : []), ...(vendedor ? [{ id: CAMPOS.vendedor.id, value: vendedor }] : []),
+  ];
+  const pdv = tareaDelHub({ name: `PDV ${npdv}${cliente ? ` - ${cliente}` : ''}`, status: estado, due_date: vence, custom_fields: comunes });
+  const arts = renglones.map((li) => ({ li, t: tareaDelHub({
+    name: li.nombre, parent: pdv.id, status: estado, due_date: vence,
+    description: `Producto: ${li.nombre}\nCódigo: ${li.code ?? ''}\nCantidad: ${li.quantity ?? ''}`,
+    custom_fields: [...comunes, ...(li.quantity != null ? [{ id: CAMPOS.cantidad.id, value: li.quantity }] : [])],
+  }) }));
+  await guardarTareas(db, [pdv, ...arts.map((a) => ({ ...a.t, top_level_parent: pdv.id }))]);
+  await enlazarPedido(db, pdv.id, recordId);
+  // Cada renglón del pedido con su artículo (como con las subtareas de ClickUp): estado, notas, OC y fotos.
+  await db.batch(arts.map((a) => db.prepare('UPDATE line_items SET clickup_task = ?, status = ? WHERE id = ?').bind(a.t.id, estado, a.li.id)));
+  return pdv.id;
+}

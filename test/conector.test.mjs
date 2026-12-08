@@ -271,6 +271,10 @@ test('conector: producción, con los perfiles de la pantalla', async () => {
   await igual(await deVera('produccion_agregar_pieza', { kit: `k-${RUN}`, nombre: 'Taza' }), 'POST', `/produccion/k-${RUN}/piezas`, { nombre: 'Taza' }, vera);
   // Producción: una tarea que no está da el mismo aviso que la pantalla.
   await igual(await deSole('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, sole);
+  // La configuración (y la réplica a ClickUp): Producción la mira; cambiarla es de administradores.
+  const cfg = await deSole('produccion_config', {});
+  assert.equal(typeof cfg.structuredContent.replica_clickup, 'boolean');
+  await igual(await deSole('produccion_config', { replica_clickup: false }), 'PUT', '/produccion/config', { replica_clickup: false }, sole);
 });
 
 // PR 5 del plan: los tableros por el conector (Inicio, Dirección, Inicio de Producción, Rendimiento), con los mismos números y permisos.

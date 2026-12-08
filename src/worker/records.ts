@@ -504,7 +504,8 @@ export async function updateRecord(db: D1Database, ctx: Ctx, type: ObjectType, i
   // Anulado a mano (pedido de Rodrigo del 20/11/2026): en ClickUp se anulan el PDV y sus artículos no entregados
   // (clickup.ts, anularEnClickup). Desanularlo los vuelve a dejar como estaban; si la anulación todavía no había salido,
   // simplemente no sale.
-  if (type === 'order' && changed.includes('hs_pipeline_stage') && !opts.system && ['crm', 'mcp', 'api'].includes(ctx.source) && next.url_clickup
+  if (type === 'order' && changed.includes('hs_pipeline_stage') && !opts.system && ['crm', 'mcp', 'api'].includes(ctx.source)
+    && (next.url_clickup || await db.prepare('SELECT 1 FROM produccion WHERE record_id = ? AND es_pdv = 1 LIMIT 1').bind(id).first())
     && (next.hs_pipeline_stage === ORDER_ANULADO) !== (current.hs_pipeline_stage === ORDER_ANULADO)) {
     const anula = next.hs_pipeline_stage === ORDER_ANULADO;
     const pendiente = await db.prepare("SELECT id FROM clickup_salida WHERE record_id = ? AND action = ? AND done_at IS NULL ORDER BY id DESC LIMIT 1")

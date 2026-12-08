@@ -5,6 +5,7 @@ import { llamarApi, type Exec } from './mcpPuente';
 // Producción desde Claude (produccion.ts). Pasa por las mismas rutas que la pantalla (mcpPuente.ts), así que valen los
 // mismos perfiles: Ventas y Marketing no tienen Producción; la editan Producción y los administradores, y solo en las
 // unidades que ya se trabajan en el CRM (Configuración → Producción); el resto sigue en ClickUp y el cambio sale a ClickUp.
+// Con la réplica a ClickUp apagada (produccion_config), todas las unidades se editan en el Hub y nada sale a ClickUp.
 
 interface Tool {
   name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean;
@@ -63,6 +64,29 @@ export const PRODUCCION_TOOLS: Tool[] = [
     description: 'Agrega una pieza a un kit que Producción desglosa (por ejemplo «Taza» dentro de «Kit desayuno»): `kit` es el task_id del artículo del kit. Solo Producción y administradores.',
     inputSchema: { type: 'object', properties: { kit: { type: 'string' }, nombre: { type: 'string' } }, required: ['kit', 'nombre'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.kit))}/piezas`, { body: { nombre: a.nombre } }),
+  },
+  {
+    name: 'produccion_config',
+    description: 'La configuración de Producción: qué unidades se editan desde el Hub (`unidades`) y la réplica a ClickUp (`replica_clickup`). '
+      + 'Sin argumentos, la muestra (cualquiera con Producción). Para cambiarla (solo administradores): `replica_clickup: false` deja al Hub como fuente '
+      + '(lo editado queda solo en el Hub, el Hub arma los PDV de los pedidos nuevos y ClickUp deja de leerse); `true` la vuelve a prender. '
+      + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE) vale mientras la réplica está prendida.',
+    inputSchema: { type: 'object', properties: { replica_clickup: { type: 'boolean' }, unidades: { type: 'array', items: { type: 'string' } } } },
+    run: (a, ctx, env, _base, exec) => {
+      const cambio: Record<string, unknown> = {};
+      if (typeof a.replica_clickup === 'boolean') cambio.replica_clickup = a.replica_clickup;
+      if (Array.isArray(a.unidades)) cambio.unidades = a.unidades;
+      return Object.keys(cambio).length ? llamarApi(env, ctx, exec, 'PUT', '/produccion/config', { body: cambio }) : llamarApi(env, ctx, exec, 'GET', '/produccion/config');
+    },
+  },
+  {
+    name: 'produccion_mail_impresor',
+    description: 'Arma el mail al impresor de un artículo (`tarea`: su task_id): los artículos abiertos del mismo PDV que van a ese impresor, con cantidad, '
+      + 'talle, boceto aprobado y fechas. Devuelve para quién (el mail del contacto de la empresa del impresor, si tiene), el asunto, el texto y el link que '
+      + 'abre Gmail con el mail listo. No manda nada. Solo Producción y administradores.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { tarea: { type: 'string' } }, required: ['tarea'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/produccion/${encodeURIComponent(String(a.tarea))}/borrador-impresor`),
   },
   {
     name: 'produccion_de_empresa',

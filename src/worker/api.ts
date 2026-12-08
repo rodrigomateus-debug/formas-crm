@@ -1,4 +1,5 @@
 import { procesarSalidaClickup } from './clickup';
+import { borradorImpresor } from './produccionhub';
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
 import { despertarAgente, estadoDisparo, pedirUrgente } from './facturacionDisparo';
@@ -27,7 +28,7 @@ import { textoPactada, type ModoHora } from '../../web/src/ruta';
 import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo, vehiculos } from './vehiculos';
 import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
-import { agregarPieza, editarProduccion, editarProduccionGrupo, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, vistaProduccion } from './produccion';
+import { agregarPieza, editarProduccion, editarProduccionGrupo, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, replicaClickup, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
@@ -368,7 +369,9 @@ async function confirmarAnulacion(c: { env: Env; req: { header: (k: string) => s
   const uno = pedidos.length === 1;
   const partes = [
     uno ? `¿Anular el pedido «${pedidos[0].name}»?` : `¿Anular ${pedidos.length} pedidos?`,
-    pedidos.some((p) => p.cu) ? `En ClickUp también se ${uno ? 'anula el PDV' : 'anulan sus PDV'}${anula ? ` y ${anula === 1 ? 'su artículo' : `${anula} artículos`}` : ''}.` : '',
+    // Sin réplica a ClickUp, lo anula el Hub en Producción (produccionhub.ts).
+    (await replicaClickup(db) ? pedidos.some((p) => p.cu) : arts.length > 0)
+      ? `En ${await replicaClickup(db) ? 'ClickUp' : 'Producción'} también se ${uno ? 'anula el PDV' : 'anulan sus PDV'}${anula ? ` y ${anula === 1 ? 'su artículo' : `${anula} artículos`}` : ''}.` : '',
     entregados === 1 ? 'El artículo ya entregado queda como está.' : entregados > 1 ? `Los ${entregados} artículos ya entregados quedan como están.` : '',
     pedidos.some((p) => p.fin) ? 'En Finnegans hay que anularlo a mano.' : '',
     pedidos.some((p) => p.cu) ? 'Si te equivocás, volverlo a otra etapa deja ClickUp como estaba.' : '',
@@ -1884,6 +1887,8 @@ api.post('/produccion/:task/piezas', async (c) => {
   const b = await c.req.json<{ nombre?: unknown }>();
   return c.json(await agregarPieza(c.env, c.get('ctx'), c.req.param('task'), b.nombre));
 });
+// El mail al impresor de un artículo (produccionhub.ts): armado para abrir en Gmail, no se manda nada.
+api.get('/produccion/:task/borrador-impresor', async (c) => c.json(await borradorImpresor(c.env.DB, c.get('ctx').user, c.req.param('task'))));
 api.patch('/produccion/:task', async (c) => {
   const b = await c.req.json<{ campo?: string; valor?: unknown }>();
   return c.json({ pdv: await editarProduccion(c.env, c.get('ctx'), c.req.param('task'), String(b.campo ?? ''), b.valor) });

@@ -10,7 +10,8 @@ import { encolarLogo, logoDelProducto } from './logos';
 import { tareaPostEntrega } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
-import { articulosDePdv, CERRADOS, podarPdvsReemplazados, sincronizarKitsDePdv, completarProveedores, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, vincularOpciones } from './produccion';
+import { articulosDePdv, CERRADOS, podarPdvsReemplazados, sincronizarKitsDePdv, completarProveedores, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, replicaClickup, vincularOpciones } from './produccion';
+import { crearPdvsDelHub, salidaLocal } from './produccionhub';
 import { articulosServicio, relecturasPedidas } from './servicios';
 import { vincularPedido } from './vinculos';
 
@@ -205,7 +206,7 @@ export async function desanularEnClickup(env: Env, taskId: string, antes: Record
 }
 // Lo que cambió el CRM queda en Producción ya y en la conversación del pedido a nombre de quien anuló (como lo que se
 // edita en Producción): al releer el PDV ya no hay diferencia, así que no aparece como movido por ClickUp.
-async function anotarCambios(db: D1Database, recordId: number, userId: number | null, cambios: CambioEstado[]) {
+export async function anotarCambios(db: D1Database, recordId: number, userId: number | null, cambios: CambioEstado[]) {
   if (!cambios.length) return;
   const filas = new Map((await db.prepare('SELECT task_id, nombre, es_pdv FROM produccion WHERE task_id IN (SELECT value FROM json_each(?))')
     .bind(JSON.stringify(cambios.map((c) => c.id))).all<{ task_id: string; nombre: string; es_pdv: number }>()).results.map((f) => [f.task_id, f]));
@@ -286,6 +287,7 @@ async function adjuntarLogo(env: Env, orderId: number, producto: string, b: Budg
 }
 
 export async function procesarSalidaClickup(env: Env, b: Budget = Budget.of(env)) {
+  if (!(await replicaClickup(env.DB))) return salidaSinReplica(env);
   if (!env.CLICKUP_TOKEN) return { skipped: 'Falta CLICKUP_TOKEN.' };
   const db = env.DB;
   await encolarBocetos(db);
@@ -322,6 +324,32 @@ export async function procesarSalidaClickup(env: Env, b: Budget = Budget.of(env)
   return { hechas, pendientes: results.length - hechas };
 }
 
+// Sin réplica a ClickUp (el Hub es la fuente, produccionhub.ts): la misma cola, hecha sobre los estados del Hub.
+async function salidaSinReplica(env: Env) {
+  const db = env.DB;
+  const { results } = await db.prepare(`SELECT id, record_id, action, user_id FROM clickup_salida WHERE done_at IS NULL AND attempts < 6 ORDER BY id LIMIT 20`)
+    .all<{ id: number; record_id: number; action: string; user_id: number | null }>();
+  let hechas = 0;
+  for (const row of results) {
+    try {
+      const { result, cambios, pdvs } = await salidaLocal(db, row.record_id, row.action, row.action === 'desanular' ? await antesDeAnular(db, row.record_id) : {});
+      await anotarCambios(db, row.record_id, row.user_id, cambios);
+      await db.prepare('UPDATE clickup_salida SET done_at = ?, result = ?, error = NULL, attempts = attempts + 1 WHERE id = ?')
+        .bind(new Date().toISOString(), JSON.stringify(result), row.id).run();
+      if (cambios.length) {
+        const quien = row.user_id ? await db.prepare('SELECT * FROM users WHERE id = ?').bind(row.user_id).first<User>() : null;
+        const sys = await systemCtx(env);
+        const detalle = row.action === 'anular' ? 'Pedido anulado en el CRM' : row.action === 'desanular' ? 'Pedido desanulado en el CRM' : 'Pedido listo para producción';
+        for (const p of pdvs) await refrescarPdv(env, { ...sys, user: quien ?? sys.user, source: 'crm', sourceDetail: detalle }, p).catch((e) => console.error('produccion: releer', p, (e as Error).message));
+      }
+      hechas++;
+    } catch (e) {
+      await db.prepare('UPDATE clickup_salida SET error = ?, attempts = attempts + 1 WHERE id = ?').bind((e as Error).message.slice(0, 300), row.id).run();
+    }
+  }
+  return { hechas, pendientes: results.length - hechas, sin_replica: true };
+}
+
 // Cómo estaban las tareas antes de la última anulación del CRM (la que se deshace).
 async function antesDeAnular(db: D1Database, recordId: number) {
   const r = await db.prepare(`SELECT result FROM clickup_salida WHERE record_id = ? AND action = 'anular' AND done_at IS NOT NULL
@@ -331,7 +359,7 @@ async function antesDeAnular(db: D1Database, recordId: number) {
 }
 // Mientras hay una anulación (o desanulación) del CRM por salir a ClickUp, la sincronización no le cambia la etapa al
 // pedido con lo que todavía dice ClickUp (si no, lo desanularía, o lo volvería a anular, antes de que salga).
-async function anulacionPorSalir(db: D1Database, recordId: number) {
+export async function anulacionPorSalir(db: D1Database, recordId: number) {
   return !!(await db.prepare("SELECT 1 FROM clickup_salida WHERE record_id = ? AND action IN ('anular', 'desanular') AND done_at IS NULL AND attempts < 6").bind(recordId).first());
 }
 
@@ -577,6 +605,7 @@ export async function clickupRemitos(env: Env, recordId: number, props: Record<s
   const stage = props.hs_pipeline_stage;
   const taskId = String(props.url_clickup ?? '').match(/\/t\/([\w-]+)/)?.[1];
   if (!env.CLICKUP_TOKEN || !taskId || (stage !== STAGE.entregado && stage !== STAGE.parcial)) return 0;
+  if (!(await replicaClickup(db))) return 0;
   if (await db.prepare("SELECT 1 FROM files WHERE record_id = ? AND kind = 'remito' LIMIT 1").bind(recordId).first()) return 0;
   const key = `remito_check:${recordId}`;
   const last = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(key).first<{ value: string }>();
@@ -627,6 +656,7 @@ const REMITOS_WHERE = `r.object_type = 'order' AND r.archived = 0 AND json_extra
     AND COALESCE((SELECT CAST(s.value AS INTEGER) FROM settings s WHERE s.key = 'remito_check:' || r.id), 0) < ?3`;
 export async function remitosPendientes(env: Env, limit = 20) {
   if (!env.CLICKUP_TOKEN) return { revisados: 0, encontrados: 0, quedan: 0, skipped: 'Falta CLICKUP_TOKEN.' };
+  if (!(await replicaClickup(env.DB))) return { revisados: 0, encontrados: 0, quedan: 0, skipped: 'Réplica a ClickUp apagada.' };
   const db = env.DB;
   const b = Budget.of(env);
   const SEMANA = 7 * 86_400_000;
@@ -686,6 +716,9 @@ export async function clickupStatus(db: D1Database) {
 // entregados ni anulados (por si en ClickUp ya se cerraron) y los que se combinaron en el último mes (al combinar queda
 // la etapa del registro que se conserva, que puede ser vieja). No mueve desde cuándo se piden los cambios.
 export async function syncClickup(env: Env, opts: { full?: boolean; abiertos?: boolean } = {}) {
+  // El Hub es la fuente de Producción: de ClickUp no se lee nada (lo de allá ya no pisa lo de acá). En su lugar, los PDV
+  // de los pedidos nuevos los arma el Hub.
+  if (!(await replicaClickup(env.DB))) return { skipped: 'Réplica a ClickUp apagada: el Hub es la fuente de Producción.', hub: await crearPdvsDelHub(env) };
   if (!env.CLICKUP_TOKEN) return { skipped: 'Falta CLICKUP_TOKEN.' };
   const db = env.DB;
   const state = await clickupState(db);

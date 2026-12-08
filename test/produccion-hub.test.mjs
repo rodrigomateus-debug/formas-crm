@@ -1,0 +1,124 @@
+// El Hub como fuente de Producción (produccionhub.ts): con la réplica a ClickUp apagada, el Hub arma el PDV de un pedido
+// nuevo con sus productos, lo editado queda solo en el Hub (no hay ClickUp escuchando en esta prueba: si saliera algo,
+// fallaría) y la etapa del pedido sale de los estados del Hub. Al terminar, la configuración vuelve a como estaba.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+
+const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
+const RUN = Date.now().toString(36);
+const NPDV = String(70000 + Math.floor(Math.random() * 20000));
+const STAGE = { confirmado: '4b27b500-f031-4927-9811-68a0b525cbae', listo: '3725360f-519b-4b18-a593-494d60a29c9f', produccion: '1237498994', entregado: '1237498998', anulado: '3c85a297-e9ce-400b-b42e-9f16853d69d6' };
+async function call(method, path, body) {
+  // «x-confirmar: anular»: lo que manda la pantalla después de que la persona confirma la anulación.
+  const res = await fetch(`${CRM}/api${path}`, { method, headers: body === undefined ? {} : { 'content-type': 'application/json', 'x-confirmar': 'anular' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const t = await res.text();
+  return { status: res.status, data: t ? JSON.parse(t) : null };
+}
+const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+async function hasta(fn, intentos = 20) {
+  for (let i = 0; i < intentos; i++) { const v = await fn(); if (v) return v; await esperar(250); }
+  return fn();
+}
+
+let antes = null;
+after(async () => { if (antes) await call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades }); });
+
+async function pedido(n, nombre) {
+  const p = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${n} · ${nombre}`, pdv_finnegans: n,
+    unidad_de_negocio: 'CORPORATE', cliente_clickup: `Cliente ${RUN}`, hs_pipeline_stage: STAGE.confirmado, fecha_de_entrega: '2026-12-30' } })).data;
+  assert.ok(p?.id, JSON.stringify(p));
+  // El pedido de Finnegans no se carga a mano (lo trae la sincronización con Finnegans).
+  sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTAFP - ${n}') WHERE id = ${p.id}`);
+  // Sus productos (como si ya se hubieran leído de Finnegans): dos para producir y un envío, que es un servicio.
+  sql(`INSERT INTO line_items (record_id, position, code, name, quantity) VALUES (${p.id}, 0, 'GOR${RUN}', 'Gorra ${RUN}', 100), (${p.id}, 1, 'TAZ${RUN}', 'Taza ${RUN}', 50), (${p.id}, 2, '1113', 'Envío', 1)`);
+  sql(`INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${p.id}, '2999-01-01T00:00:00Z', NULL, 'finnegans', 999)`);
+  return p;
+}
+const pdvDe = async (n) => (await call('GET', '/produccion?unidades=CORPORATE&cerrados=1')).data.pdvs.find((p) => p.npdv === n);
+const etapa = async (id) => (await call('GET', `/records/order/${id}`)).data.record.props.hs_pipeline_stage;
+
+test('réplica a ClickUp apagada: el Hub arma el PDV, se edita solo acá y mueve la etapa del pedido', async () => {
+  antes = (await call('GET', '/produccion/config')).data;
+  const cfg = (await call('PUT', '/produccion/config', { replica_clickup: false })).data;
+  assert.equal(cfg.replica_clickup, false);
+  assert.ok(cfg.hub_desde);
+  // Sin réplica, todas las unidades se editan en el Hub.
+  assert.deepEqual([...cfg.unidades].sort(), ['CORPORATE', 'FORMAS SHOP', 'MERCADO LIBRE', 'NO ESTRÉS']);
+
+  const p = await pedido(NPDV, `Gorras ${RUN}`);
+  // La sincronización ya no lee ClickUp: arma los PDV de los pedidos nuevos.
+  const s = (await call('POST', '/integrations/clickup/sync', {})).data;
+  assert.match(s.skipped, /Réplica a ClickUp apagada/);
+  let pdv = await pdvDe(NPDV);
+  assert.ok(pdv, 'el PDV armado por el Hub está en Producción');
+  assert.match(pdv.task_id, /^hub-/);
+  assert.equal(pdv.record_id, p.id);
+  assert.equal(pdv.articulos.length, 2, 'un artículo por producto, sin el envío');
+  assert.ok(pdv.articulos.every((a) => a.estado === 'ingreso de pedido' && /^hub-/.test(a.task_id)));
+  // No se arma dos veces.
+  await call('POST', '/integrations/clickup/sync', {});
+  assert.equal((await call('GET', '/produccion?unidades=CORPORATE&cerrados=1')).data.pdvs.filter((x) => x.npdv === NPDV).length, 1);
+
+  // La vendedora lo pasa a «Listo para producción»: los artículos pasan a «pdv» (lo que antes hacía ClickUp).
+  await call('PATCH', `/records/order/${p.id}`, { props: { hs_pipeline_stage: STAGE.listo } });
+  pdv = await hasta(async () => { const x = await pdvDe(NPDV); return x.articulos.every((a) => a.estado === 'pdv') && x; });
+  assert.ok(pdv, 'los artículos pasaron a pdv');
+
+  // Producción lo edita: queda en el Hub (sin ClickUp) y el pedido pasa a «En producción».
+  const [a1, a2] = pdv.articulos;
+  let r = await call('PATCH', `/produccion/${a1.task_id}`, { campo: 'estado', valor: 'en el impresor' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(await etapa(p.id), STAGE.produccion);
+  r = await call('PATCH', `/produccion/${a1.task_id}`, { campo: 'cantidad_controlada', valor: 98 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  // Entregados los dos: el PDV y el pedido, entregados.
+  for (const a of [a1, a2]) assert.equal((await call('PATCH', `/produccion/${a.task_id}`, { campo: 'estado', valor: 'entregados' })).status, 200);
+  assert.equal(await etapa(p.id), STAGE.entregado);
+  pdv = await pdvDe(NPDV);
+  assert.equal(pdv.estado, 'entregados');
+  assert.equal(pdv.articulos.find((a) => a.task_id === a1.task_id).cantidad_controlada, 98);
+  // Al vendedor del pedido (quien lo cargó, en la prueba): «entrega completada», una sola vez (lo que mandaba ClickUp).
+  const avisos = (await call('GET', '/notificaciones?limite=50')).data.items.filter((x) => x.record_id === p.id && x.kind === 'pdv_entregado');
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0].texto, /Se entregó completo/);
+});
+
+test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hub, y desanularlo los deja como estaban', async () => {
+  const n = String(Number(NPDV) + 1);
+  const p = await pedido(n, `Tazas ${RUN}`);
+  await call('POST', '/integrations/clickup/sync', {});
+  const pdv = await pdvDe(n);
+  assert.ok(pdv);
+  const e = await call('PATCH', `/produccion/${pdv.articulos[0].task_id}`, { campo: 'estado', valor: 'en el impresor' });
+  assert.equal(e.status, 200, JSON.stringify(e.data));
+  await call('PATCH', `/records/order/${p.id}`, { props: { hs_pipeline_stage: STAGE.anulado } });
+  assert.ok(await hasta(async () => (await pdvDe(n)).articulos.every((a) => a.estado === 'anulado')), 'artículos anulados');
+  await call('PATCH', `/records/order/${p.id}`, { props: { hs_pipeline_stage: STAGE.produccion } });
+  const vuelto = await hasta(async () => { const x = await pdvDe(n); return x.articulos.every((a) => a.estado !== 'anulado') && x; });
+  assert.ok(vuelto, 'desanulados');
+  assert.deepEqual(vuelto.articulos.map((a) => a.estado).sort(), ['en el impresor', 'ingreso de pedido']);
+  // El mail al impresor: con los artículos del PDV que van a ese impresor, para abrir en Gmail (no se manda nada).
+  sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
+  const conImp = vuelto.articulos.find((a) => a.estado === 'en el impresor');
+  assert.equal((await call('PATCH', `/produccion/${conImp.task_id}`, { campo: 'impresor', valor: `imp-${RUN}` })).status, 200);
+  const mail = (await call('GET', `/produccion/${conImp.task_id}/borrador-impresor`)).data;
+  assert.equal(mail.articulos, 1);
+  assert.match(mail.asunto, new RegExp(`PDV ${n}`));
+  assert.match(mail.cuerpo, /Gorra|Taza/);
+  assert.ok(mail.gmail_url.startsWith('https://mail.google.com/mail/?view=cm'));
+  // Un kit desglosado: la pieza nace en el Hub.
+  const kit = vuelto.articulos.find((a) => a.estado === 'ingreso de pedido');
+  const r = await call('POST', `/produccion/${kit.task_id}/piezas`, { nombre: `Visera ${RUN}` });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const conPieza = await pdvDe(n);
+  assert.ok(JSON.stringify(conPieza).includes(`Visera ${RUN}`));
+});
+
+test('réplica a ClickUp: cambiarla es de administradores', async () => {
+  const u = (await call('POST', '/users', { email: `prod-${RUN}@formas.ar`, name: `Prod ${RUN}`, role: 'member', profile: 'produccion' })).data;
+  const res = await fetch(`${CRM}/api/produccion/config`, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-dev-user': u.email ?? `prod-${RUN}@formas.ar` },
+    body: JSON.stringify({ replica_clickup: true }) });
+  assert.equal(res.status, 403);
+});

@@ -69,6 +69,10 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   recuadro Facturación), `negocio_datos_para_facturar`, `facturar_pedido` (pedir, responder al agente, pedir cambios,
   urgente, cancelar; **aprobar sigue solo en la pantalla**), `razon_social_pedido` y `direcciones_pedido`. Mismos
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
+- **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
+  resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),
+  `charla_aprobar_todas` y `charlas_config` (administradores). Cada una lo suyo; el back office, también lo de quienes
+  atiende. La charla de voz en sí queda en la pantalla (necesita el micrófono).
 
 ## Todo el Hub desde Claude (regla del 04/12/2026)
 

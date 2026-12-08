@@ -19,6 +19,7 @@ import EmailMarketingPage, { veEmailMarketing } from './pages/EmailMarketing';
 import { EditorPlantillaPage } from './pages/Plantillas';
 import { CampanaPage } from './pages/Campanas';
 import ChoferesPage from './pages/Choferes';
+import CharlaPage from './pages/Charla';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
 import { TEMAS, useTema } from './theme';
 import { BotonConectarClaude } from './ConectarClaude';
@@ -74,6 +75,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         <NavLink to="/tasks" className="nav-link"><Icon name="task" />Tareas{tasks ? <span className="count">{tasks}</span> : null}</NavLink>
         <NavLink to="/conversaciones" className="nav-link"><Icon name="chat" />Conversaciones
           {sinLeer.no_leidos ? <span className={`count badge${sinLeer.menciones ? ' mencion' : ''}`} title={sinLeer.menciones ? `${sinLeer.no_leidos} sin leer · te mencionaron` : `${sinLeer.no_leidos} sin leer`}>{sinLeer.menciones ? '@ ' : ''}{sinLeer.no_leidos}</span> : null}</NavLink>
+        {/* Charla semanal con la IA (Charla.tsx, pedido de Rodrigo del 08/12/2026): la entrevista de voz de cada semana. */}
+        {(ventas || meta.me.role === 'admin') && <NavLink to="/charla" className="nav-link"><Icon name="mic" />Charla semanal</NavLink>}
         {/* Cada grupo, con una línea sutil arriba (pedido de Rodrigo del 16/11/2026): CRM, Operaciones, Recursos y Reportes. */}
         <div className="nav-group">CRM</div>
         {!produccion && <NavLink to="/contacts" className="nav-link"><Icon name="contact" />Contactos</NavLink>}
@@ -127,6 +130,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <Route path="/" element={<Home />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/conversaciones" element={<ConversacionesPage />} />
+          {/* Charla semanal con la IA (Charla.tsx): el lado comercial y los administradores. */}
+          {(ventas || meta.me.role === 'admin') && <Route path="/charla" element={<CharlaPage />} />}
           {!sinOps && <Route path="/entregas" element={<RemitosPage />} />}
           {!sinOps && <Route path="/produccion" element={<ProduccionPage />} />}
           {!marketing && <Route path="/cronograma" element={<CronogramaPage />} />}

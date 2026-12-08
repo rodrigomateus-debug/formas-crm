@@ -91,6 +91,8 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     }
     // Ya está facturado (facturacion.ts, avisarFacturado): a la vendedora y su back office; lleva al pedido, donde está la factura.
     case 'facturado': return { titulo: <>Ya está facturado {reg}</>, detalle: n.texto ? `${n.texto} · ver la factura` : 'Ver la factura', icono: 'receipt', destino: aReg };
+    // La charla semanal con la IA (charlas.ts): lista para hacerla o con cambios para revisar.
+    case 'charla': return { titulo: <>Tu <b>charla de la semana</b></>, detalle: n.texto, icono: 'chat', destino: '/charla' };
     default: return { titulo: <><b>{quien}</b> te asignó {reg}</>, detalle: null, icono: n.object_type ?? 'note', destino: aReg };
   }
 }

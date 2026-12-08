@@ -79,6 +79,10 @@ test('réplica a ClickUp apagada: el Hub arma el PDV, se edita solo acá y mueve
   pdv = await pdvDe(NPDV);
   assert.equal(pdv.estado, 'entregados');
   assert.equal(pdv.articulos.find((a) => a.task_id === a1.task_id).cantidad_controlada, 98);
+  // Al vendedor del pedido (quien lo cargó, en la prueba): «entrega completada», una sola vez (lo que mandaba ClickUp).
+  const avisos = (await call('GET', '/notificaciones?limite=50')).data.items.filter((x) => x.record_id === p.id && x.kind === 'pdv_entregado');
+  assert.equal(avisos.length, 1);
+  assert.match(avisos[0].texto, /Se entregó completo/);
 });
 
 test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hub, y desanularlo los deja como estaban', async () => {
@@ -95,6 +99,15 @@ test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hu
   const vuelto = await hasta(async () => { const x = await pdvDe(n); return x.articulos.every((a) => a.estado !== 'anulado') && x; });
   assert.ok(vuelto, 'desanulados');
   assert.deepEqual(vuelto.articulos.map((a) => a.estado).sort(), ['en el impresor', 'ingreso de pedido']);
+  // El mail al impresor: con los artículos del PDV que van a ese impresor, para abrir en Gmail (no se manda nada).
+  sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
+  const conImp = vuelto.articulos.find((a) => a.estado === 'en el impresor');
+  assert.equal((await call('PATCH', `/produccion/${conImp.task_id}`, { campo: 'impresor', valor: `imp-${RUN}` })).status, 200);
+  const mail = (await call('GET', `/produccion/${conImp.task_id}/borrador-impresor`)).data;
+  assert.equal(mail.articulos, 1);
+  assert.match(mail.asunto, new RegExp(`PDV ${n}`));
+  assert.match(mail.cuerpo, /Gorra|Taza/);
+  assert.ok(mail.gmail_url.startsWith('https://mail.google.com/mail/?view=cm'));
   // Un kit desglosado: la pieza nace en el Hub.
   const kit = vuelto.articulos.find((a) => a.estado === 'ingreso de pedido');
   const r = await call('POST', `/produccion/${kit.task_id}/piezas`, { nombre: `Visera ${RUN}` });

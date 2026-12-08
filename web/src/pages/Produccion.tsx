@@ -525,6 +525,20 @@ function ConfigUnidades({ config, onGuardado }: { config: ConfigProduccion; onGu
   );
 }
 
+// El mail al impresor (lo que hacía el bot de ClickUp para Ceci y Sole): el Hub lo arma con los artículos del PDV que van
+// a ese impresor y lo abre en Gmail, listo para revisar y mandar. No se manda solo.
+function BotonMailImpresor({ a }: { a: { task_id: string; nombre: string } }) {
+  const toast = useToast();
+  const abrir = async () => {
+    const w = window.open('', '_blank');
+    try {
+      const r = await http<{ gmail_url: string }>('GET', `/produccion/${encodeURIComponent(a.task_id)}/borrador-impresor`);
+      if (w) w.location.href = r.gmail_url; else window.open(r.gmail_url, '_blank');
+    } catch (e) { w?.close(); toast((e as Error).message, true); }
+  };
+  return <button type="button" className="btn ghost xs" onClick={abrir} title="Mail al impresor (se abre en Gmail para revisar y mandar)" aria-label={`Mail al impresor de ${a.nombre}`}><Icon name="email" size={14} /></button>;
+}
+
 // Las columnas opcionales de la lista: por ahora, la fecha de creación del PDV.
 // ---------- Gente ----------
 
@@ -932,6 +946,7 @@ function FilaArticulo({ a, p, v, ed, editar, provs, imps, listo, clic, cls, ocul
       {ver('ingreso_impresor') && <td><FechaCelda valor={a.ingreso_impresor} editable={ed} onChange={set('ingreso_impresor')} label={`Ingreso del impresor de ${a.nombre}`} /></td>}
       <td><span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
         {ed && !enGrupo && !a.kit && !a.grupo && !CERRADOS.includes(a.estado) && <BotonPieza a={a} agregar={(nombre) => editar(p, a.task_id, 'pieza', nombre)} />}
+        {v.puede_editar && a.impresor && !CERRADOS.includes(a.estado) && <BotonMailImpresor a={a} />}
         {a.url && <a href={a.url} target="_blank" rel="noreferrer" className="btn ghost xs" title="Abrir en ClickUp" aria-label={`Abrir ${a.nombre} en ClickUp`}><Icon name="external" size={14} /></a>}
       </span></td>
     </tr>

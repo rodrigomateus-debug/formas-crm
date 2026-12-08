@@ -33,6 +33,24 @@ export async function avisarAsignacion(db: D1Database, ctx: Ctx, to: number | nu
     .bind(to, ref.activityId ? 'tarea' : 'registro', ref.recordId ?? null, ref.activityId ?? null, ctx.user.id).run();
 }
 
+// Producción sin ClickUp (pedido de Rodrigo del 07/12/2026): lo que mandaban las automatizaciones de ClickUp, ahora desde
+// el Hub, a cada vendedor del pedido (el dueño del pedido y el de cada negocio vinculado). `pdv_completo`: todos los
+// artículos están listos para entregar («artículos completos»). `pdv_entregado`: se entregó completo («entregas
+// completadas»). Llega como notificación en el Hub y, a quien tiene «Avisos por mail», por mail.
+export async function avisarVendedoresPdv(db: D1Database, recordId: number, kind: 'pdv_completo' | 'pdv_entregado', detalle: string) {
+  const { results } = await db.prepare(`SELECT DISTINCT u.id FROM users u WHERE u.active = 1 AND u.deleted_at IS NULL AND u.id IN (
+      SELECT json_extract(r.props, '$.owner_id') FROM records r WHERE r.id = ?1
+      UNION SELECT json_extract(d.props, '$.owner_id') FROM associations x JOIN records d ON d.id = x.to_id AND d.archived = 0 AND d.object_type = 'deal' WHERE x.from_id = ?1
+      UNION SELECT json_extract(d.props, '$.owner_id') FROM associations x JOIN records d ON d.id = x.from_id AND d.archived = 0 AND d.object_type = 'deal' WHERE x.to_id = ?1)`)
+    .bind(recordId).all<{ id: number }>();
+  // Una sola vez por pedido y tipo (si el pedido vuelve atrás y otra vez adelante, no se repite).
+  const ya = new Set((await db.prepare('SELECT user_id FROM avisos WHERE record_id = ? AND kind = ?').bind(recordId, kind).all<{ user_id: number }>()).results.map((r) => r.user_id));
+  const nuevos = results.filter((r) => !ya.has(r.id));
+  if (!nuevos.length) return 0;
+  await db.batch(nuevos.map((u) => db.prepare('INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, ?, ?, NULL, ?)').bind(u.id, kind, recordId, detalle.slice(0, 300))));
+  return nuevos.length;
+}
+
 // ---------- Envío ----------
 
 function mimeB64(s: string) {
@@ -192,6 +210,9 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       // Lo que se entrega el próximo día hábil (cronograma.ts, avisarEntregasManana): el detalle trae el día y los artículos.
       : r.kind === 'entrega_manana'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.detalle ?? '', url: `${APP_URL(env)}/orders/${r.record_id}` }
+      // Producción (avisarVendedoresPdv): artículos completos o entregado completo.
+      : r.kind === 'pdv_completo' || r.kind === 'pdv_entregado' || r.kind === 'pdv_vence'
+      ? { titulo: r.rec_name || 'Pedido', detalle: r.detalle ?? '', url: `${APP_URL(env)}/orders/${r.record_id}` }
       : r.kind === 'entrega'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.entrega === 'diferencias' ? `con diferencias${r.falta ? ` · falta ${r.falta}` : ''}` : `falta ${r.falta ?? 'entregar'}`, url: `${APP_URL(env)}/orders/${r.record_id}` }
       // Facturación desde el Hub (facturacion.ts): el pedido ya está facturado (a la vendedora y su back office) y las novedades
@@ -209,7 +230,11 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
     const manana = rows.filter((r) => r.kind === 'entrega_manana');
     const docs = rows.filter((r) => esDoc(r.kind));
     const facturados = rows.filter((r) => r.kind === 'facturado');
-    const subject = facturados.length === rows.length
+    const pdvs = rows.filter((r) => r.kind.startsWith('pdv_'));
+    const subject = pdvs.length === rows.length
+      ? (rows.length === 1 ? `${rows[0].kind === 'pdv_entregado' ? 'Entrega completada' : rows[0].kind === 'pdv_vence' ? 'Vence mañana' : 'Artículos completos'}: ${rows[0].rec_name ?? 'un pedido'}`
+        : `${rows.length} novedades de Producción`)
+      : facturados.length === rows.length
       ? (rows.length === 1 ? `Ya está facturado: ${rows[0].rec_name ?? 'tu pedido'}` : `${rows.length} pedidos tuyos ya están facturados`)
       : docs.length === rows.length
       ? (rows.length === 1 ? (rows[0].detalle ?? 'Abrieron un documento').replace(/:.*$/, '').replace(/\.$/, '').slice(0, 120) : `${rows.length} novedades de tus documentos`)
@@ -218,7 +243,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : colgados.length === rows.length
       ? (rows.length === 1 ? (rows[0].kind === 'colgado_listo' ? `Ya se puede reprogramar: ${rows[0].rec_name ?? 'un pedido'}` : rows[0].kind === 'colgado_reaviso' ? `Sigue colgado en el cronograma: ${rows[0].rec_name ?? 'un pedido'}`
         : `Quedó pendiente en el cronograma: ${rows[0].rec_name ?? 'un pedido'}`) : `${rows.length} novedades de lo colgado en el cronograma`)
-      : colgados.length || manana.length || docs.length || facturados.length || rows.some((r) => r.kind === 'facturacion') ? `Tenés ${rows.length} novedades en Formas Hub`
+      : colgados.length || manana.length || docs.length || facturados.length || pdvs.length || rows.some((r) => r.kind === 'facturacion') ? `Tenés ${rows.length} novedades en Formas Hub`
       : menciones.length === rows.length
       ? (rows.length === 1 ? `${quien[0] ?? 'Alguien'} te mencionó en «${(rows[0].kind === 'tarea_mencion' ? rows[0].act_subject : rows[0].rec_name) ?? 'una conversación'}»` : `Te mencionaron ${rows.length} veces en Formas Hub`)
       : entregas.length === rows.length
@@ -235,15 +260,19 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Ya se puede reprogramar (se destrabó lo que lo colgó)', lineas.filter((_, i) => rows[i].kind === 'colgado_listo')],
       ['Sigue colgado hace más de una semana', lineas.filter((_, i) => rows[i].kind === 'colgado_reaviso')],
       ['Pedidos facturados', lineas.filter((_, i) => rows[i].kind === 'facturado')],
+      ['Artículos completos (listos para entregar)', lineas.filter((_, i) => rows[i].kind === 'pdv_completo')],
+      ['Entregas completadas', lineas.filter((_, i) => rows[i].kind === 'pdv_entregado')],
+      ['Vencen mañana y todavía no están listos', lineas.filter((_, i) => rows[i].kind === 'pdv_vence')],
       ['Facturación', lineas.filter((_, i) => rows[i].kind === 'facturacion')],
       ['Asignado a vos', lineas.filter((_, i) => rows[i].kind !== 'entrega' && rows[i].kind !== 'entrega_manana' && !rows[i].kind.startsWith('colgado') && !esMencion(rows[i].kind) && !esDoc(rows[i].kind)
-        && rows[i].kind !== 'facturado' && rows[i].kind !== 'facturacion')],
+        && rows[i].kind !== 'facturado' && rows[i].kind !== 'facturacion' && !rows[i].kind.startsWith('pdv_'))],
     ].filter(([, ls]) => ls.length) as Array<[string, Linea[]]>;
-    const { text, html } = cuerpo(env, facturados.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, ${rows.length === 1 ? 'este pedido ya está facturado' : 'estos pedidos ya están facturados'}:`
+    const { text, html } = cuerpo(env, pdvs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de Producción:`
+      : facturados.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, ${rows.length === 1 ? 'este pedido ya está facturado' : 'estos pedidos ya están facturados'}:`
       : docs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo que mandaste desde Documentos:`
       : manana.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, estos pedidos se entregan el próximo día hábil:`
       : colgados.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo colgado en el cronograma:`
-      : colgados.length || manana.length || docs.length || facturados.length || rows.some((r) => r.kind === 'facturacion') ? `Hola ${u.user_name.split(' ')[0]}, tenés estas novedades en Formas Hub:`
+      : colgados.length || manana.length || docs.length || facturados.length || pdvs.length || rows.some((r) => r.kind === 'facturacion') ? `Hola ${u.user_name.split(' ')[0]}, tenés estas novedades en Formas Hub:`
       : menciones.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, te mencionaron en:`
       : entregas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, a estos pedidos les falta entregar algo según sus remitos:`
       : `Hola ${u.user_name.split(' ')[0]}, te asignaron esto en Formas Hub:`, grupos);

@@ -75,5 +75,5 @@ conectados». La lista de grupos es **la del Hub**; el tablero (formas-tablero) 
   nombre; o la saca de su grupo (queda relacionada). Mismos permisos que en la ficha. Si la razón social no está en el Hub, o
   hay dos empresas que coinciden, no adivina: contesta qué falta.
 - Claude: `grupos_lista` y `grupo_razon_social`.
-- **Intermediario de compra** (HH Global, Adare): compra a nombre de marcas y no es un grupo. Su venta va a la marca del
-  «Cliente final» del negocio (pendiente).
+- **Intermediario de compra**: compra a nombre de marcas y no es un grupo. Su venta va al «Cliente final» de cada negocio y
+  pedido ([INTERMEDIARIOS.md](INTERMEDIARIOS.md)).

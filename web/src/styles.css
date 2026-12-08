@@ -269,6 +269,8 @@ label.field, div.field { display: flex; flex-direction: column; gap: 6px; font-s
 .tag.bad { background: var(--ui-negative-soft); color: var(--ui-negative-ink); --dot: var(--ui-negative); }
 .tag.warn { background: var(--ui-warning-soft); color: var(--ui-warning-ink); --dot: var(--ui-warning); }
 .tag.info { background: var(--ui-info-soft); color: var(--ui-info-ink); --dot: var(--ui-info); }
+/* Etiqueta chica al lado de un nombre (por ejemplo «Intermediario» en la lista de empresas). */
+.tag.sm { height: 18px; padding: 0 7px; font-size: 11px; margin-left: 6px; flex: none; }
 /* Pestañas: subrayado de 2 px en accent-ink debajo de la activa. */
 .tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--ui-line); margin-bottom: 14px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
 .tab { position: relative; height: 40px; padding: 0 2px; border: 0; background: none; cursor: pointer; color: var(--ui-ink-2); font-size: 13px; font-weight: 500;

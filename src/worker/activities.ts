@@ -1,5 +1,5 @@
 import { ownersOfUnitsSql, UNIDADES } from './records';
-import { actividadVisibleSql, restringido, visibleSql } from './alcance';
+import { actividadVisibleSql, mailVisibleSql, restringido, visibleSql } from './alcance';
 import { avisarAsignacion } from './avisos';
 import type { Ctx, User } from './env';
 import { HttpError, now } from './env';
@@ -190,12 +190,14 @@ export async function timeline(db: D1Database, recordId: number, opts: { types?:
         AND a.to_type IN (${rec.object_type === 'company' ? "'contact', 'deal'" : "'contact'"}) AND (x.pipeline_id IS NULL OR x.pipeline_id NOT IN (SELECT value FROM json_each(?3)))
         AND ${opts.user ? visibleSql('x', opts.user) : '1'})`
     : '(l.record_id = ?1 AND ?3 IS NOT NULL)';
+  // Los mails, solo los de quienes ve quien mira (alcance.ts, `mailVisibleSql`).
+  const mails = opts.user ? `AND ${mailVisibleSql('a', opts.user)}` : '';
   const types = (opts.types ?? []).filter((t) => ACTIVITY_TYPES.includes(t as ActivityType));
   const typeSql = types.length ? `AND a.type IN (${types.map((t) => `'${t}'`).join(', ')})` : '';
   const before = opts.before ?? '9999';
   const limit = Math.min(opts.limit ?? 50, 200);
   const { results } = await db.prepare(
-    `${SELECT_ACTIVITY} WHERE a.archived = 0 ${typeSql} AND COALESCE(a.due_at, a.occurred_at) < ?2
+    `${SELECT_ACTIVITY} WHERE a.archived = 0 ${typeSql} ${mails} AND COALESCE(a.due_at, a.occurred_at) < ?2
      AND a.id IN (SELECT l.activity_id FROM activity_links l WHERE ${scope})
      AND (?4 IS NULL OR a.subject LIKE ?4 OR a.body LIKE ?4) AND (?5 IS NULL OR a.owner_id = ?5)
      ORDER BY COALESCE(json_extract(a.meta, '$.pinned'), 0) DESC, CASE WHEN a.type = 'task' AND a.status != 'COMPLETED' THEN 0 ELSE 1 END,
@@ -208,7 +210,7 @@ export async function timeline(db: D1Database, recordId: number, opts: { types?:
      ORDER BY c.changed_at DESC LIMIT 100`,
   ).bind(recordId).all();
   const counts = await db.prepare(
-    `SELECT a.type, COUNT(*) AS n FROM activities a WHERE a.archived = 0 AND a.id IN (SELECT l.activity_id FROM activity_links l WHERE ${scope}) GROUP BY a.type`,
+    `SELECT a.type, COUNT(*) AS n FROM activities a WHERE a.archived = 0 ${mails} AND a.id IN (SELECT l.activity_id FROM activity_links l WHERE ${scope}) GROUP BY a.type`,
   ).bind(recordId, '', JSON.stringify(opts.hiddenPipelines ?? [])).all<{ type: string; n: number }>();
   const acts = results.map(shape);
   const tareas = await resumenTareas(db, opts.user?.id ?? 0, acts.filter((x) => x.type === 'task').map((x) => x.id));

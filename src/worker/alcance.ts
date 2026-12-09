@@ -200,14 +200,36 @@ export function visibleSql(al: string, user: User): string {
 
 // Lo mismo para una actividad (nota, mail, tarea…) `al`: la ve si es suya (la tiene asignada o la cargó ella) o si está en
 // algún registro que ve.
+// Los mails, además, solo si son de alguien cuyo trabajo ve (`mailVisibleSql`).
 export function actividadVisibleSql(al: string, user: User) {
   if (!restringido(user) || veTodo(user)) return '1';
   const id = Number(user.id);
   // Las tareas de las personas cuyo trabajo ve (Qué ve, o su equipo si es gerenta), aunque no estén en ningún registro.
   const deOtros = veDeOtros(user) ? ` OR ${al}.owner_id IN ${vistos(user)}` : '';
-  return `(${al}.owner_id = ${id}${deOtros} OR ${al}.created_by = ${id} OR EXISTS (SELECT 1 FROM tarea_colaboradores vc WHERE vc.activity_id = ${al}.id AND vc.user_id = ${id})
+  return `((${al}.owner_id = ${id}${deOtros} OR ${al}.created_by = ${id} OR EXISTS (SELECT 1 FROM tarea_colaboradores vc WHERE vc.activity_id = ${al}.id AND vc.user_id = ${id})
     OR EXISTS (SELECT 1 FROM activity_links vl
-    JOIN records vr ON vr.id = vl.record_id WHERE vl.activity_id = ${al}.id AND ${visibleSql('vr', user)}))`;
+    JOIN records vr ON vr.id = vl.record_id WHERE vl.activity_id = ${al}.id AND ${visibleSql('vr', user)})) AND ${mailVisibleSql(al, user)})`;
+}
+
+// Mails según permisos (pedido de Rodrigo del 09/12/2026: «si Martín le manda un mail a un cliente de Andrea, Andrea no
+// debería poder ver en la actividad ese mail, a menos que Andrea tenga permisos para ver cosas de Martín»). Un mail (actividad
+// `email`: los de la sincronización de Gmail, los importados de HubSpot y los cargados a mano) no se ve por estar en un
+// registro que se ve: se ve si es de alguien cuyo trabajo ve quien mira, es decir, si
+//   - es suyo: lo trajo su casilla (`owner_id`) o lo cargó ella (`created_by`);
+//   - ella está en el mail: es quien lo manda, está en Para o en Copia, o el mismo mail llegó también a su casilla
+//     (`meta.casillas`, gmail.ts), o
+//   - es de una persona cuyo trabajo ve: «Qué ve» → personas elegidas, back office o gerencia del equipo (`vistos`).
+// Administradores y quien tiene «Lo de todos», todos. Producción, Logística y Marketing, los suyos.
+// Sin dueño (`owner_id` vacío, por ejemplo un mail viejo de HubSpot sin propietario): como antes, lo ve quien ve el registro.
+// Va encima de la regla de siempre (el registro tiene que estar a la vista): acá solo se sacan mails, nunca se suman.
+export function mailVisibleSql(al: string, user: User) {
+  if (!restringido(user) || veTodo(user)) return '1';
+  const quien = ladoComercial(user) ? vistos(user) : `(${enteros([Number(user.id)])})`;
+  // Las direcciones del mail separadas por «;» (así las guardan Gmail y la importación de HubSpot; por las dudas, también «,»).
+  const campo = (k: string) => `COALESCE(CASE WHEN json_valid(${al}.meta) THEN json_extract(${al}.meta, '$.${k}') END, '')`;
+  const gente = `(';' || replace(replace(lower(${['from', 'to', 'cc', 'mailbox', 'casillas'].map(campo).join(" || ';' || ")}), ',', ';'), ' ', '') || ';')`;
+  return `(${al}.type != 'email' OR ${al}.owner_id IS NULL OR ${al}.owner_id IN ${quien} OR ${al}.created_by IN ${quien}
+    OR EXISTS (SELECT 1 FROM users mu WHERE mu.id IN ${quien} AND COALESCE(mu.email, '') != '' AND instr(${gente}, ';' || lower(mu.email) || ';') > 0))`;
 }
 
 async function duenio(db: D1Database, ownerId: number | null) {

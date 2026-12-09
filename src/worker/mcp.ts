@@ -268,6 +268,7 @@ const TOOLS: Tool[] = [
       const id = Number(a.id);
       const t = await getActivity(env.DB, id);
       if (t.type !== 'task') throw new HttpError(404, `No existe la tarea ${id}.`);
+      await assertActividadVisible(env.DB, ctx.user, id);
       const extra = (await resumenTareas(env.DB, ctx.user.id, [id])).get(id)!;
       const conv = await comentarios(env.DB, id);
       return { id: t.id, subject: t.subject, body: t.body, status: t.status, due_at: t.due_at, priority: t.priority, owner_id: t.owner_id, colaboradores: extra.colaboradores,
@@ -419,6 +420,7 @@ const TOOLS: Tool[] = [
           return { id: act.id, creada: true, links: act.links };
         }
       }
+      await assertActividadVisible(db, ctx.user, id);
       const cur = await getActivity(db, id);
       if (cur.type !== 'meeting') throw new HttpError(400, `La actividad ${id} no es una reunión.`);
       const act = await updateActivity(db, ctx, id, { meta: { resumen, resumen_de: fuente } });
@@ -510,7 +512,11 @@ const TOOLS: Tool[] = [
     description: 'Trae una actividad completa (cuerpo entero del mail o nota) por id.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] },
-    run: async (a, _ctx, env) => getActivity(env.DB, Number(a.id)),
+    // Con los mismos permisos que la pantalla (GET /activities/:id): un mail de otra persona solo si ve lo de ella.
+    run: async (a, ctx, env) => {
+      await assertActividadVisible(env.DB, ctx.user, Number(a.id));
+      return getActivity(env.DB, Number(a.id));
+    },
   },
   {
     name: 'ideas_del_hub',

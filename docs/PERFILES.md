@@ -29,7 +29,8 @@ Una vendedora (perfil Comercial que no es administradora) ve:
     aparecen solo sus negocios.
   - Encima de esto siguen valiendo los pipelines por equipo (Configuración → Pipelines → Quién lo ve).
 - **Tareas, actividad y conversaciones**: las suyas y las de los registros que ve (aunque las haya cargado otra persona).
-  En la ficha de una empresa no se suma la actividad de los negocios que no son suyos.
+  En la ficha de una empresa no se suma la actividad de los negocios que no son suyos. Los **mails**, no: ver
+  [Mails según permisos](#mails-según-permisos-pedido-de-rodrigo-del-09122026).
 - **Saldo y deuda del cliente** (Finnegans), en la empresa y en el pedido.
 - **Remitos de sus pedidos**: la tarjeta «Entrega» del pedido (qué se entregó y qué falta) y cada remito para ver o
   descargar, para mandárselo al cliente si tiene una duda. Cargarlos, revisarlos, asignarlos y cerrar la entrega es de
@@ -147,6 +148,34 @@ las personas que atiende, y se lo puede asignar a ellas. Que vea una empresa aje
 porque está asociada a lo suyo no la habilita a editarla ni a quedársela. Un contacto nuevo con el mail de una empresa de
 otra vendedora queda sin empresa (antes se asociaba solo y la empresa le quedaba a la vista y a mano). Es la misma regla
 que ya tenía Claude para todos. Prueba: `test/ventas-lo-suyo.test.mjs`.
+
+## Mails según permisos (pedido de Rodrigo del 09/12/2026)
+
+«Cada uno debería ver los mails según su permiso: si Martín le manda un mail a un cliente de Andrea, Andrea no debería poder
+ver en la actividad ese mail, a menos que Andrea tenga permisos para ver cosas de Martín».
+
+Un mail (los que trae la sincronización de Gmail, los importados de HubSpot y los cargados a mano) no se ve por estar en un
+registro que se ve. Se ve si:
+
+- es **suyo**: lo trajo su casilla o lo cargó ella;
+- ella **está en el mail**: lo manda, está en Para o en Copia, o el mismo mail llegó también a su casilla (copia oculta, una
+  lista del equipo: la sincronización lo anota en `meta.casillas`);
+- es de una persona **cuyo trabajo ve**: «Qué ve» → personas elegidas (también solo para ver), Back office o Gerencia del
+  equipo; o un mail en el que esa persona está.
+
+| Quién | Qué mails ve |
+|---|---|
+| Admin, y Comercial con «Lo de todos» | Todos |
+| Comercial y Back office | Los suyos, los que la incluyen y los de las personas que ve, atiende o gerencia |
+| Producción, Logística y Marketing | Los suyos y los que los incluyen |
+
+- **Sin dueño** (un mail viejo de HubSpot sin propietario): como antes, lo ve quien ve el registro. No es de nadie del
+  equipo, así que no hay de quién esconderlo.
+- Vale en la actividad de las fichas (y en la cuenta de la pestaña Mails), la conversación del registro, el detalle de la
+  actividad (`GET /api/activities/:id`, que también impide editarla o borrarla) y en Claude (`get_record`,
+  `preparar_reunion`, `get_activity`, `get_task` y `resumen_reunion`, que antes no controlaban nada de esto).
+- Las fechas de «Último contacto» de las listas siguen contando todos los mails (son una fecha, no el mail).
+- Se controla en `src/worker/alcance.ts` (`mailVisibleSql`, encima de `actividadVisibleSql`). Prueba: `test/mails-permisos.test.mjs`.
 
 ## Perfil Producción (pedido de Rodrigo del 13/11/2026)
 

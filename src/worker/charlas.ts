@@ -297,6 +297,18 @@ export async function charlaDeLaSemana(env: Env, ctx: Ctx, userId?: number, exec
   return { ...(await forma(db, c)), participa: cfg.participantes.includes(uid), configurada: !!cfg.agent_id };
 }
 
+// La tarjeta de Inicio (pedido de Rodrigo del 09/12/2026): a quien participa, su charla de la semana con un botón para
+// hacerla cuando tenga tiempo, sin esperar al aviso. A quien no participa no le arma nada (no crea charlas de más).
+export async function charlaParaInicio(env: Env, ctx: Ctx, exec?: Exec) {
+  const cfg = await charlasConfig(env.DB);
+  if (!cfg.agent_id || !cfg.participantes.includes(ctx.user.id)) return { mostrar: false as const };
+  const c = await charlaDeLaSemana(env, ctx, ctx.user.id, exec);
+  return {
+    mostrar: true as const, id: c.id, estado: c.estado, temas: c.agenda.length,
+    pendientes: c.propuestas.filter((p) => p.estado === 'pendiente' || p.estado === 'error').length,
+  };
+}
+
 // Vuelve a armar la agenda (mientras la charla no empezó): por ejemplo, después de ponerse al día con lo que estaba trabado.
 export async function rearmarAgenda(db: D1Database, ctx: Ctx, id: number) {
   canWrite(ctx);

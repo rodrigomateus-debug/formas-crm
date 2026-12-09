@@ -3881,3 +3881,8 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .charla-config { max-width: 640px; gap: 14px; }
 .charla-quienes { margin: 8px 0 4px; }
 .charla-tabla tr.clickable { cursor: pointer; }
+
+/* Tarjeta «Tu charla de la semana» en Inicio (Charla.tsx) */
+.charla-inicio { display: flex; align-items: center; gap: 16px; padding: 16px 20px; flex-wrap: wrap; margin-bottom: 16px; }
+.charla-inicio-txt { flex: 1; min-width: 220px; }
+.charla-inicio h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 16px; }

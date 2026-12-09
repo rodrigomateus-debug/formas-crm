@@ -98,6 +98,14 @@ test('charla semanal: agenda, voz, propuestas y revisión', async () => {
   assert.equal(cfg.status, 200, JSON.stringify(cfg.data));
   assert.equal(cfg.data.clave_elevenlabs, true);
 
+  // Inicio: la tarjeta con el botón, solo a quien participa (a otra no le arma charla).
+  const ini0 = await call('GET', '/charlas/inicio', undefined, comoVera);
+  assert.equal(ini0.status, 200);
+  assert.deepEqual([ini0.data.mostrar, ini0.data.id, ini0.data.estado], [true, st.charla, 'pendiente']);
+  assert.ok(ini0.data.temas >= 2);
+  assert.equal((await call('GET', '/charlas/inicio', undefined, comoOtra)).data.mostrar, false);
+  assert.equal((await call('GET', `/charlas?user_id=${otra.id}`)).data.results?.length ?? 0, 0, 'no se creó charla para otra');
+
   // Ver: la dueña y los administradores; otra vendedora, no. Empezar: solo la dueña.
   assert.equal((await call('GET', `/charlas/${st.charla}`, undefined, comoOtra)).status, 403);
   assert.equal((await call('GET', `/charlas/${st.charla}`)).status, 200);

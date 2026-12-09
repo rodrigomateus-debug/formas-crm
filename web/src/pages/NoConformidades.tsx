@@ -22,16 +22,18 @@ export interface Nc {
   verif_criterio?: string | null; verif_fecha?: string | null; resuelta_at?: string | null; costo_reposicion?: number | null; costo_flete?: number | null;
   costo_descuento?: number | null; costo_horas?: number | null; costo_otros?: number | null; recupero?: number | null;
   etapa?: string | null; etapa_texto?: string | null; atraso?: number; vence_cliente?: string | null;
+  cliente_contacto?: string | null; cliente_oferta?: string | null; cliente_acepto?: string | null; satisfaccion?: number | null; satisfaccion_obs?: string | null;
+  proveedor?: string | null; proveedor_reclamo?: string | null; proveedor_respuesta?: string | null;
 }
 interface Item { id?: number; task_id: string | null; codigo: string | null; nombre: string; cantidad: number | null; afectada: number | null; proveedor: string | null; impresor: string | null }
 interface Adjunto { id: number; nombre: string; mime: string; size: number; user_id: number | null; created_at: string }
 interface Detalle extends Nc {
   items: Item[]; adjuntos: Adjunto[]; historial: Array<{ campo: string; de: string | null; a: string | null; nombre: string | null; origen: string | null; created_at: string }>;
-  puede: { editar: boolean; tratar: boolean; borrar: boolean; tomar?: boolean }; ya_no_la_ves?: boolean; porques: string[];
+  puede: { editar: boolean; tratar: boolean; borrar: boolean; tomar?: boolean; cliente?: boolean }; ya_no_la_ves?: boolean; porques: string[]; proveedor_sugerido?: string | null;
   notas: Array<{ id: number; user_id: number | null; autor: string | null; body: string; source: string; created_at: string }>;
 }
 interface Opciones { estados: string[]; severidades: string[]; sla: Record<string, number>; causas: string[]; canales: string[]; destinos: string[]; areas: string[]; verificaciones: string[];
-  origenes: string[]; dias_verificar: number;
+  origenes: string[]; dias_verificar: number; aceptos?: string[];
   puede: { cargar: boolean; gestionar: boolean; ve_todas: boolean } }
 interface Articulo { task_id: string | null; nombre: string; codigo: string | null; cantidad: number | null; estado: string | null; talle: string | null; proveedor: string | null; impresor: string | null }
 
@@ -110,9 +112,10 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
   const opc = useOpcionesNc();
   const [params, setParams] = useSearchParams();
   const [vista, setVista] = useState<'lista' | 'tablero'>(() => (localStorage.getItem('nc:vista') === 'tablero' ? 'tablero' : 'lista'));
-  const [q, setQ] = useState('');
+  // ?q= viene de la alerta de un producto (Producción, Productos): ahí interesan también las cerradas.
+  const [q, setQ] = useState(() => params.get('q') ?? '');
   const dq = useDebounced(q, 300);
-  const [abiertas, setAbiertas] = useState(true);
+  const [abiertas, setAbiertas] = useState(() => !params.get('q'));
   const [mias, setMias] = useState(false);
   const [vencidas, setVencidas] = useState(false);
   const [severidad, setSeveridad] = useState('');
@@ -375,7 +378,7 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
     try { await http('DELETE', `/no-conformidades/${id}`); onCambio?.(); onClose(); toast(`${n.codigo} borrada.`); } catch (e) { toast((e as Error).message, true); }
   };
   const sucio = Object.keys(cambios).length > 0;
-  const ed = !!n?.puede.editar, tr = !!n?.puede.tratar;
+  const ed = !!n?.puede.editar, tr = !!n?.puede.tratar, cl = !!n?.puede.cliente;
   return (
     <Drawer title={n ? `${n.codigo}${n.empresa || n.cliente ? ` · ${n.empresa ?? n.cliente}` : ''}` : 'No conformidad'} onClose={onClose}
       actions={n?.puede.borrar ? <button type="button" className="btn ghost icon" title="Borrar" aria-label="Borrar" onClick={borrar}><Icon name="trash" size={16} /></button> : undefined}
@@ -483,6 +486,31 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
           <p className="small">Total: <b>{pesos(n.costo)}</b>{COSTOS.some(([k]) => (n as any)[k] != null) || n.recupero != null ? <span className="muted"> (las partes menos lo recuperado)</span> : null}</p>
           <label className="field">Observaciones<textarea className="input" rows={2} disabled={!tr} value={v('obs') ?? ''} onChange={(e) => set('obs', e.target.value || null)} /></label>
 
+          <h4>Con el cliente</h4>
+          {!cl && <p className="small muted">Lo completan la ejecutiva de la cuenta, quien la cargó y quien la trata.</p>}
+          <div className="nc-grid">
+            <label className="field">Le hablamos el<input className="input" type="date" disabled={!cl} value={v('cliente_contacto') ?? ''} onChange={(e) => set('cliente_contacto', e.target.value || null)} /></label>
+            <label className="field">¿Aceptó?<Select disabled={!cl} value={v('cliente_acepto') ?? ''} onChange={(e) => set('cliente_acepto', e.target.value || null)} aria-label="¿Aceptó?">
+              <option value="">Todavía no sabemos</option>{(opc?.aceptos ?? ['Sí', 'No', 'Lo está pensando']).map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+            <label className="field">Cómo quedó (1 a 5)<Select disabled={!cl} value={v('satisfaccion') ?? ''} onChange={(e) => set('satisfaccion', e.target.value ? Number(e.target.value) : null)} aria-label="Cómo quedó el cliente">
+              <option value="">Sin preguntar</option>{[5, 4, 3, 2, 1].map((x) => <option key={x} value={x}>{x}{x === 5 ? ' · muy conforme' : x === 1 ? ' · nada conforme' : ''}</option>)}</Select></label>
+          </div>
+          <label className="field">Qué le ofrecimos<textarea className="input" rows={2} disabled={!cl} placeholder="Reponer las 50 unidades el jueves, sin cargo" value={v('cliente_oferta') ?? ''} onChange={(e) => set('cliente_oferta', e.target.value || null)} /></label>
+          {v('cliente_acepto') === 'No' && <p className="small nc-aviso">Si el cliente no aceptó, no se puede dar por resuelta: hay que ofrecerle otra cosa.</p>}
+          <label className="field">Qué dijo<input className="input" disabled={!cl} value={v('satisfaccion_obs') ?? ''} onChange={(e) => set('satisfaccion_obs', e.target.value || null)} /></label>
+          <MensajesCliente n={n} oferta={v('cliente_oferta')} />
+
+          <h4>Reclamo al proveedor</h4>
+          <div className="nc-grid">
+            <label className="field">Proveedor<input className="input" disabled={!tr} placeholder={n.proveedor_sugerido ?? ''} value={v('proveedor') ?? ''} onChange={(e) => set('proveedor', e.target.value || null)} /></label>
+            <label className="field">Se le reclamó el<input className="input" type="date" disabled={!tr} value={v('proveedor_reclamo') ?? ''} onChange={(e) => set('proveedor_reclamo', e.target.value || null)} /></label>
+          </div>
+          {!v('proveedor') && n.proveedor_sugerido && tr && <p className="small muted">Los productos afectados son de <button type="button" className="link-btn" onClick={() => set('proveedor', n.proveedor_sugerido)}>{n.proveedor_sugerido}</button>.</p>}
+          <label className="field">Qué respondió<textarea className="input" rows={2} disabled={!tr} placeholder="Reconoce la falla y repone sin cargo / descuenta en la próxima factura…" value={v('proveedor_respuesta') ?? ''} onChange={(e) => set('proveedor_respuesta', e.target.value || null)} /></label>
+          <p className="small muted">Lo que nos devuelva o descuente va en «Recuperado del proveedor», arriba.</p>
+
+          <Parecidas id={id} onCambio={() => { res.reload(); onCambio?.(); }} />
+
           <h3>Bitácora</h3>
           {n.notas.length ? (
             <ul className="nc-notas">{n.notas.map((m) => (
@@ -504,6 +532,51 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
 }
 
 const GRAVES = ['Grave', 'Crítica'];
+
+// Los mensajes al cliente (P3): el tablero no manda nada solo; arma el texto y abre WhatsApp o el mail de quien lo usa.
+function MensajesCliente({ n, oferta }: { n: Detalle; oferta: string | null }) {
+  const ref = n.npdv ? ` (pedido ${n.npdv})` : '';
+  const textos = [
+    ...(oferta?.trim() ? [{ k: 'oferta', l: 'La propuesta', t: `Hola, te escribo por el reclamo${ref}. Lamentamos lo que pasó. Te proponemos: ${oferta.trim()}. ¿Te parece bien?` }] : []),
+    { k: 'satisfaccion', l: 'Cómo quedó', t: `Hola, te escribo por el reclamo${ref}. ¿Quedaste conforme con cómo lo resolvimos? Si nos decís del 1 al 5, nos ayuda a mejorar.` },
+  ];
+  return (
+    <div className="nc-mensajes small">
+      {textos.map((m) => (
+        <span key={m.k}>{m.l}:{' '}
+          <a href={`https://wa.me/?text=${encodeURIComponent(m.t)}`} target="_blank" rel="noreferrer">WhatsApp</a>{' · '}
+          <a href={`mailto:?subject=${encodeURIComponent(`Tu reclamo${ref}`)}&body=${encodeURIComponent(m.t)}`}>Mail</a>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+// Las parecidas de los últimos 12 meses (P9). Si una cerrada como «Eficaz» se repite, se ofrece reabrirla.
+interface Parecida { id: number; codigo: string; estado: string; causa: string | null; severidad: string | null; fecha_reclamo: string; cliente: string | null; motivos: string[]; reabrir_sugerida: boolean }
+function Parecidas({ id, onCambio }: { id: number; onCambio: () => void }) {
+  const toast = useToast();
+  const res = useAsync(() => http<{ items: Parecida[] }>('GET', `/no-conformidades/${id}/parecidas`), [id]);
+  const xs = res.data?.items ?? [];
+  const reabrir = async (p: Parecida) => {
+    if (!window.confirm(`¿Marcar ${p.codigo} como «No eficaz» y reabrirla? Lo que se cambió no alcanzó: volvió a pasar.`)) return;
+    try { await http('PATCH', `/no-conformidades/${p.id}`, { verificacion: 'No eficaz', estado: 'Reabierta' }); res.reload(); onCambio(); toast(`${p.codigo} reabierta.`); }
+    catch (e) { toast((e as Error).message, true); }
+  };
+  if (!xs.length) return null;
+  return (
+    <>
+      <h3>Parecidas ({xs.length})</h3>
+      <ul className="nc-parecidas small">{xs.map((p) => (
+        <li key={p.id} className={p.reabrir_sugerida ? 'nc-reabrir' : undefined}>
+          <a href={`/no-conformidades?nc=${p.id}`}>{p.codigo}</a> · {fmtDate(p.fecha_reclamo)}{p.cliente ? ` · ${p.cliente}` : ''} · {p.causa ?? 'sin causa'} <Estado e={p.estado} />
+          <div className="muted">{p.motivos.join(' · ')}</div>
+          {p.reabrir_sugerida && <div>La cerraron como «Eficaz» y volvió a pasar. <button type="button" className="btn sm" onClick={() => reabrir(p)}>Marcar como no eficaz y reabrir</button></div>}
+        </li>
+      ))}</ul>
+    </>
+  );
+}
 // Los «¿por qué?» encadenados (P8): de a uno, hasta cinco.
 function Porques({ valor, disabled, onChange }: { valor: string[]; disabled: boolean; onChange: (ps: string[]) => void }) {
   const filas = Math.min(5, Math.max(3, valor.length + (valor.length && valor[valor.length - 1]?.trim() ? 1 : 0)));

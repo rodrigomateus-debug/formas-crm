@@ -62,6 +62,7 @@ import { adjuntarNc, articulosDePedido, borrarNc, crearNc, editarNc, listarNc, o
 import { guardarNcAvisosConfig, verNcAvisosConfig } from './ncAvisos';
 import { importarAdjuntoNc, importarNc } from './ncImportar';
 import { numerosNc } from './ncNumeros';
+import { alertasNc, parecidasNc } from './ncRelacion';
 import { recordatoriosAhora } from './ncPlazos';
 import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
 import { Budget } from './budget';
@@ -1976,6 +1977,9 @@ api.get('/no-conformidades/pedido/:id{[0-9]+}/articulos', async (c) => c.json(aw
 // Parte 5 (ncNumeros.ts, ncPlazos.ts): los números y, para probar, el recordatorio de hoy (administradores).
 api.get('/no-conformidades/numeros', async (c) => c.json(await numerosNc(c.env.DB, c.get('ctx'), { desde: c.req.query('desde'), hasta: c.req.query('hasta') })));
 api.post('/no-conformidades/recordatorios', async (c) => c.json(await recordatoriosAhora(c.env, c.get('ctx'))));
+// Parte 6 (ncRelacion.ts): las alertas por producto y las parecidas de una.
+api.get('/no-conformidades/alertas', async (c) => c.json(await alertasNc(c.env.DB, c.get('ctx'), { dias: c.req.query('dias') })));
+api.get('/no-conformidades/:id{[0-9]+}/parecidas', async (c) => c.json(await parecidasNc(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
 api.get('/no-conformidades/avisos', async (c) => c.json(await verNcAvisosConfig(c.env.DB, c.get('ctx'))));
 api.put('/no-conformidades/avisos', async (c) => c.json(await guardarNcAvisosConfig(c.env.DB, c.get('ctx'), await c.req.json())));
 // Importar lo de Formas Studio (ncImportar.ts): lo usa una vez el workflow de Studio, con el token de un administrador.

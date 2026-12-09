@@ -44,6 +44,9 @@ const TRATAMIENTO = {
   costo_reposicion: { type: 'number' }, costo_flete: { type: 'number' }, costo_descuento: { type: 'number', description: 'Descuento o nota de crédito' },
   costo_horas: { type: 'number' }, costo_otros: { type: 'number' },
   recupero: { type: 'number', description: 'Lo recuperado del proveedor; el costo total es la suma de las partes menos esto' },
+  proveedor: { type: 'string', description: 'A qué proveedor se le reclamó (si no se pone, el de los productos afectados cuando es uno solo)' },
+  proveedor_reclamo: { type: 'string', description: 'AAAA-MM-DD: cuándo se le reclamó al proveedor' },
+  proveedor_respuesta: { type: 'string', description: 'Qué respondió el proveedor' },
   area: { type: 'string', enum: ['Administración', 'Producción', 'Ventas', 'Logística', 'Compras'] },
   responsable_id: { type: ['integer', 'null'], description: 'Usuario del Hub (list_users)' },
   fecha_solucion: { type: 'string', description: 'AAAA-MM-DD: fecha comprometida de solución. Si ya tenía una, cambiarla pide motivo_fecha' },
@@ -53,6 +56,14 @@ const TRATAMIENTO = {
   fecha_cierre: { type: 'string', description: 'AAAA-MM-DD' },
   verificacion: { type: 'string', enum: ['Pendiente', 'Eficaz', 'No eficaz', 'No aplica'] },
   obs: { type: 'string' },
+};
+// Con el cliente (parte 6, P3): lo cambian la ejecutiva de la cuenta, quien la cargó y quien la trata.
+const CLIENTE = {
+  cliente_contacto: { type: 'string', description: 'AAAA-MM-DD: cuándo se le habló al cliente' },
+  cliente_oferta: { type: 'string', description: 'Qué se le ofreció' },
+  cliente_acepto: { type: 'string', enum: ['Sí', 'No', 'Lo está pensando'], description: 'Con «No» no se puede dar por resuelta' },
+  satisfaccion: { type: 'integer', minimum: 1, maximum: 5, description: 'Cómo quedó el cliente, de 1 (nada conforme) a 5 (muy conforme)' },
+  satisfaccion_obs: { type: 'string', description: 'Qué dijo' },
 };
 
 export const NC_TOOLS: Tool[] = [
@@ -93,7 +104,7 @@ export const NC_TOOLS: Tool[] = [
     description: 'Carga una no conformidad en un pedido que ve el usuario. Obligatorios: record_id, destino y descripcion. El PDV, el cliente, la unidad y la ejecutiva '
       + 'salen del pedido. Queda «Pendiente de aprobación». El tratamiento (acción, área, responsable, estado) solo lo pone acá quien gestiona (administradores y Producción).',
     ver: conNc,
-    inputSchema: { type: 'object', properties: { record_id: { type: 'integer' }, ...RECLAMO, ...TRATAMIENTO }, required: ['record_id', 'destino', 'descripcion'] },
+    inputSchema: { type: 'object', properties: { record_id: { type: 'integer' }, ...RECLAMO, ...TRATAMIENTO, ...CLIENTE }, required: ['record_id', 'destino', 'descripcion'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', '/no-conformidades', { body: a }),
   },
   {
@@ -102,10 +113,11 @@ export const NC_TOOLS: Tool[] = [
       + 'verificación, costo), quien la gestiona, su responsable o el área a la que le toca. items reemplaza la lista de productos afectados. '
       + 'Resuelta para el cliente pasa a «En verificación» y, cuando se comprobó que no se repite, a «Cerrada» con verificacion «Eficaz». Para pasar a cualquiera de los dos '
       + 'hace falta accion, origen_falla y correctiva (o correctiva_motivo); si es Grave o Crítica, además tres porques y no_detectado; para «En verificación» con acción '
-      + 'correctiva, verif_criterio. Si falta algo, el error dice qué.',
+      + 'correctiva, verif_criterio. Si el cliente no aceptó (cliente_acepto «No»), no se puede dar por resuelta. Los datos del cliente (cliente_*, satisfaccion) los cambian '
+      + 'también la ejecutiva de la cuenta y quien la cargó. Si falta algo, el error dice qué.',
     ver: conNc,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, record_id: { type: 'integer', description: 'Solo para una que no tiene pedido (quien gestiona)' },
-      ...RECLAMO, ...TRATAMIENTO }, required: ['id'] },
+      ...RECLAMO, ...TRATAMIENTO, ...CLIENTE }, required: ['id'] },
     run: ({ id, ...a }, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PATCH', `/no-conformidades/${Number(id)}`, { body: a }),
   },
   {
@@ -117,9 +129,26 @@ export const NC_TOOLS: Tool[] = [
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/no-conformidades/${Number(a.id)}/notas`, { body: { texto: a.texto } }),
   },
   {
+    name: 'no_conformidad_parecidas',
+    description: 'Las no conformidades parecidas a una, de los últimos 12 meses y entre las que ve el usuario: mismo producto, mismo proveedor o impresor, o la misma '
+      + 'causa con el mismo cliente, con el motivo de cada una. reabrir_sugerida marca las cerradas como «Eficaz» que se repiten (misma causa y mismo producto o '
+      + 'proveedor): lo cambiado no alcanzó. Para reabrirla: no_conformidad_editar con verificacion «No eficaz» y estado «Reabierta».',
+    readOnly: true, ver: conNc,
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/no-conformidades/${Number(a.id)}/parecidas`),
+  },
+  {
+    name: 'no_conformidades_alertas',
+    description: 'Las alertas por producto: cuántas no conformidades tuvo cada producto (por código o nombre) en los últimos días (por defecto 180) y sus causas '
+      + 'más comunes, de más a menos. Son cuentas sin clientes ni pedidos, las mismas que se ven en Producción y en Productos.',
+    readOnly: true, ver: conNc,
+    inputSchema: { type: 'object', properties: { dias: { type: 'integer', minimum: 30, maximum: 730 } } },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/no-conformidades/alertas', { query: { dias: a.dias } }),
+  },
+  {
     name: 'no_conformidades_numeros',
     description: 'Los números de las no conformidades que ve el usuario, como en Analíticas: en el período (desde, hasta; por defecto, el mes en curso) nuevas, por '
-      + 'severidad, causa, origen y área, las causas que se repiten, el costo, cerradas, resueltas, días hábiles promedio para resolver y la tasa cada 100 pedidos; '
+      + 'severidad, causa, origen, área y proveedor, las causas que se repiten, el costo, lo recuperado de proveedores, la satisfacción promedio, cerradas, resueltas, días hábiles promedio para resolver y la tasa cada 100 pedidos; '
       + 'y ahora: abiertas, en verificación, vencidas, por etapa, las Graves y Críticas atrasadas y las atrasadas del usuario.',
     readOnly: true, ver: conNc,
     inputSchema: { type: 'object', properties: { desde: { type: 'string', description: 'AAAA-MM-DD' }, hasta: { type: 'string', description: 'AAAA-MM-DD' } } },

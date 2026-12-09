@@ -78,7 +78,7 @@ test('la ejecutiva carga una NC desde su pedido, con el artículo de Producción
   assert.equal(n.items.length, 1);
   assert.deepEqual([n.items[0].nombre, n.items[0].cantidad, n.items[0].afectada, n.items[0].proveedor, n.items[0].impresor], [`Gorra ${RUN}`, 100, 20, `Proveedor NC ${RUN}`, `Impresor NC ${RUN}`]);
   assert.ok(n.vence, 'Grave: plazo de 5 días');
-  assert.deepEqual(n.puede, { editar: true, tratar: false, borrar: false });
+  assert.deepEqual([n.puede.editar, n.puede.tratar, n.puede.borrar], [true, false, false]);
   // Desde un pedido sin Producción: los renglones del pedido.
   const o = await call('GET', `/no-conformidades/pedido/${st.otro.id}/articulos`, undefined, como(st.ana));
   assert.equal(o.data.fuente, 'pedido');

@@ -85,7 +85,7 @@ una muestra que no va se marca devuelta o regalada.
 
 | Qué | Dónde |
 | --- | --- |
-| Tablas `muestras` y `muestras_historial` | `migrations/0134_muestras.sql` |
+| Tablas `muestras` y `muestras_historial` | `migrations/0136_muestras.sql` |
 | Lectura de Finnegans, permisos, «Terminó en pedido» | `src/worker/muestras.ts` |
 | Rutas | `src/worker/api.ts` (`/recorridos/muestras`), `src/worker/hooks.ts` (`/hooks/muestras/…`) |
 | Conector | `src/worker/muestrasMcp.ts` |

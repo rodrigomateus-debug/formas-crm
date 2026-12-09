@@ -207,7 +207,8 @@ function PruebaMic({ deviceId, onNivel }: { deviceId: string; onNivel: (v: numbe
   return null;
 }
 
-type Sesion = { endSession: () => Promise<void>; getId: () => string; getInputVolume: () => number; changeInputDevice: (c: { inputDeviceId?: string }) => Promise<void> };
+type Sesion = { endSession: () => Promise<void>; getId: () => string; getInputVolume: () => number; changeInputDevice: (c: { inputDeviceId?: string }) => Promise<void>;
+  setMicMuted: (m: boolean) => void; setVolume: (o: { volume: number }) => void; sendContextualUpdate: (t: string) => void; sendUserActivity: () => void };
 
 function Llamada({ charla, onFin }: { charla: Charla; onFin: () => void }) {
   const toast = useToast();
@@ -217,6 +218,7 @@ function Llamada({ charla, onFin }: { charla: Charla; onFin: () => void }) {
   const [nivel, setNivel] = useState(0);
   const [maxPrueba, setMaxPrueba] = useState(0);
   const [mudo, setMudo] = useState(false);   // en la charla, hace rato que no llega voz
+  const [pausa, setPausa] = useState(false); // la vendedora se fue a buscar algo: micrófono apagado y la IA espera
   const mics = useMicrofonos();
   const sesion = useRef<Sesion | null>(null);
   const convId = useRef<string | null>(null);
@@ -277,6 +279,12 @@ function Llamada({ charla, onFin }: { charla: Charla; onFin: () => void }) {
   useEffect(() => {
     if (estado !== 'hablando') return;
     let ultimaVoz = Date.now();
+    if (pausa) {
+      // En pausa: avisarle a ElevenLabs cada 2 segundos que ella sigue ahí, para que la IA no la apure («¿estás ahí?»).
+      setNivel(0); setMudo(false);
+      const t = setInterval(() => { try { sesion.current?.sendUserActivity(); } catch { /* cerrada */ } }, 2000);
+      return () => clearInterval(t);
+    }
     const t = setInterval(() => {
       const v = sesion.current?.getInputVolume?.() ?? 0;
       setNivel(v);
@@ -284,7 +292,22 @@ function Llamada({ charla, onFin }: { charla: Charla; onFin: () => void }) {
       setMudo(Date.now() - ultimaVoz > 12000);
     }, 150);
     return () => clearInterval(t);
-  }, [estado]);
+  }, [estado, pausa]);
+
+  // Pausa (pedido de Rodrigo del 09/12/2026): para buscar algo sin que la IA escuche todo ni la apure. Apaga el micrófono y
+  // el parlante, y le avisa a la IA que espere; al volver, se lo dice y retoma donde quedaron.
+  const pausar = (si: boolean) => {
+    const s = sesion.current;
+    if (!s) return;
+    try {
+      s.setMicMuted(si);
+      s.setVolume({ volume: si ? 0 : 1 });
+      s.sendContextualUpdate(si
+        ? 'La vendedora puso la charla en pausa para buscar algo. Su micrófono está apagado. No le hables ni le preguntes si está ahí: esperá en silencio a que vuelva.'
+        : 'La vendedora volvió de la pausa. Retomá donde quedaron, sin repetir todo: si estaba buscando un dato, preguntale qué encontró.');
+      setPausa(si);
+    } catch (e) { toast(`No se pudo ${si ? 'pausar' : 'retomar'}: ${(e as Error).message}`, true); }
+  };
 
   const cambiarMic = async (id: string) => {
     mics.elegir(id);
@@ -321,14 +344,20 @@ function Llamada({ charla, onFin }: { charla: Charla; onFin: () => void }) {
   }
   return (
     <section className={`panel charla-vivo ${habla}`}>
-      <div className="charla-onda" aria-live="polite">{estado === 'conectando' ? 'Conectando…' : estado === 'cerrando' ? 'Cerrando…' : habla === 'ia' ? 'Habla la IA' : 'Te escucha'}</div>
-      {estado === 'hablando' && <>
+      <div className="charla-onda" aria-live="polite">{estado === 'conectando' ? 'Conectando…' : estado === 'cerrando' ? 'Cerrando…' : pausa ? 'En pausa: no te escucha' : habla === 'ia' ? 'Habla la IA' : 'Te escucha'}</div>
+      {estado === 'hablando' && pausa && <p className="small muted">Buscá lo que necesites. Cuando vuelvas, tocá «Seguir» y contestale.</p>}
+      {estado === 'hablando' && !pausa && <>
         <Nivel valor={nivel} bajo={mudo} />
         {mudo && <p className="small bad-text">No me llega tu voz. Revisá que el micrófono no esté silenciado o elegí otro:</p>}
         <SelectorMic lista={mics.lista} elegido={mics.elegido} onElegir={cambiarMic} />
       </>}
       <div className="charla-lineas">{lineas.map((l, i) => <p key={i} className={l.rol}>{l.texto}</p>)}</div>
-      {estado === 'hablando' && <button type="button" className="btn" onClick={terminar}><Icon name="x" size={14} />Terminar</button>}
+      {estado === 'hablando' && <div className="charla-prueba-botones">
+        {pausa
+          ? <button type="button" className="btn primary" onClick={() => pausar(false)}><Icon name="mic" size={14} />Seguir</button>
+          : <button type="button" className="btn" onClick={() => pausar(true)} title="Apaga el micrófono y la IA espera hasta que vuelvas">Pausa</button>}
+        <button type="button" className="btn" onClick={terminar}><Icon name="x" size={14} />Terminar</button>
+      </div>}
     </section>
   );
 }

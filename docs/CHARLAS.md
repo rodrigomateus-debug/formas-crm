@@ -15,7 +15,9 @@ sin depender de que un bot entre a la llamada.
 2. Entra a **Charla semanal** (barra lateral; en el celular, en el menú del avatar). Ve los temas: lo suyo que está trabado.
 3. Toca **Empezar la charla**, da permiso al micrófono, **elige el micrófono y lo prueba** (una barra muestra si le llega la
    voz; el elegido queda guardado en el navegador) y habla 5 a 10 minutos. Durante la charla también ve la barra, un aviso si
-   hace 12 segundos que no llega voz, y puede cambiar de micrófono sin cortar. El agente le pregunta tema por tema y, al
+   hace 12 segundos que no llega voz, y puede cambiar de micrófono sin cortar. Con **Pausa** apaga el micrófono y el
+   parlante para buscar algo: la IA espera sin apurarla (se le avisa y el Hub le manda «sigue ahí» cada 2 segundos) hasta que
+   toca **Seguir**. El agente le pregunta tema por tema y, al
    final, si hay algo nuevo (un cliente, un negocio). Durante la charla **no se guarda nada**.
 4. Al cortar, en un minuto aparecen los **cambios para guardar en el Hub**: mover la etapa de un negocio, la fecha de
    cierre, el monto, el próximo paso, crear una tarea, marcar hecha una tarea vencida o dejar una nota. Cada uno con la frase

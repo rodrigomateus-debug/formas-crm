@@ -58,7 +58,7 @@ import { actualizarFotos, fotosEstado } from './fotos';
 import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
 import { montosDesdePedidos, tienePedidos } from './montos';
 import { borrarIdea, cambiarEstadoIdea, crearIdea, editarIdea, listarIdeas, votarIdea } from './ideas';
-import { adjuntarNc, articulosDePedido, borrarNc, crearNc, editarNc, listarNc, opcionesNc, permisos as permisosNc, quitarAdjuntoNc, tomarNcRuta, verAdjuntoNc, verNc } from './noConformidades';
+import { adjuntarNc, articulosDePedido, borrarNc, crearNc, editarNc, listarNc, opcionesNc, permisos as permisosNc, quitarAdjuntoNc, tomarNcRuta, verAdjuntoNc, verNc, notaNc } from './noConformidades';
 import { guardarNcAvisosConfig, verNcAvisosConfig } from './ncAvisos';
 import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
 import { Budget } from './budget';
@@ -1972,6 +1972,7 @@ api.get('/no-conformidades/opciones', async (c) => c.json({ ...opcionesNc(), pue
 api.get('/no-conformidades/pedido/:id{[0-9]+}/articulos', async (c) => c.json(await articulosDePedido(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
 api.get('/no-conformidades/avisos', async (c) => c.json(await verNcAvisosConfig(c.env.DB, c.get('ctx'))));
 api.put('/no-conformidades/avisos', async (c) => c.json(await guardarNcAvisosConfig(c.env.DB, c.get('ctx'), await c.req.json())));
+api.post('/no-conformidades/:id{[0-9]+}/notas', async (c) => c.json(await notaNc(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json()), 201));
 api.post('/no-conformidades/:id{[0-9]+}/tomar', async (c) => c.json(await tomarNcRuta(c.env, c.get('ctx'), Number(c.req.param('id')))));
 api.post('/no-conformidades', async (c) => c.json(await crearNc(c.env, c.get('ctx'), await c.req.json()), 201));
 api.get('/no-conformidades/:id{[0-9]+}', async (c) => c.json(await verNc(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));

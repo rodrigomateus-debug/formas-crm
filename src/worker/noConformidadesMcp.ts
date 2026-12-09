@@ -32,11 +32,22 @@ const RECLAMO = {
   items: ITEMS,
 };
 const TRATAMIENTO = {
-  accion: { type: 'string', description: 'Qué se hace para resolverlo' },
+  contencion: { type: 'string', description: 'Qué frenamos ya (el resto del lote, lo que está en depósito)' },
+  accion: { type: 'string', description: 'Qué hicimos con este pedido (reponer, reimprimir, nota de crédito, descuento)' },
+  correctiva: { type: 'string', description: 'Qué cambiamos para que no vuelva a pasar (acción correctiva)' },
+  correctiva_motivo: { type: 'string', description: 'Si no hace falta acción correctiva, por qué (por ejemplo, una Leve aislada)' },
+  origen_falla: { type: 'string', enum: ['Ventas o arte', 'Compras o proveedor', 'Producción', 'Logística', 'El cliente'], description: 'Dónde se originó' },
+  porques: { type: 'array', items: { type: 'string' }, description: 'Los «¿por qué?» en orden (hasta 5; al menos 3 para resolver una Grave o Crítica)' },
+  no_detectado: { type: 'string', description: 'Por qué no lo vimos antes de entregar' },
+  verif_criterio: { type: 'string', description: 'Cómo sabremos que la acción correctiva funcionó (por ejemplo, «los próximos 5 pedidos con este proveedor»)' },
+  verif_fecha: { type: 'string', description: 'AAAA-MM-DD: cuándo revisar la eficacia (por defecto, 90 días después de resolverla)' },
+  costo_reposicion: { type: 'number' }, costo_flete: { type: 'number' }, costo_descuento: { type: 'number', description: 'Descuento o nota de crédito' },
+  costo_horas: { type: 'number' }, costo_otros: { type: 'number' },
+  recupero: { type: 'number', description: 'Lo recuperado del proveedor; el costo total es la suma de las partes menos esto' },
   area: { type: 'string', enum: ['Administración', 'Producción', 'Ventas', 'Logística', 'Compras'] },
   responsable_id: { type: ['integer', 'null'], description: 'Usuario del Hub (list_users)' },
   fecha_solucion: { type: 'string', description: 'AAAA-MM-DD' },
-  costo: { type: 'number', description: 'Costo de la no conformidad, en pesos' },
+  costo: { type: 'number', description: 'Costo total, en pesos, si no se desglosa' },
   estado: { type: 'string', enum: ['Pendiente de aprobación', 'En proceso', 'En verificación', 'Cerrada', 'Reabierta'] },
   fecha_cierre: { type: 'string', description: 'AAAA-MM-DD' },
   verificacion: { type: 'string', enum: ['Pendiente', 'Eficaz', 'No eficaz', 'No aplica'] },
@@ -62,7 +73,7 @@ export const NC_TOOLS: Tool[] = [
   {
     name: 'no_conformidad',
     description: 'Una no conformidad completa: el reclamo, los productos afectados (con proveedor e impresor), el tratamiento, los adjuntos, el historial de cambios '
-      + 'y qué puede hacer el usuario con ella (editar, tratar, borrar).',
+      + 'la bitácora (notas) y qué puede hacer el usuario con ella (editar, tratar, borrar).',
     readOnly: true, ver: conNc,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/no-conformidades/${Number(a.id)}`),
@@ -86,10 +97,22 @@ export const NC_TOOLS: Tool[] = [
   {
     name: 'no_conformidad_editar',
     description: 'Cambia una no conformidad. Solo los campos que se pasan. El reclamo lo cambia quien la ve; el tratamiento (acción, área, responsable, estado, cierre, '
-      + 'verificación, costo), quien la gestiona, su responsable o el área a la que le toca. items reemplaza la lista de productos afectados. Para cerrarla: estado «Cerrada».',
+      + 'verificación, costo), quien la gestiona, su responsable o el área a la que le toca. items reemplaza la lista de productos afectados. '
+      + 'Resuelta para el cliente pasa a «En verificación» y, cuando se comprobó que no se repite, a «Cerrada» con verificacion «Eficaz». Para pasar a cualquiera de los dos '
+      + 'hace falta accion, origen_falla y correctiva (o correctiva_motivo); si es Grave o Crítica, además tres porques y no_detectado; para «En verificación» con acción '
+      + 'correctiva, verif_criterio. Si falta algo, el error dice qué.',
     ver: conNc,
-    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, ...RECLAMO, ...TRATAMIENTO }, required: ['id'] },
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, record_id: { type: 'integer', description: 'Solo para una que no tiene pedido (quien gestiona)' },
+      ...RECLAMO, ...TRATAMIENTO }, required: ['id'] },
     run: ({ id, ...a }, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PATCH', `/no-conformidades/${Number(id)}`, { body: a }),
+  },
+  {
+    name: 'no_conformidad_nota',
+    description: 'Suma una nota a la bitácora de una no conformidad («llamé al proveedor», «el cliente pide reposición antes del jueves»). Queda con fecha y autor, '
+      + 'y se ve también en la conversación del pedido. Para nombrar a alguien: @[Nombre](id del usuario) (list_users); le llega el aviso. La escribe quien ve la no conformidad.',
+    ver: conNc,
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, texto: { type: 'string' } }, required: ['id', 'texto'] },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/no-conformidades/${Number(a.id)}/notas`, { body: { texto: a.texto } }),
   },
   {
     name: 'no_conformidad_tomar',

@@ -57,8 +57,11 @@ interface NcAviso {
 const unidadDe = (u: string | null) => { const s = (u ?? '').toUpperCase(); return s.includes('SHOP') ? 'shop' : s.includes('CORPORATE') ? 'corporate' : ''; };
 
 // Lo que corresponde avisar ahora (null: nada). El área avisada, la gravedad y el cierre se anotan en la no conformidad.
+// El aviso «de cierre» sale cuando quedó resuelta para el cliente («En verificación», parte 4), que es lo que les sirve a
+// quien la cargó y a la ejecutiva; si se cierra sin pasar por ahí, al cerrarse.
+const RESUELTA = ['En verificación', 'Cerrada'];
 function motivo(n: NcAviso) {
-  if (n.estado === 'Cerrada') return n.avisado_cierre ? null : { area: '', grave: false, cierre: true };
+  if (RESUELTA.includes(n.estado)) return n.avisado_cierre ? null : { area: '', grave: false, cierre: true };
   const area = n.area ?? n.destino;
   const m = { area: area && area !== n.avisado_area ? area : '', grave: GRAVES.includes(n.severidad ?? '') && !n.avisado_grave, cierre: false };
   return m.area || m.grave ? m : null;
@@ -66,7 +69,7 @@ function motivo(n: NcAviso) {
 
 // Arma y anota los avisos de la no conformidad (después de cargarla o cambiarla). Devuelve a quiénes y por qué.
 export async function avisarNc(db: D1Database, ctx: Ctx, n: NcAviso) {
-  const reabierta = n.estado !== 'Cerrada' && n.avisado_cierre;
+  const reabierta = !RESUELTA.includes(n.estado) && n.avisado_cierre;
   const m = motivo(n);
   if (!m) {
     if (reabierta) await db.prepare('UPDATE no_conformidades SET avisado_cierre = NULL WHERE id = ?').bind(n.id).run();
@@ -96,7 +99,7 @@ export async function avisarNc(db: D1Database, ctx: Ctx, n: NcAviso) {
   }
   // Quien hace el cambio no se avisa a sí mismo.
   para.delete(ctx.user.id);
-  const que = m.cierre ? 'Se cerró' : [m.area && `Para ${m.area}`, m.grave && `Es ${n.severidad}`].filter(Boolean).join(' · ');
+  const que = m.cierre ? (n.estado === 'Cerrada' ? 'Se cerró' : 'Se resolvió para el cliente') : [m.area && `Para ${m.area}`, m.grave && `Es ${n.severidad}`].filter(Boolean).join(' · ');
   const cli = n.empresa ?? n.cliente;
   const detalle = `${n.codigo}${cli ? ` · ${cli}` : ''}${n.npdv ? ` · PDV ${n.npdv}` : ''}: ${que}${n.causa ? ` · ${n.causa}` : ''}${n.severidad && !m.grave ? ` · ${n.severidad}` : ''}`
     + ` · «${n.descripcion.replace(/\s+/g, ' ').slice(0, 160)}${n.descripcion.length > 160 ? '…' : ''}»`;

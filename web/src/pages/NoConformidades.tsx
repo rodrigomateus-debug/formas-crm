@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, type CrmRecord } from '../lib';
 import { Drawer, Modal, MultiPick, RecordPicker, UserChip } from '../components';
 import { Select } from '../Select';
+import { Cuerpo, Escribir } from './Conversacion';
 
 // No conformidades (pedido de Rodrigo del 09/12/2026; src/worker/noConformidades.ts, docs/NO-CONFORMIDADES.md): los reclamos
 // de clientes, atados al pedido. Cada persona ve las suyas o lo que su permiso deja (administradores, Producción y Back
@@ -16,19 +17,28 @@ export interface Nc {
   accion: string | null; area: string | null; responsable_id: number | null; responsable: string | null; fecha_solucion: string | null; costo: number | null;
   estado: string; fecha_cierre: string | null; verificacion: string | null; obs: string | null; todos_productos: number; origen: string; created_by: number | null;
   cargo: string | null; created_at: string; updated_at: string; vence: string | null; vencida: boolean; productos?: string | null; adjuntos_n?: number;
+  contencion?: string | null; correctiva?: string | null; correctiva_motivo?: string | null; origen_falla?: string | null; no_detectado?: string | null;
+  verif_criterio?: string | null; verif_fecha?: string | null; resuelta_at?: string | null; costo_reposicion?: number | null; costo_flete?: number | null;
+  costo_descuento?: number | null; costo_horas?: number | null; costo_otros?: number | null; recupero?: number | null;
 }
 interface Item { id?: number; task_id: string | null; codigo: string | null; nombre: string; cantidad: number | null; afectada: number | null; proveedor: string | null; impresor: string | null }
 interface Adjunto { id: number; nombre: string; mime: string; size: number; user_id: number | null; created_at: string }
 interface Detalle extends Nc {
   items: Item[]; adjuntos: Adjunto[]; historial: Array<{ campo: string; de: string | null; a: string | null; nombre: string | null; origen: string | null; created_at: string }>;
-  puede: { editar: boolean; tratar: boolean; borrar: boolean; tomar?: boolean }; ya_no_la_ves?: boolean;
+  puede: { editar: boolean; tratar: boolean; borrar: boolean; tomar?: boolean }; ya_no_la_ves?: boolean; porques: string[];
+  notas: Array<{ id: number; user_id: number | null; autor: string | null; body: string; source: string; created_at: string }>;
 }
 interface Opciones { estados: string[]; severidades: string[]; sla: Record<string, number>; causas: string[]; canales: string[]; destinos: string[]; areas: string[]; verificaciones: string[];
+  origenes: string[]; dias_verificar: number;
   puede: { cargar: boolean; gestionar: boolean; ve_todas: boolean } }
 interface Articulo { task_id: string | null; nombre: string; codigo: string | null; cantidad: number | null; estado: string | null; talle: string | null; proveedor: string | null; impresor: string | null }
 
 const TONO_ESTADO: Record<string, string> = { 'Pendiente de aprobación': 'warn', 'En proceso': 'info', 'En verificación': 'info', Cerrada: 'ok', Reabierta: 'bad' };
 const TONO_SEV: Record<string, string> = { Leve: 'info', Moderada: 'warn', Grave: 'bad', Crítica: 'bad' };
+// El costo desglosado (parte 4, P12).
+const COSTOS: Array<[string, string]> = [['costo_reposicion', 'Reposición'], ['costo_flete', 'Flete'], ['costo_descuento', 'Descuento o nota de crédito'],
+  ['costo_horas', 'Horas'], ['costo_otros', 'Otros']];
+const pesos = (x: number | null | undefined) => (x == null ? '—' : `$ ${x.toLocaleString('es-AR', { maximumFractionDigits: 2 })}`);
 const dia = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}` : '');
 
 let opcionesCache: Opciones | null = null;
@@ -331,6 +341,13 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
     if (!window.confirm(`¿Sacar ${a.nombre}?`)) return;
     try { await http('DELETE', `/no-conformidades/adjuntos/${a.id}`); res.reload(); onCambio?.(); } catch (e) { toast((e as Error).message, true); }
   };
+  const nota = async (body: string) => {
+    try { await http('POST', `/no-conformidades/${id}/notas`, { texto: body }); res.reload(); onCambio?.(); return true; } catch (e) { toast((e as Error).message, true); return false; }
+  };
+  const asignarPedido = async (r: CrmRecord) => {
+    if (!n || !window.confirm(`¿Poner ${n.codigo} en ${r.name}?`)) return;
+    try { await http('PATCH', `/no-conformidades/${id}`, { record_id: r.id, base: n.updated_at }); res.reload(); onCambio?.(); toast('Listo: quedó en el pedido.'); } catch (e) { toast((e as Error).message, true); }
+  };
   const tomar = async () => {
     try { await http('POST', `/no-conformidades/${id}/tomar`); setCambios({}); res.reload(); onCambio?.(); toast('Es tuya: te quedó una tarea para resolverla.'); } catch (e) { toast((e as Error).message, true); }
   };
@@ -397,6 +414,11 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
             {ed && <label className="btn sm"><Icon name="upload" size={14} />Agregar archivos<input type="file" hidden multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" onChange={(e) => subir(e.target.files)} /></label>}
           </div>
 
+          {!n.record_id && n.puede.borrar && (
+            <div className="field"><span>Sin pedido (vino así de Formas Studio): elegilo para sumarle notas y verla en el pedido</span>
+              <RecordPicker type="order" placeholder="Buscá el pedido por número de PDV o cliente…" onPick={asignarPedido} /></div>
+          )}
+
           <h3>El tratamiento</h3>
           {!tr && <p className="small muted">Lo completan quien gestiona las no conformidades (administradores y Producción), su responsable y el área a la que le toca.</p>}
           <div className="nc-grid">
@@ -407,13 +429,48 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
             <label className="field">Responsable<Select disabled={!tr} value={v('responsable_id') ?? ''} onChange={(e) => set('responsable_id', e.target.value ? Number(e.target.value) : null)} aria-label="Responsable">
               <option value="">{n.responsable && !n.responsable_id ? n.responsable : 'Sin asignar'}</option>{usuarios.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></label>
             <label className="field">Fecha de solución<input className="input" type="date" disabled={!tr} value={v('fecha_solucion') ?? ''} onChange={(e) => set('fecha_solucion', e.target.value || null)} /></label>
-            <label className="field">Costo ($)<input className="input" inputMode="decimal" disabled={!tr} value={v('costo') ?? ''} onChange={(e) => set('costo', e.target.value === '' ? null : e.target.value)} /></label>
-            <label className="field">Verificación<Select disabled={!tr} value={v('verificacion') ?? ''} onChange={(e) => set('verificacion', e.target.value || null)} aria-label="Verificación">
-              <option value="">Sin verificar</option>{opc?.verificaciones.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
             {v('estado') === 'Cerrada' && <label className="field">Fecha de cierre<input className="input" type="date" disabled={!tr} value={v('fecha_cierre') ?? ''} onChange={(e) => set('fecha_cierre', e.target.value || null)} /></label>}
           </div>
-          <label className="field">Acción para resolverlo<textarea className="input" rows={3} disabled={!tr} value={v('accion') ?? ''} onChange={(e) => set('accion', e.target.value || null)} /></label>
+          <p className="small muted">Resuelta para el cliente pasa a «En verificación»; cuando se comprobó que no se repite, a «Cerrada». Para cualquiera de las dos hace falta lo que
+            hicimos con el pedido, dónde se originó y qué cambiamos (o por qué no hace falta){GRAVES.includes(v('severidad')) ? '; por ser grave, además tres «¿por qué?» y por qué no lo vimos antes' : ''}.</p>
+          <label className="field">Qué frenamos ya<textarea className="input" rows={2} disabled={!tr} placeholder="El resto del lote, lo que está en depósito…" value={v('contencion') ?? ''} onChange={(e) => set('contencion', e.target.value || null)} /></label>
+          <label className="field">Qué hicimos con este pedido<textarea className="input" rows={2} disabled={!tr} placeholder="Reponer, reimprimir, nota de crédito, descuento…" value={v('accion') ?? ''} onChange={(e) => set('accion', e.target.value || null)} /></label>
+
+          <h4>Por qué pasó</h4>
+          <div className="nc-grid">
+            <label className="field">Dónde se originó<Select disabled={!tr} value={v('origen_falla') ?? ''} onChange={(e) => set('origen_falla', e.target.value || null)} aria-label="Dónde se originó">
+              <option value="">Sin definir</option>{opc?.origenes.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+          </div>
+          <Porques valor={(v('porques') as string[] | undefined) ?? []} disabled={!tr} onChange={(ps) => set('porques', ps)} />
+          <label className="field">¿Por qué no lo vimos antes de entregar?<textarea className="input" rows={2} disabled={!tr} value={v('no_detectado') ?? ''} onChange={(e) => set('no_detectado', e.target.value || null)} /></label>
+
+          <h4>Para que no vuelva a pasar</h4>
+          <label className="field">Qué cambiamos<textarea className="input" rows={2} disabled={!tr} placeholder="Por ejemplo: pedir el Pantone por escrito en el boceto aprobado" value={v('correctiva') ?? ''} onChange={(e) => set('correctiva', e.target.value || null)} /></label>
+          {!String(v('correctiva') ?? '').trim() && <label className="field">Si no hace falta, por qué<input className="input" disabled={!tr} placeholder="Por ejemplo: Leve y aislada" value={v('correctiva_motivo') ?? ''} onChange={(e) => set('correctiva_motivo', e.target.value || null)} /></label>}
+          {!!String(v('correctiva') ?? '').trim() && (
+            <div className="nc-grid">
+              <label className="field">Cómo sabremos que funcionó<input className="input" disabled={!tr} placeholder="Los próximos 5 pedidos con este proveedor" value={v('verif_criterio') ?? ''} onChange={(e) => set('verif_criterio', e.target.value || null)} /></label>
+              <label className="field">Revisarlo el<input className="input" type="date" disabled={!tr} title={`Si no la ponés, ${opc?.dias_verificar ?? 90} días después de resolverla`} value={v('verif_fecha') ?? ''} onChange={(e) => set('verif_fecha', e.target.value || null)} /></label>
+              <label className="field">Verificación<Select disabled={!tr} value={v('verificacion') ?? ''} onChange={(e) => set('verificacion', e.target.value || null)} aria-label="Verificación">
+                <option value="">Sin verificar</option>{opc?.verificaciones.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+            </div>
+          )}
+
+          <h4>Cuánto costó</h4>
+          <div className="nc-grid">
+            {COSTOS.map(([k, l]) => <label key={k} className="field">{l} ($)<input className="input" inputMode="decimal" disabled={!tr} value={v(k as keyof Detalle) ?? ''} onChange={(e) => set(k, e.target.value === '' ? null : e.target.value)} /></label>)}
+            <label className="field">Recuperado del proveedor ($)<input className="input" inputMode="decimal" disabled={!tr} value={v('recupero') ?? ''} onChange={(e) => set('recupero', e.target.value === '' ? null : e.target.value)} /></label>
+          </div>
+          <p className="small">Total: <b>{pesos(n.costo)}</b>{COSTOS.some(([k]) => (n as any)[k] != null) || n.recupero != null ? <span className="muted"> (las partes menos lo recuperado)</span> : null}</p>
           <label className="field">Observaciones<textarea className="input" rows={2} disabled={!tr} value={v('obs') ?? ''} onChange={(e) => set('obs', e.target.value || null)} /></label>
+
+          <h3>Bitácora</h3>
+          {n.notas.length ? (
+            <ul className="nc-notas">{n.notas.map((m) => (
+              <li key={m.id}><div className="small muted"><b>{m.autor ?? 'Alguien'}</b> · {fmtDate(m.created_at, true)}{m.source === 'mcp' ? ' · con Claude' : ''}</div><Cuerpo body={m.body} meId={meta.me.id} /></li>
+            ))}</ul>
+          ) : <p className="small muted">Todavía no hay notas. Lo que se habla del reclamo queda acá y en la conversación del pedido; si nombrás a alguien con @, le llega el aviso.</p>}
+          {ed && n.record_id && <Escribir placeholder="Sumá una nota: «llamé al proveedor», «el cliente pide reposición antes del jueves»… (@ para nombrar a alguien)" onEnviar={async (b) => nota(b)} />}
 
           {!!n.historial.length && (
             <details className="nc-hist"><summary className="small">Historial ({n.historial.length})</summary>
@@ -424,6 +481,22 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
         </div>
       )}
     </Drawer>
+  );
+}
+
+const GRAVES = ['Grave', 'Crítica'];
+// Los «¿por qué?» encadenados (P8): de a uno, hasta cinco.
+function Porques({ valor, disabled, onChange }: { valor: string[]; disabled: boolean; onChange: (ps: string[]) => void }) {
+  const filas = Math.min(5, Math.max(3, valor.length + (valor.length && valor[valor.length - 1]?.trim() ? 1 : 0)));
+  return (
+    <div className="field"><span>Los «¿por qué?» (el último tiene que llegar a un proceso, no a una persona)</span>
+      <ol className="nc-porques">
+        {Array.from({ length: filas }, (_, i) => (
+          <li key={i}><input className="input" disabled={disabled} aria-label={`Por qué ${i + 1}`} placeholder={i === 0 ? '¿Por qué pasó?' : '¿Y por qué pasó eso?'} value={valor[i] ?? ''}
+            onChange={(e) => { const ps = [...valor]; ps[i] = e.target.value; onChange(ps.slice(0, 5)); }} /></li>
+        ))}
+      </ol>
+    </div>
   );
 }
 

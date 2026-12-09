@@ -73,6 +73,27 @@ Al terminar bien, Studio queda solo para mirar, con un aviso que lleva a esta pa
 - No tiene herramienta en el conector de Claude: es una carga única de administrador, con archivos grandes, que hace el
   workflow; después todo se maneja con las herramientas `no_conformidad*`.
 
+## El tratamiento (parte 4)
+
+Como lo piden ISO 9001 10.2 y el 8D (doc de mejoras del 02/11: P7, P8, P10, P1 y P12):
+
+- **Tres cosas separadas** (P7): qué frenamos ya (`contencion`), qué hicimos con este pedido (`accion`) y qué cambiamos
+  para que no vuelva a pasar (`correctiva`), o por qué no hace falta (`correctiva_motivo`).
+- **Por qué pasó** (P8): dónde se originó (`origen_falla`: Ventas o arte, Compras o proveedor, Producción, Logística, El
+  cliente), hasta cinco «¿por qué?» (`porques`) y por qué no lo vimos antes de entregar (`no_detectado`).
+- **Resuelta y verificada** (P10): resuelta para el cliente pasa a «En verificación» con un criterio (`verif_criterio`) y
+  una fecha para revisarla (`verif_fecha`, 90 días si no la ponen); el aviso a quien la cargó y a la ejecutiva sale ahí
+  y la tarea «Resolver NC-…» queda hecha. Se cierra con la verificación «Eficaz»; «No eficaz» no cierra. Sin acción
+  correctiva, la verificación queda «No aplica».
+- Para pasar a «En verificación» o «Cerrada» hace falta lo que hicimos con el pedido, el origen y la acción correctiva (o
+  el motivo); si es Grave o Crítica, además tres «¿por qué?» y por qué no lo vimos. Solo al pasar: lo que ya estaba
+  cerrado no se toca. Si falta algo, el error dice qué.
+- **Bitácora** (P1): notas con fecha y autor (`POST /api/no-conformidades/:id/notas`). Son mensajes de la conversación
+  del pedido marcados con la NC (`mensajes.nc_id`): se ven en los dos lugares y nombrar a alguien le avisa como siempre.
+  Una que vino de Studio sin pedido: quien gestiona le pone el pedido (`record_id`) y desde ahí lleva notas.
+- **Costo desglosado** (P12): reposición, flete, descuento o nota de crédito, horas y otros, menos lo recuperado del
+  proveedor; `costo` es el total.
+
 ## Permisos
 
 En [PERFILES.md](PERFILES.md#no-conformidades-pedido-de-rodrigo-del-09122026). Se controlan en `src/worker/noConformidades.ts`.
@@ -83,8 +104,8 @@ En [PERFILES.md](PERFILES.md#no-conformidades-pedido-de-rodrigo-del-09122026). S
 2. Avisos por mail y en la campanita con las reglas de Studio, y «La tomo» (hecho).
 3. Importar lo de Studio (un workflow que lee su KV; ningún dato de clientes entra al repositorio) y apagar la carga en Studio (hecho).
 4. Contención, corrección y acción correctiva por separado; origen y porqués; verificación con criterio; la bitácora en la
-   conversación del pedido; costos desglosados.
+   conversación del pedido; costos desglosados (hecho).
 5. Plazos en días hábiles con feriados, recordatorio diario y escalamiento; números en Inicio, Dirección y Analíticas.
 6. Oferta y satisfacción del cliente, reclamo al impresor y ranking de proveedores, casos repetidos y alertas en Productos y Producción.
 
-Pruebas: `test/no-conformidades.test.mjs`, `test/nc-avisos.test.mjs` y `test/nc-importar.test.mjs`.
+Pruebas: `test/no-conformidades.test.mjs`, `test/nc-avisos.test.mjs`, `test/nc-importar.test.mjs` y `test/nc-tratamiento.test.mjs`.

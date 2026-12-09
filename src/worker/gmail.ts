@@ -171,11 +171,19 @@ export async function syncMailbox(env: Env, user: User, cfg: GmailConfig, b: Bud
       const deal = await openDealOf(db, c.id);
       if (deal) links.push(deal);
     }
-    await createActivity(db, ctx, {
+    const act = await createActivity(db, ctx, {
       type: 'email', direction: outgoing ? 'out' : 'in', subject: header(m, 'Subject'), body: textOf(m.payload),
       occurred_at: new Date(Number(m.internalDate)).toISOString(), owner_id: user.id, thread_id: m.threadId, external_id: messageId, links,
       meta: { from: from.email, to: to.map((a) => a.email).join(';'), cc: cc.map((a) => a.email).join(';'), gmail_id: m.id, mailbox: user.email },
     });
+    // El mismo mail en otra casilla (mismo Message-ID: una sola actividad): se anota que llegó también a esta, para que lo vea
+    // su dueña aunque no figure en el encabezado (copia oculta, reenvío de un grupo). Ver `mailVisibleSql` (alcance.ts).
+    const casillas = String(act.meta?.casillas ?? '').split(';').filter(Boolean);
+    const yo = user.email.toLowerCase();
+    if (String(act.meta?.mailbox ?? '').toLowerCase() !== yo && !casillas.includes(yo)) {
+      await db.prepare("UPDATE activities SET meta = json_set(CASE WHEN json_valid(meta) THEN meta ELSE '{}' END, '$.casillas', ?) WHERE id = ?")
+        .bind([...casillas, yo].join(';'), act.id).run();
+    }
     logged++;
   }
   const pending = batch.length - read;

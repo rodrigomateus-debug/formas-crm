@@ -1,7 +1,7 @@
 import type { Ctx } from './env';
 import { HttpError, now } from './env';
 import { estadosPec } from './produccion';
-import { visibleSql } from './alcance';
+import { mailVisibleSql, visibleSql } from './alcance';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 
 // Conversación de un pedido (o de un negocio), como los comentarios de una tarea de ClickUp (pedido de Rodrigo del
@@ -129,7 +129,7 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
       WHERE record_id = ? AND created_at > ? AND estado NOT IN ('duplicado', 'descartado') ORDER BY id DESC LIMIT 100`).bind(recordId, desde),
     db.prepare(`SELECT a.id, a.type, a.subject, substr(a.body, 1, 600) AS body, a.direction, a.status, a.due_at, a.occurred_at, a.created_at, a.owner_id, a.created_by
       FROM activities a JOIN activity_links l ON l.activity_id = a.id AND l.record_id = ?
-      WHERE a.archived = 0 AND (CASE WHEN a.type = 'task' THEN a.created_at ELSE a.occurred_at END) > ?
+      WHERE a.archived = 0 AND ${mailVisibleSql('a', ctx.user)} AND (CASE WHEN a.type = 'task' THEN a.created_at ELSE a.occurred_at END) > ?
       ORDER BY a.id DESC LIMIT 150`).bind(recordId, desde),
     db.prepare('SELECT user_id, leido_hasta, siguiendo, motivo FROM conversacion_participantes WHERE record_id = ?').bind(recordId),
     // Las imágenes de los mensajes (sin el archivo: se baja aparte, /api/mensaje-adjuntos/:id).

@@ -198,6 +198,28 @@ test('charla semanal: agenda, voz, propuestas y revisión', async () => {
   // La campanita de Vera avisa que hay cambios para revisar.
   const av = (await call('GET', '/notificaciones', undefined, comoVera)).data;
   assert.ok(av.items.some((n) => n.kind === 'charla'), JSON.stringify(av.items));
+  // Sin micrófono: ElevenLabs anota «...» como respuesta. Eso no cuenta: queda «sin datos» y se vuelve a hacer.
+  const suya = (await call('GET', '/charlas/mia', undefined, comoOtra)).data;
+  assert.equal((await call('POST', `/charlas/${suya.id}/iniciar`, undefined, comoOtra)).status, 200);
+  const muda = `conv_muda_${RUN}`;
+  el.conversaciones.set(muda, { agent_id: `agent_prueba_${RUN}`, status: 'done', conversation_initiation_client_data: { dynamic_variables: { charla_id: String(suya.id) } },
+    transcript: [{ role: 'agent', message: '¡Hola! ¿Arrancamos?' }, { role: 'user', message: '...' }, { role: 'agent', message: '¿Estás ahí?' }, { role: 'user', message: '...' }] });
+  assert.equal((await call('POST', `/charlas/${suya.id}/terminar`, { conversation_id: muda }, comoOtra)).status, 200);
+  let c2;
+  for (let i = 0; i < 15; i++) { c2 = (await call('GET', `/charlas/${suya.id}`, undefined, comoOtra)).data; if (c2.estado !== 'procesando') break; await espera(1000); }
+  assert.equal(c2.estado, 'sin_datos', JSON.stringify(c2));
+  // Otra vez, ahora con respuestas pero sin nada para cambiar: queda «Lista» sin propuestas, y se puede volver a hacer.
+  assert.equal((await call('POST', `/charlas/${suya.id}/iniciar`, undefined, comoOtra)).status, 200);
+  const vacia = `conv_vacia_${RUN}`;
+  el.conversaciones.set(vacia, { agent_id: `agent_prueba_${RUN}`, status: 'done', conversation_initiation_client_data: { dynamic_variables: { charla_id: String(suya.id) } },
+    transcript: [{ role: 'agent', message: '¡Hola!' }, { role: 'user', message: 'Hola, todo tranquilo esta semana.' }, { role: 'agent', message: '¿Algo nuevo?' }, { role: 'user', message: 'Nada por ahora, gracias.' }] });
+  assert.equal((await call('POST', `/charlas/${suya.id}/terminar`, { conversation_id: vacia }, comoOtra)).status, 200);
+  for (let i = 0; i < 15; i++) { c2 = (await call('GET', `/charlas/${suya.id}`, undefined, comoOtra)).data; if (c2.estado !== 'procesando') break; await espera(1000); }
+  assert.equal(c2.estado, 'revisada', JSON.stringify(c2));
+  assert.equal((await call('POST', `/charlas/${suya.id}/iniciar`, undefined, comoOtra)).status, 200, 'sin cambios propuestos se puede rehacer');
+  // La de Vera, con cambios ya guardados, no.
+  assert.equal((await call('POST', `/charlas/${st.charla}/iniciar`, undefined, comoVera)).status, 409);
+
   // Dejar la configuración apagada para las otras pruebas.
   await call('PUT', '/charlas/config', { activa: false, participantes: [] });
 });

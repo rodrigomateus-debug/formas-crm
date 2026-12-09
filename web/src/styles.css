@@ -3881,3 +3881,12 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .charla-config { max-width: 640px; gap: 14px; }
 .charla-quienes { margin: 8px 0 4px; }
 .charla-tabla tr.clickable { cursor: pointer; }
+
+/* «Sincronizar ahora» (SincronizarPedido.tsx): al lado del estado de la entrega en el Cronograma y en la ficha del pedido. */
+.cr-sincro { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--ui-line, #e3e6ee); background: var(--ui-card, #fff); padding: 0; display: grid; place-items: center;
+  color: var(--ui-ink-2); cursor: pointer; flex: none; }
+.cr-sincro:hover, .cr-sincro:focus-visible { color: var(--accent-ink); border-color: var(--accent-ink); }
+.cr-sincro:disabled { cursor: progress; }
+.cr-sincro.girando svg, .sincro-btn.girando svg { animation: girar .9s linear infinite; }
+.pago-fin { display: flex; flex-direction: column; gap: 6px; }
+.pago-fin .sincro-btn { align-self: flex-start; }

@@ -151,6 +151,23 @@ factura de FP DEMO, sin IVA, se debía entera: el CRM le había sacado un IVA qu
 $ 357.323,80). Esa resta queda solo para los pedidos a los que
 todavía no les llegó lo cobrado; sin eso ni total del pedido, se muestra solo el saldo.
 
+## «Sincronizar ahora» un pedido
+
+Pedido de Rodrigo del 09/12/2026: el saldo, lo cobrado y lo por facturar llegan una vez por hora (lunes a viernes de 9 a 20,
+y a las 7 todos los días), así que un pedido que se pagó hace un rato puede seguir diciendo «No pagó nada» en el Cronograma.
+El botón **Sincronizar ahora** (la flechita al lado del estado de cada entrega del Cronograma, el recuadro **Pago** de la ficha
+del pedido y la fila «Saldo pendiente» de la vista previa) trae de Finnegans **solo ese pedido** en el momento:
+`POST /api/records/order/:id/sincronizar` (`src/worker/sincroPedido.ts`). Hace la misma cuenta que la corrida de cada hora,
+con las mismas funciones de `scripts/pedidos-totales.mjs`, pero solo con la empresa del pedido y desde 15 días antes del pedido
+(como mucho 120 días): saldo, cobrado, por facturar y total sin IVA; además adjunta las facturas con CAE que falten y busca el
+remito. Unas 15 a 30 consultas a Finnegans, que cobra por consulta: **un pedido, una vez cada 5 minutos**, y entre todos
+**hasta 30 por hora** (tabla `pedido_sincro`, migración 0133). Lo que cambia queda en el historial con origen «finnegans».
+
+- Lo puede tocar cualquiera que vea el pedido y no sea de solo lectura («Solo mira» no lo ve). Ventas, en sus pedidos.
+- No cambia nada si el pedido está en «Pendiente de anticipo» (ahí el estado sale de la etapa) ni si la cobranza quedó en
+  Finnegans sin aplicar a la factura.
+- En el conector de Claude: `pedido_sincronizar` (con `solo_ver: true`, la última sincronización sin consultar Finnegans).
+
 ## Los productos de cada pedido en la lista
 
 Pedido de Rodrigo del 17/11/2026: la lista y el tablero de Pedidos son el pantallazo de la vendedora. Se parecen a

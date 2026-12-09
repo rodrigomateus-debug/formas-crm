@@ -157,6 +157,19 @@ const plata = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`;
 type FilaDesp = FilaDb & { etapa?: string | null; saldo?: number | string | null; total?: number | string | null; cobrado?: number | string | null; remito_fin?: string | null; owner_id?: number | null };
 type Check = Despacho['checks'][number];
 
+// El pago de un pedido, como en Pedidos (cobroPedido): no pagó nada, pagó una parte (lo cobrado de sus facturas pasa el 1 % de lo
+// cobrado más el saldo) o pagó. Todo sin IVA, de Finnegans. Mientras no llegó lo cobrado, el total del pedido menos el saldo.
+// También lo usa «Sincronizar ahora» (sincroPedido.ts) para decir cómo quedó.
+export function pagoDe(f: { etapa?: string | null; saldo?: number | string | null; total?: number | string | null; cobrado?: number | string | null }): Check {
+  const saldo = Number(f.saldo) || 0;
+  const cobrado = f.cobrado == null || f.cobrado === '' ? null : Number(f.cobrado) || 0;
+  const total = cobrado != null ? cobrado + saldo : Number(f.total) || 0;
+  const pagado = cobrado ?? total - saldo;
+  return f.etapa === ORDER_ANTICIPO ? { k: 'pago', v: 'no', t: 'No pagó nada: pendiente de anticipo' }
+    : saldo > 0.5 && total > 0 && pagado > total * 0.01 ? { k: 'pago', v: 'parcial', t: `Pagó una parte: falta ${plata(saldo)} de ${plata(total)} en Finnegans` }
+    : saldo > 0.5 ? { k: 'pago', v: 'no', t: `No pagó nada: falta ${plata(saldo)} en Finnegans` } : { k: 'pago', v: 'ok', t: 'Pagó' };
+}
+
 export function despachoDe(f: FilaDesp, tipo: Tipo, fecha: string, hecho: boolean, hechos: Map<string, unknown>, hoy: string,
   extra: { lugar: (rol: 'proveedor' | 'impresor') => string | null; traslado: boolean }): Despacho {
   const owner_id = f.owner_id ?? null;
@@ -181,15 +194,7 @@ export function despachoDe(f: FilaDesp, tipo: Tipo, fecha: string, hecho: boolea
     return { estado: extra.traslado ? 'remitido' : 'listo', checks, quien: 'logistica', owner_id, lugar: null };
   }
   // Entrega.
-  // El pago, como en Pedidos (cobroPedido): no pagó nada, pagó una parte (lo cobrado de sus facturas pasa el 1 % de lo cobrado
-  // más el saldo) o pagó. Todo sin IVA, de Finnegans. Mientras no llegó lo cobrado, el total del pedido menos el saldo.
-  const saldo = Number(f.saldo) || 0;
-  const cobrado = f.cobrado == null || f.cobrado === '' ? null : Number(f.cobrado) || 0;
-  const total = cobrado != null ? cobrado + saldo : Number(f.total) || 0;
-  const pagado = cobrado ?? total - saldo;
-  const pago: Check = f.etapa === ORDER_ANTICIPO ? { k: 'pago', v: 'no', t: 'No pagó nada: pendiente de anticipo' }
-    : saldo > 0.5 && total > 0 && pagado > total * 0.01 ? { k: 'pago', v: 'parcial', t: `Pagó una parte: falta ${plata(saldo)} de ${plata(total)} en Finnegans` }
-    : saldo > 0.5 ? { k: 'pago', v: 'no', t: `No pagó nada: falta ${plata(saldo)} en Finnegans` } : { k: 'pago', v: 'ok', t: 'Pagó' };
+  const pago = pagoDe(f);
   const listo = LISTOS_DESP.includes(f.estado);
   const noVino = !listo && (noVinoProv || noVinoImp);
   const checks: Check[] = [

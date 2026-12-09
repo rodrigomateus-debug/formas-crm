@@ -103,4 +103,13 @@ export const PEDIDOS_TOOLS: Tool[] = [
     },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/direcciones`, { body: { direcciones: a.direcciones, cantidades: a.cantidades } }),
   },
+  {
+    name: 'pedido_sincronizar',
+    description: 'Sincroniza ahora un pedido con Finnegans (el botón «Sincronizar ahora» del Cronograma y de la ficha): trae solo ese pedido y dice si está pago '
+      + '(pago.v: ok = pagó, parcial = pagó una parte, no = no pagó nada), con saldo, cobrado, por facturar y total sin IVA, facturas nuevas y remito. '
+      + 'Sin esto, esos datos se actualizan solos una vez por hora en horario de trabajo. Un pedido se puede sincronizar una vez cada 5 minutos '
+      + '(y entre todos hasta 30 por hora: Finnegans cobra por consulta). Con `solo_ver: true` dice la última sincronización sin consultar Finnegans.',
+    inputSchema: { type: 'object', properties: { id: ID, solo_ver: { type: 'boolean' } }, required: ['id'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, a.solo_ver ? 'GET' : 'POST', `/records/order/${Number(a.id)}/sincronizar`, a.solo_ver ? {} : { body: {} }),
+  },
 ];

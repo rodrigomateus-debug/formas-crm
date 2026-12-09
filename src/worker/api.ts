@@ -52,6 +52,7 @@ import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefect
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { actualizarBoceto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
+import { proximaSincro, sincronizarPedido } from './sincroPedido';
 import { fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
 import { actualizarFotos, fotosEstado } from './fotos';
 import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
@@ -1303,6 +1304,22 @@ api.post('/records/order/:id/razon-social', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
   if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
   return c.json(await asignarRazon(c.env.DB, ctx, rec.id, await c.req.json()));
+});
+
+// «Sincronizar ahora» (sincroPedido.ts): el pago, el saldo, lo por facturar, las facturas y el remito de un pedido, leídos de Finnegans
+// en el momento. Cualquiera que vea el pedido y no sea de solo lectura; un pedido, una vez cada 5 minutos (y hasta 30 por hora).
+api.post('/records/order/:id/sincronizar', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
+  return c.json(await sincronizarPedido(c.env, ctx, rec.id));
+});
+// La última sincronización del pedido y cuándo se puede de nuevo (para el botón).
+api.get('/records/order/:id/sincronizar', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  const r = await c.env.DB.prepare('SELECT at, resultado FROM pedido_sincro WHERE record_id = ?').bind(rec.id).first<{ at: string; resultado: string | null }>();
+  return c.json({ ultima: r ? { at: r.at, ...JSON.parse(r.resultado || '{}') } : null, proximo: await proximaSincro(c.env.DB, rec.id) });
 });
 
 // Un administrador cambia el tipo de un renglón del pedido: producto o servicio (servicios.ts). El estado del pedido se

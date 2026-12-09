@@ -134,7 +134,7 @@ export async function armarAgenda(db: D1Database, userId: number, hoy = Date.now
         (SELECT l.record_id FROM activity_links l JOIN records r ON r.id = l.record_id AND r.archived = 0 WHERE l.activity_id = a.id ORDER BY l.object_type = 'deal' DESC LIMIT 1) AS record_id,
         (SELECT r.name FROM activity_links l JOIN records r ON r.id = l.record_id AND r.archived = 0 WHERE l.activity_id = a.id ORDER BY l.object_type = 'deal' DESC LIMIT 1) AS registro
       FROM activities a WHERE a.type = 'task' AND a.archived = 0 AND a.status != 'COMPLETED' AND a.owner_id = ? AND a.due_at < ?
-      ORDER BY a.due_at DESC LIMIT 4`).bind(userId, inicioHoy),
+      ORDER BY a.priority = 'high' DESC, a.due_at DESC LIMIT 4`).bind(userId, inicioHoy),   // primero las de prioridad alta (pedido de Rodrigo del 09/12/2026)
   ]);
 
   const hoyDia = semanaHoy(hoy);

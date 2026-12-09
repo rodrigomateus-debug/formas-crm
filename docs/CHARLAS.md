@@ -30,7 +30,8 @@ Hasta 8 temas (unos 8 a 10 minutos), de lo que tiene ella de propietaria:
 - **Negocios abiertos** con la fecha de cierre vencida, o sin actividad hace 14 días o más, o 21 días o más en la misma
   etapa. Primero los de más plata (hasta 4).
 - **Pedidos entregados (o entregados en parte) que falta facturar** según Finnegans (`importe_por_facturar`; hasta 2).
-- **Tareas vencidas** (hasta 2; la tarea trae el negocio o pedido al que está asociada).
+- **Tareas vencidas** (hasta 2; primero las de prioridad alta y, entre ellas, las que vencieron más cerca; la tarea trae
+  el negocio o pedido al que está asociada).
 
 Si de algo hay menos, el lugar lo ocupa lo que sobra de lo otro. La agenda se arma de nuevo al tocar «Empezar» (por si se
 puso al día) y con «Actualizar» mientras la charla no empezó.

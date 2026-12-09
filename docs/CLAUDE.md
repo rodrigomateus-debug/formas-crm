@@ -38,7 +38,8 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   todo y carga las camionetas. Los links y códigos de la app de los choferes y la configuración de remitos quedan solo en
   pantalla (son credenciales y configuración).
 - **Muestras** (`muestrasMcp.ts`, [MUESTRAS.md](MUESTRAS.md)): `muestras` (lista con filtros y cuentas), `muestra`,
-  `muestra_editar` (una, o varias de una vez) y `muestra_cargar` (a mano). Administradores y Back office, todas; Ventas, las
+  `muestra_editar` (una, o varias de una vez), `muestra_cargar` (a mano) y `muestra_viaje` (el encargo al chofer para
+  retirarla o llevarla; hecho, la muestra cambia de estado). Administradores y Back office, todas; Ventas, las
   suyas; asignar la dueña, administradores y Back office; Marketing no.
 - **Calendario y Darwin** (`calendarioMcp.ts`): `agendar_reunion` (como el botón de la ficha, en el calendario propio;
   no «Solo mira»), `darwin_estado` y `darwin_resumir` (administradores). Conectar Darwin y configurar el calendario

@@ -69,25 +69,51 @@ Se controla en el servidor (`muestras.ts`), así vale igual para la pantalla y e
 | Back office | Todas | Todas | Sí |
 | Ventas con «Qué ve: Lo de todos» | Todas | Las suyas y las que cargó | No |
 | Ventas | Las suyas, las de quienes ve y las que cargó | Las suyas (y las de quienes atiende) y las que cargó | No |
-| Producción y Logística | Las que cargaron | Esas | No |
+| Producción y Logística | Las que cargaron y las que tienen un viaje en Recorridos | Las que cargaron; piden el viaje de las que ven | No |
 | Marketing | No (Recorridos no está en su perfil) | No | No |
 | «Solo mira» | Lo que su perfil deja ver | No | No |
 
 Las cargadas a mano quedan a nombre de quien las carga (Back office y administradores eligen la dueña). Borrar no hay:
 una muestra que no va se marca devuelta o regalada.
 
+## Viajes: el chofer la busca o la lleva
+
+En la muestra hay tres botones: **Retirar del proveedor**, **Llevar al cliente** y **Retirar del cliente**. Cada uno abre el
+formulario de siempre de Recorridos ya armado: el renglón de la muestra (marcado como muestra, con el N° de la OC), el
+negocio y el destino. Para retirar del proveedor, el destino es la empresa del CRM marcada como proveedor que se llama como
+el proveedor de la OC; para el cliente, la empresa de la muestra. Si no hay, se elige a mano. Se cambia lo que haga falta
+(día, horario, contacto) y se carga como un encargo común: Logística lo ve en el cronograma y el chofer en su app, con el
+renglón marcado como muestra.
+
+Cuando el encargo queda hecho (lo marca el chofer en su app o Logística en el Hub), la muestra cambia de estado sola:
+
+| Viaje | Queda |
+| --- | --- |
+| Retirar del proveedor | En Formas |
+| Llevar al cliente | En el cliente |
+| Retirar del cliente | Devuelta |
+
+No se toca si terminó en pedido, si se regaló o si alguien la movió a mano después de pedir el viaje. En la muestra se ven
+sus viajes con el estado de cada uno, y el historial dice quién pidió el viaje y cuándo se hizo.
+
+Piden el viaje quienes pueden cambiar la muestra (su dueña, Back office, administradores, quien la cargó) y Logística y
+Producción, que además ven las muestras que tienen un viaje. «Solo mira», no.
+
 ## Conector de Claude
 
-`muestras`, `muestra`, `muestra_editar` y `muestra_cargar` (`muestrasMcp.ts`), por las mismas rutas de la pantalla
-(`/api/recorridos/muestras…`), con los mismos permisos.
+`muestras`, `muestra`, `muestra_editar`, `muestra_cargar` y `muestra_viaje` (`muestrasMcp.ts`), por las mismas rutas de la
+pantalla (`/api/recorridos/muestras…`), con los mismos permisos. `muestra_viaje` sin fecha devuelve la propuesta del
+encargo; con fecha, lo carga.
 
 ## Dónde está
 
 | Qué | Dónde |
 | --- | --- |
 | Tablas `muestras` y `muestras_historial` | `migrations/0136_muestras.sql` |
+| Viaje atado al encargo (`encargos.muestra_id`, `muestra_viaje`) | `migrations/0137_muestras_viajes.sql` |
 | Lectura de Finnegans, permisos, «Terminó en pedido» | `src/worker/muestras.ts` |
-| Rutas | `src/worker/api.ts` (`/recorridos/muestras`), `src/worker/hooks.ts` (`/hooks/muestras/…`) |
+| Rutas | `src/worker/api.ts` (`/recorridos/muestras`, `/recorridos/muestras/:id/viaje`), `src/worker/hooks.ts` (`/hooks/muestras/…`) |
+| Encargo hecho → estado de la muestra | `viajesHechos` en `muestras.ts`, llamado desde `recorridos.ts` (Logística) y `cronograma.ts` (chofer) |
 | Conector | `src/worker/muestrasMcp.ts` |
 | Pantalla | `web/src/pages/RecorridosMuestras.tsx` |
 | Pruebas | `test/muestras.test.mjs` |

@@ -62,4 +62,21 @@ export const MUESTRAS_TOOLS: Tool[] = [
     }, required: ['descripcion'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', '/recorridos/muestras', { body: a }),
   },
+  {
+    name: 'muestra_viaje',
+    description: 'Pedirle al chofer el viaje de una muestra: viaje = retirar_proveedor (al hacerse queda en_formas), llevar_cliente (queda en_cliente) o retirar_cliente (queda devuelta). '
+      + 'Carga un encargo de Recorridos (Logística lo ve en el cronograma y el chofer en su app) con el renglón de la muestra y el N° de OC, el negocio y, como destino, '
+      + 'el proveedor (si está en el CRM) o la empresa de la muestra. Sin `fecha` (AAAA-MM-DD) solo devuelve la propuesta, sin cargar nada. '
+      + 'destino ({lugar_id} o {company_id} o {nombre, direccion}) hace falta si la propuesta no trae uno; además horario, contacto, notas, urgente y en_nombre_de (como en recorridos_pedir). '
+      + 'Lo piden la dueña, Back office, los administradores y Logística.',
+    inputSchema: { type: 'object', properties: {
+      id: { type: 'number' }, viaje: { type: 'string', enum: ['retirar_proveedor', 'llevar_cliente', 'retirar_cliente'] }, fecha: { type: 'string' },
+      destino: { type: 'object' }, horario: { type: 'string' }, contacto: { type: 'string' }, notas: { type: 'string' }, urgente: { type: 'boolean' }, en_nombre_de: { type: 'number' },
+    }, required: ['id', 'viaje'] },
+    run: (a, ctx, env, _b, exec) => {
+      if (!a.fecha) return llamarApi(env, ctx, exec, 'GET', `/recorridos/muestras/${Number(a.id)}/viaje`, { query: { viaje: a.viaje } });
+      const { id, ...b } = a;
+      return llamarApi(env, ctx, exec, 'POST', `/recorridos/muestras/${Number(id)}/viaje`, { body: b });
+    },
+  },
 ];

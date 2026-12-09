@@ -72,7 +72,7 @@ import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuE
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
-import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, verMuestra } from './muestras';
+import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
@@ -2060,6 +2060,19 @@ api.post('/recorridos/muestras', async (c) => c.json(await crearMuestra(c.env, c
 api.post('/recorridos/muestras/lote', async (c) => c.json(await moverMuestras(c.env, c.get('ctx'), await c.req.json())));
 api.get('/recorridos/muestras/:id', async (c) => c.json(await verMuestra(c.env, c.get('ctx').user, Number(c.req.param('id')))));
 api.patch('/recorridos/muestras/:id', async (c) => c.json(await editarMuestra(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
+// El viaje de una muestra (retirar del proveedor, llevar al cliente, retirar del cliente): GET propone el encargo; POST lo
+// carga, con lo propuesto salvo lo que se mande (fecha es obligatoria; destino, si no se encontró uno).
+api.get('/recorridos/muestras/:id/viaje', async (c) => c.json(await propuestaViaje(c.env, c.get('ctx').user, Number(c.req.param('id')), c.req.query('viaje'))));
+api.post('/recorridos/muestras/:id/viaje', async (c) => {
+  const id = Number(c.req.param('id')), b = await c.req.json<Record<string, unknown>>();
+  const p = await propuestaViaje(c.env, c.get('ctx').user, id, b.viaje);
+  if (!b.destino && !p.destino) throw new HttpError(400, 'No encontré a dónde va: decí el destino (lugar_id, company_id o nombre y dirección).');
+  return c.json(await crearEncargo(c.env, c.get('ctx'), {
+    llevar: p.llevar, retirar: p.retirar, record_id: p.record_id ?? undefined, notas: p.notas, ...b,
+    destino: (b.destino as Record<string, unknown> | undefined) ?? { company_id: p.destino!.company_id },
+    muestra_id: id, muestra_viaje: b.viaje,
+  }));
+});
 
 // ---------- Cronograma (cronograma.ts): entregas, ingresos, retiros y egresos por día, y la ruta de cada día ----------
 

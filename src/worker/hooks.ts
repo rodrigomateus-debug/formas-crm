@@ -18,6 +18,7 @@ import { aplicarSaldos, aplicarTotales } from './totales';
 import { aplicarImagenes, cargarProductosPendientes } from './productos';
 import { estadoOrdenesCompra, sincronizarOrdenesCompra } from './ordenescompra';
 import { estadoMuestras, sincronizarMuestras } from './muestras';
+import { estadoImportacion, importarMuestrasStudio } from './muestrasStudio';
 import { aplicarCostosLogo } from './costoslogo';
 import { driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { guardarEvento } from './darwin';
@@ -424,6 +425,16 @@ hooks.post('/muestras/sincronizar', async (c) => {
   await adminToken(c.env, c.req.raw);
   const dias = Number(c.req.query('dias')) || undefined;
   return c.json(await sincronizarMuestras(c.env, { dias }));
+});
+// Importar lo de Formas Studio (muestrasStudio.ts, workflow importar-muestras-studio.yml): de a tandas de hasta 200. Se puede
+// repetir sin duplicar. Devuelve solo cantidades.
+hooks.post('/muestras/importar-studio', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json(await importarMuestrasStudio(c.env, await c.req.json()));
+});
+hooks.get('/muestras/importar-studio', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json(await estadoImportacion(c.env.DB));
 });
 hooks.get('/muestras/estado', async (c) => {
   await adminToken(c.env, c.req.raw);

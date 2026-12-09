@@ -158,3 +158,34 @@ test('muestras: desde el conector, con los mismos permisos', async () => {
   const c = await deVera('muestra_cargar', { descripcion: `Desde Claude ${RUN}` });
   assert.equal(c.structuredContent.origen, 'manual');
 });
+
+test('muestras: importar lo de Formas Studio (sin duplicar, sin pisar lo que se movió en el Hub)', async () => {
+  const tok = (await api('POST', '/tokens', { name: `Studio ${RUN}`, source: 'api' })).data.token;
+  const importar = (muestras) => fetch(`${BASE}/hooks/muestras/importar-studio`, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify({ muestras }) });
+  assert.equal((await fetch(`${BASE}/hooks/muestras/importar-studio`, { method: 'POST', body: '{}' })).status, 401, 'sin token, no');
+  const antes = Date.now() - 40 * 86_400_000;
+  const seg = (estado, extra = {}) => ({ estado, desde: antes, ts: antes, por: 'Carmen', nota: 'De Studio', hist: [{ de: 'pedida', a: estado, por: 'Carmen', ts: antes }], ...extra });
+  const lote = [
+    // Ya estaba y se movió en el Hub (tests anteriores): gana el Hub.
+    { id: `EMPRE01:${TX + 1}`, oc: 'OC x', fecha: HOY, descripcion: 'MUESTRA CLIENTE INVENTADO', duena: 'otra', duena_nombre: vera.name, seguimiento: seg('regalada') },
+    // Ya estaba y nadie la tocó en el Hub: toma lo de Studio.
+    { id: `7:${TX + 2}`, oc: 'OC y', fecha: HOY, descripcion: 'MUESTRAS VARIAS', duena_nombre: lu.name, seguimiento: seg('en_cliente') },
+    // Nueva, más vieja que lo que lee el Hub, sin seguimiento.
+    { id: `EMPRE01:${TX + 50}`, oc: 'OC 99', fecha: '2025-03-01', proveedor: 'Proveedor Inventado', descripcion: `MUESTRA VIEJA ${RUN}`, items: [{ nombre: 'Taza', cantidad: 2 }], costo: 1000, duena_nombre: vera.name },
+    { id: 'mal', fecha: HOY },
+  ];
+  const r = await (await importar(lote)).json();
+  assert.deepEqual([r.nuevas, r.actualizadas, r.tocadas_en_el_hub, r.invalidas], [1, 1, 1, 1], JSON.stringify(r));
+  const todas = await mias(undefined);
+  assert.notEqual(deTx(todas, TX + 1).estado, 'regalada', 'lo que se movió en el Hub no se pisa');
+  const m2 = deTx(todas, TX + 2);
+  assert.equal(m2.estado, 'en_cliente'); assert.equal(m2.nota, 'De Studio'); assert.equal(m2.pedir_de_vuelta, true, 'más de 30 días en el cliente');
+  const vieja = todas.muestras.find((m) => m.descripcion === `MUESTRA VIEJA ${RUN}`);
+  assert.ok(vieja); assert.equal(vieja.owner_id, vera.id); assert.equal(vieja.estado, 'pedida'); assert.equal(vieja.origen, 'studio');
+  const h = (await api('GET', `/recorridos/muestras/${m2.id}`)).data.historial;
+  assert.ok(h.some((x) => x.origen === 'studio' && x.que.includes('en Studio') && x.por === 'Carmen'));
+  // Repetir no duplica nada.
+  const r2 = await (await importar(lote)).json();
+  assert.equal(r2.nuevas, 0);
+  assert.equal((await api('GET', `/recorridos/muestras/${m2.id}`)).data.historial.length, h.length, 'el historial de Studio, una sola vez');
+});

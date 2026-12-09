@@ -55,6 +55,24 @@ de avisos de cada 10 minutos); el mail sale aunque la persona no tenga prendido 
 estaba pendiente, pasa a «En proceso». Al cerrarse la no conformidad, la tarea queda hecha. Una que ya tiene responsable
 solo la reasigna quien gestiona.
 
+## Importar lo de Formas Studio (parte 3)
+
+Una sola vez, al pasar. Lo hace el workflow «NC al Hub» del repositorio de Studio (`nc_al_hub.py`): lee el registro y los
+archivos de su KV y se los manda al Hub con el token de un administrador. Ningún dato de clientes pasa por este repositorio.
+Al terminar bien, Studio queda solo para mirar, con un aviso que lleva a esta pantalla: desde ahí rige el Hub.
+
+- `POST /api/no-conformidades/importar` `{casos, probar}`: solo administradores. Con `probar` cuenta sin guardar. Devuelve
+  cuántas entraron, las que no encontraron pedido, las renumeradas y la lista de archivos para subir.
+- `PUT /api/no-conformidades/importar/NC-0001/adjuntos/<id>`: un archivo (el cuerpo, con su tipo y el nombre en `x-nombre`), a R2.
+- Se puede repetir: una ya importada (`studio_id`) se actualiza, salvo que alguien la haya tocado en el Hub; un archivo ya
+  subido no se sube de nuevo.
+- Conservan su número. Si una nueva del Hub ya lo usaba, la del Hub pasa al primer número libre (queda en su historial).
+- El pedido sale del PDV de ClickUp (Producción) o del número de PDV; los productos, de sus artículos. Quién la cargó, por
+  mail; el responsable y la ejecutiva, por nombre. Si no hay usuario, queda el nombre.
+- No manda avisos: entran como ya avisadas.
+- No tiene herramienta en el conector de Claude: es una carga única de administrador, con archivos grandes, que hace el
+  workflow; después todo se maneja con las herramientas `no_conformidad*`.
+
 ## Permisos
 
 En [PERFILES.md](PERFILES.md#no-conformidades-pedido-de-rodrigo-del-09122026). Se controlan en `src/worker/noConformidades.ts`.
@@ -63,10 +81,10 @@ En [PERFILES.md](PERFILES.md#no-conformidades-pedido-de-rodrigo-del-09122026). S
 
 1. Base (este paso): tabla, permisos, lista, carga desde la lista, el pedido y Producción, archivos y conector.
 2. Avisos por mail y en la campanita con las reglas de Studio, y «La tomo» (hecho).
-3. Importar lo de Studio (un workflow que lee su KV; ningún dato de clientes entra al repositorio) y apagar la carga en Studio.
+3. Importar lo de Studio (un workflow que lee su KV; ningún dato de clientes entra al repositorio) y apagar la carga en Studio (hecho).
 4. Contención, corrección y acción correctiva por separado; origen y porqués; verificación con criterio; la bitácora en la
    conversación del pedido; costos desglosados.
 5. Plazos en días hábiles con feriados, recordatorio diario y escalamiento; números en Inicio, Dirección y Analíticas.
 6. Oferta y satisfacción del cliente, reclamo al impresor y ranking de proveedores, casos repetidos y alertas en Productos y Producción.
 
-Pruebas: `test/no-conformidades.test.mjs` y `test/nc-avisos.test.mjs`.
+Pruebas: `test/no-conformidades.test.mjs`, `test/nc-avisos.test.mjs` y `test/nc-importar.test.mjs`.

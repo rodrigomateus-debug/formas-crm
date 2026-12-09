@@ -4,6 +4,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   http, qs, useMeta, esVentas, esMarketing, esOperaciones, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor
 } from '../lib';
+import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
 import { Avatar, EditarEnLinea, alEsc, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
 import { StageProps } from './Board';
 import { LogoProducto, LogosCard, useLogos } from './Logos';
@@ -80,6 +81,7 @@ export default function RecordPage() {
           {!ventas && type === 'company' && record.props.tipo_de_relacion === 'proveedor' && <ProduccionProveedorCard companyId={record.id} />}
           {type === 'deal' && <FacturarCard record={record} />}
           {type === 'deal' && <BocetosNegocioCard dealId={record.id} empresas={claveEmpresas(associations)} />}
+          {type === 'order' && <PagoFinnegansCard record={record} onChange={refresh} />}
           {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
           {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
           {type === 'order' && !facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
@@ -1662,7 +1664,8 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
     ['PDV', safeUrl(record.props.url_pdv_finnegans) ? <a key="pdv" href={safeUrl(record.props.url_pdv_finnegans)} target="_blank" rel="noreferrer">{record.props.pdv_finnegans || 'Abrir en Finnegans'}</a> : record.props.pdv_finnegans || '—'],
     ['Comprador', [record.props.hs_billing_address_firstname, record.props.hs_billing_address_lastname].filter(Boolean).join(' ') || associations?.contact?.[0]?.name || '—'],
     // De Finnegans, sin IVA: lo facturado que falta cobrar más lo que falta facturar; si es total o parcial.
-    ['Saldo pendiente', saldoPedido(record.props)],
+    ['Saldo pendiente', <span key="saldo" className="row" style={{ gap: 6, display: 'inline-flex', alignItems: 'center' }}>{saldoPedido(record.props)}
+      <BotonSincronizar chico id={record.id} onListo={() => { data.reload(); onChange?.(); }} /></span>],
   ];
   return (
     <Drawer clear title={`Vista previa · ${OBJECTS[type].single}`} onClose={onClose}
@@ -1723,6 +1726,22 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
       {hist && <HistoryModal type={type} id={id} prop={hist} onClose={() => setHist(null)} />}
       {ask && record && <StageProps deal={record} stage={ask.stage} missing={ask.missing} onClose={() => setAsk(null)} onSave={(extra) => { const a = ask; setAsk(null); moveTo(a.stage.id, extra); }} />}
     </Drawer>
+  );
+}
+
+// Si el pedido está pago, según Finnegans, y «Sincronizar ahora» para no esperar la sincronización de cada hora (SincronizarPedido.tsx).
+function PagoFinnegansCard({ record, onChange }: { record: CrmRecord; onChange: () => void }) {
+  const est = useAsync(() => http<{ ultima: { at: string } | null }>('GET', `/records/order/${record.id}/sincronizar`), [record.id]);
+  if (!record.props.pedido_finnegans) return null;
+  return (
+    <div className="panel">
+      <div className="panel-head"><h3>Pago</h3><span className="small muted">De Finnegans, sin IVA</span></div>
+      <div className="panel-body pago-fin small">
+        <div>{saldoPedido(record.props) === '—' ? 'Sin datos de Finnegans todavía' : saldoPedido(record.props)}</div>
+        <UltimaSincro at={est.data?.ultima?.at} />
+        <BotonSincronizar id={record.id} onListo={() => { est.reload(); onChange(); }} />
+      </div>
+    </div>
   );
 }
 

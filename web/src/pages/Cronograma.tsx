@@ -8,6 +8,7 @@ import { Pop, UnidadFilter } from './QuickFilters';
 import { ICONO_ESTADO, NOMBRE_ROL, despachoTarjeta, etiquetaEstado, faltaTexto, nombreEstado, riesgo, type Control, type DespachoMov, type DespachoTarjeta, type EstadoDespacho, type Riesgo, type Rol } from '../despacho';
 import { Select } from '../Select';
 import { FotoProducto } from './Produccion';
+import { BotonSincronizar } from '../SincronizarPedido';
 import { MEDIDAS, SIN_BULTOS, desgloseBultos, sumarBultos, textoBultos, totalBultos, type Bultos } from '../bultos';
 import { BarraPie } from '../vistas';
 import { seguimientoExpreso } from '../expresos';
@@ -368,7 +369,7 @@ export default function CronogramaPage() {
       onMarcar={() => marcar(t)} onAbrir={t.record_id ? () => abrirTarjeta(t) : undefined} feriados={v?.feriados}
       onColgar={t.hecho ? undefined : () => setColgando({ ids: t.movs.map((m) => m.task_id), dirs: t.movs.map((m) => m.dir ?? null), tipo: t.tipo, pdv: `PDV ${t.movs[0].npdv ?? ''}` })}
       onAnotar={t.record_id ? () => setAnotando(t) : undefined} onHora={t.parada && t.movs[0]?.parada && !t.hecho ? () => setHoraDe(t) : undefined}
-      onEnviado={t.tipo !== 'entrega' ? setEnviando : undefined} expandida={expandida} onBultos={(b) => guardarBultos(t.movs.map((m) => m.id), b, t.pdv)}
+      onEnviado={t.tipo !== 'entrega' ? setEnviando : undefined} expandida={expandida} onSincronizado={() => void cargar()} onBultos={(b) => guardarBultos(t.movs.map((m) => m.id), b, t.pdv)}
       onMover={(f) => mover(t.movs.map((m) => m.task_id), t.tipo, f, `PDV ${t.movs[0].npdv ?? ''}`, t.movs.map((m) => m.dir ?? null))}
       onArrastrar={(on) => { arrastre.current = on ? { ids: t.movs.map((m) => m.task_id), dirs: t.movs.map((m) => m.dir ?? null), tipo: t.tipo, de: t.fecha, pdv: `PDV ${t.movs[0].npdv ?? ''}` } : null; if (!on) setSobre(null); }} />
   );
@@ -490,6 +491,7 @@ export default function CronogramaPage() {
                           <h3>{c.nombre} <span className="num">{ts.length}</span></h3>
                           {ts.map((t) => <TarjetaMov key={t.key} t={t} hoy="" puede={puede} choferes={[]} expresos={[]} onChofer={() => undefined} buscando={false} onDir={() => undefined}
                             onMarcar={() => marcar(t)} onAbrir={t.record_id ? () => abrirTarjeta(t) : undefined} onBultos={(b) => guardarBultos(t.movs.map((m) => m.id), b, t.pdv)}
+                            onSincronizado={() => void cargar()}
                             onMover={(f) => mover(t.movs.map((m) => m.task_id), t.tipo, f, `PDV ${t.movs[0].npdv ?? ''}`, t.movs.map((m) => m.dir ?? null))}
                             onArrastrar={(on) => { arrastre.current = on ? { ids: t.movs.map((m) => m.task_id), dirs: t.movs.map((m) => m.dir ?? null), tipo: t.tipo, de: COLGADOS, pdv: `PDV ${t.movs[0].npdv ?? ''}` } : null; if (!on) setSobre(null); }} />)}
                         </div>
@@ -733,7 +735,7 @@ const ROL: Record<Tipo, { nombre: string; icono: string }> = {
 };
 const TOPE = 3;
 
-function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando, onDir, onChofer, onMarcar, onAbrir, onMover, onArrastrar, onColgar, onAnotar, onHora, onEnviado, onBultos, expandida }: {
+function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando, onDir, onChofer, onMarcar, onAbrir, onMover, onArrastrar, onColgar, onAnotar, onHora, onEnviado, onBultos, onSincronizado, expandida }: {
   t: Tarjeta; hoy: string; feriados?: Record<string, string>; puede: boolean; choferes: string[]; expresos: string[]; onChofer: (chofer: string) => void;
   dir?: DirParada; buscando: boolean; onDir: (k: string, d: DirParada) => void;
   onMarcar: () => void; onAbrir?: () => void; onMover: (fecha: string) => void; onArrastrar: (on: boolean) => void;
@@ -742,6 +744,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
   onHora?: () => void;     // fijar la hora o el rango horario de su parada
   onEnviado?: (m: Mov) => void;   // anotar la cantidad que realmente se mandó o llegó (no en las entregas)
   onBultos?: (b: Bultos | null) => void;   // anotar los bultos por medida (Logística, a mano)
+  onSincronizado?: () => void;   // después de «Sincronizar ahora» (el pago de Finnegans): se recarga la vista
   expandida?: boolean;     // en el día expandido: la foto de cada producto y todos a la vista
 }) {
   // Las anotaciones de logística de sus movimientos, sin repetir (las de siempre son las mismas en todos).
@@ -800,7 +803,8 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
         {t.movs[0]?.hora && <span className="cr-tag fija" title="Hora fijada en la ruta del día"><Icon name="timer" size={11} />{t.movs[0].hora}</span>}
         {t.evento && <span className="cr-evento"><svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M12 2l3 7 7 .6-5.3 4.7 1.7 7.2L12 17.8 5.6 21.5l1.7-7.2L2 9.6 9 9z" /></svg>Evento</span>}
       </div>
-      {desp && <FilaDespacho d={desp} tipo={t.tipo} reloj={colgado ? null : reloj} reprogramar={!!colgado && (desp.estado === 'listo' || desp.estado === 'remitido')} />}
+      {desp && <FilaDespacho d={desp} tipo={t.tipo} reloj={colgado ? null : reloj} reprogramar={!!colgado && (desp.estado === 'listo' || desp.estado === 'remitido')}
+        sincro={t.tipo === 'entrega' && t.record_id ? <BotonSincronizar chico id={t.record_id} onListo={onSincronizado} /> : undefined} />}
       {colgado && (
         <div className="cr-t-motivo">
           {motivos.map((m) => <p key={m}>{m}</p>)}
@@ -947,12 +951,14 @@ function Quien({ d }: { d: DespachoTarjeta }) {
 }
 const RelojTag = ({ r }: { r: Riesgo }) => <span className={`cr-desp-reloj ${r.nivel}`}><Icon name="timer" size={11} />{r.texto}</span>;
 // `reprogramar`: un colgado al que ya se le destrabó lo que lo colgó: se le puede dar fecha.
-function FilaDespacho({ d, tipo, reloj, reprogramar }: { d: DespachoTarjeta; tipo: Tipo; reloj?: Riesgo | null; reprogramar?: boolean }) {
+// `sincro`: en las entregas, el botón «Sincronizar ahora» (el pago y los papeles del pedido, de Finnegans), al lado del estado.
+function FilaDespacho({ d, tipo, reloj, reprogramar, sincro }: { d: DespachoTarjeta; tipo: Tipo; reloj?: Riesgo | null; reprogramar?: boolean; sincro?: React.ReactNode }) {
   const falta = faltaTexto(d);
   return (
     <div className="cr-t-desp">
       <div className="cr-t-desp-l1">
         <span className={`cr-desp-chip cr-d-${reprogramar ? 'listo' : d.estado}`}><Icon name={reprogramar ? 'calendar' : ICONO_ESTADO[d.estado]} size={11} />{reprogramar ? 'Listo para reprogramar' : etiquetaEstado(d, tipo)}</span>
+        {sincro}
         {d.quien && <span className="cr-desp-quien" title="A quién le toca el próximo paso"><Quien d={d} /></span>}
       </div>
       {reloj && <RelojTag r={reloj} />}

@@ -134,7 +134,7 @@ export async function armarAgenda(db: D1Database, userId: number, hoy = Date.now
         (SELECT l.record_id FROM activity_links l JOIN records r ON r.id = l.record_id AND r.archived = 0 WHERE l.activity_id = a.id ORDER BY l.object_type = 'deal' DESC LIMIT 1) AS record_id,
         (SELECT r.name FROM activity_links l JOIN records r ON r.id = l.record_id AND r.archived = 0 WHERE l.activity_id = a.id ORDER BY l.object_type = 'deal' DESC LIMIT 1) AS registro
       FROM activities a WHERE a.type = 'task' AND a.archived = 0 AND a.status != 'COMPLETED' AND a.owner_id = ? AND a.due_at < ?
-      ORDER BY a.due_at DESC LIMIT 4`).bind(userId, inicioHoy),
+      ORDER BY a.priority = 'high' DESC, a.due_at DESC LIMIT 4`).bind(userId, inicioHoy),   // primero las de prioridad alta (pedido de Rodrigo del 09/12/2026)
   ]);
 
   const hoyDia = semanaHoy(hoy);
@@ -295,6 +295,18 @@ export async function charlaDeLaSemana(env: Env, ctx: Ctx, userId?: number, exec
   seguirProcesando(env, c, exec);
   const cfg = await charlasConfig(db);
   return { ...(await forma(db, c)), participa: cfg.participantes.includes(uid), configurada: !!cfg.agent_id };
+}
+
+// La tarjeta de Inicio (pedido de Rodrigo del 09/12/2026): a quien participa, su charla de la semana con un botón para
+// hacerla cuando tenga tiempo, sin esperar al aviso. A quien no participa no le arma nada (no crea charlas de más).
+export async function charlaParaInicio(env: Env, ctx: Ctx, exec?: Exec) {
+  const cfg = await charlasConfig(env.DB);
+  if (!cfg.agent_id || !cfg.participantes.includes(ctx.user.id)) return { mostrar: false as const };
+  const c = await charlaDeLaSemana(env, ctx, ctx.user.id, exec);
+  return {
+    mostrar: true as const, id: c.id, estado: c.estado, temas: c.agenda.length,
+    pendientes: c.propuestas.filter((p) => p.estado === 'pendiente' || p.estado === 'error').length,
+  };
 }
 
 // Vuelve a armar la agenda (mientras la charla no empezó): por ejemplo, después de ponerse al día con lo que estaba trabado.

@@ -324,3 +324,28 @@ function Configuracion() {
     </div>
   );
 }
+
+// Tarjeta de Inicio (compu y celular): a quien participa de la charla semanal, un botón para hacerla cuando tenga tiempo
+// (pedido de Rodrigo del 09/12/2026). Si no participa, no muestra nada.
+interface Inicio { mostrar: boolean; id?: number; estado?: string; temas?: number; pendientes?: number }
+export function CharlaInicio({ movil }: { movil?: boolean }) {
+  const res = useAsync(() => http<Inicio>('GET', '/charlas/inicio'), []);
+  const d = res.data;
+  if (!d?.mostrar) return null;
+  const hacer = ['pendiente', 'en_curso', 'sin_datos'].includes(d.estado ?? '');
+  const revisar = (d.pendientes ?? 0) > 0;
+  if (!hacer && !revisar && d.estado !== 'procesando') return null;
+  const texto = hacer
+    ? `${d.temas ? `${d.temas} ${d.temas === 1 ? 'tema' : 'temas'} para repasar` : 'Unos minutos para repasar la semana'}. Hacela cuando tengas un rato: son unos 10 minutos y necesitás el micrófono.`
+    : revisar ? `Quedaron ${d.pendientes} ${d.pendientes === 1 ? 'cambio' : 'cambios'} para que revises antes de guardarlos.`
+    : 'Estoy armando los cambios que salieron de la charla.';
+  return (
+    <div className={movil ? 'm-sec charla-inicio' : 'panel charla-inicio'}>
+      <div className="charla-inicio-txt">
+        <h2><Icon name="mic" size={18} />Tu charla de la semana</h2>
+        <div className="small muted">{texto}</div>
+      </div>
+      <Link to="/charla" className="btn primary">{hacer ? (d.estado === 'pendiente' ? 'Arrancar la charla' : 'Volver a hacerla') : revisar ? 'Revisar los cambios' : 'Ver la charla'}</Link>
+    </div>
+  );
+}

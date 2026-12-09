@@ -58,7 +58,7 @@ import { actualizarFotos, fotosEstado } from './fotos';
 import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
 import { montosDesdePedidos, tienePedidos } from './montos';
 import { borrarIdea, cambiarEstadoIdea, crearIdea, editarIdea, listarIdeas, votarIdea } from './ideas';
-import { aprobarTodas, charlaDeLaSemana, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
+import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
 import { Budget } from './budget';
 import { resumenDireccion } from './direccion';
 import { inicioProduccion } from './inicioprod';
@@ -1967,6 +1967,7 @@ api.get('/productos/notas/:id/foto', async (c) => primeraFotoNota(c.env, Number(
 // solo la vendedora. La configuración, los administradores.
 api.get('/charlas', async (c) => c.json(await listarCharlas(c.env.DB, c.get('ctx'), c.req.query())));
 api.get('/charlas/mia', async (c) => c.json(await charlaDeLaSemana(c.env, c.get('ctx'), num(c.req.query('user_id')), c.executionCtx)));
+api.get('/charlas/inicio', async (c) => c.json(await charlaParaInicio(c.env, c.get('ctx'), c.executionCtx)));
 api.get('/charlas/config', async (c) => c.json(await verCharlasConfig(c.env, c.get('ctx'))));
 api.put('/charlas/config', async (c) => c.json(await guardarCharlasConfig(c.env, c.get('ctx'), await c.req.json())));
 api.get('/charlas/:id{[0-9]+}', async (c) => c.json(await verCharla(c.env, c.get('ctx'), Number(c.req.param('id')), c.executionCtx)));

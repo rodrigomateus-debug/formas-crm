@@ -3890,3 +3890,8 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .cr-sincro.girando svg, .sincro-btn.girando svg { animation: girar .9s linear infinite; }
 .pago-fin { display: flex; flex-direction: column; gap: 6px; }
 .pago-fin .sincro-btn { align-self: flex-start; }
+
+/* Tarjeta «Tu charla de la semana» en Inicio (Charla.tsx) */
+.charla-inicio { display: flex; align-items: center; gap: 16px; padding: 16px 20px; flex-wrap: wrap; margin-bottom: 16px; }
+.charla-inicio-txt { flex: 1; min-width: 220px; }
+.charla-inicio h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 16px; }

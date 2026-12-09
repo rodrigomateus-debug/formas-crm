@@ -83,12 +83,17 @@ test('charla semanal: agenda, voz, propuestas y revisión', async () => {
   const tarea = await call('POST', '/activities', { type: 'task', subject: `Llamar ${RUN}`, owner_id: vera.id, due_at: '2026-01-05T15:00:00.000Z', links: [st.deal] });
   assert.equal(tarea.status, 201, JSON.stringify(tarea.data));
   st.tarea = tarea.data.id;
+  // Una vencida más reciente pero sin prioridad alta: la de prioridad alta va primero.
+  const urgente = await call('POST', '/activities', { type: 'task', subject: `Urgente ${RUN}`, owner_id: vera.id, priority: 'high', due_at: '2026-01-02T15:00:00.000Z' });
+  assert.equal(urgente.status, 201, JSON.stringify(urgente.data));
+  await call('POST', '/activities', { type: 'task', subject: `Reciente ${RUN}`, owner_id: vera.id, priority: 'medium', due_at: '2026-01-07T15:00:00.000Z' });
 
   // Sin agente configurado no arranca.
   const mia = await call('GET', '/charlas/mia', undefined, comoVera);
   assert.equal(mia.status, 200, JSON.stringify(mia.data));
   assert.ok(mia.data.agenda.some((t) => t.tipo === 'negocio' && t.id === st.deal && /fecha de cierre/.test(t.detalle)), JSON.stringify(mia.data.agenda));
   assert.ok(mia.data.agenda.some((t) => t.tipo === 'tarea' && t.id === st.tarea && t.record_id === st.deal), JSON.stringify(mia.data.agenda));
+  assert.equal(mia.data.agenda.find((t) => t.tipo === 'tarea')?.nombre, `Urgente ${RUN}`, 'la de prioridad alta, primero');
   st.charla = mia.data.id;
 
   // La configuración es de los administradores.
@@ -97,6 +102,14 @@ test('charla semanal: agenda, voz, propuestas y revisión', async () => {
   const cfg = await call('PUT', '/charlas/config', { agent_id: `agent_prueba_${RUN}`, participantes: [vera.id], dia: 1, hora: 9 });
   assert.equal(cfg.status, 200, JSON.stringify(cfg.data));
   assert.equal(cfg.data.clave_elevenlabs, true);
+
+  // Inicio: la tarjeta con el botón, solo a quien participa (a otra no le arma charla).
+  const ini0 = await call('GET', '/charlas/inicio', undefined, comoVera);
+  assert.equal(ini0.status, 200);
+  assert.deepEqual([ini0.data.mostrar, ini0.data.id, ini0.data.estado], [true, st.charla, 'pendiente']);
+  assert.ok(ini0.data.temas >= 2);
+  assert.equal((await call('GET', '/charlas/inicio', undefined, comoOtra)).data.mostrar, false);
+  assert.equal((await call('GET', `/charlas?user_id=${otra.id}`)).data.results?.length ?? 0, 0, 'no se creó charla para otra');
 
   // Ver: la dueña y los administradores; otra vendedora, no. Empezar: solo la dueña.
   assert.equal((await call('GET', `/charlas/${st.charla}`, undefined, comoOtra)).status, 403);

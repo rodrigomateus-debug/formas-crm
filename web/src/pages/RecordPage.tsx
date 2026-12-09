@@ -13,6 +13,7 @@ import { AvisoSubida, BocetoChips, BocetosNegocioCard, BocetoVisor, BotonArchivo
 import { useCambioArchivos } from './CargarAdjunto';
 import { Select, useFloating } from '../Select';
 import { RemitosCard } from './Remitos';
+import { NcDePedido } from './NoConformidades';
 import { FacturacionCard, useFacturaPendiente } from './Facturacion';
 import { VisitantesCard } from './Documentos';
 import { ConsultasCard } from './Consultas';
@@ -86,6 +87,8 @@ export default function RecordPage() {
           {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
           {type === 'order' && !facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
           {type === 'order' && <RemitosCard record={record} onChange={refresh} />}
+          {/* No conformidades del pedido y «Reportar un problema» (NoConformidades.tsx). Marketing no las tiene. */}
+          {type === 'order' && !esMarketing(yo) && <NcDePedido recordId={record.id} nombre={record.name} />}
           {type === 'order' && <FilesCard recordId={record.id} />}
           {RELATED[type].map((t) => (type === 'company' && t === 'company'
             ? <GrupoCard key={t} record={record} vista={grupoRes.data ?? null} onChange={refresh} onPeek={(pt, pid) => setPeek({ type: pt, id: pid })} />
@@ -1712,6 +1715,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         {type === 'order' && !facturaPendiente && <FacturacionCard record={record} />}
         {/* Los remitos y qué falta entregar, igual que en la ficha (el camioncito de la tarjeta del tablero los cuenta). */}
         {type === 'order' && <RemitosCard record={record} onChange={changed} />}
+        {type === 'order' && !esMarketing(meta.me) && <NcDePedido recordId={id} nombre={record.name} />}
         {type === 'order' && <FilesCard recordId={id} />}
         {/* Las mismas tarjetas de la ficha: buscar y asociar, crear uno nuevo ya asociado, quitar, marcar principal. */}
         {RELATED[type].map((t) => <AssocCard key={t} type={type} record={record} toType={t} items={associations?.[t] ?? []} onChange={changed} onPeek={onPeek} />)}

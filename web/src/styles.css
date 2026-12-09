@@ -3930,3 +3930,25 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .mu-form { display: flex; flex-direction: column; gap: 10px; }
 .mu-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ui-ink-2); }
 @media (max-width: 640px) { .mu-datos { grid-template-columns: 1fr; } .mu-datos dt { padding-top: 0; } }
+/* No conformidades (NoConformidades.tsx) */
+.nc-filtros { gap: 8px; align-items: center; margin-bottom: 12px; }
+.nc-filtros .search { min-width: 260px; flex: 1 1 260px; max-width: 420px; }
+.nc-col { display: flex; flex-direction: column; gap: 8px; padding: 8px; overflow-y: auto; }
+.nc-card { display: flex; flex-direction: column; gap: 4px; text-align: left; width: 100%; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: var(--r-control);
+  background: var(--ui-surface); color: inherit; font: inherit; cursor: pointer; }
+.nc-card:hover { border-color: var(--ui-line-strong); }
+.nc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.nc-arts { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; border: 1px solid var(--ui-line); border-radius: var(--r-control); padding: 4px; }
+.nc-art { display: flex; align-items: center; gap: 10px; padding: 6px 8px; border-radius: 4px; cursor: pointer; font-weight: 400; color: var(--ui-ink); font-size: 13px; }
+.nc-art:hover { background: var(--row-hover); }
+.nc-art.on { background: var(--accent-soft); }
+.nc-detalle h3 { margin: 8px 0 0; font-size: 14px; }
+.nc-items { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.nc-adjuntos { display: flex; flex-wrap: wrap; gap: 8px; }
+.nc-adj { position: relative; width: 104px; display: flex; flex-direction: column; }
+.nc-adj a { display: flex; flex-direction: column; gap: 4px; color: inherit; text-decoration: none; }
+.nc-adj img, .nc-adj-ic { width: 104px; height: 78px; object-fit: cover; border-radius: 4px; border: 1px solid var(--ui-line); display: grid; place-items: center; background: var(--ui-surface-sunken); }
+.nc-adj > .btn { position: absolute; top: 2px; right: 2px; background: var(--ui-surface); }
+.nc-hist ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px; }
+.nc-pedido .panel-head .btn { margin-left: auto; }
+.nc-num { font-weight: 600; }

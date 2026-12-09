@@ -21,6 +21,7 @@ import { CONFIGURACION_TOOLS } from './configuracionMcp';
 import { FICHA_TOOLS } from './fichaMcp';
 import { CALENDARIO_TOOLS } from './calendarioMcp';
 import { RECORRIDOS_TOOLS } from './recorridosMcp';
+import { MUESTRAS_TOOLS } from './muestrasMcp';
 import { ANALITICAS_TOOLS } from './analiticasMcp';
 import { CHARLAS_TOOLS } from './charlasMcp';
 import { llamarApi, type Exec } from './mcpPuente';
@@ -553,6 +554,7 @@ const TOOLS: Tool[] = [
   ...FICHA_TOOLS,
   ...CALENDARIO_TOOLS,
   ...RECORRIDOS_TOOLS,
+  ...MUESTRAS_TOOLS,
   ...ANALITICAS_TOOLS,
   ...CONVERSACION_TOOLS,
   ...PEDIDOS_TOOLS,

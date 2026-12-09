@@ -3895,3 +3895,38 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .charla-inicio { display: flex; align-items: center; gap: 16px; padding: 16px 20px; flex-wrap: wrap; margin-bottom: 16px; }
 .charla-inicio-txt { flex: 1; min-width: 220px; }
 .charla-inicio h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 16px; }
+
+/* Muestras (RecorridosMuestras.tsx): la pestaña de Recorridos con las muestras, en tablero o lista. */
+.mu-cuentas { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.mu-cuenta { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: var(--r-md, 10px);
+  background: var(--ui-surface); color: var(--ui-ink-2); cursor: pointer; text-align: left; font: inherit; }
+.mu-cuenta b { font-size: 22px; line-height: 1.1; color: var(--ui-ink); }
+.mu-cuenta:hover { border-color: var(--ui-line-strong); }
+.mu-cuenta.on { border-color: var(--accent-ink); background: var(--accent-soft); color: var(--accent-ink); }
+.mu-tablero { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 8px; }
+.mu-col { background: var(--ui-surface-sunken); border-radius: var(--r-md, 10px); padding: 8px; min-height: 120px; border: 2px solid transparent; }
+.mu-col.sobre { border-color: var(--accent-ink); }
+.mu-col h3 { margin: 2px 4px 8px; font-size: 13px; font-weight: 600; }
+.mu-col-lista { display: flex; flex-direction: column; gap: 6px; }
+.mu-tarjeta { background: var(--ui-surface); border: 1px solid var(--ui-line); border-radius: 8px; padding: 8px 10px; cursor: pointer; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.mu-tarjeta:hover, .mu-tarjeta:focus-visible { border-color: var(--ui-line-strong); }
+.mu-tarjeta[draggable='true'] { cursor: grab; }
+.mu-tarjeta.vuelta { border-left: 3px solid var(--ui-warning-ink); }
+.mu-t-cab { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.mu-t-pie { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; margin-top: 2px; }
+.mu-lote { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; margin-bottom: 8px; border-radius: 8px; background: var(--accent-soft); }
+.mu-tabla td { vertical-align: top; }
+.mu-tabla tr.mu-vuelta td:first-child { box-shadow: inset 3px 0 0 var(--ui-warning-ink); }
+.mu-estado { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: var(--r-pill); background: var(--ui-surface-sunken); }
+.mu-estado.e-pedido { background: var(--ui-positive-soft, var(--accent-soft)); color: var(--ui-positive-ink, var(--accent-ink)); }
+.mu-ficha .mu-desc { margin: 0 0 10px; }
+.mu-datos { display: grid; grid-template-columns: 140px 1fr; gap: 8px 12px; margin: 0; }
+.mu-datos dt { color: var(--ui-ink-2); font-size: 13px; padding-top: 6px; }
+.mu-datos dd { margin: 0; min-width: 0; }
+.mu-datos ul { margin: 0; padding-left: 18px; }
+.mu-picker { display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
+.mu-hist { margin-top: 14px; }
+.mu-hist ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.mu-form { display: flex; flex-direction: column; gap: 10px; }
+.mu-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ui-ink-2); }
+@media (max-width: 640px) { .mu-datos { grid-template-columns: 1fr; } .mu-datos dt { padding-top: 0; } }

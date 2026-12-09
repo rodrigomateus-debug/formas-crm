@@ -44,7 +44,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
   },
   {
     name: 'produccion_editar',
-    description: 'Cambia un artículo (o el PDV) en Producción, como en el tablero; el cambio sale a ClickUp. `tarea`: el task_id del artículo (de la herramienta produccion). '
+    description: 'Cambia un artículo (o el PDV) en Producción, como en el tablero; el cambio sale a ClickUp. Cambiar entrega_real actualiza la «Fecha real de entrega» del pedido, la deja en su historial y le avisa al comercial y su back office (vuelve en entrega_real). `tarea`: el task_id del artículo (de la herramienta produccion). '
       + 'campo: estado (uno de los estados del tablero), asignados (lista de ids de personas del tablero), proveedor o impresor (option_id), cantidad_controlada, '
       + 'o una fecha (ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor o entrega_real; AAAA-MM-DD o null). '
       + 'Con `tareas` (lista) cambia todos los talles de un producto a la vez. Solo Producción y administradores.',

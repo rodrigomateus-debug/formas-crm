@@ -39,7 +39,7 @@ export const textoPlano = (body: string) => {
 };
 
 // Lo que se muestra de cada cambio del registro.
-const PROPS_CAMBIO = ['hs_pipeline_stage', 'dealstage', 'pipeline', 'owner_id', 'amount', 'hs_total_price', 'closedate', 'fecha_de_entrega',
+const PROPS_CAMBIO = ['hs_pipeline_stage', 'dealstage', 'pipeline', 'owner_id', 'amount', 'hs_total_price', 'closedate', 'fecha_de_entrega', 'fecha_entrega_real',
   'estado_entrega', 'factura_numero', 'archived', 'merged'];
 
 export interface Mensaje {

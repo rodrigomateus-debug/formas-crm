@@ -280,7 +280,8 @@ ficha de cada pedido ([NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)). Como en Studi
 | «Solo mira» | según su perfil | no | no | no | no |
 
 El reclamo es fecha, canal, destino, causa, severidad, descripción, productos y archivos; el tratamiento es acción, área,
-responsable, estado, cierre, verificación y costo. Una que no ve, para esa persona no existe (404). Los archivos los saca
+responsable, estado, cierre, verificación y costo. Una que no ve, para esa persona no existe (404); la que le avisaron (`ncAvisos.ts`), la ve. «La tomo»: quien la
+gestiona, el área a la que le toca o quien recibió el aviso. Quién recibe los avisos: administradores (No conformidades → Avisos). Los archivos los saca
 quien los subió o quien gestiona. Juan y Lara, que en Studio veían todas o las de otras personas, pasan a administradores
 (Configuración → Usuarios). Se controla en `src/worker/noConformidades.ts` (`veTodas`, `gestiona`, `ncVisibleSql`,
 `tocaTratamiento`), así vale igual para la pantalla y para Claude. Prueba: `test/no-conformidades.test.mjs`.

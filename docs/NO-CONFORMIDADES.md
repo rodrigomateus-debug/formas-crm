@@ -35,6 +35,26 @@ los artículos de Producción con su proveedor e impresor o, si el pedido todav�
 - Tablas: `no_conformidades`, `no_conformidad_items`, `no_conformidad_adjuntos`, `no_conformidad_historial`
   (`migrations/0134_no_conformidades.sql`).
 
+## Avisos (parte 2)
+
+Las reglas de Formas Studio (`shop.NC_AVISOS`), en `src/worker/ncAvisos.ts`. Llegan en la campanita y por mail (la corrida
+de avisos de cada 10 minutos); el mail sale aunque la persona no tenga prendido «Avisos por mail», como en Studio.
+
+- Al cargarla, al cambiar de área y al pasar a Grave o Crítica: al área (sin área, a la que va: Administración o Producción).
+  Ventas: la ejecutiva de la cuenta más quien atiende la unidad (Corporate o Formas Shop; si no se sabe, las dos).
+  Administración y Producción: las personas configuradas. Logística y Compras: nadie. Grave o Crítica: además, Dirección.
+- Al cerrarse: a quien la cargó y a la ejecutiva de la cuenta (uno solo si son la misma). Si se reabre y se vuelve a
+  cerrar, avisa de nuevo.
+- Quien hace el cambio no se avisa a sí mismo. Cada aviso queda en el historial, con a quién y qué faltó configurar.
+- Quién es quién se elige en **No conformidades → Avisos** (administradores) o con `no_conformidades_avisos`: el
+  repositorio es público y no lleva nombres.
+- Quien recibió el aviso puede abrir esa no conformidad aunque no vea el pedido.
+
+**La tomo**: quien la gestiona, el área a la que le toca o quien recibió el aviso queda de responsable, con una tarea
+«Resolver NC-0001» que vence en el plazo y está en el pedido. Si la toma quien gestiona (administradores y Producción) y
+estaba pendiente, pasa a «En proceso». Al cerrarse la no conformidad, la tarea queda hecha. Una que ya tiene responsable
+solo la reasigna quien gestiona.
+
 ## Permisos
 
 En [PERFILES.md](PERFILES.md#no-conformidades-pedido-de-rodrigo-del-09122026). Se controlan en `src/worker/noConformidades.ts`.
@@ -42,11 +62,11 @@ En [PERFILES.md](PERFILES.md#no-conformidades-pedido-de-rodrigo-del-09122026). S
 ## Plan
 
 1. Base (este paso): tabla, permisos, lista, carga desde la lista, el pedido y Producción, archivos y conector.
-2. Avisos por mail y en la campanita con las reglas de Studio, y «La tomo».
+2. Avisos por mail y en la campanita con las reglas de Studio, y «La tomo» (hecho).
 3. Importar lo de Studio (un workflow que lee su KV; ningún dato de clientes entra al repositorio) y apagar la carga en Studio.
 4. Contención, corrección y acción correctiva por separado; origen y porqués; verificación con criterio; la bitácora en la
    conversación del pedido; costos desglosados.
 5. Plazos en días hábiles con feriados, recordatorio diario y escalamiento; números en Inicio, Dirección y Analíticas.
 6. Oferta y satisfacción del cliente, reclamo al impresor y ranking de proveedores, casos repetidos y alertas en Productos y Producción.
 
-Prueba: `test/no-conformidades.test.mjs`.
+Pruebas: `test/no-conformidades.test.mjs` y `test/nc-avisos.test.mjs`.

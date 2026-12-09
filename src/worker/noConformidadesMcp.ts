@@ -91,4 +91,23 @@ export const NC_TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, ...RECLAMO, ...TRATAMIENTO }, required: ['id'] },
     run: ({ id, ...a }, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PATCH', `/no-conformidades/${Number(id)}`, { body: a }),
   },
+  {
+    name: 'no_conformidad_tomar',
+    description: '«La tomo»: el usuario queda de responsable de la no conformidad, con una tarea para resolverla (vence en el plazo de la NC, en el pedido). '
+      + 'La pueden tomar quien la gestiona (administradores y Producción; si está pendiente, pasa a «En proceso»), el área a la que le toca y quien recibió el aviso.',
+    ver: conNc,
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/no-conformidades/${Number(a.id)}/tomar`),
+  },
+  {
+    name: 'no_conformidades_avisos',
+    description: 'Quién recibe los avisos de no conformidades (campanita y mail), por grupo: administracion, produccion, ventas_corporate, ventas_shop y grave '
+      + '(ids de usuario, list_users). Sin cambios, la muestra; con algún grupo, lo reemplaza. Solo administradores.',
+    ver: (u) => u.role === 'admin',
+    inputSchema: { type: 'object', properties: Object.fromEntries(['administracion', 'produccion', 'ventas_corporate', 'ventas_shop', 'grave']
+      .map((g) => [g, { type: 'array', items: { type: 'integer' } }])) },
+    run: (a, ctx, env, _b, exec) => (Object.keys(a).length
+      ? llamarApi(env, ctx, exec, 'PUT', '/no-conformidades/avisos', { body: a })
+      : llamarApi(env, ctx, exec, 'GET', '/no-conformidades/avisos')),
+  },
 ];

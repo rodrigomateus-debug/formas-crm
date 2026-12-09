@@ -81,7 +81,7 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   atiende. La charla de voz en sí queda en la pantalla (necesita el micrófono).
 - **No conformidades** (`noConformidadesMcp.ts`, [NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)): `no_conformidades` (la lista,
   con filtros), `no_conformidad` (completa, con productos, archivos e historial), `no_conformidad_articulos` (los productos
-  del pedido para elegir los afectados), `no_conformidad_cargar`, `no_conformidad_editar`, `no_conformidad_tomar` («La tomo»), `no_conformidad_nota` (bitácora) y `no_conformidades_avisos` (quién
+  del pedido para elegir los afectados), `no_conformidad_cargar`, `no_conformidad_editar`, `no_conformidad_tomar` («La tomo»), `no_conformidad_nota` (bitácora), `no_conformidades_numeros` y `no_conformidades_avisos` (quién
   recibe los avisos; administradores). Los mismos permisos que la
   pantalla (docs/PERFILES.md); Marketing no las tiene. Los archivos (fotos, videos) se suben desde la pantalla: el conector
   no recibe archivos.

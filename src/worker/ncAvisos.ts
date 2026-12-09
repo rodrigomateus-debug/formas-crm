@@ -122,7 +122,7 @@ export async function avisarNc(db: D1Database, ctx: Ctx, n: NcAviso) {
 // Quien la toma queda de responsable y le queda una tarea para resolverla, con el plazo de la no conformidad, en el pedido.
 // La tarea se cierra sola cuando la no conformidad se cierra (noConformidades.ts).
 export async function tomarNc(env: Env, ctx: Ctx, n: { id: number; codigo: string; causa: string | null; record_id: number | null; responsable_id: number | null;
-  responsable: string | null; vence: string | null; estado: string; tarea_id?: number | null; descripcion: string }, puedeTomar: boolean, esGestion: boolean) {
+  responsable: string | null; vence: string | null; vence_cliente?: string | null; estado: string; tarea_id?: number | null; descripcion: string }, puedeTomar: boolean, esGestion: boolean) {
   canWrite(ctx);
   const db = env.DB, user = ctx.user;
   if (n.estado === 'Cerrada') throw new HttpError(400, `${n.codigo} ya está cerrada.`);
@@ -131,7 +131,7 @@ export async function tomarNc(env: Env, ctx: Ctx, n: { id: number; codigo: strin
   if (n.responsable_id && !esGestion) throw new HttpError(409, `${n.codigo} ya la tomó ${n.responsable ?? 'otra persona'}.`);
   const tarea = await createActivity(db, ctx, {
     type: 'task', subject: `Resolver ${n.codigo}${n.causa ? `: ${n.causa}` : ''}`, owner_id: user.id,
-    due_at: n.vence ? `${n.vence}T12:00:00-03:00` : undefined, links: n.record_id ? [n.record_id] : [],
+    due_at: (n.vence_cliente ?? n.vence) ? `${n.vence_cliente ?? n.vence}T12:00:00-03:00` : undefined, links: n.record_id ? [n.record_id] : [],
     body: `${n.descripcion.slice(0, 1000)}\n\nNo conformidad: ${(env.APP_URL ?? '').replace(/\/$/, '')}/no-conformidades?nc=${n.id}`, link_primary_company: false,
   } as Parameters<typeof createActivity>[2]);
   await db.batch([

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, type CrmRecord } from '../lib';
-import { Drawer, Modal, RecordPicker, UserChip } from '../components';
+import { Drawer, Modal, MultiPick, RecordPicker, UserChip } from '../components';
 import { Select } from '../Select';
 
 // No conformidades (pedido de Rodrigo del 09/12/2026; src/worker/noConformidades.ts, docs/NO-CONFORMIDADES.md): los reclamos
@@ -21,7 +21,7 @@ interface Item { id?: number; task_id: string | null; codigo: string | null; nom
 interface Adjunto { id: number; nombre: string; mime: string; size: number; user_id: number | null; created_at: string }
 interface Detalle extends Nc {
   items: Item[]; adjuntos: Adjunto[]; historial: Array<{ campo: string; de: string | null; a: string | null; nombre: string | null; origen: string | null; created_at: string }>;
-  puede: { editar: boolean; tratar: boolean; borrar: boolean };
+  puede: { editar: boolean; tratar: boolean; borrar: boolean; tomar?: boolean }; ya_no_la_ves?: boolean;
 }
 interface Opciones { estados: string[]; severidades: string[]; sla: Record<string, number>; causas: string[]; canales: string[]; destinos: string[]; areas: string[]; verificaciones: string[];
   puede: { cargar: boolean; gestionar: boolean; ve_todas: boolean } }
@@ -39,6 +39,55 @@ export function useOpcionesNc() {
 }
 
 export default function NoConformidadesPage() {
+  const { meta } = useMeta();
+  const [tab, setTab] = useState<'lista' | 'avisos'>('lista');
+  const admin = meta.me.role === 'admin';
+  return (
+    <div className="content nc">
+      {admin && tab === 'avisos' ? <>
+        <div className="page-head"><h1>No conformidades</h1></div>
+        <div className="tabs"><button type="button" className="tab" onClick={() => setTab('lista')}>No conformidades</button><button type="button" className="tab on">Avisos</button></div>
+        <AvisosConfig />
+      </> : <Registro tabs={admin ? <div className="tabs"><button type="button" className="tab on">No conformidades</button><button type="button" className="tab" onClick={() => setTab('avisos')}>Avisos</button></div> : null} />}
+    </div>
+  );
+}
+
+// Quién recibe los avisos de cada área (ncAvisos.ts): administradores.
+function AvisosConfig() {
+  const { meta } = useMeta();
+  const toast = useToast();
+  const res = useAsync(() => http<Record<string, number[]>>('GET', '/no-conformidades/avisos'), []);
+  const [cfg, setCfg] = useState<Record<string, number[]> | null>(null);
+  useEffect(() => { if (res.data) setCfg(res.data); }, [res.data]);
+  const opciones = meta.users.filter((u) => u.active && !u.deleted_at).sort((a, b) => a.name.localeCompare(b.name)).map((u) => ({ value: String(u.id), label: u.name }));
+  const GRUPOS: Array<[string, string, string]> = [
+    ['administracion', 'Administración', 'Las no conformidades que van a Administración o pasan a esa área.'],
+    ['produccion', 'Producción', 'Las que van a Producción o pasan a esa área.'],
+    ['ventas_corporate', 'Ventas, Corporate', 'Las del área Ventas de pedidos Corporate (además de la ejecutiva de la cuenta).'],
+    ['ventas_shop', 'Ventas, Formas Shop', 'Las del área Ventas de pedidos de Formas Shop (además de la ejecutiva de la cuenta).'],
+    ['grave', 'Graves y críticas', 'Cuando una pasa a Grave o Crítica, además del área.'],
+  ];
+  const guardar = async () => {
+    try { setCfg(await http('PUT', '/no-conformidades/avisos', cfg)); toast('Guardado.'); } catch (e) { toast((e as Error).message, true); }
+  };
+  if (res.error) return <p className="bad-text">{res.error}</p>;
+  if (!cfg) return <Cargando />;
+  return (
+    <div className="stack" style={{ maxWidth: 640 }}>
+      <p className="muted small">Les llega un aviso en la campanita y un mail (aunque no tengan prendido «Avisos por mail»). Al cerrarse, el aviso va a quien la cargó y a la ejecutiva de la cuenta. Logística y Compras no reciben avisos, como en Formas Studio.</p>
+      {GRUPOS.map(([k, t, d]) => (
+        <div key={k} className="field"><span>{t}</span>
+          <MultiPick options={opciones} values={(cfg[k] ?? []).map(String)} onChange={(v) => setCfg({ ...cfg, [k]: v.map(Number) })} ariaLabel={t} />
+          <span className="small muted">{d}</span>
+        </div>
+      ))}
+      <div><button type="button" className="btn primary" onClick={guardar}>Guardar</button></div>
+    </div>
+  );
+}
+
+function Registro({ tabs }: { tabs: React.ReactNode }) {
   const opc = useOpcionesNc();
   const [params, setParams] = useSearchParams();
   const [vista, setVista] = useState<'lista' | 'tablero'>(() => (localStorage.getItem('nc:vista') === 'tablero' ? 'tablero' : 'lista'));
@@ -57,12 +106,13 @@ export default function NoConformidadesPage() {
   useEffect(() => { localStorage.setItem('nc:vista', vista); }, [vista]);
   const items = res.data?.items ?? [];
   return (
-    <div className="content nc">
+    <>
       <div className="page-head">
         <h1>No conformidades</h1>
         <span className="grow" />
         {opc?.puede.cargar && <button type="button" className="btn primary" onClick={() => setCargar(true)}><Icon name="plus" size={16} />Cargar no conformidad</button>}
       </div>
+      {tabs}
       <div className="row wrap nc-filtros">
         <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar por número, PDV, cliente o producto…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="seg" role="group" aria-label="Vista">
@@ -85,7 +135,7 @@ export default function NoConformidadesPage() {
       {res.data && !!items.length && (vista === 'lista' ? <Lista items={items} onAbrir={abrir} /> : <Tablero items={items} estados={opc?.estados ?? []} onAbrir={abrir} />)}
       {cargar && <CargarNc onClose={() => setCargar(false)} onListo={(n) => { setCargar(false); res.reload(); abrir(n.id); }} />}
       {abierta && <DetalleNc id={abierta} onClose={() => abrir(null)} onCambio={res.reload} />}
-    </div>
+    </>
   );
 }
 
@@ -265,8 +315,10 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
     if (!n) return;
     setGuardando(true);
     try {
-      await http('PATCH', `/no-conformidades/${id}`, { ...cambios, ...extra, base: n.updated_at });
-      setCambios({}); res.reload(); onCambio?.(); toast('Guardado.');
+      const r = await http<Detalle>('PATCH', `/no-conformidades/${id}`, { ...cambios, ...extra, base: n.updated_at });
+      setCambios({}); onCambio?.();
+      if (r.ya_no_la_ves) { toast('Guardado. Con este cambio ya no está entre las que ves.'); onClose(); return; }
+      res.reload(); toast('Guardado.');
     } catch (e) { toast((e as Error).message, true); } finally { setGuardando(false); }
   };
   const subir = async (files: FileList | null) => {
@@ -278,6 +330,9 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
   const quitar = async (a: Adjunto) => {
     if (!window.confirm(`¿Sacar ${a.nombre}?`)) return;
     try { await http('DELETE', `/no-conformidades/adjuntos/${a.id}`); res.reload(); onCambio?.(); } catch (e) { toast((e as Error).message, true); }
+  };
+  const tomar = async () => {
+    try { await http('POST', `/no-conformidades/${id}/tomar`); setCambios({}); res.reload(); onCambio?.(); toast('Es tuya: te quedó una tarea para resolverla.'); } catch (e) { toast((e as Error).message, true); }
   };
   const borrar = async () => {
     if (!n || !window.confirm(`¿Borrar ${n.codigo}? Deja de verse en la lista.`)) return;
@@ -297,7 +352,8 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
           <div className="row wrap">
             <Estado e={n.estado} />{n.severidad && <Severidad s={n.severidad} />}
             {n.vence && n.estado !== 'Cerrada' && <span className={`small${n.vencida ? ' bad-text' : ' muted'}`}>{n.vencida ? 'Venció' : 'Vence'} el {dia(n.vence)}</span>}
-            <span className="grow" />
+ <span className="grow" />
+            {n.puede.tomar && <button type="button" className="btn sm primary" onClick={tomar} title="Quedás de responsable, con una tarea para resolverla">La tomo</button>}
             {n.record_id && <Link className="btn sm" to={recordUrl('order', n.record_id)}><Icon name="order" size={14} />{n.npdv ? `PDV ${n.npdv}` : 'Pedido'}</Link>}
           </div>
           <div className="small muted">

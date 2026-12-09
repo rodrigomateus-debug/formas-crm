@@ -2,6 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { canWrite } from './auth';
 import { duenosVistos, esMarketing, ladoComercial, puedeVer, tienePerfil, veTodo, visibleSql } from './alcance';
+import { avisarNc, cerrarTareaNc, tomarNc } from './ncAvisos';
 
 // No conformidades (pedido de Rodrigo del 09/12/2026; docs/NO-CONFORMIDADES.md). El registro de reclamos de clientes que
 // estaba en Formas Studio, ahora en el Hub y atado al pedido: la empresa, el PDV y los artículos de Producción (con su
@@ -65,7 +66,9 @@ const enteros = (ns: Iterable<number>) => [...ns].map(Number).filter(Number.isIn
 export async function ncVisibleSql(db: D1Database, user: User, al = 'n') {
   if (veTodas(user)) return '1';
   const id = Number(user.id);
-  const c = [`${al}.created_by = ${id}`, `${al}.responsable_id = ${id}`, `${al}.vendedor_id = ${id}`];
+  // Además, las que le avisaron (ncAvisos.ts): si le tocó enterarse, la puede abrir.
+  const c = [`${al}.created_by = ${id}`, `${al}.responsable_id = ${id}`, `${al}.vendedor_id = ${id}`,
+    `EXISTS (SELECT 1 FROM avisos nav WHERE nav.nc_id = ${al}.id AND nav.user_id = ${id})`];
   if (ladoComercial(user)) {
     const ve = await duenosVistos(db, user);
     if (ve) c.push(`${al}.created_by IN (${enteros(ve)})`, `${al}.vendedor_id IN (${enteros(ve)})`);
@@ -156,14 +159,19 @@ export function opcionesNc() {
   return { estados: ESTADOS, severidades: SEVERIDADES, sla: SLA, causas: CAUSAS, canales: CANALES, destinos: DESTINOS, areas: AREAS, verificaciones: VERIFICACIONES };
 }
 
-async function ncVisible(db: D1Database, user: User, id: number) {
-  acceso(user);
+async function leerNc(db: D1Database, id: number) {
   const n = await db.prepare(`SELECT ${COLS} FROM no_conformidades n ${JOINS} WHERE n.id = ? AND n.deleted_at IS NULL`).bind(id).first<Omit<Nc, 'codigo' | 'vence' | 'vencida'>>();
   if (!n) throw new HttpError(404, 'No existe esa no conformidad.');
+  return conPlazo(n);
+}
+
+async function ncVisible(db: D1Database, user: User, id: number) {
+  acceso(user);
+  const n = await leerNc(db, id);
   const ok = await db.prepare(`SELECT 1 FROM no_conformidades n WHERE n.id = ? AND ${await ncVisibleSql(db, user)}`).bind(id).first();
   // Una que no ve es, para ella, una que no existe (como en Studio).
   if (!ok) throw new HttpError(404, 'No existe esa no conformidad.');
-  return conPlazo(n);
+  return n;
 }
 
 export async function verNc(db: D1Database, ctx: Ctx, id: number) {
@@ -176,8 +184,24 @@ export async function verNc(db: D1Database, ctx: Ctx, id: number) {
   const user = ctx.user;
   return {
     ...n, items: items.results, adjuntos: adjuntos.results, historial: historial.results,
-    puede: { editar: user.role !== 'viewer', tratar: user.role !== 'viewer' && tocaTratamiento(user, n), borrar: user.role !== 'viewer' && gestiona(user) },
+    puede: {
+      editar: user.role !== 'viewer', tratar: user.role !== 'viewer' && tocaTratamiento(user, n), borrar: user.role !== 'viewer' && gestiona(user),
+      tomar: user.role !== 'viewer' && n.estado !== CERRADA && n.responsable_id !== user.id && (!n.responsable_id || gestiona(user)) && await puedeTomar(db, user, n),
+    },
   };
+}
+
+// «La tomo» (ncAvisos.ts): quien gestiona, el área a la que le toca o quien recibió el aviso.
+async function puedeTomar(db: D1Database, user: User, n: Pick<Nc, 'id' | 'responsable_id' | 'area' | 'vendedor_id' | 'destino'>) {
+  if (tocaTratamiento(user, n) || tocaTratamiento(user, { ...n, area: n.area ?? n.destino })) return true;
+  if (!n.area && n.destino === 'Producción' && tienePerfil(user, 'produccion')) return true;
+  return !!(await db.prepare('SELECT 1 FROM avisos WHERE nc_id = ? AND user_id = ?').bind(n.id, user.id).first());
+}
+
+export async function tomarNcRuta(env: Env, ctx: Ctx, id: number) {
+  const n = await ncVisible(env.DB, ctx.user, id);
+  await tomarNc(env, ctx, n, await puedeTomar(env.DB, ctx.user, n), gestiona(ctx.user));
+  return verNc(env.DB, ctx, id);
 }
 
 // ---------- Del pedido: los artículos para elegir los afectados ----------
@@ -335,6 +359,7 @@ export async function crearNc(env: Env, ctx: Ctx, d: Record<string, unknown>) {
       .bind(id, i.task_id, i.codigo, i.nombre, i.cantidad, i.afectada, i.proveedor, i.impresor)),
     historial(db, ctx, id, 'estado', null, estado),
   ]);
+  await avisarNc(db, ctx, await leerNc(db, id));
   return verNc(db, ctx, id);
 }
 
@@ -380,7 +405,14 @@ export async function editarNc(env: Env, ctx: Ctx, id: number, d: Record<string,
     if (!cambios.length) stmts.push(db.prepare('UPDATE no_conformidades SET updated_by = ?, updated_at = ? WHERE id = ?').bind(user.id, t, id));
   }
   await db.batch(stmts);
-  return verNc(db, ctx, id);
+  const nueva = await leerNc(db, id);
+  await avisarNc(db, ctx, nueva);
+  if (nueva.estado === CERRADA && previa.estado !== CERRADA) await cerrarTareaNc(db, (nueva as unknown as { tarea_id: number | null }).tarea_id);
+  // Si con el cambio dejó de verla (por ejemplo, le pasó la responsabilidad a otra persona), quedó guardado igual.
+  return verNc(db, ctx, id).catch((e) => {
+    if (e instanceof HttpError && e.status === 404) return { ...nueva, ya_no_la_ves: true };
+    throw e;
+  });
 }
 
 export async function borrarNc(env: Env, ctx: Ctx, id: number) {

@@ -16,6 +16,7 @@ export interface Notificacion {
   encargo_id?: number | null; encargo_destino?: string | null; encargo_fecha?: string | null;
   idea_id?: number | null;
   document_id?: number | null;
+  nc_id?: number | null;
 }
 interface Res { no_leidas: number; items: Notificacion[] }
 
@@ -96,6 +97,11 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     case 'pdv_vence': return { titulo: <>Vence mañana {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
     case 'facturado': return { titulo: <>Ya está facturado {reg}</>, detalle: n.texto ? `${n.texto} · ver la factura` : 'Ver la factura', icono: 'receipt', destino: aReg };
     // La charla semanal con la IA (charlas.ts): lista para hacerla o con cambios para revisar.
+    // No conformidades (ncAvisos.ts): el texto trae «NC-0001 · Cliente · PDV 123: para qué área, causa y qué pasó».
+    case 'nc': {
+      const t = n.texto ?? '';
+      return { titulo: <>No conformidad <b>{t.split(':')[0]}</b></>, detalle: t.split(':').slice(1).join(':').trim() || null, icono: 'alert', destino: `/no-conformidades?nc=${n.nc_id ?? ''}` };
+    }
     case 'charla': return { titulo: <>Tu <b>charla de la semana</b></>, detalle: n.texto, icono: 'chat', destino: '/charla' };
     default: return { titulo: <><b>{quien}</b> te asignó {reg}</>, detalle: null, icono: n.object_type ?? 'note', destino: aReg };
   }

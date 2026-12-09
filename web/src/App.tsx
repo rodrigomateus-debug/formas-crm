@@ -19,6 +19,7 @@ import EmailMarketingPage, { veEmailMarketing } from './pages/EmailMarketing';
 import { EditorPlantillaPage } from './pages/Plantillas';
 import { CampanaPage } from './pages/Campanas';
 import ChoferesPage from './pages/Choferes';
+import NoConformidadesPage from './pages/NoConformidades';
 import CharlaPage from './pages/Charla';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
 import { TEMAS, useTema } from './theme';
@@ -95,6 +96,9 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {!sinOps && <NavLink to="/entregas" className="nav-link"><Icon name="truck" />Entregas{remitos ? <span className="count">{remitos}</span> : null}</NavLink>}
         {/* Perfil Logística: el código de cada chofer para su app, a mano (los administradores, en Entregas → Choferes). */}
         {logistica && <NavLink to="/choferes" className="nav-link"><Icon name="volante" />Choferes</NavLink>}
+        {/* No conformidades (NoConformidades.tsx, noConformidades.ts; pedido de Rodrigo del 09/12/2026): los reclamos de clientes.
+            Todos menos Marketing; cada uno ve las suyas o lo que su permiso deja. */}
+        {!marketing && <NavLink to="/no-conformidades" className="nav-link"><Icon name="alert" />No conformidades</NavLink>}
         {/* Recursos (pedido de Rodrigo del 01/12/2026): lo que se consulta para trabajar, aparte de los módulos del día a día.
             Productos (Productos.tsx): los vendidos y sus notas; lo ven todos, las notas las escriben Producción y los
             administradores. Documentos con tracking (documentos.ts): catálogos y propuestas con un enlace por persona. */}
@@ -147,6 +151,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {/* Las consultas por WhatsApp pasaron a Analíticas; el link viejo sigue andando. */}
           <Route path="/consultas" element={<Navigate to="/analiticas?t=consultas" replace />} />
           {(logistica || meta.me.role === 'admin') && <Route path="/choferes" element={<ChoferesPage />} />}
+          {!marketing && <Route path="/no-conformidades" element={<NoConformidadesPage />} />}
           <Route path="/settings/*" element={<Settings />} />
           <Route path="/:objectPath" element={produccion ? <SoloPedidos /> : <ObjectIndex />} />
           <Route path="/:objectPath/:id" element={<RecordPage />} />

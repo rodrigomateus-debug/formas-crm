@@ -1,0 +1,395 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, type CrmRecord } from '../lib';
+import { Drawer, Modal, RecordPicker, UserChip } from '../components';
+import { Select } from '../Select';
+
+// No conformidades (pedido de Rodrigo del 09/12/2026; src/worker/noConformidades.ts, docs/NO-CONFORMIDADES.md): los reclamos
+// de clientes, atados al pedido. Cada persona ve las suyas o lo que su permiso deja (administradores, Producción y Back
+// office, todas). Se cargan desde acá (eligiendo el PDV y los productos afectados), desde la ficha del pedido y desde cada
+// artículo de Producción. Lista o tablero por estado.
+
+export interface Nc {
+  id: number; numero: number; codigo: string; record_id: number | null; pedido: string | null; company_id: number | null; empresa: string | null;
+  npdv: string | null; cliente: string | null; unidad: string | null; vendedor_id: number | null; vendedor: string | null; fecha_reclamo: string; canal: string;
+  canal_otro: string | null; destino: string; causa: string | null; severidad: string | null; evento: number; fecha_preferida: string | null; descripcion: string;
+  accion: string | null; area: string | null; responsable_id: number | null; responsable: string | null; fecha_solucion: string | null; costo: number | null;
+  estado: string; fecha_cierre: string | null; verificacion: string | null; obs: string | null; todos_productos: number; origen: string; created_by: number | null;
+  cargo: string | null; created_at: string; updated_at: string; vence: string | null; vencida: boolean; productos?: string | null; adjuntos_n?: number;
+}
+interface Item { id?: number; task_id: string | null; codigo: string | null; nombre: string; cantidad: number | null; afectada: number | null; proveedor: string | null; impresor: string | null }
+interface Adjunto { id: number; nombre: string; mime: string; size: number; user_id: number | null; created_at: string }
+interface Detalle extends Nc {
+  items: Item[]; adjuntos: Adjunto[]; historial: Array<{ campo: string; de: string | null; a: string | null; nombre: string | null; origen: string | null; created_at: string }>;
+  puede: { editar: boolean; tratar: boolean; borrar: boolean };
+}
+interface Opciones { estados: string[]; severidades: string[]; sla: Record<string, number>; causas: string[]; canales: string[]; destinos: string[]; areas: string[]; verificaciones: string[];
+  puede: { cargar: boolean; gestionar: boolean; ve_todas: boolean } }
+interface Articulo { task_id: string | null; nombre: string; codigo: string | null; cantidad: number | null; estado: string | null; talle: string | null; proveedor: string | null; impresor: string | null }
+
+const TONO_ESTADO: Record<string, string> = { 'Pendiente de aprobación': 'warn', 'En proceso': 'info', 'En verificación': 'info', Cerrada: 'ok', Reabierta: 'bad' };
+const TONO_SEV: Record<string, string> = { Leve: 'info', Moderada: 'warn', Grave: 'bad', Crítica: 'bad' };
+const dia = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(2, 4)}` : '');
+
+let opcionesCache: Opciones | null = null;
+export function useOpcionesNc() {
+  const [o, setO] = useState<Opciones | null>(opcionesCache);
+  useEffect(() => { if (!o) http<Opciones>('GET', '/no-conformidades/opciones').then((r) => { opcionesCache = r; setO(r); }).catch(() => {}); }, [o]);
+  return o;
+}
+
+export default function NoConformidadesPage() {
+  const opc = useOpcionesNc();
+  const [params, setParams] = useSearchParams();
+  const [vista, setVista] = useState<'lista' | 'tablero'>(() => (localStorage.getItem('nc:vista') === 'tablero' ? 'tablero' : 'lista'));
+  const [q, setQ] = useState('');
+  const dq = useDebounced(q, 300);
+  const [abiertas, setAbiertas] = useState(true);
+  const [mias, setMias] = useState(false);
+  const [severidad, setSeveridad] = useState('');
+  const [area, setArea] = useState('');
+  const [cargar, setCargar] = useState(false);
+  const abierta = Number(params.get('nc')) || null;
+  const abrir = (id: number | null) => setParams(id ? { nc: String(id) } : {}, { replace: false });
+  // En el tablero se ven también las cerradas (su columna).
+  const res = useAsync(() => http<{ items: Nc[]; total: number }>('GET', `/no-conformidades${qs({ q: dq || undefined, abiertas: abiertas && vista === 'lista' ? 1 : undefined,
+    mias: mias ? 1 : undefined, severidad: severidad || undefined, area: area || undefined })}`), [dq, abiertas, mias, severidad, area, vista]);
+  useEffect(() => { localStorage.setItem('nc:vista', vista); }, [vista]);
+  const items = res.data?.items ?? [];
+  return (
+    <div className="content nc">
+      <div className="page-head">
+        <h1>No conformidades</h1>
+        <span className="grow" />
+        {opc?.puede.cargar && <button type="button" className="btn primary" onClick={() => setCargar(true)}><Icon name="plus" size={16} />Cargar no conformidad</button>}
+      </div>
+      <div className="row wrap nc-filtros">
+        <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar por número, PDV, cliente o producto…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        <div className="seg" role="group" aria-label="Vista">
+          <button type="button" className={vista === 'lista' ? 'on' : ''} onClick={() => setVista('lista')}><Icon name="table" size={14} />Lista</button>
+          <button type="button" className={vista === 'tablero' ? 'on' : ''} onClick={() => setVista('tablero')}><Icon name="board" size={14} />Tablero</button>
+        </div>
+        {vista === 'lista' && <button type="button" className={`chip${abiertas ? ' on' : ''}`} onClick={() => setAbiertas(!abiertas)}>Solo abiertas</button>}
+        {opc?.puede.ve_todas && <button type="button" className={`chip${mias ? ' on' : ''}`} onClick={() => setMias(!mias)}>Las mías</button>}
+        <Select className="input sm" style={{ width: 170 }} value={severidad} onChange={(e) => setSeveridad(e.target.value)} aria-label="Severidad">
+          <option value="">Toda severidad</option>{opc?.severidades.map((s) => <option key={s} value={s}>{s}</option>)}
+        </Select>
+        <Select className="input sm" style={{ width: 170 }} value={area} onChange={(e) => setArea(e.target.value)} aria-label="Área">
+          <option value="">Toda área</option>{opc?.areas.map((s) => <option key={s} value={s}>{s}</option>)}
+        </Select>
+        <span className="muted small">{res.data ? `${res.data.total} ${res.data.total === 1 ? 'no conformidad' : 'no conformidades'}` : ''}</span>
+      </div>
+      {res.error && <p className="bad-text">{res.error}</p>}
+      {!res.data && !res.error && <Cargando />}
+      {res.data && !items.length && <p className="muted">No hay no conformidades{abiertas && vista === 'lista' ? ' abiertas' : ''} para mostrar.</p>}
+      {res.data && !!items.length && (vista === 'lista' ? <Lista items={items} onAbrir={abrir} /> : <Tablero items={items} estados={opc?.estados ?? []} onAbrir={abrir} />)}
+      {cargar && <CargarNc onClose={() => setCargar(false)} onListo={(n) => { setCargar(false); res.reload(); abrir(n.id); }} />}
+      {abierta && <DetalleNc id={abierta} onClose={() => abrir(null)} onCambio={res.reload} />}
+    </div>
+  );
+}
+
+function Estado({ e }: { e: string }) { return <span className={`tag ${TONO_ESTADO[e] ?? ''}`}>{e}</span>; }
+function Severidad({ s }: { s: string | null }) { return s ? <span className={`tag ${TONO_SEV[s] ?? ''}`}>{s}</span> : <span className="muted">—</span>; }
+function Vence({ n }: { n: Nc }) {
+  if (!n.vence || n.estado === 'Cerrada') return <span className="muted">{n.estado === 'Cerrada' ? dia(n.fecha_cierre) : '—'}</span>;
+  return <span className={n.vencida ? 'bad-text' : ''} title={n.vencida ? 'Pasó el plazo' : 'Plazo para resolverla'}>{dia(n.vence)}</span>;
+}
+
+function Lista({ items, onAbrir }: { items: Nc[]; onAbrir: (id: number) => void }) {
+  return (
+    <div className="table-wrap">
+      <table className="grid">
+        <thead><tr><th>N°</th><th>Fecha</th><th>PDV</th><th>Cliente</th><th>Productos</th><th>Causa</th><th>Severidad</th><th>Estado</th><th>Área</th><th>Responsable</th><th>Plazo</th></tr></thead>
+        <tbody>
+          {items.map((n) => (
+            <tr key={n.id} onClick={() => onAbrir(n.id)} style={{ cursor: 'pointer' }}>
+              <td><a className="nc-num" href={`?nc=${n.id}`} onClick={(e) => { e.preventDefault(); onAbrir(n.id); }}>{n.codigo}</a></td>
+              <td>{dia(n.fecha_reclamo)}</td>
+              <td>{n.npdv ?? '—'}</td>
+              <td title={n.cliente ?? ''}>{n.empresa ?? n.cliente ?? '—'}</td>
+              <td title={n.productos ?? ''}>{n.productos ?? <span className="muted">—</span>}</td>
+              <td>{n.causa ?? '—'}</td>
+              <td><Severidad s={n.severidad} /></td>
+              <td><Estado e={n.estado} /></td>
+              <td>{n.area ?? <span className="muted">Sin área</span>}</td>
+              <td>{n.responsable_id ? <UserChip id={n.responsable_id} name={n.responsable} /> : n.responsable ?? <span className="muted">Sin asignar</span>}</td>
+              <td><Vence n={n} /></td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Tablero({ items, estados, onAbrir }: { items: Nc[]; estados: string[]; onAbrir: (id: number) => void }) {
+  return (
+    <div className="board">
+      {estados.map((e) => {
+        const col = items.filter((n) => n.estado === e);
+        return (
+          <div key={e} className="col">
+            <div className="col-head"><div className="t"><Estado e={e} /><span className="n">{col.length}</span></div></div>
+            <div className="col-body nc-col">
+              {col.map((n) => (
+                <button key={n.id} type="button" className="card nc-card" onClick={() => onAbrir(n.id)}>
+                  <div className="row"><b>{n.codigo}</b><span className="grow" /><Severidad s={n.severidad} /></div>
+                  <div className="ellipsis">{n.empresa ?? n.cliente ?? 'Sin cliente'}{n.npdv ? ` · PDV ${n.npdv}` : ''}</div>
+                  <div className="small muted ellipsis">{n.causa ?? n.descripcion}</div>
+                  <div className="row small"><span className="muted">{n.area ?? 'Sin área'}</span><span className="grow" /><Vence n={n} /></div>
+                </button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+// ---------- Cargar ----------
+
+// El formulario de carga. Desde la lista se elige el pedido (PDV); desde la ficha del pedido o un artículo de Producción, ya
+// viene elegido (y, desde un artículo, ese producto ya marcado).
+export function CargarNc({ onClose, onListo, recordId, pedidoNombre, taskId }: {
+  onClose: () => void; onListo: (n: Nc) => void; recordId?: number; pedidoNombre?: string; taskId?: string;
+}) {
+  const opc = useOpcionesNc();
+  const toast = useToast();
+  const [pedido, setPedido] = useState<{ id: number; name: string } | null>(recordId ? { id: recordId, name: pedidoNombre ?? `Pedido ${recordId}` } : null);
+  const [arts, setArts] = useState<Articulo[] | null>(null);
+  const [fuente, setFuente] = useState<string>('');
+  const [elegidos, setElegidos] = useState<Record<string, { on: boolean; afectada: string }>>({});
+  const [f, setF] = useState({ fecha_reclamo: new Date().toLocaleDateString('sv-SE'), canal: 'Cliente', canal_otro: '', destino: '', causa: '', severidad: '', evento: false, fecha_preferida: '', descripcion: '' });
+  const [archivos, setArchivos] = useState<File[]>([]);
+  const [guardando, setGuardando] = useState(false);
+  const clave = (a: Articulo) => a.task_id ?? `n:${a.nombre}`;
+  useEffect(() => {
+    if (!pedido) { setArts(null); return; }
+    setArts(null);
+    http<{ fuente: string; articulos: Articulo[] }>('GET', `/no-conformidades/pedido/${pedido.id}/articulos`).then((r) => {
+      setArts(r.articulos); setFuente(r.fuente);
+      setElegidos(taskId ? { [taskId]: { on: true, afectada: '' } } : {});
+    }).catch((e) => { toast((e as Error).message, true); setArts([]); });
+  }, [pedido?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const set = (k: keyof typeof f, v: unknown) => setF({ ...f, [k]: v });
+  const guardar = async () => {
+    if (!pedido) return toast('Elegí el pedido (PDV).', true);
+    if (!f.destino) return toast('Elegí a quién va: Administración o Producción.', true);
+    if (!f.descripcion.trim()) return toast('Contá qué pasó.', true);
+    setGuardando(true);
+    try {
+      const items = (arts ?? []).filter((a) => elegidos[clave(a)]?.on).map((a) => ({ task_id: a.task_id, nombre: a.nombre, cantidad: a.cantidad, afectada: elegidos[clave(a)].afectada || null }));
+      const n = await http<Nc>('POST', '/no-conformidades', { record_id: pedido.id, ...f, causa: f.causa || null, severidad: f.severidad || null, fecha_preferida: f.fecha_preferida || null, items });
+      if (archivos.length) {
+        const fd = new FormData();
+        for (const a of archivos) fd.append('archivo', a);
+        await http('POST', `/no-conformidades/${n.id}/adjuntos`, fd).catch((e) => toast(`${n.codigo} quedó cargada, pero los archivos no: ${(e as Error).message}`, true));
+      }
+      toast(`${n.codigo} cargada.`);
+      onListo(n);
+    } catch (e) { toast((e as Error).message, true); } finally { setGuardando(false); }
+  };
+  return (
+    <Modal title="Cargar no conformidad" onClose={onClose} wide
+      footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={guardando || !pedido} onClick={guardar}>{guardando ? 'Guardando…' : 'Cargar'}</button></>}>
+      <div className="stack nc-form">
+        <div className="field">
+          <span>Pedido (PDV)</span>
+          {pedido ? (
+            <div className="row"><b className="ellipsis">{pedido.name}</b>{!recordId && <button type="button" className="btn sm ghost" onClick={() => setPedido(null)}>Cambiar</button>}</div>
+          ) : <RecordPicker type="order" placeholder="Buscá el pedido por número de PDV o cliente…" onPick={(r: CrmRecord) => setPedido({ id: r.id, name: r.name })} />}
+        </div>
+        {pedido && (
+          <div className="field">
+            <span>Productos afectados{fuente === 'pedido' ? ' (del pedido: todavía no está en Producción)' : ''}</span>
+            {!arts ? <Cargando /> : !arts.length ? <span className="muted small">El pedido no tiene productos cargados. Contalo en la descripción.</span> : (
+              <div className="nc-arts">
+                {arts.map((a) => {
+                  const k = clave(a), e = elegidos[k];
+                  return (
+                    <label key={k} className={`nc-art${e?.on ? ' on' : ''}`}>
+                      <input type="checkbox" checked={!!e?.on} onChange={(ev) => setElegidos({ ...elegidos, [k]: { on: ev.target.checked, afectada: e?.afectada ?? '' } })} />
+                      <span className="grow" style={{ minWidth: 0 }}>
+                        <span className="ellipsis" style={{ display: 'block' }}>{a.nombre}{a.talle ? ` · ${a.talle}` : ''}</span>
+                        <span className="small muted ellipsis" style={{ display: 'block' }}>{[a.cantidad != null ? `${a.cantidad} u.` : '', a.proveedor && `Proveedor: ${a.proveedor}`, a.impresor && `Impresor: ${a.impresor}`].filter(Boolean).join(' · ')}</span>
+                      </span>
+                      {e?.on && <input className="input sm" style={{ width: 110 }} inputMode="numeric" placeholder="Afectadas" aria-label={`Unidades afectadas de ${a.nombre}`}
+                        value={e.afectada} onChange={(ev) => setElegidos({ ...elegidos, [k]: { on: true, afectada: ev.target.value } })} />}
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+        <div className="nc-grid">
+          <label className="field">Fecha del reclamo<input className="input" type="date" value={f.fecha_reclamo} onChange={(e) => set('fecha_reclamo', e.target.value)} /></label>
+          <label className="field">A quién va<Select value={f.destino} placeholder="Elegí…" onChange={(e) => set('destino', e.target.value)} aria-label="A quién va">
+            {opc?.destinos.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+          <label className="field">Por dónde llegó<Select value={f.canal} onChange={(e) => set('canal', e.target.value)} aria-label="Canal">
+            {opc?.canales.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+          {f.canal === 'Otros' && <label className="field">¿Cuál?<input className="input" value={f.canal_otro} onChange={(e) => set('canal_otro', e.target.value)} /></label>}
+          <label className="field">Causa<Select value={f.causa} placeholder="Elegí…" onChange={(e) => set('causa', e.target.value)} aria-label="Causa">
+            <option value="">Sin definir</option>{opc?.causas.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+          <label className="field">Severidad<Select value={f.severidad} placeholder="Elegí…" onChange={(e) => set('severidad', e.target.value)} aria-label="Severidad">
+            <option value="">Sin definir</option>{opc?.severidades.map((d) => <option key={d} value={d}>{d}{opc.sla[d] ? ` (${opc.sla[d]} días)` : ''}</option>)}</Select></label>
+          <label className="field">Lo necesita resuelto para<input className="input" type="date" value={f.fecha_preferida} onChange={(e) => set('fecha_preferida', e.target.value)} /></label>
+        </div>
+        <label className="row small"><input type="checkbox" checked={f.evento} onChange={(e) => set('evento', e.target.checked)} />Era para un evento con fecha</label>
+        <label className="field">Qué pasó<textarea className="input" rows={4} value={f.descripcion} onChange={(e) => set('descripcion', e.target.value)} placeholder="Qué reclama el cliente, cuántas unidades, qué se ve en las fotos…" /></label>
+        <label className="field">Fotos, videos o documentos
+          <input type="file" multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" onChange={(e) => setArchivos([...(e.target.files ?? [])])} />
+        </label>
+      </div>
+    </Modal>
+  );
+}
+
+// ---------- Detalle ----------
+
+export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () => void; onCambio?: () => void }) {
+  const opc = useOpcionesNc();
+  const { meta } = useMeta();
+  const toast = useToast();
+  const res = useAsync(() => http<Detalle>('GET', `/no-conformidades/${id}`), [id]);
+  const [cambios, setCambios] = useState<Record<string, unknown>>({});
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => setCambios({}), [id]);
+  const n = res.data;
+  const v = (k: keyof Detalle) => (k in cambios ? cambios[k] : n?.[k]) as any;
+  const set = (k: string, val: unknown) => setCambios({ ...cambios, [k]: val });
+  const usuarios = useMemo(() => meta.users.filter((u) => u.active && !u.deleted_at).sort((a, b) => a.name.localeCompare(b.name)), [meta.users]);
+  const guardar = async (extra: Record<string, unknown> = {}) => {
+    if (!n) return;
+    setGuardando(true);
+    try {
+      await http('PATCH', `/no-conformidades/${id}`, { ...cambios, ...extra, base: n.updated_at });
+      setCambios({}); res.reload(); onCambio?.(); toast('Guardado.');
+    } catch (e) { toast((e as Error).message, true); } finally { setGuardando(false); }
+  };
+  const subir = async (files: FileList | null) => {
+    if (!files?.length) return;
+    const fd = new FormData();
+    for (const a of files) fd.append('archivo', a);
+    try { await http('POST', `/no-conformidades/${id}/adjuntos`, fd); res.reload(); onCambio?.(); } catch (e) { toast((e as Error).message, true); }
+  };
+  const quitar = async (a: Adjunto) => {
+    if (!window.confirm(`¿Sacar ${a.nombre}?`)) return;
+    try { await http('DELETE', `/no-conformidades/adjuntos/${a.id}`); res.reload(); onCambio?.(); } catch (e) { toast((e as Error).message, true); }
+  };
+  const borrar = async () => {
+    if (!n || !window.confirm(`¿Borrar ${n.codigo}? Deja de verse en la lista.`)) return;
+    try { await http('DELETE', `/no-conformidades/${id}`); onCambio?.(); onClose(); toast(`${n.codigo} borrada.`); } catch (e) { toast((e as Error).message, true); }
+  };
+  const sucio = Object.keys(cambios).length > 0;
+  const ed = !!n?.puede.editar, tr = !!n?.puede.tratar;
+  return (
+    <Drawer title={n ? `${n.codigo}${n.empresa || n.cliente ? ` · ${n.empresa ?? n.cliente}` : ''}` : 'No conformidad'} onClose={onClose}
+      actions={n?.puede.borrar ? <button type="button" className="btn ghost icon" title="Borrar" aria-label="Borrar" onClick={borrar}><Icon name="trash" size={16} /></button> : undefined}
+      footer={n && (ed || tr) ? <><span className="grow" /><button type="button" className="btn" disabled={!sucio} onClick={() => setCambios({})}>Descartar</button>
+        <button type="button" className="btn primary" disabled={!sucio || guardando} onClick={() => guardar()}>{guardando ? 'Guardando…' : 'Guardar'}</button></> : undefined}>
+      {res.error && <p className="bad-text">{res.error}</p>}
+      {!n && !res.error && <Cargando />}
+      {n && (
+        <div className="stack nc-detalle">
+          <div className="row wrap">
+            <Estado e={n.estado} />{n.severidad && <Severidad s={n.severidad} />}
+            {n.vence && n.estado !== 'Cerrada' && <span className={`small${n.vencida ? ' bad-text' : ' muted'}`}>{n.vencida ? 'Venció' : 'Vence'} el {dia(n.vence)}</span>}
+            <span className="grow" />
+            {n.record_id && <Link className="btn sm" to={recordUrl('order', n.record_id)}><Icon name="order" size={14} />{n.npdv ? `PDV ${n.npdv}` : 'Pedido'}</Link>}
+          </div>
+          <div className="small muted">
+            Cargada por {n.cargo ?? 'alguien'} el {fmtDate(n.created_at)}{n.origen === 'mcp' ? ' (desde Claude)' : n.origen === 'studio' ? ' (en Formas Studio)' : ''}
+            {n.vendedor ? ` · Cuenta de ${n.vendedor}` : ''}{n.unidad ? ` · ${n.unidad}` : ''}
+          </div>
+
+          <h3>El reclamo</h3>
+          <div className="nc-grid">
+            <label className="field">Fecha del reclamo<input className="input" type="date" disabled={!ed} value={v('fecha_reclamo') ?? ''} onChange={(e) => set('fecha_reclamo', e.target.value)} /></label>
+            <label className="field">A quién va<Select disabled={!ed} value={v('destino')} onChange={(e) => set('destino', e.target.value)} aria-label="A quién va">
+              {opc?.destinos.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+            <label className="field">Por dónde llegó<Select disabled={!ed} value={v('canal')} onChange={(e) => set('canal', e.target.value)} aria-label="Canal">
+              {opc?.canales.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+            <label className="field">Causa<Select disabled={!ed} value={v('causa') ?? ''} onChange={(e) => set('causa', e.target.value || null)} aria-label="Causa">
+              <option value="">Sin definir</option>{opc?.causas.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+            <label className="field">Severidad<Select disabled={!ed} value={v('severidad') ?? ''} onChange={(e) => set('severidad', e.target.value || null)} aria-label="Severidad">
+              <option value="">Sin definir</option>{opc?.severidades.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+            <label className="field">Lo necesita resuelto para<input className="input" type="date" disabled={!ed} value={v('fecha_preferida') ?? ''} onChange={(e) => set('fecha_preferida', e.target.value || null)} /></label>
+          </div>
+          <label className="field">Qué pasó<textarea className="input" rows={4} disabled={!ed} value={v('descripcion') ?? ''} onChange={(e) => set('descripcion', e.target.value)} /></label>
+          {!!n.items.length && (
+            <div className="field"><span>Productos afectados</span>
+              <ul className="nc-items">{n.items.map((i) => <li key={i.id}><b>{i.nombre}</b>{i.afectada != null ? ` · ${i.afectada} afectadas` : ''}{i.cantidad != null ? ` de ${i.cantidad}` : ''}
+                {(i.proveedor || i.impresor) && <span className="small muted"> · {[i.proveedor && `Proveedor: ${i.proveedor}`, i.impresor && `Impresor: ${i.impresor}`].filter(Boolean).join(' · ')}</span>}</li>)}</ul>
+            </div>
+          )}
+          <div className="field"><span>Archivos</span>
+            <div className="nc-adjuntos">
+              {n.adjuntos.map((a) => (
+                <div key={a.id} className="nc-adj">
+                  <a href={`/api/no-conformidades/adjuntos/${a.id}`} target="_blank" rel="noreferrer">
+                    {a.mime.startsWith('image/') ? <img src={`/api/no-conformidades/adjuntos/${a.id}`} alt={a.nombre} loading="lazy" /> : <span className="nc-adj-ic"><Icon name="clip" size={18} /></span>}
+                    <span className="small ellipsis">{a.nombre}</span>
+                  </a>
+                  {ed && (a.user_id === meta.me.id || n.puede.borrar) && <button type="button" className="btn ghost icon sm" aria-label={`Sacar ${a.nombre}`} onClick={() => quitar(a)}><Icon name="x" size={14} /></button>}
+                </div>
+              ))}
+              {!n.adjuntos.length && <span className="muted small">Sin archivos.</span>}
+            </div>
+            {ed && <label className="btn sm"><Icon name="upload" size={14} />Agregar archivos<input type="file" hidden multiple accept="image/*,video/*,audio/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx" onChange={(e) => subir(e.target.files)} /></label>}
+          </div>
+
+          <h3>El tratamiento</h3>
+          {!tr && <p className="small muted">Lo completan quien gestiona las no conformidades (administradores y Producción), su responsable y el área a la que le toca.</p>}
+          <div className="nc-grid">
+            <label className="field">Estado<Select disabled={!tr} value={v('estado')} onChange={(e) => set('estado', e.target.value)} aria-label="Estado">
+              {opc?.estados.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+            <label className="field">Área responsable<Select disabled={!tr} value={v('area') ?? ''} onChange={(e) => set('area', e.target.value || null)} aria-label="Área">
+              <option value="">Sin área</option>{opc?.areas.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+            <label className="field">Responsable<Select disabled={!tr} value={v('responsable_id') ?? ''} onChange={(e) => set('responsable_id', e.target.value ? Number(e.target.value) : null)} aria-label="Responsable">
+              <option value="">{n.responsable && !n.responsable_id ? n.responsable : 'Sin asignar'}</option>{usuarios.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></label>
+            <label className="field">Fecha de solución<input className="input" type="date" disabled={!tr} value={v('fecha_solucion') ?? ''} onChange={(e) => set('fecha_solucion', e.target.value || null)} /></label>
+            <label className="field">Costo ($)<input className="input" inputMode="decimal" disabled={!tr} value={v('costo') ?? ''} onChange={(e) => set('costo', e.target.value === '' ? null : e.target.value)} /></label>
+            <label className="field">Verificación<Select disabled={!tr} value={v('verificacion') ?? ''} onChange={(e) => set('verificacion', e.target.value || null)} aria-label="Verificación">
+              <option value="">Sin verificar</option>{opc?.verificaciones.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
+            {v('estado') === 'Cerrada' && <label className="field">Fecha de cierre<input className="input" type="date" disabled={!tr} value={v('fecha_cierre') ?? ''} onChange={(e) => set('fecha_cierre', e.target.value || null)} /></label>}
+          </div>
+          <label className="field">Acción para resolverlo<textarea className="input" rows={3} disabled={!tr} value={v('accion') ?? ''} onChange={(e) => set('accion', e.target.value || null)} /></label>
+          <label className="field">Observaciones<textarea className="input" rows={2} disabled={!tr} value={v('obs') ?? ''} onChange={(e) => set('obs', e.target.value || null)} /></label>
+
+          {!!n.historial.length && (
+            <details className="nc-hist"><summary className="small">Historial ({n.historial.length})</summary>
+              <ul className="small">{n.historial.map((h, i) => <li key={i}><span className="muted">{fmtDate(h.created_at, true)}</span> · {h.nombre ?? 'Alguien'}: {h.campo}
+                {h.de != null || h.a != null ? <> {h.de != null && <s className="muted">{h.de}</s>} → {h.a ?? '—'}</> : null}</li>)}</ul>
+            </details>
+          )}
+        </div>
+      )}
+    </Drawer>
+  );
+}
+
+// Para la ficha del pedido: sus no conformidades y el botón «Reportar un problema».
+export function NcDePedido({ recordId, nombre }: { recordId: number; nombre: string }) {
+  const opc = useOpcionesNc();
+  const res = useAsync(() => http<{ items: Nc[] }>('GET', `/no-conformidades${qs({ record_id: recordId })}`), [recordId]);
+  const [cargar, setCargar] = useState(false);
+  const [abierta, setAbierta] = useState<number | null>(null);
+  const items = res.data?.items ?? [];
+  if (res.error) return null;
+  return (
+    <div className="panel assoc-card nc-pedido">
+      <div className="panel-head"><h3>No conformidades {items.length ? <span className="muted small">({items.length})</span> : null}</h3>
+        {opc?.puede.cargar && <button type="button" className="btn sm" onClick={() => setCargar(true)}><Icon name="alert" size={14} />Reportar un problema</button>}</div>
+      <div className="panel-body">
+        {items.length ? <ul className="nc-items">{items.map((n) => (
+          <li key={n.id}><a href={`/no-conformidades?nc=${n.id}`} onClick={(e) => { e.preventDefault(); setAbierta(n.id); }}>{n.codigo}</a> · {n.causa ?? n.descripcion.slice(0, 60)} <Estado e={n.estado} /></li>
+        ))}</ul> : res.data ? <span className="small muted">Sin reclamos.</span> : null}
+      </div>
+      {cargar && <CargarNc recordId={recordId} pedidoNombre={nombre} onClose={() => setCargar(false)} onListo={(n) => { setCargar(false); res.reload(); setAbierta(n.id); }} />}
+      {abierta && <DetalleNc id={abierta} onClose={() => setAbierta(null)} onCambio={res.reload} />}
+    </div>
+  );
+}

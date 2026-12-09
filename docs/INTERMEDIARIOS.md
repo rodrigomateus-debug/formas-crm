@@ -22,7 +22,7 @@ económico**: juntarlas con las marcas mezclaría clientes distintos. Su venta e
   tarjeta, que valida que la empresa exista, se vea y no sea un intermediario.
 - Pedido: tabla `pedidos_cliente_final`, **por N° de PDV** (solo el número), con el intermediario, el importe neto y la
   fecha. Va por número porque la historia de pedidos de Finnegans no está entera en el Hub: así se puede anotar también un
-  pedido viejo (indicando de qué intermediario es). Migración `0134_intermediarios.sql`.
+  pedido viejo (indicando de qué intermediario es). Migración `0135_intermediarios.sql`.
 - Al **combinar** dos empresas, la que queda toma el lugar de la otra como cliente final o intermediario.
 
 ## Quién puede

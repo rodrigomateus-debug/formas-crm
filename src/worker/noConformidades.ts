@@ -1,0 +1,468 @@
+import type { Ctx, Env, User } from './env';
+import { HttpError, now } from './env';
+import { canWrite } from './auth';
+import { duenosVistos, esMarketing, ladoComercial, puedeVer, tienePerfil, veTodo, visibleSql } from './alcance';
+
+// No conformidades (pedido de Rodrigo del 09/12/2026; docs/NO-CONFORMIDADES.md). El registro de reclamos de clientes que
+// estaba en Formas Studio, ahora en el Hub y atado al pedido: la empresa, el PDV y los artículos de Producción (con su
+// proveedor e impresor) salen del pedido, no se escriben a mano.
+//
+// Quién ve qué (como en Studio, con los permisos del Hub):
+//   - Ven todas: los administradores, Producción, Back office y las vendedoras con «Lo de todos».
+//   - Las demás personas ven las que cargaron, las que tienen de responsables y las de sus cuentas: el pedido es de ellas o
+//     de alguien cuyo trabajo ven («Qué ve»), o la cargó una de esas personas.
+//   - Logística, además, las del área Logística.
+//   - Marketing no las tiene. «Solo mira» ve según su perfil y no cambia nada.
+// Quién cambia qué:
+//   - El reclamo (fecha, canal, causa, severidad, descripción, productos y adjuntos): quien la ve.
+//   - El tratamiento (acción, área, responsable, estado, cierre, verificación, costo): quien la gestiona (administradores y
+//     Producción), su responsable y el área a la que le toca (Back office en Administración, Logística en Logística, la
+//     ejecutiva de la cuenta en Ventas).
+//   - Borrar: quien la gestiona.
+
+export const ESTADOS = ['Pendiente de aprobación', 'En proceso', 'En verificación', 'Cerrada', 'Reabierta'] as const;
+export const PENDIENTE = ESTADOS[0];
+export const CERRADA = 'Cerrada';
+export const SEVERIDADES = ['Leve', 'Moderada', 'Grave', 'Crítica'] as const;
+// Días corridos para resolver, según la severidad (los mismos de Studio).
+export const SLA: Record<string, number> = { Leve: 10, Moderada: 8, Grave: 5, Crítica: 2 };
+export const CAUSAS = ['Faltaron unidades', 'Mal impreso', 'Otro color', 'No cumplió fecha de evento', 'Mala calidad', 'Otro producto', 'Otros'] as const;
+export const CANALES = ['Cliente', 'Vendedor', 'Producción', 'Administración', 'Logística', 'Otros'] as const;
+export const DESTINOS = ['Administración', 'Producción'] as const;
+export const AREAS = ['Administración', 'Producción', 'Ventas', 'Logística', 'Compras'] as const;
+export const VERIFICACIONES = ['Pendiente', 'Eficaz', 'No eficaz', 'No aplica'] as const;
+
+const MAX_ADJUNTO = 25 * 1024 * 1024;
+const MAX_ADJUNTOS = 30;
+// Lo que se puede adjuntar: fotos, videos, audios y documentos.
+const TIPOS: Record<string, string> = {
+  'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/heic': 'heic',
+  'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm',
+  'audio/mpeg': 'mp3', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/wav': 'wav', 'audio/webm': 'weba', 'audio/x-m4a': 'm4a',
+  'application/pdf': 'pdf',
+  'application/msword': 'doc', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.ms-excel': 'xls', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'application/vnd.ms-powerpoint': 'ppt', 'application/vnd.openxmlformats-officedocument.presentationml.presentation': 'pptx',
+};
+
+export const codigoNc = (n: number) => `NC-${String(n).padStart(4, '0')}`;
+
+// ---------- Permisos ----------
+
+// Las ven todas: administradores, Producción, Back office y vendedoras con «Lo de todos».
+export const veTodas = (u: User) => u.role === 'admin' || tienePerfil(u, 'produccion') || tienePerfil(u, 'backoffice') || veTodo(u);
+// La gestionan (aprueban, cambian todo, borran): administradores y Producción (en Studio, Producción era administradora de NC).
+export const gestiona = (u: User) => u.role === 'admin' || tienePerfil(u, 'produccion');
+// Marketing (y solo Marketing) no las tiene.
+export const sinNc = (u: User) => u.role !== 'admin' && esMarketing(u) && !veTodas(u) && !ladoComercial(u) && !tienePerfil(u, 'logistica');
+function acceso(u: User) {
+  if (sinNc(u)) throw new HttpError(403, 'No conformidades no está en el perfil Marketing.');
+}
+
+const enteros = (ns: Iterable<number>) => [...ns].map(Number).filter(Number.isInteger).join(', ') || '0';
+
+// La condición SQL de las que ve (`al`: la tabla no_conformidades).
+export async function ncVisibleSql(db: D1Database, user: User, al = 'n') {
+  if (veTodas(user)) return '1';
+  const id = Number(user.id);
+  const c = [`${al}.created_by = ${id}`, `${al}.responsable_id = ${id}`, `${al}.vendedor_id = ${id}`];
+  if (ladoComercial(user)) {
+    const ve = await duenosVistos(db, user);
+    if (ve) c.push(`${al}.created_by IN (${enteros(ve)})`, `${al}.vendedor_id IN (${enteros(ve)})`);
+    c.push(`EXISTS (SELECT 1 FROM records nr WHERE nr.id = ${al}.record_id AND ${visibleSql('nr', user)})`);
+  }
+  if (tienePerfil(user, 'logistica')) c.push(`${al}.area = 'Logística'`);
+  return `(${c.join(' OR ')})`;
+}
+
+// ¿Le toca el tratamiento? Quien gestiona, el responsable y el área a la que le toca.
+export function tocaTratamiento(user: User, nc: Pick<Nc, 'responsable_id' | 'area' | 'vendedor_id'>) {
+  if (gestiona(user)) return true;
+  if (nc.responsable_id != null && Number(nc.responsable_id) === user.id) return true;
+  if (nc.area === 'Administración' && tienePerfil(user, 'backoffice')) return true;
+  if (nc.area === 'Logística' && tienePerfil(user, 'logistica')) return true;
+  if (nc.area === 'Ventas' && nc.vendedor_id != null && Number(nc.vendedor_id) === user.id) return true;
+  return false;
+}
+
+// ---------- Lectura ----------
+
+export interface Nc {
+  id: number; numero: number; codigo: string; record_id: number | null; pedido: string | null; company_id: number | null; empresa: string | null;
+  pdv_task: string | null; npdv: string | null; cliente: string | null; unidad: string | null; vendedor_id: number | null; vendedor: string | null;
+  fecha_reclamo: string; canal: string; canal_otro: string | null; destino: string; causa: string | null; severidad: string | null; evento: number;
+  fecha_preferida: string | null; descripcion: string; accion: string | null; area: string | null; responsable_id: number | null; responsable: string | null;
+  fecha_solucion: string | null; costo: number | null; estado: string; fecha_cierre: string | null; verificacion: string | null; obs: string | null;
+  todos_productos: number; origen: string; studio_id: string | null; created_by: number | null; cargo: string | null; created_at: string;
+  updated_by: number | null; updated_at: string; vence: string | null; vencida: boolean; productos?: string | null; adjuntos_n?: number;
+}
+export interface Item { id: number; task_id: string | null; codigo: string | null; nombre: string; cantidad: number | null; afectada: number | null; proveedor: string | null; impresor: string | null }
+export interface Adjunto { id: number; nombre: string; mime: string; size: number; user_id: number | null; created_at: string }
+
+const COLS = `n.*, r.name AS pedido, co.name AS empresa, uv.name AS vendedor, COALESCE(ur.name, n.responsable_nombre) AS responsable,
+  COALESCE(uc.name, n.cargo_nombre) AS cargo`;
+const JOINS = `LEFT JOIN records r ON r.id = n.record_id LEFT JOIN records co ON co.id = n.company_id LEFT JOIN users uv ON uv.id = n.vendedor_id
+  LEFT JOIN users ur ON ur.id = n.responsable_id LEFT JOIN users uc ON uc.id = n.created_by`;
+
+const hoy = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);   // Buenos Aires
+const sumarDias = (dia: string, n: number) => new Date(Date.parse(`${dia}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
+// El plazo: la fecha del reclamo más los días de su severidad (Studio); la fecha de solución, si la pusieron.
+function conPlazo<T extends Omit<Nc, 'codigo' | 'vence' | 'vencida'>>(n: T): T & Pick<Nc, 'codigo' | 'vence' | 'vencida'> {
+  const vence = n.fecha_solucion ?? (n.severidad && SLA[n.severidad] ? sumarDias(n.fecha_reclamo, SLA[n.severidad]) : null);
+  return { ...n, codigo: codigoNc(n.numero), vence, vencida: !!vence && n.estado !== CERRADA && vence < hoy() };
+}
+
+export interface FiltroNc { estado?: string; abiertas?: string; severidad?: string; area?: string; record_id?: string; company_id?: string; responsable_id?: string; q?: string; mias?: string; limit?: string; offset?: string }
+
+export async function listarNc(db: D1Database, ctx: Ctx, f: FiltroNc = {}) {
+  const user = ctx.user;
+  acceso(user);
+  const w = ['n.deleted_at IS NULL', await ncVisibleSql(db, user)];
+  const b: unknown[] = [];
+  if (f.estado) { w.push('n.estado = ?'); b.push(f.estado); }
+  if (f.abiertas === '1') w.push(`n.estado != '${CERRADA}'`);
+  if (f.severidad) { w.push('n.severidad = ?'); b.push(f.severidad); }
+  if (f.area) { w.push('n.area = ?'); b.push(f.area); }
+  if (f.record_id) { w.push('n.record_id = ?'); b.push(Number(f.record_id)); }
+  if (f.company_id) { w.push('n.company_id = ?'); b.push(Number(f.company_id)); }
+  if (f.responsable_id) { w.push('n.responsable_id = ?'); b.push(Number(f.responsable_id)); }
+  if (f.mias === '1') w.push(`(n.created_by = ${Number(user.id)} OR n.responsable_id = ${Number(user.id)} OR n.vendedor_id = ${Number(user.id)})`);
+  if (f.q?.trim()) {
+    const q = f.q.trim();
+    const num = q.match(/^(?:nc-?)?0*(\d+)$/i)?.[1];
+    const like = `%${q}%`;
+    w.push(`(${num ? 'n.numero = ? OR ' : ''}n.npdv LIKE ? OR n.cliente LIKE ? OR co.name LIKE ? OR n.descripcion LIKE ?
+      OR EXISTS (SELECT 1 FROM no_conformidad_items qi WHERE qi.nc_id = n.id AND qi.nombre LIKE ?))`);
+    if (num) b.push(Number(num));
+    b.push(like, like, like, like, like);
+  }
+  const limit = Math.min(Math.max(Number(f.limit) || 500, 1), 1000), offset = Math.max(Number(f.offset) || 0, 0);
+  const where = w.join(' AND ');
+  const [{ results }, total] = await Promise.all([
+    db.prepare(`SELECT ${COLS},
+        (SELECT group_concat(i.nombre, ' · ') FROM no_conformidad_items i WHERE i.nc_id = n.id) AS productos,
+        (SELECT COUNT(*) FROM no_conformidad_adjuntos a WHERE a.nc_id = n.id AND a.deleted_at IS NULL) AS adjuntos_n
+      FROM no_conformidades n ${JOINS} WHERE ${where} ORDER BY n.numero DESC LIMIT ${limit} OFFSET ${offset}`).bind(...b).all<Omit<Nc, 'codigo' | 'vence' | 'vencida'>>(),
+    db.prepare(`SELECT COUNT(*) AS n FROM no_conformidades n LEFT JOIN records co ON co.id = n.company_id WHERE ${where}`).bind(...b).first<{ n: number }>(),
+  ]);
+  return { items: results.map(conPlazo), total: total?.n ?? 0, puede: permisos(user) };
+}
+
+export function permisos(user: User) {
+  return { cargar: user.role !== 'viewer', gestionar: gestiona(user) && user.role !== 'viewer', ve_todas: veTodas(user) };
+}
+
+export function opcionesNc() {
+  return { estados: ESTADOS, severidades: SEVERIDADES, sla: SLA, causas: CAUSAS, canales: CANALES, destinos: DESTINOS, areas: AREAS, verificaciones: VERIFICACIONES };
+}
+
+async function ncVisible(db: D1Database, user: User, id: number) {
+  acceso(user);
+  const n = await db.prepare(`SELECT ${COLS} FROM no_conformidades n ${JOINS} WHERE n.id = ? AND n.deleted_at IS NULL`).bind(id).first<Omit<Nc, 'codigo' | 'vence' | 'vencida'>>();
+  if (!n) throw new HttpError(404, 'No existe esa no conformidad.');
+  const ok = await db.prepare(`SELECT 1 FROM no_conformidades n WHERE n.id = ? AND ${await ncVisibleSql(db, user)}`).bind(id).first();
+  // Una que no ve es, para ella, una que no existe (como en Studio).
+  if (!ok) throw new HttpError(404, 'No existe esa no conformidad.');
+  return conPlazo(n);
+}
+
+export async function verNc(db: D1Database, ctx: Ctx, id: number) {
+  const n = await ncVisible(db, ctx.user, id);
+  const [items, adjuntos, historial] = await Promise.all([
+    db.prepare('SELECT id, task_id, codigo, nombre, cantidad, afectada, proveedor, impresor FROM no_conformidad_items WHERE nc_id = ? ORDER BY id').bind(id).all<Item>(),
+    db.prepare('SELECT id, nombre, mime, size, user_id, created_at FROM no_conformidad_adjuntos WHERE nc_id = ? AND deleted_at IS NULL ORDER BY id').bind(id).all<Adjunto>(),
+    db.prepare('SELECT campo, de, a, nombre, origen, created_at FROM no_conformidad_historial WHERE nc_id = ? ORDER BY id').bind(id).all(),
+  ]);
+  const user = ctx.user;
+  return {
+    ...n, items: items.results, adjuntos: adjuntos.results, historial: historial.results,
+    puede: { editar: user.role !== 'viewer', tratar: user.role !== 'viewer' && tocaTratamiento(user, n), borrar: user.role !== 'viewer' && gestiona(user) },
+  };
+}
+
+// ---------- Del pedido: los artículos para elegir los afectados ----------
+
+export async function articulosDePedido(db: D1Database, ctx: Ctx, recordId: number) {
+  acceso(ctx.user);
+  const rec = await pedidoVisible(db, ctx.user, recordId);
+  // Los artículos de Producción (sin el PDV, los anulados ni el kit que se desglosó en piezas), con proveedor e impresor.
+  const { results } = await db.prepare(`SELECT a.task_id, a.nombre, a.codigo, a.cantidad, a.estado, a.talle, op.nombre AS proveedor, oi.nombre AS impresor
+      FROM produccion a LEFT JOIN produccion_opciones op ON op.campo = 'proveedor' AND op.option_id = a.proveedor
+        LEFT JOIN produccion_opciones oi ON oi.campo = 'impresor' AND oi.option_id = a.impresor
+      WHERE a.record_id = ?1 AND a.es_pdv = 0 AND a.estado NOT IN ('anulado', 'anulada', 'cancelado')
+        AND NOT EXISTS (SELECT 1 FROM produccion pk WHERE pk.kit_task = a.task_id)
+      ORDER BY a.orden, a.nombre`).bind(recordId).all<{ task_id: string; nombre: string; codigo: string | null; cantidad: number | null; estado: string; talle: string | null; proveedor: string | null; impresor: string | null }>();
+  if (results.length) return { pedido: { id: rec.id, nombre: rec.name }, fuente: 'produccion', articulos: results };
+  // Sin Producción (todavía no se armó el PDV): los renglones del pedido de Finnegans.
+  const li = await db.prepare(`SELECT id, code AS codigo, COALESCE(name, description) AS nombre, quantity AS cantidad FROM line_items WHERE record_id = ? ORDER BY position`)
+    .bind(recordId).all<{ id: number; codigo: string | null; nombre: string | null; cantidad: number | null }>();
+  return {
+    pedido: { id: rec.id, nombre: rec.name }, fuente: 'pedido',
+    articulos: li.results.filter((r) => r.nombre).map((r) => ({ task_id: null, nombre: r.nombre!, codigo: r.codigo, cantidad: r.cantidad, estado: null, talle: null, proveedor: null, impresor: null })),
+  };
+}
+
+async function pedidoVisible(db: D1Database, user: User, recordId: number) {
+  const rec = await db.prepare("SELECT id, name, owner_id, object_type, props FROM records WHERE id = ? AND object_type = 'order' AND archived = 0")
+    .bind(recordId).first<{ id: number; name: string; owner_id: number | null; object_type: 'order'; props: string }>();
+  if (!rec) throw new HttpError(404, 'No existe ese pedido.');
+  if (!(await puedeVer(db, user, rec))) throw new HttpError(403, 'Ese pedido no está entre los que ves.');
+  return rec;
+}
+
+// ---------- Alta y cambios ----------
+
+const texto = (v: unknown, max = 4000) => (typeof v === 'string' ? v.trim().slice(0, max) : v == null ? '' : String(v).trim().slice(0, max));
+const opcional = (v: unknown, max = 4000) => texto(v, max) || null;
+function fecha(v: unknown, campo: string): string | null {
+  const s = texto(v, 40);
+  if (!s) return null;
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (!m || Number.isNaN(Date.parse(`${m[1]}T00:00:00Z`))) throw new HttpError(400, `${campo}: la fecha va como AAAA-MM-DD.`);
+  return m[1];
+}
+function deLista(v: unknown, lista: readonly string[], campo: string, requerido = false): string | null {
+  const s = texto(v, 80);
+  if (!s) { if (requerido) throw new HttpError(400, `Falta ${campo}.`); return null; }
+  const ok = lista.find((x) => x.toLowerCase() === s.toLowerCase());
+  if (!ok) throw new HttpError(400, `${campo}: tiene que ser ${lista.join(', ')}.`);
+  return ok;
+}
+const numero = (v: unknown, campo: string): number | null => {
+  if (v == null || v === '') return null;
+  const n = Number(typeof v === 'string' ? v.replace(/\$|\s/g, '').replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.') : v);
+  if (!Number.isFinite(n) || n < 0) throw new HttpError(400, `${campo}: tiene que ser un número.`);
+  return n;
+};
+
+interface ItemIn { task_id?: unknown; codigo?: unknown; nombre?: unknown; cantidad?: unknown; afectada?: unknown }
+
+// Los productos elegidos: los del pedido (por task_id o por nombre, si no tiene Producción). El proveedor y el impresor salen
+// de Producción, no del pedido de quien carga.
+async function itemsValidos(db: D1Database, ctx: Ctx, recordId: number | null, items: unknown): Promise<Array<Omit<Item, 'id'>>> {
+  if (items == null) return [];
+  if (!Array.isArray(items)) throw new HttpError(400, 'Los productos van como una lista.');
+  if (items.length > 100) throw new HttpError(400, 'Son demasiados productos (hasta 100).');
+  const art = recordId ? (await articulosDePedido(db, ctx, recordId)).articulos : [];
+  return (items as ItemIn[]).map((it) => {
+    const tid = texto(it?.task_id, 80) || null;
+    let base = tid ? art.find((a) => a.task_id === tid) : undefined;
+    if (tid && !base) throw new HttpError(400, 'Uno de los productos no es de este pedido.');
+    const nombre = texto(it?.nombre, 300) || base?.nombre || '';
+    if (!nombre) throw new HttpError(400, 'Cada producto lleva su nombre.');
+    base ??= art.find((a) => !a.task_id && a.nombre === nombre);
+    return {
+      task_id: tid, codigo: opcional(it?.codigo, 80) ?? base?.codigo ?? null, nombre, cantidad: numero(it?.cantidad, 'Cantidad') ?? base?.cantidad ?? null,
+      afectada: numero(it?.afectada, 'Unidades afectadas'), proveedor: base?.proveedor ?? null, impresor: base?.impresor ?? null,
+    };
+  });
+}
+
+async function usuarioActivo(db: D1Database, v: unknown) {
+  if (v == null || v === '') return null;
+  const u = await db.prepare('SELECT id, name FROM users WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(Number(v)).first<{ id: number; name: string }>();
+  if (!u) throw new HttpError(400, 'El responsable tiene que ser un usuario activo del Hub.');
+  return u.id;
+}
+
+const RECLAMO = ['fecha_reclamo', 'canal', 'canal_otro', 'destino', 'causa', 'severidad', 'evento', 'fecha_preferida', 'descripcion', 'todos_productos'] as const;
+const TRATAMIENTO = ['accion', 'area', 'responsable_id', 'fecha_solucion', 'costo', 'estado', 'fecha_cierre', 'verificacion', 'obs'] as const;
+type Campo = (typeof RECLAMO)[number] | (typeof TRATAMIENTO)[number];
+
+// Valida los campos que vinieron (los que no, no se tocan).
+async function campos(db: D1Database, d: Record<string, unknown>) {
+  const out: Partial<Record<Campo, string | number | null>> = {};
+  const hay = (k: string) => Object.prototype.hasOwnProperty.call(d, k);
+  if (hay('fecha_reclamo')) out.fecha_reclamo = fecha(d.fecha_reclamo, 'Fecha del reclamo');
+  if (hay('canal')) out.canal = deLista(d.canal, CANALES, 'Canal');
+  if (hay('canal_otro')) out.canal_otro = opcional(d.canal_otro, 200);
+  if (hay('destino')) out.destino = deLista(d.destino, DESTINOS, 'A quién va (destino)');
+  if (hay('causa')) out.causa = deLista(d.causa, CAUSAS, 'Causa');
+  if (hay('severidad')) out.severidad = deLista(d.severidad, SEVERIDADES, 'Severidad');
+  if (hay('evento')) out.evento = d.evento === true || d.evento === 1 || d.evento === '1' || d.evento === 'true' ? 1 : 0;
+  if (hay('fecha_preferida')) out.fecha_preferida = fecha(d.fecha_preferida, 'Fecha preferida');
+  if (hay('descripcion')) out.descripcion = texto(d.descripcion, 8000);
+  if (hay('todos_productos')) out.todos_productos = d.todos_productos === true || d.todos_productos === 1 || d.todos_productos === '1' ? 1 : 0;
+  if (hay('accion')) out.accion = opcional(d.accion, 8000);
+  if (hay('area')) out.area = deLista(d.area, AREAS, 'Área responsable');
+  if (hay('responsable_id')) out.responsable_id = await usuarioActivo(db, d.responsable_id);
+  if (hay('fecha_solucion')) out.fecha_solucion = fecha(d.fecha_solucion, 'Fecha de solución');
+  if (hay('costo')) out.costo = numero(d.costo, 'Costo');
+  if (hay('estado')) out.estado = deLista(d.estado, ESTADOS, 'Estado', true);
+  if (hay('fecha_cierre')) out.fecha_cierre = fecha(d.fecha_cierre, 'Fecha de cierre');
+  if (hay('verificacion')) out.verificacion = deLista(d.verificacion, VERIFICACIONES, 'Verificación');
+  if (hay('obs')) out.obs = opcional(d.obs, 8000);
+  return out;
+}
+
+export async function crearNc(env: Env, ctx: Ctx, d: Record<string, unknown>) {
+  const db = env.DB, user = ctx.user;
+  acceso(user);
+  canWrite(ctx);
+  const recordId = d.record_id == null || d.record_id === '' ? null : Number(d.record_id);
+  if (!recordId) throw new HttpError(400, 'Elegí el pedido (PDV) del reclamo.');
+  const rec = await pedidoVisible(db, user, recordId);
+  const c = await campos(db, d);
+  if (!c.descripcion) throw new HttpError(400, 'Contá qué pasó (descripción).');
+  if (!c.destino) throw new HttpError(400, 'Elegí a quién va: Administración o Producción.');
+  for (const k of TRATAMIENTO) if (k in c && !gestiona(user)) throw new HttpError(403, 'El tratamiento (acción, área, responsable, estado) lo completa quien gestiona las no conformidades.');
+  const items = await itemsValidos(db, ctx, recordId, d.items);
+  // Del pedido: PDV, cliente, unidad, ejecutiva y empresa.
+  const props = JSON.parse(rec.props || '{}') as Record<string, unknown>;
+  const pdv = await db.prepare('SELECT task_id, npdv, cliente FROM produccion WHERE record_id = ? AND es_pdv = 1 ORDER BY leido_at DESC LIMIT 1').bind(recordId)
+    .first<{ task_id: string; npdv: string | null; cliente: string | null }>();
+  const emp = await db.prepare(`SELECT r.id, r.name FROM associations a JOIN records r ON r.id = a.to_id AND r.archived = 0
+      WHERE a.from_id = ? AND a.to_type = 'company' ORDER BY a.is_primary DESC, a.created_at LIMIT 1`).bind(recordId).first<{ id: number; name: string }>();
+  const npdv = pdv?.npdv ?? (props.pdv_finnegans != null ? String(props.pdv_finnegans) : null);
+  const cliente = emp?.name ?? pdv?.cliente ?? (texto(props.cliente_clickup, 200) || null);
+  const t = now();
+  const estado = (c.estado as string | undefined) ?? PENDIENTE;
+  const origen = ctx.source === 'mcp' ? 'mcp' : 'hub';
+  const fila = await db.prepare(`INSERT INTO no_conformidades (numero, record_id, company_id, pdv_task, npdv, cliente, unidad, vendedor_id, fecha_reclamo, canal, canal_otro,
+      destino, causa, severidad, evento, fecha_preferida, descripcion, accion, area, responsable_id, fecha_solucion, costo, estado, fecha_cierre, verificacion, obs,
+      todos_productos, origen, created_by, created_at, updated_by, updated_at)
+    VALUES ((SELECT COALESCE(MAX(numero), 0) + 1 FROM no_conformidades), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    RETURNING id, numero`).bind(
+    recordId, emp?.id ?? null, pdv?.task_id ?? null, npdv, cliente, opcional(props.unidad_de_negocio, 80), rec.owner_id ?? null,
+    c.fecha_reclamo ?? hoy(), c.canal ?? 'Cliente', c.canal_otro ?? null, c.destino, c.causa ?? null, c.severidad ?? null, c.evento ?? 0, c.fecha_preferida ?? null,
+    c.descripcion, c.accion ?? null, c.area ?? null, c.responsable_id ?? null, c.fecha_solucion ?? null, c.costo ?? null, estado,
+    estado === CERRADA ? (c.fecha_cierre ?? hoy()) : (c.fecha_cierre ?? null), c.verificacion ?? null, c.obs ?? null,
+    items.length && c.todos_productos ? 1 : 0, origen, user.id, t, user.id, t,
+  ).first<{ id: number; numero: number }>();
+  const id = fila!.id;
+  await db.batch([
+    ...items.map((i) => db.prepare('INSERT INTO no_conformidad_items (nc_id, task_id, codigo, nombre, cantidad, afectada, proveedor, impresor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, i.task_id, i.codigo, i.nombre, i.cantidad, i.afectada, i.proveedor, i.impresor)),
+    historial(db, ctx, id, 'estado', null, estado),
+  ]);
+  return verNc(db, ctx, id);
+}
+
+function historial(db: D1Database, ctx: Ctx, ncId: number, campo: string, de: unknown, a: unknown) {
+  const s = (v: unknown) => (v == null || v === '' ? null : String(v).slice(0, 500));
+  return db.prepare('INSERT INTO no_conformidad_historial (nc_id, campo, de, a, user_id, nombre, origen) VALUES (?, ?, ?, ?, ?, ?, ?)')
+    .bind(ncId, campo, s(de), s(a), ctx.user.id, ctx.actor?.name ?? ctx.user.name, ctx.source);
+}
+
+export async function editarNc(env: Env, ctx: Ctx, id: number, d: Record<string, unknown>) {
+  const db = env.DB, user = ctx.user;
+  canWrite(ctx);
+  const previa = await ncVisible(db, user, id);
+  // Concurrencia (como en Studio): el cambio va sobre lo que tenía en pantalla; si otra persona la cambió mientras tanto, avisa.
+  const base = texto(d.base, 40);
+  if (base && base !== previa.updated_at && previa.updated_by !== user.id) {
+    throw new HttpError(409, `${(await db.prepare('SELECT name FROM users WHERE id = ?').bind(previa.updated_by).first<{ name: string }>())?.name ?? 'Otra persona'} cambió ${previa.codigo} mientras la tenías abierta. Volvé a abrirla.`, { conflicto: true });
+  }
+  const c = await campos(db, d);
+  if ('descripcion' in c && !c.descripcion) throw new HttpError(400, 'La descripción no puede quedar vacía.');
+  if ('destino' in c && !c.destino) throw new HttpError(400, 'Falta a quién va: Administración o Producción.');
+  const trata = TRATAMIENTO.filter((k) => k in c && c[k] !== (previa as unknown as Record<string, unknown>)[k]);
+  if (trata.length && !tocaTratamiento(user, previa)) {
+    throw new HttpError(403, `El tratamiento de ${previa.codigo} lo cambian quien gestiona las no conformidades (administradores y Producción), su responsable y el área a la que le toca.`);
+  }
+  // Volver a abrir una cerrada: «Reabierta». Cerrar: con la fecha de hoy si no la pusieron.
+  if (c.estado === CERRADA && previa.estado !== CERRADA && !('fecha_cierre' in c && c.fecha_cierre)) c.fecha_cierre = previa.fecha_cierre ?? hoy();
+  const cambios = (Object.keys(c) as Campo[]).filter((k) => c[k] !== (previa as unknown as Record<string, unknown>)[k]);
+  const items = 'items' in d ? await itemsValidos(db, ctx, previa.record_id, d.items) : null;
+  if (!cambios.length && !items) return verNc(db, ctx, id);
+  const t = now();
+  const stmts: D1PreparedStatement[] = [];
+  if (cambios.length) {
+    stmts.push(db.prepare(`UPDATE no_conformidades SET ${cambios.map((k) => `${k} = ?`).join(', ')}, updated_by = ?, updated_at = ? WHERE id = ?`)
+      .bind(...cambios.map((k) => c[k] ?? null), user.id, t, id));
+    for (const k of cambios) stmts.push(historial(db, ctx, id, k, (previa as unknown as Record<string, unknown>)[k], c[k]));
+  }
+  if (items) {
+    stmts.push(db.prepare('DELETE FROM no_conformidad_items WHERE nc_id = ?').bind(id));
+    for (const i of items) stmts.push(db.prepare('INSERT INTO no_conformidad_items (nc_id, task_id, codigo, nombre, cantidad, afectada, proveedor, impresor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      .bind(id, i.task_id, i.codigo, i.nombre, i.cantidad, i.afectada, i.proveedor, i.impresor));
+    stmts.push(historial(db, ctx, id, 'productos', null, items.map((i) => i.nombre).join(' · ')));
+    if (!cambios.length) stmts.push(db.prepare('UPDATE no_conformidades SET updated_by = ?, updated_at = ? WHERE id = ?').bind(user.id, t, id));
+  }
+  await db.batch(stmts);
+  return verNc(db, ctx, id);
+}
+
+export async function borrarNc(env: Env, ctx: Ctx, id: number) {
+  canWrite(ctx);
+  const n = await ncVisible(env.DB, ctx.user, id);
+  if (!gestiona(ctx.user)) throw new HttpError(403, 'Borrar una no conformidad es de quien las gestiona (administradores y Producción).');
+  await env.DB.batch([
+    env.DB.prepare('UPDATE no_conformidades SET deleted_at = ?, updated_by = ?, updated_at = ? WHERE id = ?').bind(now(), ctx.user.id, now(), id),
+    historial(env.DB, ctx, id, 'borrada', null, n.codigo),
+  ]);
+  return { ok: true };
+}
+
+// ---------- Adjuntos (R2) ----------
+
+function bucket(env: Env) {
+  if (!env.DOCUMENTOS) throw new HttpError(503, 'Falta el almacenamiento de archivos (R2, binding DOCUMENTOS).');
+  return env.DOCUMENTOS;
+}
+const azar = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+export async function adjuntarNc(env: Env, ctx: Ctx, id: number, archivos: File[]) {
+  canWrite(ctx);
+  await ncVisible(env.DB, ctx.user, id);
+  if (!archivos.length) throw new HttpError(400, 'Elegí al menos un archivo.');
+  const ya = (await env.DB.prepare('SELECT COUNT(*) AS n FROM no_conformidad_adjuntos WHERE nc_id = ? AND deleted_at IS NULL').bind(id).first<{ n: number }>())?.n ?? 0;
+  if (ya + archivos.length > MAX_ADJUNTOS) throw new HttpError(400, `Una no conformidad lleva hasta ${MAX_ADJUNTOS} archivos${ya ? ` (ya tiene ${ya})` : ''}.`);
+  for (const a of archivos) {
+    if (!a.size) throw new HttpError(400, `${a.name || 'El archivo'} está vacío.`);
+    if (a.size > MAX_ADJUNTO) throw new HttpError(413, `${a.name || 'El archivo'} pesa más de 25 MB. Comprimilo o compartí el link de Drive en la descripción.`);
+    if (!TIPOS[a.type]) throw new HttpError(415, `${a.name || 'Ese archivo'}: se aceptan fotos, videos, audios, PDF, Word, Excel y PowerPoint.`);
+  }
+  const r2 = bucket(env);
+  const nuevos: Adjunto[] = [];
+  for (const a of archivos) {
+    const key = `nc/${id}/${azar()}.${TIPOS[a.type]}`;
+    await r2.put(key, a.stream(), { httpMetadata: { contentType: a.type } });
+    const nombre = (a.name || `archivo.${TIPOS[a.type]}`).replace(/[\r\n]/g, ' ').slice(0, 200);
+    const row = await env.DB.prepare(`INSERT INTO no_conformidad_adjuntos (nc_id, r2_key, nombre, mime, size, user_id) VALUES (?, ?, ?, ?, ?, ?)
+      RETURNING id, nombre, mime, size, user_id, created_at`).bind(id, key, nombre, a.type, a.size, ctx.user.id).first<Adjunto>();
+    nuevos.push(row!);
+  }
+  await historial(env.DB, ctx, id, 'adjuntos', null, nuevos.map((a) => a.nombre).join(' · ')).run();
+  return { adjuntos: nuevos };
+}
+
+async function adjunto(env: Env, ctx: Ctx, adjId: number) {
+  const a = await env.DB.prepare('SELECT * FROM no_conformidad_adjuntos WHERE id = ? AND deleted_at IS NULL').bind(adjId)
+    .first<Adjunto & { nc_id: number; r2_key: string }>();
+  if (!a) throw new HttpError(404, 'No existe ese archivo.');
+  await ncVisible(env.DB, ctx.user, a.nc_id);
+  return a;
+}
+
+export async function verAdjuntoNc(env: Env, ctx: Ctx, adjId: number) {
+  const a = await adjunto(env, ctx, adjId);
+  const obj = await bucket(env).get(a.r2_key);
+  if (!obj) throw new HttpError(404, 'El archivo ya no está.');
+  const inline = /^(image|video|audio)\/|^application\/pdf$/.test(a.mime);
+  return new Response(obj.body, { headers: {
+    'content-type': a.mime, 'cache-control': 'private, max-age=3600',
+    'content-disposition': `${inline ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.nombre)}`,
+  } });
+}
+
+export async function quitarAdjuntoNc(env: Env, ctx: Ctx, adjId: number) {
+  canWrite(ctx);
+  const a = await adjunto(env, ctx, adjId);
+  // Lo saca quien lo subió o quien gestiona.
+  if (a.user_id !== ctx.user.id && !gestiona(ctx.user)) throw new HttpError(403, 'Ese archivo lo puede sacar quien lo subió o quien gestiona las no conformidades.');
+  await env.DB.batch([
+    env.DB.prepare('UPDATE no_conformidad_adjuntos SET deleted_at = ? WHERE id = ?').bind(now(), adjId),
+    historial(env.DB, ctx, a.nc_id, 'adjunto quitado', a.nombre, null),
+  ]);
+  await bucket(env).delete(a.r2_key).catch(() => undefined);
+  return { ok: true };
+}
+
+// Para la ficha del pedido y Producción: cuántas abiertas tiene cada pedido (de las que ve quien mira).
+export async function ncAbiertasDePedidos(db: D1Database, user: User, ids: number[]) {
+  if (!ids.length || sinNc(user)) return new Map<number, number>();
+  const { results } = await db.prepare(`SELECT n.record_id, COUNT(*) AS c FROM no_conformidades n WHERE n.deleted_at IS NULL AND n.estado != '${CERRADA}'
+      AND n.record_id IN (SELECT value FROM json_each(?)) AND ${await ncVisibleSql(db, user)} GROUP BY n.record_id`).bind(JSON.stringify(ids)).all<{ record_id: number; c: number }>();
+  return new Map(results.map((r) => [r.record_id, r.c]));
+}

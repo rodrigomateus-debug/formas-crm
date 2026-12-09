@@ -7,6 +7,7 @@ import { Select } from '../Select';
 import InicioDireccion from './InicioDireccion';
 import InicioProduccion from './InicioProduccion';
 import { SinRespuestaInicio } from './Consultas';
+import { CharlaInicio } from './Charla';
 
 interface Vendedora {
   estimacion: { semana: number; mes: number; negocios_semana: number; negocios_mes: number; tasa_cierre: number | null; cerrados: number; lag_mediana: number | null;
@@ -94,6 +95,8 @@ function InicioEquipo() {
           {meta.users.filter((u) => u.active && u.id !== meta.me.id).map((u) => <option key={u.id} value={u.id}>{userOption(u)}</option>)}
         </Select>}
       </div>
+      {/* La charla semanal con la IA, a quien participa (Charla.tsx). */}
+      <CharlaInicio />
       <div className="kpis">
         <div className="panel kpi"><div className="label">Tareas vencidas</div><div className={`value${d?.tasks.overdue ? ' overdue' : ''}`}>{d?.tasks.overdue ?? '–'}</div><Link className="small" to="/tasks">Ver tareas</Link></div>
         <div className="panel kpi"><div className="label">Para hoy</div><div className="value">{d?.tasks.today ?? '–'}</div></div>

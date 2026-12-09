@@ -13,6 +13,7 @@ import { canSee, visiblePipelineIds } from './pipelines';
 import { buscarConsultas, cargarConversacion, CATALOGO, OCASIONES, pendientesDeRespuesta } from './darwin';
 import { cambiarEstadoIdea, listarIdeas } from './ideas';
 import { DOCUMENTOS_TOOLS } from './documentosMcp';
+import { NC_TOOLS } from './noConformidadesMcp';
 import { MARKETING_TOOLS } from './marketingMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
@@ -544,6 +545,7 @@ const TOOLS: Tool[] = [
   },
   // Documentos (documentosMcp.ts): biblioteca, enlaces y quién leyó qué.
   ...DOCUMENTOS_TOOLS,
+  ...NC_TOOLS,
   ...MARKETING_TOOLS,
   // Herramientas que pasan por las rutas de la pantalla (mcpPuente.ts): mismos permisos de perfil y validaciones.
   ...NOTIFICACIONES_TOOLS,

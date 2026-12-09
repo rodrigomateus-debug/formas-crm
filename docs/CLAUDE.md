@@ -76,6 +76,11 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),
   `charla_aprobar_todas` y `charlas_config` (administradores). Cada una lo suyo; el back office, también lo de quienes
   atiende. La charla de voz en sí queda en la pantalla (necesita el micrófono).
+- **No conformidades** (`noConformidadesMcp.ts`, [NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)): `no_conformidades` (la lista,
+  con filtros), `no_conformidad` (completa, con productos, archivos e historial), `no_conformidad_articulos` (los productos
+  del pedido para elegir los afectados), `no_conformidad_cargar` y `no_conformidad_editar`. Los mismos permisos que la
+  pantalla (docs/PERFILES.md); Marketing no las tiene. Los archivos (fotos, videos) se suben desde la pantalla: el conector
+  no recibe archivos.
 
 ## Todo el Hub desde Claude (regla del 04/12/2026)
 

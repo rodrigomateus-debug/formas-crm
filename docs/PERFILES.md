@@ -264,6 +264,27 @@ Logística y «Solo mira», solo lectura). Aprobar: solo con la marca «Aprueba 
 los superadmins; el administrador principal aprueba siempre), desde la pantalla y nunca con un token o «Ver como».
 Marketing no ve pedidos. Se controla en `src/worker/facturacion.ts`. Prueba: `test/facturacion.test.mjs`.
 
+## No conformidades (pedido de Rodrigo del 09/12/2026)
+
+Los reclamos de clientes, que estaban en Formas Studio, en la entrada **No conformidades** del menú (Operaciones) y en la
+ficha de cada pedido ([NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)). Como en Studio, cada uno ve lo suyo o lo que su permiso deja:
+
+| Perfil | Ve | Carga | Cambia el reclamo | Cambia el tratamiento | Borra |
+| --- | --- | --- | --- | --- | --- |
+| Admin | todas | sí | sí | sí | sí |
+| Producción | todas | sí | sí | sí | sí |
+| Back office | todas | en los pedidos que ve | las que ve | las de su responsabilidad y las del área Administración | no |
+| Comercial (Ventas) | las que cargó, las de sus cuentas y las de quienes ve («Qué ve»); con «Lo de todos», todas | en los pedidos que ve | las que ve | las de su responsabilidad y las del área Ventas de sus cuentas | no |
+| Logística | las que cargó, las de su responsabilidad y las del área Logística | en los pedidos que ve | las que ve | las de su responsabilidad y las del área Logística | no |
+| Marketing | no tiene la entrada ni la API | | | | |
+| «Solo mira» | según su perfil | no | no | no | no |
+
+El reclamo es fecha, canal, destino, causa, severidad, descripción, productos y archivos; el tratamiento es acción, área,
+responsable, estado, cierre, verificación y costo. Una que no ve, para esa persona no existe (404). Los archivos los saca
+quien los subió o quien gestiona. Juan y Lara, que en Studio veían todas o las de otras personas, pasan a administradores
+(Configuración → Usuarios). Se controla en `src/worker/noConformidades.ts` (`veTodas`, `gestiona`, `ncVisibleSql`,
+`tocaTratamiento`), así vale igual para la pantalla y para Claude. Prueba: `test/no-conformidades.test.mjs`.
+
 ## Barra lateral y pantalla de inicio (pedido de Rodrigo del 16/11/2026)
 
 La barra lateral va en grupos, cada uno con una línea sutil arriba (`App.tsx`):

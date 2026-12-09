@@ -1,0 +1,93 @@
+# Muestras
+
+Pedido de Rodrigo del 09/12/2026: pasar al Hub la pestaña «Muestras» de Formas Studio (repo formas-shop-tablero,
+`muestras.py` y `muestras_api.js`, desde el 22/10/2026), integrada con Recorridos y el Cronograma, no como módulo aparte.
+Es la pestaña **Muestras** de **Recorridos** (`/recorridos?tab=muestras`). Plan completo en 4 partes: esta es la primera
+(registro, pantalla, carga a mano, negocio y «Terminó en pedido», conector). Después: importar lo de Studio y apagarlo,
+pedir el viaje desde la muestra (el encargo hecho mueve el estado) y la tarjeta en la empresa y el negocio con el aviso de
+30 días.
+
+## Qué es una muestra
+
+- Una **orden de compra activa de Finnegans** (Formas Publicitarias y FP DEMO) que dice «muestra» en la descripción, en el
+  artículo (el genérico «MUESTRAS 21%», donde lo comprado va en el renglón) o en un renglón, y que **no tiene pedido de
+  venta**: un N° de PDV escrito en la OC («PDV 1872», «PEDVTASTP - 31205») la saca, igual que «personal» (compras
+  personales). Las mismas reglas que Studio.
+- O una **cargada a mano** («Nueva muestra»): de stock, del showroom. Solo hace falta decir qué es y para quién.
+
+La tarea de cada hora del Hub (`index.ts`, a los :30, junto con las OC, de lunes a viernes de 9 a 20) lee el informe
+`ANALISISORDENESCOMPRA` de las dos empresas de los últimos 7 días (la primera vez 30; de noche, 45): una consulta más a
+Finnegans por corrida. Suma las nuevas y actualiza lo que viene de Finnegans sin tocar estado, nota, empresa, negocio ni
+una dueña elegida a mano. Una OC que se anula o a la que le escriben un PDV, si nadie la movió, deja de verse.
+`POST /hooks/muestras/sincronizar?dias=N` (token de administrador) la corre a mano; `GET /hooks/muestras/estado` dice cómo
+salió (solo cantidades).
+
+## De quién es
+
+En este orden (como Studio): la **sigla o el nombre** de la vendedora en la descripción («MUESTRA MF - BOSCH»: MF, CD, SA,
+AN/NOMS/ALE, AA/ANDREA, VA/VALERIA, ADRI, RODRIGO; las siglas de dos letras solo pegadas a «muestra» o al principio o al
+final), la columna **VENDEDOR** y **quien la cargó**, si es usuario del Hub. Compras no es dueña de nada: lo que carga sin
+sigla queda **sin dueña**, y lo asignan los administradores y Back office (en la ficha, o de a varias en la lista). El
+nombre se cruza con el usuario del Hub por nombre y apellido; si no es usuaria, queda el nombre como figura.
+
+## Estados
+
+| Estado | Qué significa |
+| --- | --- |
+| Pedida | Comprada al proveedor; todavía no llegó. Toda muestra nueva de Finnegans. |
+| En Formas | Llegó y está en Formas. Por defecto, las cargadas a mano. |
+| En el cliente | La tiene el cliente y tiene que volver. A los 30 días se marca «Pedirla». |
+| Devuelta | Volvió a Formas. |
+| Regalada | Se la quedó el cliente. |
+| Terminó en pedido | Su negocio tiene un pedido. **Se pone solo** (no a mano). |
+
+**Terminó en pedido** (pedido de Rodrigo: «si ese negocio termina en pedido, automáticamente se marca… si post cargar la
+muestra le relacionan un negocio y ese negocio ya tiene un pedido cargado, también que lo tome»): `marcarPedidos` mira las
+muestras atadas a un negocio que tiene un pedido asociado y les anota el pedido. Corre al ver la lista o una muestra, al
+atar un negocio y después de cada lectura de Finnegans, así toma tanto el pedido que llega después como el que ya estaba.
+Pasa una sola vez: si después alguien la mueve a otro estado, queda como la dejó y el pedido sigue anotado.
+
+## La pantalla
+
+- Arriba, la cuenta por estado: tocar uno deja solo ese.
+- Filtros: buscar (cliente, producto, OC, proveedor, nota, sin acentos), unidad de negocio (la de la dueña: Formas Shop,
+  Corporate, NoEstres; para quien ve todas), vendedora (con «Sin dueña») y «Más de 30 días en el cliente».
+- **Tablero**: una columna por estado; la tarjeta se arrastra a otra columna o se abre.
+- **Lista**: cada fila con su selector de estado y casillas para mover de a varias («Pasarlas a…») o asignarlas
+  («Asignarlas a…», administradores y Back office). Si una no se puede, no se cambia ninguna.
+- **La muestra**: productos, proveedor, OC con link a Finnegans GO, costo, quién la cargó, dueña, empresa, negocio (al
+  atarlo, si no tiene empresa, toma la del negocio), pedido, estado y desde cuándo, nota e historial (quién, cuándo, desde
+  dónde: pantalla, Claude o el Hub solo). Si otra persona la cambió en el medio, avisa y no pisa.
+
+## Perfiles: quién ve y quién edita
+
+Se controla en el servidor (`muestras.ts`), así vale igual para la pantalla y el conector.
+
+| Perfil | Ve | Mueve, anota, ata empresa y negocio | Asigna la dueña |
+| --- | --- | --- | --- |
+| Admin | Todas | Todas | Sí |
+| Back office | Todas | Todas | Sí |
+| Ventas con «Qué ve: Lo de todos» | Todas | Las suyas y las que cargó | No |
+| Ventas | Las suyas, las de quienes ve y las que cargó | Las suyas (y las de quienes atiende) y las que cargó | No |
+| Producción y Logística | Las que cargaron | Esas | No |
+| Marketing | No (Recorridos no está en su perfil) | No | No |
+| «Solo mira» | Lo que su perfil deja ver | No | No |
+
+Las cargadas a mano quedan a nombre de quien las carga (Back office y administradores eligen la dueña). Borrar no hay:
+una muestra que no va se marca devuelta o regalada.
+
+## Conector de Claude
+
+`muestras`, `muestra`, `muestra_editar` y `muestra_cargar` (`muestrasMcp.ts`), por las mismas rutas de la pantalla
+(`/api/recorridos/muestras…`), con los mismos permisos.
+
+## Dónde está
+
+| Qué | Dónde |
+| --- | --- |
+| Tablas `muestras` y `muestras_historial` | `migrations/0136_muestras.sql` |
+| Lectura de Finnegans, permisos, «Terminó en pedido» | `src/worker/muestras.ts` |
+| Rutas | `src/worker/api.ts` (`/recorridos/muestras`), `src/worker/hooks.ts` (`/hooks/muestras/…`) |
+| Conector | `src/worker/muestrasMcp.ts` |
+| Pantalla | `web/src/pages/RecorridosMuestras.tsx` |
+| Pruebas | `test/muestras.test.mjs` |

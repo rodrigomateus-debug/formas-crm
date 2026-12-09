@@ -9,6 +9,7 @@ import { lindo } from './Cronograma';
 import { marcaProveedor } from '../proveedores';
 import { ZONAS, nombreZona, type Zona } from '../zonas';
 import { DestinosTab } from './RecorridosDestinos';
+import { MuestrasTab } from './RecorridosMuestras';
 
 // Recorridos (pedido de Rodrigo del 13/11/2026; src/worker/recorridos.ts, docs/RECORRIDOS.md): reemplaza la planilla
 // «Recorridos» de Logística. Cualquiera carga un encargo al recorrido de un día —llevar o retirar muestras, un sobre,
@@ -86,11 +87,11 @@ export async function abrirRemito(id: number, toast: (m: string, e?: boolean) =>
 
 // ---------- La página ----------
 
-type Pestaña = 'agenda' | 'encargos' | 'destinos';
+type Pestaña = 'agenda' | 'encargos' | 'muestras' | 'destinos';
 export default function RecorridosPage() {
   const [sp, setSp] = useSearchParams();
   const { meta } = useMeta();
-  const tab: Pestaña = (['agenda', 'encargos', 'destinos'] as const).find((t) => t === sp.get('tab')) ?? 'agenda';
+  const tab: Pestaña = (['agenda', 'encargos', 'muestras', 'destinos'] as const).find((t) => t === sp.get('tab')) ?? 'agenda';
   const abierto = Number(sp.get('encargo')) || null;
   const [nuevo, setNuevo] = useState<{ destino?: DestinoOpcion | null; fecha?: string } | null>(sp.get('nuevo') ? {} : null);
   const [version, setVersion] = useState(0);
@@ -109,7 +110,7 @@ export default function RecorridosPage() {
       </div>
       <div className="rc-tabs-fila">
       <div className="tabs" role="tablist">
-        {([['agenda', 'Próximos días'], ['encargos', 'Encargos'], ['destinos', 'Destinos']] as const).map(([k, t]) => (
+        {([['agenda', 'Próximos días'], ['encargos', 'Encargos'], ['muestras', 'Muestras'], ['destinos', 'Destinos']] as const).map(([k, t]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab${tab === k ? ' on' : ''}`} onClick={() => ir({ tab: k === 'agenda' ? null : k })}>{t}</button>
         ))}
       </div>
@@ -117,6 +118,7 @@ export default function RecorridosPage() {
       </div>
       {tab === 'agenda' && <Agenda version={version} puede={puede} onCambio={cambio} onNuevo={(destino, fecha) => setNuevo({ destino, fecha })} onAbrir={(id) => ir({ encargo: String(id) })} />}
       {tab === 'encargos' && <ListaEncargos version={version} onAbrir={(id) => ir({ encargo: String(id) })} />}
+      {tab === 'muestras' && <MuestrasTab />}
       {tab === 'destinos' && <DestinosTab slot={slot} admin={meta.me.role === 'admin' ? <AdminRecorridos abierto /> : null} />}
       {nuevo && <EncargoModal inicial={nuevo} onClose={() => { setNuevo(null); ir({ nuevo: null }); }} onListo={() => { setNuevo(null); ir({ nuevo: null }); cambio(); }} />}
       {abierto && <EncargoModal id={abierto} onClose={() => ir({ encargo: null })} onListo={() => { ir({ encargo: null }); cambio(); }} />}

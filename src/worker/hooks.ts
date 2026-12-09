@@ -17,6 +17,7 @@ import { refrescarFce } from './facturar';
 import { aplicarSaldos, aplicarTotales } from './totales';
 import { aplicarImagenes, cargarProductosPendientes } from './productos';
 import { estadoOrdenesCompra, sincronizarOrdenesCompra } from './ordenescompra';
+import { estadoMuestras, sincronizarMuestras } from './muestras';
 import { aplicarCostosLogo } from './costoslogo';
 import { driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { guardarEvento } from './darwin';
@@ -415,6 +416,18 @@ hooks.post('/ordenes-compra/sincronizar', async (c) => {
 hooks.get('/ordenes-compra/estado', async (c) => {
   await adminToken(c.env, c.req.raw);
   return c.json(await estadoOrdenesCompra(c.env.DB));
+});
+
+// Las muestras de Finnegans (muestras.ts): OC activas que dicen «muestra» y no tienen pedido, de los últimos días (por
+// defecto 7; la primera vez, 30). Devuelve solo cantidades.
+hooks.post('/muestras/sincronizar', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  const dias = Number(c.req.query('dias')) || undefined;
+  return c.json(await sincronizarMuestras(c.env, { dias }));
+});
+hooks.get('/muestras/estado', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json(await estadoMuestras(c.env.DB));
 });
 
 // Remitos de los pedidos entregados que todavía no tienen (los que suben a los artículos en ClickUp): una tanda por

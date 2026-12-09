@@ -1,0 +1,160 @@
+// Muestras (muestras.ts, docs/MUESTRAS.md): la lectura de Finnegans (OC que dicen «muestra» sin pedido, de quién es cada
+// una), quién ve y quién cambia, mover de a varias, cargar a mano, «Terminó en pedido» por el negocio (también si se ata
+// después) y el conector. Finnegans simulado en el puerto 8797 (ver .dev.vars.example). Todo con datos inventados.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+
+const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
+const RUN = Date.now().toString(36);
+const TX = Number(String(Date.now()).slice(-8));   // TRANSACCIONID distintos en cada corrida
+async function api(method, path, body, user) {
+  const res = await fetch(`${BASE}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(user ? { 'x-dev-user': user.email } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body) });
+  const t = await res.text();
+  return { status: res.status, data: t ? JSON.parse(t) : null };
+}
+const usuario = async (nombre, extra = {}) => (await api('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre[0].toUpperCase()}${nombre.slice(1)} Prueba${RUN}`, role: 'member', ...extra })).data;
+
+const HOY = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+const ddmm = (iso) => iso.split('-').reverse().join('-');
+let vera, lu, carmen, eros, mira;
+let filas = [];
+let server;
+before(async () => {
+  vera = await usuario('vera', { profile: 'comercial', teams: [57132078] });
+  lu = await usuario('lu', { profile: 'comercial', teams: [58079782] });
+  carmen = await usuario('carmen', { perfiles: ['comercial', 'backoffice'] });
+  eros = await usuario('eros', { perfiles: ['marketing'] });
+  mira = await usuario('mira', { profile: 'comercial', role: 'viewer' });
+  const fila = (tx, o) => ({ EMPRESA: 'Formas Publicitarias SA', TRANSACCIONID: tx, FECHA: ddmm(HOY), ESTADO: 'Activa', DOCNROINT: `OC - ${tx % 100000}`,
+    IDENTIFICACIONEXTERNA: `OC-${tx}`, PROVEEDOR: 'IMPORTADORA DE PRUEBA S.A.', PRODUCTO: 'MUESTRAS 21%', DESCITEM: 'Mochila azul', CANTIDAD: 1, IMPORTEMONPRINCIPAL: 18300, ...o });
+  filas = [
+    // De Vera por la columna VENDEDOR; dos renglones (dos productos).
+    fila(TX + 1, { DESCRIPCION: 'MUESTRA CLIENTE INVENTADO', VENDEDOR: vera.name }),
+    fila(TX + 1, { DESCRIPCION: 'MUESTRA CLIENTE INVENTADO', VENDEDOR: vera.name, DESCITEM: 'Botella', IMPORTEMONPRINCIPAL: 5000 }),
+    // De Lu, la cargó Compras (no es usuario: no es dueña); FP DEMO.
+    fila(TX + 2, { EMPRESA: 'FP DEMO', DESCRIPCION: 'MUESTRAS VARIAS', VENDEDOR: lu.name, NOMBREUSUARIOALTA: 'Persona De Compras' }),
+    // Sin dueña: la cargó Compras sin sigla ni vendedor.
+    fila(TX + 3, { DESCRIPCION: 'MUESTRA SIN MARCA', NOMBREUSUARIOALTA: 'Persona De Compras' }),
+    // No son: con PDV escrito, anulada, personal, y una OC común.
+    fila(TX + 4, { DESCRIPCION: 'MUESTRA PDV 31205', VENDEDOR: vera.name }),
+    fila(TX + 5, { DESCRIPCION: 'MUESTRA ANULADA', VENDEDOR: vera.name, ESTADO: 'Anulada' }),
+    fila(TX + 6, { DESCRIPCION: 'MUESTRAS PERSONALES', VENDEDOR: vera.name }),
+    fila(TX + 7, { DESCRIPCION: 'COMPRA DE STOCK', PRODUCTO: 'Gorra', DESCITEM: 'Gorra roja', VENDEDOR: vera.name }),
+  ];
+  server = http.createServer((req, res) => {
+    const url = new URL(req.url, 'http://x');
+    const send = (b) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(b)); };
+    if (url.pathname === '/fin/oauth/token') return res.end('"token-de-prueba"');
+    if (url.pathname === '/fin/reports/ANALISISORDENESCOMPRA') {
+      assert.equal(url.searchParams.get('PARAMWEBREPORT_Empresa'), '[EMPRE01,7]', 'las dos empresas');
+      return send(url.searchParams.get('PARAMWEBREPORT_dimension') ? [] : filas);
+    }
+    res.statusCode = 404; send({ error: 'no simulado' });
+  });
+  await new Promise((r) => server.listen(8797, r));
+});
+after(() => server.close());
+
+const mias = async (u, q = '') => (await api('GET', `/recorridos/muestras${q}`, undefined, u)).data;
+const deTx = (d, tx) => d.muestras.find((m) => m.oc === `OC ${tx % 100000}`);
+
+test('muestras: llegan de Finnegans con su dueña, y cada una ve las suyas', async () => {
+  const tok = (await api('POST', '/tokens', { name: `Muestras ${RUN}`, source: 'api' })).data.token;
+  const hook = (ruta, method = 'GET') => fetch(`${BASE}/hooks/muestras/${ruta}`, { method, headers: { authorization: `Bearer ${tok}` } });
+  assert.equal((await fetch(`${BASE}/hooks/muestras/sincronizar`, { method: 'POST' })).status, 401, 'sin token, no');
+  const s = await (await hook('sincronizar?dias=10', 'POST')).json();
+  assert.ok(s.muestras >= 3 && s.no_son >= 3, JSON.stringify(s));
+  const s2 = await (await hook('sincronizar?dias=10', 'POST')).json();
+  assert.equal(s2.nuevas, 0, 'la segunda lectura no duplica');
+
+  // Admin (el usuario de desarrollo) ve todas, con el filtro por unidad y vendedora.
+  const todas = await mias(undefined);
+  const m1 = deTx(todas, TX + 1), m2 = deTx(todas, TX + 2), m3 = deTx(todas, TX + 3);
+  assert.ok(m1 && m2 && m3, 'las tres muestras');
+  for (const tx of [4, 5, 6, 7]) assert.equal(deTx(todas, TX + tx), undefined, `la OC ${tx} no es muestra`);
+  assert.equal(m1.owner_id, vera.id); assert.equal(m1.unidad, 'shop');
+  assert.deepEqual(m1.items.map((i) => i.nombre), ['Mochila azul', 'Botella'], 'del genérico MUESTRAS 21% sale lo que dice el renglón');
+  assert.equal(m1.costo, 23300); assert.equal(m1.estado, 'pedida');
+  assert.match(m1.oc_url, /go\.finneg\.com.*pk=\d+/);
+  assert.equal(m2.owner_id, lu.id, 'por VENDEDOR, aunque la cargó Compras');
+  assert.equal(m3.owner_id, null, 'Compras no es dueña');
+  assert.ok(deTx(await mias(undefined, '?unidad=shop'), TX + 1) && !deTx(await mias(undefined, '?unidad=shop'), TX + 2), 'filtro por unidad');
+  assert.ok(deTx(await mias(undefined, '?duena=sin'), TX + 3) && !deTx(await mias(undefined, '?duena=sin'), TX + 1), 'filtro sin dueña');
+
+  // Vera ve las suyas; Lu no ve las de Vera ni las sin dueña; Back office ve todas; Marketing no entra.
+  const v = await mias(vera);
+  assert.ok(deTx(v, TX + 1) && !deTx(v, TX + 2) && !deTx(v, TX + 3));
+  assert.equal(v.puede.asignar, false);
+  assert.ok(!deTx(await mias(lu), TX + 1));
+  const c = await mias(carmen);
+  assert.ok(deTx(c, TX + 1) && deTx(c, TX + 2) && deTx(c, TX + 3) && c.puede.asignar, 'Back office ve todas y asigna');
+  assert.equal((await api('GET', '/recorridos/muestras', undefined, eros)).status, 403, 'Marketing no');
+  assert.equal((await api('GET', `/recorridos/muestras/${m1.id}`, undefined, lu)).status, 404, 'la de otra no se abre');
+});
+
+test('muestras: mover, asignar, conflicto y «Solo mira»', async () => {
+  const todas = await mias(undefined);
+  const m1 = deTx(todas, TX + 1), m3 = deTx(todas, TX + 3);
+  const r = await api('PATCH', `/recorridos/muestras/${m1.id}`, { estado: 'en_cliente', nota: 'Para la reunión', antes: m1.actualizada }, vera);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.estado, 'en_cliente');
+  assert.equal(r.data.historial[0].que, 'Cambió la nota');
+  assert.ok(r.data.historial.some((h) => h.que === 'Cambió el estado' && h.a === 'En el cliente'));
+  assert.equal((await api('PATCH', `/recorridos/muestras/${m1.id}`, { estado: 'devuelta', antes: m1.actualizada }, vera)).status, 409, 'con una versión vieja, 409');
+  assert.equal((await api('PATCH', `/recorridos/muestras/${m1.id}`, { owner_id: lu.id }, vera)).status, 403, 'Ventas no asigna dueña');
+  assert.equal((await api('PATCH', `/recorridos/muestras/${m1.id}`, { estado: 'pedido' }, vera)).status, 400, '«Terminó en pedido» no se pone a mano');
+  // Back office asigna la sin dueña a Vera, en lote; ahora Vera la ve. La lectura de Finnegans no le cambia la dueña.
+  const l = await api('POST', '/recorridos/muestras/lote', { ids: [m3.id], owner_id: vera.id }, carmen);
+  assert.equal(l.status, 200, JSON.stringify(l.data));
+  assert.ok(deTx(await mias(vera), TX + 3));
+  // En lote, si una no se puede, ninguna: Lu no puede mover la de Vera.
+  assert.equal((await api('POST', '/recorridos/muestras/lote', { ids: [m1.id], estado: 'regalada' }, lu)).status, 404);
+  const v = await api('POST', '/recorridos/muestras/lote', { ids: [m1.id, m3.id], estado: 'en_formas' }, vera);
+  assert.equal(v.data.cambiadas, 2);
+  assert.equal((await api('POST', '/recorridos/muestras', { descripcion: 'X' }, mira)).status, 403, '«Solo mira» no carga');
+});
+
+test('muestras: a mano, y «Terminó en pedido» por el negocio, también si se ata después', async () => {
+  const emp = (await api('POST', '/records/company', { props: { name: `Empresa Muestras ${RUN}` } }, vera)).data;
+  const neg = (await api('POST', '/records/deal', { props: { dealname: `Negocio Muestras ${RUN}`, pipeline: 'default', amount: 1000 }, associations: [emp.id] }, vera)).data;
+  assert.ok(neg?.id, JSON.stringify(neg));
+  // A mano, atada al negocio (todavía sin pedido): la empresa sale del negocio.
+  const a = await api('POST', '/recorridos/muestras', { descripcion: `Mochilas de stock ${RUN}`, items: [{ nombre: 'Mochila', cantidad: 2 }], deal_id: neg.id }, vera);
+  assert.equal(a.status, 200, JSON.stringify(a.data));
+  assert.equal(a.data.origen, 'manual'); assert.equal(a.data.estado, 'en_formas'); assert.equal(a.data.owner_id, vera.id);
+  assert.equal(a.data.empresa?.id, emp.id, 'la empresa del negocio');
+  assert.equal((await api('POST', '/recorridos/muestras', { descripcion: 'Para Lu', owner_id: lu.id }, vera)).status, 403, 'Ventas no la carga a nombre de otra');
+  // El negocio termina en pedido: la muestra lo toma sola.
+  const ped = (await api('POST', '/records/order', { props: { hs_order_name: `PDV Muestras ${RUN}` } })).data;
+  assert.equal((await api('POST', '/associations', { from_id: neg.id, to_id: ped.id })).status, 200);
+  const d = (await api('GET', `/recorridos/muestras/${a.data.id}`, undefined, vera)).data;
+  assert.equal(d.estado, 'pedido'); assert.equal(d.pedido?.id, ped.id);
+  assert.ok(d.historial.some((h) => h.que.startsWith('Su negocio terminó en pedido')));
+  // Otra, a la que le atan después el negocio que ya tenía pedido.
+  const b = (await api('POST', '/recorridos/muestras', { descripcion: `Botellas ${RUN}`, estado: 'en_cliente' }, vera)).data;
+  const e = await api('PATCH', `/recorridos/muestras/${b.id}`, { deal_id: neg.id }, vera);
+  assert.equal(e.data.estado, 'pedido', 'atar después un negocio con pedido también la marca');
+  // Después se puede mover igual (queda el pedido anotado).
+  assert.equal((await api('PATCH', `/recorridos/muestras/${b.id}`, { estado: 'devuelta' }, vera)).data.pedido?.id, ped.id);
+});
+
+test('muestras: desde el conector, con los mismos permisos', async () => {
+  const tokenDe = async (u) => (await api('POST', '/tokens', { name: `MCP ${u.name}`, source: 'mcp', user_id: u.id })).data.token;
+  const mcp = (tok) => async (name, args = {}) => (await (await fetch(`${BASE}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
+  const deVera = mcp(await tokenDe(vera)), deLu = mcp(await tokenDe(lu)), deEros = mcp(await tokenDe(eros));
+  const lista = await deVera('muestras', { q: 'cliente inventado' });
+  assert.equal(lista.isError, undefined, lista.content?.[0]?.text);
+  const m1 = deTx(lista.structuredContent, TX + 1);
+  assert.ok(m1);
+  const n = await deVera('muestra_editar', { id: m1.id, nota: 'Desde Claude' });
+  assert.equal(n.structuredContent.nota, 'Desde Claude');
+  assert.equal(n.structuredContent.historial[0].origen, 'mcp');
+  assert.equal((await deLu('muestra', { id: m1.id })).isError, true, 'la de otra, tampoco por Claude');
+  assert.equal((await deVera('muestra_editar', { id: m1.id, owner_id: lu.id })).isError, true, 'Ventas no asigna, tampoco por Claude');
+  assert.match((await deEros('muestras', {})).content[0].text, /perfil Marketing/);
+  const c = await deVera('muestra_cargar', { descripcion: `Desde Claude ${RUN}` });
+  assert.equal(c.structuredContent.origen, 'manual');
+});

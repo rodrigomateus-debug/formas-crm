@@ -71,6 +71,7 @@ import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuE
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
+import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
@@ -2047,6 +2048,14 @@ api.get('/recorridos/config', async (c) => {
 });
 api.put('/recorridos/config', async (c) => c.json(await guardarRecorridosConfig(c.env.DB, c.get('ctx'), await c.req.json())));
 api.post('/recorridos/historial', async (c) => c.json(await importarHistorial(c.env, c.get('ctx'), await c.req.json().catch(() => ({})))));
+
+// ---------- Muestras (muestras.ts, docs/MUESTRAS.md): la pestaña Muestras de Recorridos ----------
+// Quién ve y edita lo decide muestras.ts (admin y Back office, todas; Ventas, las suyas; Marketing no entra a Recorridos).
+api.get('/recorridos/muestras', async (c) => c.json(await listarMuestras(c.env, c.get('ctx').user, c.req.query())));
+api.post('/recorridos/muestras', async (c) => c.json(await crearMuestra(c.env, c.get('ctx'), await c.req.json())));
+api.post('/recorridos/muestras/lote', async (c) => c.json(await moverMuestras(c.env, c.get('ctx'), await c.req.json())));
+api.get('/recorridos/muestras/:id', async (c) => c.json(await verMuestra(c.env, c.get('ctx').user, Number(c.req.param('id')))));
+api.patch('/recorridos/muestras/:id', async (c) => c.json(await editarMuestra(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
 
 // ---------- Cronograma (cronograma.ts): entregas, ingresos, retiros y egresos por día, y la ruta de cada día ----------
 

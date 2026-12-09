@@ -4,6 +4,7 @@ import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, us
 import { PestanasVistas, esFija, useOrdenPestanas, type VistaGuardada } from '../vistas';
 import { UnidadFilter } from './QuickFilters';
 import { Avatar, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, OcLinks, type OcRef } from '../components';
+import { CargarNc, DetalleNc } from './NoConformidades';
 import { Select } from '../Select';
 import { SelectorFecha } from '../Fecha';
 import { cumple, cumpleCreado, DE_LISTA, FiltroEncabezado, FiltrosActivos, hayFiltros, limpiar, type ColFiltro, type Ctx as CtxFiltros, type FiltrosCol, type Rango } from './ProduccionFiltros';
@@ -539,6 +540,21 @@ function BotonMailImpresor({ a }: { a: { task_id: string; nombre: string } }) {
   return <button type="button" className="btn ghost xs" onClick={abrir} title="Mail al impresor (se abre en Gmail para revisar y mandar)" aria-label={`Mail al impresor de ${a.nombre}`}><Icon name="email" size={14} /></button>;
 }
 
+// «Reportar un problema» (No conformidades, NoConformidades.tsx): la carga con el pedido y este artículo ya elegidos.
+function BotonNc({ a, p }: { a: { task_id: string; nombre: string }; p: Pdv }) {
+  const [abierto, setAbierto] = useState(false);
+  const [nc, setNc] = useState<number | null>(null);
+  return <>
+    <button type="button" className="btn ghost xs" title="Reportar un problema (no conformidad)" aria-label={`Reportar un problema con ${a.nombre}`}
+      onClick={(e) => { e.stopPropagation(); setAbierto(true); }}><Icon name="alert" size={14} /></button>
+    {(abierto || nc) && <div onClick={(e) => e.stopPropagation()}>
+      {abierto && <CargarNc recordId={p.record_id!} pedidoNombre={p.pedido ?? (p.npdv ? `PDV ${p.npdv}` : p.nombre)} taskId={a.task_id}
+        onClose={() => setAbierto(false)} onListo={(n) => { setAbierto(false); setNc(n.id); }} />}
+      {nc && <DetalleNc id={nc} onClose={() => setNc(null)} />}
+    </div>}
+  </>;
+}
+
 // Las columnas opcionales de la lista: por ahora, la fecha de creación del PDV.
 // ---------- Gente ----------
 
@@ -947,6 +963,7 @@ function FilaArticulo({ a, p, v, ed, editar, provs, imps, listo, clic, cls, ocul
       <td><span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
         {ed && !enGrupo && !a.kit && !a.grupo && !CERRADOS.includes(a.estado) && <BotonPieza a={a} agregar={(nombre) => editar(p, a.task_id, 'pieza', nombre)} />}
         {v.puede_editar && a.impresor && !CERRADOS.includes(a.estado) && <BotonMailImpresor a={a} />}
+        {p.record_id && !enGrupo && <BotonNc a={a} p={p} />}
         {a.url && <a href={a.url} target="_blank" rel="noreferrer" className="btn ghost xs" title="Abrir en ClickUp" aria-label={`Abrir ${a.nombre} en ClickUp`}><Icon name="external" size={14} /></a>}
       </span></td>
     </tr>

@@ -58,6 +58,7 @@ import { actualizarFotos, fotosEstado } from './fotos';
 import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
 import { montosDesdePedidos, tienePedidos } from './montos';
 import { borrarIdea, cambiarEstadoIdea, crearIdea, editarIdea, listarIdeas, votarIdea } from './ideas';
+import { adjuntarNc, articulosDePedido, borrarNc, crearNc, editarNc, listarNc, opcionesNc, permisos as permisosNc, quitarAdjuntoNc, verAdjuntoNc, verNc } from './noConformidades';
 import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
 import { Budget } from './budget';
 import { resumenDireccion } from './direccion';
@@ -1961,6 +1962,22 @@ api.delete('/productos/notas/fotos/:fotoId', async (c) => {
 });
 api.get('/productos/notas/fotos/:fotoId', async (c) => fotoNotaProducto(c.env, Number(c.req.param('fotoId'))));
 api.get('/productos/notas/:id/foto', async (c) => primeraFotoNota(c.env, Number(c.req.param('id'))));
+
+// ---------- No conformidades (noConformidades.ts, docs/NO-CONFORMIDADES.md) ----------
+// Los permisos (quién ve, carga, trata y borra) están en noConformidades.ts: valen igual para la pantalla y para Claude.
+api.get('/no-conformidades', async (c) => c.json(await listarNc(c.env.DB, c.get('ctx'), c.req.query())));
+api.get('/no-conformidades/opciones', async (c) => c.json({ ...opcionesNc(), puede: permisosNc(c.get('ctx').user) }));
+api.get('/no-conformidades/pedido/:id{[0-9]+}/articulos', async (c) => c.json(await articulosDePedido(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+api.post('/no-conformidades', async (c) => c.json(await crearNc(c.env, c.get('ctx'), await c.req.json()), 201));
+api.get('/no-conformidades/:id{[0-9]+}', async (c) => c.json(await verNc(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+api.patch('/no-conformidades/:id{[0-9]+}', async (c) => c.json(await editarNc(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
+api.delete('/no-conformidades/:id{[0-9]+}', async (c) => c.json(await borrarNc(c.env, c.get('ctx'), Number(c.req.param('id')))));
+api.post('/no-conformidades/:id{[0-9]+}/adjuntos', async (c) => {
+  const form = await c.req.formData();
+  return c.json(await adjuntarNc(c.env, c.get('ctx'), Number(c.req.param('id')), form.getAll('archivo').filter((f): f is File => f instanceof File)), 201);
+});
+api.get('/no-conformidades/adjuntos/:aid{[0-9]+}', async (c) => verAdjuntoNc(c.env, c.get('ctx'), Number(c.req.param('aid'))));
+api.delete('/no-conformidades/adjuntos/:aid{[0-9]+}', async (c) => c.json(await quitarAdjuntoNc(c.env, c.get('ctx'), Number(c.req.param('aid')))));
 
 // ---------- Charla semanal con la IA (charlas.ts, docs/CHARLAS.md) ----------
 // Cada una ve y revisa lo suyo (el back office, también lo de quienes atiende; los administradores, todo). La charla la empieza

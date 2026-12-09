@@ -81,7 +81,7 @@ export async function importarNc(env: Env, ctx: Ctx, body: { casos?: unknown; pr
       fecha_cierre: fecha(c.fCierre), verificacion: deLista(c.verificacion, VERIFICACIONES), obs: txt(c.obs) || null, todos_productos: c.productosTodos ? 1 : 0,
       created_by: createdBy ?? null, cargo_nombre: createdBy ? null : (txt(cargo || c.creadoPor, 120) || null),
       // Ya avisadas en Studio: el Hub no vuelve a mandar nada al importarlas.
-      avisado_area: area ?? deLista(c.destinatario, DESTINOS), avisado_grave: sev === 'Grave' || sev === 'Crítica' ? 1 : 0, avisado_cierre: estado === 'Cerrada' ? now() : null,
+      avisado_area: area ?? deLista(c.destinatario, DESTINOS), avisado_grave: sev === 'Grave' || sev === 'Crítica' ? 1 : 0, avisado_cierre: estado === 'Cerrada' || estado === 'En verificación' ? now() : null,
     };
     const items = (Array.isArray(c.productos) ? c.productos : []).filter((p) => txt(p?.nombre)).slice(0, 100);
     const ya = await db.prepare('SELECT id, numero, origen, updated_by, created_at, updated_at FROM no_conformidades WHERE studio_id = ?').bind(sid)

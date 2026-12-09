@@ -29,6 +29,7 @@ import { leerPendientes } from './remitos';
 import { cerrarPendientes } from './rendimiento';
 import { login } from './login';
 import { resumirPendientes } from './darwin';
+import { crearCharlasDeLaSemana, procesarPendientes as procesarCharlas } from './charlas';
 import { cerrarVisitas, documentosApi, visor } from './documentos';
 import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { dispararSincroPedidos } from './sincrostp';
@@ -197,6 +198,10 @@ export default {
         if (turno === 2) await safe(() => revisarColgados(env));
         // Lo que se entrega el próximo día hábil, a cada vendedora (a las 16, una vez por día): sale en los avisos de abajo.
         await safe(() => avisarEntregasManana(env));
+        // Charla semanal con la IA (charlas.ts): el día y la hora configurados se arma la de cada participante (sale en los avisos
+        // de abajo), y las que terminaron y ElevenLabs todavía estaba procesando pasan a propuestas.
+        await safe(() => crearCharlasDeLaSemana(env, event.scheduledTime));
+        await safe(() => procesarCharlas(env));
         // Producción sin ClickUp: el recordatorio de lo que vence el próximo día hábil (una vez por día, produccionhub.ts).
         await safe(() => recordatoriosProduccion(env));
         await safe(() => correrAvisos(env, b));

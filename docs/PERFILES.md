@@ -44,6 +44,8 @@ Una vendedora (perfil Comercial que no es administradora) ve:
   dice solo qué se hace, quién va y la zona. Sin la Ruta del día; no edita.
 - **Recorridos** ([RECORRIDOS.md](RECORRIDOS.md)): carga sus encargos y ve los suyos. En los próximos días ve a qué
   proveedores e impresores va el recorrido; lo de clientes que no son suyos dice solo «Un cliente» y la localidad.
+- **Charla semanal con la IA** (08/12/2026, [CHARLAS.md](CHARLAS.md)): hace la suya y aprueba o descarta lo que propone la
+  IA; el back office ve y revisa también las de quienes atiende. La configuración y «Las de todas», los administradores.
 
 No ve ni hace:
 

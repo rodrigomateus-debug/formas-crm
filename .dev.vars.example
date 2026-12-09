@@ -49,3 +49,6 @@ AWS_SES_ACCESS_KEY_ID=prueba
 AWS_SES_SECRET_ACCESS_KEY=prueba
 SES_API_URL=http://localhost:8789
 MK_SECRET=prueba-links-de-baja
+# Charla semanal con la IA (test/charlas.test.mjs): ElevenLabs simulado en el mismo puerto que Claude.
+ELEVENLABS_API_KEY=prueba
+ELEVENLABS_API_URL=http://localhost:8797/elevenlabs

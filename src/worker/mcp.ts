@@ -22,6 +22,7 @@ import { FICHA_TOOLS } from './fichaMcp';
 import { CALENDARIO_TOOLS } from './calendarioMcp';
 import { RECORRIDOS_TOOLS } from './recorridosMcp';
 import { ANALITICAS_TOOLS } from './analiticasMcp';
+import { CHARLAS_TOOLS } from './charlasMcp';
 import { llamarApi, type Exec } from './mcpPuente';
 import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
@@ -549,6 +550,8 @@ const TOOLS: Tool[] = [
   ...ANALITICAS_TOOLS,
   ...CONVERSACION_TOOLS,
   ...PEDIDOS_TOOLS,
+  // Charla semanal con la IA (charlasMcp.ts): agenda, transcripción y aprobar o descartar lo que propone.
+  ...CHARLAS_TOOLS,
   // Facturación desde el Hub (facturacion.ts, docs/FACTURACION.md): solo para el agente de facturación (o un administrador).
   // El agente nunca aprueba: la emisión se aprueba en la pantalla, con la sesión de una persona con «Aprueba facturas».
   {

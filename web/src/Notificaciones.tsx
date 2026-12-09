@@ -90,7 +90,13 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
       return { titulo: <>Facturación de {reg}</>, detalle: n.by_user ? `${quien} ${t}` : t.charAt(0).toUpperCase() + t.slice(1), icono: 'task', destino: aReg };
     }
     // Ya está facturado (facturacion.ts, avisarFacturado): a la vendedora y su back office; lleva al pedido, donde está la factura.
+    // Producción sin ClickUp (avisos.ts, avisarVendedoresPdv; produccionhub.ts, recordatoriosProduccion).
+    case 'pdv_completo': return { titulo: <>Artículos completos en {reg}</>, detalle: n.texto, icono: 'check', destino: aReg };
+    case 'pdv_entregado': return { titulo: <>Entrega completada: {reg}</>, detalle: n.texto, icono: 'truck', destino: aReg };
+    case 'pdv_vence': return { titulo: <>Vence mañana {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
     case 'facturado': return { titulo: <>Ya está facturado {reg}</>, detalle: n.texto ? `${n.texto} · ver la factura` : 'Ver la factura', icono: 'receipt', destino: aReg };
+    // La charla semanal con la IA (charlas.ts): lista para hacerla o con cambios para revisar.
+    case 'charla': return { titulo: <>Tu <b>charla de la semana</b></>, detalle: n.texto, icono: 'chat', destino: '/charla' };
     default: return { titulo: <><b>{quien}</b> te asignó {reg}</>, detalle: null, icono: n.object_type ?? 'note', destino: aReg };
   }
 }

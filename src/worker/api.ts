@@ -1,4 +1,5 @@
 import { procesarSalidaClickup } from './clickup';
+import { borradorImpresor } from './produccionhub';
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
 import { despertarAgente, estadoDisparo, pedirUrgente } from './facturacionDisparo';
@@ -52,11 +53,13 @@ import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefect
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { actualizarBoceto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
+import { proximaSincro, sincronizarPedido } from './sincroPedido';
 import { fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
 import { actualizarFotos, fotosEstado } from './fotos';
 import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
 import { montosDesdePedidos, tienePedidos } from './montos';
 import { borrarIdea, cambiarEstadoIdea, crearIdea, editarIdea, listarIdeas, votarIdea } from './ideas';
+import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
 import { Budget } from './budget';
 import { resumenDireccion } from './direccion';
 import { inicioProduccion } from './inicioprod';
@@ -1369,6 +1372,22 @@ api.post('/records/order/:id/razon-social', async (c) => {
   return c.json(await asignarRazon(c.env.DB, ctx, rec.id, await c.req.json()));
 });
 
+// «Sincronizar ahora» (sincroPedido.ts): el pago, el saldo, lo por facturar, las facturas y el remito de un pedido, leídos de Finnegans
+// en el momento. Cualquiera que vea el pedido y no sea de solo lectura; un pedido, una vez cada 5 minutos (y hasta 30 por hora).
+api.post('/records/order/:id/sincronizar', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
+  return c.json(await sincronizarPedido(c.env, ctx, rec.id));
+});
+// La última sincronización del pedido y cuándo se puede de nuevo (para el botón).
+api.get('/records/order/:id/sincronizar', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  const r = await c.env.DB.prepare('SELECT at, resultado FROM pedido_sincro WHERE record_id = ?').bind(rec.id).first<{ at: string; resultado: string | null }>();
+  return c.json({ ultima: r ? { at: r.at, ...JSON.parse(r.resultado || '{}') } : null, proximo: await proximaSincro(c.env.DB, rec.id) });
+});
+
 // Un administrador cambia el tipo de un renglón del pedido: producto o servicio (servicios.ts). El estado del pedido se
 // vuelve a calcular en la próxima sincronización con ClickUp.
 api.put('/records/order/:id/products/tipo', async (c) => {
@@ -1951,6 +1970,8 @@ api.post('/produccion/:task/piezas', async (c) => {
   const b = await c.req.json<{ nombre?: unknown }>();
   return c.json(await agregarPieza(c.env, c.get('ctx'), c.req.param('task'), b.nombre));
 });
+// El mail al impresor de un artículo (produccionhub.ts): armado para abrir en Gmail, no se manda nada.
+api.get('/produccion/:task/borrador-impresor', async (c) => c.json(await borradorImpresor(c.env.DB, c.get('ctx').user, c.req.param('task'))));
 api.patch('/produccion/:task', async (c) => {
   const b = await c.req.json<{ campo?: string; valor?: unknown }>();
   return c.json({ pdv: await editarProduccion(c.env, c.get('ctx'), c.req.param('task'), String(b.campo ?? ''), b.valor) });
@@ -2006,6 +2027,21 @@ api.delete('/productos/notas/fotos/:fotoId', async (c) => {
 });
 api.get('/productos/notas/fotos/:fotoId', async (c) => fotoNotaProducto(c.env, Number(c.req.param('fotoId'))));
 api.get('/productos/notas/:id/foto', async (c) => primeraFotoNota(c.env, Number(c.req.param('id'))));
+
+// ---------- Charla semanal con la IA (charlas.ts, docs/CHARLAS.md) ----------
+// Cada una ve y revisa lo suyo (el back office, también lo de quienes atiende; los administradores, todo). La charla la empieza
+// solo la vendedora. La configuración, los administradores.
+api.get('/charlas', async (c) => c.json(await listarCharlas(c.env.DB, c.get('ctx'), c.req.query())));
+api.get('/charlas/mia', async (c) => c.json(await charlaDeLaSemana(c.env, c.get('ctx'), num(c.req.query('user_id')), c.executionCtx)));
+api.get('/charlas/inicio', async (c) => c.json(await charlaParaInicio(c.env, c.get('ctx'), c.executionCtx)));
+api.get('/charlas/config', async (c) => c.json(await verCharlasConfig(c.env, c.get('ctx'))));
+api.put('/charlas/config', async (c) => c.json(await guardarCharlasConfig(c.env, c.get('ctx'), await c.req.json())));
+api.get('/charlas/:id{[0-9]+}', async (c) => c.json(await verCharla(c.env, c.get('ctx'), Number(c.req.param('id')), c.executionCtx)));
+api.post('/charlas/:id{[0-9]+}/agenda', async (c) => c.json(await rearmarAgenda(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+api.post('/charlas/:id{[0-9]+}/iniciar', async (c) => c.json(await iniciarCharla(c.env, c.get('ctx'), Number(c.req.param('id')))));
+api.post('/charlas/:id{[0-9]+}/terminar', async (c) => c.json(await terminarCharla(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json(), c.executionCtx)));
+api.post('/charlas/:id{[0-9]+}/aprobar-todas', async (c) => c.json(await aprobarTodas(c.env, c.get('ctx'), c.executionCtx, Number(c.req.param('id')))));
+api.post('/charlas/propuestas/:id{[0-9]+}', async (c) => c.json(await revisarPropuesta(c.env, c.get('ctx'), c.executionCtx, Number(c.req.param('id')), await c.req.json())));
 
 // ---------- Buzón de ideas (ideas.ts): Chispín, abajo a la derecha. Todos proponen y votan; los administradores las marcan ----------
 

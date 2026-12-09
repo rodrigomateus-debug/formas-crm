@@ -6,6 +6,7 @@ import { lindo } from '../pages/Cronograma';
 import { cuando, resumen, hoyIso, sumar, ESTADO, type Encargo } from '../pages/Recorridos';
 import { useNoLeidas } from '../pages/Conversacion';
 import { TareaRapida } from './Movil';
+import { CharlaInicio } from '../pages/Charla';
 import { FilaTarea, PanelTarea, useCambiosTarea } from './TareasChatMovil';
 import { Fallo, useCarga, usePuedeEscribir } from './base';
 
@@ -47,6 +48,8 @@ export default function Hoy() {
         <h1>Hola, {meta.me.name.split(' ')[0]}</h1>
         <p className="muted">{fecha.charAt(0).toUpperCase() + fecha.slice(1)}</p>
       </div>
+
+      <CharlaInicio movil />
 
       <section className="m-sec" aria-label="Tareas">
         <div className="m-sec-cab"><h2>Tareas</h2>{vencidas > 0 && <span className="m-pill mal">{vencidas} vencida{vencidas === 1 ? '' : 's'}</span>}

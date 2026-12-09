@@ -3848,3 +3848,52 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 /* Base ocupada (lib.tsx, AvisoBaseOcupada): arriba de los otros avisos, sin ícono de error. */
 .toast.toast-ocupada { bottom: 72px; }
 .empty .btn { margin-top: 12px; }
+
+/* Charla semanal con la IA (pages/Charla.tsx) */
+.charla-cuerpo { max-width: 860px; gap: 14px; }
+.charla-temas { padding: 6px 20px 14px; }
+.charla-tema { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--ui-line); }
+.charla-tema:last-child { border-bottom: 0; }
+.charla-n { flex: none; width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; font-weight: 600; }
+.charla-empezar { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.charla-empezar .btn { height: 44px; padding: 0 18px; font-size: 15px; }
+.charla-vivo { padding: 20px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
+.charla-onda { width: 140px; height: 140px; border-radius: 70px; display: grid; place-items: center; text-align: center; font-weight: 600; background: var(--accent-soft); color: var(--accent-ink); }
+.charla-vivo.ia .charla-onda { animation: charla-pulso 1.2s ease-in-out infinite; }
+.charla-vivo.vos .charla-onda { background: var(--ui-positive-soft); color: var(--ui-positive-ink); }
+@keyframes charla-pulso { 50% { transform: scale(1.06); } }
+@media (prefers-reduced-motion: reduce) { .charla-vivo.ia .charla-onda { animation: none; } }
+.charla-lineas { width: 100%; max-width: 560px; font-size: 13px; }
+.charla-lineas p, .charla-trans p { margin: 4px 0; }
+.charla-lineas .vos, .charla-trans .vendedora { color: var(--ui-ink); }
+.charla-lineas .ia, .charla-trans .ia { color: var(--text-3); }
+.charla-ayuda { padding: 10px 20px 0; margin: 0; }
+.charla-props { padding: 6px 20px 14px; }
+.charla-prop { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--ui-line); }
+.charla-prop:last-child { border-bottom: 0; }
+.charla-prop.descartada { opacity: .6; }
+.charla-que { line-height: 2.2; }
+.charla-que .input { display: inline-block; width: auto; vertical-align: middle; margin: 0 4px; }
+.charla-que .input.grow { width: min(100%, 420px); }
+.charla-que textarea.input { display: block; margin: 4px 0 0; line-height: 1.4; }
+.charla-prop > .tag { align-self: flex-start; }
+.charla-resumen { padding: 12px 20px; margin: 0; white-space: pre-wrap; }
+.charla-trans { padding: 12px 20px; }
+.charla-trans summary { cursor: pointer; font-weight: 600; }
+.charla-config { max-width: 640px; gap: 14px; }
+.charla-quienes { margin: 8px 0 4px; }
+.charla-tabla tr.clickable { cursor: pointer; }
+
+/* «Sincronizar ahora» (SincronizarPedido.tsx): al lado del estado de la entrega en el Cronograma y en la ficha del pedido. */
+.cr-sincro { width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--ui-line, #e3e6ee); background: var(--ui-card, #fff); padding: 0; display: grid; place-items: center;
+  color: var(--ui-ink-2); cursor: pointer; flex: none; }
+.cr-sincro:hover, .cr-sincro:focus-visible { color: var(--accent-ink); border-color: var(--accent-ink); }
+.cr-sincro:disabled { cursor: progress; }
+.cr-sincro.girando svg, .sincro-btn.girando svg { animation: girar .9s linear infinite; }
+.pago-fin { display: flex; flex-direction: column; gap: 6px; }
+.pago-fin .sincro-btn { align-self: flex-start; }
+
+/* Tarjeta «Tu charla de la semana» en Inicio (Charla.tsx) */
+.charla-inicio { display: flex; align-items: center; gap: 16px; padding: 16px 20px; flex-wrap: wrap; margin-bottom: 16px; }
+.charla-inicio-txt { flex: 1; min-width: 220px; }
+.charla-inicio h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; font-size: 16px; }

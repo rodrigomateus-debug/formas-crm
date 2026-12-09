@@ -482,4 +482,5 @@ async function main() {
   console.log(`Consultas a Finnegans en esta corrida: ${consultas.n}.`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main().catch((e) => { console.error(e.message); process.exit(1); });
+// Solo al correrlo con node: el Worker importa las funciones de arriba para sincronizar un pedido (src/worker/sincroPedido.ts).
+if (typeof process !== 'undefined' && process.argv?.[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(e.message); process.exit(1); });

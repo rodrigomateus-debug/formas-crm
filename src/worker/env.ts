@@ -79,6 +79,10 @@ export interface Env {
   GITHUB_DISPATCH_TOKEN?: string;
   GITHUB_REPO?: string;      // por defecto rodrigomateus-debug/formas-crm
   GITHUB_API_URL?: string;   // solo para pruebas: GitHub simulado
+  // Charla semanal con la IA (charlas.ts, docs/CHARLAS.md): la clave de ElevenLabs, con permiso de Agents (conexión firmada y
+  // leer conversaciones). Sin la clave, «Mi charla» avisa que falta.
+  ELEVENLABS_API_KEY?: string;
+  ELEVENLABS_API_URL?: string;   // solo para pruebas: ElevenLabs simulado
 }
 
 // Perfiles (pedido de Rodrigo del 02/11/2026): el área de cada usuario. Admin ve y puede todo; Comercial es el perfil

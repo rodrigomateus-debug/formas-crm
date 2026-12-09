@@ -80,6 +80,15 @@ export const PRODUCCION_TOOLS: Tool[] = [
     },
   },
   {
+    name: 'produccion_mail_impresor',
+    description: 'Arma el mail al impresor de un artículo (`tarea`: su task_id): los artículos abiertos del mismo PDV que van a ese impresor, con cantidad, '
+      + 'talle, boceto aprobado y fechas. Devuelve para quién (el mail del contacto de la empresa del impresor, si tiene), el asunto, el texto y el link que '
+      + 'abre Gmail con el mail listo. No manda nada. Solo Producción y administradores.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { tarea: { type: 'string' } }, required: ['tarea'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/produccion/${encodeURIComponent(String(a.tarea))}/borrador-impresor`),
+  },
+  {
     name: 'produccion_de_empresa',
     description: 'Lo que está en producción en un proveedor o un impresor (empresa del CRM): cada artículo abierto con su PDV, cliente, estado, cantidad, '
       + 'fechas de ingreso y retiro y si la empresa está como proveedor o impresor. No está en los perfiles Ventas ni Marketing.',

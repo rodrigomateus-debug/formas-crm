@@ -55,7 +55,8 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
 - **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros), `produccion_editar` (estado, asignados,
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
   `produccion_agregar_pieza` (kits desglosados), `produccion_de_empresa` (lo que está en un proveedor o impresor) y
-  `produccion_config` (unidades y réplica a ClickUp: mirarla Producción, cambiarla admin). La editan Producción y admin,
+  `produccion_config` (unidades y réplica a ClickUp: mirarla Producción, cambiarla admin) y `produccion_mail_impresor`
+  (el mail al impresor armado para abrir en Gmail). La editan Producción y admin,
   solo en las unidades que ya se trabajan en el CRM (todas, con la réplica apagada); Logística la mira; Ventas y
   Marketing no la tienen.
 - **Cronograma y Entregas** (`cronogramaMcp.ts`): `cronograma_semana`, `cronograma_ruta`, `cronograma_accion` (mover,
@@ -69,8 +70,13 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   Todos los perfiles, en las fichas que ven; «Solo mira» lee pero no escribe.
 - **Pedidos y Facturación** (`pedidosMcp.ts`): `pedido_detalle` (productos, razón social, direcciones, archivos y el
   recuadro Facturación), `negocio_datos_para_facturar`, `facturar_pedido` (pedir, responder al agente, pedir cambios,
-  urgente, cancelar; **aprobar sigue solo en la pantalla**), `razon_social_pedido` y `direcciones_pedido`. Mismos
+  urgente, cancelar; **aprobar sigue solo en la pantalla**), `razon_social_pedido`, `direcciones_pedido` y
+  `pedido_sincronizar` («Sincronizar ahora» con Finnegans: si está pago, saldo, facturas y remito; mismo límite de 5 minutos). Mismos
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
+- **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
+  resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),
+  `charla_aprobar_todas` y `charlas_config` (administradores). Cada una lo suyo; el back office, también lo de quienes
+  atiende. La charla de voz en sí queda en la pantalla (necesita el micrófono).
 
 ## Todo el Hub desde Claude (regla del 04/12/2026)
 

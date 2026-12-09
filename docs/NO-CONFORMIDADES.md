@@ -109,6 +109,24 @@ Como lo piden ISO 9001 10.2 y el 8D (doc de mejoras del 02/11: P7, P8, P10, P1 y
   conformidades y el Inicio (las atrasadas de cada uno; en Dirección, las graves atrasadas). Cada uno ve los de lo que ve.
   Conector: `no_conformidades_numeros`.
 
+## El cliente, el proveedor, las parecidas y las alertas (parte 6)
+
+- **Con el cliente** (P3): cuándo se le habló, qué se le ofreció, si aceptó (Sí, No, Lo está pensando) y cómo quedó, de 1 a 5.
+  Si dijo que no, la NC no se puede dar por resuelta. Lo cargan la ejecutiva de la cuenta, quien la cargó y quien la trata.
+  Los botones arman el mensaje (la propuesta, la pregunta de satisfacción) y abren WhatsApp o el mail de quien lo usa: el
+  Hub no le manda nada solo al cliente.
+- **Reclamo al proveedor** (P11): a quién (si no se pone, se sugiere el de los productos afectados cuando es uno solo),
+  cuándo y qué respondió; lo que devuelva va en «Recuperado del proveedor». Es parte del tratamiento. Los números suman
+  `por_proveedor`, `recuperado` y la `satisfaccion` promedio.
+- **Parecidas** (P9; `ncRelacion.ts`, `GET /api/no-conformidades/:id/parecidas`): las de los últimos 12 meses, entre las
+  que ve cada uno, con el mismo producto, proveedor o impresor, o la misma causa y cliente. Si una cerrada como «Eficaz»
+  tiene la misma causa y el mismo producto o proveedor, se ofrece «Marcar como no eficaz y reabrir».
+- **Alertas por producto** (P13; `GET /api/no-conformidades/alertas`): cuántos reclamos tuvo cada producto en 6 meses y
+  por qué, sin clientes ni pedidos. Se ven como «NC ×n» en Producción (por nombre) y en Productos (por SKU o nombre), y
+  llevan a la lista filtrada. Las ve todo el que entra a No conformidades.
+- Conector: `no_conformidad_parecidas`, `no_conformidades_alertas` y los campos nuevos en `no_conformidad_cargar` y
+  `no_conformidad_editar`.
+
 ## Permisos
 
 En [PERFILES.md](PERFILES.md#no-conformidades-pedido-de-rodrigo-del-09122026). Se controlan en `src/worker/noConformidades.ts`.
@@ -121,6 +139,6 @@ En [PERFILES.md](PERFILES.md#no-conformidades-pedido-de-rodrigo-del-09122026). S
 4. Contención, corrección y acción correctiva por separado; origen y porqués; verificación con criterio; la bitácora en la
    conversación del pedido; costos desglosados (hecho).
 5. Plazos en días hábiles con feriados, recordatorio diario y escalamiento; números en Inicio, Dirección y Analíticas (hecho).
-6. Oferta y satisfacción del cliente, reclamo al impresor y ranking de proveedores, casos repetidos y alertas en Productos y Producción.
+6. Oferta y satisfacción del cliente, reclamo al proveedor y números por proveedor, parecidas con reabrir y alertas en Productos y Producción (hecho).
 
-Pruebas: `test/no-conformidades.test.mjs`, `test/nc-avisos.test.mjs`, `test/nc-importar.test.mjs`, `test/nc-tratamiento.test.mjs` y `test/nc-plazos.test.mjs`.
+Pruebas: `test/no-conformidades.test.mjs`, `test/nc-avisos.test.mjs`, `test/nc-importar.test.mjs`, `test/nc-tratamiento.test.mjs`, `test/nc-plazos.test.mjs` y `test/nc-cliente-proveedor.test.mjs`.

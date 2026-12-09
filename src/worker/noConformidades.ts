@@ -146,9 +146,9 @@ export async function listarNc(db: D1Database, ctx: Ctx, f: FiltroNc = {}) {
     const num = q.match(/^(?:nc-?)?0*(\d+)$/i)?.[1];
     const like = `%${q}%`;
     w.push(`(${num ? 'n.numero = ? OR ' : ''}n.npdv LIKE ? OR n.cliente LIKE ? OR co.name LIKE ? OR n.descripcion LIKE ?
-      OR EXISTS (SELECT 1 FROM no_conformidad_items qi WHERE qi.nc_id = n.id AND qi.nombre LIKE ?))`);
+      OR EXISTS (SELECT 1 FROM no_conformidad_items qi WHERE qi.nc_id = n.id AND (qi.nombre LIKE ? OR qi.codigo LIKE ?)))`);
     if (num) b.push(Number(num));
-    b.push(like, like, like, like, like);
+    b.push(like, like, like, like, like, like);
   }
   const limit = Math.min(Math.max(Number(f.limit) || 500, 1), 1000), offset = Math.max(Number(f.offset) || 0, 0);
   const where = w.join(' AND ');
@@ -172,7 +172,7 @@ export function permisos(user: User) {
 
 export function opcionesNc() {
   return { estados: ESTADOS, severidades: SEVERIDADES, sla: SLA, causas: CAUSAS, canales: CANALES, destinos: DESTINOS, areas: AREAS, verificaciones: VERIFICACIONES,
-    origenes: ORIGENES, dias_verificar: DIAS_VERIFICAR };
+    origenes: ORIGENES, dias_verificar: DIAS_VERIFICAR, aceptos: ACEPTO };
 }
 
 async function leerNc(db: D1Database, id: number) {
@@ -181,7 +181,7 @@ async function leerNc(db: D1Database, id: number) {
   return conPlazo(n, await feriados(db));
 }
 
-async function ncVisible(db: D1Database, user: User, id: number) {
+export async function ncVisible(db: D1Database, user: User, id: number) {
   acceso(user);
   const n = await leerNc(db, id);
   const ok = await db.prepare(`SELECT 1 FROM no_conformidades n WHERE n.id = ? AND ${await ncVisibleSql(db, user)}`).bind(id).first();
@@ -202,10 +202,13 @@ export async function verNc(db: D1Database, ctx: Ctx, id: number) {
     .all<{ id: number; user_id: number | null; autor: string | null; body: string; menciones: string; source: string; editado_at: string | null; created_at: string }>();
   const user = ctx.user;
   return {
+    // El proveedor del reclamo (parte 6): si no lo pusieron y los productos afectados tienen uno solo, ese.
+    proveedor_sugerido: (n as unknown as { proveedor?: string | null }).proveedor ?? (() => { const ps = [...new Set(items.results.map((i) => i.proveedor).filter(Boolean))]; return ps.length === 1 ? ps[0] : null; })(),
     ...n, porques: porquesDe(n.porques), items: items.results, adjuntos: adjuntos.results, historial: historial.results,
     notas: notas.results.map((m) => ({ ...m, menciones: JSON.parse(m.menciones || '[]') as number[] })),
     puede: {
       editar: user.role !== 'viewer', tratar: user.role !== 'viewer' && tocaTratamiento(user, n), borrar: user.role !== 'viewer' && gestiona(user),
+      cliente: user.role !== 'viewer' && (tocaTratamiento(user, n) || n.vendedor_id === user.id || n.created_by === user.id),
       tomar: user.role !== 'viewer' && n.estado !== CERRADA && n.responsable_id !== user.id && (!n.responsable_id || gestiona(user)) && await puedeTomar(db, user, n),
     },
   };
@@ -311,8 +314,12 @@ async function usuarioActivo(db: D1Database, v: unknown) {
 
 const RECLAMO = ['fecha_reclamo', 'canal', 'canal_otro', 'destino', 'causa', 'severidad', 'evento', 'fecha_preferida', 'descripcion', 'todos_productos'] as const;
 const TRATAMIENTO = ['accion', 'area', 'responsable_id', 'fecha_solucion', 'costo', 'estado', 'fecha_cierre', 'verificacion', 'obs',
-  'contencion', 'correctiva', 'correctiva_motivo', 'origen_falla', 'porques', 'no_detectado', 'verif_criterio', 'verif_fecha', ...COSTOS, 'recupero'] as const;
-type Campo = (typeof RECLAMO)[number] | (typeof TRATAMIENTO)[number] | 'resuelta_at' | 'record_id' | 'company_id' | 'pdv_task' | 'npdv' | 'cliente' | 'vendedor_id' | 'unidad';
+  'contencion', 'correctiva', 'correctiva_motivo', 'origen_falla', 'porques', 'no_detectado', 'verif_criterio', 'verif_fecha', ...COSTOS, 'recupero',
+  'proveedor', 'proveedor_reclamo', 'proveedor_respuesta'] as const;
+// Lo del cliente (parte 6, P3): lo carga quien le habla. Además de quien tiene el tratamiento, la ejecutiva de la cuenta y quien la cargó.
+const CLIENTE = ['cliente_contacto', 'cliente_oferta', 'cliente_acepto', 'satisfaccion', 'satisfaccion_obs'] as const;
+export const ACEPTO = ['Sí', 'No', 'Lo está pensando'] as const;
+type Campo = (typeof RECLAMO)[number] | (typeof TRATAMIENTO)[number] | (typeof CLIENTE)[number] | 'resuelta_at' | 'record_id' | 'company_id' | 'pdv_task' | 'npdv' | 'cliente' | 'vendedor_id' | 'unidad';
 
 // Valida los campos que vinieron (los que no, no se tocan).
 async function campos(db: D1Database, d: Record<string, unknown>) {
@@ -351,6 +358,18 @@ async function campos(db: D1Database, d: Record<string, unknown>) {
   if (hay('verif_fecha')) out.verif_fecha = fecha(d.verif_fecha, 'Fecha para revisar la eficacia');
   for (const k of COSTOS) if (hay(k)) out[k] = numero(d[k], 'Costo');
   if (hay('recupero')) out.recupero = numero(d.recupero, 'Recuperado del proveedor');
+  if (hay('proveedor')) out.proveedor = opcional(d.proveedor, 200);
+  if (hay('proveedor_reclamo')) out.proveedor_reclamo = fecha(d.proveedor_reclamo, 'Cuándo se le reclamó al proveedor');
+  if (hay('proveedor_respuesta')) out.proveedor_respuesta = opcional(d.proveedor_respuesta, 4000);
+  if (hay('cliente_contacto')) out.cliente_contacto = fecha(d.cliente_contacto, 'Cuándo se le habló al cliente');
+  if (hay('cliente_oferta')) out.cliente_oferta = opcional(d.cliente_oferta, 4000);
+  if (hay('cliente_acepto')) out.cliente_acepto = deLista(d.cliente_acepto, ACEPTO, '¿Lo aceptó?');
+  if (hay('satisfaccion')) {
+    const v = d.satisfaccion == null || d.satisfaccion === '' ? null : Number(d.satisfaccion);
+    if (v != null && !(Number.isInteger(v) && v >= 1 && v <= 5)) throw new HttpError(400, 'Qué tan conforme quedó el cliente va del 1 al 5.');
+    out.satisfaccion = v;
+  }
+  if (hay('satisfaccion_obs')) out.satisfaccion_obs = opcional(d.satisfaccion_obs, 2000);
   return out;
 }
 
@@ -378,6 +397,8 @@ function alResolver(m: Valores, estado: string, previo: string | null) {
   if (!t('accion')) falta.push('qué hicimos con este pedido');
   if (!t('origen_falla')) falta.push('dónde se originó');
   if (!t('correctiva') && !t('correctiva_motivo')) falta.push('qué cambiamos para que no vuelva a pasar (o por qué no hace falta)');
+  // ISO 10002 7.9: si el cliente no aceptó la solución, el reclamo sigue abierto (parte 6).
+  if (m.cliente_acepto === 'No') throw new HttpError(400, 'El cliente no aceptó lo que le ofrecimos: la no conformidad sigue abierta hasta ofrecerle otra cosa que acepte.');
   if (GRAVES.includes(String(m.severidad ?? ''))) {
     if (porquesDe(m.porques).length < 3) falta.push(`al menos tres «¿por qué?» (es ${m.severidad})`);
     if (!t('no_detectado')) falta.push(`por qué no lo vimos antes de entregar (es ${m.severidad})`);
@@ -456,7 +477,7 @@ async function delPedido(db: D1Database, rec: { id: number; props: string }) {
 
 // Las columnas de la parte 4, que el alta guarda aparte.
 const NUEVOS = ['contencion', 'correctiva', 'correctiva_motivo', 'origen_falla', 'porques', 'no_detectado', 'verif_criterio', 'verif_fecha', 'resuelta_at',
-  ...COSTOS, 'recupero'] as const;
+  ...COSTOS, 'recupero', 'proveedor', 'proveedor_reclamo', 'proveedor_respuesta', ...CLIENTE] as const;
 
 function historial(db: D1Database, ctx: Ctx, ncId: number, campo: string, de: unknown, a: unknown) {
   const s = (v: unknown) => (v == null || v === '' ? null : String(v).slice(0, 500));
@@ -480,6 +501,10 @@ export async function editarNc(env: Env, ctx: Ctx, id: number, d: Record<string,
   if (motivoFecha === '') throw new HttpError(400, `Contá por qué cambia la fecha comprometida de solución de ${previa.codigo} (motivo_fecha).`);
   if ('destino' in c && !c.destino) throw new HttpError(400, 'Falta a quién va: Administración o Producción.');
   const trata = TRATAMIENTO.filter((k) => k in c && c[k] !== (previa as unknown as Record<string, unknown>)[k]);
+  const delCliente = CLIENTE.filter((k) => k in c && c[k] !== (previa as unknown as Record<string, unknown>)[k]);
+  if (delCliente.length && !tocaTratamiento(user, previa) && previa.vendedor_id !== user.id && previa.created_by !== user.id) {
+    throw new HttpError(403, `Lo que se habló con el cliente en ${previa.codigo} lo cargan la ejecutiva de la cuenta, quien la cargó y quien tiene el tratamiento.`);
+  }
   if (trata.length && !tocaTratamiento(user, previa)) {
     throw new HttpError(403, `El tratamiento de ${previa.codigo} lo cambian quien gestiona las no conformidades (administradores y Producción), su responsable y el área a la que le toca.`);
   }

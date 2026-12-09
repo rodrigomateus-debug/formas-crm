@@ -3962,3 +3962,9 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .nc-barra b { text-align: right; }
 .nc-barra-fondo { height: 8px; border-radius: 4px; background: var(--bg-soft, #f1f1f4); overflow: hidden; }
 .nc-barra-fondo span { display: block; height: 100%; background: var(--accent, #6b5ce7); border-radius: 4px; }
+/* No conformidades, parte 6: el cliente, el proveedor y las parecidas. */
+.nc-mensajes { display: flex; flex-wrap: wrap; gap: 6px 18px; margin: 2px 0 8px; }
+.nc-aviso { color: var(--bad, #b42318); }
+.nc-parecidas { list-style: none; margin: 4px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.nc-parecidas li { padding: 6px 8px; border-radius: 6px; background: var(--bg-soft, rgba(0,0,0,.03)); }
+.nc-parecidas li.nc-reabrir { outline: 1px solid var(--warn, #b54708); }

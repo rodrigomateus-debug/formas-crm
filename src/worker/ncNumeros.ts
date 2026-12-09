@@ -12,7 +12,7 @@ interface Fila {
   id: number; numero: number; estado: string; severidad: string | null; causa: string | null; origen_falla: string | null; area: string | null; destino: string;
   fecha_reclamo: string; fecha_solucion: string | null; fecha_cierre: string | null; resuelta_at: string | null; created_at: string; costo: number | null;
   responsable_id: number | null; responsable_nombre: string | null; accion: string | null; verif_fecha: string | null; cliente: string | null; empresa: string | null;
-  responsable: string | null;
+  responsable: string | null; proveedor: string | null; recupero: number | null; satisfaccion: number | null;
 }
 const contar = (xs: Array<string | null>) => Object.entries(xs.reduce<Record<string, number>>((a, x) => { const k = x ?? 'Sin definir'; a[k] = (a[k] ?? 0) + 1; return a; }, {}))
   .map(([nombre, n]) => ({ nombre, n })).sort((a, b) => b.n - a.n);
@@ -48,6 +48,10 @@ export async function numerosNc(db: D1Database, ctx: Ctx, q: { desde?: string; h
     // Las causas que se repiten en el período (dos o más): para la reunión semanal.
     se_repiten: porCausa.filter((c) => c.n >= 2 && c.nombre !== 'Sin definir'),
     costo: Math.round(nuevas.reduce((a, n) => a + (n.costo ?? 0), 0) * 100) / 100,
+    // Parte 6: a qué proveedor se le reclamó, cuánto se le recuperó y cómo quedó el cliente (1 a 5).
+    por_proveedor: contar(nuevas.filter((n) => n.proveedor).map((n) => n.proveedor)),
+    recuperado: Math.round(nuevas.reduce((a, n) => a + (n.recupero ?? 0), 0) * 100) / 100,
+    satisfaccion: (() => { const xs = nuevas.map((n) => n.satisfaccion).filter((x): x is number => x != null); return xs.length ? Math.round((xs.reduce((a, b) => a + b, 0) / xs.length) * 10) / 10 : null; })(),
     cerradas: results.filter((n) => enPeriodo(n.fecha_cierre)).length,
     resueltas: resueltas.length,
     dias_para_resolver: dias.length ? Math.round((dias.reduce((a, b) => a + b, 0) / dias.length) * 10) / 10 : null,

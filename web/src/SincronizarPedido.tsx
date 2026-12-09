@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { http, useToast, useMeta, Icon, fmtRelative } from './lib';
 
-// «Sincronizar ahora» (src/worker/sincroPedido.ts, pedido de Rodrigo del 09/12/2026): trae de Finnegans solo este pedido (si
+// «Sincronizar ahora» (src/worker/sincroPedido.ts, 09/12/2026): trae de Finnegans solo este pedido (si
 // está pago, saldo, por facturar, facturas y remito) sin esperar la sincronización de cada hora. Un pedido, una vez cada
 // 5 minutos: si se toca antes, el aviso dice cuánto falta. Va en la tarjeta del Cronograma y en la ficha del pedido.
 export interface SincroResultado {

@@ -10,7 +10,7 @@ import {
   origenesDe, pendientePorRemitos, porFacturarDe, remitosPendientes, resumenPedidos, totalesPorPedido,
 } from '../../scripts/pedidos-totales.mjs';
 
-// «Sincronizar ahora» de un pedido (pedido de Rodrigo del 09/12/2026): el pago, el saldo, lo que falta facturar, lo cobrado, el
+// «Sincronizar ahora» de un pedido (09/12/2026): el pago, el saldo, lo que falta facturar, lo cobrado, el
 // total, las facturas y el remito de UN pedido, leídos de Finnegans en el momento, sin esperar la corrida de cada hora
 // (scripts/pedidos-totales.mjs, GitHub Actions). Lo esencial es corroborar si el pedido está pago.
 //

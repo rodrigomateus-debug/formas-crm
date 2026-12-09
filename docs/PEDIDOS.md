@@ -153,7 +153,7 @@ todavía no les llegó lo cobrado; sin eso ni total del pedido, se muestra solo 
 
 ## «Sincronizar ahora» un pedido
 
-Pedido de Rodrigo del 09/12/2026: el saldo, lo cobrado y lo por facturar llegan una vez por hora (lunes a viernes de 9 a 20,
+Desde el 09/12/2026. El saldo, lo cobrado y lo por facturar llegan una vez por hora (lunes a viernes de 9 a 20,
 y a las 7 todos los días), así que un pedido que se pagó hace un rato puede seguir diciendo «No pagó nada» en el Cronograma.
 El botón **Sincronizar ahora** (la flechita al lado del estado de cada entrega del Cronograma, el recuadro **Pago** de la ficha
 del pedido y la fila «Saldo pendiente» de la vista previa) trae de Finnegans **solo ese pedido** en el momento:

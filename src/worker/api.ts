@@ -61,6 +61,8 @@ import { borrarIdea, cambiarEstadoIdea, crearIdea, editarIdea, listarIdeas, vota
 import { adjuntarNc, articulosDePedido, borrarNc, crearNc, editarNc, listarNc, opcionesNc, permisos as permisosNc, quitarAdjuntoNc, tomarNcRuta, verAdjuntoNc, verNc, notaNc } from './noConformidades';
 import { guardarNcAvisosConfig, verNcAvisosConfig } from './ncAvisos';
 import { importarAdjuntoNc, importarNc } from './ncImportar';
+import { numerosNc } from './ncNumeros';
+import { recordatoriosAhora } from './ncPlazos';
 import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
 import { Budget } from './budget';
 import { resumenDireccion } from './direccion';
@@ -1971,6 +1973,9 @@ api.get('/productos/notas/:id/foto', async (c) => primeraFotoNota(c.env, Number(
 api.get('/no-conformidades', async (c) => c.json(await listarNc(c.env.DB, c.get('ctx'), c.req.query())));
 api.get('/no-conformidades/opciones', async (c) => c.json({ ...opcionesNc(), puede: permisosNc(c.get('ctx').user) }));
 api.get('/no-conformidades/pedido/:id{[0-9]+}/articulos', async (c) => c.json(await articulosDePedido(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+// Parte 5 (ncNumeros.ts, ncPlazos.ts): los números y, para probar, el recordatorio de hoy (administradores).
+api.get('/no-conformidades/numeros', async (c) => c.json(await numerosNc(c.env.DB, c.get('ctx'), { desde: c.req.query('desde'), hasta: c.req.query('hasta') })));
+api.post('/no-conformidades/recordatorios', async (c) => c.json(await recordatoriosAhora(c.env, c.get('ctx'))));
 api.get('/no-conformidades/avisos', async (c) => c.json(await verNcAvisosConfig(c.env.DB, c.get('ctx'))));
 api.put('/no-conformidades/avisos', async (c) => c.json(await guardarNcAvisosConfig(c.env.DB, c.get('ctx'), await c.req.json())));
 // Importar lo de Formas Studio (ncImportar.ts): lo usa una vez el workflow de Studio, con el token de un administrador.

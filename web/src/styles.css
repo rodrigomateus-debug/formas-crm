@@ -3957,3 +3957,8 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .nc-notas { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 .nc-notas li { border-left: 3px solid var(--line, #e5e5e5); padding: 2px 0 2px 10px; }
 .nc-detalle h4 { margin: 8px 0 0; font-size: 13px; text-transform: none; }
+/* No conformidades, parte 5: barras de los números. */
+.nc-barra { display: grid; grid-template-columns: minmax(0, 1fr) 40% 32px; align-items: center; gap: 10px; padding: 4px 20px; font-size: 13px; }
+.nc-barra b { text-align: right; }
+.nc-barra-fondo { height: 8px; border-radius: 4px; background: var(--bg-soft, #f1f1f4); overflow: hidden; }
+.nc-barra-fondo span { display: block; height: 100%; background: var(--accent, #6b5ce7); border-radius: 4px; }

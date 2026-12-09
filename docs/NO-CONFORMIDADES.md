@@ -94,6 +94,21 @@ Como lo piden ISO 9001 10.2 y el 8D (doc de mejoras del 02/11: P7, P8, P10, P1 y
 - **Costo desglosado** (P12): reposición, flete, descuento o nota de crédito, horas y otros, menos lo recuperado del
   proveedor; `costo` es el total.
 
+## Plazos, recordatorio y números (parte 5)
+
+- **Un plazo por paso, en días hábiles** (P4; `ncPlazos.ts`): sin sábados, domingos ni los feriados del cronograma.
+  Tomarla, 1 día hábil desde la carga; decidir qué hacemos con el pedido, 3; resolverla para el cliente, los días de su
+  severidad (Leve 10, Moderada 8, Grave 5, Crítica 2) desde el reclamo o la fecha comprometida; revisar la eficacia, la
+  fecha de «En verificación». Cada NC trae `etapa`, `vence` (el del paso), `vencida`, `atraso` y `vence_cliente` (el de la
+  tarea de «La tomo»). Cambiar una fecha comprometida que ya estaba pide el motivo (`motivo_fecha`), que queda en el historial.
+- **Recordatorio de cada mañana** (P5): los días hábiles desde las 9, una vez. A cada responsable, lo que vence hoy o ya
+  venció; si nadie la tomó, a quienes reciben los avisos del área. Una Grave o Crítica atrasada sube a «Graves»; una Leve
+  o Moderada con más de 5 días hábiles de atraso, a los del área. El escalamiento sale una vez por paso (`escalada`).
+  Para probarlo: `POST /api/no-conformidades/recordatorios` (administradores).
+- **Números** (P6; `ncNumeros.ts`, `GET /api/no-conformidades/numeros`): la pestaña «Números», Analíticas → No
+  conformidades y el Inicio (las atrasadas de cada uno; en Dirección, las graves atrasadas). Cada uno ve los de lo que ve.
+  Conector: `no_conformidades_numeros`.
+
 ## Permisos
 
 En [PERFILES.md](PERFILES.md#no-conformidades-pedido-de-rodrigo-del-09122026). Se controlan en `src/worker/noConformidades.ts`.
@@ -105,7 +120,7 @@ En [PERFILES.md](PERFILES.md#no-conformidades-pedido-de-rodrigo-del-09122026). S
 3. Importar lo de Studio (un workflow que lee su KV; ningún dato de clientes entra al repositorio) y apagar la carga en Studio (hecho).
 4. Contención, corrección y acción correctiva por separado; origen y porqués; verificación con criterio; la bitácora en la
    conversación del pedido; costos desglosados (hecho).
-5. Plazos en días hábiles con feriados, recordatorio diario y escalamiento; números en Inicio, Dirección y Analíticas.
+5. Plazos en días hábiles con feriados, recordatorio diario y escalamiento; números en Inicio, Dirección y Analíticas (hecho).
 6. Oferta y satisfacción del cliente, reclamo al impresor y ranking de proveedores, casos repetidos y alertas en Productos y Producción.
 
-Pruebas: `test/no-conformidades.test.mjs`, `test/nc-avisos.test.mjs`, `test/nc-importar.test.mjs` y `test/nc-tratamiento.test.mjs`.
+Pruebas: `test/no-conformidades.test.mjs`, `test/nc-avisos.test.mjs`, `test/nc-importar.test.mjs`, `test/nc-tratamiento.test.mjs` y `test/nc-plazos.test.mjs`.

@@ -4,6 +4,7 @@ import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, fm
 import { Drawer, Modal, MultiPick, RecordPicker, UserChip } from '../components';
 import { Select } from '../Select';
 import { Cuerpo, Escribir } from './Conversacion';
+import { NcNumerosPanel } from './NcNumeros';
 
 // No conformidades (pedido de Rodrigo del 09/12/2026; src/worker/noConformidades.ts, docs/NO-CONFORMIDADES.md): los reclamos
 // de clientes, atados al pedido. Cada persona ve las suyas o lo que su permiso deja (administradores, Producción y Back
@@ -20,6 +21,7 @@ export interface Nc {
   contencion?: string | null; correctiva?: string | null; correctiva_motivo?: string | null; origen_falla?: string | null; no_detectado?: string | null;
   verif_criterio?: string | null; verif_fecha?: string | null; resuelta_at?: string | null; costo_reposicion?: number | null; costo_flete?: number | null;
   costo_descuento?: number | null; costo_horas?: number | null; costo_otros?: number | null; recupero?: number | null;
+  etapa?: string | null; etapa_texto?: string | null; atraso?: number; vence_cliente?: string | null;
 }
 interface Item { id?: number; task_id: string | null; codigo: string | null; nombre: string; cantidad: number | null; afectada: number | null; proveedor: string | null; impresor: string | null }
 interface Adjunto { id: number; nombre: string; mime: string; size: number; user_id: number | null; created_at: string }
@@ -50,15 +52,22 @@ export function useOpcionesNc() {
 
 export default function NoConformidadesPage() {
   const { meta } = useMeta();
-  const [tab, setTab] = useState<'lista' | 'avisos'>('lista');
+  const [tab, setTab] = useState<'lista' | 'numeros' | 'avisos'>('lista');
   const admin = meta.me.role === 'admin';
+  const tabs = (
+    <div className="tabs" role="tablist">
+      {([['lista', 'No conformidades'], ['numeros', 'Números'], ...(admin ? [['avisos', 'Avisos']] : [])] as Array<[typeof tab, string]>).map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab${tab === k ? ' on' : ''}`} onClick={() => setTab(k)}>{l}</button>
+      ))}
+    </div>
+  );
   return (
     <div className="content nc">
-      {admin && tab === 'avisos' ? <>
+      {tab === 'lista' ? <Registro tabs={tabs} /> : <>
         <div className="page-head"><h1>No conformidades</h1></div>
-        <div className="tabs"><button type="button" className="tab" onClick={() => setTab('lista')}>No conformidades</button><button type="button" className="tab on">Avisos</button></div>
-        <AvisosConfig />
-      </> : <Registro tabs={admin ? <div className="tabs"><button type="button" className="tab on">No conformidades</button><button type="button" className="tab" onClick={() => setTab('avisos')}>Avisos</button></div> : null} />}
+        {tabs}
+        {tab === 'numeros' ? <NcNumerosPanel /> : <AvisosConfig />}
+      </>}
     </div>
   );
 }
@@ -105,6 +114,7 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
   const dq = useDebounced(q, 300);
   const [abiertas, setAbiertas] = useState(true);
   const [mias, setMias] = useState(false);
+  const [vencidas, setVencidas] = useState(false);
   const [severidad, setSeveridad] = useState('');
   const [area, setArea] = useState('');
   const [cargar, setCargar] = useState(false);
@@ -112,7 +122,7 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
   const abrir = (id: number | null) => setParams(id ? { nc: String(id) } : {}, { replace: false });
   // En el tablero se ven también las cerradas (su columna).
   const res = useAsync(() => http<{ items: Nc[]; total: number }>('GET', `/no-conformidades${qs({ q: dq || undefined, abiertas: abiertas && vista === 'lista' ? 1 : undefined,
-    mias: mias ? 1 : undefined, severidad: severidad || undefined, area: area || undefined })}`), [dq, abiertas, mias, severidad, area, vista]);
+    mias: mias ? 1 : undefined, vencidas: vencidas ? 1 : undefined, severidad: severidad || undefined, area: area || undefined })}`), [dq, abiertas, mias, vencidas, severidad, area, vista]);
   useEffect(() => { localStorage.setItem('nc:vista', vista); }, [vista]);
   const items = res.data?.items ?? [];
   return (
@@ -131,6 +141,7 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
         </div>
         {vista === 'lista' && <button type="button" className={`chip${abiertas ? ' on' : ''}`} onClick={() => setAbiertas(!abiertas)}>Solo abiertas</button>}
         {opc?.puede.ve_todas && <button type="button" className={`chip${mias ? ' on' : ''}`} onClick={() => setMias(!mias)}>Las mías</button>}
+        <button type="button" className={`chip${vencidas ? ' on' : ''}`} onClick={() => setVencidas(!vencidas)} title="Pasaron el plazo del paso en que están">Vencidas</button>
         <Select className="input sm" style={{ width: 170 }} value={severidad} onChange={(e) => setSeveridad(e.target.value)} aria-label="Severidad">
           <option value="">Toda severidad</option>{opc?.severidades.map((s) => <option key={s} value={s}>{s}</option>)}
         </Select>
@@ -151,9 +162,11 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
 
 function Estado({ e }: { e: string }) { return <span className={`tag ${TONO_ESTADO[e] ?? ''}`}>{e}</span>; }
 function Severidad({ s }: { s: string | null }) { return s ? <span className={`tag ${TONO_SEV[s] ?? ''}`}>{s}</span> : <span className="muted">—</span>; }
+// El plazo del paso en que está (parte 5: días hábiles): tomarla, decidir qué hacemos, resolverla o revisar la eficacia.
 function Vence({ n }: { n: Nc }) {
   if (!n.vence || n.estado === 'Cerrada') return <span className="muted">{n.estado === 'Cerrada' ? dia(n.fecha_cierre) : '—'}</span>;
-  return <span className={n.vencida ? 'bad-text' : ''} title={n.vencida ? 'Pasó el plazo' : 'Plazo para resolverla'}>{dia(n.vence)}</span>;
+  return <span className={n.vencida ? 'bad-text' : ''} title={`${n.etapa_texto ? `Para ${n.etapa_texto}` : 'Plazo'}${n.vencida ? ` · ${n.atraso} ${n.atraso === 1 ? 'día hábil' : 'días hábiles'} de atraso` : ''}`}>
+    {dia(n.vence)}{n.etapa_texto && <span className="small muted"> · {n.etapa_texto}</span>}</span>;
 }
 
 function Lista({ items, onAbrir }: { items: Nc[]; onAbrir: (id: number) => void }) {
@@ -323,9 +336,15 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
   const usuarios = useMemo(() => meta.users.filter((u) => u.active && !u.deleted_at).sort((a, b) => a.name.localeCompare(b.name)), [meta.users]);
   const guardar = async (extra: Record<string, unknown> = {}) => {
     if (!n) return;
+    let motivo: string | undefined;
+    if ('fecha_solucion' in cambios && n.fecha_solucion && cambios.fecha_solucion !== n.fecha_solucion) {
+      const m = window.prompt('¿Por qué cambia la fecha comprometida de solución? Queda en el historial.');
+      if (!m?.trim()) return;
+      motivo = m.trim();
+    }
     setGuardando(true);
     try {
-      const r = await http<Detalle>('PATCH', `/no-conformidades/${id}`, { ...cambios, ...extra, base: n.updated_at });
+      const r = await http<Detalle>('PATCH', `/no-conformidades/${id}`, { ...cambios, ...extra, ...(motivo ? { motivo_fecha: motivo } : {}), base: n.updated_at });
       setCambios({}); onCambio?.();
       if (r.ya_no_la_ves) { toast('Guardado. Con este cambio ya no está entre las que ves.'); onClose(); return; }
       res.reload(); toast('Guardado.');
@@ -368,7 +387,7 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
         <div className="stack nc-detalle">
           <div className="row wrap">
             <Estado e={n.estado} />{n.severidad && <Severidad s={n.severidad} />}
-            {n.vence && n.estado !== 'Cerrada' && <span className={`small${n.vencida ? ' bad-text' : ' muted'}`}>{n.vencida ? 'Venció' : 'Vence'} el {dia(n.vence)}</span>}
+            {n.vence && n.estado !== 'Cerrada' && <span className={`small${n.vencida ? ' bad-text' : ' muted'}`} title="En días hábiles">{n.etapa_texto ? `Para ${n.etapa_texto}: ` : ''}{n.vencida ? 'venció' : 'vence'} el {dia(n.vence)}{n.vencida && n.atraso ? ` (${n.atraso} ${n.atraso === 1 ? 'día hábil' : 'días hábiles'})` : ''}</span>}
  <span className="grow" />
             {n.puede.tomar && <button type="button" className="btn sm primary" onClick={tomar} title="Quedás de responsable, con una tarea para resolverla">La tomo</button>}
             {n.record_id && <Link className="btn sm" to={recordUrl('order', n.record_id)}><Icon name="order" size={14} />{n.npdv ? `PDV ${n.npdv}` : 'Pedido'}</Link>}
@@ -428,7 +447,7 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
               <option value="">Sin área</option>{opc?.areas.map((d) => <option key={d} value={d}>{d}</option>)}</Select></label>
             <label className="field">Responsable<Select disabled={!tr} value={v('responsable_id') ?? ''} onChange={(e) => set('responsable_id', e.target.value ? Number(e.target.value) : null)} aria-label="Responsable">
               <option value="">{n.responsable && !n.responsable_id ? n.responsable : 'Sin asignar'}</option>{usuarios.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}</Select></label>
-            <label className="field">Fecha de solución<input className="input" type="date" disabled={!tr} value={v('fecha_solucion') ?? ''} onChange={(e) => set('fecha_solucion', e.target.value || null)} /></label>
+            <label className="field" title="Si ya tenía una, cambiarla pide el motivo">Fecha comprometida de solución<input className="input" type="date" disabled={!tr} value={v('fecha_solucion') ?? ''} onChange={(e) => set('fecha_solucion', e.target.value || null)} /></label>
             {v('estado') === 'Cerrada' && <label className="field">Fecha de cierre<input className="input" type="date" disabled={!tr} value={v('fecha_cierre') ?? ''} onChange={(e) => set('fecha_cierre', e.target.value || null)} /></label>}
           </div>
           <p className="small muted">Resuelta para el cliente pasa a «En verificación»; cuando se comprobó que no se repite, a «Cerrada». Para cualquiera de las dos hace falta lo que

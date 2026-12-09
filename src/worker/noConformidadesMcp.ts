@@ -46,7 +46,8 @@ const TRATAMIENTO = {
   recupero: { type: 'number', description: 'Lo recuperado del proveedor; el costo total es la suma de las partes menos esto' },
   area: { type: 'string', enum: ['Administración', 'Producción', 'Ventas', 'Logística', 'Compras'] },
   responsable_id: { type: ['integer', 'null'], description: 'Usuario del Hub (list_users)' },
-  fecha_solucion: { type: 'string', description: 'AAAA-MM-DD' },
+  fecha_solucion: { type: 'string', description: 'AAAA-MM-DD: fecha comprometida de solución. Si ya tenía una, cambiarla pide motivo_fecha' },
+  motivo_fecha: { type: 'string', description: 'Por qué cambia la fecha comprometida de solución (queda en el historial)' },
   costo: { type: 'number', description: 'Costo total, en pesos, si no se desglosa' },
   estado: { type: 'string', enum: ['Pendiente de aprobación', 'En proceso', 'En verificación', 'Cerrada', 'Reabierta'] },
   fecha_cierre: { type: 'string', description: 'AAAA-MM-DD' },
@@ -59,15 +60,16 @@ export const NC_TOOLS: Tool[] = [
     name: 'no_conformidades',
     description: 'Las no conformidades (reclamos de clientes) que ve el usuario, como en la lista «No conformidades» del Hub: número NC-0001, pedido y PDV, cliente, '
       + 'causa, severidad, estado, área, responsable, plazo (vence) y si está vencida. Filtros: estado, abiertas (todas las no cerradas), severidad, area, record_id (pedido), '
-      + 'company_id, responsable_id, mias (las que cargó, tiene de responsable o son de su cuenta) y q (número, PDV, cliente, producto o texto).',
+      + 'company_id, responsable_id, mias (las que cargó, tiene de responsable o son de su cuenta), vencidas (pasaron el plazo del paso en que están) y q (número, PDV, cliente, producto o texto). '
+      + 'Cada una trae etapa (tomar, proponer, resolver o verificar), vence (plazo de ese paso, en días hábiles), vencida, atraso (días hábiles) y vence_cliente.',
     readOnly: true, ver: conNc,
     inputSchema: { type: 'object', properties: {
       estado: { type: 'string' }, abiertas: { type: 'boolean' }, severidad: { type: 'string' }, area: { type: 'string' }, record_id: { type: 'integer' },
-      company_id: { type: 'integer' }, responsable_id: { type: 'integer' }, mias: { type: 'boolean' }, q: { type: 'string' }, limit: { type: 'integer' },
+      company_id: { type: 'integer' }, responsable_id: { type: 'integer' }, mias: { type: 'boolean' }, vencidas: { type: 'boolean' }, q: { type: 'string' }, limit: { type: 'integer' },
     } },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/no-conformidades', { query: {
       estado: a.estado, abiertas: a.abiertas ? 1 : undefined, severidad: a.severidad, area: a.area, record_id: a.record_id, company_id: a.company_id,
-      responsable_id: a.responsable_id, mias: a.mias ? 1 : undefined, q: a.q, limit: a.limit,
+      responsable_id: a.responsable_id, mias: a.mias ? 1 : undefined, vencidas: a.vencidas ? 1 : undefined, q: a.q, limit: a.limit,
     } }),
   },
   {
@@ -113,6 +115,15 @@ export const NC_TOOLS: Tool[] = [
     ver: conNc,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, texto: { type: 'string' } }, required: ['id', 'texto'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/no-conformidades/${Number(a.id)}/notas`, { body: { texto: a.texto } }),
+  },
+  {
+    name: 'no_conformidades_numeros',
+    description: 'Los números de las no conformidades que ve el usuario, como en Analíticas: en el período (desde, hasta; por defecto, el mes en curso) nuevas, por '
+      + 'severidad, causa, origen y área, las causas que se repiten, el costo, cerradas, resueltas, días hábiles promedio para resolver y la tasa cada 100 pedidos; '
+      + 'y ahora: abiertas, en verificación, vencidas, por etapa, las Graves y Críticas atrasadas y las atrasadas del usuario.',
+    readOnly: true, ver: conNc,
+    inputSchema: { type: 'object', properties: { desde: { type: 'string', description: 'AAAA-MM-DD' }, hasta: { type: 'string', description: 'AAAA-MM-DD' } } },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', '/no-conformidades/numeros', { query: { desde: a.desde, hasta: a.hasta } }),
   },
   {
     name: 'no_conformidad_tomar',

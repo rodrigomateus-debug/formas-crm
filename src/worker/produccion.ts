@@ -340,8 +340,11 @@ const RUBRO = { proveedor: 'articulos', impresor: 'impresion' } as const;
 
 // Ata cada opción nueva a su empresa: la de otra opción con el mismo nombre, una empresa proveedora que ya está en el CRM
 // o, si no, una nueva (tipo de relación «Proveedor»). Pocas por vez para no pasarse de consultas; sigue en la próxima.
-export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10) {
-  const pendientes = (await db.prepare('SELECT campo, option_id, nombre FROM produccion_opciones WHERE vinculada = 0 ORDER BY orden LIMIT ?').bind(max * 3)
+// `solo`: únicamente esa opción (la que se acaba de agregar desde el Hub, agregarOpcion).
+export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10, solo?: { campo: string; option_id: string }) {
+  const pendientes = (await (solo
+    ? db.prepare('SELECT campo, option_id, nombre FROM produccion_opciones WHERE vinculada = 0 AND campo = ? AND option_id = ?').bind(solo.campo, solo.option_id)
+    : db.prepare('SELECT campo, option_id, nombre FROM produccion_opciones WHERE vinculada = 0 ORDER BY orden LIMIT ?').bind(max * 3))
     .all<{ campo: 'proveedor' | 'impresor'; option_id: string; nombre: string }>()).results;
   if (!pendientes.length) return { vinculadas: 0, creadas: 0 };
   const yaAtadas = (await db.prepare('SELECT nombre, company_id FROM produccion_opciones WHERE company_id IS NOT NULL').all<{ nombre: string; company_id: number }>()).results;
@@ -380,6 +383,34 @@ export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10) {
   }
   if (stmts.length) await db.batch(stmts);
   return { vinculadas, creadas };
+}
+
+// Un proveedor o impresor nuevo, escrito en el Hub (pedido de Producción del 10/12/2026: en ClickUp se escribía uno nuevo
+// en el desplegable y quedaba; con la réplica apagada las opciones ya no llegan de ClickUp). Queda como opción para todos
+// (id «hub-…») y atado a su empresa del CRM, como las de ClickUp: la proveedora que ya está o una nueva. Si ya hay una
+// opción con ese nombre (o la de su empresa), devuelve esa en lugar de repetirla. Lo agregan Producción y administradores.
+export async function agregarOpcion(db: D1Database, ctx: Ctx, campo: unknown, nombre: unknown) {
+  if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Los proveedores e impresores los agregan las usuarias con perfil Producción y los administradores.');
+  if (campo !== 'proveedor' && campo !== 'impresor') throw new HttpError(400, 'El campo tiene que ser proveedor o impresor.');
+  const n = nombreEmpresa(String(nombre ?? ''));
+  if (n.length < 2) throw new HttpError(400, `Escribí el nombre del ${campo}.`);
+  if (n.length > 80) throw new HttpError(400, 'El nombre es demasiado largo.');
+  if (await replicaClickup(db)) throw new HttpError(409, `Con la réplica a ClickUp prendida, el ${campo} nuevo se agrega en el desplegable ${CAMPOS[campo].nombre} de ClickUp.`);
+  const k = claveProveedor(n);
+  const ops = (await db.prepare(`SELECT o.option_id, o.nombre, r.name AS empresa FROM produccion_opciones o
+      LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = ? ORDER BY o.orden`).bind(campo)
+    .all<{ option_id: string; nombre: string; empresa: string | null }>()).results;
+  const ya = ops.find((o) => claveProveedor(o.nombre) === k) ?? ops.find((o) => o.empresa && claveProveedor(o.empresa) === k);
+  let optionId = ya?.option_id;
+  if (!optionId) {
+    optionId = `hub-${crypto.randomUUID()}`;
+    const orden = (await db.prepare('SELECT COALESCE(MAX(orden), 0) + 1 AS o FROM produccion_opciones WHERE campo = ?').bind(campo).first<{ o: number }>())?.o ?? 0;
+    await db.prepare('INSERT INTO produccion_opciones (campo, option_id, nombre, color, orden) VALUES (?, ?, ?, NULL, ?)').bind(campo, optionId, n, orden).run();
+    await vincularOpciones(db, ctx, 1, { campo, option_id: optionId });
+  }
+  const opcion = await db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.color, o.orden, o.company_id, r.name AS empresa
+      FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = ? AND o.option_id = ?`).bind(campo, optionId).first();
+  return { opcion, nueva: !ya, opciones: (await referencias(db)).opciones };
 }
 
 // Si se combinan dos empresas proveedoras en el CRM, sus opciones pasan a la que queda.
@@ -740,23 +771,28 @@ function notasDe(n: NotasArt, taskId: string) {
 // La fecha de creación del PDV: la del pedido de venta en Finnegans (fecha_pedido, la misma de Inicio de Producción); si
 // todavía no la tiene, el alta de la tarea en ClickUp y, si el pedido no vino de ClickUp (que se dieron de alta todos
 // juntos el 2/11/2026), su alta en el CRM.
+const CREADO_PDV = `COALESCE(json_extract(r.props, '$.fecha_pedido'), p.creado, CASE WHEN r.source NOT LIKE 'clickup%' THEN substr(r.created_at, 1, 10) END)`;
 const SELECT_PDV = `SELECT p.*, r.name AS pedido, r.owner_id, json_extract(r.props, '$.hs_pipeline_stage') AS etapa_pedido,
     json_extract(r.props, '$.fecha_de_entrega') AS entrega_prometida, json_extract(r.props, '$.tipo_de_pedido') AS tipo_pedido,
-    COALESCE(json_extract(r.props, '$.fecha_pedido'), p.creado, CASE WHEN r.source NOT LIKE 'clickup%' THEN substr(r.created_at, 1, 10) END) AS creado_pdv
+    ${CREADO_PDV} AS creado_pdv
   FROM produccion p LEFT JOIN records r ON r.id = p.record_id AND r.archived = 0`;
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
-export async function vistaProduccion(db: D1Database, user: User, q: { unidades?: string[]; cerrados?: boolean }) {
+export async function vistaProduccion(db: D1Database, user: User, q: { unidades?: string[]; cerrados?: boolean; creado_desde?: string; creado_hasta?: string }) {
   const cfg = await produccionConfig(db);
   const unidades = q.unidades?.length ? q.unidades.map((u) => u.toUpperCase()) : UNIDADES_POR_DEFECTO;
-  const desde = Date.now() - 30 * 86_400_000;
-  // Los PDV abiertos (con algún artículo que no está entregado ni anulado); con «ver entregados», también los de los
-  // últimos 30 días. Si el pedido del CRM se borró, el PDV no se ve (aunque la tarea siga en ClickUp); si se restaura, vuelve.
+  const desde = q.creado_desde && DIA.test(q.creado_desde) ? q.creado_desde : null;
+  const hasta = q.creado_hasta && DIA.test(q.creado_hasta) ? q.creado_hasta : null;
+  // Los PDV abiertos (con algún artículo que no está entregado ni anulado); con «ver entregados», también los cerrados
+  // creados entre `creado_desde` y `creado_hasta` (sin límites, todos), con la misma fecha de creación que se ve en la
+  // pantalla (pedido de Rodrigo del 10/12/2026; antes eran los tocados en los últimos 30 días). La pantalla filtra los
+  // abiertos por la creación. Si el pedido del CRM se borró, el PDV no se ve (aunque la tarea siga en ClickUp); si se restaura, vuelve.
   const pdvs = (await db.prepare(`${SELECT_PDV} WHERE p.es_pdv = 1 AND COALESCE(p.unidad, '') IN (SELECT value FROM json_each(?1))
       AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id = p.record_id AND x.archived = 1)
       AND (EXISTS (SELECT 1 FROM produccion a WHERE a.pdv_task = p.task_id AND a.es_pdv = 0 AND a.estado NOT IN ('entregados', 'anulado'))
         OR (NOT EXISTS (SELECT 1 FROM produccion a WHERE a.pdv_task = p.task_id AND a.es_pdv = 0) AND p.estado NOT IN ('entregados', 'anulado'))
-        OR (?2 = 1 AND p.actualizado > ?3))`)
-    .bind(JSON.stringify(unidades), q.cerrados ? 1 : 0, desde).all<FilaPdv>()).results;
+        OR (?2 = 1 AND (?3 IS NULL OR ${CREADO_PDV} >= ?3) AND (?4 IS NULL OR ${CREADO_PDV} <= ?4)))`)
+    .bind(JSON.stringify(unidades), q.cerrados ? 1 : 0, desde, hasta).all<FilaPdv>()).results;
   // Los PDV que todavía no tienen los talles calculados (o con reglas viejas): antes de mostrarlos (tallesdb.ts).
   const viejos = pdvs.filter((p) => (p.talles_v ?? 0) < TALLES_VERSION).map((p) => p.task_id);
   if (viejos.length) await recalcularTallesPdvs(db, viejos);
@@ -895,7 +931,11 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
   } else if (c === 'proveedor' || c === 'impresor') {
     const v = valor == null ? '' : String(valor);
     if (v && !(await db.prepare('SELECT 1 FROM produccion_opciones WHERE campo = ? AND option_id = ?').bind(c, v).first())) {
-      throw new HttpError(400, `Esa opción no está en el desplegable ${CAMPOS[c].nombre} de ClickUp.`);
+      throw new HttpError(400, `Esa opción no está en la lista de ${c === 'proveedor' ? 'proveedores' : 'impresores'}.`);
+    }
+    // Una opción agregada en el Hub no existe en el desplegable de ClickUp: con la réplica prendida no se puede mandar allá.
+    if (v.startsWith('hub-') && !path.startsWith('/task/hub-') && (await replicaClickup(db))) {
+      throw new HttpError(409, `Ese ${c} se agregó en el Hub y no está en ClickUp: con la réplica prendida, elegí uno del desplegable de ClickUp.`);
     }
     if (v) await escribir(env, 'POST', `${path}/field/${CAMPOS[c].id}`, { value: v });
     else await escribir(env, 'DELETE', `${path}/field/${CAMPOS[c].id}`);

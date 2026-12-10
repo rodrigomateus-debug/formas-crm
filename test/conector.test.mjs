@@ -268,6 +268,15 @@ test('conector: producción, con los perfiles de la pantalla', async () => {
   assert.equal(t.isError, undefined, t.content?.[0]?.text);
   assert.equal(t.structuredContent.puede_editar, true);
   assert.ok(t.structuredContent.pdvs.length <= 5);
+  // «Comercial» (dueño del pedido) y «Asignado» (quien produce), como los filtros de la pantalla (10/12/2026).
+  const todos = (await deSole('produccion', { cerrados: true, limite: 200 })).structuredContent;
+  const conDueno = todos.pdvs.find((p) => p.owner_id);
+  if (conDueno) {
+    const c = (await deSole('produccion', { cerrados: true, limite: 200, comercial: conDueno.owner_id })).structuredContent;
+    assert.ok(c.pdvs.length > 0 && c.pdvs.every((p) => p.owner_id === conDueno.owner_id));
+  }
+  const nadie = (await deSole('produccion', { cerrados: true, asignado: sole.id })).structuredContent;
+  assert.equal(nadie.total, 0, 'Sole no tiene nada asignado');
   // Logística la mira pero no la edita; Ventas no la tiene.
   assert.equal((await deLu('produccion', {})).structuredContent.puede_editar, false);
   await igual(await deLu('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, lu);
@@ -482,4 +491,19 @@ test('conector: configuración, solo para mirar y solo administradores', async (
     assert.equal(r.isError, undefined, `${que}: ${r.content?.[0]?.text}`);
   }
   assert.equal((await herramienta(admin)('configuracion', { usuario_id: vera.id })).isError, undefined);
+});
+
+// Producción por fechas del PDV en el conector (10/12/2026): creación y entrega, como los botones de la pantalla.
+test('conector: producción por fecha de creación y de entrega', async () => {
+  const sole = await usuario('sole-fechas', { profile: 'produccion' });
+  const deSole = herramienta(mcpDe(await tokenDe(sole)));
+  const todos = (await deSole('produccion', { cerrados: true, limite: 200 })).structuredContent;
+  assert.equal((await deSole('produccion', { cerrados: true, creado_desde: '2999-01-01' })).structuredContent.total, 0);
+  assert.equal((await deSole('produccion', { cerrados: true, entrega_desde: '2999-01-01' })).structuredContent.total, 0);
+  const conEntrega = todos.pdvs.find((p) => p.entrega_real);
+  if (conEntrega) {
+    const dia = conEntrega.entrega_real;
+    const r = (await deSole('produccion', { cerrados: true, limite: 200, entrega_desde: dia, entrega_hasta: dia })).structuredContent;
+    assert.ok(r.pdvs.some((p) => p.task_id === conEntrega.task_id));
+  }
 });

@@ -387,11 +387,11 @@ export default function CronogramaPage() {
   const totalesTexto = (m: Mov[], e: Encargo[]) => { const h = m.filter((x) => x.hecho).length;
     return `${m.length} movimiento${m.length === 1 ? '' : 's'} · ${h} hecho${h === 1 ? '' : 's'} · ${e.length} encargo${e.length === 1 ? '' : 's'}`; };
 
-  const total = movs.length, hechos = movs.filter((m) => m.hecho).length;
   return (
     <div className="content cr-page">
       <div className="page-head">
-        <h1>Cronograma {v && <span className="muted small">{total} movimientos · {hechos} hechos{encs.length ? ` · ${encs.length} encargo${encs.length === 1 ? '' : 's'}` : ''}</span>}</h1>
+        {/* Los totales van solo en la barra de abajo, no repetidos acá (pedido de Rodrigo del 10/12/2026). */}
+        <h1>Cronograma</h1>
         {/* La leyenda de colores, en la fila del título (en el lugar que sobra), no en un renglón propio: así la cabecera
             ocupa menos (pedido de Rodrigo del 20/11/2026). */}
         {vista !== 'ruta' && <div className="cr-leyenda small">{CARRILES.map((c) => <span key={c.k} className={`cr-k-${c.k}`} title={c.ayuda}><i />{c.nombre}</span>)}<span className="cr-k-X" title="Lo que alguien pidió en Recorridos"><i />Encargos</span></div>}

@@ -13,8 +13,9 @@ sin depender de que un bot entre a la llamada.
 1. El día y la hora configurados (por defecto, lunes a las 9) le llega el aviso «Tu charla de la semana está lista» en la
    campanita (y por mail, si tiene los avisos por mail).
 2. Entra a **Charla semanal** (barra lateral; en el celular, en el menú del avatar). Ve los temas: lo suyo que está trabado.
-3. Toca **Empezar la charla** y se abre una **ventana grande** (`web/src/CharlaLlamada.tsx`) con la asistente (un personaje
-   propio, de la familia de Chispín, que mueve la boca con su voz y late cuando la escucha), los temas que va a preguntar y lo
+3. Toca **Empezar la charla** y se abre una **ventana grande** (`web/src/CharlaLlamada.tsx`) con la asistente (una chica
+   animada con vincha, en `web/public/asistente/`: dos videos cortos en loop, uno en reposo que parpadea y otro que habla
+   mientras habla la IA; un aro verde late cuando la escucha), los temas que va a preguntar y lo
    que se va hablando. Con **Achicar** (o Esc) queda una cajita en la esquina y puede seguir usando el Hub mientras habla:
    cambiar de pantalla no corta la charla. Ahí mismo da permiso al micrófono, **elige el micrófono y lo prueba** (una barra muestra si le llega la
    voz; el elegido queda guardado en el navegador) y habla 5 a 10 minutos. Durante la charla también ve la barra, un aviso si

@@ -42,7 +42,12 @@ parada del mismo lugar en la ruta del día.
   pasar una tarjeta a otro día de la semana se suelta en su pestaña. Link: `/cronograma?vista=dia&dia=AAAA-MM-DD`.
   En el día, cada producto con **su foto** (la misma del pedido y de Producción, por el SKU: `fotosDeArticulos`) y todos
   a la vista (en la semana siguen los tres primeros), y arriba el total de bultos del día.
-- **Mover**: arrastrar la tarjeta a otro día (o el ícono de calendario, para el celular) escribe la fecha en ClickUp en
+- **Acciones de la tarjeta, al pie** (pedido de Rodrigo del 10/12/2026: arriba tapaban «Cliente» y el nombre): el nombre va
+  entero arriba y las acciones en la fila del pie, a la derecha del chofer y los bultos (si no entran, bajan a su propia
+  línea): remito de traslado (egresos), anotaciones, dividir, «No se pudo hacer» y el círculo de hecho. Lo menos usado va
+  en el **«⋯»**: el horario y «Pasar a otro día…» (abre el calendario ahí mismo). En los encargos, igual: anotaciones,
+  «⋯» con «Pasar a otro día…» y el círculo. Solo para quien edita el Cronograma (Logística, Producción y administradores).
+- **Mover**: arrastrar la tarjeta a otro día (o «⋯» → «Pasar a otro día…», para el celular) escribe la fecha en ClickUp en
   el momento. Si ClickUp no lo acepta, no cambia nada. En las entregas la fecha queda en cada artículo que se movió; la
   del PDV se mueve solo si se movieron todos sus artículos abiertos (pasar uno a otro día no arrastra a los demás). Lo que
   estaba marcado hecho y se pasa a otro día vuelve a pendiente.
@@ -103,7 +108,7 @@ parada del mismo lugar en la ruta del día.
   que se entrega, se anula o se queda sin fecha en ClickUp sale solo. Los encargos no se cuelgan (se pasan de día o se
   cancelan). Tabla `cronograma_colgados` (migración `0095`), `colgados` y `colgarMovimiento` en `cronograma.ts`,
   `POST /api/cronograma/colgar` con `{ ids, tipo, motivo }`.
-- **Horario desde la tarjeta, también como rango** (pedido de Producción, Rodrigo del 19/11/2026): el reloj de cada
+- **Horario desde la tarjeta, también como rango** (pedido de Producción, Rodrigo del 19/11/2026): «⋯» → horario de cada
   tarjeta que es parada abre «Horario»: **Entre las… y las…**, A las, Antes de las o Desde las. Es la misma hora fijada de
   la Ruta del día (`cronograma_horas`, con `hasta` para el rango; migración `0097`): vale para toda la parada de ese día,
   el recorrido se ordena solo para cumplirla y el chofer la ve en su app.

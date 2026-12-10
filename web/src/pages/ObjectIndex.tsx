@@ -17,7 +17,7 @@ import { CobroFilter, cobroDe, conCobro, QuickFilterBar, quickFilters, relacionD
 import { Select } from '../Select';
 import { BotonColapsar } from '../vistaControles';
 import { siFestejaPedido } from '../Chispin';
-import { BarraVista, PestanaNombre, ViewMenu, type CrearVista } from '../vistas';
+import { BarraVista, MenuFija, PestanaNombre, ViewMenu, nombreFija, useDefectoFijas, type CrearVista } from '../vistas';
 import { CeldaOc, CeldaProduccion, CeldaResponsable, FilasProductos, FlechaPedido, PREF_PRODUCTOS, productosCerradosAca, recordarProductosAca, urlArticulos, useEsperaCorta, useProduccionPedidos, useProductosAbiertos } from './PedidosProductos';
 
 const PIPE_KEY = 'crm.deals.pipeline';
@@ -181,6 +181,9 @@ function IndexFor({ type }: { type: ObjectType }) {
     try { localStorage.setItem(vistasKey, JSON.stringify(viewsRes.data)); } catch { /* sin almacenamiento */ }
   }, [viewsRes.data, viewsRes.loading, vistasKey]);
   const views = { ...viewsRes, data: viewsRes.data ?? vistasAca };
+  // «Todos» y «Míos» como los guardó cada uno («Guardar» parado en esas pestañas); sin nada guardado, limpias.
+  const defectos = useDefectoFijas<ViewConfig>(type);
+  const deFija = (k: string): ViewConfig => { const d = defectos.leer(k); return d ? withOwners({ ...loadLocal(type), q: undefined, ...SIN_FILTROS, ...d }) : limpia(type, k); };
   // Orden de las pestañas: el de cada usuario (viene en /meta) o, recién arrastradas, el nuevo.
   const [ordenGuardado, setOrdenGuardado] = useState<string[] | null>(() => ordenNuevo.get(type) ?? meta.orden_vistas?.[type]?.map(String) ?? null);
   const comercial = ladoComercial(meta.me);
@@ -193,7 +196,7 @@ function IndexFor({ type }: { type: ObjectType }) {
     const ses = vuelveALaLista() ? leerSesion(type) : null;
     const v = params.get('v') ?? ses?.v ?? pestanas[0];
     if (ses && ses.v === v) return { v, de: v, cfg: withOwners(ses.cfg), q: ses.q ?? '', mode: ses.mode as 'table' | 'board' | undefined, restaurada: true };
-    if (esFija(v)) return { v, de: v, cfg: limpia(type, v), q: '', mode: undefined, restaurada: false };
+    if (esFija(v)) { const c = deFija(v); return { v, de: v, cfg: c, q: c.q ?? '', mode: c.mode, pipeline: c.pipeline, restaurada: false }; }
     const sv = views.data?.find((x) => String(x.id) === v); // si ya se vieron las vistas en esta página
     return sv ? { v, de: v, cfg: deVista(type, sv), q: sv.config.q ?? '', mode: sv.config.mode, pipeline: sv.config.pipeline, restaurada: false }
       : { v, de: '', cfg: limpia(type, 'all'), q: '', mode: undefined, restaurada: false }; // la vista llega con las vistas
@@ -312,12 +315,9 @@ function IndexFor({ type }: { type: ObjectType }) {
   const claseArrastre = (k: string) => `${arrastrando === k ? ' arrastrando' : ''}${marca?.k === k ? ` marca-${marca.lado}` : ''}`;
   const AYUDA_ORDEN = 'Arrastrala para cambiar el orden: la primera es la que se abre al entrar.';
 
-  // «Todos» y «Míos» recuerdan sus columnas, orden y anchos; la lista entera (con filtros), solo en esta pestaña del
-  // navegador, para encontrarla igual al volver de una ficha.
-  useEffect(() => {
-    if (!esFija(cfgDe)) return;
-    try { localStorage.setItem(storeKey(type), JSON.stringify({ ...cfg, q: undefined, ...SIN_FILTROS })); } catch { /* ignorar */ }
-  }, [cfg, cfgDe, type]);
+  // La lista entera (con filtros), solo en esta pestaña del navegador, para encontrarla igual al volver de una ficha.
+  // «Todos» y «Míos» ya no se guardan solas en el navegador al cambiarlas (las columnas de antes siguen valiendo de base):
+  // se guardan con «Guardar», como cualquier vista (pedido de Rodrigo del 10/12/2026).
   useEffect(() => {
     if (!cfgDe) return;
     try { sessionStorage.setItem(sesionKey(type), JSON.stringify({ v: cfgDe, cfg, q, mode } satisfies ListaComoQuedo)); } catch { /* ignorar */ }
@@ -377,17 +377,19 @@ function IndexFor({ type }: { type: ObjectType }) {
   };
   const applyViewConfig = (key: string) => {
     const v = views.data?.find((x) => String(x.id) === key);
-    const pipe = type === 'deal' && v?.config.pipeline && (v.config.pipeline === 'all' || meta.pipelines.some((p) => p.id === v.config.pipeline)) ? v.config.pipeline : null;
+    const fijaCfg = esFija(key) ? deFija(key) : undefined;
+    const conf = v?.config ?? fijaCfg;
+    const pipe = type === 'deal' && conf?.pipeline && (conf.pipeline === 'all' || meta.pipelines.some((p) => p.id === conf.pipeline)) ? conf.pipeline : null;
     if (pipe) { setPipelineSelRaw(pipe); try { localStorage.setItem(PIPE_KEY, pipe); } catch { /* ignorar */ } }
     // Un solo cambio del link: la vista, su modo (tabla o tablero) y su pipeline.
     setParams((p) => {
       vEnLink(key) ? p.set('v', key) : p.delete('v');
-      if (v?.config.mode) p.set('view', v.config.mode);
+      if (conf?.mode) p.set('view', conf.mode);
       if (pipe) p.set('pipeline', pipe);
       return p;
     }, { replace: true });
-    // Todos y Míos con sus columnas y sin filtros; una vista guardada, como está guardada.
-    if (esFija(key)) { setCfg(limpia(type, key)); setCfgDe(key); }
+    // Todos y Míos como los guardó cada uno (o con sus columnas y sin filtros); una vista guardada, como está guardada.
+    if (fijaCfg) { setCfg(fijaCfg); setQ(fijaCfg.q ?? ''); setCfgDe(key); }
     else if (v) { setCfg(deVista(type, v)); setQ(v.config.q ?? ''); setCfgDe(key); }
   };
   // Lo que se ve ahora, para guardar en una vista y saber si la vista abierta tiene cambios sin guardar (como HubSpot).
@@ -409,30 +411,41 @@ function IndexFor({ type }: { type: ObjectType }) {
     // Pedidos: los productos a la vista o no. La vista que no lo tiene guardado sigue a este navegador.
     type === 'order' ? c.productos ?? (prodAca[(c.mode ?? base.mode) === 'board' ? 'board' : 'table'] ? 'cerrados' : 'abiertos') : '',
   ]);
-  const dirty = !!activeSaved && cfgDe === activeView && norm(current, current) !== norm(withOwners(justSaved[activeSaved.id] ?? activeSaved.config), current);
-  // En «Todos» y «Míos» no hay qué guardar salvo los filtros: si se cambiaron, se ofrece guardarlos como vista nueva.
-  const filtersChanged = esFija(activeView) && cfgDe === activeView && JSON.stringify([cfg.groups, [...(cfg.owners ?? [])].sort(), cfg.dates ?? {}, cfg.tags ?? [], cfg.unidades ?? [], [...relacionDe(type, cfg.relacion)].sort()])
-    !== JSON.stringify([[], activeView === 'mine' ? ['me'] : [], {}, [], [], relacionDe(type, undefined)]);
-  const canSaveView = !!activeSaved && (activeSaved.user_id === meta.me.id || meta.me.role === 'admin');
+  // Contra qué se compara lo que se ve: la vista abierta como está guardada, o «Todos»/«Míos» como los guardó cada uno
+  // (o como vienen). «Guardar» se marca solo si hay diferencia (pedido de Rodrigo del 10/12/2026).
+  const referencia = activeSaved ? withOwners(justSaved[activeSaved.id] ?? activeSaved.config) : esFija(activeView) ? deFija(activeView) : undefined;
+  const dirty = !!referencia && cfgDe === activeView && norm(current, current) !== norm(referencia, current);
+  // «Todos» y «Míos» los guarda cada uno para sí; una vista guardada, quien la creó o un administrador.
+  const canSaveView = esFija(activeView) || (!!activeSaved && (activeSaved.user_id === meta.me.id || meta.me.role === 'admin'));
+  // Guarda la pestaña en la que se está parado, exactamente como se ve. Los errores los muestra la barra de abajo.
   const saveView = async () => {
+    if (esFija(activeView)) { await defectos.guardar(activeView, current); return; }
     if (!activeSaved) return;
-    try {
-      await http('PATCH', `/views/${type}/${activeSaved.id}`, { config: current });
-      setJustSaved((m) => ({ ...m, [activeSaved.id]: current }));
-      toast(`Vista «${activeSaved.name}» guardada`);
-      views.reload();
-    } catch (e) { toast((e as Error).message, true); }
+    await http('PATCH', `/views/${type}/${activeSaved.id}`, { config: current });
+    setJustSaved((m) => ({ ...m, [activeSaved.id]: current }));
+    views.reload();
+  };
+  const restablecerFija = async (k: string) => {
+    try { await defectos.borrar(k); toast(`«${nombreFija(k)}» vuelve a abrirse como viene`); applyView(k); } catch (e) { toast((e as Error).message, true); }
   };
   // Al llegar las vistas: se aplica la abierta (con lo último guardado); si se volvió de una ficha, queda como estaba.
+  // Después (al guardar, renombrar, crear o borrar otra) no se vuelve a aplicar: pisaba lo que se estaba cambiando y
+  // parecía que «Guardar» no terminaba de guardar. Solo si la vista cambió en otro lado y acá no se tocó nada.
+  const configVista = useRef<Record<string, string>>(Object.fromEntries((vistasAca ?? []).map((v) => [String(v.id), JSON.stringify(v.config)])));
   useEffect(() => {
     if (!views.data) return;
+    const antes = configVista.current;
+    configVista.current = Object.fromEntries(views.data.map((v) => [String(v.id), JSON.stringify(v.config)]));
     if (!esFija(activeView) && !vistaDe(activeView)) {
       // Ya no está (la borraron o dejaron de compartirla): se abre la primera pestaña.
       if (!views.loading) applyView(pestanas[0]);
       return;
     }
     if (restaurada.current) { if (!views.loading) restaurada.current = false; return; }
-    if (!esFija(activeView)) applyView(activeView);
+    if (esFija(activeView)) return;
+    const ahora = configVista.current[activeView], previa = antes[activeView];
+    const sinTocar = previa !== undefined && norm(current, current) === norm(withOwners(JSON.parse(previa)), current);
+    if (cfgDe !== activeView || (previa !== ahora && sinTocar && !justSaved[activeView])) applyView(activeView);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [views.data]);
 
@@ -553,7 +566,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   // La barra de abajo (BarraVista): cuántos hay, el paginado de la tabla, y el nombre de la vista nueva o duplicada.
   const [crear, setCrear] = useState<CrearVista>('');
   const nombrar = { tipo: type, abierta: activeSaved, actual: current, onCerrar: () => setCrear(''),
-    onCreada: (id: number) => { views.reload(); setActiveView(String(id)); setCfgDe(String(id)); }, onRenombrada: () => views.reload() };
+    onCreada: (id: number) => { views.reload(); setActiveView(String(id)); setCfgDe(String(id)); setParams((p) => { p.set('v', String(id)); return p; }, { replace: true }); }, onRenombrada: () => views.reload() };
   const nTotal = mode === 'board' ? boardTotal ?? null : list.data?.total ?? null;
   const pager = (
     <div className="pager">
@@ -603,7 +616,11 @@ function IndexFor({ type }: { type: ObjectType }) {
           const v = vistaDe(k);
           if (!v) return (
             <div key={k} className={`tab-wrap${activeView === k ? ' on' : ''}${claseArrastre(k)}`} {...arrastre(k)}>
-              <button className={`tab ${activeView === k ? 'on' : ''}`} onClick={() => applyView(k)} title={AYUDA_ORDEN}>{k === 'all' ? 'Todos' : 'Míos'}</button>
+              <button className={`tab ${activeView === k ? 'on' : ''}`} onClick={() => applyView(k)}
+                title={`${defectos.leer(k) ? 'Se abre como la guardaste (solo vos). ' : ''}${AYUDA_ORDEN}`}>{nombreFija(k)}</button>
+              {activeView === k && <MenuFija k={k} guardada={defectos.leer(k) !== undefined} onRestablecer={() => restablecerFija(k)}
+                onMover={(d) => moverPestana(k, d)} puedeIzq={i > 0} puedeDer={i < visibles.length - 1}
+                primera={i === 0} onPrimera={() => { guardarOrden([k, ...pestanas.filter((x) => x !== k)]); toast(`«${nombreFija(k)}» quedó primera: se abre al entrar`); }} />}
             </div>
           );
           // Renombrar o compartir: el nombre se cambia en la pestaña misma.
@@ -711,7 +728,8 @@ function IndexFor({ type }: { type: ObjectType }) {
       {show === 'filters' && <FiltersDrawer type={type} groups={cfg.groups} addProp={filterProp} onClose={() => { setShow(''); setFilterProp(undefined); }} onApply={(g) => { setCfg((c) => ({ ...c, groups: g })); setShow(''); setFilterProp(undefined); }} />}
       {show === 'columns' && <ColumnsModal type={type} columns={cfg.columns} onClose={() => setShow('')} onApply={(columns) => { setCfg((c) => ({ ...c, columns })); setShow(''); }} />}
       {show === 'import' && <ImportModal type={type} onClose={() => { setShow(''); list.reload(); }} />}
-      <BarraVista abierta={activeSaved} cambiada={dirty} filtrosCambiados={filtersChanged} puedeGuardar={canSaveView}
+      <BarraVista nombre={activeSaved ? activeSaved.name : nombreFija(activeView)} cambiada={dirty} puedeGuardar={canSaveView}
+        motivoNoPuede={activeSaved ? `«${activeSaved.name}» es de ${meta.users.find((u) => u.id === activeSaved.user_id)?.name ?? 'otra persona'}: solo quien la creó (o un administrador) la cambia. Guardala como vista nueva.` : undefined}
         total={nTotal == null ? null : `${nTotal.toLocaleString('es-AR')} ${nTotal === 1 ? OBJECTS[type].single.toLowerCase() : OBJECTS[type].plural.toLowerCase()}`}
         resumen={mode === 'board' ? boardResumen : undefined}
         centro={mode === 'table' ? pager : undefined}

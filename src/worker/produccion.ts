@@ -740,23 +740,28 @@ function notasDe(n: NotasArt, taskId: string) {
 // La fecha de creación del PDV: la del pedido de venta en Finnegans (fecha_pedido, la misma de Inicio de Producción); si
 // todavía no la tiene, el alta de la tarea en ClickUp y, si el pedido no vino de ClickUp (que se dieron de alta todos
 // juntos el 2/11/2026), su alta en el CRM.
+const CREADO_PDV = `COALESCE(json_extract(r.props, '$.fecha_pedido'), p.creado, CASE WHEN r.source NOT LIKE 'clickup%' THEN substr(r.created_at, 1, 10) END)`;
 const SELECT_PDV = `SELECT p.*, r.name AS pedido, r.owner_id, json_extract(r.props, '$.hs_pipeline_stage') AS etapa_pedido,
     json_extract(r.props, '$.fecha_de_entrega') AS entrega_prometida, json_extract(r.props, '$.tipo_de_pedido') AS tipo_pedido,
-    COALESCE(json_extract(r.props, '$.fecha_pedido'), p.creado, CASE WHEN r.source NOT LIKE 'clickup%' THEN substr(r.created_at, 1, 10) END) AS creado_pdv
+    ${CREADO_PDV} AS creado_pdv
   FROM produccion p LEFT JOIN records r ON r.id = p.record_id AND r.archived = 0`;
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
-export async function vistaProduccion(db: D1Database, user: User, q: { unidades?: string[]; cerrados?: boolean }) {
+export async function vistaProduccion(db: D1Database, user: User, q: { unidades?: string[]; cerrados?: boolean; creado_desde?: string; creado_hasta?: string }) {
   const cfg = await produccionConfig(db);
   const unidades = q.unidades?.length ? q.unidades.map((u) => u.toUpperCase()) : UNIDADES_POR_DEFECTO;
-  const desde = Date.now() - 30 * 86_400_000;
-  // Los PDV abiertos (con algún artículo que no está entregado ni anulado); con «ver entregados», también los de los
-  // últimos 30 días. Si el pedido del CRM se borró, el PDV no se ve (aunque la tarea siga en ClickUp); si se restaura, vuelve.
+  const desde = q.creado_desde && DIA.test(q.creado_desde) ? q.creado_desde : null;
+  const hasta = q.creado_hasta && DIA.test(q.creado_hasta) ? q.creado_hasta : null;
+  // Los PDV abiertos (con algún artículo que no está entregado ni anulado); con «ver entregados», también los cerrados
+  // creados entre `creado_desde` y `creado_hasta` (sin límites, todos), con la misma fecha de creación que se ve en la
+  // pantalla (pedido de Rodrigo del 10/12/2026; antes eran los tocados en los últimos 30 días). La pantalla filtra los
+  // abiertos por la creación. Si el pedido del CRM se borró, el PDV no se ve (aunque la tarea siga en ClickUp); si se restaura, vuelve.
   const pdvs = (await db.prepare(`${SELECT_PDV} WHERE p.es_pdv = 1 AND COALESCE(p.unidad, '') IN (SELECT value FROM json_each(?1))
       AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id = p.record_id AND x.archived = 1)
       AND (EXISTS (SELECT 1 FROM produccion a WHERE a.pdv_task = p.task_id AND a.es_pdv = 0 AND a.estado NOT IN ('entregados', 'anulado'))
         OR (NOT EXISTS (SELECT 1 FROM produccion a WHERE a.pdv_task = p.task_id AND a.es_pdv = 0) AND p.estado NOT IN ('entregados', 'anulado'))
-        OR (?2 = 1 AND p.actualizado > ?3))`)
-    .bind(JSON.stringify(unidades), q.cerrados ? 1 : 0, desde).all<FilaPdv>()).results;
+        OR (?2 = 1 AND (?3 IS NULL OR ${CREADO_PDV} >= ?3) AND (?4 IS NULL OR ${CREADO_PDV} <= ?4)))`)
+    .bind(JSON.stringify(unidades), q.cerrados ? 1 : 0, desde, hasta).all<FilaPdv>()).results;
   // Los PDV que todavía no tienen los talles calculados (o con reglas viejas): antes de mostrarlos (tallesdb.ts).
   const viejos = pdvs.filter((p) => (p.talles_v ?? 0) < TALLES_VERSION).map((p) => p.task_id);
   if (viejos.length) await recalcularTallesPdvs(db, viejos);

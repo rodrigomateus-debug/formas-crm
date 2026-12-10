@@ -78,6 +78,13 @@ test('réplica a ClickUp apagada: el Hub arma el PDV, se edita solo acá y mueve
   assert.equal(await etapa(p.id), STAGE.entregado);
   pdv = await pdvDe(NPDV);
   assert.equal(pdv.estado, 'entregados');
+  // «Ver entregados» trae los entregados creados en el rango de «Creado» (pedido de Rodrigo del 10/12/2026).
+  const enRango = async (desde, hasta) => (await call('GET', `/produccion?unidades=CORPORATE&cerrados=1&creado_desde=${desde}${hasta ? `&creado_hasta=${hasta}` : ''}`)).data.pdvs.some((x) => x.npdv === NPDV);
+  assert.ok(pdv.creado, 'el PDV tiene fecha de creación');
+  assert.equal(await enRango(pdv.creado), true, 'creado dentro del rango');
+  assert.equal(await enRango('2999-01-01'), false, 'creado antes del rango');
+  assert.equal(await enRango('2000-01-01', '2000-12-31'), false, 'creado después del rango');
+  assert.equal((await call('GET', '/produccion?unidades=CORPORATE')).data.pdvs.some((x) => x.npdv === NPDV), false, 'sin «Ver entregados» no está');
   assert.equal(pdv.articulos.find((a) => a.task_id === a1.task_id).cantidad_controlada, 98);
   // Al vendedor del pedido (quien lo cargó, en la prueba): «entrega completada», una sola vez (lo que mandaba ClickUp).
   const avisos = (await call('GET', '/notificaciones?limite=50')).data.items.filter((x) => x.record_id === p.id && x.kind === 'pdv_entregado');

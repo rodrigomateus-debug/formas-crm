@@ -18,6 +18,8 @@ export const PRODUCCION_TOOLS: Tool[] = [
     description: 'El tablero de Producción: los PDV abiertos con sus artículos (estado, quién los tiene, cantidad, proveedor, impresor y fechas), las personas, '
       + 'las opciones de proveedor e impresor y los estados posibles. Filtros: `buscar` (texto en el PDV, el cliente o el artículo), `pedido` (id del pedido), '
       + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `cerrados` (también los entregados del último mes), `eventos` (solo los PDV de pedidos que son evento), `limite` de PDV (default 30). '
+      + '`comercial` (id de usuario: los PDV de los pedidos de esa persona; es el dueño del pedido, `owner_id`, el «Comercial» de la pantalla y el «Propietario» de Pedidos), '
+      + '`asignado` (id de usuario: los PDV con algo asignado a esa persona de Producción, `asignados_todos`, que son ids de `personas`). '
       + 'Cada PDV trae `evento` (true si el pedido es un evento: el dato clave que Producción ve marcado con «★ Evento»). '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
       + 'y dentro de cada estado juntos los del mismo proveedor (pedido al proveedor, ingreso proveedor) o impresor (en control de depósito, en el impresor, '
@@ -26,7 +28,8 @@ export const PRODUCCION_TOOLS: Tool[] = [
     readOnly: true,
     inputSchema: {
       type: 'object',
-      properties: { buscar: { type: 'string' }, pedido: { type: 'integer' }, unidades: { type: 'array', items: { type: 'string' } }, cerrados: { type: 'boolean' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' }, limite: { type: 'integer' },
+      properties: { buscar: { type: 'string' }, pedido: { type: 'integer' }, unidades: { type: 'array', items: { type: 'string' } }, cerrados: { type: 'boolean' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' },
+        comercial: { type: 'integer', description: 'id de usuario del comercial (dueño del pedido).' }, asignado: { type: 'integer', description: 'id de usuario de quien lo produce (asignado).' }, limite: { type: 'integer' },
         agrupar: { type: 'string', enum: ['pdv', 'estado_producto'], description: 'pdv (default): los PDV con sus artículos. estado_producto: los productos por estado y proveedor o impresor.' } },
     },
     run: async (a, ctx, env, _base, exec) => {
@@ -36,6 +39,11 @@ export const PRODUCCION_TOOLS: Tool[] = [
       if (a.pedido != null) pdvs = pdvs.filter((p) => Number(p.record_id) === Number(a.pedido));
       if (texto) pdvs = pdvs.filter((p) => JSON.stringify(p).toLowerCase().includes(texto));
       if (a.eventos) pdvs = pdvs.filter((p) => p.evento === true);
+      if (a.comercial != null) pdvs = pdvs.filter((p) => Number(p.owner_id) === Number(a.comercial));
+      if (a.asignado != null) {
+        const quien = ((v.personas ?? []) as Array<{ clickup_id: number; user_id: number | null }>).find((x) => Number(x.user_id) === Number(a.asignado))?.clickup_id;
+        pdvs = pdvs.filter((p) => quien != null && Array.isArray(p.asignados_todos) && (p.asignados_todos as number[]).includes(quien));
+      }
       if (a.agrupar === 'estado_producto') {
         const limite = Math.min(Math.max(Number(a.limite) || 200, 1), 1000);
         return { estados: v.estados, ...porEstadoDeProducto(pdvs as unknown as PdvMcp[], v.opciones ?? [], v.estados ?? [], limite) };

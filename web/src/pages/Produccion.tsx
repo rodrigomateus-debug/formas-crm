@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
+import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, tienePerfil, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
 import { ChipNc } from '../ncAlertas';
 import { PestanasVistas, esFija, useOrdenPestanas, type VistaGuardada } from '../vistas';
 import { UnidadFilter } from './QuickFilters';
@@ -106,7 +106,7 @@ interface ConfigProd { q: string; unidades: string[]; persona: string; vendedor?
 // Y por estado de cada producto (pedido de Rodrigo del 04/12/2026, agruparPorEstado): cada producto en la columna de su
 // estado, aunque los del mismo PDV estén en estados distintos.
 type AgruparProd = '' | 'etapa' | 'estado_producto' | 'unidad' | 'vendedor' | 'cliente' | 'familia' | 'subfamilia';
-const AGRUPAR_PROD: Array<[AgruparProd, string]> = [['etapa', 'Estado del PDV'], ['estado_producto', 'Estado del producto'], ['unidad', 'Unidad de negocio'], ['vendedor', 'Vendedor'],
+const AGRUPAR_PROD: Array<[AgruparProd, string]> = [['etapa', 'Estado del PDV'], ['estado_producto', 'Estado del producto'], ['unidad', 'Unidad de negocio'], ['vendedor', 'Comercial'],
   ['cliente', 'Cliente'], ['familia', 'Familia'], ['subfamilia', 'Subfamilia']];
 // Las columnas de la tabla que se pueden sacar o agregar («Columnas»), en orden. «PDV / artículo» va siempre.
 const COLUMNAS_PROD: Array<[string, string]> = [['creado', 'Creado'], ['estado', 'Estado'], ['asignado', 'Asignado'], ['cantidad', 'Cantidad'], ['pactada', 'Pactada'],
@@ -132,7 +132,8 @@ const ORDENES: Record<Orden, (a: Pdv, b: Pdv) => number> = {
 };
 
 // Quién vende el PDV (pedido de Rodrigo del 12/11/2026, con su foto y como filtro): el propietario del pedido en el CRM
-// y, si el PDV no tiene pedido, el VENDEDOR de ClickUp.
+// y, si el PDV no tiene pedido, el VENDEDOR de ClickUp. Desde el 10/12/2026 se llama «Comercial» (el dueño del pedido,
+// el mismo «Propietario» de Pedidos), para separarlo de «Asignado» (quien lo produce).
 // Un PDV sin propietario en el CRM trae al vendedor escrito en ClickUp: si ese nombre es el de un usuario, es esa misma
 // persona (si no, en el filtro salía dos veces: una con foto, por sus pedidos, y otra con iniciales, por el nombre).
 type ConVendedor = { owner_id: number | null; vendedor: string | null };
@@ -153,7 +154,7 @@ function Vendedor({ p }: { p: ConVendedor }) {
   const u = usuarioVendedor(meta, p);
   const nombre = u?.name ?? p.vendedor;
   if (!nombre) return null;
-  return <span className="prod-vende" title={`Vende ${nombre}`}>{u ? <UserAvatar id={u.id} size="xs" /> : <Avatar name={nombre} size="xs" />}{nombre}</span>;
+  return <span className="prod-vende" title={`Comercial: ${nombre}`}>{u ? <UserAvatar id={u.id} size="xs" /> : <Avatar name={nombre} size="xs" />}{nombre}</span>;
 }
 
 // Preferencias de cada uno en este navegador (lista o tablero, colapsado). Si el navegador no deja guardar, no pasa nada.
@@ -192,8 +193,11 @@ export default function ProduccionPage() {
   // Sin unidades elegidas: Formas Shop, Corporate y NoEstres (las manda el servidor; quedan en `base`).
   const [unidades, setUnidades] = useState<string[] | null>(null);
   const [base, setBase] = useState<string[] | null>(null);
-  const [persona, setPersona] = useState(activa === 'mine' ? 'yo' : '');
-  const [vendedor, setVendedor] = useState('');
+  // «Míos» (pedido de Rodrigo del 10/12/2026): para quien produce, lo que tiene asignado; para el resto, los pedidos de
+  // los que es comercial. Antes ponía a cualquiera en «Asignado», aunque solo vendiera.
+  const mios = useMemo(() => (tienePerfil(meta.me, 'produccion') ? { persona: 'yo', vendedor: '' } : { persona: '', vendedor: `u${meta.me.id}` }), [meta.me]);
+  const [persona, setPersona] = useState(activa === 'mine' ? mios.persona : '');
+  const [vendedor, setVendedor] = useState(activa === 'mine' ? mios.vendedor : '');
   const [cliente, setCliente] = useState('');
   const [columnas, setColumnas] = useState<FiltrosCol>({});
   const [orden, setOrden] = useState<Orden>(ORDEN_BASE);
@@ -319,8 +323,9 @@ export default function ProduccionPage() {
     return pdvs.filter((p) => {
       if (!cumpleCreado(p.creado, columnas)) return false;
       if (persona === 'nadie' && p.asignados_todos.length) return false;
-      // «Míos»: lo que tengo asignado en producción o los pedidos que son míos (para quien vende).
-      if (persona === 'yo' && !((yo && p.asignados_todos.includes(yo.clickup_id)) || p.owner_id === meta.me.id)) return false;
+      // «Asignado: yo»: lo que tengo asignado en producción. Quien no está en Producción (una vista guardada antes, cuando
+      // «Míos» iba acá) ve sus pedidos, como antes.
+      if (persona === 'yo' && !(yo ? p.asignados_todos.includes(yo.clickup_id) : p.owner_id === meta.me.id)) return false;
       if (persona && persona !== 'nadie' && persona !== 'yo' && !p.asignados_todos.includes(Number(persona))) return false;
       if (vendedor && claveVendedor(meta, p) !== claveElegida(meta, vendedor)) return false;
       if (cliente && (p.cliente ?? '') !== cliente) return false;
@@ -337,8 +342,17 @@ export default function ProduccionPage() {
       const k = claveVendedor(meta, p);
       if (k && !m.has(k)) m.set(k, { clave: k, nombre: usuarioVendedor(meta, p)?.name ?? p.vendedor ?? '', p });
     }
-    return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+    // Uno mismo, primero.
+    const mia = `u${meta.me.id}`;
+    return [...m.values()].sort((a, b) => Number(b.clave === mia) - Number(a.clave === mia) || a.nombre.localeCompare(b.nombre, 'es'));
   }, [v, meta]);
+  // Las opciones de «Asignado» (pedido de Rodrigo del 10/12/2026): solo quienes tienen algo asignado en los PDV que se
+  // ven (con las unidades y «entregados» elegidos), no toda la gente de ClickUp. La elegida queda aunque ya no tenga nada.
+  const asignables = useMemo(() => {
+    const ids = new Set((v?.pdvs ?? []).flatMap((p) => p.asignados_todos));
+    return personas.filter((p) => ids.has(p.clickup_id) || String(p.clickup_id) === persona || (p === yo && persona === 'yo'))
+      .sort((a, b) => Number(b === yo) - Number(a === yo) || a.nombre.localeCompare(b.nombre, 'es'));
+  }, [v, personas, persona, yo]);
   const clientes = useMemo(() => [...new Set((v?.pdvs ?? []).map((p) => p.cliente).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b, 'es')), [v]);
 
   const cambiarUnidades = (u: string[]) => setUnidades(u);
@@ -352,7 +366,7 @@ export default function ProduccionPage() {
     setActiva(k);
     setParams((p) => { if (k === pestanas[0]) p.delete('v'); else p.set('v', k); return p; }, { replace: true });
     const vista = vistaDe(k);
-    if (esFija(k)) { setUnidades(base); setPersona(k === 'mine' ? 'yo' : ''); setVendedor(''); setCliente(''); setColumnas({}); setCerrados(false); setEventos(false); setBuscar(''); setOrden(ORDEN_BASE); setAgrupar(''); }
+    if (esFija(k)) { setUnidades(base); setPersona(k === 'mine' ? mios.persona : ''); setVendedor(k === 'mine' ? mios.vendedor : ''); setCliente(''); setColumnas({}); setCerrados(false); setEventos(false); setBuscar(''); setOrden(ORDEN_BASE); setAgrupar(''); }
     else if (vista) {
       const c = vista.config;
       setUnidades(c.unidades?.length ? c.unidades : base); setPersona(c.persona ?? ''); setVendedor(c.vendedor ?? ''); setCliente(c.cliente ?? '');
@@ -373,7 +387,7 @@ export default function ProduccionPage() {
   }, [vistas.data]);
   const actual: ConfigProd = { q: buscar, unidades: unidades ?? base ?? [], persona, vendedor, cliente, cerrados, ...(eventos ? { eventos: true } : {}), modo, ...(hayFiltros(columnas) ? { columnas: limpiar(columnas) } : {}), ...(vacias ? { vacias: true } : {}), ...(orden !== ORDEN_BASE ? { orden } : {}), ...(agrupar ? { agrupar } : {}) };
   const filtrosCambiados = !!base && normConfig({ ...actual, q: '', modo: 'lista', vacias: false, agrupar: '' })
-    !== normConfig({ q: '', unidades: base, persona: activa === 'mine' ? 'yo' : '', cerrados: false, modo: 'lista' });
+    !== normConfig({ q: '', unidades: base, ...(activa === 'mine' ? mios : { persona: '' }), cerrados: false, modo: 'lista' });
   // Un producto con talles cuenta una vez.
   const articulos = filtrados.reduce((n, p) => n + productosDe(p).length, 0);
   const soloLectura = v && !v.puede_editar;
@@ -391,7 +405,7 @@ export default function ProduccionPage() {
       </div>
       <PestanasVistas tipo="produccion" vistas={vistas.data} pestanas={pestanas} guardarOrden={guardarOrden} activa={activa} onElegir={elegir}
         recargar={vistas.reload} actual={actual} igual={(a, b) => normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base ?? [] })}
-        filtrosCambiados={filtrosCambiados} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el vendedor, el cliente, si son solo eventos, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
+        filtrosCambiados={filtrosCambiados} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
       {/* La barra de filtros: unidad, la persona (vendedor), lo propio (asignado, cliente, pasadas de lo pactado), ver lo
           terminado y los filtros por columna. El buscador va a la derecha de la fila de abajo. */}
       <div className="toolbar">
@@ -399,17 +413,17 @@ export default function ProduccionPage() {
         <UnidadFilter value={(unidades ?? []).map((u) => unidadDeTexto(u)).filter((k): k is UnidadKey => !!k)}
           onChange={(ks) => cambiarUnidades(UNIDADES_VISIBLES.filter((u) => ks.includes(unidadDeTexto(u.value) ?? '')).map((u) => u.value))} />
         <div className="bar-select">
-          <Select value={claveElegida(meta, vendedor)} onChange={(e) => setVendedor(e.target.value)} aria-label="Vendedor" className={`input${vendedor ? ' on' : ''}`}>
-            <option value="">Vendedor: todos</option>
+          <Select value={claveElegida(meta, vendedor)} onChange={(e) => setVendedor(e.target.value)} aria-label="Comercial" title="El comercial: dueño del pedido (su propietario en Pedidos)" className={`input${vendedor ? ' on' : ''}`}>
+            <option value="">Comercial: todos</option>
             {vendedor && !vendedores.some((x) => x.clave === claveElegida(meta, vendedor)) && <option value={claveElegida(meta, vendedor)}>{userOf(meta, claveElegida(meta, vendedor).replace(/^u/, ''))?.name ?? vendedor.replace(/^n:|^u/, '')}</option>}
-            {vendedores.map((x) => <option key={x.clave} value={x.clave}><Vendedor p={x.p} /></option>)}
+            {vendedores.map((x) => <option key={x.clave} value={x.clave}><Vendedor p={x.p} />{x.clave === `u${meta.me.id}` ? ' (yo)' : ''}</option>)}
           </Select>
         </div>
         <div className="bar-select">
-          <Select value={persona} onChange={(e) => cambiarPersona(e.target.value)} aria-label="Asignado a" className={`input${persona ? ' on' : ''}`}>
+          <Select value={persona} onChange={(e) => cambiarPersona(e.target.value)} aria-label="Asignado a" title="Quien lo produce (la persona de Producción asignada al PDV o al artículo)" className={`input${persona ? ' on' : ''}`}>
             <option value="">Asignado: todos</option>
-            <option value="yo">{yo ? personaOpcion(yo, ' (yo)') : 'Míos (mis pedidos)'}</option>
-            {personas.filter((p) => p !== yo).map((p) => <option key={p.clickup_id} value={String(p.clickup_id)}>{personaOpcion(p)}</option>)}
+            {persona === 'yo' && !yo && <option value="yo">Mis pedidos</option>}
+            {asignables.map((p) => <option key={p.clickup_id} value={p === yo ? 'yo' : String(p.clickup_id)}>{personaOpcion(p, p === yo ? ' (yo)' : '')}</option>)}
             <option value="nadie">Sin asignar</option>
           </Select>
         </div>
@@ -736,7 +750,7 @@ function grupoDe(meta: Meta, p: Pdv, agrupar: AgruparProd): { k: string; label: 
   }
   if (agrupar === 'vendedor') {
     const nombre = usuarioVendedor(meta, p)?.name ?? p.vendedor;
-    return nombre ? { k: claveVendedor(meta, p), label: <Vendedor p={p} />, orden: normNombre(nombre) } : { k: '', label: 'Sin vendedor', orden: '\uffff' };
+    return nombre ? { k: claveVendedor(meta, p), label: <Vendedor p={p} />, orden: normNombre(nombre) } : { k: '', label: 'Sin comercial', orden: '\uffff' };
   }
   if (agrupar === 'cliente') return p.cliente ? { k: p.cliente, label: p.cliente, orden: normNombre(p.cliente) } : { k: '', label: 'Sin cliente', orden: '\uffff' };
   // Estado del PDV: el de la etapa del pedido, en el orden de las etapas.

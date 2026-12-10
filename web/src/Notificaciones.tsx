@@ -17,6 +17,7 @@ export interface Notificacion {
   idea_id?: number | null;
   document_id?: number | null;
   nc_id?: number | null;
+  muestra_id?: number | null;
 }
 interface Res { no_leidas: number; items: Notificacion[] }
 
@@ -104,6 +105,8 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
       const t = n.texto ?? '';
       return { titulo: <>No conformidad <b>{t.split(':')[0]}</b></>, detalle: t.split(':').slice(1).join(':').trim() || null, icono: 'alert', destino: `/no-conformidades?nc=${n.nc_id ?? ''}` };
     }
+    // Una muestra con más de 30 días en el cliente (muestras.ts, avisarVueltas).
+    case 'muestra_vuelta': return { titulo: <>Pedí de vuelta una <b>muestra</b></>, detalle: n.texto, icono: 'route', destino: `/recorridos?tab=muestras&muestra=${n.muestra_id ?? ''}` };
     case 'charla': return { titulo: <>Tu <b>charla de la semana</b></>, detalle: n.texto, icono: 'chat', destino: '/charla' };
     default: return { titulo: <><b>{quien}</b> te asignó {reg}</>, detalle: null, icono: n.object_type ?? 'note', destino: aReg };
   }

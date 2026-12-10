@@ -3918,6 +3918,7 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .mu-tabla tr.mu-vuelta td:first-child { box-shadow: inset 3px 0 0 var(--ui-warning-ink); }
 .mu-estado { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: var(--r-pill); background: var(--ui-surface-sunken); }
 .mu-estado.e-pedido { background: var(--ui-positive-soft, var(--accent-soft)); color: var(--ui-positive-ink, var(--accent-ink)); }
+.mu-estado.tarde { background: var(--warn-soft); color: var(--warn); }
 .mu-ficha .mu-desc { margin: 0 0 10px; }
 .mu-datos { display: grid; grid-template-columns: 140px 1fr; gap: 8px 12px; margin: 0; }
 .mu-datos dt { color: var(--ui-ink-2); font-size: 13px; padding-top: 6px; }

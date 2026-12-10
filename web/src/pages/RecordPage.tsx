@@ -14,6 +14,7 @@ import { useCambioArchivos } from './CargarAdjunto';
 import { Select, useFloating } from '../Select';
 import { RemitosCard } from './Remitos';
 import { NcDePedido } from './NoConformidades';
+import { MuestrasCard } from './RecorridosMuestras';
 import { FacturacionCard, useFacturaPendiente } from './Facturacion';
 import { VisitantesCard } from './Documentos';
 import { ConsultasCard } from './Consultas';
@@ -82,6 +83,8 @@ export default function RecordPage() {
           {!ventas && type === 'company' && record.props.tipo_de_relacion === 'proveedor' && <ProduccionProveedorCard companyId={record.id} />}
           {type === 'deal' && <FacturarCard record={record} />}
           {type === 'deal' && <BocetosNegocioCard dealId={record.id} empresas={claveEmpresas(associations)} />}
+          {/* Muestras atadas (RecorridosMuestras.tsx): solo si hay alguna que la persona ve. */}
+          {(type === 'company' || type === 'deal') && !esMarketing(yo) && <MuestrasCard tipo={type} id={record.id} />}
           {type === 'order' && <PagoFinnegansCard record={record} onChange={refresh} />}
           {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
           {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}

@@ -17,7 +17,7 @@ import { refrescarFce } from './facturar';
 import { aplicarSaldos, aplicarTotales } from './totales';
 import { aplicarImagenes, cargarProductosPendientes } from './productos';
 import { estadoOrdenesCompra, sincronizarOrdenesCompra } from './ordenescompra';
-import { estadoMuestras, sincronizarMuestras } from './muestras';
+import { avisarVueltas, estadoMuestras, sincronizarMuestras } from './muestras';
 import { estadoImportacion, importarMuestrasStudio } from './muestrasStudio';
 import { aplicarCostosLogo } from './costoslogo';
 import { driveConfig, guardarDriveConfig, probarDrive } from './drive';
@@ -435,6 +435,11 @@ hooks.post('/muestras/importar-studio', async (c) => {
 hooks.get('/muestras/importar-studio', async (c) => {
   await adminToken(c.env, c.req.raw);
   return c.json(await estadoImportacion(c.env.DB));
+});
+// El aviso de las muestras con más de 30 días en el cliente (corre solo a las 9:30 de los días hábiles). Devuelve cuántos avisó.
+hooks.post('/muestras/avisar', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json({ avisadas: await avisarVueltas(c.env.DB) });
 });
 hooks.get('/muestras/estado', async (c) => {
   await adminToken(c.env, c.req.raw);

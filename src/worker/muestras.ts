@@ -484,6 +484,30 @@ export async function viajesHechos(db: D1Database, encargoIds: number[], por: st
   return stmts.length / 2;
 }
 
+// ---------- Aviso de los 30 días ----------
+
+// Las muestras que llevan más de 30 días en el cliente: un aviso en la campanita a su dueña («pedila de vuelta»), una sola vez
+// por cada vez que la muestra va al cliente (`avisada_desde`). No sale por mail. Corre a las 9:30 de los días hábiles.
+export async function avisarVueltas(db: D1Database) {
+  const limite = new Date(Date.now() - DIAS_CLIENTE * DIA).toISOString();
+  const { results } = await db.prepare(`SELECT m.id, m.owner_id, m.descripcion, m.desde, c.name AS empresa FROM muestras m LEFT JOIN records c ON c.id = m.company_id
+    WHERE m.estado = 'en_cliente' AND m.anulada = 0 AND m.owner_id IS NOT NULL AND m.desde < ? AND (m.avisada_desde IS NULL OR m.avisada_desde <> m.desde)
+      AND EXISTS (SELECT 1 FROM users u WHERE u.id = m.owner_id AND u.active = 1 AND u.deleted_at IS NULL) LIMIT 200`)
+    .bind(limite).all<{ id: number; owner_id: number; descripcion: string; desde: string; empresa: string | null }>();
+  if (!results.length) return 0;
+  const at = now();
+  const stmts = results.flatMap((m) => {
+    const dias = Math.floor((Date.now() - Date.parse(m.desde)) / DIA);
+    const detalle = `${m.descripcion.slice(0, 160)}${m.empresa ? ` (${m.empresa})` : ''}: hace ${dias} días que la tiene el cliente. Pedila de vuelta.`;
+    return [
+      db.prepare("INSERT INTO avisos (user_id, kind, muestra_id, detalle, sent_at, error) VALUES (?, 'muestra_vuelta', ?, ?, ?, 'solo en el Hub')").bind(m.owner_id, m.id, detalle.slice(0, 300), at),
+      db.prepare('UPDATE muestras SET avisada_desde = desde WHERE id = ?').bind(m.id),
+    ];
+  });
+  for (let i = 0; i < stmts.length; i += 90) await db.batch(stmts.slice(i, i + 90));
+  return results.length;
+}
+
 // ---------- Lectura de Finnegans ----------
 
 // Las siglas y nombres con que Carmen, Michela y Compras marcan de quién es la muestra en la descripción de la OC (las de

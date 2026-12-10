@@ -17,15 +17,16 @@ export const PRODUCCION_TOOLS: Tool[] = [
     name: 'produccion',
     description: 'El tablero de Producción: los PDV abiertos con sus artículos (estado, quién los tiene, cantidad, proveedor, impresor y fechas), las personas, '
       + 'las opciones de proveedor e impresor y los estados posibles. Filtros: `buscar` (texto en el PDV, el cliente o el artículo), `pedido` (id del pedido), '
-      + '`unidades` (FORMAS SHOP, CORPORATE…), `cerrados` (también los entregados del último mes), `limite` de PDV (default 30). '
+      + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `cerrados` (también los entregados del último mes), `eventos` (solo los PDV de pedidos que son evento), `limite` de PDV (default 30). '
+      + 'Cada PDV trae `evento` (true si el pedido es un evento: el dato clave que Producción ve marcado con «★ Evento»). '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
       + 'y dentro de cada estado juntos los del mismo proveedor (pedido al proveedor, ingreso proveedor) o impresor (en control de depósito, en el impresor, '
-      + 'impresión aprobada); cada producto dice su PDV, cliente y «2 de 3» (cuántos productos tiene el PDV). `limite` cuenta productos (default 200). '
+      + 'impresión aprobada); cada producto dice su PDV, cliente, si es evento y «2 de 3» (cuántos productos tiene el PDV). `limite` cuenta productos (default 200). '
       + 'No está en Ventas ni Marketing.',
     readOnly: true,
     inputSchema: {
       type: 'object',
-      properties: { buscar: { type: 'string' }, pedido: { type: 'integer' }, unidades: { type: 'array', items: { type: 'string' } }, cerrados: { type: 'boolean' }, limite: { type: 'integer' },
+      properties: { buscar: { type: 'string' }, pedido: { type: 'integer' }, unidades: { type: 'array', items: { type: 'string' } }, cerrados: { type: 'boolean' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' }, limite: { type: 'integer' },
         agrupar: { type: 'string', enum: ['pdv', 'estado_producto'], description: 'pdv (default): los PDV con sus artículos. estado_producto: los productos por estado y proveedor o impresor.' } },
     },
     run: async (a, ctx, env, _base, exec) => {
@@ -34,6 +35,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       let pdvs: Array<Record<string, unknown>> = v.pdvs ?? [];
       if (a.pedido != null) pdvs = pdvs.filter((p) => Number(p.record_id) === Number(a.pedido));
       if (texto) pdvs = pdvs.filter((p) => JSON.stringify(p).toLowerCase().includes(texto));
+      if (a.eventos) pdvs = pdvs.filter((p) => p.evento === true);
       if (a.agrupar === 'estado_producto') {
         const limite = Math.min(Math.max(Number(a.limite) || 200, 1), 1000);
         return { estados: v.estados, ...porEstadoDeProducto(pdvs as unknown as PdvMcp[], v.opciones ?? [], v.estados ?? [], limite) };
@@ -44,7 +46,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
   },
   {
     name: 'produccion_editar',
-    description: 'Cambia un artículo (o el PDV) en Producción, como en el tablero; el cambio sale a ClickUp. `tarea`: el task_id del artículo (de la herramienta produccion). '
+    description: 'Cambia un artículo (o el PDV) en Producción, como en el tablero; el cambio sale a ClickUp. Cambiar entrega_real actualiza la «Fecha real de entrega» del pedido, la deja en su historial y le avisa al comercial y su back office (vuelve en entrega_real). `tarea`: el task_id del artículo (de la herramienta produccion). '
       + 'campo: estado (uno de los estados del tablero), asignados (lista de ids de personas del tablero), proveedor o impresor (option_id), cantidad_controlada, '
       + 'o una fecha (ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor o entrega_real; AAAA-MM-DD o null). '
       + 'Con `tareas` (lista) cambia todos los talles de un producto a la vez. Solo Producción y administradores.',
@@ -108,7 +110,7 @@ export const juntarPor = (estado: string): 'proveedor' | 'impresor' | null => {
   return POR_PROVEEDOR.includes(e) ? 'proveedor' : POR_IMPRESOR.includes(e) ? 'impresor' : null;
 };
 interface ArtMcp { task_id: string; nombre: string; estado: string; cantidad: number | null; proveedor: string | null; impresor: string | null; entrega_real: string | null; asignados: number[]; grupo?: string | null; talle?: string | null }
-interface PdvMcp { task_id: string; npdv: string | null; cliente: string | null; record_id: number | null; articulos: ArtMcp[] }
+interface PdvMcp { task_id: string; npdv: string | null; cliente: string | null; record_id: number | null; evento?: boolean; articulos: ArtMcp[] }
 interface OpMcp { campo: string; option_id: string; nombre: string; empresa: string | null; company_id: number | null }
 export function porEstadoDeProducto(pdvs: PdvMcp[], opciones: OpMcp[], estados: Array<{ status: string }>, limite: number) {
   const grupos = new Map<string, { estado: string; por: 'proveedor' | 'impresor' | null; empresa: string | null; company_id: number | null; productos: unknown[] }>();
@@ -126,7 +128,7 @@ export function porEstadoDeProducto(pdvs: PdvMcp[], opciones: OpMcp[], estados: 
       total++;
       if (total > limite) continue;
       g.productos.push({ task_id: x.task_id, nombre: x.nombre, talle: x.talle ?? null, cantidad: x.cantidad, entrega_real: x.entrega_real, asignados: x.asignados,
-        pdv: p.npdv, pdv_task: p.task_id, pedido: p.record_id, cliente: p.cliente, del_pdv: `${claves.indexOf(x.grupo || x.task_id) + 1} de ${claves.length}` });
+        pdv: p.npdv, pdv_task: p.task_id, pedido: p.record_id, cliente: p.cliente, evento: !!p.evento, del_pdv: `${claves.indexOf(x.grupo || x.task_id) + 1} de ${claves.length}` });
     }
   }
   const orden = estados.map((e) => e.status);

@@ -26,6 +26,7 @@ import { agrupar, desagrupar, editarGrupo, listarDestinos, ubicarDestinos } from
 import { borrarNota as borrarNotaLogistica, crearNota, horariosDePedido, notasDeDestino, notasDePedido, type Destino as DestinoNota } from './logistica';
 import { textoPactada, type ModoHora } from '../../web/src/ruta';
 import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo, vehiculos } from './vehiculos';
+import { actualizarEntregaReal, pedidosDeTareas } from './entregaReal';
 import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { agregarPieza, editarProduccion, editarProduccionGrupo, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, replicaClickup, vistaProduccion } from './produccion';
@@ -59,7 +60,12 @@ import { actualizarFotos, fotosEstado } from './fotos';
 import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
 import { montosDesdePedidos, tienePedidos } from './montos';
 import { borrarIdea, cambiarEstadoIdea, crearIdea, editarIdea, listarIdeas, votarIdea } from './ideas';
-import { adjuntarNc, articulosDePedido, borrarNc, crearNc, editarNc, listarNc, opcionesNc, permisos as permisosNc, quitarAdjuntoNc, verAdjuntoNc, verNc } from './noConformidades';
+import { adjuntarNc, articulosDePedido, borrarNc, crearNc, editarNc, listarNc, opcionesNc, permisos as permisosNc, quitarAdjuntoNc, tomarNcRuta, verAdjuntoNc, verNc, notaNc } from './noConformidades';
+import { guardarNcAvisosConfig, verNcAvisosConfig } from './ncAvisos';
+import { importarAdjuntoNc, importarNc } from './ncImportar';
+import { numerosNc } from './ncNumeros';
+import { alertasNc, parecidasNc } from './ncRelacion';
+import { recordatoriosAhora } from './ncPlazos';
 import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
 import { Budget } from './budget';
 import { resumenDireccion } from './direccion';
@@ -68,10 +74,11 @@ import { inicioVendedora } from './forecast';
 import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type GuardarInput } from './direcciones';
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
-import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, sinVentas, VE } from './alcance';
+import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE } from './alcance';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
+import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
@@ -119,6 +126,19 @@ api.use('*', async (c, next) => {
     const sin = SIN_MARKETING.find(([re]) => re.test(c.req.path));
     if (sin) throw new HttpError(403, `${sin[1]} no está en el perfil Marketing.`);
     if (c.req.method !== 'GET' && /\/records\/(deal|order)(\/|$)/.test(c.req.path)) throw new HttpError(403, 'Los negocios y los pedidos en el perfil Marketing son para mirar.');
+  }
+  // Solo Logística: sin la pantalla Pedidos (alcance.ts, soloLogistica): sus vistas, exportar, importar, seleccionar todos y
+  // editar en lote. La lista y la búsqueda (GET /records/order) se limitan en searchRecords.
+  if (soloLogistica(ctx.user) && /^(?:\/api)?\/(?:records\/order\/(?:ids|batch)|export\/order|import\/order|views\/order)(?:\/|$)/.test(c.req.path)) {
+    throw new HttpError(403, 'La pantalla Pedidos no está en el perfil Logística.');
+  }
+  // Solo Logística: no crea ni clona pedidos, y sin la pantalla Productos (sus dos listas). La ficha de un producto
+  // (/productos/sku/…) y sus fotos siguen: las abre desde el pedido y Producción.
+  if (soloLogistica(ctx.user) && c.req.method === 'POST' && /\/records\/order(?:\/\d+\/clone)?$/.test(c.req.path)) {
+    throw new HttpError(403, 'Crear pedidos no está en el perfil Logística.');
+  }
+  if (soloLogistica(ctx.user) && c.req.method === 'GET' && /\/productos\/(?:notas|vendidos)$/.test(c.req.path)) {
+    throw new HttpError(403, 'La pantalla Productos no está en el perfil Logística.');
   }
   // Perfiles Producción y Logística: no crean negocios (no los ven).
   if (esOperaciones(ctx.user) && c.req.method === 'POST' && /\/records\/deal$/.test(c.req.path)) throw new HttpError(403, `Los negocios no están en el perfil ${nombrePerfil(ctx.user)}.`);
@@ -1964,7 +1984,8 @@ api.put('/produccion/config', async (c) => {
 // Un producto con talles, todos sus talles a la vez (talles.ts): { tareas: [...], campo, valor }. Va antes que «/:task».
 api.patch('/produccion/grupo', async (c) => {
   const b = await c.req.json<{ tareas?: unknown; campo?: string; valor?: unknown }>();
-  return c.json(await editarProduccionGrupo(c.env, c.get('ctx'), b.tareas, String(b.campo ?? ''), b.valor));
+  const r = await editarProduccionGrupo(c.env, c.get('ctx'), b.tareas, String(b.campo ?? ''), b.valor);
+  return c.json({ ...r, ...(await entregaRealDesdeProduccion(c.env, c.get('ctx'), b.campo, Array.isArray(b.tareas) ? b.tareas.map(String) : [])) });
 });
 // Una pieza de un kit desglosado, dentro del artículo del kit: { nombre }.
 api.post('/produccion/:task/piezas', async (c) => {
@@ -1975,8 +1996,15 @@ api.post('/produccion/:task/piezas', async (c) => {
 api.get('/produccion/:task/borrador-impresor', async (c) => c.json(await borradorImpresor(c.env.DB, c.get('ctx').user, c.req.param('task'))));
 api.patch('/produccion/:task', async (c) => {
   const b = await c.req.json<{ campo?: string; valor?: unknown }>();
-  return c.json({ pdv: await editarProduccion(c.env, c.get('ctx'), c.req.param('task'), String(b.campo ?? ''), b.valor) });
+  const pdv = await editarProduccion(c.env, c.get('ctx'), c.req.param('task'), String(b.campo ?? ''), b.valor);
+  return c.json({ pdv, ...(await entregaRealDesdeProduccion(c.env, c.get('ctx'), b.campo, [c.req.param('task')])) });
 });
+// Producción le cambió la «Entrega real» a un PDV o a un artículo: la fecha real del pedido, su historial y el aviso al
+// comercial y su back office (entregaReal.ts), como cuando Logística la mueve en el Cronograma.
+async function entregaRealDesdeProduccion(env: Env, ctx: Ctx, campo: unknown, tareas: string[]) {
+  if (campo !== 'entrega_real') return {};
+  return { entrega_real: await actualizarEntregaReal(env, ctx, await pedidosDeTareas(env.DB, tareas), 'en Producción') };
+}
 // ---------- Notas de producto (notasproducto.ts): lo que pasó con un producto de importador, atado a su SKU ----------
 // Las ven todos (también Ventas, que vende el producto); las escriben Producción y los administradores.
 
@@ -2034,6 +2062,20 @@ api.get('/productos/notas/:id/foto', async (c) => primeraFotoNota(c.env, Number(
 api.get('/no-conformidades', async (c) => c.json(await listarNc(c.env.DB, c.get('ctx'), c.req.query())));
 api.get('/no-conformidades/opciones', async (c) => c.json({ ...opcionesNc(), puede: permisosNc(c.get('ctx').user) }));
 api.get('/no-conformidades/pedido/:id{[0-9]+}/articulos', async (c) => c.json(await articulosDePedido(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+// Parte 5 (ncNumeros.ts, ncPlazos.ts): los números y, para probar, el recordatorio de hoy (administradores).
+api.get('/no-conformidades/numeros', async (c) => c.json(await numerosNc(c.env.DB, c.get('ctx'), { desde: c.req.query('desde'), hasta: c.req.query('hasta') })));
+api.post('/no-conformidades/recordatorios', async (c) => c.json(await recordatoriosAhora(c.env, c.get('ctx'))));
+// Parte 6 (ncRelacion.ts): las alertas por producto y las parecidas de una.
+api.get('/no-conformidades/alertas', async (c) => c.json(await alertasNc(c.env.DB, c.get('ctx'), { dias: c.req.query('dias') })));
+api.get('/no-conformidades/:id{[0-9]+}/parecidas', async (c) => c.json(await parecidasNc(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+api.get('/no-conformidades/avisos', async (c) => c.json(await verNcAvisosConfig(c.env.DB, c.get('ctx'))));
+api.put('/no-conformidades/avisos', async (c) => c.json(await guardarNcAvisosConfig(c.env.DB, c.get('ctx'), await c.req.json())));
+// Importar lo de Formas Studio (ncImportar.ts): lo usa una vez el workflow de Studio, con el token de un administrador.
+api.post('/no-conformidades/importar', async (c) => c.json(await importarNc(c.env, c.get('ctx'), await c.req.json())));
+api.put('/no-conformidades/importar/:sid{NC-[0-9]+}/adjuntos/:fid', async (c) => c.json(await importarAdjuntoNc(c.env, c.get('ctx'), c.req.param('sid'), c.req.param('fid'),
+  decodeURIComponent(c.req.header('x-nombre') ?? ''), c.req.header('content-type') ?? '', await c.req.arrayBuffer())));
+api.post('/no-conformidades/:id{[0-9]+}/notas', async (c) => c.json(await notaNc(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json()), 201));
+api.post('/no-conformidades/:id{[0-9]+}/tomar', async (c) => c.json(await tomarNcRuta(c.env, c.get('ctx'), Number(c.req.param('id')))));
 api.post('/no-conformidades', async (c) => c.json(await crearNc(c.env, c.get('ctx'), await c.req.json()), 201));
 api.get('/no-conformidades/:id{[0-9]+}', async (c) => c.json(await verNc(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
 api.patch('/no-conformidades/:id{[0-9]+}', async (c) => c.json(await editarNc(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
@@ -2113,6 +2155,27 @@ api.get('/recorridos/config', async (c) => {
 });
 api.put('/recorridos/config', async (c) => c.json(await guardarRecorridosConfig(c.env.DB, c.get('ctx'), await c.req.json())));
 api.post('/recorridos/historial', async (c) => c.json(await importarHistorial(c.env, c.get('ctx'), await c.req.json().catch(() => ({})))));
+
+// ---------- Muestras (muestras.ts, docs/MUESTRAS.md): la pestaña Muestras de Recorridos ----------
+// Quién ve y edita lo decide muestras.ts (admin y Back office, todas; Ventas, las suyas; Marketing no entra a Recorridos).
+api.get('/recorridos/muestras', async (c) => c.json(await listarMuestras(c.env, c.get('ctx').user, c.req.query())));
+api.post('/recorridos/muestras', async (c) => c.json(await crearMuestra(c.env, c.get('ctx'), await c.req.json())));
+api.post('/recorridos/muestras/lote', async (c) => c.json(await moverMuestras(c.env, c.get('ctx'), await c.req.json())));
+api.get('/recorridos/muestras/:id', async (c) => c.json(await verMuestra(c.env, c.get('ctx').user, Number(c.req.param('id')))));
+api.patch('/recorridos/muestras/:id', async (c) => c.json(await editarMuestra(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
+// El viaje de una muestra (retirar del proveedor, llevar al cliente, retirar del cliente): GET propone el encargo; POST lo
+// carga, con lo propuesto salvo lo que se mande (fecha es obligatoria; destino, si no se encontró uno).
+api.get('/recorridos/muestras/:id/viaje', async (c) => c.json(await propuestaViaje(c.env, c.get('ctx').user, Number(c.req.param('id')), c.req.query('viaje'))));
+api.post('/recorridos/muestras/:id/viaje', async (c) => {
+  const id = Number(c.req.param('id')), b = await c.req.json<Record<string, unknown>>();
+  const p = await propuestaViaje(c.env, c.get('ctx').user, id, b.viaje);
+  if (!b.destino && !p.destino) throw new HttpError(400, 'No encontré a dónde va: decí el destino (lugar_id, company_id o nombre y dirección).');
+  return c.json(await crearEncargo(c.env, c.get('ctx'), {
+    llevar: p.llevar, retirar: p.retirar, record_id: p.record_id ?? undefined, notas: p.notas, ...b,
+    destino: (b.destino as Record<string, unknown> | undefined) ?? { company_id: p.destino!.company_id },
+    muestra_id: id, muestra_viaje: b.viaje,
+  }));
+});
 
 // ---------- Cronograma (cronograma.ts): entregas, ingresos, retiros y egresos por día, y la ruta de cada día ----------
 

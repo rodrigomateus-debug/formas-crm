@@ -18,7 +18,9 @@ import { procesarSalidaClickup, syncClickup } from './clickup';
 import { recordatoriosProduccion } from './produccionhub';
 import { revisarRemitos, syncFacturas } from './finnegans';
 import { avisarEntregasManana, revisarColgados } from './cronograma';
+import { recordatoriosNc } from './ncPlazos';
 import { sincronizarOrdenesCompra } from './ordenescompra';
+import { avisarVueltas, sincronizarMuestras } from './muestras';
 import { reatarPendientes } from './productos';
 import { completarTalles } from './tallesdb';
 import { completarTelefonos } from './records';
@@ -204,6 +206,8 @@ export default {
         await safe(() => procesarCharlas(env));
         // Producción sin ClickUp: el recordatorio de lo que vence el próximo día hábil (una vez por día, produccionhub.ts).
         await safe(() => recordatoriosProduccion(env));
+        // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).
+        await safe(() => recordatoriosNc(env));
         await safe(() => correrAvisos(env, b));
         await safe(() => procesarSalidaClickup(env, b));   // lo que quedó pendiente para ClickUp (pedidos a «pdv»)
         await safe(() => actualizarFotos(env, b));          // fotos de Google de los usuarios: unas pocas, una vez por semana
@@ -232,6 +236,11 @@ export default {
           await safe(() => reatarPendientes(env.DB));
           if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => sincronizarOrdenesCompra(env, { budget: b }));
           else if (barrido) await safe(() => sincronizarOrdenesCompra(env, { dias: 60, budget: b }));
+          // Las muestras (muestras.ts): una consulta más al mismo informe, de las dos empresas, sin el corte por pedido.
+          if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => sincronizarMuestras(env, { budget: b }));
+          else if (barrido) await safe(() => sincronizarMuestras(env, { dias: 45, budget: b }));
+          // Las muestras con más de 30 días en el cliente: aviso a su dueña, a las 9:30 de los días hábiles.
+          if (dia >= 1 && dia <= 5 && hora === 12) await safe(() => avisarVueltas(env.DB));
           await safe(() => syncFacturas(env, { barrido, budget: b }));
           // Los remitos en Finnegans de los pedidos listos con entrega cercana (estados de despacho del cronograma), en horario de trabajo.
           if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => revisarRemitos(env, { budget: b }));

@@ -8,6 +8,8 @@ import InicioDireccion from './InicioDireccion';
 import InicioProduccion from './InicioProduccion';
 import { SinRespuestaInicio } from './Consultas';
 import { CharlaInicio } from './Charla';
+import { NcInicio } from './NcNumeros';
+import { MuestrasInicio } from './RecorridosMuestras';
 
 interface Vendedora {
   estimacion: { semana: number; mes: number; negocios_semana: number; negocios_mes: number; tasa_cierre: number | null; cerrados: number; lag_mediana: number | null;
@@ -120,6 +122,8 @@ function InicioEquipo() {
           <div className="small muted">{v ? `en ${v.producciones.pedidos} ${v.producciones.pedidos === 1 ? 'pedido' : 'pedidos'}` : ''}</div></div>
       </div>}
       <div className="grid-2">
+        {!mkt && <NcInicio />}
+        {!mkt && <MuestrasInicio />}
         <div className="panel">
           <div className="panel-head"><h2>Tareas para hoy y vencidas</h2><Link to="/tasks" className="small">Todas</Link></div>
           {tasks.data?.results.length ? tasks.data.results.map((t) => (

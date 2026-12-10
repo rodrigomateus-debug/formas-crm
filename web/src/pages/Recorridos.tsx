@@ -9,6 +9,7 @@ import { lindo } from './Cronograma';
 import { marcaProveedor } from '../proveedores';
 import { ZONAS, nombreZona, type Zona } from '../zonas';
 import { DestinosTab } from './RecorridosDestinos';
+import { MuestrasTab } from './RecorridosMuestras';
 
 // Recorridos (pedido de Rodrigo del 13/11/2026; src/worker/recorridos.ts, docs/RECORRIDOS.md): reemplaza la planilla
 // «Recorridos» de Logística. Cualquiera carga un encargo al recorrido de un día —llevar o retirar muestras, un sobre,
@@ -86,13 +87,13 @@ export async function abrirRemito(id: number, toast: (m: string, e?: boolean) =>
 
 // ---------- La página ----------
 
-type Pestaña = 'agenda' | 'encargos' | 'destinos';
+type Pestaña = 'agenda' | 'encargos' | 'muestras' | 'destinos';
 export default function RecorridosPage() {
   const [sp, setSp] = useSearchParams();
   const { meta } = useMeta();
-  const tab: Pestaña = (['agenda', 'encargos', 'destinos'] as const).find((t) => t === sp.get('tab')) ?? 'agenda';
+  const tab: Pestaña = (['agenda', 'encargos', 'muestras', 'destinos'] as const).find((t) => t === sp.get('tab')) ?? 'agenda';
   const abierto = Number(sp.get('encargo')) || null;
-  const [nuevo, setNuevo] = useState<{ destino?: DestinoOpcion | null; fecha?: string } | null>(sp.get('nuevo') ? {} : null);
+  const [nuevo, setNuevo] = useState<EncargoInicial | null>(sp.get('nuevo') ? {} : null);
   const [version, setVersion] = useState(0);
   const ir = (cambios: Record<string, string | null>) => setSp((p) => { const n = new URLSearchParams(p); for (const [k, v] of Object.entries(cambios)) { if (v == null) n.delete(k); else n.set(k, v); } return n; }, { replace: true });
   const cambio = useCallback(() => setVersion((v) => v + 1), []);
@@ -109,7 +110,7 @@ export default function RecorridosPage() {
       </div>
       <div className="rc-tabs-fila">
       <div className="tabs" role="tablist">
-        {([['agenda', 'Próximos días'], ['encargos', 'Encargos'], ['destinos', 'Destinos']] as const).map(([k, t]) => (
+        {([['agenda', 'Próximos días'], ['encargos', 'Encargos'], ['muestras', 'Muestras'], ['destinos', 'Destinos']] as const).map(([k, t]) => (
           <button key={k} type="button" role="tab" aria-selected={tab === k} className={`tab${tab === k ? ' on' : ''}`} onClick={() => ir({ tab: k === 'agenda' ? null : k })}>{t}</button>
         ))}
       </div>
@@ -117,6 +118,7 @@ export default function RecorridosPage() {
       </div>
       {tab === 'agenda' && <Agenda version={version} puede={puede} onCambio={cambio} onNuevo={(destino, fecha) => setNuevo({ destino, fecha })} onAbrir={(id) => ir({ encargo: String(id) })} />}
       {tab === 'encargos' && <ListaEncargos version={version} onAbrir={(id) => ir({ encargo: String(id) })} />}
+      {tab === 'muestras' && <MuestrasTab version={version} onViaje={setNuevo} onAbrirEncargo={(id) => ir({ encargo: String(id) })} />}
       {tab === 'destinos' && <DestinosTab slot={slot} admin={meta.me.role === 'admin' ? <AdminRecorridos abierto /> : null} />}
       {nuevo && <EncargoModal inicial={nuevo} onClose={() => { setNuevo(null); ir({ nuevo: null }); }} onListo={() => { setNuevo(null); ir({ nuevo: null }); cambio(); }} />}
       {abierto && <EncargoModal id={abierto} onClose={() => ir({ encargo: null })} onListo={() => { ir({ encargo: null }); cambio(); }} />}
@@ -446,17 +448,23 @@ export const retiraAlgo = (t: TipoEnc | null) => t === 'retirar' || t === 'ambos
 // Los renglones que van al servidor: los de lo elegido, con algo escrito.
 export const renglones = (items: ItemForm[], va: boolean) => (va ? items.filter(conAlgo) : []);
 
-export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; inicial?: { destino?: DestinoOpcion | null; fecha?: string }; onClose: () => void; onListo: () => void }) {
+// Lo que trae un encargo nuevo ya armado: el destino y el día (desde «Próximos días») o, desde una muestra, también el
+// renglón, el negocio, las notas y de qué viaje de la muestra se trata (muestras.ts, «Viajes»).
+export interface EncargoInicial {
+  destino?: DestinoOpcion | null; fecha?: string; llevar?: ItemForm[]; retirar?: ItemForm[]; record_id?: number | null; notas?: string;
+  muestra?: { id: number; viaje: string; viaje_nombre: string; queda_nombre: string };
+}
+export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; inicial?: EncargoInicial; onClose: () => void; onListo: () => void }) {
   const toast = useToast();
   const { meta } = useMeta();
   const [enc, setEnc] = useState<Encargo | null>(null);
   const [sug, setSug] = useState<Sugerencias | null>(null);
   const [destino, setDestino] = useState<DestinoOpcion | null>(inicial?.destino ?? null);
   const [fecha, setFecha] = useState(inicial?.fecha ?? proximoHabil());
-  const [llevar, setLlevar] = useState<ItemForm[]>([vacio()]);
-  const [retirar, setRetirar] = useState<ItemForm[]>([vacio()]);
-  const [tipo, setTipo] = useState<TipoEnc | null>(null);
-  const [extra, setExtra] = useState({ desde: '', hacia: '', horario: '', contacto: '', notas: '', urgente: false, record_id: null as number | null, motivo: '' });
+  const [llevar, setLlevar] = useState<ItemForm[]>(inicial?.llevar?.length ? inicial.llevar : [vacio()]);
+  const [retirar, setRetirar] = useState<ItemForm[]>(inicial?.retirar?.length ? inicial.retirar : [vacio()]);
+  const [tipo, setTipo] = useState<TipoEnc | null>(() => tipoDe(inicial?.llevar ?? [], inicial?.retirar ?? []));
+  const [extra, setExtra] = useState({ desde: '', hacia: '', horario: '', contacto: '', notas: inicial?.notas ?? '', urgente: false, record_id: inicial?.record_id ?? null as number | null, motivo: '' });
   // «Lo pide»: el back office carga el encargo a nombre de una persona que atiende (Logística, de cualquiera).
   const [aNombre, setANombre] = useState('');
   const [ocupado, setOcupado] = useState(false);
@@ -493,6 +501,7 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
     const body = {
       fecha, llevar: renglones(llevar, llevaAlgo(tipo)), retirar: renglones(retirar, retiraAlgo(tipo)), ...extra,
       desde: extra.desde || null, hacia: extra.hacia || null, motivo: undefined, ...(!enc && aNombre ? { en_nombre_de: Number(aNombre) } : {}),
+      ...(!enc && inicial?.muestra ? { muestra_id: inicial.muestra.id, muestra_viaje: inicial.muestra.viaje } : {}),
       destino: { lugar_id: destino.lugar_id, company_id: destino.company_id, nombre: destino.nombre, direccion: destino.direccion, guardar: destino.tipo === 'suelto' && !!(destino as DestinoOpcion & { guardar?: boolean }).guardar },
     };
     try {
@@ -523,6 +532,7 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
       {editable && <button type="button" className="btn primary" disabled={ocupado || !destino} onClick={guardar}>{enc ? 'Guardar' : 'Cargar encargo'}</button>}
     </>}>
       <div className="rc-modal">
+        {!enc && inicial?.muestra && <div className="aviso small">Viaje de la muestra: <b>{inicial.muestra.viaje_nombre}</b>. Cuando el chofer o Logística lo marquen hecho, la muestra pasa sola a «{inicial.muestra.queda_nombre}».</div>}
         {enc && (
           <div className="rc-estado-linea">
             <span className={`rc-estado ${ESTADO[enc.estado].clase}`}>{ESTADO[enc.estado].nombre}</span>

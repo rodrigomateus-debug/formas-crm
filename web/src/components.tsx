@@ -753,6 +753,12 @@ export function EstadoEntrega({ value, title }: { value: unknown; title?: string
 // arriba; Corporate, el disco con degradé verde del isotipo de Formas con una «C» y el moño blanco; No Estrés, la manito
 // sobre el verde de su manual de marca. Las iniciales para que Shop y Corporate se distingan sin depender del color.
 const CIRCULO: Record<UnidadKey, string> = { shop: '/unidades/shop-circulo.png', corporate: '/unidades/corporate-circulo.png', noestres: '/unidades/noestres-circulo.png' };
+// «★ Evento» (pedido de Producción del 10/12/2026): el mismo chip en el Cronograma y en Producción, para que un pedido que
+// es un evento se vea igual en todo el Hub. Sale de tipo_de_pedido = EVENTO.
+export function ChipEvento() {
+  return <span className="cr-evento" title="El pedido es un evento"><svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M12 2l3 7 7 .6-5.3 4.7 1.7 7.2L12 17.8 5.6 21.5l1.7-7.2L2 9.6 9 9z" /></svg>Evento</span>;
+}
+
 export function UnidadBadge({ k, compact }: { k: UnidadKey; compact?: boolean }) {
   const u = UNIDADES.find((x) => x.key === k);
   if (!u) return null;

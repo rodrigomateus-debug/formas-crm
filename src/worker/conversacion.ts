@@ -39,12 +39,13 @@ export const textoPlano = (body: string) => {
 };
 
 // Lo que se muestra de cada cambio del registro.
-const PROPS_CAMBIO = ['hs_pipeline_stage', 'dealstage', 'pipeline', 'owner_id', 'amount', 'hs_total_price', 'closedate', 'fecha_de_entrega',
+const PROPS_CAMBIO = ['hs_pipeline_stage', 'dealstage', 'pipeline', 'owner_id', 'amount', 'hs_total_price', 'closedate', 'fecha_de_entrega', 'fecha_entrega_real',
   'estado_entrega', 'factura_numero', 'archived', 'merged'];
 
 export interface Mensaje {
   id: number; record_id: number; user_id: number | null; body: string; menciones: number[]; responde_a: number | null;
   source: string; editado_at: string | null; borrado_at: string | null; created_at: string; adjuntos: Adjunto[]; reacciones: Reaccion[];
+  nc_id?: number | null; nc_numero?: number | null;
 }
 // Las reacciones de un mensaje, por emoji (en el orden en que se pusieron) con quiénes.
 export interface Reaccion { emoji: string; users: number[] }
@@ -116,8 +117,9 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
   const lim = Math.min(Math.max(opts.limite ?? 300, 1), 500);
   const [msgs, chs, arts, bocs, rems, acts, parts, adjs, reacs, lgs, elegs] = await db.batch([
     // Con `desde`: lo nuevo, lo editado o borrado y aquello a lo que le cambió una reacción.
-    db.prepare(`SELECT * FROM (SELECT * FROM mensajes WHERE record_id = ?1 AND (COALESCE(borrado_at, editado_at, created_at) > ?2 OR reaccion_at > ?2)
-      ORDER BY id DESC LIMIT ?3) ORDER BY id`).bind(recordId, desde, lim),
+    // Las notas de la bitácora de una no conformidad llevan su número (nc_numero).
+    db.prepare(`SELECT x.*, (SELECT nn.numero FROM no_conformidades nn WHERE nn.id = x.nc_id) AS nc_numero FROM (SELECT * FROM mensajes WHERE record_id = ?1
+      AND (COALESCE(borrado_at, editado_at, created_at) > ?2 OR reaccion_at > ?2) ORDER BY id DESC LIMIT ?3) x ORDER BY x.id`).bind(recordId, desde, lim),
     db.prepare(`SELECT id, prop, old_value, new_value, changed_at, user_id, actor, source FROM changes
       WHERE record_id = ? AND changed_at > ? AND prop IN (SELECT value FROM json_each(?)) ORDER BY changed_at DESC LIMIT ?`)
       .bind(recordId, desde, JSON.stringify(PROPS_CAMBIO), lim),
@@ -214,7 +216,8 @@ function limpiar(body: unknown) {
   return s;
 }
 
-export async function escribir(db: D1Database, ctx: Ctx, recordId: number, input: { body: unknown; responde_a?: number | null; adjuntos?: unknown }) {
+// nc_id: una nota de la bitácora de una no conformidad (noConformidades.ts), que se ve en la conversación del pedido.
+export async function escribir(db: D1Database, ctx: Ctx, recordId: number, input: { body: unknown; responde_a?: number | null; adjuntos?: unknown; nc_id?: number | null }) {
   const rec = await registro(db, recordId);
   // Las imágenes ya subidas (subirImagen): de este registro, de quien escribe y todavía sin mensaje.
   const pedidos = [...new Set((Array.isArray(input.adjuntos) ? input.adjuntos : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
@@ -234,8 +237,8 @@ export async function escribir(db: D1Database, ctx: Ctx, recordId: number, input
   }
   const menciones = await validarMenciones(db, mencionesDe(body));
   const ts = now();
-  const row = await db.prepare(`INSERT INTO mensajes (record_id, user_id, body, menciones, responde_a, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *`)
-    .bind(recordId, ctx.user.id, body, JSON.stringify(menciones), respondeA, ctx.source === 'mcp' ? 'mcp' : 'crm', ts).first<MensajeRow>();
+  const row = await db.prepare(`INSERT INTO mensajes (record_id, user_id, body, menciones, responde_a, source, created_at, nc_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+    .bind(recordId, ctx.user.id, body, JSON.stringify(menciones), respondeA, ctx.source === 'mcp' ? 'mcp' : 'crm', ts, input.nc_id ?? null).first<MensajeRow>();
   const id = row!.id;
   const prod = await deProduccion(db, recordId);
   const stmts: D1PreparedStatement[] = [

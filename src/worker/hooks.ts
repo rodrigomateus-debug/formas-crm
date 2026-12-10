@@ -17,6 +17,8 @@ import { refrescarFce } from './facturar';
 import { aplicarSaldos, aplicarTotales } from './totales';
 import { aplicarImagenes, cargarProductosPendientes } from './productos';
 import { estadoOrdenesCompra, sincronizarOrdenesCompra } from './ordenescompra';
+import { avisarVueltas, estadoMuestras, sincronizarMuestras } from './muestras';
+import { estadoImportacion, importarMuestrasStudio } from './muestrasStudio';
 import { aplicarCostosLogo } from './costoslogo';
 import { driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { guardarEvento } from './darwin';
@@ -415,6 +417,33 @@ hooks.post('/ordenes-compra/sincronizar', async (c) => {
 hooks.get('/ordenes-compra/estado', async (c) => {
   await adminToken(c.env, c.req.raw);
   return c.json(await estadoOrdenesCompra(c.env.DB));
+});
+
+// Las muestras de Finnegans (muestras.ts): OC activas que dicen «muestra» y no tienen pedido, de los últimos días (por
+// defecto 7; la primera vez, 30). Devuelve solo cantidades.
+hooks.post('/muestras/sincronizar', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  const dias = Number(c.req.query('dias')) || undefined;
+  return c.json(await sincronizarMuestras(c.env, { dias }));
+});
+// Importar lo de Formas Studio (muestrasStudio.ts, workflow importar-muestras-studio.yml): de a tandas de hasta 200. Se puede
+// repetir sin duplicar. Devuelve solo cantidades.
+hooks.post('/muestras/importar-studio', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json(await importarMuestrasStudio(c.env, await c.req.json()));
+});
+hooks.get('/muestras/importar-studio', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json(await estadoImportacion(c.env.DB));
+});
+// El aviso de las muestras con más de 30 días en el cliente (corre solo a las 9:30 de los días hábiles). Devuelve cuántos avisó.
+hooks.post('/muestras/avisar', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json({ avisadas: await avisarVueltas(c.env.DB) });
+});
+hooks.get('/muestras/estado', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json(await estadoMuestras(c.env.DB));
 });
 
 // Remitos de los pedidos entregados que todavía no tienen (los que suben a los artículos en ClickUp): una tanda por

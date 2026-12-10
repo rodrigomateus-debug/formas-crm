@@ -441,6 +441,24 @@ En cada parada marca cómo le fue (se ve en el momento; si no se pudo guardar, v
 Sin señal no se puede marcar, pero el recorrido se sigue viendo (queda guardado en el celular); las fotos de los remitos siguen saliendo solas cuando
 vuelve, como siempre.
 
+## Cambio de día de una entrega: fecha real del pedido y aviso
+
+Pedido de Rodrigo del 09/12/2026 (`src/worker/entregaReal.ts`). Cuando Logística pasa una entrega a otro día (o le saca el
+día), y también cuando Producción cambia la «Entrega real» de un PDV o de un artículo:
+
+- El pedido queda con la **Fecha real de entrega** (`fecha_entrega_real`, solo lectura): el día más lejano de lo que falta
+  entregar (cada artículo abierto con su fecha o la de su PDV, y cada lugar de entrega con día propio que no se hizo). Si
+  ya se entregó todo, no se toca. La **Fecha de entrega** pactada con el cliente (la de Finnegans) no cambia.
+- El cambio queda en el historial y en la actividad (conversación) del pedido: de qué día a qué día, quién y cuándo, y
+  si fue desde la pantalla o desde Claude.
+- Al comercial del pedido (su dueño y el de cada negocio vinculado) y a quien lo atiende como back office les llega una
+  notificación en el Hub (`entrega_fecha`) y, si tienen «Avisos por mail», un mail: «Pasó del mié 16/12 al vie 18/12 · en
+  el Cronograma · pactada con el cliente: 15/12 · PDV …». A quien hizo el cambio no se le avisa.
+- Desde Claude: `cronograma_accion` (mover) y `produccion_editar` (entrega_real) pasan por las mismas rutas y devuelven
+  `entrega_real` con lo que cambió.
+- No sale a Finnegans (ahí queda la pactada). A ClickUp va lo de siempre, la fecha de cada artículo, solo si la réplica
+  está prendida. Lo que cambia por la lectura de ClickUp no actualiza esta fecha.
+
 ## Aviso a las vendedoras de lo que se entrega mañana
 
 Pedido de Rodrigo del 24/11/2026. A las 16 de cada día hábil, a cada vendedora le llega a la campanita y al mail (si

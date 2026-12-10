@@ -78,7 +78,7 @@ test('la ejecutiva carga una NC desde su pedido, con el artículo de Producción
   assert.equal(n.items.length, 1);
   assert.deepEqual([n.items[0].nombre, n.items[0].cantidad, n.items[0].afectada, n.items[0].proveedor, n.items[0].impresor], [`Gorra ${RUN}`, 100, 20, `Proveedor NC ${RUN}`, `Impresor NC ${RUN}`]);
   assert.ok(n.vence, 'Grave: plazo de 5 días');
-  assert.deepEqual(n.puede, { editar: true, tratar: false, borrar: false });
+  assert.deepEqual([n.puede.editar, n.puede.tratar, n.puede.borrar], [true, false, false]);
   // Desde un pedido sin Producción: los renglones del pedido.
   const o = await call('GET', `/no-conformidades/pedido/${st.otro.id}/articulos`, undefined, como(st.ana));
   assert.equal(o.data.fuente, 'pedido');
@@ -122,7 +122,7 @@ test('el tratamiento lo cambian Producción, el responsable y el área; el cambi
   assert.equal(deBea.status, 200);
   assert.equal(deBea.data.puede.tratar, true);
   assert.equal((await call('GET', `/no-conformidades/${id}`, undefined, como(st.lu))).data.puede.tratar, true);
-  r = await call('PATCH', `/no-conformidades/${id}`, { estado: 'Cerrada', verificacion: 'Eficaz' }, como(st.bea));
+  r = await call('PATCH', `/no-conformidades/${id}`, { estado: 'Cerrada', verificacion: 'Eficaz', origen_falla: 'Producción', porques: ['Se usó otro archivo', 'No se comparó con el boceto', 'No hay control antes de imprimir'], no_detectado: 'No hay control de salida', correctiva_motivo: 'Prueba' }, como(st.bea));
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.ok(r.data.fecha_cierre, 'al cerrar, la fecha de cierre');
   assert.equal(r.data.vencida, false);

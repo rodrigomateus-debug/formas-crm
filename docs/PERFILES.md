@@ -9,7 +9,7 @@ ve). Se eligen en Configuración → Usuarios.
 | Comercial (Ventas) | Lo suyo; se puede ampliar a todo o a personas elegidas con [Qué ve](#qué-ve-back-office-y-varios-perfiles-pedidos-de-rodrigo-del-20112026) (solo para ver). |
 | Back office | Lo mismo, y lo de las personas que atiende lo ve **y lo edita**: les asigna, carga a su nombre y pide encargos por ellas. |
 | Producción | Lo suyo: pedidos, Producción, Entregas y Cronograma (ver abajo). Edita Producción. |
-| Logística | Producción, Pedidos, Entregas, Recorridos y Cronograma (ver abajo). Revisa remitos y cierra entregas. |
+| Logística | Producción, Entregas, Recorridos y Cronograma (ver abajo; sin la pantalla Pedidos desde el 10/12/2026). Revisa remitos y cierra entregas. |
 | Marketing | Contactos, empresas y negocios de todos, Documentos y Consultas por WhatsApp; sin pedidos ni operaciones ([ver abajo](#perfil-marketing-pedido-de-rodrigo-del-01122026)). Va solo. |
 
 Permisos (para los que no son Admin): **Edita** crea y edita; **Edita y borra** además borra y restaura; **Solo mira** no
@@ -212,7 +212,7 @@ Pruebas: `test/ventas.test.mjs`.
 
 ## Perfil Logística (pedido de Rodrigo del 16/11/2026)
 
-Logística trabaja con lo de operaciones: **Producción**, **Pedidos**, **Entregas**, **Recorridos** y **Cronograma**. Para
+Logística trabaja con lo de operaciones: **Producción**, **Entregas**, **Recorridos** y **Cronograma** (los pedidos, desde ahí). Para
 el resto vale lo mismo que en el perfil Producción: pedidos, todos; negocios, ninguno; contactos y empresas, sin sus
 listas en el menú, y solo los proveedores e impresores y los que están en algún pedido; Inicio con sus tareas, sin los
 números de ventas; crear, solo pedidos. Lo que edita no cambia: revisa los remitos y cierra las entregas, arma el
@@ -222,6 +222,18 @@ que solo aparece en el perfil Logística: los administradores lo tienen en Entre
 
 Se controla en el mismo lugar (`src/worker/alcance.ts`, `esOperaciones`: Producción o Logística), también con Claude.
 Prueba: `test/ventas.test.mjs`.
+
+**Sin la pantalla Pedidos** (pedido de Rodrigo del 10/12/2026: «no necesitan ver pedidos si ya ven producción»;
+`soloLogistica` en `alcance.ts` y `lib.tsx`). Quien tiene Logística sin Producción no ve **Pedidos** en el menú (ni en el
+menú del celular) y `/orders` lo lleva al Cronograma. En la API y con Claude no tiene la lista: `GET /records/order` y
+`search_records` de pedidos solo buscan uno puntual (hasta 10 resultados, sin filtros ni páginas) o los de una empresa
+(`associated_with`); sin vistas, seleccionar todos, editar en lote, exportar, importar ni `report` de pedidos. Sigue igual
+lo que usan Cronograma, Entregas, Recorridos y Producción: la ficha y la vista previa de cada pedido (con «← Cronograma»
+para volver), el buscador de arriba, el de Entregas, el PDV de un encargo y la app. Con Producción además, tiene Pedidos.
+Tampoco **crea ni clona pedidos** (en «Crear» le queda el encargo; `POST /records/order` y `create_record` de pedidos
+contestan 403) ni tiene la pantalla **Productos** (`/productos/vendidos` y `/productos/notas`, también `notas_de_producto`
+sin `sku`); la ficha de un producto con sus notas (`/productos/sku/…`) la sigue abriendo desde el pedido y Producción.
+Prueba: `test/logistica-sin-pedidos.test.mjs`.
 
 ## Perfil Marketing (pedido de Rodrigo del 01/12/2026)
 
@@ -280,7 +292,8 @@ ficha de cada pedido ([NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)). Como en Studi
 | «Solo mira» | según su perfil | no | no | no | no |
 
 El reclamo es fecha, canal, destino, causa, severidad, descripción, productos y archivos; el tratamiento es acción, área,
-responsable, estado, cierre, verificación y costo. Una que no ve, para esa persona no existe (404). Los archivos los saca
+responsable, estado, cierre, verificación y costo. Una que no ve, para esa persona no existe (404); la que le avisaron (`ncAvisos.ts`), la ve. «La tomo»: quien la
+gestiona, el área a la que le toca o quien recibió el aviso. Quién recibe los avisos: administradores (No conformidades → Avisos). Importar lo de Studio: solo administradores (`ncImportar.ts`). Los números (Analíticas, Inicio, `no_conformidades_numeros`) son de las que cada uno ve. Las notas de la bitácora las escribe quien ve la NC; ponerle el pedido a una que no tiene, quien gestiona. Lo hablado con el cliente (oferta, si aceptó, satisfacción) lo cargan la ejecutiva de la cuenta, quien la cargó y quien la trata; el reclamo al proveedor, quien la trata. Las parecidas son entre las que cada uno ve; las alertas por producto (cuentas sin clientes ni pedidos, en Producción y Productos) las ve todo el que entra a No conformidades, no Marketing. Los archivos los saca
 quien los subió o quien gestiona. Juan y Lara, que en Studio veían todas o las de otras personas, pasan a administradores
 (Configuración → Usuarios). Se controla en `src/worker/noConformidades.ts` (`veTodas`, `gestiona`, `ncVisibleSql`,
 `tocaTratamiento`), así vale igual para la pantalla y para Claude. Prueba: `test/no-conformidades.test.mjs`.
@@ -290,7 +303,7 @@ quien los subió o quien gestiona. Juan y Lara, que en Studio veían todas o las
 La barra lateral va en grupos, cada uno con una línea sutil arriba (`App.tsx`):
 
 - arriba, sin título: Inicio, Tareas y Conversaciones;
-- **CRM**: Contactos, Empresas, Negocios y Pedidos (Producción y Logística ven solo Pedidos);
+- **CRM**: Contactos, Empresas, Negocios y Pedidos (Producción ve solo Pedidos; Logística, ninguna desde el 10/12/2026);
 - **Operaciones**, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas, Choferes en el perfil
   Logística y, al final, Notas de productos. El perfil Ventas ve Cronograma (para mirar), Recorridos y Notas de productos.
 
@@ -300,3 +313,18 @@ Al abrir el Hub, el perfil **Producción** arranca en **Producción** y el perfi
 ### Pendiente / a revisar
 
 - Si alguien menciona a una vendedora en la conversación de un pedido que no es suyo, ella no lo ve (ni en la bandeja).
+
+## Menú del usuario (pedido de Rodrigo del 10/12/2026)
+
+Tocando el nombre, abajo en el menú lateral, se abre el menú del usuario. Ya no van sueltos en el menú lateral.
+
+| Opción | Quién la ve |
+|---|---|
+| Configuración | Solo administradores (igual que antes; la pantalla y la API siguen pidiendo administrador). |
+| Claude conectado / Conectar con Claude | Todos. Cada uno ve y desconecta solo sus conexiones. Punto verde si está conectado. |
+| Tema (Automático, Claro, Oscuro, Alto contraste) | Todos. |
+| Ver como… | Solo superadmin. |
+| Cerrar sesión | Todos. |
+
+En la versión celular (Ventas, Producción y Logística), el menú del avatar suma «Claude conectado». Configuración no
+aparece ahí porque los administradores usan siempre la versión completa.

@@ -297,6 +297,7 @@ export const PROPERTIES: Record<string, PropDef[]> = {
     ['url_clickup', 'PDV en ClickUp', 'url', 'Pedido', [], RO],
     ['detalle_produccion', 'Detalle de producción', 'text', 'Pedido', [], RO],
     ['entregado_el', 'Entregado el', 'date', 'Pedido', [], RO],
+    ['fecha_entrega_real', 'Fecha real de entrega', 'date', 'Pedido', [], { ...RO, description: 'El día en que se entrega según Producción y Logística; se actualiza sola desde el Cronograma y Producción (entregaReal.ts).' }],
     ['fecha_pedido', 'Fecha del pedido', 'date', 'Pedido', [], { ...RO, description: 'La fecha del pedido de venta en Finnegans (scripts/pedidos-totales.mjs).' }],
     ['factura_numero', 'Factura', 'string', 'Pedido', [], RO],
     ['remito_finnegans', 'Remito en Finnegans', 'string', 'Pedido', [], RO],

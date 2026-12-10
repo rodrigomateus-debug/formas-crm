@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as TeclaEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, type CrmRecord, type ObjectType, type User } from './lib';
+import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, type CrmRecord, type ObjectType, type User } from './lib';
 import { Avatar, CreateRecord, Modal, UserChip } from './components';
 import Home from './pages/Home';
 import ObjectIndex from './pages/ObjectIndex';
@@ -23,7 +23,7 @@ import NoConformidadesPage from './pages/NoConformidades';
 import CharlaPage from './pages/Charla';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
 import { TEMAS, useTema } from './theme';
-import { BotonConectarClaude } from './ConectarClaude';
+import { useConectarClaude } from './ConectarClaude';
 import { Campanita } from './Notificaciones';
 import { GlobalSearch } from './Buscador';
 import { usarVersionCompleta } from './movil/modo';
@@ -53,6 +53,11 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   // Marketing (src/worker/alcance.ts): sin Pedidos ni Operaciones (salvo las Notas de productos, para mirar).
   const marketing = esMarketing(meta.me);
   const sinOps = ventas || marketing;
+  // Solo Logística (pedido de Rodrigo del 10/12/2026): sin Pedidos; los abre desde Producción, Cronograma y Entregas.
+  const sinPedidos = marketing || soloLogistica(meta.me);
+  // Solo Logística, tampoco Productos (los vendidos y sus notas; pedido de Rodrigo del 10/12/2026). Las notas de cada producto
+  // las sigue viendo en el pedido y en Producción.
+  const sinProductos = soloLogistica(meta.me);
   useEffect(() => {
     if (sinOps) { setRemitos(null); return; }
     http<{ total: number }>('GET', '/remitos/revisar/cuantos').then((r) => setRemitos(r.total)).catch(() => {});
@@ -83,7 +88,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {!produccion && <NavLink to="/contacts" className="nav-link"><Icon name="contact" />Contactos</NavLink>}
         {!produccion && <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink>}
         {!produccion && <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink>}
-        {!marketing && <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>}
+        {!sinPedidos && <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>}
         {/* Marketing (EmailMarketing.tsx, marketing.ts): los mails de marketing; lo ven Marketing y los administradores. */}
         {veEmailMarketing(meta.me) && <NavLink to="/marketing" className="nav-link"><Icon name="email" />Marketing</NavLink>}
         {/* Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística).
@@ -102,8 +107,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {/* Recursos (pedido de Rodrigo del 01/12/2026): lo que se consulta para trabajar, aparte de los módulos del día a día.
             Productos (Productos.tsx): los vendidos y sus notas; lo ven todos, las notas las escriben Producción y los
             administradores. Documentos con tracking (documentos.ts): catálogos y propuestas con un enlace por persona. */}
-        <div className="nav-group">Recursos</div>
-        <NavLink to="/productos" className="nav-link"><Icon name="bag" />Productos</NavLink>
+        {!(sinProductos && produccion) && <div className="nav-group">Recursos</div>}
+        {!sinProductos && <NavLink to="/productos" className="nav-link"><Icon name="bag" />Productos</NavLink>}
         {!produccion && <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink>}
         {/* Reportes (pedido de Rodrigo del 01/12/2026): Analíticas, los números de cada área en una sola entrada (18/11/2026).
             Adentro, una pestaña por tema según el perfil (Analiticas.tsx); sin ninguna, no aparece ni el título. */}
@@ -111,13 +116,9 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <div className="nav-group">Reportes</div>
           <NavLink to="/analiticas" className="nav-link"><Icon name="chart" />Analíticas</NavLink>
         </>}
-        {/* Abajo de todo, aparte del resto del menú: Configuración, justo arriba del usuario. */}
-        <div className="nav-bottom">
-          {meta.me.role === 'admin' && <NavLink to="/settings" className="nav-link"><Icon name="settings" />Configuración</NavLink>}
-          {/* Arriba del nombre: conectar Claude con el CRM (ConectarClaude.tsx). */}
-          <BotonConectarClaude />
-        </div>
-        <UserMenu name={meta.me.name} email={meta.me.email} photo={meta.me.photo_url} superadmin={!!meta.superadmin} mirando={!!meta.real_user} />
+        {/* Tocando el nombre (pedido de Rodrigo del 10/12/2026, como en la mayoría de las apps): Configuración (solo
+            administradores), Claude conectado, el tema y cerrar sesión. Ya no van sueltos en el menú. */}
+        <UserMenu name={meta.me.name} email={meta.me.email} photo={meta.me.photo_url} admin={meta.me.role === 'admin'} superadmin={!!meta.superadmin} mirando={!!meta.real_user} />
       </nav>
       <div className="main">
         {meta.real_user && <VerComoCartel />}
@@ -143,7 +144,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {analiticasDe(meta.me).length > 0 && <Route path="/analiticas" element={<AnaliticasPage />} />}
           {/* El link de antes de que existiera Analíticas. */}
           <Route path="/rendimiento" element={<Navigate to="/analiticas" replace />} />
-          <Route path="/productos" element={<ProductosPage />} />
+          {!sinProductos && <Route path="/productos" element={<ProductosPage />} />}
           {!produccion && <Route path="/documentos" element={<DocumentosPage />} />}
           {veEmailMarketing(meta.me) && <Route path="/marketing" element={<EmailMarketingPage />} />}
           {veEmailMarketing(meta.me) && <Route path="/marketing/plantillas/:id" element={<EditorPlantillaPage />} />}
@@ -153,7 +154,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {(logistica || meta.me.role === 'admin') && <Route path="/choferes" element={<ChoferesPage />} />}
           {!marketing && <Route path="/no-conformidades" element={<NoConformidadesPage />} />}
           <Route path="/settings/*" element={<Settings />} />
-          <Route path="/:objectPath" element={produccion ? <SoloPedidos /> : <ObjectIndex />} />
+          <Route path="/:objectPath" element={produccion ? <SoloPedidos sinPedidos={sinPedidos} /> : <ObjectIndex />} />
           <Route path="/:objectPath/:id" element={<RecordPage />} />
         </Routes>
         {/* Al pie: la barra de las vistas (BarraVista en vistas.tsx) se dibuja acá cuando la pantalla tiene vistas. */}
@@ -166,8 +167,10 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
 }
 
 // Perfiles Producción y Logística: de las listas, solo Pedidos (las fichas de un cliente o proveedor se abren desde el pedido).
-function SoloPedidos() {
+// Solo Logística, ni esa: al Cronograma, su pantalla de entrada.
+function SoloPedidos({ sinPedidos }: { sinPedidos: boolean }) {
   const { objectPath } = useParams();
+  if (sinPedidos) return <Navigate to="/cronograma" replace />;
   return objectPath === 'orders' ? <ObjectIndex /> : <Navigate to="/orders" replace />;
 }
 
@@ -179,6 +182,8 @@ function CreateMenu() {
   // Marketing: contactos y empresas (negocios y pedidos los mira; los encargos de Recorridos no son de su perfil).
   const marketing = esMarketing(meta.me);
   const encargos = meta.me.role !== 'viewer' && !marketing;
+  // Solo Logística: no crea pedidos (pedido de Rodrigo del 10/12/2026); le queda el encargo.
+  const sinPedido = soloLogistica(meta.me);
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<ObjectType | null>(null);
   const [encargo, setEncargo] = useState(false);
@@ -193,7 +198,7 @@ function CreateMenu() {
       <button className="btn primary" onClick={() => setOpen(!open)}><Icon name="plus" size={16} />Crear</button>
       {open && (
         <div className="popover" style={{ right: 0, top: 42 }}>
-          {(Object.keys(OBJECTS) as ObjectType[]).filter((t) => (!produccion || t === 'order') && (!marketing || t === 'contact' || t === 'company')).map((t) => (
+          {(Object.keys(OBJECTS) as ObjectType[]).filter((t) => (!produccion || t === 'order') && (!marketing || t === 'contact' || t === 'company') && !(sinPedido && t === 'order')).map((t) => (
             <div key={t} className="opt" onClick={() => { setType(t); setOpen(false); }}><Icon name={t} size={16} />{OBJECTS[t].single}</div>
           ))}
           {encargos && <div className="opt" onClick={() => { setEncargo(true); setOpen(false); }}><Icon name="route" size={16} />Encargo</div>}
@@ -250,8 +255,14 @@ function VerComoModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function UserMenu({ name, email, photo, superadmin, mirando }: { name: string; email: string; photo?: string | null; superadmin: boolean; mirando: boolean }) {
+function UserMenu({ name, email, photo, admin, superadmin, mirando }: { name: string; email: string; photo?: string | null; admin: boolean; superadmin: boolean; mirando: boolean }) {
   const { tema, elegir } = useTema();
+  const navigate = useNavigate();
+  const claude = useConectarClaude();
+  const ir = (accion: () => void) => ({
+    onClick: () => { setOpen(false); accion(); },
+    onKeyDown: (e: TeclaEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(false); accion(); } },
+  });
   const [open, setOpen] = useState(false);
   const [elegirUsuario, setElegirUsuario] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -267,8 +278,17 @@ function UserMenu({ name, email, photo, superadmin, mirando }: { name: string; e
     <div className="me-wrap" ref={ref}>
       {/* Fuera del menú lateral: si no, hereda su letra blanca. */}
       {elegirUsuario && createPortal(<VerComoModal onClose={() => setElegirUsuario(false)} />, document.body)}
+      {claude.ventana}
       {open && (
         <div className="popover me-menu" role="menu" aria-label="Tu usuario">
+          {/* Configuración: solo los administradores, como antes en el menú lateral (la ruta la cuida Settings.tsx). */}
+          {admin && <div className="opt" role="menuitem" tabIndex={0} {...ir(() => navigate('/settings'))}><Icon name="settings" size={16} />Configuración</div>}
+          {/* Conectar Claude con el CRM (ConectarClaude.tsx), con el punto verde si ya está conectado. */}
+          <div className="opt" role="menuitem" tabIndex={0} {...ir(claude.abrir)} title="Usar Claude con el CRM: buscar, cargar y actualizar conversando">
+            <Icon name="spark" size={16} />{claude.conectado ? 'Claude conectado' : 'Conectar con Claude'}
+            {claude.conectado && <span className="cc-ok" aria-label="Conectado" />}
+          </div>
+          <div className="sep" role="separator" />
           {superadmin && <>
             <div className="grp">Superadmin</div>
             <div className="opt" role="menuitem" tabIndex={0} onClick={() => { setOpen(false); setElegirUsuario(true); }}
@@ -289,7 +309,7 @@ function UserMenu({ name, email, photo, superadmin, mirando }: { name: string; e
           <a className="opt salir" role="menuitem" href="/auth/salir"><Icon name="logout" size={16} />Cerrar sesión</a>
         </div>
       )}
-      <button type="button" className="me" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title="Tu usuario: tema y cerrar sesión">
+      <button type="button" className="me" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title={admin ? "Tu usuario: configuración, Claude, tema y cerrar sesión" : "Tu usuario: Claude, tema y cerrar sesión"}>
         <Avatar name={name} photo={photo} /><div><b>{name}</b>{email}</div><Icon name="updown" size={16} />
       </button>
     </div>

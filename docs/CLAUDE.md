@@ -5,14 +5,14 @@ desde Claude cada uno pueda editar solo lo suyo.
 
 ## Para el equipo
 
-Abajo a la izquierda, arriba del nombre: **Conectar con Claude**. La ventana explica los tres pasos:
+Tocando el nombre, abajo a la izquierda (en el celular, el avatar de arriba): **Conectar con Claude**. La ventana explica los tres pasos:
 
 1. Abrir Claude → Configuración → Conectores.
 2. Tocar **Conectar** en «Formas Hub» (o, si no está, «Agregar conector personalizado» con nombre `Formas Hub` y la
    dirección `https://<crm>/mcp`).
 3. Claude lleva al CRM: tocar **Permitir**. Listo (claude.ai, Claude Desktop y Cowork).
 
-En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuándo se usó por última vez, con **Desconectar**.
+En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, desde cuándo y cuándo se usó por última vez, con **Desconectar**.
 
 ## Qué puede hacer Claude
 
@@ -37,6 +37,10 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   `choferes` y `chofer_camioneta`. Cada uno pide y ve lo suyo (Ventas, también lo de quien atiende); Logística organiza
   todo y carga las camionetas. Los links y códigos de la app de los choferes y la configuración de remitos quedan solo en
   pantalla (son credenciales y configuración).
+- **Muestras** (`muestrasMcp.ts`, [MUESTRAS.md](MUESTRAS.md)): `muestras` (lista con filtros y cuentas), `muestra`,
+  `muestra_editar` (una, o varias de una vez), `muestra_cargar` (a mano) y `muestra_viaje` (el encargo al chofer para
+  retirarla o llevarla; hecho, la muestra cambia de estado). Administradores y Back office, todas; Ventas, las
+  suyas; asignar la dueña, administradores y Back office; Marketing no.
 - **Calendario y Darwin** (`calendarioMcp.ts`): `agendar_reunion` (como el botón de la ficha, en el calendario propio;
   no «Solo mira»), `darwin_estado` y `darwin_resumir` (administradores). Conectar Darwin y configurar el calendario
   quedan en Configuración.
@@ -79,7 +83,8 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   atiende. La charla de voz en sí queda en la pantalla (necesita el micrófono).
 - **No conformidades** (`noConformidadesMcp.ts`, [NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)): `no_conformidades` (la lista,
   con filtros), `no_conformidad` (completa, con productos, archivos e historial), `no_conformidad_articulos` (los productos
-  del pedido para elegir los afectados), `no_conformidad_cargar` y `no_conformidad_editar`. Los mismos permisos que la
+  del pedido para elegir los afectados), `no_conformidad_cargar`, `no_conformidad_editar`, `no_conformidad_tomar` («La tomo»), `no_conformidad_nota` (bitácora), `no_conformidad_parecidas`, `no_conformidades_alertas` (por producto), `no_conformidades_numeros` y `no_conformidades_avisos` (quién
+  recibe los avisos; administradores). Los mismos permisos que la
   pantalla (docs/PERFILES.md); Marketing no las tiene. Los archivos (fotos, videos) se suben desde la pantalla: el conector
   no recibe archivos.
 

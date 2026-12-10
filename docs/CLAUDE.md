@@ -86,6 +86,11 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   recibe los avisos; administradores). Los mismos permisos que la
   pantalla (docs/PERFILES.md); Marketing no las tiene. Los archivos (fotos, videos) se suben desde la pantalla: el conector
   no recibe archivos.
+- **Vistas de las listas** (`vistasMcp.ts`, pedido de Rodrigo del 10/12/2026): `vistas` (las pestañas de Contactos,
+  Empresas, Negocios, Pedidos o Producción: «Todos», «Míos» y las vistas guardadas, con su configuración y link) y
+  `vista_guardar`, con el mismo modelo que «Guardar» en la pantalla: en una vista guardada la cambia (quien la creó o un
+  administrador); en «Todos» o «Míos» guarda cómo se abre esa pestaña para quien guarda (o la vuelve a como viene); sin
+  `vista` y con `nombre`, crea una vista nueva. Mismos perfiles que la pantalla. Borrar una vista queda en la pantalla.
 
 ## Todo el Hub desde Claude (regla del 04/12/2026)
 

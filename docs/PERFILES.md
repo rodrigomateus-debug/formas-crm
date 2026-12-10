@@ -40,6 +40,10 @@ Una vendedora (perfil Comercial que no es administradora) ve:
   y la segunda **«Todos»**; después, sus vistas guardadas, que agrega con los filtros que quiera y ordena arrastrándolas
   como siempre. Vale para todo el lado comercial (Comercial y Back office). A quien ya tenía un orden guardado con «Todos»
   antes se le intercambiaron las dos (migración `0108_mios_primero.sql`); sus vistas quedaron donde estaban.
+- **Guardar una vista** (pedido de Rodrigo del 10/12/2026, todos los perfiles en las listas que tienen): «Guardar» guarda
+  la pestaña en la que se está parado. En «Todos» o «Míos», cada uno guarda cómo se le abren a él (no se comparte ni crea
+  una vista; tabla `view_defaults`); en una vista guardada, la cambia quien la creó o un administrador. Crear una vista
+  nueva es «Guardar como nueva» o «+ Agregar vista». Lo mismo por Claude (`vistas`, `vista_guardar`).
 - **Cronograma** (pedido de Rodrigo del 30/11/2026, [CRONOGRAMA.md](CRONOGRAMA.md#las-vendedoras-perfil-ventas)): lo mira.
   Sus entregas y sus encargos (y los de las personas que ve o atiende como back office) con todo el detalle; lo de los demás
   dice solo qué se hace, quién va y la zona. Sin la Ruta del día; no edita.

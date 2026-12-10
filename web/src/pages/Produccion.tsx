@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, tienePerfil, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
 import { ChipNc } from '../ncAlertas';
-import { PestanasVistas, esFija, useOrdenPestanas, type VistaGuardada } from '../vistas';
+import { PestanasVistas, esFija, useDefectoFijas, useOrdenPestanas, type VistaGuardada } from '../vistas';
 import { UnidadFilter } from './QuickFilters';
 import { Avatar, ChipEvento, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, OcLinks, type OcRef } from '../components';
 import { CargarNc, DetalleNc } from './NoConformidades';
@@ -186,6 +186,8 @@ export default function ProduccionPage() {
   const [params, setParams] = useSearchParams();
   const vistas = useAsync(() => http<Array<VistaGuardada<ConfigProd>>>('GET', '/views/produccion'), []);
   const { pestanas, guardar: guardarOrden } = useOrdenPestanas('produccion', vistas.data);
+  // «Todos» y «Míos» como los guardó cada uno («Guardar» parado en esas pestañas).
+  const defectos = useDefectoFijas<ConfigProd>('produccion');
   const [activa, setActiva] = useState(() => params.get('v') ?? pestanas[0]);
   const [modo, setModo] = useState<'lista' | 'tablero'>(pref.modo ?? 'lista');
   // Tablero: colapsar las columnas vacías. En «Todos» y «Míos» queda en este navegador; en una vista, con la vista.
@@ -375,16 +377,18 @@ export default function ProduccionPage() {
   const elegir = (k: string) => {
     setActiva(k);
     setParams((p) => { if (k === pestanas[0]) p.delete('v'); else p.set('v', k); return p; }, { replace: true });
+    // «Todos» y «Míos» como los guardó cada uno; si no guardó nada, limpias.
     const vista = vistaDe(k);
-    if (esFija(k)) { setUnidades(base); setPersona(k === 'mine' ? mios.persona : ''); setVendedor(k === 'mine' ? mios.vendedor : ''); setCliente(''); setColumnas({}); setCerrados(false); setEventos(false); setBuscar(''); setOrden(ORDEN_BASE); setAgrupar(''); }
-    else if (vista) {
-      const c = vista.config;
+    const c = vista?.config ?? (esFija(k) ? defectos.leer(k) : undefined);
+    if (c) {
       setUnidades(c.unidades?.length ? c.unidades : base); setPersona(c.persona ?? ''); setVendedor(c.vendedor ?? ''); setCliente(c.cliente ?? '');
       setCerrados(!!c.cerrados); setEventos(!!c.eventos); setBuscar(c.q ?? ''); setColumnas(c.columnas ?? {}); setOrden(c.orden ?? ORDEN_BASE); setAgrupar(c.agrupar ?? '');
       if (c.modo) setModo(c.modo);
       setVacias(!!c.vacias);
+    } else if (esFija(k)) {
+      setUnidades(base); setPersona(k === 'mine' ? mios.persona : ''); setVendedor(k === 'mine' ? mios.vendedor : ''); setCliente(''); setColumnas({}); setCerrados(false); setEventos(false); setBuscar(''); setOrden(ORDEN_BASE); setAgrupar('');
+      setVacias(!!leerPref().vacias);
     }
-    if (esFija(k)) setVacias(!!leerPref().vacias);
     // Una vista recién guardada que todavía no llegó: queda como se ve (es lo que se guardó).
   };
   // Al llegar las vistas: se aplica la que se abrió (del link o la primera); si ya no existe, la primera pestaña.
@@ -395,9 +399,14 @@ export default function ProduccionPage() {
     if (!esFija(activa)) { if (vistaDe(activa)) elegir(activa); else elegir(pestanas[0]); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vistas.data]);
+  // «Todos» o «Míos» guardados por uno: se aplican apenas se saben las unidades de siempre (llegan con la primera carga).
+  useEffect(() => {
+    if (base && esFija(activa) && defectos.leer(activa)) elegir(activa);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base]);
   const actual: ConfigProd = { q: buscar, unidades: unidades ?? base ?? [], persona, vendedor, cliente, cerrados, ...(eventos ? { eventos: true } : {}), modo, ...(Object.keys(limpiar(columnas)).length ? { columnas: limpiar(columnas) } : {}), ...(vacias ? { vacias: true } : {}), ...(orden !== ORDEN_BASE ? { orden } : {}), ...(agrupar ? { agrupar } : {}) };
-  const filtrosCambiados = !!base && normConfig({ ...actual, q: '', modo: 'lista', vacias: false, agrupar: '' })
-    !== normConfig({ q: '', unidades: base, ...(activa === 'mine' ? mios : { persona: '' }), cerrados: false, modo: 'lista' });
+  // «Todos» y «Míos» sin nada guardado: limpias; lista o tablero y colapsar las vacías son de este navegador; «Míos» según el perfil (mios) (no cuentan como cambio).
+  const limpiaFija = (k: string): ConfigProd => ({ q: '', unidades: base ?? [], ...(k === 'mine' ? mios : { persona: '', vendedor: '' }), cerrados: false, modo, ...(vacias ? { vacias: true } : {}) });
   // Los PDV en curso (algún producto sin entregar) que no se ven solo por la fecha de creación: se avisa, para que nada
   // abierto quede escondido sin saberlo.
   const fueraDeRango = useMemo(() => (v?.pdvs ?? []).filter((p) => !cumpleCreado(p.creado, columnas)
@@ -418,8 +427,8 @@ export default function ProduccionPage() {
         </div>
       </div>
       <PestanasVistas tipo="produccion" vistas={vistas.data} pestanas={pestanas} guardarOrden={guardarOrden} activa={activa} onElegir={elegir}
-        recargar={vistas.reload} actual={actual} igual={(a, b) => normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base ?? [] })}
-        filtrosCambiados={filtrosCambiados} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, la fecha de creación y la de entrega, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
+        recargar={vistas.reload} actual={actual} igual={(a, b) => !base || normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base })}
+        limpiaFija={limpiaFija} defectos={defectos} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, la fecha de creación y la de entrega, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
       {/* La barra de filtros: unidad, la persona (vendedor), lo propio (asignado, cliente, pasadas de lo pactado), ver lo
           terminado y los filtros por columna. El buscador va a la derecha de la fila de abajo. */}
       <div className="toolbar">

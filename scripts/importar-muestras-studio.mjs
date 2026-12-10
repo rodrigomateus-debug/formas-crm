@@ -18,12 +18,23 @@ async function cf(path, crudo = false) {
   return crudo ? res.text() : res.json();
 }
 
+// El namespace: STUDIO_KV_NAMESPACE, o el KIT_HISTORY del proyecto de Pages kits-formas, o (si el token no lee Pages) el que
+// se llama «kits-formas-KIT_HISTORY», que es como lo crea publicar_kv.py en formas-shop-tablero.
 let ns = process.env.STUDIO_KV_NAMESPACE;
 if (!ns) {
   try {
     const p = await cf(`/accounts/${CUENTA}/pages/projects/kits-formas`);
     ns = p.result?.deployment_configs?.production?.kv_namespaces?.KIT_HISTORY?.namespace_id;
-  } catch (e) { console.error(`No se pudo leer el proyecto kits-formas (${e.message}). Cargá STUDIO_KV_NAMESPACE o un token con permiso de Pages.`); process.exit(1); }
+  } catch (e) { console.error(`No se pudo leer el proyecto kits-formas (${e.message}): lo busco por nombre en los KV de la cuenta.`); }
+}
+if (!ns) {
+  try {
+    for (let pag = 1; !ns && pag <= 10; pag++) {
+      const r = await cf(`/accounts/${CUENTA}/storage/kv/namespaces?per_page=100&page=${pag}`);
+      ns = (r.result ?? []).find((n) => n.title === 'kits-formas-KIT_HISTORY')?.id;
+      if (!(r.result ?? []).length) break;
+    }
+  } catch (e) { console.error(`No se pudo listar los KV de la cuenta (${e.message}). Cargá STUDIO_KV_NAMESPACE o un token con «Workers KV Storage: Read».`); process.exit(1); }
 }
 if (!ns) { console.error('kits-formas no tiene el KV KIT_HISTORY en producción.'); process.exit(1); }
 const base = `/accounts/${CUENTA}/storage/kv/namespaces/${ns}`;

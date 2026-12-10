@@ -73,10 +73,10 @@ export const esLogistica = (u: User) => !ladoComercial(u) && u.role !== 'admin' 
 // (la lista, sus vistas, exportar, importar, seleccionar y editar en lote), ni por la API ni por Claude. Los pedidos los sigue
 // usando desde Producción, Cronograma, Entregas y Recorridos: la ficha y la vista previa de cada uno, y buscar uno puntual
 // (el buscador de arriba, el de Entregas, el PDV de un encargo, la app) con pocos resultados. Con Producción además, la tiene.
-export const sinListaPedidos = (u: User) => esLogistica(u) && !tienePerfil(u, 'produccion');
+export const soloLogistica = (u: User) => esLogistica(u) && !tienePerfil(u, 'produccion');
 export const BUSCAR_PEDIDOS_MAX = 10;
 export function assertBuscarPedidos(u: User, p: { q?: string; filters?: unknown[]; groups?: unknown[]; limit?: number | string; offset?: number | string; associatedWith?: number }) {
-  if (!sinListaPedidos(u)) return;
+  if (!soloLogistica(u)) return;
   const conFiltros = (p.filters?.length ?? 0) > 0 || (p.groups?.length ?? 0) > 0;
   if (p.associatedWith != null && !conFiltros) return;   // los pedidos de una empresa o negocio (su ficha los muestra igual)
   const lim = p.limit == null || p.limit === '' ? NaN : Number(p.limit);

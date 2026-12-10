@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, sinListaPedidos, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, type CrmRecord, type ObjectType, type User } from './lib';
+import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, type CrmRecord, type ObjectType, type User } from './lib';
 import { Avatar, CreateRecord, Modal, UserChip } from './components';
 import Home from './pages/Home';
 import ObjectIndex from './pages/ObjectIndex';
@@ -54,7 +54,10 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   const marketing = esMarketing(meta.me);
   const sinOps = ventas || marketing;
   // Solo Logística (pedido de Rodrigo del 10/12/2026): sin Pedidos; los abre desde Producción, Cronograma y Entregas.
-  const sinPedidos = marketing || sinListaPedidos(meta.me);
+  const sinPedidos = marketing || soloLogistica(meta.me);
+  // Solo Logística, tampoco Productos (los vendidos y sus notas; pedido de Rodrigo del 10/12/2026). Las notas de cada producto
+  // las sigue viendo en el pedido y en Producción.
+  const sinProductos = soloLogistica(meta.me);
   useEffect(() => {
     if (sinOps) { setRemitos(null); return; }
     http<{ total: number }>('GET', '/remitos/revisar/cuantos').then((r) => setRemitos(r.total)).catch(() => {});
@@ -104,8 +107,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {/* Recursos (pedido de Rodrigo del 01/12/2026): lo que se consulta para trabajar, aparte de los módulos del día a día.
             Productos (Productos.tsx): los vendidos y sus notas; lo ven todos, las notas las escriben Producción y los
             administradores. Documentos con tracking (documentos.ts): catálogos y propuestas con un enlace por persona. */}
-        <div className="nav-group">Recursos</div>
-        <NavLink to="/productos" className="nav-link"><Icon name="bag" />Productos</NavLink>
+        {!(sinProductos && produccion) && <div className="nav-group">Recursos</div>}
+        {!sinProductos && <NavLink to="/productos" className="nav-link"><Icon name="bag" />Productos</NavLink>}
         {!produccion && <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink>}
         {/* Reportes (pedido de Rodrigo del 01/12/2026): Analíticas, los números de cada área en una sola entrada (18/11/2026).
             Adentro, una pestaña por tema según el perfil (Analiticas.tsx); sin ninguna, no aparece ni el título. */}
@@ -145,7 +148,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {analiticasDe(meta.me).length > 0 && <Route path="/analiticas" element={<AnaliticasPage />} />}
           {/* El link de antes de que existiera Analíticas. */}
           <Route path="/rendimiento" element={<Navigate to="/analiticas" replace />} />
-          <Route path="/productos" element={<ProductosPage />} />
+          {!sinProductos && <Route path="/productos" element={<ProductosPage />} />}
           {!produccion && <Route path="/documentos" element={<DocumentosPage />} />}
           {veEmailMarketing(meta.me) && <Route path="/marketing" element={<EmailMarketingPage />} />}
           {veEmailMarketing(meta.me) && <Route path="/marketing/plantillas/:id" element={<EditorPlantillaPage />} />}
@@ -183,6 +186,8 @@ function CreateMenu() {
   // Marketing: contactos y empresas (negocios y pedidos los mira; los encargos de Recorridos no son de su perfil).
   const marketing = esMarketing(meta.me);
   const encargos = meta.me.role !== 'viewer' && !marketing;
+  // Solo Logística: no crea pedidos (pedido de Rodrigo del 10/12/2026); le queda el encargo.
+  const sinPedido = soloLogistica(meta.me);
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<ObjectType | null>(null);
   const [encargo, setEncargo] = useState(false);
@@ -197,7 +202,7 @@ function CreateMenu() {
       <button className="btn primary" onClick={() => setOpen(!open)}><Icon name="plus" size={16} />Crear</button>
       {open && (
         <div className="popover" style={{ right: 0, top: 42 }}>
-          {(Object.keys(OBJECTS) as ObjectType[]).filter((t) => (!produccion || t === 'order') && (!marketing || t === 'contact' || t === 'company')).map((t) => (
+          {(Object.keys(OBJECTS) as ObjectType[]).filter((t) => (!produccion || t === 'order') && (!marketing || t === 'contact' || t === 'company') && !(sinPedido && t === 'order')).map((t) => (
             <div key={t} className="opt" onClick={() => { setType(t); setOpen(false); }}><Icon name={t} size={16} />{OBJECTS[t].single}</div>
           ))}
           {encargos && <div className="opt" onClick={() => { setEncargo(true); setOpen(false); }}><Icon name="route" size={16} />Encargo</div>}

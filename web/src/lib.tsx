@@ -67,8 +67,8 @@ export const esProduccion = (u: ConPerfil) => !ladoComercial(u) && u.role !== 'a
 // parte comercial (src/worker/alcance.ts).
 export const esOperaciones = (u: ConPerfil) => ladoOperaciones(u) && !ladoComercial(u);
 // Solo Logística (pedido de Rodrigo del 10/12/2026: «no necesitan ver pedidos si ya ven producción»): sin la pantalla Pedidos.
-// Los pedidos los abre desde Producción, Cronograma, Entregas y Recorridos. Lo controla el servidor (alcance.ts, sinListaPedidos).
-export const sinListaPedidos = (u: ConPerfil) => !ladoComercial(u) && u.role !== 'admin' && tienePerfil(u, 'logistica') && !tienePerfil(u, 'produccion');
+// Los pedidos los abre desde Producción, Cronograma, Entregas y Recorridos. Lo controla el servidor (alcance.ts, soloLogistica).
+export const soloLogistica = (u: ConPerfil) => !ladoComercial(u) && u.role !== 'admin' && tienePerfil(u, 'logistica') && !tienePerfil(u, 'produccion');
 // Marketing (pedido de Rodrigo del 01/12/2026): contactos, empresas y negocios de todos (los negocios, para mirar), Documentos y
 // las consultas por WhatsApp; sin pedidos ni operaciones. Va solo. Lo controla el servidor (src/worker/alcance.ts, esMarketing).
 export const esMarketing = (u: ConPerfil) => u.role !== 'admin' && tienePerfil(u, 'marketing');

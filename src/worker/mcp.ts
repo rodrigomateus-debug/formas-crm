@@ -29,7 +29,7 @@ import { llamarApi, type Exec } from './mcpPuente';
 import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
 import { emitiendo, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
-import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, sinListaPedidos, visibleSql } from './alcance';
+import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
 // Reemplaza al conector de HubSpot: mismas ideas (buscar, crear, actualizar, asociar, registrar actividad).
@@ -640,8 +640,8 @@ const TOOLS: Tool[] = [
 ];
 
 export async function report(db: D1Database, ctx: Ctx, type: ObjectType, groupBy: string[], filters: Filter[], sumProp?: string) {
-  // Solo Logística: sin la pantalla Pedidos, tampoco los totales de la lista (alcance.ts, sinListaPedidos).
-  if (type === 'order' && sinListaPedidos(ctx.user)) throw new HttpError(403, 'La pantalla Pedidos no está en el perfil Logística.');
+  // Solo Logística: sin la pantalla Pedidos, tampoco los totales de la lista (alcance.ts, soloLogistica).
+  if (type === 'order' && soloLogistica(ctx.user)) throw new HttpError(403, 'La pantalla Pedidos no está en el perfil Logística.');
   const meta = new Meta(db);
   const cols: string[] = [];
   for (const g of groupBy.slice(0, 3)) {

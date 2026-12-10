@@ -1,5 +1,5 @@
 // Perfil Logística sin la pantalla Pedidos (pedido de Rodrigo del 10/12/2026: «no necesitan ver pedidos si ya ven producción»;
-// alcance.ts, sinListaPedidos). Ni la lista ni sus vistas, exportar, importar o editar en lote, por la API ni por Claude.
+// alcance.ts, soloLogistica). Ni la lista ni sus vistas, exportar, importar o editar en lote, por la API ni por Claude.
 // Lo que usan Cronograma, Entregas, Recorridos y Producción sigue andando: la ficha del pedido, buscar uno puntual y los de
 // una empresa. Con Producción además (o Producción solo), la lista sigue.
 import { test } from 'node:test';
@@ -76,4 +76,34 @@ test('perfil Logística: sin la lista de pedidos; la ficha y la búsqueda puntua
   assert.equal((await deLu('get_record', { id: ped.id })).isError, undefined);
   const dePepe = herramienta(await tokenDe(pepe));
   assert.equal((await dePepe('search_records', { object_type: 'order' })).isError, undefined);
+});
+
+test('perfil Logística: no crea pedidos y no tiene la pantalla Productos', async () => {
+  const lu = await usuario('lu-crea', { profile: 'logistica' });
+  const pepe = await usuario('pepe-crea', { profile: 'produccion' });
+  const L = { 'x-dev-user': lu.email };
+  const ped = (await call('POST', '/records/order', { props: { hs_order_name: `Pedido Clonar ${RUN}` } })).data;
+
+  // Crear o clonar un pedido: no, por la pantalla ni por Claude.
+  const nuevo = await call('POST', '/records/order', { props: { hs_order_name: `Pedido de Lu ${RUN}` } }, L);
+  assert.equal(nuevo.status, 403);
+  assert.match(nuevo.data.error, /Crear pedidos no está en el perfil Logística/);
+  assert.equal((await call('POST', `/records/order/${ped.id}/clone`, {}, L)).status, 403);
+  const deLu = herramienta(await tokenDe(lu));
+  const c = await deLu('create_record', { object_type: 'order', properties: { hs_order_name: `Pedido Claude ${RUN}` } });
+  assert.equal(c.isError, true);
+  assert.match(c.content[0].text, /Crear pedidos no está en el perfil Logística/);
+  // Producción sí.
+  assert.equal((await call('POST', '/records/order', { props: { hs_order_name: `Pedido de Pepe ${RUN}` } }, { 'x-dev-user': pepe.email })).status, 201);
+
+  // Productos: las dos listas no; la ficha de un producto (la abre desde el pedido y Producción) sí.
+  assert.equal((await call('GET', '/productos/vendidos', undefined, L)).status, 403);
+  const notas = await call('GET', '/productos/notas', undefined, L);
+  assert.equal(notas.status, 403);
+  assert.match(notas.data.error, /Productos no está en el perfil Logística/);
+  assert.equal((await call('GET', `/productos/sku/SKU-${RUN}`, undefined, L)).status, 200);
+  assert.equal((await deLu('notas_de_producto', { vendidos: true })).isError, true);
+  assert.equal((await deLu('notas_de_producto', {})).isError, true);
+  assert.equal((await deLu('notas_de_producto', { sku: `SKU-${RUN}` })).isError, undefined);
+  for (const r of ['/productos/vendidos', '/productos/notas']) assert.equal((await call('GET', r, undefined, { 'x-dev-user': pepe.email })).status, 200, r);
 });

@@ -224,12 +224,15 @@ Se controla en el mismo lugar (`src/worker/alcance.ts`, `esOperaciones`: Producc
 Prueba: `test/ventas.test.mjs`.
 
 **Sin la pantalla Pedidos** (pedido de Rodrigo del 10/12/2026: «no necesitan ver pedidos si ya ven producción»;
-`sinListaPedidos` en `alcance.ts` y `lib.tsx`). Quien tiene Logística sin Producción no ve **Pedidos** en el menú (ni en el
+`soloLogistica` en `alcance.ts` y `lib.tsx`). Quien tiene Logística sin Producción no ve **Pedidos** en el menú (ni en el
 menú del celular) y `/orders` lo lleva al Cronograma. En la API y con Claude no tiene la lista: `GET /records/order` y
 `search_records` de pedidos solo buscan uno puntual (hasta 10 resultados, sin filtros ni páginas) o los de una empresa
 (`associated_with`); sin vistas, seleccionar todos, editar en lote, exportar, importar ni `report` de pedidos. Sigue igual
 lo que usan Cronograma, Entregas, Recorridos y Producción: la ficha y la vista previa de cada pedido (con «← Cronograma»
 para volver), el buscador de arriba, el de Entregas, el PDV de un encargo y la app. Con Producción además, tiene Pedidos.
+Tampoco **crea ni clona pedidos** (en «Crear» le queda el encargo; `POST /records/order` y `create_record` de pedidos
+contestan 403) ni tiene la pantalla **Productos** (`/productos/vendidos` y `/productos/notas`, también `notas_de_producto`
+sin `sku`); la ficha de un producto con sus notas (`/productos/sku/…`) la sigue abriendo desde el pedido y Producción.
 Prueba: `test/logistica-sin-pedidos.test.mjs`.
 
 ## Perfil Marketing (pedido de Rodrigo del 01/12/2026)

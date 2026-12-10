@@ -896,7 +896,7 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
 }
 
 export async function searchRecords(db: D1Database, ctx: Ctx, type: ObjectType, params: SearchParams & { noCount?: boolean }) {
-  // Solo Logística: buscar un pedido puntual sí, la lista no (alcance.ts, sinListaPedidos). Vale para la API y para Claude.
+  // Solo Logística: buscar un pedido puntual sí, la lista no (alcance.ts, soloLogistica). Vale para la API y para Claude.
   if (type === 'order') assertBuscarPedidos(ctx.user, params);
   const meta = new Meta(db);
   const { whereSql, binds } = await buildWhere(meta, ctx, type, params);

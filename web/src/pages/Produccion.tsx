@@ -433,7 +433,8 @@ export default function ProduccionPage() {
     <CrearOpcion.Provider value={puedeCrear ? crearOpcion : null}>
     <div className={`content prod-page${modo === 'lista' ? ' list-fixed' : ''}`}>
       <div className="page-head">
-        <h1>Producción {v && <span className="muted small">{filtrados.length} PDV · {articulos} artículos</span>}</h1>
+        {/* Cuántos PDV y artículos van solo en la barra de abajo, no repetidos acá (pedido de Rodrigo del 10/12/2026). */}
+        <h1>Producción</h1>
         <div className="seg" role="group" aria-label="Vista">
           <button type="button" className={modo === 'lista' ? 'on' : ''} aria-pressed={modo === 'lista'} onClick={() => cambiarModo('lista')}><Icon name="table" size={14} />Tabla</button>
           <button type="button" className={modo === 'tablero' ? 'on' : ''} aria-pressed={modo === 'tablero'} onClick={() => cambiarModo('tablero')}><Icon name="board" size={14} />Tablero</button>

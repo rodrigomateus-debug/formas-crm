@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -256,6 +256,8 @@ function IndexFor({ type }: { type: ObjectType }) {
   const setSelected = (s: Set<number>) => { setSelectedRaw(s); if (!s.size) setSelAll(false); };
   const toggleSel = (id: number) => { const s = new Set(selected); s.has(id) ? s.delete(id) : s.add(id); setSelected(s); setSelAll(false); };
   const [boardTotal, setBoardTotal] = useState<number>();
+  // Lo que el tablero agrega al total en la barra de abajo (activos y montos en pedidos, total y ponderado en negocios).
+  const [boardResumen, setBoardResumen] = useState<ReactNode>(null);
   const [closedDays, setClosedDays] = useState(90);   // tablero de negocios: cuántos días de cerrados se ven
   const [createDefaults, setCreateDefaults] = useState<Record<string, unknown> | undefined>();
   const [filterProp, setFilterProp] = useState<string>();
@@ -585,15 +587,15 @@ function IndexFor({ type }: { type: ObjectType }) {
   return (
     // En la tabla, la lista ocupa el alto que queda y se desplaza adentro, con sus dos barras siempre a mano (como HubSpot).
     <div className={`content${mode === 'table' ? ' list-fixed' : ''}`}>
+      {/* Cuántos hay (y el resto del resumen) va solo en la barra de abajo, no repetido en el título (pedido de Rodrigo del 10/12/2026). */}
       <div className="page-head">
         {type === 'deal' ? (
           <div className="pipe-head">
             <h1>Negocios</h1>
             <PipelineSwitcher value={mode === 'board' ? boardPipeline : pipelineSel} allowAll={mode === 'table'} onChange={setPipelineSel} />
-            {mode === 'table' && <span className="muted small num">{list.data ? `${list.data.total.toLocaleString('es-AR')} negocios` : ''}</span>}
           </div>
         ) : (
-          <h1>{OBJECTS[type].plural} <span className="muted small num">{list.data ? list.data.total.toLocaleString('es-AR') : ''}</span></h1>
+          <h1>{OBJECTS[type].plural}</h1>
         )}
         {(
           <div className="seg" role="group" aria-label="Vista">
@@ -648,9 +650,9 @@ function IndexFor({ type }: { type: ObjectType }) {
           onSelectAll={() => setSelAll(true)} onClear={() => setSelected(new Set())}
           onDone={() => { setSelected(new Set()); list.reload(); setBoardKey((k) => k + 1); }} />
       )}
-      {sinVista ? <Cargando /> : mode === 'board' && type === 'deal' ? <Board closedDays={closedDays} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} pipelineId={boardPipeline} openId={preview?.id} onOpen={setPreview} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onCreate={createIn} reloadKey={boardKey} q={dq} groups={viewGroups}
+      {sinVista ? <Cargando /> : mode === 'board' && type === 'deal' ? <Board closedDays={closedDays} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} pipelineId={boardPipeline} openId={preview?.id} onOpen={setPreview} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onResumen={setBoardResumen} onCreate={createIn} reloadKey={boardKey} q={dq} groups={viewGroups}
         sort={cfg.sort} dir={cfg.dir} onSort={(sort, dir) => setCfg((c) => ({ ...c, sort, dir }))} tools={<>{quickBar}</>} onSearch={setQ} search={q} />
-        : mode === 'board' ? <PropBoard productos={type === 'order' ? productos : undefined} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} type={type} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onCreate={createIn} prop={cfg.boardProp}
+        : mode === 'board' ? <PropBoard productos={type === 'order' ? productos : undefined} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} type={type} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onResumen={setBoardResumen} onCreate={createIn} prop={cfg.boardProp}
           cardProps={cfg.cardProps} onCardProps={(cardProps) => setCfg((c) => ({ ...c, cardProps }))} onProp={(boardProp) => setCfg((c) => ({ ...c, boardProp }))} openId={preview?.id} onOpen={setPreview}
           reloadKey={boardKey} q={dq} groups={viewGroups} sort={cfg.sort} dir={cfg.dir} onSort={(sort, dir) => setCfg((c) => ({ ...c, sort, dir }))}
           tools={<>{quickBar}</>} onSearch={setQ} search={q} /> : <>
@@ -729,6 +731,7 @@ function IndexFor({ type }: { type: ObjectType }) {
       <BarraVista nombre={activeSaved ? activeSaved.name : nombreFija(activeView)} cambiada={dirty} puedeGuardar={canSaveView}
         motivoNoPuede={activeSaved ? `«${activeSaved.name}» es de ${meta.users.find((u) => u.id === activeSaved.user_id)?.name ?? 'otra persona'}: solo quien la creó (o un administrador) la cambia. Guardala como vista nueva.` : undefined}
         total={nTotal == null ? null : `${nTotal.toLocaleString('es-AR')} ${nTotal === 1 ? OBJECTS[type].single.toLowerCase() : OBJECTS[type].plural.toLowerCase()}`}
+        resumen={mode === 'board' ? boardResumen : undefined}
         centro={mode === 'table' ? pager : undefined}
         onDescartar={() => applyView(activeView)} onGuardar={saveView}
         crear={crear} setCrear={setCrear} onRecargar={() => { list.reload(); setBoardKey((k) => k + 1); }}

@@ -300,6 +300,10 @@ label.field, div.field { display: flex; flex-direction: column; gap: 6px; font-s
 .barra-vista { flex: none; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px var(--gutter); background: var(--ui-surface);
   border-top: 1px solid var(--ui-line); font-size: 13px; }
 .barra-vista .bv-total { flex: none; padding: 4px 12px; border-radius: 999px; background: var(--ui-surface-sunken); font-weight: 600; white-space: nowrap; }
+.barra-vista .bv-resumen { flex: none; font-size: 13px; color: var(--ui-ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.barra-vista .bv-resumen .sep { margin: 0 6px; color: var(--ui-ink-3); }
+.barra-vista .bv-resumen > .sep:first-child { display: none; }
+.barra-vista .bv-resumen b { color: var(--ui-ink); }
 .barra-vista .bv-centro .pager { padding: 0; }
 .barra-vista .bv-estado { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-ink-2); }
 .barra-vista.con-cambios .bv-estado { color: var(--accent-ink); }
@@ -353,7 +357,6 @@ body:has(.barra-vista) .toast { bottom: 76px; }
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .toolbar .search { flex: 0 1 280px; min-width: 180px; }
 .search.a-la-derecha { margin-left: auto; }
-.toolbar.vista .board-sum ~ .search.a-la-derecha { margin-left: 0; }
 .toolbar .bar-select { flex: 0 1 auto; min-width: 170px; max-width: 260px; }
 .toolbar .bar-label { font-weight: 500; color: var(--ui-ink-2); white-space: nowrap; }
 .toolbar .input.select-like.on { border-color: var(--accent-ink); background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
@@ -361,13 +364,12 @@ body:has(.barra-vista) .toast { bottom: 76px; }
 .qf-fin { display: inline-flex; align-items: center; gap: 4px; }
 .toolbar .qf-clear { color: var(--ui-ink-2); }
 .toolbar .bar-end { order: 2; margin-left: auto; display: flex; align-items: center; gap: 4px; }
-.toolbar .board-sum { order: 2; }
 .toolbar .bar-chips { order: 10; flex: 0 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* La fila de vista (pedido de Rodrigo del 20/11/2026): abajo de los filtros, siempre en su propia fila — agrupar, ordenar,
    colapsar, tarjeta, columnas — y a la derecha los totales o lo que es de configuración. No se mezcla con los filtros. */
 .toolbar.vista { gap: 6px; margin-top: -4px; min-height: 0; }
 .toolbar.vista:empty { display: none; }
-.toolbar.vista .board-sum, .toolbar.vista .vista-fin { margin-left: auto; }
+.toolbar.vista .vista-fin { margin-left: auto; }
 .toolbar .bar-chips .btn { height: 26px; padding: 0 8px; font-size: 12px; }
 /* Varios botones de prender y apagar que son un solo filtro (las unidades de Producción): pegados. */
 .btn-group { display: inline-flex; flex-wrap: wrap; }
@@ -432,8 +434,6 @@ table.grid td.editable .cell-edit:hover { border-color: var(--accent-ink); }
 .qf-btn .caret { font-size: 10px; color: var(--ui-ink-3); }
 .qf-pop { top: calc(100% + 4px); left: 0; min-width: 240px; }
 .qf-pop label.opt { font-size: 13px; }
-.board-sum { margin-left: auto; font-size: 13px; color: var(--ui-ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.board-sum .sep { margin: 0 6px; color: var(--ui-ink-3); }
 .col-body { padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
 /* Tablero de pedidos: las columnas agrupadas en un recuadro por quién las mueve (Ventas, Producción, Logística), con el
    nombre del área y una aclaración arriba. Las sueltas (Anulado, Sin dato) llevan el mismo espacio arriba, sin recuadro,
@@ -756,6 +756,7 @@ table.grid tr:hover td.name .peek, table.grid td.name .peek:focus-visible { disp
   h1 { font-size: 22px; }
   .barra-vista { flex-wrap: wrap; padding: 8px 16px; gap: 8px; }
   .barra-vista .bv-estado:empty { display: none; }
+  .barra-vista .bv-resumen { white-space: normal; flex: 1 1 auto; min-width: 0; }
   .barra-vista .bv-centro { order: 9; flex-basis: 100%; }
   body:has(.barra-vista) .toast { bottom: 120px; }
   .grid-2 { grid-template-columns: 1fr; }

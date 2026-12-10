@@ -210,14 +210,14 @@ export const DEFAULT_BOARD_PROP: Record<ObjectType, string> = { contact: 'lifecy
 
 // Tablero de empresas, contactos o pedidos agrupado por una propiedad (etapa del ciclo de vida, etapa del pedido…).
 // Arrastrar una tarjeta a otra columna cambia esa propiedad, como en el tablero de negocios.
-export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCardProps, q, groups, sort, dir, onSort, tools, search, onSearch, openId, onOpen, reloadKey, selected, onSelect, onTotal, onCreate, vacias = false, onVacias, productos: productosDeLaVista }: {
+export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCardProps, q, groups, sort, dir, onSort, tools, search, onSearch, openId, onOpen, reloadKey, selected, onSelect, onTotal, onResumen, onCreate, vacias = false, onVacias, productos: productosDeLaVista }: {
   vacias?: boolean; onVacias?: (v: boolean) => void;
   productos?: ProductosAbiertos;   // pedidos: si los productos se ven lo decide la vista (ObjectIndex); sin esto, este navegador
   type: ObjectType; prop?: string; onProp: (p: string) => void; cardProps?: string[]; onCardProps: (p: string[]) => void; q: string; groups?: Filter[][];
   sort?: string; dir?: 'asc' | 'desc'; onSort: (sort: string, dir: 'asc' | 'desc') => void;
   tools?: ReactNode; search: string; onSearch: (s: string) => void;
   openId?: number | null; onOpen?: (id: number, compose?: Activity['type']) => void; reloadKey?: number;
-  selected?: Set<number>; onSelect?: (id: number) => void; onTotal?: (n: number) => void; onCreate?: (defaults: Record<string, unknown>) => void;
+  selected?: Set<number>; onSelect?: (id: number) => void; onTotal?: (n: number) => void; onResumen?: (r: ReactNode) => void; onCreate?: (defaults: Record<string, unknown>) => void;
 }) {
   const { meta } = useMeta();
   const toast = useToast();
@@ -249,13 +249,24 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
   const colapso = useColapso(`crm.board.collapsed.${type}.${prop}`, vacias);
   const def = groupable.find((p) => p.name === prop);
   const total = cols.reduce((n, c) => n + c.total, 0);
-  // Pedidos: el total sin IVA abajo de cada columna y arriba, el del tablero (como el monto en el tablero de negocios).
+  // Pedidos: el total sin IVA abajo de cada columna y, en la barra de abajo, el de los activos (como el monto en el tablero de negocios).
   const conMonto = type === 'order';
   // Pedidos agrupados por etapa: cada columna con el ícono y el color suave de su etapa.
   const etapa = (v: string) => (type === 'order' && prop === 'hs_pipeline_stage' ? etapaPedidoSlug(v) : undefined);
   const activo = (stage: string) => ![ENTREGADO, ANULADO].includes(stage);
   const montoDe = (r: CrmRecord) => { const v = r.props.hs_total_price; return v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null; };
   useEffect(() => { if (board.data) onTotal?.(total); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [total, board.data]);
+  // El resto del resumen (cuántos activos y su total sin IVA) va a la barra de abajo, al lado de cuántos hay: un solo
+  // lugar para toda la info (pedido de Rodrigo del 10/12/2026). El total de cada etapa sigue abajo de su columna.
+  useEffect(() => {
+    if (!board.data) return;
+    onResumen?.(activos == null && !(conMonto && montoActivos != null) ? null : <>
+      {activos != null && <><span className="sep">·</span><b className="num" title="Ni entregados ni anulados">{activos.toLocaleString('es-AR')}</b> {activos === 1 ? 'activo' : 'activos'}</>}
+      {conMonto && montoActivos != null && <><span className="sep">·</span>Total activos sin IVA <b className="num" title={fmtMoneyExact(montoActivos, 'ARS')}>{fmtMoney(montoActivos, 'ARS') || '$ 0'}</b></>}
+    </>);
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [activos, montoActivos, conMonto, board.data]);
+  useEffect(() => () => onResumen?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const move = async (id: number, to: Column) => {
     const from = cols.find((c) => c.records.some((r) => r.id === id));
@@ -349,7 +360,7 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
 
   return (
     <>
-      {/* Filtros arriba; los controles de vista (agrupar, ordenar, colapsar, tarjeta) los totales y el buscador, en su propia fila. */}
+      {/* Filtros arriba; los controles de vista (agrupar, ordenar, colapsar, tarjeta) y el buscador, en su propia fila. Los totales, en la barra de abajo. */}
       <div className="toolbar">
         {tools}
       </div>
@@ -368,11 +379,6 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
           <MultiPick small options={propsOf(meta, type).filter((p) => !['name', 'hs_order_name'].includes(p.name)).map((p) => ({ value: p.name, label: p.label }))}
             values={cardProps ?? []} onChange={(v) => onCardProps(v.slice(0, 5))} />
         </div>
-        {/* Hasta que llega el tablero, sin «0 en el tablero» (ocupa su lugar igual, para que la barra no salte). */}
-        <span className="board-sum" style={board.data ? undefined : { visibility: 'hidden' }}><b className="num">{total.toLocaleString('es-AR')}</b> en el tablero
-          {activos != null && <><span className="sep">·</span><b className="num" title="Ni entregados ni anulados">{activos.toLocaleString('es-AR')}</b> {activos === 1 ? 'activo' : 'activos'}</>}
-          {/* Arriba, el total de los activos (lo que está en curso); el de cada etapa va abajo de su columna. */}
-          {conMonto && montoActivos != null && <><span className="sep">·</span>Total activos sin IVA <b className="num" title={fmtMoneyExact(montoActivos, 'ARS')}>{fmtMoney(montoActivos, 'ARS') || '$ 0'}</b></>}</span>
         <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar…" value={search} onChange={(e) => onSearch(e.target.value)} aria-label="Buscar" /></div>
       </div>
       <div className={`board${!board.data || board.fresh ? '' : ' cargando'}`} aria-busy={board.loading}>

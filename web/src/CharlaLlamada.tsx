@@ -271,6 +271,8 @@ export default function LlamadaCharla() {
   const estadoAsis = pausa ? 'pausa' : enVivo ? (habla === 'ia' ? 'habla' : 'escucha') : 'espera';
   const titulo = fase === 'probando' ? 'Antes de empezar, probá el micrófono' : fase === 'conectando' ? 'Conectando…' : fase === 'cerrando' ? 'Cerrando la charla…'
     : fase === 'lista' ? '¡Listo! Gracias' : pausa ? 'En pausa: no te escucha' : habla === 'ia' ? 'Te está hablando' : 'Te escucha';
+  // Una vez que se escuchó la voz, queda habilitado; solo vuelve a pedir la prueba si cambia el micrófono.
+  // (Antes el máximo se leía de un valor viejo y el botón se prendía y apagaba con el ruido del momento.)
   const anda = maxPrueba > 0.15;
   const botones = enVivo && (
     <>
@@ -341,7 +343,7 @@ export default function LlamadaCharla() {
             <section className="llamada-charla">
               {fase === 'probando' ? (
                 <div className="llamada-prueba">
-                  <PruebaMic deviceId={mics.elegido} onNivel={(v) => { setNivel(v); if (v > maxPrueba) setMaxPrueba(v); }} />
+                  <PruebaMic deviceId={mics.elegido} onNivel={(v) => { setNivel(v); setMaxPrueba((m) => Math.max(m, v)); }} />
                   <SelectorMic lista={mics.lista} elegido={mics.elegido} onElegir={cambiarMic} />
                   <Nivel valor={nivel} />
                   <p className="small muted">{anda ? 'Te escucho bien.' : 'Decí algo en voz alta: la barra se tiene que mover. Si no se mueve, elegí otro micrófono.'}</p>

@@ -1146,6 +1146,78 @@ test('cronograma: un pedido repartido en varias direcciones lleva a cada parada 
   sql(`DELETE FROM line_items WHERE record_id = ${m.record_id};`);
 });
 
+// Dividir una entrega (Logística, 10/12/2026): un pedido que sale en dos veces al mismo lugar, en días distintos. Cada
+// parte con su día, su cantidad y su «hecho»; el artículo queda «parcial entregado» hasta que salen las dos.
+test('cronograma: dividir una entrega en dos días al mismo lugar', async (t) => {
+  asUser = null;
+  if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('wrangler dev sin CLICKUP_TOKEN de prueba'); return; }
+  const { execFileSync } = await import('node:child_process');
+  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const rango = '/cronograma?desde=2026-11-16&hasta=2026-11-22&rd=2026-10-12&rh=2026-12-20';
+  const m = (await api('GET', rango)).data.movimientos.find((x) => x.npdv === PDV && x.tipo === 'entrega' && x.record_id && !x.hecho && x.articulo && x.dir == null);
+  assert.ok(m, 'hay una entrega pendiente del PDV, a una sola dirección');
+  // Cada artículo del PDV, atado a su renglón del pedido (como cuando los productos llegan de ClickUp).
+  sql(`DELETE FROM line_items WHERE record_id = ${m.record_id}; INSERT INTO line_items (record_id, position, code, name, quantity, source, status, clickup_task)
+    SELECT ${m.record_id}, ROW_NUMBER() OVER (ORDER BY task_id), 'ART_' || task_id, nombre, COALESCE(cantidad, 1), 'clickup', 'pdv', task_id FROM produccion WHERE pdv_task = '${m.pdv_task}' AND es_pdv = 0;`);
+  const url = `/records/order/${m.record_id}/direcciones`;
+  const direccion = `Av. del Libertador ${5000 + Math.floor(Math.random() * 500)}, Vicente López`;
+  assert.equal((await api('PUT', url, { direcciones: [{ direccion }] })).status, 200);
+  const otroDia = m.fecha === '2026-11-21' ? '2026-11-20' : '2026-11-21';
+  const pasan = Math.floor(m.cantidad / 4);
+  const pedido = { ids: [m.task_id], desde: m.fecha, fecha: otroDia, motivo: 'Faltan tazas del proveedor', cantidades: [{ id: m.task_id, cantidad: pasan }] };
+
+  // La vendedora no divide (mira el cronograma); y no se pasa más de lo que lleva, ni sin motivo, ni al mismo día.
+  await api('POST', '/users', { email: `vende-div.${RUN}@formas.ar`, name: `Vende ${RUN}`, role: 'member', profile: 'comercial' });
+  asUser = `vende-div.${RUN}@formas.ar`;
+  assert.equal((await api('POST', '/cronograma/dividir', pedido)).status, 403);
+  asUser = null;
+  assert.equal((await api('POST', '/cronograma/dividir', { ...pedido, cantidades: [{ id: m.task_id, cantidad: m.cantidad + 1 }] })).status, 400, 'más de lo que lleva');
+  assert.equal((await api('POST', '/cronograma/dividir', { ...pedido, motivo: '' })).status, 400, 'sin motivo');
+  assert.equal((await api('POST', '/cronograma/dividir', { ...pedido, fecha: m.fecha })).status, 400, 'el mismo día');
+
+  const r = await api('POST', '/cronograma/dividir', pedido);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const clave = `ART_${m.task_id}`.toUpperCase();
+  assert.deepEqual([r.data.quedan.find((c) => c.clave === clave).cantidad, r.data.pasan.map((c) => [c.clave, c.cantidad])], [m.cantidad - pasan, [[clave, pasan]]]);
+  // Dos entregas al mismo lugar: cada una con su día y su cantidad, «Entrega 1 de 2» y «2 de 2».
+  const suyos = async () => (await api('GET', rango)).data.movimientos.filter((x) => x.task_id === m.task_id && x.tipo === 'entrega').sort((a, b) => a.fecha.localeCompare(b.fecha));
+  let ms = await suyos();
+  const esperado = [[m.fecha, m.cantidad - pasan], [otroDia, pasan]].sort((a, b) => a[0].localeCompare(b[0]));
+  assert.deepEqual(ms.map((x) => [x.fecha, x.cantidad]), esperado);
+  assert.deepEqual(ms.map((x) => [x.parte, x.partes]), [[1, 2], [2, 2]]);
+  assert.equal(ms.find((x) => x.fecha === otroDia).motivo_division, 'Faltan tazas del proveedor');
+  // En la ruta de cada día, una parada con lo suyo.
+  const enRuta = async (dia) => (await api('GET', `/cronograma/ruta?fecha=${dia}`)).data.paradas.filter((p) => p.clave.startsWith(`p:${m.pdv_task}`))
+    .flatMap((p) => p.movimientos.filter((x) => x.task_id === m.task_id).map((x) => x.cantidad));
+  assert.deepEqual(await enRuta(otroDia), [pasan]);
+  assert.deepEqual(await enRuta(m.fecha), [m.cantidad - pasan]);
+  // En el pedido: dos filas con la misma dirección; guardar la tarjeta «Entrega» tal cual no la toma como repetida.
+  const d = (await api('GET', url)).data;
+  assert.equal(d.direcciones.length, 2);
+  assert.ok(d.direcciones.every((x) => x.direccion === direccion));
+  assert.equal(d.direcciones[1].motivo, 'Faltan tazas del proveedor');
+  const reguardar = await api('PUT', url, { direcciones: d.direcciones.map((x) => ({ id: x.id, direccion: x.direccion })),
+    cantidades: d.direcciones.flatMap((x, i) => d.cantidades.filter((c) => c.direccion_id === x.id).map((c) => ({ direccion: i, clave: c.clave, cantidad: c.cantidad }))) });
+  assert.equal(reguardar.status, 200, JSON.stringify(reguardar.data));
+  assert.equal((await api('GET', url)).data.direcciones[1].dividida_de, d.direcciones[0].id, 'sigue siendo la parte dividida');
+  // La primera sale: el artículo sigue abierto («parcial entregado», si la lista lo tiene); con la segunda, entregado.
+  const primera = ms[0], segunda = ms[1];
+  assert.equal((await api('POST', '/cronograma/hecho', { ids: [m.task_id], dirs: [primera.dir], tipo: 'entrega', hecho: true })).status, 200);
+  ms = await suyos();
+  assert.deepEqual(ms.map((x) => x.hecho), [true, false]);
+  assert.notEqual(ms[0].estado, 'entregados', 'el artículo sigue abierto: falta la segunda');
+  assert.equal((await api('POST', '/cronograma/hecho', { ids: [m.task_id], dirs: [segunda.dir], tipo: 'entrega', hecho: true })).status, 200);
+  ms = await suyos();
+  assert.equal(ms[0].estado, 'entregados');
+  // Lo que ya salió no se vuelve a dividir.
+  assert.equal((await api('POST', '/cronograma/dividir', { ...pedido, dir: primera.dir })).status, 409);
+  // Vuelve como estaba, para las otras pruebas.
+  await api('POST', '/cronograma/hecho', { ids: [m.task_id, m.task_id], dirs: [primera.dir, segunda.dir], tipo: 'entrega', hecho: false });
+  await api('PUT', url, { direcciones: [] });
+  await api('POST', '/cronograma/mover', { ids: [m.task_id], tipo: 'entrega', fecha: m.fecha });
+  sql(`DELETE FROM line_items WHERE record_id = ${m.record_id};`);
+});
+
 test('cronograma: un colgado destrabado avisa a Logística, y una anotación «solo esta vez» puede trabar la entrega', async (t) => {
   if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('sin ClickUp de prueba'); return; }
   asUser = null;

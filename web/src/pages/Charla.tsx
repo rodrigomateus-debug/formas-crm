@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, type ObjectType } from '../lib';
+import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, propOf, type ObjectType } from '../lib';
+import { PropertyInput } from '../components';
 import { abrirLlamada, useCharlaEnCurso } from '../CharlaLlamada';
 
 // Charla semanal con la IA (pedido de Rodrigo del 08/12/2026; src/worker/charlas.ts, docs/CHARLAS.md).
@@ -200,9 +201,23 @@ function PropuestaFila({ p, onCambio }: { p: Propuesta; onCambio: () => void }) 
     case 'nota': que = <>Nota en {reg}: {abierta ? <textarea className="input grow" rows={2} value={datos.texto ?? ''} onChange={(e) => set('texto', e.target.value)} /> : <span>{datos.texto}</span>}</>; break;
     default: que = p.tipo;
   }
+  // Lo que pide la etapa elegida para entrar (el motivo de cierre perdido, por ejemplo), ya cargado si lo dijo en la charla.
+  const pide = p.tipo === 'etapa' ? (pipeline?.stages.find((s) => s.id === datos.stage_id)?.config?.required_props ?? []) : [];
+  const extra = (datos.extra ?? {}) as Record<string, unknown>;
   return (
     <div className={`charla-prop ${p.estado}`}>
       <div className="charla-que">{que}</div>
+      {pide.length > 0 && (abierta
+        ? <div className="charla-pide">{pide.map((n) => {
+            const prop = propOf(meta, 'deal', n);
+            return prop ? <label key={n} className="field"><span className="small">{prop.label} *</span>
+              <PropertyInput prop={prop} type="deal" value={extra[n]} onChange={(v) => set('extra', { ...extra, [n]: v ?? '' })} /></label> : null;
+          })}</div>
+        : Object.keys(extra).length > 0 && <div className="small muted">{pide.map((n) => {
+            const prop = propOf(meta, 'deal', n);
+            const v = extra[n];
+            return v ? `${prop?.label ?? n}: ${prop?.options.find((o) => o.value === v)?.label ?? v}` : null;
+          }).filter(Boolean).join(' · ')}</div>)}
       {p.motivo && <div className="small muted">«{p.motivo}»</div>}
       {p.estado === 'error' && <div className="small bad-text">No se pudo guardar: {p.resultado}</div>}
       {abierta

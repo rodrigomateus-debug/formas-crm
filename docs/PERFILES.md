@@ -301,3 +301,18 @@ Al abrir el Hub, el perfil **Producción** arranca en **Producción** y el perfi
 ### Pendiente / a revisar
 
 - Si alguien menciona a una vendedora en la conversación de un pedido que no es suyo, ella no lo ve (ni en la bandeja).
+
+## Menú del usuario (pedido de Rodrigo del 10/12/2026)
+
+Tocando el nombre, abajo en el menú lateral, se abre el menú del usuario. Ya no van sueltos en el menú lateral.
+
+| Opción | Quién la ve |
+|---|---|
+| Configuración | Solo administradores (igual que antes; la pantalla y la API siguen pidiendo administrador). |
+| Claude conectado / Conectar con Claude | Todos. Cada uno ve y desconecta solo sus conexiones. Punto verde si está conectado. |
+| Tema (Automático, Claro, Oscuro, Alto contraste) | Todos. |
+| Ver como… | Solo superadmin. |
+| Cerrar sesión | Todos. |
+
+En la versión celular (Ventas, Producción y Logística), el menú del avatar suma «Claude conectado». Configuración no
+aparece ahí porque los administradores usan siempre la versión completa.

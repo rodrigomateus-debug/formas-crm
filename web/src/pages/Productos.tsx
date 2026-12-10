@@ -68,12 +68,12 @@ function Vendidos({ abrir }: { abrir: (s: string | null, nueva?: boolean) => voi
   return (
     <>
       <div className="toolbar">
-        <input className="input search" placeholder="Buscar por SKU o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
         <Select className="input bar-select" value={orden} onChange={(e) => setOrden(e.target.value)} aria-label="Orden">
           <option value="">Lo último vendido</option>
           <option value="pedidos">En más pedidos</option>
         </Select>
         {datos && <span className="muted small">{datos.mas ? `Los primeros ${filas.length.toLocaleString('es-AR')}: buscá para encontrar otro` : `${filas.length.toLocaleString('es-AR')} productos`}</span>}
+        <input className="input search a-la-derecha" placeholder="Buscar por SKU o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
       </div>
       {error && <div className="tag bad">{error}</div>}
       {!datos && !error && <Cargando />}
@@ -129,7 +129,6 @@ function ConNotas({ abrir }: { abrir: (s: string | null, nueva?: boolean) => voi
   return (
     <>
       <div className="toolbar">
-        <input className="input search" placeholder="Buscar por SKU, producto o lo que dice la nota" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
         <Select className="input bar-select" value={tipo} onChange={(e) => setTipo(e.target.value)} aria-label="Tipo">
           <option value="">Todos los tipos</option>
           {Object.entries(datos?.tipos ?? {}).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
@@ -140,6 +139,7 @@ function ConNotas({ abrir }: { abrir: (s: string | null, nueva?: boolean) => voi
         </Select>
         <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={archivadas} onChange={(e) => setArchivadas(e.target.checked)} />Incluir las que ya no aplican</label>
         {datos && <span className="muted small">{filas.length.toLocaleString('es-AR')} productos</span>}
+        <input className="input search a-la-derecha" placeholder="Buscar por SKU, producto o lo que dice la nota" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
       </div>
       {error && <div className="tag bad">{error}</div>}
       {!datos && !error && <Cargando />}

@@ -63,7 +63,7 @@ saldo y sin tope (Rodrigo, 10/12/2026: «se hacen sin IVA y se facturan de una»
 `aprobada_por`, con la huella de la propuesta) y el agente sigue en la misma corrida con `facturacion_emitiendo` como siempre.
 Si no, queda `para_aprobar` con el motivo («No se emitió sola: …») arriba del recuadro y de la tabla.
 
-**Trabas conocidas** (tabla `facturacion_trabas`, migración 0142): lo que ya se encontró y cómo se resuelve. El agente las
+**Trabas conocidas** (tabla `facturacion_trabas`, migración 0143): lo que ya se encontró y cómo se resuelve. El agente las
 recibe en `facturacion_tomar` (`trabas_conocidas`, junto con `emision_directa`). Con algo que no está ni ahí ni en el skill,
 propone con `traba_nueva {titulo, detalle}`: el recuadro dice «Traba nueva para revisar» y a quien aprueba le llega el aviso.
 Al aprobarla se puede tildar **«Resolver así la próxima vez»** (con el texto de cómo se resuelve) y pasa a la lista. La lista se

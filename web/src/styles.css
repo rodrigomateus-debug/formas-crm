@@ -3876,6 +3876,8 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .charla-que .input { display: inline-block; width: auto; vertical-align: middle; margin: 0 4px; }
 .charla-que .input.grow { width: min(100%, 420px); }
 .charla-que textarea.input { display: block; margin: 4px 0 0; line-height: 1.4; }
+.charla-pide { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 4px 0 8px; }
+.charla-pide .field { display: flex; flex-direction: column; gap: 2px; min-width: 240px; }
 .charla-prop > .tag { align-self: flex-start; }
 .charla-resumen { padding: 12px 20px; margin: 0; white-space: pre-wrap; }
 .charla-trans { padding: 12px 20px; }

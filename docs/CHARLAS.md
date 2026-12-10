@@ -25,6 +25,8 @@ sin depender de que un bot entre a la llamada.
 4. Al cortar, en un minuto aparecen los **cambios para guardar en el Hub**: mover la etapa de un negocio, la fecha de
    cierre, el monto, el próximo paso, crear una tarea, marcar hecha una tarea vencida o dejar una nota. Cada uno con la frase
    que lo justifica. Los corrige si hace falta y toca **Guardar** (o **Guardar todos**), o los descarta.
+   Si la etapa nueva pide datos obligatorios (Cierre perdido pide el **motivo**), la propuesta los muestra para elegir,
+   con las opciones del Hub, y ya cargados si la vendedora los dijo en la charla.
 5. Quedan el resumen y la transcripción de la charla.
 
 Si la charla se corta o no hubo respuestas de verdad (ElevenLabs anota «...» cuando no le llega el micrófono: eso no cuenta),

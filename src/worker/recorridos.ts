@@ -11,6 +11,7 @@ import {
 } from './cronograma';
 import { direccionesDePedidos, lugar as lugarGoogle } from './direcciones';
 import { esTipo } from './destinos';
+import { anotarViaje, muestraParaViaje, viajesHechos, type Viaje as ViajeMuestra } from './muestras';
 import { zonaDe, type Zona } from '../../web/src/zonas';
 import { normalizarUbicacion } from '../../web/src/localidades';
 
@@ -129,6 +130,7 @@ export interface EncargoInput extends DestinoInput {
   fecha?: unknown; llevar?: unknown; retirar?: unknown; desde?: unknown; hacia?: unknown; horario?: unknown; contacto?: unknown; notas?: unknown;
   urgente?: unknown; record_id?: unknown; destino?: DestinoInput;
   junto_a?: unknown;   // la parada con la que va ese día, «aparte» o null (lo decide el Hub): solo quien organiza
+  muestra_id?: unknown; muestra_viaje?: unknown;   // el viaje de una muestra (muestras.ts, «Viajes»): al hacerse, la muestra cambia de estado
 }
 async function base(db: D1Database, v: unknown) {
   if (v == null || v === '') return null;
@@ -144,6 +146,7 @@ export async function crearEncargo(env: Env, ctx: Ctx, b: EncargoInput) {
   const llevar = limpiarItems(b.llevar), retirar = limpiarItems(b.retirar), notas = texto(b.notas, 1000);
   if (!llevar.length && !retirar.length && !notas) throw new HttpError(400, 'Decí qué hay que llevar o retirar (o qué hay que hacer, en las notas).');
   await pdvsValidos(db, [...llevar, ...retirar]);
+  const muestra = b.muestra_id != null && b.muestra_id !== '' ? await muestraParaViaje(db, ctx.user, b.muestra_id, b.muestra_viaje) : null;
   const d = await resolverDestino(env, ctx, b.destino ?? b);
   const recordId = await registroValido(db, ctx.user, b.record_id);
   const quien = await aNombreDe(db, ctx, b.en_nombre_de);
@@ -153,6 +156,7 @@ export async function crearEncargo(env: Env, ctx: Ctx, b: EncargoInput) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', 'hub', ?, ?, ?) RETURNING id`)
     .bind(b.fecha, quien?.id ?? ctx.user.id, d.lugar_id, d.company_id, d.destino, d.direccion, JSON.stringify(llevar), JSON.stringify(retirar),
       await base(db, b.desde), await base(db, b.hacia), texto(b.horario, 120), texto(b.contacto, 200), notas, b.urgente ? 1 : 0, recordId, ts, ts, ctx.user.id).first<{ id: number }>();
+  if (muestra) await anotarViaje(db, ctx, muestra.id, b.muestra_viaje as ViajeMuestra, { id: r!.id, fecha: b.fecha, destino: d.destino });
   const e = await encargoPorId(db, r!.id);
   await avisarLogistica(db, ctx, e, quien ? `cargó un encargo de ${quien.name} a ${e.destino}` : `cargó un encargo a ${e.destino}`);
   if (quien) await avisarEncargo(db, [quien.id], e.id, `${ctx.user.name} cargó un encargo a tu nombre: ${e.destino}.`, ctx.user.id);
@@ -262,6 +266,7 @@ export async function editarEncargo(env: Env, ctx: Ctx, id: number, b: EncargoIn
   set('updated_at', now()); set('updated_by', ctx.user.id);
   await db.prepare(`UPDATE encargos SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
   const nuevo = await encargoPorId(db, id);
+  if (nuevo.estado === 'hecho' && e.estado !== 'hecho') await viajesHechos(db, [id], ctx.user.name);
   if (!esSuyo && cambios.length) await avisarEncargo(db, [e.user_id], id, `${ctx.user.name} ${cambios.join(' y ')}.`, ctx.user.id);
   if (esSuyo && !org) await avisarLogistica(db, ctx, nuevo, nuevo.estado === 'cancelado' ? `canceló su encargo a ${nuevo.destino}` : `cambió su encargo a ${nuevo.destino}`);
   return nuevo;

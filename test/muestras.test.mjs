@@ -158,3 +158,84 @@ test('muestras: desde el conector, con los mismos permisos', async () => {
   const c = await deVera('muestra_cargar', { descripcion: `Desde Claude ${RUN}` });
   assert.equal(c.structuredContent.origen, 'manual');
 });
+
+test('muestras: el viaje al chofer arma el encargo y, hecho, la muestra cambia de estado', async () => {
+  const lola = await usuario('lola', { profile: 'logistica' });
+  const prov = (await api('POST', '/records/company', { props: { name: `Proveedor Viajes ${RUN} S.A.`, tipo_de_relacion: 'proveedor', address: 'Calle Inventada 123', city: 'CABA' } })).data;
+  const m = (await api('POST', '/recorridos/muestras', { descripcion: `Viaje ${RUN}`, proveedor: `PROVEEDOR VIAJES ${RUN}`, estado: 'pedida', items: [{ nombre: 'Taza', cantidad: 2 }] }, vera)).data;
+  assert.equal(m.puede_viaje, true);
+  // La propuesta: el proveedor del CRM como destino, el renglón marcado como muestra.
+  const p = await api('GET', `/recorridos/muestras/${m.id}/viaje?viaje=retirar_proveedor`, undefined, vera);
+  assert.equal(p.status, 200, JSON.stringify(p.data));
+  assert.equal(p.data.destino?.company_id, prov.id, 'se va a buscar al proveedor');
+  assert.equal(p.data.retirar.length, 1); assert.equal(p.data.retirar[0].muestra, true); assert.equal(p.data.retirar[0].cant, 2);
+  assert.equal((await api('GET', `/recorridos/muestras/${m.id}/viaje?viaje=volar`, undefined, vera)).status, 400);
+  // Otra vendedora no la ve; Logística tampoco, hasta que tenga un viaje.
+  assert.equal((await api('POST', `/recorridos/muestras/${m.id}/viaje`, { viaje: 'retirar_proveedor', fecha: '2099-01-05' }, lu)).status, 404);
+  assert.equal((await api('GET', `/recorridos/muestras/${m.id}`, undefined, lola)).status, 404);
+  assert.ok([403, 404].includes((await api('POST', `/recorridos/muestras/${m.id}/viaje`, { viaje: 'retirar_proveedor', fecha: '2099-01-05' }, mira)).status), '«Solo mira» no');
+  const e = await api('POST', `/recorridos/muestras/${m.id}/viaje`, { viaje: 'retirar_proveedor', fecha: '2099-01-05', horario: '10 a 16' }, vera);
+  assert.equal(e.status, 200, JSON.stringify(e.data));
+  assert.equal(e.data.company_id, prov.id); assert.equal(e.data.retirar[0].muestra, true); assert.equal(e.data.horario, '10 a 16');
+  const v = (await api('GET', `/recorridos/muestras/${m.id}`, undefined, lola));
+  assert.equal(v.status, 200, 'con el viaje, Logística la ve');
+  assert.equal(v.data.viajes.length, 1); assert.equal(v.data.viajes[0].estado, 'pendiente'); assert.equal(v.data.viajes[0].viaje, 'retirar_proveedor');
+  assert.match(v.data.historial[0].que, /Pidió el viaje «Retirar del proveedor»/);
+  // Logística lo marca hecho: la muestra queda «En Formas».
+  assert.equal((await api('PATCH', `/recorridos/encargos/${e.data.id}`, { estado: 'hecho' }, lola)).status, 200);
+  const h = (await api('GET', `/recorridos/muestras/${m.id}`, undefined, vera)).data;
+  assert.equal(h.estado, 'en_formas'); assert.equal(h.viajes[0].estado, 'hecho');
+  assert.match(h.historial[0].que, /Se hizo el viaje/);
+  // Llevarla al cliente sin empresa: hay que decir a dónde.
+  const sin = await api('POST', `/recorridos/muestras/${m.id}/viaje`, { viaje: 'llevar_cliente', fecha: '2099-01-06' }, vera);
+  assert.equal(sin.status, 400); assert.match(sin.data.error, /a dónde va/);
+  const lleva = await api('POST', `/recorridos/muestras/${m.id}/viaje`, { viaje: 'llevar_cliente', fecha: '2099-01-06', destino: { nombre: `Cliente ${RUN}`, direccion: 'Otra Calle 456, CABA' } }, vera);
+  assert.equal(lleva.status, 200, JSON.stringify(lleva.data)); assert.equal(lleva.data.llevar[0].muestra, true);
+  // Si la mueven a mano después de pedir el viaje, el viaje hecho no la pisa.
+  await new Promise((r) => setTimeout(r, 5));
+  await api('PATCH', `/recorridos/muestras/${m.id}`, { estado: 'devuelta' }, vera);
+  await api('PATCH', `/recorridos/encargos/${lleva.data.id}`, { estado: 'hecho' }, lola);
+  assert.equal((await api('GET', `/recorridos/muestras/${m.id}`, undefined, vera)).data.estado, 'devuelta');
+
+  // Por el conector: sin fecha, la propuesta; con fecha, el encargo.
+  const tok = (await api('POST', '/tokens', { name: `MCP viaje ${vera.name}`, source: 'mcp', user_id: vera.id })).data.token;
+  const call = async (name, args) => (await (await fetch(`${BASE}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
+  const m2 = (await api('POST', '/recorridos/muestras', { descripcion: `Viaje MCP ${RUN}`, proveedor: `Proveedor Viajes ${RUN}`, estado: 'pedida' }, vera)).data;
+  const pr = await call('muestra_viaje', { id: m2.id, viaje: 'retirar_proveedor' });
+  assert.equal(pr.structuredContent.destino.company_id, prov.id, JSON.stringify(pr));
+  const en = await call('muestra_viaje', { id: m2.id, viaje: 'retirar_proveedor', fecha: '2099-01-07' });
+  assert.ok(en.structuredContent?.id, JSON.stringify(en));
+  assert.equal((await api('GET', `/recorridos/muestras/${m2.id}`, undefined, vera)).data.viajes[0].id, en.structuredContent.id);
+});
+
+test('muestras: importar lo de Formas Studio (sin duplicar, sin pisar lo que se movió en el Hub)', async () => {
+  const tok = (await api('POST', '/tokens', { name: `Studio ${RUN}`, source: 'api' })).data.token;
+  const importar = (muestras) => fetch(`${BASE}/hooks/muestras/importar-studio`, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify({ muestras }) });
+  assert.equal((await fetch(`${BASE}/hooks/muestras/importar-studio`, { method: 'POST', body: '{}' })).status, 401, 'sin token, no');
+  const antes = Date.now() - 40 * 86_400_000;
+  const seg = (estado, extra = {}) => ({ estado, desde: antes, ts: antes, por: 'Carmen', nota: 'De Studio', hist: [{ de: 'pedida', a: estado, por: 'Carmen', ts: antes }], ...extra });
+  const lote = [
+    // Ya estaba y se movió en el Hub (tests anteriores): gana el Hub.
+    { id: `EMPRE01:${TX + 1}`, oc: 'OC x', fecha: HOY, descripcion: 'MUESTRA CLIENTE INVENTADO', duena: 'otra', duena_nombre: vera.name, seguimiento: seg('regalada') },
+    // Ya estaba y nadie la tocó en el Hub: toma lo de Studio.
+    { id: `7:${TX + 2}`, oc: 'OC y', fecha: HOY, descripcion: 'MUESTRAS VARIAS', duena_nombre: lu.name, seguimiento: seg('en_cliente') },
+    // Nueva, más vieja que lo que lee el Hub, sin seguimiento.
+    { id: `EMPRE01:${TX + 50}`, oc: 'OC 99', fecha: '2025-03-01', proveedor: 'Proveedor Inventado', descripcion: `MUESTRA VIEJA ${RUN}`, items: [{ nombre: 'Taza', cantidad: 2 }], costo: 1000, duena_nombre: vera.name },
+    { id: 'mal', fecha: HOY },
+  ];
+  const r = await (await importar(lote)).json();
+  assert.deepEqual([r.nuevas, r.actualizadas, r.tocadas_en_el_hub, r.invalidas], [1, 1, 1, 1], JSON.stringify(r));
+  const todas = await mias(undefined);
+  assert.notEqual(deTx(todas, TX + 1).estado, 'regalada', 'lo que se movió en el Hub no se pisa');
+  const m2 = deTx(todas, TX + 2);
+  assert.equal(m2.estado, 'en_cliente'); assert.equal(m2.nota, 'De Studio'); assert.equal(m2.pedir_de_vuelta, true, 'más de 30 días en el cliente');
+  const vieja = todas.muestras.find((m) => m.descripcion === `MUESTRA VIEJA ${RUN}`);
+  assert.ok(vieja); assert.equal(vieja.owner_id, vera.id); assert.equal(vieja.estado, 'pedida'); assert.equal(vieja.origen, 'studio');
+  const h = (await api('GET', `/recorridos/muestras/${m2.id}`)).data.historial;
+  assert.ok(h.some((x) => x.origen === 'studio' && x.que.includes('en Studio') && x.por === 'Carmen'));
+  // Repetir no duplica nada.
+  const r2 = await (await importar(lote)).json();
+  assert.equal(r2.nuevas, 0);
+  assert.equal((await api('GET', `/recorridos/muestras/${m2.id}`)).data.historial.length, h.length, 'el historial de Studio, una sola vez');
+});

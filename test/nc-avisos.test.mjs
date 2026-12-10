@@ -119,7 +119,8 @@ test('«La tomo»: queda de responsable con una tarea, y al cerrarse avisa y la 
 
   // Se cierra: a Ana (la cargó y es la ejecutiva: un solo aviso) y la tarea queda hecha.
   const antes = (await avisosNc(st.ana, id)).length;
-  assert.equal((await call('PATCH', `/no-conformidades/${id}`, { estado: 'Cerrada', verificacion: 'Eficaz' }, como(st.ceci))).status, 200);
+  const cierre = await call('PATCH', `/no-conformidades/${id}`, { estado: 'Cerrada', verificacion: 'Eficaz', accion: 'Reponer', origen_falla: 'Producción', porques: ['Se usó otro archivo', 'No se comparó con el boceto', 'No hay control antes de imprimir'], no_detectado: 'No hay control de salida', correctiva_motivo: 'Prueba' }, como(st.ceci));
+  assert.equal(cierre.status, 200, JSON.stringify(cierre.data));
   const ahora = await avisosNc(st.ana, id);
   assert.equal(ahora.length, antes + 1);
   assert.match(ahora[0].texto, /Se cerró/);

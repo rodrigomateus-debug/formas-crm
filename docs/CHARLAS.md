@@ -13,14 +13,19 @@ sin depender de que un bot entre a la llamada.
 1. El día y la hora configurados (por defecto, lunes a las 9) le llega el aviso «Tu charla de la semana está lista» en la
    campanita (y por mail, si tiene los avisos por mail).
 2. Entra a **Charla semanal** (barra lateral; en el celular, en el menú del avatar). Ve los temas: lo suyo que está trabado.
-3. Toca **Empezar la charla**, da permiso al micrófono y habla 5 a 10 minutos. El agente le pregunta tema por tema y, al
+3. Toca **Empezar la charla**, da permiso al micrófono, **elige el micrófono y lo prueba** (una barra muestra si le llega la
+   voz; el elegido queda guardado en el navegador) y habla 5 a 10 minutos. Durante la charla también ve la barra, un aviso si
+   hace 12 segundos que no llega voz, y puede cambiar de micrófono sin cortar. Con **Pausa** apaga el micrófono y el
+   parlante para buscar algo: la IA espera sin apurarla (se le avisa y el Hub le manda «sigue ahí» cada 2 segundos) hasta que
+   toca **Seguir**. El agente le pregunta tema por tema y, al
    final, si hay algo nuevo (un cliente, un negocio). Durante la charla **no se guarda nada**.
 4. Al cortar, en un minuto aparecen los **cambios para guardar en el Hub**: mover la etapa de un negocio, la fecha de
    cierre, el monto, el próximo paso, crear una tarea, marcar hecha una tarea vencida o dejar una nota. Cada uno con la frase
    que lo justifica. Los corrige si hace falta y toca **Guardar** (o **Guardar todos**), o los descarta.
 5. Quedan el resumen y la transcripción de la charla.
 
-Si la charla se corta o fue muy corta, queda «Sin datos» y la puede volver a hacer. Si no está entre las participantes,
+Si la charla se corta o no hubo respuestas de verdad (ElevenLabs anota «...» cuando no le llega el micrófono: eso no cuenta),
+queda «Sin datos» y la puede volver a hacer. También puede volver a hacerla si quedó «Lista» sin ningún cambio propuesto. Si no está entre las participantes,
 igual puede entrar y hacerla cuando quiera.
 
 ## La agenda (`armarAgenda`, `src/worker/charlas.ts`)

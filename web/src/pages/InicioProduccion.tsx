@@ -4,6 +4,7 @@ import { UnidadFilter } from './QuickFilters';
 import { http, qs, useMeta, useAsync, fmtMoney, fmtDate, recordUrl, propOf, UNIDADES, type Activity } from '../lib';
 import { EstadoEntrega, UnidadBadge, UserChip } from '../components';
 import { usePeriodo, corto, pct, plural } from './Periodo';
+import { NcInicio } from './NcNumeros';
 
 // Inicio de Producción (pedido de Rodrigo del 18/11/2026; src/worker/inicioprod.ts). Para Producción y Logística: números
 // informativos de los pedidos en el período elegido (ingresados, entregados, cumplimiento de la fecha pactada, tiempos de
@@ -124,6 +125,7 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
       </div>}
 
       <div className="grid-2" style={{ marginTop: 16 }}>
+        <NcInicio />
         <div className="panel">
           <div className="panel-head"><h2>Atrasados hoy</h2><span className={`small ${k?.atrasados ? 'danger-text' : 'muted'}`}>{k ? `${k.atrasados}` : ''}</span></div>
           {d?.atrasados.length ? d.atrasados.map((o) => fila(o, <span className="small num danger-text" title={`Pactado para el ${corto(o.pactada!)}`}>{plural(o.dias_tarde ?? 0, 'día', 'días')} tarde</span>))

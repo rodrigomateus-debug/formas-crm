@@ -38,7 +38,8 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   todo y carga las camionetas. Los links y códigos de la app de los choferes y la configuración de remitos quedan solo en
   pantalla (son credenciales y configuración).
 - **Muestras** (`muestrasMcp.ts`, [MUESTRAS.md](MUESTRAS.md)): `muestras` (lista con filtros y cuentas), `muestra`,
-  `muestra_editar` (una, o varias de una vez) y `muestra_cargar` (a mano). Administradores y Back office, todas; Ventas, las
+  `muestra_editar` (una, o varias de una vez), `muestra_cargar` (a mano) y `muestra_viaje` (el encargo al chofer para
+  retirarla o llevarla; hecho, la muestra cambia de estado). Administradores y Back office, todas; Ventas, las
   suyas; asignar la dueña, administradores y Back office; Marketing no.
 - **Calendario y Darwin** (`calendarioMcp.ts`): `agendar_reunion` (como el botón de la ficha, en el calendario propio;
   no «Solo mira»), `darwin_estado` y `darwin_resumir` (administradores). Conectar Darwin y configurar el calendario
@@ -81,7 +82,7 @@ En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuánd
   atiende. La charla de voz en sí queda en la pantalla (necesita el micrófono).
 - **No conformidades** (`noConformidadesMcp.ts`, [NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)): `no_conformidades` (la lista,
   con filtros), `no_conformidad` (completa, con productos, archivos e historial), `no_conformidad_articulos` (los productos
-  del pedido para elegir los afectados), `no_conformidad_cargar`, `no_conformidad_editar`, `no_conformidad_tomar` («La tomo») y `no_conformidades_avisos` (quién
+  del pedido para elegir los afectados), `no_conformidad_cargar`, `no_conformidad_editar`, `no_conformidad_tomar` («La tomo»), `no_conformidad_nota` (bitácora), `no_conformidad_parecidas`, `no_conformidades_alertas` (por producto), `no_conformidades_numeros` y `no_conformidades_avisos` (quién
   recibe los avisos; administradores). Los mismos permisos que la
   pantalla (docs/PERFILES.md); Marketing no las tiene. Los archivos (fotos, videos) se suben desde la pantalla: el conector
   no recibe archivos.

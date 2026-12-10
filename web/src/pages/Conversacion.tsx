@@ -1,4 +1,5 @@
 import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { http, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando } from '../lib';
 import { Avatar, EstadoClickup, UserAvatar } from '../components';
@@ -16,6 +17,7 @@ export interface Mensaje {
   key: string; kind: 'mensaje'; at: string; id: number; record_id: number; user_id: number | null; body: string; menciones: number[];
   responde_a: number | null; source: string; editado_at: string | null; borrado_at: string | null; created_at: string; adjuntos: Adjunto[];
   reacciones?: Array<{ emoji: string; users: number[] }>;
+  nc_id?: number | null; nc_numero?: number | null;   // nota de la bitácora de una no conformidad
 }
 export interface Adjunto { id: number; nombre: string; mime: string; size: number; ancho: number | null; alto: number | null }
 const urlImagen = (id: number, descargar = false) => `/api/mensaje-adjuntos/${id}${descargar ? '?descargar=1' : ''}`;
@@ -762,6 +764,8 @@ function MensajeVista({ m, cont, citado, meId, esAdmin, puedeReaccionar, vistoPo
       <div className="msg-av">{!cont && <UserAvatar id={m.user_id} />}</div>
       <div className="msg-main">
         {!cont && <div className="msg-head"><b>{u?.name ?? 'Alguien'}</b>{m.source === 'mcp' && <span className="tag">con Claude</span>}<time dateTime={m.created_at} title={fmtDate(m.created_at, true)}>{hora}</time></div>}
+        {m.nc_id && <Link className="tag bad msg-nc" to={`/no-conformidades?nc=${m.nc_id}`} title="Nota de la bitácora de la no conformidad">
+          <Icon name="alert" size={12} />{m.nc_numero ? `NC-${String(m.nc_numero).padStart(4, '0')}` : 'No conformidad'}</Link>}
         {citado && (
           <button type="button" className="msg-cita" onClick={() => onIrA(citado.id)}>
             <b>{userOf(meta, citado.user_id)?.name ?? 'Alguien'}</b> <span className="ellipsis">{citado.borrado_at ? 'Mensaje borrado' : textoPlano(citado.body) || '📎 Adjunto'}</span>

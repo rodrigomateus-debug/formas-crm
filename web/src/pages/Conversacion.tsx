@@ -145,7 +145,7 @@ export function Cuerpo({ body, meId }: { body: string; meId: number }) {
 
 const FUENTE: Record<string, string> = { clickup: 'ClickUp', finnegans: 'Finnegans', mcp: 'Claude', hubspot: 'HubSpot', api: 'API', remitos: 'remitos', pedidos: 'pedidos', chofer: 'app del chofer' };
 const CAMBIO: Record<string, string> = { hs_pipeline_stage: 'la etapa', dealstage: 'la etapa', pipeline: 'el pipeline', owner_id: 'el propietario', amount: 'el monto',
-  hs_total_price: 'el total sin IVA', closedate: 'la fecha de cierre', fecha_de_entrega: 'la fecha de entrega', estado_entrega: 'el estado de entrega', factura_numero: 'la factura' };
+  hs_total_price: 'el total sin IVA', closedate: 'la fecha de cierre', fecha_de_entrega: 'la fecha de entrega', fecha_entrega_real: 'la fecha real de entrega', estado_entrega: 'el estado de entrega', factura_numero: 'la factura' };
 const ICONO: Record<string, string> = { cambio: 'history', articulo: 'printer', boceto: 'boceto', remito: 'truck', logo: 'vector' };
 
 function Quien({ meta, id, actor, source }: { meta: Meta; id: number | null; actor?: string | null; source?: string }) {

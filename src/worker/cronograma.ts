@@ -17,6 +17,7 @@ import { vehiculos } from './vehiculos';
 import { viajesHechos } from './muestras';
 import { dondeEntra as posicionNueva, optimizar, textoPactada, ventanaPactada, type Destino, type ModoHora, type Pactada, type Punto } from '../../web/src/ruta';
 import { atiende, conPerfilSql, tienePerfil } from './alcance';
+import { actualizarEntregaReal, pedidosDeTareas, type CambioEntrega } from './entregaReal';
 
 // Cronograma (pedido de Rodrigo del 12/11/2026): reemplaza la planilla «Cronograma Semanal» de Logística. La planilla
 // repetía a mano lo que ya está en ClickUp, y las dos se desfasaban. Acá los movimientos no se cargan: salen de las
@@ -26,7 +27,8 @@ import { atiende, conPerfilSql, tienePerfil } from './alcance';
 //   Ingresos  ← INGRESO (PROVEEDOR) e          Egresos ← EGRESO (IMPRESOR)
 //               INGRESO (IMPRESOR)
 //
-// Mover un movimiento a otro día escribe la fecha en ClickUp; marcarlo como hecho cambia el estado del artículo en
+// Mover un movimiento a otro día escribe la fecha en ClickUp (o en el Hub, sin réplica) y, en las entregas, la fecha real
+// de entrega del pedido, con su historial y el aviso al comercial (entregaReal.ts); marcarlo como hecho cambia el estado del artículo en
 // ClickUp. Vale para todas las unidades, aunque producción todavía trabaje Corporate en ClickUp. Lo único propio son las
 // notas sueltas, los feriados, lo que se marcó como hecho y los recorridos de cada día (docs/CRONOGRAMA.md).
 
@@ -783,8 +785,15 @@ async function refrescar(env: Env, ctx: Ctx, pdvs: Iterable<string>) {
 // `dirs` (en paralelo con `ids`): la entrega de un lugar de un pedido que va a varios. Ese lugar pasa a ese día; los demás
 // quedan donde estaban. En ClickUp, que tiene una sola fecha por artículo, queda la de la última entrega que falta.
 // `interno`: es la fecha que el propio CRM le pone al artículo por esa regla (no mueve los lugares).
-export async function moverMovimiento(env: Env, ctx: Ctx, b: { ids?: unknown; dirs?: unknown; tipo?: unknown; fecha?: unknown }, interno = false): Promise<{ escritos: number }> {
+export async function moverMovimiento(env: Env, ctx: Ctx, b: { ids?: unknown; dirs?: unknown; tipo?: unknown; fecha?: unknown }, interno = false): Promise<{ escritos: number; entrega_real?: CambioEntrega[] }> {
   if (!interno) exigir(ctx);
+  const r = await moverSinAvisar(env, ctx, b, interno);
+  // Una entrega que cambió de día: la fecha real de entrega del pedido, su historial y el aviso al comercial (entregaReal.ts).
+  if (interno || b.tipo !== 'entrega') return r;
+  const tareas = Array.isArray(b.ids) ? b.ids.map(String) : [];
+  return { ...r, entrega_real: await actualizarEntregaReal(env, ctx, await pedidosDeTareas(env.DB, tareas), 'en el Cronograma') };
+}
+async function moverSinAvisar(env: Env, ctx: Ctx, b: { ids?: unknown; dirs?: unknown; tipo?: unknown; fecha?: unknown }, interno: boolean): Promise<{ escritos: number }> {
   if (!esTipo(b.tipo)) throw new HttpError(400, 'Falta el tipo de movimiento.');
   const fecha = b.fecha == null || b.fecha === '' ? null : b.fecha;
   if (fecha !== null && !esDia(fecha)) throw new HttpError(400, 'La fecha tiene que ser AAAA-MM-DD.');

@@ -8,7 +8,7 @@ import { Avatar, ChipEvento, Modal, UnidadBadge, UserAvatar, EtapaPedido, Estado
 import { CargarNc, DetalleNc } from './NoConformidades';
 import { Select } from '../Select';
 import { SelectorFecha } from '../Fecha';
-import { creadoDe, cumple, cumpleCreado, DE_LISTA, FiltroCreado, FiltroEncabezado, FiltrosActivos, hayFiltros, limitesCreado, limpiar, type ColFiltro, type Ctx as CtxFiltros, type FiltrosCol, type Rango } from './ProduccionFiltros';
+import { creadoDe, cumple, cumpleCreado, cumpleEntrega, DE_LISTA, FiltroCreado, FiltroEntrega, FiltroEncabezado, FiltrosActivos, hayFiltros, limitesCreado, limpiar, type ColFiltro, type Ctx as CtxFiltros, type FiltrosCol, type Rango } from './ProduccionFiltros';
 import { NombreProveedor } from '../proveedores';
 import { RecordPreview } from './RecordPage';
 import { BotonVacias, useColapso } from './Board';
@@ -306,6 +306,9 @@ export default function ProduccionPage() {
 
   const personas = v?.personas ?? [];
   const yo = personas.find((p) => p.user_id === meta.me.id);
+  // Las fechas del PDV (creación y entrega) valen para todo lo que se ve (pedido de Rodrigo del 10/12/2026): la lista y el
+  // tablero, y también las opciones de comercial, asignado y cliente y lo que cuenta cada filtro por columna.
+  const enFechas = useMemo(() => (v?.pdvs ?? []).filter((p) => cumpleCreado(p.creado, columnas) && cumpleEntrega(p, columnas)), [v, columnas.creado, columnas.entrega]);
   // Lo que necesitan los filtros por columna: estados, opciones y cuántos productos hay con cada valor.
   const ctxFiltros = useMemo<CtxFiltros>(() => {
     // Una opción por empresa y, las que no son empresa («STOCK», repetida en ClickUp), una por nombre.
@@ -317,12 +320,13 @@ export default function ProduccionPage() {
       const nombre = (o.empresa ?? o.nombre).trim().toLowerCase();
       return (v?.opciones ?? []).filter((x) => x.campo === campo && (o.company_id ? x.company_id === o.company_id : (x.empresa ?? x.nombre).trim().toLowerCase() === nombre)).map((x) => x.option_id);
     };
-    const arts = (v?.pdvs ?? []).flatMap((p) => p.articulos);
+    const arts = enFechas.flatMap((p) => p.articulos);
     const cache = new Map<string, number>();
     const cuenta = (col: ColFiltro, valor: string) => {
       const k = `${col}:${valor}`;
-      // La fecha de creación es del PDV: cuenta PDV.
-      if (col === 'creado' && !cache.has(k)) cache.set(k, (v?.pdvs ?? []).filter((p) => cumpleCreado(p.creado, { creado: valor as Rango })).length);
+      // Las fechas del PDV cuentan PDV: cada una, con la otra ya aplicada.
+      if (col === 'creado' && !cache.has(k)) cache.set(k, (v?.pdvs ?? []).filter((p) => cumpleEntrega(p, columnas) && cumpleCreado(p.creado, { creado: valor as Rango })).length);
+      if (col === 'entrega' && !cache.has(k)) cache.set(k, (v?.pdvs ?? []).filter((p) => cumpleCreado(p.creado, columnas) && cumpleEntrega(p, { entrega: valor as Rango })).length);
       if (!cache.has(k)) cache.set(k, arts.filter((a) => cumple(a, { [col]: DE_LISTA.includes(col) ? [valor] : valor } as FiltrosCol, { mismaEmpresa })).length);
       return cache.get(k)!;
     };
@@ -330,7 +334,8 @@ export default function ProduccionPage() {
     const conocidos = v?.estados ?? [];
     const otros = [...new Set(arts.map((a) => a.estado))].filter((s) => s && !conocidos.some((e) => e.status === s)).map((s) => ({ status: s, color: '#87909e' }));
     return { estados: [...conocidos, ...otros], opciones: ops, mismaEmpresa, cuenta };
-  }, [v]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [v, enFechas]);
   const filtrados = useMemo(() => {
     if (!v) return [];
     const t = q.trim().toLowerCase();
@@ -340,7 +345,7 @@ export default function ProduccionPage() {
     const porColumna = hayFiltros(deProductos);
     const pdvs = porColumna ? v.pdvs.map((p) => ({ ...p, articulos: p.articulos.filter((a) => cumple(a, deProductos, ctxFiltros)) })).filter((p) => p.articulos.length) : v.pdvs;
     return pdvs.filter((p) => {
-      if (!cumpleCreado(p.creado, columnas)) return false;
+      if (!cumpleCreado(p.creado, columnas) || !cumpleEntrega(p, columnas)) return false;
       if (persona === 'nadie' && p.asignados_todos.length) return false;
       // «Asignado: yo»: lo que tengo asignado en producción. Quien no está en Producción (una vista guardada antes, cuando
       // «Míos» iba acá) ve sus pedidos, como antes.
@@ -354,25 +359,25 @@ export default function ProduccionPage() {
       return [p.npdv, p.cliente, p.vendedor, p.pedido, ...p.articulos.map((a) => a.nombre)].some((x) => String(x ?? '').toLowerCase().includes(t));
     }).sort(ORDENES[orden]);
   }, [v, q, persona, vendedor, cliente, pasadas, eventos, columnas, ctxFiltros, yo?.clickup_id, meta, orden]);
-  // Las opciones de vendedor y cliente: las que hay en los PDV que se ven (con las unidades y «entregados» elegidos).
+  // Las opciones de vendedor y cliente: las que hay en los PDV que se ven (con las unidades, «entregados» y las fechas elegidas).
   const vendedores = useMemo(() => {
     const m = new Map<string, { clave: string; nombre: string; p: Pdv }>();
-    for (const p of v?.pdvs ?? []) {
+    for (const p of enFechas) {
       const k = claveVendedor(meta, p);
       if (k && !m.has(k)) m.set(k, { clave: k, nombre: usuarioVendedor(meta, p)?.name ?? p.vendedor ?? '', p });
     }
     // Uno mismo, primero.
     const mia = `u${meta.me.id}`;
     return [...m.values()].sort((a, b) => Number(b.clave === mia) - Number(a.clave === mia) || a.nombre.localeCompare(b.nombre, 'es'));
-  }, [v, meta]);
+  }, [enFechas, meta]);
   // Las opciones de «Asignado» (pedido de Rodrigo del 10/12/2026): solo quienes tienen algo asignado en los PDV que se
-  // ven (con las unidades y «entregados» elegidos), no toda la gente de ClickUp. La elegida queda aunque ya no tenga nada.
+  // ven (con las unidades, «entregados» y las fechas elegidas), no toda la gente de ClickUp. La elegida queda aunque ya no tenga nada.
   const asignables = useMemo(() => {
-    const ids = new Set((v?.pdvs ?? []).flatMap((p) => p.asignados_todos));
+    const ids = new Set(enFechas.flatMap((p) => p.asignados_todos));
     return personas.filter((p) => ids.has(p.clickup_id) || String(p.clickup_id) === persona || (p === yo && persona === 'yo'))
       .sort((a, b) => Number(b === yo) - Number(a === yo) || a.nombre.localeCompare(b.nombre, 'es'));
-  }, [v, personas, persona, yo]);
-  const clientes = useMemo(() => [...new Set((v?.pdvs ?? []).map((p) => p.cliente).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b, 'es')), [v]);
+  }, [enFechas, personas, persona, yo]);
+  const clientes = useMemo(() => [...new Set(enFechas.map((p) => p.cliente).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b, 'es')), [enFechas]);
 
   const cambiarUnidades = (u: string[]) => setUnidades(u);
   const cambiarPersona = (p: string) => setPersona(p);
@@ -436,7 +441,7 @@ export default function ProduccionPage() {
       </div>
       <PestanasVistas tipo="produccion" vistas={vistas.data} pestanas={pestanas} guardarOrden={guardarOrden} activa={activa} onElegir={elegir}
         recargar={vistas.reload} actual={actual} igual={(a, b) => !base || normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base })}
-        limpiaFija={limpiaFija} defectos={defectos} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, la fecha de creación, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
+        limpiaFija={limpiaFija} defectos={defectos} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, la fecha de creación y la de entrega, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
       {/* La barra de filtros: unidad, la persona (vendedor), lo propio (asignado, cliente, pasadas de lo pactado), ver lo
           terminado y los filtros por columna. El buscador va a la derecha de la fila de abajo. */}
       <div className="toolbar">
@@ -470,6 +475,7 @@ export default function ProduccionPage() {
         <button type="button" className={`btn qf-btn${eventos ? ' on' : ''}`} aria-pressed={eventos} onClick={() => setEventos(!eventos)}
           title="Solo los PDV de pedidos que son un evento">Solo eventos</button>
         {v && <FiltroCreado f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
+        {v && <FiltroEntrega f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
         <button type="button" className={`btn qf-btn${cerrados ? ' on' : ''}`} aria-pressed={cerrados} onClick={() => setCerrados(!cerrados)}
           title="Suma todos los PDV entregados o anulados creados en el rango de «Creado»">Ver entregados</button>
         {v && <FiltrosActivos f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}

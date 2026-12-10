@@ -11,7 +11,7 @@ import {
 } from './cronograma';
 import { direccionesDePedidos, lugar as lugarGoogle } from './direcciones';
 import { esTipo } from './destinos';
-import { anotarViaje, muestraParaViaje, viajesHechos, type Viaje as ViajeMuestra } from './muestras';
+import { anotarViaje, muestraDeEncargo, muestraParaViaje, viajesHechos, type Viaje as ViajeMuestra } from './muestras';
 import { zonaDe, type Zona } from '../../web/src/zonas';
 import { normalizarUbicacion } from '../../web/src/localidades';
 
@@ -157,6 +157,8 @@ export async function crearEncargo(env: Env, ctx: Ctx, b: EncargoInput) {
     .bind(b.fecha, quien?.id ?? ctx.user.id, d.lugar_id, d.company_id, d.destino, d.direccion, JSON.stringify(llevar), JSON.stringify(retirar),
       await base(db, b.desde), await base(db, b.hacia), texto(b.horario, 120), texto(b.contacto, 200), notas, b.urgente ? 1 : 0, recordId, ts, ts, ctx.user.id).first<{ id: number }>();
   if (muestra) await anotarViaje(db, ctx, muestra.id, b.muestra_viaje as ViajeMuestra, { id: r!.id, fecha: b.fecha, destino: d.destino });
+  // Un renglón marcado «muestra» sin venir de la muestra: se ata a la de su OC o se crea una (muestras.ts, muestraDeEncargo).
+  else await muestraDeEncargo(db, ctx, { id: r!.id, fecha: b.fecha, destino: d.destino, user_id: quien?.id ?? ctx.user.id, company_id: d.company_id, record_id: recordId, llevar, retirar });
   const e = await encargoPorId(db, r!.id);
   await avisarLogistica(db, ctx, e, quien ? `cargó un encargo de ${quien.name} a ${e.destino}` : `cargó un encargo a ${e.destino}`);
   if (quien) await avisarEncargo(db, [quien.id], e.id, `${ctx.user.name} cargó un encargo a tu nombre: ${e.destino}.`, ctx.user.id);

@@ -302,6 +302,9 @@ label.field, div.field { display: flex; flex-direction: column; gap: 6px; font-s
 .barra-vista .bv-centro .pager { padding: 0; }
 .barra-vista .bv-estado { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-ink-2); }
 .barra-vista.con-cambios .bv-estado { color: var(--accent-ink); }
+.barra-vista.guardada .bv-estado { color: var(--ok); display: inline-flex; align-items: center; gap: 4px; }
+.barra-vista .btn.bv-ok:disabled { opacity: 1; background: var(--ok-fill); border-color: var(--ok-fill); color: var(--on-ok-fill); }
+.barra-vista .btn.bv-ok svg { margin-right: 2px; }
 .barra-vista .bv-acciones { flex: none; display: flex; align-items: center; gap: 8px; }
 .barra-vista .bv-grupo { flex-wrap: nowrap; }
 body:has(.barra-vista) .toast { bottom: 76px; }

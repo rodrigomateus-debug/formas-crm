@@ -212,8 +212,8 @@ export function MenuFija({ k, guardada, primera, onPrimera, onMover, puedeIzq, p
 // vos. Solo se marca cuando hay cambios sin guardar, y al guardar avisa «Guardado». Crear una vista nueva va aparte, con
 // «Guardar como vista nueva» (pide el nombre en la fila de pestañas, PestanaNombre). Se dibuja en el hueco que App deja al
 // pie (#barra-vista).
-export function BarraVista({ total, centro, nombre, cambiada, puedeGuardar, motivoNoPuede, onDescartar, onGuardar, crear, setCrear, onRecargar, onExportar }: {
-  total?: ReactNode; centro?: ReactNode;
+export function BarraVista({ total, resumen, centro, nombre, cambiada, puedeGuardar, motivoNoPuede, onDescartar, onGuardar, crear, setCrear, onRecargar, onExportar }: {
+  total?: ReactNode; resumen?: ReactNode; centro?: ReactNode;
   nombre: string;                 // la pestaña en la que se está parado («Todos», «Míos» o el nombre de la vista)
   cambiada: boolean;              // lo que se ve no es lo guardado
   puedeGuardar: boolean; motivoNoPuede?: string;
@@ -248,6 +248,9 @@ export function BarraVista({ total, centro, nombre, cambiada, puedeGuardar, moti
   const barra = (
     <div className={`barra-vista${marcado ? ' con-cambios' : ''}${estado === 'guardado' && !cambiada ? ' guardada' : ''}`} role="region" aria-label="Vista: guardar y exportar">
       {total != null && <span className="bv-total">{total}</span>}
+      {/* El resto del resumen (activos, montos), al lado del total: toda la info en un solo lugar, no repetida arriba
+          (pedido de Rodrigo del 10/12/2026). */}
+      {resumen && <span className="bv-resumen">{resumen}</span>}
       {centro && <div className="bv-centro">{centro}</div>}
       <span className="bv-estado" aria-live="polite">{textoEstado}</span>
       <div className="bv-acciones">

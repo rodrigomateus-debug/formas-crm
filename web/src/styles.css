@@ -237,6 +237,7 @@ textarea.input { height: auto; min-height: 90px; padding: 8px 10px; resize: vert
 .select-grp { padding: 10px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
 .select-grp:first-child { padding-top: 6px; }
 .select-empty { padding: 10px; color: var(--text-3); }
+.select-crear { color: var(--accent-ink); font-weight: 600; border-top: 1px solid var(--border); }
 /* Una opción que no elige un valor sino que agrega uno nuevo a la lista («Agregar chofer o expreso…»). */
 /* La guía del expreso leída en la foto del remito (Entregas y la tarjeta «Entrega» del pedido). */
 .guia-expreso { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
@@ -299,6 +300,10 @@ label.field, div.field { display: flex; flex-direction: column; gap: 6px; font-s
 .barra-vista { flex: none; display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 8px var(--gutter); background: var(--ui-surface);
   border-top: 1px solid var(--ui-line); font-size: 13px; }
 .barra-vista .bv-total { flex: none; padding: 4px 12px; border-radius: 999px; background: var(--ui-surface-sunken); font-weight: 600; white-space: nowrap; }
+.barra-vista .bv-resumen { flex: none; font-size: 13px; color: var(--ui-ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.barra-vista .bv-resumen .sep { margin: 0 6px; color: var(--ui-ink-3); }
+.barra-vista .bv-resumen > .sep:first-child { display: none; }
+.barra-vista .bv-resumen b { color: var(--ui-ink); }
 .barra-vista .bv-centro .pager { padding: 0; }
 .barra-vista .bv-estado { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ui-ink-2); }
 .barra-vista.con-cambios .bv-estado { color: var(--accent-ink); }
@@ -352,7 +357,6 @@ body:has(.barra-vista) .toast { bottom: 76px; }
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .toolbar .search { flex: 0 1 280px; min-width: 180px; }
 .search.a-la-derecha { margin-left: auto; }
-.toolbar.vista .board-sum ~ .search.a-la-derecha { margin-left: 0; }
 .toolbar .bar-select { flex: 0 1 auto; min-width: 170px; max-width: 260px; }
 .toolbar .bar-label { font-weight: 500; color: var(--ui-ink-2); white-space: nowrap; }
 .toolbar .input.select-like.on { border-color: var(--accent-ink); background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
@@ -360,13 +364,12 @@ body:has(.barra-vista) .toast { bottom: 76px; }
 .qf-fin { display: inline-flex; align-items: center; gap: 4px; }
 .toolbar .qf-clear { color: var(--ui-ink-2); }
 .toolbar .bar-end { order: 2; margin-left: auto; display: flex; align-items: center; gap: 4px; }
-.toolbar .board-sum { order: 2; }
 .toolbar .bar-chips { order: 10; flex: 0 0 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 /* La fila de vista (pedido de Rodrigo del 20/11/2026): abajo de los filtros, siempre en su propia fila — agrupar, ordenar,
    colapsar, tarjeta, columnas — y a la derecha los totales o lo que es de configuración. No se mezcla con los filtros. */
 .toolbar.vista { gap: 6px; margin-top: -4px; min-height: 0; }
 .toolbar.vista:empty { display: none; }
-.toolbar.vista .board-sum, .toolbar.vista .vista-fin { margin-left: auto; }
+.toolbar.vista .vista-fin { margin-left: auto; }
 .toolbar .bar-chips .btn { height: 26px; padding: 0 8px; font-size: 12px; }
 /* Varios botones de prender y apagar que son un solo filtro (las unidades de Producción): pegados. */
 .btn-group { display: inline-flex; flex-wrap: wrap; }
@@ -431,8 +434,6 @@ table.grid td.editable .cell-edit:hover { border-color: var(--accent-ink); }
 .qf-btn .caret { font-size: 10px; color: var(--ui-ink-3); }
 .qf-pop { top: calc(100% + 4px); left: 0; min-width: 240px; }
 .qf-pop label.opt { font-size: 13px; }
-.board-sum { margin-left: auto; font-size: 13px; color: var(--ui-ink-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.board-sum .sep { margin: 0 6px; color: var(--ui-ink-3); }
 .col-body { padding: 8px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
 /* Tablero de pedidos: las columnas agrupadas en un recuadro por quién las mueve (Ventas, Producción, Logística), con el
    nombre del área y una aclaración arriba. Las sueltas (Anulado, Sin dato) llevan el mismo espacio arriba, sin recuadro,
@@ -755,6 +756,7 @@ table.grid tr:hover td.name .peek, table.grid td.name .peek:focus-visible { disp
   h1 { font-size: 22px; }
   .barra-vista { flex-wrap: wrap; padding: 8px 16px; gap: 8px; }
   .barra-vista .bv-estado:empty { display: none; }
+  .barra-vista .bv-resumen { white-space: normal; flex: 1 1 auto; min-width: 0; }
   .barra-vista .bv-centro { order: 9; flex-basis: 100%; }
   body:has(.barra-vista) .toast { bottom: 120px; }
   .grid-2 { grid-template-columns: 1fr; }
@@ -1920,7 +1922,9 @@ th:hover .fcol-btn, .fcol-btn:focus-visible, .fcol-btn[aria-expanded="true"] { o
 /* quién pidió el encargo: debajo del destino, con su foto (arriba a la derecha va el círculo de «hecho») */
 .cr-t-pidio { margin-top: 2px; font-size: 11.5px; color: var(--ui-ink-2); overflow: hidden; text-overflow: ellipsis; }
 .cr-t-pidio:empty { display: none; }
-.cr-t-quien { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; line-height: 1.3; padding-right: 48px; min-width: 0; }
+.cr-t-quien { display: flex; align-items: center; gap: 6px; font-weight: 600; font-size: 12.5px; line-height: 1.3; min-width: 0; }
+/* Solo cuando queda el tilde de «hecho» suelto arriba a la derecha (quien no edita), el nombre le deja lugar. */
+.cr-tarjeta:has(> .cr-check.solo) :is(.cr-t-rol, .cr-t-quien) { padding-right: 24px; }
 .cr-t-quien > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .cr-t-quien .avatar { flex: none; } .cr-t-quien .prov-logo { flex: none; margin-right: 0; }
 .cr-t-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 6px; margin-top: 3px; }
@@ -2004,6 +2008,14 @@ button.cr-t-dir:focus-visible { outline: 2px solid var(--k, var(--ui-ink)); outl
 /* Al pie de la tarjeta: el chofer y los bultos, en la misma fila (si no entran, los bultos bajan). */
 .cr-t-pie { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; min-width: 0; }
 .cr-t-pie > .cr-t-chofer { margin-top: 0; }
+/* Las acciones de la tarjeta, al pie y a la derecha (pedido de Rodrigo del 10/12/2026: arriba tapaban el nombre). Si no
+   entran al lado del chofer y los bultos, bajan a su propia línea, siempre pegadas a la derecha. */
+.cr-t-acciones { display: flex; align-items: center; gap: 0; margin-left: auto; flex: none; }
+.cr-t-acciones .cr-mini { width: 20px; }
+.cr-t-acciones .cr-check { margin-left: 2px; }
+.popover.cr-mas-pop { z-index: 60; }
+.cr-mas-pop .opt { width: 100%; border: 0; background: none; font: inherit; font-size: 13px; color: inherit; text-align: left; }
+.cr-mas-pop .opt:hover, .cr-mas-pop .opt:focus-visible { background: var(--ui-surface-sunken); outline: none; }
 /* Los bultos: como el desplegable del chofer (24 px, el color del tipo de movimiento); sin anotar, punteado. */
 .cr-bultos { flex: none; display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px;
   background: var(--ui-surface); font: inherit; font-size: 11.5px; font-weight: 600; color: var(--ui-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }

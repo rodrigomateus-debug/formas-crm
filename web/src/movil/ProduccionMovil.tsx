@@ -32,7 +32,8 @@ interface Pdv extends Articulo {
 interface Persona { clickup_id: number; nombre: string; user_id: number | null; foto: string | null; produccion?: number }
 interface Opcion { campo: 'proveedor' | 'impresor'; option_id: string; nombre: string; company_id: number | null; empresa: string | null }
 interface Estado { status: string; color: string; type: string }
-interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; puede_editar: boolean }
+interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; puede_editar: boolean; config?: { replica_clickup?: boolean } }
+type CrearOpcion = (campo: 'proveedor' | 'impresor', nombre: string) => Promise<string | null>;
 type Campo = 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor';
 
 const CERRADOS = ['entregados', 'anulado'];
@@ -107,7 +108,18 @@ function useProduccion() {
       toast((e as Error).message, true);
     }
   };
-  return { ...carga, editar, editarGrupo };
+  // Un proveedor o impresor nuevo (pedido de Producción del 10/12/2026), como en la pantalla Producción: queda en la lista
+  // para todos. Solo con la réplica a ClickUp apagada.
+  const crearOpcion: CrearOpcion = async (campo, nombre) => {
+    try {
+      const r = await http<{ opcion: Opcion; nueva: boolean; opciones: Opcion[] }>('POST', '/produccion/opciones', { campo, nombre });
+      carga.setDatos((v) => v && { ...v, opciones: r.opciones });
+      if (!r.nueva) toast(`${r.opcion.empresa ?? r.opcion.nombre} ya estaba en la lista`);
+      return r.opcion.option_id;
+    } catch (e) { toast((e as Error).message, true); return null; }
+  };
+  const puedeCrear = !!carga.datos?.puede_editar && carga.datos.config?.replica_clickup === false;
+  return { ...carga, editar, editarGrupo, crearOpcion: puedeCrear ? crearOpcion : undefined };
 }
 const yoEn = (v: Vista | null, userId: number) => v?.personas.find((p) => p.user_id === userId)?.clickup_id ?? null;
 
@@ -394,8 +406,8 @@ export function FichaPdv() {
 
       {hoja === 'real' && <HojaFecha titulo={`Entrega real del PDV ${p.npdv}`} valor={p.entrega_real} onClose={() => setHoja(null)} onElegir={(f) => prod.editar(p, p.task_id, 'entrega_real', f)} />}
       {hoja === 'asignados' && <HojaAsignados v={v} ids={p.asignados} nota="Pasa también a sus artículos abiertos." onClose={() => setHoja(null)} onCambio={(ids) => prod.editar(p, p.task_id, 'asignados', ids, 'Reasignado en ClickUp')} />}
-      {art && <HojaArticulo a={art} v={v} ed={ed} puedeAsignar={v.puede_editar} onClose={() => setHoja(null)} editar={(campo, valor, aviso) => prod.editar(p, art.task_id, campo, valor, aviso)} />}
-      {grupoArt && <HojaArticulo a={grupoArt} v={v} ed={ed} puedeAsignar={v.puede_editar} onClose={() => setHoja(null)} talles={talles} onTalle={(id) => setHoja({ articulo: id })}
+      {art && <HojaArticulo a={art} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} editar={(campo, valor, aviso) => prod.editar(p, art.task_id, campo, valor, aviso)} />}
+      {grupoArt && <HojaArticulo a={grupoArt} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} talles={talles} onTalle={(id) => setHoja({ articulo: id })}
         editar={(campo, valor) => prod.editarGrupo(p, talles.map((a) => a.task_id), campo, valor)} />}
     </div>
   );
@@ -447,14 +459,14 @@ function HojaAsignados({ v, ids, nota, onCambio, onClose }: { v: Vista; ids: num
 const FECHAS: Array<[Campo, string]> = [['entrega_real', 'Entrega real'], ['ingreso_proveedor', 'Ingreso del proveedor'], ['retiro_proveedor', 'Retiro del proveedor'],
   ['egreso_impresor', 'Egreso al impresor'], ['retiro_impresor', 'Retiro del impresor'], ['ingreso_impresor', 'Ingreso del impresor']];
 // `talles`: una prenda en varios talles (talles.ts): lo que se elige va a todos sus talles; abajo, cada talle para cambiarlo solo.
-function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle }: { a: Articulo; v: Vista; ed: boolean; puedeAsignar: boolean; editar: (c: Campo, valor: unknown, aviso?: string) => void; onClose: () => void;
-  talles?: Articulo[]; onTalle?: (taskId: string) => void }) {
+function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle, crearOpcion }: { a: Articulo; v: Vista; ed: boolean; puedeAsignar: boolean; editar: (c: Campo, valor: unknown, aviso?: string) => void; onClose: () => void;
+  talles?: Articulo[]; onTalle?: (taskId: string) => void; crearOpcion?: CrearOpcion }) {
   const [sub, setSub] = useState<null | { fecha: Campo } | { opcion: 'proveedor' | 'impresor' } | 'asignados'>(null);
   if (sub && typeof sub === 'object' && 'fecha' in sub) {
     const [, nombre] = FECHAS.find(([c]) => c === sub.fecha)!;
     return <HojaFecha titulo={`${nombre}: ${a.nombre}`} valor={a[sub.fecha as keyof Articulo] as string | null} onClose={() => setSub(null)} onElegir={(f) => editar(sub.fecha, f)} />;
   }
-  if (sub && typeof sub === 'object' && 'opcion' in sub) return <HojaOpcion v={v} campo={sub.opcion} valor={a[sub.opcion]} onClose={() => setSub(null)} onElegir={(x) => editar(sub.opcion, x)} />;
+  if (sub && typeof sub === 'object' && 'opcion' in sub) return <HojaOpcion v={v} campo={sub.opcion} valor={a[sub.opcion]} onClose={() => setSub(null)} onElegir={(x) => editar(sub.opcion, x)} crear={crearOpcion} />;
   if (sub === 'asignados') return <HojaAsignados v={v} ids={a.asignados} onClose={() => setSub(null)} onCambio={(ids) => editar('asignados', ids, 'Reasignado en ClickUp')} />;
   const conocido = v.estados.some((x) => x.status === a.estado);
   return (
@@ -504,12 +516,16 @@ function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle
   );
 }
 
-function HojaOpcion({ v, campo, valor, onElegir, onClose }: { v: Vista; campo: 'proveedor' | 'impresor'; valor: string | null; onElegir: (x: string) => void; onClose: () => void }) {
+function HojaOpcion({ v, campo, valor, onElegir, onClose, crear }: { v: Vista; campo: 'proveedor' | 'impresor'; valor: string | null; onElegir: (x: string) => void; onClose: () => void; crear?: CrearOpcion }) {
   const [q, setQ] = useState('');
   const t = q.trim().toLowerCase();
   const actual = valor ? v.opciones.find((o) => o.campo === campo && o.option_id === valor) : null;
   const esActual = (id: string) => id === valor || (!!actual?.company_id && v.opciones.some((o) => o.option_id === id && o.company_id === actual.company_id));
   const ops = opcionesDe(v, campo).filter((o) => !t || o.label.toLowerCase().includes(t));
+  // Lo escrito, si no está igual en la lista, se puede agregar.
+  const sinTilde = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const nuevo = crear && q.trim() && !opcionesDe(v, campo).some((o) => sinTilde(o.label) === sinTilde(q)) ? q.trim().replace(/\s+/g, ' ') : '';
+  const agregar = async () => { const id = await crear!(campo, nuevo); if (id) { onElegir(id); onClose(); } };
   return (
     <Hoja titulo={campo === 'proveedor' ? 'Proveedor' : 'Impresor'} onClose={onClose}>
       <div className="m-form">
@@ -518,7 +534,8 @@ function HojaOpcion({ v, campo, valor, onElegir, onClose }: { v: Vista; campo: '
           {valor && <button type="button" role="radio" aria-checked={false} onClick={() => { onElegir(''); onClose(); }}><Icon name="x" size={16} />Sacar el {campo}</button>}
           {ops.map((o) => <button key={o.value} type="button" role="radio" aria-checked={esActual(o.value)} className={esActual(o.value) ? 'on' : ''} onClick={() => { if (!esActual(o.value)) onElegir(o.value); onClose(); }}>
             {lindo(o.label)}{esActual(o.value) && <Icon name="check" size={16} />}</button>)}
-          {!ops.length && <div className="m-vacio">No hay {campo === 'proveedor' ? 'proveedores' : 'impresores'} con «{q}».</div>}
+          {!ops.length && !nuevo && <div className="m-vacio">No hay {campo === 'proveedor' ? 'proveedores' : 'impresores'} con «{q}».</div>}
+          {nuevo && <button type="button" onClick={agregar}><Icon name="plus" size={16} />Agregar «{nuevo}»</button>}
         </div>
       </div>
     </Hoja>

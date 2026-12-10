@@ -49,7 +49,8 @@ export function SelectorFecha({ valor, onElegir, label, children, className, tit
   );
 }
 
-function Calendario({ valor, onElegir, onCerrar }: { valor: string | null; onElegir: (v: string) => void; onCerrar: () => void }) {
+// También lo usa el «⋯» de las tarjetas del Cronograma («Pasar a otro día…» abre el calendario en el mismo menú).
+export function Calendario({ valor, onElegir, onCerrar }: { valor: string | null; onElegir: (v: string) => void; onCerrar: () => void }) {
   const hoy = useMemo(hoyDia, []);
   const [foco, setFoco] = useState<Date>(() => (valor ? deIso(valor) : hoy));
   const mes = new Date(foco.getFullYear(), foco.getMonth(), 1, 12);

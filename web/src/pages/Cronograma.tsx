@@ -1,12 +1,13 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { http, qs, useToast, Icon, unidadDeTexto } from '../lib';
-import { SelectorFecha } from '../Fecha';
+import { Calendario, SelectorFecha } from '../Fecha';
 import { RecordPreview } from './RecordPage';
 import { Avatar, ChipEvento, EditarEnLinea, Modal, QuienPidio, UnidadBadge, UserChip, alEsc } from '../components';
 import { Pop, UnidadFilter } from './QuickFilters';
 import { ICONO_ESTADO, NOMBRE_ROL, despachoTarjeta, etiquetaEstado, faltaTexto, nombreEstado, riesgo, type Control, type DespachoMov, type DespachoTarjeta, type EstadoDespacho, type Riesgo, type Rol } from '../despacho';
-import { Select } from '../Select';
+import { Select, useFloating } from '../Select';
 import { FotoProducto } from './Produccion';
 import { BotonSincronizar } from '../SincronizarPedido';
 import { MEDIDAS, SIN_BULTOS, desgloseBultos, sumarBultos, textoBultos, totalBultos, type Bultos } from '../bultos';
@@ -388,11 +389,11 @@ export default function CronogramaPage() {
   const totalesTexto = (m: Mov[], e: Encargo[]) => { const h = m.filter((x) => x.hecho).length;
     return `${m.length} movimiento${m.length === 1 ? '' : 's'} · ${h} hecho${h === 1 ? '' : 's'} · ${e.length} encargo${e.length === 1 ? '' : 's'}`; };
 
-  const total = movs.length, hechos = movs.filter((m) => m.hecho).length;
   return (
     <div className="content cr-page">
       <div className="page-head">
-        <h1>Cronograma {v && <span className="muted small">{total} movimientos · {hechos} hechos{encs.length ? ` · ${encs.length} encargo${encs.length === 1 ? '' : 's'}` : ''}</span>}</h1>
+        {/* Los totales van solo en la barra de abajo, no repetidos acá (pedido de Rodrigo del 10/12/2026). */}
+        <h1>Cronograma</h1>
         {/* La leyenda de colores, en la fila del título (en el lugar que sobra), no en un renglón propio: así la cabecera
             ocupa menos (pedido de Rodrigo del 20/11/2026). */}
         {vista !== 'ruta' && <div className="cr-leyenda small">{CARRILES.map((c) => <span key={c.k} className={`cr-k-${c.k}`} title={c.ayuda}><i />{c.nombre}</span>)}<span className="cr-k-X" title="Lo que alguien pidió en Recorridos"><i />Encargos</span></div>}
@@ -868,8 +869,9 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
           {t.avisos.map((a) => <span key={a} className="cr-tag riesgo"><Icon name="alert" size={11} />{a}</span>)}
         </div>
       )}
-      {/* Al pie: el chofer (en lo que es parada de un recorrido) y los bultos. */}
-      {((t.parada && (puede && !t.hecho || t.chofer)) || (onBultos && (puede || totalBultos(bultos) > 0))) && (
+      {/* Al pie: el chofer (en lo que es parada de un recorrido), los bultos y, a la derecha, las acciones (pedido de Rodrigo
+          del 10/12/2026: arriba tapaban el nombre del cliente). Lo menos usado (el horario y pasar a otro día) va en el «⋯». */}
+      {((t.parada && (puede && !t.hecho || t.chofer)) || (onBultos && (puede || totalBultos(bultos) > 0)) || puede) && (
         <div className="cr-t-pie">
           {t.parada && (puede && !t.hecho ? (
             <div className="cr-t-chofer">
@@ -880,19 +882,19 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
             </div>
           ) : t.chofer && <div className="cr-t-chofer solo" title="Chofer"><Icon name="truck" size={12} />{t.chofer}</div>)}
           {onBultos && <BultosTarjeta b={bultos} puede={puede} detalle={expandida} onGuardar={onBultos} />}
-        </div>
-      )}
-      {puede && (
-        <div className="cr-t-acc">
-          {/* Un egreso: el remito de traslado de lo que se le lleva al impresor ese día (todos sus PDV), para imprimir. */}
-          {t.tipo === 'egreso' && t.movs[0]?.parada && <button type="button" className="cr-mini" aria-label="Remito de traslado" title="Imprimir el remito de traslado (todo lo que va a este impresor ese día)"
-            onClick={() => abrirRemitoEgreso(t.fecha, t.movs[0].parada!, toast)}><Icon name="printer" size={13} /></button>}
-          {onAnotar && <button type="button" className="cr-mini" aria-label="Anotaciones de logística" title="Anotaciones de logística: para esta vez o para siempre" onClick={onAnotar}><Icon name="note" size={13} /></button>}
-          {onHora && <button type="button" className="cr-mini" aria-label="Horario" title={t.movs[0]?.hora ? `${t.movs[0].hora}: cambiar el horario` : 'Fijar la hora o el rango horario'} onClick={onHora}><Icon name="timer" size={13} /></button>}
-          {puede && onDividir && <button type="button" className="cr-mini" aria-label="Dividir entrega" title="Dividir entrega: parte sale este día y el resto otro día, al mismo lugar" onClick={onDividir}><Icon name="tijera" size={13} /></button>}
-          {onColgar && <button type="button" className="cr-mini" aria-label="Dejar en Colgados" title="No se pudo hacer: dejarlo en Colgados" onClick={onColgar}><Icon name="alert" size={13} /></button>}
-          <SelectorFecha valor={t.fecha} onElegir={(f) => f && onMover(f)} label={colgado ? 'Pasar a un día' : 'Pasar a otro día'} className="cr-mini" title={colgado ? 'Pasar a un día' : 'Pasar a otro día'}><Icon name="calendar" size={13} /></SelectorFecha>
-          <button type="button" className={`cr-check${t.hecho ? ' on' : ''}`} aria-pressed={t.hecho} aria-label={t.hecho ? 'Volver a pendiente' : 'Marcar como hecho'} title={t.hecho ? 'Volver a pendiente' : 'Marcar como hecho'} onClick={onMarcar}><Icon name="check" size={12} /></button>
+          {puede && (
+            <div className="cr-t-acciones">
+              {/* Un egreso: el remito de traslado de lo que se le lleva al impresor ese día (todos sus PDV), para imprimir. */}
+              {t.tipo === 'egreso' && t.movs[0]?.parada && <button type="button" className="cr-mini" aria-label="Remito de traslado" title="Imprimir el remito de traslado (todo lo que va a este impresor ese día)"
+                onClick={() => abrirRemitoEgreso(t.fecha, t.movs[0].parada!, toast)}><Icon name="printer" size={13} /></button>}
+              {onAnotar && <button type="button" className="cr-mini" aria-label="Anotaciones de logística" title="Anotaciones de logística: para esta vez o para siempre" onClick={onAnotar}><Icon name="note" size={13} /></button>}
+              {onDividir && <button type="button" className="cr-mini" aria-label="Dividir entrega" title="Dividir entrega: parte sale este día y el resto otro día, al mismo lugar" onClick={onDividir}><Icon name="tijera" size={13} /></button>}
+              {onColgar && <button type="button" className="cr-mini" aria-label="Dejar en Colgados" title="No se pudo hacer: dejarlo en Colgados" onClick={onColgar}><Icon name="alert" size={13} /></button>}
+              <MasTarjeta fecha={t.fecha} onMover={onMover} pasar={colgado ? 'Pasar a un día' : 'Pasar a otro día'}
+                hora={onHora ? { texto: t.movs[0]?.hora ? `Horario: ${t.movs[0].hora}` : 'Fijar el horario', onClick: onHora } : undefined} />
+              <button type="button" className={`cr-check${t.hecho ? ' on' : ''}`} aria-pressed={t.hecho} aria-label={t.hecho ? 'Volver a pendiente' : 'Marcar como hecho'} title={t.hecho ? 'Volver a pendiente' : 'Marcar como hecho'} onClick={onMarcar}><Icon name="check" size={12} /></button>
+            </div>
+          )}
         </div>
       )}
       {!puede && t.hecho && <span className="cr-check on solo" aria-label="Hecho"><Icon name="check" size={12} /></span>}
@@ -1234,7 +1236,7 @@ function TarjetaEncargo({ e, hoy, puede, choferes, expresos, dir, buscando, onDi
           {e.horario && <span className="cr-tag">{e.horario}</span>}
         </div>
       )}
-      {((puede && !hecho) || e.chofer || (onBultos && (puede || totalBultos(e.bultos) > 0))) && (
+      {(puede || e.chofer || (onBultos && totalBultos(e.bultos) > 0)) && (
         <div className="cr-t-pie">
           {puede && !hecho ? (
             <div className="cr-t-chofer">
@@ -1244,17 +1246,56 @@ function TarjetaEncargo({ e, hoy, puede, choferes, expresos, dir, buscando, onDi
             </div>
           ) : e.chofer && <div className="cr-t-chofer solo" title="Chofer"><Icon name="truck" size={12} />{e.chofer}</div>}
           {onBultos && <BultosTarjeta b={e.bultos ?? SIN_BULTOS} puede={puede} detalle={expandida} onGuardar={onBultos} />}
-        </div>
-      )}
-      {puede && (
-        <div className="cr-t-acc">
-          {onAnotar && <button type="button" className="cr-mini" aria-label="Anotaciones de logística del destino" title="Anotaciones de logística: lo que hay que saber cada vez que se va a este lugar" onClick={onAnotar}><Icon name="note" size={13} /></button>}
-          <SelectorFecha valor={e.fecha} onElegir={(f) => f && onMover(f)} label="Pasar a otro día" className="cr-mini" title="Pasar a otro día"><Icon name="calendar" size={13} /></SelectorFecha>
-          <button type="button" className={`cr-check${hecho ? ' on' : ''}`} aria-pressed={hecho} aria-label={hecho ? 'Volver a pendiente' : 'Marcar como hecho'} title={hecho ? 'Volver a pendiente' : 'Marcar como hecho'} onClick={onMarcar}><Icon name="check" size={12} /></button>
+          {puede && (
+            <div className="cr-t-acciones">
+              {onAnotar && <button type="button" className="cr-mini" aria-label="Anotaciones de logística del destino" title="Anotaciones de logística: lo que hay que saber cada vez que se va a este lugar" onClick={onAnotar}><Icon name="note" size={13} /></button>}
+              <MasTarjeta fecha={e.fecha} onMover={onMover} pasar="Pasar a otro día" />
+              <button type="button" className={`cr-check${hecho ? ' on' : ''}`} aria-pressed={hecho} aria-label={hecho ? 'Volver a pendiente' : 'Marcar como hecho'} title={hecho ? 'Volver a pendiente' : 'Marcar como hecho'} onClick={onMarcar}><Icon name="check" size={12} /></button>
+            </div>
+          )}
         </div>
       )}
       {!puede && hecho && <span className="cr-check on solo" aria-label="Hecho"><Icon name="check" size={12} /></span>}
     </article>
+  );
+}
+
+// El «⋯» de la tarjeta (pedido de Rodrigo del 10/12/2026): lo que se usa menos, para que la fila del pie no se llene.
+// «Pasar a otro día…» abre el calendario en el mismo lugar (arrastrar la tarjeta sigue andando igual); el horario abre
+// su ventana de siempre.
+function MasTarjeta({ fecha, onMover, pasar, hora }: { fecha: string; onMover: (f: string) => void; pasar: string; hora?: { texto: string; onClick: () => void } }) {
+  const [open, setOpen] = useState(false);
+  const [cal, setCal] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const cerrar = (volver = true) => { setOpen(false); setCal(false); if (volver) btn.current?.focus(); };
+  const { style } = useFloating(btn, pop, open, () => cerrar(false), 420);
+  useEffect(() => {
+    if (!open) return;
+    const fuera = (e: MouseEvent) => { const x = e.target as Node; if (!pop.current?.contains(x) && !btn.current?.contains(x)) cerrar(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !cal) { e.stopPropagation(); cerrar(); } };
+    document.addEventListener('mousedown', fuera);
+    document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('mousedown', fuera); document.removeEventListener('keydown', esc, true); };
+  }, [open, cal]);
+  return (
+    <>
+      <button ref={btn} type="button" className="cr-mini" aria-label="Más acciones" title="Más acciones" aria-haspopup="menu" aria-expanded={open}
+        onClick={() => (open ? cerrar(false) : setOpen(true))}><Icon name="dots" size={14} /></button>
+      {open && createPortal(
+        cal ? (
+          <div ref={pop} className="popover cal-pop" role="dialog" aria-label={pasar} style={{ ...style, minWidth: 0, maxHeight: 'none' }} onMouseDown={(e) => e.stopPropagation()}>
+            <Calendario valor={fecha} onElegir={(f) => { cerrar(); if (f && f !== fecha) onMover(f); }} onCerrar={() => cerrar()} />
+          </div>
+        ) : (
+          <div ref={pop} className="popover cr-mas-pop" role="menu" style={{ ...style, minWidth: 190 }}>
+            {hora && <button type="button" role="menuitem" className="opt" onClick={() => { cerrar(false); hora.onClick(); }}><Icon name="timer" size={14} />{hora.texto}</button>}
+            <button type="button" role="menuitem" className="opt" onClick={() => setCal(true)}><Icon name="calendar" size={14} />{pasar}…</button>
+          </div>
+        ),
+        document.body,
+      )}
+    </>
   );
 }
 

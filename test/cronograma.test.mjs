@@ -1167,7 +1167,11 @@ test('cronograma: dividir una entrega en dos días al mismo lugar', async (t) =>
   const pedido = { ids: [m.task_id], desde: m.fecha, fecha: otroDia, motivo: 'Faltan tazas del proveedor', cantidades: [{ id: m.task_id, cantidad: pasan }] };
 
   // La vendedora no divide (mira el cronograma); y no se pasa más de lo que lleva, ni sin motivo, ni al mismo día.
-  await api('POST', '/users', { email: `vende-div.${RUN}@formas.ar`, name: `Vende ${RUN}`, role: 'member', profile: 'comercial' });
+  const vende = (await api('POST', '/users', { email: `vende-div.${RUN}@formas.ar`, name: `Vende ${RUN}`, role: 'member', profile: 'comercial' })).data;
+  // La vendedora es la dueña del pedido: le llegan los avisos de cada parte.
+  const dueno = (await api('GET', `/records/order/${m.record_id}`)).data.props?.owner_id ?? null;
+  assert.equal((await api('PATCH', `/records/order/${m.record_id}`, { props: { owner_id: vende.id } })).status, 200);
+  const avisos = async () => { asUser = `vende-div.${RUN}@formas.ar`; const r = (await api('GET', '/notificaciones')).data.items.filter((n) => n.kind === 'entrega_parte' && n.record_id === m.record_id); asUser = null; return r; };
   asUser = `vende-div.${RUN}@formas.ar`;
   assert.equal((await api('POST', '/cronograma/dividir', pedido)).status, 403);
   asUser = null;
@@ -1186,6 +1190,11 @@ test('cronograma: dividir una entrega en dos días al mismo lugar', async (t) =>
   assert.deepEqual(ms.map((x) => [x.fecha, x.cantidad]), esperado);
   assert.deepEqual(ms.map((x) => [x.parte, x.partes]), [[1, 2], [2, 2]]);
   assert.equal(ms.find((x) => x.fecha === otroDia).motivo_division, 'Faltan tazas del proveedor');
+  // A la vendedora le llega que se dividió: qué sale, qué pasa y por qué.
+  let av = await avisos();
+  assert.equal(av.length, 1, JSON.stringify(av));
+  assert.match(av[0].texto, /^Se divide en dos entregas: .* · Faltan tazas del proveedor/);
+  assert.ok(av[0].texto.includes(`${pasan} `), av[0].texto);
   // En la ruta de cada día, una parada con lo suyo.
   const enRuta = async (dia) => (await api('GET', `/cronograma/ruta?fecha=${dia}`)).data.paradas.filter((p) => p.clave.startsWith(`p:${m.pdv_task}`))
     .flatMap((p) => p.movimientos.filter((x) => x.task_id === m.task_id).map((x) => x.cantidad));
@@ -1206,13 +1215,19 @@ test('cronograma: dividir una entrega en dos días al mismo lugar', async (t) =>
   ms = await suyos();
   assert.deepEqual(ms.map((x) => x.hecho), [true, false]);
   assert.notEqual(ms[0].estado, 'entregados', 'el artículo sigue abierto: falta la segunda');
+  // Salió la primera y falta la segunda: se le avisa qué salió y qué falta.
+  av = await avisos();
+  assert.equal(av.length, 2, JSON.stringify(av));
+  assert.match(av[0].texto, /^Salió la entrega 1 de 2: .*\. Falta: /);
   assert.equal((await api('POST', '/cronograma/hecho', { ids: [m.task_id], dirs: [segunda.dir], tipo: 'entrega', hecho: true })).status, 200);
   ms = await suyos();
   assert.equal(ms[0].estado, 'entregados');
+  assert.equal((await avisos()).length, 2, 'con la última no hay aviso de parte: es la entrega completa');
   // Lo que ya salió no se vuelve a dividir.
   assert.equal((await api('POST', '/cronograma/dividir', { ...pedido, dir: primera.dir })).status, 409);
   // Vuelve como estaba, para las otras pruebas.
   await api('POST', '/cronograma/hecho', { ids: [m.task_id, m.task_id], dirs: [primera.dir, segunda.dir], tipo: 'entrega', hecho: false });
+  await api('PATCH', `/records/order/${m.record_id}`, { props: { owner_id: dueno } });
   await api('PUT', url, { direcciones: [] });
   await api('POST', '/cronograma/mover', { ids: [m.task_id], tipo: 'entrega', fecha: m.fecha });
   sql(`DELETE FROM line_items WHERE record_id = ${m.record_id};`);

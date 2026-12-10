@@ -492,3 +492,18 @@ test('conector: configuración, solo para mirar y solo administradores', async (
   }
   assert.equal((await herramienta(admin)('configuracion', { usuario_id: vera.id })).isError, undefined);
 });
+
+// Producción por fechas del PDV en el conector (10/12/2026): creación y entrega, como los botones de la pantalla.
+test('conector: producción por fecha de creación y de entrega', async () => {
+  const sole = await usuario('sole-fechas', { profile: 'produccion' });
+  const deSole = herramienta(mcpDe(await tokenDe(sole)));
+  const todos = (await deSole('produccion', { cerrados: true, limite: 200 })).structuredContent;
+  assert.equal((await deSole('produccion', { cerrados: true, creado_desde: '2999-01-01' })).structuredContent.total, 0);
+  assert.equal((await deSole('produccion', { cerrados: true, entrega_desde: '2999-01-01' })).structuredContent.total, 0);
+  const conEntrega = todos.pdvs.find((p) => p.entrega_real);
+  if (conEntrega) {
+    const dia = conEntrega.entrega_real;
+    const r = (await deSole('produccion', { cerrados: true, limite: 200, entrega_desde: dia, entrega_hasta: dia })).structuredContent;
+    assert.ok(r.pdvs.some((p) => p.task_id === conEntrega.task_id));
+  }
+});

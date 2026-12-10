@@ -268,6 +268,15 @@ test('conector: producción, con los perfiles de la pantalla', async () => {
   assert.equal(t.isError, undefined, t.content?.[0]?.text);
   assert.equal(t.structuredContent.puede_editar, true);
   assert.ok(t.structuredContent.pdvs.length <= 5);
+  // «Comercial» (dueño del pedido) y «Asignado» (quien produce), como los filtros de la pantalla (10/12/2026).
+  const todos = (await deSole('produccion', { cerrados: true, limite: 200 })).structuredContent;
+  const conDueno = todos.pdvs.find((p) => p.owner_id);
+  if (conDueno) {
+    const c = (await deSole('produccion', { cerrados: true, limite: 200, comercial: conDueno.owner_id })).structuredContent;
+    assert.ok(c.pdvs.length > 0 && c.pdvs.every((p) => p.owner_id === conDueno.owner_id));
+  }
+  const nadie = (await deSole('produccion', { cerrados: true, asignado: sole.id })).structuredContent;
+  assert.equal(nadie.total, 0, 'Sole no tiene nada asignado');
   // Logística la mira pero no la edita; Ventas no la tiene.
   assert.equal((await deLu('produccion', {})).structuredContent.puede_editar, false);
   await igual(await deLu('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, lu);

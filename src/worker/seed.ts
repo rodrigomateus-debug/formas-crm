@@ -277,7 +277,7 @@ export const PROPERTIES: Record<string, PropDef[]> = {
   order: [
     ['hs_order_name', 'Nombre del pedido', 'string', 'Pedido', [], { ...CORE, ...FORM, required: true }],
     ['pdv_finnegans', 'PDV Finnegans', 'string', 'Pedido', [], FORM],
-    ['owner_id', 'Propietario', 'owner', 'Pedido', [], { ...CORE, ...FORM }],
+    ['owner_id', 'Comercial', 'owner', 'Pedido', [], { ...CORE, ...FORM }],
     ['hs_total_price', 'Total sin IVA', 'currency', 'Pedido', [], CORE],
     ['hs_currency_code', 'Moneda', 'enum', 'Pedido', ['ARS', 'USD'], CORE],
     ['hs_external_order_id', 'Número de pedido web', 'string', 'Pedido', [], CORE],

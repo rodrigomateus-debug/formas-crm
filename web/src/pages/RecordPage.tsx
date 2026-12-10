@@ -540,7 +540,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
             <div key={`c${c.changed_at}${c.prop}`}>{head}
               <div className="tl-change">
                 <time className="tl-hora" dateTime={c.changed_at}>{new Date(c.changed_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}</time>
-                <span>{CHANGE_LABEL[c.prop] ?? c.prop}: {c.old_value != null && c.prop !== 'merged' ? `${val(c.old_value)} → ` : ''}<b>{c.prop === 'merged' ? c.new_value : val(c.new_value)}</b>
+                <span>{(type === 'order' && c.prop === 'owner_id' ? 'Comercial' : CHANGE_LABEL[c.prop]) ?? c.prop}: {c.old_value != null && c.prop !== 'merged' ? `${val(c.old_value)} → ` : ''}<b>{c.prop === 'merged' ? c.new_value : val(c.new_value)}</b>
                   {' · '}<UserChip id={c.user_id} name={c.user_name} empty="sistema" size="xs" />{c.source !== 'crm' ? ` (${SOURCE_LABEL[c.source] ?? c.source})` : ''}</span>
               </div>
             </div>

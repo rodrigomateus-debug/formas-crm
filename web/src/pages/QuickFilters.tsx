@@ -189,8 +189,11 @@ export function QuickFilterBar({ type, owners, dates, tags, unidades, relacion, 
   onRelacion?: (r: string[]) => void; onClear: () => void; extra?: boolean; propios?: ReactNode; terminados?: ReactNode; filtros?: ReactNode; chips?: ReactNode[];
 }) {
   const { meta } = useMeta();
-  const name = (v: string) => (v === 'me' ? 'Yo' : v === 'none' ? 'Sin asignar' : meta.users.find((u) => String(u.id) === v)?.name ?? v);
-  const ownerLabel = owners.length ? `Propietario: ${owners.slice(0, 2).map(name).join(', ')}${owners.length > 2 ? ` +${owners.length - 2}` : ''}` : 'Propietario';
+  const sinDueno = type === 'order' ? 'Sin comercial' : 'Sin asignar';
+  const name = (v: string) => (v === 'me' ? 'Yo' : v === 'none' ? sinDueno : meta.users.find((u) => String(u.id) === v)?.name ?? v);
+  // La etiqueta de la propiedad: en Pedidos, «Comercial» (10/12/2026); en el resto, «Propietario».
+  const ownerTxt = propOf(meta, type, 'owner_id')?.label ?? 'Propietario';
+  const ownerLabel = owners.length ? `${ownerTxt}: ${owners.slice(0, 2).map(name).join(', ')}${owners.length > 2 ? ` +${owners.length - 2}` : ''}` : ownerTxt;
   const toggle = (v: string) => onOwners(owners.includes(v) ? owners.filter((x) => x !== v) : [...owners, v]);
   const rel = relacionDe(type, relacion);
   const any = owners.length > 0 || Object.keys(dates).length > 0 || tags.length > 0 || unidades.length > 0 || extra || (conRelacion(type) && !relacionDefault(rel));
@@ -203,7 +206,7 @@ export function QuickFilterBar({ type, owners, dates, tags, unidades, relacion, 
       <Pop label={ownerLabel} on={owners.length > 0}>
         {() => (
           <div className="stack" style={{ gap: 0, maxHeight: 320, overflow: 'auto' }}>
-            {[{ v: 'me', l: 'Yo', u: meta.me }, { v: 'none', l: 'Sin asignar', u: null }, ...meta.users.filter((u) => u.active).map((u) => ({ v: String(u.id), l: u.name, u }))].map(({ v, l, u }) => (
+            {[{ v: 'me', l: 'Yo', u: meta.me }, { v: 'none', l: sinDueno, u: null }, ...meta.users.filter((u) => u.active).map((u) => ({ v: String(u.id), l: u.name, u }))].map(({ v, l, u }) => (
               <label key={v} className="opt"><input type="checkbox" checked={owners.includes(v)} onChange={() => toggle(v)} />{u && <Avatar name={u.name} photo={u.photo_url} size="xs" />}{l}</label>
             ))}
             {owners.length > 0 && <button className="btn sm ghost" style={{ alignSelf: 'flex-start', marginTop: 4 }} onClick={() => onOwners([])}>Cualquiera</button>}

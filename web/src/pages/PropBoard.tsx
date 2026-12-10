@@ -181,7 +181,7 @@ const PropCard = memo(function PropCard({ r, type, cardProps, dragging, on, sel,
       {type === 'order' && !conProductos && <Fotos r={r} onOpen={() => onOpen(r.id)} />}
       <div className="meta">
         <UserAvatar id={r.props.owner_id} />
-        <span className="ellipsis grow" title="Propietario">{userName(meta, r.props.owner_id) || 'Sin propietario'}</span>
+        <span className="ellipsis grow" title={type === 'order' ? 'Comercial' : 'Propietario'}>{userName(meta, r.props.owner_id) || (type === 'order' ? 'Sin comercial' : 'Sin propietario')}</span>
       </div>
       {type === 'order' && <Produccion r={r} prod={prod} />}
       {type === 'order' && <ProductosTarjeta p={prod} r={r} abierto={abierto} onToggle={() => acciones.current.productos?.(r.id)} />}

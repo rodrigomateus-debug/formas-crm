@@ -4,7 +4,8 @@ import { Modal } from '../components';
 
 // Facturar el pedido desde el Hub con un agente (src/worker/facturacion.ts, docs/FACTURACION.md). El botón «Facturar» deja
 // una solicitud; el agente pregunta acá lo que es de criterio y propone la tabla de validación; la factura se emite recién
-// cuando alguien con «Aprueba facturas» toca «Aprobar y emitir».
+// cuando alguien con «Aprueba facturas» toca «Aprobar y emitir». Desde el 10/12/2026, si el caso es normal y no hay dudas, se
+// emite sin aprobación; si el agente encuentra una traba nueva, la deja para aprobar.
 
 type Estado = 'solicitada' | 'en_revision' | 'con_preguntas' | 'para_aprobar' | 'aprobada' | 'emitiendo' | 'emitida' | 'cancelada' | 'error';
 interface Evento { id: number; tipo: string; texto: string | null; user_id: number | null; user_name: string | null; created_at: string }
@@ -13,8 +14,9 @@ type Tabla = Record<string, unknown> & { items?: Item[] };
 interface Solicitud {
   id: number; estado: Estado; nota: string | null; pedido_finnegans: string | null; solicitada_por: { id: number; name: string | null };
   created_at: string; pregunta: { texto: string; opciones?: string[] } | null;
-  propuesta: { tabla: Tabla; body: unknown; avisos: string[]; cambios_ficha: string[] } | null; huella: string | null;
-  aprobada: { por: string | null; at: string | null; enviar_mail: boolean } | null;
+  propuesta: { tabla: Tabla; body: unknown; avisos: string[]; cambios_ficha: string[]; controles?: string[];
+    traba_nueva?: { titulo: string; detalle?: string } | null; no_directa?: string | null } | null; huella: string | null;
+  aprobada: { por: string | null; at: string | null; enviar_mail: boolean; directa?: boolean } | null; directa?: boolean;
   factura: { ie: string | null; numero: string | null; cae: string | null; cae_vto: string | null; total: number | null } | null;
   error: string | null; agente_sesion: string | null; eventos?: Evento[];
   mail?: { enviado: boolean; texto: string | null; at: string } | null;
@@ -22,7 +24,7 @@ interface Solicitud {
 interface Vista {
   activa: boolean; puede_pedir: boolean; puede_aprobar: boolean; puede_responder: boolean; sin_pedido_finnegans: boolean; motivo_no_pide?: string | null; urgente?: boolean;
   actual: Solicitud | null; anteriores: Solicitud[];
-  agente?: { activa: boolean; proxima: string | null }; aprobadores?: Array<{ id: number; name: string }>; ya_facturado?: boolean;
+  agente?: { activa: boolean; proxima: string | null; directa?: boolean }; aprobadores?: Array<{ id: number; name: string }>; ya_facturado?: boolean;
 }
 
 // «hoy a las 12:00», «mañana a las 9:00», «el lunes a las 9:00»: la próxima tanda del agente, en hora de Argentina.
@@ -70,6 +72,10 @@ function EstadoClaro({ s, d }: { s: Solicitud; d: Vista }) {
       case 'con_preguntas': return ['warn', 'Esperando una respuesta', 'El agente preguntó algo: contestalo acá abajo para que siga.'];
       case 'para_aprobar': {
         const quien = quienes.length ? `La tiene que autorizar ${lista(quienes)}.` : 'La autoriza quien tiene «Aprueba facturas».';
+        // Traba nueva o un control del Hub que no cerró: por eso no se emitió sola (10/12/2026).
+        const traba = s.propuesta?.traba_nueva;
+        if (traba) return ['warn', 'Traba nueva para revisar', `El agente encontró algo que no conocía: ${traba.titulo}. ${quien}`];
+        if (s.propuesta?.no_directa && !esReaprobacion(s)) return ['warn', 'Esperando autorización', `No se emitió sola: ${s.propuesta.no_directa} ${quien}`];
         // Si ya se había aprobado y el agente propuso de nuevo, por qué (su primer aviso), para que no parezca un error.
         const reaprobar = esReaprobacion(s);
         const avisos = (s.propuesta as { avisos?: unknown } | null)?.avisos;
@@ -77,7 +83,8 @@ function EstadoClaro({ s, d }: { s: Solicitud; d: Vista }) {
         return ['warn', reaprobar ? 'Hay que volver a autorizarla' : 'Esperando autorización',
           reaprobar ? `${motivo ? `El agente cambió algo antes de grabar: ${motivo} ` : 'El agente cambió algo antes de grabar y no grabó nada. '}${quien}` : quien];
       }
-      case 'aprobada': return ['ok', 'Autorizada', enCamino ? 'El agente ya arrancó: la emite en unos minutos.' : apagado ? 'El agente está apagado: la emite cuando prendan la facturación.'
+      case 'aprobada': if (s.directa) return ['ok', 'Sin dudas: se emite sola', 'Es un caso normal: el agente la está emitiendo sin aprobación.'];
+        return ['ok', 'Autorizada', enCamino ? 'El agente ya arrancó: la emite en unos minutos.' : apagado ? 'El agente está apagado: la emite cuando prendan la facturación.'
         : prox ? `El agente la emite en la próxima tanda, ${prox}.` : 'El agente la emite en la próxima tanda.'];
       case 'emitiendo': return ['info', 'Emitiendo', 'El agente la está grabando en Finnegans.'];
       case 'emitida': return ['ok', 'Facturado', null];
@@ -107,7 +114,7 @@ const ABIERTA: Estado[] = ['solicitada', 'en_revision', 'con_preguntas', 'para_a
 
 const EVENTO: Record<string, string> = {
   solicitud: 'pidió la factura', urgente: 'pidió que el agente la revise ya', disparo: 'arrancó a trabajarla', mail: 'mandó el mail', mail_error: 'no pudo mandar el mail', respuesta: 'respondió', cambios: 'pidió cambios', aprobacion: 'aprobó la emisión', cancelacion: 'canceló',
-  pregunta: 'preguntó', propuesta: 'propuso la factura', emitida: 'emitió la factura', error: 'no pudo facturar', mensaje: '',
+  pregunta: 'preguntó', propuesta: 'propuso la factura', directa: 'la dio por caso normal y la emite sin aprobación', emitida: 'emitió la factura', error: 'no pudo facturar', mensaje: '',
 };
 
 // Importes exactos, con centavos: es lo que se aprueba (fmtMoney redondea a «$ 2,5 M»).
@@ -128,6 +135,10 @@ function TablaValidacion({ p }: { p: NonNullable<Solicitud['propuesta']> }) {
   const extra = Object.entries(t).filter(([k, v]) => !conocidos.has(k) && v != null && typeof v !== 'object');
   return (
     <div className="stack" style={{ gap: 12 }}>
+      {p.traba_nueva && (
+        <div className="fact-row warn"><b>Traba nueva: {p.traba_nueva.titulo}</b>{p.traba_nueva.detalle && <div className="small">{p.traba_nueva.detalle}</div>}</div>
+      )}
+      {!p.traba_nueva && p.no_directa && <div className="fact-row warn small">No se emitió sola: {p.no_directa}</div>}
       <table className="tabla-fact">
         <tbody>
           {[...CAMPOS.filter(([k]) => t[k] != null && t[k] !== ''), ...extra.map(([k]) => [k, k] as [string, string])].map(([k, l]) => (
@@ -157,6 +168,10 @@ function TablaValidacion({ p }: { p: NonNullable<Solicitud['propuesta']> }) {
         <div><b className="small">Para tener en cuenta</b>
           <ul className="small" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{p.avisos.map((c) => <li key={c}>{c}</li>)}</ul></div>
       )}
+      {!!p.controles?.length && (
+        <div><b className="small">Lo que controló el agente</b>
+          <ul className="small" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{p.controles.map((c) => <li key={c}>{c}</li>)}</ul></div>
+      )}
     </div>
   );
 }
@@ -165,6 +180,10 @@ function Aprobacion({ s, puedeAprobar, puedeResponder, onCambio, onClose }: { s:
   const toast = useToast();
   const [mail, setMail] = useState(true);
   const [cambios, setCambios] = useState<string | null>(null);
+  // «Resolver así la próxima vez»: la traba nueva pasa a la lista de trabas conocidas al aprobar (10/12/2026).
+  const traba = s.propuesta?.traba_nueva ?? null;
+  const [recordar, setRecordar] = useState(false);
+  const [como, setComo] = useState(traba?.detalle ?? '');
   const [ocupado, setOcupado] = useState(false);
   const hacer = async (fn: () => Promise<unknown>, ok: string) => {
     setOcupado(true);
@@ -176,7 +195,7 @@ function Aprobacion({ s, puedeAprobar, puedeResponder, onCambio, onClose }: { s:
         ? puedeResponder && <button className="btn" disabled={ocupado} onClick={() => setCambios('')}>Pedir cambios</button>
         : <button className="btn" disabled={ocupado || !cambios.trim()} onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/cambios`, { texto: cambios }), 'Listo: el agente la va a rehacer')}>Mandar cambios</button>}
       {puedeAprobar && cambios == null && (
-        <button className={`btn ${esReaprobacion(s) ? 'warn' : 'ok'}`} disabled={ocupado} onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/aprobar`, { huella: s.huella, enviar_mail: mail }), 'Aprobada: el agente la emite ahora')}>
+        <button className={`btn ${esReaprobacion(s) ? 'warn' : 'ok'}`} disabled={ocupado} onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/aprobar`, { huella: s.huella, enviar_mail: mail, ...(traba && recordar ? { recordar_traba: como.trim() || true } : {}) }), 'Aprobada: el agente la emite ahora')}>
           <Icon name={esReaprobacion(s) ? 'refresh' : 'check'} size={14} />{esReaprobacion(s) ? 'Autorizar de nuevo y emitir' : 'Aprobar y emitir'}
         </button>
       )}
@@ -186,6 +205,14 @@ function Aprobacion({ s, puedeAprobar, puedeResponder, onCambio, onClose }: { s:
         <label className="row small" style={{ marginTop: 12 }}>
           <input type="checkbox" checked={mail} onChange={(e) => setMail(e.target.checked)} />Mandar la factura por mail al emitirla
         </label>
+      )}
+      {s.estado === 'para_aprobar' && puedeAprobar && cambios == null && traba && (
+        <div className="stack" style={{ gap: 6, marginTop: 8 }}>
+          <label className="row small"><input type="checkbox" checked={recordar} onChange={(e) => setRecordar(e.target.checked)} />
+            Resolver así la próxima vez (pasa a las trabas conocidas y no vuelve a frenar por esto)</label>
+          {recordar && <textarea className="input" style={{ width: '100%', minHeight: 60 }} placeholder="Cómo se resuelve"
+            value={como} onChange={(e) => setComo(e.target.value)} />}
+        </div>
       )}
       {s.estado === 'para_aprobar' && !puedeAprobar && <p className="small muted" style={{ marginTop: 12 }}>La aprueba quien tiene «Aprueba facturas».</p>}
       {cambios != null && (
@@ -283,6 +310,7 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
           )}
           <PdfFactura numero={s.factura?.numero} archivos={archivos.data} onRecargar={archivos.reload} />
           <MailFactura s={s} />
+          {s.directa && <div className="small muted">Emitida sin aprobación: caso normal, sin dudas.</div>}
           <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setVerTodo(true)}>Ver detalle</button>
         </div>
       </div>
@@ -336,7 +364,9 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
                   : <button className="btn sm" onClick={() => setVerTabla(true)}><Icon name="eye" size={14} />Ver tabla</button>}
               </div>
             )}
-            {s.aprobada && <div className="small muted">Aprobada por {s.aprobada.por ?? 'alguien'}{s.aprobada.at ? ` el ${hora(s.aprobada.at)}` : ''}{s.aprobada.enviar_mail ? '' : ' (sin mail)'}.</div>}
+            {s.aprobada && (s.aprobada.directa
+              ? <div className="small muted">Sin aprobación: caso normal, sin dudas{s.aprobada.at ? ` (${hora(s.aprobada.at)})` : ''}.</div>
+              : <div className="small muted">Aprobada por {s.aprobada.por ?? 'alguien'}{s.aprobada.at ? ` el ${hora(s.aprobada.at)}` : ''}{s.aprobada.enviar_mail ? '' : ' (sin mail)'}.</div>)}
             {!!eventos.length && (
               <div className="stack small" style={{ gap: 4 }}>
                 {eventos.length > 4 && !verTodo && <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setVerTodo(true)}>Ver todo ({eventos.length})</button>}
@@ -369,7 +399,7 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
         {d.puede_pedir && (pidiendo == null
           ? <div className="row wrap" style={{ gap: 8 }}>
             <button className="btn primary sm" onClick={() => setPidiendo('')}
-              title="Pide la factura: el agente revisa el pedido y la propone para aprobar"><Icon name="receipt" size={14} />Facturar</button>
+              title="Pide la factura: el agente revisa el pedido y, si es un caso normal, la emite; si encuentra algo nuevo, la deja para aprobar"><Icon name="receipt" size={14} />Facturar</button>
             {d.agente?.proxima && <span className="small muted">Próxima facturación: {cuandoTanda(d.agente.proxima)}</span>}
           </div>
           : (
@@ -380,7 +410,7 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
                 <button className="btn primary sm" disabled={ocupado} onClick={() => hacer(() => http('POST', `/records/order/${record.id}/facturacion`, { nota: pidiendo }), 'Pedida: el agente la revisa y te avisa')}><Icon name="receipt" size={14} />Pedir factura</button>
                 <button className="btn ghost sm" onClick={() => setPidiendo(null)}>Cancelar</button>
               </div>
-              <div className="small muted">No se emite nada todavía: el agente revisa el pedido{d.agente?.proxima ? ` en la próxima tanda (${cuandoTanda(d.agente.proxima)})` : ''} y la factura sale cuando alguien la aprueba.</div>
+              <div className="small muted">El agente revisa el pedido{d.agente?.proxima ? ` (${cuandoTanda(d.agente.proxima)} a más tardar)` : ''}. {d.agente?.directa ? ' Si es un caso normal, la emite solo; si encuentra algo nuevo, la deja para que la aprueben.' : ' La factura sale cuando alguien la aprueba.'}</div>
             </div>
           ))}
         {v.loading && <Cargando chico />}

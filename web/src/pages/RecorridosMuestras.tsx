@@ -96,7 +96,6 @@ export function MuestrasTab({ version: vExt = 0, onViaje, onAbrirEncargo }: { ve
         ))}
       </div>
       <div className="toolbar">
-        <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar cliente, producto, OC, nota…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar muestras" /></div>
         {datos?.puede.ve_todas && unidades.length > 1 && (
           <div className="row" role="group" aria-label="Unidad de negocio">
             <button type="button" className={`chip${!unidad ? ' on' : ''}`} aria-pressed={!unidad} onClick={() => setUnidad('')}>Todas</button>
@@ -111,6 +110,7 @@ export function MuestrasTab({ version: vExt = 0, onViaje, onAbrirEncargo }: { ve
         )}
         <label className="small row" style={{ gap: 6 }}><input type="checkbox" checked={vuelta} onChange={(e) => setVuelta(e.target.checked)} />Más de 30 días en el cliente</label>
         <span className="grow" />
+        <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar cliente, producto, OC, nota…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar muestras" /></div>
         <div className="row" role="group" aria-label="Vista">
           <button type="button" className={`chip${vista === 'tablero' ? ' on' : ''}`} aria-pressed={vista === 'tablero'} onClick={() => setVista('tablero')}>Tablero</button>
           <button type="button" className={`chip${vista === 'lista' ? ' on' : ''}`} aria-pressed={vista === 'lista'} onClick={() => setVista('lista')}>Lista</button>

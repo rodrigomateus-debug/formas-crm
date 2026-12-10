@@ -196,15 +196,15 @@ function Agenda({ version, puede, onNuevo, onAbrir, onCambio }: { version: numbe
   return (
     <>
       <div className="toolbar rc-toolbar">
-        <div className="search" style={{ minWidth: 220, flex: '0 1 320px' }}><Icon name="search" />
-          <input className="input" placeholder="Buscar un lugar, una localidad o una zona" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar en los próximos días" />
-        </div>
         <div className="rc-zonas" role="group" aria-label="Zona">
           <button type="button" aria-pressed={!zona} className={!zona ? 'on' : ''} onClick={() => setZona(null)}>Todas</button>
           {[...ZONAS, 'otros' as const].filter(hayZona).map((z) => (
             <button key={z} type="button" data-z={z === 'otros' ? undefined : z} aria-pressed={zona === z} className={zona === z ? 'on' : ''} onClick={() => setZona(zona === z ? null : z)}>
               {z !== 'otros' && <i />}{z === 'otros' ? 'Sin zona' : nombreZona(z)}</button>
           ))}
+        </div>
+        <div className="search a-la-derecha" style={{ minWidth: 220, flex: '0 1 320px' }}><Icon name="search" />
+          <input className="input" placeholder="Buscar un lugar, una localidad o una zona" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar en los próximos días" />
         </div>
       </div>
       <div className="rc-dias">

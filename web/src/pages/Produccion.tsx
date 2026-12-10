@@ -392,12 +392,9 @@ export default function ProduccionPage() {
       <PestanasVistas tipo="produccion" vistas={vistas.data} pestanas={pestanas} guardarOrden={guardarOrden} activa={activa} onElegir={elegir}
         recargar={vistas.reload} actual={actual} igual={(a, b) => normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base ?? [] })}
         filtrosCambiados={filtrosCambiados} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el vendedor, el cliente, si son solo eventos, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
-      {/* La barra de filtros, en el mismo orden que en todos los módulos: buscar, unidad, la persona (vendedor), lo propio
-          (asignado, cliente, pasadas de lo pactado), ver lo terminado y los filtros por columna. */}
+      {/* La barra de filtros: unidad, la persona (vendedor), lo propio (asignado, cliente, pasadas de lo pactado), ver lo
+          terminado y los filtros por columna. El buscador va a la derecha de la fila de abajo. */}
       <div className="toolbar">
-        <div className="search"><Icon name="search" />
-          <input className="input" placeholder="Buscar PDV, cliente o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
-        </div>
         {/* El mismo desplegable de unidades (con sus logos) que en el resto del Hub; acá se guardan con el nombre de ClickUp. */}
         <UnidadFilter value={(unidades ?? []).map((u) => unidadDeTexto(u)).filter((k): k is UnidadKey => !!k)}
           onChange={(ks) => cambiarUnidades(UNIDADES_VISIBLES.filter((u) => ks.includes(unidadDeTexto(u.value) ?? '')).map((u) => u.value))} />
@@ -431,7 +428,7 @@ export default function ProduccionPage() {
           title="Suma los PDV entregados o anulados en los últimos 30 días">Ver entregados (30 días)</button>
         {v && <FiltrosActivos f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
       </div>
-      {/* Los controles de vista, en su propia fila (como en Pedidos y Negocios); a la derecha, qué se edita acá. */}
+      {/* Los controles de vista, en su propia fila (como en Pedidos y Negocios); a la derecha, el buscador y qué se edita acá. */}
       <div className="toolbar vista">
         <label className="row small bar-label">Agrupar por
           <Select className={`input${agrupar ? ' on' : ''}`} style={{ width: 190 }} value={agrupar} onChange={(e) => setAgrupar(e.target.value as AgruparProd)} aria-label="Agrupar por">
@@ -443,7 +440,11 @@ export default function ProduccionPage() {
           title={colapsado ? 'Mostrar los artículos de cada PDV' : 'Ver solo los PDV, sin sus artículos'} />}
         {modo === 'tablero' && <BotonVacias value={vacias} onChange={cambiarVacias} />}
         {modo === 'lista' && <ElegirColumnas columnas={COLUMNAS_PROD} ocultas={ocultas} onChange={cambiarOcultas} />}
-        {meta.me.role === 'admin' && v && <span className="vista-fin"><ConfigUnidades config={v.config} onGuardado={cargar} /></span>}
+        {/* El buscador, a la derecha, en la fila de los controles de vista (en la de filtros no entraba) (pedido de Rodrigo del 10/12/2026). */}
+        <div className="search a-la-derecha"><Icon name="search" />
+          <input className="input" placeholder="Buscar PDV, cliente o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
+        </div>
+        {meta.me.role === 'admin' && v && <ConfigUnidades config={v.config} onGuardado={cargar} />}
       </div>
       {v && <AvisoUnidades v={v} unidades={unidades ?? []} />}
       {soloLectura && <div className="aviso info small" style={{ marginBottom: 12 }}>Ves la producción para saber cómo vienen los pedidos. La editan las usuarias con perfil Producción.</div>}

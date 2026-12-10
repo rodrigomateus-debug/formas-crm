@@ -43,6 +43,38 @@ Código: `src/worker/facturacion.ts` (lógica y permisos), `src/worker/mcp.ts` (
 3. **El skill:** sección «Desde el Hub» en `facturar-en-finnegans`.
 4. **Piloto:** FP DEMO primero, después Formas Shop.
 
+## Sin aprobación cuando no hay dudas (10/12/2026)
+
+Pedido de Rodrigo: «que todo lo que sea normal y no tenga dudas directamente se facture con ese botón», y que solo frene ante
+una traba **nueva**. Criterio acordado ese día:
+
+**Caso normal** (lo decide el agente, skill `facturar-en-finnegans`, sección «Emisión directa»): el cliente ya tiene facturas
+con CAE en esa empresa y va la misma letra y subtipo que la última; se factura el pedido entero o el saldo exacto, con
+productos, cantidades y precios iguales al pedido; la percepción es la del padrón del mes y no hay que tocar la ficha; fecha
+de hoy (en los primeros 5 días del mes, si el pedido se entregó el mes anterior, pregunta); sin preguntas abiertas, sin avisos
+y sin indicaciones especiales en la nota de quien la pidió. Corporate sigue sin CAE.
+
+Entonces el agente manda `facturacion_proponer` con `directa: true` y `controles` (qué controló). **El Hub controla por su
+cuenta** (`motivoNoDirecta`): llave prendida, sin traba nueva, sin avisos ni cambios de ficha, con controles, neto en la tabla,
+total debajo del tope (si hay), pedido no anulado ni facturado, y que el neto no supere lo que falta facturar: lo que dice
+Finnegans (`importe_por_facturar`) y el total menos lo emitido desde el Hub, el menor. Sin el saldo de Finnegans no puede
+controlarlo y va a aprobación. **FP DEMO** (body con `EmpresaCodigo` `7`: sin IVA y nunca con CAE) va directo aunque no haya
+saldo y sin tope (Rodrigo, 10/12/2026: «se hacen sin IVA y se facturan de una»); si el saldo está, igual se controla. Si todo cierra, la solicitud pasa a `aprobada` sola (`directa = 1`, sin
+`aprobada_por`, con la huella de la propuesta) y el agente sigue en la misma corrida con `facturacion_emitiendo` como siempre.
+Si no, queda `para_aprobar` con el motivo («No se emitió sola: …») arriba del recuadro y de la tabla.
+
+**Trabas conocidas** (tabla `facturacion_trabas`, migración 0143): lo que ya se encontró y cómo se resuelve. El agente las
+recibe en `facturacion_tomar` (`trabas_conocidas`, junto con `emision_directa`). Con algo que no está ni ahí ni en el skill,
+propone con `traba_nueva {titulo, detalle}`: el recuadro dice «Traba nueva para revisar» y a quien aprueba le llega el aviso.
+Al aprobarla se puede tildar **«Resolver así la próxima vez»** (con el texto de cómo se resuelve) y pasa a la lista. La lista se
+ve y se edita en Configuración → Facturación, y desde el conector con `facturacion_trabas` (listar, crear, editar).
+
+Llave **«Emitir sin aprobación los casos normales»** y **tope** (total con IVA a partir del cual siempre se aprueba) en
+Configuración → Facturación, solo superadmins (`directa`, `tope_directa` en `settings.facturacion`; prendida y sin tope por
+defecto). Siempre queda el rastro: evento «la dio por caso normal y la emite sin aprobación» con los controles, la nota del
+pedido «sin aprobación (caso normal, sin dudas)» y el aviso de la factura emitida a quien la pidió y a quienes aprueban.
+El aviso «Ya está facturado» y el bloqueo de facturas repetidas siguen igual. Prueba: `test/facturacion-directa.test.mjs`.
+
 ## Estados
 
 | Estado | Qué pasa | Quién sigue |
@@ -51,7 +83,7 @@ Código: `src/worker/facturacion.ts` (lógica y permisos), `src/worker/mcp.ts` (
 | `en_revision` | El agente la está revisando (la toma 30 minutos) | El agente |
 | `con_preguntas` | El agente preguntó algo de criterio | Quien la pidió o quien aprueba |
 | `para_aprobar` | Tabla de validación y body propuestos, con su huella | Quien aprueba |
-| `aprobada` | Aprobada (vence a las 24 horas) | El agente |
+| `aprobada` | Aprobada por una persona, o sola si es un caso normal (`directa`; vence a las 24 horas) | El agente |
 | `emitiendo` | El agente anotó la identificación y está grabando | El agente (si se corta, retoma por el GET, nunca repite el POST) |
 | `emitida` / `cancelada` / `error` | Cerrada | — |
 
@@ -85,7 +117,7 @@ La aprobación guarda esa huella. Antes del POST, el agente rearma el body con l
 ## Herramientas del MCP (solo el agente)
 
 `facturacion_pendientes`, `facturacion_tomar`, `facturacion_mensaje`, `facturacion_preguntar`, `facturacion_proponer`,
-`facturacion_emitiendo` y `facturacion_resultado`. Al emitir, la factura queda enseguida en el pedido (tabla `files`, con
+`facturacion_emitiendo` y `facturacion_resultado`. Las trabas conocidas: `facturacion_trabas` (también para quienes aprueban). Al emitir, la factura queda enseguida en el pedido (tabla `files`, con
 la misma identificación que usa el sincronizador de `finnegans.ts`, que no la duplica) y, si tiene CAE, en «Número de
 factura». El PDF lo sigue bajando el workflow «Facturas de pedidos (PDF)».
 

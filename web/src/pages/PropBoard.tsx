@@ -349,9 +349,8 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
 
   return (
     <>
-      {/* Filtros arriba; los controles de vista (agrupar, ordenar, colapsar, tarjeta) y los totales, en su propia fila. */}
+      {/* Filtros arriba; los controles de vista (agrupar, ordenar, colapsar, tarjeta) los totales y el buscador, en su propia fila. */}
       <div className="toolbar">
-        <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar…" value={search} onChange={(e) => onSearch(e.target.value)} aria-label="Buscar" /></div>
         {tools}
       </div>
       <div className="toolbar vista">
@@ -374,6 +373,7 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
           {activos != null && <><span className="sep">·</span><b className="num" title="Ni entregados ni anulados">{activos.toLocaleString('es-AR')}</b> {activos === 1 ? 'activo' : 'activos'}</>}
           {/* Arriba, el total de los activos (lo que está en curso); el de cada etapa va abajo de su columna. */}
           {conMonto && montoActivos != null && <><span className="sep">·</span>Total activos sin IVA <b className="num" title={fmtMoneyExact(montoActivos, 'ARS')}>{fmtMoney(montoActivos, 'ARS') || '$ 0'}</b></>}</span>
+        <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar…" value={search} onChange={(e) => onSearch(e.target.value)} aria-label="Buscar" /></div>
       </div>
       <div className={`board${!board.data || board.fresh ? '' : ' cargando'}`} aria-busy={board.loading}>
         {(!board.data || esperaProductos) && !board.error && <Cargando />}

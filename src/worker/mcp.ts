@@ -595,17 +595,50 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'facturacion_proponer',
-    description: 'Agente de facturación: la tabla de validación y el body EXACTO que se va a mandar a Finnegans (POST facturaVenta), para que una persona lo apruebe en el Hub. '
+    description: 'Agente de facturación: la tabla de validación y el body EXACTO que se va a mandar a Finnegans (POST facturaVenta). '
       + 'tabla: {empresa, pedido, cliente, cuit, categoria, comprobante (subtipo y letra), numero, fecha, condicion, vendedor, descripcion, oc, destino, '
       + 'items: [{producto, descripcion, cantidad, precio, subtotal}], neto, iva, percepcion, total, cae (si se pide o no), mail (a quién)}. '
       + 'avisos: lo que conviene saber; cambios_ficha: cambios a la ficha del cliente que también se aprueban. Devuelve la huella: SHA-256 del body en JSON '
-      + 'canónico (claves ordenadas, sin espacios). Después de proponer, terminá la sesión.',
+      + 'canónico (claves ordenadas, sin espacios). '
+      + 'Emisión directa (10/12/2026): si el caso es normal según el skill, mandá directa: true y `controles` (qué controlaste, una frase cada uno). '
+      + 'Si el Hub contesta directa: true, quedó aprobada sola: seguí en esta misma corrida con facturacion_emitiendo. Si contesta directa: false (con `motivo`), '
+      + 'espera la aprobación de una persona: terminá. Si encontraste algo que no está en trabas_conocidas (facturacion_tomar) ni en el skill, mandá '
+      + 'traba_nueva {titulo, detalle} (y no directa): la revisa una persona y puede guardarla como conocida.',
     inputSchema: {
       type: 'object',
-      properties: { id: { type: 'integer' }, tabla: { type: 'object' }, body: { type: 'object' }, avisos: { type: 'array', items: { type: 'string' } }, cambios_ficha: { type: 'array', items: { type: 'string' } } },
+      properties: {
+        id: { type: 'integer' }, tabla: { type: 'object' }, body: { type: 'object' }, avisos: { type: 'array', items: { type: 'string' } },
+        cambios_ficha: { type: 'array', items: { type: 'string' } }, directa: { type: 'boolean' }, controles: { type: 'array', items: { type: 'string' } },
+        traba_nueva: { type: 'object', properties: { titulo: { type: 'string' }, detalle: { type: 'string' } } },
+      },
       required: ['id', 'tabla', 'body'],
     },
     run: async (a, ctx, env) => proponer(env, ctx, Number(a.id), a),
+  },
+  {
+    name: 'facturacion_trabas',
+    description: 'Trabas conocidas del agente de facturación: lo que ya se encontró alguna vez al facturar y cómo se resuelve. Con una traba de la lista, '
+      + 'el caso sigue siendo normal y se emite sin aprobación; con una nueva, el agente frena y pide aprobación. accion: listar (el agente, los '
+      + 'administradores y quienes aprueban facturas; todas: true incluye las desactivadas), crear {titulo, como_resolver} o editar {traba_id, titulo, '
+      + 'como_resolver, activa} (solo quienes tienen «Aprueba facturas»).',
+    ver: (u) => u.role === 'admin' || !!u.agente_facturacion || !!u.aprueba_facturas,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accion: { type: 'string', enum: ['listar', 'crear', 'editar'] }, todas: { type: 'boolean' }, traba_id: { type: 'integer' },
+        titulo: { type: 'string' }, como_resolver: { type: 'string' }, activa: { type: 'boolean' },
+      },
+      required: ['accion'],
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      const cuerpo = { titulo: a.titulo, como_resolver: a.como_resolver, activa: a.activa };
+      if (a.accion === 'crear') return llamarApi(env, ctx, exec, 'POST', '/facturacion/trabas', { body: cuerpo });
+      if (a.accion === 'editar') {
+        if (!a.traba_id) throw new HttpError(400, 'Falta traba_id.');
+        return llamarApi(env, ctx, exec, 'PATCH', `/facturacion/trabas/${Number(a.traba_id)}`, { body: cuerpo });
+      }
+      return llamarApi(env, ctx, exec, 'GET', '/facturacion/trabas', { query: { todas: a.todas ? 1 : undefined } });
+    },
   },
   {
     name: 'facturacion_emitiendo',

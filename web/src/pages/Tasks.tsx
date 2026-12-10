@@ -189,7 +189,6 @@ export default function Tasks() {
       </div>
       {vista === 'lista' && <div className="tabs">{TABS.map(([k, l]) => <button key={k} className={`tab ${tab === k ? 'on' : ''}`} onClick={() => setTab(k)}>{l}</button>)}</div>}
       <div className="toolbar">
-        <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar en título o detalle…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" /></div>
         <UnidadFilter value={unidades} onChange={setUnidades} />
         <div className="bar-select">
           <Select className={`input${owner !== String(meta.me.id) ? ' on' : ''}`} value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="De quién">
@@ -214,6 +213,7 @@ export default function Tasks() {
           </label>
         )}
         {vista === 'lista' && <ElegirColumnas columnas={todasCols} ocultas={ocultas} fijas={['tarea']} onChange={(x) => { setOcultas(x); guardarLocal('crm.tasks.ocultas', x.join(',')); }} />}
+        <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar en título o detalle…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" /></div>
       </div>
 
       {vista === 'tablero' ? (

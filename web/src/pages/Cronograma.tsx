@@ -410,9 +410,6 @@ export default function CronogramaPage() {
       {vista !== 'ruta' && (
         <>
           <div className="toolbar">
-            <div className="search" style={{ minWidth: 220, flex: '0 1 280px' }}><Icon name="search" />
-              <input className="input" placeholder="Buscar PDV, cliente, proveedor o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
-            </div>
             {/* El mismo desplegable de unidades de negocio (con sus logos) que en Pedidos, Negocios, Empresas y Contactos. */}
             <UnidadFilter value={unidades} onChange={setUnidades} />
             {/* Lo propio del cronograma (qué movimientos y a quién le toca) y después lo terminado, como en el resto de los módulos. */}
@@ -425,6 +422,9 @@ export default function CronogramaPage() {
               title="Oculta lo que ya está hecho">Solo lo pendiente</button>
             {privado && <button type="button" className={`btn qf-btn${mios ? ' on' : ''}`} aria-pressed={mios} onClick={() => setMios(!mios)}
               title="Oculta lo que va en general: quedan las entregas de tus pedidos y tus encargos (y los de las personas que ves o atendés)">Solo lo mío</button>}
+            <div className="search a-la-derecha" style={{ minWidth: 220, flex: '0 1 280px' }}><Icon name="search" />
+              <input className="input" placeholder="Buscar PDV, cliente, proveedor o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
+            </div>
           </div>
           {v && !puede && <div className="aviso info small" style={{ marginBottom: 12 }}>{privado
             ? <>Las entregas de tus pedidos y tus encargos (y los de las personas que ves o atendés) van con todo el detalle; un clic abre el pedido. Lo demás (los retiros y egresos, y lo de los demás) dice solo qué se hace, quién va y la zona. Lo editan Logística, Producción y los administradores.</>

@@ -69,6 +69,21 @@ export const ladoOperaciones = (u: User) => u.role !== 'admin' && perfilesDe(u).
 export const esVentas = (u: User) => ladoComercial(u) && !ladoOperaciones(u);
 export const esProduccion = (u: User) => !ladoComercial(u) && u.role !== 'admin' && tienePerfil(u, 'produccion');
 export const esLogistica = (u: User) => !ladoComercial(u) && u.role !== 'admin' && tienePerfil(u, 'logistica');
+// Solo Logística (pedido de Rodrigo del 10/12/2026: «no necesitan ver pedidos si ya ven producción»): sin la pantalla Pedidos
+// (la lista, sus vistas, exportar, importar, seleccionar y editar en lote), ni por la API ni por Claude. Los pedidos los sigue
+// usando desde Producción, Cronograma, Entregas y Recorridos: la ficha y la vista previa de cada uno, y buscar uno puntual
+// (el buscador de arriba, el de Entregas, el PDV de un encargo, la app) con pocos resultados. Con Producción además, la tiene.
+export const soloLogistica = (u: User) => esLogistica(u) && !tienePerfil(u, 'produccion');
+export const BUSCAR_PEDIDOS_MAX = 10;
+export function assertBuscarPedidos(u: User, p: { q?: string; filters?: unknown[]; groups?: unknown[]; limit?: number | string; offset?: number | string; associatedWith?: number }) {
+  if (!soloLogistica(u)) return;
+  const conFiltros = (p.filters?.length ?? 0) > 0 || (p.groups?.length ?? 0) > 0;
+  if (p.associatedWith != null && !conFiltros) return;   // los pedidos de una empresa o negocio (su ficha los muestra igual)
+  const lim = p.limit == null || p.limit === '' ? NaN : Number(p.limit);
+  if (conFiltros || !(lim <= BUSCAR_PEDIDOS_MAX) || Number(p.offset || 0) > 0) {
+    throw new HttpError(403, `La lista de pedidos no está en el perfil Logística: buscá un pedido por número o nombre (hasta ${BUSCAR_PEDIDOS_MAX} resultados) o abrilo desde Producción, Cronograma o Entregas.`);
+  }
+}
 // Producción y Logística (sin perfil comercial): ven los pedidos y no la parte comercial.
 export const esOperaciones = (u: User) => ladoOperaciones(u) && !ladoComercial(u);
 // Back office (pedido de Rodrigo del 20/11/2026: «Carmen es el back office de Mili y Sonia: que pueda ver y editar lo suyo, lo

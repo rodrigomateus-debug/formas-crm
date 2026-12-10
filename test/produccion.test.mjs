@@ -205,13 +205,13 @@ test('producción: los PDV con sus artículos, el estado general sale de los art
   await sync();
   await sync();   // la segunda vuelta ata las opciones de proveedor e impresor a sus empresas
   const v = await vista();
-  assert.deepEqual(v.unidades, ['FORMAS SHOP'], 'arranca con Formas Shop');
+  assert.deepEqual(v.unidades, ['FORMAS SHOP', 'CORPORATE', 'NO ESTRÉS'], 'arranca con Formas Shop, Corporate y NoEstres');
   // Los colores de los estados, los de ClickUp (también los que tienen nombre).
   assert.equal(v.estados.find((e) => e.status === 'en revision')?.color, '#0f9d9f');
   assert.equal(v.estados.find((e) => e.status === 'ingreso de pedido')?.color, '#d33d44');
   const pdv = pdvDe(v, PDV);
   assert.ok(pdv, 'está el PDV de Formas Shop');
-  assert.ok(!pdvDe(v, PDV_C), 'el de Corporate no, salvo que se pida');
+  assert.ok(pdvDe(v, PDV_C), 'el de Corporate también se ve al entrar');
   assert.equal(pdv.editable, true);
   assert.equal(pdv.etapa, '1237498994', 'algo en revisión: en producción');
   assert.equal(pdv.etapa_auto, true);

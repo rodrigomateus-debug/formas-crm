@@ -17,7 +17,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
     name: 'produccion',
     description: 'El tablero de Producción: los PDV abiertos con sus artículos (estado, quién los tiene, cantidad, proveedor, impresor y fechas), las personas, '
       + 'las opciones de proveedor e impresor y los estados posibles. Filtros: `buscar` (texto en el PDV, el cliente o el artículo), `pedido` (id del pedido), '
-      + '`unidades` (FORMAS SHOP, CORPORATE…), `cerrados` (también los entregados del último mes), `limite` de PDV (default 30). '
+      + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `cerrados` (también los entregados del último mes), `limite` de PDV (default 30). '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
       + 'y dentro de cada estado juntos los del mismo proveedor (pedido al proveedor, ingreso proveedor) o impresor (en control de depósito, en el impresor, '
       + 'impresión aprobada); cada producto dice su PDV, cliente y «2 de 3» (cuántos productos tiene el PDV). `limite` cuenta productos (default 200). '

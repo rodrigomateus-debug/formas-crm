@@ -475,6 +475,10 @@ export async function completarProveedores(env: Env, b: Budget, opts: { max?: nu
 // desde entonces arman su PDV en el Hub; los anteriores ya tienen el suyo, el que vino de ClickUp).
 export interface ProduccionConfig { unidades: string[]; replica_clickup: boolean; hub_desde: string | null }
 export const UNIDADES_PEC = ['FORMAS SHOP', 'CORPORATE', 'NO ESTRÉS', 'MERCADO LIBRE'];
+// Lo que se ve en Producción sin elegir unidades (las pestañas «Todos» y «Míos», y el conector): Formas Shop, Corporate y
+// NoEstres, las que trabaja Producción en el Hub (pedido de Rodrigo del 10/12/2026). No depende de qué se edita ni de la
+// réplica: con la réplica apagada se editan todas, pero Mercado Libre se ve solo si se elige.
+export const UNIDADES_POR_DEFECTO = ['FORMAS SHOP', 'CORPORATE', 'NO ESTRÉS'];
 export async function produccionConfig(db: D1Database): Promise<ProduccionConfig> {
   const r = await db.prepare("SELECT value FROM settings WHERE key = 'produccion'").first<{ value: string }>();
   try {
@@ -742,7 +746,7 @@ const SELECT_PDV = `SELECT p.*, r.name AS pedido, r.owner_id, json_extract(r.pro
 
 export async function vistaProduccion(db: D1Database, user: User, q: { unidades?: string[]; cerrados?: boolean }) {
   const cfg = await produccionConfig(db);
-  const unidades = q.unidades?.length ? q.unidades.map((u) => u.toUpperCase()) : cfg.unidades;
+  const unidades = q.unidades?.length ? q.unidades.map((u) => u.toUpperCase()) : UNIDADES_POR_DEFECTO;
   const desde = Date.now() - 30 * 86_400_000;
   // Los PDV abiertos (con algún artículo que no está entregado ni anulado); con «ver entregados», también los de los
   // últimos 30 días. Si el pedido del CRM se borró, el PDV no se ve (aunque la tarea siga en ClickUp); si se restaura, vuelve.

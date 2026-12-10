@@ -25,7 +25,7 @@ const clicAdentro = (e: React.MouseEvent) =>
 // Producción (pedido de Rodrigo del 12/11/2026): la vista con la que trabajan Ceci y Sole en ClickUp («Estado PDV CECI»),
 // en el CRM. Cada PDV con sus artículos abajo; cada artículo con su estado, quién lo tiene, proveedor, impresor y las
 // fechas de ingreso y retiro. Se edita acá y se escribe en ClickUp en el momento. El estado del PDV sale de sus artículos.
-// Arranca con Formas Shop; las otras unidades se ven pero se siguen trabajando en ClickUp (lo elige el administrador).
+// Arranca con Formas Shop, Corporate y NoEstres; qué unidades se editan acá lo elige el administrador («Qué se edita acá»).
 
 interface Articulo {
   task_id: string; nombre: string; estado: string; cantidad: number | null; cantidad_controlada: number | null; cliente: string | null;
@@ -188,7 +188,7 @@ export default function ProduccionPage() {
   const [modo, setModo] = useState<'lista' | 'tablero'>(pref.modo ?? 'lista');
   // Tablero: colapsar las columnas vacías. En «Todos» y «Míos» queda en este navegador; en una vista, con la vista.
   const [vacias, setVacias] = useState(!!pref.vacias);
-  // Sin unidades elegidas: las que se trabajan desde el CRM (las manda el servidor; quedan en `base`).
+  // Sin unidades elegidas: Formas Shop, Corporate y NoEstres (las manda el servidor; quedan en `base`).
   const [unidades, setUnidades] = useState<string[] | null>(null);
   const [base, setBase] = useState<string[] | null>(null);
   const [persona, setPersona] = useState(activa === 'mine' ? 'yo' : '');

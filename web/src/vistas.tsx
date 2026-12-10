@@ -146,8 +146,8 @@ export function PestanaNombre<C>({ tipo, crear, abierta, actual, onCerrar, onCre
 // exportar (a quien puede), descartar los cambios, duplicar la vista y guardar (pedido de Rodrigo del 17/11/2026).
 // Duplicar y guardar una vista nueva piden el nombre en la fila de pestañas (PestanaNombre). Se dibuja en el hueco que
 // App deja al pie (#barra-vista), así queda abajo de todo y el resto de la página ocupa lo que sobra.
-export function BarraVista({ total, centro, abierta, cambiada, filtrosCambiados, puedeGuardar, onDescartar, onGuardar, crear, setCrear, onRecargar, onExportar }: {
-  total?: ReactNode; centro?: ReactNode; abierta?: VistaGuardada; cambiada: boolean; filtrosCambiados: boolean; puedeGuardar: boolean;
+export function BarraVista({ total, resumen, centro, abierta, cambiada, filtrosCambiados, puedeGuardar, onDescartar, onGuardar, crear, setCrear, onRecargar, onExportar }: {
+  total?: ReactNode; resumen?: ReactNode; centro?: ReactNode; abierta?: VistaGuardada; cambiada: boolean; filtrosCambiados: boolean; puedeGuardar: boolean;
   onDescartar: () => void; onGuardar: () => void;
   crear: CrearVista; setCrear: (c: CrearVista) => void; onRecargar?: () => void; onExportar?: () => void;
 }) {
@@ -158,6 +158,9 @@ export function BarraVista({ total, centro, abierta, cambiada, filtrosCambiados,
   const barra = (
     <div className={`barra-vista${hayCambios ? ' con-cambios' : ''}`} role="region" aria-label="Vista: guardar, duplicar y exportar">
       {total != null && <span className="bv-total">{total}</span>}
+      {/* El resto del resumen (activos, montos), al lado del total: toda la info en un solo lugar, no repetida arriba
+          (pedido de Rodrigo del 10/12/2026). */}
+      {resumen && <span className="bv-resumen">{resumen}</span>}
       {centro && <div className="bv-centro">{centro}</div>}
       <span className="bv-estado" aria-live="polite">{crear && crear !== 'renombrar' ? 'Poné el nombre en la pestaña nueva, arriba' : cambiada && abierta ? <>Cambios sin guardar en <b>{abierta.name}</b></> : filtrosCambiados ? 'Filtros sin guardar' : ''}</span>
       <div className="bv-acciones">

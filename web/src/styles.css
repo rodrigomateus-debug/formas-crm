@@ -237,6 +237,7 @@ textarea.input { height: auto; min-height: 90px; padding: 8px 10px; resize: vert
 .select-grp { padding: 10px 10px 4px; font-size: 11px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--text-3); }
 .select-grp:first-child { padding-top: 6px; }
 .select-empty { padding: 10px; color: var(--text-3); }
+.select-crear { color: var(--accent-ink); font-weight: 600; border-top: 1px solid var(--border); }
 /* Una opción que no elige un valor sino que agrega uno nuevo a la lista («Agregar chofer o expreso…»). */
 /* La guía del expreso leída en la foto del remito (Entregas y la tarjeta «Entrega» del pedido). */
 .guia-expreso { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }

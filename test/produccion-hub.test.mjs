@@ -129,3 +129,41 @@ test('réplica a ClickUp: cambiarla es de administradores', async () => {
     body: JSON.stringify({ replica_clickup: true }) });
   assert.equal(res.status, 403);
 });
+
+// Un proveedor nuevo escrito en el desplegable (pedido de Producción del 10/12/2026): queda en la lista para todos, atado a
+// su empresa proveedora del CRM, no se repite y se elige en un artículo. Ventas no lo puede agregar.
+test('proveedor nuevo desde el Hub: queda en la lista y se elige', async () => {
+  antes = antes ?? (await call('GET', '/produccion/config')).data;
+  await call('PUT', '/produccion/config', { replica_clickup: false });
+  const nombre = `Proveedora Nueva ${RUN}`;
+  const r = await call('POST', '/produccion/opciones', { campo: 'proveedor', nombre: `  ${nombre} ` });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.nueva, true);
+  assert.match(r.data.opcion.option_id, /^hub-/);
+  assert.equal(r.data.opcion.nombre, nombre);
+  assert.ok(r.data.opcion.company_id, 'atada a una empresa del CRM');
+  const emp = (await call('GET', `/records/company/${r.data.opcion.company_id}`)).data.record;
+  assert.equal(emp.props.tipo_de_relacion, 'proveedor');
+  // La misma con otra forma de escribirla: no se repite.
+  const otra = await call('POST', '/produccion/opciones', { campo: 'proveedor', nombre: `${nombre.toUpperCase()} S.A.` });
+  assert.equal(otra.data.nueva, false);
+  assert.equal(otra.data.opcion.option_id, r.data.opcion.option_id);
+  // Está en la lista de todos y se elige en un artículo.
+  const v = (await call('GET', '/produccion?unidades=CORPORATE')).data;
+  assert.ok(v.opciones.some((o) => o.option_id === r.data.opcion.option_id));
+  const art = v.pdvs.flatMap((p) => p.articulos).find((a) => /^hub-/.test(a.task_id));
+  if (art) {
+    const e = await call('PATCH', `/produccion/${art.task_id}`, { campo: 'proveedor', valor: r.data.opcion.option_id });
+    assert.equal(e.status, 200, JSON.stringify(e.data));
+  }
+  // Validaciones y permisos.
+  assert.equal((await call('POST', '/produccion/opciones', { campo: 'estado', nombre: 'X' })).status, 400);
+  assert.equal((await call('POST', '/produccion/opciones', { campo: 'impresor', nombre: ' ' })).status, 400);
+  const u = (await call('POST', '/users', { email: `ventas-op-${RUN}@formas.ar`, name: `Ventas ${RUN}`, role: 'member', profile: 'ventas' })).data;
+  const res = await fetch(`${CRM}/api/produccion/opciones`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-dev-user': u.email ?? `ventas-op-${RUN}@formas.ar` },
+    body: JSON.stringify({ campo: 'proveedor', nombre: `Otra ${RUN}` }) });
+  assert.equal(res.status, 403);
+  // Con la réplica prendida, se agrega en ClickUp.
+  await call('PUT', '/produccion/config', { replica_clickup: true });
+  assert.equal((await call('POST', '/produccion/opciones', { campo: 'proveedor', nombre: `Otra ${RUN}` })).status, 409);
+});

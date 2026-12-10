@@ -62,7 +62,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
   {
     name: 'produccion_editar',
     description: 'Cambia un artículo (o el PDV) en Producción, como en el tablero; el cambio sale a ClickUp. Cambiar entrega_real actualiza la «Fecha real de entrega» del pedido, la deja en su historial y le avisa al comercial y su back office (vuelve en entrega_real). `tarea`: el task_id del artículo (de la herramienta produccion). '
-      + 'campo: estado (uno de los estados del tablero), asignados (lista de ids de personas del tablero), proveedor o impresor (option_id), cantidad_controlada, '
+      + 'campo: estado (uno de los estados del tablero), asignados (lista de ids de personas del tablero), proveedor o impresor (option_id; uno nuevo se agrega antes con produccion_agregar_opcion), cantidad_controlada, '
       + 'o una fecha (ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor o entrega_real; AAAA-MM-DD o null). '
       + 'Con `tareas` (lista) cambia todos los talles de un producto a la vez. Solo Producción y administradores.',
     inputSchema: {
@@ -81,6 +81,15 @@ export const PRODUCCION_TOOLS: Tool[] = [
     description: 'Agrega una pieza a un kit que Producción desglosa (por ejemplo «Taza» dentro de «Kit desayuno»): `kit` es el task_id del artículo del kit. Solo Producción y administradores.',
     inputSchema: { type: 'object', properties: { kit: { type: 'string' }, nombre: { type: 'string' } }, required: ['kit', 'nombre'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.kit))}/piezas`, { body: { nombre: a.nombre } }),
+  },
+  {
+    name: 'produccion_agregar_opcion',
+    description: 'Agrega un proveedor o un impresor nuevo a la lista de Producción (como escribirlo en el desplegable del tablero y tocar «Agregar»): '
+      + 'queda como opción para todos y atado a su empresa del CRM (la proveedora que ya está o una nueva, tipo de relación «Proveedor»). '
+      + 'Si ya hay uno con ese nombre, devuelve ese sin repetirlo (`nueva: false`). Devuelve `opcion.option_id`, que se usa en produccion_editar. '
+      + 'Solo con la réplica a ClickUp apagada (con la réplica prendida se agrega en ClickUp). Solo Producción y administradores.',
+    inputSchema: { type: 'object', properties: { campo: { type: 'string', enum: ['proveedor', 'impresor'] }, nombre: { type: 'string' } }, required: ['campo', 'nombre'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/opciones', { body: { campo: a.campo, nombre: a.nombre } }),
   },
   {
     name: 'produccion_config',

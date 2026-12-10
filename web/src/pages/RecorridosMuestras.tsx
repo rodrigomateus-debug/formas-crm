@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { http, qs, useMeta, useToast, Icon, Cargando, fmtMoneyExact, fmtRelative, fmtDate, useDebounced, UNIDADES, recordUrl } from '../lib';
 import { Modal, RecordPicker, UnidadBadge, InfoTip } from '../components';
 import { Select } from '../Select';
+import { proximoHabil, type EncargoInicial } from './Recorridos';
 
 // Muestras (pedido de Rodrigo del 09/12/2026; src/worker/muestras.ts, docs/MUESTRAS.md): la pestaña «Muestras» de
 // Recorridos, que reemplaza la de Formas Studio. Las OC de Finnegans que dicen «muestra» y no tienen pedido llegan solas;
@@ -15,6 +16,19 @@ export interface Muestra {
   costo: number | null; owner_id: number | null; duena: string | null; unidad: string | null; cargo: string | null; empresa: Ref | null; negocio: Ref | null; pedido: Ref | null;
   estado: Estado; estado_nombre: string; desde: string; dias_en_estado: number; pedir_de_vuelta: boolean; nota: string | null; origen: string; actualizada: string; editable: boolean;
   historial?: Array<{ at: string; por: string | null; origen: string; que: string; de: string | null; a: string | null }>;
+  viajes?: Array<{ id: number; fecha: string; viaje: string; viaje_nombre: string; estado: string; destino: string; motivo: string | null; hecho_por: string | null }>;
+  puede_viaje?: boolean;
+}
+// Los viajes de una muestra en Recorridos (muestras.ts, «Viajes»): cuál conviene según dónde está.
+const VIAJES: Array<{ id: string; nombre: string; desde: Estado[] }> = [
+  { id: 'retirar_proveedor', nombre: 'Retirar del proveedor', desde: ['pedida'] },
+  { id: 'llevar_cliente', nombre: 'Llevar al cliente', desde: ['pedida', 'en_formas', 'devuelta'] },
+  { id: 'retirar_cliente', nombre: 'Retirar del cliente', desde: ['en_cliente'] },
+];
+const ESTADO_ENC: Record<string, string> = { pendiente: 'Pendiente', hecho: 'Hecho', no_se_pudo: 'No se pudo', cancelado: 'Cancelado' };
+interface Propuesta {
+  viaje: string; viaje_nombre: string; queda_nombre: string; llevar: EncargoInicial['llevar']; retirar: EncargoInicial['retirar'];
+  destino: EncargoInicial['destino']; record_id: number | null; notas: string;
 }
 interface Datos {
   muestras: Muestra[]; conteo: Record<Estado, number>; estados: Array<{ id: Estado; nombre: string }>;
@@ -29,7 +43,7 @@ const AYUDA: Record<Estado, string> = {
 const VISTA = 'muestras:vista';
 const productos = (m: Muestra) => m.items.map((i) => `${i.cantidad != null ? `${i.cantidad} × ` : ''}${i.nombre}`).join(', ');
 
-export function MuestrasTab() {
+export function MuestrasTab({ version: vExt = 0, onViaje, onAbrirEncargo }: { version?: number; onViaje?: (p: EncargoInicial) => void; onAbrirEncargo?: (id: number) => void }) {
   const { meta } = useMeta();
   const toast = useToast();
   const [vista, setVista] = useState<'tablero' | 'lista'>(() => (localStorage.getItem(VISTA) === 'lista' ? 'lista' : 'tablero'));
@@ -51,7 +65,7 @@ export function MuestrasTab() {
     http<Datos>('GET', `/recorridos/muestras${qs({ unidad: unidad || undefined, duena: duena || undefined, vuelta: vuelta ? '1' : undefined, q: dq || undefined })}`)
       .then((r) => { if (vivo) { setDatos(r); setError(''); } }, (e) => vivo && setError((e as Error).message));
     return () => { vivo = false; };
-  }, [unidad, duena, vuelta, dq, version]);
+  }, [unidad, duena, vuelta, dq, version, vExt]);
 
   const lista = useMemo(() => (datos?.muestras ?? []).filter((m) => !estado || m.estado === estado), [datos, estado]);
   // Mover una (arrastrar o el selector de la fila), con la versión que se vio: si otra persona la cambió, se avisa.
@@ -102,7 +116,8 @@ export function MuestrasTab() {
       {datos && !!lista.length && (vista === 'tablero'
         ? <Tablero muestras={lista} estados={estado ? [estado] : (datos.estados.map((e) => e.id))} onMover={mover} onAbrir={setAbierta} />
         : <Lista muestras={lista} asignar={datos.puede.asignar} onMover={mover} onAbrir={setAbierta} onListo={recargar} />)}
-      {abierta && <MuestraModal id={abierta} asignar={!!datos?.puede.asignar} onClose={() => setAbierta(null)} onCambio={recargar} />}
+      {abierta && <MuestraModal id={abierta} asignar={!!datos?.puede.asignar} onClose={() => setAbierta(null)} onCambio={recargar}
+        onViaje={onViaje && ((p) => { setAbierta(null); onViaje(p); })} onAbrirEncargo={onAbrirEncargo && ((id) => { setAbierta(null); onAbrirEncargo(id); })} />}
       {nueva && <NuevaMuestra asignar={!!datos?.puede.asignar} meId={meta.me.id} onClose={() => setNueva(false)} onListo={(id) => { setNueva(false); recargar(); setAbierta(id); }} />}
     </div>
   );
@@ -235,7 +250,9 @@ function Elegir({ tipo, valor, onCambio, deshabilitado }: { tipo: 'company' | 'd
   );
 }
 
-function MuestraModal({ id, asignar, onClose, onCambio }: { id: number; asignar: boolean; onClose: () => void; onCambio: () => void }) {
+function MuestraModal({ id, asignar, onClose, onCambio, onViaje, onAbrirEncargo }: {
+  id: number; asignar: boolean; onClose: () => void; onCambio: () => void; onViaje?: (p: EncargoInicial) => void; onAbrirEncargo?: (id: number) => void;
+}) {
   const { meta } = useMeta();
   const toast = useToast();
   const [m, setM] = useState<Muestra | null>(null);
@@ -260,6 +277,15 @@ function MuestraModal({ id, asignar, onClose, onCambio }: { id: number; asignar:
       toast(r.estado === 'pedido' && m.estado !== 'pedido' ? `Guardado. Su negocio ya tiene un pedido: quedó «Terminó en pedido».` : 'Guardado.');
     } catch (e) { toast((e as Error).message, true); }
     setGuardando(false);
+  };
+  // Pedir un viaje: el Hub propone el encargo (renglón, destino, negocio) y se termina de armar en el formulario de siempre.
+  const pedirViaje = async (viaje: string) => {
+    if (!m || !onViaje) return;
+    try {
+      const p = await http<Propuesta>('GET', `/recorridos/muestras/${m.id}/viaje${qs({ viaje })}`);
+      onViaje({ destino: p.destino, fecha: proximoHabil(), llevar: p.llevar, retirar: p.retirar, record_id: p.record_id, notas: p.notas,
+        muestra: { id: m.id, viaje: p.viaje, viaje_nombre: p.viaje_nombre, queda_nombre: p.queda_nombre } });
+    } catch (e) { toast((e as Error).message, true); }
   };
   const usuarios = meta.users.filter((u) => u.active && !u.deleted_at);
   const ed = !!m?.editable;
@@ -293,6 +319,21 @@ function MuestraModal({ id, asignar, onClose, onCambio }: { id: number; asignar:
             <dt>Nota</dt>
             <dd>{ed ? <textarea className="input" rows={2} maxLength={600} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} placeholder="Para quién es, a quién se la llevaron…" /> : m.nota ?? '—'}</dd>
           </dl>
+          {(m.puede_viaje || !!m.viajes?.length) && (
+            <div className="mu-viajes">
+              <b>Viajes</b> <span className="small muted">El chofer la busca o la lleva; cuando queda hecho, la muestra cambia de estado sola.</span>
+              {!!m.viajes?.length && <ul>{m.viajes.map((v) => (
+                <li key={v.id} className="small">
+                  {onAbrirEncargo ? <button type="button" className="link-btn" onClick={() => onAbrirEncargo(v.id)}>{v.viaje_nombre}</button> : v.viaje_nombre} · {v.destino} · {fmtDate(v.fecha)} · <b>{ESTADO_ENC[v.estado] ?? v.estado}</b>
+                  {v.hecho_por && v.estado === 'hecho' ? ` (${v.hecho_por})` : ''}{v.motivo ? `: ${v.motivo}` : ''}
+                </li>))}</ul>}
+              {m.puede_viaje && onViaje && m.estado !== 'pedido' && m.estado !== 'regalada' && (
+                <div className="row wrap">{VIAJES.map((v) => (
+                  <button key={v.id} type="button" className={`btn sm${v.desde.includes(m.estado) ? '' : ' ghost'}`} onClick={() => pedirViaje(v.id)}><Icon name="truck" size={14} />{v.nombre}</button>
+                ))}</div>
+              )}
+            </div>
+          )}
           {!!m.historial?.length && (
             <details className="mu-hist">
               <summary>Historial ({m.historial.length})</summary>

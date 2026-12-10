@@ -14,6 +14,7 @@ import { empresaDePedidos, notasPara, type NotaLogistica } from './logistica';
 import { fotosDeArticulos } from './productos';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 import { vehiculos } from './vehiculos';
+import { viajesHechos } from './muestras';
 import { dondeEntra as posicionNueva, optimizar, textoPactada, ventanaPactada, type Destino, type ModoHora, type Pactada, type Punto } from '../../web/src/ruta';
 import { atiende, conPerfilSql, tienePerfil } from './alcance';
 
@@ -2003,6 +2004,8 @@ async function encargosDelChofer(db: D1Database, chofer: string, encs: EncargoDi
     }
   }
   if (stmts.length) await db.batch(stmts);
+  // Las muestras con el viaje hecho cambian de estado (muestras.ts, «Viajes»).
+  if (nuevo === 'hecho') await viajesHechos(db, avisos.map(([e]) => e.id), chofer);
   for (const [e, detalle] of avisos) await avisarEncargo(db, [e.user_id], e.id, detalle, null);
   return out;
 }

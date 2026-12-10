@@ -3927,6 +3927,9 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .mu-picker { display: flex; flex-direction: column; gap: 6px; max-width: 420px; }
 .mu-hist { margin-top: 14px; }
 .mu-hist ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.mu-viajes { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--line, #e5e7eb); border-radius: 10px; display: flex; flex-direction: column; gap: 6px; }
+.mu-viajes ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+.mu-viajes .row { gap: 6px; }
 .mu-form { display: flex; flex-direction: column; gap: 10px; }
 .mu-form label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ui-ink-2); }
 @media (max-width: 640px) { .mu-datos { grid-template-columns: 1fr; } .mu-datos dt { padding-top: 0; } }

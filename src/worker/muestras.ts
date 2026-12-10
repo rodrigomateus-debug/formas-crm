@@ -1,6 +1,6 @@
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
-import { duenosPropios, duenosVistos, esBackoffice, esMarketing, ladoComercial, puedeVer, restringido, veTodo } from './alcance';
+import { duenosPropios, duenosVistos, esBackoffice, esMarketing, ladoComercial, puedeVer, restringido, tienePerfil, veTodo } from './alcance';
 import { Budget } from './budget';
 import { fin, finnegansToken } from './finnegans';
 import { UNIDADES, ownersOfUnitsSql } from './records';
@@ -26,7 +26,7 @@ import { UNIDADES, ownersOfUnitsSql } from './records';
 //   - Administradores, Back office y quien tiene «Qué ve: Lo de todos»: todas (Rodrigo: Carmen y Michela, como Lara, ven
 //     todas, cada una a nombre de su dueña, con filtro por unidad de negocio y por vendedora).
 //   - Ventas: las suyas, las de las personas que ve («Qué ve») y las que cargó.
-//   - Producción y Logística: las que cargaron (más adelante, las que tienen un encargo al recorrido).
+//   - Producción y Logística: las que cargaron y las que tienen un viaje en Recorridos (un encargo).
 //   - Marketing: no (Recorridos no está en su perfil).
 //   Editan (estado, nota, cliente, negocio): administradores y Back office, todas; los demás, las suyas (y las de quienes
 //   atiende como back office) y las que cargaron. Asignar la dueña: administradores y Back office. «Solo mira»: nada.
@@ -62,12 +62,16 @@ async function visiblesSql(db: D1Database, user: User) {
   if (veTodasMuestras(user)) return '1';
   const id = Number(user.id);
   const conds = [`m.created_by = ${id}`, `m.cargo_id = ${id}`];
+  if (organizaRecorridos(user)) conds.push('EXISTS (SELECT 1 FROM encargos e WHERE e.muestra_id = m.id)');
   if (ladoComercial(user)) {
     const vistos = [...((await duenosVistos(db, user)) ?? new Set([id]))].filter(Number.isInteger);
     conds.push(`m.owner_id IN (${[id, ...vistos].join(', ')})`);
   }
   return `(${conds.join(' OR ')})`;
 }
+// Quien organiza el recorrido (Logística, Producción y los administradores; puedeEditarCronograma de cronograma.ts, repetido
+// acá para no importar el cronograma).
+const organizaRecorridos = (u: User) => u.role !== 'viewer' && (u.role === 'admin' || tienePerfil(u, 'logistica') || tienePerfil(u, 'produccion'));
 async function puedeEditar(db: D1Database, user: User, m: Pick<MuestraFila, 'owner_id' | 'created_by' | 'cargo_id'>, propios?: Set<number> | null) {
   if (user.role === 'viewer') return false;
   if (editaTodas(user)) return true;
@@ -185,7 +189,14 @@ export async function verMuestra(env: Env, user: User, id: number) {
   const n = await nombres(db, [m]);
   const { results: hist } = await db.prepare('SELECT at, por, origen, que, de, a FROM muestras_historial WHERE muestra_id = ? ORDER BY at DESC, id DESC LIMIT 100')
     .bind(id).all<{ at: string; por: string | null; origen: string; que: string; de: string | null; a: string | null }>();
-  return { ...aMuestra(m, n, await puedeEditar(db, user, m)), historial: hist };
+  const editable = await puedeEditar(db, user, m);
+  const { results: viajes } = await db.prepare(`SELECT e.id, e.fecha, e.muestra_viaje AS viaje, e.estado, e.destino, e.motivo, COALESCE(e.hecho_chofer, u.name) AS hecho_por
+      FROM encargos e LEFT JOIN users u ON u.id = e.hecho_por WHERE e.muestra_id = ? ORDER BY e.fecha DESC, e.id DESC LIMIT 20`)
+    .bind(id).all<{ id: number; fecha: string; viaje: Viaje; estado: string; destino: string; motivo: string | null; hecho_por: string | null }>();
+  return {
+    ...aMuestra(m, n, editable), historial: hist, puede_viaje: !m.anulada && (editable || organizaRecorridos(user)),
+    viajes: viajes.map((v) => ({ ...v, viaje_nombre: VIAJES[v.viaje]?.nombre ?? v.viaje })),
+  };
 }
 
 // ---------- Cambiar ----------
@@ -382,6 +393,95 @@ export async function marcarPedidos(db: D1Database, soloId?: number) {
   ]);
   for (let i = 0; i < stmts.length; i += 90) await db.batch(stmts.slice(i, i + 90));
   return results.length;
+}
+
+// ---------- Viajes (Recorridos) ----------
+
+// Los tres viajes de una muestra, con el estado en que queda cuando el encargo se hace: retirarla del proveedor (queda «En
+// Formas»), llevarla al cliente («En el cliente») y retirarla del cliente («Devuelta»). El encargo es uno común de Recorridos
+// (Logística lo ve en el cronograma y el chofer en su app, con el renglón marcado como muestra y el N° de la OC); además queda
+// atado a la muestra (`encargos.muestra_id`). Se pide desde la muestra («Retirar del proveedor»…) o con `muestra_viaje`.
+export type Viaje = 'retirar_proveedor' | 'llevar_cliente' | 'retirar_cliente';
+export const VIAJES: Record<Viaje, { nombre: string; lleva: boolean; queda: EstadoMuestra }> = {
+  retirar_proveedor: { nombre: 'Retirar del proveedor', lleva: false, queda: 'en_formas' },
+  llevar_cliente: { nombre: 'Llevar al cliente', lleva: true, queda: 'en_cliente' },
+  retirar_cliente: { nombre: 'Retirar del cliente', lleva: false, queda: 'devuelta' },
+};
+export const esViaje = (v: unknown): v is Viaje => typeof v === 'string' && v in VIAJES;
+
+// La muestra para un viaje: la tiene que poder cambiar quien lo pide (la dueña, Back office, los administradores, quien la
+// cargó), salvo quien organiza el recorrido, que puede pedir el viaje de cualquiera que vea.
+export async function muestraParaViaje(db: D1Database, user: User, id: unknown, viaje: unknown) {
+  if (!esViaje(viaje)) throw new HttpError(400, 'El viaje es retirar_proveedor, llevar_cliente o retirar_cliente.');
+  const m = await filaVisible(db, user, Number(id));
+  if (m.anulada) throw new HttpError(400, 'Esa muestra ya no está activa en Finnegans.');
+  if (!organizaRecorridos(user) && !(await puedeEditar(db, user, m))) throw new HttpError(403, 'El viaje de esta muestra lo piden su dueña, Back office o Logística.');
+  return m;
+}
+
+// Lo que se propone para el encargo: el renglón (qué es, marcado como muestra, con el N° de OC), el destino (para retirar del
+// proveedor, la empresa del CRM que se llama como el proveedor; para el cliente, la empresa de la muestra) y el negocio.
+export async function propuestaViaje(env: Env, user: User, id: number, viaje: unknown) {
+  const db = env.DB;
+  const m = await muestraParaViaje(db, user, id, viaje);
+  const v = VIAJES[viaje as Viaje];
+  let items: Array<{ nombre: string; cantidad: number | null }> = [];
+  try { items = JSON.parse(m.items || '[]'); } catch { /* vacío */ }
+  const cant = items.length === 1 ? items[0].cantidad : null;
+  const que = [items.length === 1 ? items[0].nombre : null, m.descripcion].filter(Boolean).join(' · ').slice(0, 200);
+  const renglon = { cant, que, pdv: null, muestra: true, ...(m.oc ? { codigo: `OC ${m.oc}`.slice(0, 60) } : {}) };
+  let destino: { tipo: 'empresa'; key: string; nombre: string; direccion: string | null; detalle: string | null; lugar_id: null; company_id: number } | null = null;
+  const empresa = viaje === 'retirar_proveedor' ? await proveedorEnCrm(db, m.proveedor) : m.company_id;
+  if (empresa) {
+    const c = await db.prepare(`SELECT id, name, json_extract(props, '$.address') AS address, json_extract(props, '$.city') AS city FROM records WHERE id = ? AND archived = 0`)
+      .bind(empresa).first<{ id: number; name: string; address: string | null; city: string | null }>();
+    if (c) destino = { tipo: 'empresa', key: `c:${c.id}`, nombre: c.name, direccion: [c.address, c.city].filter(Boolean).join(', ') || null, detalle: viaje === 'retirar_proveedor' ? 'Proveedor' : 'Cliente', lugar_id: null, company_id: c.id };
+  }
+  // El negocio, si quien lo pide lo ve (Logística puede no verlo): el encargo queda atado a él.
+  const deal = m.deal_id ? await db.prepare('SELECT id, object_type, owner_id FROM records WHERE id = ? AND archived = 0').bind(m.deal_id).first<{ id: number; object_type: 'deal'; owner_id: number | null }>() : null;
+  const recordId = deal && (await puedeVer(db, user, deal).catch(() => false)) ? deal.id : null;
+  return {
+    viaje, viaje_nombre: v.nombre, queda: v.queda, queda_nombre: NOMBRE_ESTADO[v.queda],
+    llevar: v.lleva ? [renglon] : [], retirar: v.lleva ? [] : [renglon],
+    destino, record_id: recordId, notas: `Muestra${m.oc ? ` de la OC ${m.oc}` : ''}${m.proveedor && viaje === 'retirar_proveedor' ? ` (${m.proveedor})` : ''}.`,
+  };
+}
+// El proveedor de la OC en el CRM: una empresa marcada como proveedor con ese nombre (sin «S.A.», acentos ni mayúsculas).
+async function proveedorEnCrm(db: D1Database, proveedor: string | null) {
+  const limpio = (x: string) => normNombre(x.replace(/\./g, '')).replace(/\b(sa|srl|sas|saic|sacif|sociedad anonima)\b/g, '').replace(/\s+/g, ' ').trim();
+  const n = limpio(proveedor ?? '');
+  if (n.length < 3) return null;
+  const { results } = await db.prepare(`SELECT id, name FROM records WHERE object_type = 'company' AND archived = 0 AND json_extract(props, '$.tipo_de_relacion') = 'proveedor'
+    AND name LIKE ? LIMIT 50`).bind(`%${n.split(' ').join('%')}%`).all<{ id: number; name: string }>();
+  return results.find((r) => limpio(r.name) === n)?.id ?? (results.length === 1 ? results[0].id : null);
+}
+
+// Al cargar el encargo: queda atado a la muestra y se anota en su historial.
+export async function anotarViaje(db: D1Database, ctx: Ctx, muestraId: number, viaje: Viaje, encargo: { id: number; fecha: string; destino: string }) {
+  await db.batch([
+    db.prepare('UPDATE encargos SET muestra_id = ?, muestra_viaje = ? WHERE id = ?').bind(muestraId, viaje, encargo.id),
+    hist(db, ctx, muestraId, `Pidió el viaje «${VIAJES[viaje].nombre}» a ${encargo.destino} para el ${encargo.fecha.split('-').reverse().slice(0, 2).join('/')}`),
+  ]);
+}
+
+// Encargos de muestras que quedaron hechos (los marca Logística en el Hub o el chofer en su app): la muestra pasa al estado del
+// viaje. No se toca si terminó en pedido, si se regaló o si ya está en ese estado; si el encargo es más viejo que el último
+// cambio de estado de la muestra (alguien la movió a mano después), tampoco.
+export async function viajesHechos(db: D1Database, encargoIds: number[], por: string | null) {
+  if (!encargoIds.length) return 0;
+  const { results } = await db.prepare(`SELECT e.id, e.muestra_id, e.muestra_viaje, e.destino, m.estado FROM encargos e JOIN muestras m ON m.id = e.muestra_id
+    WHERE e.id IN (SELECT value FROM json_each(?)) AND e.estado = 'hecho' AND e.muestra_viaje IS NOT NULL AND m.anulada = 0 AND e.created_at >= m.desde`)
+    .bind(JSON.stringify(encargoIds)).all<{ id: number; muestra_id: number; muestra_viaje: Viaje; destino: string; estado: EstadoMuestra }>();
+  const at = now(), stmts: D1PreparedStatement[] = [];
+  for (const r of results) {
+    const v = VIAJES[r.muestra_viaje];
+    if (!v || ['pedido', 'regalada', v.queda].includes(r.estado)) continue;
+    stmts.push(db.prepare('UPDATE muestras SET estado = ?, desde = ?, updated_at = ? WHERE id = ?').bind(v.queda, at, at, r.muestra_id));
+    stmts.push(db.prepare("INSERT INTO muestras_historial (muestra_id, at, por, origen, que, de, a) VALUES (?, ?, ?, 'auto', ?, ?, ?)")
+      .bind(r.muestra_id, at, por, `Se hizo el viaje «${v.nombre}» (${r.destino})`, NOMBRE_ESTADO[r.estado], NOMBRE_ESTADO[v.queda]));
+  }
+  if (stmts.length) await db.batch(stmts);
+  return stmts.length / 2;
 }
 
 // ---------- Lectura de Finnegans ----------

@@ -6,6 +6,7 @@ import { UserChip, userOption } from '../components';
 import { Select } from '../Select';
 import { usePeriodo, corto, pct, plural } from './Periodo';
 import { SinRespuestaInicio } from './Consultas';
+import { NcInicio } from './NcNumeros';
 
 // Inicio de Dirección (pedido de Rodrigo del 18/11/2026; src/worker/direccion.ts). Para los usuarios marcados «Dirección»:
 // resultados de todo el equipo en el período elegido, sin tareas. Arriba los números del período; después ganado por
@@ -73,6 +74,7 @@ export default function InicioDireccion() {
       </div>
 
       <div className="grid-2">
+        <NcInicio direccion />
         <div className="panel">
           <div className="panel-head"><h2>Ganado por vendedora</h2><span className="small muted" title="Pedidos (no anulados) asociados a los negocios ganados en el período">negocios / pedidos</span></div>
           <div className="panel-body" style={{ overflowX: 'auto' }}>

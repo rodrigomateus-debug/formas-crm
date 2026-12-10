@@ -58,7 +58,12 @@ import { actualizarFotos, fotosEstado } from './fotos';
 import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
 import { montosDesdePedidos, tienePedidos } from './montos';
 import { borrarIdea, cambiarEstadoIdea, crearIdea, editarIdea, listarIdeas, votarIdea } from './ideas';
-import { adjuntarNc, articulosDePedido, borrarNc, crearNc, editarNc, listarNc, opcionesNc, permisos as permisosNc, quitarAdjuntoNc, verAdjuntoNc, verNc } from './noConformidades';
+import { adjuntarNc, articulosDePedido, borrarNc, crearNc, editarNc, listarNc, opcionesNc, permisos as permisosNc, quitarAdjuntoNc, tomarNcRuta, verAdjuntoNc, verNc, notaNc } from './noConformidades';
+import { guardarNcAvisosConfig, verNcAvisosConfig } from './ncAvisos';
+import { importarAdjuntoNc, importarNc } from './ncImportar';
+import { numerosNc } from './ncNumeros';
+import { alertasNc, parecidasNc } from './ncRelacion';
+import { recordatoriosAhora } from './ncPlazos';
 import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
 import { Budget } from './budget';
 import { resumenDireccion } from './direccion';
@@ -1969,6 +1974,20 @@ api.get('/productos/notas/:id/foto', async (c) => primeraFotoNota(c.env, Number(
 api.get('/no-conformidades', async (c) => c.json(await listarNc(c.env.DB, c.get('ctx'), c.req.query())));
 api.get('/no-conformidades/opciones', async (c) => c.json({ ...opcionesNc(), puede: permisosNc(c.get('ctx').user) }));
 api.get('/no-conformidades/pedido/:id{[0-9]+}/articulos', async (c) => c.json(await articulosDePedido(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+// Parte 5 (ncNumeros.ts, ncPlazos.ts): los números y, para probar, el recordatorio de hoy (administradores).
+api.get('/no-conformidades/numeros', async (c) => c.json(await numerosNc(c.env.DB, c.get('ctx'), { desde: c.req.query('desde'), hasta: c.req.query('hasta') })));
+api.post('/no-conformidades/recordatorios', async (c) => c.json(await recordatoriosAhora(c.env, c.get('ctx'))));
+// Parte 6 (ncRelacion.ts): las alertas por producto y las parecidas de una.
+api.get('/no-conformidades/alertas', async (c) => c.json(await alertasNc(c.env.DB, c.get('ctx'), { dias: c.req.query('dias') })));
+api.get('/no-conformidades/:id{[0-9]+}/parecidas', async (c) => c.json(await parecidasNc(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+api.get('/no-conformidades/avisos', async (c) => c.json(await verNcAvisosConfig(c.env.DB, c.get('ctx'))));
+api.put('/no-conformidades/avisos', async (c) => c.json(await guardarNcAvisosConfig(c.env.DB, c.get('ctx'), await c.req.json())));
+// Importar lo de Formas Studio (ncImportar.ts): lo usa una vez el workflow de Studio, con el token de un administrador.
+api.post('/no-conformidades/importar', async (c) => c.json(await importarNc(c.env, c.get('ctx'), await c.req.json())));
+api.put('/no-conformidades/importar/:sid{NC-[0-9]+}/adjuntos/:fid', async (c) => c.json(await importarAdjuntoNc(c.env, c.get('ctx'), c.req.param('sid'), c.req.param('fid'),
+  decodeURIComponent(c.req.header('x-nombre') ?? ''), c.req.header('content-type') ?? '', await c.req.arrayBuffer())));
+api.post('/no-conformidades/:id{[0-9]+}/notas', async (c) => c.json(await notaNc(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json()), 201));
+api.post('/no-conformidades/:id{[0-9]+}/tomar', async (c) => c.json(await tomarNcRuta(c.env, c.get('ctx'), Number(c.req.param('id')))));
 api.post('/no-conformidades', async (c) => c.json(await crearNc(c.env, c.get('ctx'), await c.req.json()), 201));
 api.get('/no-conformidades/:id{[0-9]+}', async (c) => c.json(await verNc(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
 api.patch('/no-conformidades/:id{[0-9]+}', async (c) => c.json(await editarNc(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));

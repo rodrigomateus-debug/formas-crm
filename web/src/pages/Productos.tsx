@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { http, qs, useDebounced, Icon, fmtRelative, fmtNumber, Cargando } from '../lib';
+import { ChipNc } from '../ncAlertas';
 import { Select } from '../Select';
 import { FichaProducto, GRAVEDAD, useCambioNotas, type Gravedad, type ResumenNotas } from '../notasProducto';
 
@@ -86,6 +87,7 @@ function Vendidos({ abrir }: { abrir: (s: string | null, nueva?: boolean) => voi
                 <span className="row" style={{ gap: 6, alignItems: 'center', minWidth: 0 }}>
                   <b className="ellipsis">{f.nombre ?? f.sku}</b>
                   {f.notas && <span className={`tag ${GRAVEDAD[f.notas.gravedad].cls}`}>{f.notas.n === 1 ? GRAVEDAD[f.notas.gravedad].label : `${f.notas.n} notas`}</span>}
+                  <ChipNc codigo={f.sku} nombre={f.nombre} />
                 </span>
                 <span className="small muted ellipsis" style={{ display: 'block' }}>
                   <span className="num">{f.sku}</span>{f.talles > 1 ? ` y ${f.talles - 1} talle${f.talles > 2 ? 's' : ''} más` : ''}

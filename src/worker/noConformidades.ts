@@ -2,6 +2,9 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { canWrite } from './auth';
 import { duenosVistos, esMarketing, ladoComercial, puedeVer, tienePerfil, veTodo, visibleSql } from './alcance';
+import { avisarNc, cerrarTareaNc, tomarNc } from './ncAvisos';
+import { escribir } from './conversacion';
+import { feriados, plazos } from './ncPlazos';
 
 // No conformidades (pedido de Rodrigo del 09/12/2026; docs/NO-CONFORMIDADES.md). El registro de reclamos de clientes que
 // estaba en Formas Studio, ahora en el Hub y atado al pedido: la empresa, el PDV y los artículos de Producción (con su
@@ -24,13 +27,20 @@ export const ESTADOS = ['Pendiente de aprobación', 'En proceso', 'En verificaci
 export const PENDIENTE = ESTADOS[0];
 export const CERRADA = 'Cerrada';
 export const SEVERIDADES = ['Leve', 'Moderada', 'Grave', 'Crítica'] as const;
-// Días corridos para resolver, según la severidad (los mismos de Studio).
+// Días hábiles para resolver, según la severidad (los de Studio, ahora hábiles: parte 5, ncPlazos.ts).
 export const SLA: Record<string, number> = { Leve: 10, Moderada: 8, Grave: 5, Crítica: 2 };
 export const CAUSAS = ['Faltaron unidades', 'Mal impreso', 'Otro color', 'No cumplió fecha de evento', 'Mala calidad', 'Otro producto', 'Otros'] as const;
 export const CANALES = ['Cliente', 'Vendedor', 'Producción', 'Administración', 'Logística', 'Otros'] as const;
 export const DESTINOS = ['Administración', 'Producción'] as const;
 export const AREAS = ['Administración', 'Producción', 'Ventas', 'Logística', 'Compras'] as const;
 export const VERIFICACIONES = ['Pendiente', 'Eficaz', 'No eficaz', 'No aplica'] as const;
+// Parte 4 (P8): dónde se rompió, además de lo que vio el cliente (la causa).
+export const ORIGENES = ['Ventas o arte', 'Compras o proveedor', 'Producción', 'Logística', 'El cliente'] as const;
+export const VERIFICACION = 'En verificación';
+const GRAVES = ['Grave', 'Crítica'];
+// Días para revisar la eficacia si no ponen la fecha (P10: «los próximos pedidos o 90 días»).
+const DIAS_VERIFICAR = 90;
+const COSTOS = ['costo_reposicion', 'costo_flete', 'costo_descuento', 'costo_horas', 'costo_otros'] as const;
 
 const MAX_ADJUNTO = 25 * 1024 * 1024;
 const MAX_ADJUNTOS = 30;
@@ -55,7 +65,7 @@ export const veTodas = (u: User) => u.role === 'admin' || tienePerfil(u, 'produc
 export const gestiona = (u: User) => u.role === 'admin' || tienePerfil(u, 'produccion');
 // Marketing (y solo Marketing) no las tiene.
 export const sinNc = (u: User) => u.role !== 'admin' && esMarketing(u) && !veTodas(u) && !ladoComercial(u) && !tienePerfil(u, 'logistica');
-function acceso(u: User) {
+export function acceso(u: User) {
   if (sinNc(u)) throw new HttpError(403, 'No conformidades no está en el perfil Marketing.');
 }
 
@@ -65,7 +75,9 @@ const enteros = (ns: Iterable<number>) => [...ns].map(Number).filter(Number.isIn
 export async function ncVisibleSql(db: D1Database, user: User, al = 'n') {
   if (veTodas(user)) return '1';
   const id = Number(user.id);
-  const c = [`${al}.created_by = ${id}`, `${al}.responsable_id = ${id}`, `${al}.vendedor_id = ${id}`];
+  // Además, las que le avisaron (ncAvisos.ts): si le tocó enterarse, la puede abrir.
+  const c = [`${al}.created_by = ${id}`, `${al}.responsable_id = ${id}`, `${al}.vendedor_id = ${id}`,
+    `EXISTS (SELECT 1 FROM avisos nav WHERE nav.nc_id = ${al}.id AND nav.user_id = ${id})`];
   if (ladoComercial(user)) {
     const ve = await duenosVistos(db, user);
     if (ve) c.push(`${al}.created_by IN (${enteros(ve)})`, `${al}.vendedor_id IN (${enteros(ve)})`);
@@ -95,6 +107,9 @@ export interface Nc {
   fecha_solucion: string | null; costo: number | null; estado: string; fecha_cierre: string | null; verificacion: string | null; obs: string | null;
   todos_productos: number; origen: string; studio_id: string | null; created_by: number | null; cargo: string | null; created_at: string;
   updated_by: number | null; updated_at: string; vence: string | null; vencida: boolean; productos?: string | null; adjuntos_n?: number;
+  contencion?: string | null; correctiva?: string | null; correctiva_motivo?: string | null; origen_falla?: string | null; porques?: string | null; no_detectado?: string | null;
+  verif_criterio?: string | null; verif_fecha?: string | null; resuelta_at?: string | null; costo_reposicion?: number | null; costo_flete?: number | null;
+  costo_descuento?: number | null; costo_horas?: number | null; costo_otros?: number | null; recupero?: number | null;
 }
 export interface Item { id: number; task_id: string | null; codigo: string | null; nombre: string; cantidad: number | null; afectada: number | null; proveedor: string | null; impresor: string | null }
 export interface Adjunto { id: number; nombre: string; mime: string; size: number; user_id: number | null; created_at: string }
@@ -106,13 +121,12 @@ const JOINS = `LEFT JOIN records r ON r.id = n.record_id LEFT JOIN records co ON
 
 const hoy = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);   // Buenos Aires
 const sumarDias = (dia: string, n: number) => new Date(Date.parse(`${dia}T12:00:00Z`) + n * 86400_000).toISOString().slice(0, 10);
-// El plazo: la fecha del reclamo más los días de su severidad (Studio); la fecha de solución, si la pusieron.
-function conPlazo<T extends Omit<Nc, 'codigo' | 'vence' | 'vencida'>>(n: T): T & Pick<Nc, 'codigo' | 'vence' | 'vencida'> {
-  const vence = n.fecha_solucion ?? (n.severidad && SLA[n.severidad] ? sumarDias(n.fecha_reclamo, SLA[n.severidad]) : null);
-  return { ...n, codigo: codigoNc(n.numero), vence, vencida: !!vence && n.estado !== CERRADA && vence < hoy() };
+// Los plazos (parte 5, ncPlazos.ts): en qué paso está, hasta cuándo tiene (días hábiles) y si se pasó.
+function conPlazo<T extends Omit<Nc, 'codigo' | 'vence' | 'vencida'>>(n: T, fer: Set<string>): T & Pick<Nc, 'codigo' | 'vence' | 'vencida'> & ReturnType<typeof plazos> {
+  return { ...n, codigo: codigoNc(n.numero), ...plazos(n, fer) };
 }
 
-export interface FiltroNc { estado?: string; abiertas?: string; severidad?: string; area?: string; record_id?: string; company_id?: string; responsable_id?: string; q?: string; mias?: string; limit?: string; offset?: string }
+export interface FiltroNc { vencidas?: string; estado?: string; abiertas?: string; severidad?: string; area?: string; record_id?: string; company_id?: string; responsable_id?: string; q?: string; mias?: string; limit?: string; offset?: string }
 
 export async function listarNc(db: D1Database, ctx: Ctx, f: FiltroNc = {}) {
   const user = ctx.user;
@@ -132,9 +146,9 @@ export async function listarNc(db: D1Database, ctx: Ctx, f: FiltroNc = {}) {
     const num = q.match(/^(?:nc-?)?0*(\d+)$/i)?.[1];
     const like = `%${q}%`;
     w.push(`(${num ? 'n.numero = ? OR ' : ''}n.npdv LIKE ? OR n.cliente LIKE ? OR co.name LIKE ? OR n.descripcion LIKE ?
-      OR EXISTS (SELECT 1 FROM no_conformidad_items qi WHERE qi.nc_id = n.id AND qi.nombre LIKE ?))`);
+      OR EXISTS (SELECT 1 FROM no_conformidad_items qi WHERE qi.nc_id = n.id AND (qi.nombre LIKE ? OR qi.codigo LIKE ?)))`);
     if (num) b.push(Number(num));
-    b.push(like, like, like, like, like);
+    b.push(like, like, like, like, like, like);
   }
   const limit = Math.min(Math.max(Number(f.limit) || 500, 1), 1000), offset = Math.max(Number(f.offset) || 0, 0);
   const where = w.join(' AND ');
@@ -145,7 +159,11 @@ export async function listarNc(db: D1Database, ctx: Ctx, f: FiltroNc = {}) {
       FROM no_conformidades n ${JOINS} WHERE ${where} ORDER BY n.numero DESC LIMIT ${limit} OFFSET ${offset}`).bind(...b).all<Omit<Nc, 'codigo' | 'vence' | 'vencida'>>(),
     db.prepare(`SELECT COUNT(*) AS n FROM no_conformidades n LEFT JOIN records co ON co.id = n.company_id WHERE ${where}`).bind(...b).first<{ n: number }>(),
   ]);
-  return { items: results.map(conPlazo), total: total?.n ?? 0, puede: permisos(user) };
+  const fer = await feriados(db);
+  let items = results.map((n) => conPlazo(n, fer));
+  // Vencidas: las que pasaron el plazo del paso en que están (se calcula, no está en la tabla).
+  if (f.vencidas === '1') items = items.filter((n) => n.vencida);
+  return { items, total: f.vencidas === '1' ? items.length : total?.n ?? 0, puede: permisos(user) };
 }
 
 export function permisos(user: User) {
@@ -153,17 +171,23 @@ export function permisos(user: User) {
 }
 
 export function opcionesNc() {
-  return { estados: ESTADOS, severidades: SEVERIDADES, sla: SLA, causas: CAUSAS, canales: CANALES, destinos: DESTINOS, areas: AREAS, verificaciones: VERIFICACIONES };
+  return { estados: ESTADOS, severidades: SEVERIDADES, sla: SLA, causas: CAUSAS, canales: CANALES, destinos: DESTINOS, areas: AREAS, verificaciones: VERIFICACIONES,
+    origenes: ORIGENES, dias_verificar: DIAS_VERIFICAR, aceptos: ACEPTO };
 }
 
-async function ncVisible(db: D1Database, user: User, id: number) {
-  acceso(user);
+async function leerNc(db: D1Database, id: number) {
   const n = await db.prepare(`SELECT ${COLS} FROM no_conformidades n ${JOINS} WHERE n.id = ? AND n.deleted_at IS NULL`).bind(id).first<Omit<Nc, 'codigo' | 'vence' | 'vencida'>>();
   if (!n) throw new HttpError(404, 'No existe esa no conformidad.');
+  return conPlazo(n, await feriados(db));
+}
+
+export async function ncVisible(db: D1Database, user: User, id: number) {
+  acceso(user);
+  const n = await leerNc(db, id);
   const ok = await db.prepare(`SELECT 1 FROM no_conformidades n WHERE n.id = ? AND ${await ncVisibleSql(db, user)}`).bind(id).first();
   // Una que no ve es, para ella, una que no existe (como en Studio).
   if (!ok) throw new HttpError(404, 'No existe esa no conformidad.');
-  return conPlazo(n);
+  return n;
 }
 
 export async function verNc(db: D1Database, ctx: Ctx, id: number) {
@@ -173,11 +197,34 @@ export async function verNc(db: D1Database, ctx: Ctx, id: number) {
     db.prepare('SELECT id, nombre, mime, size, user_id, created_at FROM no_conformidad_adjuntos WHERE nc_id = ? AND deleted_at IS NULL ORDER BY id').bind(id).all<Adjunto>(),
     db.prepare('SELECT campo, de, a, nombre, origen, created_at FROM no_conformidad_historial WHERE nc_id = ? ORDER BY id').bind(id).all(),
   ]);
+  const notas = await db.prepare(`SELECT m.id, m.user_id, u.name AS autor, m.body, m.menciones, m.source, m.editado_at, m.created_at FROM mensajes m
+    LEFT JOIN users u ON u.id = m.user_id WHERE m.nc_id = ? AND m.borrado_at IS NULL ORDER BY m.id`).bind(id)
+    .all<{ id: number; user_id: number | null; autor: string | null; body: string; menciones: string; source: string; editado_at: string | null; created_at: string }>();
   const user = ctx.user;
   return {
-    ...n, items: items.results, adjuntos: adjuntos.results, historial: historial.results,
-    puede: { editar: user.role !== 'viewer', tratar: user.role !== 'viewer' && tocaTratamiento(user, n), borrar: user.role !== 'viewer' && gestiona(user) },
+    // El proveedor del reclamo (parte 6): si no lo pusieron y los productos afectados tienen uno solo, ese.
+    proveedor_sugerido: (n as unknown as { proveedor?: string | null }).proveedor ?? (() => { const ps = [...new Set(items.results.map((i) => i.proveedor).filter(Boolean))]; return ps.length === 1 ? ps[0] : null; })(),
+    ...n, porques: porquesDe(n.porques), items: items.results, adjuntos: adjuntos.results, historial: historial.results,
+    notas: notas.results.map((m) => ({ ...m, menciones: JSON.parse(m.menciones || '[]') as number[] })),
+    puede: {
+      editar: user.role !== 'viewer', tratar: user.role !== 'viewer' && tocaTratamiento(user, n), borrar: user.role !== 'viewer' && gestiona(user),
+      cliente: user.role !== 'viewer' && (tocaTratamiento(user, n) || n.vendedor_id === user.id || n.created_by === user.id),
+      tomar: user.role !== 'viewer' && n.estado !== CERRADA && n.responsable_id !== user.id && (!n.responsable_id || gestiona(user)) && await puedeTomar(db, user, n),
+    },
   };
+}
+
+// «La tomo» (ncAvisos.ts): quien gestiona, el área a la que le toca o quien recibió el aviso.
+async function puedeTomar(db: D1Database, user: User, n: Pick<Nc, 'id' | 'responsable_id' | 'area' | 'vendedor_id' | 'destino'>) {
+  if (tocaTratamiento(user, n) || tocaTratamiento(user, { ...n, area: n.area ?? n.destino })) return true;
+  if (!n.area && n.destino === 'Producción' && tienePerfil(user, 'produccion')) return true;
+  return !!(await db.prepare('SELECT 1 FROM avisos WHERE nc_id = ? AND user_id = ?').bind(n.id, user.id).first());
+}
+
+export async function tomarNcRuta(env: Env, ctx: Ctx, id: number) {
+  const n = await ncVisible(env.DB, ctx.user, id);
+  await tomarNc(env, ctx, n, await puedeTomar(env.DB, ctx.user, n), gestiona(ctx.user));
+  return verNc(env.DB, ctx, id);
 }
 
 // ---------- Del pedido: los artículos para elegir los afectados ----------
@@ -266,8 +313,13 @@ async function usuarioActivo(db: D1Database, v: unknown) {
 }
 
 const RECLAMO = ['fecha_reclamo', 'canal', 'canal_otro', 'destino', 'causa', 'severidad', 'evento', 'fecha_preferida', 'descripcion', 'todos_productos'] as const;
-const TRATAMIENTO = ['accion', 'area', 'responsable_id', 'fecha_solucion', 'costo', 'estado', 'fecha_cierre', 'verificacion', 'obs'] as const;
-type Campo = (typeof RECLAMO)[number] | (typeof TRATAMIENTO)[number];
+const TRATAMIENTO = ['accion', 'area', 'responsable_id', 'fecha_solucion', 'costo', 'estado', 'fecha_cierre', 'verificacion', 'obs',
+  'contencion', 'correctiva', 'correctiva_motivo', 'origen_falla', 'porques', 'no_detectado', 'verif_criterio', 'verif_fecha', ...COSTOS, 'recupero',
+  'proveedor', 'proveedor_reclamo', 'proveedor_respuesta'] as const;
+// Lo del cliente (parte 6, P3): lo carga quien le habla. Además de quien tiene el tratamiento, la ejecutiva de la cuenta y quien la cargó.
+const CLIENTE = ['cliente_contacto', 'cliente_oferta', 'cliente_acepto', 'satisfaccion', 'satisfaccion_obs'] as const;
+export const ACEPTO = ['Sí', 'No', 'Lo está pensando'] as const;
+type Campo = (typeof RECLAMO)[number] | (typeof TRATAMIENTO)[number] | (typeof CLIENTE)[number] | 'resuelta_at' | 'record_id' | 'company_id' | 'pdv_task' | 'npdv' | 'cliente' | 'vendedor_id' | 'unidad';
 
 // Valida los campos que vinieron (los que no, no se tocan).
 async function campos(db: D1Database, d: Record<string, unknown>) {
@@ -292,7 +344,81 @@ async function campos(db: D1Database, d: Record<string, unknown>) {
   if (hay('fecha_cierre')) out.fecha_cierre = fecha(d.fecha_cierre, 'Fecha de cierre');
   if (hay('verificacion')) out.verificacion = deLista(d.verificacion, VERIFICACIONES, 'Verificación');
   if (hay('obs')) out.obs = opcional(d.obs, 8000);
+  if (hay('contencion')) out.contencion = opcional(d.contencion, 8000);
+  if (hay('correctiva')) out.correctiva = opcional(d.correctiva, 8000);
+  if (hay('correctiva_motivo')) out.correctiva_motivo = opcional(d.correctiva_motivo, 2000);
+  if (hay('origen_falla')) out.origen_falla = deLista(d.origen_falla, ORIGENES, 'Dónde se originó');
+  if (hay('porques')) {
+    const ps = (Array.isArray(d.porques) ? d.porques : d.porques == null ? [] : [d.porques]).map((x) => texto(x, 1000)).filter(Boolean);
+    if (ps.length > 5) throw new HttpError(400, 'Van hasta cinco «¿por qué?».');
+    out.porques = ps.length ? JSON.stringify(ps) : null;
+  }
+  if (hay('no_detectado')) out.no_detectado = opcional(d.no_detectado, 4000);
+  if (hay('verif_criterio')) out.verif_criterio = opcional(d.verif_criterio, 2000);
+  if (hay('verif_fecha')) out.verif_fecha = fecha(d.verif_fecha, 'Fecha para revisar la eficacia');
+  for (const k of COSTOS) if (hay(k)) out[k] = numero(d[k], 'Costo');
+  if (hay('recupero')) out.recupero = numero(d.recupero, 'Recuperado del proveedor');
+  if (hay('proveedor')) out.proveedor = opcional(d.proveedor, 200);
+  if (hay('proveedor_reclamo')) out.proveedor_reclamo = fecha(d.proveedor_reclamo, 'Cuándo se le reclamó al proveedor');
+  if (hay('proveedor_respuesta')) out.proveedor_respuesta = opcional(d.proveedor_respuesta, 4000);
+  if (hay('cliente_contacto')) out.cliente_contacto = fecha(d.cliente_contacto, 'Cuándo se le habló al cliente');
+  if (hay('cliente_oferta')) out.cliente_oferta = opcional(d.cliente_oferta, 4000);
+  if (hay('cliente_acepto')) out.cliente_acepto = deLista(d.cliente_acepto, ACEPTO, '¿Lo aceptó?');
+  if (hay('satisfaccion')) {
+    const v = d.satisfaccion == null || d.satisfaccion === '' ? null : Number(d.satisfaccion);
+    if (v != null && !(Number.isInteger(v) && v >= 1 && v <= 5)) throw new HttpError(400, 'Qué tan conforme quedó el cliente va del 1 al 5.');
+    out.satisfaccion = v;
+  }
+  if (hay('satisfaccion_obs')) out.satisfaccion_obs = opcional(d.satisfaccion_obs, 2000);
   return out;
+}
+
+export function porquesDe(v: unknown): string[] {
+  if (Array.isArray(v)) return v as string[];
+  try { const a = JSON.parse(String(v ?? '[]')); return Array.isArray(a) ? a : []; } catch { return []; }
+}
+
+type Valores = Partial<Record<Campo, string | number | null>>;
+// El costo desglosado (P12): si cargan alguna parte, el total es la suma menos lo recuperado del proveedor.
+function totalCosto(m: Valores, c: Valores) {
+  if (![...COSTOS, 'recupero'].some((k) => k in c)) return;
+  const partes = COSTOS.map((k) => m[k]).filter((x): x is number => typeof x === 'number');
+  if (!partes.length && m.recupero == null) return;
+  c.costo = Math.round((partes.reduce((a, b) => a + b, 0) - (Number(m.recupero) || 0)) * 100) / 100;
+}
+
+// Lo que tiene que estar para dar por resuelta una no conformidad (P7, P8, P10): resuelta para el cliente («En
+// verificación») o cerrada. Solo al pasar a ese estado: lo que ya estaba cerrado (o vino de Studio) no se toca.
+function alResolver(m: Valores, estado: string, previo: string | null) {
+  const resuelve = (e: string | null) => e === VERIFICACION || e === CERRADA;
+  if (!resuelve(estado) || estado === previo) return;
+  const falta: string[] = [];
+  const t = (k: Campo) => String(m[k] ?? '').trim();
+  if (!t('accion')) falta.push('qué hicimos con este pedido');
+  if (!t('origen_falla')) falta.push('dónde se originó');
+  if (!t('correctiva') && !t('correctiva_motivo')) falta.push('qué cambiamos para que no vuelva a pasar (o por qué no hace falta)');
+  // ISO 10002 7.9: si el cliente no aceptó la solución, el reclamo sigue abierto (parte 6).
+  if (m.cliente_acepto === 'No') throw new HttpError(400, 'El cliente no aceptó lo que le ofrecimos: la no conformidad sigue abierta hasta ofrecerle otra cosa que acepte.');
+  if (GRAVES.includes(String(m.severidad ?? ''))) {
+    if (porquesDe(m.porques).length < 3) falta.push(`al menos tres «¿por qué?» (es ${m.severidad})`);
+    if (!t('no_detectado')) falta.push(`por qué no lo vimos antes de entregar (es ${m.severidad})`);
+  }
+  if (estado === VERIFICACION && t('correctiva') && !t('verif_criterio')) falta.push('cómo vamos a saber que funcionó (criterio de verificación)');
+  if (estado === CERRADA) {
+    if (m.verificacion === 'No eficaz') throw new HttpError(400, 'Si no fue eficaz no se cierra: cargá otra acción correctiva y dejala «Reabierta» o «En proceso».');
+    if (t('correctiva') && m.verificacion !== 'Eficaz') falta.push('la verificación: «Eficaz» si no se repitió');
+  }
+  if (falta.length) throw new HttpError(400, `Para pasarla a «${estado}» falta: ${falta.join('; ')}.`);
+}
+
+// Al pasar a «En verificación» o «Cerrada»: la fecha en que quedó resuelta para el cliente, la fecha para revisar la eficacia
+// y, si no hay acción correctiva (no hacía falta), la verificación «No aplica».
+function completarAlResolver(m: Valores, c: Valores, previa: { estado?: string | null; resuelta_at?: string | null } | null) {
+  const estado = String(m.estado ?? '');
+  if (estado !== VERIFICACION && estado !== CERRADA) return;
+  if (!previa?.resuelta_at) c.resuelta_at = now();
+  if (estado === VERIFICACION && String(m.correctiva ?? '').trim() && !m.verif_fecha) c.verif_fecha = sumarDias(hoy(), DIAS_VERIFICAR);
+  if (!String(m.correctiva ?? '').trim() && !m.verificacion) c.verificacion = 'No aplica';
 }
 
 export async function crearNc(env: Env, ctx: Ctx, d: Record<string, unknown>) {
@@ -307,16 +433,12 @@ export async function crearNc(env: Env, ctx: Ctx, d: Record<string, unknown>) {
   if (!c.destino) throw new HttpError(400, 'Elegí a quién va: Administración o Producción.');
   for (const k of TRATAMIENTO) if (k in c && !gestiona(user)) throw new HttpError(403, 'El tratamiento (acción, área, responsable, estado) lo completa quien gestiona las no conformidades.');
   const items = await itemsValidos(db, ctx, recordId, d.items);
-  // Del pedido: PDV, cliente, unidad, ejecutiva y empresa.
-  const props = JSON.parse(rec.props || '{}') as Record<string, unknown>;
-  const pdv = await db.prepare('SELECT task_id, npdv, cliente FROM produccion WHERE record_id = ? AND es_pdv = 1 ORDER BY leido_at DESC LIMIT 1').bind(recordId)
-    .first<{ task_id: string; npdv: string | null; cliente: string | null }>();
-  const emp = await db.prepare(`SELECT r.id, r.name FROM associations a JOIN records r ON r.id = a.to_id AND r.archived = 0
-      WHERE a.from_id = ? AND a.to_type = 'company' ORDER BY a.is_primary DESC, a.created_at LIMIT 1`).bind(recordId).first<{ id: number; name: string }>();
-  const npdv = pdv?.npdv ?? (props.pdv_finnegans != null ? String(props.pdv_finnegans) : null);
-  const cliente = emp?.name ?? pdv?.cliente ?? (texto(props.cliente_clickup, 200) || null);
+  const { emp, pdv, npdv, cliente, props } = await delPedido(db, rec);
   const t = now();
   const estado = (c.estado as string | undefined) ?? PENDIENTE;
+  totalCosto(c, c);
+  alResolver({ ...c, estado }, estado, null);
+  completarAlResolver({ ...c, estado }, c, null);
   const origen = ctx.source === 'mcp' ? 'mcp' : 'hub';
   const fila = await db.prepare(`INSERT INTO no_conformidades (numero, record_id, company_id, pdv_task, npdv, cliente, unidad, vendedor_id, fecha_reclamo, canal, canal_otro,
       destino, causa, severidad, evento, fecha_preferida, descripcion, accion, area, responsable_id, fecha_solucion, costo, estado, fecha_cierre, verificacion, obs,
@@ -330,13 +452,32 @@ export async function crearNc(env: Env, ctx: Ctx, d: Record<string, unknown>) {
     items.length && c.todos_productos ? 1 : 0, origen, user.id, t, user.id, t,
   ).first<{ id: number; numero: number }>();
   const id = fila!.id;
+  const extra = NUEVOS.filter((k) => k in c);
   await db.batch([
+    ...(extra.length ? [db.prepare(`UPDATE no_conformidades SET ${extra.map((k) => `${k} = ?`).join(', ')} WHERE id = ?`).bind(...extra.map((k) => c[k] ?? null), id)] : []),
     ...items.map((i) => db.prepare('INSERT INTO no_conformidad_items (nc_id, task_id, codigo, nombre, cantidad, afectada, proveedor, impresor) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
       .bind(id, i.task_id, i.codigo, i.nombre, i.cantidad, i.afectada, i.proveedor, i.impresor)),
     historial(db, ctx, id, 'estado', null, estado),
   ]);
+  await avisarNc(db, ctx, await leerNc(db, id));
   return verNc(db, ctx, id);
 }
+
+// Del pedido: PDV, cliente, unidad y empresa.
+async function delPedido(db: D1Database, rec: { id: number; props: string }) {
+  const props = JSON.parse(rec.props || '{}') as Record<string, unknown>;
+  const pdv = await db.prepare('SELECT task_id, npdv, cliente FROM produccion WHERE record_id = ? AND es_pdv = 1 ORDER BY leido_at DESC LIMIT 1').bind(rec.id)
+    .first<{ task_id: string; npdv: string | null; cliente: string | null }>();
+  const emp = await db.prepare(`SELECT r.id, r.name FROM associations a JOIN records r ON r.id = a.to_id AND r.archived = 0
+      WHERE a.from_id = ? AND a.to_type = 'company' ORDER BY a.is_primary DESC, a.created_at LIMIT 1`).bind(rec.id).first<{ id: number; name: string }>();
+  const npdv = pdv?.npdv ?? (props.pdv_finnegans != null ? String(props.pdv_finnegans) : null);
+  const cliente = emp?.name ?? pdv?.cliente ?? (texto(props.cliente_clickup, 200) || null);
+  return { emp, pdv, npdv, cliente, props };
+}
+
+// Las columnas de la parte 4, que el alta guarda aparte.
+const NUEVOS = ['contencion', 'correctiva', 'correctiva_motivo', 'origen_falla', 'porques', 'no_detectado', 'verif_criterio', 'verif_fecha', 'resuelta_at',
+  ...COSTOS, 'recupero', 'proveedor', 'proveedor_reclamo', 'proveedor_respuesta', ...CLIENTE] as const;
 
 function historial(db: D1Database, ctx: Ctx, ncId: number, campo: string, de: unknown, a: unknown) {
   const s = (v: unknown) => (v == null || v === '' ? null : String(v).slice(0, 500));
@@ -355,13 +496,36 @@ export async function editarNc(env: Env, ctx: Ctx, id: number, d: Record<string,
   }
   const c = await campos(db, d);
   if ('descripcion' in c && !c.descripcion) throw new HttpError(400, 'La descripción no puede quedar vacía.');
+  // Cambiar la fecha comprometida de solución pide el motivo, que queda en el historial (parte 5, P4).
+  const motivoFecha = 'fecha_solucion' in c && previa.fecha_solucion && c.fecha_solucion !== previa.fecha_solucion ? texto(d.motivo_fecha, 500) : null;
+  if (motivoFecha === '') throw new HttpError(400, `Contá por qué cambia la fecha comprometida de solución de ${previa.codigo} (motivo_fecha).`);
   if ('destino' in c && !c.destino) throw new HttpError(400, 'Falta a quién va: Administración o Producción.');
   const trata = TRATAMIENTO.filter((k) => k in c && c[k] !== (previa as unknown as Record<string, unknown>)[k]);
+  const delCliente = CLIENTE.filter((k) => k in c && c[k] !== (previa as unknown as Record<string, unknown>)[k]);
+  if (delCliente.length && !tocaTratamiento(user, previa) && previa.vendedor_id !== user.id && previa.created_by !== user.id) {
+    throw new HttpError(403, `Lo que se habló con el cliente en ${previa.codigo} lo cargan la ejecutiva de la cuenta, quien la cargó y quien tiene el tratamiento.`);
+  }
   if (trata.length && !tocaTratamiento(user, previa)) {
     throw new HttpError(403, `El tratamiento de ${previa.codigo} lo cambian quien gestiona las no conformidades (administradores y Producción), su responsable y el área a la que le toca.`);
   }
+  // Resolverla (parte 4): lo que tiene que estar, y lo que se completa solo.
+  const m = { ...(previa as unknown as Valores), ...c };
+  totalCosto(m, c);
+  if (c.estado && c.estado !== previa.estado) {
+    alResolver(m, String(c.estado), previa.estado);
+    completarAlResolver(m, c, previa);
+  }
   // Volver a abrir una cerrada: «Reabierta». Cerrar: con la fecha de hoy si no la pusieron.
   if (c.estado === CERRADA && previa.estado !== CERRADA && !('fecha_cierre' in c && c.fecha_cierre)) c.fecha_cierre = previa.fecha_cierre ?? hoy();
+  // Una que vino de Studio sin pedido: quien la gestiona le pone el pedido (y con él, la empresa, el PDV y la ejecutiva).
+  if (d.record_id != null && d.record_id !== '' && Number(d.record_id) !== previa.record_id) {
+    if (previa.record_id) throw new HttpError(400, `${previa.codigo} ya está en un pedido: no se cambia.`);
+    if (!gestiona(user)) throw new HttpError(403, 'El pedido de una no conformidad que no tiene lo pone quien las gestiona (administradores y Producción).');
+    const rec = await pedidoVisible(db, user, Number(d.record_id));
+    const p = await delPedido(db, rec);
+    Object.assign(c, { record_id: rec.id, company_id: p.emp?.id ?? null, pdv_task: p.pdv?.task_id ?? null, npdv: p.npdv, cliente: p.cliente,
+      vendedor_id: rec.owner_id ?? null, unidad: opcional(p.props.unidad_de_negocio, 80) });
+  }
   const cambios = (Object.keys(c) as Campo[]).filter((k) => c[k] !== (previa as unknown as Record<string, unknown>)[k]);
   const items = 'items' in d ? await itemsValidos(db, ctx, previa.record_id, d.items) : null;
   if (!cambios.length && !items) return verNc(db, ctx, id);
@@ -371,6 +535,7 @@ export async function editarNc(env: Env, ctx: Ctx, id: number, d: Record<string,
     stmts.push(db.prepare(`UPDATE no_conformidades SET ${cambios.map((k) => `${k} = ?`).join(', ')}, updated_by = ?, updated_at = ? WHERE id = ?`)
       .bind(...cambios.map((k) => c[k] ?? null), user.id, t, id));
     for (const k of cambios) stmts.push(historial(db, ctx, id, k, (previa as unknown as Record<string, unknown>)[k], c[k]));
+    if (motivoFecha) stmts.push(historial(db, ctx, id, 'motivo del cambio de fecha', null, motivoFecha));
   }
   if (items) {
     stmts.push(db.prepare('DELETE FROM no_conformidad_items WHERE nc_id = ?').bind(id));
@@ -380,7 +545,16 @@ export async function editarNc(env: Env, ctx: Ctx, id: number, d: Record<string,
     if (!cambios.length) stmts.push(db.prepare('UPDATE no_conformidades SET updated_by = ?, updated_at = ? WHERE id = ?').bind(user.id, t, id));
   }
   await db.batch(stmts);
-  return verNc(db, ctx, id);
+  const nueva = await leerNc(db, id);
+  await avisarNc(db, ctx, nueva);
+  // Resuelta para el cliente (o cerrada): la tarea «Resolver NC-…» queda hecha.
+  const resuelta = (e: string) => e === CERRADA || e === VERIFICACION;
+  if (resuelta(nueva.estado) && !resuelta(previa.estado)) await cerrarTareaNc(db, (nueva as unknown as { tarea_id: number | null }).tarea_id);
+  // Si con el cambio dejó de verla (por ejemplo, le pasó la responsabilidad a otra persona), quedó guardado igual.
+  return verNc(db, ctx, id).catch((e) => {
+    if (e instanceof HttpError && e.status === 404) return { ...nueva, ya_no_la_ves: true };
+    throw e;
+  });
 }
 
 export async function borrarNc(env: Env, ctx: Ctx, id: number) {
@@ -465,4 +639,17 @@ export async function ncAbiertasDePedidos(db: D1Database, user: User, ids: numbe
   const { results } = await db.prepare(`SELECT n.record_id, COUNT(*) AS c FROM no_conformidades n WHERE n.deleted_at IS NULL AND n.estado != '${CERRADA}'
       AND n.record_id IN (SELECT value FROM json_each(?)) AND ${await ncVisibleSql(db, user)} GROUP BY n.record_id`).bind(JSON.stringify(ids)).all<{ record_id: number; c: number }>();
   return new Map(results.map((r) => [r.record_id, r.c]));
+}
+
+// ---------- Bitácora (parte 4, P1) ----------
+
+// Una nota fechada, con autor, en la no conformidad. Es un mensaje de la conversación del pedido marcado con la NC: se ve
+// en los dos lugares, y nombrar a alguien (@[Nombre](id)) le manda el aviso de siempre. La escribe quien la ve.
+export async function notaNc(env: Env, ctx: Ctx, id: number, d: { texto?: unknown; body?: unknown }) {
+  canWrite(ctx);
+  const n = await ncVisible(env.DB, ctx.user, id);
+  if (!n.record_id) throw new HttpError(400, `${n.codigo} no tiene pedido: quien gestiona las no conformidades se lo pone y después se le pueden sumar notas.`);
+  const m = await escribir(env.DB, ctx, n.record_id, { body: d.texto ?? d.body, nc_id: id });
+  await env.DB.prepare('UPDATE no_conformidades SET updated_by = ?, updated_at = ? WHERE id = ?').bind(ctx.user.id, now(), id).run();
+  return m;
 }

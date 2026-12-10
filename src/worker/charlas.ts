@@ -183,6 +183,9 @@ export async function armarAgenda(db: D1Database, userId: number, hoy = Date.now
   });
 }
 
+// Una respuesta con palabras (no «...», «mmm» ni ruido).
+export function dijoAlgo(texto: string) { return (texto.match(/\p{L}{2,}/gu) ?? []).length >= 1 && texto.replace(/[^\p{L}]/gu, '').length >= 3; }
+
 function semanaHoy(hoy: number) { return new Date(hoy - ZONA_MS).toISOString().slice(0, 10); }
 
 // La agenda como la lee el agente de voz (variable {{agenda}} del prompt).
@@ -321,12 +324,21 @@ export async function rearmarAgenda(db: D1Database, ctx: Ctx, id: number) {
 
 // Empezar: solo la vendedora (es su voz). Devuelve la dirección firmada de ElevenLabs (sirve 15 minutos, una vez) y las
 // variables del agente. Se puede volver a empezar si se cortó antes de terminar.
+// Se puede (volver a) hacer si no empezó, se cortó o quedó sin datos; y también si quedó «Lista» sin ningún cambio propuesto
+// (no hay nada que se pierda: por ejemplo, una charla en la que el micrófono no andaba).
+async function sePuedeRehacer(db: D1Database, c: CharlaFila) {
+  if (['pendiente', 'en_curso', 'sin_datos'].includes(c.estado)) return true;
+  if (c.estado !== 'revisada') return false;
+  const n = await db.prepare('SELECT COUNT(*) AS n FROM charla_propuestas WHERE charla_id = ?').bind(c.id).first<{ n: number }>();
+  return !n?.n;
+}
+
 export async function iniciarCharla(env: Env, ctx: Ctx, id: number) {
   canWrite(ctx);
   const db = env.DB;
   const c = await fila(db, id);
   if (c.user_id !== ctx.user.id) throw new HttpError(403, 'La charla la hace cada una desde su usuario.');
-  if (!['pendiente', 'en_curso', 'sin_datos'].includes(c.estado)) throw new HttpError(409, 'Esta charla ya se hizo.');
+  if (!(await sePuedeRehacer(db, c))) throw new HttpError(409, 'Esta charla ya se hizo.');
   if (c.semana !== semanaDe()) throw new HttpError(409, 'Esa charla era de otra semana.');
   const cfg = await charlasConfig(db);
   if (!cfg.agent_id) throw new HttpError(409, 'Falta configurar el agente de voz (Configuración → Charla semanal).');
@@ -410,8 +422,9 @@ export async function procesarCharla(env: Env, id: number, opts: { ya?: boolean 
     .map((t) => ({ rol: t.role === 'user' ? 'vendedora' : 'ia', texto: String(t.message).trim(), seg: typeof t.time_in_call_secs === 'number' ? t.time_in_call_secs : null }));
   const duracion = Math.round(conv.metadata?.call_duration_secs ?? 0) || null;
   await db.prepare('UPDATE charlas SET transcripcion = ?, duracion_seg = ? WHERE id = ?').bind(JSON.stringify(lineas), duracion, id).run();
-  if (lineas.filter((l) => l.rol === 'vendedora').length < 2) {
-    await marcar(db, id, 'sin_datos', { detalle: 'La charla fue muy corta: no hubo respuestas para cargar. Se puede volver a hacer.' });
+  // Cuenta solo lo que dijo de verdad: ElevenLabs anota «...» cuando el micrófono no le llegó (caso de Rodrigo del 09/12/2026).
+  if (lineas.filter((l) => l.rol === 'vendedora' && dijoAlgo(l.texto)).length < 2) {
+    await marcar(db, id, 'sin_datos', { detalle: 'No llegó a escucharse nada (¿el micrófono?): no hubo respuestas para cargar. Se puede volver a hacer.' });
     return { estado: 'sin_datos' };
   }
   if (!env.ANTHROPIC_API_KEY) { await marcar(db, id, 'error', { detalle: 'Falta ANTHROPIC_API_KEY para armar las propuestas.' }); return { estado: 'error' }; }

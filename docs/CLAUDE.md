@@ -71,6 +71,9 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   @menciones), `mensaje_ficha` (editar, borrar o reaccionar; solo los propios), `conversaciones` (la bandeja),
   `marcar_conversacion` (leída, no leída, seguir), `comentario_tarea` (editar o borrar los propios) y `tarea_leida`.
   Todos los perfiles, en las fichas que ven; «Solo mira» lee pero no escribe.
+  Chat interno de los pedidos: `escribir_en_ficha` y `marcar_conversacion` con `interno`, y `chat_interno_pedidos`
+  (los pedidos con chat interno y cuántos sin leer). Solo Producción, Logística y admin: al Claude de un comercial o de
+  Back office no le llega nada de eso (las mismas rutas lo filtran).
 - **Pedidos y Facturación** (`pedidosMcp.ts`): `pedido_detalle` (productos, razón social, direcciones, archivos y el
   recuadro Facturación), `negocio_datos_para_facturar`, `facturar_pedido` (pedir, responder al agente, pedir cambios,
   urgente, cancelar; **aprobar sigue solo en la pantalla**), `razon_social_pedido`, `direcciones_pedido` y

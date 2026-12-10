@@ -522,7 +522,7 @@ const RENGLON_SQL = "COALESCE(li.grupo_talle, 'li' || li.id)";
 // servicio (servicios.ts) no cuentan como producto.
 export interface Adjuntos {
   facturas: number; remitos: number; bocetos: number; con_boceto: number; productos: number;
-  mensajes: number;   // de la conversación del pedido (conversacion.ts)
+  mensajes: number;   // de la conversación del pedido (conversacion.ts), sin el chat interno (eso va en el candado)
   // Producción (produccion.ts): quién lo tiene asignado en ClickUp y cuántos artículos están listos.
   produccion?: { asignados: Persona[]; listos: number; total: number };
 }
@@ -534,7 +534,7 @@ export function adjuntosSql(db: D1Database, ids: string, binds: unknown[]) {
       (SELECT COUNT(DISTINCT ${RENGLON_SQL}) FROM line_items li LEFT JOIN products p ON p.code = li.code WHERE li.record_id = r.id AND ${TIPO_SQL()} != 'servicio'
         AND EXISTS (SELECT 1 FROM bocetos b WHERE b.record_id = r.id AND b.archived = 0 AND b.producto IN (li.code, li.name, p.name))) AS con_boceto,
       (SELECT COUNT(DISTINCT ${RENGLON_SQL}) FROM line_items li LEFT JOIN products p ON p.code = li.code WHERE li.record_id = r.id AND ${TIPO_SQL()} != 'servicio') AS productos,
-      (SELECT COUNT(*) FROM mensajes ms WHERE ms.record_id = r.id AND ms.borrado_at IS NULL) AS mensajes${PRODUCCION_TARJETA_SQL}
+      (SELECT COUNT(*) FROM mensajes ms WHERE ms.record_id = r.id AND ms.borrado_at IS NULL AND ms.interno = 0) AS mensajes${PRODUCCION_TARJETA_SQL}
     FROM records r WHERE r.id IN (SELECT id FROM ids)`).bind(...binds);
 }
 type FilaAdjuntos = Omit<Adjuntos, 'produccion'> & { record_id: number; prod_asignados: string | null; prod_total: number; prod_listos: number };

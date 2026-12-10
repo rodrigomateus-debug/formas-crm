@@ -37,7 +37,7 @@ import { pedidosDuplicados } from './pedidosfin';
 import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
 import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from './razones';
 import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoAEmpresa, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
-import { adjunto, bandeja, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
+import { adjunto, bandeja, internos, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { buscarGifs } from './gifs';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
@@ -571,8 +571,8 @@ api.get('/records/:type/:id/conversacion', async (c) => {
 api.post('/records/:type/:id/conversacion', async (c) => {
   canWrite(c.get('ctx'));
   const rec = await registroVisible(c, Number(c.req.param('id')));
-  const b = await c.req.json<{ body?: string; responde_a?: number | null; adjuntos?: number[] }>();
-  return c.json(await escribir(c.env.DB, c.get('ctx'), rec.id, { body: b.body, responde_a: b.responde_a, adjuntos: b.adjuntos }), 201);
+  const b = await c.req.json<{ body?: string; responde_a?: number | null; adjuntos?: number[]; interno?: boolean }>();
+  return c.json(await escribir(c.env.DB, c.get('ctx'), rec.id, { body: b.body, responde_a: b.responde_a, adjuntos: b.adjuntos, interno: b.interno }), 201);
 });
 // Imágenes y archivos del próximo mensaje: se suben al elegirlos (formulario con «archivo» y, en las imágenes, «ancho» y
 // «alto») y van con el mensaje. «imagenes» es el nombre de antes (la pantalla vieja que quede abierta lo sigue usando).
@@ -599,7 +599,8 @@ api.get('/mensaje-adjuntos/:id', async (c) => {
 });
 api.post('/records/:type/:id/conversacion/leido', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
-  return c.json(await marcarLeido(c.env.DB, c.get('ctx'), rec.id, Number((await c.req.json<{ hasta?: number }>()).hasta)));
+  const b = await c.req.json<{ hasta?: number; interno?: boolean }>();
+  return c.json(await marcarLeido(c.env.DB, c.get('ctx'), rec.id, Number(b.hasta), b.interno === true));
 });
 api.put('/records/:type/:id/conversacion/seguir', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
@@ -630,6 +631,9 @@ api.post('/notificaciones/no-leidas', async (c) => c.json(await marcarNotificaci
 // Las conversaciones que sigue el usuario (la bandeja) o, con no_leidas=1, solo las que tienen algo sin leer (el globito).
 // GIFs y stickers de GIPHY para los chats (gifs.ts): la búsqueda pasa por acá para que la clave no salga del Worker.
 api.get('/gifs', async (c) => c.json(await buscarGifs(c.env, { tipo: c.req.query('tipo'), q: c.req.query('q'), pos: c.req.query('pos') })));
+// Los pedidos con chat interno y cuántos sin leer (el candado de las tarjetas de Producción y Cronograma). Solo el equipo.
+api.get('/conversaciones/internos', async (c) => c.json(await internos(c.env.DB, c.get('ctx'),
+  c.req.query('ids') ? String(c.req.query('ids')).split(',').map(Number) : null)));
 api.get('/conversaciones', async (c) => c.json(await bandeja(c.env.DB, c.get('ctx'), { noLeidas: c.req.query('no_leidas') === '1', limite: num(c.req.query('limite')) })));
 
 // Búsqueda global (la lupa de arriba).

@@ -76,6 +76,29 @@ Se controla en el servidor (`muestras.ts`), así vale igual para la pantalla y e
 Las cargadas a mano quedan a nombre de quien las carga (Back office y administradores eligen la dueña). Borrar no hay:
 una muestra que no va se marca devuelta o regalada.
 
+## Importar lo de Formas Studio
+
+Una sola vez, después de publicar (se puede repetir sin duplicar): **Actions → «Importar muestras de Studio» → Run
+workflow** (con «Solo contar» primero, si se quiere ver cuántas hay). El workflow (`importar-muestras-studio.yml`,
+`scripts/importar-muestras-studio.mjs`) lee del KV de Studio (proyecto de Pages `kits-formas`, namespace `KIT_HISTORY`) la
+lista (`muestras:v1:lista`, desde el 1/1/2025) y el seguimiento de cada dueña (`muestras:v1:produccion:estado:<clave>`), y
+lo manda a `POST /hooks/muestras/importar-studio` de a tandas. Necesita `CRM_URL`, `CRM_TOKEN` (de un administrador) y un
+token de Cloudflare que lea ese KV: `STUDIO_CLOUDFLARE_API_TOKEN` o, si no está, `CLOUDFLARE_API_TOKEN` (con «Workers KV
+Storage: Read» y lectura de Pages; o la variable `STUDIO_KV_NAMESPACE` con el id). Imprime solo cantidades.
+
+Por cada muestra (el id de Studio, «EMPRE01:12345», es el mismo de la OC en el Hub):
+
+- si no estaba, se crea con lo de Studio (origen «studio»);
+- si ya la había traído la lectura del Hub y **nadie la movió en el Hub**, toma el estado, desde cuándo, la nota y la dueña
+  de Studio; si ya la movieron en el Hub, gana el Hub;
+- el historial de Studio (sus últimos 30 cambios, con quién) se suma una sola vez, con origen «studio».
+
+La dueña de Studio (la clave de su PERSONAS) se pasa al nombre de la vendedora y de ahí al usuario del Hub
+(`muestrasStudio.ts`, `CLAVES`). Las de quien no es usuaria del Hub quedan con su nombre, para asignarlas.
+
+Después de importar, la pestaña de Studio queda en solo lectura con un enlace al Hub (PR en formas-shop-tablero) y deja de
+moverse: **el Hub pasa a ser el principal**.
+
 ## Conector de Claude
 
 `muestras`, `muestra`, `muestra_editar` y `muestra_cargar` (`muestrasMcp.ts`), por las mismas rutas de la pantalla
@@ -90,4 +113,5 @@ una muestra que no va se marca devuelta o regalada.
 | Rutas | `src/worker/api.ts` (`/recorridos/muestras`), `src/worker/hooks.ts` (`/hooks/muestras/…`) |
 | Conector | `src/worker/muestrasMcp.ts` |
 | Pantalla | `web/src/pages/RecorridosMuestras.tsx` |
+| Importar lo de Studio | `src/worker/muestrasStudio.ts`, `scripts/importar-muestras-studio.mjs`, `.github/workflows/importar-muestras-studio.yml` |
 | Pruebas | `test/muestras.test.mjs` |

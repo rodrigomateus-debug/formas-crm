@@ -39,6 +39,8 @@ export const tienePerfil = (u: Pick<User, 'profile'> & { perfiles?: string | nul
 export const nombresPerfiles = (u: Pick<User, 'profile'> & { perfiles?: string | null }) => perfilesDe(u).map((p) => PROFILE_LABEL[p] ?? p).join(' + ');
 // Del lado comercial (Comercial o Back office, no administradores): sus listas arrancan en «Míos».
 export const ladoComercial = (u: ConPerfil) => u.role !== 'admin' && perfilesDe(u).some((p) => p === 'comercial' || p === 'backoffice');
+// Chat interno de los pedidos (como equipoInterno de src/worker/alcance.ts): Producción, Logística y admin; Back office no.
+export const equipoInterno = (u: ConPerfil) => u.role === 'admin' || tienePerfil(u, 'produccion') || tienePerfil(u, 'logistica');
 const ladoOperaciones = (u: ConPerfil) => u.role !== 'admin' && perfilesDe(u).some((p) => p === 'produccion' || p === 'logistica');
 // Back office: las personas que atiende (las de «Qué ve» → «Lo de estas personas»): ve y edita lo de ellas, se lo asigna y
 // carga a su nombre.

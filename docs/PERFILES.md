@@ -307,6 +307,21 @@ quien los subió o quien gestiona. Juan y Lara, que en Studio veían todas o las
 (Configuración → Usuarios). Se controla en `src/worker/noConformidades.ts` (`veTodas`, `gestiona`, `ncVisibleSql`,
 `tocaTratamiento`), así vale igual para la pantalla y para Claude. Prueba: `test/no-conformidades.test.mjs`.
 
+## Chat interno de los pedidos (pedido de Producción, Rodrigo 10/12/2026)
+
+| Perfil | Ve la pestaña «🔒 Interno» y el candado | Escribe | Lo mencionan ahí |
+|---|---|---|---|
+| Admin | Sí | Sí | Sí |
+| Producción | Sí | Sí | Sí |
+| Logística | Sí | Sí | Sí |
+| Back office | No (decidido por Rodrigo) | No | No |
+| Comercial | No | No | No |
+| Marketing | No | No | No |
+
+Con varios perfiles, cuenta Producción o Logística (Comercial + Producción lo ve). «Solo mira» del equipo lee y no escribe.
+Cada uno edita y borra solo lo suyo (admin borra cualquiera), como en la conversación de todos. Se controla en la API
+(`equipoInterno`, conversacion.ts), no solo en la pantalla, y el conector pasa por las mismas rutas. Ver [CONVERSACION.md](CONVERSACION.md).
+
 ## Barra lateral y pantalla de inicio (pedido de Rodrigo del 16/11/2026)
 
 La barra lateral va en grupos, cada uno con una línea sutil arriba (`App.tsx`):

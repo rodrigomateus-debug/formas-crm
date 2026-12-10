@@ -26,6 +26,7 @@ import { EditarDireccion, lindaDireccion } from './DireccionParada';
 import { LineaNota, NotasLogistica, type NotaLogistica } from '../NotasLogistica';
 import type { ModoHora } from '../ruta';
 import { juntarTalles, textoTalles } from '../talles';
+import { ChipInterno } from './Conversacion';
 const CronogramaRuta = lazy(() => import('./CronogramaRuta'));
 
 export type Tipo = 'entrega' | 'ingreso' | 'retiro_proveedor' | 'egreso' | 'retiro_impresor' | 'ingreso_impresor';
@@ -807,7 +808,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
         })()}
         {t.retira_en && <span className="cr-tag" title="Lo retira el cliente: no es parada de ningún recorrido">Retira en {t.retira_en}</span>}
         {t.movs[0]?.hora && <span className="cr-tag fija" title="Hora fijada en la ruta del día"><Icon name="timer" size={11} />{t.movs[0].hora}</span>}
-        {t.evento && <ChipEvento />}
+        {t.evento && <ChipEvento />}<ChipInterno recordId={t.record_id} />
       </div>
       {desp && <FilaDespacho d={desp} tipo={t.tipo} reloj={colgado ? null : reloj} reprogramar={!!colgado && (desp.estado === 'listo' || desp.estado === 'remitido')}
         sincro={t.tipo === 'entrega' && t.record_id ? <BotonSincronizar chico id={t.record_id} onListo={onSincronizado} /> : undefined} />}

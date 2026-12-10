@@ -119,3 +119,30 @@ Pruebas: `test/notificaciones.test.mjs`.
   la bandeja, la campanita, las citas y el mail se lee «🎞️ GIF» o «✨ Sticker». Solo se muestran como imagen las de GIPHY.
   Un GIF no se edita (se borra).
 - Prueba: `test/gifs.test.mjs` (GIPHY simulado en el puerto 8797).
+
+## Chat interno del pedido (pedido de Producción, Rodrigo 10/12/2026)
+
+Producción y Logística hablan de un pedido sin que lo vean los comerciales («a veces son problemas que se solucionan y
+no quieren preocupar de más»). Admin ve todo. Back office **no** lo ve (decidido por Rodrigo el 10/12/2026).
+
+- **Pantalla**: en la conversación del pedido, a quien es del equipo le aparecen dos pestañas, **Todos** e
+  **🔒 Interno**. La interna tiene fondo ámbar rayado, un aviso fijo («Solo Producción, Logística y administradores. El
+  comercial y Back office no lo ven»), el cuadro de escribir en ámbar y solo sus mensajes (sin la actividad). Cada
+  pestaña se lee aparte y muestra cuántos le faltan leer a la otra. Una mención interna (campanita o mail) abre esa
+  pestaña. Al comercial y a Back office la pestaña no les aparece.
+- **Candado** en las tarjetas y filas de Producción y en las tarjetas del Cronograma (`ChipInterno`): lleno en ámbar si
+  hay mensajes internos sin leer (con el número), con borde si tiene chat interno ya leído. Solo para el equipo.
+- **Quién**: `equipoInterno` (alcance.ts y web/src/lib.tsx): administradores y quien tiene Producción o Logística, también
+  si además tiene un perfil comercial. Solo en pedidos (no en negocios ni contactos).
+- **Base** (migración 0145): `mensajes.interno` y `conversacion_participantes.leido_interno_hasta`. Todo lo que lee
+  mensajes filtra lo interno para quien no es del equipo: la conversación, sus archivos y reacciones, la bandeja y el
+  globito, la campanita, el mail de avisos, «Última actividad» (lo interno no la mueve) y el contador de la tarjeta de
+  Pedidos. Editar, borrar o reaccionar a un mensaje interno, para los demás, da «No existe el mensaje».
+- **Reglas al escribir**: en lo interno solo se menciona a quien es del equipo (si no, error con el nombre); una respuesta
+  queda del mismo lado que el mensaje al que responde; el propietario del pedido (el comercial) no entra a seguirla por lo
+  interno. Las notas de una no conformidad van siempre en la de todos.
+- **API**: `POST /records/order/:id/conversacion` con `interno: true`; `POST …/conversacion/leido` con `interno: true`;
+  `GET /conversaciones/internos?ids=1,2` (el candado). La bandeja (`GET /conversaciones`) suma `internos_no_leidos`.
+- **Conector**: `escribir_en_ficha` (`interno`), `marcar_conversacion` (`interno`), `conversacion_ficha` (trae los
+  internos solo al equipo) y `chat_interno_pedidos`.
+- Prueba: `test/chat-interno.test.mjs`.

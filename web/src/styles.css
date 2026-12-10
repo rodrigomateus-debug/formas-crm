@@ -4065,3 +4065,33 @@ body.movil .llamada-chica { right: 10px; left: 10px; width: auto; bottom: calc(7
 .tabla-dividir th, .tabla-dividir td { padding: 6px 8px; border-bottom: 1px solid var(--ui-line); text-align: left; }
 .tabla-dividir th { font-size: 11.5px; font-weight: 600; color: var(--text-3); }
 .tabla-dividir .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Chat interno de los pedidos (pedido de Producción, 10/12/2026; conversacion.ts): la pestaña «🔒 Interno» del panel de
+   conversación, con fondo ámbar rayado, un aviso fijo de quién lo ve y el cuadro de escribir en ámbar, para que nunca se
+   confunda dónde se está escribiendo. Solo la ven Producción, Logística y admin. */
+.conv-pestanas { display: flex; gap: 2px; padding: 6px 12px 0; border-bottom: 1px solid var(--ui-line); flex: none; background: var(--ui-surface); }
+.conv-pestanas button { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px 8px; font: inherit; font-size: 12.5px; font-weight: 600; color: var(--ui-ink-2);
+  background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; border-radius: var(--r-control) var(--r-control) 0 0; }
+.conv-pestanas button:hover { color: var(--ui-ink); background: var(--ui-surface-sunken); }
+.conv-pestanas button.on { color: var(--accent-ink); border-bottom-color: var(--accent); }
+.conv-pestanas button.int.on { color: var(--ui-warning-ink); border-bottom-color: var(--ui-warning); }
+.conv-pestanas .count { font-size: 10.5px; font-weight: 700; padding: 1px 6px; border-radius: var(--r-pill); line-height: 1.3; }
+.conv-pestanas .count.nuevo { background: var(--ui-negative); color: var(--ui-surface); }
+.conv-pestanas .count.interno { background: var(--ui-warning); color: #fff; }
+.conv.interno .conv-lista { --conv-fondo: color-mix(in srgb, var(--ui-warning-soft) 70%, var(--ui-surface));
+  background: repeating-linear-gradient(135deg, transparent 0 14px, color-mix(in srgb, var(--ui-warning) 6%, transparent) 14px 28px), var(--conv-fondo); }
+.conv.interno .conv-lista .conv-msg .msg-main { background: color-mix(in srgb, var(--ui-warning-soft) 35%, var(--ui-surface)); border-color: color-mix(in srgb, var(--ui-warning) 35%, var(--ui-line));
+  border-left: 3px solid var(--ui-warning); }
+.conv-interno-aviso { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; align-items: center; margin: 4px 0 6px; padding: 7px 10px; font-size: 11.5px; line-height: 1.4;
+  color: var(--ui-warning-ink); background: var(--ui-warning-soft); border: 1px solid color-mix(in srgb, var(--ui-warning) 40%, var(--ui-line)); border-radius: 8px; }
+.conv-vacio-candado { font-size: 26px; }
+.conv-interno-pie { flex: none; display: flex; gap: 6px; align-items: center; padding: 6px 14px 0; font-size: 11px; color: var(--ui-warning-ink); background: var(--ui-surface);
+  border-top: 1px solid color-mix(in srgb, var(--ui-warning) 40%, var(--ui-line)); }
+.conv.interno .conv-interno-pie + .conv-escribir { border-top: 0; padding-top: 6px; }
+.conv.interno .conv-escribir textarea.input { border-color: color-mix(in srgb, var(--ui-warning) 55%, var(--ui-line)); background: color-mix(in srgb, var(--ui-warning-soft) 30%, var(--ui-surface)); }
+.conv.interno .conv-escribir .conv-enviar.btn.primary { background: var(--ui-warning-ink); border-color: var(--ui-warning-ink); }
+/* El candado de las tarjetas de Producción y Cronograma: lleno si hay mensajes internos sin leer, con borde si ya se leyó. */
+.chip-interno { display: inline-flex; align-items: center; gap: 3px; flex: none; font-size: 10px; line-height: 1; padding: 2px 6px; border-radius: var(--r-pill);
+  color: var(--ui-warning-ink); background: var(--ui-surface); border: 1px solid color-mix(in srgb, var(--ui-warning) 55%, var(--ui-line)); vertical-align: middle; margin-left: 4px; }
+.chip-interno b { font-size: 10.5px; font-weight: 700; }
+.chip-interno.nuevo { background: var(--ui-warning-ink); border-color: var(--ui-warning-ink); color: #fff; }

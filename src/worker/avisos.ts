@@ -2,6 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { b64url, serviceToken } from './google';
 import { Budget, OutOfBudget } from './budget';
 import { textoPlano } from './conversacion';
+import { equipoInternoSql } from './alcance';
 
 // Avisos por mail del CRM, por Gmail con la cuenta de servicio (permiso gmail.send en la delegación de dominio):
 // - Resumen del día: a la mañana (días hábiles), las tareas que vencen hoy y las vencidas de cada persona.
@@ -163,13 +164,13 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
   const { results } = await db.prepare(`SELECT v.id, v.user_id, v.kind, v.record_id, v.activity_id, v.document_id, v.nc_id, CASE WHEN v.nc_id IS NOT NULL AND (nc.id IS NULL OR nc.deleted_at IS NOT NULL) THEN 1 END AS nc_borrada, v.created_at, u.email, u.name AS user_name, u.avisos_mail,
       p.name AS by_name, r.name AS rec_name, r.object_type AS rec_type, a.subject AS act_subject, a.due_at AS act_due,
       json_extract(r.props, '$.estado_entrega') AS entrega, json_extract(r.props, '$.falta_entregar') AS falta,
-      CASE WHEN m.borrado_at IS NULL THEN m.body END AS msg_body, v.detalle, CASE WHEN tc.borrado_at IS NULL THEN tc.body END AS com_body
+      CASE WHEN m.borrado_at IS NULL THEN m.body END AS msg_body, m.interno AS msg_interno, ${equipoInternoSql('u')} AS u_equipo, v.detalle, CASE WHEN tc.borrado_at IS NULL THEN tc.body END AS com_body
     FROM avisos v JOIN users u ON u.id = v.user_id AND u.active = 1 LEFT JOIN users p ON p.id = v.by_user
     LEFT JOIN records r ON r.id = v.record_id LEFT JOIN activities a ON a.id = v.activity_id LEFT JOIN mensajes m ON m.id = v.mensaje_id
     LEFT JOIN tarea_comentarios tc ON tc.id = v.comentario_id LEFT JOIN no_conformidades nc ON nc.id = v.nc_id
     WHERE v.sent_at IS NULL ORDER BY v.user_id, v.id LIMIT 200`).all<{ id: number; user_id: number; kind: string; nc_id: number | null; nc_borrada: number | null; record_id: number | null; activity_id: number | null; document_id: number | null;
       created_at: string; email: string; user_name: string; avisos_mail: number; by_name: string | null; rec_name: string | null; rec_type: string | null; act_subject: string | null; act_due: string | null;
-      entrega: string | null; falta: string | null; msg_body: string | null; detalle: string | null; com_body: string | null }>();
+      entrega: string | null; falta: string | null; msg_body: string | null; msg_interno: number | null; u_equipo: number; detalle: string | null; com_body: string | null }>();
   const porPersona = new Map<number, typeof results>();
   for (const r of results) porPersona.set(r.user_id, [...(porPersona.get(r.user_id) ?? []), r]);
   const marcar = (ids: number[], error: string | null) => db.batch(ids.map((id) => db.prepare('UPDATE avisos SET sent_at = ?, error = ? WHERE id = ?').bind(new Date().toISOString(), error, id)));
@@ -179,7 +180,8 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
     const resueltas = todas.filter((r) => r.kind === 'entrega' && r.entrega !== 'parcial' && r.entrega !== 'diferencias').map((r) => r.id);
     if (resueltas.length) await marcar(resueltas, 'ya no falta nada');
     // Una mención en un mensaje que después se borró no se avisa.
-    const borradas = todas.filter((r) => (r.kind === 'mencion' && r.msg_body == null) || (r.kind === 'tarea_mencion' && r.com_body == null) || r.nc_borrada).map((r) => r.id);
+    // Una mención interna a quien ya no es del equipo (le cambiaron el perfil) tampoco.
+    const borradas = todas.filter((r) => (r.kind === 'mencion' && (r.msg_body == null || (r.msg_interno && !r.u_equipo))) || (r.kind === 'tarea_mencion' && r.com_body == null) || r.nc_borrada).map((r) => r.id);
     if (borradas.length) await marcar(borradas, 'mensaje borrado');
     resueltas.push(...borradas);
     // Solo a quien tiene «Avisos por mail» prendido (lo de los demás se marca y no sale). Las no conformidades salen igual
@@ -202,7 +204,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : r.kind === 'tarea_mencion'
       ? { titulo: r.act_subject || 'Tarea', detalle: `${r.by_name ?? 'Alguien'}: «${recorte(textoPlano(r.com_body ?? ''))}»`, url: `${APP_URL(env)}/tasks?tarea=${r.activity_id}` }
       : r.kind === 'mencion'
-      ? { titulo: r.rec_name || 'Conversación', detalle: `${r.by_name ?? 'Alguien'}: «${recorte(textoPlano(r.msg_body ?? ''))}»`, url: r.record_id && r.rec_type ? `${APP_URL(env)}/${PATHS[r.rec_type]}/${r.record_id}?conversacion=1` : APP_URL(env) }
+      ? { titulo: r.rec_name || 'Conversación', detalle: `${r.msg_interno ? '🔒 Chat interno · ' : ''}${r.by_name ?? 'Alguien'}: «${recorte(textoPlano(r.msg_body ?? ''))}»`, url: r.record_id && r.rec_type ? `${APP_URL(env)}/${PATHS[r.rec_type]}/${r.record_id}?conversacion=1` : APP_URL(env) }
       : r.kind === 'colgado'
       ? { titulo: r.rec_name || 'Pedido', detalle: `quedó pendiente en el cronograma · ${recorte(r.detalle ?? '')}${r.by_name ? ` · lo dejó ${r.by_name}` : ''}`, url: `${APP_URL(env)}/orders/${r.record_id}` }
       // Los colgados que ya se pueden reprogramar (a Logística) o que llevan una semana (al responsable): cronograma.ts.

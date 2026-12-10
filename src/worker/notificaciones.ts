@@ -1,6 +1,6 @@
 import type { Ctx } from './env';
 import { now } from './env';
-import { visibleSql } from './alcance';
+import { equipoInterno, visibleSql } from './alcance';
 import { textoPlano } from './conversacion';
 
 // La campanita de arriba (pedido de Rodrigo del 13/11/2026): lo que le pasó a cada uno en el CRM, lo último primero, con
@@ -20,7 +20,8 @@ export interface Notificacion {
 // Lo que se puede mostrar: de registros que todavía existen y que la persona ve; las menciones y respuestas de mensajes
 // borrados, no.
 const FILTRO = (user: Ctx['user']) => `v.user_id = ?1 AND (v.record_id IS NULL OR (r.id IS NOT NULL AND r.archived = 0 AND ${visibleSql('r', user)}))
-  AND NOT (v.kind IN ('mencion', 'respuesta') AND (m.id IS NULL OR m.borrado_at IS NOT NULL))
+  AND NOT (v.kind IN ('mencion', 'respuesta') AND (m.id IS NULL OR m.borrado_at IS NOT NULL))${equipoInterno(user) ? '' : `
+  AND COALESCE(m.interno, 0) = 0`}
   AND NOT (v.kind IN ('tarea', 'tarea_mencion', 'tarea_comentario') AND (a.id IS NULL OR a.archived = 1))
   AND NOT (v.kind IN ('tarea_mencion', 'tarea_comentario') AND (tc.id IS NULL OR tc.borrado_at IS NOT NULL)) AND NOT (v.kind = 'encargo' AND e.id IS NULL)
   AND NOT (v.idea_id IS NOT NULL AND (i.id IS NULL OR i.borrada_at IS NOT NULL))

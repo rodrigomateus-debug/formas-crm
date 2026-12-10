@@ -90,6 +90,12 @@ export const esOperaciones = (u: User) => ladoOperaciones(u) && !ladoComercial(u
 // de Mili y lo de Sonia, asignarles ventas y pedir en nombre de ellas»). Las personas que atiende son las de «Qué ve» →
 // «Lo de estas personas» (`ve_usuarios`): con este perfil, lo de ellas lo ve, lo edita, se lo asigna y lo carga a su nombre
 // como si fuera suyo (`propios`). Sin el perfil, esas personas son solo para ver.
+// Chat interno de los pedidos (pedido de Producción, Rodrigo 10/12/2026; conversacion.ts): lo ven y escriben Producción,
+// Logística y los administradores. Back office y Comercial no (decidido por Rodrigo el 10/12/2026), salvo que además tengan
+// Producción o Logística (perfiles mixtos: cuenta el de operaciones).
+export const equipoInterno = (u: Pick<User, 'profile' | 'perfiles' | 'role'>) => u.role === 'admin' || tienePerfil(u, 'produccion') || tienePerfil(u, 'logistica');
+// Lo mismo en SQL sobre `users` (con alias), para filtrar menciones y avisos.
+export const equipoInternoSql = (al = '') => `(${al ? `${al}.` : ''}role = 'admin' OR ${conPerfilSql('produccion', al)} OR ${conPerfilSql('logistica', al)})`;
 export const esBackoffice = (u: User) => u.role !== 'admin' && tienePerfil(u, 'backoffice');
 // Marketing (pedido de Rodrigo del 01/12/2026, «armemos un perfil para marketing y dáselo a Eros»). Trabaja con la base
 // comercial para campañas, no con los pedidos ni con operaciones. Va solo (como Admin: elegirlo saca los demás perfiles).

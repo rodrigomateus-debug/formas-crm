@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { http, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando } from '../lib';
+import { equipoInterno, http, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando } from '../lib';
 import { Avatar, EstadoClickup, UserAvatar } from '../components';
 import { RecordPreview } from './RecordPage';
 import { VistaPdf } from './Bocetos';
@@ -18,6 +18,7 @@ export interface Mensaje {
   responde_a: number | null; source: string; editado_at: string | null; borrado_at: string | null; created_at: string; adjuntos: Adjunto[];
   reacciones?: Array<{ emoji: string; users: number[] }>;
   nc_id?: number | null; nc_numero?: number | null;   // nota de la bitácora de una no conformidad
+  interno?: boolean;   // del chat interno del pedido (solo Producción, Logística y admin lo reciben)
 }
 export interface Adjunto { id: number; nombre: string; mime: string; size: number; ancho: number | null; alto: number | null }
 const urlImagen = (id: number, descargar = false) => `/api/mensaje-adjuntos/${id}${descargar ? '?descargar=1' : ''}`;
@@ -30,14 +31,16 @@ type Evento =
       curvas: Curvas; producto: string | null; user_id: number | null }
   | { key: string; kind: 'actividad'; at: string; activity_id: number; tipo: string; subject: string; body: string; direction: string | null; status: string | null; due_at: string | null; user_id: number | null };
 type Item = Mensaje | Evento;
-interface Participante { user_id: number; leido_hasta: number; siguiendo: boolean; motivo: string | null }
-interface Respuesta { ahora: string; nombre?: string; items: Item[]; participantes: Participante[]; siguiendo: boolean; leido_hasta: number; estados?: Array<{ status: string; color: string }> }
+interface Participante { user_id: number; leido_hasta: number; leido_interno_hasta?: number; siguiendo: boolean; motivo: string | null }
+interface Respuesta { ahora: string; nombre?: string; items: Item[]; participantes: Participante[]; siguiendo: boolean; leido_hasta: number; estados?: Array<{ status: string; color: string }>;
+  interno?: boolean; leido_interno_hasta?: number }
 
 // ---------- Mensajes sin leer (el globito del menú y de las tarjetas) ----------
 
 export interface ConvResumen {
   record_id: number; object_type: ObjectType; name: string; no_leidos: number; menciones: number; ultimo_id: number;
-  ultimo: { id: number; user_id: number | null; body: string; created_at: string } | null;
+  internos_no_leidos?: number;   // de no_leidos, los del chat interno (solo Producción, Logística y admin)
+  ultimo: { id: number; user_id: number | null; body: string; created_at: string; interno?: boolean } | null;
 }
 interface NoLeidas { no_leidos: number; menciones: number; conversaciones: ConvResumen[] }
 let noLeidas: NoLeidas = { no_leidos: 0, menciones: 0, conversaciones: [] };
@@ -78,6 +81,45 @@ export function ChatChip({ recordId, mensajes }: { recordId: number; mensajes: n
       <Icon name="chat" size={14} /><span className="n">{sin ? (sin.menciones ? '@' : '') + sin.no_leidos : mensajes}</span>
     </span>
   );
+}
+
+// ---------- Chat interno: el candado de las tarjetas de Producción y Cronograma ----------
+
+// Los pedidos con chat interno y cuántos no leyó (GET /conversaciones/internos). Una sola pedida para toda la pantalla, que
+// se refresca con los no leídos. Solo para el equipo (Producción, Logística y admin): a los demás no les aparece nada.
+interface Internos { [recordId: number]: { total: number; no_leidos: number } }
+let internosCache: Internos = {};
+const oyentesInternos = new Set<(n: Internos) => void>();
+let pidiendoInternos: Promise<void> | null = null;
+let relojInternos: ReturnType<typeof setInterval> | null = null;
+export function refrescarInternos() {
+  pidiendoInternos ??= http<{ pedidos: Internos }>('GET', '/conversaciones/internos')
+    .then((r) => { internosCache = r.pedidos; oyentesInternos.forEach((f) => f(r.pedidos)); }, () => undefined)
+    .finally(() => { pidiendoInternos = null; });
+  return pidiendoInternos;
+}
+function useInternos(activo: boolean) {
+  const [v, setV] = useState(internosCache);
+  useEffect(() => {
+    if (!activo) return;
+    oyentesInternos.add(setV);
+    if (!relojInternos) {
+      refrescarInternos();
+      relojInternos = setInterval(() => { if (document.visibilityState === 'visible') refrescarInternos(); }, 60_000);
+    }
+    return () => { oyentesInternos.delete(setV); };
+  }, [activo]);
+  return v;
+}
+// Lleno (ámbar): hay mensajes internos sin leer. Con borde: tiene chat interno, ya leído. Sin chat interno, nada.
+export function ChipInterno({ recordId }: { recordId: number | null | undefined }) {
+  const { meta } = useMeta();
+  const activo = !!meta.me && equipoInterno(meta.me);
+  const todos = useInternos(activo);
+  const x = recordId ? todos[recordId] : undefined;
+  if (!activo || !x) return null;
+  const titulo = x.no_leidos ? `Chat interno: ${x.no_leidos} sin leer (lo ven Producción, Logística y admin)` : `Chat interno: ${x.total} ${x.total === 1 ? 'mensaje' : 'mensajes'}, ya leído`;
+  return <span className={`chip-interno${x.no_leidos ? ' nuevo' : ''}`} title={titulo} aria-label={titulo}>🔒{x.no_leidos ? <b>{x.no_leidos}</b> : null}</span>;
 }
 
 // ---------- Texto con menciones y links ----------
@@ -283,8 +325,9 @@ function GrupoEventos({ evs, type, estados, abierto, onToggle }: {
 
 // ---------- Escribir: el cuadro con @menciones ----------
 
-function useUsuariosMencionables(meta: Meta) {
-  return useMemo(() => meta.users.filter((u) => u.active && !u.deleted_at), [meta.users]);
+// En el chat interno, solo se puede mencionar al equipo (el servidor tampoco deja otra cosa).
+function useUsuariosMencionables(meta: Meta, soloEquipo = false) {
+  return useMemo(() => meta.users.filter((u) => u.active && !u.deleted_at && (!soloEquipo || equipoInterno(u))), [meta.users, soloEquipo]);
 }
 const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -305,9 +348,9 @@ async function medidas(f: File): Promise<{ ancho?: number; alto?: number }> {
   try { const b = await createImageBitmap(f); const m = { ancho: b.width, alto: b.height }; b.close(); return m; } catch { return {}; }
 }
 
-export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar, onCancelar, placeholder, autoFocus, subirA, registrarSoltar }: {
+export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar, onCancelar, placeholder, autoFocus, subirA, registrarSoltar, soloEquipo }: {
   inicial?: string; respondiendo?: ReactNode; onCancelarRespuesta?: () => void; onEnviar: (body: string, adjuntos: number[]) => Promise<boolean>; onCancelar?: () => void;
-  placeholder?: string; autoFocus?: boolean;
+  placeholder?: string; autoFocus?: boolean; soloEquipo?: boolean;
   // Adónde se suben las imágenes (sin esto, como al editar, no se adjunta nada) y cómo el panel le pasa lo que se suelta encima.
   subirA?: string; registrarSoltar?: (f: ((files: File[]) => void) | null) => void;
 }) {
@@ -357,7 +400,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
   const subiendo = pendientes.some((p) => !p.adj && !p.error);
   const listas = pendientes.filter((p) => p.adj);
   const { meta } = useMeta();
-  const usuarios = useUsuariosMencionables(meta);
+  const usuarios = useUsuariosMencionables(meta, soloEquipo);
   const ini = useMemo(() => aEditable(inicial ?? ''), [inicial]);
   const [texto, setTexto] = useState(ini.texto);
   const [menc, setMenc] = useState(ini.menciones);
@@ -828,6 +871,11 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   // Hasta dónde había leído al abrir: la raya de «Nuevos» queda ahí mientras está abierta.
   const [leidoAlAbrir, setLeidoAlAbrir] = useState<number | null>(null);
   const [filtro, setFiltro] = useState<'todo' | 'mensajes'>(leerFiltro);
+  // Chat interno (pedidos; Producción, Logística y admin): la pestaña «🔒 Interno», que se lee aparte.
+  const [puedeInterno, setPuedeInterno] = useState(false);
+  const [pestana, setPestana] = useState<'todos' | 'interno'>('todos');
+  const [leidoInternoAlAbrir, setLeidoInternoAlAbrir] = useState<number | null>(null);
+  const marcadoInterno = useRef(0);
   const [respondiendo, setRespondiendo] = useState<Mensaje | null>(null);
   const [abajoNuevos, setAbajoNuevos] = useState(0);
   const cursor = useRef<string | null>(null);
@@ -865,6 +913,8 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
     if (inicial) {
       setItems(new Map(r.items.map((it) => [it.key, it])));
       setLeidoAlAbrir(r.leido_hasta);
+      setLeidoInternoAlAbrir(r.leido_interno_hasta ?? 0);
+      setPuedeInterno(!!r.interno);
       setCargado(true);
     } else mezclar(r.items);
     setEstado((s) => ({ participantes: r.participantes, siguiendo: r.siguiendo, estados: r.estados ?? s.estados }));
@@ -872,7 +922,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
 
   useEffect(() => {
     let vivo = true;
-    setCargado(false); setItems(new Map()); cursor.current = null; marcado.current = 0; pegado.current = true;
+    setCargado(false); setItems(new Map()); cursor.current = null; marcado.current = 0; marcadoInterno.current = 0; pegado.current = true; setPestana('todos');
     traer(true).catch((e) => vivo && setError((e as Error).message));
     const t = setInterval(() => { if (document.visibilityState === 'visible') traer(false).catch(() => undefined); }, 12_000);
     const alVolver = () => { if (document.visibilityState === 'visible') traer(false).catch(() => undefined); };
@@ -881,17 +931,35 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   }, [traer]);
 
   const ordenados = useMemo(() => [...items.values()].sort((x, y) => x.at.localeCompare(y.at) || x.key.localeCompare(y.key)), [items]);
-  const mensajes = useMemo(() => ordenados.filter((i): i is Mensaje => i.kind === 'mensaje'), [ordenados]);
-  const porId = useMemo(() => new Map(mensajes.map((m) => [m.id, m])), [mensajes]);
-  const visibles = filtro === 'mensajes' ? mensajes : ordenados;
+  const todosLosMensajes = useMemo(() => ordenados.filter((i): i is Mensaje => i.kind === 'mensaje'), [ordenados]);
+  const porId = useMemo(() => new Map(todosLosMensajes.map((m) => [m.id, m])), [todosLosMensajes]);
+  const enInterno = puedeInterno && pestana === 'interno';
+  // Cada pestaña con lo suyo: «Todos» sin lo interno (con la actividad); «Interno», solo sus mensajes.
+  const publicos = useMemo(() => todosLosMensajes.filter((m) => !m.interno), [todosLosMensajes]);
+  const internos = useMemo(() => todosLosMensajes.filter((m) => m.interno), [todosLosMensajes]);
+  const mensajes = enInterno ? internos : publicos;
+  const visibles = enInterno ? internos : filtro === 'mensajes' ? publicos : ordenados.filter((i) => i.kind !== 'mensaje' || !i.interno);
   const ultimoId = mensajes.length ? Math.max(...mensajes.map((m) => m.id)) : 0;
+  const leidoDe = (p: Participante | undefined, interno: boolean) => (interno ? p?.leido_interno_hasta ?? 0 : p?.leido_hasta ?? 0);
+  const yoPart = estado.participantes.find((p) => p.user_id === me.id);
+  // Lo que falta leer en la otra pestaña (el numerito de la pestaña).
+  const sinLeerEn = (lista: Mensaje[], interno: boolean) => lista.filter((m) => !m.borrado_at && m.user_id !== me.id && m.id > leidoDe(yoPart, interno)).length;
+  const sinLeerTodos = puedeInterno && pestana !== 'todos' ? sinLeerEn(publicos, false) : 0;
+  const sinLeerInterno = puedeInterno && pestana !== 'interno' ? sinLeerEn(internos, true) : 0;
 
-  // Marcar leído lo que está a la vista (si la pestaña está a la vista).
+  // Marcar leído lo que está a la vista (si la pestaña está a la vista): cada pestaña lo suyo.
   useEffect(() => {
-    if (!cargado || ultimoId <= marcado.current || document.visibilityState !== 'visible') return;
-    marcado.current = ultimoId;
-    http('POST', `/records/${type}/${recordId}/conversacion/leido`, { hasta: ultimoId }).then(() => refrescarNoLeidas(), () => undefined);
-  }, [cargado, ultimoId, type, recordId]);
+    const ref = enInterno ? marcadoInterno : marcado;
+    if (!cargado || ultimoId <= ref.current || document.visibilityState !== 'visible') return;
+    ref.current = ultimoId;
+    setEstado((s) => ({ ...s, participantes: s.participantes.map((p) => (p.user_id === me.id ? { ...p, ...(enInterno ? { leido_interno_hasta: Math.max(ultimoId, p.leido_interno_hasta ?? 0) } : { leido_hasta: Math.max(ultimoId, p.leido_hasta) }) } : p)) }));
+    http('POST', `/records/${type}/${recordId}/conversacion/leido`, { hasta: ultimoId, ...(enInterno ? { interno: true } : {}) })
+      .then(() => { refrescarNoLeidas(); if (enInterno) refrescarInternos(); }, () => undefined);
+  }, [cargado, ultimoId, type, recordId, enInterno, me.id]);
+  const cambiarPestana = (p: 'todos' | 'interno') => {
+    if (p === pestana) return;
+    setPestana(p); setRespondiendo(null); pegado.current = true; prevLargo.current = 0;
+  };
 
   // Abajo de todo al abrir y cuando llega algo nuevo (si se estaba abajo); si no, el aviso de «nuevos».
   const largo = visibles.length;
@@ -922,19 +990,25 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   useEffect(() => {
     if (!cargado || !mensaje || fuiA.current === mensaje || !porId.has(mensaje)) return;
     fuiA.current = mensaje;
+    // Una mención del chat interno abre esa pestaña.
+    const destino = porId.get(mensaje)?.interno ? 'interno' : 'todos';
+    if (destino !== pestana) setPestana(destino);
     pegado.current = false;
     setTimeout(() => irA(mensaje), 80);
   }, [cargado, mensaje, porId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const enviar = async (body: string, adjuntos: number[]) => {
     try {
-      const m = await http<Omit<Mensaje, 'key' | 'kind' | 'at'>>('POST', `/records/${type}/${recordId}/conversacion`, { body, responde_a: respondiendo?.id ?? null, adjuntos });
+      const m = await http<Omit<Mensaje, 'key' | 'kind' | 'at'>>('POST', `/records/${type}/${recordId}/conversacion`,
+        { body, responde_a: respondiendo?.id ?? null, adjuntos, ...(enInterno ? { interno: true } : {}) });
       pegado.current = true;
       mezclar([{ ...m, key: `m${m.id}`, kind: 'mensaje', at: m.created_at }]);
       setRespondiendo(null);
-      // Quien escribe pasa a seguirla.
-      setEstado((s) => ({ ...s, siguiendo: true, participantes: s.participantes.some((p) => p.user_id === me.id) ? s.participantes.map((p) => (p.user_id === me.id ? { ...p, siguiendo: true, leido_hasta: m.id } : p))
-        : [...s.participantes, { user_id: me.id, leido_hasta: m.id, siguiendo: true, motivo: 'escribio' }] }));
+      if (enInterno) refrescarInternos();
+      // Quien escribe pasa a seguirla (y leyó hasta acá en esta pestaña).
+      const leyo = enInterno ? { leido_interno_hasta: m.id } : { leido_hasta: m.id };
+      setEstado((s) => ({ ...s, siguiendo: true, participantes: s.participantes.some((p) => p.user_id === me.id) ? s.participantes.map((p) => (p.user_id === me.id ? { ...p, siguiendo: true, ...leyo } : p))
+        : [...s.participantes, { user_id: me.id, leido_hasta: enInterno ? 0 : m.id, leido_interno_hasta: enInterno ? m.id : 0, siguiendo: true, motivo: 'escribio' }] }));
       traer(false).catch(() => undefined);
       return true;
     } catch (e) { toast((e as Error).message, true); return false; }
@@ -952,7 +1026,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   const siguen = estado.participantes.filter((p) => p.siguiendo).map((p) => userOf(meta, p.user_id)).filter((u): u is User => !!u);
   // «Visto por»: en el último mensaje, los que ya lo leyeron (sin contar a quien lo escribió).
   const ultimo = mensajes.filter((m) => !m.borrado_at).at(-1);
-  const vistoUltimo = ultimo ? estado.participantes.filter((p) => p.user_id !== ultimo.user_id && p.leido_hasta >= ultimo.id)
+  const vistoUltimo = ultimo ? estado.participantes.filter((p) => p.user_id !== ultimo.user_id && leidoDe(p, enInterno) >= ultimo.id)
     .map((p) => userOf(meta, p.user_id)).filter((u): u is User => !!u) : [];
   const puedeEscribir = me.role !== 'viewer';
   // Solo en pedidos (los productos con boceto y logo) y para quien puede cambiar cosas.
@@ -965,8 +1039,9 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   let diaAnt = '';
   let autorAnt: { id: number | null; at: number } | null = null;
   let rayaPuesta = false;
+  const leidoAbrir = enInterno ? leidoInternoAlAbrir : leidoAlAbrir;
   return (
-    <section className={`conv ${className}${encima > 0 ? ' soltando' : ''}`} aria-label="Conversación"
+    <section className={`conv ${className}${encima > 0 ? ' soltando' : ''}${enInterno ? ' interno' : ''}`} aria-label={enInterno ? 'Chat interno' : 'Conversación'}
       onDragEnter={(e) => { if (puedeEscribir && conArchivos(e)) { e.preventDefault(); setEncima((n) => n + 1); } }}
       onDragLeave={(e) => { if (conArchivos(e)) setEncima((n) => Math.max(0, n - 1)); }}
       onDragOver={(e) => { if (puedeEscribir && conArchivos(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
@@ -984,18 +1059,35 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
           </span>
         )}
         <span className="grow" />
-        <div className="seg" role="group" aria-label="Qué mostrar">
+        {!enInterno && <div className="seg" role="group" aria-label="Qué mostrar">
           <button className={filtro === 'todo' ? 'on' : ''} onClick={() => { setFiltro('todo'); try { localStorage.setItem('crm:conv-filtro', 'todo'); } catch { /* sin memoria */ } }}>Todo</button>
           <button className={filtro === 'mensajes' ? 'on' : ''} onClick={() => { setFiltro('mensajes'); try { localStorage.setItem('crm:conv-filtro', 'mensajes'); } catch { /* sin memoria */ } }} title="Solo los mensajes, sin la actividad">Mensajes</button>
-        </div>
+        </div>}
         <button className={`btn ghost sm icon${estado.siguiendo ? ' on' : ''}`} onClick={seguir} title={estado.siguiendo ? 'Dejar de seguir (no te cuenta los mensajes nuevos)' : 'Seguir: te cuenta los mensajes nuevos'}
           aria-label={estado.siguiendo ? 'Dejar de seguir' : 'Seguir'} aria-pressed={estado.siguiendo}><Icon name="bell" size={15} /></button>
         {onClose && <button className="btn ghost sm icon" onClick={onClose} aria-label="Cerrar la conversación"><Icon name="x" size={16} /></button>}
       </header>
-      <div className={`conv-lista${filtro === 'todo' ? ' con-riel' : ''}`} ref={lista} onScroll={alScroll}>
+      {puedeInterno && (
+        <div className="conv-pestanas" role="tablist" aria-label="Conversación o chat interno">
+          <button type="button" role="tab" aria-selected={!enInterno} className={!enInterno ? 'on' : ''} onClick={() => cambiarPestana('todos')}
+            title="La conversación de todos: el comercial, Back office, Producción y Logística">
+            Todos{sinLeerTodos > 0 && <span className="count nuevo">{sinLeerTodos}</span>}</button>
+          <button type="button" role="tab" aria-selected={enInterno} className={`int${enInterno ? ' on' : ''}`} onClick={() => cambiarPestana('interno')}
+            title="Solo Producción, Logística y administradores: el comercial no lo ve">
+            <span aria-hidden="true">🔒</span> Interno{sinLeerInterno > 0 && <span className="count interno">{sinLeerInterno}</span>}</button>
+        </div>
+      )}
+      <div className={`conv-lista${filtro === 'todo' && !enInterno ? ' con-riel' : ''}`} ref={lista} onScroll={alScroll}>
         {error && <div className="empty plain">{error}</div>}
         {!cargado && !error && <div className="conv-vacio"><Cargando /></div>}
-        {cargado && !visibles.length && (
+        {cargado && enInterno && <div className="conv-interno-aviso"><span aria-hidden="true">🔒</span> Solo Producción, Logística y administradores. El comercial y Back office no lo ven.</div>}
+        {cargado && enInterno && !visibles.length && (
+          <div className="conv-vacio">
+            <span className="conv-vacio-candado" aria-hidden="true">🔒</span>
+            <p><b>Todavía no hay nada interno.</b><br />Lo que escribas acá queda entre Producción, Logística y administración: ideal para resolver un problema del pedido antes de preocupar al comercial.</p>
+          </div>
+        )}
+        {cargado && !enInterno && !visibles.length && (
           <div className="conv-vacio">
             <Icon name="chat" size={28} />
             <p><b>Todavía no hay comentarios.</b><br />Escribí lo que haga falta del {OBJECTS[type].single.toLowerCase()} y mencioná con @ a quien tenga que enterarse: le llega un aviso. Podés pegar capturas o adjuntar fotos.</p>
@@ -1020,7 +1112,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
             if (dia !== diaAnt) { vaciar(); out.push(<div key={`d${it.key}`} className="conv-dia"><span>{dia}</span></div>); diaAnt = dia; autorAnt = null; }
             if (it.kind !== 'mensaje') { autorAnt = null; tanda.push(it); continue; }
             vaciar();
-            if (!rayaPuesta && leidoAlAbrir != null && it.id > leidoAlAbrir && it.user_id !== me.id) {
+            if (!rayaPuesta && leidoAbrir != null && it.id > leidoAbrir && it.user_id !== me.id) {
               rayaPuesta = true;
               out.push(<div key={`n${it.key}`} className="conv-nuevos"><span>Nuevos</span></div>);
               autorAnt = null;
@@ -1040,8 +1132,10 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
         })()}
       </div>
       {abajoNuevos > 0 && <button className="btn sm conv-hay-nuevos" onClick={irAbajo}>↓ {abajoNuevos === 1 ? 'Hay algo nuevo' : `${abajoNuevos} novedades`}</button>}
+      {puedeEscribir && enInterno && <div className="conv-interno-pie"><span aria-hidden="true">🔒</span> Lo ven Producción, Logística y administradores</div>}
       {puedeEscribir
-        ? <Escribir key={`${type}-${recordId}`} onEnviar={enviar} subirA={`/records/${type}/${recordId}/conversacion/adjuntos`} registrarSoltar={registrarSoltar}
+        ? <Escribir key={`${type}-${recordId}-${enInterno ? 'i' : 't'}`} onEnviar={enviar} subirA={`/records/${type}/${recordId}/conversacion/adjuntos`} registrarSoltar={registrarSoltar}
+          soloEquipo={enInterno} placeholder={enInterno ? 'Escribí al equipo interno… @ para mencionar' : undefined}
           respondiendo={respondiendo ? <>Respondiendo a <b>{userOf(meta, respondiendo.user_id)?.name ?? 'Alguien'}</b>: {textoPlano(respondiendo.body) || '📎 Adjunto'}</> : undefined}
           onCancelarRespuesta={() => setRespondiendo(null)} />
         : <div className="muted small conv-solo-mira">Tu usuario es de «Solo mira»: podés leer la conversación pero no escribir.</div>}
@@ -1087,7 +1181,11 @@ export default function ConversacionesPage() {
   const actualizar = () => { setTick((t) => t + 1); refrescarNoLeidas(); };
   const marcar = async (c: ConvResumen, leida: boolean) => {
     try {
-      if (leida) await http('POST', `/records/${c.object_type}/${c.record_id}/conversacion/leido`, { hasta: c.ultimo_id });
+      if (leida) {
+        await http('POST', `/records/${c.object_type}/${c.record_id}/conversacion/leido`, { hasta: c.ultimo_id });
+        // El chat interno se lee aparte.
+        if (c.internos_no_leidos) await http('POST', `/records/${c.object_type}/${c.record_id}/conversacion/leido`, { hasta: c.ultimo_id, interno: true });
+      }
       else await http('POST', `/records/${c.object_type}/${c.record_id}/conversacion/no-leido`);
       toast(leida ? 'Marcada como leída' : 'Marcada como no leída: vuelve a quedar pendiente');
       actualizar();
@@ -1137,7 +1235,7 @@ export default function ConversacionesPage() {
                     {c.ultimo && (
                       <div className="conv-ultimo">
                         {c.ultimo.user_id ? <UserAvatar id={c.ultimo.user_id} size="xs" /> : null}
-                        <span className="ellipsis"><b>{mio ? 'Vos' : autor?.name.split(' ')[0] ?? 'Alguien'}:</b> <Resaltado texto={c.ultimo.body} nombre={meta.me.name} /></span>
+                        <span className="ellipsis">{c.ultimo.interno && <span className="chip-interno" title="Del chat interno">🔒</span>}<b>{mio ? 'Vos' : autor?.name.split(' ')[0] ?? 'Alguien'}:</b> <Resaltado texto={c.ultimo.body} nombre={meta.me.name} /></span>
                       </div>
                     )}
                   </div>

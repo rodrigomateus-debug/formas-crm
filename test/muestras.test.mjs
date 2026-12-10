@@ -239,3 +239,24 @@ test('muestras: importar lo de Formas Studio (sin duplicar, sin pisar lo que se 
   assert.equal(r2.nuevas, 0);
   assert.equal((await api('GET', `/recorridos/muestras/${m2.id}`)).data.historial.length, h.length, 'el historial de Studio, una sola vez');
 });
+
+test('muestras: más de 30 días en el cliente, aviso a la dueña (una vez) y en Inicio', async () => {
+  const tok = (await api('POST', '/tokens', { name: `Avisos ${RUN}`, source: 'api' })).data.token;
+  const avisar = async () => (await fetch(`${BASE}/hooks/muestras/avisar`, { method: 'POST', headers: { authorization: `Bearer ${tok}` } })).json();
+  assert.equal((await fetch(`${BASE}/hooks/muestras/avisar`, { method: 'POST' })).status, 401, 'sin token, no');
+  // La de Lu que vino de Studio: en el cliente hace 40 días.
+  const m2 = deTx(await mias(lu, '?vuelta=1'), TX + 2);
+  assert.ok(m2, 'Lu la ve en «Para pedir de vuelta»');
+  assert.ok((await avisar()).avisadas >= 1);
+  const n = (await api('GET', '/notificaciones', undefined, lu)).data.items.filter((x) => x.kind === 'muestra_vuelta' && x.muestra_id === m2.id);
+  assert.equal(n.length, 1); assert.match(n[0].texto, /Pedila de vuelta/);
+  await avisar();
+  assert.equal((await api('GET', '/notificaciones', undefined, lu)).data.items.filter((x) => x.kind === 'muestra_vuelta' && x.muestra_id === m2.id).length, 1, 'una sola vez');
+  // A Vera (otra vendedora) no le llega.
+  assert.equal((await api('GET', '/notificaciones', undefined, vera)).data.items.filter((x) => x.muestra_id === m2.id).length, 0);
+  // Por empresa y por negocio (la tarjeta de la ficha): con los mismos permisos.
+  const emp = (await api('POST', '/records/company', { props: { name: `Empresa Tarjeta ${RUN}` } }, lu)).data;
+  assert.equal((await api('PATCH', `/recorridos/muestras/${m2.id}`, { company_id: emp.id }, lu)).status, 200);
+  assert.deepEqual((await mias(lu, `?empresa=${emp.id}`)).muestras.map((m) => m.id), [m2.id]);
+  assert.equal((await mias(vera, `?empresa=${emp.id}`)).muestras.length, 0, 'Vera no la ve');
+});

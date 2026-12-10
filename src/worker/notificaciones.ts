@@ -14,6 +14,7 @@ export interface Notificacion {
   idea_id?: number | null;   // una idea del buzón (ideas.ts)
   document_id?: number | null;   // un documento que abrió un cliente (documentosDerivar.ts)
   nc_id?: number | null;   // una no conformidad (ncAvisos.ts)
+  muestra_id?: number | null;   // una muestra que hay que pedir de vuelta (muestras.ts, avisarVueltas)
 }
 
 // Lo que se puede mostrar: de registros que todavía existen y que la persona ve; las menciones y respuestas de mensajes
@@ -23,16 +24,17 @@ const FILTRO = (user: Ctx['user']) => `v.user_id = ?1 AND (v.record_id IS NULL O
   AND NOT (v.kind IN ('tarea', 'tarea_mencion', 'tarea_comentario') AND (a.id IS NULL OR a.archived = 1))
   AND NOT (v.kind IN ('tarea_mencion', 'tarea_comentario') AND (tc.id IS NULL OR tc.borrado_at IS NOT NULL)) AND NOT (v.kind = 'encargo' AND e.id IS NULL)
   AND NOT (v.idea_id IS NOT NULL AND (i.id IS NULL OR i.borrada_at IS NOT NULL))
-  AND NOT (v.nc_id IS NOT NULL AND (nc.id IS NULL OR nc.deleted_at IS NOT NULL))`;
+  AND NOT (v.nc_id IS NOT NULL AND (nc.id IS NULL OR nc.deleted_at IS NOT NULL))
+  AND NOT (v.muestra_id IS NOT NULL AND (mu.id IS NULL OR mu.anulada = 1))`;
 const JOINS = `FROM avisos v LEFT JOIN records r ON r.id = v.record_id LEFT JOIN mensajes m ON m.id = v.mensaje_id LEFT JOIN activities a ON a.id = v.activity_id
   LEFT JOIN encargos e ON e.id = v.encargo_id LEFT JOIN tarea_comentarios tc ON tc.id = v.comentario_id
-  LEFT JOIN ideas i ON i.id = v.idea_id LEFT JOIN no_conformidades nc ON nc.id = v.nc_id`;
+  LEFT JOIN ideas i ON i.id = v.idea_id LEFT JOIN no_conformidades nc ON nc.id = v.nc_id LEFT JOIN muestras mu ON mu.id = v.muestra_id`;
 
 export async function notificaciones(db: D1Database, ctx: Ctx, opts: { limite?: number; noLeidas?: boolean } = {}) {
   const lim = Math.min(Math.max(opts.limite ?? 30, 1), 100);
   const [lista, cuenta] = await db.batch([
     db.prepare(`SELECT v.id, v.kind, v.record_id, r.object_type, r.name, v.activity_id, a.subject, v.mensaje_id, COALESCE(m.body, tc.body, v.detalle) AS texto, v.by_user, v.created_at, v.leido_at,
-        v.encargo_id, e.destino AS encargo_destino, e.fecha AS encargo_fecha, v.idea_id, v.document_id, v.nc_id
+        v.encargo_id, e.destino AS encargo_destino, e.fecha AS encargo_fecha, v.idea_id, v.document_id, v.nc_id, v.muestra_id
       ${JOINS} WHERE ${FILTRO(ctx.user)} ${opts.noLeidas ? 'AND v.leido_at IS NULL' : ''} ORDER BY v.id DESC LIMIT ?2`).bind(ctx.user.id, lim),
     db.prepare(`SELECT COUNT(*) AS n ${JOINS} WHERE ${FILTRO(ctx.user)} AND v.leido_at IS NULL`).bind(ctx.user.id),
   ]);

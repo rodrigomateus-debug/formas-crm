@@ -1,8 +1,9 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { http, useMeta, useToast, Icon, verComo, type ObjectType } from '../lib';
+import { http, useMeta, useToast, Icon, verComo, soloLogistica, type ObjectType } from '../lib';
 import { Avatar, CreateRecord } from '../components';
 import { TEMAS, useTema } from '../theme';
+import { useConectarClaude } from '../ConectarClaude';
 import { Campanita } from '../Notificaciones';
 import { GlobalSearch } from '../Buscador';
 import ProductosPage from '../pages/Productos';
@@ -18,6 +19,7 @@ import { TareasMovil, ChatMovil, ChatAbierto } from './TareasChatMovil';
 import { HoyLogistica, DiaMovil, EntregasMovil, ChoferesMovil } from './LogisticaMovil';
 import { HoyProduccion, ProduccionLista, FichaPdv } from './ProduccionMovil';
 import Chispin from '../Chispin';
+import LlamadaCharla from '../CharlaLlamada';
 import './movil.css';
 
 // Versión celular del Hub (pedido de Rodrigo del 18/11/2026): en el teléfono, los perfiles Ventas, Logística y Producción
@@ -44,6 +46,8 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
   const volver = useVolver();
   const puede = usePuedeEscribir();
   const [mas, setMas] = useState(false);
+  // La ventana de «Conectar con Claude» va acá y no adentro del menú: el menú se cierra al abrirla y no la tapa.
+  const claude = useConectarClaude();
   const [crear, setCrear] = useState(false);
   useEffect(() => { setMas(false); setCrear(false); }, [loc.pathname]);
   // Los modales del escritorio que se usan acá (un encargo, el panel de una tarea) ocupan toda la pantalla (body.movil).
@@ -73,7 +77,7 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
       {!completa && (
         <header className="m-top">
           {enFicha
-            ? <button type="button" className="btn ghost icon m-atras" onClick={() => volver(enFicha[1])} aria-label="Volver"><Icon name="chevron" size={24} /></button>
+            ? <button type="button" className="btn ghost icon m-atras" onClick={() => volver(enFicha[1] === '/orders' && soloLogistica(meta.me) ? '/' : enFicha[1])} aria-label="Volver"><Icon name="chevron" size={24} /></button>
             : <button type="button" className="m-yo" onClick={() => setMas(true)} aria-label="Menú: tareas, recorridos, tema y más"><MiAvatar /></button>}
           {titulo ? <b className="m-top-tit">{titulo}</b> : <div className="m-buscar"><GlobalSearch corto /></div>}
           <Campanita />
@@ -92,7 +96,7 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
           <Route path="/tasks" element={<TareasMovil />} />
           <Route path="/conversaciones" element={<ChatMovil />} />
           <Route path="/conversaciones/:tipo/:id" element={<ConKey><ChatAbierto /></ConKey>} />
-          <Route path="/productos" element={<ProductosPage />} />
+          {!soloLogistica(meta.me) && <Route path="/productos" element={<ProductosPage />} />}
           {/* Charla semanal con la IA (pages/Charla.tsx): la misma pantalla, para hablar desde el celular. */}
           {!operaciones && <Route path="/charla" element={<CharlaPage />} />}
           {!operaciones && <Route path="/companies" element={<ClientesLista key="company" tipo="company" />} />}
@@ -101,7 +105,8 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
           <Route path="/contacts/:id" element={<ConKey><FichaCliente tipo="contact" /></ConKey>} />
           {!operaciones && <Route path="/deals" element={<NegociosLista />} />}
           {!operaciones && <Route path="/deals/:id" element={<ConKey><FichaNegocio /></ConKey>} />}
-          <Route path="/orders" element={<PedidosLista />} />
+          {/* Solo Logística: sin la lista de pedidos (pedido de Rodrigo del 10/12/2026); la ficha de cada uno sí. */}
+          <Route path="/orders" element={soloLogistica(meta.me) ? <Navigate to="/" replace /> : <PedidosLista />} />
           <Route path="/orders/:id" element={<ConKey><FichaPedido /></ConKey>} />
           <Route path="*" element={<EnLaCompleta />} />
         </Routes>
@@ -124,10 +129,12 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
         </nav>
       )}
       {crear && <MenuCrear perfil={perfil} onClose={() => setCrear(false)} />}
-      {mas && <MenuMas perfil={perfil} onClose={() => setMas(false)} />}
+      {mas && <MenuMas perfil={perfil} claude={claude} onClose={() => setMas(false)} />}
+      {claude.ventana}
       {puede && !operaciones && <PreguntaLlamada />}
       {/* Chispín, el buzón de ideas (Chispin.tsx): arriba de la barra de abajo, salvo donde se escribe (un chat, un encargo). */}
       {!completa && !/^\/conversaciones\/|\/nuevo$/.test(loc.pathname) && <Chispin />}
+      <LlamadaCharla />
     </div>
   );
 }
@@ -291,7 +298,7 @@ export function TareaRapida({ onClose, onCreada, linkId, sobre }: { onClose: () 
 }
 
 // El menú del avatar: lo que no entra en la barra de abajo (Contactos y Pedidos ya están en Clientes y Ventas).
-function MenuMas({ perfil, onClose }: { perfil: PerfilMovil; onClose: () => void }) {
+function MenuMas({ perfil, claude, onClose }: { perfil: PerfilMovil; claude: ReturnType<typeof useConectarClaude>; onClose: () => void }) {
   const { meta } = useMeta();
   const { tema, elegir } = useTema();
   const navigate = useNavigate();
@@ -307,19 +314,23 @@ function MenuMas({ perfil, onClose }: { perfil: PerfilMovil; onClose: () => void
         </> : perfil === 'logistica' ? <>
           <button type="button" onClick={() => ir('/recorridos')}><Icon name="route" size={18} />Recorridos y encargos</button>
           <button type="button" onClick={() => ir('/choferes')}><Icon name="volante" size={18} />Choferes</button>
-          <button type="button" onClick={() => ir('/orders')}><Icon name="order" size={18} />Pedidos</button>
+          {!soloLogistica(meta.me) && <button type="button" onClick={() => ir('/orders')}><Icon name="order" size={18} />Pedidos</button>}
           <button type="button" onClick={() => usarVersionCompleta(true, '/produccion')}><Icon name="printer" size={18} />Producción (en la versión completa)</button>
         </> : <>
           <button type="button" onClick={() => ir('/recorridos')}><Icon name="route" size={18} />Recorridos y mis encargos</button>
           <button type="button" onClick={() => ir('/charla')}><Icon name="mic" size={18} />Charla semanal</button>
         </>}
-        <button type="button" onClick={() => ir('/productos')}><Icon name="bag" size={18} />Productos</button>
+        {!soloLogistica(meta.me) && <button type="button" onClick={() => ir('/productos')}><Icon name="bag" size={18} />Productos</button>}
       </div>
       <div className="m-sub">Tema</div>
       <div className="m-chips">
         {TEMAS.map(([k, l]) => <button key={k} type="button" className={`chip${tema === k ? ' on' : ''}`} aria-pressed={tema === k} onClick={() => elegir(k)}>{l}</button>)}
       </div>
+      {/* Como en el menú del usuario de la computadora (pedido de Rodrigo del 10/12/2026): Claude conectado. Configuración
+          no va: es solo de administradores, y los administradores usan siempre la versión completa (modo.ts). */}
       <div className="m-lista-menu">
+        <button type="button" onClick={() => { onClose(); claude.abrir(); }}><Icon name="spark" size={18} />{claude.conectado ? 'Claude conectado' : 'Conectar con Claude'}
+          {claude.conectado && <span className="cc-ok" aria-label="Conectado" />}</button>
         {meta.real_user && <button type="button" onClick={() => verComo(null)}><Icon name="eye" size={18} />Volver a mi usuario ({meta.real_user.name})</button>}
         <button type="button" onClick={() => usarVersionCompleta(true)}><Icon name="table" size={18} />Ver versión completa</button>
         <a href="/auth/salir"><Icon name="logout" size={18} />Cerrar sesión</a>

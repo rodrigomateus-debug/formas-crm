@@ -5,14 +5,14 @@ desde Claude cada uno pueda editar solo lo suyo.
 
 ## Para el equipo
 
-Abajo a la izquierda, arriba del nombre: **Conectar con Claude**. La ventana explica los tres pasos:
+Tocando el nombre, abajo a la izquierda (en el celular, el avatar de arriba): **Conectar con Claude**. La ventana explica los tres pasos:
 
 1. Abrir Claude → Configuración → Conectores.
 2. Tocar **Conectar** en «Formas Hub» (o, si no está, «Agregar conector personalizado» con nombre `Formas Hub` y la
    dirección `https://<crm>/mcp`).
 3. Claude lleva al CRM: tocar **Permitir**. Listo (claude.ai, Claude Desktop y Cowork).
 
-En el botón se ve «Claude conectado» y, en la ventana, desde cuándo y cuándo se usó por última vez, con **Desconectar**.
+En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, desde cuándo y cuándo se usó por última vez, con **Desconectar**.
 
 ## Qué puede hacer Claude
 

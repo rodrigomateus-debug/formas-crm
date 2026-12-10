@@ -638,7 +638,6 @@ function IndexFor({ type }: { type: ObjectType }) {
           reloadKey={boardKey} q={dq} groups={viewGroups} sort={cfg.sort} dir={cfg.dir} onSort={(sort, dir) => setCfg((c) => ({ ...c, sort, dir }))}
           tools={<>{quickBar}</>} onSearch={setQ} search={q} /> : <>
         <div className="toolbar">
-          <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar nombre, mail, teléfono…" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           {quickBar}
         </div>
         {/* Los controles de vista, en su propia fila: no se mezclan con los filtros. */}
@@ -646,6 +645,7 @@ function IndexFor({ type }: { type: ObjectType }) {
             {type === 'order' && <BotonColapsar on={productos.cerrados} onChange={(v) => productos.todos(!v)} label="Colapsar productos"
               title={productos.cerrados ? 'Mostrar los productos de cada pedido' : 'Ver solo los pedidos, sin sus productos'} />}
             <button type="button" className="btn qf-btn" onClick={() => setShow('columns')} title="Agregar o sacar columnas de la tabla"><Icon name="columns" size={14} />Columnas</button>
+            <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar nombre, mail, teléfono…" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         </div>
 
         <div className={`table-wrap${list.fresh && !esperaProductos ? '' : ' cargando'}`} aria-busy={list.loading || esperaProductos}>

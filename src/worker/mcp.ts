@@ -29,7 +29,7 @@ import { llamarApi, type Exec } from './mcpPuente';
 import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
 import { emitiendo, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
-import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, visibleSql } from './alcance';
+import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
 // Reemplaza al conector de HubSpot: mismas ideas (buscar, crear, actualizar, asociar, registrar actividad).
@@ -78,7 +78,8 @@ const TOOLS: Tool[] = [
       + 'Contactos y empresas tienen tipo_de_relacion: cliente (o vacío), proveedor, equipo (gente de Formas) u otro. Para clientes y prospectos (prospectar, '
       + 'seguimientos, listados comerciales) filtrá con { prop: "__relacion", op: "in", values: ["cliente"] }: los proveedores y el equipo no son clientes. '
       + 'Cada pedido trae `facturacion`: "sin_facturar" (Finnegans dice que falta facturarlo entero), "en_parte" (tiene factura y queda algo por facturar) o null '
-      + '(facturado, anulado o sin dato de Finnegans). Para listar los que tienen algo sin facturar: { prop: "importe_por_facturar", op: "gt", value: 0 }.',
+      + '(facturado, anulado o sin dato de Finnegans). Para listar los que tienen algo sin facturar: { prop: "importe_por_facturar", op: "gt", value: 0 }. '
+      + 'Perfil Logística (sin Producción): no tiene la lista de pedidos; busca un pedido puntual por texto (limit hasta 10, sin filtros ni offset) o los de una empresa (associated_with).',
     readOnly: true,
     inputSchema: {
       type: 'object',
@@ -672,6 +673,8 @@ const TOOLS: Tool[] = [
 ];
 
 export async function report(db: D1Database, ctx: Ctx, type: ObjectType, groupBy: string[], filters: Filter[], sumProp?: string) {
+  // Solo Logística: sin la pantalla Pedidos, tampoco los totales de la lista (alcance.ts, soloLogistica).
+  if (type === 'order' && soloLogistica(ctx.user)) throw new HttpError(403, 'La pantalla Pedidos no está en el perfil Logística.');
   const meta = new Meta(db);
   const cols: string[] = [];
   for (const g of groupBy.slice(0, 3)) {

@@ -143,15 +143,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-ink); w
 /* Una raya sola, sin rótulo: separa una entrada que no es de ningún grupo (Analíticas). */
 .nav-group.nav-solo { padding: 0; margin-bottom: 8px; }
 [data-theme="contrast"] .nav-group, [data-theme="contrast"] .nav-link .count { color: #fff; }
-.sidebar .nav-bottom { margin-top: auto; padding: 12px 0 8px; display: flex; flex-direction: column; gap: 2px; flex: none; }
-.sidebar .me-wrap { margin: 0 -10px; padding: 10px; border-top: 1px solid var(--ui-line-on-navy); position: relative; flex: none; }
+.sidebar .me-wrap { margin: auto -10px 0; padding: 10px; border-top: 1px solid var(--ui-line-on-navy); position: relative; flex: none; }
 .sidebar .me { display: flex; gap: 10px; align-items: center; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r-control); background: none; cursor: pointer;
   text-align: left; font-size: 12px; color: var(--ui-ink-on-navy); transition: background var(--dur) var(--ease); }
 .sidebar .me:hover, .sidebar .me[aria-expanded="true"] { background: rgba(255, 255, 255, .06); }
 .sidebar .me b { color: #fff; font-weight: 500; display: block; font-size: 13px; }
 .sidebar .me > div { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sidebar .me > svg { flex: none; opacity: .7; }
-.me-menu { left: 10px; right: 10px; bottom: calc(100% - 4px); min-width: 0; color: var(--ui-ink); }
+.me-menu { left: 10px; right: 10px; bottom: calc(100% - 4px); min-width: 0; max-height: calc(100vh - 110px); color: var(--ui-ink); }
 .me-menu .opt .check { margin-left: auto; color: var(--accent-ink); }
 .me-menu .sep { height: 1px; background: var(--ui-line); margin: 6px 4px; }
 .me-menu a.opt { color: inherit; text-decoration: none; }
@@ -165,11 +164,12 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-ink); w
 /* ---------- Cabecera de módulo: la misma en todas las pantallas ----------
    1. .page-head: título con su cuenta al lado; a la derecha, cómo se ve (.seg) y las acciones.
    2. .tabs: las vistas.
-   3. .toolbar: los filtros, en el mismo orden en todos los módulos: buscar, unidad de negocio, la persona (propietario /
+   3. .toolbar: los filtros, en el mismo orden en todos los módulos: unidad de negocio, la persona (propietario /
       vendedor), los filtros propios del módulo, las fechas, la etiqueta, ver lo terminado, «Filtros» y «Borrar todo». Los
       filtros activos van en un renglón propio abajo (.bar-chips).
    4. .toolbar.vista: los controles de vista (agrupar, ordenar, colapsar, tarjeta, columnas), siempre en su propia fila,
-      sin mezclarse con los filtros; a la derecha, los totales.
+      sin mezclarse con los filtros; a la derecha, los totales y el buscador (.search.a-la-derecha, el último de la fila;
+      pedido de Rodrigo del 10/12/2026). Donde no hay fila de vista, el buscador va al final de la de filtros.
    Todos los controles miden lo mismo (32 px) y un filtro en uso se marca siempre igual (borde y fondo de acento). */
 .page-head, .toolbar { --control-h: 32px; --control-h-sm: 32px; }
 .page-head { display: flex; align-items: center; gap: 8px; min-height: 36px; margin-bottom: 16px; flex-wrap: wrap; }
@@ -348,6 +348,8 @@ body:has(.barra-vista) .toast { bottom: 76px; }
 /* ---------- Tabla (DataTable del DS): encabezado hundido en mayúsculas chicas, filas con borde fino ---------- */
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .toolbar .search { flex: 0 1 280px; min-width: 180px; }
+.search.a-la-derecha { margin-left: auto; }
+.toolbar.vista .board-sum ~ .search.a-la-derecha { margin-left: 0; }
 .toolbar .bar-select { flex: 0 1 auto; min-width: 170px; max-width: 260px; }
 .toolbar .bar-label { font-weight: 500; color: var(--ui-ink-2); white-space: nowrap; }
 .toolbar .input.select-like.on { border-color: var(--accent-ink); background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
@@ -1644,11 +1646,11 @@ th:hover .fcol-btn, .fcol-btn:focus-visible, .fcol-btn[aria-expanded="true"] { o
 .visor-pdf .boceto-paginas canvas { display: block; margin: 0 auto 12px; box-shadow: 0 2px 10px rgba(0, 0, 0, .25); background: #fff; max-width: 100%; height: auto !important; }
 
 /* «Conectar con Claude» (ConectarClaude.tsx): abajo en el menú, arriba del nombre. */
-.sidebar .nav-link.conectar-claude { width: 100%; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .cc-ok { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--green, #8cc63f); margin-left: auto; flex: none; }
 .cc-estado { border: 1px solid var(--ui-line); border-radius: var(--r-panel); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
 .cc-titulo { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--ui-positive-ink); }
 .cc-titulo .cc-ok { margin-left: 0; background: var(--ui-positive); }
+.me-menu .cc-ok, .m-lista-menu .cc-ok { background: var(--ui-positive); }
 .cc-fila { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .cc-pasos { margin: 0; padding-left: 22px; display: flex; flex-direction: column; gap: 12px; font-size: 14px; }
 .cc-pasos li > div { margin-top: 8px; }
@@ -3919,6 +3921,7 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .mu-tabla tr.mu-vuelta td:first-child { box-shadow: inset 3px 0 0 var(--ui-warning-ink); }
 .mu-estado { display: inline-block; font-size: 12px; font-weight: 600; padding: 1px 8px; border-radius: var(--r-pill); background: var(--ui-surface-sunken); }
 .mu-estado.e-pedido { background: var(--ui-positive-soft, var(--accent-soft)); color: var(--ui-positive-ink, var(--accent-ink)); }
+.mu-estado.tarde { background: var(--warn-soft); color: var(--warn); }
 .mu-ficha .mu-desc { margin: 0 0 10px; }
 .mu-datos { display: grid; grid-template-columns: 140px 1fr; gap: 8px 12px; margin: 0; }
 .mu-datos dt { color: var(--ui-ink-2); font-size: 13px; padding-top: 6px; }
@@ -3980,3 +3983,74 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .charla-nivel { height: 8px; border-radius: 4px; background: var(--line, #e5e7eb); overflow: hidden; max-width: 420px; width: 100%; }
 .charla-nivel span { display: block; height: 100%; background: #16a34a; transition: width .1s linear; }
 .charla-nivel.bajo span { background: #dc2626; }
+
+/* ---------- Llamada de la charla semanal (CharlaLlamada.tsx): ventana grande, cajita achicada y la asistente ---------- */
+.llamada-fondo { position: fixed; inset: 0; z-index: 60; background: var(--scrim); display: grid; place-items: center; padding: 16px; }
+.llamada { width: min(980px, 100%); height: min(680px, calc(100vh - 32px)); background: var(--ui-surface); border-radius: 16px; box-shadow: var(--shadow-float);
+  display: flex; flex-direction: column; overflow: hidden; }
+.llamada-cab { display: flex; align-items: center; gap: 18px; padding: 18px 22px; background: linear-gradient(135deg, var(--ui-surface-navy), var(--ui-surface-navy-2)); color: #fff; }
+.llamada-cab h2 { margin: 2px 0 8px; font-size: 20px; color: #fff; }
+.llamada-cab .muted, .llamada-cab .small.muted { color: var(--ui-ink-on-navy); }
+.llamada-cab .bad-text { color: #ffb4ae; margin: 6px 0 0; }
+.llamada-cab .btn.ghost { color: #fff; }
+.llamada-cab .btn.ghost:hover { background: rgba(255, 255, 255, .12); }
+.llamada-cab .charla-nivel { background: rgba(255, 255, 255, .18); max-width: 320px; }
+.llamada-cab .charla-nivel span { background: var(--formas-lime); }
+.llamada-cuerpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(240px, 340px) 1fr; }
+.llamada-temas { border-right: 1px solid var(--ui-line); padding: 16px 20px; overflow-y: auto; background: var(--ui-canvas); }
+.llamada-temas h3 { margin: 0 0 10px; font-size: 14px; }
+.llamada-temas ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: 13px; }
+.llamada-charla { min-height: 0; overflow-y: auto; padding: 16px 22px; }
+.llamada-prueba { display: flex; flex-direction: column; gap: 12px; max-width: 460px; }
+.llamada-lineas { display: flex; flex-direction: column; gap: 8px; }
+.llamada-lineas p { margin: 0; max-width: 85%; padding: 8px 12px; border-radius: 12px; font-size: 14px; line-height: 1.45; }
+.llamada-lineas p b { display: block; font-size: 11px; font-weight: 600; opacity: .7; margin-bottom: 2px; }
+.llamada-lineas p.ia { background: var(--ui-surface-sunken); align-self: flex-start; border-bottom-left-radius: 4px; }
+.llamada-lineas p.vos { background: var(--accent-soft); align-self: flex-end; border-bottom-right-radius: 4px; }
+.llamada-pie { display: flex; align-items: center; gap: 8px; padding: 12px 22px; border-top: 1px solid var(--ui-line); justify-content: flex-end; }
+.llamada-pie .btn { height: 40px; }
+.llamada-mic { display: inline-flex; align-items: center; gap: 6px; color: var(--ui-ink-2); }
+.llamada-mic .input { max-width: 260px; }
+.llamada-fin { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 32px; text-align: center; max-width: 520px; margin: 0 auto; }
+.llamada-chica { position: fixed; right: 100px; bottom: 18px; z-index: 46; width: min(380px, calc(100vw - 120px)); display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px; border-radius: 14px; background: var(--ui-surface); box-shadow: var(--shadow-float), 0 0 0 1px var(--ui-line); }
+.llamada-chica-cara { border: 0; background: none; padding: 0; cursor: pointer; }
+.llamada-chica-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; }
+.llamada-chica-txt .ellipsis { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.llamada-chica-botones { display: flex; gap: 4px; }
+body.movil .llamada-chica { right: 10px; left: 10px; width: auto; bottom: calc(78px + env(safe-area-inset-bottom)); }
+@media (max-width: 760px) {
+  .llamada-fondo { padding: 0; }
+  .llamada { height: 100%; border-radius: 0; }
+  .llamada-cuerpo { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
+  .llamada-temas { border-right: 0; border-bottom: 1px solid var(--ui-line); max-height: 30vh; }
+  .llamada-pie { flex-wrap: wrap; }
+}
+@media print { .llamada-fondo, .llamada-chica { display: none; } }
+
+/* La asistente: una forma azul (como Chispín) con vincha y micrófono verde lima. */
+.asistente { --boca: 0; --oye: 0; position: relative; flex: none; width: 96px; height: 96px; }
+.asistente.chica { width: 48px; height: 48px; }
+.asistente-aro { position: absolute; inset: 4px; border-radius: 50%; background: var(--formas-lime); opacity: 0; transform: scale(1); transition: transform .12s linear, opacity .2s; }
+.asistente.escucha .asistente-aro { opacity: calc(.25 + var(--oye) * .5); transform: scale(calc(1.02 + var(--oye) * .22)); }
+.asistente-cuerpo { position: absolute; inset: 8px; background: radial-gradient(circle at 34% 28%, var(--chispin-brillo, #2b2bd9), var(--chispin-cuerpo, #000085) 68%);
+  border-radius: 50% 50% 46% 54% / 56% 52% 48% 44%; box-shadow: 0 6px 16px -4px rgba(0, 0, 0, .45), inset 0 -4px 0 rgba(0, 0, 0, .16); animation: asistente-forma 9s ease-in-out infinite; }
+.llamada-cab .asistente-cuerpo { box-shadow: 0 0 0 2px rgba(255, 255, 255, .25), inset 0 -4px 0 rgba(0, 0, 0, .16); }
+.asistente-vincha { position: absolute; left: 6%; right: 6%; top: -6%; height: 40%; border: 4px solid var(--formas-lime); border-bottom: 0; border-radius: 50% 50% 0 0 / 100% 100% 0 0; }
+.asistente-auricular { position: absolute; top: 30%; width: 16%; height: 26%; border-radius: 6px; background: var(--formas-lime); }
+.asistente-auricular.izq { left: -5%; }
+.asistente-auricular.der { right: -5%; }
+.asistente-brazo { position: absolute; left: 20%; top: 80%; width: 160%; height: 90%; border: 3px solid var(--formas-lime); border-top: 0; border-right: 0; border-radius: 0 0 0 70%;
+  transform: translateX(-100%) scaleX(-1); transform-origin: right; }
+.asistente-ojos { position: absolute; top: 30%; left: 50%; display: flex; gap: 14%; width: 46%; transform: translateX(-50%); justify-content: center; }
+.asistente-ojos i { width: 26%; aspect-ratio: 5 / 6; border-radius: 50%; background: #fff; animation: asistente-parpadeo 4.6s infinite; }
+.asistente.pausa .asistente-ojos i { height: 3px; aspect-ratio: auto; border-radius: 2px; margin-top: 4%; animation: none; }
+.asistente-mejillas { position: absolute; top: 54%; left: 50%; width: 70%; transform: translateX(-50%); display: flex; justify-content: space-between; }
+.asistente-mejillas i { width: 14%; aspect-ratio: 2 / 1; border-radius: 50%; background: var(--chispin-mejilla, #8ee021); opacity: .55; }
+.asistente-boca { position: absolute; left: 50%; top: 60%; width: 26%; height: calc(4% + var(--boca) * 18%); min-height: 3px; transform: translateX(-50%); background: #fff;
+  border-radius: 3px 3px 40% 40% / 3px 3px 100% 100%; transition: height .08s linear; }
+.asistente.espera .asistente-boca, .asistente.escucha .asistente-boca { height: 4%; border-radius: 0 0 40% 40% / 0 0 100% 100%; }
+@keyframes asistente-forma { 0%, 100% { border-radius: 50% 50% 46% 54% / 56% 52% 48% 44%; } 50% { border-radius: 46% 54% 52% 48% / 50% 46% 54% 50%; } }
+@keyframes asistente-parpadeo { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+@media (prefers-reduced-motion: reduce) { .asistente-cuerpo, .asistente-ojos i { animation: none; } }
+@media (max-width: 760px) { .llamada-mic .input { max-width: 160px; } .llamada-pie .btn { height: 36px; } }

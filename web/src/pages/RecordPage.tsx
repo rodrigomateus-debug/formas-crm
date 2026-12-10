@@ -2,7 +2,7 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, esMarketing, esOperaciones, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor
+  http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor
 } from '../lib';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
 import { Avatar, EditarEnLinea, alEsc, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
@@ -14,6 +14,7 @@ import { useCambioArchivos } from './CargarAdjunto';
 import { Select, useFloating } from '../Select';
 import { RemitosCard } from './Remitos';
 import { NcDePedido } from './NoConformidades';
+import { MuestrasCard } from './RecorridosMuestras';
 import { FacturacionCard, useFacturaPendiente } from './Facturacion';
 import { VisitantesCard } from './Documentos';
 import { ConsultasCard } from './Consultas';
@@ -82,6 +83,8 @@ export default function RecordPage() {
           {!ventas && type === 'company' && record.props.tipo_de_relacion === 'proveedor' && <ProduccionProveedorCard companyId={record.id} />}
           {type === 'deal' && <FacturarCard record={record} />}
           {type === 'deal' && <BocetosNegocioCard dealId={record.id} empresas={claveEmpresas(associations)} />}
+          {/* Muestras atadas (RecorridosMuestras.tsx): solo si hay alguna que la persona ve. */}
+          {(type === 'company' || type === 'deal') && !esMarketing(yo) && <MuestrasCard tipo={type} id={record.id} />}
           {type === 'order' && <PagoFinnegansCard record={record} onChange={refresh} />}
           {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
           {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
@@ -235,7 +238,10 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
   return (
     <>
       <div className="rec-head">
-        <div className="crumb"><Link to={`/${OBJECTS[type].path}`}>← {OBJECTS[type].plural}</Link></div>
+        {/* Solo Logística no tiene la lista de pedidos (soloLogistica): vuelve al Cronograma, de donde los abre. */}
+        <div className="crumb">{type === 'order' && soloLogistica(meta.me)
+          ? <Link to="/cronograma">← Cronograma</Link>
+          : <Link to={`/${OBJECTS[type].path}`}>← {OBJECTS[type].plural}</Link>}</div>
         <div className="title"><Avatar name={record.name} type={type} size="lg" domain={record.props.domain} email={record.props.email} />
           <div className="grow"><NombreEditable type={type} record={record} onSaved={onChange} edit={editNombre} onEdit={setEditNombre} />
             {type === 'deal'

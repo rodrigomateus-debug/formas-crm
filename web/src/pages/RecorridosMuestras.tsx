@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { http, qs, useMeta, useToast, Icon, Cargando, fmtMoneyExact, fmtRelative, fmtDate, useDebounced, UNIDADES, recordUrl } from '../lib';
+import { Link, useSearchParams } from 'react-router-dom';
+import { http, qs, useMeta, useToast, useAsync, Icon, Cargando, fmtMoneyExact, fmtRelative, fmtDate, useDebounced, UNIDADES, recordUrl } from '../lib';
 import { Modal, RecordPicker, UnidadBadge, InfoTip } from '../components';
 import { Select } from '../Select';
 import { proximoHabil, type EncargoInicial } from './Recorridos';
@@ -55,7 +56,14 @@ export function MuestrasTab({ version: vExt = 0, onViaje, onAbrirEncargo }: { ve
   const dq = useDebounced(q, 250);
   const [datos, setDatos] = useState<Datos | null>(null);
   const [error, setError] = useState('');
-  const [abierta, setAbierta] = useState<number | null>(null);
+  // ?muestra=<id>: abre esa (desde la tarjeta de la empresa o del negocio, Inicio o el aviso de la campanita).
+  const [sp, setSp] = useSearchParams();
+  const [abierta, setAbiertaState] = useState<number | null>(() => Number(sp.get('muestra')) || null);
+  const setAbierta = (id: number | null) => {
+    setAbiertaState(id);
+    if (!id && sp.get('muestra')) setSp((p) => { const n = new URLSearchParams(p); n.delete('muestra'); return n; }, { replace: true });
+  };
+  useEffect(() => { const id = Number(sp.get('muestra')) || null; if (id) setAbiertaState(id); }, [sp]);
   const [nueva, setNueva] = useState(false);
   const [version, setVersion] = useState(0);
   const recargar = useCallback(() => setVersion((v) => v + 1), []);
@@ -88,7 +96,6 @@ export function MuestrasTab({ version: vExt = 0, onViaje, onAbrirEncargo }: { ve
         ))}
       </div>
       <div className="toolbar">
-        <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar cliente, producto, OC, nota…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar muestras" /></div>
         {datos?.puede.ve_todas && unidades.length > 1 && (
           <div className="row" role="group" aria-label="Unidad de negocio">
             <button type="button" className={`chip${!unidad ? ' on' : ''}`} aria-pressed={!unidad} onClick={() => setUnidad('')}>Todas</button>
@@ -103,6 +110,7 @@ export function MuestrasTab({ version: vExt = 0, onViaje, onAbrirEncargo }: { ve
         )}
         <label className="small row" style={{ gap: 6 }}><input type="checkbox" checked={vuelta} onChange={(e) => setVuelta(e.target.checked)} />Más de 30 días en el cliente</label>
         <span className="grow" />
+        <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar cliente, producto, OC, nota…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar muestras" /></div>
         <div className="row" role="group" aria-label="Vista">
           <button type="button" className={`chip${vista === 'tablero' ? ' on' : ''}`} aria-pressed={vista === 'tablero'} onClick={() => setVista('tablero')}>Tablero</button>
           <button type="button" className={`chip${vista === 'lista' ? ' on' : ''}`} aria-pressed={vista === 'lista'} onClick={() => setVista('lista')}>Lista</button>
@@ -398,5 +406,54 @@ function NuevaMuestra({ asignar, meId, onClose, onListo }: { asignar: boolean; m
         <label>Nota (opcional)<textarea className="input" rows={2} maxLength={600} value={f.nota} onChange={(e) => setF({ ...f, nota: e.target.value })} /></label>
       </div>
     </Modal>
+  );
+}
+
+// ---------- En la empresa, el negocio e Inicio ----------
+
+interface Lista { muestras: Muestra[] }
+const ESTADO_CORTO = (m: Muestra) => (m.pedir_de_vuelta ? `En el cliente hace ${m.dias_en_estado} días` : m.estado_nombre);
+function FilaMuestra({ m }: { m: Muestra }) {
+  return (
+    <Link to={`/recorridos?tab=muestras&muestra=${m.id}`} className="assoc-item">
+      <div className="grow" style={{ minWidth: 0 }}>
+        <div className="ellipsis">{m.descripcion}</div>
+        <div className="small muted ellipsis">{[m.duena, m.oc, fmtDate(m.fecha)].filter(Boolean).join(' · ')}</div>
+      </div>
+      <span className={`mu-estado e-${m.estado}${m.pedir_de_vuelta ? ' tarde' : ''}`}>{ESTADO_CORTO(m)}</span>
+    </Link>
+  );
+}
+
+// La tarjeta «Muestras» de la empresa o del negocio: las que tiene atadas y que la persona ve (Marketing no: no la muestra).
+export function MuestrasCard({ tipo, id }: { tipo: 'company' | 'deal'; id: number }) {
+  const res = useAsync(() => http<Lista>('GET', `/recorridos/muestras${qs(tipo === 'company' ? { empresa: id } : { negocio: id })}`).catch(() => null), [tipo, id]);
+  const lista = res.data?.muestras ?? [];
+  if (!lista.length) return null;
+  const afuera = lista.filter((m) => m.estado === 'en_cliente').length;
+  return (
+    <div className="panel assoc-card">
+      <div className="panel-head">
+        <h3>Muestras <span className="muted small">({lista.length}{afuera ? ` · ${afuera} en el cliente` : ''})</span></h3>
+        <Link to="/recorridos?tab=muestras" className="small">Todas</Link>
+      </div>
+      {lista.slice(0, 6).map((m) => <FilaMuestra key={m.id} m={m} />)}
+      {lista.length > 6 && <div className="small muted" style={{ padding: '6px 16px' }}>Y {lista.length - 6} más en Recorridos → Muestras.</div>}
+    </div>
+  );
+}
+
+// En Inicio: las muestras propias (o, para quien ve todas, las de todos) que hace más de 30 días tiene el cliente.
+export function MuestrasInicio() {
+  const { meta } = useMeta();
+  const res = useAsync(() => http<Lista & { puede: { ve_todas: boolean } }>('GET', '/recorridos/muestras?vuelta=1').catch(() => null), []);
+  const todas = !!res.data?.puede.ve_todas;
+  const lista = (res.data?.muestras ?? []).filter((m) => todas || m.owner_id === meta.me.id);
+  if (!lista.length) return null;
+  return (
+    <div className="panel">
+      <div className="panel-head"><h2>Muestras para pedir de vuelta</h2><Link to="/recorridos?tab=muestras" className="small">Todas</Link></div>
+      {lista.slice(0, 6).map((m) => <FilaMuestra key={m.id} m={m} />)}
+    </div>
   );
 }

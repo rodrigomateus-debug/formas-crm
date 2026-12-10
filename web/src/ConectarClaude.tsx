@@ -3,28 +3,23 @@ import { createPortal } from 'react-dom';
 import { http, useMeta, useToast, Icon, fmtDate, fmtRelative } from './lib';
 import { Modal } from './components';
 
-// «Conectar con Claude» (src/worker/conectar.ts): abajo en el menú, arriba del nombre. Explica cómo se agrega el
+// «Conectar con Claude» (src/worker/conectar.ts): en el menú del usuario (tocando el nombre, abajo en el menú lateral). Explica cómo se agrega el
 // conector en Claude (como HubSpot o ClickUp: se toca Conectar y se da permiso en el CRM), muestra si ya está conectado
 // y deja desconectarlo. Mientras la ventana está abierta se fija cada pocos segundos, así pasa sola a «Conectado».
 
 interface Conexion { id: number; name: string; tipo: 'oauth'; created_at: string; last_used_at: string | null; refresh_expira: string | null }
 const CLAUDE_CONECTORES = 'https://claude.ai/settings/connectors';
 
-export function BotonConectarClaude() {
+// Lo usan el menú del usuario (abajo en el menú lateral, App.tsx) y el menú del avatar en el celular (Movil.tsx):
+// si ya está conectado (para el punto verde), cómo abrir la ventana y la ventana misma, para dibujarla donde se quiera.
+export function useConectarClaude() {
   const [abierto, setAbierto] = useState(false);
   const [conectado, setConectado] = useState<boolean | null>(null);
   useEffect(() => {
     http<{ conexiones: Conexion[] }>('GET', '/claude/conexiones').then((r) => setConectado(r.conexiones.length > 0), () => setConectado(null));
   }, [abierto]);
-  return (
-    <>
-      <button type="button" className="nav-link conectar-claude" onClick={() => setAbierto(true)} title="Usar Claude con el CRM: buscar, cargar y actualizar conversando">
-        <Icon name="spark" />{conectado ? 'Claude conectado' : 'Conectar con Claude'}
-        {conectado && <span className="cc-ok" aria-label="Conectado" />}
-      </button>
-      {abierto && createPortal(<ConectarClaude onClose={() => setAbierto(false)} onCambio={setConectado} />, document.body)}
-    </>
-  );
+  const ventana = abierto ? createPortal(<ConectarClaude onClose={() => setAbierto(false)} onCambio={setConectado} />, document.body) : null;
+  return { conectado, abrir: () => setAbierto(true), ventana };
 }
 
 function ConectarClaude({ onClose, onCambio }: { onClose: () => void; onCambio: (c: boolean) => void }) {

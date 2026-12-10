@@ -2,10 +2,9 @@
 
 Pedido de Rodrigo del 09/12/2026: pasar al Hub la pestaña «Muestras» de Formas Studio (repo formas-shop-tablero,
 `muestras.py` y `muestras_api.js`, desde el 22/10/2026), integrada con Recorridos y el Cronograma, no como módulo aparte.
-Es la pestaña **Muestras** de **Recorridos** (`/recorridos?tab=muestras`). Plan completo en 4 partes: esta es la primera
-(registro, pantalla, carga a mano, negocio y «Terminó en pedido», conector). Después: importar lo de Studio y apagarlo,
-pedir el viaje desde la muestra (el encargo hecho mueve el estado) y la tarjeta en la empresa y el negocio con el aviso de
-30 días.
+Es la pestaña **Muestras** de **Recorridos** (`/recorridos?tab=muestras`). Se hizo en 4 partes: registro, pantalla, carga a
+mano, negocio y «Terminó en pedido» (#266); importar lo de Studio (#267, #276; 496 muestras el 10/12/2026); viajes al chofer
+(#270); y la tarjeta en la empresa y el negocio, el aviso de los 30 días e Inicio (parte 4). `?muestra=<id>` abre una.
 
 ## Qué es una muestra
 
@@ -99,6 +98,16 @@ sus viajes con el estado de cada uno, y el historial dice quién pidió el viaje
 Piden el viaje quienes pueden cambiar la muestra (su dueña, Back office, administradores, quien la cargó) y Logística y
 Producción, que además ven las muestras que tienen un viaje. «Solo mira», no.
 
+## En la empresa, el negocio e Inicio
+
+- **Tarjeta «Muestras»** en la ficha de la empresa y del negocio: las atadas a ese registro que la persona ve, con su estado
+  (las que hace más de 30 días tiene el cliente, marcadas). Si no hay ninguna, no aparece. Marketing no la tiene.
+- **Aviso de los 30 días**: a las 9:30 de los días hábiles, a la dueña de cada muestra que hace más de 30 días está en el
+  cliente le llega un aviso en la campanita («Pedila de vuelta»), una sola vez por cada vez que va al cliente
+  (`avisarVueltas`, `muestras.avisada_desde`). No sale por mail. A mano: `POST /hooks/muestras/avisar` (token de admin).
+- **Inicio**: «Muestras para pedir de vuelta», las propias (o todas, para quien ve todas) con más de 30 días en el cliente.
+  Si no hay, no aparece.
+
 ## Importar lo de Formas Studio
 
 Una sola vez, después de publicar (se puede repetir sin duplicar): **Actions → «Importar muestras de Studio» → Run
@@ -134,6 +143,8 @@ encargo; con fecha, lo carga.
 | --- | --- |
 | Tablas `muestras` y `muestras_historial` | `migrations/0136_muestras.sql` |
 | Viaje atado al encargo (`encargos.muestra_id`, `muestra_viaje`) | `migrations/0140_muestras_viajes.sql` |
+| Aviso de los 30 días (`avisos.muestra_id`, `muestras.avisada_desde`) | `migrations/0142_muestras_avisos.sql` |
+| Tarjeta de la ficha e Inicio | `MuestrasCard` y `MuestrasInicio` en `web/src/pages/RecorridosMuestras.tsx` |
 | Lectura de Finnegans, permisos, «Terminó en pedido» | `src/worker/muestras.ts` |
 | Rutas | `src/worker/api.ts` (`/recorridos/muestras`, `/recorridos/muestras/:id/viaje`), `src/worker/hooks.ts` (`/hooks/muestras/…`) |
 | Encargo hecho → estado de la muestra | `viajesHechos` en `muestras.ts`, llamado desde `recorridos.ts` (Logística) y `cronograma.ts` (chofer) |

@@ -66,6 +66,9 @@ export const esProduccion = (u: ConPerfil) => !ladoComercial(u) && u.role !== 'a
 // Producción y Logística (pedido de Rodrigo del 16/11/2026): Producción, Pedidos, Entregas, Recorridos y Cronograma, sin la
 // parte comercial (src/worker/alcance.ts).
 export const esOperaciones = (u: ConPerfil) => ladoOperaciones(u) && !ladoComercial(u);
+// Solo Logística (pedido de Rodrigo del 10/12/2026: «no necesitan ver pedidos si ya ven producción»): sin la pantalla Pedidos.
+// Los pedidos los abre desde Producción, Cronograma, Entregas y Recorridos. Lo controla el servidor (alcance.ts, soloLogistica).
+export const soloLogistica = (u: ConPerfil) => !ladoComercial(u) && u.role !== 'admin' && tienePerfil(u, 'logistica') && !tienePerfil(u, 'produccion');
 // Marketing (pedido de Rodrigo del 01/12/2026): contactos, empresas y negocios de todos (los negocios, para mirar), Documentos y
 // las consultas por WhatsApp; sin pedidos ni operaciones. Va solo. Lo controla el servidor (src/worker/alcance.ts, esMarketing).
 export const esMarketing = (u: ConPerfil) => u.role !== 'admin' && tienePerfil(u, 'marketing');
@@ -534,6 +537,9 @@ export function useDebounced<T>(value: T, ms = 300) {
 
 const paths: Record<string, string> = {
   bag: 'M5 8h14l-1.2 12.1a1 1 0 0 1-1 .9H7.2a1 1 0 0 1-1-.9zM9 8V6.5a3 3 0 0 1 6 0V8',
+  pausa: 'M9 5v14M15 5v14',
+  achicar: 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7',
+  agrandar: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
   briefcase: 'M3 8h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM8 8V5.5A1.5 1.5 0 0 1 9.5 4h5A1.5 1.5 0 0 1 16 5.5V8M3 13h18',
   smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01',
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',

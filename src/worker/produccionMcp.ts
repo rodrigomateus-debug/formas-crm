@@ -17,7 +17,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
     name: 'produccion',
     description: 'El tablero de Producción: los PDV abiertos con sus artículos (estado, quién los tiene, cantidad, proveedor, impresor y fechas), las personas, '
       + 'las opciones de proveedor e impresor y los estados posibles. Filtros: `buscar` (texto en el PDV, el cliente o el artículo), `pedido` (id del pedido), '
-      + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `creado_desde` y `creado_hasta` (AAAA-MM-DD: solo los PDV creados en ese rango, con la fecha de creación de la pantalla; la pantalla trae por defecto los últimos 90 días), `cerrados` (también los entregados y anulados, todos los creados en ese rango; sin rango, todos), `eventos` (solo los PDV de pedidos que son evento), `limite` de PDV (default 30). '
+      + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `creado_desde` y `creado_hasta` (AAAA-MM-DD: solo los PDV creados en ese rango, con la fecha de creación de la pantalla; la pantalla trae por defecto los últimos 90 días), `entrega_desde` y `entrega_hasta` (AAAA-MM-DD: los PDV que se entregan en ese rango, por sus entregas reales, del PDV o de sus productos sin entregar, o si no tiene ninguna la pactada; como el botón «Entrega»), `cerrados` (también los entregados y anulados, todos los creados en ese rango; sin rango, todos), `eventos` (solo los PDV de pedidos que son evento), `limite` de PDV (default 30). '
       + '`comercial` (id de usuario: los PDV de los pedidos de esa persona; es el dueño del pedido, `owner_id`, el «Comercial» de la pantalla y el «Propietario» de Pedidos), '
       + '`asignado` (id de usuario: los PDV con algo asignado a esa persona de Producción, `asignados_todos`, que son ids de `personas`). '
       + 'Cada PDV trae `evento` (true si el pedido es un evento: el dato clave que Producción ve marcado con «★ Evento»). '
@@ -30,6 +30,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       type: 'object',
       properties: { buscar: { type: 'string' }, pedido: { type: 'integer' }, unidades: { type: 'array', items: { type: 'string' } }, cerrados: { type: 'boolean' },
         creado_desde: { type: 'string', description: 'AAAA-MM-DD: PDV creados desde ese día.' }, creado_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV creados hasta ese día.' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' },
+        entrega_desde: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega (real o, si no tiene, pactada) desde ese día.' }, entrega_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega hasta ese día.' },
         comercial: { type: 'integer', description: 'id de usuario del comercial (dueño del pedido).' }, asignado: { type: 'integer', description: 'id de usuario de quien lo produce (asignado).' }, limite: { type: 'integer' },
         agrupar: { type: 'string', enum: ['pdv', 'estado_producto'], description: 'pdv (default): los PDV con sus artículos. estado_producto: los productos por estado y proveedor o impresor.' } },
     },
@@ -51,6 +52,18 @@ export const PRODUCCION_TOOLS: Tool[] = [
       // La creación filtra también los abiertos, como el botón «Creado» de la pantalla.
       if (desde) pdvs = pdvs.filter((p) => typeof p.creado === 'string' && p.creado >= desde);
       if (hasta) pdvs = pdvs.filter((p) => typeof p.creado === 'string' && p.creado <= hasta);
+      // La entrega: la real del PDV o, si no tiene, la pactada (botón «Entrega» de la pantalla).
+      // Las reales (del PDV y de sus productos sin entregar) o, si no tiene ninguna, la pactada: alguna en el rango.
+      const ed = typeof a.entrega_desde === 'string' && a.entrega_desde ? a.entrega_desde : null;
+      const eh = typeof a.entrega_hasta === 'string' && a.entrega_hasta ? a.entrega_hasta : null;
+      if (ed || eh) {
+        const fechas = (p: Record<string, unknown>) => {
+          const arts = (Array.isArray(p.articulos) ? p.articulos : []) as Array<{ estado: string; entrega_real: string | null }>;
+          const reales = [p.entrega_real as string | null, ...arts.filter((x) => !['entregados', 'anulado'].includes(x.estado)).map((x) => x.entrega_real)].filter((x): x is string => !!x);
+          return reales.length ? reales : typeof p.entrega_prometida === 'string' ? [p.entrega_prometida.slice(0, 10)] : [];
+        };
+        pdvs = pdvs.filter((p) => fechas(p).some((e) => (!ed || e >= ed) && (!eh || e <= eh)));
+      }
       if (a.agrupar === 'estado_producto') {
         const limite = Math.min(Math.max(Number(a.limite) || 200, 1), 1000);
         return { estados: v.estados, ...porEstadoDeProducto(pdvs as unknown as PdvMcp[], v.opciones ?? [], v.estados ?? [], limite) };

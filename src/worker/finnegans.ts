@@ -1,6 +1,7 @@
 import type { Ctx, Env, User } from './env';
 import { updateRecord } from './records';
 import { Budget, OutOfBudget } from './budget';
+import { hoyDePrueba } from './reloj';
 
 // Facturas de los pedidos, desde Finnegans (solo lectura). Cada hora, por cada pedido con su pedido de Finnegans
 // (`pedido_finnegans`, que trae ClickUp), el reporte de documentos destino dice qué facturas tiene, también las que
@@ -145,7 +146,9 @@ const REVISAR_CADA = 2 * 3600_000;
 export async function revisarRemitos(env: Env, opts: { budget?: Budget; max?: number; forzar?: boolean } = {}) {
   const db = env.DB;
   const b = opts.budget ?? Budget.of(env);
-  const hoy = new Date(Date.now() - 3 * 3600_000);
+  // El «hoy» de prueba (reloj.ts) en desarrollo; en producción, el día de Buenos Aires.
+  const p = hoyDePrueba();
+  const hoy = p ? new Date(`${p}T12:00:00Z`) : new Date(Date.now() - 3 * 3600_000);
   const dia = (n: number) => new Date(hoy.getTime() + n * 86_400_000).toISOString().slice(0, 10);
   const { results } = await db.prepare(`SELECT r.id, json_extract(r.props, '$.pedido_finnegans') AS pedido FROM records r
     WHERE r.object_type = 'order' AND r.archived = 0 AND json_extract(r.props, '$.pedido_finnegans') LIKE '%PEDVTA%'

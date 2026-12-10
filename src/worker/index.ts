@@ -20,7 +20,7 @@ import { revisarRemitos, syncFacturas } from './finnegans';
 import { avisarEntregasManana, revisarColgados } from './cronograma';
 import { recordatoriosNc } from './ncPlazos';
 import { sincronizarOrdenesCompra } from './ordenescompra';
-import { sincronizarMuestras } from './muestras';
+import { avisarVueltas, sincronizarMuestras } from './muestras';
 import { reatarPendientes } from './productos';
 import { completarTalles } from './tallesdb';
 import { completarTelefonos } from './records';
@@ -239,6 +239,8 @@ export default {
           // Las muestras (muestras.ts): una consulta más al mismo informe, de las dos empresas, sin el corte por pedido.
           if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => sincronizarMuestras(env, { budget: b }));
           else if (barrido) await safe(() => sincronizarMuestras(env, { dias: 45, budget: b }));
+          // Las muestras con más de 30 días en el cliente: aviso a su dueña, a las 9:30 de los días hábiles.
+          if (dia >= 1 && dia <= 5 && hora === 12) await safe(() => avisarVueltas(env.DB));
           await safe(() => syncFacturas(env, { barrido, budget: b }));
           // Los remitos en Finnegans de los pedidos listos con entrega cercana (estados de despacho del cronograma), en horario de trabajo.
           if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => revisarRemitos(env, { budget: b }));

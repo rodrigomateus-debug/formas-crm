@@ -99,6 +99,29 @@ sus viajes con el estado de cada uno, y el historial dice quién pidió el viaje
 Piden el viaje quienes pueden cambiar la muestra (su dueña, Back office, administradores, quien la cargó) y Logística y
 Producción, que además ven las muestras que tienen un viaje. «Solo mira», no.
 
+## Importar lo de Formas Studio
+
+Una sola vez, después de publicar (se puede repetir sin duplicar): **Actions → «Importar muestras de Studio» → Run
+workflow** (con «Solo contar» primero, si se quiere ver cuántas hay). El workflow (`importar-muestras-studio.yml`,
+`scripts/importar-muestras-studio.mjs`) lee del KV de Studio (proyecto de Pages `kits-formas`, namespace `KIT_HISTORY`) la
+lista (`muestras:v1:lista`, desde el 1/1/2025) y el seguimiento de cada dueña (`muestras:v1:produccion:estado:<clave>`), y
+lo manda a `POST /hooks/muestras/importar-studio` de a tandas. Necesita `CRM_URL`, `CRM_TOKEN` (de un administrador) y un
+token de Cloudflare que lea ese KV: `STUDIO_CLOUDFLARE_API_TOKEN` o, si no está, `CLOUDFLARE_API_TOKEN` (con «Workers KV
+Storage: Read» y lectura de Pages; o la variable `STUDIO_KV_NAMESPACE` con el id). Imprime solo cantidades.
+
+Por cada muestra (el id de Studio, «EMPRE01:12345», es el mismo de la OC en el Hub):
+
+- si no estaba, se crea con lo de Studio (origen «studio»);
+- si ya la había traído la lectura del Hub y **nadie la movió en el Hub**, toma el estado, desde cuándo, la nota y la dueña
+  de Studio; si ya la movieron en el Hub, gana el Hub;
+- el historial de Studio (sus últimos 30 cambios, con quién) se suma una sola vez, con origen «studio».
+
+La dueña de Studio (la clave de su PERSONAS) se pasa al nombre de la vendedora y de ahí al usuario del Hub
+(`muestrasStudio.ts`, `CLAVES`). Las de quien no es usuaria del Hub quedan con su nombre, para asignarlas.
+
+Después de importar, la pestaña de Studio queda en solo lectura con un enlace al Hub (PR en formas-shop-tablero) y deja de
+moverse: **el Hub pasa a ser el principal**.
+
 ## Conector de Claude
 
 `muestras`, `muestra`, `muestra_editar`, `muestra_cargar` y `muestra_viaje` (`muestrasMcp.ts`), por las mismas rutas de la
@@ -110,10 +133,11 @@ encargo; con fecha, lo carga.
 | Qué | Dónde |
 | --- | --- |
 | Tablas `muestras` y `muestras_historial` | `migrations/0136_muestras.sql` |
-| Viaje atado al encargo (`encargos.muestra_id`, `muestra_viaje`) | `migrations/0137_muestras_viajes.sql` |
+| Viaje atado al encargo (`encargos.muestra_id`, `muestra_viaje`) | `migrations/0140_muestras_viajes.sql` |
 | Lectura de Finnegans, permisos, «Terminó en pedido» | `src/worker/muestras.ts` |
 | Rutas | `src/worker/api.ts` (`/recorridos/muestras`, `/recorridos/muestras/:id/viaje`), `src/worker/hooks.ts` (`/hooks/muestras/…`) |
 | Encargo hecho → estado de la muestra | `viajesHechos` en `muestras.ts`, llamado desde `recorridos.ts` (Logística) y `cronograma.ts` (chofer) |
 | Conector | `src/worker/muestrasMcp.ts` |
 | Pantalla | `web/src/pages/RecorridosMuestras.tsx` |
+| Importar lo de Studio | `src/worker/muestrasStudio.ts`, `scripts/importar-muestras-studio.mjs`, `.github/workflows/importar-muestras-studio.yml` |
 | Pruebas | `test/muestras.test.mjs` |

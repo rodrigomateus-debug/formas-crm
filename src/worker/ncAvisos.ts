@@ -57,8 +57,11 @@ interface NcAviso {
 const unidadDe = (u: string | null) => { const s = (u ?? '').toUpperCase(); return s.includes('SHOP') ? 'shop' : s.includes('CORPORATE') ? 'corporate' : ''; };
 
 // Lo que corresponde avisar ahora (null: nada). El área avisada, la gravedad y el cierre se anotan en la no conformidad.
+// El aviso «de cierre» sale cuando quedó resuelta para el cliente («En verificación», parte 4), que es lo que les sirve a
+// quien la cargó y a la ejecutiva; si se cierra sin pasar por ahí, al cerrarse.
+const RESUELTA = ['En verificación', 'Cerrada'];
 function motivo(n: NcAviso) {
-  if (n.estado === 'Cerrada') return n.avisado_cierre ? null : { area: '', grave: false, cierre: true };
+  if (RESUELTA.includes(n.estado)) return n.avisado_cierre ? null : { area: '', grave: false, cierre: true };
   const area = n.area ?? n.destino;
   const m = { area: area && area !== n.avisado_area ? area : '', grave: GRAVES.includes(n.severidad ?? '') && !n.avisado_grave, cierre: false };
   return m.area || m.grave ? m : null;
@@ -66,7 +69,7 @@ function motivo(n: NcAviso) {
 
 // Arma y anota los avisos de la no conformidad (después de cargarla o cambiarla). Devuelve a quiénes y por qué.
 export async function avisarNc(db: D1Database, ctx: Ctx, n: NcAviso) {
-  const reabierta = n.estado !== 'Cerrada' && n.avisado_cierre;
+  const reabierta = !RESUELTA.includes(n.estado) && n.avisado_cierre;
   const m = motivo(n);
   if (!m) {
     if (reabierta) await db.prepare('UPDATE no_conformidades SET avisado_cierre = NULL WHERE id = ?').bind(n.id).run();
@@ -96,7 +99,7 @@ export async function avisarNc(db: D1Database, ctx: Ctx, n: NcAviso) {
   }
   // Quien hace el cambio no se avisa a sí mismo.
   para.delete(ctx.user.id);
-  const que = m.cierre ? 'Se cerró' : [m.area && `Para ${m.area}`, m.grave && `Es ${n.severidad}`].filter(Boolean).join(' · ');
+  const que = m.cierre ? (n.estado === 'Cerrada' ? 'Se cerró' : 'Se resolvió para el cliente') : [m.area && `Para ${m.area}`, m.grave && `Es ${n.severidad}`].filter(Boolean).join(' · ');
   const cli = n.empresa ?? n.cliente;
   const detalle = `${n.codigo}${cli ? ` · ${cli}` : ''}${n.npdv ? ` · PDV ${n.npdv}` : ''}: ${que}${n.causa ? ` · ${n.causa}` : ''}${n.severidad && !m.grave ? ` · ${n.severidad}` : ''}`
     + ` · «${n.descripcion.replace(/\s+/g, ' ').slice(0, 160)}${n.descripcion.length > 160 ? '…' : ''}»`;
@@ -119,7 +122,7 @@ export async function avisarNc(db: D1Database, ctx: Ctx, n: NcAviso) {
 // Quien la toma queda de responsable y le queda una tarea para resolverla, con el plazo de la no conformidad, en el pedido.
 // La tarea se cierra sola cuando la no conformidad se cierra (noConformidades.ts).
 export async function tomarNc(env: Env, ctx: Ctx, n: { id: number; codigo: string; causa: string | null; record_id: number | null; responsable_id: number | null;
-  responsable: string | null; vence: string | null; estado: string; tarea_id?: number | null; descripcion: string }, puedeTomar: boolean, esGestion: boolean) {
+  responsable: string | null; vence: string | null; vence_cliente?: string | null; estado: string; tarea_id?: number | null; descripcion: string }, puedeTomar: boolean, esGestion: boolean) {
   canWrite(ctx);
   const db = env.DB, user = ctx.user;
   if (n.estado === 'Cerrada') throw new HttpError(400, `${n.codigo} ya está cerrada.`);
@@ -128,7 +131,7 @@ export async function tomarNc(env: Env, ctx: Ctx, n: { id: number; codigo: strin
   if (n.responsable_id && !esGestion) throw new HttpError(409, `${n.codigo} ya la tomó ${n.responsable ?? 'otra persona'}.`);
   const tarea = await createActivity(db, ctx, {
     type: 'task', subject: `Resolver ${n.codigo}${n.causa ? `: ${n.causa}` : ''}`, owner_id: user.id,
-    due_at: n.vence ? `${n.vence}T12:00:00-03:00` : undefined, links: n.record_id ? [n.record_id] : [],
+    due_at: (n.vence_cliente ?? n.vence) ? `${n.vence_cliente ?? n.vence}T12:00:00-03:00` : undefined, links: n.record_id ? [n.record_id] : [],
     body: `${n.descripcion.slice(0, 1000)}\n\nNo conformidad: ${(env.APP_URL ?? '').replace(/\/$/, '')}/no-conformidades?nc=${n.id}`, link_primary_company: false,
   } as Parameters<typeof createActivity>[2]);
   await db.batch([

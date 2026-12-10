@@ -122,7 +122,7 @@ test('el tratamiento lo cambian Producción, el responsable y el área; el cambi
   assert.equal(deBea.status, 200);
   assert.equal(deBea.data.puede.tratar, true);
   assert.equal((await call('GET', `/no-conformidades/${id}`, undefined, como(st.lu))).data.puede.tratar, true);
-  r = await call('PATCH', `/no-conformidades/${id}`, { estado: 'Cerrada', verificacion: 'Eficaz' }, como(st.bea));
+  r = await call('PATCH', `/no-conformidades/${id}`, { estado: 'Cerrada', verificacion: 'Eficaz', origen_falla: 'Producción', porques: ['Se usó otro archivo', 'No se comparó con el boceto', 'No hay control antes de imprimir'], no_detectado: 'No hay control de salida', correctiva_motivo: 'Prueba' }, como(st.bea));
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.ok(r.data.fecha_cierre, 'al cerrar, la fecha de cierre');
   assert.equal(r.data.vencida, false);

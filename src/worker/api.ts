@@ -1908,7 +1908,7 @@ api.get('/integrations/bocetos/probar', async (c) => {
 api.get('/produccion', async (c) => {
   const q = c.req.query();
   const unidades = q.unidades ? q.unidades.split(',').map((u) => u.trim()).filter(Boolean) : undefined;
-  return c.json(await vistaProduccion(c.env.DB, c.get('ctx').user, { unidades, cerrados: q.cerrados === '1' }));
+  return c.json(await vistaProduccion(c.env.DB, c.get('ctx').user, { unidades, cerrados: q.cerrados === '1', creado_desde: q.creado_desde, creado_hasta: q.creado_hasta }));
 });
 api.get('/produccion/config', async (c) => c.json(await produccionConfig(c.env.DB)));
 api.put('/produccion/config', async (c) => {

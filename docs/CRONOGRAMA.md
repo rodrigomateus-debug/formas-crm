@@ -163,6 +163,11 @@ parada del mismo lugar en la ruta del día.
   repetida. `POST /api/cronograma/dividir` con `{ ids, dir?, desde, fecha, motivo, cantidades: [{ id, cantidad }] }`
   (cantidad: lo que pasa al otro día). Lo usan Logística, Producción y los administradores; en el conector,
   `cronograma_accion` con `accion: dividir`.
+  **Avisos** (kind `entrega_parte`, en el Hub y por mail a quien tiene «Avisos por mail»): al comercial del pedido (dueño y
+  dueños de los negocios vinculados) y a su back office, cuando se divide la entrega (qué sale, qué pasa a otro día y por
+  qué; la «Fecha real de entrega» cambia sin su aviso aparte) y cada vez que sale una parte y falta otra (qué salió y qué
+  falta, con su día). Vale también para un pedido repartido en varios lugares. Con la última parte no hay aviso de parte:
+  es el de «Entrega completada». En la tarjeta «Entrega» del pedido, cada parte dice «Entrega N», qué lleva y si salió.
 - **Cantidad enviada (demasía)**: en ingresos, retiros y egresos (no en las entregas al cliente), la cantidad de cada
   producto se toca para anotar la que realmente va o llega («110», con «+10 de más» al lado) y por qué. La cantidad del PDV
   no cambia. El remito de traslado del egreso y la app del chofer salen con esa cantidad. Tabla `cronograma_enviados`,

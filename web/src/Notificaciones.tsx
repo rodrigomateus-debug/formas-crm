@@ -73,6 +73,8 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     case 'entrega_manana': return { titulo: <>Se entrega {reg}</>, detalle: n.texto, icono: 'truck', destino: aReg };
     // Cambió el día de entrega (entregaReal.ts): Logística la movió en el Cronograma o Producción cambió la «Entrega real».
     case 'entrega_fecha': return { titulo: <>{n.by_user ? <><b>{quien}</b> cambió la entrega de {reg}</> : <>Cambió la entrega de {reg}</>}</>, detalle: n.texto, icono: 'calendar', destino: aReg };
+    // Un pedido que sale en partes (cronograma.ts): Logística dividió la entrega, o salió una parte y falta otra.
+    case 'entrega_parte': return { titulo: <>{(n.texto ?? '').startsWith('Se divide') ? <>{n.by_user ? <><b>{quien}</b> dividió</> : <>Se dividió</>} la entrega de {reg}</> : <>Salió una parte de {reg}</>}</>, detalle: n.texto, icono: 'truck', destino: aReg };
     case 'entrega': return { titulo: <>Faltan entregas en {reg}</>, detalle: 'Según los remitos, todavía falta entregar algo.', icono: 'truck', destino: aReg };
     // Documentos (documentosDerivar.ts): un cliente abrió lo que le mandaste, volvió a abrirlo o lo está leyendo en serio.
     // Lleva a la tarea de seguimiento si hay; si no, al documento con sus visitas.

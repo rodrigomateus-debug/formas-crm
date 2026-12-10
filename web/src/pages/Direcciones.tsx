@@ -93,7 +93,7 @@ export function DireccionesEntrega({ orderId, onChange }: { orderId: number; onC
         <div key={x.id} className="direccion">
           <Icon name={x.retira ? 'company' : 'pin'} size={16} />
           <div className="grow" style={{ minWidth: 0 }}>
-            <div className="direccion-texto">{dirs.length > 1 && <span className="muted">{i + 1}. </span>}
+            <div className="direccion-texto">{dirs.length > 1 && <span className="muted">{dirs.some((y) => y.dividida_de) ? `Entrega ${i + 1} · ` : `${i + 1}. `}</span>}
               {dirs.length > 1 && x.nombre && <b>{x.nombre} · </b>}
               {x.retira ? (soloRetira ? x.retira_nombre : <>Retira en Formas: {x.retira_nombre}</>) : x.direccion}</div>
             {x.retira && <div className="small muted">{x.direccion}</div>}
@@ -108,6 +108,13 @@ export function DireccionesEntrega({ orderId, onChange }: { orderId: number; onC
               {dirs.length > 1 && x.fecha && !x.hecho_at && <span className="tag info" title="El día de este lugar en el cronograma (lo mueve Logística)">Va el {diaLugar(x.fecha)}</span>}
               {dirs.length > 1 && <span className="muted">{items(x.id).length ? `${nProductos(x.id)} ${nProductos(x.id) === 1 ? 'producto' : 'productos'} · ${cant(unidades(x.id))} u.` : 'Sin productos asignados'}</span>}
             </div>
+            {/* Una entrega dividida: qué lleva cada parte, así se ve qué salió y qué falta. */}
+            {dirs.some((y) => y.dividida_de) && items(x.id).length > 0 && (
+              <div className="small" style={{ marginTop: 2 }}>{(() => {
+                const ls = items(x.id).map((c) => `${cant(c.cantidad)} ${d.productos.find((p) => p.clave === c.clave)?.nombre ?? c.clave}`);
+                return `${ls.slice(0, 4).join(' · ')}${ls.length > 4 ? ` y ${ls.length - 4} más` : ''}`;
+              })()}</div>
+            )}
           </div>
         </div>
       ))}

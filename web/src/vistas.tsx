@@ -141,37 +141,131 @@ export function PestanaNombre<C>({ tipo, crear, abierta, actual, onCerrar, onCre
   );
 }
 
+// ---------- «Todos» y «Míos» como los guardó cada uno ----------
+// «Guardar» parado en «Todos» o «Míos» guarda lo que se ve (filtros, búsqueda, columnas, orden, tabla o tablero) como la
+// forma en que esa pestaña se abre para quien guarda (pedido de Rodrigo del 10/12/2026). No crea una vista nueva ni se
+// comparte. Viene en /meta (vistas_defecto); lo recién guardado vale enseguida, hasta recargar la página.
+const defectoNuevo = new Map<string, unknown | null>();
+export interface DefectosFijas<C> { leer: (k: string) => C | undefined; guardar: (k: string, config: C) => Promise<void>; borrar: (k: string) => Promise<void> }
+export function useDefectoFijas<C>(tipo: string): DefectosFijas<C> {
+  const { meta } = useMeta();
+  const [, setTick] = useState(0);
+  const leer = (k: string): C | undefined => {
+    const clave = `${tipo}.${k}`;
+    if (defectoNuevo.has(clave)) return (defectoNuevo.get(clave) ?? undefined) as C | undefined;
+    return (meta.vistas_defecto?.[tipo] as Record<string, unknown> | undefined)?.[k] as C | undefined;
+  };
+  const guardar = async (k: string, config: C) => {
+    await http('PUT', `/views/${tipo}/defecto/${k}`, { config });
+    defectoNuevo.set(`${tipo}.${k}`, config);
+    setTick((x) => x + 1);
+  };
+  const borrar = async (k: string) => {
+    await http('DELETE', `/views/${tipo}/defecto/${k}`);
+    defectoNuevo.set(`${tipo}.${k}`, null);
+    setTick((x) => x + 1);
+  };
+  return { leer, guardar, borrar };
+}
+export const nombreFija = (k: string) => (k === 'all' ? 'Todos' : 'Míos');
+
+// Menú de «Todos» y «Míos»: copiar el link, abrirla al entrar y, si se guardó cómo verla, volver a como viene.
+export function MenuFija({ k, guardada, primera, onPrimera, onMover, puedeIzq, puedeDer, onRestablecer }: {
+  k: string; guardada: boolean; primera: boolean; onPrimera: () => void; onMover?: (d: -1 | 1) => void; puedeIzq?: boolean; puedeDer?: boolean;
+  onRestablecer: () => void;
+}) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const { style: popStyle } = useFloating(btn, pop, open, () => setOpen(false), 300);
+  useEffect(() => {
+    if (!open) return;
+    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
+    document.addEventListener('mousedown', h);
+    return () => document.removeEventListener('mousedown', h);
+  }, [open]);
+  return (
+    <div className="view-menu" ref={ref}>
+      <button ref={btn} className={`view-menu-btn${open ? ' on' : ''}`} aria-label={`Opciones de ${nombreFija(k)}`} aria-haspopup="menu" aria-expanded={open}
+        title={`Opciones de «${nombreFija(k)}»`} onClick={() => setOpen(!open)}><Icon name="down" size={14} /></button>
+      {open && (
+        <div ref={pop} className="popover" role="menu" style={{ ...popStyle, minWidth: 220, maxWidth: 320 }}>
+          <div className="opt muted small" style={{ cursor: 'default' }}>{guardada ? `Se abre como la guardaste (solo vos la ves así).` : 'Se abre como viene, sin filtros. «Guardar» la deja como la estás viendo.'}</div>
+          <div className="opt" onClick={() => { setOpen(false); (navigator.clipboard?.writeText(window.location.href) ?? Promise.reject()).then(() => toast('Link copiado'), () => toast('El navegador no dejó copiar: copiá el link de la barra de direcciones.', true)); }}>Copiar link</div>
+          <div className="opt" title="Se abre la primera pestaña al entrar" onClick={() => { if (!primera) onPrimera(); setOpen(false); }}>{primera ? '✓ Se abre por defecto' : 'Abrir por defecto (pasarla primera)'}</div>
+          {onMover && puedeIzq && <div className="opt" onClick={() => { onMover(-1); setOpen(false); }}>Mover a la izquierda</div>}
+          {onMover && puedeDer && <div className="opt" onClick={() => { onMover(1); setOpen(false); }}>Mover a la derecha</div>}
+          {guardada && <div className="opt" onClick={() => { setOpen(false); onRestablecer(); }}>Volver a como viene (sin filtros)</div>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 // ---------- La barra de abajo de las vistas (como la de HubSpot) ----------
-// Siempre a la vista al pie de la pantalla, sin ventanas que se abran: cuántos hay, el paginado de la tabla, actualizar,
-// exportar (a quien puede), descartar los cambios, duplicar la vista y guardar (pedido de Rodrigo del 17/11/2026).
-// Duplicar y guardar una vista nueva piden el nombre en la fila de pestañas (PestanaNombre). Se dibuja en el hueco que
-// App deja al pie (#barra-vista), así queda abajo de todo y el resto de la página ocupa lo que sobra.
-export function BarraVista({ total, centro, abierta, cambiada, filtrosCambiados, puedeGuardar, onDescartar, onGuardar, crear, setCrear, onRecargar, onExportar }: {
-  total?: ReactNode; centro?: ReactNode; abierta?: VistaGuardada; cambiada: boolean; filtrosCambiados: boolean; puedeGuardar: boolean;
-  onDescartar: () => void; onGuardar: () => void;
+// Siempre a la vista al pie de la pantalla: cuántos hay, el paginado de la tabla, actualizar, exportar (a quien puede),
+// descartar los cambios, guardar y guardar como vista nueva (pedido de Rodrigo del 17/11/2026).
+// Rehecha el 10/12/2026 (pedido de Rodrigo): «Guardar» guarda la pestaña en la que estás parado, exactamente como la ves
+// (filtros, búsqueda, columnas…). En una vista guardada, la vista; en «Todos» o «Míos», cómo se abre esa pestaña para
+// vos. Solo se marca cuando hay cambios sin guardar, y al guardar avisa «Guardado». Crear una vista nueva va aparte, con
+// «Guardar como vista nueva» (pide el nombre en la fila de pestañas, PestanaNombre). Se dibuja en el hueco que App deja al
+// pie (#barra-vista).
+export function BarraVista({ total, resumen, centro, nombre, cambiada, puedeGuardar, motivoNoPuede, onDescartar, onGuardar, crear, setCrear, onRecargar, onExportar }: {
+  total?: ReactNode; resumen?: ReactNode; centro?: ReactNode;
+  nombre: string;                 // la pestaña en la que se está parado («Todos», «Míos» o el nombre de la vista)
+  cambiada: boolean;              // lo que se ve no es lo guardado
+  puedeGuardar: boolean; motivoNoPuede?: string;
+  onDescartar: () => void; onGuardar: () => Promise<void>;
   crear: CrearVista; setCrear: (c: CrearVista) => void; onRecargar?: () => void; onExportar?: () => void;
 }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   useEffect(() => { setSlot(document.getElementById('barra-vista')); }, []);
-  const hayCambios = cambiada || filtrosCambiados;
-  const guardar = () => (cambiada ? onGuardar() : setCrear('nueva'));
+  const toast = useToast();
+  const [estado, setEstado] = useState<'' | 'guardando' | 'guardado'>('');
+  const timer = useRef<number>();
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  // Al volver a cambiar algo, el «Guardado» se va.
+  useEffect(() => { if (cambiada && estado === 'guardado') setEstado(''); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [cambiada]);
+  const guardar = async () => {
+    if (!cambiada || !puedeGuardar || estado === 'guardando') return;
+    setEstado('guardando');
+    try {
+      await onGuardar();
+      setEstado('guardado');
+      toast(`Guardado: «${nombre}» quedó como la ves`);
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setEstado((e) => (e === 'guardado' ? '' : e)), 4000);
+    } catch (e) { setEstado(''); toast((e as Error).message, true); }
+  };
+  const marcado = cambiada && puedeGuardar;
+  const nombrando = crear && crear !== 'renombrar';
+  const textoEstado = nombrando ? 'Poné el nombre de la vista nueva en la pestaña de arriba y tocá ✓ (o Enter)'
+    : estado === 'guardado' && !cambiada ? <><Icon name="check" size={14} /> Guardado: <b>{nombre}</b> quedó como la ves</>
+    : cambiada && !puedeGuardar ? <>Cambios sin guardar. {motivoNoPuede}</>
+    : cambiada ? <>Cambios sin guardar en <b>{nombre}</b></> : '';
   const barra = (
-    <div className={`barra-vista${hayCambios ? ' con-cambios' : ''}`} role="region" aria-label="Vista: guardar, duplicar y exportar">
+    <div className={`barra-vista${marcado ? ' con-cambios' : ''}${estado === 'guardado' && !cambiada ? ' guardada' : ''}`} role="region" aria-label="Vista: guardar y exportar">
       {total != null && <span className="bv-total">{total}</span>}
+      {/* El resto del resumen (activos, montos), al lado del total: toda la info en un solo lugar, no repetida arriba
+          (pedido de Rodrigo del 10/12/2026). */}
+      {resumen && <span className="bv-resumen">{resumen}</span>}
       {centro && <div className="bv-centro">{centro}</div>}
-      <span className="bv-estado" aria-live="polite">{crear && crear !== 'renombrar' ? 'Poné el nombre en la pestaña nueva, arriba' : cambiada && abierta ? <>Cambios sin guardar en <b>{abierta.name}</b></> : filtrosCambiados ? 'Filtros sin guardar' : ''}</span>
+      <span className="bv-estado" aria-live="polite">{textoEstado}</span>
       <div className="bv-acciones">
         {onRecargar && <button type="button" className="btn sm icon" title="Actualizar" aria-label="Actualizar" onClick={onRecargar}><Icon name="refresh" size={15} /></button>}
         {onExportar && <button type="button" className="btn sm" onClick={onExportar} title="Descarga lo que ves (con estos filtros y columnas) en un CSV"><Icon name="download" size={15} />Exportar</button>}
-        <div className="btn-group bv-grupo" role="group" aria-label="Guardar la vista">
-          <button type="button" className="btn sm icon" disabled={!hayCambios} onClick={onDescartar}
-            title={hayCambios ? 'Descartar los cambios (vuelve a como estaba guardada)' : 'No hay cambios para descartar'} aria-label="Descartar los cambios"><Icon name="undo" size={15} /></button>
-          <button type="button" className="btn sm icon" onClick={() => setCrear(abierta ? 'duplicar' : 'nueva')}
-            title={abierta ? `Duplicar «${abierta.name}» con otro nombre (con lo que ves ahora)` : 'Guardar lo que ves como una vista nueva'} aria-label="Duplicar la vista"><Icon name="copy" size={15} /></button>
-          <button type="button" className={`btn sm${hayCambios ? ' primary' : ''}`} onClick={guardar}
-            disabled={!hayCambios || (cambiada && !puedeGuardar)}
-            title={!hayCambios ? 'No hay cambios para guardar' : cambiada && !puedeGuardar ? 'Solo quien creó la vista (o un administrador) la puede cambiar: duplicala para guardar tus cambios' : cambiada ? `Guardar los cambios en «${abierta?.name}»` : 'Guardar estos filtros como una vista nueva'}>
-            Guardar</button>
+        <button type="button" className="btn sm" onClick={() => setCrear('nueva')} disabled={!!nombrando}
+          title={`Crea una vista nueva con lo que ves ahora (filtros, búsqueda, columnas…), con el nombre que elijas, y te lleva a ella. «${nombre}» queda como estaba guardada.`}>
+          <Icon name="plus" size={15} />Guardar como nueva</button>
+        <div className="btn-group bv-grupo" role="group" aria-label={`Guardar «${nombre}»`}>
+          <button type="button" className="btn sm icon" disabled={!cambiada} onClick={onDescartar}
+            title={cambiada ? `Descartar los cambios (vuelve a como estaba guardada «${nombre}»)` : 'No hay cambios para descartar'} aria-label="Descartar los cambios"><Icon name="undo" size={15} /></button>
+          <button type="button" className={`btn sm${marcado ? ' primary' : ''}${estado === 'guardado' && !cambiada ? ' bv-ok' : ''}`} onClick={guardar}
+            disabled={!marcado || estado === 'guardando'} aria-label={`Guardar «${nombre}»`}
+            title={!cambiada ? `«${nombre}» está guardada como la ves` : !puedeGuardar ? motivoNoPuede : `Guardar «${nombre}» exactamente como la ves`}>
+            {estado === 'guardando' ? 'Guardando…' : estado === 'guardado' && !cambiada ? <><Icon name="check" size={14} />Guardado</> : 'Guardar'}</button>
         </div>
       </div>
     </div>
@@ -227,12 +321,13 @@ export function useOrdenPestanas(tipo: string, vistas: VistaGuardada[] | undefin
 
 const AYUDA_ORDEN = 'Arrastrala para cambiar el orden: la primera es la que se abre al entrar.';
 
-// La fila de pestañas, «+ Agregar vista» y la barra de abajo (BarraVista), igual que en Pedidos. Quien la usa dice qué hay ahora (`actual`), cómo comparar dos configuraciones y si en
-// «Todos» o «Míos» se cambiaron los filtros.
-export function PestanasVistas<C>({ tipo, vistas, pestanas, guardarOrden, activa, onElegir, recargar, actual, igual, filtrosCambiados, ayudaGuardar, total, onActualizar }: {
+// La fila de pestañas, «+ Agregar vista» y la barra de abajo (BarraVista), igual que en Pedidos. Quien la usa dice qué hay
+// ahora (`actual`), cómo comparar dos configuraciones, cómo se ven «Todos» y «Míos» sin nada guardado (`limpiaFija`) y
+// cómo los guardó cada uno (`defectos`, useDefectoFijas). Elegir una pestaña la abre como está guardada.
+export function PestanasVistas<C>({ tipo, vistas, pestanas, guardarOrden, activa, onElegir, recargar, actual, igual, limpiaFija, defectos, ayudaGuardar, total, onActualizar }: {
   tipo: string; vistas: Array<VistaGuardada<C>> | undefined; pestanas: string[]; guardarOrden: (ids: string[]) => void;
   activa: string; onElegir: (key: string) => void; recargar: () => void;
-  actual: C; igual: (a: C, b: C) => boolean; filtrosCambiados: boolean; ayudaGuardar?: string;
+  actual: C; igual: (a: C, b: C) => boolean; limpiaFija: (k: string) => C; defectos: DefectosFijas<C>; ayudaGuardar?: string;
   total?: ReactNode; onActualizar?: () => void;
 }) {
   const { meta } = useMeta();
@@ -244,8 +339,11 @@ export function PestanasVistas<C>({ tipo, vistas, pestanas, guardarOrden, activa
   const vistaDe = (k: string) => vistas?.find((v) => String(v.id) === k);
   const visibles = pestanas.filter((k) => esFija(k) || vistaDe(k));
   const abierta = vistaDe(activa);
-  const cambiada = !!abierta && !igual(actual, recien[abierta.id] ?? abierta.config);
-  const puedeGuardar = !!abierta && (abierta.user_id === meta.me.id || meta.me.role === 'admin');
+  const fija = esFija(activa);
+  // Contra qué se compara lo que se ve: la vista como está guardada o «Todos»/«Míos» como los guardó cada uno (o como vienen).
+  const referencia = abierta ? recien[abierta.id] ?? abierta.config : fija ? defectos.leer(activa) ?? limpiaFija(activa) : undefined;
+  const cambiada = referencia !== undefined && !igual(actual, referencia);
+  const puedeGuardar = fija || (!!abierta && (abierta.user_id === meta.me.id || meta.me.role === 'admin'));
   const soltar = (k: string, destino: string, lado: 'antes' | 'despues') => {
     if (k === destino) return;
     const ids = pestanas.filter((x) => x !== k);
@@ -268,14 +366,16 @@ export function PestanasVistas<C>({ tipo, vistas, pestanas, guardarOrden, activa
     onDrop: (e: React.DragEvent) => { e.preventDefault(); if (arrastrando != null && marca) soltar(arrastrando, k, marca.lado); setArrastrando(null); setMarca(null); },
   });
   const clase = (k: string) => `tab-wrap${activa === k ? ' on' : ''}${arrastrando === k ? ' arrastrando' : ''}${marca?.k === k ? ` marca-${marca.lado}` : ''}`;
+  // Guardar la pestaña en la que se está parado, como se ve (los errores los muestra la barra).
   const guardar = async () => {
+    if (fija) { await defectos.guardar(activa, actual); return; }
     if (!abierta) return;
-    try {
-      await http('PATCH', `/views/${tipo}/${abierta.id}`, { config: actual });
-      setRecien((m) => ({ ...m, [abierta.id]: actual }));
-      toast(`Vista «${abierta.name}» guardada`);
-      recargar();
-    } catch (e) { toast((e as Error).message, true); }
+    await http('PATCH', `/views/${tipo}/${abierta.id}`, { config: actual });
+    setRecien((m) => ({ ...m, [abierta.id]: actual }));
+    recargar();
+  };
+  const restablecer = async (k: string) => {
+    try { await defectos.borrar(k); toast(`«${nombreFija(k)}» vuelve a abrirse como viene`); onElegir(k); } catch (e) { toast((e as Error).message, true); }
   };
   const nombrar = { tipo, abierta, actual, ayuda: ayudaGuardar, onCerrar: () => setCrear(''), onCreada: (id: number) => { recargar(); onElegir(String(id)); }, onRenombrada: recargar };
   return (
@@ -294,13 +394,17 @@ export function PestanasVistas<C>({ tipo, vistas, pestanas, guardarOrden, activa
                 onDeleted={() => { recargar(); onElegir(visibles.find((x) => x !== k) ?? 'all'); }}
                 onMover={(d) => mover(k, d)} puedeIzq={i > 0} puedeDer={i < visibles.length - 1}
                 primera={i === 0} onPrimera={() => { guardarOrden([k, ...pestanas.filter((x) => x !== k)]); toast(`«${v.name}» quedó primera: se abre al entrar`); }} />}
+              {!v && activa === k && <MenuFija k={k} guardada={defectos.leer(k) !== undefined} onRestablecer={() => restablecer(k)}
+                onMover={(d) => mover(k, d)} puedeIzq={i > 0} puedeDer={i < visibles.length - 1}
+                primera={i === 0} onPrimera={() => { guardarOrden([k, ...pestanas.filter((x) => x !== k)]); toast(`«${nombreFija(k)}» quedó primera: se abre al entrar`); }} />}
             </div>
           );
         })}
         {crear === 'nueva' || crear === 'duplicar' ? <PestanaNombre key={crear} {...nombrar} crear={crear} />
           : <button className="tab add" onClick={() => setCrear('nueva')}>+ Agregar vista</button>}
       </div>
-      <BarraVista total={total} abierta={abierta} cambiada={cambiada} filtrosCambiados={esFija(activa) && filtrosCambiados} puedeGuardar={puedeGuardar}
+      <BarraVista total={total} nombre={abierta ? abierta.name : nombreFija(activa)} cambiada={cambiada} puedeGuardar={puedeGuardar}
+        motivoNoPuede={abierta ? `«${abierta.name}» es de ${meta.users.find((u) => u.id === abierta.user_id)?.name ?? 'otra persona'}: solo quien la creó (o un administrador) la cambia. Guardala como vista nueva.` : undefined}
         onDescartar={() => onElegir(activa)} onGuardar={guardar} crear={crear} setCrear={setCrear} onRecargar={onActualizar} />
     </>
   );

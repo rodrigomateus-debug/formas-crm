@@ -60,7 +60,8 @@ export interface CambioEntrega { record_id: number; antes: string | null; despue
 
 // Vuelve a calcular la fecha real de esos pedidos; donde cambió, la guarda (historial y actividad, a nombre de `ctx`) y
 // avisa. `por`: qué la cambió, para el texto del aviso («en el Cronograma», «en Producción»).
-export async function actualizarEntregaReal(env: Env, ctx: Ctx, recordIds: Iterable<number | null | undefined>, por: string): Promise<CambioEntrega[]> {
+// `avisar: false`: quien lo llama ya avisa por su lado (al dividir una entrega, el aviso dice las dos partes).
+export async function actualizarEntregaReal(env: Env, ctx: Ctx, recordIds: Iterable<number | null | undefined>, por: string, opts: { avisar?: boolean } = {}): Promise<CambioEntrega[]> {
   const db = env.DB;
   const out: CambioEntrega[] = [];
   for (const id of new Set([...recordIds].filter((x): x is number => Number.isInteger(x)))) {
@@ -73,7 +74,7 @@ export async function actualizarEntregaReal(env: Env, ctx: Ctx, recordIds: Itera
       const antes = typeof props.fecha_entrega_real === 'string' && props.fecha_entrega_real ? props.fecha_entrega_real.slice(0, 10) : null;
       if (antes === nueva) continue;
       await updateRecord(db, ctx, 'order', id, { fecha_entrega_real: nueva }, { system: true, strict: false });
-      out.push({ record_id: id, antes, despues: nueva, avisados: await avisarCambio(db, ctx, id, props, antes, nueva, por) });
+      out.push({ record_id: id, antes, despues: nueva, avisados: opts.avisar === false ? 0 : await avisarCambio(db, ctx, id, props, antes, nueva, por) });
     } catch (e) {
       // El movimiento ya quedó hecho: si falla esto, no se deshace (lo levanta el próximo cambio).
       console.error('entrega real', id, (e as Error).message);

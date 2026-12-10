@@ -17,7 +17,7 @@ import { vehiculos } from './vehiculos';
 import { viajesHechos } from './muestras';
 import { dondeEntra as posicionNueva, optimizar, textoPactada, ventanaPactada, type Destino, type ModoHora, type Pactada, type Punto } from '../../web/src/ruta';
 import { atiende, conPerfilSql, tienePerfil } from './alcance';
-import { actualizarEntregaReal, pedidosDeTareas, type CambioEntrega } from './entregaReal';
+import { actualizarEntregaReal, comercialesYBackoffice, pedidosDeTareas, type CambioEntrega } from './entregaReal';
 
 // Cronograma (pedido de Rodrigo del 12/11/2026): reemplaza la planilla «Cronograma Semanal» de Logística. La planilla
 // repetía a mano lo que ya está en ClickUp, y las dos se desfasaban. Acá los movimientos no se cargan: salen de las
@@ -1007,7 +1007,58 @@ async function hechoPorLugar(env: Env, ctx: Ctx, porLugar: Map<string, number[]>
   const pedidos = [...new Set(filas.map((f) => pedidoDe.get(f.pdv_task)).filter((x): x is number => !!x))];
   const mover = fechaEnClickup(env, { ...ctx, user: ctx.user }, pedidos).catch((e) => { console.error('cronograma: fecha por lugar', (e as Error).message); return 0; });
   if (opts.enFondo) opts.enFondo(mover); else await mover;
+  // Salió una parte y falta otra: el comercial y su back office se enteran (el chofer lo marca a su nombre).
+  if (hecho) await avisarPartesHechas(env, c2, pedidos, dirs);
   return { cambiados, estado, marcados: filas.map((f) => f.task_id) };
+}
+
+// ---------- Avisos de una entrega en partes ----------
+// Rodrigo aprobó (10/12/2026) que el comercial del pedido y su back office se enteren de cada entrega cuando el pedido sale
+// en partes: cuando Logística divide la entrega (qué sale y qué pasa a otro día, y por qué) y cada vez que sale una parte
+// y todavía falta otra (qué salió y qué falta). Cuando sale la última, el aviso es el de siempre («Entrega completada»).
+// Va como notificación en el Hub (kind `entrega_parte`) y por mail a quien tiene «Avisos por mail» (avisos.ts).
+const DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const diaCortoAviso = (d: string) => `${DIAS_CORTOS[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${diaMes(d)}`;
+interface EntregaDelPedido { id: number; nombre: string; fecha: string | null; hecho_at: string | null; items: string }
+// Las entregas del pedido que no retira el cliente, cada una con cómo se llama («la entrega 1 de 2», el lugar o la
+// dirección) y lo que lleva («30 Mochila, 20 Gorra»).
+async function entregasDelPedido(db: D1Database, recordId: number): Promise<EntregaDelPedido[]> {
+  const [ds, productos] = await Promise.all([direccionesDePedidos(db, [recordId]), productosDelPedido(db, recordId)]);
+  const envio = (ds.get(recordId) ?? []).filter((d) => !d.retira);
+  const nombreDe = new Map(productos.map((p) => [p.clave, p.nombre]));
+  const mismo = (a: DireccionPedido, b: DireccionPedido) => a.direccion.toLowerCase() === b.direccion.toLowerCase() && (a.detalle ?? '') === (b.detalle ?? '');
+  return envio.map((d) => {
+    const juntas = envio.filter((x) => mismo(x, d)).sort((a, b) => (a.fecha ?? '').localeCompare(b.fecha ?? '') || a.id - b.id);
+    const nombre = juntas.length > 1 ? `la entrega ${juntas.indexOf(d) + 1} de ${juntas.length}${d.nombre ? ` (${d.nombre})` : ''}` : d.nombre || d.direccion;
+    const items = [...d.cantidades].filter(([, q]) => q > 0).map(([k, q]) => `${cantTexto(q)} ${nombreArticulo(nombreDe.get(k) ?? k)}`).join(', ');
+    return { id: d.id, nombre, fecha: d.fecha, hecho_at: d.hecho_at, items };
+  });
+}
+async function avisarEntregaParte(env: Env, ctx: Ctx, recordId: number, detalle: string) {
+  const db = env.DB;
+  const { todos } = await comercialesYBackoffice(db, recordId);
+  // A quien lo hizo no se le avisa lo que hizo (lo que marca el chofer sí: no es un usuario).
+  const para = todos.filter((u) => u !== Number(ctx.user.id) || !!ctx.actor);
+  if (!para.length) return 0;
+  const pdv = await db.prepare('SELECT npdv FROM produccion WHERE es_pdv = 1 AND record_id = ? ORDER BY npdv LIMIT 1').bind(recordId).first<{ npdv: string | null }>();
+  const texto = `${detalle}${pdv?.npdv ? ` · PDV ${pdv.npdv}` : ''}`.slice(0, 300);
+  const by = ctx.actor ? ctx.actor.userId : ctx.user.id;
+  await db.batch(para.map((u) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, 'entrega_parte', ?, ?, ?)").bind(u, recordId, by ?? null, texto)));
+  return para.length;
+}
+// Salió una parte y todavía falta otra: qué salió y qué falta (con su día).
+async function avisarPartesHechas(env: Env, ctx: Ctx, recordIds: number[], hechas: number[]) {
+  for (const id of new Set(recordIds)) {
+    try {
+      const es = await entregasDelPedido(env.DB, id);
+      const salieron = es.filter((e) => hechas.includes(e.id) && e.hecho_at);
+      const faltan = es.filter((e) => !e.hecho_at);
+      if (!salieron.length || !faltan.length) continue;
+      const que = salieron.map((e) => `Salió ${e.nombre}${e.items ? `: ${e.items}` : ''}`).join(' · ');
+      const falta = faltan.map((e) => `${e.items || e.nombre}${e.fecha ? ` (${diaCortoAviso(e.fecha)})` : ''}`).join(' · ');
+      await avisarEntregaParte(env, ctx, id, `${que}. Falta: ${falta}`);
+    } catch (e) { console.error('cronograma: aviso de entrega en partes', id, (e as Error).message); }
+  }
 }
 
 // ---------- Dividir una entrega ----------
@@ -1153,7 +1204,13 @@ export async function dividirEntrega(env: Env, ctx: Ctx, b: DividirInput) {
     ]);
     throw e;
   }
-  const entregaReal = await actualizarEntregaReal(env, ctx, [recordId], 'al dividir la entrega en el Cronograma');
+  const entregaReal = await actualizarEntregaReal(env, ctx, [recordId], 'al dividir la entrega en el Cronograma', { avisar: false });
+  // Al comercial y su back office: qué sale ese día, qué pasa al otro y por qué (y con eso, la fecha real nueva).
+  try {
+    const es = await entregasDelPedido(db, recordId);
+    const sale = es.find((e) => e.id === origenId), pasa = es.find((e) => e.id === nuevaId);
+    await avisarEntregaParte(env, ctx, recordId, `Se divide en dos entregas: ${sale?.items ?? ''} el ${diaCortoAviso(desde)} y ${pasa?.items ?? ''} el ${diaCortoAviso(fecha)} · ${motivo}`);
+  } catch (e) { console.error('cronograma: aviso al dividir', recordId, (e as Error).message); }
   return { record_id: recordId, dividida: origenId, nueva: nuevaId, fecha, quedan, pasan: van, entrega_real: entregaReal };
 }
 

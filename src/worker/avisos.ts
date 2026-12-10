@@ -214,6 +214,9 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       // Cambió el día de entrega (entregaReal.ts): de qué día a qué día y quién.
       : r.kind === 'entrega_fecha'
       ? { titulo: r.rec_name || 'Pedido', detalle: `${r.detalle ?? ''}${r.by_name ? ` · lo cambió ${r.by_name}` : ''}`, url: `${APP_URL(env)}/orders/${r.record_id}` }
+      // Un pedido que sale en partes (cronograma.ts, avisarEntregaParte): se dividió la entrega, o salió una parte y falta otra.
+      : r.kind === 'entrega_parte'
+      ? { titulo: r.rec_name || 'Pedido', detalle: `${r.detalle ?? ''}${r.by_name ? ` · ${r.by_name}` : ''}`, url: `${APP_URL(env)}/orders/${r.record_id}` }
       // Producción (avisarVendedoresPdv): artículos completos o entregado completo.
       : r.kind === 'pdv_completo' || r.kind === 'pdv_entregado' || r.kind === 'pdv_vence'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.detalle ?? '', url: `${APP_URL(env)}/orders/${r.record_id}` }
@@ -243,8 +246,11 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
     const charlas = rows.filter((r) => r.kind === 'charla');
     const pdvs = rows.filter((r) => r.kind.startsWith('pdv_'));
     const fechas = rows.filter((r) => r.kind === 'entrega_fecha');
+    const partes = rows.filter((r) => r.kind === 'entrega_parte');
     const ncs = rows.filter((r) => r.kind === 'nc');
-    const subject = fechas.length === rows.length
+    const subject = partes.length === rows.length
+      ? (rows.length === 1 ? `${(rows[0].detalle ?? '').startsWith('Se divide') ? 'Se divide la entrega' : 'Salió una parte de la entrega'}: ${rows[0].rec_name ?? 'un pedido'}` : `${rows.length} novedades de entregas en partes`)
+      : fechas.length === rows.length
       ? (rows.length === 1 ? `Cambió la fecha de entrega: ${rows[0].rec_name ?? 'un pedido'}` : `Cambió la fecha de entrega de ${rows.length} pedidos`)
       : ncs.length === rows.length
       ? (rows.length === 1 ? `No conformidad ${(rows[0].detalle ?? '').split(':')[0]}: ${(rows[0].detalle ?? '').split(':')[1]?.split('·')[0]?.trim() ?? ''}`.slice(0, 140) : `${rows.length} avisos de no conformidades`)
@@ -262,7 +268,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : colgados.length === rows.length
       ? (rows.length === 1 ? (rows[0].kind === 'colgado_listo' ? `Ya se puede reprogramar: ${rows[0].rec_name ?? 'un pedido'}` : rows[0].kind === 'colgado_reaviso' ? `Sigue colgado en el cronograma: ${rows[0].rec_name ?? 'un pedido'}`
         : `Quedó pendiente en el cronograma: ${rows[0].rec_name ?? 'un pedido'}`) : `${rows.length} novedades de lo colgado en el cronograma`)
-      : colgados.length || manana.length || docs.length || facturados.length || charlas.length || pdvs.length || ncs.length || fechas.length || rows.some((r) => r.kind === 'facturacion') ? `Tenés ${rows.length} novedades en Formas Hub`
+      : colgados.length || manana.length || docs.length || facturados.length || charlas.length || pdvs.length || ncs.length || fechas.length || partes.length || rows.some((r) => r.kind === 'facturacion') ? `Tenés ${rows.length} novedades en Formas Hub`
       : menciones.length === rows.length
       ? (rows.length === 1 ? `${quien[0] ?? 'Alguien'} te mencionó en «${(rows[0].kind === 'tarea_mencion' ? rows[0].act_subject : rows[0].rec_name) ?? 'una conversación'}»` : `Te mencionaron ${rows.length} veces en Formas Hub`)
       : entregas.length === rows.length
@@ -274,6 +280,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Abrieron lo que mandaste', lineas.filter((_, i) => esDoc(rows[i].kind))],
       ['Te mencionaron', lineas.filter((_, i) => esMencion(rows[i].kind))],
       ['Cambió la fecha de entrega', lineas.filter((_, i) => rows[i].kind === 'entrega_fecha')],
+      ['Entregas en partes', lineas.filter((_, i) => rows[i].kind === 'entrega_parte')],
       ['Se entregan el próximo día hábil', lineas.filter((_, i) => rows[i].kind === 'entrega_manana')],
       ['Pedidos con faltantes de entrega (según los remitos)', lineas.filter((_, i) => rows[i].kind === 'entrega')],
       ['Quedó pendiente en el cronograma (no se pudo hacer)', lineas.filter((_, i) => rows[i].kind === 'colgado')],
@@ -287,9 +294,10 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Charla semanal', lineas.filter((_, i) => rows[i].kind === 'charla')],
       ['No conformidades', lineas.filter((_, i) => rows[i].kind === 'nc')],
       ['Asignado a vos', lineas.filter((_, i) => rows[i].kind !== 'entrega' && rows[i].kind !== 'entrega_manana' && !rows[i].kind.startsWith('colgado') && !esMencion(rows[i].kind) && !esDoc(rows[i].kind)
-        && rows[i].kind !== 'facturado' && rows[i].kind !== 'facturacion' && rows[i].kind !== 'charla' && rows[i].kind !== 'nc' && !rows[i].kind.startsWith('pdv_') && rows[i].kind !== 'entrega_fecha')],
+        && rows[i].kind !== 'facturado' && rows[i].kind !== 'facturacion' && rows[i].kind !== 'charla' && rows[i].kind !== 'nc' && !rows[i].kind.startsWith('pdv_') && rows[i].kind !== 'entrega_fecha' && rows[i].kind !== 'entrega_parte')],
     ].filter(([, ls]) => ls.length) as Array<[string, Linea[]]>;
-    const { text, html } = cuerpo(env, fechas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, cambió la fecha de entrega de ${rows.length === 1 ? 'este pedido' : 'estos pedidos'}:`
+    const { text, html } = cuerpo(env, partes.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de ${rows.length === 1 ? 'un pedido que sale' : 'pedidos que salen'} en partes:`
+      : fechas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, cambió la fecha de entrega de ${rows.length === 1 ? 'este pedido' : 'estos pedidos'}:`
       : ncs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, ${rows.length === 1 ? 'hay una no conformidad que te toca' : 'hay no conformidades que te tocan'}:`
       : charlas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de tu charla semanal:`
       : pdvs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de Producción:`
@@ -297,7 +305,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : docs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo que mandaste desde Documentos:`
       : manana.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, estos pedidos se entregan el próximo día hábil:`
       : colgados.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo colgado en el cronograma:`
-      : colgados.length || manana.length || docs.length || facturados.length || charlas.length || pdvs.length || ncs.length || fechas.length || rows.some((r) => r.kind === 'facturacion') ? `Hola ${u.user_name.split(' ')[0]}, tenés estas novedades en Formas Hub:`
+      : colgados.length || manana.length || docs.length || facturados.length || charlas.length || pdvs.length || ncs.length || fechas.length || partes.length || rows.some((r) => r.kind === 'facturacion') ? `Hola ${u.user_name.split(' ')[0]}, tenés estas novedades en Formas Hub:`
       : menciones.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, te mencionaron en:`
       : entregas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, a estos pedidos les falta entregar algo según sus remitos:`
       : `Hola ${u.user_name.split(' ')[0]}, te asignaron esto en Formas Hub:`, grupos);

@@ -73,7 +73,7 @@ import { inicioVendedora } from './forecast';
 import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type GuardarInput } from './direcciones';
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
-import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, sinVentas, VE } from './alcance';
+import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, sinListaPedidos, sinVentas, VE } from './alcance';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
@@ -125,6 +125,11 @@ api.use('*', async (c, next) => {
     const sin = SIN_MARKETING.find(([re]) => re.test(c.req.path));
     if (sin) throw new HttpError(403, `${sin[1]} no está en el perfil Marketing.`);
     if (c.req.method !== 'GET' && /\/records\/(deal|order)(\/|$)/.test(c.req.path)) throw new HttpError(403, 'Los negocios y los pedidos en el perfil Marketing son para mirar.');
+  }
+  // Solo Logística: sin la pantalla Pedidos (alcance.ts, sinListaPedidos): sus vistas, exportar, importar, seleccionar todos y
+  // editar en lote. La lista y la búsqueda (GET /records/order) se limitan en searchRecords.
+  if (sinListaPedidos(ctx.user) && /^(?:\/api)?\/(?:records\/order\/(?:ids|batch)|export\/order|import\/order|views\/order)(?:\/|$)/.test(c.req.path)) {
+    throw new HttpError(403, 'La pantalla Pedidos no está en el perfil Logística.');
   }
   // Perfiles Producción y Logística: no crean negocios (no los ven).
   if (esOperaciones(ctx.user) && c.req.method === 'POST' && /\/records\/deal$/.test(c.req.path)) throw new HttpError(403, `Los negocios no están en el perfil ${nombrePerfil(ctx.user)}.`);

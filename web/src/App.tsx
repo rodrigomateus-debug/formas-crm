@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, type CrmRecord, type ObjectType, type User } from './lib';
+import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, sinListaPedidos, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, type CrmRecord, type ObjectType, type User } from './lib';
 import { Avatar, CreateRecord, Modal, UserChip } from './components';
 import Home from './pages/Home';
 import ObjectIndex from './pages/ObjectIndex';
@@ -53,6 +53,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   // Marketing (src/worker/alcance.ts): sin Pedidos ni Operaciones (salvo las Notas de productos, para mirar).
   const marketing = esMarketing(meta.me);
   const sinOps = ventas || marketing;
+  // Solo Logística (pedido de Rodrigo del 10/12/2026): sin Pedidos; los abre desde Producción, Cronograma y Entregas.
+  const sinPedidos = marketing || sinListaPedidos(meta.me);
   useEffect(() => {
     if (sinOps) { setRemitos(null); return; }
     http<{ total: number }>('GET', '/remitos/revisar/cuantos').then((r) => setRemitos(r.total)).catch(() => {});
@@ -83,7 +85,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {!produccion && <NavLink to="/contacts" className="nav-link"><Icon name="contact" />Contactos</NavLink>}
         {!produccion && <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink>}
         {!produccion && <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink>}
-        {!marketing && <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>}
+        {!sinPedidos && <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>}
         {/* Marketing (EmailMarketing.tsx, marketing.ts): los mails de marketing; lo ven Marketing y los administradores. */}
         {veEmailMarketing(meta.me) && <NavLink to="/marketing" className="nav-link"><Icon name="email" />Marketing</NavLink>}
         {/* Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística).
@@ -153,7 +155,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {(logistica || meta.me.role === 'admin') && <Route path="/choferes" element={<ChoferesPage />} />}
           {!marketing && <Route path="/no-conformidades" element={<NoConformidadesPage />} />}
           <Route path="/settings/*" element={<Settings />} />
-          <Route path="/:objectPath" element={produccion ? <SoloPedidos /> : <ObjectIndex />} />
+          <Route path="/:objectPath" element={produccion ? <SoloPedidos sinPedidos={sinPedidos} /> : <ObjectIndex />} />
           <Route path="/:objectPath/:id" element={<RecordPage />} />
         </Routes>
         {/* Al pie: la barra de las vistas (BarraVista en vistas.tsx) se dibuja acá cuando la pantalla tiene vistas. */}
@@ -166,8 +168,10 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
 }
 
 // Perfiles Producción y Logística: de las listas, solo Pedidos (las fichas de un cliente o proveedor se abren desde el pedido).
-function SoloPedidos() {
+// Solo Logística, ni esa: al Cronograma, su pantalla de entrada.
+function SoloPedidos({ sinPedidos }: { sinPedidos: boolean }) {
   const { objectPath } = useParams();
+  if (sinPedidos) return <Navigate to="/cronograma" replace />;
   return objectPath === 'orders' ? <ObjectIndex /> : <Navigate to="/orders" replace />;
 }
 

@@ -6,7 +6,7 @@ import type { Ctx, ObjectType } from './env';
 import { HttpError, now } from './env';
 import { Meta, type Property, type Tag } from './meta';
 import { emitDealEvent } from './events';
-import { esMarketing, esVentas, ladoComercial, restringido, visibleSql } from './alcance';
+import { assertBuscarPedidos, esMarketing, esVentas, ladoComercial, restringido, visibleSql } from './alcance';
 import { checkCreate, checkMove, requireCompany, stageAutomation, visiblePipelineIds } from './pipelines';
 import { RELACIONES, propagarRelacion, relacionSola } from './relacion';
 
@@ -896,6 +896,8 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
 }
 
 export async function searchRecords(db: D1Database, ctx: Ctx, type: ObjectType, params: SearchParams & { noCount?: boolean }) {
+  // Solo Logística: buscar un pedido puntual sí, la lista no (alcance.ts, sinListaPedidos). Vale para la API y para Claude.
+  if (type === 'order') assertBuscarPedidos(ctx.user, params);
   const meta = new Meta(db);
   const { whereSql, binds } = await buildWhere(meta, ctx, type, params);
   const sortProp = params.sort || 'hs_lastmodifieddate';

@@ -1,4 +1,4 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, tienePerfil, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
 import { ChipNc } from '../ncAlertas';
@@ -292,6 +292,18 @@ export default function ProduccionPage() {
     }
   };
 
+  // Un proveedor o impresor nuevo escrito en el desplegable (pedido de Producción del 10/12/2026): queda en la lista para
+  // todos y se elige en el artículo. Solo con la réplica a ClickUp apagada; con la réplica prendida se agrega en ClickUp.
+  const crearOpcion = useCallback(async (campo: 'proveedor' | 'impresor', nombre: string) => {
+    try {
+      const r = await http<{ opcion: Opcion; nueva: boolean; opciones: Opcion[] }>('POST', '/produccion/opciones', { campo, nombre });
+      setV((cur) => cur && { ...cur, opciones: r.opciones });
+      toast(r.nueva ? `Listo: ${nombre} quedó en la lista de ${campo === 'proveedor' ? 'proveedores' : 'impresores'}` : `${r.opcion.empresa ?? r.opcion.nombre} ya estaba en la lista`);
+      return r.opcion.option_id;
+    } catch (e) { toast((e as Error).message, true); return null; }
+  }, [toast]);
+  const puedeCrear = !!v?.puede_editar && v.config.replica_clickup === false;
+
   const personas = v?.personas ?? [];
   const yo = personas.find((p) => p.user_id === meta.me.id);
   // Lo que necesitan los filtros por columna: estados, opciones y cuántos productos hay con cada valor.
@@ -413,6 +425,7 @@ export default function ProduccionPage() {
   return (
     // En lista, como Pedidos y Tareas (list-fixed): la tabla ocupa el resto de la pantalla y se desplaza adentro, con las
     // barras (también la de los costados) siempre a la vista.
+    <CrearOpcion.Provider value={puedeCrear ? crearOpcion : null}>
     <div className={`content prod-page${modo === 'lista' ? ' list-fixed' : ''}`}>
       <div className="page-head">
         <h1>Producción {v && <span className="muted small">{filtrados.length} PDV · {articulos} artículos</span>}</h1>
@@ -499,6 +512,7 @@ export default function ProduccionPage() {
         : <Tablero pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={abrir} sel={preview} vacias={vacias} agrupar={agrupar} />)}
       {preview && <RecordPreview key={preview} type="order" id={preview} onClose={() => setPreview(null)} onChange={cargar} />}
     </div>
+    </CrearOpcion.Provider>
   );
 }
 
@@ -738,12 +752,17 @@ const etiquetaOpcion = (v: Vista, campo: 'proveedor' | 'impresor', id: string | 
   return o ? { label: o.empresa ?? o.nombre, company: o.company_id } : { label: id, company: null };
 };
 
+// Agregar un proveedor o impresor a la lista desde el desplegable: devuelve el id de la opción (o null si no se pudo).
+const CrearOpcion = createContext<((campo: 'proveedor' | 'impresor', nombre: string) => Promise<string | null>) | null>(null);
+
 function OpcionCelda({ v, campo, valor, editable, onChange, opciones, label, varios }: {
   v: Vista; campo: 'proveedor' | 'impresor'; valor: string | null; editable: boolean; onChange: (x: string) => void; opciones: ReactNode; label: string;
   varios?: boolean;   // un producto con talles con valores distintos: «Varios»; elegir uno lo pone en todos los talles
 }) {
+  const crear = useContext(CrearOpcion);
+  const onCrear = crear ? (nombre: string) => { crear(campo, nombre).then((id) => { if (id) onChange(id); }); } : undefined;
   if (varios) return editable
-    ? <Select value={VARIOS} placeholder="Varios" onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label}><option value="">—</option>{opciones}</Select>
+    ? <Select value={VARIOS} placeholder="Varios" onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} onCrear={onCrear}><option value="">—</option>{opciones}</Select>
     : <span className="prod-varios">Varios</span>;
   const et = etiquetaOpcion(v, campo, valor);
   if (!editable) {
@@ -755,7 +774,7 @@ function OpcionCelda({ v, campo, valor, editable, onChange, opciones, label, var
   const o = valor ? v.opciones.find((x) => x.campo === campo && x.option_id === valor) : null;
   const visible = o?.company_id ? v.opciones.find((x) => x.campo === campo && x.company_id === o.company_id && opcionesDe(v, campo).some((y) => y.value === x.option_id))?.option_id ?? valor : valor;
   return (
-    <Select value={visible ?? ''} onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} placeholder="—">
+    <Select value={visible ?? ''} onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} placeholder="—" onCrear={onCrear}>
       <option value="">—</option>
       {opciones}
     </Select>

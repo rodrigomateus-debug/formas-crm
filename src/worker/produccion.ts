@@ -578,6 +578,7 @@ export interface PdvVista extends ArticuloVista {
   asignados_todos: number[]; articulos: ArticuloVista[];
   ocs?: OcRef[];   // todas las órdenes de compra del pedido (también las que no se pudieron atar a un producto)
   creado: string | null;   // fecha de creación del PDV, AAAA-MM-DD (SELECT_PDV)
+  evento: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO, el mismo dato del «★ Evento» del Cronograma)
   grupos: Record<string, GrupoVista>;   // los productos con talles de sus artículos, por la clave del grupo
 }
 
@@ -618,7 +619,7 @@ export function etapaPdv(pdvEstado: string, estados: string[], etapaPedido: stri
   return { etapa: auto ?? etapaPedido ?? null, auto: !!auto };
 }
 
-type FilaPdv = FilaDb & { pedido: string | null; owner_id: number | null; etapa_pedido: string | null; entrega_prometida: string | null; creado_pdv: string | null };
+type FilaPdv = FilaDb & { pedido: string | null; owner_id: number | null; etapa_pedido: string | null; entrega_prometida: string | null; creado_pdv: string | null; tipo_pedido: string | null };
 function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: boolean,
   fotos: Map<string, string>, logos: Map<string, string> = new Map(), servicios: Set<string> = new Set(), notas: NotasArt = { skus: new Map(), resumen: new Map() },
   costos: Map<string, CostoLogo> = new Map(), ocs: Awaited<ReturnType<typeof ocsDePedidos>> = new Map(), orden: string[] = ESTADOS_PEC.map((e) => e.status)): PdvVista {
@@ -648,7 +649,7 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
   const ocDe = (a: FilaDb) => ocsDeCodigo(ocs.get(p.record_id ?? -1), notas.skus.get(a.task_id));
   return {
     ...articulo(p), estado: ver(p.estado), npdv: p.npdv, unidad: p.unidad, vendedor: p.vendedor, record_id: p.record_id, pedido: p.pedido, owner_id: p.owner_id,
-    entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, etapa, etapa_auto: auto, editable: editables.includes(p.unidad ?? ''),
+    entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, evento: String(p.tipo_pedido ?? '').toUpperCase() === 'EVENTO', etapa, etapa_auto: auto, editable: editables.includes(p.unidad ?? ''),
     listos, total, asignados_todos: [...todos], grupos,
     articulos: ordenarArticulos(visibles).map((a) => ({ ...articulo(a), estado: ver(a.estado), foto: fotos.get(a.task_id) ?? null,
       // El aviso del logo, solo mientras falta producirlo (ya listo, entregado o anulado no importa).
@@ -740,7 +741,7 @@ function notasDe(n: NotasArt, taskId: string) {
 // todavía no la tiene, el alta de la tarea en ClickUp y, si el pedido no vino de ClickUp (que se dieron de alta todos
 // juntos el 2/11/2026), su alta en el CRM.
 const SELECT_PDV = `SELECT p.*, r.name AS pedido, r.owner_id, json_extract(r.props, '$.hs_pipeline_stage') AS etapa_pedido,
-    json_extract(r.props, '$.fecha_de_entrega') AS entrega_prometida,
+    json_extract(r.props, '$.fecha_de_entrega') AS entrega_prometida, json_extract(r.props, '$.tipo_de_pedido') AS tipo_pedido,
     COALESCE(json_extract(r.props, '$.fecha_pedido'), p.creado, CASE WHEN r.source NOT LIKE 'clickup%' THEN substr(r.created_at, 1, 10) END) AS creado_pdv
   FROM produccion p LEFT JOIN records r ON r.id = p.record_id AND r.archived = 0`;
 

@@ -348,6 +348,7 @@ body:has(.barra-vista) .toast { bottom: 76px; }
 /* ---------- Tabla (DataTable del DS): encabezado hundido en mayúsculas chicas, filas con borde fino ---------- */
 .toolbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
 .toolbar .search { flex: 0 1 280px; min-width: 180px; }
+.toolbar .search.a-la-derecha { margin-left: auto; }
 .toolbar .bar-select { flex: 0 1 auto; min-width: 170px; max-width: 260px; }
 .toolbar .bar-label { font-weight: 500; color: var(--ui-ink-2); white-space: nowrap; }
 .toolbar .input.select-like.on { border-color: var(--accent-ink); background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }

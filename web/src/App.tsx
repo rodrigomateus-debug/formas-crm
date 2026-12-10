@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent as TeclaEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, type CrmRecord, type ObjectType, type User } from './lib';
@@ -23,7 +23,7 @@ import NoConformidadesPage from './pages/NoConformidades';
 import CharlaPage from './pages/Charla';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
 import { TEMAS, useTema } from './theme';
-import { BotonConectarClaude } from './ConectarClaude';
+import { useConectarClaude } from './ConectarClaude';
 import { Campanita } from './Notificaciones';
 import { GlobalSearch } from './Buscador';
 import { usarVersionCompleta } from './movil/modo';
@@ -116,13 +116,9 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <div className="nav-group">Reportes</div>
           <NavLink to="/analiticas" className="nav-link"><Icon name="chart" />Analíticas</NavLink>
         </>}
-        {/* Abajo de todo, aparte del resto del menú: Configuración, justo arriba del usuario. */}
-        <div className="nav-bottom">
-          {meta.me.role === 'admin' && <NavLink to="/settings" className="nav-link"><Icon name="settings" />Configuración</NavLink>}
-          {/* Arriba del nombre: conectar Claude con el CRM (ConectarClaude.tsx). */}
-          <BotonConectarClaude />
-        </div>
-        <UserMenu name={meta.me.name} email={meta.me.email} photo={meta.me.photo_url} superadmin={!!meta.superadmin} mirando={!!meta.real_user} />
+        {/* Tocando el nombre (pedido de Rodrigo del 10/12/2026, como en la mayoría de las apps): Configuración (solo
+            administradores), Claude conectado, el tema y cerrar sesión. Ya no van sueltos en el menú. */}
+        <UserMenu name={meta.me.name} email={meta.me.email} photo={meta.me.photo_url} admin={meta.me.role === 'admin'} superadmin={!!meta.superadmin} mirando={!!meta.real_user} />
       </nav>
       <div className="main">
         {meta.real_user && <VerComoCartel />}
@@ -259,8 +255,14 @@ function VerComoModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-function UserMenu({ name, email, photo, superadmin, mirando }: { name: string; email: string; photo?: string | null; superadmin: boolean; mirando: boolean }) {
+function UserMenu({ name, email, photo, admin, superadmin, mirando }: { name: string; email: string; photo?: string | null; admin: boolean; superadmin: boolean; mirando: boolean }) {
   const { tema, elegir } = useTema();
+  const navigate = useNavigate();
+  const claude = useConectarClaude();
+  const ir = (accion: () => void) => ({
+    onClick: () => { setOpen(false); accion(); },
+    onKeyDown: (e: TeclaEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(false); accion(); } },
+  });
   const [open, setOpen] = useState(false);
   const [elegirUsuario, setElegirUsuario] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -276,8 +278,17 @@ function UserMenu({ name, email, photo, superadmin, mirando }: { name: string; e
     <div className="me-wrap" ref={ref}>
       {/* Fuera del menú lateral: si no, hereda su letra blanca. */}
       {elegirUsuario && createPortal(<VerComoModal onClose={() => setElegirUsuario(false)} />, document.body)}
+      {claude.ventana}
       {open && (
         <div className="popover me-menu" role="menu" aria-label="Tu usuario">
+          {/* Configuración: solo los administradores, como antes en el menú lateral (la ruta la cuida Settings.tsx). */}
+          {admin && <div className="opt" role="menuitem" tabIndex={0} {...ir(() => navigate('/settings'))}><Icon name="settings" size={16} />Configuración</div>}
+          {/* Conectar Claude con el CRM (ConectarClaude.tsx), con el punto verde si ya está conectado. */}
+          <div className="opt" role="menuitem" tabIndex={0} {...ir(claude.abrir)} title="Usar Claude con el CRM: buscar, cargar y actualizar conversando">
+            <Icon name="spark" size={16} />{claude.conectado ? 'Claude conectado' : 'Conectar con Claude'}
+            {claude.conectado && <span className="cc-ok" aria-label="Conectado" />}
+          </div>
+          <div className="sep" role="separator" />
           {superadmin && <>
             <div className="grp">Superadmin</div>
             <div className="opt" role="menuitem" tabIndex={0} onClick={() => { setOpen(false); setElegirUsuario(true); }}
@@ -298,7 +309,7 @@ function UserMenu({ name, email, photo, superadmin, mirando }: { name: string; e
           <a className="opt salir" role="menuitem" href="/auth/salir"><Icon name="logout" size={16} />Cerrar sesión</a>
         </div>
       )}
-      <button type="button" className="me" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title="Tu usuario: tema y cerrar sesión">
+      <button type="button" className="me" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title={admin ? "Tu usuario: configuración, Claude, tema y cerrar sesión" : "Tu usuario: Claude, tema y cerrar sesión"}>
         <Avatar name={name} photo={photo} /><div><b>{name}</b>{email}</div><Icon name="updown" size={16} />
       </button>
     </div>

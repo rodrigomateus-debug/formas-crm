@@ -3,6 +3,7 @@ import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, 
 import { http, useMeta, useToast, Icon, verComo, soloLogistica, type ObjectType } from '../lib';
 import { Avatar, CreateRecord } from '../components';
 import { TEMAS, useTema } from '../theme';
+import { useConectarClaude } from '../ConectarClaude';
 import { Campanita } from '../Notificaciones';
 import { GlobalSearch } from '../Buscador';
 import ProductosPage from '../pages/Productos';
@@ -44,6 +45,8 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
   const volver = useVolver();
   const puede = usePuedeEscribir();
   const [mas, setMas] = useState(false);
+  // La ventana de «Conectar con Claude» va acá y no adentro del menú: el menú se cierra al abrirla y no la tapa.
+  const claude = useConectarClaude();
   const [crear, setCrear] = useState(false);
   useEffect(() => { setMas(false); setCrear(false); }, [loc.pathname]);
   // Los modales del escritorio que se usan acá (un encargo, el panel de una tarea) ocupan toda la pantalla (body.movil).
@@ -125,7 +128,8 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
         </nav>
       )}
       {crear && <MenuCrear perfil={perfil} onClose={() => setCrear(false)} />}
-      {mas && <MenuMas perfil={perfil} onClose={() => setMas(false)} />}
+      {mas && <MenuMas perfil={perfil} claude={claude} onClose={() => setMas(false)} />}
+      {claude.ventana}
       {puede && !operaciones && <PreguntaLlamada />}
       {/* Chispín, el buzón de ideas (Chispin.tsx): arriba de la barra de abajo, salvo donde se escribe (un chat, un encargo). */}
       {!completa && !/^\/conversaciones\/|\/nuevo$/.test(loc.pathname) && <Chispin />}
@@ -292,7 +296,7 @@ export function TareaRapida({ onClose, onCreada, linkId, sobre }: { onClose: () 
 }
 
 // El menú del avatar: lo que no entra en la barra de abajo (Contactos y Pedidos ya están en Clientes y Ventas).
-function MenuMas({ perfil, onClose }: { perfil: PerfilMovil; onClose: () => void }) {
+function MenuMas({ perfil, claude, onClose }: { perfil: PerfilMovil; claude: ReturnType<typeof useConectarClaude>; onClose: () => void }) {
   const { meta } = useMeta();
   const { tema, elegir } = useTema();
   const navigate = useNavigate();
@@ -320,7 +324,11 @@ function MenuMas({ perfil, onClose }: { perfil: PerfilMovil; onClose: () => void
       <div className="m-chips">
         {TEMAS.map(([k, l]) => <button key={k} type="button" className={`chip${tema === k ? ' on' : ''}`} aria-pressed={tema === k} onClick={() => elegir(k)}>{l}</button>)}
       </div>
+      {/* Como en el menú del usuario de la computadora (pedido de Rodrigo del 10/12/2026): Claude conectado. Configuración
+          no va: es solo de administradores, y los administradores usan siempre la versión completa (modo.ts). */}
       <div className="m-lista-menu">
+        <button type="button" onClick={() => { onClose(); claude.abrir(); }}><Icon name="spark" size={18} />{claude.conectado ? 'Claude conectado' : 'Conectar con Claude'}
+          {claude.conectado && <span className="cc-ok" aria-label="Conectado" />}</button>
         {meta.real_user && <button type="button" onClick={() => verComo(null)}><Icon name="eye" size={18} />Volver a mi usuario ({meta.real_user.name})</button>}
         <button type="button" onClick={() => usarVersionCompleta(true)}><Icon name="table" size={18} />Ver versión completa</button>
         <a href="/auth/salir"><Icon name="logout" size={18} />Cerrar sesión</a>

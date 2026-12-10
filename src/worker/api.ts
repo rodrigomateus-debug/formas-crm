@@ -36,6 +36,7 @@ import { numeroPdv, vincularNegocio } from './vinculos';
 import { pedidosDuplicados } from './pedidosfin';
 import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
 import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from './razones';
+import { cambiarClienteFinalNegocio, cambiarClienteFinalPedido, intermediarioDe, intermediariosAEmpresa, listaIntermediarios, pedidoDelHub, soloNumero, vistaEmpresa as vistaIntermediarios, vistaNegocio as vistaClienteFinalNegocio, vistaPedido as vistaClienteFinalPedido } from './intermediarios';
 import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoAEmpresa, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
 import { adjunto, bandeja, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
@@ -532,6 +533,8 @@ api.post('/records/:type/:id/merge', async (c) => {
   if (type === 'company') await razonesAEmpresa(c.env.DB, [Number(other_id)], row.id);
   // Y su lugar en un grupo de empresas (grupos.ts).
   if (type === 'company') await grupoAEmpresa(c.env.DB, ctx, Number(other_id), row.id);
+  // Y su lugar como cliente final o intermediario de compra (intermediarios.ts).
+  if (type === 'company') await intermediariosAEmpresa(c.env.DB, ctx, Number(other_id), row.id);
   return c.json(rowToRecord(row));
 });
 
@@ -783,6 +786,69 @@ api.post('/grupos/razon', async (c) => {
   const e = await DB.prepare('SELECT id, name FROM records WHERE id = ?').bind(empresa).first<{ id: number; name: string }>();
   return c.json({ ok: true, razon, empresa: e, grupo: g ? { id: g.id, nombre: g.nombre, empresas: g.empresas } : null, antes: nombreAntes, sin_cambios: ahora === antes });
 });
+
+// ---------- Intermediarios de compra (intermediarios.ts, docs/INTERMEDIARIOS.md) ----------
+// Una agencia que compra a nombre de marcas: su empresa lleva «Intermediario de compra» y cada negocio y pedido, su cliente final.
+
+// En la ficha de una empresa: si es intermediario, las marcas que compran por ella; si es una marca, por qué intermediarios compra.
+api.get('/intermediarios/empresa/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  await empresaVisible(c, id);
+  return c.json(await vistaIntermediarios(c.env.DB, id));
+});
+
+api.get('/intermediarios/negocio/:id', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  if (rec.object_type !== 'deal') throw new HttpError(400, 'El cliente final se elige en un negocio.');
+  return c.json(await vistaClienteFinalNegocio(c.env.DB, rec.id));
+});
+
+// {cliente_final_id} (o null para quitarlo). Lo cambia quien puede cambiar el negocio.
+api.put('/intermediarios/negocio/:id', async (c) => {
+  canWrite(c.get('ctx'));
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  if (rec.object_type !== 'deal') throw new HttpError(400, 'El cliente final se elige en un negocio.');
+  await soloLoSuyoVentas(c, rec);
+  const b = await c.req.json<{ cliente_final_id?: number | null }>();
+  return c.json(await cambiarClienteFinalNegocio(c.env.DB, c.get('ctx'), rec.id, b.cliente_final_id));
+});
+
+api.get('/intermediarios/pedido/:pdv', async (c) => {
+  const pdv = soloNumero(c.req.param('pdv'));
+  const p = await pedidoDelHub(c.env.DB, pdv);
+  if (p) await registroVisible(c, p.id);
+  return c.json(await vistaClienteFinalPedido(c.env.DB, pdv));
+});
+
+// {cliente_final_id (o null), intermediario_id?, importe?, fecha?, nota?}. Si el pedido está en el Hub, lo cambia quien puede
+// cambiar el pedido; si no (historia de Finnegans), quien puede cambiar la empresa del intermediario, que hay que indicar.
+api.put('/intermediarios/pedido/:pdv', async (c) => {
+  canWrite(c.get('ctx'));
+  const { DB } = c.env;
+  const pdv = soloNumero(c.req.param('pdv'));
+  if (!pdv) throw new HttpError(400, 'Falta el N° de PDV.');
+  const b = await c.req.json<{ cliente_final_id?: number | null; intermediario_id?: number | null; importe?: number; fecha?: string; nota?: string }>();
+  const p = await pedidoDelHub(DB, pdv);
+  let intermediario: number | null = null;
+  if (b.intermediario_id) {
+    const rec = await empresaVisible(c, Number(b.intermediario_id));
+    if (!['true', '1'].includes(String(JSON.parse(rec.props).intermediario ?? ''))) throw new HttpError(400, `«${rec.name}» no está marcada como intermediario de compra.`);
+    if (!p) await soloLoSuyoVentas(c, rec);
+    intermediario = rec.id;
+  }
+  if (p) {
+    await soloLoSuyoVentas(c, await registroVisible(c, p.id));
+    intermediario ??= (await intermediarioDe(DB, p.id))?.id ?? null;
+  } else if (!intermediario) {
+    const ya = await DB.prepare('SELECT intermediario_id FROM pedidos_cliente_final WHERE pdv = ?').bind(pdv).first<{ intermediario_id: number | null }>();
+    if (!ya?.intermediario_id) throw new HttpError(400, `El PDV ${pdv} no está en el Hub: decí de qué intermediario es (intermediario_id).`);
+    await soloLoSuyoVentas(c, await empresaVisible(c, ya.intermediario_id));
+  }
+  return c.json(await cambiarClienteFinalPedido(DB, c.get('ctx'), pdv, b, intermediario));
+});
+
+// La lista entera para el tablero (formas-tablero la baja cada noche): cada intermediario y cada pedido con su cliente final.
+api.get('/intermediarios/lista', async (c) => c.json(await listaIntermediarios(c.env.DB, c.get('ctx').user)));
 
 // ---------- Actividades y tareas ----------
 

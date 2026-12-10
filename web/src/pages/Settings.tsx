@@ -56,7 +56,7 @@ function HorarioAgente({ h, puede, onGuardado }: { h: { dias: number[]; desde: n
 function FacturacionConfig() {
   const { meta } = useMeta();
   const toast = useToast();
-  const cfg = useAsync(() => http<{ activa: boolean; horario?: { dias: number[]; desde: number; hasta: number; minuto: number }; disparo: { configurado: boolean; canal?: 'rutina' | 'github' | null; ultimo_at?: string; ok?: boolean; sesion_url?: string; error?: string } }>('GET', '/facturacion/config'), []);
+  const cfg = useAsync(() => http<{ activa: boolean; directa?: boolean; tope_directa?: number | null; horario?: { dias: number[]; desde: number; hasta: number; minuto: number }; disparo: { configurado: boolean; canal?: 'rutina' | 'github' | null; ultimo_at?: string; ok?: boolean; sesion_url?: string; error?: string } }>('GET', '/facturacion/config'), []);
   const [probando, setProbando] = useState(false);
   const d = cfg.data?.disparo;
   const users = useAsync(() => http<Array<UsuarioFila & { aprueba_facturas?: number; agente_facturacion?: number }>>('GET', '/users'), []);
@@ -69,13 +69,16 @@ function FacturacionConfig() {
     <div className="stack" style={{ gap: 16, maxWidth: 720 }}>
       <p className="muted small" style={{ margin: 0 }}>Con esto prendido, en los pedidos aparece «Facturar». El botón no emite nada: deja una solicitud que revisa el agente
         de facturación (Claude con el skill de Finnegans), que pregunta lo que haga falta en el pedido y propone la factura. La factura se graba en Finnegans
-        recién cuando alguien con «Aprueba facturas» toca «Aprobar y emitir». La piden los administradores y el back office (de los pedidos que edita).</p>
+        recién cuando alguien con «Aprueba facturas» toca «Aprobar y emitir», salvo los casos normales (abajo). La piden los administradores, el back office
+        (de los pedidos que edita) y los comerciales (de sus pedidos).</p>
       <label className="row" style={{ gap: 8 }}>
         <input type="checkbox" disabled={!puede || !cfg.data} checked={!!cfg.data?.activa} onChange={async (e) => {
           try { await http('PUT', '/facturacion/config', { activa: e.target.checked }); cfg.reload(); toast(e.target.checked ? 'Facturación desde el Hub prendida' : 'Facturación desde el Hub apagada'); }
           catch (err) { toast((err as Error).message, true); }
         }} /><b>Facturar desde el Hub</b>{!cfg.data?.activa && <span className="muted small">(apagado: no aparece el botón y el agente no toma nada)</span>}
       </label>
+      <EmisionDirecta cfg={cfg.data} puede={puede} onGuardado={cfg.reload} />
+      <TrabasConocidas />
       <div className="stack" style={{ gap: 4 }}>
         <b>El agente</b>
         {cfg.data?.horario && <HorarioAgente h={cfg.data.horario} puede={puede} onGuardado={cfg.reload} />}
@@ -106,6 +109,89 @@ function FacturacionConfig() {
         ))}</tbody>
       </table>
       {!puede && <p className="muted small" style={{ margin: 0 }}>Lo cambian solo los superadmins.</p>}
+    </div>
+  );
+}
+
+// Emitir sin aprobación los casos normales (pedido de Rodrigo del 10/12/2026): la llave y el tope. Lo cambian los superadmins.
+function EmisionDirecta({ cfg, puede, onGuardado }: { cfg?: { activa: boolean; directa?: boolean; tope_directa?: number | null } | null; puede: boolean; onGuardado: () => void }) {
+  const toast = useToast();
+  const [tope, setTope] = useState<string>(cfg?.tope_directa != null ? String(cfg.tope_directa) : '');
+  useEffect(() => { setTope(cfg?.tope_directa != null ? String(cfg.tope_directa) : ''); }, [cfg?.tope_directa]);
+  const guardar = async (body: Record<string, unknown>, ok: string) => {
+    try { await http('PUT', '/facturacion/config', body); toast(ok); onGuardado(); } catch (e) { toast((e as Error).message, true); }
+  };
+  const cambiado = tope !== (cfg?.tope_directa != null ? String(cfg.tope_directa) : '');
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <label className="row" style={{ gap: 8 }}>
+        <input type="checkbox" disabled={!puede || !cfg} checked={cfg?.directa !== false}
+          onChange={(e) => guardar({ directa: e.target.checked }, e.target.checked ? 'Los casos normales se emiten sin aprobación' : 'Todas las facturas esperan la aprobación')} />
+        <b>Emitir sin aprobación los casos normales</b>
+      </label>
+      <span className="muted small">Si el agente no tiene dudas (cliente con facturas previas y la misma letra, el pedido entero o el saldo exacto, percepción del padrón
+        sin tocar la ficha, fecha de hoy, sin avisos) y el Hub confirma que el pedido tiene ese saldo por facturar, la emite directo. Si encuentra una traba que no
+        está en la lista de abajo, frena y la deja para aprobar. Igual llega el aviso de cada factura emitida.</span>
+      <span className="small row wrap" style={{ gap: 6 }}>Tope: las de más de $
+        <input className="input" type="number" min={0} step="0.01" disabled={!puede} style={{ width: 140 }} placeholder="sin tope" value={tope}
+          onChange={(e) => setTope(e.target.value)} aria-label="Tope para emitir sin aprobación" /> (total con IVA) siempre piden aprobación.
+        {puede && cambiado && <button className="btn sm primary" onClick={() => guardar({ tope_directa: tope === '' ? null : Number(tope) }, 'Tope guardado')}>Guardar tope</button>}
+      </span>
+    </div>
+  );
+}
+
+// Trabas conocidas del agente de facturación (10/12/2026): lo que ya se resolvió alguna vez y cómo. Las cargan y cambian quienes
+// aprueban facturas; también desde «Resolver así la próxima vez» al aprobar una traba nueva.
+interface Traba { id: number; titulo: string; como_resolver: string; activa: boolean; creada_por: string | null; created_at: string }
+function TrabasConocidas() {
+  const toast = useToast();
+  const lista = useAsync(() => http<Traba[]>('GET', '/facturacion/trabas?todas=1'), []);
+  const [nueva, setNueva] = useState<{ titulo: string; como_resolver: string } | null>(null);
+  const [editando, setEditando] = useState<Traba | null>(null);
+  if (lista.error) return null;   // sin permiso para verlas
+  const guardar = async (fn: () => Promise<unknown>, ok: string) => {
+    try { await fn(); toast(ok); setNueva(null); setEditando(null); lista.reload(); } catch (e) { toast((e as Error).message, true); }
+  };
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <div className="row" style={{ gap: 8 }}><b className="grow">Trabas conocidas</b>
+        {!nueva && <button className="btn sm" onClick={() => setNueva({ titulo: '', como_resolver: '' })}><Icon name="plus" size={14} />Agregar</button>}</div>
+      <span className="muted small">Con una traba de esta lista el agente la resuelve solo y la factura sale sin aprobación. Las cargan quienes aprueban facturas.</span>
+      {nueva && (
+        <div className="stack" style={{ gap: 6 }}>
+          <input className="input" placeholder="Qué pasa (por ejemplo: «pedido de FP DEMO con cliente de Formas»)" value={nueva.titulo} onChange={(e) => setNueva({ ...nueva, titulo: e.target.value })} />
+          <textarea className="input" placeholder="Cómo se resuelve" value={nueva.como_resolver} onChange={(e) => setNueva({ ...nueva, como_resolver: e.target.value })} />
+          <div className="row" style={{ gap: 6 }}>
+            <button className="btn sm primary" disabled={!nueva.titulo.trim() || !nueva.como_resolver.trim()} onClick={() => guardar(() => http('POST', '/facturacion/trabas', nueva), 'Traba guardada')}>Guardar</button>
+            <button className="btn sm ghost" onClick={() => setNueva(null)}>Cancelar</button>
+          </div>
+        </div>
+      )}
+      {!lista.data?.length ? <span className="muted small">{lista.data ? 'Todavía no hay ninguna.' : 'Cargando…'}</span> : (
+        <table className="grid">
+          <thead><tr><th className="nosort">Traba</th><th className="nosort">Cómo se resuelve</th><th className="nosort centro">Activa</th><th className="nosort" /></tr></thead>
+          <tbody>{lista.data.map((t) => editando?.id === t.id ? (
+            <tr key={t.id}>
+              <td><input className="input" value={editando.titulo} onChange={(e) => setEditando({ ...editando, titulo: e.target.value })} /></td>
+              <td><textarea className="input" value={editando.como_resolver} onChange={(e) => setEditando({ ...editando, como_resolver: e.target.value })} /></td>
+              <td />
+              <td className="row" style={{ gap: 4 }}>
+                <button className="btn sm primary" onClick={() => guardar(() => http('PATCH', `/facturacion/trabas/${t.id}`, { titulo: editando.titulo, como_resolver: editando.como_resolver }), 'Traba guardada')}>Guardar</button>
+                <button className="btn sm ghost" onClick={() => setEditando(null)}>Cancelar</button>
+              </td>
+            </tr>
+          ) : (
+            <tr key={t.id} style={t.activa ? undefined : { opacity: 0.55 }}>
+              <td>{t.titulo}{t.creada_por && <div className="small muted">{t.creada_por} · {fmtDate(t.created_at)}</div>}</td>
+              <td className="small" style={{ whiteSpace: 'pre-wrap' }}>{t.como_resolver}</td>
+              <td className="centro"><input type="checkbox" checked={t.activa} aria-label={`Activa: ${t.titulo}`}
+                onChange={(e) => guardar(() => http('PATCH', `/facturacion/trabas/${t.id}`, { activa: e.target.checked }), e.target.checked ? 'Traba activa' : 'Traba desactivada: el agente vuelve a frenar por esto')} /></td>
+              <td><button className="btn sm ghost" onClick={() => setEditando(t)}>Editar</button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
     </div>
   );
 }

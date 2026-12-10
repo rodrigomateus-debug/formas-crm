@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, type ObjectType } from '../lib';
+import { abrirLlamada, useCharlaEnCurso } from '../CharlaLlamada';
 
 // Charla semanal con la IA (pedido de Rodrigo del 08/12/2026; src/worker/charlas.ts, docs/CHARLAS.md).
 //
@@ -115,7 +116,7 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
         </section>
       )}
 
-      {puedeHablar && c.configurada !== false && <Llamada charla={c} onFin={onCambio} />}
+      {puedeHablar && c.configurada !== false && <Empezar c={c} onFin={onCambio} />}
       {c.estado === 'procesando' && <Cargando texto="Armando las propuestas con lo que hablaste… (tarda un minuto)" />}
 
       {c.propuestas.length > 0 && (
@@ -144,221 +145,28 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
   );
 }
 
-// La conversación de voz: pide el micrófono, se conecta con la dirección firmada que da el Hub y, al cortar, le avisa al Hub
-// con el id de la conversación para que baje la transcripción.
-// El micrófono: elegirlo (la compu puede tener varios: el de la notebook, el de los auriculares, el de la cámara) y ver que
-// llega la voz antes de empezar (pedido de Rodrigo del 09/12/2026: la IA no lo escuchaba y no había cómo darse cuenta).
-const MIC_KEY = 'charla.microfono';
-function useMicrofonos() {
-  const [lista, setLista] = useState<MediaDeviceInfo[]>([]);
-  const [elegido, setElegido] = useState<string>(() => localStorage.getItem(MIC_KEY) ?? '');
-  const cargar = async () => {
-    const ds = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'audioinput' && d.deviceId);
-    setLista(ds);
-    if (ds.length && !ds.some((d) => d.deviceId === elegido)) setElegido(ds.find((d) => d.deviceId === 'default')?.deviceId ?? ds[0].deviceId);
-  };
-  const elegir = (id: string) => { setElegido(id); localStorage.setItem(MIC_KEY, id); };
-  return { lista, elegido, elegir, cargar };
-}
-
-function SelectorMic({ lista, elegido, onElegir }: { lista: MediaDeviceInfo[]; elegido: string; onElegir: (id: string) => void }) {
-  if (!lista.length) return null;
-  return (
-    <label className="charla-mic-elegir small">Micrófono
-      <select className="input" value={elegido} onChange={(e) => onElegir(e.target.value)}>
-        {lista.map((d, i) => <option key={d.deviceId} value={d.deviceId}>{d.label || `Micrófono ${i + 1}`}</option>)}
-      </select>
-    </label>
-  );
-}
-
-function Nivel({ valor, bajo }: { valor: number; bajo?: boolean }) {
-  return <div className={`charla-nivel${bajo ? ' bajo' : ''}`} aria-hidden><span style={{ width: `${Math.min(100, Math.round(valor * 100))}%` }} /></div>;
-}
-
-// Prueba del micrófono elegido: escucha y muestra la barra, para ver que la voz llega antes de empezar.
-function PruebaMic({ deviceId, onNivel }: { deviceId: string; onNivel: (v: number) => void }) {
+// El botón de la charla: abre la ventana de la llamada (CharlaLlamada.tsx), que sigue abierta aunque se cambie de pantalla.
+function Empezar({ c, onFin }: { c: Charla; onFin: () => void }) {
+  const enCurso = useCharlaEnCurso();
+  const estaba = useRef(false);
+  // Cuando termina la charla que se estaba haciendo, se vuelve a cargar (para ver «Armando las propuestas…»).
   useEffect(() => {
-    let frenar = false;
-    let stream: MediaStream | null = null;
-    let ctx: AudioContext | null = null;
-    let raf = 0;
-    (async () => {
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ audio: deviceId ? { deviceId: { exact: deviceId } } : true });
-        if (frenar) return;
-        ctx = new AudioContext();
-        const an = ctx.createAnalyser();
-        an.fftSize = 512;
-        ctx.createMediaStreamSource(stream).connect(an);
-        const buf = new Uint8Array(an.fftSize);
-        const paso = () => {
-          an.getByteTimeDomainData(buf);
-          let pico = 0;
-          for (const b of buf) pico = Math.max(pico, Math.abs(b - 128) / 128);
-          onNivel(Math.min(1, pico * 2.5));
-          raf = requestAnimationFrame(paso);
-        };
-        paso();
-      } catch { onNivel(0); }
-    })();
-    return () => { frenar = true; cancelAnimationFrame(raf); stream?.getTracks().forEach((t) => t.stop()); void ctx?.close(); };
-  }, [deviceId]); // eslint-disable-line react-hooks/exhaustive-deps
-  return null;
-}
-
-type Sesion = { endSession: () => Promise<void>; getId: () => string; getInputVolume: () => number; changeInputDevice: (c: { inputDeviceId?: string }) => Promise<void>;
-  setMicMuted: (m: boolean) => void; setVolume: (o: { volume: number }) => void; sendContextualUpdate: (t: string) => void; sendUserActivity: () => void };
-
-function Llamada({ charla, onFin }: { charla: Charla; onFin: () => void }) {
-  const toast = useToast();
-  const [estado, setEstado] = useState<'lista' | 'probando' | 'conectando' | 'hablando' | 'cerrando'>('lista');
-  const [habla, setHabla] = useState<'ia' | 'vos'>('ia');
-  const [lineas, setLineas] = useState<Array<{ rol: 'ia' | 'vos'; texto: string }>>([]);
-  const [nivel, setNivel] = useState(0);
-  const [maxPrueba, setMaxPrueba] = useState(0);
-  const [mudo, setMudo] = useState(false);   // en la charla, hace rato que no llega voz
-  const [pausa, setPausa] = useState(false); // la vendedora se fue a buscar algo: micrófono apagado y la IA espera
-  const mics = useMicrofonos();
-  const sesion = useRef<Sesion | null>(null);
-  const convId = useRef<string | null>(null);
-  const cerrada = useRef(false);
-
-  const terminar = async () => {
-    if (cerrada.current) return;
-    cerrada.current = true;
-    setEstado('cerrando');
-    try { await sesion.current?.endSession(); } catch { /* ya estaba cerrada */ }
-    const id = convId.current ?? sesion.current?.getId();
-    try {
-      if (id) await http('POST', `/charlas/${charla.id}/terminar`, { conversation_id: id });
-      else toast('La charla no llegó a empezar. Probá de nuevo.', true);
-    } catch (e) { toast((e as Error).message, true); }
-    onFin();
-  };
-
-  // Paso 1: permiso, lista de micrófonos y prueba.
-  const probar = async () => {
-    try {
-      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
-      s.getTracks().forEach((t) => t.stop());
-    } catch {
-      toast('Sin micrófono no se puede hacer la charla: dale permiso al navegador y probá de nuevo.', true);
-      return;
-    }
-    await mics.cargar();
-    setMaxPrueba(0);
-    setEstado('probando');
-  };
-
-  // Paso 2: la charla, con el micrófono elegido.
-  const empezar = async () => {
-    setEstado('conectando');
-    cerrada.current = false;
-    try {
-      const { signed_url, dynamic_variables } = await http<{ signed_url: string; dynamic_variables: Record<string, string | number> }>('POST', `/charlas/${charla.id}/iniciar`);
-      const { Conversation } = await import('@elevenlabs/client');
-      sesion.current = await Conversation.startSession({
-        signedUrl: signed_url,
-        dynamicVariables: dynamic_variables,
-        ...(mics.elegido ? { inputDeviceId: mics.elegido } : {}),
-        onConnect: ({ conversationId }: { conversationId: string }) => { convId.current = conversationId; setEstado('hablando'); },
-        onDisconnect: () => { void terminar(); },
-        onModeChange: ({ mode }: { mode: string }) => setHabla(mode === 'speaking' ? 'ia' : 'vos'),
-        onMessage: ({ message, source }: { message: string; source: string }) => setLineas((l) => [...l, { rol: (source === 'user' ? 'vos' : 'ia') as 'ia' | 'vos', texto: message }].slice(-6)),
-        onError: (m: string) => toast(`Error en la charla: ${m}`, true),
-      } as never) as unknown as Sesion;
-      convId.current = sesion.current.getId() || convId.current;
-    } catch (e) {
-      toast((e as Error).message, true);
-      setEstado('probando');
-    }
-  };
-
-  // Durante la charla: la barra de lo que entra por el micrófono, y un aviso si en 12 segundos no llegó nada.
-  useEffect(() => {
-    if (estado !== 'hablando') return;
-    let ultimaVoz = Date.now();
-    if (pausa) {
-      // En pausa: avisarle a ElevenLabs cada 2 segundos que ella sigue ahí, para que la IA no la apure («¿estás ahí?»).
-      setNivel(0); setMudo(false);
-      const t = setInterval(() => { try { sesion.current?.sendUserActivity(); } catch { /* cerrada */ } }, 2000);
-      return () => clearInterval(t);
-    }
-    const t = setInterval(() => {
-      const v = sesion.current?.getInputVolume?.() ?? 0;
-      setNivel(v);
-      if (v > 0.04) ultimaVoz = Date.now();
-      setMudo(Date.now() - ultimaVoz > 12000);
-    }, 150);
-    return () => clearInterval(t);
-  }, [estado, pausa]);
-
-  // Pausa (pedido de Rodrigo del 09/12/2026): para buscar algo sin que la IA escuche todo ni la apure. Apaga el micrófono y
-  // el parlante, y le avisa a la IA que espere; al volver, se lo dice y retoma donde quedaron.
-  const pausar = (si: boolean) => {
-    const s = sesion.current;
-    if (!s) return;
-    try {
-      s.setMicMuted(si);
-      s.setVolume({ volume: si ? 0 : 1 });
-      s.sendContextualUpdate(si
-        ? 'La vendedora puso la charla en pausa para buscar algo. Su micrófono está apagado. No le hables ni le preguntes si está ahí: esperá en silencio a que vuelva.'
-        : 'La vendedora volvió de la pausa. Retomá donde quedaron, sin repetir todo: si estaba buscando un dato, preguntale qué encontró.');
-      setPausa(si);
-    } catch (e) { toast(`No se pudo ${si ? 'pausar' : 'retomar'}: ${(e as Error).message}`, true); }
-  };
-
-  const cambiarMic = async (id: string) => {
-    mics.elegir(id);
-    try { await sesion.current?.changeInputDevice({ inputDeviceId: id }); setMudo(false); } catch (e) { toast(`No se pudo cambiar el micrófono: ${(e as Error).message}`, true); }
-  };
-
-  // Si se va de la pantalla con la charla abierta, se corta (y queda para procesar).
-  useEffect(() => () => { if (sesion.current && !cerrada.current) void terminar(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (estado === 'lista') {
+    if (enCurso?.charla.id === c.id) estaba.current = true;
+    else if (estaba.current && !enCurso) { estaba.current = false; onFin(); }
+    if (enCurso?.charla.id === c.id && enCurso.fase === 'lista') onFin();
+  }, [enCurso?.charla.id, enCurso?.fase]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (enCurso) {
     return (
       <div className="charla-empezar">
-        <button type="button" className="btn primary" onClick={probar}><Icon name="mic" size={18} />{charla.estado === 'pendiente' ? 'Empezar la charla' : 'Volver a hacer la charla'}</button>
-        <span className="small muted">Unos {Math.max(3, charla.agenda.length + 2)} minutos. Usá auriculares si podés. Durante la charla no se guarda nada: después revisás los cambios.</span>
+        <button type="button" className="btn primary" onClick={() => abrirLlamada(c)}><Icon name="mic" size={18} />Volver a la charla en curso</button>
       </div>
     );
   }
-  if (estado === 'probando') {
-    const anda = maxPrueba > 0.15;
-    return (
-      <section className="panel charla-prueba">
-        <PruebaMic deviceId={mics.elegido} onNivel={(v) => { setNivel(v); if (v > maxPrueba) setMaxPrueba(v); }} />
-        <h3>Antes de empezar, probá el micrófono</h3>
-        <SelectorMic lista={mics.lista} elegido={mics.elegido} onElegir={(id) => { mics.elegir(id); setMaxPrueba(0); }} />
-        <Nivel valor={nivel} />
-        <p className="small muted">{anda ? 'Te escucho bien.' : 'Decí algo en voz alta: la barra se tiene que mover. Si no se mueve, elegí otro micrófono.'}</p>
-        <div className="charla-prueba-botones">
-          <button type="button" className="btn primary" onClick={empezar} disabled={!anda}><Icon name="mic" size={18} />Empezar la charla</button>
-          {!anda && <button type="button" className="btn" onClick={empezar} title="Si la barra no se mueve, lo más probable es que la IA tampoco te escuche">Empezar igual</button>}
-          <button type="button" className="btn" onClick={() => setEstado('lista')}>Cancelar</button>
-        </div>
-      </section>
-    );
-  }
   return (
-    <section className={`panel charla-vivo ${habla}`}>
-      <div className="charla-onda" aria-live="polite">{estado === 'conectando' ? 'Conectando…' : estado === 'cerrando' ? 'Cerrando…' : pausa ? 'En pausa: no te escucha' : habla === 'ia' ? 'Habla la IA' : 'Te escucha'}</div>
-      {estado === 'hablando' && pausa && <p className="small muted">Buscá lo que necesites. Cuando vuelvas, tocá «Seguir» y contestale.</p>}
-      {estado === 'hablando' && !pausa && <>
-        <Nivel valor={nivel} bajo={mudo} />
-        {mudo && <p className="small bad-text">No me llega tu voz. Revisá que el micrófono no esté silenciado o elegí otro:</p>}
-        <SelectorMic lista={mics.lista} elegido={mics.elegido} onElegir={cambiarMic} />
-      </>}
-      <div className="charla-lineas">{lineas.map((l, i) => <p key={i} className={l.rol}>{l.texto}</p>)}</div>
-      {estado === 'hablando' && <div className="charla-prueba-botones">
-        {pausa
-          ? <button type="button" className="btn primary" onClick={() => pausar(false)}><Icon name="mic" size={14} />Seguir</button>
-          : <button type="button" className="btn" onClick={() => pausar(true)} title="Apaga el micrófono y la IA espera hasta que vuelvas">Pausa</button>}
-        <button type="button" className="btn" onClick={terminar}><Icon name="x" size={14} />Terminar</button>
-      </div>}
-    </section>
+    <div className="charla-empezar">
+      <button type="button" className="btn primary" onClick={() => abrirLlamada(c)}><Icon name="mic" size={18} />{c.estado === 'pendiente' ? 'Empezar la charla' : 'Volver a hacer la charla'}</button>
+      <span className="small muted">Unos {Math.max(3, c.agenda.length + 2)} minutos. Se abre una ventana con los temas y la conversación; la podés achicar y seguir usando el Hub.</span>
+    </div>
   );
 }
 

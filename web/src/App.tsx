@@ -28,6 +28,7 @@ import { Campanita } from './Notificaciones';
 import { GlobalSearch } from './Buscador';
 import { usarVersionCompleta } from './movil/modo';
 import Chispin from './Chispin';
+import LlamadaCharla from './CharlaLlamada';
 
 // Pantalla con la que abre cada perfil (pedido de Rodrigo del 16/11/2026); el resto, Inicio.
 const PANTALLA_INICIAL: Record<string, string> = { produccion: '/produccion', logistica: '/cronograma' };
@@ -161,6 +162,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
       </div>
       {/* Chispín, abajo a la derecha: el buzón de ideas para mejorar el Hub (Chispin.tsx). */}
       <Chispin />
+      {/* La llamada de la charla semanal: ventana grande o cajita en la esquina; cambiar de pantalla no la corta. */}
+      <LlamadaCharla />
     </div>
   );
 }

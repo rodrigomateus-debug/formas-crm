@@ -581,7 +581,13 @@ const huellaConNumero = (body: unknown) => sha256(canonico(body));
 
 // ¿Se puede emitir sin aprobación? (10/12/2026) El agente dice que el caso es normal; el Hub lo confirma con lo que puede
 // controlar por su cuenta. Devuelve el motivo por el que no, o null si se puede.
-async function motivoNoDirecta(env: Env, f: FacturacionRow, cfg: FacturacionConfig, p: { tabla: Record<string, unknown>; avisos: string[]; cambios_ficha: string[]; traba_nueva: { titulo: string } | null; controles: string[] }) {
+// FP DEMO (empresa 7 de Finnegans, lo que no lleva IVA; nunca pide CAE): se emite directo aunque el Hub no tenga el saldo
+// de Finnegans y sin tope (Rodrigo, 10/12/2026: «lo de demo que no pida aprobación tampoco, se hacen sin IVA y se facturan
+// de una»). Si el saldo está, igual se controla.
+const esDemo = (body: unknown) => !!body && typeof body === 'object' && String((body as Record<string, unknown>).EmpresaCodigo ?? '').trim() === '7';
+
+async function motivoNoDirecta(env: Env, f: FacturacionRow, cfg: FacturacionConfig, p: { tabla: Record<string, unknown>; body: unknown; avisos: string[]; cambios_ficha: string[]; traba_nueva: { titulo: string } | null; controles: string[] }) {
+  const demo = esDemo(p.body);
   if (!cfg.directa) return 'La emisión sin aprobación está apagada (Configuración → Facturación).';
   if (p.traba_nueva) return `Traba nueva: ${p.traba_nueva.titulo}`;
   if (p.avisos.length) return 'La propuesta tiene avisos para revisar.';
@@ -590,7 +596,7 @@ async function motivoNoDirecta(env: Env, f: FacturacionRow, cfg: FacturacionConf
   const neto = Number(p.tabla.neto);
   if (!Number.isFinite(neto) || neto <= 0) return 'La tabla no tiene el neto.';
   const total = Number(p.tabla.total);
-  if (cfg.tope_directa != null && (!Number.isFinite(total) || total > cfg.tope_directa)) return `El total supera el tope para emitir sin aprobación ($ ${cfg.tope_directa.toLocaleString('es-AR')}).`;
+  if (!demo && cfg.tope_directa != null && (!Number.isFinite(total) || total > cfg.tope_directa)) return `El total supera el tope para emitir sin aprobación ($ ${cfg.tope_directa.toLocaleString('es-AR')}).`;
   const row = await env.DB.prepare('SELECT id, props FROM records WHERE id = ?').bind(f.record_id).first<{ id: number; props: string }>();
   if (!row) return 'No se encontró el pedido.';
   const props = propsDe(row);
@@ -598,9 +604,10 @@ async function motivoNoDirecta(env: Env, f: FacturacionRow, cfg: FacturacionConf
   if (await yaFacturado(env.DB, row)) return 'El pedido ya figura facturado.';
   // Lo que falta facturar: lo que dice Finnegans, descontando lo emitido desde el Hub mientras Finnegans no se actualiza.
   const porFacturar = Number(props.importe_por_facturar ?? NaN);
-  if (!Number.isFinite(porFacturar) || porFacturar <= 0) return 'El Hub no tiene de Finnegans el saldo por facturar del pedido: no puede controlarlo.';
+  const conSaldo = Number.isFinite(porFacturar) && porFacturar > 0;
+  if (!conSaldo && !demo) return 'El Hub no tiene de Finnegans el saldo por facturar del pedido: no puede controlarlo.';
   const totalPedido = Number(props.hs_total_price ?? 0);
-  const disponible = Math.min(porFacturar, totalPedido > 0 ? totalPedido - (await netoFacturadoHub(env.DB, f.record_id)) : Infinity);
+  const disponible = Math.min(conSaldo ? porFacturar : Infinity, totalPedido > 0 ? totalPedido - (await netoFacturadoHub(env.DB, f.record_id)) : Infinity);
   if (neto > disponible + 1) return `El neto ($ ${neto.toLocaleString('es-AR')}) supera lo que falta facturar del pedido ($ ${Math.max(0, disponible).toLocaleString('es-AR')}).`;
   return null;
 }

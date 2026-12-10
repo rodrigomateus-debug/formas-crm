@@ -57,8 +57,9 @@ y sin indicaciones especiales en la nota de quien la pidió. Corporate sigue sin
 Entonces el agente manda `facturacion_proponer` con `directa: true` y `controles` (qué controló). **El Hub controla por su
 cuenta** (`motivoNoDirecta`): llave prendida, sin traba nueva, sin avisos ni cambios de ficha, con controles, neto en la tabla,
 total debajo del tope (si hay), pedido no anulado ni facturado, y que el neto no supere lo que falta facturar: lo que dice
-Finnegans (`importe_por_facturar`) y el total menos lo emitido desde el Hub, el menor. Sin el saldo de Finnegans (por ejemplo
-FP DEMO) no puede controlarlo y va a aprobación. Si todo cierra, la solicitud pasa a `aprobada` sola (`directa = 1`, sin
+Finnegans (`importe_por_facturar`) y el total menos lo emitido desde el Hub, el menor. Sin el saldo de Finnegans no puede
+controlarlo y va a aprobación. **FP DEMO** (body con `EmpresaCodigo` `7`: sin IVA y nunca con CAE) va directo aunque no haya
+saldo y sin tope (Rodrigo, 10/12/2026: «se hacen sin IVA y se facturan de una»); si el saldo está, igual se controla. Si todo cierra, la solicitud pasa a `aprobada` sola (`directa = 1`, sin
 `aprobada_por`, con la huella de la propuesta) y el agente sigue en la misma corrida con `facturacion_emitiendo` como siempre.
 Si no, queda `para_aprobar` con el motivo («No se emitió sola: …») arriba del recuadro y de la tabla.
 

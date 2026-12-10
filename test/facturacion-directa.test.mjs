@@ -88,6 +88,15 @@ test('facturación: emisión directa de los casos normales y trabas conocidas', 
   r = (await mcp('facturacion_proponer', { id: e.id, tabla, body, directa: true, controles })).structuredContent;
   assert.equal(r.directa, false);
   assert.match(r.motivo, /tope/);
+  // FP DEMO (empresa 7, sin IVA y sin CAE): directo aunque pase el tope y aunque el Hub no tenga el saldo de Finnegans.
+  const demo = await nuevoPedido('PDV Demo', null);
+  r = (await mcp('facturacion_proponer', { id: demo.id, tabla: { ...tabla, empresa: 'FP DEMO', iva: 0, total: 10000 }, body: { ...body, EmpresaCodigo: '7' }, directa: true, controles })).structuredContent;
+  assert.equal(r.directa, true, JSON.stringify(r.motivo));
+  // Pero si Finnegans dice que falta menos, tampoco.
+  const demo2 = await nuevoPedido('PDV Demo saldo', 5000);
+  r = (await mcp('facturacion_proponer', { id: demo2.id, tabla: { ...tabla, iva: 0, total: 10000 }, body: { ...body, EmpresaCodigo: '7' }, directa: true, controles })).structuredContent;
+  assert.equal(r.directa, false);
+  assert.match(r.motivo, /supera lo que falta facturar/);
   assert.equal((await api('PUT', '/facturacion/config', { tope_directa: null })).data.tope_directa, null);
 
   // 6) Llave apagada: todo va a aprobación. Solo un superadmin la cambia.

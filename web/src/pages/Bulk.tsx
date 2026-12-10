@@ -65,7 +65,7 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
         )}
         <button className="btn sm ghost" onClick={onClear}>Deseleccionar</button>
       </>}
-      {show === 'assign' && <AssignModal count={count} onClose={() => setShow('')} onSave={(owner) => run('Asignados', { props: { owner_id: owner } })} />}
+      {show === 'assign' && <AssignModal label={type === 'order' ? 'Comercial' : 'Propietario'} count={count} onClose={() => setShow('')} onSave={(owner) => run('Asignados', { props: { owner_id: owner } })} />}
       {show === 'edit' && <BulkEdit type={type} count={count} onClose={() => setShow('')} onSave={(props) => run('Actualizados', { props })} />}
       {show === 'tasks' && <TasksModal type={type} count={count} onClose={() => setShow('')} onSave={(task) => run('Tareas creadas', { task })} />}
       {show === 'permiso' && <PermisoEnLote count={count} ids={ids} onClose={() => setShow('')} onListo={() => { setShow(''); onDone(); }} />}
@@ -84,7 +84,7 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
   );
 }
 
-function AssignModal({ count, onClose, onSave }: { count: number; onClose: () => void; onSave: (owner: number | null) => void }) {
+function AssignModal({ label, count, onClose, onSave }: { label: string; count: number; onClose: () => void; onSave: (owner: number | null) => void }) {
   const { meta } = useMeta();
   const [owner, setOwner] = useState<string>(String(meta.me.id));
   return (
@@ -92,7 +92,7 @@ function AssignModal({ count, onClose, onSave }: { count: number; onClose: () =>
       <button className="btn" onClick={onClose}>Cancelar</button>
       <button className="btn primary" onClick={() => onSave(owner ? Number(owner) : null)}>Asignar</button>
     </>}>
-      <label className="field">Propietario
+      <label className="field">{label}
         <Select className="input" value={owner} onChange={(e) => setOwner(e.target.value)} autoFocus>
           <option value="">Sin asignar</option>
           {meta.users.filter((u) => u.active).map((u) => <option key={u.id} value={u.id}>{userOption(u, u.id === meta.me.id ? ' (yo)' : '')}</option>)}

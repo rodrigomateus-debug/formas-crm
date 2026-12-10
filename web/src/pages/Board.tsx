@@ -146,10 +146,9 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
 
   return (
     <>
-      {/* Filtros arriba; los controles de vista (ordenar, colapsar) y los totales, en su propia fila. «Cerrados: N días» va
+      {/* Filtros arriba; los controles de vista (ordenar, colapsar) los totales y el buscador, en su propia fila. «Cerrados: N días» va
           con los filtros, en el lugar de «ver terminados» (lo arma ObjectIndex). */}
       <div className="toolbar">
-        <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar negocios…" aria-label="Buscar" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
         {tools}
       </div>
       <div className="toolbar vista">
@@ -160,6 +159,7 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
           <span className="sep">·</span>Total <b className="num">{fmtMoney(sum.amount) || '$ 0'}</b>
           <span className="sep">·</span>Ponderado <b className="num">{fmtMoney(sum.weighted) || '$ 0'}</b>
         </span>
+        <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar negocios…" aria-label="Buscar" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
       </div>
       <div className={`board${!board.data || board.fresh ? '' : ' cargando'}`} aria-busy={board.loading}>
         {!board.data && !board.error && <Cargando />}

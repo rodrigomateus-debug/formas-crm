@@ -137,7 +137,6 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
       </div>
       {tabs}
       <div className="row wrap nc-filtros">
-        <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar por número, PDV, cliente o producto…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="seg" role="group" aria-label="Vista">
           <button type="button" className={vista === 'lista' ? 'on' : ''} onClick={() => setVista('lista')}><Icon name="table" size={14} />Lista</button>
           <button type="button" className={vista === 'tablero' ? 'on' : ''} onClick={() => setVista('tablero')}><Icon name="board" size={14} />Tablero</button>
@@ -152,6 +151,7 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
           <option value="">Toda área</option>{opc?.areas.map((s) => <option key={s} value={s}>{s}</option>)}
         </Select>
         <span className="muted small">{res.data ? `${res.data.total} ${res.data.total === 1 ? 'no conformidad' : 'no conformidades'}` : ''}</span>
+        <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar por número, PDV, cliente o producto…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       </div>
       {res.error && <p className="bad-text">{res.error}</p>}
       {!res.data && !res.error && <Cargando />}

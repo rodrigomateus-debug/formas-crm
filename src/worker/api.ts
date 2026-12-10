@@ -188,7 +188,7 @@ api.get('/meta', async (c) => {
   const db = c.env.DB;
   const meta = new Meta(db);
   const me = c.get('ctx').user;
-  const [users, teams, tags, mine, keyProps, ordenVistas] = await db.batch([
+  const [users, teams, tags, mine, keyProps, ordenVistas, defectos] = await db.batch([
     // Los eliminados también vienen (para el nombre en el historial y en sus actividades viejas); la pantalla no los ofrece.
     db.prepare('SELECT id, email, name, role, profile, perfiles, team_id, extra_teams, pipelines, active, photo_url, deleted_at, superadmin, direccion FROM users ORDER BY active DESC, name'),
     db.prepare('SELECT id, name FROM teams ORDER BY name'),
@@ -198,6 +198,7 @@ api.get('/meta', async (c) => {
       GROUP BY pipeline_id ORDER BY COUNT(*) DESC`).bind(me.id),
     db.prepare("SELECT value FROM settings WHERE key = 'key_props'"),
     db.prepare('SELECT object_type, ids FROM view_order WHERE user_id = ?').bind(me.id),
+    db.prepare('SELECT object_type, tab, config FROM view_defaults WHERE user_id = ?').bind(me.id),
   ]);
   const pipelines = (await meta.pipelines()).filter((p) => canSee(me, p));
   return c.json({
@@ -212,6 +213,8 @@ api.get('/meta', async (c) => {
     key_props: JSON.parse((keyProps.results[0] as { value?: string } | undefined)?.value ?? '{}'),
     // Orden de las pestañas de cada lista (Todos, Míos y las vistas): la primera es la que se abre al entrar.
     orden_vistas: Object.fromEntries((ordenVistas.results as Array<{ object_type: string; ids: string }>).map((r) => [r.object_type, JSON.parse(r.ids)])),
+    // Cómo guardó cada uno sus pestañas «Todos» y «Míos» de cada lista ({ order: { all: {...}, mine: {...} } }).
+    vistas_defecto: defectosPorTipo(defectos.results as FilaDefecto[]),
   });
 });
 
@@ -1168,6 +1171,45 @@ api.put('/views/:type/orden', async (c) => {
   await c.env.DB.prepare(`INSERT INTO view_order (user_id, object_type, ids, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(user_id, object_type) DO UPDATE SET ids = excluded.ids, updated_at = excluded.updated_at`)
     .bind(c.get('ctx').user.id, type, JSON.stringify(b.ids.slice(0, 200)), new Date().toISOString()).run();
+  return c.json({ ok: true });
+});
+
+// «Todos» y «Míos» como los guardó cada uno (pedido de Rodrigo del 10/12/2026): «Guardar» parado en esas pestañas guarda
+// lo que se ve (filtros, búsqueda, columnas, orden…) solo para quien guarda; no crea una vista nueva. Sin nada guardado se
+// abren como vienen. Borrarlo las vuelve a como vienen.
+type FilaDefecto = { object_type: string; tab: string; config: string };
+function defectosPorTipo(filas: FilaDefecto[]) {
+  const r: Record<string, Record<string, unknown>> = {};
+  for (const f of filas) { try { (r[f.object_type] ??= {})[f.tab] = JSON.parse(f.config); } catch { /* config rota: como viene */ } }
+  return r;
+}
+const pestanaFija = (t: string) => {
+  if (t !== 'all' && t !== 'mine') throw new HttpError(400, 'La pestaña es «all» (Todos) o «mine» (Míos).');
+  return t;
+};
+api.get('/views/:type/defecto', async (c) => {
+  const type = tipoDeVista(c.req.param('type'));
+  const { results } = await c.env.DB.prepare('SELECT object_type, tab, config FROM view_defaults WHERE user_id = ? AND object_type = ?')
+    .bind(c.get('ctx').user.id, type).all<FilaDefecto>();
+  const d = defectosPorTipo(results)[type] ?? {};
+  return c.json({ all: d.all ?? null, mine: d.mine ?? null });
+});
+api.put('/views/:type/defecto/:tab', async (c) => {
+  const type = tipoDeVista(c.req.param('type'));
+  const tab = pestanaFija(c.req.param('tab'));
+  const b = await c.req.json<{ config?: unknown }>();
+  if (!b.config || typeof b.config !== 'object' || Array.isArray(b.config)) throw new HttpError(400, 'Falta config: lo que se guarda de la pestaña.');
+  const config = JSON.stringify(b.config);
+  if (config.length > 20_000) throw new HttpError(400, 'La configuración es demasiado grande.');
+  await c.env.DB.prepare(`INSERT INTO view_defaults (user_id, object_type, tab, config, updated_at) VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(user_id, object_type, tab) DO UPDATE SET config = excluded.config, updated_at = excluded.updated_at`)
+    .bind(c.get('ctx').user.id, type, tab, config, new Date().toISOString()).run();
+  return c.json({ ok: true, tab, config: b.config });
+});
+api.delete('/views/:type/defecto/:tab', async (c) => {
+  const type = tipoDeVista(c.req.param('type'));
+  const tab = pestanaFija(c.req.param('tab'));
+  await c.env.DB.prepare('DELETE FROM view_defaults WHERE user_id = ? AND object_type = ? AND tab = ?').bind(c.get('ctx').user.id, type, tab).run();
   return c.json({ ok: true });
 });
 

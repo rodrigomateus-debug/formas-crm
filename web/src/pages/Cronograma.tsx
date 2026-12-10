@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { http, qs, useToast, Icon, unidadDeTexto } from '../lib';
 import { SelectorFecha } from '../Fecha';
 import { RecordPreview } from './RecordPage';
-import { Avatar, EditarEnLinea, Modal, QuienPidio, UnidadBadge, UserChip, alEsc } from '../components';
+import { Avatar, ChipEvento, EditarEnLinea, Modal, QuienPidio, UnidadBadge, UserChip, alEsc } from '../components';
 import { Pop, UnidadFilter } from './QuickFilters';
 import { ICONO_ESTADO, NOMBRE_ROL, despachoTarjeta, etiquetaEstado, faltaTexto, nombreEstado, riesgo, type Control, type DespachoMov, type DespachoTarjeta, type EstadoDespacho, type Riesgo, type Rol } from '../despacho';
 import { Select } from '../Select';
@@ -801,7 +801,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
         })()}
         {t.retira_en && <span className="cr-tag" title="Lo retira el cliente: no es parada de ningún recorrido">Retira en {t.retira_en}</span>}
         {t.movs[0]?.hora && <span className="cr-tag fija" title="Hora fijada en la ruta del día"><Icon name="timer" size={11} />{t.movs[0].hora}</span>}
-        {t.evento && <span className="cr-evento"><svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M12 2l3 7 7 .6-5.3 4.7 1.7 7.2L12 17.8 5.6 21.5l1.7-7.2L2 9.6 9 9z" /></svg>Evento</span>}
+        {t.evento && <ChipEvento />}
       </div>
       {desp && <FilaDespacho d={desp} tipo={t.tipo} reloj={colgado ? null : reloj} reprogramar={!!colgado && (desp.estado === 'listo' || desp.estado === 'remitido')}
         sincro={t.tipo === 'entrega' && t.record_id ? <BotonSincronizar chico id={t.record_id} onListo={onSincronizado} /> : undefined} />}

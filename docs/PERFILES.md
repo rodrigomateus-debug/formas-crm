@@ -264,6 +264,11 @@ Logística y «Solo mira», solo lectura). Aprobar: solo con la marca «Aprueba 
 los superadmins; el administrador principal aprueba siempre), desde la pantalla y nunca con un token o «Ver como».
 Marketing no ve pedidos. Se controla en `src/worker/facturacion.ts`. Prueba: `test/facturacion.test.mjs`.
 
+Sin aprobación (10/12/2026): los casos normales se emiten solos al tocar «Facturar» (quién pide no cambia). La llave y el
+tope de Configuración → Facturación los cambian los superadmins. Las **trabas conocidas** las ven el agente, los
+administradores y quienes aprueban facturas; las cargan, editan y desactivan solo quienes tienen «Aprueba facturas»
+(pantalla, «Resolver así la próxima vez» al aprobar, o `facturacion_trabas` del conector). Prueba: `test/facturacion-directa.test.mjs`.
+
 ## No conformidades (pedido de Rodrigo del 09/12/2026)
 
 Los reclamos de clientes, que estaban en Formas Studio, en la entrada **No conformidades** del menú (Operaciones) y en la

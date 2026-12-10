@@ -42,6 +42,7 @@ export interface Mov {
   colgado?: { motivo: string; at: string; por: string | null; fecha: string } | null;   // en la columna «Colgados»
   // La entrega en un lugar de un pedido que va a varios: la dirección del pedido, cómo se llama y si la cantidad es la de ese lugar.
   dir?: number | null; sitio?: string | null; repartida?: boolean;
+  parte?: number; partes?: number; motivo_division?: string | null;   // una entrega dividida: cuál de las que van a ese lugar, y por qué
   notas?: NotaLogistica[];    // las anotaciones de logística: las de este movimiento y las de siempre de ese lugar
   enviado?: { cantidad: number; motivo: string | null; por: string | null } | null;   // lo que realmente se mandó o llegó (demasía)
   despacho?: DespachoMov;     // si está listo para salir, qué falta y a quién le toca (despacho.ts)
@@ -177,6 +178,7 @@ export default function CronogramaPage() {
   const [nuevoPara, setNuevoPara] = useState<Tarjeta | Encargo | null>(null);   // agregar un chofer o expreso a la lista, desde una tarjeta
   const [encargo, setEncargo] = useState<number | null>(null);   // el encargo abierto
   const [sobre, setSobre] = useState<string | null>(null);   // el día sobre el que se está arrastrando
+  const [dividiendo, setDividiendo] = useState<Tarjeta | null>(null);   // «Dividir entrega…»: parte sale ese día y el resto otro
   const [colgando, setColgando] = useState<{ ids: string[]; dirs?: Array<number | null>; tipo: Tipo; pdv: string } | null>(null);   // lo que se soltó en «Colgados»: falta el motivo
   const [anotando, setAnotando] = useState<Tarjeta | null>(null);   // las anotaciones de logística de una tarjeta
   const [anotandoEnc, setAnotandoEnc] = useState<Encargo | null>(null);   // las de siempre del destino de un encargo
@@ -368,6 +370,7 @@ export default function CronogramaPage() {
       dir={t.parada && t.movs[0]?.parada ? dirs[`${t.fecha}|${t.movs[0].parada}`] : undefined} buscando={buscandoDirs} onDir={(k, d) => setCorrigiendo({ k, d })}
       onMarcar={() => marcar(t)} onAbrir={t.record_id ? () => abrirTarjeta(t) : undefined} feriados={v?.feriados}
       onColgar={t.hecho ? undefined : () => setColgando({ ids: t.movs.map((m) => m.task_id), dirs: t.movs.map((m) => m.dir ?? null), tipo: t.tipo, pdv: `PDV ${t.movs[0].npdv ?? ''}` })}
+      onDividir={t.tipo === 'entrega' && t.record_id && !t.hecho && t.movs.some((m) => m.articulo && !m.hecho && m.cantidad) ? () => setDividiendo(t) : undefined}
       onAnotar={t.record_id ? () => setAnotando(t) : undefined} onHora={t.parada && t.movs[0]?.parada && !t.hecho ? () => setHoraDe(t) : undefined}
       onEnviado={t.tipo !== 'entrega' ? setEnviando : undefined} expandida={expandida} onSincronizado={() => void cargar()} onBultos={(b) => guardarBultos(t.movs.map((m) => m.id), b, t.pdv)}
       onMover={(f) => mover(t.movs.map((m) => m.task_id), t.tipo, f, `PDV ${t.movs[0].npdv ?? ''}`, t.movs.map((m) => m.dir ?? null))}
@@ -564,6 +567,7 @@ export default function CronogramaPage() {
           })()}
           {/* Abajo a la izquierda, como en Pedidos y Producción: cuánto hay en la semana o en el día (con lo que se ve filtrado). */}
           {v && <BarraPie onRecargar={cargar} total={vista === 'dia' ? totalesTexto(delDiaDe(dia).movs, delDiaDe(dia).encs) : totalesTexto(movs, encs)} />}
+          {dividiendo && <ModalDividir t={dividiendo} onCerrar={() => setDividiendo(null)} onListo={() => { setDividiendo(null); void cargar(); }} />}
           {colgando && <ModalColgar a={colgando} onCerrar={() => setColgando(null)} onColgar={(m) => colgar(colgando, m)} />}
           {anotando && anotando.record_id && (
             <Modal title={`Anotaciones de logística · ${anotando.titulo} (${anotando.pdv})`} onClose={() => setAnotando(null)}>
@@ -735,11 +739,12 @@ const ROL: Record<Tipo, { nombre: string; icono: string }> = {
 };
 const TOPE = 3;
 
-function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando, onDir, onChofer, onMarcar, onAbrir, onMover, onArrastrar, onColgar, onAnotar, onHora, onEnviado, onBultos, onSincronizado, expandida }: {
+function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando, onDir, onChofer, onMarcar, onAbrir, onMover, onArrastrar, onColgar, onDividir, onAnotar, onHora, onEnviado, onBultos, onSincronizado, expandida }: {
   t: Tarjeta; hoy: string; feriados?: Record<string, string>; puede: boolean; choferes: string[]; expresos: string[]; onChofer: (chofer: string) => void;
   dir?: DirParada; buscando: boolean; onDir: (k: string, d: DirParada) => void;
   onMarcar: () => void; onAbrir?: () => void; onMover: (fecha: string) => void; onArrastrar: (on: boolean) => void;
   onColgar?: () => void;   // dejarlo en «Colgados» (lo mismo que arrastrarlo ahí; para el celular)
+  onDividir?: () => void;  // una entrega: parte sale este día y el resto otro (dividirEntrega)
   onAnotar?: () => void;   // las anotaciones de logística de esta tarjeta
   onHora?: () => void;     // fijar la hora o el rango horario de su parada
   onEnviado?: (m: Mov) => void;   // anotar la cantidad que realmente se mandó o llegó (no en las entregas)
@@ -825,7 +830,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
                 <div key={e.clave} className={ms.every((m) => m.hecho) && !t.hecho ? 'ok' : ''}>
                   {expandida && <FotoProducto url={ms.find((m) => m.foto)?.foto} nombre={ms[0].producto ?? ms[0].articulo} />}
                   <b className="num" title={conDemasia ? 'Con lo que realmente va de cada talle' : undefined}>{total != null ? num.format(total) : ''}</b>
-                  <span>{ms[0].producto || ms[0].articulo}{ms[0].dir != null && <em className="cr-t-lugar" title="Va a este lugar del pedido">{ms[0].sitio ?? 'Otra dirección'}</em>}
+                  <span>{ms[0].producto || ms[0].articulo}{ms[0].dir != null && <LugarEntrega m={ms[0]} />}
                     <span className="cr-t-talles" aria-label={`Talles: ${textoTalles(ms.map((m) => ({ talle: m.talle, cantidad: va(m) })))}`}>
                       {ms.map((m) => {
                         const dif = m.enviado && m.cantidad != null ? m.enviado.cantidad - m.cantidad : 0;
@@ -849,7 +854,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
                 {expandida && <FotoProducto url={m.foto} nombre={m.articulo} />}
                 {puede && onEnviado ? <button type="button" className="cr-t-cant num" title={m.enviado ? `Se ${t.tipo === 'egreso' ? 'mandan' : 'reciben'} ${num.format(m.enviado.cantidad)} (el pedido es de ${m.cantidad != null ? num.format(m.cantidad) : '—'})${m.enviado.motivo ? `: ${m.enviado.motivo}` : ''}${m.enviado.por ? ` · ${m.enviado.por.split(' ')[0]}` : ''}. Clic para cambiarlo.` : 'Anotar la cantidad que realmente va (demasía)'}
                   onClick={() => onEnviado(m)}>{cant}</button> : <b className="num">{cant}</b>}
-                <span>{m.articulo}{m.dir != null && <em className="cr-t-lugar" title="Va a este lugar del pedido">{m.sitio ?? 'Otra dirección'}</em>}{m.enviado && dif !== 0 && <em className="cr-t-demasia">{dif > 0 ? `+${num.format(dif)} de más` : `${num.format(dif)}`}</em>}</span>
+                <span>{m.articulo}{m.dir != null && <LugarEntrega m={m} />}{m.enviado && dif !== 0 && <em className="cr-t-demasia">{dif > 0 ? `+${num.format(dif)} de más` : `${num.format(dif)}`}</em>}</span>
               </div>
             );
           })}
@@ -883,6 +888,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
             onClick={() => abrirRemitoEgreso(t.fecha, t.movs[0].parada!, toast)}><Icon name="printer" size={13} /></button>}
           {onAnotar && <button type="button" className="cr-mini" aria-label="Anotaciones de logística" title="Anotaciones de logística: para esta vez o para siempre" onClick={onAnotar}><Icon name="note" size={13} /></button>}
           {onHora && <button type="button" className="cr-mini" aria-label="Horario" title={t.movs[0]?.hora ? `${t.movs[0].hora}: cambiar el horario` : 'Fijar la hora o el rango horario'} onClick={onHora}><Icon name="timer" size={13} /></button>}
+          {puede && onDividir && <button type="button" className="cr-mini" aria-label="Dividir entrega" title="Dividir entrega: parte sale este día y el resto otro día, al mismo lugar" onClick={onDividir}><Icon name="tijera" size={13} /></button>}
           {onColgar && <button type="button" className="cr-mini" aria-label="Dejar en Colgados" title="No se pudo hacer: dejarlo en Colgados" onClick={onColgar}><Icon name="alert" size={13} /></button>}
           <SelectorFecha valor={t.fecha} onElegir={(f) => f && onMover(f)} label={colgado ? 'Pasar a un día' : 'Pasar a otro día'} className="cr-mini" title={colgado ? 'Pasar a un día' : 'Pasar a otro día'}><Icon name="calendar" size={13} /></SelectorFecha>
           <button type="button" className={`cr-check${t.hecho ? ' on' : ''}`} aria-pressed={t.hecho} aria-label={t.hecho ? 'Volver a pendiente' : 'Marcar como hecho'} title={t.hecho ? 'Volver a pendiente' : 'Marcar como hecho'} onClick={onMarcar}><Icon name="check" size={12} /></button>
@@ -1095,6 +1101,85 @@ function ModalEnviado({ m, onCerrar, onListo }: { m: Mov; onCerrar: () => void; 
 }
 
 // El motivo de lo que se deja en «Colgados»: los de siempre, a un clic, o el que se escriba.
+// El lugar de una entrega de un pedido que va a varios: su nombre o, si es una entrega dividida, cuál de las que van ahí.
+function LugarEntrega({ m }: { m: Mov }) {
+  if (m.partes) return <em className="cr-t-lugar" title={`Entrega dividida: va en ${m.partes} veces a este lugar${m.motivo_division ? ` (${m.motivo_division})` : ''}`}>Entrega {m.parte} de {m.partes}</em>;
+  return <em className="cr-t-lugar" title="Va a este lugar del pedido">{m.sitio ?? 'Otra dirección'}</em>;
+}
+
+// «Dividir entrega…» (pedido de Logística, 10/12/2026): de cada producto, cuánto sale el día de la tarjeta; lo que no sale
+// pasa al otro día elegido, al mismo lugar, como otra entrega con su día, su chofer y su «hecho» (cronograma.ts, dividirEntrega).
+const MOTIVOS_DIVISION = ['Falta un producto del proveedor', 'El cliente no recibe todo junto', 'No entra en la camioneta', 'Una parte no está lista'];
+function ModalDividir({ t, onCerrar, onListo }: { t: Tarjeta; onCerrar: () => void; onListo: () => void }) {
+  const toast = useToast();
+  // Con varias entregas en la misma tarjeta (lugares distintos ese día), se divide una por vez.
+  const lugares = [...new Map(t.movs.filter((m) => m.articulo && !m.hecho).map((m) => [m.dir ?? 0, m])).values()];
+  const [dir, setDir] = useState<number>(lugares[0]?.dir ?? 0);
+  const movs = t.movs.filter((m) => m.articulo && !m.hecho && m.cantidad && (m.dir ?? 0) === dir);
+  const [sale, setSale] = useState<Record<string, string>>(() => Object.fromEntries(t.movs.map((m) => [m.id, String(m.cantidad ?? '')])));
+  const [fecha, setFecha] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const n = (v: string | undefined) => (v == null || v.trim() === '' ? NaN : Number(v.replace(',', '.')));
+  const pasa = (m: Mov) => { const x = n(sale[m.id]); return Number.isFinite(x) ? Math.round(((m.cantidad ?? 0) - x) * 1000) / 1000 : NaN; };
+  const malas = movs.filter((m) => { const x = n(sale[m.id]); return !Number.isFinite(x) || x < 0 || x > (m.cantidad ?? 0); });
+  const algoPasa = movs.some((m) => pasa(m) > 0);
+  const algoQueda = movs.some((m) => n(sale[m.id]) > 0) || t.movs.some((m) => m.articulo && !m.hecho && (m.dir ?? 0) === dir && !m.cantidad);
+  const ok = !malas.length && algoPasa && algoQueda && !!fecha && fecha !== t.fecha && motivo.trim().length >= 3 && !guardando;
+  const falta = malas.length ? 'Revisá las cantidades: entre 0 y lo que lleva la entrega' : !algoPasa ? 'Bajá lo que sale este día: lo que no sale pasa al otro'
+    : !algoQueda ? 'Si no sale nada este día, usá «Pasar a otro día»' : !fecha ? 'Elegí el día de la otra parte' : fecha === t.fecha ? 'La otra parte va otro día'
+    : motivo.trim().length < 3 ? 'Falta el motivo' : null;
+  const dividir = async () => {
+    setGuardando(true);
+    try {
+      await http('POST', '/cronograma/dividir', { ids: movs.map((m) => m.task_id), dir: dir || null, desde: t.fecha, fecha, motivo: motivo.trim(),
+        cantidades: movs.filter((m) => pasa(m) > 0).map((m) => ({ id: m.task_id, cantidad: pasa(m) })) });
+      toast(`${t.pdv}: la entrega quedó en dos, ${diaCorto(t.fecha)} y ${diaCorto(fecha)}.`);
+      onListo();
+    } catch (e) { toast((e as Error).message, true); setGuardando(false); }
+  };
+  return (
+    <Modal title={`Dividir la entrega del ${t.pdv}`} wide onClose={onCerrar}
+      footer={<>{falta && <span className="small muted grow">{falta}</span>}<button type="button" className="btn" onClick={onCerrar}>Cancelar</button>
+        <button type="button" className="btn primary" disabled={!ok} onClick={dividir}>{guardando ? 'Dividiendo…' : 'Dividir en 2 entregas'}</button></>}>
+      <p className="small muted" style={{ marginTop: 0 }}>{t.titulo.replace(/\.$/, '')}. Lo que sale el {diaCorto(t.fecha)} queda en esta tarjeta; lo demás pasa al día que elijas, al mismo lugar,
+        como otra entrega con su chofer y su «hecho». El pedido queda «Entregado parcial» hasta completar.</p>
+      {lugares.length > 1 && (
+        <label className="stack" style={{ gap: 4, marginBottom: 10 }}><span className="small muted">¿Cuál de las entregas de esta tarjeta?</span>
+          <select className="input" value={dir} onChange={(e) => setDir(Number(e.target.value))}>
+            {lugares.map((m) => <option key={m.dir ?? 0} value={m.dir ?? 0}>{m.partes ? `Entrega ${m.parte} de ${m.partes}` : m.sitio ?? 'Otra dirección'}</option>)}
+          </select></label>
+      )}
+      <table className="tabla-dividir">
+        <thead><tr><th>Producto</th><th className="num">Lleva</th><th className="num">Sale el {diaCorto(t.fecha)}</th><th className="num">Pasa al otro día</th></tr></thead>
+        <tbody>{movs.map((m) => {
+          const p = pasa(m);
+          return (
+            <tr key={m.id}>
+              <td>{m.articulo}{m.talle ? ` · ${m.talle}` : ''}</td>
+              <td className="num">{num.format(m.cantidad ?? 0)}</td>
+              <td className="num"><input className="input num" inputMode="decimal" style={{ width: 90, textAlign: 'right' }} value={sale[m.id] ?? ''} aria-label={`${m.articulo}: cuánto sale el ${diaCorto(t.fecha)}`}
+                onChange={(e) => setSale((x) => ({ ...x, [m.id]: e.target.value }))} /></td>
+              <td className="num">{Number.isFinite(p) ? (p > 0 ? <b>{num.format(p)}</b> : '0') : '—'}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+      <div className="row wrap" style={{ gap: 12, marginTop: 12, alignItems: 'flex-end' }}>
+        <label className="stack" style={{ gap: 4 }}><span className="small muted">La otra parte va el</span>
+          <input type="date" className="input" value={fecha} min={t.fecha} onChange={(e) => setFecha(e.target.value)} aria-label="Día de la otra parte" /></label>
+      </div>
+      <div className="stack" style={{ gap: 6, marginTop: 12 }}>
+        <span className="small muted">Por qué se divide</span>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {MOTIVOS_DIVISION.map((x) => <button key={x} type="button" className={`chip${motivo === x ? ' on' : ''}`} aria-pressed={motivo === x} onClick={() => setMotivo(x)}>{x}</button>)}
+        </div>
+        <input className="input" placeholder="Qué pasó…" value={motivo} maxLength={300} onChange={(e) => setMotivo(e.target.value)} aria-label="Motivo" />
+      </div>
+    </Modal>
+  );
+}
+
 function ModalColgar({ a, onCerrar, onColgar }: { a: { ids: string[]; tipo: Tipo; pdv: string }; onCerrar: () => void; onColgar: (motivo: string) => void }) {
   const [motivo, setMotivo] = useState('');
   const ok = motivo.trim().length >= 3;

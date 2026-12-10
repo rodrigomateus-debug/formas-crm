@@ -95,6 +95,10 @@ test('conector: cronograma y entregas, con los perfiles de la pantalla', async (
   assert.ok(ok(await deLu('notas_logistica', { accion: 'ver', record_id: pedido.id })).notas.some((n) => n.id === nv.id));
   ok(await deVera('remitos_pedido', { id: pedido.id }));
   await igual(await deVera('cronograma_accion', { accion: 'nota_del_dia', datos: { fecha: '2026-12-09', texto: 'x' } }), 'POST', '/cronograma/notas', { fecha: '2026-12-09', texto: 'x' }, vera);
+  // Dividir una entrega: la vendedora no (como en la pantalla); Logística llega a la validación de siempre.
+  const div = { ids: ['no-existe'], desde: '2026-12-09', fecha: '2026-12-10', motivo: 'Faltan tazas', cantidades: [] };
+  await igual(await deVera('cronograma_accion', { accion: 'dividir', datos: div }), 'POST', '/cronograma/dividir', div, vera);
+  await igual(await deLu('cronograma_accion', { accion: 'dividir', datos: div }), 'POST', '/cronograma/dividir', div, lu);
   await igual(await deVera('remitos_para_revisar', {}), 'GET', '/remitos/revisar', undefined, vera);
   await igual(await deVera('entrega_accion', { accion: 'finalizar', pedido: pedido.id, datos: { motivo: 'falta' } }), 'POST', `/records/order/${pedido.id}/entrega/finalizar`, { motivo: 'falta' }, vera);
 

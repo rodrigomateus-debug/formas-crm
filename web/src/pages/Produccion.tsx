@@ -8,7 +8,7 @@ import { Avatar, ChipEvento, Modal, UnidadBadge, UserAvatar, EtapaPedido, Estado
 import { CargarNc, DetalleNc } from './NoConformidades';
 import { Select } from '../Select';
 import { SelectorFecha } from '../Fecha';
-import { cumple, cumpleCreado, DE_LISTA, FiltroEncabezado, FiltrosActivos, hayFiltros, limpiar, type ColFiltro, type Ctx as CtxFiltros, type FiltrosCol, type Rango } from './ProduccionFiltros';
+import { creadoDe, cumple, cumpleCreado, DE_LISTA, FiltroCreado, FiltroEncabezado, FiltrosActivos, hayFiltros, limitesCreado, limpiar, type ColFiltro, type Ctx as CtxFiltros, type FiltrosCol, type Rango } from './ProduccionFiltros';
 import { NombreProveedor } from '../proveedores';
 import { RecordPreview } from './RecordPage';
 import { BotonVacias, useColapso } from './Board';
@@ -224,10 +224,15 @@ export default function ProduccionPage() {
   const [preview, setPreview] = useState<number | null>(null);
   const abrir = useCallback((p: Pdv) => { if (p.record_id) setPreview(p.record_id); }, []);
 
+  // «Ver entregados» trae los entregados creados en el rango de «Creado» (pedido de Rodrigo del 10/12/2026; antes, los
+  // tocados en los últimos 30 días). Los abiertos vienen todos y la creación los filtra acá.
+  const limites = limitesCreado(creadoDe(columnas));
+  const rangoCerrados = cerrados ? `${limites.desde ?? ''}..${limites.hasta ?? ''}` : '';
   const cargar = async () => {
     setCargando(true);
     try {
-      const d = await http<Vista>('GET', `/produccion${qs({ unidades: unidades?.join(','), cerrados: cerrados ? 1 : undefined })}`);
+      const d = await http<Vista>('GET', `/produccion${qs({ unidades: unidades?.join(','), cerrados: cerrados ? 1 : undefined,
+        creado_desde: cerrados ? limites.desde ?? undefined : undefined, creado_hasta: cerrados ? limites.hasta ?? undefined : undefined })}`);
       setV(d); setError(null);
       if (!unidades) { porDefecto.current = d.unidades.join(','); setUnidades(d.unidades); setBase(d.unidades); }
     } catch (e) { setError((e as Error).message); }
@@ -241,7 +246,7 @@ export default function ProduccionPage() {
     porDefecto.current = null;
     cargar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unidades?.join(','), cerrados]);
+  }, [unidades?.join(','), cerrados, rangoCerrados]);
   // Se cargó o cambió una nota de producto: el aviso de los artículos con ese SKU se actualiza.
   useCambioNotas(() => { cargar(); });
 
@@ -385,9 +390,13 @@ export default function ProduccionPage() {
     if (!esFija(activa)) { if (vistaDe(activa)) elegir(activa); else elegir(pestanas[0]); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vistas.data]);
-  const actual: ConfigProd = { q: buscar, unidades: unidades ?? base ?? [], persona, vendedor, cliente, cerrados, ...(eventos ? { eventos: true } : {}), modo, ...(hayFiltros(columnas) ? { columnas: limpiar(columnas) } : {}), ...(vacias ? { vacias: true } : {}), ...(orden !== ORDEN_BASE ? { orden } : {}), ...(agrupar ? { agrupar } : {}) };
+  const actual: ConfigProd = { q: buscar, unidades: unidades ?? base ?? [], persona, vendedor, cliente, cerrados, ...(eventos ? { eventos: true } : {}), modo, ...(Object.keys(limpiar(columnas)).length ? { columnas: limpiar(columnas) } : {}), ...(vacias ? { vacias: true } : {}), ...(orden !== ORDEN_BASE ? { orden } : {}), ...(agrupar ? { agrupar } : {}) };
   const filtrosCambiados = !!base && normConfig({ ...actual, q: '', modo: 'lista', vacias: false, agrupar: '' })
     !== normConfig({ q: '', unidades: base, ...(activa === 'mine' ? mios : { persona: '' }), cerrados: false, modo: 'lista' });
+  // Los PDV en curso (algún producto sin entregar) que no se ven solo por la fecha de creación: se avisa, para que nada
+  // abierto quede escondido sin saberlo.
+  const fueraDeRango = useMemo(() => (v?.pdvs ?? []).filter((p) => !cumpleCreado(p.creado, columnas)
+    && (p.articulos.length ? p.articulos.some((a) => !CERRADOS.includes(a.estado)) : !CERRADOS.includes(p.estado))).length, [v, columnas]);
   // Un producto con talles cuenta una vez.
   const articulos = filtrados.reduce((n, p) => n + productosDe(p).length, 0);
   const soloLectura = v && !v.puede_editar;
@@ -405,7 +414,7 @@ export default function ProduccionPage() {
       </div>
       <PestanasVistas tipo="produccion" vistas={vistas.data} pestanas={pestanas} guardarOrden={guardarOrden} activa={activa} onElegir={elegir}
         recargar={vistas.reload} actual={actual} igual={(a, b) => normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base ?? [] })}
-        filtrosCambiados={filtrosCambiados} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
+        filtrosCambiados={filtrosCambiados} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, la fecha de creación, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
       {/* La barra de filtros: unidad, la persona (vendedor), lo propio (asignado, cliente, pasadas de lo pactado), ver lo
           terminado y los filtros por columna. El buscador va a la derecha de la fila de abajo. */}
       <div className="toolbar">
@@ -438,8 +447,9 @@ export default function ProduccionPage() {
           title="Los PDV con la entrega real (la de producción) después de la pactada (la del comercial)">Pasadas de lo pactado</button>
         <button type="button" className={`btn qf-btn${eventos ? ' on' : ''}`} aria-pressed={eventos} onClick={() => setEventos(!eventos)}
           title="Solo los PDV de pedidos que son un evento">Solo eventos</button>
+        {v && <FiltroCreado f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
         <button type="button" className={`btn qf-btn${cerrados ? ' on' : ''}`} aria-pressed={cerrados} onClick={() => setCerrados(!cerrados)}
-          title="Suma los PDV entregados o anulados en los últimos 30 días">Ver entregados (30 días)</button>
+          title="Suma todos los PDV entregados o anulados creados en el rango de «Creado»">Ver entregados</button>
         {v && <FiltrosActivos f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
       </div>
       {/* Los controles de vista, en su propia fila (como en Pedidos y Negocios); a la derecha, el buscador y qué se edita acá. */}
@@ -461,6 +471,12 @@ export default function ProduccionPage() {
         {meta.me.role === 'admin' && v && <ConfigUnidades config={v.config} onGuardado={cargar} />}
       </div>
       {v && <AvisoUnidades v={v} unidades={unidades ?? []} />}
+      {v && fueraDeRango > 0 && (
+        <div className="aviso info small" style={{ marginBottom: 12 }}>
+          {fueraDeRango === 1 ? 'Hay 1 PDV en curso creado' : `Hay ${fueraDeRango} PDV en curso creados`} fuera del rango de «Creado».{' '}
+          <button type="button" className="link-btn" onClick={() => setColumnas({ ...columnas, creado: 'todo' })}>Ver todos</button>
+        </div>
+      )}
       {soloLectura && <div className="aviso info small" style={{ marginBottom: 12 }}>Ves la producción para saber cómo vienen los pedidos. La editan las usuarias con perfil Producción.</div>}
       {error && <div className="aviso warn small" style={{ marginBottom: 12 }}>{error}</div>}
       {!v && cargando && <div className="empty plain">Cargando la producción…</div>}

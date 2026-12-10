@@ -92,16 +92,25 @@ function PruebaMic({ deviceId, onNivel }: { deviceId: string; onNivel: (v: numbe
 // ---------- La asistente ----------
 // Una «forma» azul como Chispín, con vincha y micrófono verde lima: abre la boca con su propia voz (--boca) y, cuando te
 // escucha, le sale un aro que late con tu voz (--oye). Parpadea; en pausa cierra los ojos.
+// La asistente: una chica animada con vincha (web/public/asistente). En reposo parpadea y respira; cuando habla la IA, mueve
+// la boca. Son dos videos cortos en loop, sin sonido; la imagen fija queda debajo mientras cargan (o si no hay video).
 export function Asistente({ estado, boca, oye, chica }: { estado: 'habla' | 'escucha' | 'pausa' | 'espera'; boca: number; oye: number; chica?: boolean }) {
+  const reposo = useRef<HTMLVideoElement>(null);
+  const hablando = useRef<HTMLVideoElement>(null);
+  const habla = estado === 'habla';
+  useEffect(() => {
+    for (const [v, activo] of [[reposo.current, !habla && estado !== 'pausa'], [hablando.current, habla]] as const) {
+      if (!v) continue;
+      if (activo) v.play().catch(() => {}); else v.pause();
+    }
+  }, [habla, estado]);
   return (
     <div className={`asistente ${estado}${chica ? ' chica' : ''}`} style={{ ['--boca' as string]: boca.toFixed(2), ['--oye' as string]: oye.toFixed(2) }} aria-hidden>
       <span className="asistente-aro" />
-      <span className="asistente-cuerpo">
-        <span className="asistente-vincha" />
-        <span className="asistente-auricular izq" /><span className="asistente-auricular der"><span className="asistente-brazo" /></span>
-        <span className="asistente-ojos"><i /><i /></span>
-        <span className="asistente-mejillas"><i /><i /></span>
-        <span className="asistente-boca" />
+      <span className="asistente-cara">
+        <img src="/asistente/asistente.webp" alt="" />
+        <video ref={reposo} src="/asistente/reposo.mp4" muted loop playsInline autoPlay preload="auto" className={habla ? '' : 'activo'} />
+        <video ref={hablando} src="/asistente/habla.mp4" muted loop playsInline preload="auto" className={habla ? 'activo' : ''} />
       </span>
     </div>
   );

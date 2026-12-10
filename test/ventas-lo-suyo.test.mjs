@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const A = `ventas-a-${RUN}@example.com`, B = `ventas-b-${RUN}@example.com`;
+const A = `ventas-a-${RUN}@formas.ar`, B = `ventas-b-${RUN}@formas.ar`;
 let idA, idB;
 
 async function api(method, path, body, user) {

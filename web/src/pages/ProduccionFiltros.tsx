@@ -28,18 +28,21 @@ export interface FiltrosCol {
   impresor?: string[];
   entrega_real?: Rango; ingreso_proveedor?: Rango; retiro_proveedor?: Rango; egreso_impresor?: Rango; retiro_impresor?: Rango; ingreso_impresor?: Rango;
   creado?: Rango;   // del PDV; sin elegir, CREADO_BASE
+  entrega?: Rango;  // del PDV: sus entregas reales o, si no tiene, la pactada (pedido de Rodrigo del 10/12/2026; fechasEntrega)
 }
+// Los filtros del PDV entero (no de sus productos): tienen su botón en la barra y no van entre los chips de «Filtros».
+const DEL_PDV: ColFiltro[] = ['creado', 'entrega'];
 // La fecha de creación por defecto (pedido de Rodrigo del 10/12/2026): los últimos 90 días.
 export const CREADO_BASE: Rango = 'ultimos90';
 export const creadoDe = (f: FiltrosCol): Rango => f.creado || CREADO_BASE;
 export type ColFiltro = keyof FiltrosCol;
-type ColFecha = 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'creado';
-const FECHAS: Array<Exclude<ColFecha, 'creado'>> = ['entrega_real', 'ingreso_proveedor', 'retiro_proveedor', 'egreso_impresor', 'retiro_impresor', 'ingreso_impresor'];
+type ColFecha = 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'creado' | 'entrega';
+const FECHAS: Array<Exclude<ColFecha, 'creado' | 'entrega'>> = ['entrega_real', 'ingreso_proveedor', 'retiro_proveedor', 'egreso_impresor', 'retiro_impresor', 'ingreso_impresor'];
 export const NOMBRE_COL: Record<ColFiltro, string> = {
-  creado: 'Creado', familia: 'Familia', subfamilia: 'Subfamilia', estado: 'Estado', cantidad: 'Cantidad', proveedor: 'Proveedor', impresor: 'Impresor', entrega_real: 'Entrega real',
+  creado: 'Creado', entrega: 'Entrega', familia: 'Familia', subfamilia: 'Subfamilia', estado: 'Estado', cantidad: 'Cantidad', proveedor: 'Proveedor', impresor: 'Impresor', entrega_real: 'Entrega real',
   ingreso_proveedor: 'Ingreso prov.', retiro_proveedor: 'Retiro prov.', egreso_impresor: 'Egreso imp.', retiro_impresor: 'Retiro imp.', ingreso_impresor: 'Ingreso imp.',
 };
-const COLUMNAS: ColFiltro[] = ['creado', 'familia', 'subfamilia', 'estado', 'cantidad', 'entrega_real', 'proveedor', 'impresor', 'ingreso_proveedor', 'retiro_proveedor', 'egreso_impresor', 'retiro_impresor', 'ingreso_impresor'];
+const COLUMNAS: ColFiltro[] = ['creado', 'entrega', 'familia', 'subfamilia', 'estado', 'cantidad', 'entrega_real', 'proveedor', 'impresor', 'ingreso_proveedor', 'retiro_proveedor', 'egreso_impresor', 'retiro_impresor', 'ingreso_impresor'];
 
 // Lo que necesita saber de un producto.
 export interface ArticuloFiltrable {
@@ -63,10 +66,10 @@ export const activo = (f: FiltrosCol, c: ColFiltro) => {
   return !!x && (typeof x === 'string' || !!(x as { desde?: string }).desde || !!(x as { hasta?: string }).hasta);
 };
 // Los filtros de productos (sin la creación, que es del PDV y tiene su botón).
-export const hayFiltros = (f: FiltrosCol) => COLUMNAS.some((c) => c !== 'creado' && activo(f, c));
+export const hayFiltros = (f: FiltrosCol) => COLUMNAS.some((c) => !DEL_PDV.includes(c) && activo(f, c));
 // Para guardar y comparar vistas: sin lo vacío; la creación, solo si no es la de por defecto.
 export const limpiar = (f: FiltrosCol): FiltrosCol => {
-  const out = Object.fromEntries(COLUMNAS.filter((c) => c !== 'creado' && activo(f, c)).map((c) => [c, f[c]])) as FiltrosCol;
+  const out = Object.fromEntries(COLUMNAS.filter((c) => c !== 'creado' && activo(f, c)).map((c) => [c, f[c]])) as FiltrosCol;   // con la entrega
   const cr = creadoDe(f);
   if (JSON.stringify(cr) !== JSON.stringify(CREADO_BASE)) out.creado = cr;
   return out;
@@ -128,6 +131,20 @@ export function cumple(a: ArticuloFiltrable, f: FiltrosCol, ctx: Pick<Ctx, 'mism
 }
 // El filtro de la fecha de creación, sobre el PDV.
 export const cumpleCreado = (creado: string | null, f: FiltrosCol, hoy = isoDia(new Date())) => enRango(creado, creadoDe(f), hoy);
+// El de la entrega, sobre el PDV: sus entregas reales (la del PDV y las de sus productos sin entregar) o, si no tiene
+// ninguna, la pactada con el cliente. Cumple si alguna cae en el rango.
+type ConEntregas = { entrega_real: string | null; entrega_prometida: string | null; articulos: Array<{ estado: string; entrega_real: string | null }> };
+export function fechasEntrega(p: ConEntregas) {
+  const reales = [p.entrega_real, ...p.articulos.filter((a) => !['entregados', 'anulado'].includes(a.estado)).map((a) => a.entrega_real)].filter((x): x is string => !!x);
+  if (reales.length) return [...new Set(reales)];
+  const pactada = p.entrega_prometida?.slice(0, 10);
+  return pactada ? [pactada] : [];
+}
+export function cumpleEntrega(p: ConEntregas, f: FiltrosCol, hoy = isoDia(new Date())) {
+  if (!f.entrega) return true;
+  const fechas = fechasEntrega(p);
+  return fechas.length ? fechas.some((x) => enRango(x, f.entrega!, hoy)) : enRango(null, f.entrega, hoy);
+}
 
 // Los filtros de valores elegidos de una lista (para contar cuántos productos tiene cada opción).
 export const DE_LISTA: ColFiltro[] = ['familia', 'subfamilia', 'estado', 'proveedor', 'impresor'];
@@ -145,7 +162,9 @@ const RANGOS: Array<[Exclude<Rango, object>, string]> = [['vencidas', 'Ya pasó'
 // La creación ya pasó: rangos hacia atrás.
 const RANGOS_CREADO: Array<[Exclude<Rango, object>, string]> = [['hoy', 'Hoy'], ['semana', 'Esta semana'], ['ultimos7', 'Últimos 7 días'], ['mes', 'Este mes'],
   ['ultimos30', 'Últimos 30 días'], ['ultimos90', 'Últimos 90 días'], ['ultimos180', 'Últimos 6 meses'], ['ultimos365', 'Último año'], ['todo', 'Cualquier fecha'], ['sin', 'Sin fecha']];
-const rangosDe = (c: ColFiltro) => (c === 'creado' ? RANGOS_CREADO : RANGOS);
+// La entrega: hacia adelante y hacia atrás.
+const RANGOS_ENTREGA: Array<[Exclude<Rango, object>, string]> = [['vencidas', 'Ya pasó'], ['hoy', 'Hoy'], ['semana', 'Esta semana'], ['proximos', 'Próximos 7 días'], ['mes', 'Este mes'], ['sin', 'Sin fecha']];
+const rangosDe = (c: ColFiltro) => (c === 'creado' ? RANGOS_CREADO : c === 'entrega' ? RANGOS_ENTREGA : RANGOS);
 const ddmm = (s?: string) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : '');
 export function resumen(f: FiltrosCol, c: ColFiltro, ctx: Ctx) {
   const x = c === 'creado' ? creadoDe(f) : f[c];
@@ -294,8 +313,8 @@ export function FiltrosActivos({ f, onChange, ctx, extra }: { f: FiltrosCol; onC
     document.addEventListener('mousedown', fuera);
     return () => document.removeEventListener('mousedown', fuera);
   }, [menu]);
-  // La creación tiene su botón (FiltroCreado): no va entre estos chips ni en este menú.
-  const activos = COLUMNAS.filter((c) => c !== 'creado' && activo(f, c));
+  // La creación y la entrega tienen su botón (FiltroCreado, FiltroEntrega): no van entre estos chips ni en este menú.
+  const activos = COLUMNAS.filter((c) => !DEL_PDV.includes(c) && activo(f, c));
   return (
     <>
       <button ref={(el) => { mas.current = el; anclas.current.set('+', el); }} type="button" className={`btn qf-btn${activos.length ? ' on' : ''}`} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}
@@ -311,13 +330,13 @@ export function FiltrosActivos({ f, onChange, ctx, extra }: { f: FiltrosCol; onC
               <button type="button" onClick={() => onChange({ ...f, [c]: undefined })} aria-label={`Quitar el filtro de ${NOMBRE_COL[c]}`}><Icon name="x" size={12} /></button>
             </span>
           ))}
-          <button type="button" className="btn ghost qf-clear" onClick={() => onChange(f.creado ? { creado: f.creado } : {})}>Borrar filtros</button>
+          <button type="button" className="btn ghost qf-clear" onClick={() => onChange({ creado: f.creado, entrega: f.entrega })}>Borrar filtros</button>
         </div>
       )}
       {menu && createPortal(
         <div ref={menuPop} className="popover" role="menu" style={{ ...style, minWidth: 200 }}>
           <div className="grp">Filtrar por</div>
-          {COLUMNAS.filter((c) => c !== 'creado').map((c) => <div key={c} className="opt" role="menuitem" tabIndex={0} onClick={() => { setMenu(false); setAbierto(c); }}
+          {COLUMNAS.filter((c) => !DEL_PDV.includes(c)).map((c) => <div key={c} className="opt" role="menuitem" tabIndex={0} onClick={() => { setMenu(false); setAbierto(c); }}
             onKeyDown={(e) => { if (e.key === 'Enter') { setMenu(false); setAbierto(c); } }}>{NOMBRE_COL[c]}{activo(f, c) && <span className="small muted" style={{ marginLeft: 'auto' }}>✓</span>}</div>)}
         </div>,
         document.body,
@@ -340,6 +359,23 @@ export function FiltroCreado({ f, onChange, ctx }: { f: FiltrosCol; onChange: (f
         <Icon name="calendar" size={15} />Creado: {resumen(f, 'creado', ctx).toLowerCase()}<span className="caret" aria-hidden="true">▾</span>
       </button>
       {open && <Pop ancla={btn} col="creado" f={f} onChange={onChange} ctx={ctx} onClose={() => setOpen(false)} />}
+    </>
+  );
+}
+
+// El botón de la fecha de entrega en la barra (pedido de Rodrigo del 10/12/2026): la entrega real del PDV o, si no tiene,
+// la pactada. Sin elegir, no filtra.
+export function FiltroEntrega({ f, onChange, ctx }: { f: FiltrosCol; onChange: (f: FiltrosCol) => void; ctx: Ctx }) {
+  const [open, setOpen] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const on = activo(f, 'entrega');
+  return (
+    <>
+      <button ref={btn} type="button" className={`btn qf-btn${on ? ' on' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog"
+        title="Los PDV que se entregan en ese rango: la entrega real (del PDV o de sus productos) o, si todavía no tiene, la pactada con el cliente">
+        <Icon name="truck" size={15} />{on ? `Entrega: ${resumen(f, 'entrega', ctx).toLowerCase()}` : 'Entrega'}<span className="caret" aria-hidden="true">▾</span>
+      </button>
+      {open && <Pop ancla={btn} col="entrega" f={f} onChange={onChange} ctx={ctx} onClose={() => setOpen(false)} />}
     </>
   );
 }

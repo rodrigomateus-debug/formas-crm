@@ -7,7 +7,7 @@ import { norm } from './clickup';
 import { CERRADOS, ESTADOS_PEC, claveProveedor, editarProduccion, estadosPec, lista, refrescarPdv, type FilaDb } from './produccion';
 import { finnegansPedidoVenta, finnegansToken } from './finnegans';
 import { ORDER_ANTICIPO, updateRecord } from './records';
-import { clavesDeTareas, direccionDesdeRuta, direccionesDePedidos, lugar as lugarGoogle, type DireccionPedido } from './direcciones';
+import { clavesDeTareas, direccionDesdeRuta, direccionesDePedidos, lugar as lugarGoogle, productosDelPedido, type DireccionPedido } from './direcciones';
 import { MODELO } from './remitos';
 import { normalizarUbicacion } from '../../web/src/localidades';
 import { empresaDePedidos, notasPara, type NotaLogistica } from './logistica';
@@ -101,6 +101,8 @@ export interface Movimiento {
   // su fecha, su cantidad y su «hecho». `dir`: la dirección del pedido; `dir_n`: su posición (la parada «p:…:2»); `sitio`:
   // cómo se llama el lugar; `repartida`: la cantidad es la de ese lugar, no la del artículo entero.
   dir?: number | null; dir_n?: number; sitio?: string | null; repartida?: boolean;
+  // Una entrega dividida (dividirEntrega): es la `parte` de `partes` que van al mismo lugar, y por qué se dividió.
+  parte?: number; partes?: number; motivo_division?: string | null;
   notas?: NotaLogistica[];   // las anotaciones de logística: las de este movimiento y las de siempre de ese lugar (logistica.ts)
   enviado?: { cantidad: number; motivo: string | null; por: string | null } | null;   // lo que realmente se mandó o llegó, si no es la cantidad del pedido (demasía)
   bultos?: Bultos | null;    // los bultos que anotó Logística (cronograma_bultos); la tarjeta muestra la suma de los suyos
@@ -339,6 +341,9 @@ async function repartirEntregas(db: D1Database, movs: Movimiento[], feriados: Ma
     if (!ds) { out.push(m); continue; }
     const k = claves.get(m.task_id);
     const repartido = !!k && ds.some((d) => (d.cantidades.get(k) ?? 0) > 0);
+    // Las entregas al mismo lugar (una entrega dividida): cuál es cada una, por día.
+    const mismoLugar = (d: DireccionPedido) => ds.filter((x) => x.direccion.toLowerCase() === d.direccion.toLowerCase() && (x.detalle ?? '') === (d.detalle ?? ''))
+      .sort((a, b) => (a.fecha ?? m.fecha).localeCompare(b.fecha ?? m.fecha) || a.id - b.id);
     ds.forEach((d, i) => {
       const q = repartido ? d.cantidades.get(k!) ?? 0 : null;
       if (q !== null && q <= 0) return;
@@ -347,7 +352,9 @@ async function repartirEntregas(db: D1Database, movs: Movimiento[], feriados: Ma
         ...(feriados.has(fecha) ? [`Cae en feriado (${feriados.get(fecha)})`] : [0, 6].includes(diaSemana(fecha)) ? ['Cae en fin de semana'] : []),
         ...m.avisos.filter((a) => !a.startsWith('Cae en ') && !a.startsWith('Pactada ') && !a.includes('retir')),
       ];
-      out.push({ ...m, id: `${m.id}@${d.id}`, dir: d.id, dir_n: i, sitio: d.nombre ?? null, fecha, cantidad: q ?? m.cantidad, repartida: q !== null,
+      const juntas = mismoLugar(d);
+      const parte = juntas.length > 1 ? { parte: juntas.indexOf(d) + 1, partes: juntas.length, motivo_division: d.motivo ?? null } : {};
+      out.push({ ...m, ...parte, id: `${m.id}@${d.id}`, dir: d.id, dir_n: i, sitio: d.nombre ?? null, fecha, cantidad: q ?? m.cantidad, repartida: q !== null,
         hecho: m.hecho || !!d.hecho_at, hecho_por: d.hecho_at && !m.hecho ? d.hecho_por : m.hecho_por, avisos });
     });
   }
@@ -1001,6 +1008,165 @@ async function hechoPorLugar(env: Env, ctx: Ctx, porLugar: Map<string, number[]>
   const mover = fechaEnClickup(env, { ...ctx, user: ctx.user }, pedidos).catch((e) => { console.error('cronograma: fecha por lugar', (e as Error).message); return 0; });
   if (opts.enFondo) opts.enFondo(mover); else await mover;
   return { cambiados, estado, marcados: filas.map((f) => f.task_id) };
+}
+
+// ---------- Dividir una entrega ----------
+// Pedido de Logística (Rodrigo, 10/12/2026): un pedido de varios productos a veces sale en varias entregas al mismo lugar
+// (falta un producto del proveedor, el cliente no tiene lugar para todo junto…). Desde la tarjeta de la entrega se elige
+// cuánto de cada artículo pasa a otro día: eso queda como otra entrega del pedido, con la misma dirección (una fila más
+// de entrega_direcciones con `dividida_de`), su día, su «hecho», su parada (y con ella el chofer de ese día) y lo que lleva
+// de cada producto. Lo que queda sigue en el día que tenía. Es lo mismo que un pedido que va a varios lugares
+// (repartirEntregas, hechoPorLugar): el artículo pasa a «parcial entregado» mientras falte alguna entrega y el pedido a
+// «Entregado parcial»; la fecha del artículo es la de la última entrega que falta y la «Fecha real de entrega» del
+// pedido se actualiza (con su aviso al comercial).
+//
+// `ids`: los artículos de la tarjeta (todos de un pedido). `dir`: la entrega que se divide, si el pedido ya tiene varias.
+// `desde`: el día de la tarjeta. `fecha`: el día al que pasa lo que se separa. `cantidades`: [{id (artículo), cantidad}],
+// cuánto de cada artículo pasa a ese día (el resto queda).
+export interface DividirInput { ids?: unknown; dir?: unknown; desde?: unknown; fecha?: unknown; motivo?: unknown; cantidades?: unknown }
+const ANULADOS_ART = ['anulado', 'anulada', 'cancelado'];
+export async function dividirEntrega(env: Env, ctx: Ctx, b: DividirInput) {
+  exigir(ctx);
+  const db = env.DB;
+  if (!esDia(b.desde)) throw new HttpError(400, 'Falta el día de la entrega que se divide (AAAA-MM-DD).');
+  if (!esDia(b.fecha)) throw new HttpError(400, 'Falta el día al que pasa la otra parte (AAAA-MM-DD).');
+  const desde = b.desde, fecha = b.fecha;
+  if (fecha === desde) throw new HttpError(400, 'La otra parte tiene que ir otro día.');
+  const motivo = String(b.motivo ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (motivo.length < 3) throw new HttpError(400, 'Falta el motivo: por qué se divide la entrega.');
+  const filas = await filasDe(db, b.ids);
+  const pedidos = await pedidosDeTareas(db, filas.map((f) => f.task_id));
+  if (pedidos.length !== 1) throw new HttpError(400, pedidos.length ? 'Se divide la entrega de un pedido por vez.' : 'Esa entrega no tiene pedido en el Hub.');
+  const recordId = pedidos[0];
+  // Cuánto de cada artículo pasa al otro día (solo los de la tarjeta).
+  const pasan = new Map<string, number>();
+  for (const c of Array.isArray(b.cantidades) ? b.cantidades as Array<{ id?: unknown; cantidad?: unknown }> : []) {
+    const id = String(c?.id ?? ''), q = Math.round(Number(c?.cantidad) * 1000) / 1000;
+    if (!filas.some((f) => f.task_id === id)) throw new HttpError(400, 'Ese artículo no está en la entrega.');
+    if (!Number.isFinite(q) || q < 0) throw new HttpError(400, 'Las cantidades tienen que ser números positivos.');
+    if (q > 0) pasan.set(id, (pasan.get(id) ?? 0) + q);
+  }
+  if (!pasan.size) throw new HttpError(400, 'Elegí cuánto de cada producto pasa al otro día.');
+  // Lo que ya se entregó no se divide.
+  const hechos = (await db.prepare("SELECT task_id FROM cronograma_hechos WHERE tipo = 'entrega' AND task_id IN (SELECT value FROM json_each(?))")
+    .bind(JSON.stringify([...pasan.keys()])).all<{ task_id: string }>()).results;
+  const yaEntregados = filas.filter((f) => pasan.has(f.task_id) && (f.estado === 'entregados' || hechos.some((h) => h.task_id === f.task_id)));
+  if (yaEntregados.length) throw new HttpError(409, `«${nombreArticulo(yaEntregados[0].nombre)}» ya está entregado: no se puede dividir.`);
+
+  // Las entregas del pedido (las direcciones de la tarjeta «Entrega»): la que se divide es la elegida o, si hay una sola
+  // (o ninguna cargada todavía), esa.
+  type Fila = { id: number; position: number; direccion: string; detalle: string | null; observaciones: string | null; place_id: string | null; lat: number | null; lng: number | null;
+    precisa: number; localidad: string | null; provincia: string | null; codigo_postal: string | null; retira: string | null; nombre: string | null; obs_user_id: number | null; obs_at: string | null;
+    fecha: string | null; hecho_at: string | null };
+  const [dirsRes, cantsRes] = await db.batch([
+    db.prepare('SELECT * FROM entrega_direcciones WHERE record_id = ? ORDER BY position, id').bind(recordId),
+    db.prepare('SELECT c.direccion_id, c.clave, c.cantidad FROM entrega_cantidades c JOIN entrega_direcciones d ON d.id = c.direccion_id WHERE d.record_id = ?').bind(recordId),
+  ]);
+  const todas = dirsRes.results as unknown as Fila[];
+  const cants = cantsRes.results as Array<{ direccion_id: number; clave: string; cantidad: number }>;
+  const envio = todas.filter((d) => !d.retira);
+  let origen: Fila | null = null;
+  const dir = Number(b.dir) || 0;
+  if (dir) {
+    origen = envio.find((d) => d.id === dir) ?? null;
+    if (!origen) throw new HttpError(404, 'Esa entrega ya no está en el pedido.');
+  } else if (envio.length > 1) throw new HttpError(400, 'El pedido tiene varias entregas: elegí cuál se divide.');
+  else if (envio.length === 1) origen = envio[0];
+  else if (todas.length) throw new HttpError(409, 'Esta entrega la retira el cliente en Formas: dividila desde la tarjeta «Entrega» del pedido.');
+  if (origen?.hecho_at) throw new HttpError(409, 'Esa entrega ya se hizo: no se puede dividir.');
+
+  // Qué producto del pedido es cada artículo. Si alguno no está atado a su renglón, no se sabría a qué entrega va (iría
+  // entero a todas): se ata antes desde la ficha del pedido.
+  const [productos, claves] = await Promise.all([productosDelPedido(db, recordId), clavesDeTareas(db, [recordId])]);
+  const arts = (await db.prepare(`SELECT a.task_id, a.nombre, a.estado FROM produccion a JOIN produccion p ON p.task_id = a.pdv_task AND p.es_pdv = 1
+    WHERE p.record_id = ? AND a.es_pdv = 0`).bind(recordId).all<{ task_id: string; nombre: string; estado: string }>()).results.filter((a) => !ANULADOS_ART.includes(a.estado));
+  const sinRenglon = arts.find((a) => !claves.get(a.task_id) || !productos.some((p) => p.clave === claves.get(a.task_id)));
+  if (sinRenglon) throw new HttpError(409, `«${nombreArticulo(sinRenglon.nombre)}» no está atado a su renglón del pedido, así que no se sabe a qué entrega va. Atalo en la ficha del pedido (Productos) y volvé a dividir.`);
+
+  // Cuánto de cada producto lleva la entrega que se divide: con una sola entrega, todo el pedido; con varias, su reparto.
+  const repartido = (clave: string) => cants.some((c) => c.clave === clave && c.cantidad > 0);
+  const base = (clave: string, total: number | null) => {
+    if (todas.length <= 1) return total;
+    if (!repartido(clave)) return null;
+    return cants.find((c) => c.direccion_id === origen!.id && c.clave === clave)?.cantidad ?? 0;
+  };
+  const movidas = new Map<string, number>();
+  for (const [taskId, q] of pasan) { const k = claves.get(taskId)!; movidas.set(k, (movidas.get(k) ?? 0) + q); }
+  const quedan: Array<{ clave: string; cantidad: number }> = [], van: Array<{ clave: string; cantidad: number }> = [];
+  for (const p of productos) {
+    const hay = base(p.clave, p.total);
+    const q = movidas.get(p.clave) ?? 0;
+    if (hay == null) {
+      if (q > 0 || todas.length <= 1) throw new HttpError(409, `De «${p.nombre}» no se sabe cuánto lleva esta entrega${p.total == null ? ' (el pedido no dice la cantidad)' : ''}: cargá el reparto en la tarjeta «Entrega» del pedido.`);
+      continue;
+    }
+    if (q > hay + 1e-9) throw new HttpError(400, `De «${p.nombre}» esta entrega lleva ${cantTexto(hay)}: no pueden pasar ${cantTexto(q)}.`, { clave: p.clave });
+    if (hay - q > 1e-9) quedan.push({ clave: p.clave, cantidad: Math.round((hay - q) * 1000) / 1000 });
+    if (q > 0) van.push({ clave: p.clave, cantidad: q });
+  }
+  if (!quedan.length) throw new HttpError(400, 'Pasaría todo al otro día: para eso usá «Pasar a otro día».');
+
+  // La dirección de la entrega que se divide. Si el pedido todavía no tenía ninguna cargada, la que usa la ruta: la escrita
+  // en el pedido, la de Finnegans o la de la empresa.
+  const ts = now();
+  const stmts: D1PreparedStatement[] = [];
+  const max = (await db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM entrega_direcciones').first<{ m: number }>())!.m;
+  let origenId: number;
+  let datos: Omit<Fila, 'id' | 'position' | 'fecha' | 'hecho_at'>;
+  if (origen) {
+    origenId = origen.id;
+    datos = origen;
+  } else {
+    const direccion = await direccionActual(db, recordId);
+    if (!direccion) throw new HttpError(409, 'El pedido no tiene dirección de entrega: cargala en la tarjeta «Entrega» del pedido y volvé a dividir.');
+    origenId = max + 1;
+    datos = { direccion, detalle: null, observaciones: null, place_id: null, lat: null, lng: null, precisa: 0, localidad: null, provincia: null, codigo_postal: null, retira: null, nombre: null, obs_user_id: null, obs_at: null };
+    stmts.push(db.prepare(`INSERT INTO entrega_direcciones (id, record_id, position, direccion, precisa, user_id, updated_at, fecha) VALUES (?, ?, 0, ?, 0, ?, ?, ?)`)
+      .bind(origenId, recordId, direccion, ctx.user.id, ts, desde));
+  }
+  const nuevaId = Math.max(max, origenId) + 1;
+  const posicion = Math.max(-1, ...todas.map((d) => d.position)) + 1;
+  // Las entregas sin día propio quedan en el que tenían (el de la tarjeta): así la nueva no arrastra a las demás.
+  stmts.push(db.prepare('UPDATE entrega_direcciones SET fecha = ? WHERE record_id = ? AND fecha IS NULL AND retira IS NULL').bind(desde, recordId));
+  stmts.push(db.prepare(`INSERT INTO entrega_direcciones (id, record_id, position, direccion, detalle, observaciones, place_id, lat, lng, precisa, localidad, provincia, codigo_postal, retira,
+      user_id, updated_at, nombre, obs_user_id, obs_at, fecha, dividida_de, motivo, dividida_por, dividida_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(nuevaId, recordId, posicion, datos.direccion, datos.detalle, datos.observaciones, datos.place_id,
+    datos.lat, datos.lng, datos.precisa, datos.localidad, datos.provincia, datos.codigo_postal, ctx.user.id, ts, datos.nombre, datos.obs_user_id, datos.obs_at, fecha,
+    origenId, motivo, ctx.user.id, ts));
+  // Lo que lleva cada una: la que se divide, lo que queda; la nueva, lo que pasa. Las demás entregas del pedido no cambian.
+  stmts.push(db.prepare('DELETE FROM entrega_cantidades WHERE direccion_id = ?').bind(origenId));
+  for (const c of quedan) stmts.push(db.prepare('INSERT INTO entrega_cantidades (direccion_id, clave, cantidad) VALUES (?, ?, ?)').bind(origenId, c.clave, c.cantidad));
+  for (const c of van) stmts.push(db.prepare('INSERT INTO entrega_cantidades (direccion_id, clave, cantidad) VALUES (?, ?, ?)').bind(nuevaId, c.clave, c.cantidad));
+  await db.batch(stmts);
+  // La fecha de cada artículo (ClickUp o el Hub) sigue a la última entrega que le falta; y la «Fecha real de entrega» del
+  // pedido, con su historial y el aviso al comercial (entregaReal.ts). Si ClickUp no la acepta, la entrega vuelve a como
+  // estaba (no queda dividida a medias).
+  try {
+    await fechaEnClickup(env, ctx, [recordId]);
+  } catch (e) {
+    await db.batch([
+      db.prepare('DELETE FROM entrega_cantidades WHERE direccion_id IN (?, ?)').bind(nuevaId, origenId),
+      db.prepare('DELETE FROM entrega_direcciones WHERE id = ?').bind(nuevaId),
+      ...(origen ? cants.filter((c) => c.direccion_id === origenId).map((c) => db.prepare('INSERT INTO entrega_cantidades (direccion_id, clave, cantidad) VALUES (?, ?, ?)').bind(c.direccion_id, c.clave, c.cantidad))
+        : [db.prepare('DELETE FROM entrega_direcciones WHERE id = ?').bind(origenId)]),
+      ...todas.map((d) => db.prepare('UPDATE entrega_direcciones SET fecha = ? WHERE id = ?').bind(d.fecha, d.id)),
+    ]);
+    throw e;
+  }
+  const entregaReal = await actualizarEntregaReal(env, ctx, [recordId], 'al dividir la entrega en el Cronograma');
+  return { record_id: recordId, dividida: origenId, nueva: nuevaId, fecha, quedan, pasan: van, entrega_real: entregaReal };
+}
+
+// La dirección a la que va hoy la entrega de un pedido que no tiene ninguna cargada en la tarjeta «Entrega»: la escrita en
+// el pedido, la del pedido de venta de Finnegans o la de la ficha de su empresa (como la ruta del día, sin buscar afuera).
+async function direccionActual(db: D1Database, recordId: number) {
+  const r = await db.prepare(`SELECT json_extract(r.props, '$.direccion_entrega') AS manual, json_extract(r.props, '$.direccion_entrega_finnegans') AS fin_prop,
+      (SELECT direccion FROM direcciones_finnegans WHERE record_id = r.id) AS fin,
+      (SELECT TRIM(COALESCE(json_extract(c.props, '$.address'), '') || CASE WHEN json_extract(c.props, '$.city') IS NOT NULL THEN ', ' || json_extract(c.props, '$.city') ELSE '' END)
+        FROM associations s JOIN records c ON c.id = CASE WHEN s.from_id = r.id THEN s.to_id ELSE s.from_id END AND c.object_type = 'company' AND c.archived = 0
+        WHERE (s.from_id = r.id OR s.to_id = r.id) AND json_extract(c.props, '$.address') IS NOT NULL ORDER BY s.is_primary DESC LIMIT 1) AS empresa
+    FROM records r WHERE r.id = ?`).bind(recordId).first<{ manual: string | null; fin_prop: string | null; fin: string | null; empresa: string | null }>();
+  return [r?.manual, r?.fin, r?.fin_prop, r?.empresa].map((x) => (typeof x === 'string' ? x.trim() : '')).find((x) => x.length >= 5) ?? null;
 }
 
 // Hace `fn` con todos, de a `n` a la vez. Si alguno falla, espera a que terminen los demás (lo hecho queda hecho) y avisa

@@ -4045,3 +4045,8 @@ body.movil .llamada-chica { right: 10px; left: 10px; width: auto; bottom: calc(7
 .asistente.pausa .asistente-cara video { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .asistente-cara video { display: none; } }
 @media (max-width: 760px) { .llamada-mic .input { max-width: 160px; } .llamada-pie .btn { height: 36px; } }
+/* «Dividir entrega…» del Cronograma: cuánto de cada producto sale ese día y cuánto pasa al otro. */
+.tabla-dividir { width: 100%; border-collapse: collapse; font-size: 13px; }
+.tabla-dividir th, .tabla-dividir td { padding: 6px 8px; border-bottom: 1px solid var(--ui-line); text-align: left; }
+.tabla-dividir th { font-size: 11.5px; font-weight: 600; color: var(--text-3); }
+.tabla-dividir .num { text-align: right; font-variant-numeric: tabular-nums; }

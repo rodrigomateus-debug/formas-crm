@@ -145,6 +145,19 @@ parada del mismo lugar en la ruta del día.
   (`hechoPorLugar`). Si ClickUp no acepta la fecha, el lugar vuelve a donde estaba. En la ficha del pedido, cada lugar
   dice qué día va o si ya se entregó. Mover la entrega entera (por ejemplo desde «listos sin fecha») pasa a ese día todos
   los lugares que faltan. Lo que cambien a mano en ClickUp no mueve los lugares que ya tienen día propio.
+- **Dividir una entrega** (Logística, Rodrigo 10/12/2026): un pedido que sale en varias veces **al mismo lugar**, en días
+  distintos (falta un producto del proveedor, el cliente no recibe todo junto…). En la tarjeta de la entrega, el botón de la
+  tijera abre «Dividir la entrega»: de cada artículo, cuánto sale ese día; lo demás pasa al día elegido, con un motivo.
+  Por dentro es lo mismo que los varios lugares: una fila más de `entrega_direcciones` con la misma dirección
+  (`dividida_de`, `motivo`, `dividida_por`, `dividida_at`; migración `0144`) y sus `entrega_cantidades`; la que se divide
+  queda con lo que no pasó. Si el pedido no tenía dirección cargada se usa la de la ruta (la escrita, la de Finnegans o la de
+  la empresa). Cada parte tiene su día, su parada (y con ella el chofer de ese día), su «hecho» y sus Colgados; la tarjeta
+  dice «Entrega 1 de 2». El artículo queda «parcial entregado» hasta que salen todas, su fecha es la de la última que
+  falta y la «Fecha real de entrega» del pedido se actualiza con su aviso. Todos los artículos del pedido tienen que estar
+  atados a su renglón (si no, no se sabe a qué parte va cada uno). La tarjeta «Entrega» del pedido no la toma como dirección
+  repetida. `POST /api/cronograma/dividir` con `{ ids, dir?, desde, fecha, motivo, cantidades: [{ id, cantidad }] }`
+  (cantidad: lo que pasa al otro día). Lo usan Logística, Producción y los administradores; en el conector,
+  `cronograma_accion` con `accion: dividir`.
 - **Cantidad enviada (demasía)**: en ingresos, retiros y egresos (no en las entregas al cliente), la cantidad de cada
   producto se toca para anotar la que realmente va o llega («110», con «+10 de más» al lado) y por qué. La cantidad del PDV
   no cambia. El remito de traslado del egreso y la app del chofer salen con esa cantidad. Tabla `cronograma_enviados`,

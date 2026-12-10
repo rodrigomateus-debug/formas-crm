@@ -13,7 +13,8 @@ import { juntarTalles } from '../talles';
 interface Direccion { id: number; direccion: string; detalle: string | null; place_id: string | null; validada: boolean; precisa: boolean; maps: string; localidad: string | null;
   retira: string | null; retira_nombre: string | null;
   fecha: string | null; hecho_at: string | null;   // con varias direcciones: el día de este lugar en el cronograma y si ya se entregó acá
-  nombre: string | null; observaciones: string | null; obs_por: string | null }   // cómo se llama el lugar y su anotación, con quién la escribió
+  nombre: string | null; observaciones: string | null; obs_por: string | null;   // cómo se llama el lugar y su anotación, con quién la escribió
+  dividida_de: number | null; motivo: string | null }   // una entrega dividida desde el Cronograma («Dividir entrega…»): de cuál salió y por qué
 interface Producto { clave: string; nombre: string; codigo: string | null; total: number | null; asignado: number; quedan: number | null;
   talle?: string | null; grupo?: string | null; producto?: string | null }   // una prenda en varios talles (talles.ts): se reparte talle por talle
 interface Base { id: string; nombre: string; direccion: string }
@@ -60,7 +61,7 @@ export function DireccionesEntrega({ orderId, onChange }: { orderId: number; onC
   const soloRetira = dirs.length === 1 && !!dirs[0].retira;
   return (
     <div className="panel-body direcciones">
-      <div className="remitos-sub" style={{ padding: 0 }}>{dirs.length > 1 ? `Entrega en ${dirs.length} direcciones` : soloRetira ? 'Retira en Formas' : 'Dirección de entrega'}</div>
+      <div className="remitos-sub" style={{ padding: 0 }}>{dirs.length > 1 ? (dirs.some((x) => x.dividida_de) ? `${dirs.length} entregas` : `Entrega en ${dirs.length} direcciones`) : soloRetira ? 'Retira en Formas' : 'Dirección de entrega'}</div>
       {!dirs.length && (
         <div className="stack" style={{ gap: 6 }}>
           <div className="aviso warn small">Este pedido todavía no tiene dirección de entrega.</div>
@@ -102,6 +103,7 @@ export function DireccionesEntrega({ orderId, onChange }: { orderId: number; onC
             <div className="row wrap small" style={{ gap: 6, marginTop: 2 }}>
               {x.retira ? <span className="tag info" title="No va en el recorrido del chofer: el cliente lo retira en esta dirección de Formas.">Lo retira el cliente</span> : <Validacion d={x} />}
               {(x.validada || x.retira) && <a href={x.maps} target="_blank" rel="noreferrer">Ver en el mapa</a>}
+              {x.dividida_de != null && <span className="tag warn" title="Logística dividió la entrega en el Cronograma: esta parte va otro día al mismo lugar">Entrega dividida{x.motivo ? `: ${x.motivo}` : ''}</span>}
               {dirs.length > 1 && x.hecho_at && <span className="tag ok" title="Ya se entregó en este lugar">Entregado</span>}
               {dirs.length > 1 && x.fecha && !x.hecho_at && <span className="tag info" title="El día de este lugar en el cronograma (lo mueve Logística)">Va el {diaLugar(x.fecha)}</span>}
               {dirs.length > 1 && <span className="muted">{items(x.id).length ? `${nProductos(x.id)} ${nProductos(x.id) === 1 ? 'producto' : 'productos'} · ${cant(unidades(x.id))} u.` : 'Sin productos asignados'}</span>}

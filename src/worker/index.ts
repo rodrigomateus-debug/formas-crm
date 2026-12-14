@@ -23,7 +23,7 @@ import { sincronizarOrdenesCompra } from './ordenescompra';
 import { avisarVueltas, sincronizarMuestras } from './muestras';
 import { reatarPendientes } from './productos';
 import { completarTalles } from './tallesdb';
-import { completarTelefonos } from './records';
+import { completarBusqueda, completarTelefonos } from './records';
 import { conHoyDePrueba } from './reloj';
 import { refrescarFce } from './facturar';
 import { StageError } from './pipelines';
@@ -257,6 +257,8 @@ export default {
         await safe(() => completarTalles(env.DB));
         // Los teléfonos de los contactos y empresas para el buscador (records.ts): los que faltan o con reglas viejas.
         await safe(() => completarTelefonos(env.DB));
+        // El texto sin tildes del buscador de los registros que estaban antes de la migración 0146 (records.ts).
+        await safe(() => completarBusqueda(env.DB));
         // Las visitas a Documentos con 30 minutos sin señales y su evento en la ficha (documentos.ts; solo la base de datos).
         await safe(() => cerrarVisitas(env));
         // Facturación desde el Hub: si quedó algo para el agente sin tomar (un aviso que falló o una corrida que se cortó), lo

@@ -874,8 +874,11 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
   if (!params.includeArchived) where.push('r.archived = 0');
   if (params.q?.trim()) {
     const q = params.q.trim();
-    const parts = ['r.name LIKE ?', 'r.email LIKE ?', 'r.domain LIKE ?', "json_extract(r.props, '$.company') LIKE ?"];
-    binds.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    // `busqueda`: nombre, empresa del contacto y razón social sin tildes (migración 0146), así «jose gomez» encuentra
+    // «José Gómez» y una empresa aparece por su razón social de Finnegans. El nombre y la empresa también van tal cual
+    // para los registros que el cron todavía no completó (completarBusqueda).
+    const parts = ['r.busqueda LIKE ?', 'r.name LIKE ?', 'r.email LIKE ?', 'r.domain LIKE ?', "json_extract(r.props, '$.company') LIKE ?"];
+    binds.push(`%${sinTildes(q)}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     const tel = telefonoBuscado(q);
     if (tel) { parts.push(tel.sql); binds.push(...tel.binds); }
     if (/^\d+$/.test(q)) { parts.push('r.id = ?'); binds.push(Number(q)); }
@@ -949,6 +952,17 @@ export async function refreshActivityDates(db: D1Database, recordIds: number[]) 
       WHERE l.record_id = ?1 AND a.archived = 0 AND ((a.type = 'task' AND a.status != 'COMPLETED') OR (a.type = 'meeting' AND a.occurred_at > ?2)))
     WHERE id = ?1`).bind(id, ts));
   for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+}
+
+// Texto del buscador como queda en `busqueda`: minúsculas y sin tildes («Peñaló» → «penalo»).
+export const sinTildes = (q: string) => q.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// En el cron: los registros que todavía no tienen `busqueda` (los que estaban antes de la migración 0146), de a tandas.
+// Tocar el nombre dispara el trigger que la calcula; no cambia nada más (ni updated_at). Cuando no queda ninguno es una
+// consulta por un índice vacío.
+export async function completarBusqueda(db: D1Database, max = 1000) {
+  const r = await db.prepare('UPDATE records SET name = name WHERE id IN (SELECT id FROM records WHERE busqueda IS NULL LIMIT ?)').bind(max).run();
+  return r.meta.changes ?? 0;
 }
 
 // En el cron: los contactos y empresas con los teléfonos calculados con otra versión de las reglas (o nunca: los que ya

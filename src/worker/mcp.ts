@@ -603,7 +603,9 @@ const TOOLS: Tool[] = [
     description: 'Agente de facturación: la tabla de validación y el body EXACTO que se va a mandar a Finnegans (POST facturaVenta). '
       + 'tabla: {empresa, pedido, cliente, cuit, categoria, comprobante (subtipo y letra), numero, fecha, condicion, vendedor, descripcion, oc, destino, '
       + 'items: [{producto, descripcion, cantidad, precio, subtotal}], neto, iva, percepcion, total, cae (si se pide o no), mail (a quién)}. '
-      + 'avisos: lo que conviene saber; cambios_ficha: cambios a la ficha del cliente que también se aprueban. Devuelve la huella (la calcula el Hub: SHA-256 del body '
+      + 'avisos: lo que conviene saber; cada uno texto (frena: va a aprobación) o {nivel: "info", texto} (para saber, no cambia la factura ni frena la emisión '
+      + 'directa). cambios_ficha: cambios a la ficha del cliente; texto (frena) o {tipo: "arca", texto} (alinear la ficha con ARCA: razón social, domicilio '
+      + 'fiscal, categoría de IVA, o la condición de pago del pedido como la de siempre; no frena). Devuelve la huella (la calcula el Hub: SHA-256 del body '
       + 'sin número, identificación ni día; la fecha cuenta solo por mes). Si la solicitud ya estaba aprobada y lo aprobado no cambió, sigue aprobada '
       + '(sigue_aprobada: true) y emitís en esta misma corrida. '
       + 'Emisión directa (10/12/2026): si el caso es normal según el skill, mandá directa: true y `controles` (qué controlaste, una frase cada uno). '
@@ -613,8 +615,8 @@ const TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        id: { type: 'integer' }, tabla: { type: 'object' }, body: { type: 'object' }, avisos: { type: 'array', items: { type: 'string' } },
-        cambios_ficha: { type: 'array', items: { type: 'string' } }, directa: { type: 'boolean' }, controles: { type: 'array', items: { type: 'string' } },
+        id: { type: 'integer' }, tabla: { type: 'object' }, body: { type: 'object' }, avisos: { type: 'array', items: {} },
+        cambios_ficha: { type: 'array', items: {} }, directa: { type: 'boolean' }, controles: { type: 'array', items: { type: 'string' } },
         traba_nueva: { type: 'object', properties: { titulo: { type: 'string' }, detalle: { type: 'string' } } },
       },
       required: ['id', 'tabla', 'body'],

@@ -70,6 +70,26 @@ test('facturación: emisión directa de los casos normales y trabas conocidas', 
   assert.equal(r.estado, 'para_aprobar');
   assert.match(r.motivo, /avisos/);
   assert.match(r.propuesta.no_directa, /avisos/);
+  // Con nivel (15/12/2026): una nota para saber y un ajuste de ficha según ARCA no frenan; un cambio de ficha cualquiera sí.
+  const b2 = await nuevoPedido('PDV Notas', 10000);
+  r = (await mcp('facturacion_proponer', { id: b2.id, tabla, body, directa: true, controles,
+    avisos: [{ nivel: 'info', texto: 'Cliente nuevo del Shop: verificado en ARCA (RI, no FCE)' }],
+    cambios_ficha: [{ tipo: 'arca', texto: 'Razón social según ARCA' }] })).structuredContent;
+  assert.equal(r.directa, true, JSON.stringify(r.motivo));
+  assert.deepEqual(r.propuesta.notas, ['Cliente nuevo del Shop: verificado en ARCA (RI, no FCE)']);
+  assert.deepEqual(r.propuesta.cambios_arca, ['Razón social según ARCA']);
+  assert.deepEqual(r.propuesta.avisos, []);
+  await mcp('facturacion_resultado', { id: b2.id, estado: 'error', detalle: 'Prueba' });
+  await api('POST', `/facturaciones/${b2.id}/cancelar`, {});
+  const b3 = await nuevoPedido('PDV Ficha', 10000);
+  r = (await mcp('facturacion_proponer', { id: b3.id, tabla, body, directa: true, controles,
+    avisos: [{ nivel: 'frena', texto: '¿Duplicado de otro pedido?' }], cambios_ficha: [{ tipo: 'arca', texto: 'Domicilio fiscal' }] })).structuredContent;
+  assert.equal(r.directa, false);
+  assert.match(r.motivo, /avisos/);
+  const b4 = await nuevoPedido('PDV Ficha2', 10000);
+  r = (await mcp('facturacion_proponer', { id: b4.id, tabla, body, directa: true, controles, cambios_ficha: ['Pasar a monotributo'] })).structuredContent;
+  assert.equal(r.directa, false);
+  assert.match(r.motivo, /ficha/);
 
   // 3) El neto supera lo que falta facturar del pedido (según Finnegans): aprobación.
   const c = await nuevoPedido('PDV Saldo', 5000);

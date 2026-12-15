@@ -757,6 +757,21 @@ async function motivoNoDirecta(env: Env, f: FacturacionRow, cfg: FacturacionConf
   return null;
 }
 
+function separar(v: unknown, esSegundo: (x: Record<string, unknown>) => boolean): [string[], string[]] {
+  const uno: string[] = [], dos: string[] = [];
+  for (const x of Array.isArray(v) ? v.slice(0, 20) : []) {
+    if (x && typeof x === 'object') {
+      const o = x as Record<string, unknown>;
+      const t = String(o.texto ?? '').trim().slice(0, 1000);
+      if (t) (esSegundo(o) ? dos : uno).push(t);
+    } else {
+      const t = String(x ?? '').trim().slice(0, 1000);
+      if (t) uno.push(t);
+    }
+  }
+  return [uno, dos];
+}
+
 export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unknown; body?: unknown; avisos?: unknown; cambios_ficha?: unknown; directa?: unknown; controles?: unknown; traba_nueva?: unknown }) {
   soloAgente(ctx);
   const f = await fila(env.DB, id);
@@ -767,10 +782,15 @@ export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unkn
   const tn = a.traba_nueva && typeof a.traba_nueva === 'object' ? a.traba_nueva as Record<string, unknown> : null;
   const traba_nueva = tn && String(tn.titulo ?? '').trim()
     ? { titulo: String(tn.titulo).trim().slice(0, 200), detalle: String(tn.detalle ?? '').trim().slice(0, MAX_TEXTO) } : null;
+  // Avisos y cambios de ficha con nivel (15/12/2026): solo lo que frena va a aprobación. Un texto suelto cuenta como que
+  // frena (como siempre). {nivel: 'info'} es algo para saber que no cambia la factura: queda en `notas`. Un cambio de ficha
+  // {tipo: 'arca'} alinea la ficha con ARCA (razón social, domicilio fiscal, categoría de IVA) o pone la condición del
+  // pedido como la de siempre: lo hace el agente antes de grabar y no frena; cualquier otro cambio de ficha sí.
+  const [avisos, notas] = separar(a.avisos, (x) => x.nivel === 'info');
+  const [cambios_ficha, cambios_arca] = separar(a.cambios_ficha, (x) => x.tipo === 'arca');
   const propuesta = {
     tabla, body: a.body,
-    avisos: Array.isArray(a.avisos) ? a.avisos.map(String).slice(0, 20) : [],
-    cambios_ficha: Array.isArray(a.cambios_ficha) ? a.cambios_ficha.map(String).slice(0, 20) : [],
+    avisos, notas, cambios_ficha, cambios_arca,
     controles: Array.isArray(a.controles) ? a.controles.map((c) => String(c).slice(0, 300)).filter(Boolean).slice(0, 20) : [],
     traba_nueva,
     no_directa: null as string | null,

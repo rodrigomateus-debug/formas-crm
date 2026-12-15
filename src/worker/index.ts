@@ -198,7 +198,7 @@ export default {
         const b = Budget.of(env);
         // Los colgados del cronograma que ya se pueden reprogramar o que llevan una semana (solo la base), una vez por hora.
         if (turno === 2) await safe(() => revisarColgados(env));
-        // Lo que se entrega el próximo día hábil, a cada vendedora (a las 16, una vez por día): sale en los avisos de abajo.
+        // Lo que se entrega en dos días hábiles, a cada comercial y su back office (a las 16, una vez por día): sale en los avisos de abajo.
         await safe(() => avisarEntregasManana(env));
         // Charla semanal con la IA (charlas.ts): el día y la hora configurados se arma la de cada participante (sale en los avisos
         // de abajo), y las que terminaron y ElevenLabs todavía estaba procesando pasan a propuestas.

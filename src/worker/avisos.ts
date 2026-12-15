@@ -13,6 +13,14 @@ import { equipoInternoSql } from './alcance';
 // Cada mail sale de la casilla de quien lo recibe, a sí misma, salvo que se configure `desde` (una casilla del dominio).
 // Solo les llegan a los usuarios con «Avisos por mail» prendido (users.avisos_mail, Configuración → Usuarios), que está
 // apagado por defecto. Antes era una lista de mails en esta configuración (`users`): ya no se usa.
+// Salvo los avisos de entregas al comercial y su back office (ENTREGAS_SIEMPRE, pedido de Rodrigo del 15/12/2026): las
+// próximas entregas (dos días hábiles antes), el cambio de la fecha real de entrega y la entrega en partes salen por mail a
+// todos, con o sin «Avisos por mail», y cada tipo en su propio mail (no mezclado con otras novedades) para que se lea.
+
+// Los avisos de entregas que salen por mail a todos (también a quien no tiene «Avisos por mail»).
+export const ENTREGAS_SIEMPRE = ['entrega_manana', 'entrega_fecha', 'entrega_parte'];
+// En qué mail va cada aviso: los cambios de entrega (fecha y partes) juntos, las próximas entregas aparte y lo demás junto.
+const grupoMail = (kind: string) => (kind === 'entrega_fecha' || kind === 'entrega_parte' ? 'cambio' : kind === 'entrega_manana' ? 'proxima' : 'resto');
 
 export interface AvisosConfig { enabled: boolean; resumen: boolean; asignaciones: boolean; hora: number; desde: string }
 export const DEFAULT_AVISOS = (): AvisosConfig => ({ enabled: true, resumen: true, asignaciones: true, hora: 8, desde: '' });
@@ -107,6 +115,81 @@ function cuerpo(env: Env, intro: string, grupos: Array<[string, Linea[]]>) {
   return { text, html };
 }
 
+// ---------- Mail de cambios de entrega ----------
+// Pedido de Rodrigo (15/12/2026): cuando Logística o Producción cambian la fecha real de entrega, o la entrega se divide o
+// sale una parte, el comercial y su back office reciben un mail que lo dice bien claro: de qué día a qué día pasó, quién lo
+// cambió y dónde; o qué sale (o salió) y cuándo va el resto. Un bloque por pedido, con el link al pedido. Los datos vienen
+// en `avisos.datos` (entregaReal.ts y cronograma.ts); un aviso viejo sin datos muestra su texto.
+interface FilaEntrega { kind: string; record_id: number | null; rec_name: string | null; by_name: string | null; detalle: string | null; datos: string | null }
+type ParteMail = { nombre?: string; items?: string; fecha?: string | null };
+const DIAS_MAIL = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const diaMail = (d: string | null | undefined) => (d ? `${DIAS_MAIL[new Date(`${d.slice(0, 10)}T12:00:00Z`).getUTCDay()]} ${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}` : 'sin fecha');
+const diaMailCorto = (d: string | null | undefined) => (d ? diaMail(d).replace(/^(\S{3})\S*/, '$1') : 'sin fecha');
+
+export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[]) {
+  const leer = (r: FilaEntrega) => { try { return r.datos ? JSON.parse(r.datos) as Record<string, any> : null; } catch { return null; } };
+  const url = (r: FilaEntrega) => `${APP_URL(env)}/orders/${r.record_id}`;
+  const fila = (k: string, v: string) => `<tr><td style="padding:3px 12px 3px 0;color:#6b7280;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:3px 0">${v}</td></tr>`;
+  const bloques: Array<{ text: string[]; html: string }> = rows.map((r) => {
+    const d = leer(r);
+    const pedido = r.rec_name || 'Pedido';
+    // El PDV y el cliente, si el nombre del pedido no los dice ya.
+    const extra = [d?.npdv ? `PDV ${d.npdv}` : null, d?.cliente].filter((x): x is string => !!x && !pedido.toLowerCase().includes(String(x).toLowerCase())).join(' · ');
+    const t: string[] = [pedido + (extra ? ` (${extra})` : '')];
+    let h = '';
+    if (r.kind === 'entrega_fecha' && d) {
+      const titulo = d.antes && d.despues ? `La entrega pasó del ${diaMail(d.antes)} al ${diaMail(d.despues)}`
+        : d.despues ? `La entrega quedó para el ${diaMail(d.despues)}` : `La entrega quedó sin fecha (era el ${diaMail(d.antes)})`;
+      t.push(titulo.toUpperCase());
+      if (d.antes) t.push(`  Antes: ${diaMail(d.antes)}`);
+      t.push(`  Ahora: ${d.despues ? diaMail(d.despues) : 'sin fecha'}`);
+      if (r.by_name || d.por) t.push(`  Lo cambió: ${[r.by_name, d.por].filter(Boolean).join(', ')}`);
+      if (d.pactada) t.push(`  Fecha pactada con el cliente: ${diaMail(d.pactada)}`);
+      h = `<p style="margin:6px 0 10px;font-size:16px;font-weight:bold">${esc(titulo)}</p><table style="border-collapse:collapse;font-size:14px">`
+        + (d.antes ? fila('Antes', `<span style="text-decoration:line-through;color:#9ca3af">${esc(diaMail(d.antes))}</span>`) : '')
+        + fila('Ahora', `<b style="color:#b45309">${esc(d.despues ? diaMail(d.despues) : 'sin fecha')}</b>`)
+        + (r.by_name || d.por ? fila('Lo cambió', esc([r.by_name, d.por].filter(Boolean).join(', '))) : '')
+        + (d.pactada ? fila('Pactada con el cliente', esc(diaMail(d.pactada))) : '') + '</table>';
+    } else if (r.kind === 'entrega_parte' && d?.tipo === 'dividida') {
+      const [a, b] = (d.partes ?? []) as ParteMail[];
+      const titulo = `La entrega se dividió en dos: una parte el ${diaMail(a?.fecha)} y el resto el ${diaMail(b?.fecha)}`;
+      t.push(titulo.toUpperCase(), `  ${diaMail(a?.fecha)}: ${a?.items || '—'}`, `  ${diaMail(b?.fecha)} (el resto): ${b?.items || '—'}`);
+      if (d.motivo) t.push(`  Motivo: ${d.motivo}`);
+      if (r.by_name) t.push(`  La dividió: ${r.by_name}`);
+      h = `<p style="margin:6px 0 10px;font-size:16px;font-weight:bold">${esc(titulo)}</p><table style="border-collapse:collapse;font-size:14px">`
+        + fila(diaMail(a?.fecha), esc(a?.items || '—')) + fila(`${diaMail(b?.fecha)} (el resto)`, `<b style="color:#b45309">${esc(b?.items || '—')}</b>`)
+        + (d.motivo ? fila('Motivo', esc(d.motivo)) : '') + (r.by_name ? fila('La dividió', esc(r.by_name)) : '') + '</table>';
+    } else if (r.kind === 'entrega_parte' && d?.tipo === 'salio') {
+      const salieron = (d.salieron ?? []) as ParteMail[], faltan = (d.faltan ?? []) as ParteMail[];
+      const prox = faltan.map((f) => f.fecha).filter(Boolean).sort()[0];
+      const titulo = `Se entregó una parte; el resto va ${prox ? `el ${diaMail(prox)}` : 'cuando Logística le ponga día'}`;
+      t.push(titulo.toUpperCase(), ...salieron.map((x) => `  Se entregó: ${x.items || x.nombre}`), ...faltan.map((x) => `  Falta: ${x.items || x.nombre} · ${x.fecha ? diaMail(x.fecha) : 'sin fecha todavía'}`));
+      h = `<p style="margin:6px 0 10px;font-size:16px;font-weight:bold">${esc(titulo)}</p><table style="border-collapse:collapse;font-size:14px">`
+        + salieron.map((x) => fila(`Se entregó${x.fecha ? ` (${diaMailCorto(x.fecha)})` : ''}`, esc(x.items || x.nombre || '—'))).join('')
+        + faltan.map((x) => fila('Falta', `<b style="color:#b45309">${esc(x.items || x.nombre || '—')}</b> · ${esc(x.fecha ? diaMail(x.fecha) : 'sin fecha todavía')}`)).join('') + '</table>';
+    } else {
+      t.push(`  ${r.detalle ?? ''}${r.by_name ? ` · ${r.by_name}` : ''}`);
+      h = `<p style="margin:6px 0">${esc(r.detalle ?? '')}${r.by_name ? ` <span style="color:#6b7280">· ${esc(r.by_name)}</span>` : ''}</p>`;
+    }
+    t.push(`  Ver el pedido: ${url(r)}`);
+    return { text: t, html: `<div style="border:1px solid #e5e7eb;border-left:4px solid #b45309;border-radius:8px;padding:12px 16px;margin:14px 0">`
+      + `<a href="${esc(url(r))}" style="color:#0b6bcb;font-weight:bold;text-decoration:none">${esc(pedido)}</a>${extra ? ` <span style="color:#6b7280">· ${esc(extra)}</span>` : ''}`
+      + `${h}<p style="margin:10px 0 0"><a href="${esc(url(r))}" style="color:#0b6bcb">Ver el pedido en Formas Hub</a></p></div>` };
+  });
+  const r0 = rows[0], d0 = leer(r0);
+  const subject = rows.length > 1 ? `Cambios en la entrega de ${new Set(rows.map((r) => r.record_id)).size > 1 ? `${new Set(rows.map((r) => r.record_id)).size} pedidos` : (r0.rec_name ?? 'un pedido')}`
+    : r0.kind === 'entrega_fecha' && d0 ? (d0.antes && d0.despues ? `Cambió la fecha de entrega de ${r0.rec_name ?? 'un pedido'}: del ${diaMailCorto(d0.antes)} al ${diaMailCorto(d0.despues)}`
+      : `Cambió la fecha de entrega de ${r0.rec_name ?? 'un pedido'}: ${d0.despues ? `ahora el ${diaMailCorto(d0.despues)}` : 'quedó sin fecha'}`)
+    : r0.kind === 'entrega_parte' && d0?.tipo === 'dividida' ? `Se dividió la entrega de ${r0.rec_name ?? 'un pedido'}: el resto va el ${diaMailCorto(d0.partes?.[1]?.fecha)}`
+    : r0.kind === 'entrega_parte' && d0?.tipo === 'salio' ? `Se entregó una parte de ${r0.rec_name ?? 'un pedido'}: falta el resto`
+    : r0.kind === 'entrega_fecha' ? `Cambió la fecha de entrega: ${r0.rec_name ?? 'un pedido'}` : `Entrega en partes: ${r0.rec_name ?? 'un pedido'}`;
+  const intro = `Hola ${nombre}, ${rows.length === 1 ? 'cambió la entrega de un pedido tuyo' : 'cambió la entrega de pedidos tuyos'}. Si hace falta, avisale al cliente.`;
+  const text = [intro, '', ...bloques.flatMap((b) => [...b.text, '']), 'Aviso automático de Formas Hub.'].join('\n');
+  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2933;max-width:600px"><p>${esc(intro)}</p>${bloques.map((b) => b.html).join('')}
+<p style="color:#9ca3af;font-size:12px">Aviso automático de Formas Hub.</p></div>`;
+  return { subject: subject.slice(0, 180), text, html };
+}
+
 interface TareaRow { id: number; subject: string; due_at: string | null; rec_id: number | null; rec_type: string | null; rec_name: string | null }
 const tareaUrl = (env: Env, t: TareaRow) => (t.rec_id ? `${APP_URL(env)}/${PATHS[t.rec_type!]}/${t.rec_id}` : `${APP_URL(env)}/tasks`);
 const TAREA_SELECT = `SELECT a.id, a.subject, a.due_at,
@@ -164,15 +247,16 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
   const { results } = await db.prepare(`SELECT v.id, v.user_id, v.kind, v.record_id, v.activity_id, v.document_id, v.nc_id, CASE WHEN v.nc_id IS NOT NULL AND (nc.id IS NULL OR nc.deleted_at IS NOT NULL) THEN 1 END AS nc_borrada, v.created_at, u.email, u.name AS user_name, u.avisos_mail,
       p.name AS by_name, r.name AS rec_name, r.object_type AS rec_type, a.subject AS act_subject, a.due_at AS act_due,
       json_extract(r.props, '$.estado_entrega') AS entrega, json_extract(r.props, '$.falta_entregar') AS falta,
-      CASE WHEN m.borrado_at IS NULL THEN m.body END AS msg_body, m.interno AS msg_interno, ${equipoInternoSql('u')} AS u_equipo, v.detalle, CASE WHEN tc.borrado_at IS NULL THEN tc.body END AS com_body
+      CASE WHEN m.borrado_at IS NULL THEN m.body END AS msg_body, m.interno AS msg_interno, ${equipoInternoSql('u')} AS u_equipo, v.detalle, CASE WHEN tc.borrado_at IS NULL THEN tc.body END AS com_body, v.datos
     FROM avisos v JOIN users u ON u.id = v.user_id AND u.active = 1 LEFT JOIN users p ON p.id = v.by_user
     LEFT JOIN records r ON r.id = v.record_id LEFT JOIN activities a ON a.id = v.activity_id LEFT JOIN mensajes m ON m.id = v.mensaje_id
     LEFT JOIN tarea_comentarios tc ON tc.id = v.comentario_id LEFT JOIN no_conformidades nc ON nc.id = v.nc_id
     WHERE v.sent_at IS NULL ORDER BY v.user_id, v.id LIMIT 200`).all<{ id: number; user_id: number; kind: string; nc_id: number | null; nc_borrada: number | null; record_id: number | null; activity_id: number | null; document_id: number | null;
       created_at: string; email: string; user_name: string; avisos_mail: number; by_name: string | null; rec_name: string | null; rec_type: string | null; act_subject: string | null; act_due: string | null;
-      entrega: string | null; falta: string | null; msg_body: string | null; msg_interno: number | null; u_equipo: number; detalle: string | null; com_body: string | null }>();
-  const porPersona = new Map<number, typeof results>();
-  for (const r of results) porPersona.set(r.user_id, [...(porPersona.get(r.user_id) ?? []), r]);
+      entrega: string | null; falta: string | null; msg_body: string | null; msg_interno: number | null; u_equipo: number; detalle: string | null; com_body: string | null; datos: string | null }>();
+  // Un mail por persona y grupo (grupoMail): los cambios de entrega no se pierden entre otras novedades.
+  const porPersona = new Map<string, typeof results>();
+  for (const r of results) { const k = `${r.user_id}|${grupoMail(r.kind)}`; porPersona.set(k, [...(porPersona.get(k) ?? []), r]); }
   const marcar = (ids: number[], error: string | null) => db.batch(ids.map((id) => db.prepare('UPDATE avisos SET sent_at = ?, error = ? WHERE id = ?').bind(new Date().toISOString(), error, id)));
   let n = 0;
   for (const [, todas] of porPersona) {
@@ -186,7 +270,8 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
     resueltas.push(...borradas);
     // Solo a quien tiene «Avisos por mail» prendido (lo de los demás se marca y no sale). Las no conformidades salen igual
     // (ncAvisos.ts, como en Formas Studio: es como se entera el área).
-    const fuera = todas.filter((r) => !r.avisos_mail && r.kind !== 'nc' && !resueltas.includes(r.id)).map((r) => r.id);
+    // Los de entregas al comercial (ENTREGAS_SIEMPRE), también.
+    const fuera = todas.filter((r) => !r.avisos_mail && r.kind !== 'nc' && !ENTREGAS_SIEMPRE.includes(r.kind) && !resueltas.includes(r.id)).map((r) => r.id);
     if (fuera.length) await marcar(fuera, 'sin avisos por mail');
     const rows = todas.filter((r) => !resueltas.includes(r.id) && !fuera.includes(r.id));
     if (!rows.length) continue;
@@ -210,7 +295,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       // Los colgados que ya se pueden reprogramar (a Logística) o que llevan una semana (al responsable): cronograma.ts.
       : r.kind === 'colgado_listo' || r.kind === 'colgado_reaviso'
       ? { titulo: r.rec_name || 'Pedido', detalle: recorte(r.detalle ?? ''), url: `${APP_URL(env)}/cronograma` }
-      // Lo que se entrega el próximo día hábil (cronograma.ts, avisarEntregasManana): el detalle trae el día y los artículos.
+      // Lo que se entrega en dos días hábiles (cronograma.ts, avisarEntregasManana): el detalle trae el día y los artículos.
       : r.kind === 'entrega_manana'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.detalle ?? '', url: `${APP_URL(env)}/orders/${r.record_id}` }
       // Cambió el día de entrega (entregaReal.ts): de qué día a qué día y quién.
@@ -266,7 +351,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : docs.length === rows.length
       ? (rows.length === 1 ? (rows[0].detalle ?? 'Abrieron un documento').replace(/:.*$/, '').replace(/\.$/, '').slice(0, 120) : `${rows.length} novedades de tus documentos`)
       : manana.length === rows.length
-      ? (rows.length === 1 ? `Próxima entrega: ${rows[0].rec_name ?? 'un pedido'}` : `Próximas entregas: ${rows.length} pedidos`)
+      ? (rows.length === 1 ? `Próxima entrega: ${rows[0].rec_name ?? 'un pedido'} · ${(rows[0].detalle ?? '').replace(/^Se entrega el /, '').split(' (')[0]}` : `Próximas entregas: ${rows.length} pedidos`)
       : colgados.length === rows.length
       ? (rows.length === 1 ? (rows[0].kind === 'colgado_listo' ? `Ya se puede reprogramar: ${rows[0].rec_name ?? 'un pedido'}` : rows[0].kind === 'colgado_reaviso' ? `Sigue colgado en el cronograma: ${rows[0].rec_name ?? 'un pedido'}`
         : `Quedó pendiente en el cronograma: ${rows[0].rec_name ?? 'un pedido'}`) : `${rows.length} novedades de lo colgado en el cronograma`)
@@ -283,7 +368,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Te mencionaron', lineas.filter((_, i) => esMencion(rows[i].kind))],
       ['Cambió la fecha de entrega', lineas.filter((_, i) => rows[i].kind === 'entrega_fecha')],
       ['Entregas en partes', lineas.filter((_, i) => rows[i].kind === 'entrega_parte')],
-      ['Se entregan el próximo día hábil', lineas.filter((_, i) => rows[i].kind === 'entrega_manana')],
+      ['Se entregan en dos días hábiles', lineas.filter((_, i) => rows[i].kind === 'entrega_manana')],
       ['Pedidos con faltantes de entrega (según los remitos)', lineas.filter((_, i) => rows[i].kind === 'entrega')],
       ['Quedó pendiente en el cronograma (no se pudo hacer)', lineas.filter((_, i) => rows[i].kind === 'colgado')],
       ['Ya se puede reprogramar (se destrabó lo que lo colgó)', lineas.filter((_, i) => rows[i].kind === 'colgado_listo')],
@@ -298,21 +383,22 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Asignado a vos', lineas.filter((_, i) => rows[i].kind !== 'entrega' && rows[i].kind !== 'entrega_manana' && !rows[i].kind.startsWith('colgado') && !esMencion(rows[i].kind) && !esDoc(rows[i].kind)
         && rows[i].kind !== 'facturado' && rows[i].kind !== 'facturacion' && rows[i].kind !== 'charla' && rows[i].kind !== 'nc' && !rows[i].kind.startsWith('pdv_') && rows[i].kind !== 'entrega_fecha' && rows[i].kind !== 'entrega_parte')],
     ].filter(([, ls]) => ls.length) as Array<[string, Linea[]]>;
-    const { text, html } = cuerpo(env, partes.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de ${rows.length === 1 ? 'un pedido que sale' : 'pedidos que salen'} en partes:`
+    const claro = partes.length + fechas.length === rows.length ? mailEntregas(env, u.user_name.split(' ')[0], rows) : null;
+    const { text, html } = claro ?? cuerpo(env, partes.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de ${rows.length === 1 ? 'un pedido que sale' : 'pedidos que salen'} en partes:`
       : fechas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, cambió la fecha de entrega de ${rows.length === 1 ? 'este pedido' : 'estos pedidos'}:`
       : ncs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, ${rows.length === 1 ? 'hay una no conformidad que te toca' : 'hay no conformidades que te tocan'}:`
       : charlas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de tu charla semanal:`
       : pdvs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de Producción:`
       : facturados.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, ${rows.length === 1 ? 'este pedido ya está facturado' : 'estos pedidos ya están facturados'}:`
       : docs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo que mandaste desde Documentos:`
-      : manana.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, estos pedidos se entregan el próximo día hábil:`
+      : manana.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, ${rows.length === 1 ? 'este pedido tuyo se entrega' : 'estos pedidos tuyos se entregan'} en dos días hábiles. Si algo no está listo o cambió, avisale a Logística:`
       : colgados.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo colgado en el cronograma:`
       : colgados.length || manana.length || docs.length || facturados.length || charlas.length || pdvs.length || ncs.length || fechas.length || partes.length || rows.some((r) => r.kind === 'facturacion') ? `Hola ${u.user_name.split(' ')[0]}, tenés estas novedades en Formas Hub:`
       : menciones.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, te mencionaron en:`
       : entregas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, a estos pedidos les falta entregar algo según sus remitos:`
       : `Hola ${u.user_name.split(' ')[0]}, te asignaron esto en Formas Hub:`, grupos);
     try {
-      await enviar(env, cfg, u.email, subject, text, html, b);
+      await enviar(env, cfg, u.email, claro?.subject ?? subject, text, html, b);
       await marcar(ids, null);
       n++;
     } catch (e) {

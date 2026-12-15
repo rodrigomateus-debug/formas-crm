@@ -68,7 +68,7 @@ test('mover la entrega en el Cronograma actualiza la fecha real del pedido, la d
     como = u.email;
     const n = (await call('GET', '/notificaciones')).data.items.filter((x) => x.kind === 'entrega_fecha' && x.record_id === p.id);
     assert.equal(n.length, 2, u.email);
-    assert.match(n[0].texto, /Pasó del mié 16\/12 al vie 18\/12 · en el Cronograma · pactada con el cliente: 15\/12 · PDV/);
+    assert.match(n[0].texto, /La entrega pasó del miércoles 16\/12 al viernes 18\/12 · en el Cronograma · pactada con el cliente: 15\/12 · PDV/);
   }
   como = otra.email;
   assert.ok(!(await call('GET', '/notificaciones')).data.items.some((x) => x.kind === 'entrega_fecha' && x.record_id === p.id));
@@ -96,6 +96,6 @@ test('mover la entrega en el Cronograma actualiza la fecha real del pedido, la d
   assert.equal(rec.fecha_entrega_real, '2026-12-22');
   como = vende.email;
   const n = (await call('GET', '/notificaciones')).data.items.filter((x) => x.kind === 'entrega_fecha' && x.record_id === p.id);
-  assert.match(n[0].texto, /Pasó del vie 18\/12 al mar 22\/12 · en Producción/);
+  assert.match(n[0].texto, /La entrega pasó del viernes 18\/12 al martes 22\/12 · en Producción/);
   como = null;
 });

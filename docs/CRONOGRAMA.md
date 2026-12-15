@@ -163,7 +163,7 @@ parada del mismo lugar en la ruta del día.
   repetida. `POST /api/cronograma/dividir` con `{ ids, dir?, desde, fecha, motivo, cantidades: [{ id, cantidad }] }`
   (cantidad: lo que pasa al otro día). Lo usan Logística, Producción y los administradores; en el conector,
   `cronograma_accion` con `accion: dividir`.
-  **Avisos** (kind `entrega_parte`, en el Hub y por mail a quien tiene «Avisos por mail»): al comercial del pedido (dueño y
+  **Avisos** (kind `entrega_parte`, en el Hub y por mail a todos, aunque no tengan «Avisos por mail»: ver «Mail claro de los cambios de entrega»): al comercial del pedido (dueño y
   dueños de los negocios vinculados) y a su back office, cuando se divide la entrega (qué sale, qué pasa a otro día y por
   qué; la «Fecha real de entrega» cambia sin su aviso aparte) y cada vez que sale una parte y falta otra (qué salió y qué
   falta, con su día). Vale también para un pedido repartido en varios lugares. Con la última parte no hay aviso de parte:
@@ -481,19 +481,35 @@ día), y también cuando Producción cambia la «Entrega real» de un PDV o de u
 - El cambio queda en el historial y en la actividad (conversación) del pedido: de qué día a qué día, quién y cuándo, y
   si fue desde la pantalla o desde Claude.
 - Al comercial del pedido (su dueño y el de cada negocio vinculado) y a quien lo atiende como back office les llega una
-  notificación en el Hub (`entrega_fecha`) y, si tienen «Avisos por mail», un mail: «Pasó del mié 16/12 al vie 18/12 · en
-  el Cronograma · pactada con el cliente: 15/12 · PDV …». A quien hizo el cambio no se le avisa.
+  notificación en el Hub (`entrega_fecha`): «La entrega pasó del miércoles 16/12 al viernes 18/12 · en el Cronograma ·
+  pactada con el cliente: 15/12 · PDV …», y un mail (a todos, aunque no tengan «Avisos por mail»; ver abajo). A quien
+  hizo el cambio no se le avisa.
 - Desde Claude: `cronograma_accion` (mover) y `produccion_editar` (entrega_real) pasan por las mismas rutas y devuelven
   `entrega_real` con lo que cambió.
 - No sale a Finnegans (ahí queda la pactada). A ClickUp va lo de siempre, la fecha de cada artículo, solo si la réplica
   está prendida. Lo que cambia por la lectura de ClickUp no actualiza esta fecha.
 
-## Aviso a las vendedoras de lo que se entrega mañana
+## Mail claro de los cambios de entrega
 
-Pedido de Rodrigo del 24/11/2026. A las 16 de cada día hábil, a cada vendedora le llega a la campanita y al mail (si
-tiene «Avisos por mail» prendido) qué pedidos suyos se entregan el próximo día hábil: el viernes, lo del lunes, y se
-saltean los feriados cargados en el cronograma. Un aviso por pedido, con el cliente, el PDV y los artículos («martes 24/11 · Nestlé
-S.A. · PDV 12345 · 40 Caja»).
+Pedido de Rodrigo del 15/12/2026 (`mailEntregas` en `avisos.ts`). Los avisos `entrega_fecha` y `entrega_parte` salen por
+mail a todos los comerciales y su back office, tengan o no prendido «Avisos por mail», en un mail propio (no mezclado con
+otras novedades). Un bloque por pedido, con el link:
+
+- **Cambió la fecha**: asunto «Cambió la fecha de entrega de PDV 123 · Cliente: del mié 16/12 al vie 18/12»; adentro
+  «La entrega pasó del miércoles 16/12 al viernes 18/12», Antes (tachado) / Ahora, quién lo cambió y dónde (Cronograma o
+  Producción) y la fecha pactada con el cliente.
+- **Se dividió**: qué va el día de la tarjeta, qué va el otro día («el resto»), el motivo y quién la dividió.
+- **Salió una parte**: qué se entregó, qué falta y para qué día está.
+
+Los datos van en `avisos.datos` (JSON, migración 0151); un aviso anterior sin datos muestra su texto.
+
+## Aviso de las próximas entregas (dos días hábiles antes)
+
+Pedido de Rodrigo del 24/11/2026; desde el 15/12/2026, dos días hábiles antes y por mail a todos. A las 16 de cada día
+hábil, a cada comercial le llega a la campanita y al mail (aunque no tenga «Avisos por mail») qué pedidos suyos se
+entregan dentro de dos días hábiles: el jueves, lo del lunes; el viernes, lo del martes; y se saltean los feriados
+cargados en el cronograma. Para todas las unidades de negocio (Corporate incluida). Un aviso por pedido, con el día, el
+cliente, el PDV y los artículos («Se entrega el martes 24/11 (en 2 días hábiles) · Nestlé S.A. · PDV 12345 · 40 Caja»).
 
 - Solo **entregas al cliente** (tipo `entrega`): nunca los retiros, ingresos ni egresos de producción. Tampoco lo ya
   entregado ni lo colgado.

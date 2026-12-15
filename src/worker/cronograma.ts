@@ -540,12 +540,14 @@ export async function revisarColgados(env: Env) {
   return out;
 }
 
-// Aviso de entregas del día siguiente (pedido de Rodrigo del 24/11/2026): a las 16 de cada día hábil, a cada vendedora le
-// llega a la campanita y al mail lo que se entrega de sus pedidos el próximo día hábil (el viernes, lo del lunes; saltea
-// feriados). Solo entregas al cliente (tipo «entrega»), nunca los movimientos intermedios de producción (retiros, ingresos,
+// Aviso de las próximas entregas (pedido de Rodrigo del 24/11/2026; desde el 15/12/2026, dos días hábiles antes y por mail a
+// todos, también a quien no tiene prendido «Avisos por mail»): a las 16 de cada día hábil, a cada comercial le llega a la
+// campanita y al mail lo que se entrega de sus pedidos dentro de dos días hábiles (el jueves, lo del lunes; el viernes, lo
+// del martes; saltea feriados). Vale para todas las unidades (Corporate incluida). Solo entregas al cliente (tipo «entrega»), nunca los movimientos intermedios de producción (retiros, ingresos,
 // egresos), ni lo ya hecho ni lo colgado. A la responsable del pedido y a quien la atiende como Back office (`atiende`).
 // Uno por persona y pedido; el mail sale en la misma corrida (avisos.ts).
 export const HORA_ENTREGAS_MANANA = 16;
+export const HABILES_ANTES_ENTREGA = 2;
 export async function avisarEntregasManana(env: Env, opts: { now?: Date; force?: boolean } = {}) {
   const db = env.DB;
   const local = new Date((opts.now ?? new Date()).getTime() - 3 * 3600_000);
@@ -553,10 +555,11 @@ export async function avisarEntregasManana(env: Env, opts: { now?: Date; force?:
   if (!opts.force && (local.getUTCDay() === 0 || local.getUTCDay() === 6 || local.getUTCHours() < HORA_ENTREGAS_MANANA)) return { avisos: 0 };
   const estado = await db.prepare("SELECT value FROM settings WHERE key = 'avisos_entregas_manana'").first<{ value: string }>();
   if (!opts.force && estado?.value === hoy) return { avisos: 0 };
-  // El próximo día hábil.
-  const feriados = new Set((await db.prepare('SELECT fecha FROM feriados WHERE fecha > ? AND fecha <= ?').bind(hoy, sumarDias(hoy, 15)).all<{ fecha: string }>()).results.map((f) => f.fecha));
-  let dia = sumarDias(hoy, 1);
-  while ([0, 6].includes(diaSemana(dia)) || feriados.has(dia)) dia = sumarDias(dia, 1);
+  // El día que queda a dos días hábiles de hoy.
+  const feriados = new Set((await db.prepare('SELECT fecha FROM feriados WHERE fecha > ? AND fecha <= ?').bind(hoy, sumarDias(hoy, 20)).all<{ fecha: string }>()).results.map((f) => f.fecha));
+  const habil = (d: string) => ![0, 6].includes(diaSemana(d)) && !feriados.has(d);
+  let dia = hoy;
+  for (let k = 0; k < HABILES_ANTES_ENTREGA;) { dia = sumarDias(dia, 1); if (habil(dia)) k++; }
   const movs = (await movimientos(db, dia, dia)).movs.filter((m) => m.tipo === 'entrega' && !m.hecho && m.record_id);
   const porPedido = new Map<number, Movimiento[]>();
   for (const m of movs) porPedido.set(m.record_id!, [...(porPedido.get(m.record_id!) ?? []), m]);
@@ -570,7 +573,7 @@ export async function avisarEntregasManana(env: Env, opts: { now?: Date; force?:
     const owner = duenios.get(rec);
     if (!owner || !nombre.has(owner)) continue;
     const arts = [...new Set(ms.map((m) => [m.cantidad, m.articulo, m.talle, m.sitio && `(${m.sitio})`].filter(Boolean).join(' ')).filter(Boolean))];
-    const que = `${nombreDia} ${diaMes(dia)} · ${ms[0].cliente ?? 'Sin cliente'} · PDV ${ms[0].npdv ?? '—'}${arts.length ? ` · ${arts.slice(0, 8).join(', ')}${arts.length > 8 ? ` y ${arts.length - 8} más` : ''}` : ''}`;
+    const que = `Se entrega el ${nombreDia} ${diaMes(dia)} (en ${HABILES_ANTES_ENTREGA} días hábiles) · ${ms[0].cliente ?? 'Sin cliente'} · PDV ${ms[0].npdv ?? '—'}${arts.length ? ` · ${arts.slice(0, 8).join(', ')}${arts.length > 8 ? ` y ${arts.length - 8} más` : ''}` : ''}`;
     stmts.push(db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle) VALUES (?, 'entrega_manana', ?, ?)").bind(owner, rec, que));
     for (const u of users) if (atiende(u).includes(owner)) stmts.push(db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle) VALUES (?, 'entrega_manana', ?, ?)")
       .bind(u.id, rec, `${que} · de ${nombre.get(owner)}`));
@@ -1035,7 +1038,8 @@ async function hechoPorLugar(env: Env, ctx: Ctx, porLugar: Map<string, number[]>
 // Rodrigo aprobó (10/12/2026) que el comercial del pedido y su back office se enteren de cada entrega cuando el pedido sale
 // en partes: cuando Logística divide la entrega (qué sale y qué pasa a otro día, y por qué) y cada vez que sale una parte
 // y todavía falta otra (qué salió y qué falta). Cuando sale la última, el aviso es el de siempre («Entrega completada»).
-// Va como notificación en el Hub (kind `entrega_parte`) y por mail a quien tiene «Avisos por mail» (avisos.ts).
+// Va como notificación en el Hub (kind `entrega_parte`) y por mail (avisos.ts: desde el 15/12/2026 a todos, aunque no
+// tengan prendido «Avisos por mail»), con qué sale o salió, qué falta y cuándo va el resto.
 const DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const diaCortoAviso = (d: string) => `${DIAS_CORTOS[new Date(`${d}T12:00:00Z`).getUTCDay()]} ${diaMes(d)}`;
 interface EntregaDelPedido { id: number; nombre: string; fecha: string | null; hecho_at: string | null; items: string }
@@ -1053,16 +1057,21 @@ async function entregasDelPedido(db: D1Database, recordId: number): Promise<Entr
     return { id: d.id, nombre, fecha: d.fecha, hecho_at: d.hecho_at, items };
   });
 }
-async function avisarEntregaParte(env: Env, ctx: Ctx, recordId: number, detalle: string) {
+// `datos`: lo mismo por partes para el mail (avisos.ts, mailEntregas): «dividida» con las dos partes y el motivo, o «salio»
+// con lo que salió y lo que falta, cada cosa con su día.
+type ParteAviso = { nombre: string; items: string; fecha: string | null };
+type DatosParte = { tipo: 'dividida'; partes: ParteAviso[]; motivo: string } | { tipo: 'salio'; salieron: ParteAviso[]; faltan: ParteAviso[] };
+async function avisarEntregaParte(env: Env, ctx: Ctx, recordId: number, detalle: string, datos: DatosParte) {
   const db = env.DB;
   const { todos } = await comercialesYBackoffice(db, recordId);
   // A quien lo hizo no se le avisa lo que hizo (lo que marca el chofer sí: no es un usuario).
   const para = todos.filter((u) => u !== Number(ctx.user.id) || !!ctx.actor);
   if (!para.length) return 0;
-  const pdv = await db.prepare('SELECT npdv FROM produccion WHERE es_pdv = 1 AND record_id = ? ORDER BY npdv LIMIT 1').bind(recordId).first<{ npdv: string | null }>();
+  const pdv = await db.prepare('SELECT npdv, cliente FROM produccion WHERE es_pdv = 1 AND record_id = ? ORDER BY npdv LIMIT 1').bind(recordId).first<{ npdv: string | null; cliente: string | null }>();
   const texto = `${detalle}${pdv?.npdv ? ` · PDV ${pdv.npdv}` : ''}`.slice(0, 300);
+  const json = JSON.stringify({ ...datos, npdv: pdv?.npdv ?? null, cliente: pdv?.cliente ?? null });
   const by = ctx.actor ? ctx.actor.userId : ctx.user.id;
-  await db.batch(para.map((u) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, 'entrega_parte', ?, ?, ?)").bind(u, recordId, by ?? null, texto)));
+  await db.batch(para.map((u) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle, datos) VALUES (?, 'entrega_parte', ?, ?, ?, ?)").bind(u, recordId, by ?? null, texto, json)));
   return para.length;
 }
 // Salió una parte y todavía falta otra: qué salió y qué falta (con su día).
@@ -1075,7 +1084,8 @@ async function avisarPartesHechas(env: Env, ctx: Ctx, recordIds: number[], hecha
       if (!salieron.length || !faltan.length) continue;
       const que = salieron.map((e) => `Salió ${e.nombre}${e.items ? `: ${e.items}` : ''}`).join(' · ');
       const falta = faltan.map((e) => `${e.items || e.nombre}${e.fecha ? ` (${diaCortoAviso(e.fecha)})` : ''}`).join(' · ');
-      await avisarEntregaParte(env, ctx, id, `${que}. Falta: ${falta}`);
+      const parte = (e: EntregaDelPedido): ParteAviso => ({ nombre: e.nombre, items: e.items, fecha: e.fecha });
+      await avisarEntregaParte(env, ctx, id, `${que}. Falta: ${falta}`, { tipo: 'salio', salieron: salieron.map(parte), faltan: faltan.map(parte) });
     } catch (e) { console.error('cronograma: aviso de entrega en partes', id, (e as Error).message); }
   }
 }
@@ -1228,7 +1238,8 @@ export async function dividirEntrega(env: Env, ctx: Ctx, b: DividirInput) {
   try {
     const es = await entregasDelPedido(db, recordId);
     const sale = es.find((e) => e.id === origenId), pasa = es.find((e) => e.id === nuevaId);
-    await avisarEntregaParte(env, ctx, recordId, `Se divide en dos entregas: ${sale?.items ?? ''} el ${diaCortoAviso(desde)} y ${pasa?.items ?? ''} el ${diaCortoAviso(fecha)} · ${motivo}`);
+    await avisarEntregaParte(env, ctx, recordId, `Se divide en dos entregas: ${sale?.items ?? ''} el ${diaCortoAviso(desde)} y ${pasa?.items ?? ''} el ${diaCortoAviso(fecha)} · ${motivo}`,
+      { tipo: 'dividida', motivo, partes: [{ nombre: sale?.nombre ?? '', items: sale?.items ?? '', fecha: desde }, { nombre: pasa?.nombre ?? '', items: pasa?.items ?? '', fecha }] });
   } catch (e) { console.error('cronograma: aviso al dividir', recordId, (e as Error).message); }
   return { record_id: recordId, dividida: origenId, nueva: nuevaId, fecha, quedan, pasan: van, entrega_real: entregaReal };
 }

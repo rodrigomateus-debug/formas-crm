@@ -1724,6 +1724,11 @@ th:hover .fcol-btn, .fcol-btn:focus-visible, .fcol-btn[aria-expanded="true"] { o
 /* Filtros del cronograma (tipo de movimiento, le toca a): el color de cada tipo y cuántas tarjetas hay. */
 .cr-op i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--k); }
 .cr-op .num { color: var(--text-3); font-size: 12px; }
+/* El botón del filtro «Comercial»: las fotos de los elegidos (hasta tres, encimadas) antes del texto. */
+.cr-fotos { display: inline-flex; align-items: center; gap: 6px; }
+.cr-fotos > span { display: inline-flex; }
+.cr-fotos > span + span { margin-left: -6px; }
+.cr-fotos > span .avatar { box-shadow: 0 0 0 2px var(--surface); }
 /* Si llega a tiempo: solo cuando hay riesgo. */
 .cr-desp-reloj { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--ui-warning-ink); }
 .cr-desp-reloj.atrasado { color: var(--d-info); }

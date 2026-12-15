@@ -88,6 +88,11 @@ test('conector: cronograma y entregas, con los perfiles de la pantalla', async (
   assert.ok(nota.id);
   assert.ok(ok(await deLu('cronograma_semana', { desde: '2026-12-09', hasta: '2026-12-09' })).notas.some((n) => n.id === nota.id));
   ok(await deLu('remitos_para_revisar', {}));
+  // El filtro «Comercial» (15/12/2026): lo mismo que la pantalla con `comercial`.
+  const filtrada = ok(await deLu('cronograma_semana', { desde: '2026-12-07', hasta: '2026-12-11', comercial: String(vera.id) }));
+  const pantalla = (await call('GET', `/cronograma?desde=2026-12-07&hasta=2026-12-11&comercial=${vera.id}`, undefined, { 'x-dev-user': lu.email })).data;
+  assert.deepEqual(filtrada.movimientos.map((m) => m.id), pantalla.movimientos.map((m) => m.id));
+  assert.ok(filtrada.movimientos.every((m) => m.owner_id === vera.id));
 
   // Ventas: mira la semana (lo suyo), anota sobre la entrega de su pedido y ve sus remitos; no cambia el cronograma ni ve la bandeja.
   assert.equal(ok(await deVera('cronograma_semana', {})).puede_editar, false);

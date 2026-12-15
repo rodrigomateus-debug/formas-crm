@@ -28,7 +28,7 @@ import { borrarNota as borrarNotaLogistica, crearNota, horariosDePedido, notasDe
 import { textoPactada, type ModoHora } from '../../web/src/ruta';
 import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo, vehiculos } from './vehiculos';
 import { actualizarEntregaReal, pedidosDeTareas } from './entregaReal';
-import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma } from './cronograma';
+import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { agregarOpcion, agregarPieza, editarProduccion, editarProduccionGrupo, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, replicaClickup, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
@@ -2226,8 +2226,9 @@ api.get('/cronograma', async (c) => {
   // La barra de semanas de la vendedora cuenta solo sus entregas y sus encargos.
   const v = await vistaCronograma(c.env.DB, user, { desde: q.desde, hasta: q.hasta, rd: q.rd, rh: q.rh },
     esVentas(user) ? (movs, encs, hoy) => diasVentas(c.env.DB, user, movs, encs, hoy) : undefined);
-  // La vendedora: lo suyo con todo el detalle y lo de los demás en general (quién va, a qué zona).
-  return c.json(esVentas(user) ? await cronogramaVentas(c.env.DB, user, v) : v);
+  // La vendedora: lo suyo con todo el detalle y lo de los demás en general (quién va, a qué zona). Después, el filtro
+  // «Comercial» (`comercial`: ids o «sin»), que nunca suma lo que ese perfil no ve.
+  return c.json(filtrarPorComercial(esVentas(user) ? await cronogramaVentas(c.env.DB, user, v) : v, q.comercial));
 });
 api.post('/cronograma/enviado', async (c) => c.json(await guardarEnviado(c.env, c.get('ctx'), await c.req.json())));
 // Los bultos de una tarjeta del cronograma (Logística, a mano): `{ claves, bultos }`.

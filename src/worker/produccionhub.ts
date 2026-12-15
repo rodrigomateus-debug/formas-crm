@@ -8,6 +8,7 @@ import { orderProducts } from './productos';
 import { tareaPostEntrega } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
+import { OutOfBudget, type Budget } from './budget';
 
 // El Hub como fuente de Producción (pedido de Rodrigo del 07/12/2026: desde el 09/12 Producción trabaja solo en el Hub).
 // Con la réplica a ClickUp apagada (Configuración de Producción, `replica_clickup`):
@@ -124,7 +125,9 @@ export async function salidaLocal(db: D1Database, recordId: number, action: stri
 // Los pedidos de Finnegans creados desde que se apagó la réplica que todavía no tienen PDV en Producción: el Hub les arma
 // el PDV (con el número de PDV de Finnegans) y un artículo por cada producto del pedido (los servicios no se producen).
 // Arrancan en «ingreso de pedido», o en «pdv» si el pedido ya está listo para producción. De a pocos por corrida.
-export async function crearPdvsDelHub(env: Env, limite = 10) {
+// `budget`: el tope de consultas de quien lo llama (el botón «Traer pedidos nuevos», produccionSincro.ts): si se acaba,
+// los que faltan quedan para la próxima corrida y `quedan` lo dice.
+export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget) {
   const db = env.DB;
   const cfg = await produccionConfig(db);
   if (cfg.replica_clickup || !cfg.hub_desde) return { skipped: 'La réplica a ClickUp está prendida: los PDV vienen de ClickUp.' };
@@ -136,11 +139,14 @@ export async function crearPdvsDelHub(env: Env, limite = 10) {
       AND NOT EXISTS (SELECT 1 FROM produccion p WHERE p.record_id = r.id AND p.es_pdv = 1)
     ORDER BY r.created_at LIMIT ?4`).bind(cfg.hub_desde, JSON.stringify(UNIDADES_PEC), JSON.stringify([STAGE.anulado, STAGE.entregado]), limite)
     .all<{ id: number; name: string; owner_id: number | null; props: string }>();
-  let creados = 0, sinProductos = 0;
+  let creados = 0, sinProductos = 0, cortado = false;
   for (const r of results) {
     const props = JSON.parse(r.props) as Record<string, unknown>;
     // Los productos del pedido, de Finnegans (si todavía no se leyeron).
-    await orderProducts(env, r.id, props).catch((e) => console.error('produccion hub: productos', r.id, (e as Error).message));
+    try { await orderProducts(env, r.id, props, budget ? { budget } : {}); } catch (e) {
+      if (e instanceof OutOfBudget) { cortado = true; break; }
+      console.error('produccion hub: productos', r.id, (e as Error).message);
+    }
     const renglones = (await db.prepare(`SELECT li.id, li.code, li.quantity, COALESCE(p.name, li.name, li.description, li.code, 'Producto') AS nombre
         FROM line_items li LEFT JOIN products p ON p.code = li.code WHERE li.record_id = ? AND ${TIPO_SQL()} = 'producto' ORDER BY li.position`)
       .bind(r.id).all<{ id: number; code: string | null; quantity: number | null; nombre: string }>()).results;
@@ -148,7 +154,7 @@ export async function crearPdvsDelHub(env: Env, limite = 10) {
     await armarPdv(db, r.id, props, renglones);
     creados++;
   }
-  return { creados, sin_productos: sinProductos, revisados: results.length };
+  return { creados, sin_productos: sinProductos, revisados: results.length, quedan: cortado || results.length === limite };
 }
 
 async function armarPdv(db: D1Database, recordId: number, props: Record<string, unknown>, renglones: Array<{ id: number; code: string | null; quantity: number | null; nombre: string }>) {

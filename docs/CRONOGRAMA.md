@@ -271,6 +271,12 @@ los colgados que no se olvidan y la corrección a mano (la maqueta con las ideas
   `listo_avisado_at` y `reavisado_at` de `cronograma_colgados`; avisos `colgado_listo` y `colgado_reaviso`.
 - **Le toca a**: en la barra, Producción · Ventas · Proveedor · Logística con cuántas tarjetas tiene cada uno (también las
   colgadas); un clic deja solo esas.
+- **Comercial** (15/12/2026): en la barra, cada comercial (el dueño del pedido, `owner_id` de cada movimiento) con su foto
+  y cuántas tarjetas tiene, y «Sin comercial». Deja lo de los pedidos de esas personas (también colgados y «listos sin
+  fecha») y los encargos que pidieron. Va en la dirección (`?comercial=12,34`). La vendedora solo puede elegir entre ella
+  y quienes ve (lo de los demás le llega sin comercial y no pasa); con una sola persona, el filtro no aparece. El servidor
+  acepta el mismo `comercial` en `GET /api/cronograma` (`filtrarPorComercial`, después de lo que ve cada perfil) y el
+  conector lo pasa en `cronograma_semana`.
 - **Cómo está hecho**: el servidor arma el despacho de cada movimiento (`despachoDe` en `cronograma.ts`, campo `despacho`
   de cada movimiento) y la pantalla junta los de una tarjeta y suma la dirección de la parada, que llega aparte
   (`web/src/despacho.ts`). El orden de los estados de ClickUp dice si un artículo ya pasó por el depósito («en control de

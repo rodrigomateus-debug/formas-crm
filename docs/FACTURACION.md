@@ -166,10 +166,10 @@ con error como antes, para que una persona lo revise.
 
 ## Bandeja «Facturación» (15/12/2026)
 
-Menú **Facturación** (al lado de Pedidos), con el número de lo que te toca. Todas las facturas en curso, cada una con quién tiene
+Menú **Facturación** (en Operaciones, después de Entregas), con el número de lo que te toca. Todas las facturas en curso, cada una con quién tiene
 la pelota, en pestañas: **Te toca** (aprobar, contestar una pregunta o un error sin grabar), **Esperando aprobación** (la pediste
 y la tiene que aprobar otro: dice quién), **Con el agente** (en cola, revisando, aprobada o emitiendo), **En espera** (un
-bloqueo, y quién lo resuelve), **Emitidas hoy** y **Con error** (últimos 7 días). Tocando la fila se abre el pedido.
+bloqueo, y quién lo resuelve), **Emitidas hoy** y **Con error** (últimos 7 días, solo si es la última solicitud del pedido: si después se pidió de nuevo, no aparece). Tocando la fila se abre el pedido.
 
 Quién ve qué: quienes aprueban y los administradores, todas; el resto (Comercial, Back office), las que pidieron y las de sus
 pedidos, con el mismo alcance de «Qué ve». Producción, Logística y Marketing no tienen el menú.

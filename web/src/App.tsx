@@ -99,7 +99,6 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {!produccion && <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink>}
         {!produccion && <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink>}
         {!sinPedidos && <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>}
-        {veFacturacion && <NavLink to="/facturacion" className="nav-link"><Icon name="receipt" />Facturación{factura ? <span className="count badge" title={`${factura} te toca${factura === 1 ? '' : 'n'}`}>{factura}</span> : null}</NavLink>}
         {/* Marketing (EmailMarketing.tsx, marketing.ts): los mails de marketing; lo ven Marketing y los administradores. */}
         {veEmailMarketing(meta.me) && <NavLink to="/marketing" className="nav-link"><Icon name="email" />Marketing</NavLink>}
         {/* Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística).
@@ -110,6 +109,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {/* Recorridos: todos cargan lo que el chofer tiene que llevar o retirar (recorridos.ts). */}
         {!marketing && <NavLink to="/recorridos" className="nav-link"><Icon name="route" />Recorridos</NavLink>}
         {!sinOps && <NavLink to="/entregas" className="nav-link"><Icon name="truck" />Entregas{remitos ? <span className="count">{remitos}</span> : null}</NavLink>}
+        {/* Facturación en Operaciones, después de Entregas (pedido de Rodrigo del 15/12/2026: en CRM quedaba desprolijo). */}
+        {veFacturacion && <NavLink to="/facturacion" className="nav-link"><Icon name="receipt" />Facturación{factura ? <span className="count badge" title={`${factura} te toca${factura === 1 ? '' : 'n'}`}>{factura}</span> : null}</NavLink>}
         {/* Perfil Logística: el código de cada chofer para su app, a mano (los administradores, en Entregas → Choferes). */}
         {logistica && <NavLink to="/choferes" className="nav-link"><Icon name="volante" />Choferes</NavLink>}
         {/* No conformidades (NoConformidades.tsx, noConformidades.ts; pedido de Rodrigo del 09/12/2026): los reclamos de clientes.

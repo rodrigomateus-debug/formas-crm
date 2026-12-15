@@ -15,3 +15,5 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci && node scripts/ensure-d1.mjs
       - run: node scripts/diag-revertir-1a1.mjs
+        env:
+          HUBSPOT_TOKEN: ${{ secrets.HUBSPOT_TOKEN }}

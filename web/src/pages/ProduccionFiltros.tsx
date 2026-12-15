@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Icon } from '../lib';
 import { EstadoClickup } from '../components';
 import { useFloating } from '../Select';
-import { SelectorFecha, isoDia } from '../Fecha';
+import { CalendarioRango, isoDia } from '../Fecha';
 import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
 
 // Filtros por columna de Producción (pedido de Rodrigo del 12/11/2026): cada columna de la lista tiene el suyo (el embudo
@@ -18,7 +18,7 @@ import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
 // que usan las consultas de Darwin y Chispín (iconosProducto.ts): Drinkware → Botella, Termo…; Textil → Remera, Gorra…
 // Con una familia elegida, la subfamilia ofrece solo las de esa familia.
 
-export type Rango = '' | 'vencidas' | 'hoy' | 'semana' | 'proximos' | 'ultimos7' | 'ultimos30' | 'ultimos90' | 'ultimos180' | 'ultimos365' | 'mes' | 'con' | 'sin' | 'todo' | { desde?: string; hasta?: string };
+export type Rango = '' | 'vencidas' | 'hoy' | 'semana' | 'proximos' | 'ultimos7' | 'ultimos30' | 'ultimos90' | 'ultimos180' | 'ultimos365' | 'mes' | 'anio_pasado' | 'con' | 'sin' | 'todo' | { desde?: string; hasta?: string };
 export interface FiltrosCol {
   familia?: string[];      // del nombre del producto (iconosProducto.ts)
   subfamilia?: string[];   // el tipo: «Botella», «Mochila»…
@@ -85,6 +85,7 @@ export function limitesCreado(r: Rango, hoy = isoDia(new Date())): { desde: stri
   if (atras) { const h = new Date(d); h.setDate(h.getDate() - (atras - 1)); return { desde: isoDia(h), hasta: null }; }
   if (r === 'hoy') return { desde: hoy, hasta: hoy };
   if (r === 'mes') return { desde: `${hoy.slice(0, 7)}-01`, hasta: null };
+  if (r === 'anio_pasado') { const y = Number(hoy.slice(0, 4)) - 1; return { desde: `${y}-01-01`, hasta: `${y}-12-31` }; }
   if (r === 'semana') { const lunes = new Date(d); lunes.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return { desde: isoDia(lunes), hasta: null }; }
   return { desde: null, hasta: null };
 }
@@ -101,6 +102,7 @@ export function enRango(fecha: string | null, r: Rango, hoy = isoDia(new Date())
   const atras = DIAS_ATRAS[r as string];
   if (atras) { const h = new Date(d); h.setDate(h.getDate() - (atras - 1)); return fecha >= isoDia(h) && fecha <= hoy; }
   if (r === 'mes') return fecha.slice(0, 7) === hoy.slice(0, 7);
+  if (r === 'anio_pasado') return fecha.slice(0, 4) === String(Number(hoy.slice(0, 4)) - 1);
   if (r === 'semana') {
     const lunes = new Date(d); lunes.setDate(d.getDate() - ((d.getDay() + 6) % 7));
     const domingo = new Date(lunes); domingo.setDate(lunes.getDate() + 6);
@@ -158,12 +160,12 @@ const coherente = (f: FiltrosCol): FiltrosCol => {
 };
 
 // Cómo se lee un filtro en su chip.
-const RANGOS: Array<[Exclude<Rango, object>, string]> = [['vencidas', 'Ya pasó'], ['hoy', 'Hoy'], ['semana', 'Esta semana'], ['proximos', 'Próximos 7 días'], ['con', 'Con fecha'], ['sin', 'Sin fecha']];
+const RANGOS: Array<[Exclude<Rango, object>, string]> = [['vencidas', 'Ya pasó'], ['hoy', 'Hoy'], ['semana', 'Esta semana'], ['proximos', 'Próximos 7 días'], ['anio_pasado', 'El año pasado'], ['con', 'Con fecha'], ['sin', 'Sin fecha']];
 // La creación ya pasó: rangos hacia atrás.
 const RANGOS_CREADO: Array<[Exclude<Rango, object>, string]> = [['hoy', 'Hoy'], ['semana', 'Esta semana'], ['ultimos7', 'Últimos 7 días'], ['mes', 'Este mes'],
-  ['ultimos30', 'Últimos 30 días'], ['ultimos90', 'Últimos 90 días'], ['ultimos180', 'Últimos 6 meses'], ['ultimos365', 'Último año'], ['todo', 'Cualquier fecha'], ['sin', 'Sin fecha']];
+  ['ultimos30', 'Últimos 30 días'], ['ultimos90', 'Últimos 90 días'], ['ultimos180', 'Últimos 6 meses'], ['ultimos365', 'Último año'], ['anio_pasado', 'El año pasado'], ['todo', 'Cualquier fecha'], ['sin', 'Sin fecha']];
 // La entrega: hacia adelante y hacia atrás.
-const RANGOS_ENTREGA: Array<[Exclude<Rango, object>, string]> = [['vencidas', 'Ya pasó'], ['hoy', 'Hoy'], ['semana', 'Esta semana'], ['proximos', 'Próximos 7 días'], ['mes', 'Este mes'], ['sin', 'Sin fecha']];
+const RANGOS_ENTREGA: Array<[Exclude<Rango, object>, string]> = [['vencidas', 'Ya pasó'], ['hoy', 'Hoy'], ['semana', 'Esta semana'], ['proximos', 'Próximos 7 días'], ['mes', 'Este mes'], ['anio_pasado', 'El año pasado'], ['sin', 'Sin fecha']];
 const rangosDe = (c: ColFiltro) => (c === 'creado' ? RANGOS_CREADO : c === 'entrega' ? RANGOS_ENTREGA : RANGOS);
 const ddmm = (s?: string) => (s ? `${s.slice(8, 10)}/${s.slice(5, 7)}` : '');
 export function resumen(f: FiltrosCol, c: ColFiltro, ctx: Ctx) {
@@ -174,6 +176,7 @@ export function resumen(f: FiltrosCol, c: ColFiltro, ctx: Ctx) {
   if (c === 'cantidad') { const r = x as NonNullable<FiltrosCol['cantidad']>; return r.min != null && r.max != null ? `${r.min} a ${r.max}` : r.min != null ? `${r.min} o más` : `hasta ${r.max}`; }
   if (typeof x === 'string') return rangosDe(c).find(([k]) => k === x)?.[1] ?? x;
   const r = x as { desde?: string; hasta?: string };
+  if (!r.desde && !r.hasta) return 'elegí las fechas';
   return r.desde && r.hasta ? `${ddmm(r.desde)} al ${ddmm(r.hasta)}` : r.desde ? `desde ${ddmm(r.desde)}` : `hasta ${ddmm(r.hasta)}`;
 }
 
@@ -242,12 +245,10 @@ function Control({ col, f, set, ctx }: { col: ColFiltro; f: FiltrosCol; set: (x:
         <label key={k} className="opt small"><input type="radio" name={`r-${col}`} checked={r === k} onChange={() => set(k)} /><span className="grow">{l}</span>
           <span className="fcol-n">{ctx.cuenta(col, k)}</span></label>
       ))}
-      <label className="opt small"><input type="radio" name={`r-${col}`} checked={!!rango} onChange={() => set({ desde: isoDia(new Date()) })} /><span className="grow">Entre fechas</span></label>
+      <label className="opt small"><input type="radio" name={`r-${col}`} checked={!!rango} onChange={() => set({})} /><span className="grow">Entre fechas</span></label>
       {rango && (
-        <div className="row fcol-entre">
-          <SelectorFecha valor={rango.desde ?? null} onElegir={(d) => set({ ...rango, desde: d || undefined })} label="Desde" className="fecha-btn">{rango.desde ? ddmm(rango.desde) : 'Desde'}</SelectorFecha>
-          <span className="muted small">al</span>
-          <SelectorFecha valor={rango.hasta ?? null} onElegir={(d) => set({ ...rango, hasta: d || undefined })} label="Hasta" className="fecha-btn">{rango.hasta ? ddmm(rango.hasta) : 'Hasta'}</SelectorFecha>
+        <div className="fcol-entre">
+          <CalendarioRango valor={rango} onElegir={(r) => set(r)} />
         </div>
       )}
     </div>

@@ -73,7 +73,11 @@ export const VISTAS_TOOLS: Tool[] = [
       + '(y, si vienen, `nombre` y `la_ve`); solo quien la creó o un administrador. Con `vista` = "all" (Todos) o "mine" (Míos): guarda `config` '
       + 'como la forma en que esa pestaña se abre para el usuario (no crea una vista ni se comparte); con `volver_a_como_viene` la deja sin filtros. '
       + 'Sin `vista` y con `nombre`: crea una vista nueva con `config` (camino aparte, como «Guardar como vista nueva»), `la_ve` «yo» por defecto. '
-      + '`config` reemplaza la configuración entera: partí de la que devuelve vistas y cambiá solo lo que haga falta.',
+      + '`config` reemplaza la configuración entera: partí de la que devuelve vistas y cambiá solo lo que haga falta. '
+      + 'Fechas de Contactos, Empresas, Negocios y Pedidos (`config.dates`, por propiedad: createdate, notes_last_updated, closedate): today, week, last7, '
+      + 'month, last_month, last30, last90, year, last_year (el año pasado), older30, older90, none (Nunca/Sin fecha), overdue, next_month, next30, quarter, '
+      + 'o un rango propio "rango:AAAA-MM-DD:AAAA-MM-DD" (los dos días incluidos). Producción (`config.columnas.creado` y `.entrega`): ultimos7…ultimos365, '
+      + 'mes, anio_pasado, todo, sin, o { desde, hasta } en AAAA-MM-DD.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useAsync, Cargando } from '../lib';
+import { FiltroPeriodo, limitesPeriodo, type Periodo } from '../Fecha';
 
 // No conformidades, parte 5 (P6; src/worker/ncNumeros.ts): los números, en la pestaña «Números», en Analíticas y en el
 // Inicio. Cada persona ve los de las no conformidades que ve.
@@ -15,15 +16,10 @@ type Cuenta = { nombre: string; n: number };
 type Atrasada = { id: number; codigo: string; cliente: string | null; severidad: string | null; etapa: string | null; vence: string | null; atraso: number; responsable: string | null };
 
 const hoyBA = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
-const restarDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 const pesos = (x: number) => `$ ${x.toLocaleString('es-AR', { maximumFractionDigits: 0 })}`;
 const ddmm = (d: string | null) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}` : '');
-const PERIODOS: Array<{ k: string; l: string; rango: () => [string, string] }> = [
-  { k: 'mes', l: 'Este mes', rango: () => [`${hoyBA().slice(0, 7)}-01`, hoyBA()] },
-  { k: 'pasado', l: 'El mes pasado', rango: () => { const p = restarDias(`${hoyBA().slice(0, 7)}-01`, 1); return [`${p.slice(0, 7)}-01`, p]; } },
-  { k: '90', l: 'Últimos 90 días', rango: () => [restarDias(hoyBA(), 89), hoyBA()] },
-  { k: 'anio', l: 'Este año', rango: () => [`${hoyBA().slice(0, 4)}-01-01`, hoyBA()] },
-];
+// Los períodos (15/12/2026: con «El año pasado» y «Elegir fechas…», como en los filtros de fecha de las listas).
+const PERIODOS = ['mes', 'mes_pasado', 'ultimos90', 'anio', 'anio_pasado'];
 
 function Barras({ titulo, filas }: { titulo: string; filas: Cuenta[] }) {
   const max = Math.max(1, ...filas.map((f) => f.n));
@@ -48,13 +44,13 @@ export function ListaAtrasadas({ items, vacio }: { items: Atrasada[]; vacio: str
 }
 
 export function NcNumerosPanel() {
-  const [per, setPer] = useState('mes');
-  const [desde, hasta] = useMemo(() => (PERIODOS.find((p) => p.k === per) ?? PERIODOS[0]).rango(), [per]);
+  const [per, setPer] = useState<Periodo>({ k: 'mes' });
+  const { desde, hasta } = useMemo(() => limitesPeriodo(per, hoyBA()) ?? limitesPeriodo({ k: 'mes' }, hoyBA())!, [per]);
   const res = useAsync(() => http<NumerosNc>('GET', `/no-conformidades/numeros${qs({ desde, hasta })}`), [desde, hasta]);
   const d = res.data;
   return (
     <div className="stack">
-      <div className="row wrap">{PERIODOS.map((p) => <button key={p.k} type="button" className={`chip${per === p.k ? ' on' : ''}`} onClick={() => setPer(p.k)}>{p.l}</button>)}
+      <div className="row wrap"><FiltroPeriodo label="Período" claves={PERIODOS} valor={per} onChange={(p) => p && setPer(p)} />
         <span className="small muted">{ddmm(desde)} al {ddmm(hasta)}</span></div>
       {res.error && <p className="bad-text">{res.error}</p>}
       {!d && !res.error && <Cargando />}

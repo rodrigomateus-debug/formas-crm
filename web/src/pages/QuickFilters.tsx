@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useMeta, propOf, UNIDADES, Icon, type Filter, type ObjectType } from '../lib';
 import { Avatar, UnidadBadge } from '../components';
+import { CalendarioRango, fechaCorta } from '../Fecha';
 
 // Filtros rápidos, como los de HubSpot: propietarios (varios a la vez) y fechas con rangos listos.
 // Se guardan en la vista (`owners`, `dates`, `tags` y `unidades`) y se suman a los filtros avanzados en cada grupo.
@@ -9,8 +10,13 @@ type Preset = { key: string; label: string };
 const PAST: Preset[] = [
   { key: 'today', label: 'Hoy' }, { key: 'week', label: 'Esta semana' }, { key: 'last7', label: 'Últimos 7 días' },
   { key: 'month', label: 'Este mes' }, { key: 'last_month', label: 'El mes pasado' }, { key: 'last30', label: 'Últimos 30 días' },
-  { key: 'last90', label: 'Últimos 90 días' }, { key: 'year', label: 'Este año' },
+  { key: 'last90', label: 'Últimos 90 días' }, { key: 'year', label: 'Este año' }, { key: 'last_year', label: 'El año pasado' },
 ];
+// Además de los rangos listos, cada fecha deja elegir un rango propio entre dos días (pedido de Rodrigo del 15/12/2026), con el
+// calendario del Hub. Se guarda en la vista como «rango:AAAA-MM-DD:AAAA-MM-DD» (también desde el conector, vista_guardar).
+const RANGO_RE = /^rango:(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2})$/;
+export const rangoDe = (key: string | undefined) => { const m = key ? RANGO_RE.exec(key) : null; return m ? { desde: m[1], hasta: m[2] } : null; };
+export const claveRango = (desde: string, hasta: string) => `rango:${desde}:${hasta}`;
 export const DATE_CHIPS: Record<string, { label: string; presets: Preset[] }> = {
   createdate: { label: 'Fecha de creación', presets: PAST },
   notes_last_updated: {
@@ -48,12 +54,16 @@ export function presetFilter(prop: string, key: string): Filter | null {
     case 'last90': return range(addDays(today, -89), today);
     case 'next30': return range(today, addDays(today, 30));
     case 'year': return range(new Date(today.getFullYear(), 0, 1), new Date(today.getFullYear(), 11, 31));
+    case 'last_year': return range(new Date(today.getFullYear() - 1, 0, 1), new Date(today.getFullYear() - 1, 11, 31));
     case 'quarter': { const q = Math.floor(today.getMonth() / 3) * 3; return range(new Date(today.getFullYear(), q, 1), new Date(today.getFullYear(), q + 3, 0)); }
     case 'overdue': return { prop, op: 'lt', value: ymd(today) };
     case 'older30': return { prop, op: 'before_days_ago', value: 30 };
     case 'older90': return { prop, op: 'before_days_ago', value: 90 };
     case 'none': return { prop, op: 'unknown' };
-    default: return null;
+    default: {
+      const r = rangoDe(key);
+      return r ? { prop, op: 'between', value: r.desde, high: `${r.hasta}T23:59:59.999Z` } : null;
+    }
   }
 }
 
@@ -215,24 +225,8 @@ export function QuickFilterBar({ type, owners, dates, tags, unidades, relacion, 
       </Pop>
       {conRelacion(type) && onRelacion && <RelacionFilter value={rel} onChange={onRelacion} />}
       {propios}
-      {dateChipsFor(type).map((prop) => {
-        const chip = DATE_CHIPS[prop];
-        const cur = chip.presets.find((p) => p.key === dates[prop]);
-        const label = propOf(meta, type, prop)?.label ?? chip.label;
-        return (
-          <Pop key={prop} label={cur ? `${label}: ${cur.label}` : label} on={!!cur}>
-            {(close) => (
-              <div className="stack" style={{ gap: 0 }}>
-                {chip.presets.map((p) => (
-                  <div key={p.key} className={`opt${cur?.key === p.key ? ' on' : ''}`} role="option" aria-selected={cur?.key === p.key}
-                    onClick={() => { onDates({ ...dates, [prop]: p.key }); close(); }}>{p.label}</div>
-                ))}
-                {cur && <div className="opt" onClick={() => { const d = { ...dates }; delete d[prop]; onDates(d); close(); }}><b>Cualquiera</b></div>}
-              </div>
-            )}
-          </Pop>
-        );
-      })}
+      {dateChipsFor(type).map((prop) => <FechaChip key={prop} type={type} prop={prop} value={dates[prop]}
+        onChange={(k) => { const d = { ...dates }; if (k) d[prop] = k; else delete d[prop]; onDates(d); }} />)}
       {typeTags.length > 0 && (
         <Pop label={tags.length ? `Etiqueta: ${tags.slice(0, 2).map(tagName).join(', ')}${tags.length > 2 ? ` +${tags.length - 2}` : ''}` : 'Etiqueta'} on={tags.length > 0}>
           {() => (
@@ -249,5 +243,50 @@ export function QuickFilterBar({ type, owners, dates, tags, unidades, relacion, 
       {(filtros || (any && !chips?.length)) && <span className="qf-fin">{filtros}{any && !chips?.length && borrar}</span>}
       {!!chips?.length && <div className="bar-chips" role="group" aria-label="Filtros activos">{chips}{borrar}</div>}
     </>
+  );
+}
+
+// Una fecha de los filtros rápidos: los rangos listos y, abajo, «Elegir fechas…» con el calendario de rango.
+function FechaChip({ type, prop, value, onChange }: { type: ObjectType; prop: string; value: string | undefined; onChange: (k: string | null) => void }) {
+  const { meta } = useMeta();
+  const chip = DATE_CHIPS[prop];
+  const cur = chip.presets.find((p) => p.key === value);
+  const rango = rangoDe(value);
+  const label = propOf(meta, type, prop)?.label ?? chip.label;
+  const txt = cur ? cur.label : rango ? (rango.desde === rango.hasta ? fechaCorta(rango.desde) : `${fechaCorta(rango.desde)} al ${fechaCorta(rango.hasta)}`) : null;
+  return (
+    <Pop label={txt ? `${label}: ${txt}` : label} on={!!txt}>
+      {(close) => <FechaOpciones chip={chip} cur={cur?.key} rango={rango} onChange={onChange} close={close} />}
+    </Pop>
+  );
+}
+
+function FechaOpciones({ chip, cur, rango, onChange, close }: {
+  chip: { presets: Preset[] }; cur?: string; rango: { desde: string; hasta: string } | null; onChange: (k: string | null) => void; close: () => void;
+}) {
+  const [elegir, setElegir] = useState(!!rango);
+  return (
+    <div className="stack" style={{ gap: 0 }}>
+      {/* Con el calendario abierto, los rangos listos se esconden (así el menú no se va de la pantalla) y «Rangos listos» vuelve. */}
+      {elegir ? (
+        <>
+          <div className="opt" role="button" onClick={() => setElegir(false)}><Icon name="chevron" size={14} />Rangos listos</div>
+          <div className="qf-rango">
+            <CalendarioRango valor={rango} onElegir={(r) => { onChange(claveRango(r.desde, r.hasta)); close(); }} onCerrar={close} />
+          </div>
+        </>
+      ) : (
+        <>
+          {chip.presets.map((p) => (
+            <div key={p.key} className={`opt${cur === p.key ? ' on' : ''}`} role="option" aria-selected={cur === p.key}
+              onClick={() => { onChange(p.key); close(); }}>{p.label}</div>
+          ))}
+          <div className={`opt${rango ? ' on' : ''}`} role="option" aria-selected={!!rango} onClick={() => setElegir(true)}>
+            <Icon name="calendar" size={14} />{rango ? `Elegir fechas… (${fechaCorta(rango.desde)} al ${fechaCorta(rango.hasta)})` : 'Elegir fechas…'}
+          </div>
+        </>
+      )}
+      {(cur || rango) && <div className="opt" onClick={() => { onChange(null); close(); }}><b>Cualquiera</b></div>}
+    </div>
   );
 }

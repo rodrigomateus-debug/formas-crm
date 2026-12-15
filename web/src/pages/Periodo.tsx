@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Icon } from '../lib';
 import { Select } from '../Select';
-import { SelectorFecha } from '../Fecha';
+import { BotonRango } from '../Fecha';
 
 // Selector de período de los Inicios (Dirección y Producción): mes en curso, último mes, últimos 90 días, YTD, un año
 // completo, un mes puntual o un rango a mano con el calendario.
@@ -16,9 +16,9 @@ export const corto = (s: string) => { const d = D(s); return `${d.getDate()}/${d
 export const pct = (x: number | null) => (x == null || !Number.isFinite(x) ? '—' : `${Math.round(x * 100)} %`);
 export const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
 
-type Modo = 'mes' | 'mes-ant' | '90' | 'ytd' | 'anio' | 'mes-elegido' | 'rango';
+type Modo = 'mes' | 'mes-ant' | '90' | 'ytd' | 'anio-pasado' | 'anio' | 'mes-elegido' | 'rango';
 const MODOS: Array<[Modo, string]> = [['mes', 'Mes en curso'], ['mes-ant', 'Último mes'], ['90', 'Últimos 90 días'], ['ytd', 'Año a la fecha (YTD)'],
-  ['anio', 'Año completo'], ['mes-elegido', 'Elegir un mes'], ['rango', 'Rango a mano (calendario)']];
+  ['anio-pasado', 'El año pasado'], ['anio', 'Año completo'], ['mes-elegido', 'Elegir un mes'], ['rango', 'Elegir fechas (calendario)']];
 
 function periodo(modo: Modo, hoy: string, mes: string, anio: number, rango: { desde: string; hasta: string }) {
   const d = D(hoy), y = d.getFullYear(), m = d.getMonth();
@@ -27,6 +27,7 @@ function periodo(modo: Modo, hoy: string, mes: string, anio: number, rango: { de
     case 'mes-ant': { const a = new Date(y, m - 1, 1, 12); return { desde: iso(a), hasta: finDeMes(a.getFullYear(), a.getMonth()), nombre: `${MESES[a.getMonth()]} ${a.getFullYear()}` }; }
     case '90': return { desde: sumar(hoy, -89), hasta: hoy, nombre: 'los últimos 90 días' };
     case 'ytd': return { desde: `${y}-01-01`, hasta: hoy, nombre: `${y} a la fecha` };
+    case 'anio-pasado': return { desde: `${y - 1}-01-01`, hasta: `${y - 1}-12-31`, nombre: String(y - 1) };
     case 'anio': return { desde: `${anio}-01-01`, hasta: anio === y ? hoy : `${anio}-12-31`, nombre: String(anio) };
     case 'mes-elegido': { const [yy, mm] = mes.split('-').map(Number); const fin = finDeMes(yy, mm - 1); return { desde: `${mes}-01`, hasta: fin > hoy ? hoy : fin, nombre: `${MESES[mm - 1]} ${yy}` }; }
     case 'rango': return { ...rango, nombre: `${corto(rango.desde)} al ${corto(rango.hasta)}` };
@@ -52,10 +53,8 @@ export function usePeriodo() {
     {modo === 'anio' && <Select className="input" style={{ width: 110 }} value={anio} onChange={(e) => setAnio(Number(e.target.value))} aria-label="Año">
       {anios.map((x) => <option key={x} value={x}>{x}</option>)}</Select>}
     {modo === 'rango' && <>
-      <SelectorFecha className="input" label="Desde" valor={rango.desde} onElegir={(v) => v && setRango((r) => ({ desde: v, hasta: v > r.hasta ? v : r.hasta }))}>
-        <Icon name="calendar" size={14} /> Desde {corto(rango.desde)}</SelectorFecha>
-      <SelectorFecha className="input" label="Hasta" valor={rango.hasta} onElegir={(v) => v && setRango((r) => ({ desde: v < r.desde ? v : r.desde, hasta: v }))}>
-        <Icon name="calendar" size={14} /> Hasta {corto(rango.hasta)}</SelectorFecha>
+      <BotonRango className="input fecha-btn" label="Elegir fechas" valor={rango} onElegir={setRango}>
+        <Icon name="calendar" size={14} /> {corto(rango.desde)} al {corto(rango.hasta)}</BotonRango>
     </>}
   </>;
   return { p, hoy, controles };

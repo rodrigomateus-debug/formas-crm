@@ -19,7 +19,7 @@ interface Producto { clave: string; nombre: string; codigo: string | null; total
   talle?: string | null; grupo?: string | null; producto?: string | null }   // una prenda en varios talles (talles.ts): se reparte talle por talle
 interface Base { id: string; nombre: string; direccion: string }
 interface Datos { direcciones: Direccion[]; cantidades: Array<{ direccion_id: number; clave: string; cantidad: number }>; productos: Producto[]; varias: boolean;
-  sugerida: string | null; maps: boolean; sin_repartir: number; bases: Base[] }
+  sugerida: string | null; sugerida_de?: 'finnegans' | 'empresa' | null; maps: boolean; sin_repartir: number; bases: Base[] }
 export interface Sugerencia { place_id: string; texto: string; principal: string; secundario: string }
 
 const cant = (n: number) => n.toLocaleString('es-AR', { maximumFractionDigits: 2 });
@@ -228,7 +228,7 @@ function EditorDirecciones({ orderId, datos, varias: variasIn, onClose, onSaved 
                       ))}
                     </div>
                   : <BuscarDireccion valor={f.texto} validada={!!f.place_id} sesion={sesion} maps={datos.maps}
-                      sugerida={i === 0 && !datos.direcciones.length ? datos.sugerida : null}
+                      sugerida={i === 0 && !datos.direcciones.length ? datos.sugerida : null} sugeridaDe={datos.sugerida_de ?? 'empresa'}
                       onTexto={(texto) => setFila(f.key, { texto, place_id: null, validada: false })}
                       onElegir={(s) => setFila(f.key, { texto: s.texto, place_id: s.place_id, validada: true })} />}
                 <input className="input sm" placeholder={f.retira ? 'Detalle (opcional): quién retira, día y horario…' : 'Detalle (opcional): piso, depto, horario, quién recibe…'}
@@ -287,8 +287,8 @@ function EditorDirecciones({ orderId, datos, varias: variasIn, onClose, onSaved 
 }
 
 // Buscador de direcciones con las sugerencias de Google Maps (las pide el servidor, con la clave de Google).
-export function BuscarDireccion({ valor, validada, sesion, maps, sugerida, onTexto, onElegir, etiqueta = 'Dirección de entrega' }: {
-  valor: string; validada: boolean; sesion: string; maps: boolean; sugerida: string | null; onTexto: (t: string) => void; onElegir: (s: Sugerencia) => void; etiqueta?: string;
+export function BuscarDireccion({ valor, validada, sesion, maps, sugerida, sugeridaDe = 'empresa', onTexto, onElegir, etiqueta = 'Dirección de entrega' }: {
+  valor: string; validada: boolean; sesion: string; maps: boolean; sugerida: string | null; sugeridaDe?: 'finnegans' | 'empresa'; onTexto: (t: string) => void; onElegir: (s: Sugerencia) => void; etiqueta?: string;
 }) {
   const [abierto, setAbierto] = useState(false);
   const [lista, setLista] = useState<Sugerencia[]>([]);
@@ -340,7 +340,7 @@ export function BuscarDireccion({ valor, validada, sesion, maps, sugerida, onTex
       {validada && <div className="small ok-text"><Icon name="check" size={12} /> Validada con Google Maps</div>}
       {ayuda && <div className="small muted">{ayuda}</div>}
       {sugerida && !valor && (
-        <div className="small">La de la empresa: <button className="link-btn" onClick={() => { onTexto(sugerida); }}>{sugerida}</button>{maps ? ' (después elegila de la lista de Google)' : ''}</div>
+        <div className="small">{sugeridaDe === 'finnegans' ? 'La del pedido en Finnegans' : 'La de la empresa'}: <button className="link-btn" onClick={() => { onTexto(sugerida); }}>{sugerida}</button>{maps ? ' (después elegila de la lista de Google)' : ''}</div>
       )}
     </div>
   );

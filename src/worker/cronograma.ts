@@ -7,6 +7,7 @@ import { norm } from './clickup';
 import { CERRADOS, ESTADOS_PEC, claveProveedor, editarProduccion, estadosPec, lista, refrescarPdv, type FilaDb } from './produccion';
 import { finnegansPedidoVenta, finnegansToken } from './finnegans';
 import { ORDER_ANTICIPO, updateRecord } from './records';
+import { direccionDeEntrega } from '../../scripts/pedidos-totales.mjs';
 import { clavesDeTareas, direccionDesdeRuta, direccionesDePedidos, lugar as lugarGoogle, productosDelPedido, type DireccionPedido } from './direcciones';
 import { MODELO } from './remitos';
 import { normalizarUbicacion } from '../../web/src/localidades';
@@ -1283,10 +1284,14 @@ export function horarioDe(s: unknown): [number, number] | null {
   return d < h && h <= 24 * 60 ? [d, h] : null;
 }
 
-// La dirección de entrega del pedido de venta de Finnegans. El nombre exacto del campo no está documentado: se toma el
+// La dirección de entrega del pedido de venta de Finnegans. Sin los campos de Formas (USR_…), se toma el
 // primero que hable de la entrega (o del domicilio), sea un texto o un objeto con calle, número y localidad.
 export function direccionDeFinnegans(p: unknown): string | null {
   if (!p || typeof p !== 'object') return null;
+  // El pedido de venta de la API trae USR_DireccionEntrega como un número (no el texto) y USR_ObservacionesEntrega, donde
+  // muchas veces escriben la dirección (15/12/2026): con esos dos, la misma regla que el informe (scripts/pedidos-totales.mjs).
+  const pv = p as Record<string, unknown>;
+  if ('USR_DireccionEntrega' in pv || 'USR_ObservacionesEntrega' in pv) return direccionDeEntrega(pv.USR_DireccionEntrega, pv.USR_ObservacionesEntrega);
   const texto = (v: unknown): string | null => {
     if (typeof v === 'string') return v.trim().length > 4 ? v.trim() : null;
     if (v && typeof v === 'object' && !Array.isArray(v)) {

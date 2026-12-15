@@ -95,6 +95,53 @@ export function pedidosNuevos(filas, desde) {
   for (const k of anulados) delete out[k];
   return out;
 }
+// La dirección de entrega de cada pedido (pedido de Rodrigo del 15/12/2026: «la mayoría de los pedidos vienen sin dirección
+// de entrega»). En el informe hay dos campos del pedido de venta: «Dirección de entrega» (USRDIRECCIONENTREGA), que casi
+// nadie llena, y «Observaciones de entrega» (USROBSERVACIONESENTREGA), donde muchas veces escriben la dirección (en los
+// pedidos de la tienda llega sola: «Calle 123, Piso: 2, CP: 1234»). Medido el 15/12/2026 sobre 30 días: con la dirección
+// sola, 1 de 56 pedidos de Formas Shop y 31 de 99 de Corporate; sumando las observaciones, 53 de 56 y 69 de 99.
+// (En el pedido de venta que devuelve la API, USR_DireccionEntrega es un número, no el texto: por eso va del informe.)
+// Parece una dirección: tiene código postal («CP: 1428», «C.P. B1638»), o una calle con su altura («San Martín 2966», «Av. del
+// Libertador 1855»), sin contar «antes del 20», «contacto 1155…», «300 unidades» ni horarios. Con «piso»/«dpto» y un número, también.
+const NO_CALLE = new Set(['del', 'de', 'la', 'las', 'los', 'el', 'antes', 'hasta', 'desde', 'entre', 'contacto', 'tel', 'tél', 'cel', 'telefono', 'teléfono',
+  'whatsapp', 'wsp', 'hs', 'hora', 'horas', 'dia', 'día', 'dias', 'días', 'unidades', 'cantidad', 'total', 'pdv', 'pedido', 'oc', 'factura', 'remito',
+  'cajas', 'bultos', 'por', 'para', 'con', 'son', 'mas', 'más', 'aprox', 'semana', 'diciembre', 'enero', 'febrero', 'noviembre', 'año', 'mail']);
+export function pareceDireccion(s) {
+  const t = String(s ?? '');
+  if (/\b(cp|c\.p\.?|c[oó]digo postal)\s*:?\s*[a-z]?\d{4}/i.test(t)) return true;
+  if (/\b(piso|dpto|depto)\b/i.test(t) && /\d/.test(t)) return true;
+  for (const m of t.matchAll(/([a-záéíóúñ]{3,})\.?\s+(\d{2,5})\b(?!\s*(?:hs|hrs|horas|unid|uds|u\.|%|\/|:|de\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)))/gi)) {
+    if (!NO_CALLE.has(m[1].toLowerCase())) return true;
+  }
+  return false;
+}
+export function direccionDeEntrega(dir, obs) {
+  const limpio = (x) => String(x ?? '').replace(/\s+/g, ' ').trim();
+  const d = typeof dir === 'string' ? limpio(dir) : '';
+  if (d.length >= 8 && /[a-záéíóúñ]/i.test(d)) return d.slice(0, 300);
+  const o = limpio(obs);
+  // «Dirección de entrega: …» (como lo escriben en la tienda): desde ahí.
+  const conEtiqueta = o.match(/direcci[oó]n(?:\s+de)?\s+entrega\s*:\s*(.+)$/i)?.[1] ?? null;
+  const texto = conEtiqueta ?? o;
+  return texto.length >= 8 && pareceDireccion(texto) ? texto.slice(0, 300) : null;
+}
+// {"PEDVTASTP - 31277": "Calle 123, CP: 1234" | null, …}: de cada pedido, la dirección de cualquiera de sus renglones (null si
+// no tiene ninguna que parezca una dirección). Sin anulados ni objetivos de venta. Si un número estuviera en las dos
+// empresas, vale el de Formas (va primero).
+export function entregasPorPedido(filasPorEmpresa) {
+  const out = {};
+  for (const filas of filasPorEmpresa) {
+    const de = {};
+    for (const r of filas) {
+      const k = clavePedido(r.DOCNROINT);
+      if (!k || !/^PEDVTA(STP|FP|NE) - /.test(k) || /anulad/i.test(r.ESTADO ?? '')) continue;
+      if (de[k]) continue;
+      de[k] = direccionDeEntrega(r.USRDIRECCIONENTREGA, r.USROBSERVACIONESENTREGA);
+    }
+    for (const [k, v] of Object.entries(de)) if (!(k in out) || (!out[k] && v)) out[k] = v;
+  }
+  return out;
+}
 // Los pedidos anulados en Finnegans (todos sus renglones anulados): en el CRM pasan a «Anulado».
 export function pedidosAnulados(filas) {
   const vivos = new Set();
@@ -440,10 +487,13 @@ async function main() {
       // Formas Publicitarias y FP DEMO (EMPRESAS[1], donde va lo que no lleva IVA): el mismo negocio y la misma numeración,
       // así que sus pedidos entran como los de Formas.
       pedidos: { ...pedidosNuevos(filas[1] ?? [], masDias(hoy, -15)), ...pedidosNuevos(filas[0], masDias(hoy, -15)) },
-      anulados: [...pedidosAnulados(filas[0]), ...pedidosAnulados(filas[1] ?? [])] }) });
+      anulados: [...pedidosAnulados(filas[0]), ...pedidosAnulados(filas[1] ?? [])],
+      // La dirección de entrega de cada pedido (dirección u observaciones de entrega): la sugerida de «Entrega» y del Cronograma.
+      entregas: entregasPorPedido(filas) }) });
   if (!res.ok) throw new Error(`CRM /hooks/pedidos/totales: HTTP ${res.status}`);
   const r = await res.json();
   console.log(`CRM: ${r.pedidos} pedidos con pedido de Finnegans, ${r.cruzados} cruzan, ${r.actualizados} actualizados, ${r.propietarios ?? 0} con propietario nuevo (vendedor de Finnegans), ${r.fechas ?? 0} con fecha del pedido nueva.`);
+  if (r.entregas) console.log(`Direcciones de entrega: ${r.entregas.con_direccion} de ${r.entregas.pedidos} pedidos del Hub con dirección en Finnegans, ${r.entregas.cambiadas} nuevas o cambiadas.`);
   if (r.nuevos) console.log(`Pedidos nuevos de Finnegans: ${r.nuevos.recibidos} recientes, ${r.nuevos.creados} dados de alta, ${r.nuevos.completados} completados, ${r.nuevos.con_negocio} asociados a su negocio, ${r.nuevos.anulados ?? 0} pasados a anulado; ${r.nuevos.duplicados} números de PDV repetidos.`);
   // Si un informe falla no se manda nada (si no, todos los pedidos facturados quedarían en 0).
   const filasSaldo = await saldos(tok, hoy);

@@ -138,20 +138,21 @@ export async function direccionesDe(env: Env, orderId: number) {
   // Sugerencia para la primera carga (hay que confirmarla con Google): la del pedido de venta de Finnegans y, si no, la de la
   // empresa del pedido.
   let sugerida: string | null = null;
+  let sugeridaDe: 'finnegans' | 'empresa' | null = null;
   if (!direcciones.length) {
     const props = JSON.parse(pedido.props) as Record<string, unknown>;
     const fin = (await db.prepare('SELECT direccion FROM direcciones_finnegans WHERE record_id = ?').bind(orderId).first<{ direccion: string | null }>())?.direccion
       ?? (typeof props.direccion_entrega_finnegans === 'string' ? props.direccion_entrega_finnegans : null);
-    if (fin?.trim()) sugerida = fin.trim();
+    if (fin?.trim()) { sugerida = fin.trim(); sugeridaDe = 'finnegans'; }
   }
   if (!direcciones.length && !sugerida) {
     const emp = await db.prepare(`SELECT json_extract(r.props, '$.address') AS calle, json_extract(r.props, '$.city') AS ciudad, json_extract(r.props, '$.state') AS prov
       FROM associations a JOIN records r ON r.id = a.to_id AND r.archived = 0 WHERE a.from_id = ? AND a.to_type = 'company' ORDER BY a.is_primary DESC LIMIT 1`)
       .bind(orderId).first<{ calle: string | null; ciudad: string | null; prov: string | null }>();
-    if (emp?.calle) sugerida = [emp.calle, emp.ciudad, emp.prov].filter(Boolean).join(', ');
+    if (emp?.calle) { sugerida = [emp.calle, emp.ciudad, emp.prov].filter(Boolean).join(', '); sugeridaDe = 'empresa'; }
   }
   return {
-    pedido: pedido.name, direcciones, cantidades, productos: reparto, varias, sugerida, maps: mapsConfigurado(env),
+    pedido: pedido.name, direcciones, cantidades, productos: reparto, varias, sugerida, sugerida_de: sugeridaDe, maps: mapsConfigurado(env),
     sin_repartir: varias ? reparto.filter((p) => (p.quedan ?? 0) > 0).length : 0,
     // Dónde puede retirar el cliente: las direcciones de Formas (las bases del cronograma).
     bases: bases.map((b) => ({ id: b.id, nombre: b.nombre, direccion: b.direccion })),

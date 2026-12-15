@@ -881,6 +881,16 @@ function separar(v: unknown, esSegundo: (x: Record<string, unknown>) => boolean)
   return [uno, dos];
 }
 
+const CAMPOS_CAMBIO: Array<[string, string]> = [['comprobante', 'Comprobante'], ['cliente', 'Cliente'], ['cuit', 'CUIT'], ['fecha', 'Fecha'],
+  ['condicion', 'Condición'], ['neto', 'Neto'], ['iva', 'IVA'], ['percepcion', 'Percepción'], ['total', 'Total']];
+function queCambio(antes: Record<string, unknown> | undefined, ahora: Record<string, unknown>) {
+  if (!antes) return [];
+  const txt = (v: unknown) => (v == null || v === '' ? null : typeof v === 'number' ? (plata(v) ?? String(v)) : String(v).slice(0, 80));
+  const out = CAMPOS_CAMBIO.filter(([k]) => canonico(antes[k] ?? null) !== canonico(ahora[k] ?? null)).map(([k, campo]) => ({ campo, antes: txt(antes[k]), ahora: txt(ahora[k]) }));
+  if (canonico(antes.items ?? null) !== canonico(ahora.items ?? null)) out.push({ campo: 'Productos', antes: null, ahora: null });
+  return out.slice(0, 5);
+}
+
 export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unknown; body?: unknown; avisos?: unknown; cambios_ficha?: unknown; directa?: unknown; controles?: unknown; traba_nueva?: unknown }) {
   soloAgente(ctx);
   const f = await fila(env.DB, id);
@@ -903,6 +913,8 @@ export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unkn
     controles: Array.isArray(a.controles) ? a.controles.map((c) => String(c).slice(0, 300)).filter(Boolean).slice(0, 20) : [],
     traba_nueva,
     no_directa: null as string | null,
+    // Si ya había una propuesta, qué cambió de lo que se lee (tarjeta corta, 15/12/2026): «Fecha: 14/12 → 15/12».
+    que_cambio: queCambio(json<{ tabla?: Record<string, unknown> }>(f.propuesta)?.tabla, tabla),
   };
   const huella = await huellaDe(a.body);
   // Ya estaba aprobada y lo que se aprobó es lo mismo (cambió solo la fecha dentro del mes, el número o la identificación,

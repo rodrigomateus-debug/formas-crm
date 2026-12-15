@@ -20,7 +20,8 @@ const campos = run(`WITH u AS (SELECT c.record_id, c.prop, c.new_value, c.change
     (SELECT MAX(h.changed_at) FROM changes h WHERE h.record_id = u.record_id AND h.prop = u.prop AND h.source = 'hubspot') hs_at
   FROM u JOIN records r ON r.id = u.record_id
   WHERE u.rn = 1 AND COALESCE(CAST(json_extract(r.props, '$.' || u.prop) AS TEXT), '') != COALESCE(u.new_value, '')`)
-  .filter((x) => x.prop !== 'dealstage' || !x.hs_at || x.changed_at > x.hs_at);
+  .filter((x) => x.prop !== 'dealstage' || !x.hs_at || x.changed_at > x.hs_at)
+  .filter((x) => !(x.new_value != null && x.actual != null && x.new_value !== '' && !isNaN(+x.new_value) && +x.new_value === +x.actual));
 
 const asocs = run(`WITH u AS (SELECT c.record_id, CAST(substr(c.new_value, instr(c.new_value, ':') + 1) AS INTEGER) to_id, c.changed_at FROM changes c JOIN records r ON r.id = c.record_id
     WHERE c.prop = 'association' AND c.source NOT IN ('hubspot', 'revertir') AND c.new_value IS NOT NULL AND r.owner_id IN (${own}) AND r.archived = 0)

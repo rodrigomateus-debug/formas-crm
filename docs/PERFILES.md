@@ -13,7 +13,7 @@ ve). Se eligen en Configuración → Usuarios.
 | Marketing | Contactos, empresas y negocios de todos, Documentos y Consultas por WhatsApp; sin pedidos ni operaciones ([ver abajo](#perfil-marketing-pedido-de-rodrigo-del-01122026)). Va solo. |
 
 Permisos (para los que no son Admin): **Edita** crea y edita; **Edita y borra** además borra y restaura; **Solo mira** no
-cambia nada.
+cambia nada. Un mail de afuera de Formas (un invitado) solo puede tener **Solo mira** ([LOGIN.md](LOGIN.md#quién-entra)).
 
 ## Perfil Ventas (pedido de Rodrigo del 12/11/2026)
 

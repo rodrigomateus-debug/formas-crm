@@ -114,18 +114,25 @@ function nameFromEmail(email: string) {
   return email.split('@')[0].split(/[._-]/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 }
 
+// Los dominios de Formas (LOGIN_DOMINIOS). Un mail de otro dominio (un invitado de afuera, 03/12/2026) entra solo si está en
+// Configuración → Usuarios con permiso «Solo mira»: si le cambian el permiso, queda afuera en el próximo clic, aunque tenga la sesión abierta.
+export const dominiosFormas = (env: Env) => (env.LOGIN_DOMINIOS ?? 'formas.ar,formaspublicitarias.com,soutex.com.ar').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
+export const esDeFormas = (env: Env, email: string) => dominiosFormas(env).includes(email.toLowerCase().split('@')[1] ?? '');
+export const SOLO_MIRA_AFUERA = 'Un mail de afuera de Formas entra solo con permiso «Solo mira».';
+
 export async function userByEmail(env: Env, email: string): Promise<User> {
   const sinUsuario = () => new HttpError(403, `Tu mail (${email}) no tiene usuario en el CRM. Pedile a un administrador que te agregue en Configuración → Usuarios.`);
   const found = await env.DB.prepare('SELECT * FROM users WHERE email = ?').bind(email).first<User>();
   if (found) {
     if (found.deleted_at) throw sinUsuario();
     if (!found.active) throw new HttpError(403, 'Tu usuario está desactivado en el CRM.');
+    if (found.role !== 'viewer' && !esDeFormas(env, found.email)) throw new HttpError(403, SOLO_MIRA_AFUERA);
     return found;
   }
   // Quién entra lo decide la lista de Configuración → Usuarios: Access solo verifica que el mail sea de Formas.
   // Las únicas altas automáticas son el primer usuario y ADMIN_EMAIL, para que el CRM nunca quede sin administrador.
   const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>();
-  const isAdmin = (count?.n ?? 0) === 0 || (env.ADMIN_EMAIL && env.ADMIN_EMAIL.toLowerCase() === email.toLowerCase());
+  const isAdmin = ((count?.n ?? 0) === 0 && esDeFormas(env, email)) || (env.ADMIN_EMAIL && env.ADMIN_EMAIL.toLowerCase() === email.toLowerCase());
   if (!isAdmin) throw sinUsuario();
   return (await env.DB.prepare("INSERT INTO users (email, name, role, profile) VALUES (?, ?, 'admin', 'admin') RETURNING *")
     .bind(email, nameFromEmail(email)).first<User>())!;

@@ -2,17 +2,16 @@ import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { conReintentos, esSobrecargaD1, Sobrecarga } from './sobrecarga';
-import { COOKIE_SESION, DIAS_SESION, firmar, leerCookie, leerFirmado, nuevaSesion, userByEmail } from './auth';
+import { COOKIE_SESION, DIAS_SESION, esDeFormas, firmar, leerCookie, leerFirmado, nuevaSesion, userByEmail } from './auth';
 
 // Login propio del CRM (pedido de Rodrigo del 12/11/2026): una pantalla con el Design System de Formas, la imagen
 // (productos con el logo de Formas) a un lado y «Ingresar con Google» al otro, en lugar de la pantalla genérica de Cloudflare Access. Se entra
 // solo con Google: el mail tiene que ser de un dominio de Formas (LOGIN_DOMINIOS) y estar como usuario activo en
-// Configuración → Usuarios (userByEmail). La sesión es una cookie firmada (auth.ts). Puesta en marcha: docs/LOGIN.md.
+// Configuración → Usuarios (userByEmail). Un mail de otro dominio entra solo si es usuario activo con «Solo mira» (auth.ts). La sesión es una cookie firmada (auth.ts). Puesta en marcha: docs/LOGIN.md.
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const login = new Hono<App>();
 
-const DOMINIOS = (env: Env) => (env.LOGIN_DOMINIOS ?? 'formas.ar,formaspublicitarias.com,soutex.com.ar').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
 const configurado = (env: Env) => !!(env.GOOGLE_OAUTH_CLIENT_ID && env.GOOGLE_OAUTH_CLIENT_SECRET && env.SESSION_SECRET);
 const COOKIE_IDA = 'crm_login';   // el estado del ida y vuelta a Google (10 minutos)
 // Solo se vuelve a una página del mismo CRM («/pedidos/123»), nunca a otro sitio.
@@ -88,12 +87,13 @@ login.get('/auth/google/callback', async (c) => {
     && (claims.exp ?? 0) * 1000 > Date.now() && claims.nonce === ida.nonce && claims.email_verified === true && !!claims.email;
   if (!ok) return fallo('google', ida.volver);
   const email = claims!.email!.toLowerCase();
-  if (!DOMINIOS(c.env).includes(email.split('@')[1] ?? '')) return fallo('dominio', ida.volver);
   try {
     await conReintentos(() => userByEmail(c.env, email));
   } catch (e) {
     // Base con mucha carga: un aviso en la pantalla de ingreso, nunca el error crudo de D1.
     if (e instanceof Sobrecarga || esSobrecargaD1(e)) return fallo('carga', ida.volver);
+    // Otro dominio sin usuario «Solo mira»: el mismo aviso de siempre (no dice si el mail está o no en el CRM).
+    if (!esDeFormas(c.env, email)) return fallo('dominio', ida.volver);
     return fallo(e instanceof HttpError && /desactivado/.test(e.message) ? 'desactivado' : 'usuario', ida.volver);
   }
   c.header('set-cookie', borrarIda);

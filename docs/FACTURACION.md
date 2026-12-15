@@ -130,6 +130,26 @@ aprobación. Siguen valiendo las huellas de antes (sin número, y con número) p
 la misma identificación que usa el sincronizador de `finnegans.ts`, que no la duplica) y, si tiene CAE, en «Número de
 factura». El PDF lo sigue bajando el workflow «Facturas de pedidos (PDF)».
 
+## En espera y errores sin grabar (15/12/2026)
+
+**En espera.** Cuando algo de afuera frena una o varias facturas (el caso del 15/12/2026: la A-00006-00010213 de Corporate
+sin CAE frenaba todas las Factura A de Formas, porque ARCA rechaza una factura si la anterior del talonario no tiene CAE), el
+agente no cierra con error: llama a `facturacion_esperar` con el bloqueo (título, clave para no duplicarlo, quién lo
+resuelve). La solicitud queda «En espera» con su aprobación (`facturaciones.bloqueo_id`, tabla `facturacion_bloqueos`,
+migración 0148), no aparece en `facturacion_pendientes` ni despierta al agente, y el recuadro dice qué falta y quién lo
+resuelve. Avisa una vez a quien aprueba (por bloqueo) y a quien pidió cada factura.
+
+Se resuelve con «Ya se resolvió» en el recuadro (quienes aprueban), con `facturacion_bloqueos` (`resolver`) desde Claude
+(quienes aprueban, administradores y el agente) o con `POST /facturacion/bloqueos/:id/resolver`. Al resolverse, las
+solicitudes que lo esperaban siguen solas: las aprobadas se emiten sin volver a aprobar. El agente revisa los bloqueos
+abiertos en cada corrida (`facturacion_pendientes` los trae con `accion: revisar_bloqueo`) y los marca resueltos cuando
+comprueba que ya no frenan.
+
+**Error sin grabar.** Si `facturacion_resultado` llega con error y no se grabó nada en Finnegans (antes de
+`facturacion_emitiendo`, o después con `grabado: false`), la solicitud no se cierra: queda con el motivo y el botón «Ya está
+resuelto: reintentá» (una pregunta con `error: true`), con la aprobación guardada. Si se pudo haber grabado algo, se cierra
+con error como antes, para que una persona lo revise.
+
 ## Avisos
 
 Por la campanita (`avisos.kind = 'facturacion'`), con las reglas del 15/12/2026 (pedido de Rodrigo: muchas notificaciones,

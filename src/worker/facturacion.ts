@@ -37,6 +37,7 @@ const CERRADOS: Estado[] = ['emitida', 'cancelada', 'error'];
 // La aprobación ya no vence a las 24 horas (15/12/2026): vale mientras no cambie lo que se aprobó y siga siendo el mismo mes.
 const TOMA_DURA = 30 * 60_000;            // un agente tiene la solicitud tomada 30 minutos; después la puede tomar otro
 const MAX_TEXTO = 4000;
+const REINTENTAR = 'Ya está resuelto: reintentá';
 
 export interface FacturacionRow {
   id: number; record_id: number; estado: Estado; nota: string | null; pedido_finnegans: string | null; solicitada_por: number;
@@ -44,6 +45,7 @@ export interface FacturacionRow {
   aprobada_huella: string | null; enviar_mail: number | null; tomada_at: string | null; agente_sesion: string | null;
   factura_ie: string | null; factura_numero: string | null; cae: string | null; cae_vto: string | null; total: number | null;
   error: string | null; created_at: string; updated_at: string | null; cerrada_at: string | null; directa: number | null;
+  bloqueo_id: number | null;
 }
 
 // ---------- Configuración ----------
@@ -160,6 +162,8 @@ async function vista(db: D1Database, f: FacturacionRow, conEventos = true) {
     directa: !!f.directa,
     factura: f.factura_numero || f.factura_ie ? { ie: f.factura_ie, numero: f.factura_numero, cae: f.cae, cae_vto: f.cae_vto, total: f.total } : null,
     error: f.error, agente_sesion: f.agente_sesion, cerrada_at: f.cerrada_at,
+    // Esperando algo de afuera (15/12/2026): qué, quién lo resuelve y desde cuándo. Sigue sola cuando se resuelve.
+    en_espera: f.bloqueo_id ? await bloqueoVista(db, f.bloqueo_id) : null,
     // Si salió el mail de la factura y a quién (lo deja el agente con facturacion_mail; pedido de Rodrigo del 07/12/2026).
     mail: f.estado === 'emitida' ? await mailDe(db, f.id) : null,
     ...(conEventos ? { eventos: await eventos(db, f.id) } : {}),
@@ -478,6 +482,87 @@ export async function editarTraba(env: Env, ctx: Ctx, id: number, b: { titulo?: 
     .bind(titulo, como, activa, now(), id).first<Traba>();
 }
 
+// ---------- En espera de algo de afuera (15/12/2026) ----------
+
+// Un bloqueo frena una o varias facturas por algo que no depende del agente ni de quien aprueba (el caso de la mañana del
+// 15/12/2026: la A-00006-00010213 de Corporate sin CAE frenaba todas las Factura A de Formas). Lo abre el agente con
+// facturacion_esperar; mientras está abierto, las solicitudes que lo esperan quedan «En espera» con su aprobación, sin
+// avisos repetidos. Lo marcan resuelto quienes aprueban, los administradores o el agente (cuando ve que ya está), y las
+// solicitudes siguen solas. Lo ven los mismos que ven las trabas conocidas.
+export interface Bloqueo { id: number; titulo: string; detalle: string | null; responsable: string | null; clave: string | null; facturacion_id: number | null;
+  created_by: number | null; created_at: string; resuelto_at: string | null; resuelto_por: number | null; como_se_resolvio: string | null }
+
+async function bloqueoVista(db: D1Database, id: number) {
+  const b = await db.prepare('SELECT * FROM facturacion_bloqueos WHERE id = ?').bind(id).first<Bloqueo>();
+  return b && !b.resuelto_at ? { id: b.id, titulo: b.titulo, detalle: b.detalle, responsable: b.responsable, desde: b.created_at } : null;
+}
+
+function veBloqueos(env: Env, u: User) { return esAgente(u) || apruebaFacturas(env, u) || u.role === 'admin'; }
+
+export async function listarBloqueos(env: Env, ctx: Ctx, todos = false) {
+  if (!veBloqueos(env, ctx.user)) throw new HttpError(403, 'Los bloqueos de facturación los ven el agente, los administradores y quienes aprueban facturas.');
+  const { results } = await env.DB.prepare(`SELECT b.*, u.name AS resuelto_por_nombre,
+      (SELECT json_group_array(json_object('id', f.id, 'record_id', f.record_id, 'pedido', r.name)) FROM facturaciones f JOIN records r ON r.id = f.record_id WHERE f.bloqueo_id = b.id) AS esperando
+    FROM facturacion_bloqueos b LEFT JOIN users u ON u.id = b.resuelto_por ${todos ? '' : 'WHERE b.resuelto_at IS NULL'} ORDER BY b.resuelto_at IS NOT NULL, b.id DESC LIMIT 50`)
+    .all<Bloqueo & { resuelto_por_nombre: string | null; esperando: string }>();
+  return results.map((b) => ({ id: b.id, titulo: b.titulo, detalle: b.detalle, responsable: b.responsable, clave: b.clave, desde: b.created_at,
+    resuelto_at: b.resuelto_at, resuelto_por: b.resuelto_por_nombre, como_se_resolvio: b.como_se_resolvio,
+    esperando: json<Array<{ id: number; record_id: number; pedido: string }>>(b.esperando) ?? [] }));
+}
+
+// El agente deja la solicitud en espera de un bloqueo (lo reusa si ya hay uno abierto con la misma clave o el mismo título).
+export async function esperar(env: Env, ctx: Ctx, id: number, a: Record<string, unknown>) {
+  soloAgente(ctx);
+  const f = await fila(env.DB, id);
+  abiertaAgente(f, ['en_revision', 'aprobada', 'emitiendo']);
+  if (f.estado === 'emitiendo' && a.grabado !== false) {
+    throw new HttpError(409, 'Está emitiendo: solo queda en espera si no se grabó nada (grabado: false). Si se grabó algo, cerrala con facturacion_resultado.');
+  }
+  let b: Bloqueo | null = null;
+  if (a.bloqueo_id != null) {
+    b = await env.DB.prepare('SELECT * FROM facturacion_bloqueos WHERE id = ? AND resuelto_at IS NULL').bind(Number(a.bloqueo_id)).first<Bloqueo>();
+    if (!b) throw new HttpError(404, 'Ese bloqueo no existe o ya se resolvió.');
+  }
+  const titulo = a.titulo != null ? corto(texto(a.titulo, 'el título del bloqueo')!, 120) : null;
+  const clave = a.clave ? String(a.clave).trim().slice(0, 120) : null;
+  if (!b && (clave || titulo)) {
+    b = await env.DB.prepare('SELECT * FROM facturacion_bloqueos WHERE resuelto_at IS NULL AND ((? IS NOT NULL AND clave = ?) OR titulo = ?) ORDER BY id LIMIT 1')
+      .bind(clave, clave, titulo).first<Bloqueo>();
+  }
+  const nuevo = !b;
+  if (!b) {
+    if (!titulo) throw new HttpError(400, 'Falta el título del bloqueo (o bloqueo_id de uno abierto).');
+    b = await env.DB.prepare('INSERT INTO facturacion_bloqueos (titulo, detalle, responsable, clave, facturacion_id, created_by) VALUES (?, ?, ?, ?, ?, ?) RETURNING *')
+      .bind(titulo, texto(a.detalle, 'el detalle', true), a.responsable ? String(a.responsable).trim().slice(0, 120) : null, clave, f.id,
+        ctx.user.agente_facturacion ? null : ctx.user.id).first<Bloqueo>();
+  }
+  // Con aprobación, vuelve a «aprobada» (la emite cuando se resuelva); sin ella, a la cola para revisarla de nuevo.
+  const estado: Estado = f.aprobada_at && f.aprobada_huella ? 'aprobada' : 'solicitada';
+  const g = await pasar(env.DB, f, ['en_revision', 'aprobada', 'emitiendo'], { estado, bloqueo_id: b!.id, tomada_at: null, factura_ie: f.estado === 'emitiendo' ? null : f.factura_ie });
+  await evento(env.DB, ctx, f.id, 'espera', `${b!.titulo}${b!.responsable ? ` (lo resuelve ${b!.responsable})` : ''}`);
+  // Un aviso por bloqueo a quien aprueba (el primero); a quien la pidió, el de su pedido.
+  await avisar(env, ctx, g, { solicitante: true, aprobadores: nuevo }, `En espera: ${b!.titulo}`);
+  return { ...(await vista(env.DB, g, false)), bloqueo: { id: b!.id, titulo: b!.titulo, nuevo } };
+}
+
+export async function resolverBloqueo(env: Env, ctx: Ctx, id: number, a: { como?: unknown }) {
+  if (ctx.realUser) throw new HttpError(403, 'Mirando como otro usuario no se puede cambiar nada.');
+  if (!veBloqueos(env, ctx.user)) throw new HttpError(403, 'Los bloqueos de facturación los resuelven quienes aprueban facturas, los administradores o el agente.');
+  const b = await env.DB.prepare('SELECT * FROM facturacion_bloqueos WHERE id = ?').bind(id).first<Bloqueo>();
+  if (!b) throw new HttpError(404, 'No existe ese bloqueo.');
+  if (b.resuelto_at) return { ok: true, ya_estaba: true, siguen: 0 };
+  const como = texto(a.como, 'cómo se resolvió', true);
+  await env.DB.prepare('UPDATE facturacion_bloqueos SET resuelto_at = ?, resuelto_por = ?, como_se_resolvio = ? WHERE id = ? AND resuelto_at IS NULL')
+    .bind(now(), ctx.user.agente_facturacion ? null : ctx.user.id, como, id).run();
+  const { results } = await env.DB.prepare('SELECT * FROM facturaciones WHERE bloqueo_id = ?').bind(id).all<FacturacionRow>();
+  for (const f of results) {
+    await env.DB.prepare('UPDATE facturaciones SET bloqueo_id = NULL, tomada_at = NULL, updated_at = ? WHERE id = ?').bind(now(), f.id).run();
+    await evento(env.DB, ctx, f.id, 'mensaje', `Se resolvió: ${b.titulo}${como ? ` (${como})` : ''}. Sigue sola.`);
+    await resolverAvisos(env.DB, f.record_id);
+  }
+  return { ok: true, siguen: results.length };
+}
+
 // ---------- El agente (por el MCP) ----------
 
 function soloAgente(ctx: Ctx) {
@@ -489,13 +574,18 @@ function soloAgente(ctx: Ctx) {
 export async function pendientesAgente(env: Env, ctx: Ctx) {
   soloAgente(ctx);
   const { results } = await env.DB.prepare(`SELECT f.*, r.name AS pedido_nombre FROM facturaciones f JOIN records r ON r.id = f.record_id
-    WHERE f.estado IN ('solicitada', 'en_revision', 'aprobada', 'emitiendo') ORDER BY f.id`).all<FacturacionRow & { pedido_nombre: string }>();
+    WHERE f.estado IN ('solicitada', 'en_revision', 'aprobada', 'emitiendo') AND f.bloqueo_id IS NULL ORDER BY f.id`).all<FacturacionRow & { pedido_nombre: string }>();
   // Las «en revisión» solo si la corrida que las tomó se cortó (más de 30 minutos): las retoma otra.
-  return results.filter((f) => f.estado !== 'en_revision' || !f.tomada_at || Date.now() - Date.parse(f.tomada_at) >= TOMA_DURA).map((f) => ({
+  const solicitudes = results.filter((f) => f.estado !== 'en_revision' || !f.tomada_at || Date.now() - Date.parse(f.tomada_at) >= TOMA_DURA).map((f) => ({
     id: f.id, pedido: f.pedido_nombre, record_id: f.record_id, pedido_finnegans: f.pedido_finnegans, estado: f.estado,
     accion: f.estado === 'aprobada' ? 'emitir' : f.estado === 'emitiendo' ? 'retomar_emision' : 'revisar',
     tomada: !!f.tomada_at && Date.now() - Date.parse(f.tomada_at) < TOMA_DURA,
   }));
+  // Los bloqueos abiertos (15/12/2026): el agente mira si ya se resolvieron (por ejemplo, si la factura que frenaba ya tiene
+  // CAE) y, si es así, los marca resueltos con facturacion_bloqueos; las solicitudes que esperaban siguen solas.
+  const { results: bl } = await env.DB.prepare(`SELECT b.*, (SELECT COUNT(*) FROM facturaciones f WHERE f.bloqueo_id = b.id) AS esperando
+    FROM facturacion_bloqueos b WHERE b.resuelto_at IS NULL ORDER BY b.id`).all<Bloqueo & { esperando: number }>();
+  return [...solicitudes, ...bl.map((b) => ({ id: null, accion: 'revisar_bloqueo', bloqueo_id: b.id, titulo: b.titulo, clave: b.clave, esperando: b.esperando }))];
 }
 
 // Tomar una solicitud: devuelve todo lo que el agente necesita (pedido, historial, propuesta y aprobación) y qué hacer.
@@ -509,7 +599,8 @@ export async function tomar(env: Env, ctx: Ctx, id: number, a: { sesion?: unknow
   }
   const sesion = a.sesion ? String(a.sesion).slice(0, 500) : f.agente_sesion;
   let accion: 'revisar' | 'emitir' | 'retomar_emision' | 'nada';
-  if (f.estado === 'solicitada') {
+  if (f.bloqueo_id) accion = 'nada';   // en espera de un bloqueo: sigue sola cuando se resuelva
+  else if (f.estado === 'solicitada') {
     f = await pasar(env.DB, f, ['solicitada'], { estado: 'en_revision', tomada_at: now(), agente_sesion: sesion });
     accion = 'revisar';
   } else if (f.estado === 'en_revision') {
@@ -544,7 +635,7 @@ export async function tomar(env: Env, ctx: Ctx, id: number, a: { sesion?: unknow
         + 'con la IdentificacionExterna ANTES del POST, grabá, controlá con el GET, pedí el CAE según el skill y terminá con facturacion_resultado.',
       retomar_emision: 'Una sesión anterior empezó a grabar y no terminó. NO repitas el POST: hacé GET facturaVenta/<factura_ie>. Si existe, seguí desde ahí '
         + '(control y CAE) y terminá con facturacion_resultado; si da 404, nada quedó grabado: terminá con facturacion_resultado estado error explicándolo.',
-      nada: 'No hay nada para hacer con esta solicitud ahora.',
+      nada: f.bloqueo_id ? 'Está en espera de un bloqueo (en_espera): no hagas nada; sigue sola cuando se resuelva.' : 'No hay nada para hacer con esta solicitud ahora.',
     }[accion],
     solicitud: await vista(env.DB, f),
     aprobada_huella: f.aprobada_huella,
@@ -759,7 +850,14 @@ export async function resultado(env: Env, ctx: Ctx, id: number, a: Record<string
   abiertaAgente(f, ok ? ['emitiendo'] : ['en_revision', 'aprobada', 'emitiendo']);
   const detalle = texto(a.detalle, 'el detalle', ok);
   if (!ok) {
-    const g = await pasar(env.DB, f, ['en_revision', 'aprobada', 'emitiendo'], { estado: 'error', error: detalle });
+    // Si no se grabó nada en Finnegans (antes de emitiendo, o emitiendo con grabado: false), la solicitud no se cierra
+    // (15/12/2026: el 32096 terminó en error y hubo que pedirlo de nuevo): queda como una pregunta con «Reintentar», con la
+    // aprobación guardada. Si se pudo haber grabado algo, se cierra con error como siempre, para que una persona lo mire.
+    const sinGrabar = f.estado !== 'emitiendo' || a.grabado === false;
+    const g = sinGrabar
+      ? await pasar(env.DB, f, ['en_revision', 'aprobada', 'emitiendo'], { estado: 'con_preguntas', error: detalle, tomada_at: null, factura_ie: null,
+        pregunta: JSON.stringify({ texto: `No se pudo facturar: ${detalle}`, opciones: [REINTENTAR], error: true }) })
+      : await pasar(env.DB, f, ['en_revision', 'aprobada', 'emitiendo'], { estado: 'error', error: detalle });
     await evento(env.DB, ctx, f.id, 'error', detalle);
     const resumen = a.resumen ? String(a.resumen).trim() : '';
     await avisar(env, ctx, g, { solicitante: true, aprobadores: true }, `No se pudo facturar: ${resumen || primeraOracion(detalle ?? '')}`);

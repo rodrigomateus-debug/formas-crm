@@ -290,7 +290,10 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   await api('PUT', '/facturacion/config', { activa: true });
   await mcp('facturacion_tomar', { id: cuarta.id });
   const err = (await mcp('facturacion_resultado', { id: cuarta.id, estado: 'error', detalle: 'El pedido ya estaba facturado (Finalizado).' })).structuredContent;
-  assert.equal(err.estado, 'error');
+  // Sin nada grabado, el error no cierra la solicitud (15/12/2026): queda con «Reintentar» (o se cancela).
+  assert.equal(err.estado, 'con_preguntas');
+  assert.equal(err.pregunta.error, true);
+  assert.equal((await api('POST', `/facturaciones/${cuarta.id}/cancelar`, { texto: 'Ya estaba facturado' })).data.estado, 'cancelada');
 });
 
 test('facturación: un pedido ya facturado (factura adjunta y nada por facturar) no muestra Facturar ni deja pedir', async () => {

@@ -13,7 +13,8 @@ interface Item { producto?: string; descripcion?: string; cantidad?: number; pre
 type Tabla = Record<string, unknown> & { items?: Item[] };
 interface Solicitud {
   id: number; estado: Estado; nota: string | null; pedido_finnegans: string | null; solicitada_por: { id: number; name: string | null };
-  created_at: string; pregunta: { texto: string; opciones?: string[] } | null;
+  created_at: string; pregunta: { texto: string; opciones?: string[]; error?: boolean } | null;
+  en_espera?: { id: number; titulo: string; detalle: string | null; responsable: string | null; desde: string } | null;
   propuesta: { tabla: Tabla; body: unknown; avisos: string[]; cambios_ficha: string[]; controles?: string[];
     traba_nueva?: { titulo: string; detalle?: string } | null; no_directa?: string | null } | null; huella: string | null;
   aprobada: { por: string | null; at: string | null; enviar_mail: boolean; directa?: boolean } | null; directa?: boolean;
@@ -65,11 +66,15 @@ function EstadoClaro({ s, d }: { s: Solicitud; d: Vista }) {
   const ev = s.eventos ?? [];
   const enCamino = ev.length > 0 && ev[ev.length - 1].tipo === 'disparo';
   const [clase, titulo, detalle]: [string, string, string | null] = (() => {
+    // En espera de algo de afuera (15/12/2026): qué falta y quién lo resuelve; sigue sola, sin pedirla de nuevo.
+    if (s.en_espera) return ['warn', 'En espera', `Esperando${s.en_espera.responsable ? ` a ${s.en_espera.responsable}` : ''}: ${s.en_espera.titulo}. `
+      + `Sigue sola cuando se resuelva${s.aprobada ? ', sin volver a autorizarla' : ''}.`];
     switch (s.estado) {
       case 'solicitada': return ['info', 'En cola', enCamino ? 'El agente ya arrancó: la revisa en unos minutos.' : apagado ? 'El agente está apagado: no la toma hasta que prendan la facturación (Configuración → Facturación).'
         : prox ? `El agente la toma en la próxima tanda, ${prox}.` : 'El agente la toma en la próxima tanda.'];
       case 'en_revision': return ['info', 'En proceso', 'El agente la está revisando.'];
-      case 'con_preguntas': return ['warn', 'Esperando una respuesta', s.aprobada
+      case 'con_preguntas': if (s.pregunta?.error) return ['bad', 'No se pudo facturar', 'No se grabó nada en Finnegans. Cuando esté resuelto, tocá «Ya está resuelto: reintentá».'];
+        return ['warn', 'Esperando una respuesta', s.aprobada
         ? 'El agente preguntó algo: contestalo acá abajo. Ya estaba autorizada: si la factura no cambia, sale sin volver a autorizarla.'
         : 'El agente preguntó algo: contestalo acá abajo para que siga.'];
       case 'para_aprobar': {
@@ -116,7 +121,7 @@ const ABIERTA: Estado[] = ['solicitada', 'en_revision', 'con_preguntas', 'para_a
 
 const EVENTO: Record<string, string> = {
   solicitud: 'pidió la factura', urgente: 'pidió que el agente la revise ya', disparo: 'arrancó a trabajarla', mail: 'mandó el mail', mail_error: 'no pudo mandar el mail', respuesta: 'respondió', cambios: 'pidió cambios', aprobacion: 'aprobó la emisión', cancelacion: 'canceló',
-  pregunta: 'preguntó', propuesta: 'propuso la factura', directa: 'la dio por caso normal y la emite sin aprobación', emitida: 'emitió la factura', error: 'no pudo facturar', mensaje: '',
+  pregunta: 'preguntó', propuesta: 'propuso la factura', directa: 'la dio por caso normal y la emite sin aprobación', emitida: 'emitió la factura', error: 'no pudo facturar', mensaje: '', espera: 'la dejó en espera',
 };
 
 // Importes exactos, con centavos: es lo que se aprueba (fmtMoney redondea a «$ 2,5 M»).
@@ -320,7 +325,7 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
   }
   return (
     <div className="panel">
-      <div className="panel-head"><h3>Facturación</h3>{s && <span className={`tag ${ESTADO[s.estado].tag}`}>{esReaprobacion(s) ? 'Volver a autorizar' : ESTADO[s.estado].label}</span>}</div>
+      <div className="panel-head"><h3>Facturación</h3>{s && <span className={`tag ${s.en_espera ? 'warn' : s.pregunta?.error ? 'bad' : ESTADO[s.estado].tag}`}>{s.en_espera ? 'En espera' : s.pregunta?.error ? 'No se pudo' : esReaprobacion(s) ? 'Volver a autorizar' : ESTADO[s.estado].label}</span>}</div>
       <div className="panel-body stack" style={{ gap: 10 }}>
         {s && (abierta || s.estado !== 'cancelada') && (
           <>
@@ -333,9 +338,21 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
             )}
             <MailFactura s={s} />
             {s.estado === 'error' && s.error && <div className="fact-row bad">{s.error}</div>}
+            {s.en_espera && (
+              <div className="stack" style={{ gap: 6 }}>
+                {s.en_espera.detalle && <div className="fact-row warn small">{s.en_espera.detalle}</div>}
+                {d.puede_aprobar && (
+                  <button className="btn sm ok" style={{ alignSelf: 'flex-start' }} disabled={ocupado}
+                    title="Lo que frenaba ya está resuelto: esta y las demás facturas que lo esperaban siguen solas"
+                    onClick={() => hacer(() => http('POST', `/facturacion/bloqueos/${s.en_espera!.id}/resolver`, {}), 'Listo: las facturas que esperaban siguen solas')}>
+                    <Icon name="check" size={14} />Ya se resolvió
+                  </button>
+                )}
+              </div>
+            )}
             {s.estado === 'con_preguntas' && s.pregunta && (
               <div className="stack" style={{ gap: 6 }}>
-                <div className="fact-row warn"><b>El agente pregunta:</b> {s.pregunta.texto}</div>
+                <div className={`fact-row ${s.pregunta.error ? 'bad' : 'warn'}`}>{s.pregunta.error ? s.pregunta.texto : <><b>El agente pregunta:</b> {s.pregunta.texto}</>}</div>
                 {d.puede_responder && (
                   <>
                     {!!s.pregunta.opciones?.length && (
@@ -383,7 +400,7 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
             {d.puede_aprobar && s.agente_sesion && /^https:\/\//.test(s.agente_sesion) && (
               <a className="small" href={s.agente_sesion} target="_blank" rel="noreferrer">Ver la sesión del agente</a>
             )}
-            {d.urgente && d.puede_responder && ['solicitada', 'en_revision', 'aprobada', 'emitiendo'].includes(s.estado) && (
+            {d.urgente && d.puede_responder && !s.en_espera && ['solicitada', 'en_revision', 'aprobada', 'emitiendo'].includes(s.estado) && (
               <div className="row wrap" style={{ gap: 8 }}>
                 <button className="btn sm" disabled={ocupado} title="El agente corre solo cada hora en horario laboral. Esto lo despierta ahora."
                   onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/urgente`, {}), 'Listo: el agente arranca en un par de minutos')}><Icon name="timer" size={14} />Urgente: revisarla ya</button>

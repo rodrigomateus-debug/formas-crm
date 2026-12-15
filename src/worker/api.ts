@@ -3,7 +3,7 @@ import { borradorImpresor } from './produccionhub';
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
 import { despertarAgente, estadoDisparo, pedirUrgente } from './facturacionDisparo';
-import { aprobar, cancelar, crearTraba, editarTraba, facturacionConfig, facturacionDelPedido, guardarFacturacionConfig, listarTrabas, pedirCambios, pedirFactura, responder } from './facturacion';
+import { aprobar, cancelar, crearTraba, editarTraba, facturacionConfig, facturacionDelPedido, guardarFacturacionConfig, listarBloqueos, listarTrabas, pedirCambios, pedirFactura, resolverBloqueo, responder } from './facturacion';
 import { Hono } from 'hono';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, now, OBJECT_TYPES, PROFILES } from './env';
@@ -1327,6 +1327,10 @@ api.post('/facturacion/despertar', async (c) => {
 api.put('/facturacion/config', async (c) => c.json(await guardarFacturacionConfig(c.env, c.get('ctx'), await c.req.json())));
 // Trabas conocidas del agente de facturación (10/12/2026): las ven el agente, los administradores y quienes aprueban; las
 // cargan y cambian quienes aprueban facturas. ?todas=1 incluye las desactivadas.
+// Bloqueos que dejan facturas «en espera» (15/12/2026): los ven el agente, los administradores y quienes aprueban; al
+// marcarlo resuelto, las solicitudes que lo esperaban siguen solas (despierta al agente). ?todos=1 incluye los resueltos.
+api.get('/facturacion/bloqueos', async (c) => c.json(await listarBloqueos(c.env, c.get('ctx'), c.req.query('todos') === '1')));
+api.post('/facturacion/bloqueos/:id/resolver', async (c) => { const r = await resolverBloqueo(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json().catch(() => ({}))); despertar(c); return c.json(r); });
 api.get('/facturacion/trabas', async (c) => c.json(await listarTrabas(c.env, c.get('ctx'), c.req.query('todas') === '1')));
 api.post('/facturacion/trabas', async (c) => c.json(await crearTraba(c.env, c.get('ctx'), await c.req.json()), 201));
 api.patch('/facturacion/trabas/:id', async (c) => c.json(await editarTraba(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));

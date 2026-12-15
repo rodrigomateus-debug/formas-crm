@@ -123,9 +123,21 @@ factura». El PDF lo sigue bajando el workflow «Facturas de pedidos (PDF)».
 
 ## Avisos
 
-Por la campanita (`avisos.kind = 'facturacion'`): a quienes aprueban cuando se pide, cuando hay una propuesta y cuando
-vence una aprobación; a quien la pidió y a quienes aprueban cuando el agente pregunta, cuando se emite y cuando hay un
-error. En la línea de tiempo del pedido quedan una nota al pedirla y otra al emitirla.
+Por la campanita (`avisos.kind = 'facturacion'`), con las reglas del 15/12/2026 (pedido de Rodrigo: muchas notificaciones,
+explicaciones largas y sin saber qué quedaba pendiente):
+
+- **Uno solo por pedido y persona.** Cada aviso nuevo reemplaza a los anteriores de ese pedido: la campanita muestra el
+  estado de hoy; la historia queda en el recuadro del pedido.
+- **Solo a quien le toca hacer algo.** Pedir no avisa. A quienes aprueban: «Lista para aprobar · FC A · $ …», «Cambió la
+  propuesta: aprobala de nuevo», «Traba nueva: …», las preguntas y los errores. A quien la pidió: las preguntas, los
+  errores, «Emitida A-… · $ …» y, si el mail no salió, «Emitida A-…, pero el mail no salió: mandala vos».
+- **Una línea** (hasta 80 caracteres). El agente manda `titulo` en `facturacion_preguntar` y `resumen` en
+  `facturacion_resultado` (error); si no, el Hub toma la pregunta («¿…?») o la primera oración.
+- **Se resuelven solos.** Aprobar, contestar, pedir cambios, cancelar o emitir marcan leídos los avisos de facturación del
+  pedido para todos (y no salen por mail si todavía no salieron).
+- Arriba de la campanita, una línea: «Facturación: 2 para aprobar · 1 pregunta».
+
+En la línea de tiempo del pedido quedan una nota al pedirla y otra al emitirla.
 
 ## El agente
 

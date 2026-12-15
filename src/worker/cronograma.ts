@@ -114,6 +114,7 @@ export interface Movimiento {
   talle?: string | null; grupo?: string | null; producto?: string | null;
   // Para la vendedora (cronogramaVentas.ts), lo de un pedido que no es suyo: sin el detalle, con la zona a la que se va.
   ajeno?: boolean; zona?: string | null;
+  owner_id?: number | null;  // el comercial: el dueño del pedido (filtro «Comercial», pedido de Rodrigo del 15/12/2026)
 }
 
 // Los movimientos de una lista, con los talles de cada producto juntos (en el orden de los talles): para el remito de
@@ -289,6 +290,7 @@ function armar(filas: FilaMov[], ops: Map<string, Opcion>, hechos: Map<string, {
         unidad: f.pdv_unidad ?? f.unidad, record_id: f.pdv_record ?? f.record_id, articulo: f.es_pdv ? '' : nombreArticulo(f.nombre), cantidad: f.cantidad,
         estado: f.estado, lugar: rol ? op?.empresa ?? op?.nombre ?? null : null, company_id: op?.company_id ?? null,
         hecho: !!marca || implicito, hecho_por: marca?.user_id ?? null, evento: String(f.evento ?? '').toUpperCase() === 'EVENTO', avisos, url: f.url,
+        owner_id: f.owner_id ?? null,
         ...talleDe(f),
       });
     }
@@ -691,10 +693,26 @@ export async function vistaCronograma(db: D1Database, user: User, q: { desde: st
     feriados: Object.fromEntries(feriados), dias,
     sin_fecha: sinFecha.results.map((f) => ({
       task_id: f.task_id, pdv_task: f.pdv_task, npdv: f.pdv_npdv ?? f.npdv, cliente: f.cliente ?? f.pdv_cliente, unidad: f.pdv_unidad ?? f.unidad,
-      record_id: f.pdv_record ?? f.record_id, articulo: f.es_pdv ? '' : nombreArticulo(f.nombre), cantidad: f.cantidad, ...talleDe(f),
+      record_id: f.pdv_record ?? f.record_id, articulo: f.es_pdv ? '' : nombreArticulo(f.nombre), cantidad: f.cantidad, owner_id: f.owner_id ?? null, ...talleDe(f),
     })),
     choferes: quienes.choferes, expresos: quienes.expresos.map((x) => x.nombre),
     puede_editar: puedeEditarCronograma(user),
+  };
+}
+
+// El filtro «Comercial» (pedido de Rodrigo del 15/12/2026): solo lo de los pedidos de esas personas (`comercial`: ids
+// separados por coma; «sin», los pedidos sin comercial). Los encargos, los que pidió esa persona en Recorridos. Se aplica
+// después de lo que ve cada perfil: lo de los demás que la vendedora ve en general no tiene comercial y no pasa, así que
+// nunca le muestra más que lo suyo.
+export function filtrarPorComercial<V extends { movimientos: Movimiento[]; colgados: Movimiento[]; encargos: EncargoDia[]; sin_fecha: Array<{ owner_id?: number | null }> }>(v: V, comercial: string | undefined): V {
+  const claves = String(comercial ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (!claves.length) return v;
+  const ids = new Set(claves.map(Number).filter((n) => Number.isInteger(n) && n > 0)), sin = claves.includes('sin');
+  const pasa = (m: { owner_id?: number | null; ajeno?: boolean }) => !m.ajeno && (m.owner_id ? ids.has(Number(m.owner_id)) : sin);
+  return {
+    ...v,
+    movimientos: v.movimientos.filter(pasa), colgados: v.colgados.filter(pasa), sin_fecha: v.sin_fecha.filter(pasa),
+    encargos: v.encargos.filter((e) => !e.ajeno && e.user_id != null && ids.has(Number(e.user_id))),
   };
 }
 

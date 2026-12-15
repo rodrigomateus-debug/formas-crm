@@ -180,6 +180,15 @@ Las que tienen algo para mirar se aprueban desde el pedido. Rutas: `GET /factura
 `POST /facturacion/aprobar-lote`. Conector: `facturacion_bandeja` (con `grupo` para filtrar); aprobar en lote no va en el
 conector porque la emisión se aprueba en la pantalla, con la sesión de una persona. Prueba: `test/facturacion-bandeja.test.mjs`.
 
+## Tarjeta corta en el pedido (15/12/2026)
+
+El recuadro «Facturación» del pedido dice primero, en una línea, quién tiene la pelota («Te toca aprobarla», «Esperando
+autorización: la autoriza …», «En espera», «Esperando una respuesta»), después un solo botón según el caso, y en hasta 3
+renglones por qué no salió sola (traba nueva, cambios de ficha, avisos que frenan o el control del Hub). Si el agente vuelve a
+proponer, la propuesta trae `que_cambio` (comprobante, cliente, CUIT, fecha, condición, importes y productos: «Total: $ 1.210 →
+$ 2.420») y es el primer renglón. La historia, la sesión del agente, «Urgente» y «Cancelar facturación» quedan plegados en
+«Historia y opciones». Prueba: `test/facturacion-tarjeta.test.mjs`.
+
 ## Avisos
 
 Por la campanita (`avisos.kind = 'facturacion'`), con las reglas del 15/12/2026 (pedido de Rodrigo: muchas notificaciones,

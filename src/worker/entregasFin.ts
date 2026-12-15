@@ -58,7 +58,8 @@ export async function aplicarEntregas(db: D1Database, entregas: Record<string, s
 const PLACES_URL = (env: Env) => env.GOOGLE_PLACES_API_URL ?? 'https://places.googleapis.com/v1';
 interface PlaceTexto { id?: string; formattedAddress?: string; location?: { latitude: number; longitude: number }; addressComponents?: Array<{ longText?: string; types?: string[] }> }
 
-async function buscarEnGoogle(env: Env, q: string): Promise<PlaceTexto | null> {
+async function buscarEnGoogle(env: Env, q: string, out: { consultas: number }): Promise<PlaceTexto | null> {
+  out.consultas++;
   const res = await fetch(`${PLACES_URL(env)}/places:searchText`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GOOGLE_MAPS_API_KEY!, 'x-goog-fieldmask': 'places.id,places.formattedAddress,places.location,places.addressComponents' },
@@ -78,7 +79,7 @@ export function cierraConGoogle(p: { altura: string | null; cp: string | null },
 }
 
 export async function ubicarEntregas(env: Env, limite = 10) {
-  const out = { buscadas: 0, ubicadas: 0, quedan: 0 };
+  const out = { buscadas: 0, ubicadas: 0, quedan: 0, consultas: 0 };
   if (!env.GOOGLE_MAPS_API_KEY) return out;
   const db = env.DB;
   const { results } = await db.prepare(`SELECT record_id, direccion FROM direcciones_finnegans WHERE direccion IS NOT NULL AND geo_at IS NULL ORDER BY at DESC LIMIT ?`)
@@ -89,8 +90,8 @@ export async function ubicarEntregas(env: Env, limite = 10) {
     let g: PlaceTexto | null = null;
     try {
       if (p.consulta) {
-        g = await buscarEnGoogle(env, `${p.consulta}, Argentina`);
-        if (!cierraConGoogle(p, g) && p.cp) g = await buscarEnGoogle(env, `${p.calle}, ${p.cp}, Argentina`);
+        g = await buscarEnGoogle(env, `${p.consulta}, Argentina`, out);
+        if (!cierraConGoogle(p, g) && p.cp) g = await buscarEnGoogle(env, `${p.calle}, ${p.cp}, Argentina`, out);
       }
     } catch (e) { console.error('entregas: Google Maps', (e as Error).message); break; }   // se intenta la próxima vez
     out.buscadas++;

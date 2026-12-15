@@ -123,7 +123,7 @@ export async function traerPedidosNuevos(env: Env, ctx: Ctx): Promise<TraerResul
     // Y la dirección de entrega de cada uno (dirección u observaciones de entrega; entregasFin.ts).
     await aplicarEntregas(db, entregasPorPedido(filas));
     // Las de los pedidos nuevos, ya ubicadas en Google Maps (hasta 3: 1 o 2 consultas cada una).
-    if (b.left() > 12) { for (let i = 0; i < 6; i++) b.take(); await ubicarEntregas(env, 3); }
+    if (b.left() > 12) { const g = await ubicarEntregas(env, 3); for (let i = 0; i < g.consultas; i++) b.take(); }
     // Un pedido nuevo: que lleguen ya el costo del logo y las fotos de su cotización del STP (sincrostp.ts; no frena si falla).
     if (nuevos.creados && b.left() > 5) { b.take(); b.take(); await sincroPorPdvNuevo(env, 'Producción: traer pedidos nuevos'); }
     const hubspot = await hubspotEnCurso(env, b);

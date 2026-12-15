@@ -164,6 +164,22 @@ comprueba que ya no frenan.
 resuelto: reintentá» (una pregunta con `error: true`), con la aprobación guardada. Si se pudo haber grabado algo, se cierra
 con error como antes, para que una persona lo revise.
 
+## Bandeja «Facturación» (15/12/2026)
+
+Menú **Facturación** (al lado de Pedidos), con el número de lo que te toca. Todas las facturas en curso, cada una con quién tiene
+la pelota, en pestañas: **Te toca** (aprobar, contestar una pregunta o un error sin grabar), **Esperando aprobación** (la pediste
+y la tiene que aprobar otro: dice quién), **Con el agente** (en cola, revisando, aprobada o emitiendo), **En espera** (un
+bloqueo, y quién lo resuelve), **Emitidas hoy** y **Con error** (últimos 7 días). Tocando la fila se abre el pedido.
+
+Quién ve qué: quienes aprueban y los administradores, todas; el resto (Comercial, Back office), las que pidieron y las de sus
+pedidos, con el mismo alcance de «Qué ve». Producción, Logística y Marketing no tienen el menú.
+
+**Aprobar en lote**: quien aprueba puede tildar las propuestas sin nada que frene (sin avisos, sin cambios de ficha, sin traba
+nueva) y aprobarlas de una; cada una se aprueba con su huella, igual que en el pedido, y una que falle no frena a las demás.
+Las que tienen algo para mirar se aprueban desde el pedido. Rutas: `GET /facturacion/bandeja`, `GET /facturacion/bandeja/cuantos`,
+`POST /facturacion/aprobar-lote`. Conector: `facturacion_bandeja` (con `grupo` para filtrar); aprobar en lote no va en el
+conector porque la emisión se aprueba en la pantalla, con la sesión de una persona. Prueba: `test/facturacion-bandeja.test.mjs`.
+
 ## Avisos
 
 Por la campanita (`avisos.kind = 'facturacion'`), con las reglas del 15/12/2026 (pedido de Rodrigo: muchas notificaciones,

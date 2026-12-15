@@ -563,6 +563,115 @@ export async function resolverBloqueo(env: Env, ctx: Ctx, id: number, a: { como?
   return { ok: true, siguen: results.length };
 }
 
+// ---------- Bandeja «Facturación» (15/12/2026) ----------
+
+// Todas las facturas en curso en una pantalla, con quién tiene la pelota (pedido de Rodrigo del 15/12/2026: «no termino de
+// entender si hay pendientes»). Grupos, uno por solicitud:
+//   - me_toca: algo que hace quien mira (aprobar, si aprueba; contestar una pregunta o un error sin grabar, si puede contestar).
+//   - aprobacion: esperando que apruebe otro (lo ve quien la pidió, para saber a quién pedirle que apure).
+//   - agente: en manos del agente (en cola, revisando, aprobada para emitir, emitiendo).
+//   - en_espera: esperando algo de afuera (un bloqueo); sigue sola cuando se resuelve.
+//   - emitidas: emitidas hoy.  - error: cerradas con error en los últimos 7 días.
+// Quién ve qué: quienes aprueban y los administradores, todas; el resto, las que pidió y las de los pedidos que son suyos
+// (los mismos de «Qué ve»: propios, de su equipo si gerencia, de quienes atiende si es back office).
+export type GrupoBandeja = 'me_toca' | 'aprobacion' | 'agente' | 'en_espera' | 'emitidas' | 'error';
+export const GRUPOS_BANDEJA: GrupoBandeja[] = ['me_toca', 'aprobacion', 'agente', 'en_espera', 'emitidas', 'error'];
+
+// Se puede aprobar en lote: propuesta sin nada que frene (sin avisos, sin cambios de ficha, sin traba nueva).
+function aprobableEnLote(f: FacturacionRow) {
+  if (f.estado !== 'para_aprobar' || !f.huella) return false;
+  const p = json<{ avisos?: unknown[]; cambios_ficha?: unknown[]; traba_nueva?: unknown }>(f.propuesta);
+  return !!p && !(p.avisos ?? []).length && !(p.cambios_ficha ?? []).length && !p.traba_nueva;
+}
+
+export interface ItemBandeja { id: number; record_id: number; pedido: string; grupo: GrupoBandeja; estado: Estado; pelota: string; letra: string | null;
+  total: number | null; solicitada_por: string | null; desde: string; factura: string | null; directa: boolean; con_alertas: boolean; lote: { huella: string | null } | null }
+
+export async function bandeja(env: Env, ctx: Ctx) {
+  const u = ctx.user;
+  if (u.role === 'viewer' && !apruebaFacturas(env, u)) throw new HttpError(403, 'No tenés acceso a la facturación.');
+  const aprueba = apruebaFacturas(env, u);
+  const todas = aprueba || u.role === 'admin' || !!u.agente_facturacion;
+  const desde = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const { results } = await env.DB.prepare(`SELECT f.*, r.name AS pedido_nombre, r.owner_id AS pedido_owner, r.props AS pedido_props,
+      us.name AS solicitante_nombre, b.titulo AS bloqueo_titulo, b.responsable AS bloqueo_responsable
+    FROM facturaciones f JOIN records r ON r.id = f.record_id LEFT JOIN users us ON us.id = f.solicitada_por
+    LEFT JOIN facturacion_bloqueos b ON b.id = f.bloqueo_id AND b.resuelto_at IS NULL
+    WHERE (f.estado NOT IN ('emitida', 'cancelada', 'error') OR (f.estado IN ('emitida', 'error') AND f.cerrada_at >= ?))
+    ORDER BY f.id DESC LIMIT 300`).bind(desde)
+    .all<FacturacionRow & { pedido_nombre: string; pedido_owner: number | null; pedido_props: string; solicitante_nombre: string | null; bloqueo_titulo: string | null; bloqueo_responsable: string | null }>();
+  const quienes = await quienesAprueban(env);
+  const otrosAprueban = quienes.filter((q) => q.id !== u.id).map((q) => q.name.split(' ')[0]);
+  const hoy = hoyAR();
+  const items: ItemBandeja[] = [];
+  for (const f of results) {
+    const mio = f.solicitada_por === u.id;
+    const suyo = !todas && !mio ? f.pedido_owner != null && (await esSuyo(env.DB, u, { id: f.record_id, owner_id: f.pedido_owner })) : true;
+    if (!todas && !mio && !suyo) continue;
+    const puedeContestar = u.role !== 'viewer' && (aprueba || mio || suyo);
+    const pregunta = f.estado === 'con_preguntas' ? json<{ texto: string; error?: boolean }>(f.pregunta) : null;
+    const prop = json<{ tabla?: Record<string, unknown>; avisos?: string[]; traba_nueva?: { titulo: string } | null }>(f.propuesta);
+    const tabla = prop?.tabla ?? {};
+    const emitidaHoy = f.estado === 'emitida' && !!f.cerrada_at && new Date(Date.parse(f.cerrada_at) - 3 * 3600_000).toISOString().slice(0, 10) === hoy;
+    let grupo: GrupoBandeja | null; let pelota: string;
+    if (f.estado === 'emitida') { grupo = emitidaHoy ? 'emitidas' : null; pelota = `Emitida ${f.factura_numero ?? ''}`.trim(); }
+    else if (f.estado === 'error') { grupo = 'error'; pelota = `No se pudo facturar${f.error ? `: ${preguntaCorta(f.error)}` : ''}`; }
+    else if (f.bloqueo_id) { grupo = 'en_espera'; pelota = `En espera: ${f.bloqueo_titulo ?? 'un bloqueo'}${f.bloqueo_responsable ? ` (lo resuelve ${f.bloqueo_responsable})` : ''}`; }
+    else if (f.estado === 'para_aprobar') {
+      grupo = aprueba ? 'me_toca' : 'aprobacion';
+      pelota = aprueba ? (prop?.traba_nueva ? `Te toca aprobar · traba nueva: ${prop.traba_nueva.titulo}` : 'Te toca aprobar')
+        : `Esperando la aprobación${otrosAprueban.length ? ` de ${otrosAprueban.join(' o ')}` : ''}`;
+    } else if (f.estado === 'con_preguntas') {
+      grupo = puedeContestar ? 'me_toca' : 'aprobacion';
+      pelota = pregunta?.error ? `No se pudo facturar: ${preguntaCorta(pregunta.texto.replace(/^No se pudo facturar:\s*/, ''))}` : `Te pregunta: ${preguntaCorta(pregunta?.texto ?? '')}`;
+    } else {
+      grupo = 'agente';
+      pelota = f.estado === 'solicitada' ? 'En cola: la toma el agente' : f.estado === 'en_revision' ? 'El agente la está revisando'
+        : f.estado === 'aprobada' ? (f.directa ? 'Caso normal: el agente la emite' : 'Aprobada: el agente la emite') : 'Emitiendo en Finnegans';
+    }
+    if (!grupo) continue;
+    const props = propsDe({ props: f.pedido_props });
+    items.push({
+      id: f.id, record_id: f.record_id, pedido: f.pedido_nombre, grupo, estado: f.estado, pelota: corto(pelota, 120),
+      letra: letraDe(tabla.comprobante), total: Number(tabla.total ?? props.hs_total_price ?? 0) || null,
+      solicitada_por: f.solicitante_nombre, desde: f.updated_at ?? f.created_at,
+      factura: f.factura_numero, directa: !!f.directa, con_alertas: !!(prop?.avisos?.length || prop?.traba_nueva),
+      // Aprobar en lote (solo quien aprueba, en la pantalla): propuestas sin nada que frene.
+      lote: aprueba && aprobableEnLote(f) ? { huella: f.huella } : null,
+    });
+  }
+  const orden: Record<GrupoBandeja, number> = { me_toca: 0, error: 1, en_espera: 2, aprobacion: 3, agente: 4, emitidas: 5 };
+  items.sort((a, b) => orden[a.grupo] - orden[b.grupo] || a.desde.localeCompare(b.desde));
+  const cuantos = Object.fromEntries(GRUPOS_BANDEJA.map((g) => [g, items.filter((i) => i.grupo === g).length])) as Record<GrupoBandeja, number>;
+  return { cuantos, me_toca: cuantos.me_toca, puede_aprobar: aprueba && !ctx.realUser, items };
+}
+
+// Solo el número de «Te toca», para el menú.
+export async function bandejaCuantos(env: Env, ctx: Ctx) {
+  try { return { me_toca: (await bandeja(env, ctx)).me_toca }; } catch { return { me_toca: 0 }; }
+}
+
+// Aprobar varias de una (en la pantalla): cada una con su huella, solo las que no tienen nada que frene. Usa la misma
+// aprobación que el botón del pedido; una que falle no frena a las demás.
+export async function aprobarLote(env: Env, ctx: Ctx, body: { items?: unknown; enviar_mail?: unknown }) {
+  const lista = Array.isArray(body.items) ? body.items.slice(0, 50) as Array<{ id?: unknown; huella?: unknown }> : [];
+  if (!lista.length) throw new HttpError(400, 'No hay facturas para aprobar.');
+  const resultados = [];
+  for (const it of lista) {
+    const id = Number(it.id);
+    try {
+      const f = await fila(env.DB, id);
+      if (!aprobableEnLote(f)) throw new HttpError(409, 'Tiene algo para mirar: aprobala desde el pedido.');
+      await aprobar(env, ctx, id, { huella: it.huella, enviar_mail: body.enviar_mail });
+      resultados.push({ id, ok: true });
+    } catch (e) {
+      if (e instanceof HttpError && e.status === 403) throw e;
+      resultados.push({ id, ok: false, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+  return { aprobadas: resultados.filter((r) => r.ok).length, resultados };
+}
+
 // ---------- El agente (por el MCP) ----------
 
 function soloAgente(ctx: Ctx) {

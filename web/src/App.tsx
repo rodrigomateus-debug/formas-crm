@@ -9,6 +9,7 @@ import RecordPage from './pages/RecordPage';
 import Tasks from './pages/Tasks';
 import Settings from './pages/Settings';
 import RemitosPage from './pages/Remitos';
+import FacturacionBandejaPage from './pages/FacturacionBandeja';
 import ProduccionPage from './pages/Produccion';
 import CronogramaPage from './pages/Cronograma';
 import RecorridosPage, { EncargoModal } from './pages/Recorridos';
@@ -59,6 +60,14 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   // Solo Logística, tampoco Productos (los vendidos y sus notas; pedido de Rodrigo del 10/12/2026). Las notas de cada producto
   // las sigue viendo en el pedido y en Producción.
   const sinProductos = soloLogistica(meta.me);
+  // Bandeja «Facturación» (FacturacionBandeja.tsx, 15/12/2026): el lado comercial y quienes aprueban; el número es lo que
+  // le toca a quien mira (aprobar o contestar).
+  const veFacturacion = !sinPedidos && !produccion;
+  const [factura, setFactura] = useState<number | null>(null);
+  useEffect(() => {
+    if (!veFacturacion) { setFactura(null); return; }
+    http<{ me_toca: number }>('GET', '/facturacion/bandeja/cuantos').then((r) => setFactura(r.me_toca)).catch(() => {});
+  }, [loc.pathname, veFacturacion]);
   useEffect(() => {
     if (sinOps) { setRemitos(null); return; }
     http<{ total: number }>('GET', '/remitos/revisar/cuantos').then((r) => setRemitos(r.total)).catch(() => {});
@@ -90,6 +99,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {!produccion && <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink>}
         {!produccion && <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink>}
         {!sinPedidos && <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>}
+        {veFacturacion && <NavLink to="/facturacion" className="nav-link"><Icon name="receipt" />Facturación{factura ? <span className="count badge" title={`${factura} te toca${factura === 1 ? '' : 'n'}`}>{factura}</span> : null}</NavLink>}
         {/* Marketing (EmailMarketing.tsx, marketing.ts): los mails de marketing; lo ven Marketing y los administradores. */}
         {veEmailMarketing(meta.me) && <NavLink to="/marketing" className="nav-link"><Icon name="email" />Marketing</NavLink>}
         {/* Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística).
@@ -139,6 +149,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {/* Charla semanal con la IA (Charla.tsx): el lado comercial y los administradores. */}
           {(ventas || meta.me.role === 'admin') && <Route path="/charla" element={<CharlaPage />} />}
           {!sinOps && <Route path="/entregas" element={<RemitosPage />} />}
+          {veFacturacion && <Route path="/facturacion" element={<FacturacionBandejaPage />} />}
           {!sinOps && <Route path="/produccion" element={<ProduccionPage />} />}
           {!marketing && <Route path="/cronograma" element={<CronogramaPage />} />}
           {!marketing && <Route path="/recorridos" element={<RecorridosPage />} />}

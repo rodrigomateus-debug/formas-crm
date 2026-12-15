@@ -94,4 +94,17 @@ test('facturación: bandeja con la pelota, aprobar en lote y conector', async ()
   assert.equal(despues.find((i) => i.id === limpia.id).grupo, 'agente');
   assert.equal(despues.find((i) => i.id === limpia.id).pelota, 'Aprobada: el agente la emite');
   assert.equal(despues.find((i) => i.id === conAviso.id).grupo, 'me_toca');
+
+  // La que tenía algo para mirar se aprueba desde el pedido o desde el Claude de quien aprueba (15/12/2026), a su nombre.
+  const principal = (await api('GET', '/users')).data.find((u) => u.principal);
+  const ok = (await mcpDe(await tokenDe(principal))('facturar_pedido', { accion: 'aprobar', solicitud: conAviso.id, huella: pAviso.huella, enviar_mail: false })).structuredContent;
+  assert.equal(ok.estado, 'aprobada');
+  assert.equal(ok.aprobada.por, principal.name);
+  assert.equal(ok.aprobada.enviar_mail, false);
+
+  // Un error queda en «Con error» hasta que se pide de nuevo ese pedido; después, ya no.
+  sql(`UPDATE facturaciones SET estado = 'error', error = 'No se grabó nada en Finnegans.', cerrada_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ${enCola.id}`);
+  assert.equal((await api('GET', '/facturacion/bandeja')).data.items.find((i) => i.id === enCola.id).grupo, 'error');
+  assert.equal((await mcpVend('facturar_pedido', { accion: 'pedir', pedido: enCola.pedido.id })).isError, undefined);
+  assert.ok(!(await api('GET', '/facturacion/bandeja')).data.items.some((i) => i.id === enCola.id), 'el error viejo ya no aparece');
 });

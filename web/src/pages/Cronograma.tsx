@@ -1,10 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
-import { http, qs, useToast, Icon, unidadDeTexto } from '../lib';
+import { http, qs, useToast, Icon, unidadDeTexto, useMeta, userOf } from '../lib';
 import { Calendario, SelectorFecha } from '../Fecha';
 import { RecordPreview } from './RecordPage';
-import { Avatar, ChipEvento, EditarEnLinea, Modal, QuienPidio, UnidadBadge, UserChip, alEsc } from '../components';
+import { Avatar, ChipEvento, EditarEnLinea, Modal, QuienPidio, UnidadBadge, UserAvatar, UserChip, alEsc } from '../components';
 import { Pop, UnidadFilter } from './QuickFilters';
 import { ICONO_ESTADO, NOMBRE_ROL, despachoTarjeta, etiquetaEstado, faltaTexto, nombreEstado, riesgo, type Control, type DespachoMov, type DespachoTarjeta, type EstadoDespacho, type Riesgo, type Rol } from '../despacho';
 import { Select, useFloating } from '../Select';
@@ -55,10 +55,11 @@ export interface Mov {
   talle?: string | null; grupo?: string | null; producto?: string | null;
   // Para la vendedora, lo de un pedido que no es suyo (cronogramaVentas.ts): sin cliente, PDV ni productos, con la zona.
   ajeno?: boolean; zona?: string | null;
+  owner_id?: number | null;   // el comercial: el dueño del pedido (filtro «Comercial»)
 }
 export interface Nota { id: number; fecha: string; texto: string; hecho: number }
 export interface SinFecha { task_id: string; pdv_task: string; npdv: string | null; cliente: string | null; unidad: string | null; record_id: number | null; articulo: string; cantidad: number | null;
-  talle?: string | null; grupo?: string | null; producto?: string | null }
+  talle?: string | null; grupo?: string | null; producto?: string | null; owner_id?: number | null }
 // Para la vendedora (`solo_lo_suyo`), solo sus entregas (una por PDV) y sus encargos (pedido de Rodrigo del 3/12/2026).
 interface DiaResumen { total: number; pendientes: number; atrasados: number; entregas?: number; encargos?: number }
 export interface Vista {
@@ -171,6 +172,14 @@ export default function CronogramaPage() {
   const deUnidad = (u: string | null) => !unidades.length || unidades.includes(unidadDeTexto(u) ?? '');
   const [pendientes, setPendientes] = useState(false);
   const [toca, setToca] = useState<Rol[]>([]);   // «Le toca a»: solo las tarjetas de Producción, Ventas, el proveedor o Logística
+  // «Comercial» (pedido de Rodrigo del 15/12/2026): lo de los pedidos de esas personas (ids, o «sin»: pedidos sin comercial),
+  // con su foto, como en las tarjetas. Va en la dirección (`?comercial=12,34`), así se comparte el link y queda al recargar.
+  // Los encargos: los que pidió esa persona. Lo que la vendedora ve en general no tiene comercial: con el filtro no se ve.
+  const comerciales = useMemo(() => (sp.get('comercial') ?? '').split(',').filter(Boolean), [sp]);
+  const setComerciales = (ks: string[]) => ir({ comercial: ks.length ? ks.join(',') : null });
+  const deComercial = (m: { owner_id?: number | null; ajeno?: boolean }) => !comerciales.length || (!m.ajeno && comerciales.includes(m.owner_id ? String(m.owner_id) : 'sin'));
+  const deComercialEnc = (e: Encargo) => !comerciales.length || (!e.ajeno && e.user_id != null && comerciales.includes(String(e.user_id)));
+  const { meta } = useMeta();
   // Qué movimientos se ven (pedido de Rodrigo del 20/11/2026): las claves de CARRILES y «X», los encargos. Vacío, todos.
   const [tipos, setTipos] = useState<string[]>([]);
   const deTipo = (t: Tipo) => !tipos.length || tipos.includes(carrilDe(t).k);
@@ -236,16 +245,16 @@ export default function CronogramaPage() {
   const v = datos && datos.desde === semana ? datos : null;
   const q = buscar.trim().toLowerCase();
   // Lo de la semana con todos los filtros menos el del tipo (para contar cuántos hay de cada tipo) y con ese también.
-  const sinTipo = useMemo(() => (v?.movimientos ?? []).filter((m) => coincide(m, q) && deUnidad(m.unidad) && (!pendientes || !m.hecho) && (!mios || !m.ajeno)), [v, q, unidades, pendientes, mios]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const sinTipo = useMemo(() => (v?.movimientos ?? []).filter((m) => coincide(m, q) && deUnidad(m.unidad) && deComercial(m) && (!pendientes || !m.hecho) && (!mios || !m.ajeno)), [v, q, unidades, comerciales, pendientes, mios]);   // eslint-disable-line react-hooks/exhaustive-deps
   const movs = useMemo(() => sinTipo.filter((m) => deTipo(m.tipo)), [sinTipo, tipos]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Los encargos no son de una unidad de negocio: con ese filtro no se ven.
-  const encsSinTipo = useMemo(() => (v?.encargos ?? []).filter((e) => (coincideEnc(e, q) || (!!e.zona && e.zona.toLowerCase().includes(q))) && !unidades.length && (!pendientes || e.estado !== 'hecho') && (!mios || !e.ajeno)).sort((a, b) => Number(!!a.ajeno) - Number(!!b.ajeno)), [v, q, unidades, pendientes, mios]);
+  const encsSinTipo = useMemo(() => (v?.encargos ?? []).filter((e) => (coincideEnc(e, q) || (!!e.zona && e.zona.toLowerCase().includes(q))) && !unidades.length && deComercialEnc(e) && (!pendientes || e.estado !== 'hecho') && (!mios || !e.ajeno)).sort((a, b) => Number(!!a.ajeno) - Number(!!b.ajeno)), [v, q, unidades, comerciales, pendientes, mios]);   // eslint-disable-line react-hooks/exhaustive-deps
   const encs = !tipos.length || tipos.includes('X') ? encsSinTipo : [];
   // Sábado y domingo se ven si tienen algo: un movimiento, un encargo, una nota o un feriado.
   const finDeSemana = [5, 6].filter((i) => { const d = sumar(semana, i); return movs.some((m) => m.fecha === d) || encs.some((e) => e.fecha === d) || !!v?.notas.some((n) => n.fecha === d); });
   const dias = [0, 1, 2, 3, 4, ...finDeSemana].map((i) => sumar(semana, i));
   const puede = !!v?.puede_editar;
-  const colgSinTipo = useMemo(() => (v?.colgados ?? []).filter((m) => coincide(m, q) && deUnidad(m.unidad)), [v, q, unidades]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const colgSinTipo = useMemo(() => (v?.colgados ?? []).filter((m) => coincide(m, q) && deUnidad(m.unidad) && deComercial(m)), [v, q, unidades, comerciales]);   // eslint-disable-line react-hooks/exhaustive-deps
   const colg = useMemo(() => colgSinTipo.filter((m) => deTipo(m.tipo)), [colgSinTipo, tipos]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Estados de despacho: la dirección de la parada de una tarjeta (llega aparte) y a quién le toca cada una.
   const dirDe = (t: Tarjeta) => (t.parada && t.movs[0]?.parada ? dirs[`${t.fecha}|${t.movs[0].parada}`] : undefined);
@@ -256,6 +265,27 @@ export default function CronogramaPage() {
     for (const t of [...tarjetas(sinTipo), ...tarjetas(colgSinTipo).map((x) => ({ ...x, parada: false }))]) if (pasaToca(t)) { const k = carrilDe(t.tipo).k; n[k] = (n[k] ?? 0) + 1; }
     return n;
   }, [sinTipo, colgSinTipo, encsSinTipo, toca, dirs]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Los comerciales para elegir: los de lo que se ve esta semana (tarjetas de la semana, colgados y encargos), con cuántas
+  // tarjetas tiene cada uno con los demás filtros puestos. La vendedora solo tiene el detalle de lo suyo (y de quienes ve):
+  // no puede elegir a nadie más. Lo ya elegido queda en la lista aunque esta semana no tenga nada.
+  const opcionesComercial = useMemo(() => {
+    if (!v) return [];
+    const n = new Map<string, number>();
+    const contar = (k: string) => n.set(k, (n.get(k) ?? 0) + 1);
+    const base = (m: Mov) => coincide(m, q) && deUnidad(m.unidad) && deTipo(m.tipo) && (!pendientes || !m.hecho) && !m.ajeno;
+    for (const t of [...tarjetas(v.movimientos.filter(base)), ...tarjetas((v.colgados ?? []).filter(base)).map((x) => ({ ...x, parada: false }))])
+      if (pasaToca(t)) contar(t.movs[0]?.owner_id ? String(t.movs[0].owner_id) : 'sin');
+    if (!unidades.length && (!tipos.length || tipos.includes('X'))) for (const e of v.encargos ?? []) if (!e.ajeno && e.user_id != null && coincideEnc(e, q) && (!pendientes || e.estado !== 'hecho')) contar(String(e.user_id));
+    for (const k of comerciales) if (!n.has(k)) n.set(k, 0);
+    const yo = String(meta.me.id);
+    const nombre = (k: string) => (k === 'sin' ? 'Sin comercial' : userOf(meta, k)?.name ?? 'Usuario');
+    return [...n.entries()].sort(([a], [b]) => Number(b === yo) - Number(a === yo) || Number(a === 'sin') - Number(b === 'sin') || nombre(a).localeCompare(nombre(b), 'es'))
+      .map(([k, c]) => ({
+        k, n: c, nombre: `${nombre(k)}${k === yo ? ' (yo)' : ''}`,
+        ayuda: k === 'sin' ? 'Pedidos sin comercial' : `Lo de los pedidos de ${nombre(k)} y los encargos que pidió`,
+        icono: k === 'sin' ? <Avatar name="?" size="xs" /> : <UserAvatar id={Number(k)} size="xs" />,
+      }));
+  }, [v, q, unidades, tipos, pendientes, toca, dirs, comerciales, meta]);   // eslint-disable-line react-hooks/exhaustive-deps
   const porRol = useMemo(() => {
     const n: Partial<Record<Rol, number>> = {};
     for (const t of [...tarjetas(movs), ...tarjetas(colg).map((x) => ({ ...x, parada: false }))]) {
@@ -420,6 +450,11 @@ export default function CronogramaPage() {
                 .map((o) => ({ ...o, n: porTipo[o.k] ?? 0, punto: `cr-k-${o.k}` }))} />
             <FiltroCr nombre="Le toca a" conNombre value={toca} onChange={(x) => setToca(x as Rol[])}
               opciones={(Object.keys(NOMBRE_ROL) as Rol[]).map((r) => ({ k: r, nombre: NOMBRE_ROL[r], ayuda: `Lo que le toca a ${NOMBRE_ROL[r]}`, n: porRol[r] ?? 0 }))} />
+            {/* El comercial (dueño del pedido), con su foto. A la vendedora, solo si ve lo de más de una persona. */}
+            {(!privado || opcionesComercial.length > 1 || comerciales.length > 0) && (
+              <FiltroCr nombre="Comercial" conNombre value={comerciales} onChange={setComerciales} opciones={opcionesComercial}
+                fotos={opcionesComercial.filter((o) => comerciales.includes(o.k)).map((o) => o.icono)} />
+            )}
             <button type="button" className={`btn qf-btn${pendientes ? ' on' : ''}`} aria-pressed={pendientes} onClick={() => setPendientes(!pendientes)}
               title="Oculta lo que ya está hecho">Solo lo pendiente</button>
             {privado && <button type="button" className={`btn qf-btn${mios ? ' on' : ''}`} aria-pressed={mios} onClick={() => setMios(!mios)}
@@ -583,7 +618,7 @@ export default function CronogramaPage() {
           )}
           {horaDe && <ModalHora t={horaDe} onCerrar={() => setHoraDe(null)} onListo={() => { setHoraDe(null); void cargar(); }} />}
           {enviando && <ModalEnviado m={enviando} onCerrar={() => setEnviando(null)} onListo={() => { setEnviando(null); void cargar(); }} />}
-          {v && vista === 'semana' && deTipo('entrega') && <SinFecha items={v.sin_fecha.filter((s) => coincide(s, q) && deUnidad(s.unidad))} puede={puede}
+          {v && vista === 'semana' && deTipo('entrega') && <SinFecha items={v.sin_fecha.filter((s) => coincide(s, q) && deUnidad(s.unidad) && deComercial(s))} puede={puede}
             onArrastrar={(a) => { arrastre.current = a; if (!a) setSobre(null); }} onMover={(ids, f, pdv) => mover(ids, 'entrega', f, pdv)} onAbrir={setPreview} />}
         </>
       )}
@@ -619,20 +654,22 @@ export default function CronogramaPage() {
 
 // Un filtro del cronograma (qué movimientos, a quién le toca): el mismo desplegable con casillas que «Unidad de negocio»,
 // con cuántas tarjetas hay de cada opción. Sin nada elegido, todo.
-function FiltroCr({ nombre, opciones, value, onChange, conNombre }: {
-  nombre: string; value: string[]; onChange: (v: string[]) => void; conNombre?: boolean;
-  opciones: Array<{ k: string; nombre: string; ayuda: string; n: number; punto?: string }>;
+// `icono`: lo que va antes del nombre de cada opción (la foto de cada comercial); `fotos`: las de lo elegido, en el botón.
+function FiltroCr({ nombre, opciones, value, onChange, conNombre, fotos }: {
+  nombre: string; value: string[]; onChange: (v: string[]) => void; conNombre?: boolean; fotos?: ReactNode[];
+  opciones: Array<{ k: string; nombre: string; ayuda: string; n: number; punto?: string; icono?: ReactNode }>;
 }) {
   const sel = opciones.filter((o) => value.includes(o.k));
   const elegidos = sel.length > 2 ? `${sel.length} elegidos` : sel.map((o) => o.nombre).join(', ');
+  const texto = sel.length ? (conNombre ? `${nombre}: ${elegidos}` : elegidos) : nombre;
   return (
-    <Pop label={sel.length ? (conNombre ? `${nombre}: ${elegidos}` : elegidos) : nombre} on={sel.length > 0}>
+    <Pop label={fotos?.length ? <span className="cr-fotos">{fotos.slice(0, 3).map((f, i) => <span key={i}>{f}</span>)}{texto}</span> : texto} on={sel.length > 0}>
       {() => (
         <div className="stack" style={{ gap: 0 }}>
           {opciones.map((o) => (
             <label key={o.k} className="opt cr-op" title={o.ayuda}>
               <input type="checkbox" checked={value.includes(o.k)} onChange={() => onChange(value.includes(o.k) ? value.filter((x) => x !== o.k) : [...value, o.k])} />
-              {o.punto && <i className={o.punto} aria-hidden />}<span className="grow">{o.nombre}</span><span className="num">{o.n}</span>
+              {o.punto && <i className={o.punto} aria-hidden />}{o.icono}<span className="grow">{o.nombre}</span><span className="num">{o.n}</span>
             </label>
           ))}
           {value.length > 0 && <button className="btn sm ghost" style={{ alignSelf: 'flex-start', marginTop: 4 }} onClick={() => onChange([])}>Todos</button>}

@@ -14,7 +14,7 @@
   --ui-negative: #c9403a; --ui-negative-soft: #fbe7e5; --ui-negative-ink: #a1312c; --ui-negative-hover: #a83530;
   --ui-info: #2f6fb7; --ui-info-soft: #e4eefa; --ui-info-ink: #24578f;
   --viz-1: #000085; --viz-2: #8cc63f; --viz-3: #65a7dd; --viz-4: #c7cbd8; --viz-grid: #e9ebf2;
-  --accent: #000085; --accent-hover: #00006a; --on-accent: #fff; --accent-ink: #000085; --accent-soft: rgba(0, 0, 133, .08);
+  --accent: #000085; --accent-hover: #00006a; --on-accent: #fff; --accent-ink: #000085; --accent-soft: rgba(0, 0, 133, .08); --seleccion: rgba(0, 0, 133, .24);
   --on-negative: #fff; --focus-ring: #000085; --ui-focus-ring: 0 0 0 3px rgba(0, 0, 133, .18);
   --toast-bg: #12143a; --toast-ink: #fff; --toast-ink-2: rgba(255, 255, 255, .74);
   /* Propios del CRM, sobre los del DS. ui-ink-3 queda en 3:1 en claro: sirve para marcas (puntos, íconos); para texto
@@ -49,7 +49,7 @@
   --ui-negative: #ff7d74; --ui-negative-soft: #3a1716; --ui-negative-ink: #ff9c95; --ui-negative-hover: #ff9c95;
   --ui-info: #7fb2f0; --ui-info-soft: #12263f; --ui-info-ink: #9cc4f5;
   --viz-1: #9aa2ff; --viz-2: #8cc63f; --viz-3: #65a7dd; --viz-4: #4b4f6b; --viz-grid: #23263f;
-  --accent: #8cc63f; --accent-hover: #8ee021; --on-accent: #1c1c1c; --accent-ink: #a9b0ff; --accent-soft: rgba(169, 176, 255, .14);
+  --accent: #8cc63f; --accent-hover: #8ee021; --on-accent: #1c1c1c; --accent-ink: #a9b0ff; --accent-soft: rgba(169, 176, 255, .14); --seleccion: rgba(169, 176, 255, .42);
   --on-negative: #2a0705; --focus-ring: #c4c9ff; --ui-focus-ring: 0 0 0 3px rgba(169, 176, 255, .28);
   --toast-bg: #eef0ff; --toast-ink: #12143a; --toast-ink-2: #3e4262;
   --text-3: #9599bf;
@@ -73,7 +73,7 @@
   --ui-positive: #1c6a2a; --ui-positive-ink: #145220; --ui-warning: #7a4f00; --ui-warning-ink: #5c3b00;
   --ui-negative: #a3231d; --ui-negative-ink: #7d1712; --ui-negative-hover: #7d1712; --ui-info: #1a4f8f; --ui-info-ink: #123b6b;
   --viz-1: #000085; --viz-2: #1c6a2a; --viz-3: #1a4f8f; --viz-4: #6e7290; --viz-grid: #c7cbd8;
-  --accent: #00006a; --accent-hover: #00004f; --on-accent: #fff; --accent-ink: #00006a; --accent-soft: rgba(0, 0, 106, .12);
+  --accent: #00006a; --accent-hover: #00004f; --on-accent: #fff; --accent-ink: #00006a; --accent-soft: rgba(0, 0, 106, .12); --seleccion: rgba(0, 0, 106, .3);
   --on-negative: #fff; --focus-ring: #000000; --ui-focus-ring: 0 0 0 2px #000000;
   --toast-bg: #000000; --toast-ink: #fff; --toast-ink-2: #fff;
   --text-3: #3d4160;
@@ -108,7 +108,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-ink); w
 /* Foco de teclado: anillo sólido afuera, con un espacio de la superficie. Solo con teclado, nunca al hacer clic. */
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 :focus:not(:focus-visible) { outline: none; }
-::selection { background: var(--accent-soft); }
+/* Texto seleccionado (en la página y en los campos): bien visible. Con --accent-soft (8 %) casi no se veía y parecía que el
+   buscador no dejaba seleccionar lo escrito para copiarlo (aviso del 15/12/2026). */
+::selection { background: var(--seleccion); }
 .muted { color: var(--text-3); }
 .small { font-size: 12px; }
 .num { font-variant-numeric: tabular-nums; }
@@ -1722,6 +1724,11 @@ th:hover .fcol-btn, .fcol-btn:focus-visible, .fcol-btn[aria-expanded="true"] { o
 /* Filtros del cronograma (tipo de movimiento, le toca a): el color de cada tipo y cuántas tarjetas hay. */
 .cr-op i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--k); }
 .cr-op .num { color: var(--text-3); font-size: 12px; }
+/* El botón del filtro «Comercial»: las fotos de los elegidos (hasta tres, encimadas) antes del texto. */
+.cr-fotos { display: inline-flex; align-items: center; gap: 6px; }
+.cr-fotos > span { display: inline-flex; }
+.cr-fotos > span + span { margin-left: -6px; }
+.cr-fotos > span .avatar { box-shadow: 0 0 0 2px var(--surface); }
 /* Si llega a tiempo: solo cuando hay riesgo. */
 .cr-desp-reloj { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--ui-warning-ink); }
 .cr-desp-reloj.atrasado { color: var(--d-info); }
@@ -4098,3 +4105,26 @@ body.movil .llamada-chica { right: 10px; left: 10px; width: auto; bottom: calc(7
   color: var(--ui-warning-ink); background: var(--ui-surface); border: 1px solid color-mix(in srgb, var(--ui-warning) 55%, var(--ui-line)); vertical-align: middle; margin-left: 4px; }
 .chip-interno b { font-size: 10.5px; font-weight: 700; }
 .chip-interno.nuevo { background: var(--ui-warning-ink); border-color: var(--ui-warning-ink); color: #fff; }
+
+/* Menú lateral a gusto de cada uno (MenuLateral.tsx): el ícono al lado del nombre del grupo y su panel. */
+.nav-group.nav-group-pers { display: flex; align-items: center; gap: 6px; padding-right: 4px; padding-bottom: 4px; }
+.nav-group-pers > span { flex: 1; }
+.nav-group-btn { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: var(--r-control); background: none;
+  color: inherit; cursor: pointer; opacity: .55; transition: opacity var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
+.nav-group-pers:hover .nav-group-btn, .nav-group-btn:focus-visible, .nav-group-btn.on, .nav-group-btn.pers { opacity: 1; }
+.nav-group-btn:hover, .nav-group-btn.on { background: rgba(255, 255, 255, .10); color: #fff; }
+.nav-vacio { padding: 2px 10px 6px; font-size: 12px; color: rgba(255, 255, 255, .45); }
+.menu-pers { width: 280px; max-height: calc(100vh - 16px); padding: 8px; z-index: 300; }
+.menu-pers-tit { padding: 4px 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+.menu-pers-tit .muted { font-size: 12px; color: var(--text-3); }
+.menu-pers-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.menu-pers-fila { display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 6px; border-radius: var(--r-control); background: var(--ui-surface); }
+.menu-pers-fila:hover { background: var(--ui-surface-sunken); }
+.menu-pers-fila.arrastrando { opacity: .45; }
+.menu-pers-fila.oculta label span { color: var(--text-3); }
+.menu-pers-fila label { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.menu-pers-asa { cursor: grab; color: var(--text-3); font-size: 12px; letter-spacing: -2px; user-select: none; }
+.menu-pers-flechas { display: flex; }
+.menu-pers-flechas .btn { width: 26px; height: 26px; padding: 0; }
+.menu-pers-error { margin: 6px; font-size: 12px; color: var(--ui-negative); }
+.menu-pers-pie { border-top: 1px solid var(--ui-line); margin-top: 8px; padding: 8px 4px 2px; display: flex; justify-content: flex-end; }

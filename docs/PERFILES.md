@@ -334,6 +334,21 @@ La barra lateral va en grupos, cada uno con una línea sutil arriba (`App.tsx`):
 Al abrir el Hub, el perfil **Producción** arranca en **Producción** y el perfil **Logística** en el **Cronograma**
 (`PANTALLA_INICIAL`); los demás, en Inicio. Es solo al abrirlo: «Inicio» sigue llevando a Inicio.
 
+### Cada uno ordena y oculta lo suyo (pedido de Rodrigo del 15/12/2026)
+
+Al lado del nombre de cada grupo (CRM, Operaciones, Recursos, Reportes) hay un ícono ⋯ que abre la lista de sus
+secciones: se ordenan arrastrando o con las flechas, se ocultan o muestran con la tilde, y «Volver a como viene» deja el
+grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario`).
+
+- **Quién**: todos los perfiles y roles (también «Solo mira»: no toca datos), cada uno solo su menú. Se guarda en el
+  servidor, así que se ve igual en cualquier computadora.
+- **Qué secciones**: solo las que su perfil ya ve (el catálogo de `menu.ts` repite las reglas de `App.tsx`). Si intenta
+  ordenar u ocultar una que no ve, la API contesta 400. Esconder no da ni saca permisos: la pantalla y la API siguen
+  cerrando lo mismo, y una sección oculta se puede abrir por su link.
+- **Arriba, sin grupo** (Inicio, Tareas, Conversaciones, Charla semanal) no se personaliza.
+- **Claude**: `menu_lateral` y `menu_lateral_guardar` (con `volver_a_como_viene`), por las mismas rutas.
+- La versión celular tiene su propio menú y no cambia.
+
 ### Pendiente / a revisar
 
 - Si alguien menciona a una vendedora en la conversación de un pedido que no es suyo, ella no lo ve (ni en la bandeja).

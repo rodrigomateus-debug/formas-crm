@@ -36,12 +36,15 @@ export const CRONOGRAMA_TOOLS: Tool[] = [
     name: 'cronograma_semana',
     description: 'El cronograma de Logística entre dos días: entregas, ingresos, retiros y egresos por día (movimientos, con sus ids y dirs), encargos de '
       + 'Recorridos, colgados (pendientes con motivo), notas del día, feriados, choferes y expresos. Por defecto, de hoy a 6 días. El perfil Ventas ve lo '
-      + 'suyo con detalle y lo de los demás en general.',
+      + 'suyo con detalle y lo de los demás en general. Cada movimiento trae owner_id: el comercial (dueño del pedido). `comercial` filtra como en la '
+      + 'pantalla: ids de usuario (list_users) separados por coma y/o «sin» (pedidos sin comercial); los encargos, los que pidió esa persona. A la '
+      + 'vendedora el filtro nunca le suma lo que no ve.',
     readOnly: true,
-    inputSchema: { type: 'object', properties: { desde: DIA, hasta: DIA } },
+    inputSchema: { type: 'object', properties: { desde: DIA, hasta: DIA, comercial: { type: 'string', description: 'ids de usuario separados por coma, o «sin»' } } },
     run: (a, ctx, env, _base, exec) => {
       const desde = a.desde ?? hoyAR();
-      return llamarApi(env, ctx, exec, 'GET', '/cronograma', { query: { desde, hasta: a.hasta ?? masDias(desde, 6) } });
+      const comercial = Array.isArray(a.comercial) ? a.comercial.join(',') : a.comercial != null ? String(a.comercial) : undefined;
+      return llamarApi(env, ctx, exec, 'GET', '/cronograma', { query: { desde, hasta: a.hasta ?? masDias(desde, 6), comercial } });
     },
   },
   {

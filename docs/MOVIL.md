@@ -57,7 +57,7 @@ Queda en la compu: el tablero, las órdenes de compra, crear o partir PDV, los f
   administradores siguen con la versión de siempre, que se adapta sola a la pantalla chica.
 - Desde el avatar → **Ver versión completa** se pasa a la de siempre; queda recordado en ese navegador
   (`crm-version-completa`). Para volver, el botón **Versión celular** arriba.
-- Se puede instalar en la pantalla de inicio («Agregar a inicio»): `web/public/hub.webmanifest` y los íconos `hub-*.png`.
+- Se puede instalar en la pantalla de inicio («Agregar a inicio»): `web/public/hub.webmanifest` y los íconos `hub-*.png`. En la compu, ver [ESCRITORIO.md](ESCRITORIO.md).
 
 ## Pantallas
 

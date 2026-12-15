@@ -179,6 +179,34 @@ export function dia(v: string | null) {
 export const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+// «Traer pedidos nuevos» (src/worker/produccionSincro.ts, pedido de Rodrigo del 15/12/2026): trae ya de Finnegans los pedidos de
+// venta nuevos y les arma el PDV, sin esperar la corrida de cada hora. Lo ven administradores y Producción (lo dice el
+// servidor); para todos juntos, una vez cada 2 minutos y hasta 15 por hora.
+interface EstadoTraer { puede: boolean; en_curso: boolean; proximo: string | null; ultima: { at: string; por: string | null } | null }
+function BotonTraerPedidos({ onListo }: { onListo: () => void }) {
+  const toast = useToast();
+  const estado = useAsync(() => http<EstadoTraer>('GET', '/produccion/traer-pedidos'), []);
+  const [ocupado, setOcupado] = useState(false);
+  if (!estado.data?.puede) return null;
+  const u = estado.data.ultima;
+  const titulo = `Trae ya de Finnegans los pedidos de venta nuevos (últimos 15 días) y les arma el PDV, sin esperar la sincronización de cada hora.${u ? ` Última vez: ${new Date(u.at).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}${u.por ? `, ${u.por}` : ''}.` : ''} Se puede una vez cada 2 minutos.`;
+  async function traer() {
+    if (ocupado) return;
+    setOcupado(true);
+    try {
+      const r = await http<{ texto: string; pedidos_nuevos: number; pdvs_armados: number }>('POST', '/produccion/traer-pedidos', {});
+      toast(r.texto);
+      if (r.pedidos_nuevos || r.pdvs_armados) onListo();
+    } catch (e) { toast((e as Error).message, true); }
+    finally { setOcupado(false); estado.reload(); }
+  }
+  return (
+    <button type="button" className={`btn ghost sm sincro-btn${ocupado ? ' girando' : ''}`} title={titulo} disabled={ocupado} onClick={traer}>
+      <Icon name="refresh" size={14} />{ocupado ? 'Trayendo de Finnegans…' : 'Traer pedidos nuevos'}
+    </button>
+  );
+}
+
 export default function ProduccionPage() {
   const { meta } = useMeta();
   const toast = useToast();
@@ -440,6 +468,7 @@ export default function ProduccionPage() {
           <button type="button" className={modo === 'lista' ? 'on' : ''} aria-pressed={modo === 'lista'} onClick={() => cambiarModo('lista')}><Icon name="table" size={14} />Tabla</button>
           <button type="button" className={modo === 'tablero' ? 'on' : ''} aria-pressed={modo === 'tablero'} onClick={() => cambiarModo('tablero')}><Icon name="board" size={14} />Tablero</button>
         </div>
+        <BotonTraerPedidos onListo={cargar} />
       </div>
       <PestanasVistas tipo="produccion" vistas={vistas.data} pestanas={pestanas} guardarOrden={guardarOrden} activa={activa} onElegir={elegir}
         recargar={vistas.reload} actual={actual} igual={(a, b) => !base || normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base })}

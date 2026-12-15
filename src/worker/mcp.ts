@@ -600,8 +600,9 @@ const TOOLS: Tool[] = [
     description: 'Agente de facturación: la tabla de validación y el body EXACTO que se va a mandar a Finnegans (POST facturaVenta). '
       + 'tabla: {empresa, pedido, cliente, cuit, categoria, comprobante (subtipo y letra), numero, fecha, condicion, vendedor, descripcion, oc, destino, '
       + 'items: [{producto, descripcion, cantidad, precio, subtotal}], neto, iva, percepcion, total, cae (si se pide o no), mail (a quién)}. '
-      + 'avisos: lo que conviene saber; cambios_ficha: cambios a la ficha del cliente que también se aprueban. Devuelve la huella: SHA-256 del body en JSON '
-      + 'canónico (claves ordenadas, sin espacios). '
+      + 'avisos: lo que conviene saber; cambios_ficha: cambios a la ficha del cliente que también se aprueban. Devuelve la huella (la calcula el Hub: SHA-256 del body '
+      + 'sin número, identificación ni día; la fecha cuenta solo por mes). Si la solicitud ya estaba aprobada y lo aprobado no cambió, sigue aprobada '
+      + '(sigue_aprobada: true) y emitís en esta misma corrida. '
       + 'Emisión directa (10/12/2026): si el caso es normal según el skill, mandá directa: true y `controles` (qué controlaste, una frase cada uno). '
       + 'Si el Hub contesta directa: true, quedó aprobada sola: seguí en esta misma corrida con facturacion_emitiendo. Si contesta directa: false (con `motivo`), '
       + 'espera la aprobación de una persona: terminá. Si encontraste algo que no está en trabas_conocidas (facturacion_tomar) ni en el skill, mandá '
@@ -645,8 +646,9 @@ const TOOLS: Tool[] = [
   {
     name: 'facturacion_emitiendo',
     description: 'Agente de facturación: llamalo justo ANTES del POST a Finnegans, con el `body` EXACTO que vas a mandar y su IdentificacionExterna (factura_ie). '
-      + 'El Hub lo compara con lo aprobado sin mirar NumeroComprobante: el número lo tomás al emitir (última con CAE + 1) y puede ser otro que el de la propuesta '
-      + 'sin volver a aprobar. Si cambió cualquier otra cosa o la aprobación venció, devuelve error: no grabes. (`huella` en vez de `body` sigue andando.)',
+      + 'El Hub lo compara con lo aprobado sin mirar NumeroComprobante, IdentificacionExterna ni el día de la fecha (sí el mes): el número lo tomás al emitir '
+      + '(última con CAE + 1) y la fecha puede ser la de hoy aunque la propuesta fuera de otro día del mismo mes, sin volver a aprobar. La fecha no puede ser '
+      + 'posterior a hoy. Si cambió cualquier otra cosa, devuelve error: no grabes. (`huella` en vez de `body` sigue andando, solo en el mes de la aprobación.)',
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, body: { type: 'object' }, huella: { type: 'string' }, factura_ie: { type: 'string' } }, required: ['id', 'factura_ie'] },
     run: async (a, ctx, env) => emitiendo(env, ctx, Number(a.id), a),
   },

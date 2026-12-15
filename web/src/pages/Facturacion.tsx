@@ -69,7 +69,9 @@ function EstadoClaro({ s, d }: { s: Solicitud; d: Vista }) {
       case 'solicitada': return ['info', 'En cola', enCamino ? 'El agente ya arrancó: la revisa en unos minutos.' : apagado ? 'El agente está apagado: no la toma hasta que prendan la facturación (Configuración → Facturación).'
         : prox ? `El agente la toma en la próxima tanda, ${prox}.` : 'El agente la toma en la próxima tanda.'];
       case 'en_revision': return ['info', 'En proceso', 'El agente la está revisando.'];
-      case 'con_preguntas': return ['warn', 'Esperando una respuesta', 'El agente preguntó algo: contestalo acá abajo para que siga.'];
+      case 'con_preguntas': return ['warn', 'Esperando una respuesta', s.aprobada
+        ? 'El agente preguntó algo: contestalo acá abajo. Ya estaba autorizada: si la factura no cambia, sale sin volver a autorizarla.'
+        : 'El agente preguntó algo: contestalo acá abajo para que siga.'];
       case 'para_aprobar': {
         const quien = quienes.length ? `La tiene que autorizar ${lista(quienes)}.` : 'La autoriza quien tiene «Aprueba facturas».';
         // Traba nueva o un control del Hub que no cerró: por eso no se emitió sola (10/12/2026).

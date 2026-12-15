@@ -20,6 +20,11 @@ const sql = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm
 const canonico = (v) => (Array.isArray(v) ? `[${v.map(canonico).join(',')}]`
   : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonico(v[k])}`).join(',')}}` : JSON.stringify(v ?? null));
 const huella = (b) => createHash('sha256').update(canonico(b)).digest('hex');
+// La huella de lo aprobado (15/12/2026): sin número, identificación ni fecha, con el mes de la fecha.
+const huellaAprobable = (b) => {
+  const { NumeroComprobante: _n, IdentificacionExterna: _i, Fecha: _f, FechaComprobante: _fc, ...resto } = b;
+  return huella({ ...resto, _mes: String(b.FechaComprobante ?? b.Fecha ?? '').slice(0, 7) || null });
+};
 
 after(async () => { como(null); await api('PUT', '/facturacion/config', { activa: false }); });
 
@@ -149,7 +154,7 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   assert.equal((await mcp('facturacion_proponer', { id, tabla })).isError, true, 'sin body no');
   const prop = (await mcp('facturacion_proponer', { id, tabla, body, avisos: ['Cliente nuevo'], cambios_ficha: ['Razón social según ARCA'] })).structuredContent;
   assert.equal(prop.estado, 'para_aprobar');
-  assert.equal(prop.huella, huella(sinNumero), 'la huella es el SHA-256 del JSON canónico, sin el número de comprobante');
+  assert.equal(prop.huella, huellaAprobable(sinNumero), 'la huella es el SHA-256 del JSON canónico, sin el número de comprobante');
 
   // Aprobar: no el back office, no con un token (ni el de Claude), no con una huella vieja; sí el administrador principal.
   como(bo);
@@ -223,17 +228,40 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   assert.equal((await api('POST', `/facturaciones/${otra.id}/cancelar`, { texto: 'Me equivoqué' })).data.estado, 'cancelada');
   assert.equal((await mcp('facturacion_tomar', { id: otra.id })).structuredContent.accion, 'nada');
 
-  // Una aprobación de más de 24 horas vuelve a pedirse.
+  // La aprobación no se pierde (15/12/2026): ni por el día de la fecha, ni por el tiempo, ni por una pregunta.
+  const hoy = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const dia1 = `${hoy.slice(0, 7)}-01`;
+  const conFecha = (fecha, extra = {}) => ({ ...body, Fecha: fecha, FechaComprobante: fecha, IdentificacionExterna: `FC Y ${fecha}`, ...extra });
   const tercera = (await api('POST', `/records/order/${pedido.id}/facturacion`, {})).data;
   await mcp('facturacion_tomar', { id: tercera.id });
-  const p3 = (await mcp('facturacion_proponer', { id: tercera.id, tabla, body })).structuredContent;
+  const p3 = (await mcp('facturacion_proponer', { id: tercera.id, tabla, body: conFecha(dia1) })).structuredContent;
   como(null);
   assert.equal((await api('POST', `/facturaciones/${tercera.id}/aprobar`, { huella: p3.huella })).status, 200);
-  sql(`UPDATE facturaciones SET aprobada_at = '2020-01-01T00:00:00.000Z' WHERE id = ${Number(tercera.id)}`);
-  assert.equal((await mcp('facturacion_emitiendo', { id: tercera.id, huella: p3.huella, factura_ie: 'FC Y 1' })).isError, true);
+  // Aprobada hace días: ya no vence.
+  sql(`UPDATE facturaciones SET aprobada_at = '${dia1}T12:00:00.000Z' WHERE id = ${Number(tercera.id)}`);
   r = (await mcp('facturacion_tomar', { id: tercera.id })).structuredContent;
-  assert.equal(r.accion, 'nada');
-  assert.equal(r.solicitud.estado, 'para_aprobar');
+  assert.equal(r.accion, 'emitir', 'la aprobación no vence a las 24 horas');
+  // El agente pregunta algo estando aprobada: la aprobación no se borra.
+  assert.equal((await mcp('facturacion_preguntar', { id: tercera.id, texto: '¿Va con mail?' })).structuredContent.estado, 'con_preguntas');
+  assert.equal((await api('POST', `/facturaciones/${tercera.id}/responder`, { texto: 'Sí' })).data.estado, 'solicitada');
+  await mcp('facturacion_tomar', { id: tercera.id });
+  // Vuelve a proponer lo mismo con la fecha de hoy y otro número: sigue aprobada, sin pedir de nuevo.
+  const misma = (await mcp('facturacion_proponer', { id: tercera.id, tabla, body: conFecha(hoy, { NumeroComprobante: 'A-00006-00011000' }) })).structuredContent;
+  assert.equal(misma.estado, 'aprobada', 'cambió solo la fecha del mismo mes y el número: sigue aprobada');
+  assert.equal(misma.sigue_aprobada, true);
+  // Al grabar: con fecha futura no; con otro cliente no; con la de hoy sí.
+  const manana = new Date(Date.parse(hoy) + 86_400_000).toISOString().slice(0, 10);
+  if (manana.slice(0, 7) === hoy.slice(0, 7)) {
+    assert.equal((await mcp('facturacion_emitiendo', { id: tercera.id, body: conFecha(manana), factura_ie: 'FC Y 1' })).isError, true, 'fecha futura: no se graba');
+  }
+  assert.equal((await mcp('facturacion_emitiendo', { id: tercera.id, body: conFecha(hoy, { Cliente: 'otro' }), factura_ie: 'FC Y 1' })).isError, true);
+  assert.equal((await mcp('facturacion_emitiendo', { id: tercera.id, body: conFecha(dia1), factura_ie: 'FC Y 1' })).structuredContent.estado, 'emitiendo',
+    'la fecha del mismo mes no cambia lo aprobado');
+  sql(`UPDATE facturaciones SET estado = 'aprobada' WHERE id = ${Number(tercera.id)}`);
+  // Otro mes sí cambia lo aprobado: hay que proponer y aprobar de nuevo.
+  const otroMes = new Date(Date.parse(dia1) - 86_400_000).toISOString().slice(0, 10);
+  assert.equal((await mcp('facturacion_emitiendo', { id: tercera.id, body: conFecha(otroMes), factura_ie: 'FC Y 1' })).isError, true, 'otro mes: no se graba');
+  assert.equal((await mcp('facturacion_proponer', { id: tercera.id, tabla, body: conFecha(otroMes) })).structuredContent.estado, 'para_aprobar');
   // El agente puede cerrar con error.
   await api('POST', `/facturaciones/${tercera.id}/cancelar`, {});
 

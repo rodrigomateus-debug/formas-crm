@@ -21,7 +21,7 @@ import { dispararWorkflowCrm } from './sincrostp';
 //   - Ver el estado: quien ve el pedido.
 //   - Pedir la factura: administradores y back office (de los pedidos que edita como suyos), y quien aprueba.
 //   - Contestar preguntas y pedir cambios: quien la pidió, quien puede pedirla en ese pedido y quien aprueba.
-//   - Aprobar y emitir: solo quien tiene «Aprueba facturas» (o el administrador principal), desde su sesión en la pantalla.
+//   - Aprobar y emitir: solo quien tiene «Aprueba facturas» (o el administrador principal), en la pantalla o desde su Claude (15/12/2026).
 //   - Lo del agente (tomar, preguntar, proponer, resultado): el usuario marcado como agente, o un administrador (para probar).
 //   - Todo se apaga con el interruptor de Configuración (settings «facturacion»): sin él no se pide ni se emite nada.
 //
@@ -406,8 +406,11 @@ export async function pedirCambios(env: Env, ctx: Ctx, id: number, body: { texto
 
 export async function aprobar(env: Env, ctx: Ctx, id: number, body: { huella?: unknown; enviar_mail?: unknown; recordar_traba?: unknown }) {
   const { f } = await abiertaPara(env, ctx, id);
-  // Solo una persona, desde su sesión en la pantalla: nunca un token (ni el de Claude).
-  if (ctx.source !== 'crm' || ctx.tokenId || ctx.realUser) throw new HttpError(403, 'La emisión se aprueba en la pantalla del Hub, con tu sesión.');
+  // Una persona: desde su sesión en la pantalla o desde su propio Claude (el conector del Hub con su token; pedido de Rodrigo
+  // del 15/12/2026: «tenemos un conector del hub especifico para estas cosas»). Nunca una integración (Darwin, Zapier,
+  // formularios), nunca mirando como otro y nunca el agente: el usuario del agente no tiene «Aprueba facturas».
+  const pantalla = ctx.source === 'crm' && !ctx.tokenId;
+  if (!(pantalla || ctx.source === 'mcp') || ctx.realUser) throw new HttpError(403, 'La emisión se aprueba en la pantalla del Hub o desde tu Claude, con tu usuario.');
   if (!(await facturacionConfig(env.DB)).activa) throw new HttpError(403, 'La facturación desde el Hub está apagada (Configuración).');
   if (!apruebaFacturas(env, ctx.user)) throw new HttpError(403, 'No tenés permiso para aprobar facturas.');
   if (f.estado !== 'para_aprobar') throw new HttpError(409, 'No hay una propuesta para aprobar.');

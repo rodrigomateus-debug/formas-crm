@@ -115,8 +115,9 @@ Una sola solicitud abierta por pedido. Se cancela en cualquier estado antes de `
 | Solo mira | Sí, solo lectura | No | No | No |
 
 - **Aprueba facturas** (Configuración → Facturación, lo dan los superadmins): el administrador principal (`ADMIN_EMAIL`)
-  aprueba siempre. Se aprueba solo desde la pantalla con la sesión de la persona: con un token (ni el de Claude) o
-  «Ver como», no.
+  aprueba siempre. Se aprueba desde la pantalla con la sesión de la persona o, desde el 15/12/2026 (pedido de Rodrigo),
+  desde su propio Claude: `facturar_pedido` con `accion: aprobar`, la `huella` de la propuesta vigente y `enviar_mail`; queda a
+  nombre del usuario del token. Con una integración (Darwin, Zapier, formularios), con «Ver como» o con el usuario del agente, no.
 - **El agente**: el usuario marcado como agente de facturación (su token del MCP). Solo trabaja solicitudes y nunca
   aprueba. Los administradores también pueden usar las herramientas del agente, para probar.
 - **Interruptor** (Configuración → Facturación, superadmins): apagado, el botón no aparece, no se aprueba y el agente no
@@ -177,8 +178,8 @@ pedidos, con el mismo alcance de «Qué ve». Producción, Logística y Marketin
 **Aprobar en lote**: quien aprueba puede tildar las propuestas sin nada que frene (sin avisos, sin cambios de ficha, sin traba
 nueva) y aprobarlas de una; cada una se aprueba con su huella, igual que en el pedido, y una que falle no frena a las demás.
 Las que tienen algo para mirar se aprueban desde el pedido. Rutas: `GET /facturacion/bandeja`, `GET /facturacion/bandeja/cuantos`,
-`POST /facturacion/aprobar-lote`. Conector: `facturacion_bandeja` (con `grupo` para filtrar); aprobar en lote no va en el
-conector porque la emisión se aprueba en la pantalla, con la sesión de una persona. Prueba: `test/facturacion-bandeja.test.mjs`.
+`POST /facturacion/aprobar-lote`. Conector: `facturacion_bandeja` (con `grupo` para filtrar); desde Claude se aprueba de a una
+con `facturar_pedido` (`accion: aprobar`), mirando antes la propuesta. Prueba: `test/facturacion-bandeja.test.mjs`.
 
 ## Tarjeta corta en el pedido (15/12/2026)
 

@@ -153,7 +153,7 @@ export function partesDireccion(s) {
       if (!antes || /^\s*de\b/i.test(despues) || /\b(calle|ruta|km|diagonal|pasaje)$/i.test(antes)) continue;
       altura = m[1];
       // Lo que sigue a la altura, si es otro número suelto (el código postal sin etiqueta, una unidad), no va a la búsqueda.
-      calle = `${antes} ${m[1]}${despues.replace(/^\s*(?:\d{1,5}\b|[a-z]\b).*$/i, '').replace(/\s+\d{4}\s*$/, '')}`.trim();
+      calle = `${antes} ${m[1]}${despues.replace(/\s+(?:entre|e\/|esq\.?|esquina|y)\s.*$/i, '').replace(/^\s*(?:\d{1,5}\b|[a-z]\b).*$/i, '').replace(/\s+\d{4}\s*$/, '')}`.trim();
       break;
     }
   }

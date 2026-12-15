@@ -34,7 +34,8 @@ for (const [, x] of dirs) {
   if (p.cp) sumar(`${g.u} ${g.de}: con CP`);
   if (p.localidad || p.provincia) sumar(`${g.u} ${g.de}: con localidad o provincia`);
   let r = await google(`${p.consulta}, Argentina`);
-  const okAltura = (x) => x && !x.error && (x.addressComponents ?? []).some((c) => c.types?.includes('street_number') && c.longText === p.altura);
+  const okAltura = (x) => x && !x.error && (x.addressComponents ?? []).some((c) => c.types?.includes('street_number') && c.longText === p.altura)
+    && (!p.cp || !(x.addressComponents ?? []).some((c) => c.types?.includes('postal_code') && (c.longText ?? '').match(/\d{4}/)?.[0] !== p.cp));
   if (!okAltura(r) && p.cp) { const r2 = await google(`${p.calle}, ${p.cp}, Argentina`); if (okAltura(r2)) { r = r2; sumar(`${g.u} ${g.de}: (salió con la 2ª búsqueda: calle + CP)`); } }
   if (r?.error) { sumar(`google error ${r.error}`); continue; }
   if (!r) { sumar(`${g.u} ${g.de}: Google no la encuentra`); muestras.push(`NO ENCUENTRA ${g.u}: texto ${forma(x.d)} | consulta ${forma(p.consulta)}`); continue; }

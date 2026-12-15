@@ -2,8 +2,9 @@
 // columna del tablero de pedidos.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import * as T from '../scripts/pedidos-totales.mjs';
-const { totalesPorPedido, clavePedido, filasDeSaldo, vendedoresPorPedido } = T;
+const { totalesPorPedido, clavePedido, filasDeSaldo, vendedoresPorPedido, direccionDeEntrega, entregasPorPedido, partesDireccion } = T;
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -186,4 +187,58 @@ test('una factura sin IVA (FP DEMO) cuyos renglones suman una nada más que el t
   assert.deepEqual(T.cobradoDe(resumen, docs, asignadas, filas), { 'PEDVTASTP - 31748': 216180.9 });
   assert.ok(Math.abs(T.factorTotalNeto(523157.78, 432361.8) - 1.21) < 1e-6);
   assert.equal(T.factorTotalNeto(100, 0), null);
+});
+
+// Dirección de entrega (datos inventados): la columna de dirección y, si está vacía, las observaciones de entrega cuando
+// parecen una dirección (la tienda STP la manda ahí: «… CP: 1428»).
+test('dirección de entrega: la columna o, si no, las observaciones que parecen una dirección', () => {
+  assert.equal(direccionDeEntrega('Calle Falsa 123, CABA', 'otra cosa'), 'Calle Falsa 123, CABA');
+  assert.equal(direccionDeEntrega('', 'Calle Falsa 123, Piso: 2, CP: 1428'), 'Calle Falsa 123, Piso: 2, CP: 1428');
+  assert.equal(direccionDeEntrega(null, 'Dirección de entrega: Av. Siempreviva 742 Ciudad: CABA'), 'Av. Siempreviva 742 Ciudad: CABA');
+  assert.equal(direccionDeEntrega('', 'Mitre 450 piso 3'), 'Mitre 450 piso 3');
+  for (const obs of ['Entregar antes del 20 de diciembre', 'contacto 1155667788', '300 unidades por caja', 'Horario 9 a 13 hs', 'Coordinar antes 15/12', ''])
+    assert.equal(direccionDeEntrega('', obs), null, obs);
+  assert.equal(direccionDeEntrega(1234, ''), null, 'un número (id de Finnegans) no es una dirección');
+});
+
+test('una dirección por pedido, Formas antes que FP DEMO, sin anulados ni objetivos', () => {
+  const f = (doc, dir, obs, extra = {}) => ({ DOCNROINT: doc, USRDIRECCIONENTREGA: dir, USROBSERVACIONESENTREGA: obs, ESTADO: 'Activa', ...extra });
+  const e = entregasPorPedido([
+    [f('PEDVTAFP - 9001', '', 'nada'), f('PEDVTAFP - 9001', 'Calle Falsa 123', ''), f('PEDVTASTP - 9002', '', 'Siempreviva 742, CP: 1406'),
+      f('PEDVTAFP - 9003', 'Calle Falsa 1', '', { ESTADO: 'Anulada' }), f('PDVOBJETIVOS - 1', 'Calle Falsa 2', '')],
+    [f('PEDVTASTP - 00009002', 'Otra Calle 99', ''), f('PEDVTANE - 9004', '', 'llamar antes')],
+  ]);
+  assert.deepEqual(e, { 'PEDVTAFP - 9001': 'Calle Falsa 123', 'PEDVTASTP - 9002': 'Siempreviva 742, CP: 1406', 'PEDVTANE - 9004': null });
+});
+
+test('el hook de totales guarda la dirección de Finnegans y la sugiere en la entrega del pedido', async () => {
+  const tok = (await call('POST', '/tokens', { name: `Entregas ${RUN}`, source: 'api' })).data.token;
+  const H = { authorization: `Bearer ${tok}` };
+  const n = 80000 + Math.floor(Math.random() * 9999);
+  const pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV Dir ${RUN}` } })).data;
+  // El pedido de Finnegans no se escribe desde la pantalla: lo pone el alta de pedidos.
+  execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
+    `UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTASTP - ${n}') WHERE id = ${pedido.id}`], { stdio: 'pipe' });
+  const url = `/records/order/${pedido.id}/direcciones`;
+  let r = (await call('POST', '/hooks/pedidos/totales', { totales: {}, entregas: { [`PEDVTASTP - ${n}`]: 'Calle Falsa 123, CP: 1428' } }, H)).data;
+  assert.ok(r.entregas?.cambiadas >= 1, JSON.stringify(r));
+  let d = (await call('GET', url)).data;
+  assert.equal(d.sugerida, 'Calle Falsa 123, CP: 1428');
+  assert.equal(d.sugerida_de, 'finnegans');
+  r = (await call('POST', '/hooks/pedidos/totales', { totales: {}, entregas: { [`PEDVTASTP - ${n}`]: null } }, H)).data;
+  assert.equal(r.entregas.cambiadas, 0, 'si Finnegans ya no la trae, no se borra la que había');
+  assert.equal((await call('GET', url)).data.sugerida, 'Calle Falsa 123, CP: 1428');
+});
+
+test('la dirección en partes para Google Maps: calle y altura, localidad, CP; el piso aparte; sin teléfonos', () => {
+  const p = (t) => { const x = partesDireccion(t); return [x.consulta, x.altura, x.cp, x.detalle]; };
+  assert.deepEqual(p('Calle Falsa 123, Piso: 2, Dpto: B, CP: 1428'), ['Calle Falsa 123, 1428', '123', '1428', 'Piso 2, Dpto B']);
+  assert.deepEqual(p('Dirección de entrega: Av. Siempreviva 742 Ciudad: Sarandí Provincia: Buenos Aires Código postal: 1872'),
+    ['Av. Siempreviva 742, Sarandí, Buenos Aires, 1872', '742', '1872', null]);
+  assert.deepEqual(p('Recibe Juan. Tel 1155667788. Lavalle 1234, CABA, CP 1048'), ['Lavalle 1234, CABA, 1048', '1234', '1048', null]);
+  assert.deepEqual(p('Calle Falsa, 1234, CP:1824, , Ciudad Lanús Oeste'), ['Calle Falsa 1234, Ciudad Lanús Oeste, 1824', '1234', '1824', null], 'la columna separa calle y altura');
+  assert.deepEqual(p('Av. 9 de Julio 1500 - CABA - CP: 1043'), ['Av. 9 de Julio 1500, CABA, 1043', '1500', '1043', null], 'el 9 es del nombre');
+  assert.deepEqual(p('Sarmiento 450 2 piso (timbre), Ciudad: CABA'), ['Sarmiento 450, CABA', '450', null, 'Piso 2']);
+  assert.deepEqual(p('Calle Falsa 1234 entre Otra y Otra 2, CABA'), ['Calle Falsa 1234, CABA', '1234', null, null]);
+  assert.equal(partesDireccion('llamar antes de ir').consulta, null);
 });

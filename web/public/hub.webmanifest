@@ -8,6 +8,7 @@
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
   "launch_handler": { "client_mode": ["focus-existing", "auto"] },
   "categories": ["business", "productivity"],
   "background_color": "#f4f5f9",

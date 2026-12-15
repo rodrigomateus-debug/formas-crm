@@ -691,9 +691,15 @@ export const UNIDADES: Record<string, { team: number; pedido: string[] }> = {
   noestres: { team: 57393663, pedido: ['NO ESTRÉS', 'NO ESTRES', 'NOESTRES'] },
 };
 
-export function ownersOfUnitsSql(keys: string[], binds: unknown[], col = 'r.owner_id') {
+// Con `principal`, solo el equipo principal del usuario (team_id): la unidad de una empresa o un contacto que sale del
+// propietario es una sola aunque el propietario esté en varios equipos (pedido de Rodrigo del 15/12/2026).
+export function ownersOfUnitsSql(keys: string[], binds: unknown[], col = 'r.owner_id', principal = false) {
   const teams = keys.map((k) => UNIDADES[k].team);
   const ph = teams.map(() => '?').join(', ');
+  if (principal) {
+    binds.push(...teams);
+    return `${col} IN (SELECT u.id FROM users u WHERE u.team_id IN (${ph}))`;
+  }
   binds.push(...teams, ...teams);
   return `${col} IN (SELECT u.id FROM users u WHERE u.team_id IN (${ph}) OR EXISTS (SELECT 1 FROM json_each(COALESCE(u.extra_teams, '[]')) j WHERE j.value IN (${ph})))`;
 }
@@ -714,7 +720,7 @@ function unidadSql(type: ObjectType, keys: string[], binds: unknown[]) {
   if (type === 'contact') {
     // La de su empresa principal; sin empresa (o si la empresa no tiene ni unidad ni propietario), la de su propietario.
     const emp = unidadEmpresaSql(keys, binds, 'x');
-    const own = ownersOfUnitsSql(keys, binds);
+    const own = ownersOfUnitsSql(keys, binds, 'r.owner_id', true);
     return `COALESCE((SELECT ${emp} FROM records x WHERE x.id = ${EMPRESA_PRINCIPAL_SQL}), ${own}, 0)`;
   }
   return ownersOfUnitsSql(keys, binds);
@@ -722,7 +728,7 @@ function unidadSql(type: ObjectType, keys: string[], binds: unknown[]) {
 
 // Unidad de la empresa (pedido de Rodrigo del 16/11/2026), en este orden: la que se carga a mano («Unidades de negocio»,
 // unidades_de_negocio, varias separadas por «;»); si no tiene, la de sus compras en Finnegans (unidad_finnegans, la del
-// script de clientes); si tampoco, la del equipo de su propietario. Los contactos heredan la de su empresa principal.
+// script de clientes); si tampoco, la del equipo principal de su propietario (una sola). Los contactos heredan la de su empresa principal.
 // La misma cuenta en SQL (filtro) y en JS (unidadDeEmpresa, para la columna de los contactos).
 export const UNIDAD_FINNEGANS: Record<string, string> = { 'formas shop': 'shop', corporate: 'corporate', noestres: 'noestres' };
 export const EMPRESA_PRINCIPAL_SQL = `(SELECT a.to_id FROM associations a JOIN records y ON y.id = a.to_id AND y.archived = 0
@@ -740,12 +746,13 @@ function unidadEmpresaSql(keys: string[], binds: unknown[], x: string) {
   const porCompras = `${finn} IN (${todas.map(() => '?').join(', ')})`;
   binds.push(...quiere);
   const deCompras = quiere.length ? `${finn} IN (${quiere.map(() => '?').join(', ')})` : '0';
-  const porDueno = ownersOfUnitsSql(keys, binds, `${x}.owner_id`);
+  const porDueno = ownersOfUnitsSql(keys, binds, `${x}.owner_id`, true);
   return `(CASE WHEN ${manual} != '' THEN (${aMano}) WHEN ${porCompras} THEN ${deCompras} ELSE ${porDueno} END)`;
 }
 
 export type UnidadOrigen = 'manual' | 'compras' | 'propietario';
 export interface UnidadCalculada { keys: string[]; origen: UnidadOrigen | null }
+// Equipos del propietario que cuentan para la unidad: solo el principal (el primero).
 export type EquiposDe = (owner: number | null | undefined) => number[];
 
 // La unidad de una empresa con sus datos; origen null si no tiene de dónde sacarla (sin unidad, compras ni propietario).
@@ -755,8 +762,8 @@ export function unidadDeEmpresa(props: Record<string, unknown>, owner: number | 
   const finn = UNIDAD_FINNEGANS[String(props.unidad_finnegans ?? '').trim().toLowerCase()];
   if (finn) return { keys: [finn], origen: 'compras' };
   if (owner == null) return { keys: [], origen: null };
-  const teams = equipos(owner);
-  return { keys: Object.keys(UNIDADES).filter((k) => teams.includes(UNIDADES[k].team)), origen: 'propietario' };
+  const principal = equipos(owner)[0];
+  return { keys: Object.keys(UNIDADES).filter((k) => UNIDADES[k].team === principal), origen: 'propietario' };
 }
 
 // La columna «Unidad de negocio» de los contactos: la de su empresa principal (o la de su propietario si no tiene).
@@ -785,7 +792,8 @@ export async function unidadesDeContactos(db: D1Database, rows: Array<{ id: numb
     const e = deEmpresa.get(r.id);
     if (e?.origen) { out.set(r.id, { ...e, empresa: true }); continue; }
     const owner = r.props.owner_id == null || r.props.owner_id === '' ? null : Number(r.props.owner_id);
-    const ks = Object.keys(UNIDADES).filter((k) => equipos(owner).includes(UNIDADES[k].team));
+    const principal = equipos(owner)[0];
+    const ks = Object.keys(UNIDADES).filter((k) => UNIDADES[k].team === principal);
     out.set(r.id, { keys: ks, origen: owner == null ? null : 'propietario', empresa: false });
   }
   return out;

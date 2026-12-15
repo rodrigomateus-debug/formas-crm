@@ -7,6 +7,7 @@ import { norm } from './clickup';
 import { CERRADOS, ESTADOS_PEC, claveProveedor, editarProduccion, estadosPec, lista, refrescarPdv, type FilaDb } from './produccion';
 import { finnegansPedidoVenta, finnegansToken } from './finnegans';
 import { ORDER_ANTICIPO, updateRecord } from './records';
+import { direccionDeEntrega } from '../../scripts/pedidos-totales.mjs';
 import { clavesDeTareas, direccionDesdeRuta, direccionesDePedidos, lugar as lugarGoogle, productosDelPedido, type DireccionPedido } from './direcciones';
 import { MODELO } from './remitos';
 import { normalizarUbicacion } from '../../web/src/localidades';
@@ -113,6 +114,7 @@ export interface Movimiento {
   talle?: string | null; grupo?: string | null; producto?: string | null;
   // Para la vendedora (cronogramaVentas.ts), lo de un pedido que no es suyo: sin el detalle, con la zona a la que se va.
   ajeno?: boolean; zona?: string | null;
+  owner_id?: number | null;  // el comercial: el dueño del pedido (filtro «Comercial», pedido de Rodrigo del 15/12/2026)
 }
 
 // Los movimientos de una lista, con los talles de cada producto juntos (en el orden de los talles): para el remito de
@@ -288,6 +290,7 @@ function armar(filas: FilaMov[], ops: Map<string, Opcion>, hechos: Map<string, {
         unidad: f.pdv_unidad ?? f.unidad, record_id: f.pdv_record ?? f.record_id, articulo: f.es_pdv ? '' : nombreArticulo(f.nombre), cantidad: f.cantidad,
         estado: f.estado, lugar: rol ? op?.empresa ?? op?.nombre ?? null : null, company_id: op?.company_id ?? null,
         hecho: !!marca || implicito, hecho_por: marca?.user_id ?? null, evento: String(f.evento ?? '').toUpperCase() === 'EVENTO', avisos, url: f.url,
+        owner_id: f.owner_id ?? null,
         ...talleDe(f),
       });
     }
@@ -690,10 +693,26 @@ export async function vistaCronograma(db: D1Database, user: User, q: { desde: st
     feriados: Object.fromEntries(feriados), dias,
     sin_fecha: sinFecha.results.map((f) => ({
       task_id: f.task_id, pdv_task: f.pdv_task, npdv: f.pdv_npdv ?? f.npdv, cliente: f.cliente ?? f.pdv_cliente, unidad: f.pdv_unidad ?? f.unidad,
-      record_id: f.pdv_record ?? f.record_id, articulo: f.es_pdv ? '' : nombreArticulo(f.nombre), cantidad: f.cantidad, ...talleDe(f),
+      record_id: f.pdv_record ?? f.record_id, articulo: f.es_pdv ? '' : nombreArticulo(f.nombre), cantidad: f.cantidad, owner_id: f.owner_id ?? null, ...talleDe(f),
     })),
     choferes: quienes.choferes, expresos: quienes.expresos.map((x) => x.nombre),
     puede_editar: puedeEditarCronograma(user),
+  };
+}
+
+// El filtro «Comercial» (pedido de Rodrigo del 15/12/2026): solo lo de los pedidos de esas personas (`comercial`: ids
+// separados por coma; «sin», los pedidos sin comercial). Los encargos, los que pidió esa persona en Recorridos. Se aplica
+// después de lo que ve cada perfil: lo de los demás que la vendedora ve en general no tiene comercial y no pasa, así que
+// nunca le muestra más que lo suyo.
+export function filtrarPorComercial<V extends { movimientos: Movimiento[]; colgados: Movimiento[]; encargos: EncargoDia[]; sin_fecha: Array<{ owner_id?: number | null }> }>(v: V, comercial: string | undefined): V {
+  const claves = String(comercial ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (!claves.length) return v;
+  const ids = new Set(claves.map(Number).filter((n) => Number.isInteger(n) && n > 0)), sin = claves.includes('sin');
+  const pasa = (m: { owner_id?: number | null; ajeno?: boolean }) => !m.ajeno && (m.owner_id ? ids.has(Number(m.owner_id)) : sin);
+  return {
+    ...v,
+    movimientos: v.movimientos.filter(pasa), colgados: v.colgados.filter(pasa), sin_fecha: v.sin_fecha.filter(pasa),
+    encargos: v.encargos.filter((e) => !e.ajeno && e.user_id != null && ids.has(Number(e.user_id))),
   };
 }
 
@@ -1218,7 +1237,7 @@ export async function dividirEntrega(env: Env, ctx: Ctx, b: DividirInput) {
 // el pedido, la del pedido de venta de Finnegans o la de la ficha de su empresa (como la ruta del día, sin buscar afuera).
 async function direccionActual(db: D1Database, recordId: number) {
   const r = await db.prepare(`SELECT json_extract(r.props, '$.direccion_entrega') AS manual, json_extract(r.props, '$.direccion_entrega_finnegans') AS fin_prop,
-      (SELECT direccion FROM direcciones_finnegans WHERE record_id = r.id) AS fin,
+      (SELECT COALESCE(direccion_google, direccion) FROM direcciones_finnegans WHERE record_id = r.id) AS fin,
       (SELECT TRIM(COALESCE(json_extract(c.props, '$.address'), '') || CASE WHEN json_extract(c.props, '$.city') IS NOT NULL THEN ', ' || json_extract(c.props, '$.city') ELSE '' END)
         FROM associations s JOIN records c ON c.id = CASE WHEN s.from_id = r.id THEN s.to_id ELSE s.from_id END AND c.object_type = 'company' AND c.archived = 0
         WHERE (s.from_id = r.id OR s.to_id = r.id) AND json_extract(c.props, '$.address') IS NOT NULL ORDER BY s.is_primary DESC LIMIT 1) AS empresa
@@ -1283,10 +1302,14 @@ export function horarioDe(s: unknown): [number, number] | null {
   return d < h && h <= 24 * 60 ? [d, h] : null;
 }
 
-// La dirección de entrega del pedido de venta de Finnegans. El nombre exacto del campo no está documentado: se toma el
+// La dirección de entrega del pedido de venta de Finnegans. Sin los campos de Formas (USR_…), se toma el
 // primero que hable de la entrega (o del domicilio), sea un texto o un objeto con calle, número y localidad.
 export function direccionDeFinnegans(p: unknown): string | null {
   if (!p || typeof p !== 'object') return null;
+  // El pedido de venta de la API trae USR_DireccionEntrega como un número (no el texto) y USR_ObservacionesEntrega, donde
+  // muchas veces escriben la dirección (15/12/2026): con esos dos, la misma regla que el informe (scripts/pedidos-totales.mjs).
+  const pv = p as Record<string, unknown>;
+  if ('USR_DireccionEntrega' in pv || 'USR_ObservacionesEntrega' in pv) return direccionDeEntrega(pv.USR_DireccionEntrega, pv.USR_ObservacionesEntrega);
   const texto = (v: unknown): string | null => {
     if (typeof v === 'string') return v.trim().length > 4 ? v.trim() : null;
     if (v && typeof v === 'object' && !Array.isArray(v)) {
@@ -1304,8 +1327,12 @@ export function direccionDeFinnegans(p: unknown): string | null {
 
 async function direccionesFinnegans(env: Env, pedidos: Array<{ id: number; pedido: string | null }>, b: Budget, buscar: boolean) {
   const db = env.DB;
-  const ya = new Map((await db.prepare('SELECT record_id, direccion FROM direcciones_finnegans WHERE record_id IN (SELECT value FROM json_each(?))')
-    .bind(JSON.stringify(pedidos.map((p) => p.id))).all<{ record_id: number; direccion: string | null }>()).results.map((r) => [r.record_id, r.direccion]));
+  // Si Google Maps ya la ubicó (entregasFin.ts), va como la escribe Google (y su punto ya está en geocodigos), con el piso o
+  // depto que traía el texto.
+  const filas = (await db.prepare('SELECT record_id, COALESCE(direccion_google, direccion) AS direccion, detalle FROM direcciones_finnegans WHERE record_id IN (SELECT value FROM json_each(?))')
+    .bind(JSON.stringify(pedidos.map((p) => p.id))).all<{ record_id: number; direccion: string | null; detalle: string | null }>()).results;
+  const ya = new Map(filas.map((r) => [r.record_id, r.direccion]));
+  const detalles = new Map(filas.filter((r) => r.detalle).map((r) => [r.record_id, r.detalle!]));
   const faltan = pedidos.filter((p) => p.pedido && !ya.has(p.id)).slice(0, 6);
   if (buscar && faltan.length && env.FINNEGANS_CLIENT_ID) {
     try {
@@ -1318,7 +1345,7 @@ async function direccionesFinnegans(env: Env, pedidos: Array<{ id: number; pedid
       }
     } catch (e) { console.error('cronograma: Finnegans', (e as Error).message); }
   }
-  return { direcciones: ya, pendientes: buscar && env.FINNEGANS_CLIENT_ID ? pedidos.filter((p) => p.pedido && !ya.has(p.id)).length : 0 };
+  return { direcciones: ya, detalles, pendientes: buscar && env.FINNEGANS_CLIENT_ID ? pedidos.filter((p) => p.pedido && !ya.has(p.id)).length : 0 };
 }
 
 // Dónde fueron las últimas entregas a cada cliente: la dirección de sus remitos leídos, la más reciente primero.
@@ -1653,6 +1680,7 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
       else if (p?.manual) { direccion = p.manual; origen = 'pedido'; }
       else if (deFinnegans) {
         direccion = deFinnegans; origen = 'finnegans';
+        if (fin.detalles.get(p!.id)) extras = [{ detalle: fin.detalles.get(p!.id)!, observaciones: null }];
         if (previas.length && m.record_id) {
           if (!revisadas.has(m.record_id)) {
             const s = await revisarDireccion(env, m.record_id, deFinnegans, previas.slice(0, 3).map((h) => h.direccion), puedeConsultar);

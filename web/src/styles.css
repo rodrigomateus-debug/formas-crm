@@ -127,7 +127,9 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-ink); w
 
 /* ---------- Estructura: barra lateral navy, barra de arriba y contenido ---------- */
 .shell { display: grid; grid-template-columns: var(--sidebar-w) 1fr; height: 100%; }
-.sidebar { background: var(--ui-surface-navy); color: var(--ui-ink-on-navy-strong); display: flex; flex-direction: column; padding: 0 10px; gap: 2px; overflow-y: auto; }
+.sidebar { background: var(--ui-surface-navy); color: var(--ui-ink-on-navy-strong); display: flex; flex-direction: column; padding: 0 10px; gap: 2px; overflow: hidden; }
+/* El logo arriba y el nombre abajo quedan fijos; se scrollea solo el menú del medio (15/12/2026). */
+.sidebar-nav { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; margin: 0 -10px; padding: 0 10px 10px; scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, .25) transparent; }
 .sidebar .brand { flex: none; display: flex; align-items: center; gap: 10px; height: var(--topbar-h); margin: 0 -10px 10px; padding: 0 20px; border-bottom: 1px solid var(--ui-line-on-navy); }
 .sidebar a.brand { text-decoration: none; cursor: pointer; }
 .sidebar a.brand:focus-visible { outline: 2px solid var(--ui-ink-on-navy); outline-offset: -4px; border-radius: 6px; }
@@ -145,7 +147,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-ink); w
 /* Una raya sola, sin rótulo: separa una entrada que no es de ningún grupo (Analíticas). */
 .nav-group.nav-solo { padding: 0; margin-bottom: 8px; }
 [data-theme="contrast"] .nav-group, [data-theme="contrast"] .nav-link .count { color: #fff; }
-.sidebar .me-wrap { margin: auto -10px 0; padding: 10px; border-top: 1px solid var(--ui-line-on-navy); position: relative; flex: none; }
+.sidebar .me-wrap { margin: 0 -10px; padding: 10px; border-top: 1px solid var(--ui-line-on-navy); position: relative; flex: none; }
 .sidebar .me { display: flex; gap: 10px; align-items: center; width: 100%; padding: 6px 8px; border: 0; border-radius: var(--r-control); background: none; cursor: pointer;
   text-align: left; font-size: 12px; color: var(--ui-ink-on-navy); transition: background var(--dur) var(--ease); }
 .sidebar .me:hover, .sidebar .me[aria-expanded="true"] { background: rgba(255, 255, 255, .06); }
@@ -4128,3 +4130,14 @@ body.movil .llamada-chica { right: 10px; left: 10px; width: auto; bottom: calc(7
 .menu-pers-flechas .btn { width: 26px; height: 26px; padding: 0; }
 .menu-pers-error { margin: 6px; font-size: 12px; color: var(--ui-negative); }
 .menu-pers-pie { border-top: 1px solid var(--ui-line); margin-top: 8px; padding: 8px 4px 2px; display: flex; justify-content: flex-end; }
+
+/* El Hub instalado en la compu con la barra de título propia (docs/ESCRITORIO.md, «window-controls-overlay» en el
+   manifest): el logo y la barra de arriba ocupan el lugar de la barra de título del sistema, como Chrome, Codex o Claude.
+   Ahí se arrastra la ventana; los botones, links y el buscador se siguen tocando. Los botones de la ventana (minimizar,
+   maximizar, cerrar) quedan a la derecha en Windows y a la izquierda en Mac: se les deja el lugar. */
+@media (display-mode: window-controls-overlay) {
+  .sidebar .brand, .topbar { -webkit-app-region: drag; app-region: drag; }
+  .sidebar .brand > *, .topbar > *:not(.grow) { -webkit-app-region: no-drag; app-region: no-drag; }
+  .sidebar .brand { padding-left: max(20px, calc(env(titlebar-area-x, 0px) + 8px)); }
+  .topbar { padding-right: max(var(--gutter), calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 16px)); }
+}

@@ -39,6 +39,28 @@ if (typeof window !== 'undefined') {
   }
 }
 
+// Con la barra de título propia (window-controls-overlay), los botones de la ventana toman el color de theme-color.
+// Que tengan el mismo color que lo que queda debajo: la barra de arriba (Windows, a la derecha) o el menú azul (Mac, a la
+// izquierda). En el celular y en el navegador sigue el azul del manifest.
+type Wco = EventTarget & { visible: boolean; getTitlebarAreaRect: () => DOMRect };
+function colorDeLaBarra() {
+  const wco = (navigator as Navigator & { windowControlsOverlay?: Wco }).windowControlsOverlay;
+  const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (!wco || !meta) return;
+  const azul = '#000085';
+  if (!wco.visible) { meta.content = azul; return; }
+  const botonesALaIzquierda = wco.getTitlebarAreaRect().x > 0;
+  const barra = document.querySelector('.topbar');
+  meta.content = botonesALaIzquierda || !barra ? azul : getComputedStyle(barra).backgroundColor || azul;
+}
+if (typeof window !== 'undefined' && 'windowControlsOverlay' in navigator) {
+  const wco = (navigator as Navigator & { windowControlsOverlay: Wco }).windowControlsOverlay;
+  wco.addEventListener('geometrychange', colorDeLaBarra);
+  // Al cambiar el tema (claro, oscuro, contraste) y cuando aparece la barra de arriba después de cargar.
+  new MutationObserver(colorDeLaBarra).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  window.addEventListener('load', () => { colorDeLaBarra(); setTimeout(colorDeLaBarra, 1500); });
+}
+
 // La opción del menú: «chrome» abre la ventana del navegador; «safari» muestra los pasos; null no se muestra
 // (ya instalada, Firefox, o el navegador todavía no ofreció instalar).
 export function useInstalar() {

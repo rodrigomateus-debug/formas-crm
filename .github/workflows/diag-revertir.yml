@@ -17,4 +17,4 @@ jobs:
       - run: node scripts/revertir-1a1.mjs
         env:
           OWNERS: '93736392,93736324,1286986496'
-          APLICAR: 'no'
+          APLICAR: 'si'

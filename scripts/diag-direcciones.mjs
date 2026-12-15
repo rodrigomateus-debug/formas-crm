@@ -22,23 +22,27 @@ const google = async (q) => {
   return (await res.json()).places?.[0] ?? null;
 };
 const cuenta = {};
+// La forma de un texto sin su contenido: cada letra es «a», cada cifra «9» (las etiquetas comunes quedan para entender).
+const forma = (t) => String(t ?? '').replace(/\b(piso|dpto|depto|cp|c\.p|av|avenida|calle|ruta|km|barrio|lote|casa|manzana|mz|torre|local|oficina|ciudad|provincia|localidad|buenos aires|caba|capital federal|nro|n°|esquina|esq|entre|y)\b|[a-záéíóúñü]|\d/gi, (m) => (/\d/.test(m) ? '9' : m.length > 1 ? `«${m.toLowerCase()}»` : 'a')).replace(/a{2,}/g, 'a+').slice(0, 140);
+const muestras = [];
 const sumar = (k) => { cuenta[k] = (cuenta[k] ?? 0) + 1; };
 for (const [, x] of dirs) {
   const p = partesDireccion(x.d);
   const g = { u: x.u, de: x.de };
   sumar(`${g.u} ${g.de}: total`);
-  if (!p.consulta) { sumar(`${g.u} ${g.de}: sin calle y altura reconocibles`); continue; }
+  if (!p.consulta) { sumar(`${g.u} ${g.de}: sin calle y altura reconocibles`); muestras.push(`SIN CALLE ${g.u} ${g.de}: ${forma(x.d)}`); continue; }
   if (p.cp) sumar(`${g.u} ${g.de}: con CP`);
   if (p.localidad || p.provincia) sumar(`${g.u} ${g.de}: con localidad o provincia`);
   const r = await google(`${p.consulta}, Argentina`);
   if (r?.error) { sumar(`google error ${r.error}`); continue; }
-  if (!r) { sumar(`${g.u} ${g.de}: Google no la encuentra`); continue; }
+  if (!r) { sumar(`${g.u} ${g.de}: Google no la encuentra`); muestras.push(`NO ENCUENTRA ${g.u}: texto ${forma(x.d)} | consulta ${forma(p.consulta)}`); continue; }
   const comp = (t) => (r.addressComponents ?? []).filter((c) => c.types?.includes(t)).map((c) => c.longText ?? '');
   const num = comp('street_number')[0];
   const cpG = (comp('postal_code')[0] ?? '').match(/\d{4}/)?.[0];
   if (!num) { sumar(`${g.u} ${g.de}: Google la ubica sin altura (calle, barrio o ciudad)`); continue; }
-  if (p.altura && num !== p.altura) { sumar(`${g.u} ${g.de}: Google la ubica en otra altura`); continue; }
+  if (p.altura && num !== p.altura) { sumar(`${g.u} ${g.de}: Google la ubica en otra altura`); muestras.push(`OTRA ALTURA ${g.u}: texto ${forma(x.d)} | consulta ${forma(p.consulta)} | Google ${forma(num)}`); continue; }
   if (p.cp && cpG && cpG !== p.cp) { sumar(`${g.u} ${g.de}: altura bien pero otro CP`); continue; }
   sumar(`${g.u} ${g.de}: BIEN (altura${p.cp ? (cpG ? ' y CP' : ', CP sin dato en Google') : ', sin CP para comparar'})`);
 }
 for (const [k, n] of Object.entries(cuenta).sort()) console.log(`${n} × ${k}`);
+for (const m of muestras) console.log(`M ${m}`);

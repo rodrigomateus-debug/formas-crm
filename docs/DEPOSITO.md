@@ -37,6 +37,8 @@ Una sola pantalla, **Hoy en el depósito** (`web/src/deposito/`), en la compu, l
 - En la compu, lista y tarjeta lado a lado, con atajos: ↑ ↓ tarjeta, S sale, E entra, 1 2 3 día, / buscar, C chat.
   En el celular, la tarjeta abre a pantalla completa. Botones de 56 px o más. Los tres temas del Hub.
 - Se actualiza sola cada 2 minutos y al volver a la pestaña.
+- **App de la compu**: el botón «Instalar en la compu» de la barra azul la deja con ícono propio en la barra de tareas o el
+  Dock ([ESCRITORIO.md](ESCRITORIO.md#perfiles)). En Safari de Mac, con los pasos de Archivo → Agregar al Dock.
 
 ## Chat interno (Rodrigo 15/12/2026: «únicamente para hablar con Producción y Logística»)
 

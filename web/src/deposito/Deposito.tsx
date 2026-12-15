@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { achicarImagen, cabecerasVerComo, http, Icon, UNIDADES, unidadDeTexto, useMeta } from '../lib';
 import { useTema } from '../theme';
+import { useInstalar } from '../instalar';
 import { desgloseBultos, textoBultos, totalBultos, type Bultos } from '../bultos';
 import './deposito.css';
 
@@ -72,6 +73,8 @@ function useDia() {
 export default function Deposito() {
   const { meta } = useMeta();
   const { tema, elegir } = useTema();
+  // Instalar «Hoy en el depósito» como app de la compu (instalar.tsx, docs/ESCRITORIO.md): el mismo Hub en su ventana, con ícono.
+  const instalarApp = useInstalar();
   const { datos, error, cuando, cargando, pedir } = useDia();
   const [dia, setDia] = useState<NombreDia>('hoy');
   const [sentido, setSentido] = useState<Sentido>('sale');
@@ -136,6 +139,7 @@ export default function Deposito() {
   const cont = datos?.dias.find((x) => x.nombre === dia);
   return (
     <div className={`dep${tarjeta && !ancha ? ' dep-abierta' : ''}`}>
+      {instalarApp.ventana}
       <header className="dep-top">
         <div className="dep-marca"><img src="/formas-logo-white.png" alt="Formas" /><span>Hoy en el depósito</span></div>
         <div className="dep-yo">
@@ -144,6 +148,8 @@ export default function Deposito() {
           <button type="button" className="dep-icono" onClick={pedir} aria-label="Actualizar" title="Actualizar (se actualiza solo cada 2 minutos)"><Icon name="refresh" size={20} /></button>
           <button type="button" className="dep-icono" onClick={() => elegir(tema === 'contrast' ? 'auto' : 'contrast')} aria-pressed={tema === 'contrast'}
             aria-label="Alto contraste" title={tema === 'contrast' ? 'Volver a los colores de siempre' : 'Alto contraste (para cuando hay mucha luz)'}><Icon name="theme" size={20} /></button>
+          {instalarApp.modo && <button type="button" className="dep-salir" onClick={() => void instalarApp.instalar()}
+            title="Abrir «Hoy en el depósito» en su propia ventana, con ícono en la barra de tareas o el Dock"><Icon name="download" size={18} /><span>Instalar en la compu</span></button>}
           <span className="dep-nombre">{meta.me.name}</span>
           <a className="dep-salir" href="/auth/salir" title="Salir (en una tablet compartida, para que entre otra persona)"><Icon name="logout" size={18} /><span>Salir</span></a>
         </div>

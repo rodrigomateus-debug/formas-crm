@@ -39,6 +39,11 @@ Todos los perfiles ven la opción de instalar. La app es el mismo Hub: cada uno 
 permite en la web. Los accesos directos del ícono son links comunes: si un perfil no tiene ese módulo, el Hub hace lo
 mismo que con cualquier link a un módulo que no tiene.
 
+**Perfil Depósito** (15/12/2026, Rodrigo: «que también se puedan descargar la app a desktop los del depo de la mesa»):
+en «Hoy en el depósito» el botón **Instalar en la compu** está en la barra azul de arriba (no tienen el menú del nombre).
+Instalada, abre directo en su pantalla; la primera vez entran con su código de 8 números. La barra azul hace de barra de
+título de la ventana ([DEPOSITO.md](DEPOSITO.md)).
+
 ## Conector de Claude
 
 No aplica: no hay datos ni acciones nuevas, es otra forma de abrir el mismo Hub.

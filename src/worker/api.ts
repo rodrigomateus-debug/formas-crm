@@ -2260,7 +2260,7 @@ api.delete('/logistica/notas/:id', async (c) => c.json(await borrarNotaLogistica
 api.post('/cronograma/colgar', async (c) => c.json(await colgarMovimiento(c.env, c.get('ctx'), await c.req.json())));
 // Los avisos de los colgados (lo corre la tarea de cada hora; acá, para probarlo o forzarlo).
 api.post('/cronograma/colgados/revisar', async (c) => { requireRole(c.get('ctx'), 'admin'); return c.json(await revisarColgados(c.env)); });
-// El aviso de entregas del próximo día hábil, a mano (para probar o reenviar): sin mirar la hora ni si ya salió hoy; `hoy`
+// El aviso de las entregas de dentro de dos días hábiles, a mano (para probar o reenviar): sin mirar la hora ni si ya salió hoy; `hoy`
 // (AAAA-MM-DD) para hacer de cuenta que es otro día.
 api.post('/cronograma/entregas-manana/avisar', async (c) => {
   requireRole(c.get('ctx'), 'admin');

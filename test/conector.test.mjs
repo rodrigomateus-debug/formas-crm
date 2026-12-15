@@ -512,3 +512,17 @@ test('conector: producción por fecha de creación y de entrega', async () => {
     assert.ok(r.pdvs.some((p) => p.task_id === conEntrega.task_id));
   }
 });
+
+// El aviso de las próximas entregas (dos días hábiles antes, cronograma.ts): desde Claude, como en la pantalla, solo los
+// administradores lo pueden mandar ya.
+test('conector: entregas_proximas_avisar, solo administradores', async () => {
+  const vera = await usuario('vera-prox', { profile: 'comercial' });
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  const admin = herramienta(mcpDe(await tokenDe({ id: (await call('GET', '/me')).data.id, name: 'admin' })));
+  const v = await deVera('entregas_proximas_avisar', { hoy: '2026-11-12' });
+  assert.equal(v.isError, true);
+  assert.equal((await call('POST', '/cronograma/entregas-manana/avisar?hoy=2026-11-12', undefined, { 'x-dev-user': vera.email })).status, 403);
+  const a = await admin('entregas_proximas_avisar', { hoy: '2026-11-12' });
+  assert.equal(a.isError, undefined, a.content?.[0]?.text);
+  assert.equal(a.structuredContent.dia, '2026-11-16', 'jueves: lo del lunes');
+});

@@ -67,6 +67,14 @@ export const CRONOGRAMA_TOOLS: Tool[] = [
     },
   },
   {
+    name: 'entregas_proximas_avisar',
+    description: 'El aviso de las próximas entregas (administradores): a cada comercial y su back office, lo que se entrega de sus pedidos dentro de dos '
+      + 'días hábiles (saltea fines de semana y feriados), en la campanita y por mail. Sale solo todos los días hábiles a las 16; esto lo manda ya, '
+      + 'aunque ya haya salido hoy (cuidado: avisa a gente de verdad). `hoy` (AAAA-MM-DD) para hacer de cuenta que es otro día. Devuelve el día avisado y cuántos avisos.',
+    inputSchema: { type: 'object', properties: { hoy: DIA } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/cronograma/entregas-manana/avisar', { query: a.hoy ? { hoy: a.hoy } : {} }),
+  },
+  {
     name: 'notas_logistica',
     description: 'Anotaciones de Logística de un pedido («tocar timbre», «recibe Juan de 9 a 13»): ver (las del pedido, las de siempre de su empresa y el horario '
       + 'fijado), anotar (`texto`; `alcance`: puntual (esta entrega) o siempre (todas las entregas a ese destino); `traba`: info, nopago o nollego para que la entrega no salga) o borrar (`nota`). tipo: entrega (default), ingreso, retiro o egreso. '

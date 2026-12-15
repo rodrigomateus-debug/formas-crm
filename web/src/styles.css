@@ -1628,8 +1628,7 @@ th:hover .fcol-btn, .fcol-btn:focus-visible, .fcol-btn[aria-expanded="true"] { o
 .fcol-ops .opt.cero { color: var(--ui-ink-3); }
 .fcol-lista { display: flex; flex-direction: column; gap: 6px; }
 .fcol-n { font-size: 11px; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.fcol-entre { gap: 6px; padding: 4px 6px 2px 30px; }
-.fcol-entre .fecha-btn { min-width: 72px; border-color: var(--ui-line); }
+.fcol-entre { padding: 6px 4px 2px; margin-top: 2px; border-top: 1px solid var(--ui-line); }
 .fcol-chip { padding: 0 4px 0 10px; max-width: 420px; }
 .fcol-chip button:first-child { display: inline-flex; gap: 4px; min-width: 0; max-width: 360px; font: inherit; color: inherit; }
 
@@ -4128,3 +4127,14 @@ body.movil .llamada-chica { right: 10px; left: 10px; width: auto; bottom: calc(7
 .menu-pers-flechas .btn { width: 26px; height: 26px; padding: 0; }
 .menu-pers-error { margin: 6px; font-size: 12px; color: var(--ui-negative); }
 .menu-pers-pie { border-top: 1px solid var(--ui-line); margin-top: 8px; padding: 8px 4px 2px; display: flex; justify-content: flex-end; }
+/* Rango entre dos fechas (CalendarioRango, Fecha.tsx): las puntas en el color de acento y el tramo en su tono suave, unidos. */
+.cal-rango .cal-grid { gap: 2px 0; }
+.cal-rango .cal-dia { border-radius: 0; }
+.cal-rango .cal-dia.sel { border-radius: var(--r-control); }
+.cal-rango .cal-dia.tramo, .cal-rango .cal-dia.tramo:hover { background: var(--accent-soft); color: var(--accent-ink); }
+.cal-rango .cal-dia.ini { border-radius: var(--r-control) 0 0 var(--r-control); }
+.cal-rango .cal-dia.fin { border-radius: 0 var(--r-control) var(--r-control) 0; }
+.cal-rango .cal-dia:not(.sel):not(.tramo):hover { border-radius: var(--r-control); }
+.cal-rango .cal-atajos { min-height: 30px; }
+.qf-rango { width: 256px; padding: 6px 6px 2px; border-top: 1px solid var(--ui-line); margin-top: 4px; }
+.qf-pop:has(.qf-rango) { max-height: none; overflow: visible; }

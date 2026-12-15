@@ -1,5 +1,6 @@
 import { Fragment, useMemo, useState } from 'react';
 import { http, qs, useAsync, useToast, Icon, Cargando } from '../lib';
+import { FiltroPeriodo, limitesPeriodo, type Periodo } from '../Fecha';
 
 // Rendimiento de los choferes (pedido de Rodrigo del 17/11/2026; src/worker/rendimiento.ts, docs/RENDIMIENTO.md). Es la
 // pestaña «Recorridos» de Analíticas (Analiticas.tsx). Qué
@@ -20,7 +21,6 @@ interface Datos { desde: string; hasta: string; hoy: string; filas: Fila[]; falt
 const ZONA = 'America/Argentina/Buenos_Aires';
 const D = (iso: string) => new Date(`${iso}T12:00:00`);
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const sumar = (dia: string, n: number) => { const d = D(dia); d.setDate(d.getDate() + n); return iso(d); };
 const hoyIso = () => new Date().toLocaleDateString('sv-SE', { timeZone: ZONA });
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const dia = (f: string) => `${DIAS[D(f).getDay()]} ${D(f).getDate()}/${D(f).getMonth() + 1}`;
@@ -31,18 +31,8 @@ const duracion = (m: number | null | undefined) => (m == null ? '—' : m < 60 ?
 const ORIGEN: Record<string, string> = { gps: 'por GPS', boton: 'la avisó el chofer', marca: 'al marcar la última parada', estimada: 'estimada con las paradas', manual: 'corregida a mano' };
 const RESULTADO: Record<Paso['resultado'], string> = { hecho: 'Hecha', no_se_pudo: 'No se pudo', sin_marca: 'Hecha (marcada desde el Hub)', sin_visitar: 'Sin hacer' };
 
-// Los períodos de siempre. La semana va de lunes a domingo.
-function periodos(hoy: string): Array<{ k: string; nombre: string; desde: string; hasta: string }> {
-  const d = D(hoy), lunes = sumar(hoy, -((d.getDay() + 6) % 7));
-  const mes = iso(new Date(d.getFullYear(), d.getMonth(), 1)), mesAnt = iso(new Date(d.getFullYear(), d.getMonth() - 1, 1));
-  return [
-    { k: 'semana', nombre: 'Esta semana', desde: lunes, hasta: hoy },
-    { k: 'semana-ant', nombre: 'Semana pasada', desde: sumar(lunes, -7), hasta: sumar(lunes, -1) },
-    { k: 'mes', nombre: 'Este mes', desde: mes, hasta: hoy },
-    { k: 'mes-ant', nombre: 'Mes pasado', desde: mesAnt, hasta: sumar(mes, -1) },
-    { k: '90', nombre: 'Últimos 90 días', desde: sumar(hoy, -89), hasta: hoy },
-  ];
-}
+// Los períodos listos (Fecha.tsx). La semana va de lunes a domingo.
+const PERIODOS_RD = ['semana', 'semana_pasada', 'mes', 'mes_pasado', 'ultimos90', 'anio', 'anio_pasado'];
 
 // Los números de un grupo de recorridos (un chofer, o todos). Los promedios usan solo los días que tienen el dato.
 function resumen(filas: Fila[]) {
@@ -66,10 +56,10 @@ const pct = (x: number | null) => (x == null ? '—' : `${x > 0 ? '+' : ''}${Mat
 export function RendimientoPanel() {
   const toast = useToast();
   const hoy = hoyIso();
-  const ps = useMemo(() => periodos(hoy), [hoy]);
-  const [periodo, setPeriodo] = useState('mes');
+  // El período (15/12/2026): los de siempre, «El año pasado» y «Elegir fechas…» con el calendario de rango.
+  const [periodo, setPeriodo] = useState<Periodo>({ k: 'mes' });
   const [quienes, setQuienes] = useState<'todos' | 'propios' | 'externos'>('todos');
-  const p = ps.find((x) => x.k === periodo) ?? ps[2];
+  const p = useMemo(() => limitesPeriodo(periodo, hoy) ?? limitesPeriodo({ k: 'mes' }, hoy)!, [periodo, hoy]);
   const res = useAsync(() => http<Datos>('GET', `/rendimiento${qs({ desde: p.desde, hasta: p.hasta })}`), [p.desde, p.hasta]);
   const [abierta, setAbierta] = useState<string | null>(null);
   const [trayendo, setTrayendo] = useState<{ hecho: number; total: number } | null>(null);
@@ -113,7 +103,7 @@ export function RendimientoPanel() {
       </div>
       <p className="muted rd-que">Los km son por calles, pasando por las paradas que el chofer marcó en la app, en el orden en que las marcó. La salida y la llegada salen del GPS de la app o del aviso del chofer; si no avisó, se estiman con la primera y la última parada.</p>
       <div className="rd-filtros" role="group" aria-label="Período">
-        {ps.map((x) => <button key={x.k} type="button" className={`chip${x.k === periodo ? ' on' : ''}`} aria-pressed={x.k === periodo} onClick={() => { setPeriodo(x.k); setAbierta(null); }}>{x.nombre}</button>)}
+        <FiltroPeriodo label="Período" claves={PERIODOS_RD} valor={periodo} onChange={(x) => { if (x) { setPeriodo(x); setAbierta(null); } }} />
         <span className="rd-sep" />
         {(['todos', 'propios', 'externos'] as const).map((k) => <button key={k} type="button" className={`chip${quienes === k ? ' on' : ''}`} aria-pressed={quienes === k} onClick={() => setQuienes(k)}>{k === 'todos' ? 'Todos' : k === 'propios' ? 'Vehículos de Formas' : 'Externos'}</button>)}
       </div>

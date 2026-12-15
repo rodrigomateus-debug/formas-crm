@@ -6,6 +6,7 @@ import {
   userOf, userName, type User, safeUrl, whatsappUrl, fmtMoney, propietariosPosibles,
 } from './lib';
 import { Select, useFloating } from './Select';
+import { BotonRango, SelectorFecha, fechaCorta } from './Fecha';
 
 // Las empresas muestran el favicon de su dominio y los contactos la foto de su mail, como en HubSpot; los usuarios, la
 // de su cuenta de Google (`photo`). Si no hay, las iniciales.
@@ -615,7 +616,7 @@ export const OPS: Record<string, Array<[string, string]>> = {
   text: [['contains', 'contiene'], ['eq', 'es igual a'], ['neq', 'no es'], ['not_contains', 'no contiene'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
   enum: [['in', 'es alguno de'], ['not_in', 'no es ninguno de'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
   number: [['gte', 'mayor o igual a'], ['lte', 'menor o igual a'], ['eq', 'igual a'], ['between', 'entre'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
-  date: [['within_last', 'en los últimos (días)'], ['within_next', 'en los próximos (días)'], ['before_days_ago', 'hace más de (días)'], ['gte', 'desde'], ['lte', 'hasta'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
+  date: [['within_last', 'en los últimos (días)'], ['within_next', 'en los próximos (días)'], ['before_days_ago', 'hace más de (días)'], ['between', 'entre'], ['gte', 'desde'], ['lte', 'hasta'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
 };
 // Operadores que pueden venir de reglas o de la API aunque no estén en el desplegable de ese tipo de propiedad.
 const OP_WORDS: Record<string, string> = { eq: 'es', neq: 'no es', gt: 'mayor a', lt: 'menor a', gte: 'desde', lte: 'hasta', in: 'es alguno de', not_in: 'no es ninguno de' };
@@ -659,6 +660,7 @@ export function FilterRow({ type, f, onChange, onRemove }: { type: ObjectType; f
   const ops = opsFor(p);
   const needsValue = !['known', 'unknown'].includes(f.op);
   const opts = p ? optionsFor(meta, type, p) : [];
+  const esFecha = !!p && ['date', 'datetime'].includes(p.type);
   return (
     <div className="filter-row">
       <Select className="input" value={f.prop} onChange={(e) => {
@@ -673,10 +675,21 @@ export function FilterRow({ type, f, onChange, onRemove }: { type: ObjectType; f
       {needsValue ? (
         (f.op === 'in' || f.op === 'not_in') ? (
           <MultiPick options={opts} values={(f.values ?? []).map(String)} onChange={(values) => onChange({ ...f, values })} />
+        ) : f.op === 'between' && esFecha ? (
+          // Rango entre dos días con el calendario del Hub (15/12/2026); el «hasta» incluye todo ese día.
+          <BotonRango className="input fecha-btn" label="Elegir fechas" valor={f.value ? { desde: String(f.value).slice(0, 10), hasta: String(f.high ?? '').slice(0, 10) || undefined } : null}
+            onElegir={(r) => onChange({ ...f, value: r.desde, high: `${r.hasta}T23:59:59.999Z` })}>
+            {f.value ? `${fechaCorta(String(f.value).slice(0, 10))} al ${fechaCorta(String(f.high ?? '').slice(0, 10))}` : 'Elegir fechas'}<Icon name="calendar" size={14} />
+          </BotonRango>
+        ) : esFecha && ['gte', 'lte'].includes(f.op) ? (
+          <SelectorFecha className="input fecha-btn" label={f.op === 'gte' ? 'Desde' : 'Hasta'} valor={f.value ? String(f.value).slice(0, 10) : null}
+            onElegir={(v) => onChange({ ...f, value: v || undefined })}>
+            {f.value ? fechaCorta(String(f.value).slice(0, 10)) : 'Elegir día'}<Icon name="calendar" size={14} />
+          </SelectorFecha>
         ) : f.op === 'between' ? (
           <div className="row"><input className="input" value={String(f.value ?? '')} onChange={(e) => onChange({ ...f, value: e.target.value })} /><input className="input" value={String(f.high ?? '')} onChange={(e) => onChange({ ...f, high: e.target.value })} /></div>
         ) : (
-          <input className="input" type={p && ['date', 'datetime'].includes(p.type) && ['gte', 'lte'].includes(f.op) ? 'date' : 'text'} value={String(f.value ?? '')} onChange={(e) => onChange({ ...f, value: e.target.value })} />
+          <input className="input" type="text" value={String(f.value ?? '')} onChange={(e) => onChange({ ...f, value: e.target.value })} />
         )
       ) : <span />}
       <button className="btn ghost icon" onClick={onRemove} aria-label="Quitar filtro"><Icon name="x" size={16} /></button>
@@ -725,7 +738,10 @@ export function describeFilter(meta: Meta, type: ObjectType, f: Filter) {
   const p = propOf(meta, type, f.prop) ?? filterableProps(meta, type).find((x) => x.name === f.prop);
   const op = opsFor(p).find(([v]) => v === f.op)?.[1] ?? OP_WORDS[f.op] ?? f.op;
   const opts = p ? optionsFor(meta, type, p) : [];
-  const val = f.values ? f.values.map((v) => opts.find((o) => o.value === String(v))?.label ?? v).join(', ') : f.value ?? '';
+  const esFecha = !!p && ['date', 'datetime'].includes(p.type) && typeof f.value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(f.value);
+  const val = f.values ? f.values.map((v) => opts.find((o) => o.value === String(v))?.label ?? v).join(', ')
+    : esFecha && f.op === 'between' ? `${fechaCorta(String(f.value).slice(0, 10))} y ${fechaCorta(String(f.high ?? '').slice(0, 10))}`
+    : esFecha ? fechaCorta(String(f.value).slice(0, 10)) : f.value ?? '';
   return `${p?.label ?? f.prop} ${op} ${val}`.trim();
 }
 

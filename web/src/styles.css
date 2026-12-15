@@ -4098,3 +4098,26 @@ body.movil .llamada-chica { right: 10px; left: 10px; width: auto; bottom: calc(7
   color: var(--ui-warning-ink); background: var(--ui-surface); border: 1px solid color-mix(in srgb, var(--ui-warning) 55%, var(--ui-line)); vertical-align: middle; margin-left: 4px; }
 .chip-interno b { font-size: 10.5px; font-weight: 700; }
 .chip-interno.nuevo { background: var(--ui-warning-ink); border-color: var(--ui-warning-ink); color: #fff; }
+
+/* Menú lateral a gusto de cada uno (MenuLateral.tsx): el ícono al lado del nombre del grupo y su panel. */
+.nav-group.nav-group-pers { display: flex; align-items: center; gap: 6px; padding-right: 4px; padding-bottom: 4px; }
+.nav-group-pers > span { flex: 1; }
+.nav-group-btn { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 0; border-radius: var(--r-control); background: none;
+  color: inherit; cursor: pointer; opacity: .55; transition: opacity var(--dur-fast) var(--ease), background var(--dur-fast) var(--ease); }
+.nav-group-pers:hover .nav-group-btn, .nav-group-btn:focus-visible, .nav-group-btn.on, .nav-group-btn.pers { opacity: 1; }
+.nav-group-btn:hover, .nav-group-btn.on { background: rgba(255, 255, 255, .10); color: #fff; }
+.nav-vacio { padding: 2px 10px 6px; font-size: 12px; color: rgba(255, 255, 255, .45); }
+.menu-pers { width: 280px; max-height: calc(100vh - 16px); padding: 8px; z-index: 300; }
+.menu-pers-tit { padding: 4px 6px 8px; display: flex; flex-direction: column; gap: 2px; }
+.menu-pers-tit .muted { font-size: 12px; color: var(--text-3); }
+.menu-pers-lista { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.menu-pers-fila { display: flex; align-items: center; gap: 6px; padding: 2px 4px 2px 6px; border-radius: var(--r-control); background: var(--ui-surface); }
+.menu-pers-fila:hover { background: var(--ui-surface-sunken); }
+.menu-pers-fila.arrastrando { opacity: .45; }
+.menu-pers-fila.oculta label span { color: var(--text-3); }
+.menu-pers-fila label { flex: 1; display: flex; align-items: center; gap: 8px; min-height: 32px; cursor: pointer; }
+.menu-pers-asa { cursor: grab; color: var(--text-3); font-size: 12px; letter-spacing: -2px; user-select: none; }
+.menu-pers-flechas { display: flex; }
+.menu-pers-flechas .btn { width: 26px; height: 26px; padding: 0; }
+.menu-pers-error { margin: 6px; font-size: 12px; color: var(--ui-negative); }
+.menu-pers-pie { border-top: 1px solid var(--ui-line); margin-top: 8px; padding: 8px 4px 2px; display: flex; justify-content: flex-end; }

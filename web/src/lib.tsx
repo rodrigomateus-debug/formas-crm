@@ -82,7 +82,9 @@ export interface Meta {
   me: User & { deal_pipelines?: string[] }; properties: Property[]; pipelines: Pipeline[]; users: User[]; teams: Array<{ id: number; name: string }>; tags: Tag[]; key_props?: Partial<Record<ObjectType, string[]>>;
   orden_vistas?: Partial<Record<ObjectType, Array<number | string>>>;
   // Cómo guardó cada uno sus pestañas «Todos» y «Míos» (vistas.tsx, useDefectoFijas): por tipo de lista y pestaña.
-  vistas_defecto?: Record<string, { all?: unknown; mine?: unknown }> }
+  vistas_defecto?: Record<string, { all?: unknown; mine?: unknown }>;
+  // El menú lateral a gusto de cada uno (MenuLateral.tsx): orden y secciones ocultas por grupo.
+  menu?: Record<string, { orden: string[]; ocultos: string[] }> }
 // unidad: la unidad de negocio de un contacto (la de su empresa), que manda el servidor en las listas.
 export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; tags?: number[]; unidad?: UnidadCalculada }
 export interface Activity {

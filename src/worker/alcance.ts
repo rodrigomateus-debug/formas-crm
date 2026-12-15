@@ -48,11 +48,12 @@ export function perfilesDe(u: Pick<User, 'profile' | 'perfiles'>): Profile[] {
   try { const a = JSON.parse(u.perfiles || '[]'); if (Array.isArray(a)) lista = a; } catch { /* sin lista: el de profile */ }
   const ok = [...new Set(lista.filter((p): p is Profile => (PROFILES as readonly unknown[]).includes(p)))];
   if (u.profile !== 'admin' && ok.includes('marketing')) return ['marketing'];   // Marketing va solo, como Admin
+  if (u.profile !== 'admin' && ok.includes('deposito')) return ['deposito'];     // Depósito también (deposito.ts)
   return u.profile === 'admin' || !ok.length ? [u.profile] : ok;
 }
 // El valor de la columna `profile` para una lista de perfiles (su CHECK solo conoce admin, comercial, produccion y logistica):
-// Back office y Marketing se guardan como comercial (la lista `perfiles` es la que vale).
-export const profileDeLista = (ps: readonly string[]) => (ps[0] === 'backoffice' || ps[0] === 'marketing' ? 'comercial' : ps[0]) as Profile;
+// Back office, Marketing y Depósito se guardan como comercial (la lista `perfiles` es la que vale).
+export const profileDeLista = (ps: readonly string[]) => (['backoffice', 'marketing', 'deposito'].includes(ps[0]) ? 'comercial' : ps[0]) as Profile;
 export const tienePerfil = (u: Pick<User, 'profile' | 'perfiles'>, p: Profile) => perfilesDe(u).includes(p);
 // Lo mismo en SQL, para buscar a quienes tienen un perfil (principal o extra) en `users` (con alias `al`, o sin alias).
 export const conPerfilSql = (p: Profile, al = '') => {
@@ -93,9 +94,11 @@ export const esOperaciones = (u: User) => ladoOperaciones(u) && !ladoComercial(u
 // Chat interno de los pedidos (pedido de Producción, Rodrigo 10/12/2026; conversacion.ts): lo ven y escriben Producción,
 // Logística y los administradores. Back office y Comercial no (decidido por Rodrigo el 10/12/2026), salvo que además tengan
 // Producción o Logística (perfiles mixtos: cuenta el de operaciones).
-export const equipoInterno = (u: Pick<User, 'profile' | 'perfiles' | 'role'>) => u.role === 'admin' || tienePerfil(u, 'produccion') || tienePerfil(u, 'logistica');
+// Depósito también (Rodrigo 15/12/2026: «que tengan acceso al chat INTERNO únicamente para hablar con Producción y Logística»):
+// desde su pantalla, solo el chat interno de los pedidos que pasan por la mesa (deposito.ts), nunca la conversación de todos.
+export const equipoInterno = (u: Pick<User, 'profile' | 'perfiles' | 'role'>) => u.role === 'admin' || tienePerfil(u, 'produccion') || tienePerfil(u, 'logistica') || tienePerfil(u, 'deposito');
 // Lo mismo en SQL sobre `users` (con alias), para filtrar menciones y avisos.
-export const equipoInternoSql = (al = '') => `(${al ? `${al}.` : ''}role = 'admin' OR ${conPerfilSql('produccion', al)} OR ${conPerfilSql('logistica', al)})`;
+export const equipoInternoSql = (al = '') => `(${al ? `${al}.` : ''}role = 'admin' OR ${conPerfilSql('produccion', al)} OR ${conPerfilSql('logistica', al)} OR ${conPerfilSql('deposito', al)})`;
 export const esBackoffice = (u: User) => u.role !== 'admin' && tienePerfil(u, 'backoffice');
 // Marketing (pedido de Rodrigo del 01/12/2026, «armemos un perfil para marketing y dáselo a Eros»). Trabaja con la base
 // comercial para campañas, no con los pedidos ni con operaciones. Va solo (como Admin: elegirlo saca los demás perfiles).
@@ -107,9 +110,13 @@ export const esBackoffice = (u: User) => u.role !== 'admin' && tienePerfil(u, 'b
 //   - Sin Producción, Cronograma, Recorridos, Entregas ni Configuración.
 //   - Tareas, actividad y conversaciones: las suyas y las de lo que ve.
 export const esMarketing = (u: User) => u.role !== 'admin' && tienePerfil(u, 'marketing');
-export const nombrePerfil = (u: User) => (esMarketing(u) ? 'Marketing' : esLogistica(u) ? 'Logística' : esProduccion(u) ? 'Producción' : 'Ventas');
+// Depósito (pedido de Rodrigo del 15/12/2026): la mesa de producción y depósito (remanejo, picking, control de calidad, carga y
+// descarga). Ve solo «Hoy en el depósito» (deposito.ts): lo que sale y entra, sin plata, vendedoras ni la parte comercial. Va
+// solo. La API le abre solo sus rutas (DEPOSITO_PUEDE en api.ts) y el conector, solo sus herramientas (mcp.ts).
+export const esDeposito = (u: Pick<User, 'profile' | 'perfiles' | 'role'>) => u.role !== 'admin' && tienePerfil(u, 'deposito');
+export const nombrePerfil = (u: User) => (esDeposito(u) ? 'Depósito' : esMarketing(u) ? 'Marketing' : esLogistica(u) ? 'Logística' : esProduccion(u) ? 'Producción' : 'Ventas');
 // Perfiles que no ven todo el CRM (cada uno con su regla, abajo).
-export const restringido = (u: User) => ladoComercial(u) || ladoOperaciones(u) || esMarketing(u);
+export const restringido = (u: User) => ladoComercial(u) || ladoOperaciones(u) || esMarketing(u) || esDeposito(u);
 
 // Gerencia (pedido de Rodrigo del 18/11/2026: «Wanda es la gerenta, debería poder ver y editar todo lo que corresponde a
 // Corporate»). Una vendedora con `gerencia_team` (Configuración → Usuarios → Gerencia de) ve y edita como si fuera suyo lo de
@@ -202,6 +209,8 @@ export async function esDeSuEquipo(db: D1Database, user: User, ownerId: unknown)
 export function visibleSql(al: string, user: User): string {
   // Marketing: contactos, empresas y negocios, todos; pedidos, ninguno.
   if (esMarketing(user)) return `(${al}.object_type IN ('contact', 'company', 'deal'))`;
+  // Depósito: solo pedidos (y de ellos, solo el chat interno, desde «Hoy en el depósito»; deposito.ts).
+  if (esDeposito(user)) return `(${al}.object_type = 'order')`;
   // Producción y Logística: los pedidos; de contactos y empresas, los proveedores y los que están en algún pedido (por el
   // índice de asociaciones de cada registro: es una búsqueda corta por fila).
   const ops = ladoOperaciones(user) ? `(${al}.object_type = 'order' OR (${al}.object_type IN ('company', 'contact') AND (json_extract(${al}.props, '$.tipo_de_relacion') = 'proveedor'

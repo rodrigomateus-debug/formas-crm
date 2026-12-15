@@ -1,0 +1,51 @@
+import type { Ctx, Env, User } from './env';
+import { llamarApi, type Exec } from './mcpPuente';
+import { veDeposito } from './deposito';
+
+// «Hoy en el depósito» desde Claude (perfil Depósito, 15/12/2026; deposito.ts, docs/DEPOSITO.md). Por la misma ruta que la
+// pantalla (mcpPuente.ts), así vale el mismo recorte (sin plata, vendedoras ni la parte comercial) y los mismos perfiles: lo
+// ven Depósito, Logística, Producción y los administradores. Al perfil Depósito el conector le muestra solo estas
+// herramientas (mcp.ts). Las que cargan el control y los bultos llegan con la parte 2.
+// El chat interno del pedido (Rodrigo 15/12: «únicamente para hablar con Producción y Logística»): leer y escribir, siempre interno.
+
+interface Tool {
+  name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean; ver?: (u: User) => boolean;
+  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
+}
+
+export const DEPOSITO_TOOLS: Tool[] = [
+  {
+    name: 'deposito_dia',
+    description: 'Hoy en el depósito: lo que sale (entregas, lo que va al impresor, lo que retira el cliente en Formas) y lo que entra (lo que trae '
+      + 'el proveedor o el impresor, lo que se va a buscar) hoy y el próximo día hábil, más lo atrasado de la última semana sin hacer. Cada tarjeta, '
+      + 'como en el Cronograma (una por PDV, movimiento, día y lugar), con hora fijada, chofer o expreso, cliente, PDV, unidad, ★ evento, bultos '
+      + 'anotados, anotaciones de Logística y sus productos (foto, cantidad, talles y, en lo que sale, si Producción ya lo terminó). Sin montos, pago, '
+      + 'vendedora ni dirección. `fecha` (AAAA-MM-DD) toma otro día como «hoy».',
+    readOnly: true,
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: { fecha: { type: 'string', description: 'AAAA-MM-DD; por defecto, hoy' } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/deposito/dia', { query: { fecha: a.fecha } }),
+  },
+  {
+    name: 'deposito_chat',
+    description: 'El chat interno de un pedido de «Hoy en el depósito» (pedido_id de la tarjeta): los mensajes que se cruzan Depósito, Producción, '
+      + 'Logística y administradores, sin la conversación con los comerciales ni la actividad. Con `marcar_leido` deja todo leído.',
+    readOnly: false,
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: { pedido_id: { type: 'number' }, marcar_leido: { type: 'boolean' } }, required: ['pedido_id'] },
+    run: async (a, ctx, env, _base, exec) => {
+      const r = await llamarApi(env, ctx, exec, 'GET', `/deposito/chat/${Number(a.pedido_id)}`) as { mensajes: Array<{ id: number }> };
+      const ultimo = r.mensajes?.at(-1)?.id;
+      if (a.marcar_leido && ultimo) await llamarApi(env, ctx, exec, 'POST', `/deposito/chat/${Number(a.pedido_id)}/leido`, { body: { hasta: ultimo } });
+      return r;
+    },
+  },
+  {
+    name: 'deposito_chat_escribir',
+    description: 'Escribir en el chat interno de un pedido de «Hoy en el depósito» (lo ven solo Depósito, Producción, Logística y administradores; nunca '
+      + 'los comerciales). Para mencionar a alguien del equipo: @[Nombre](id). `responde_a`: el id de un mensaje interno.',
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: { pedido_id: { type: 'number' }, texto: { type: 'string' }, responde_a: { type: 'number' } }, required: ['pedido_id', 'texto'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/deposito/chat/${Number(a.pedido_id)}`, { body: { body: a.texto, responde_a: a.responde_a } }),
+  },
+];

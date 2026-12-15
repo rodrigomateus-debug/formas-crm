@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
-import { http, qs, useMeta, useToast, useAsync, propsOf, OBJECTS, fmtDate, TagChips, type Filter, type ObjectType, type Option, type Pipeline, type Property, type Stage, type Tag, canSeePipeline, pipelinesDe, perfilesDe, nombresPerfiles, teamsOf, PROFILE_LABEL, ROLE_LABEL, Icon, verComo } from '../lib';
+import { http, qs, useMeta, useToast, useAsync, propsOf, OBJECTS, fmtDate, TagChips, type Filter, type ObjectType, type Option, type Pipeline, type Property, type Stage, type Tag, canSeePipeline, pipelinesDe, perfilesDe, nombresPerfiles, teamsOf, PROFILE_LABEL, ROLE_LABEL, Icon, verComo, esDeposito } from '../lib';
 import { Avatar, FilterRow, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
 import { Select } from '../Select';
 
@@ -235,8 +235,9 @@ function Users() {
       title={`${values.map((x) => PROFILE_LABEL[x] ?? x).join(' + ')}. El primero es el principal (con el que arranca el Hub).`}
       onChange={(v) => {
         const nuevo = v.find((x) => !values.includes(x));
-        // Admin y Marketing van solos: elegir uno saca los demás; sumar otro lo saca.
-        const r = nuevo === 'admin' || nuevo === 'marketing' ? [nuevo] : nuevo ? v.filter((x) => x !== 'admin' && x !== 'marketing') : v;
+        // Admin, Marketing y Depósito van solos: elegir uno saca los demás; sumar otro lo saca.
+        const SOLOS = ['admin', 'marketing', 'deposito'];
+        const r = nuevo && SOLOS.includes(nuevo) ? [nuevo] : nuevo ? v.filter((x) => !SOLOS.includes(x)) : v;
         if (r.length) onChange(r); else toast('Tiene que tener al menos un perfil.', true);
       }} />
   );
@@ -249,6 +250,7 @@ function Users() {
     try { await http('PATCH', `/users/${id}`, body); users.reload(); reload(); toast('Guardado'); } catch (e) { toast((e as Error).message, true); }
   };
   const [queVe, setQueVe] = useState<UsuarioFila | null>(null);
+  const [codigo, setCodigo] = useState<UsuarioFila | null>(null);
   const lista = users.data ?? [];
   return (
     <>
@@ -278,7 +280,9 @@ function Users() {
           return (
             <tr key={u.id} className={u.active ? undefined : 'inactivo'}>
               <td className="usuario"><span className="user-chip"><Avatar name={u.name} photo={u.photo_url} />
-                <span className="usuario-txt"><span className="ellipsis" title={u.name}>{u.name}</span><span className="ellipsis muted" title={u.email}>{u.email}</span></span></span></td>
+                <span className="usuario-txt"><span className="ellipsis" title={u.name}>{u.name}</span>{u.email.endsWith('@deposito.invalid')
+                  ? <span className="ellipsis muted" title="Sin mail: entra con su código de 8 números.">Sin mail · entra con código</span>
+                  : <span className="ellipsis muted" title={u.email}>{u.email}</span>}</span></span></td>
               <td>{perfilesPick(perfilesDe(u), (v) => patch(u.id, { perfiles: v }), true, u.name)}</td>
               <td>{u.role === 'admin'
                 // Admin puede todo (lo dice el perfil); acá va solo la marca de superadmin.
@@ -309,6 +313,8 @@ function Users() {
                 aria-label={`WhatsApp de ${u.name}`} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (u.whatsapp ?? '')) patch(u.id, { whatsapp: v || null }); }} /></td>
               <td className="centro"><input type="checkbox" checked={!!u.active} onChange={(e) => patch(u.id, { active: e.target.checked })} aria-label={`Activo: ${u.name}`} /></td>
               <td className="acciones"><span className="row" style={{ gap: 2, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                {esDeposito(u) && <button className={`btn sm ghost icon${u.tiene_codigo ? '' : ' aviso-codigo'}`} title={u.tiene_codigo ? `Código de ingreso de ${u.name}: dar uno nuevo o sacarlo` : `${u.name} todavía no tiene código de ingreso: darle uno`}
+                  aria-label={`Código de ingreso de ${u.name}`} onClick={() => setCodigo(u)}><Icon name="key" size={14} /></button>}
                 {meta.superadmin && u.active && u.id !== meta.me.id && <button className="btn sm ghost icon" title={`Ver el CRM como ${u.name} (solo para mirar)`}
                   aria-label={`Ver como ${u.name}`} onClick={() => verComo(u.id)}><Icon name="eye" size={14} /></button>}
                 {u.id !== meta.me.id && <button className="btn sm ghost icon danger" title={`Eliminar a ${u.name}`} aria-label={`Eliminar a ${u.name}`} onClick={() => setBorrar(u)}><Icon name="trash" size={14} /></button>}</span></td>
@@ -318,6 +324,7 @@ function Users() {
       </table></div>
       <div className="muted small usuarios-ayuda">
         <p><b>Perfiles</b> (puede tener varios; el primero es el principal, con el que arranca el Hub). Admin ve y puede todo, incluida esta configuración, y va solo. Comercial (ventas) ve lo suyo, lo que no tiene propietario (para tomarlo) y lo asociado a eso, con sus tareas y conversaciones; ve el saldo y la deuda del cliente y los remitos de sus pedidos, pero no Producción, la bandeja de Entregas ni el ranking del equipo, y no importa ni exporta listas. Back office es lo mismo, más lo de las personas que atiende (en «Qué ve»): lo ve y lo edita, se lo asigna y carga cosas a su nombre. Producción y Logística ven todos los pedidos y sus pantallas; no ven negocios ni las listas de contactos y empresas (solo abren el cliente y los contactos de un pedido y los proveedores). Con perfiles de los dos lados (por ejemplo, Comercial y Producción) tiene las pantallas y lo que ven los dos.</p>
+        <p><b>Depósito</b> (la mesa de producción y depósito) ve solo «Hoy en el depósito»: lo que sale y entra hoy y mañana, sin plata, vendedoras ni la parte comercial, y va solo. No necesita mail de Formas: entra con un código de 8 números que se le da con la llave de su fila y se le pasa por WhatsApp. Darle uno nuevo anula el anterior.</p>
         <p><b>Permisos</b> (para los que no son Admin): «Edita» crea y edita, «Edita y borra» además borra y restaura registros, y «Solo mira» no cambia nada. Superadmin (un Admin con la marca; el administrador principal lo es siempre): puede ver el CRM como otro usuario (el ojito), solo para mirar, y dar o sacar este permiso.</p>
         <p><b>Qué ve</b> (Comercial y Back office): lo suyo o todo y, además, lo de las personas que elijas, de a una. Sin el perfil Back office, lo de esas personas lo ve sin editarlo (la ficha dice «Solo para ver»); con Back office, lo ve, lo edita, se lo asigna y lo carga a su nombre (por ejemplo, Carmen es el back office de Mili y de Sonia). La Gerencia, en la misma ventana, es ver y editar todo lo de un equipo. Los negocios, además, solo de los pipelines que ve.</p>
         <p><b>Pipelines que ve:</b> por defecto, según sus equipos (lo que dice cada pipeline en Pipelines); al marcarlos acá quedan elegidos a mano («· a mano»; desde la misma lista se vuelve a «según sus equipos»). Producción y Logística no ven negocios. <b>Dirección:</b> su Inicio muestra los resultados de todo el equipo, aunque su perfil sea Comercial. <b>Avisos:</b> el resumen de tareas de la mañana, lo que le asignan otros y, a Logística y a los administradores, los pedidos con faltantes de entrega; arranca apagado. <b>WhatsApp:</b> cuando un cliente toca «Me gustó esto» en un catálogo, el botón de WhatsApp le escribe directo a este número (sin número, el cliente elige a quién mandarlo).</p>
@@ -326,20 +333,56 @@ function Users() {
         try { await http('POST', '/users', { ...f, teams: f.teams.map(Number) }); setAdd(false); users.reload(); reload(); toast('Usuario agregado'); } catch (e) { toast((e as Error).message, true); }
       }}>Agregar</button>}>
         <label className="field">Nombre<input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
-        <label className="field">Email<input className="input" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+        <label className="field">{f.perfiles.includes('deposito') ? 'Email (opcional: el depósito entra con un código)' : 'Email'}<input className="input" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
         <label className="field">Perfiles{perfilesPick(f.perfiles, (v) => setF({ ...f, perfiles: v }), false)}</label>
         {!f.perfiles.includes('admin') && <label className="field">Permisos{roleSelect(f.role, (v) => setF({ ...f, role: v }), 'input')}</label>}
         <label className="field">Equipos{teamsPick(f.teams, (v) => setF({ ...f, teams: v }), false)}</label>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.avisos_mail} onChange={(e) => setF({ ...f, avisos_mail: e.target.checked })} />Recibe avisos por mail</label>
       </Modal>}
       {borrar && <EliminarUsuario u={borrar} onClose={() => setBorrar(null)} onDone={() => { setBorrar(null); users.reload(); reload(); }} />}
+      {codigo && <CodigoIngreso u={codigo} onClose={() => setCodigo(null)} onCambio={() => users.reload()} />}
       {queVe && <QueVe u={queVe} usuarios={lista} onClose={() => setQueVe(null)} onGuardado={() => { setQueVe(null); users.reload(); reload(); }} />}
     </>
   );
 }
 
 type UsuarioFila = { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; hs_owner_id: string | null; photo_url: string | null; avisos_mail: number; whatsapp?: string | null;
-  superadmin: number; direccion?: number; gerencia_team?: number | null; ve?: string; ve_usuarios?: string; principal: boolean };
+  superadmin: number; direccion?: number; gerencia_team?: number | null; ve?: string; ve_usuarios?: string; principal: boolean; tiene_codigo?: boolean; codigo_at?: string | null };
+
+// Código de ingreso del perfil Depósito (src/worker/login.ts, «Entrar con código»): 8 números que se muestran una sola vez, para
+// pasárselos a la persona. Darle uno nuevo anula el anterior; sacarlo la deja sin entrar (salvo con Google, si tiene mail).
+function CodigoIngreso({ u, onClose, onCambio }: { u: UsuarioFila; onClose: () => void; onCambio: () => void }) {
+  const toast = useToast();
+  const [codigo, setCodigo] = useState<string | null>(null);
+  const [haciendo, setHaciendo] = useState(false);
+  const dar = async () => {
+    setHaciendo(true);
+    try { setCodigo((await http<{ codigo: string }>('POST', `/users/${u.id}/codigo`)).codigo); onCambio(); } catch (e) { toast((e as Error).message, true); } finally { setHaciendo(false); }
+  };
+  const sacar = async () => {
+    setHaciendo(true);
+    try { await http('DELETE', `/users/${u.id}/codigo`); onCambio(); toast('Código sacado'); onClose(); } catch (e) { toast((e as Error).message, true); } finally { setHaciendo(false); }
+  };
+  const lindo = codigo ? `${codigo.slice(0, 4)} ${codigo.slice(4)}` : '';
+  const whatsapp = codigo ? `https://wa.me/?text=${encodeURIComponent(`Hola ${u.name.split(' ')[0]}, tu código para entrar a Formas Hub es ${lindo}. Entrá a ${location.origin}/login y tocá «¿Sos del depósito? Entrá con tu código».`)}` : '';
+  return (
+    <Modal title={`Código de ingreso · ${u.name}`} onClose={onClose} footer={<>
+      {u.tiene_codigo && !codigo && <button className="btn danger" disabled={haciendo} onClick={sacar}>Sacar el código</button>}
+      <button className="btn primary" disabled={haciendo} onClick={dar}>{haciendo ? 'Un momento…' : u.tiene_codigo || codigo ? 'Dar un código nuevo' : 'Dar código'}</button></>}>
+      {codigo
+        ? <div className="codigo-ingreso">
+          <p className="muted small">Pasáselo ahora: después no se puede volver a ver (si se pierde, se le da otro).</p>
+          <div className="codigo-ingreso-num" aria-label={`Código: ${codigo.split('').join(' ')}`}>{lindo}</div>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn" onClick={() => { navigator.clipboard?.writeText(codigo).then(() => toast('Copiado')); }}><Icon name="copy" size={14} />Copiar</button>
+            <a className="btn" href={whatsapp} target="_blank" rel="noreferrer">Mandar por WhatsApp</a></div>
+        </div>
+        : <p className="muted">{u.tiene_codigo
+          ? `Ya tiene un código${u.codigo_at ? ` (desde el ${fmtDate(u.codigo_at)})` : ''}. Dar uno nuevo anula el anterior.`
+          : 'Entra al Hub con un código de 8 números, sin mail: en la pantalla de ingreso, «¿Sos del depósito? Entrá con tu código».'}</p>}
+    </Modal>
+  );
+}
 
 // ---------- Perfiles, Qué ve y back office (src/worker/alcance.ts, docs/PERFILES.md) ----------
 // Varios perfiles por usuario (el primero, el principal). Del lado comercial (Comercial y Back office), «Qué ve»: lo suyo o

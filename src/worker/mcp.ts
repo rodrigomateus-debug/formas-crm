@@ -18,6 +18,7 @@ import { MARKETING_TOOLS } from './marketingMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
 import { CRONOGRAMA_TOOLS } from './cronogramaMcp';
+import { DEPOSITO_TOOLS } from './depositoMcp';
 import { CONFIGURACION_TOOLS } from './configuracionMcp';
 import { FICHA_TOOLS } from './fichaMcp';
 import { CALENDARIO_TOOLS } from './calendarioMcp';
@@ -31,7 +32,7 @@ import { PEDIDOS_TOOLS } from './pedidosMcp';
 import { VISTAS_TOOLS } from './vistasMcp';
 import { MENU_TOOLS } from './menuMcp';
 import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
-import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
+import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
 // Reemplaza al conector de HubSpot: mismas ideas (buscar, crear, actualizar, asociar, registrar actividad).
@@ -555,6 +556,7 @@ const TOOLS: Tool[] = [
   ...NOTIFICACIONES_TOOLS,
   ...PRODUCCION_TOOLS,
   ...CRONOGRAMA_TOOLS,
+  ...DEPOSITO_TOOLS,
   ...CONFIGURACION_TOOLS,
   ...FICHA_TOOLS,
   ...CALENDARIO_TOOLS,
@@ -834,6 +836,10 @@ async function soloLoSuyo(tool: string, a: Record<string, any>, ctx: Ctx, env: E
   }
 }
 
+// Si la herramienta le aparece: la regla de cada una (`ver`) y, al perfil Depósito, solo las suyas (deposito_*): las demás
+// llaman directo a funciones del Hub que no pasan por la lista cerrada de api.ts (DEPOSITO_PUEDE).
+const alcanza = (t: Tool, u: User) => (!esDeposito(u) || t.name.startsWith('deposito_')) && (!t.ver || t.ver(u));
+
 type RpcReq = { jsonrpc: '2.0'; id?: string | number | null; method: string; params?: Record<string, any> };
 
 async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: Exec) {
@@ -861,7 +867,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
       return ok({});
     case 'tools/list':
       return ok({
-        tools: TOOLS.filter((t) => !t.ver || t.ver(ctx.user)).map((t) => ({
+        tools: TOOLS.filter((t) => alcanza(t, ctx.user)).map((t) => ({
           name: t.name, description: t.description, inputSchema: t.inputSchema,
           annotations: { readOnlyHint: !!t.readOnly, destructiveHint: false, openWorldHint: false },
         })),
@@ -870,7 +876,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
       const tool = TOOLS.find((t) => t.name === msg.params?.name);
       if (!tool) return fail(-32602, `Herramienta desconocida: ${msg.params?.name}`);
       try {
-        if (tool.ver && !tool.ver(ctx.user)) throw new HttpError(403, 'Esta herramienta no está en tu perfil.');
+        if (!alcanza(tool, ctx.user)) throw new HttpError(403, 'Esta herramienta no está en tu perfil.');
         if (!tool.readOnly && ctx.user.role === 'viewer') throw new HttpError(403, 'El usuario del token es de solo lectura.');
         if (restringido(ctx.user)) await alcanceVentas(tool.name, msg.params?.arguments ?? {}, ctx, env);
         if (!tool.readOnly && ctx.user.role !== 'admin') await soloLoSuyo(tool.name, msg.params?.arguments ?? {}, ctx, env);

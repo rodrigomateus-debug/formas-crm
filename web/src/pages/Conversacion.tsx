@@ -1073,14 +1073,14 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
             title="La conversación de todos: el comercial, Back office, Producción y Logística">
             Todos{sinLeerTodos > 0 && <span className="count nuevo">{sinLeerTodos}</span>}</button>
           <button type="button" role="tab" aria-selected={enInterno} className={`int${enInterno ? ' on' : ''}`} onClick={() => cambiarPestana('interno')}
-            title="Solo Producción, Logística y administradores: el comercial no lo ve">
+            title="Solo Producción, Logística, Depósito y administradores: el comercial no lo ve">
             <span aria-hidden="true">🔒</span> Interno{sinLeerInterno > 0 && <span className="count interno">{sinLeerInterno}</span>}</button>
         </div>
       )}
       <div className={`conv-lista${filtro === 'todo' && !enInterno ? ' con-riel' : ''}`} ref={lista} onScroll={alScroll}>
         {error && <div className="empty plain">{error}</div>}
         {!cargado && !error && <div className="conv-vacio"><Cargando /></div>}
-        {cargado && enInterno && <div className="conv-interno-aviso"><span aria-hidden="true">🔒</span> Solo Producción, Logística y administradores. El comercial y Back office no lo ven.</div>}
+        {cargado && enInterno && <div className="conv-interno-aviso"><span aria-hidden="true">🔒</span> Solo Producción, Logística, Depósito y administradores. El comercial y Back office no lo ven.</div>}
         {cargado && enInterno && !visibles.length && (
           <div className="conv-vacio">
             <span className="conv-vacio-candado" aria-hidden="true">🔒</span>
@@ -1132,7 +1132,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
         })()}
       </div>
       {abajoNuevos > 0 && <button className="btn sm conv-hay-nuevos" onClick={irAbajo}>↓ {abajoNuevos === 1 ? 'Hay algo nuevo' : `${abajoNuevos} novedades`}</button>}
-      {puedeEscribir && enInterno && <div className="conv-interno-pie"><span aria-hidden="true">🔒</span> Lo ven Producción, Logística y administradores</div>}
+      {puedeEscribir && enInterno && <div className="conv-interno-pie"><span aria-hidden="true">🔒</span> Lo ven Producción, Logística, Depósito y administradores</div>}
       {puedeEscribir
         ? <Escribir key={`${type}-${recordId}-${enInterno ? 'i' : 't'}`} onEnviar={enviar} subirA={`/records/${type}/${recordId}/conversacion/adjuntos`} registrarSoltar={registrarSoltar}
           soloEquipo={enInterno} placeholder={enInterno ? 'Escribí al equipo interno… @ para mencionar' : undefined}

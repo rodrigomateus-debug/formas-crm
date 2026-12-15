@@ -83,7 +83,7 @@ El aviso «Ya está facturado» y el bloqueo de facturas repetidas siguen igual.
 | `en_revision` | El agente la está revisando (la toma 30 minutos) | El agente |
 | `con_preguntas` | El agente preguntó algo de criterio | Quien la pidió o quien aprueba |
 | `para_aprobar` | Tabla de validación y body propuestos, con su huella | Quien aprueba |
-| `aprobada` | Aprobada por una persona, o sola si es un caso normal (`directa`; vence a las 24 horas) | El agente |
+| `aprobada` | Aprobada por una persona, o sola si es un caso normal (`directa`). No vence: vale mientras lo aprobado no cambie y sea el mismo mes | El agente |
 | `emitiendo` | El agente anotó la identificación y está grabando | El agente (si se corta, retoma por el GET, nunca repite el POST) |
 | `emitida` / `cancelada` / `error` | Cerrada | — |
 
@@ -112,7 +112,16 @@ Una sola solicitud abierta por pedido. Se cancela en cualquier estado antes de `
 
 `facturacion_proponer` guarda el body y devuelve su huella: SHA-256 del JSON canónico (claves ordenadas, sin espacios).
 La aprobación guarda esa huella. Antes del POST, el agente rearma el body con los datos de ese momento y llama a
-`facturacion_emitiendo` con su huella: si no es la aprobada o la aprobación venció, el Hub lo frena.
+`facturacion_emitiendo` con ese body: si no es lo aprobado, el Hub lo frena.
+
+**Qué no forma parte de lo aprobado (15/12/2026).** La huella deja afuera `NumeroComprobante`, `IdentificacionExterna`,
+`Fecha` y `FechaComprobante`, y suma solo el **mes** de la fecha. Así una propuesta del 14/12 que se emite el 15/12 sigue
+aprobada (esa mañana se perdieron tres aprobaciones solo por el cambio de fecha). Si cambia el mes, o cualquier otra cosa
+(cliente, letra, renglones, importes, percepción, condición de pago), hay que volver a aprobar. `facturacion_emitiendo`
+además frena una fecha posterior a hoy. La aprobación **ya no vence a las 24 horas**: vale mientras lo aprobado no cambie.
+Si el agente vuelve a proponer lo mismo (por ejemplo, después de contestar una pregunta estando aprobada, o porque cambió
+solo la fecha), la solicitud sigue aprobada (`sigue_aprobada`) y la emite en esa corrida; preguntar ya no borra la
+aprobación. Siguen valiendo las huellas de antes (sin número, y con número) para las aprobadas antes de cada cambio.
 
 ## Herramientas del MCP (solo el agente)
 
@@ -120,6 +129,26 @@ La aprobación guarda esa huella. Antes del POST, el agente rearma el body con l
 `facturacion_emitiendo` y `facturacion_resultado`. Las trabas conocidas: `facturacion_trabas` (también para quienes aprueban). Al emitir, la factura queda enseguida en el pedido (tabla `files`, con
 la misma identificación que usa el sincronizador de `finnegans.ts`, que no la duplica) y, si tiene CAE, en «Número de
 factura». El PDF lo sigue bajando el workflow «Facturas de pedidos (PDF)».
+
+## En espera y errores sin grabar (15/12/2026)
+
+**En espera.** Cuando algo de afuera frena una o varias facturas (el caso del 15/12/2026: la A-00006-00010213 de Corporate
+sin CAE frenaba todas las Factura A de Formas, porque ARCA rechaza una factura si la anterior del talonario no tiene CAE), el
+agente no cierra con error: llama a `facturacion_esperar` con el bloqueo (título, clave para no duplicarlo, quién lo
+resuelve). La solicitud queda «En espera» con su aprobación (`facturaciones.bloqueo_id`, tabla `facturacion_bloqueos`,
+migración 0148), no aparece en `facturacion_pendientes` ni despierta al agente, y el recuadro dice qué falta y quién lo
+resuelve. Avisa una vez a quien aprueba (por bloqueo) y a quien pidió cada factura.
+
+Se resuelve con «Ya se resolvió» en el recuadro (quienes aprueban), con `facturacion_bloqueos` (`resolver`) desde Claude
+(quienes aprueban, administradores y el agente) o con `POST /facturacion/bloqueos/:id/resolver`. Al resolverse, las
+solicitudes que lo esperaban siguen solas: las aprobadas se emiten sin volver a aprobar. El agente revisa los bloqueos
+abiertos en cada corrida (`facturacion_pendientes` los trae con `accion: revisar_bloqueo`) y los marca resueltos cuando
+comprueba que ya no frenan.
+
+**Error sin grabar.** Si `facturacion_resultado` llega con error y no se grabó nada en Finnegans (antes de
+`facturacion_emitiendo`, o después con `grabado: false`), la solicitud no se cierra: queda con el motivo y el botón «Ya está
+resuelto: reintentá» (una pregunta con `error: true`), con la aprobación guardada. Si se pudo haber grabado algo, se cierra
+con error como antes, para que una persona lo revise.
 
 ## Avisos
 

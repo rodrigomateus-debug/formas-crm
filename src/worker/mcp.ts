@@ -29,7 +29,7 @@ import { llamarApi, type Exec } from './mcpPuente';
 import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
 import { VISTAS_TOOLS } from './vistasMcp';
-import { emitiendo, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
+import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
@@ -570,7 +570,9 @@ const TOOLS: Tool[] = [
   {
     name: 'facturacion_pendientes',
     description: 'Agente de facturación: las solicitudes de facturar pedidos que esperan al agente. accion: revisar (nueva o con respuesta), emitir (aprobada en el Hub) '
-      + 'o retomar_emision (una sesión anterior empezó a grabar y no terminó). Seguí el skill facturar-en-finnegans, sección «Desde el Hub».',
+      + 'o retomar_emision (una sesión anterior empezó a grabar y no terminó). También revisar_bloqueo (id null, bloqueo_id): un bloqueo abierto que deja '
+      + 'facturas en espera; fijate si ya se resolvió (por ejemplo, si la factura que frenaba ya tiene CAE) y, si es así, marcalo con facturacion_bloqueos '
+      + 'resolver. Las solicitudes en espera no aparecen: siguen solas. Seguí el skill facturar-en-finnegans, sección «Desde el Hub».',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env) => pendientesAgente(env, ctx),
@@ -620,6 +622,43 @@ const TOOLS: Tool[] = [
     run: async (a, ctx, env) => proponer(env, ctx, Number(a.id), a),
   },
   {
+    name: 'facturacion_esperar',
+    description: 'Agente de facturación: deja la solicitud «En espera» de algo de afuera que la frena y no depende de vos ni de quien aprueba '
+      + '(ej.: una factura anterior del mismo talonario sin CAE, que pide administración). No es un error: la aprobación se guarda y sigue sola '
+      + 'cuando el bloqueo se marca resuelto. Mandá bloqueo_id si ya hay uno abierto (facturacion_pendientes los lista), o titulo (una línea, '
+      + '«Falta el CAE de la A-00006-00010213»), clave (el comprobante que frena, para no duplicarlo), responsable («Administración») y detalle. '
+      + 'Desde emitiendo, solo con grabado: false (no se grabó nada). Después, seguí con la próxima.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'integer' }, bloqueo_id: { type: 'integer' }, titulo: { type: 'string' }, clave: { type: 'string' }, responsable: { type: 'string' },
+        detalle: { type: 'string' }, grabado: { type: 'boolean' },
+      },
+      required: ['id'],
+    },
+    run: async (a, ctx, env) => esperar(env, ctx, Number(a.id), a),
+  },
+  {
+    name: 'facturacion_bloqueos',
+    description: 'Bloqueos que dejan facturas «En espera» (algo de afuera, como una factura anterior sin CAE). accion: listar (todos: true incluye los '
+      + 'resueltos; trae qué pedidos esperan cada uno) o resolver {bloqueo_id, como}: las solicitudes que lo esperaban siguen solas. Los ven y '
+      + 'resuelven el agente, los administradores y quienes tienen «Aprueba facturas». El agente lo resuelve cuando comprueba que ya no frena '
+      + '(por ejemplo, la factura que faltaba ya tiene CAE).',
+    ver: (u) => u.role === 'admin' || !!u.agente_facturacion || !!u.aprueba_facturas,
+    inputSchema: {
+      type: 'object',
+      properties: { accion: { type: 'string', enum: ['listar', 'resolver'] }, todos: { type: 'boolean' }, bloqueo_id: { type: 'integer' }, como: { type: 'string' } },
+      required: ['accion'],
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      if (a.accion === 'resolver') {
+        if (!a.bloqueo_id) throw new HttpError(400, 'Falta bloqueo_id.');
+        return llamarApi(env, ctx, exec, 'POST', `/facturacion/bloqueos/${Number(a.bloqueo_id)}/resolver`, { body: { como: a.como } });
+      }
+      return llamarApi(env, ctx, exec, 'GET', '/facturacion/bloqueos', { query: { todos: a.todos ? 1 : undefined } });
+    },
+  },
+  {
     name: 'facturacion_trabas',
     description: 'Trabas conocidas del agente de facturación: lo que ya se encontró alguna vez al facturar y cómo se resuelve. Con una traba de la lista, '
       + 'el caso sigue siendo normal y se emite sin aprobación; con una nueva, el agente frena y pide aprobación. accion: listar (el agente, los '
@@ -657,13 +696,15 @@ const TOOLS: Tool[] = [
     name: 'facturacion_resultado',
     description: 'Agente de facturación: cierra la solicitud. estado emitida (con numero «A-00006-00010120», documento «FCVTAELECT - 2720», cae, cae_vto, total, fecha, '
       + 'razon_social, empresa EMPRE01 o 7, detalle) o error (`resumen`: una línea de hasta 80 caracteres con qué pasó y qué hacer, «Falta el CAE de la 10213: '
-      + 'pedíselo a administración»; es lo que llega a la campanita; `detalle`: qué pasó y si quedó algo grabado en Finnegans). La factura queda enganchada al pedido.',
+      + 'pedíselo a administración»; es lo que llega a la campanita; `detalle`: qué pasó y si quedó algo grabado en Finnegans). Si no se grabó nada (antes de '
+      + 'facturacion_emitiendo, o después con grabado: false), la solicitud no se cierra: queda con «Reintentar» y la aprobación guardada. Si lo que frena es '
+      + 'algo de afuera que va a frenar a otras también, usá facturacion_esperar en vez de error. La factura queda enganchada al pedido.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'integer' }, estado: { type: 'string', enum: ['emitida', 'error'] }, numero: { type: 'string' }, documento: { type: 'string' }, cae: { type: 'string' },
         cae_vto: { type: 'string' }, total: { type: 'number' }, fecha: { type: 'string' }, razon_social: { type: 'string' }, empresa: { type: 'string' }, detalle: { type: 'string' },
-        resumen: { type: 'string' },
+        resumen: { type: 'string' }, grabado: { type: 'boolean' },
       },
       required: ['id', 'estado'],
     },

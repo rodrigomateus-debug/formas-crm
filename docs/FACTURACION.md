@@ -83,7 +83,7 @@ El aviso «Ya está facturado» y el bloqueo de facturas repetidas siguen igual.
 | `en_revision` | El agente la está revisando (la toma 30 minutos) | El agente |
 | `con_preguntas` | El agente preguntó algo de criterio | Quien la pidió o quien aprueba |
 | `para_aprobar` | Tabla de validación y body propuestos, con su huella | Quien aprueba |
-| `aprobada` | Aprobada por una persona, o sola si es un caso normal (`directa`). No vence: vale mientras lo aprobado no cambie y sea el mismo mes | El agente |
+| `aprobada` | Aprobada por una persona, o sola si es un caso normal (`directa`; vence a las 24 horas) | El agente |
 | `emitiendo` | El agente anotó la identificación y está grabando | El agente (si se corta, retoma por el GET, nunca repite el POST) |
 | `emitida` / `cancelada` / `error` | Cerrada | — |
 
@@ -112,16 +112,7 @@ Una sola solicitud abierta por pedido. Se cancela en cualquier estado antes de `
 
 `facturacion_proponer` guarda el body y devuelve su huella: SHA-256 del JSON canónico (claves ordenadas, sin espacios).
 La aprobación guarda esa huella. Antes del POST, el agente rearma el body con los datos de ese momento y llama a
-`facturacion_emitiendo` con ese body: si no es lo aprobado, el Hub lo frena.
-
-**Qué no forma parte de lo aprobado (15/12/2026).** La huella deja afuera `NumeroComprobante`, `IdentificacionExterna`,
-`Fecha` y `FechaComprobante`, y suma solo el **mes** de la fecha. Así una propuesta del 14/12 que se emite el 15/12 sigue
-aprobada (esa mañana se perdieron tres aprobaciones solo por el cambio de fecha). Si cambia el mes, o cualquier otra cosa
-(cliente, letra, renglones, importes, percepción, condición de pago), hay que volver a aprobar. `facturacion_emitiendo`
-además frena una fecha posterior a hoy. La aprobación **ya no vence a las 24 horas**: vale mientras lo aprobado no cambie.
-Si el agente vuelve a proponer lo mismo (por ejemplo, después de contestar una pregunta estando aprobada, o porque cambió
-solo la fecha), la solicitud sigue aprobada (`sigue_aprobada`) y la emite en esa corrida; preguntar ya no borra la
-aprobación. Siguen valiendo las huellas de antes (sin número, y con número) para las aprobadas antes de cada cambio.
+`facturacion_emitiendo` con su huella: si no es la aprobada o la aprobación venció, el Hub lo frena.
 
 ## Herramientas del MCP (solo el agente)
 
@@ -132,8 +123,21 @@ factura». El PDF lo sigue bajando el workflow «Facturas de pedidos (PDF)».
 
 ## Avisos
 
-Por la campanita (`avisos.kind = 'facturacion'`): a quienes aprueban cuando se pide y cuando hay una propuesta; a quien la pidió y a quienes aprueban cuando el agente pregunta, cuando se emite y cuando hay un
-error. En la línea de tiempo del pedido quedan una nota al pedirla y otra al emitirla.
+Por la campanita (`avisos.kind = 'facturacion'`), con las reglas del 15/12/2026 (pedido de Rodrigo: muchas notificaciones,
+explicaciones largas y sin saber qué quedaba pendiente):
+
+- **Uno solo por pedido y persona.** Cada aviso nuevo reemplaza a los anteriores de ese pedido: la campanita muestra el
+  estado de hoy; la historia queda en el recuadro del pedido.
+- **Solo a quien le toca hacer algo.** Pedir no avisa. A quienes aprueban: «Lista para aprobar · FC A · $ …», «Cambió la
+  propuesta: aprobala de nuevo», «Traba nueva: …», las preguntas y los errores. A quien la pidió: las preguntas, los
+  errores, «Emitida A-… · $ …» y, si el mail no salió, «Emitida A-…, pero el mail no salió: mandala vos».
+- **Una línea** (hasta 80 caracteres). El agente manda `titulo` en `facturacion_preguntar` y `resumen` en
+  `facturacion_resultado` (error); si no, el Hub toma la pregunta («¿…?») o la primera oración.
+- **Se resuelven solos.** Aprobar, contestar, pedir cambios, cancelar o emitir marcan leídos los avisos de facturación del
+  pedido para todos (y no salen por mail si todavía no salieron).
+- Arriba de la campanita, una línea: «Facturación: 2 para aprobar · 1 pregunta».
+
+En la línea de tiempo del pedido quedan una nota al pedirla y otra al emitirla.
 
 ## El agente
 

@@ -59,8 +59,9 @@ test('facturación: emisión directa de los casos normales y trabas conocidas', 
   r = (await mcp('facturacion_resultado', { id: a.id, estado: 'emitida', numero: 'A-00006-00000001', cae: '86400000000002', total: 12100 })).structuredContent;
   assert.equal(r.estado, 'emitida');
   assert.equal(r.directa, true);
-  // Quien aprueba se entera igual.
-  assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && n.record_id === a.pedido.id && /sin aprobación/.test(n.texto)));
+  // Quien la pidió (acá, el administrador) se entera en una línea; a quien aprueba no le queda nada pendiente (15/12/2026).
+  const avisos = (await api('GET', '/notificaciones')).data.items.filter((n) => n.kind === 'facturacion' && n.record_id === a.pedido.id);
+  assert.deepEqual(avisos.map((n) => n.texto), ['Emitida A-00006-00000001 · $ 12.100']);
 
   // 2) Sin controles, con avisos o con cambios de ficha: va a aprobación con el motivo.
   const b = await nuevoPedido('PDV Avisos', 10000);

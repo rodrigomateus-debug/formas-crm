@@ -133,7 +133,12 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   como(bo);
   assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && n.record_id === pedido.id && /pregunta/.test(n.texto)));
   como(null);
-  assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && n.record_id === pedido.id));
+  // Un solo aviso por pedido (pedir no avisó; la pregunta es lo único), en una línea: la pregunta en sí, no el párrafo.
+  const deFact = async () => (await api('GET', '/notificaciones?limite=100')).data.items.filter((n) => n.kind === 'facturacion' && n.record_id === pedido.id);
+  let mios = await deFact();
+  assert.equal(mios.length, 1, 'un solo aviso de facturación por pedido');
+  assert.equal(mios[0].texto, 'Te pregunta: ¿Con fecha de este mes o del anterior?');
+  assert.equal(mios[0].leido_at, null);
   // Producción no contesta (no la pidió ni puede pedirla); el back office sí.
   como(prod);
   assert.equal((await api('POST', `/facturaciones/${id}/responder`, { texto: 'Este mes' })).status, 403);
@@ -141,6 +146,9 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
   assert.deepEqual(v.actual.pregunta.opciones, ['Este mes', 'Mes anterior']);
   assert.equal((await api('POST', `/facturaciones/${id}/responder`, { texto: 'Este mes' })).data.estado, 'solicitada');
+  como(null);
+  assert.ok((await deFact()).every((n) => n.leido_at), 'contestada: el aviso de la pregunta queda leído para todos');
+  como(bo);
 
   // El agente vuelve, lee la respuesta y propone.
   r = (await mcp('facturacion_tomar', { id })).structuredContent;
@@ -155,6 +163,11 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   const prop = (await mcp('facturacion_proponer', { id, tabla, body, avisos: ['Cliente nuevo'], cambios_ficha: ['Razón social según ARCA'] })).structuredContent;
   assert.equal(prop.estado, 'para_aprobar');
   assert.equal(prop.huella, huellaAprobable(sinNumero), 'la huella es el SHA-256 del JSON canónico, sin el número de comprobante');
+  como(null);
+  mios = await deFact();
+  assert.equal(mios.length, 1, 'la propuesta reemplaza al aviso de la pregunta');
+  assert.equal(mios[0].texto, 'Lista para aprobar · FC A · $ 24.200');
+  assert.equal(mios[0].leido_at, null);
 
   // Aprobar: no el back office, no con un token (ni el de Claude), no con una huella vieja; sí el administrador principal.
   como(bo);
@@ -202,7 +215,10 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   assert.equal(v.actual.estado, 'emitida');
   // Ya facturado (factura adjunta y nada por facturar): no se pide otra. Si Finnegans dice que falta una parte, sí.
   assert.equal(v.puede_pedir, false, 'ya facturado: sin botón Facturar');
-  assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && /emitida/.test(n.texto)));
+  assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && n.texto === 'Emitida A-00006-00010999 · $ 24.200'));
+  como(null);
+  assert.ok((await deFact()).every((n) => n.leido_at), 'aprobada y emitida: a quien aprueba no le queda nada pendiente');
+  como(bo);
   // La vendedora y su otra back office reciben «Ya está facturado» con el número; quien la pidió ya tiene el aviso de arriba.
   for (const u of [vend, bo2]) {
     como(u);

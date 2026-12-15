@@ -31,6 +31,9 @@ const JOINS = `FROM avisos v LEFT JOIN records r ON r.id = v.record_id LEFT JOIN
   LEFT JOIN encargos e ON e.id = v.encargo_id LEFT JOIN tarea_comentarios tc ON tc.id = v.comentario_id
   LEFT JOIN ideas i ON i.id = v.idea_id LEFT JOIN no_conformidades nc ON nc.id = v.nc_id LEFT JOIN muestras mu ON mu.id = v.muestra_id`;
 
+// Hasta 200 caracteres, con «…» si se cortó (15/12/2026: antes se cortaba sin aviso).
+const recortar = (t: string) => (t.length > 200 ? `${t.slice(0, 199).trimEnd()}…` : t);
+
 export async function notificaciones(db: D1Database, ctx: Ctx, opts: { limite?: number; noLeidas?: boolean } = {}) {
   const lim = Math.min(Math.max(opts.limite ?? 30, 1), 100);
   const [lista, cuenta] = await db.batch([
@@ -39,7 +42,7 @@ export async function notificaciones(db: D1Database, ctx: Ctx, opts: { limite?: 
       ${JOINS} WHERE ${FILTRO(ctx.user)} ${opts.noLeidas ? 'AND v.leido_at IS NULL' : ''} ORDER BY v.id DESC LIMIT ?2`).bind(ctx.user.id, lim),
     db.prepare(`SELECT COUNT(*) AS n ${JOINS} WHERE ${FILTRO(ctx.user)} AND v.leido_at IS NULL`).bind(ctx.user.id),
   ]);
-  const items = (lista.results as Notificacion[]).map((n) => ({ ...n, texto: n.texto != null ? textoPlano(n.texto).slice(0, 200) || '📎 Adjunto' : null }));
+  const items = (lista.results as Notificacion[]).map((n) => ({ ...n, texto: n.texto != null ? recortar(textoPlano(n.texto)) || '📎 Adjunto' : null }));
   return { no_leidas: (cuenta.results[0] as { n: number }).n, items };
 }
 

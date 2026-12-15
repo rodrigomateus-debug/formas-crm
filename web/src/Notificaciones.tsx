@@ -114,6 +114,17 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
   }
 }
 
+// Lo de facturación que espera algo de vos, en una línea arriba de la lista (15/12/2026): «2 para aprobar · 1 pregunta».
+// Cada pedido tiene un solo aviso de facturación (facturacion.ts) y se marca leído solo cuando se resuelve.
+function resumenFacturacion(items: Notificacion[]) {
+  const abiertas = items.filter((n) => n.kind === 'facturacion' && !n.leido_at).map((n) => n.texto ?? '');
+  const aprobar = abiertas.filter((t) => /^(Lista para aprobar|Cambió la propuesta|Traba nueva)/.test(t)).length;
+  const preguntas = abiertas.filter((t) => t.startsWith('Te pregunta')).length;
+  const errores = abiertas.filter((t) => t.startsWith('No se pudo')).length;
+  const partes = [aprobar && `${aprobar} para aprobar`, preguntas && `${preguntas} ${preguntas === 1 ? 'pregunta' : 'preguntas'}`, errores && `${errores} con error`].filter(Boolean);
+  return partes.length ? partes.join(' · ') : null;
+}
+
 export function Campanita() {
   const { meta } = useMeta();
   const navigate = useNavigate();
@@ -150,6 +161,7 @@ export function Campanita() {
   };
   const lista = soloSinLeer ? res.items.filter((n) => !n.leido_at) : res.items;
   const hay = res.no_leidas;
+  const fact = resumenFacturacion(res.items);
   return (
     <div ref={ref} className="campanita">
       <button type="button" className={`btn ghost icon campanita-btn${hay ? ' con' : ''}`} onClick={() => setAbierto(!abierto)} aria-haspopup="dialog" aria-expanded={abierto}
@@ -167,6 +179,7 @@ export function Campanita() {
               <button className={soloSinLeer ? 'on' : ''} onClick={() => setSoloSinLeer(true)}>Sin leer{hay ? ` (${hay})` : ''}</button>
             </div>
           </div>
+          {fact && <div className="notif-resumen small" role="status"><Icon name="receipt" size={14} /> <b>Facturación:</b> {fact}</div>}
           <div className="notif-lista">
             {!lista.length && (
               <div className="notif-vacio"><Icon name="bell" size={22} /><div>{soloSinLeer ? 'Estás al día: no tenés nada sin leer.' : 'Todavía no hay notificaciones.'}</div>

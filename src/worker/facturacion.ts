@@ -245,14 +245,49 @@ async function quienesAprueban(env: Env) {
 }
 async function aprobadores(env: Env) { return (await quienesAprueban(env)).map((u) => u.id); }
 
+// Avisos de facturación (15/12/2026, pedido de Rodrigo: «me aparecen varias notificaciones, explicaciones largas, y no
+// termino de entender si hay pendientes»):
+//   - Uno solo por pedido y persona: el aviso nuevo reemplaza a los anteriores de ese pedido, así la campanita muestra el
+//     estado de hoy y no la historia (la historia está en el recuadro del pedido).
+//   - Solo a quien le toca hacer algo: a quien aprueba, cuando hay algo para aprobar, una pregunta o un error; a quien la
+//     pidió, cuando hay una pregunta, un error o la factura salió. Pedir no avisa a nadie (todavía no hay nada que hacer).
+//   - Una línea corta (hasta 80 caracteres): qué pasó y, si hace falta, qué hacer. El detalle queda en el pedido.
+//   - Se marcan leídos solos cuando alguien hizo lo que pedían (aprobó, contestó, pidió cambios, canceló o se emitió).
+const LARGO_AVISO = 80;
+export function corto(t: string, max = LARGO_AVISO) {
+  const s = t.replace(/\s+/g, ' ').trim();
+  if (s.length <= max) return s;
+  const cut = s.slice(0, max - 1);
+  const sp = cut.lastIndexOf(' ');
+  return `${(sp > max * 0.6 ? cut.slice(0, sp) : cut).replace(/[\s,;:.(-]+$/, '')}…`;
+}
+const primeraOracion = (t: string) => { const s = t.replace(/\s+/g, ' ').trim(); return s.match(/^.+?[.!?](?=\s|$)/)?.[0] ?? s; };
+// De una pregunta larga, la pregunta en sí («¿… ?»); si no tiene signos, la primera oración.
+export const preguntaCorta = (t: string) => t.replace(/\s+/g, ' ').match(/¿[^?]+\?/)?.[0] ?? primeraOracion(t);
+// «Factura A común, a pedido de…» → «FC A»; si no se reconoce, nada.
+const letraDe = (comprobante: unknown) => { const m = String(comprobante ?? '').match(/Factura\s+(?:de\s+cr[eé]dito\s+electr[oó]nica\s+)?([ABCEM])\b|\bFCE\b/i); return m ? (m[1] ? `FC ${m[1].toUpperCase()}` : 'FCE') : null; };
+const plata = (v: unknown) => { const n = Number(v); return Number.isFinite(n) ? `$ ${Math.round(n).toLocaleString('es-AR')}` : null; };
+
 async function avisar(env: Env, ctx: Ctx, f: FacturacionRow, a: { solicitante?: boolean; aprobadores?: boolean }, detalle: string) {
   const ids = new Set<number>();
   if (a.solicitante) ids.add(f.solicitada_por);
   if (a.aprobadores) for (const id of await aprobadores(env)) ids.add(id);
   ids.delete(ctx.user.id);
   if (!ids.size) return;
-  await env.DB.batch([...ids].map((id) => env.DB.prepare('INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, ?, ?, ?, ?)')
-    .bind(id, 'facturacion', f.record_id, ctx.user.agente_facturacion ? null : ctx.user.id, detalle.slice(0, 300))));
+  const texto = corto(detalle);
+  await env.DB.batch([...ids].flatMap((id) => [
+    env.DB.prepare("DELETE FROM avisos WHERE kind = 'facturacion' AND user_id = ? AND record_id = ?").bind(id, f.record_id),
+    env.DB.prepare('INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, ?, ?, ?, ?)')
+      .bind(id, 'facturacion', f.record_id, ctx.user.agente_facturacion ? null : ctx.user.id, texto),
+  ]));
+}
+
+// Ya se hizo lo que pedían: los avisos de facturación de ese pedido quedan leídos para todos (y no salen por mail si todavía
+// no salieron). A quien aprueba se le limpia también cuando aprobó el otro.
+async function resolverAvisos(db: D1Database, recordId: number) {
+  const t = now();
+  await db.prepare("UPDATE avisos SET leido_at = ?, sent_at = COALESCE(sent_at, ?) WHERE kind = 'facturacion' AND record_id = ? AND leido_at IS NULL")
+    .bind(t, t, recordId).run();
 }
 
 // Pedido facturado (pedido de Rodrigo del 07/12/2026): a la vendedora del pedido y a su back office (quien la atiende, según
@@ -324,7 +359,8 @@ export async function pedirFactura(env: Env, ctx: Ctx, recordId: number, body: {
     throw e;
   }
   await evento(env.DB, ctx, f!.id, 'solicitud', n);
-  await avisar(env, ctx, f!, { aprobadores: true }, `pidió facturar ${pedido}${n ? `: ${n}` : ''}`);
+  // Pedir no avisa: todavía no hay nada que hacer (15/12/2026). Los avisos de una solicitud anterior (un error) quedan resueltos.
+  await resolverAvisos(env.DB, recordId);
   await nota(env, ctx, recordId, `Pidió facturar el pedido ${pedido} desde el Hub.${n ? `\n${n}` : ''}`);
   return vista(env.DB, f!);
 }
@@ -349,6 +385,7 @@ export async function responder(env: Env, ctx: Ctx, id: number, body: { texto?: 
   const t = texto(body.texto, 'la respuesta')!;
   const g = await pasar(env.DB, f, ['con_preguntas'], { estado: 'solicitada', pregunta: null });
   await evento(env.DB, ctx, f.id, 'respuesta', t);
+  await resolverAvisos(env.DB, f.record_id);
   return vista(env.DB, g);
 }
 
@@ -359,6 +396,7 @@ export async function pedirCambios(env: Env, ctx: Ctx, id: number, body: { texto
   const t = texto(body.texto, 'qué hay que cambiar')!;
   const g = await pasar(env.DB, f, ['para_aprobar', 'aprobada'], { estado: 'solicitada', aprobada_por: null, aprobada_at: null, aprobada_huella: null, enviar_mail: null, directa: null });
   await evento(env.DB, ctx, f.id, 'cambios', t);
+  await resolverAvisos(env.DB, f.record_id);
   return vista(env.DB, g);
 }
 
@@ -373,6 +411,7 @@ export async function aprobar(env: Env, ctx: Ctx, id: number, body: { huella?: u
   // tomada_at en blanco: la aprobada queda «sin tomar» y el aviso despierta al agente enseguida para que la emita.
   const g = await pasar(env.DB, f, ['para_aprobar'], { estado: 'aprobada', aprobada_por: ctx.user.id, aprobada_at: now(), aprobada_huella: f.huella, enviar_mail: body.enviar_mail === false ? 0 : 1, tomada_at: null });
   await evento(env.DB, ctx, f.id, 'aprobacion', body.enviar_mail === false ? 'Sin mail.' : null);
+  await resolverAvisos(env.DB, f.record_id);
   // «Resolver así la próxima vez»: la traba nueva de esta propuesta pasa a la lista de trabas conocidas (10/12/2026).
   const traba = json<{ traba_nueva?: { titulo?: string; detalle?: string } }>(f.propuesta)?.traba_nueva;
   if (traba?.titulo && body.recordar_traba) {
@@ -391,6 +430,7 @@ export async function cancelar(env: Env, ctx: Ctx, id: number, body: { texto?: u
   const t = texto(body.texto, 'el motivo', true);
   const g = await pasar(env.DB, f, ['solicitada', 'en_revision', 'con_preguntas', 'para_aprobar', 'aprobada'], { estado: 'cancelada', pregunta: null });
   await evento(env.DB, ctx, f.id, 'cancelacion', t);
+  await resolverAvisos(env.DB, f.record_id);
   if (ctx.user.id !== f.solicitada_por) await avisar(env, ctx, g, { solicitante: true }, `canceló la facturación${t ? `: ${t}` : ''}`);
   return vista(env.DB, g);
 }
@@ -533,11 +573,12 @@ export async function mailAgente(env: Env, ctx: Ctx, id: number, a: { enviado?: 
   const ok = a.enviado !== false;
   await evento(env.DB, ctx, f.id, ok ? 'mail' : 'mail_error', t);
   await nota(env, ctx, f.record_id, ok ? `Mail de la factura ${f.factura_numero ?? ''} enviado: ${t}`.replace('  ', ' ') : `El mail de la factura ${f.factura_numero ?? ''} no salió: ${t}`.replace('  ', ' '));
-  if (!ok) await avisar(env, ctx, f, { solicitante: true, aprobadores: true }, `el mail de la factura ${f.factura_numero ?? ''} no salió: ${t}`);
+  // Solo a quien la pidió, en el mismo aviso de la factura emitida (reemplaza al «Emitida»): la que la tiene que mandar es ella.
+  if (!ok) await avisar(env, ctx, f, { solicitante: true }, `Emitida ${f.factura_numero ?? ''}, pero el mail no salió: mandala vos`.replace('  ', ' '));
   return { ok: true };
 }
 
-export async function preguntar(env: Env, ctx: Ctx, id: number, a: { texto?: unknown; opciones?: unknown }) {
+export async function preguntar(env: Env, ctx: Ctx, id: number, a: { texto?: unknown; opciones?: unknown; titulo?: unknown }) {
   soloAgente(ctx);
   const f = await fila(env.DB, id);
   abiertaAgente(f, ['en_revision', 'aprobada']);
@@ -546,7 +587,8 @@ export async function preguntar(env: Env, ctx: Ctx, id: number, a: { texto?: unk
   // La aprobación no se borra (15/12/2026): si después de la respuesta la propuesta es la misma, sigue aprobada.
   const g = await pasar(env.DB, f, ['en_revision', 'aprobada'], { estado: 'con_preguntas', pregunta: JSON.stringify({ texto: t, opciones }) });
   await evento(env.DB, ctx, f.id, 'pregunta', t);
-  await avisar(env, ctx, g, { solicitante: true, aprobadores: true }, `el agente de facturación pregunta: ${t}`);
+  const titulo = a.titulo ? String(a.titulo).trim() : '';
+  await avisar(env, ctx, g, { solicitante: true, aprobadores: true }, `Te pregunta: ${titulo || preguntaCorta(t)}`);
   return vista(env.DB, g, false);
 }
 
@@ -675,7 +717,11 @@ export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unkn
   const g = await pasar(env.DB, f, ['en_revision', 'aprobada'], { estado: 'para_aprobar', propuesta: raw, huella, pregunta: null, directa: null,
     aprobada_por: null, aprobada_at: null, aprobada_huella: null, tomada_at: null });
   await evento(env.DB, ctx, f.id, 'propuesta', traba_nueva ? `Traba nueva: ${traba_nueva.titulo}` : motivo ? `No se emite sola: ${motivo}` : null);
-  await avisar(env, ctx, g, { aprobadores: true }, traba_nueva ? `traba nueva para revisar: ${traba_nueva.titulo}` : 'la factura está lista para aprobar');
+  const yaAprobada = (await env.DB.prepare("SELECT 1 FROM facturacion_eventos WHERE facturacion_id = ? AND tipo = 'aprobacion' LIMIT 1").bind(f.id).first()) != null;
+  const resumen = [letraDe(tabla.comprobante), plata(tabla.total)].filter(Boolean).join(' · ');
+  await avisar(env, ctx, g, { aprobadores: true }, traba_nueva ? `Traba nueva: ${traba_nueva.titulo}`
+    : yaAprobada ? `Cambió la propuesta: aprobala de nuevo${resumen ? ` · ${resumen}` : ''}`
+    : `Lista para aprobar${resumen ? ` · ${resumen}` : ''}`);
   return { ...(await vista(env.DB, g, false)), huella, directa: false, ...(motivo ? { motivo } : {}),
     ...(pideDirecta ? { instrucciones: 'No se emite sola: queda esperando la aprobación de una persona. No grabes nada y terminá con esta solicitud.' } : {}) };
 }
@@ -715,7 +761,8 @@ export async function resultado(env: Env, ctx: Ctx, id: number, a: Record<string
   if (!ok) {
     const g = await pasar(env.DB, f, ['en_revision', 'aprobada', 'emitiendo'], { estado: 'error', error: detalle });
     await evento(env.DB, ctx, f.id, 'error', detalle);
-    await avisar(env, ctx, g, { solicitante: true, aprobadores: true }, `no se pudo facturar: ${detalle}`);
+    const resumen = a.resumen ? String(a.resumen).trim() : '';
+    await avisar(env, ctx, g, { solicitante: true, aprobadores: true }, `No se pudo facturar: ${resumen || primeraOracion(detalle ?? '')}`);
     return vista(env.DB, g, false);
   }
   const numero = texto(a.numero, 'el número de la factura')!;
@@ -745,7 +792,9 @@ export async function resultado(env: Env, ctx: Ctx, id: number, a: Record<string
   if (datos.cae) await updateRecord(env.DB, { ...ctx, source: 'finnegans', sourceDetail: 'Agente de facturación' }, 'order', f.record_id, { factura_numero: numero }, { system: true, strict: false });
   const quien = f.aprobada_por ? (await env.DB.prepare('SELECT name FROM users WHERE id = ?').bind(f.aprobada_por).first<{ name: string }>())?.name : null;
   await nota(env, ctx, f.record_id, `Factura ${numero} emitida desde el Hub${datos.cae ? ` (CAE ${datos.cae})` : ' (sin CAE)'}${quien ? `, aprobada por ${quien}` : f.directa ? ', sin aprobación (caso normal, sin dudas)' : ''}.`);
-  await avisar(env, ctx, g, { solicitante: true, aprobadores: true }, `factura ${numero} emitida${datos.cae ? '' : ' (sin CAE)'}${f.directa ? ' sin aprobación (caso normal)' : ''}`);
+  // Salió: lo pendiente de quien aprueba queda resuelto y solo se entera quien la pidió (15/12/2026).
+  await resolverAvisos(env.DB, f.record_id);
+  await avisar(env, ctx, g, { solicitante: true }, `Emitida ${numero}${datos.cae ? '' : ' (sin CAE)'}${plata(datos.total) ? ` · ${plata(datos.total)}` : ''}`);
   await avisarFacturado(env, ctx, g, `Factura ${numero}${datos.total != null ? ` por $ ${datos.total.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ''}${datos.cae ? '' : ' (sin CAE)'}`);
   return vista(env.DB, g, false);
 }

@@ -1,27 +1,44 @@
-// Diagnóstico (solo lectura, rama aparte). EL REPO ES PÚBLICO: imprime solo etiquetas («Dirección:», «Piso:»), cantidades y
-// nombres de columnas; nunca el texto de un cliente.
+// Diagnóstico (solo lectura, rama aparte). EL REPO ES PÚBLICO: imprime solo cantidades, nunca el texto de un cliente.
+// ¿Cuántas direcciones de Finnegans (columna u observaciones) ubica bien Google Maps después de limpiarlas?
+import { direccionDeEntrega, partesDireccion } from './pedidos-totales.mjs';
 const FIN = 'https://api.finneg.com/api';
 const tok = (await (await fetch(`${FIN}/oauth/token?grant_type=client_credentials&client_id=${encodeURIComponent(process.env.FIN_ID)}&client_secret=${encodeURIComponent(process.env.FIN_SECRET)}`)).text()).trim().replace(/^"|"$/g, '');
 const get = async (p, q = {}) => { const r = await fetch(`${FIN}/${p}?${new URLSearchParams({ ...q, ACCESS_TOKEN: tok })}`); return r.ok ? r.json().catch(() => null) : null; };
 const hoy = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
 const desde = new Date(Date.now() - 30 * 86400_000).toISOString().slice(0, 10);
-const filas = await get('reports/AnalisisdePedidosdeVentaPorProducto', { PARAMWEBREPORT_FechaDesde: desde, PARAMWEBREPORT_FechaHasta: hoy, PARAMWEBREPORT_Empresa: 'EMPRE01' }) ?? [];
-const obs = new Map();
-for (const r of filas) { const k = String(r.DOCNROINT ?? ''); if (/^PEDVTA(STP|FP)/.test(k) && !obs.get(k)) obs.set(k, String(r.USROBSERVACIONESENTREGA ?? '').trim()); }
-const formas = {};
-for (const [k, o] of obs) {
-  // Las etiquetas «Palabra palabra:» en orden y los separadores de renglón: la forma del texto, sin sus datos.
-  const etiquetas = [...o.matchAll(/([A-Za-zÁÉÍÓÚáéíóúñÑ ]{3,30}):/g)].map((m) => m[1].trim().toLowerCase()).join(' | ');
-  const f = `${k.split(' ')[0]} · ${etiquetas || '(sin etiquetas)'} · renglones ${o.split(/\n|\r/).length}`;
-  formas[f] = (formas[f] ?? 0) + 1;
+const dirs = new Map();
+for (const emp of ['EMPRE01', '7']) {
+  const filas = await get('reports/AnalisisdePedidosdeVentaPorProducto', { PARAMWEBREPORT_FechaDesde: desde, PARAMWEBREPORT_FechaHasta: hoy, PARAMWEBREPORT_Empresa: emp }) ?? [];
+  for (const r of filas) {
+    const k = String(r.DOCNROINT ?? ''); if (!/^PEDVTA/.test(k) || dirs.has(k) || /anulad/i.test(String(r.ESTADO ?? ''))) continue;
+    const d = direccionDeEntrega(r.USRDIRECCIONENTREGA, r.USROBSERVACIONESENTREGA);
+    if (d) dirs.set(k, { d, de: typeof r.USRDIRECCIONENTREGA === 'string' && r.USRDIRECCIONENTREGA.trim().length >= 8 ? 'columna' : 'observaciones', u: k.split(' ')[0] });
+  }
 }
-for (const [f, n] of Object.entries(formas).sort((a, b) => b[1] - a[1]).slice(0, 25)) console.log(`${n} × ${f}`);
-// El STP: qué columnas trae el registro de cotizaciones y si hay otros archivos de pedidos.
-for (const file of ['registro_cotizaciones', 'registro_pedidos', 'pedidos', 'registro_ordenes', 'ordenes', 'registro_envios']) {
-  try {
-    const res = await fetch(`https://www.stpo.com.ar/export?token=${encodeURIComponent(process.env.STPO_TOKEN)}&file=${file}`, { signal: AbortSignal.timeout(120_000) });
-    const t = res.ok ? await res.text() : '';
-    const cab = t.replace(/^﻿/, '').split('\n')[0].slice(0, 2000);
-    console.log(`STP ${file}: HTTP ${res.status}, ${t.length} bytes, columnas: ${res.ok && cab.includes(';') ? cab.split(';').map((x) => x.trim().replace(/"/g, '')).join(', ') : '(no es CSV)'}`);
-  } catch (e) { console.log(`STP ${file}: ${e.message}`); }
+const google = async (q) => {
+  const res = await fetch('https://places.googleapis.com/v1/places:searchText', { method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': process.env.GOOGLE_MAPS_API_KEY,
+    'x-goog-fieldmask': 'places.id,places.location,places.types,places.addressComponents' }, body: JSON.stringify({ textQuery: q, languageCode: 'es', regionCode: 'ar', pageSize: 1 }) });
+  if (!res.ok) return { error: res.status };
+  return (await res.json()).places?.[0] ?? null;
+};
+const cuenta = {};
+const sumar = (k) => { cuenta[k] = (cuenta[k] ?? 0) + 1; };
+for (const [, x] of dirs) {
+  const p = partesDireccion(x.d);
+  const g = { u: x.u, de: x.de };
+  sumar(`${g.u} ${g.de}: total`);
+  if (!p.consulta) { sumar(`${g.u} ${g.de}: sin calle y altura reconocibles`); continue; }
+  if (p.cp) sumar(`${g.u} ${g.de}: con CP`);
+  if (p.localidad || p.provincia) sumar(`${g.u} ${g.de}: con localidad o provincia`);
+  const r = await google(`${p.consulta}, Argentina`);
+  if (r?.error) { sumar(`google error ${r.error}`); continue; }
+  if (!r) { sumar(`${g.u} ${g.de}: Google no la encuentra`); continue; }
+  const comp = (t) => (r.addressComponents ?? []).filter((c) => c.types?.includes(t)).map((c) => c.longText ?? '');
+  const num = comp('street_number')[0];
+  const cpG = (comp('postal_code')[0] ?? '').match(/\d{4}/)?.[0];
+  if (!num) { sumar(`${g.u} ${g.de}: Google la ubica sin altura (calle, barrio o ciudad)`); continue; }
+  if (p.altura && num !== p.altura) { sumar(`${g.u} ${g.de}: Google la ubica en otra altura`); continue; }
+  if (p.cp && cpG && cpG !== p.cp) { sumar(`${g.u} ${g.de}: altura bien pero otro CP`); continue; }
+  sumar(`${g.u} ${g.de}: BIEN (altura${p.cp ? (cpG ? ' y CP' : ', CP sin dato en Google') : ', sin CP para comparar'})`);
 }
+for (const [k, n] of Object.entries(cuenta).sort()) console.log(`${n} × ${k}`);

@@ -25,6 +25,7 @@ import CharlaPage from './pages/Charla';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
 import { TEMAS, useTema } from './theme';
 import { useConectarClaude } from './ConectarClaude';
+import { useInstalar } from './instalar';
 import { Campanita } from './Notificaciones';
 import { GlobalSearch } from './Buscador';
 import { usarVersionCompleta } from './movil/modo';
@@ -273,6 +274,7 @@ function UserMenu({ name, email, photo, admin, superadmin, mirando }: { name: st
   const { tema, elegir } = useTema();
   const navigate = useNavigate();
   const claude = useConectarClaude();
+  const instalarApp = useInstalar();
   const ir = (accion: () => void) => ({
     onClick: () => { setOpen(false); accion(); },
     onKeyDown: (e: TeclaEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(false); accion(); } },
@@ -293,6 +295,7 @@ function UserMenu({ name, email, photo, admin, superadmin, mirando }: { name: st
       {/* Fuera del menú lateral: si no, hereda su letra blanca. */}
       {elegirUsuario && createPortal(<VerComoModal onClose={() => setElegirUsuario(false)} />, document.body)}
       {claude.ventana}
+      {instalarApp.ventana}
       {open && (
         <div className="popover me-menu" role="menu" aria-label="Tu usuario">
           {/* Configuración: solo los administradores, como antes en el menú lateral (la ruta la cuida Settings.tsx). */}
@@ -302,6 +305,10 @@ function UserMenu({ name, email, photo, admin, superadmin, mirando }: { name: st
             <Icon name="spark" size={16} />{claude.conectado ? 'Claude conectado' : 'Conectar con Claude'}
             {claude.conectado && <span className="cc-ok" aria-label="Conectado" />}
           </div>
+          {/* El Hub como app de la compu (instalar.tsx, docs/ESCRITORIO.md): solo si el navegador lo permite y todavía no está instalado. */}
+          {instalarApp.modo && <div className="opt" role="menuitem" tabIndex={0} {...ir(instalarApp.instalar)} title="Abrir el Hub en su propia ventana, con ícono en la barra de tareas o el Dock">
+            <Icon name="download" size={16} />Instalar en la compu
+          </div>}
           <div className="sep" role="separator" />
           {superadmin && <>
             <div className="grp">Superadmin</div>

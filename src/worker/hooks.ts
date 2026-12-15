@@ -1,5 +1,5 @@
 import { aplicarAnulados, aplicarPedidos, avisoDeFinnegans, type PedidoFin } from './pedidosfin';
-import { aplicarEntregas } from './entregasFin';
+import { aplicarEntregas, ubicarEntregas } from './entregasFin';
 import { Hono } from 'hono';
 import { hoyBsAs, marcarParada, pedidosDeParada, rutaDelChofer } from './cronograma';
 import { anotarEvento, anotarMarca, conMedicion } from './rendimiento';
@@ -380,7 +380,8 @@ hooks.post('/pedidos/totales', async (c) => {
   // Y los que se anularon en Finnegans pasan a «Anulado».
   const anulados = Array.isArray(body.anulados) ? await aplicarAnulados(c.env, body.anulados.map(String)) : undefined;
   // La dirección de entrega de cada pedido (entregasFin.ts): después de los nuevos, así ya la tienen.
-  const entregas = body.entregas ? await aplicarEntregas(c.env.DB, body.entregas) : undefined;
+  // Y unas cuantas, ubicadas en Google Maps (las que quedan, en la próxima pasada).
+  const entregas = body.entregas ? { ...(await aplicarEntregas(c.env.DB, body.entregas)), google: await ubicarEntregas(c.env, 15) } : undefined;
   return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}), ...(entregas ? { entregas } : {}) });
 });
 hooks.get('/pedidos/totales', async (c) => {

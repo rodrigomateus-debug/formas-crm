@@ -40,6 +40,11 @@ before(async () => {
         .map((l) => ({ placePrediction: { placeId: l.id, text: { text: l.formattedAddress }, structuredFormat: { mainText: { text: l.formattedAddress.split(',')[0] }, secondaryText: { text: 'Argentina' } } } }));
       return res.end(JSON.stringify({ suggestions: sug }));
     }
+    // La búsqueda por texto (la dirección que trae Finnegans, entregasFin.ts): encuentra la de Nicaragua; otra, nada.
+    if (req.url.startsWith('/places/places:searchText')) {
+      const q = JSON.parse(body).textQuery.toLowerCase();
+      return res.end(JSON.stringify({ places: q.includes('nicaragua 1651') ? [LUGARES['ChIJ_nicaragua_1651']] : q.includes('inventada') ? [LUGARES['ChIJ_corrientes_1234']] : [] }));
+    }
     const m = req.url.match(/^\/places\/places\/([^?]+)/);
     const l = m && LUGARES[decodeURIComponent(m[1])];
     if (!l) { res.statusCode = 404; return res.end(JSON.stringify({ error: { message: 'Not found' } })); }
@@ -152,4 +157,28 @@ test('direcciones de entrega: una con todo el pedido, o varias repartiendo sin p
   const suyo = (await call('POST', '/records/order', { props: { hs_order_name: `PDV Vera ${RUN}`, owner_id: vera.id } })).data;
   assert.equal((await call('PUT', `/records/order/${suyo.id}/direcciones`, { direcciones: [{ place_id: 'ChIJ_nicaragua_1651' }] }, V)).status, 200);
   assert.ok(meta.me.id);
+});
+
+// La dirección de Finnegans (columna u observaciones de entrega), ya ubicada en Google Maps: se usa con un toque.
+test('la dirección de Finnegans se ubica en Google Maps si cierra la altura y el código postal', async () => {
+  const tok = (await call('POST', '/tokens', { name: `Entregas Google ${RUN}`, source: 'api' })).data.token;
+  const hook = async (body) => (await fetch(`${CRM}/hooks/pedidos/totales`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok}` }, body: JSON.stringify(body) })).json();
+  const n = 70000 + Math.floor(Math.random() * 9999);
+  const bien = (await call('POST', '/records/order', { props: { hs_order_name: `PDV Google ${RUN}` } })).data;
+  const mal = (await call('POST', '/records/order', { props: { hs_order_name: `PDV Google 2 ${RUN}` } })).data;
+  sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', CASE id WHEN ${bien.id} THEN 'PEDVTASTP - ${n}' ELSE 'PEDVTASTP - ${n + 1}' END) WHERE id IN (${bien.id}, ${mal.id})`);
+  const r = await hook({ totales: {}, entregas: {
+    [`PEDVTASTP - ${n}`]: 'Recibe Juan. Nicaragua 1651, Piso: 2, Dpto: B, Sarandí, CP: 1872, Tel 1155667788',
+    [`PEDVTASTP - ${n + 1}`]: 'Calle Inventada 99, CP: 1428' } });   // Google la ubica en otra altura: no cierra
+  assert.ok(r.entregas.google.ubicadas >= 1, JSON.stringify(r.entregas));
+  const d = (await call('GET', `/records/order/${bien.id}/direcciones`)).data;
+  assert.equal(d.sugerida_de, 'finnegans');
+  assert.equal(d.sugerida, 'Nicaragua 1651, B1872 Sarandí, Provincia de Buenos Aires, Argentina', 'como la escribe Google');
+  assert.deepEqual([d.sugerida_lugar?.place_id, d.sugerida_lugar?.detalle], ['ChIJ_nicaragua_1651', 'Piso 2, Dpto B']);
+  const d2 = (await call('GET', `/records/order/${mal.id}/direcciones`)).data;
+  assert.equal(d2.sugerida, 'Calle Inventada 99, CP: 1428', 'queda el texto de Finnegans');
+  assert.equal(d2.sugerida_lugar, null);
+  // Si en Finnegans cambia el texto, se vuelve a buscar.
+  await hook({ totales: {}, entregas: { [`PEDVTASTP - ${n}`]: 'Calle Inventada 99' } });
+  assert.equal((await call('GET', `/records/order/${bien.id}/direcciones`)).data.sugerida_lugar, null);
 });

@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import * as T from '../scripts/pedidos-totales.mjs';
-const { totalesPorPedido, clavePedido, filasDeSaldo, vendedoresPorPedido, direccionDeEntrega, entregasPorPedido } = T;
+const { totalesPorPedido, clavePedido, filasDeSaldo, vendedoresPorPedido, direccionDeEntrega, entregasPorPedido, partesDireccion } = T;
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -228,4 +228,17 @@ test('el hook de totales guarda la dirección de Finnegans y la sugiere en la en
   r = (await call('POST', '/hooks/pedidos/totales', { totales: {}, entregas: { [`PEDVTASTP - ${n}`]: null } }, H)).data;
   assert.equal(r.entregas.cambiadas, 0, 'si Finnegans ya no la trae, no se borra la que había');
   assert.equal((await call('GET', url)).data.sugerida, 'Calle Falsa 123, CP: 1428');
+});
+
+test('la dirección en partes para Google Maps: calle y altura, localidad, CP; el piso aparte; sin teléfonos', () => {
+  const p = (t) => { const x = partesDireccion(t); return [x.consulta, x.altura, x.cp, x.detalle]; };
+  assert.deepEqual(p('Calle Falsa 123, Piso: 2, Dpto: B, CP: 1428'), ['Calle Falsa 123, 1428', '123', '1428', 'Piso 2, Dpto B']);
+  assert.deepEqual(p('Dirección de entrega: Av. Siempreviva 742 Ciudad: Sarandí Provincia: Buenos Aires Código postal: 1872'),
+    ['Av. Siempreviva 742, Sarandí, Buenos Aires, 1872', '742', '1872', null]);
+  assert.deepEqual(p('Recibe Juan. Tel 1155667788. Lavalle 1234, CABA, CP 1048'), ['Lavalle 1234, CABA, 1048', '1234', '1048', null]);
+  assert.deepEqual(p('Calle Falsa, 1234, CP:1824, , Ciudad Lanús Oeste'), ['Calle Falsa 1234, Ciudad Lanús Oeste, 1824', '1234', '1824', null], 'la columna separa calle y altura');
+  assert.deepEqual(p('Av. 9 de Julio 1500 - CABA - CP: 1043'), ['Av. 9 de Julio 1500, CABA, 1043', '1500', '1043', null], 'el 9 es del nombre');
+  assert.deepEqual(p('Sarmiento 450 2 piso (timbre), Ciudad: CABA'), ['Sarmiento 450, CABA', '450', null, 'Piso 2']);
+  assert.deepEqual(p('Calle Falsa 1234 entre Otra y Otra 2, CABA'), ['Calle Falsa 1234, CABA', '1234', null, null]);
+  assert.equal(partesDireccion('llamar antes de ir').consulta, null);
 });

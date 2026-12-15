@@ -9,7 +9,7 @@ import { porTramos } from './sincroPedido';
 import { sincroPorPdvNuevo } from './sincrostp';
 import { hoyBsAs, sumarDias } from './cronograma';
 import { entregasPorPedido, pedidosAnulados, pedidosNuevos } from '../../scripts/pedidos-totales.mjs';
-import { aplicarEntregas } from './entregasFin';
+import { aplicarEntregas, ubicarEntregas } from './entregasFin';
 
 // «Traer pedidos nuevos» de Producción (pedido de Rodrigo del 15/12/2026): un botón que trae ya de Finnegans los pedidos de
 // venta nuevos y les arma el PDV, sin esperar la corrida de cada hora (scripts/pedidos-totales.mjs, que da de alta los pedidos)
@@ -122,6 +122,8 @@ export async function traerPedidosNuevos(env: Env, ctx: Ctx): Promise<TraerResul
     const anul = await aplicarAnulados(env, [...pedidosAnulados(filas[0]), ...pedidosAnulados(filas[1])]);
     // Y la dirección de entrega de cada uno (dirección u observaciones de entrega; entregasFin.ts).
     await aplicarEntregas(db, entregasPorPedido(filas));
+    // Las de los pedidos nuevos, ya ubicadas en Google Maps (hasta 3: 1 o 2 consultas cada una).
+    if (b.left() > 12) { for (let i = 0; i < 6; i++) b.take(); await ubicarEntregas(env, 3); }
     // Un pedido nuevo: que lleguen ya el costo del logo y las fotos de su cotización del STP (sincrostp.ts; no frena si falla).
     if (nuevos.creados && b.left() > 5) { b.take(); b.take(); await sincroPorPdvNuevo(env, 'Producción: traer pedidos nuevos'); }
     const hubspot = await hubspotEnCurso(env, b);

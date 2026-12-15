@@ -115,6 +115,52 @@ export function pareceDireccion(s) {
   }
   return false;
 }
+// La dirección de Finnegans, en partes para buscarla en Google Maps: `consulta` es calle y altura con la localidad, la
+// provincia y el código postal («Calle Falsa 123, Sarandí, Buenos Aires, 1872»), sin piso, depto, teléfonos ni horarios;
+// `detalle` es el piso, depto u oficina (va aparte, como en la tarjeta «Entrega»); `cp`, el código postal (4 cifras), para
+// confirmar que Google la ubicó donde es; `altura`, el número de la calle, para lo mismo.
+const ETIQUETAS = String.raw`direcci[oó]n(?: de entrega)?|calle|ciudad|localidad|barrio|partido|municipio|provincia|pcia\.?|c[oó]digo postal|cp|c\.p\.?|piso|dpto\.?|depto\.?|departamento|oficina|tel[eé]fono|tel\.?|cel(?:ular)?|whatsapp|contacto|recibe|recibir[aá]|horario|horarios|e-?mail|mail|observaciones?|entre calles|referencias?|nombre|dni|cuit|retira|transporte|expreso`;
+const NO_ES_CALLE = /^(tel|cel|whatsapp|wsp|contacto|recibe|horario|entregar|llamar|coordinar|avisar|retira|mail|e-?mail|de \d|lunes|martes|mi[eé]rcoles|jueves|viernes)/i;
+export function partesDireccion(s) {
+  let t = String(s ?? '').replace(/&#(\d+);?/g, (_, n) => String.fromCharCode(Number(n))).replace(/[\r\n\t]+/g, ', ').replace(/\s+/g, ' ').trim();
+  t = t.replace(/^.*?\bdirecci[oó]n(?: de entrega)?\s*:\s*/i, '').replace(/\s+[-–]\s+/g, ', ').replace(/\([^)]*\)?/g, ' ');
+  const hasta = String.raw`(?=\s*(?:[,;|]|$|\b(?:${ETIQUETAS})\s*:))`;
+  const campo = (nombres) => {
+    const m = t.match(new RegExp(String.raw`\b(?:${nombres})\s*:\s*(.+?)${hasta}`, 'i'));
+    return m ? m[1].trim().replace(/[.,;\s]+$/, '') || null : null;
+  };
+  const cpTexto = campo(String.raw`c[oó]digo postal|cp|c\.p\.?`) ?? t.match(/\b(?:cp|c\.p\.?)\s*:?\s*([a-z]?\d{4}[a-z]{0,3})\b/i)?.[1] ?? null;
+  const cp = cpTexto?.match(/\d{4}/)?.[0] ?? null;
+  let localidad = campo('ciudad|localidad|barrio|partido|municipio');
+  const provincia = campo(String.raw`provincia|pcia\.?`);
+  const PISO = /\b(piso|dpto\.?|depto\.?|departamento|oficina|of\.|unidad|uf|local|torre|lote)\s*[:.]?\s*([\w°º/-]+)|\b(\d{1,2})\s*(?:°|º|er|ro|do|to|vo|no|mo)?\s*(piso)\b/gi;
+  const detalle = [...t.matchAll(PISO)].filter((m) => m[4] || /\d|^[a-z]$|^pb$/i.test(m[2])).map((m) => (m[4] ? `Piso ${m[3]}` : `${m[1].replace(/[.:]$/, '')} ${m[2]}`)).join(', ') || null;
+  // Lo que no tiene etiqueta, en pedazos: el primero con calle y altura es la calle; uno sin números, la localidad.
+  const libre = t.replace(new RegExp(String.raw`\b(?:${ETIQUETAS})\s*:\s*.*?${hasta}`, 'gi'), ',').replace(PISO, ',')
+    .replace(/\b(?:cp|c\.p\.?)\s*:?\s*[a-z]?\d{4}[a-z]{0,3}\b/gi, ',');
+  const pedazos = libre.split(/[,;|]|(?<!\b(?:[Aa]v|[Aa]vda|[Gg]ral|[Pp]te|[Dd]r|[Ss]ta|[Ss]to|[Cc]nel|[Tt]te|[Ii]ng|[Pp]je|[Bb]v|[Bb]lvd|[Nn]|[Nn]ro))\.\s+(?=[A-ZÁÉÍÓÚ])/)
+    .map((x) => x.replace(/^[A-Za-zÁÉÍÓÚáéíóúñÑ ]{3,30}:\s*/, '').replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '')).filter(Boolean);
+  // «Calle Falsa, 123, CP: …» (la columna de Finnegans separa la calle de la altura): se vuelven a juntar.
+  for (let i = 0; i < pedazos.length - 1; i++) {
+    if (!/\d/.test(pedazos[i]) && /[a-záéíóúñ]{3,}/i.test(pedazos[i]) && /^\d{1,5}\s*[a-z]?$/i.test(pedazos[i + 1])) { pedazos.splice(i, 2, `${pedazos[i]} ${pedazos[i + 1]}`); break; }
+  }
+  let calle = pedazos.find((x) => !NO_ES_CALLE.test(x) && /[a-záéíóúñ]{3,}/i.test(x) && /\b\d{1,5}\b/.test(x) && !/\d{6,}/.test(x.replace(/[\s-]/g, ''))) ?? null;
+  // La altura: el primer número después del nombre de la calle que no es parte del nombre («9 de Julio», «Calle 12»).
+  let altura = null;
+  if (calle) {
+    for (const m of calle.matchAll(/\b(\d{1,5})\b/g)) {
+      const antes = calle.slice(0, m.index).trim(), despues = calle.slice(m.index + m[0].length);
+      if (!antes || /^\s*de\b/i.test(despues) || /\b(calle|ruta|km|diagonal|pasaje)$/i.test(antes)) continue;
+      altura = m[1];
+      // Lo que sigue a la altura, si es otro número suelto (el código postal sin etiqueta, una unidad), no va a la búsqueda.
+      calle = `${antes} ${m[1]}${despues.replace(/\s+(?:entre|e\/|esq\.?|esquina|y)\s.*$/i, '').replace(/^\s*(?:\d{1,5}\b|[a-z]\b).*$/i, '').replace(/\s+\d{4}\s*$/, '')}`.trim();
+      break;
+    }
+  }
+  if (!localidad) localidad = pedazos.find((x) => x !== calle && !/\d/.test(x) && !NO_ES_CALLE.test(x) && x.length <= 40 && /^[A-Za-zÁÉÍÓÚáéíóúñÑ. ]+$/.test(x)) ?? null;
+  return { consulta: calle ? [calle, localidad, provincia, cp].filter(Boolean).join(', ') : null, calle, localidad, provincia, cp, altura, detalle };
+}
+
 export function direccionDeEntrega(dir, obs) {
   const limpio = (x) => String(x ?? '').replace(/\s+/g, ' ').trim();
   const d = typeof dir === 'string' ? limpio(dir) : '';

@@ -32,5 +32,6 @@ export function pedidosNuevos(filas: Filas, desde: string): Record<string, { cli
 export function pedidosAnulados(filas: Filas): string[];
 // La dirección de entrega de cada pedido (dirección u observaciones de entrega del informe; src/worker/entregasFin.ts).
 export function pareceDireccion(s: unknown): boolean;
+export function partesDireccion(s: unknown): { consulta: string | null; calle: string | null; localidad: string | null; provincia: string | null; cp: string | null; altura: string | null; detalle: string | null };
 export function direccionDeEntrega(dir: unknown, obs: unknown): string | null;
 export function entregasPorPedido(filasPorEmpresa: Filas[]): Record<string, string | null>;

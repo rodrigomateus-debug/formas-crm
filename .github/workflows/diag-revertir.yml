@@ -1,0 +1,17 @@
+# Temporal: cuenta (solo lectura) lo que la corrida 1 a 1 del 15/12 pisó en el Hub. Se borra después.
+name: Diagnostico revertir 1 a 1
+on:
+  push:
+    branches: [claude/revertir-1a1-diag]
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && node scripts/ensure-d1.mjs
+      - run: node scripts/diag-revertir-1a1.mjs

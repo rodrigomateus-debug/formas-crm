@@ -54,7 +54,7 @@ test('filtro por unidad de negocio en negocios, pedidos, contactos, empresas y t
 
 test('unidad de la empresa: a mano, por sus compras o por el propietario; los contactos heredan la de su empresa', async () => {
   const R = `${RUN}u`;
-  // Alguien de dos equipos (como Rodrigo): sus empresas sin más datos son de las dos unidades.
+  // Alguien de dos equipos (como Rodrigo): sus empresas sin más datos son solo de la unidad de su equipo principal (15/12/2026).
   const dos = (await api('POST', '/users', { email: `dos.${R}@formas.ar`, name: `Dos ${R}`, team_id: 57132078, extra_teams: [57393663] })).data;
   const nueva = async (name, props = {}) => (await api('POST', '/records/company', { props: { name: `${name} ${R}`, owner_id: dos.id, ...props } })).data;
   const porDueno = await nueva('PorDueno');
@@ -70,7 +70,7 @@ test('unidad de la empresa: a mano, por sus compras o por el propietario; los co
   const shop = await deUnidad('shop');
   assert.ok(corp.includes(aMano.id) && !shop.includes(aMano.id), 'a mano manda sobre el propietario');
   assert.ok(corp.includes(porCompras.id) && !shop.includes(porCompras.id), 'sus compras mandan sobre el propietario');
-  assert.ok(shop.includes(porDueno.id) && (await deUnidad('noestres')).includes(porDueno.id) && !corp.includes(porDueno.id), 'sin datos, la del propietario');
+  assert.ok(shop.includes(porDueno.id) && !(await deUnidad('noestres')).includes(porDueno.id) && !corp.includes(porDueno.id), 'sin datos, la del equipo principal del propietario');
   // A mano gana también sobre las compras, y se edita (y se borra) como cualquier campo.
   await api('PATCH', `/records/company/${porCompras.id}`, { props: { unidades_de_negocio: 'noestres;shop' } });
   assert.ok((await deUnidad('noestres')).includes(porCompras.id) && !(await deUnidad('corporate')).includes(porCompras.id));

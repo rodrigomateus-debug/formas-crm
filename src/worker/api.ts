@@ -1,5 +1,6 @@
 import { procesarSalidaClickup } from './clickup';
 import { borradorImpresor } from './produccionhub';
+import { estadoTraerPedidos, textoTraer, traerPedidosNuevos } from './produccionSincro';
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
 import { despertarAgente, estadoDisparo, pedirUrgente } from './facturacionDisparo';
@@ -77,6 +78,7 @@ import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuE
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
+import { grupoDe, guardarPrefMenu, leerPrefMenu, menuDe, validarPrefGrupo } from './menu';
 import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
 
@@ -200,6 +202,7 @@ api.get('/meta', async (c) => {
     db.prepare('SELECT object_type, ids FROM view_order WHERE user_id = ?').bind(me.id),
     db.prepare('SELECT object_type, tab, config FROM view_defaults WHERE user_id = ?').bind(me.id),
   ]);
+  const menu = await leerPrefMenu(db, me.id);
   const pipelines = (await meta.pipelines()).filter((p) => canSee(me, p));
   return c.json({
     ...quienSoy(c.env, c.get('ctx')),
@@ -215,7 +218,37 @@ api.get('/meta', async (c) => {
     orden_vistas: Object.fromEntries((ordenVistas.results as Array<{ object_type: string; ids: string }>).map((r) => [r.object_type, JSON.parse(r.ids)])),
     // Cómo guardó cada uno sus pestañas «Todos» y «Míos» de cada lista ({ order: { all: {...}, mine: {...} } }).
     vistas_defecto: defectosPorTipo(defectos.results as FilaDefecto[]),
+    // El menú lateral a gusto de cada uno (menu.ts): orden y secciones ocultas por grupo. Sin nada, como viene.
+    menu,
   });
+});
+
+// ---------- Menú lateral a gusto de cada uno (menu.ts) ----------
+
+// El menú como lo ve quien pide: los grupos y las secciones que su perfil permite, en su orden y con las que ocultó.
+api.get('/menu', async (c) => {
+  const me = c.get('ctx').user;
+  return c.json({ grupos: menuDe(me, await leerPrefMenu(c.env.DB, me.id)) });
+});
+// Guarda el orden y lo oculto de un grupo: {orden: ['orders', 'deals', …], ocultos: ['marketing']}. Solo secciones de ese
+// grupo que el perfil deja ver; esconder no cambia permisos. Es de cada uno (también para «Solo mira»: no toca datos).
+api.put('/menu/:grupo', async (c) => {
+  const me = c.get('ctx').user;
+  const g = grupoDe(c.req.param('grupo'));
+  const pref = validarPrefGrupo(g, me, await c.req.json<{ orden?: unknown; ocultos?: unknown }>().catch(() => ({})));
+  const todo = await leerPrefMenu(c.env.DB, me.id);
+  todo[g.clave] = pref;
+  await guardarPrefMenu(c.env.DB, me.id, todo);
+  return c.json({ ok: true, menu: todo });
+});
+// «Volver a como viene»: de un grupo, o de todo el menú sin grupo.
+api.delete('/menu/:grupo?', async (c) => {
+  const me = c.get('ctx').user;
+  const clave = c.req.param('grupo');
+  const todo = clave ? await leerPrefMenu(c.env.DB, me.id) : {};
+  if (clave) delete todo[grupoDe(clave).clave];
+  await guardarPrefMenu(c.env.DB, me.id, todo);
+  return c.json({ ok: true, menu: todo });
 });
 
 // ---------- Logo de las empresas y foto de los contactos ----------
@@ -1974,6 +2007,16 @@ api.put('/produccion/config', async (c) => {
   requireRole(c.get('ctx'), 'admin');
   return c.json(await guardarProduccionConfig(c.env.DB, await c.req.json()));
 });
+// «Traer pedidos nuevos» (produccionSincro.ts): los pedidos de venta nuevos de Finnegans y sus PDV, ya. Administradores y
+// Producción (no los de solo lectura); para todos juntos, una vez cada 2 minutos y hasta 15 por hora.
+api.post('/produccion/traer-pedidos', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const r = await traerPedidosNuevos(c.env, ctx);
+  return c.json({ ...r, texto: textoTraer(r) });
+});
+// La última vez que se trajeron y cuándo se puede de nuevo (para el botón).
+api.get('/produccion/traer-pedidos', async (c) => c.json(await estadoTraerPedidos(c.env.DB, c.get('ctx').user)));
 // Un producto con talles, todos sus talles a la vez (talles.ts): { tareas: [...], campo, valor }. Va antes que «/:task».
 api.patch('/produccion/grupo', async (c) => {
   const b = await c.req.json<{ tareas?: unknown; campo?: string; valor?: unknown }>();

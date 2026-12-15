@@ -501,7 +501,7 @@ otras novedades). Un bloque por pedido, con el link:
 - **Se dividió**: qué va el día de la tarjeta, qué va el otro día («el resto»), el motivo y quién la dividió.
 - **Salió una parte**: qué se entregó, qué falta y para qué día está.
 
-Los datos van en `avisos.datos` (JSON, migración 0150); un aviso anterior sin datos muestra su texto.
+Los datos van en `avisos.datos` (JSON, migración 0151); un aviso anterior sin datos muestra su texto.
 
 ## Aviso de las próximas entregas (dos días hábiles antes)
 

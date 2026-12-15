@@ -16,7 +16,8 @@ interface Solicitud {
   created_at: string; pregunta: { texto: string; opciones?: string[]; error?: boolean } | null;
   en_espera?: { id: number; titulo: string; detalle: string | null; responsable: string | null; desde: string } | null;
   propuesta: { tabla: Tabla; body: unknown; avisos: string[]; cambios_ficha: string[]; controles?: string[]; notas?: string[]; cambios_arca?: string[];
-    traba_nueva?: { titulo: string; detalle?: string } | null; no_directa?: string | null } | null; huella: string | null;
+    traba_nueva?: { titulo: string; detalle?: string } | null; no_directa?: string | null;
+    que_cambio?: Array<{ campo: string; antes: string | null; ahora: string | null }> } | null; huella: string | null;
   aprobada: { por: string | null; at: string | null; enviar_mail: boolean; directa?: boolean } | null; directa?: boolean;
   factura: { ie: string | null; numero: string | null; cae: string | null; cae_vto: string | null; total: number | null } | null;
   error: string | null; agente_sesion: string | null; eventos?: Evento[];
@@ -78,17 +79,11 @@ function EstadoClaro({ s, d }: { s: Solicitud; d: Vista }) {
         ? 'El agente preguntó algo: contestalo acá abajo. Ya estaba autorizada: si la factura no cambia, sale sin volver a autorizarla.'
         : 'El agente preguntó algo: contestalo acá abajo para que siga.'];
       case 'para_aprobar': {
-        const quien = quienes.length ? `La tiene que autorizar ${lista(quienes)}.` : 'La autoriza quien tiene «Aprueba facturas».';
-        // Traba nueva o un control del Hub que no cerró: por eso no se emitió sola (10/12/2026).
-        const traba = s.propuesta?.traba_nueva;
-        if (traba) return ['warn', 'Traba nueva para revisar', `El agente encontró algo que no conocía: ${traba.titulo}. ${quien}`];
-        if (s.propuesta?.no_directa && !esReaprobacion(s)) return ['warn', 'Esperando autorización', `No se emitió sola: ${s.propuesta.no_directa} ${quien}`];
-        // Si ya se había aprobado y el agente propuso de nuevo, por qué (su primer aviso), para que no parezca un error.
+        // Tarjeta corta (15/12/2026): una línea con quién tiene la pelota; el porqué va abajo, en hasta 3 renglones.
         const reaprobar = esReaprobacion(s);
-        const avisos = (s.propuesta as { avisos?: unknown } | null)?.avisos;
-        const motivo = Array.isArray(avisos) && avisos.length ? String(avisos[0]).slice(0, 280) : null;
+        if (d.puede_aprobar) return ['warn', reaprobar ? 'Te toca volver a autorizarla' : 'Te toca aprobarla', reaprobar ? 'El agente corrigió algo antes de grabar.' : null];
         return ['warn', reaprobar ? 'Hay que volver a autorizarla' : 'Esperando autorización',
-          reaprobar ? `${motivo ? `El agente cambió algo antes de grabar: ${motivo} ` : 'El agente cambió algo antes de grabar y no grabó nada. '}${quien}` : quien];
+          quienes.length ? `La autoriza ${lista(quienes)}.` : 'La autoriza quien tiene «Aprueba facturas».'];
       }
       case 'aprobada': if (s.directa) return ['ok', 'Sin dudas: se emite sola', 'Es un caso normal: el agente la está emitiendo sin aprobación.'];
         return ['ok', 'Autorizada', enCamino ? 'El agente ya arrancó: la emite en unos minutos.' : apagado ? 'El agente está apagado: la emite cuando prendan la facturación.'
@@ -238,6 +233,30 @@ function Aprobacion({ s, puedeAprobar, puedeResponder, onCambio, onClose }: { s:
   );
 }
 
+// Por qué no se emitió sola, en hasta 3 renglones (tarjeta corta, 15/12/2026): la traba nueva, lo que frenó el control del
+// Hub, los avisos del agente y, si ya se había propuesto antes, qué cambió. El resto está en la tabla.
+function PorQueFrena({ s }: { s: Solicitud }) {
+  const p = s.propuesta;
+  if (!p) return null;
+  const cambio = (p.que_cambio ?? []).map((c) => (c.antes == null && c.ahora == null ? c.campo : `${c.campo}: ${c.antes ?? '—'} → ${c.ahora ?? '—'}`));
+  const lineas = [
+    ...(cambio.length ? [`Qué cambió: ${cambio.join(' · ')}`] : []),
+    ...(p.traba_nueva ? [`Traba nueva: ${p.traba_nueva.titulo}`] : []),
+    // El motivo del Hub solo si no lo dicen ya los avisos o los cambios de ficha.
+    ...(!p.traba_nueva && p.no_directa && !p.avisos?.length && !p.cambios_ficha?.length ? [`No salió sola: ${p.no_directa}`] : []),
+    ...(p.cambios_ficha ?? []).map((c) => `Cambia la ficha: ${c}`),
+    ...(p.avisos ?? []),
+  ];
+  if (!lineas.length) return null;
+  const corto = (t: string) => (t.length > 140 ? `${t.slice(0, 139).replace(/\s+\S*$/, '')}…` : t);
+  return (
+    <ul className="small fact-frena">
+      {lineas.slice(0, 3).map((l, i) => <li key={i}>{corto(l)}</li>)}
+      {lineas.length > 3 && <li className="muted">y {lineas.length - 3} más en la tabla</li>}
+    </ul>
+  );
+}
+
 // ¿El pedido ya está facturado con la factura adjunta (un archivo de factura de Finnegans en el pedido)? Mientras no,
 // el recuadro de Facturación va primero en la columna de la ficha y arriba en la vista previa (pedido de Rodrigo del
 // 07/12/2026); después vuelve a su lugar. Mientras carga, se guía por el número de factura del pedido para no saltar.
@@ -308,7 +327,6 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
     try { await fn(); toast(ok); setPidiendo(null); setRespuesta(''); v.reload(); } catch (e) { toast((e as Error).message, true); } finally { setOcupado(false); }
   };
   const eventos = s?.eventos ?? [];
-  const mostrados = verTodo ? eventos : eventos.slice(-4);
   // Emitida: solo la factura, para que la ficha y la vista previa queden limpias (pedido de Rodrigo del 07/12/2026). Se
   // muestra apenas existe, aunque el PDF todavía no haya bajado o Finnegans no haya actualizado el saldo del pedido.
   // «Ver detalle» muestra la tabla, quién la aprobó y la historia.
@@ -381,9 +399,8 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
             {s.propuesta && ['para_aprobar', 'aprobada', 'emitiendo', 'emitida'].includes(s.estado) && (
               <div className="row" style={{ gap: 8 }}>
                 <span className="grow small">{s.propuesta.tabla?.comprobante ? String(s.propuesta.tabla.comprobante) : 'Factura'}
-                  {s.propuesta.tabla?.total != null ? <> · <b>{plata(s.propuesta.tabla.total)}</b></> : null}</span>
-                {/* El botón cambia según el caso (pedido de Rodrigo del 07/12/2026): aprobar por primera vez (verde), volver a
-                    autorizar una corregida (ámbar) o solo mirar la tabla. */}
+                  {s.propuesta.tabla?.total != null ? <> · <b style={{ whiteSpace: 'nowrap' }}>{plata(s.propuesta.tabla.total)}</b></> : null}</span>
+                {/* Un solo botón según el caso (07/12/2026): aprobar (verde), volver a autorizar una corregida (ámbar) o mirar la tabla. */}
                 {s.estado === 'para_aprobar' && d.puede_aprobar
                   ? esReaprobacion(s)
                     ? <button className="btn sm warn" onClick={() => setVerTabla(true)}><Icon name="refresh" size={14} />Volver a autorizar</button>
@@ -391,35 +408,38 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
                   : <button className="btn sm" onClick={() => setVerTabla(true)}><Icon name="eye" size={14} />Ver tabla</button>}
               </div>
             )}
+            {s.estado === 'para_aprobar' && <PorQueFrena s={s} />}
             {s.aprobada && (s.aprobada.directa
               ? <div className="small muted">Sin aprobación: caso normal, sin dudas{s.aprobada.at ? ` (${hora(s.aprobada.at)})` : ''}.</div>
               : <div className="small muted">Aprobada por {s.aprobada.por ?? 'alguien'}{s.aprobada.at ? ` el ${hora(s.aprobada.at)}` : ''}{s.aprobada.enviar_mail ? '' : ' (sin mail)'}.</div>)}
-            {!!eventos.length && (
-              <div className="stack small" style={{ gap: 4 }}>
-                {eventos.length > 4 && !verTodo && <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setVerTodo(true)}>Ver todo ({eventos.length})</button>}
-                {mostrados.map((e) => (
-                  <div key={e.id}>
-                    <span className="muted">{hora(e.created_at)} · </span>
-                    <b>{e.user_id ? e.user_name ?? 'Alguien' : 'Agente'}</b>{EVENTO[e.tipo] ? ` ${EVENTO[e.tipo]}` : ''}{e.texto ? `${EVENTO[e.tipo] ? ': ' : ': '}${e.texto}` : ''}
+            {/* Tarjeta corta (15/12/2026): la historia y las opciones de siempre, plegadas. */}
+            {(!!eventos.length || (abierta && d.puede_responder)) && (
+              <details className="fact-mas" open={verTodo} onToggle={(e) => setVerTodo((e.target as HTMLDetailsElement).open)}>
+                <summary className="small muted">Historia y opciones{eventos.length ? ` (${eventos.length})` : ''}</summary>
+                <div className="stack small" style={{ gap: 4, marginTop: 6 }}>
+                  {eventos.map((e) => (
+                    <div key={e.id}>
+                      <span className="muted">{hora(e.created_at)} · </span>
+                      <b>{e.user_id ? e.user_name ?? 'Alguien' : 'Agente'}</b>{EVENTO[e.tipo] ? ` ${EVENTO[e.tipo]}` : ''}{e.texto ? `: ${e.texto}` : ''}
+                    </div>
+                  ))}
+                  {d.puede_aprobar && s.agente_sesion && /^https:\/\//.test(s.agente_sesion) && (
+                    <a href={s.agente_sesion} target="_blank" rel="noreferrer">Ver la sesión del agente</a>
+                  )}
+                  <div className="row wrap" style={{ gap: 8, marginTop: 4 }}>
+                    {d.urgente && d.puede_responder && !s.en_espera && ['solicitada', 'en_revision', 'aprobada', 'emitiendo'].includes(s.estado) && (
+                      <button className="btn sm" disabled={ocupado} title="El agente corre solo cada hora en horario laboral. Esto lo despierta ahora."
+                        onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/urgente`, {}), 'Listo: el agente arranca en un par de minutos')}><Icon name="timer" size={14} />Urgente: revisarla ya</button>
+                    )}
+                    {abierta && d.puede_responder && s.estado !== 'emitiendo' && (
+                      <button className="btn ghost sm" disabled={ocupado}
+                        onClick={() => { if (confirm('¿Cancelar esta facturación? No se graba nada en Finnegans.')) hacer(() => http('POST', `/facturaciones/${s.id}/cancelar`, {}), 'Cancelada'); }}>
+                        Cancelar facturación
+                      </button>
+                    )}
                   </div>
-                ))}
-              </div>
-            )}
-            {d.puede_aprobar && s.agente_sesion && /^https:\/\//.test(s.agente_sesion) && (
-              <a className="small" href={s.agente_sesion} target="_blank" rel="noreferrer">Ver la sesión del agente</a>
-            )}
-            {d.urgente && d.puede_responder && !s.en_espera && ['solicitada', 'en_revision', 'aprobada', 'emitiendo'].includes(s.estado) && (
-              <div className="row wrap" style={{ gap: 8 }}>
-                <button className="btn sm" disabled={ocupado} title="El agente corre solo cada hora en horario laboral. Esto lo despierta ahora."
-                  onClick={() => hacer(() => http('POST', `/facturaciones/${s.id}/urgente`, {}), 'Listo: el agente arranca en un par de minutos')}><Icon name="timer" size={14} />Urgente: revisarla ya</button>
-                <span className="small muted">Si no, la toma en la próxima corrida (cada hora, de lunes a viernes de 9 a 19).</span>
-              </div>
-            )}
-            {abierta && d.puede_responder && s.estado !== 'emitiendo' && (
-              <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} disabled={ocupado}
-                onClick={() => { if (confirm('¿Cancelar esta facturación? No se graba nada en Finnegans.')) hacer(() => http('POST', `/facturaciones/${s.id}/cancelar`, {}), 'Cancelada'); }}>
-                Cancelar facturación
-              </button>
+                </div>
+              </details>
             )}
           </>
         )}

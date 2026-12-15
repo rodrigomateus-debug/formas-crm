@@ -52,6 +52,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Documentos completo** (`documentosMcp.ts`): además de la biblioteca, enlaces y visitas, `documento_visitantes`,
   `convertir_visitante`, `documento_editar` (nombre, categoría o quitarlo: quien lo subió o admin), `documento_enlaces` y
   `desactivar_enlace_documento` (quien lo creó o admin). Subir el PDF y la tapa quedan en pantalla.
+- **Menú lateral** (`menuMcp.ts`): `menu_lateral` (cómo lo ve el usuario: grupos, orden y ocultas) y `menu_lateral_guardar`
+  (orden u ocultos de un grupo, o `volver_a_como_viene`). Cada uno solo el suyo y solo secciones de su perfil.
 - **Configuración** (`configuracionMcp.ts`): `configuracion`, solo para mirar y solo administradores (integraciones,
   Gmail, calendario, agente de facturación, remitos de Recorridos, usuarios y cuánto tiene cada uno). Cambiarla, los
   tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.
@@ -60,7 +62,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `produccion_agregar_pieza` (kits desglosados), `produccion_agregar_opcion` (un proveedor o impresor nuevo para la lista,
   con la réplica apagada), `produccion_de_empresa` (lo que está en un proveedor o impresor) y
   `produccion_config` (unidades y réplica a ClickUp: mirarla Producción, cambiarla admin) y `produccion_mail_impresor`
-  (el mail al impresor armado para abrir en Gmail). La editan Producción y admin,
+  (el mail al impresor armado para abrir en Gmail) y `produccion_traer_pedidos` (el botón «Traer pedidos nuevos»: los
+  pedidos de venta nuevos de Finnegans y sus PDV, ya; una vez cada 2 minutos para todos). La editan Producción y admin,
   solo en las unidades que ya se trabajan en el CRM (todas, con la réplica apagada); Logística la mira; Ventas y
   Marketing no la tienen.
 - **Cronograma y Entregas** (`cronogramaMcp.ts`): `cronograma_semana`, `cronograma_ruta`, `cronograma_accion` (mover,

@@ -128,6 +128,18 @@ export const PRODUCCION_TOOLS: Tool[] = [
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/produccion/${encodeURIComponent(String(a.tarea))}/borrador-impresor`),
   },
   {
+    name: 'produccion_traer_pedidos',
+    description: 'Como el botón «Traer pedidos nuevos» de Producción: trae ya de Finnegans los pedidos de venta nuevos (últimos 15 días, Formas Publicitarias '
+      + 'y FP DEMO), los da de alta en el Hub, pasa a «Anulado» los anulados y les arma el PDV con sus productos, sin esperar la sincronización de cada hora. '
+      + 'Devuelve cuántos pedidos entraron (`pedidos_nuevos`), cuántos PDV se armaron (`pdvs_armados`), `quedan` (si faltan PDV por armar: siguen solos en unos minutos) y `texto`. '
+      + 'Para todos juntos, una vez cada 2 minutos y hasta 15 por hora (si no, error 429 con cuándo se puede). Con `solo_estado: true` no trae nada: dice la '
+      + 'última vez y cuándo se puede de nuevo. Solo administradores y Producción (no los de solo lectura); Ventas, Back office y Marketing no tienen Producción.',
+    inputSchema: { type: 'object', properties: { solo_estado: { type: 'boolean', description: 'true: solo la última vez y cuándo se puede de nuevo.' } } },
+    run: (a, ctx, env, _base, exec) => (a.solo_estado
+      ? llamarApi(env, ctx, exec, 'GET', '/produccion/traer-pedidos')
+      : llamarApi(env, ctx, exec, 'POST', '/produccion/traer-pedidos', { body: {} })),
+  },
+  {
     name: 'produccion_de_empresa',
     description: 'Lo que está en producción en un proveedor o un impresor (empresa del CRM): cada artículo abierto con su PDV, cliente, estado, cantidad, '
       + 'fechas de ingreso y retiro y si la empresa está como proveedor o impresor. No está en los perfiles Ventas ni Marketing.',

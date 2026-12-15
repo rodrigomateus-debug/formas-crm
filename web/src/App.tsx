@@ -31,6 +31,7 @@ import { GlobalSearch } from './Buscador';
 import { usarVersionCompleta } from './movil/modo';
 import Chispin from './Chispin';
 import LlamadaCharla from './CharlaLlamada';
+import { GrupoMenu, usePrefMenu, type ItemMenu } from './MenuLateral';
 
 // Pantalla con la que abre cada perfil (pedido de Rodrigo del 16/11/2026); el resto, Inicio.
 const PANTALLA_INICIAL: Record<string, string> = { produccion: '/produccion', logistica: '/cronograma' };
@@ -81,6 +82,47 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
     if (inicio && loc.pathname === '/') navigate(inicio, { replace: true });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Las secciones de cada grupo del menú lateral, como vienen; las claves son las de src/worker/menu.ts.
+  const menuPref = usePrefMenu();
+  const si = (cond: boolean, it: ItemMenu) => (cond ? [it] : []);
+  const grupos: Array<{ clave: string; nombre: string; items: ItemMenu[] }> = [
+    { clave: 'crm', nombre: 'CRM', items: [
+      ...si(!produccion, { clave: 'contacts', nombre: 'Contactos', el: <NavLink to="/contacts" className="nav-link"><Icon name="contact" />Contactos</NavLink> }),
+      ...si(!produccion, { clave: 'companies', nombre: 'Empresas', el: <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink> }),
+      ...si(!produccion, { clave: 'deals', nombre: 'Negocios', el: <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink> }),
+      ...si(!sinPedidos, { clave: 'orders', nombre: 'Pedidos', el: <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink> }),
+      // Marketing (EmailMarketing.tsx, marketing.ts): los mails de marketing; lo ven Marketing y los administradores.
+      ...si(veEmailMarketing(meta.me), { clave: 'marketing', nombre: 'Marketing', el: <NavLink to="/marketing" className="nav-link"><Icon name="email" />Marketing</NavLink> }),
+    ] },
+    // Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística).
+    // Perfil Ventas: Cronograma (para mirar: lo suyo con detalle, lo demás en general) y Recorridos. Marketing: nada.
+    { clave: 'operaciones', nombre: 'Operaciones', items: [
+      ...si(!sinOps, { clave: 'produccion', nombre: 'Producción', el: <NavLink to="/produccion" className="nav-link"><Icon name="printer" />Producción</NavLink> }),
+      ...si(!marketing, { clave: 'cronograma', nombre: 'Cronograma', el: <NavLink to="/cronograma" className="nav-link"><Icon name="calendar" />Cronograma</NavLink> }),
+      // Recorridos: todos cargan lo que el chofer tiene que llevar o retirar (recorridos.ts).
+      ...si(!marketing, { clave: 'recorridos', nombre: 'Recorridos', el: <NavLink to="/recorridos" className="nav-link"><Icon name="route" />Recorridos</NavLink> }),
+      ...si(!sinOps, { clave: 'entregas', nombre: 'Entregas', el: <NavLink to="/entregas" className="nav-link"><Icon name="truck" />Entregas{remitos ? <span className="count">{remitos}</span> : null}</NavLink> }),
+      // Facturación en Operaciones, después de Entregas (pedido de Rodrigo del 15/12/2026: en CRM quedaba desprolijo).
+      ...si(veFacturacion, { clave: 'facturacion', nombre: 'Facturación', el: <NavLink to="/facturacion" className="nav-link"><Icon name="receipt" />Facturación{factura ? <span className="count badge" title={`${factura} te toca${factura === 1 ? '' : 'n'}`}>{factura}</span> : null}</NavLink> }),
+      // Perfil Logística: el código de cada chofer para su app, a mano (los administradores, en Entregas → Choferes).
+      ...si(logistica, { clave: 'choferes', nombre: 'Choferes', el: <NavLink to="/choferes" className="nav-link"><Icon name="volante" />Choferes</NavLink> }),
+      // No conformidades (NoConformidades.tsx, noConformidades.ts; pedido de Rodrigo del 09/12/2026): los reclamos de clientes.
+      // Todos menos Marketing; cada uno ve las suyas o lo que su permiso deja.
+      ...si(!marketing, { clave: 'no-conformidades', nombre: 'No conformidades', el: <NavLink to="/no-conformidades" className="nav-link"><Icon name="alert" />No conformidades</NavLink> }),
+    ] },
+    // Recursos (pedido de Rodrigo del 01/12/2026): lo que se consulta para trabajar, aparte de los módulos del día a día.
+    // Productos (Productos.tsx): los vendidos y sus notas; lo ven todos, las notas las escriben Producción y los
+    // administradores. Documentos con tracking (documentos.ts): catálogos y propuestas con un enlace por persona.
+    { clave: 'recursos', nombre: 'Recursos', items: [
+      ...si(!sinProductos, { clave: 'productos', nombre: 'Productos', el: <NavLink to="/productos" className="nav-link"><Icon name="bag" />Productos</NavLink> }),
+      ...si(!produccion, { clave: 'documentos', nombre: 'Documentos', el: <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink> }),
+    ] },
+    // Reportes (pedido de Rodrigo del 01/12/2026): Analíticas, los números de cada área en una sola entrada (18/11/2026).
+    // Adentro, una pestaña por tema según el perfil (Analiticas.tsx).
+    { clave: 'reportes', nombre: 'Reportes', items: [
+      ...si(analiticasDe(meta.me).length > 0, { clave: 'analiticas', nombre: 'Analíticas', el: <NavLink to="/analiticas" className="nav-link"><Icon name="chart" />Analíticas</NavLink> }),
+    ] },
+  ];
   // Mensajes sin leer en las conversaciones que sigue (y si lo mencionaron).
   const sinLeer = useNoLeidas();
   return (
@@ -94,40 +136,10 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {sinLeer.no_leidos ? <span className={`count badge${sinLeer.menciones ? ' mencion' : ''}`} title={sinLeer.menciones ? `${sinLeer.no_leidos} sin leer · te mencionaron` : `${sinLeer.no_leidos} sin leer`}>{sinLeer.menciones ? '@ ' : ''}{sinLeer.no_leidos}</span> : null}</NavLink>
         {/* Charla semanal con la IA (Charla.tsx, pedido de Rodrigo del 08/12/2026): la entrevista de voz de cada semana. */}
         {(ventas || meta.me.role === 'admin') && <NavLink to="/charla" className="nav-link"><Icon name="mic" />Charla semanal</NavLink>}
-        {/* Cada grupo, con una línea sutil arriba (pedido de Rodrigo del 16/11/2026): CRM, Operaciones, Recursos y Reportes. */}
-        <div className="nav-group">CRM</div>
-        {!produccion && <NavLink to="/contacts" className="nav-link"><Icon name="contact" />Contactos</NavLink>}
-        {!produccion && <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink>}
-        {!produccion && <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink>}
-        {!sinPedidos && <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink>}
-        {veFacturacion && <NavLink to="/facturacion" className="nav-link"><Icon name="receipt" />Facturación{factura ? <span className="count badge" title={`${factura} te toca${factura === 1 ? '' : 'n'}`}>{factura}</span> : null}</NavLink>}
-        {/* Marketing (EmailMarketing.tsx, marketing.ts): los mails de marketing; lo ven Marketing y los administradores. */}
-        {veEmailMarketing(meta.me) && <NavLink to="/marketing" className="nav-link"><Icon name="email" />Marketing</NavLink>}
-        {/* Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística).
-            Perfil Ventas: Cronograma (para mirar: lo suyo con detalle, lo demás en general) y Recorridos. Marketing: nada. */}
-        {!marketing && <div className="nav-group">Operaciones</div>}
-        {!sinOps && <NavLink to="/produccion" className="nav-link"><Icon name="printer" />Producción</NavLink>}
-        {!marketing && <NavLink to="/cronograma" className="nav-link"><Icon name="calendar" />Cronograma</NavLink>}
-        {/* Recorridos: todos cargan lo que el chofer tiene que llevar o retirar (recorridos.ts). */}
-        {!marketing && <NavLink to="/recorridos" className="nav-link"><Icon name="route" />Recorridos</NavLink>}
-        {!sinOps && <NavLink to="/entregas" className="nav-link"><Icon name="truck" />Entregas{remitos ? <span className="count">{remitos}</span> : null}</NavLink>}
-        {/* Perfil Logística: el código de cada chofer para su app, a mano (los administradores, en Entregas → Choferes). */}
-        {logistica && <NavLink to="/choferes" className="nav-link"><Icon name="volante" />Choferes</NavLink>}
-        {/* No conformidades (NoConformidades.tsx, noConformidades.ts; pedido de Rodrigo del 09/12/2026): los reclamos de clientes.
-            Todos menos Marketing; cada uno ve las suyas o lo que su permiso deja. */}
-        {!marketing && <NavLink to="/no-conformidades" className="nav-link"><Icon name="alert" />No conformidades</NavLink>}
-        {/* Recursos (pedido de Rodrigo del 01/12/2026): lo que se consulta para trabajar, aparte de los módulos del día a día.
-            Productos (Productos.tsx): los vendidos y sus notas; lo ven todos, las notas las escriben Producción y los
-            administradores. Documentos con tracking (documentos.ts): catálogos y propuestas con un enlace por persona. */}
-        {!(sinProductos && produccion) && <div className="nav-group">Recursos</div>}
-        {!sinProductos && <NavLink to="/productos" className="nav-link"><Icon name="bag" />Productos</NavLink>}
-        {!produccion && <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink>}
-        {/* Reportes (pedido de Rodrigo del 01/12/2026): Analíticas, los números de cada área en una sola entrada (18/11/2026).
-            Adentro, una pestaña por tema según el perfil (Analiticas.tsx); sin ninguna, no aparece ni el título. */}
-        {analiticasDe(meta.me).length > 0 && <>
-          <div className="nav-group">Reportes</div>
-          <NavLink to="/analiticas" className="nav-link"><Icon name="chart" />Analíticas</NavLink>
-        </>}
+        {/* Cada grupo, con una línea sutil arriba (pedido de Rodrigo del 16/11/2026): CRM, Operaciones, Recursos y Reportes.
+            Cada uno con su ícono para ordenar, ocultar o mostrar sus secciones (MenuLateral.tsx, 15/12/2026). Cada entrada
+            sale solo si el perfil la ve (lo mismo que src/worker/menu.ts); sin ninguna, no aparece ni el título. */}
+        {grupos.map((g) => <GrupoMenu key={g.clave} clave={g.clave} nombre={g.nombre} items={g.items} pref={menuPref.pref[g.clave]} onGuardar={menuPref.guardar} error={menuPref.error} />)}
         {/* Tocando el nombre (pedido de Rodrigo del 10/12/2026, como en la mayoría de las apps): Configuración (solo
             administradores), Claude conectado, el tema y cerrar sesión. Ya no van sueltos en el menú. */}
         <UserMenu name={meta.me.name} email={meta.me.email} photo={meta.me.photo_url} admin={meta.me.role === 'admin'} superadmin={!!meta.superadmin} mirando={!!meta.real_user} />

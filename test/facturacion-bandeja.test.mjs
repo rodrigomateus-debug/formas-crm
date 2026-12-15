@@ -94,4 +94,11 @@ test('facturación: bandeja con la pelota, aprobar en lote y conector', async ()
   assert.equal(despues.find((i) => i.id === limpia.id).grupo, 'agente');
   assert.equal(despues.find((i) => i.id === limpia.id).pelota, 'Aprobada: el agente la emite');
   assert.equal(despues.find((i) => i.id === conAviso.id).grupo, 'me_toca');
+
+  // La que tenía algo para mirar se aprueba desde el pedido o desde el Claude de quien aprueba (15/12/2026), a su nombre.
+  const principal = (await api('GET', '/users')).data.find((u) => u.principal);
+  const ok = (await mcpDe(await tokenDe(principal))('facturar_pedido', { accion: 'aprobar', solicitud: conAviso.id, huella: pAviso.huella, enviar_mail: false })).structuredContent;
+  assert.equal(ok.estado, 'aprobada');
+  assert.equal(ok.aprobada.por, principal.name);
+  assert.equal(ok.aprobada.enviar_mail, false);
 });

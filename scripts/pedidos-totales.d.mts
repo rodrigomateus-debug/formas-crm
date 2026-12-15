@@ -27,3 +27,6 @@ export function facturasParaCrm(docs: Map<string, Doc>, asignadas: Map<string, s
 export function cobradoDe(resumen: Map<string, ResumenPedido>, docs: Map<string, Doc>, asignadas: Map<string, string | null>, filasSaldo: FilaSaldo[]): Record<string, number>;
 export function factoresDe(resumen: Map<string, ResumenPedido>): Record<string, number>;
 export function filasDeSaldo(reporte: unknown): FilaSaldo[];
+// Los pedidos de venta recientes y los anulados (Producción → «Traer pedidos nuevos», src/worker/produccionSincro.ts).
+export function pedidosNuevos(filas: Filas, desde: string): Record<string, { cliente: string; cuit: string; vendedor: string; fecha: string; entrega?: string; evento: boolean }>;
+export function pedidosAnulados(filas: Filas): string[];

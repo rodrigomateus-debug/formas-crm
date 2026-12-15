@@ -591,8 +591,9 @@ const TOOLS: Tool[] = [
   {
     name: 'facturacion_preguntar',
     description: 'Agente de facturación: deja una pregunta de criterio en el pedido (avisa a quien la pidió y a quien aprueba) y la solicitud queda esperando. '
-      + '`opciones`: respuestas cortas para elegir con un toque («Fecha de este mes», «Fecha del mes anterior»). Después de preguntar, terminá la sesión.',
-    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, texto: { type: 'string' }, opciones: { type: 'array', items: { type: 'string' } } }, required: ['id', 'texto'] },
+      + '`titulo`: la pregunta en una línea, hasta 80 caracteres («¿FCE o Factura A común?»): es lo que llega a la campanita. `texto`: el contexto, corto '
+      + '(unas pocas oraciones). `opciones`: respuestas cortas para elegir con un toque («Fecha de este mes», «Fecha del mes anterior»). Después de preguntar, terminá la sesión.',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, titulo: { type: 'string' }, texto: { type: 'string' }, opciones: { type: 'array', items: { type: 'string' } } }, required: ['id', 'texto'] },
     run: async (a, ctx, env) => preguntar(env, ctx, Number(a.id), a),
   },
   {
@@ -653,12 +654,14 @@ const TOOLS: Tool[] = [
   {
     name: 'facturacion_resultado',
     description: 'Agente de facturación: cierra la solicitud. estado emitida (con numero «A-00006-00010120», documento «FCVTAELECT - 2720», cae, cae_vto, total, fecha, '
-      + 'razon_social, empresa EMPRE01 o 7, detalle) o error (detalle: qué pasó y si quedó algo grabado en Finnegans). La factura queda enganchada al pedido.',
+      + 'razon_social, empresa EMPRE01 o 7, detalle) o error (`resumen`: una línea de hasta 80 caracteres con qué pasó y qué hacer, «Falta el CAE de la 10213: '
+      + 'pedíselo a administración»; es lo que llega a la campanita; `detalle`: qué pasó y si quedó algo grabado en Finnegans). La factura queda enganchada al pedido.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'integer' }, estado: { type: 'string', enum: ['emitida', 'error'] }, numero: { type: 'string' }, documento: { type: 'string' }, cae: { type: 'string' },
         cae_vto: { type: 'string' }, total: { type: 'number' }, fecha: { type: 'string' }, razon_social: { type: 'string' }, empresa: { type: 'string' }, detalle: { type: 'string' },
+        resumen: { type: 'string' },
       },
       required: ['id', 'estado'],
     },

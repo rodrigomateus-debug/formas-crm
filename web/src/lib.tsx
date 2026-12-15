@@ -24,7 +24,7 @@ export interface Pipeline { id: string; label: string; display_order: number; te
 export interface User { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; photo_url?: string | null; deleted_at?: string | null; superadmin?: number; direccion?: number;
   ve?: string; ve_usuarios?: string; gerencia_team?: number | null }
 // Perfiles: el área de cada usuario (por ahora todos ven todo; más adelante cada uno va a ver lo suyo). Permisos: qué puede hacer.
-export const PROFILE_LABEL: Record<string, string> = { admin: 'Admin', comercial: 'Comercial', backoffice: 'Back office', produccion: 'Producción', logistica: 'Logística', marketing: 'Marketing' };
+export const PROFILE_LABEL: Record<string, string> = { admin: 'Admin', comercial: 'Comercial', backoffice: 'Back office', produccion: 'Producción', logistica: 'Logística', marketing: 'Marketing', deposito: 'Depósito' };
 // Varios perfiles (pedido de Rodrigo del 20/11/2026): el principal y los extra. Del lado comercial, Comercial y Back office;
 // del de operaciones, Producción y Logística. Quien tiene de los dos lados tiene las pantallas de los dos (src/worker/alcance.ts).
 type ConPerfil = Pick<User, 'profile' | 'role'> & { perfiles?: string | null };
@@ -33,6 +33,7 @@ export function perfilesDe(u: Pick<User, 'profile'> & { perfiles?: string | null
   try { const a = JSON.parse(u.perfiles || '[]'); if (Array.isArray(a)) lista = a; } catch { /* sin lista: el de profile */ }
   const ok = [...new Set(lista.filter((p): p is string => typeof p === 'string' && p in PROFILE_LABEL))];
   if (u.profile !== 'admin' && ok.includes('marketing')) return ['marketing'];   // Marketing va solo, como Admin
+  if (u.profile !== 'admin' && ok.includes('deposito')) return ['deposito'];     // Depósito también
   return u.profile === 'admin' || !ok.length ? [u.profile] : ok;
 }
 export const tienePerfil = (u: Pick<User, 'profile'> & { perfiles?: string | null }, p: string) => perfilesDe(u).includes(p);
@@ -40,7 +41,7 @@ export const nombresPerfiles = (u: Pick<User, 'profile'> & { perfiles?: string |
 // Del lado comercial (Comercial o Back office, no administradores): sus listas arrancan en «Míos».
 export const ladoComercial = (u: ConPerfil) => u.role !== 'admin' && perfilesDe(u).some((p) => p === 'comercial' || p === 'backoffice');
 // Chat interno de los pedidos (como equipoInterno de src/worker/alcance.ts): Producción, Logística y admin; Back office no.
-export const equipoInterno = (u: ConPerfil) => u.role === 'admin' || tienePerfil(u, 'produccion') || tienePerfil(u, 'logistica');
+export const equipoInterno = (u: ConPerfil) => u.role === 'admin' || tienePerfil(u, 'produccion') || tienePerfil(u, 'logistica') || tienePerfil(u, 'deposito');
 const ladoOperaciones = (u: ConPerfil) => u.role !== 'admin' && perfilesDe(u).some((p) => p === 'produccion' || p === 'logistica');
 // Back office: las personas que atiende (las de «Qué ve» → «Lo de estas personas»): ve y edita lo de ellas, se lo asigna y
 // carga a su nombre.
@@ -74,6 +75,9 @@ export const soloLogistica = (u: ConPerfil) => !ladoComercial(u) && u.role !== '
 // Marketing (pedido de Rodrigo del 01/12/2026): contactos, empresas y negocios de todos (los negocios, para mirar), Documentos y
 // las consultas por WhatsApp; sin pedidos ni operaciones. Va solo. Lo controla el servidor (src/worker/alcance.ts, esMarketing).
 export const esMarketing = (u: ConPerfil) => u.role !== 'admin' && tienePerfil(u, 'marketing');
+// Depósito (pedido de Rodrigo del 15/12/2026): la mesa de producción y depósito. Ve solo «Hoy en el depósito» (web/src/deposito),
+// en la compu, la tablet y el celular. Va solo. Lo controla el servidor (src/worker/alcance.ts y deposito.ts).
+export const esDeposito = (u: ConPerfil) => u.role !== 'admin' && tienePerfil(u, 'deposito');
 // Etiqueta de color con regla: se pone sola a los registros que cumplen sus filtros (en los pipelines elegidos).
 export interface Tag { id: number; name: string; color: string; object_type: ObjectType; description: string; rule: { groups?: Filter[][]; pipelines?: string[] } }
 export interface Meta {
@@ -598,6 +602,8 @@ const paths: Record<string, string> = {
   clip: 'M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8',
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9.5h.01',
+  lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  camera: 'M4 8h3.5L9 6h6l1.5 2H20v11H4zM12 16.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   reply: 'M9 15l-5-5 5-5M4 10h10a6 6 0 0 1 6 6v3',
   send: 'M4 12l16-8-6 16-2.5-6.5z',
   at: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1',
@@ -609,6 +615,13 @@ const paths: Record<string, string> = {
   pin: 'M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   alert: 'M12 4l9 16H3zM12 10v4M12 17h.01',
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z',
+  // Una llave: el código de ingreso del perfil Depósito.
+  key: 'M8 15a4 4 0 1 1 3.5-6M11.5 9H21l-2 2.5 2 2.5h-3l-1.5-1.5L15 14h-3.5M8 13.5h.01',
+  // Una caja: los bultos.
+  box: 'M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9',
+  // Flechas de lo que sale y lo que entra del depósito.
+  sale: 'M5 12h14M13 6l6 6-6 6',
+  entra: 'M19 12H5M11 6l-6 6 6 6',
   vector: 'M5 19C7 9 17 9 19 19M3.5 17.5h3v3h-3zM17.5 17.5h3v3h-3zM10.5 5.5h3v3h-3zM12 8.5v3',
 };
 // Con tamaño fijo no se achica nunca: en una fila flex, al lado de un texto largo con «…», el navegador le sacaba ancho

@@ -134,6 +134,7 @@ no quieren preocupar de más»). Admin ve todo. Back office **no** lo ve (decidi
   hay mensajes internos sin leer (con el número), con borde si tiene chat interno ya leído. Solo para el equipo.
 - **Quién**: `equipoInterno` (alcance.ts y web/src/lib.tsx): administradores y quien tiene Producción o Logística, también
   si además tiene un perfil comercial. Solo en pedidos (no en negocios ni contactos).
+  Desde el 15/12/2026 también el perfil Depósito, pero solo desde su pantalla y solo lo interno ([DEPOSITO.md](DEPOSITO.md#chat-interno-rodrigo-15122026-únicamente-para-hablar-con-producción-y-logística)).
 - **Base** (migración 0145): `mensajes.interno` y `conversacion_participantes.leido_interno_hasta`. Todo lo que lee
   mensajes filtra lo interno para quien no es del equipo: la conversación, sus archivos y reacciones, la bandeja y el
   globito, la campanita, el mail de avisos, «Última actividad» (lo interno no la mueve) y el contador de la tarjeta de

@@ -87,9 +87,10 @@ export interface Env {
 
 // Perfiles (pedido de Rodrigo del 02/11/2026): el área de cada usuario. Admin ve y puede todo; Comercial es el perfil
 // Ventas, que ve lo suyo (alcance.ts, 12/11/2026); Back office atiende a otras vendedoras (20/11/2026); Producción y Logística
-// ven los pedidos; Marketing ve la base comercial para campañas, sin pedidos ni operaciones (01/12/2026). Se pueden tener varios (`perfiles`, el primero el principal; alcance.ts). Qué puede hacer
+// ven los pedidos; Marketing ve la base comercial para campañas, sin pedidos ni operaciones (01/12/2026); Depósito, la mesa
+// de producción y depósito, ve solo lo del día en el depósito (15/12/2026, deposito.ts). Se pueden tener varios (`perfiles`, el primero el principal; alcance.ts). Qué puede hacer
 // (editar, borrar, solo mirar) lo dice role; un admin tiene perfil admin y viceversa.
-export const PROFILES = ['admin', 'comercial', 'backoffice', 'produccion', 'logistica', 'marketing'] as const;
+export const PROFILES = ['admin', 'comercial', 'backoffice', 'produccion', 'logistica', 'marketing', 'deposito'] as const;
 export type Profile = (typeof PROFILES)[number];
 
 export interface User {
@@ -112,6 +113,7 @@ export interface User {
   ve?: string;                 // Ventas, qué ve (alcance.ts): 'suyo', 'equipo' o 'todos'
   ve_usuarios?: string;        // Ventas: además, lo de estas personas (JSON con sus ids)
   direccion?: number;          // 1: Inicio de Dirección, con los resultados de todo el equipo (direccion.ts)
+  codigo_at?: string | null;   // Depósito: cuándo se le dio su código de ingreso de 8 números (login.ts; el código no se guarda, solo su firma)
   deleted_at?: string | null;  // eliminado en Configuración → Usuarios (no entra, no aparece; el historial conserva su nombre)
 }
 

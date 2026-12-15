@@ -230,7 +230,7 @@ async function validarMenciones(db: D1Database, ids: number[], interno = false) 
     .bind(JSON.stringify(ids)).all<{ id: number; name: string; equipo: number }>();
   const afuera = interno ? results.filter((r) => !r.equipo) : [];
   if (afuera.length) {
-    throw new HttpError(400, `${afuera.map((r) => r.name).join(', ')} no ${afuera.length === 1 ? 've' : 'ven'} el chat interno (es solo de Producción, Logística y administradores): `
+    throw new HttpError(400, `${afuera.map((r) => r.name).join(', ')} no ${afuera.length === 1 ? 've' : 'ven'} el chat interno (es solo de Producción, Logística, Depósito y administradores): `
       + 'sacá la mención o escribilo en la conversación de todos.');
   }
   return results.map((r) => r.id);
@@ -249,7 +249,7 @@ export async function escribir(db: D1Database, ctx: Ctx, recordId: number, input
   const rec = await registro(db, recordId);
   const interno = input.interno === true || input.interno === 1 || input.interno === '1' || input.interno === 'true';
   if (interno && rec.object_type !== 'order') throw new HttpError(400, 'El chat interno es solo de los pedidos.');
-  if (interno && !equipoInterno(ctx.user)) throw new HttpError(403, 'El chat interno es solo de Producción, Logística y administradores.');
+  if (interno && !equipoInterno(ctx.user)) throw new HttpError(403, 'El chat interno es solo de Producción, Logística, Depósito y administradores.');
   if (interno && input.nc_id) throw new HttpError(400, 'Las notas de una no conformidad van en la conversación de todos.');
   // Las imágenes ya subidas (subirImagen): de este registro, de quien escribe y todavía sin mensaje.
   const pedidos = [...new Set((Array.isArray(input.adjuntos) ? input.adjuntos : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
@@ -379,7 +379,7 @@ export async function borrarMensaje(db: D1Database, ctx: Ctx, id: number) {
 // interno: lo leído en la pestaña «Interno» (cada pestaña se lee aparte).
 export async function marcarLeido(db: D1Database, ctx: Ctx, recordId: number, hasta: number, interno = false) {
   const h = Math.max(0, Math.floor(Number(hasta) || 0));
-  if (interno && !equipoInterno(ctx.user)) throw new HttpError(403, 'El chat interno es solo de Producción, Logística y administradores.');
+  if (interno && !equipoInterno(ctx.user)) throw new HttpError(403, 'El chat interno es solo de Producción, Logística, Depósito y administradores.');
   const col = interno ? 'leido_interno_hasta' : 'leido_hasta';
   await db.batch([
     db.prepare(`UPDATE conversacion_participantes SET ${col} = MAX(${col}, ?) WHERE record_id = ? AND user_id = ?`).bind(h, recordId, ctx.user.id),

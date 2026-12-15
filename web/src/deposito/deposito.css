@@ -1,0 +1,200 @@
+/* «Hoy en el depósito» (perfil Depósito; Deposito.tsx). Con los tokens del Design System de Formas (styles.css): los mismos
+   colores, la misma letra y los tres temas (claro, oscuro y alto contraste). Lo propio de esta pantalla es el tamaño: se usa
+   de pie, en la mesa, a veces con guantes. Botones de 56 px o más (los principales, 64), letra de 16 px o más y el estado
+   siempre con color, ícono y palabra. Una sola pantalla que se acomoda: celular (una columna), tablet y compu (lista y
+   tarjeta lado a lado). */
+.dep { --dep-toque: 56px; --dep-toque-grande: 64px; height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--ui-canvas);
+  color: var(--ui-ink); font-family: var(--font); font-size: 16px; -webkit-font-smoothing: antialiased; }
+.dep button { font: inherit; color: inherit; }
+.dep kbd { font: 600 11px/1 var(--font); border: 1px solid var(--ui-line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; margin: 0 2px; color: var(--ui-ink-2); background: var(--ui-surface); }
+
+/* Arriba: el azul de Formas, con la marca, cuándo se actualizó, alto contraste, quién es y salir. */
+.dep-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: var(--ui-surface-navy); color: var(--ui-ink-on-navy-strong); flex: none; }
+.dep-marca { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.dep-marca img { height: 28px; width: auto; display: block; }
+.dep-marca span { font-size: 18px; font-weight: 600; white-space: nowrap; padding-left: 12px; border-left: 1px solid var(--ui-line-on-navy); }
+.dep-yo { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dep-cuando { font-size: 13px; color: var(--ui-ink-on-navy); white-space: nowrap; }
+.dep-nombre { font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; margin: 0 4px 0 8px; }
+.dep-icono, .dep-salir { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; height: 44px; padding: 0 10px; border: 0; border-radius: var(--r-control);
+  background: transparent; color: var(--ui-ink-on-navy-strong); cursor: pointer; text-decoration: none; font-size: 14px; font-weight: 500; }
+.dep-icono:hover, .dep-salir:hover { background: rgba(255, 255, 255, .12); }
+.dep-icono[aria-pressed="true"] { background: rgba(255, 255, 255, .2); }
+.dep-icono:focus-visible, .dep-salir:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+
+/* Los días: Atrasado · Hoy · Mañana, grandes, con cuántas tarjetas hay. */
+.dep-dias { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 12px 16px; background: var(--ui-surface); border-bottom: 1px solid var(--ui-line); flex: none; }
+.dep-dia { min-height: var(--dep-toque-grande); display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; padding: 8px 16px; text-align: left;
+  border: 1px solid var(--ui-line-strong); border-radius: var(--r-panel); background: var(--ui-surface); cursor: pointer; transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease); }
+.dep-dia:hover { background: var(--ui-surface-sunken); }
+.dep-dia.on { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.dep-dia:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
+.dep-dia-nombre { font-size: 17px; font-weight: 600; }
+.dep-dia-n { grid-row: span 2; font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.dep-dia-fecha { font-size: 13px; opacity: .8; }
+.dep-dia.tarde:not(.on) .dep-dia-n { color: var(--ui-negative-ink); }
+
+.dep-cuerpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(340px, 440px) 1fr; }
+.dep-lista { display: flex; flex-direction: column; min-height: 0; background: var(--ui-surface); border-right: 1px solid var(--ui-line); }
+.dep-detalle { min-height: 0; overflow-y: auto; }
+
+/* Sale / Entra. */
+.dep-sentidos { display: grid; grid-template-columns: 1fr 1fr; flex: none; border-bottom: 1px solid var(--ui-line); }
+.dep-sentido { height: var(--dep-toque); display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-bottom: 3px solid transparent; background: transparent;
+  font-size: 18px; font-weight: 700; color: var(--ui-ink-2); cursor: pointer; letter-spacing: .02em; text-transform: uppercase; }
+.dep-sentido.on { color: var(--accent-ink); border-bottom-color: var(--accent-ink); }
+.dep-sentido:focus-visible { outline: none; box-shadow: inset var(--ui-focus-ring); }
+.dep-sentido-n { font-size: 15px; font-weight: 600; min-width: 26px; padding: 2px 8px; border-radius: var(--r-pill); background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
+.dep-sentido.on .dep-sentido-n { background: var(--accent-soft); color: var(--accent-ink); }
+
+.dep-buscar { display: flex; align-items: center; gap: 8px; margin: 12px 12px 4px; padding: 0 12px; height: 48px; border: 1px solid var(--ui-line-strong); border-radius: var(--r-panel); color: var(--text-3); flex: none; }
+.dep-buscar:focus-within { border-color: var(--focus-ring); box-shadow: var(--ui-focus-ring); }
+.dep-buscar input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--ui-ink); font: 400 16px var(--font); }
+.dep-buscar button { border: 0; background: transparent; cursor: pointer; display: flex; padding: 8px; color: var(--ui-ink-2); }
+
+.dep-scroll { flex: 1; overflow-y: auto; padding: 4px 12px 16px; }
+.dep-grupo h3 { margin: 16px 4px 6px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--text-3); }
+.dep-plegado { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 48px; margin-top: 12px; padding: 0 12px; border: 0; border-radius: var(--r-panel);
+  background: var(--ui-surface-sunken); color: var(--ui-ink-2); font-weight: 500; cursor: pointer; }
+
+/* Una tarjeta de la lista: el estado a la izquierda (color, ícono y palabra) y lo que hay que saber. */
+.dep-fila { display: flex; align-items: stretch; width: 100%; min-height: 92px; margin: 6px 0; padding: 0; text-align: left; border: 1px solid var(--ui-line); border-radius: var(--r-panel);
+  background: var(--ui-surface); overflow: hidden; cursor: pointer; transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease); }
+.dep-fila:hover { border-color: var(--ui-line-strong); }
+.dep-fila.on { border-color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent-ink); }
+.dep-fila:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
+.dep-fila-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 10px 14px; }
+.dep-fila-titulo { display: flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 600; line-height: 1.25; }
+.dep-fila-sub { font-size: 14px; color: var(--ui-ink-2); line-height: 1.35; }
+.dep-fila-pie { display: flex; align-items: center; gap: 10px; font-size: 14px; }
+.dep-hora { font-weight: 600; color: var(--accent-ink); }
+.dep-bultos { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
+.dep-bultos.sin { font-weight: 400; color: var(--text-3); }
+.dep-evento { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-warning-ink); font-size: 13px; font-weight: 600; }
+
+/* El estado: los colores de la planilla, con ícono y palabra. */
+.dep-estado { width: 96px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px 4px; text-align: center;
+  font-size: 12px; font-weight: 700; line-height: 1.2; }
+.dep-estado-i { font-size: 26px; line-height: 1; }
+.dep-estado.e-espera { background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
+.dep-estado.e-prod { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
+.dep-estado.e-listo { background: var(--ui-info-soft); color: var(--ui-info-ink); }
+.dep-estado.e-hecho { background: var(--ui-positive-soft); color: var(--ui-positive-ink); }
+.dep-estado.grande { width: 112px; min-height: 88px; border-radius: var(--r-panel); font-size: 13px; }
+.dep-estado.grande .dep-estado-i { font-size: 32px; }
+
+/* La tarjeta abierta. */
+.dep-det { max-width: 1100px; margin: 0 auto; padding: 20px 24px 32px; display: flex; flex-direction: column; gap: 14px; }
+.dep-det-cab { display: flex; flex-direction: column; gap: 12px; }
+.dep-volver { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; min-height: 48px; padding: 0 14px 0 6px; border: 1px solid var(--ui-line-strong);
+  border-radius: var(--r-panel); background: var(--ui-surface); font-weight: 600; cursor: pointer; }
+.dep-det-titulo { display: flex; align-items: center; gap: 16px; }
+.dep-det-titulo h2 { margin: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-size: 26px; font-weight: 600; line-height: 1.2; }
+.dep-det-titulo p { margin: 4px 0 0; color: var(--ui-ink-2); font-size: 16px; }
+.dep-det-datos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 16px; color: var(--ui-ink-2); }
+.dep-det-datos > span { display: inline-flex; align-items: center; gap: 6px; }
+.dep-det-datos .unidad { font-size: 13px; line-height: 24px; }
+
+.dep-aviso { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 14px; border-radius: var(--r-panel); font-size: 15px; background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
+.dep-aviso.amarillo { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
+.dep-nota { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: var(--r-panel); background: var(--ui-info-soft); color: var(--ui-info-ink); font-size: 15px; line-height: 1.4; }
+.dep-nota svg { margin-top: 2px; }
+
+/* Los productos: en grilla, dos o tres por fila en la compu, para ver un PDV entero sin bajar. */
+.dep-productos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.dep-producto { display: flex; gap: 14px; align-items: flex-start; padding: 12px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); }
+.dep-foto { width: 88px; height: 88px; flex: none; border-radius: var(--r-control); background: var(--image-well); border: 1px solid var(--ui-line); display: flex; align-items: center; justify-content: center;
+  color: var(--ui-ink-3); overflow: hidden; }
+.dep-foto img { width: 100%; height: 100%; object-fit: contain; }
+.dep-producto-txt { min-width: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
+.dep-producto-cant { font-size: 28px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+.dep-producto-nombre { font-size: 16px; font-weight: 500; line-height: 1.3; }
+.dep-talles { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 14px; color: var(--ui-ink-2); }
+.dep-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: var(--r-pill); font-size: 13px; font-weight: 600; }
+.dep-chip.amarillo { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
+.dep-chip.azul { background: var(--ui-info-soft); color: var(--ui-info-ink); }
+.dep-chip.verde { background: var(--ui-positive-soft); color: var(--ui-positive-ink); }
+
+.dep-det-bultos { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 16px; border-radius: var(--r-panel); background: var(--ui-surface-sunken); }
+.dep-det-bultos b { font-size: 18px; }
+.dep-det-bultos div { display: flex; flex-direction: column; gap: 2px; }
+.dep-det-bultos div span { font-size: 14px; color: var(--ui-ink-2); }
+.dep-pronto { margin-left: auto; font-size: 13px; color: var(--text-3); }
+
+.dep-vacio { padding: 32px 16px; text-align: center; color: var(--text-3); font-size: 16px; }
+.dep-vacio.grande { padding-top: 120px; }
+.dep-btn { min-height: 44px; padding: 0 16px; border: 1px solid currentColor; border-radius: var(--r-control); background: transparent; font-weight: 600; cursor: pointer; }
+.dep-atajos { margin: 0; padding: 8px 12px 10px; border-top: 1px solid var(--ui-line); font-size: 12px; color: var(--text-3); flex: none; }
+
+/* Tablet: la lista más angosta. */
+@media (max-width: 1100px) {
+  .dep-cuerpo { grid-template-columns: minmax(300px, 360px) 1fr; }
+  .dep-productos { grid-template-columns: 1fr; }
+  .dep-atajos { display: none; }
+}
+/* Celular: una columna; la tarjeta abierta ocupa la pantalla y «Volver» vuelve a la lista. */
+@media (max-width: 759px) {
+  .dep-top { padding: 8px 12px; }
+  .dep-marca img, .dep-cuando, .dep-nombre { display: none; }
+  .dep-marca span { padding-left: 0; border-left: 0; }
+  .dep-salir span { display: none; }
+  .dep-dias { padding: 8px 12px; gap: 6px; }
+  .dep-dia { padding: 6px 10px; }
+  .dep-dia-nombre { font-size: 15px; }
+  .dep-dia-n { font-size: 24px; }
+  .dep-dia-fecha { display: none; }
+  .dep-cuerpo { grid-template-columns: 1fr; }
+  .dep-lista { border-right: 0; }
+  .dep-detalle { display: none; }
+  .dep-abierta .dep-lista, .dep-abierta .dep-dias { display: none; }
+  .dep-abierta .dep-detalle { display: block; }
+  .dep-det { padding: 12px 12px 24px; }
+  .dep-det-titulo { align-items: flex-start; }
+  .dep-det-titulo h2 { font-size: 21px; }
+  .dep-estado.grande { width: 88px; min-height: 76px; }
+  .dep-pronto { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .dep * { transition: none !important; } }
+
+/* Chat interno del pedido (con Producción y Logística). */
+.dep-chat-nuevo, .dep-chat-hay { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; }
+.dep-chat-nuevo { padding: 1px 8px; border-radius: var(--r-pill); background: var(--accent); color: var(--on-accent); }
+.dep-chat-hay { color: var(--ui-ink-2); font-weight: 500; }
+.dep-chat { display: flex; flex-direction: column; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); overflow: hidden; }
+.dep-chat.soltar { border-color: var(--accent-ink); box-shadow: 0 0 0 2px var(--accent-soft); }
+.dep-chat-cab { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--ui-line); background: var(--ui-surface-sunken); }
+.dep-chat-cab div { display: flex; flex-direction: column; }
+.dep-chat-cab b { font-size: 17px; }
+.dep-chat-cab span { font-size: 13px; color: var(--ui-ink-2); }
+.dep-chat-lista { display: flex; flex-direction: column; gap: 10px; padding: 14px; max-height: 420px; overflow-y: auto; }
+.dep-chat-vacio { margin: 8px 0; color: var(--text-3); font-size: 15px; text-align: center; }
+.dep-msj { display: flex; align-items: flex-end; gap: 8px; max-width: 85%; }
+.dep-msj.mio { align-self: flex-end; flex-direction: row-reverse; }
+.dep-msj-foto { width: 32px; height: 32px; flex: none; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; font-size: 14px; }
+.dep-msj-globo { padding: 8px 12px; border-radius: 14px 14px 14px 4px; background: var(--ui-surface-sunken); min-width: 0; }
+.dep-msj.mio .dep-msj-globo { border-radius: 14px 14px 4px 14px; background: var(--accent-soft); }
+.dep-msj-quien { font-size: 12px; color: var(--ui-ink-2); margin-bottom: 2px; }
+.dep-msj-txt { font-size: 16px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; }
+.dep-msj-borrado { color: var(--text-3); font-size: 14px; }
+.dep-msj-fotos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.dep-msj-fotos img { width: 140px; height: 140px; object-fit: cover; border-radius: var(--r-control); display: block; background: var(--image-well); }
+.dep-chat-pend { display: flex; gap: 8px; padding: 8px 14px 0; flex-wrap: wrap; }
+.dep-chat-pend span { position: relative; width: 64px; height: 64px; border-radius: var(--r-control); overflow: hidden; border: 1px solid var(--ui-line); }
+.dep-chat-pend span.subiendo { opacity: .5; }
+.dep-chat-pend span.error { border-color: var(--ui-negative-ink); }
+.dep-chat-pend img { width: 100%; height: 100%; object-fit: cover; }
+.dep-chat-pend button { position: absolute; top: 2px; right: 2px; width: 24px; height: 24px; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .6); color: #fff;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; padding: 0; }
+.dep-chat-escribir { display: flex; align-items: stretch; gap: 8px; padding: 12px 14px 14px; }
+.dep-chat-escribir textarea { flex: 1; min-width: 0; min-height: var(--dep-toque); resize: vertical; padding: 10px 12px; border: 1px solid var(--ui-line-strong); border-radius: var(--r-panel);
+  background: var(--ui-surface); color: var(--ui-ink); font: 400 16px/1.4 var(--font); }
+.dep-chat-escribir textarea:focus { outline: none; border-color: var(--focus-ring); box-shadow: var(--ui-focus-ring); }
+.dep-chat-foto, .dep-chat-mandar { min-width: var(--dep-toque); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 4px 12px;
+  border-radius: var(--r-panel); font-size: 12px; font-weight: 600; cursor: pointer; }
+.dep-chat-foto { border: 1px solid var(--ui-line-strong); background: var(--ui-surface); color: var(--ui-ink-2); }
+.dep-chat-foto:focus-within { box-shadow: var(--ui-focus-ring); }
+.dep-chat-mandar { border: 0; background: var(--accent); color: var(--on-accent); }
+.dep-chat-mandar:disabled { background: var(--ui-surface-sunken); color: var(--text-3); cursor: default; }
+.dep-chat-mandar:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
+@media (max-width: 759px) { .dep-msj { max-width: 92%; } .dep-chat-lista { max-height: none; } }

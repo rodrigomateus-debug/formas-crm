@@ -80,6 +80,8 @@ function igualSeguro(a: string, b: string) {
   for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return r === 0;
 }
+// La firma de un código de ingreso del perfil Depósito (login.ts): en la base queda esto, nunca el número.
+export const firmaCodigo = (secret: string, codigo: string) => hmac(secret, `codigo-deposito:${codigo}`);
 // Firma un contenido cualquiera (la sesión, o el estado del ida y vuelta a Google): «base64.firma».
 export async function firmar(secret: string, contenido: Record<string, unknown>) {
   const datos = b64url(new TextEncoder().encode(JSON.stringify(contenido)));

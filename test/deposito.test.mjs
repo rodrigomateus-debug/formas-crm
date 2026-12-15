@@ -1,0 +1,200 @@
+// Perfil Depósito (pedido de Rodrigo del 15/12/2026; docs/DEPOSITO.md): los chicos de la mesa de producción y depósito ven solo
+// «Hoy en el depósito» (lo que sale y entra, del Cronograma, sin montos). Entran con un código de 8 números, sin mail de Formas.
+// Todo lo demás del Hub, por la API y por Claude, les queda cerrado. Datos inventados (el repositorio es público).
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
+const RUN = Date.now().toString(36);
+async function call(method, path, body, headers = {}) {
+  const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const t = await res.text();
+  let data = null;
+  try { data = t ? JSON.parse(t) : null; } catch { data = t; }
+  return { status: res.status, data };
+}
+const usuario = async (nombre, extra) => (await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', ...extra })).data;
+const tokenDe = async (u) => (await call('POST', '/tokens', { name: `MCP ${u.name}`, source: 'mcp', user_id: u.id })).data.token;
+const mcp = (tok) => async (method, params) => (await (await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })).json()).result;
+// Cada corrida entra desde una IP inventada distinta, así el freno de intentos fallidos no se arrastra entre corridas.
+let ipN = 0;
+const ip = () => `10.${(Date.now() >> 16) & 255}.${(Date.now() >> 8) & 255}.${++ipN}`;
+const entrar = (codigo, desde = ip()) => fetch(`${CRM}/auth/codigo`, { method: 'POST', redirect: 'manual',
+  headers: { 'content-type': 'application/x-www-form-urlencoded', 'x-prueba-ip': desde }, body: new URLSearchParams({ codigo }).toString() });
+
+test('perfil Depósito: sin mail, con código, y solo «Hoy en el depósito»', async () => {
+  // Alta sin mail: el Hub le inventa uno que no sirve para Google (@deposito.invalid).
+  const alta = await call('POST', '/users', { name: `Mesa ${RUN}`, role: 'member', perfiles: ['deposito'] });
+  assert.equal(alta.status, 201, JSON.stringify(alta.data));
+  const dep = alta.data;
+  assert.match(dep.email, /@deposito\.invalid$/);
+  assert.deepEqual(JSON.parse(dep.perfiles), ['deposito']);
+  // Sin nombre no: es lo único que lo identifica.
+  assert.equal((await call('POST', '/users', { role: 'member', perfiles: ['deposito'] })).status, 400);
+  // Va solo: con otro perfil al lado queda solo Depósito.
+  const mezcla = (await call('POST', '/users', { name: `Mezcla ${RUN}`, role: 'member', perfiles: ['deposito', 'logistica'] })).data;
+  assert.deepEqual(JSON.parse(mezcla.perfiles), ['deposito']);
+  const D = { 'x-dev-user': dep.email };
+
+  // Lo suyo: quién es, la configuración mínima y el día.
+  const me = await call('GET', '/me', undefined, D);
+  assert.equal(me.status, 200);
+  assert.equal(me.data.codigo_hash, undefined);
+  const meta = await call('GET', '/meta', undefined, D);
+  assert.equal(meta.status, 200);
+  assert.deepEqual(meta.data.users.map((u) => u.id), [dep.id], 'no ve la lista de usuarios');
+  const dia = await call('GET', '/deposito/dia?fecha=2026-12-15', undefined, D);
+  assert.equal(dia.status, 200, JSON.stringify(dia.data));
+  assert.equal(dia.data.hoy, '2026-12-15');
+  assert.deepEqual(dia.data.dias.map((d) => d.nombre), ['atrasado', 'hoy', 'manana']);
+  assert.equal(dia.data.dias[2].fecha, '2026-12-16');
+  assert.ok(Array.isArray(dia.data.tarjetas));
+  // El viernes, «mañana» es el lunes.
+  assert.equal((await call('GET', '/deposito/dia?fecha=2026-12-18', undefined, D)).data.dias[2].fecha, '2026-12-21');
+  assert.equal((await call('GET', '/deposito/dia?fecha=15-12-2026', undefined, D)).status, 400);
+
+  // Todo lo demás, cerrado (lista blanca: lo nuevo que se agregue al Hub también).
+  for (const [m, p, b] of [['GET', '/records/order'], ['GET', '/records/company'], ['GET', '/cronograma?desde=2026-12-14&hasta=2026-12-20'], ['GET', '/users'],
+    ['GET', '/produccion'], ['GET', '/conversaciones'], ['GET', '/notificaciones'], ['POST', '/records/company', { props: { name: 'x' } }], ['POST', '/cronograma/bultos', {}]]) {
+    const r = await call(m, p, b, D);
+    assert.equal(r.status, 403, `${m} ${p}`);
+    assert.match(r.data.error, /no está en el perfil Depósito/, `${m} ${p}`);
+  }
+
+  // Quién más ve el día: admin, Logística y Producción. Ventas y Marketing no.
+  const lu = await usuario('lu-dep', { profile: 'logistica' });
+  const pepe = await usuario('pepe-dep', { profile: 'produccion' });
+  const vende = await usuario('vende-dep', { profile: 'comercial' });
+  const mk = await usuario('mk-dep', { perfiles: ['marketing'] });
+  for (const u of [lu, pepe]) assert.equal((await call('GET', '/deposito/dia', undefined, { 'x-dev-user': u.email })).status, 200, u.name);
+  assert.equal((await call('GET', '/deposito/dia')).status, 200, 'admin');
+  for (const u of [vende, mk]) assert.equal((await call('GET', '/deposito/dia', undefined, { 'x-dev-user': u.email })).status, 403, u.name);
+
+  // Claude: con el token de alguien de Depósito, solo deposito_dia.
+  const deDep = mcp(await tokenDe(dep));
+  const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name);
+  assert.deepEqual(nombres.sort(), ['deposito_chat', 'deposito_chat_escribir', 'deposito_dia']);
+  const r = await deDep('tools/call', { name: 'deposito_dia', arguments: { fecha: '2026-12-15' } });
+  assert.equal(r.isError, undefined, r.content?.[0]?.text);
+  assert.equal(JSON.parse(r.content[0].text).hoy, '2026-12-15');
+  assert.equal((await deDep('tools/call', { name: 'search_records', arguments: { object_type: 'company' } })).isError, true);
+  // Ventas no la tiene; Logística sí, junto con todo lo suyo.
+  assert.ok(!(await mcp(await tokenDe(vende))('tools/list', {})).tools.some((t) => t.name === 'deposito_dia'));
+  const deLu = (await mcp(await tokenDe(lu))('tools/list', {})).tools.map((t) => t.name);
+  assert.ok(deLu.includes('deposito_dia') && deLu.includes('cronograma_semana'));
+});
+
+test('perfil Depósito: el código de ingreso', async () => {
+  const dep = (await call('POST', '/users', { name: `Codigo ${RUN}`, role: 'member', perfiles: ['deposito'] })).data;
+  const lu = await usuario('lu-cod', { profile: 'logistica' });
+
+  // Solo un administrador lo da, y solo a alguien de Depósito.
+  assert.equal((await call('POST', `/users/${dep.id}/codigo`, {}, { 'x-dev-user': lu.email })).status, 403);
+  assert.equal((await call('POST', `/users/${lu.id}/codigo`, {})).status, 400);
+  const dado = await call('POST', `/users/${dep.id}/codigo`, {});
+  assert.equal(dado.status, 200, JSON.stringify(dado.data));
+  assert.match(dado.data.codigo, /^\d{8}$/);
+  const fila = (await call('GET', '/users')).data.find((u) => u.id === dep.id);
+  assert.equal(fila.tiene_codigo, true);
+  assert.equal(fila.codigo_hash, undefined, 'la firma nunca sale de la base');
+
+  // Con el código entra y la sesión es la suya.
+  const ok = await entrar(dado.data.codigo);
+  assert.equal(ok.status, 303);
+  assert.equal(new URL(ok.headers.get('location'), CRM).pathname, '/');
+  const sesion = ok.headers.getSetCookie().map((c) => c.split(';')[0]).find((c) => c.startsWith('crm_sesion=') && c.length > 12);
+  assert.ok(sesion, 'abre la sesión');
+  const me = await (await fetch(`${CRM}/api/me`, { headers: { cookie: sesion } })).json();
+  assert.equal(me.id, dep.id);
+  // Con espacios o guiones también («1234 5678», como lo muestra la pantalla).
+  assert.equal((await entrar(`${dado.data.codigo.slice(0, 4)} ${dado.data.codigo.slice(4)}`)).status, 303);
+  assert.match((await entrar(`${dado.data.codigo.slice(0, 4)} ${dado.data.codigo.slice(4)}`)).headers.get('location'), /^\/$|\/$/);
+
+  // Uno inventado no.
+  const mal = await entrar(dado.data.codigo === '00000000' ? '11111111' : '00000000');
+  assert.match(mal.headers.get('location'), /error=codigo/);
+
+  // Un código nuevo reemplaza al anterior.
+  const otro = (await call('POST', `/users/${dep.id}/codigo`, {})).data.codigo;
+  assert.notEqual(otro, dado.data.codigo);
+  assert.match((await entrar(dado.data.codigo)).headers.get('location'), /error=codigo/);
+  assert.match((await entrar(otro)).headers.get('location'), /^\/$|\/$/);
+
+  // Si le cambian el perfil, el código deja de servir.
+  assert.equal((await call('PATCH', `/users/${dep.id}`, { perfiles: ['logistica'] })).status, 200);
+  assert.match((await entrar(otro)).headers.get('location'), /error=codigo/);
+  assert.equal((await call('PATCH', `/users/${dep.id}`, { perfiles: ['deposito'] })).status, 200);
+  const tercero = (await call('POST', `/users/${dep.id}/codigo`, {})).data.codigo;
+  // Sacarlo a mano, igual.
+  assert.equal((await call('DELETE', `/users/${dep.id}/codigo`)).status, 200);
+  assert.match((await entrar(tercero)).headers.get('location'), /error=codigo/);
+
+  // Diez fallidos desde la misma IP frenan 15 minutos (aunque después pruebe uno bueno).
+  const cuarto = (await call('POST', `/users/${dep.id}/codigo`, {})).data.codigo;
+  const misma = ip();
+  for (let i = 0; i < 10; i++) assert.match((await entrar(String(10000000 + i), misma)).headers.get('location'), /error=codigo/);
+  assert.match((await entrar(cuarto, misma)).headers.get('location'), /error=intentos/);
+  assert.match((await entrar(cuarto)).headers.get('location'), /^\/$|\/$/, 'desde otra IP, sí');
+});
+
+// Rodrigo 15/12/2026: «que tengan acceso al chat INTERNO únicamente para hablar con Producción y Logística».
+test('perfil Depósito: el chat interno del pedido, y nada de la conversación de todos', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const dep = (await call('POST', '/users', { name: `Chat ${RUN}`, role: 'member', perfiles: ['deposito'] })).data;
+  const ceci = await usuario('ceci-dep', { profile: 'produccion' });
+  const vende = await usuario('vende-chat', { profile: 'comercial' });
+  const D = { 'x-dev-user': dep.email };
+  const pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${RUN} · Mesa`, owner_id: vende.id } })).data;
+  const sinProduccion = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${RUN} · Afuera` } })).data;
+  sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre) VALUES ('dep${RUN}', ${pedido.id}, 'dep${RUN}', 1, 'PDV prueba')`);
+  const conv = `/records/order/${pedido.id}/conversacion`;
+  assert.equal((await call('POST', conv, { body: 'Para el cliente: sale el jueves' }, { 'x-dev-user': ceci.email })).status, 201);
+  const deCeci = await call('POST', conv, { body: `Ojo con las gorras @[${dep.name}](${dep.id})`, interno: true }, { 'x-dev-user': ceci.email });
+  assert.equal(deCeci.status, 201, JSON.stringify(deCeci.data));
+
+  // Ve solo lo interno.
+  const chat = await call('GET', `/deposito/chat/${pedido.id}`, undefined, D);
+  assert.equal(chat.status, 200, JSON.stringify(chat.data));
+  assert.deepEqual(chat.data.mensajes.map((m) => m.body), [`Ojo con las gorras @[${dep.name}](${dep.id})`]);
+  assert.deepEqual(chat.data.personas.map((p) => p.id), [ceci.id]);
+  // Escribe (siempre interno) y Ceci lo ve en la pestaña Interno; la comercial no.
+  const mio = await call('POST', `/deposito/chat/${pedido.id}`, { body: 'Las gorras están OK, 4 bultos', interno: false }, D);
+  assert.equal(mio.status, 201, JSON.stringify(mio.data));
+  const visto = (await call('GET', conv, undefined, { 'x-dev-user': ceci.email })).data.items.find((i) => i.id === mio.data.id);
+  assert.equal(visto?.interno, true);
+  assert.ok(!(await call('GET', conv, undefined, { 'x-dev-user': vende.email })).data.items.some((i) => i.id === mio.data.id));
+  // Solo puede mencionar al equipo.
+  assert.equal((await call('POST', `/deposito/chat/${pedido.id}`, { body: `@[${vende.name}](${vende.id}) mirá` }, D)).status, 400);
+  // Leído.
+  assert.equal((await call('POST', `/deposito/chat/${pedido.id}/leido`, { hasta: mio.data.id }, D)).status, 200);
+  assert.equal((await call('GET', `/deposito/chat/${pedido.id}`, undefined, D)).data.leido_hasta, mio.data.id);
+  // Una foto del problema.
+  const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg=='), (ch) => ch.charCodeAt(0));
+  const form = new FormData();
+  form.set('archivo', new File([png], 'gorra.png', { type: 'image/png' }));
+  const sub = await fetch(`${CRM}/api/deposito/chat/${pedido.id}/adjuntos`, { method: 'POST', headers: D, body: form });
+  assert.equal(sub.status, 201);
+  const adj = await sub.json();
+  const conFoto = await call('POST', `/deposito/chat/${pedido.id}`, { body: 'Así vino una', adjuntos: [adj.id] }, D);
+  assert.equal(conFoto.status, 201, JSON.stringify(conFoto.data));
+  assert.equal((await fetch(`${CRM}/api/deposito/adjuntos/${adj.id}`, { headers: D })).status, 200);
+
+  // La conversación de todos, cerrada (ni leerla ni escribirle), y un pedido que no pasa por el depósito tampoco.
+  assert.equal((await call('GET', conv, undefined, D)).status, 403);
+  assert.equal((await call('POST', conv, { body: 'hola', interno: true }, D)).status, 403);
+  assert.equal((await call('GET', `/deposito/chat/${sinProduccion.id}`, undefined, D)).status, 404);
+  // Ventas no entra a este chat.
+  assert.equal((await call('GET', `/deposito/chat/${pedido.id}`, undefined, { 'x-dev-user': vende.email })).status, 403);
+
+  // Claude, igual.
+  const deDep = mcp(await tokenDe(dep));
+  const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name).sort();
+  assert.deepEqual(nombres, ['deposito_chat', 'deposito_chat_escribir', 'deposito_dia']);
+  const leer = await deDep('tools/call', { name: 'deposito_chat', arguments: { pedido_id: pedido.id } });
+  assert.equal(leer.isError, undefined, leer.content?.[0]?.text);
+  assert.equal(JSON.parse(leer.content[0].text).mensajes.length, 3);
+  const esc = await deDep('tools/call', { name: 'deposito_chat_escribir', arguments: { pedido_id: pedido.id, texto: 'Listo para cargar' } });
+  assert.equal(esc.isError, undefined, esc.content?.[0]?.text);
+});

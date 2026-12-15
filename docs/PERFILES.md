@@ -10,6 +10,7 @@ ve). Se eligen en Configuración → Usuarios.
 | Back office | Lo mismo, y lo de las personas que atiende lo ve **y lo edita**: les asigna, carga a su nombre y pide encargos por ellas. |
 | Producción | Lo suyo: pedidos, Producción, Entregas y Cronograma (ver abajo). Edita Producción. |
 | Logística | Producción, Entregas, Recorridos y Cronograma (ver abajo; sin la pantalla Pedidos desde el 10/12/2026). Revisa remitos y cierra entregas. |
+| Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
 | Marketing | Contactos, empresas y negocios de todos, Documentos y Consultas por WhatsApp; sin pedidos ni operaciones ([ver abajo](#perfil-marketing-pedido-de-rodrigo-del-01122026)). Va solo. |
 
 Permisos (para los que no son Admin): **Edita** crea y edita; **Edita y borra** además borra y restaura; **Solo mira** no

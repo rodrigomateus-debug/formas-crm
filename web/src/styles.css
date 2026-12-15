@@ -4123,3 +4123,9 @@ body.movil .llamada-chica { right: 10px; left: 10px; width: auto; bottom: calc(7
 .menu-pers-flechas .btn { width: 26px; height: 26px; padding: 0; }
 .menu-pers-error { margin: 6px; font-size: 12px; color: var(--ui-negative); }
 .menu-pers-pie { border-top: 1px solid var(--ui-line); margin-top: 8px; padding: 8px 4px 2px; display: flex; justify-content: flex-end; }
+
+/* Código de ingreso del perfil Depósito (Configuración → Usuarios): el número grande, para dictarlo o copiarlo. */
+.codigo-ingreso { display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+.codigo-ingreso-num { font-size: 40px; font-weight: 600; letter-spacing: .14em; font-variant-numeric: tabular-nums; color: var(--accent-ink);
+  background: var(--ui-surface-sunken); border-radius: var(--r-panel); padding: 12px 20px; }
+.btn.aviso-codigo { color: var(--ui-warning-ink); }

@@ -1,0 +1,410 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { achicarImagen, cabecerasVerComo, http, Icon, UNIDADES, unidadDeTexto, useMeta } from '../lib';
+import { useTema } from '../theme';
+import { desgloseBultos, textoBultos, totalBultos, type Bultos } from '../bultos';
+import './deposito.css';
+
+// «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
+// pantalla del perfil: lo que sale y lo que entra hoy, mañana y lo atrasado, para la mesa de producción y depósito. Una sola
+// pantalla que se acomoda al ancho: en la compu y la tablet, la lista y la tarjeta abierta lado a lado (con atajos de
+// teclado en la compu); en el celular, la lista y la tarjeta a pantalla completa. Botones grandes (se usa de pie, a veces
+// con guantes) y nunca el color solo: siempre con ícono y palabra. Parte 1: solo para mirar; el control y los bultos, después.
+// En cada tarjeta, el chat interno del pedido con Producción y Logística (ChatInterno, abajo): es lo único que escriben.
+
+type Sentido = 'sale' | 'entra';
+type NombreDia = 'atrasado' | 'hoy' | 'manana';
+interface Producto { id: string; nombre: string; cantidad: number | null; talles: Array<{ talle: string; cantidad: number | null }> | null; foto: string | null; listo: boolean | null; hecho: boolean }
+interface Tarjeta {
+  clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
+  cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; hecho: boolean;
+  bultos: Bultos | null; notas: string[]; productos: Producto[];
+  pedido_id: number | null; chat: { total: number; sin_leer: number } | null;
+}
+interface Dia { fecha: string; nombre: NombreDia; sale: number; entra: number; pendientes: number }
+interface DiaDeposito { hoy: string; dias: Dia[]; tarjetas: Tarjeta[] }
+
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const fechaLarga = (d: string) => { const x = new Date(`${d}T12:00:00`); return `${DIAS[x.getDay()]} ${x.getDate()}/${x.getMonth() + 1}`; };
+const num = new Intl.NumberFormat('es-AR');
+// Los nombres de ClickUp y Finnegans vienen en mayúsculas: se muestran como se escriben (como lindo() del Cronograma).
+const lindo = (s: string | null | undefined) => {
+  const t = String(s ?? '').replace(/\s+/g, ' ').trim();
+  return !t || /[a-záéíóúñ]/.test(t) ? t : t.toLowerCase().replace(/(^|[\s(/\-.])([a-záéíóúñ])/g, (_, a: string, b: string) => a + b.toUpperCase()).replace(/\bS\.?a\.?\b/g, 'S.A.');
+};
+const titulo = (t: Tarjeta) => lindo(t.sentido === 'sale' && t.tipo === 'entrega' ? t.cliente : t.lugar) || (t.pdv ? `PDV ${t.pdv}` : 'Sin nombre');
+
+// El estado de la tarjeta, como los colores de la planilla pero con ícono y palabra. En la parte 1 sale de lo que ya sabe el
+// Hub: si se hizo y, en lo que sale, si Producción ya terminó todo. El control del depósito (OK o problema) llega después.
+type Estado = { k: 'hecho' | 'listo' | 'prod' | 'espera'; icono: string; texto: string };
+function estadoDe(t: Tarjeta): Estado {
+  if (t.hecho) return { k: 'hecho', icono: '✓', texto: t.sentido === 'sale' ? 'Salió' : 'Llegó' };
+  if (t.sentido === 'entra') return { k: 'espera', icono: '○', texto: 'Por llegar' };
+  return t.productos.every((p) => p.listo) ? { k: 'listo', icono: '●', texto: 'Para preparar' } : { k: 'prod', icono: '◐', texto: 'En producción' };
+}
+
+function Unidad({ u }: { u: string | null }) {
+  const k = unidadDeTexto(u);
+  const un = UNIDADES.find((x) => x.key === k);
+  return un ? <span className={`unidad u-${un.key}`}><Icon name={un.icon} size={12} />{un.label}</span> : null;
+}
+
+// Pide el día y lo vuelve a pedir cada 2 minutos (la pantalla puede quedar abierta todo el día en la mesa) y al volver a la
+// pestaña. Si una vuelta falla, sigue mostrando lo último con el aviso; nunca lo confunde con «no hay nada».
+function useDia() {
+  const [datos, setDatos] = useState<DiaDeposito | null>(null);
+  const [error, setError] = useState('');
+  const [cuando, setCuando] = useState<Date | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const pedir = useCallback(async () => {
+    setCargando(true);
+    try { setDatos(await http<DiaDeposito>('GET', '/deposito/dia')); setError(''); setCuando(new Date()); } catch (e) { setError((e as Error).message || 'No se pudo cargar.'); } finally { setCargando(false); }
+  }, []);
+  useEffect(() => {
+    pedir();
+    const t = setInterval(pedir, 120_000);
+    const v = () => { if (document.visibilityState === 'visible') pedir(); };
+    document.addEventListener('visibilitychange', v);
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', v); };
+  }, [pedir]);
+  return { datos, error, cuando, cargando, pedir };
+}
+
+export default function Deposito() {
+  const { meta } = useMeta();
+  const { tema, elegir } = useTema();
+  const { datos, error, cuando, cargando, pedir } = useDia();
+  const [dia, setDia] = useState<NombreDia>('hoy');
+  const [sentido, setSentido] = useState<Sentido>('sale');
+  const [buscar, setBuscar] = useState('');
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const [verHechas, setVerHechas] = useState(false);
+  const lista = useRef<HTMLDivElement>(null);
+
+  const delDia = useMemo(() => {
+    if (!datos) return [];
+    const d = datos.dias.find((x) => x.nombre === dia)!;
+    return datos.tarjetas.filter((t) => (dia === 'atrasado' ? t.fecha < datos.hoy : t.fecha === d.fecha));
+  }, [datos, dia]);
+  const q = buscar.trim().toLowerCase();
+  const visibles = useMemo(() => delDia.filter((t) => t.sentido === sentido)
+    .filter((t) => !q || [t.cliente, t.lugar, t.pdv, t.chofer, ...t.productos.map((p) => p.nombre)].some((x) => (x ?? '').toLowerCase().includes(q))), [delDia, sentido, q]);
+  const pendientes = visibles.filter((t) => !t.hecho);
+  const hechas = visibles.filter((t) => t.hecho);
+  const navegables = verHechas ? [...pendientes, ...hechas] : pendientes;
+  const tarjeta = navegables.find((t) => t.clave === abierta) ?? visibles.find((t) => t.clave === abierta) ?? null;
+
+  // En la compu y la tablet, siempre hay una abierta (la primera); en el celular, ninguna hasta tocarla.
+  const ancha = useAncha();
+  useEffect(() => {
+    if (ancha && !tarjeta && navegables.length) setAbierta(navegables[0].clave);
+  }, [ancha, tarjeta, navegables]);
+
+  // Atajos de la compu: ↑ ↓ cambian de tarjeta, S y E entre Sale y Entra, 1 2 3 el día, / busca, Esc cierra.
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const escribiendo = (e.target as HTMLElement)?.closest('input, textarea, select');
+      if (e.key === 'Escape') { if (escribiendo) (e.target as HTMLElement).blur(); else if (!ancha) setAbierta(null); return; }
+      if (escribiendo || e.metaKey || e.ctrlKey || e.altKey) return;
+      const i = navegables.findIndex((t) => t.clave === abierta);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        const n = navegables[Math.max(0, Math.min(navegables.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1)))];
+        if (n) { setAbierta(n.clave); lista.current?.querySelector(`[data-clave="${CSS.escape(n.clave)}"]`)?.scrollIntoView({ block: 'nearest' }); }
+      } else if (e.key.toLowerCase() === 's') setSentido('sale');
+      else if (e.key.toLowerCase() === 'e') setSentido('entra');
+      else if (['1', '2', '3'].includes(e.key)) setDia((['atrasado', 'hoy', 'manana'] as const)[Number(e.key) - 1]);
+      else if (e.key === '/') { e.preventDefault(); document.getElementById('dep-buscar')?.focus(); }
+      else if (e.key.toLowerCase() === 'c') { const x = document.getElementById('dep-chat-texto'); if (x) { e.preventDefault(); x.focus(); } }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [navegables, abierta, ancha]);
+
+  // Agrupadas por quién lo lleva o lo trae (y su hora): el camión que sale primero, arriba.
+  const grupos = (ts: Tarjeta[]) => {
+    const out: Array<{ titulo: string; ts: Tarjeta[] }> = [];
+    for (const t of ts) {
+      const g = t.retira_en_formas ? 'Lo retira el cliente en Formas' : t.sentido === 'entra' && (t.tipo === 'ingreso' || t.tipo === 'ingreso_impresor') ? 'Lo traen'
+        : t.chofer ? lindo(t.chofer) : 'Sin chofer todavía';
+      const conFecha = dia === 'atrasado' ? `${fechaLarga(t.fecha)} · ${g}` : g;
+      const ult = out[out.length - 1];
+      if (ult && ult.titulo === conFecha) ult.ts.push(t); else out.push({ titulo: conFecha, ts: [t] });
+    }
+    return out;
+  };
+
+  const cont = datos?.dias.find((x) => x.nombre === dia);
+  return (
+    <div className={`dep${tarjeta && !ancha ? ' dep-abierta' : ''}`}>
+      <header className="dep-top">
+        <div className="dep-marca"><img src="/formas-logo-white.png" alt="Formas" /><span>Hoy en el depósito</span></div>
+        <div className="dep-yo">
+          <span className="dep-cuando" title={cuando ? `Actualizado a las ${cuando.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}` : undefined}>
+            {cargando ? 'Actualizando…' : cuando ? `Al ${cuando.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
+          <button type="button" className="dep-icono" onClick={pedir} aria-label="Actualizar" title="Actualizar (se actualiza solo cada 2 minutos)"><Icon name="refresh" size={20} /></button>
+          <button type="button" className="dep-icono" onClick={() => elegir(tema === 'contrast' ? 'auto' : 'contrast')} aria-pressed={tema === 'contrast'}
+            aria-label="Alto contraste" title={tema === 'contrast' ? 'Volver a los colores de siempre' : 'Alto contraste (para cuando hay mucha luz)'}><Icon name="theme" size={20} /></button>
+          <span className="dep-nombre">{meta.me.name}</span>
+          <a className="dep-salir" href="/auth/salir" title="Salir (en una tablet compartida, para que entre otra persona)"><Icon name="logout" size={18} /><span>Salir</span></a>
+        </div>
+      </header>
+
+      <nav className="dep-dias" aria-label="Día">
+        {(datos?.dias ?? [{ nombre: 'atrasado' }, { nombre: 'hoy' }, { nombre: 'manana' }] as Array<Partial<Dia> & { nombre: NombreDia }>).map((d, i) => {
+          const n = d.sale != null ? (d.nombre === 'atrasado' ? d.pendientes! : d.sale + d.entra!) : null;
+          return (
+            <button key={d.nombre} type="button" className={`dep-dia${dia === d.nombre ? ' on' : ''}${d.nombre === 'atrasado' && n ? ' tarde' : ''}`} aria-pressed={dia === d.nombre}
+              onClick={() => { setDia(d.nombre); setAbierta(null); }} title={`Atajo: ${i + 1}`}>
+              <span className="dep-dia-nombre">{d.nombre === 'atrasado' ? 'Atrasado' : d.nombre === 'hoy' ? 'Hoy' : 'Mañana'}</span>
+              <span className="dep-dia-n">{n ?? '–'}</span>
+              {d.fecha && d.nombre !== 'atrasado' && <span className="dep-dia-fecha">{fechaLarga(d.fecha)}</span>}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div className="dep-cuerpo">
+        <section className="dep-lista" aria-label="Tarjetas">
+          <div className="dep-sentidos" role="tablist">
+            {(['sale', 'entra'] as const).map((s) => (
+              <button key={s} type="button" role="tab" aria-selected={sentido === s} className={`dep-sentido${sentido === s ? ' on' : ''}`}
+                onClick={() => { setSentido(s); setAbierta(null); }} title={`Atajo: ${s === 'sale' ? 'S' : 'E'}`}>
+                <Icon name={s} size={22} />{s === 'sale' ? 'Sale' : 'Entra'}<span className="dep-sentido-n">{cont ? (s === 'sale' ? cont.sale : cont.entra) : ''}</span>
+              </button>
+            ))}
+          </div>
+          <label className="dep-buscar"><Icon name="search" size={18} />
+            <input id="dep-buscar" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar cliente, PDV o producto" aria-label="Buscar" />
+            {buscar && <button type="button" onClick={() => setBuscar('')} aria-label="Borrar la búsqueda"><Icon name="x" size={16} /></button>}</label>
+          <div className="dep-scroll" ref={lista}>
+            {error && <div className="dep-aviso" role="alert">{datos ? 'No se pudo actualizar: se ve lo último que llegó. ' : ''}{error}
+              <button type="button" className="dep-btn chico" onClick={pedir}>Reintentar</button></div>}
+            {!datos && !error && <div className="dep-vacio">Cargando el día…</div>}
+            {datos && !visibles.length && <div className="dep-vacio">{q ? 'No hay nada con esa búsqueda.' : sentido === 'sale' ? 'No sale nada este día.' : 'No entra nada este día.'}</div>}
+            {grupos(pendientes).map((g) => (
+              <div key={g.titulo} className="dep-grupo">
+                <h3>{g.titulo}</h3>
+                {g.ts.map((t) => <Fila key={t.clave} t={t} abierta={t.clave === abierta} onAbrir={() => setAbierta(t.clave)} />)}
+              </div>
+            ))}
+            {!!hechas.length && (
+              <div className="dep-grupo">
+                <button type="button" className="dep-plegado" aria-expanded={verHechas} onClick={() => setVerHechas(!verHechas)}>
+                  <Icon name={verHechas ? 'down' : 'chevron'} size={16} />{sentido === 'sale' ? 'Ya salió' : 'Ya llegó'} ({hechas.length})</button>
+                {verHechas && hechas.map((t) => <Fila key={t.clave} t={t} abierta={t.clave === abierta} onAbrir={() => setAbierta(t.clave)} />)}
+              </div>
+            )}
+          </div>
+          {ancha && <p className="dep-atajos" aria-hidden="true"><kbd>↑</kbd><kbd>↓</kbd> tarjeta · <kbd>S</kbd> sale · <kbd>E</kbd> entra · <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> día · <kbd>/</kbd> buscar · <kbd>C</kbd> chat</p>}
+        </section>
+
+        <section className="dep-detalle" aria-label="Tarjeta abierta">
+          {tarjeta ? <Detalle t={tarjeta} onVolver={ancha ? undefined : () => setAbierta(null)} onChat={pedir} />
+            : <div className="dep-vacio grande">{datos ? 'Elegí una tarjeta de la lista.' : ''}</div>}
+        </section>
+      </div>
+    </div>
+  );
+}
+
+// La compu y la tablet (desde 760 px): lista y tarjeta lado a lado.
+function useAncha() {
+  const q = '(min-width: 760px)';
+  const [si, setSi] = useState(() => matchMedia(q).matches);
+  useEffect(() => { const m = matchMedia(q); const h = () => setSi(m.matches); m.addEventListener('change', h); return () => m.removeEventListener('change', h); }, []);
+  return si;
+}
+
+function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: () => void }) {
+  const e = estadoDe(t);
+  const b = totalBultos(t.bultos);
+  return (
+    <button type="button" data-clave={t.clave} className={`dep-fila${abierta ? ' on' : ''}`} aria-current={abierta || undefined} onClick={onAbrir}>
+      <span className={`dep-estado e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
+      <span className="dep-fila-txt">
+        <span className="dep-fila-titulo">{titulo(t)}{t.evento && <span className="dep-evento" title="Evento"><Icon name="star" size={14} /></span>}</span>
+        <span className="dep-fila-sub">{[t.que, t.pdv ? `PDV ${t.pdv}` : null, t.sentido === 'sale' && t.tipo !== 'entrega' ? lindo(t.cliente) : null,
+          `${t.productos.length} producto${t.productos.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</span>
+        <span className="dep-fila-pie">{t.hora && <span className="dep-hora">{t.hora}</span>}<span className={b ? 'dep-bultos' : 'dep-bultos sin'}><Icon name="box" size={15} />{b ? textoBultos(b) : 'Sin bultos'}</span>
+          {t.chat?.sin_leer ? <span className="dep-chat-nuevo" title="Mensajes nuevos en el chat interno"><Icon name="chat" size={15} />{t.chat.sin_leer} {t.chat.sin_leer === 1 ? 'nuevo' : 'nuevos'}</span>
+            : t.chat?.total ? <span className="dep-chat-hay" title="Tiene chat interno"><Icon name="chat" size={15} />{t.chat.total}</span> : null}</span>
+      </span>
+    </button>
+  );
+}
+
+function Detalle({ t, onVolver, onChat }: { t: Tarjeta; onVolver?: () => void; onChat: () => void }) {
+  const e = estadoDe(t);
+  const b = totalBultos(t.bultos);
+  const faltan = t.productos.filter((p) => p.listo === false).length;
+  return (
+    <div className="dep-det">
+      <div className="dep-det-cab">
+        {onVolver && <button type="button" className="dep-volver" onClick={onVolver}><Icon name="chevron" size={22} />Volver</button>}
+        <div className="dep-det-titulo">
+          <span className={`dep-estado grande e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
+          <div>
+            <h2>{titulo(t)}{t.evento && <span className="dep-evento" title="Evento"><Icon name="star" size={18} />Evento</span>}</h2>
+            <p>{[t.que, t.pdv ? `PDV ${t.pdv}` : null, t.sentido === 'sale' && t.tipo !== 'entrega' ? `Para ${lindo(t.cliente)}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null].filter(Boolean).join(' · ')}</p>
+          </div>
+        </div>
+        <div className="dep-det-datos">
+          <span><Icon name="calendar" size={16} />{fechaLarga(t.fecha)}{t.hora ? ` · ${t.hora}` : ''}</span>
+          <span><Icon name={t.retira_en_formas ? 'home' : 'truck'} size={16} />{t.retira_en_formas ? 'Lo retira el cliente' : t.chofer ? lindo(t.chofer) : 'Sin chofer todavía'}</span>
+          <Unidad u={t.unidad} />
+        </div>
+      </div>
+
+      {faltan > 0 && !t.hecho && <div className="dep-aviso amarillo"><Icon name="alert" size={18} />Producción todavía no terminó {faltan === t.productos.length ? 'ningún producto' : `${faltan} de ${t.productos.length} productos`}.</div>}
+      {t.notas.map((n) => <div key={n} className="dep-nota"><Icon name="note" size={16} /><span>{n}</span></div>)}
+
+      <ul className="dep-productos">
+        {t.productos.map((p) => (
+          <li key={p.id} className="dep-producto">
+            <span className="dep-foto">{p.foto ? <img src={p.foto} alt="" loading="lazy" /> : <Icon name="image" size={28} />}</span>
+            <span className="dep-producto-txt">
+              <span className="dep-producto-cant">{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
+              <span className="dep-producto-nombre">{lindo(p.nombre)}</span>
+              {p.talles && <span className="dep-talles">{p.talles.map((x) => <span key={x.talle}><b>{x.talle}</b> {x.cantidad != null ? num.format(x.cantidad) : '–'}</span>)}</span>}
+              {p.listo === false && !p.hecho && <span className="dep-chip amarillo"><span aria-hidden="true">◐</span>En producción</span>}
+              {p.listo && !p.hecho && <span className="dep-chip azul"><span aria-hidden="true">●</span>Listo</span>}
+              {p.hecho && <span className="dep-chip verde"><span aria-hidden="true">✓</span>{t.sentido === 'sale' ? 'Salió' : 'Llegó'}</span>}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      <div className="dep-det-bultos">
+        <Icon name="box" size={22} />
+        <div><b>{b ? textoBultos(b) : 'Sin bultos anotados'}</b>{t.bultos && b ? <span>{desgloseBultos(t.bultos)}</span> : null}</div>
+        <span className="dep-pronto">Cargar los bultos y marcar cada producto, en la próxima actualización.</span>
+      </div>
+
+      {t.pedido_id ? <ChatInterno key={t.pedido_id} pedido={t.pedido_id} onCambio={onChat} /> : null}
+    </div>
+  );
+}
+
+// ---------- Chat interno del pedido ----------
+// El de la pestaña «🔒 Interno» de la conversación del pedido: lo ven Depósito, Producción, Logística y administradores, nunca los
+// comerciales. Desde la mesa es lo único que se escribe. Mensajes con texto y fotos (la cámara del celular o la tablet, o
+// arrastrar una desde la compu). Enter manda, Shift+Enter baja de renglón. Se actualiza solo cada 30 segundos.
+interface MensajeChat { id: number; user_id: number | null; body: string; created_at: string; borrado: boolean; adjuntos: Array<{ id: number; nombre: string; mime: string }> }
+interface Chat { pedido: number; nombre: string; mensajes: MensajeChat[]; personas: Array<{ id: number; name: string; photo_url: string | null }>; leido_hasta: number }
+const hora = (iso: string) => { const d = new Date(iso); const hoy = new Date().toDateString() === d.toDateString();
+  return `${hoy ? '' : `${d.getDate()}/${d.getMonth() + 1} `}${d.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}`; };
+// Las menciones van como @[Nombre](id): se muestran como @Nombre.
+const sinMarcas = (s: string) => s.replace(/@\[([^\]]+)\]\(\d+\)/g, '@$1');
+
+function ChatInterno({ pedido, onCambio }: { pedido: number; onCambio: () => void }) {
+  const { meta } = useMeta();
+  const yo = meta.me.id;
+  const [chat, setChat] = useState<Chat | null>(null);
+  const [error, setError] = useState('');
+  const [texto, setTexto] = useState('');
+  const [fotos, setFotos] = useState<Array<{ tmp: string; url: string; id?: number; error?: string }>>([]);
+  const [mandando, setMandando] = useState(false);
+  const [arrastrando, setArrastrando] = useState(false);
+  const lista = useRef<HTMLDivElement>(null);
+  const leidoHasta = useRef(0);
+
+  const pedir = useCallback(async () => {
+    try {
+      const c = await http<Chat>('GET', `/deposito/chat/${pedido}`);
+      setChat(c); setError('');
+      const ultimo = c.mensajes.at(-1)?.id ?? 0;
+      if (ultimo > Math.max(c.leido_hasta, leidoHasta.current)) {
+        leidoHasta.current = ultimo;
+        await http('POST', `/deposito/chat/${pedido}/leido`, { hasta: ultimo }).catch(() => undefined);
+        onCambio();
+      }
+    } catch (e) { setError((e as Error).message || 'No se pudo cargar el chat.'); }
+  }, [pedido, onCambio]);
+  useEffect(() => { void pedir(); const t = setInterval(() => { if (document.visibilityState === 'visible') void pedir(); }, 30_000); return () => clearInterval(t); }, [pedir]);
+  // Lo último, a la vista (moviendo solo la lista del chat, no la tarjeta).
+  useEffect(() => { const l = lista.current; if (l) l.scrollTop = l.scrollHeight; }, [chat?.mensajes.length]);
+
+  const subir = (files: File[]) => {
+    for (const f of files.filter((x) => x.type.startsWith('image/')).slice(0, 6)) {
+      const tmp = `${Date.now()}-${Math.random()}`;
+      setFotos((fs) => [...fs, { tmp, url: URL.createObjectURL(f) }]);
+      (async () => {
+        const fd = new FormData();
+        fd.append('archivo', await achicarImagen(f, 2000, 1_800_000), f.name || 'foto.jpg');
+        const res = await fetch(`/api/deposito/chat/${pedido}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+        const data = await res.json().catch(() => null) as { id?: number; error?: string } | null;
+        if (!res.ok || !data?.id) throw new Error(data?.error ?? `Error ${res.status}`);
+        return data.id;
+      })().then((id) => setFotos((fs) => fs.map((x) => (x.tmp === tmp ? { ...x, id } : x))),
+        (e: Error) => setFotos((fs) => fs.map((x) => (x.tmp === tmp ? { ...x, error: e.message } : x))));
+    }
+  };
+  const quitar = (tmp: string) => setFotos((fs) => {
+    const f = fs.find((x) => x.tmp === tmp);
+    if (f) { URL.revokeObjectURL(f.url); if (f.id) http('DELETE', `/mensaje-adjuntos/${f.id}`).catch(() => undefined); }
+    return fs.filter((x) => x.tmp !== tmp);
+  });
+  const subiendo = fotos.some((f) => !f.id && !f.error);
+  const mandar = async () => {
+    const body = texto.trim();
+    const adjuntos = fotos.filter((f) => f.id).map((f) => f.id!);
+    if ((!body && !adjuntos.length) || mandando || subiendo) return;
+    setMandando(true);
+    try {
+      await http('POST', `/deposito/chat/${pedido}`, { body, adjuntos });
+      setTexto(''); fotos.forEach((f) => URL.revokeObjectURL(f.url)); setFotos([]);
+      await pedir();
+    } catch (e) { setError((e as Error).message || 'No se pudo mandar.'); } finally { setMandando(false); }
+  };
+
+  const persona = (id: number | null) => chat?.personas.find((p) => p.id === id);
+  return (
+    <section className={`dep-chat${arrastrando ? ' soltar' : ''}`} aria-label="Chat interno con Producción y Logística"
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setArrastrando(true); } }}
+      onDragLeave={() => setArrastrando(false)}
+      onDrop={(e) => { e.preventDefault(); setArrastrando(false); subir([...e.dataTransfer.files]); }}>
+      <header className="dep-chat-cab">
+        <Icon name="lock" size={18} />
+        <div><b>Chat interno</b><span>Con Producción y Logística. Los comerciales no lo ven.</span></div>
+      </header>
+      {error && <div className="dep-aviso">{error}</div>}
+      <div className="dep-chat-lista" ref={lista}>
+        {chat && !chat.mensajes.length && <p className="dep-chat-vacio">Todavía no hay mensajes. Escribí si falta algo, si vino algo mal o para avisar que está listo.</p>}
+        {chat?.mensajes.map((m) => {
+          const p = persona(m.user_id);
+          const mio = m.user_id === yo;
+          return (
+            <div key={m.id} className={`dep-msj${mio ? ' mio' : ''}`}>
+              {!mio && (p?.photo_url ? <img className="dep-msj-foto" src={p.photo_url} alt="" referrerPolicy="no-referrer" /> : <span className="dep-msj-foto">{(p?.name ?? '?').slice(0, 1)}</span>)}
+              <div className="dep-msj-globo">
+                <div className="dep-msj-quien">{mio ? 'Vos' : p?.name ?? 'Alguien'} · {hora(m.created_at)}</div>
+                {m.borrado ? <i className="dep-msj-borrado">Mensaje borrado</i> : <>
+                  {m.body && <div className="dep-msj-txt">{sinMarcas(m.body)}</div>}
+                  {m.adjuntos.length > 0 && <div className="dep-msj-fotos">{m.adjuntos.map((a) => (
+                    a.mime.startsWith('image/') ? <a key={a.id} href={`/api/deposito/adjuntos/${a.id}`} target="_blank" rel="noreferrer"><img src={`/api/deposito/adjuntos/${a.id}`} alt={a.nombre} /></a>
+                      : <a key={a.id} href={`/api/deposito/adjuntos/${a.id}`} target="_blank" rel="noreferrer">{a.nombre}</a>))}</div>}
+                </>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+      {fotos.length > 0 && <div className="dep-chat-pend">{fotos.map((f) => (
+        <span key={f.tmp} className={f.error ? 'error' : f.id ? '' : 'subiendo'} title={f.error}>
+          <img src={f.url} alt="" /><button type="button" onClick={() => quitar(f.tmp)} aria-label="Sacar la foto"><Icon name="x" size={14} /></button>
+        </span>))}</div>}
+      <div className="dep-chat-escribir">
+        <label className="dep-chat-foto" title="Sacar o elegir una foto">
+          <Icon name="camera" size={22} /><span>Foto</span>
+          <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { subir([...(e.target.files ?? [])]); e.target.value = ''; }} />
+        </label>
+        <textarea id="dep-chat-texto" rows={2} value={texto} placeholder="Escribí un mensaje…" onChange={(e) => setTexto(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void mandar(); } }}
+          onPaste={(e) => { const fs = [...e.clipboardData.files]; if (fs.length) { e.preventDefault(); subir(fs); } }} />
+        <button type="button" className="dep-chat-mandar" disabled={mandando || subiendo || (!texto.trim() && !fotos.some((f) => f.id))} onClick={() => void mandar()}>
+          <Icon name="send" size={20} /><span>Mandar</span>
+        </button>
+      </div>
+    </section>
+  );
+}

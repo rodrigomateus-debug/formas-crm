@@ -8,7 +8,7 @@ import { aprobar, aprobarLote, bandeja as bandejaFacturacion, bandejaCuantos, ca
 import { Hono } from 'hono';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, now, OBJECT_TYPES, PROFILES } from './env';
-import { requireRole, canWrite, esSuperadmin, newToken, sha256 } from './auth';
+import { requireRole, canWrite, esSuperadmin, firmaCodigo, newToken, sha256 } from './auth';
 import { Meta } from './meta';
 import {
   archiveRecords, buildWhere, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
@@ -74,7 +74,8 @@ import { inicioVendedora } from './forecast';
 import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type GuardarInput } from './direcciones';
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
-import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE } from './alcance';
+import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
+import { adjuntoDeposito, chatDeposito, diaDeposito, escribirDeposito, leidoDeposito, verAdjuntoDeposito } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
@@ -90,6 +91,26 @@ api.use('*', async (c, next) => {
   const ctx = c.get('ctx');
   if (ctx.realUser && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     throw new HttpError(403, `Estás viendo el CRM como ${ctx.user.name}: es solo para mirar. Volvé a tu usuario para hacer cambios.`, { ver_como: true });
+  }
+  await next();
+});
+
+// Perfil Depósito (deposito.ts, docs/DEPOSITO.md): la API le abre solo lo suyo (una lista cerrada, no una lista de lo que
+// no puede): quién es, «Hoy en el depósito» y salir de «Ver como». Todo lo demás contesta 403, también por Claude (el conector
+// pasa por acá con llamarApi y, además, solo le muestra sus herramientas; mcp.ts).
+const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
+  ['GET', /^(?:\/api)?\/(?:me|meta)$/],
+  ['GET', /^(?:\/api)?\/deposito\/dia$/],
+  // El chat interno de los pedidos de la mesa (deposito.ts): leer, escribir, marcar leído, subir y ver fotos.
+  ['GET', /^(?:\/api)?\/deposito\/chat\/\d+$/],
+  ['POST', /^(?:\/api)?\/deposito\/chat\/\d+(?:\/leido|\/adjuntos)?$/],
+  ['GET', /^(?:\/api)?\/deposito\/adjuntos\/\d+$/],
+  ['DELETE', /^(?:\/api)?\/mensaje-adjuntos\/\d+$/],
+];
+api.use('*', async (c, next) => {
+  const ctx = c.get('ctx');
+  if (esDeposito(ctx.user) && !DEPOSITO_PUEDE.some(([m, re]) => m === c.req.method && re.test(c.req.path))) {
+    throw new HttpError(403, 'Esto no está en el perfil Depósito: el perfil ve solo «Hoy en el depósito».', { ajeno: true });
   }
   await next();
 });
@@ -178,7 +199,8 @@ function parseSearch(q: Record<string, string>): SearchParams {
 
 // ---------- Sesión y configuración ----------
 
-api.get('/me', (c) => c.json(c.get('ctx').user));
+// Sin la firma del código de ingreso (perfil Depósito): no sale nunca del servidor.
+api.get('/me', (c) => c.json({ ...c.get('ctx').user, codigo_hash: undefined }));
 
 // Quién es superadmin y, si está mirando como otro, quién es en realidad (para el cartel de arriba y el menú).
 const quienSoy = (env: Env, ctx: Ctx) => ({
@@ -190,6 +212,11 @@ api.get('/meta', async (c) => {
   const db = c.env.DB;
   const meta = new Meta(db);
   const me = c.get('ctx').user;
+  // Perfil Depósito: solo quién es (su pantalla no usa propiedades, pipelines, etiquetas ni la lista de usuarios).
+  if (esDeposito(me)) {
+    return c.json({ ...quienSoy(c.env, c.get('ctx')), me: { ...me, codigo_hash: undefined, deal_pipelines: [] }, properties: [], pipelines: [], users: [{ id: me.id, name: me.name, photo_url: me.photo_url ?? null, active: 1 }],
+      teams: [], tags: [], key_props: {}, orden_vistas: {}, vistas_defecto: {}, menu: {} });
+  }
   const [users, teams, tags, mine, keyProps, ordenVistas, defectos] = await db.batch([
     // Los eliminados también vienen (para el nombre en el historial y en sus actividades viejas); la pantalla no los ofrece.
     db.prepare('SELECT id, email, name, role, profile, perfiles, team_id, extra_teams, pipelines, active, photo_url, deleted_at, superadmin, direccion FROM users ORDER BY active DESC, name'),
@@ -2220,6 +2247,30 @@ api.post('/recorridos/muestras/:id/viaje', async (c) => {
 
 // ---------- Cronograma (cronograma.ts): entregas, ingresos, retiros y egresos por día, y la ruta de cada día ----------
 
+// «Hoy en el depósito» (deposito.ts): lo atrasado sin hacer, hoy y el próximo día hábil, recortado para la mesa (sin plata,
+// vendedoras ni la parte comercial). Lo ven Depósito, Logística, Producción y los administradores.
+api.get('/deposito/dia', async (c) => c.json(await diaDeposito(c.env.DB, c.get('ctx').user, c.req.query('fecha'))));
+// El chat interno del pedido desde la mesa (solo lo interno; deposito.ts). Depósito, Logística, Producción y admin.
+api.get('/deposito/chat/:id', async (c) => c.json(await chatDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
+api.post('/deposito/chat/:id', async (c) => {
+  canWrite(c.get('ctx'));
+  return c.json(await escribirDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')), await c.req.json<{ body?: unknown; responde_a?: unknown; adjuntos?: unknown }>()), 201);
+});
+api.post('/deposito/chat/:id/leido', async (c) => c.json(await leidoDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')), (await c.req.json<{ hasta?: unknown }>()).hasta)));
+api.post('/deposito/chat/:id/adjuntos', async (c) => {
+  canWrite(c.get('ctx'));
+  const form = await c.req.formData();
+  const archivo = form.get('archivo');
+  if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo.');
+  return c.json(await adjuntoDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')), archivo, { ancho: form.get('ancho'), alto: form.get('alto') }), 201);
+});
+api.get('/deposito/adjuntos/:id', async (c) => {
+  const a = await verAdjuntoDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')));
+  const ver = seVe(a.mime) && !c.req.query('descargar');
+  return new Response(a.bytes, { headers: { 'content-type': ver ? a.mime : 'application/octet-stream',
+    'content-disposition': `${ver ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.nombre)}`,
+    'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } });
+});
 api.get('/cronograma', async (c) => {
   const q = c.req.query();
   const user = c.get('ctx').user;
@@ -2571,7 +2622,8 @@ api.get('/users', async (c) => {
   const { results } = await c.env.DB.prepare('SELECT * FROM users WHERE deleted_at IS NULL ORDER BY active DESC, name').all<User>();
   // Superadmin: con la marca o el administrador principal (ADMIN_EMAIL), que lo es siempre (no se le puede sacar).
   const principal = (c.env.ADMIN_EMAIL ?? '').toLowerCase();
-  return c.json(results.map((u) => ({ ...u, superadmin: esSuperadmin(c.env, u) ? 1 : 0, principal: !!principal && u.email.toLowerCase() === principal })));
+  return c.json(results.map((u) => ({ ...u, codigo_hash: undefined, tiene_codigo: !!(u as User & { codigo_hash?: string | null }).codigo_hash,
+    superadmin: esSuperadmin(c.env, u) ? 1 : 0, principal: !!principal && u.email.toLowerCase() === principal })));
 });
 
 // Equipos de un usuario: en la pantalla es una sola lista; se guarda como el principal (el primero, con el que arranca
@@ -2606,6 +2658,8 @@ function profileAndRole(b: { profile?: string; perfiles?: string[]; role?: strin
   if (!lista) lista = cur.profile === 'admin' ? ['comercial'] : [cur.profile, ...extraCur];
   // Marketing va solo (alcance.ts): con otros perfiles, queda solo Marketing.
   if (lista.includes('marketing')) lista = ['marketing'];
+  // Depósito también va solo (deposito.ts).
+  if (lista.includes('deposito')) lista = ['deposito'];
   const role = b.role && b.role !== 'admin' ? b.role : cur.role === 'admin' || b.role === 'admin' ? 'member' : cur.role;
   return { profile: profileDeLista(lista), role, perfiles: JSON.stringify(lista) };
 }
@@ -2615,7 +2669,11 @@ api.post('/users', async (c) => {
   const b = await c.req.json<{ email: string; name: string; role?: string; profile?: string; perfiles?: string[]; team_id?: number | null; teams?: number[]; avisos_mail?: boolean }>();
   const { profile, role, perfiles } = profileAndRole(b, { profile: 'comercial', role: 'member' });
   const avisos = b.avisos_mail ? 1 : 0;   // los avisos por mail arrancan apagados
-  const email = String(b.email ?? '').trim().toLowerCase();
+  // Perfil Depósito sin mail (deposito.ts): entra con su código de 8 números. Se le pone un mail interno que no existe
+  // (dominio .invalid, reservado): solo sirve para que la sesión sepa quién es; con Google no se puede entrar con él.
+  const sinMail = perfiles === '["deposito"]' && !String(b.email ?? '').trim();
+  if (sinMail && !String(b.name ?? '').trim()) throw new HttpError(400, 'Falta el nombre.');
+  const email = sinMail ? `deposito.${crypto.randomUUID().slice(0, 8)}@deposito.invalid` : String(b.email ?? '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Falta un mail válido.');
   const name = String(b.name ?? '').trim() || email;
   const { team_id, extra_teams } = equiposDe(b, { team_id: null, extra_teams: '[]' });
@@ -2630,6 +2688,34 @@ api.post('/users', async (c) => {
   // Su foto de Google, ya (si no se puede, la trae el cron).
   if (c.env.GOOGLE_SA_JSON) c.executionCtx.waitUntil(actualizarFotos(c.env, Budget.of(c.env), { ids: [row!.id] }).catch((e) => console.error((e as Error).message)));
   return c.json(row, 201);
+});
+
+// Código de ingreso del perfil Depósito (login.ts, «Entrar con código»): 8 números al azar que se muestran una sola vez (para
+// pasárselo a la persona); en la base queda solo su firma. Darlo de nuevo invalida el anterior. Solo administradores y solo
+// para usuarios con el perfil Depósito (un código no abre nunca una cuenta con más permisos).
+api.post('/users/:id/codigo', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  if (!c.env.SESSION_SECRET) throw new HttpError(400, 'Falta SESSION_SECRET en el CRM: sin eso no se pueden dar códigos.');
+  const u = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').bind(Number(c.req.param('id'))).first<User>();
+  if (!u) throw new HttpError(404, 'No existe el usuario.');
+  if (!esDeposito(u)) throw new HttpError(400, 'El código de ingreso es solo para el perfil Depósito.');
+  for (let i = 0; i < 5; i++) {
+    const n = crypto.getRandomValues(new Uint32Array(1))[0] % 100_000_000;
+    const codigo = String(n).padStart(8, '0');
+    const at = new Date().toISOString();
+    try {
+      await c.env.DB.prepare('UPDATE users SET codigo_hash = ?, codigo_at = ? WHERE id = ?').bind(await firmaCodigo(c.env.SESSION_SECRET, codigo), at, u.id).run();
+      return c.json({ codigo, codigo_at: at });
+    } catch (e) {
+      if (!/UNIQUE/i.test((e as Error).message)) throw e;   // ya era de otra persona: se sortea otro
+    }
+  }
+  throw new HttpError(500, 'No se pudo sortear un código libre. Probá de nuevo.');
+});
+api.delete('/users/:id/codigo', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  await c.env.DB.prepare('UPDATE users SET codigo_hash = NULL, codigo_at = NULL WHERE id = ?').bind(Number(c.req.param('id'))).run();
+  return c.json({ ok: true });
 });
 
 // Fotos de los usuarios (las de su cuenta de Google, fotos.ts): cómo quedó la última vez y traerlas ya.
@@ -2703,6 +2789,8 @@ api.patch('/users/:id', async (c) => {
   await c.env.DB.prepare('UPDATE users SET name = ?, role = ?, profile = ?, perfiles = ?, team_id = ?, extra_teams = ?, active = ?, avisos_mail = ? WHERE id = ?')
     .bind(b.name ?? cur.name, role, profile, perfiles, team_id, extra_teams, b.active === undefined ? cur.active : b.active ? 1 : 0,
       b.avisos_mail === undefined ? cur.avisos_mail : b.avisos_mail ? 1 : 0, cur.id).run();
+  // Si deja de ser del perfil Depósito, su código de ingreso deja de andar (un código nunca abre más que esa pantalla).
+  if (perfiles !== '["deposito"]' && cur.codigo_hash) await c.env.DB.prepare('UPDATE users SET codigo_hash = NULL, codigo_at = NULL WHERE id = ?').bind(cur.id).run();
   return c.json({ ok: true });
 });
 

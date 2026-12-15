@@ -675,9 +675,11 @@ export function teamsOf(u: User | undefined): number[] {
   return [u.team_id, ...extra].filter((t): t is number => t != null);
 }
 const FINNEGANS_UNIDAD: Record<string, UnidadKey> = { 'formas shop': 'shop', corporate: 'corporate', noestres: 'noestres' };
+// La unidad que sale del propietario es una sola: la de su equipo principal, aunque esté en varios (15/12/2026).
 const delPropietario = (meta: Meta, owner: unknown): UnidadKey[] => {
   const u = owner == null || owner === '' ? undefined : meta.users.find((x) => x.id === Number(owner));
-  return [...new Set(teamsOf(u).map(unidadDeEquipo).filter((k): k is UnidadKey => !!k))];
+  const k = unidadDeEquipo(u?.team_id);
+  return k ? [k] : [];
 };
 export type UnidadOrigen = 'manual' | 'compras' | 'propietario';
 export interface UnidadCalculada { keys: UnidadKey[]; origen: UnidadOrigen | null; empresa?: boolean }

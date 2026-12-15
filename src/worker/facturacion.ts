@@ -34,7 +34,7 @@ import { dispararWorkflowCrm } from './sincrostp';
 export const ESTADOS = ['solicitada', 'en_revision', 'con_preguntas', 'para_aprobar', 'aprobada', 'emitiendo', 'emitida', 'cancelada', 'error'] as const;
 export type Estado = (typeof ESTADOS)[number];
 const CERRADOS: Estado[] = ['emitida', 'cancelada', 'error'];
-const APROBACION_VENCE = 24 * 3600_000;   // una aprobación de más de 24 horas vuelve a pedirse
+// La aprobación ya no vence a las 24 horas (15/12/2026): vale mientras no cambie lo que se aprobó y siga siendo el mismo mes.
 const TOMA_DURA = 30 * 60_000;            // un agente tiene la solicitud tomada 30 minutos; después la puede tomar otro
 const MAX_TEXTO = 4000;
 
@@ -516,15 +516,8 @@ export async function tomar(env: Env, ctx: Ctx, id: number, a: { sesion?: unknow
     f = await pasar(env.DB, f, ['en_revision'], { tomada_at: now(), agente_sesion: sesion });
     accion = 'revisar';
   } else if (f.estado === 'aprobada') {
-    if (!f.aprobada_at || Date.now() - Date.parse(f.aprobada_at) > APROBACION_VENCE) {
-      f = await pasar(env.DB, f, ['aprobada'], { estado: 'para_aprobar', aprobada_por: null, aprobada_at: null, aprobada_huella: null, directa: null });
-      await evento(env.DB, ctx, f.id, 'mensaje', 'La aprobación tenía más de 24 horas: hay que volver a aprobar.');
-      await avisar(env, ctx, f, { aprobadores: true }, 'la aprobación venció: hay que volver a aprobar la factura');
-      accion = 'nada';
-    } else {
-      f = await pasar(env.DB, f, ['aprobada'], { tomada_at: now(), agente_sesion: sesion });
-      accion = 'emitir';
-    }
+    f = await pasar(env.DB, f, ['aprobada'], { tomada_at: now(), agente_sesion: sesion });
+    accion = 'emitir';
   } else if (f.estado === 'emitiendo') {
     f = await pasar(env.DB, f, ['emitiendo'], { tomada_at: now(), agente_sesion: sesion });
     accion = 'retomar_emision';
@@ -545,8 +538,9 @@ export async function tomar(env: Env, ctx: Ctx, id: number, a: { sesion?: unknow
             + 'traba_nueva (título y detalle) y terminá: la revisa una persona. '
           : 'La emisión directa está apagada: toda propuesta espera la aprobación de una persona. ')
         + 'No grabes nada en Finnegans sin que la solicitud esté aprobada en el Hub.',
-      emitir: 'La propuesta está aprobada. Volvé a armar el body con los datos de hoy y compará su huella (SHA-256 del JSON canónico, ver facturacion_proponer) con aprobada_huella. '
-        + 'Si no coincide o algo cambió en Finnegans, mandá una propuesta nueva con facturacion_proponer y terminá. Si coincide, llamá a facturacion_emitiendo '
+      emitir: 'La propuesta está aprobada. Volvé a armar el body con los datos de hoy. La fecha (dentro del mismo mes), el número de comprobante y la '
+        + 'IdentificacionExterna no forman parte de lo aprobado: si solo cambió eso, NO propongas de nuevo. '
+        + 'Si cambió otra cosa o algo cambió en Finnegans, mandá una propuesta nueva con facturacion_proponer y terminá. Si no, llamá a facturacion_emitiendo '
         + 'con la IdentificacionExterna ANTES del POST, grabá, controlá con el GET, pedí el CAE según el skill y terminá con facturacion_resultado.',
       retomar_emision: 'Una sesión anterior empezó a grabar y no terminó. NO repitas el POST: hacé GET facturaVenta/<factura_ie>. Si existe, seguí desde ahí '
         + '(control y CAE) y terminá con facturacion_resultado; si da 404, nada quedó grabado: terminá con facturacion_resultado estado error explicándolo.',
@@ -590,8 +584,8 @@ export async function preguntar(env: Env, ctx: Ctx, id: number, a: { texto?: unk
   abiertaAgente(f, ['en_revision', 'aprobada']);
   const t = texto(a.texto, 'la pregunta')!;
   const opciones = Array.isArray(a.opciones) ? a.opciones.map((o) => String(o).trim().slice(0, 200)).filter(Boolean).slice(0, 6) : [];
-  const g = await pasar(env.DB, f, ['en_revision', 'aprobada'], { estado: 'con_preguntas', pregunta: JSON.stringify({ texto: t, opciones }),
-    aprobada_por: null, aprobada_at: null, aprobada_huella: null, directa: null });
+  // La aprobación no se borra (15/12/2026): si después de la respuesta la propuesta es la misma, sigue aprobada.
+  const g = await pasar(env.DB, f, ['en_revision', 'aprobada'], { estado: 'con_preguntas', pregunta: JSON.stringify({ texto: t, opciones }) });
   await evento(env.DB, ctx, f.id, 'pregunta', t);
   const titulo = a.titulo ? String(a.titulo).trim() : '';
   await avisar(env, ctx, g, { solicitante: true, aprobadores: true }, `Te pregunta: ${titulo || preguntaCorta(t)}`);
@@ -611,15 +605,33 @@ async function sha256(t: string) {
 // La huella de lo que se aprueba: el body sin el número de comprobante. El número es correlativo y lo toma el agente al
 // emitir (última con CAE + 1): si otra factura se lo gana entre la aprobación y la emisión, la aprobación sigue valiendo
 // (07/12/2026: el 31983 tuvo que volver a aprobarse solo por el número).
+//
+// Desde el 15/12/2026 tampoco la fecha ni la IdentificacionExterna: la fecha se aprueba por mes («2026-12»), así una propuesta
+// del 14/12 que se emite el 15/12 sigue aprobada (esa mañana se perdieron tres aprobaciones solo por la fecha). Si cambia el
+// mes, cambia la huella y hay que volver a aprobar. Que la fecha no sea futura lo controla facturacion_emitiendo.
+const SIN_APROBAR = ['NumeroComprobante', 'IdentificacionExterna', 'Fecha', 'FechaComprobante'];
+const esObjeto = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+export const fechaDe = (body: unknown) => (esObjeto(body) ? String(body.FechaComprobante ?? body.Fecha ?? '').slice(0, 10) : '');
 export async function huellaDe(body: unknown) {
-  if (body && typeof body === 'object' && !Array.isArray(body) && 'NumeroComprobante' in body) {
-    const { NumeroComprobante: _n, ...resto } = body as Record<string, unknown>;
-    return sha256(canonico(resto));
-  }
-  return sha256(canonico(body));
+  if (!esObjeto(body)) return sha256(canonico(body));
+  const resto: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(body)) if (!SIN_APROBAR.includes(k)) resto[k] = v;
+  resto['_mes'] = fechaDe(body).slice(0, 7) || null;
+  return sha256(canonico(resto));
 }
-// La de antes (con el número), para las aprobadas antes del cambio.
+// Las de antes, para las aprobadas antes de cada cambio: sin el número (07/12/2026) y con el número.
+async function huellaSinNumero(body: unknown) {
+  if (!esObjeto(body) || !('NumeroComprobante' in body)) return sha256(canonico(body));
+  const { NumeroComprobante: _n, ...resto } = body;
+  return sha256(canonico(resto));
+}
 const huellaConNumero = (body: unknown) => sha256(canonico(body));
+async function coincideConAprobada(f: FacturacionRow, body: unknown) {
+  if (!f.aprobada_huella) return false;
+  return [await huellaDe(body), await huellaSinNumero(body), await huellaConNumero(body)].includes(f.aprobada_huella);
+}
+// Hoy en Argentina (UTC-3, sin horario de verano).
+const hoyAR = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
 
 // ¿Se puede emitir sin aprobación? (10/12/2026) El agente dice que el caso es normal; el Hub lo confirma con lo que puede
 // controlar por su cuenta. Devuelve el motivo por el que no, o null si se puede.
@@ -673,6 +685,17 @@ export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unkn
     no_directa: null as string | null,
   };
   const huella = await huellaDe(a.body);
+  // Ya estaba aprobada y lo que se aprobó es lo mismo (cambió solo la fecha dentro del mes, el número o la identificación,
+  // o el agente volvió a proponer después de una pregunta): la aprobación sigue y el agente emite en esta corrida (15/12/2026).
+  if (f.aprobada_at && (await coincideConAprobada(f, a.body)) && !traba_nueva) {
+    const raw = JSON.stringify(propuesta);
+    if (raw.length > 60_000) throw new HttpError(400, 'La propuesta es demasiado grande.');
+    const g = await pasar(env.DB, f, ['en_revision', 'aprobada'], { estado: 'aprobada', propuesta: raw, huella, aprobada_huella: huella, pregunta: null, tomada_at: now() });
+    await evento(env.DB, ctx, f.id, 'mensaje', 'Lo aprobado no cambió (solo fecha del mismo mes, número o identificación): la aprobación sigue.');
+    return { ...(await vista(env.DB, g, false)), huella, directa: !!g.directa, sigue_aprobada: true,
+      instrucciones: 'Lo aprobado no cambió: la aprobación sigue. Emitila ahora en esta misma corrida como en «emitir»: facturacion_emitiendo con el body exacto antes del POST, '
+        + 'grabá, controlá con el GET, CAE según el skill, facturacion_resultado y facturacion_mail.' };
+  }
   // Emisión directa: el agente la pide; el Hub la da por aprobada si sus controles cierran.
   const cfg = await facturacionConfig(env.DB);
   const pideDirecta = a.directa === true;
@@ -711,11 +734,17 @@ export async function emitiendo(env: Env, ctx: Ctx, id: number, a: { huella?: un
   const f = await fila(env.DB, id);
   abiertaAgente(f, ['aprobada']);
   // Con el body, la huella la calcula el Hub (sin el número; o con él, para las aprobadas antes del 07/12/2026).
-  const coincide = !!f.aprobada_huella && (a.body !== undefined
-    ? [await huellaDe(a.body), await huellaConNumero(a.body)].includes(f.aprobada_huella)
-    : a.huella === f.aprobada_huella);
-  if (!coincide) throw new HttpError(409, 'Lo que vas a grabar no es lo aprobado (fuera del número de comprobante): no grabes. Mandá una propuesta nueva.');
-  if (!f.aprobada_at || Date.now() - Date.parse(f.aprobada_at) > APROBACION_VENCE) throw new HttpError(409, 'La aprobación venció: no grabes.');
+  // Con el body, la huella la calcula el Hub (sin número, identificación ni día; con las de antes para las aprobadas antes).
+  const coincide = !!f.aprobada_huella && (a.body !== undefined ? await coincideConAprobada(f, a.body) : a.huella === f.aprobada_huella);
+  if (!coincide) throw new HttpError(409, 'Lo que vas a grabar no es lo aprobado (fuera de la fecha del mismo mes, el número y la identificación): no grabes. Mandá una propuesta nueva.');
+  if (!f.aprobada_at) throw new HttpError(409, 'La solicitud no tiene aprobación: no grabes.');
+  const hoy = hoyAR();
+  if (a.body !== undefined) {
+    const fecha = fechaDe(a.body);
+    if (fecha && fecha > hoy) throw new HttpError(409, `La fecha de la factura (${fecha}) es posterior a hoy: no grabes.`);
+  } else if (f.aprobada_at.slice(0, 7) !== hoy.slice(0, 7)) {
+    throw new HttpError(409, 'La aprobación es de otro mes: mandá el body para controlarlo, o una propuesta nueva.');
+  }
   const ie = texto(a.factura_ie, 'la IdentificacionExterna de la factura')!;
   const g = await pasar(env.DB, f, ['aprobada'], { estado: 'emitiendo', factura_ie: ie.slice(0, 120) });
   await evento(env.DB, ctx, f.id, 'mensaje', `Grabando en Finnegans (${ie}).`);

@@ -130,6 +130,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
       <nav className={`sidebar${menu ? ' open' : ''}`} aria-label="Menú principal">
         {/* El logo lleva a Inicio, como en cualquier sistema (pedido de Rodrigo del 01/12/2026); si ya está en Inicio, cierra el menú. */}
         <Link to="/" className="brand" aria-label="Formas Hub: ir a Inicio" title="Ir a Inicio" onClick={() => setMenu(false)}><img src="/formas-logo-white.png" alt="" /><span>Hub</span></Link>
+        {/* Solo esto se scrollea: el logo arriba y el nombre abajo quedan fijos (pedido de Rodrigo del 15/12/2026). */}
+        <div className="sidebar-nav">
         <NavLink to="/" end className="nav-link"><Icon name="home" />Inicio</NavLink>
         <NavLink to="/tasks" className="nav-link"><Icon name="task" />Tareas{tasks ? <span className="count">{tasks}</span> : null}</NavLink>
         <NavLink to="/conversaciones" className="nav-link"><Icon name="chat" />Conversaciones
@@ -140,6 +142,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
             Cada uno con su ícono para ordenar, ocultar o mostrar sus secciones (MenuLateral.tsx, 15/12/2026). Cada entrada
             sale solo si el perfil la ve (lo mismo que src/worker/menu.ts); sin ninguna, no aparece ni el título. */}
         {grupos.map((g) => <GrupoMenu key={g.clave} clave={g.clave} nombre={g.nombre} items={g.items} pref={menuPref.pref[g.clave]} onGuardar={menuPref.guardar} error={menuPref.error} />)}
+        </div>
         {/* Tocando el nombre (pedido de Rodrigo del 10/12/2026, como en la mayoría de las apps): Configuración (solo
             administradores), Claude conectado, el tema y cerrar sesión. Ya no van sueltos en el menú. */}
         <UserMenu name={meta.me.name} email={meta.me.email} photo={meta.me.photo_url} admin={meta.me.role === 'admin'} superadmin={!!meta.superadmin} mirando={!!meta.real_user} />

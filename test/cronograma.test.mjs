@@ -245,6 +245,15 @@ test('cronograma: la vendedora ve lo suyo con detalle y lo de los demás en gene
     assert.ok(Object.values(v.dias).every((d) => d.total === (d.entregas ?? 0) + (d.encargos ?? 0)), 'nada de lo de los demás');
     // Su back office (Carmen) lo ve igual que ella.
     assert.equal(mov(await como(carmen), 'entrega', 'Termo')?.cliente, CLIENTE);
+    // El filtro «Comercial» (15/12/2026): cada movimiento trae su comercial y `comercial` deja solo lo de esas personas.
+    const conComercial = async (c, u) => { asUser = u?.email ?? null; const r = (await api('GET', `/cronograma?desde=2026-11-16&hasta=2026-11-22&comercial=${c}`)).data; asUser = null; return r; };
+    assert.equal(mov(await semana(), 'entrega', 'Termo').owner_id, vera.id, 'el comercial es la dueña del pedido');
+    const deVera = await conComercial(vera.id);
+    assert.ok(mov(deVera, 'entrega', 'Termo'), 'lo de Vera, con su filtro');
+    assert.ok(deVera.movimientos.every((m) => m.owner_id === vera.id), 'solo lo de sus pedidos');
+    assert.ok(!deVera.encargos.some((x) => x.id === enc.id), 'el encargo que pidió otra persona no');
+    assert.ok(!mov(await conComercial(`${olga.id},sin`), 'entrega', 'Termo'), 'con otra comercial (o sin comercial), no');
+    assert.ok(mov(await conComercial(`${olga.id},${vera.id}`), 'entrega', 'Termo'), 'varias a la vez');
 
     // Para Olga es de otra persona: una tarjeta por PDV, día y movimiento, sin el cliente, el PDV ni los productos.
     v = await como(olga);
@@ -259,6 +268,10 @@ test('cronograma: la vendedora ve lo suyo con detalle y lo de los demás en gene
     const egreso = v.movimientos.find((m) => m.ajeno && m.tipo === 'egreso' && m.fecha === '2026-11-17' && /IMPREFAS/.test(m.lugar ?? ''));
     assert.ok(egreso, 'en un egreso se ve a qué impresor se va');
     assert.ok(!v.movimientos.some((m) => m.ajeno && (m.tipo === 'ingreso' || m.tipo === 'ingreso_impresor')), 'lo que trae el proveedor no es un viaje');
+    // Olga no puede ver lo de Vera eligiéndola en el filtro: lo que ve en general no tiene comercial y no pasa.
+    const filtrada = await conComercial(vera.id, olga);
+    assert.deepEqual([filtrada.movimientos.length, filtrada.colgados.length, filtrada.sin_fecha.length], [0, 0, 0], 'el filtro nunca le suma lo que no ve');
+    assert.ok(!JSON.stringify(filtrada).includes(CLIENTE));
 
     // Lo demás del cronograma sigue cerrado (la ruta del día, mover, marcar).
     asUser = olga.email;

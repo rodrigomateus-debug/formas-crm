@@ -23,6 +23,11 @@ export function perfilMovil(me: Pick<User, 'profile' | 'role'> & { perfiles?: st
 const CELULAR = '(max-width: 760px), (pointer: coarse) and (max-height: 500px)';
 const CLAVE_COMPLETA = 'crm-version-completa';
 
+// El Hub instalado como app en una compu (docs/ESCRITORIO.md): con mouse, aunque la ventana quede angosta, sigue la
+// versión de escritorio. Achicar la ventana para tenerla al costado no tiene que cambiar de versión.
+const APP_EN_LA_COMPU = '(display-mode: standalone) and (pointer: fine) and (hover: hover)';
+const appEnLaCompu = () => matchMedia(APP_EN_LA_COMPU).matches;
+
 const leerCompleta = () => { try { return localStorage.getItem(CLAVE_COMPLETA) === '1'; } catch { return false; } };
 // Pasar a la versión completa (o volver a la del celular): se recuerda en este navegador.
 export function usarVersionCompleta(si: boolean, a = '/') {
@@ -32,10 +37,10 @@ export function usarVersionCompleta(si: boolean, a = '/') {
 
 // ¿Esta pantalla va con la versión celular (y cuál)? Celular, perfil Ventas, Logística o Producción y sin haber pedido la completa.
 export function useModoMovil(me: Pick<User, 'profile' | 'role'>) {
-  const [celular, setCelular] = useState(() => typeof matchMedia === 'function' && matchMedia(CELULAR).matches);
+  const [celular, setCelular] = useState(() => typeof matchMedia === 'function' && matchMedia(CELULAR).matches && !appEnLaCompu());
   useEffect(() => {
     const m = matchMedia(CELULAR);
-    const h = () => setCelular(m.matches);
+    const h = () => setCelular(m.matches && !appEnLaCompu());
     m.addEventListener('change', h);
     return () => m.removeEventListener('change', h);
   }, []);

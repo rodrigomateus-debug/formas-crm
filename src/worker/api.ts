@@ -1,5 +1,6 @@
 import { procesarSalidaClickup } from './clickup';
 import { borradorImpresor } from './produccionhub';
+import { estadoTraerPedidos, textoTraer, traerPedidosNuevos } from './produccionSincro';
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
 import { despertarAgente, estadoDisparo, pedirUrgente } from './facturacionDisparo';
@@ -1974,6 +1975,16 @@ api.put('/produccion/config', async (c) => {
   requireRole(c.get('ctx'), 'admin');
   return c.json(await guardarProduccionConfig(c.env.DB, await c.req.json()));
 });
+// «Traer pedidos nuevos» (produccionSincro.ts): los pedidos de venta nuevos de Finnegans y sus PDV, ya. Administradores y
+// Producción (no los de solo lectura); para todos juntos, una vez cada 2 minutos y hasta 15 por hora.
+api.post('/produccion/traer-pedidos', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const r = await traerPedidosNuevos(c.env, ctx);
+  return c.json({ ...r, texto: textoTraer(r) });
+});
+// La última vez que se trajeron y cuándo se puede de nuevo (para el botón).
+api.get('/produccion/traer-pedidos', async (c) => c.json(await estadoTraerPedidos(c.env.DB, c.get('ctx').user)));
 // Un producto con talles, todos sus talles a la vez (talles.ts): { tareas: [...], campo, valor }. Va antes que «/:task».
 api.patch('/produccion/grupo', async (c) => {
   const b = await c.req.json<{ tareas?: unknown; campo?: string; valor?: unknown }>();

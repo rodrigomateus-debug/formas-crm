@@ -665,7 +665,7 @@ const TOOLS: Tool[] = [
     description: 'Bandeja «Facturación» del Hub: las facturas en curso y con quién está la pelota. Cada una va en un grupo: me_toca (aprobar o '
       + 'contestar), aprobacion (esperando que apruebe otro), agente (en cola, revisando o emitiendo), en_espera (esperando algo de afuera), '
       + 'emitidas (hoy) y error (últimos 7 días). grupo filtra uno. Quienes aprueban y los administradores ven todas; el resto, las que pidieron '
-      + 'y las de sus pedidos. Aprobar en lote no está acá: la emisión se aprueba en la pantalla, con la sesión de una persona.',
+      + 'y las de sus pedidos. Para aprobar, de a una: facturar_pedido con accion aprobar (mirando antes la propuesta).',
     ver: (u) => u.role !== 'viewer' || !!u.aprueba_facturas,
     inputSchema: {
       type: 'object',

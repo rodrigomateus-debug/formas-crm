@@ -169,13 +169,22 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   assert.equal(mios[0].texto, 'Lista para aprobar · FC A · $ 24.200');
   assert.equal(mios[0].leido_at, null);
 
-  // Aprobar: no el back office, no con un token (ni el de Claude), no con una huella vieja; sí el administrador principal.
+  // Aprobar: no el back office (ni desde su Claude), no el agente, no una integración (aunque sea del administrador principal),
+  // no con una huella vieja ni sin huella; sí el administrador principal, en la pantalla o desde su Claude (15/12/2026).
+  const mcpBo = mcpDe(await tokenDe(bo));
   como(bo);
   assert.equal((await api('POST', `/facturaciones/${id}/aprobar`, { huella: prop.huella })).status, 403);
   como(null);
-  const conToken = await fetch(`${BASE}/api/facturaciones/${id}/aprobar`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await tokenDe((await api('GET', '/users')).data.find((u) => u.principal))}` },
+  assert.equal((await mcpBo('facturar_pedido', { accion: 'aprobar', solicitud: id, huella: prop.huella })).isError, true);
+  assert.equal((await mcp('facturar_pedido', { accion: 'aprobar', solicitud: id, huella: prop.huella })).isError, true, 'el agente no aprueba');
+  const principal = (await api('GET', '/users')).data.find((u) => u.principal);
+  const integracion = (await api('POST', '/tokens', { name: `Zapier ${RUN}`, source: 'api', user_id: principal.id })).data.token;
+  const conToken = await fetch(`${BASE}/api/facturaciones/${id}/aprobar`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${integracion}` },
     body: JSON.stringify({ huella: prop.huella }) });
   assert.equal(conToken.status, 403);
+  const mcpPrincipal = mcpDe(await tokenDe(principal));
+  assert.equal((await mcpPrincipal('facturar_pedido', { accion: 'aprobar', solicitud: id })).isError, true, 'sin huella no');
+  assert.equal((await mcpPrincipal('facturar_pedido', { accion: 'aprobar', solicitud: id, huella: 'otra' })).isError, true, 'huella vieja no');
   assert.equal((await api('POST', `/facturaciones/${id}/aprobar`, { huella: 'otra' })).status, 409);
   v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
   assert.equal(v.puede_aprobar, true);

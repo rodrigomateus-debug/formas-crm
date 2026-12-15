@@ -101,4 +101,10 @@ test('facturación: bandeja con la pelota, aprobar en lote y conector', async ()
   assert.equal(ok.estado, 'aprobada');
   assert.equal(ok.aprobada.por, principal.name);
   assert.equal(ok.aprobada.enviar_mail, false);
+
+  // Un error queda en «Con error» hasta que se pide de nuevo ese pedido; después, ya no.
+  sql(`UPDATE facturaciones SET estado = 'error', error = 'No se grabó nada en Finnegans.', cerrada_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ${enCola.id}`);
+  assert.equal((await api('GET', '/facturacion/bandeja')).data.items.find((i) => i.id === enCola.id).grupo, 'error');
+  assert.equal((await mcpVend('facturar_pedido', { accion: 'pedir', pedido: enCola.pedido.id })).isError, undefined);
+  assert.ok(!(await api('GET', '/facturacion/bandeja')).data.items.some((i) => i.id === enCola.id), 'el error viejo ya no aparece');
 });

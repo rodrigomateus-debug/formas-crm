@@ -601,6 +601,9 @@ export async function bandeja(env: Env, ctx: Ctx) {
     FROM facturaciones f JOIN records r ON r.id = f.record_id LEFT JOIN users us ON us.id = f.solicitada_por
     LEFT JOIN facturacion_bloqueos b ON b.id = f.bloqueo_id AND b.resuelto_at IS NULL
     WHERE (f.estado NOT IN ('emitida', 'cancelada', 'error') OR (f.estado IN ('emitida', 'error') AND f.cerrada_at >= ?))
+      -- Un error que ya quedó atrás (después se pidió de nuevo, o el pedido se facturó) no se muestra (15/12/2026: el 32096
+      -- figuraba «No se pudo facturar» aunque la factura había salido en la solicitud siguiente).
+      AND NOT (f.estado = 'error' AND EXISTS (SELECT 1 FROM facturaciones g WHERE g.record_id = f.record_id AND g.id > f.id))
     ORDER BY f.id DESC LIMIT 300`).bind(desde)
     .all<FacturacionRow & { pedido_nombre: string; pedido_owner: number | null; pedido_props: string; solicitante_nombre: string | null; bloqueo_titulo: string | null; bloqueo_responsable: string | null }>();
   const quienes = await quienesAprueban(env);

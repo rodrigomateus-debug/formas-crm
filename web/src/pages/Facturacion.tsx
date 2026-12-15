@@ -15,7 +15,7 @@ interface Solicitud {
   id: number; estado: Estado; nota: string | null; pedido_finnegans: string | null; solicitada_por: { id: number; name: string | null };
   created_at: string; pregunta: { texto: string; opciones?: string[]; error?: boolean } | null;
   en_espera?: { id: number; titulo: string; detalle: string | null; responsable: string | null; desde: string } | null;
-  propuesta: { tabla: Tabla; body: unknown; avisos: string[]; cambios_ficha: string[]; controles?: string[];
+  propuesta: { tabla: Tabla; body: unknown; avisos: string[]; cambios_ficha: string[]; controles?: string[]; notas?: string[]; cambios_arca?: string[];
     traba_nueva?: { titulo: string; detalle?: string } | null; no_directa?: string | null } | null; huella: string | null;
   aprobada: { por: string | null; at: string | null; enviar_mail: boolean; directa?: boolean } | null; directa?: boolean;
   factura: { ie: string | null; numero: string | null; cae: string | null; cae_vto: string | null; total: number | null } | null;
@@ -174,6 +174,14 @@ function TablaValidacion({ p }: { p: NonNullable<Solicitud['propuesta']> }) {
       {!!p.avisos?.length && (
         <div><b className="small">Para tener en cuenta</b>
           <ul className="small" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{p.avisos.map((c) => <li key={c}>{c}</li>)}</ul></div>
+      )}
+      {!!p.cambios_arca?.length && (
+        <div><b className="small">Ficha alineada con ARCA (la ajusta el agente antes de grabar)</b>
+          <ul className="small muted" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{p.cambios_arca.map((c) => <li key={c}>{c}</li>)}</ul></div>
+      )}
+      {!!p.notas?.length && (
+        <div><b className="small">Para saber (no cambia la factura)</b>
+          <ul className="small muted" style={{ margin: '4px 0 0', paddingLeft: 18 }}>{p.notas.map((c) => <li key={c}>{c}</li>)}</ul></div>
       )}
       {!!p.controles?.length && (
         <div><b className="small">Lo que controló el agente</b>

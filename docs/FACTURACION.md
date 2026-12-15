@@ -75,6 +75,20 @@ defecto). Siempre queda el rastro: evento «la dio por caso normal y la emite si
 pedido «sin aprobación (caso normal, sin dudas)» y el aviso de la factura emitida a quien la pidió y a quienes aprueban.
 El aviso «Ya está facturado» y el bloqueo de facturas repetidas siguen igual. Prueba: `test/facturacion-directa.test.mjs`.
 
+**Más casos directos (15/12/2026).** Antes cualquier aviso o cambio de ficha mandaba a aprobación, aunque fuera un dato para
+saber. Ahora el agente marca cada uno:
+
+- Aviso `{nivel: "info", texto}`: algo para saber que no cambia la factura (otra dirección de entrega en la descripción, la
+  ficha dice CLIFCE pero no corresponde). **No frena.** Un texto suelto o `{nivel: "frena"}` sí frena (posible duplicado,
+  total distinto del de Finnegans, padrón sin el cliente…).
+- Cambio de ficha `{tipo: "arca", texto}`: alinear la ficha de un cliente nuevo del Shop/STP con lo que dice ARCA (razón
+  social, domicilio, categoría de IVA). **No frena.** Cualquier otro cambio de ficha sí.
+
+Se guardan aparte (`notas` y `cambios_arca` en la propuesta) y el recuadro los muestra en gris. Con eso salen solos: el
+cliente nuevo del Shop verificado en ARCA (no FCE), la FCE con regla fija (figura en el listado de grandes de ARCA y supera el
+mínimo), el cliente del exterior en FP DEMO (B exenta sin CAE) y una solicitud en la que quien aprueba ya contestó la
+pregunta. Las reglas van en el skill del agente; el Hub sigue controlando todo lo de arriba.
+
 ## Estados
 
 | Estado | Qué pasa | Quién sigue |

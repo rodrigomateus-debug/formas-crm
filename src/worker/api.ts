@@ -3,7 +3,7 @@ import { borradorImpresor } from './produccionhub';
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
 import { despertarAgente, estadoDisparo, pedirUrgente } from './facturacionDisparo';
-import { aprobar, cancelar, crearTraba, editarTraba, facturacionConfig, facturacionDelPedido, guardarFacturacionConfig, listarBloqueos, listarTrabas, pedirCambios, pedirFactura, resolverBloqueo, responder } from './facturacion';
+import { aprobar, aprobarLote, bandeja as bandejaFacturacion, bandejaCuantos, cancelar, crearTraba, editarTraba, facturacionConfig, facturacionDelPedido, guardarFacturacionConfig, listarBloqueos, listarTrabas, pedirCambios, pedirFactura, resolverBloqueo, responder } from './facturacion';
 import { Hono } from 'hono';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, now, OBJECT_TYPES, PROFILES } from './env';
@@ -1329,6 +1329,10 @@ api.put('/facturacion/config', async (c) => c.json(await guardarFacturacionConfi
 // cargan y cambian quienes aprueban facturas. ?todas=1 incluye las desactivadas.
 // Bloqueos que dejan facturas «en espera» (15/12/2026): los ven el agente, los administradores y quienes aprueban; al
 // marcarlo resuelto, las solicitudes que lo esperaban siguen solas (despierta al agente). ?todos=1 incluye los resueltos.
+// Bandeja «Facturación» (15/12/2026): todas las facturas en curso con quién tiene la pelota, el número del menú y aprobar en lote.
+api.get('/facturacion/bandeja', async (c) => c.json(await bandejaFacturacion(c.env, c.get('ctx'))));
+api.get('/facturacion/bandeja/cuantos', async (c) => c.json(await bandejaCuantos(c.env, c.get('ctx'))));
+api.post('/facturacion/aprobar-lote', async (c) => { const r = await aprobarLote(c.env, c.get('ctx'), await c.req.json()); despertar(c); return c.json(r); });
 api.get('/facturacion/bloqueos', async (c) => c.json(await listarBloqueos(c.env, c.get('ctx'), c.req.query('todos') === '1')));
 api.post('/facturacion/bloqueos/:id/resolver', async (c) => { const r = await resolverBloqueo(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json().catch(() => ({}))); despertar(c); return c.json(r); });
 api.get('/facturacion/trabas', async (c) => c.json(await listarTrabas(c.env, c.get('ctx'), c.req.query('todas') === '1')));

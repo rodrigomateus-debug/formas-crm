@@ -22,6 +22,17 @@ con las opciones y el plan está en el hilo del proyecto.
   nada a propósito: todo es en vivo y cada publicación se ve al instante. Nunca toca `/api`, el login, el conector, los
   links públicos ni la app del Chofer (que tiene su propio service worker en `/hooks/chofer/`).
 
+## Barra de título propia y menú fijo (15/12/2026)
+
+- Con `display_override: ["window-controls-overlay", …]` en el manifest, Chrome y Edge dejan que el Hub ocupe la barra
+  de título: el logo y la barra de arriba (56 px, como Chrome, Codex o Claude) quedan arriba de todo, sin la barra fina
+  del sistema ni el «Formas Hub» repetido. Ahí se arrastra la ventana; buscador y botones se tocan igual. A la barra de
+  arriba se le deja el lugar de los botones de la ventana (derecha en Windows, izquierda en Mac) y esos botones toman el
+  color de lo que tienen debajo (`instalar.tsx`, theme-color). Si el navegador muestra la barra de siempre, la flechita
+  ˄ de arriba a la derecha alterna entre las dos.
+- En el menú lateral, el logo y el nombre del perfil quedan fijos y se scrollea solo lo del medio (`.sidebar-nav`).
+  Vale también en el navegador.
+
 ## Perfiles
 
 Todos los perfiles ven la opción de instalar. La app es el mismo Hub: cada uno ve y hace exactamente lo que su perfil

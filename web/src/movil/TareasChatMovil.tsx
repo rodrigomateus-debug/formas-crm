@@ -61,7 +61,8 @@ export function TareasMovil() {
   const puede = usePuedeEscribir();
   const [pestana, setPestana] = useState<Pestana>('hoy');
   const [tareaParam, sacarParam] = useParametro('tarea');
-  const [abierta, setAbierta] = useState<number | null>(Number(tareaParam) || null);
+  const [seleccion, setAbierta] = useState<number | null>(null);
+  const abierta = Number(tareaParam) || seleccion;
   const [nueva, setNueva] = useState(false);
   const carga = useCarga(() => {
     const q = pestana === 'hechas' ? { status: 'done', limit: 50 } : { due: pestana === 'hoy' ? 'today' : 'upcoming', limit: 100 };

@@ -6,6 +6,7 @@ import {
   type Activity, type CrmRecord, type Filter, type ObjectType, unidadesDe, unidadDeEmpresa, origenUnidad, unidadDeEquipo, type UnidadKey,
   soloMira,
 } from '../lib';
+import { ChipFiltro } from '../botones';
 import { Avatar, CreateRecord, Drawer, FilterRow, Modal, PropertyInput, StageSelect, describeFilter, filterableProps, opsFor } from '../components';
 import Board from './Board';
 import { Adjuntos, Saldo, SinFacturar } from './PropBoard';
@@ -536,13 +537,13 @@ function IndexFor({ type }: { type: ObjectType }) {
   // Los filtros propios de los pedidos van después de la unidad y el propietario (QuickFilterBar, `propios`).
   const propios = type === 'order' && (
     <>
-      <div className="qf"><button className={`btn qf-btn${sinNegocio ? ' on' : ''}`} aria-pressed={sinNegocio} onClick={toggleSinNegocio}
-        title="Pedidos que no están en ningún negocio (para control)">Sin negocio</button></div>
+      <div className="qf"><ChipFiltro on={sinNegocio} onClick={toggleSinNegocio}
+        title="Pedidos que no están en ningún negocio (para control)">Sin negocio</ChipFiltro></div>
       <CobroFilter value={cobroDe(cfg.groups)} onChange={(v) => setCfg((c) => ({ ...c, groups: conCobro(c.groups, v) }))} />
-      <div className="qf"><button className={`btn qf-btn${sinFacturar ? ' on' : ''}`} aria-pressed={sinFacturar} onClick={toggleSinFacturar}
-        title="Pedidos que en Finnegans tienen algo por facturar: sin factura o facturados en parte (los anulados y los que no tienen dato de Finnegans no entran)">Sin facturar</button></div>
-      <div className="qf"><button className={`btn qf-btn${faltanEntregas ? ' on' : ''}`} aria-pressed={faltanEntregas} onClick={toggleFaltan}
-        title="Pedidos a los que les falta entregar algo según sus remitos, con diferencias, o entregados sin remito">Faltan entregas</button></div>
+      <div className="qf"><ChipFiltro on={sinFacturar} onClick={toggleSinFacturar}
+        title="Pedidos que en Finnegans tienen algo por facturar: sin factura o facturados en parte (los anulados y los que no tienen dato de Finnegans no entran)">Sin facturar</ChipFiltro></div>
+      <div className="qf"><ChipFiltro on={faltanEntregas} onClick={toggleFaltan}
+        title="Pedidos a los que les falta entregar algo según sus remitos, con diferencias, o entregados sin remito">Faltan entregas</ChipFiltro></div>
     </>
   );
   // Ver lo terminado: en el tablero de negocios, cuántos días de cerrados se muestran (va en el lugar de «ver terminados»).

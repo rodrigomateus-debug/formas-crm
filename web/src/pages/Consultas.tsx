@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { FiltroPeriodo, isoDia, limitesPeriodo, type Periodo } from '../Fecha';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useDebounced, Icon, Cargando, fmtDate, fmtRelative, recordUrl } from '../lib';
+import { ChipFiltro } from '../botones';
 import { Select } from '../Select';
 
 // Consultas de los clientes por WhatsApp (pedido de Rodrigo del 18/11/2026; src/worker/darwin.ts). A la madrugada el Hub resume
@@ -163,7 +164,7 @@ function ListaConsultas() {
             return n;
           }, { replace: true })} />
         <label className="row small" style={{ gap: 6 }}>Mín. unidades<input className="input" type="number" min={0} style={{ width: 90 }} value={f.min_cantidad} onChange={(e) => poner('min', e.target.value)} /></label>
-        <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={f.sin_venta} onChange={(e) => poner('sin_venta', e.target.checked ? '1' : '')} />Sin venta después</label>
+        <ChipFiltro on={f.sin_venta} onClick={() => poner('sin_venta', f.sin_venta ? '' : '1')} title="Consultas de clientes que después no compraron">Sin venta después</ChipFiltro>
       </div>
       {deUno && <p className="small">Solo las de {datos?.consultas[0] ? (f.contact_id ? datos.consultas[0].contacto : datos.consultas[0].empresa) : 'este cliente'}.{' '}
         <button type="button" className="link-btn" onClick={() => { poner('contact_id', ''); poner('company_id', ''); }}>Ver todas</button></p>}

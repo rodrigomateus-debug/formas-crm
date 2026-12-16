@@ -2,11 +2,10 @@ import { execFileSync } from 'node:child_process';
 const run = (sql) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--remote', '--json', '--command', sql], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }))[0].results;
 const q = (n, s) => { try { console.log(`\n== ${n}`); for (const r of run(s)) console.log(JSON.stringify(r)); } catch (e) { console.log('ERROR', String(e.stderr || e.message).slice(0, 300)); } };
 const L = 93736392;
-q('cambios hechos por Lucía desde 17/11, por campo: cuántos siguen como los dejó', `WITH u AS (SELECT c.record_id, c.prop, c.new_value, ROW_NUMBER() OVER (PARTITION BY c.record_id, c.prop ORDER BY c.changed_at DESC, c.id DESC) rn
-  FROM changes c WHERE c.user_id = ${L} AND c.changed_at >= '2026-11-17' AND c.prop NOT IN ('association'))
-  SELECT u.prop, COUNT(*) n, SUM(COALESCE(CAST(json_extract(r.props, '$.' || u.prop) AS TEXT), '') = COALESCE(u.new_value, '')) igual,
-    SUM(r.archived) archivados, SUM(r.owner_id = ${L}) suyos FROM u JOIN records r ON r.id = u.record_id WHERE u.rn = 1 GROUP BY u.prop ORDER BY n DESC LIMIT 30`);
-q('cambios de Lucía por día', `SELECT substr(changed_at, 1, 10) d, source, COUNT(*) n FROM changes WHERE user_id = ${L} AND changed_at >= '2026-11-25' GROUP BY d, source ORDER BY d`);
-q('tareas de Lucía por estado y origen', `SELECT source, COALESCE(status, '-') st, COUNT(*) n, SUM(updated_at >= '2026-12-16') hoy, SUM(updated_at >= '2026-12-15T15:42') desde_ayer FROM activities WHERE type = 'task' AND archived = 0 AND owner_id = ${L} GROUP BY source, st`);
-q('actividades creadas por Lucía en el Hub (nativas) por tipo', `SELECT type, COUNT(*) n, SUM(archived) archivadas FROM activities WHERE created_by = ${L} GROUP BY type`);
-q('registros de Lucía: cuántos tocó la sincronización general (updated_at en la ventana 00:01-00:12)', `SELECT object_type, COUNT(*) n FROM records WHERE owner_id = ${L} AND updated_at BETWEEN '2026-12-16T00:01' AND '2026-12-16T00:13' GROUP BY object_type`);
+q('borrados en el Hub (archived true, no hubspot) que hoy están vivos, por dueño y tipo', `WITH u AS (SELECT c.record_id, c.new_value, c.source, c.user_id, c.changed_at, ROW_NUMBER() OVER (PARTITION BY c.record_id ORDER BY c.changed_at DESC, c.id DESC) rn
+  FROM changes c WHERE c.prop = 'archived' AND c.source NOT IN ('hubspot', 'revertir'))
+  SELECT r.owner_id, r.object_type, u.source, COUNT(*) n, MIN(u.changed_at) desde, MAX(u.changed_at) hasta FROM u JOIN records r ON r.id = u.record_id
+  WHERE u.rn = 1 AND u.new_value = 'true' AND r.archived = 0 AND r.merged_into IS NULL GROUP BY r.owner_id, r.object_type, u.source ORDER BY n DESC LIMIT 30`);
+q('negocios de Lucía por estado de etapa', `SELECT s.is_closed, s.is_won, COUNT(*) n, SUM(r.created_at >= '2026-11-18') creados_desde_18_11, SUM(EXISTS (SELECT 1 FROM changes c WHERE c.record_id = r.id AND c.source NOT IN ('hubspot','revertir'))) tocados_en_hub
+  FROM records r LEFT JOIN stages s ON s.id = r.stage_id WHERE r.owner_id = ${L} AND r.object_type = 'deal' AND r.archived = 0 GROUP BY s.is_closed, s.is_won`);
+q('columnas de stages', `SELECT name FROM pragma_table_info('stages')`);

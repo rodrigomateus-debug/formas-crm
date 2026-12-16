@@ -307,6 +307,10 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   assert.ok(!conMcp.isError, JSON.stringify(conMcp));
   assert.equal((await bul([])).status, 200);   // lista vacía: se sacan
 
+  // Logística no marca el control (no pisa lo que contó la mesa): solo verifica o devuelve. Tampoco ve la herramienta.
+  assert.equal((await call('POST', '/deposito/control', { tarjeta: sale.clave, producto: gorraS.id, estado: 'problema', motivo: 'Otro', nota: 'x' }, L)).status, 403);
+  assert.ok(!(await mcp(await tokenDe(lu))('tools/list', {})).tools.some((x) => x.name === 'deposito_controlar'));
+
   // Parte 3: verifica Logística (ni Depósito ni Producción).
   assert.equal((await call('POST', '/deposito/verificar', { tarjeta: entra.clave, accion: 'ok' }, D)).status, 403);
   assert.equal((await call('POST', '/deposito/verificar', { tarjeta: entra.clave, accion: 'ok' }, { 'x-dev-user': pepe.email })).status, 403);

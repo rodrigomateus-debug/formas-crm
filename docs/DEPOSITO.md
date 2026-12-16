@@ -114,12 +114,25 @@ Producción, que solo mira). Con «Para verificar» ven las tarjetas con control
 **Verificar** o **Devolver** (con motivo, que se avisa en el chat interno y deja el producto en «Revisar» para la mesa),
 y «Verificar todo» por tarjeta. Si la mesa cambia el control, la verificación se borra.
 
+## Logística y terminación (crítica del 16/12/2026, PR C)
+
+- **Devolver** abre un panel como el de «Problema»: motivo («Contar de nuevo», «Revisar la calidad», «Falta la foto o no se
+  ve», «Otro»), nota y foto opcional, que van al chat interno. **Verificar** deja «Deshacer» unos segundos.
+- Logística **no marca** el control (no pisa lo que contó la mesa): ve solo Verificar o Devolver (`puedeControlar`, también
+  en el servidor y en el conector). Lo que la mesa no controló dice «Todavía no lo controló la mesa».
+- **Para verificar** mira toda la semana y Sale y Entra juntos, agrupado por día. El día trae también lo hecho de días
+  anteriores con controles sin verificar (para la mesa ya está terminado).
+- Terminación: texto sobre verde y rojo con los colores del Hub (se lee en el tema oscuro), con 1 a 3 productos uno por
+  renglón a todo el ancho, botones de Logística y «Cambiar» de 48 px, «Deshacer el control» separado de «Cancelar», nada
+  importante en menos de 14 px, foto que no carga → ícono gris, «Evento» como pastilla amarilla, y atajos **O** (todo OK),
+  **P** (problema) y **B** (bultos) con la ayuda detrás de «? Atajos del teclado».
+
 ## Permisos
 
 | Quién | Hoy en el depósito | Chat interno desde la mesa | Control OK/Problema y bultos | Verificar o devolver | Código de ingreso |
 |---|---|---|---|---|---|
 | Depósito | Ve y busca PDV en toda la base (es lo único que ve) | Lee y escribe | Marca, cambia y deshace | No | Entra con el suyo |
-| Logística | Ve (Operaciones → Depósito) | Lee y escribe | Marca, cambia y deshace | Sí | No |
+| Logística | Ve (Operaciones → Depósito) | Lee y escribe | No: solo verifica o devuelve (anota bultos) | Sí | No |
 | Producción | Ve (Operaciones → Depósito) | Lee y escribe | Marca, cambia y deshace | No | No |
 | Admin | Ve | Lee y escribe | Marca, cambia y deshace | Sí | Da y saca códigos |
 | Ventas, Back office, Marketing | No | No | No | No | No |

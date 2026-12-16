@@ -524,3 +524,16 @@ body.movil .drawer-head { padding-top: calc(14px + env(safe-area-inset-top)); }
 .m-estado > svg { flex: none; }
 .m-datos-hoja { border: 1px solid var(--ui-line); border-radius: var(--r-control); overflow: hidden; }
 .m-opciones-largas { max-height: 50vh; overflow: auto; }
+
+/* Áreas táctiles de al menos 44 px (lo que recomiendan Apple y Google): avatar, volver, íconos de llamar o WhatsApp,
+   chips de filtro y «Ver más». En pantallas muy angostas, la barra de arriba y los chips se aprietan un poco. */
+.m-shell :is(.m-chips .chip, .m-ver, .m-ico-btn, .m-yo, .m-atras, .m-top .btn.icon) { min-height: 44px; }
+.m-shell :is(.m-ico-btn, .m-yo, .m-atras, .m-top .btn.icon) { min-width: 44px; }
+.m-shell .m-chips-scroll { scroll-snap-type: x proximity; scroll-padding-inline: 16px; padding-block: 4px; }
+.m-chips-scroll .chip { scroll-snap-align: start; }
+.m-top .m-top-tit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 400px) {
+  .m-shell .m-top { padding-inline: 8px; gap: 4px; }
+  .m-shell .m-chips { gap: 6px; }
+  .m-shell .m-chips .chip { padding-inline: 11px; }
+}

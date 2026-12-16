@@ -31,6 +31,7 @@ import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
 import { VISTAS_TOOLS } from './vistasMcp';
 import { MENU_TOOLS } from './menuMcp';
+import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 
@@ -556,6 +557,7 @@ const TOOLS: Tool[] = [
   ...MARKETING_TOOLS,
   // Herramientas que pasan por las rutas de la pantalla (mcpPuente.ts): mismos permisos de perfil y validaciones.
   ...NOTIFICACIONES_TOOLS,
+  ...TAREAS_AUTO_TOOLS,
   ...PRODUCCION_TOOLS,
   ...CRONOGRAMA_TOOLS,
   ...DEPOSITO_TOOLS,

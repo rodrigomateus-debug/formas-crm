@@ -1,10 +1,12 @@
 import type { Ctx, Env } from './env';
 import { createActivity } from './activities';
 import { primaryCompanyId } from './associations';
+import { sumarHabiles } from './documentosSeguimiento';
 
 // Datos para facturar: cuando un negocio se gana, el CRM revisa que la empresa tenga lo que administración necesita para
 // facturar (CUIT válido, razón social) y avisa lo que conviene saber antes (si es cliente nuevo en Finnegans, si es empresa
-// grande y puede ir con Factura de Crédito Electrónica). Si falta algo, la vendedora tiene una tarea para hoy.
+// grande y puede ir con Factura de Crédito Electrónica). Si falta algo, la vendedora tiene una tarea para el día hábil
+// siguiente, que se cierra sola cuando se completa (tareasAuto.ts).
 // La lista de empresas grandes (FCE) es la oficial de ARCA, sin captcha; se baja una vez por día.
 
 const FCE_URL = 'https://servicioscf.afip.gob.ar/FCEServicioConsulta/api/fceconsulta.aspx/getGrandesEmpresas';
@@ -63,6 +65,11 @@ export async function datosParaFacturar(db: D1Database, dealId: number): Promise
   return out;
 }
 
+export function cuerpoFacturar(faltan: string[], avisos: string[]) {
+  return ['Antes de que el pedido llegue a administración:', ...faltan.map((f) => `• ${f}`),
+    ...(avisos.length ? ['', 'Para tener en cuenta:', ...avisos.map((a) => `• ${a}`)] : [])].join('\n');
+}
+
 // Al ganar el negocio: si falta algo, una tarea para la vendedora (una sola por negocio).
 export async function controlAlGanar(db: D1Database, ctx: Ctx, dealId: number, ownerId: number | null) {
   const c = await datosParaFacturar(db, dealId);
@@ -71,8 +78,9 @@ export async function controlAlGanar(db: D1Database, ctx: Ctx, dealId: number, o
   await createActivity(db, ctx, {
     type: 'task', task_type: 'todo', priority: 'high', owner_id: ownerId ?? ctx.user.id,
     subject: `Completar datos para facturar: ${c.empresa?.name ?? deal?.name ?? 'negocio ganado'}`,
-    body: ['Antes de que el pedido llegue a administración:', ...c.faltan.map((f) => `• ${f}`), ...(c.avisos.length ? ['', 'Para tener en cuenta:', ...c.avisos.map((a) => `• ${a}`)] : [])].join('\n'),
-    due_at: new Date().toISOString(),
+    body: cuerpoFacturar(c.faltan, c.avisos),
+    // Un día hábil para completarlo (antes vencía en el momento y nacía vencida). Se cierra sola cuando ya no falta nada (tareasAuto.ts).
+    due_at: await sumarHabiles(db, new Date(), 1),
     external_id: `facturar:${dealId}`,
     links: [dealId, ...(c.empresa ? [c.empresa.id] : [])],
     link_primary_company: false,

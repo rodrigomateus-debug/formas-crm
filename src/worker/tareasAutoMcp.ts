@@ -1,0 +1,32 @@
+import type { Ctx, Env, User } from './env';
+import { llamarApi, type Exec } from './mcpPuente';
+
+// Tareas automáticas desde Claude (tareasAuto.ts). Pasan por las mismas rutas que la pantalla (mcpPuente.ts). Solo
+// administradores. Las tareas en sí se miran y cambian con list_tasks, get_task y update_activity.
+
+interface Tool {
+  name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean; ver?: (u: User) => boolean;
+  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
+}
+
+const admin = (u: User) => u.role === 'admin';
+
+export const TAREAS_AUTO_TOOLS: Tool[] = [
+  {
+    name: 'tareas_automaticas',
+    description: 'Administradores: qué tareas crea el Hub solo (post-entrega, datos para facturar, documentos, referidos, no conformidades, etapas) y las traídas de HubSpot, '
+      + 'con cuántas hay de cada una: total, abiertas, vencidas, hechas, cerradas solas y la última creada.',
+    readOnly: true,
+    ver: admin,
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/tareas-automaticas'),
+  },
+  {
+    name: 'tareas_automaticas_revisar',
+    description: 'Administradores: corre ahora la revisión que el Hub hace cada hora. Cierra las «Post-entrega» donde el comercial ya registró el contacto con el cliente '
+      + 'y las «Completar datos para facturar» que ya no tienen nada pendiente. En las demás actualiza lo que falta. Devuelve cuántas cerró.',
+    ver: admin,
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/tareas-automaticas/revisar'),
+  },
+];

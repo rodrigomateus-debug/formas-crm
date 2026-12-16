@@ -30,7 +30,8 @@ const asocs = run(`WITH u AS (SELECT c.record_id, CAST(substr(c.new_value, instr
     AND NOT EXISTS (SELECT 1 FROM changes d WHERE d.record_id = u.record_id AND d.prop = 'association' AND d.old_value = CAST(u.to_id AS TEXT) AND d.changed_at > u.changed_at AND d.source != 'hubspot')`);
 
 const resumen = {};
-for (const c of campos) { const k = `${c.owner_id} ${c.prop}`; resumen[k] = (resumen[k] ?? 0) + 1; }
+const tramo = (d) => (d < '2026-11-17' ? 'antes17-11' : d < '2026-12-15' ? '17-11a14-12' : d < '2026-12-15T15:42' ? '15-12manana' : 'desde15-12tarde');
+for (const c of campos) { const k = `${c.owner_id} ${c.prop} ${tramo(c.changed_at)}`; resumen[k] = (resumen[k] ?? 0) + 1; }
 console.log('Campos a volver, por vendedor y campo:'); for (const [k, n] of Object.entries(resumen).sort()) console.log(`  ${k}: ${n}`);
 const ra = {}; for (const a of asocs) ra[a.owner_id] = (ra[a.owner_id] ?? 0) + 1;
 console.log('Asociaciones a volver a poner, por vendedor:', JSON.stringify(ra));

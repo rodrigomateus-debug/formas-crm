@@ -201,7 +201,7 @@ test('perfil Depósito: el chat interno del pedido, y nada de la conversación d
 
 // Partes 2 y 3: la mesa marca cada producto (OK o problema, cuántos llegaron) y los bultos; Logística lo verifica o lo devuelve.
 // Rodrigo 16/12/2026: «es importante también que marquen cuántas llegaron».
-test('perfil Depósito: control por producto, cuántos llegaron, bultos y verificación de Logística', async () => {
+test('perfil Depósito: control por producto, cuántos llegaron, bultos y verificación de Logística', async (t) => {
   const { execFileSync } = await import('node:child_process');
   const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
   const dep = (await call('POST', '/users', { name: `Control ${RUN}`, role: 'member', perfiles: ['deposito'] })).data;
@@ -215,7 +215,8 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, cantidad, estado, ingreso_proveedor, entrega_real) VALUES
     ('${P}a', ${pedido.id}, '${P}', 0, 'Gorra ${RUN}', 100, 'listo para entregar', '${DIA}', '${DIA}'),
     ('${P}m', ${pedido.id}, '${P}', 0, 'Remera ${RUN} - M', 30, 'listo para entregar', '${DIA}', NULL),
-    ('${P}l', ${pedido.id}, '${P}', 0, 'Remera ${RUN} - L', 20, 'listo para entregar', '${DIA}', NULL)`);
+    ('${P}l', ${pedido.id}, '${P}', 0, 'Remera ${RUN} - L', 20, 'listo para entregar', '${DIA}', NULL),
+    ('${P}t', ${pedido.id}, '${P}', 0, 'Taza ${RUN}', 50, 'pedido al proveedor', '${DIA}', NULL)`);
   sql(`UPDATE produccion SET talle = CASE task_id WHEN '${P}m' THEN 'M' ELSE 'L' END, grupo_talle = 'remera' WHERE task_id IN ('${P}m', '${P}l')`);
 
   const dia = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data;
@@ -233,6 +234,22 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   let r = await ctl({ tarjeta: entra.clave, producto: gorraE.id, estado: 'ok', recibido: 100 });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(r.data.control.estado, 'ok');
+  // El «Todo OK» en lo que entra lo marca como llegado en el Cronograma (Rodrigo 16/12/2026). La gorra ya contaba como
+  // llegada (está lista); la taza no, y con el OK pasa a llegada. Deshacer el control la vuelve a «por llegar».
+  // Sin la réplica a ClickUp (como en producción desde el 09/12): el estado se cambia solo en el Hub.
+  const cfgAntes = (await call('GET', '/produccion/config')).data;
+  t.after(() => call('PUT', '/produccion/config', { replica_clickup: cfgAntes.replica_clickup, unidades: cfgAntes.unidades }));
+  assert.equal((await call('PUT', '/produccion/config', { replica_clickup: false })).status, 200);
+  const taza = entra.productos.find((p) => p.nombre.startsWith('Taza'));
+  assert.equal(taza.hecho, false);
+  r = await ctl({ tarjeta: entra.clave, producto: taza.id, estado: 'ok', recibido: 50 });
+  assert.equal(r.data.marcado_llegado, true, JSON.stringify(r.data));
+  const conTaza = async () => (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.clave === entra.clave);
+  const yaLlego = await conTaza();
+  assert.equal(yaLlego.productos.find((p) => p.id === taza.id).hecho, true);
+  assert.ok(yaLlego.comercial, 'muestra de qué comercial es el pedido');
+  assert.equal((await ctl({ tarjeta: entra.clave, producto: taza.id, estado: null })).data.control, null);
+  assert.equal((await conTaza()).productos.find((p) => p.id === taza.id).hecho, false);
   // Si llegaron menos, queda como problema (sin foto: es una diferencia de cantidad) y avisa en el chat interno.
   r = await ctl({ tarjeta: entra.clave, producto: remera.id, estado: 'ok', recibido: { [remera.talles[0].id]: 30, [remera.talles[1].id]: 15 } });
   assert.equal(r.status, 200, JSON.stringify(r.data));

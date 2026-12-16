@@ -197,6 +197,10 @@
 .dep-verif-filtro.on { background: var(--ui-info-soft); color: var(--ui-info-ink); border-color: var(--ui-info); }
 .dep-verif-filtro .dep-sentido-n { margin-left: auto; }
 
+.dep-dia-prob { color: var(--ui-negative-ink); font-weight: 700; }
+.dep-dia.on .dep-dia-prob { color: inherit; }
+.dep-aviso.verde { background: var(--ui-positive-soft); color: var(--ui-positive-ink); }
+
 /* Tablet: la lista más angosta. */
 @media (max-width: 1100px) {
   .dep-cuerpo { grid-template-columns: minmax(300px, 360px) 1fr; }

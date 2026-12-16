@@ -2,6 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { http, Icon, fmtRelative, fmtDate, Cargando, AvisoError, useMeta, useToast, recordUrl, esOperaciones } from '../lib';
+import { filaClic } from '../botones';
 import { Modal, useCierreAlta } from '../components';
 import { Select } from '../Select';
 import { BotonArchivos, SoltarBocetos } from './Bocetos';
@@ -150,7 +151,7 @@ export default function DocumentosPage() {
               <th className="nosort">Visitantes</th><th className="nosort">Visitas</th><th className="nosort">Última visita</th><th className="nosort">Subido por</th></tr></thead>
             <tbody>
               {docs.map((d) => (
-                <tr key={d.id} onClick={() => abrir(d.id)} style={{ cursor: 'pointer' }}>
+                <tr key={d.id} className="fila-clic" {...filaClic(() => abrir(d.id))}>
                   <td><span className="row" style={{ gap: 12, alignItems: 'center' }}><Tapa id={d.id} tiene={!!d.tiene_tapa} alto={48} /><b>{d.nombre}</b></span></td>
                   <td>{CATEGORIA[d.categoria] ?? d.categoria}</td>
                   <td className="num">{d.paginas ?? '—'}</td>

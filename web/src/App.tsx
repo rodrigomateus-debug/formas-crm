@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent as TeclaEvent } from 'r
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, type CrmRecord, type ObjectType, type User } from './lib';
+import { opcionMenu } from './botones';
 import { Avatar, CreateRecord, Modal, UserChip } from './components';
 import Home from './pages/Home';
 import ObjectIndex from './pages/ObjectIndex';
@@ -239,9 +240,9 @@ function CreateMenu() {
       {open && (
         <div className="popover" style={{ right: 0, top: 42 }}>
           {(Object.keys(OBJECTS) as ObjectType[]).filter((t) => (!produccion || t === 'order') && (!marketing || t === 'contact' || t === 'company') && !(sinPedido && t === 'order')).map((t) => (
-            <div key={t} className="opt" onClick={() => { setType(t); setOpen(false); }}><Icon name={t} size={16} />{OBJECTS[t].single}</div>
+            <div key={t} className="opt" {...opcionMenu(() => { setType(t); setOpen(false); })}><Icon name={t} size={16} />{OBJECTS[t].single}</div>
           ))}
-          {encargos && <div className="opt" onClick={() => { setEncargo(true); setOpen(false); }}><Icon name="route" size={16} />Encargo</div>}
+          {encargos && <div className="opt" {...opcionMenu(() => { setEncargo(true); setOpen(false); })}><Icon name="route" size={16} />Encargo</div>}
         </div>
       )}
       {type && <CreateRecord type={type} onClose={() => setType(null)} />}

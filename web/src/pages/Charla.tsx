@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, propOf, type ObjectType } from '../lib';
+import { filaClic } from '../botones';
 import { PropertyInput } from '../components';
 import { abrirLlamada, useCharlaEnCurso } from '../CharlaLlamada';
 
@@ -239,7 +240,7 @@ function Equipo({ onAbrir }: { onAbrir: (id: number) => void }) {
       <tbody>{res.data.charlas.map((f) => {
         const [est, nivel] = ESTADO[f.estado] ?? [f.estado, 'info'];
         return (
-          <tr key={f.id} className="clickable" onClick={() => onAbrir(f.id)}>
+          <tr key={f.id} className="fila-clic" {...filaClic(() => onAbrir(f.id))}>
             <td>{diaMes(f.semana)}</td><td>{f.vendedora}</td><td><span className={`tag ${nivel}`}>{est}</span></td><td>{f.temas}</td><td>{minutos(f.duracion_seg)}</td>
             <td>{f.pendientes || ''}</td><td>{f.aprobadas || ''}</td>
           </tr>

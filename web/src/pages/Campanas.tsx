@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, recordUrl } from '../lib';
+import { filaClic } from '../botones';
 import { Modal, RecordPicker } from '../components';
 import { Select } from '../Select';
 import { MOTIVOS } from './Segmentos';
@@ -75,8 +76,8 @@ export function CampanasPanel() {
             <thead><tr><th className="nosort">Campaña</th><th className="nosort">Estado</th><th className="nosort">A quién</th><th className="nosort">Cuándo</th><th className="nosort num">Llegaron</th><th className="nosort num">Salteados</th></tr></thead>
             <tbody>
               {cs.map((c) => (
-                <tr key={c.id} onClick={() => nav(`/marketing/campanas/${c.id}`)} style={{ cursor: 'pointer' }}>
-                  <td><b>{c.nombre}</b><div className="small muted">{c.asunto}</div></td>
+                <tr key={c.id} className="fila-clic" {...filaClic(() => nav(`/marketing/campanas/${c.id}`))}>
+                  <td><Link to={`/marketing/campanas/${c.id}`} className="fila-enlace" tabIndex={-1} onClick={(e) => e.stopPropagation()}><b>{c.nombre}</b></Link><div className="small muted">{c.asunto}</div></td>
                   <td><EstadoCampana estado={c.estado} />{c.modo === 'prueba' && ['enviando', 'enviada', 'pausada'].includes(c.estado) && <div className="small muted">simulada</div>}</td>
                   <td className="small">{c.segmento ?? <span className="muted">Sin segmento</span>}{c.tema && <div className="muted">{tema(c.tema)}</div>}</td>
                   <td className="small muted">{c.terminada_at ? horaAr(c.terminada_at) : c.programada_para ? horaAr(c.programada_para) : `Cambiada ${fmtDate(c.updated_at)}`}</td>

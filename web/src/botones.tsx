@@ -1,7 +1,7 @@
 // Piezas de los clickeables del Hub, para que cada función se vea igual en todas las pantallas (docs/BOTONES.md).
 // Los botones de acción siguen siendo <button className="btn …">: principal (primary), secundario (sin variante),
 // liviano (ghost) y peligro (danger). Acá van los que tienen una regla que conviene no olvidar.
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ButtonHTMLAttributes, KeyboardEvent, ReactNode, SyntheticEvent } from 'react';
 import { Icon } from './lib';
 
 type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>;
@@ -53,4 +53,23 @@ export function BotonAgregar({ children, chico = true, className = '', type = 'b
       <Icon name="plus" size={chico ? 14 : 16} />{children}
     </button>
   );
+}
+
+// Fila de tabla que abre algo: se clickea, se llega con Tab y se abre con Enter (docs/BOTONES.md, «Fila clickeable»).
+export function filaClic(abrir: () => void) {
+  return {
+    tabIndex: 0,
+    onClick: abrir,
+    onKeyDown: (e: KeyboardEvent) => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); abrir(); } },
+  };
+}
+
+// Opción de un menú hecho a mano: con teclado y rol de menú, como las de MenuMas.
+export function opcionMenu(elegir: (e: SyntheticEvent) => void) {
+  return {
+    role: 'menuitem' as const,
+    tabIndex: 0,
+    onClick: elegir,
+    onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); elegir(e); } },
+  };
 }

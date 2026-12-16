@@ -430,10 +430,11 @@ export default function CronogramaPage() {
         {/* La leyenda de colores, en la fila del título (en el lugar que sobra), no en un renglón propio: así la cabecera
             ocupa menos (pedido de Rodrigo del 20/11/2026). */}
         {vista !== 'ruta' && <div className="cr-leyenda small">{CARRILES.map((c) => <span key={c.k} className={`cr-k-${c.k}`} title={c.ayuda}><i />{c.nombre}</span>)}<span className="cr-k-X" title="Lo que alguien pidió en Recorridos"><i />Encargos</span></div>}
-        <div className="row" role="group" aria-label="Vista">
-          <button type="button" className={`btn sm${vista === 'semana' ? ' primary' : ''}`} aria-pressed={vista === 'semana'} onClick={() => ir({ vista: null })}><Icon name="calendar" size={14} />Semana</button>
-          <button type="button" className={`btn sm${vista === 'dia' ? ' primary' : ''}`} aria-pressed={vista === 'dia'} onClick={() => verDia(dia)} title="Un día expandido, con todo ordenado"><Icon name="board" size={14} />Día</button>
-          {!privado && <button type="button" className={`btn sm${vista === 'ruta' ? ' primary' : ''}`} aria-pressed={vista === 'ruta'} onClick={() => ir({ vista: 'ruta', dia })}><Icon name="route" size={14} />Ruta del día</button>}
+        {/* Cambiar de vista: el mismo selector que Tabla/Tablero, nunca azul lleno (docs/BOTONES.md). */}
+        <div className="seg" role="group" aria-label="Vista">
+          <button type="button" className={vista === 'semana' ? 'on' : ''} aria-pressed={vista === 'semana'} onClick={() => ir({ vista: null })}><Icon name="calendar" size={14} />Semana</button>
+          <button type="button" className={vista === 'dia' ? 'on' : ''} aria-pressed={vista === 'dia'} onClick={() => verDia(dia)} title="Un día expandido, con todo ordenado"><Icon name="board" size={14} />Día</button>
+          {!privado && <button type="button" className={vista === 'ruta' ? 'on' : ''} aria-pressed={vista === 'ruta'} onClick={() => ir({ vista: 'ruta', dia })}><Icon name="route" size={14} />Ruta del día</button>}
         </div>
       </div>
 

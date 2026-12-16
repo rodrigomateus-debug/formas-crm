@@ -1452,8 +1452,8 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
       )}
       {agregar && (
         <div className="panel-body stack" onKeyDown={alEsc(() => setAgregar(''))}>
-          <div className="btn-group" role="group" aria-label="Cómo se relacionan">
-            {(['junto', 'aparte'] as const).map((m) => <button key={m} type="button" className={`btn sm${agregar === m ? ' primary' : ''}`} aria-pressed={agregar === m} onClick={() => setAgregar(m)}>{MODOS[m]}</button>)}
+          <div className="seg" role="group" aria-label="Cómo se relacionan" style={{ alignSelf: 'flex-start' }}>
+            {(['junto', 'aparte'] as const).map((m) => <button key={m} type="button" className={agregar === m ? 'on' : ''} aria-pressed={agregar === m} onClick={() => setAgregar(m)}>{MODOS[m]}</button>)}
           </div>
           <div className="small muted">{agregar === 'junto' ? 'Cada una mantiene su ficha, pero el estado del cliente y las compras se calculan con las de todas.' : 'Quedan vinculadas y cada una se mide con sus propias compras.'}</div>
           <RecordPicker type="company" exclude={[record.id, ...items.map((i) => i.id)]} onPick={(r) => cambiar(r.id, agregar)} />
@@ -1501,9 +1501,9 @@ function AssocCard({ type, record, toType, items, onChange, onPeek, grupo }: {
 
 function PestanasGrupo({ grupo, delGrupo, onCambiar }: { grupo: GrupoVista; delGrupo: boolean; onCambiar: (v: boolean) => void }) {
   return (
-    <div className="btn-group" role="group" aria-label="De esta empresa o de todo el grupo" style={{ margin: '0 12px 8px' }}>
-      <button type="button" className={`btn sm${!delGrupo ? ' primary' : ''}`} aria-pressed={!delGrupo} onClick={() => onCambiar(false)}>Esta empresa</button>
-      <button type="button" className={`btn sm${delGrupo ? ' primary' : ''}`} aria-pressed={delGrupo} onClick={() => onCambiar(true)} title={grupo.empresas.map((e) => e.name).join(' + ')}>Del grupo {grupo.nombre}</button>
+    <div className="seg" role="group" aria-label="De esta empresa o de todo el grupo" style={{ margin: '0 12px 8px' }}>
+      <button type="button" className={!delGrupo ? 'on' : ''} aria-pressed={!delGrupo} onClick={() => onCambiar(false)}>Esta empresa</button>
+      <button type="button" className={delGrupo ? 'on' : ''} aria-pressed={delGrupo} onClick={() => onCambiar(true)} title={grupo.empresas.map((e) => e.name).join(' + ')}>Del grupo {grupo.nombre}</button>
     </div>
   );
 }

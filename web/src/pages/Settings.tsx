@@ -280,8 +280,12 @@ function Users() {
           return (
             <tr key={u.id} className={u.active ? undefined : 'inactivo'}>
               <td className="usuario"><span className="user-chip"><Avatar name={u.name} photo={u.photo_url} />
-                <span className="usuario-txt"><span className="ellipsis" title={u.name}>{u.name}</span>{u.email.endsWith('@deposito.invalid')
-                  ? <span className="ellipsis muted" title="Sin mail: entra con su código de 8 números.">Sin mail · entra con código</span>
+                <span className="usuario-txt"><span className="ellipsis" title={u.name}>{u.name}</span>{esDeposito(u)
+                  // Perfil Depósito: el código de ingreso a la vista, bajo el nombre (la llave del final de la fila queda fuera de la
+                  // pantalla en una compu común; Rodrigo 16/12/2026: «de qué llave amarilla me hablás, no veo nada»).
+                  ? <button type="button" className={`codigo-link${u.tiene_codigo ? '' : ' falta'}`} onClick={() => setCodigo(u)}
+                      title={u.tiene_codigo ? 'Dar un código nuevo o sacarlo' : 'Todavía no tiene código: darle uno'}>
+                      <Icon name="key" size={12} />{u.tiene_codigo ? 'Código' : 'Dar código'}</button>
                   : <span className="ellipsis muted" title={u.email}>{u.email}</span>}</span></span></td>
               <td>{perfilesPick(perfilesDe(u), (v) => patch(u.id, { perfiles: v }), true, u.name)}</td>
               <td>{u.role === 'admin'

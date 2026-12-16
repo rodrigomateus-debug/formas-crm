@@ -90,6 +90,24 @@ export const PRODUCCION_TOOLS: Tool[] = [
     },
   },
   {
+    name: 'produccion_editar_lote',
+    description: 'Editar en lote en Producción (como seleccionar varios renglones en la tabla y usar la barra de abajo): el mismo cambio en varios artículos, de uno o de varios PDV, hasta 300 por vez. '
+      + '`tareas`: task_id de artículos y/o de PDV (de la herramienta produccion). Un PDV suma sus artículos abiertos (`con_articulos: false` para no sumarlos) y, en asignados y entrega_real, se cambia él también. '
+      + '`campo`: estado, asignados, proveedor, impresor o una fecha (entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor); `valor` como en produccion_editar (una fecha en null la borra). '
+      + 'En asignados, `modo`: reemplazar (default: quedan esas personas), sumar o sacar (sobre las que ya tiene cada uno). '
+      + 'Cada uno pasa por los mismos permisos, validaciones e historial que de a uno (otra unidad que se trabaja en ClickUp, un kit cuyo estado sale de sus piezas…): '
+      + 'devuelve `cambiados`, `fallas` (cuáles no, con el motivo; el resto queda cambiado) y cómo quedaron los PDV. Cambiar entrega_real actualiza la «Fecha real de entrega» de los pedidos y avisa como de a uno. '
+      + 'Solo Producción y administradores.',
+    inputSchema: {
+      type: 'object',
+      properties: { tareas: { type: 'array', items: { type: 'string' } }, campo: { type: 'string' }, valor: {},
+        modo: { type: 'string', enum: ['reemplazar', 'sumar', 'sacar'], description: 'Solo asignados.' },
+        con_articulos: { type: 'boolean', description: 'Un PDV de la lista suma sus artículos abiertos (default true).' } },
+      required: ['tareas', 'campo'],
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/lote', { body: { tareas: a.tareas, campo: a.campo, valor: a.valor ?? null, modo: a.modo, con_articulos: a.con_articulos } }),
+  },
+  {
     name: 'produccion_agregar_pieza',
     description: 'Agrega una pieza a un kit que Producción desglosa (por ejemplo «Taza» dentro de «Kit desayuno»): `kit` es el task_id del artículo del kit. Solo Producción y administradores.',
     inputSchema: { type: 'object', properties: { kit: { type: 'string' }, nombre: { type: 'string' } }, required: ['kit', 'nombre'] },

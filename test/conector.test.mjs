@@ -289,6 +289,9 @@ test('conector: producción, con los perfiles de la pantalla', async () => {
   await igual(await deVera('produccion_agregar_pieza', { kit: `k-${RUN}`, nombre: 'Taza' }), 'POST', `/produccion/k-${RUN}/piezas`, { nombre: 'Taza' }, vera);
   // Producción: una tarea que no está da el mismo aviso que la pantalla.
   await igual(await deSole('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, sole);
+  // Editar en lote: Logística no edita (403, como la pantalla); Producción, lo mismo que la pantalla.
+  await igual(await deLu('produccion_editar_lote', { tareas: [`no-existe-${RUN}`], campo: 'estado', valor: 'pdv' }), 'POST', '/produccion/lote', { tareas: [`no-existe-${RUN}`], campo: 'estado', valor: 'pdv' }, lu);
+  await igual(await deSole('produccion_editar_lote', { tareas: [], campo: 'estado', valor: 'pdv' }), 'POST', '/produccion/lote', { tareas: [], campo: 'estado', valor: 'pdv' }, sole);
   // La configuración (y la réplica a ClickUp): Producción la mira; cambiarla es de administradores.
   const cfg = await deSole('produccion_config', {});
   assert.equal(typeof cfg.structuredContent.replica_clickup, 'boolean');

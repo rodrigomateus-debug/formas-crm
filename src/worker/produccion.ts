@@ -872,7 +872,9 @@ async function escribir(env: Env, method: string, path: string, body?: unknown) 
 // `libre`: desde el cronograma (cronograma.ts), que ya controló quién puede y vale para todas las unidades: Logística
 // mueve fechas y marca lo hecho también en los PDV que producción sigue trabajando en ClickUp. `sinRefrescar`: quien
 // llama relee el PDV una sola vez al final.
-export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo: string, valor: unknown, opts: { libre?: boolean; sinRefrescar?: boolean } = {}) {
+// `sinVista` (editar en lote): no relee el PDV para devolverlo; `sinArticulos`: reasignar el PDV no pasa sus artículos a las
+// mismas personas (en lote, cada artículo elegido se cambia aparte).
+export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo: string, valor: unknown, opts: { libre?: boolean; sinRefrescar?: boolean; sinVista?: boolean; sinArticulos?: boolean } = {}) {
   const db = env.DB;
   if (!opts.libre && !puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Producción la editan las usuarias con perfil Producción y los administradores.');
   if (!(EDITABLES as readonly string[]).includes(campo)) throw new HttpError(400, `No se puede editar «${campo}» desde el CRM.`);
@@ -920,7 +922,7 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     local = { asignados: JSON.stringify(nuevos) };
     // Reasignar el PDV pasa también sus artículos abiertos a las mismas personas (sin los servicios, que no se producen).
     // Cada artículo se puede cambiar aparte después.
-    if (fila.es_pdv) await reasignarArticulos(env, fila, nuevos);
+    if (fila.es_pdv && !opts.sinArticulos) await reasignarArticulos(env, fila, nuevos);
   } else if ((FECHAS as readonly string[]).includes(c)) {
     const v = valor == null ? '' : String(valor).slice(0, 10);
     if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new HttpError(400, 'La fecha tiene que ser AAAA-MM-DD.');
@@ -964,7 +966,7 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
   if (!opts.sinRefrescar && (c === 'estado' || (c === 'entrega_real' && fila.es_pdv))) {
     await refrescarPdv(env, ctx, fila.pdv_task).catch((e) => console.error('produccion: refrescar', fila.pdv_task, (e as Error).message));
   }
-  return pdvVista(db, fila.pdv_task);
+  return opts.sinVista ? null : pdvVista(db, fila.pdv_task);
 }
 
 // Un producto con talles (talles.ts) se edita entero, desde su renglón: el mismo cambio en cada talle (cada uno es su
@@ -989,6 +991,75 @@ export async function editarProduccionGrupo(env: Env, ctx: Ctx, tareas: unknown,
     ? `${fallas.length === 1 ? 'Un talle quedó' : `${fallas.length} talles quedaron`} como estaba${fallas.length === 1 ? '' : 'n'}: ${(fallas[0].reason as Error).message}`
     : null;
   return { pdv: await pdvVista(db, pdvTask), error };
+}
+
+// Editar en lote (pedido de Producción del 16/12/2026, como la barra «Selección: N tareas» de ClickUp): el mismo cambio
+// en varios artículos, de uno o de varios PDV. Cada uno pasa por editarProduccion, con los mismos permisos, validaciones e
+// historial que de a uno; los que no se pueden (otra unidad, un kit cuyo estado sale de sus piezas…) se informan con el
+// motivo y el resto queda cambiado.
+// `tareas`: artículos y/o PDV. Un PDV, en asignados y entrega real (sus campos propios), se cambia él también; con
+// `con_articulos` (por defecto sí; la pantalla manda los artículos que se ven y pone false) suma sus artículos abiertos.
+// `modo` (solo asignados): 'reemplazar' (default) deja a esas personas; 'sumar' las agrega y 'sacar' las quita, a cada
+// uno sobre los que ya tiene.
+export const LOTE_MAX = 300;
+const DEL_PDV: readonly string[] = ['asignados', 'entrega_real'];
+export async function editarProduccionLote(env: Env, ctx: Ctx, b: { tareas?: unknown; campo?: unknown; valor?: unknown; modo?: unknown; con_articulos?: unknown }) {
+  const db = env.DB;
+  if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Producción la editan las usuarias con perfil Producción y los administradores.');
+  const campo = String(b.campo ?? '');
+  if (!(EDITABLES as readonly string[]).includes(campo) || campo === 'cantidad_controlada') throw new HttpError(400, `No se puede cambiar «${campo}» en lote.`);
+  const modo = b.modo == null || b.modo === '' ? 'reemplazar' : String(b.modo);
+  if (!['reemplazar', 'sumar', 'sacar'].includes(modo) || (modo !== 'reemplazar' && campo !== 'asignados')) throw new HttpError(400, '`modo` (sumar o sacar) es solo para asignados.');
+  const ids = [...new Set((Array.isArray(b.tareas) ? b.tareas : []).map((t) => String(t ?? '').trim()).filter(Boolean))];
+  if (!ids.length) throw new HttpError(400, 'Elegí al menos un artículo o un PDV.');
+  if (ids.length > LOTE_MAX) throw new HttpError(400, `Son demasiados juntos: hasta ${LOTE_MAX} por vez.`);
+  type F = { task_id: string; pdv_task: string; es_pdv: number; nombre: string; estado: string; asignados: string | null; kit_task: string | null };
+  const sel = (sql: string, v: string[]) => db.prepare(`SELECT task_id, pdv_task, es_pdv, nombre, estado, asignados, kit_task FROM produccion WHERE ${sql} IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(v)).all<F>().then((r) => r.results);
+  const elegidas = await sel('task_id', ids);
+  const fallas: Array<{ task_id: string; nombre: string | null; error: string }> = ids.filter((id) => !elegidas.some((f) => f.task_id === id))
+    .map((id) => ({ task_id: id, nombre: null, error: 'Ya no está en Producción: actualizá la pantalla.' }));
+  const pdvs = elegidas.filter((f) => f.es_pdv);
+  let arts = elegidas.filter((f) => !f.es_pdv);
+  if (pdvs.length && b.con_articulos !== false) {
+    const suyos = (await sel('pdv_task', pdvs.map((p) => p.task_id))).filter((f) => !f.es_pdv && !CERRADOS.includes(f.estado));
+    arts = [...arts, ...suyos.filter((f) => !arts.some((a) => a.task_id === f.task_id))];
+  }
+  // Un kit con piezas no cambia de estado a mano: sale de sus piezas (si están elegidas, se cambian ellas).
+  let objetivo = [...(DEL_PDV.includes(campo) ? pdvs : []), ...arts];
+  if (campo === 'estado') {
+    const conPiezas = new Set((await db.prepare('SELECT DISTINCT kit_task FROM produccion WHERE kit_task IN (SELECT value FROM json_each(?))')
+      .bind(JSON.stringify(arts.map((a) => a.task_id))).all<{ kit_task: string }>()).results.map((r) => r.kit_task));
+    for (const a of arts) if (conPiezas.has(a.task_id)) fallas.push({ task_id: a.task_id, nombre: a.nombre, error: 'Es un kit: su estado sale de sus piezas.' });
+    objetivo = objetivo.filter((a) => !conPiezas.has(a.task_id));
+  }
+  if (!objetivo.length && !fallas.length) throw new HttpError(400, pdvs.length ? 'Esos PDV no tienen artículos abiertos para cambiar.' : 'No hay nada para cambiar.');
+  const valorDe = (f: F) => {
+    if (campo !== 'asignados' || modo === 'reemplazar') return b.valor ?? null;
+    const quien = (Array.isArray(b.valor) ? b.valor : [b.valor]).map(Number).filter(Number.isFinite);
+    const antes = lista(f.asignados).map(Number);
+    return modo === 'sumar' ? [...new Set([...antes, ...quien])] : antes.filter((n) => !quien.includes(n));
+  };
+  // De a pocos a la vez (con la réplica prendida, cada uno escribe en ClickUp).
+  let cambiados = 0;
+  const errores: unknown[] = [];
+  for (let i = 0; i < objetivo.length; i += 6) {
+    const tanda = objetivo.slice(i, i + 6);
+    const res = await Promise.allSettled(tanda.map((f) => editarProduccion(env, ctx, f.task_id, campo, valorDe(f), { sinRefrescar: true, sinVista: true, sinArticulos: true })));
+    res.forEach((r, j) => {
+      if (r.status === 'fulfilled') { cambiados++; return; }
+      errores.push(r.reason);
+      fallas.push({ task_id: tanda[j].task_id, nombre: tanda[j].nombre, error: (r.reason as Error)?.message ?? String(r.reason) });
+    });
+  }
+  // Si no se pudo ninguno y todos por lo mismo (otra unidad, un valor que no va), el mismo error que con uno solo.
+  if (!cambiados && errores.length && errores.length === objetivo.length && fallas.every((f) => f.error === fallas[0].error)) throw errores[0];
+  const tocados = [...new Set(objetivo.map((f) => f.pdv_task))];
+  if (cambiados && (campo === 'estado' || campo === 'entrega_real')) {
+    for (const t of tocados) await refrescarPdv(env, ctx, t).catch((e) => console.error('produccion: refrescar', t, (e as Error).message));
+  }
+  const vistas = cambiados ? (await Promise.all(tocados.slice(0, 60).map((t) => pdvVista(db, t)))).filter(Boolean) : [];
+  return { cambiados, fallas, pdvs: vistas, cambiadas: objetivo.filter((f) => !fallas.some((x) => x.task_id === f.task_id)).map((f) => f.task_id) };
 }
 
 // «Agregar pieza» (kits desglosados, pedido de Rodrigo del 02/12/2026): Producción separa un kit que se compra entero en

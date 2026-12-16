@@ -27,6 +27,16 @@ export const DEPOSITO_TOOLS: Tool[] = [
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/deposito/dia', { query: { fecha: a.fecha } }),
   },
   {
+    name: 'deposito_buscar_pdv',
+    description: 'Busca un PDV por su número en toda la base, no solo en lo de hoy: todas sus tarjetas (entregas, retiros, ingresos del proveedor o '
+      + 'del impresor, idas al impresor), pasadas y futuras, con su fecha, hora, chofer, si ya se hizo, el control de la mesa y los bultos; más los '
+      + 'artículos que todavía no tienen fecha. Para controlar «¿cuándo sale el 31851?» o «¿ya llegó lo de tal PDV?».',
+    readOnly: true,
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: { pdv: { type: 'string', description: 'número de PDV' } }, required: ['pdv'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/deposito/buscar', { query: { pdv: String(a.pdv ?? '') } }),
+  },
+  {
     name: 'deposito_chat',
     description: 'El chat interno de un pedido de «Hoy en el depósito» (pedido_id de la tarjeta): los mensajes que se cruzan Depósito, Producción, '
       + 'Logística y administradores, sin la conversación con los comerciales ni la actividad. Con `marcar_leido` deja todo leído.',

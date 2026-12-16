@@ -198,6 +198,47 @@ export async function diaDeposito(db: D1Database, user: User, fecha?: string): P
   };
 }
 
+// Buscar un PDV en toda la base, no solo en lo de hoy (Rodrigo 16/12/2026: «que puedan buscar por número de PDV y que les
+// muestre exactamente cuándo está pactada la entrega, o si ya se entregó… aunque no esté en el día de hoy; esto es para
+// control»). Trae todas sus tarjetas (entregas, retiros, ingresos, idas al impresor), pasadas y futuras, con su fecha y su
+// estado, y lo que todavía no tiene fecha. Si sus fechas abarcan más de 200 días, las de los últimos 200.
+export interface BusquedaPdv {
+  pdv: string;
+  encontrado: boolean;
+  cliente: string | null;
+  estado: string | null;     // el estado del PDV en Producción
+  hoy: string;
+  tarjetas: TarjetaDeposito[];
+  sin_fecha: Array<{ nombre: string; cantidad: number | null; estado: string }>;   // artículos todavía sin ninguna fecha
+}
+export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise<BusquedaPdv> {
+  if (!veDeposito(user)) throw new HttpError(403, 'Hoy en el depósito es de los perfiles Depósito, Logística y Producción.');
+  const pdv = String(q ?? '').replace(/\D/g, '');
+  if (pdv.length < 3 || pdv.length > 8) throw new HttpError(400, 'Escribí el número de PDV.');
+  const hoy = hoyBsAs();
+  const cab = await db.prepare(`SELECT task_id, cliente, estado FROM produccion WHERE es_pdv = 1 AND npdv = ? ORDER BY actualizado DESC LIMIT 1`).bind(pdv)
+    .first<{ task_id: string; cliente: string | null; estado: string }>();
+  if (!cab) return { pdv, encontrado: false, cliente: null, estado: null, hoy, tarjetas: [], sin_fecha: [] };
+  const filas = (await db.prepare(`SELECT nombre, cantidad, estado, entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor
+      FROM produccion WHERE pdv_task = ? AND es_pdv = 0 AND estado NOT IN ('anulado', 'anulada', 'cancelado')`).bind(cab.task_id)
+    .all<{ nombre: string; cantidad: number | null; estado: string } & Record<'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor', string | null>>()).results;
+  // La entrega del PDV puede estar en el PDV y no en el artículo (COALESCE(a.entrega_real, p.entrega_real) del Cronograma).
+  const pdvEntrega = (await db.prepare('SELECT entrega_real FROM produccion WHERE task_id = ?').bind(cab.task_id).first<{ entrega_real: string | null }>())?.entrega_real ?? null;
+  const fechasDe = (f: typeof filas[number]) => [f.entrega_real ?? pdvEntrega, f.ingreso_proveedor, f.retiro_proveedor, f.egreso_impresor, f.retiro_impresor, f.ingreso_impresor]
+    .map((x) => (x ?? '').slice(0, 10)).filter(esDia);
+  const fechas = filas.flatMap(fechasDe).sort();
+  const sin_fecha = filas.filter((f) => !fechasDe(f).length).map((f) => ({ nombre: f.nombre, cantidad: f.cantidad, estado: f.estado }));
+  let tarjetas: TarjetaDeposito[] = [];
+  if (fechas.length) {
+    const hasta = fechas.at(-1)!;
+    const desde = fechas[0] < masDias(hasta, -199) ? masDias(hasta, -199) : fechas[0];
+    const v = await vistaCronograma(db, user, { desde, hasta });
+    tarjetas = tarjetasDeposito(v.movimientos.filter((m) => m.pdv_task === cab.task_id));
+    await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas)]);
+  }
+  return { pdv, encontrado: true, cliente: cab.cliente, estado: cab.estado, hoy, tarjetas, sin_fecha };
+}
+
 // Lo que la mesa ya terminó: hecho, o con todos sus productos controlados.
 export const terminada = (t: TarjetaDeposito) => t.hecho || (t.productos.length > 0 && t.productos.every((p) => p.control));
 

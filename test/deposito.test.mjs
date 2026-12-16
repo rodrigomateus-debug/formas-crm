@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
+const NPDV = String(7000000 + (Date.now() % 999999));   // número de PDV inventado, solo dígitos
 async function call(method, path, body, headers = {}) {
   const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   const t = await res.text();
@@ -74,7 +75,7 @@ test('perfil Depósito: sin mail, con código, y solo «Hoy en el depósito»', 
   // Claude: con el token de alguien de Depósito, solo deposito_dia.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name);
-  assert.deepEqual(nombres.sort(), ['deposito_bultos', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia']);
+  assert.deepEqual(nombres.sort(), ['deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia']);
   const r = await deDep('tools/call', { name: 'deposito_dia', arguments: { fecha: '2026-12-15' } });
   assert.equal(r.isError, undefined, r.content?.[0]?.text);
   assert.equal(JSON.parse(r.content[0].text).hoy, '2026-12-15');
@@ -191,7 +192,7 @@ test('perfil Depósito: el chat interno del pedido, y nada de la conversación d
   // Claude, igual.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name).sort();
-  assert.deepEqual(nombres, ['deposito_bultos', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia']);
+  assert.deepEqual(nombres, ['deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia']);
   const leer = await deDep('tools/call', { name: 'deposito_chat', arguments: { pedido_id: pedido.id } });
   assert.equal(leer.isError, undefined, leer.content?.[0]?.text);
   assert.equal(JSON.parse(leer.content[0].text).mensajes.length, 3);
@@ -211,7 +212,7 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   const DIA = '2026-11-18';
   const pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${RUN} · Control` } })).data;
   const P = `c${RUN}`;
-  sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado) VALUES ('${P}', ${pedido.id}, '${P}', 1, 'PDV', '7${RUN.slice(-4)}', 'Cliente Prueba ${RUN}', 'en produccion')`);
+  sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado) VALUES ('${P}', ${pedido.id}, '${P}', 1, 'PDV', '${NPDV}', 'Cliente Prueba ${RUN}', 'en produccion')`);
   sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, cantidad, estado, ingreso_proveedor, entrega_real) VALUES
     ('${P}a', ${pedido.id}, '${P}', 0, 'Gorra ${RUN}', 100, 'listo para entregar', '${DIA}', '${DIA}'),
     ('${P}m', ${pedido.id}, '${P}', 0, 'Remera ${RUN} - M', 30, 'listo para entregar', '${DIA}', NULL),
@@ -220,7 +221,7 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   sql(`UPDATE produccion SET talle = CASE task_id WHEN '${P}m' THEN 'M' ELSE 'L' END, grupo_talle = 'remera' WHERE task_id IN ('${P}m', '${P}l')`);
 
   const dia = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data;
-  const mias = dia.tarjetas.filter((t) => t.pdv === `7${RUN.slice(-4)}`);
+  const mias = dia.tarjetas.filter((t) => t.pdv === NPDV);
   const entra = mias.find((t) => t.sentido === 'entra'), sale = mias.find((t) => t.sentido === 'sale');
   assert.ok(entra && sale, JSON.stringify(mias.map((t) => t.clave)));
   assert.ok(dia.motivos.includes('Llegaron menos'));
@@ -306,10 +307,23 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   // Deshacer el control.
   assert.equal((await ctl({ tarjeta: entra.clave, producto: gorraE.id, estado: null })).data.control, null);
 
+  // Buscar el PDV en toda la base (Rodrigo 16/12/2026), aunque no sea de hoy: sus tarjetas con fecha y estado.
+  const busR = await call('GET', `/deposito/buscar?pdv=${NPDV}`, undefined, D);
+  const bus = busR.data;
+  assert.equal(bus.encontrado, true);
+  assert.ok(bus.tarjetas.some((t) => t.clave === entra.clave) && bus.tarjetas.some((t) => t.clave === sale.clave), JSON.stringify(bus.tarjetas.map((t) => t.clave)));
+  assert.ok(bus.tarjetas.every((t) => t.pdv === NPDV));
+  assert.equal((await call('GET', '/deposito/buscar?pdv=99999999', undefined, D)).data.encontrado, false);
+  assert.equal((await call('GET', '/deposito/buscar?pdv=x', undefined, D)).status, 400);
+  const vendeB = await usuario('vende-bus', { profile: 'comercial' });
+  assert.equal((await call('GET', `/deposito/buscar?pdv=${NPDV}`, undefined, { 'x-dev-user': vendeB.email })).status, 403);
+
   // Claude.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name).sort();
-  assert.deepEqual(nombres, ['deposito_bultos', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia']);
+  assert.deepEqual(nombres, ['deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia']);
+  const busMcp = await deDep('tools/call', { name: 'deposito_buscar_pdv', arguments: { pdv: NPDV } });
+  assert.ok(JSON.parse(busMcp.content[0].text).tarjetas.length >= 2);
   const viaMcp = await deDep('tools/call', { name: 'deposito_controlar', arguments: { tarjeta: entra.clave, producto: gorraE.id, estado: 'ok', recibido: 100 } });
   assert.equal(viaMcp.isError, undefined, viaMcp.content?.[0]?.text);
   const deLu = mcp(await tokenDe(lu));

@@ -91,3 +91,5 @@ for (let i = 0, n = 0; i < stmts.length; i += 200, n++) {
   await new Promise((r) => setTimeout(r, 2000));
 }
 console.log(`Aplicado: ${campos.length} campos, ${asocs.length} asociaciones, ${stmts.length} sentencias.`);
+if (process.env.APLICAR !== 'si') console.log('Negocios abiertos por vendedor:', JSON.stringify(run(`SELECT r.owner_id, COUNT(*) n FROM records r JOIN stages s ON s.id = r.stage_id
+  WHERE r.object_type = 'deal' AND r.archived = 0 AND r.owner_id IN (${own}) AND COALESCE(s.is_closed, 0) = 0 GROUP BY r.owner_id`)));

@@ -306,6 +306,23 @@ cada vez que ese producto se vuelve a vender, aparece sola.
   Se eligen varias a la vez o se pegan en el texto (Ctrl+V). Después, quien escribió la nota o un administrador agrega o
   saca fotos desde «Editar» (se guarda en el momento; la sacada queda en Drive).
 
+## Aviso a Producción de los pedidos listos para avanzar (pedido de Rodrigo del 16/12/2026)
+
+Hasta el 16/12/2026, cuando un comercial pasaba un pedido a «Listo para producción», a Producción no le llegaba nada.
+Ahora (`src/worker/produccionAvisos.ts`):
+
+- **«Pedido nuevo para producción»** (`pdv_nuevo`): a todas las personas con perfil Producción, en la campanita y por mail
+  a quien tiene «Avisos por mail». Dice PDV, cliente, comercial, entrega pactada y cuántos productos. Sale enseguida cuando
+  el comercial cambia la etapa (también desde Claude) y, para los pedidos que nacen ya listos o cuyo PDV se arma después,
+  en la corrida de cada 10 minutos. Una sola vez por pedido. Lo que ya esperaba cuando se publicó no se avisa como nuevo
+  (`settings.produccion_aviso_nuevo_desde`).
+- **«Sigue sin avanzar»** (`pdv_sin_avanzar`): una vez por día hábil desde las 9 (sin feriados), los que están listos
+  para producción desde antes de hoy y todavía no tienen ningún producto movido de «pdv». Una sola vez por pedido.
+- Mismo criterio que «Listos para avanzar» en la pantalla: pedido en «Listo para producción» y todos sus productos
+  abiertos en «pdv» o «ingreso de pedido». Asignarse no alcanza; mover un producto, sí.
+- **Quién**: solo el perfil Producción (no Logística, comerciales ni administradores, salvo que tengan perfil Producción).
+- **Conector**: `produccion_avisos_nuevos` (administradores) los manda ya; lo que llegó se ve con `notificaciones`.
+
 ## Cómo está hecho
 
 | Qué | Dónde |

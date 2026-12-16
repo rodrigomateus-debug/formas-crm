@@ -307,6 +307,9 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       // Producción (avisarVendedoresPdv): artículos completos o entregado completo.
       : r.kind === 'pdv_completo' || r.kind === 'pdv_entregado' || r.kind === 'pdv_vence'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.detalle ?? '', url: `${APP_URL(env)}/orders/${r.record_id}` }
+      // A Producción (produccionAvisos.ts): un pedido nuevo listo para producción, o que sigue sin avanzar.
+      : r.kind === 'pdv_nuevo' || r.kind === 'pdv_sin_avanzar'
+      ? { titulo: r.rec_name || 'Pedido', detalle: r.detalle ?? '', url: `${APP_URL(env)}/orders/${r.record_id}` }
       : r.kind === 'entrega'
       ? { titulo: r.rec_name || 'Pedido', detalle: r.entrega === 'diferencias' ? `con diferencias${r.falta ? ` · falta ${r.falta}` : ''}` : `falta ${r.falta ?? 'entregar'}`, url: `${APP_URL(env)}/orders/${r.record_id}` }
       // Facturación desde el Hub (facturacion.ts): el pedido ya está facturado (a la vendedora y su back office) y las novedades
@@ -344,7 +347,8 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : charlas.length === rows.length
       ? (rows[0].detalle ?? 'Tu charla de la semana').slice(0, 120)
       : pdvs.length === rows.length
-      ? (rows.length === 1 ? `${rows[0].kind === 'pdv_entregado' ? 'Entrega completada' : rows[0].kind === 'pdv_vence' ? 'Vence mañana' : 'Artículos completos'}: ${rows[0].rec_name ?? 'un pedido'}`
+      ? (rows.length === 1 ? `${rows[0].kind === 'pdv_entregado' ? 'Entrega completada' : rows[0].kind === 'pdv_vence' ? 'Vence mañana' : rows[0].kind === 'pdv_nuevo' ? 'Pedido nuevo para producción'
+        : rows[0].kind === 'pdv_sin_avanzar' ? 'Sigue sin avanzar' : 'Artículos completos'}: ${rows[0].rec_name ?? 'un pedido'}`
         : `${rows.length} novedades de Producción`)
       : facturados.length === rows.length
       ? (rows.length === 1 ? `Ya está facturado: ${rows[0].rec_name ?? 'tu pedido'}` : `${rows.length} pedidos tuyos ya están facturados`)
@@ -377,6 +381,8 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Artículos completos (listos para entregar)', lineas.filter((_, i) => rows[i].kind === 'pdv_completo')],
       ['Entregas completadas', lineas.filter((_, i) => rows[i].kind === 'pdv_entregado')],
       ['Vencen mañana y todavía no están listos', lineas.filter((_, i) => rows[i].kind === 'pdv_vence')],
+      ['Pedidos nuevos listos para producción', lineas.filter((_, i) => rows[i].kind === 'pdv_nuevo')],
+      ['Siguen sin avanzar (listos para producción desde antes de hoy)', lineas.filter((_, i) => rows[i].kind === 'pdv_sin_avanzar')],
       ['Facturación', lineas.filter((_, i) => rows[i].kind === 'facturacion')],
       ['Charla semanal', lineas.filter((_, i) => rows[i].kind === 'charla')],
       ['No conformidades', lineas.filter((_, i) => rows[i].kind === 'nc')],

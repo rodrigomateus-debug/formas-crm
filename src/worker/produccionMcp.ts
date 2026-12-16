@@ -158,6 +158,16 @@ export const PRODUCCION_TOOLS: Tool[] = [
       : llamarApi(env, ctx, exec, 'POST', '/produccion/traer-pedidos', { body: {} })),
   },
   {
+    name: 'produccion_avisos_nuevos',
+    description: 'El aviso a Producción de los pedidos listos para avanzar (administradores): a todas las personas con perfil Producción, en la campanita y por '
+      + 'mail (a quien tiene «Avisos por mail»), cada pedido que el comercial pasó a «Listo para producción» y que todavía no tiene ningún producto movido de «pdv» '
+      + '(`pdv_nuevo`, una vez por pedido), y el recordatorio de los que siguen sin avanzar desde antes de hoy (`pdv_sin_avanzar`, una vez por pedido). '
+      + 'Sale solo: el aviso cuando el comercial cambia la etapa y cada 10 minutos, el recordatorio los días hábiles desde las 9. Esto los manda ya '
+      + '(cuidado: avisa a gente de verdad). Devuelve cuántos pedidos y cuántos avisos de cada uno. Lo que llegó se ve con la herramienta notificaciones.',
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/avisos-nuevos', { body: {} }),
+  },
+  {
     name: 'produccion_de_empresa',
     description: 'Lo que está en producción en un proveedor o un impresor (empresa del CRM): cada artículo abierto con su PDV, cliente, estado, cantidad, '
       + 'fechas de ingreso y retiro y si la empresa está como proveedor o impresor. No está en los perfiles Ventas ni Marketing.',

@@ -27,8 +27,9 @@ es lo que se prende en esa lamparita.
 - **Mías**: las que propuso cada uno. Mientras está pendiente se puede **corregir** o **borrar**.
 
 Chispín conserva su rincón abajo a la derecha. Sigue el puntero, saluda y mira el texto mientras escribís.
-Al guardar una idea le llega un avión de papel. Se pone los anteojos con el moño de Formas al recibir la idea,
-al confirmar tu voto o al tocar su retrato. Cuando una idea se concreta, salta entre papelitos.
+Al guardar una idea le llega un avión de papel. Chispín abre los ojos y junta las manitos para pedir votos.
+También hace ese gesto en el aviso de ideas nuevas. Se pone los anteojos con el moño de Formas al confirmar
+tu voto o al tocar su retrato. Cuando una idea se concreta, salta entre papelitos.
 
 Al ganar un negocio levanta la copa. Cuando entra el anticipo se pone los anteojos y reparte billetes.
 Al quedar listo un pedido recibe la caja y aplaude. Cuando se entrega despide al camión y muestra la tilde.

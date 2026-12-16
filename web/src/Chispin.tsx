@@ -25,7 +25,7 @@ const guardar = (k: string, v: string) => { try { localStorage.setItem(`chispin.
 // ---------- Abrir el buzón desde otro lado (la campanita) ----------
 let abrirDesdeAfuera: ((id?: number) => void) | null = null;
 export function abrirChispin(id?: number) { abrirDesdeAfuera?.(id); }
-// Los anteojos de sol (al proponer o votar): lo llaman el buzón y los botones de votar.
+// Los botones de voto avisan al personaje después de que el Hub confirma el voto.
 let fachaDesdeAfuera: (() => void) | null = null;
 const conFacha = () => fachaDesdeAfuera?.();
 
@@ -476,7 +476,7 @@ function Anteojos() {
   );
 }
 
-type Animo = '' | 'saluda' | 'mira' | 'feliz' | 'duerme' | 'traga' | 'tira' | 'victoria' | 'embala' | 'recibe' | 'despide' | 'entregado';
+type Animo = '' | 'saluda' | 'mira' | 'feliz' | 'duerme' | 'traga' | 'pide' | 'tira' | 'victoria' | 'embala' | 'recibe' | 'despide' | 'entregado';
 
 function Personaje({ animo, lampara, ojosRef, anteojos = false, acomoda = false }: {
   animo: Animo; lampara: boolean; ojosRef: React.RefObject<HTMLSpanElement>; anteojos?: boolean; acomoda?: boolean;
@@ -549,7 +549,7 @@ export default function Chispin() {
   const [anteojos, setAnteojos] = useState(false);
   const [acomoda, setAcomoda] = useState(false);
   const anteojosRef = useRef(false);
-  const fachaHasta = useRef<ReturnType<typeof setTimeout>>();   // cuándo se los saca (votos, ideas)
+  const fachaHasta = useRef<ReturnType<typeof setTimeout>>();   // cuándo se los saca
   const gestoT = useRef<ReturnType<typeof setTimeout>[]>([]);
   const vueloT = useRef<ReturnType<typeof setTimeout>>();
   const buzonActivo = useRef(false);
@@ -781,15 +781,29 @@ export default function Chispin() {
     return () => { clearTimeout(t1); clearTimeout(t2); };
   }, [ideas]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Se los pone «con facha» solo cuando alguien propone una idea o vota una (pedido de Rodrigo del 19/11/2026): unos segundos,
-  // inclinado y sonriendo de costado. Otro voto mientras los tiene puestos los deja un rato más. Dormido, sin anteojos.
+  // Una vez guardada la idea, recibe el avioncito y junta las manos para pedir votos.
+  const recibirIdea = () => {
+    if (!buzonActivo.current || festejandoRef.current) return;
+    cancelarGestos();
+    const pedirVotos = () => {
+      setAnimo('pide');
+      vueloT.current = setTimeout(() => setAnimo((a) => a === 'pide' ? '' : a), 3800);
+    };
+    if (reducido()) return pedirVotos();
+    enviarAvion(ojosCab.current);
+    setAnimo('traga');
+    vueloT.current = setTimeout(pedirVotos, 760);
+  };
+
+  // Un voto o un toque en el retrato da paso a los anteojos, incluso en medio del vuelo.
   const facha = useCallback(() => {
     if (festejandoRef.current || !abiertoRef.current) return;
-    setAnimo((a) => a === 'saluda' || a === 'duerme' ? '' : a);
+    if (animo === 'traga' || animo === 'pide') cancelarGestos();
+    else if (animo === 'saluda' || animo === 'duerme') setAnimo('');
     ponerAnteojos(true);
     clearTimeout(fachaHasta.current);
     fachaHasta.current = setTimeout(() => ponerAnteojos(false), 4200);
-  }, [ponerAnteojos]);
+  }, [animo, cancelarGestos, ponerAnteojos]);
   useEffect(() => {
     fachaDesdeAfuera = () => { if (buzonActivo.current) facha(); };
     return () => { fachaDesdeAfuera = null; };
@@ -857,11 +871,7 @@ export default function Chispin() {
           agregar={(i) => {
             revision.current++;
             setIdeas((l) => [i, ...(l ?? []).filter((x) => x.id !== i.id)]);
-            if (!buzonActivo.current) return;
-            cancelarGestos();
-            enviarAvion(ojosCab.current);
-            setAnimo('traga');
-            vueloT.current = setTimeout(() => { setAnimo((a) => a === 'traga' ? '' : a); facha(); }, 760);
+            recibirIdea();
           }}
           quitar={(id) => { revision.current++; setIdeas((l) => (l ?? []).filter((x) => x.id !== id)); }}
           festejo={() => {
@@ -894,7 +904,8 @@ export default function Chispin() {
           onFocus={() => setAnimo((a) => a || 'mira')} onBlur={() => setAnimo((a) => a === 'mira' ? '' : a)}
           aria-haspopup="dialog" aria-expanded={abierto} aria-label={festejando ? 'Saltear el festejo' : escondido && !estorba ? 'Mostrar a Chispín' : `Chispín · Buzón de ideas y Mi día${nuevas ? `, ${nuevas} nuevas` : ''}`}
           title={festejando ? 'Saltear el festejo' : escondido && !estorba ? 'Mostrar a Chispín' : 'Chispín · Buzón de ideas y Mi día'}>
-          <Personaje animo={animo} lampara={lampara} ojosRef={ojosRef} anteojos={anteojos} acomoda={acomoda} />
+          <Personaje animo={globo?.tipo === 'nuevas' && nuevas > 0 ? 'pide' : animo}
+            lampara={lampara} ojosRef={ojosRef} anteojos={anteojos} acomoda={acomoda} />
           {nuevas > 0 && !abierto && <span className="chispin-n">{nuevas > 9 ? '9+' : nuevas}</span>}
         </button>
         {!escondido && !estorba && !festejando && (
@@ -953,7 +964,7 @@ function PanelChispin({ dia, setDia, cerrar, esconder, animo, anteojos, acomoda,
   };
   const nombre = primerNombre(meta.me.name);
   const saludo = nombre ? `¡Hola, ${nombre}!` : '¡Hola!';
-  const mensaje = dia ? 'Vamos con tus tareas' : animo === 'traga' ? '¡Idea recibida!'
+  const mensaje = dia ? 'Vamos con tus tareas' : animo === 'traga' ? '¡Idea recibida!' : animo === 'pide' ? '¿Juntamos votos?'
     : animo === 'feliz' ? '¡Idea hecha!' : anteojos ? '¡Qué buena onda!' : saludo;
   return <div ref={panel} className="chispin-panel" onKeyDown={teclado}
     onFocusCapture={(e) => { ultimaTarjeta.current = e.target.closest('.chispin-idea'); }}

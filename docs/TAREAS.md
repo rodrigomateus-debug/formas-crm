@@ -68,6 +68,28 @@ Las tareas que vinieron de HubSpot (sus workflows y las cargadas allá) y vencie
 - `POST /api/tareas-viejas/deshacer` con el `lote`.
 - Conector: `tareas_viejas_hubspot` y `tareas_viejas_deshacer`. Prueba: `test/tareas-viejas.test.mjs`.
 
+## Tareas automáticas
+
+Lo que el Hub crea solo (`src/worker/tareasAuto.ts` las cuenta y cierra las resueltas; relevamiento del 16/12/2026):
+
+| Tarea | Cuándo | Para quién | Vence | Se cierra sola |
+|---|---|---|---|---|
+| Post-entrega | el pedido pasa a Entregado | comercial del pedido | 3 días después de recibido | cuando registra el contacto con el cliente (abajo) |
+| Completar datos para facturar | se gana un negocio sin empresa, CUIT válido o razón social | comercial del negocio | día hábil siguiente | cuando ya no falta nada |
+| Documentos («Contactar» / «Asignar») | alguien abre un PDF con seguimiento | comercial o jefe del equipo | 48 / 24 h hábiles | no (el seguimiento de Documentos mira si lo contactaron) |
+| Referidos («Contactar a…», «Agradecerle a…») | se carga un referido / se gana su negocio | comercial | día hábil siguiente | no |
+| Resolver NC-… | alguien toma una no conformidad | quien la tomó | plazo de la NC | al cerrar la NC |
+| La de la etapa | el negocio entra a una etapa con tarea configurada | propietario del negocio | los días de la etapa | no |
+
+«Registró el contacto»: una llamada, un WhatsApp, una reunión, una nota o un mail enviado, de la misma persona de la tarea,
+en el pedido o la empresa, después de crearse la tarea. No cuentan los resúmenes de Darwin, las notas de Documentos ni lo
+que carga una automatización. La revisión corre a los :40 de cada hora y se puede correr a mano.
+
+- Rutas (administradores): `GET /api/tareas-automaticas` (cuántas de cada una: total, abiertas, vencidas, hechas, cerradas
+  solas; las de HubSpot aparte) y `POST /api/tareas-automaticas/revisar`.
+- Conector: `tareas_automaticas` y `tareas_automaticas_revisar` (`src/worker/tareasAutoMcp.ts`), solo administradores.
+- La tarea cerrada sola guarda el motivo en `meta.cerrada_sola`.
+
 ## Lo que falta (ideas)
 
 - Adjuntar archivos en los comentarios de la tarea (hoy solo texto).

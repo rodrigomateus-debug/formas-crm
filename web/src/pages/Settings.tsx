@@ -778,8 +778,8 @@ function Pipelines() {
               <td style={{ minWidth: 200, overflow: 'visible' }}><MultiPick options={propOpts} values={s.config?.ask_props ?? []} onChange={(v) => setStage(i, { config: { ...s.config, ask_props: v } })} /></td>
               <td style={{ minWidth: 300 }}><div className="row">
                 <input className="input" placeholder="Ej.: Seguimiento de {negocio}" value={s.config?.task?.subject ?? ''} onChange={(e) => setStage(i, { config: { ...s.config, task: e.target.value ? { ...(s.config?.task ?? {}), subject: e.target.value } : null } })} />
-                <input className="input num" style={{ width: 70 }} type="number" min={0} title="Vence en días" value={s.config?.task?.due_days ?? 1} disabled={!s.config?.task?.subject} onChange={(e) => setStage(i, { config: { ...s.config, task: { ...(s.config?.task ?? { subject: '' }), due_days: Number(e.target.value) } } })} />
-                <span className="small muted">días</span>
+                <input className="input num" style={{ width: 70 }} type="number" min={0} title="Vence en días hábiles" value={s.config?.task?.due_days ?? 1} disabled={!s.config?.task?.subject} onChange={(e) => setStage(i, { config: { ...s.config, task: { ...(s.config?.task ?? { subject: '' }), due_days: Number(e.target.value) } } })} />
+                <span className="small muted">días hábiles</span>
               </div></td>
               <td><button className="btn ghost sm danger" disabled={draft.stages.filter((x) => !x.is_closed).length <= 1 && !s.is_closed} onClick={() => removeStage(i)}>Borrar</button></td>
             </tr>

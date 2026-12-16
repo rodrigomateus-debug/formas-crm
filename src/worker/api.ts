@@ -19,7 +19,7 @@ import { autoAssociateCompany } from './upsert';
 import { importarFilas, type CuerpoImportacion } from './importar';
 import { gmailConfig, syncAll, mailboxesToRead, DEFAULT_GMAIL } from './gmail';
 import { agendarReunion, calendarConfig, DEFAULT_CALENDAR, syncCalendars, type NuevaReunion } from './calendar';
-import { assertDealVisible, canSee, companiesFor, requireCompany, teamsOf, visiblePipelineIds } from './pipelines';
+import { assertDealVisible, canSee, companiesFor, requireCompany, teamsOf, TIPOS_TAREA, visiblePipelineIds } from './pipelines';
 import { clickupAttachment, clickupRemitos, clickupStatus, syncClickup } from './clickup';
 import { corregir, marcarPropio, medirAMano, rendimiento } from './rendimiento';
 import { completarDestinos } from './destinosia';
@@ -41,6 +41,7 @@ import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoAEmpresa, grupoIdDe, 
 import { adjunto, bandeja, internos, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { archivarTareasViejas, deshacerArchivoViejas, verTareasViejas } from './tareasViejas';
+import { resumenTareasAutomaticas, revisarTareasAutomaticas } from './tareasAuto';
 import { buscarGifs } from './gifs';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
 import { cupoIA, pedirIA, type PedidoIA } from './plantillasia';
@@ -913,6 +914,16 @@ api.post('/tareas-viejas/deshacer', async (c) => {
   requireRole(ctx, 'admin');
   canWrite(ctx);
   return c.json(await deshacerArchivoViejas(c.env.DB, String((await c.req.json<{ lote?: string }>()).lote ?? '')));
+});
+
+// Tareas automáticas (tareasAuto.ts): cuántas dejó cada automatización y, a mano, cerrar las que ya están resueltas. Administradores.
+api.get('/tareas-automaticas', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await resumenTareasAutomaticas(c.env.DB));
+});
+api.post('/tareas-automaticas/revisar', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await revisarTareasAutomaticas(c.env));
 });
 
 api.get('/tasks', async (c) => {
@@ -2629,6 +2640,24 @@ api.post('/pipelines', async (c) => {
 
 // Guarda nombre, equipo, reglas y etapas (orden, nombre, probabilidad, tipo, propiedades obligatorias, tarea automática).
 // Las etapas que no vienen se borran; si tienen negocios, hay que decir a qué etapa pasan (`remove: [{ id, move_to }]`).
+// La tarea automática de una etapa (pipelines.ts, stageAutomation): título (con {negocio}), días hábiles y tipo. Sin título se
+// saca. Lo mismo que la columna «Tarea al entrar» de Configuración → Pipelines; administradores.
+api.put('/pipelines/:id/etapas/:etapa/tarea', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  const b = await c.req.json<{ titulo?: string | null; dias?: number; tipo?: string }>();
+  const st = await c.env.DB.prepare('SELECT id, label, config FROM stages WHERE pipeline_id = ? AND id = ? AND archived = 0')
+    .bind(c.req.param('id'), c.req.param('etapa')).first<{ id: string; label: string; config: string | null }>();
+  if (!st) throw new HttpError(404, 'No existe esa etapa en ese pipeline.');
+  const titulo = typeof b.titulo === 'string' ? b.titulo.trim().slice(0, 200) : '';
+  const dias = b.dias == null ? 1 : Number(b.dias);
+  if (titulo && (!Number.isInteger(dias) || dias < 0 || dias > 60)) throw new HttpError(400, 'dias: un número entero de 0 a 60 (días hábiles).');
+  if (titulo && b.tipo && !TIPOS_TAREA.includes(b.tipo)) throw new HttpError(400, `tipo: ${TIPOS_TAREA.join(', ')}.`);
+  const config = JSON.parse(st.config || '{}') as Record<string, unknown>;
+  config.task = titulo ? { subject: titulo, due_days: dias, task_type: b.tipo ?? 'todo' } : null;
+  await c.env.DB.prepare('UPDATE stages SET config = ? WHERE id = ?').bind(JSON.stringify(config), st.id).run();
+  return c.json({ etapa: st.id, label: st.label, tarea: config.task });
+});
+
 api.put('/pipelines/:id', async (c) => {
   const ctx = c.get('ctx');
   requireRole(ctx, 'admin');

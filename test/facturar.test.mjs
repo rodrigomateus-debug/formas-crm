@@ -39,9 +39,27 @@ test('al ganar el negocio: tarea si faltan datos para facturar y aviso de FCE', 
   assert.match(tareas[0].body, /CUIT/);
   assert.match(tareas[0].body, /razón social/);
 
-  // CUIT mal escrito: no pasa el dígito verificador.
+  // Vence el día hábil siguiente (antes nacía vencida).
+  assert.ok(tareas[0].due_at > new Date().toISOString(), tareas[0].due_at);
+
+  // CUIT mal escrito: no pasa el dígito verificador. La revisión de cada hora deja en la tarea solo lo que falta.
   await call('PATCH', `/records/company/${sin.id}`, { props: { cuit: '30-67742314-2', razon_social: 'SIN DATOS SA' } });
   assert.match((await call('GET', `/records/deal/${d1.id}/facturar`)).data.faltan.join(' '), /no es válido/);
+  const rev = (await call('POST', '/tareas-automaticas/revisar')).data;
+  assert.ok(rev.facturar_actualizadas >= 1, JSON.stringify(rev));
+  let tarea = (await call('GET', `/tasks/${tareas[0].id}`)).data;
+  assert.match(tarea.body, /no es válido/);
+  assert.doesNotMatch(tarea.body, /razón social/);
+  assert.notEqual(tarea.status, 'COMPLETED');
+
+  // Completo: la tarea se cierra sola y queda dicho por qué.
+  await call('PATCH', `/records/company/${sin.id}`, { props: { cuit: '30-67742314-1' } });
+  assert.ok((await call('POST', '/tareas-automaticas/revisar')).data.facturar_cerradas >= 1);
+  tarea = (await call('GET', `/tasks/${tareas[0].id}`)).data;
+  assert.equal(tarea.status, 'COMPLETED');
+  assert.match(tarea.meta.cerrada_sola, /datos para facturar/);
+  const resumen = (await call('GET', '/tareas-automaticas')).data.tipos.find((x) => x.tipo === 'datos_para_facturar');
+  assert.ok(resumen.cerradas_solas >= 1 && resumen.que_es, JSON.stringify(resumen));
 
   // Completa y empresa grande: sin faltantes, con aviso de FCE y de cliente nuevo.
   const ok = (await call('POST', '/records/company', { props: { name: `Grande ${RUN}`, cuit: '30-67742314-1', razon_social: 'GRANDE SA' } })).data;

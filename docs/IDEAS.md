@@ -1,4 +1,4 @@
-# Buzón de ideas: Chispín
+# Chispín, buzón de ideas y Mi día
 
 Pedido de Rodrigo del 19/11/2026: un personaje divertido, siempre abajo a la derecha del Hub, donde cualquiera propone
 mejoras, las demás personas proponen otras o votan las que les sirven, quedan rankeadas, y los administradores las van
@@ -13,6 +13,10 @@ es lo que se prende en esa lamparita.
 - **Un clic en Chispín** abre el buzón. Arriba se escribe la idea y **Proponer** (o Ctrl + Enter). Mientras se escribe, si
   ya hay una parecida, la muestra: «¿Es alguna de estas? Sumale tu voto en vez de repetirla». La misma idea dos veces no
   entra: el Hub lleva a la que ya está.
+- En **Mi día** ves tareas abiertas que tenés a cargo o en las que colaborás. **Hasta hoy** incluye las vencidas.
+  También podés consultar las próximas y las que siguen sin fecha. Desde un contacto, empresa, negocio o pedido,
+  **Esta ficha** muestra primero las tareas de ese registro. Tocá una para abrirla en Tareas.
+  Al volver al buzón seguís con tu borrador.
 - **Ranking**: arriba lo que está **en marcha**; abajo, **para votar**, de más votos a menos (la primera con 👑, después
   #2 y #3). Cada idea tiene su botón **Votar** con el número grande: al tocarlo queda lleno y dice **Votaste**; otro toque
   saca el voto. Se pueden votar todas las que se quiera (una vez cada una) y quien propone ya la vota. Arriba del ranking,
@@ -22,22 +26,22 @@ es lo que se prende en esa lamparita.
   la fama** (cuántas ideas de cada uno se hicieron) y, al final, las que **no van** (por ahora).
 - **Mías**: las que propuso cada uno. Mientras está pendiente se puede **corregir** o **borrar**.
 
-Chispín también tiene vida propia: sigue el mouse con los ojos, parpadea, saluda al pasar por encima, se duerme si nadie
-mueve el mouse un buen rato y salta con papelitos cuando se hace una idea tuya (o una que votaste). Cuando proponés una idea o votás una, se pone **anteojos de sol**
-con la forma del moño de Formas (dado vuelta, con vidrios oscuros y un reflejo que pasa): la mano sube, se los pone, se inclina
-sonriendo de costado y a los segundos se los saca. En el celular se ve en el encabezado del buzón. Una vez por día dice
-algo (la primera vez se presenta; después avisa si hay ideas nuevas o tira una frase). Con la ✕ que aparece al pasar
-por encima se **esconde** y queda espiando desde el borde; un clic lo vuelve a traer. En Conversaciones (y con la
-conversación abierta en una ficha) se corre solo al borde para no tapar el botón de mandar. Con «reducir movimiento» del
-sistema queda quieto.
+Chispín conserva su rincón abajo a la derecha. Sigue el puntero, saluda y mira el texto mientras escribís.
+Al guardar una idea le llega un avión de papel. Se pone los anteojos con el moño de Formas al recibir la idea,
+al confirmar tu voto o al tocar su retrato. Cuando una idea se concreta, salta entre papelitos.
 
-En la versión celular está arriba de la barra de abajo (no en los chats ni al cargar un encargo) y el buzón sube como
-una hoja.
+Al ganar un negocio levanta la copa. Cuando entra el anticipo se pone los anteojos y reparte billetes.
+Al quedar listo un pedido recibe la caja y aplaude. Cuando se entrega despide al camión y muestra la tilde.
+Podés cortar el festejo con **Saltear**, con **Escape** o tocando el personaje. Si activás la opción de reducir
+movimiento del sistema, siguen apareciendo los mensajes y se omiten las animaciones.
+
+Con la ✕ junto al personaje o la luna del panel se esconde en el borde. Tocá a Chispín para que vuelva.
+En Conversaciones se corre solo para dejar libre el botón de mandar. En celular se mantiene sobre la barra
+inferior y el panel se abre desde abajo.
 
 ## Para los administradores
 
-Al pasar el mouse por una idea aparecen **En marcha**, **Hecha**, **No va**, **A pendiente** y **Responder**: cada uno
-pide una respuesta opcional para el equipo. La campanita avisa (sin mail):
+Desde los tres puntos en cada idea podés cambiar su estado y responderle al equipo. Los avisos llegan por la campanita.
 
 | Qué pasa | A quién |
 |---|---|
@@ -62,7 +66,11 @@ contales dónde está». El link de cada idea es `https://<hub>/?idea=<id>`: abr
   misma idea abierta no se repite), corregir y borrar (autor mientras está pendiente, o administrador), votar (solo
   abiertas) y cambiar de estado (administradores, con los avisos). Rutas en `api.ts` (`/api/ideas…`); los de solo lectura
   también proponen y votan; mirando «Ver como», no.
-- `web/src/Chispin.tsx`: el personaje (HTML y CSS, sin imágenes), el globito, el buzón y los papelitos. Lo que recuerda
-  cada navegador (lo último visto, si está escondido, el borrador, qué ya festejó) va en `localStorage` con prefijo
-  `chispin.`; sin eso, arranca de cero. Estilos al final de `web/src/styles.css` (claro, oscuro y alto contraste).
-- Prueba: `test/ideas.test.mjs`.
+- `web/src/Chispin.tsx` reúne el personaje, el buzón y los festejos. El navegador recuerda qué se vio, si está
+  escondido, el borrador y qué festejó en `localStorage` con el prefijo `chispin.`.
+- `web/src/ChispinDia.tsx` consulta `/api/tasks` al entrar a Mi día. Respeta los permisos y los límites del día
+  en Argentina que devuelve el servidor.
+- Los estilos están en `web/src/chispin.css` y `web/src/styles.css`.
+- `test/ideas.test.mjs` prueba la API. Para probar la interfaz, con una sesión local de desarrollo y Playwright
+  disponible, ejecutá `node --test test/chispin.cjs`. Acepta `CRM_URL` local y `CHROMIUM_PATH`. Las pruebas
+  interceptan las escrituras en el navegador.

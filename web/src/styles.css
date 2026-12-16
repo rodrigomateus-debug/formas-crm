@@ -4157,3 +4157,12 @@ body.movil .llamada-chica { right: 10px; left: 10px; width: auto; bottom: calc(7
   .sidebar .brand { padding-left: max(20px, calc(env(titlebar-area-x, 0px) + 8px)); }
   .topbar { padding-right: max(var(--gutter), calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 16px)); }
 }
+/* Menú «⋯» de un renglón (MenuMas.tsx): por ahora, las acciones de cada producto del pedido. */
+.menu-mas-btn { width: 28px; height: 28px; flex: none; display: inline-grid; place-items: center; padding: 0; border: 0; border-radius: var(--r-control); background: none;
+  color: var(--ui-ink-3); cursor: pointer; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
+.menu-mas-btn:hover, .menu-mas-btn.on { background: var(--ui-surface-sunken); color: var(--accent-ink); }
+.menu-mas-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.popover.menu-mas-pop { z-index: 60; }
+.menu-mas-pop .opt { width: 100%; border: 0; background: none; font: inherit; font-size: 13px; color: inherit; text-align: left; }
+.menu-mas-pop .opt:hover, .menu-mas-pop .opt:focus-visible { background: var(--ui-surface-sunken); outline: none; }
+.menu-mas-pop .opt.danger-text { color: var(--ui-negative-ink); }

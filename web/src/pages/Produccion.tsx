@@ -1183,10 +1183,10 @@ function EstadoTalles({ ts, v, editable, onChange, nombre }: { ts: Articulo[]; v
 // Las OC del pedido que no están en ninguno de los artículos que se ven (las que no se pudieron atar a un producto).
 const ocsSueltas = (p: Pdv) => (p.ocs ?? []).filter((o) => !p.articulos.some((a) => a.oc?.some((x) => x.nombre === o.nombre)));
 
-// Si el logo del producto no está listo para producir (falta, tiene textos sin curvas o no es vectorial), un aviso al lado
-// del nombre; se resuelve en el pedido (Productos → Logo).
+// Si el logo cargado no está listo para producir (tiene textos sin curvas o no es vectorial), un aviso al lado del nombre;
+// se resuelve en el pedido (Productos → Logo). El «Sin logo» de los productos sin logo cargado se sacó del listado (pedido
+// de Rodrigo del 16/12/2026: confundía y no se usaba); el logo se sigue cargando desde el pedido.
 const AVISOS_LOGO: Record<string, string> = {
-  falta: 'Falta el logo original en curvas (cargalo en el pedido o en la empresa)',
   textos: 'El logo tiene textos sin pasar a curvas',
   no_vectorial: 'El logo no es vectorial (es una imagen)',
 };
@@ -1229,7 +1229,7 @@ function KitChip({ a }: { a: Articulo }) {
 function AvisoLogo({ estado }: { estado?: string | null }) {
   const t = estado ? AVISOS_LOGO[estado] : null;
   if (!t) return null;
-  return <span className={`prod-logo-aviso${estado === 'falta' ? '' : ' mal'}`} title={t} aria-label={t}><Icon name="vector" size={12} />{estado === 'falta' ? 'Sin logo' : 'Logo'}</span>;
+  return <span className="prod-logo-aviso mal" title={t} aria-label={t}><Icon name="vector" size={12} />Logo</span>;
 }
 
 // Las notas de Producción del SKU del artículo (notasProducto.tsx): el aviso si tiene y, para quien edita Producción,

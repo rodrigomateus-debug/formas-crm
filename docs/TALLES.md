@@ -59,7 +59,7 @@ pantalla «Notas de productos» tiene una fila por producto. Las notas escritas 
 
 Uno por producto. Se guardan con el código de su primer talle (así el boceto aprobado va a ClickUp como siempre, a la
 subtarea de ese talle; alcanza, ClickUp se va a dejar de usar) y valen para todos: el logo elegido para el producto lo ven
-todos los talles en Producción («Sin logo», curvas) y los bocetos de cualquier talle se ven en el producto.
+todos los talles en Producción (aviso de curvas) y los bocetos de cualquier talle se ven en el producto.
 
 ## Cómo se reconoce el talle
 

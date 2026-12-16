@@ -169,7 +169,7 @@ test('El aviso de una idea nueva pide votos desde la esquina hasta abrir el buzÃ
   assert.equal(await page.locator('.chispin-bicho.pide').count(), 0);
 });
 
-test('Solo un cierre confirmado arma el estadio y se puede saltear sin dejar efectos', async (t) => {
+test('Solo el cierre confirmado dispara el viaje espacial y se puede saltear sin dejar efectos', async (t) => {
   const page = await pagina(t);
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.route('**/api/ideas', (r) => r.fulfill({ json: { ideas: [] } }));
@@ -204,16 +204,18 @@ test('Solo un cierre confirmado arma el estadio y se puede saltear sin dejar efe
   assert.equal(await page.locator('.chispin-zona.festejando').count(), 0);
   fallo = false;
   await cerrar();
-  await page.locator('[data-victoria="record"] .victoria-grito').waitFor();
+  await page.locator('[data-victoria="cohete"] .victoria-grito').waitFor();
   const aviso = page.locator('.victoria-datos');
   assert.match(await aviso.locator('b').textContent(), /87\.900\.000/);
   await ver(aviso, record.name);
   await boton(page, 'Saltear').waitFor();
   await page.waitForFunction(() => document.activeElement?.classList.contains('victoria-saltear'));
-  assert.equal(await page.locator('.victoria-hincha').count(), 9);
+  assert.equal(await page.locator('button.chispin .viaje-cohete').count(), 1);
+  assert.equal(await page.locator('.victoria-escena .viaje-luna').count(), 1);
+  assert.equal(await page.locator('.victoria-escena .viaje-planeta').count(), 1);
   await boton(page, 'Saltear').click();
   await page.locator('.chispin-zona.festejando').waitFor({ state: 'detached' });
-  assert.equal(await page.locator('.chispin-lluvia,.chispin-papelitos,.victoria-escena').count(), 0);
+  assert.equal(await page.locator('.chispin-lluvia,.chispin-papelitos,.victoria-escena,.viaje-cohete').count(), 0);
 });
 
 test('Desde una ficha se ven solo sus tareas y el cambio de filtro descarta los resultados previos', async (t) => {

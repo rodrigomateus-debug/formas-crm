@@ -73,18 +73,6 @@
   animation: victoria-dato var(--pulso) .28s both;
 }
 .en-escena .victoria-negocio b { font-size: clamp(22px,3.2vw,var(--text-display)); }
-.en-escena .victoria-negocio b:has(i) { font-size: min(3vw, var(--text-display)); }
-.victoria-negocio b i {
-  display: inline-block; width: .82em; margin-inline: .035em; text-align: center; font-style: normal;
-  border-radius: .11em; border: 1px solid var(--ui-line-on-navy);
-  background: linear-gradient(#ffffff30, #ffffff18 49%, transparent 50%, #ffffff25 52%, #ffffff15);
-  box-shadow: 0 .08em .1em #0003;
-  animation: victoria-marcador var(--duration-slow) var(--formas-ease-out) backwards;
-}
-@keyframes victoria-marcador {
-  from { opacity: 0; transform: perspective(4em) rotateX(-90deg); }
-  65% { opacity: 1; transform: perspective(4em) rotateX(12deg); }
-}
 .en-escena .victoria-persona { font-size: var(--text-sm); }
 @keyframes victoria-dato { from { translate: 0 12px; opacity: 0; } }
 @keyframes victoria-aparece {
@@ -103,9 +91,6 @@
 @keyframes victoria-fondo {
   0%,100% { opacity: 0; scale: .975; }
   8%,91% { opacity: 1; scale: 1; }
-}
-.chispin-zona[data-victoria=record] .victoria-escena {
-  --halo: var(--formas-indigo); --luz: var(--formas-yellow);
 }
 .victoria-arte {
   position: absolute; left: var(--centro); top: var(--alto); translate: -50% -50%;
@@ -163,12 +148,8 @@
 /* Pista. Los mosaicos desfilan alrededor de la bola y el ecualizador sigue los pasos. */
 :is([data-victoria=baile],[data-victoria=disco]) .victoria-escena { --halo: var(--formas-magenta); --luz: var(--formas-cyan); }
 [data-victoria=disco] .victoria-escena { --halo: var(--formas-violet); }
-.victoria-pista, .victoria-estadio {
-  position: absolute; inset: auto 0 0 auto; width: 100%; height: 66%;
-  mask-image: linear-gradient(90deg, transparent 5%, black 61%);
-}
 .victoria-pista {
-  height: 46%; transform-origin: center bottom;
+  position: absolute; inset: auto 0 0 auto; width: 100%; height: 46%; transform-origin: center bottom;
   transform: perspective(60vh) rotateX(55deg) scale(1.7);
   background: linear-gradient(90deg, var(--formas-blurple) 1.5px, transparent 1.5px) 0 0 / 65px 100%,
     linear-gradient(var(--formas-blurple) 1.5px, transparent 1.5px) 0 0 / 100% 65px, var(--formas-ink);
@@ -200,7 +181,7 @@
   animation: victoria-giro 1.18s linear 4;
 }
 @keyframes victoria-giro { to { background-position: 0 0, 19.78% 0, 0 0, 0 0; } }
-.victoria-bola i, .victoria .chispin-mano.izq::after {
+.victoria-bola i {
   position: absolute; z-index: 1; top: 6%; left: 5%; width: 35%; aspect-ratio: 1; background: white;
   clip-path: polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%);
   animation: victoria-brilla .92s ease-in-out alternate 5;
@@ -209,89 +190,66 @@
 .victoria-bola i:last-child { top: 69%; left: 19%; width: 19%; }
 @keyframes victoria-brilla { from { scale: .45; } to { scale: 1.28; } }
 
-/* Tribuna y fuegos. La ola progresa de izquierda a derecha en dos tandas. */
-.victoria-borde { filter: drop-shadow(0 0 8px var(--formas-azure)); }
-.victoria-fuego {
-  position: absolute; width: min(48%, 34vh); translate: -50% -50%; color: var(--luz);
-  animation: victoria-estalla 1.8s cubic-bezier(.17,.62,.36,1) 2 both;
-}
-.victoria-fuego:nth-child(even) { color: var(--formas-cyan); }
-.victoria-fuego g path {
-  stroke-dasharray: .56 1; animation: victoria-chispa 1.8s ease-out 2 both;
-  animation-delay: inherit;
-}
-@keyframes victoria-estalla {
-  0% { opacity: 0; transform: scale(.06); }
-  18%,46% { opacity: .92; }
-  83%,100% { opacity: 0; transform: translateY(5vh) scale(1.06); }
-}
-@keyframes victoria-chispa { from { stroke-dashoffset: .56; } to { stroke-dashoffset: -1; } }
-.victoria-hinchada {
-  position: absolute; left: 0; width: 100%; top: 83%; display: flex; justify-content: center;
-}
-.victoria-hincha { position: relative; width: 11%; max-width: 96px; height: 72px; animation: victoria-ola 1.74s var(--ease-standard) 3; }
-.victoria-hincha .chispin-bicho { top: 0; left: 50%; translate: -50% 0; animation: none; }
-.victoria-hincha .chispin-cuerpo, .victoria-hincha .chispin-antena, .victoria-hincha .chispin-lampara::after { animation: none; }
-.victoria-hincha:nth-child(2n) { rotate: 8deg; }
-.victoria-hincha:nth-child(odd) { rotate: -6deg; }
-.victoria-hincha:nth-child(3n) { top: -6px; }
-.victoria-hincha:nth-child(3n) .chispin-cuerpo { filter: hue-rotate(-26deg); }
-.victoria-hincha:nth-child(4n+1) .chispin-cuerpo { filter: hue-rotate(24deg); }
-.victoria-hincha .chispin-mano { scale: .86; }
-.victoria-hincha .chispin-mano.izq { transform: translate(-5px,-17px); }
-.victoria-hincha .chispin-mano.der { transform: translate(5px,-17px); }
-@keyframes victoria-ola {
-  0%,60%,100% { transform: none; }
-  15% { transform: scale(1.03,.95); }
-  34% { transform: translateY(-35%) scale(.97,1.04) rotate(-9deg); }
-}
-
 /* El botón de la esquina sigue siendo el único Chispín interactivo. Se dibuja grande desde el inicio. */
 .chispin-zona[data-victoria] .victoria-escena ~ .chispin-lugar {
-  position: fixed; margin: 0; zoom: 1; left: var(--centro); top: var(--alto); translate: -50% -50%;
-  transform-origin: center; animation: victoria-entrada var(--duracion) both;
+  position: fixed; margin: 0; zoom: 1; inset: var(--margen); transform: none; pointer-events: none;
+  overflow: hidden; border-radius: var(--radius-xl);
 }
-.victoria-escena ~ .chispin-lugar > .chispin { zoom: var(--escala); }
+.victoria-escena ~ .chispin-lugar > .chispin {
+  position: absolute; left: var(--centro); top: var(--alto); translate: -50% -50%;
+  pointer-events: auto; zoom: var(--escala);
+  transform-origin: center; animation: var(--entrada, victoria-entrada) var(--duracion) both;
+}
 @keyframes victoria-entrada {
   0%,100% { transform: translate(20vw,38vh) scale(.32); opacity: 0; }
   7%,94% { opacity: 1; }
   16%,86% { transform: translate(0,0) scale(1); }
 }
-[data-victoria] .chispin-bicho.victoria {
-  animation: victoria-salto .69s var(--ease-standard) var(--saltos);
-}
-[data-victoria=salto] .victoria { --salto: -3px; }
-[data-victoria=salto] .victoria-copa, [data-victoria=salto] .victoria .chispin-mano.izq::after { display: none; }
-[data-victoria=salto] .chispin-bicho.victoria .chispin-mano.izq { transform: translate(-9px,-14px); }
+[data-victoria] .chispin-bicho.victoria { animation: victoria-salto .69s var(--ease-standard) 2; }
 [data-victoria] .victoria .chispin-cuerpo { animation: none; }
-[data-victoria] .victoria-copa { animation: victoria-brindis var(--duracion) both; }
-.victoria .chispin-mano.izq::after {
-  content: ''; width: 11px; left: -12px; top: -27px; animation: victoria-destello var(--duracion) both;
-}
+[data-victoria=salto] .chispin-bicho.victoria { --salto: -3px; animation-iteration-count: 1; }
+[data-victoria=giro] .chispin-bicho.victoria { transform-origin: 50% 50%; animation: victoria-giro-entero var(--duracion) both; }
 @keyframes victoria-salto {
   16% { transform: scale(1.04,.95); }
   52% { transform: translateY(var(--salto,-7px)) rotate(4deg) scale(.98,1.035); }
   85% { transform: scale(1.035,.96); }
 }
-@keyframes victoria-brindis {
-  0%,100% { opacity: 0; transform: translate(12px,13px) scale(.32); }
-  14%,85% { opacity: 1; transform: rotate(-9deg); }
-  32%,73% { transform: rotate(4deg); }
-  48% { transform: rotate(-12deg); }
+@keyframes victoria-giro-entero {
+  17% { transform: translateY(4px) rotate(-22deg) scale(1.1,.88); }
+  47% { transform: translateY(-14px) rotate(365deg); }
+  56% { transform: translateY(2px) rotate(355deg) scale(1.06,.94); }
+  78%,100% { transform: rotate(360deg); }
 }
-@keyframes victoria-destello { 0%,24%,49%,66%,88%,100% { scale: 0; } 37%,78% { scale: 1; } }
-.chispin-corona, .victoria-diadema, .victoria-bandera { display: none; }
-[data-victoria=record] .chispin-corona {
-  display: block; position: absolute; top: -2px; left: 12px; width: 40px;
-  filter: drop-shadow(0 1px 1px var(--formas-grape)); animation: victoria-corona var(--duracion) both;
+[data-victoria=estrella] .chispin-bicho.victoria { animation-iteration-count: 3; }
+.victoria-estrella {
+  width: 29px; position: absolute; left: -18px; top: 4px; filter: drop-shadow(0 1px 3px var(--formas-coral));
+  animation: victoria-atrapa var(--duracion) both;
 }
-[data-victoria=record] .victoria .chispin-antena { animation: victoria-lampara var(--duracion) both; }
-@keyframes victoria-lampara { 0%,14%,93%,100% { opacity: 1; } 21%,82% { opacity: 0; } }
-@keyframes victoria-corona {
-  0%,15%,92%,100% { opacity: 0; transform: translateY(-18px) rotate(9deg); }
-  23%,83% { opacity: 1; transform: rotate(-9deg); }
+@keyframes victoria-atrapa {
+  0%,100% { opacity: 0; transform: translate(4px,25px) scale(.2); }
+  22%,85% { opacity: 1; transform: rotate(-12deg); }
+  51% { transform: translate(12px,-13px) rotate(144deg); }
+  72% { transform: rotate(285deg); }
 }
-:is([data-victoria=facha],[data-victoria=baile],[data-victoria=disco]) .chispin-bicho.victoria { animation-name: victoria-paso; }
+:is([data-victoria=facha],[data-victoria=baile],[data-victoria=disco]) .chispin-bicho.victoria { animation: victoria-paso .69s ease-in-out 6; }
+[data-victoria=foto] .chispin-bicho.victoria { animation: victoria-pose var(--duracion) both; }
+@keyframes victoria-pose {
+  0%,18%,94%,100% { transform: none; }
+  30%,50% { transform: rotate(-15deg) scale(1.04); }
+  62%,80% { transform: rotate(12deg) scale(.96); }
+}
+.victoria-foto {
+  position: absolute; inset: 2px -5px; border-radius: 7px; border: 1.4px solid white;
+  mask-image: conic-gradient(from 45deg,black 16deg,transparent 16deg 74deg,black 74deg 106deg,transparent 106deg 164deg,
+    black 164deg 196deg,transparent 196deg 254deg,black 254deg 286deg,transparent 286deg 344deg,black 344deg);
+  animation: victoria-dato var(--pulso) .6s both;
+}
+.victoria-foto::after {
+  content: ''; position: absolute; left: 0; top: 0; width: 13px; aspect-ratio: 1;
+  background: var(--formas-yellow); clip-path: polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%);
+  animation: victoria-flash var(--duracion) both;
+}
+@keyframes victoria-flash { 0%,28%,46%,60%,78%,100% { scale: 0; } 34%,66% { scale: 1.5; } }
 @keyframes victoria-paso {
   0%,100% { transform: rotate(-7deg); }
   26% { transform: translateY(-5px) rotate(-2deg); }
@@ -302,7 +260,8 @@
   animation: victoria-baila .69s ease-in-out 6;
 }
 @keyframes victoria-baila { 0%,100% { transform: translate(7px,-16px); } 50% { transform: translate(-7px,3px); } }
-:is([data-victoria=baile],[data-victoria=disco]) .victoria-diadema {
+.victoria-diadema {
+  z-index: 1;
   display: block; position: absolute; top: 12px; left: 3px; right: 3px; height: 30px;
   border-radius: 40px 40px 0 0; border: 4px solid var(--formas-ink); border-bottom: 0;
   box-shadow: inset 0 1px 0 var(--formas-cyan); animation: victoria-dato var(--pulso) .25s both;
@@ -316,25 +275,13 @@
   content: ''; position: absolute; inset: 4px 5px 4px 1px; border-radius: 50%; background: var(--formas-grad-lime);
 }
 .victoria-diadema i + i { left: auto; right: -9px; scale: -1 1; rotate: -8deg; }
-.chispin-zona:is([data-victoria=vuelta],[data-victoria=tribuna]) .victoria-escena ~ .chispin-lugar { animation-name: victoria-vuelta; }
-:is([data-victoria=vuelta],[data-victoria=tribuna]) .victoria-bandera {
-  display: block; position: absolute; top: 38px; left: 74%; width: 68px; height: 19px; overflow: visible; z-index: -1;
-  transform-origin: left center; animation: victoria-cinta var(--duration-slow) ease-in-out alternate 13;
-}
-@keyframes victoria-cinta { from { transform: rotate(9deg); } to { transform: rotate(-13deg) scale(1,.83); } }
-@keyframes victoria-vuelta {
-  0%,100% { opacity: 0; transform: translate(20vw,32vh) scale(.32); }
-  19%,84% { opacity: 1; transform: none; }
-  40% { transform: translate(-10vw,3vh) scale(.79) rotate(-7deg); }
-  65% { transform: translate(3vw,-5vh) scale(.97) rotate(7deg); }
-}
+[data-victoria=disco] .victoria .chispin-mano.izq { animation: victoria-baila .69s ease-in-out -.34s 7; }
 
 @media (min-height: 850px) and (min-width: 1200px) {
   .chispin-zona.festejando:has(.victoria-aviso) { --escala: 4; }
 }
 @media (max-height: 650px), (max-width: 1000px) {
   .chispin-zona.festejando:has(.victoria-aviso) { --escala: 2.35; }
-  .victoria-hincha .chispin-bicho { zoom: .68; }
 }
 @media (max-width: 750px) and (min-height: 501px) {
   .chispin-zona.festejando:has(.victoria-aviso) { --centro: 50%; --alto: 63%; --escala: 2.15; }
@@ -344,18 +291,15 @@
   .en-escena .victoria-firma { font-size: var(--text-xs); }
   .en-escena .victoria-firma svg { width: 30px; }
   .en-escena .victoria-negocio { gap: var(--space-1); font-size: var(--text-sm); width: 98%; }
-  .en-escena .victoria-negocio b, .en-escena .victoria-negocio b:has(i) { font-size: var(--text-h3); }
+  .en-escena .victoria-negocio b { font-size: var(--text-h3); }
   .en-escena .victoria-persona { font-size: var(--text-xs); }
   .victoria-arte { width: 100%; height: 68%; }
   .victoria-reflectores { inset: 34% 0 0; mask-image: linear-gradient(transparent, black 26%); }
   .victoria-pista { mask-image: radial-gradient(ellipse 48% 89% at 50% 98%,black 20%,transparent); }
-  .victoria-estadio { mask-image: none; height: 51%; }
   .victoria-cintas { inset: 0; }
   .victoria-onda { top: 52%; left: 0; }
   .victoria-bola { left: 83%; top: 34%; width: 15vmin; }
   .victoria-bola::before { mask-image: linear-gradient(transparent 12%,black); }
-  .victoria-hincha .chispin-bicho { zoom: .47; }
-  .victoria-bandera { max-width: 43px; }
 }
 @media (max-width: 750px) and (max-height: 655px) and (min-height: 501px) {
   .chispin-zona.festejando:has(.victoria-aviso) { --escala: 1.55; }
@@ -364,7 +308,6 @@
 }
 @media (max-height: 500px) {
   .chispin-zona.festejando:has(.victoria-aviso) { --escala: 1.45; }
-  .victoria-hincha .chispin-bicho { zoom: .42; }
   .en-escena .victoria-grito { margin-block: var(--space-3); font-size: min(4.8vw,7.8dvh); }
   .en-escena .victoria-negocio { gap: var(--space-1); }
   .victoria-aviso.en-escena .btn.victoria-saltear { top: var(--space-2); right: var(--space-2); }
@@ -378,5 +321,5 @@
 [data-theme=contrast] .victoria-aviso { outline: var(--border-thin) solid var(--ui-line-strong); }
 [data-theme=contrast] .victoria-aviso .btn.victoria-saltear { border-color: currentColor; }
 @media (prefers-reduced-motion: reduce) {
-  .victoria-escena, .chispin-corona { display: none !important; }
+  .victoria-escena { display: none !important; }
 }

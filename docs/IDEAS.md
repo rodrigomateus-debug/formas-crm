@@ -39,19 +39,19 @@ de $1.465 por US$1. Esto solo elige la animación. El negocio conserva su import
 | ---: | ---: | --- |
 | Sin monto o por debajo del primer corte | — | Saltito con unos papelitos |
 | $293.000 | 200 | Doble saltito |
-| $439.500 | 300 | Levanta la copa y salta más alto |
-| $732.500 | 500 | Golazo con lluvia de papelitos |
+| $439.500 | 300 | Da una vuelta en el aire |
+| $732.500 | 500 | Atrapa una estrella dorada |
 | $1.465.000 | 1.000 | Se acomoda los anteojos |
-| $2.197.500 | 1.500 | Más pasos y más papelitos |
+| $2.197.500 | 1.500 | Posa para la foto con los anteojos |
 | $2.930.000 | 2.000 | Sale a bailar con reflectores |
-| $4.395.000 | 3.000 | Pista con bola de espejos |
-| $8.790.000 | 6.000 | Vuelta olímpica con cinta celeste y blanca |
-| $14.650.000 | 10.000 | Se suma la hinchada |
-| $43.950.000 | 30.000 | Estadio con la tribuna haciendo la ola |
-| $87.900.000 | 60.000 | Se rompe el marcador y Chispín recibe la corona |
+| $4.395.000 | 3.000 | Baila con auriculares bajo la bola de espejos |
+| $8.790.000 | 6.000 | Salta de un regalo con el moño de Formas |
+| $14.650.000 | 10.000 | Pasea en globo entre las nubes |
+| $43.950.000 | 30.000 | Un ovni lo sube a bordo y se lo lleva |
+| $87.900.000 | 60.000 | Despega en un cohete, pasa la Luna y sigue hasta un planeta con anillos |
 
 Desde $2.930.000 el festejo ocupa la pantalla unos segundos. Podés tocar el escenario para volver a la ficha.
-El aviso muestra el negocio y el importe en su moneda original. En el nivel máximo se despliegan los dígitos del marcador.
+El aviso muestra el negocio y el importe en su moneda original.
 La paleta, los degradados y la tipografía de Formas — Your Brand Loved se aplican solo a Chispín en `web/src/chispin-marca.css`.
 
 Cuando entra el anticipo se pone los anteojos y reparte billetes.

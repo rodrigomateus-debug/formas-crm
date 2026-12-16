@@ -206,7 +206,7 @@
   0%,100% { transform: translateX(0); }
   45%,55% { transform: translateX(var(--juntar,19px)); }
 }
-/* Saluda cuando el camión vuelve a arrancar. En la entrega muestra la tilde y en la venta levanta la copa. */
+/* Saluda cuando el camión vuelve a arrancar. En la entrega muestra la tilde. */
 .despide .chispin-mano.der { animation: chispin-saluda 1.46s ease-in-out 2.88s; }
 .despide .chispin-cara, .despide .chispin-pupila { animation: chispin-sigue 4.8s ease-in-out both; }
 @keyframes chispin-sigue {
@@ -218,7 +218,7 @@
   position: absolute; width: 34px; top: 6px; left: -25px; transform-origin: 50% 100%;
   filter: drop-shadow(0 2px 2px #09094461); animation: chispin-premio 2.5s ease-in-out both;
 }
-.chispin-bicho:is(.victoria,.entregado) .chispin-mano.izq { z-index: 1; transform: translate(-15px,-11px); }
+.chispin-bicho.entregado .chispin-mano.izq { z-index: 1; transform: translate(-15px,-11px); }
 @keyframes chispin-premio {
   0%,100% { transform: translate(14px,12px) scale(.1); opacity: 0; }
   14% { transform: scale(1.15) rotate(-12deg); opacity: 1; }

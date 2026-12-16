@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { victoriaPorMonto } from '../web/src/victorias.ts';
+import { conEscenario, victoriaPorMonto } from '../web/src/victorias.ts';
 
 const cortes = [
   [293_000, 200], [439_500, 300], [732_500, 500], [1_465_000, 1000],
@@ -18,7 +18,8 @@ test('Cada ticket cambia de festejo al alcanzar el corte, en ARS y USD', () => {
     assert.equal(victoriaPorMonto(dolares, 'USD'), actual);
     assert.equal(victoriaPorMonto(dolares - .01, 'USD'), anterior);
     assert.ok(actual.ms > anterior.ms);
-    assert.ok(actual.saltos >= anterior.saltos && actual.papelitos >= anterior.papelitos && actual.lluvia >= anterior.lluvia);
+    assert.ok(actual.lluvia >= anterior.lluvia);
+    assert.equal(conEscenario(actual), pesos >= 2_930_000);
     anterior = actual;
   }
 });
@@ -27,7 +28,12 @@ test('La escala tiene un mínimo seguro y un único máximo desde 87,9 millones'
   for (const monto of [null, undefined, '', 'sin monto', NaN, Infinity, -50, 0, 292_999]) {
     assert.equal(victoriaPorMonto(monto).desde, 0);
   }
-  assert.equal(victoriaPorMonto(63_150_001).escena, 'estadio');
-  assert.equal(victoriaPorMonto(87_900_000).escena, 'record');
+  assert.equal(victoriaPorMonto(87_899_999).escena, 'ovni');
+  assert.equal(victoriaPorMonto(87_900_000).escena, 'cohete');
   assert.equal(victoriaPorMonto(500_000_000), victoriaPorMonto(87_900_000));
+});
+
+test('Cada uno de los once cortes tiene su propio gesto o viaje', () => {
+  assert.deepEqual(cortes.map(([pesos]) => victoriaPorMonto(pesos).escena),
+    ['doble', 'giro', 'estrella', 'facha', 'foto', 'baile', 'disco', 'regalo', 'globo', 'ovni', 'cohete']);
 });

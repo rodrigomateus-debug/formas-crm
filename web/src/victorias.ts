@@ -2,24 +2,24 @@
 // La referencia de la tabla solo se usa para elegir el festejo, nunca para contabilizar la venta.
 const PESOS_POR_USD = 1_465;
 const ESCALA = [
-  { desde:          0, escena: 'salto',    titulo: '¡Bien ahí!',       ms: 1300, saltos: 1, papelitos:  7, lluvia: 0 },
-  { desde:    293_000, escena: 'salto',    titulo: '¡Adentro!',        ms: 1700, saltos: 2, papelitos: 13, lluvia: 0 },
-  { desde:    439_500, escena: 'copa',     titulo: '¡De taquito!',     ms: 2100, saltos: 2, papelitos: 20, lluvia: 0 },
-  { desde:    732_500, escena: 'copa',     titulo: '¡Golazo!',         ms: 2600, saltos: 3, papelitos: 26, lluvia: .22 },
-  { desde:  1_465_000, escena: 'facha',    titulo: 'Con estilo',       ms: 3100, saltos: 3, papelitos: 28, lluvia: .36 },
-  { desde:  2_197_500, escena: 'facha',    titulo: 'Fachero, fachero', ms: 3500, saltos: 4, papelitos: 32, lluvia: .5 },
-  { desde:  2_930_000, escena: 'baile',    titulo: '¡Se picó!',        ms: 3800, saltos: 5, papelitos: 32, lluvia: .65 },
-  { desde:  4_395_000, escena: 'disco',    titulo: '¡Sale fiesta!',    ms: 4200, saltos: 6, papelitos: 36, lluvia: .8 },
-  { desde:  8_790_000, escena: 'vuelta',   titulo: '¡Vuelta olímpica!', ms: 4600, saltos: 7, papelitos: 38, lluvia: .9 },
-  { desde: 14_650_000, escena: 'tribuna',  titulo: '¡Hay equipo!',     ms: 5100, saltos: 8, papelitos: 40, lluvia: 1 },
-  { desde: 43_950_000, escena: 'estadio',  titulo: '¡Qué locura!',     ms: 5600, saltos: 8, papelitos: 42, lluvia: 1.15 },
-  { desde: 87_900_000, escena: 'record',   titulo: '¡Histórico!',      ms: 6500, saltos: 9, papelitos: 46, lluvia: 1.35 },
+  { desde:          0, escena: 'salto',    titulo: '¡Bien ahí!',      ms: 1300, papelitos:  7, lluvia: 0 },
+  { desde:    293_000, escena: 'doble',    titulo: '¡Vamos!',         ms: 1700, papelitos: 13, lluvia: 0 },
+  { desde:    439_500, escena: 'giro',     titulo: '¡Qué vuelta!',    ms: 2100, papelitos: 20, lluvia: 0 },
+  { desde:    732_500, escena: 'estrella', titulo: '¡Brillaste!',     ms: 2600, papelitos: 26, lluvia: .22 },
+  { desde:  1_465_000, escena: 'facha',    titulo: 'Con estilo',      ms: 3100, papelitos: 28, lluvia: .36 },
+  { desde:  2_197_500, escena: 'foto',     titulo: '¡Esa sonrisa!',   ms: 3500, papelitos: 32, lluvia: .5 },
+  { desde:  2_930_000, escena: 'baile',    titulo: '¡Se picó!',       ms: 3800, papelitos: 32, lluvia: .65, grito: ['¡Se picó', 'la pista!'] },
+  { desde:  4_395_000, escena: 'disco',    titulo: '¡Sale fiesta!',   ms: 4200, papelitos: 36, lluvia: .8,  grito: ['¡Que siga', 'el baile!'] },
+  { desde:  8_790_000, escena: 'regalo',   titulo: '¡Sorpresa!',      ms: 4600, papelitos: 40, lluvia: .9,  grito: ['¡Tremendo', 'regalo!'] },
+  { desde: 14_650_000, escena: 'globo',    titulo: '¡Qué altura!',    ms: 5300, lluvia: 1,    grito: ['¡Por las', 'nubes!'] },
+  { desde: 43_950_000, escena: 'ovni',     titulo: '¡Increíble!',     ms: 6200, lluvia: 1.15, grito: ['¡De otro', 'planeta!'] },
+  { desde: 87_900_000, escena: 'cohete',   titulo: '¡Histórico!',     ms: 8600, lluvia: 1.35, grito: ['¡Más allá', 'de la Luna!'] },
 ] as const;
 
 export type Victoria = typeof ESCALA[number];
 
-export function conEscenario({ escena }: Victoria) {
-  return escena !== 'salto' && escena !== 'copa' && escena !== 'facha';
+export function conEscenario(v: Victoria): v is Extract<Victoria, { grito: readonly string[] }> {
+  return 'grito' in v;
 }
 
 export function victoriaPorMonto(monto: unknown, moneda?: string): Victoria {

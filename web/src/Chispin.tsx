@@ -2,7 +2,8 @@ import '@fontsource/montserrat/latin-800.css';
 import './chispin-marca.css';
 import './chispin.css';
 import { ChispinDia } from './ChispinDia';
-import { EscenaVictoria, AvisoVictoria, Insignia, type Cierre } from './EscenaVictoria';
+import { EscenaVictoria, AvisoVictoria, type Cierre } from './EscenaVictoria';
+import { Accesorio } from './ViajesChispin';
 import { conEscenario, victoriaPorMonto } from './victorias';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
@@ -505,7 +506,6 @@ function Personaje({ animo, lampara, ojosRef, anteojos = false, acomoda = false 
         {ojosRef && <Anteojos />}
       </span>
       <span className="chispin-mano izq"><span className="chispin-fajo" /></span><span className="chispin-mano der" />
-      {animo === 'victoria' && <Insignia />}
       {animo === 'pide' && <span className="chispin-carino">
         {[0, 1, 2].map((i) => <svg key={i} viewBox="0 0 20 19">
           <path fill="currentColor" d="M10 18C9 17 0 11 0 6S6 -2 10 3C14 -2 20 1 20 6S11 17 10 18Z" />
@@ -654,7 +654,7 @@ export default function Chispin() {
         lluvia(false, v.lluvia);
         festejoT.current.push(setTimeout(() => festejar(botonRef.current, v.papelitos), 240));
       }
-      if (v.escena === 'facha' || v.escena === 'baile' || v.escena === 'disco') {
+      if (v.escena === 'facha' || v.escena === 'foto' || v.escena === 'baile' || v.escena === 'disco') {
         festejoT.current.push(setTimeout(() => ponerAnteojos(true), 350), setTimeout(() => ponerAnteojos(false), v.ms - 810));
       }
     };
@@ -870,8 +870,8 @@ export default function Chispin() {
 
   return createPortal(
     <div className={`chispin-zona${(escondido || estorba) && !abierto && !festejando ? ' escondido' : ''}${abierto ? ' abierto' : ''}${festejando ? ' festejando' : ''}`}
-      data-victoria={victoria?.escena} style={victoria && { '--duracion': `${victoria.ms}ms`, '--saltos': victoria.saltos } as CSSProperties}>
-      {victoria && enEscena && <EscenaVictoria key={`escena-${nroVictoria.current}`} victoria={victoria} saltear={saltear} hincha={<Personaje animo="feliz" lampara />} />}
+      data-victoria={victoria?.escena} style={victoria && { '--duracion': `${victoria.ms}ms` } as CSSProperties}>
+      {victoria && enEscena && <EscenaVictoria key={`escena-${nroVictoria.current}`} victoria={victoria} saltear={saltear} />}
       {abierto && <div className="chispin-velo" onClick={cerrar} aria-hidden="true" />}
       {abierto && <PanelChispin dia={dia} setDia={cambiarSeccion} esconder={() => esconder(true)} cerrar={cerrar}
         animo={animo} anteojos={anteojos} acomoda={acomoda} ojosRef={ojosCab} saludar={facha}>
@@ -916,7 +916,8 @@ export default function Chispin() {
           onFocus={() => setAnimo((a) => a || 'mira')} onBlur={() => setAnimo((a) => a === 'mira' ? '' : a)}
           aria-haspopup="dialog" aria-expanded={abierto} aria-label={festejando ? 'Saltear el festejo' : escondido && !estorba ? 'Mostrar a Chispín' : `Chispín · Buzón de ideas y Mi día${nuevas ? `, ${nuevas} nuevas` : ''}`}
           title={festejando ? 'Saltear el festejo' : escondido && !estorba ? 'Mostrar a Chispín' : 'Chispín · Buzón de ideas y Mi día'}>
-          <Personaje animo={globo?.tipo === 'nuevas' && nuevas > 0 ? 'pide' : animo}
+          {victoria && <Accesorio escena={victoria.escena} />}
+          <Personaje animo={globo?.tipo === 'nuevas' && nuevas > 0 ? 'pide' : victoria?.escena === 'cohete' || victoria?.escena === 'ovni' ? '' : animo}
             lampara={lampara} ojosRef={ojosRef} anteojos={anteojos} acomoda={acomoda} />
           {nuevas > 0 && !abierto && <span className="chispin-n">{nuevas > 9 ? '9+' : nuevas}</span>}
         </button>

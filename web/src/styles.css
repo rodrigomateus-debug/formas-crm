@@ -1070,6 +1070,8 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
 .aviso { border-radius: var(--r-control); padding: 8px 10px; font-size: 13px; line-height: 1.45; border: 1px solid transparent; }
 .aviso.warn { background: var(--ui-warning-soft); color: var(--ui-warning-ink); border-color: color-mix(in srgb, var(--ui-warning) 30%, transparent); }
 .aviso.bad { background: var(--ui-negative-soft); color: var(--ui-negative-ink); border-color: color-mix(in srgb, var(--ui-negative) 30%, transparent); }
+.fallo-carga { display: flex; gap: 10px; align-items: center; justify-content: space-between; overflow-wrap: anywhere; margin-bottom: 12px; }
+.fallo-carga .btn { flex: none; }
 .aviso.info { background: var(--ui-info-soft); color: var(--ui-info-ink); border-color: color-mix(in srgb, var(--ui-info) 30%, transparent); }
 .remitos-card .panel-head { gap: 8px; }
 .remitos-card .panel-head h3 { margin-right: auto; }

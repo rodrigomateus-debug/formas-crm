@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { http, qs, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, useDebounced, recordUrl, esMarketing } from '../lib';
+import { http, qs, Icon, fmtDate, Cargando, AvisoError, useMeta, useToast, useAsync, useDebounced, recordUrl, esMarketing } from '../lib';
 import { Modal } from '../components';
 import { Select } from '../Select';
 import { parseCsv } from './Import';
@@ -249,7 +249,7 @@ function SupresionPanel() {
         <span className="grow" />
         {meta.me.role === 'admin' && !meta.real_user && <button className="btn" onClick={() => setCargar(true)}><Icon name="upload" size={16} />Cargar desde CSV</button>}
       </div>
-      {res.error && <div className="panel panel-body muted">{res.error}</div>}
+      {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}
       {!d && !res.error && <Cargando />}
       {d && !d.filas.length && <div className="panel"><div className="panel-body muted">{q || motivo ? 'No hay nada con ese filtro.' : 'La lista está vacía.'}</div></div>}
       {d && d.filas.length > 0 && (

@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { equipoInterno, http, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando } from '../lib';
+import { equipoInterno, http, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando, AvisoError } from '../lib';
 import { Avatar, EstadoClickup, UserAvatar } from '../components';
 import { RecordPreview } from './RecordPage';
 import { VistaPdf } from './Bocetos';
@@ -1170,11 +1170,17 @@ export default function ConversacionesPage() {
   const setPestana = (p: 'sin_leer' | 'todas') => { setPestanaState(p); try { localStorage.setItem('crm:bandeja', p); } catch { /* sin memoria */ } };
   const [tick, setTick] = useState(0);
   const [lista, setLista] = useState<NoLeidas | null>(null);
+  const [fallo, setFallo] = useState('');
   const [abierta, setAbierta] = useState<{ type: ObjectType; id: number } | null>(null);
   const [tarea, setTarea] = useState<ConvResumen | null>(null);
   const solo = pestana === 'sin_leer';
   useEffect(() => {
-    http<NoLeidas>('GET', `/conversaciones${qs({ no_leidas: solo ? 1 : undefined, limite: 100 })}`).then(setLista).catch(() => undefined);
+    // Si se cambió de pestaña antes de que conteste, la respuesta vieja no pisa la nueva.
+    let vigente = true;
+    setFallo('');
+    http<NoLeidas>('GET', `/conversaciones${qs({ no_leidas: solo ? 1 : undefined, limite: 100 })}`)
+      .then((d) => { if (vigente) setLista(d); }, (e) => { if (vigente) { setLista(null); setFallo((e as Error).message); } });
+    return () => { vigente = false; };
   }, [solo, tick, sinLeer.no_leidos]);
   const convs = lista?.conversaciones ?? [];
   const puede = meta.me.role !== 'viewer' && !meta.real_user;
@@ -1210,7 +1216,8 @@ export default function ConversacionesPage() {
       <p className="muted small" style={{ marginTop: 0 }}>{solo
         ? 'Lo que todavía no leíste en los pedidos y negocios que seguís. Al abrir una conversación queda leída; si querés retomarla después, marcala como no leída.'
         : 'El historial de las conversaciones que seguís: donde escribiste, te mencionaron, sos el propietario o lo tenés en producción.'}</p>
-      {!lista && <Cargando />}
+      {fallo && <AvisoError mensaje={fallo} reintentar={actualizar} />}
+      {!lista && !fallo && <Cargando />}
       {lista && !convs.length && (solo
         ? <div className="panel bandeja-vacia"><span className="bandeja-ok"><Icon name="check" size={22} /></span><b>Estás al día</b>
             <span className="muted small">No tenés mensajes sin leer.</span><button className="btn sm" onClick={() => setPestana('todas')}>Ver todas las conversaciones</button></div>

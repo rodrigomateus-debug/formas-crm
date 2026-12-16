@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { FiltroPeriodo, isoDia, limitesPeriodo, type Periodo } from '../Fecha';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useDebounced, Icon, Cargando, fmtDate, fmtRelative, recordUrl } from '../lib';
-import { ChipFiltro } from '../botones';
+import { ChipFiltro, MostrarOcultar } from '../botones';
 import { Select } from '../Select';
 
 // Consultas de los clientes por WhatsApp (pedido de Rodrigo del 18/11/2026; src/worker/darwin.ts). A la madrugada el Hub resume
@@ -242,7 +242,7 @@ export function SinRespuestaInicio() {
             {p.link && <a className="btn ghost sm" href={p.link} target="_blank" rel="noopener noreferrer" title="Abrir la conversación en Darwin"><img src="/darwin.png" alt="" width={13} height={13} />Darwin</a>}
           </div>
         ))}
-        {lista.length > 6 && <div className="panel-body"><button type="button" className="btn sm ghost" onClick={() => setTodos(!todos)}>{todos ? 'Ver menos' : `Ver todos (${lista.length})`}</button></div>}
+        {lista.length > 6 && <div className="panel-body"><MostrarOcultar abierto={todos} onClick={() => setTodos(!todos)}>{todos ? 'Ver menos' : `Ver todos (${lista.length})`}</MostrarOcultar></div>}
       </>}
     </div>
   );

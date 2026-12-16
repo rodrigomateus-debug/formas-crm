@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, useDebounced, recordUrl, type Filter } from '../lib';
+import { MostrarOcultar } from '../botones';
 import { Modal, FilterRow, MultiPick, describeFilter, filterableProps, opsFor } from '../components';
 import { Select } from '../Select';
 import { PermisoEnLote } from './PermisoLote';
@@ -61,7 +62,7 @@ export function SegmentosPanel() {
       </p>
       <div className="row wrap" style={{ gap: 8, margin: '12px 0' }}>
         <span className="grow" />
-        <button className={`btn${mostrarSug ? ' on' : ''}`} onClick={() => setVerSug(!mostrarSug)}><Icon name="star" size={16} />Sugeridos</button>
+        <button className={`btn${mostrarSug ? ' on' : ''}`} aria-expanded={mostrarSug} onClick={() => setVerSug(!mostrarSug)}><Icon name="star" size={16} />Sugeridos</button>
         {puede && <>
           <button className="btn" onClick={() => setAbierto({ tipo: 'fijo', nombre: '', descripcion: '', exclusiones: { internos: true } })}><Icon name="plus" size={16} />Nueva lista fija</button>
           <button className="btn primary" onClick={() => setAbierto({ tipo: 'dinamico', nombre: '', descripcion: '', regla: { groups: [[]] }, exclusiones: { internos: true } })}><Icon name="plus" size={16} />Nuevo segmento</button>
@@ -90,7 +91,7 @@ export function SegmentosPanel() {
       )}
       {mostrarSug && sug.data && (
         <div className="panel" style={{ marginTop: 16 }}>
-          <div className="panel-head"><h3>Segmentos sugeridos</h3><button className="btn sm ghost" onClick={() => setVerSug(false)}>Ocultar</button></div>
+          <div className="panel-head"><h3>Segmentos sugeridos</h3><MostrarOcultar abierto onClick={() => setVerSug(false)}>Ocultar</MostrarOcultar></div>
           <div className="panel-body stack" style={{ gap: 12 }}>
             <p className="small muted" style={{ margin: 0 }}>Puntos de partida con los datos que ya tiene el Hub. Elegí uno, ajustalo si hace falta y guardalo: queda como segmento y se actualiza solo.</p>
             <div className="mk-sugeridos">

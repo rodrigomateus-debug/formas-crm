@@ -1,6 +1,6 @@
 import type { Ctx, Env, User } from './env';
 import { llamarApi, type Exec } from './mcpPuente';
-import { MOTIVOS, puedeVerificar, veDeposito } from './deposito';
+import { MOTIVOS, puedeControlar, puedeVerificar, veDeposito } from './deposito';
 
 // «Hoy en el depósito» desde Claude (perfil Depósito, 15/12/2026; deposito.ts, docs/DEPOSITO.md). Por la misma ruta que la
 // pantalla (mcpPuente.ts), así vale el mismo recorte (sin plata, vendedoras ni la parte comercial) y los mismos perfiles: lo
@@ -64,7 +64,7 @@ export const DEPOSITO_TOOLS: Tool[] = [
       + 'en las diferencias de cantidad, así que desde acá solo se cargan problemas de cantidad u «Otro» con foto ya subida) o sin estado para deshacer. '
       + 'En lo que entra, `recibido` es cuántos llegaron (un número, o por talle { id del movimiento: cantidad }); si no es lo esperado queda como '
       + `problema. Motivos: ${MOTIVOS.join(', ')}. tarjeta = clave de la tarjeta; producto = id del producto (de deposito_dia).`,
-    ver: veDeposito,
+    ver: puedeControlar,
     inputSchema: { type: 'object', properties: {
       tarjeta: { type: 'string' }, producto: { type: 'string' }, estado: { type: ['string', 'null'], enum: ['ok', 'problema', null] },
       motivo: { type: 'string', enum: [...MOTIVOS] }, nota: { type: 'string' }, recibido: { description: 'número, o { id_talle: número }' },

@@ -70,17 +70,18 @@
 .dep-hora { font-weight: 600; color: var(--accent-ink); }
 .dep-bultos { display: inline-flex; align-items: center; gap: 5px; font-weight: 600; }
 .dep-bultos.sin { font-weight: 400; color: var(--text-3); }
-.dep-evento { display: inline-flex; align-items: center; gap: 4px; color: var(--ui-warning-ink); font-size: 13px; font-weight: 600; }
+.dep-evento { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; padding: 2px 9px; border-radius: var(--r-pill); background: var(--ui-warning-soft);
+  color: var(--ui-warning-ink); font-size: 13px; font-weight: 700; vertical-align: middle; white-space: nowrap; }
 
 /* El estado: los colores de la planilla, con ícono y palabra. */
-.dep-estado { width: 96px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px 4px; text-align: center;
-  font-size: 12px; font-weight: 700; line-height: 1.2; }
+.dep-estado { width: 104px; flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px 4px; text-align: center;
+  font-size: 14px; font-weight: 700; line-height: 1.2; }
 .dep-estado-i { font-size: 26px; line-height: 1; }
 .dep-estado.e-espera { background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
 .dep-estado.e-prod { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
 .dep-estado.e-listo { background: var(--ui-info-soft); color: var(--ui-info-ink); }
 .dep-estado.e-hecho { background: var(--ui-positive-soft); color: var(--ui-positive-ink); }
-.dep-estado.grande { width: 112px; min-height: 88px; border-radius: var(--r-panel); font-size: 13px; }
+.dep-estado.grande { width: 120px; min-height: 88px; border-radius: var(--r-panel); font-size: 14px; }
 .dep-estado.grande .dep-estado-i { font-size: 32px; }
 
 /* La tarjeta abierta. */
@@ -102,10 +103,15 @@
 
 /* Los productos: en grilla, dos o tres por fila en la compu, para ver un PDV entero sin bajar. */
 .dep-productos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
+.dep-productos.pocos { grid-template-columns: 1fr; }
+.dep-productos.pocos .dep-producto { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+.dep-productos.pocos .dep-producto > * { flex: 1 1 380px; min-width: 0; }
+.dep-productos.pocos .dep-producto > .dep-producto-arriba { flex: 1 1 300px; }
 .dep-producto { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); }
 .dep-foto { width: 88px; height: 88px; flex: none; border-radius: var(--r-control); background: var(--image-well); border: 1px solid var(--ui-line); display: flex; align-items: center; justify-content: center;
   color: var(--ui-ink-3); overflow: hidden; }
 .dep-foto img { width: 100%; height: 100%; object-fit: contain; }
+.dep-foto.sin { background: var(--ui-surface-sunken); }
 .dep-producto-txt { min-width: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .dep-producto-cant { font-size: 28px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .dep-producto-nombre { font-size: 16px; font-weight: 500; line-height: 1.3; }
@@ -124,13 +130,15 @@
 .dep-vacio { padding: 32px 16px; text-align: center; color: var(--text-3); font-size: 16px; }
 .dep-vacio.grande { padding-top: 120px; }
 .dep-btn { min-height: 44px; padding: 0 16px; border: 1px solid currentColor; border-radius: var(--r-control); background: transparent; font-weight: 600; cursor: pointer; }
-.dep-atajos { margin: 0; padding: 8px 12px 10px; border-top: 1px solid var(--ui-line); font-size: 12px; color: var(--text-3); flex: none; }
+.dep-atajos { margin: 0; padding: 6px 12px; border-top: 1px solid var(--ui-line); font-size: 14px; color: var(--text-3); flex: none; }
+.dep-atajos p { margin: 4px 0 2px; line-height: 1.8; }
+.dep-atajos-b { border: 0; background: none; padding: 4px 0; font-size: 14px; color: inherit; cursor: pointer; }
 
 /* Parte 2: el control de cada producto (OK / Problema, cuántos llegaron) y los bultos. Botones de 56 px para la mesa. */
 .dep-estado.e-ok { background: var(--ui-positive-soft); color: var(--ui-positive-ink); }
 .dep-estado.e-problema { background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
 .dep-estado.e-visto { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
-.dep-producto-cant small { display: block; font-size: 13px; font-weight: 600; color: var(--ui-ink-2); margin-bottom: 2px; }
+.dep-producto-cant small { display: block; font-size: 14px; font-weight: 600; color: var(--ui-ink-2); margin-bottom: 2px; }
 .dep-contador.sin-contar input { border-style: dashed; border-color: var(--ui-line-strong); }
 .dep-contador.sin-contar input::placeholder { color: var(--ui-ink-3); }
 .dep-contador button:disabled { opacity: .4; cursor: default; }
@@ -146,7 +154,7 @@
 .dep-ctl-dif { font-weight: 700; color: var(--ui-negative-ink); }
 .dep-contador { display: grid; grid-template-columns: 1fr 56px 84px 56px; align-items: center; gap: 6px; }
 .dep-contador-et { font-weight: 600; display: flex; flex-direction: column; line-height: 1.2; }
-.dep-contador-et small { font-weight: 400; font-size: 12px; color: var(--ui-ink-3); }
+.dep-contador-et small { font-weight: 400; font-size: 14px; color: var(--ui-ink-3); }
 .dep-contador button { height: 56px; border: 1px solid var(--ui-line); border-radius: var(--r-control); background: var(--ui-surface-sunken); font-size: 26px; font-weight: 600; cursor: pointer; color: inherit; }
 .dep-contador input { height: 56px; width: 100%; text-align: center; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid var(--ui-line); border-radius: var(--r-control); background: var(--ui-surface); color: inherit; }
 .dep-contador.distinto input { border-color: var(--ui-negative); color: var(--ui-negative-ink); }
@@ -154,17 +162,17 @@
 .dep-grande { flex: 1 1 140px; min-height: 56px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; border-radius: var(--r-control);
   border: 2px solid transparent; font-size: 18px; font-weight: 700; cursor: pointer; background: var(--ui-surface-sunken); color: inherit; }
 .dep-grande:disabled { opacity: .45; cursor: not-allowed; }
-.dep-grande.verde { background: var(--ui-positive); color: #fff; }
-.dep-grande.rojo { background: var(--ui-negative); color: #fff; }
+.dep-grande.verde { background: var(--ui-positive); color: var(--ui-positive-soft); }
+.dep-grande.rojo { background: var(--ui-negative); color: var(--ui-negative-soft); }
 .dep-grande.rojo-borde { border-color: var(--ui-negative); color: var(--ui-negative-ink); background: var(--ui-surface); }
 .dep-grande.foto { flex: 0 0 auto; border: 2px dashed var(--ui-line); background: var(--ui-surface); }
 .dep-grande.foto.falta { border-color: var(--ui-negative); color: var(--ui-negative-ink); }
-.dep-b { min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: var(--r-control); background: var(--ui-surface); font-weight: 600; cursor: pointer; color: inherit; }
-.dep-b.verde { background: var(--ui-positive); border-color: var(--ui-positive); color: #fff; }
+.dep-b { min-height: 48px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: var(--r-control); background: var(--ui-surface); font-weight: 600; cursor: pointer; color: inherit; }
+.dep-b.verde { background: var(--ui-positive); border-color: var(--ui-positive); color: var(--ui-positive-soft); }
 .dep-problema { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-panel); background: var(--ui-negative-soft); }
 .dep-motivos { display: flex; flex-wrap: wrap; gap: 6px; }
 .dep-motivos button { min-height: 44px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--ui-line); background: var(--ui-surface); font-size: 15px; cursor: pointer; color: inherit; }
-.dep-motivos button.on { background: var(--ui-negative); border-color: var(--ui-negative); color: #fff; font-weight: 600; }
+.dep-motivos button.on { background: var(--ui-negative); border-color: var(--ui-negative); color: var(--ui-negative-soft); font-weight: 600; }
 .dep-problema textarea { font: inherit; font-size: 15px; padding: 10px; border-radius: var(--r-control); border: 1px solid var(--ui-line); background: var(--ui-surface); color: inherit; resize: vertical; }
 .dep-problema-fotos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .dep-mini { width: 56px; height: 56px; border-radius: var(--r-control); overflow: hidden; border: 1px solid var(--ui-line); }
@@ -174,11 +182,14 @@
 .dep-ctl-hecho.ok { background: var(--ui-positive-soft); color: var(--ui-positive-ink); }
 .dep-ctl-hecho.problema { background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
 .dep-ctl-hecho > div { flex: 1 1 160px; display: flex; flex-direction: column; gap: 2px; }
-.dep-ctl-hecho small { font-size: 12px; opacity: .85; }
+.dep-ctl-hecho small { font-size: 14px; opacity: .9; }
 .dep-ctl-i { width: 28px; height: 28px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; }
-.dep-ctl-hecho.ok .dep-ctl-i { background: var(--ui-positive); color: #fff; }
-.dep-ctl-hecho.problema .dep-ctl-i { background: var(--ui-negative); color: #fff; }
-.dep-ctl-acc { display: flex; flex-wrap: wrap; gap: 6px; }
+.dep-ctl-hecho.ok .dep-ctl-i { background: var(--ui-positive); color: var(--ui-positive-soft); }
+.dep-ctl-hecho.problema .dep-ctl-i { background: var(--ui-negative); color: var(--ui-negative-soft); }
+.dep-ctl-acc { display: flex; flex-wrap: wrap; gap: 8px; }
+.dep-sep { flex: 1 1 24px; min-width: 24px; }
+.dep-ctl-espera { padding: 10px 12px; border-radius: var(--r-panel); background: var(--ui-surface-sunken); color: var(--ui-ink-2); font-size: 15px; }
+.dep-devolver { background: var(--ui-warning-soft); }
 .dep-verif.ok { color: var(--ui-positive-ink); font-weight: 600; }
 .dep-verif.devuelto { color: var(--ui-negative-ink); font-weight: 600; }
 .dep-verificar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-radius: var(--r-panel); background: var(--ui-info-soft); color: var(--ui-info-ink); }

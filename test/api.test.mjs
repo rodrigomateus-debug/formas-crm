@@ -328,6 +328,24 @@ test('pasar a «Envío de cotización» pide el valor del negocio (y $0 no cuent
   assert.deepEqual(stage.config.required_props, ['amount'], 'la etapa lo pide (la pantalla abre la ventana para cargarlo)');
 });
 
+test('Corporate: pasar a «Ajuste de Cotización» pide el «Feedback del cliente» (selección múltiple, como HubSpot)', async () => {
+  const emp = (await api('POST', '/records/company', { props: { name: `Corp Ajuste ${RUN}` } })).data;
+  const deal = (await api('POST', '/records/deal', { props: { dealname: `Ajuste ${RUN}`, pipeline: '674405796', dealstage: '989921333' }, associations: [emp.id] })).data;
+  assert.ok(deal.id, JSON.stringify(deal));
+  const sin = await api('PATCH', `/records/deal/${deal.id}`, { props: { dealstage: '989921334' } });
+  assert.equal(sin.status, 400);
+  assert.deepEqual(sin.data.missing, ['feedback_del_cliente']);
+  assert.match(sin.data.error, /Ajuste de Cotización.*Feedback del cliente/);
+  assert.equal((await api('PATCH', `/records/deal/${deal.id}`, { props: { dealstage: '989921334', feedback_del_cliente: 'Cualquier cosa' } })).status, 400, 'solo las opciones de la lista');
+  const ok = await api('PATCH', `/records/deal/${deal.id}`, { props: { dealstage: '989921334', feedback_del_cliente: ['Baja de precios', 'Pedido de muestras'] } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal(ok.data.props.feedback_del_cliente, 'Baja de precios;Pedido de muestras');
+  const meta = (await api('GET', '/meta')).data;
+  assert.equal(meta.properties.find((p) => p.object_type === 'deal' && p.name === 'feedback_del_cliente').type, 'multienum');
+  const stage = meta.pipelines.find((p) => p.id === '674405796').stages.find((s) => s.id === '989921334');
+  assert.ok(stage.config.required_props.includes('feedback_del_cliente'), 'la etapa lo pide (la pantalla abre la ventana para cargarlo)');
+});
+
 test('el monto del negocio sigue al total de sus pedidos (y los casos raros)', async () => {
   const monto = async (id) => (await api('GET', `/records/deal/${id}`)).data.record.props;
   const asociar = (a, b) => api('POST', '/associations', { from_id: a, to_id: b });

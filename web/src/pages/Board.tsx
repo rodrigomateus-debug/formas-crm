@@ -304,9 +304,11 @@ export function StageProps({ deal, stage, missing, onClose, onSave }: { deal: Cr
       <button className="btn primary" disabled={!ready} onClick={guardar}>{soloOpcionales && props.every((p) => faltaDato(p.name, vals[p.name])) ? 'Seguir sin cargarlo' : 'Guardar'}</button>
     </>}>
       <p className="muted small" style={{ margin: 0 }}>{soloOpcionales ? `Al pasar a «${stage.label}», si ya lo tenés:` : `Para pasar a «${stage.label}» hay que completar:`}</p>
-      {props.map((p, i) => (
-        <label key={p.name} className="field">{p.label}{opcional(p) ? <span className="muted small"> (opcional){p.description ? ` · ${p.description}` : ''}</span> : ' *'}<PropertyInput prop={p} type="deal" value={vals[p.name]} onChange={(v) => setVals((x) => ({ ...x, [p.name]: v }))} autoFocus={i === 0} /></label>
-      ))}
+      {props.map((p, i) => {
+        // La selección múltiple son casillas con su propio texto: dentro de un <label> tocar el título marcaba la primera.
+        const Campo = p.type === 'multienum' ? 'div' : 'label';
+        return <Campo key={p.name} className="field">{p.label}{opcional(p) ? <span className="muted small"> (opcional){p.description ? ` · ${p.description}` : ''}</span> : ' *'}<PropertyInput prop={p} type="deal" value={vals[p.name]} onChange={(v) => setVals((x) => ({ ...x, [p.name]: v }))} autoFocus={i === 0} /></Campo>;
+      })}
       {lost && detail && !missing.includes('closed_lost_reason') && (
         <label className="field">{detail.label}<PropertyInput prop={detail} type="deal" value={vals.closed_lost_reason} onChange={(v) => setVals((x) => ({ ...x, closed_lost_reason: v }))} /></label>
       )}

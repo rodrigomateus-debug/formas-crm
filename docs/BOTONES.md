@@ -48,3 +48,8 @@ Basado en las guías públicas de [IBM Carbon](https://carbondesignsystem.com/co
 El Depósito usa la misma lógica con botones más grandes para el dedo (48 px los de acción, 44 px los livianos). Dos
 diferencias a propósito: el botón grande va primero y «Cancelar» después (se usa con el pulgar, de arriba a abajo), y el
 verde marca «está bien» («Todo OK», «Verificar») porque ahí el color es el estado del producto.
+
+## Celular
+
+Mismos tipos con 44 px o más. El selector de vista es `m-seg`, los filtros son `chip` (celestes cuando están
+prendidos), lo que despliega lleva la flecha (derecha cerrado, abajo abierto) y lo que lleva a otra pantalla lleva «›» al final.

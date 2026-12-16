@@ -57,6 +57,8 @@ test('réplica a ClickUp apagada: el Hub arma el PDV, se edita solo acá y mueve
   assert.equal(pdv.record_id, p.id);
   assert.equal(pdv.articulos.length, 2, 'un artículo por producto, sin el envío');
   assert.ok(pdv.articulos.every((a) => a.estado === 'ingreso de pedido' && /^hub-/.test(a.task_id)));
+  // Todavía no está listo para producción: no está «listo para avanzar».
+  assert.equal(pdv.para_avanzar, false);
   // No se arma dos veces.
   await call('POST', '/integrations/clickup/sync', {});
   assert.equal((await call('GET', '/produccion?unidades=CORPORATE&cerrados=1')).data.pdvs.filter((x) => x.npdv === NPDV).length, 1);
@@ -65,12 +67,23 @@ test('réplica a ClickUp apagada: el Hub arma el PDV, se edita solo acá y mueve
   await call('PATCH', `/records/order/${p.id}`, { props: { hs_pipeline_stage: STAGE.listo } });
   pdv = await hasta(async () => { const x = await pdvDe(NPDV); return x.articulos.every((a) => a.estado === 'pdv') && x; });
   assert.ok(pdv, 'los artículos pasaron a pdv');
+  // Listo para avanzar (16/12/2026): listo para producción y ningún producto movido, con desde cuándo espera.
+  assert.equal(pdv.para_avanzar, true);
+  assert.ok(pdv.listo_desde && Date.now() - Date.parse(pdv.listo_desde) < 10 * 60_000, pdv.listo_desde);
+  // Asignarlo no alcanza: sigue para avanzar.
+  const gente = (await call('GET', '/produccion?unidades=CORPORATE')).data.personas.filter((x) => x.produccion);
+  if (gente.length) {
+    assert.equal((await call('PATCH', `/produccion/${pdv.task_id}`, { campo: 'asignados', valor: [gente[0].clickup_id] })).status, 200);
+    assert.equal((await pdvDe(NPDV)).para_avanzar, true);
+  }
 
   // Producción lo edita: queda en el Hub (sin ClickUp) y el pedido pasa a «En producción».
   const [a1, a2] = pdv.articulos;
   let r = await call('PATCH', `/produccion/${a1.task_id}`, { campo: 'estado', valor: 'en el impresor' });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.equal(await etapa(p.id), STAGE.produccion);
+  // Un producto se movió: ya está tomado.
+  assert.equal((await pdvDe(NPDV)).para_avanzar, false);
   r = await call('PATCH', `/produccion/${a1.task_id}`, { campo: 'cantidad_controlada', valor: 98 });
   assert.equal(r.status, 200, JSON.stringify(r.data));
   // Entregados los dos: el PDV y el pedido, entregados.

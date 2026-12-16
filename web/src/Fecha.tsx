@@ -241,7 +241,8 @@ export const limitesPeriodo = (p: Periodo, hoy: string): { desde: string; hasta:
 export const textoPeriodo = (p: Periodo) => (!p ? '' : 'k' in p ? PERIODOS_LISTOS[p.k]?.l ?? '' : p.desde === p.hasta ? fechaCorta(p.desde) : `${fechaCorta(p.desde)} al ${fechaCorta(p.hasta)}`);
 
 // El botón del período con su menú: los períodos listos (`claves`, en ese orden), «Elegir fechas…» con el calendario de rango
-// y, si `cualquiera`, «Cualquier fecha» para sacar el filtro. Se ve igual que los filtros rápidos de las listas.
+// y, si `cualquiera`, «Todas las fechas» arriba (sin filtro; el botón dice «Fecha: todas», pedido de Rodrigo del 16/12/2026).
+// Se ve igual que los filtros rápidos de las listas.
 export function FiltroPeriodo({ valor, onChange, claves, label, cualquiera }: {
   valor: Periodo; onChange: (p: Periodo) => void; claves: string[]; label: string; cualquiera?: boolean;
 }) {
@@ -264,7 +265,7 @@ export function FiltroPeriodo({ valor, onChange, claves, label, cualquiera }: {
   return (
     <>
       <button ref={btn} type="button" className={`btn qf-btn${valor && cualquiera ? ' on' : ''}`} aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {txt ? `${label}: ${txt}` : label}<span className="caret" aria-hidden="true">▾</span>
+        {txt ? `${label}: ${txt}` : cualquiera ? `${label}: todas` : label}<span className="caret" aria-hidden="true">▾</span>
       </button>
       {open && createPortal(
         <div ref={pop} className="popover qf-pop" role="dialog" aria-label={label} style={{ ...style, minWidth: 240, maxHeight: 'none' }} onMouseDown={(e) => e.stopPropagation()}>
@@ -276,6 +277,7 @@ export function FiltroPeriodo({ valor, onChange, claves, label, cualquiera }: {
               </>
             ) : (
               <>
+                {cualquiera && <div className={`opt${!valor ? ' on' : ''}`} role="option" aria-selected={!valor} onClick={() => poner(null)}>Todas las fechas</div>}
                 {claves.map((k) => PERIODOS_LISTOS[k]).filter(Boolean).map((p) => {
                   const on = !!valor && 'k' in valor && valor.k === p.k;
                   return <div key={p.k} className={`opt${on ? ' on' : ''}`} role="option" aria-selected={on} onClick={() => poner({ k: p.k })}>{p.l}</div>;
@@ -285,7 +287,6 @@ export function FiltroPeriodo({ valor, onChange, claves, label, cualquiera }: {
                 </div>
               </>
             )}
-            {cualquiera && valor && <div className="opt" onClick={() => poner(null)}><b>Cualquier fecha</b></div>}
           </div>
         </div>,
         document.body,

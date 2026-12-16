@@ -557,6 +557,10 @@ test('tablero: «Seleccionar los N» excluye los cerrados fuera del período vis
   assert.deepEqual(tablero.columns.flatMap((c) => c.deals.map((d) => d.id)), [abierto]);
   assert.deepEqual((await api('GET', path + '&ids=1')).data.ids, [abierto]);
   assert.deepEqual((await api('GET', path + '&ids=1&closed_all=1')).data.ids, [abierto, cerrado]);
+  // Sin `closed_days`, todos los cerrados (por defecto, todas las fechas).
+  const todos = `/board?pipeline=default&q=${encodeURIComponent(tag)}`;
+  assert.deepEqual((await api('GET', todos + '&ids=1')).data.ids, [abierto, cerrado]);
+  assert.deepEqual((await api('GET', todos)).data.columns.flatMap((c) => c.deals.map((d) => d.id)).sort((a, b) => a - b), [abierto, cerrado]);
 });
 
 test('tablero: ponderado, «Cargar más», orden y datos de la tarjeta', async () => {

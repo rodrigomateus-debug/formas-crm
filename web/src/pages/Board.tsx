@@ -75,7 +75,7 @@ export function SortPick({ type, sort, dir, onSort }: { type: 'deal' | 'contact'
 }
 
 // Tablero de negocios por pipeline: arrastrar una tarjeta a otra columna cambia la etapa.
-export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools, search, onSearch, openId, onOpen, reloadKey, selected, onSelect, onTotal, onResumen, onCreate, vacias = false, onVacias, closedDays = 90 }: {
+export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools, search, onSearch, openId, onOpen, reloadKey, selected, onSelect, onTotal, onResumen, onCreate, vacias = false, onVacias, closedDays = 0 }: {
   vacias?: boolean; onVacias?: (v: boolean) => void;
   pipelineId: string; q: string; groups?: Filter[][]; sort?: string; dir?: 'asc' | 'desc'; onSort: (sort: string, dir: 'asc' | 'desc') => void;
   tools?: ReactNode; search: string; onSearch: (s: string) => void; closedDays?: number;

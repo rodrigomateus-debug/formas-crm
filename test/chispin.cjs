@@ -152,10 +152,12 @@ test('Desde una ficha se ven solo sus tareas y el cambio de filtro descarta los 
 });
 
 test('Saltear el embalaje cancela la reacción y permite que siga la entrega', async (t) => {
-  const page = await pagina(t, 375);
+  const page = await pagina(t, 320);
+  await page.setViewportSize({ width: 320, height: 568 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.clock.install();
-  const pedido = { id: 88, name: 'Kit de bienvenida', articulos: [], hizo: [], duenio_id: null };
+  const articulos = ['Mochila', 'Botella', 'Gorra', 'Remera', 'Bolsa', 'Paraguas'].map((nombre) => ({ nombre, cantidad: 1200 }));
+  const pedido = { id: 88, name: 'Kit de bienvenida', articulos, hizo: [], duenio_id: null };
   await page.route('**/api/ideas', (r) => r.fulfill({ json: { ideas: [] } }));
   await page.route('**/api/pedidos/festejos', (r) => r.fulfill({ json: { pedidos: [
     { ...pedido, etapa: 'listo', at: hoy.today_start }, { ...pedido, etapa: 'entregado', at: hoy.today_end },
@@ -173,4 +175,60 @@ test('Saltear el embalaje cancela la reacción y permite que siga la entrega', a
   await page.locator('.chispin-bicho.despide').waitFor();
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('.chispin-camion, .chispin-zona.festejando, .chispin-papelitos').count(), 0);
+});
+
+
+test('El foco permanece en Chispín al moderar, paginar o usar el atajo del buscador', async (t) => {
+  const page = await pagina(t);
+  await page.route('**/api/ideas', (r) => r.fulfill({ json: { ideas: [idea], admin: true } }));
+  await page.route('**/api/tasks?**', (r) => {
+    const q = new URL(r.request().url()).searchParams;
+    if (q.get('limit') !== '5') return r.fallback();
+    const offset = Number(q.get('offset'));
+    const results = Array.from({ length: offset ? 1 : 5 }, (_, i) => ({ ...tarea, id: offset + i, subject: 'Pedido ' + (offset + i + 1) }));
+    return r.fulfill({ json: { ...hoy, results, total: 6 } });
+  });
+  await page.goto('/contacts');
+  await page.locator('button.chispin').click();
+  const panel = page.getByRole('dialog', { name: 'Chispín' });
+  const area = page.getByLabel('Tu idea para mejorar el Hub');
+  await area.press('Control+k');
+  assert(await tieneFoco(area));
+  const menu = boton(panel, 'Acciones de la idea');
+  await menu.press('Enter');
+  const items = page.getByRole('menuitem');
+  await items.first().waitFor();
+  assert(await tieneFoco(items.first()));
+  await page.keyboard.press('ArrowDown');
+  assert(await tieneFoco(items.nth(1)));
+  await page.keyboard.press('Tab');
+  assert(await tieneFoco(menu));
+  await menu.press('Enter');
+  await page.getByRole('menuitem', { name: 'Responder' }).click();
+  await boton(panel, 'Cancelar').click();
+  assert(await tieneFoco(menu));
+  await boton(panel, 'Mi día').click();
+  await boton(panel, 'Siguiente').press('Enter');
+  await ver(panel, 'Pedido 6');
+  assert(await panel.evaluate((el) => el.contains(document.activeElement)));
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'hidden' });
+});
+
+test('Cerrar el buzón interrumpe el vuelo y no deja un festejo en la esquina', async (t) => {
+  const page = await pagina(t);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.clock.install();
+  await page.route('**/api/ideas', (r) => r.fulfill({ json: r.request().method() === 'POST'
+    ? { ...idea, texto: r.request().postDataJSON().texto } : { ideas: [] } }));
+  await page.goto('/contacts');
+  await page.locator('button.chispin').click();
+  await page.getByLabel('Tu idea para mejorar el Hub').fill('Avisarme al cargar un pedido');
+  await boton(page, 'Proponer').press('Enter');
+  await page.locator('.chispin-avion').waitFor({ state: 'attached' });
+  await page.keyboard.press('Escape');
+  await page.locator('.chispin-panel').waitFor({ state: 'hidden' });
+  assert.equal(await page.locator('.chispin-avion').count(), 0);
+  await page.clock.fastForward(1400);
+  assert.equal(await page.locator('.chispin-bicho:is(.traga,.anteojos,.acomoda)').count(), 0);
 });

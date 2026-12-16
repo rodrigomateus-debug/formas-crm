@@ -3199,7 +3199,15 @@ body.movil .chispin-zona .chispin-lugar { transform: scale(.8); transform-origin
   .emb-escena { scale: 1.1; margin: 7px 11px; }
 }
 @media (max-width: 430px) { .emb-escena { scale: .86; margin: -9px 0; } }
-@media (max-height: 540px) and (min-width: 641px) { .chispin-embalar { left: 30%; } }
+@media (max-height: 650px) and (max-width: 1060px) {
+  .chispin-embalar .emb-lista { display: none; }
+  .chispin-embalar { top: 41%; }
+  .emb-escena { scale: .78; margin: 0; }
+}
+@media (max-height: 540px) and (orientation: landscape) {
+  .chispin-embalar { left: 27%; top: 56%; width: 52vw; }
+}
+@media (max-height: 390px) { .emb-escena { scale: .65; } }
 .chispin-embalar.vuela .emb-caja { transform-origin: center; }
 /* Un resplandor del color del fondo detrás de la caja, para que se lea arriba de cualquier pantalla (tablas, tableros…). */
 .emb-halo { position: absolute; inset: -70px -40px -46px; border-radius: 50%; background: radial-gradient(closest-side, var(--ui-surface, #fff) 58%, transparent); z-index: -1; opacity: 0; animation: emb-halo .4s ease forwards; }
@@ -3291,8 +3299,10 @@ body.movil .chispin-zona .chispin-lugar { transform: scale(.8); transform-origin
 @keyframes emb-vuela {
   0% { transform: none; opacity: 1; animation-timing-function: ease-out; }
   22% { transform: translate(calc(var(--vx) * -.05), -30px) rotate(-12deg) scale(1.05); opacity: 1; animation-timing-function: cubic-bezier(.5, 0, .8, .5); }
-  62% { transform: translate(calc(var(--vx) * .45), calc(var(--vy) * .18 - 46px)) rotate(10deg) scale(.62); opacity: 1; animation-timing-function: cubic-bezier(.3, .3, .7, 1); }
-  100% { transform: translate(var(--vx), var(--vy)) rotate(32deg) scale(.1); opacity: .1; }
+  56% { transform: translate(var(--paso-x), calc(var(--paso-y) - 58px)) rotate(10deg) scale(.42); }
+  72% { transform: translate(var(--paso-x), calc(var(--paso-y) + 18px)) rotate(4deg) scale(.28); animation-timing-function: ease-out; }
+  88% { transform: translate(calc(var(--vx) * .72 + var(--paso-x) * .28),var(--vy)) rotate(-9deg) scale(.17); opacity: 1; }
+  100% { transform: translate(var(--vx), var(--vy)) rotate(5deg) scale(.08); opacity: 0; }
 }
 @keyframes emb-chip { from { opacity: 0; transform: translateY(8px) scale(.9); } to { opacity: 1; transform: none; } }
 
@@ -3304,6 +3314,14 @@ body.movil .chispin-zona .chispin-lugar { transform: scale(.8); transform-origin
 /* En el celular el globo de Chispín ocupa todo el ancho de abajo y lo tapaba: ahí el camión pasa más arriba. */
 @media (max-width: 640px) { .chispin-camion { bottom: min(55vh, 395px); } }
 .cam-auto { position: absolute; left: 0; bottom: 8px; width: 250px; height: 120px; animation: cam-cruza 4.8s forwards; }
+@media (max-height: 420px) and (orientation: landscape) {
+  .chispin-camion { bottom: 60vh; }
+  .cam-auto { --escala-camion: .8; transform-origin: bottom center; }
+}
+@media (max-height: 345px) and (orientation: landscape) {
+  .chispin-camion { bottom: 64vh; }
+  .cam-auto { --escala-camion: .64; }
+}
 .cam-inercia { position: absolute; inset: 0; transform-origin: 50% 100%; animation: cam-inercia 4.8s ease-in-out forwards; }
 .cam-cuerpo { position: absolute; inset: 0; animation: cam-bache .24s ease-in-out infinite alternate; }
 .cam-cuerpo svg, .cam-ruedas { display: block; overflow: visible; }
@@ -3336,9 +3354,9 @@ body.movil .chispin-zona .chispin-lugar { transform: scale(.8); transform-origin
 .cam-viento i { position: absolute; right: 6px; height: 3px; border-radius: 3px; background: #65a7dd; opacity: 0; animation: cam-viento .5s linear infinite; }
 .cam-viento i:nth-child(1) { top: 26px; width: 42px; } .cam-viento i:nth-child(2) { top: 52px; width: 26px; animation-delay: .17s; background: #8ee021; } .cam-viento i:nth-child(3) { top: 74px; width: 54px; animation-delay: .33s; }
 @keyframes cam-cruza {
-  0% { transform: translateX(-270px); animation-timing-function: cubic-bezier(.2, .6, .35, 1); }
-  42%, 60% { transform: translateX(calc(50vw - 125px)); animation-timing-function: cubic-bezier(.55, 0, .8, .4); }
-  100% { transform: translateX(calc(100vw + 100px)); }
+  0% { transform: translateX(-270px) scale(var(--escala-camion, 1)); animation-timing-function: cubic-bezier(.2, .6, .35, 1); }
+  42%, 60% { transform: translateX(calc(50vw - 125px)) scale(var(--escala-camion, 1)); animation-timing-function: cubic-bezier(.55, 0, .8, .4); }
+  100% { transform: translateX(calc(100vw + 100px)) scale(var(--escala-camion, 1)); }
 }
 /* Giran lo que avanza el camión (más o menos): rápido al entrar, quietas en el frenazo, y de nuevo al irse. */
 @keyframes cam-rueda {

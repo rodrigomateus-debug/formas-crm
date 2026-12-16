@@ -194,8 +194,8 @@ export function siFestejaPedido(tipo: string, prop: string, antes: unknown, desp
   // Listo para entregar o entregado: si es suyo, Chispín lo encuentra enseguida (y si es de otra, en la pantalla de ella).
   if (['listo-entregar', 'entregado'].includes(etapaPedidoSlug(despues) ?? '')) { setTimeout(() => revisarDesdeAfuera?.(), 600); return; }
   if (String(antes ?? '') !== ANTICIPO || !DESPUES_DEL_ANTICIPO.has(etapaPedidoSlug(despues) ?? '')) return;
-  lluvia(true);
-  ganadoDesdeAfuera?.({ nombre: rec.name, monto: rec.props.hs_total_price, moneda: rec.props.hs_currency_code, duenio: rec.props.owner_id }, 'anticipo');
+  if (!ganadoDesdeAfuera) return lluvia(true);
+  ganadoDesdeAfuera({ nombre: rec.name, monto: rec.props.hs_total_price, moneda: rec.props.hs_currency_code, duenio: rec.props.owner_id }, 'anticipo');
 }
 
 function lluvia(plata = false) {
@@ -344,9 +344,17 @@ async function embalar(grupos: Grupo[], hacia: HTMLElement | null, alLlegar: () 
   await esperar(1500);
   if (!capa.isConnected) return;
   // El desplazamiento se aplica dentro de la escena escalada. El destino se mide en la pantalla.
-  const r = hacia?.getBoundingClientRect(), c = caja.getBoundingClientRect();
+  const mano = hacia?.querySelector('.chispin-mano.izq');
+  const r = (mano ?? hacia)?.getBoundingClientRect(), c = caja.getBoundingClientRect();
+  const globo = hacia?.closest('.chispin-zona')?.querySelector('.chispin-globo')?.getBoundingClientRect();
   const dx = (r ? r.left + r.width / 2 : innerWidth - 50) - (c.left + c.width / 2), dy = (r ? r.top + r.height / 2 : innerHeight - 50) - (c.top + c.height / 2);
   const escala = c.width / caja.offsetWidth || 1;
+  // La caja rodea el borde izquierdo del aviso antes de aterrizar en la mano.
+  const borde = Math.min(c.left + c.width / 2 + dx * .52, (globo?.left ?? innerWidth) - c.width * .23);
+  const pasoX = Math.max(36, borde) - (c.left + c.width / 2);
+  const pasoY = (globo?.bottom ?? innerHeight - 120) - (c.top + c.height / 2);
+  caja.style.setProperty('--paso-x', `${pasoX / escala}px`);
+  caja.style.setProperty('--paso-y', `${pasoY / escala}px`);
   caja.style.setProperty('--vx', `${dx / escala}px`);
   caja.style.setProperty('--vy', `${dy / escala}px`);
   capa.classList.add('vuela');
@@ -432,7 +440,7 @@ const FELICITACIONES: Array<(n: string, negocio: string) => string> = [
 const VIDRIOS = CINTA.split('Z').filter((t) => t.trim()).slice(1).map((t) => `${t}Z`).join('');
 // Los reflejos, en las coordenadas del isotipo (el moño se da vuelta entero, así que se dibujan «\» para que se vean «/»).
 const REFLEJO = 'M150 330 L230 410 M196 318 L262 384 M418 330 L498 410 M464 318 L530 384';
-type Animo = '' | 'mira' | 'feliz' | 'duerme' | 'traga' | 'tira' | 'victoria' | 'embala' | 'recibe' | 'despide' | 'entregado';
+type Animo = '' | 'saluda' | 'mira' | 'feliz' | 'duerme' | 'traga' | 'tira' | 'victoria' | 'embala' | 'recibe' | 'despide' | 'entregado';
 
 function Personaje({ animo, lampara, ojosRef, anteojos = false, acomoda = false }: {
   animo: Animo; lampara: boolean; ojosRef: React.RefObject<HTMLSpanElement>; anteojos?: boolean; acomoda?: boolean;
@@ -521,7 +529,17 @@ export default function Chispin() {
   const anteojosRef = useRef(false);
   const fachaHasta = useRef<ReturnType<typeof setTimeout>>();   // cuándo se los saca (votos, ideas)
   const gestoT = useRef<ReturnType<typeof setTimeout>[]>([]);
-  useEffect(() => () => gestoT.current.forEach(clearTimeout), []);
+  const vueloT = useRef<ReturnType<typeof setTimeout>>();
+  const buzonActivo = useRef(false);
+  buzonActivo.current = abierto && !dia;
+  const cancelarGestos = useCallback(() => {
+    gestoT.current.forEach(clearTimeout);
+    clearTimeout(fachaHasta.current);
+    clearTimeout(vueloT.current);
+    document.querySelectorAll('.chispin-avion, .chispin-papelitos').forEach((e) => e.remove());
+    anteojosRef.current = false;
+    setAcomoda(false); setAnteojos(false); setAnimo('');
+  }, []);
   const ponerAnteojos = useCallback((v: boolean) => {
     if (anteojosRef.current === v) return;
     anteojosRef.current = v;
@@ -551,22 +569,29 @@ export default function Chispin() {
     setAbierto(true); setGlobo(null); setEscondido(false); guardar('escondido', '0');
     setDia(false);
     setResaltar(id ?? null);
-    setAnimo((a) => a === 'mira' || a === 'duerme' ? '' : a);
+    setAnimo('saluda');
     cargar();
   }, [cargar]);
 
   // Un negocio ganado: sale (aunque esté escondido), salta, tira papelitos y felicita por el nombre.
   const festejoT = useRef<ReturnType<typeof setTimeout>[]>([]);
+  // Un evento sustituye al anterior, sin animar la salida de sus accesorios.
+  const limpiarFestejo = useCallback(() => {
+    cancelarGestos();
+    festejoT.current.forEach(clearTimeout);
+    festejoT.current = [];
+    document.querySelectorAll('.chispin-lluvia, .chispin-plata, .chispin-embalar, .chispin-camion').forEach((e) => e.remove());
+    cortarSteamboat();
+  }, [cancelarGestos]);
+  useEffect(() => limpiarFestejo, [limpiarFestejo]);
   useEffect(() => {
     ganadoDesdeAfuera = (n, tipo) => {
-      festejoT.current.forEach(clearTimeout);
-      document.querySelectorAll('.chispin-embalar, .chispin-camion, .chispin-avion').forEach((e) => e.remove());
-      clearTimeout(fachaHasta.current);
-      if (tipo === 'ganado') ponerAnteojos(false);
+      limpiarFestejo();
       const duenio = userOf(meta, n.duenio);
       const ajeno = duenio && duenio.id !== yo ? duenio : null;
       const negocio = `«${n.nombre.length > 60 ? `${n.nombre.slice(0, 58)}…` : n.nombre}»${n.monto ? ` por ${fmtMoney(n.monto, n.moneda)}` : ''}`;
       if (tipo === 'anticipo') {
+        lluvia(true);
         // Se pone los anteojos, saca el fajo y tira billetes, una vez por cada vez que mueve la mano.
         const texto = ajeno
           ? `😎💸 ¡Entró el anticipo de ${negocio}! Pedido de ${primerNombre(ajeno.name)}. ¡A producir!`
@@ -605,21 +630,14 @@ export default function Chispin() {
       ];
     };
     return () => { ganadoDesdeAfuera = null; };
-  }, [meta, yo, ponerAnteojos]);
-  useEffect(() => () => {
-    festejoT.current.forEach(clearTimeout);
-    document.querySelectorAll('.chispin-embalar, .chispin-camion, .chispin-avion').forEach((e) => e.remove());
-  }, []);
+  }, [meta, yo, ponerAnteojos, limpiarFestejo]);
   useEffect(() => { if (conSteamboat(meta.me.email) && !reducido()) precargarSteamboat(); }, [meta.me.email]);
 
   // El botón «Saltear», la tecla Esc o tocar a Chispín cortan todo de una (papelitos, plata, la caja o el camión, los anteojos y el globo).
   const saltear = useCallback(() => {
-    festejoT.current.forEach(clearTimeout);
-    festejoT.current = [];
-    document.querySelectorAll('.chispin-lluvia, .chispin-plata, .chispin-papelitos, .chispin-embalar, .chispin-camion').forEach((e) => e.remove());
-    cortarSteamboat();
-    setFestejando(false); setGlobo(null); setAnimo(''); ponerAnteojos(false);
-  }, [ponerAnteojos]);
+    limpiarFestejo();
+    setFestejando(false); setGlobo(null);
+  }, [limpiarFestejo]);
   useEffect(() => {
     if (!festejando) return;
     const k = (e: KeyboardEvent) => { if (e.key === 'Escape') saltear(); };
@@ -636,7 +654,7 @@ export default function Chispin() {
   const abiertoRef = useRef(false);
   abiertoRef.current = abierto;
   const festejarPedido = useCallback((p: FestejoPedido) => {
-    festejoT.current.forEach(clearTimeout);
+    limpiarFestejo();
     const grupos = agruparProductos(p.articulos);
     const pedido = `«${p.name.length > 60 ? `${p.name.slice(0, 58)}…` : p.name}»`;
     const productos = resumenProductos(grupos);
@@ -653,8 +671,6 @@ export default function Chispin() {
       : `🚚 ¡Entregado! ${pedido} ya llegó al cliente${quien ? `, ${quien}` : ''}.${productos ? ` Iban ${productos}.` : ''} ¡Otro más! 🙌`;
     setAbierto(false); setFestejando(true); setAnimo(p.etapa === 'listo' ? 'embala' : 'despide');
     setGlobo({ tipo: 'festejo', texto });
-    clearTimeout(fachaHasta.current);
-    ponerAnteojos(false);
     if (p.etapa === 'listo') {
       void embalar(grupos, botonRef.current, () => { setAnimo('recibe'); festejar(botonRef.current); });
     } else {
@@ -664,7 +680,7 @@ export default function Chispin() {
       setTimeout(() => setAnimo(''), 9000),
       setTimeout(() => { setFestejando(false); setGlobo((g) => (g?.texto === texto ? null : g)); }, 12_000),
     ];
-  }, [meta, yo, ponerAnteojos]);
+  }, [meta, yo, limpiarFestejo]);
   const siguiente = useRef<() => void>(() => {});
   const siguienteT = useRef<ReturnType<typeof setTimeout>>();
   siguiente.current = () => {
@@ -746,13 +762,16 @@ export default function Chispin() {
   // Se los pone «con facha» solo cuando alguien propone una idea o vota una (pedido de Rodrigo del 19/11/2026): unos segundos,
   // inclinado y sonriendo de costado. Otro voto mientras los tiene puestos los deja un rato más. Dormido, sin anteojos.
   const facha = useCallback(() => {
-    if (festejandoRef.current) return;
-    setAnimo((a) => (a === 'duerme' ? '' : a));
+    if (festejandoRef.current || !abiertoRef.current) return;
+    setAnimo((a) => a === 'saluda' || a === 'duerme' ? '' : a);
     ponerAnteojos(true);
     clearTimeout(fachaHasta.current);
     fachaHasta.current = setTimeout(() => ponerAnteojos(false), 4200);
   }, [ponerAnteojos]);
-  useEffect(() => { fachaDesdeAfuera = facha; return () => { fachaDesdeAfuera = null; clearTimeout(fachaHasta.current); }; }, [facha]);
+  useEffect(() => {
+    fachaDesdeAfuera = () => { if (buzonActivo.current) facha(); };
+    return () => { fachaDesdeAfuera = null; };
+  }, [facha]);
   useEffect(() => { if (animo === 'duerme') ponerAnteojos(false); }, [animo, ponerAnteojos]);
 
   // ---------- Los ojos siguen al mouse; sin moverse un buen rato, se duerme ----------
@@ -798,14 +817,16 @@ export default function Chispin() {
 
   // No interrumpir una conversación con avisos del buzón.
   const estorba = !festejando && (/^\/conversaciones/.test(loc.pathname) || new URLSearchParams(loc.search).has('conversacion'));
-  const esconder = (v: boolean) => { setEscondido(v); guardar('escondido', v ? '1' : '0'); setGlobo(null); setAbierto(false); };
+  const cerrar = () => { cancelarGestos(); setAbierto(false); };
+  const cambiarSeccion = (v: boolean) => { if (v !== dia) { cancelarGestos(); setDia(v); } };
+  const esconder = (v: boolean) => { setEscondido(v); guardar('escondido', v ? '1' : '0'); setGlobo(null); cerrar(); };
   const enViaje = animo === 'embala' || animo === 'despide';
   const lampara = abierto || nuevas > 0 || festejando || animo === 'mira' || globo?.tipo === 'festejo';
 
   return createPortal(
     <div className={`chispin-zona${(escondido || estorba) && !abierto && !festejando ? ' escondido' : ''}${abierto ? ' abierto' : ''}${festejando ? ' festejando' : ''}`}>
-      {abierto && <div className="chispin-velo" onClick={() => setAbierto(false)} aria-hidden="true" />}
-      {abierto && <PanelChispin dia={dia} setDia={setDia} esconder={() => esconder(true)} cerrar={() => setAbierto(false)}
+      {abierto && <div className="chispin-velo" onClick={cerrar} aria-hidden="true" />}
+      {abierto && <PanelChispin dia={dia} setDia={cambiarSeccion} esconder={() => esconder(true)} cerrar={cerrar}
         animo={animo} anteojos={anteojos} acomoda={acomoda} ojosRef={ojosCab} saludar={facha}>
         {errorIdeas && <AvisoError mensaje={errorIdeas} reintentar={cargar} />}
         {!ideas && !errorIdeas && <div role="status" className="chispin-cargando">Buscando las ideas…</div>}
@@ -814,12 +835,18 @@ export default function Chispin() {
           agregar={(i) => {
             revision.current++;
             setIdeas((l) => [i, ...(l ?? []).filter((x) => x.id !== i.id)]);
+            if (!buzonActivo.current) return;
+            cancelarGestos();
             enviarAvion(ojosCab.current);
             setAnimo('traga');
-            setTimeout(() => { setAnimo((a) => a === 'traga' ? '' : a); facha(); }, 760);
+            vueloT.current = setTimeout(() => { setAnimo((a) => a === 'traga' ? '' : a); facha(); }, 760);
           }}
           quitar={(id) => { revision.current++; setIdeas((l) => (l ?? []).filter((x) => x.id !== id)); }}
-          festejo={() => { setAnimo('feliz'); festejar(ojosCab.current); setTimeout(() => setAnimo((a) => a === 'feliz' ? '' : a), 2000); }}
+          festejo={() => {
+            if (!buzonActivo.current) return;
+            cancelarGestos(); setAnimo('feliz'); festejar(ojosCab.current);
+            vueloT.current = setTimeout(() => setAnimo((a) => a === 'feliz' ? '' : a), 2000);
+          }}
           toast={toast} />}
       </PanelChispin>}
       {festejando && !abierto && !globo && (
@@ -867,10 +894,20 @@ function PanelChispin({ dia, setDia, cerrar, esconder, animo, anteojos, acomoda,
   const { meta } = useMeta();
   const panel = useRef<HTMLDivElement>(null);
   const origen = useRef(document.activeElement);
+  const ultimaTarjeta = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const nodo = panel.current!;
     if (!nodo.contains(document.activeElement)) nodo.focus({ preventScroll: true });
+    // Un control puede desaparecer al paginar, guardar o cancelar. En ese caso Esc y Tab deben
+    // seguir funcionando, incluso mientras se espera la respuesta siguiente.
+    const foco = new MutationObserver(() => {
+      if (!nodo.isConnected || document.activeElement !== document.body) return;
+      const menu = ultimaTarjeta.current?.querySelector<HTMLButtonElement>('.chispin-menu-btn');
+      (menu?.isConnected && menu.getClientRects().length ? menu : nodo).focus({ preventScroll: true });
+    });
+    foco.observe(nodo, { childList: true, subtree: true, attributeFilter: ['disabled'] });
     return () => {
+      foco.disconnect();
       const previo = origen.current;
       if (!nodo.isConnected && previo instanceof HTMLElement && previo.isConnected && document.activeElement === document.body) {
         previo.focus({ preventScroll: true });
@@ -879,6 +916,9 @@ function PanelChispin({ dia, setDia, cerrar, esconder, animo, anteojos, acomoda,
   }, []);
   const teclado = (e: React.KeyboardEvent) => {
     if (e.defaultPrevented || e.nativeEvent.isComposing) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault(); e.stopPropagation(); return;
+    }
     if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cerrar(); }
     if (e.key !== 'Tab') return;
     const opciones = [...e.currentTarget.querySelectorAll<HTMLElement>('a[href],button:enabled,textarea:enabled')]
@@ -891,8 +931,11 @@ function PanelChispin({ dia, setDia, cerrar, esconder, animo, anteojos, acomoda,
   };
   const nombre = primerNombre(meta.me.name);
   const saludo = nombre ? `¡Hola, ${nombre}!` : '¡Hola!';
-  const mensaje = animo === 'traga' ? '¡Idea recibida!' : animo === 'feliz' ? '¡Idea hecha!' : anteojos ? '¡Qué buena onda!' : dia ? 'Vamos con tus tareas' : saludo;
-  return <div ref={panel} className="chispin-panel" onKeyDown={teclado} role="dialog" aria-modal="true" tabIndex={-1} aria-label="Chispín">
+  const mensaje = dia ? 'Vamos con tus tareas' : animo === 'traga' ? '¡Idea recibida!'
+    : animo === 'feliz' ? '¡Idea hecha!' : anteojos ? '¡Qué buena onda!' : saludo;
+  return <div ref={panel} className="chispin-panel" onKeyDown={teclado}
+    onFocusCapture={(e) => { ultimaTarjeta.current = e.target.closest('.chispin-idea'); }}
+    role="dialog" aria-modal="true" tabIndex={-1} aria-label="Chispín">
     <div className="chispin-cab">
       <button className="chispin-retrato" type="button" onClick={saludar} aria-label="Ponerle los anteojos a Chispín" title="¡Probame los anteojos!">
         <span className="chispin-retrato-escala"><Personaje animo={animo} lampara anteojos={anteojos} acomoda={acomoda} ojosRef={ojosRef} /></span>
@@ -956,6 +999,12 @@ function Buzon({ ideas, admin, yo, resaltar, onResaltado, cambiar, agregar, quit
 
   const proponer = async () => {
     if (mandando || texto.trim().length < 8) { if (texto.trim().length < 8) toast('Contá un poco más: ¿qué mejorarías y para qué?', true); return; }
+    // El botón se deshabilita durante el envío. El foco debe seguir dentro del diálogo.
+    const boton = areaRef.current?.closest('.chispin-escribir')?.querySelector('button.btn.primary');
+    if (boton && boton === document.activeElement) {
+      if (boton.matches(':focus-visible')) areaRef.current?.focus({ preventScroll: true });
+      else boton.closest<HTMLElement>('.chispin-panel')?.focus({ preventScroll: true });
+    }
     setMandando(true);
     try {
       const i = await http<Idea>('POST', '/ideas', { texto });
@@ -1202,11 +1251,26 @@ function MenuIdea({ items }: { items: ItemMenu[] }) {
   useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => { const t = e.target as Node; if (!ref.current?.contains(t) && !pop.current?.contains(t)) setOpen(false); };
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); btn.current?.focus(); } };
+    pop.current?.querySelector('button')?.focus({ preventScroll: true });
     document.addEventListener('mousedown', h);
-    document.addEventListener('keydown', k, true);
-    return () => { document.removeEventListener('mousedown', h); document.removeEventListener('keydown', k, true); };
+    return () => document.removeEventListener('mousedown', h);
   }, [open]);
+  const teclado = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'Escape' || e.key === 'Tab') {
+      e.stopPropagation();
+      e.preventDefault();
+      setOpen(false);
+      btn.current?.focus({ preventScroll: true });
+      return;
+    }
+    if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const botones = [...e.currentTarget.querySelectorAll('button')];
+    const actual = botones.indexOf(document.activeElement as HTMLButtonElement);
+    const destino = e.key === 'Home' ? 0 : e.key === 'End' ? botones.length - 1
+      : (actual + (e.key === 'ArrowDown' ? 1 : -1) + botones.length) % botones.length;
+    botones[destino]?.focus();
+  };
   if (!items.length) return null;
   // Alineado por la derecha con el «⋯», para que no se salga del buzón.
   const r = open ? btn.current?.getBoundingClientRect() : undefined;
@@ -1217,11 +1281,11 @@ function MenuIdea({ items }: { items: ItemMenu[] }) {
         title="Acciones" onClick={() => setOpen(!open)}><Icon name="dots" size={16} /></button>
       {/* Va al body: la tarjeta tiene animación (transform) y un «fixed» adentro quedaría corrido. */}
       {open && createPortal(
-        <div ref={pop} className="popover chispin-menu-pop" role="menu" style={{ ...pos, width: 190, minWidth: 190 }}>
+        <div ref={pop} className="popover chispin-menu-pop" role="menu" aria-label="Acciones de la idea" onKeyDown={teclado} style={{ ...pos, width: 190, minWidth: 190 }}>
           {items.map((it) => (
-            <button key={it.label} type="button" role="menuitem"
+            <button key={it.label} type="button" role="menuitem" tabIndex={-1}
               className={`opt${it.danger ? ' danger-text' : ''}${it.positivo ? ' positivo' : ''}${it.separa ? ' separa' : ''}`}
-              onClick={() => { setOpen(false); it.onClick(); }}><Icon name={it.icon} size={14} />{it.label}</button>
+              onClick={() => { setOpen(false); btn.current?.focus({ preventScroll: true }); it.onClick(); }}><Icon name={it.icon} size={14} />{it.label}</button>
           ))}
         </div>,
         document.body,

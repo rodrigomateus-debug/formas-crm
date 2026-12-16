@@ -14,6 +14,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { adjunto, conversacion, escribir, marcarLeido, subirAdjunto } from './conversacion';
 import { esDia, guardarBultos, hoyBsAs, marcarHecho, vistaCronograma, type Movimiento, type Tipo } from './cronograma';
+import { bultosDePdvs, type TotalBultos } from './produccion';
 import { esDeposito, tienePerfil } from './alcance';
 import type { Bultos } from '../../web/src/bultos';
 
@@ -219,6 +220,7 @@ export interface BusquedaPdv {
   estado: string | null;     // el estado del PDV en Producción
   hoy: string;
   tarjetas: TarjetaDeposito[];
+  bultos: TotalBultos | null;   // el total del PDV: lo que sale y lo que entra, sumado de todas sus tarjetas
   sin_fecha: Array<{ nombre: string; cantidad: number | null; estado: string }>;   // artículos todavía sin ninguna fecha
 }
 export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise<BusquedaPdv> {
@@ -228,7 +230,7 @@ export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise
   const hoy = hoyBsAs();
   const cab = await db.prepare(`SELECT task_id, cliente, estado FROM produccion WHERE es_pdv = 1 AND npdv = ? ORDER BY actualizado DESC LIMIT 1`).bind(pdv)
     .first<{ task_id: string; cliente: string | null; estado: string }>();
-  if (!cab) return { pdv, encontrado: false, cliente: null, estado: null, hoy, tarjetas: [], sin_fecha: [] };
+  if (!cab) return { pdv, encontrado: false, cliente: null, estado: null, hoy, tarjetas: [], bultos: null, sin_fecha: [] };
   const filas = (await db.prepare(`SELECT nombre, cantidad, estado, entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor
       FROM produccion WHERE pdv_task = ? AND es_pdv = 0 AND estado NOT IN ('anulado', 'anulada', 'cancelado')`).bind(cab.task_id)
     .all<{ nombre: string; cantidad: number | null; estado: string } & Record<'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor', string | null>>()).results;
@@ -246,7 +248,8 @@ export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise
     tarjetas = tarjetasDeposito(v.movimientos.filter((m) => m.pdv_task === cab.task_id));
     await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas)]);
   }
-  return { pdv, encontrado: true, cliente: cab.cliente, estado: cab.estado, hoy, tarjetas, sin_fecha };
+  const bultos = (await bultosDePdvs(db, [cab.task_id])).get(cab.task_id) ?? null;
+  return { pdv, encontrado: true, cliente: cab.cliente, estado: cab.estado, hoy, tarjetas, bultos, sin_fecha };
 }
 
 // Lo que la mesa ya terminó: hecho, o con todos sus productos controlados.
@@ -476,8 +479,11 @@ export async function bultosDeposito(env: Env, ctx: Ctx, input: { tarjeta?: unkn
   const claves = t.productos.flatMap((p) => p.ids);
   if (input.renglones === undefined) return { ...(await guardarBultos(env, ctx, { claves, c40: input.c40, c60: input.c60, otros: input.otros }, true)), renglones: null };
   const renglones = leerRenglones(t, input.renglones);
+  // El total: si hay renglones a mano (sin producto, o con varios: bultos combinados), son esos; si no, la suma de los de
+  // cada producto (Rodrigo 16/12/2026: «bultos totales abajo, que es la suma de los productos o se pone ahí»).
+  const manual = renglones.filter((r) => r.productos.length !== 1);
   const suma = { c40: 0, c60: 0, otros: 0 };
-  for (const r of renglones) suma[r.medida === '40x30' ? 'c40' : r.medida === '60x40' ? 'c60' : 'otros'] += r.cantidad;
+  for (const r of manual.length ? manual : renglones) suma[r.medida === '40x30' ? 'c40' : r.medida === '60x40' ? 'c60' : 'otros'] += r.cantidad;
   if (suma.c40 > 9999 || suma.c60 > 9999 || suma.otros > 9999) throw new HttpError(400, 'Son demasiados bultos: revisá las cantidades.');
   const res = await guardarBultos(env, ctx, { claves, ...suma }, true);
   if (res.clave && renglones.length) {

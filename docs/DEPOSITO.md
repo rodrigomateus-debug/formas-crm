@@ -90,15 +90,24 @@ Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos bo
 - Los avisos del Cronograma («Se retira y se entrega el mismo día»), y un ícono de nota en la lista cuando hay notas.
 - Lo atrasado que no llegó dice «No llegó · hace N días».
 
-## Bultos en renglones (pedido del depósito, 16/12/2026)
+## Bultos por producto y total (pedido del depósito y de Rodrigo, 16/12/2026)
 
-«100 botellas vienen en 3 bultos de 30x40 y los 50 mates en 2 bultos, o a veces vienen combinados». Los bultos se anotan
-en **renglones**: cada uno es cantidad + medida (40×30, 60×40 u otra, escrita a mano) + con qué productos de la tarjeta
-(«Todo el pedido», uno, o varios si vienen combinados). El total sale solo. Se guardan solos, como antes.
-- El total por medida sigue en `cronograma_bultos` (40×30 y 60×40 para la cuenta de la camioneta; lo demás a «otros»), así
-  la Ruta y el Cronograma no cambian. El detalle queda en `deposito_bultos` (migración 0153), con la misma clave.
-- Si alguien cambia los bultos desde la Ruta o el Cronograma, el detalle se borra y la mesa ve un renglón por medida.
-- `POST /deposito/bultos` con `renglones` (sin `renglones`, c40/c60/otros como antes). Una lista vacía saca los bultos.
+«100 botellas vienen en 3 bultos de 30x40 y los 50 mates en 2 bultos, o a veces vienen combinados». Rodrigo, al verlo:
+«en cada producto la opción de agregar bultos, y los totales abajo: la suma de los productos o se pone ahí».
+- Cada producto tiene **«+ Bultos»**: cantidad y medida (40×30, 60×40 u otra escrita a mano); si viene en dos medidas,
+  «+ Otra medida». Queda a la vista: «3 bultos: 3 de 40×30».
+- Abajo, **«Bultos totales»**: la suma de los productos. Si van combinados (un bulto con varios productos), «Poner el total
+  a mano»: ese es el total, y «Volver a la suma de los productos» lo saca.
+- Se guarda solo, en renglones (`deposito_bultos`, migración 0153): los de un producto llevan su id; los del total a mano,
+  ninguno. El total por medida va a `cronograma_bultos` (la Ruta, el Cronograma y la camioneta no cambian).
+- Si alguien cambia los bultos desde la Ruta o el Cronograma, el detalle se borra y ese total queda como «a mano».
+
+## El total de bultos del PDV (Rodrigo 16/12/2026)
+
+Un PDV puede tener varias tarjetas (un ingreso por proveedor, la entrega). `bultosDePdvs` (produccion.ts) suma las de
+cada PDV: lo que **sale** al cliente (entregas) y lo que **entra** (ingresos y retiros); lo que va al impresor no cuenta.
+Se ve en la búsqueda por PDV («Total del PDV»), en Producción (fila y tarjeta del PDV) y al pie de cada tarjeta del
+Cronograma («PDV: Salen 3 bultos · Entran 5 bultos», cuando dice algo más que la tarjeta sola).
 
 ## Buscar un PDV en toda la base (Rodrigo 16/12/2026: «esto es para control»)
 

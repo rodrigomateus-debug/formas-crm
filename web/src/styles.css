@@ -487,6 +487,8 @@ table.grid td.editable .cell-edit:hover { border-color: var(--accent-ink); }
 .fact-estado.bad { background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
 .chip-facturar { flex: none; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-negative-soft); color: var(--ui-negative-ink); white-space: nowrap; }
 .chip-facturar.parte { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
+/* El total de bultos del PDV en Producción (Rodrigo 16/12/2026). */
+.chip-bultos { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-surface-sunken); color: var(--ui-ink-2); white-space: nowrap; }
 .chip-evento { flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
 .card .when { display: inline-flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
 .card .when svg { flex: none; }
@@ -4125,3 +4127,5 @@ button.np-chip:hover { border-color: var(--ui-warning); }
 .np-producto .product-img { width: 36px; height: 36px; }
 .np-producto-nombre { font-size: 13px; }
 @media (max-width: 520px) { .np-producto { grid-template-columns: 36px minmax(0, 1fr); } .np-producto .input { grid-column: 1 / -1; } }
+/* El total del PDV (todas sus tarjetas) al pie de la tarjeta del Cronograma (Rodrigo 16/12/2026). */
+.cr-bultos-pdv { font-weight: 500; color: var(--text-3); }

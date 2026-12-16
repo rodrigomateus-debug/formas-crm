@@ -10,7 +10,7 @@ import { ICONO_ESTADO, NOMBRE_ROL, despachoTarjeta, etiquetaEstado, faltaTexto, 
 import { Select, useFloating } from '../Select';
 import { FotoProducto } from './Produccion';
 import { BotonSincronizar } from '../SincronizarPedido';
-import { MEDIDAS, SIN_BULTOS, desgloseBultos, sumarBultos, textoBultos, totalBultos, type Bultos } from '../bultos';
+import { MEDIDAS, SIN_BULTOS, desgloseBultos, sumarBultos, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BarraPie } from '../vistas';
 import { seguimientoExpreso } from '../expresos';
 import { LogoProveedor, marcaProveedor } from '../proveedores';
@@ -49,6 +49,7 @@ export interface Mov {
   enviado?: { cantidad: number; motivo: string | null; por: string | null } | null;   // lo que realmente se mandó o llegó (demasía)
   despacho?: DespachoMov;     // si está listo para salir, qué falta y a quién le toca (despacho.ts)
   bultos?: Bultos | null;     // los bultos que anotó Logística, por medida; la tarjeta muestra la suma de los suyos (cronograma.ts, guardarBultos)
+  bultos_pdv?: TotalBultosPdv;   // el total del PDV, de todas sus tarjetas: lo que sale y lo que entra (Rodrigo 16/12/2026)
   foto?: string | null;       // la foto del producto, la misma que en el pedido y en Producción
   np?: string | null;         // en lo que llega del proveedor o se le va a buscar: el NP del proveedor (npproveedor.ts)
   // Una prenda en varios talles es un producto (talles.ts): su talle, la clave del producto y el nombre sin el talle. La
@@ -810,6 +811,15 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
   const nps = [...new Set(prods.map((m) => m.np).filter(Boolean))] as string[];
   const npUnico = nps.length === 1 && prods.every((m) => m.np === nps[0]) ? nps[0] : null;
   const npDe = (m: Mov) => (!npUnico && m.np ? <span className="cr-t-np" title="NP del proveedor de este producto">NP {m.np}</span> : null);
+  // El total del PDV (todas sus tarjetas: varios proveedores, la entrega), si dice algo más que esta tarjeta sola.
+  const pdvTotal = (() => {
+    const tot = t.movs[0]?.bultos_pdv;
+    if (!tot || t.movs.some((m) => m.pdv_task !== t.movs[0].pdv_task)) return '';
+    const lado = t.tipo === 'entrega' ? 'sale' : t.tipo === 'egreso' ? null : 'entra';
+    const otro = lado === 'sale' ? tot.entra : tot.sale;
+    if (lado && totalBultos(tot[lado]) === totalBultos(bultos) && !totalBultos(otro)) return '';
+    return textoTotalPdv(tot);
+  })();
   const marca = t.tipo === 'entrega' ? null : marcaProveedor(t.crudo);
   const desp = t.hecho ? null : despachoTarjeta(t, dir);
   const reloj = desp && hoy ? riesgo(desp, t.fecha, hoy, feriados) : null;
@@ -914,7 +924,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
       )}
       {/* Al pie: el chofer (en lo que es parada de un recorrido), los bultos y, a la derecha, las acciones (pedido de Rodrigo
           del 10/12/2026: arriba tapaban el nombre del cliente). Lo menos usado (el horario y pasar a otro día) va en el «⋯». */}
-      {((t.parada && (puede && !t.hecho || t.chofer)) || (onBultos && (puede || totalBultos(bultos) > 0)) || puede) && (
+      {((t.parada && (puede && !t.hecho || t.chofer)) || (onBultos && (puede || totalBultos(bultos) > 0)) || puede || pdvTotal) && (
         <div className="cr-t-pie">
           {t.parada && (puede && !t.hecho ? (
             <div className="cr-t-chofer">
@@ -925,6 +935,8 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
             </div>
           ) : t.chofer && <div className="cr-t-chofer solo" title="Chofer"><Icon name="truck" size={12} />{t.chofer}</div>)}
           {onBultos && <BultosTarjeta b={bultos} puede={puede} detalle={expandida} onGuardar={onBultos} />}
+          {pdvTotal && <span className="cr-bultos solo cr-bultos-pdv" title={`El PDV completo, sumando todas sus tarjetas (todos los proveedores): ${textoTotalPdv(t.movs[0].bultos_pdv, true)}`}>
+            PDV: {pdvTotal}</span>}
           {puede && (
             <div className="cr-t-acciones">
               {/* Un egreso: el remito de traslado de lo que se le lleva al impresor ese día (todos sus PDV), para imprimir. */}

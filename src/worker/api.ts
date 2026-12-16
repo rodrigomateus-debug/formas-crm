@@ -30,7 +30,7 @@ import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo,
 import { actualizarEntregaReal, pedidosDeTareas } from './entregaReal';
 import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
-import { agregarOpcion, agregarPieza, editarProduccion, editarProduccionGrupo, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, replicaClickup, vistaProduccion } from './produccion';
+import { agregarOpcion, agregarPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, replicaClickup, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
@@ -2051,6 +2051,14 @@ api.patch('/produccion/grupo', async (c) => {
   const b = await c.req.json<{ tareas?: unknown; campo?: string; valor?: unknown }>();
   const r = await editarProduccionGrupo(c.env, c.get('ctx'), b.tareas, String(b.campo ?? ''), b.valor);
   return c.json({ ...r, ...(await entregaRealDesdeProduccion(c.env, c.get('ctx'), b.campo, Array.isArray(b.tareas) ? b.tareas.map(String) : [])) });
+});
+// Editar en lote (la barra de selección de la tabla): { tareas: [artículos y/o PDV], campo, valor, modo?, con_articulos? }.
+// Devuelve cuántos se cambiaron, cuáles no y por qué, y cómo quedaron los PDV tocados. Va antes que «/:task».
+api.post('/produccion/lote', async (c) => {
+  const ctx = c.get('ctx');
+  const b = await c.req.json<{ tareas?: unknown; campo?: unknown; valor?: unknown; modo?: unknown; con_articulos?: unknown }>();
+  const r = await editarProduccionLote(c.env, ctx, b);
+  return c.json({ ...r, ...(r.cambiados ? await entregaRealDesdeProduccion(c.env, ctx, b.campo, r.cambiadas) : {}) });
 });
 // Un proveedor o impresor nuevo para la lista de Producción: { campo: 'proveedor' | 'impresor', nombre }. Va antes que «/:task».
 api.post('/produccion/opciones', async (c) => {

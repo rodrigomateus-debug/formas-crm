@@ -59,6 +59,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.
 - **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros), `produccion_editar` (estado, asignados,
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
+  `produccion_editar_lote` (editar en lote: el mismo cambio en varios artículos o PDV, como la barra de selección de la
+  tabla; asignados con sumar o sacar; devuelve cuáles no y por qué),
   `produccion_agregar_pieza` (kits desglosados), `produccion_agregar_opcion` (un proveedor o impresor nuevo para la lista,
   con la réplica apagada), `produccion_de_empresa` (lo que está en un proveedor o impresor) y
   `produccion_config` (unidades y réplica a ClickUp: mirarla Producción, cambiarla admin) y `produccion_mail_impresor`

@@ -1142,6 +1142,21 @@ table.prod-grid tr.prod-pdv:hover td { background: color-mix(in srgb, var(--ui-s
 table.prod-grid tr.abre { cursor: pointer; }
 table.prod-grid tr.prod-pdv.sel td, table.prod-grid tr.prod-art.sel td { background: var(--row-sel); }
 table.prod-grid tr.prod-pdv.sel td:first-child { box-shadow: inset 3px 0 0 var(--accent-ink); }
+/* Editar en lote (16/12/2026): la casilla de cada renglón, en su columna fija a la izquierda; el nombre se corre al lado. */
+table.prod-grid th.prod-check, table.prod-grid td.prod-check { position: sticky; left: 0; z-index: 2; width: 34px; min-width: 34px; max-width: 34px; padding: 0 0 0 10px; background: var(--ui-surface); }
+table.prod-grid th.prod-check { z-index: 3; background: var(--ui-surface-sunken); }
+table.prod-grid.con-lote th.prod-nombre, table.prod-grid.con-lote td.prod-nombre { left: 34px; }
+table.prod-grid tr.prod-pdv td.prod-check { background: var(--ui-surface-sunken); }
+table.prod-grid tr:hover td.prod-check { background: var(--row-hover); }
+table.prod-grid tr.lote td, table.prod-grid tr.prod-pdv.lote td { background: var(--row-sel); }
+.prod-casilla { margin: 0; cursor: pointer; accent-color: var(--accent-ink); }
+/* La barra de lo elegido, flotando arriba de la barra de abajo (como la de ClickUp). */
+.lote-barra { position: fixed; left: 50%; bottom: 72px; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 12px;
+  max-width: calc(100vw - 32px); padding: 6px 8px 6px 14px; background: var(--ui-surface); border: 1px solid var(--ui-line-strong); border-radius: var(--r-panel); box-shadow: var(--shadow-float); }
+.lote-barra .lote-n { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding-right: 12px; border-right: 1px solid var(--ui-line); }
+.lote-barra .lote-acciones { display: flex; gap: 2px; flex-wrap: wrap; }
+.lote-personas { gap: 6px; max-height: 280px; overflow: auto; }
+.lote-fecha { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; cursor: pointer; text-align: left; }
 .prod-pdv-t { min-width: 0; line-height: 1.3; }
 .prod-pdv-linea { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .prod-pdv-linea > .ellipsis { min-width: 0; flex: 0 1 auto; }

@@ -13,6 +13,49 @@ async function call(method, path, body, headers = {}) {
   return { status: res.status, data: text ? JSON.parse(text) : null };
 }
 
+test('tareas: paginar vencimientos iguales sin repetir ni saltear tareas', async (t) => {
+  const ids = [];
+  const q = `paginar-${RUN}`;
+  const due_at = new Date(Date.now() + 86_400_000).toISOString();
+  t.after(async () => {
+    for (const id of ids) await call('DELETE', `/activities/${id}`);
+  });
+  for (let i = 0; i < 3; i++) {
+    const res = await call('POST', '/activities', { type: 'task', subject: `${q} ${i}`, due_at });
+    assert.equal(res.status, 201);
+    ids.push(res.data.id);
+  }
+  for (const status of ['open', 'board']) {
+    const url = `/tasks?owner=all&status=${status}&q=${q}&limit=2`;
+    for (const offset of [0, 2]) {
+      const { data } = await call('GET', `${url}&offset=${offset}`);
+      assert.equal(data.total, 3);
+      assert.deepEqual(data.results.map((r) => r.id), ids.slice(offset, offset + 2));
+    }
+  }
+  const sinFecha = await call('POST', '/activities', { type: 'task', subject: `${q} sin fecha` });
+  assert.equal(sinFecha.status, 201);
+  ids.push(sinFecha.data.id);
+  // Al crear, el servidor usa la hora de alta si falta el vencimiento. Se puede quitar desde la ficha.
+  assert.equal((await call('PATCH', `/activities/${sinFecha.data.id}`, { due_at: null })).status, 200);
+  const pendientes = await call('GET', `/tasks?participa=1&due=none&q=${q}`);
+  assert.deepEqual(pendientes.data.results.map((r) => r.id), [sinFecha.data.id]);
+
+  // Lo mismo por el conector de Claude (list_tasks): «sin fecha», participa y la paginación.
+  const token = (await call('POST', '/tokens', { name: `Claude tareas ${RUN}`, source: 'mcp' })).data.token;
+  const tarea = async (args) => {
+    const res = await fetch(`${CRM}/mcp/${token}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_tasks', arguments: args } }) });
+    return JSON.parse((await res.json()).result.content[0].text);
+  };
+  assert.deepEqual((await tarea({ owner: 'me', participa: true, due: 'none', query: q })).results.map((r) => r.id), [sinFecha.data.id]);
+  for (const offset of [0, 2]) {
+    const pagina = await tarea({ owner: 'all', query: q, due: 'upcoming', limit: 2, offset });
+    assert.equal(pagina.total, 3);
+    assert.deepEqual(pagina.results.map((r) => r.id), ids.slice(offset, Math.min(offset + 2, 3)), 'las tres con vencimiento, sin la de sin fecha');
+  }
+});
+
 test('tareas: colaboradores, relaciones, tablero y conversación', async () => {
   const yo = (await call('GET', '/meta')).data.me;
   const sole = (await call('POST', '/users', { email: `sole.t.${RUN}@formas.ar`, name: `Sole T ${RUN}`, profile: 'comercial', role: 'member' })).data;

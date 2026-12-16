@@ -290,11 +290,23 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   r = await bul([{ cantidad: 3, medida: '30x40', productos: [taza.id] }, { cantidad: 2, medida: '60x40', productos: [gorraE.id, remera.id] },
     { cantidad: 1, medida: 'otra', detalle: '30x50' }, { cantidad: 0, medida: '40x30' }]);
   assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.deepEqual(r.data.bultos, { c40: 3, c60: 2, otros: 1 });
+  // Con renglones a mano (combinados o generales), el total son esos; los de cada producto quedan como detalle.
+  assert.deepEqual(r.data.bultos, { c40: 0, c60: 2, otros: 1 });
   assert.equal(r.data.renglones.length, 3);
   let conR = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.clave === entra.clave);
-  assert.deepEqual(conR.bultos, { c40: 3, c60: 2, otros: 1 });
+  assert.deepEqual(conR.bultos, { c40: 0, c60: 2, otros: 1 });
   assert.deepEqual(conR.renglones.map((x) => [x.cantidad, x.medida, x.detalle, x.productos.length]), [[3, '40x30', null, 1], [2, '60x40', null, 2], [1, 'otra', '30x50', 0]]);
+  // Solo por producto: el total es la suma de los productos.
+  r = await bul([{ cantidad: 3, medida: '40x30', productos: [taza.id] }, { cantidad: 2, medida: '60x40', productos: [gorraE.id] }, { cantidad: 1, medida: '40x30', productos: [remera.id] }]);
+  assert.deepEqual(r.data.bultos, { c40: 4, c60: 2, otros: 0 });
+  // El total del PDV, en la búsqueda y en Producción: lo que entra y lo que sale, de todas sus tarjetas.
+  const totalPdv = (await call('GET', `/deposito/buscar?pdv=${NPDV}`, undefined, D)).data.bultos;
+  assert.deepEqual(totalPdv.entra, { c40: 4, c60: 2, otros: 0 });
+  assert.deepEqual(totalPdv.sale, { c40: 2, c60: 1, otros: 0 });
+  conR = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.clave === entra.clave);
+  assert.deepEqual(conR.renglones.map((x) => x.cantidad), [3, 2, 1]);
+  const cronPdv = (await call('GET', `/cronograma?desde=${DIA}&hasta=${DIA}`, undefined, L)).data.movimientos.find((m) => m.pdv_task === P);
+  assert.deepEqual(cronPdv.bultos_pdv.entra, { c40: 4, c60: 2, otros: 0 });
   assert.equal((await bul([{ cantidad: 1, medida: 'gigante' }])).status, 400);
   assert.equal((await bul([{ cantidad: 1, medida: '40x30', productos: ['no-existe:entrega'] }])).status, 404);
   // Si Logística cambia los bultos desde el Cronograma, el detalle deja de valer.

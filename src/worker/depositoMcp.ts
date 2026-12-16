@@ -74,8 +74,9 @@ export const DEPOSITO_TOOLS: Tool[] = [
   {
     name: 'deposito_bultos',
     description: 'Anotar los bultos de una tarjeta de «Hoy en el depósito». Lo mejor: `renglones`, cada uno con cantidad, medida («40x30», «60x40» u '
-      + '«otra», con `detalle` como «30x50») y `productos` (ids de productos de la tarjeta; vacío = todo el pedido, varios = combinados). '
-      + 'El total por medida sale solo y es la misma cuenta que ven la Ruta y el Cronograma. Sin renglones, c40/c60/otros (borra el detalle). '
+      + '«otra», con `detalle` como «30x50») y `productos`: los de cada producto llevan su id (uno solo); el total a mano, cuando van '
+      + 'combinados, va sin productos. El total es el de los renglones a mano si hay, si no la suma de los productos; es la misma cuenta '
+      + 'que ven la Ruta y el Cronograma. Sin renglones, c40/c60/otros (borra el detalle). '
       + 'Una lista vacía saca los bultos.',
     ver: veDeposito,
     inputSchema: { type: 'object', properties: { tarjeta: { type: 'string' }, c40: { type: 'number' }, c60: { type: 'number' }, otros: { type: 'number' },

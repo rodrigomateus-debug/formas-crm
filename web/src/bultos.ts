@@ -60,3 +60,13 @@ export function cargaRecorrido(paradas: Array<{ deja: Bultos; levanta: Bultos }>
   });
   return { pico, donde, ocupacion: ocupacion(pico, v), total };
 }
+
+// El total de bultos de un PDV, de todas sus tarjetas (Rodrigo 16/12/2026; produccion.ts, bultosDePdvs): lo que sale al
+// cliente y lo que entra de proveedores e impresores. «Salen 3 bultos · Entran 6 bultos».
+export interface TotalBultosPdv { sale: Bultos | null; entra: Bultos | null }
+export const partesTotalPdv = (t: TotalBultosPdv | null | undefined) => [
+  t?.sale && totalBultos(t.sale) ? { que: 'Salen', n: totalBultos(t.sale), des: desgloseBultos(t.sale) } : null,
+  t?.entra && totalBultos(t.entra) ? { que: 'Entran', n: totalBultos(t.entra), des: desgloseBultos(t.entra) } : null,
+].filter((x): x is { que: string; n: number; des: string } => !!x);
+export const textoTotalPdv = (t: TotalBultosPdv | null | undefined, conDesglose = false) =>
+  partesTotalPdv(t).map((x) => `${x.que} ${textoBultos(x.n)}${conDesglose ? ` (${x.des})` : ''}`).join(' · ');

@@ -4,7 +4,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Budget } from './budget';
 import { norm } from './clickup';
-import { CERRADOS, ESTADOS_PEC, claveProveedor, editarProduccion, estadosPec, lista, refrescarPdv, type FilaDb } from './produccion';
+import { CERRADOS, ESTADOS_PEC, bultosDePdvs, claveProveedor, editarProduccion, estadosPec, lista, refrescarPdv, type FilaDb, type TotalBultos } from './produccion';
 import { finnegansPedidoVenta, finnegansToken } from './finnegans';
 import { ORDER_ANTICIPO, updateRecord } from './records';
 import { direccionDeEntrega } from '../../scripts/pedidos-totales.mjs';
@@ -107,6 +107,7 @@ export interface Movimiento {
   notas?: NotaLogistica[];   // las anotaciones de logística: las de este movimiento y las de siempre de ese lugar (logistica.ts)
   enviado?: { cantidad: number; motivo: string | null; por: string | null } | null;   // lo que realmente se mandó o llegó, si no es la cantidad del pedido (demasía)
   bultos?: Bultos | null;    // los bultos que anotó Logística (cronograma_bultos); la tarjeta muestra la suma de los suyos
+  bultos_pdv?: TotalBultos;  // el total del PDV, sumado de todas sus tarjetas: lo que sale y lo que entra (produccion.ts, bultosDePdvs)
   foto?: string | null;      // la foto del producto, la misma que en el pedido y en Producción (fotosDeArticulos)
   despacho?: Despacho;       // si está listo para salir, qué falta y a quién le toca (ver «Estados de despacho» en docs/CRONOGRAMA.md)
   // Una prenda en varios talles es un producto (talles.ts): su talle, la clave que comparten los talles del producto (del
@@ -373,12 +374,13 @@ async function ponerExtras(db: D1Database, movs: Movimiento[]) {
   const destino = (m: Movimiento) => (m.tipo === 'entrega' ? { company_id: deEntregas.get(m.record_id ?? -1)?.id ?? null, nombre: m.cliente } : { company_id: m.company_id, nombre: m.lugar });
   // La foto, una vez por artículo (un artículo tiene varios movimientos: el ingreso, el egreso, la entrega…).
   const arts = [...new Map(movs.filter((m) => m.record_id).map((m) => [m.task_id, { task_id: m.task_id, record_id: m.record_id, nombre: m.articulo, cantidad: m.cantidad }])).values()];
-  const [notas, env, bul, fotos] = await Promise.all([
+  const [notas, env, bul, fotos, porPdv] = await Promise.all([
     notasPara(db, movs.map((m) => ({ record_id: m.record_id, tipo: m.tipo, destino: destino(m) }))),
     db.prepare(`SELECT e.task_id, e.tipo, e.cantidad, e.motivo, u.name AS por FROM cronograma_enviados e LEFT JOIN users u ON u.id = e.user_id`)
       .all<{ task_id: string; tipo: string; cantidad: number; motivo: string | null; por: string | null }>(),
     bultosDe(db, movs.map((m) => m.id)),
     fotosDeArticulos(db, arts).catch((e) => { console.error('cronograma: fotos', (e as Error).message); return new Map<string, string>(); }),
+    bultosDePdvs(db, [...new Set(movs.map((m) => m.pdv_task).filter(Boolean))]),
   ]);
   const enviados = new Map(env.results.map((e) => [`${e.task_id}:${e.tipo}`, e]));
   movs.forEach((m, i) => {
@@ -387,6 +389,8 @@ async function ponerExtras(db: D1Database, movs: Movimiento[]) {
     if (e) m.enviado = { cantidad: e.cantidad, motivo: e.motivo, por: e.por };
     const b = bul.get(m.id);
     if (b) m.bultos = b;
+    const t = porPdv.get(m.pdv_task);
+    if (t) m.bultos_pdv = t;
     const f = fotos.get(m.task_id);
     if (f) m.foto = f;
   });

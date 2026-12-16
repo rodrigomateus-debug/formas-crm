@@ -610,6 +610,9 @@ export interface PdvVista extends ArticuloVista {
   ocs?: OcRef[];   // todas las órdenes de compra del pedido (también las que no se pudieron atar a un producto)
   creado: string | null;   // fecha de creación del PDV, AAAA-MM-DD (SELECT_PDV)
   evento: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO, el mismo dato del «★ Evento» del Cronograma)
+  // El total de bultos del PDV (Rodrigo 16/12/2026: «que el PDV diga el total de bultos, sumado de todos los productos»):
+  // lo que sale al cliente (sus entregas) y lo que entra (ingresos y retiros), de cronograma_bultos. Sin nada, null.
+  bultos?: TotalBultos | null;
   grupos: Record<string, GrupoVista>;   // los productos con talles de sus artículos, por la clave del grupo
 }
 
@@ -812,7 +815,8 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
     return suyos.some((a) => !servicios.has(a.task_id) && !CERRADOS.includes(a.estado));
   };
   const orden = (await estadosPec(db)).map((e) => e.status);
-  const out = pdvs.filter(conTrabajo).map((p) => armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden))
+  const totales = await bultosDePdvs(db, pdvs.map((p) => p.task_id));
+  const out = pdvs.filter(conTrabajo).map((p) => ({ ...armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), bultos: totales.get(p.task_id) ?? null }))
     .sort((a, b) => (a.entrega_real ?? a.entrega_prometida ?? '9999').localeCompare(b.entrega_real ?? b.entrega_prometida ?? '9999') || Number(a.npdv) - Number(b.npdv));
   return { pdvs: out, ...(await referencias(db)), config: cfg, unidades, puede_editar: puedeEditarProduccion(user) };
 }
@@ -1199,3 +1203,27 @@ export const PRODUCCION_TARJETA_SQL = `,
         AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')} AND ${NO_KIT('pr')})
       - (SELECT COUNT(DISTINCT ${PRODUCTO_SQL('pr')}) FROM produccion pr WHERE pr.record_id = r.id AND pr.es_pdv = 0 AND pr.estado NOT IN ('anulado', 'anulada', 'cancelado')
         AND pr.estado NOT IN ('listo para entergar', 'listo para entregar', 'entregados') AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')} AND ${NO_KIT('pr')}) AS prod_listos`;
+
+// ---------- El total de bultos de cada PDV ----------
+// Los bultos se anotan por tarjeta del Cronograma (cronograma_bultos, en el primer movimiento de la tarjeta: «tarea:tipo»).
+// Por PDV se suman: lo que sale (entregas al cliente) y lo que entra (ingresos y retiros, de proveedores e impresores).
+// Lo que va al impresor (egreso) no cuenta: vuelve después.
+export interface TotalBultos { sale: { c40: number; c60: number; otros: number } | null; entra: { c40: number; c60: number; otros: number } | null }
+export async function bultosDePdvs(db: D1Database, pdvTasks: string[]): Promise<Map<string, TotalBultos>> {
+  const out = new Map<string, TotalBultos>();
+  if (!pdvTasks.length) return out;
+  const { results } = await db.prepare(`SELECT p.pdv_task, b.clave, b.c40, b.c60, b.otros FROM cronograma_bultos b
+      JOIN produccion p ON p.task_id = substr(b.clave, 1, instr(b.clave, ':') - 1)
+      WHERE b.clave NOT LIKE 'enc:%' AND p.pdv_task IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(pdvTasks))
+    .all<{ pdv_task: string; clave: string; c40: number; c60: number; otros: number }>();
+  for (const r of results) {
+    const tipo = r.clave.split(':')[1]?.split('@')[0] ?? '';
+    const lado = tipo === 'entrega' ? 'sale' : tipo === 'egreso' ? null : 'entra';
+    if (!lado) continue;
+    const t = out.get(r.pdv_task) ?? { sale: null, entra: null };
+    const a = t[lado] ?? { c40: 0, c60: 0, otros: 0 };
+    t[lado] = { c40: a.c40 + r.c40, c60: a.c60 + r.c60, otros: a.otros + r.otros };
+    out.set(r.pdv_task, t);
+  }
+  return out;
+}

@@ -187,6 +187,16 @@
 .dep-bultos-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .dep-bultos-cab b { font-size: 18px; }
 .dep-bultos-cab span { font-size: 14px; color: var(--ui-ink-2); }
+.dep-renglon { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px 44px 12px 12px; border-radius: var(--r-control); background: var(--ui-surface); border: 1px solid var(--ui-line); }
+.dep-renglon .dep-contador { max-width: 320px; }
+.dep-renglon-op { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dep-renglon-et { min-width: 34px; font-size: 14px; color: var(--ui-ink-2); }
+.dep-op { min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: var(--r-pill); background: var(--ui-surface); font-size: 15px; font-weight: 600; cursor: pointer; }
+.dep-op.activo { background: var(--ui-info-soft); border-color: var(--ui-info-ink); color: var(--ui-info-ink); }
+.dep-renglon-detalle { min-height: 40px; width: 120px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: var(--r-control); font: inherit; background: var(--ui-surface); color: inherit; }
+.dep-renglon-sacar { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--r-control); background: transparent; cursor: pointer; color: var(--ui-ink-2); }
+.dep-renglon-sacar:hover { background: var(--ui-surface-sunken); }
+.dep-renglon-mas { align-self: flex-start; }
 .dep-bultos-fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
 .dep-bultos-fila .dep-contador button, .dep-bultos-fila .dep-contador input { background: var(--ui-surface); }
 

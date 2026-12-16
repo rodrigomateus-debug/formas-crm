@@ -78,6 +78,7 @@ export interface TarjetaDeposito {
   evento: boolean;
   hecho: boolean;            // Logística (o el chofer) ya lo marcó hecho
   bultos: Bultos | null;     // los que se anotaron en la tarjeta (cronograma_bultos), por medida
+  renglones: RenglonBultos[] | null;   // el detalle de la mesa: cantidad + medida + qué productos (deposito_bultos)
   notas: string[];           // las anotaciones de Logística de esta entrega y las de siempre de ese lugar (solo el texto)
   avisos: string[];          // los avisos del Cronograma («Se retira y se entrega el mismo día»…)
   comercial: string | null;  // de qué comercial es el pedido (Rodrigo 16/12/2026: «el depo también debería ver de qué comercial es»)
@@ -85,6 +86,9 @@ export interface TarjetaDeposito {
   pdv_task: string;          // el PDV en Producción (para buscar sus responsables)
   productos: ProductoDeposito[];
 }
+// Un renglón de bultos (16/12/2026): «3 bultos de 30×40 con las botellas», «2 de 60×40 con mates y gorras».
+// `productos`: ids de productos de la tarjeta; vacío = todo el pedido (general).
+export interface RenglonBultos { cantidad: number; medida: '40x30' | '60x40' | 'otra'; detalle: string | null; productos: string[] }
 export interface DiaDeposito {
   hoy: string;
   // sale/entra: cuántas tarjetas hay; faltan: las que la mesa todavía no terminó (ni hechas ni con todo controlado);
@@ -123,7 +127,7 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
         clave, pedido_id: m.record_id ?? null, chat: null, sentido: sentido(m.tipo), tipo: m.tipo, que: m.retira_en ? 'Lo retira el cliente' : QUE[m.tipo], fecha: m.fecha, hora: m.hora ?? null,
         chofer: m.expreso?.nombre ?? m.chofer ?? null, retira_en_formas: !!m.retira_en, cliente: m.cliente ?? null, pdv: m.npdv ?? null,
         lugar: m.tipo === 'entrega' ? null : m.lugar ?? null, sitio: m.sitio ?? null, parte: m.parte && m.partes ? `${m.parte} de ${m.partes}` : null,
-        unidad: m.unidad ?? null, evento: false, hecho: true, bultos: null, notas: [], avisos: [], comercial: null, responsables: [], pdv_task: m.pdv_task, productos: [],
+        unidad: m.unidad ?? null, evento: false, hecho: true, bultos: null, renglones: null, notas: [], avisos: [], comercial: null, responsables: [], pdv_task: m.pdv_task, productos: [],
       };
       out.set(clave, t);
     }
@@ -181,7 +185,7 @@ export async function diaDeposito(db: D1Database, user: User, fecha?: string): P
   const v = await vistaCronograma(db, user, { desde, hasta: manana });
   // Hoy y mañana, todo (lo hecho también, para que se vea qué salió); de los días anteriores, lo que quedó sin hacer.
   const tarjetas = tarjetasDeposito(v.movimientos.filter((m) => m.fecha === hoy || m.fecha === manana || (m.fecha < hoy && !m.hecho)));
-  await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas)]);
+  await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas)]);
   const cuenta = (filtro: (t: TarjetaDeposito) => boolean) => {
     const ts = tarjetas.filter(filtro);
     return { sale: ts.filter((t) => t.sentido === 'sale').length, entra: ts.filter((t) => t.sentido === 'entra').length, pendientes: ts.filter((t) => !t.hecho).length,
@@ -234,7 +238,7 @@ export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise
     const desde = fechas[0] < masDias(hasta, -199) ? masDias(hasta, -199) : fechas[0];
     const v = await vistaCronograma(db, user, { desde, hasta });
     tarjetas = tarjetasDeposito(v.movimientos.filter((m) => m.pdv_task === cab.task_id));
-    await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas)]);
+    await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas)]);
   }
   return { pdv, encontrado: true, cliente: cab.cliente, estado: cab.estado, hoy, tarjetas, sin_fecha };
 }
@@ -455,9 +459,51 @@ async function llegado(env: Env, ctx: Ctx, t: TarjetaDeposito, p: ProductoDeposi
 }
 
 // Los bultos de la tarjeta, desde la mesa (en la misma tabla que la Ruta y el Cronograma: cronograma_bultos).
-export async function bultosDeposito(env: Env, ctx: Ctx, input: { tarjeta?: unknown; c40?: unknown; c60?: unknown; otros?: unknown }) {
+// Con `renglones` (16/12/2026), el detalle: cada uno cantidad + medida + a qué productos va; el total por medida sale de
+// sumarlos (40×30 y 60×40 van a la cuenta de la camioneta, el resto a «otros»). Sin renglones, c40/c60/otros como antes.
+export async function bultosDeposito(env: Env, ctx: Ctx, input: { tarjeta?: unknown; c40?: unknown; c60?: unknown; otros?: unknown; renglones?: unknown }) {
   const t = await tarjetaActual(env.DB, ctx.user, input.tarjeta);
-  return guardarBultos(env, ctx, { claves: t.productos.flatMap((p) => p.ids), c40: input.c40, c60: input.c60, otros: input.otros }, true);
+  const claves = t.productos.flatMap((p) => p.ids);
+  if (input.renglones === undefined) return { ...(await guardarBultos(env, ctx, { claves, c40: input.c40, c60: input.c60, otros: input.otros }, true)), renglones: null };
+  const renglones = leerRenglones(t, input.renglones);
+  const suma = { c40: 0, c60: 0, otros: 0 };
+  for (const r of renglones) suma[r.medida === '40x30' ? 'c40' : r.medida === '60x40' ? 'c60' : 'otros'] += r.cantidad;
+  if (suma.c40 > 9999 || suma.c60 > 9999 || suma.otros > 9999) throw new HttpError(400, 'Son demasiados bultos: revisá las cantidades.');
+  const res = await guardarBultos(env, ctx, { claves, ...suma }, true);
+  if (res.clave && renglones.length) {
+    await env.DB.prepare('INSERT OR REPLACE INTO deposito_bultos (clave, renglones, user_id, at) VALUES (?, ?, ?, ?)')
+      .bind(res.clave, JSON.stringify(renglones), ctx.user.id, now()).run();
+  }
+  return { ...res, renglones: renglones.length ? renglones : null };
+}
+const MEDIDA_RENGLON: Record<string, RenglonBultos['medida']> = { '40x30': '40x30', '30x40': '40x30', '60x40': '60x40', '40x60': '60x40', otra: 'otra' };
+function leerRenglones(t: TarjetaDeposito, v: unknown): RenglonBultos[] {
+  if (!Array.isArray(v)) throw new HttpError(400, 'Los renglones van en una lista.');
+  if (v.length > 30) throw new HttpError(400, 'Son demasiados renglones (hasta 30).');
+  const ids = new Set(t.productos.map((p) => p.id));
+  return v.flatMap((x): RenglonBultos[] => {
+    const r = (x ?? {}) as Record<string, unknown>;
+    const cantidad = Number(r.cantidad ?? 0);
+    if (!Number.isInteger(cantidad) || cantidad < 0 || cantidad > 9999) throw new HttpError(400, 'La cantidad de bultos es un número entero (de 0 a 9999).');
+    if (!cantidad) return [];   // un renglón en 0 no cuenta
+    const medida = MEDIDA_RENGLON[String(r.medida ?? '').toLowerCase().replace(/[×\s]/g, 'x').replace(/x+/g, 'x')];
+    if (!medida) throw new HttpError(400, 'La medida es «40x30», «60x40» u «otra».');
+    const detalle = medida === 'otra' ? texto(r.detalle, 30) : null;
+    const productos = Array.isArray(r.productos) ? [...new Set(r.productos.map((p) => filaDe(t, p).id))] : [];
+    return [{ cantidad, medida, detalle, productos: productos.filter((p) => ids.has(p)) }];
+  });
+}
+// El detalle en renglones de cada tarjeta (deposito_bultos), si el total sigue siendo el de cronograma_bultos.
+async function conRenglones(db: D1Database, tarjetas: TarjetaDeposito[]) {
+  const ids = tarjetas.flatMap((t) => t.productos.flatMap((p) => p.ids));
+  if (!ids.length) return;
+  const { results } = await db.prepare('SELECT clave, renglones FROM deposito_bultos WHERE clave IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{ clave: string; renglones: string }>();
+  const por = new Map(results.map((r) => [r.clave, JSON.parse(r.renglones) as RenglonBultos[]]));
+  for (const t of tarjetas) {
+    const rs = t.productos.flatMap((p) => p.ids).flatMap((id) => por.get(id) ?? []);
+    const vivos = new Set(t.productos.map((p) => p.id));
+    t.renglones = rs.length ? rs.map((r) => ({ ...r, productos: r.productos.filter((p) => vivos.has(p)) })) : null;
+  }
 }
 
 // Parte 3: Logística verifica lo que controló la mesa («ok») o lo devuelve con un motivo («devolver»; vuelve a la mesa y avisa

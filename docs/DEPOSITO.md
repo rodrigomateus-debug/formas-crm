@@ -90,6 +90,16 @@ Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos bo
 - Los avisos del Cronograma («Se retira y se entrega el mismo día»), y un ícono de nota en la lista cuando hay notas.
 - Lo atrasado que no llegó dice «No llegó · hace N días».
 
+## Bultos en renglones (pedido del depósito, 16/12/2026)
+
+«100 botellas vienen en 3 bultos de 30x40 y los 50 mates en 2 bultos, o a veces vienen combinados». Los bultos se anotan
+en **renglones**: cada uno es cantidad + medida (40×30, 60×40 u otra, escrita a mano) + con qué productos de la tarjeta
+(«Todo el pedido», uno, o varios si vienen combinados). El total sale solo. Se guardan solos, como antes.
+- El total por medida sigue en `cronograma_bultos` (40×30 y 60×40 para la cuenta de la camioneta; lo demás a «otros»), así
+  la Ruta y el Cronograma no cambian. El detalle queda en `deposito_bultos` (migración 0153), con la misma clave.
+- Si alguien cambia los bultos desde la Ruta o el Cronograma, el detalle se borra y la mesa ve un renglón por medida.
+- `POST /deposito/bultos` con `renglones` (sin `renglones`, c40/c60/otros como antes). Una lista vacía saca los bultos.
+
 ## Buscar un PDV en toda la base (Rodrigo 16/12/2026: «esto es para control»)
 
 En el buscador, un número de PDV (4 a 8 cifras, con o sin «pdv») busca **en toda la base**, no solo en el día: aparece
@@ -122,7 +132,7 @@ Todo lo demás, incluido lo que se agregue al Hub después, contesta 403.
 
 `depositoMcp.ts`: `deposito_dia` (el día, con `fecha` opcional), `deposito_buscar_pdv` (un PDV en toda la base), `deposito_chat` (leer el chat interno de un pedido,
 `marcar_leido`), `deposito_chat_escribir`, `deposito_controlar` (OK o problema por producto, con `recibido`),
-`deposito_bultos`, y para Logística y admin `deposito_para_verificar` y `deposito_verificar`. Pasan por las mismas rutas (`llamarApi`), con los mismos permisos. Al
+`deposito_bultos` (con `renglones`: cantidad, medida, detalle y productos), y para Logística y admin `deposito_para_verificar` y `deposito_verificar`. Pasan por las mismas rutas (`llamarApi`), con los mismos permisos. Al
 perfil Depósito el conector le muestra solo las `deposito_*` que le tocan (`mcp.ts`, `alcanza`).
 
 ## Pruebas

@@ -73,9 +73,14 @@ export const DEPOSITO_TOOLS: Tool[] = [
   },
   {
     name: 'deposito_bultos',
-    description: 'Anotar los bultos de una tarjeta de «Hoy en el depósito» (cajas de 40×30, de 60×40 y otros). Es la misma cuenta que ven la Ruta y el Cronograma.',
+    description: 'Anotar los bultos de una tarjeta de «Hoy en el depósito». Lo mejor: `renglones`, cada uno con cantidad, medida («40x30», «60x40» u '
+      + '«otra», con `detalle` como «30x50») y `productos` (ids de productos de la tarjeta; vacío = todo el pedido, varios = combinados). '
+      + 'El total por medida sale solo y es la misma cuenta que ven la Ruta y el Cronograma. Sin renglones, c40/c60/otros (borra el detalle). '
+      + 'Una lista vacía saca los bultos.',
     ver: veDeposito,
-    inputSchema: { type: 'object', properties: { tarjeta: { type: 'string' }, c40: { type: 'number' }, c60: { type: 'number' }, otros: { type: 'number' } }, required: ['tarjeta'] },
+    inputSchema: { type: 'object', properties: { tarjeta: { type: 'string' }, c40: { type: 'number' }, c60: { type: 'number' }, otros: { type: 'number' },
+      renglones: { type: 'array', items: { type: 'object', properties: { cantidad: { type: 'number' }, medida: { type: 'string', enum: ['40x30', '60x40', 'otra'] },
+        detalle: { type: 'string' }, productos: { type: 'array', items: { type: 'string' } } }, required: ['cantidad', 'medida'] } } }, required: ['tarjeta'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/deposito/bultos', { body: a }),
   },
   {

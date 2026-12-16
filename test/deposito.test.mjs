@@ -285,6 +285,28 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   assert.deepEqual(otra.bultos, { c40: 2, c60: 1, otros: 0 });
   assert.equal(otra.productos[0].control.estado, 'ok');
 
+  // Bultos en renglones (16/12/2026): cantidad + medida + qué productos (uno, varios = combinados, ninguno = todo el pedido).
+  const bul = (renglones) => call('POST', '/deposito/bultos', { tarjeta: entra.clave, renglones }, D);
+  r = await bul([{ cantidad: 3, medida: '30x40', productos: [taza.id] }, { cantidad: 2, medida: '60x40', productos: [gorraE.id, remera.id] },
+    { cantidad: 1, medida: 'otra', detalle: '30x50' }, { cantidad: 0, medida: '40x30' }]);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual(r.data.bultos, { c40: 3, c60: 2, otros: 1 });
+  assert.equal(r.data.renglones.length, 3);
+  let conR = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.clave === entra.clave);
+  assert.deepEqual(conR.bultos, { c40: 3, c60: 2, otros: 1 });
+  assert.deepEqual(conR.renglones.map((x) => [x.cantidad, x.medida, x.detalle, x.productos.length]), [[3, '40x30', null, 1], [2, '60x40', null, 2], [1, 'otra', '30x50', 0]]);
+  assert.equal((await bul([{ cantidad: 1, medida: 'gigante' }])).status, 400);
+  assert.equal((await bul([{ cantidad: 1, medida: '40x30', productos: ['no-existe:entrega'] }])).status, 404);
+  // Si Logística cambia los bultos desde el Cronograma, el detalle deja de valer.
+  assert.equal((await call('POST', '/cronograma/bultos', { claves: entra.productos.flatMap((p) => p.ids), c40: 4 }, L)).status, 200);
+  conR = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.clave === entra.clave);
+  assert.deepEqual(conR.bultos, { c40: 4, c60: 0, otros: 0 });
+  assert.equal(conR.renglones, null);
+  // Desde Claude, lo mismo.
+  const conMcp = await mcp(await tokenDe(dep))('tools/call', { name: 'deposito_bultos', arguments: { tarjeta: entra.clave, renglones: [{ cantidad: 5, medida: '40x30', productos: [taza.id] }] } });
+  assert.ok(!conMcp.isError, JSON.stringify(conMcp));
+  assert.equal((await bul([])).status, 200);   // lista vacía: se sacan
+
   // Parte 3: verifica Logística (ni Depósito ni Producción).
   assert.equal((await call('POST', '/deposito/verificar', { tarjeta: entra.clave, accion: 'ok' }, D)).status, 403);
   assert.equal((await call('POST', '/deposito/verificar', { tarjeta: entra.clave, accion: 'ok' }, { 'x-dev-user': pepe.email })).status, 403);

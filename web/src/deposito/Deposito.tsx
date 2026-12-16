@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, UNIDADES, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
-import { desgloseBultos, MEDIDAS, textoBultos, totalBultos, type Bultos } from '../bultos';
+import { desgloseBultos, MEDIDAS, SIN_BULTOS, textoBultos, totalBultos, type Bultos } from '../bultos';
 import './deposito.css';
 
 // «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
@@ -45,11 +45,13 @@ const titulo = (t: Tarjeta) => lindo(t.sentido === 'sale' && t.tipo === 'entrega
 // El estado de la tarjeta, como los colores de la planilla pero con ícono y palabra. En la parte 1 sale de lo que ya sabe el
 // Hub: si se hizo y, en lo que sale, si Producción ya terminó todo. El control del depósito (OK o problema) llega después.
 type Estado = { k: EstadoK; icono: string; texto: string };
-type EstadoK = 'hecho' | 'listo' | 'prod' | 'espera' | 'ok' | 'problema';
+type EstadoK = 'hecho' | 'listo' | 'prod' | 'espera' | 'ok' | 'problema' | 'visto';
 function estadoDe(t: Tarjeta): Estado {
   // El control de la mesa manda mientras no se hizo: un problema, en rojo; todo controlado, en verde.
   if (!t.hecho && t.productos.some((p) => p.control?.estado === 'problema' && p.control.verificado !== 'ok')) return { k: 'problema', icono: '!', texto: 'Problema' };
   if (!t.hecho && t.productos.some((p) => p.control?.verificado === 'devuelto')) return { k: 'problema', icono: '↩', texto: 'Revisar' };
+  // Un problema que Logística ya vio sigue siendo un problema: en naranja, nunca en verde (crítica del 16/12/2026).
+  if (!t.hecho && t.productos.some((p) => p.control?.estado === 'problema')) return { k: 'visto', icono: '!', texto: 'Problema visto' };
   if (!t.hecho && t.productos.length && t.productos.every((p) => p.control)) return { k: 'ok', icono: '✓', texto: 'Controlado' };
   if (t.hecho) return { k: 'hecho', icono: '✓', texto: t.sentido === 'sale' ? 'Salió' : 'Llegó' };
   if (t.sentido === 'entra') return { k: 'espera', icono: '○', texto: 'Por llegar' };
@@ -445,37 +447,50 @@ function ChatInterno({ pedido, onCambio }: { pedido: number; onCambio: () => voi
 const puedeVerificar = (u: Parameters<typeof esDeposito>[0]) => u.role === 'admin' || (tienePerfil(u, 'logistica') && !esDeposito(u));
 const horaCorta = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '');
 
-function Contador({ valor, onCambio, etiqueta, esperado }: { valor: number; onCambio: (n: number) => void; etiqueta: string; esperado: number | null }) {
-  const distinto = esperado != null && valor !== esperado;
+// valor null: todavía no se contó (el casillero queda vacío con «?»; el + arranca en 1).
+function Contador({ valor, onCambio, etiqueta, esperado }: { valor: number | null; onCambio: (n: number | null) => void; etiqueta: string; esperado: number | null }) {
+  const distinto = esperado != null && valor != null && valor !== esperado;
   return (
-    <div className={`dep-contador${distinto ? ' distinto' : ''}`}>
+    <div className={`dep-contador${distinto ? ' distinto' : ''}${valor == null ? ' sin-contar' : ''}`}>
       <span className="dep-contador-et">{etiqueta}{esperado != null && <small>de {num.format(esperado)}</small>}</span>
-      <button type="button" onClick={() => onCambio(Math.max(0, valor - 1))} aria-label={`Uno menos (${etiqueta})`}>−</button>
-      <input inputMode="numeric" value={String(valor)} aria-label={etiqueta}
-        onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, '')); onCambio(Number.isFinite(n) ? Math.min(n, 999999) : 0); }}
+      <button type="button" disabled={!valor} onClick={() => onCambio(Math.max(0, (valor ?? 0) - 1))} aria-label={`Uno menos (${etiqueta})`}>−</button>
+      <input inputMode="numeric" value={valor == null ? '' : String(valor)} placeholder="?" aria-label={etiqueta}
+        onChange={(e) => { const d = e.target.value.replace(/\D/g, ''); onCambio(d === '' ? null : Math.min(Number(d), 999999)); }}
         onFocus={(e) => e.target.select()} />
-      <button type="button" onClick={() => onCambio(valor + 1)} aria-label={`Uno más (${etiqueta})`}>+</button>
+      <button type="button" onClick={() => onCambio((valor ?? 0) + 1)} aria-label={`Uno más (${etiqueta})`}>+</button>
     </div>
   );
 }
+
+// Lo que se va contando y todavía no se anotó, por tarjeta y producto: si se cambia de tarjeta (o se actualiza la lista),
+// al volver sigue ahí. Vive mientras la pantalla está abierta.
+const borradores = new Map<string, Record<string, number | null>>();
 
 function ProductoCtl({ t, p, motivos, verifica, onCambio }: { t: Tarjeta; p: Producto; motivos: string[]; verifica: boolean; onCambio: () => void }) {
   const toast = useToast();
   const c = p.control;
   const entra = t.sentido === 'entra';
-  // Lo que llegó: lo ya anotado o, si no, lo esperado (lo más común es que llegue todo).
-  const inicial = () => Object.fromEntries((p.talles ?? [{ id: p.ids[0], cantidad: p.cantidad }]).map((x) => [x.id, c?.recibido?.[x.id] ?? x.cantidad ?? 0]));
-  const [recibido, setRecibido] = useState<Record<string, number>>(inicial);
+  // Lo que llegó: lo ya anotado, lo que se venía contando o vacío. Nunca precargado con lo esperado: si no, alcanza un
+  // toque en «Todo OK» sin contar (crítica del 16/12/2026; Rodrigo: «que marquen cuántas llegaron»).
+  const clave = `${t.clave}|${p.id}`;
+  const lineas = p.talles ?? [{ id: p.ids[0], talle: 'Llegaron', cantidad: p.cantidad }];
+  const inicial = (): Record<string, number | null> => borradores.get(clave)
+    ?? Object.fromEntries(lineas.map((x) => [x.id, c?.recibido?.[x.id] ?? null]));
+  const [recibido, setRecibidoEstado] = useState<Record<string, number | null>>(inicial);
+  const setRecibido = (f: (r: Record<string, number | null>) => Record<string, number | null>) =>
+    setRecibidoEstado((r) => { const n = f(r); borradores.set(clave, n); return n; });
   const [editando, setEditando] = useState(!c);
   const [problema, setProblema] = useState(false);
   const [motivo, setMotivo] = useState('');
   const [nota, setNota] = useState('');
   const [fotos, setFotos] = useState<Array<{ tmp: string; url: string; id?: number; error?: string }>>([]);
   const [guardando, setGuardando] = useState(false);
-  useEffect(() => { setRecibido(inicial()); setEditando(!p.control); setProblema(false); }, [p.control?.at]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setRecibidoEstado(inicial()); setEditando(!p.control); setProblema(false); }, [p.control?.at, clave]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const llegaron = Object.values(recibido).reduce((a, b) => a + b, 0);
-  const diferencia = entra && p.cantidad != null && llegaron !== p.cantidad;
+  const contado = lineas.every((x) => recibido[x.id] != null);
+  const llegaron = Object.values(recibido).reduce<number>((a, b) => a + (b ?? 0), 0);
+  const diferencia = entra && contado && p.cantidad != null && llegaron !== p.cantidad;
+  const dif = p.cantidad != null ? Math.abs(llegaron - p.cantidad) : 0;
   const motivosVisibles = motivos.filter((m) => entra || !m.startsWith('Llegaron'));
   const sinFoto = motivo.startsWith('Llegaron');
   const subiendo = fotos.some((f) => !f.id && !f.error);
@@ -497,13 +512,20 @@ function ProductoCtl({ t, p, motivos, verifica, onCambio }: { t: Tarjeta; p: Pro
     }
   };
   const guardar = async (estado: 'ok' | 'problema' | null) => {
+    if (entra && estado && !contado) { toast('Primero contá cuántos llegaron', true); return; }
     setGuardando(true);
     try {
       await http('POST', '/deposito/control', { tarjeta: t.clave, producto: p.id, estado, ...(entra && estado ? { recibido } : {}),
         ...(estado === 'problema' ? { motivo, nota, adjuntos: fotos.filter((f) => f.id).map((f) => f.id) } : {}) });
       fotos.forEach((f) => URL.revokeObjectURL(f.url));
       setFotos([]); setMotivo(''); setNota(''); setProblema(false);
-      toast(estado == null ? 'Se deshizo el control' : estado === 'ok' && !diferencia ? 'Controlado ✓' : 'Problema anotado: se avisó en el chat interno');
+      borradores.delete(clave);
+      // «Deshacer» unos segundos, para un toque sin querer. Solo si antes no había nada marcado (si no, «Cambiar»).
+      const deshacer = estado && !c ? { label: 'Deshacer', onClick: () => {
+        http('POST', '/deposito/control', { tarjeta: t.clave, producto: p.id, estado: null }).then(() => { toast('Se deshizo el control'); onCambio(); },
+          (e: Error) => toast(e.message, true));
+      } } : undefined;
+      toast(estado == null ? 'Se deshizo el control' : estado === 'ok' && !diferencia ? 'Controlado ✓' : 'Problema anotado: se avisó en el chat interno', false, deshacer);
       onCambio();
     } catch (e) { toast((e as Error).message, true); } finally { setGuardando(false); }
   };
@@ -519,7 +541,7 @@ function ProductoCtl({ t, p, motivos, verifica, onCambio }: { t: Tarjeta; p: Pro
       <div className="dep-producto-arriba">
         <span className="dep-foto">{p.foto ? <img src={p.foto} alt="" loading="lazy" /> : <Icon name="image" size={28} />}</span>
         <span className="dep-producto-txt">
-          <span className="dep-producto-cant">{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
+          <span className="dep-producto-cant">{entra && <small>Esperan</small>}{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
           <span className="dep-producto-nombre">{lindo(p.nombre)}</span>
           {p.talles && <span className="dep-talles">{p.talles.map((x) => <span key={x.id}><b>{x.talle}</b> {x.cantidad != null ? num.format(x.cantidad) : '–'}</span>)}</span>}
           {p.listo === false && !p.hecho && <span className="dep-chip amarillo"><span aria-hidden="true">◐</span>En producción</span>}
@@ -553,21 +575,23 @@ function ProductoCtl({ t, p, motivos, verifica, onCambio }: { t: Tarjeta; p: Pro
         <div className="dep-ctl">
           {entra && (
             <div className="dep-ctl-cuenta">
-              <span className="dep-ctl-titulo">¿Cuántos llegaron?</span>
-              {(p.talles ?? [{ id: p.ids[0], talle: 'Llegaron', cantidad: p.cantidad }]).map((x) => (
-                <Contador key={x.id} etiqueta={p.talles ? x.talle : 'Llegaron'} esperado={x.cantidad} valor={recibido[x.id] ?? 0}
+              <span className="dep-ctl-titulo">¿Cuántos llegaron? Contalos</span>
+              {lineas.map((x) => (
+                <Contador key={x.id} etiqueta={p.talles ? x.talle : 'Llegaron'} esperado={p.talles ? x.cantidad : null} valor={recibido[x.id] ?? null}
                   onCambio={(n) => setRecibido((r) => ({ ...r, [x.id]: n }))} />
               ))}
-              {diferencia && <span className="dep-ctl-dif">{llegaron < p.cantidad! ? `Faltan ${num.format(p.cantidad! - llegaron)}` : `Sobran ${num.format(llegaron - p.cantidad!)}`}</span>}
+              {contado && p.cantidad != null && <span className={`dep-ctl-dif${diferencia ? '' : ' igual'}`}>
+                Contaste {num.format(llegaron)} de {num.format(p.cantidad)}{diferencia ? ` · ${llegaron < p.cantidad ? 'faltan' : 'sobran'} ${num.format(dif)}` : ' · están todas'}</span>}
             </div>
           )}
           {!problema ? (
             <div className="dep-ctl-botones">
-              <button type="button" className={`dep-grande ${diferencia ? 'rojo' : 'verde'}`} disabled={guardando} onClick={() => void guardar('ok')} data-ctl="ok">
-                <span aria-hidden="true">{diferencia ? '!' : '✓'}</span>{diferencia ? (llegaron < p.cantidad! ? 'Llegaron menos' : 'Llegaron de más') : 'Todo OK'}</button>
+              <button type="button" className={`dep-grande ${diferencia ? 'rojo' : 'verde'}`} disabled={guardando || (entra && !contado)} onClick={() => void guardar('ok')} data-ctl="ok">
+                <span aria-hidden="true">{diferencia ? '!' : '✓'}</span>
+                {entra && !contado ? 'Contá primero' : diferencia ? `Anotar que ${llegaron < p.cantidad! ? 'faltan' : 'sobran'} ${num.format(dif)}` : 'Todo OK'}</button>
               <button type="button" className="dep-grande rojo-borde" disabled={guardando} onClick={() => setProblema(true)} data-ctl="problema"><span aria-hidden="true">!</span>Problema</button>
               {c && <button type="button" className="dep-b" onClick={() => setEditando(false)}>Cancelar</button>}
-              {c && <button type="button" className="dep-b" onClick={() => void guardar(null)}>Deshacer el control</button>}
+              {c && <button type="button" className="dep-link-rojo" onClick={() => { if (window.confirm('¿Borrar el control de este producto?')) void guardar(null); }}>Deshacer el control</button>}
             </div>
           ) : (
             <div className="dep-problema"
@@ -600,25 +624,38 @@ function ProductoCtl({ t, p, motivos, verifica, onCambio }: { t: Tarjeta; p: Pro
 
 // Los bultos de la tarjeta: tres contadores grandes (40×30, 60×40, otros). Se guardan al tocar «Guardar».
 function BultosCtl({ t, onCambio }: { t: Tarjeta; onCambio: () => void }) {
+  // Se guardan solos un segundo después del último + o − (antes había que acordarse de «Guardar», y al cambiar de tarjeta
+  // se perdían: crítica del 16/12/2026). Si se cambia de tarjeta antes de ese segundo, se guardan igual.
   const toast = useToast();
-  const base = t.bultos ?? { c40: 0, c60: 0, otros: 0 };
-  const [b, setB] = useState<Bultos>(base);
-  const [guardando, setGuardando] = useState(false);
-  useEffect(() => { setB(t.bultos ?? { c40: 0, c60: 0, otros: 0 }); }, [t.clave, t.bultos?.c40, t.bultos?.c60, t.bultos?.otros]); // eslint-disable-line react-hooks/exhaustive-deps
-  const cambio = b.c40 !== base.c40 || b.c60 !== base.c60 || b.otros !== base.otros;
-  const guardar = async () => {
-    setGuardando(true);
-    try { await http('POST', '/deposito/bultos', { tarjeta: t.clave, ...b }); toast('Bultos guardados'); onCambio(); }
-    catch (e) { toast((e as Error).message, true); } finally { setGuardando(false); }
+  const [b, setB] = useState<Bultos>(t.bultos ?? SIN_BULTOS);
+  const [estado, setEstado] = useState<'' | 'guardando' | 'guardado'>('');
+  const pendiente = useRef<{ clave: string; b: Bultos } | null>(null);
+  const timer = useRef<number>();
+  const enviar = useCallback(() => {
+    const x = pendiente.current; pendiente.current = null; window.clearTimeout(timer.current);
+    if (!x) return;
+    setEstado('guardando');
+    http('POST', '/deposito/bultos', { tarjeta: x.clave, ...x.b }).then(() => { setEstado('guardado'); onCambio(); },
+      (e: Error) => { setEstado(''); toast(`No se guardaron los bultos: ${e.message}`, true); });
+  }, [onCambio, toast]);
+  useEffect(() => { if (!pendiente.current) setB(t.bultos ?? SIN_BULTOS); }, [t.bultos?.c40, t.bultos?.c60, t.bultos?.otros]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setEstado(''); setB(t.bultos ?? SIN_BULTOS); return () => enviar(); }, [t.clave]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cambiar = (k: keyof Bultos, v: number | null) => {
+    const n = { ...b, [k]: v ?? 0 };
+    setB(n); setEstado('');
+    pendiente.current = { clave: t.clave, b: n };
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(enviar, 1000);
   };
-  const n = totalBultos(b);
+  const total = totalBultos(b);
   return (
     <div className="dep-bultos-ctl">
-      <div className="dep-bultos-cab"><Icon name="box" size={22} /><b>{n ? textoBultos(n) : 'Bultos'}</b>{t.bultos && totalBultos(t.bultos) ? <span>{desgloseBultos(t.bultos)}</span> : <span>Todavía no se anotaron</span>}</div>
+      <div className="dep-bultos-cab"><Icon name="box" size={22} /><b>{total ? textoBultos(total) : 'Bultos'}</b>
+        <span>{total ? desgloseBultos(b) : 'Todavía no se anotaron'}</span>
+        <span className="dep-bultos-estado" role="status">{estado === 'guardando' ? 'Guardando…' : estado === 'guardado' ? '✓ Guardado' : pendiente.current ? 'Sin guardar…' : ''}</span></div>
       <div className="dep-bultos-fila">
-        {MEDIDAS.map((m) => <Contador key={m.k} etiqueta={m.nombre} esperado={null} valor={b[m.k]} onCambio={(v) => setB((x) => ({ ...x, [m.k]: v }))} />)}
+        {MEDIDAS.map((m) => <Contador key={m.k} etiqueta={m.nombre} esperado={null} valor={b[m.k]} onCambio={(v) => cambiar(m.k, v)} />)}
       </div>
-      {cambio && <button type="button" className="dep-grande verde" disabled={guardando} onClick={() => void guardar()} data-ctl="bultos"><span aria-hidden="true">✓</span>Guardar bultos</button>}
     </div>
   );
 }

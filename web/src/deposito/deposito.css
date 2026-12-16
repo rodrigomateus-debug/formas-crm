@@ -5,7 +5,7 @@
    tarjeta lado a lado). */
 .dep { --dep-toque: 56px; --dep-toque-grande: 64px; height: 100vh; height: 100dvh; display: flex; flex-direction: column; background: var(--ui-canvas);
   color: var(--ui-ink); font-family: var(--font); font-size: 16px; -webkit-font-smoothing: antialiased; }
-.dep button { font: inherit; color: inherit; }
+.dep button { font-family: inherit; color: inherit; }  /* solo la familia: «font» entero pisaba el tamaño y la negrita de cada botón */
 .dep kbd { font: 600 11px/1 var(--font); border: 1px solid var(--ui-line-strong); border-bottom-width: 2px; border-radius: 4px; padding: 2px 5px; margin: 0 2px; color: var(--ui-ink-2); background: var(--ui-surface); }
 
 /* Arriba: el azul de Formas, con la marca, cuándo se actualizó, alto contraste, quién es y salir. */
@@ -129,6 +129,14 @@
 /* Parte 2: el control de cada producto (OK / Problema, cuántos llegaron) y los bultos. Botones de 56 px para la mesa. */
 .dep-estado.e-ok { background: var(--ui-positive-soft); color: var(--ui-positive-ink); }
 .dep-estado.e-problema { background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
+.dep-estado.e-visto { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
+.dep-producto-cant small { display: block; font-size: 13px; font-weight: 600; color: var(--ui-ink-2); margin-bottom: 2px; }
+.dep-contador.sin-contar input { border-style: dashed; border-color: var(--ui-line-strong); }
+.dep-contador.sin-contar input::placeholder { color: var(--ui-ink-3); }
+.dep-contador button:disabled { opacity: .4; cursor: default; }
+.dep-ctl-dif.igual { color: var(--ui-positive-ink); }
+.dep-link-rojo { margin-left: auto; min-height: 44px; padding: 0 8px; border: 0; background: none; color: var(--ui-negative-ink) !important; text-decoration: underline; cursor: pointer; }
+.dep-bultos-estado { margin-left: auto; font-size: 14px; color: var(--ui-ink-2); }
 .dep-producto-arriba { display: flex; gap: 14px; align-items: flex-start; }
 .dep-producto.ctl-ok { border-color: var(--ui-positive); box-shadow: inset 4px 0 0 var(--ui-positive); }
 .dep-producto.ctl-problema, .dep-producto.ctl-devuelto { border-color: var(--ui-negative); box-shadow: inset 4px 0 0 var(--ui-negative); }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, fmtDate, fmtRelative, recordUrl, userOf, Icon, OBJECTS, Cargando, type Activity, type ObjectType, type Meta } from './lib';
-import { Avatar, Drawer, Modal, MultiPick, RecordPicker, UserAvatar, toLocalInput, userOption } from './components';
+import { Avatar, Drawer, Modal, MultiPick, useCierreAlta, RecordPicker, UserAvatar, toLocalInput, userOption } from './components';
 import { Cuerpo, Escribir, gifDe, textoPlano } from './pages/Conversacion';
 import { Select } from './Select';
 
@@ -313,6 +313,7 @@ export function NuevaTarea({ onClose, onCreated, inicial }: { onClose: () => voi
   const [rels, setRels] = useState<Activity['links']>(inicial?.links ?? []);
   const [relacionando, setRelacionando] = useState(false);
   const [busy, setBusy] = useState(false);
+  const cerrar = useCierreAlta({ f, cols, rels }, busy, onClose);
   const crear = async () => {
     if (!f.subject.trim()) { toast('La tarea necesita un título', true); return; }
     setBusy(true);
@@ -323,9 +324,9 @@ export function NuevaTarea({ onClose, onCreated, inicial }: { onClose: () => voi
     } catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
   };
   return (
-    <Modal title="Nueva tarea" onClose={onClose} wide footer={<>
+    <Modal title="Nueva tarea" onClose={cerrar} wide footer={<>
       <span className="grow" />
-      <button className="btn" onClick={onClose}>Cancelar</button>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
       <button className="btn primary" disabled={busy} onClick={crear}>Crear tarea</button>
     </>}>
       <input className="input tarea-titulo-nuevo" autoFocus placeholder="Título de la tarea" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })}

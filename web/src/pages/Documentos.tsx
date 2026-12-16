@@ -2,7 +2,7 @@ import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { http, Icon, fmtRelative, fmtDate, Cargando, AvisoError, useMeta, useToast, recordUrl, esOperaciones } from '../lib';
-import { Modal } from '../components';
+import { Modal, useCierreAlta } from '../components';
 import { Select } from '../Select';
 import { BotonArchivos, SoltarBocetos } from './Bocetos';
 
@@ -267,6 +267,7 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
   const [categoria, setCategoria] = useState('catalogo');
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState('');
+  const cerrar = useCierreAlta({ nombre, categoria, archivo: archivo?.name }, enviando, onClose);
   const [leido, setLeido] = useState<{ paginas: number | null; tapa: Blob | null; mini: Blob | null; url: string | null } | null>(null);
   useEffect(() => () => { if (leido?.url) URL.revokeObjectURL(leido.url); }, [leido]);
   const elegir = (f?: File) => {
@@ -296,8 +297,8 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
     } catch (e) { toast((e as Error).message, true); setEnviando(false); }
   };
   return (
-    <Modal title="Subir PDF" onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
+    <Modal title="Subir PDF" onClose={cerrar} footer={<>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
       <button className="btn primary" disabled={!archivo || enviando} onClick={enviar}>{enviando ? 'Subiendo…' : 'Subir'}</button>
     </>}>
       <div className="stack" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

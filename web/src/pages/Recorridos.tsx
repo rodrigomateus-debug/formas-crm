@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Bultos } from '../bultos';
 import { useSearchParams } from 'react-router-dom';
 import { http, qs, useMeta, useToast, Icon, fmtRelative, Cargando, AvisoError, initials, atiende, tienePerfil, useDebounced, type CrmRecord } from '../lib';
-import { InfoTip, Modal, QuienPidio, alEsc } from '../components';
+import { InfoTip, Modal, QuienPidio, alEsc, useCierreAlta } from '../components';
 import { Select } from '../Select';
 import { SelectorFecha } from '../Fecha';
 import { lindo } from './Cronograma';
@@ -525,15 +525,16 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
 
   const titulo = enc ? `Encargo a ${lindo(enc.destino)}` : 'Nuevo encargo';
   const pdvsDestino = pdvsDe(destino);
+  const cerrar = useCierreAlta({ destino, fecha, llevar, retirar, tipo, extra, aNombre }, ocupado, onClose, !id || !!enc);
   if (id && !enc) return <Modal title="Encargo" onClose={onClose}>{error ? <div className="aviso warn small">{error}</div> : <Cargando />}</Modal>;
   return (
-    <Modal wide title={titulo} onClose={onClose} footer={<>
+    <Modal wide title={titulo} onClose={cerrar} footer={<>
       {enc && editable && enc.estado !== 'cancelado' && <button type="button" className="btn ghost danger" disabled={ocupado} onClick={() => cambiarEstado('cancelado')}>Cancelar encargo</button>}
       {enc && organiza && enc.origen === 'hub' && enc.estado !== 'hecho' && <button type="button" className="btn ghost" disabled={ocupado} onClick={() => cambiarEstado('hecho')}><Icon name="check" size={14} />Marcar hecho</button>}
       {enc && enc.estado !== 'pendiente' && enc.origen === 'hub' && (organiza || (esSuyo && enc.estado === 'cancelado')) && <button type="button" className="btn ghost" disabled={ocupado} onClick={() => cambiarEstado('pendiente')}>Volver a pendiente</button>}
       {enc && enc.origen === 'hub' && enc.llevar.length + enc.retirar.length > 0 && <button type="button" className="btn ghost" onClick={() => abrirRemito(enc.id, toast)}><Icon name="printer" size={14} />{enc.remito ? `Remito ${enc.remito}` : 'Remito de traslado'}</button>}
       <span className="grow" />
-      <button type="button" className="btn" onClick={onClose}>{editable ? 'Cancelar' : 'Cerrar'}</button>
+      <button type="button" className="btn" onClick={cerrar}>{editable ? 'Cancelar' : 'Cerrar'}</button>
       {editable && <button type="button" className="btn primary" disabled={ocupado || !destino} onClick={guardar}>{enc ? 'Guardar' : 'Cargar encargo'}</button>}
     </>}>
       <div className="rc-modal">

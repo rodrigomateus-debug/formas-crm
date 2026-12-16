@@ -6,7 +6,7 @@ import {
   soloMira,
 } from '../lib';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
-import { Avatar, EditarEnLinea, alEsc, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
+import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
 import { StageProps } from './Board';
 import { LogoProducto, LogosCard, useLogos } from './Logos';
 import { MarketingCard } from './EmailMarketing';
@@ -670,11 +670,12 @@ export function EditActivity({ a, onClose, onSaved }: { a: Activity; onClose: ()
   const { meta } = useMeta();
   const toast = useToast();
   const [f, setF] = useState({ subject: a.subject, body: a.body, due_at: a.due_at, occurred_at: a.occurred_at, owner_id: a.owner_id, priority: a.priority, outcome: a.outcome });
+  const cerrar = useCierreAlta(f, false, onClose);
   return (
-    <Modal title={`Editar ${ACTIVITY_LABEL[a.type].toLowerCase()}`} onClose={onClose} footer={<>
+    <Modal title={`Editar ${ACTIVITY_LABEL[a.type].toLowerCase()}`} onClose={cerrar} footer={<>
       <button className="btn danger" onClick={async () => { if (!confirm('¿Borrar esta actividad?')) return; await http('DELETE', `/activities/${a.id}`); toast('Borrada'); onSaved(); }}>Borrar</button>
       <span className="grow" />
-      <button className="btn" onClick={onClose}>Cancelar</button>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
       <button className="btn primary" onClick={async () => { try { await http('PATCH', `/activities/${a.id}`, f); toast('Guardado'); onSaved(); } catch (e) { toast((e as Error).message, true); } }}>Guardar</button>
     </>}>
       {a.type !== 'note' && a.type !== 'whatsapp' && <label className="field">Título<input className="input" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></label>}

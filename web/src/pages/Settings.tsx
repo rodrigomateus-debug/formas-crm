@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, propsOf, OBJECTS, fmtDate, TagChips, type Filter, type ObjectType, type Option, type Pipeline, type Property, type Stage, type Tag, canSeePipeline, pipelinesDe, perfilesDe, nombresPerfiles, teamsOf, PROFILE_LABEL, ROLE_LABEL, Icon, verComo, esDeposito } from '../lib';
+import { filaClic } from '../botones';
 import { Avatar, FilterRow, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
 import { Select } from '../Select';
 
@@ -610,7 +611,7 @@ function Properties() {
       <div className="table-wrap"><table className="grid">
         <thead><tr><th className="nosort">Etiqueta</th><th className="nosort">Nombre interno</th><th className="nosort">Tipo</th><th className="nosort">Grupo</th><th className="nosort">Opciones</th><th className="nosort">En el alta</th></tr></thead>
         <tbody>{list.map((p) => (
-          <tr key={p.name} onClick={() => !p.read_only && setEdit(p)} style={{ cursor: p.read_only ? 'default' : 'pointer' }}>
+          <tr key={p.name} className={p.read_only ? undefined : 'fila-clic'} {...(p.read_only ? {} : filaClic(() => setEdit(p)))}>
             <td>{p.label}{p.system ? <span className="tag" style={{ marginLeft: 6 }}>sistema</span> : null}</td>
             <td className="muted small">{p.name}</td><td>{TYPES.find(([k]) => k === p.type)?.[1] ?? p.type}</td><td>{p.group_name}</td>
             <td className="small">{p.options.length || ''}</td><td>{p.in_create_form ? 'Sí' : ''}</td>
@@ -998,7 +999,7 @@ function Inbound() {
     <div className="table-wrap"><table className="grid">
       <thead><tr><th className="nosort">Cuándo</th><th className="nosort">Origen</th><th className="nosort">Resultado</th><th className="nosort" /></tr></thead>
       <tbody>{log.data?.map((l) => (
-        <tr key={l.id} onClick={() => setOpen(open === l.id ? null : l.id)} style={{ cursor: 'pointer' }}>
+        <tr key={l.id} className="fila-clic" {...filaClic(() => setOpen(open === l.id ? null : l.id))}>
           <td>{fmtDate(l.received_at, true)}</td><td>{l.source}</td>
           <td style={{ whiteSpace: open === l.id ? 'pre-wrap' : undefined, maxWidth: 600 }}>{l.ok ? <span className="tag ok">ok</span> : <span className="tag bad">error</span>} {open === l.id ? `${l.result}\n\n${l.payload}` : l.result}</td><td />
         </tr>

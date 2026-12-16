@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { http, useMeta, useToast, Icon } from './lib';
+import { opcionMenu } from './botones';
 import { Select, useFloating } from './Select';
 
 // Vistas guardadas (tabla `views`, src/worker/api.ts): las pestañas de Contactos, Empresas, Negocios y Pedidos
@@ -53,16 +54,16 @@ export function ViewMenu({ type, view, onDeleted, onRenombrar, onMover, puedeIzq
         title="Opciones de la vista: renombrar, compartir, abrir por defecto, borrar" onClick={() => setOpen(!open)}><Icon name="down" size={14} /></button>
       {open && (
         <div ref={pop} className="popover" role="menu" style={{ ...popStyle, minWidth: 220, maxWidth: 320 }}>
-          {mine && <div className="opt" onClick={() => { onRenombrar(); setOpen(false); }}>Renombrar o compartir…</div>}
-          <div className="opt" onClick={() => { setOpen(false); (navigator.clipboard?.writeText(window.location.href) ?? Promise.reject()).then(() => toast('Link copiado'), () => toast('El navegador no dejó copiar: copiá el link de la barra de direcciones.', true)); }}>Copiar link</div>
-          <div className="opt" title="Se abre la primera pestaña al entrar" onClick={() => { if (!primera) onPrimera(); setOpen(false); }}>{primera ? '✓ Se abre por defecto' : 'Abrir por defecto (pasarla primera)'}</div>
-          {onMover && puedeIzq && <div className="opt" onClick={() => { onMover(-1); setOpen(false); }}>Mover a la izquierda</div>}
-          {onMover && puedeDer && <div className="opt" onClick={() => { onMover(1); setOpen(false); }}>Mover a la derecha</div>}
-          {mine && <div className="opt danger-text" onClick={async () => {
+          {mine && <div className="opt" {...opcionMenu(() => { onRenombrar(); setOpen(false); })}>Renombrar o compartir…</div>}
+          <div className="opt" {...opcionMenu(() => { setOpen(false); (navigator.clipboard?.writeText(window.location.href) ?? Promise.reject()).then(() => toast('Link copiado'), () => toast('El navegador no dejó copiar: copiá el link de la barra de direcciones.', true)); })}>Copiar link</div>
+          <div className="opt" title="Se abre la primera pestaña al entrar" {...opcionMenu(() => { if (!primera) onPrimera(); setOpen(false); })}>{primera ? '✓ Se abre por defecto' : 'Abrir por defecto (pasarla primera)'}</div>
+          {onMover && puedeIzq && <div className="opt" {...opcionMenu(() => { onMover(-1); setOpen(false); })}>Mover a la izquierda</div>}
+          {onMover && puedeDer && <div className="opt" {...opcionMenu(() => { onMover(1); setOpen(false); })}>Mover a la derecha</div>}
+          {mine && <div className="opt danger-text" {...opcionMenu(async () => {
             setOpen(false);
             if (!confirm(`¿Borrar la vista «${view.name}»? A quienes la ven compartida también les desaparece.`)) return;
             try { await http('DELETE', `/views/${type}/${view.id}`); toast('Vista borrada'); onDeleted(); } catch (e) { toast((e as Error).message, true); }
-          }}>Borrar vista</div>}
+          })}>Borrar vista</div>}
         </div>
       )}
     </div>
@@ -193,11 +194,11 @@ export function MenuFija({ k, guardada, primera, onPrimera, onMover, puedeIzq, p
       {open && (
         <div ref={pop} className="popover" role="menu" style={{ ...popStyle, minWidth: 220, maxWidth: 320 }}>
           <div className="opt muted small" style={{ cursor: 'default' }}>{guardada ? `Se abre como la guardaste (solo vos la ves así).` : 'Se abre como viene, sin filtros. «Guardar» la deja como la estás viendo.'}</div>
-          <div className="opt" onClick={() => { setOpen(false); (navigator.clipboard?.writeText(window.location.href) ?? Promise.reject()).then(() => toast('Link copiado'), () => toast('El navegador no dejó copiar: copiá el link de la barra de direcciones.', true)); }}>Copiar link</div>
-          <div className="opt" title="Se abre la primera pestaña al entrar" onClick={() => { if (!primera) onPrimera(); setOpen(false); }}>{primera ? '✓ Se abre por defecto' : 'Abrir por defecto (pasarla primera)'}</div>
-          {onMover && puedeIzq && <div className="opt" onClick={() => { onMover(-1); setOpen(false); }}>Mover a la izquierda</div>}
-          {onMover && puedeDer && <div className="opt" onClick={() => { onMover(1); setOpen(false); }}>Mover a la derecha</div>}
-          {guardada && <div className="opt" onClick={() => { setOpen(false); onRestablecer(); }}>Volver a como viene (sin filtros)</div>}
+          <div className="opt" {...opcionMenu(() => { setOpen(false); (navigator.clipboard?.writeText(window.location.href) ?? Promise.reject()).then(() => toast('Link copiado'), () => toast('El navegador no dejó copiar: copiá el link de la barra de direcciones.', true)); })}>Copiar link</div>
+          <div className="opt" title="Se abre la primera pestaña al entrar" {...opcionMenu(() => { if (!primera) onPrimera(); setOpen(false); })}>{primera ? '✓ Se abre por defecto' : 'Abrir por defecto (pasarla primera)'}</div>
+          {onMover && puedeIzq && <div className="opt" {...opcionMenu(() => { onMover(-1); setOpen(false); })}>Mover a la izquierda</div>}
+          {onMover && puedeDer && <div className="opt" {...opcionMenu(() => { onMover(1); setOpen(false); })}>Mover a la derecha</div>}
+          {guardada && <div className="opt" {...opcionMenu(() => { setOpen(false); onRestablecer(); })}>Volver a como viene (sin filtros)</div>}
         </div>
       )}
     </div>

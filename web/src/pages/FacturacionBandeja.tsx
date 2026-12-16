@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { http, useAsync, useToast, fmtMoney, Cargando, recordUrl } from '../lib';
+import { filaClic } from '../botones';
 
 // Bandeja «Facturación» (src/worker/facturacion.ts → bandeja; pedido de Rodrigo del 15/12/2026: «no termino de entender si hay
 // pendientes»). Todas las facturas en curso en una pantalla, cada una con quién tiene la pelota. Arriba, «Te toca»: lo que
@@ -95,7 +96,7 @@ export default function FacturacionBandejaPage() {
             </tr></thead>
             <tbody>
               {items.map((i) => (
-                <tr key={i.id} onClick={() => nav(recordUrl('order', i.record_id))} style={{ cursor: 'pointer' }}>
+                <tr key={i.id} className="fila-clic" {...filaClic(() => nav(recordUrl('order', i.record_id)))}>
                   {d?.puede_aprobar && enLote.length > 0 && (
                     <td onClick={(e) => e.stopPropagation()}>
                       {i.lote && <input type="checkbox" aria-label={`Aprobar ${i.pedido}`} checked={marcadas.has(i.id)}

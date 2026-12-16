@@ -94,7 +94,7 @@ Barra abajo: **Hoy · Clientes · ＋ · Ventas · Chat**. Arriba, el avatar (me
   su estado de producción, la entrega, los **logos de la empresa** (se suben desde ahí), factura y remitos, contactos y
   negocio.
 - **Tareas** (menú del avatar o «Todas las tareas» en Hoy): Hoy (las vencidas aparte, arriba) · Próximas (por día) ·
-  Hechas. Se tildan (con «Deshacer») y se pasan un día con un toque; al tocar una se abre el panel de siempre (estado,
+  Sin fecha · Hechas; como en la compu, las suyas y aquellas en las que colabora. Se tildan (con «Deshacer») y se pasan un día con un toque; al tocar una se abre el panel de siempre (estado,
   responsable, colaboradores, vencimiento, relacionada con, descripción, pasos y comentarios), a pantalla completa. Las
   tareas de Hoy también se abren así.
 - **Chat**: la bandeja de las conversaciones que sigue, Sin leer (si hay) · Todas, con el último mensaje, quién lo

@@ -75,7 +75,7 @@ test('perfil Depósito: sin mail, con código, y solo «Hoy en el depósito»', 
   // Claude: con el token de alguien de Depósito, solo deposito_dia.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name);
-  assert.deepEqual(nombres.sort(), ['deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia']);
+  assert.deepEqual(nombres.sort(), ['deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_foto_real']);
   const r = await deDep('tools/call', { name: 'deposito_dia', arguments: { fecha: '2026-12-15' } });
   assert.equal(r.isError, undefined, r.content?.[0]?.text);
   assert.equal(JSON.parse(r.content[0].text).hoy, '2026-12-15');
@@ -192,7 +192,7 @@ test('perfil Depósito: el chat interno del pedido, y nada de la conversación d
   // Claude, igual.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name).sort();
-  assert.deepEqual(nombres, ['deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia']);
+  assert.deepEqual(nombres, ['deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_foto_real']);
   const leer = await deDep('tools/call', { name: 'deposito_chat', arguments: { pedido_id: pedido.id } });
   assert.equal(leer.isError, undefined, leer.content?.[0]?.text);
   assert.equal(JSON.parse(leer.content[0].text).mensajes.length, 3);
@@ -319,6 +319,34 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   assert.ok(!conMcp.isError, JSON.stringify(conMcp));
   assert.equal((await bul([])).status, 200);   // lista vacía: se sacan
 
+  // La «Foto real» de cada producto al salir o al entrar (Rodrigo 16/12/2026; opcional): va al chat interno y la ve Producción.
+  const subirFoto = async () => { const f = new FormData(); f.set('archivo', new File([png], 'real.png', { type: 'image/png' }));
+    return (await (await fetch(`${CRM}/api/deposito/chat/${pedido.id}/adjuntos`, { method: 'POST', headers: D, body: f })).json()).id; };
+  const foto = (b, h = D) => call('POST', '/deposito/foto', b, h);
+  const fr = await subirFoto();
+  r = await foto({ tarjeta: sale.clave, producto: gorraS.id, adjunto: fr });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.foto_real.adjunto_id, fr);
+  chat = (await call('GET', `/deposito/chat/${pedido.id}`, undefined, D)).data;
+  assert.match(chat.mensajes.at(-1).body, /Foto real de «Gorra [^»]*» \(PDV \d+\), al salir\./);
+  assert.equal(chat.mensajes.at(-1).adjuntos[0].id, fr);
+  assert.equal((await foto({ tarjeta: sale.clave, producto: gorraS.id, adjunto: fr })).status, 400, 'una foto ya mandada no se reusa');
+  assert.equal((await foto({ tarjeta: sale.clave, producto: gorraS.id, adjunto: 999999999 })).status, 400);
+  let conFoto = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, L)).data.tarjetas.find((t) => t.clave === sale.clave);
+  assert.equal(conFoto.productos[0].foto_real.adjunto_id, fr);
+  sql(`UPDATE produccion SET unidad = 'CORPORATE' WHERE task_id = '${P}'`);
+  const enProd = (await call('GET', '/produccion?unidades=CORPORATE&cerrados=1', undefined, { 'x-dev-user': pepe.email })).data.pdvs.find((x) => x.task_id === P);
+  assert.deepEqual(enProd?.fotos_reales?.map((x) => [x.adjunto_id, x.sentido]), [[fr, 'sale']]);
+  assert.equal((await foto({ tarjeta: sale.clave, producto: gorraS.id, adjunto: await subirFoto() }, L)).status, 403, 'Logística no la saca');
+  // Desde Claude, y sacarla.
+  const fr2 = await subirFoto();
+  const fotoMcp = await mcp(await tokenDe(dep))('tools/call', { name: 'deposito_foto_real', arguments: { tarjeta: entra.clave, producto: taza.id, adjunto: fr2 } });
+  assert.ok(!fotoMcp.isError, JSON.stringify(fotoMcp));
+  assert.equal((await foto({ tarjeta: sale.clave, producto: gorraS.id, adjunto: null })).data.foto_real, null);
+  conFoto = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas;
+  assert.equal(conFoto.find((t) => t.clave === sale.clave).productos[0].foto_real, null);
+  assert.equal(conFoto.find((t) => t.clave === entra.clave).productos.find((p) => p.id === taza.id).foto_real.adjunto_id, fr2);
+
   // Logística no marca el control (no pisa lo que contó la mesa): solo verifica o devuelve. Tampoco ve la herramienta.
   assert.equal((await call('POST', '/deposito/control', { tarjeta: sale.clave, producto: gorraS.id, estado: 'problema', motivo: 'Otro', nota: 'x' }, L)).status, 403);
   assert.ok(!(await mcp(await tokenDe(lu))('tools/list', {})).tools.some((x) => x.name === 'deposito_controlar'));
@@ -359,7 +387,7 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   // Claude.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name).sort();
-  assert.deepEqual(nombres, ['deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia']);
+  assert.deepEqual(nombres, ['deposito_bultos', 'deposito_buscar_pdv', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia', 'deposito_foto_real']);
   const busMcp = await deDep('tools/call', { name: 'deposito_buscar_pdv', arguments: { pdv: NPDV } });
   assert.ok(JSON.parse(busMcp.content[0].text).tarjetas.length >= 2);
   const viaMcp = await deDep('tools/call', { name: 'deposito_controlar', arguments: { tarjeta: entra.clave, producto: gorraE.id, estado: 'ok', recibido: 100 } });

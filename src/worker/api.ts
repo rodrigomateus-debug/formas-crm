@@ -77,7 +77,7 @@ import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type G
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
 import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
-import { adjuntoDeposito, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
+import { adjuntoDeposito, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
@@ -105,7 +105,7 @@ const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   ['GET', /^(?:\/api)?\/(?:me|meta)$/],
   ['GET', /^(?:\/api)?\/deposito\/(?:dia|buscar)$/],
   // Parte 2: marcar cada producto (OK o problema, cuántos llegaron) y los bultos de la tarjeta.
-  ['POST', /^(?:\/api)?\/deposito\/(?:control|bultos)$/],
+  ['POST', /^(?:\/api)?\/deposito\/(?:control|bultos|foto)$/],
   // El chat interno de los pedidos de la mesa (deposito.ts): leer, escribir, marcar leído, subir y ver fotos.
   ['GET', /^(?:\/api)?\/deposito\/chat\/\d+$/],
   ['POST', /^(?:\/api)?\/deposito\/chat\/\d+(?:\/leido|\/adjuntos)?$/],
@@ -2324,6 +2324,8 @@ api.get('/deposito/buscar', async (c) => c.json(await buscarPdv(c.env.DB, c.get(
 // Parte 2: el control de la mesa por producto y los bultos de la tarjeta. Parte 3: la verificación de Logística (deposito.ts).
 api.post('/deposito/control', async (c) => { canWrite(c.get('ctx')); return c.json(await controlar(c.env, c.get('ctx'), await c.req.json())); });
 api.post('/deposito/bultos', async (c) => { canWrite(c.get('ctx')); return c.json(await bultosDeposito(c.env, c.get('ctx'), await c.req.json())); });
+// La «Foto real» de cada producto al salir o al entrar (opcional; deposito.ts).
+api.post('/deposito/foto', async (c) => { canWrite(c.get('ctx')); return c.json(await fotoReal(c.env, c.get('ctx'), await c.req.json())); });
 api.post('/deposito/verificar', async (c) => { canWrite(c.get('ctx')); return c.json(await verificar(c.env, c.get('ctx'), await c.req.json())); });
 // El chat interno del pedido desde la mesa (solo lo interno; deposito.ts). Depósito, Logística, Producción y admin.
 api.get('/deposito/chat/:id', async (c) => c.json(await chatDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));

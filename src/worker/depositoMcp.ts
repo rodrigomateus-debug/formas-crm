@@ -85,6 +85,16 @@ export const DEPOSITO_TOOLS: Tool[] = [
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/deposito/bultos', { body: a }),
   },
   {
+    name: 'deposito_foto_real',
+    description: 'Poner o sacar la «Foto real» de un producto de una tarjeta de «Hoy en el depósito» (una por producto, al salir o al entrar; '
+      + 'opcional). `adjunto` = id de una imagen ya subida al chat del pedido y sin mandar; null la saca. Deja un aviso con la foto en el chat '
+      + 'interno del pedido. tarjeta = clave de la tarjeta; producto = id del producto (de deposito_dia, donde se ve en foto_real).',
+    ver: puedeControlar,
+    inputSchema: { type: 'object', properties: { tarjeta: { type: 'string' }, producto: { type: 'string' }, adjunto: { type: ['number', 'null'] } },
+      required: ['tarjeta', 'producto', 'adjunto'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/deposito/foto', { body: a }),
+  },
+  {
     name: 'deposito_para_verificar',
     description: 'Para Logística: las tarjetas de «Hoy en el depósito» con productos que la mesa ya controló (OK, problema, cuántos llegaron) y que '
       + 'nadie verificó todavía. `fecha` (AAAA-MM-DD) toma otro día como «hoy».',

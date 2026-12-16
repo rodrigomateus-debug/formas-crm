@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, AvisoError, fmtDate, recordUrl, type CrmRecord } from '../lib';
-import { ChipFiltro, filaClic } from '../botones';
+import { ChipFiltro } from '../botones';
 import { Drawer, Modal, MultiPick, RecordPicker, UserChip, useCierreAlta } from '../components';
 import { Select } from '../Select';
 import { Cuerpo, Escribir } from './Conversacion';
@@ -180,7 +180,7 @@ function Lista({ items, onAbrir }: { items: Nc[]; onAbrir: (id: number) => void 
         <thead><tr><th>N°</th><th>Fecha</th><th>PDV</th><th>Cliente</th><th>Productos</th><th>Causa</th><th>Severidad</th><th>Estado</th><th>Área</th><th>Responsable</th><th>Plazo</th></tr></thead>
         <tbody>
           {items.map((n) => (
-            <tr key={n.id} className="fila-clic" {...filaClic(() => onAbrir(n.id))}>
+            <tr key={n.id} onClick={() => onAbrir(n.id)} style={{ cursor: 'pointer' }}>
               <td><a className="nc-num" href={`?nc=${n.id}`} onClick={(e) => { e.preventDefault(); onAbrir(n.id); }}>{n.codigo}</a></td>
               <td>{dia(n.fecha_reclamo)}</td>
               <td>{n.npdv ?? '—'}</td>

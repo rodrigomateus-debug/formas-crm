@@ -6,7 +6,7 @@ import {
   type Activity, type CrmRecord, type Filter, type ObjectType, unidadesDe, unidadDeEmpresa, origenUnidad, unidadDeEquipo, type UnidadKey,
   soloMira,
 } from '../lib';
-import { ChipFiltro, opcionMenu } from '../botones';
+import { ChipFiltro } from '../botones';
 import { Avatar, CreateRecord, Drawer, FilterRow, Modal, PropertyInput, StageSelect, describeFilter, filterableProps, opsFor } from '../components';
 import Board from './Board';
 import { Adjuntos, Saldo, SinFacturar } from './PropBoard';
@@ -833,7 +833,7 @@ function ColMenu({ label, sortable, filterable, first, last, onSort, onFilter, o
   onSort: (dir: 'asc' | 'desc') => void; onFilter: () => void; onMove: (d: number) => void; onRemove: () => void;
 }) {
   const [at, setAt] = useState<DOMRect | null>(null);
-  const pick = (fn: () => void) => (e: React.SyntheticEvent) => { e.stopPropagation(); setAt(null); fn(); };
+  const pick = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); setAt(null); fn(); };
   return (
     <>
       <button className="col-menu" aria-label={`Opciones de la columna ${label}`} title="Opciones de la columna"
@@ -842,12 +842,12 @@ function ColMenu({ label, sortable, filterable, first, last, onSort, onFilter, o
         <>
           <div className="cell-veil" onClick={() => setAt(null)} />
           <div className="popover cell-pop" style={{ top: at.bottom + 4, left: Math.min(at.left - 180, window.innerWidth - 240), minWidth: 220, padding: 6 }} onClick={(e) => e.stopPropagation()}>
-            {sortable && <div className="opt" {...opcionMenu(pick(() => onSort('asc')))}>Ordenar de menor a mayor</div>}
-            {sortable && <div className="opt" {...opcionMenu(pick(() => onSort('desc')))}>Ordenar de mayor a menor</div>}
-            {filterable && <div className="opt" {...opcionMenu(pick(onFilter))}>Filtrar por esta columna</div>}
-            {!first && <div className="opt" {...opcionMenu(pick(() => onMove(-1)))}>Mover a la izquierda</div>}
-            {!last && <div className="opt" {...opcionMenu(pick(() => onMove(1)))}>Mover a la derecha</div>}
-            <div className="opt danger-text" {...opcionMenu(pick(onRemove))}>Quitar columna</div>
+            {sortable && <div className="opt" onClick={pick(() => onSort('asc'))}>Ordenar de menor a mayor</div>}
+            {sortable && <div className="opt" onClick={pick(() => onSort('desc'))}>Ordenar de mayor a menor</div>}
+            {filterable && <div className="opt" onClick={pick(onFilter)}>Filtrar por esta columna</div>}
+            {!first && <div className="opt" onClick={pick(() => onMove(-1))}>Mover a la izquierda</div>}
+            {!last && <div className="opt" onClick={pick(() => onMove(1))}>Mover a la derecha</div>}
+            <div className="opt danger-text" onClick={pick(onRemove)}>Quitar columna</div>
           </div>
         </>, document.body)}
     </>

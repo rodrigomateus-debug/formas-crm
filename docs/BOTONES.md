@@ -31,9 +31,6 @@ Basado en las guías públicas de [IBM Carbon](https://carbondesignsystem.com/co
 
 - **Ir a otra pantalla es un enlace** (`Link` o `<a>`), nunca un botón. Lo que se clickea es siempre un botón o un
   enlace de verdad (no un `div` con `onClick`), así se llega con el teclado.
-- **Filas que abren algo**: `className="fila-clic"` con `{...filaClic(abrir)}` (se resalta al pasar el mouse, se llega
-  con Tab y abre con Enter). Si abre otra pantalla, el nombre de la fila es además un `Link` (se puede abrir en otra pestaña).
-- **Opciones de menús hechos a mano**: `{...opcionMenu(elegir)}` para que tengan rol de menú y anden con el teclado.
 - **Orden**: en la página, la acción principal arriba a la derecha; en ventanas, abajo a la derecha con «Cancelar» a
   su izquierda; lo que borra queda apartado a la izquierda.
 - **Textos** de 2 o 3 palabras, con verbo y sin punto: «Crear negocio», «Guardar», «Subir PDF».

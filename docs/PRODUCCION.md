@@ -389,3 +389,22 @@ del mismo PDV estén en estados distintos (un producto con talles es una sola ta
 - **Conector**: la herramienta `produccion` con `agrupar: "estado_producto"` devuelve `grupos` (estado, si junta por
   proveedor o impresor, la empresa y sus productos con PDV, cliente y «2 de 3»). Las listas de estados que juntan por
   empresa están en `Produccion.tsx` (`juntarPor`) y en `produccionMcp.ts`: si se cambian, cambiarlas en los dos.
+
+## Listos para avanzar (pedido de Rodrigo del 16/12/2026)
+
+Producción arranca los pedidos cuando el comercial los pasa a «Listo para producción» (antes de eso el PDV puede estar en
+otras etapas: pedido confirmado, pendiente de anticipo, de boceto…). Hasta que Producción los avanza, se tienen que ver:
+
+- **Qué es «listo para avanzar»** (`esParaAvanzar` en `src/worker/produccion.ts`): el pedido está en «Listo para
+  producción» y todos sus productos abiertos siguen en «pdv» (o «ingreso de pedido»). Deja de serlo apenas **un producto
+  pasa a otro estado**. Asignarse el PDV no alcanza (Rodrigo eligió así: hay PDV asignados que siguen días sin arrancar).
+- **En la pantalla**: «Para avanzar · hace 2 días» al lado del número de PDV, en la tabla, el tablero, el resumen fijo y
+  la tarjeta por producto (`ChipAvanzar` en `web/src/components.tsx`); celeste, y rojo pasado un día hábil (sábados y
+  domingos no cuentan). Van **primero** en la tabla y en cada columna del tablero, los que esperan hace más antes. El
+  botón **«Listos para avanzar (N)»** muestra solo esos (aparece si hay alguno; se guarda en las vistas).
+- **Desde cuándo** (`listo_desde`): el último paso del pedido a «Listo para producción» en el historial (`changes`); si
+  nació así, la fecha de creación del PDV.
+- **Quién lo ve**: todos los que entran a Producción (administradores, Producción y Logística, también con «Solo mira»).
+  Las vendedoras y Back office no tienen la pantalla; Depósito tampoco.
+- **Conector**: `produccion` trae `para_avanzar` y `listo_desde` en cada PDV, `para_avanzar` (cuántos) arriba, los listos
+  para avanzar primero y el filtro `para_avanzar: true`.

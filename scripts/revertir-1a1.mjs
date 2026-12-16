@@ -29,6 +29,23 @@ const asocs = run(`WITH u AS (SELECT c.record_id, CAST(substr(c.new_value, instr
   WHERE NOT EXISTS (SELECT 1 FROM associations x WHERE x.from_id = u.record_id AND x.to_id = u.to_id)
     AND NOT EXISTS (SELECT 1 FROM changes d WHERE d.record_id = u.record_id AND d.prop = 'association' AND d.old_value = CAST(u.to_id AS TEXT) AND d.changed_at > u.changed_at AND d.source != 'hubspot')`);
 
+// Negocios de HubSpot que absorbieron (15-16/12) un negocio creado en el Hub: vuelven a la etapa y datos del de el Hub.
+const COMB = ['dealstage', 'motivo_de_cierre_perdido', 'closed_lost_reason', 'amount', 'closedate'];
+const comb = [];
+for (const x of run(`SELECT w.id, w.owner_id, w.props wp, x.props xp, x.stage_entered_at xs FROM records w JOIN records x ON x.merged_into = w.id AND x.id >= ${NATIVE}
+    WHERE w.object_type = 'deal' AND w.archived = 0 AND w.owner_id IN (${own}) AND x.updated_at >= '2026-12-15' AND COALESCE(x.stage_id, '') != COALESCE(w.stage_id, '')
+    ORDER BY x.updated_at`)) {
+  const wp = JSON.parse(x.wp || '{}'); const xp = JSON.parse(x.xp || '{}');
+  for (const k of COMB) {
+    const v = xp[k]; if (v == null || v === '' || String(v) === String(wp[k] ?? '')) continue;
+    if (comb.some((c) => c.record_id === x.id && c.prop === k)) continue;
+    comb.push({ record_id: x.id, object_type: 'deal', owner_id: x.owner_id, prop: k, new_value: String(v), actual: wp[k] == null ? null : String(wp[k]), changed_at: x.xs ?? new Date().toISOString(), comb: true });
+  }
+}
+const yaEn = new Set(campos.map((c) => `${c.record_id}:${c.prop}`));
+for (const c of comb) if (!yaEn.has(`${c.record_id}:${c.prop}`)) campos.push(c);
+const rc = {}; for (const c of comb) if (c.prop === 'dealstage') rc[c.owner_id] = (rc[c.owner_id] ?? 0) + 1;
+console.log('Negocios combinados que vuelven a la etapa del Hub, por vendedor:', JSON.stringify(rc));
 const resumen = {};
 const tramo = (d) => (d < '2026-11-17' ? 'antes17-11' : d < '2026-12-15' ? '17-11a14-12' : d < '2026-12-15T15:42' ? '15-12manana' : 'desde15-12tarde');
 for (const c of campos) { const k = `${c.owner_id} ${c.prop} ${tramo(c.changed_at)}`; resumen[k] = (resumen[k] ?? 0) + 1; }

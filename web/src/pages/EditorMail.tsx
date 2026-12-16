@@ -962,7 +962,7 @@ function CamposBloque({ b, puede, onChange }: { b: Bloque; puede: boolean; onCha
             <input className="input grow" disabled={!puede} value={l.url} placeholder="https://…" onChange={(e) => onChange((x) => { x.links![i].url = e.target.value; }, `red${i}`)} />
             {puede && <button className="btn sm ghost icon" onClick={() => onChange((x) => { x.links!.splice(i, 1); })} aria-label="Quitar"><Icon name="x" size={14} /></button>}
           </div>))}
-        {puede && ls.length < 6 && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => onChange((x) => { x.links = [...(x.links ?? []), { red: 'web', url: 'https://' }]; })}>+ Red</button>}
+        {puede && ls.length < 6 && <button className="btn ghost sm agregar" style={{ alignSelf: 'flex-start' }} onClick={() => onChange((x) => { x.links = [...(x.links ?? []), { red: 'web', url: 'https://' }]; })}><Icon name="plus" size={14} />Red</button>}
       </>;
     }
     case 'tabla': {
@@ -975,8 +975,8 @@ function CamposBloque({ b, puede, onChange }: { b: Bloque; puede: boolean; onCha
             {puede && <button className="btn sm ghost icon" onClick={() => onChange((x) => { x.filas!.splice(i, 1); })} aria-label="Quitar fila"><Icon name="x" size={12} /></button>}
           </div>))}</div>
         {puede && <div className="row wrap" style={{ gap: 6 }}>
-          <button className="btn sm" disabled={fs.length >= 20} onClick={() => onChange((x) => { x.filas = [...(x.filas ?? []), Array(n).fill('')]; })}>+ Fila</button>
-          <button className="btn sm" disabled={n >= 4} onClick={() => onChange((x) => { x.filas = (x.filas ?? []).map((r) => [...r, '']); })}>+ Columna</button>
+          <button className="btn ghost sm agregar" disabled={fs.length >= 20} onClick={() => onChange((x) => { x.filas = [...(x.filas ?? []), Array(n).fill('')]; })}><Icon name="plus" size={14} />Fila</button>
+          <button className="btn ghost sm agregar" disabled={n >= 4} onClick={() => onChange((x) => { x.filas = (x.filas ?? []).map((r) => [...r, '']); })}><Icon name="plus" size={14} />Columna</button>
           <button className="btn sm" disabled={n <= 1} onClick={() => onChange((x) => { x.filas = (x.filas ?? []).map((r) => r.slice(0, -1)); })}>− Columna</button>
           <label className="row small" style={{ gap: 6, alignItems: 'center' }}><input type="checkbox" checked={!!b.encabezado} onChange={(e) => onChange((x) => { x.encabezado = e.target.checked; })} />Primera fila en negrita</label>
         </div>}
@@ -996,7 +996,7 @@ function CamposBloque({ b, puede, onChange }: { b: Bloque; puede: boolean; onCha
             <input className="input" disabled={!puede} placeholder="Link (https://formas.shop/…)" value={it.url} onChange={(e) => setItem(i, 'url', e.target.value)} />
           </div>
         ))}
-        {puede && items.length < 6 && <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => onChange((x) => { x.items = [...(x.items ?? []), { src: '', nombre: '', detalle: '', url: 'https://' }]; })}>+ Producto</button>}
+        {puede && items.length < 6 && <button className="btn ghost sm agregar" style={{ alignSelf: 'flex-start' }} onClick={() => onChange((x) => { x.items = [...(x.items ?? []), { src: '', nombre: '', detalle: '', url: 'https://' }]; })}><Icon name="plus" size={14} />Producto</button>}
       </>;
     }
     case 'catalogo': return <>

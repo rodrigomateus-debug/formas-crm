@@ -234,7 +234,7 @@ export function LogoProducto({ type, recordId, producto, productoNombre, res, on
   // confundía con un error (pedido de Rodrigo del 16/12/2026).
   if (!logo) return (
     <>
-      <button type="button" className="btn ghost sm boceto-mas" onClick={() => setAbierto(true)} title="Este producto no tiene logo: elegí o subí el original en curvas">+ Logo</button>
+      <button type="button" className="btn ghost sm agregar boceto-mas" onClick={() => setAbierto(true)} title="Este producto no tiene logo: elegí o subí el original en curvas"><Icon name="plus" size={14} />Logo</button>
       {cuadro}
     </>
   );

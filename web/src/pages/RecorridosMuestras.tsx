@@ -111,11 +111,11 @@ export function MuestrasTab({ version: vExt = 0, onViaje, onAbrirEncargo }: { ve
         <label className="small row" style={{ gap: 6 }}><input type="checkbox" checked={vuelta} onChange={(e) => setVuelta(e.target.checked)} />Más de 30 días en el cliente</label>
         <span className="grow" />
         <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar cliente, producto, OC, nota…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar muestras" /></div>
-        <div className="row" role="group" aria-label="Vista">
-          <button type="button" className={`chip${vista === 'tablero' ? ' on' : ''}`} aria-pressed={vista === 'tablero'} onClick={() => setVista('tablero')}>Tablero</button>
-          <button type="button" className={`chip${vista === 'lista' ? ' on' : ''}`} aria-pressed={vista === 'lista'} onClick={() => setVista('lista')}>Lista</button>
+        <div className="seg" role="group" aria-label="Vista">
+          <button type="button" className={vista === 'tablero' ? 'on' : ''} aria-pressed={vista === 'tablero'} onClick={() => setVista('tablero')}>Tablero</button>
+          <button type="button" className={vista === 'lista' ? 'on' : ''} aria-pressed={vista === 'lista'} onClick={() => setVista('lista')}>Lista</button>
         </div>
-        {datos?.puede.cargar && <button type="button" className="btn" onClick={() => setNueva(true)}><Icon name="plus" size={16} />Nueva muestra</button>}
+        {datos?.puede.cargar && <button type="button" className="btn primary" onClick={() => setNueva(true)}><Icon name="plus" size={16} />Nueva muestra</button>}
         <InfoTip label="Qué es una muestra">Llegan solas las órdenes de compra de Finnegans que dicen «muestra» y no tienen pedido de venta, con la vendedora que dice la OC. También se cargan a mano. Atala al negocio: si termina en pedido, la muestra lo dice sola.{datos?.leido ? ` Última lectura de Finnegans: ${fmtRelative(datos.leido)}.` : ''}</InfoTip>
       </div>
       {error && <div className="aviso warn small">{error}</div>}

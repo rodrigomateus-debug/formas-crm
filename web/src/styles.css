@@ -4156,3 +4156,7 @@ button.chip.filtro { font-family: inherit; line-height: 1; height: 32px; padding
 /* Peligro en íconos: el tacho suelto queda gris y se pone rojo al pasar el mouse (docs/BOTONES.md, tipo 4). */
 .btn.ghost.icon.danger { color: var(--ui-ink-2); }
 .btn.ghost.icon.danger:hover, .btn.ghost.icon.danger:focus-visible { color: var(--ui-negative-ink); background: var(--ui-negative-soft); }
+
+/* Agregar dentro de una lista o tarjeta (docs/BOTONES.md): liviano, «+» de ícono y el nombre de lo que se suma. */
+.btn.agregar { align-self: flex-start; color: var(--ui-ink-2); padding-inline: 6px 10px; }
+.btn.agregar:hover { color: var(--ui-ink); }

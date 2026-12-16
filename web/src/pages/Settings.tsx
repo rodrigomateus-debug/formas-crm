@@ -667,7 +667,7 @@ function PropertyEditor({ type, prop, onClose, onSaved }: { type: ObjectType; pr
               <button className="btn ghost sm icon" title="Quitar" aria-label={`Quitar ${o.label}`} onClick={() => setOpts(opts.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>
             </div>
           ))}
-          <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setOpts([...opts, { value: '', label: '', nueva: true }])}>+ Opción</button>
+          <button className="btn ghost sm agregar" style={{ alignSelf: 'flex-start' }} onClick={() => setOpts([...opts, { value: '', label: '', nueva: true }])}><Icon name="plus" size={14} />Opción</button>
           <span className="small muted">El orden de las opciones es el de las columnas del tablero. Quitar una opción no cambia los registros que ya la tienen.</span>
         </div>
       )}
@@ -725,7 +725,7 @@ function Pipelines() {
         <Select className="input" style={{ width: 300 }} value={selId ?? ''} onChange={(e) => setSelId(e.target.value)} aria-label="Pipeline">
           {meta.pipelines.map((p) => <option key={p.id} value={p.id}>{p.label}{p.team_id ? ` · ${meta.teams.find((t) => t.id === p.team_id)?.name ?? ''}` : ''}</option>)}
         </Select>
-        <button className="btn" onClick={() => setCreating(true)}>+ Crear pipeline</button>
+        <button className="btn ghost sm agregar" onClick={() => setCreating(true)}><Icon name="plus" size={14} />Crear pipeline</button>
         <span className="grow" />
         <button className="btn danger" onClick={async () => {
           if (!confirm(`¿Borrar el pipeline «${draft.label}»? Solo se puede si no tiene negocios.`)) return;
@@ -764,7 +764,7 @@ function Pipelines() {
       </div>
 
       <div className="panel"><div className="panel-head"><h2>Etapas</h2>
-        <button className="btn sm" onClick={() => setDraft({ ...draft, stages: [...draft.stages.filter((s) => !s.is_closed), { id: `nueva-${Date.now()}`, _new: true, pipeline_id: draft.id, label: 'Nueva etapa', display_order: 0, probability: 0.5, is_closed: 0, is_won: 0, config: {} }, ...draft.stages.filter((s) => s.is_closed)] })}>+ Etapa</button></div>
+        <button className="btn ghost sm agregar" onClick={() => setDraft({ ...draft, stages: [...draft.stages.filter((s) => !s.is_closed), { id: `nueva-${Date.now()}`, _new: true, pipeline_id: draft.id, label: 'Nueva etapa', display_order: 0, probability: 0.5, is_closed: 0, is_won: 0, config: {} }, ...draft.stages.filter((s) => s.is_closed)] })}><Icon name="plus" size={14} />Etapa</button></div>
         <div className="table-wrap" style={{ border: 0, overflow: 'visible' }}><table className="grid">
           <thead><tr><th className="nosort" /><th className="nosort">Etapa</th><th className="nosort">Probabilidad</th><th className="nosort">Tipo</th><th className="nosort">Para entrar pide</th><th className="nosort" title="Se pregunta al entrar a la etapa, pero se puede seguir sin completarlo">Pregunta (opcional)</th><th className="nosort">Tarea automática al entrar</th><th className="nosort" /></tr></thead>
           <tbody>{draft.stages.map((s, i) => (
@@ -1164,7 +1164,7 @@ function OutboundHooks() {
             <button className="btn ghost sm danger" onClick={() => setDraft(list.filter((_, j) => j !== i))}>Quitar</button>
           </div>
         ))}
-        <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setDraft([...list, { event: 'deal.won', url: '', name: 'Darwin' }])}>+ Aviso</button>
+        <button className="btn ghost sm agregar" style={{ alignSelf: 'flex-start' }} onClick={() => setDraft([...list, { event: 'deal.won', url: '', name: 'Darwin' }])}><Icon name="plus" size={14} />Aviso</button>
       </div>
     </div>
   );
@@ -1265,8 +1265,8 @@ function TagEditor({ tag, onClose, onSaved }: { tag: Partial<Tag>; onClose: () =
                   onRemove={() => setGroups(groups.map((gg, i) => i === gi ? gg.filter((_, j) => j !== fi) : gg))} />
               ))}
               <div className="row">
-                <button className="btn sm" onClick={() => setGroups(groups.map((gg, i) => i === gi ? [...gg, blank()] : gg))}>+ Agregar filtro (y)</button>
-                {gi === groups.length - 1 && <button className="btn sm ghost" onClick={() => setGroups([...groups, [blank()]])}>+ Otro grupo (o)</button>}
+                <button className="btn ghost sm agregar" onClick={() => setGroups(groups.map((gg, i) => i === gi ? [...gg, blank()] : gg))}><Icon name="plus" size={14} />Agregar filtro (y)</button>
+                {gi === groups.length - 1 && <button className="btn ghost sm agregar" onClick={() => setGroups([...groups, [blank()]])}><Icon name="plus" size={14} />Otro grupo (o)</button>}
               </div>
             </div>
           </div>

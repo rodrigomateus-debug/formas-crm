@@ -72,6 +72,29 @@ test('pipeline nuevo con reglas, propiedades obligatorias y tarea automática', 
   asUser = null;
   const admin = await api('PATCH', `/records/deal/${s.deal}`, { props: { dealstage: s.stages[1].id } });
   assert.equal(admin.status, 200, 'el administrador puede volver atrás');
+  // La tarea de la etapa que dejó se cierra sola.
+  const cerrada = (await api('GET', `/tasks/${tasks.data.results[0].id}`)).data;
+  assert.equal(cerrada.status, 'COMPLETED');
+  assert.match(cerrada.meta.cerrada_sola, /pasó a/);
+});
+
+test('la tarea de una etapa se configura por la ruta del conector (administradores)', async () => {
+  const st = s.stages[1];
+  const ruta = `/pipelines/${s.pid}/etapas/${st.id}/tarea`;
+  const member = `vende.${RUN}@formas.ar`;
+  asUser = member;
+  assert.equal((await api('PUT', ruta, { titulo: 'No' })).status, 403, 'un comercial no');
+  asUser = null;
+  assert.equal((await api('PUT', ruta, { titulo: 'Seguí {negocio}', dias: -1 })).status, 400);
+  assert.equal((await api('PUT', ruta, { titulo: 'Seguí {negocio}', tipo: 'fax' })).status, 400);
+  assert.equal((await api('PUT', `/pipelines/${s.pid}/etapas/no-existe/tarea`, { titulo: 'x' })).status, 404);
+  const ok = await api('PUT', ruta, { titulo: 'Seguí {negocio}', dias: 3, tipo: 'whatsapp' });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.deepEqual(ok.data.tarea, { subject: 'Seguí {negocio}', due_days: 3, task_type: 'whatsapp' });
+  const conf = (await api('GET', '/meta')).data.pipelines.find((x) => x.id === s.pid).stages.find((x) => x.id === st.id).config;
+  assert.deepEqual(conf.required_props, ['amount'], 'lo demás de la etapa queda');
+  assert.equal(conf.task.due_days, 3);
+  assert.equal((await api('PUT', ruta, { titulo: null })).data.tarea, null, 'sin título se saca');
 });
 
 test('Corporate pide empresa; la toma del contacto si tiene una principal', async () => {

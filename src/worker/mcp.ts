@@ -351,8 +351,19 @@ const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env) => (await new Meta(env.DB).pipelines()).filter((p) => canSee(ctx.user, p)).map((p) => ({
       id: p.id, label: p.label, team_id: p.team_id, rules: p.config.rules ?? {},
-      stages: p.stages.map((s) => ({ id: s.id, label: s.label, probability: s.probability, closed: !!s.is_closed, won: !!s.is_won, required_props: s.config.required_props ?? [], auto_task: s.config.task?.subject ?? null })),
+      stages: p.stages.map((s) => ({ id: s.id, label: s.label, probability: s.probability, closed: !!s.is_closed, won: !!s.is_won, required_props: s.config.required_props ?? [], auto_task: s.config.task?.subject ? { titulo: s.config.task.subject, dias_habiles: s.config.task.due_days ?? 1, tipo: s.config.task.task_type ?? 'todo' } : null })),
     })),
+  },
+  {
+    name: 'pipeline_tarea_etapa',
+    description: 'Administradores: la tarea automática de una etapa de un pipeline, para el propietario del negocio cuando entra a esa etapa (como la columna «Tarea al entrar» '
+      + 'de Configuración → Pipelines). titulo puede llevar {negocio}; dias: días hábiles para vencer (0 = hoy, default 1); tipo: todo, call, email, whatsapp o meeting. '
+      + 'Sin titulo (o titulo null) se saca. La tarea que sigue abierta se cierra sola cuando el negocio pasa a otra etapa. Ids en list_pipelines.',
+    ver: (u) => u.role === 'admin',
+    inputSchema: { type: 'object', properties: { pipeline_id: { type: 'string' }, stage_id: { type: 'string' }, titulo: { type: ['string', 'null'] },
+      dias: { type: 'integer' }, tipo: { type: 'string', enum: ['todo', 'call', 'email', 'whatsapp', 'meeting'] } }, required: ['pipeline_id', 'stage_id'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/pipelines/${encodeURIComponent(String(a.pipeline_id))}/etapas/${encodeURIComponent(String(a.stage_id))}/tarea`,
+      { body: { titulo: a.titulo ?? null, dias: a.dias, tipo: a.tipo } }),
   },
   {
     name: 'list_users',

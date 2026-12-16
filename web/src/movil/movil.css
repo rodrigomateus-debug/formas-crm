@@ -540,3 +540,15 @@ body.movil .drawer-head { padding-top: calc(14px + env(safe-area-inset-top)); }
   .m-shell .m-chips { gap: 6px; }
   .m-shell .m-chips .chip { padding-inline: 11px; }
 }
+
+/* Botones del celular con la lógica del Hub (docs/BOTONES.md): lo que despliega lleva la flecha a la derecha cerrado y
+   para abajo abierto (como MostrarOcultar), lo que lleva a otra pantalla lleva «›» al final, y todo mide 44 px o más. */
+.m-shell .m-seg-op { min-height: 44px; }
+.m-ver[aria-expanded], a.m-ver { display: flex; align-items: center; gap: 8px; }
+.m-ver[aria-expanded]::before, .m-mov-tit[aria-expanded] b::after, a.m-ver::after {
+  content: ''; flex: none; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
+.m-ver[aria-expanded="true"]::before, .m-mov-tit[aria-expanded="true"] b::after { transform: rotate(45deg); }
+a.m-ver::after { margin-left: auto; color: var(--ui-ink-3); }
+.m-mov-tit[aria-expanded] b::after { margin-left: auto; color: var(--ui-ink-3); }
+@media (prefers-reduced-motion: reduce) { .m-ver[aria-expanded]::before, .m-mov-tit[aria-expanded] b::after { transition: none; } }

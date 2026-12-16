@@ -24,7 +24,7 @@ import DepositoPage from './deposito/Deposito';
 import NoConformidadesPage from './pages/NoConformidades';
 import CharlaPage from './pages/Charla';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
-import { TEMAS, useTema } from './theme';
+import { TemaBoton } from './TemaBoton';
 import { useConectarClaude } from './ConectarClaude';
 import { useInstalar } from './instalar';
 import { Campanita } from './Notificaciones';
@@ -149,7 +149,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {grupos.map((g) => <GrupoMenu key={g.clave} clave={g.clave} nombre={g.nombre} items={g.items} pref={menuPref.pref[g.clave]} onGuardar={menuPref.guardar} error={menuPref.error} />)}
         </div>
         {/* Tocando el nombre (pedido de Rodrigo del 10/12/2026, como en la mayoría de las apps): Configuración (solo
-            administradores), Claude conectado, el tema y cerrar sesión. Ya no van sueltos en el menú. */}
+            administradores), Claude conectado y cerrar sesión. Ya no van sueltos en el menú. El tema pasó arriba a la
+            derecha, al lado de la campanita (TemaBoton.tsx, pedido de Rodrigo del 16/12/2026). */}
         <UserMenu name={meta.me.name} email={meta.me.email} photo={meta.me.photo_url} admin={meta.me.role === 'admin'} superadmin={!!meta.superadmin} mirando={!!meta.real_user} />
       </nav>
       <div className="main">
@@ -159,6 +160,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <GlobalSearch />
           <span className="grow" />
           {/* Notificaciones (Notificaciones.tsx): menciones, respuestas, asignaciones y faltantes de entrega. */}
+          {/* El tema (claro, oscuro, alto contraste o automático), chiquito al lado de la campanita (TemaBoton.tsx, 16/12/2026). */}
+          <TemaBoton />
           <Campanita />
           {puedeVolver && <button type="button" className="btn" onClick={() => usarVersionCompleta(false)}>Versión celular</button>}
           <CreateMenu />
@@ -247,7 +250,6 @@ function CreateMenu() {
   );
 }
 
-// Usuario, abajo en el menú: desde acá cada uno elige el tema (Automático, Claro, Oscuro o Alto contraste).
 // Mirando como otro usuario: arriba de todo, siempre a la vista, quién es y cómo volver.
 function VerComoCartel() {
   const { meta } = useMeta();
@@ -292,7 +294,6 @@ function VerComoModal({ onClose }: { onClose: () => void }) {
 }
 
 function UserMenu({ name, email, photo, admin, superadmin, mirando }: { name: string; email: string; photo?: string | null; admin: boolean; superadmin: boolean; mirando: boolean }) {
-  const { tema, elegir } = useTema();
   const navigate = useNavigate();
   const claude = useConectarClaude();
   const instalarApp = useInstalar();
@@ -338,20 +339,12 @@ function UserMenu({ name, email, photo, admin, superadmin, mirando }: { name: st
             {mirando && <div className="opt" role="menuitem" tabIndex={0} onClick={() => verComo(null)} onKeyDown={(e) => { if (e.key === 'Enter') verComo(null); }}>
               <Icon name="x" size={16} />Volver a mi usuario</div>}
           </>}
-          <div className="grp">Tema</div>
-          {TEMAS.map(([k, l]) => (
-            <div key={k} className={`opt${tema === k ? ' on' : ''}`} role="menuitemradio" aria-checked={tema === k} tabIndex={0}
-              onClick={() => { elegir(k); setOpen(false); }} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); elegir(k); setOpen(false); } }}>
-              {l}{k === 'auto' && <span className="small muted">como el sistema</span>}
-              {tema === k && <span className="check"><Icon name="check" size={16} /></span>}
-            </div>
-          ))}
           {/* Cerrar sesión (login con Google, login.ts): borra la sesión y vuelve a la pantalla de ingreso. */}
-          <div className="sep" role="separator" />
+          {superadmin && <div className="sep" role="separator" />}
           <a className="opt salir" role="menuitem" href="/auth/salir"><Icon name="logout" size={16} />Cerrar sesión</a>
         </div>
       )}
-      <button type="button" className="me" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title={admin ? "Tu usuario: configuración, Claude, tema y cerrar sesión" : "Tu usuario: Claude, tema y cerrar sesión"}>
+      <button type="button" className="me" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open} title={admin ? "Tu usuario: configuración, Claude y cerrar sesión" : "Tu usuario: Claude y cerrar sesión"}>
         <Avatar name={name} photo={photo} /><div><b>{name}</b>{email}</div><Icon name="updown" size={16} />
       </button>
     </div>

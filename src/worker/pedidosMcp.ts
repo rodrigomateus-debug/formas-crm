@@ -111,6 +111,18 @@ export const PEDIDOS_TOOLS: Tool[] = [
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/direcciones`, { body: { direcciones: a.direcciones, cantidades: a.cantidades } }),
   },
   {
+    name: 'pedido_producto_tipo',
+    description: 'Cambia el tipo de un renglón de un pedido: «servicio» (un cobro: envío, setup, un adicional; no se produce, no lleva logo ni boceto y '
+      + 'no cuenta en Producción, pero suma y se factura) o «producto» (mercadería que se produce y se entrega). Es el «⋯ → Pasar a servicio / Pasar a producto» '
+      + 'de cada producto del pedido. Vale para ese código en ese pedido. Solo administradores. `code`: el código del renglón (pedido_detalle → productos).',
+    inputSchema: {
+      type: 'object',
+      properties: { id: ID, code: { type: 'string' }, tipo: { type: 'string', enum: ['servicio', 'producto'] } },
+      required: ['id', 'code', 'tipo'],
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/products/tipo`, { body: { code: a.code, tipo: a.tipo } }),
+  },
+  {
     name: 'pedido_sincronizar',
     description: 'Sincroniza ahora un pedido con Finnegans (el botón «Sincronizar ahora» del Cronograma y de la ficha): trae solo ese pedido y dice si está pago '
       + '(pago.v: ok = pagó, parcial = pagó una parte, no = no pagó nada), con saldo, cobrado, por facturar y total sin IVA, facturas nuevas y remito. '

@@ -12,6 +12,7 @@ import { MarketingCard } from './EmailMarketing';
 import { AvisoSubida, BocetoChips, BocetosNegocioCard, BocetoVisor, BotonArchivos, claveEmpresas, SoltarBocetos, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
 import { useCambioArchivos } from './CargarAdjunto';
 import { Select, useFloating } from '../Select';
+import { MenuMas, type AccionMas } from '../MenuMas';
 import { RemitosCard } from './Remitos';
 import { NcDePedido } from './NoConformidades';
 import { MuestrasCard } from './RecorridosMuestras';
@@ -987,6 +988,17 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
     : !d?.pedido && !d?.clickup ? 'Este pedido no tiene pedido de Finnegans ni PDV de ClickUp asociado.'
     : !d?.configured && !d?.clickup ? 'Falta conectar Finnegans (Configuración → Integraciones).'
     : 'Ni Finnegans ni ClickUp tienen productos para este pedido (pasa con los anulados).';
+  // Las acciones del «⋯» de cada renglón (pedido de Rodrigo del 16/12/2026): por ahora solo para administradores, y es
+  // donde van las acciones del producto que se sumen. Sin acciones, el «⋯» no aparece.
+  const accionesProducto = (it: ProductRow): AccionMas[] => {
+    const out: AccionMas[] = [];
+    if (admin && it.code) {
+      out.push(esServicio(it)
+        ? { label: 'Pasar a producto', icon: 'box', title: 'En este pedido, este renglón es mercadería que se produce y se entrega', onClick: () => cambiarTipo(it) }
+        : { label: 'Pasar a servicio', icon: 'receipt', title: 'No es un producto sino un cobro (envío, setup, un adicional): no se produce ni lleva logo', onClick: () => cambiarTipo(it) });
+    }
+    return out;
+  };
   // Un renglón del pedido (un producto sin talles, o un servicio).
   const fila = (it: ProductRow) => (
         <div className="assoc-item product-item">
@@ -1005,11 +1017,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
               </div>
             )}
             {it.description && <div className="small muted clamp-2" title={it.description}>{it.description}</div>}
-            {esServicio(it) ? (admin && it.code && (
-              <div className="row" style={{ gap: 6, marginTop: 4 }}>
-                <button type="button" className="btn ghost sm" onClick={() => cambiarTipo(it)} title="En este pedido, este renglón es mercadería que se produce y se entrega">Pasar a producto</button>
-              </div>
-            )) : (
+            {!esServicio(it) && (
             <div className="row" style={{ gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
               <OcProducto ocs={it.oc} />
               <NotasDelProducto sku={it.sku} resumen={it.notas} nombre={it.name} foto={it.image_url} recordId={recordId} taskId={it.clickup_task} puedeAgregar={puedeNotas} />
@@ -1019,11 +1027,11 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
                 ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
                 : puedeSubir && <BotonArchivos className="btn ghost sm boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${it.name}`}
                   onArchivos={(f) => sub.elegir(f, { key: it.code || it.name, nombre: it.name })}>+ Boceto</BotonArchivos>}
-              {admin && it.code && <button type="button" className="btn ghost sm" onClick={() => cambiarTipo(it)} title="No es un producto sino un cobro (envío, setup, un adicional): no se produce ni lleva logo">Pasar a servicio</button>}
             </div>
             )}
           </div>
           {it.subtotal != null && <b className="num" style={{ whiteSpace: 'nowrap' }}>{fmtMoney(it.subtotal, it.currency)}</b>}
+          <MenuMas label={`Más acciones de ${it.name}`} items={accionesProducto(it)} />
         </div>
   );
   return (

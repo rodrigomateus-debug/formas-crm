@@ -19,8 +19,11 @@ textos convertidos a trazos) en el formato que sea.
   para elegir, cada versión tiene «ver grande» y «descargar». Antes había que abrir el cuadro, el ojito y recién ahí
   «Descargar». Desde la empresa, en el visor del logo, como siempre.
 - **Visor del boceto**: el mismo selector, para el producto del boceto.
-- **Producción**: al lado del nombre del artículo, «Sin logo» (la empresa no tiene) o «Logo» en rojo (con textos sin curvas o
-  no vectorial). No se muestra en los artículos ya listos, entregados o anulados.
+- **Producción**: al lado del nombre del artículo, «Logo» en rojo si el logo cargado tiene textos sin curvas o no es
+  vectorial. No se muestra en los artículos ya listos, entregados o anulados. El «Sin logo» de los artículos sin logo
+  cargado se sacó el 16/12/2026 (confundía y no se usaba).
+- **Producto sin logo en el pedido** (16/12/2026): en vez de «Falta logo» en naranja, «+ Logo» como «+ Boceto»; abre el
+  mismo cuadro para elegir o subir el original.
 
 ## Archivos
 

@@ -190,7 +190,9 @@ contaban como artículo y dejaban el PDV en «Entregado parcial» por un adicion
   tarjeta, y no pesa en el estado del pedido: con los productos entregados, el pedido queda Entregado aunque el
   adicional siga en «ingreso de pedido» en ClickUp. Un PDV al que solo le quedan servicios abiertos no se ve en
   Producción (sí con «Ver entregados»).
-- **Solo un administrador cambia el tipo**, desde los productos del pedido («Pasar a producto» / «Pasar a servicio»).
+- **Solo un administrador cambia el tipo**, desde el menú «⋯» de cada producto del pedido («Pasar a producto» / «Pasar a
+  servicio»; el «⋯» solo lo ven los administradores y es donde van las acciones del producto que se sumen), o desde
+  Claude con `pedido_producto_tipo`.
   Vale para ese código en ese pedido (tabla `line_item_tipos`): «Artículos varios» casi siempre es un adicional, pero a
   veces es mercadería, y cambiarlo en un pedido no lo cambia en los demás.
 - **El estado del pedido** se calcula al leer el PDV de ClickUp (`readPdv`), sin sus artículos de servicio (por el renglón

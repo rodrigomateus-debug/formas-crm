@@ -267,6 +267,8 @@ body.movil:has(.m-full) .toast { bottom: calc(84px + env(safe-area-inset-bottom)
 /* ---------- Tareas y Chat (TareasChatMovil.tsx) ---------- */
 
 .m-seg-3 { grid-template-columns: repeat(3, 1fr); }
+.m-seg-4 { grid-template-columns: repeat(4, 1fr); }
+.m-seg-4 .m-seg-op { padding-inline: 2px; font-size: 13px; }
 .m-tarea-txt { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .m-tarea-txt b { white-space: normal !important; }
 .m-check.on { background: var(--ok-fill); border-color: var(--ok-fill); color: var(--on-ok-fill); }

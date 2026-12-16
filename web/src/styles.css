@@ -4129,3 +4129,11 @@ button.np-chip:hover { border-color: var(--ui-warning); }
 @media (max-width: 520px) { .np-producto { grid-template-columns: 36px minmax(0, 1fr); } .np-producto .input { grid-column: 1 / -1; } }
 /* El total del PDV (todas sus tarjetas) al pie de la tarjeta del Cronograma (Rodrigo 16/12/2026). */
 .cr-bultos-pdv { font-weight: 500; color: var(--text-3); }
+/* «Foto real» del depósito en Producción (Rodrigo 16/12/2026). */
+.chip-fotos-wrap { position: relative; display: inline-flex; }
+.chip-fotos { border: 0; cursor: pointer; font-family: inherit; }
+.chip-fotos-pop { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; display: grid; grid-template-columns: repeat(auto-fill, 120px); gap: 8px; width: max-content; max-width: 400px; padding: 8px; border: 1px solid var(--ui-line); border-radius: var(--r-md, 10px); background: var(--ui-surface); box-shadow: var(--shadow-md, 0 6px 20px rgba(0,0,0,.15)); }
+.chip-fotos-pop a { display: flex; flex-direction: column; gap: 2px; color: var(--ui-ink); text-decoration: none; font-size: 12px; }
+.chip-fotos-pop img { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; }
+.chip-fotos-pop span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chip-fotos-pop small { color: var(--ui-ink-2); }

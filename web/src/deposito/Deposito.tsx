@@ -23,7 +23,9 @@ interface Producto {
   id: string; ids: string[]; nombre: string; cantidad: number | null; talles: Array<{ id: string; talle: string; cantidad: number | null }> | null; foto: string | null;
   listo: boolean | null; hecho: boolean; control: Control | null; falta: string | null;
   np: string | null;   // lo que llega del proveedor o se le va a buscar: el número de pedido que hay que pedir allá
+  foto_real?: FotoReal | null;   // la foto que le sacó la mesa al salir o al entrar (opcional; Rodrigo 16/12/2026)
 }
+interface FotoReal { adjunto_id: number; quien: string | null; at: string }
 interface Tarjeta {
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
   cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; hecho: boolean;
@@ -686,7 +688,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
           {p.listo === false && !p.hecho && <span className="dep-chip amarillo"><span aria-hidden="true">◐</span>{p.falta ?? 'En producción'}</span>}
           {p.listo && !p.hecho && <span className="dep-chip azul"><span aria-hidden="true">●</span>Listo</span>}
           {p.hecho && <span className="dep-chip verde"><span aria-hidden="true">✓</span>{t.sentido === 'sale' ? 'Salió' : 'Llegó'}</span>}
-          <BultosProducto p={p} bul={bul} />
+          <span className="dep-producto-acc"><BultosProducto p={p} bul={bul} /><FotoRealCtl t={t} p={p} controla={controla} onCambio={onCambio} /></span>
         </span>
       </div>
 
@@ -859,6 +861,50 @@ function Renglones({ bul, de, nuevo }: { bul: BultosEstado; de: (r: Renglon) => 
         + {mios.length ? 'Otra medida' : 'Bultos'}</button>
     </>
   );
+}
+
+// En cada producto, además de los bultos: la «Foto real» al salir o al entrar (Rodrigo 16/12/2026: «por cada producto una
+// foto», por ahora opcional). Se saca con la cámara y queda también en el chat interno del pedido.
+function FotoRealCtl({ t, p, controla, onCambio }: { t: Tarjeta; p: Producto; controla: boolean; onCambio: () => void }) {
+  const toast = useToast();
+  const [subiendo, setSubiendo] = useState<string | null>(null);   // la vista previa mientras sube
+  const f = p.foto_real;
+  const etiqueta = t.sentido === 'sale' ? 'al salir' : 'al entrar';
+  const subir = async (file: File | undefined) => {
+    if (!file || !t.pedido_id) return;
+    const url = URL.createObjectURL(file);
+    setSubiendo(url);
+    try {
+      const fd = new FormData();
+      fd.append('archivo', await achicarImagen(file, 2000, 1_800_000), file.name || 'foto.jpg');
+      const res = await fetch(`/api/deposito/chat/${t.pedido_id}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+      const data = await res.json().catch(() => null) as { id?: number; error?: string } | null;
+      if (!res.ok || !data?.id) throw new Error(data?.error ?? `Error ${res.status}`);
+      await http('POST', '/deposito/foto', { tarjeta: t.clave, producto: p.id, adjunto: data.id });
+      toast(`Foto real ${etiqueta} guardada`);
+      onCambio();
+    } catch (e) { toast((e as Error).message || 'No se pudo guardar la foto.', true); } finally { URL.revokeObjectURL(url); setSubiendo(null); }
+  };
+  const sacar = async () => {
+    try { await http('POST', '/deposito/foto', { tarjeta: t.clave, producto: p.id, adjunto: null }); toast('Se sacó la foto real'); onCambio(); }
+    catch (e) { toast((e as Error).message, true); }
+  };
+  const input = <input type="file" accept="image/*" capture="environment" hidden onChange={(e) => { void subir(e.target.files?.[0]); e.target.value = ''; }} />;
+  if (subiendo) return <span className="dep-foto-real"><img src={subiendo} alt="" /><span>Subiendo…</span></span>;
+  if (f) {
+    const src = `/api/deposito/adjuntos/${f.adjunto_id}`;
+    const titulo = `Foto real ${etiqueta}${f.quien ? `, de ${f.quien}` : ''}`;
+    return (
+      <span className="dep-foto-real">
+        <a href={src} target="_blank" rel="noreferrer" title={titulo}><img src={src} alt={titulo} loading="lazy" /></a>
+        <span>Foto real</span>
+        {controla && <label className="dep-link">Cambiar{input}</label>}
+        {controla && <button type="button" className="dep-link" onClick={() => void sacar()}>Sacar</button>}
+      </span>
+    );
+  }
+  if (!controla || !t.pedido_id) return null;
+  return <label className="dep-bultos-prod vacio dep-foto-real-btn"><Icon name="camera" size={18} />Foto real{input}</label>;
 }
 
 // En cada producto: «+ Bultos», o lo anotado («3 de 40×30»), que se abre para cambiarlo.

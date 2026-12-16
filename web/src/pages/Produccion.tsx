@@ -55,6 +55,7 @@ interface Pdv extends Articulo {
   asignados_todos: number[]; articulos: Articulo[];
   ocs?: OcRef[];   // todas las órdenes de compra del pedido
   creado: string | null;   // fecha de creación del PDV: la del pedido de venta en Finnegans o el alta en ClickUp (produccion.ts)
+fotos_reales?: FotoRealPdv[];   // las «Foto real» que sacó el depósito a sus productos al salir o al entrar (Rodrigo 16/12/2026)
 bultos?: TotalBultosPdv | null;   // el total de bultos del PDV, de todas sus tarjetas del Cronograma (Rodrigo 16/12/2026)
     evento?: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO): «★ Evento» en la fila, la tarjeta y el filtro «Solo eventos»
   grupos?: Record<string, GrupoTalles>;
@@ -134,6 +135,23 @@ const porNumero = (a: Pdv, b: Pdv) => Number(a.npdv ?? 0) - Number(b.npdv ?? 0);
 function ChipBultosPdv({ t }: { t?: TotalBultosPdv | null }) {
   const txt = textoTotalPdv(t);
   return txt ? <span className="chip-bultos" title={`Bultos del PDV: ${textoTotalPdv(t, true)}`}><Icon name="box" size={12} />{txt}</span> : null;
+}
+// Las «Foto real» del depósito (una por producto al salir y al entrar): «📷 N», que se abre con las fotos.
+interface FotoRealPdv { adjunto_id: number; producto: string; sentido: 'sale' | 'entra'; at: string }
+function ChipFotosReales({ fotos }: { fotos?: FotoRealPdv[] }) {
+  const [abierto, setAbierto] = useState(false);
+  if (!fotos?.length) return null;
+  const titulo = `Fotos reales del depósito: ${fotos.length}`;
+  return (
+    <span className="chip-fotos-wrap" onClick={(e) => e.stopPropagation()}>
+      <button type="button" className="chip-bultos chip-fotos" title={titulo} aria-label={titulo} aria-expanded={abierto} onClick={() => setAbierto((v) => !v)}>
+        <Icon name="camera" size={12} />{fotos.length}</button>
+      {abierto && <div className="chip-fotos-pop" role="dialog" aria-label={titulo}>
+        {fotos.map((f) => <a key={f.adjunto_id} href={`/api/deposito/adjuntos/${f.adjunto_id}`} target="_blank" rel="noreferrer" title={`${f.producto}, ${f.sentido === 'sale' ? 'al salir' : 'al entrar'}`}>
+          <img src={`/api/deposito/adjuntos/${f.adjunto_id}`} alt="" loading="lazy" /><span>{f.producto}</span><small>{f.sentido === 'sale' ? 'Al salir' : 'Al entrar'}</small></a>)}
+      </div>}
+    </span>
+  );
 }
 const entregaDe = (p: Pdv) => p.entrega_real ?? p.entrega_prometida?.slice(0, 10) ?? '9999';
 const ORDENES: Record<Orden, (a: Pdv, b: Pdv) => number> = {
@@ -1221,7 +1239,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
                   {p.record_id ? <Link to={recordUrl('order', p.record_id)}><b>PDV {p.npdv}</b></Link> : <b>PDV {p.npdv}</b>}
                   <span className="muted"> · {p.cliente ?? 'Sin cliente'}</span>
                 </span>
-                {p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} />
+                {p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
               </div>
               <div className="small muted ellipsis">
                 <Vendedor p={p} />
@@ -1734,7 +1752,7 @@ function ResumenPdvFijo({ p, v, onAbrir, onCerrar }: { p: Pdv; v: Vista; onAbrir
     <div className="prod-fijo" role="status">
       {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
       <b className="prod-npdv">PDV {p.npdv ?? '—'}</b>
-      {p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} />
+      {p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
       <span className="ellipsis prod-fijo-cliente">{p.cliente ?? 'Sin cliente'}</span>
       <span className="muted small">{productos.length === 1 ? '1 producto' : `${productos.length} productos`}{estados.length > 1 ? ` en ${estados.length} estados` : ''}:</span>
       {/* Clic en un estado: lleva a la tarjeta (la columna puede estar lejos o más abajo). */}
@@ -1767,7 +1785,7 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
           onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onAbrir(p); } }}>PDV {p.npdv}</Link>
           : <span className="prod-npdv">PDV {p.npdv ?? '—'}</span>}
         <span className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</span>
-        {p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} />
+        {p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
         {total > 1 && <span className="small muted prod-de" title={`Producto ${pos} de ${total} del PDV ${p.npdv ?? ''}`}>{pos} de {total}</span>}
       </div>
       <div className="prod-hijos">
@@ -1795,7 +1813,7 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
         <div className="row" style={{ gap: 6, minWidth: 0 }}>
           {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
           {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv">PDV {p.npdv}</Link> : <span className="prod-npdv">PDV {p.npdv}</span>}
-          {p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} />
+          {p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
           <span className="grow" />
           {p.total > 0 && <span className={`prod-avance${listo ? ' ok' : ''}`} title={`${p.listos} de ${p.total} artículos listos`}>{p.listos}/{p.total}</span>}
         </div>

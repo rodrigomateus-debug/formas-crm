@@ -140,9 +140,17 @@ y «Verificar todo» por tarjeta. Si la mesa cambia el control, la verificación
   importante en menos de 14 px, foto que no carga → ícono gris, «Evento» como pastilla amarilla, y atajos **O** (todo OK),
   **P** (problema) y **B** (bultos) con la ayuda detrás de «? Atajos del teclado».
 
+## Foto real de cada producto (Rodrigo 16/12/2026: «por cada producto una foto», por ahora opcional)
+
+En cada producto, junto a «+ Bultos», el botón **Foto real** abre la cámara. Hay una por producto al salir y otra al entrar
+(son movimientos distintos). Se guarda en `deposito_foto` (migración 0155, en el primer movimiento del producto) y deja un
+aviso «📷 Foto real de … al salir/al entrar» con la foto en el chat interno del pedido: así la ve la ficha del pedido
+(pestaña 🔒 Interno). En Producción, cada PDV con fotos muestra «📷 N», que se abre con las fotos. Logística la ve en el
+producto al verificar. Se puede cambiar o sacar (sacarla no borra el aviso del chat). No traba nada: es opcional.
+
 ## Permisos
 
-| Quién | Hoy en el depósito | Chat interno desde la mesa | Control OK/Problema y bultos | Verificar o devolver | Código de ingreso |
+| Quién | Hoy en el depósito | Chat interno desde la mesa | Control OK/Problema, bultos y foto real | Verificar o devolver | Código de ingreso |
 |---|---|---|---|---|---|
 | Depósito | Ve y busca PDV en toda la base (es lo único que ve) | Lee y escribe | Marca, cambia y deshace | No | Entra con el suyo |
 | Logística | Ve (Operaciones → Depósito) | Lee y escribe | No: solo verifica o devuelve (anota bultos) | Sí | No |
@@ -151,14 +159,14 @@ y «Verificar todo» por tarjeta. Si la mesa cambia el control, la verificación
 | Ventas, Back office, Marketing | No | No | No | No | No |
 
 La API del perfil Depósito es una **lista blanca** (`DEPOSITO_PUEDE` en `api.ts`): `/me`, `/meta` (recortada),
-`/deposito/dia`, `/deposito/buscar`, `/deposito/control`, `/deposito/bultos` y las rutas del chat (`/deposito/chat/:pedido`, `…/leido`, `…/adjuntos`, `/deposito/adjuntos/:id`).
+`/deposito/dia`, `/deposito/buscar`, `/deposito/control`, `/deposito/bultos`, `/deposito/foto` y las rutas del chat (`/deposito/chat/:pedido`, `…/leido`, `…/adjuntos`, `/deposito/adjuntos/:id`).
 Todo lo demás, incluido lo que se agregue al Hub después, contesta 403.
 
 ## Desde Claude (conector Formas_Hub)
 
 `depositoMcp.ts`: `deposito_dia` (el día, con `fecha` opcional), `deposito_buscar_pdv` (un PDV en toda la base), `deposito_chat` (leer el chat interno de un pedido,
 `marcar_leido`), `deposito_chat_escribir`, `deposito_controlar` (OK o problema por producto, con `recibido`),
-`deposito_bultos` (con `renglones`: cantidad, medida, detalle y productos), y para Logística y admin `deposito_para_verificar` y `deposito_verificar`. Pasan por las mismas rutas (`llamarApi`), con los mismos permisos. Al
+`deposito_bultos` (con `renglones`: cantidad, medida, detalle y productos), `deposito_foto_real` (poner o sacar la foto real de un producto, con una imagen ya subida), y para Logística y admin `deposito_para_verificar` y `deposito_verificar`. Pasan por las mismas rutas (`llamarApi`), con los mismos permisos. Al
 perfil Depósito el conector le muestra solo las `deposito_*` que le tocan (`mcp.ts`, `alcanza`).
 
 ## Pruebas

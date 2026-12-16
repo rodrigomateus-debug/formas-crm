@@ -334,3 +334,10 @@
 .dep-bultos-nota { font-size: 14px; color: var(--ui-ink-2); }
 .dep-link { align-self: flex-start; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--accent-ink); text-decoration: underline; cursor: pointer; font-size: 15px; }
 .dep-pdv-bultos { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin: 4px 0 8px; border-radius: var(--r-control); background: var(--ui-surface-sunken); font-size: 15px; }
+
+/* «Foto real» de cada producto al salir o al entrar (Rodrigo 16/12/2026), junto a «+ Bultos». */
+.dep-producto-acc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.dep-foto-real-btn { cursor: pointer; }
+.dep-foto-real { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; padding: 4px 8px 4px 4px; border: 1px solid var(--ui-line); border-radius: var(--r-md, 10px); background: var(--ui-surface); color: var(--ui-ink-2); font-size: 14px; }
+.dep-foto-real img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; display: block; }
+.dep-foto-real .dep-link { display: inline-flex; align-items: center; min-height: 40px; align-self: center; }

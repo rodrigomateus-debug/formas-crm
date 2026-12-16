@@ -615,6 +615,7 @@ export interface PdvVista extends ArticuloVista {
   // El total de bultos del PDV (Rodrigo 16/12/2026: «que el PDV diga el total de bultos, sumado de todos los productos»):
   // lo que sale al cliente (sus entregas) y lo que entra (ingresos y retiros), de cronograma_bultos. Sin nada, null.
   bultos?: TotalBultos | null;
+  fotos_reales?: FotoRealPdv[];   // las «Foto real» que sacó el depósito a sus productos al salir o al entrar (deposito_foto)
   grupos: Record<string, GrupoVista>;   // los productos con talles de sus artículos, por la clave del grupo
   nps?: string[];   // los NP del proveedor de sus artículos, sin repetir (npproveedor.ts)
 }
@@ -820,7 +821,8 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   const orden = (await estadosPec(db)).map((e) => e.status);
   const nps = await npsDe(db, conPedido);
   const totales = await bultosDePdvs(db, pdvs.map((p) => p.task_id));
-  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), bultos: totales.get(p.task_id) ?? null }))
+  const fotosReales = await fotosRealesDePdvs(db, pdvs.map((p) => p.task_id));
+  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [] }))
     .sort((a, b) => (a.entrega_real ?? a.entrega_prometida ?? '9999').localeCompare(b.entrega_real ?? b.entrega_prometida ?? '9999') || Number(a.npdv) - Number(b.npdv));
   return { pdvs: out, ...(await referencias(db)), config: cfg, unidades, puede_editar: puedeEditarProduccion(user) };
 }
@@ -1215,6 +1217,25 @@ export const PRODUCCION_TARJETA_SQL = `,
         AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')} AND ${NO_KIT('pr')})
       - (SELECT COUNT(DISTINCT ${PRODUCTO_SQL('pr')}) FROM produccion pr WHERE pr.record_id = r.id AND pr.es_pdv = 0 AND pr.estado NOT IN ('anulado', 'anulada', 'cancelado')
         AND pr.estado NOT IN ('listo para entergar', 'listo para entregar', 'entregados') AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')} AND ${NO_KIT('pr')}) AS prod_listos`;
+
+// ---------- Las «Foto real» del depósito de cada PDV (Rodrigo 16/12/2026) ----------
+// Una por producto al salir y al entrar (deposito_foto, en el movimiento «tarea:tipo»). La imagen se ve por /deposito/adjuntos.
+export interface FotoRealPdv { adjunto_id: number; producto: string; sentido: 'sale' | 'entra'; at: string }
+export async function fotosRealesDePdvs(db: D1Database, pdvTasks: string[]): Promise<Map<string, FotoRealPdv[]>> {
+  const out = new Map<string, FotoRealPdv[]>();
+  if (!pdvTasks.length) return out;
+  const { results } = await db.prepare(`SELECT p.pdv_task, p.nombre, f.mov_id, f.adjunto_id, f.at FROM deposito_foto f
+      JOIN produccion p ON p.task_id = substr(f.mov_id, 1, instr(f.mov_id, ':') - 1)
+      WHERE p.pdv_task IN (SELECT value FROM json_each(?)) ORDER BY f.at`).bind(JSON.stringify(pdvTasks))
+    .all<{ pdv_task: string; nombre: string; mov_id: string; adjunto_id: number; at: string }>();
+  for (const r of results) {
+    const tipo = r.mov_id.split(':')[1]?.split('@')[0] ?? '';
+    const l = out.get(r.pdv_task) ?? [];
+    l.push({ adjunto_id: r.adjunto_id, producto: r.nombre, sentido: tipo === 'entrega' || tipo === 'egreso' ? 'sale' : 'entra', at: r.at });
+    out.set(r.pdv_task, l);
+  }
+  return out;
+}
 
 // ---------- El total de bultos de cada PDV ----------
 // Los bultos se anotan por tarjeta del Cronograma (cronograma_bultos, en el primer movimiento de la tarjeta: «tarea:tipo»).

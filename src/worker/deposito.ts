@@ -46,7 +46,10 @@ export interface ProductoDeposito {
   control: ControlProducto | null;   // lo que marcó la mesa (parte 2) y lo que dijo Logística (parte 3)
   falta: string | null;      // en lo que sale y no está listo: por qué («No llegó del proveedor (Textil Oeste)», «En producción»)
   np: string | null;         // en lo que llega del proveedor o se le va a buscar: el NP del proveedor (npproveedor.ts)
+  foto_real?: FotoReal | null;   // la foto que le sacó la mesa al salir o al entrar (opcional; deposito_foto)
 }
+// La «Foto real» de un producto (Rodrigo 16/12/2026): un adjunto del chat interno del pedido.
+export interface FotoReal { adjunto_id: number; quien: string | null; at: string }
 // El control de la mesa sobre una fila de producto (deposito_control).
 export interface ControlProducto {
   estado: 'ok' | 'problema';
@@ -375,8 +378,15 @@ function controlDeFila(p: ProductoDeposito, por: Map<string, FilaControl>): Cont
     verificado: f.verificado, verif_motivo: f.verif_motivo, verif_quien: f.verif_quien, verif_at: f.verif_at };
 }
 async function conControl(db: D1Database, tarjetas: TarjetaDeposito[]) {
-  const por = await controlesDe(db, tarjetas.flatMap((t) => t.productos.flatMap((p) => p.ids)));
-  for (const t of tarjetas) for (const p of t.productos) p.control = controlDeFila(p, por);
+  const ids = tarjetas.flatMap((t) => t.productos.flatMap((p) => p.ids));
+  const [por, fotos] = await Promise.all([controlesDe(db, ids), fotosDe(db, ids)]);
+  for (const t of tarjetas) for (const p of t.productos) { p.control = controlDeFila(p, por); p.foto_real = fotos.get(p.id) ?? null; }
+}
+async function fotosDe(db: D1Database, ids: string[]) {
+  if (!ids.length) return new Map<string, FotoReal>();
+  const { results } = await db.prepare(`SELECT f.mov_id, f.adjunto_id, f.at, u.name AS quien FROM deposito_foto f LEFT JOIN users u ON u.id = f.user_id
+      WHERE f.mov_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(ids)).all<FotoReal & { mov_id: string }>();
+  return new Map(results.map((r) => [r.mov_id, { adjunto_id: r.adjunto_id, quien: r.quien, at: r.at }]));
 }
 
 // La tarjeta como está ahora (para validar lo que se marca): la del día de su clave.
@@ -462,6 +472,34 @@ export async function controlar(env: Env, ctx: Ctx, input: { tarjeta?: unknown; 
   if (t.sentido === 'entra' && estado === 'ok' && !p.hecho) marcado = await llegado(env, ctx, t, p, true);
   return { control: controlDeFila(p, await controlesDe(db, p.ids)), marcado_llegado: marcado };
 }
+// La «Foto real» de un producto, al salir o al entrar (Rodrigo 16/12/2026: «por cada producto una foto», por ahora
+// opcional). `adjunto` es una foto ya subida al chat del pedido (POST /deposito/chat/:pedido/adjuntos) y todavía sin mandar;
+// null la saca. Deja un aviso con la foto en el chat interno, así la ven Producción, Logística y la ficha del pedido.
+// La marcan los mismos que el control (la mesa, Producción y admin).
+export async function fotoReal(env: Env, ctx: Ctx, input: { tarjeta?: unknown; producto?: unknown; adjunto?: unknown }) {
+  if (!puedeControlar(ctx.user)) throw new HttpError(403, 'La foto real la saca la mesa del depósito.');
+  const db = env.DB;
+  const t = await tarjetaActual(db, ctx.user, input.tarjeta);
+  const p = filaDe(t, input.producto);
+  if (!t.pedido_id) throw new HttpError(400, 'Esa tarjeta no tiene pedido: la foto va en el chat interno del pedido.');
+  if (input.adjunto == null || input.adjunto === '') {
+    await db.prepare('DELETE FROM deposito_foto WHERE mov_id = ?').bind(p.id).run();
+    return { foto_real: null };
+  }
+  const id = Number(input.adjunto);
+  const a = Number.isInteger(id) && id > 0 ? await db.prepare('SELECT record_id, mensaje_id, mime FROM mensaje_adjuntos WHERE id = ?').bind(id)
+    .first<{ record_id: number; mensaje_id: number | null; mime: string }>() : null;
+  if (!a || a.record_id !== t.pedido_id || a.mensaje_id != null) throw new HttpError(400, 'Esa foto no está: volvé a sacarla.');
+  if (!String(a.mime).startsWith('image/')) throw new HttpError(400, 'La foto real va como imagen.');
+  const cuando = t.sentido === 'sale' ? 'al salir' : 'al entrar';
+  const body = `📷 Foto real de «${p.nombre}»${t.pdv ? ` (PDV ${t.pdv})` : ''}, ${cuando}${t.sentido === 'entra' && t.lugar ? ` (${t.lugar})` : ''}.`;
+  const m = await escribir(db, ctx, t.pedido_id, { body, adjuntos: [id], interno: true }) as { id: number };
+  await db.prepare(`INSERT INTO deposito_foto (mov_id, pedido_id, adjunto_id, mensaje_id, user_id, at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+      ON CONFLICT(mov_id) DO UPDATE SET pedido_id = ?2, adjunto_id = ?3, mensaje_id = ?4, user_id = ?5, at = ?6`)
+    .bind(p.id, t.pedido_id, id, m.id, ctx.user.id, now()).run();
+  return { foto_real: (await fotosDe(db, [p.id])).get(p.id) ?? null };
+}
+
 // Marca (o desmarca) como hecho en el Cronograma los artículos de una fila de lo que entra. Si falla (ClickUp, por ejemplo),
 // el control queda igual: Logística lo puede marcar a mano.
 async function llegado(env: Env, ctx: Ctx, t: TarjetaDeposito, p: ProductoDeposito, hecho: boolean) {

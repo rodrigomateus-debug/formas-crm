@@ -143,6 +143,8 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
 
   // En la compu y la tablet, siempre hay una abierta (la primera); en el celular, ninguna hasta tocarla.
   const ancha = useAncha();
+  const chatAlCostado = useChatAlCostado(embebido);
+  const chatCol = chatAlCostado && tarjeta?.pedido_id ? tarjeta.pedido_id : null;
   useEffect(() => {
     if (ancha && !tarjeta && navegables.length) setAbierta(navegables[0].clave);
   }, [ancha, tarjeta, navegables]);
@@ -191,7 +193,7 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
   const cont = datos?.dias.find((x) => x.nombre === dia);
   return (
     <HoyCtx.Provider value={{ hoy: datos?.hoy }}>
-    <div className={`dep${tarjeta && !ancha ? ' dep-abierta' : ''}${embebido ? ' dep-embebido' : ''}`}>
+    <div className={`dep${chatCol ? ' dep-con-chat' : ''}${tarjeta && !ancha ? ' dep-abierta' : ''}${embebido ? ' dep-embebido' : ''}`}>
       {instalarApp.ventana}
       {/* Un administrador mirando con «Ver como» (auth.ts): la pantalla de Depósito no tiene el menú del nombre, así que la vuelta
           va acá, siempre a la vista (Rodrigo 16/12/2026: «puse ver como depósito y ahora no puedo volver a mi vista de admin»). */}
@@ -274,9 +276,10 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
         </section>
 
         <section className="dep-detalle" aria-label="Tarjeta abierta">
-          {tarjeta ? <Detalle t={tarjeta} motivos={datos?.motivos ?? []} onVolver={ancha ? undefined : () => setAbierta(null)} onChat={pedir} onCambio={() => { pedir(); if (pdvBuscado.pdv) pdvBuscado.recargar(); }} />
+          {tarjeta ? <Detalle t={tarjeta} motivos={datos?.motivos ?? []} chatAparte={!!chatCol} onVolver={ancha ? undefined : () => setAbierta(null)} onChat={pedir} onCambio={() => { pedir(); if (pdvBuscado.pdv) pdvBuscado.recargar(); }} />
             : <div className="dep-vacio grande">{datos ? 'Elegí una tarjeta de la lista.' : ''}</div>}
         </section>
+        {chatCol && <aside className="dep-chat-col" aria-label="Chat interno"><ChatInterno key={chatCol} pedido={chatCol} onCambio={pedir} /></aside>}
       </div>
     </div>
     </HoyCtx.Provider>
@@ -335,6 +338,14 @@ function PdvEnTodos({ b, abierta, onAbrir }: { b: PdvBuscado; abierta: string | 
 }
 
 // La compu y la tablet (desde 760 px): lista y tarjeta lado a lado.
+// En la compu con pantalla ancha, el chat interno va en una columna a la derecha (Rodrigo 16/12/2026: «el chat interno
+// quizás debería estar en un costado ocupando una columna en la versión desktop»). Dentro del Hub hay además el menú lateral.
+function useChatAlCostado(embebido: boolean) {
+  const q = `(min-width: ${embebido ? 1500 : 1280}px)`;
+  const [si, setSi] = useState(() => matchMedia(q).matches);
+  useEffect(() => { const m = matchMedia(q); const h = () => setSi(m.matches); h(); m.addEventListener('change', h); return () => m.removeEventListener('change', h); }, [q]);
+  return si;
+}
 function useAncha() {
   const q = '(min-width: 760px)';
   const [si, setSi] = useState(() => matchMedia(q).matches);
@@ -366,7 +377,7 @@ function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: 
   );
 }
 
-function Detalle({ t, motivos, onVolver, onChat, onCambio }: { t: Tarjeta; motivos: string[]; onVolver?: () => void; onChat: () => void; onCambio: () => void }) {
+function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Tarjeta; motivos: string[]; chatAparte?: boolean; onVolver?: () => void; onChat: () => void; onCambio: () => void }) {
   const { meta } = useMeta();
   const verifica = puedeVerificar(meta.me);
   const controla = puedeControlar(meta.me);
@@ -411,7 +422,7 @@ function Detalle({ t, motivos, onVolver, onChat, onCambio }: { t: Tarjeta; motiv
 
       <BultosCtl t={t} bul={bul} />
 
-      {t.pedido_id ? <ChatInterno key={t.pedido_id} pedido={t.pedido_id} onCambio={onChat} /> : null}
+      {t.pedido_id && !chatAparte ? <ChatInterno key={t.pedido_id} pedido={t.pedido_id} onCambio={onChat} /> : null}
     </div>
   );
 }

@@ -1,15 +1,12 @@
 import { execFileSync } from 'node:child_process';
 const run = (sql) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--remote', '--json', '--command', sql], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 1 << 26 }))[0].results;
-const rows = run(`WITH u AS (SELECT c.record_id, c.prop, c.new_value, c.changed_at, c.source, ROW_NUMBER() OVER (PARTITION BY c.record_id, c.prop ORDER BY c.changed_at DESC, c.id DESC) rn
-    FROM changes c JOIN records r ON r.id = c.record_id WHERE c.source NOT IN ('hubspot','revertir') AND c.prop NOT IN ('association','archived','merged','owner_id') AND r.owner_id = 93736392 AND r.id < 900000000001 AND r.archived = 0)
-  SELECT u.prop, u.source, u.changed_at, u.new_value v, CAST(json_extract(r.props, '$.' || u.prop) AS TEXT) actual,
-   (SELECT MAX(changed_at) FROM changes h WHERE h.record_id = u.record_id AND h.prop = u.prop AND h.source = 'revertir') rev,
-   (SELECT MAX(changed_at) FROM changes h WHERE h.record_id = u.record_id AND h.prop = u.prop AND h.source = 'hubspot') hs
-  FROM u JOIN records r ON r.id = u.record_id WHERE u.rn = 1 AND COALESCE(CAST(json_extract(r.props, '$.' || u.prop) AS TEXT), '') != COALESCE(u.new_value, '')`);
-const out = {};
-for (const x of rows) {
-  const numEq = x.v != null && x.actual != null && !isNaN(+x.v) && +x.v === +x.actual;
-  const k = `${x.prop} | ${x.source} | ${numEq ? 'mismo numero' : x.rev ? 'revertido y despues cambio' : x.hs && x.hs > x.changed_at ? 'hubspot mas nuevo' : 'otro'} | despues_de_revertir=${x.changed_at > '2026-12-15T15:42:00Z'}`;
-  out[k] = (out[k] ?? 0) + 1;
-}
-console.log('== detalle'); for (const [k, n] of Object.entries(out)) console.log(k, n);
+const q = (n, s) => { try { console.log(`\n== ${n}`); for (const r of run(s)) console.log(JSON.stringify(r)); } catch (e) { console.log('ERROR', String(e.stderr || e.message).slice(0, 300)); } };
+const L = 93736392;
+q('cambios hechos por Lucía desde 17/11, por campo: cuántos siguen como los dejó', `WITH u AS (SELECT c.record_id, c.prop, c.new_value, ROW_NUMBER() OVER (PARTITION BY c.record_id, c.prop ORDER BY c.changed_at DESC, c.id DESC) rn
+  FROM changes c WHERE c.user_id = ${L} AND c.changed_at >= '2026-11-17' AND c.prop NOT IN ('association'))
+  SELECT u.prop, COUNT(*) n, SUM(COALESCE(CAST(json_extract(r.props, '$.' || u.prop) AS TEXT), '') = COALESCE(u.new_value, '')) igual,
+    SUM(r.archived) archivados, SUM(r.owner_id = ${L}) suyos FROM u JOIN records r ON r.id = u.record_id WHERE u.rn = 1 GROUP BY u.prop ORDER BY n DESC LIMIT 30`);
+q('cambios de Lucía por día', `SELECT substr(changed_at, 1, 10) d, source, COUNT(*) n FROM changes WHERE user_id = ${L} AND changed_at >= '2026-11-25' GROUP BY d, source ORDER BY d`);
+q('tareas de Lucía por estado y origen', `SELECT source, COALESCE(status, '-') st, COUNT(*) n, SUM(updated_at >= '2026-12-16') hoy, SUM(updated_at >= '2026-12-15T15:42') desde_ayer FROM activities WHERE type = 'task' AND archived = 0 AND owner_id = ${L} GROUP BY source, st`);
+q('actividades creadas por Lucía en el Hub (nativas) por tipo', `SELECT type, COUNT(*) n, SUM(archived) archivadas FROM activities WHERE created_by = ${L} GROUP BY type`);
+q('registros de Lucía: cuántos tocó la sincronización general (updated_at en la ventana 00:01-00:12)', `SELECT object_type, COUNT(*) n FROM records WHERE owner_id = ${L} AND updated_at BETWEEN '2026-12-16T00:01' AND '2026-12-16T00:13' GROUP BY object_type`);

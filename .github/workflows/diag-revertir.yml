@@ -14,7 +14,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci && node scripts/ensure-d1.mjs
+      - run: node scripts/diag-revertir-1a1.mjs
       - run: node scripts/revertir-1a1.mjs
         env:
-          OWNERS: '93736392,93736324,1455466269,494686419,1,1286986496,1191693205,1843606702,90890211,224301829,516929443,84378462'
+          OWNERS: '93736392'
           APLICAR: 'no'

@@ -51,6 +51,7 @@ export interface Mov {
   bultos?: Bultos | null;     // los bultos que anotó Logística, por medida; la tarjeta muestra la suma de los suyos (cronograma.ts, guardarBultos)
   bultos_pdv?: TotalBultosPdv;   // el total del PDV, de todas sus tarjetas: lo que sale y lo que entra (Rodrigo 16/12/2026)
   foto?: string | null;       // la foto del producto, la misma que en el pedido y en Producción
+  np?: string | null;         // en lo que llega del proveedor o se le va a buscar: el NP del proveedor (npproveedor.ts)
   // Una prenda en varios talles es un producto (talles.ts): su talle, la clave del producto y el nombre sin el talle. La
   // tarjeta los muestra en un renglón, con el desglose de talles.
   talle?: string | null; grupo?: string | null; producto?: string | null;
@@ -151,8 +152,8 @@ export function tarjetas(movs: Mov[]): Tarjeta[] {
   // Para la vendedora, lo suyo antes que lo de los demás.
   return [...m.values()].sort((a, b) => Number(a.hecho) - Number(b.hecho) || Number(!!a.movs[0].ajeno) - Number(!!b.movs[0].ajeno) || Number(b.evento) - Number(a.evento) || a.titulo.localeCompare(b.titulo));
 }
-const coincide = (m: { npdv: string | null; cliente: string | null; articulo: string; lugar?: string | null; zona?: string | null }, q: string) =>
-  !q || [m.npdv, m.cliente, m.articulo, m.lugar, m.zona].some((x) => (x ?? '').toLowerCase().includes(q));
+const coincide = (m: { npdv: string | null; cliente: string | null; articulo: string; lugar?: string | null; zona?: string | null; np?: string | null }, q: string) =>
+  !q || [m.npdv, m.cliente, m.articulo, m.lugar, m.zona, m.np].some((x) => (x ?? '').toLowerCase().includes(q));
 const coincideEnc = (e: Encargo, q: string) => !q || [e.destino, e.quien, e.notas, ...e.llevar.map(itemTexto), ...e.retirar.map(itemTexto)].some((x) => (x ?? '').toLowerCase().includes(q));
 
 export default function CronogramaPage() {
@@ -806,6 +807,10 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
   const entradas = juntarTalles(prods, (m) => `${m.grupo}|${m.dir ?? ''}`);
   const ver = todo || expandida ? entradas : entradas.slice(0, TOPE);
   const bultos = t.movs.reduce<Bultos>((a, m) => sumarBultos(a, m.bultos), SIN_BULTOS);
+  // El NP del proveedor (lo que hay que pedir allá): uno para toda la tarjeta, arriba; si cada producto tiene el suyo, en cada uno.
+  const nps = [...new Set(prods.map((m) => m.np).filter(Boolean))] as string[];
+  const npUnico = nps.length === 1 && prods.every((m) => m.np === nps[0]) ? nps[0] : null;
+  const npDe = (m: Mov) => (!npUnico && m.np ? <span className="cr-t-np" title="NP del proveedor de este producto">NP {m.np}</span> : null);
   // El total del PDV (todas sus tarjetas: varios proveedores, la entrega), si dice algo más que esta tarjeta sola.
   const pdvTotal = (() => {
     const tot = t.movs[0]?.bultos_pdv;
@@ -846,6 +851,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
       <div className="cr-t-linea">
         {unidadDeTexto(t.movs[0]?.unidad) && <UnidadBadge k={unidadDeTexto(t.movs[0]?.unidad)!} compact />}
         <span className="cr-t-pdv num">{t.pdv}</span>
+        {npUnico && <span className="cr-tag np" title="NP del proveedor: el número de pedido que hay que pedir allá">NP {npUnico}</span>}
         {t.para && <span className="cr-t-para">{t.para}</span>}
         {t.movs[0]?.expreso && (() => {
           // Con la guía de un expreso que tiene seguimiento (Vía Cargo), la etiqueta abre el seguimiento del envío.
@@ -879,7 +885,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
                 <div key={e.clave} className={ms.every((m) => m.hecho) && !t.hecho ? 'ok' : ''}>
                   {expandida && <FotoProducto url={ms.find((m) => m.foto)?.foto} nombre={ms[0].producto ?? ms[0].articulo} />}
                   <b className="num" title={conDemasia ? 'Con lo que realmente va de cada talle' : undefined}>{total != null ? num.format(total) : ''}</b>
-                  <span>{ms[0].producto || ms[0].articulo}{ms[0].dir != null && <LugarEntrega m={ms[0]} />}
+                  <span>{ms[0].producto || ms[0].articulo}{ms[0].dir != null && <LugarEntrega m={ms[0]} />}{npDe(ms[0])}
                     <span className="cr-t-talles" aria-label={`Talles: ${textoTalles(ms.map((m) => ({ talle: m.talle, cantidad: va(m) })))}`}>
                       {ms.map((m) => {
                         const dif = m.enviado && m.cantidad != null ? m.enviado.cantidad - m.cantidad : 0;
@@ -903,7 +909,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
                 {expandida && <FotoProducto url={m.foto} nombre={m.articulo} />}
                 {puede && onEnviado ? <button type="button" className="cr-t-cant num" title={m.enviado ? `Se ${t.tipo === 'egreso' ? 'mandan' : 'reciben'} ${num.format(m.enviado.cantidad)} (el pedido es de ${m.cantidad != null ? num.format(m.cantidad) : '—'})${m.enviado.motivo ? `: ${m.enviado.motivo}` : ''}${m.enviado.por ? ` · ${m.enviado.por.split(' ')[0]}` : ''}. Clic para cambiarlo.` : 'Anotar la cantidad que realmente va (demasía)'}
                   onClick={() => onEnviado(m)}>{cant}</button> : <b className="num">{cant}</b>}
-                <span>{m.articulo}{m.dir != null && <LugarEntrega m={m} />}{m.enviado && dif !== 0 && <em className="cr-t-demasia">{dif > 0 ? `+${num.format(dif)} de más` : `${num.format(dif)}`}</em>}</span>
+                <span>{m.articulo}{m.dir != null && <LugarEntrega m={m} />}{npDe(m)}{m.enviado && dif !== 0 && <em className="cr-t-demasia">{dif > 0 ? `+${num.format(dif)} de más` : `${num.format(dif)}`}</em>}</span>
               </div>
             );
           })}

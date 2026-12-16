@@ -45,6 +45,7 @@ export interface ProductoDeposito {
   hecho: boolean;
   control: ControlProducto | null;   // lo que marcó la mesa (parte 2) y lo que dijo Logística (parte 3)
   falta: string | null;      // en lo que sale y no está listo: por qué («No llegó del proveedor (Textil Oeste)», «En producción»)
+  np: string | null;         // en lo que llega del proveedor o se le va a buscar: el NP del proveedor (npproveedor.ts)
 }
 // El control de la mesa sobre una fila de producto (deposito_control).
 export interface ControlProducto {
@@ -153,11 +154,12 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
       if (previo.listo != null) previo.listo = previo.listo && !!listo;
       previo.falta ??= falta;
       previo.foto ??= m.foto ?? null;
+      previo.np ??= m.np ?? null;
       continue;
     }
     const p: ProductoDeposito = {
       id: m.id, nombre: (g ? m.producto : null) || m.articulo || 'Producto', cantidad: cant, talles: g ? [{ id: m.id, talle: m.talle!, cantidad: cant }] : null, ids: [m.id], control: null,
-      foto: m.foto ?? null, listo, hecho: m.hecho, falta,
+      foto: m.foto ?? null, listo, hecho: m.hecho, falta, np: m.np ?? null,
     };
     if (g) grupos.set(g, p);
     t.productos.push(p);

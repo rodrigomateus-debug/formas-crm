@@ -1,3 +1,4 @@
+import { npDeArticulos, npsDistintos } from './npproveedor';
 import { logosDeArticulos } from './logos';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
@@ -599,6 +600,7 @@ export interface ArticuloVista {
   grupo?: string | null;           // los talles del mismo producto comparten esta clave (vienen juntos, en el orden de los talles)
   kit?: { task_id: string; nombre: string } | null;   // si es una pieza de un kit desglosado: el artículo del kit (kitsDesglosados)
   piezas?: number;   // si es un kit con piezas: cuántas; su estado sale de ellas (estadoDeKit) y no se cambia a mano
+  np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (npproveedor.ts)
 }
 // Un producto con talles: el nombre sin el talle y lo que se tomó para el logo del producto entero (con el setup una sola
 // vez, aunque el STP lo prorratee en cada talle).
@@ -614,6 +616,7 @@ export interface PdvVista extends ArticuloVista {
   // lo que sale al cliente (sus entregas) y lo que entra (ingresos y retiros), de cronograma_bultos. Sin nada, null.
   bultos?: TotalBultos | null;
   grupos: Record<string, GrupoVista>;   // los productos con talles de sus artículos, por la clave del grupo
+  nps?: string[];   // los NP del proveedor de sus artículos, sin repetir (npproveedor.ts)
 }
 
 export const lista = (s: string | null | undefined) => { try { const v = JSON.parse(s ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
@@ -815,8 +818,9 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
     return suyos.some((a) => !servicios.has(a.task_id) && !CERRADOS.includes(a.estado));
   };
   const orden = (await estadosPec(db)).map((e) => e.status);
+  const nps = await npsDe(db, conPedido);
   const totales = await bultosDePdvs(db, pdvs.map((p) => p.task_id));
-  const out = pdvs.filter(conTrabajo).map((p) => ({ ...armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), bultos: totales.get(p.task_id) ?? null }))
+  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), bultos: totales.get(p.task_id) ?? null }))
     .sort((a, b) => (a.entrega_real ?? a.entrega_prometida ?? '9999').localeCompare(b.entrega_real ?? b.entrega_prometida ?? '9999') || Number(a.npdv) - Number(b.npdv));
   return { pdvs: out, ...(await referencias(db)), config: cfg, unidades, puede_editar: puedeEditarProduccion(user) };
 }
@@ -853,8 +857,16 @@ async function pdvVista(db: D1Database, pdvTask: string) {
   const conPedido = arts.map((a) => ({ ...a, record_id: a.record_id ?? p.record_id }));
   const [fotos, logos, servicios, notas] = await Promise.all([fotosDeArticulos(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, [p.record_id]),
     notasDeArticulos(db, arts)]);
-  return armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
-    (await estadosPec(db)).map((e) => e.status));
+  return conNp(armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
+    (await estadosPec(db)).map((e) => e.status)), await npsDe(db, conPedido));
+}
+
+// El NP del proveedor de cada artículo (npproveedor.ts); en el PDV, los distintos de sus artículos.
+const npsDe = (db: D1Database, arts: Array<FilaDb & { record_id: number | null }>) =>
+  npDeArticulos(db, arts).catch((e) => { console.error('produccion: np', (e as Error).message); return new Map<string, string>(); });
+function conNp(p: PdvVista, nps: Map<string, string>): PdvVista {
+  const articulos = p.articulos.map((a) => ({ ...a, np: nps.get(a.task_id) ?? null }));
+  return { ...p, articulos, nps: npsDistintos(articulos.map((a) => a.np)) };
 }
 
 // ---------- Editar: se escribe en ClickUp y después en el CRM ----------

@@ -75,7 +75,7 @@ import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type G
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
 import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
-import { adjuntoDeposito, bultosDeposito, chatDeposito, controlar, diaDeposito, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
+import { adjuntoDeposito, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
@@ -101,7 +101,7 @@ api.use('*', async (c, next) => {
 // pasa por acá con llamarApi y, además, solo le muestra sus herramientas; mcp.ts).
 const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   ['GET', /^(?:\/api)?\/(?:me|meta)$/],
-  ['GET', /^(?:\/api)?\/deposito\/dia$/],
+  ['GET', /^(?:\/api)?\/deposito\/(?:dia|buscar)$/],
   // Parte 2: marcar cada producto (OK o problema, cuántos llegaron) y los bultos de la tarjeta.
   ['POST', /^(?:\/api)?\/deposito\/(?:control|bultos)$/],
   // El chat interno de los pedidos de la mesa (deposito.ts): leer, escribir, marcar leído, subir y ver fotos.
@@ -2288,6 +2288,8 @@ api.get('/deposito/dia', async (c) => {
   // ?para_verificar=1: solo las tarjetas con algo controlado que Logística todavía no verificó.
   return c.json({ ...d, motivos: MOTIVOS, ...(c.req.query('para_verificar') === '1' ? { tarjetas: paraVerificar(d) } : {}) });
 });
+// Buscar un PDV en toda la base (no solo en lo de hoy): sus entregas, retiros e ingresos con su fecha y su estado.
+api.get('/deposito/buscar', async (c) => c.json(await buscarPdv(c.env.DB, c.get('ctx').user, c.req.query('pdv'))));
 // Parte 2: el control de la mesa por producto y los bultos de la tarjeta. Parte 3: la verificación de Logística (deposito.ts).
 api.post('/deposito/control', async (c) => { canWrite(c.get('ctx')); return c.json(await controlar(c.env, c.get('ctx'), await c.req.json())); });
 api.post('/deposito/bultos', async (c) => { canWrite(c.get('ctx')); return c.json(await bultosDeposito(c.env, c.get('ctx'), await c.req.json())); });

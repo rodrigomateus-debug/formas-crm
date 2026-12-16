@@ -447,6 +447,8 @@ export async function guardarBultos(env: Env, ctx: Ctx, b: { claves?: unknown; c
   const primera = [...claves].sort()[0];
   await db.batch([
     db.prepare('DELETE FROM cronograma_bultos WHERE clave IN (SELECT value FROM json_each(?))').bind(JSON.stringify(claves)),
+    // El detalle en renglones del depósito (deposito.ts) deja de valer: si viene de la mesa, lo vuelve a escribir.
+    db.prepare('DELETE FROM deposito_bultos WHERE clave IN (SELECT value FROM json_each(?))').bind(JSON.stringify(claves)),
     ...(vacio ? [] : [db.prepare('INSERT INTO cronograma_bultos (clave, c40, c60, otros, user_id, at) VALUES (?, ?, ?, ?, ?, ?)')
       .bind(primera, nuevo.c40, nuevo.c60, nuevo.otros, ctx.user.id, now())]),
   ]);

@@ -90,6 +90,23 @@ Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos bo
 - Los avisos del Cronograma («Se retira y se entrega el mismo día»), y un ícono de nota en la lista cuando hay notas.
 - Lo atrasado que no llegó dice «No llegó · hace N días».
 
+## Bultos en renglones (pedido del depósito, 16/12/2026)
+
+«100 botellas vienen en 3 bultos de 30x40 y los 50 mates en 2 bultos, o a veces vienen combinados». Los bultos se anotan
+en **renglones**: cada uno es cantidad + medida (40×30, 60×40 u otra, escrita a mano) + con qué productos de la tarjeta
+(«Todo el pedido», uno, o varios si vienen combinados). El total sale solo. Se guardan solos, como antes.
+- El total por medida sigue en `cronograma_bultos` (40×30 y 60×40 para la cuenta de la camioneta; lo demás a «otros»), así
+  la Ruta y el Cronograma no cambian. El detalle queda en `deposito_bultos` (migración 0153), con la misma clave.
+- Si alguien cambia los bultos desde la Ruta o el Cronograma, el detalle se borra y la mesa ve un renglón por medida.
+- `POST /deposito/bultos` con `renglones` (sin `renglones`, c40/c60/otros como antes). Una lista vacía saca los bultos.
+
+## Buscar un PDV en toda la base (Rodrigo 16/12/2026: «esto es para control»)
+
+En el buscador, un número de PDV (4 a 8 cifras, con o sin «pdv») busca **en toda la base**, no solo en el día: aparece
+«PDV N en todos los días» con cada entrega, retiro e ingreso de ese PDV, su fecha pactada (o «Sin fecha todavía») y su
+estado (hecho, no llegó, OK de la mesa, problema). Toca una tarjeta y abre el mismo detalle que en el día. Mira hasta 200
+días para atrás. Ruta `GET /deposito/buscar?pdv=N` (mismos perfiles que el día; Ventas no).
+
 ## Logística verifica (parte 3, 16/12/2026)
 
 Logística y los administradores tienen **Operaciones → Depósito** (la misma pantalla dentro del Hub, también para
@@ -97,25 +114,38 @@ Producción, que solo mira). Con «Para verificar» ven las tarjetas con control
 **Verificar** o **Devolver** (con motivo, que se avisa en el chat interno y deja el producto en «Revisar» para la mesa),
 y «Verificar todo» por tarjeta. Si la mesa cambia el control, la verificación se borra.
 
+## Logística y terminación (crítica del 16/12/2026, PR C)
+
+- **Devolver** abre un panel como el de «Problema»: motivo («Contar de nuevo», «Revisar la calidad», «Falta la foto o no se
+  ve», «Otro»), nota y foto opcional, que van al chat interno. **Verificar** deja «Deshacer» unos segundos.
+- Logística **no marca** el control (no pisa lo que contó la mesa): ve solo Verificar o Devolver (`puedeControlar`, también
+  en el servidor y en el conector). Lo que la mesa no controló dice «Todavía no lo controló la mesa».
+- **Para verificar** mira toda la semana y Sale y Entra juntos, agrupado por día. El día trae también lo hecho de días
+  anteriores con controles sin verificar (para la mesa ya está terminado).
+- Terminación: texto sobre verde y rojo con los colores del Hub (se lee en el tema oscuro), con 1 a 3 productos uno por
+  renglón a todo el ancho, botones de Logística y «Cambiar» de 48 px, «Deshacer el control» separado de «Cancelar», nada
+  importante en menos de 14 px, foto que no carga → ícono gris, «Evento» como pastilla amarilla, y atajos **O** (todo OK),
+  **P** (problema) y **B** (bultos) con la ayuda detrás de «? Atajos del teclado».
+
 ## Permisos
 
 | Quién | Hoy en el depósito | Chat interno desde la mesa | Control OK/Problema y bultos | Verificar o devolver | Código de ingreso |
 |---|---|---|---|---|---|
-| Depósito | Ve (es lo único que ve) | Lee y escribe | Marca, cambia y deshace | No | Entra con el suyo |
-| Logística | Ve (Operaciones → Depósito) | Lee y escribe | Marca, cambia y deshace | Sí | No |
+| Depósito | Ve y busca PDV en toda la base (es lo único que ve) | Lee y escribe | Marca, cambia y deshace | No | Entra con el suyo |
+| Logística | Ve (Operaciones → Depósito) | Lee y escribe | No: solo verifica o devuelve (anota bultos) | Sí | No |
 | Producción | Ve (Operaciones → Depósito) | Lee y escribe | Marca, cambia y deshace | No | No |
 | Admin | Ve | Lee y escribe | Marca, cambia y deshace | Sí | Da y saca códigos |
 | Ventas, Back office, Marketing | No | No | No | No | No |
 
 La API del perfil Depósito es una **lista blanca** (`DEPOSITO_PUEDE` en `api.ts`): `/me`, `/meta` (recortada),
-`/deposito/dia`, `/deposito/control`, `/deposito/bultos` y las rutas del chat (`/deposito/chat/:pedido`, `…/leido`, `…/adjuntos`, `/deposito/adjuntos/:id`).
+`/deposito/dia`, `/deposito/buscar`, `/deposito/control`, `/deposito/bultos` y las rutas del chat (`/deposito/chat/:pedido`, `…/leido`, `…/adjuntos`, `/deposito/adjuntos/:id`).
 Todo lo demás, incluido lo que se agregue al Hub después, contesta 403.
 
 ## Desde Claude (conector Formas_Hub)
 
-`depositoMcp.ts`: `deposito_dia` (el día, con `fecha` opcional), `deposito_chat` (leer el chat interno de un pedido,
+`depositoMcp.ts`: `deposito_dia` (el día, con `fecha` opcional), `deposito_buscar_pdv` (un PDV en toda la base), `deposito_chat` (leer el chat interno de un pedido,
 `marcar_leido`), `deposito_chat_escribir`, `deposito_controlar` (OK o problema por producto, con `recibido`),
-`deposito_bultos`, y para Logística y admin `deposito_para_verificar` y `deposito_verificar`. Pasan por las mismas rutas (`llamarApi`), con los mismos permisos. Al
+`deposito_bultos` (con `renglones`: cantidad, medida, detalle y productos), y para Logística y admin `deposito_para_verificar` y `deposito_verificar`. Pasan por las mismas rutas (`llamarApi`), con los mismos permisos. Al
 perfil Depósito el conector le muestra solo las `deposito_*` que le tocan (`mcp.ts`, `alcanza`).
 
 ## Pruebas

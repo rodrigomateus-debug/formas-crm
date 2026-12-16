@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
@@ -313,19 +313,54 @@ function scrollBehind(e: React.WheelEvent<HTMLDivElement>) {
   }
 }
 
-// Con un cuadro (Modal) encima, Escape cierra el cuadro y no la vista previa de atrás (el visor de bocetos, que se abre
-// solo al subir uno, cerraba todo). Los dos escuchan en `window` y el orden depende de cuál se registró último: si el
-// lateral va primero, ve que hay un cuadro abierto; si va después, el cuadro ya marcó la tecla (`defaultPrevented`).
-let modalesAbiertos = 0;
+// Cuadros y laterales abiertos, del de abajo al de arriba. Escape cierra solo el de arriba: con un cuadro encima de otro
+// (o de una vista previa), antes se cerraban todos de una. Una tecla que ya usó algo de adentro (un desplegable abierto
+// que se cierra con Escape) no cierra el cuadro. Al cerrarse, el foco vuelve a lo que lo abrió.
+const dialogos: object[] = [];
+function useEscapeArriba(onClose: () => void) {
+  const cerrar = useRef(onClose);
+  cerrar.current = onClose;
+  useEffect(() => {
+    const yo = {};
+    dialogos.push(yo);
+    const origen = document.activeElement;
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || dialogos[dialogos.length - 1] !== yo) return;
+      e.preventDefault();
+      cerrar.current();
+    };
+    window.addEventListener('keydown', tecla);
+    return () => {
+      window.removeEventListener('keydown', tecla);
+      dialogos.splice(dialogos.indexOf(yo), 1);
+      queueMicrotask(() => {
+        if (origen instanceof HTMLElement && origen.isConnected && (!document.activeElement || document.activeElement === document.body)) origen.focus({ preventScroll: true });
+      });
+    };
+  }, []);
+}
+
+// Cerrar un formulario de alta o edición (cruz, Cancelar, Escape o clic afuera) con algo escrito pregunta antes de
+// descartarlo; mientras guarda, no se cierra. `datos`: lo que se completa; `listo`: falso mientras llegan los datos
+// de un formulario de edición (lo primero que llega es «como estaba»). Devuelve la función para pasar como onClose.
+export function useCierreAlta(datos: unknown, guardando: boolean, onClose: () => void, listo = true) {
+  // Un campo que se completó y se volvió a vaciar cuenta como no tocado.
+  const actual = JSON.stringify(datos, (_, v) => (v == null || v === '' || (Array.isArray(v) && !v.length) ? undefined : v)) ?? '';
+  const original = useRef(listo ? actual : undefined);
+  useLayoutEffect(() => { if (listo && original.current === undefined) original.current = actual; }, [listo, actual]);
+  const cambiado = listo && original.current !== undefined && actual !== original.current;
+  return () => {
+    if (guardando) return false;
+    if (cambiado && !window.confirm('Hay cambios sin guardar. ¿Descartarlos y cerrar?')) return false;
+    onClose();
+    return true;
+  };
+}
 
 // `aside`: un panel pegado a la izquierda del lateral (la conversación del pedido en la vista previa). `actions`: botones
 // en la cabecera, antes de la cruz.
 export function Drawer({ title, onClose, children, footer, clear, aside, actions }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; clear?: boolean; aside?: ReactNode; actions?: ReactNode }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && !modalesAbiertos && onClose();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  useEscapeArriba(onClose);
   return (
     // Clic fuera del panel: se cierra (en todas las vistas previas y en los paneles laterales). Afuera, el mouse muestra
     // un círculo con una cruz. La rueda sigue moviendo la lista o el tablero de atrás.
@@ -342,12 +377,7 @@ export function Drawer({ title, onClose, children, footer, clear, aside, actions
 }
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
-  useEffect(() => { modalesAbiertos++; return () => { modalesAbiertos--; }; }, []);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  useEscapeArriba(onClose);
   return (
     <div className="overlay center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-label={title}>
@@ -518,6 +548,7 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
     return [...base, ...extra];
   }, [meta, type, stage]);
   const [busy, setBusy] = useState(false);
+  const cerrar = useCierreAlta({ form, picked }, busy, onClose);
   const set = (k: string, v: any) => setForm((f) => {
     const next = { ...f, [k]: v };
     if (k === 'pipeline') next.dealstage = firstStage(v);
@@ -560,8 +591,8 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
     }
   };
   return (
-    <Drawer title={OBJECTS[type].create} onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
+    <Drawer title={OBJECTS[type].create} onClose={cerrar} footer={<>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
       <button className="btn" disabled={busy} onClick={() => save(false)}>Crear</button>
       <button className="btn primary" disabled={busy} onClick={() => save(true)}>Crear y abrir</button>
     </>}>

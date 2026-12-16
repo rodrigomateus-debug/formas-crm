@@ -1,6 +1,6 @@
 import type { Ctx, Env, User } from './env';
 import { llamarApi, type Exec } from './mcpPuente';
-import { MOTIVOS, puedeVerificar, veDeposito } from './deposito';
+import { MOTIVOS, puedeControlar, puedeVerificar, veDeposito } from './deposito';
 
 // «Hoy en el depósito» desde Claude (perfil Depósito, 15/12/2026; deposito.ts, docs/DEPOSITO.md). Por la misma ruta que la
 // pantalla (mcpPuente.ts), así vale el mismo recorte (sin plata, vendedoras ni la parte comercial) y los mismos perfiles: lo
@@ -25,6 +25,16 @@ export const DEPOSITO_TOOLS: Tool[] = [
     ver: veDeposito,
     inputSchema: { type: 'object', properties: { fecha: { type: 'string', description: 'AAAA-MM-DD; por defecto, hoy' } } },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/deposito/dia', { query: { fecha: a.fecha } }),
+  },
+  {
+    name: 'deposito_buscar_pdv',
+    description: 'Busca un PDV por su número en toda la base, no solo en lo de hoy: todas sus tarjetas (entregas, retiros, ingresos del proveedor o '
+      + 'del impresor, idas al impresor), pasadas y futuras, con su fecha, hora, chofer, si ya se hizo, el control de la mesa y los bultos; más los '
+      + 'artículos que todavía no tienen fecha. Para controlar «¿cuándo sale el 31851?» o «¿ya llegó lo de tal PDV?».',
+    readOnly: true,
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: { pdv: { type: 'string', description: 'número de PDV' } }, required: ['pdv'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/deposito/buscar', { query: { pdv: String(a.pdv ?? '') } }),
   },
   {
     name: 'deposito_chat',
@@ -54,7 +64,7 @@ export const DEPOSITO_TOOLS: Tool[] = [
       + 'en las diferencias de cantidad, así que desde acá solo se cargan problemas de cantidad u «Otro» con foto ya subida) o sin estado para deshacer. '
       + 'En lo que entra, `recibido` es cuántos llegaron (un número, o por talle { id del movimiento: cantidad }); si no es lo esperado queda como '
       + `problema. Motivos: ${MOTIVOS.join(', ')}. tarjeta = clave de la tarjeta; producto = id del producto (de deposito_dia).`,
-    ver: veDeposito,
+    ver: puedeControlar,
     inputSchema: { type: 'object', properties: {
       tarjeta: { type: 'string' }, producto: { type: 'string' }, estado: { type: ['string', 'null'], enum: ['ok', 'problema', null] },
       motivo: { type: 'string', enum: [...MOTIVOS] }, nota: { type: 'string' }, recibido: { description: 'número, o { id_talle: número }' },
@@ -63,9 +73,14 @@ export const DEPOSITO_TOOLS: Tool[] = [
   },
   {
     name: 'deposito_bultos',
-    description: 'Anotar los bultos de una tarjeta de «Hoy en el depósito» (cajas de 40×30, de 60×40 y otros). Es la misma cuenta que ven la Ruta y el Cronograma.',
+    description: 'Anotar los bultos de una tarjeta de «Hoy en el depósito». Lo mejor: `renglones`, cada uno con cantidad, medida («40x30», «60x40» u '
+      + '«otra», con `detalle` como «30x50») y `productos` (ids de productos de la tarjeta; vacío = todo el pedido, varios = combinados). '
+      + 'El total por medida sale solo y es la misma cuenta que ven la Ruta y el Cronograma. Sin renglones, c40/c60/otros (borra el detalle). '
+      + 'Una lista vacía saca los bultos.',
     ver: veDeposito,
-    inputSchema: { type: 'object', properties: { tarjeta: { type: 'string' }, c40: { type: 'number' }, c60: { type: 'number' }, otros: { type: 'number' } }, required: ['tarjeta'] },
+    inputSchema: { type: 'object', properties: { tarjeta: { type: 'string' }, c40: { type: 'number' }, c60: { type: 'number' }, otros: { type: 'number' },
+      renglones: { type: 'array', items: { type: 'object', properties: { cantidad: { type: 'number' }, medida: { type: 'string', enum: ['40x30', '60x40', 'otra'] },
+        detalle: { type: 'string' }, productos: { type: 'array', items: { type: 'string' } } }, required: ['cantidad', 'medida'] } } }, required: ['tarjeta'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/deposito/bultos', { body: a }),
   },
   {

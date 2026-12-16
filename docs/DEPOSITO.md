@@ -62,6 +62,12 @@ Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos bo
   Se avisa solo en el chat interno del pedido, con la foto.
 - **Bultos**: tres contadores (40×30, 60×40, Otros) y «Guardar bultos». Es lo mismo que se carga en el Cronograma
   (`cronograma_bultos`), así que el chofer y Logística lo ven igual.
+- **Conteo a ciegas** (crítica del 16/12): «¿Cuántos llegaron?» arranca vacío (con «?»), y «Todo OK» queda apagado
+  («Contá primero») hasta que se cuenta todo. Recién ahí compara: «Contaste 116 de 120 · faltan 4», y el botón pasa a
+  «Anotar que faltan 4». Lo que se va contando no se pierde al cambiar de tarjeta (mientras la pantalla siga abierta).
+- Después de marcar, el aviso trae **«Deshacer»** unos segundos. «Deshacer el control» pide confirmación.
+- Los **bultos se guardan solos** un segundo después del último + o − («✓ Guardado»), también si se cambia de tarjeta.
+- Un problema que Logística ya vio queda en la lista como **«Problema visto»**, en naranja: nunca en verde.
 - El control **no traba** «Listo para despachar» (decidido el 15/12); solo informa.
 - Tabla `deposito_control` (migración 0152), una fila por producto (o talle) del movimiento.
 

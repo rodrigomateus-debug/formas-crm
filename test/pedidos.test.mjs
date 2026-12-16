@@ -227,6 +227,18 @@ test('pedidos desde ClickUp: alta, regla de la vendedora, estado por artículos,
   assert.equal(post[0].owner_id, (await order()).props.owner_id);
   const recibido = new Date(RECIBIDO - 3 * 3600_000).toISOString().slice(0, 10);
   assert.equal(post[0].due_at.slice(0, 10), new Date(Date.parse(`${recibido}T12:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10));
+  // Se cierra sola cuando la vendedora registra el contacto con el cliente (un WhatsApp en el pedido). Una nota de otra
+  // persona no alcanza.
+  const ownerPost = post[0].owner_id;
+  const otro = (await api('POST', '/users', { email: `otro.post.${RUN}@formas.ar`, name: `Otro ${RUN}`, role: 'member', profile: 'comercial' })).data;
+  await api('POST', '/activities', { type: 'note', body: 'Nota de otro', owner_id: otro.id, links: [o.id] });
+  await api('POST', '/tareas-automaticas/revisar');
+  assert.notEqual((await api('GET', `/tasks/${post[0].id}`)).data.status, 'COMPLETED', 'la nota de otro no la cierra');
+  await api('POST', '/activities', { type: 'whatsapp', direction: 'out', body: '¿Cómo les fue con el pedido?', owner_id: ownerPost, links: [o.id] });
+  assert.ok((await api('POST', '/tareas-automaticas/revisar')).data.post_entrega_cerradas >= 1);
+  const cerrada = (await api('GET', `/tasks/${post[0].id}`)).data;
+  assert.equal(cerrada.status, 'COMPLETED');
+  assert.match(cerrada.meta.cerrada_sola, /contacto con el cliente/);
 
   // 5. Factura: aparece cuando tiene CAE; el PDF lo sube la tarea de GitHub.
   facturas = [{ DESTINONOMBRE: 'FCVTAELECT - 9999', DESTINOIDENTIFICACIONEXTERNA: `FC PEDVTASTP-${PDV.padStart(8, '0')} 1`, DESTINOTRANSACCIONID: 555, TIPODOCUMENTO: 'FCVTAELECT', CATEGORIATIPODOCUMENTO: -8, DESTINOIMPORTETOTAL: 121000, OBTUVOCAE: 'NO', DESTINOFECHA: '30-10-2026' }];

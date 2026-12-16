@@ -175,7 +175,8 @@ persona. Con token de administrador: `GET /hooks/avisos` (configuración y estad
 Cuando un pedido pasa a «Entregado» (ClickUp), la vendedora tiene una tarea para los 3 días de recibido: preguntar cómo
 le fue, pedir un referido si le fue bien y, a los 10 días, la reseña de Google (`src/worker/postentrega.ts`, la misma regla
 que «PARA HACER URGENTE» del tablero). Varios pedidos del mismo cliente en la misma semana van en una sola tarea. No va para
-clientes internos ni para lo que carga la tienda con vendedor «STP». El referido que consiga se carga desde la ficha del cliente («+ Nos recomendó a…», [docs/REFERIDOS.md](docs/REFERIDOS.md)).
+clientes internos ni para lo que carga la tienda con vendedor «STP». Se cierra sola cuando la vendedora registra el contacto
+con el cliente en el pedido o la empresa (llamada, WhatsApp, reunión, nota o mail que mandó; ver [docs/TAREAS.md](docs/TAREAS.md#tareas-automáticas)). El referido que consiga se carga desde la ficha del cliente («+ Nos recomendó a…», [docs/REFERIDOS.md](docs/REFERIDOS.md)).
 
 ## Unidades de negocio
 
@@ -189,7 +190,7 @@ principal o uno de los extra, en Configuración → Usuarios). La columna «Unid
 
 Cuando un negocio pasa a ganado, el CRM revisa la empresa principal (`src/worker/facturar.ts`): que tenga CUIT y que sea
 válido (dígito verificador) y razón social. Si falta algo, la vendedora tiene una tarea «Completar datos para facturar»
-para hoy (una por negocio). Además avisa si es cliente nuevo en Finnegans (administración lo tiene que dar de alta), si
+para el día hábil siguiente (una por negocio), que se cierra sola cuando ya no falta nada. Además avisa si es cliente nuevo en Finnegans (administración lo tiene que dar de alta), si
 tiene saldo vencido y si es empresa grande para ARCA (va con Factura de Crédito Electrónica). La lista de empresas grandes
 es la oficial de ARCA, sin captcha, y se baja una vez por día (`POST /hooks/arca/fce` la trae ya). En la ficha del negocio,
 la tarjeta «Datos para facturar» muestra lo mismo.

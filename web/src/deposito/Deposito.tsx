@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { achicarImagen, cabecerasVerComo, http, Icon, UNIDADES, unidadDeTexto, useMeta } from '../lib';
+import { achicarImagen, cabecerasVerComo, http, Icon, UNIDADES, unidadDeTexto, useMeta, verComo } from '../lib';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
 import { desgloseBultos, textoBultos, totalBultos, type Bultos } from '../bultos';
@@ -140,6 +140,12 @@ export default function Deposito() {
   return (
     <div className={`dep${tarjeta && !ancha ? ' dep-abierta' : ''}`}>
       {instalarApp.ventana}
+      {/* Un administrador mirando con «Ver como» (auth.ts): la pantalla de Depósito no tiene el menú del nombre, así que la vuelta
+          va acá, siempre a la vista (Rodrigo 16/12/2026: «puse ver como depósito y ahora no puedo volver a mi vista de admin»). */}
+      {meta.real_user && <div className="dep-ver-como" role="status">
+        <Icon name="eye" size={18} /><span>Estás viendo como <b>{meta.me.name}</b> (Depósito). Es solo para mirar.</span>
+        <button type="button" onClick={() => verComo(null)}>Volver a {meta.real_user.name.split(' ')[0]}</button>
+      </div>}
       <header className="dep-top">
         <div className="dep-marca"><img src="/formas-logo-white.png" alt="Formas" /><span>Hoy en el depósito</span></div>
         <div className="dep-yo">

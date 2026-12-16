@@ -27,10 +27,34 @@ es lo que se prende en esa lamparita.
 - **Mías**: las que propuso cada uno. Mientras está pendiente se puede **corregir** o **borrar**.
 
 Chispín conserva su rincón abajo a la derecha. Sigue el puntero, saluda y mira el texto mientras escribís.
-Al guardar una idea le llega un avión de papel. Se pone los anteojos con el moño de Formas al recibir la idea,
-al confirmar tu voto o al tocar su retrato. Cuando una idea se concreta, salta entre papelitos.
+Al guardar una idea le llega un avión de papel. Chispín levanta la mirada, se sonroja y junta las manitos para pedir votos.
+También hace ese gesto en el aviso de ideas nuevas. Se pone los anteojos con el moño de Formas al confirmar
+tu voto o al tocar su retrato. Cuando una idea se concreta, salta entre papelitos.
 
-Al ganar un negocio levanta la copa. Cuando entra el anticipo se pone los anteojos y reparte billetes.
+Al pasar un negocio a **Cierre ganado**, Chispín festeja según el importe confirmado. Los cortes incluyen
+el valor indicado. Para negocios en dólares, la escala de festejos usa la equivalencia de la tabla de Formas
+de $1.465 por US$1. Esto solo elige la animación. El negocio conserva su importe y su moneda.
+
+| Desde (ARS) | Desde (USD) | Festejo |
+| ---: | ---: | --- |
+| Sin monto o por debajo del primer corte | — | Saltito con unos papelitos |
+| $293.000 | 200 | Doble saltito |
+| $439.500 | 300 | Da una vuelta en el aire |
+| $732.500 | 500 | Atrapa una estrella dorada |
+| $1.465.000 | 1.000 | Se acomoda los anteojos |
+| $2.197.500 | 1.500 | Posa para la foto con los anteojos |
+| $2.930.000 | 2.000 | Sale a bailar con reflectores |
+| $4.395.000 | 3.000 | Baila con auriculares bajo la bola de espejos |
+| $8.790.000 | 6.000 | Salta de un regalo con el moño de Formas |
+| $14.650.000 | 10.000 | Pasea en globo entre las nubes |
+| $43.950.000 | 30.000 | Un ovni lo sube a bordo y se lo lleva |
+| $87.900.000 | 60.000 | Despega en un cohete, pasa la Luna y sigue hasta un planeta con anillos |
+
+Desde $2.930.000 el festejo ocupa la pantalla unos segundos. Podés tocar el escenario para volver a la ficha.
+El aviso muestra el negocio y el importe en su moneda original.
+La paleta, los degradados y la tipografía de Formas — Your Brand Loved se aplican solo a Chispín en `web/src/chispin-marca.css`.
+
+Cuando entra el anticipo se pone los anteojos y reparte billetes.
 Al quedar listo un pedido recibe la caja y aplaude. Cuando se entrega despide al camión y muestra la tilde.
 Podés cortar el festejo con **Saltear**, con **Escape** o tocando el personaje. Si activás la opción de reducir
 movimiento del sistema, siguen apareciendo los mensajes y se omiten las animaciones.

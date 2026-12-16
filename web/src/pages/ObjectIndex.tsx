@@ -881,11 +881,11 @@ function FiltersDrawer({ type, groups, addProp, onClose, onApply }: { type: Obje
                 onChange={(nf) => setDraft(draft.map((gg, i) => i === gi ? gg.map((x, j) => j === fi ? nf : x) : gg))}
                 onRemove={() => setDraft(draft.map((gg, i) => i === gi ? gg.filter((_, j) => j !== fi) : gg))} />
             ))}
-            <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setDraft(draft.map((gg, i) => i === gi ? [...gg, blank()] : gg))}>+ Agregar filtro</button>
+            <button className="btn ghost sm agregar" style={{ alignSelf: 'flex-start' }} onClick={() => setDraft(draft.map((gg, i) => i === gi ? [...gg, blank()] : gg))}><Icon name="plus" size={14} />Agregar filtro</button>
           </div>
         </div>
       ))}
-      <button className="btn" onClick={() => setDraft([...draft, [blank()]])}>+ Agregar grupo (O)</button>
+      <button className="btn ghost sm agregar" onClick={() => setDraft([...draft, [blank()]])}><Icon name="plus" size={14} />Agregar grupo (O)</button>
     </Drawer>
   );
 }

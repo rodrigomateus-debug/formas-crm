@@ -236,8 +236,8 @@ function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
                     onRemove={() => setGroups(groups.map((gg, i) => i === gi ? gg.filter((_, j) => j !== fi) : gg))} />
                 ))}
                 {puede && <div className="row">
-                  <button className="btn sm" onClick={() => setGroups(groups.map((gg, i) => i === gi ? [...gg, blank()] : gg))}>+ Agregar filtro (y)</button>
-                  {gi === groups.length - 1 && <button className="btn sm ghost" onClick={() => setGroups([...groups, [blank()]])}>+ Otro grupo (o)</button>}
+                  <button className="btn ghost sm agregar" onClick={() => setGroups(groups.map((gg, i) => i === gi ? [...gg, blank()] : gg))}><Icon name="plus" size={14} />Agregar filtro (y)</button>
+                  {gi === groups.length - 1 && <button className="btn ghost sm agregar" onClick={() => setGroups([...groups, [blank()]])}><Icon name="plus" size={14} />Otro grupo (o)</button>}
                 </div>}
               </div>
             </div>

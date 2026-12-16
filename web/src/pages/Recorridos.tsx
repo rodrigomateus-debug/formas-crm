@@ -106,7 +106,8 @@ export default function RecorridosPage() {
     <div className={`content rc-page${tab === 'destinos' ? ' list-fixed' : ''}`}>
       <div className="page-head">
         <h1 className="rc-titulo">Recorridos <InfoTip label="Qué es Recorridos">Lo que necesitás que el chofer lleve o retire un día: muestras, un sobre, mercadería, un trámite. Elegí el destino y te decimos si ese día ya se va ahí.</InfoTip></h1>
-        {puede && <button type="button" className="btn primary" onClick={() => setNuevo({})}><Icon name="plus" size={16} />Nuevo encargo</button>}
+        {/* Una sola acción principal por pantalla: en Muestras y Destinos la principal es la de la pestaña. */}
+        {puede && <button type="button" className={`btn${tab === 'muestras' || tab === 'destinos' ? '' : ' primary'}`} onClick={() => setNuevo({})}><Icon name="plus" size={16} />Nuevo encargo</button>}
       </div>
       <div className="rc-tabs-fila">
       <div className="tabs" role="tablist">

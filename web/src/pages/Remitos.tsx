@@ -119,7 +119,7 @@ export function RemitosCard({ record, onChange }: { record: CrmRecord; onChange?
         <h3>Entrega</h3>
         {e?.estado && <EstadoEntrega value={e.estado} />}
         {puedeEditar && <BotonArchivos onArchivos={subir} title="Subir la foto o el PDF del remito firmado por el cliente">{subiendo ? 'Leyendo…' : '+ Remito'}</BotonArchivos>}
-        {puedeEditar && <BotonArchivos onArchivos={(f) => subir(f, 'interno')} title="Subir un remito interno: de un proveedor, de un impresor o de traslado (no cuenta para la entrega al cliente)">+ Interno</BotonArchivos>}
+        {puedeEditar && <BotonArchivos onArchivos={(f) => subir(f, 'interno')} title="Subir un remito interno: de un proveedor, de un impresor o de traslado (no cuenta para la entrega al cliente)"><Icon name="plus" size={14} />Interno</BotonArchivos>}
       </div>
       {/* La dirección (o las direcciones) de entrega, con qué va a cada una (Direcciones.tsx). */}
       <DireccionesEntrega orderId={record.id} onChange={onChange} />
@@ -617,7 +617,7 @@ function RevisionCard({ r, onCambio, revisado }: { r: Remito; onCambio: () => vo
             {sumar
               ? <BuscarPedido inicial="" excluir={varios.map((p) => p.id)} ocupado={ocupado} placeholder="Sumar otro pedido: PDV o cliente"
                   onElegir={(o) => { setVarios((v) => [...(v ?? []), { id: o.id, nombre: o.name }]); setSumar(false); }} />
-              : <button className="link-btn small" style={{ alignSelf: 'flex-start' }} onClick={() => setSumar(true)}>+ Sumar otro pedido</button>}
+              : <button className="btn ghost sm agregar" style={{ alignSelf: 'flex-start' }} onClick={() => setSumar(true)}><Icon name="plus" size={14} />Sumar otro pedido</button>}
             {varios.length > 0 && r.items.length > 0 && <ParesProductos r={r} pedidos={varios} pares={pares} onChange={setPares} />}
             <div className="acciones">
               <button className="btn sm" disabled={ocupado} onClick={() => { setVarios(null); setSumar(false); }}>Cancelar</button>

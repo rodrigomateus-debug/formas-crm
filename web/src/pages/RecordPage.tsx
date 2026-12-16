@@ -1036,8 +1036,8 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
               <LogoProducto type="order" recordId={recordId} producto={it.code || it.name} productoNombre={it.name} res={lg.data} onCambio={() => lg.reload()} />
               {pg && pg.fase !== 'leyendo' && pg.producto === (it.code || it.name)
                 ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
-                : puedeSubir && <BotonArchivos className="btn ghost sm boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${it.name}`}
-                  onArchivos={(f) => sub.elegir(f, { key: it.code || it.name, nombre: it.name })}>+ Boceto</BotonArchivos>}
+                : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${it.name}`}
+                  onArchivos={(f) => sub.elegir(f, { key: it.code || it.name, nombre: it.name })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
             </div>
             )}
           </div>
@@ -1067,8 +1067,8 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           <LogoProducto type="order" recordId={recordId} producto={claveProducto(x.talles[0])} productoNombre={x.nombre} res={lg.data} onCambio={() => lg.reload()} />
           {pg && pg.fase !== 'leyendo' && pg.producto === claveProducto(x.talles[0])
             ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
-            : puedeSubir && <BotonArchivos className="btn ghost sm boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${x.nombre} (vale para todos sus talles)`}
-              onArchivos={(f) => sub.elegir(f, { key: claveProducto(x.talles[0]), nombre: x.nombre })}>+ Boceto</BotonArchivos>}
+            : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${x.nombre} (vale para todos sus talles)`}
+              onArchivos={(f) => sub.elegir(f, { key: claveProducto(x.talles[0]), nombre: x.nombre })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
         </ProductoConTalles>
       )))}
       {(d?.cotizacion_fotos?.length ?? 0) > 0 && (
@@ -1337,7 +1337,7 @@ function ReferidosCard({ type, record, onChange }: { type: ObjectType; record: C
   return (
     <div className="panel assoc-card">
       <div className="panel-head"><h3>Referidos {recomendo.length > 0 && <span className="muted small">({recomendo.length})</span>}</h3>
-        {cliente && !form && <button className="btn sm" onClick={() => setForm({ nombre: '', empresa: '', contacto: '', nota: '' })}>+ Nos recomendó a…</button>}</div>
+        {cliente && !form && <button className="btn ghost sm agregar" onClick={() => setForm({ nombre: '', empresa: '', contacto: '', nota: '' })}><Icon name="plus" size={14} />Nos recomendó a…</button>}</div>
       {lo.map((r) => (
         <div key={`lo-${r.id ?? r.negocio?.id}`} className="panel-body small">
           <span className="muted">Lo recomendó </span><QuienRecomendo r={r} />{type !== 'deal' && r.negocio && <> · <Link to={recordUrl('deal', r.negocio.id)}>negocio</Link> <EstadoNegocio n={r.negocio} /></>}
@@ -1430,7 +1430,7 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
   return (
     <div className="panel assoc-card">
       <div className="panel-head"><h3>Empresas del grupo <span className="muted small">({items.length})</span></h3>
-        <button className="btn sm" onClick={() => setAgregar(agregar ? '' : 'junto')}>+ Agregar</button></div>
+        <button className="btn ghost sm agregar" onClick={() => setAgregar(agregar ? '' : 'junto')}><Icon name="plus" size={14} />Agregar</button></div>
       {grupo && (
         <div className="panel-body grupo-nombre">
           {nombre == null ? <>
@@ -1560,7 +1560,7 @@ function AssocCardEsta({ type, record, toType, items, onChange, onPeek, pestanas
   return (
     <div className="panel assoc-card">
       <div className="panel-head"><h3>{title} <span className="muted small">({items.length})</span></h3>
-        {!lleno && <button className="btn sm" onClick={() => setMode(mode ? '' : 'pick')}>+ Agregar</button>}</div>
+        {!lleno && <button className="btn ghost sm agregar" onClick={() => setMode(mode ? '' : 'pick')}><Icon name="plus" size={14} />Agregar</button>}</div>
       {pestanas}
       {mode === 'pick' && (
         <div className="panel-body stack" onKeyDown={alEsc(() => setMode(''))}>

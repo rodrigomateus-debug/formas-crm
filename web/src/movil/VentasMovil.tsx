@@ -237,7 +237,7 @@ function CambiarEtapa({ deal, pipe, onClose, onListo }: { deal: CrmRecord; pipe:
     setOcupado(true);
     try {
       await http('PATCH', `/records/deal/${deal.id}`, { props: { dealstage: stage.id, ...extra } }); toast(`Pasó a «${stage.label}»`); onListo(); onClose();
-      siGano(stageOf(meta, deal.props.dealstage)?.stage, stage, { nombre: deal.name, monto: deal.props.amount, moneda: deal.props.deal_currency_code, duenio: deal.props.owner_id });
+      siGano(stageOf(meta, deal.props.dealstage)?.stage, stage, deal, extra);
     }
     catch (e) {
       const m = (e as Error & { data?: { missing?: string[] } }).data?.missing;

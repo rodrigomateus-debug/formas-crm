@@ -802,6 +802,27 @@ export function EstadoEntrega({ value, title }: { value: unknown; title?: string
 const CIRCULO: Record<UnidadKey, string> = { shop: '/unidades/shop-circulo.png', corporate: '/unidades/corporate-circulo.png', noestres: '/unidades/noestres-circulo.png' };
 // «★ Evento» (pedido de Producción del 10/12/2026): el mismo chip en el Cronograma y en Producción, para que un pedido que
 // es un evento se vea igual en todo el Hub. Sale de tipo_de_pedido = EVENTO.
+// «Nuevo · hace 2 días» (pedido de Rodrigo del 16/12/2026): el PDV de un pedido que el comercial pasó a «Listo para
+// producción» y que Producción todavía no tomó (ningún producto se movió de «pdv»). Pasado un día hábil sin tomar, en rojo.
+// `desde`: cuándo pasó a «Listo para producción» (ISO, o AAAA-MM-DD si nació así).
+export function ChipNuevo({ desde }: { desde?: string | null }) {
+  const t = desde ? Date.parse(desde.length === 10 ? `${desde}T12:00:00-03:00` : desde) : NaN;
+  const ms = Number.isFinite(t) ? Date.now() - t : 0;
+  const horas = Math.floor(ms / 3_600_000), dias = habilesDesde(t);
+  const hace = !Number.isFinite(t) ? '' : horas < 1 ? 'recién' : horas < 24 ? `hace ${horas} h` : `hace ${Math.floor(horas / 24)} ${Math.floor(horas / 24) === 1 ? 'día' : 'días'}`;
+  const tarde = dias >= 1;
+  return <span className={`chip-nuevo${tarde ? ' tarde' : ''}`}
+    title={`Listo para producción${Number.isFinite(t) ? ` desde el ${new Date(t).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''} y nadie lo tomó todavía: deja de ser nuevo cuando un producto pasa a otro estado.${tarde ? ' Pasó más de un día hábil.' : ''}`}>
+    Nuevo{hace ? ` · ${hace}` : ''}</span>;
+}
+// Días hábiles enteros (sin sábados ni domingos) desde `t` hasta ahora.
+function habilesDesde(t: number) {
+  if (!Number.isFinite(t)) return 0;
+  let n = 0;
+  for (let d = t + 86_400_000; d <= Date.now(); d += 86_400_000) { const w = new Date(d).getDay(); if (w !== 0 && w !== 6) n++; }
+  return n;
+}
+
 export function ChipEvento() {
   return <span className="cr-evento" title="El pedido es un evento"><svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M12 2l3 7 7 .6-5.3 4.7 1.7 7.2L12 17.8 5.6 21.5l1.7-7.2L2 9.6 9 9z" /></svg>Evento</span>;
 }

@@ -3,7 +3,7 @@ import { logosDeArticulos } from './logos';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Budget, OutOfBudget } from './budget';
-import { createRecord, updateRecord, ORDER_ANTICIPO } from './records';
+import { createRecord, updateRecord, ORDER_ANTICIPO, ORDER_READY } from './records';
 import { API, cu, generalStage, leerArticulo, LIST, norm, STAGE, upsertPdv, usuarioPorNombre, type CuTask } from './clickup';
 import { fotosDeArticulos } from './productos';
 import { TAREAS_SERVICIO_SQL, tareasServicio } from './servicios';
@@ -612,6 +612,11 @@ export interface PdvVista extends ArticuloVista {
   ocs?: OcRef[];   // todas las órdenes de compra del pedido (también las que no se pudieron atar a un producto)
   creado: string | null;   // fecha de creación del PDV, AAAA-MM-DD (SELECT_PDV)
   evento: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO, el mismo dato del «★ Evento» del Cronograma)
+  // Nuevo sin tomar (pedido de Rodrigo del 16/12/2026): el comercial pasó el pedido a «Listo para producción» y Producción
+  // todavía no movió ningún producto (todos siguen en «pdv» o «ingreso de pedido»). Deja de serlo cuando un producto pasa
+  // a otro estado; asignarse el PDV no alcanza. `listo_desde`: cuándo pasó a «Listo para producción» (o, si nació así, su
+  // alta), para el «hace 2 días» de la pantalla.
+  sin_tomar: boolean; listo_desde: string | null;
   // El total de bultos del PDV (Rodrigo 16/12/2026: «que el PDV diga el total de bultos, sumado de todos los productos»):
   // lo que sale al cliente (sus entregas) y lo que entra (ingresos y retiros), de cronograma_bultos. Sin nada, null.
   bultos?: TotalBultos | null;
@@ -657,7 +662,12 @@ export function etapaPdv(pdvEstado: string, estados: string[], etapaPedido: stri
   return { etapa: auto ?? etapaPedido ?? null, auto: !!auto };
 }
 
-type FilaPdv = FilaDb & { pedido: string | null; owner_id: number | null; etapa_pedido: string | null; entrega_prometida: string | null; creado_pdv: string | null; tipo_pedido: string | null };
+// Nuevo sin tomar: el pedido está en «Listo para producción» y todos sus productos abiertos siguen sin arrancar.
+export function esSinTomar(etapaPedido: string | null, estadosVivos: string[]) {
+  return etapaPedido === ORDER_READY && estadosVivos.length > 0 && estadosVivos.every((e) => SIN_ARRANCAR.includes(e));
+}
+
+type FilaPdv = FilaDb & { pedido: string | null; owner_id: number | null; etapa_pedido: string | null; entrega_prometida: string | null; creado_pdv: string | null; tipo_pedido: string | null; listo_desde: string | null };
 function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: boolean,
   fotos: Map<string, string>, logos: Map<string, string> = new Map(), servicios: Set<string> = new Set(), notas: NotasArt = { skus: new Map(), resumen: new Map() },
   costos: Map<string, CostoLogo> = new Map(), ocs: Awaited<ReturnType<typeof ocsDePedidos>> = new Map(), orden: string[] = ESTADOS_PEC.map((e) => e.status)): PdvVista {
@@ -676,6 +686,7 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
   const todos = new Set<number>(lista(p.asignados).map(Number));
   for (const a of vivos) for (const x of lista(a.asignados)) todos.add(Number(x));
   const { listos, total } = contarProductos(vivos.filter((a) => !piezas.has(a.task_id)));
+  const sinTomar = esSinTomar(p.etapa_pedido, vivos.map((a) => a.estado));
   // Cada producto con talles: su nombre sin el talle y el costo del logo del producto entero.
   const grupos: Record<string, GrupoVista> = {};
   for (const a of ordenarArticulos(arts)) {
@@ -687,7 +698,8 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
   const ocDe = (a: FilaDb) => ocsDeCodigo(ocs.get(p.record_id ?? -1), notas.skus.get(a.task_id));
   return {
     ...articulo(p), estado: ver(p.estado), npdv: p.npdv, unidad: p.unidad, vendedor: p.vendedor, record_id: p.record_id, pedido: p.pedido, owner_id: p.owner_id,
-    entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, evento: String(p.tipo_pedido ?? '').toUpperCase() === 'EVENTO', etapa, etapa_auto: auto, editable: editables.includes(p.unidad ?? ''),
+    entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, evento: String(p.tipo_pedido ?? '').toUpperCase() === 'EVENTO',
+    sin_tomar: sinTomar, listo_desde: sinTomar ? p.listo_desde ?? p.creado_pdv : null, etapa, etapa_auto: auto, editable: editables.includes(p.unidad ?? ''),
     listos, total, asignados_todos: [...todos], grupos,
     articulos: ordenarArticulos(visibles).map((a) => ({ ...articulo(a), estado: ver(a.estado), foto: fotos.get(a.task_id) ?? null,
       // El aviso del logo, solo mientras falta producirlo (ya listo, entregado o anulado no importa).
@@ -779,9 +791,14 @@ function notasDe(n: NotasArt, taskId: string) {
 // todavía no la tiene, el alta de la tarea en ClickUp y, si el pedido no vino de ClickUp (que se dieron de alta todos
 // juntos el 2/11/2026), su alta en el CRM.
 const CREADO_PDV = `COALESCE(json_extract(r.props, '$.fecha_pedido'), p.creado, CASE WHEN r.source NOT LIKE 'clickup%' THEN substr(r.created_at, 1, 10) END)`;
+// «Listo para producción» (ORDER_READY de records.ts), escrito acá porque records.ts importa este archivo y la consulta
+// se arma al cargar el módulo.
+const LISTO_PRODUCCION = '3725360f-519b-4b18-a593-494d60a29c9f';
 const SELECT_PDV = `SELECT p.*, r.name AS pedido, r.owner_id, json_extract(r.props, '$.hs_pipeline_stage') AS etapa_pedido,
     json_extract(r.props, '$.fecha_de_entrega') AS entrega_prometida, json_extract(r.props, '$.tipo_de_pedido') AS tipo_pedido,
-    ${CREADO_PDV} AS creado_pdv
+    ${CREADO_PDV} AS creado_pdv,
+    CASE WHEN json_extract(r.props, '$.hs_pipeline_stage') = '${LISTO_PRODUCCION}' THEN (SELECT MAX(c.changed_at) FROM changes c
+      WHERE c.record_id = r.id AND c.prop = 'hs_pipeline_stage' AND c.new_value = '${LISTO_PRODUCCION}') END AS listo_desde
   FROM produccion p LEFT JOIN records r ON r.id = p.record_id AND r.archived = 0`;
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 

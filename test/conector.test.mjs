@@ -531,6 +531,19 @@ test('conector: producción por fecha de creación y de entrega', async () => {
   }
 });
 
+// Nuevos sin tomar (16/12/2026): el filtro `sin_tomar` trae los mismos que marca la pantalla, y van primero.
+test('conector: producción, nuevos sin tomar primero y con su filtro', async () => {
+  const sole = await usuario('sole-nuevos', { profile: 'produccion' });
+  const deSole = herramienta(mcpDe(await tokenDe(sole)));
+  const todos = (await deSole('produccion', { limite: 200 })).structuredContent;
+  const marcados = todos.pdvs.filter((p) => p.sin_tomar);
+  assert.equal(todos.sin_tomar, marcados.length);
+  assert.ok(todos.pdvs.slice(0, marcados.length).every((p) => p.sin_tomar), 'los sin tomar, primero');
+  const solo = (await deSole('produccion', { sin_tomar: true, limite: 200 })).structuredContent;
+  assert.equal(solo.total, marcados.length);
+  assert.ok(solo.pdvs.every((p) => p.sin_tomar && p.listo_desde));
+});
+
 // El aviso de las próximas entregas (dos días hábiles antes, cronograma.ts): desde Claude, como en la pantalla, solo los
 // administradores lo pueden mandar ya.
 test('conector: entregas_proximas_avisar, solo administradores', async () => {

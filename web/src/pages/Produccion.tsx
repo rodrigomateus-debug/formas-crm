@@ -1,6 +1,7 @@
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, tienePerfil, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
+import { guardarPdv } from '../edicionProduccion';
 import { ChipNc } from '../ncAlertas';
 import { PestanasVistas, esFija, useDefectoFijas, useOrdenPestanas, type VistaGuardada } from '../vistas';
 import { UnidadFilter } from './QuickFilters';
@@ -259,16 +260,30 @@ export default function ProduccionPage() {
   // tocados en los últimos 30 días). Los abiertos vienen todos y la creación los filtra acá.
   const limites = limitesCreado(creadoDe(columnas));
   const rangoCerrados = cerrados ? `${limites.desde ?? ''}..${limites.hasta ?? ''}` : '';
+  // Solo vale la última lectura: si se cambia el filtro mientras carga, la respuesta vieja no pisa la nueva.
+  const numeroCarga = useRef(0);
   const cargar = async () => {
+    const numero = ++numeroCarga.current;
     setCargando(true);
     try {
       const d = await http<Vista>('GET', `/produccion${qs({ unidades: unidades?.join(','), cerrados: cerrados ? 1 : undefined,
         creado_desde: cerrados ? limites.desde ?? undefined : undefined, creado_hasta: cerrados ? limites.hasta ?? undefined : undefined })}`);
+      if (numero !== numeroCarga.current) return;
       // Con «Ver como» el servidor no deja cambiar nada: la pantalla queda en solo lectura.
       setV(meta.real_user ? { ...d, puede_editar: false } : d); setError(null);
       if (!unidades) { porDefecto.current = d.unidades.join(','); setUnidades(d.unidades); setBase(d.unidades); }
-    } catch (e) { setError((e as Error).message); }
-    setCargando(false);
+    } catch (e) { if (numero === numeroCarga.current) setError((e as Error).message); }
+    if (numero === numeroCarga.current) setCargando(false);
+  };
+  // Para volver a leer con los filtros de ahora (no los del momento en que se hizo el cambio).
+  const recargar = useRef(cargar);
+  recargar.current = cargar;
+  // Pone en pantalla el PDV que devolvió el servidor, salvo que en el medio se haya vuelto a leer todo (entonces se lee
+  // de nuevo, para no mezclar) o que haya otro cambio de ese PDV en camino (lo pone su respuesta).
+  const ponerPdv = (r: { pdv: Pdv | null }, ultimo: boolean, consulta: number) => {
+    if (!ultimo) return;
+    if (consulta !== numeroCarga.current) { recargar.current(); return; }
+    if (r.pdv) setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
   };
   // Las unidades por defecto llegan con la primera carga: no se vuelve a traer lo mismo (entraba dos veces seguidas y la
   // lista se redibujaba entera, como si se trabara).
@@ -282,42 +297,41 @@ export default function ProduccionPage() {
   // Se cargó o cambió una nota de producto: el aviso de los artículos con ese SKU se actualiza.
   useCambioNotas(() => { cargar(); });
 
-  // Editar: se ve el cambio enseguida y se manda a ClickUp; si ClickUp no lo acepta, vuelve como estaba.
+  // Editar: se ve el cambio enseguida y se guarda (de a uno por PDV, edicionProduccion.ts). Si el servidor no lo acepta,
+  // se vuelve a leer cómo quedó: así no se deshacen otros cambios hechos mientras tanto.
   const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown) => {
+    const consulta = numeroCarga.current;
     if (campo === 'pieza') {
       try {
-        const r = await http<{ pdv: Pdv | null }>('POST', `/produccion/${encodeURIComponent(taskId)}/piezas`, { nombre: valor });
-        if (r.pdv) setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
+        const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('POST', `/produccion/${encodeURIComponent(taskId)}/piezas`, { nombre: valor }));
+        ponerPdv(r, ultimo, consulta);
         toast(`Listo: ${String(valor)} quedó como pieza del kit`);
       } catch (e) { toast((e as Error).message, true); throw e; }
       return;
     }
-    const antes = v;
     setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id !== pdv.task_id ? p : aplicar(p, taskId, campo, valor))) });
     try {
-      const r = await http<{ pdv: Pdv | null }>('PATCH', `/produccion/${encodeURIComponent(taskId)}`, { campo, valor });
+      const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('PATCH', `/produccion/${encodeURIComponent(taskId)}`, { campo, valor }));
       revisarFestejos();   // si el pedido pasó a listo para entregar o entregado, Chispín lo festeja (Chispin.tsx)
-      if (r.pdv) setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
+      ponerPdv(r, ultimo, consulta);
     } catch (e) {
-      setV(antes);
       toast((e as Error).message, true);
-      // Reasignar un PDV puede quedar a medias (el PDV sí, algún artículo no): se vuelve a leer lo que quedó.
-      if (campo === 'asignados') cargar();
+      recargar.current();
     }
   };
 
   // Un producto con talles: el mismo cambio en todos sus talles (PATCH /produccion/grupo). Si ClickUp no acepta alguno, los
   // otros quedan y se avisa; la pantalla muestra cómo quedó.
   const editarGrupo = async (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown) => {
-    const antes = v;
+    const consulta = numeroCarga.current;
     setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id !== pdv.task_id ? p : tareas.reduce((x, t) => aplicar(x, t, campo, valor), p))) });
     try {
-      const r = await http<{ pdv: Pdv | null; error: string | null }>('PATCH', '/produccion/grupo', { tareas, campo, valor });
+      const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null; error: string | null }>('PATCH', '/produccion/grupo', { tareas, campo, valor }));
       revisarFestejos();
-      if (r.pdv) setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
+      ponerPdv(r, ultimo, consulta);
       if (r.error) toast(r.error, true);
     } catch (e) {
-      setV(antes);
+      recargar.current();
       toast((e as Error).message, true);
     }
   };

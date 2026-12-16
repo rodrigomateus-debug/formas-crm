@@ -664,7 +664,7 @@ function PropertyEditor({ type, prop, onClose, onSaved }: { type: ObjectType; pr
               <span className="small muted ellipsis" style={{ width: 160 }} title={`Valor interno: ${o.value}`}>{o.value}</span>
               <button className="btn ghost sm" disabled={i === 0} title="Subir" aria-label={`Subir ${o.label}`} onClick={() => moveOpt(i, -1)}>↑</button>
               <button className="btn ghost sm" disabled={i === opts.length - 1} title="Bajar" aria-label={`Bajar ${o.label}`} onClick={() => moveOpt(i, 1)}>↓</button>
-              <button className="btn ghost sm" title="Quitar" aria-label={`Quitar ${o.label}`} onClick={() => setOpts(opts.filter((_, j) => j !== i))}>×</button>
+              <button className="btn ghost sm icon" title="Quitar" aria-label={`Quitar ${o.label}`} onClick={() => setOpts(opts.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>
             </div>
           ))}
           <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setOpts([...opts, { value: '', label: '', nueva: true }])}>+ Opción</button>

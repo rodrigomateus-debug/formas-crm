@@ -564,7 +564,7 @@ function IndexFor({ type }: { type: ObjectType }) {
       filtros={<button className={`btn qf-btn${nFilters ? ' on' : ''}`} onClick={() => setShow('filters')}><Icon name="filter" size={16} />Filtros{nFilters ? ` (${nFilters})` : ''}</button>}
       chips={cfg.groups.flatMap((g, gi) => g.map((f, fi) => (
         <span key={`${gi}-${fi}`} className="chip on">{gi > 0 && fi === 0 ? 'o ' : ''}{describeFilter(meta, type, f)}
-          <button aria-label="Quitar" onClick={() => setCfg((c) => ({ ...c, groups: c.groups.map((gg, i) => i === gi ? gg.filter((_, j) => j !== fi) : gg).filter((gg) => gg.length) }))}>×</button>
+          <button aria-label="Quitar este filtro" title="Quitar este filtro" onClick={() => setCfg((c) => ({ ...c, groups: c.groups.map((gg, i) => i === gi ? gg.filter((_, j) => j !== fi) : gg).filter((gg) => gg.length) }))}><Icon name="x" size={12} /></button>
         </span>
       )))} />
     </>
@@ -836,7 +836,7 @@ function ColMenu({ label, sortable, filterable, first, last, onSort, onFilter, o
   return (
     <>
       <button className="col-menu" aria-label={`Opciones de la columna ${label}`} title="Opciones de la columna"
-        onClick={(e) => { e.stopPropagation(); setAt((e.currentTarget as HTMLElement).getBoundingClientRect()); }}>⋮</button>
+        onClick={(e) => { e.stopPropagation(); setAt((e.currentTarget as HTMLElement).getBoundingClientRect()); }}><Icon name="dots" size={14} /></button>
       {at && createPortal(
         <>
           <div className="cell-veil" onClick={() => setAt(null)} />
@@ -924,7 +924,7 @@ function ColumnsModal({ type, columns, onClose, onApply }: { type: ObjectType; c
               <span className="grow ellipsis">{options.find((o) => o.name === c)?.label ?? c}</span>
               <button className="btn sm ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Subir">↑</button>
               <button className="btn sm ghost" disabled={i === sel.length - 1} onClick={() => move(i, 1)} aria-label="Bajar">↓</button>
-              <button className="btn sm ghost" onClick={() => setSel(sel.filter((x) => x !== c))} aria-label="Quitar">×</button>
+              <button className="btn sm ghost icon" onClick={() => setSel(sel.filter((x) => x !== c))} aria-label="Quitar la columna" title="Quitar la columna"><Icon name="x" size={14} /></button>
             </div>
           ))}
         </div>

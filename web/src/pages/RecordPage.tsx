@@ -751,7 +751,7 @@ function Composer({ type, record, associations, onClose, onSaved }: {
   };
   return (
     <div className="panel composer">
-      <div className="panel-head"><h3>{type === 'task' ? 'Crear tarea' : enCalendar ? 'Agendar reunión' : `Registrar ${ACTIVITY_LABEL[type].toLowerCase()}`}</h3><button className="btn ghost sm" onClick={onClose}>Cancelar</button></div>
+      <div className="panel-head"><h3>{type === 'task' ? 'Crear tarea' : enCalendar ? 'Agendar reunión' : `Registrar ${ACTIVITY_LABEL[type].toLowerCase()}`}</h3><button className="btn sm" onClick={onClose}>Cancelar</button></div>
       <div className="panel-body">
         {(type === 'task' || type === 'email' || type === 'meeting') && (
           <input className="input" autoFocus placeholder={type === 'task' ? 'Título de la tarea' : type === 'email' ? 'Asunto' : 'Título de la reunión'} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} />
@@ -1350,8 +1350,8 @@ function ReferidosCard({ type, record, onChange }: { type: ObjectType; record: C
           {campo('nota', 'Nota (opcional)', { maxLength: 600, placeholder: 'Qué necesita, de dónde lo conoce…' })}
           <div className="small muted">Creamos el contacto, un negocio en Lead a tu nombre y la tarea de contactarlo mañana.</div>
           <div className="row" style={{ gap: 6 }}>
+            <button className="btn sm" type="button" onClick={() => setForm(null)}>Cancelar</button>
             <button className="btn primary sm" type="submit" disabled={guardando || !(form.nombre.trim() || form.empresa.trim()) || !form.contacto.trim()}>{guardando ? 'Guardando…' : 'Guardar referido'}</button>
-            <button className="btn sm ghost" type="button" onClick={() => setForm(null)}>Cancelar</button>
           </div>
         </form>
       )}
@@ -1445,7 +1445,7 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
               <div className="row wrap" style={{ gap: 4 }}>
                 {grupo.empresas.filter((e) => e.name !== nombre).map((e) => <button key={e.id} type="button" className="chip sm" onClick={() => setNombre(e.name)} title="Usar este nombre">{e.name}</button>)}
               </div>
-              <div className="row" style={{ gap: 6 }}><button className="btn sm primary" type="submit" disabled={!nombre.trim()}>Guardar</button><button className="btn sm" type="button" onClick={() => setNombre(null)}>Cancelar</button></div>
+              <div className="row" style={{ gap: 6 }}><button className="btn sm" type="button" onClick={() => setNombre(null)}>Cancelar</button><button className="btn sm primary" type="submit" disabled={!nombre.trim()}>Guardar</button></div>
             </form>
           )}
         </div>

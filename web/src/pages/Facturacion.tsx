@@ -454,8 +454,8 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
               <textarea className="input" style={{ minHeight: 60 }} autoFocus placeholder="Algo que el agente tenga que saber (opcional): «parcial, solo 200 unidades», «con fecha del mes anterior»…"
                 value={pidiendo} onChange={(e) => setPidiendo(e.target.value)} />
               <div className="row" style={{ gap: 6 }}>
+                <button className="btn sm" onClick={() => setPidiendo(null)}>Cancelar</button>
                 <button className="btn primary sm" disabled={ocupado} onClick={() => hacer(() => http('POST', `/records/order/${record.id}/facturacion`, { nota: pidiendo }), 'Pedida: el agente la revisa y te avisa')}><Icon name="receipt" size={14} />Pedir factura</button>
-                <button className="btn ghost sm" onClick={() => setPidiendo(null)}>Cancelar</button>
               </div>
               <div className="small muted">El agente revisa el pedido{d.agente?.proxima ? ` (${cuandoTanda(d.agente.proxima)} a más tardar)` : ''}. {d.agente?.directa ? ' Si es un caso normal, la emite solo; si encuentra algo nuevo, la deja para que la aprueben.' : ' La factura sale cuando alguien la aprueba.'}</div>
             </div>

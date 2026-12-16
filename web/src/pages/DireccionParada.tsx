@@ -81,7 +81,7 @@ export function EditarDireccion({ p, pedidos, onListo }: { p: ParadaDir; pedidos
         {p.company_id && <label>Horario de recepción<input className="input sm" value={horario} onChange={(e) => setHorario(e.target.value)} placeholder="9 a 13" /></label>}
       </div>
       <p className="muted small" style={{ margin: 0 }}>Lo que hay que saber al llegar (por dónde entrar, por quién preguntar) va en las <b>anotaciones de logística</b>: el ícono de la nota en la tarjeta.</p>
-      <div className="acciones"><button type="button" className="btn sm ghost" onClick={() => onListo()}>Cancelar</button><button type="submit" className="btn sm primary" disabled={guardando || !direccion.trim()}>Guardar</button></div>
+      <div className="acciones"><button type="button" className="btn sm" onClick={() => onListo()}>Cancelar</button><button type="submit" className="btn sm primary" disabled={guardando || !direccion.trim()}>Guardar</button></div>
     </form>
   );
 }

@@ -387,7 +387,7 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
   const ed = !!n?.puede.editar, tr = !!n?.puede.tratar, cl = !!n?.puede.cliente;
   return (
     <Drawer title={n ? `${n.codigo}${n.empresa || n.cliente ? ` · ${n.empresa ?? n.cliente}` : ''}` : 'No conformidad'} onClose={onClose}
-      actions={n?.puede.borrar ? <button type="button" className="btn ghost icon" title="Borrar" aria-label="Borrar" onClick={borrar}><Icon name="trash" size={16} /></button> : undefined}
+      actions={n?.puede.borrar ? <button type="button" className="btn ghost icon danger" title="Borrar" aria-label="Borrar" onClick={borrar}><Icon name="trash" size={16} /></button> : undefined}
       footer={n && (ed || tr) ? <><span className="grow" /><button type="button" className="btn" disabled={!sucio} onClick={() => setCambios({})}>Descartar</button>
         <button type="button" className="btn primary" disabled={!sucio || guardando} onClick={() => guardar()}>{guardando ? 'Guardando…' : 'Guardar'}</button></> : undefined}>
       {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}

@@ -424,7 +424,7 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
   const elegida = gente.find((p) => p.clave === sel) ?? null;
   return (
     <Modal wide title={d?.documento.nombre ?? 'Documento'} onClose={onClose} footer={<>
-      {puedeQuitar && <button className="btn ghost" onClick={quitar}><Icon name="trash" size={16} />Quitar</button>}
+      {puedeQuitar && <button className="btn ghost danger" onClick={quitar}><Icon name="trash" size={16} />Quitar</button>}
       <a className="btn" href={`/api/documentos/${id}/archivo`} target="_blank" rel="noreferrer"><Icon name="eye" size={16} />Ver PDF</a>
       <button className="btn primary" onClick={() => setNuevo(true)}><Icon name="plus" size={16} />Crear enlace</button>
     </>}>

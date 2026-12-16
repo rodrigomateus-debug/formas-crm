@@ -868,8 +868,8 @@ function DelEquipo({ s, puede, equipo, onGuardar, onSubir, onTraer, onDesvincula
       <label className="row" style={{ gap: 6, alignItems: 'flex-start' }}><input type="checkbox" checked={sinc} onChange={(e) => setSinc(e.target.checked)} />
         <span>Sincronizada: si alguien la cambia, las plantillas que la usan muestran un aviso para revisarla y actualizarla. Sin esto, se copia y cada plantilla la cambia por su lado.</span></label>
       <div className="row" style={{ gap: 6 }}>
+        <button type="button" className="btn sm" onClick={() => setAbierto(false)}>Cancelar</button>
         <button type="button" className="btn sm primary" disabled={!nombre.trim()} onClick={() => { onGuardar(nombre.trim(), sinc); setAbierto(false); setNombre(''); }}>Guardar</button>
-        <button type="button" className="btn sm ghost" onClick={() => setAbierto(false)}>Cancelar</button>
       </div>
     </div>
   );

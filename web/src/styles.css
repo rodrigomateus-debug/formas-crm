@@ -4152,3 +4152,7 @@ button.chip.filtro { font-family: inherit; line-height: 1; height: 32px; padding
 .mostrar-flecha.abierta { transform: rotate(-90deg); }
 .btn.mostrar { padding-inline: 6px 10px; }
 @media (prefers-reduced-motion: reduce) { .mostrar-flecha { transition: none; } }
+
+/* Peligro en íconos: el tacho suelto queda gris y se pone rojo al pasar el mouse (docs/BOTONES.md, tipo 4). */
+.btn.ghost.icon.danger { color: var(--ui-ink-2); }
+.btn.ghost.icon.danger:hover, .btn.ghost.icon.danger:focus-visible { color: var(--ui-negative-ink); background: var(--ui-negative-soft); }

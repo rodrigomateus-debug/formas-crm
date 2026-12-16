@@ -298,7 +298,7 @@ function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
                         <td><Link to={recordUrl('contact', m.id)} target="_blank">{m.name || '(sin nombre)'}</Link></td>
                         <td>{m.email ?? '—'}</td>
                         <td>{m.empresa ?? '—'}</td>
-                        {tipo === 'fijo' && puede && <td><button className="btn sm ghost" onClick={() => quitar(m.id)}>Quitar</button></td>}
+                        {tipo === 'fijo' && puede && <td><button className="btn sm ghost danger" onClick={() => quitar(m.id)}>Quitar</button></td>}
                       </tr>
                     ))}
                   </tbody>

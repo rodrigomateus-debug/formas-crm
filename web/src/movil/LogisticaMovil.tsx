@@ -558,7 +558,7 @@ function RemitoMovil({ r, revisado, onCambio }: { r: Remito; revisado: boolean; 
               : <button type="button" className="btn" disabled={ocupado} onClick={() => setBuscar(true)}><Icon name="search" size={14} />Es de otro pedido</button>}
             <div className="m-remito-sec">
               <button type="button" className="btn ghost sm" disabled={ocupado} onClick={() => accion({ accion: 'releer' }, 'Remito leído de nuevo')}>{ocupado ? 'Un momento…' : 'Leer de nuevo'}</button>
-              <button type="button" className="btn ghost sm" disabled={ocupado} onClick={() => { if (confirm('¿Descartar este remito? No va a contar para ninguna entrega.')) void accion({ accion: 'descartar' }, 'Remito descartado'); }}>Descartar</button>
+              <button type="button" className="btn ghost sm danger" disabled={ocupado} onClick={() => { if (confirm('¿Descartar este remito? No va a contar para ninguna entrega.')) void accion({ accion: 'descartar' }, 'Remito descartado'); }}>Descartar</button>
             </div>
             {enLaCompu && <small className="muted">Para elegir a qué producto va cada renglón, o si es de varios pedidos, abrilo en Entregas en la compu.</small>}
           </div>

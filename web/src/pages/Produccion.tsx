@@ -264,7 +264,8 @@ export default function ProduccionPage() {
     try {
       const d = await http<Vista>('GET', `/produccion${qs({ unidades: unidades?.join(','), cerrados: cerrados ? 1 : undefined,
         creado_desde: cerrados ? limites.desde ?? undefined : undefined, creado_hasta: cerrados ? limites.hasta ?? undefined : undefined })}`);
-      setV(d); setError(null);
+      // Con «Ver como» el servidor no deja cambiar nada: la pantalla queda en solo lectura.
+      setV(meta.real_user ? { ...d, puede_editar: false } : d); setError(null);
       if (!unidades) { porDefecto.current = d.unidades.join(','); setUnidades(d.unidades); setBase(d.unidades); }
     } catch (e) { setError((e as Error).message); }
     setCargando(false);

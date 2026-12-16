@@ -653,6 +653,10 @@ export function Cargando({ texto = 'Cargando…', chico, pantalla }: { texto?: s
   );
 }
 
+// Solo para mirar: rol «Solo mira» o un superadmin usando «Ver como» (el servidor rechaza cualquier cambio en los dos
+// casos). La pantalla esconde lo que no se puede hacer en vez de dejarlo tocar y contestar con un error.
+export const soloMira = (meta: Pick<Meta, 'me' | 'real_user'>) => !!meta.real_user || meta.me.role === 'viewer';
+
 export const ACTIVITY_LABEL: Record<Activity['type'], string> = {
   note: 'Nota', email: 'Email', call: 'Llamada', meeting: 'Reunión', task: 'Tarea', whatsapp: 'WhatsApp',
 };

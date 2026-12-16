@@ -31,7 +31,26 @@ Al guardar una idea le llega un avión de papel. Chispín abre los ojos y junta 
 También hace ese gesto en el aviso de ideas nuevas. Se pone los anteojos con el moño de Formas al confirmar
 tu voto o al tocar su retrato. Cuando una idea se concreta, salta entre papelitos.
 
-Al ganar un negocio levanta la copa. Cuando entra el anticipo se pone los anteojos y reparte billetes.
+Al pasar un negocio a **Cierre ganado**, Chispín festeja según el importe confirmado. Los cortes incluyen
+el valor indicado. Para negocios en dólares, la escala de festejos usa la equivalencia de la tabla de Formas
+de $1.465 por US$1. Esto solo elige la animación. El negocio conserva su importe y su moneda.
+
+| Desde (ARS) | Desde (USD) | Festejo |
+| ---: | ---: | --- |
+| Sin monto o por debajo del primer corte | — | Saltito con unos papelitos |
+| $293.000 | 200 | Doble saltito con la copa |
+| $439.500 | 300 | Levanta la copa y salta más alto |
+| $732.500 | 500 | Golazo con lluvia de papelitos |
+| $1.465.000 | 1.000 | Se acomoda los anteojos |
+| $2.197.500 | 1.500 | Más pasos y más papelitos |
+| $2.930.000 | 2.000 | Sale a bailar con reflectores |
+| $4.395.000 | 3.000 | Pista con bola de espejos |
+| $8.790.000 | 6.000 | Vuelta olímpica con cinta celeste y blanca |
+| $14.650.000 | 10.000 | Se suma la hinchada |
+| $43.950.000 | 30.000 | Estadio con la tribuna haciendo la ola |
+| $87.900.000 | 60.000 | Se rompe el marcador y Chispín recibe la corona |
+
+Cuando entra el anticipo se pone los anteojos y reparte billetes.
 Al quedar listo un pedido recibe la caja y aplaude. Cuando se entrega despide al camión y muestra la tilde.
 Podés cortar el festejo con **Saltear**, con **Escape** o tocando el personaje. Si activás la opción de reducir
 movimiento del sistema, siguen apareciendo los mensajes y se omiten las animaciones.

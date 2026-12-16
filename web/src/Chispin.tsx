@@ -1,9 +1,11 @@
 import './chispin.css';
 import { ChispinDia } from './ChispinDia';
+import { EscenaVictoria } from './EscenaVictoria';
+import { victoriaPorMonto, type Victoria } from './victorias';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AvisoError, http, useMeta, useToast, Icon, fmtDate, fmtRelative, fmtMoney, userOf, CINTA, type Stage } from './lib';
+import { AvisoError, http, useMeta, useToast, Icon, fmtDate, fmtRelative, fmtMoney, userOf, CINTA, type CrmRecord, type Stage } from './lib';
 import { UserAvatar, etapaPedidoSlug } from './components';
 import { useFloating } from './Select';
 import { agruparProductos, svgIcono, type Subcategoria } from './iconosProducto';
@@ -74,14 +76,14 @@ function enviarAvion(cara: HTMLElement | null) {
   setTimeout(() => avion.remove(), 600);
 }
 
-export function festejar(desde?: HTMLElement | null) {
+export function festejar(desde?: HTMLElement | null, cantidad = 34) {
   if (reducido()) return;
   const r = desde?.getBoundingClientRect();
   const x = r ? r.left + r.width / 2 : innerWidth - 60, y = r ? r.top + r.height / 2 : innerHeight - 60;
   const capa = document.createElement('div');
   capa.className = 'chispin-papelitos';
   capa.style.left = `${x}px`; capa.style.top = `${y}px`;
-  for (let k = 0; k < 34; k++) {
+  for (let k = 0; k < cantidad; k++) {
     const p = document.createElement('i');
     const ang = (-160 + Math.random() * 140) * (Math.PI / 180), dist = 70 + Math.random() * 150;
     p.style.setProperty('--dx', `${Math.cos(ang) * dist}px`);
@@ -96,19 +98,21 @@ export function festejar(desde?: HTMLElement | null) {
 }
 
 // ---------- Negocio ganado (pedido de Rodrigo del 19/11/2026) ----------
-// Cuando un negocio pasa a una etapa ganada (tablero, ficha, vista previa o celular), llueven papelitos por toda la
-// pantalla y Chispín salta y te felicita por tu nombre. Si el negocio es de otra persona (una gerente que lo mueve),
-// felicita a esa persona.
+// El mismo festejo por importe en tablero, ficha, vista previa y celular. Se felicita a la persona dueña del negocio.
 export interface NegocioGanado { nombre: string; monto?: unknown; moneda?: string; duenio?: unknown }
 let ganadoDesdeAfuera: ((n: NegocioGanado, tipo: 'ganado' | 'anticipo') => void) | null = null;
 // Solo «Cierre ganado» (no otras etapas que cuentan como ganadas, como «Lead calificado» o «Pedido completo»).
 export const esGanada = (s?: Stage | null) => !!s?.is_closed && !!s?.is_won && /ganad/i.test(s.label);
 // Para llamar después de guardar el cambio de etapa: festeja solo si entra a ganada desde una que no lo era.
-export function siGano(antes: Stage | null | undefined, despues: Stage | null | undefined, n: NegocioGanado) {
-  if (esGanada(despues) && !esGanada(antes)) festejarGanado(n);
+export function siGano(antes: Stage | null | undefined, despues: Stage | null | undefined, negocio: CrmRecord, extra: Record<string, unknown>) {
+  if (!esGanada(despues) || esGanada(antes)) return;
+  // El importe o la moneda pueden haberse completado en el mismo paso del cierre.
+  const props = { ...negocio.props, ...extra };
+  festejarGanado({ nombre: negocio.name, monto: props.amount, moneda: props.deal_currency_code, duenio: props.owner_id });
 }
 export function festejarGanado(n: NegocioGanado) {
-  if (ganadoDesdeAfuera) ganadoDesdeAfuera(n, 'ganado'); else lluvia();
+  if (ganadoDesdeAfuera) ganadoDesdeAfuera(n, 'ganado');
+  else lluvia(false, victoriaPorMonto(n.monto, n.moneda).lluvia);
 }
 
 // ---------- Cierre ganado al estilo «Steamboat Willie» (pedido de Rodrigo del 20/11/2026, por ahora solo para Mili) ----------
@@ -198,11 +202,12 @@ export function siFestejaPedido(tipo: string, prop: string, antes: unknown, desp
   ganadoDesdeAfuera({ nombre: rec.name, monto: rec.props.hs_total_price, moneda: rec.props.hs_currency_code, duenio: rec.props.owner_id }, 'anticipo');
 }
 
-function lluvia(plata = false) {
-  if (reducido()) return;
+function lluvia(plata = false, intensidad = 1) {
+  if (!intensidad || reducido()) return;
   const capa = document.createElement('div');
   capa.className = `chispin-lluvia${plata ? ' plata' : ''}`;
-  const cuantos = plata ? Math.max(24, Math.min(60, Math.round(innerWidth / 26))) : Math.max(50, Math.min(150, Math.round(innerWidth / 9)));
+  const cuantos = plata ? Math.max(24, Math.min(60, Math.round(innerWidth / 26)))
+    : Math.round(Math.max(50, Math.min(130, innerWidth / 9)) * intensidad);
   for (let k = 0; k < cuantos; k++) {
     const p = document.createElement('i');
     p.style.left = `${Math.random() * 100}%`;
@@ -479,7 +484,7 @@ function Anteojos() {
 type Animo = '' | 'saluda' | 'mira' | 'feliz' | 'duerme' | 'traga' | 'pide' | 'tira' | 'victoria' | 'embala' | 'recibe' | 'despide' | 'entregado';
 
 function Personaje({ animo, lampara, ojosRef, anteojos = false, acomoda = false }: {
-  animo: Animo; lampara: boolean; ojosRef: React.RefObject<HTMLSpanElement>; anteojos?: boolean; acomoda?: boolean;
+  animo: Animo; lampara: boolean; ojosRef?: React.RefObject<HTMLSpanElement>; anteojos?: boolean; acomoda?: boolean;
 }) {
   return (
     <span className={`chispin-bicho ${animo}${animo === 'victoria' || animo === 'entregado' ? ' feliz' : ''}${anteojos ? ' anteojos' : ''}${acomoda ? ' acomoda' : ''}`} aria-hidden="true">
@@ -505,6 +510,13 @@ function Personaje({ animo, lampara, ojosRef, anteojos = false, acomoda = false 
         <Anteojos />
       </span>
       <span className="chispin-mano izq"><span className="chispin-fajo" /></span><span className="chispin-mano der" />
+      {animo === 'victoria' &&
+        <svg className="chispin-corona" viewBox="0 0 44 28">
+          <path d="M3 6l10 8L22 3l9 11 10-8-5 18H8Z" fill="#ffdc48" stroke="#ff9f16" strokeWidth="2" strokeLinejoin="round" />
+          <path d="M8 22h28" stroke="#fff8b9" strokeWidth="3" strokeLinecap="round" />
+          <path d="M22 10l3 5-3 4-3-4Z" fill="#554bf2" />
+          <g fill="#fff39a"><circle cx="3" cy="6" r="3"/><circle cx="22" cy="3" r="3"/><circle cx="41" cy="6" r="3"/></g>
+        </svg>}
       {animo === 'victoria' &&
         <svg className="chispin-premio" viewBox="0 0 36 40" fill="none">
           <path d="M10 6H3q0 13 11 13m12-13h7q0 13-11 13M18 22v11" stroke="#ed900c" strokeWidth="4" />
@@ -535,7 +547,8 @@ export default function Chispin() {
   const [dia, setDia] = useState(false);
   const ojosCab = useRef<HTMLSpanElement>(null);
   const [escondido, setEscondido] = useState(() => leer('escondido') === '1');
-  const [globo, setGlobo] = useState<{ texto: string; tipo: 'charla' | 'nuevas' | 'festejo' | 'hola' } | null>(null);
+  const [globo, setGlobo] = useState<{ texto: string; tipo: 'charla' | 'nuevas' | 'festejo' | 'hola'; victoria?: Victoria } | null>(null);
+  const nroVictoria = useRef(0);
   const [animo, setAnimo] = useState<Animo>('');
   const [resaltar, setResaltar] = useState<number | null>(null);
   const [visto, setVisto] = useState(() => Number(leer('visto') ?? 0));
@@ -638,18 +651,24 @@ export default function Chispin() {
         festejoT.current = [...timers, setTimeout(() => setAnimo(''), 2600), setTimeout(() => setFestejando(false), dura)];
         return;
       }
-      lluvia();
+      const v = victoriaPorMonto(n.monto, n.moneda);
+      nroVictoria.current++;
       const texto = ajeno
         ? `¡Ganó ${primerNombre(ajeno.name)}! 🏆 ${negocio}. ¡Mandale un aplauso!`
         : FELICITACIONES[Math.floor(Math.random() * FELICITACIONES.length)](primerNombre(meta.me.name) || 'campeón/a', negocio);
       setAbierto(false); setFestejando(true); setAnimo('victoria');
-      setGlobo({ tipo: 'festejo', texto });
+      setGlobo({ tipo: 'festejo', texto, victoria: v });
       festejoT.current = [
-        setTimeout(() => festejar(botonRef.current), 250),
-        setTimeout(() => festejar(botonRef.current), 1100),
-        setTimeout(() => setAnimo(''), 2600),
-        setTimeout(() => { setFestejando(false); setGlobo((g) => (g?.texto === texto ? null : g)); }, 9000),
+        setTimeout(() => setAnimo(''), v.ms),
+        setTimeout(() => { setFestejando(false); setGlobo((g) => (g?.texto === texto ? null : g)); }, Math.max(9000, v.ms + 4800)),
       ];
+      if (reducido()) return;
+      lluvia(false, v.lluvia);
+      const tandas = v.ms >= 5000 ? [260, 1800, 3400] : v.ms >= 2600 ? [250, 1250] : [240];
+      for (const ms of tandas) festejoT.current.push(setTimeout(() => festejar(botonRef.current, v.papelitos), ms));
+      if (v.escena === 'facha' || v.escena === 'baile' || v.escena === 'disco') {
+        festejoT.current.push(setTimeout(() => ponerAnteojos(true), 350), setTimeout(() => ponerAnteojos(false), v.ms - 810));
+      }
     };
     return () => { ganadoDesdeAfuera = null; };
   }, [meta, yo, ponerAnteojos, limpiarFestejo]);
@@ -857,10 +876,14 @@ export default function Chispin() {
   const cambiarSeccion = (v: boolean) => { if (v !== dia) { cancelarGestos(); setDia(v); } };
   const esconder = (v: boolean) => { setEscondido(v); guardar('escondido', v ? '1' : '0'); setGlobo(null); cerrar(); };
   const enViaje = animo === 'embala' || animo === 'despide';
+  const victoria = animo === 'victoria' && !reducido() ? globo?.victoria : undefined;
+  const enEscena = victoria && !['salto', 'copa', 'facha'].includes(victoria.escena);
   const lampara = abierto || nuevas > 0 || festejando || animo === 'mira' || globo?.tipo === 'festejo';
 
   return createPortal(
-    <div className={`chispin-zona${(escondido || estorba) && !abierto && !festejando ? ' escondido' : ''}${abierto ? ' abierto' : ''}${festejando ? ' festejando' : ''}`}>
+    <div className={`chispin-zona${(escondido || estorba) && !abierto && !festejando ? ' escondido' : ''}${abierto ? ' abierto' : ''}${festejando ? ' festejando' : ''}`}
+      data-victoria={victoria?.escena} style={victoria && { '--duracion': `${victoria.ms}ms`, '--saltos': victoria.saltos } as CSSProperties}>
+      {victoria && enEscena && <EscenaVictoria key={`escena-${nroVictoria.current}`} victoria={victoria} hincha={<Personaje animo="feliz" lampara />} />}
       {abierto && <div className="chispin-velo" onClick={cerrar} aria-hidden="true" />}
       {abierto && <PanelChispin dia={dia} setDia={cambiarSeccion} esconder={() => esconder(true)} cerrar={cerrar}
         animo={animo} anteojos={anteojos} acomoda={acomoda} ojosRef={ojosCab} saludar={facha}>
@@ -885,10 +908,10 @@ export default function Chispin() {
         <button type="button" className="chispin-saltear" onClick={saltear} title="Cortar el festejo (Esc)">Saltear</button>
       )}
       {globo && !abierto && !estorba && (
-        <div className={`chispin-globo ${globo.tipo}${enViaje ? ' en-viaje' : ''}`} role="status">
+        <div className={`chispin-globo ${globo.tipo}${enViaje || enEscena ? ' en-viaje' : ''}`} role="status">
           {festejando ? <>
             <div className="chispin-festejo-cab">
-              <b><Icon name="spark" size={17} />{animo === 'embala' ? 'Pedido listo' : animo === 'despide' ? 'Entregado' : 'Chispín'}</b>
+              <b><Icon name="spark" size={17} />{animo === 'embala' ? 'Pedido listo' : animo === 'despide' ? 'Entregado' : globo.victoria?.titulo ?? 'Chispín'}</b>
               <button type="button" onClick={saltear} title="Saltear el festejo (Esc)">Saltear <Icon name="x" size={13} /></button>
             </div>
             <span>{globo.texto}</span>
@@ -898,7 +921,7 @@ export default function Chispin() {
           </>}
         </div>
       )}
-      <div className="chispin-lugar" hidden={abierto}>
+      <div className="chispin-lugar" key={nroVictoria.current} hidden={abierto}>
         <button ref={botonRef} type="button" className="chispin" onClick={() => (festejando ? saltear() : escondido && !estorba ? esconder(false) : abrir())}
           onPointerEnter={() => setAnimo((a) => (a === '' || a === 'duerme' ? 'mira' : a))} onPointerLeave={() => setAnimo((a) => (a === 'mira' ? '' : a))}
           onFocus={() => setAnimo((a) => a || 'mira')} onBlur={() => setAnimo((a) => a === 'mira' ? '' : a)}

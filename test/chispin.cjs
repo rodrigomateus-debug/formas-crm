@@ -155,6 +155,61 @@ test('Solo pide votos al confirmar la idea, sin vuelo ni movimiento si está red
   assert.equal(await page.locator('.chispin-bicho.pide').count(), 0);
 });
 
+test('El aviso de una idea nueva pide votos desde la esquina hasta abrir el buzón', async (t) => {
+  const page = await pagina(t);
+  await page.addInitScript(() => localStorage.setItem('chispin.hola', '1'));
+  await page.route('**/api/ideas', (r) => r.fulfill({ json: { ideas: [{ ...idea, user_id: 9001 }] } }));
+  await page.goto('/contacts');
+  const aviso = page.locator('.chispin-globo.nuevas');
+  await aviso.waitFor();
+  await page.locator('button.chispin .pide').waitFor();
+  await aviso.locator('.chispin-globo-texto').click();
+  await page.locator('.chispin-panel').waitFor();
+  assert.equal(await page.locator('.chispin-bicho.pide').count(), 0);
+});
+
+test('Solo un cierre confirmado arma el estadio y se puede saltear sin dejar efectos', async (t) => {
+  const page = await pagina(t);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.route('**/api/ideas', (r) => r.fulfill({ json: { ideas: [] } }));
+  await page.route('**/api/meta', async (r) => {
+    const meta = await (await r.fetch()).json();
+    meta.pipelines = [{ id: 'ventas', label: 'Ventas', config: {}, stages: [
+      { id: 'abierto', label: 'En curso', probability: .5, is_closed: 0, is_won: 0, config: {} },
+      { id: 'ganado', label: 'Cierre ganado', probability: 1, is_closed: 1, is_won: 1, config: { required_props: ['amount'] } },
+    ] }];
+    return r.fulfill({ json: meta });
+  });
+  let fallo = true;
+  const record = { id: 90, name: 'Kit de bienvenida', type: 'deal', tags: [],
+    props: { pipeline: 'ventas', dealstage: 'abierto', deal_currency_code: 'ARS' } };
+  await page.route('**/api/records/deal/90', (r) => {
+    if (r.request().method() === 'PATCH') {
+      if (fallo) return r.fulfill({ status: 409, json: { error: 'Cierre rechazado' } });
+      Object.assign(record.props, r.request().postDataJSON().props);
+      return r.fulfill({ json: record });
+    }
+    return r.fulfill({ json: { record, associations: { company: [], contact: [], order: [] } } });
+  });
+  await page.goto('/deals/90');
+  const cerrar = async () => {
+    await boton(page.locator('.stagebar'), 'Cierre ganado').click();
+    const modal = page.getByRole('dialog', { name: /Cierre ganado/ });
+    await modal.locator('input').fill('87900000');
+    await boton(modal, 'Guardar').click();
+  };
+  await cerrar();
+  await ver(page, 'Cierre rechazado');
+  assert.equal(await page.locator('.chispin-zona.festejando').count(), 0);
+  fallo = false;
+  await cerrar();
+  await page.locator('[data-victoria="record"] .victoria-grito').waitFor();
+  assert.equal(await page.locator('.victoria-hincha').count(), 9);
+  await boton(page, 'Saltear').click();
+  await page.locator('.chispin-zona.festejando').waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.chispin-lluvia,.chispin-papelitos,.victoria-escena').count(), 0);
+});
+
 test('Desde una ficha se ven solo sus tareas y el cambio de filtro descarta los resultados previos', async (t) => {
   const page = await pagina(t);
   await page.route('**/api/ideas', (r) => r.fulfill({ json: { ideas: [] } }));

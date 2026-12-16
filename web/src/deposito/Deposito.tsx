@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, UNIDADES, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
-import { desgloseBultos, MEDIDAS, SIN_BULTOS, textoBultos, totalBultos, type Bultos } from '../bultos';
+import { MEDIDAS, textoBultos, totalBultos, type Bultos } from '../bultos';
 import './deposito.css';
 
 // «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
@@ -26,9 +26,12 @@ interface Producto {
 interface Tarjeta {
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
   cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; hecho: boolean;
-  bultos: Bultos | null; notas: string[]; avisos: string[]; comercial: string | null; responsables: string[]; productos: Producto[];
+  bultos: Bultos | null; renglones: Renglon[] | null; notas: string[]; avisos: string[]; comercial: string | null; responsables: string[]; productos: Producto[];
   pedido_id: number | null; chat: { total: number; sin_leer: number } | null;
 }
+// Un renglón de bultos (16/12/2026): cantidad + medida + a qué productos va (ninguno = todo el pedido; varios = combinados).
+type Medida = '40x30' | '60x40' | 'otra';
+interface Renglon { cantidad: number | null; medida: Medida; detalle: string | null; productos: string[] }
 interface Dia { fecha: string; nombre: NombreDia; sale: number; entra: number; pendientes: number; total: number; faltan: number; problemas: number }
 interface DiaDeposito { hoy: string; dias: Dia[]; tarjetas: Tarjeta[]; motivos: string[] }
 
@@ -704,39 +707,87 @@ function ProductoCtl({ t, p, motivos, verifica, onCambio }: { t: Tarjeta; p: Pro
 }
 
 // Los bultos de la tarjeta: tres contadores grandes (40×30, 60×40, otros). Se guardan al tocar «Guardar».
+const MEDIDAS_RENGLON: Array<{ k: Medida; nombre: string }> = [{ k: '40x30', nombre: '40×30' }, { k: '60x40', nombre: '60×40' }, { k: 'otra', nombre: 'Otra' }];
+// Lo que había sin detalle (anotado desde la Ruta o el Cronograma, o antes de los renglones): un renglón por medida.
+function renglonesDe(t: Tarjeta): Renglon[] {
+  if (t.renglones?.length) return t.renglones.map((r) => ({ ...r }));
+  const b = t.bultos;
+  const rs: Renglon[] = b ? MEDIDAS.flatMap((m, i) => (b[m.k] ? [{ cantidad: b[m.k], medida: MEDIDAS_RENGLON[i].k, detalle: null, productos: [] }] : [])) : [];
+  return rs.length ? rs : [{ cantidad: null, medida: '40x30', detalle: null, productos: [] }];
+}
+const medidaTexto = (r: Renglon) => (r.medida === 'otra' ? (r.detalle ? r.detalle.replace(/x/gi, '×') : 'otra medida') : r.medida.replace('x', '×'));
+// «3 de 40×30 (Botella) · 2 de 60×40 (Mate + Gorra)».
+function desgloseRenglones(rs: Renglon[], t: Tarjeta) {
+  return rs.filter((r) => r.cantidad).map((r) => {
+    const ps = r.productos.map((id) => t.productos.find((p) => p.id === id)).filter(Boolean).map((p) => lindo(p!.nombre));
+    return `${num.format(r.cantidad!)} de ${medidaTexto(r)}${ps.length ? ` (${ps.join(' + ')})` : ''}`;
+  }).join(' · ');
+}
+
 function BultosCtl({ t, onCambio }: { t: Tarjeta; onCambio: () => void }) {
-  // Se guardan solos un segundo después del último + o − (antes había que acordarse de «Guardar», y al cambiar de tarjeta
-  // se perdían: crítica del 16/12/2026). Si se cambia de tarjeta antes de ese segundo, se guardan igual.
+  // Bultos en renglones (pedido del depósito, 16/12/2026: «100 botellas vienen en 3 bultos de 30x40 y los 50 mates en 2
+  // bultos, o a veces vienen combinados»): cada renglón es cantidad + medida + a qué productos va; el total sale solo.
+  // Se guardan solos un segundo después del último cambio, y al cambiar de tarjeta se guardan igual.
   const toast = useToast();
-  const [b, setB] = useState<Bultos>(t.bultos ?? SIN_BULTOS);
+  const [rs, setRs] = useState<Renglon[]>(() => renglonesDe(t));
   const [estado, setEstado] = useState<'' | 'guardando' | 'guardado'>('');
-  const pendiente = useRef<{ clave: string; b: Bultos } | null>(null);
+  const pendiente = useRef<{ clave: string; rs: Renglon[] } | null>(null);
   const timer = useRef<number>();
   const enviar = useCallback(() => {
     const x = pendiente.current; pendiente.current = null; window.clearTimeout(timer.current);
     if (!x) return;
     setEstado('guardando');
-    http('POST', '/deposito/bultos', { tarjeta: x.clave, ...x.b }).then(() => { setEstado('guardado'); onCambio(); },
+    const renglones = x.rs.filter((r) => r.cantidad).map((r) => ({ cantidad: r.cantidad, medida: r.medida, detalle: r.detalle, productos: r.productos }));
+    http('POST', '/deposito/bultos', { tarjeta: x.clave, renglones }).then(() => { setEstado('guardado'); onCambio(); },
       (e: Error) => { setEstado(''); toast(`No se guardaron los bultos: ${e.message}`, true); });
   }, [onCambio, toast]);
-  useEffect(() => { if (!pendiente.current) setB(t.bultos ?? SIN_BULTOS); }, [t.bultos?.c40, t.bultos?.c60, t.bultos?.otros]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setEstado(''); setB(t.bultos ?? SIN_BULTOS); return () => enviar(); }, [t.clave]); // eslint-disable-line react-hooks/exhaustive-deps
-  const cambiar = (k: keyof Bultos, v: number | null) => {
-    const n = { ...b, [k]: v ?? 0 };
-    setB(n); setEstado('');
-    pendiente.current = { clave: t.clave, b: n };
+  const firma = JSON.stringify([t.bultos, t.renglones]);
+  useEffect(() => { if (!pendiente.current) setRs(renglonesDe(t)); }, [firma]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setEstado(''); setRs(renglonesDe(t)); return () => enviar(); }, [t.clave]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cambiar = (n: Renglon[], ya = false) => {
+    setRs(n); setEstado('');
+    pendiente.current = { clave: t.clave, rs: n };
     window.clearTimeout(timer.current);
-    timer.current = window.setTimeout(enviar, 1000);
+    timer.current = window.setTimeout(enviar, ya ? 0 : 1000);
   };
-  const total = totalBultos(b);
+  const editar = (i: number, cambio: Partial<Renglon>) => cambiar(rs.map((r, k) => (k === i ? { ...r, ...cambio } : r)));
+  const total = rs.reduce((a, r) => a + (r.cantidad ?? 0), 0);
+  const varios = t.productos.length > 1;
   return (
     <div className="dep-bultos-ctl">
       <div className="dep-bultos-cab"><Icon name="box" size={22} /><b>{total ? textoBultos(total) : 'Bultos'}</b>
-        <span>{total ? desgloseBultos(b) : 'Todavía no se anotaron'}</span>
+        <span>{total ? desgloseRenglones(rs, t) : 'Todavía no se anotaron'}</span>
         <span className="dep-bultos-estado" role="status">{estado === 'guardando' ? 'Guardando…' : estado === 'guardado' ? '✓ Guardado' : pendiente.current ? 'Sin guardar…' : ''}</span></div>
-      <div className="dep-bultos-fila">
-        {MEDIDAS.map((m) => <Contador key={m.k} etiqueta={m.nombre} esperado={null} valor={b[m.k]} onCambio={(v) => cambiar(m.k, v)} />)}
-      </div>
+      {rs.map((r, i) => (
+        <div key={i} className="dep-renglon">
+          <Contador etiqueta="Bultos" esperado={null} valor={r.cantidad} onCambio={(v) => editar(i, { cantidad: v })} />
+          <div className="dep-renglon-op" role="group" aria-label="Medida">
+            <span className="dep-renglon-et">de</span>
+            {MEDIDAS_RENGLON.map((m) => (
+              <button key={m.k} type="button" className={`dep-op${r.medida === m.k ? ' activo' : ''}`} aria-pressed={r.medida === m.k}
+                onClick={() => editar(i, { medida: m.k, detalle: m.k === 'otra' ? r.detalle : null })}>{m.nombre}</button>
+            ))}
+            {r.medida === 'otra' && <input className="dep-renglon-detalle" value={r.detalle ?? ''} placeholder="Ej.: 30x50" maxLength={30} aria-label="Qué medida"
+              onChange={(e) => editar(i, { detalle: e.target.value || null })} />}
+          </div>
+          {varios && (
+            <div className="dep-renglon-op" role="group" aria-label="Con qué productos">
+              <span className="dep-renglon-et">con</span>
+              <button type="button" className={`dep-op${!r.productos.length ? ' activo' : ''}`} aria-pressed={!r.productos.length}
+                onClick={() => editar(i, { productos: [] })}>Todo el pedido</button>
+              {t.productos.map((p) => {
+                const on = r.productos.includes(p.id);
+                return <button key={p.id} type="button" className={`dep-op${on ? ' activo' : ''}`} aria-pressed={on}
+                  onClick={() => editar(i, { productos: on ? r.productos.filter((x) => x !== p.id) : [...r.productos, p.id] })}>{lindo(p.nombre)}</button>;
+              })}
+            </div>
+          )}
+          {rs.length > 1 && <button type="button" className="dep-renglon-sacar" aria-label="Sacar este renglón"
+            onClick={() => cambiar(rs.filter((_, k) => k !== i), true)}><Icon name="x" size={18} /></button>}
+        </div>
+      ))}
+      <button type="button" className="dep-b dep-renglon-mas" onClick={() => setRs([...rs, { cantidad: null, medida: rs[rs.length - 1]?.medida ?? '40x30', detalle: null, productos: [] }])}>
+        + Otro renglón{varios ? ' (otra medida u otros productos)' : ' (otra medida)'}</button>
     </div>
   );
 }

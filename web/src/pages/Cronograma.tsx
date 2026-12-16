@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
-import { http, qs, useToast, Icon, unidadDeTexto, useMeta, userOf } from '../lib';
+import { http, qs, useToast, Icon, unidadDeTexto, useMeta, userOf, AvisoError } from '../lib';
 import { Calendario, SelectorFecha } from '../Fecha';
 import { RecordPreview } from './RecordPage';
 import { Avatar, ChipEvento, EditarEnLinea, Modal, QuienPidio, UnidadBadge, UserAvatar, UserChip, alEsc } from '../components';
@@ -437,7 +437,7 @@ export default function CronogramaPage() {
       <BarraSemanas semana={semana} centro={centro} dias={datos?.dias ?? {}} hoy={datos?.hoy ?? hoyIso()} propias={privado}
         onElegir={(s) => ir({ semana: s, dia: null })} onCentro={setCentro} onHoy={() => { const h = lunesDe(hoyIso()); setCentro(h); ir({ semana: h, dia: null }); }} />
 
-      {error && <div className="aviso warn small" style={{ marginBottom: 12 }}>{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
 
       {vista !== 'ruta' && (
         <>

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, type CrmRecord } from '../lib';
+import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, AvisoError, fmtDate, recordUrl, type CrmRecord } from '../lib';
 import { Drawer, Modal, MultiPick, RecordPicker, UserChip } from '../components';
 import { Select } from '../Select';
 import { Cuerpo, Escribir } from './Conversacion';
@@ -92,7 +92,7 @@ function AvisosConfig() {
   const guardar = async () => {
     try { setCfg(await http('PUT', '/no-conformidades/avisos', cfg)); toast('Guardado.'); } catch (e) { toast((e as Error).message, true); }
   };
-  if (res.error) return <p className="bad-text">{res.error}</p>;
+  if (res.error) return <AvisoError mensaje={res.error} reintentar={res.reload} />;
   if (!cfg) return <Cargando />;
   return (
     <div className="stack" style={{ maxWidth: 640 }}>
@@ -153,7 +153,7 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
         <span className="muted small">{res.data ? `${res.data.total} ${res.data.total === 1 ? 'no conformidad' : 'no conformidades'}` : ''}</span>
         <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar por número, PDV, cliente o producto…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       </div>
-      {res.error && <p className="bad-text">{res.error}</p>}
+      {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}
       {!res.data && !res.error && <Cargando />}
       {res.data && !items.length && <p className="muted">No hay no conformidades{abiertas && vista === 'lista' ? ' abiertas' : ''} para mostrar.</p>}
       {res.data && !!items.length && (vista === 'lista' ? <Lista items={items} onAbrir={abrir} /> : <Tablero items={items} estados={opc?.estados ?? []} onAbrir={abrir} />)}
@@ -243,11 +243,15 @@ export function CargarNc({ onClose, onListo, recordId, pedidoNombre, taskId }: {
   const clave = (a: Articulo) => a.task_id ?? `n:${a.nombre}`;
   useEffect(() => {
     if (!pedido) { setArts(null); return; }
+    // Si se cambia de pedido antes de que conteste, los artículos del anterior no se cargan en el nuevo.
+    let vigente = true;
     setArts(null);
     http<{ fuente: string; articulos: Articulo[] }>('GET', `/no-conformidades/pedido/${pedido.id}/articulos`).then((r) => {
+      if (!vigente) return;
       setArts(r.articulos); setFuente(r.fuente);
       setElegidos(taskId ? { [taskId]: { on: true, afectada: '' } } : {});
-    }).catch((e) => { toast((e as Error).message, true); setArts([]); });
+    }).catch((e) => { if (vigente) { toast((e as Error).message, true); setArts([]); } });
+    return () => { vigente = false; };
   }, [pedido?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k: keyof typeof f, v: unknown) => setF({ ...f, [k]: v });
   const guardar = async () => {
@@ -384,7 +388,7 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
       actions={n?.puede.borrar ? <button type="button" className="btn ghost icon" title="Borrar" aria-label="Borrar" onClick={borrar}><Icon name="trash" size={16} /></button> : undefined}
       footer={n && (ed || tr) ? <><span className="grow" /><button type="button" className="btn" disabled={!sucio} onClick={() => setCambios({})}>Descartar</button>
         <button type="button" className="btn primary" disabled={!sucio || guardando} onClick={() => guardar()}>{guardando ? 'Guardando…' : 'Guardar'}</button></> : undefined}>
-      {res.error && <p className="bad-text">{res.error}</p>}
+      {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}
       {!n && !res.error && <Cargando />}
       {n && (
         <div className="stack nc-detalle">

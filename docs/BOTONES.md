@@ -42,3 +42,9 @@ Basado en las guías públicas de [IBM Carbon](https://carbondesignsystem.com/co
   lleva `aria-busy`.
 - El **«Crear» de la barra de arriba** va con borde (secundario): el azul queda para la acción principal de cada
   pantalla (decisión del 16/12/2026).
+
+## Depósito
+
+El Depósito usa la misma lógica con botones más grandes para el dedo (48 px los de acción, 44 px los livianos). Dos
+diferencias a propósito: el botón grande va primero y «Cancelar» después (se usa con el pulgar, de arriba a abajo), y el
+verde marca «está bien» («Todo OK», «Verificar») porque ahí el color es el estado del producto.

@@ -129,7 +129,7 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
       await http('PATCH', `/records/deal/${dealId}`, { props: { dealstage: stage.id, ...extra } });
       olvidarMemoria('/board');
       toast(`«${deal.name}» pasó a ${stage.label}`);
-      siGano(from.stage, stage, { nombre: deal.name, monto: deal.props.amount, moneda: deal.props.deal_currency_code, duenio: deal.props.owner_id });
+      siGano(from.stage, stage, deal, extra);
     } catch (e) {
       const missing = (e as Error & { data?: { missing?: string[] } }).data?.missing;
       if (missing?.length) setAsk({ deal, stage, missing }); else toast((e as Error).message, true);

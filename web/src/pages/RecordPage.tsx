@@ -436,7 +436,7 @@ function StageBar({ record, onChange }: { record: CrmRecord; onChange: () => voi
     if (missing.length) { setAsk({ stage, missing }); return; }
     try {
       await http('PATCH', `/records/deal/${record.id}`, { props: { dealstage: stage.id, ...extra } }); toast('Etapa actualizada'); onChange();
-      siGano(cur, stage, { nombre: record.name, monto: record.props.amount, moneda: record.props.deal_currency_code, duenio: record.props.owner_id });
+      siGano(cur, stage, record, extra);
     }
     catch (e) {
       const m = (e as Error & { data?: { missing?: string[] } }).data?.missing;
@@ -1660,7 +1660,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
       await http('PATCH', `/records/deal/${id}`, { props: { dealstage: stageId, ...extra } });
       toast(`Pasó a ${st.label}`);
       changed();
-      siGano(stageOf(meta, record.props.dealstage)?.stage, st, { nombre: record.name, monto: record.props.amount, moneda: record.props.deal_currency_code, duenio: record.props.owner_id });
+      siGano(stageOf(meta, record.props.dealstage)?.stage, st, record, extra);
     } catch (e) {
       const m = (e as Error & { data?: { missing?: string[] } }).data?.missing;
       if (m?.length) setAsk({ stage: st, missing: m }); else toast((e as Error).message, true);

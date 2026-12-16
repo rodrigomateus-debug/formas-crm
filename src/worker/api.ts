@@ -75,7 +75,7 @@ import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type G
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
 import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
-import { adjuntoDeposito, chatDeposito, diaDeposito, escribirDeposito, leidoDeposito, verAdjuntoDeposito } from './deposito';
+import { adjuntoDeposito, bultosDeposito, chatDeposito, controlar, diaDeposito, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
@@ -101,6 +101,8 @@ api.use('*', async (c, next) => {
 const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   ['GET', /^(?:\/api)?\/(?:me|meta)$/],
   ['GET', /^(?:\/api)?\/deposito\/dia$/],
+  // Parte 2: marcar cada producto (OK o problema, cuántos llegaron) y los bultos de la tarjeta.
+  ['POST', /^(?:\/api)?\/deposito\/(?:control|bultos)$/],
   // El chat interno de los pedidos de la mesa (deposito.ts): leer, escribir, marcar leído, subir y ver fotos.
   ['GET', /^(?:\/api)?\/deposito\/chat\/\d+$/],
   ['POST', /^(?:\/api)?\/deposito\/chat\/\d+(?:\/leido|\/adjuntos)?$/],
@@ -2249,7 +2251,15 @@ api.post('/recorridos/muestras/:id/viaje', async (c) => {
 
 // «Hoy en el depósito» (deposito.ts): lo atrasado sin hacer, hoy y el próximo día hábil, recortado para la mesa (sin plata,
 // vendedoras ni la parte comercial). Lo ven Depósito, Logística, Producción y los administradores.
-api.get('/deposito/dia', async (c) => c.json(await diaDeposito(c.env.DB, c.get('ctx').user, c.req.query('fecha'))));
+api.get('/deposito/dia', async (c) => {
+  const d = await diaDeposito(c.env.DB, c.get('ctx').user, c.req.query('fecha'));
+  // ?para_verificar=1: solo las tarjetas con algo controlado que Logística todavía no verificó.
+  return c.json({ ...d, motivos: MOTIVOS, ...(c.req.query('para_verificar') === '1' ? { tarjetas: paraVerificar(d) } : {}) });
+});
+// Parte 2: el control de la mesa por producto y los bultos de la tarjeta. Parte 3: la verificación de Logística (deposito.ts).
+api.post('/deposito/control', async (c) => { canWrite(c.get('ctx')); return c.json(await controlar(c.env, c.get('ctx'), await c.req.json())); });
+api.post('/deposito/bultos', async (c) => { canWrite(c.get('ctx')); return c.json(await bultosDeposito(c.env, c.get('ctx'), await c.req.json())); });
+api.post('/deposito/verificar', async (c) => { canWrite(c.get('ctx')); return c.json(await verificar(c.env, c.get('ctx'), await c.req.json())); });
 // El chat interno del pedido desde la mesa (solo lo interno; deposito.ts). Depósito, Logística, Producción y admin.
 api.get('/deposito/chat/:id', async (c) => c.json(await chatDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
 api.post('/deposito/chat/:id', async (c) => {

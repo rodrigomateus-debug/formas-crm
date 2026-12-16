@@ -10,10 +10,10 @@
 // Chat interno (Rodrigo 15/12/2026: «que tengan acceso al chat INTERNO únicamente para hablar con Producción y Logística»): en
 // cada tarjeta, el chat interno del pedido (el mismo de la pestaña «🔒 Interno» de la conversación, conversacion.ts). De la
 // conversación ven y escriben solo esos mensajes: nada de lo que se habla con los comerciales, ni la actividad del pedido.
-import type { Ctx, User } from './env';
-import { HttpError } from './env';
+import type { Ctx, Env, User } from './env';
+import { HttpError, now } from './env';
 import { adjunto, conversacion, escribir, marcarLeido, subirAdjunto } from './conversacion';
-import { esDia, hoyBsAs, vistaCronograma, type Movimiento, type Tipo } from './cronograma';
+import { esDia, guardarBultos, hoyBsAs, vistaCronograma, type Movimiento, type Tipo } from './cronograma';
 import { esDeposito, tienePerfil } from './alcance';
 import type { Bultos } from '../../web/src/bultos';
 
@@ -37,10 +37,25 @@ export interface ProductoDeposito {
   id: string;                // el movimiento («tarea:tipo» o «tarea:tipo@dir»), la clave de su control y sus bultos
   nombre: string;            // el producto, sin el talle
   cantidad: number | null;   // la que va (si se anotó una demasía, esa)
-  talles: Array<{ talle: string; cantidad: number | null }> | null;   // una prenda en varios talles, en una sola fila
+  talles: Array<{ id: string; talle: string; cantidad: number | null }> | null;   // una prenda en varios talles, en una sola fila
+  ids: string[];             // los movimientos de la fila (uno, o uno por talle): el control se guarda en cada uno
   foto: string | null;
   listo: boolean | null;     // en lo que sale: si Producción ya lo terminó (null en lo que entra)
   hecho: boolean;
+  control: ControlProducto | null;   // lo que marcó la mesa (parte 2) y lo que dijo Logística (parte 3)
+}
+// El control de la mesa sobre una fila de producto (deposito_control).
+export interface ControlProducto {
+  estado: 'ok' | 'problema';
+  motivo: string | null;
+  nota: string | null;
+  recibido: Record<string, number> | null;   // en lo que entra: cuántos llegaron, por movimiento (por talle)
+  quien: string | null;
+  at: string;
+  verificado: 'ok' | 'devuelto' | null;
+  verif_motivo: string | null;
+  verif_quien: string | null;
+  verif_at: string | null;
 }
 export interface TarjetaDeposito {
   clave: string;             // fecha|tipo|pdv|lugar: la misma tarjeta que en el Cronograma (tarjetas() de Cronograma.tsx)
@@ -108,7 +123,8 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
     const g = m.grupo && m.talle ? `${clave}|${m.grupo}|${m.dir ?? ''}` : null;
     const previo = g ? grupos.get(g) : undefined;
     if (previo) {
-      previo.talles!.push({ talle: m.talle!, cantidad: cant });
+      previo.talles!.push({ id: m.id, talle: m.talle!, cantidad: cant });
+      previo.ids.push(m.id);
       previo.cantidad = (previo.cantidad ?? 0) + (cant ?? 0);
       previo.hecho = previo.hecho && m.hecho;
       if (previo.listo != null) previo.listo = previo.listo && !!listo;
@@ -116,7 +132,7 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
       continue;
     }
     const p: ProductoDeposito = {
-      id: m.id, nombre: (g ? m.producto : null) || m.articulo || 'Producto', cantidad: cant, talles: g ? [{ talle: m.talle!, cantidad: cant }] : null,
+      id: m.id, nombre: (g ? m.producto : null) || m.articulo || 'Producto', cantidad: cant, talles: g ? [{ id: m.id, talle: m.talle!, cantidad: cant }] : null, ids: [m.id], control: null,
       foto: m.foto ?? null, listo, hecho: m.hecho,
     };
     if (g) grupos.set(g, p);
@@ -138,7 +154,7 @@ export async function diaDeposito(db: D1Database, user: User, fecha?: string): P
   const v = await vistaCronograma(db, user, { desde, hasta: manana });
   // Hoy y mañana, todo (lo hecho también, para que se vea qué salió); de los días anteriores, lo que quedó sin hacer.
   const tarjetas = tarjetasDeposito(v.movimientos.filter((m) => m.fecha === hoy || m.fecha === manana || (m.fecha < hoy && !m.hecho)));
-  await conChat(db, user, tarjetas);
+  await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas)]);
   const cuenta = (filtro: (t: TarjetaDeposito) => boolean) => {
     const ts = tarjetas.filter(filtro);
     return { sale: ts.filter((t) => t.sentido === 'sale').length, entra: ts.filter((t) => t.sentido === 'entra').length, pendientes: ts.filter((t) => !t.hecho).length };
@@ -223,4 +239,152 @@ export async function verAdjuntoDeposito(db: D1Database, ctx: Ctx, id: number) {
   if (!fila || (fila.mensaje_id != null && !fila.interno)) throw new HttpError(404, 'No existe el archivo.');
   await pedidoDeLaMesa(db, ctx.user, fila.record_id);
   return adjunto(db, ctx, id);
+}
+
+// ---------- Parte 2: el control de la mesa (OK o Problema por producto, cuántos llegaron y los bultos) ----------
+// Parte 3: Logística lo verifica o lo devuelve. Rodrigo 16/12/2026: «es importante también que marquen cuántas llegaron».
+
+// Los motivos de un problema. Las diferencias de cantidad no piden foto; lo demás, sí (para que Producción y Logística lo vean).
+export const MOTIVOS = ['Llegaron menos', 'Llegaron de más', 'Vino dañado', 'Mal impreso o bordado', 'Talle o color equivocado', 'Producto equivocado', 'Otro'] as const;
+const SIN_FOTO = new Set<string>(['Llegaron menos', 'Llegaron de más']);
+// Quién verifica lo que controló la mesa: Logística (maneja entregas e ingresos) y los administradores.
+export const puedeVerificar = (u: User) => u.role === 'admin' || (tienePerfil(u, 'logistica') && !esDeposito(u));
+
+interface FilaControl { mov_id: string; estado: 'ok' | 'problema'; motivo: string | null; nota: string | null; recibido: number | null; at: string; quien: string | null;
+  verificado: 'ok' | 'devuelto' | null; verif_motivo: string | null; verif_at: string | null; verif_quien: string | null }
+async function controlesDe(db: D1Database, ids: string[]) {
+  if (!ids.length) return new Map<string, FilaControl>();
+  const { results } = await db.prepare(`SELECT d.mov_id, d.estado, d.motivo, d.nota, d.recibido, d.at, u.name AS quien, d.verificado, d.verif_motivo, d.verif_at, v.name AS verif_quien
+      FROM deposito_control d LEFT JOIN users u ON u.id = d.user_id LEFT JOIN users v ON v.id = d.verif_user WHERE d.mov_id IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(ids)).all<FilaControl>();
+  return new Map(results.map((r) => [r.mov_id, r]));
+}
+// El control de una fila: el de su primer movimiento (todos se guardan juntos), con lo recibido de cada talle.
+function controlDeFila(p: ProductoDeposito, por: Map<string, FilaControl>): ControlProducto | null {
+  const f = p.ids.map((id) => por.get(id)).find(Boolean);
+  if (!f) return null;
+  const recibido: Record<string, number> = {};
+  for (const id of p.ids) { const r = por.get(id)?.recibido; if (r != null) recibido[id] = r; }
+  return { estado: f.estado, motivo: f.motivo, nota: f.nota, recibido: Object.keys(recibido).length ? recibido : null, quien: f.quien, at: f.at,
+    verificado: f.verificado, verif_motivo: f.verif_motivo, verif_quien: f.verif_quien, verif_at: f.verif_at };
+}
+async function conControl(db: D1Database, tarjetas: TarjetaDeposito[]) {
+  const por = await controlesDe(db, tarjetas.flatMap((t) => t.productos.flatMap((p) => p.ids)));
+  for (const t of tarjetas) for (const p of t.productos) p.control = controlDeFila(p, por);
+}
+
+// La tarjeta como está ahora (para validar lo que se marca): la del día de su clave.
+async function tarjetaActual(db: D1Database, user: User, clave: unknown) {
+  if (!veDeposito(user)) throw new HttpError(403, 'Hoy en el depósito es de los perfiles Depósito, Logística y Producción.');
+  const fecha = String(clave ?? '').split('|')[0];
+  if (!esDia(fecha)) throw new HttpError(400, 'Esa tarjeta no se reconoce.');
+  const v = await vistaCronograma(db, user, { desde: fecha, hasta: fecha });
+  const t = tarjetasDeposito(v.movimientos.filter((m) => m.fecha === fecha)).find((x) => x.clave === clave);
+  if (!t) throw new HttpError(404, 'No está esa tarjeta (puede que la hayan cambiado): actualizá la pantalla.');
+  return t;
+}
+function filaDe(t: TarjetaDeposito, producto: unknown) {
+  const p = t.productos.find((x) => x.id === producto || x.ids.includes(String(producto)));
+  if (!p) throw new HttpError(404, 'Ese producto no está en la tarjeta: actualizá la pantalla.');
+  return p;
+}
+const cantidadDe = (p: ProductoDeposito, id: string) => (p.talles ? p.talles.find((x) => x.id === id)?.cantidad : p.cantidad) ?? null;
+const texto = (v: unknown, max: number) => { const s = String(v ?? '').replace(/\s+/g, ' ').trim().slice(0, max); return s || null; };
+
+// Marcar un producto: OK, Problema (motivo, y foto salvo en las diferencias de cantidad) o deshacer (estado null).
+// En lo que entra, `recibido` es cuántos llegaron (por talle: { id del movimiento: cantidad }; sin talles, un número).
+// Si lo que llegó no es lo esperado, va como Problema («Llegaron menos» o «Llegaron de más»). Un problema deja un aviso en el
+// chat interno del pedido, con las fotos, para Producción y Logística. Volver a marcar borra la verificación de Logística.
+export async function controlar(env: Env, ctx: Ctx, input: { tarjeta?: unknown; producto?: unknown; estado?: unknown; motivo?: unknown; nota?: unknown; recibido?: unknown; adjuntos?: unknown }) {
+  const db = env.DB;
+  const t = await tarjetaActual(db, ctx.user, input.tarjeta);
+  const p = filaDe(t, input.producto);
+  if (input.estado == null || input.estado === '') {
+    await db.prepare('DELETE FROM deposito_control WHERE mov_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(p.ids)).run();
+    return { control: null };
+  }
+  if (input.estado !== 'ok' && input.estado !== 'problema') throw new HttpError(400, 'El control es «ok» o «problema».');
+  let estado: 'ok' | 'problema' = input.estado;
+  // Cuántos llegaron: solo en lo que entra, y ahí siempre.
+  const recibido = new Map<string, number>();
+  if (t.sentido === 'entra') {
+    const r = input.recibido;
+    const cant = (v: unknown) => { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 999999) throw new HttpError(400, 'Cuántos llegaron va en números enteros.'); return n; };
+    if (p.talles) {
+      if (!r || typeof r !== 'object') throw new HttpError(400, 'Falta cuántos llegaron de cada talle.');
+      for (const x of p.talles) { const v = (r as Record<string, unknown>)[x.id]; if (v == null || v === '') throw new HttpError(400, `Falta cuántos llegaron del talle ${x.talle}.`); recibido.set(x.id, cant(v)); }
+    } else {
+      if (r == null || r === '') throw new HttpError(400, 'Falta cuántos llegaron.');
+      recibido.set(p.ids[0], cant(typeof r === 'object' ? (r as Record<string, unknown>)[p.ids[0]] : r));
+    }
+  } else if (input.recibido != null && input.recibido !== '') throw new HttpError(400, 'Cuántos llegaron se anota en lo que entra.');
+  const llegaron = [...recibido.values()].reduce((a, b) => a + b, 0);
+  const esperado = p.cantidad;
+  const diferencia = t.sentido === 'entra' && esperado != null && llegaron !== esperado;
+  let motivo = texto(input.motivo, 60);
+  if (diferencia && estado === 'ok') { estado = 'problema'; motivo ??= llegaron < esperado! ? 'Llegaron menos' : 'Llegaron de más'; }
+  if (estado === 'problema') {
+    if (!motivo) throw new HttpError(400, 'Elegí qué pasó.');
+    if (!(MOTIVOS as readonly string[]).includes(motivo)) throw new HttpError(400, `El motivo es uno de: ${MOTIVOS.join(', ')}.`);
+  } else motivo = null;
+  const nota = texto(input.nota, 500);
+  const adjuntos = Array.isArray(input.adjuntos) ? input.adjuntos.map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 6) : [];
+  if (estado === 'problema' && !SIN_FOTO.has(motivo!) && !adjuntos.length) throw new HttpError(400, 'Sacale una foto al problema: es lo que ven Producción y Logística.');
+  if (estado === 'problema' && motivo === 'Otro' && !nota) throw new HttpError(400, 'Contá en una línea qué pasó.');
+  // El aviso en el chat interno del pedido (con las fotos).
+  let mensaje: number | null = null;
+  if (estado === 'problema' && t.pedido_id) {
+    const cuanto = t.sentido === 'entra' && esperado != null ? ` Llegaron ${llegaron} de ${esperado}.` : '';
+    const donde = t.sentido === 'entra' ? `${t.que.toLowerCase()}${t.lugar ? ` (${t.lugar})` : ''}` : t.que.toLowerCase();
+    const body = `⚠️ Problema en «${p.nombre}»${t.pdv ? ` (PDV ${t.pdv})` : ''}, ${donde}: ${motivo}.${cuanto}${nota ? ` ${nota}` : ''}`;
+    const m = await escribir(db, ctx, t.pedido_id, { body, adjuntos, interno: true });
+    mensaje = (m as { id: number }).id;
+  } else if (adjuntos.length) throw new HttpError(400, 'Las fotos van con un problema.');
+  const at = now();
+  await db.batch(p.ids.map((id) => db.prepare(`INSERT INTO deposito_control (mov_id, pedido_id, estado, motivo, nota, recibido, esperado, mensaje_id, user_id, at)
+      VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+      ON CONFLICT(mov_id) DO UPDATE SET pedido_id = ?2, estado = ?3, motivo = ?4, nota = ?5, recibido = ?6, esperado = ?7, mensaje_id = ?8, user_id = ?9, at = ?10,
+        verificado = NULL, verif_motivo = NULL, verif_user = NULL, verif_at = NULL`)
+    .bind(id, t.pedido_id, estado, motivo, nota, recibido.has(id) ? recibido.get(id)! : null, cantidadDe(p, id), mensaje, ctx.user.id, at)));
+  return { control: controlDeFila(p, await controlesDe(db, p.ids)) };
+}
+
+// Los bultos de la tarjeta, desde la mesa (en la misma tabla que la Ruta y el Cronograma: cronograma_bultos).
+export async function bultosDeposito(env: Env, ctx: Ctx, input: { tarjeta?: unknown; c40?: unknown; c60?: unknown; otros?: unknown }) {
+  const t = await tarjetaActual(env.DB, ctx.user, input.tarjeta);
+  return guardarBultos(env, ctx, { claves: t.productos.flatMap((p) => p.ids), c40: input.c40, c60: input.c60, otros: input.otros }, true);
+}
+
+// Parte 3: Logística verifica lo que controló la mesa («ok») o lo devuelve con un motivo («devolver»; vuelve a la mesa y avisa
+// en el chat interno), o deshace su verificación («deshacer»). Sin `producto`, todos los controlados de la tarjeta.
+export async function verificar(env: Env, ctx: Ctx, input: { tarjeta?: unknown; producto?: unknown; accion?: unknown; motivo?: unknown }) {
+  if (!puedeVerificar(ctx.user)) throw new HttpError(403, 'Lo que controla el depósito lo verifican Logística y los administradores.');
+  const db = env.DB;
+  const t = await tarjetaActual(db, ctx.user, input.tarjeta);
+  const filas = input.producto != null && input.producto !== '' ? [filaDe(t, input.producto)] : t.productos;
+  const por = await controlesDe(db, filas.flatMap((p) => p.ids));
+  const controladas = filas.filter((p) => p.ids.some((id) => por.has(id)));
+  if (!controladas.length) throw new HttpError(400, 'Todavía no hay nada controlado por el depósito en esa tarjeta.');
+  const ids = controladas.flatMap((p) => p.ids).filter((id) => por.has(id));
+  const accion = input.accion;
+  if (accion === 'deshacer') {
+    await db.prepare('UPDATE deposito_control SET verificado = NULL, verif_motivo = NULL, verif_user = NULL, verif_at = NULL WHERE mov_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).run();
+  } else if (accion === 'ok' || accion === 'devolver') {
+    const motivo = accion === 'devolver' ? texto(input.motivo, 300) : null;
+    if (accion === 'devolver' && !motivo) throw new HttpError(400, 'Contale al depósito qué hay que revisar.');
+    await db.prepare(`UPDATE deposito_control SET verificado = ?, verif_motivo = ?, verif_user = ?, verif_at = ? WHERE mov_id IN (SELECT value FROM json_each(?))`)
+      .bind(accion === 'ok' ? 'ok' : 'devuelto', motivo, ctx.user.id, now(), JSON.stringify(ids)).run();
+    if (accion === 'devolver' && t.pedido_id) {
+      const que = controladas.length === 1 ? `«${controladas[0].nombre}»` : `${controladas.length} productos`;
+      await escribir(db, ctx, t.pedido_id, { body: `↩️ Logística devolvió el control de ${que}${t.pdv ? ` (PDV ${t.pdv})` : ''}: ${motivo}`, interno: true });
+    }
+  } else throw new HttpError(400, 'La acción es «ok», «devolver» o «deshacer».');
+  const nuevos = await controlesDe(db, ids);
+  return { productos: controladas.map((p) => ({ id: p.id, control: controlDeFila(p, nuevos) })) };
+}
+
+// Para Logística: lo que la mesa controló y todavía nadie verificó (o lo devuelto que la mesa volvió a marcar), de los días
+// de «Hoy en el depósito». Es el filtro «Para verificar» de la pantalla y la herramienta del conector.
+export function paraVerificar(d: DiaDeposito) {
+  return d.tarjetas.filter((t) => t.productos.some((p) => p.control && !p.control.verificado));
 }

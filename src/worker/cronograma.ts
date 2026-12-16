@@ -412,8 +412,9 @@ async function bultosDe(db: D1Database, claves: string[]) {
 }
 // Guarda los bultos de una tarjeta: `claves` son las de sus movimientos (o la de su encargo); `c40`, `c60` y `otros`, cuántas
 // cajas de cada medida. Todo en 0 (o vacío), se sacan.
-export async function guardarBultos(env: Env, ctx: Ctx, b: { claves?: unknown; c40?: unknown; c60?: unknown; otros?: unknown }) {
-  exigir(ctx);
+// `desdeDeposito`: la mesa de Depósito (deposito.ts ya controló que lo ve y que la tarjeta es suya).
+export async function guardarBultos(env: Env, ctx: Ctx, b: { claves?: unknown; c40?: unknown; c60?: unknown; otros?: unknown }, desdeDeposito = false) {
+  if (!desdeDeposito) exigir(ctx);
   const claves = Array.isArray(b.claves) ? [...new Set(b.claves.map(String))] : [];
   if (!claves.length || claves.length > 200) throw new HttpError(400, 'Faltan los movimientos de la tarjeta.');
   const partes = claves.map((k) => CLAVE_BULTOS.exec(k));

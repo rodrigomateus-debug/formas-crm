@@ -248,19 +248,21 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'list_tasks',
-    description: 'Lista tareas. owner: id de usuario, "me" o "all". status: open (default), done, all. due: overdue, today, week, upcoming, all.',
+    description: 'Lista tareas. owner: id de usuario, "me" o "all". participa: true suma las tareas donde el usuario es colaborador. status: open (default), done, all. due: overdue, today, week, upcoming, none (sin vencimiento), all. Para paginar: limit (hasta 500) y offset; total dice cuántas hay.',
     readOnly: true,
     inputSchema: {
       type: 'object',
       properties: {
         owner: { type: ['integer', 'string'] }, status: { type: 'string', enum: ['open', 'done', 'all'] },
-        due: { type: 'string', enum: ['overdue', 'today', 'week', 'upcoming', 'all'] }, query: { type: 'string' },
-        record_id: { type: 'integer' }, limit: { type: 'integer' },
+        due: { type: 'string', enum: ['overdue', 'today', 'week', 'upcoming', 'none', 'all'] }, query: { type: 'string' },
+        record_id: { type: 'integer' }, limit: { type: 'integer' }, offset: { type: 'integer' },
+        participa: { type: 'boolean', description: 'con owner = un usuario o "me": también las tareas donde colabora' },
       },
     },
     run: async (a, ctx, env) => {
       const owner = a.owner === 'all' ? 'all' : a.owner === 'me' || a.owner == null ? ctx.user.id : Number(a.owner);
-      const res = await listTasks(env.DB, ctx, { owner, status: a.status, due: a.due, q: a.query, record: a.record_id, limit: a.limit ?? 50 });
+      const res = await listTasks(env.DB, ctx, { owner, participa: a.participa === true, status: a.status, due: a.due, q: a.query, record: a.record_id,
+        limit: a.limit ?? 50, offset: Math.max(0, Number(a.offset) || 0) });
       return { total: res.total, results: res.results.map((t) => ({ id: t.id, subject: t.subject, due_at: t.due_at, status: t.status, owner_id: t.owner_id,
         colaboradores: t.colaboradores, comentarios: t.comentarios, priority: t.priority, body: t.body.slice(0, 600), links: t.links })) };
     },

@@ -647,7 +647,7 @@ function IndexFor({ type }: { type: ObjectType }) {
 
       {selected.size > 0 && (
         <BulkBar type={type} sel={{ ids: selected, all: selAll }} total={mode === 'board' ? boardTotal : list.data?.total}
-          query={mode === 'board' ? { q: dq, groups: type === 'deal' ? (viewGroups.length ? viewGroups : [[]]).map((g) => [...g, { prop: 'pipeline', op: 'eq', value: boardPipeline }]) : viewGroups } : { q: dq, groups }}
+          query={mode === 'board' ? { q: dq, groups: viewGroups, ...(type === 'deal' ? { pipeline: boardPipeline, closed_days: closedDays } : {}) } : { q: dq, groups }}
           onSelectAll={() => setSelAll(true)} onClear={() => setSelected(new Set())}
           onDone={() => { setSelected(new Set()); list.reload(); setBoardKey((k) => k + 1); }} />
       )}

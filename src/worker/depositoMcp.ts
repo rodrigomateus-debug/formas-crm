@@ -1,6 +1,6 @@
 import type { Ctx, Env, User } from './env';
 import { llamarApi, type Exec } from './mcpPuente';
-import { veDeposito } from './deposito';
+import { MOTIVOS, puedeVerificar, veDeposito } from './deposito';
 
 // «Hoy en el depósito» desde Claude (perfil Depósito, 15/12/2026; deposito.ts, docs/DEPOSITO.md). Por la misma ruta que la
 // pantalla (mcpPuente.ts), así vale el mismo recorte (sin plata, vendedoras ni la parte comercial) y los mismos perfiles: lo
@@ -47,5 +47,43 @@ export const DEPOSITO_TOOLS: Tool[] = [
     ver: veDeposito,
     inputSchema: { type: 'object', properties: { pedido_id: { type: 'number' }, texto: { type: 'string' }, responde_a: { type: 'number' } }, required: ['pedido_id', 'texto'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/deposito/chat/${Number(a.pedido_id)}`, { body: { body: a.texto, responde_a: a.responde_a } }),
+  },
+  {
+    name: 'deposito_controlar',
+    description: 'Marcar un producto de una tarjeta de «Hoy en el depósito» como controlado: «ok», «problema» (con motivo; foto obligatoria salvo '
+      + 'en las diferencias de cantidad, así que desde acá solo se cargan problemas de cantidad u «Otro» con foto ya subida) o sin estado para deshacer. '
+      + 'En lo que entra, `recibido` es cuántos llegaron (un número, o por talle { id del movimiento: cantidad }); si no es lo esperado queda como '
+      + `problema. Motivos: ${MOTIVOS.join(', ')}. tarjeta = clave de la tarjeta; producto = id del producto (de deposito_dia).`,
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: {
+      tarjeta: { type: 'string' }, producto: { type: 'string' }, estado: { type: ['string', 'null'], enum: ['ok', 'problema', null] },
+      motivo: { type: 'string', enum: [...MOTIVOS] }, nota: { type: 'string' }, recibido: { description: 'número, o { id_talle: número }' },
+      adjuntos: { type: 'array', items: { type: 'number' } } }, required: ['tarjeta', 'producto'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/deposito/control', { body: a }),
+  },
+  {
+    name: 'deposito_bultos',
+    description: 'Anotar los bultos de una tarjeta de «Hoy en el depósito» (cajas de 40×30, de 60×40 y otros). Es la misma cuenta que ven la Ruta y el Cronograma.',
+    ver: veDeposito,
+    inputSchema: { type: 'object', properties: { tarjeta: { type: 'string' }, c40: { type: 'number' }, c60: { type: 'number' }, otros: { type: 'number' } }, required: ['tarjeta'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/deposito/bultos', { body: a }),
+  },
+  {
+    name: 'deposito_para_verificar',
+    description: 'Para Logística: las tarjetas de «Hoy en el depósito» con productos que la mesa ya controló (OK, problema, cuántos llegaron) y que '
+      + 'nadie verificó todavía. `fecha` (AAAA-MM-DD) toma otro día como «hoy».',
+    readOnly: true,
+    ver: puedeVerificar,
+    inputSchema: { type: 'object', properties: { fecha: { type: 'string' } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/deposito/dia', { query: { fecha: a.fecha, para_verificar: 1 } }),
+  },
+  {
+    name: 'deposito_verificar',
+    description: 'Logística verifica lo que controló la mesa de depósito: «ok», «devolver» (con motivo: vuelve a la mesa y se avisa en el chat interno) '
+      + 'o «deshacer». Sin `producto`, todos los controlados de la tarjeta.',
+    ver: puedeVerificar,
+    inputSchema: { type: 'object', properties: { tarjeta: { type: 'string' }, producto: { type: 'string' }, accion: { type: 'string', enum: ['ok', 'devolver', 'deshacer'] },
+      motivo: { type: 'string' } }, required: ['tarjeta', 'accion'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/deposito/verificar', { body: a }),
   },
 ];

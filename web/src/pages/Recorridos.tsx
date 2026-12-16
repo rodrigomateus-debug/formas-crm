@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Bultos } from '../bultos';
 import { useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, Icon, fmtRelative, Cargando, initials, atiende, tienePerfil, useDebounced, type CrmRecord } from '../lib';
+import { http, qs, useMeta, useToast, Icon, fmtRelative, Cargando, AvisoError, initials, atiende, tienePerfil, useDebounced, type CrmRecord } from '../lib';
 import { InfoTip, Modal, QuienPidio, alEsc } from '../components';
 import { Select } from '../Select';
 import { SelectorFecha } from '../Fecha';
@@ -175,8 +175,9 @@ function Agenda({ version, puede, onNuevo, onAbrir, onCambio }: { version: numbe
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
   const [zona, setZona] = useState<Zona | 'otros' | null>(null);
-  useEffect(() => { http<{ hoy: string; dias: DiaAgenda[] }>('GET', `/recorridos/agenda${qs({ dias: 8 })}`).then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message)); }, [version]);
-  if (error) return <div className="aviso warn small">{error}</div>;
+  const [intento, recargar] = useState(0);
+  useEffect(() => { http<{ hoy: string; dias: DiaAgenda[] }>('GET', `/recorridos/agenda${qs({ dias: 8 })}`).then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message)); }, [version, intento]);
+  if (error) return <AvisoError mensaje={error} reintentar={() => recargar((n) => n + 1)} />;
   if (!datos) return <div className="empty plain">Cargando los próximos días…</div>;
   // «¿Es el mismo lugar?»: sus encargos van a la parada elegida, o quedan aparte y no se vuelve a preguntar.
   async function juntar(fecha: string, p: ParadaAgenda, con: SitioJuntar | null) {
@@ -306,11 +307,15 @@ export function ListaEncargos({ version, onAbrir }: { version: number; onAbrir: 
   const [historial, setHistorial] = useState(false);
   const [datos, setDatos] = useState<Encargo[] | null>(null);
   const [error, setError] = useState('');
+  const [intento, recargar] = useState(0);
   useEffect(() => {
+    // Con los filtros cambiando rápido, solo vale la respuesta del último.
+    let vigente = true;
     const hoy = hoyIso();
     http<{ encargos: Encargo[] }>('GET', `/recorridos/encargos${qs({ todos: todos ? '1' : undefined, estado: estado || undefined, desde: historial ? sumar(hoy, -182) : sumar(hoy, -14), hasta: sumar(hoy, 90) })}`)
-      .then((r) => { setDatos(r.encargos); setError(''); }, (e) => setError((e as Error).message));
-  }, [todos, estado, historial, version]);
+      .then((r) => { if (vigente) { setDatos(r.encargos); setError(''); } }, (e) => { if (vigente) setError((e as Error).message); });
+    return () => { vigente = false; };
+  }, [todos, estado, historial, version, intento]);
   const hoy = hoyIso();
   const grupos = useMemo(() => {
     const m = new Map<string, Encargo[]>();
@@ -336,7 +341,7 @@ export function ListaEncargos({ version, onAbrir }: { version: number; onAbrir: 
         <span className="grow" />
         <label className="small row" style={{ gap: 6 }}><input type="checkbox" checked={historial} onChange={(e) => setHistorial(e.target.checked)} />Últimos 6 meses</label>
       </div>
-      {error && <div className="aviso warn small">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={() => recargar((n) => n + 1)} />}
       {!datos && !error && <Cargando />}
       {datos && !datos.length && <div className="empty plain">{todos ? 'No hay encargos con ese filtro.' : 'Todavía no cargaste encargos. Con «Nuevo encargo» le pedís algo al recorrido de un día.'}</div>}
       <div className="rc-lista">

@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { BotonColapsar } from '../vistaControles';
 import { Link } from 'react-router-dom';
 import {
-  http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtDate, fmtRelative, recordUrl, userName, Icon, Cargando, missingFor, faltaDato, formatValue, propOf, safeUrl, ACTIVITY_LABEL, TagChips,
+  http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtDate, fmtRelative, recordUrl, userName, Icon, Cargando, AvisoError, missingFor, faltaDato, formatValue, propOf, safeUrl, ACTIVITY_LABEL, TagChips,
   type Activity, type CrmRecord, type Stage, type Pipeline, type Property, type Filter,
 } from '../lib';
 import { ChatDarwin, ChatWhatsApp, Modal, PropertyInput, UserAvatar, telDeDarwin } from '../components';
@@ -99,7 +99,9 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
   // Las tarjetas no se vuelven a dibujar si no cambiaron: lo que hacen al tocarlas lo leen de acá.
   const acciones = useRef<CardActions>({});
   acciones.current = { onOpen, onSelect, setDragId };
-  useEffect(() => { if (board.data) setCols(board.data.columns); }, [board.data]);
+  // Cada respuesta del tablero es una versión nueva: una página de «Cargar más» que llega tarde no se suma a otra consulta.
+  const version = useRef(0);
+  useEffect(() => { version.current++; setLoadingMore(null); if (board.data) setCols(board.data.columns); }, [board.data]);
   const sum = cols.reduce((a, c) => ({ n: a.n + c.total, amount: a.amount + c.amount, weighted: a.weighted + c.weighted }), { n: 0, amount: 0, weighted: 0 });
   useEffect(() => { if (board.data) onTotal?.(sum.n); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sum.n, board.data]);
   // Total y ponderado, en la barra de abajo al lado de cuántos negocios hay: un solo lugar (pedido de Rodrigo del 10/12/2026).
@@ -137,11 +139,14 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
 
   // «Cargar más»: las siguientes tarjetas de esa columna, con el mismo filtro y orden.
   const loadMore = async (c: Column) => {
+    const pedido = version.current;
     setLoadingMore(c.stage.id);
     try {
       const r = await http<{ deals: Card[] }>('GET', `/board${qs({ ...params, stage: c.stage.id, offset: c.deals.length })}`);
+      if (version.current !== pedido) return;
       setCols((cs) => cs.map((x) => (x.stage.id === c.stage.id ? { ...x, deals: [...x.deals, ...r.deals.filter((d) => !x.deals.some((y) => y.id === d.id))] } : x)));
-    } catch (e) { toast((e as Error).message, true); } finally { setLoadingMore(null); }
+    } catch (e) { if (version.current === pedido) toast((e as Error).message, true); }
+    finally { if (version.current === pedido) setLoadingMore(null); }
   };
 
   const drop = (c: Column) => ({
@@ -162,11 +167,14 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
         <BotonVacias value={vacias} onChange={onVacias} />
         <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar negocios…" aria-label="Buscar" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
       </div>
+      {board.error && <AvisoError mensaje={board.error} reintentar={board.reload} />}
       <div className={`board${!board.data || board.fresh ? '' : ' cargando'}`} aria-busy={board.loading}>
         {!board.data && !board.error && <Cargando />}
         {cols.map((c) => (colapso.cerrada(c.stage.id, c.total) ? (
           <div key={c.stage.id} className={`col collapsed${over === c.stage.id ? ' over' : ''}`} {...drop(c)} onClick={() => colapso.alternar(c.stage.id, c.total)}
-            title={`${c.stage.label}: ${c.total} · ${fmtMoney(c.amount) || '$ 0'}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${c.stage.label}`}>
+            title={`${c.stage.label}: ${c.total} · ${fmtMoney(c.amount) || '$ 0'}. Clic para mostrar.`} role="button" tabIndex={0}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
+            aria-label={`Mostrar la columna ${c.stage.label}`}>
             <Icon name="chevron" size={14} />
             <span className="n num">{c.total}</span>
             <span className="vlabel">{c.stage.label}</span>

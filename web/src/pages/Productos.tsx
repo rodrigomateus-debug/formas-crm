@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { http, qs, useDebounced, Icon, fmtRelative, fmtNumber, Cargando } from '../lib';
+import { http, qs, useDebounced, Icon, fmtRelative, fmtNumber, Cargando, AvisoError } from '../lib';
 import { ChipNc } from '../ncAlertas';
 import { Select } from '../Select';
 import { FichaProducto, GRAVEDAD, useCambioNotas, type Gravedad, type ResumenNotas } from '../notasProducto';
@@ -59,8 +59,13 @@ function Vendidos({ abrir }: { abrir: (s: string | null, nueva?: boolean) => voi
   const [orden, setOrden] = useState('');
   const [datos, setDatos] = useState<{ productos: Vendido[]; mas: boolean } | null>(null);
   const [error, setError] = useState('');
-  const cargar = () => http<{ productos: Vendido[]; mas: boolean }>('GET', `/productos/vendidos${qs({ q: q || undefined, orden: orden || undefined })}`)
-    .then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message));
+  // Solo vale la respuesta de lo último que se pidió: una búsqueda vieja que tarda no pisa la nueva.
+  const ultima = useRef(0);
+  const cargar = () => {
+    const n = ++ultima.current;
+    return http<{ productos: Vendido[]; mas: boolean }>('GET', `/productos/vendidos${qs({ q: q || undefined, orden: orden || undefined })}`)
+      .then((d) => { if (n === ultima.current) { setDatos(d); setError(''); } }, (e) => { if (n === ultima.current) setError((e as Error).message); });
+  };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { cargar(); }, [q, orden]);
   useCambioNotas(cargar);
@@ -75,7 +80,7 @@ function Vendidos({ abrir }: { abrir: (s: string | null, nueva?: boolean) => voi
         {datos && <span className="muted small">{datos.mas ? `Los primeros ${filas.length.toLocaleString('es-AR')}: buscá para encontrar otro` : `${filas.length.toLocaleString('es-AR')} productos`}</span>}
         <input className="input search a-la-derecha" placeholder="Buscar por SKU o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
       </div>
-      {error && <div className="tag bad">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!datos && !error && <Cargando />}
       {datos && !filas.length && <div className="panel"><div className="panel-body muted">{q ? 'No hay productos vendidos que coincidan.' : 'Todavía no hay productos en los pedidos.'}</div></div>}
       {filas.length > 0 && (
@@ -120,8 +125,12 @@ function ConNotas({ abrir }: { abrir: (s: string | null, nueva?: boolean) => voi
   const [archivadas, setArchivadas] = useState(false);
   const [datos, setDatos] = useState<{ productos: Fila[]; tipos: Record<string, string> } | null>(null);
   const [error, setError] = useState('');
-  const cargar = () => http<{ productos: Fila[]; tipos: Record<string, string> }>('GET', `/productos/notas${qs({ q: q || undefined, tipo: tipo || undefined, gravedad: gravedad || undefined, archivadas: archivadas ? 1 : undefined })}`)
-    .then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message));
+  const ultima = useRef(0);
+  const cargar = () => {
+    const n = ++ultima.current;
+    return http<{ productos: Fila[]; tipos: Record<string, string> }>('GET', `/productos/notas${qs({ q: q || undefined, tipo: tipo || undefined, gravedad: gravedad || undefined, archivadas: archivadas ? 1 : undefined })}`)
+      .then((d) => { if (n === ultima.current) { setDatos(d); setError(''); } }, (e) => { if (n === ultima.current) setError((e as Error).message); });
+  };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { cargar(); }, [q, tipo, gravedad, archivadas]);
   useCambioNotas(cargar);
@@ -141,7 +150,7 @@ function ConNotas({ abrir }: { abrir: (s: string | null, nueva?: boolean) => voi
         {datos && <span className="muted small">{filas.length.toLocaleString('es-AR')} productos</span>}
         <input className="input search a-la-derecha" placeholder="Buscar por SKU, producto o lo que dice la nota" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
       </div>
-      {error && <div className="tag bad">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!datos && !error && <Cargando />}
       {datos && !filas.length && (
         <div className="panel"><div className="panel-body muted">

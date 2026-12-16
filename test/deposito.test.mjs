@@ -74,7 +74,7 @@ test('perfil Depósito: sin mail, con código, y solo «Hoy en el depósito»', 
   // Claude: con el token de alguien de Depósito, solo deposito_dia.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name);
-  assert.deepEqual(nombres.sort(), ['deposito_chat', 'deposito_chat_escribir', 'deposito_dia']);
+  assert.deepEqual(nombres.sort(), ['deposito_bultos', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia']);
   const r = await deDep('tools/call', { name: 'deposito_dia', arguments: { fecha: '2026-12-15' } });
   assert.equal(r.isError, undefined, r.content?.[0]?.text);
   assert.equal(JSON.parse(r.content[0].text).hoy, '2026-12-15');
@@ -191,10 +191,113 @@ test('perfil Depósito: el chat interno del pedido, y nada de la conversación d
   // Claude, igual.
   const deDep = mcp(await tokenDe(dep));
   const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name).sort();
-  assert.deepEqual(nombres, ['deposito_chat', 'deposito_chat_escribir', 'deposito_dia']);
+  assert.deepEqual(nombres, ['deposito_bultos', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia']);
   const leer = await deDep('tools/call', { name: 'deposito_chat', arguments: { pedido_id: pedido.id } });
   assert.equal(leer.isError, undefined, leer.content?.[0]?.text);
   assert.equal(JSON.parse(leer.content[0].text).mensajes.length, 3);
   const esc = await deDep('tools/call', { name: 'deposito_chat_escribir', arguments: { pedido_id: pedido.id, texto: 'Listo para cargar' } });
   assert.equal(esc.isError, undefined, esc.content?.[0]?.text);
+});
+
+// Partes 2 y 3: la mesa marca cada producto (OK o problema, cuántos llegaron) y los bultos; Logística lo verifica o lo devuelve.
+// Rodrigo 16/12/2026: «es importante también que marquen cuántas llegaron».
+test('perfil Depósito: control por producto, cuántos llegaron, bultos y verificación de Logística', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const dep = (await call('POST', '/users', { name: `Control ${RUN}`, role: 'member', perfiles: ['deposito'] })).data;
+  const lu = await usuario('lu-ctrl', { profile: 'logistica' });
+  const pepe = await usuario('pepe-ctrl', { profile: 'produccion' });
+  const D = { 'x-dev-user': dep.email }, L = { 'x-dev-user': lu.email };
+  const DIA = '2026-11-18';
+  const pedido = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${RUN} · Control` } })).data;
+  const P = `c${RUN}`;
+  sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado) VALUES ('${P}', ${pedido.id}, '${P}', 1, 'PDV', '7${RUN.slice(-4)}', 'Cliente Prueba ${RUN}', 'en produccion')`);
+  sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, cantidad, estado, ingreso_proveedor, entrega_real) VALUES
+    ('${P}a', ${pedido.id}, '${P}', 0, 'Gorra ${RUN}', 100, 'listo para entregar', '${DIA}', '${DIA}'),
+    ('${P}m', ${pedido.id}, '${P}', 0, 'Remera ${RUN} - M', 30, 'listo para entregar', '${DIA}', NULL),
+    ('${P}l', ${pedido.id}, '${P}', 0, 'Remera ${RUN} - L', 20, 'listo para entregar', '${DIA}', NULL)`);
+  sql(`UPDATE produccion SET talle = CASE task_id WHEN '${P}m' THEN 'M' ELSE 'L' END, grupo_talle = 'remera' WHERE task_id IN ('${P}m', '${P}l')`);
+
+  const dia = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data;
+  const mias = dia.tarjetas.filter((t) => t.pdv === `7${RUN.slice(-4)}`);
+  const entra = mias.find((t) => t.sentido === 'entra'), sale = mias.find((t) => t.sentido === 'sale');
+  assert.ok(entra && sale, JSON.stringify(mias.map((t) => t.clave)));
+  assert.ok(dia.motivos.includes('Llegaron menos'));
+  const gorraE = entra.productos.find((p) => p.nombre.startsWith('Gorra')), remera = entra.productos.find((p) => p.talles);
+  assert.deepEqual(remera.talles.map((t) => [t.talle, t.cantidad]), [['M', 30], ['L', 20]]);
+  assert.equal(gorraE.control, null);
+
+  // Lo que entra pide cuántos llegaron.
+  const ctl = (b, h = D) => call('POST', '/deposito/control', b, h);
+  assert.equal((await ctl({ tarjeta: entra.clave, producto: gorraE.id, estado: 'ok' })).status, 400);
+  let r = await ctl({ tarjeta: entra.clave, producto: gorraE.id, estado: 'ok', recibido: 100 });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.control.estado, 'ok');
+  // Si llegaron menos, queda como problema (sin foto: es una diferencia de cantidad) y avisa en el chat interno.
+  r = await ctl({ tarjeta: entra.clave, producto: remera.id, estado: 'ok', recibido: { [remera.talles[0].id]: 30, [remera.talles[1].id]: 15 } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.control.estado, 'problema');
+  assert.equal(r.data.control.motivo, 'Llegaron menos');
+  assert.deepEqual(r.data.control.recibido, { [remera.talles[0].id]: 30, [remera.talles[1].id]: 15 });
+  let chat = (await call('GET', `/deposito/chat/${pedido.id}`, undefined, D)).data;
+  assert.match(chat.mensajes.at(-1).body, /Llegaron menos\. Llegaron 45 de 50/);
+  // Un daño pide foto; con la foto, va al chat.
+  const gorraS = sale.productos[0];
+  assert.match((await ctl({ tarjeta: sale.clave, producto: gorraS.id, estado: 'problema', motivo: 'Vino dañado' })).data.error, /foto/);
+  assert.equal((await ctl({ tarjeta: sale.clave, producto: gorraS.id, estado: 'problema', motivo: 'Inventado' })).status, 400);
+  const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGD4DwABBAEAwS2OUAAAAABJRU5ErkJggg=='), (ch) => ch.charCodeAt(0));
+  const form = new FormData();
+  form.set('archivo', new File([png], 'golpe.png', { type: 'image/png' }));
+  const adj = await (await fetch(`${CRM}/api/deposito/chat/${pedido.id}/adjuntos`, { method: 'POST', headers: D, body: form })).json();
+  r = await ctl({ tarjeta: sale.clave, producto: gorraS.id, estado: 'problema', motivo: 'Vino dañado', nota: 'Dos con la visera doblada', adjuntos: [adj.id] });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  chat = (await call('GET', `/deposito/chat/${pedido.id}`, undefined, D)).data;
+  assert.equal(chat.mensajes.at(-1).adjuntos.length, 1);
+  // Lo que sale no lleva «cuántos llegaron».
+  assert.equal((await ctl({ tarjeta: sale.clave, producto: gorraS.id, estado: 'ok', recibido: 3 })).status, 400);
+  r = await ctl({ tarjeta: sale.clave, producto: gorraS.id, estado: 'ok' });
+  assert.equal(r.data.control.estado, 'ok');
+
+  // Los bultos, desde la mesa: los ve el Cronograma.
+  assert.equal((await call('POST', '/deposito/bultos', { tarjeta: sale.clave, c40: 2, c60: 1 }, D)).status, 200);
+  const cron = (await call('GET', `/cronograma?desde=${DIA}&hasta=${DIA}`, undefined, L)).data;
+  assert.deepEqual(cron.movimientos.find((m) => m.id === `${P}a:entrega`).bultos, { c40: 2, c60: 1, otros: 0 });
+  // Y el día lo muestra con el control.
+  const otra = (await call('GET', `/deposito/dia?fecha=${DIA}`, undefined, D)).data.tarjetas.find((t) => t.clave === sale.clave);
+  assert.deepEqual(otra.bultos, { c40: 2, c60: 1, otros: 0 });
+  assert.equal(otra.productos[0].control.estado, 'ok');
+
+  // Parte 3: verifica Logística (ni Depósito ni Producción).
+  assert.equal((await call('POST', '/deposito/verificar', { tarjeta: entra.clave, accion: 'ok' }, D)).status, 403);
+  assert.equal((await call('POST', '/deposito/verificar', { tarjeta: entra.clave, accion: 'ok' }, { 'x-dev-user': pepe.email })).status, 403);
+  const pv = (await call('GET', `/deposito/dia?fecha=${DIA}&para_verificar=1`, undefined, L)).data.tarjetas.map((t) => t.clave);
+  assert.ok(pv.includes(entra.clave) && pv.includes(sale.clave));
+  assert.equal((await call('POST', '/deposito/verificar', { tarjeta: entra.clave, accion: 'devolver' }, L)).status, 400, 'devolver pide motivo');
+  r = await call('POST', '/deposito/verificar', { tarjeta: entra.clave, producto: remera.id, accion: 'devolver', motivo: 'Contá de nuevo las L' }, L);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.productos[0].control.verificado, 'devuelto');
+  assert.match((await call('GET', `/deposito/chat/${pedido.id}`, undefined, D)).data.mensajes.at(-1).body, /devolvió el control de «Remera/);
+  r = await call('POST', '/deposito/verificar', { tarjeta: sale.clave, accion: 'ok' }, L);
+  assert.equal(r.data.productos[0].control.verificado, 'ok');
+  assert.equal(r.data.productos[0].control.verif_quien, lu.name);
+  // La mesa vuelve a contar: se borra la verificación y vuelve a «para verificar».
+  r = await ctl({ tarjeta: entra.clave, producto: remera.id, estado: 'ok', recibido: { [remera.talles[0].id]: 30, [remera.talles[1].id]: 20 } });
+  assert.equal(r.data.control.estado, 'ok');
+  assert.equal(r.data.control.verificado, null);
+  const pv2 = (await call('GET', `/deposito/dia?fecha=${DIA}&para_verificar=1`, undefined, L)).data.tarjetas.map((t) => t.clave);
+  assert.ok(pv2.includes(entra.clave) && !pv2.includes(sale.clave));
+  // Deshacer el control.
+  assert.equal((await ctl({ tarjeta: entra.clave, producto: gorraE.id, estado: null })).data.control, null);
+
+  // Claude.
+  const deDep = mcp(await tokenDe(dep));
+  const nombres = (await deDep('tools/list', {})).tools.map((t) => t.name).sort();
+  assert.deepEqual(nombres, ['deposito_bultos', 'deposito_chat', 'deposito_chat_escribir', 'deposito_controlar', 'deposito_dia']);
+  const viaMcp = await deDep('tools/call', { name: 'deposito_controlar', arguments: { tarjeta: entra.clave, producto: gorraE.id, estado: 'ok', recibido: 100 } });
+  assert.equal(viaMcp.isError, undefined, viaMcp.content?.[0]?.text);
+  const deLu = mcp(await tokenDe(lu));
+  const pvMcp = await deLu('tools/call', { name: 'deposito_para_verificar', arguments: { fecha: DIA } });
+  assert.ok(JSON.parse(pvMcp.content[0].text).tarjetas.some((t) => t.clave === entra.clave));
+  const ver = await deLu('tools/call', { name: 'deposito_verificar', arguments: { tarjeta: entra.clave, accion: 'ok' } });
+  assert.equal(ver.isError, undefined, ver.content?.[0]?.text);
 });

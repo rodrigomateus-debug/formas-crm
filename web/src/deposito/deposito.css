@@ -102,7 +102,7 @@
 
 /* Los productos: en grilla, dos o tres por fila en la compu, para ver un PDV entero sin bajar. */
 .dep-productos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-.dep-producto { display: flex; gap: 14px; align-items: flex-start; padding: 12px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); }
+.dep-producto { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); }
 .dep-foto { width: 88px; height: 88px; flex: none; border-radius: var(--r-control); background: var(--image-well); border: 1px solid var(--ui-line); display: flex; align-items: center; justify-content: center;
   color: var(--ui-ink-3); overflow: hidden; }
 .dep-foto img { width: 100%; height: 100%; object-fit: contain; }
@@ -125,6 +125,69 @@
 .dep-vacio.grande { padding-top: 120px; }
 .dep-btn { min-height: 44px; padding: 0 16px; border: 1px solid currentColor; border-radius: var(--r-control); background: transparent; font-weight: 600; cursor: pointer; }
 .dep-atajos { margin: 0; padding: 8px 12px 10px; border-top: 1px solid var(--ui-line); font-size: 12px; color: var(--text-3); flex: none; }
+
+/* Parte 2: el control de cada producto (OK / Problema, cuántos llegaron) y los bultos. Botones de 56 px para la mesa. */
+.dep-estado.e-ok { background: var(--ui-positive-soft); color: var(--ui-positive-ink); }
+.dep-estado.e-problema { background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
+.dep-producto-arriba { display: flex; gap: 14px; align-items: flex-start; }
+.dep-producto.ctl-ok { border-color: var(--ui-positive); box-shadow: inset 4px 0 0 var(--ui-positive); }
+.dep-producto.ctl-problema, .dep-producto.ctl-devuelto { border-color: var(--ui-negative); box-shadow: inset 4px 0 0 var(--ui-negative); }
+.dep-ctl { display: flex; flex-direction: column; gap: 12px; }
+.dep-ctl-titulo { font-size: 14px; font-weight: 600; color: var(--ui-ink-2); }
+.dep-ctl-cuenta { display: flex; flex-direction: column; gap: 8px; }
+.dep-ctl-dif { font-weight: 700; color: var(--ui-negative-ink); }
+.dep-contador { display: grid; grid-template-columns: 1fr 56px 84px 56px; align-items: center; gap: 6px; }
+.dep-contador-et { font-weight: 600; display: flex; flex-direction: column; line-height: 1.2; }
+.dep-contador-et small { font-weight: 400; font-size: 12px; color: var(--ui-ink-3); }
+.dep-contador button { height: 56px; border: 1px solid var(--ui-line); border-radius: var(--r-control); background: var(--ui-surface-sunken); font-size: 26px; font-weight: 600; cursor: pointer; color: inherit; }
+.dep-contador input { height: 56px; width: 100%; text-align: center; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid var(--ui-line); border-radius: var(--r-control); background: var(--ui-surface); color: inherit; }
+.dep-contador.distinto input { border-color: var(--ui-negative); color: var(--ui-negative-ink); }
+.dep-ctl-botones { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dep-grande { flex: 1 1 140px; min-height: 56px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 0 16px; border-radius: var(--r-control);
+  border: 2px solid transparent; font-size: 18px; font-weight: 700; cursor: pointer; background: var(--ui-surface-sunken); color: inherit; }
+.dep-grande:disabled { opacity: .45; cursor: not-allowed; }
+.dep-grande.verde { background: var(--ui-positive); color: #fff; }
+.dep-grande.rojo { background: var(--ui-negative); color: #fff; }
+.dep-grande.rojo-borde { border-color: var(--ui-negative); color: var(--ui-negative-ink); background: var(--ui-surface); }
+.dep-grande.foto { flex: 0 0 auto; border: 2px dashed var(--ui-line); background: var(--ui-surface); }
+.dep-grande.foto.falta { border-color: var(--ui-negative); color: var(--ui-negative-ink); }
+.dep-b { min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: var(--r-control); background: var(--ui-surface); font-weight: 600; cursor: pointer; color: inherit; }
+.dep-b.verde { background: var(--ui-positive); border-color: var(--ui-positive); color: #fff; }
+.dep-problema { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-panel); background: var(--ui-negative-soft); }
+.dep-motivos { display: flex; flex-wrap: wrap; gap: 6px; }
+.dep-motivos button { min-height: 44px; padding: 0 14px; border-radius: var(--r-pill); border: 1px solid var(--ui-line); background: var(--ui-surface); font-size: 15px; cursor: pointer; color: inherit; }
+.dep-motivos button.on { background: var(--ui-negative); border-color: var(--ui-negative); color: #fff; font-weight: 600; }
+.dep-problema textarea { font: inherit; font-size: 15px; padding: 10px; border-radius: var(--r-control); border: 1px solid var(--ui-line); background: var(--ui-surface); color: inherit; resize: vertical; }
+.dep-problema-fotos { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.dep-mini { width: 56px; height: 56px; border-radius: var(--r-control); overflow: hidden; border: 1px solid var(--ui-line); }
+.dep-mini img { width: 100%; height: 100%; object-fit: cover; }
+.dep-mini.subiendo { opacity: .5; }
+.dep-ctl-hecho { display: flex; gap: 10px; align-items: flex-start; flex-wrap: wrap; padding: 10px 12px; border-radius: var(--r-panel); }
+.dep-ctl-hecho.ok { background: var(--ui-positive-soft); color: var(--ui-positive-ink); }
+.dep-ctl-hecho.problema { background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
+.dep-ctl-hecho > div { flex: 1 1 160px; display: flex; flex-direction: column; gap: 2px; }
+.dep-ctl-hecho small { font-size: 12px; opacity: .85; }
+.dep-ctl-i { width: 28px; height: 28px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; }
+.dep-ctl-hecho.ok .dep-ctl-i { background: var(--ui-positive); color: #fff; }
+.dep-ctl-hecho.problema .dep-ctl-i { background: var(--ui-negative); color: #fff; }
+.dep-ctl-acc { display: flex; flex-wrap: wrap; gap: 6px; }
+.dep-verif.ok { color: var(--ui-positive-ink); font-weight: 600; }
+.dep-verif.devuelto { color: var(--ui-negative-ink); font-weight: 600; }
+.dep-verificar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 14px; border-radius: var(--r-panel); background: var(--ui-info-soft); color: var(--ui-info-ink); }
+.dep-verificar span { flex: 1; }
+.dep-bultos-ctl { display: flex; flex-direction: column; gap: 10px; padding: 16px; border-radius: var(--r-panel); background: var(--ui-surface-sunken); }
+.dep-bultos-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.dep-bultos-cab b { font-size: 18px; }
+.dep-bultos-cab span { font-size: 14px; color: var(--ui-ink-2); }
+.dep-bultos-fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.dep-bultos-fila .dep-contador button, .dep-bultos-fila .dep-contador input { background: var(--ui-surface); }
+
+/* Dentro del Hub (Operaciones → Depósito): sin barra propia, ocupa lo que queda debajo de la barra del Hub. */
+.dep.dep-embebido { height: calc(100dvh - 56px); }
+.dep-verif-filtro { margin: 8px 12px 0; min-height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: var(--r-control);
+  border: 1px solid var(--ui-line); background: var(--ui-surface); font-weight: 600; cursor: pointer; }
+.dep-verif-filtro.on { background: var(--ui-info-soft); color: var(--ui-info-ink); border-color: var(--ui-info); }
+.dep-verif-filtro .dep-sentido-n { margin-left: auto; }
 
 /* Tablet: la lista más angosta. */
 @media (max-width: 1100px) {

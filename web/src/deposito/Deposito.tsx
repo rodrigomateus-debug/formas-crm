@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { achicarImagen, cabecerasVerComo, http, Icon, UNIDADES, unidadDeTexto, useMeta, verComo } from '../lib';
+import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, UNIDADES, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
-import { desgloseBultos, textoBultos, totalBultos, type Bultos } from '../bultos';
+import { desgloseBultos, MEDIDAS, textoBultos, totalBultos, type Bultos } from '../bultos';
 import './deposito.css';
 
 // «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
@@ -14,7 +14,15 @@ import './deposito.css';
 
 type Sentido = 'sale' | 'entra';
 type NombreDia = 'atrasado' | 'hoy' | 'manana';
-interface Producto { id: string; nombre: string; cantidad: number | null; talles: Array<{ talle: string; cantidad: number | null }> | null; foto: string | null; listo: boolean | null; hecho: boolean }
+// El control de la mesa sobre un producto (parte 2) y la verificación de Logística (parte 3); deposito.ts.
+interface Control {
+  estado: 'ok' | 'problema'; motivo: string | null; nota: string | null; recibido: Record<string, number> | null; quien: string | null; at: string;
+  verificado: 'ok' | 'devuelto' | null; verif_motivo: string | null; verif_quien: string | null; verif_at: string | null;
+}
+interface Producto {
+  id: string; ids: string[]; nombre: string; cantidad: number | null; talles: Array<{ id: string; talle: string; cantidad: number | null }> | null; foto: string | null;
+  listo: boolean | null; hecho: boolean; control: Control | null;
+}
 interface Tarjeta {
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
   cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; hecho: boolean;
@@ -22,7 +30,7 @@ interface Tarjeta {
   pedido_id: number | null; chat: { total: number; sin_leer: number } | null;
 }
 interface Dia { fecha: string; nombre: NombreDia; sale: number; entra: number; pendientes: number }
-interface DiaDeposito { hoy: string; dias: Dia[]; tarjetas: Tarjeta[] }
+interface DiaDeposito { hoy: string; dias: Dia[]; tarjetas: Tarjeta[]; motivos: string[] }
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const fechaLarga = (d: string) => { const x = new Date(`${d}T12:00:00`); return `${DIAS[x.getDay()]} ${x.getDate()}/${x.getMonth() + 1}`; };
@@ -36,8 +44,13 @@ const titulo = (t: Tarjeta) => lindo(t.sentido === 'sale' && t.tipo === 'entrega
 
 // El estado de la tarjeta, como los colores de la planilla pero con ícono y palabra. En la parte 1 sale de lo que ya sabe el
 // Hub: si se hizo y, en lo que sale, si Producción ya terminó todo. El control del depósito (OK o problema) llega después.
-type Estado = { k: 'hecho' | 'listo' | 'prod' | 'espera'; icono: string; texto: string };
+type Estado = { k: EstadoK; icono: string; texto: string };
+type EstadoK = 'hecho' | 'listo' | 'prod' | 'espera' | 'ok' | 'problema';
 function estadoDe(t: Tarjeta): Estado {
+  // El control de la mesa manda mientras no se hizo: un problema, en rojo; todo controlado, en verde.
+  if (!t.hecho && t.productos.some((p) => p.control?.estado === 'problema' && p.control.verificado !== 'ok')) return { k: 'problema', icono: '!', texto: 'Problema' };
+  if (!t.hecho && t.productos.some((p) => p.control?.verificado === 'devuelto')) return { k: 'problema', icono: '↩', texto: 'Revisar' };
+  if (!t.hecho && t.productos.length && t.productos.every((p) => p.control)) return { k: 'ok', icono: '✓', texto: 'Controlado' };
   if (t.hecho) return { k: 'hecho', icono: '✓', texto: t.sentido === 'sale' ? 'Salió' : 'Llegó' };
   if (t.sentido === 'entra') return { k: 'espera', icono: '○', texto: 'Por llegar' };
   return t.productos.every((p) => p.listo) ? { k: 'listo', icono: '●', texto: 'Para preparar' } : { k: 'prod', icono: '◐', texto: 'En producción' };
@@ -70,8 +83,12 @@ function useDia() {
   return { datos, error, cuando, cargando, pedir };
 }
 
-export default function Deposito() {
+// embebido: la misma pantalla dentro del Hub, en Operaciones → Depósito, para Logística, Producción y los administradores
+// (sin la barra azul propia: ya están el menú y la barra del Hub). Logística ve además «Para verificar» (parte 3).
+export default function Deposito({ embebido = false }: { embebido?: boolean }) {
   const { meta } = useMeta();
+  const verifica = puedeVerificar(meta.me);
+  const [soloVerificar, setSoloVerificar] = useState(false);
   const { tema, elegir } = useTema();
   // Instalar «Hoy en el depósito» como app de la compu (instalar.tsx, docs/ESCRITORIO.md): el mismo Hub en su ventana, con ícono.
   const instalarApp = useInstalar();
@@ -89,8 +106,10 @@ export default function Deposito() {
     return datos.tarjetas.filter((t) => (dia === 'atrasado' ? t.fecha < datos.hoy : t.fecha === d.fecha));
   }, [datos, dia]);
   const q = buscar.trim().toLowerCase();
-  const visibles = useMemo(() => delDia.filter((t) => t.sentido === sentido)
-    .filter((t) => !q || [t.cliente, t.lugar, t.pdv, t.chofer, ...t.productos.map((p) => p.nombre)].some((x) => (x ?? '').toLowerCase().includes(q))), [delDia, sentido, q]);
+  const porVerificar = (t: Tarjeta) => t.productos.some((p) => p.control && !p.control.verificado);
+  const visibles = useMemo(() => delDia.filter((t) => t.sentido === sentido).filter((t) => !soloVerificar || porVerificar(t))
+    .filter((t) => !q || [t.cliente, t.lugar, t.pdv, t.chofer, ...t.productos.map((p) => p.nombre)].some((x) => (x ?? '').toLowerCase().includes(q))), [delDia, sentido, q, soloVerificar]);
+  const nVerificar = delDia.filter((t) => t.sentido === sentido && porVerificar(t)).length;
   const pendientes = visibles.filter((t) => !t.hecho);
   const hechas = visibles.filter((t) => t.hecho);
   const navegables = verHechas ? [...pendientes, ...hechas] : pendientes;
@@ -138,15 +157,15 @@ export default function Deposito() {
 
   const cont = datos?.dias.find((x) => x.nombre === dia);
   return (
-    <div className={`dep${tarjeta && !ancha ? ' dep-abierta' : ''}`}>
+    <div className={`dep${tarjeta && !ancha ? ' dep-abierta' : ''}${embebido ? ' dep-embebido' : ''}`}>
       {instalarApp.ventana}
       {/* Un administrador mirando con «Ver como» (auth.ts): la pantalla de Depósito no tiene el menú del nombre, así que la vuelta
           va acá, siempre a la vista (Rodrigo 16/12/2026: «puse ver como depósito y ahora no puedo volver a mi vista de admin»). */}
-      {meta.real_user && <div className="dep-ver-como" role="status">
+      {meta.real_user && !embebido && <div className="dep-ver-como" role="status">
         <Icon name="eye" size={18} /><span>Estás viendo como <b>{meta.me.name}</b> (Depósito). Es solo para mirar.</span>
         <button type="button" onClick={() => verComo(null)}>Volver a {meta.real_user.name.split(' ')[0]}</button>
       </div>}
-      <header className="dep-top">
+      {!embebido && <header className="dep-top">
         <div className="dep-marca"><img src="/formas-logo-white.png" alt="Formas" /><span>Hoy en el depósito</span></div>
         <div className="dep-yo">
           <span className="dep-cuando" title={cuando ? `Actualizado a las ${cuando.toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' })}` : undefined}>
@@ -159,7 +178,7 @@ export default function Deposito() {
           <span className="dep-nombre">{meta.me.name}</span>
           <a className="dep-salir" href="/auth/salir" title="Salir (en una tablet compartida, para que entre otra persona)"><Icon name="logout" size={18} /><span>Salir</span></a>
         </div>
-      </header>
+      </header>}
 
       <nav className="dep-dias" aria-label="Día">
         {(datos?.dias ?? [{ nombre: 'atrasado' }, { nombre: 'hoy' }, { nombre: 'manana' }] as Array<Partial<Dia> & { nombre: NombreDia }>).map((d, i) => {
@@ -185,6 +204,9 @@ export default function Deposito() {
               </button>
             ))}
           </div>
+          {verifica && <button type="button" className={`dep-verif-filtro${soloVerificar ? ' on' : ''}`} aria-pressed={soloVerificar}
+            onClick={() => { setSoloVerificar((v) => !v); setAbierta(null); }}>
+            <Icon name="check" size={18} />Para verificar<span className="dep-sentido-n">{nVerificar}</span></button>}
           <label className="dep-buscar"><Icon name="search" size={18} />
             <input id="dep-buscar" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Buscar cliente, PDV o producto" aria-label="Buscar" />
             {buscar && <button type="button" onClick={() => setBuscar('')} aria-label="Borrar la búsqueda"><Icon name="x" size={16} /></button>}</label>
@@ -211,7 +233,7 @@ export default function Deposito() {
         </section>
 
         <section className="dep-detalle" aria-label="Tarjeta abierta">
-          {tarjeta ? <Detalle t={tarjeta} onVolver={ancha ? undefined : () => setAbierta(null)} onChat={pedir} />
+          {tarjeta ? <Detalle t={tarjeta} motivos={datos?.motivos ?? []} onVolver={ancha ? undefined : () => setAbierta(null)} onChat={pedir} onCambio={pedir} />
             : <div className="dep-vacio grande">{datos ? 'Elegí una tarjeta de la lista.' : ''}</div>}
         </section>
       </div>
@@ -227,6 +249,9 @@ function useAncha() {
   return si;
 }
 
+// «2 de 3 controlados» (cuando ya se empezó y falta).
+const controlados = (t: Tarjeta) => { const n = t.productos.filter((p) => p.control).length; return n && n < t.productos.length ? `${n} de ${t.productos.length} controlados` : null; };
+
 function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: () => void }) {
   const e = estadoDe(t);
   const b = totalBultos(t.bultos);
@@ -236,7 +261,7 @@ function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: 
       <span className="dep-fila-txt">
         <span className="dep-fila-titulo">{titulo(t)}{t.evento && <span className="dep-evento" title="Evento"><Icon name="star" size={14} /></span>}</span>
         <span className="dep-fila-sub">{[t.que, t.pdv ? `PDV ${t.pdv}` : null, t.sentido === 'sale' && t.tipo !== 'entrega' ? lindo(t.cliente) : null,
-          `${t.productos.length} producto${t.productos.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</span>
+          `${t.productos.length} producto${t.productos.length === 1 ? '' : 's'}`, controlados(t)].filter(Boolean).join(' · ')}</span>
         <span className="dep-fila-pie">{t.hora && <span className="dep-hora">{t.hora}</span>}<span className={b ? 'dep-bultos' : 'dep-bultos sin'}><Icon name="box" size={15} />{b ? textoBultos(b) : 'Sin bultos'}</span>
           {t.chat?.sin_leer ? <span className="dep-chat-nuevo" title="Mensajes nuevos en el chat interno"><Icon name="chat" size={15} />{t.chat.sin_leer} {t.chat.sin_leer === 1 ? 'nuevo' : 'nuevos'}</span>
             : t.chat?.total ? <span className="dep-chat-hay" title="Tiene chat interno"><Icon name="chat" size={15} />{t.chat.total}</span> : null}</span>
@@ -245,7 +270,10 @@ function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: 
   );
 }
 
-function Detalle({ t, onVolver, onChat }: { t: Tarjeta; onVolver?: () => void; onChat: () => void }) {
+function Detalle({ t, motivos, onVolver, onChat, onCambio }: { t: Tarjeta; motivos: string[]; onVolver?: () => void; onChat: () => void; onCambio: () => void }) {
+  const { meta } = useMeta();
+  const verifica = puedeVerificar(meta.me);
+  const sinVerificar = t.productos.filter((p) => p.control && !p.control.verificado).length;
   const e = estadoDe(t);
   const b = totalBultos(t.bultos);
   const faltan = t.productos.filter((p) => p.listo === false).length;
@@ -270,27 +298,13 @@ function Detalle({ t, onVolver, onChat }: { t: Tarjeta; onVolver?: () => void; o
       {faltan > 0 && !t.hecho && <div className="dep-aviso amarillo"><Icon name="alert" size={18} />Producción todavía no terminó {faltan === t.productos.length ? 'ningún producto' : `${faltan} de ${t.productos.length} productos`}.</div>}
       {t.notas.map((n) => <div key={n} className="dep-nota"><Icon name="note" size={16} /><span>{n}</span></div>)}
 
+      {verifica && sinVerificar > 0 && <VerificarTodo t={t} n={sinVerificar} onCambio={onCambio} />}
+
       <ul className="dep-productos">
-        {t.productos.map((p) => (
-          <li key={p.id} className="dep-producto">
-            <span className="dep-foto">{p.foto ? <img src={p.foto} alt="" loading="lazy" /> : <Icon name="image" size={28} />}</span>
-            <span className="dep-producto-txt">
-              <span className="dep-producto-cant">{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
-              <span className="dep-producto-nombre">{lindo(p.nombre)}</span>
-              {p.talles && <span className="dep-talles">{p.talles.map((x) => <span key={x.talle}><b>{x.talle}</b> {x.cantidad != null ? num.format(x.cantidad) : '–'}</span>)}</span>}
-              {p.listo === false && !p.hecho && <span className="dep-chip amarillo"><span aria-hidden="true">◐</span>En producción</span>}
-              {p.listo && !p.hecho && <span className="dep-chip azul"><span aria-hidden="true">●</span>Listo</span>}
-              {p.hecho && <span className="dep-chip verde"><span aria-hidden="true">✓</span>{t.sentido === 'sale' ? 'Salió' : 'Llegó'}</span>}
-            </span>
-          </li>
-        ))}
+        {t.productos.map((p) => <ProductoCtl key={p.id} t={t} p={p} motivos={motivos} verifica={verifica} onCambio={onCambio} />)}
       </ul>
 
-      <div className="dep-det-bultos">
-        <Icon name="box" size={22} />
-        <div><b>{b ? textoBultos(b) : 'Sin bultos anotados'}</b>{t.bultos && b ? <span>{desgloseBultos(t.bultos)}</span> : null}</div>
-        <span className="dep-pronto">Cargar los bultos y marcar cada producto, en la próxima actualización.</span>
-      </div>
+      <BultosCtl t={t} onCambio={onCambio} />
 
       {t.pedido_id ? <ChatInterno key={t.pedido_id} pedido={t.pedido_id} onCambio={onChat} /> : null}
     </div>
@@ -418,5 +432,206 @@ function ChatInterno({ pedido, onCambio }: { pedido: number; onCambio: () => voi
         </button>
       </div>
     </section>
+  );
+}
+
+// ---------- Parte 2: el control de la mesa ----------
+// Cada producto: OK o Problema, con botones grandes. En lo que entra, primero cuántos llegaron (por talle si tiene talles),
+// con − y + grandes: si no es lo esperado, el botón pasa a «Llegaron menos» o «Llegaron de más». Un problema pide qué pasó y
+// una foto (salvo las diferencias de cantidad) y avisa en el chat interno. Parte 3: Logística verifica o devuelve.
+// Rodrigo 16/12/2026: «es importante también que marquen cuántas llegaron».
+
+// Quién verifica: Logística y los administradores (como puedeVerificar de deposito.ts).
+const puedeVerificar = (u: Parameters<typeof esDeposito>[0]) => u.role === 'admin' || (tienePerfil(u, 'logistica') && !esDeposito(u));
+const horaCorta = (iso: string | null) => (iso ? new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }) : '');
+
+function Contador({ valor, onCambio, etiqueta, esperado }: { valor: number; onCambio: (n: number) => void; etiqueta: string; esperado: number | null }) {
+  const distinto = esperado != null && valor !== esperado;
+  return (
+    <div className={`dep-contador${distinto ? ' distinto' : ''}`}>
+      <span className="dep-contador-et">{etiqueta}{esperado != null && <small>de {num.format(esperado)}</small>}</span>
+      <button type="button" onClick={() => onCambio(Math.max(0, valor - 1))} aria-label={`Uno menos (${etiqueta})`}>−</button>
+      <input inputMode="numeric" value={String(valor)} aria-label={etiqueta}
+        onChange={(e) => { const n = Number(e.target.value.replace(/\D/g, '')); onCambio(Number.isFinite(n) ? Math.min(n, 999999) : 0); }}
+        onFocus={(e) => e.target.select()} />
+      <button type="button" onClick={() => onCambio(valor + 1)} aria-label={`Uno más (${etiqueta})`}>+</button>
+    </div>
+  );
+}
+
+function ProductoCtl({ t, p, motivos, verifica, onCambio }: { t: Tarjeta; p: Producto; motivos: string[]; verifica: boolean; onCambio: () => void }) {
+  const toast = useToast();
+  const c = p.control;
+  const entra = t.sentido === 'entra';
+  // Lo que llegó: lo ya anotado o, si no, lo esperado (lo más común es que llegue todo).
+  const inicial = () => Object.fromEntries((p.talles ?? [{ id: p.ids[0], cantidad: p.cantidad }]).map((x) => [x.id, c?.recibido?.[x.id] ?? x.cantidad ?? 0]));
+  const [recibido, setRecibido] = useState<Record<string, number>>(inicial);
+  const [editando, setEditando] = useState(!c);
+  const [problema, setProblema] = useState(false);
+  const [motivo, setMotivo] = useState('');
+  const [nota, setNota] = useState('');
+  const [fotos, setFotos] = useState<Array<{ tmp: string; url: string; id?: number; error?: string }>>([]);
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => { setRecibido(inicial()); setEditando(!p.control); setProblema(false); }, [p.control?.at]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const llegaron = Object.values(recibido).reduce((a, b) => a + b, 0);
+  const diferencia = entra && p.cantidad != null && llegaron !== p.cantidad;
+  const motivosVisibles = motivos.filter((m) => entra || !m.startsWith('Llegaron'));
+  const sinFoto = motivo.startsWith('Llegaron');
+  const subiendo = fotos.some((f) => !f.id && !f.error);
+
+  const subir = (files: File[]) => {
+    if (!t.pedido_id) return;
+    for (const f of files.filter((x) => x.type.startsWith('image/')).slice(0, 6)) {
+      const tmp = `${Date.now()}-${Math.random()}`;
+      setFotos((fs) => [...fs, { tmp, url: URL.createObjectURL(f) }]);
+      (async () => {
+        const fd = new FormData();
+        fd.append('archivo', await achicarImagen(f, 2000, 1_800_000), f.name || 'foto.jpg');
+        const res = await fetch(`/api/deposito/chat/${t.pedido_id}/adjuntos`, { method: 'POST', body: fd, credentials: 'same-origin', headers: cabecerasVerComo() });
+        const data = await res.json().catch(() => null) as { id?: number; error?: string } | null;
+        if (!res.ok || !data?.id) throw new Error(data?.error ?? `Error ${res.status}`);
+        return data.id;
+      })().then((id) => setFotos((fs) => fs.map((x) => (x.tmp === tmp ? { ...x, id } : x))),
+        (e: Error) => { toast(e.message, true); setFotos((fs) => fs.filter((x) => x.tmp !== tmp)); });
+    }
+  };
+  const guardar = async (estado: 'ok' | 'problema' | null) => {
+    setGuardando(true);
+    try {
+      await http('POST', '/deposito/control', { tarjeta: t.clave, producto: p.id, estado, ...(entra && estado ? { recibido } : {}),
+        ...(estado === 'problema' ? { motivo, nota, adjuntos: fotos.filter((f) => f.id).map((f) => f.id) } : {}) });
+      fotos.forEach((f) => URL.revokeObjectURL(f.url));
+      setFotos([]); setMotivo(''); setNota(''); setProblema(false);
+      toast(estado == null ? 'Se deshizo el control' : estado === 'ok' && !diferencia ? 'Controlado ✓' : 'Problema anotado: se avisó en el chat interno');
+      onCambio();
+    } catch (e) { toast((e as Error).message, true); } finally { setGuardando(false); }
+  };
+  const verificar = async (accion: 'ok' | 'devolver' | 'deshacer') => {
+    let motivoV = '';
+    if (accion === 'devolver') { motivoV = window.prompt('¿Qué tiene que revisar el depósito?') ?? ''; if (!motivoV.trim()) return; }
+    try { await http('POST', '/deposito/verificar', { tarjeta: t.clave, producto: p.id, accion, motivo: motivoV }); toast(accion === 'ok' ? 'Verificado' : accion === 'devolver' ? 'Devuelto al depósito' : 'Listo'); onCambio(); }
+    catch (e) { toast((e as Error).message, true); }
+  };
+
+  return (
+    <li className={`dep-producto${c ? ` ctl-${c.verificado === 'devuelto' ? 'devuelto' : c.estado}` : ''}`}>
+      <div className="dep-producto-arriba">
+        <span className="dep-foto">{p.foto ? <img src={p.foto} alt="" loading="lazy" /> : <Icon name="image" size={28} />}</span>
+        <span className="dep-producto-txt">
+          <span className="dep-producto-cant">{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
+          <span className="dep-producto-nombre">{lindo(p.nombre)}</span>
+          {p.talles && <span className="dep-talles">{p.talles.map((x) => <span key={x.id}><b>{x.talle}</b> {x.cantidad != null ? num.format(x.cantidad) : '–'}</span>)}</span>}
+          {p.listo === false && !p.hecho && <span className="dep-chip amarillo"><span aria-hidden="true">◐</span>En producción</span>}
+          {p.listo && !p.hecho && <span className="dep-chip azul"><span aria-hidden="true">●</span>Listo</span>}
+          {p.hecho && <span className="dep-chip verde"><span aria-hidden="true">✓</span>{t.sentido === 'sale' ? 'Salió' : 'Llegó'}</span>}
+        </span>
+      </div>
+
+      {/* Lo que marcó la mesa (y lo que dijo Logística). */}
+      {c && !editando && (
+        <div className={`dep-ctl-hecho ${c.estado}`}>
+          <span className="dep-ctl-i" aria-hidden="true">{c.estado === 'ok' ? '✓' : '!'}</span>
+          <div>
+            <b>{c.estado === 'ok' ? (entra ? `Llegaron ${num.format(llegaron)} · OK` : 'Controlado · OK') : `Problema: ${c.motivo}`}</b>
+            {c.estado === 'problema' && entra && p.cantidad != null && <span>Llegaron {num.format(llegaron)} de {num.format(p.cantidad)}</span>}
+            {c.nota && <span>{c.nota}</span>}
+            <small>{c.quien ?? 'Depósito'} · {horaCorta(c.at)}</small>
+            {c.verificado === 'ok' && <small className="dep-verif ok">✔ Verificado por {c.verif_quien ?? 'Logística'} · {horaCorta(c.verif_at)}</small>}
+            {c.verificado === 'devuelto' && <small className="dep-verif devuelto">↩ Logística lo devolvió: {c.verif_motivo}</small>}
+          </div>
+          <span className="dep-ctl-acc">
+            {verifica && !c.verificado && <><button type="button" className="dep-b verde" onClick={() => void verificar('ok')}>Verificar</button>
+              <button type="button" className="dep-b" onClick={() => void verificar('devolver')}>Devolver</button></>}
+            {verifica && c.verificado && <button type="button" className="dep-b" onClick={() => void verificar('deshacer')}>Deshacer verificación</button>}
+            <button type="button" className="dep-b" onClick={() => setEditando(true)}>{c.verificado === 'devuelto' ? 'Volver a controlar' : 'Cambiar'}</button>
+          </span>
+        </div>
+      )}
+
+      {editando && (
+        <div className="dep-ctl">
+          {entra && (
+            <div className="dep-ctl-cuenta">
+              <span className="dep-ctl-titulo">¿Cuántos llegaron?</span>
+              {(p.talles ?? [{ id: p.ids[0], talle: 'Llegaron', cantidad: p.cantidad }]).map((x) => (
+                <Contador key={x.id} etiqueta={p.talles ? x.talle : 'Llegaron'} esperado={x.cantidad} valor={recibido[x.id] ?? 0}
+                  onCambio={(n) => setRecibido((r) => ({ ...r, [x.id]: n }))} />
+              ))}
+              {diferencia && <span className="dep-ctl-dif">{llegaron < p.cantidad! ? `Faltan ${num.format(p.cantidad! - llegaron)}` : `Sobran ${num.format(llegaron - p.cantidad!)}`}</span>}
+            </div>
+          )}
+          {!problema ? (
+            <div className="dep-ctl-botones">
+              <button type="button" className={`dep-grande ${diferencia ? 'rojo' : 'verde'}`} disabled={guardando} onClick={() => void guardar('ok')} data-ctl="ok">
+                <span aria-hidden="true">{diferencia ? '!' : '✓'}</span>{diferencia ? (llegaron < p.cantidad! ? 'Llegaron menos' : 'Llegaron de más') : 'Todo OK'}</button>
+              <button type="button" className="dep-grande rojo-borde" disabled={guardando} onClick={() => setProblema(true)} data-ctl="problema"><span aria-hidden="true">!</span>Problema</button>
+              {c && <button type="button" className="dep-b" onClick={() => setEditando(false)}>Cancelar</button>}
+              {c && <button type="button" className="dep-b" onClick={() => void guardar(null)}>Deshacer el control</button>}
+            </div>
+          ) : (
+            <div className="dep-problema"
+              onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }}
+              onDrop={(e) => { e.preventDefault(); subir([...e.dataTransfer.files]); }}>
+              <span className="dep-ctl-titulo">¿Qué pasó?</span>
+              <div className="dep-motivos" role="radiogroup">
+                {motivosVisibles.map((m) => <button key={m} type="button" role="radio" aria-checked={motivo === m} className={motivo === m ? 'on' : ''} onClick={() => setMotivo(m)}>{m}</button>)}
+              </div>
+              <textarea rows={2} value={nota} onChange={(e) => setNota(e.target.value)} placeholder={motivo === 'Otro' ? 'Contá qué pasó (obligatorio)' : 'Algo más (opcional)'} />
+              <div className="dep-problema-fotos">
+                <label className={`dep-grande foto${!sinFoto && !fotos.length ? ' falta' : ''}`}>
+                  <Icon name="camera" size={22} />{sinFoto ? 'Foto (opcional)' : 'Sacar foto'}
+                  <input type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { subir([...(e.target.files ?? [])]); e.target.value = ''; }} />
+                </label>
+                {fotos.map((f) => <span key={f.tmp} className={`dep-mini${f.id ? '' : ' subiendo'}`}><img src={f.url} alt="" /></span>)}
+              </div>
+              <div className="dep-ctl-botones">
+                <button type="button" className="dep-grande rojo" disabled={guardando || subiendo || !motivo || (!sinFoto && !fotos.some((f) => f.id)) || (motivo === 'Otro' && !nota.trim())}
+                  onClick={() => void guardar('problema')}><span aria-hidden="true">!</span>Anotar el problema</button>
+                <button type="button" className="dep-b" onClick={() => setProblema(false)}>Cancelar</button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+// Los bultos de la tarjeta: tres contadores grandes (40×30, 60×40, otros). Se guardan al tocar «Guardar».
+function BultosCtl({ t, onCambio }: { t: Tarjeta; onCambio: () => void }) {
+  const toast = useToast();
+  const base = t.bultos ?? { c40: 0, c60: 0, otros: 0 };
+  const [b, setB] = useState<Bultos>(base);
+  const [guardando, setGuardando] = useState(false);
+  useEffect(() => { setB(t.bultos ?? { c40: 0, c60: 0, otros: 0 }); }, [t.clave, t.bultos?.c40, t.bultos?.c60, t.bultos?.otros]); // eslint-disable-line react-hooks/exhaustive-deps
+  const cambio = b.c40 !== base.c40 || b.c60 !== base.c60 || b.otros !== base.otros;
+  const guardar = async () => {
+    setGuardando(true);
+    try { await http('POST', '/deposito/bultos', { tarjeta: t.clave, ...b }); toast('Bultos guardados'); onCambio(); }
+    catch (e) { toast((e as Error).message, true); } finally { setGuardando(false); }
+  };
+  const n = totalBultos(b);
+  return (
+    <div className="dep-bultos-ctl">
+      <div className="dep-bultos-cab"><Icon name="box" size={22} /><b>{n ? textoBultos(n) : 'Bultos'}</b>{t.bultos && totalBultos(t.bultos) ? <span>{desgloseBultos(t.bultos)}</span> : <span>Todavía no se anotaron</span>}</div>
+      <div className="dep-bultos-fila">
+        {MEDIDAS.map((m) => <Contador key={m.k} etiqueta={m.nombre} esperado={null} valor={b[m.k]} onCambio={(v) => setB((x) => ({ ...x, [m.k]: v }))} />)}
+      </div>
+      {cambio && <button type="button" className="dep-grande verde" disabled={guardando} onClick={() => void guardar()} data-ctl="bultos"><span aria-hidden="true">✓</span>Guardar bultos</button>}
+    </div>
+  );
+}
+
+// Para Logística: verificar de una todo lo controlado de la tarjeta.
+function VerificarTodo({ t, n, onCambio }: { t: Tarjeta; n: number; onCambio: () => void }) {
+  const toast = useToast();
+  return (
+    <div className="dep-verificar">
+      <Icon name="check" size={20} /><span><b>{n === 1 ? '1 producto controlado' : `${n} productos controlados`}</b> por el depósito, para verificar.</span>
+      <button type="button" className="dep-b verde" onClick={async () => {
+        try { await http('POST', '/deposito/verificar', { tarjeta: t.clave, accion: 'ok' }); toast('Verificado'); onCambio(); } catch (e) { toast((e as Error).message, true); }
+      }}>Verificar todo</button>
+    </div>
   );
 }

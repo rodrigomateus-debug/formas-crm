@@ -334,6 +334,15 @@ export default function ProduccionPage() {
   }, [toast]);
   const puedeCrear = !!v?.puede_editar && v.config.replica_clickup === false;
 
+  // Editar en lote (pedido de Producción del 16/12/2026, como la barra «Selección: N tareas» de ClickUp): las casillas de la
+  // tabla eligen artículos (la del PDV, todos los que se ven de ese PDV) y la barra de abajo les cambia un campo a todos.
+  const [elegidos, setElegidos] = useState<Set<string>>(new Set());
+  const marcar = useCallback((ids: string[], on: boolean) => setElegidos((x) => {
+    const n = new Set(x);
+    for (const id of ids) if (on) n.add(id); else n.delete(id);
+    return n;
+  }), []);
+
   const personas = v?.personas ?? [];
   const yo = personas.find((p) => p.user_id === meta.me.id);
   // Las fechas del PDV (creación y entrega) valen para todo lo que se ve (pedido de Rodrigo del 10/12/2026): la lista y el
@@ -456,6 +465,26 @@ export default function ProduccionPage() {
   // Un producto con talles cuenta una vez.
   const articulos = filtrados.reduce((n, p) => n + productosDe(p).length, 0);
   const soloLectura = v && !v.puede_editar;
+  // Lo elegido que se ve (con los filtros de ahora): solo eso se cambia. Un PDV entero (todos sus artículos que se ven)
+  // va también él, para sus campos propios (asignados, entrega real).
+  const lote = useMemo(() => {
+    const arts: string[] = [];
+    const pdvs: string[] = [];
+    let conAlgo = 0;
+    let productos = 0;   // un producto con talles cuenta una vez, como en la barra de abajo
+    for (const p of filtrados) {
+      const suyos = p.articulos.filter((a) => elegidos.has(a.task_id));
+      if (!suyos.length) continue;
+      conAlgo++;
+      productos += productosDe(p).filter((x) => (x.k === 'art' ? elegidos.has(x.a.task_id) : x.talles.some((a) => elegidos.has(a.task_id)))).length;
+      arts.push(...suyos.map((a) => a.task_id));
+      if (suyos.length === p.articulos.length) pdvs.push(p.task_id);
+    }
+    return { arts, pdvs, conAlgo, productos };
+  }, [filtrados, elegidos]);
+  const conLote = !!v?.puede_editar && modo === 'lista';
+  // Lo que volvió del servidor: los PDV cambiados, como quedaron.
+  const aplicarLote = (pdvs: Pdv[]) => setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => pdvs.find((x) => x.task_id === p.task_id) ?? p) });
 
   return (
     // En lista, como Pedidos y Tareas (list-fixed): la tabla ocupa el resto de la pantalla y se desplaza adentro, con las
@@ -544,10 +573,11 @@ export default function ProduccionPage() {
         <div className="empty plain">{v.pdvs.length ? 'Ningún PDV con esos filtros.' : 'No hay PDV en producción para estas unidades. Si recién se instaló, la primera lectura de ClickUp tarda unas corridas (cada 10 minutos).'}</div>
       )}
       {v && filtrados.length > 0 && (modo === 'lista'
-        ? <Lista pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} filtros={{ f: columnas, onChange: setColumnas, ctx: ctxFiltros }} orden={orden} onOrden={setOrden} ocultas={ocultas.join(',')} agrupar={agrupar} abierto={(id) => colapsado === excepciones.has(id)} onAbrir={abrir} sel={preview}
+        ? <Lista lote={conLote ? { elegidos, marcar } : null} pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} filtros={{ f: columnas, onChange: setColumnas, ctx: ctxFiltros }} orden={orden} onOrden={setOrden} ocultas={ocultas.join(',')} agrupar={agrupar} abierto={(id) => colapsado === excepciones.has(id)} onAbrir={abrir} sel={preview}
             onToggle={(id) => setExcepciones((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
             onTodos={(abrir) => cambiarColapsado(!abrir)} />
         : <Tablero pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={abrir} sel={preview} vacias={vacias} agrupar={agrupar} />)}
+      {v && conLote && lote.arts.length > 0 && <BarraLote v={v} arts={lote.arts} pdvs={lote.pdvs} nPdv={lote.conAlgo} nProductos={lote.productos} onLimpiar={() => setElegidos(new Set())} onCambio={aplicarLote} />}
       {preview && <RecordPreview key={preview} type="order" id={preview} onClose={() => setPreview(null)} onChange={cargar} />}
     </div>
     </CrearOpcion.Provider>
@@ -819,6 +849,168 @@ function OpcionCelda({ v, campo, valor, editable, onChange, opciones, label, var
   );
 }
 
+// ---------- Editar en lote ----------
+
+// Una casilla que también muestra «algunos» (la del PDV o la de un producto con talles, con parte elegida).
+function Casilla({ estado, label, onChange }: { estado: 'si' | 'no' | 'algo'; label: string; onChange: (on: boolean) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (ref.current) ref.current.indeterminate = estado === 'algo'; }, [estado]);
+  return <input ref={ref} type="checkbox" className="prod-casilla" checked={estado === 'si'} aria-label={label} title={label}
+    aria-checked={estado === 'algo' ? 'mixed' : estado === 'si'} onChange={() => onChange(estado !== 'si')} onClick={(e) => e.stopPropagation()} />;
+}
+const estadoCasilla = (ids: string[], elegidos: Set<string>): 'si' | 'no' | 'algo' => {
+  const n = ids.filter((id) => elegidos.has(id)).length;
+  return !n ? 'no' : n === ids.length ? 'si' : 'algo';
+};
+
+type CampoLote = 'estado' | 'asignados' | 'proveedor' | 'impresor' | 'fecha';
+type FallaLote = { task_id: string; nombre: string | null; error: string };
+const FECHAS_LOTE: Array<[Campo, string]> = [['entrega_real', 'Entrega real'], ['ingreso_proveedor', 'Ingreso del proveedor'], ['retiro_proveedor', 'Retiro del proveedor'],
+  ['egreso_impresor', 'Egreso al impresor'], ['retiro_impresor', 'Retiro del impresor'], ['ingreso_impresor', 'Ingreso del impresor']];
+const MODOS_ASIGNAR: Array<['sumar' | 'sacar' | 'reemplazar', string, string]> = [
+  ['sumar', 'Sumar', 'Se suman a quienes ya tiene cada uno'], ['sacar', 'Sacar', 'Se sacan de cada uno, el resto queda'],
+  ['reemplazar', 'Dejar solo a estas', 'Cada uno queda solo con las personas elegidas']];
+
+// La barra de abajo con lo elegido (como la de ClickUp): cuántos y qué cambiarles. Cada cambio pasa por los mismos permisos
+// y validaciones que de a uno; lo que no se pudo (otra unidad, un kit cuyo estado sale de sus piezas) se muestra con el
+// motivo y el resto queda cambiado. La selección queda, para cambiar otro campo a los mismos.
+function BarraLote({ v, arts, pdvs, nPdv, nProductos, onLimpiar, onCambio }: {
+  v: Vista; arts: string[]; pdvs: string[]; nPdv: number; nProductos: number; onLimpiar: () => void; onCambio: (pdvs: Pdv[]) => void;
+}) {
+  const toast = useToast();
+  const [abierto, setAbierto] = useState<CampoLote | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [resultado, setResultado] = useState<{ cambiados: number; fallas: FallaLote[] } | null>(null);
+  const n = nProductos;
+  const texto = `${n.toLocaleString('es-AR')} artículo${n === 1 ? '' : 's'}${nPdv > 1 ? ` de ${nPdv} PDV` : ''}`;
+  // Esc suelta la selección (si no hay una ventana abierta).
+  useEffect(() => {
+    if (abierto || resultado) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input, select, textarea, .popover, .select-pop')) onLimpiar(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [abierto, resultado, onLimpiar]);
+  const aplicar = async (campo: Campo, valor: unknown, nombre: string, modo?: string) => {
+    if (enviando) return;
+    setEnviando(true);
+    try {
+      // El PDV entero va también él en sus campos propios (asignados, entrega real).
+      const tareas = [...arts, ...(campo === 'asignados' || campo === 'entrega_real' ? pdvs : [])];
+      let cambiados = 0;
+      const fallas: FallaLote[] = [];
+      for (let i = 0; i < tareas.length; i += 300) {
+        const r = await http<{ cambiados: number; fallas: FallaLote[]; pdvs: Pdv[] }>('POST', '/produccion/lote',
+          { tareas: tareas.slice(i, i + 300), campo, valor, modo, con_articulos: false });
+        cambiados += r.cambiados;
+        fallas.push(...r.fallas);
+        onCambio(r.pdvs);
+      }
+      revisarFestejos();
+      setAbierto(null);
+      if (fallas.length) setResultado({ cambiados, fallas });
+      else toast(`Listo: ${nombre} cambiado en ${texto}`);
+    } catch (e) { toast((e as Error).message, true); } finally { setEnviando(false); }
+  };
+  const boton = (c: CampoLote, icono: string, label: string) => (
+    <button type="button" className="btn sm ghost" onClick={() => setAbierto(c)} disabled={enviando}><Icon name={icono} size={14} />{label}</button>
+  );
+  return <>
+    <div className="lote-barra" role="region" aria-label="Editar en lote">
+      <span className="lote-n">
+        <b>{texto}</b>
+        <button type="button" className="btn ghost xs icon" onClick={onLimpiar} aria-label="Deseleccionar todo" title="Deseleccionar (Esc)"><Icon name="x" size={14} /></button>
+      </span>
+      {enviando ? <span className="small muted">Cambiando…</span> : <div className="lote-acciones">
+        {boton('estado', 'board', 'Estado')}
+        {boton('asignados', 'contact', 'Asignado')}
+        {boton('proveedor', 'box', 'Proveedor')}
+        {boton('impresor', 'printer', 'Impresor')}
+        {boton('fecha', 'calendar', 'Fechas')}
+      </div>}
+    </div>
+    {abierto && <CambioLote campo={abierto} v={v} texto={texto} enviando={enviando} onCerrar={() => !enviando && setAbierto(null)} onAplicar={aplicar} />}
+    {resultado && (
+      <Modal title={`${resultado.cambiados.toLocaleString('es-AR')} cambiados, ${resultado.fallas.length.toLocaleString('es-AR')} no`} onClose={() => setResultado(null)}
+        footer={<button className="btn primary" onClick={() => setResultado(null)}>Entendido</button>}>
+        <p className="muted small" style={{ margin: 0 }}>Estos quedaron como estaban (el resto sí se cambió):</p>
+        <div className="stack" style={{ gap: 4, maxHeight: 360, overflow: 'auto' }}>
+          {resultado.fallas.slice(0, 100).map((f) => <div key={f.task_id} className="small"><b>{f.nombre ?? f.task_id}</b>: {f.error}</div>)}
+          {resultado.fallas.length > 100 && <div className="small muted">y {resultado.fallas.length - 100} más.</div>}
+        </div>
+      </Modal>
+    )}
+  </>;
+}
+
+// La ventana de cada botón de la barra: el valor nuevo y «Cambiar».
+function CambioLote({ campo, v, texto, enviando, onCerrar, onAplicar }: {
+  campo: CampoLote; v: Vista; texto: string; enviando: boolean; onCerrar: () => void; onAplicar: (campo: Campo, valor: unknown, nombre: string, modo?: string) => void;
+}) {
+  const crear = useContext(CrearOpcion);
+  const estados = useOpcionesEstado(v.estados);
+  const [valor, setValor] = useState<string | null>(null);
+  const [fecha, setFecha] = useState<Campo>('entrega_real');
+  const [modo, setModo] = useState<'sumar' | 'sacar' | 'reemplazar'>('sumar');
+  const [personas, setPersonas] = useState<number[]>([]);
+  const hayProduccion = v.personas.some((p) => p.produccion);
+  const elegibles = v.personas.filter((p) => !hayProduccion || p.produccion || modo === 'sacar').sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const deOpcion = campo === 'proveedor' || campo === 'impresor' ? campo : null;
+  const titulo = { estado: 'Cambiar el estado', asignados: 'Cambiar quién lo tiene', proveedor: 'Cambiar el proveedor', impresor: 'Cambiar el impresor', fecha: 'Cambiar una fecha' }[campo];
+  const listo = campo === 'asignados' ? personas.length > 0 || modo === 'reemplazar' : valor != null && (campo !== 'estado' || valor !== '');
+  const enviar = () => {
+    if (!listo) return;
+    if (campo === 'asignados') onAplicar('asignados', personas, 'quién lo tiene', modo);
+    else if (campo === 'fecha') onAplicar(fecha, valor || null, (FECHAS_LOTE.find(([k]) => k === fecha)?.[1] ?? 'la fecha').toLowerCase());
+    else onAplicar(campo, valor, campo);
+  };
+  return (
+    <Modal title={`${titulo} de ${texto}`} onClose={onCerrar} footer={<>
+      <button className="btn" onClick={onCerrar} disabled={enviando}>Cancelar</button>
+      <button className="btn primary" onClick={enviar} disabled={!listo || enviando}>{enviando ? 'Cambiando…' : `Cambiar en ${texto}`}</button>
+    </>}>
+      {campo === 'estado' && <label className="field">Estado nuevo
+        <Select className="input" value={valor ?? ''} placeholder="Elegí un estado" onChange={(e) => setValor(e.target.value)} autoFocus>{estados}</Select>
+      </label>}
+      {deOpcion && <label className="field">{deOpcion === 'proveedor' ? 'Proveedor' : 'Impresor'}
+        <Select className="input" value={valor ?? VARIOS} placeholder="Elegí uno" onChange={(e) => setValor(e.target.value)} autoFocus
+          onCrear={crear ? (nombre) => { crear(deOpcion, nombre).then((id) => { if (id) setValor(id); }); } : undefined}>
+          <option value="">Sin {deOpcion} (se saca)</option>
+          {opcionesDe(v, deOpcion).map((o) => <option key={o.value} value={o.value}><NombreProveedor>{o.label}</NombreProveedor></option>)}
+        </Select>
+      </label>}
+      {campo === 'fecha' && <>
+        <label className="field">Qué fecha
+          <Select className="input" value={fecha} onChange={(e) => setFecha(e.target.value as Campo)}>
+            {FECHAS_LOTE.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </Select>
+        </label>
+        <div className="field">Día
+          <SelectorFecha valor={valor || null} onElegir={setValor} label={`Día: ${valor ? dia(valor) : 'sin elegir'}. Elegir`} className="input lote-fecha">
+            <span>{valor ? dia(valor) : valor === '' ? 'Sin fecha (se borra)' : 'Elegí el día'}</span><Icon name="meeting" size={14} />
+          </SelectorFecha>
+        </div>
+        {fecha === 'entrega_real' && <p className="muted small" style={{ margin: 0 }}>Como de a uno: cambia la «Fecha real de entrega» de cada pedido y le avisa al comercial y su back office.</p>}
+      </>}
+      {campo === 'asignados' && <>
+        <div className="seg" role="group" aria-label="Cómo">
+          {MODOS_ASIGNAR.map(([k, l, t]) => <button key={k} type="button" className={modo === k ? 'on' : ''} aria-pressed={modo === k} title={t} onClick={() => setModo(k)}>{l}</button>)}
+        </div>
+        <p className="muted small" style={{ margin: 0 }}>{MODOS_ASIGNAR.find(([k]) => k === modo)![2]}{modo === 'reemplazar' && !personas.length ? ': sin nadie, quedan sin asignar.' : '.'}</p>
+        <div className="stack lote-personas">
+          {elegibles.map((p) => (
+            <label key={p.clickup_id} className="row small" style={{ gap: 8 }}>
+              <input type="checkbox" checked={personas.includes(p.clickup_id)}
+                onChange={(e) => setPersonas(e.target.checked ? [...personas, p.clickup_id] : personas.filter((x) => x !== p.clickup_id))} />
+              <PersonaAvatar p={p} size="xs" />{p.nombre}
+            </label>
+          ))}
+          {!elegibles.length && <div className="small muted">Todavía no hay nadie con perfil Producción.</div>}
+        </div>
+      </>}
+    </Modal>
+  );
+}
+
 // ---------- Lista: el PDV y abajo sus artículos ----------
 
 // La flecha de abrir y cerrar, como en ClickUp: para abajo si está abierto, para la derecha si está cerrado.
@@ -884,7 +1076,9 @@ function agruparPorProducto(pdvs: Pdv[], agrupar: 'familia' | 'subfamilia') {
 }
 
 type EditarGrupo = (p: Pdv, tareas: string[], c: Campo, valor: unknown) => void;
-function Lista({ pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbrir, sel, filtros, orden, onOrden, ocultas, agrupar }: {
+type Lote = { elegidos: Set<string>; marcar: (ids: string[], on: boolean) => void };
+function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbrir, sel, filtros, orden, onOrden, ocultas, agrupar }: {
+  lote: Lote | null;
   filtros: { f: FiltrosCol; onChange: (f: FiltrosCol) => void; ctx: CtxFiltros }; orden: Orden; onOrden: (o: Orden) => void; ocultas: string; agrupar: AgruparProd;
   pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; abierto: (id: string) => boolean; onToggle: (id: string) => void; onTodos: (abrir: boolean) => void; onAbrir: (p: Pdv) => void; sel: number | null;
 }) {
@@ -893,20 +1087,26 @@ function Lista({ pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbr
   const todosAbiertos = pdvs.every((p) => abierto(p.task_id));
   const { meta } = useMeta();
   const ver = verCol(ocultas);
-  const nCols = 2 + COLUMNAS_PROD.filter(([k]) => ver(k)).length;   // «PDV / artículo», las que se ven y ClickUp
+  const nCols = 2 + (lote ? 1 : 0) + COLUMNAS_PROD.filter(([k]) => ver(k)).length;   // la casilla, «PDV / artículo», las que se ven y ClickUp
+  // Los elegidos de cada PDV, como texto: así cada PDV se vuelve a dibujar solo si cambia lo suyo.
+  const marcados = (p: Pdv) => (lote ? p.articulos.filter((a) => lote.elegidos.has(a.task_id)).map((a) => a.task_id).join(',') : '');
+  const todas = pdvs.flatMap((p) => p.articulos.map((a) => a.task_id));
+  const nElegidas = lote ? todas.filter((id) => lote.elegidos.has(id)).length : 0;
   // Los grupos cerrados (mientras se está en la pantalla).
   const [cerradosG, setCerradosG] = useState<Set<string>>(new Set());
   const grupos = useMemo(() => (agrupar === 'estado_producto' ? gruposPorEstado(v, pdvs) : agrupar ? agruparPdvs(meta, pdvs, agrupar) : []), [meta, v, pdvs, agrupar]);
-  const fila = (p: Pdv) => <GrupoPdv key={p.task_id} p={p} v={v} editar={editar} editarGrupo={editarGrupo} abierto={abierto(p.task_id)} onToggle={onToggle} provs={provs} imps={imps} onAbrir={onAbrir} elegido={!!p.record_id && p.record_id === sel} ocultas={ocultas} />;
+  const fila = (p: Pdv) => <GrupoPdv key={p.task_id} marcados={lote ? marcados(p) : null} marcar={lote?.marcar} p={p} v={v} editar={editar} editarGrupo={editarGrupo} abierto={abierto(p.task_id)} onToggle={onToggle} provs={provs} imps={imps} onAbrir={onAbrir} elegido={!!p.record_id && p.record_id === sel} ocultas={ocultas} />;
   // El embudo de cada columna (ProduccionFiltros.tsx).
   // En un encabezado que ordena, el clic en el embudo (y en su ventana, que sube por React) no cambia el orden.
   const fil = (c: ColFiltro) => <span onClick={(e) => e.stopPropagation()}><FiltroEncabezado col={c} f={filtros.f} onChange={filtros.onChange} ctx={filtros.ctx} /></span>;
   const flecha = (on: boolean, asc: boolean) => on && <span className="sort-ind">{asc ? '▲' : '▼'}</span>;
   return (
     <div className="table-wrap prod-wrap">
-      <table className="grid prod-grid">
+      <table className={`grid prod-grid${lote ? ' con-lote' : ''}`}>
         <thead>
           <tr>
+            {lote && <th className="nosort prod-check"><Casilla estado={!nElegidas ? 'no' : nElegidas === todas.length ? 'si' : 'algo'} label="Elegir todos los artículos que se ven"
+              onChange={(on) => lote.marcar(todas, on)} /></th>}
             <th className="nosort prod-nombre">
               <button type="button" className="btn ghost xs" onClick={() => onTodos(!todosAbiertos)} aria-label={todosAbiertos ? 'Cerrar todos' : 'Abrir todos'} title={todosAbiertos ? 'Cerrar todos' : 'Abrir todos'}>
                 <Flecha abierto={todosAbiertos} /></button>
@@ -939,7 +1139,8 @@ function Lista({ pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbr
             return (
               <Fragment key={`g-${g.k}`}>
                 <tr className="prod-grupo">
-                  <td colSpan={nCols}>
+                  {lote && <td className="prod-check" />}
+                  <td colSpan={nCols - (lote ? 1 : 0)}>
                     <button type="button" className="btn ghost xs" aria-expanded={abiertoG} aria-label={`${abiertoG ? 'Cerrar' : 'Abrir'} el grupo`}
                       onClick={() => setCerradosG((x) => { const n = new Set(x); if (n.has(g.k)) n.delete(g.k); else n.add(g.k); return n; })}><Flecha abierto={abiertoG} /></button>
                     <span className="prod-grupo-t">{g.label}</span>
@@ -956,8 +1157,8 @@ function Lista({ pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbr
   );
 }
 
-const GrupoPdv = memo(function GrupoPdv({ p, v, editar, editarGrupo, abierto, onToggle, provs, imps, onAbrir, elegido, ocultas }: {
-  p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; abierto: boolean; onToggle: (id: string) => void; provs: ReactNode; imps: ReactNode;
+const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editarGrupo, abierto, onToggle, provs, imps, onAbrir, elegido, ocultas }: {
+  marcados: string | null; marcar?: Lote['marcar']; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; abierto: boolean; onToggle: (id: string) => void; provs: ReactNode; imps: ReactNode;
   onAbrir: (p: Pdv) => void; elegido: boolean; ocultas: string;
 }) {
   const ver = verCol(ocultas);
@@ -974,9 +1175,15 @@ const GrupoPdv = memo(function GrupoPdv({ p, v, editar, editarGrupo, abierto, on
   // Los productos con talles abiertos (su rama con cada talle), mientras se está en la pantalla. Arrancan cerrados.
   const [talles, setTalles] = useState<Set<string>>(new Set());
   const alternarTalles = (k: string) => setTalles((x) => { const n = new Set(x); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  // Las casillas de editar en lote (null: no se edita en lote). La del PDV elige todos sus artículos que se ven.
+  const mios = marcados == null ? null : new Set(marcados ? marcados.split(',') : []);
+  const casilla = (ids: string[], label: string) => mios && marcar
+    ? <td className="prod-check"><Casilla estado={estadoCasilla(ids, mios)} label={label} onChange={(on) => marcar(ids, on)} /></td> : null;
+  const todosIds = p.articulos.map((a) => a.task_id);
   return (
     <>
-      <tr className={`prod-pdv${cls}`} onClick={clic} title={p.record_id ? `Ver el pedido del PDV ${p.npdv}` : undefined}>
+      <tr className={`prod-pdv${cls}${mios?.size ? ' lote' : ''}`} onClick={clic} title={p.record_id ? `Ver el pedido del PDV ${p.npdv}` : undefined}>
+        {mios && (todosIds.length ? casilla(todosIds, `Elegir los artículos del PDV ${p.npdv}`) : <td className="prod-check" />)}
         <td className="prod-nombre">
           <div className="row" style={{ gap: 6, minWidth: 0 }}>
             <button type="button" className="btn ghost xs" onClick={() => onToggle(p.task_id)} aria-expanded={abierto} aria-label={`${abierto ? 'Cerrar' : 'Abrir'} PDV ${p.npdv}`}>
@@ -1025,23 +1232,23 @@ const GrupoPdv = memo(function GrupoPdv({ p, v, editar, editarGrupo, abierto, on
         <td>{p.url && <a href={p.url} target="_blank" rel="noreferrer" className="btn ghost xs" title="Abrir en ClickUp" aria-label={`Abrir PDV ${p.npdv} en ClickUp`}><Icon name="external" size={14} /></a>}</td>
       </tr>
       {abierto && productos.map((x) => (x.k === 'art'
-        ? <FilaArticulo key={x.a.task_id} a={x.a} p={p} v={v} ed={ed} editar={editar} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas} />
+        ? <FilaArticulo key={x.a.task_id} casilla={casilla([x.a.task_id], `Elegir ${x.a.nombre}`)} marcada={!!mios?.has(x.a.task_id)} a={x.a} p={p} v={v} ed={ed} editar={editar} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas} />
         : <Fragment key={`g-${x.clave}`}>
-          <FilaGrupoTalles g={x} p={p} v={v} ed={ed} editarGrupo={editarGrupo} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas}
+          <FilaGrupoTalles casilla={casilla(x.talles.map((a) => a.task_id), `Elegir ${x.nombre} (todos sus talles)`)} marcada={x.talles.some((a) => mios?.has(a.task_id))} g={x} p={p} v={v} ed={ed} editarGrupo={editarGrupo} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas}
             abierto={talles.has(x.clave)} onToggle={() => alternarTalles(x.clave)} />
           {talles.has(x.clave) && x.talles.map((a) => (
-            <FilaArticulo key={a.task_id} a={a} p={p} v={v} ed={ed} editar={editar} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas} enGrupo />
+            <FilaArticulo key={a.task_id} casilla={casilla([a.task_id], `Elegir el talle ${a.talle ?? ''} de ${x.nombre}`)} marcada={!!mios?.has(a.task_id)} a={a} p={p} v={v} ed={ed} editar={editar} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas} enGrupo />
           ))}
         </Fragment>))}
-      {abierto && !p.articulos.length && <tr className="prod-art"><td colSpan={2 + COLUMNAS_PROD.filter(([k]) => ver(k)).length} className="small muted prod-vacio">Sin artículos abiertos.</td></tr>}
+      {abierto && !p.articulos.length && <tr className="prod-art">{mios && <td className="prod-check" />}<td colSpan={2 + COLUMNAS_PROD.filter(([k]) => ver(k)).length} className="small muted prod-vacio">Sin artículos abiertos.</td></tr>}
     </>
   );
 });
 
 // `enGrupo`: un talle de un producto con talles, en su rama: el talle grande y el nombre en gris (el producto ya lo dice
 // arriba); sin los avisos del producto, que van en el renglón del producto.
-function FilaArticulo({ a, p, v, ed, editar, provs, imps, listo, clic, cls, ocultas, enGrupo }: {
-  a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; provs: ReactNode; imps: ReactNode; listo: boolean;
+function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, listo, clic, cls, ocultas, enGrupo }: {
+  casilla?: ReactNode; marcada?: boolean; a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; provs: ReactNode; imps: ReactNode; listo: boolean;
   clic?: (e: React.MouseEvent) => void; cls: string; ocultas: string; enGrupo?: boolean;
 }) {
   const ver = verCol(ocultas);
@@ -1049,7 +1256,8 @@ function FilaArticulo({ a, p, v, ed, editar, provs, imps, listo, clic, cls, ocul
   const artListo = ['listo para entergar', 'entregados'].includes(a.estado);
   const atras = (f: string | null) => !!f && f < hoyIso() && !artListo && !listo;
   return (
-    <tr className={`prod-art${enGrupo ? ' prod-art-talle' : ''}${a.kit ? ' prod-art-pieza' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}${cls}`} onClick={clic}>
+    <tr className={`prod-art${enGrupo ? ' prod-art-talle' : ''}${a.kit ? ' prod-art-pieza' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}${marcada ? ' lote' : ''}${cls}`} onClick={clic}>
+      {casilla}
       <td className="prod-nombre">{enGrupo
         ? <div className="prod-art-t"><span className="prod-talle grande" title={`Talle ${a.talle}`}>{a.talle}</span><span className="ellipsis muted small" title={a.nombre}>{a.nombre}</span></div>
         : <div className="prod-art-t"><FotoProducto url={a.foto} nombre={a.nombre} />
@@ -1109,8 +1317,8 @@ function BotonPieza({ a, agregar }: { a: Articulo; agregar: (nombre: string) => 
 // El renglón de un producto con talles: foto, nombre sin el talle, los talles con su cantidad («XS 3 · S 4 · M 8») y lo de
 // todo el producto (logo, costo del logo, notas). Cada columna muestra el valor de los talles si es el mismo o «Varios»;
 // cambiarlo lo cambia en todos. La flecha abre la rama con cada talle.
-function FilaGrupoTalles({ g, p, v, ed, editarGrupo, provs, imps, listo, clic, cls, ocultas, abierto, onToggle }: {
-  g: Extract<Producto, { k: 'grupo' }>; p: Pdv; v: Vista; ed: boolean; editarGrupo: EditarGrupo; provs: ReactNode; imps: ReactNode; listo: boolean;
+function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, imps, listo, clic, cls, ocultas, abierto, onToggle }: {
+  casilla?: ReactNode; marcada?: boolean; g: Extract<Producto, { k: 'grupo' }>; p: Pdv; v: Vista; ed: boolean; editarGrupo: EditarGrupo; provs: ReactNode; imps: ReactNode; listo: boolean;
   clic?: (e: React.MouseEvent) => void; cls: string; ocultas: string; abierto: boolean; onToggle: () => void;
 }) {
   const ver = verCol(ocultas);
@@ -1130,7 +1338,8 @@ function FilaGrupoTalles({ g, p, v, ed, editarGrupo, provs, imps, listo, clic, c
   const conNotas = ts.find((a) => a.notas) ?? ts[0];
   const cerrado = ts.every((a) => CERRADOS.includes(a.estado));
   return (
-    <tr className={`prod-art prod-art-grupo${cerrado ? ' cerrado' : ''}${cls}`} onClick={clic}>
+    <tr className={`prod-art prod-art-grupo${cerrado ? ' cerrado' : ''}${marcada ? ' lote' : ''}${cls}`} onClick={clic}>
+      {casilla}
       <td className="prod-nombre"><div className="prod-art-t">
         <button type="button" className="btn ghost xs prod-talles-btn" onClick={onToggle} aria-expanded={abierto}
           aria-label={`${abierto ? 'Cerrar' : 'Ver'} los talles de ${g.nombre}`} title={abierto ? 'Cerrar los talles' : 'Ver cada talle'}><Flecha abierto={abierto} /></button>

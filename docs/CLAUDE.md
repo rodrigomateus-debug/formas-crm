@@ -59,6 +59,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.
 - **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros), `produccion_editar` (estado, asignados,
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
+  `produccion_editar_lote` (editar en lote: el mismo cambio en varios artículos o PDV, como la barra de selección de la
+  tabla; asignados con sumar o sacar; devuelve cuáles no y por qué),
   `produccion_agregar_pieza` (kits desglosados), `produccion_agregar_opcion` (un proveedor o impresor nuevo para la lista,
   con la réplica apagada), `produccion_de_empresa` (lo que está en un proveedor o impresor) y
   `produccion_config` (unidades y réplica a ClickUp: mirarla Producción, cambiarla admin) y `produccion_mail_impresor`
@@ -72,9 +74,10 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `entregas_proximas_avisar` (admin: manda ya el aviso de las entregas de dentro de dos días hábiles). Editan
   Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
   Marketing no lo tiene.
-- **Hoy en el depósito** (`depositoMcp.ts`, perfil Depósito, 15/12/2026): `deposito_dia`, `deposito_chat` y
-  `deposito_chat_escribir` (solo el chat interno). Depósito, Logística, Producción y admin; al Claude de alguien de
-  Depósito el conector le muestra solo estas tres ([DEPOSITO.md](DEPOSITO.md)).
+- **Hoy en el depósito** (`depositoMcp.ts`, perfil Depósito, 15/12/2026): `deposito_dia`, `deposito_chat`,
+  `deposito_chat_escribir` (solo el chat interno), `deposito_controlar` y `deposito_bultos` (16/12). Depósito, Logística,
+  Producción y admin. `deposito_para_verificar` y `deposito_verificar`: Logística y admin. Al Claude de alguien de
+  Depósito el conector le muestra solo las suyas ([DEPOSITO.md](DEPOSITO.md)).
 - **Conversación de las fichas y tareas** (`conversacionMcp.ts`): `conversacion_ficha`, `escribir_en_ficha` (con
   @menciones), `mensaje_ficha` (editar, borrar o reaccionar; solo los propios), `conversaciones` (la bandeja),
   `marcar_conversacion` (leída, no leída, seguir), `comentario_tarea` (editar o borrar los propios) y `tarea_leida`.

@@ -689,3 +689,54 @@ test('conector: producción agrupada por estado del producto, con su PDV y su im
   const rv = await usar(await token(vera.id))('produccion', { agrupar: 'estado_producto' });
   assert.ok(rv.isError, `la vendedora no la ve: ${rv.content?.[0]?.text}`);
 });
+
+// Editar en lote (pedido de Producción del 16/12/2026, como la barra de selección de ClickUp): el mismo cambio en artículos de
+// varios PDV, con los permisos de siempre; lo que no se puede (otra unidad) vuelve con el motivo y el resto queda cambiado.
+test('producción: editar en lote, artículos de varios PDV y un PDV con sus artículos', async (t) => {
+  asUser = null;
+  if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('wrangler dev sin CLICKUP_TOKEN de prueba'); return; }
+  await sync();
+  const v = await vista('?unidades=FORMAS SHOP,CORPORATE');
+  const z = pdvDe(v, PDV_Z);
+  const tal = pdvDe(v, PDV_T);
+  const corp = pdvDe(v, PDV_C);
+  const gorro = tal.articulos.find((a) => a.nombre.startsWith('Gorro'));
+  const abiertos = z.articulos.filter((a) => !['entregados', 'anulado'].includes(a.estado));
+  const elegidos = [...abiertos.map((a) => a.task_id), gorro.task_id, corp.articulos[0].task_id];
+  // Una vendedora no edita producción, tampoco en lote.
+  asUser = `vende.${RUN}@formas.ar`;
+  assert.equal((await api('POST', '/produccion/lote', { tareas: elegidos, campo: 'egreso_impresor', valor: '2026-12-20' })).status, 403);
+  asUser = CECI.email;
+  escrito.length = 0;
+  let r = await api('POST', '/produccion/lote', { tareas: elegidos, campo: 'egreso_impresor', valor: '2026-12-20', con_articulos: false });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.cambiados, abiertos.length + 1);
+  assert.deepEqual(r.data.fallas.map((f) => f.task_id), [corp.articulos[0].task_id], 'Corporate se sigue trabajando en ClickUp');
+  assert.match(r.data.fallas[0].error, /ClickUp/);
+  assert.deepEqual(new Set(escrito.map((e) => e.task)), new Set([...abiertos.map((a) => a.task_id), gorro.task_id]));
+  const despues = await vista();
+  for (const id of [...abiertos.map((a) => a.task_id), gorro.task_id]) {
+    const a = despues.pdvs.flatMap((p) => p.articulos).find((x) => x.task_id === id);
+    assert.equal(a.egreso_impresor, '2026-12-20', a.nombre);
+  }
+  assert.ok(r.data.pdvs.some((p) => p.npdv === PDV_Z) && r.data.pdvs.some((p) => p.npdv === PDV_T), 'devuelve los PDV tocados');
+  // Un PDV suma sus artículos abiertos; «sumar» agrega a quien ya estaba y «sacar» lo quita, a cada uno.
+  r = await api('POST', '/produccion/lote', { tareas: [z.task_id], campo: 'asignados', valor: [SOLE.id], modo: 'sumar' });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  let zz = r.data.pdvs.find((p) => p.task_id === z.task_id);
+  assert.ok(zz.asignados.includes(SOLE.id), 'el PDV también');
+  for (const a of zz.articulos.filter((x) => abiertos.some((y) => y.task_id === x.task_id))) {
+    const antes = abiertos.find((y) => y.task_id === a.task_id).asignados;
+    assert.deepEqual(new Set(a.asignados), new Set([...antes, SOLE.id]), a.nombre);
+  }
+  r = await api('POST', '/produccion/lote', { tareas: [z.task_id], campo: 'asignados', valor: [SOLE.id], modo: 'sacar' });
+  zz = r.data.pdvs.find((p) => p.task_id === z.task_id);
+  assert.ok(zz.articulos.every((a) => !a.asignados.includes(SOLE.id)));
+  // Lo que no va en lote, y todo de otra unidad: el mismo error que de a uno.
+  assert.equal((await api('POST', '/produccion/lote', { tareas: [gorro.task_id], campo: 'cantidad_controlada', valor: 3 })).status, 400);
+  assert.equal((await api('POST', '/produccion/lote', { tareas: [gorro.task_id], campo: 'proveedor', valor: OP_PROV[0].id, modo: 'sumar' })).status, 400);
+  r = await api('POST', '/produccion/lote', { tareas: [corp.articulos[0].task_id], campo: 'estado', valor: 'en el impresor' });
+  assert.equal(r.status, 409);
+  assert.match(r.data.error, /ClickUp/);
+  asUser = null;
+});

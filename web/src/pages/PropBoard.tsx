@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtMoneyExact, cobroPedido, facturacionPedido, fmtRelative, recordUrl, userName, propsOf, propOf, formatValue, Icon, Cargando, unidadesDe, type Activity, type CrmRecord, type ObjectType, type Filter, type Meta } from '../lib';
+import { http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtMoneyExact, cobroPedido, facturacionPedido, fmtRelative, recordUrl, userName, propsOf, propOf, formatValue, Icon, Cargando, AvisoError, unidadesDe, type Activity, type CrmRecord, type ObjectType, type Filter, type Meta } from '../lib';
 import { AREAS_PEDIDO, Avatar, EtapaIcono, MultiPick, QuienProduce, UnidadBadge, UserAvatar, areaPedido, etapaPedidoSlug, type AreaPedido, type PersonaProduccion } from '../components';
 import { BotonVacias, SortPick, useColapso, type CardActions } from './Board';
 import { Select } from '../Select';
@@ -227,7 +227,13 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
   const [cols, setCols] = useState<Column[]>([]);
   const [activos, setActivos] = useState<number | null>(null);
   const [montoActivos, setMontoActivos] = useState<number | null>(null);
-  useEffect(() => { if (board.data) { setCols(board.data.columns); setActivos(board.data.activos ?? null); setMontoActivos(board.data.activos_monto ?? null); } }, [board.data]);
+  // Cada respuesta del tablero es una versión nueva: una página de «Cargar más» que llega tarde no se suma a otra consulta.
+  const version = useRef(0);
+  useEffect(() => {
+    version.current++;
+    setLoadingMore(null);
+    if (board.data) { setCols(board.data.columns); setActivos(board.data.activos ?? null); setMontoActivos(board.data.activos_monto ?? null); }
+  }, [board.data]);
   const [dragId, setDragId] = useState<number | null>(null);
   const acciones = useRef<Acciones>({});
   // Pedidos: los productos de cada tarjeta (una consulta para todo el tablero) y si se ven, como en el tablero de Producción.
@@ -294,11 +300,15 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
   };
 
   const loadMore = async (c: Column) => {
+    const pedido = version.current;
     setLoadingMore(c.value);
     try {
-      const r = await http<{ records: CrmRecord[] }>('GET', `/board-prop/${type}${qs({ ...params, value: c.value, offset: c.records.length })}`);
+      // `value` va aparte: qs() saltea los vacíos y la columna «sin valor» ('') pediría otra columna.
+      const r = await http<{ records: CrmRecord[] }>('GET', `/board-prop/${type}${qs({ ...params, offset: c.records.length })}&value=${encodeURIComponent(c.value)}`);
+      if (version.current !== pedido) return;
       setCols((cs) => cs.map((x) => (x.value === c.value ? { ...x, records: [...x.records, ...r.records.filter((d) => !x.records.some((y) => y.id === d.id))] } : x)));
-    } catch (e) { toast((e as Error).message, true); } finally { setLoadingMore(null); }
+    } catch (e) { if (version.current === pedido) toast((e as Error).message, true); }
+    finally { if (version.current === pedido) setLoadingMore(null); }
   };
 
   const drop = (c: Column) => ({
@@ -310,7 +320,9 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
 
   const columna = (c: Column) => (colapso.cerrada(c.value, c.total) ? (
     <div key={c.value || 'vacio'} className={`col collapsed${over === c.value ? ' over' : ''}${etapa(c.value) ? ` etapa-col e-${etapa(c.value)}` : ''}`} {...drop(c)} onClick={() => colapso.alternar(c.value, c.total)}
-      title={`${c.label}: ${c.total}${conMonto ? ` · ${fmtMoneyExact(c.amount, 'ARS')} sin IVA` : ''}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${c.label}`}>
+      title={`${c.label}: ${c.total}${conMonto ? ` · ${fmtMoneyExact(c.amount, 'ARS')} sin IVA` : ''}. Clic para mostrar.`} role="button" tabIndex={0}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
+      aria-label={`Mostrar la columna ${c.label}`}>
       <Icon name="chevron" size={14} />
       {etapa(c.value) && <EtapaIcono value={c.value} size={15} />}
       {def?.type === 'owner' && c.value && <UserAvatar id={c.value} size="xs" />}
@@ -381,6 +393,7 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
         </div>
         <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar…" value={search} onChange={(e) => onSearch(e.target.value)} aria-label="Buscar" /></div>
       </div>
+      {board.error && <AvisoError mensaje={board.error} reintentar={board.reload} />}
       <div className={`board${!board.data || board.fresh ? '' : ' cargando'}`} aria-busy={board.loading}>
         {(!board.data || esperaProductos) && !board.error && <Cargando />}
         {esperaProductos ? null : porArea ? segmentos.map((s) => (

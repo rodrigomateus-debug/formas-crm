@@ -490,9 +490,9 @@ table.grid td.editable .cell-edit:hover { border-color: var(--accent-ink); }
 /* El total de bultos del PDV en Producción (Rodrigo 16/12/2026). */
 .chip-bultos { flex: none; display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-surface-sunken); color: var(--ui-ink-2); white-space: nowrap; }
 .chip-evento { flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-warning-soft); color: var(--ui-warning-ink); }
-/* «Nuevo · hace 2 días» en Producción (pedido sin tomar); rojo pasado un día hábil. */
-.chip-nuevo { flex: none; display: inline-flex; align-items: center; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-info-soft); color: var(--ui-info-ink); white-space: nowrap; }
-.chip-nuevo.tarde { background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
+/* «Para avanzar · hace 2 días» en Producción (listo para producción y sin arrancar); rojo pasado un día hábil. */
+.chip-avanzar { flex: none; display: inline-flex; align-items: center; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-info-soft); color: var(--ui-info-ink); white-space: nowrap; }
+.chip-avanzar.tarde { background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
 .card .when { display: inline-flex; align-items: center; gap: 4px; min-width: 0; white-space: nowrap; }
 .card .when svg { flex: none; }
 .card .when.soon { color: var(--warn); font-weight: 600; }

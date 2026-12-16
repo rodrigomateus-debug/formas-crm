@@ -356,6 +356,22 @@ const TOOLS: Tool[] = [
     })),
   },
   {
+    name: 'tareas_viejas_hubspot',
+    description: 'Administradores: las tareas abiertas que vinieron de HubSpot y vencieron hace más de `dias` (default 30, mínimo 7), con filtro opcional por persona (owner_id) '
+      + 'y por texto del título. Sin archivar=true solo cuenta: total, por título y por persona. Con archivar=true las archiva de a `limite` (default 300, máx. 500): '
+      + 'salen de las listas y de la próxima actividad, no se borran. Devuelve cuántas quedan y el lote para deshacer con tareas_viejas_deshacer.',
+    ver: (u) => u.role === 'admin',
+    inputSchema: { type: 'object', properties: { dias: { type: 'integer' }, owner_id: { type: 'integer' }, texto: { type: 'string' }, archivar: { type: 'boolean' }, limite: { type: 'integer' } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/tareas-viejas', { body: a }),
+  },
+  {
+    name: 'tareas_viejas_deshacer',
+    description: 'Administradores: vuelve a dejar abiertas las tareas de HubSpot de un lote que archivó tareas_viejas_hubspot.',
+    ver: (u) => u.role === 'admin',
+    inputSchema: { type: 'object', properties: { lote: { type: 'string' } }, required: ['lote'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/tareas-viejas/deshacer', { body: { lote: a.lote } }),
+  },
+  {
     name: 'pipeline_tarea_etapa',
     description: 'Administradores: la tarea automática de una etapa de un pipeline, para el propietario del negocio cuando entra a esa etapa (como la columna «Tarea al entrar» '
       + 'de Configuración → Pipelines). titulo puede llevar {negocio}; dias: días hábiles para vencer (0 = hoy, default 1); tipo: todo, call, email, whatsapp o meeting. '

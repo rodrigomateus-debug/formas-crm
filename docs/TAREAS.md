@@ -57,6 +57,17 @@ una conversación en cada tarea, sin perder la relación con el resto del Hub.
   reusa el cuadro con @menciones de la conversación de los pedidos).
 - Prueba: `test/tareas.test.mjs`.
 
+## Tareas viejas de HubSpot
+
+Las tareas que vinieron de HubSpot (sus workflows y las cargadas allá) y vencieron hace tiempo se archivan, no se borran
+(`src/worker/tareasViejas.ts`): salen de las listas y de la próxima actividad, y cada tanda se puede deshacer con su lote
+(`meta.archivada_lote`). Solo administradores.
+
+- `POST /api/tareas-viejas` con `dias` (vencidas hace más de; default 30, mínimo 7), `owner_id` y `texto` opcionales: sin
+  `archivar` cuenta (total, por título y por persona); con `archivar: true` archiva de a `limite` (default 300) y dice cuántas quedan.
+- `POST /api/tareas-viejas/deshacer` con el `lote`.
+- Conector: `tareas_viejas_hubspot` y `tareas_viejas_deshacer`. Prueba: `test/tareas-viejas.test.mjs`.
+
 ## Tareas automáticas
 
 Lo que el Hub crea solo (`src/worker/tareasAuto.ts` las cuenta y cierra las resueltas; relevamiento del 16/12/2026):

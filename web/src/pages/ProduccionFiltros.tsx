@@ -11,9 +11,9 @@ import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
 // cumplen, cada uno con su PDV; los PDV que se quedan sin productos no se ven. Se guardan en las vistas.
 // La fecha de creación (pedido de Rodrigo del 19/11/2026) es del PDV, no de sus productos: filtra PDV enteros
 // (cumpleCreado), con rangos hacia atrás (últimos 7 o 30 días, este mes).
-// Desde el pedido de Rodrigo del 10/12/2026 la creación filtra siempre: sin elegir nada son los últimos 90 días
-// (CREADO_BASE), «Cualquier fecha» ('todo') saca el filtro, y «Ver entregados» trae los entregados de ese mismo rango
-// (limitesCreado). Tiene su botón propio en la barra (FiltroCreado) y no va entre los chips de «Filtros».
+// Desde el 16/12/2026 (pedido de Rodrigo: todas las listas abren con todas las fechas) sin elegir nada son todas las fechas
+// (CREADO_BASE = 'todo'; del 10/12 al 16/12 fueron los últimos 90 días). «Ver entregados» trae los entregados del rango
+// elegido (limitesCreado); sin rango, todos. Tiene su botón propio en la barra (FiltroCreado) y no va entre los chips de «Filtros».
 // La familia y la subfamilia (pedido de Rodrigo del 23/11/2026) salen del nombre del producto, con la misma clasificación
 // que usan las consultas de Darwin y Chispín (iconosProducto.ts): Drinkware → Botella, Termo…; Textil → Remera, Gorra…
 // Con una familia elegida, la subfamilia ofrece solo las de esa familia.
@@ -32,8 +32,8 @@ export interface FiltrosCol {
 }
 // Los filtros del PDV entero (no de sus productos): tienen su botón en la barra y no van entre los chips de «Filtros».
 const DEL_PDV: ColFiltro[] = ['creado', 'entrega'];
-// La fecha de creación por defecto (pedido de Rodrigo del 10/12/2026): los últimos 90 días.
-export const CREADO_BASE: Rango = 'ultimos90';
+// La fecha de creación por defecto: todas las fechas (pedido de Rodrigo del 16/12/2026; antes, los últimos 90 días).
+export const CREADO_BASE: Rango = 'todo';
 export const creadoDe = (f: FiltrosCol): Rango => f.creado || CREADO_BASE;
 export type ColFiltro = keyof FiltrosCol;
 type ColFecha = 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'creado' | 'entrega';
@@ -59,7 +59,7 @@ export interface Ctx {
 
 export const activo = (f: FiltrosCol, c: ColFiltro) => {
   const x = f[c];
-  // La creación filtra siempre (sin elegir, los últimos 90 días): en el embudo se ve en color salvo con «Cualquier fecha».
+  // La creación: en color solo si se eligió un rango (sin elegir, todas las fechas).
   if (c === 'creado') return creadoDe(f) !== 'todo';
   if (Array.isArray(x)) return x.length > 0;
   if (c === 'cantidad') { const r = x as FiltrosCol['cantidad']; return r?.min != null || r?.max != null; }
@@ -163,7 +163,7 @@ const coherente = (f: FiltrosCol): FiltrosCol => {
 const RANGOS: Array<[Exclude<Rango, object>, string]> = [['vencidas', 'Ya pasó'], ['hoy', 'Hoy'], ['semana', 'Esta semana'], ['proximos', 'Próximos 7 días'], ['anio_pasado', 'El año pasado'], ['con', 'Con fecha'], ['sin', 'Sin fecha']];
 // La creación ya pasó: rangos hacia atrás.
 const RANGOS_CREADO: Array<[Exclude<Rango, object>, string]> = [['hoy', 'Hoy'], ['semana', 'Esta semana'], ['ultimos7', 'Últimos 7 días'], ['mes', 'Este mes'],
-  ['ultimos30', 'Últimos 30 días'], ['ultimos90', 'Últimos 90 días'], ['ultimos180', 'Últimos 6 meses'], ['ultimos365', 'Último año'], ['anio_pasado', 'El año pasado'], ['todo', 'Cualquier fecha'], ['sin', 'Sin fecha']];
+  ['ultimos30', 'Últimos 30 días'], ['ultimos90', 'Últimos 90 días'], ['ultimos180', 'Últimos 6 meses'], ['ultimos365', 'Último año'], ['anio_pasado', 'El año pasado'], ['sin', 'Sin fecha']];
 // La entrega: hacia adelante y hacia atrás.
 const RANGOS_ENTREGA: Array<[Exclude<Rango, object>, string]> = [['vencidas', 'Ya pasó'], ['hoy', 'Hoy'], ['semana', 'Esta semana'], ['proximos', 'Próximos 7 días'], ['mes', 'Este mes'], ['anio_pasado', 'El año pasado'], ['sin', 'Sin fecha']];
 const rangosDe = (c: ColFiltro) => (c === 'creado' ? RANGOS_CREADO : c === 'entrega' ? RANGOS_ENTREGA : RANGOS);
@@ -174,6 +174,7 @@ export function resumen(f: FiltrosCol, c: ColFiltro, ctx: Ctx) {
   if (c === 'familia' || c === 'subfamilia') return (x as string[]).join(', ');
   if (c === 'proveedor' || c === 'impresor') return (x as string[]).map((id) => (id === '' ? `Sin ${c}` : ctx.opciones[c].find((o) => o.value === id)?.label ?? id)).join(', ');
   if (c === 'cantidad') { const r = x as NonNullable<FiltrosCol['cantidad']>; return r.min != null && r.max != null ? `${r.min} a ${r.max}` : r.min != null ? `${r.min} o más` : `hasta ${r.max}`; }
+  if (x === 'todo' || x === '' || x == null) return 'Todas las fechas';
   if (typeof x === 'string') return rangosDe(c).find(([k]) => k === x)?.[1] ?? x;
   const r = x as { desde?: string; hasta?: string };
   if (!r.desde && !r.hasta) return 'elegí las fechas';
@@ -241,6 +242,9 @@ function Control({ col, f, set, ctx }: { col: ColFiltro; f: FiltrosCol; set: (x:
   const rango = typeof r === 'object' ? r : null;
   return (
     <div className="fcol-ops">
+      {/* Arriba, sin filtro: «Todas las fechas» (lo de por defecto en todas las fechas, pedido de Rodrigo del 16/12/2026). */}
+      <label className="opt small"><input type="radio" name={`r-${col}`} checked={r === '' || r === 'todo'} onChange={() => set(undefined)} /><span className="grow">Todas las fechas</span>
+        <span className="fcol-n">{ctx.cuenta(col, 'todo')}</span></label>
       {rangosDe(col).map(([k, l]) => (
         <label key={k} className="opt small"><input type="radio" name={`r-${col}`} checked={r === k} onChange={() => set(k)} /><span className="grow">{l}</span>
           <span className="fcol-n">{ctx.cuenta(col, k)}</span></label>
@@ -274,8 +278,7 @@ function Pop({ ancla, col, f, onChange, ctx, onClose }: { ancla: React.RefObject
   return createPortal(
     <div ref={pop} className="popover fcol-pop" role="dialog" aria-label={`Filtrar por ${NOMBRE_COL[col]}`} style={{ ...style, minWidth: 260 }} onMouseDown={(e) => e.stopPropagation()}>
       <div className="fcol-head"><b>{NOMBRE_COL[col]}</b><span className="grow" />
-        {col === 'creado' ? f.creado && f.creado !== CREADO_BASE && <button type="button" className="btn ghost sm" onClick={() => set(undefined)}>Volver a 90 días</button>
-          : activo(f, col) && <button type="button" className="btn ghost sm" onClick={() => set(undefined)}>Quitar filtro</button>}</div>
+        {activo(f, col) && <button type="button" className="btn ghost sm" onClick={() => set(undefined)}>Quitar filtro</button>}</div>
       <Control col={col} f={f} set={set} ctx={ctx} />
     </div>,
     document.body,
@@ -347,7 +350,7 @@ export function FiltrosActivos({ f, onChange, ctx, extra }: { f: FiltrosCol; onC
   );
 }
 
-// El botón de la fecha de creación en la barra (pedido de Rodrigo del 10/12/2026): «Creado: últimos 90 días» por defecto;
+// El botón de la fecha de creación en la barra (pedido de Rodrigo del 10/12/2026): «Creado: todas las fechas» por defecto;
 // abre el mismo control que el embudo de la columna.
 export function FiltroCreado({ f, onChange, ctx }: { f: FiltrosCol; onChange: (f: FiltrosCol) => void; ctx: Ctx }) {
   const [open, setOpen] = useState(false);
@@ -356,7 +359,7 @@ export function FiltroCreado({ f, onChange, ctx }: { f: FiltrosCol; onChange: (f
   return (
     <>
       <button ref={btn} type="button" className={`btn qf-btn${cambiado ? ' on' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog"
-        title="Los PDV creados en ese rango (por defecto, los últimos 90 días). «Ver entregados» suma los entregados del mismo rango.">
+        title="Los PDV creados en ese rango (por defecto, todas las fechas). «Ver entregados» suma los entregados del mismo rango.">
         <Icon name="calendar" size={15} />Creado: {resumen(f, 'creado', ctx).toLowerCase()}<span className="caret" aria-hidden="true">▾</span>
       </button>
       {open && <Pop ancla={btn} col="creado" f={f} onChange={onChange} ctx={ctx} onClose={() => setOpen(false)} />}
@@ -374,7 +377,7 @@ export function FiltroEntrega({ f, onChange, ctx }: { f: FiltrosCol; onChange: (
     <>
       <button ref={btn} type="button" className={`btn qf-btn${on ? ' on' : ''}`} onClick={() => setOpen(!open)} aria-expanded={open} aria-haspopup="dialog"
         title="Los PDV que se entregan en ese rango: la entrega real (del PDV o de sus productos) o, si todavía no tiene, la pactada con el cliente">
-        <Icon name="truck" size={15} />{on ? `Entrega: ${resumen(f, 'entrega', ctx).toLowerCase()}` : 'Entrega'}<span className="caret" aria-hidden="true">▾</span>
+        <Icon name="truck" size={15} />Entrega: {on ? resumen(f, 'entrega', ctx).toLowerCase() : 'todas las fechas'}<span className="caret" aria-hidden="true">▾</span>
       </button>
       {open && <Pop ancla={btn} col="entrega" f={f} onChange={onChange} ctx={ctx} onClose={() => setOpen(false)} />}
     </>

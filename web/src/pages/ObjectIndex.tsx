@@ -41,6 +41,7 @@ interface ViewConfig {
   q?: string; groups: Filter[][]; columns: string[]; sort: string; dir: 'asc' | 'desc'; owner?: string; owners?: string[]; dates?: Record<string, string>; tags?: string[]; unidades?: string[];
   relacion?: string[];   // contactos y empresas: tipo de relación (sin elegir, solo clientes y prospectos; [] = todos)
   pipeline?: string; mode?: 'table' | 'board'; boardProp?: string; cardProps?: string[];
+  cerrados?: number;   // tablero de negocios: solo los cerrados en los últimos N días (sin dato, todos: todas las fechas)
   vacias?: boolean;   // tablero: colapsar las columnas vacías (se abren solas cuando reciben algo)
   widths?: Record<string, number>;   // ancho de cada columna (se arrastra el borde del encabezado)
   productos?: 'abiertos' | 'cerrados';   // pedidos: los productos de cada pedido a la vista o no (sin dato, lo de este navegador)
@@ -77,7 +78,7 @@ function ordenPestanas(guardado: string[] | null, vistas: SavedView[] | undefine
 
 // Columnas, orden y anchos de «Todos» y «Míos» (en este navegador). Los filtros no: cada vez que se entra, arrancan limpias.
 const storeKey = (t: ObjectType) => `crm.view.${t}`;
-const SIN_FILTROS = { groups: [] as Filter[][], owner: undefined, owners: [] as string[], dates: {}, tags: [] as string[], unidades: [] as string[], relacion: undefined };
+const SIN_FILTROS = { groups: [] as Filter[][], owner: undefined, owners: [] as string[], dates: {}, tags: [] as string[], unidades: [] as string[], relacion: undefined, cerrados: undefined };
 // Filtros de una vista: los avanzados (grupos O) más los rápidos (propietarios, fechas, etiquetas, unidades, relación) en
 // cada grupo.
 function gruposDeVista(c: ViewConfig, type: ObjectType) {
@@ -259,7 +260,9 @@ function IndexFor({ type }: { type: ObjectType }) {
   const [boardTotal, setBoardTotal] = useState<number>();
   // Lo que el tablero agrega al total en la barra de abajo (activos y montos en pedidos, total y ponderado en negocios).
   const [boardResumen, setBoardResumen] = useState<ReactNode>(null);
-  const [closedDays, setClosedDays] = useState(90);   // tablero de negocios: cuántos días de cerrados se ven
+  // Tablero de negocios: cuántos días de cerrados se ven. Por defecto todos (pedido de Rodrigo del 16/12/2026); se guarda en la vista.
+  const closedDays = cfg.cerrados ?? 0;
+  const setClosedDays = (n: number) => setCfg((c) => ({ ...c, cerrados: n > 0 ? n : undefined }));
   const [createDefaults, setCreateDefaults] = useState<Record<string, unknown> | undefined>();
   const [filterProp, setFilterProp] = useState<string>();
   const createIn = (d: Record<string, unknown>) => { setCreateDefaults(d); setShow('create'); };
@@ -398,6 +401,7 @@ function IndexFor({ type }: { type: ObjectType }) {
     q, groups: cfg.groups, columns: cfg.columns, sort: cfg.sort, dir: cfg.dir, owners: cfg.owners ?? [], dates: cfg.dates ?? {}, tags: cfg.tags ?? [], unidades: cfg.unidades ?? [], mode,
     ...(cfg.relacion ? { relacion: cfg.relacion } : {}),
     ...(cfg.boardProp ? { boardProp: cfg.boardProp } : {}), ...(cfg.cardProps?.length ? { cardProps: cfg.cardProps } : {}), ...(cfg.vacias ? { vacias: true } : {}), ...(type === 'deal' ? { pipeline: pipelineSel } : {}),
+    ...(type === 'deal' && cfg.cerrados ? { cerrados: cfg.cerrados } : {}),
     ...(cfg.widths && Object.keys(cfg.widths).length ? { widths: cfg.widths } : {}),
     // Pedidos: se guarda lo que se ve (así una vista nueva armada desde «Todos» también lo recuerda).
     ...(type === 'order' ? { productos: productos.cerrados ? 'cerrados' as const : 'abiertos' as const } : {}),
@@ -408,7 +412,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   const norm = (c: ViewConfig, base: ViewConfig) => JSON.stringify([
     c.q ?? '', c.groups ?? [], c.columns ?? base.columns, c.sort ?? base.sort, c.dir ?? base.dir, [...(c.owners ?? [])].sort(), c.dates ?? {}, [...(c.tags ?? [])].sort(), [...(c.unidades ?? [])].sort(), c.mode ?? base.mode,
     c.boardProp ?? base.boardProp ?? '', c.cardProps ?? [], type === 'deal' ? c.pipeline ?? base.pipeline : '', c.widths ?? {},
-    [...relacionDe(type, c.relacion)].sort(), !!c.vacias,
+    [...relacionDe(type, c.relacion)].sort(), !!c.vacias, type === 'deal' ? c.cerrados ?? 0 : 0,
     // Pedidos: los productos a la vista o no. La vista que no lo tiene guardado sigue a este navegador.
     type === 'order' ? c.productos ?? (prodAca[(c.mode ?? base.mode) === 'board' ? 'board' : 'table'] ? 'cerrados' : 'abiertos') : '',
   ]);
@@ -542,11 +546,13 @@ function IndexFor({ type }: { type: ObjectType }) {
     </>
   );
   // Ver lo terminado: en el tablero de negocios, cuántos días de cerrados se muestran (va en el lugar de «ver terminados»).
+  // Por defecto, todos los cerrados (todas las fechas); elegir un corte lo marca en color, como cualquier filtro puesto.
   const terminados = mode === 'board' && type === 'deal' && (
-    <Select className={`input${closedDays !== 90 ? ' on' : ''}`} style={{ width: 170 }} value={closedDays} onChange={(e) => setClosedDays(Number(e.target.value))} aria-label="Cerrados" title="Negocios cerrados que se muestran">
-      <option value={30}>Cerrados: 30 días</option>
-      <option value={90}>Cerrados: 90 días</option>
-      <option value={365}>Cerrados: 1 año</option>
+    <Select className={`input${closedDays > 0 ? ' on' : ''}`} style={{ width: 210 }} value={closedDays} onChange={(e) => setClosedDays(Number(e.target.value))} aria-label="Cerrados" title="Negocios cerrados (ganados y perdidos) que se muestran">
+      <option value={0}>Cerrados: todos</option>
+      <option value={365}>Cerrados: último año</option>
+      <option value={90}>Cerrados: últimos 90 días</option>
+      <option value={30}>Cerrados: últimos 30 días</option>
     </Select>
   );
   const quickBar = (
@@ -554,7 +560,7 @@ function IndexFor({ type }: { type: ObjectType }) {
     <QuickFilterBar type={type} propios={propios} terminados={terminados} owners={cfg.owners ?? []} dates={cfg.dates ?? {}} tags={cfg.tags ?? []} unidades={cfg.unidades ?? []} relacion={cfg.relacion} extra={cfg.groups.length > 0}
       onOwners={(owners) => setCfg((c) => ({ ...c, owners }))} onDates={(dates) => setCfg((c) => ({ ...c, dates }))} onTags={(tags) => setCfg((c) => ({ ...c, tags }))}
       onUnidades={(unidades) => setCfg((c) => ({ ...c, unidades }))} onRelacion={(relacion) => setCfg((c) => ({ ...c, relacion }))}
-      onClear={() => setCfg((c) => ({ ...c, owners: [], dates: {}, tags: [], unidades: [], groups: [], relacion: undefined }))}
+      onClear={() => setCfg((c) => ({ ...c, owners: [], dates: {}, tags: [], unidades: [], groups: [], relacion: undefined, cerrados: undefined }))}
       filtros={<button className={`btn qf-btn${nFilters ? ' on' : ''}`} onClick={() => setShow('filters')}><Icon name="filter" size={16} />Filtros{nFilters ? ` (${nFilters})` : ''}</button>}
       chips={cfg.groups.flatMap((g, gi) => g.map((f, fi) => (
         <span key={`${gi}-${fi}`} className="chip on">{gi > 0 && fi === 0 ? 'o ' : ''}{describeFilter(meta, type, f)}

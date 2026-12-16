@@ -77,7 +77,8 @@ export const VISTAS_TOOLS: Tool[] = [
       + 'Fechas de Contactos, Empresas, Negocios y Pedidos (`config.dates`, por propiedad: createdate, notes_last_updated, closedate): today, week, last7, '
       + 'month, last_month, last30, last90, year, last_year (el año pasado), older30, older90, none (Nunca/Sin fecha), overdue, next_month, next30, quarter, '
       + 'o un rango propio "rango:AAAA-MM-DD:AAAA-MM-DD" (los dos días incluidos). Producción (`config.columnas.creado` y `.entrega`): ultimos7…ultimos365, '
-      + 'mes, anio_pasado, todo, sin, o { desde, hasta } en AAAA-MM-DD.',
+      + 'mes, anio_pasado, todo, sin, o { desde, hasta } en AAAA-MM-DD. Sin fecha guardada, todas las listas muestran todas las fechas. '
+      + 'Tablero de Negocios: `config.cerrados` = días de negocios cerrados que se ven (30, 90 o 365); sin dato, todos los cerrados.',
     inputSchema: {
       type: 'object',
       properties: {

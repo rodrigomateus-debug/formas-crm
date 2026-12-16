@@ -1032,8 +1032,11 @@ api.get('/board', async (c) => {
   const { whereSql, binds } = await buildWhere(meta, ctx, 'deal', { q: extra.q, filters, groups });
   const perStage = Math.min(Number(q.per_stage) || 50, 200);
   const order = await boardOrder(meta, 'deal', q);
-  // Las etapas cerradas muestran lo reciente (90 días por defecto) para que el tablero no se llene de historia.
-  const since = q.closed_all ? '0000' : new Date(Date.now() - (Number(q.closed_days) || 90) * 86_400_000).toISOString();
+  // Las etapas cerradas muestran todos los negocios cerrados (pedido de Rodrigo del 16/12/2026: por defecto, todas las fechas;
+  // antes, 90 días y una vendedora veía la mitad de sus ganados y perdidos). Con `closed_days`, solo los cerrados en esos días.
+  // Cada columna trae las primeras `per_stage` tarjetas y el resto con «Cargar más», así que la historia no pesa en pantalla.
+  const dias = q.closed_all ? 0 : Number(q.closed_days) || 0;
+  const since = dias > 0 ? new Date(Date.now() - dias * 86_400_000).toISOString() : '0000';
   const visible = `${whereSql} AND (s.is_closed = 0 OR r.stage_entered_at >= ?)`;
   // «Seleccionar los N» usa el mismo JOIN y el mismo corte de cerrados que las tarjetas y los totales.
   if (q.ids === '1') {

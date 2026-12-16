@@ -246,7 +246,8 @@ export function QuickFilterBar({ type, owners, dates, tags, unidades, relacion, 
   );
 }
 
-// Una fecha de los filtros rápidos: los rangos listos y, abajo, «Elegir fechas…» con el calendario de rango.
+// Una fecha de los filtros rápidos: «Todas las fechas» (sin filtro, lo de por defecto), los rangos listos y, abajo, «Elegir
+// fechas…» con el calendario de rango. Sin filtro el botón lo dice («Fecha de creación: todas»; pedido de Rodrigo del 16/12/2026).
 function FechaChip({ type, prop, value, onChange }: { type: ObjectType; prop: string; value: string | undefined; onChange: (k: string | null) => void }) {
   const { meta } = useMeta();
   const chip = DATE_CHIPS[prop];
@@ -255,7 +256,7 @@ function FechaChip({ type, prop, value, onChange }: { type: ObjectType; prop: st
   const label = propOf(meta, type, prop)?.label ?? chip.label;
   const txt = cur ? cur.label : rango ? (rango.desde === rango.hasta ? fechaCorta(rango.desde) : `${fechaCorta(rango.desde)} al ${fechaCorta(rango.hasta)}`) : null;
   return (
-    <Pop label={txt ? `${label}: ${txt}` : label} on={!!txt}>
+    <Pop label={`${label}: ${txt ?? 'todas'}`} on={!!txt}>
       {(close) => <FechaOpciones chip={chip} cur={cur?.key} rango={rango} onChange={onChange} close={close} />}
     </Pop>
   );
@@ -277,6 +278,7 @@ function FechaOpciones({ chip, cur, rango, onChange, close }: {
         </>
       ) : (
         <>
+          <div className={`opt${!cur && !rango ? ' on' : ''}`} role="option" aria-selected={!cur && !rango} onClick={() => { onChange(null); close(); }}>Todas las fechas</div>
           {chip.presets.map((p) => (
             <div key={p.key} className={`opt${cur === p.key ? ' on' : ''}`} role="option" aria-selected={cur === p.key}
               onClick={() => { onChange(p.key); close(); }}>{p.label}</div>
@@ -286,7 +288,6 @@ function FechaOpciones({ chip, cur, rango, onChange, close }: {
           </div>
         </>
       )}
-      {(cur || rango) && <div className="opt" onClick={() => { onChange(null); close(); }}><b>Cualquiera</b></div>}
     </div>
   );
 }

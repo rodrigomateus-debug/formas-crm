@@ -72,9 +72,10 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `entregas_proximas_avisar` (admin: manda ya el aviso de las entregas de dentro de dos días hábiles). Editan
   Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
   Marketing no lo tiene.
-- **Hoy en el depósito** (`depositoMcp.ts`, perfil Depósito, 15/12/2026): `deposito_dia`, `deposito_chat` y
-  `deposito_chat_escribir` (solo el chat interno). Depósito, Logística, Producción y admin; al Claude de alguien de
-  Depósito el conector le muestra solo estas tres ([DEPOSITO.md](DEPOSITO.md)).
+- **Hoy en el depósito** (`depositoMcp.ts`, perfil Depósito, 15/12/2026): `deposito_dia`, `deposito_chat`,
+  `deposito_chat_escribir` (solo el chat interno), `deposito_controlar` y `deposito_bultos` (16/12). Depósito, Logística,
+  Producción y admin. `deposito_para_verificar` y `deposito_verificar`: Logística y admin. Al Claude de alguien de
+  Depósito el conector le muestra solo las suyas ([DEPOSITO.md](DEPOSITO.md)).
 - **Conversación de las fichas y tareas** (`conversacionMcp.ts`): `conversacion_ficha`, `escribir_en_ficha` (con
   @menciones), `mensaje_ficha` (editar, borrar o reaccionar; solo los propios), `conversaciones` (la bandeja),
   `marcar_conversacion` (leída, no leída, seguir), `comentario_tarea` (editar o borrar los propios) y `tarea_leida`.

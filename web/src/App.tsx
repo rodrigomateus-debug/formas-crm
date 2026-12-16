@@ -20,6 +20,7 @@ import EmailMarketingPage, { veEmailMarketing } from './pages/EmailMarketing';
 import { EditorPlantillaPage } from './pages/Plantillas';
 import { CampanaPage } from './pages/Campanas';
 import ChoferesPage from './pages/Choferes';
+import DepositoPage from './deposito/Deposito';
 import NoConformidadesPage from './pages/NoConformidades';
 import CharlaPage from './pages/Charla';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
@@ -34,6 +35,8 @@ import LlamadaCharla from './CharlaLlamada';
 import { GrupoMenu, usePrefMenu, type ItemMenu } from './MenuLateral';
 
 // Pantalla con la que abre cada perfil (pedido de Rodrigo del 16/11/2026); el resto, Inicio.
+// Como veDeposito de alcance.ts: Logística, Producción y los administradores (los de la mesa tienen su propia pantalla).
+const veDepositoWeb = (u: User) => u.role === 'admin' || tienePerfil(u, 'logistica') || tienePerfil(u, 'produccion');
 const PANTALLA_INICIAL: Record<string, string> = { produccion: '/produccion', logistica: '/cronograma' };
 
 // El CRM de escritorio. La versión celular (movil/) la elige Raiz.tsx.
@@ -99,6 +102,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
     { clave: 'operaciones', nombre: 'Operaciones', items: [
       ...si(!sinOps, { clave: 'produccion', nombre: 'Producción', el: <NavLink to="/produccion" className="nav-link"><Icon name="printer" />Producción</NavLink> }),
       ...si(!marketing, { clave: 'cronograma', nombre: 'Cronograma', el: <NavLink to="/cronograma" className="nav-link"><Icon name="calendar" />Cronograma</NavLink> }),
+      // Depósito (deposito/Deposito.tsx, docs/DEPOSITO.md): lo que marcó la mesa, para que Logística lo verifique. Logística, Producción y admin.
+      ...si(veDepositoWeb(meta.me), { clave: 'deposito', nombre: 'Depósito', el: <NavLink to="/deposito" className="nav-link"><Icon name="box" />Depósito</NavLink> }),
       // Recorridos: todos cargan lo que el chofer tiene que llevar o retirar (recorridos.ts).
       ...si(!marketing, { clave: 'recorridos', nombre: 'Recorridos', el: <NavLink to="/recorridos" className="nav-link"><Icon name="route" />Recorridos</NavLink> }),
       ...si(!sinOps, { clave: 'entregas', nombre: 'Entregas', el: <NavLink to="/entregas" className="nav-link"><Icon name="truck" />Entregas{remitos ? <span className="count">{remitos}</span> : null}</NavLink> }),
@@ -168,6 +173,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {veFacturacion && <Route path="/facturacion" element={<FacturacionBandejaPage />} />}
           {!sinOps && <Route path="/produccion" element={<ProduccionPage />} />}
           {!marketing && <Route path="/cronograma" element={<CronogramaPage />} />}
+          {veDepositoWeb(meta.me) && <Route path="/deposito" element={<DepositoPage embebido />} />}
           {!marketing && <Route path="/recorridos" element={<RecorridosPage />} />}
           {analiticasDe(meta.me).length > 0 && <Route path="/analiticas" element={<AnaliticasPage />} />}
           {/* El link de antes de que existiera Analíticas. */}

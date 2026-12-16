@@ -50,24 +50,48 @@ Una sola pantalla, **Hoy en el depósito** (`web/src/deposito/`), en la compu, l
 - Solo de pedidos que pasan por Producción. Solo pueden mencionar a gente del equipo. La lista marca con un globito los
   mensajes nuevos.
 
+## Control por producto y bultos (parte 2, 16/12/2026)
+
+Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos botones grandes: **Todo OK** o **Problema**.
+
+- **Lo que entra** (proveedor, impresor): primero «¿Cuántos llegaron?», con − y + grandes (por talle si tiene talles),
+  lleno con lo esperado. Si no coincide, el botón verde pasa a «Llegaron menos» o «Llegaron de más» y queda como
+  problema con ese motivo (Rodrigo 16/12: «es importante también que marquen cuántas llegaron»).
+- **Problema**: qué pasó (Llegaron menos, Llegaron de más, Vino dañado, Mal impreso o bordado, Talle o color equivocado,
+  Producto equivocado, Otro), una nota y **foto obligatoria**, salvo en las diferencias de cantidad. «Otro» pide la nota.
+  Se avisa solo en el chat interno del pedido, con la foto.
+- **Bultos**: tres contadores (40×30, 60×40, Otros) y «Guardar bultos». Es lo mismo que se carga en el Cronograma
+  (`cronograma_bultos`), así que el chofer y Logística lo ven igual.
+- El control **no traba** «Listo para despachar» (decidido el 15/12); solo informa.
+- Tabla `deposito_control` (migración 0152), una fila por producto (o talle) del movimiento.
+
+## Logística verifica (parte 3, 16/12/2026)
+
+Logística y los administradores tienen **Operaciones → Depósito** (la misma pantalla dentro del Hub, también para
+Producción, que solo mira). Con «Para verificar» ven las tarjetas con controles sin verificar; en cada producto,
+**Verificar** o **Devolver** (con motivo, que se avisa en el chat interno y deja el producto en «Revisar» para la mesa),
+y «Verificar todo» por tarjeta. Si la mesa cambia el control, la verificación se borra.
+
 ## Permisos
 
-| Quién | Hoy en el depósito | Chat interno desde la mesa | Código de ingreso |
-|---|---|---|---|
-| Depósito | Ve (es lo único que ve) | Lee y escribe | Entra con el suyo |
-| Logística, Producción | Ve | Lee y escribe | No |
-| Admin | Ve | Lee y escribe | Da y saca códigos |
-| Ventas, Back office, Marketing | No | No | No |
+| Quién | Hoy en el depósito | Chat interno desde la mesa | Control OK/Problema y bultos | Verificar o devolver | Código de ingreso |
+|---|---|---|---|---|---|
+| Depósito | Ve (es lo único que ve) | Lee y escribe | Marca, cambia y deshace | No | Entra con el suyo |
+| Logística | Ve (Operaciones → Depósito) | Lee y escribe | Marca, cambia y deshace | Sí | No |
+| Producción | Ve (Operaciones → Depósito) | Lee y escribe | Marca, cambia y deshace | No | No |
+| Admin | Ve | Lee y escribe | Marca, cambia y deshace | Sí | Da y saca códigos |
+| Ventas, Back office, Marketing | No | No | No | No | No |
 
 La API del perfil Depósito es una **lista blanca** (`DEPOSITO_PUEDE` en `api.ts`): `/me`, `/meta` (recortada),
-`/deposito/dia` y las rutas del chat (`/deposito/chat/:pedido`, `…/leido`, `…/adjuntos`, `/deposito/adjuntos/:id`).
+`/deposito/dia`, `/deposito/control`, `/deposito/bultos` y las rutas del chat (`/deposito/chat/:pedido`, `…/leido`, `…/adjuntos`, `/deposito/adjuntos/:id`).
 Todo lo demás, incluido lo que se agregue al Hub después, contesta 403.
 
 ## Desde Claude (conector Formas_Hub)
 
 `depositoMcp.ts`: `deposito_dia` (el día, con `fecha` opcional), `deposito_chat` (leer el chat interno de un pedido,
-`marcar_leido`) y `deposito_chat_escribir`. Pasan por las mismas rutas (`llamarApi`), con los mismos permisos. Al
-perfil Depósito el conector le muestra solo estas tres (`mcp.ts`, `alcanza`).
+`marcar_leido`), `deposito_chat_escribir`, `deposito_controlar` (OK o problema por producto, con `recibido`),
+`deposito_bultos`, y para Logística y admin `deposito_para_verificar` y `deposito_verificar`. Pasan por las mismas rutas (`llamarApi`), con los mismos permisos. Al
+perfil Depósito el conector le muestra solo las `deposito_*` que le tocan (`mcp.ts`, `alcanza`).
 
 ## Pruebas
 

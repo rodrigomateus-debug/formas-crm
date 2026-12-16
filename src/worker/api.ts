@@ -904,7 +904,7 @@ api.get('/tasks', async (c) => {
     participa: q.participa === '1',
     objeto: (q.objeto || undefined) as never,
     status: (q.status as 'open' | 'done' | 'all' | 'board') ?? 'open',
-    due: (q.due as 'overdue' | 'today' | 'week' | 'upcoming' | 'all') ?? 'all',
+    due: (q.due as 'overdue' | 'today' | 'week' | 'upcoming' | 'none' | 'all') ?? 'all',
     q: q.q,
     record: num(q.record),
     unidades: q.unidades ? q.unidades.split(',') : undefined,

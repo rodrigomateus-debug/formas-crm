@@ -234,7 +234,8 @@ function CreateMenu() {
   }, []);
   return (
     <div ref={ref} style={{ position: 'relative' }}>
-      <button className="btn primary" onClick={() => setOpen(!open)}><Icon name="plus" size={16} />Crear</button>
+      {/* Con borde, no azul: el azul queda para la acción principal de cada pantalla (docs/BOTONES.md, decisión del 16/12). */}
+      <button className="btn" onClick={() => setOpen(!open)} aria-haspopup="menu" aria-expanded={open}><Icon name="plus" size={16} />Crear</button>
       {open && (
         <div className="popover" style={{ right: 0, top: 42 }}>
           {(Object.keys(OBJECTS) as ObjectType[]).filter((t) => (!produccion || t === 'order') && (!marketing || t === 'contact' || t === 'company') && !(sinPedido && t === 'order')).map((t) => (

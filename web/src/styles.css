@@ -4137,3 +4137,17 @@ button.np-chip:hover { border-color: var(--ui-warning); }
 .chip-fotos-pop img { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; }
 .chip-fotos-pop span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chip-fotos-pop small { color: var(--ui-ink-2); }
+
+/* ---------- Sistema de botones (docs/BOTONES.md) ----------
+   Un tipo por función, igual en todas las pantallas. Las piezas de React están en botones.tsx. */
+.btn[aria-busy=true] { cursor: progress; }
+.seg button:disabled { opacity: .45; cursor: not-allowed; }
+:is(.btn, .seg button, .chip, .tab) { transition: color var(--dur), background-color var(--dur), border-color var(--dur), transform var(--dur); }
+/* Filtro que se prende y apaga: chip; prendido = celeste con tilde. */
+button.chip.filtro { font-family: inherit; line-height: 1; }
+.chip.filtro.on svg { flex: none; }
+/* Mostrar y ocultar: la flecha del juego de íconos apunta a la izquierda; cerrada se da vuelta (→) y abierta baja (↓). */
+.mostrar-flecha { display: inline-grid; place-items: center; transform: rotate(180deg); transition: transform var(--dur) var(--ease); }
+.mostrar-flecha.abierta { transform: rotate(-90deg); }
+.btn.mostrar { padding-inline: 6px 10px; }
+@media (prefers-reduced-motion: reduce) { .mostrar-flecha { transition: none; } }

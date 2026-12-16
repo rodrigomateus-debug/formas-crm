@@ -42,6 +42,10 @@ Una sola pantalla, **Hoy en el depósito** (`web/src/deposito/`), en la compu, l
 
 ## Chat interno (Rodrigo 15/12/2026: «únicamente para hablar con Producción y Logística»)
 
+En la compu con pantalla ancha (desde 1280 px; 1500 px dentro del Hub, por el menú lateral) el chat va en una columna a la
+derecha, de todo el alto, con el campo para escribir abajo (Rodrigo 16/12/2026). En pantallas más angostas y en el celular,
+sigue abajo de la tarjeta.
+
 - En cada tarjeta de un pedido, el **chat interno** del pedido: el mismo de la pestaña «🔒 Interno» de la conversación
   ([CONVERSACION.md](CONVERSACION.md#chat-interno-del-pedido-pedido-de-producción-rodrigo-10122026)). Lo ven y escriben
   Depósito, Producción, Logística y administradores. Los comerciales y Back office, no.

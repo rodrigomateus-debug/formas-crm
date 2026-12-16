@@ -37,6 +37,11 @@
 .dep-cuerpo { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(340px, 440px) 1fr; }
 .dep-lista { display: flex; flex-direction: column; min-height: 0; background: var(--ui-surface); border-right: 1px solid var(--ui-line); }
 .dep-detalle { min-height: 0; overflow-y: auto; }
+/* El chat interno en su columna, a la derecha (pantallas anchas): ocupa todo el alto y escribe abajo. */
+.dep-con-chat .dep-cuerpo { grid-template-columns: minmax(320px, 400px) minmax(0, 1fr) minmax(340px, 400px); }
+.dep-chat-col { min-height: 0; display: flex; flex-direction: column; padding: 12px 12px 12px 0; }
+.dep-chat-col .dep-chat { flex: 1; min-height: 0; }
+.dep-chat-col .dep-chat-lista { flex: 1; max-height: none; }
 
 /* Sale / Entra. */
 .dep-sentidos { display: grid; grid-template-columns: 1fr 1fr; flex: none; border-bottom: 1px solid var(--ui-line); }

@@ -1468,10 +1468,10 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
           </div>
           <div className="x row">
             {onPeek && <button className="btn ghost sm" title="Vista previa" aria-label={`Vista previa de ${r.name}`} onClick={() => onPeek('company', r.id)}>Ver</button>}
-            {r.directa && <button className="btn ghost sm" aria-label="Quitar la relación" onClick={async () => {
+            {r.directa && <button className="btn ghost sm danger" title="Quitar la relación" onClick={async () => {
               if (!confirm(`¿Quitar la relación con «${r.name}»?${r.modo === 'junto' ? ' También sale del grupo.' : ''}`)) return;
               try { await http('DELETE', `/grupos/empresa/${record.id}`, { con: r.id }); onChange(); } catch (e) { toast((e as Error).message, true); }
-            }}>×</button>}
+            }}>Quitar</button>}
           </div>
           {/* Cómo se relaciona, a todo el ancho (al lado del nombre no entra). */}
           <div className="assoc-modo">
@@ -1585,10 +1585,10 @@ function AssocCardEsta({ type, record, toType, items, onChange, onPeek, pestanas
             {toType === 'company' && !r.primary && type !== 'company' && (
               <button className="btn ghost sm" title="Marcar como principal" onClick={async () => { await http('POST', '/associations', { from_id: record.id, to_id: r.id, primary: true }); onChange(); }}>★</button>
             )}
-            <button className="btn ghost sm" aria-label="Quitar asociación" onClick={async () => {
+            <button className="btn ghost sm danger" title="Quitar la asociación" onClick={async () => {
               if (!confirm(`¿Quitar la asociación con «${r.name}»?`)) return;
               await http('DELETE', '/associations', { from_id: record.id, to_id: r.id }); onChange();
-            }}>×</button>
+            }}>Quitar</button>
           </div>
         </div>
       ))}

@@ -83,7 +83,7 @@ Estado: ✅ hecho y probado · 🔧 hecho, falta configurar o conectar · ⏳ pe
 | Crear pipelines (en blanco o copiando otro con sus etapas y reglas), borrar pipelines sin negocios | ✅ | Configuración → Pipelines |
 | Etapas: agregar, ordenar, renombrar, probabilidad, tipo (abierta, ganada, perdida); borrar moviendo sus negocios | ✅ | Configuración → Pipelines |
 | Propiedades obligatorias por etapa (como las «propiedades condicionales» de HubSpot): se piden al mover en el tablero o la ficha | ✅ | Por defecto: el motivo al perder en los pipelines de venta |
-| Tarea automática al entrar a una etapa, para el propietario del negocio | ✅ | Configuración → Pipelines → Etapas |
+| Tarea automática al entrar a una etapa, para el propietario del negocio | ✅ | Configuración → Pipelines → Etapas (días hábiles; se cierra sola si el negocio pasa a otra etapa; conector `pipeline_tarea_etapa`) |
 | Reglas por pipeline: no saltear etapas, no volver atrás, empresa obligatoria, etapas donde se crean negocios | ✅ | Corporate pide empresa (pendiente del runbook de márgenes) |
 | Cada equipo arranca en su pipeline (tablero y alta) | ✅ | Equipo del pipeline |
 | Datos de las tarjetas del tablero y de «Acerca de este negocio» por pipeline | ✅ | Configuración → Pipelines → General |

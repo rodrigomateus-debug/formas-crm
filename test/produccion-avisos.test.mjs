@@ -24,7 +24,13 @@ const mcpDe = (tok) => async (name, args = {}) => (await (await fetch(`${CRM}/mc
   body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
 
 let antes = null;
-after(async () => { if (antes) await call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades }); });
+after(async () => {
+  if (antes) await call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades });
+  // Los avisos que dejó esta prueba (el recordatorio va a todas las personas de Producción de las otras pruebas, por todos los
+  // PDV que quedaron listos) no salen por mail: si quedaran pendientes, ocuparían la tanda de la próxima corrida de avisos
+  // (200) y las pruebas que esperan su mail (remitos) no lo verían.
+  sql("UPDATE avisos SET sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), error = 'prueba' WHERE sent_at IS NULL AND kind IN ('pdv_nuevo', 'pdv_sin_avanzar')");
+});
 
 test('aviso a Producción: pedido nuevo listo para producción, una vez, y el recordatorio de los que siguen sin avanzar', async () => {
   antes = (await call('GET', '/produccion/config')).data;

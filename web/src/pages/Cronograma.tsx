@@ -2,6 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { http, qs, useToast, Icon, unidadDeTexto, useMeta, userOf, AvisoError } from '../lib';
+import { ChipFiltro } from '../botones';
 import { Calendario, SelectorFecha } from '../Fecha';
 import { RecordPreview } from './RecordPage';
 import { Avatar, ChipEvento, EditarEnLinea, Modal, QuienPidio, UnidadBadge, UserAvatar, UserChip, alEsc } from '../components';
@@ -457,10 +458,10 @@ export default function CronogramaPage() {
               <FiltroCr nombre="Comercial" conNombre value={comerciales} onChange={setComerciales} opciones={opcionesComercial}
                 fotos={opcionesComercial.filter((o) => comerciales.includes(o.k)).map((o) => o.icono)} />
             )}
-            <button type="button" className={`btn qf-btn${pendientes ? ' on' : ''}`} aria-pressed={pendientes} onClick={() => setPendientes(!pendientes)}
-              title="Oculta lo que ya está hecho">Solo lo pendiente</button>
-            {privado && <button type="button" className={`btn qf-btn${mios ? ' on' : ''}`} aria-pressed={mios} onClick={() => setMios(!mios)}
-              title="Oculta lo que va en general: quedan las entregas de tus pedidos y tus encargos (y los de las personas que ves o atendés)">Solo lo mío</button>}
+            <ChipFiltro on={pendientes} onClick={() => setPendientes(!pendientes)}
+              title="Oculta lo que ya está hecho">Solo lo pendiente</ChipFiltro>
+            {privado && <ChipFiltro on={mios} onClick={() => setMios(!mios)}
+              title="Oculta lo que va en general: quedan las entregas de tus pedidos y tus encargos (y los de las personas que ves o atendés)">Solo lo mío</ChipFiltro>}
             <div className="search a-la-derecha" style={{ minWidth: 220, flex: '0 1 280px' }}><Icon name="search" />
               <input className="input" placeholder="Buscar PDV, cliente, proveedor o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
             </div>

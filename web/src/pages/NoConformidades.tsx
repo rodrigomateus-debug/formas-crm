@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, AvisoError, fmtDate, recordUrl, type CrmRecord } from '../lib';
+import { ChipFiltro } from '../botones';
 import { Drawer, Modal, MultiPick, RecordPicker, UserChip, useCierreAlta } from '../components';
 import { Select } from '../Select';
 import { Cuerpo, Escribir } from './Conversacion';
@@ -141,9 +142,9 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
           <button type="button" className={vista === 'lista' ? 'on' : ''} onClick={() => setVista('lista')}><Icon name="table" size={14} />Lista</button>
           <button type="button" className={vista === 'tablero' ? 'on' : ''} onClick={() => setVista('tablero')}><Icon name="board" size={14} />Tablero</button>
         </div>
-        {vista === 'lista' && <button type="button" className={`chip${abiertas ? ' on' : ''}`} onClick={() => setAbiertas(!abiertas)}>Solo abiertas</button>}
-        {opc?.puede.ve_todas && <button type="button" className={`chip${mias ? ' on' : ''}`} onClick={() => setMias(!mias)}>Las mías</button>}
-        <button type="button" className={`chip${vencidas ? ' on' : ''}`} onClick={() => setVencidas(!vencidas)} title="Pasaron el plazo del paso en que están">Vencidas</button>
+        {vista === 'lista' && <ChipFiltro on={abiertas} onClick={() => setAbiertas(!abiertas)}>Solo abiertas</ChipFiltro>}
+        {opc?.puede.ve_todas && <ChipFiltro on={mias} onClick={() => setMias(!mias)}>Las mías</ChipFiltro>}
+        <ChipFiltro on={vencidas} onClick={() => setVencidas(!vencidas)} title="Pasaron el plazo del paso en que están">Vencidas</ChipFiltro>
         <Select className="input sm" style={{ width: 170 }} value={severidad} onChange={(e) => setSeveridad(e.target.value)} aria-label="Severidad">
           <option value="">Toda severidad</option>{opc?.severidades.map((s) => <option key={s} value={s}>{s}</option>)}
         </Select>

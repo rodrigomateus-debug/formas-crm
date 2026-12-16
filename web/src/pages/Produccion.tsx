@@ -1,6 +1,7 @@
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, tienePerfil, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
+import { ChipFiltro } from '../botones';
 import { guardarPdv } from '../edicionProduccion';
 import { ChipNc } from '../ncAlertas';
 import { PestanasVistas, esFija, useDefectoFijas, useOrdenPestanas, type VistaGuardada } from '../vistas';
@@ -572,14 +573,14 @@ export default function ProduccionPage() {
             {clientes.map((c) => <option key={c} value={c}>{c}</option>)}
           </Select>
         </div>
-        <button type="button" className={`btn qf-btn${pasadas ? ' on' : ''}`} aria-pressed={pasadas} onClick={() => setPasadas(!pasadas)}
-          title="Los PDV con la entrega real (la de producción) después de la pactada (la del comercial)">Pasadas de lo pactado</button>
-        <button type="button" className={`btn qf-btn${eventos ? ' on' : ''}`} aria-pressed={eventos} onClick={() => setEventos(!eventos)}
-          title="Solo los PDV de pedidos que son un evento">Solo eventos</button>
+        <ChipFiltro on={pasadas} onClick={() => setPasadas(!pasadas)}
+          title="Los PDV con la entrega real (la de producción) después de la pactada (la del comercial)">Pasadas de lo pactado</ChipFiltro>
+        <ChipFiltro on={eventos} onClick={() => setEventos(!eventos)}
+          title="Solo los PDV de pedidos que son un evento">Solo eventos</ChipFiltro>
         {v && <FiltroCreado f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
         {v && <FiltroEntrega f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
-        <button type="button" className={`btn qf-btn${cerrados ? ' on' : ''}`} aria-pressed={cerrados} onClick={() => setCerrados(!cerrados)}
-          title="Suma todos los PDV entregados o anulados creados en el rango de «Creado»">Ver entregados</button>
+        <ChipFiltro on={cerrados} onClick={() => setCerrados(!cerrados)}
+          title="Suma todos los PDV entregados o anulados creados en el rango de «Creado»">Ver entregados</ChipFiltro>
         {v && <FiltrosActivos f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
       </div>
       {/* Los controles de vista, en su propia fila (como en Pedidos y Negocios); a la derecha, el buscador y qué se edita acá. */}

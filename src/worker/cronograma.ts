@@ -912,8 +912,10 @@ async function moverSinAvisar(env: Env, ctx: Ctx, b: { ids?: unknown; dirs?: unk
 // `enFondo`: dónde dejar lo que puede terminar después de contestar (releer los PDV de ClickUp); sin él, se espera.
 // `dirs` (en paralelo con `ids`): la entrega en un lugar de un pedido que va a varios. Queda hecha en ese lugar; el artículo
 // pasa a «parcial entregado» mientras falte algún lugar y a «entregados» (lo de siempre) cuando se hicieron todos.
-export async function marcarHecho(env: Env, ctx: Ctx, b: { ids?: unknown; dirs?: unknown; tipo?: unknown; hecho?: unknown }, opts: { chofer?: string; enFondo?: (p: Promise<unknown>) => void } = {}): Promise<{ cambiados: number; estado: string | null; marcados: string[] }> {
-  if (!opts.chofer) exigir(ctx);
+// `desdeDeposito`: el «Todo OK» de la mesa en lo que entra (deposito.ts; decidido por Rodrigo el 16/12/2026): lo marca la
+// persona del depósito aunque no edite el Cronograma; el permiso ya lo controló el depósito.
+export async function marcarHecho(env: Env, ctx: Ctx, b: { ids?: unknown; dirs?: unknown; tipo?: unknown; hecho?: unknown }, opts: { chofer?: string; enFondo?: (p: Promise<unknown>) => void; desdeDeposito?: boolean } = {}): Promise<{ cambiados: number; estado: string | null; marcados: string[] }> {
+  if (!opts.chofer && !opts.desdeDeposito) exigir(ctx);
   if (!esTipo(b.tipo)) throw new HttpError(400, 'Falta el tipo de movimiento.');
   const tipo = b.tipo, hecho = b.hecho !== false;
   const db = env.DB;

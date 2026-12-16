@@ -4,11 +4,11 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
 import { Icon } from './lib';
 
-type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'title' | 'children'>;
+type Props = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'>;
 
 // Botón de solo ícono: el texto es obligatorio, porque es el cartelito al pasar el mouse y el nombre para lectores de
 // pantalla. Solo para íconos que todos reconocen (cerrar, más opciones, editar, actualizar, copiar, adjuntar).
-export function BotonIcono({ icono, titulo, chico, className = '', type = 'button', ...resto }: Props & {
+export function BotonIcono({ icono, titulo, chico, className = '', type = 'button', ...resto }: Omit<Props, 'title'> & {
   icono: string; titulo: string; chico?: boolean;
 }) {
   return (

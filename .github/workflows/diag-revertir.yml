@@ -15,7 +15,7 @@ jobs:
         with: { node-version: 22 }
       - run: npm ci && node scripts/ensure-d1.mjs
       - run: node scripts/diag-revertir-1a1.mjs
-      - run: node scripts/revertir-1a1.mjs
+      - run: echo salteado
         env:
           OWNERS: '494686419'
           APLICAR: 'no'

@@ -2,7 +2,8 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor
+  http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
+  soloMira,
 } from '../lib';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
 import { Avatar, EditarEnLinea, alEsc, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
@@ -46,7 +47,7 @@ export default function RecordPage() {
     type === 'company' ? `/grupos/empresa/${id}` : undefined);
   const [tlKey, setTlKey] = useState(0);
   // Perfil Ventas: sin Producción (los remitos de sus pedidos sí, solo para ver y bajar).
-  const yo = useMeta().meta.me;
+  const { me: yo, real_user } = useMeta().meta;
   const ventas = esVentas(yo);
   const operaciones = esOperaciones(yo);
   const [peek, setPeek] = useState<{ type: ObjectType; id: number } | null>(null);
@@ -61,7 +62,7 @@ export default function RecordPage() {
       <div className="record">
         <aside className="left"><LeftPanel type={type} record={record} associations={associations} onChange={refresh} produccion={data.data.produccion} soloVer={data.data.solo_ver} /></aside>
         <section className="center">
-          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. <RestoreButton type={type} id={record.id} onDone={refresh} /></div>}
+          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. {!real_user && ['admin', 'manager'].includes(yo.role) && <RestoreButton type={type} id={record.id} onDone={refresh} />}</div>}
           {type === 'deal' && <StageBar record={record} onChange={refresh} />}
           {/* En pantallas angostas (menos de 1200 px) la columna derecha baja al final de la página, debajo de toda la
               historia, y el recuadro de Facturación no se veía (07/12/2026: a una admin con notebook no le aparecía
@@ -259,15 +260,15 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
             {soloVer && <div className="rec-solo-ver small" title={`Lo ves por tu permiso para ver lo de otras personas (o porque está asociado a lo tuyo). Lo cambia${soloVer.de ? ` ${soloVer.de}` : ' quien lo tiene'} o un administrador.`}>
               <Icon name="eye" size={13} />Solo para ver{soloVer.de ? ` · es de ${soloVer.de}` : ''}</div>}</div>
           <RecordMenu items={[
-            ...(meta.me.role !== 'viewer' ? [{ label: 'Cambiar nombre', icon: 'edit', onClick: () => setEditNombre(true) }] : []),
-            { label: 'Combinar con otro…', icon: 'merge', onClick: () => setMerge(true) },
-            ...(type === 'deal' && meta.me.role !== 'viewer' ? [{
+            ...(!soloMira(meta) ? [{ label: 'Cambiar nombre', icon: 'edit', onClick: () => setEditNombre(true) },
+              { label: 'Combinar con otro…', icon: 'merge', onClick: () => setMerge(true) }] : []),
+            ...(type === 'deal' && !soloMira(meta) ? [{
               label: 'Clonar', icon: 'plus', title: 'Crea una copia con los mismos datos y asociaciones, en la primera etapa', onClick: async () => {
                 try { const r = await http<CrmRecord>('POST', `/records/deal/${record.id}/clone`); toast('Negocio clonado'); navigate(recordUrl('deal', r.id)); }
                 catch (e) { toast((e as Error).message, true); }
               },
             }] : []),
-            ...(['admin', 'manager'].includes(meta.me.role) && !record.archived ? [{
+            ...(!meta.real_user && ['admin', 'manager'].includes(meta.me.role) && !record.archived ? [{
               label: 'Borrar', icon: 'trash', danger: true, onClick: async () => {
                 if (!confirm(`¿Borrar «${record.name}»? Se puede restaurar.`)) return;
                 await http('DELETE', `/records/${type}/${record.id}`); toast('Borrado'); navigate(`/${OBJECTS[type].path}`);

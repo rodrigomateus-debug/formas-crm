@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { http, qs, useMeta, useToast, propsOf, propOf, stageOf, faltanObligatorias, OBJECTS, Icon, type Filter, type ObjectType, type Property } from '../lib';
+import { http, qs, useMeta, useToast, soloMira, propsOf, propOf, stageOf, faltanObligatorias, OBJECTS, Icon, type Filter, type ObjectType, type Property } from '../lib';
 import { Modal, PropertyInput, StageSelect, userOption } from '../components';
 import { Select } from '../Select';
 import { AgregarALista } from './Segmentos';
@@ -55,6 +55,12 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
     } catch (e) { setProgress(''); toast((e as Error).message, true); }
   };
 
+  if (soloMira(meta)) return (
+    <div className="bulkbar">
+      <b>{count.toLocaleString('es-AR')} {word} · Solo para mirar</b>
+      <button className="btn sm ghost" onClick={onClear}>Deseleccionar</button>
+    </div>
+  );
   return (
     <div className="bulkbar">
       <b>{count.toLocaleString('es-AR')} {word} seleccionados</b>

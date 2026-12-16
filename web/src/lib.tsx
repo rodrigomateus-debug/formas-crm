@@ -654,6 +654,10 @@ export function Cargando({ texto = 'Cargando…', chico, pantalla }: { texto?: s
   );
 }
 
+// Solo para mirar: rol «Solo mira» o un superadmin usando «Ver como» (el servidor rechaza cualquier cambio en los dos
+// casos). La pantalla esconde lo que no se puede hacer en vez de dejarlo tocar y contestar con un error.
+export const soloMira = (meta: Pick<Meta, 'me' | 'real_user'>) => !!meta.real_user || meta.me.role === 'viewer';
+
 // Una carga que falló: el motivo y «Reintentar», en vez de quedar en blanco o con un texto suelto.
 export function AvisoError({ mensaje, reintentar }: { mensaje: string; reintentar: () => void }) {
   return <div className="aviso bad fallo-carga" role="alert">

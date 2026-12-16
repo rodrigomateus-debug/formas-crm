@@ -16,6 +16,15 @@ ve). Se eligen en Configuración → Usuarios.
 Permisos (para los que no son Admin): **Edita** crea y edita; **Edita y borra** además borra y restaura; **Solo mira** no
 cambia nada.
 
+**Solo para mirar en la pantalla:** con el permiso «Solo mira», o cuando un superadmin usa «Ver como», el servidor rechaza
+cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
+- la barra de selección queda en «Solo para mirar»;
+- no hay edición en la celda de las listas;
+- en la ficha no aparecen «Cambiar nombre», «Combinar», «Clonar», «Borrar» ni «Restaurar»;
+- Producción queda en solo lectura.
+
+(`soloMira` en `web/src/lib.tsx`.)
+
 ## Perfil Ventas (pedido de Rodrigo del 12/11/2026)
 
 Una vendedora (perfil Comercial que no es administradora) ve:

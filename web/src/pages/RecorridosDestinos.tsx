@@ -486,7 +486,7 @@ function FilaDestino({ d, enGrupo, ultimo, organiza, sel, foco, onMarcar, onFoco
       </td>
       <td className="ds-acciones">
         {d.puede_editar && <button type="button" className="btn ghost sm icon" onClick={onEditar} title="Editar" aria-label={`Editar ${d.nombre}`}><Icon name="edit" size={15} /></button>}
-        {d.puede_borrar && <button type="button" className="btn ghost sm icon ds-borrar" onClick={onBorrar} title="Borrar" aria-label={`Borrar ${d.nombre}`}><Icon name="trash" size={15} /></button>}
+        {d.puede_borrar && <button type="button" className="btn ghost sm icon danger ds-borrar" onClick={onBorrar} title="Borrar" aria-label={`Borrar ${d.nombre}`}><Icon name="trash" size={15} /></button>}
       </td>
     </tr>
   );
@@ -575,7 +575,7 @@ function FichaMapa({ d, organiza, ubicando, onUbicar, onGuardar, onCancelar, onE
         {d.direccion && <a className="btn sm" href={linkGoogleMaps(d)} target="_blank" rel="noreferrer"><Icon name="external" size={13} />Ver en Google Maps</a>}
         {wa && <a className="btn sm" href={wa} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={13} />WhatsApp</a>}
         {organiza && !ubicando && d.direccion && <button type="button" className="btn sm ghost" onClick={() => onUbicar(d.lat ?? -34.6, d.lng ?? -58.45)}><Icon name="pin" size={13} />{d.mapa === 'ok' ? 'Corregir el punto' : 'Ubicar a mano'}</button>}
-        {ubicando && <><button type="button" className="btn sm primary" onClick={onGuardar}>Guardar ubicación</button><button type="button" className="btn sm ghost" onClick={onCancelar}>Cancelar</button></>}
+        {ubicando && <><button type="button" className="btn sm" onClick={onCancelar}>Cancelar</button><button type="button" className="btn sm primary" onClick={onGuardar}>Guardar ubicación</button></>}
         {d.puede_editar && !ubicando && <button type="button" className="btn sm ghost" onClick={onEditar}><Icon name="edit" size={13} />Editar</button>}
       </div>
       {(d.horario || d.observaciones) && <p className="small muted" style={{ margin: 0 }}>{[d.horario && `Horario: ${d.horario}`, d.observaciones].filter(Boolean).join(' · ')}</p>}
@@ -790,7 +790,7 @@ function EditarGrupo({ g, destinos, onClose, onListo }: { g: Grupo; destinos: De
         <ul className="ds-lista">
           {destinos.map((d) => (
             <li key={d.id}><span className="grow"><b>{lindo(d.nombre)}</b>{d.sucursal && ` · ${d.sucursal}`} <span className="muted small">{d.completa}</span></span>
-              <button type="button" className="btn sm ghost" onClick={() => hacer(() => http('POST', `/recorridos/grupos/${g.id}/sacar`, { ids: [d.id] }), 'Sacado del grupo.')}>Sacar</button></li>
+              <button type="button" className="btn sm ghost danger" onClick={() => hacer(() => http('POST', `/recorridos/grupos/${g.id}/sacar`, { ids: [d.id] }), 'Sacado del grupo.')}>Sacar</button></li>
           ))}
         </ul>
       </div>

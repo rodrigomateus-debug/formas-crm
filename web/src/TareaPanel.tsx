@@ -54,7 +54,7 @@ function Relacionar({ excluir, onPick, onCancel }: { excluir: number[]; onPick: 
           {TIPOS_REL.map((t) => <button key={t} type="button" className={tipo === t ? 'on' : ''} aria-pressed={tipo === t} onClick={() => setTipo(t)}><Icon name={t} size={13} />{OBJECTS[t].single}</button>)}
         </div>
         <span className="grow" />
-        <button type="button" className="btn ghost sm" onClick={onCancel}>Cancelar</button>
+        <button type="button" className="btn sm" onClick={onCancel}>Cancelar</button>
       </div>
       <RecordPicker key={tipo} type={tipo} exclude={excluir} onPick={(r) => onPick({ id: r.id, type: tipo, name: r.name })} />
     </div>
@@ -104,7 +104,7 @@ function ComentarioVista({ c, meId, esAdmin, citado, onCambio, onResponder }: {
         <div className="msg-acciones">
           <button className="btn ghost sm icon" title="Responder" aria-label="Responder" onClick={onResponder}><Icon name="reply" size={14} /></button>
           {mio && !gifDe(c.body) && <button className="btn ghost sm icon" title="Editar" aria-label="Editar" onClick={() => setEditando(true)}><Icon name="edit" size={14} /></button>}
-          {(mio || esAdmin) && <button className="btn ghost sm icon" title="Borrar" aria-label="Borrar" onClick={async () => {
+          {(mio || esAdmin) && <button className="btn ghost sm icon danger" title="Borrar" aria-label="Borrar" onClick={async () => {
             if (!confirm('¿Borrar este comentario?')) return;
             try { await http('DELETE', `/tarea-comentarios/${c.id}`); onCambio({ ...c, borrado_at: new Date().toISOString(), body: '' }); } catch (e) { toast((e as Error).message, true); }
           }}><Icon name="trash" size={14} /></button>}

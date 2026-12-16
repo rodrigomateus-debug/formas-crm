@@ -837,7 +837,7 @@ function MensajeVista({ m, cont, citado, meId, esAdmin, puedeReaccionar, vistoPo
           <button className="btn ghost sm icon" title="Responder" aria-label="Responder" onClick={onResponder}><Icon name="reply" size={14} /></button>
           {onTarea && puedeReaccionar && <button className="btn ghost sm icon" title="Crear una tarea con este mensaje" aria-label="Crear tarea" onClick={onTarea}><Icon name="task" size={14} /></button>}
           {mio && !gifDe(m.body) && <button className="btn ghost sm icon" title="Editar" aria-label="Editar" onClick={() => setEditando(true)}><Icon name="edit" size={14} /></button>}
-          {(mio || esAdmin) && <button className="btn ghost sm icon" title="Borrar" aria-label="Borrar" onClick={async () => {
+          {(mio || esAdmin) && <button className="btn ghost sm icon danger" title="Borrar" aria-label="Borrar" onClick={async () => {
             if (!confirm('¿Borrar este mensaje? Va a quedar «Mensaje borrado».')) return;
             try { await http('DELETE', `/mensajes/${m.id}`); onEditado({ ...m, borrado_at: new Date().toISOString(), body: '' }); } catch (e) { toast((e as Error).message, true); }
           }}><Icon name="trash" size={14} /></button>}

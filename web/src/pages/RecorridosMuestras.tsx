@@ -248,7 +248,7 @@ function Lista({ muestras, asignar, onMover, onAbrir, onListo }: { muestras: Mue
 
 function Elegir({ tipo, valor, onCambio, deshabilitado }: { tipo: 'company' | 'deal'; valor: Ref | null; onCambio: (r: Ref | null) => void; deshabilitado?: boolean }) {
   const [buscando, setBuscando] = useState(false);
-  if (buscando) return <div className="mu-picker"><RecordPicker type={tipo} onPick={(r) => { onCambio({ id: r.id, nombre: r.name }); setBuscando(false); }} /><button type="button" className="btn ghost sm" onClick={() => setBuscando(false)}>Cancelar</button></div>;
+  if (buscando) return <div className="mu-picker"><RecordPicker type={tipo} onPick={(r) => { onCambio({ id: r.id, nombre: r.name }); setBuscando(false); }} /><button type="button" className="btn sm" onClick={() => setBuscando(false)}>Cancelar</button></div>;
   return (
     <div className="row" style={{ gap: 6 }}>
       {valor ? <a href={recordUrl(tipo, valor.id)} target="_blank" rel="noreferrer">{valor.nombre}</a> : <span className="muted">{tipo === 'company' ? 'Sin empresa' : 'Sin negocio'}</span>}

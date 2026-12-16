@@ -626,7 +626,7 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
                   <span className="grow ellipsis">{r.name}</span>
                   {r.id === associateWith?.id
                     ? <span className="small muted">Desde la ficha</span>
-                    : <button className="btn sm ghost" aria-label={`Quitar ${r.name}`} onClick={() => quitar(t, r.id)}>Quitar</button>}
+                    : <button className="btn sm ghost danger" aria-label={`Quitar ${r.name}`} onClick={() => quitar(t, r.id)}>Quitar</button>}
                 </div>
               ))}
               {picking === t && (

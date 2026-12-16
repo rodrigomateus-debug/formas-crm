@@ -347,7 +347,7 @@ function Nota({ n, f, puede, onCambio }: { n: NotaProducto; f: Ficha; puede: boo
               </>
             )}
             <span className="grow" />
-            <button type="button" className="btn ghost sm" onClick={cancelarEdicion}>Cancelar</button>
+            <button type="button" className="btn sm" onClick={cancelarEdicion}>Cancelar</button>
             <button type="button" className="btn primary sm" disabled={!texto.trim()} onClick={() => cambiar({ texto, tipo, gravedad, ...(deOtroSku ? {} : { todos_colores: todos }) }, 'Nota actualizada')}>Guardar</button>
           </div>
         </div>
@@ -376,7 +376,7 @@ function Nota({ n, f, puede, onCambio }: { n: NotaProducto; f: Ficha; puede: boo
               title={n.archivada_at ? 'Volver a avisar con esta nota' : 'El problema ya no pasa (cambió el producto o el lote): deja de avisar y queda en el historial'}>
               {n.archivada_at ? 'Volver a avisar' : 'Ya no aplica'}
             </button>
-            {n.puede_editar && <button type="button" className="btn ghost xs" onClick={borrar} aria-label="Borrar la nota"><Icon name="trash" size={12} /></button>}
+            {n.puede_editar && <button type="button" className="btn ghost xs icon danger" onClick={borrar} aria-label="Borrar la nota" title="Borrar la nota"><Icon name="trash" size={12} /></button>}
           </>
         )}
       </div>

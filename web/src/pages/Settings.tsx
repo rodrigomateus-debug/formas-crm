@@ -163,8 +163,8 @@ function TrabasConocidas() {
           <input className="input" placeholder="Qué pasa (por ejemplo: «pedido de FP DEMO con cliente de Formas»)" value={nueva.titulo} onChange={(e) => setNueva({ ...nueva, titulo: e.target.value })} />
           <textarea className="input" placeholder="Cómo se resuelve" value={nueva.como_resolver} onChange={(e) => setNueva({ ...nueva, como_resolver: e.target.value })} />
           <div className="row" style={{ gap: 6 }}>
+            <button className="btn sm" onClick={() => setNueva(null)}>Cancelar</button>
             <button className="btn sm primary" disabled={!nueva.titulo.trim() || !nueva.como_resolver.trim()} onClick={() => guardar(() => http('POST', '/facturacion/trabas', nueva), 'Traba guardada')}>Guardar</button>
-            <button className="btn sm ghost" onClick={() => setNueva(null)}>Cancelar</button>
           </div>
         </div>
       )}
@@ -177,8 +177,8 @@ function TrabasConocidas() {
               <td><textarea className="input" value={editando.como_resolver} onChange={(e) => setEditando({ ...editando, como_resolver: e.target.value })} /></td>
               <td />
               <td className="row" style={{ gap: 4 }}>
+                <button className="btn sm" onClick={() => setEditando(null)}>Cancelar</button>
                 <button className="btn sm primary" onClick={() => guardar(() => http('PATCH', `/facturacion/trabas/${t.id}`, { titulo: editando.titulo, como_resolver: editando.como_resolver }), 'Traba guardada')}>Guardar</button>
-                <button className="btn sm ghost" onClick={() => setEditando(null)}>Cancelar</button>
               </td>
             </tr>
           ) : (
@@ -1161,7 +1161,7 @@ function OutboundHooks() {
             </Select>
             <input className="input grow" style={{ minWidth: 240 }} placeholder="https://…" value={h.url} onChange={(e) => set(i, { url: e.target.value })} />
             <input className="input" style={{ width: 160 }} placeholder="Clave para firmar (opcional)" value={h.secret ?? ''} onChange={(e) => set(i, { secret: e.target.value || undefined })} />
-            <button className="btn ghost sm" onClick={() => setDraft(list.filter((_, j) => j !== i))}>Quitar</button>
+            <button className="btn ghost sm danger" onClick={() => setDraft(list.filter((_, j) => j !== i))}>Quitar</button>
           </div>
         ))}
         <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setDraft([...list, { event: 'deal.won', url: '', name: 'Darwin' }])}>+ Aviso</button>

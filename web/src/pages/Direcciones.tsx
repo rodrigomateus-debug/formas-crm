@@ -241,7 +241,7 @@ function EditorDirecciones({ orderId, datos, varias: variasIn, onClose, onSaved 
                 {varias && <textarea className="input sm" rows={2} placeholder="Anotación para este lugar (solo acá): por dónde entrar, por quién preguntar…" value={f.obs} maxLength={500}
                   onChange={(e) => setFila(f.key, { obs: e.target.value })} aria-label={`Anotación del lugar ${i + 1}`} />}
               </div>
-              {varias && <button className="btn ghost icon sm" title="Quitar esta dirección" aria-label={`Quitar la dirección ${i + 1}`} onClick={() => quitar(f.key)}><Icon name="trash" size={14} /></button>}
+              {varias && <button className="btn ghost icon sm danger" title="Quitar esta dirección" aria-label={`Quitar la dirección ${i + 1}`} onClick={() => quitar(f.key)}><Icon name="trash" size={14} /></button>}
             </div>
           </div>
         ))}

@@ -899,7 +899,7 @@ function FotoRealCtl({ t, p, controla, onCambio }: { t: Tarjeta; p: Producto; co
         <a href={src} target="_blank" rel="noreferrer" title={titulo}><img src={src} alt={titulo} loading="lazy" /></a>
         <span>Foto real</span>
         {controla && <label className="dep-link">Cambiar{input}</label>}
-        {controla && <button type="button" className="dep-link" onClick={() => void sacar()}>Sacar</button>}
+        {controla && <button type="button" className="dep-link-rojo" onClick={() => void sacar()}>Sacar</button>}
       </span>
     );
   }

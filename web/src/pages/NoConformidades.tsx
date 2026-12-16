@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, AvisoError, fmtDate, recordUrl, type CrmRecord } from '../lib';
-import { Drawer, Modal, MultiPick, RecordPicker, UserChip } from '../components';
+import { Drawer, Modal, MultiPick, RecordPicker, UserChip, useCierreAlta } from '../components';
 import { Select } from '../Select';
 import { Cuerpo, Escribir } from './Conversacion';
 import { NcNumerosPanel } from './NcNumeros';
@@ -236,10 +236,11 @@ export function CargarNc({ onClose, onListo, recordId, pedidoNombre, taskId }: {
   const [pedido, setPedido] = useState<{ id: number; name: string } | null>(recordId ? { id: recordId, name: pedidoNombre ?? `Pedido ${recordId}` } : null);
   const [arts, setArts] = useState<Articulo[] | null>(null);
   const [fuente, setFuente] = useState<string>('');
-  const [elegidos, setElegidos] = useState<Record<string, { on: boolean; afectada: string }>>({});
+  const [elegidos, setElegidos] = useState<Record<string, { on: boolean; afectada: string }>>(taskId ? { [taskId]: { on: true, afectada: '' } } : {});
   const [f, setF] = useState({ fecha_reclamo: new Date().toLocaleDateString('sv-SE'), canal: 'Cliente', canal_otro: '', destino: '', causa: '', severidad: '', evento: false, fecha_preferida: '', descripcion: '' });
   const [archivos, setArchivos] = useState<File[]>([]);
   const [guardando, setGuardando] = useState(false);
+  const cerrar = useCierreAlta({ f, pedido: pedido?.id, archivos: archivos.map((a) => a.name), elegidos }, guardando, onClose);
   const clave = (a: Articulo) => a.task_id ?? `n:${a.nombre}`;
   useEffect(() => {
     if (!pedido) { setArts(null); return; }
@@ -272,8 +273,8 @@ export function CargarNc({ onClose, onListo, recordId, pedidoNombre, taskId }: {
     } catch (e) { toast((e as Error).message, true); } finally { setGuardando(false); }
   };
   return (
-    <Modal title="Cargar no conformidad" onClose={onClose} wide
-      footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={guardando || !pedido} onClick={guardar}>{guardando ? 'Guardando…' : 'Cargar'}</button></>}>
+    <Modal title="Cargar no conformidad" onClose={cerrar} wide
+      footer={<><button type="button" className="btn" onClick={cerrar}>Cancelar</button><button type="button" className="btn primary" disabled={guardando || !pedido} onClick={guardar}>{guardando ? 'Guardando…' : 'Cargar'}</button></>}>
       <div className="stack nc-form">
         <div className="field">
           <span>Pedido (PDV)</span>

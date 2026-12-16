@@ -90,6 +90,13 @@ Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos bo
 - Los avisos del Cronograma («Se retira y se entrega el mismo día»), y un ícono de nota en la lista cuando hay notas.
 - Lo atrasado que no llegó dice «No llegó · hace N días».
 
+## Buscar un PDV en toda la base (Rodrigo 16/12/2026: «esto es para control»)
+
+En el buscador, un número de PDV (4 a 8 cifras, con o sin «pdv») busca **en toda la base**, no solo en el día: aparece
+«PDV N en todos los días» con cada entrega, retiro e ingreso de ese PDV, su fecha pactada (o «Sin fecha todavía») y su
+estado (hecho, no llegó, OK de la mesa, problema). Toca una tarjeta y abre el mismo detalle que en el día. Mira hasta 200
+días para atrás. Ruta `GET /deposito/buscar?pdv=N` (mismos perfiles que el día; Ventas no).
+
 ## Logística verifica (parte 3, 16/12/2026)
 
 Logística y los administradores tienen **Operaciones → Depósito** (la misma pantalla dentro del Hub, también para
@@ -101,19 +108,19 @@ y «Verificar todo» por tarjeta. Si la mesa cambia el control, la verificación
 
 | Quién | Hoy en el depósito | Chat interno desde la mesa | Control OK/Problema y bultos | Verificar o devolver | Código de ingreso |
 |---|---|---|---|---|---|
-| Depósito | Ve (es lo único que ve) | Lee y escribe | Marca, cambia y deshace | No | Entra con el suyo |
+| Depósito | Ve y busca PDV en toda la base (es lo único que ve) | Lee y escribe | Marca, cambia y deshace | No | Entra con el suyo |
 | Logística | Ve (Operaciones → Depósito) | Lee y escribe | Marca, cambia y deshace | Sí | No |
 | Producción | Ve (Operaciones → Depósito) | Lee y escribe | Marca, cambia y deshace | No | No |
 | Admin | Ve | Lee y escribe | Marca, cambia y deshace | Sí | Da y saca códigos |
 | Ventas, Back office, Marketing | No | No | No | No | No |
 
 La API del perfil Depósito es una **lista blanca** (`DEPOSITO_PUEDE` en `api.ts`): `/me`, `/meta` (recortada),
-`/deposito/dia`, `/deposito/control`, `/deposito/bultos` y las rutas del chat (`/deposito/chat/:pedido`, `…/leido`, `…/adjuntos`, `/deposito/adjuntos/:id`).
+`/deposito/dia`, `/deposito/buscar`, `/deposito/control`, `/deposito/bultos` y las rutas del chat (`/deposito/chat/:pedido`, `…/leido`, `…/adjuntos`, `/deposito/adjuntos/:id`).
 Todo lo demás, incluido lo que se agregue al Hub después, contesta 403.
 
 ## Desde Claude (conector Formas_Hub)
 
-`depositoMcp.ts`: `deposito_dia` (el día, con `fecha` opcional), `deposito_chat` (leer el chat interno de un pedido,
+`depositoMcp.ts`: `deposito_dia` (el día, con `fecha` opcional), `deposito_buscar_pdv` (un PDV en toda la base), `deposito_chat` (leer el chat interno de un pedido,
 `marcar_leido`), `deposito_chat_escribir`, `deposito_controlar` (OK o problema por producto, con `recibido`),
 `deposito_bultos`, y para Logística y admin `deposito_para_verificar` y `deposito_verificar`. Pasan por las mismas rutas (`llamarApi`), con los mismos permisos. Al
 perfil Depósito el conector le muestra solo las `deposito_*` que le tocan (`mcp.ts`, `alcanza`).

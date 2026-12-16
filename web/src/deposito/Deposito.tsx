@@ -131,7 +131,9 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
   const pendientes = visibles.filter((t) => !terminada(t));
   const hechas = visibles.filter((t) => terminada(t));
   const navegables = verHechas ? [...pendientes, ...hechas] : pendientes;
-  const tarjeta = navegables.find((t) => t.clave === abierta) ?? visibles.find((t) => t.clave === abierta) ?? null;
+  const pdvBuscado = usePdv(q);
+  const tarjeta = navegables.find((t) => t.clave === abierta) ?? visibles.find((t) => t.clave === abierta)
+    ?? pdvBuscado.res?.tarjetas.find((t) => t.clave === abierta) ?? null;
 
   // En la compu y la tablet, siempre hay una abierta (la primera); en el celular, ninguna hasta tocarla.
   const ancha = useAncha();
@@ -234,7 +236,9 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
             {error && <div className="dep-aviso" role="alert">{datos ? 'No se pudo actualizar: se ve lo último que llegó. ' : ''}{error}
               <button type="button" className="dep-btn chico" onClick={pedir}>Reintentar</button></div>}
             {!datos && !error && <div className="dep-vacio">Cargando el día…</div>}
-            {datos && !visibles.length && <div className="dep-vacio">{q ? 'No hay nada con esa búsqueda.' : sentido === 'sale' ? 'No sale nada este día.' : 'No entra nada este día.'}</div>}
+            {pdvBuscado.pdv && <PdvEnTodos b={pdvBuscado} abierta={abierta} onAbrir={setAbierta} />}
+            {datos && !visibles.length && !pdvBuscado.pdv && <div className="dep-vacio">{q ? 'No hay nada con esa búsqueda.' : sentido === 'sale' ? 'No sale nada este día.' : 'No entra nada este día.'}</div>}
+            {datos && !visibles.length && pdvBuscado.pdv && <div className="dep-vacio chico">Nada de esto en {dia === 'hoy' ? 'hoy' : dia === 'manana' ? 'mañana' : 'lo atrasado'} ({sentido === 'sale' ? 'Sale' : 'Entra'}).</div>}
             {grupos(pendientes).map((g) => (
               <div key={g.titulo} className="dep-grupo">
                 <h3>{g.titulo}</h3>
@@ -253,12 +257,61 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
         </section>
 
         <section className="dep-detalle" aria-label="Tarjeta abierta">
-          {tarjeta ? <Detalle t={tarjeta} motivos={datos?.motivos ?? []} onVolver={ancha ? undefined : () => setAbierta(null)} onChat={pedir} onCambio={pedir} />
+          {tarjeta ? <Detalle t={tarjeta} motivos={datos?.motivos ?? []} onVolver={ancha ? undefined : () => setAbierta(null)} onChat={pedir} onCambio={() => { pedir(); if (pdvBuscado.pdv) pdvBuscado.recargar(); }} />
             : <div className="dep-vacio grande">{datos ? 'Elegí una tarjeta de la lista.' : ''}</div>}
         </section>
       </div>
     </div>
     </HoyCtx.Provider>
+  );
+}
+
+// ---------- Buscar un PDV en toda la base ----------
+// Con un número escrito en el buscador (Rodrigo 16/12/2026: «que puedan buscar por número de PDV y les muestre cuándo está
+// pactada la entrega, o si ya se entregó… aunque no esté en el día de hoy; esto es para control»): todas sus tarjetas, de
+// cualquier día, arriba de la lista. Se pueden abrir y controlar como las de hoy.
+interface BusquedaPdv { pdv: string; encontrado: boolean; cliente: string | null; estado: string | null; hoy: string; tarjetas: Tarjeta[];
+  sin_fecha: Array<{ nombre: string; cantidad: number | null; estado: string }> }
+type PdvBuscado = { pdv: string | null; res: BusquedaPdv | null; cargando: boolean; error: string; recargar: () => void };
+function usePdv(q: string): PdvBuscado {
+  const pdv = /^\d{4,8}$/.test(q.replace(/^pdv\s*/i, '').trim()) ? q.replace(/^pdv\s*/i, '').trim() : null;
+  const [st, setSt] = useState<Omit<PdvBuscado, 'pdv' | 'recargar'>>({ res: null, cargando: false, error: '' });
+  const [vuelta, setVuelta] = useState(0);
+  useEffect(() => {
+    if (!pdv) { setSt({ res: null, cargando: false, error: '' }); return; }
+    let vivo = true;
+    setSt((x) => ({ ...x, cargando: !x.res || x.res.pdv !== pdv, error: '' }));
+    const h = window.setTimeout(() => {
+      http<BusquedaPdv>('GET', `/deposito/buscar?pdv=${pdv}`).then((res) => { if (vivo) setSt({ res, cargando: false, error: '' }); },
+        (e: Error) => { if (vivo) setSt({ res: null, cargando: false, error: e.message }); });
+    }, 350);
+    return () => { vivo = false; window.clearTimeout(h); };
+  }, [pdv, vuelta]);
+  const recargar = useCallback(() => setVuelta((n) => n + 1), []);
+  return { pdv, ...st, recargar };
+}
+function PdvEnTodos({ b, abierta, onAbrir }: { b: PdvBuscado; abierta: string | null; onAbrir: (c: string) => void }) {
+  const r = b.res;
+  return (
+    <div className="dep-grupo dep-pdv-todos">
+      <h3>PDV {b.pdv} en todos los días</h3>
+      {b.cargando && <div className="dep-vacio chico">Buscando…</div>}
+      {b.error && <div className="dep-aviso" role="alert">{b.error}</div>}
+      {r && !b.cargando && !r.encontrado && <div className="dep-vacio chico">No hay ningún PDV {b.pdv} en Producción.</div>}
+      {r && !b.cargando && r.encontrado && <>
+        <p className="dep-pdv-cab">{lindo(r.cliente) || 'Sin cliente'} · {r.estado}</p>
+        {!r.tarjetas.length && !r.sin_fecha.length && <div className="dep-vacio chico">Todavía no tiene nada en el Cronograma.</div>}
+        {r.tarjetas.map((t, i) => (
+          <div key={t.clave} className="dep-pdv-fila">
+            {(i === 0 || r.tarjetas[i - 1].fecha !== t.fecha || (r.tarjetas[i - 1].hora || '') !== (t.hora || '')) &&
+              <span className={`dep-pdv-fecha${t.fecha === r.hoy ? ' hoy' : t.fecha < r.hoy ? ' antes' : ''}`}>{t.fecha === r.hoy ? 'Hoy' : fechaLarga(t.fecha)}{t.hora ? ` · ${t.hora}` : ''}</span>}
+            <Fila t={t} abierta={t.clave === abierta} onAbrir={() => onAbrir(t.clave)} />
+          </div>
+        ))}
+        {r.sin_fecha.length > 0 && <div className="dep-nota"><Icon name="calendar" size={16} />
+          <span>Sin fecha todavía: {r.sin_fecha.map((x) => `${x.cantidad != null ? `${num.format(x.cantidad)} ` : ''}${lindo(x.nombre)} (${x.estado})`).join(' · ')}</span></div>}
+      </>}
+    </div>
   );
 }
 

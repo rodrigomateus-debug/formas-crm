@@ -982,11 +982,15 @@ const GrupoPdv = memo(function GrupoPdv({ p, v, editar, editarGrupo, abierto, on
               <Flecha abierto={abierto} /></button>
             <Icon name="order" size={15} />
             <div className="prod-pdv-t">
-              <div className="ellipsis">
-                {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}{' '}
-                {p.record_id ? <Link to={recordUrl('order', p.record_id)}><b>PDV {p.npdv}</b></Link> : <b>PDV {p.npdv}</b>}
-                <span className="muted"> · {p.cliente ?? 'Sin cliente'}</span>
-                {p.evento && <>{' '}<ChipEvento /></>}{' '}<ChipInterno recordId={p.record_id} />
+              {/* Las marcas («★ Evento», chat interno) van fuera del texto que se corta: con un cliente de nombre largo
+                  se cortaba el nombre y la marca quedaba tapada por los «…» (16/12/2026). */}
+              <div className="prod-pdv-linea">
+                <span className="ellipsis" title={p.cliente ?? undefined}>
+                  {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}{' '}
+                  {p.record_id ? <Link to={recordUrl('order', p.record_id)}><b>PDV {p.npdv}</b></Link> : <b>PDV {p.npdv}</b>}
+                  <span className="muted"> · {p.cliente ?? 'Sin cliente'}</span>
+                </span>
+                {p.evento && <ChipEvento />}<ChipInterno recordId={p.record_id} />
               </div>
               <div className="small muted ellipsis">
                 <Vendedor p={p} />

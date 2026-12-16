@@ -40,6 +40,7 @@ import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from '.
 import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoAEmpresa, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
 import { adjunto, bandeja, internos, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
+import { resumenTareasAutomaticas, revisarTareasAutomaticas } from './tareasAuto';
 import { buscarGifs } from './gifs';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
 import { cupoIA, pedirIA, type PedidoIA } from './plantillasia';
@@ -896,6 +897,16 @@ api.delete('/activities/:id/links/:record', async (c) => {
   await registroVisible(c, Number(c.req.param('record')));
   await unlinkActivity(c.env.DB, Number(c.req.param('id')), Number(c.req.param('record')));
   return c.json({ ok: true });
+});
+
+// Tareas automáticas (tareasAuto.ts): cuántas dejó cada automatización y, a mano, cerrar las que ya están resueltas. Administradores.
+api.get('/tareas-automaticas', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await resumenTareasAutomaticas(c.env.DB));
+});
+api.post('/tareas-automaticas/revisar', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await revisarTareasAutomaticas(c.env));
 });
 
 api.get('/tasks', async (c) => {

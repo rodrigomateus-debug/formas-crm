@@ -434,18 +434,53 @@ const FELICITACIONES: Array<(n: string, negocio: string) => string> = [
 ];
 
 // ---------- El personaje ----------
-// Los anteojos de sol (pedido de Rodrigo del 19/11/2026): el moño del logo de Formas dado vuelta (el puente arriba, como unos
-// anteojos de verdad), con vidrios oscuros y un destello. Se los pone al votar, proponer o tocar el retrato.
-// Los dos huecos del moño (los vidrios) son el segundo y el tercer tramo de la cinta del isotipo.
-const VIDRIOS = CINTA.split('Z').filter((t) => t.trim()).slice(1).map((t) => `${t}Z`).join('');
-// Los reflejos, en las coordenadas del isotipo (el moño se da vuelta entero, así que se dibujan «\» para que se vean «/»).
-const REFLEJO = 'M150 330 L230 410 M196 318 L262 384 M418 330 L498 410 M464 318 L530 384';
+// El moño de Formas adaptado a los 50 px de la cara, con puente redondeado y más espacio para los cristales.
+const MARCO = 'M50 2C71 2 99 7 99 20C99 31 91 44 80 44C68 44 60 32 54 21Q50 14 46 21C40 32 32 44 20 44C9 44 1 31 1 20C1 7 29 2 50 2Z';
+const CRISTALES = 'M37 8C24 9 7 13 7 21C7 28 13 38 20 38C29 38 36 28 42 16Q46 7 37 8Z'
+  + 'M63 8C76 9 93 13 93 21C93 28 87 38 80 38C71 38 64 28 58 16Q54 7 63 8Z';
+
+function Anteojos() {
+  const id = useId().replace(/:/g, '');
+  return (
+    <svg className="chispin-anteojos" viewBox="0 0 100 48">
+      <defs>
+        <linearGradient id={`${id}-lima`} x2=".15" y2="1">
+          <stop stopColor="#efffae" /><stop offset=".36" stopColor="#baff53" />
+          <stop offset=".72" stopColor="#99ef34" /><stop offset="1" stopColor="#56d66b" />
+        </linearGradient>
+        <linearGradient id={`${id}-sol`} x2="0" y2="1">
+          <stop stopColor="#0b0b47" /><stop offset=".3" stopColor="#3b379f" />
+          <stop offset=".56" stopColor="#0c0b44" /><stop offset=".8" stopColor="#171e70" />
+          <stop offset="1" stopColor="#56a4ff" />
+        </linearGradient>
+        <linearGradient id={`${id}-brillo`}>
+          <stop stopColor="white" stopOpacity="0" /><stop offset=".68" stopColor="white" stopOpacity=".72" />
+          <stop offset="1" stopColor="white" stopOpacity="0" />
+        </linearGradient>
+        <clipPath id={`${id}-cristales`}><path d={CRISTALES} /></clipPath>
+      </defs>
+      <path d={MARCO} transform="translate(0 4)" fill="#040434" opacity=".48" />
+      <path d={MARCO} transform="translate(0 2)" fill="#178f69" />
+      <path d={MARCO} fill={`url(#${id}-lima)`} />
+      <path d="M7 14Q18 3 53 4Q23 6 7 14M68 5Q89 7 95 15Q86 9 68 5" fill="white" opacity=".86" />
+      <path d={CRISTALES} fill={`url(#${id}-sol)`} />
+      <g clipPath={`url(#${id}-cristales)`}>
+        <path d="M6 6H94V28Q75 28 56 18H44Q25 28 6 28Z" fill="#8fbbff" opacity=".28" />
+        <path d="M13 21Q16 16 26 14M65 14Q73 14 78 17" fill="none" stroke="#eefaff" strokeWidth="3" strokeLinecap="round" />
+        <path d="M32 13h.2M83 20h.2" stroke="#c0f4ff" strokeWidth="3" strokeLinecap="round" />
+        <g className="chispin-destello">
+          <rect width="24" height="48" transform="skewX(-24)" fill={`url(#${id}-brillo)`} />
+        </g>
+      </g>
+    </svg>
+  );
+}
+
 type Animo = '' | 'saluda' | 'mira' | 'feliz' | 'duerme' | 'traga' | 'tira' | 'victoria' | 'embala' | 'recibe' | 'despide' | 'entregado';
 
 function Personaje({ animo, lampara, ojosRef, anteojos = false, acomoda = false }: {
   animo: Animo; lampara: boolean; ojosRef: React.RefObject<HTMLSpanElement>; anteojos?: boolean; acomoda?: boolean;
 }) {
-  const id = useId().replace(/:/g, '');
   return (
     <span className={`chispin-bicho ${animo}${animo === 'victoria' || animo === 'entregado' ? ' feliz' : ''}${anteojos ? ' anteojos' : ''}${acomoda ? ' acomoda' : ''}`} aria-hidden="true">
       <span className={`chispin-antena${lampara ? ' prendida' : ''}`}>
@@ -467,20 +502,7 @@ function Personaje({ animo, lampara, ojosRef, anteojos = false, acomoda = false 
           <span className="chispin-cachetes"><span /><span /></span>
           <span className="chispin-boca" />
         </span>
-        <svg className="chispin-anteojos" viewBox="78 221 544 258">
-          <defs>
-            <linearGradient id={`${id}-sol`} x1="0" y1="1" x2="0" y2="0">
-              <stop offset="0" stopColor="#05051c" /><stop offset=".55" stopColor="#141466" /><stop offset="1" stopColor="#3d2a8f" />
-            </linearGradient>
-            <clipPath id={`${id}-vidrios`}><path d={VIDRIOS} /></clipPath>
-          </defs>
-          <path className="chispin-vidrio" d={VIDRIOS} fill={`url(#${id}-sol)`} />
-          <g clipPath={`url(#${id}-vidrios)`}>
-            <path className="chispin-reflejo" d={REFLEJO} />
-            <path className="chispin-destello" d="M100 300 L220 420" />
-          </g>
-          <path className="chispin-marco" d={CINTA} />
-        </svg>
+        <Anteojos />
       </span>
       <span className="chispin-mano izq"><span className="chispin-fajo" /></span><span className="chispin-mano der" />
       {animo === 'victoria' &&

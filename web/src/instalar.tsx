@@ -93,7 +93,7 @@ function PasosSafari({ onClose }: { onClose: () => void }) {
       <ol style={{ margin: '0 0 12px', paddingLeft: 20, lineHeight: 1.7 }}>
         <li>En la barra de arriba de la pantalla, tocá <b>Archivo</b>.</li>
         <li>Elegí <b>Agregar al Dock…</b> y después <b>Agregar</b>.</li>
-        <li>Abrí el Hub desde el Dock e ingresá con Google una vez.</li>
+        <li>Abrí el Hub desde el Dock e ingresá una vez (con Google, o con tu código si sos del depósito).</li>
       </ol>
       <p className="small muted" style={{ margin: 0 }}>Hace falta macOS Sonoma (14) o más nuevo. En Chrome o Edge aparece un botón para instalarlo directo.</p>
     </Modal>

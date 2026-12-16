@@ -198,3 +198,12 @@
 .dep-chat-mandar:disabled { background: var(--ui-surface-sunken); color: var(--text-3); cursor: default; }
 .dep-chat-mandar:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
 @media (max-width: 759px) { .dep-msj { max-width: 92%; } .dep-chat-lista { max-height: none; } }
+
+/* Instalado en la compu con la barra de título propia (window-controls-overlay, como el resto del Hub; docs/ESCRITORIO.md):
+   la barra azul hace de barra de título. Se arrastra desde ahí y se deja lugar a los botones de la ventana. */
+@media (display-mode: window-controls-overlay) {
+  .dep-top { -webkit-app-region: drag; app-region: drag; min-height: max(52px, env(titlebar-area-height, 0px));
+    padding-left: max(16px, calc(env(titlebar-area-x, 0px) + 8px));
+    padding-right: max(16px, calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 12px)); }
+  .dep-top button, .dep-top a { -webkit-app-region: no-drag; app-region: no-drag; }
+}

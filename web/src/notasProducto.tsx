@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { http, cabecerasVerComo, useToast, Icon, recordUrl, fmtDate, fmtRelative, Cargando } from './lib';
+import { MostrarOcultar } from './botones';
 import { Modal, UserAvatar, alEsc } from './components';
 import { Select } from './Select';
 
@@ -160,9 +161,9 @@ export function FichaProducto({ sku, nombre, foto, recordId, taskId, nueva, onCl
             {vigentes.map((n) => <Nota key={n.id} n={n} f={f} puede={f.puede_escribir} onCambio={cambio} />)}
             {archivadas.length > 0 && (
               <>
-                <button type="button" className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setVerArchivadas(!verArchivadas)} aria-expanded={verArchivadas}>
+                <MostrarOcultar abierto={verArchivadas} style={{ alignSelf: 'flex-start' }} onClick={() => setVerArchivadas(!verArchivadas)}>
                   {verArchivadas ? 'Ocultar' : 'Ver'} las que ya no aplican ({archivadas.length})
-                </button>
+                </MostrarOcultar>
                 {verArchivadas && archivadas.map((n) => <Nota key={n.id} n={n} f={f} puede={f.puede_escribir} onCambio={cambio} />)}
               </>
             )}
@@ -178,7 +179,7 @@ export function FichaProducto({ sku, nombre, foto, recordId, taskId, nueva, onCl
                 {v.notas > 0 && <span className="nota-prod-chip warn" title="En este pedido se escribió una nota"><Icon name="alert" size={12} />{v.notas === 1 ? 'Nota' : `${v.notas} notas`}</span>}
               </div>
             ))}
-            {f.ventas.length > 8 && <button type="button" className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setTodasVentas(!todasVentas)}>{todasVentas ? 'Ver menos' : `Ver todos (${f.ventas.length})`}</button>}
+            {f.ventas.length > 8 && <MostrarOcultar abierto={todasVentas} style={{ alignSelf: 'flex-start' }} onClick={() => setTodasVentas(!todasVentas)}>{todasVentas ? 'Ver menos' : `Ver todos (${f.ventas.length})`}</MostrarOcultar>}
           </div>
         )}
       </div>

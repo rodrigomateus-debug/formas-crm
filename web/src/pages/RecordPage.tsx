@@ -5,6 +5,7 @@ import {
   http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
   soloMira,
 } from '../lib';
+import { MostrarOcultar } from '../botones';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
 import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
 import { StageProps } from './Board';
@@ -1081,7 +1082,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
         </div>
       )}
       {entradas.length > max && (
-        <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)} aria-expanded={all}>{all ? 'Ver menos' : `Ver más (${entradas.length - max})`}</button></div>
+        <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver más (${entradas.length - max})`}</MostrarOcultar></div>
       )}
       {items.length > 0 && !deClickup && (
         <div className="assoc-item product-total">
@@ -1155,7 +1156,7 @@ function ProductoConTalles({ x, abierto, onVerTalles, qty, children }: {
         )}
         <div className="row" style={{ gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
           {children}
-          <button type="button" className="btn ghost sm" onClick={onVerTalles} aria-expanded={abierto}>{abierto ? 'Ocultar talles' : 'Ver talles'}</button>
+          <MostrarOcultar abierto={abierto} onClick={onVerTalles}>{abierto ? 'Ocultar talles' : 'Ver talles'}</MostrarOcultar>
         </div>
         {abierto && (
           <div className="product-talles-lista">
@@ -1484,7 +1485,7 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
         </div>
       ))}
       {!items.length && !agregar && <div className="panel-body muted small">Sin empresas relacionadas. Con «+ Agregar» elegís si se miden juntas (mismo grupo) o aparte.</div>}
-      {items.length > 6 && <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver las ${items.length}`}</button></div>}
+      {items.length > 6 && <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver las ${items.length}`}</MostrarOcultar></div>}
     </div>
   );
 }
@@ -1534,7 +1535,7 @@ function DelGrupoCard({ companyId, toType, grupo, onEsta, onPeek }: { companyId:
         </div>
       ))}
       {res.data && !items.length && <div className="panel-body muted small">Ninguna empresa del grupo tiene {OBJECTS[toType].plural.toLowerCase()}.</div>}
-      {items.length > 5 && <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</button></div>}
+      {items.length > 5 && <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</MostrarOcultar></div>}
     </div>
   );
 }
@@ -1595,7 +1596,7 @@ function AssocCardEsta({ type, record, toType, items, onChange, onPeek, pestanas
       {!items.length && mode === '' && (pedidoNegocio
         ? <div className="panel-body small warn-text">Sin negocio asociado: asocialo para que el monto del negocio siga al total de este pedido.</div>
         : <div className="panel-body muted small">Nada asociado todavía.</div>)}
-      {items.length > 5 && <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</button></div>}
+      {items.length > 5 && <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</MostrarOcultar></div>}
     </div>
   );
 }

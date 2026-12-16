@@ -18,3 +18,4 @@ jobs:
         env:
           OWNERS: '93736392,93736324'
           APLICAR: 'no'
+          DETALLE: 'si'

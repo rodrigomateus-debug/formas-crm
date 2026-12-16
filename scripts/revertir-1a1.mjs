@@ -44,6 +44,11 @@ for (const x of run(`SELECT w.id, w.owner_id, w.props wp, x.props xp, x.stage_en
 }
 const yaEn = new Set(campos.map((c) => `${c.record_id}:${c.prop}`));
 for (const c of comb) if (!yaEn.has(`${c.record_id}:${c.prop}`)) campos.push(c);
+if (process.env.DETALLE === 'si') for (const c of campos.filter((c) => c.prop === 'dealstage' && !c.comb)) {
+  const xs = run(`SELECT MAX(x.stage_entered_at) xs, MAX(x.updated_at) xu FROM records x WHERE x.merged_into = ${Number(c.record_id)}`)[0] ?? {};
+  const rv = run(`SELECT MAX(changed_at) m FROM changes WHERE record_id = ${Number(c.record_id)} AND prop = 'dealstage' AND source = 'revertir'`)[0] ?? {};
+  console.log('DET', c.owner_id, 'propio', c.changed_at, 'nativo_etapa', xs.xs, 'nativo_upd', xs.xu, 'revertir', rv.m, 'hs', c.hs_at);
+}
 const rc = {}; for (const c of comb) if (c.prop === 'dealstage') rc[c.owner_id] = (rc[c.owner_id] ?? 0) + 1;
 console.log('Negocios combinados que vuelven a la etapa del Hub, por vendedor:', JSON.stringify(rc));
 const resumen = {};

@@ -119,6 +119,7 @@ test('Los anteojos festejan el voto y al guardar una propuesta pide votos con la
   const pide = page.locator('.chispin-retrato .pide');
   await pide.waitFor();
   await ver(page, '¿Juntamos votos?');
+  assert.equal(await pide.locator('.chispin-carino svg').count(), 3);
   assert.equal(await page.locator('.chispin-retrato .anteojos').count(), 0);
   await page.waitForFunction(() => {
     const manos = document.querySelectorAll('.chispin-retrato .pide .chispin-mano');
@@ -204,6 +205,11 @@ test('Solo un cierre confirmado arma el estadio y se puede saltear sin dejar efe
   fallo = false;
   await cerrar();
   await page.locator('[data-victoria="record"] .victoria-grito').waitFor();
+  const aviso = page.locator('.victoria-datos');
+  assert.match(await aviso.locator('b').textContent(), /87\.900\.000/);
+  await ver(aviso, record.name);
+  await boton(page, 'Saltear').waitFor();
+  await page.waitForFunction(() => document.activeElement?.classList.contains('victoria-saltear'));
   assert.equal(await page.locator('.victoria-hincha').count(), 9);
   await boton(page, 'Saltear').click();
   await page.locator('.chispin-zona.festejando').waitFor({ state: 'detached' });

@@ -18,6 +18,10 @@ const ESCALA = [
 
 export type Victoria = typeof ESCALA[number];
 
+export function conEscenario({ escena }: Victoria) {
+  return escena !== 'salto' && escena !== 'copa' && escena !== 'facha';
+}
+
 export function victoriaPorMonto(monto: unknown, moneda?: string): Victoria {
   const valor = typeof monto === 'number' || typeof monto === 'string' ? Number(monto) : 0;
   const pesos = moneda === 'USD' ? valor * PESOS_POR_USD : valor;

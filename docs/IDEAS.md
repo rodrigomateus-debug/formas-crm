@@ -27,7 +27,7 @@ es lo que se prende en esa lamparita.
 - **Mías**: las que propuso cada uno. Mientras está pendiente se puede **corregir** o **borrar**.
 
 Chispín conserva su rincón abajo a la derecha. Sigue el puntero, saluda y mira el texto mientras escribís.
-Al guardar una idea le llega un avión de papel. Chispín abre los ojos y junta las manitos para pedir votos.
+Al guardar una idea le llega un avión de papel. Chispín levanta la mirada, se sonroja y junta las manitos para pedir votos.
 También hace ese gesto en el aviso de ideas nuevas. Se pone los anteojos con el moño de Formas al confirmar
 tu voto o al tocar su retrato. Cuando una idea se concreta, salta entre papelitos.
 
@@ -38,7 +38,7 @@ de $1.465 por US$1. Esto solo elige la animación. El negocio conserva su import
 | Desde (ARS) | Desde (USD) | Festejo |
 | ---: | ---: | --- |
 | Sin monto o por debajo del primer corte | — | Saltito con unos papelitos |
-| $293.000 | 200 | Doble saltito con la copa |
+| $293.000 | 200 | Doble saltito |
 | $439.500 | 300 | Levanta la copa y salta más alto |
 | $732.500 | 500 | Golazo con lluvia de papelitos |
 | $1.465.000 | 1.000 | Se acomoda los anteojos |
@@ -49,6 +49,10 @@ de $1.465 por US$1. Esto solo elige la animación. El negocio conserva su import
 | $14.650.000 | 10.000 | Se suma la hinchada |
 | $43.950.000 | 30.000 | Estadio con la tribuna haciendo la ola |
 | $87.900.000 | 60.000 | Se rompe el marcador y Chispín recibe la corona |
+
+Desde $2.930.000 el festejo ocupa la pantalla unos segundos. Podés tocar el escenario para volver a la ficha.
+El aviso muestra el negocio y el importe en su moneda original. En el nivel máximo se despliegan los dígitos del marcador.
+La paleta, los degradados y la tipografía de Formas — Your Brand Loved se aplican solo a Chispín en `web/src/chispin-marca.css`.
 
 Cuando entra el anticipo se pone los anteojos y reparte billetes.
 Al quedar listo un pedido recibe la caja y aplaude. Cuando se entrega despide al camión y muestra la tilde.

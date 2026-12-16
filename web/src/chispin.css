@@ -107,10 +107,10 @@
 .pide .chispin-cuerpo::before { opacity: .3; }
 .pide .chispin-antena { rotate: -10deg; }
 .pide .chispin-cara { translate: 0 -1px; }
-.pide .chispin-ojos { scale: 1.16; transition: scale .36s cubic-bezier(.24,1.6,.39,1); }
+.pide .chispin-ojos { scale: 1.16; transition: scale var(--duration-slow) var(--formas-ease-out); }
 .pide .chispin-ojos::before, .pide .chispin-ojos::after {
   content: ''; position: absolute; top: -5px; width: 8px; height: 3px;
-  border-bottom: 1.6px solid #d9eaff; border-radius: 50%; animation: chispin-cejas .38s ease-out both;
+  border-bottom: 1.6px solid var(--text-on-inverse); border-radius: 50%; animation: chispin-cejas var(--duration-slow) var(--formas-ease-out) both;
 }
 .pide .chispin-ojos::before { left: 12px; rotate: -26deg; }
 .pide .chispin-ojos::after { right: 12px; rotate: 26deg; }
@@ -119,7 +119,7 @@
   position: relative; translate: .5px -.9px; scale: 1.46;
   background: radial-gradient(circle at 28% 28%, white 0 13%, transparent 16%),
     radial-gradient(circle at 65% 17%, #e1faff 0 6%, transparent 9%),
-    radial-gradient(ellipse at 50% 25%, #030321 42%, #1c1665 57%, #5755db 68%, #95f9ff 78%);
+    radial-gradient(ellipse at 50% 25%, var(--formas-ink) 42%, #1c1665 57%, var(--formas-blurple) 68%, var(--formas-cyan) 78%);
 }
 .pide .chispin-ojo:last-child .chispin-pupila { translate: -.5px -.9px; }
 .pide .chispin-pupila::after {
@@ -127,15 +127,36 @@
   background: white; box-shadow: 0 0 1.5px #9bfaff; animation: chispin-ojito 1.35s ease-in-out .32s 2;
 }
 .pide .chispin-cachetes { translate: 0 3px; }
+.pide .chispin-cachetes span {
+  width: 8px; height: 4px; background: var(--formas-grad-coral);
+  box-shadow: 0 0 4px var(--formas-fuchsia), inset 1px 1px 2px #fff8;
+}
 .chispin-bicho.pide .chispin-boca {
-  top: 30px; width: 6px; height: 3.5px; border: 1.6px solid white; border-bottom: none;
-  border-radius: 7px 7px 0 0; background: none;
+  top: 30px; width: 6px; height: 3.5px; border: 1.5px solid var(--text-on-inverse); border-top: none;
+  border-radius: 1px 1px 6px 6px; background: none;
 }
 .pide .chispin-mano {
-  transform-origin: center; translate: 20.5px 6.6px; transition: translate .44s cubic-bezier(.4,0,.2,1.07) .1s;
+  transform-origin: center; translate: 20.5px 6.6px; transition: translate var(--duration-slow) var(--ease-standard) .1s;
   animation: chispin-junta 1.35s ease-in-out .52s 2;
 }
 .pide .chispin-mano.der { translate: -20.5px 6.6px; transform-origin: center; }
+.pide .chispin-mano::after {
+  content: ''; position: absolute; width: 5px; height: 6px; right: 0; top: 0; border-radius: 50%;
+  background: linear-gradient(165deg, #b4cdff, #494af3 34%, transparent 76%);
+}
+.pide .chispin-mano.der::after { right: auto; left: 0; }
+.chispin-carino svg {
+  position: absolute; left: 52px; top: 9px; width: 12px; rotate: 16deg; color: var(--formas-fuchsia);
+  filter: drop-shadow(0 1px 2px var(--formas-grape)); animation: chispin-corazon 1.45s var(--ease-standard) .6s both;
+}
+.chispin-carino svg:nth-child(2) { left: -4px; top: 18px; width: 8px; color: var(--formas-coral); rotate: -22deg; animation-delay: .92s; }
+.chispin-carino svg:nth-child(3) { left: 46px; top: 5px; width: 7px; color: var(--formas-coral); animation-delay: 1.93s; }
+@keyframes chispin-corazon {
+  0% { opacity: 0; transform: translateY(9px) scale(.3); }
+  32% { opacity: 1; transform: scale(1.1); }
+  65% { opacity: 1; transform: translateY(-2px) scale(.9); }
+  100% { opacity: 0; transform: translateY(-12px) scale(.7); }
+}
 @keyframes chispin-inclina {
   0%,100% { transform: none; }
   27%,75% { transform: translateY(-1px) rotate(-4deg); }
@@ -283,8 +304,13 @@ body.movil .chispin-zona.festejando .chispin-globo::after { right: 10px; }
   filter: drop-shadow(0 2px 2px #08116075); animation: chispin-vuelo .52s ease-in-out both;
 }
 .chispin-avion::before {
-  content: ''; position: absolute; inset: 0; background: linear-gradient(172deg, #cbff64 46%, #61841d 48% 53%, #a5f535 55%);
-  clip-path: polygon(0 0, 100% 50%, 0 100%, 18% 50%);
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(150deg,var(--formas-white),var(--formas-lime) 46%, var(--color-brand) 96%);
+  clip-path: polygon(0 0, 100% 50%, 12% 67%, 22% 46%);
+}
+.chispin-avion::after {
+  content: ''; position: absolute; inset: 0; background: var(--formas-grad-lime);
+  clip-path: polygon(0 100%, 100% 50%, 24% 55%);
 }
 @keyframes chispin-vuelo {
   0% { offset-distance: 0%; scale: .2; }
@@ -307,9 +333,16 @@ body.movil .chispin-zona.festejando .chispin-globo::after { right: 10px; }
 .chispin-cab {
   display: flex; position: relative; isolation: isolate; overflow: hidden; align-items: center; flex: none;
   height: 128px; gap: 15px; padding-inline: 16px 10px; color: #fff;
-  background: radial-gradient(ellipse 40% 130% at 15% 62%,#8ab6ff 0%, #5358e4 35%, transparent 78%),
-    linear-gradient(119deg,#131196,#100c81 54%,#0c0959);
+  background: radial-gradient(ellipse 40% 130% at 15% 62%,var(--formas-cyan), var(--formas-blurple) 40%, transparent 82%),
+    linear-gradient(119deg, var(--formas-indigo),var(--surface-inverse) 54%,var(--formas-ink));
 }
+.chispin-cab:has(.pide)::before {
+  inset: 0; width: auto; height: auto; rotate: none; border: 0; border-radius: 0;
+  background: radial-gradient(ellipse 37% 100% at 15% 48%, var(--formas-coral), var(--formas-magenta) 26%,transparent 87%);
+  animation: chispin-rubor 3.8s var(--ease-standard) both;
+}
+@keyframes chispin-rubor { 0%,100% { opacity: 0; } 14%,76% { opacity: .62; } }
+.chispin-retrato:has(.pide) .chispin-chispas { visibility: hidden; }
 .chispin-cab::before, .chispin-cab::after {
   content: ''; pointer-events: none; position: absolute; z-index: -1; border: 1px solid #a2c7ff47;
   width: 450px; height: 160px; border-radius: 50%; rotate: -23deg; left: -160px; top: -32px;
@@ -328,7 +361,10 @@ body.movil .chispin-zona.festejando .chispin-globo::after { right: 10px; }
 .chispin-chispas i:nth-child(2) { top: 32%; left: 1%; width: 9px; background: white; animation-delay: -1s; }
 .chispin-chispas i:nth-child(3) { top: 85%; right: 8%; width: 8px; background: #a5dcff; animation-delay: -2s; }
 .chispin-cab-txt { flex: 1; min-width: 0; display: grid; gap: 6px; }
-.chispin-cab-txt b { font-size: 27px; line-height: 1.1; letter-spacing: -.04em; }
+.chispin-cab-txt b {
+  font: var(--weight-extrabold) var(--text-h2)/var(--leading-tight) var(--font-display);
+  letter-spacing: var(--tracking-tight);
+}
 .chispin-cab-txt span { font-size: 14px; font-weight: 500; color: #e2ebff; overflow-wrap: anywhere; animation: chispin-idea-in .25s ease-out; }
 .chispin-cab-botones { display: flex; align-self: flex-start; padding-top: 10px; gap: 4px; }
 .chispin-cab-botones button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #ffffff17; color: #fff; border: 0; cursor: pointer; }
@@ -437,5 +473,6 @@ body.movil .chispin-zona.festejando .chispin-globo::after { right: 10px; }
 @media (prefers-reduced-motion: reduce) {
   .chispin-zona *, .chispin-zona *::before, .chispin-zona *::after { animation: none !important; transition: none !important; }
   .chispin-premio { display: none; }
+  .chispin-cab:has(.pide)::before { opacity: .58; }
   .chispin-cara, .chispin-pupila { translate: none; }
 }

@@ -255,6 +255,21 @@ test('conector: crear, cambiar y asociar pedidos y negocios replica como en la p
   assert.match(rep.content[0].text, /ya está cargado en el negocio/);
 });
 
+// Las etapas que piden datos valen igual por el conector: «Ajuste de Cotización» en Corporate pide el «Feedback del cliente».
+test('conector: «Ajuste de Cotización» en Corporate pide el «Feedback del cliente»', async () => {
+  const yo = (await call('GET', '/me')).data;
+  const mcp = herramienta(mcpDe(await tokenDe({ id: yo.id, name: 'admin' })));
+  const ok = (r) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent; };
+  const emp = ok(await mcp('create_record', { object_type: 'company', properties: { name: `Corp Conector Ajuste ${RUN}` } }));
+  const d = ok(await mcp('create_record', { object_type: 'deal', properties: { dealname: `Conector ajuste ${RUN}`, pipeline: '674405796', dealstage: '989921333' }, associate_with: [emp.id] }));
+  const sin = await mcp('update_record', { id: d.id, properties: { dealstage: '989921334' } });
+  assert.equal(sin.isError, true);
+  assert.match(sin.content[0].text, /Feedback del cliente/);
+  ok(await mcp('update_record', { id: d.id, properties: { dealstage: '989921334', feedback_del_cliente: 'Stock de productos;Fecha de entrega' } }));
+  const r = (await call('GET', `/records/deal/${d.id}`)).data.record.props;
+  assert.deepEqual([r.dealstage, r.feedback_del_cliente], ['989921334', 'Stock de productos;Fecha de entrega']);
+});
+
 // PR 4 del plan: Producción por el conector (produccion.ts), con los perfiles de la pantalla.
 test('conector: producción, con los perfiles de la pantalla', async () => {
   const sole = await usuario('sole-prod', { profile: 'produccion' });

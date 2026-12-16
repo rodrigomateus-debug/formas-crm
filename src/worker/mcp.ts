@@ -162,7 +162,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'update_record',
-    description: 'Actualiza propiedades de un registro (para vaciar una propiedad mandá null). Mover un negocio de etapa = cambiar dealstage. Queda en el historial con el origen "mcp".',
+    description: 'Actualiza propiedades de un registro (para vaciar una propiedad mandá null). Mover un negocio de etapa = cambiar dealstage; si la etapa pide datos (required_props de list_pipelines, como «Feedback del cliente» al pasar a «Ajuste de Cotización» en Corporate), mandalos en el mismo llamado o el cambio se rechaza diciendo qué falta. Las propiedades de selección múltiple van como lista o separadas por «;». Queda en el historial con el origen "mcp".',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'integer' }, properties: { type: 'object' } },

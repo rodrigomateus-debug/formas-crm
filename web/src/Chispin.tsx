@@ -1,9 +1,14 @@
+import '@fontsource/montserrat/latin-800.css';
+import './chispin-marca.css';
 import './chispin.css';
 import { ChispinDia } from './ChispinDia';
+import { EscenaVictoria, AvisoVictoria, type Cierre } from './EscenaVictoria';
+import { Accesorio } from './ViajesChispin';
+import { conEscenario, victoriaPorMonto } from './victorias';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AvisoError, http, useMeta, useToast, Icon, fmtDate, fmtRelative, fmtMoney, userOf, CINTA, type Stage } from './lib';
+import { AvisoError, http, useMeta, useToast, Icon, fmtDate, fmtRelative, fmtMoney, fmtMoneyExact, userOf, CINTA, type CrmRecord, type Stage } from './lib';
 import { UserAvatar, etapaPedidoSlug } from './components';
 import { useFloating } from './Select';
 import { agruparProductos, svgIcono, type Subcategoria } from './iconosProducto';
@@ -25,7 +30,7 @@ const guardar = (k: string, v: string) => { try { localStorage.setItem(`chispin.
 // ---------- Abrir el buzón desde otro lado (la campanita) ----------
 let abrirDesdeAfuera: ((id?: number) => void) | null = null;
 export function abrirChispin(id?: number) { abrirDesdeAfuera?.(id); }
-// Los anteojos de sol (al proponer o votar): lo llaman el buzón y los botones de votar.
+// Los botones de voto avisan al personaje después de que el Hub confirma el voto.
 let fachaDesdeAfuera: (() => void) | null = null;
 const conFacha = () => fachaDesdeAfuera?.();
 
@@ -69,19 +74,20 @@ function enviarAvion(cara: HTMLElement | null) {
   const finX = meta.left + meta.width / 2, finY = meta.top + meta.height / 2;
   const avion = document.createElement('span');
   avion.className = 'chispin-avion';
-  avion.style.offsetPath = `path("M${x} ${y} Q${x - 28} ${finY - 35} ${finX} ${finY}")`;
+  // Sube por el lado del retrato para dejar libre la confirmación de la idea.
+  avion.style.offsetPath = `path("M${x} ${y} C${x - 64} ${y - 100} ${finX + 8} ${finY + 100} ${finX} ${finY}")`;
   document.body.appendChild(avion);
   setTimeout(() => avion.remove(), 600);
 }
 
-export function festejar(desde?: HTMLElement | null) {
+export function festejar(desde?: HTMLElement | null, cantidad = 34) {
   if (reducido()) return;
   const r = desde?.getBoundingClientRect();
   const x = r ? r.left + r.width / 2 : innerWidth - 60, y = r ? r.top + r.height / 2 : innerHeight - 60;
   const capa = document.createElement('div');
   capa.className = 'chispin-papelitos';
   capa.style.left = `${x}px`; capa.style.top = `${y}px`;
-  for (let k = 0; k < 34; k++) {
+  for (let k = 0; k < cantidad; k++) {
     const p = document.createElement('i');
     const ang = (-160 + Math.random() * 140) * (Math.PI / 180), dist = 70 + Math.random() * 150;
     p.style.setProperty('--dx', `${Math.cos(ang) * dist}px`);
@@ -96,19 +102,21 @@ export function festejar(desde?: HTMLElement | null) {
 }
 
 // ---------- Negocio ganado (pedido de Rodrigo del 19/11/2026) ----------
-// Cuando un negocio pasa a una etapa ganada (tablero, ficha, vista previa o celular), llueven papelitos por toda la
-// pantalla y Chispín salta y te felicita por tu nombre. Si el negocio es de otra persona (una gerente que lo mueve),
-// felicita a esa persona.
+// El mismo festejo por importe en tablero, ficha, vista previa y celular. Se felicita a la persona dueña del negocio.
 export interface NegocioGanado { nombre: string; monto?: unknown; moneda?: string; duenio?: unknown }
 let ganadoDesdeAfuera: ((n: NegocioGanado, tipo: 'ganado' | 'anticipo') => void) | null = null;
 // Solo «Cierre ganado» (no otras etapas que cuentan como ganadas, como «Lead calificado» o «Pedido completo»).
 export const esGanada = (s?: Stage | null) => !!s?.is_closed && !!s?.is_won && /ganad/i.test(s.label);
 // Para llamar después de guardar el cambio de etapa: festeja solo si entra a ganada desde una que no lo era.
-export function siGano(antes: Stage | null | undefined, despues: Stage | null | undefined, n: NegocioGanado) {
-  if (esGanada(despues) && !esGanada(antes)) festejarGanado(n);
+export function siGano(antes: Stage | null | undefined, despues: Stage | null | undefined, negocio: CrmRecord, extra: Record<string, unknown>) {
+  if (!esGanada(despues) || esGanada(antes)) return;
+  // El importe o la moneda pueden haberse completado en el mismo paso del cierre.
+  const props = { ...negocio.props, ...extra };
+  festejarGanado({ nombre: negocio.name, monto: props.amount, moneda: props.deal_currency_code, duenio: props.owner_id });
 }
 export function festejarGanado(n: NegocioGanado) {
-  if (ganadoDesdeAfuera) ganadoDesdeAfuera(n, 'ganado'); else lluvia();
+  if (ganadoDesdeAfuera) ganadoDesdeAfuera(n, 'ganado');
+  else lluvia(false, victoriaPorMonto(n.monto, n.moneda).lluvia);
 }
 
 // ---------- Cierre ganado al estilo «Steamboat Willie» (pedido de Rodrigo del 20/11/2026, por ahora solo para Mili) ----------
@@ -198,11 +206,12 @@ export function siFestejaPedido(tipo: string, prop: string, antes: unknown, desp
   ganadoDesdeAfuera({ nombre: rec.name, monto: rec.props.hs_total_price, moneda: rec.props.hs_currency_code, duenio: rec.props.owner_id }, 'anticipo');
 }
 
-function lluvia(plata = false) {
-  if (reducido()) return;
+function lluvia(plata = false, intensidad = 1) {
+  if (!intensidad || reducido()) return;
   const capa = document.createElement('div');
   capa.className = `chispin-lluvia${plata ? ' plata' : ''}`;
-  const cuantos = plata ? Math.max(24, Math.min(60, Math.round(innerWidth / 26))) : Math.max(50, Math.min(150, Math.round(innerWidth / 9)));
+  const cuantos = plata ? Math.max(24, Math.min(60, Math.round(innerWidth / 26)))
+    : Math.round(Math.max(50, Math.min(130, innerWidth / 9)) * intensidad);
   for (let k = 0; k < cuantos; k++) {
     const p = document.createElement('i');
     p.style.left = `${Math.random() * 100}%`;
@@ -425,14 +434,6 @@ const ANTICIPOS: Array<(n: string, pedido: string) => string> = [
   (n, x) => `😎💸 ¡Cash! Anticipo adentro, ${n}: ${x} sigue camino.`,
 ];
 const primerNombre = (s?: string | null) => (s ?? '').trim().split(/\s+/)[0] || '';
-const FELICITACIONES: Array<(n: string, negocio: string) => string> = [
-  (n, x) => `¡Vamos, ${n}! 🏆 Cerraste ${x}.`,
-  (n, x) => `¡Golazo, ${n}! ⚽ ${x} ya es ganado.`,
-  (n, x) => `¡Eso, ${n}! 🎉 Un cierre más: ${x}.`,
-  (n, x) => `¡Qué crack, ${n}! 💪 ${x} pasó a ganado.`,
-  (n, x) => `¡Aplausos para ${n}! 👏 Ganaste ${x}.`,
-];
-
 // ---------- El personaje ----------
 // El moño de Formas adaptado a los 50 px de la cara, con puente redondeado y más espacio para los cristales.
 const MARCO = 'M50 2C71 2 99 7 99 20C99 31 91 44 80 44C68 44 60 32 54 21Q50 14 46 21C40 32 32 44 20 44C9 44 1 31 1 20C1 7 29 2 50 2Z';
@@ -476,10 +477,10 @@ function Anteojos() {
   );
 }
 
-type Animo = '' | 'saluda' | 'mira' | 'feliz' | 'duerme' | 'traga' | 'tira' | 'victoria' | 'embala' | 'recibe' | 'despide' | 'entregado';
+type Animo = '' | 'saluda' | 'mira' | 'feliz' | 'duerme' | 'traga' | 'pide' | 'tira' | 'victoria' | 'embala' | 'recibe' | 'despide' | 'entregado';
 
 function Personaje({ animo, lampara, ojosRef, anteojos = false, acomoda = false }: {
-  animo: Animo; lampara: boolean; ojosRef: React.RefObject<HTMLSpanElement>; anteojos?: boolean; acomoda?: boolean;
+  animo: Animo; lampara: boolean; ojosRef?: React.RefObject<HTMLSpanElement>; anteojos?: boolean; acomoda?: boolean;
 }) {
   return (
     <span className={`chispin-bicho ${animo}${animo === 'victoria' || animo === 'entregado' ? ' feliz' : ''}${anteojos ? ' anteojos' : ''}${acomoda ? ' acomoda' : ''}`} aria-hidden="true">
@@ -502,17 +503,15 @@ function Personaje({ animo, lampara, ojosRef, anteojos = false, acomoda = false 
           <span className="chispin-cachetes"><span /><span /></span>
           <span className="chispin-boca" />
         </span>
-        <Anteojos />
+        {ojosRef && <Anteojos />}
       </span>
       <span className="chispin-mano izq"><span className="chispin-fajo" /></span><span className="chispin-mano der" />
-      {animo === 'victoria' &&
-        <svg className="chispin-premio" viewBox="0 0 36 40" fill="none">
-          <path d="M10 6H3q0 13 11 13m12-13h7q0 13-11 13M18 22v11" stroke="#ed900c" strokeWidth="4" />
-          <path d="M7 2h22q0 22-11 22T7 2" fill="#ffcd3a" />
-          <path d="M18 5l2.1 4.3 4.9.7-3.5 3.4.8 4.8-4.3-2.3-4.3 2.3.8-4.8L11 10l4.9-.7Z" fill="#fff7b5" />
-          <path d="M11 30h14l3 6H8Z" fill="#ffcd3a" />
-          <path d="M8 36h20" stroke="#ac5610" strokeWidth="4" strokeLinecap="round" />
-        </svg>}
+      {animo === 'pide' && <span className="chispin-carino">
+        {[0, 1, 2].map((i) => <svg key={i} viewBox="0 0 20 19">
+          <path fill="currentColor" d="M10 18C9 17 0 11 0 6S6 -2 10 3C14 -2 20 1 20 6S11 17 10 18Z" />
+          <path stroke="white" strokeLinecap="round" strokeWidth="1.6" d="M3 6Q3 4 5 3.6" />
+        </svg>)}
+      </span>}
       {animo === 'entregado' &&
         <svg className="chispin-premio" viewBox="0 0 36 36">
           <circle cx="18" cy="18" r="16" fill="#acff4c" stroke="white" strokeWidth="2" />
@@ -535,7 +534,8 @@ export default function Chispin() {
   const [dia, setDia] = useState(false);
   const ojosCab = useRef<HTMLSpanElement>(null);
   const [escondido, setEscondido] = useState(() => leer('escondido') === '1');
-  const [globo, setGlobo] = useState<{ texto: string; tipo: 'charla' | 'nuevas' | 'festejo' | 'hola' } | null>(null);
+  const [globo, setGlobo] = useState<{ texto: string; tipo: 'charla' | 'nuevas' | 'festejo' | 'hola'; cierre?: Cierre } | null>(null);
+  const nroVictoria = useRef(0);
   const [animo, setAnimo] = useState<Animo>('');
   const [resaltar, setResaltar] = useState<number | null>(null);
   const [visto, setVisto] = useState(() => Number(leer('visto') ?? 0));
@@ -549,7 +549,7 @@ export default function Chispin() {
   const [anteojos, setAnteojos] = useState(false);
   const [acomoda, setAcomoda] = useState(false);
   const anteojosRef = useRef(false);
-  const fachaHasta = useRef<ReturnType<typeof setTimeout>>();   // cuándo se los saca (votos, ideas)
+  const fachaHasta = useRef<ReturnType<typeof setTimeout>>();   // cuándo se los saca
   const gestoT = useRef<ReturnType<typeof setTimeout>[]>([]);
   const vueloT = useRef<ReturnType<typeof setTimeout>>();
   const buzonActivo = useRef(false);
@@ -638,18 +638,25 @@ export default function Chispin() {
         festejoT.current = [...timers, setTimeout(() => setAnimo(''), 2600), setTimeout(() => setFestejando(false), dura)];
         return;
       }
-      lluvia();
-      const texto = ajeno
-        ? `¡Ganó ${primerNombre(ajeno.name)}! 🏆 ${negocio}. ¡Mandale un aplauso!`
-        : FELICITACIONES[Math.floor(Math.random() * FELICITACIONES.length)](primerNombre(meta.me.name) || 'campeón/a', negocio);
+      const v = victoriaPorMonto(n.monto, n.moneda);
+      nroVictoria.current++;
+      const persona = primerNombre(ajeno?.name ?? meta.me.name);
+      const importe = Number.isFinite(Number(n.monto)) && Number(n.monto) > 0 ? fmtMoneyExact(n.monto, n.moneda) : '';
+      const cierre = { victoria: v, persona, nombre: n.nombre, importe };
       setAbierto(false); setFestejando(true); setAnimo('victoria');
-      setGlobo({ tipo: 'festejo', texto });
+      setGlobo({ tipo: 'festejo', texto: negocio, cierre });
       festejoT.current = [
-        setTimeout(() => festejar(botonRef.current), 250),
-        setTimeout(() => festejar(botonRef.current), 1100),
-        setTimeout(() => setAnimo(''), 2600),
-        setTimeout(() => { setFestejando(false); setGlobo((g) => (g?.texto === texto ? null : g)); }, 9000),
+        setTimeout(() => setAnimo(''), v.ms),
+        setTimeout(() => { setFestejando(false); setGlobo((g) => (g?.cierre === cierre ? null : g)); }, Math.max(6500, v.ms + 4000)),
       ];
+      if (reducido()) return;
+      if (!conEscenario(v)) {
+        lluvia(false, v.lluvia);
+        festejoT.current.push(setTimeout(() => festejar(botonRef.current, v.papelitos), 240));
+      }
+      if (v.escena === 'facha' || v.escena === 'foto' || v.escena === 'baile' || v.escena === 'disco') {
+        festejoT.current.push(setTimeout(() => ponerAnteojos(true), 350), setTimeout(() => ponerAnteojos(false), v.ms - 810));
+      }
     };
     return () => { ganadoDesdeAfuera = null; };
   }, [meta, yo, ponerAnteojos, limpiarFestejo]);
@@ -766,7 +773,7 @@ export default function Chispin() {
       g = { tipo: 'hola', texto: '¡Hola! Soy Chispín 👋 Acá podés consultar tus tareas, proponer ideas y votar las del equipo.' };
     } else if (nuevas > 0 && leer('aviso_nuevas') !== `${hoy}:${maxId}`) {
       guardar('aviso_nuevas', `${hoy}:${maxId}`);
-      g = { tipo: 'nuevas', texto: nuevas === 1 ? 'Hay una idea nueva esperando tu voto 👀' : `Hay ${nuevas} ideas nuevas esperando tu voto 👀` };
+      g = { tipo: 'nuevas', texto: nuevas === 1 ? 'Hay una idea nueva esperando tu voto.' : `Hay ${nuevas} ideas nuevas esperando tu voto.` };
     } else if (leer('charla') !== hoy && !escondido) {
       guardar('charla', hoy);
       g = { tipo: 'charla', texto: FRASES[Math.floor(Math.random() * FRASES.length)] };
@@ -781,15 +788,29 @@ export default function Chispin() {
     return () => { clearTimeout(t1); clearTimeout(t2); };
   }, [ideas]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Se los pone «con facha» solo cuando alguien propone una idea o vota una (pedido de Rodrigo del 19/11/2026): unos segundos,
-  // inclinado y sonriendo de costado. Otro voto mientras los tiene puestos los deja un rato más. Dormido, sin anteojos.
+  // Una vez guardada la idea, recibe el avioncito y junta las manos para pedir votos.
+  const recibirIdea = () => {
+    if (!buzonActivo.current || festejandoRef.current) return;
+    cancelarGestos();
+    const pedirVotos = () => {
+      setAnimo('pide');
+      vueloT.current = setTimeout(() => setAnimo((a) => a === 'pide' ? '' : a), 3800);
+    };
+    if (reducido()) return pedirVotos();
+    enviarAvion(ojosCab.current);
+    setAnimo('traga');
+    vueloT.current = setTimeout(pedirVotos, 760);
+  };
+
+  // Un voto o un toque en el retrato da paso a los anteojos, incluso en medio del vuelo.
   const facha = useCallback(() => {
     if (festejandoRef.current || !abiertoRef.current) return;
-    setAnimo((a) => a === 'saluda' || a === 'duerme' ? '' : a);
+    if (animo === 'traga' || animo === 'pide') cancelarGestos();
+    else if (animo === 'saluda' || animo === 'duerme') setAnimo('');
     ponerAnteojos(true);
     clearTimeout(fachaHasta.current);
     fachaHasta.current = setTimeout(() => ponerAnteojos(false), 4200);
-  }, [ponerAnteojos]);
+  }, [animo, cancelarGestos, ponerAnteojos]);
   useEffect(() => {
     fachaDesdeAfuera = () => { if (buzonActivo.current) facha(); };
     return () => { fachaDesdeAfuera = null; };
@@ -843,10 +864,14 @@ export default function Chispin() {
   const cambiarSeccion = (v: boolean) => { if (v !== dia) { cancelarGestos(); setDia(v); } };
   const esconder = (v: boolean) => { setEscondido(v); guardar('escondido', v ? '1' : '0'); setGlobo(null); cerrar(); };
   const enViaje = animo === 'embala' || animo === 'despide';
+  const victoria = animo === 'victoria' && !reducido() ? globo?.cierre?.victoria : undefined;
+  const enEscena = !!victoria && conEscenario(victoria);
   const lampara = abierto || nuevas > 0 || festejando || animo === 'mira' || globo?.tipo === 'festejo';
 
   return createPortal(
-    <div className={`chispin-zona${(escondido || estorba) && !abierto && !festejando ? ' escondido' : ''}${abierto ? ' abierto' : ''}${festejando ? ' festejando' : ''}`}>
+    <div className={`chispin-zona${(escondido || estorba) && !abierto && !festejando ? ' escondido' : ''}${abierto ? ' abierto' : ''}${festejando ? ' festejando' : ''}`}
+      data-victoria={victoria?.escena} style={victoria && { '--duracion': `${victoria.ms}ms` } as CSSProperties}>
+      {victoria && enEscena && <EscenaVictoria key={`escena-${nroVictoria.current}`} victoria={victoria} saltear={saltear} />}
       {abierto && <div className="chispin-velo" onClick={cerrar} aria-hidden="true" />}
       {abierto && <PanelChispin dia={dia} setDia={cambiarSeccion} esconder={() => esconder(true)} cerrar={cerrar}
         animo={animo} anteojos={anteojos} acomoda={acomoda} ojosRef={ojosCab} saludar={facha}>
@@ -857,11 +882,7 @@ export default function Chispin() {
           agregar={(i) => {
             revision.current++;
             setIdeas((l) => [i, ...(l ?? []).filter((x) => x.id !== i.id)]);
-            if (!buzonActivo.current) return;
-            cancelarGestos();
-            enviarAvion(ojosCab.current);
-            setAnimo('traga');
-            vueloT.current = setTimeout(() => { setAnimo((a) => a === 'traga' ? '' : a); facha(); }, 760);
+            recibirIdea();
           }}
           quitar={(id) => { revision.current++; setIdeas((l) => (l ?? []).filter((x) => x.id !== id)); }}
           festejo={() => {
@@ -874,7 +895,8 @@ export default function Chispin() {
       {festejando && !abierto && !globo && (
         <button type="button" className="chispin-saltear" onClick={saltear} title="Cortar el festejo (Esc)">Saltear</button>
       )}
-      {globo && !abierto && !estorba && (
+      {globo?.cierre && !abierto && <AvisoVictoria key={`aviso-${nroVictoria.current}`} cierre={globo.cierre} enEscena={enEscena} saltear={saltear} />}
+      {globo && !globo.cierre && !abierto && !estorba && (
         <div className={`chispin-globo ${globo.tipo}${enViaje ? ' en-viaje' : ''}`} role="status">
           {festejando ? <>
             <div className="chispin-festejo-cab">
@@ -888,13 +910,15 @@ export default function Chispin() {
           </>}
         </div>
       )}
-      <div className="chispin-lugar" hidden={abierto}>
+      <div className="chispin-lugar" key={nroVictoria.current} hidden={abierto}>
         <button ref={botonRef} type="button" className="chispin" onClick={() => (festejando ? saltear() : escondido && !estorba ? esconder(false) : abrir())}
           onPointerEnter={() => setAnimo((a) => (a === '' || a === 'duerme' ? 'mira' : a))} onPointerLeave={() => setAnimo((a) => (a === 'mira' ? '' : a))}
           onFocus={() => setAnimo((a) => a || 'mira')} onBlur={() => setAnimo((a) => a === 'mira' ? '' : a)}
           aria-haspopup="dialog" aria-expanded={abierto} aria-label={festejando ? 'Saltear el festejo' : escondido && !estorba ? 'Mostrar a Chispín' : `Chispín · Buzón de ideas y Mi día${nuevas ? `, ${nuevas} nuevas` : ''}`}
           title={festejando ? 'Saltear el festejo' : escondido && !estorba ? 'Mostrar a Chispín' : 'Chispín · Buzón de ideas y Mi día'}>
-          <Personaje animo={animo} lampara={lampara} ojosRef={ojosRef} anteojos={anteojos} acomoda={acomoda} />
+          {victoria && <Accesorio escena={victoria.escena} />}
+          <Personaje animo={globo?.tipo === 'nuevas' && nuevas > 0 ? 'pide' : victoria?.escena === 'cohete' || victoria?.escena === 'ovni' ? '' : animo}
+            lampara={lampara} ojosRef={ojosRef} anteojos={anteojos} acomoda={acomoda} />
           {nuevas > 0 && !abierto && <span className="chispin-n">{nuevas > 9 ? '9+' : nuevas}</span>}
         </button>
         {!escondido && !estorba && !festejando && (
@@ -953,7 +977,7 @@ function PanelChispin({ dia, setDia, cerrar, esconder, animo, anteojos, acomoda,
   };
   const nombre = primerNombre(meta.me.name);
   const saludo = nombre ? `¡Hola, ${nombre}!` : '¡Hola!';
-  const mensaje = dia ? 'Vamos con tus tareas' : animo === 'traga' ? '¡Idea recibida!'
+  const mensaje = dia ? 'Vamos con tus tareas' : animo === 'traga' ? '¡Idea recibida!' : animo === 'pide' ? '¿Juntamos votos?'
     : animo === 'feliz' ? '¡Idea hecha!' : anteojos ? '¡Qué buena onda!' : saludo;
   return <div ref={panel} className="chispin-panel" onKeyDown={teclado}
     onFocusCapture={(e) => { ultimaTarjeta.current = e.target.closest('.chispin-idea'); }}
@@ -1031,7 +1055,7 @@ function Buzon({ ideas, admin, yo, resaltar, onResaltado, cambiar, agregar, quit
     try {
       const i = await http<Idea>('POST', '/ideas', { texto });
       agregar(i); guardar('borrador', ''); setTexto(''); setPestana('ranking');
-      toast('¡Ñam! Idea guardada. Ahora a juntar votos 🗳️');
+      toast('¡Idea guardada! Ya la puede votar el equipo.');
       setTimeout(() => document.getElementById(`chispin-idea-${i.id}`)?.scrollIntoView({ block: 'nearest', behavior: reducido() ? 'auto' : 'smooth' }), 80);
     } catch (e) {
       const err = e as Error & { data?: { idea_id?: number } };

@@ -43,6 +43,7 @@ interface Articulo {
   grupo?: string | null;           // los talles del mismo producto comparten la clave y vienen seguidos, en el orden de los talles
   kit?: { task_id: string; nombre: string } | null;   // pieza de un kit que se compra entero y Producción desglosa (kitsDesglosados)
   piezas?: number;   // kit con piezas: su estado sale de ellas (estadoDeKit) y no se cambia a mano
+  np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (se carga en los productos del pedido)
 }
 // Un producto con talles (talles.ts): el nombre sin el talle y el costo del logo del producto entero.
 interface GrupoTalles { nombre: string; costo_logo: CostoLogo | null }
@@ -54,6 +55,7 @@ interface Pdv extends Articulo {
   creado: string | null;   // fecha de creación del PDV: la del pedido de venta en Finnegans o el alta en ClickUp (produccion.ts)
   evento?: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO): «★ Evento» en la fila, la tarjeta y el filtro «Solo eventos»
   grupos?: Record<string, GrupoTalles>;
+  nps?: string[];   // los NP del proveedor de sus artículos, sin repetir
 }
 // `setup_una_vez`: en un producto con talles, el setup que el STP repitió en cada talle se cuenta una sola vez.
 interface CostoLogo { logo: number; setup: number; cantidad: number | null; fuente: 'costos' | 'pedido'; setup_una_vez?: boolean }
@@ -395,7 +397,7 @@ export default function ProduccionPage() {
       if (eventos && !p.evento) return false;
       if (pasadas) { const pac = p.entrega_prometida?.slice(0, 10); if (!pasada(pac, p.entrega_real) && !p.articulos.some((a) => !CERRADOS.includes(a.estado) && pasada(pac, a.entrega_real))) return false; }
       if (!t) return true;
-      return [p.npdv, p.cliente, p.vendedor, p.pedido, ...p.articulos.map((a) => a.nombre)].some((x) => String(x ?? '').toLowerCase().includes(t));
+      return [p.npdv, p.cliente, p.vendedor, p.pedido, ...p.articulos.map((a) => a.nombre), ...(p.nps ?? [])].some((x) => String(x ?? '').toLowerCase().includes(t));
     }).sort(ORDENES[orden]);
   }, [v, q, persona, vendedor, cliente, pasadas, eventos, columnas, ctxFiltros, yo?.clickup_id, meta, orden]);
   // Las opciones de vendedor y cliente: las que hay en los PDV que se ven (con las unidades, «entregados» y las fechas elegidas).
@@ -1198,7 +1200,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
                   {p.record_id ? <Link to={recordUrl('order', p.record_id)}><b>PDV {p.npdv}</b></Link> : <b>PDV {p.npdv}</b>}
                   <span className="muted"> · {p.cliente ?? 'Sin cliente'}</span>
                 </span>
-                {p.evento && <ChipEvento />}<ChipInterno recordId={p.record_id} />
+                {p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} />
               </div>
               <div className="small muted ellipsis">
                 <Vendedor p={p} />
@@ -1345,7 +1347,7 @@ function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, im
           aria-label={`${abierto ? 'Cerrar' : 'Ver'} los talles de ${g.nombre}`} title={abierto ? 'Cerrar los talles' : 'Ver cada talle'}><Flecha abierto={abierto} /></button>
         <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} />
         <div className="prod-art-txt"><span className="ellipsis" title={g.nombre}>{g.nombre}</span>
-          <div className="prod-art-chips"><TallesResumen ts={ts} v={v} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} />
+          <div className="prod-art-chips"><TallesResumen ts={ts} v={v} /><ChipNp np={ts.map((a) => a.np).find(Boolean)} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} />
             <CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} /><Notas a={conNotas} p={p} v={v} /></div></div>
       </div></td>
       {ver('creado') && <td />}
@@ -1426,7 +1428,7 @@ function CostoLogoChip({ c, cantidad, talles }: { c?: CostoLogo | null; cantidad
 // `notaAparte`: en la tarjeta del tablero, «+ Nota» (sin notas todavía, solo al pasar el mouse) va en la esquina del
 // producto, así no deja un renglón vacío.
 function ChipsArticulo({ a, p, v, notaAparte }: { a: Articulo; p: Pdv; v: Vista; notaAparte?: boolean }) {
-  return <div className="prod-art-chips"><KitChip a={a} /><ChipNc nombre={a.nombre} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{(!notaAparte || a.notas) && <Notas a={a} p={p} v={v} />}</div>;
+  return <div className="prod-art-chips"><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{(!notaAparte || a.notas) && <Notas a={a} p={p} v={v} />}</div>;
 }
 
 // La pieza de un kit desglosado: al proveedor se le compra el kit entero (va con la OC del kit), acá se personaliza aparte.
@@ -1438,6 +1440,18 @@ function KitChip({ a }: { a: Articulo }) {
   if (!a.kit) return null;
   const title = `Va en el mismo kit que ${a.kit.nombre}: al proveedor se le compra el kit entero (un solo producto en el pedido y en la OC) y acá se personaliza cada pieza.`;
   return <span className="prod-kit" title={title} aria-label={title}>Kit con {a.kit.nombre}</span>;
+}
+
+// NP del proveedor (pedido de Rodrigo del 16/12/2026): el número de pedido o de retiro que hay que pedirle al proveedor. Se
+// carga en los productos del pedido («+ NP proveedor»); se puede seleccionar para copiar.
+function ChipNp({ np }: { np?: string | null }) {
+  if (!np) return null;
+  return <span className="prod-np" title={`NP del proveedor: ${np}`}>NP {np}</span>;
+}
+// En la fila del PDV: el NP de todos sus productos o, si tienen distintos, el primero y cuántos más.
+function ChipNps({ nps }: { nps?: string[] }) {
+  if (!nps?.length) return null;
+  return <span className="prod-np" title={`NP del proveedor: ${nps.join(' · ')}`}>NP {nps[0]}{nps.length > 1 ? ` +${nps.length - 1}` : ''}</span>;
 }
 
 function AvisoLogo({ estado }: { estado?: string | null }) {
@@ -1699,7 +1713,7 @@ function ResumenPdvFijo({ p, v, onAbrir, onCerrar }: { p: Pdv; v: Vista; onAbrir
     <div className="prod-fijo" role="status">
       {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
       <b className="prod-npdv">PDV {p.npdv ?? '—'}</b>
-      {p.evento && <ChipEvento />}<ChipInterno recordId={p.record_id} />
+      {p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} />
       <span className="ellipsis prod-fijo-cliente">{p.cliente ?? 'Sin cliente'}</span>
       <span className="muted small">{productos.length === 1 ? '1 producto' : `${productos.length} productos`}{estados.length > 1 ? ` en ${estados.length} estados` : ''}:</span>
       {/* Clic en un estado: lleva a la tarjeta (la columna puede estar lejos o más abajo). */}
@@ -1732,7 +1746,7 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
           onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onAbrir(p); } }}>PDV {p.npdv}</Link>
           : <span className="prod-npdv">PDV {p.npdv ?? '—'}</span>}
         <span className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</span>
-        {p.evento && <ChipEvento />}<ChipInterno recordId={p.record_id} />
+        {p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} />
         {total > 1 && <span className="small muted prod-de" title={`Producto ${pos} de ${total} del PDV ${p.npdv ?? ''}`}>{pos} de {total}</span>}
       </div>
       <div className="prod-hijos">
@@ -1760,7 +1774,7 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
         <div className="row" style={{ gap: 6, minWidth: 0 }}>
           {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
           {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv">PDV {p.npdv}</Link> : <span className="prod-npdv">PDV {p.npdv}</span>}
-          {p.evento && <ChipEvento />}<ChipInterno recordId={p.record_id} />
+          {p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} />
           <span className="grow" />
           {p.total > 0 && <span className={`prod-avance${listo ? ' ok' : ''}`} title={`${p.listos} de ${p.total} artículos listos`}>{p.listos}/{p.total}</span>}
         </div>
@@ -1831,7 +1845,7 @@ function HijoTalles({ g, p, v, ed, editarGrupo }: { g: Extract<Producto, { k: 'g
         <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="prod-hijo-t" title={g.nombre}>{g.nombre}</div>
-          <div className="prod-art-chips"><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} />
+          <div className="prod-art-chips"><ChipNp np={ts.map((a) => a.np).find(Boolean)} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} />
             {conNotas.notas && <Notas a={conNotas} p={p} v={v} />}</div>
           <TallesResumen ts={ts} v={v} />
           <div className="small muted ellipsis prod-card-provs">

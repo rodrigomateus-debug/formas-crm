@@ -79,6 +79,7 @@ import { adjuntoDeposito, bultosDeposito, chatDeposito, controlar, diaDeposito, 
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
+import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
 import { grupoDe, guardarPrefMenu, leerPrefMenu, menuDe, validarPrefGrupo } from './menu';
 import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
@@ -1480,6 +1481,22 @@ api.put('/records/order/:id/products/tipo', async (c) => {
   const out = await cambiarTipo(c.env.DB, c.get('ctx').user, rec.id, String(b.code ?? ''), String(b.tipo ?? ''));
   await pedirRelectura(c.env.DB, String(JSON.parse(rec.props).url_clickup ?? '').match(/\/t\/([A-Za-z0-9]+)/)?.[1]);
   return c.json(out);
+});
+
+// NP del proveedor (npproveedor.ts): el general del pedido y el de cada producto. Lo ve quien ve el pedido; lo carga quien
+// puede escribir en él, menos Marketing y Depósito.
+api.get('/records/order/:id/np', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
+  return c.json({ ...(await npDelPedido(c.env.DB, rec.id)), puede_cargar: puedeCargarNp(c.get('ctx').user) });
+});
+// {general?: NP | null, productos?: {clave: NP | null}}: lo que no se manda queda como está; null o vacío lo saca.
+api.put('/records/order/:id/np', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
+  return c.json({ ...(await guardarNp(c.env.DB, ctx, rec.id, await c.req.json())), puede_cargar: true });
 });
 
 // Abrir un archivo: el PDF guardado, o el remito traído de ClickUp en el momento (los links de ClickUp vencen).

@@ -109,6 +109,8 @@
 .dep-producto-txt { min-width: 0; display: flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 .dep-producto-cant { font-size: 28px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
 .dep-producto-nombre { font-size: 16px; font-weight: 500; line-height: 1.3; }
+.dep-np { align-self: flex-start; font-size: 14px; color: var(--ui-ink-2); padding: 1px 8px; border-radius: var(--r-sm); background: var(--ui-surface-sunken); border: 1px solid var(--ui-line); font-variant-numeric: tabular-nums; }
+.dep-np b { color: var(--ui-ink); font-weight: 700; letter-spacing: .02em; }
 .dep-talles { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 14px; color: var(--ui-ink-2); }
 .dep-chip { display: inline-flex; align-items: center; gap: 5px; padding: 2px 10px; border-radius: var(--r-pill); font-size: 13px; font-weight: 600; }
 .dep-chip.amarillo { background: var(--ui-warning-soft); color: var(--ui-warning-ink); }

@@ -13,6 +13,7 @@ import { MODELO } from './remitos';
 import { normalizarUbicacion } from '../../web/src/localidades';
 import { empresaDePedidos, notasPara, type NotaLogistica } from './logistica';
 import { fotosDeArticulos } from './productos';
+import { npDeArticulos } from './npproveedor';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 import { vehiculos } from './vehiculos';
 import { viajesHechos } from './muestras';
@@ -115,6 +116,7 @@ export interface Movimiento {
   // Para la vendedora (cronogramaVentas.ts), lo de un pedido que no es suyo: sin el detalle, con la zona a la que se va.
   ajeno?: boolean; zona?: string | null;
   owner_id?: number | null;  // el comercial: el dueño del pedido (filtro «Comercial», pedido de Rodrigo del 15/12/2026)
+  np?: string | null;        // en lo que llega del proveedor o se le va a buscar: el NP del proveedor (npproveedor.ts)
 }
 
 // Los movimientos de una lista, con los talles de cada producto juntos (en el orden de los talles): para el remito de
@@ -366,6 +368,7 @@ async function repartirEntregas(db: D1Database, movs: Movimiento[], feriados: Ma
 
 // Lo que cada movimiento tiene anotado: las anotaciones de logística (logistica.ts), la cantidad que realmente se mandó o
 // llegó cuando no es la del pedido (la demasía) y los bultos; y la foto de su producto.
+const DEL_PROVEEDOR: readonly Tipo[] = ['ingreso', 'retiro_proveedor'];
 async function ponerExtras(db: D1Database, movs: Movimiento[]) {
   if (!movs.length) return;
   const deEntregas = await empresaDePedidos(db, [...new Set(movs.filter((m) => m.tipo === 'entrega' && m.record_id).map((m) => m.record_id!))]);
@@ -380,6 +383,10 @@ async function ponerExtras(db: D1Database, movs: Movimiento[]) {
     bultosDe(db, movs.map((m) => m.id)),
     fotosDeArticulos(db, arts).catch((e) => { console.error('cronograma: fotos', (e as Error).message); return new Map<string, string>(); }),
   ]);
+  // El NP del proveedor, en lo que llega del proveedor o se le va a buscar: el número de pedido que hay que pedir allá.
+  const delProveedor = movs.filter((m) => DEL_PROVEEDOR.includes(m.tipo));
+  const nps = delProveedor.length ? await npDeArticulos(db, arts.filter((a) => delProveedor.some((m) => m.task_id === a.task_id)))
+    .catch((e) => { console.error('cronograma: np', (e as Error).message); return new Map<string, string>(); }) : new Map<string, string>();
   const enviados = new Map(env.results.map((e) => [`${e.task_id}:${e.tipo}`, e]));
   movs.forEach((m, i) => {
     if (notas[i].length) m.notas = notas[i];
@@ -389,6 +396,8 @@ async function ponerExtras(db: D1Database, movs: Movimiento[]) {
     if (b) m.bultos = b;
     const f = fotos.get(m.task_id);
     if (f) m.foto = f;
+    const np = DEL_PROVEEDOR.includes(m.tipo) ? nps.get(m.task_id) : undefined;
+    if (np) m.np = np;
   });
 }
 

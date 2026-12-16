@@ -317,6 +317,19 @@ quien los subió o quien gestiona. Juan y Lara, que en Studio veían todas o las
 (Configuración → Usuarios). Se controla en `src/worker/noConformidades.ts` (`veTodas`, `gestiona`, `ncVisibleSql`,
 `tocaTratamiento`), así vale igual para la pantalla y para Claude. Prueba: `test/no-conformidades.test.mjs`.
 
+## NP del proveedor (pedido de Rodrigo del 16/12/2026)
+
+El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del
+pedido con «+ NP proveedor» (al lado de «+ Bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
+gana al general.
+
+- **Lo ve** quien ve el pedido, y además: Producción en la tabla y el tablero (cada producto y la fila del PDV),
+  Logística y Producción en el Cronograma (en lo que llega del proveedor o se le va a buscar) y Depósito en «Hoy en el
+  depósito» (en lo que entra). En las tarjetas ajenas del Cronograma de una vendedora no aparece.
+- **Lo carga, cambia o saca** quien puede escribir en el pedido: administradores, Ventas, Back office, Producción y
+  Logística. **No**: Marketing, Depósito ni «Solo mira».
+- Desde Claude: `pedido_np_proveedor` y `pedido_detalle` (parte `np_proveedor`), con los mismos permisos.
+
 ## Chat interno de los pedidos (pedido de Producción, Rodrigo 10/12/2026)
 
 | Perfil | Ve la pestaña «🔒 Interno» y el candado | Escribe | Lo mencionan ahí |

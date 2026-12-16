@@ -22,6 +22,7 @@ interface Control {
 interface Producto {
   id: string; ids: string[]; nombre: string; cantidad: number | null; talles: Array<{ id: string; talle: string; cantidad: number | null }> | null; foto: string | null;
   listo: boolean | null; hecho: boolean; control: Control | null;
+  np: string | null;   // lo que llega del proveedor o se le va a buscar: el número de pedido que hay que pedir allá
 }
 interface Tarjeta {
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
@@ -110,7 +111,7 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
   const q = buscar.trim().toLowerCase();
   const porVerificar = (t: Tarjeta) => t.productos.some((p) => p.control && !p.control.verificado);
   const visibles = useMemo(() => delDia.filter((t) => t.sentido === sentido).filter((t) => !soloVerificar || porVerificar(t))
-    .filter((t) => !q || [t.cliente, t.lugar, t.pdv, t.chofer, ...t.productos.map((p) => p.nombre)].some((x) => (x ?? '').toLowerCase().includes(q))), [delDia, sentido, q, soloVerificar]);
+    .filter((t) => !q || [t.cliente, t.lugar, t.pdv, t.chofer, ...t.productos.flatMap((p) => [p.nombre, p.np])].some((x) => (x ?? '').toLowerCase().includes(q))), [delDia, sentido, q, soloVerificar]);
   const nVerificar = delDia.filter((t) => t.sentido === sentido && porVerificar(t)).length;
   const pendientes = visibles.filter((t) => !t.hecho);
   const hechas = visibles.filter((t) => t.hecho);
@@ -543,6 +544,7 @@ function ProductoCtl({ t, p, motivos, verifica, onCambio }: { t: Tarjeta; p: Pro
         <span className="dep-producto-txt">
           <span className="dep-producto-cant">{entra && <small>Esperan</small>}{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
           <span className="dep-producto-nombre">{lindo(p.nombre)}</span>
+          {p.np && <span className="dep-np" title="NP del proveedor: el número de pedido que hay que pedir allá">NP proveedor <b>{p.np}</b></span>}
           {p.talles && <span className="dep-talles">{p.talles.map((x) => <span key={x.id}><b>{x.talle}</b> {x.cantidad != null ? num.format(x.cantidad) : '–'}</span>)}</span>}
           {p.listo === false && !p.hecho && <span className="dep-chip amarillo"><span aria-hidden="true">◐</span>En producción</span>}
           {p.listo && !p.hecho && <span className="dep-chip azul"><span aria-hidden="true">●</span>Listo</span>}

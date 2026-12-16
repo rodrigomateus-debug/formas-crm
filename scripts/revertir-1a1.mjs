@@ -42,6 +42,10 @@ for (const x of run(`SELECT w.id, w.owner_id, w.props wp, x.props xp, x.stage_en
     comb.push({ record_id: x.id, object_type: 'deal', owner_id: x.owner_id, prop: k, new_value: String(v), actual: wp[k] == null ? null : String(wp[k]), changed_at: x.xs ?? new Date().toISOString(), comb: true });
   }
 }
+// Si el negocio absorbió un nativo cuya etapa es más nueva que el último cambio propio, manda la del nativo.
+const nativoEtapa = {}; for (const r of run(`SELECT x.merged_into w, MAX(x.stage_entered_at) xs FROM records x JOIN records w ON w.id = x.merged_into
+    WHERE x.id >= ${NATIVE} AND w.owner_id IN (${own}) GROUP BY x.merged_into`)) nativoEtapa[r.w] = r.xs;
+for (let i = campos.length - 1; i >= 0; i--) { const c = campos[i]; if (c.prop === 'dealstage' && nativoEtapa[c.record_id] && nativoEtapa[c.record_id] > c.changed_at) campos.splice(i, 1); }
 const yaEn = new Set(campos.map((c) => `${c.record_id}:${c.prop}`));
 for (const c of comb) if (!yaEn.has(`${c.record_id}:${c.prop}`)) campos.push(c);
 if (process.env.DETALLE === 'si') for (const c of campos.filter((c) => c.prop === 'dealstage' && !c.comb)) {

@@ -14,6 +14,7 @@ import { AvisoSubida, BocetoChips, BocetosNegocioCard, BocetoVisor, BotonArchivo
 import { useCambioArchivos } from './CargarAdjunto';
 import { Select, useFloating } from '../Select';
 import { MenuMas, type AccionMas } from '../MenuMas';
+import { BotonNp, ChipNpProducto, ModalNp, useNp } from './NpProveedor';
 import { RemitosCard } from './Remitos';
 import { NcDePedido } from './NoConformidades';
 import { MuestrasCard } from './RecorridosMuestras';
@@ -949,7 +950,13 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   const cambio = () => { bo.reload(); onCambio?.(); };
   // Los servicios (envío, setup de logo, un adicional) no llevan boceto ni logo.
   const esServicio = (it: ProductRow) => it.tipo === 'servicio';
-  const productos: ProductoRef[] = useMemo(() => productosParaElegir(d?.items ?? [], d?.grupos), [d]);
+  const productosNp = useMemo(() => productosParaElegir(d?.items ?? [], d?.grupos), [d]);
+  const productos: ProductoRef[] = productosNp;
+  // NP del proveedor (NpProveedor.tsx): uno general y, si hace falta, uno por producto. `npFoco`: abierto desde un producto.
+  const np = useNp(recordId);
+  const [npAbierto, setNpAbierto] = useState<{ foco: string | null } | null>(null);
+  const clavesDe = (clave: string) => productosNp.find((p) => p.claves.includes(clave))?.claves ?? [clave];
+  const chipNp = (clave: string) => <ChipNpProducto np={np.data} claves={clavesDe(clave)} onAbrir={() => setNpAbierto({ foco: productosNp.find((p) => p.claves.includes(clave))?.key ?? null })} />;
   const nServicios = items.filter(esServicio).length;
   const nProductos = entradas.filter((x) => x.k === 'grupo' || !esServicio(x.it)).length;
   const me = useMeta().meta.me;
@@ -1022,6 +1029,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
             {!esServicio(it) && (
             <div className="row" style={{ gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
               <OcProducto ocs={it.oc} />
+              {chipNp(claveProducto(it))}
               <NotasDelProducto sku={it.sku} resumen={it.notas} nombre={it.name} foto={it.image_url} recordId={recordId} taskId={it.clickup_task} puedeAgregar={puedeNotas} />
               <BocetoChips lista={deProducto(it.code || it.name)} onAbrir={(b) => abrir(b)} />
               <LogoProducto type="order" recordId={recordId} producto={it.code || it.name} productoNombre={it.name} res={lg.data} onCambio={() => lg.reload()} />
@@ -1039,7 +1047,10 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   return (
     <SoltarBocetos className="panel assoc-card soltar" onArchivos={(f) => (puedeSubir ? sub.elegir(f) : toast('Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).', true))}>
       <div className="panel-head"><h3>Productos <span className="muted small">({nProductos}{nServicios ? ` + ${nServicios} ${nServicios === 1 ? 'servicio' : 'servicios'}` : ''})</span></h3>
-        {puedeSubir && productos.length > 0 && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima">{sub.subiendo ? 'Subiendo…' : '+ Bocetos'}</BotonArchivos>}
+        <span className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {productosNp.length > 0 && <BotonNp np={np.data} onAbrir={() => setNpAbierto({ foco: null })} />}
+          {puedeSubir && productos.length > 0 && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima">{sub.subiendo ? 'Subiendo…' : '+ Bocetos'}</BotonArchivos>}
+        </span>
       </div>
       {pg && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={pg} /></div>}
       {/* Quién lo tiene en producción (asignado en ClickUp), con su foto: a quién preguntarle cómo viene. */}
@@ -1049,6 +1060,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           onVerTalles={() => setVerTalles((v) => { const n = new Set(v); if (n.has(x.clave)) n.delete(x.clave); else n.add(x.clave); return n; })}>
           {/* Lo del producto entero: un boceto y un logo (con la clave de su primer talle), las OC y las notas de cualquiera de sus talles. */}
           <OcProducto ocs={[...new Map(x.talles.flatMap((t) => t.oc ?? []).map((o) => [o.nombre ?? o.numero, o])).values()]} />
+          {chipNp(claveProducto(x.talles[0]))}
           {(() => { const n = x.talles.find((t) => t.notas) ?? x.talles[0]; return <NotasDelProducto sku={n.sku} resumen={n.notas} nombre={x.nombre} foto={n.image_url} recordId={recordId} taskId={n.clickup_task} puedeAgregar={puedeNotas} />; })()}
           <BocetoChips lista={deProducto(...x.talles.map(claveProducto))} onAbrir={(b) => abrir(b)} />
           <LogoProducto type="order" recordId={recordId} producto={claveProducto(x.talles[0])} productoNombre={x.nombre} res={lg.data} onCambio={() => lg.reload()} />
@@ -1101,6 +1113,9 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
       )}
       {bo.data && !puedeSubir && items.length > 0 && <div className="panel-body small muted">Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).</div>}
       {sub.cuadro}
+      {npAbierto && np.data && (np.data.puede_cargar
+        ? <ModalNp recordId={recordId} np={np.data} productos={productosNp} foco={npAbierto.foco} onClose={() => setNpAbierto(null)} onGuardado={() => { np.reload(); onCambio?.(); }} />
+        : null)}
       {ver && <BocetoVisor key={ver.id} b={ver} esPedido productos={productos} subidos={subidos} onIr={(b) => setVer(bocetos.find((y) => y.id === b.id) ?? b)}
         onClose={() => abrir(null)} onCambio={cambio} logos={{ type: 'order', recordId, res: lg.data, onCambio: () => lg.reload() }} />}
     </SoltarBocetos>

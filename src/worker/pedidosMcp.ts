@@ -13,14 +13,14 @@ interface Tool {
 }
 
 const ID = { type: 'integer', description: 'id del pedido (search_records con object_type order).' };
-const PARTES = ['productos', 'razon_social', 'direcciones', 'archivos', 'facturacion'] as const;
+const PARTES = ['productos', 'razon_social', 'direcciones', 'archivos', 'facturacion', 'np_proveedor'] as const;
 
 export const PEDIDOS_TOOLS: Tool[] = [
   {
     name: 'pedido_detalle',
     description: 'Lo que muestra la ficha de un pedido además de sus propiedades (para eso, get_record): productos (de Finnegans o, si no tiene renglones, '
       + 'los artículos de ClickUp), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC) '
-      + 'y el recuadro Facturación (solicitud, preguntas del agente, propuesta y factura emitida). `partes` elige cuáles (default: todas).',
+      + 'y el recuadro Facturación (solicitud, preguntas del agente, propuesta y factura emitida) y el NP del proveedor (general y por producto). `partes` elige cuáles (default: todas).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: ID, partes: { type: 'array', items: { type: 'string', enum: [...PARTES] } } }, required: ['id'] },
     run: async (a, ctx, env, base, exec) => {
@@ -28,7 +28,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
       const partes: string[] = Array.isArray(a.partes) && a.partes.length ? a.partes : [...PARTES];
       const rutas: Record<string, string> = {
         productos: `/records/order/${id}/products`, razon_social: `/records/order/${id}/razon-social`, direcciones: `/records/order/${id}/direcciones`,
-        archivos: `/records/order/${id}/files`, facturacion: `/records/order/${id}/facturacion`,
+        archivos: `/records/order/${id}/files`, facturacion: `/records/order/${id}/facturacion`, np_proveedor: `/records/order/${id}/np`,
       };
       const out: Record<string, unknown> = { id, url: `${base}/orders/${id}` };
       // La primera parte va sola: si el pedido no existe o no lo puede ver, el error es uno solo (el de la pantalla).
@@ -121,6 +121,26 @@ export const PEDIDOS_TOOLS: Tool[] = [
       required: ['id', 'code', 'tipo'],
     },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/products/tipo`, { body: { code: a.code, tipo: a.tipo } }),
+  },
+  {
+    name: 'pedido_np_proveedor',
+    description: 'Carga el NP del proveedor de un pedido: el número de pedido o de retiro que da el proveedor, para que Producción, Logística y Depósito '
+      + 'sepan qué pedido ir a buscar (lo ven en Producción, en el Cronograma y en Hoy en el depósito). Es el «+ NP proveedor» de los productos del pedido. '
+      + '`general`: el de todo el pedido (vale para todos los productos). `productos`: {clave: NP} para un producto que viene de otro proveedor; le gana al '
+      + 'general. La clave es el código del renglón (o su nombre si no tiene código; pedido_detalle → productos); en una prenda con talles, mandá el '
+      + 'código de cada talle. Lo que no se manda queda como está; null o "" lo saca (un producto sin el suyo vuelve a usar el general). '
+      + 'Lo carga quien puede escribir en el pedido, menos Marketing, Depósito y «Solo mira». Para verlo: pedido_detalle con partes [np_proveedor].',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: ID,
+        general: { type: ['string', 'null'] },
+        productos: { type: 'object', additionalProperties: { type: ['string', 'null'] } },
+      },
+      required: ['id'],
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/np`,
+      { body: { ...(a.general !== undefined ? { general: a.general } : {}), ...(a.productos != null ? { productos: a.productos } : {}) } }),
   },
   {
     name: 'pedido_sincronizar',

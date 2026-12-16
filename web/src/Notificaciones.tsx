@@ -100,6 +100,9 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     case 'pdv_completo': return { titulo: <>Artículos completos en {reg}</>, detalle: n.texto, icono: 'check', destino: aReg };
     case 'pdv_entregado': return { titulo: <>Entrega completada: {reg}</>, detalle: n.texto, icono: 'truck', destino: aReg };
     case 'pdv_vence': return { titulo: <>Vence mañana {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    // A Producción (produccionAvisos.ts): un pedido nuevo listo para producción y el recordatorio de los que siguen sin avanzar.
+    case 'pdv_nuevo': return { titulo: <>Pedido nuevo para producción: {reg}</>, detalle: n.texto, icono: 'box', destino: aReg };
+    case 'pdv_sin_avanzar': return { titulo: <>Sigue sin avanzar: {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
     case 'facturado': return { titulo: <>Ya está facturado {reg}</>, detalle: n.texto ? `${n.texto} · ver la factura` : 'Ver la factura', icono: 'receipt', destino: aReg };
     // La charla semanal con la IA (charlas.ts): lista para hacerla o con cambios para revisar.
     // No conformidades (ncAvisos.ts): el texto trae «NC-0001 · Cliente · PDV 123: para qué área, causa y qué pasó».

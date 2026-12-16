@@ -12,7 +12,7 @@ import { requireRole, canWrite, esSuperadmin, firmaCodigo, newToken, sha256 } fr
 import { Meta } from './meta';
 import {
   archiveRecords, buildWhere, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
-  type CrmRecord, type Filter, type RecordRow, type SearchParams, UNIDADES, unidadesDeContactos } from './records';
+  type CrmRecord, type Filter, type RecordRow, type SearchParams, UNIDADES, unidadesDeContactos, ORDER_READY } from './records';
 import { associate, associationsOf, dissociate } from './associations';
 import { createActivity, getActivity, listTasks, timeline, unlinkActivity, updateActivity, type ActivityInput } from './activities';
 import { autoAssociateCompany } from './upsert';
@@ -85,6 +85,7 @@ import { guardarNp, npDelPedido, puedeCargarNp } from './npproveedor';
 import { grupoDe, guardarPrefMenu, leerPrefMenu, menuDe, validarPrefGrupo } from './menu';
 import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
+import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const api = new Hono<App>();
@@ -498,6 +499,8 @@ api.patch('/records/:type/:id', async (c) => {
   if (type === 'deal' && 'monto_a_mano' in (body.props ?? {}) && (await montosDesdePedidos(c.env.DB, [row.id], ctx)).actualizados) row = await getRow(c.env.DB, row.id, type);
   // Si el pedido pasó a «Listo para producción», el cambio en ClickUp sale enseguida (sin demorar la respuesta).
   if (type === 'order' && 'hs_pipeline_stage' in (body.props ?? {})) c.executionCtx.waitUntil(procesarSalidaClickup(c.env).catch(() => undefined));
+  // Y a Producción le llega el aviso del pedido nuevo (produccionAvisos.ts), si ya tiene su PDV (si no, en la corrida de cada 10 minutos).
+  if (type === 'order' && body.props?.hs_pipeline_stage === ORDER_READY) c.executionCtx.waitUntil(avisarPedidosNuevos(c.env, { recordId: row.id }).catch((e) => console.error('aviso de pedido nuevo', (e as Error).message)));
   return c.json(rowToRecord(row));
 });
 
@@ -2388,6 +2391,12 @@ api.delete('/logistica/notas/:id', async (c) => c.json(await borrarNotaLogistica
 api.post('/cronograma/colgar', async (c) => c.json(await colgarMovimiento(c.env, c.get('ctx'), await c.req.json())));
 // Los avisos de los colgados (lo corre la tarea de cada hora; acá, para probarlo o forzarlo).
 api.post('/cronograma/colgados/revisar', async (c) => { requireRole(c.get('ctx'), 'admin'); return c.json(await revisarColgados(c.env)); });
+// El aviso a Producción de los pedidos nuevos y el recordatorio de los que siguen sin avanzar (produccionAvisos.ts), a mano: para
+// probar o reenviar, sin mirar la hora ni si ya salió hoy. Solo administradores (avisa a gente de verdad).
+api.post('/produccion/avisos-nuevos', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json({ nuevos: await avisarPedidosNuevos(c.env), recordatorio: await recordarSinAvanzar(c.env, { force: true }) });
+});
 // El aviso de las entregas de dentro de dos días hábiles, a mano (para probar o reenviar): sin mirar la hora ni si ya salió hoy; `hoy`
 // (AAAA-MM-DD) para hacer de cuenta que es otro día.
 api.post('/cronograma/entregas-manana/avisar', async (c) => {

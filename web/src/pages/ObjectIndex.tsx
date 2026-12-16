@@ -645,7 +645,8 @@ function IndexFor({ type }: { type: ObjectType }) {
           : <button className="tab add" onClick={() => setCrear('nueva')}>+ Agregar vista</button>}
       </div>
 
-      {selected.size > 0 && (
+      {/* Siempre montada: el resultado de una operación en lote queda a la vista aunque se limpie la selección. */}
+      {(
         <BulkBar type={type} sel={{ ids: selected, all: selAll }} total={mode === 'board' ? boardTotal : list.data?.total}
           query={mode === 'board' ? { q: dq, groups: viewGroups, ...(type === 'deal' ? { pipeline: boardPipeline, closed_days: closedDays } : {}) } : { q: dq, groups }}
           onSelectAll={() => setSelAll(true)} onClear={() => setSelected(new Set())}

@@ -12,6 +12,7 @@ import { PermisoEnLote } from './PermisoLote';
 
 export type Selection = { ids: Set<number>; all: boolean };
 type Failed = { id: number; name?: string; error: string };
+type Resultado = { verb: string; body: Record<string, unknown>; done: number; failed: Failed[]; sinConfirmar: number[]; pendientes: number[]; error?: string };
 type Kind = '' | 'assign' | 'edit' | 'tasks' | 'result' | 'lista' | 'permiso';
 
 export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone }: {
@@ -22,7 +23,7 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
   const toast = useToast();
   const [show, setShow] = useState<Kind>('');
   const [progress, setProgress] = useState<string>('');
-  const [result, setResult] = useState<{ done: number; failed: Failed[]; verb: string } | null>(null);
+  const [result, setResult] = useState<Resultado | null>(null);
   const count = sel.all && total != null ? total : sel.ids.size;
   const word = count === 1 ? OBJECTS[type].single.toLowerCase() : OBJECTS[type].plural.toLowerCase();
 
@@ -37,24 +38,62 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
     return (await http<{ ids: number[] }>('GET', `/records/${type}/ids${qs({ q: query.q, groups })}`)).ids;
   };
 
-  const run = async (verb: string, body: Record<string, unknown>) => {
+  // Se manda de a 200. Si un lote no contesta (la base con mucha carga, se cortó la conexión), se frena: ese lote queda
+  // «sin confirmar» (pudo haberse aplicado o no) y el resto, pendiente. «Continuar» manda solo los pendientes, así no se
+  // repite lo hecho (por ejemplo, tareas creadas dos veces).
+  const run = async (verb: string, body: Record<string, unknown>, anterior?: Resultado) => {
+    if (progress) return;
     setShow('');
-    try {
-      const all = await ids();
-      let done = 0;
-      const failed: Failed[] = [];
-      for (let i = 0; i < all.length; i += 200) {
-        setProgress(`${verb}: ${Math.min(i + 200, all.length).toLocaleString('es-AR')} de ${all.length.toLocaleString('es-AR')}…`);
-        const r = await http<{ updated?: number; tasks?: number; archived?: number; failed: Failed[] }>('POST', `/records/${type}/batch`, { ids: all.slice(i, i + 200), ...body });
-        done += (r.updated ?? 0) + (r.tasks ?? 0) + (r.archived ?? 0);
-        failed.push(...(r.failed ?? []));
+    setResult(null);
+    let all: number[];
+    try { all = anterior ? anterior.pendientes : await ids(); }
+    catch (e) { toast((e as Error).message, true); return; }
+    const r0: Resultado = { verb, body, done: anterior?.done ?? 0, failed: [...(anterior?.failed ?? [])], sinConfirmar: [...(anterior?.sinConfirmar ?? [])], pendientes: [] };
+    for (let i = 0; i < all.length; i += 200) {
+      const lote = all.slice(i, i + 200);
+      setProgress(`${verb}: ${Math.min(i + 200, all.length).toLocaleString('es-AR')} de ${all.length.toLocaleString('es-AR')}…`);
+      try {
+        const r = await http<{ updated?: number; tasks?: number; archived?: number; failed: Failed[] }>('POST', `/records/${type}/batch`, { ids: lote, ...body });
+        r0.done += (r.updated ?? 0) + (r.tasks ?? 0) + (r.archived ?? 0);
+        r0.failed.push(...(r.failed ?? []));
+      } catch (e) {
+        r0.error = (e as Error).message;
+        // Si se canceló la confirmación que pide el Hub, ese lote no se aplicó: queda con los pendientes.
+        if ((e as Error & { data?: { cancelado?: boolean } }).data?.cancelado) r0.pendientes = all.slice(i);
+        else { r0.sinConfirmar.push(...lote); r0.pendientes = all.slice(i + 200); }
+        break;
       }
-      setProgress('');
-      if (failed.length) { setResult({ done, failed, verb }); setShow('result'); } else toast(`${verb}: ${done.toLocaleString('es-AR')} listos`);
-      onDone();
-    } catch (e) { setProgress(''); toast((e as Error).message, true); }
+    }
+    setProgress('');
+    if (r0.failed.length || r0.error || r0.sinConfirmar.length) { setResult(r0); setShow('result'); }
+    else toast(`${verb}: ${r0.done.toLocaleString('es-AR')} listos`);
+    onDone();
   };
 
+  const cerrarResultado = () => { setShow(''); setResult(null); };
+  const n = (x: number) => x.toLocaleString('es-AR');
+  const resultado = show === 'result' && result && (
+    <Modal title={`${result.verb}: ${n(result.done)} listos${result.failed.length ? `, ${n(result.failed.length)} no` : ''}${result.pendientes.length ? `, faltan ${n(result.pendientes.length)}` : ''}`} onClose={cerrarResultado}
+      footer={<>
+        <span className="grow" />
+        <button className={`btn${result.pendientes.length ? '' : ' primary'}`} onClick={cerrarResultado}>{result.pendientes.length ? 'Dejar así' : 'Entendido'}</button>
+        {result.pendientes.length > 0 && <button className="btn primary" disabled={!!progress} onClick={() => run(result.verb, result.body, result)}>Continuar con los {n(result.pendientes.length)} que faltan</button>}
+      </>}>
+      {result.error && <div className="aviso bad" role="alert">Se frenó a mitad de camino: {result.error}</div>}
+      {result.sinConfirmar.length > 0 && <p className="small" style={{ margin: 0 }}>
+        <b>{n(result.sinConfirmar.length)} sin confirmar:</b> el Hub no llegó a contestar si se aplicaron. No se vuelven a mandar al continuar; revisalos en la lista antes de repetirlos a mano.
+      </p>}
+      {result.failed.length > 0 && <>
+        <p className="muted small" style={{ margin: 0 }}>Estos no se cambiaron:</p>
+        <div className="stack" style={{ gap: 4, maxHeight: 360, overflow: 'auto' }}>
+          {result.failed.slice(0, 100).map((f) => <div key={f.id} className="small"><b>{f.name ?? f.id}</b>: {f.error}</div>)}
+          {result.failed.length > 100 && <div className="small muted">y {n(result.failed.length - 100)} más.</div>}
+        </div>
+      </>}
+    </Modal>
+  );
+  // Sin selección, solo queda a la vista el resultado de la última operación (si hay).
+  if (!count && !progress) return resultado || null;
   if (soloMira(meta)) return (
     <div className="bulkbar">
       <b>{count.toLocaleString('es-AR')} {word} · Solo para mirar</b>
@@ -85,16 +124,7 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
       {show === 'tasks' && <TasksModal type={type} count={count} onClose={() => setShow('')} onSave={(task) => run('Tareas creadas', { task })} />}
       {show === 'permiso' && <PermisoEnLote count={count} ids={ids} onClose={() => setShow('')} onListo={() => { setShow(''); onDone(); }} />}
       {show === 'lista' && <AgregarALista count={count} ids={ids} onClose={() => setShow('')} onListo={() => { setShow(''); onClear(); }} />}
-      {show === 'result' && result && (
-        <Modal title={`${result.verb}: ${result.done.toLocaleString('es-AR')} listos, ${result.failed.length.toLocaleString('es-AR')} no`} onClose={() => setShow('')}
-          footer={<button className="btn primary" onClick={() => setShow('')}>Entendido</button>}>
-          <p className="muted small" style={{ margin: 0 }}>Estos no se cambiaron (el resto sí):</p>
-          <div className="stack" style={{ gap: 4, maxHeight: 360, overflow: 'auto' }}>
-            {result.failed.slice(0, 100).map((f) => <div key={f.id} className="small"><b>{f.name ?? f.id}</b>: {f.error}</div>)}
-            {result.failed.length > 100 && <div className="small muted">y {result.failed.length - 100} más.</div>}
-          </div>
-        </Modal>
-      )}
+      {resultado}
     </div>
   );
 }

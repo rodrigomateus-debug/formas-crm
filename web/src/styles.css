@@ -1527,6 +1527,13 @@ a.prod-foto:hover { border-color: var(--accent-ink); }
 .chip-op:hover { border-color: var(--accent-ink); color: var(--ui-ink); }
 .chip-op.on { border-color: var(--accent-ink); background: var(--accent-soft); color: var(--accent-ink); font-weight: 600; }
 
+/* El tema, arriba a la derecha al lado de la campanita (TemaBoton.tsx). */
+.tema-boton { position: relative; }
+.tema-btn { width: 38px; height: 38px; color: var(--ui-ink-2); }
+.tema-btn:hover, .tema-btn[aria-expanded="true"] { color: var(--ui-ink); }
+.popover.tema-pop { right: 0; top: 46px; min-width: 190px; }
+.tema-pop .opt .check { margin-left: auto; color: var(--accent-ink); }
+
 /* La campanita (Notificaciones.tsx). */
 .campanita { position: relative; margin-right: 8px; }
 .campanita-btn { position: relative; width: 38px; height: 38px; color: var(--ui-ink-2); }

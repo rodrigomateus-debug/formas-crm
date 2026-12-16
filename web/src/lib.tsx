@@ -595,6 +595,10 @@ const paths: Record<string, string> = {
   chevron: 'M15 18l-6-6 6-6',
   down: 'M6 9l6 6 6-6',
   updown: 'M8 9l4-4 4 4M8 15l4 4 4-4',
+  // Tema (TemaBoton.tsx): sol = claro, luna = oscuro, pantalla = automático (como el sistema); «theme» = alto contraste.
+  sol: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  luna: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z',
+  pantalla: 'M3 4h18v12H3zM8 20h8M12 16v4',
   theme: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 3v18M12 3a9 9 0 0 1 0 18',
   timer: 'M10 2h4M12 14l3-3M12 22a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z',
   chat: 'M4 5h16v11H10l-5 4v-4H4z',

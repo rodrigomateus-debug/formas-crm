@@ -1,6 +1,8 @@
+import { guardarPdv, admiteOpcionHub } from '../edicionProduccion';
+import { useMostrarMas } from './base';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, useDebounced, Icon, Cargando, formatValue, recordUrl, userOf, type Activity } from '../lib';
+import { http, qs, useMeta, useToast, useDebounced, Icon, Cargando, formatValue, recordUrl, userOf, UNIDADES_PRODUCCION, type Activity } from '../lib';
 import { Avatar, EstadoClickup, EtapaPedido, nombreEstado } from '../components';
 import { CARRILES, lindo, type Vista as VistaCrono } from '../pages/Cronograma';
 import { hoyIso } from '../pages/Recorridos';
@@ -15,13 +17,12 @@ import { juntarTalles, textoTalles } from '../talles';
 // Producción en el celular (versión celular, docs/MOVIL.md): lo que hacen Ceci y Sole con el producto en la mano, en el
 // depósito o en un proveedor. Hoy: sus PDV atrasados y los de la semana, lo que entra y sale hoy, tareas y mensajes.
 // Producción: los PDV (míos, sin asignar o todos), por etapa. Cada PDV: sus artículos, y cada artículo se toca para
-// cambiar el estado, las fechas, el proveedor, el impresor o quién lo tiene; se escribe en ClickUp en el momento, como en
-// la pantalla Producción (Produccion.tsx). Las unidades que se siguen trabajando en ClickUp solo se reasignan.
+// cambiar el estado, las fechas, el proveedor, el impresor o quién lo tiene; se respetan los permisos de Producción del Hub.
 
 interface Articulo {
   task_id: string; nombre: string; estado: string; cantidad: number | null; proveedor: string | null; impresor: string | null; entrega_real: string | null;
   ingreso_proveedor: string | null; retiro_proveedor: string | null; egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; asignados: number[];
-  url: string | null; foto?: string | null; logo?: string | null;
+  piezas?: number; foto?: string | null; logo?: string | null;
   talle?: string | null; grupo?: string | null;   // una prenda en varios talles es un producto (talles.ts)
 }
 interface Pdv extends Articulo {
@@ -66,7 +67,7 @@ const nombreOpcion = (v: Vista, campo: 'proveedor' | 'impresor', id: string | nu
   return o ? lindo(o.empresa ?? o.nombre) : id;
 };
 
-// Lo mismo que hace la pantalla Producción al editar: se ve enseguida y, si ClickUp no lo acepta, vuelve atrás.
+// Lo mismo que hace la pantalla Producción al editar: se ve enseguida y, si falla el guardado, vuelve atrás.
 function aplicar(p: Pdv, taskId: string, campo: Campo, valor: unknown): Pdv {
   const v = campo === 'asignados' ? (valor as number[]) : valor === '' ? null : valor;
   if (p.task_id === taskId && campo === 'asignados') {
@@ -77,34 +78,34 @@ function aplicar(p: Pdv, taskId: string, campo: Campo, valor: unknown): Pdv {
   if (p.task_id === taskId) return { ...p, [campo]: v };
   return { ...p, articulos: p.articulos.map((a) => (a.task_id === taskId ? { ...a, [campo]: v } : a)) };
 }
+// La vista móvil no tiene selector de unidades. La lista y la ficha deben incluir los mismos pedidos.
+const cargarProduccion = () => http<Vista>('GET', `/produccion${qs({ unidades: UNIDADES_PRODUCCION.map((u) => u.key).join(',') })}`);
 function useProduccion() {
   const toast = useToast();
-  const carga = useCarga(() => http<Vista>('GET', '/produccion'), []);
-  const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown, aviso = 'Guardado en ClickUp') => {
-    const antes = carga.datos;
+  const puede = usePuedeEscribir();
+  const carga = useCarga(cargarProduccion, []);
+  const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown, aviso = 'Cambios guardados') => {
     carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === pdv.task_id ? aplicar(p, taskId, campo, valor) : p)) });
     try {
-      const r = await http<{ pdv: Pdv | null }>('PATCH', `/produccion/${encodeURIComponent(taskId)}`, { campo, valor });
+      const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('PATCH', `/produccion/${encodeURIComponent(taskId)}`, { campo, valor }));
       revisarFestejos();   // si el pedido pasó a listo para entregar o entregado, Chispín lo festeja (Chispin.tsx)
-      if (r.pdv) carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
+      if (ultimo && r.pdv) carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
       toast(aviso);
     } catch (e) {
-      carga.setDatos(antes);
+      carga.recargar();
       toast((e as Error).message, true);
-      if (campo === 'asignados') carga.recargar();
     }
   };
   // Una prenda con talles: el mismo cambio en todos sus talles (PATCH /produccion/grupo). Si alguno no se pudo, se avisa.
-  const editarGrupo = async (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, aviso = 'Guardado en ClickUp, en todos los talles') => {
-    const antes = carga.datos;
+  const editarGrupo = async (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown, aviso = 'Guardado en todos los talles') => {
     carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === pdv.task_id ? tareas.reduce((x, t) => aplicar(x, t, campo, valor), p) : p)) });
     try {
-      const r = await http<{ pdv: Pdv | null; error: string | null }>('PATCH', '/produccion/grupo', { tareas, campo, valor });
+      const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null; error: string | null }>('PATCH', '/produccion/grupo', { tareas, campo, valor }));
       revisarFestejos();
-      if (r.pdv) carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
+      if (ultimo && r.pdv) carga.setDatos((v) => v && { ...v, pdvs: v.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
       toast(r.error ?? aviso, !!r.error);
     } catch (e) {
-      carga.setDatos(antes);
+      carga.recargar();
       toast((e as Error).message, true);
     }
   };
@@ -118,8 +119,8 @@ function useProduccion() {
       return r.opcion.option_id;
     } catch (e) { toast((e as Error).message, true); return null; }
   };
-  const puedeCrear = !!carga.datos?.puede_editar && carga.datos.config?.replica_clickup === false;
-  return { ...carga, editar, editarGrupo, crearOpcion: puedeCrear ? crearOpcion : undefined };
+  const puedeCrear = puede && !!carga.datos?.puede_editar && carga.datos.config?.replica_clickup === false;
+  return { ...carga, datos: !puede && carga.datos ? { ...carga.datos, puede_editar: false } : carga.datos, editar, editarGrupo, crearOpcion: puedeCrear ? crearOpcion : undefined };
 }
 const yoEn = (v: Vista | null, userId: number) => v?.personas.find((p) => p.user_id === userId)?.clickup_id ?? null;
 
@@ -166,7 +167,7 @@ export function HoyProduccion() {
   const sinLeer = useNoLeidas();
   const [nueva, setNueva] = useState(false);
   const [abierta, setAbierta] = useState<number | null>(null);
-  const prod = useCarga(() => http<Vista>('GET', '/produccion'), []);
+  const prod = useCarga(cargarProduccion, []);
   const crono = useCarga(() => http<VistaCrono>('GET', `/cronograma${qs({ desde: hoy, hasta: hoy })}`), [hoy]);
   const tareas = useCarga(() => http<{ results: Activity[] }>('GET', `/tasks${qs({ due: 'today', limit: 20 })}`).then((r) => r.results), []);
   const { completar, posponer } = useCambiosTarea((t) => tareas.setDatos((ts) => ts?.filter((x) => x.id !== t.id) ?? null), tareas.recargar);
@@ -183,7 +184,7 @@ export function HoyProduccion() {
 
       {prod.error && <Fallo error={prod.error} onReintentar={prod.recargar} />}
       {!v && !prod.error && <Cargando chico />}
-      {v && yo == null && <div className="m-fallo chico m-motivo">Tu usuario no está en ClickUp como de Producción: no se puede saber qué PDV son tuyos. Mirá todos en Producción.</div>}
+      {v && yo == null && <div className="m-fallo chico m-motivo">No pudimos identificar tus PDV asignados. Mirá todos en Producción.</div>}
 
       {atrasados.length > 0 && (
         <section className="m-sec" aria-label="Tus PDV atrasados">
@@ -254,7 +255,7 @@ export function ProduccionLista() {
   const hoy = hoyIso();
   const [sp, setSp] = useSearchParams();
   const cambiar = (cambios: Record<string, string | null>) => setSp((p) => { const n = new URLSearchParams(p); for (const [k, x] of Object.entries(cambios)) { if (x) n.set(k, x); else n.delete(k); } return n; }, { replace: true });
-  const carga = useCarga(() => http<Vista>('GET', '/produccion'), []);
+  const carga = useCarga(cargarProduccion, []);
   const v = carga.datos;
   const yo = yoEn(v, meta.me.id);
   const quien: Quien = (['mios', 'sin', 'todos'] as const).find((x) => x === sp.get('quien')) ?? (yo != null ? 'mios' : 'todos');
@@ -268,6 +269,7 @@ export function ProduccionLista() {
   useEffect(() => { if (dq.trim() !== q) cambiar({ q: dq.trim() || null }); }, [dq]); // eslint-disable-line react-hooks/exhaustive-deps
   const base = useMemo(() => (v?.pdvs ?? []).filter((p) => (quien === 'mios' ? yo != null && p.asignados_todos.includes(yo) : quien === 'sin' ? !p.asignados_todos.length : true)), [v, quien, yo]);
   const etapas = useMemo(() => [...new Set(base.map((p) => p.etapa ?? ''))], [base]);
+  const [hasta, mas] = useMostrarMas([quien, etapa, soloAtrasados, q], 80);
   const t = q.toLowerCase();
   const lista = base.filter((p) => (etapa == null || (p.etapa ?? '') === etapa) && (!soloAtrasados || atrasado(p, hoy))
     && (!t || [p.npdv, p.cliente, p.pedido, ...p.articulos.map((a) => a.nombre)].some((x) => (x ?? '').toLowerCase().includes(t))))
@@ -292,8 +294,8 @@ export function ProduccionLista() {
       {carga.error && <Fallo error={carga.error} onReintentar={carga.recargar} />}
       {!v && !carga.error && <Cargando />}
       {v && !lista.length && <div className="m-vacio m-vacio-solo">{q ? `No hay PDV con «${q}».` : soloAtrasados ? 'No hay PDV atrasados.' : 'No hay PDV acá.'}</div>}
-      {v && lista.length > 0 && <div className="m-sec">{lista.slice(0, 80).map((p) => <TarjetaPdv key={p.task_id} p={p} v={v} hoy={hoy} />)}
-        {lista.length > 80 && <div className="m-vacio">Y {lista.length - 80} más: buscá o filtrá para verlos.</div>}</div>}
+      {v && lista.length > 0 && <div className="m-sec">{lista.slice(0, hasta).map((p) => <TarjetaPdv key={p.task_id} p={p} v={v} hoy={hoy} />)}
+        {lista.length > hasta && <button type="button" className="m-ver" onClick={mas}>Ver más ({lista.length - hasta})</button>}</div>}
     </div>
   );
 }
@@ -328,7 +330,7 @@ export function FichaPdv() {
     ...talles[0], nombre: p.grupos?.[talles[0].grupo!]?.nombre ?? talles[0].nombre, estado: comun('estado') ?? '', cantidad: talles.reduce((n, a) => n + (a.cantidad ?? 0), 0),
     proveedor: comun('proveedor'), impresor: comun('impresor'), entrega_real: comun('entrega_real'), ingreso_proveedor: comun('ingreso_proveedor'),
     retiro_proveedor: comun('retiro_proveedor'), egreso_impresor: comun('egreso_impresor'), retiro_impresor: comun('retiro_impresor'), ingreso_impresor: comun('ingreso_impresor'),
-    asignados: [...new Set(talles.flatMap((a) => a.asignados))], url: null,
+    asignados: [...new Set(talles.flatMap((a) => a.asignados))],
   } : null;
   return (
     <div className="m-pag m-ficha">
@@ -338,7 +340,7 @@ export function FichaPdv() {
         <div className="m-pedido-estado">{etapa ? <EtapaPedido value={p.etapa} label={etapa} /> : <span className="small muted">Sin arrancar</span>}
           <span className="small muted">{p.listos} de {p.total} listos</span></div>
       </div>
-      {!ed && v.puede_editar && <div className="m-fallo chico m-motivo">{lindo(p.unidad) || 'Esta unidad'} se sigue trabajando en ClickUp: acá solo se reasigna.</div>}
+      {!ed && v.puede_editar && <div className="m-fallo chico m-motivo">En este pedido solo podés cambiar la asignación.</div>}
 
       <section className="m-sec" aria-label="Fechas y quién lo tiene">
         <div className="m-datos">
@@ -368,7 +370,7 @@ export function FichaPdv() {
             const nombre = p.grupos?.[a.grupo!]?.nombre ?? a.nombre;
             return (
               <button key={e.clave} type="button" className={`m-art${ts.every((x) => CERRADOS.includes(x.estado)) ? ' cerrado' : ''}`} onClick={() => setHoja({ grupo: a.grupo! })}
-                aria-label={`${nombre}, ${ts.length} talles. Editar`}>
+                aria-label={`${nombre}, ${ts.length} talles. ${ed ? 'Editar' : 'Ver detalle'}`}>
                 {ts.find((x) => x.foto)?.foto ? <img className="m-art-img" src={ts.find((x) => x.foto)!.foto!} alt="" loading="lazy" /> : <span className="m-art-img vacia"><Icon name="bag" size={18} /></span>}
                 <span className="m-item-txt">
                   <b className="m-art-nombre">{nombre}</b>
@@ -387,7 +389,7 @@ export function FichaPdv() {
           const atr = !!a.entrega_real && a.entrega_real.slice(0, 10) < hoy && !LISTOS.includes(a.estado) && !CERRADOS.includes(a.estado);
           const fechas = ([['Ingreso', a.ingreso_proveedor], ['Retiro prov.', a.retiro_proveedor], ['Egreso imp.', a.egreso_impresor], ['Retiro imp.', a.retiro_impresor], ['Ingreso imp.', a.ingreso_impresor]] as Array<[string, string | null]>).filter(([, f]) => f);
           return (
-            <button key={a.task_id} type="button" className={`m-art${CERRADOS.includes(a.estado) ? ' cerrado' : ''}`} onClick={() => setHoja({ articulo: a.task_id })} aria-label={`${a.nombre}: ${nombreEstado(a.estado)}. Editar`}>
+            <button key={a.task_id} type="button" className={`m-art${CERRADOS.includes(a.estado) ? ' cerrado' : ''}`} onClick={() => setHoja({ articulo: a.task_id })} aria-label={`${a.nombre}: ${nombreEstado(a.estado)}. ${ed ? 'Editar' : 'Ver detalle'}`}>
               {a.foto ? <img className="m-art-img" src={a.foto} alt="" loading="lazy" /> : <span className="m-art-img vacia"><Icon name="bag" size={18} /></span>}
               <span className="m-item-txt">
                 <b className="m-art-nombre">{a.nombre}</b>
@@ -405,7 +407,7 @@ export function FichaPdv() {
       </section>
 
       {hoja === 'real' && <HojaFecha titulo={`Entrega real del PDV ${p.npdv}`} valor={p.entrega_real} onClose={() => setHoja(null)} onElegir={(f) => prod.editar(p, p.task_id, 'entrega_real', f)} />}
-      {hoja === 'asignados' && <HojaAsignados v={v} ids={p.asignados} nota="Pasa también a sus artículos abiertos." onClose={() => setHoja(null)} onCambio={(ids) => prod.editar(p, p.task_id, 'asignados', ids, 'Reasignado en ClickUp')} />}
+      {hoja === 'asignados' && <HojaAsignados v={v} ids={p.asignados} nota="Pasa también a sus artículos abiertos." onClose={() => setHoja(null)} onCambio={(ids) => prod.editar(p, p.task_id, 'asignados', ids, 'Asignación actualizada')} />}
       {art && <HojaArticulo a={art} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} editar={(campo, valor, aviso) => prod.editar(p, art.task_id, campo, valor, aviso)} />}
       {grupoArt && <HojaArticulo a={grupoArt} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} talles={talles} onTalle={(id) => setHoja({ articulo: id })}
         editar={(campo, valor) => prod.editarGrupo(p, talles.map((a) => a.task_id), campo, valor)} />}
@@ -446,7 +448,7 @@ function HojaAsignados({ v, ids, nota, onCambio, onClose }: { v: Vista; ids: num
             return <button key={p.clickup_id} type="button" role="checkbox" aria-checked={on} className={on ? 'on' : ''} onClick={() => setSel(on ? sel.filter((x) => x !== p.clickup_id) : [...sel, p.clickup_id])}>
               <Avatar name={p.nombre} photo={p.foto} size="sm" />{p.nombre}{on && <Icon name="check" size={16} />}</button>;
           })}
-          {!elegibles.length && <div className="m-vacio">Todavía no hay nadie con perfil Producción en ClickUp.</div>}
+          {!elegibles.length && <div className="m-vacio">No hay personas disponibles para asignar.</div>}
         </div>
         <button type="button" className="btn primary m-grande" disabled={!cambio} onClick={() => { onCambio(sel); onClose(); }}>Guardar</button>
       </div>
@@ -466,18 +468,20 @@ function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle
     const [, nombre] = FECHAS.find(([c]) => c === sub.fecha)!;
     return <HojaFecha titulo={`${nombre}: ${a.nombre}`} valor={a[sub.fecha as keyof Articulo] as string | null} onClose={() => setSub(null)} onElegir={(f) => editar(sub.fecha, f)} />;
   }
-  if (sub && typeof sub === 'object' && 'opcion' in sub) return <HojaOpcion v={v} campo={sub.opcion} valor={a[sub.opcion]} onClose={() => setSub(null)} onElegir={(x) => editar(sub.opcion, x)} crear={crearOpcion} />;
-  if (sub === 'asignados') return <HojaAsignados v={v} ids={a.asignados} onClose={() => setSub(null)} onCambio={(ids) => editar('asignados', ids, 'Reasignado en ClickUp')} />;
+  const admiteHub = admiteOpcionHub(v.config?.replica_clickup, (talles?.length ? talles : [a]).map((x) => x.task_id));
+  if (sub && typeof sub === 'object' && 'opcion' in sub) return <HojaOpcion v={admiteHub ? v : { ...v, opciones: v.opciones.filter((o) => !o.option_id.startsWith('hub-')) }} campo={sub.opcion} valor={a[sub.opcion]} onClose={() => setSub(null)} onElegir={(x) => editar(sub.opcion, x)} crear={crearOpcion} />;
+  if (sub === 'asignados') return <HojaAsignados v={v} ids={a.asignados} onClose={() => setSub(null)} onCambio={(ids) => editar('asignados', ids, 'Asignación actualizada')} />;
   const conocido = v.estados.some((x) => x.status === a.estado);
   return (
     <Hoja titulo={a.nombre} onClose={onClose}>
       <div className="m-form">
         {talles && talles.length > 0 && <small className="muted">{talles.length} talles ({talles.map((t) => t.talle).join(', ')}): lo que elijas acá va a todos.</small>}
         <div className="field">Estado
+          {!!a.piezas && <small className="muted">El estado del kit depende de sus piezas.</small>}
           <div className="m-estados" role="radiogroup" aria-label="Estado">
             {[...v.estados, ...(conocido ? [] : [{ status: a.estado, color: '', type: '' }])].map((e) => (
-              <button key={e.status} type="button" role="radio" aria-checked={a.estado === e.status} disabled={!ed} className={`m-estado${a.estado === e.status ? ' on' : ''}`}
-                onClick={() => a.estado !== e.status && editar('estado', e.status, `Pasó a «${nombreEstado(e.status)}» en ClickUp`)}>
+              <button key={e.status} type="button" role="radio" aria-checked={a.estado === e.status} disabled={!ed || !!a.piezas || e.status === 'pendiente de anticipo'} className={`m-estado${a.estado === e.status ? ' on' : ''}`}
+                onClick={() => a.estado !== e.status && editar('estado', e.status, `Pasó a «${nombreEstado(e.status)}»`)}>
                 <EstadoClickup estado={e.status} color={e.color} />{a.estado === e.status && <Icon name="check" size={16} />}
               </button>
             ))}
@@ -510,7 +514,6 @@ function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle
             </div>
           </div>
         )}
-        {a.url && <a className="btn ghost" href={a.url} target="_blank" rel="noreferrer"><Icon name="external" size={14} />Abrir en ClickUp</a>}
       </div>
     </Hoja>
   );

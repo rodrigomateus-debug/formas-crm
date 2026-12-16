@@ -1,3 +1,4 @@
+import { datoVista, useGuardarVista, useEstadoVista } from '../vuelta';
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -11,7 +12,7 @@ import { Adjuntos, Saldo, SinFacturar } from './PropBoard';
 import PropBoard, { urlTableroProp } from './PropBoard';
 import ImportModal from './Import';
 import { RecordPreview } from './RecordPage';
-import { ColumnWidths, EstadoCliente, EstadoEntrega, EtapaPedido, UnidadBadge, UserChip, WhatsAppLink, useColumnResize } from '../components';
+import { useFocoFlotante, AvisoError, ColumnWidths, EstadoCliente, EstadoEntrega, EtapaPedido, UnidadBadge, UserChip, WhatsAppLink, useColumnResize, useDensidad } from '../components';
 import { BulkBar } from './Bulk';
 import { CobroFilter, cobroDe, conCobro, QuickFilterBar, quickFilters, relacionDe } from './QuickFilters';
 import { Select } from '../Select';
@@ -193,7 +194,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   const vEnLink = (k: string) => k !== 'all' || pestanas[0] !== 'all';
   // Con qué se abre: la pestaña del link; si se vuelve de una ficha (o se recarga), como quedó; si no, la primera, limpia.
   const [inicio] = useState(() => {
-    const ses = vuelveALaLista() ? leerSesion(type) : null;
+    const ses = datoVista<ListaComoQuedo>('lista') ?? (vuelveALaLista() ? leerSesion(type) : null);
     const v = params.get('v') ?? ses?.v ?? pestanas[0];
     if (ses && ses.v === v) return { v, de: v, cfg: withOwners(ses.cfg), q: ses.q ?? '', mode: ses.mode as 'table' | 'board' | undefined, restaurada: true };
     if (esFija(v)) { const c = deFija(v); return { v, de: v, cfg: c, q: c.q ?? '', mode: c.mode, pipeline: c.pipeline, restaurada: false }; }
@@ -248,8 +249,8 @@ function IndexFor({ type }: { type: ObjectType }) {
   const restaurada = useRef(inicio.restaurada);
   const [q, setQ] = useState(inicio.q);
   const dq = useDebounced(q, 300);
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(50);
+  const [page, setPage] = useEstadoVista('page', 0);
+  const [pageSize, setPageSize] = useEstadoVista('pageSize', 50);
   const [selected, setSelectedRaw] = useState<Set<number>>(new Set());
   // «Seleccionar los N»: la acción masiva va sobre todo lo filtrado, no solo lo que se ve.
   const [selAll, setSelAll] = useState(false);
@@ -258,7 +259,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   const [boardTotal, setBoardTotal] = useState<number>();
   // Lo que el tablero agrega al total en la barra de abajo (activos y montos en pedidos, total y ponderado en negocios).
   const [boardResumen, setBoardResumen] = useState<ReactNode>(null);
-  const [closedDays, setClosedDays] = useState(90);   // tablero de negocios: cuántos días de cerrados se ven
+  const [closedDays, setClosedDays] = useEstadoVista('closedDays', 90);   // tablero de negocios: cuántos días de cerrados se ven
   const [createDefaults, setCreateDefaults] = useState<Record<string, unknown> | undefined>();
   const [filterProp, setFilterProp] = useState<string>();
   const createIn = (d: Record<string, unknown>) => { setCreateDefaults(d); setShow('create'); };
@@ -318,11 +319,19 @@ function IndexFor({ type }: { type: ObjectType }) {
   // La lista entera (con filtros), solo en esta pestaña del navegador, para encontrarla igual al volver de una ficha.
   // «Todos» y «Míos» ya no se guardan solas en el navegador al cambiarlas (las columnas de antes siguen valiendo de base):
   // se guardan con «Guardar», como cualquier vista (pedido de Rodrigo del 10/12/2026).
+  useGuardarVista<ListaComoQuedo | undefined>('lista', cfgDe ? { v: cfgDe, cfg, q, mode } : undefined);
   useEffect(() => {
     if (!cfgDe) return;
     try { sessionStorage.setItem(sesionKey(type), JSON.stringify({ v: cfgDe, cfg, q, mode } satisfies ListaComoQuedo)); } catch { /* ignorar */ }
   }, [cfg, cfgDe, q, mode, type]);
-  useEffect(() => { setPage(0); setSelected(new Set()); }, [dq, cfg.groups, cfg.owners, cfg.dates, cfg.tags, cfg.unidades, cfg.relacion, cfg.sort, cfg.dir, pipelineSel, mode]);
+  const clavePagina = JSON.stringify([q, closedDays, cfg.boardProp, cfg.groups, cfg.owners, cfg.dates, cfg.tags, cfg.unidades, cfg.relacion, cfg.sort, cfg.dir, pipelineSel, mode]);
+  const paginaAnterior = useRef(clavePagina);
+  useEffect(() => {
+    if (paginaAnterior.current === clavePagina) return;
+    paginaAnterior.current = clavePagina;
+    setPage(0); setSelected(new Set());
+    setBoardTotal(undefined); setBoardResumen(null);
+  }, [clavePagina]);
 
   // Filtros de la vista para el tablero: los avanzados (grupos O) más los rápidos (propietarios y fechas) en cada grupo.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -489,15 +498,12 @@ function IndexFor({ type }: { type: ObjectType }) {
   // Pedidos: sus productos abajo y quién los tiene en Producción (PedidosProductos.tsx).
   const esPedidos = type === 'order' && mode === 'table';
   const prodRes = useProduccionPedidos(esPedidos ? (list.data?.results ?? []).map((r) => r.id) : [], esPedidos, list.data, columns.includes('__cobro'));
-  // La página de Pedidos se muestra junto con sus productos: si no, aparecía sin ellos y un instante después se estiraba
-  // (la pantalla «titilaba» al entrar, al cambiar de página o de pestaña). Mientras llegan, queda lo de antes, atenuado;
-  // si tardan demasiado, se muestra sin ellos.
+  // Esperar brevemente a los productos de esta página sin habilitar filas de una consulta anterior.
   const tardan = useEsperaCorta(!!list.data && !prodRes.listo);
-  const mostrada = useRef<{ data?: ListRes; prod: typeof prodRes.pedidos; adjuntos: typeof prodRes.adjuntos }>({ prod: {}, adjuntos: {} });
-  if (list.data && (prodRes.listo || tardan)) mostrada.current = { data: list.data, prod: prodRes.pedidos, adjuntos: prodRes.adjuntos };
   const esperaProductos = !!list.data && !prodRes.listo && !tardan;
-  const { prod, adjuntos } = mostrada.current;
-  const rows = (mostrada.current.data?.results ?? []).map((r) => (patched[r.id] ? { ...r, ...patched[r.id] } : r));
+  const { pedidos: prod, adjuntos } = prodRes;
+  const esperando = q !== dq || !list.fresh || esperaProductos || (list.loading && !list.data);
+  const rows = (esperando || list.error ? [] : list.data?.results ?? []).map((r) => patched[r.id] ? { ...r, ...patched[r.id] } : r);
   const allSel = rows.length > 0 && rows.every((r) => selected.has(r.id));
 
   const resize = useColumnResize(cfg.widths, (widths) => setCfg((c) => ({ ...c, widths })));
@@ -567,16 +573,24 @@ function IndexFor({ type }: { type: ObjectType }) {
   const [crear, setCrear] = useState<CrearVista>('');
   const nombrar = { tipo: type, abierta: activeSaved, actual: current, onCerrar: () => setCrear(''),
     onCreada: (id: number) => { views.reload(); setActiveView(String(id)); setCfgDe(String(id)); setParams((p) => { p.set('v', String(id)); return p; }, { replace: true }); }, onRenombrada: () => views.reload() };
-  const nTotal = mode === 'board' ? boardTotal ?? null : list.data?.total ?? null;
+  const densidad = useDensidad();
+  const totalTabla = q === dq && list.fresh && !list.error ? list.data?.total : undefined;
+  useEffect(() => {
+    if (mode === 'table' && !list.loading && totalTabla != null && page && page * pageSize >= totalTabla) {
+      setPage(Math.max(0, Math.ceil(totalTabla / pageSize) - 1));
+      setSelected(new Set());
+    }
+  }, [mode, list.loading, totalTabla, page, pageSize]);
+  const nTotal = mode === 'board' ? boardTotal ?? null : totalTabla ?? null;
   const pager = (
     <div className="pager">
       <span>Por página</span>
-      <Select className="input sm" style={{ width: 84 }} value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(0); }}>
+      <Select className="input sm" style={{ width: 84 }} aria-label="Registros por página" value={pageSize} onChange={(e) => { setPageSize(Number(e.target.value)); setPage(0); }}>
         {[25, 50, 100, 200].map((n) => <option key={n}>{n}</option>)}
       </Select>
-      <span className="num">{list.data ? `${Math.min(page * pageSize + 1, list.data.total)}–${Math.min((page + 1) * pageSize, list.data.total)} de ${list.data.total}` : ''}</span>
+      <span className="num">{totalTabla != null ? `${Math.min(page * pageSize + 1, totalTabla)}–${Math.min((page + 1) * pageSize, totalTabla)} de ${totalTabla}` : ''}</span>
       <button className="btn sm" disabled={page === 0} onClick={() => setPage(page - 1)}>Anterior</button>
-      <button className="btn sm" disabled={!list.data || (page + 1) * pageSize >= list.data.total} onClick={() => setPage(page + 1)}>Siguiente</button>
+      <button className="btn sm" disabled={totalTabla == null || (page + 1) * pageSize >= totalTabla} onClick={() => setPage(page + 1)}>Siguiente</button>
     </div>
   );
   const exportCsv = () => {
@@ -644,13 +658,13 @@ function IndexFor({ type }: { type: ObjectType }) {
           : <button className="tab add" onClick={() => setCrear('nueva')}>+ Agregar vista</button>}
       </div>
 
-      {selected.size > 0 && (
-        <BulkBar type={type} sel={{ ids: selected, all: selAll }} total={mode === 'board' ? boardTotal : list.data?.total}
-          query={mode === 'board' ? { q: dq, groups: type === 'deal' ? (viewGroups.length ? viewGroups : [[]]).map((g) => [...g, { prop: 'pipeline', op: 'eq', value: boardPipeline }]) : viewGroups } : { q: dq, groups }}
+      {/* Mantener el resumen de la operación aunque se limpie la selección al recargar. */}
+      <BulkBar type={type} sel={{ ids: selected, all: selAll }} total={mode === 'board' ? boardTotal : totalTabla}
+          query={mode === 'board' ? { q: dq, groups: viewGroups, ...(type === 'deal' ? { pipeline: boardPipeline, closed_days: closedDays } : {}) } : { q: dq, groups }}
           onSelectAll={() => setSelAll(true)} onClear={() => setSelected(new Set())}
           onDone={() => { setSelected(new Set()); list.reload(); setBoardKey((k) => k + 1); }} />
-      )}
-      {sinVista ? <Cargando /> : mode === 'board' && type === 'deal' ? <Board closedDays={closedDays} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} pipelineId={boardPipeline} openId={preview?.id} onOpen={setPreview} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onResumen={setBoardResumen} onCreate={createIn} reloadKey={boardKey} q={dq} groups={viewGroups}
+      {views.error && <AvisoError mensaje={`No se pudieron cargar las vistas. ${views.error}`} reintentar={views.reload} />}
+      {sinVista ? !views.error && <Cargando /> : mode === 'board' && type === 'deal' ? <Board closedDays={closedDays} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} pipelineId={boardPipeline} openId={preview?.id} onOpen={setPreview} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onResumen={setBoardResumen} onCreate={createIn} reloadKey={boardKey} q={dq} groups={viewGroups}
         sort={cfg.sort} dir={cfg.dir} onSort={(sort, dir) => setCfg((c) => ({ ...c, sort, dir }))} tools={<>{quickBar}</>} onSearch={setQ} search={q} />
         : mode === 'board' ? <PropBoard productos={type === 'order' ? productos : undefined} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} type={type} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onResumen={setBoardResumen} onCreate={createIn} prop={cfg.boardProp}
           cardProps={cfg.cardProps} onCardProps={(cardProps) => setCfg((c) => ({ ...c, cardProps }))} onProp={(boardProp) => setCfg((c) => ({ ...c, boardProp }))} openId={preview?.id} onOpen={setPreview}
@@ -663,20 +677,27 @@ function IndexFor({ type }: { type: ObjectType }) {
         <div className="toolbar vista">
             {type === 'order' && <BotonColapsar on={productos.cerrados} onChange={(v) => productos.todos(!v)} label="Colapsar productos"
               title={productos.cerrados ? 'Mostrar los productos de cada pedido' : 'Ver solo los pedidos, sin sus productos'} />}
+            {densidad.boton}
             <button type="button" className="btn qf-btn" onClick={() => setShow('columns')} title="Agregar o sacar columnas de la tabla"><Icon name="columns" size={14} />Columnas</button>
             <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar nombre, mail, teléfono…" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         </div>
 
-        <div className={`table-wrap${list.fresh && !esperaProductos ? '' : ' cargando'}`} aria-busy={list.loading || esperaProductos}>
+        {list.error ? (list.loading ? <Cargando /> : (
+          <div className="aviso bad row wrap" role="alert">
+            No se pudo cargar la lista. {list.error}
+            <button className="btn sm" onClick={list.reload}>Reintentar</button>
+          </div>
+        )) : <div className={`table-wrap${densidad.clase}${list.fresh && !esperaProductos ? '' : ' cargando'}`} aria-busy={list.loading || esperaProductos}>
           <ColumnWidths scope="grid-list" order={['__check', '__name', ...columns]} widths={resize.widths} />
           <table className="grid grid-list">
             <thead>
               <tr>
                 <th className="check nosort"><input type="checkbox" aria-label="Seleccionar todo" checked={allSel} onChange={() => setSelected(allSel ? new Set() : new Set(rows.map((r) => r.id)))} /></th>
-                <th className="namecol" onClick={() => sortBy('__name')}>Nombre{['name', OBJECTS[type].nameProp].includes(cfg.sort) && <span className="sort-ind">{cfg.dir === 'asc' ? '▲' : '▼'}</span>}{resize.handle('__name')}</th>
+                <th className="namecol" aria-sort={['name', OBJECTS[type].nameProp].includes(cfg.sort) ? (cfg.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                  <button className="orden-col" onClick={() => sortBy('__name')}>Nombre</button>{['name', OBJECTS[type].nameProp].includes(cfg.sort) && <span className="sort-ind">{cfg.dir === 'asc' ? '▲' : '▼'}</span>}{resize.handle('__name')}</th>
                 {columns.map((col, i) => (
-                  <th key={col} className={`${col.startsWith('__') ? 'nosort' : ''} has-menu${['number', 'currency'].includes(propOf(meta, type, col)?.type ?? '') ? ' numcol' : ''}`} onClick={() => !col.startsWith('__') && sortBy(col)}>
-                    {label(col)}{cfg.sort === col && <span className="sort-ind">{cfg.dir === 'asc' ? '▲' : '▼'}</span>}
+                  <th key={col} className={`${col.startsWith('__') ? 'nosort' : ''} has-menu${['number', 'currency'].includes(propOf(meta, type, col)?.type ?? '') ? ' numcol' : ''}`} aria-sort={cfg.sort === col ? (cfg.dir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                    {col.startsWith('__') ? label(col) : <button className="orden-col" onClick={() => sortBy(col)}>{label(col)}</button>}{cfg.sort === col && <span className="sort-ind">{cfg.dir === 'asc' ? '▲' : '▼'}</span>}
                     <ColMenu label={label(col)} sortable={!col.startsWith('__')} filterable={!col.startsWith('__')}
                       first={i === 0} last={i === columns.length - 1}
                       onSort={(dir) => setCfg((c) => ({ ...c, sort: col, dir }))}
@@ -700,7 +721,7 @@ function IndexFor({ type }: { type: ObjectType }) {
                     ? <Link to={recordUrl(type, r.id)} className="with-logo" title={r.name}><Avatar name={r.name} type={type} domain={r.props.domain} email={r.props.email} /><span className="ellipsis">{r.name}</span></Link>
                     : esPedidos ? <span className="ped-nombre"><FlechaPedido p={p} abierto={abierto} onToggle={() => productos.alternar(r.id)} nombre={r.name} /><Link to={recordUrl(type, r.id)} title={r.name} className="ellipsis">{r.name}</Link><SinFacturar r={r} /></span>
                     : <Link to={recordUrl(type, r.id)} title={r.name}>{r.name}</Link>}
-                    <button className="btn sm peek" onClick={() => setPreview(r.id)}>Vista previa</button></td>
+                    <button className="btn sm peek" title="Vista previa" aria-label="Vista previa" onClick={() => setPreview(r.id)}><Icon name="eye" size={15} /></button></td>
                   {columns.map((col) => (col === '__company'
                     ? <td key={col}>{r.company ? <Link to={recordUrl('company', r.company.id)}>{r.company.name}</Link> : <span className="muted">—</span>}</td>
                     : col === '__tags' ? <td key={col}><TagChips meta={meta} ids={r.tags} small />{!r.tags?.length && <span className="muted">—</span>}</td>
@@ -717,10 +738,9 @@ function IndexFor({ type }: { type: ObjectType }) {
               })}
             </tbody>
           </table>
-          {!mostrada.current.data && (list.loading || esperaProductos) && <Cargando />}
-          {!list.loading && !esperaProductos && !rows.length && <div className="empty">No hay {OBJECTS[type].plural.toLowerCase()} con estos filtros.</div>}
-          {list.error && <div className="empty plain">{list.error}</div>}
-        </div>
+          {esperando && <Cargando />}
+          {!esperando && !rows.length && <div className="empty">No hay {OBJECTS[type].plural.toLowerCase()} con estos filtros.</div>}
+        </div>}
       </>}
 
       {preview && <RecordPreview key={`${preview.id}-${preview.compose ?? ''}`} type={type} id={preview.id} compose={preview.compose} onClose={() => setPreview(null)} onChange={() => { setBoardKey((k) => k + 1); list.reload(); }} />}
@@ -764,6 +784,12 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
   const [at, setAt] = useState<DOMRect | null>(null);
   const [val, setVal] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
+  const lapiz = useRef<HTMLButtonElement>(null);
+  const editor = useRef<HTMLFormElement>(null);
+  const cerrarEditor = () => {
+    if (!saving && (String(val ?? '') === String(record.props[col] ?? '') || confirm('¿Descartar el cambio de esta celda?'))) setAt(null);
+  };
+  useFocoFlotante(!!at, editor, lapiz, cerrarEditor);
   const shown = display !== undefined ? display : type === 'order' && col === 'hs_pipeline_stage' && record.props[col] ? <EtapaPedido value={record.props[col]} label={formatValue(meta, type, col, record.props[col])} />
     : col === 'unidad_de_negocio' && unidadesDe(meta, 'order', record.props).length ? <Unidades keys={unidadesDe(meta, 'order', record.props)} />
     : prop?.type === 'owner' && record.props[col] ? <UserChip id={record.props[col]} />
@@ -776,7 +802,7 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
   if (col === 'estado_entrega' && record.props[col]) return <td title={record.props.falta_entregar ? `Falta: ${record.props.falta_entregar}` : undefined}><EstadoEntrega value={record.props[col]} /></td>;
   // Números y montos alineados a la derecha, como en la tabla del Design System.
   const numeric = !!prop && ['number', 'currency'].includes(prop.type);
-  if (meta.me.role === 'viewer' || !prop || prop.read_only || col === 'pipeline') return <td title={exact} className={numeric ? 'numcell' : undefined}>{shown}</td>;
+  if (meta.real_user || meta.me.role === 'viewer' || !prop || prop.read_only || col === 'pipeline') return <td title={exact} className={numeric ? 'numcell' : undefined}>{shown}</td>;
   const instant = ['owner', 'enum', 'bool'].includes(prop.type) || col === 'dealstage';
   const open = (e: React.MouseEvent) => { setVal(record.props[col]); setAt((e.currentTarget.closest('td') as HTMLElement).getBoundingClientRect()); };
   const save = async (v: unknown) => {
@@ -795,12 +821,11 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
   return (
     <td className={`editable${numeric ? ' numcell' : ''}`} onDoubleClick={open} title={exact}>
       <span className="cell-v">{shown}</span>
-      <button className="cell-edit" title={`Editar ${prop.label}`} aria-label={`Editar ${prop.label} de ${record.name}`} onClick={open}><Icon name="edit" size={14} /></button>
+      <button ref={lapiz} className="cell-edit" title={`Editar ${prop.label}`} aria-label={`Editar ${prop.label} de ${record.name}`} onClick={open}><Icon name="edit" size={14} /></button>
       {at && createPortal(
         <>
-          <div className="cell-veil" onClick={() => setAt(null)} />
-          <form className="popover cell-pop" style={{ top: Math.min(at.bottom + 4, window.innerHeight - 220), left: Math.min(at.left, window.innerWidth - 300), minWidth: Math.max(at.width, 280) }}
-            onKeyDown={(e) => { if (e.key === 'Escape') setAt(null); }}
+          <div className="cell-veil" onClick={cerrarEditor} />
+          <form ref={editor} aria-label={prop.label} className="popover cell-pop" style={{ top: Math.min(at.bottom + 4, window.innerHeight - 220), left: Math.min(at.left, window.innerWidth - 300), minWidth: Math.max(at.width, 280) }}
             onSubmit={(e) => { e.preventDefault(); save(val); }}>
             <div className="small" style={{ fontWeight: 600 }}>{prop.label}</div>
             {col === 'dealstage'
@@ -808,7 +833,7 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
               : <PropertyInput prop={prop} type={type} value={val} autoFocus onChange={(v) => (instant ? save(v) : setVal(v))} />}
             {!instant && (
               <div className="row" style={{ justifyContent: 'flex-end' }}>
-                <button type="button" className="btn sm" onClick={() => setAt(null)}>Cancelar</button>
+                <button type="button" className="btn sm" onClick={cerrarEditor}>Cancelar</button>
                 <button type="submit" className="btn sm primary" disabled={saving}>{saving ? 'Guardando…' : 'Guardar'}</button>
               </div>
             )}
@@ -824,21 +849,24 @@ function ColMenu({ label, sortable, filterable, first, last, onSort, onFilter, o
   onSort: (dir: 'asc' | 'desc') => void; onFilter: () => void; onMove: (d: number) => void; onRemove: () => void;
 }) {
   const [at, setAt] = useState<DOMRect | null>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const boton = useRef<HTMLButtonElement>(null);
+  useFocoFlotante(!!at, menu, boton, () => setAt(null));
   const pick = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); setAt(null); fn(); };
   return (
     <>
-      <button className="col-menu" aria-label={`Opciones de la columna ${label}`} title="Opciones de la columna"
+      <button ref={boton} aria-expanded={!!at} className="col-menu" aria-label={`Opciones de la columna ${label}`} title="Opciones de la columna"
         onClick={(e) => { e.stopPropagation(); setAt((e.currentTarget as HTMLElement).getBoundingClientRect()); }}>⋮</button>
       {at && createPortal(
         <>
           <div className="cell-veil" onClick={() => setAt(null)} />
-          <div className="popover cell-pop" style={{ top: at.bottom + 4, left: Math.min(at.left - 180, window.innerWidth - 240), minWidth: 220, padding: 6 }} onClick={(e) => e.stopPropagation()}>
-            {sortable && <div className="opt" onClick={pick(() => onSort('asc'))}>Ordenar de menor a mayor</div>}
-            {sortable && <div className="opt" onClick={pick(() => onSort('desc'))}>Ordenar de mayor a menor</div>}
-            {filterable && <div className="opt" onClick={pick(onFilter)}>Filtrar por esta columna</div>}
-            {!first && <div className="opt" onClick={pick(() => onMove(-1))}>Mover a la izquierda</div>}
-            {!last && <div className="opt" onClick={pick(() => onMove(1))}>Mover a la derecha</div>}
-            <div className="opt danger-text" onClick={pick(onRemove)}>Quitar columna</div>
+          <div ref={menu} className="popover cell-pop" style={{ top: at.bottom + 4, left: Math.max(8, Math.min(at.left - 180, window.innerWidth - 240)), minWidth: 220, padding: 6 }} onClick={(e) => e.stopPropagation()}>
+            {sortable && <button type="button" className="opt" onClick={pick(() => onSort('asc'))}>Ordenar de menor a mayor</button>}
+            {sortable && <button type="button" className="opt" onClick={pick(() => onSort('desc'))}>Ordenar de mayor a menor</button>}
+            {filterable && <button type="button" className="opt" onClick={pick(onFilter)}>Filtrar por esta columna</button>}
+            {!first && <button type="button" className="opt" onClick={pick(() => onMove(-1))}>Mover a la izquierda</button>}
+            {!last && <button type="button" className="opt" onClick={pick(() => onMove(1))}>Mover a la derecha</button>}
+            <button type="button" className="opt danger-text" onClick={pick(onRemove)}>Quitar columna</button>
           </div>
         </>, document.body)}
     </>

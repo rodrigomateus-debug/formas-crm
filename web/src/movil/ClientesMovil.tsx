@@ -1,3 +1,5 @@
+import { usePaginaMovil } from './base';
+import { useCierreAlta } from '../components';
 import { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -66,13 +68,12 @@ export function ClientesLista({ tipo }: { tipo: Tipo }) {
   const [texto, setTexto] = useState(q);
   const dq = useDebounced(texto, 250);
   useEffect(() => { if (dq.trim() !== q) cambiar('q', dq.trim() || null); }, [dq]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [hasta, setHasta] = useState(PAGINA);
   const [alta, setAlta] = useState(false);
-  useEffect(() => { setHasta(PAGINA); }, [tipo, q, mios]);
+  const { offset, botones } = usePaginaMovil([tipo, q, mios], PAGINA);
   const carga = useCarga(() => {
     const filters = [{ prop: '__relacion', op: 'in', values: ['cliente'] }, ...(mios ? [{ prop: 'owner_id', op: 'eq', value: meta.me.id }] : [])];
-    return http<{ results: Con[]; total: number }>('GET', `/records/${tipo}${qs({ q: q || undefined, filters, sort: 'notes_last_updated', dir: 'desc', limit: hasta, with: tipo === 'contact' ? 'company' : undefined })}`);
-  }, [tipo, q, mios, hasta, meta.me.id]);
+    return http<{ results: Con[]; total: number }>('GET', `/records/${tipo}${qs({ q: q || undefined, filters, sort: 'notes_last_updated', dir: 'desc', limit: PAGINA, offset, with: tipo === 'contact' ? 'company' : undefined })}`);
+  }, [tipo, q, mios, offset, meta.me.id]);
   const lista = carga.datos?.results ?? null;
   const total = carga.datos?.total ?? 0;
   const palabra = tipo === 'company' ? 'empresas' : 'contactos';
@@ -100,9 +101,9 @@ export function ClientesLista({ tipo }: { tipo: Tipo }) {
       {lista && lista.length > 0 && (
         <div className="m-sec">
           {lista.map((r) => <TarjetaCliente key={r.id} tipo={tipo} r={r} />)}
-          {total > lista.length && <button type="button" className="m-ver" onClick={() => setHasta((h) => h + PAGINA)}>Ver más ({total - lista.length})</button>}
         </div>
       )}
+      {lista && botones(total)}
       {alta && <AltaCliente tipo={tipo} onClose={() => setAlta(false)} onCreado={(r) => navigate(recordUrl(tipo, r.id))} />}
     </div>
   );
@@ -366,8 +367,9 @@ export function Registrar({ record, tipoInicial = 'visita', pregunta, onClose, o
     } catch (e) { toast((e as Error).message, true); setOcupado(false); }
   }
   const titulo = pregunta ? (clave === 'call' ? `¿Cómo salió la llamada con ${record.name}?` : `¿Qué hablaste con ${record.name}?`) : `Registrar en ${record.name}`;
+  const cerrar = useCierreAlta({ clave, texto, resultado }, ocupado, onClose);
   return (
-    <Hoja titulo={titulo} onClose={onClose}>
+    <Hoja titulo={titulo} onClose={cerrar}>
       <form className="m-form" onSubmit={(e) => { e.preventDefault(); guardar(); }}>
         {!pregunta && (
           <div className="m-chips" role="radiogroup" aria-label="Qué fue">
@@ -382,7 +384,7 @@ export function Registrar({ record, tipoInicial = 'visita', pregunta, onClose, o
         <textarea className="input" rows={3} value={texto} onChange={(e) => setTexto(e.target.value)} aria-label="Qué pasó"
           placeholder={clave === 'call' ? '¿De qué hablaron? (opcional)' : clave === 'visita' ? 'Qué se habló, qué quedó pendiente (opcional)' : 'Qué pasó, qué quedó pendiente…'} />
         <button type="submit" className="btn primary m-grande" disabled={ocupado || !listo}>{clave === 'call' && !resultado ? 'Elegí cómo salió' : 'Guardar'}</button>
-        {pregunta && <button type="button" className="btn ghost" onClick={onClose}>No registrar</button>}
+        {pregunta && <button type="button" className="btn ghost" onClick={cerrar}>No registrar</button>}
       </form>
     </Hoja>
   );
@@ -403,8 +405,9 @@ export function EditarDato({ tipo, record, prop, obligatorio, onClose, onListo }
     }
     catch (e) { toast((e as Error).message, true); setOcupado(false); }
   }
+  const cerrar = useCierreAlta(valor, ocupado, onClose);
   return (
-    <Hoja titulo={prop.label} onClose={onClose}>
+    <Hoja titulo={prop.label} onClose={cerrar}>
       <form className="m-form" onSubmit={(e) => { e.preventDefault(); guardar(); }}>
         <CampoMovil prop={prop} tipo={tipo} valor={valor} onChange={setValor} autoFocus obligatorio={requerido} />
         {requerido && <small className="muted">Es obligatorio: se puede cambiar, no dejar vacío.</small>}
@@ -471,8 +474,9 @@ export function AltaCliente({ tipo, empresa, onClose, onCreado }: { tipo: Tipo; 
       if (onCreado) onCreado(r); else navigate(recordUrl(tipo, r.id));
     } catch (e) { toast((e as Error).message, true); setOcupado(false); }
   }
+  const cerrar = useCierreAlta({ f, emp, extra }, ocupado, onClose);
   return (
-    <Hoja titulo={tipo === 'company' ? 'Nueva empresa' : 'Nuevo contacto'} onClose={onClose}>
+    <Hoja titulo={tipo === 'company' ? 'Nueva empresa' : 'Nuevo contacto'} onClose={cerrar}>
       <form className="m-form" onSubmit={(e) => { e.preventDefault(); crear(); }}>
         {tipo === 'company' ? <>
           <label className="field">Nombre<input className="input" autoFocus value={f.name ?? ''} onChange={set('name')} placeholder="Razón social o nombre de fantasía" enterKeyHint="next" /></label>

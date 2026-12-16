@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
-  http, qs, useMeta, useToast, useDebounced, propsOf, propOf, recordUrl, OBJECTS, initials, Icon, type CrmRecord, type Filter, type ObjectType, type Property, type Meta, defaultPipeline, faltanObligatorias, UNIDADES, type UnidadKey,
+  http, qs, useConsulta, useMeta, useToast, useDebounced, propsOf, propOf, recordUrl, OBJECTS, initials, Icon, type CrmRecord, type Filter, type ObjectType, type Property, type Meta, defaultPipeline, faltanObligatorias, UNIDADES, type UnidadKey,
   userOf, userName, type User, safeUrl, whatsappUrl, fmtMoney, propietariosPosibles,
 } from './lib';
 import { Select, useFloating } from './Select';
@@ -313,26 +313,160 @@ function scrollBehind(e: React.WheelEvent<HTMLDivElement>) {
   }
 }
 
-// Con un cuadro (Modal) encima, Escape cierra el cuadro y no la vista previa de atrás (el visor de bocetos, que se abre
-// solo al subir uno, cerraba todo). Los dos escuchan en `window` y el orden depende de cuál se registró último: si el
-// lateral va primero, ve que hay un cuadro abierto; si va después, el cuadro ya marcó la tecla (`defaultPrevented`).
-let modalesAbiertos = 0;
+// Escape y Tab los maneja solo el diálogo superior, incluso con un modal sobre un panel.
+const dialogos: HTMLElement[] = [];
+export function useDialogo(onClose: () => void, modal: boolean, inicial?: string) {
+  const ref = useRef<HTMLDivElement>(null);
+  const origen = useRef(document.activeElement);
+  const cerrar = useRef(onClose);
+  cerrar.current = onClose;
+  useLayoutEffect(() => {
+    const panel = ref.current!;
+    dialogos.push(panel);
+    const controles = () => [...panel.querySelectorAll<HTMLElement>(
+      'a[href],button,input,select,textarea,[tabindex],[contenteditable="true"]',
+    )].filter((el) => el.tabIndex >= 0 && !el.matches(':disabled') && !el.closest('[inert]')
+      && el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+    if (!panel.contains(document.activeElement)) {
+      const primero = inicial && panel.querySelector<HTMLElement>(inicial);
+      (primero || panel).focus({ preventScroll: true });
+    }
+    const tecla = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || dialogos.at(-1) !== panel) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cerrar.current();
+      } else if (modal && e.key === 'Tab') {
+        const lista = controles();
+        const actual = document.activeElement;
+        const primero = lista[0], ultimo = lista.at(-1);
+        if (!panel.contains(actual) || actual === panel || (actual instanceof HTMLElement && actual.tabIndex < 0) || actual === (e.shiftKey ? primero : ultimo)) {
+          e.preventDefault();
+          ((e.shiftKey ? ultimo : primero) ?? panel).focus();
+        }
+      }
+    };
+    window.addEventListener('keydown', tecla);
+    return () => {
+      window.removeEventListener('keydown', tecla);
+      const arriba = dialogos.at(-1) === panel;
+      dialogos.splice(dialogos.indexOf(panel), 1);
+      const previo = origen.current;
+      if (arriba && previo instanceof HTMLElement) queueMicrotask(() => {
+        if (!panel.isConnected && previo.isConnected && document.activeElement === document.body) previo.focus({ preventScroll: true });
+      });
+    };
+  }, [modal]);
+  return ref;
+}
+
+// Menús que flotan en un portal: Tab no debe accionar un campo que quedó debajo.
+export function useFocoFlotante(abierto: boolean, panel: React.RefObject<HTMLElement>, ancla: React.RefObject<HTMLElement>, cerrar: () => void) {
+  const cierre = useRef(cerrar);
+  cierre.current = cerrar;
+  useLayoutEffect(() => {
+    const nodo = panel.current;
+    if (!abierto || !nodo) return;
+    const origen = ancla.current;
+    const opciones = () => [...nodo.querySelectorAll<HTMLElement>('button,input,textarea,select,[tabindex="0"]')]
+      .filter((el) => !el.matches(':disabled') && el.getClientRects().length);
+    if (!nodo.contains(document.activeElement)) opciones()[0]?.focus({ preventScroll: true });
+    const tecla = (e: KeyboardEvent) => {
+      if (e.isComposing || e.defaultPrevented || !nodo.contains(e.target as Node)) return;
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cierre.current(); }
+      if (e.key !== 'Tab') return;
+      const lista = opciones();
+      if (document.activeElement !== (e.shiftKey ? lista[0] : lista.at(-1))) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (nodo.tagName === 'FORM') (e.shiftKey ? lista.at(-1) : lista[0])?.focus();
+      else cierre.current();
+    };
+    nodo.addEventListener('keydown', tecla);
+    return () => {
+      nodo.removeEventListener('keydown', tecla);
+      queueMicrotask(() => {
+        if (!nodo.isConnected && origen?.isConnected && document.activeElement === document.body) origen.focus({ preventScroll: true });
+      });
+    };
+  }, [abierto, panel, ancla]);
+}
+
+// React Router no dispara beforeunload al usar Atrás dentro de la app. Si se cancela la
+// salida, restaurar la entrada original sin desmontar el formulario ni añadir pasos extra.
+const salidas: Array<(e: PopStateEvent) => void> = [];
+// Instalar antes de BrowserRouter: en window algunos navegadores despachan en orden de registro.
+window.addEventListener('popstate', (e) => salidas.at(-1)?.(e), true);
+
+export function useProtegerSalida(cambiado: boolean, guardando: boolean) {
+  useEffect(() => {
+    if (!cambiado && !guardando) return;
+    const indice = history.state?.idx;
+    const permitir = () => !guardando && window.confirm('Hay cambios sin guardar. ¿Descartarlos y salir?');
+    const avisar = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = true; };
+    const volver = (e: PopStateEvent) => {
+      const destino = e.state?.idx;
+      // Las hojas móviles tienen un paso propio con el mismo índice.
+      if (indice == null || destino == null || indice === destino || permitir()) return;
+      e.stopImmediatePropagation();
+      history.go(indice - destino);
+    };
+    const enlace = (e: MouseEvent) => {
+      const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
+      if (!(a instanceof HTMLAnchorElement) || a.target || a.download || e.ctrlKey || e.metaKey || e.shiftKey ||
+        e.button !== 0 || a.origin !== location.origin || a.pathname + a.search === location.pathname + location.search) return;
+      if (!permitir()) { e.preventDefault(); e.stopImmediatePropagation(); }
+    };
+    window.addEventListener('beforeunload', avisar);
+    salidas.push(volver);
+    document.addEventListener('click', enlace, true);
+    return () => {
+      window.removeEventListener('beforeunload', avisar);
+      salidas.splice(salidas.indexOf(volver), 1);
+      document.removeEventListener('click', enlace, true);
+    };
+  }, [cambiado, guardando]);
+}
+
+// Los valores iniciales incluyen los datos precargados y las relaciones de la ficha de origen.
+export function useCierreAlta(datos: unknown, guardando: boolean, onClose: () => void, listo = true) {
+  // Un campo opcional que se completó y volvió a quedar vacío equivale al que nunca se tocó.
+  const actual = JSON.stringify(datos, (_, v) => v == null || v === '' || (Array.isArray(v) && !v.length) ? undefined : v) ?? '';
+  // El primer estado de un formulario de edición puede llegar del servidor.
+  const original = useRef(listo ? actual : undefined);
+  useLayoutEffect(() => { if (listo) original.current ??= actual; }, [listo, actual]);
+  const cambiado = listo && original.current !== undefined && actual !== original.current;
+  useProtegerSalida(cambiado, guardando);
+  return () => {
+    if (guardando || (cambiado && !window.confirm('Hay cambios sin guardar. ¿Descartarlos y cerrar?'))) return false;
+    onClose();
+    return true;
+  };
+}
+
+export function AvisoError({ mensaje, reintentar }: { mensaje: string; reintentar: () => void }) {
+  return <div className="aviso bad fallo-carga" role="alert">
+    <span>{mensaje}</span><button type="button" className="btn sm" onClick={reintentar}>Reintentar</button>
+  </div>;
+}
+
+export function ErrorAlta({ mensaje }: { mensaje: string }) {
+  const aviso = useRef<HTMLDivElement>(null);
+  useEffect(() => { aviso.current?.focus(); }, [mensaje]);
+  return <div ref={aviso} tabIndex={-1} className="aviso bad" role="alert">{mensaje}</div>;
+}
 
 // `aside`: un panel pegado a la izquierda del lateral (la conversación del pedido en la vista previa). `actions`: botones
 // en la cabecera, antes de la cruz.
 export function Drawer({ title, onClose, children, footer, clear, aside, actions }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; clear?: boolean; aside?: ReactNode; actions?: ReactNode }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && !modalesAbiertos && onClose();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  const panel = useDialogo(onClose, !clear);
   return (
     // Clic fuera del panel: se cierra (en todas las vistas previas y en los paneles laterales). Afuera, el mouse muestra
     // un círculo con una cruz. La rueda sigue moviendo la lista o el tablero de atrás.
     <div className={`overlay drawer-overlay${clear ? ' clear' : ''}`} onMouseDown={(e) => e.target === e.currentTarget && onClose()}
       onWheel={clear ? (e) => { if (e.target === e.currentTarget) scrollBehind(e) } : undefined}>
       {aside && <div className="drawer-aside">{aside}</div>}
-      <div className="drawer" role="dialog" aria-label={title}>
+      <div className="drawer" role="dialog" aria-label={title} ref={panel} tabIndex={-1} aria-modal={!clear || undefined}>
         <div className="drawer-head"><h2>{title}</h2>{actions}<button className="btn ghost icon" onClick={onClose} aria-label="Cerrar"><Icon name="x" size={18} /></button></div>
         <div className="drawer-body">{children}</div>
         {footer && <div className="drawer-foot">{footer}</div>}
@@ -341,17 +475,12 @@ export function Drawer({ title, onClose, children, footer, clear, aside, actions
   );
 }
 
-export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
-  useEffect(() => { modalesAbiertos++; return () => { modalesAbiertos--; }; }, []);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose?: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  const panel = useDialogo(onClose ?? (() => {}), true);
   return (
-    <div className="overlay center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-label={title}>
-        <div className="modal-head"><h2>{title}</h2><button className="btn ghost icon" onClick={onClose} aria-label="Cerrar"><Icon name="x" size={18} /></button></div>
+    <div className="overlay center" onMouseDown={(e) => e.target === e.currentTarget && onClose?.()}>
+      <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-label={title} ref={panel} tabIndex={-1} aria-modal="true">
+        <div className="modal-head"><h2>{title}</h2>{onClose && <button className="btn ghost icon" onClick={onClose} aria-label="Cerrar"><Icon name="x" size={18} /></button>}</div>
         <div className="modal-body">{children}</div>
         {footer && <div className="modal-foot">{footer}</div>}
       </div>
@@ -360,14 +489,15 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
 }
 
 // Campo de edición según el tipo de propiedad.
-export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar }: {
-  prop: Property; value: any; onChange: (v: any) => void; autoFocus?: boolean; type: ObjectType; onCerrar?: () => void;
+export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar, errorId }: {
+  prop: Property; value: any; onChange: (v: any) => void; autoFocus?: boolean; type: ObjectType; onCerrar?: () => void; errorId?: string;
 }) {
   const { meta } = useMeta();
+  const error = { 'aria-invalid': errorId ? true : undefined, 'aria-describedby': errorId };
   const v = value ?? '';
   if (prop.name === 'pipeline' && type === 'deal') {
     return (
-      <Select className="input" value={v} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}>
+      <Select className="input" value={v} onChange={(e) => onChange(e.target.value)} {...error} autoFocus={autoFocus}>
         {meta.pipelines.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
       </Select>
     );
@@ -377,7 +507,7 @@ export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar
       // Una vendedora: ella, a quienes atiende como back office y su equipo si es gerenta (el servidor no deja otros).
       const posibles = propietariosPosibles(meta);
       return (
-        <Select className="input" value={v} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)} autoFocus={autoFocus} onCerrar={onCerrar}>
+        <Select className="input" value={v} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : null)} {...error} autoFocus={autoFocus} onCerrar={onCerrar}>
           <option value="">Sin asignar</option>
           {meta.users.filter((u) => u.id === Number(v) || (u.active && (!posibles || posibles.has(u.id)))).map((u) => <option key={u.id} value={u.id}>{userOption(u)}</option>)}
         </Select>
@@ -386,7 +516,7 @@ export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar
     case 'enum':
     case 'bool':
       return (
-        <Select className="input" value={v} onChange={(e) => onChange(e.target.value || null)} autoFocus={autoFocus} onCerrar={onCerrar}>
+        <Select className="input" value={v} onChange={(e) => onChange(e.target.value || null)} {...error} autoFocus={autoFocus} onCerrar={onCerrar}>
           <option value="">—</option>
           {(prop.type === 'bool' && !prop.options.length ? [{ value: 'true', label: 'Sí' }, { value: 'false', label: 'No' }] : prop.options)
             .map((o) => <option key={o.value} value={o.value}>{type === 'order' && prop.name === 'hs_pipeline_stage' ? <><EtapaIcono value={o.value} />{o.label}</> : o.label}</option>)}
@@ -398,7 +528,7 @@ export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar
         <div className="stack" style={{ maxHeight: 180, overflow: 'auto' }}>
           {prop.options.map((o) => (
             <label key={o.value} className="row small">
-              <input type="checkbox" checked={sel.has(o.value)} onChange={(e) => {
+              <input {...error} type="checkbox" checked={sel.has(o.value)} onChange={(e) => {
                 e.target.checked ? sel.add(o.value) : sel.delete(o.value);
                 onChange([...sel].join(';') || null);
               }} />{o.label}
@@ -409,16 +539,16 @@ export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar
     }
     case 'number':
     case 'currency':
-      return <input className="input num" type="number" step="any" value={v} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} autoFocus={autoFocus} />;
+      return <input className="input num" type="number" step="any" value={v} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} {...error} autoFocus={autoFocus} />;
     case 'date':
-      return <input className="input" type="date" value={String(v).slice(0, 10)} onChange={(e) => onChange(e.target.value || null)} autoFocus={autoFocus} />;
+      return <input className="input" type="date" value={String(v).slice(0, 10)} onChange={(e) => onChange(e.target.value || null)} {...error} autoFocus={autoFocus} />;
     case 'datetime':
-      return <input className="input" type="datetime-local" value={v ? toLocalInput(v) : ''} onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : null)} autoFocus={autoFocus} />;
+      return <input className="input" type="datetime-local" value={v ? toLocalInput(v) : ''} onChange={(e) => onChange(e.target.value ? new Date(e.target.value).toISOString() : null)} {...error} autoFocus={autoFocus} />;
     case 'text':
-      return <textarea className="input" value={v} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />;
+      return <textarea className="input" value={v} onChange={(e) => onChange(e.target.value)} {...error} autoFocus={autoFocus} />;
     default:
-      if (prop.name === 'dealstage') return <StageSelect value={v} onChange={onChange} />;
-      return <input className="input" type={prop.type === 'email' ? 'email' : prop.type === 'url' ? 'url' : 'text'} value={v} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />;
+      if (prop.name === 'dealstage') return <StageSelect errorId={errorId} value={v} onChange={onChange} />;
+      return <input className="input" type={prop.type === 'email' ? 'email' : prop.type === 'url' ? 'url' : 'text'} value={v} onChange={(e) => onChange(e.target.value)} {...error} autoFocus={autoFocus} />;
   }
 }
 
@@ -428,12 +558,12 @@ export function toLocalInput(v: string) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-export function StageSelect({ value, onChange, pipelineId, only }: { value: string; onChange: (v: string) => void; pipelineId?: string; only?: string[] }) {
+export function StageSelect({ value, onChange, pipelineId, only, errorId }: { errorId?: string; value: string; onChange: (v: string) => void; pipelineId?: string; only?: string[] }) {
   const { meta } = useMeta();
   const pipes = (pipelineId ? meta.pipelines.filter((p) => p.id === pipelineId) : meta.pipelines)
     .map((p) => (only?.length ? { ...p, stages: p.stages.filter((s) => only.includes(s.id)) } : p));
   return (
-    <Select className="input" value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
+    <Select className="input" aria-invalid={errorId ? true : undefined} aria-describedby={errorId} value={value ?? ''} onChange={(e) => onChange(e.target.value)}>
       {pipes.map((p) => (
         <optgroup key={p.id} label={p.label}>
           {p.stages.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
@@ -447,18 +577,16 @@ export function StageSelect({ value, onChange, pipelineId, only }: { value: stri
 export function RecordPicker({ type, onPick, exclude = [], placeholder }: { type: ObjectType; onPick: (r: CrmRecord) => void; exclude?: number[]; placeholder?: string }) {
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 250);
-  const [res, setRes] = useState<CrmRecord[]>([]);
-  useEffect(() => {
-    let alive = true;
-    http<{ results: CrmRecord[] }>('GET', `/records/${type}${qs({ q: dq, limit: 8, sort: dq ? 'name' : undefined, dir: 'asc' })}`)
-      .then((r) => alive && setRes(r.results)).catch(() => {});
-    return () => { alive = false; };
-  }, [dq, type]);
+  const consulta = useConsulta<{ results: CrmRecord[] }>(q === dq
+    ? `/records/${type}${qs({ q: dq, limit: 8, sort: dq ? 'name' : undefined, dir: 'asc' })}` : null);
+  const res = (consulta.data?.results ?? []).filter((r) => !exclude.includes(r.id));
   return (
     <div className="stack">
       <div className="search"><Icon name="search" /><input className="input" autoFocus placeholder={placeholder ?? `Buscar ${OBJECTS[type].plural.toLowerCase()}…`} value={q} onChange={(e) => setQ(e.target.value)} /></div>
       <div className="stack" style={{ gap: 2 }}>
-        {res.filter((r) => !exclude.includes(r.id)).map((r) => (
+        {consulta.loading && <span className="muted small" role="status">Buscando…</span>}
+        {consulta.error && <AvisoError mensaje={consulta.error} reintentar={consulta.reload} />}
+        {res.map((r) => (
           // Los nombres largos se cortan con «…» dentro del ancho del panel (el nombre completo, al pasar el mouse).
           <button key={r.id} className="btn ghost picker-opt" title={r.name} onClick={() => onPick(r)}>
             <Avatar name={r.name} type={type} domain={r.props.domain} email={r.props.email} />
@@ -468,7 +596,7 @@ export function RecordPicker({ type, onPick, exclude = [], placeholder }: { type
             </span>
           </button>
         ))}
-        {!res.length && <div className="muted small">Sin resultados.</div>}
+        {!consulta.loading && !consulta.error && !res.length && <div className="muted small">Sin resultados.</div>}
       </div>
     </div>
   );
@@ -536,15 +664,29 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
     setPicking(null);
   };
   const quitar = (t: ObjectType, id: number) => setPicked((p) => ({ ...p, [t]: p[t].filter((x) => x.id !== id) }));
+  const cerrar = useCierreAlta({ form, picked }, busy, onClose);
+  const [validar, setValidar] = useState(false);
+  const [error, setError] = useState('');
+  const id = useId();
+  const faltan = new Set(fields.filter((p) => p.required && p.name !== 'dealstage' &&
+    (form[p.name] == null || String(form[p.name]).trim() === '')).map((p) => p.name));
+  if (stage) for (const k of faltanObligatorias(stage, form)) faltan.add(k);
+  const faltaEmpresa = needsCompany && !elegidos('company').length && !elegidos('contact').length;
+  const invalidos = [...faltan].map((k) => ({ k, label: propOf(meta, type, k)?.label ?? k }));
+  if (faltaEmpresa) invalidos.push({ k: '__empresa', label: 'Empresa asociada' });
+  const irAlCampo = (k: string) => {
+    const campo = document.getElementById(`${id}-campo-${k}`);
+    campo?.querySelector<HTMLElement>('input,textarea,button')?.focus();
+    campo?.scrollIntoView({ block: 'nearest' });
+  };
   const save = async (openAfter: boolean) => {
-    if (needsCompany && !elegidos('company').length && !elegidos('contact').length) {
-      toast(`En «${pipeline!.label}» el negocio tiene que tener una empresa asociada.`, true); return;
+    if (busy) return;
+    setError('');
+    setValidar(true);
+    if (invalidos.length) {
+      requestAnimationFrame(() => irAlCampo(invalidos[0].k));
+      return;
     }
-    // Las obligatorias del alta (como el «Canal de contacto» del contacto), antes de mandar.
-    const vacias = fields.filter((p) => p.required && p.name !== 'dealstage' && (form[p.name] == null || form[p.name] === ''));
-    if (vacias.length) { toast(`Falta: ${vacias.map((p) => p.label).join(', ')}.`, true); return; }
-    const missing = stage ? faltanObligatorias(stage, form) : [];
-    if (missing.length) { toast(`Para crear en «${stage!.label}» falta: ${missing.map((m) => propOf(meta, type, m)?.label ?? m).join(', ')}.`, true); return; }
     setBusy(true);
     try {
       const assoc = [associateWith?.id, ...ASOCIABLES[type].flatMap((t) => picked[t].map((r) => r.id))].filter(Boolean) as number[];
@@ -554,41 +696,53 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
       onClose();
       if (openAfter) navigate(recordUrl(type, rec.id));
     } catch (e) {
-      toast((e as Error).message, true);
+      setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Drawer title={OBJECTS[type].create} onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
+    <Drawer title={OBJECTS[type].create} onClose={cerrar} footer={<>
+      <button className="btn" disabled={busy} onClick={cerrar}>Cancelar</button>
       <button className="btn" disabled={busy} onClick={() => save(false)}>Crear</button>
       <button className="btn primary" disabled={busy} onClick={() => save(true)}>Crear y abrir</button>
     </>}>
-      {fields.map((p) => (
-        <label key={p.name} className="field">{p.label}{p.required || stage?.config.required_props?.includes(p.name) ? ' *' : ''}
-          {p.name === 'dealstage'
-            ? <StageSelect value={form.dealstage} onChange={(v) => set('dealstage', v)} pipelineId={form.pipeline} only={pipeline?.config.rules?.create_stages} />
-            : <PropertyInput prop={p} type={type} value={form[p.name]} onChange={(v) => set(p.name, v)} />}
-        </label>
-      ))}
+      {error && <ErrorAlta mensaje={error} />}
+      {validar && invalidos.length > 0 && (
+        <div role="alert" className="aviso bad row wrap">
+          Completá los datos obligatorios
+          {invalidos.map(({ k, label }) => <button type="button" className="link-btn" key={k} onClick={() => irAlCampo(k)}>{label}</button>)}
+        </div>
+      )}
+      {fields.map((p) => {
+        const errorId = validar && faltan.has(p.name) ? `${id}-error-${p.name}` : undefined;
+        return (
+          <label key={p.name} className="field" id={`${id}-campo-${p.name}`}>{p.label}{p.required || stage?.config.required_props?.includes(p.name) ? ' *' : ''}
+            {p.name === 'dealstage'
+              ? <StageSelect errorId={errorId} value={form.dealstage} onChange={(v) => set('dealstage', v)} pipelineId={form.pipeline} only={pipeline?.config.rules?.create_stages} />
+              : <PropertyInput errorId={errorId} prop={p} type={type} value={form[p.name]} onChange={(v) => set(p.name, v)} />}
+            {errorId && <span id={errorId} className="campo-error">{p.name === 'amount' && stage?.config.required_props?.includes('amount') ? 'Ingresá un valor mayor que cero.' : 'Este dato es obligatorio.'}</span>}
+          </label>
+        );
+      })}
       <div className="create-assoc">
         <div className="create-assoc-title">Asociar con</div>
         {ASOCIABLES[type].map((t) => {
           const lista = elegidos(t);
           const obligatoria = t === 'company' && needsCompany;
           return (
-            <div key={t} className="create-assoc-group">
+            <div key={t} className="create-assoc-group" id={obligatoria ? `${id}-campo-__empresa` : undefined}>
               <div className="row">
                 <span className="grow">{OBJECTS[t].plural}{obligatoria ? ' *' : ''}
                   {obligatoria && !lista.length && <span className="small muted"> · obligatoria en este pipeline (o un contacto con empresa)</span>}
                   {tope(t) === 1 && <span className="small muted"> · uno solo</span>}</span>
                 {lista.length < tope(t) && (
-                  <button className="btn sm ghost" onClick={() => setPicking(picking === t ? null : t)}>
+                  <button className="btn sm ghost" aria-describedby={validar && obligatoria && faltaEmpresa ? `${id}-error-empresa` : undefined} onClick={() => setPicking(picking === t ? null : t)}>
                     {picking === t ? 'Cerrar' : <><Icon name="plus" size={14} /> Asociar</>}
                   </button>
                 )}
               </div>
+              {validar && obligatoria && faltaEmpresa && <span className="campo-error" id={`${id}-error-empresa`}>Asociá una empresa o un contacto con empresa.</span>}
               {lista.map((r) => (
                 <div key={r.id} className="row create-assoc-item">
                   <Avatar name={r.name} type={t} domain={r.props?.domain} email={r.props?.email} />
@@ -701,11 +855,12 @@ export function FilterRow({ type, f, onChange, onRemove }: { type: ObjectType; f
 // Lista para marcar varias opciones. La lista flota sobre la pantalla (como el desplegable del DS, `useFloating`), así no la
 // corta una tabla con su propio desplazamiento ni hace crecer la página.
 // `pie`: algo debajo de las opciones (por ejemplo, «Volver a según sus equipos»).
-export function MultiPick({ options, values, onChange, small, resumen, title, ariaLabel, pie }: { options: { value: string; label: string }[]; values: string[]; onChange: (v: string[]) => void; small?: boolean; resumen?: string; title?: string; ariaLabel?: string; pie?: ReactNode }) {
+export function MultiPick({ options, values, onChange, small, resumen, title, ariaLabel, pie, guardando }: { options: { value: string; label: string }[]; values: string[]; onChange: (v: string[]) => void; small?: boolean; resumen?: string; title?: string; ariaLabel?: string; pie?: ReactNode; guardando?: boolean }) {
   const [open, setOpen] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const { style } = useFloating(btn, pop, open, () => setOpen(false));
+  useFocoFlotante(open, pop, btn, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const fuera = (e: MouseEvent) => { const t = e.target as Node; if (!btn.current?.contains(t) && !pop.current?.contains(t)) setOpen(false); };
@@ -719,17 +874,17 @@ export function MultiPick({ options, values, onChange, small, resumen, title, ar
   return (
     <div className="multipick">
       <button ref={btn} type="button" className={`input select-like ellipsis${small ? ' sm' : ''}${values.length ? '' : ' placeholder'}${open ? ' open' : ''}`} onClick={() => setOpen(!open)}
-        aria-haspopup="listbox" aria-expanded={open} aria-label={ariaLabel} title={title ?? (values.length ? lista : undefined)}><span className="select-value">{label}</span></button>
+        aria-expanded={open} disabled={guardando && !open} aria-label={ariaLabel} title={title ?? (values.length ? lista : undefined)}><span className="select-value">{label}</span></button>
       {open && createPortal(
-        <div ref={pop} className="popover multipick-pop" style={style} role="listbox" aria-multiselectable aria-label={ariaLabel}>
+        <div ref={pop} className="popover multipick-pop" style={style} role="group" aria-busy={guardando} aria-label={ariaLabel ?? title ?? label}>
           {options.map((o) => (
             <label key={o.value} className="opt small">
-              <input type="checkbox" checked={values.includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...values, o.value] : values.filter((v) => v !== o.value))} />
+              <input type="checkbox" aria-disabled={guardando} checked={values.includes(o.value)} onChange={(e) => !guardando && onChange(e.target.checked ? [...values, o.value] : values.filter((v) => v !== o.value))} />
               {o.label}
             </label>
           ))}
           {pie && <div className="multipick-pie">{pie}</div>}
-        </div>, document.body)}
+        </div>, btn.current?.closest('[aria-modal="true"]') ?? document.body)}
     </div>
   );
 }
@@ -789,6 +944,18 @@ export function UnidadBadge({ k, compact }: { k: UnidadKey; compact?: boolean })
 
 // Ancho de las columnas, como en HubSpot: se arrastra el borde derecho del encabezado; doble clic vuelve al automático.
 // `onCommit` recibe los anchos nuevos al soltar (las listas los guardan en la vista).
+export function useDensidad() {
+  const [compacta, setCompacta] = useState(() => {
+    try { return localStorage.getItem('crm.tabla.compacta') === '1'; } catch { return false; }
+  });
+  const boton = <button type="button" className="btn qf-btn densidad" aria-pressed={compacta}
+    title="Reducir el espacio entre filas y columnas" onClick={() => {
+      setCompacta(!compacta);
+      try { localStorage.setItem('crm.tabla.compacta', compacta ? '0' : '1'); } catch { /* sin memoria */ }
+    }}>Compacta</button>;
+  return { boton, clase: compacta ? ' densa' : '' };
+}
+
 export function useColumnResize(widths: Record<string, number> | undefined, onCommit: (w: Record<string, number>) => void) {
   const [live, setLive] = useState<{ col: string; w: number } | null>(null);
   const eff = live ? { ...(widths ?? {}), [live.col]: live.w } : widths ?? {};
@@ -815,7 +982,17 @@ export function useColumnResize(widths: Record<string, number> | undefined, onCo
   const reset = (col: string) => { const n = { ...(widths ?? {}) }; delete n[col]; onCommit(n); };
   const handle = (col: string) => (
     <span className="col-resize" role="separator" aria-orientation="vertical" aria-label="Cambiar el ancho de la columna"
-      title="Arrastrá para cambiar el ancho · doble clic: automático"
+      tabIndex={0} aria-valuemin={60} aria-valuemax={900} aria-valuenow={eff[col]}
+      aria-valuetext={eff[col] ? `${eff[col]} píxeles` : 'Automático'}
+      title="Arrastrá o usá las flechas para ajustar el ancho · doble clic o Inicio para restablecer"
+      onKeyDown={(e) => {
+        if (!['ArrowRight', 'ArrowLeft', 'Home'].includes(e.key)) return;
+        e.preventDefault(); e.stopPropagation();
+        if (e.key === 'Home') return reset(col);
+        const ancho = eff[col] ?? Math.round(e.currentTarget.closest('th')!.getBoundingClientRect().width);
+        const delta = (e.shiftKey ? 40 : 10) * (e.key === 'ArrowLeft' ? -1 : 1);
+        onCommit({ ...widths, [col]: Math.max(60, Math.min(900, ancho + delta)) });
+      }}
       onMouseDown={(e) => start(col, e)} onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => { e.stopPropagation(); reset(col); }} />
   );
   return { widths: eff, handle };
@@ -860,7 +1037,7 @@ export const etapaPedidoSlug = (value: unknown) => ETAPAS_PEDIDO[String(value ??
 export type AreaPedido = 'ventas' | 'produccion' | 'logistica';
 export const AREAS_PEDIDO: Record<AreaPedido, { label: string; nota: string }> = {
   ventas: { label: 'Ventas', nota: 'Las mueven las vendedoras y el backoffice' },
-  produccion: { label: 'Producción', nota: 'Las mueve producción en ClickUp' },
+  produccion: { label: 'Producción', nota: 'Las mueve el equipo de Producción' },
   logistica: { label: 'Logística', nota: 'Las mueve logística al entregar' },
 };
 const AREA_DE_ETAPA: Record<string, AreaPedido> = {

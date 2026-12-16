@@ -1,21 +1,20 @@
 # Producción en el CRM
 
-Pedido de Rodrigo del 12/11/2026. Producción (Ceci y Sole) trabaja en ClickUp con la vista «Estado PDV CECI» de la
-lista PEC: cada PDV con sus artículos abiertos abajo. Cada artículo tiene su estado, quién lo tiene asignado,
-proveedor, impresor y las fechas de ingreso y retiro. La pestaña **Producción** del CRM (`/produccion`) es esa vista, y
-se edita desde ahí.
+En **Producción** (`/produccion`) se trabaja con cada PDV y sus artículos. Pueden editar quienes tienen el perfil
+**Producción** y los administradores, salvo cuentas de solo lectura.
 
-## Cómo se trabaja: de a poco, con ClickUp como fuente de verdad
+## Dónde se guardan los cambios
 
-- **Arranca con Formas Shop.** Ceci trabaja los PDV del Shop desde el CRM; si anda bien, se suma Corporate. Las
-  unidades que se editan desde el CRM las elige un administrador («Qué se edita acá», arriba a la derecha de la
-  pantalla; settings `produccion`, por defecto `["FORMAS SHOP"]`). Las otras se ven igual, pero se siguen editando en
-  ClickUp (desde el CRM rebota con un aviso).
-- **ClickUp sigue siendo la verdad.** Lo que se cambia en el CRM se escribe en ClickUp en el momento. Si ClickUp no lo
-  acepta, en el CRM no cambia nada y sale el error. Lo que cambian en ClickUp llega con la sincronización de cada 10
-  minutos. Así se puede trabajar en los dos lados a la vez, y si algo falla se vuelve a ClickUp sin perder nada.
-- **Quién edita:** las usuarias con perfil **Producción** y los administradores. Las vendedoras ven la pantalla, sin
-  editar.
+Con la réplica apagada, el Hub guarda los cambios de Formas Shop, Corporate, NoEstres y Mercado Libre,
+incluso en los pedidos importados. El Hub arma los PDV nuevos a partir de los pedidos de Finnegans.
+La tabla y el tablero muestran las tres primeras unidades al entrar. Se puede sumar Mercado Libre desde **Unidad**.
+El selector filtra la vista. Los permisos de edición los determina el servidor. El celular consulta las cuatro unidades.
+
+La configuración se verifica con `GET /api/produccion/config` o con `produccion_config` sin argumentos.
+En el modo exclusivo del Hub, `replica_clickup` es `false` y `hub_desde` indica la fecha de inicio.
+La réplica anterior sigue disponible por API para administradores. Con la réplica activa se vuelve a leer y escribir
+en ClickUp y la selección de unidades editables puede ser distinta. La pantalla de Producción ya no cambia esa configuración.
+Las referencias a campos de ClickUp más abajo documentan los datos importados y el funcionamiento de esa integración.
 
 ## Qué se ve y qué se edita
 
@@ -35,15 +34,10 @@ se edita desde ahí.
 | Retiro imp. | RETIRO (IMPRESOR): se retira del impresor | Sí |
 | Ingreso imp. | INGRESO (IMPRESOR): lo trae el impresor al depósito, en vez de ir a retirarlo (pedido de Producción del 19/11/2026) | Sí |
 
-**Reasignar** (pedido de Rodrigo del 17/11/2026). Cualquiera de Producción (o un administrador) reasigna cualquier PDV,
-también los de otra persona y los de las unidades que se siguen trabajando en ClickUp (el resto de los campos de esas
-unidades no). La lista ofrece a quienes tienen perfil **Producción** en el CRM y usuario en ClickUp (Ceci, Sole y quien
-entre después: la gente del espacio de ClickUp se lee una vez por día, así aparece aunque todavía no tenga nada asignado),
-más los que ya están asignados para poder sacarlos. Sumar a alguien sin perfil Producción rebota. Reasignar el **PDV**
-(en la fila de la lista o en la tarjeta del tablero, que muestra a todos los que tienen algo del PDV) pasa también sus
-artículos abiertos a las mismas personas (no los entregados, anulados ni servicios); después cada artículo se cambia
-aparte. Se escribe en ClickUp en el momento; si ClickUp no acepta algún artículo, el PDV queda reasignado y se avisa
-cuántos artículos quedaron como estaban (`reasignarArticulos` en `produccion.ts`).
+**Reasignar**. Producción y los administradores pueden reasignar cualquier PDV, incluso el de otra persona.
+La lista ofrece a las personas de Producción y a quienes ya tienen asignado el pedido, para poder quitarlos.
+Al reasignar el PDV pasan también sus artículos abiertos a las personas elegidas. Después se puede cambiar cada artículo
+por separado. Los entregados, anulados y servicios quedan como estaban.
 
 **Costo del logo** (pedido de Rodrigo del 17/11/2026). Al lado del nombre de cada artículo (lista y tablero), «Logo $X/u»:
 lo que se tomó para el logo en la cotización del STP, por unidad (costo del logo + setup prorrateado). Al pasar el mouse,
@@ -236,7 +230,7 @@ Las opciones de los desplegables PROVEEDOR e IMPRESOR de ClickUp quedan atadas a
 3. Si no, se crea la empresa.
 4. «STOCK», «SIN LOGO» e «IMPRESOR A DEFINIR» no son empresas: quedan como opción suelta.
 
-En la pantalla, cada empresa aparece una sola vez en el desplegable; al elegirla se escribe en ClickUp su primera
+En la pantalla, cada empresa aparece una sola vez en el desplegable. Al elegirla se guarda su primera
 opción. Los importadores VIP (Zecat, Promoproductos, Nuevas Formas, Stocksur/CDO, X-Trade, Irion y Bello) se ven con su
 logo y su color, como en el seguimiento de importados del tablero de Formas Shop, en el desplegable, en la celda y en
 la tarjeta del tablero (pedido de Rodrigo del 12/11/2026). Se reconocen por el nombre, también con su razón social
@@ -246,8 +240,8 @@ la tarjeta del tablero (pedido de Rodrigo del 12/11/2026). Se reconocen por el n
 
 ### El proveedor que falta sale del SKU
 
-Pedido de Rodrigo del 13/11/2026. Si un artículo no tiene PROVEEDOR en ClickUp y su SKU empieza con el prefijo de un
-importador, el CRM le pone ese proveedor y lo escribe en ClickUp, así se ve igual en los dos lados:
+Si un artículo no tiene proveedor y su SKU empieza con el prefijo de un importador, se puede completar el proveedor
+según la siguiente tabla.
 
 | Prefijo | Proveedor |
 |---|---|
@@ -261,9 +255,8 @@ importador, el CRM le pone ese proveedor y lo escribe en ClickUp, así se ve igu
 
 - **El SKU** es la línea «Código:» de la subtarea del artículo en ClickUp (columna `codigo`) o, si no la tiene, el
   código del renglón del pedido atado a ese artículo.
-- **Cuándo:** en cada sincronización de ClickUp, de a 5 artículos por corrida (cada uno es una escritura en ClickUp y
-  deja lugar para revisar PDV). Solo los artículos abiertos (no entregados ni anulados) de las unidades que se editan
-  desde el CRM («Qué se edita acá»); los de las otras unidades se siguen completando en ClickUp.
+- Con la réplica activa, la sincronización de ClickUp procesa hasta cinco artículos abiertos por corrida
+  en las unidades que admiten edición.
 - **No pisa nada:** solo se completa si está vacío, y una sola vez por artículo (`proveedor_auto` guarda la opción que
   puso el CRM). Si después lo cambian o lo vacían, el CRM no lo vuelve a poner.
 - **La opción:** la del desplegable PROVEEDOR con ese nombre o, si no, la atada a esa empresa del CRM
@@ -312,7 +305,9 @@ cada vez que ese producto se vuelve a vender, aparece sola.
 |---|---|
 | Tablas `produccion` (una fila por PDV y por artículo), `produccion_opciones` y `clickup_personas`; propiedad `proveedor_de` | `migrations/0040_produccion.sql` |
 | Lectura, vista, edición, proveedores | `src/worker/produccion.ts` |
-| Se llena con la sincronización de ClickUp: la lista ya trae cada artículo con sus campos y asignados, así que no hay consultas de más. Al releer un PDV se sacan los artículos que ya no están. La primera vez hace una lectura completa de la lista (`clickup_state.produccion`). Los estados de la lista se releen una vez por día. | `src/worker/clickup.ts` (`syncClickup`) |
+| Creación de PDV y cambios de etapa con la réplica apagada | `src/worker/produccionhub.ts` |
+| Sincronización opcional con ClickUp | `src/worker/clickup.ts` (`syncClickup`) |
+| Pruebas de edición exclusiva en las cuatro unidades | `test/produccion-hub.test.mjs` |
 | API: `GET /api/produccion?unidades=…&cerrados=1`, `PATCH /api/produccion/:tarea` con `{ campo, valor }`, `GET`/`PUT /api/produccion/config`, `GET /api/records/company/:id/produccion` | `src/worker/api.ts` |
 | Pantalla | `web/src/pages/Produccion.tsx` |
 | Prueba de punta a punta con ClickUp simulado | `test/produccion.test.mjs` |
@@ -320,10 +315,11 @@ cada vez que ese producto se vuelve a vender, aparece sola.
 Los ids de los campos de ClickUp están en `CAMPOS` (`produccion.ts`). Si se recrea un campo en ClickUp, cambia su id y
 hay que actualizarlo ahí. Para leer, también se reconoce por el nombre.
 
-## Lo que sigue
+## Botones de Producción
 
-- El calendario ya está: es la pestaña Cronograma ([CRONOGRAMA.md](CRONOGRAMA.md)).
-- Si se suma Corporate: tildarlo en «Qué se edita acá».
+**Traer pedidos nuevos** consulta Finnegans. Mientras alguien trae pedidos se muestra el progreso y, si hay que esperar,
+el botón indica el tiempo restante. **Más filtros** despliega los filtros adicionales. Al plegarlos se siguen viendo los
+aplicados. En la tabla, **Colapsar productos** muestra solo los PDV y **Expandir productos** vuelve a mostrar los artículos.
 
 ## Vistas, filtros por columna y fechas
 

@@ -316,7 +316,7 @@ export default function CronogramaRuta({ fecha, semana, hoy, resumen, onFecha, o
       for (const [tipo, ms] of porTipo) for (let i = 0; i < ms.length; i += TANDA) cambiados += (await http<{ cambiados: number }>('POST', '/cronograma/hecho', { ...idsYLugares(ms.slice(i, i + TANDA)), tipo, hecho })).cambiados;
       for (const e of encs) await http('PATCH', `/recorridos/encargos/${e.id}`, { estado: hecho ? 'hecho' : 'pendiente' });
       const deshacer = { label: 'Deshacer', onClick: () => { const q = datosRef.current?.paradas.find((x) => x.clave === p.clave); if (q) void marcar(q); } };
-      toast(!hecho ? `${lindo(p.nombre)}: quedó como pendiente.` : `${lindo(p.nombre)}: hecha.${cambiados ? ` ${cambiados} artículo${cambiados === 1 ? ' cambió' : 's cambiaron'} de estado en ClickUp.` : ''}`, false, deshacer);
+      toast(!hecho ? `${lindo(p.nombre)}: quedó como pendiente.` : `${lindo(p.nombre)}: hecha.${cambiados ? ` ${cambiados} artículo${cambiados === 1 ? ' cambió' : 's cambiaron'} de estado.` : ''}`, false, deshacer);
     } catch (e) { toast(`${(e as Error).message} Puede haber quedado a medias: revisá la parada.`, true); }
     setMarcando(null);
     void cargar(); onCambio();
@@ -591,7 +591,7 @@ export default function CronogramaRuta({ fecha, semana, hoy, resumen, onFecha, o
                   {(puede || menu.length > 0) && (
                     <div className="cr-p-acciones">
                       {puede && <button type="button" className={`btn sm cr-hecho${todo ? ' on' : ''}`} aria-pressed={todo} disabled={marcando === p.clave}
-                        title={todo ? 'Volver a pendiente' : 'Marcarla como hecha: cambia el estado de sus artículos en ClickUp'} onClick={() => marcar(p)}>
+                        title={todo ? 'Volver a pendiente' : 'Marcarla como hecha: cambia el estado de sus artículos'} onClick={() => marcar(p)}>
                         <Icon name="check" size={13} />{marcando === p.clave ? 'Guardando…' : todo ? 'Hecha' : 'Marcar hecha'}</button>}
                       {puede && egreso && <button type="button" className="btn sm ghost" onClick={() => imprimirRemito(p)}
                         title={p.remito ? 'Volver a imprimirlo (no gasta otro número)' : 'Imprimir el remito de traslado: todo lo que va a este impresor ese día. Se numera la primera vez.'}>

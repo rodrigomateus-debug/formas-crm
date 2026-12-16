@@ -71,7 +71,7 @@ export function useFloating(anchor: RefObject<HTMLElement | null>, pop: RefObjec
 
 export function Select({ value, onChange, children, className = 'input', style, disabled, autoFocus, title, id, placeholder, onCerrar, onCrear, crearLabel = 'Agregar', ...aria }: {
   value?: string | number | null; onChange?: (e: ChangeEvent) => void; children?: ReactNode; className?: string; style?: CSSProperties;
-  disabled?: boolean; autoFocus?: boolean; title?: string; id?: string; placeholder?: string; 'aria-label'?: string;
+  disabled?: boolean; autoFocus?: boolean; title?: string; id?: string; placeholder?: string; 'aria-label'?: string; 'aria-describedby'?: string; 'aria-invalid'?: boolean;
   /** Al cerrarse la lista, se haya elegido algo o no (la edición en el lugar se cierra si no cambió nada). */
   onCerrar?: () => void;
   /** Agregar a la lista lo escrito en el buscador (no está entre las opciones). */
@@ -130,9 +130,17 @@ export function Select({ value, onChange, children, className = 'input', style, 
     else if (top < list.scrollTop) list.scrollTop = top - 4;
     else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight + 4;
   }, [active, open, popStyle.maxHeight]);
-  useEffect(() => { if (open && !shown.some((s) => s.i === active)) setActive(shown.find((s) => !s.o.disabled)?.i ?? -1); }, [shown]);
   // Lo escrito, si se puede agregar: no está igual (sin tildes ni mayúsculas) entre las opciones.
   const nuevo = onCrear && q.trim() && !opts.some((o) => norm(o.text.trim()) === norm(q.trim())) ? q.trim().replace(/\s+/g, ' ') : '';
+  const indices = useMemo(() => {
+    if (!open) return [];
+    const habilitados = shown.filter(({ o }) => !o.disabled).map(({ i }) => i);
+    if (nuevo) habilitados.push(opts.length);
+    return habilitados;
+  }, [open, shown, nuevo, opts.length]);
+  useEffect(() => {
+    if (open && !indices.includes(active)) setActive(indices[0] ?? -1);
+  }, [open, indices, active]);
   const crear = () => { if (!nuevo) return; close(); onCrear?.(nuevo); };
 
   const pick = (o: Opt) => {
@@ -141,11 +149,10 @@ export function Select({ value, onChange, children, className = 'input', style, 
     if (o.value !== v) onChange?.({ target: { value: o.value } });
   };
   const move = (d: number) => {
-    const list = shown.filter((s) => !s.o.disabled);
-    if (!list.length) return;
-    const at = list.findIndex((s) => s.i === active);
-    const next = d === Infinity ? list.length - 1 : d === -Infinity ? 0 : Math.max(0, Math.min(list.length - 1, (at < 0 ? -1 : at) + d));
-    setActive(list[next].i);
+    if (!indices.length) return;
+    const at = indices.indexOf(active);
+    const next = Math.max(0, Math.min(indices.length - 1, at + d));
+    setActive(indices[next]);
   };
   const typeAhead = (ch: string) => {
     const now = Date.now();
@@ -188,7 +195,7 @@ export function Select({ value, onChange, children, className = 'input', style, 
   return (
     <>
       <button type="button" ref={btn} id={id} className={`${className} select-like${cur ? '' : ' placeholder'}${open ? ' open' : ''}`} style={style}
-        disabled={disabled} autoFocus={autoFocus} title={title ?? cur?.text ?? placeholder} aria-label={aria['aria-label']}
+        disabled={disabled} autoFocus={autoFocus} title={title ?? cur?.text ?? placeholder} {...aria}
         role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined}
         aria-activedescendant={open && !withSearch && active >= 0 ? `${listId}-${active}` : undefined}
         onClick={(e) => { e.preventDefault(); open ? close() : openList(); }} onKeyDown={onKey}>
@@ -223,7 +230,9 @@ export function Select({ value, onChange, children, className = 'input', style, 
             })}
             {!shown.length && !nuevo && <div className="select-empty">Sin resultados para «{q}»</div>}
             {nuevo && (
-              <div role="option" aria-selected={false} className={`select-opt select-crear${!shown.length ? ' act' : ''}`}
+              <div id={`${listId}-${opts.length}`} data-i={opts.length} role="option" aria-selected={false}
+                className={`select-opt select-crear${active === opts.length ? ' act' : ''}`}
+                onMouseMove={() => setActive(opts.length)}
                 onClick={(e) => { e.preventDefault(); e.stopPropagation(); crear(); }}>
                 <span className="select-text">+ {crearLabel} «{nuevo}»</span>
               </div>

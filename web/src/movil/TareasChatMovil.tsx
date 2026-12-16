@@ -1,11 +1,13 @@
-import { useState } from 'react';
+import { usePaginaMovil } from './base';
+import { useEstadoVista } from '../vuelta';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { http, qs, useMeta, useToast, Icon, Cargando, fmtDate, fmtRelative, recordUrl, userOf, OBJECTS, type Activity, type ObjectType } from '../lib';
 import { Avatar } from '../components';
 import { TareaPanel } from '../TareaPanel';
 import { ConversacionPanel, refrescarNoLeidas, useNoLeidas, type ConvResumen } from '../pages/Conversacion';
 import { TareaRapida, useParametro } from './Movil';
-import { Fallo, useCarga, useCerrarConAtras, usePuedeEscribir, useVolver } from './base';
+import { Fallo, useCarga, usePuedeEscribir, useVolver } from './base';
 
 // Tareas y Chat en el celular (versión celular, fase 4). Tareas: Hoy (con las vencidas arriba) · Próximas · Hechas, se
 // tildan y se pasan de día con un toque, y cada una se abre en el panel de siempre (pasos, colaboradores, comentarios).
@@ -13,7 +15,7 @@ import { Fallo, useCarga, useCerrarConAtras, usePuedeEscribir, useVolver } from 
 
 // ---------- Tareas ----------
 
-type Pestana = 'hoy' | 'proximas' | 'hechas';
+type Pestana = 'hoy' | 'proximas' | 'sin' | 'hechas';
 const DIA = 86_400_000;
 const inicioHoy = () => new Date().setHours(0, 0, 0, 0);
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -33,8 +35,7 @@ export function cuandoTarea(iso: string | null) {
 
 // El panel de siempre de una tarea, que en el celular también se cierra con el botón Atrás.
 export function PanelTarea({ id, onClose, onChange }: { id: number; onClose: () => void; onChange?: () => void }) {
-  useCerrarConAtras(onClose);
-  return <TareaPanel id={id} onClose={onClose} onChange={onChange} />;
+  return <TareaPanel movil id={id} onClose={onClose} onChange={onChange} />;
 }
 
 export function useCambiosTarea(sacar: (t: Activity) => void, recargar: () => void) {
@@ -43,6 +44,7 @@ export function useCambiosTarea(sacar: (t: Activity) => void, recargar: () => vo
     sacar(t);
     try {
       await http('PATCH', `/activities/${t.id}`, patch);
+      recargar();
       toast(aviso, false, deshacer ? { label: 'Deshacer', onClick: () => { http('PATCH', `/activities/${t.id}`, deshacer).then(recargar, (e) => toast((e as Error).message, true)); } } : undefined);
     } catch (e) { toast((e as Error).message, true); recargar(); }
   }
@@ -59,16 +61,21 @@ export function useCambiosTarea(sacar: (t: Activity) => void, recargar: () => vo
 
 export function TareasMovil() {
   const puede = usePuedeEscribir();
-  const [pestana, setPestana] = useState<Pestana>('hoy');
+  const [pestana, setPestana] = useEstadoVista<Pestana>('tareas-pestana', 'hoy');
   const [tareaParam, sacarParam] = useParametro('tarea');
   const [abierta, setAbierta] = useState<number | null>(Number(tareaParam) || null);
   const [nueva, setNueva] = useState(false);
+  const limite = 50;
+  const { offset, botones, ajustar } = usePaginaMovil([pestana], limite);
   const carga = useCarga(() => {
-    const q = pestana === 'hechas' ? { status: 'done', limit: 50 } : { due: pestana === 'hoy' ? 'today' : 'upcoming', limit: 100 };
-    return http<{ results: Activity[] }>('GET', `/tasks${qs(q)}`).then((r) => r.results);
-  }, [pestana]);
-  const { completar, posponer } = useCambiosTarea((t) => carga.setDatos((ts) => ts?.filter((x) => x.id !== t.id) ?? null), carga.recargar);
-  const tareas = carga.datos;
+    const q = pestana === 'hechas' ? { status: 'done' } : { due: pestana === 'hoy' ? 'today' : pestana === 'sin' ? 'none' : 'upcoming' };
+    return http<{ results: Activity[]; total: number }>('GET', `/tasks${qs({ ...q, participa: 1, limit: limite, offset })}`);
+  }, [pestana, offset]);
+  const { completar, posponer } = useCambiosTarea(() => {}, carga.recargar);
+  useEffect(() => {
+    if (offset && carga.datos && offset >= carga.datos.total) ajustar(carga.datos.total);
+  }, [offset, carga.datos]);
+  const tareas = carga.datos?.results;
 
   // Hoy: las vencidas primero, aparte. Próximas: por día.
   const grupos: Array<[string, Activity[], boolean?]> = [];
@@ -84,21 +91,21 @@ export function TareasMovil() {
         const ult = grupos[grupos.length - 1];
         if (ult && ult[0] === g) ult[1].push(t); else grupos.push([g, [t]]);
       }
-    } else grupos.push(['Completadas en los últimos días', tareas]);
+    } else if (tareas.length) grupos.push([pestana === 'sin' ? 'Sin fecha' : 'Completadas', tareas]);
   }
   return (
     <div className="m-pag">
       <div className="m-pag-cab"><h1>Tareas</h1><span className="grow" />
         {puede && <button type="button" className="btn primary" onClick={() => setNueva(true)}><Icon name="plus" size={16} />Nueva</button>}</div>
-      <div className="m-seg m-seg-3" role="tablist" aria-label="Qué tareas">
-        {([['hoy', 'Hoy'], ['proximas', 'Próximas'], ['hechas', 'Hechas']] as const).map(([k, l]) => (
-          <button key={k} type="button" role="tab" aria-selected={pestana === k} className={`m-seg-op${pestana === k ? ' active' : ''}`} onClick={() => setPestana(k)}>{l}</button>
+      <div className="m-seg m-tareas-filtros" role="group" aria-label="Qué tareas">
+        {([['hoy', 'Hoy'], ['proximas', 'Próximas'], ['sin', 'Sin fecha'], ['hechas', 'Hechas']] as const).map(([k, l]) => (
+          <button key={k} type="button" aria-pressed={pestana === k} className={`m-seg-op${pestana === k ? ' active' : ''}`} onClick={() => setPestana(k)}>{l}</button>
         ))}
       </div>
       {carga.error && <Fallo error={carga.error} onReintentar={carga.recargar} />}
       {!tareas && !carga.error && <Cargando />}
       {tareas && !tareas.length && (
-        <div className="m-al-dia"><span className="m-al-dia-ico"><Icon name="check" size={22} /></span><b>{pestana === 'hoy' ? 'Nada pendiente para hoy' : pestana === 'proximas' ? 'No hay tareas próximas' : 'Todavía no completaste tareas'}</b></div>
+        <div className="m-al-dia"><span className="m-al-dia-ico"><Icon name="check" size={22} /></span><b>{pestana === 'hoy' ? 'Nada pendiente para hoy' : pestana === 'proximas' ? 'No hay tareas próximas' : pestana === 'sin' ? 'No hay tareas sin fecha' : 'Todavía no completaste tareas'}</b></div>
       )}
       {grupos.map(([titulo, ts, mal]) => (
         <section key={titulo} className="m-sec" aria-label={titulo}>
@@ -106,6 +113,7 @@ export function TareasMovil() {
           {ts.map((t) => <FilaTarea key={t.id} t={t} puede={puede} onCheck={() => completar(t)} onPosponer={pestana === 'hechas' ? undefined : () => posponer(t)} onAbrir={() => setAbierta(t.id)} />)}
         </section>
       ))}
+      {carga.datos && botones(carga.datos.total)}
       {abierta && <PanelTarea id={abierta} onClose={() => { setAbierta(null); sacarParam(); carga.recargar(); }} onChange={carga.recargar} />}
       {nueva && <TareaRapida onClose={() => setNueva(false)} onCreada={carga.recargar} />}
     </div>

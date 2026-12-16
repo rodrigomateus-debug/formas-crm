@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLocation } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import { http, Icon, useMeta } from './lib';
 
@@ -43,27 +44,51 @@ export function GrupoMenu({ clave, nombre, items, pref, onGuardar, error }: {
 }) {
   const [abierto, setAbierto] = useState(false);
   const btn = useRef<HTMLButtonElement>(null);
+  const { meta } = useMeta();
+  const { pathname, key } = useLocation();
+  const memoria = `crm.menu.${meta.me.id}.${clave}`;
+  const [plegado, plegar] = useState(() => {
+    try { return localStorage.getItem(memoria) === '1'; } catch { return false; }
+  });
+  // Solo se cuentan aperturas de secciones permitidas, sin guardar rutas de fichas ni búsquedas.
+  const seccion = pathname.slice(1).split('/')[0];
+  const activa = items.find((it) => it.clave === seccion)?.clave;
+  const ultima = useRef('');
+  useEffect(() => {
+    if (!activa || ultima.current === key) return;
+    ultima.current = key;
+    plegar(false);
+    if (pathname !== '/' + activa) return;
+    const contador = `${memoria}.uso.${activa}`;
+    try { localStorage.setItem(contador, String(1 + Number(localStorage.getItem(contador)))); } catch { /* sin memoria */ }
+  }, [activa, pathname, key, memoria]);
+  const usos = (it: ItemMenu) => {
+    try { return Number(localStorage.getItem(`${memoria}.uso.${it.clave}`)); } catch { return 0; }
+  };
   if (!items.length) return null;   // el perfil no ve nada de este grupo: ni el título
   const lista = ordenar(items, pref);
   const visibles = lista.filter((it) => !pref?.ocultos.includes(it.clave));
   return (
     <>
       <div className="nav-group nav-group-pers">
-        <span>{nombre}</span>
+        <button type="button" className="nav-plegar" aria-expanded={!plegado} onClick={() => {
+          plegar(!plegado);
+          try { localStorage.setItem(memoria, plegado ? '0' : '1'); } catch { /* sin memoria */ }
+        }}>{nombre}<Icon name="chevron" size={13} /></button>
         <button ref={btn} type="button" className={`nav-group-btn${abierto ? ' on' : ''}${pref ? ' pers' : ''}`} aria-haspopup="dialog" aria-expanded={abierto}
           title={`Ordenar, ocultar o mostrar las secciones de ${nombre}`} aria-label={`Personalizar ${nombre}`} onClick={() => setAbierto(!abierto)}>
           <Icon name="dots" size={16} />
         </button>
       </div>
-      {visibles.map((it) => <Fragment key={it.clave}>{it.el}</Fragment>)}
-      {!visibles.length && <div className="nav-vacio">Ocultaste todo. Tocá ⋯ para volver a mostrar.</div>}
-      {abierto && <PanelGrupo ancla={btn} clave={clave} nombre={nombre} lista={lista} pref={pref} error={error} onGuardar={onGuardar} onCerrar={() => setAbierto(false)} />}
+      {!plegado && visibles.map((it) => <Fragment key={it.clave}>{it.el}</Fragment>)}
+      {!plegado && !visibles.length && <div className="nav-vacio">Ocultaste todo. Tocá ⋯ para volver a mostrar.</div>}
+      {abierto && <PanelGrupo usos={usos} ancla={btn} clave={clave} nombre={nombre} lista={lista} pref={pref} error={error} onGuardar={onGuardar} onCerrar={() => setAbierto(false)} />}
     </>
   );
 }
 
-function PanelGrupo({ ancla, clave, nombre, lista, pref, onGuardar, onCerrar, error }: {
-  ancla: React.RefObject<HTMLButtonElement>; clave: string; nombre: string; lista: ItemMenu[]; pref?: PrefGrupo;
+function PanelGrupo({ usos, ancla, clave, nombre, lista, pref, onGuardar, onCerrar, error }: {
+  usos: (it: ItemMenu) => number; ancla: React.RefObject<HTMLButtonElement>; clave: string; nombre: string; lista: ItemMenu[]; pref?: PrefGrupo;
   onGuardar: (grupo: string, p: PrefGrupo | null) => void; onCerrar: () => void; error?: string | null;
 }) {
   const panel = useRef<HTMLDivElement>(null);
@@ -128,6 +153,9 @@ function PanelGrupo({ ancla, clave, nombre, lista, pref, onGuardar, onCerrar, er
       </ul>
       {error && <div className="menu-pers-error">{error}</div>}
       <div className="menu-pers-pie">
+        {lista.length > 1 && <button type="button" className="btn sm" disabled={!lista.some(usos)}
+          title="Ordenar según las visitas desde este navegador"
+          onClick={() => guardar([...lista].sort((a, b) => usos(b) - usos(a)).map((it) => it.clave), ocultos)}>Más usadas primero</button>}
         <button type="button" className="btn sm" disabled={!pref} onClick={() => onGuardar(clave, null)} title="El orden y las secciones de siempre">
           <Icon name="undo" size={14} />Volver a como viene
         </button>

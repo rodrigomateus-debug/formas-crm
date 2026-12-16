@@ -255,8 +255,8 @@ export function BarraVista({ total, resumen, centro, nombre, cambiada, puedeGuar
       <span className="bv-estado" aria-live="polite">{textoEstado}</span>
       <div className="bv-acciones">
         {onRecargar && <button type="button" className="btn sm icon" title="Actualizar" aria-label="Actualizar" onClick={onRecargar}><Icon name="refresh" size={15} /></button>}
-        {onExportar && <button type="button" className="btn sm" onClick={onExportar} title="Descarga lo que ves (con estos filtros y columnas) en un CSV"><Icon name="download" size={15} />Exportar</button>}
-        <button type="button" className="btn sm" onClick={() => setCrear('nueva')} disabled={!!nombrando}
+        {onExportar && <button type="button" className="btn sm" onClick={onExportar} aria-label="Exportar" title="Descarga lo que ves (con estos filtros y columnas) en un CSV"><Icon name="download" size={15} />Exportar</button>}
+        <button type="button" className="btn sm" aria-label="Guardar como nueva" onClick={() => setCrear('nueva')} disabled={!!nombrando}
           title={`Crea una vista nueva con lo que ves ahora (filtros, búsqueda, columnas…), con el nombre que elijas, y te lleva a ella. «${nombre}» queda como estaba guardada.`}>
           <Icon name="plus" size={15} />Guardar como nueva</button>
         <div className="btn-group bv-grupo" role="group" aria-label={`Guardar «${nombre}»`}>

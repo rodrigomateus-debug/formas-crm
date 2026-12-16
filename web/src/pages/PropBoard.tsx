@@ -1,4 +1,5 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react';
+import { AvisoError } from '../components';
+import { memo, useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtMoneyExact, cobroPedido, facturacionPedido, fmtRelative, recordUrl, userName, propsOf, propOf, formatValue, Icon, Cargando, unidadesDe, type Activity, type CrmRecord, type ObjectType, type Filter, type Meta } from '../lib';
 import { AREAS_PEDIDO, Avatar, EtapaIcono, MultiPick, QuienProduce, UnidadBadge, UserAvatar, areaPedido, etapaPedidoSlug, type AreaPedido, type PersonaProduccion } from '../components';
@@ -217,27 +218,39 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
   sort?: string; dir?: 'asc' | 'desc'; onSort: (sort: string, dir: 'asc' | 'desc') => void;
   tools?: ReactNode; search: string; onSearch: (s: string) => void;
   openId?: number | null; onOpen?: (id: number, compose?: Activity['type']) => void; reloadKey?: number;
-  selected?: Set<number>; onSelect?: (id: number) => void; onTotal?: (n: number) => void; onResumen?: (r: ReactNode) => void; onCreate?: (defaults: Record<string, unknown>) => void;
+  selected?: Set<number>; onSelect?: (id: number) => void; onTotal?: (n?: number) => void; onResumen?: (r: ReactNode) => void; onCreate?: (defaults: Record<string, unknown>) => void;
 }) {
   const { meta } = useMeta();
   const toast = useToast();
   const { prop, groupable, url } = urlTableroProp(meta, type, propIn, q, groups, sort, dir);
   const params = { prop, q, groups: groups?.length ? groups : undefined, sort, dir };
   const board = useAsync(() => http<{ columns: Column[]; activos: number | null; activos_monto: number | null }>('GET', url), [type, prop, q, JSON.stringify(groups ?? []), sort, dir, reloadKey], url);
+  const datos = search === q && board.fresh && !board.error ? board.data : undefined;
+  // Cada respuesta inicia una versión. Una página tardía nunca se agrega a la siguiente consulta.
+  const version = useRef(0);
   const [cols, setCols] = useState<Column[]>([]);
   const [activos, setActivos] = useState<number | null>(null);
   const [montoActivos, setMontoActivos] = useState<number | null>(null);
-  useEffect(() => { if (board.data) { setCols(board.data.columns); setActivos(board.data.activos ?? null); setMontoActivos(board.data.activos_monto ?? null); } }, [board.data]);
+  useLayoutEffect(() => {
+    version.current++;
+    setLoadingMore(null);
+    setCols(datos?.columns ?? []);
+    setDragId(null);
+    setOver(null);
+    if (!datos) { onTotal?.(undefined); onResumen?.(null); }
+    setActivos(datos?.activos ?? null);
+    setMontoActivos(datos?.activos_monto ?? null);
+  }, [datos, url, reloadKey]);
   const [dragId, setDragId] = useState<number | null>(null);
   const acciones = useRef<Acciones>({});
   // Pedidos: los productos de cada tarjeta (una consulta para todo el tablero) y si se ven, como en el tablero de Producción.
   const esPedidos = type === 'order';
-  const prodsRes = useProduccionPedidos(esPedidos ? cols.flatMap((c) => c.records.map((r) => r.id)) : [], esPedidos, board.data);
+  const prodsRes = useProduccionPedidos(esPedidos ? cols.flatMap((c) => c.records.map((r) => r.id)) : [], esPedidos, datos);
   const prods = prodsRes.pedidos;
   // La primera vez, las tarjetas de Pedidos aparecen junto con sus productos (si no, se estiran un instante después), salvo
   // que tarden demasiado. Lo que se mueve o se carga de más después ya no espera: sigue lo que se veía.
   const yaListo = useRef(false);
-  const hayTablero = !!cols.length || board.data?.columns.length === 0;
+  const hayTablero = !!cols.length || datos?.columns.length === 0;
   const tardan = useEsperaCorta(esPedidos && hayTablero && !yaListo.current && !prodsRes.listo);
   if (hayTablero && (prodsRes.listo || tardan)) yaListo.current = true;
   const esperaProductos = esPedidos && !yaListo.current;
@@ -255,17 +268,17 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
   const etapa = (v: string) => (type === 'order' && prop === 'hs_pipeline_stage' ? etapaPedidoSlug(v) : undefined);
   const activo = (stage: string) => ![ENTREGADO, ANULADO].includes(stage);
   const montoDe = (r: CrmRecord) => { const v = r.props.hs_total_price; return v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null; };
-  useEffect(() => { if (board.data) onTotal?.(total); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [total, board.data]);
+  useEffect(() => { if (datos) onTotal?.(total); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [total, datos]);
   // El resto del resumen (cuántos activos y su total sin IVA) va a la barra de abajo, al lado de cuántos hay: un solo
   // lugar para toda la info (pedido de Rodrigo del 10/12/2026). El total de cada etapa sigue abajo de su columna.
   useEffect(() => {
-    if (!board.data) return;
+    if (!datos) return;
     onResumen?.(activos == null && !(conMonto && montoActivos != null) ? null : <>
       {activos != null && <><span className="sep">·</span><b className="num" title="Ni entregados ni anulados">{activos.toLocaleString('es-AR')}</b> {activos === 1 ? 'activo' : 'activos'}</>}
       {conMonto && montoActivos != null && <><span className="sep">·</span>Total activos sin IVA <b className="num" title={fmtMoneyExact(montoActivos, 'ARS')}>{fmtMoney(montoActivos, 'ARS') || '$ 0'}</b></>}
     </>);
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [activos, montoActivos, conMonto, board.data]);
+  }, [activos, montoActivos, conMonto, datos]);
   useEffect(() => () => onResumen?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const move = async (id: number, to: Column) => {
@@ -294,11 +307,15 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
   };
 
   const loadMore = async (c: Column) => {
+    const pedido = version.current;
     setLoadingMore(c.value);
     try {
-      const r = await http<{ records: CrmRecord[] }>('GET', `/board-prop/${type}${qs({ ...params, value: c.value, offset: c.records.length })}`);
+      const r = await http<{ records: CrmRecord[] }>('GET', `/board-prop/${type}${qs({ ...params, offset: c.records.length })}&value=${encodeURIComponent(c.value)}`);
+      if (version.current !== pedido) return;
+      if (!Array.isArray(r.records)) throw new Error('El Hub no devolvió las tarjetas de esta columna.');
       setCols((cs) => cs.map((x) => (x.value === c.value ? { ...x, records: [...x.records, ...r.records.filter((d) => !x.records.some((y) => y.id === d.id))] } : x)));
-    } catch (e) { toast((e as Error).message, true); } finally { setLoadingMore(null); }
+    } catch (e) { if (version.current === pedido) toast((e as Error).message, true); }
+    finally { if (version.current === pedido) setLoadingMore(null); }
   };
 
   const drop = (c: Column) => ({
@@ -310,7 +327,9 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
 
   const columna = (c: Column) => (colapso.cerrada(c.value, c.total) ? (
     <div key={c.value || 'vacio'} className={`col collapsed${over === c.value ? ' over' : ''}${etapa(c.value) ? ` etapa-col e-${etapa(c.value)}` : ''}`} {...drop(c)} onClick={() => colapso.alternar(c.value, c.total)}
-      title={`${c.label}: ${c.total}${conMonto ? ` · ${fmtMoneyExact(c.amount, 'ARS')} sin IVA` : ''}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${c.label}`}>
+      title={`${c.label}: ${c.total}${conMonto ? ` · ${fmtMoneyExact(c.amount, 'ARS')} sin IVA` : ''}. Clic para mostrar.`} role="button" tabIndex={0}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
+            aria-label={`Mostrar la columna ${c.label}`}>
       <Icon name="chevron" size={14} />
       {etapa(c.value) && <EtapaIcono value={c.value} size={15} />}
       {def?.type === 'owner' && c.value && <UserAvatar id={c.value} size="xs" />}
@@ -381,9 +400,10 @@ export default function PropBoard({ type, prop: propIn, onProp, cardProps, onCar
         </div>
         <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar…" value={search} onChange={(e) => onSearch(e.target.value)} aria-label="Buscar" /></div>
       </div>
-      <div className={`board${!board.data || board.fresh ? '' : ' cargando'}`} aria-busy={board.loading}>
-        {(!board.data || esperaProductos) && !board.error && <Cargando />}
-        {esperaProductos ? null : porArea ? segmentos.map((s) => (
+      {board.error && <AvisoError mensaje={board.error} reintentar={board.reload} />}
+      <div className="board" aria-busy={board.loading}>
+        {(!datos || esperaProductos) && !board.error && <Cargando />}
+        {!datos || esperaProductos ? null : porArea ? segmentos.map((s) => (
           <section key={`${s.area ?? 'otras'}-${s.cols[0].value || 'vacio'}`} className={`col-group${s.area ? ` area-${s.area}` : ' sin-area'}`}
             aria-label={s.area ? `${AREAS_PEDIDO[s.area].label}: ${AREAS_PEDIDO[s.area].nota.toLowerCase()}` : undefined}>
             <div className="col-group-head" title={s.area ? `${AREAS_PEDIDO[s.area].label}: ${AREAS_PEDIDO[s.area].nota.toLowerCase()}` : undefined}>

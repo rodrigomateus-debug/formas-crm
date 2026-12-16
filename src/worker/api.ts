@@ -902,7 +902,7 @@ api.get('/tasks', async (c) => {
     participa: q.participa === '1',
     objeto: (q.objeto || undefined) as never,
     status: (q.status as 'open' | 'done' | 'all' | 'board') ?? 'open',
-    due: (q.due as 'overdue' | 'today' | 'week' | 'upcoming' | 'all') ?? 'all',
+    due: (q.due as 'overdue' | 'today' | 'week' | 'upcoming' | 'none' | 'all') ?? 'all',
     q: q.q,
     record: num(q.record),
     unidades: q.unidades ? q.unidades.split(',') : undefined,
@@ -1033,6 +1033,13 @@ api.get('/board', async (c) => {
   // Las etapas cerradas muestran lo reciente (90 días por defecto) para que el tablero no se llene de historia.
   const since = q.closed_all ? '0000' : new Date(Date.now() - (Number(q.closed_days) || 90) * 86_400_000).toISOString();
   const visible = `${whereSql} AND (s.is_closed = 0 OR r.stage_entered_at >= ?)`;
+  // «Seleccionar los N» usa el mismo JOIN y el mismo corte de cerrados que las tarjetas y los totales.
+  if (q.ids === '1') {
+    const { results } = await db.prepare(`SELECT r.id FROM records r JOIN stages s ON s.id = r.stage_id
+      WHERE ${visible} ORDER BY r.id LIMIT 10001`).bind(...binds, since).all<{ id: number }>();
+    if (results.length > 10000) throw new HttpError(400, 'Son más de 10.000 registros: filtrá un poco más para hacerlo de una vez.');
+    return c.json({ ids: results.map((r) => r.id) });
+  }
   const withInfo = async (rows: RecordRow[]) => {
     const [info, tags] = await Promise.all([cardInfo(db, rows.map((r) => r.id)), tagsFor(db, ctx, 'deal', rows.map((r) => r.id))]);
     return rows.map((r) => ({ ...rowToRecord(r), card: info.get(r.id), tags: tags.get(r.id) ?? [] }));

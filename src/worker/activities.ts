@@ -229,7 +229,7 @@ export interface TaskQuery {
   status?: 'open' | 'done' | 'all' | 'board';
   // Relacionadas con algún registro de ese tipo, o 'none' (sin relacionar).
   objeto?: 'contact' | 'company' | 'deal' | 'order' | 'none';
-  due?: 'overdue' | 'today' | 'week' | 'upcoming' | 'all';
+  due?: 'overdue' | 'today' | 'week' | 'upcoming' | 'none' | 'all';
   q?: string;
   record?: number;
   unidades?: string[];   // por el equipo de quien tiene la tarea
@@ -262,12 +262,13 @@ export async function listTasks(db: D1Database, ctx: Ctx, q: TaskQuery) {
   if (q.due === 'overdue') { where.push('a.due_at < ?'); binds.push(start.toISOString()); }
   if (q.due === 'today') { where.push('a.due_at < ?'); binds.push(end.toISOString()); }
   if (q.due === 'week') { where.push('a.due_at < ?'); binds.push(new Date(start.getTime() + 7 * 86_400_000).toISOString()); }
+  if (q.due === 'none') where.push('a.due_at IS NULL');
   if (q.due === 'upcoming') { where.push('a.due_at >= ?'); binds.push(end.toISOString()); }
   if (q.q) { where.push('(a.subject LIKE ? OR a.body LIKE ?)'); binds.push(`%${q.q}%`, `%${q.q}%`); }
   if (q.record) { where.push('a.id IN (SELECT activity_id FROM activity_links WHERE record_id = ?)'); binds.push(q.record); }
   const limit = Math.min(q.limit ?? 100, 500);
   const [list, count] = await db.batch([
-    db.prepare(`${SELECT_ACTIVITY} WHERE ${where.join(' AND ')} ORDER BY a.due_at IS NULL, a.due_at ASC LIMIT ${limit} OFFSET ${q.offset ?? 0}`).bind(...binds),
+    db.prepare(`${SELECT_ACTIVITY} WHERE ${where.join(' AND ')} ORDER BY a.due_at IS NULL, a.due_at ASC, a.id ASC LIMIT ${limit} OFFSET ${q.offset ?? 0}`).bind(...binds),
     db.prepare(`SELECT COUNT(*) AS n FROM activities a WHERE ${where.join(' AND ')}`).bind(...binds),
   ]);
   const rows = (list.results as unknown as Array<ActivityRow & { links: string | null }>).map(shape);

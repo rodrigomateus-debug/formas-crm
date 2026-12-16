@@ -1,3 +1,6 @@
+import { useCierreAlta, useDialogo } from '../components';
+import { usePosiciones } from '../vuelta';
+import { registrarRuta } from '../lib';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { http, useMeta, useToast, Icon, verComo, soloLogistica, type ObjectType } from '../lib';
@@ -43,6 +46,8 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
   const operaciones = logistica || produccion;
   const { meta } = useMeta();
   const loc = useLocation();
+  registrarRuta(loc.pathname, loc.search, loc.key);
+  const principal = usePosiciones();
   const volver = useVolver();
   const puede = usePuedeEscribir();
   const [mas, setMas] = useState(false);
@@ -72,7 +77,7 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
   const titulo = TITULOS.find(([r]) => r.test(loc.pathname))?.[1];
   const activo = (rutas: string[]) => rutas.some((r) => loc.pathname === r || loc.pathname.startsWith(`${r}/`));
   return (
-    <div className={`m-shell${completa ? ' m-full' : ''}`}>
+    <div ref={principal} className={`m-shell${completa ? ' m-full' : ''}`}>
       {meta.real_user && <MirandoComo />}
       {!completa && (
         <header className="m-top">
@@ -80,6 +85,7 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
             ? <button type="button" className="btn ghost icon m-atras" onClick={() => volver(enFicha[1] === '/orders' && soloLogistica(meta.me) ? '/' : enFicha[1])} aria-label="Volver"><Icon name="chevron" size={24} /></button>
             : <button type="button" className="m-yo" onClick={() => setMas(true)} aria-label="Menú: tareas, recorridos, tema y más"><MiAvatar /></button>}
           {titulo ? <b className="m-top-tit">{titulo}</b> : <div className="m-buscar"><GlobalSearch corto /></div>}
+          <Chispin />
           <Campanita />
         </header>
       )}
@@ -132,8 +138,6 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
       {mas && <MenuMas perfil={perfil} claude={claude} onClose={() => setMas(false)} />}
       {claude.ventana}
       {puede && !operaciones && <PreguntaLlamada />}
-      {/* Chispín, el buzón de ideas (Chispin.tsx): arriba de la barra de abajo, salvo donde se escribe (un chat, un encargo). */}
-      {!completa && !/^\/conversaciones\/|\/nuevo$/.test(loc.pathname) && <Chispin />}
       <LlamadaCharla />
     </div>
   );
@@ -198,29 +202,11 @@ function MiAvatar() {
 // cerrar vuelve a donde estaba; y se cierra con el botón Atrás del teléfono sin perder la pantalla de abajo.
 export function Hoja({ titulo, onClose, children }: { titulo: string; onClose: () => void; children: ReactNode }) {
   const id = useId();
-  const caja = useRef<HTMLDivElement>(null);
+  const caja = useDialogo(onClose, true, 'h2');
   useCerrarConAtras(onClose);
-  useEffect(() => {
-    const antes = document.activeElement as HTMLElement | null;
-    // El foco, al primer campo con autoFocus o, si no hay, al título (sin abrir el teclado).
-    window.setTimeout(() => {
-      if (!caja.current?.contains(document.activeElement)) caja.current?.querySelector<HTMLElement>('h2')?.focus();
-    }, 0);
-    const k = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') { e.preventDefault(); onClose(); return; }
-      if (e.key !== 'Tab' || !caja.current) return;
-      const foco = [...caja.current.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])')];
-      if (!foco.length) return;
-      const [primero, ultimo] = [foco[0], foco[foco.length - 1]];
-      if (e.shiftKey && document.activeElement === primero) { e.preventDefault(); ultimo.focus(); }
-      else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primero.focus(); }
-    };
-    window.addEventListener('keydown', k);
-    return () => { window.removeEventListener('keydown', k); if (antes?.isConnected) antes.focus({ preventScroll: true }); };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="m-hoja-fondo" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="m-hoja" role="dialog" aria-modal="true" aria-labelledby={id} ref={caja}>
+      <div className="m-hoja" role="dialog" aria-modal="true" aria-labelledby={id} tabIndex={-1} ref={caja}>
         <div className="m-hoja-cab"><span className="m-hoja-asa" aria-hidden="true" /><h2 id={id} tabIndex={-1}>{titulo}</h2>
           <button type="button" className="btn ghost icon" onClick={onClose} aria-label="Cerrar"><Icon name="x" size={20} /></button></div>
         <div className="m-hoja-cuerpo">{children}</div>
@@ -284,8 +270,9 @@ export function TareaRapida({ onClose, onCreada, linkId, sobre }: { onClose: () 
       onClose();
     } catch (e) { toast((e as Error).message, true); setOcupado(false); }
   }
+  const cerrar = useCierreAlta({ texto, cuando }, ocupado, onClose);
   return (
-    <Hoja titulo={sobre ? `Tarea sobre ${sobre}` : 'Nueva tarea'} onClose={onClose}>
+    <Hoja titulo={sobre ? `Tarea sobre ${sobre}` : 'Nueva tarea'} onClose={cerrar}>
       <form className="m-form" onSubmit={(e) => { e.preventDefault(); crear(); }}>
         <input className="input" autoFocus value={texto} onChange={(e) => setTexto(e.target.value)} placeholder="Llamar a…, mandar la cotización…" aria-label="Qué hay que hacer" maxLength={300} enterKeyHint="done" />
         <div className="m-chips" role="group" aria-label="Para cuándo">

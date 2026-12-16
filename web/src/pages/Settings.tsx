@@ -1,14 +1,15 @@
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useEstadoVista } from '../vuelta';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, propsOf, OBJECTS, fmtDate, TagChips, type Filter, type ObjectType, type Option, type Pipeline, type Property, type Stage, type Tag, canSeePipeline, pipelinesDe, perfilesDe, nombresPerfiles, teamsOf, PROFILE_LABEL, ROLE_LABEL, Icon, verComo, esDeposito } from '../lib';
-import { Avatar, FilterRow, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
+import { Avatar, Drawer, useCierreAlta, AvisoError, FilterRow, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
 import { Select } from '../Select';
 
 const TABS: Array<[string, string]> = [['users', 'Usuarios'], ['properties', 'Propiedades'], ['pipelines', 'Pipelines'], ['tags', 'Etiquetas'], ['integrations', 'Integraciones y Claude'], ['facturacion', 'Facturación'], ['inbound', 'Registro de entradas']];
 const TYPES: Array<[string, string]> = [['string', 'Texto corto'], ['text', 'Texto largo'], ['number', 'Número'], ['currency', 'Moneda'], ['date', 'Fecha'], ['datetime', 'Fecha y hora'], ['enum', 'Lista desplegable'], ['multienum', 'Selección múltiple'], ['bool', 'Sí / No'], ['email', 'Email'], ['phone', 'Teléfono'], ['url', 'Link'], ['owner', 'Usuario']];
 
 export default function Settings() {
-  const [tab, setTab] = useState('users');
+  const [tab, setTab] = useEstadoVista('tab', 'users');
   return (
     <div className="content">
       <div className="page-head"><h1>Configuración</h1></div>
@@ -222,15 +223,19 @@ function Users() {
     if (!sees.length) return 'Ninguno';
     return hidden.length <= sees.length ? `Todos menos: ${hidden.map((p) => p.label).join(', ')}` : sees.map((p) => p.label).join(', ');
   };
-  const [f, setF] = useState({ email: '', name: '', perfiles: ['comercial'], role: 'member', teams: [] as string[], avisos_mail: false });
+  const inicial = { email: '', name: '', perfiles: ['comercial'], role: 'member', teams: [] as string[], avisos_mail: false };
+  const [f, setF] = useState(inicial);
+  const [creando, setCreando] = useState(false);
+  const salirAlta = () => { setF(inicial); setAdd(false); };
+  const cerrarAlta = useCierreAlta(f, creando, salirAlta);
   // Equipos: una sola lista. El primero es el principal (Negocios arranca en su pipeline); al sumar uno va al final.
   const teamsPick = (values: string[], onChange: (v: string[]) => void, small = true) => (
-    <MultiPick small={small} options={meta.teams.map((t) => ({ value: String(t.id), label: t.name }))} values={values} onChange={onChange} />
+    <MultiPick ariaLabel="Equipos" guardando={small && bloqueado} small={small} options={meta.teams.map((t) => ({ value: String(t.id), label: t.name }))} values={values} onChange={onChange} />
   );
   // Perfiles (pedido de Rodrigo del 20/11/2026): puede tener varios, como Carmen (Comercial + Back office). Una sola lista: el
   // primero es el principal (con el que arranca el Hub). Admin va solo: elegirlo saca los demás, y sumar otro lo saca.
   const perfilesPick = (values: string[], onChange: (v: string[]) => void, small = true, nombre?: string) => (
-    <MultiPick small={small} options={Object.entries(PROFILE_LABEL).map(([v, l]) => ({ value: v, label: l }))} values={values}
+    <MultiPick guardando={small && bloqueado} small={small} options={Object.entries(PROFILE_LABEL).map(([v, l]) => ({ value: v, label: l }))} values={values}
       resumen={values.map((x) => PROFILE_LABEL[x] ?? x).join(' + ') || 'Elegir…'} ariaLabel={nombre ? `Perfiles de ${nombre}` : 'Perfiles'}
       title={`${values.map((x) => PROFILE_LABEL[x] ?? x).join(' + ')}. El primero es el principal (con el que arranca el Hub).`}
       onChange={(v) => {
@@ -242,26 +247,120 @@ function Users() {
       }} />
   );
   const roleSelect = (value: string, onChange: (v: string) => void, cls = 'input sm', style: CSSProperties = { minWidth: 124 }) => (
-    <Select className={cls} style={style} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Permisos">
+    <Select disabled={cls === 'input sm' && bloqueado} className={cls} style={style} value={value} onChange={(e) => onChange(e.target.value)} aria-label="Permisos">
       {Object.entries(ROLE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</Select>
   );
   const enTabla: CSSProperties = { width: '100%' };
+  const [pendiente, setPendiente] = useState<number>();
+  const [fallo, setFallo] = useState('');
+  const bloqueado = pendiente != null || users.loading || !!users.error;
   const patch = async (id: number, body: Record<string, unknown>) => {
-    try { await http('PATCH', `/users/${id}`, body); users.reload(); reload(); toast('Guardado'); } catch (e) { toast((e as Error).message, true); }
+    if (bloqueado) return false;
+    setPendiente(id);
+    setFallo('');
+    try { await http('PATCH', `/users/${id}`, body); users.reload(); reload(); toast('Guardado'); return true; }
+    catch (e) { setFallo(`${users.data?.find((u) => u.id === id)?.name ?? 'Usuario'} · ${(e as Error).message}`); return false; }
+    finally { setPendiente(undefined); }
   };
   const [queVe, setQueVe] = useState<UsuarioFila | null>(null);
   const [codigo, setCodigo] = useState<UsuarioFila | null>(null);
   const lista = users.data ?? [];
+  const [q, setQ] = useEstadoVista('usuario', '');
+  const [estado, setEstado] = useEstadoVista('estado', '');
+  const [avanzada, setAvanzada] = useEstadoVista('avanzada', false);
+  const [editando, setEditando] = useState<number>();
+  const elegido = lista.find((u) => u.id === editando);
+  const numero = useRef<HTMLInputElement>(null);
+  const cerrarPermisos = () => {
+    if (pendiente != null) return;
+    // Escape y el clic en el fondo pueden desmontar el campo antes de que reciba blur.
+    const campo = numero.current;
+    if (campo && campo === document.activeElement && campo.value.trim() !== (elegido?.whatsapp ?? '')) {
+      campo.blur();
+      return;
+    }
+    setEditando(undefined);
+  };
+  const equipos = (u: UsuarioFila) => meta.teams.filter((t) => teamsOf(u).includes(t.id)).map((t) => t.name).join(', ');
+  const normal = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const busqueda = normal(q.trim());
+  const visibles = lista.filter((u) => (!estado || !!u.active === (estado === 'activos')) &&
+    normal([u.name, u.email, nombresPerfiles(u), equipos(u)].join(' ')).includes(busqueda));
+  // Las dos vistas comparten los controles y las mismas restricciones de permisos.
+  const campos = (u: UsuarioFila) => {
+    const aMano = !!pipelinesDe(u);
+    const ve = resumenVe(u, lista, meta.teams);
+    return [
+      { nombre: 'Usuario', clase: "usuario", control: <span className="user-chip"><Avatar name={u.name} photo={u.photo_url} />
+                <span className="usuario-txt"><span className="ellipsis" title={u.name}>{u.name}</span>{u.email.endsWith('@deposito.invalid')
+                  ? <span className="ellipsis muted" title="Sin mail: entra con su código de 8 números.">Sin mail · entra con código</span>
+                  : <span className="ellipsis muted" title={u.email}>{u.email}</span>}</span></span> },
+      { nombre: 'Perfiles', control: perfilesPick(perfilesDe(u), (v) => patch(u.id, { perfiles: v }), true, u.name) },
+      { nombre: 'Permisos', control: u.role === 'admin'
+                // Admin puede todo (lo dice el perfil); acá va solo la marca de superadmin.
+                ? (meta.superadmin
+                  ? <label className="row small" style={{ gap: 6, flexWrap: 'nowrap' }} title={u.principal ? 'Administrador principal del CRM (ADMIN_EMAIL): es superadmin siempre.' : 'Admin: puede todo. Superadmin: además puede «Ver como» otro usuario y dar este permiso.'}>
+                    <input type="checkbox" checked={!!u.superadmin} disabled={u.principal || bloqueado} onChange={(e) => patch(u.id, { superadmin: e.target.checked })} aria-label={`Superadmin: ${u.name}`} />Superadmin</label>
+                  : u.superadmin ? <span className="tag">Superadmin</span> : <span className="muted small">Todo</span>)
+                : roleSelect(u.role, (v) => patch(u.id, { role: v }), 'input sm', enTabla) },
+      { nombre: 'Equipos', clase: "ancho", control: teamsPick(teamsOf(u).map(String), (v) => patch(u.id, { teams: v.map(Number) })) },
+      { nombre: 'Qué ve', clase: "ancho", control: ve.editable
+                ? <button type="button" disabled={bloqueado} className="input select-like sm" onClick={() => setQueVe(u)} title={ve.largo} aria-label={`Qué ve ${u.name}: ${ve.largo}`}>
+                  <span className="select-value">{ve.corto}</span></button>
+                : <span className="muted small" title={ve.largo}>{ve.corto}</span> },
+      { nombre: 'Pipelines que ve', clase: "ancho", control: u.role === 'admin'
+                ? <span className="muted small ellipsis" title="Administrador: ve todos los pipelines.">{pipelinesSummary(u)}</span>
+                : !delLadoComercial(u)
+                  ? <span className="muted small ellipsis" title="Producción y Logística no ven negocios: los pipelines no les cambian nada.">No ven negocios</span>
+                  : <MultiPick guardando={bloqueado} small options={meta.pipelines.map((p) => ({ value: p.id, label: p.label }))} values={meta.pipelines.filter((p) => canSeePipeline(u, p)).map((p) => p.id)}
+                    resumen={`${pipelinesSummary(u)}${aMano ? ' · a mano' : ''}`}
+                    title={`${pipelinesSummary(u)}. ${aMano ? 'Elegidos a mano para esta persona.' : 'Según sus equipos (lo que dice cada pipeline en Pipelines).'}`}
+                    ariaLabel={`Pipelines que ve ${u.name}`} onChange={(v) => patch(u.id, { pipelines: v })}
+                    pie={aMano
+                      ? <button type="button" className="cr-link" disabled={bloqueado} onClick={() => patch(u.id, { pipelines: null })}>Elegidos a mano · volver a «según sus equipos»</button>
+                      : <span className="muted">Según sus equipos. Al marcar o desmarcar, quedan elegidos a mano.</span>} /> },
+      { nombre: 'Inicio de Dirección', clase: "centro", control: <input disabled={bloqueado} type="checkbox" checked={!!u.direccion} onChange={(e) => patch(u.id, { direccion: e.target.checked })} aria-label={`Dirección: ${u.name}`} /> },
+      { nombre: 'Avisos por mail', clase: "centro", control: <input disabled={bloqueado} type="checkbox" checked={!!u.avisos_mail} onChange={(e) => patch(u.id, { avisos_mail: e.target.checked })} aria-label={`Avisos por mail para ${u.name}`} /> },
+      { nombre: 'WhatsApp', control: <input ref={u.id === editando ? numero : undefined} key={u.whatsapp ?? ''} className="input sm" style={{ width: '100%' }} type="tel" disabled={bloqueado} defaultValue={u.whatsapp ?? ''} placeholder="11 1234-5678"
+                aria-label={`WhatsApp de ${u.name}`} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+                onBlur={async (e) => {
+                  const campo = e.currentTarget;
+                  const v = campo.value.trim();
+                  if (v !== (u.whatsapp ?? '') && !await patch(u.id, { whatsapp: v || null })) campo.value = u.whatsapp ?? '';
+                }} /> },
+      { nombre: 'Activo', clase: "centro", control: <input disabled={bloqueado} type="checkbox" checked={!!u.active} onChange={(e) => patch(u.id, { active: e.target.checked })} aria-label={`Activo: ${u.name}`} /> },
+      { nombre: 'Acciones', clase: "acciones", control: <span className="row" style={{ gap: 2, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                {esDeposito(u) && <button disabled={bloqueado} className={`btn sm ghost icon${u.tiene_codigo ? '' : ' aviso-codigo'}`} title={u.tiene_codigo ? `Código de ingreso de ${u.name}: dar uno nuevo o sacarlo` : `${u.name} todavía no tiene código de ingreso: darle uno`}
+                  aria-label={`Código de ingreso de ${u.name}`} onClick={() => setCodigo(u)}><Icon name="key" size={14} /></button>}
+                {meta.superadmin && u.active && u.id !== meta.me.id && <button disabled={bloqueado} className="btn sm ghost icon" title={`Ver el CRM como ${u.name} (solo para mirar)`}
+                  aria-label={`Ver como ${u.name}`} onClick={() => verComo(u.id)}><Icon name="eye" size={14} /></button>}
+                {u.id !== meta.me.id && <button disabled={bloqueado} className="btn sm ghost icon danger" title={`Eliminar a ${u.name}`} aria-label={`Eliminar a ${u.name}`} onClick={() => setBorrar(u)}><Icon name="trash" size={14} /></button>}</span> },
+    ];
+  };
   return (
     <>
-      <div className="toolbar"><span className="muted small grow">Entra al CRM quien está en esta lista y activo, con su mail de Formas. Para dar acceso, agregalo; para sacarlo, desactivalo o eliminalo.</span>
+      <div className="toolbar equipo-cabecera"><span className="muted small grow">Entra al CRM quien está en esta lista y activo, con su mail de Formas. Para dar acceso, agregalo; para sacarlo, desactivalo o eliminalo.</span>
         <button className="btn" disabled={trayendo || !fotos.data?.cuenta_de_servicio} onClick={traerFotos}
           title={fotos.data && !fotos.data.cuenta_de_servicio ? 'Falta la cuenta de servicio de Google (GOOGLE_SA_JSON).' : 'Trae la foto de la cuenta de Google de cada usuario (también se actualizan solas una vez por semana).'}>
           {trayendo ? 'Trayendo fotos…' : 'Traer fotos de Google'}</button>
         <button className="btn primary" onClick={() => setAdd(true)}>Agregar usuario</button></div>
       {fotos.data?.error && <p className="small danger-text" style={{ marginTop: 0 }}>Fotos de Google: {fotos.data.error}</p>}
-      {/* La tabla se desplaza sola de costado (con el nombre fijo a la izquierda): la página, el título y las pestañas quedan
-          quietos aunque la pantalla sea angosta. Los desplegables flotan, así que no hace falta dejarla desbordar. */}
+      <div className="toolbar equipo-filtros">
+        <input type="search" className="input search" aria-label="Buscar usuarios" placeholder="Nombre, mail, perfil o equipo" value={q} onChange={(e) => setQ(e.target.value)} />
+        <Select className="input" aria-label="Estado del usuario" value={estado} onChange={(e) => setEstado(e.target.value)}>
+          <option value="">Todos</option><option value="activos">Activos</option><option value="inactivos">Inactivos</option>
+        </Select>
+        <span className="muted small grow" role="status">{users.loading ? 'Actualizando…' : `${visibles.length} de ${lista.length}`}</span>
+        <div className="seg">
+          <button className={!avanzada ? 'on' : ''} aria-pressed={!avanzada} onClick={() => setAvanzada(false)}>Lista</button>
+          <button className={avanzada ? 'on' : ''} aria-pressed={avanzada} onClick={() => setAvanzada(true)}>Tabla avanzada</button>
+        </div>
+      </div>
+      {!elegido && fallo && <p className="aviso bad" role="alert">{fallo}</p>}
+      {!elegido && users.error && <AvisoError mensaje={users.error} reintentar={users.reload} />}
+      {!visibles.length ? !users.loading && !users.error && <div className="empty">
+        {lista.length ? <>Nadie coincide con esos filtros. <button className="btn sm" onClick={() => { setQ(''); setEstado(''); }}>Limpiar filtros</button></> : 'Todavía no hay usuarios.'}
+      </div> : avanzada ?
       <div className="table-wrap usuarios-tabla"><table className="grid">
         {/* Anchos fijos: los textos largos se cortan con «…» (y se leen enteros al pasar el mouse) en lugar de estirar la tabla. */}
         <colgroup><col style={{ width: 160 }} /><col style={{ width: 206 }} /><col style={{ width: 130 }} /><col style={{ width: 130 }} /><col style={{ width: 150 }} />
@@ -274,63 +373,45 @@ function Users() {
           <th className="nosort centro" title="Recibe los avisos del CRM por mail: resumen de tareas, asignaciones y faltantes de entrega.">Avisos</th>
           <th className="nosort" title="Su WhatsApp: el botón «Me gustó esto» de los catálogos le escribe directo a este número.">WhatsApp</th>
           <th className="nosort centro">Activo</th><th className="nosort" aria-label="Acciones" /></tr></thead>
-        <tbody>{lista.map((u) => {
-          const aMano = !!pipelinesDe(u);
-          const ve = resumenVe(u, lista, meta.teams);
-          return (
-            <tr key={u.id} className={u.active ? undefined : 'inactivo'}>
-              <td className="usuario"><span className="user-chip"><Avatar name={u.name} photo={u.photo_url} />
-                <span className="usuario-txt"><span className="ellipsis" title={u.name}>{u.name}</span>{u.email.endsWith('@deposito.invalid')
-                  ? <span className="ellipsis muted" title="Sin mail: entra con su código de 8 números.">Sin mail · entra con código</span>
-                  : <span className="ellipsis muted" title={u.email}>{u.email}</span>}</span></span></td>
-              <td>{perfilesPick(perfilesDe(u), (v) => patch(u.id, { perfiles: v }), true, u.name)}</td>
-              <td>{u.role === 'admin'
-                // Admin puede todo (lo dice el perfil); acá va solo la marca de superadmin.
-                ? (meta.superadmin
-                  ? <label className="row small" style={{ gap: 6, flexWrap: 'nowrap' }} title={u.principal ? 'Administrador principal del CRM (ADMIN_EMAIL): es superadmin siempre.' : 'Admin: puede todo. Superadmin: además puede «Ver como» otro usuario y dar este permiso.'}>
-                    <input type="checkbox" checked={!!u.superadmin} disabled={u.principal} onChange={(e) => patch(u.id, { superadmin: e.target.checked })} aria-label={`Superadmin: ${u.name}`} />Superadmin</label>
-                  : u.superadmin ? <span className="tag">Superadmin</span> : <span className="muted small">Todo</span>)
-                : roleSelect(u.role, (v) => patch(u.id, { role: v }), 'input sm', enTabla)}</td>
-              <td className="ancho">{teamsPick(teamsOf(u).map(String), (v) => patch(u.id, { teams: v.map(Number) }))}</td>
-              <td className="ancho">{ve.editable
-                ? <button type="button" className="input select-like sm" onClick={() => setQueVe(u)} title={ve.largo} aria-label={`Qué ve ${u.name}: ${ve.largo}`}>
-                  <span className="select-value">{ve.corto}</span></button>
-                : <span className="muted small" title={ve.largo}>{ve.corto}</span>}</td>
-              <td className="ancho">{u.role === 'admin'
-                ? <span className="muted small ellipsis" title="Administrador: ve todos los pipelines.">{pipelinesSummary(u)}</span>
-                : !delLadoComercial(u)
-                  ? <span className="muted small ellipsis" title="Producción y Logística no ven negocios: los pipelines no les cambian nada.">No ven negocios</span>
-                  : <MultiPick small options={meta.pipelines.map((p) => ({ value: p.id, label: p.label }))} values={meta.pipelines.filter((p) => canSeePipeline(u, p)).map((p) => p.id)}
-                    resumen={`${pipelinesSummary(u)}${aMano ? ' · a mano' : ''}`}
-                    title={`${pipelinesSummary(u)}. ${aMano ? 'Elegidos a mano para esta persona.' : 'Según sus equipos (lo que dice cada pipeline en Pipelines).'}`}
-                    ariaLabel={`Pipelines que ve ${u.name}`} onChange={(v) => patch(u.id, { pipelines: v })}
-                    pie={aMano
-                      ? <button type="button" className="cr-link" onClick={() => patch(u.id, { pipelines: null })}>Elegidos a mano · volver a «según sus equipos»</button>
-                      : <span className="muted">Según sus equipos. Al marcar o desmarcar, quedan elegidos a mano.</span>} />}</td>
-              <td className="centro"><input type="checkbox" checked={!!u.direccion} onChange={(e) => patch(u.id, { direccion: e.target.checked })} aria-label={`Dirección: ${u.name}`} /></td>
-              <td className="centro"><input type="checkbox" checked={!!u.avisos_mail} onChange={(e) => patch(u.id, { avisos_mail: e.target.checked })} aria-label={`Avisos por mail para ${u.name}`} /></td>
-              <td><input key={u.whatsapp ?? ''} className="input sm" style={{ width: '100%' }} type="tel" defaultValue={u.whatsapp ?? ''} placeholder="11 1234-5678"
-                aria-label={`WhatsApp de ${u.name}`} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (u.whatsapp ?? '')) patch(u.id, { whatsapp: v || null }); }} /></td>
-              <td className="centro"><input type="checkbox" checked={!!u.active} onChange={(e) => patch(u.id, { active: e.target.checked })} aria-label={`Activo: ${u.name}`} /></td>
-              <td className="acciones"><span className="row" style={{ gap: 2, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
-                {esDeposito(u) && <button className={`btn sm ghost icon${u.tiene_codigo ? '' : ' aviso-codigo'}`} title={u.tiene_codigo ? `Código de ingreso de ${u.name}: dar uno nuevo o sacarlo` : `${u.name} todavía no tiene código de ingreso: darle uno`}
-                  aria-label={`Código de ingreso de ${u.name}`} onClick={() => setCodigo(u)}><Icon name="key" size={14} /></button>}
-                {meta.superadmin && u.active && u.id !== meta.me.id && <button className="btn sm ghost icon" title={`Ver el CRM como ${u.name} (solo para mirar)`}
-                  aria-label={`Ver como ${u.name}`} onClick={() => verComo(u.id)}><Icon name="eye" size={14} /></button>}
-                {u.id !== meta.me.id && <button className="btn sm ghost icon danger" title={`Eliminar a ${u.name}`} aria-label={`Eliminar a ${u.name}`} onClick={() => setBorrar(u)}><Icon name="trash" size={14} /></button>}</span></td>
-            </tr>
-          );
-        })}</tbody>
-      </table></div>
-      <div className="muted small usuarios-ayuda">
+        <tbody>{visibles.map((u) => <tr key={u.id} className={u.active ? undefined : 'inactivo'}>
+          {campos(u).map((c) => <td key={c.nombre} className={c.clase}>{c.control}</td>)}
+        </tr>)}</tbody>
+      </table></div> : (
+        <ul className="equipo-lista">
+          {visibles.map((u) => <li key={u.id}>
+            <div className="equipo-persona">
+              <Avatar name={u.name} photo={u.photo_url} />
+              <div><b>{u.name}</b><small>{u.email.endsWith('@deposito.invalid') ? 'Entra con código' : u.email}</small></div>
+            </div>
+            <div>{nombresPerfiles(u)}<small>{equipos(u) || 'Sin equipo'}</small></div>
+            <div>{u.superadmin ? 'Superadmin' : u.role === 'admin' ? 'Administrador' : ROLE_LABEL[u.role]}
+              <small>{resumenVe(u, lista, meta.teams).corto}</small></div>
+            <span className={u.active ? 'activo' : 'muted'}>{u.active ? 'Activo' : 'Inactivo'}</span>
+            <button className="btn sm" disabled={bloqueado} aria-label={`Editar permisos de ${u.name}`} onClick={() => { setFallo(''); setEditando(u.id); }}>Editar</button>
+          </li>)}
+        </ul>
+      )}
+      {elegido && <Drawer title={`Permisos · ${elegido.name}`} onClose={cerrarPermisos}
+        footer={<button className="btn primary" disabled={pendiente != null} onClick={cerrarPermisos}>Listo</button>}>
+        <p className="small muted" role="status">{(pendiente === elegido.id || users.loading) ? 'Guardando…' : 'Los cambios se guardan al instante. El primer perfil y el primer equipo son los principales.'}</p>
+        {fallo && <p className="aviso bad" role="alert">{fallo}</p>}
+        {users.error && <AvisoError mensaje={users.error} reintentar={users.reload} />}
+        <div className="equipo-campos">
+          {campos(elegido).map((c) => <div key={c.nombre} className={c.clase} role="group" aria-label={c.nombre}>
+            <span>{c.nombre}</span>{c.control}
+          </div>)}
+        </div>
+      </Drawer>}
+      <details className="muted small usuarios-ayuda"><summary>Cómo funcionan los perfiles y permisos</summary>
         <p><b>Perfiles</b> (puede tener varios; el primero es el principal, con el que arranca el Hub). Admin ve y puede todo, incluida esta configuración, y va solo. Comercial (ventas) ve lo suyo, lo que no tiene propietario (para tomarlo) y lo asociado a eso, con sus tareas y conversaciones; ve el saldo y la deuda del cliente y los remitos de sus pedidos, pero no Producción, la bandeja de Entregas ni el ranking del equipo, y no importa ni exporta listas. Back office es lo mismo, más lo de las personas que atiende (en «Qué ve»): lo ve y lo edita, se lo asigna y carga cosas a su nombre. Producción y Logística ven todos los pedidos y sus pantallas; no ven negocios ni las listas de contactos y empresas (solo abren el cliente y los contactos de un pedido y los proveedores). Con perfiles de los dos lados (por ejemplo, Comercial y Producción) tiene las pantallas y lo que ven los dos.</p>
         <p><b>Depósito</b> (la mesa de producción y depósito) ve solo «Hoy en el depósito»: lo que sale y entra hoy y mañana, sin plata, vendedoras ni la parte comercial, y va solo. No necesita mail de Formas: entra con un código de 8 números que se le da con la llave de su fila y se le pasa por WhatsApp. Darle uno nuevo anula el anterior.</p>
         <p><b>Permisos</b> (para los que no son Admin): «Edita» crea y edita, «Edita y borra» además borra y restaura registros, y «Solo mira» no cambia nada. Superadmin (un Admin con la marca; el administrador principal lo es siempre): puede ver el CRM como otro usuario (el ojito), solo para mirar, y dar o sacar este permiso.</p>
         <p><b>Qué ve</b> (Comercial y Back office): lo suyo o todo y, además, lo de las personas que elijas, de a una. Sin el perfil Back office, lo de esas personas lo ve sin editarlo (la ficha dice «Solo para ver»); con Back office, lo ve, lo edita, se lo asigna y lo carga a su nombre (por ejemplo, Carmen es el back office de Mili y de Sonia). La Gerencia, en la misma ventana, es ver y editar todo lo de un equipo. Los negocios, además, solo de los pipelines que ve.</p>
         <p><b>Pipelines que ve:</b> por defecto, según sus equipos (lo que dice cada pipeline en Pipelines); al marcarlos acá quedan elegidos a mano («· a mano»; desde la misma lista se vuelve a «según sus equipos»). Producción y Logística no ven negocios. <b>Dirección:</b> su Inicio muestra los resultados de todo el equipo, aunque su perfil sea Comercial. <b>Avisos:</b> el resumen de tareas de la mañana, lo que le asignan otros y, a Logística y a los administradores, los pedidos con faltantes de entrega; arranca apagado. <b>WhatsApp:</b> cuando un cliente toca «Me gustó esto» en un catálogo, el botón de WhatsApp le escribe directo a este número (sin número, el cliente elige a quién mandarlo).</p>
-      </div>
-      {add && <Modal title="Agregar usuario" onClose={() => setAdd(false)} footer={<button className="btn primary" onClick={async () => {
-        try { await http('POST', '/users', { ...f, teams: f.teams.map(Number) }); setAdd(false); users.reload(); reload(); toast('Usuario agregado'); } catch (e) { toast((e as Error).message, true); }
+      </details>
+      {add && <Modal title="Agregar usuario" onClose={cerrarAlta} footer={<button className="btn primary" disabled={creando} onClick={async () => {
+        setCreando(true);
+        try { await http('POST', '/users', { ...f, teams: f.teams.map(Number) }); salirAlta(); users.reload(); reload(); toast('Usuario agregado'); } catch (e) { toast((e as Error).message, true); } finally { setCreando(false); }
       }}>Agregar</button>}>
         <label className="field">Nombre<input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
         <label className="field">{f.perfiles.includes('deposito') ? 'Email (opcional: el depósito entra con un código)' : 'Email'}<input className="input" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
@@ -476,9 +557,10 @@ function QueVe({ u, usuarios, onClose, onGuardado }: { u: UsuarioFila; usuarios:
       <span><b>{titulo}</b><span className="muted small">{detalle}</span></span>
     </label>
   );
+  const cerrar = useCierreAlta({ ve, extra, gerencia, bo, sumar }, yendo, onClose);
   return (
-    <Modal title={`Qué ve y edita ${u.name}`} onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
+    <Modal title={`Qué ve y edita ${u.name}`} onClose={cerrar} footer={<>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
       <button className="btn primary" disabled={yendo} onClick={guardar}>{yendo ? 'Guardando…' : 'Guardar'}</button>
     </>}>
       <div className="que-ve">
@@ -619,6 +701,7 @@ function Properties() {
 }
 
 function PropertyEditor({ type, prop, onClose, onSaved }: { type: ObjectType; prop: Property | null; onClose: () => void; onSaved: () => void }) {
+  const [ocupado, setOcupado] = useState(false);
   const toast = useToast();
   const [f, setF] = useState({ label: prop?.label ?? '', type: prop?.type ?? 'string', group_name: prop?.group_name ?? 'Información', description: prop?.description ?? '', in_create_form: !!prop?.in_create_form, required: !!prop?.required });
   // Las opciones que ya existían conservan su valor interno aunque se les cambie la etiqueta (los registros lo tienen
@@ -633,17 +716,19 @@ function PropertyEditor({ type, prop, onClose, onSaved }: { type: ObjectType; pr
       const rep = options.find((o, i) => options.findIndex((x) => x.value === o.value) !== i);
       if (rep) { toast(`La opción «${rep.label}» está repetida.`, true); return; }
     }
+    setOcupado(true);
     try {
       if (prop) await http('PATCH', `/properties/${type}/${prop.name}`, { ...f, options, archived });
       else await http('POST', `/properties/${type}`, { ...f, options });
       toast(archived ? 'Propiedad archivada' : 'Propiedad guardada');
       onSaved();
-    } catch (e) { toast((e as Error).message, true); }
+    } catch (e) { toast((e as Error).message, true); } finally { setOcupado(false); }
   };
+  const cerrar = useCierreAlta({ f, opts }, ocupado, onClose);
   return (
-    <Modal title={prop ? `Editar «${prop.label}»` : 'Nueva propiedad'} onClose={onClose} footer={<>
-      {prop && !prop.system && <button className="btn danger" onClick={() => confirm('¿Archivar la propiedad? Los valores quedan guardados.') && save(true)}>Archivar</button>}
-      <span className="grow" /><button className="btn" onClick={onClose}>Cancelar</button><button className="btn primary" onClick={() => save()}>Guardar</button>
+    <Modal title={prop ? `Editar «${prop.label}»` : 'Nueva propiedad'} onClose={cerrar} footer={<>
+      {prop && !prop.system && <button className="btn danger" disabled={ocupado} onClick={() => confirm('¿Archivar la propiedad? Los valores quedan guardados.') && save(true)}>Archivar</button>}
+      <span className="grow" /><button className="btn" onClick={cerrar}>Cancelar</button><button className="btn primary" disabled={ocupado} onClick={() => save()}>Guardar</button>
     </>}>
       <label className="field">Etiqueta<input className="input" value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} /></label>
       <label className="field">Tipo<Select className="input" disabled={!!prop} value={f.type} onChange={(e) => setF({ ...f, type: e.target.value })}>{TYPES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></label>
@@ -801,16 +886,19 @@ function Pipelines() {
 
 function NewPipeline({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const { meta } = useMeta();
+  const [ocupado, setOcupado] = useState(false);
   const toast = useToast();
   const [f, setF] = useState({ label: '', team_id: '', copy_from: '' });
+  const cerrar = useCierreAlta(f, ocupado, onClose);
   return (
-    <Modal title="Crear pipeline" onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
-      <button className="btn primary" disabled={!f.label.trim()} onClick={async () => {
+    <Modal title="Crear pipeline" onClose={cerrar} footer={<>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
+      <button className="btn primary" disabled={ocupado || !f.label.trim()} onClick={async () => {
+        setOcupado(true);
         try {
           const r = await http<{ id: string }>('POST', '/pipelines', { label: f.label, team_id: f.team_id ? Number(f.team_id) : null, copy_from: f.copy_from || undefined });
           toast('Pipeline creado'); onCreated(r.id);
-        } catch (e) { toast((e as Error).message, true); }
+        } catch (e) { toast((e as Error).message, true); } finally { setOcupado(false); }
       }}>Crear</button>
     </>}>
       <label className="field">Nombre<input className="input" autoFocus value={f.label} onChange={(e) => setF({ ...f, label: e.target.value })} placeholder="Ej.: Licitaciones" /></label>
@@ -834,20 +922,22 @@ function Pedidos() {
     try { const r = await http<SyncState & { skipped?: string }>('POST', path, body ?? {}); toast(r.skipped ?? (r.error ? `Error: ${r.error}` : 'Listo')); st.reload(); }
     catch (e) { toast((e as Error).message, true); } finally { setBusy(''); }
   };
+  const produccion = useAsync(() => http<{ replica_clickup: boolean }>('GET', '/produccion/config'), []);
   const c = st.data?.clickup;
   const f = st.data?.finnegans;
   const r = st.data?.remitos;
   const when = (s?: SyncState) => (s?.at ? fmtDate(s.at, true) : 'nunca');
   return (
-    <div className="panel"><div className="panel-head"><h2>Pedidos: ClickUp y Finnegans</h2></div><div className="panel-body stack small">
-      <p style={{ margin: 0 }}>Los pedidos salen de la lista PEC de ClickUp: cada PDV nuevo crea su pedido y su estado se mueve solo según los artículos. Antes de producción lo mueven las vendedoras y el backoffice: «Pedido confirmado», «$ Pendiente de Anticipo» (Formas Shop y No Estrés), «Pendiente Boceto Digital» y «Listo para producción». Cuando la factura de Finnegans tiene CAE se adjunta sola. Los remitos llegan de ClickUp (cuando los suben al entregar), de la app del chofer y de la ficha del pedido; Claude los lee y el pedido sabe qué falta entregar. ClickUp y Finnegans solo se leen.</p>
-      <div className="row wrap">
+    <div className="panel"><div className="panel-head"><h2>Pedidos e integraciones</h2></div><div className="panel-body stack small">
+      <p style={{ margin: 0 }}>Producción toma los pedidos de Finnegans. El estado de cada pedido se actualiza según sus artículos. Las facturas con CAE se adjuntan automáticamente. Los remitos también se pueden cargar desde la app del chofer o la ficha del pedido.</p>
+      {produccion.data?.replica_clickup && <div className="row wrap">
         <b style={{ width: 90 }}>ClickUp</b>
         {c?.configured ? <span className="grow">Última vez: {when(c)}{c.at ? ` · ${c.creados ?? 0} creados, ${c.actualizados ?? 0} actualizados${c.pendientes ? `, ${c.pendientes} PDV para las próximas corridas` : ''}${c.leyendo_lista ? ' · todavía leyendo la lista' : ''}` : ''}{c.error ? <span className="danger-text"> · {c.error}</span> : null}</span>
           : <span className="grow muted">Falta el secreto CLICKUP_TOKEN en el repo (se carga en el próximo despliegue).</span>}
         <button className="btn sm" disabled={!c?.configured || !!busy} onClick={() => go('cu', '/integrations/clickup/sync')}>{busy === 'cu' ? 'Sincronizando…' : 'Sincronizar ahora'}</button>
         <button className="btn sm ghost" disabled={!c?.configured || !!busy} onClick={() => go('cufull', '/integrations/clickup/sync', { full: true })} title="Revisa todos los PDV abiertos y los entregados de los últimos 45 días">Revisar todo</button>
-      </div>
+      </div>}
+      {produccion.error && <AvisoError mensaje={produccion.error} reintentar={produccion.reload} />}
       <div className="row wrap">
         <b style={{ width: 90 }}>Finnegans</b>
         {f?.configured ? <span className="grow">Última vez: {when(f)}{f.at ? ` · ${f.revisados ?? 0} pedidos revisados, ${f.facturas ?? 0} facturas nuevas` : ''}{f.pdf_pendientes ? ` · ${f.pdf_pendientes} PDF por bajar` : ''}{f.error ? <span className="danger-text"> · {f.error}</span> : null}</span>
@@ -1214,6 +1304,7 @@ function TagRow({ t, onEdit, onDelete }: { t: Tag; onEdit?: () => void; onDelete
 
 function TagEditor({ tag, onClose, onSaved }: { tag: Partial<Tag>; onClose: () => void; onSaved: () => void }) {
   const { meta } = useMeta();
+  const [ocupado, setOcupado] = useState(false);
   const toast = useToast();
   const [t, setT] = useState<Partial<Tag>>(tag);
   const type = (t.object_type ?? 'deal') as ObjectType;
@@ -1221,15 +1312,17 @@ function TagEditor({ tag, onClose, onSaved }: { tag: Partial<Tag>; onClose: () =
   const first = filterableProps(meta, type).find((p) => p.name !== '__tag')!;
   const blank = (): Filter => ({ prop: first.name, op: opsFor(first)[0][0] });
   const setGroups = (g: Filter[][]) => setT((x) => ({ ...x, rule: { ...x.rule, groups: g } }));
+  const cerrar = useCierreAlta(t, ocupado, onClose);
   return (
-    <Modal title={tag.id ? `Etiqueta «${tag.name}»` : 'Nueva etiqueta'} onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
-      <button className="btn primary" disabled={!t.name?.trim()} onClick={async () => {
+    <Modal title={tag.id ? `Etiqueta «${tag.name}»` : 'Nueva etiqueta'} onClose={cerrar} footer={<>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
+      <button className="btn primary" disabled={ocupado || !t.name?.trim()} onClick={async () => {
+        setOcupado(true);
         try {
           const body = { name: t.name, color: t.color, object_type: type, description: t.description, rule: { groups: groups.map((g) => g.filter((f) => f.prop)).filter((g) => g.length), pipelines: type === 'deal' ? t.rule?.pipelines ?? [] : [] } };
           await http(tag.id ? 'PUT' : 'POST', tag.id ? `/tags/${tag.id}` : '/tags', body);
           toast('Etiqueta guardada'); onSaved();
-        } catch (e) { toast((e as Error).message, true); }
+        } catch (e) { toast((e as Error).message, true); } finally { setOcupado(false); }
       }}>Guardar</button>
     </>}>
       <div className="row wrap">

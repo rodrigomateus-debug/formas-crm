@@ -1,3 +1,4 @@
+import { prepararVista } from './vuelta';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 
 // ---------- Tipos compartidos con el Worker ----------
@@ -114,14 +115,26 @@ export const recordUrl = (type: ObjectType, id: number) => `/${OBJECTS[type].pat
 // Las listas se abren limpias, en su primera pestaña, cuando se entra desde el menú u otra pantalla; y como se dejaron
 // cuando se vuelve de una ficha (por la flecha «← Negocios» o el botón de atrás) o se recarga la página. App avisa
 // cada cambio de pantalla, antes de que se dibuje la nueva.
-const esLista = (p: string) => Object.values(OBJECTS).some((o) => p === `/${o.path}`);
+const esLista = (p: string) => p === '/produccion' || Object.values(OBJECTS).some((o) => p === `/${o.path}`);
 const esFicha = (p: string) => Object.values(OBJECTS).some((o) => new RegExp(`^/${o.path}/[^/]+$`).test(p));
 const rutas = { actual: '', lista: '', soloFichas: false, volver: false };
 try {
   const nav = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
   if ((nav?.type === 'reload' || nav?.type === 'back_forward') && esLista(location.pathname)) { rutas.lista = location.pathname; rutas.soloFichas = true; }
 } catch { /* navegador sin el dato: se abre limpia */ }
-export function registrarRuta(p: string) {
+// Las fichas encadenadas conservan el acceso a la pantalla desde la que se abrió la primera.
+const destinos: Record<string, string> = {
+  '/produccion': 'Producción', '/entregas': 'Entregas', '/cronograma': 'Cronograma',
+  '/recorridos': 'Recorridos', '/tasks': 'Tareas', '/facturacion': 'Facturación',
+  '/contacts': 'Contactos', '/companies': 'Empresas', '/orders': 'Pedidos', '/deals': 'Negocios',
+  '/documentos': 'Documentos', '/productos': 'Productos', '/no-conformidades': 'No conformidades',
+  '/analiticas': 'Analíticas', '/marketing': 'Marketing', '/conversaciones': 'Conversaciones', '/': 'Inicio',
+};
+let origen: { url: string; nombre: string } | undefined;
+export const origenFicha = () => origen;
+export function registrarRuta(p: string, busqueda: string, key: string) {
+  const regreso = prepararVista(p, busqueda, key, esFicha(p));
+  origen = regreso && destinos[regreso.ruta] ? { url: regreso.url, nombre: destinos[regreso.ruta] } : undefined;
   if (p === rutas.actual) return;
   rutas.actual = p;
   rutas.volver = esLista(p) && rutas.lista === p && rutas.soloFichas;
@@ -523,17 +536,41 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], key?: string)
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
-    setState((s) => ({ ...s, loading: true }));
-    fn().then((data) => { if (key) recordar(key, data); if (alive) setState({ data, loading: false, key }); })
-      .catch((e) => alive && setState((s) => ({ ...s, error: (e as Error).message, loading: false, key })));
+    setState((s) => ({ ...s, loading: true, error: undefined }));
+    fn().then((data) => { if (alive) { if (key) recordar(key, data); setState({ data, loading: false, key }); } })
+      .catch((e) => alive && setState((s) => ({ data: s.key === key ? s.data : undefined, error: (e as Error).message, loading: false, key })));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, tick]);
   const otro = key !== undefined && state.key !== key;
   const guardado = otro && memoria.has(key) ? (memoria.get(key) as T) : undefined;
   return {
-    ...state, data: guardado ?? state.data, loading: state.loading || otro,
+    ...state, data: guardado ?? state.data, error: otro ? undefined : state.error, loading: state.loading || otro,
     fresh: !otro || guardado !== undefined, reload: () => setTick((x) => x + 1),
+  };
+}
+
+// Para listas donde mostrar la respuesta del filtro anterior puede llevar a actuar sobre otro registro.
+// Un path nulo suspende la consulta mientras se escribe. Solo se conserva la misma página durante una recarga.
+export function useConsulta<T>(path: string | null) {
+  const [estado, setEstado] = useState<{ path: string; data?: T; error?: string; loading: boolean }>();
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!path) { setEstado(undefined); return; }
+    let vigente = true;
+    setEstado((s) => ({ path, data: s?.path === path ? s.data : undefined, loading: true }));
+    http<T>('GET', path).then(
+      (data) => { if (vigente) setEstado({ path, data, loading: false }); },
+      (e: Error) => { if (vigente) setEstado({ path, error: e.message, loading: false }); },
+    );
+    return () => { vigente = false; };
+  }, [path, tick]);
+  const actual = estado?.path === path ? estado : undefined;
+  return {
+    data: actual?.data, error: actual?.error, loading: actual?.loading ?? true,
+    reload: () => setTick((n) => n + 1),
+    actualizar: (fn: (data: T) => T) => setEstado((s) =>
+      s?.path === path && s.data !== undefined ? { ...s, data: fn(s.data) } : s),
   };
 }
 
@@ -679,6 +716,13 @@ export const UNIDADES = [
   { key: 'noestres', label: 'NoEstres', team: 57393663, icon: 'smile' },
 ] as const;
 export type UnidadKey = (typeof UNIDADES)[number]['key'];
+// Mercado Libre tiene PDV de Producción, pero no un equipo en el catálogo general del CRM.
+export const UNIDADES_PRODUCCION = [
+  { key: 'FORMAS SHOP', label: 'Formas Shop', badge: 'shop' },
+  { key: 'CORPORATE', label: 'Corporate', badge: 'corporate' },
+  { key: 'NO ESTRÉS', label: 'NoEstres', badge: 'noestres' },
+  { key: 'MERCADO LIBRE', label: 'Mercado Libre', corto: 'ML' },
+] as const;
 const PEDIDO_UNIDAD: Record<string, UnidadKey> = { 'FORMAS SHOP': 'shop', CORPORATE: 'corporate', 'NO ESTRÉS': 'noestres', 'NO ESTRES': 'noestres', NOESTRES: 'noestres' };
 // La unidad escrita como viene de ClickUp o Finnegans («FORMAS SHOP», «CORPORATE», «NO ESTRÉS»): su clave.
 export const unidadDeTexto = (s: unknown): UnidadKey | undefined => PEDIDO_UNIDAD[String(s ?? '').trim().toUpperCase()];

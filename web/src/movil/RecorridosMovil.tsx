@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { http, useToast, Icon } from '../lib';
-import { useCerrarConAtras, useVolver } from './base';
+import { useVolver } from './base';
 import { lindo } from '../pages/Cronograma';
 import {
   ListaEncargos, EncargoModal, ElegirDestino, ElegirDia, DestinoElegido, Items, ElegirTipo, cuando, proximoHabil, vacio, llevaAlgo, retiraAlgo, renglones, pdvsDe, type TipoEnc,
@@ -32,8 +32,7 @@ export function RecorridosMovil() {
 
 // El encargo abierto (el modal de siempre, a pantalla completa): se cierra también con el botón Atrás.
 export function EncargoAbierto(props: { id: number; onClose: () => void; onListo: () => void }) {
-  useCerrarConAtras(props.onClose);
-  return <EncargoModal {...props} />;
+  return <EncargoModal {...props} movil />;
 }
 
 const PASOS = ['¿A dónde?', '¿Qué día?', '¿Qué hay que hacer?'];

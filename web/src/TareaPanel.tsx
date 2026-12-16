@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCerrarConAtras } from './movil/base';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, fmtDate, fmtRelative, recordUrl, userOf, Icon, OBJECTS, Cargando, type Activity, type ObjectType, type Meta } from './lib';
-import { Avatar, Drawer, Modal, MultiPick, RecordPicker, UserAvatar, toLocalInput, userOption } from './components';
+import { useProtegerSalida, Avatar, Drawer, ErrorAlta, Modal, MultiPick, RecordPicker, UserAvatar, toLocalInput, useCierreAlta, userOption } from './components';
 import { Cuerpo, Escribir, gifDe, textoPlano } from './pages/Conversacion';
 import { Select } from './Select';
 
@@ -201,19 +202,46 @@ function Pasos({ pasos, onGuardar }: { pasos: Paso[]; onGuardar: (p: Paso[]) => 
 
 // ---------- El panel de la tarea ----------
 
-export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () => void; onChange?: () => void }) {
+export function TareaPanel({ id, onClose, onChange, movil }: { movil?: boolean; id: number; onClose: () => void; onChange?: () => void }) {
   const { meta } = useMeta();
   const toast = useToast();
   const [t, setT] = useState<Activity | null>(null);
+  const [borrador, setBorrador] = useState<{ subject?: string; body?: string }>({});
+  const [guardando, setGuardando] = useState(false);
+  const sucio = (borrador.subject != null && borrador.subject !== t?.subject)
+    || (borrador.body != null && borrador.body !== t?.body);
+  useProtegerSalida(sucio, guardando);
+  const cerrar = () => {
+    if (guardando || (sucio && !confirm('Hay cambios en la tarea sin guardar. ¿Descartarlos y cerrar?'))) return false;
+    onClose();
+    return true;
+  };
+  useCerrarConAtras(cerrar, !!movil);
   const [relacionando, setRelacionando] = useState(false);
   const cargar = useCallback(() => http<Activity>('GET', `/tasks/${id}`).then(setT).catch((e) => { toast((e as Error).message, true); onClose(); }), [id]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setT(null); setRelacionando(false); cargar(); }, [cargar]);
+  useEffect(() => { setT(null); setBorrador({}); setRelacionando(false); cargar(); }, [cargar]);
   const guardar = async (patch: Record<string, unknown>) => {
     if (!t) return;
     const antes = t;
     setT({ ...t, ...patch, meta: patch.meta ? { ...t.meta, ...(patch.meta as object) } : t.meta } as Activity);
     try { const r = await http<Activity>('PATCH', `/activities/${id}`, patch); setT((x) => ({ ...r, colaboradores: x?.colaboradores, comentarios: x?.comentarios, sin_leer: x?.sin_leer })); onChange?.(); }
     catch (e) { setT(antes); toast((e as Error).message, true); }
+  };
+  const guardarTexto = async (campo: 'subject' | 'body', valor: string) => {
+    if (!t) return;
+    if (campo === 'subject') valor = valor.trim();
+    if (valor === t[campo] || (campo === 'subject' && !valor)) {
+      setBorrador((b) => ({ ...b, [campo]: undefined }));
+      return;
+    }
+    setGuardando(true);
+    try {
+      const r = await http<Activity>('PATCH', `/activities/${id}`, { [campo]: valor });
+      setT((x) => x && x.id === id ? { ...x, [campo]: r[campo] } : x);
+      setBorrador((b) => ({ ...b, [campo]: undefined }));
+      onChange?.();
+    } catch (e) { toast((e as Error).message, true); }
+    finally { setGuardando(false); }
   };
   const colaboradores = async (ids: number[]) => {
     if (!t) return;
@@ -238,7 +266,7 @@ export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () 
   const cols = t?.colaboradores ?? [];
   const libres = usuariosActivos(meta).filter((u) => u.id !== t?.owner_id && !cols.includes(u.id));
   return (
-    <Drawer title="Tarea" onClose={onClose} actions={t && (
+    <Drawer title="Tarea" onClose={cerrar} actions={t && (
       <button type="button" className={`btn sm${hecha ? '' : ' primary'}`} onClick={() => guardar({ status: hecha ? 'NOT_STARTED' : 'COMPLETED' })}>
         <Icon name="check" size={14} />{hecha ? 'Reabrir' : 'Completar'}
       </button>
@@ -248,8 +276,9 @@ export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () 
     </>}>
       {!t ? <Cargando /> : (
         <div className="tarea">
-          <textarea key={`s${t.id}`} className={`tarea-titulo${hecha ? ' hecha' : ''}`} rows={1} defaultValue={t.subject} aria-label="Título"
-            onBlur={(e) => { const v = e.target.value.trim(); if (v && v !== t.subject) guardar({ subject: v }); else e.target.value = t.subject; }}
+          <textarea key={`s${t.id}`} className={`tarea-titulo${hecha ? ' hecha' : ''}`} rows={1} value={borrador.subject ?? t.subject} aria-label="Título" readOnly={guardando}
+            onChange={(e) => setBorrador({ ...borrador, subject: e.target.value })}
+            onBlur={(e) => guardarTexto('subject', e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); } }} />
           <div className="seg tarea-estados" role="group" aria-label="Estado">
             {ESTADOS.map((e) => <button key={e.k} type="button" className={`${t.status === e.k ? 'on' : ''} ${e.cls}`} aria-pressed={t.status === e.k} onClick={() => guardar({ status: e.k })}>
@@ -291,8 +320,9 @@ export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () 
           {relacionando && <Relacionar excluir={t.links.map((l) => l.id)} onPick={(l) => relacionar(l.id)} onCancel={() => setRelacionando(false)} />}
           <div>
             <h3>Descripción</h3>
-            <textarea key={`b${t.id}`} className="input tarea-desc" rows={3} placeholder="Qué hay que hacer, links, datos…" defaultValue={t.body}
-              onBlur={(e) => { if (e.target.value !== t.body) guardar({ body: e.target.value }); }} />
+            <textarea key={`b${t.id}`} className="input tarea-desc" rows={3} placeholder="Qué hay que hacer, links, datos…" value={borrador.body ?? t.body} readOnly={guardando}
+              onChange={(e) => setBorrador({ ...borrador, body: e.target.value })}
+              onBlur={(e) => guardarTexto('body', e.target.value)} />
           </div>
           <Pasos pasos={pasosDe(t)} onGuardar={(p) => guardar({ meta: { checklist: p } })} />
           <ConversacionTarea id={t.id} onLeido={() => onChange?.()} />
@@ -313,28 +343,39 @@ export function NuevaTarea({ onClose, onCreated, inicial }: { onClose: () => voi
   const [rels, setRels] = useState<Activity['links']>(inicial?.links ?? []);
   const [relacionando, setRelacionando] = useState(false);
   const [busy, setBusy] = useState(false);
+  const cerrar = useCierreAlta({ f, cols, rels }, busy, onClose);
+  const [error, setError] = useState('');
+  const titulo = useRef<HTMLInputElement>(null);
+  const id = useId();
+  const [validar, setValidar] = useState(false);
+  const faltaTitulo = validar && !f.subject.trim();
   const crear = async () => {
-    if (!f.subject.trim()) { toast('La tarea necesita un título', true); return; }
+    if (busy) return;
+    setError('');
+    if (!f.subject.trim()) { setValidar(true); titulo.current?.focus(); return; }
     setBusy(true);
     try {
-      const t = await http<Activity>('POST', '/activities', { ...f, type: 'task', links: rels.map((r) => r.id), colaboradores: cols.map(Number) });
+      const t = await http<Activity>('POST', '/activities', { ...f, type: 'task', links: rels.map((r) => r.id), colaboradores: cols.map(Number).filter((id) => id !== f.owner_id) });
       toast('Tarea creada');
       onCreated(t);
-    } catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
+    } catch (e) { setError((e as Error).message); } finally { setBusy(false); }
   };
   return (
-    <Modal title="Nueva tarea" onClose={onClose} wide footer={<>
+    <Modal title="Nueva tarea" onClose={cerrar} wide footer={<>
       <span className="grow" />
-      <button className="btn" onClick={onClose}>Cancelar</button>
-      <button className="btn primary" disabled={busy} onClick={crear}>Crear tarea</button>
+      <button className="btn" disabled={busy} onClick={cerrar}>Cancelar</button>
+      <button className="btn primary" disabled={busy} onClick={crear}>{busy ? 'Creando…' : 'Crear tarea'}</button>
     </>}>
-      <input className="input tarea-titulo-nuevo" autoFocus placeholder="Título de la tarea" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })}
+      {error && <ErrorAlta mensaje={error} />}
+      <input ref={titulo} className="input tarea-titulo-nuevo" aria-label="Título de la tarea" aria-required="true"
+        aria-invalid={faltaTitulo} aria-describedby={faltaTitulo ? id : undefined} autoFocus placeholder="Título de la tarea" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) crear(); }} />
+      {faltaTitulo && <span id={id} role="alert" className="campo-error">Escribí el título de la tarea.</span>}
       <div className="tarea-nueva-grid">
         <label className="field">Responsable<Select className="input" value={f.owner_id} onChange={(e) => setF({ ...f, owner_id: Number(e.target.value) })}>
           {usuariosActivos(meta).map((u) => <option key={u.id} value={u.id}>{userOption(u)}</option>)}</Select></label>
         <label className="field">Colaboradores<MultiPick options={usuariosActivos(meta).filter((u) => u.id !== f.owner_id).map((u) => ({ value: String(u.id), label: u.name }))}
-          values={cols.filter((c) => Number(c) !== f.owner_id)} onChange={setCols} resumen="Nadie más" /></label>
+          values={cols.filter((c) => Number(c) !== f.owner_id)} onChange={setCols} resumen={cols.some((c) => Number(c) !== f.owner_id) ? undefined : 'Nadie más'} /></label>
         <label className="field">Vence<input className="input" type="datetime-local" value={toLocalInput(f.due_at)} onChange={(e) => e.target.value && setF({ ...f, due_at: new Date(e.target.value).toISOString() })} /></label>
         <label className="field">Prioridad<Select className="input" value={f.priority} onChange={(e) => setF({ ...f, priority: e.target.value })}>
           {PRIORIDADES.map((p) => <option key={p.k} value={p.k}>{p.label}</option>)}</Select></label>

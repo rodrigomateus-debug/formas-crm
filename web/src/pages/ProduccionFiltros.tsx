@@ -1,3 +1,4 @@
+import { useFocoFlotante } from '../components';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../lib';
@@ -308,6 +309,7 @@ export function FiltrosActivos({ f, onChange, ctx, extra }: { f: FiltrosCol; onC
   const mas = useRef<HTMLButtonElement | null>(null);
   const menuPop = useRef<HTMLDivElement>(null);
   const { style } = useFloating(mas, menuPop, menu, () => setMenu(false), 360);
+  useFocoFlotante(menu, menuPop, mas, () => setMenu(false));
   useEffect(() => {
     if (!menu) return;
     const fuera = (e: MouseEvent) => { if (!menuPop.current?.contains(e.target as Node) && !mas.current?.contains(e.target as Node)) setMenu(false); };
@@ -320,7 +322,7 @@ export function FiltrosActivos({ f, onChange, ctx, extra }: { f: FiltrosCol; onC
     <>
       <button ref={(el) => { mas.current = el; anclas.current.set('+', el); }} type="button" className={`btn qf-btn${activos.length ? ' on' : ''}`} onClick={() => setMenu(!menu)} aria-haspopup="menu" aria-expanded={menu}
         title="Filtrar los productos por familia, subfamilia, estado, cantidad, fechas, proveedor o impresor">
-        <Icon name="filter" size={15} />Filtros{activos.length ? ` (${activos.length})` : ''}
+        <Icon name="filter" size={15} />Filtros por columna{activos.length ? ` (${activos.length})` : ''}
       </button>
       {extra}
       {activos.length > 0 && (
@@ -335,10 +337,10 @@ export function FiltrosActivos({ f, onChange, ctx, extra }: { f: FiltrosCol; onC
         </div>
       )}
       {menu && createPortal(
-        <div ref={menuPop} className="popover" role="menu" style={{ ...style, minWidth: 200 }}>
+        <div ref={menuPop} className="popover" role="group" aria-label="Filtrar por" style={{ ...style, minWidth: 200 }}>
           <div className="grp">Filtrar por</div>
-          {COLUMNAS.filter((c) => !DEL_PDV.includes(c)).map((c) => <div key={c} className="opt" role="menuitem" tabIndex={0} onClick={() => { setMenu(false); setAbierto(c); }}
-            onKeyDown={(e) => { if (e.key === 'Enter') { setMenu(false); setAbierto(c); } }}>{NOMBRE_COL[c]}{activo(f, c) && <span className="small muted" style={{ marginLeft: 'auto' }}>✓</span>}</div>)}
+          {COLUMNAS.filter((c) => !DEL_PDV.includes(c)).map((c) => <button key={c} type="button" className="opt" onClick={() => { setMenu(false); setAbierto(c); }}
+            >{NOMBRE_COL[c]}{activo(f, c) && <span className="small muted" style={{ marginLeft: 'auto' }}>✓</span>}</button>)}
         </div>,
         document.body,
       )}

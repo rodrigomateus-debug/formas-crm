@@ -1,3 +1,4 @@
+import { usePosiciones } from './vuelta';
 import { useEffect, useRef, useState, type KeyboardEvent as TeclaEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -42,8 +43,21 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   const [menu, setMenu] = useState(false);
   const loc = useLocation();
   // Antes de dibujar la pantalla nueva: así cada lista sabe si se vuelve a ella desde una ficha o se entra de cero.
-  registrarRuta(loc.pathname);
+  registrarRuta(loc.pathname, loc.search, loc.key);
+  const principal = usePosiciones();
   useEffect(() => setMenu(false), [loc.pathname]);
+  useEffect(() => {
+    if (!menu) return;
+    document.querySelector<HTMLElement>('.sidebar.open .brand')?.focus();
+    const cerrar = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { setMenu(false); return; }
+      if (e.key !== 'Escape' || e.defaultPrevented || document.querySelector('[role="dialog"], .me-menu')) return;
+      setMenu(false);
+      document.querySelector<HTMLButtonElement>('.menu-btn')?.focus();
+    };
+    document.addEventListener('keydown', cerrar);
+    return () => document.removeEventListener('keydown', cerrar);
+  }, [menu]);
   const [tasks, setTasks] = useState<number | null>(null);
   useEffect(() => {
     http<{ total: number }>('GET', `/tasks${qs({ due: 'today', limit: 1 })}`).then((r) => setTasks(r.total)).catch(() => {});
@@ -127,7 +141,9 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   const sinLeer = useNoLeidas();
   return (
     <div className="shell">
-      <nav className={`sidebar${menu ? ' open' : ''}`} aria-label="Menú principal">
+      <a href="#contenido" className="saltar-menu">Saltar al contenido</a>
+      {menu && <button className="menu-fondo" aria-label="Cerrar menú" tabIndex={-1} onClick={() => setMenu(false)} />}
+      <nav id="navegacion" className={`sidebar${menu ? ' open' : ''}`} aria-label="Menú principal">
         {/* El logo lleva a Inicio, como en cualquier sistema (pedido de Rodrigo del 01/12/2026); si ya está en Inicio, cierra el menú. */}
         <Link to="/" className="brand" aria-label="Formas Hub: ir a Inicio" title="Ir a Inicio" onClick={() => setMenu(false)}><img src="/formas-logo-white.png" alt="" /><span>Hub</span></Link>
         {/* Solo esto se scrollea: el logo arriba y el nombre abajo quedan fijos (pedido de Rodrigo del 15/12/2026). */}
@@ -147,13 +163,14 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
             administradores), Claude conectado, el tema y cerrar sesión. Ya no van sueltos en el menú. */}
         <UserMenu name={meta.me.name} email={meta.me.email} photo={meta.me.photo_url} admin={meta.me.role === 'admin'} superadmin={!!meta.superadmin} mirando={!!meta.real_user} />
       </nav>
-      <div className="main">
+      <div className="main" id="contenido" tabIndex={-1} ref={principal}>
         {meta.real_user && <VerComoCartel />}
         <header className="topbar">
-          <button className="btn ghost icon menu-btn" onClick={() => setMenu(!menu)} aria-label="Abrir menú"><Icon name="menu" size={20} /></button>
+          <button className="btn ghost icon menu-btn" onClick={() => setMenu(!menu)} aria-label="Abrir menú" aria-controls="navegacion" aria-expanded={menu}><Icon name="menu" size={20} /></button>
           <GlobalSearch />
           <span className="grow" />
           {/* Notificaciones (Notificaciones.tsx): menciones, respuestas, asignaciones y faltantes de entrega. */}
+          <Chispin />
           <Campanita />
           {puedeVolver && <button type="button" className="btn" onClick={() => usarVersionCompleta(false)}>Versión celular</button>}
           <CreateMenu />
@@ -182,14 +199,12 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {(logistica || meta.me.role === 'admin') && <Route path="/choferes" element={<ChoferesPage />} />}
           {!marketing && <Route path="/no-conformidades" element={<NoConformidadesPage />} />}
           <Route path="/settings/*" element={<Settings />} />
-          <Route path="/:objectPath" element={produccion ? <SoloPedidos sinPedidos={sinPedidos} /> : <ObjectIndex />} />
-          <Route path="/:objectPath/:id" element={<RecordPage />} />
+          <Route path="/:objectPath/:id?" element={<RutaCrm operaciones={produccion} sinPedidos={sinPedidos} />} />
+          <Route path="*" element={<PaginaNoDisponible />} />
         </Routes>
         {/* Al pie: la barra de las vistas (BarraVista en vistas.tsx) se dibuja acá cuando la pantalla tiene vistas. */}
         <div id="barra-vista" />
       </div>
-      {/* Chispín, abajo a la derecha: el buzón de ideas para mejorar el Hub (Chispin.tsx). */}
-      <Chispin />
       {/* La llamada de la charla semanal: ventana grande o cajita en la esquina; cambiar de pantalla no la corta. */}
       <LlamadaCharla />
     </div>
@@ -198,10 +213,23 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
 
 // Perfiles Producción y Logística: de las listas, solo Pedidos (las fichas de un cliente o proveedor se abren desde el pedido).
 // Solo Logística, ni esa: al Cronograma, su pantalla de entrada.
-function SoloPedidos({ sinPedidos }: { sinPedidos: boolean }) {
-  const { objectPath } = useParams();
-  if (sinPedidos) return <Navigate to="/cronograma" replace />;
-  return objectPath === 'orders' ? <ObjectIndex /> : <Navigate to="/orders" replace />;
+function RutaCrm({ operaciones, sinPedidos }: { operaciones: boolean; sinPedidos: boolean }) {
+  const { objectPath, id } = useParams();
+  if (!Object.values(OBJECTS).some((o) => o.path === objectPath)) return <PaginaNoDisponible />;
+  if (id) return /^\d+$/.test(id) ? <RecordPage key={`${objectPath}/${id}`} /> : <PaginaNoDisponible />;
+  if (operaciones && sinPedidos) return <Navigate to="/cronograma" replace />;
+  if (operaciones && objectPath !== 'orders') return <Navigate to="/orders" replace />;
+  return <ObjectIndex />;
+}
+
+function PaginaNoDisponible() {
+  return (
+    <main className="content">
+      <h1>Página no disponible</h1>
+      <p>Revisá el enlace o elegí una sección del menú.</p>
+      <Link to="/">Volver a Inicio</Link>
+    </main>
+  );
 }
 
 // «Crear»: contacto, empresa, negocio y pedido (Producción y Logística, solo pedido) y, para todos los que cargan, un

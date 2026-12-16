@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { AvisoError } from '../components';
+import { memo, useLayoutEffect, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BotonColapsar } from '../vistaControles';
 import { Link } from 'react-router-dom';
 import {
@@ -46,9 +47,19 @@ export function useColapso(key: string, vacias: boolean) {
   useEffect(() => { setInvertidas(new Set()); }, [vacias, key]);
   const llave = (id: string, total: number) => `${id}:${total === 0 ? 1 : 0}`;
   const cerrada = (id: string, total: number) => (vacias ? (total === 0) !== invertidas.has(llave(id, total)) : manual.has(id));
-  const alternar = (id: string, total: number) => (vacias
-    ? setInvertidas((s) => { const n = new Set(s); const k = llave(id, total); n.has(k) ? n.delete(k) : n.add(k); return n; })
-    : toggleManual(id));
+  const alternar = (id: string, total: number) => {
+    const foco = document.activeElement;
+    const columna = foco?.closest('.col');
+    const tablero = columna?.closest('.board');
+    const indice = tablero ? [...tablero.querySelectorAll('.col')].indexOf(columna!) : -1;
+    if (vacias) setInvertidas((s) => { const n = new Set(s); const k = llave(id, total); n.has(k) ? n.delete(k) : n.add(k); return n; });
+    else toggleManual(id);
+    if (tablero && indice >= 0) requestAnimationFrame(() => {
+      const nueva = tablero.querySelectorAll<HTMLElement>('.col')[indice];
+      if (!nueva || document.activeElement !== document.body && document.activeElement !== foco) return;
+      (nueva.matches('.collapsed') ? nueva : nueva.querySelector<HTMLElement>('.col-fold'))?.focus();
+    });
+  };
   return { cerrada, alternar };
 }
 
@@ -80,7 +91,7 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
   pipelineId: string; q: string; groups?: Filter[][]; sort?: string; dir?: 'asc' | 'desc'; onSort: (sort: string, dir: 'asc' | 'desc') => void;
   tools?: ReactNode; search: string; onSearch: (s: string) => void; closedDays?: number;
   openId?: number | null; onOpen?: (id: number, compose?: Activity['type']) => void; reloadKey?: number;
-  selected?: Set<number>; onSelect?: (id: number) => void; onTotal?: (n: number) => void; onResumen?: (r: ReactNode) => void; onCreate?: (defaults: Record<string, unknown>) => void;
+  selected?: Set<number>; onSelect?: (id: number) => void; onTotal?: (n?: number) => void; onResumen?: (r: ReactNode) => void; onCreate?: (defaults: Record<string, unknown>) => void;
 }) {
   const { meta } = useMeta();
   const toast = useToast();
@@ -93,20 +104,30 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
   const url = `/board${qs(params)}`;
   const board = useAsync(() => http<{ pipeline: Pipeline; columns: Column[] }>('GET', url),
     [pipelineId, q, closedDays, JSON.stringify(groups ?? []), sort, dir, reloadKey], url);
+  const datos = search === q && board.fresh && !board.error ? board.data : undefined;
+  // Cada respuesta inicia una versión. Una página tardía nunca se agrega a la siguiente consulta.
+  const version = useRef(0);
   const [cols, setCols] = useState<Column[]>([]);
   const pipe = meta.pipelines.find((p) => p.id === pipelineId);
   const cardProps = useMemo(() => (pipe?.config.card_props?.length ? pipe.config.card_props : ['amount', 'closedate']), [pipe]);
   // Las tarjetas no se vuelven a dibujar si no cambiaron: lo que hacen al tocarlas lo leen de acá.
   const acciones = useRef<CardActions>({});
   acciones.current = { onOpen, onSelect, setDragId };
-  useEffect(() => { if (board.data) setCols(board.data.columns); }, [board.data]);
+  useLayoutEffect(() => {
+    version.current++;
+    setLoadingMore(null);
+    setCols(datos?.columns ?? []);
+    setDragId(null);
+    setOver(null);
+    if (!datos) { onTotal?.(undefined); onResumen?.(null); }
+  }, [datos, url, reloadKey]);
   const sum = cols.reduce((a, c) => ({ n: a.n + c.total, amount: a.amount + c.amount, weighted: a.weighted + c.weighted }), { n: 0, amount: 0, weighted: 0 });
-  useEffect(() => { if (board.data) onTotal?.(sum.n); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sum.n, board.data]);
+  useEffect(() => { if (datos) onTotal?.(sum.n); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sum.n, datos]);
   // Total y ponderado, en la barra de abajo al lado de cuántos negocios hay: un solo lugar (pedido de Rodrigo del 10/12/2026).
   useEffect(() => {
-    if (board.data) onResumen?.(<><span className="sep">·</span>Total <b className="num">{fmtMoney(sum.amount) || '$ 0'}</b><span className="sep">·</span>Ponderado <b className="num">{fmtMoney(sum.weighted) || '$ 0'}</b></>);
+    if (datos) onResumen?.(<><span className="sep">·</span>Total <b className="num">{fmtMoney(sum.amount) || '$ 0'}</b><span className="sep">·</span>Ponderado <b className="num">{fmtMoney(sum.weighted) || '$ 0'}</b></>);
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [sum.amount, sum.weighted, board.data]);
+  }, [sum.amount, sum.weighted, datos]);
   useEffect(() => () => onResumen?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const move = async (dealId: number, stage: Stage, extra: Record<string, unknown> = {}) => {
@@ -137,11 +158,15 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
 
   // «Cargar más»: las siguientes tarjetas de esa columna, con el mismo filtro y orden.
   const loadMore = async (c: Column) => {
+    const pedido = version.current;
     setLoadingMore(c.stage.id);
     try {
       const r = await http<{ deals: Card[] }>('GET', `/board${qs({ ...params, stage: c.stage.id, offset: c.deals.length })}`);
+      if (version.current !== pedido) return;
+      if (!Array.isArray(r.deals)) throw new Error('El Hub no devolvió las tarjetas de esta columna.');
       setCols((cs) => cs.map((x) => (x.stage.id === c.stage.id ? { ...x, deals: [...x.deals, ...r.deals.filter((d) => !x.deals.some((y) => y.id === d.id))] } : x)));
-    } catch (e) { toast((e as Error).message, true); } finally { setLoadingMore(null); }
+    } catch (e) { if (version.current === pedido) toast((e as Error).message, true); }
+    finally { if (version.current === pedido) setLoadingMore(null); }
   };
 
   const drop = (c: Column) => ({
@@ -162,11 +187,14 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
         <BotonVacias value={vacias} onChange={onVacias} />
         <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar negocios…" aria-label="Buscar" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
       </div>
-      <div className={`board${!board.data || board.fresh ? '' : ' cargando'}`} aria-busy={board.loading}>
-        {!board.data && !board.error && <Cargando />}
-        {cols.map((c) => (colapso.cerrada(c.stage.id, c.total) ? (
+      {board.error && <AvisoError mensaje={board.error} reintentar={board.reload} />}
+      <div className="board" aria-busy={board.loading}>
+        {!datos && !board.error && <Cargando />}
+        {datos && cols.map((c) => (colapso.cerrada(c.stage.id, c.total) ? (
           <div key={c.stage.id} className={`col collapsed${over === c.stage.id ? ' over' : ''}`} {...drop(c)} onClick={() => colapso.alternar(c.stage.id, c.total)}
-            title={`${c.stage.label}: ${c.total} · ${fmtMoney(c.amount) || '$ 0'}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${c.stage.label}`}>
+            title={`${c.stage.label}: ${c.total} · ${fmtMoney(c.amount) || '$ 0'}. Clic para mostrar.`} role="button" tabIndex={0}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
+            aria-label={`Mostrar la columna ${c.stage.label}`}>
             <Icon name="chevron" size={14} />
             <span className="n num">{c.total}</span>
             <span className="vlabel">{c.stage.label}</span>

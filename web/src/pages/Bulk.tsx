@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { http, qs, useMeta, useToast, propsOf, propOf, stageOf, faltanObligatorias, OBJECTS, Icon, type Filter, type ObjectType, type Property } from '../lib';
-import { Modal, PropertyInput, StageSelect, userOption } from '../components';
+import { http, qs, recordUrl, useMeta, useToast, propsOf, propOf, stageOf, faltanObligatorias, OBJECTS, Icon, type Filter, type ObjectType, type Property } from '../lib';
+import { useProtegerSalida, useCierreAlta, Modal, PropertyInput, StageSelect, userOption } from '../components';
 import { Select } from '../Select';
 import { AgregarALista } from './Segmentos';
 import { veEmailMarketing } from './EmailMarketing';
@@ -12,47 +12,125 @@ import { PermisoEnLote } from './PermisoLote';
 
 export type Selection = { ids: Set<number>; all: boolean };
 type Failed = { id: number; name?: string; error: string };
+type Resultado = {
+  verb: string; body: Record<string, unknown>; done: number; failed: Failed[];
+  borrados: number[]; sinConfirmar: number[]; pendientes: number[]; error?: string;
+};
 type Kind = '' | 'assign' | 'edit' | 'tasks' | 'result' | 'lista' | 'permiso';
 
 export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone }: {
-  type: ObjectType; sel: Selection; total?: number; query: { q?: string; groups?: Filter[][] };
+  type: ObjectType; sel: Selection; total?: number; query: { q?: string; groups?: Filter[][]; pipeline?: string; closed_days?: number };
   onClear: () => void; onSelectAll?: () => void; onDone: () => void;
 }) {
   const { meta } = useMeta();
   const toast = useToast();
   const [show, setShow] = useState<Kind>('');
   const [progress, setProgress] = useState<string>('');
-  const [result, setResult] = useState<{ done: number; failed: Failed[]; verb: string } | null>(null);
+  useProtegerSalida(false, !!progress);
+  const [result, setResult] = useState<Resultado | null>(null);
   const count = sel.all && total != null ? total : sel.ids.size;
   const word = count === 1 ? OBJECTS[type].single.toLowerCase() : OBJECTS[type].plural.toLowerCase();
 
-  const ids = async () => (sel.all ? (await http<{ ids: number[] }>('GET', `/records/${type}/ids${qs({ q: query.q, groups: query.groups?.length ? query.groups : undefined })}`)).ids : [...sel.ids]);
-
-  const run = async (verb: string, body: Record<string, unknown>) => {
-    setShow('');
-    try {
-      const all = await ids();
-      let done = 0;
-      const failed: Failed[] = [];
-      for (let i = 0; i < all.length; i += 200) {
-        setProgress(`${verb}: ${Math.min(i + 200, all.length).toLocaleString('es-AR')} de ${all.length.toLocaleString('es-AR')}…`);
-        const r = await http<{ updated?: number; tasks?: number; archived?: number; failed: Failed[] }>('POST', `/records/${type}/batch`, { ids: all.slice(i, i + 200), ...body });
-        done += (r.updated ?? 0) + (r.tasks ?? 0) + (r.archived ?? 0);
-        failed.push(...(r.failed ?? []));
-      }
-      setProgress('');
-      if (failed.length) { setResult({ done, failed, verb }); setShow('result'); } else toast(`${verb}: ${done.toLocaleString('es-AR')} listos`);
-      onDone();
-    } catch (e) { setProgress(''); toast((e as Error).message, true); }
+  const ids = async () => {
+    if (!sel.all) return [...sel.ids];
+    const tablero = type === 'deal' && query.closed_days != null;
+    const ruta = tablero ? '/board' : `/records/${type}/ids`;
+    const { ids } = await http<{ ids: number[] }>('GET', ruta + qs({
+      ...query, groups: query.groups?.length ? query.groups : undefined, ids: tablero ? 1 : undefined,
+    }));
+    if (ids.length !== total || new Set(ids).size !== total) {
+      throw new Error('La selección cambió. Actualizá la vista y revisá la cantidad antes de continuar.');
+    }
+    return ids;
   };
 
+  // Un lote sin respuesta pudo haberse aplicado. Nunca reenviarlo al continuar con el resto.
+  const run = async (verb: string, body: Record<string, unknown>, anterior?: Resultado) => {
+    if (progress) return;
+    setShow('');
+    setProgress('Preparando la selección…');
+    let all: number[];
+    try { all = anterior?.pendientes ?? await ids(); }
+    catch (e) {
+      setProgress('');
+      toast(`No se inició la operación. ${(e as Error).message}`, true);
+      return;
+    }
+    const resumen: Resultado = {
+      verb, body, done: anterior?.done ?? 0, failed: [...(anterior?.failed ?? [])],
+      borrados: [...(anterior?.borrados ?? [])], sinConfirmar: [...(anterior?.sinConfirmar ?? [])], pendientes: [],
+    };
+    for (let i = 0; i < all.length; i += 200) {
+      const lote = all.slice(i, i + 200);
+      setProgress(`Procesando ${i + 1}–${i + lote.length} de ${all.length.toLocaleString('es-AR')}…`);
+      try {
+        const r = await http<{ updated?: number; tasks?: number; archived?: number; failed: Failed[] }>('POST', `/records/${type}/batch`, { ids: lote, ...body });
+        const listos = (r.updated ?? 0) + (r.tasks ?? 0) + (r.archived ?? 0);
+        if (!Array.isArray(r.failed) || listos + r.failed.length !== lote.length) throw new Error('La respuesta del Hub está incompleta.');
+        resumen.done += listos;
+        resumen.failed.push(...r.failed);
+        if (body.archive) {
+          const errores = new Set(r.failed.map((f) => f.id));
+          resumen.borrados.push(...lote.filter((id) => !errores.has(id)));
+        }
+      } catch (e) {
+        const cancelado = (e as { data?: { cancelado?: boolean } }).data?.cancelado;
+        if (!cancelado) resumen.sinConfirmar.push(...lote);
+        resumen.pendientes = all.slice(cancelado ? i : i + lote.length);
+        resumen.error = cancelado ? 'Cancelaste la operación. Se detuvo el envío.' : (e as Error).message;
+        break;
+      }
+    }
+    setProgress('');
+    if (resumen.borrados.length || resumen.failed.length || resumen.sinConfirmar.length || resumen.pendientes.length) {
+      setResult(resumen);
+      setShow('result');
+    } else toast(`${verb}: ${resumen.done.toLocaleString('es-AR')} listos`);
+    onDone();
+  };
+
+  if (show === 'result' && result) {
+    const cerrar = () => { setShow(''); setResult(null); };
+    return (
+      <Modal title={result.verb} onClose={cerrar} footer={<>
+        <button className="btn" onClick={cerrar}>Cerrar</button>
+        {!!result.pendientes.length && <button className="btn primary" onClick={() => run(result.verb, result.body, result)}>
+          Enviar solo los {result.pendientes.length.toLocaleString('es-AR')} pendientes
+        </button>}
+      </>}>
+        <strong>{result.done.toLocaleString('es-AR')} confirmados · {result.failed.length} con error · {result.sinConfirmar.length} sin confirmar · {result.pendientes.length} sin enviar</strong>
+        {result.error && <div role="alert" className="aviso warn">{result.error}</div>}
+        {!!result.borrados.length && <FichasBorradas type={type} ids={result.borrados} />}
+        {!!result.sinConfirmar.length && <details>
+          <summary>Revisar los registros sin confirmación</summary>
+          <p>El Hub pudo haber aplicado estos cambios. Revisalos antes de repetir la acción. Al continuar se envían únicamente los pendientes.</p>
+          <div className="row wrap">{result.sinConfirmar.map((id) =>
+            <a key={id} href={recordUrl(type, id)} target="_blank" rel="noopener noreferrer">#{id}</a>)}</div>
+        </details>}
+        {!!result.failed.length && <div className="stack" style={{ gap: 4 }}>
+          {result.failed.map((f) => <div key={f.id} className="small"><b>{f.name ?? f.id}</b>: {f.error}</div>)}
+        </div>}
+      </Modal>
+    );
+  }
+  if (progress) return <Modal title="Operación en curso">
+    <div role="status">{progress}</div>
+    <p className="small muted">Esperá a que termine para revisar el resultado.</p>
+  </Modal>;
+  if (!count || (sel.all && total == null)) return null;
+  if (meta.real_user || meta.me.role === 'viewer') return (
+    <div className="bulkbar">
+      <b>{count.toLocaleString('es-AR')} {word} · Solo lectura</b>
+      <button className="btn sm ghost" onClick={onClear}>Deseleccionar</button>
+    </div>
+  );
   return (
     <div className="bulkbar">
       <b>{count.toLocaleString('es-AR')} {word} seleccionados</b>
       {!sel.all && onSelectAll && total != null && total > sel.ids.size && (
         <button className="btn sm ghost" onClick={onSelectAll}>Seleccionar los {total.toLocaleString('es-AR')}</button>
       )}
-      {progress ? <span className="small muted">{progress}</span> : <>
+      <>
         {propOf(meta, type, 'owner_id') && <button className="btn sm" onClick={() => setShow('assign')}>Asignar</button>}
         <button className="btn sm" onClick={() => setShow('edit')}>Editar</button>
         <button className="btn sm" onClick={() => setShow('tasks')}>Crear tareas</button>
@@ -64,32 +142,35 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
           }}><Icon name="trash" size={14} />Borrar</button>
         )}
         <button className="btn sm ghost" onClick={onClear}>Deseleccionar</button>
-      </>}
+      </>
       {show === 'assign' && <AssignModal label={type === 'order' ? 'Comercial' : 'Propietario'} count={count} onClose={() => setShow('')} onSave={(owner) => run('Asignados', { props: { owner_id: owner } })} />}
       {show === 'edit' && <BulkEdit type={type} count={count} onClose={() => setShow('')} onSave={(props) => run('Actualizados', { props })} />}
       {show === 'tasks' && <TasksModal type={type} count={count} onClose={() => setShow('')} onSave={(task) => run('Tareas creadas', { task })} />}
       {show === 'permiso' && <PermisoEnLote count={count} ids={ids} onClose={() => setShow('')} onListo={() => { setShow(''); onDone(); }} />}
       {show === 'lista' && <AgregarALista count={count} ids={ids} onClose={() => setShow('')} onListo={() => { setShow(''); onClear(); }} />}
-      {show === 'result' && result && (
-        <Modal title={`${result.verb}: ${result.done.toLocaleString('es-AR')} listos, ${result.failed.length.toLocaleString('es-AR')} no`} onClose={() => setShow('')}
-          footer={<button className="btn primary" onClick={() => setShow('')}>Entendido</button>}>
-          <p className="muted small" style={{ margin: 0 }}>Estos no se cambiaron (el resto sí):</p>
-          <div className="stack" style={{ gap: 4, maxHeight: 360, overflow: 'auto' }}>
-            {result.failed.slice(0, 100).map((f) => <div key={f.id} className="small"><b>{f.name ?? f.id}</b>: {f.error}</div>)}
-            {result.failed.length > 100 && <div className="small muted">y {result.failed.length - 100} más.</div>}
-          </div>
-        </Modal>
-      )}
     </div>
   );
+}
+
+function FichasBorradas({ type, ids }: { type: ObjectType; ids: number[] }) {
+  const [limite, setLimite] = useState(50);
+  return <details open>
+    <summary>Fichas borradas ({ids.length.toLocaleString('es-AR')})</summary>
+    <p>Para recuperar un registro, abrí su ficha en otra pestaña y elegí «Restaurar».</p>
+    <div className="row wrap">
+      {ids.slice(0, limite).map((id) => <a key={id} href={recordUrl(type, id)} target="_blank" rel="noopener noreferrer">#{id}</a>)}
+      {ids.length > limite && <button className="btn sm" onClick={() => setLimite((n) => n + 50)}>Ver más</button>}
+    </div>
+  </details>;
 }
 
 function AssignModal({ label, count, onClose, onSave }: { label: string; count: number; onClose: () => void; onSave: (owner: number | null) => void }) {
   const { meta } = useMeta();
   const [owner, setOwner] = useState<string>(String(meta.me.id));
+  const cerrar = useCierreAlta(owner, false, onClose);
   return (
-    <Modal title={`Asignar ${count.toLocaleString('es-AR')}`} onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
+    <Modal title={`Asignar ${count.toLocaleString('es-AR')}`} onClose={cerrar} footer={<>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
       <button className="btn primary" onClick={() => onSave(owner ? Number(owner) : null)}>Asignar</button>
     </>}>
       <label className="field">{label}
@@ -112,10 +193,14 @@ function BulkEdit({ type, count, onClose, onSave }: { type: ObjectType; count: n
   const p = editable.find((x) => x.name === prop)!;
   const stage = type === 'deal' && prop === 'dealstage' && value ? stageOf(meta, value)?.stage : undefined;
   const needs = stage ? faltanObligatorias(stage, {}).map((n) => propOf(meta, 'deal', n)).filter(Boolean) as Property[] : [];
-  const ready = value != null && value !== '' ? needs.every((n) => extra[n.name] != null && extra[n.name] !== '') : true;
+  const ready = value != null && String(value).trim() !== '' && needs.every((n) => extra[n.name] != null && extra[n.name] !== '');
+  const cerrar = useCierreAlta({ prop, value, extra }, false, onClose);
   return (
-    <Modal title={`Editar ${count.toLocaleString('es-AR')}`} onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
+    <Modal title={`Editar ${count.toLocaleString('es-AR')}`} onClose={cerrar} footer={<>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
+      {!p.required && prop !== 'dealstage' && <button className="btn danger" onClick={() => {
+        if (confirm(`¿Vaciar «${p.label}» en ${count} registros?`)) onSave({ [prop]: null });
+      }}>Vaciar campo</button>}
       <button className="btn primary" disabled={!ready} onClick={() => onSave({ [prop]: value, ...extra })}>Actualizar</button>
     </>}>
       <label className="field">Propiedad
@@ -139,10 +224,11 @@ function TasksModal({ type, count, onClose, onSave }: { type: ObjectType; count:
   const tomorrow = new Date(Date.now() + 86_400_000);
   const [f, setF] = useState({ subject: `Seguimiento: {nombre}`, due: tomorrow.toISOString().slice(0, 10), task_type: 'todo', priority: 'none', owner: 'record', body: '' });
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
+  const cerrar = useCierreAlta(f, false, onClose);
   return (
-    <Modal title={`Crear una tarea en cada uno (${count.toLocaleString('es-AR')})`} onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
-      <button className="btn primary" disabled={!f.subject.trim()} onClick={() => onSave({
+    <Modal title={`Crear una tarea en cada uno (${count.toLocaleString('es-AR')})`} onClose={cerrar} footer={<>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
+      <button className="btn primary" disabled={!f.subject.trim() || !f.due} onClick={() => onSave({
         subject: f.subject, due_at: new Date(`${f.due}T10:00:00`).toISOString(), task_type: f.task_type, priority: f.priority, owner: f.owner, body: f.body,
       })}>Crear tareas</button>
     </>}>

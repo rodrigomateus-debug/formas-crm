@@ -524,3 +524,24 @@ body.movil .drawer-head { padding-top: calc(14px + env(safe-area-inset-top)); }
 .m-estado > svg { flex: none; }
 .m-datos-hoja { border: 1px solid var(--ui-line); border-radius: var(--r-control); overflow: hidden; }
 .m-opciones-largas { max-height: 50vh; overflow: auto; }
+
+/* Áreas táctiles y foco visibles aun con el teclado del teléfono desplegado. */
+.m-shell :is(.m-chips .chip, .m-ver, .m-ico-btn, .m-yo, .m-atras, .m-top .btn.icon) { min-height: 44px; }
+.m-shell :is(.m-ico-btn, .m-yo, .m-atras, .m-top .btn.icon) { min-width: 44px; }
+.m-shell :is(input.input,textarea.input,select.input), .m-hoja .input { font-size: 16px; }
+.m-shell .m-chips-scroll { scroll-snap-type: x proximity; scroll-padding-inline: 16px; padding-block: 4px; }
+.m-chips-scroll .chip { scroll-snap-align: start; }
+.m-shell .m-tab { min-width: 0; }
+.m-shell .m-tab.active { box-shadow: inset 0 3px var(--accent-ink); font-weight: 600; }
+.m-shell .m-pag, .m-hoja-cuerpo { scroll-padding-block: 12px calc(20px + env(safe-area-inset-bottom)); }
+.m-top .m-top-tit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 400px) {
+  .m-shell .m-top { padding-inline: 8px; gap: 4px; }
+  .m-shell .m-chips { gap: 6px; }
+  .m-shell .m-chips .chip { padding-inline: 11px; }
+}
+
+.m-paginador { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; text-align: center; }
+.m-paginador .btn { min-height: 44px; padding-inline: 10px; }
+.m-tareas-filtros { grid-template-columns: .75fr 1.2fr 1.1fr 1fr; }
+.m-tareas-filtros .m-seg-op { min-height: 44px; padding: 4px 2px; font-size: 13px; }

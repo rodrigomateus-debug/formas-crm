@@ -34,7 +34,7 @@ asignar a mano los renglones de un remito (o repartir uno de varios pedidos; la 
 ## Producción (pedido de Rodrigo del 18/11/2026)
 
 El perfil **Producción** tiene su versión celular (`ProduccionMovil.tsx`) para seguir los PDV y cambiarlos en el momento.
-Mismos permisos que en la compu; todo lo que se cambia se guarda en ClickUp (`PATCH /produccion/:task`). Barra abajo:
+Consulta las cuatro unidades y guarda los cambios con los mismos permisos que la computadora (`PATCH /produccion/:task`).
 **Hoy · Producción · ＋ · Pedidos · Chat**.
 
 - **Hoy**: sus PDV atrasados, sus entregas de la semana, lo que entra y sale hoy (del Cronograma), sus tareas y «Te
@@ -44,7 +44,7 @@ Mismos permisos que en la compu; todo lo que se cambia se guarda en ClickUp (`PA
 - **Ficha del PDV**: pactada, **entrega real** (se cambia), **quién lo tiene** (pasa también a sus artículos abiertos),
   la conversación del equipo y el pedido. Cada artículo abre una hoja con el **estado** (los de ClickUp, en botones),
   sus **fechas** (ingreso y retiro del proveedor, egreso y retiro del impresor…, con atajos Hoy/Mañana/próximos días),
-  **proveedor**, **impresor** y asignados. Las unidades sueltas que se siguen en ClickUp solo se reasignan.
+  **proveedor**, **impresor** y asignados. La edición respeta los permisos del pedido.
 - **＋**: encargo al recorrido y tarea. **Menú**: Tareas, Cronograma del día (el mismo **Día** de Logística, con marcar
   hecho, chofer y cambiar de día), Recorridos y encargos, Producción completa (tablero, OC, filtros: versión de
   escritorio) y Notas de productos.
@@ -93,8 +93,9 @@ Barra abajo: **Hoy · Clientes · ＋ · Ventas · Chat**. Arriba, el avatar (me
   archivos y fotos desde el teléfono) y **Detalle**: «Encargo para este pedido» (con la empresa como destino), artículos con
   su estado de producción, la entrega, los **logos de la empresa** (se suben desde ahí), factura y remitos, contactos y
   negocio.
-- **Tareas** (menú del avatar o «Todas las tareas» en Hoy): Hoy (las vencidas aparte, arriba) · Próximas (por día) ·
-  Hechas. Se tildan (con «Deshacer») y se pasan un día con un toque; al tocar una se abre el panel de siempre (estado,
+- En **Tareas** se ven las propias y las que tienen al usuario como colaborador. Se puede elegir Hoy, Próximas,
+  Sin fecha o Hechas. Cada página tiene hasta 50 tareas. En contactos, empresas, negocios y pedidos son 30 registros.
+  Las tareas se tildan con «Deshacer» y se pueden pasar un día con un toque. Al tocar una se abre el panel de siempre (estado,
   responsable, colaboradores, vencimiento, relacionada con, descripción, pasos y comentarios), a pantalla completa. Las
   tareas de Hoy también se abren así.
 - **Chat**: la bandeja de las conversaciones que sigue, Sin leer (si hay) · Todas, con el último mensaje, quién lo

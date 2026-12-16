@@ -1,3 +1,6 @@
+import { useCerrarConAtras } from '../movil/base';
+import { AvisoError, useCierreAlta } from '../components';
+import { useEstadoVista } from '../vuelta';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Bultos } from '../bultos';
 import { useSearchParams } from 'react-router-dom';
@@ -173,10 +176,11 @@ function Agenda({ version, puede, onNuevo, onAbrir, onCambio }: { version: numbe
   const [datos, setDatos] = useState<{ hoy: string; dias: DiaAgenda[] } | null>(null);
   const [juntando, setJuntando] = useState<string | null>(null);
   const [error, setError] = useState('');
-  const [buscar, setBuscar] = useState('');
-  const [zona, setZona] = useState<Zona | 'otros' | null>(null);
-  useEffect(() => { http<{ hoy: string; dias: DiaAgenda[] }>('GET', `/recorridos/agenda${qs({ dias: 8 })}`).then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message)); }, [version]);
-  if (error) return <div className="aviso warn small">{error}</div>;
+  const [buscar, setBuscar] = useEstadoVista('buscar', '');
+  const [zona, setZona] = useEstadoVista<Zona | 'otros' | null>('zona', null);
+  const [intento, recargar] = useState(0);
+  useEffect(() => { http<{ hoy: string; dias: DiaAgenda[] }>('GET', `/recorridos/agenda${qs({ dias: 8 })}`).then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message)); }, [version, intento]);
+  if (error) return <AvisoError mensaje={error} reintentar={() => recargar(intento + 1)} />;
   if (!datos) return <div className="empty plain">Cargando los próximos días…</div>;
   // «¿Es el mismo lugar?»: sus encargos van a la parada elegida, o quedan aparte y no se vuelve a preguntar.
   async function juntar(fecha: string, p: ParadaAgenda, con: SitioJuntar | null) {
@@ -301,16 +305,19 @@ export function ListaEncargos({ version, onAbrir }: { version: number; onAbrir: 
   const { meta } = useMeta();
   const toast = useToast();
   const organiza = meta.me.role === 'admin' || (meta.me.role !== 'viewer' && (tienePerfil(meta.me, 'logistica') || tienePerfil(meta.me, 'produccion')));
-  const [todos, setTodos] = useState(false);
-  const [estado, setEstado] = useState('');
-  const [historial, setHistorial] = useState(false);
+  const [todos, setTodos] = useEstadoVista('todos', false);
+  const [estado, setEstado] = useEstadoVista('estado', '');
+  const [historial, setHistorial] = useEstadoVista('historial', false);
   const [datos, setDatos] = useState<Encargo[] | null>(null);
   const [error, setError] = useState('');
+  const [intento, recargar] = useState(0);
   useEffect(() => {
+    let vigente = true;
     const hoy = hoyIso();
     http<{ encargos: Encargo[] }>('GET', `/recorridos/encargos${qs({ todos: todos ? '1' : undefined, estado: estado || undefined, desde: historial ? sumar(hoy, -182) : sumar(hoy, -14), hasta: sumar(hoy, 90) })}`)
-      .then((r) => { setDatos(r.encargos); setError(''); }, (e) => setError((e as Error).message));
-  }, [todos, estado, historial, version]);
+      .then((r) => { if (vigente) { setDatos(r.encargos); setError(''); } }, (e) => { if (vigente) { setDatos(null); setError((e as Error).message); } });
+    return () => { vigente = false; };
+  }, [todos, estado, historial, version, intento]);
   const hoy = hoyIso();
   const grupos = useMemo(() => {
     const m = new Map<string, Encargo[]>();
@@ -336,7 +343,7 @@ export function ListaEncargos({ version, onAbrir }: { version: number; onAbrir: 
         <span className="grow" />
         <label className="small row" style={{ gap: 6 }}><input type="checkbox" checked={historial} onChange={(e) => setHistorial(e.target.checked)} />Últimos 6 meses</label>
       </div>
-      {error && <div className="aviso warn small">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={() => recargar(intento + 1)} />}
       {!datos && !error && <Cargando />}
       {datos && !datos.length && <div className="empty plain">{todos ? 'No hay encargos con ese filtro.' : 'Todavía no cargaste encargos. Con «Nuevo encargo» le pedís algo al recorrido de un día.'}</div>}
       <div className="rc-lista">
@@ -376,7 +383,7 @@ function AdminRecorridos({ abierto = false }: { abierto?: boolean }) {
   const { meta } = useMeta();
   const [cfg, setCfg] = useState<{ remito_pv: string; remito_ultimo: number } | null>(null);
   const [ultimo, setUltimo] = useState('');
-  const [meses, setMeses] = useState('6');
+  const [meses, setMeses] = useEstadoVista('meses', '6');
   const [res, setRes] = useState<{ pestañas: string[]; filas: number; en_el_hub: number; quienes: Array<{ nombre: string; filas: number; user_id: number | null }> } | null>(null);
   const [alias, setAlias] = useState<Record<string, string>>({});
   const [ocupado, setOcupado] = useState(false);
@@ -454,7 +461,7 @@ export interface EncargoInicial {
   destino?: DestinoOpcion | null; fecha?: string; llevar?: ItemForm[]; retirar?: ItemForm[]; record_id?: number | null; notas?: string;
   muestra?: { id: number; viaje: string; viaje_nombre: string; queda_nombre: string };
 }
-export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; inicial?: EncargoInicial; onClose: () => void; onListo: () => void }) {
+export function EncargoModal({ id, inicial, onClose, onListo, movil }: { movil?: boolean; id?: number; inicial?: EncargoInicial; onClose: () => void; onListo: () => void }) {
   const toast = useToast();
   const { meta } = useMeta();
   const [enc, setEnc] = useState<Encargo | null>(null);
@@ -520,15 +527,17 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
 
   const titulo = enc ? `Encargo a ${lindo(enc.destino)}` : 'Nuevo encargo';
   const pdvsDestino = pdvsDe(destino);
+  const cerrar = useCierreAlta({ destino, fecha, llevar, retirar, tipo, extra, aNombre }, ocupado, onClose, !id || !!enc);
+  useCerrarConAtras(cerrar, !!movil);
   if (id && !enc) return <Modal title="Encargo" onClose={onClose}>{error ? <div className="aviso warn small">{error}</div> : <Cargando />}</Modal>;
   return (
-    <Modal wide title={titulo} onClose={onClose} footer={<>
+    <Modal wide title={titulo} onClose={cerrar} footer={<>
       {enc && editable && enc.estado !== 'cancelado' && <button type="button" className="btn ghost danger" disabled={ocupado} onClick={() => cambiarEstado('cancelado')}>Cancelar encargo</button>}
       {enc && organiza && enc.origen === 'hub' && enc.estado !== 'hecho' && <button type="button" className="btn ghost" disabled={ocupado} onClick={() => cambiarEstado('hecho')}><Icon name="check" size={14} />Marcar hecho</button>}
       {enc && enc.estado !== 'pendiente' && enc.origen === 'hub' && (organiza || (esSuyo && enc.estado === 'cancelado')) && <button type="button" className="btn ghost" disabled={ocupado} onClick={() => cambiarEstado('pendiente')}>Volver a pendiente</button>}
       {enc && enc.origen === 'hub' && enc.llevar.length + enc.retirar.length > 0 && <button type="button" className="btn ghost" onClick={() => abrirRemito(enc.id, toast)}><Icon name="printer" size={14} />{enc.remito ? `Remito ${enc.remito}` : 'Remito de traslado'}</button>}
       <span className="grow" />
-      <button type="button" className="btn" onClick={onClose}>{editable ? 'Cancelar' : 'Cerrar'}</button>
+      <button type="button" className="btn" onClick={cerrar}>{editable ? 'Cancelar' : 'Cerrar'}</button>
       {editable && <button type="button" className="btn primary" disabled={ocupado || !destino} onClick={guardar}>{enc ? 'Guardar' : 'Cargar encargo'}</button>}
     </>}>
       <div className="rc-modal">

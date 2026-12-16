@@ -8,7 +8,7 @@ Claude (MCP) y una API compatible con la de HubSpot para que los tableros sigan 
 - Cómo pasar los tableros (formas-tablero, formas-shop-tablero) al CRM: [docs/CAMBIO-TABLEROS.md](docs/CAMBIO-TABLEROS.md).
 - Por qué Cloudflare, cuánto aguanta (prueba con el volumen de 5 años) y cuándo revisarlo: [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md).
 - Remitos (ClickUp, ficha del pedido y app del chofer), lectura con Claude y qué falta entregar: [docs/REMITOS.md](docs/REMITOS.md).
-- Producción (la vista de ClickUp de Ceci y Sole en el CRM, editable; arranca con Formas Shop): [docs/PRODUCCION.md](docs/PRODUCCION.md).
+- Producción (pedidos y artículos de las cuatro unidades en el Hub): [docs/PRODUCCION.md](docs/PRODUCCION.md).
 - Servicios (envío, setup de logo, «Artículos varios»: renglones que se cobran pero no se producen): [docs/PRODUCCION.md](docs/PRODUCCION.md#servicios-los-renglones-que-no-se-producen).
 - Productos con talle (una prenda en varios talles es un solo producto, con el desglose de talles en su rama; solo talles de prendas, nunca colores ni materiales): [docs/TALLES.md](docs/TALLES.md).
 - Login propio con «Ingresar con Google» y el Design System de Formas, en lugar de la pantalla de Cloudflare Access, y cómo ponerlo en marcha: [docs/LOGIN.md](docs/LOGIN.md).
@@ -71,6 +71,10 @@ npm test
 ```
 
 La prueba de Gmail necesita las variables de `node test/gmail-dev-vars.mjs` (y reiniciar `npm run dev`); sin eso se saltea.
+
+Para probar la interfaz local con la cuenta de desarrollo de administrador, ejecutá `node --test test/ui.cjs`
+con Playwright y Chromium instalados. Si usás el Chromium del sistema, indicá su ruta en `CHROMIUM_PATH`.
+Estas pruebas interceptan las escrituras y simulan fallos de red y listas largas. Se ejecutan por separado de `npm test`.
 
 ## Publicar en Cloudflare (una sola vez)
 

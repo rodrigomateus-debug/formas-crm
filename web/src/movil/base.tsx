@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useEstadoVista } from '../vuelta';
 import { Icon, useMeta } from '../lib';
 import { refrescarNoLeidas } from '../pages/Conversacion';
 
@@ -54,7 +55,7 @@ export function useCarga<T>(pedir: () => Promise<T>, deps: unknown[]) {
     return () => { vivo = false; };
   }, [llave, n, vuelto]); // eslint-disable-line react-hooks/exhaustive-deps
   const recargar = useCallback(() => setN((x) => x + 1), []);
-  return { datos, error, recargar, setDatos };
+  return { datos: ultima.current === llave ? datos : null, error: ultima.current === llave ? error : '', recargar, setDatos };
 }
 
 // Lo que se muestra cuando algo no cargó: el motivo y «Reintentar» (nunca «no hay nada»).
@@ -69,6 +70,34 @@ export function Fallo({ error, onReintentar, chico }: { error: string; onReinten
 }
 
 // ---------- Navegación ----------
+
+export function usePaginaMovil(filtros: unknown[], limite: number) {
+  const clave = JSON.stringify(filtros);
+  const [pagina, cambiar] = useEstadoVista('pagina-movil', { clave, offset: 0 });
+  const offset = clave === pagina.clave ? pagina.offset : 0;
+  const botones = (total: number) => {
+    if (!offset && total <= limite) return null;
+    const ir = (n: number, boton: HTMLElement) => {
+      const zona = boton.closest<HTMLElement>('.m-pag');
+      if (zona) { zona.scrollTop = 0; zona.tabIndex = -1; zona.focus({ preventScroll: true }); }
+      cambiar({ clave, offset: Math.max(0, n) });
+    };
+    return <nav className="m-paginador" aria-label="Páginas">
+      <button type="button" className="btn" disabled={!offset} onClick={(e) => ir(offset - limite, e.currentTarget)}>Anterior</button>
+      <span role="status">{offset < total ? `${offset + 1}–${Math.min(offset + limite, total)} de ${total}` : 'Fin de la lista'}</span>
+      <button type="button" className="btn" disabled={offset + limite >= total} onClick={(e) => ir(offset + limite, e.currentTarget)}>Siguiente</button>
+    </nav>;
+  };
+  const ajustar = (total: number) => cambiar({ clave, offset: Math.max(0, Math.floor((total - 1) / limite) * limite) });
+  return { offset, botones, ajustar };
+}
+
+export function useMostrarMas(filtros: unknown[], tamano: number) {
+  const clave = JSON.stringify(filtros);
+  const [pagina, setPagina] = useEstadoVista('cantidad-movil', { clave, cantidad: tamano });
+  const hasta = clave === pagina.clave ? pagina.cantidad : tamano;
+  return [hasta, () => setPagina({ clave, cantidad: hasta + tamano })] as const;
+}
 
 // Volver: atrás si se llegó navegando dentro de la app; si se entró directo (un link de un mail o una notificación, la app
 // recién abierta), a `alt`. Antes, «Volver» dejaba la pantalla en blanco o fuera de la app.
@@ -86,20 +115,25 @@ export function useVolver() {
 // si se cerró porque se fue a otra pantalla, no se toca el historial.
 let hojasAbiertas = 0;
 const esPasoDeHoja = () => !!(window.history.state as { hojaMovil?: boolean } | null)?.hojaMovil;
-export function useCerrarConAtras(onClose: () => void) {
+export function useCerrarConAtras(onClose: () => void, activo = true) {
   const cerrar = useRef(onClose);
   cerrar.current = onClose;
   useEffect(() => {
+    if (!activo) return;
     hojasAbiertas++;
     if (!esPasoDeHoja()) window.history.pushState({ ...(window.history.state ?? {}), hojaMovil: true }, '');
-    const alVolver = () => cerrar.current();
+    const alVolver = () => {
+      // Si conserva el borrador, el siguiente Atrás debe volver a preguntar en esta misma pantalla.
+      const aceptado: unknown = cerrar.current();
+      if (aceptado === false && !esPasoDeHoja()) window.history.pushState({ ...(window.history.state ?? {}), hojaMovil: true }, '');
+    };
     window.addEventListener('popstate', alVolver);
     return () => {
       window.removeEventListener('popstate', alVolver);
       hojasAbiertas--;
       window.setTimeout(() => { if (hojasAbiertas === 0 && esPasoDeHoja()) window.history.back(); }, 0);
     };
-  }, []);
+  }, [activo]);
 }
 
 // ¿Puede cargar y cambiar cosas? No con el rol «Solo mira» ni mirando como otro usuario: esos botones no se muestran.

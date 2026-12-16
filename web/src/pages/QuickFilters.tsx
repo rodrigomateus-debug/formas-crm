@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useMeta, propOf, UNIDADES, Icon, type Filter, type ObjectType } from '../lib';
+import { useMeta, propOf, UNIDADES, Icon, type Filter, type ObjectType, type UnidadKey } from '../lib';
 import { Avatar, UnidadBadge } from '../components';
 import { CalendarioRango, fechaCorta } from '../Fecha';
 
@@ -142,17 +142,24 @@ export function CobroFilter({ value, onChange }: { value: Cobro[]; onChange: (v:
 }
 
 // Unidad de negocio (Formas Shop, Corporate, NoEstres): varias a la vez, con su ícono y color. Se usa también en Tareas.
-export function UnidadFilter({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  const sel = UNIDADES.filter((u) => value.includes(u.key));
+const unidadesBase = UNIDADES.map(({ key, label }) => ({ key, label, badge: key }));
+export function UnidadFilter({ value, onChange, opciones = unidadesBase, reset = 'Cualquiera' }: {
+  value: string[]; onChange: (v: string[]) => void; reset?: string;
+  opciones?: readonly { key: string; label: string; badge?: UnidadKey; corto?: string }[];
+}) {
+  const sel = opciones.filter((u) => value.includes(u.key));
   return (
-    <Pop label={sel.length ? <>Unidad{sel.map((u) => <UnidadBadge key={u.key} k={u.key} compact />)}</> : 'Unidad de negocio'} on={sel.length > 0}>
+    <Pop label={sel.length ? <>Unidad{sel.map((u) => u.badge ? <UnidadBadge key={u.key} k={u.badge} compact />
+      : <span key={u.key} title={u.label} aria-label={u.label}>{u.corto ?? u.label}</span>)}</> : 'Unidad de negocio'} on={sel.length > 0}>
       {() => (
         <div className="stack" style={{ gap: 0 }}>
-          {UNIDADES.map((u) => (
+          {opciones.map((u) => (
             <label key={u.key} className="opt"><input type="checkbox" checked={value.includes(u.key)}
-              onChange={() => onChange(value.includes(u.key) ? value.filter((x) => x !== u.key) : [...value, u.key])} /><UnidadBadge k={u.key} /></label>
+              onChange={() => onChange(value.includes(u.key) ? value.filter((x) => x !== u.key) : [...value, u.key])} />{u.badge ? <UnidadBadge k={u.badge} /> : u.label}</label>
           ))}
-          {value.length > 0 && <button className="btn sm ghost" style={{ alignSelf: 'flex-start', marginTop: 4 }} onClick={() => onChange([])}>Cualquiera</button>}
+          {value.length > 0 && <button className="btn sm ghost" style={{ alignSelf: 'flex-start', marginTop: 4 }} onClick={() => onChange([])}>
+            {reset}
+          </button>}
         </div>
       )}
     </Pop>

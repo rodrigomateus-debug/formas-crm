@@ -1,3 +1,4 @@
+import { useEstadoVista } from '../vuelta';
 import { useMemo, useState } from 'react';
 import { juntarTalles, lineasMovs, textoTalles } from '../talles';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -49,7 +50,7 @@ const avance = (ps: Parada[]) => ({
 function useAcciones(recargar: () => void) {
   const toast = useToast();
   return {
-    // Marcar hechos (o pendientes) los artículos y encargos: los artículos cambian de estado en ClickUp.
+    // Marcar hechos (o pendientes) los artículos y encargos: los artículos cambian de estado.
     async hecho(movs: Mov[], encs: Encargo[], hecho: boolean, nombre: string, deshacer?: () => void) {
       const porTipo = new Map<Tipo, Mov[]>();
       for (const m of movs) if (m.hecho !== hecho) porTipo.set(m.tipo, [...(porTipo.get(m.tipo) ?? []), m]);
@@ -57,7 +58,7 @@ function useAcciones(recargar: () => void) {
         let cambiados = 0;
         for (const [tipo, ms] of porTipo) for (let i = 0; i < ms.length; i += TANDA) cambiados += (await http<{ cambiados: number }>('POST', '/cronograma/hecho', { ...idsYLugares(ms.slice(i, i + TANDA)), tipo, hecho })).cambiados;
         for (const e of encs.filter((x) => (x.estado === 'hecho') !== hecho)) await http('PATCH', `/recorridos/encargos/${e.id}`, { estado: hecho ? 'hecho' : 'pendiente' });
-        toast(!hecho ? `${nombre}: quedó pendiente.` : `${nombre}: hecho.${cambiados ? ` ${cambiados === 1 ? 'El artículo cambió' : `${cambiados} artículos cambiaron`} de estado en ClickUp.` : ''}`, false,
+        toast(!hecho ? `${nombre}: quedó pendiente.` : `${nombre}: hecho.${cambiados ? ` ${cambiados === 1 ? 'El artículo cambió' : `${cambiados} artículos cambiaron`} de estado.` : ''}`, false,
           deshacer ? { label: 'Deshacer', onClick: deshacer } : undefined);
       } catch (e) { toast(`${(e as Error).message} Puede haber quedado a medias: revisalo.`, true); }
       recargar();
@@ -71,12 +72,12 @@ function useAcciones(recargar: () => void) {
       } catch (e) { toast((e as Error).message, true); }
       recargar();
     },
-    // Pasar a otro día: la fecha se escribe en ClickUp (o en el encargo).
+    // Pasar a otro día: se guarda la fecha del artículo o del encargo.
     async mover(t: Tarjeta | Encargo, fecha: string) {
       try {
         if ('movs' in t) {
           for (let i = 0; i < t.movs.length; i += TANDA) await http('POST', '/cronograma/mover', { ...idsYLugares(t.movs.slice(i, i + TANDA)), tipo: t.tipo, fecha });
-          toast(`${t.pdv}: ${carrilDe(t.tipo).uno.toLowerCase()} pasó al ${diaCorto(fecha)}. Ya está en ClickUp.`);
+          toast(`${t.pdv}: ${carrilDe(t.tipo).uno.toLowerCase()} pasó al ${diaCorto(fecha)}.`);
         } else {
           await http('PATCH', `/recorridos/encargos/${t.id}`, { fecha });
           toast(`Encargo a ${lindo(t.destino)}: pasó al ${diaCorto(fecha)}.`);
@@ -265,13 +266,14 @@ export function DiaMovil() {
 }
 
 function MovimientosDia({ v, dia, pendientes, onPendientes, recargar }: { v: Vista | null; dia: string; pendientes: boolean; onPendientes: (x: boolean) => void; recargar: () => void }) {
+  const escritura = usePuedeEscribir();
   const navigate = useNavigate();
   const acciones = useAcciones(recargar);
-  const [q, setQ] = useState('');
+  const [q, setQ] = useEstadoVista('movimientos-q', '');
   const [hoja, setHoja] = useState<null | { chofer: Tarjeta | Encargo } | { dia: Tarjeta | Encargo }>(null);
   const [encargo, setEncargo] = useState<number | null>(null);
   if (!v) return <Cargando />;
-  const puede = v.puede_editar;
+  const puede = escritura && v.puede_editar;
   const texto = q.trim().toLowerCase();
   const movs = v.movimientos.filter((m) => m.fecha === dia && (!pendientes || !m.hecho) && (!texto || [m.npdv, m.cliente, m.articulo, m.lugar].some((x) => (x ?? '').toLowerCase().includes(texto))));
   const ts = tarjetas(movs);
@@ -363,12 +365,13 @@ function MovimientosDia({ v, dia, pendientes, onPendientes, recargar }: { v: Vis
 
 // Lo que está listo para entregar y todavía no tiene día: se le pone uno.
 function SinFecha({ v, onCambio }: { v: Vista | null; onCambio: () => void }) {
+  const escritura = usePuedeEscribir();
   const toast = useToast();
   // Una prenda en varios talles es un producto: un renglón y un «Poner día» para todos sus talles (talles.ts).
   const [elegir, setElegir] = useState<Vista['sin_fecha'] | null>(null);
   if (!v) return <Cargando />;
   const poner = async (ids: string[], fecha: string, pdv: string) => {
-    try { await http('POST', '/cronograma/mover', { ids, tipo: 'entrega', fecha }); toast(`PDV ${pdv}: entrega el ${diaCorto(fecha)}. Ya está en ClickUp.`); }
+    try { await http('POST', '/cronograma/mover', { ids, tipo: 'entrega', fecha }); toast(`PDV ${pdv}: entrega el ${diaCorto(fecha)}.`); }
     catch (e) { toast((e as Error).message, true); }
     onCambio();
   };
@@ -382,7 +385,7 @@ function SinFecha({ v, onCambio }: { v: Vista | null; onCambio: () => void }) {
         return (
           <div key={s.task_id} className="m-item">
             <div className="m-item-txt"><b>{lindo(s.cliente) || `PDV ${s.npdv}`}</b><small className="muted">PDV {s.npdv ?? '—'} · {que}</small></div>
-            {v.puede_editar && <button type="button" className="btn sm" onClick={() => setElegir(ss)}><Icon name="calendar" size={14} />Poner día</button>}
+            {escritura && v.puede_editar && <button type="button" className="btn sm" onClick={() => setElegir(ss)}><Icon name="calendar" size={14} />Poner día</button>}
           </div>
         );
       })}
@@ -392,6 +395,7 @@ function SinFecha({ v, onCambio }: { v: Vista | null; onCambio: () => void }) {
 }
 
 function RutaDia({ dia, recorrido, onRecorrido, onCambio }: { dia: string; recorrido: number | null; onRecorrido: (n: number) => void; onCambio: () => void }) {
+  const escritura = usePuedeEscribir();
   const carga = useCarga(() => http<Ruta>('GET', `/cronograma/ruta${qs({ fecha: dia })}`), [dia]);
   const recargar = () => { carga.recargar(); onCambio(); };
   const acciones = useAcciones(recargar);
@@ -405,7 +409,7 @@ function RutaDia({ dia, recorrido, onRecorrido, onCambio }: { dia: string; recor
   const activa = rutas.find((r) => r.n === recorrido) ?? rutas[0];
   const ps = activa ? paradasDe(d, activa.n) : [];
   const a = avance(ps);
-  const puede = d.puede_editar;
+  const puede = escritura && d.puede_editar;
   return (
     <>
       {rutas.length > 1 && (
@@ -496,7 +500,7 @@ function RutaDia({ dia, recorrido, onRecorrido, onCambio }: { dia: string; recor
 // ---------- Entregas: los remitos para revisar ----------
 
 export function EntregasMovil() {
-  const [tab, setTab] = useState<'revisar' | 'revisados'>('revisar');
+  const [tab, setTab] = useEstadoVista<'revisar' | 'revisados'>('remitos-tab', 'revisar');
   const carga = useCarga(() => http<{ remitos: Remito[]; lector?: boolean }>('GET', tab === 'revisar' ? '/remitos/revisar' : '/remitos/revisados'), [tab]);
   const lista = carga.datos?.remitos ?? null;
   return (

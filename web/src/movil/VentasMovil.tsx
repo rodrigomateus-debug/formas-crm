@@ -1,3 +1,5 @@
+import { usePaginaMovil } from './base';
+import { useCierreAlta } from '../components';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
@@ -79,18 +81,17 @@ export function NegociosLista() {
   const [texto, setTexto] = useState(q);
   const dq = useDebounced(texto, 250);
   useEffect(() => { if (dq.trim() !== q) cambiar({ q: dq.trim() || null }); }, [dq]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [hasta, setHasta] = useState(PAGINA);
   const [alta, setAlta] = useState(false);
   const abiertas = pipe?.stages.filter((s) => !s.is_closed) ?? [];
   const cerradas = pipe?.stages.filter((s) => s.is_closed) ?? [];
-  useEffect(() => { setHasta(PAGINA); }, [pipe?.id, etapa, q, quien]);
+  const { offset, botones } = usePaginaMovil([pipe?.id, etapa, q, quien], PAGINA);
   const carga = useCarga(async () => {
     if (!pipe) return { results: [] as Con[], total: 0 };
     const ids = etapa === 'abiertos' ? abiertas.map((s) => s.id) : etapa === 'cerrados' ? cerradas.map((s) => s.id) : [etapa];
     const dueno = quien === 'mios' ? [{ prop: 'owner_id', op: 'eq', value: meta.me.id }] : quien === 'libres' ? [{ prop: 'owner_id', op: 'unknown' }] : [];
     const filters = [{ prop: 'pipeline', op: 'eq', value: pipe.id }, ...dueno, { prop: 'dealstage', op: 'in', values: ids }];
-    return http<{ results: Con[]; total: number }>('GET', `/records/deal${qs({ q: q || undefined, filters, sort: etapa === 'cerrados' ? 'closedate' : 'hs_lastmodifieddate', dir: 'desc', limit: hasta, with: 'company' })}`);
-  }, [pipe?.id, etapa, q, quien, hasta, meta.me.id]);
+    return http<{ results: Con[]; total: number }>('GET', `/records/deal${qs({ q: q || undefined, filters, sort: etapa === 'cerrados' ? 'closedate' : 'hs_lastmodifieddate', dir: 'desc', limit: PAGINA, offset, with: 'company' })}`);
+  }, [pipe?.id, etapa, q, quien, offset, meta.me.id]);
   const lista = carga.datos?.results ?? null;
   const total = carga.datos?.total ?? 0;
   const suma = (lista ?? []).reduce((a, r) => a + (Number(r.props.amount) || 0), 0);
@@ -124,9 +125,9 @@ export function NegociosLista() {
       {lista && lista.length > 0 && (
         <div className="m-sec">
           {lista.map((r) => <TarjetaNegocio key={r.id} r={r} />)}
-          {total > lista.length && <button type="button" className="m-ver" onClick={() => setHasta((h) => h + PAGINA)}>Ver más ({total - lista.length})</button>}
         </div>
       )}
+      {lista && botones(total)}
       {alta && <AltaNegocio pipelineId={pipe?.id} onClose={() => setAlta(false)} />}
     </div>
   );
@@ -338,8 +339,9 @@ export function AltaNegocio({ pipelineId, empresa, asociar = [], onClose }: { pi
     } catch (e) { toast((e as Error).message, true); setOcupado(false); }
   }
   const set = (k: string, v: unknown) => setF((x) => ({ ...x, [k]: v }));
+  const cerrar = useCierreAlta({ pid, sid, f, montoTxt, emp }, ocupado, onClose);
   return (
-    <Hoja titulo="Nuevo negocio" onClose={onClose}>
+    <Hoja titulo="Nuevo negocio" onClose={cerrar}>
       <form className="m-form" onSubmit={(e) => { e.preventDefault(); crear(); }}>
         <label className="field">Nombre del negocio<input className="input" autoFocus value={String(f.dealname ?? '')} onChange={(e) => set('dealname', e.target.value)} placeholder="Termos con logo para fin de año" enterKeyHint="next" /></label>
         {empresa ? <div className="small muted">Para {empresa.name}.</div> : <ElegirEmpresa valor={emp} onElegir={setEmp} />}
@@ -383,12 +385,11 @@ export function PedidosLista() {
   const [texto, setTexto] = useState(q);
   const dq = useDebounced(texto, 250);
   useEffect(() => { if (dq.trim() !== q) cambiar('q', dq.trim() || null); }, [dq]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [hasta, setHasta] = useState(PAGINA);
-  useEffect(() => { setHasta(PAGINA); }, [q, mios]);
+  const { offset, botones } = usePaginaMovil([q, mios], PAGINA);
   const carga = useCarga(() => {
     const filters = mios ? [{ prop: 'owner_id', op: 'eq', value: meta.me.id }] : [];
-    return http<{ results: Con[]; total: number }>('GET', `/records/order${qs({ q: q || undefined, filters, sort: 'hs_lastmodifieddate', dir: 'desc', limit: hasta, with: 'company' })}`);
-  }, [q, mios, hasta, meta.me.id]);
+    return http<{ results: Con[]; total: number }>('GET', `/records/order${qs({ q: q || undefined, filters, sort: 'hs_lastmodifieddate', dir: 'desc', limit: PAGINA, offset, with: 'company' })}`);
+  }, [q, mios, offset, meta.me.id]);
   const lista = carga.datos?.results ?? null;
   const total = carga.datos?.total ?? 0;
   return (
@@ -407,9 +408,9 @@ export function PedidosLista() {
       {lista && lista.length > 0 && (
         <div className="m-sec">
           {lista.map((r) => <TarjetaPedido key={r.id} r={r} />)}
-          {total > lista.length && <button type="button" className="m-ver" onClick={() => setHasta((h) => h + PAGINA)}>Ver más ({total - lista.length})</button>}
         </div>
       )}
+      {lista && botones(total)}
     </div>
   );
 }

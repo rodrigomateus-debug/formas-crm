@@ -1,3 +1,5 @@
+import { AvisoError, useCierreAlta } from '../components';
+import { useEstadoVista } from '../vuelta';
 import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
@@ -140,7 +142,7 @@ export default function DocumentosPage() {
       </div>
       {pestana === 'visitantes' && <Visitantes onAbrir={abrir} />}
       {pestana === 'biblioteca' && <>
-      {error && <div className="tag bad">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!docs && !error && <Cargando />}
       {docs && !docs.length && <div className="panel"><div className="panel-body muted">Todavía no hay documentos. Subí un PDF para empezar.</div></div>}
       {docs && docs.length > 0 && (
@@ -230,7 +232,7 @@ function Visitantes({ onAbrir }: { onAbrir: (id: number) => void }) {
       <p className="muted small" style={{ marginTop: 0, maxWidth: 760 }}>
         Personas que abrieron un documento con un mail que no está en el CRM (sobre todo desde el enlace general, que pide el mail). No se cargan solas: si te interesa, convertila en contacto y sus visitas pasan a su ficha.
       </p>
-      {error && <div className="tag bad">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!lista && !error && <Cargando />}
       {lista && !lista.length && <div className="panel"><div className="panel-body muted">No hay visitantes sin contacto.</div></div>}
       {lista && lista.length > 0 && (
@@ -295,9 +297,10 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
       onListo(d.id);
     } catch (e) { toast((e as Error).message, true); setEnviando(false); }
   };
+  const cerrar = useCierreAlta({ nombre, categoria, archivo }, enviando, onClose);
   return (
-    <Modal title="Subir PDF" onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
+    <Modal title="Subir PDF" onClose={cerrar} footer={<>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
       <button className="btn primary" disabled={!archivo || enviando} onClick={enviar}>{enviando ? 'Subiendo…' : 'Subir'}</button>
     </>}>
       <div className="stack" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -398,9 +401,9 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
   const [d, setD] = useState<Detalle | null>(null);
   const [error, setError] = useState('');
   const [nuevo, setNuevo] = useState(false);
-  const [vista, setVista] = useState<'clientes' | 'sinabrir' | 'internas'>('clientes');
+  const [vista, setVista] = useEstadoVista<'clientes' | 'sinabrir' | 'internas'>(`vista-${id}`, 'clientes');
   const [sel, setSel] = useState<string | null>(null);
-  const cargar = () => http<Detalle>('GET', `/documentos/${id}`).then(setD, (e) => setError((e as Error).message));
+  const cargar = () => http<Detalle>('GET', `/documentos/${id}`).then((d) => { setError(''); setD(d); }, (e) => setError((e as Error).message));
   useEffect(() => { cargar(); }, [id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const copiar = async (token: string) => {
     try { await navigator.clipboard.writeText(linkDe(token)); toast('Enlace copiado.'); } catch { window.prompt('Copiá el enlace:', linkDe(token)); }
@@ -427,7 +430,7 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
       <a className="btn" href={`/api/documentos/${id}/archivo`} target="_blank" rel="noreferrer"><Icon name="eye" size={16} />Ver PDF</a>
       <button className="btn primary" onClick={() => setNuevo(true)}><Icon name="plus" size={16} />Crear enlace</button>
     </>}>
-      {error && <div className="tag bad">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!d && !error && <Cargando />}
       {d && <>
         <div className="doc-rep-top">

@@ -1,3 +1,5 @@
+import { useEstadoVista } from '../vuelta';
+import { AvisoError } from '../components';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { achicarImagen, fmtDate, http, qs, recordUrl, useAsync, useMeta, esVentas, useToast, userName, Icon, type CrmRecord, cabecerasVerComo, Cargando } from '../lib';
@@ -413,7 +415,7 @@ function RemitoFila({ r, orderId, onCambio, soloVer }: { r: Remito; orderId?: nu
 
 export default function RemitosPage() {
   const { meta } = useMeta();
-  const [tab, setTab] = useState<'revisar' | 'revisados' | 'choferes'>('revisar');
+  const [tab, setTab] = useEstadoVista<'revisar' | 'revisados' | 'choferes'>('entregas', 'revisar');
   // Los choferes: el perfil Logística los tiene en la barra lateral (Choferes.tsx); los administradores, acá.
   const puede = meta.me.role === 'admin';
   return (
@@ -437,7 +439,8 @@ function Bandeja() {
       <p className="small muted" style={{ margin: 0 }}>Los remitos que no se pudieron adjuntar solos a su pedido (porque algo no cierra) o que no se pudieron leer. Elegí el pedido, descartalo o leelo de nuevo.</p>
       {res.data && !res.data.lector && <div className="aviso warn small">Falta conectar la API de Claude: los remitos se guardan pero no se leen.</div>}
       {lista.map((r) => <RevisionCard key={r.id} r={r} onCambio={() => res.reload()} />)}
-      {!lista.length && <div className="empty plain">{res.loading ? <Cargando chico /> : 'No hay remitos para revisar.'}</div>}
+      {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}
+      {!res.error && !lista.length && <div className="empty plain">{res.loading ? <Cargando chico /> : 'No hay remitos para revisar.'}</div>}
     </div>
   );
 }
@@ -451,7 +454,8 @@ function Revisados() {
     <div className="stack" style={{ gap: 12, marginTop: 12 }}>
       <p className="small muted" style={{ margin: 0 }}>Los remitos que ya revisó alguien: a qué pedido se confirmaron (y a qué producto va cada renglón) o por qué se descartaron. Si algo quedó mal, corregilo desde acá.</p>
       {lista.map((r) => <RevisionCard key={r.id} r={r} revisado onCambio={() => res.reload()} />)}
-      {!lista.length && <div className="empty plain">{res.loading ? <Cargando chico /> : 'Todavía no se revisó ningún remito.'}</div>}
+      {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}
+      {!res.error && !lista.length && <div className="empty plain">{res.loading ? <Cargando chico /> : 'Todavía no se revisó ningún remito.'}</div>}
     </div>
   );
 }

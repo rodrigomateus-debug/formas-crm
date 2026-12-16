@@ -1,3 +1,6 @@
+import { useConsulta } from '../lib';
+import { AvisoError, useCierreAlta } from '../components';
+import { useEstadoVista } from '../vuelta';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, type CrmRecord } from '../lib';
@@ -54,7 +57,7 @@ export function useOpcionesNc() {
 
 export default function NoConformidadesPage() {
   const { meta } = useMeta();
-  const [tab, setTab] = useState<'lista' | 'numeros' | 'avisos'>('lista');
+  const [tab, setTab] = useEstadoVista<'lista' | 'numeros' | 'avisos'>('tab', 'lista');
   const admin = meta.me.role === 'admin';
   const tabs = (
     <div className="tabs" role="tablist">
@@ -92,7 +95,7 @@ function AvisosConfig() {
   const guardar = async () => {
     try { setCfg(await http('PUT', '/no-conformidades/avisos', cfg)); toast('Guardado.'); } catch (e) { toast((e as Error).message, true); }
   };
-  if (res.error) return <p className="bad-text">{res.error}</p>;
+  if (res.error) return <AvisoError mensaje={res.error} reintentar={res.reload} />;
   if (!cfg) return <Cargando />;
   return (
     <div className="stack" style={{ maxWidth: 640 }}>
@@ -111,21 +114,21 @@ function AvisosConfig() {
 function Registro({ tabs }: { tabs: React.ReactNode }) {
   const opc = useOpcionesNc();
   const [params, setParams] = useSearchParams();
-  const [vista, setVista] = useState<'lista' | 'tablero'>(() => (localStorage.getItem('nc:vista') === 'tablero' ? 'tablero' : 'lista'));
+  const [vista, setVista] = useEstadoVista<'lista' | 'tablero'>('vista', () => (localStorage.getItem('nc:vista') === 'tablero' ? 'tablero' : 'lista'));
   // ?q= viene de la alerta de un producto (Producción, Productos): ahí interesan también las cerradas.
-  const [q, setQ] = useState(() => params.get('q') ?? '');
+  const [q, setQ] = useEstadoVista('q', () => params.get('q') ?? '');
   const dq = useDebounced(q, 300);
-  const [abiertas, setAbiertas] = useState(() => !params.get('q'));
-  const [mias, setMias] = useState(false);
-  const [vencidas, setVencidas] = useState(false);
-  const [severidad, setSeveridad] = useState('');
-  const [area, setArea] = useState('');
+  const [abiertas, setAbiertas] = useEstadoVista('abiertas', () => !params.get('q'));
+  const [mias, setMias] = useEstadoVista('mias', false);
+  const [vencidas, setVencidas] = useEstadoVista('vencidas', false);
+  const [severidad, setSeveridad] = useEstadoVista('severidad', '');
+  const [area, setArea] = useEstadoVista('area', '');
   const [cargar, setCargar] = useState(false);
   const abierta = Number(params.get('nc')) || null;
   const abrir = (id: number | null) => setParams(id ? { nc: String(id) } : {}, { replace: false });
   // En el tablero se ven también las cerradas (su columna).
-  const res = useAsync(() => http<{ items: Nc[]; total: number }>('GET', `/no-conformidades${qs({ q: dq || undefined, abiertas: abiertas && vista === 'lista' ? 1 : undefined,
-    mias: mias ? 1 : undefined, vencidas: vencidas ? 1 : undefined, severidad: severidad || undefined, area: area || undefined })}`), [dq, abiertas, mias, vencidas, severidad, area, vista]);
+  const res = useConsulta<{ items: Nc[]; total: number }>(q === dq ? `/no-conformidades${qs({ q: dq || undefined, abiertas: abiertas && vista === 'lista' ? 1 : undefined,
+    mias: mias ? 1 : undefined, vencidas: vencidas ? 1 : undefined, severidad: severidad || undefined, area: area || undefined })}` : null);
   useEffect(() => { localStorage.setItem('nc:vista', vista); }, [vista]);
   const items = res.data?.items ?? [];
   return (
@@ -153,7 +156,7 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
         <span className="muted small">{res.data ? `${res.data.total} ${res.data.total === 1 ? 'no conformidad' : 'no conformidades'}` : ''}</span>
         <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar por número, PDV, cliente o producto…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       </div>
-      {res.error && <p className="bad-text">{res.error}</p>}
+      {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}
       {!res.data && !res.error && <Cargando />}
       {res.data && !items.length && <p className="muted">No hay no conformidades{abiertas && vista === 'lista' ? ' abiertas' : ''} para mostrar.</p>}
       {res.data && !!items.length && (vista === 'lista' ? <Lista items={items} onAbrir={abrir} /> : <Tablero items={items} estados={opc?.estados ?? []} onAbrir={abrir} />)}
@@ -236,18 +239,22 @@ export function CargarNc({ onClose, onListo, recordId, pedidoNombre, taskId }: {
   const [pedido, setPedido] = useState<{ id: number; name: string } | null>(recordId ? { id: recordId, name: pedidoNombre ?? `Pedido ${recordId}` } : null);
   const [arts, setArts] = useState<Articulo[] | null>(null);
   const [fuente, setFuente] = useState<string>('');
-  const [elegidos, setElegidos] = useState<Record<string, { on: boolean; afectada: string }>>({});
+  const [elegidos, setElegidos] = useState<Record<string, { on: boolean; afectada: string }>>(taskId ? { [taskId]: { on: true, afectada: '' } } : {});
   const [f, setF] = useState({ fecha_reclamo: new Date().toLocaleDateString('sv-SE'), canal: 'Cliente', canal_otro: '', destino: '', causa: '', severidad: '', evento: false, fecha_preferida: '', descripcion: '' });
   const [archivos, setArchivos] = useState<File[]>([]);
   const [guardando, setGuardando] = useState(false);
+  const cerrar = useCierreAlta({ f, pedido, archivos, elegidos }, guardando, onClose);
   const clave = (a: Articulo) => a.task_id ?? `n:${a.nombre}`;
   useEffect(() => {
     if (!pedido) { setArts(null); return; }
+    let vigente = true;
     setArts(null);
     http<{ fuente: string; articulos: Articulo[] }>('GET', `/no-conformidades/pedido/${pedido.id}/articulos`).then((r) => {
+      if (!vigente) return;
       setArts(r.articulos); setFuente(r.fuente);
       setElegidos(taskId ? { [taskId]: { on: true, afectada: '' } } : {});
-    }).catch((e) => { toast((e as Error).message, true); setArts([]); });
+    }).catch((e) => { if (vigente) { toast((e as Error).message, true); setArts([]); } });
+    return () => { vigente = false; };
   }, [pedido?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k: keyof typeof f, v: unknown) => setF({ ...f, [k]: v });
   const guardar = async () => {
@@ -268,8 +275,8 @@ export function CargarNc({ onClose, onListo, recordId, pedidoNombre, taskId }: {
     } catch (e) { toast((e as Error).message, true); } finally { setGuardando(false); }
   };
   return (
-    <Modal title="Cargar no conformidad" onClose={onClose} wide
-      footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={guardando || !pedido} onClick={guardar}>{guardando ? 'Guardando…' : 'Cargar'}</button></>}>
+    <Modal title="Cargar no conformidad" onClose={cerrar} wide
+      footer={<><button type="button" className="btn" onClick={cerrar}>Cancelar</button><button type="button" className="btn primary" disabled={guardando || !pedido} onClick={guardar}>{guardando ? 'Guardando…' : 'Cargar'}</button></>}>
       <div className="stack nc-form">
         <div className="field">
           <span>Pedido (PDV)</span>
@@ -384,7 +391,7 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
       actions={n?.puede.borrar ? <button type="button" className="btn ghost icon" title="Borrar" aria-label="Borrar" onClick={borrar}><Icon name="trash" size={16} /></button> : undefined}
       footer={n && (ed || tr) ? <><span className="grow" /><button type="button" className="btn" disabled={!sucio} onClick={() => setCambios({})}>Descartar</button>
         <button type="button" className="btn primary" disabled={!sucio || guardando} onClick={() => guardar()}>{guardando ? 'Guardando…' : 'Guardar'}</button></> : undefined}>
-      {res.error && <p className="bad-text">{res.error}</p>}
+      {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}
       {!n && !res.error && <Cargando />}
       {n && (
         <div className="stack nc-detalle">

@@ -14,15 +14,9 @@ import { recalcularTallesPdvs } from './tallesdb';
 import { etapaDesdeProduccion, tareaDelHub, type TareaNueva } from './produccionhub';
 import { compararTalles, costoLogoDeGrupo, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION, type CostoLogoTalles } from './talles';
 
-// Producción en el CRM (pedido de Rodrigo del 12/11/2026). Producción (Ceci y Sole) trabaja en ClickUp con la vista «Estado
-// PDV CECI»: cada PDV con sus artículos abiertos abajo, y en cada artículo su estado, proveedor, impresor y las fechas de
-// ingreso y retiro. Esto la trae al CRM y la deja editar:
-//
-// - ClickUp sigue siendo la fuente de verdad. Lo que se edita en el CRM se escribe en ClickUp en el momento (si ClickUp no
-//   lo acepta, no cambia nada); lo que cambian en ClickUp llega con la sincronización de cada 10 minutos (clickup.ts lee
-//   la lista y guarda cada tarea acá, sin consultas de más).
-// - Es un camino de a poco: arranca con Formas Shop. Las unidades que se editan desde el CRM se eligen (settings
-//   `produccion`); las otras se ven pero se siguen trabajando en ClickUp.
+// Producción en el Hub: cada PDV con sus artículos, estado, proveedor, impresor y fechas.
+// - Con la réplica apagada las cuatro unidades se editan solo en el Hub, también los PDV importados.
+// - La integración anterior lee y escribe en ClickUp solo si está habilitada en la configuración de Producción.
 // - El estado del PDV sale de la combinación de sus artículos (generalStage, la misma regla que el estado del pedido).
 // - Los desplegables PROVEEDOR e IMPRESOR de ClickUp quedan atados a empresas del CRM con tipo de relación «Proveedor»,
 //   con las opciones repetidas («FYR SA» y «FYRSA») en la misma empresa.

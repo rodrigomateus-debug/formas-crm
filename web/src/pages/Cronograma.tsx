@@ -1,3 +1,5 @@
+import { AvisoError } from '../components';
+import { useEstadoVista } from '../vuelta';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
@@ -160,18 +162,18 @@ export default function CronogramaPage() {
   const semana = lunesDe(/^\d{4}-\d{2}-\d{2}$/.test(sp.get('semana') ?? '') ? sp.get('semana')! : hoyIso());
   // Semana, un día expandido (pedido de Rodrigo del 20/11/2026) o la ruta del día en el mapa.
   const vistaUrl: 'semana' | 'dia' | 'ruta' = sp.get('vista') === 'ruta' ? 'ruta' : sp.get('vista') === 'dia' ? 'dia' : 'semana';
-  const [centro, setCentro] = useState(semana);   // la semana del medio de la barra
+  const [centro, setCentro] = useEstadoVista('centro', semana);   // la semana del medio de la barra
   const [datos, setDatos] = useState<Vista | null>(null);
   // La vendedora (perfil Ventas) mira: lo suyo con detalle y lo de los demás en general, sin la Ruta del día.
   const privado = !!datos?.solo_lo_suyo;
   const vista = privado && vistaUrl === 'ruta' ? 'semana' : vistaUrl;
-  const [mios, setMios] = useState(false);   // «Solo lo mío» (perfil Ventas): sin lo de los demás
+  const [mios, setMios] = useEstadoVista('mios', false);   // «Solo lo mío» (perfil Ventas): sin lo de los demás
   const [error, setError] = useState('');
-  const [buscar, setBuscar] = useState('');
-  const [unidades, setUnidades] = useState<string[]>([]);   // filtro por unidad de negocio (claves: shop, corporate, noestres)
+  const [buscar, setBuscar] = useEstadoVista('buscar', '');
+  const [unidades, setUnidades] = useEstadoVista<string[]>('unidades', []);   // filtro por unidad de negocio (claves: shop, corporate, noestres)
   const deUnidad = (u: string | null) => !unidades.length || unidades.includes(unidadDeTexto(u) ?? '');
-  const [pendientes, setPendientes] = useState(false);
-  const [toca, setToca] = useState<Rol[]>([]);   // «Le toca a»: solo las tarjetas de Producción, Ventas, el proveedor o Logística
+  const [pendientes, setPendientes] = useEstadoVista('pendientes', false);
+  const [toca, setToca] = useEstadoVista<Rol[]>('toca', []);   // «Le toca a»: solo las tarjetas de Producción, Ventas, el proveedor o Logística
   // «Comercial» (pedido de Rodrigo del 15/12/2026): lo de los pedidos de esas personas (ids, o «sin»: pedidos sin comercial),
   // con su foto, como en las tarjetas. Va en la dirección (`?comercial=12,34`), así se comparte el link y queda al recargar.
   // Los encargos: los que pidió esa persona. Lo que la vendedora ve en general no tiene comercial: con el filtro no se ve.
@@ -181,7 +183,7 @@ export default function CronogramaPage() {
   const deComercialEnc = (e: Encargo) => !comerciales.length || (!e.ajeno && e.user_id != null && comerciales.includes(String(e.user_id)));
   const { meta } = useMeta();
   // Qué movimientos se ven (pedido de Rodrigo del 20/11/2026): las claves de CARRILES y «X», los encargos. Vacío, todos.
-  const [tipos, setTipos] = useState<string[]>([]);
+  const [tipos, setTipos] = useEstadoVista<string[]>('tipos', []);
   const deTipo = (t: Tipo) => !tipos.length || tipos.includes(carrilDe(t).k);
   const [preview, setPreview] = useState<number | null>(null);
   const [previewT, setPreviewT] = useState<Tarjeta | null>(null);   // la tarjeta desde la que se abrió (su despacho va arriba)
@@ -311,7 +313,7 @@ export default function CronogramaPage() {
       colgados: (d.colgados ?? []).filter((m) => !es(m)) });
     try {
       for (let i = 0; i < ids.length; i += 25) await http('POST', '/cronograma/mover', { ids: ids.slice(i, i + 25), dirs: dirs?.slice(i, i + 25), tipo, fecha });
-      toast(`${pdv}: ${carrilDe(tipo).uno.toLowerCase()} pasó al ${diaCorto(fecha)}. Ya está en ClickUp.`);
+      toast(`${pdv}: ${carrilDe(tipo).uno.toLowerCase()} pasó al ${diaCorto(fecha)}.`);
     } catch (e) { toast((e as Error).message, true); }
     void cargar();
   }
@@ -341,7 +343,7 @@ export default function CronogramaPage() {
     try {
       const r = { cambiados: 0, estado: null as string | null };
       for (let i = 0; i < ids.length; i += 25) { const x = await http<{ cambiados: number; estado: string | null }>('POST', '/cronograma/hecho', { ids: ids.slice(i, i + 25), dirs: dirs.slice(i, i + 25), tipo: t.tipo, hecho }); r.cambiados += x.cambiados; r.estado = x.estado; }
-      toast(!hecho ? 'Quedó como pendiente.' : r.cambiados && r.estado ? `Hecho. ${r.cambiados === 1 ? 'El artículo pasó' : `${r.cambiados} artículos pasaron`} a «${r.estado}» en ClickUp.` : 'Marcado como hecho.');
+      toast(!hecho ? 'Quedó como pendiente.' : r.cambiados && r.estado ? `Hecho. ${r.cambiados === 1 ? 'El artículo pasó' : `${r.cambiados} artículos pasaron`} a «${r.estado}».` : 'Marcado como hecho.');
     } catch (e) { toast((e as Error).message, true); }
     void cargar();
   }
@@ -437,7 +439,7 @@ export default function CronogramaPage() {
       <BarraSemanas semana={semana} centro={centro} dias={datos?.dias ?? {}} hoy={datos?.hoy ?? hoyIso()} propias={privado}
         onElegir={(s) => ir({ semana: s, dia: null })} onCentro={setCentro} onHoy={() => { const h = lunesDe(hoyIso()); setCentro(h); ir({ semana: h, dia: null }); }} />
 
-      {error && <div className="aviso warn small" style={{ marginBottom: 12 }}>{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
 
       {vista !== 'ruta' && (
         <>

@@ -1,3 +1,6 @@
+import { useEstadoVista } from '../vuelta';
+import { AvisoError } from '../components';
+import { useConsulta } from '../lib';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, useDebounced, recordUrl, esMarketing } from '../lib';
@@ -94,7 +97,7 @@ function EditarPermiso({ contactId, m, onClose, onListo }: { contactId: number; 
   const [estado, setEstado] = useState(m.estado_guardado);
   const [base, setBase] = useState(m.base ?? '');
   const [temas, setTemas] = useState<string[]>(m.temas.length ? m.temas : m.opciones.temas.slice(0, 1).map((t) => t.clave));
-  const [motivo, setMotivo] = useState('');
+  const [motivo, setMotivo] = useEstadoVista('motivoSupresion', '');
   const [guardando, setGuardando] = useState(false);
   const guardar = async () => {
     setGuardando(true);
@@ -226,11 +229,11 @@ export default function EmailMarketingPage() {
 
 function SupresionPanel() {
   const { meta } = useMeta();
-  const [buscar, setBuscar] = useState('');
+  const [buscar, setBuscar] = useEstadoVista('buscarSupresion', '');
   const q = useDebounced(buscar, 300);
   const [motivo, setMotivo] = useState('');
   const [cargar, setCargar] = useState(false);
-  const res = useAsync(() => http<Supresion>('GET', `/marketing/supresion${qs({ q: q || undefined, motivo: motivo || undefined, limite: 200 })}`), [q, motivo]);
+  const res = useConsulta<Supresion>(q === buscar ? `/marketing/supresion${qs({ q: q || undefined, motivo: motivo || undefined, limite: 200 })}` : null);
   const d = res.data;
   return (
     <>
@@ -249,7 +252,7 @@ function SupresionPanel() {
         <span className="grow" />
         {meta.me.role === 'admin' && !meta.real_user && <button className="btn" onClick={() => setCargar(true)}><Icon name="upload" size={16} />Cargar desde CSV</button>}
       </div>
-      {res.error && <div className="panel panel-body muted">{res.error}</div>}
+      {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}
       {!d && !res.error && <Cargando />}
       {d && !d.filas.length && <div className="panel"><div className="panel-body muted">{q || motivo ? 'No hay nada con ese filtro.' : 'La lista está vacía.'}</div></div>}
       {d && d.filas.length > 0 && (

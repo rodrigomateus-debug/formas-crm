@@ -1,3 +1,4 @@
+import { useEstadoVista } from '../vuelta';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { http, useAsync, useToast, fmtMoney, Cargando, recordUrl } from '../lib';
@@ -41,7 +42,7 @@ export default function FacturacionBandejaPage() {
   const toast = useToast();
   const d = res.data;
   // Arranca en «Te toca» si hay algo; si no, en todas.
-  const [grupo, setGrupo] = useState<Grupo | 'todas' | null>(null);
+  const [grupo, setGrupo] = useEstadoVista<Grupo | 'todas' | null>('grupo', null);
   const actual = grupo ?? (d && d.me_toca ? 'me_toca' : 'todas');
   const items = (d?.items ?? []).filter((i) => actual === 'todas' || i.grupo === actual);
   const enLote = items.filter((i) => i.lote);

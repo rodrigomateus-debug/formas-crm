@@ -1,6 +1,8 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { useDensidad } from '../components';
+import { useEstadoVista } from '../vuelta';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, useAsync, useDebounced, fmtDate, Icon, unidadesDe, userOf, Cargando, type Activity, type Meta } from '../lib';
+import { http, qs, useMeta, useToast, useConsulta, useDebounced, fmtDate, Icon, unidadesDe, userOf, Cargando, type Activity, type Meta } from '../lib';
 import { ColumnWidths, UnidadBadge, useColumnResize, userOption } from '../components';
 import { UnidadFilter } from './QuickFilters';
 import { Select } from '../Select';
@@ -82,7 +84,7 @@ const TareaCard = memo(function TareaCard({ t, on, dragging, onOpen, onToggle, o
       onDragStart={(e) => { onDrag(t.id); e.dataTransfer.effectAllowed = 'move'; }} onDragEnd={() => onDrag(null)}>
       <div className="tarea-card-t">
         <button type="button" className={`check-round${hecha ? ' on' : ''}`} aria-label={hecha ? 'Reabrir' : 'Completar'} onClick={(e) => { e.stopPropagation(); onToggle(t); }}>{hecha && <Icon name="check" />}</button>
-        <span className="t">{t.subject}</span>
+        <button type="button" className="t">{t.subject}</button>
       </div>
       {t.links.length > 0 && <div className="tarea-card-rels">{t.links.slice(0, 2).map((l) => <ChipRelacion key={l.id} l={l} />)}{t.links.length > 2 && <span className="muted small">+{t.links.length - 2}</span>}</div>}
       <div className="tarea-card-pie">
@@ -97,17 +99,22 @@ const TareaCard = memo(function TareaCard({ t, on, dragging, onOpen, onToggle, o
   );
 });
 
-function AgregarEnColumna({ col, onCrear }: { col: Columna; onCrear: (subject: string, col: Columna) => Promise<void> }) {
+function AgregarEnColumna({ col, onCrear }: { col: Columna; onCrear: (subject: string, col: Columna) => Promise<boolean> }) {
   const [abierto, setAbierto] = useState(false);
   const [v, setV] = useState('');
+  const [guardando, setGuardando] = useState(false);
   if (!col.nueva) return null;
   if (!abierto) return <button type="button" className="btn ghost sm tarea-agregar" onClick={() => setAbierto(true)}><Icon name="plus" size={13} />Agregar tarea</button>;
   return (
-    <input className="input tarea-agregar-input" autoFocus placeholder="Título y Enter" value={v} onChange={(e) => setV(e.target.value)}
+    <input className="input tarea-agregar-input" autoFocus readOnly={guardando} placeholder="Título y Enter" value={v} onChange={(e) => setV(e.target.value)}
       onBlur={() => { if (!v.trim()) setAbierto(false); }}
       onKeyDown={async (e) => {
         if (e.key === 'Escape') { setV(''); setAbierto(false); }
-        if (e.key === 'Enter' && v.trim()) { await onCrear(v.trim(), col); setV(''); }
+        if (e.key === 'Enter' && !guardando && v.trim()) {
+          setGuardando(true);
+          if (await onCrear(v.trim(), col)) setV('');
+          setGuardando(false);
+        }
       }} />
   );
 }
@@ -120,35 +127,46 @@ export default function Tasks() {
   const [params, setParams] = useSearchParams();
   const abierta = Number(params.get('tarea')) || null;
   const abrir = (id: number | null) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set('tarea', String(id)); else n.delete('tarea'); return n; }, { replace: !id });
-  const [vista, setVista] = useState<Vista>(() => leer('crm.tasks.vista', 'tablero', ['lista', 'tablero'] as const));
-  const [agrupar, setAgrupar] = useState<Agrupar>(() => leer('crm.tasks.agrupar', 'estado', ['estado', 'vence', 'prioridad', 'responsable'] as const));
+  const densidad = useDensidad();
+  const [vista, setVista] = useEstadoVista<Vista>('vista', () => leer('crm.tasks.vista', 'tablero', ['lista', 'tablero'] as const));
+  const [agrupar, setAgrupar] = useEstadoVista<Agrupar>('agrupar', () => leer('crm.tasks.agrupar', 'estado', ['estado', 'vence', 'prioridad', 'responsable'] as const));
   // Las columnas que se sacaron de la tabla (pedido de Rodrigo del 20/11/2026: todas las tablas con «Columnas»).
   const [ocultas, setOcultas] = useState<string[]>(() => { try { return (localStorage.getItem('crm.tasks.ocultas') ?? '').split(',').filter(Boolean); } catch { return []; } });
-  const [tab, setTab] = useState('today');
-  const [owner, setOwner] = useState<string>(String(meta.me.id));
-  const [objeto, setObjeto] = useState('');
-  const [q, setQ] = useState('');
-  const [unidades, setUnidades] = useState<string[]>([]);
+  const [tab, setTab] = useEstadoVista('tab', 'today');
+  const [owner, setOwner] = useEstadoVista<string>('owner', String(meta.me.id));
+  const [objeto, setObjeto] = useEstadoVista('objeto', '');
+  const [q, setQ] = useEstadoVista('q', '');
+  const [unidades, setUnidades] = useEstadoVista<string[]>('unidades', []);
   const [nueva, setNueva] = useState(false);
   const [widths, setWidths] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem('crm.tasks.widths') ?? '{}'); } catch { return {}; } });
   const resize = useColumnResize(widths, (w) => { setWidths(w); guardarLocal('crm.tasks.widths', JSON.stringify(w)); });
   const dq = useDebounced(q, 300);
   const filtros = { owner, participa: owner !== 'all' ? 1 : undefined, objeto: objeto || undefined, q: dq || undefined, unidades: unidades.length ? unidades.join(',') : undefined };
-  const list = useAsync(() => http<{ results: Activity[]; total: number }>('GET', `/tasks${qs(vista === 'tablero'
-    ? { ...filtros, status: 'board', due: 'all', limit: 500 }
-    : { ...filtros, status: tab === 'done' ? 'done' : 'open', due: tab === 'done' ? 'all' : tab, limit: 200 })}`), [vista, tab, owner, objeto, dq, unidades.join(',')]);
-  // La lista que se ve (con los cambios del tablero aplicados enseguida, antes de que conteste el servidor).
-  const [tareas, setTareas] = useState<Activity[]>([]);
-  useEffect(() => { if (list.data) setTareas(list.data.results); }, [list.data]);
+  const limit = vista === 'tablero' ? 500 : 200;
+  const consulta = qs(vista === 'tablero'
+    ? { ...filtros, status: 'board', due: 'all', limit }
+    : { ...filtros, status: tab === 'done' ? 'done' : 'open', due: tab === 'done' ? 'all' : tab, limit });
+  const [pagina, setPagina] = useEstadoVista('pagina', { consulta, offset: 0 });
+  const offset = pagina.consulta === consulta ? pagina.offset : 0;
+  const path = q === dq ? `/tasks${consulta}&offset=${offset}` : null;
+  const list = useConsulta<{ results: Activity[]; total: number }>(path);
+  const tareas = list.data?.results ?? [];
+  const total = list.data?.total;
+  useEffect(() => {
+    // Si se completó la última tarea de la página, volver a la última que tenga resultados.
+    if (pagina.consulta !== consulta) setPagina({ consulta, offset: 0 });
+    else if (offset && total != null && offset >= total) {
+      setPagina({ consulta, offset: Math.max(0, Math.floor((total - 1) / limit) * limit) });
+    }
+  }, [consulta, pagina.consulta, total, offset, limit]);
   const [dragId, setDragId] = useState<number | null>(null);
   const [over, setOver] = useState<string | null>(null);
-  const recarga = useRef(list.reload);
-  recarga.current = list.reload;
 
   const cambiar = async (t: Activity, patch: Record<string, unknown>, aviso?: string) => {
-    setTareas((ts) => ts.map((x) => (x.id === t.id ? { ...x, ...patch } as Activity : x)));
+    list.actualizar((data) => ({ ...data, results: data.results.map((x) => x.id === t.id ? { ...x, ...patch } as Activity : x) }));
     try { await http('PATCH', `/activities/${t.id}`, patch); if (aviso) toast(aviso); }
-    catch (e) { toast((e as Error).message, true); recarga.current(); }
+    catch (e) { toast((e as Error).message, true); }
+    finally { list.reload(); }
   };
   const toggle = (t: Activity) => cambiar(t, { status: t.status === 'COMPLETED' ? 'NOT_STARTED' : 'COMPLETED' }, t.status === 'COMPLETED' ? 'Tarea reabierta' : 'Tarea completada');
   const postpone = (t: Activity, days: number) => {
@@ -158,8 +176,12 @@ export default function Tasks() {
   const crearEn = async (subject: string, col: Columna) => {
     const manana = enDia(null, 1);
     const base = { type: 'task', subject, owner_id: owner !== 'all' ? Number(owner) : meta.me.id, due_at: manana, status: 'NOT_STARTED', priority: 'none', task_type: 'todo' };
-    try { const t = await http<Activity>('POST', '/activities', { ...base, ...col.nueva }); setTareas((ts) => [...ts, { ...t, colaboradores: [], comentarios: 0, sin_leer: 0 }]); }
-    catch (e) { toast((e as Error).message, true); }
+    try {
+      await http('POST', '/activities', { ...base, ...col.nueva });
+      toast('Tarea creada');
+      list.reload();
+      return true;
+    } catch (e) { toast((e as Error).message, true); return false; }
   };
   const cols = useMemo(() => columnas(meta, tareas, agrupar, owner), [meta, tareas, agrupar, owner]);
   const soltar = (c: Columna) => ({
@@ -176,7 +198,6 @@ export default function Tasks() {
   const todasCols: Array<[string, string]> = [['tarea', 'Tarea'], ['asociada', 'Relacionada con'], ['vence', 'Vence'], ['estado', 'Estado'], ['prioridad', 'Prioridad'], ['equipo', 'Equipo'], ['unidad', 'Unidad']];
   const listCols = todasCols.filter(([k]) => !ocultas.includes(k));
   const ver = (k: string) => !ocultas.includes(k);
-  const total = list.data?.total;
   return (
     <div className={`content${vista === 'lista' ? ' list-fixed' : ' tareas-tablero'}`}>
       <div className="page-head">
@@ -212,14 +233,19 @@ export default function Tasks() {
             </Select>
           </label>
         )}
+        {vista === 'lista' && densidad.boton}
         {vista === 'lista' && <ElegirColumnas columnas={todasCols} ocultas={ocultas} fijas={['tarea']} onChange={(x) => { setOcultas(x); guardarLocal('crm.tasks.ocultas', x.join(',')); }} />}
         <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar en título o detalle…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar" /></div>
       </div>
 
-      {vista === 'tablero' ? (
-        <div className={`board tareas${list.loading && list.data ? ' cargando' : ''}`} aria-busy={list.loading}>
-          {!list.data && !list.error && <Cargando />}
-          {list.data && cols.map((c) => (
+      {list.error ? (
+        <div className="aviso bad row wrap" role="alert">
+          <span className="grow">No se pudieron cargar las tareas. {list.error}</span>
+          <button className="btn sm" onClick={list.reload}>Reintentar</button>
+        </div>
+      ) : !list.data ? <Cargando /> : vista === 'tablero' ? (
+        <div key={path} className={`board tareas${list.loading ? ' cargando' : ''}`} aria-busy={list.loading}>
+          {cols.map((c) => (
             <div key={c.key} className={`col tarea-col ${c.cls ?? ''}${over === c.key ? ' over' : ''}`} {...soltar(c)}>
               <div className="col-head"><div className="t">{agrupar === 'estado' && <i className={`estado-punto ${c.cls}`} />}<span className="ellipsis">{c.label}</span><span className="n num">{c.tareas.length}</span></div></div>
               <div className="col-body">
@@ -231,11 +257,11 @@ export default function Tasks() {
           ))}
         </div>
       ) : (
-        <div className="table-wrap">
+        <div className={`table-wrap${densidad.clase}`} key={path} aria-busy={list.loading}>
           <ColumnWidths scope="grid-tasks" order={['__check', ...listCols.map(([k]) => k)]} widths={resize.widths} />
           <table className="grid grid-tasks">
             <thead><tr><th className="check nosort" />
-              {listCols.map(([k, l]) => <th key={k} className="nosort">{l}{resize.handle(k)}</th>)}
+              {listCols.map(([k, l]) => <th key={k} className={k === 'tarea' ? 'namecol nosort' : 'nosort'}>{l}{resize.handle(k)}</th>)}
               <th className="nosort" /></tr></thead>
             <tbody>
               {tareas.map((a) => {
@@ -243,11 +269,11 @@ export default function Tasks() {
                 const prio = PRIORIDADES.find((p) => p.k === a.priority && p.k !== 'none');
                 return (
                   <tr key={a.id} className={abierta === a.id ? 'sel' : ''}>
-                    <td className="check"><button className={`check-round${a.status === 'COMPLETED' ? ' on' : ''}`} onClick={() => toggle(a)} aria-label="Completar">{a.status === 'COMPLETED' && <Icon name="check" />}</button></td>
-                    <td style={{ maxWidth: resize.widths.tarea ? undefined : 420 }}>
+                    <td className="check"><button className={`check-round${a.status === 'COMPLETED' ? ' on' : ''}`} onClick={() => toggle(a)} aria-label={a.status === 'COMPLETED' ? 'Reabrir' : 'Completar'}>{a.status === 'COMPLETED' && <Icon name="check" />}</button></td>
+                    <td className="name" style={{ maxWidth: resize.widths.tarea ? undefined : 'min(34vw, 360px)' }}>
                       <button className="btn ghost tarea-link" onClick={() => abrir(a.id)}>{a.subject}</button>
                       {!!a.comentarios && <span className={`tarea-cuenta${a.sin_leer ? ' sin-leer' : ' muted small'}`} title={a.sin_leer ? `${a.sin_leer} sin leer` : 'Comentarios'}><Icon name="chat" size={12} />{a.comentarios}</span>}
-                      {a.body && <div className="small muted ellipsis" style={{ maxWidth: resize.widths.tarea ? '100%' : 400 }}>{a.body.split('\n')[0]}</div>}
+                      {a.body && <div className="small muted ellipsis" style={{ maxWidth: '100%' }}>{a.body.split('\n')[0]}</div>}
                     </td>
                     {ver('asociada') && <td><span className="tarea-card-rels">{a.links.slice(0, 2).map((l) => <ChipRelacion key={l.id} l={l} />)}</span></td>}
                     {ver('vence') && <td className={overdue ? 'overdue' : ''}>{fmtDate(a.due_at, true)}<div className="small muted">{TIPOS[a.task_type ?? 'todo'] ?? a.task_type}</div></td>}
@@ -261,10 +287,18 @@ export default function Tasks() {
               })}
             </tbody>
           </table>
-          {list.data && !tareas.length && <div className="empty">{tab === 'overdue' ? 'No hay tareas vencidas.' : 'No hay tareas acá.'}</div>}
+          {total === 0 && <div className="empty">{tab === 'overdue' ? 'No hay tareas vencidas.' : 'No hay tareas con estos filtros.'}</div>}
         </div>
       )}
-      {abierta && <TareaPanel id={abierta} onClose={() => abrir(null)} onChange={() => recarga.current()} />}
+      {total != null && total > limit && (
+        <nav className="pager wrap tareas-paginas" aria-label="Páginas de tareas">
+          {vista === 'tablero' && <span className="grow">Las columnas cuentan las tareas de esta página.</span>}
+          <span className="num" aria-live="polite">{offset + 1}–{offset + tareas.length} de {total.toLocaleString('es-AR')}</span>
+          <button className="btn sm" disabled={!offset || list.loading} onClick={() => setPagina({ consulta, offset: offset - limit })}>Anterior</button>
+          <button className="btn sm" disabled={offset + limit >= total || list.loading} onClick={() => setPagina({ consulta, offset: offset + limit })}>Siguiente</button>
+        </nav>
+      )}
+      {abierta && <TareaPanel id={abierta} onClose={() => abrir(null)} onChange={list.reload} />}
       {nueva && <NuevaTarea onClose={() => setNueva(false)} inicial={owner !== 'all' ? { owner_id: Number(owner) } : undefined}
         onCreated={(t) => { setNueva(false); list.reload(); abrir(t.id); }} />}
     </div>

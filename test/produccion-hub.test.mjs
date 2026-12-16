@@ -92,6 +92,28 @@ test('réplica a ClickUp apagada: el Hub arma el PDV, se edita solo acá y mueve
   assert.match(avisos[0].texto, /Se entregó completo/);
 });
 
+test('sin réplica, las cuatro unidades permiten editar también los PDV importados', async (t) => {
+  antes ??= (await call('GET', '/produccion/config')).data;
+  await call('PUT', '/produccion/config', { replica_clickup: false });
+  const unidades = ['FORMAS SHOP', 'CORPORATE', 'NO ESTRÉS', 'MERCADO LIBRE'];
+  // Sin prefijo hub- para probar que tampoco se escribe en ClickUp para pedidos anteriores al cambio.
+  const ids = unidades.map((_, i) => `importado-${RUN}-${i}`);
+  sql(`INSERT INTO produccion (task_id, pdv_task, es_pdv, unidad, estado) VALUES
+    ${ids.map((id, i) => `('${id}', '${id}', 1, '${unidades[i]}', 'pdv')`).join(',')}`);
+  t.after(() => { sql(`DELETE FROM produccion WHERE task_id IN (${ids.map((id) => `'${id}'`).join(',')})`); });
+  for (const id of ids) {
+    const r = await call('PATCH', `/produccion/${id}`, { campo: 'entrega_real', valor: '2027-02-01' });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+  }
+  const { data } = await call('GET', `/produccion?unidades=${encodeURIComponent(unidades.join(','))}`);
+  assert.equal(data.config.replica_clickup, false);
+  for (const id of ids) {
+    const pdv = data.pdvs.find((p) => p.task_id === id);
+    assert.equal(pdv?.editable, true);
+    assert.equal(pdv.entrega_real, '2027-02-01');
+  }
+});
+
 test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hub, y desanularlo los deja como estaban', async () => {
   const n = String(Number(NPDV) + 1);
   const p = await pedido(n, `Tazas ${RUN}`);

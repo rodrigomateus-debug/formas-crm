@@ -1,3 +1,4 @@
+import { AvisoError, useDialogo } from './components';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -483,8 +484,15 @@ export default function Chispin() {
     setTimeout(() => setAcomoda(false), 800);
   }, []);
 
-  const cargar = useCallback(() => http<{ ideas: Idea[]; admin: boolean }>('GET', '/ideas')
-    .then((r) => { setIdeas(r.ideas); setAdmin(r.admin); return r.ideas; }, () => null), []);
+  const [errorIdeas, setErrorIdeas] = useState('');
+  const cargar = useCallback(async () => {
+    setErrorIdeas('');
+    try {
+      const r = await http<{ ideas: Idea[]; admin: boolean }>('GET', '/ideas');
+      setIdeas(r.ideas); setAdmin(r.admin);
+      return r.ideas;
+    } catch (e) { setErrorIdeas((e as Error).message); return null; }
+  }, []);
   useEffect(() => {
     cargar();
     const t = setInterval(() => { if (document.visibilityState === 'visible') cargar(); }, 120_000);
@@ -712,17 +720,17 @@ export default function Chispin() {
     return () => { window.removeEventListener('pointermove', mover); cancelAnimationFrame(raf); clearTimeout(sueno); };
   }, []);
 
-  // Donde se escribe un mensaje (Conversaciones, o la conversación abierta en una ficha) se corre al borde solo, para no tapar
-  // el botón de mandar; sin guardar nada.
+  // No interrumpir una conversación con avisos del buzón.
   const estorba = !festejando && (/^\/conversaciones/.test(loc.pathname) || new URLSearchParams(loc.search).has('conversacion'));
-  const esconder = (v: boolean) => { setEscondido(v); guardar('escondido', v ? '1' : '0'); setGlobo(null); };
+  const atenuar = () => { setEscondido(true); guardar('escondido', '1'); setGlobo(null); setAbierto(false); };
   const lampara = abierto || nuevas > 0 || globo?.tipo === 'festejo';
 
-  return createPortal(
+  return <>
+    {createPortal(
     <div className={`chispin-zona${(escondido || estorba) && !abierto && !festejando ? ' escondido' : ''}${abierto ? ' abierto' : ''}${festejando ? ' festejando' : ''}`}>
       {abierto && <div className="chispin-velo" onClick={() => setAbierto(false)} aria-hidden="true" />}
       {abierto && ideas && (
-        <Buzon ideas={ideas} admin={admin} yo={yo} resaltar={resaltar} onResaltado={() => setResaltar(null)} cerrar={() => setAbierto(false)}
+        <Buzon atenuar={atenuar} ideas={ideas} admin={admin} yo={yo} resaltar={resaltar} onResaltado={() => setResaltar(null)} cerrar={() => setAbierto(false)}
           cambiar={(i) => setIdeas((l) => (l ?? []).map((x) => (x.id === i.id ? i : x)))}
           agregar={(i) => { setIdeas((l) => [i, ...(l ?? [])]); setAnimo('traga'); setTimeout(() => { setAnimo(''); facha(); }, 700); }}
           anteojos={anteojos} acomoda={acomoda}
@@ -730,38 +738,43 @@ export default function Chispin() {
           festejo={() => { setAnimo('feliz'); festejar(botonRef.current); setTimeout(() => setAnimo(''), 2000); }}
           toast={toast} />
       )}
-      {abierto && !ideas && <div className="chispin-panel cargando" role="dialog" aria-label="Buzón de ideas"><div className="muted small">Buscando las ideas…</div></div>}
+      {abierto && !ideas && <CargandoBuzon error={errorIdeas} reintentar={cargar} cerrar={() => setAbierto(false)} />}
       {festejando && !abierto && (
         <button type="button" className="chispin-saltear" onClick={saltear} title="Cortar el festejo (Esc)">Saltear ⏭</button>
       )}
-      {globo && !abierto && !estorba && (
+      {globo && festejando && !abierto && !estorba && (
         <div className={`chispin-globo ${globo.tipo}`} role="status">
           <button type="button" className="chispin-globo-texto" onClick={() => (festejando ? saltear() : abrir())}>{globo.texto}</button>
           <button type="button" className="chispin-globo-x" onClick={() => (festejando ? saltear() : setGlobo(null))} aria-label="Cerrar"><Icon name="x" size={12} /></button>
         </div>
       )}
+    </div>, document.body)}
+    <div className={`chispin-ancla${escondido ? ' atenuado' : ''}`}>
+      {globo && !festejando && !abierto && !estorba && <span className="chispin-aviso" role="status">{globo.texto}</span>}
       <div className="chispin-lugar">
-        <button ref={botonRef} type="button" className="chispin" onClick={() => (festejando ? saltear() : abierto ? setAbierto(false) : escondido && !estorba ? esconder(false) : abrir())}
+        <button ref={botonRef} type="button" className="chispin" onClick={() => (festejando ? saltear() : abierto ? setAbierto(false) : abrir())}
           onPointerEnter={() => setAnimo((a) => (a === '' || a === 'duerme' ? 'mira' : a))} onPointerLeave={() => setAnimo((a) => (a === 'mira' ? '' : a))}
-          aria-expanded={abierto} aria-label={escondido ? 'Mostrar a Chispín (buzón de ideas)' : nuevas ? `Buzón de ideas: ${nuevas} nuevas` : 'Buzón de ideas para mejorar el Hub'}
-          title={escondido ? 'Volver a mostrar a Chispín' : 'Ideas para mejorar el Hub'}>
+          aria-expanded={abierto} aria-label={festejando ? 'Saltear el festejo' : nuevas ? `Buzón de ideas: ${nuevas} nuevas` : 'Buzón de ideas para mejorar el Hub'}
+          title={festejando ? 'Saltear el festejo' : 'Ideas para mejorar el Hub'}>
           <Personaje animo={animo} lampara={lampara} ojosRef={ojosRef} anteojos={anteojos} acomoda={acomoda} />
           {nuevas > 0 && !abierto && <span className="chispin-n">{nuevas > 9 ? '9+' : nuevas}</span>}
         </button>
-        {!escondido && !estorba && !abierto && (
-          <button type="button" className="chispin-esconder" onClick={() => esconder(true)} aria-label="Esconder a Chispín" title="Esconder a Chispín (queda espiando en el borde)">
-            <Icon name="x" size={10} />
-          </button>
-        )}
       </div>
-    </div>,
-    document.body,
-  );
+    </div>
+  </>;
 }
 
 // ---------- El buzón ----------
-function Buzon({ ideas, admin, yo, resaltar, onResaltado, cerrar, cambiar, agregar, quitar, festejo, toast, anteojos, acomoda }: {
-  ideas: Idea[]; admin: boolean; yo: number; resaltar: number | null; onResaltado: () => void; cerrar: () => void;
+function CargandoBuzon({ cerrar, error, reintentar }: { cerrar: () => void; error: string; reintentar: () => void }) {
+  const panel = useDialogo(cerrar, true);
+  return <div ref={panel} className="chispin-panel cargando" role="dialog" aria-modal="true" tabIndex={-1} aria-label="Buzón de ideas">
+    {error ? <AvisoError mensaje={error} reintentar={reintentar} /> : <div role="status" className="muted small">Buscando las ideas…</div>}
+    <button className="btn sm" onClick={cerrar}>Cerrar</button>
+  </div>;
+}
+
+function Buzon({ atenuar, ideas, admin, yo, resaltar, onResaltado, cerrar, cambiar, agregar, quitar, festejo, toast, anteojos, acomoda }: {
+  atenuar: () => void; ideas: Idea[]; admin: boolean; yo: number; resaltar: number | null; onResaltado: () => void; cerrar: () => void;
   cambiar: (i: Idea) => void; agregar: (i: Idea) => void; quitar: (id: number) => void; festejo: () => void;
   toast: (msg: string, err?: boolean) => void; anteojos: boolean; acomoda: boolean;
 }) {
@@ -774,11 +787,7 @@ function Buzon({ ideas, admin, yo, resaltar, onResaltado, cerrar, cambiar, agreg
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const listaRef = useRef<HTMLDivElement>(null);
   useEffect(() => { guardar('borrador', texto); }, [texto]);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.querySelector('.overlay')) cerrar(); };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [cerrar]);
+  const panel = useDialogo(cerrar, true);
   // En el celular no: abriría el teclado tapando la lista.
   useEffect(() => { if (!resaltar && matchMedia('(hover: hover)').matches) areaRef.current?.focus({ preventScroll: true }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -831,7 +840,7 @@ function Buzon({ ideas, admin, yo, resaltar, onResaltado, cerrar, cambiar, agreg
     <Tarjeta key={i.id} idea={i} puesto={puesto} admin={admin} yo={yo} resaltada={resaltar === i.id} cambiar={cambiar} quitar={quitar} festejo={festejo} toast={toast} />
   );
   return (
-    <div className="chispin-panel" role="dialog" aria-label="Buzón de ideas">
+    <div ref={panel} className="chispin-panel" role="dialog" aria-modal="true" tabIndex={-1} aria-label="Buzón de ideas">
       <div className="chispin-cab">
         {/* En pantallas angostas el buzón tapa la esquina: Chispín se asoma acá arriba (con sus anteojos al votar o proponer). */}
         <span className="chispin-cab-bicho"><Personaje animo="" lampara anteojos={anteojos} acomoda={acomoda} ojosRef={ojosCab} /></span>
@@ -839,6 +848,7 @@ function Buzon({ ideas, admin, yo, resaltar, onResaltado, cerrar, cambiar, agreg
           <b>Buzón de ideas</b>
           <span>Proponé mejoras para el Hub y votá las de los demás: las más votadas se hacen primero.</span>
         </div>
+        <button type="button" className="btn sm ghost" onClick={atenuar} title="Atenuar a Chispín hasta que vuelvas a abrirlo">Atenuar</button>
         <button type="button" className="btn ghost icon sm" onClick={cerrar} aria-label="Cerrar el buzón"><Icon name="x" size={16} /></button>
       </div>
 

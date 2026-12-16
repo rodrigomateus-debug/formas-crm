@@ -1,6 +1,8 @@
+import { AvisoError } from '../components';
+import { useEstadoVista } from '../vuelta';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { http, qs, useDebounced, Icon, fmtRelative, fmtNumber, Cargando } from '../lib';
+import { useConsulta, qs, useDebounced, Icon, fmtRelative, fmtNumber, Cargando } from '../lib';
 import { ChipNc } from '../ncAlertas';
 import { Select } from '../Select';
 import { FichaProducto, GRAVEDAD, useCambioNotas, type Gravedad, type ResumenNotas } from '../notasProducto';
@@ -54,15 +56,10 @@ export default function ProductosPage() {
 interface Vendido { sku: string; raiz: string | null; nombre: string | null; foto: string | null; pedidos: number; unidades: number; ultima: string; talles: number; notas: ResumenNotas | null }
 
 function Vendidos({ abrir }: { abrir: (s: string | null, nueva?: boolean) => void }) {
-  const [buscar, setBuscar] = useState('');
+  const [buscar, setBuscar] = useEstadoVista('buscar', '');
   const q = useDebounced(buscar, 250);
-  const [orden, setOrden] = useState('');
-  const [datos, setDatos] = useState<{ productos: Vendido[]; mas: boolean } | null>(null);
-  const [error, setError] = useState('');
-  const cargar = () => http<{ productos: Vendido[]; mas: boolean }>('GET', `/productos/vendidos${qs({ q: q || undefined, orden: orden || undefined })}`)
-    .then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { cargar(); }, [q, orden]);
+  const [orden, setOrden] = useEstadoVista('orden', '');
+  const { data: datos, error, reload: cargar } = useConsulta<{ productos: Vendido[]; mas: boolean }>(buscar === q ? `/productos/vendidos${qs({ q: q || undefined, orden: orden || undefined })}` : null);
   useCambioNotas(cargar);
   const filas = datos?.productos ?? [];
   return (
@@ -75,7 +72,7 @@ function Vendidos({ abrir }: { abrir: (s: string | null, nueva?: boolean) => voi
         {datos && <span className="muted small">{datos.mas ? `Los primeros ${filas.length.toLocaleString('es-AR')}: buscá para encontrar otro` : `${filas.length.toLocaleString('es-AR')} productos`}</span>}
         <input className="input search a-la-derecha" placeholder="Buscar por SKU o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
       </div>
-      {error && <div className="tag bad">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!datos && !error && <Cargando />}
       {datos && !filas.length && <div className="panel"><div className="panel-body muted">{q ? 'No hay productos vendidos que coincidan.' : 'Todavía no hay productos en los pedidos.'}</div></div>}
       {filas.length > 0 && (
@@ -113,17 +110,12 @@ interface Fila {
 }
 
 function ConNotas({ abrir }: { abrir: (s: string | null, nueva?: boolean) => void }) {
-  const [buscar, setBuscar] = useState('');
+  const [buscar, setBuscar] = useEstadoVista('buscarInformes', '');
   const q = useDebounced(buscar, 200);
-  const [tipo, setTipo] = useState('');
-  const [gravedad, setGravedad] = useState('');
-  const [archivadas, setArchivadas] = useState(false);
-  const [datos, setDatos] = useState<{ productos: Fila[]; tipos: Record<string, string> } | null>(null);
-  const [error, setError] = useState('');
-  const cargar = () => http<{ productos: Fila[]; tipos: Record<string, string> }>('GET', `/productos/notas${qs({ q: q || undefined, tipo: tipo || undefined, gravedad: gravedad || undefined, archivadas: archivadas ? 1 : undefined })}`)
-    .then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message));
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { cargar(); }, [q, tipo, gravedad, archivadas]);
+  const [tipo, setTipo] = useEstadoVista('tipoInformes', '');
+  const [gravedad, setGravedad] = useEstadoVista('gravedadInformes', '');
+  const [archivadas, setArchivadas] = useEstadoVista('archivadasInformes', false);
+  const { data: datos, error, reload: cargar } = useConsulta<{ productos: Fila[]; tipos: Record<string, string> }>(buscar === q ? `/productos/notas${qs({ q: q || undefined, tipo: tipo || undefined, gravedad: gravedad || undefined, archivadas: archivadas ? 1 : undefined })}` : null);
   useCambioNotas(cargar);
   const filas = datos?.productos ?? [];
   return (
@@ -141,7 +133,7 @@ function ConNotas({ abrir }: { abrir: (s: string | null, nueva?: boolean) => voi
         {datos && <span className="muted small">{filas.length.toLocaleString('es-AR')} productos</span>}
         <input className="input search a-la-derecha" placeholder="Buscar por SKU, producto o lo que dice la nota" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
       </div>
-      {error && <div className="tag bad">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!datos && !error && <Cargando />}
       {datos && !filas.length && (
         <div className="panel"><div className="panel-body muted">

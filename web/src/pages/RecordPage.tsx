@@ -1,8 +1,9 @@
+import { AvisoError, useCierreAlta, useFocoFlotante } from '../components';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor
+  http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useConsulta, useDebounced, typeFromPath, origenFicha, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor
 } from '../lib';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
 import { Avatar, EditarEnLinea, alEsc, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
@@ -46,22 +47,39 @@ export default function RecordPage() {
     type === 'company' ? `/grupos/empresa/${id}` : undefined);
   const [tlKey, setTlKey] = useState(0);
   // Perfil Ventas: sin Producción (los remitos de sus pedidos sí, solo para ver y bajar).
-  const yo = useMeta().meta.me;
+  const { me: yo, real_user } = useMeta().meta;
   const ventas = esVentas(yo);
   const operaciones = esOperaciones(yo);
   const [peek, setPeek] = useState<{ type: ObjectType; id: number } | null>(null);
   const facturaPendiente = useFacturaPendiente(type === 'order' ? Number(id) : null, data.data?.record?.props.factura_numero);
   useEffect(() => { if (data.data?.redirect) navigate(recordUrl(type, data.data.redirect), { replace: true }); }, [data.data, navigate, type]);
-  if (data.error) return <div className="content"><div className="empty plain">{data.error} <Link to={`/${objectPath}`}>Volver</Link></div></div>;
+  if (data.error) return <div className="content"><AvisoError mensaje={data.error} reintentar={data.reload} /><div className="empty plain"><Link to={`/${objectPath}`}>Volver</Link></div></div>;
   if (!data.data?.record) return <div className="content"><Cargando /></div>;
   const { record, associations } = data.data;
   const refresh = () => { data.reload(); grupoRes.reload(); setTlKey((k) => k + 1); };
   return (
     <div className="content flush record-wrap">
+      {record.archived && <div className="aviso warn row wrap" role="status" style={{ margin: 0, flexShrink: 0 }}>
+        <span>Este registro está borrado.</span>
+        {!real_user && ['admin', 'manager'].includes(yo.role) && <RestoreButton type={type} id={record.id} onDone={refresh} />}
+        <Link to={`/${objectPath}`}>Volver a {OBJECTS[type].plural}</Link>
+      </div>}
+      <nav className="ficha-indice" aria-label="Secciones de la ficha">
+        <b className="ellipsis" title={record.name}>{record.name}</b>
+        {[
+          ['datos', 'Datos'], ['centro', type === 'order' || type === 'deal' ? 'Conversación y actividad' : 'Actividad'],
+          ...(type === 'order' ? [['productos', 'Productos y entrega']] : [['detalle', 'Detalles']]),
+          ['asociados', 'Asociaciones'],
+        ].map(([destino, nombre]) => <button key={destino} className="btn ghost sm" onClick={() => {
+          const zona = document.getElementById('ficha-' + destino);
+          zona?.focus({ preventScroll: true });
+          zona?.scrollIntoView({ block: 'start' });
+          if (zona?.matches('aside, section')) zona.scrollTop = 0;
+        }}>{nombre}</button>)}
+      </nav>
       <div className="record">
-        <aside className="left"><LeftPanel type={type} record={record} associations={associations} onChange={refresh} produccion={data.data.produccion} soloVer={data.data.solo_ver} /></aside>
-        <section className="center">
-          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. <RestoreButton type={type} id={record.id} onDone={refresh} /></div>}
+        <aside className="left" id="ficha-datos" aria-label="Datos" tabIndex={-1}><LeftPanel type={type} record={record} associations={associations} onChange={refresh} produccion={data.data.produccion} soloVer={data.data.solo_ver} /></aside>
+        <section className="center" id="ficha-centro" aria-label="Actividad" tabIndex={-1}>
           {type === 'deal' && <StageBar record={record} onChange={refresh} />}
           {/* En pantallas angostas (menos de 1200 px) la columna derecha baja al final de la página, debajo de toda la
               historia, y el recuadro de Facturación no se veía (07/12/2026: a una admin con notebook no le aparecía
@@ -73,7 +91,7 @@ export default function RecordPage() {
             </CentroConConversacion>
             : <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />}
         </section>
-        <aside className="right">
+        <aside className="right" id="ficha-detalle" aria-label="Detalles" tabIndex={-1}>
           {/* Facturación va primero hasta que el pedido tenga la factura adjunta; después, en su lugar de siempre. */}
           {type === 'order' && facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
           {type === 'company' && <ComprasCard record={record} grupo={grupoRes.data?.grupo ?? null} />}
@@ -88,12 +106,14 @@ export default function RecordPage() {
           {(type === 'company' || type === 'deal') && !esMarketing(yo) && <MuestrasCard tipo={type} id={record.id} />}
           {type === 'order' && <PagoFinnegansCard record={record} onChange={refresh} />}
           {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
+          {type === 'order' && <h2 className="ficha-seccion" id="ficha-productos" tabIndex={-1}>Productos y entrega</h2>}
           {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
           {type === 'order' && !facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
           {type === 'order' && <RemitosCard record={record} onChange={refresh} />}
           {/* No conformidades del pedido y «Reportar un problema» (NoConformidades.tsx). Marketing no las tiene. */}
           {type === 'order' && !esMarketing(yo) && <NcDePedido recordId={record.id} nombre={record.name} />}
           {type === 'order' && <FilesCard recordId={record.id} />}
+          <h2 className="ficha-seccion" id="ficha-asociados" tabIndex={-1}>Asociaciones</h2>
           {RELATED[type].map((t) => (type === 'company' && t === 'company'
             ? <GrupoCard key={t} record={record} vista={grupoRes.data ?? null} onChange={refresh} onPeek={(pt, pid) => setPeek({ type: pt, id: pid })} />
             : <AssocCard key={t} type={type} record={record} toType={t} items={associations?.[t] ?? []} onChange={refresh} onPeek={(pt, pid) => setPeek({ type: pt, id: pid })}
@@ -140,7 +160,18 @@ function CentroConConversacion({ type, record, children }: { type: ObjectType; r
 
 function RestoreButton({ type, id, onDone }: { type: ObjectType; id: number; onDone: () => void }) {
   const toast = useToast();
-  return <button className="btn sm" onClick={async () => { await http('POST', `/records/${type}/${id}/restore`); toast('Restaurado'); onDone(); }}>Restaurar</button>;
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState('');
+  const restaurar = async () => {
+    setGuardando(true);
+    setError('');
+    try { await http('POST', `/records/${type}/${id}/restore`); toast('Restaurado'); onDone(); }
+    catch (e) { setError((e as Error).message); setGuardando(false); }
+  };
+  return <>
+    <button className="btn sm" disabled={guardando} onClick={restaurar}>{guardando ? 'Restaurando…' : 'Restaurar'}</button>
+    {error && <span role="alert">{error}</span>}
+  </>;
 }
 
 // ---------- Columna izquierda: cabecera y propiedades ----------
@@ -236,13 +267,16 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
   const keyProps = ((pipeKeys?.length ? pipeKeys : keyPropsFor(meta, type)).map((n) => propOf(meta, type, n)).filter(Boolean) as Property[])
     .filter((p) => !(type === 'deal' && p.name === 'link_a_darwin'));
   const [cfgKeys, setCfgKeys] = useState(false);
+  const origen = origenFicha();
   return (
     <>
       <div className="rec-head">
         {/* Solo Logística no tiene la lista de pedidos (soloLogistica): vuelve al Cronograma, de donde los abre. */}
-        <div className="crumb">{type === 'order' && soloLogistica(meta.me)
-          ? <Link to="/cronograma">← Cronograma</Link>
-          : <Link to={`/${OBJECTS[type].path}`}>← {OBJECTS[type].plural}</Link>}</div>
+        <div className="crumb">
+          {origen ? <Link to={origen.url}>← {origen.nombre}</Link>
+            : type === 'order' && soloLogistica(meta.me) ? <Link to="/cronograma">← Cronograma</Link>
+            : <Link to={`/${OBJECTS[type].path}`}>← {OBJECTS[type].plural}</Link>}
+        </div>
         <div className="title"><Avatar name={record.name} type={type} size="lg" domain={record.props.domain} email={record.props.email} />
           <div className="grow"><NombreEditable type={type} record={record} onSaved={onChange} edit={editNombre} onEdit={setEditNombre} />
             {type === 'deal'
@@ -267,10 +301,11 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
                 catch (e) { toast((e as Error).message, true); }
               },
             }] : []),
-            ...(['admin', 'manager'].includes(meta.me.role) && !record.archived ? [{
+            ...(!meta.real_user && ['admin', 'manager'].includes(meta.me.role) && !record.archived ? [{
               label: 'Borrar', icon: 'trash', danger: true, onClick: async () => {
                 if (!confirm(`¿Borrar «${record.name}»? Se puede restaurar.`)) return;
-                await http('DELETE', `/records/${type}/${record.id}`); toast('Borrado'); navigate(`/${OBJECTS[type].path}`);
+                try { await http('DELETE', `/records/${type}/${record.id}`); onChange(); }
+                catch (e) { toast((e as Error).message, true); }
               },
             }] : []),
           ]} /></div>
@@ -278,7 +313,6 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
           {type === 'contact' && whatsappUrl(record.props.mobilephone || record.props.phone) && <a className="btn sm wa-link" href={whatsappUrl(record.props.mobilephone || record.props.phone)} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={14} />Abrir WhatsApp</a>}
           {type === 'contact' && record.props.email && <a className="btn sm" href={`https://mail.google.com/mail/?view=cm&to=${encodeURIComponent(record.props.email)}`} target="_blank" rel="noreferrer">Escribir mail</a>}
           {type === 'deal' && <><ChatDarwin url={record.props.link_a_darwin} /><WhatsAppDelNegocio record={record} associations={associations} /></>}
-          {type === 'order' && safeUrl(record.props.url_clickup) && <a className="btn sm" href={safeUrl(record.props.url_clickup)} target="_blank" rel="noreferrer">PDV en ClickUp</a>}
           {type !== 'order' && (
             <a className="btn sm" title="Abre Claude con el pedido listo: usa el conector Formas Hub para juntar compras, deuda, pedidos y mails, y arma el resumen y un mail de seguimiento"
               href={`https://claude.ai/new?q=${encodeURIComponent(`Prepará mi reunión con ${record.name} (${OBJECTS[type].single.toLowerCase()} ${record.id} de Formas Hub). Usá la herramienta preparar_reunion del conector Formas Hub y armame: un resumen corto de la relación, qué compró y cuándo, los temas abiertos, los riesgos (deuda vencida, si está en riesgo o perdido, pedidos atrasados), los próximos pasos y un borrador de mail de seguimiento en castellano rioplatense.`)}`}
@@ -376,6 +410,7 @@ function RecordMenu({ items }: { items: MenuItem[] }) {
   const btn = useRef<HTMLButtonElement>(null);
   const pop = useRef<HTMLDivElement>(null);
   const { style } = useFloating(btn, pop, open, () => setOpen(false), 300);
+  useFocoFlotante(open, pop, btn, () => setOpen(false));
   useEffect(() => {
     if (!open) return;
     const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
@@ -392,8 +427,8 @@ function RecordMenu({ items }: { items: MenuItem[] }) {
       {open && (
         <div ref={pop} className="popover" role="menu" style={{ ...style, minWidth: 190 }}>
           {items.map((it) => (
-            <div key={it.label} role="menuitem" className={`opt${it.danger ? ' danger-text' : ''}`} title={it.title}
-              onClick={() => { setOpen(false); it.onClick(); }}><Icon name={it.icon} size={15} />{it.label}</div>
+            <button type="button" key={it.label} role="menuitem" className={`opt${it.danger ? ' danger-text' : ''}`} title={it.title}
+              onClick={() => { setOpen(false); it.onClick(); }}><Icon name={it.icon} size={15} />{it.label}</button>
           ))}
         </div>
       )}
@@ -486,8 +521,8 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
   const [search, setSearch] = useState('');
   const dsearch = useDebounced(search, 300);
   const [owner, setOwner] = useState('');
-  const tl = useAsync(() => http<{ activities: Activity[]; changes: Array<{ prop: string; old_value: string; new_value: string; changed_at: string; user_id: number | null; user_name: string; source: string }>; counts: Record<string, number> }>(
-    'GET', `/records/${type}/${record.id}/timeline${qs({ types: filter || undefined, rollup: rollup ? undefined : 0, limit, q: dsearch || undefined, owner: owner || undefined })}`), [record.id, filter, rollup, limit, dsearch, owner]);
+  const tl = useConsulta<{ activities: Activity[]; changes: Array<{ prop: string; old_value: string; new_value: string; changed_at: string; user_id: number | null; user_name: string; source: string }>; counts: Record<string, number> }>(
+    search !== dsearch ? null : `/records/${type}/${record.id}/timeline${qs({ types: filter || undefined, rollup: rollup ? undefined : 0, limit, q: dsearch || undefined, owner: owner || undefined })}`);
   useEffect(() => {
     const h = (e: Event) => setCompose((e as CustomEvent).detail);
     window.addEventListener('crm:compose', h);
@@ -502,9 +537,9 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
   let lastDay = '';
   return (
     <>
-      <div className="tabs">
+      <div className="tabs actividad-filtros" role="group" aria-label="Filtrar actividad">
         {FILTERS.map(([k, l]) => (
-          <button key={k} className={`tab ${filter === k ? 'on' : ''}`} onClick={() => setFilter(k)}>{l}{k && tl.data?.counts[k] ? <span className="count">{tl.data.counts[k]}</span> : null}</button>
+          <button key={k} className={`tab ${filter === k ? 'on' : ''}`} aria-pressed={filter === k} onClick={() => setFilter(k)}>{l}{k && tl.data?.counts[k] ? <span className="count">{tl.data.counts[k]}</span> : null}</button>
         ))}
       </div>
       <div className="row wrap" style={{ marginBottom: 8 }}>
@@ -527,7 +562,11 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
         </div>
       )}
       {tl.loading && !tl.data && <div className="muted">Cargando actividad…</div>}
-      {!tl.loading && !items.length && <div className="empty panel">{dsearch || owner ? 'Nada coincide con la búsqueda.' : 'Todavía no hay actividad registrada.'}</div>}
+      {tl.error && <div role="alert" className="aviso bad row wrap">
+        <span className="grow">No se pudo cargar la actividad. {tl.error}</span>
+        <button className="btn sm" onClick={tl.reload}>Reintentar</button>
+      </div>}
+      {tl.data && !items.length && <div className="empty panel">{dsearch || owner ? 'Nada coincide con la búsqueda.' : 'Todavía no hay actividad registrada.'}</div>}
       {items.map((it) => {
         const day = it.at === 'ZZZZ' ? 'Fijadas' : it.at === '9999' ? 'Pendientes' : new Date(it.at).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
         const head = day !== lastDay ? <div className="tl-day">{day}</div> : null;
@@ -669,12 +708,23 @@ export function EditActivity({ a, onClose, onSaved }: { a: Activity; onClose: ()
   const { meta } = useMeta();
   const toast = useToast();
   const [f, setF] = useState({ subject: a.subject, body: a.body, due_at: a.due_at, occurred_at: a.occurred_at, owner_id: a.owner_id, priority: a.priority, outcome: a.outcome });
+  const [ocupado, setOcupado] = useState(false);
+  const cerrar = useCierreAlta(f, ocupado, onClose);
+  const guardar = async (borrar = false) => {
+    if (borrar && !confirm('¿Borrar esta actividad?')) return;
+    setOcupado(true);
+    try {
+      await http(borrar ? 'DELETE' : 'PATCH', `/activities/${a.id}`, borrar ? undefined : f);
+      toast(borrar ? 'Borrada' : 'Guardado');
+      onSaved();
+    } catch (e) { toast((e as Error).message, true); } finally { setOcupado(false); }
+  };
   return (
-    <Modal title={`Editar ${ACTIVITY_LABEL[a.type].toLowerCase()}`} onClose={onClose} footer={<>
-      <button className="btn danger" onClick={async () => { if (!confirm('¿Borrar esta actividad?')) return; await http('DELETE', `/activities/${a.id}`); toast('Borrada'); onSaved(); }}>Borrar</button>
+    <Modal title={`Editar ${ACTIVITY_LABEL[a.type].toLowerCase()}`} onClose={cerrar} footer={<>
+      <button className="btn danger" disabled={ocupado} onClick={() => guardar(true)}>Borrar</button>
       <span className="grow" />
-      <button className="btn" onClick={onClose}>Cancelar</button>
-      <button className="btn primary" onClick={async () => { try { await http('PATCH', `/activities/${a.id}`, f); toast('Guardado'); onSaved(); } catch (e) { toast((e as Error).message, true); } }}>Guardar</button>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
+      <button className="btn primary" disabled={ocupado} onClick={() => guardar()}>{ocupado ? 'Guardando…' : 'Guardar'}</button>
     </>}>
       {a.type !== 'note' && a.type !== 'whatsapp' && <label className="field">Título<input className="input" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></label>}
       {a.type === 'task'
@@ -741,7 +791,7 @@ function Composer({ type, record, associations, onClose, onSaved }: {
     }
     setBusy(true);
     try {
-      await http('POST', '/activities', { ...f, type, links: [record.id, ...links], meta: f.meta, ...(type === 'task' ? { colaboradores: colabs.map(Number) } : {}) });
+      await http('POST', '/activities', { ...f, type, links: [record.id, ...links], meta: f.meta, ...(type === 'task' ? { colaboradores: colabs.map(Number).filter((id) => id !== f.owner_id) } : {}) });
       toast(`${ACTIVITY_LABEL[type]} registrada`);
       onSaved();
     } catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
@@ -777,7 +827,7 @@ function Composer({ type, record, associations, onClose, onSaved }: {
           </Select>}
           {/* Tareas en equipo: además del responsable, quienes colaboran (y conversan en la tarea). */}
           {type === 'task' && <span style={{ width: 200 }}><MultiPick options={meta.users.filter((u) => u.active && !u.deleted_at && u.id !== f.owner_id).map((u) => ({ value: String(u.id), label: u.name }))}
-            values={colabs} onChange={setColabs} resumen="Sin colaboradores" /></span>}
+            values={colabs.filter((c) => Number(c) !== f.owner_id)} onChange={setColabs} resumen={colabs.some((c) => Number(c) !== f.owner_id) ? undefined : 'Sin colaboradores'} /></span>}
         </div>
         {puedeAgendar && (
           <label className="row small"><input type="checkbox" checked={agendar} onChange={(e) => setAgendar(e.target.checked)} />Agendar en Google Calendar y mandar la invitación</label>
@@ -985,9 +1035,9 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   const empty = res.loading ? 'Buscando los productos…'
     : res.error ? res.error
     : d?.error ? `No se pudieron leer los productos: ${d.error}`
-    : !d?.pedido && !d?.clickup ? 'Este pedido no tiene pedido de Finnegans ni PDV de ClickUp asociado.'
+    : !d?.pedido && !d?.clickup ? 'Este pedido no tiene pedido de Finnegans ni PDV de Producción asociado.'
     : !d?.configured && !d?.clickup ? 'Falta conectar Finnegans (Configuración → Integraciones).'
-    : 'Ni Finnegans ni ClickUp tienen productos para este pedido (pasa con los anulados).';
+    : 'Ni Finnegans ni Producción tienen productos para este pedido (pasa con los anulados).';
   // Las acciones del «⋯» de cada renglón (pedido de Rodrigo del 16/12/2026): por ahora solo para administradores, y es
   // donde van las acciones del producto que se sumen. Sin acciones, el «⋯» no aparece.
   const accionesProducto = (it: ProductRow): AccionMas[] => {
@@ -1041,7 +1091,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
       </div>
       {pg && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={pg} /></div>}
       {/* Quién lo tiene en producción (asignado en ClickUp), con su foto: a quién preguntarle cómo viene. */}
-      {deClickup && items.length > 0 && <div className="panel-body small muted" style={{ paddingTop: 0 }}>Según ClickUp: {d?.pedido ? `el pedido ${d.pedido} no tiene renglones en Finnegans` : 'este PDV no tiene pedido de Finnegans'}, así que van sin precio.</div>}
+      {deClickup && items.length > 0 && <div className="panel-body small muted" style={{ paddingTop: 0 }}>Productos de Producción. {d?.pedido ? `el pedido ${d.pedido} no tiene renglones en Finnegans` : 'este PDV no tiene pedido de Finnegans'}, así que van sin precio.</div>}
       {shown.map((x, i) => (x.k === 'item' ? <Fragment key={i}>{fila(x.it)}</Fragment> : (
         <ProductoConTalles key={`g-${x.clave}`} x={x} abierto={verTalles.has(x.clave)} qty={qty}
           onVerTalles={() => setVerTalles((v) => { const n = new Set(v); if (n.has(x.clave)) n.delete(x.clave); else n.add(x.clave); return n; })}>
@@ -1604,7 +1654,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
   const [ask, setAsk] = useState<{ stage: Stage; missing: string[] } | null>(null);
   const toast = useToast();
   const data = useAsync(() => http<Loaded>('GET', `/records/${type}/${id}`), [type, id]);
-  const tl = useAsync(() => http<{ activities: Activity[] }>('GET', `/records/${type}/${id}/timeline${qs({ limit: 5 })}`), [type, id]);
+  const tl = useConsulta<{ activities: Activity[] }>(`/records/${type}/${id}/timeline${qs({ limit: 5 })}`);
   const [compose, setCompose] = useState<Activity['type'] | null>(composeIn ?? null);
   const [hist, setHist] = useState<string | null>(null);
   // La conversación del pedido (o negocio), a la izquierda de la vista previa. Queda abierta o cerrada como la dejó cada uno;
@@ -1736,7 +1786,10 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         <div className="panel">
           <div className="panel-head"><h3>Última actividad</h3></div>
           <div className="panel-body stack">
-            {tl.data?.activities.length ? tl.data.activities.map((a) => <ActivityItem key={a.id} a={a} currentId={id} onChange={changed} />)
+            {tl.error ? <div role="alert" className="aviso bad row wrap">
+              <span className="grow">No se pudo cargar la actividad. {tl.error}</span>
+              <button className="btn sm" onClick={tl.reload}>Reintentar</button>
+            </div> : tl.data?.activities.length ? tl.data.activities.map((a) => <ActivityItem key={a.id} a={a} currentId={id} onChange={changed} />)
               : <div className="muted small">{tl.loading ? <Cargando chico /> : 'Todavía no hay actividad registrada.'}</div>}
           </div>
         </div>

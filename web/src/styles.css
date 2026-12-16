@@ -4169,3 +4169,7 @@ body.movil .llamada-chica { right: 10px; left: 10px; width: auto; bottom: calc(7
 .menu-mas-pop .opt { width: 100%; border: 0; background: none; font: inherit; font-size: 13px; color: inherit; text-align: left; }
 .menu-mas-pop .opt:hover, .menu-mas-pop .opt:focus-visible { background: var(--ui-surface-sunken); outline: none; }
 .menu-mas-pop .opt.danger-text { color: var(--ui-negative-ink); }
+/* El código de ingreso bajo el nombre de alguien de Depósito (Configuración → Usuarios). */
+.codigo-link { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: 500 12px var(--font); color: var(--accent-ink); cursor: pointer; text-align: left; }
+.codigo-link:hover { text-decoration: underline; }
+.codigo-link.falta { color: var(--ui-warning-ink); font-weight: 600; }

@@ -40,6 +40,7 @@ import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from '.
 import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoAEmpresa, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
 import { adjunto, bandeja, internos, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
+import { archivarTareasViejas, deshacerArchivoViejas, verTareasViejas } from './tareasViejas';
 import { buscarGifs } from './gifs';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
 import { cupoIA, pedirIA, type PedidoIA } from './plantillasia';
@@ -896,6 +897,22 @@ api.delete('/activities/:id/links/:record', async (c) => {
   await registroVisible(c, Number(c.req.param('record')));
   await unlinkActivity(c.env.DB, Number(c.req.param('id')), Number(c.req.param('record')));
   return c.json({ ok: true });
+});
+
+// Tareas viejas de HubSpot (tareasViejas.ts): ver cuántas hay y archivarlas por tandas (se puede deshacer). Administradores.
+api.post('/tareas-viejas', async (c) => {
+  const ctx = c.get('ctx');
+  requireRole(ctx, 'admin');
+  type Body = { dias?: number; owner_id?: number; texto?: string; archivar?: boolean; limite?: number };
+  const b = await c.req.json<Body>().catch((): Body => ({}));
+  if (b.archivar) { canWrite(ctx); return c.json(await archivarTareasViejas(c.env.DB, ctx, b)); }
+  return c.json(await verTareasViejas(c.env.DB, b));
+});
+api.post('/tareas-viejas/deshacer', async (c) => {
+  const ctx = c.get('ctx');
+  requireRole(ctx, 'admin');
+  canWrite(ctx);
+  return c.json(await deshacerArchivoViejas(c.env.DB, String((await c.req.json<{ lote?: string }>()).lote ?? '')));
 });
 
 api.get('/tasks', async (c) => {

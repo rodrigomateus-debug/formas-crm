@@ -355,6 +355,22 @@ const TOOLS: Tool[] = [
     })),
   },
   {
+    name: 'tareas_viejas_hubspot',
+    description: 'Administradores: las tareas abiertas que vinieron de HubSpot y vencieron hace más de `dias` (default 30, mínimo 7), con filtro opcional por persona (owner_id) '
+      + 'y por texto del título. Sin archivar=true solo cuenta: total, por título y por persona. Con archivar=true las archiva de a `limite` (default 300, máx. 500): '
+      + 'salen de las listas y de la próxima actividad, no se borran. Devuelve cuántas quedan y el lote para deshacer con tareas_viejas_deshacer.',
+    ver: (u) => u.role === 'admin',
+    inputSchema: { type: 'object', properties: { dias: { type: 'integer' }, owner_id: { type: 'integer' }, texto: { type: 'string' }, archivar: { type: 'boolean' }, limite: { type: 'integer' } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/tareas-viejas', { body: a }),
+  },
+  {
+    name: 'tareas_viejas_deshacer',
+    description: 'Administradores: vuelve a dejar abiertas las tareas de HubSpot de un lote que archivó tareas_viejas_hubspot.',
+    ver: (u) => u.role === 'admin',
+    inputSchema: { type: 'object', properties: { lote: { type: 'string' } }, required: ['lote'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/tareas-viejas/deshacer', { body: { lote: a.lote } }),
+  },
+  {
     name: 'list_users',
     description: 'Usuarios del CRM (propietarios posibles): id, nombre, mail, rol, perfil principal y perfiles (admin, comercial, backoffice, produccion, logistica) y equipo. También dice quién es el usuario de este token y, si es back office, a quiénes atiende (a esas personas les puede asignar y cargar cosas a su nombre).',
     readOnly: true,

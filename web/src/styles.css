@@ -4163,3 +4163,11 @@ button.chip.filtro { font-family: inherit; line-height: 1; height: 32px; padding
 /* Agregar dentro de una lista o tarjeta (docs/BOTONES.md): liviano, «+» de ícono y el nombre de lo que se suma. */
 .btn.agregar { align-self: flex-start; color: var(--ui-ink-2); padding-inline: 6px 10px; }
 .btn.agregar:hover { color: var(--ui-ink); }
+
+/* Fila clickeable (docs/BOTONES.md): toda la fila abre, se nota al pasar el mouse y se llega con Tab. */
+tr.fila-clic { cursor: pointer; }
+tr.fila-clic:hover > td { background: var(--ui-surface-sunken); }
+tr.fila-clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.fila-enlace { color: inherit; text-decoration: none; }
+.fila-enlace:hover { text-decoration: underline; }
+.opt[role="menuitem"]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }

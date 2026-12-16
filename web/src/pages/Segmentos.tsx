@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, useDebounced, recordUrl, type Filter } from '../lib';
-import { MostrarOcultar } from '../botones';
+import { MostrarOcultar, filaClic } from '../botones';
 import { Modal, FilterRow, MultiPick, describeFilter, filterableProps, opsFor } from '../components';
 import { Select } from '../Select';
 import { PermisoEnLote } from './PermisoLote';
@@ -77,7 +77,7 @@ export function SegmentosPanel() {
             <thead><tr><th className="nosort">Nombre</th><th className="nosort">Tipo</th><th className="nosort">Quiénes</th><th className="nosort num">Entran hoy</th><th className="nosort">Cambiado</th></tr></thead>
             <tbody>
               {segs.map((s) => (
-                <tr key={s.id} onClick={() => setAbierto(s)} style={{ cursor: 'pointer' }}>
+                <tr key={s.id} className="fila-clic" {...filaClic(() => setAbierto(s))}>
                   <td><b>{s.nombre}</b>{s.descripcion && <div className="small muted">{s.descripcion}</div>}</td>
                   <td>{s.tipo === 'fijo' ? <>Lista fija<div className="small muted">se carga a mano</div></> : <>Segmento<div className="small muted">se actualiza solo</div></>}</td>
                   <td className="small">{s.tipo === 'fijo' ? `${n(s.miembros)} ${s.miembros === 1 ? 'contacto' : 'contactos'}` : resumenRegla(meta, s.regla.groups)}</td>

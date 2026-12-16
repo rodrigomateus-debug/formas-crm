@@ -15,7 +15,7 @@ type Failed = { id: number; name?: string; error: string };
 type Kind = '' | 'assign' | 'edit' | 'tasks' | 'result' | 'lista' | 'permiso';
 
 export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone }: {
-  type: ObjectType; sel: Selection; total?: number; query: { q?: string; groups?: Filter[][] };
+  type: ObjectType; sel: Selection; total?: number; query: { q?: string; groups?: Filter[][]; pipeline?: string; closed_days?: number };
   onClear: () => void; onSelectAll?: () => void; onDone: () => void;
 }) {
   const { meta } = useMeta();
@@ -26,7 +26,16 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
   const count = sel.all && total != null ? total : sel.ids.size;
   const word = count === 1 ? OBJECTS[type].single.toLowerCase() : OBJECTS[type].plural.toLowerCase();
 
-  const ids = async () => (sel.all ? (await http<{ ids: number[] }>('GET', `/records/${type}/ids${qs({ q: query.q, groups: query.groups?.length ? query.groups : undefined })}`)).ids : [...sel.ids]);
+  // En el tablero de negocios, «todos» son los mismos que muestran las columnas: mismo embudo y mismo corte de cerrados
+  // (GET /board?ids=1). En la tabla, lo filtrado (GET /records/:type/ids).
+  const ids = async () => {
+    if (!sel.all) return [...sel.ids];
+    const groups = query.groups?.length ? query.groups : undefined;
+    if (type === 'deal' && query.pipeline) {
+      return (await http<{ ids: number[] }>('GET', `/board${qs({ q: query.q, groups, pipeline: query.pipeline, closed_days: query.closed_days, ids: 1 })}`)).ids;
+    }
+    return (await http<{ ids: number[] }>('GET', `/records/${type}/ids${qs({ q: query.q, groups })}`)).ids;
+  };
 
   const run = async (verb: string, body: Record<string, unknown>) => {
     setShow('');

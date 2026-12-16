@@ -3,8 +3,8 @@
 // desde la mesa, con lo que sale y lo que entra, y nada de plata, vendedoras ni la parte comercial.
 //
 // Parte 1 (este archivo): la lista del día, solo para mirar. Se arma en el servidor a partir del Cronograma (vistaCronograma)
-// y se recorta acá, así lo que no le toca al depósito nunca llega a la pantalla: ni el pago ni el saldo (el despacho), ni el
-// la vendedora, ni la dirección, ni el remito. Las partes que siguen suman el control por producto (OK o problema) y los
+// y se recorta acá, así lo que no le toca al depósito nunca llega a la pantalla: ni el pago ni el saldo (el despacho), ni la
+// dirección, ni el remito. De la comercial y de quién lo tiene en Producción, solo el nombre (Rodrigo, 16/12/2026). Las partes que siguen suman el control por producto (OK o problema) y los
 // bultos; Logística los verifica.
 //
 // Chat interno (Rodrigo 15/12/2026: «que tengan acceso al chat INTERNO únicamente para hablar con Producción y Logística»): en
@@ -13,7 +13,7 @@
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { adjunto, conversacion, escribir, marcarLeido, subirAdjunto } from './conversacion';
-import { esDia, guardarBultos, hoyBsAs, vistaCronograma, type Movimiento, type Tipo } from './cronograma';
+import { esDia, guardarBultos, hoyBsAs, marcarHecho, vistaCronograma, type Movimiento, type Tipo } from './cronograma';
 import { esDeposito, tienePerfil } from './alcance';
 import type { Bultos } from '../../web/src/bultos';
 
@@ -28,7 +28,7 @@ export const sentido = (t: Tipo): 'sale' | 'entra' => (SALE.includes(t) ? 'sale'
 // Cómo se dice cada movimiento en la mesa.
 const QUE: Record<Tipo, string> = {
   entrega: 'Entrega', egreso: 'Va al impresor', ingreso: 'Llega del proveedor', ingreso_impresor: 'Vuelve del impresor',
-  retiro_proveedor: 'Se busca al proveedor', retiro_impresor: 'Se busca al impresor',
+  retiro_proveedor: 'Lo trae nuestro chofer del proveedor', retiro_impresor: 'Lo trae nuestro chofer del impresor',
 };
 // Producción ya lo terminó (como LISTOS_DESP de cronograma.ts): en una entrega, el producto está listo para salir.
 const LISTOS = ['listo para entergar', 'listo para entregar', 'parcial entregado', 'entregados'];
@@ -43,6 +43,7 @@ export interface ProductoDeposito {
   listo: boolean | null;     // en lo que sale: si Producción ya lo terminó (null en lo que entra)
   hecho: boolean;
   control: ControlProducto | null;   // lo que marcó la mesa (parte 2) y lo que dijo Logística (parte 3)
+  falta: string | null;      // en lo que sale y no está listo: por qué («No llegó del proveedor (Textil Oeste)», «En producción»)
 }
 // El control de la mesa sobre una fila de producto (deposito_control).
 export interface ControlProducto {
@@ -78,11 +79,17 @@ export interface TarjetaDeposito {
   hecho: boolean;            // Logística (o el chofer) ya lo marcó hecho
   bultos: Bultos | null;     // los que se anotaron en la tarjeta (cronograma_bultos), por medida
   notas: string[];           // las anotaciones de Logística de esta entrega y las de siempre de ese lugar (solo el texto)
+  avisos: string[];          // los avisos del Cronograma («Se retira y se entrega el mismo día»…)
+  comercial: string | null;  // de qué comercial es el pedido (Rodrigo 16/12/2026: «el depo también debería ver de qué comercial es»)
+  responsables: string[];    // quién lo tiene en Producción (los asignados del PDV)
+  pdv_task: string;          // el PDV en Producción (para buscar sus responsables)
   productos: ProductoDeposito[];
 }
 export interface DiaDeposito {
   hoy: string;
-  dias: Array<{ fecha: string; nombre: 'atrasado' | 'hoy' | 'manana'; desde: string; hasta: string; sale: number; entra: number; pendientes: number }>;
+  // sale/entra: cuántas tarjetas hay; faltan: las que la mesa todavía no terminó (ni hechas ni con todo controlado);
+  // problemas: las que tienen un problema sin resolver.
+  dias: Array<{ fecha: string; nombre: 'atrasado' | 'hoy' | 'manana'; desde: string; hasta: string; sale: number; entra: number; pendientes: number; total: number; faltan: number; problemas: number }>;
   tarjetas: TarjetaDeposito[];
 }
 
@@ -93,6 +100,15 @@ function proximoHabil(d: string) {
   let x = masDias(d, 1);
   while ([0, 6].includes(new Date(`${x}T12:00:00Z`).getUTCDay())) x = masDias(x, 1);
   return x;
+}
+
+// Por qué algo que sale todavía no está listo, con lo que ya sabe el Cronograma (despachoDe): no llegó del proveedor o no
+// volvió del impresor (y de dónde), o sigue en producción. Lo de la plata (no pagó) no se muestra en la mesa.
+function faltaDe(m: Movimiento, listo: boolean | null): string | null {
+  if (listo !== false || m.hecho) return null;
+  const d = m.despacho;
+  if (d?.estado === 'nollego') return d.lugar ? `Falta que llegue de ${d.lugar}` : 'Falta que llegue del proveedor o del impresor';
+  return 'En producción';
 }
 
 // Las tarjetas de una lista de movimientos, recortadas para el depósito. Pura (sin base), para poder probarla aparte.
@@ -107,7 +123,7 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
         clave, pedido_id: m.record_id ?? null, chat: null, sentido: sentido(m.tipo), tipo: m.tipo, que: m.retira_en ? 'Lo retira el cliente' : QUE[m.tipo], fecha: m.fecha, hora: m.hora ?? null,
         chofer: m.expreso?.nombre ?? m.chofer ?? null, retira_en_formas: !!m.retira_en, cliente: m.cliente ?? null, pdv: m.npdv ?? null,
         lugar: m.tipo === 'entrega' ? null : m.lugar ?? null, sitio: m.sitio ?? null, parte: m.parte && m.partes ? `${m.parte} de ${m.partes}` : null,
-        unidad: m.unidad ?? null, evento: false, hecho: true, bultos: null, notas: [], productos: [],
+        unidad: m.unidad ?? null, evento: false, hecho: true, bultos: null, notas: [], avisos: [], comercial: null, responsables: [], pdv_task: m.pdv_task, productos: [],
       };
       out.set(clave, t);
     }
@@ -117,8 +133,10 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
     // Los bultos quedan en la primera clave de la tarjeta (guardarBultos): se suman los que haya.
     if (m.bultos) t.bultos = t.bultos ? { c40: t.bultos.c40 + m.bultos.c40, c60: t.bultos.c60 + m.bultos.c60, otros: t.bultos.otros + m.bultos.otros } : { ...m.bultos };
     for (const n of m.notas ?? []) if (n.texto && !t.notas.includes(n.texto)) t.notas.push(n.texto);
+    for (const a of m.avisos ?? []) if (a && !t.avisos.includes(a)) t.avisos.push(a);
     const cant = m.enviado?.cantidad ?? m.cantidad;
     const listo = t.sentido === 'sale' ? LISTOS.includes(m.estado) : null;
+    const falta = faltaDe(m, listo);
     // Los talles de una prenda, juntos en una fila (como juntarTalles).
     const g = m.grupo && m.talle ? `${clave}|${m.grupo}|${m.dir ?? ''}` : null;
     const previo = g ? grupos.get(g) : undefined;
@@ -128,19 +146,28 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
       previo.cantidad = (previo.cantidad ?? 0) + (cant ?? 0);
       previo.hecho = previo.hecho && m.hecho;
       if (previo.listo != null) previo.listo = previo.listo && !!listo;
+      previo.falta ??= falta;
       previo.foto ??= m.foto ?? null;
       continue;
     }
     const p: ProductoDeposito = {
       id: m.id, nombre: (g ? m.producto : null) || m.articulo || 'Producto', cantidad: cant, talles: g ? [{ id: m.id, talle: m.talle!, cantidad: cant }] : null, ids: [m.id], control: null,
-      foto: m.foto ?? null, listo, hecho: m.hecho,
+      foto: m.foto ?? null, listo, hecho: m.hecho, falta,
     };
     if (g) grupos.set(g, p);
     t.productos.push(p);
   }
-  // Por día, después por hora fijada (sin hora, al final), por quién lo lleva y por cliente.
-  return [...out.values()].sort((a, b) => a.fecha.localeCompare(b.fecha) || (a.hora ?? '~').localeCompare(b.hora ?? '~')
-    || (a.chofer ?? '~').localeCompare(b.chofer ?? '~') || (a.cliente ?? a.lugar ?? '').localeCompare(b.cliente ?? b.lugar ?? ''));
+  // Por día, después por el grupo en el que se muestra (el mismo de la pantalla: así cada grupo sale una sola vez), por hora
+  // fijada (sin hora, al final) y por lo que dice el título.
+  return [...out.values()].sort((a, b) => a.fecha.localeCompare(b.fecha) || grupoDe(a).localeCompare(grupoDe(b))
+    || (a.hora ?? '~').localeCompare(b.hora ?? '~') || (a.cliente ?? a.lugar ?? '').localeCompare(b.cliente ?? b.lugar ?? ''));
+}
+// El grupo de la lista (Deposito.tsx los titula): en lo que sale, por chofer (sin chofer y lo que retira el cliente, al
+// final); en lo que entra, lo que traen al depósito y lo que va a buscar nuestro chofer.
+export function grupoDe(t: Pick<TarjetaDeposito, 'sentido' | 'tipo' | 'retira_en_formas' | 'chofer'>) {
+  if (t.sentido === 'entra') return t.tipo === 'ingreso' || t.tipo === 'ingreso_impresor' ? '1 Lo traen al depósito' : '2 Lo va a buscar nuestro chofer';
+  if (t.retira_en_formas) return '3 Lo retira el cliente en Formas';
+  return t.chofer ? `1 ${t.chofer}` : '2 Sin chofer asignado';
 }
 
 // «Hoy en el depósito»: lo atrasado de la última semana (sin hacer), hoy y el próximo día hábil. `fecha` cambia cuál es «hoy»
@@ -154,10 +181,11 @@ export async function diaDeposito(db: D1Database, user: User, fecha?: string): P
   const v = await vistaCronograma(db, user, { desde, hasta: manana });
   // Hoy y mañana, todo (lo hecho también, para que se vea qué salió); de los días anteriores, lo que quedó sin hacer.
   const tarjetas = tarjetasDeposito(v.movimientos.filter((m) => m.fecha === hoy || m.fecha === manana || (m.fecha < hoy && !m.hecho)));
-  await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas)]);
+  await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas)]);
   const cuenta = (filtro: (t: TarjetaDeposito) => boolean) => {
     const ts = tarjetas.filter(filtro);
-    return { sale: ts.filter((t) => t.sentido === 'sale').length, entra: ts.filter((t) => t.sentido === 'entra').length, pendientes: ts.filter((t) => !t.hecho).length };
+    return { sale: ts.filter((t) => t.sentido === 'sale').length, entra: ts.filter((t) => t.sentido === 'entra').length, pendientes: ts.filter((t) => !t.hecho).length,
+      total: ts.length, faltan: ts.filter((t) => !terminada(t)).length, problemas: ts.filter((t) => !t.hecho && t.productos.some((p) => p.control?.estado === 'problema')).length };
   };
   return {
     hoy,
@@ -168,6 +196,27 @@ export async function diaDeposito(db: D1Database, user: User, fecha?: string): P
     ],
     tarjetas,
   };
+}
+
+// Lo que la mesa ya terminó: hecho, o con todos sus productos controlados.
+export const terminada = (t: TarjetaDeposito) => t.hecho || (t.productos.length > 0 && t.productos.every((p) => p.control));
+
+// De qué comercial es cada pedido (el dueño) y quién lo tiene en Producción (los asignados del PDV que tienen usuario o
+// nombre en ClickUp). Solo el nombre: nada más de la parte comercial.
+async function conPersonas(db: D1Database, tarjetas: TarjetaDeposito[]) {
+  const pedidos = [...new Set(tarjetas.map((t) => t.pedido_id).filter((x): x is number => !!x))];
+  const pdvs = [...new Set(tarjetas.map((t) => t.pdv_task).filter(Boolean))];
+  const [duenios, asignados] = await Promise.all([
+    pedidos.length ? db.prepare(`SELECT r.id, u.name FROM records r JOIN users u ON u.id = r.owner_id WHERE r.id IN (SELECT value FROM json_each(?))`)
+      .bind(JSON.stringify(pedidos)).all<{ id: number; name: string }>() : null,
+    pdvs.length ? db.prepare(`SELECT p.task_id, COALESCE(u.name, cp.nombre) AS name FROM produccion p, json_each(COALESCE(p.asignados, '[]')) a
+        JOIN clickup_personas cp ON cp.clickup_id = a.value LEFT JOIN users u ON u.id = cp.user_id AND u.deleted_at IS NULL
+        WHERE p.task_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(pdvs)).all<{ task_id: string; name: string }>() : null,
+  ]);
+  const comercial = new Map((duenios?.results ?? []).map((r) => [r.id, r.name]));
+  const resp = new Map<string, string[]>();
+  for (const r of asignados?.results ?? []) { const l = resp.get(r.task_id) ?? []; if (r.name && !l.includes(r.name)) l.push(r.name); resp.set(r.task_id, l); }
+  for (const t of tarjetas) { t.comercial = t.pedido_id ? comercial.get(t.pedido_id) ?? null : null; t.responsables = resp.get(t.pdv_task) ?? []; }
 }
 
 // ---------- Chat interno del pedido, desde la mesa ----------
@@ -300,7 +349,10 @@ export async function controlar(env: Env, ctx: Ctx, input: { tarjeta?: unknown; 
   const t = await tarjetaActual(db, ctx.user, input.tarjeta);
   const p = filaDe(t, input.producto);
   if (input.estado == null || input.estado === '') {
+    const antes = await controlesDe(db, p.ids);
     await db.prepare('DELETE FROM deposito_control WHERE mov_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(p.ids)).run();
+    // Si el «Todo OK» de la mesa lo había marcado como llegado, deshacer el control lo vuelve a «por llegar».
+    if (t.sentido === 'entra' && p.hecho && [...antes.values()].some((c) => c.estado === 'ok')) await llegado(env, ctx, t, p, false);
     return { control: null };
   }
   if (input.estado !== 'ok' && input.estado !== 'problema') throw new HttpError(400, 'El control es «ok» o «problema».');
@@ -346,7 +398,19 @@ export async function controlar(env: Env, ctx: Ctx, input: { tarjeta?: unknown; 
       ON CONFLICT(mov_id) DO UPDATE SET pedido_id = ?2, estado = ?3, motivo = ?4, nota = ?5, recibido = ?6, esperado = ?7, mensaje_id = ?8, user_id = ?9, at = ?10,
         verificado = NULL, verif_motivo = NULL, verif_user = NULL, verif_at = NULL`)
     .bind(id, t.pedido_id, estado, motivo, nota, recibido.has(id) ? recibido.get(id)! : null, cantidadDe(p, id), mensaje, ctx.user.id, at)));
-  return { control: controlDeFila(p, await controlesDe(db, p.ids)) };
+  // El «Todo OK» en lo que entra lo marca como llegado en el Cronograma (decidido por Rodrigo el 16/12/2026). Un problema
+  // (llegaron menos, vino dañado…) no: eso lo resuelve Logística.
+  let marcado = false;
+  if (t.sentido === 'entra' && estado === 'ok' && !p.hecho) marcado = await llegado(env, ctx, t, p, true);
+  return { control: controlDeFila(p, await controlesDe(db, p.ids)), marcado_llegado: marcado };
+}
+// Marca (o desmarca) como hecho en el Cronograma los artículos de una fila de lo que entra. Si falla (ClickUp, por ejemplo),
+// el control queda igual: Logística lo puede marcar a mano.
+async function llegado(env: Env, ctx: Ctx, t: TarjetaDeposito, p: ProductoDeposito, hecho: boolean) {
+  try {
+    await marcarHecho(env, ctx, { ids: [...new Set(p.ids.map((id) => id.split(':')[0]))], tipo: t.tipo, hecho }, { desdeDeposito: true });
+    return true;
+  } catch (e) { console.warn('deposito: no se pudo marcar llegado', (e as Error).message); return false; }
 }
 
 // Los bultos de la tarjeta, desde la mesa (en la misma tabla que la Ruta y el Cronograma: cronograma_bultos).

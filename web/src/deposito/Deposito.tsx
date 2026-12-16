@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, UNIDADES, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
@@ -21,15 +21,15 @@ interface Control {
 }
 interface Producto {
   id: string; ids: string[]; nombre: string; cantidad: number | null; talles: Array<{ id: string; talle: string; cantidad: number | null }> | null; foto: string | null;
-  listo: boolean | null; hecho: boolean; control: Control | null;
+  listo: boolean | null; hecho: boolean; control: Control | null; falta: string | null;
 }
 interface Tarjeta {
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
   cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; hecho: boolean;
-  bultos: Bultos | null; notas: string[]; productos: Producto[];
+  bultos: Bultos | null; notas: string[]; avisos: string[]; comercial: string | null; responsables: string[]; productos: Producto[];
   pedido_id: number | null; chat: { total: number; sin_leer: number } | null;
 }
-interface Dia { fecha: string; nombre: NombreDia; sale: number; entra: number; pendientes: number }
+interface Dia { fecha: string; nombre: NombreDia; sale: number; entra: number; pendientes: number; total: number; faltan: number; problemas: number }
 interface DiaDeposito { hoy: string; dias: Dia[]; tarjetas: Tarjeta[]; motivos: string[] }
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -40,13 +40,22 @@ const lindo = (s: string | null | undefined) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();
   return !t || /[a-záéíóúñ]/.test(t) ? t : t.toLowerCase().replace(/(^|[\s(/\-.])([a-záéíóúñ])/g, (_, a: string, b: string) => a + b.toUpperCase()).replace(/\bS\.?a\.?\b/g, 'S.A.');
 };
-const titulo = (t: Tarjeta) => lindo(t.sentido === 'sale' && t.tipo === 'entrega' ? t.cliente : t.lugar) || (t.pdv ? `PDV ${t.pdv}` : 'Sin nombre');
+// El título es el cliente (también en lo que entra: tres tarjetas «Win» no se distinguían, crítica del 16/12/2026); en lo que
+// va al impresor o entra, el lugar va abajo («Vuelve de Win»).
+const titulo = (t: Tarjeta) => lindo(t.cliente) || lindo(t.lugar) || (t.pdv ? `PDV ${t.pdv}` : 'Sin nombre');
+const deDonde = (t: Tarjeta) => (t.tipo === 'entrega' || !t.lugar ? t.que : `${t.que} · ${lindo(t.lugar)}`);
+// Lo que la mesa ya terminó: hecho, o con todo controlado (como terminada() de deposito.ts).
+const terminada = (t: Tarjeta) => t.hecho || (t.productos.length > 0 && t.productos.every((p) => p.control));
+const diasDesde = (fecha: string, hoy: string) => Math.round((Date.parse(`${hoy}T12:00:00Z`) - Date.parse(`${fecha}T12:00:00Z`)) / 86400_000);
+// El grupo de la lista, como grupoDe() de deposito.ts (el servidor ya las manda ordenadas así: cada grupo sale una vez).
+const grupoDe = (t: Tarjeta) => (t.sentido === 'entra' ? (t.tipo === 'ingreso' || t.tipo === 'ingreso_impresor' ? 'Lo traen al depósito' : 'Lo va a buscar nuestro chofer')
+  : t.retira_en_formas ? 'Lo retira el cliente en Formas' : t.chofer ? lindo(t.chofer) : 'Sin chofer asignado');
 
 // El estado de la tarjeta, como los colores de la planilla pero con ícono y palabra. En la parte 1 sale de lo que ya sabe el
 // Hub: si se hizo y, en lo que sale, si Producción ya terminó todo. El control del depósito (OK o problema) llega después.
 type Estado = { k: EstadoK; icono: string; texto: string };
 type EstadoK = 'hecho' | 'listo' | 'prod' | 'espera' | 'ok' | 'problema' | 'visto';
-function estadoDe(t: Tarjeta): Estado {
+function estadoDe(t: Tarjeta, hoy?: string): Estado {
   // El control de la mesa manda mientras no se hizo: un problema, en rojo; todo controlado, en verde.
   if (!t.hecho && t.productos.some((p) => p.control?.estado === 'problema' && p.control.verificado !== 'ok')) return { k: 'problema', icono: '!', texto: 'Problema' };
   if (!t.hecho && t.productos.some((p) => p.control?.verificado === 'devuelto')) return { k: 'problema', icono: '↩', texto: 'Revisar' };
@@ -54,7 +63,10 @@ function estadoDe(t: Tarjeta): Estado {
   if (!t.hecho && t.productos.some((p) => p.control?.estado === 'problema')) return { k: 'visto', icono: '!', texto: 'Problema visto' };
   if (!t.hecho && t.productos.length && t.productos.every((p) => p.control)) return { k: 'ok', icono: '✓', texto: 'Controlado' };
   if (t.hecho) return { k: 'hecho', icono: '✓', texto: t.sentido === 'sale' ? 'Salió' : 'Llegó' };
-  if (t.sentido === 'entra') return { k: 'espera', icono: '○', texto: 'Por llegar' };
+  if (t.sentido === 'entra') {
+    const n = hoy ? diasDesde(t.fecha, hoy) : 0;
+    return n > 0 ? { k: 'problema', icono: '○', texto: n === 1 ? 'No llegó · ayer' : `No llegó · hace ${n} días` } : { k: 'espera', icono: '○', texto: 'Por llegar' };
+  }
   return t.productos.every((p) => p.listo) ? { k: 'listo', icono: '●', texto: 'Para preparar' } : { k: 'prod', icono: '◐', texto: 'En producción' };
 }
 
@@ -87,6 +99,9 @@ function useDia() {
 
 // embebido: la misma pantalla dentro del Hub, en Operaciones → Depósito, para Logística, Producción y los administradores
 // (sin la barra azul propia: ya están el menú y la barra del Hub). Logística ve además «Para verificar» (parte 3).
+// El «hoy» de la lista (el del servidor), para decir «No llegó · hace 3 días».
+const HoyCtx = createContext<{ hoy?: string }>({});
+
 export default function Deposito({ embebido = false }: { embebido?: boolean }) {
   const { meta } = useMeta();
   const verifica = puedeVerificar(meta.me);
@@ -112,8 +127,9 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
   const visibles = useMemo(() => delDia.filter((t) => t.sentido === sentido).filter((t) => !soloVerificar || porVerificar(t))
     .filter((t) => !q || [t.cliente, t.lugar, t.pdv, t.chofer, ...t.productos.map((p) => p.nombre)].some((x) => (x ?? '').toLowerCase().includes(q))), [delDia, sentido, q, soloVerificar]);
   const nVerificar = delDia.filter((t) => t.sentido === sentido && porVerificar(t)).length;
-  const pendientes = visibles.filter((t) => !t.hecho);
-  const hechas = visibles.filter((t) => t.hecho);
+  // Lo terminado (hecho o con todo controlado) va plegado al final: arriba queda solo lo que falta.
+  const pendientes = visibles.filter((t) => !terminada(t));
+  const hechas = visibles.filter((t) => terminada(t));
   const navegables = verHechas ? [...pendientes, ...hechas] : pendientes;
   const tarjeta = navegables.find((t) => t.clave === abierta) ?? visibles.find((t) => t.clave === abierta) ?? null;
 
@@ -144,21 +160,21 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
     return () => window.removeEventListener('keydown', h);
   }, [navegables, abierta, ancha]);
 
-  // Agrupadas por quién lo lleva o lo trae (y su hora): el camión que sale primero, arriba.
+  // Agrupadas por quién lo lleva (en lo que sale) o por cómo llega (en lo que entra). Juntas por título, por si acaso.
   const grupos = (ts: Tarjeta[]) => {
     const out: Array<{ titulo: string; ts: Tarjeta[] }> = [];
     for (const t of ts) {
-      const g = t.retira_en_formas ? 'Lo retira el cliente en Formas' : t.sentido === 'entra' && (t.tipo === 'ingreso' || t.tipo === 'ingreso_impresor') ? 'Lo traen'
-        : t.chofer ? lindo(t.chofer) : 'Sin chofer todavía';
+      const g = grupoDe(t);
       const conFecha = dia === 'atrasado' ? `${fechaLarga(t.fecha)} · ${g}` : g;
-      const ult = out[out.length - 1];
-      if (ult && ult.titulo === conFecha) ult.ts.push(t); else out.push({ titulo: conFecha, ts: [t] });
+      const ya = out.find((x) => x.titulo === conFecha);
+      if (ya) ya.ts.push(t); else out.push({ titulo: conFecha, ts: [t] });
     }
     return out;
   };
 
   const cont = datos?.dias.find((x) => x.nombre === dia);
   return (
+    <HoyCtx.Provider value={{ hoy: datos?.hoy }}>
     <div className={`dep${tarjeta && !ancha ? ' dep-abierta' : ''}${embebido ? ' dep-embebido' : ''}`}>
       {instalarApp.ventana}
       {/* Un administrador mirando con «Ver como» (auth.ts): la pantalla de Depósito no tiene el menú del nombre, así que la vuelta
@@ -184,13 +200,15 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
 
       <nav className="dep-dias" aria-label="Día">
         {(datos?.dias ?? [{ nombre: 'atrasado' }, { nombre: 'hoy' }, { nombre: 'manana' }] as Array<Partial<Dia> & { nombre: NombreDia }>).map((d, i) => {
-          const n = d.sale != null ? (d.nombre === 'atrasado' ? d.pendientes! : d.sale + d.entra!) : null;
+          // Cuánto le falta a la mesa (no cuánto hay): baja a medida que se controla. «de N»: el total del día.
+          const n = d.faltan != null ? d.faltan : null;
           return (
             <button key={d.nombre} type="button" className={`dep-dia${dia === d.nombre ? ' on' : ''}${d.nombre === 'atrasado' && n ? ' tarde' : ''}`} aria-pressed={dia === d.nombre}
               onClick={() => { setDia(d.nombre); setAbierta(null); }} title={`Atajo: ${i + 1}`}>
               <span className="dep-dia-nombre">{d.nombre === 'atrasado' ? 'Atrasado' : d.nombre === 'hoy' ? 'Hoy' : 'Mañana'}</span>
               <span className="dep-dia-n">{n ?? '–'}</span>
-              {d.fecha && d.nombre !== 'atrasado' && <span className="dep-dia-fecha">{fechaLarga(d.fecha)}</span>}
+              <span className="dep-dia-fecha">{d.total != null ? (n ? `faltan de ${d.total}` : d.total ? 'listo todo' : 'nada') : ''}{d.fecha && d.nombre !== 'atrasado' ? ` · ${fechaLarga(d.fecha)}` : d.nombre === 'atrasado' ? ' · última semana' : ''}
+                {d.problemas ? <b className="dep-dia-prob"> · {d.problemas} con problema</b> : null}</span>
             </button>
           );
         })}
@@ -226,7 +244,7 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
             {!!hechas.length && (
               <div className="dep-grupo">
                 <button type="button" className="dep-plegado" aria-expanded={verHechas} onClick={() => setVerHechas(!verHechas)}>
-                  <Icon name={verHechas ? 'down' : 'chevron'} size={16} />{sentido === 'sale' ? 'Ya salió' : 'Ya llegó'} ({hechas.length})</button>
+                  <Icon name={verHechas ? 'down' : 'chevron'} size={16} />Terminadas: controladas, {sentido === 'sale' ? 'ya salieron' : 'ya llegaron'} ({hechas.length})</button>
                 {verHechas && hechas.map((t) => <Fila key={t.clave} t={t} abierta={t.clave === abierta} onAbrir={() => setAbierta(t.clave)} />)}
               </div>
             )}
@@ -240,6 +258,7 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
         </section>
       </div>
     </div>
+    </HoyCtx.Provider>
   );
 }
 
@@ -255,16 +274,19 @@ function useAncha() {
 const controlados = (t: Tarjeta) => { const n = t.productos.filter((p) => p.control).length; return n && n < t.productos.length ? `${n} de ${t.productos.length} controlados` : null; };
 
 function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: () => void }) {
-  const e = estadoDe(t);
+  const { hoy } = useContext(HoyCtx);
+  const e = estadoDe(t, hoy);
   const b = totalBultos(t.bultos);
   return (
     <button type="button" data-clave={t.clave} className={`dep-fila${abierta ? ' on' : ''}`} aria-current={abierta || undefined} onClick={onAbrir}>
       <span className={`dep-estado e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
       <span className="dep-fila-txt">
         <span className="dep-fila-titulo">{titulo(t)}{t.evento && <span className="dep-evento" title="Evento"><Icon name="star" size={14} /></span>}</span>
-        <span className="dep-fila-sub">{[t.que, t.pdv ? `PDV ${t.pdv}` : null, t.sentido === 'sale' && t.tipo !== 'entrega' ? lindo(t.cliente) : null,
+        <span className="dep-fila-sub">{[deDonde(t), t.pdv ? `PDV ${t.pdv}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null,
           `${t.productos.length} producto${t.productos.length === 1 ? '' : 's'}`, controlados(t)].filter(Boolean).join(' · ')}</span>
-        <span className="dep-fila-pie">{t.hora && <span className="dep-hora">{t.hora}</span>}<span className={b ? 'dep-bultos' : 'dep-bultos sin'}><Icon name="box" size={15} />{b ? textoBultos(b) : 'Sin bultos'}</span>
+        <span className="dep-fila-pie">{t.hora && <span className="dep-hora">{t.hora}</span>}
+          {(b || t.sentido === 'sale') && <span className={b ? 'dep-bultos' : 'dep-bultos sin'}><Icon name="box" size={15} />{b ? textoBultos(b) : 'Sin bultos'}</span>}
+          {t.notas.length > 0 && <span className="dep-chat-hay" title={t.notas.join(' · ')}><Icon name="note" size={15} />Nota</span>}
           {t.chat?.sin_leer ? <span className="dep-chat-nuevo" title="Mensajes nuevos en el chat interno"><Icon name="chat" size={15} />{t.chat.sin_leer} {t.chat.sin_leer === 1 ? 'nuevo' : 'nuevos'}</span>
             : t.chat?.total ? <span className="dep-chat-hay" title="Tiene chat interno"><Icon name="chat" size={15} />{t.chat.total}</span> : null}</span>
       </span>
@@ -276,8 +298,8 @@ function Detalle({ t, motivos, onVolver, onChat, onCambio }: { t: Tarjeta; motiv
   const { meta } = useMeta();
   const verifica = puedeVerificar(meta.me);
   const sinVerificar = t.productos.filter((p) => p.control && !p.control.verificado).length;
-  const e = estadoDe(t);
-  const b = totalBultos(t.bultos);
+  const { hoy } = useContext(HoyCtx);
+  const e = estadoDe(t, hoy);
   const faltan = t.productos.filter((p) => p.listo === false).length;
   return (
     <div className="dep-det">
@@ -287,17 +309,23 @@ function Detalle({ t, motivos, onVolver, onChat, onCambio }: { t: Tarjeta; motiv
           <span className={`dep-estado grande e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
           <div>
             <h2>{titulo(t)}{t.evento && <span className="dep-evento" title="Evento"><Icon name="star" size={18} />Evento</span>}</h2>
-            <p>{[t.que, t.pdv ? `PDV ${t.pdv}` : null, t.sentido === 'sale' && t.tipo !== 'entrega' ? `Para ${lindo(t.cliente)}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null].filter(Boolean).join(' · ')}</p>
+            <p>{[deDonde(t), t.pdv ? `PDV ${t.pdv}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null].filter(Boolean).join(' · ')}</p>
           </div>
         </div>
         <div className="dep-det-datos">
           <span><Icon name="calendar" size={16} />{fechaLarga(t.fecha)}{t.hora ? ` · ${t.hora}` : ''}</span>
-          <span><Icon name={t.retira_en_formas ? 'home' : 'truck'} size={16} />{t.retira_en_formas ? 'Lo retira el cliente' : t.chofer ? lindo(t.chofer) : 'Sin chofer todavía'}</span>
+          {(t.sentido === 'sale' || t.chofer || (t.tipo !== 'ingreso' && t.tipo !== 'ingreso_impresor')) &&
+            <span><Icon name={t.retira_en_formas ? 'home' : 'truck'} size={16} />{t.retira_en_formas ? 'Lo retira el cliente' : t.chofer ? lindo(t.chofer) : 'Sin chofer asignado'}</span>}
+          {t.comercial && <span title="De qué comercial es el pedido"><Icon name="contact" size={16} />Comercial: {t.comercial}</span>}
+          {t.responsables.length > 0 && <span title="Quién lo tiene en Producción"><Icon name="printer" size={16} />Producción: {t.responsables.join(', ')}</span>}
           <Unidad u={t.unidad} />
         </div>
       </div>
 
-      {faltan > 0 && !t.hecho && <div className="dep-aviso amarillo"><Icon name="alert" size={18} />Producción todavía no terminó {faltan === t.productos.length ? 'ningún producto' : `${faltan} de ${t.productos.length} productos`}.</div>}
+      {t.sentido === 'sale' && !t.hecho && (faltan > 0
+        ? <div className="dep-aviso amarillo"><Icon name="alert" size={18} />Faltan {faltan} de {t.productos.length} producto{t.productos.length === 1 ? '' : 's'}: todavía no se puede armar entero.</div>
+        : <div className="dep-aviso verde"><Icon name="check" size={18} />Llegó todo: se puede armar.</div>)}
+      {t.avisos.map((n) => <div key={n} className="dep-aviso amarillo"><Icon name="alert" size={18} />{n}</div>)}
       {t.notas.map((n) => <div key={n} className="dep-nota"><Icon name="note" size={16} /><span>{n}</span></div>)}
 
       {verifica && sinVerificar > 0 && <VerificarTodo t={t} n={sinVerificar} onCambio={onCambio} />}
@@ -544,7 +572,7 @@ function ProductoCtl({ t, p, motivos, verifica, onCambio }: { t: Tarjeta; p: Pro
           <span className="dep-producto-cant">{entra && <small>Esperan</small>}{p.cantidad != null ? num.format(p.cantidad) : '–'}</span>
           <span className="dep-producto-nombre">{lindo(p.nombre)}</span>
           {p.talles && <span className="dep-talles">{p.talles.map((x) => <span key={x.id}><b>{x.talle}</b> {x.cantidad != null ? num.format(x.cantidad) : '–'}</span>)}</span>}
-          {p.listo === false && !p.hecho && <span className="dep-chip amarillo"><span aria-hidden="true">◐</span>En producción</span>}
+          {p.listo === false && !p.hecho && <span className="dep-chip amarillo"><span aria-hidden="true">◐</span>{p.falta ?? 'En producción'}</span>}
           {p.listo && !p.hecho && <span className="dep-chip azul"><span aria-hidden="true">●</span>Listo</span>}
           {p.hecho && <span className="dep-chip verde"><span aria-hidden="true">✓</span>{t.sentido === 'sale' ? 'Salió' : 'Llegó'}</span>}
         </span>

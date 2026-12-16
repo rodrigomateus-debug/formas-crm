@@ -71,6 +71,25 @@ Lo que antes era la planilla con colores. En cada producto de la tarjeta, dos bo
 - El control **no traba** «Listo para despachar» (decidido el 15/12); solo informa.
 - Tabla `deposito_control` (migración 0152), una fila por producto (o talle) del movimiento.
 
+## Qué falta hoy (crítica del 16/12/2026)
+
+- **Contadores de arriba:** dicen cuánto le **falta** a la mesa («6 · faltan de 8 · 2 con problema»), no cuánto hay.
+  Una tarjeta está terminada cuando se hizo o cuando todos sus productos están controlados. Las terminadas van plegadas
+  al final de la lista («Terminadas»).
+- **El «Todo OK» en lo que entra lo marca como llegado en el Cronograma** (decidido por Rodrigo el 16/12): el artículo
+  pasa al estado de «ingreso» como si Logística tocara «Hecho». Un problema no lo marca. Deshacer el control lo vuelve a
+  «por llegar». Si falla (por ejemplo, ClickUp), el control queda y Logística lo marca a mano.
+- **En lo que entra, el título es el cliente** y abajo de dónde viene («Lo trae nuestro chofer del impresor · Win»).
+- **Grupos sin repetir:** el servidor ordena por el mismo grupo que muestra la pantalla. En lo que sale, por chofer
+  («Sin chofer asignado» y «Lo retira el cliente en Formas» al final); en lo que entra, «Lo traen al depósito» y «Lo va a
+  buscar nuestro chofer».
+- **Por qué falta cada producto** en lo que sale: «Falta que llegue de Textil Oeste» o «En producción» (del estado de
+  despacho del Cronograma, sin lo de la plata). Arriba, «Llegó todo: se puede armar» o «Faltan 1 de 2 productos».
+- **Comercial y responsable de Producción** de cada pedido (Rodrigo 16/12: «el depo también debería ver de qué comercial es
+  el pedido y quién es la responsable de Producción»). Solo el nombre.
+- Los avisos del Cronograma («Se retira y se entrega el mismo día»), y un ícono de nota en la lista cuando hay notas.
+- Lo atrasado que no llegó dice «No llegó · hace N días».
+
 ## Logística verifica (parte 3, 16/12/2026)
 
 Logística y los administradores tienen **Operaciones → Depósito** (la misma pantalla dentro del Hub, también para

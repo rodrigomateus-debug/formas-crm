@@ -4,10 +4,10 @@ Pedido de Rodrigo del 17/12/2026: «¿hacemos un sistema de chequeo de bugs que 
 encontraba él antes que nosotros. El sistema va en cuatro partes, un PR cada una:
 
 1. **Registro de errores** (este documento, `src/worker/errores.ts`).
-2. Chequeos de datos de madrugada (huérfanos, archivados que siguen referenciados, duplicados).
-3. Prueba de humo en producción después de cada deploy.
-4. Una tarea programada de Claude (de lunes a viernes) que lee lo que juntan las partes 1 a 3, abre un PR con el arreglo
-   y su prueba y le avisa a Rodrigo. **Nunca mergea**: lo que llega a main sigue necesitando su «pasalo a main». Los
+2. **Chequeos de datos** de madrugada (`src/worker/chequeos.ts`): archivados o combinados que siguen referenciados, duplicados, huérfanos.
+3. **Prueba de humo** en producción después de cada deploy (`scripts/humo.mjs`, `.github/workflows/humo.yml`).
+4. **Guardia de Claude**: una tarea programada (de lunes a viernes) que lee lo que juntan las partes 1 a 3, abre un PR con
+   el arreglo y su prueba y le avisa a Rodrigo. **Nunca mergea**: lo que llega a main sigue necesitando su «pasalo a main». Los
    arreglos de datos los propone y espera su OK (decisión de Rodrigo del 17/12/2026).
 
 ## Parte 1: registro de errores
@@ -47,3 +47,68 @@ Marcar **Resuelto** (con una nota, por ejemplo el PR) lo saca de «Abiertos». S
   reabrir, con nota). Solo administradores, por las mismas rutas que la pantalla.
 
 Prueba: `test/salud-errores.test.mjs` (usa `GET /api/salud/probar-error`, que solo existe en desarrollo).
+
+## Parte 2: chequeos de datos
+
+Todos los días a las 4:20 de Buenos Aires (cron de `index.ts`) corre cada chequeo, uno por vez: un conteo y hasta 10
+ejemplos con su link. El resultado queda en `salud_chequeos` y se ve arriba de los errores en Configuración → Salud del
+Hub («Bien» o cuántos y desde cuándo). «Correr ahora» los vuelve a correr (como mucho una vez por minuto).
+
+| Chequeo | Qué busca | Arreglo |
+| --- | --- | --- |
+| `opciones_empresa_combinada` | Proveedor o impresor de Producción atado a una empresa que se combinó | Pasarlo a la empresa que quedó |
+| `opciones_empresa_archivada` | Proveedor o impresor atado a una empresa archivada (sin combinar) | A mano |
+| `subarticulos_sin_articulo` | Pieza de kit cuyo artículo ya no está en Producción | A mano |
+| `pdv_repetido` | El mismo pedido con dos PDV del mismo número (lo del 31923) | A mano |
+| `cuit_repetido` | Empresas activas con el mismo CUIT (escrito con o sin guiones) | A mano (combinar) |
+| `asociaciones_a_combinados` | Asociaciones que siguen apuntando al registro que se combinó | Pasarlas al que quedó, como al combinar |
+| `produccion_de_pedido_combinado` | PDV o artículos de un pedido que se combinó en otro | A mano |
+
+**Nada se arregla solo** (decisión de Rodrigo del 17/12/2026). Solo los chequeos con arreglo seguro muestran
+«Arreglar», que pide confirmación, lo aprieta un administrador y queda quién, cuándo y cuántos. Para sumar un chequeo,
+se agrega a `CHEQUEOS` en `chequeos.ts` con su prueba en `test/salud-chequeos.test.mjs`. Si un chequeo falla, los demás
+siguen y el error queda en Salud del Hub como tarea programada.
+
+- **Quién**: solo administradores (pantalla y API).
+- **Claude**: `salud_chequeos` (con `correr: true` para correrlos antes) y `salud_chequeo_arreglar` (solo los que tienen
+  arreglo y solo si el usuario lo pide), por las mismas rutas.
+
+## Parte 3: prueba de humo
+
+Después de cada publicación (cuando «Probar y publicar» termina bien en main), cada mañana hábil a las 7:30 y a mano
+(GitHub → Actions → «Prueba de humo»), un navegador abre las pantallas principales de producción con el token de un
+administrador (`CRM_TOKEN`, el mismo de los otros workflows) **solo para mirar**: no aprieta nada. En cada una revisa que
+se dibuje (que no quede cargando ni muestre «Algo falló en esta pantalla»), que no haya errores de JavaScript y que la
+API no conteste 500. El token va solo en las llamadas a `/api` del Hub, nunca a otros sitios.
+
+El resultado queda arriba de todo en Configuración → Salud del Hub (cuándo, cuántas pantallas, qué falló, la versión y el
+link a la corrida) y cada problema en los errores, con origen «Prueba de humo». Si algo falla, el workflow queda en rojo
+y GitHub avisa. No vuelve atrás la publicación: eso lo decide una persona.
+
+- Las pantallas están en `PANTALLAS` de `scripts/humo.mjs`. Una pantalla nueva de todos los días se suma ahí.
+- Cuesta unos 3 minutos de GitHub Actions por corrida.
+- **Quién**: guardar el resultado y anotar errores como «humo», solo administradores. **Claude**: `salud_humo`.
+
+## Parte 4: guardia de Claude
+
+Una tarea programada de Claude (en el proyecto «Formas Hub» de Rodrigo) corre **de lunes a viernes a las 8:17 de Buenos
+Aires** con el conector Formas_Hub (token de administrador) y acceso a este repositorio:
+
+1. Lee la última prueba de humo (`salud_humo`), los chequeos de datos (`salud_chequeos`), los errores abiertos
+   (`salud_errores`) y las corridas de GitHub Actions que fallaron en main en las últimas 24 horas.
+2. Elige hasta 3 errores para arreglar (los que más se repiten, a más personas o que volvieron a pasar), salteando los que ya
+   tienen un PR abierto en su nota.
+3. Por cada uno: busca la causa en el código, arma el arreglo con su prueba en `test/`, corre esas pruebas y abre **un PR
+   por arreglo** (con «Qué más revisé», perfiles y conector, como cualquier PR). Le pone a Rodrigo de asignado y anota el PR
+   en la nota del error (`salud_error_marcar` con `resuelto: false`), así al día siguiente no lo repite.
+4. **Chequeos de datos con algo** (pedido de Rodrigo del 17/12/2026: «que el chequeo de madrugada tenga un PR listo con
+   las correcciones»): arma **un PR por día** con una migración de corrección genérica (sin nombrar registros; para los
+   chequeos con arreglo, el mismo SQL de `chequeos.ts`) y, si encuentra por qué pasó, el arreglo del código con su prueba.
+   Los datos se corrigen recién cuando Rodrigo publica ese PR. Lo que necesita criterio (mismo CUIT, PDV repetido,
+   empresa archivada con opciones) no lo corrige: lo lista para revisar a mano.
+5. **No mergea nunca** y **no cambia datos directamente**: cada PR espera el «pasalo a main» de Rodrigo.
+6. Le deja un resumen corto en el hilo «Proponer sistema de detección de bugs» y un aviso al celular. Si está todo bien,
+   lo dice en una línea.
+
+La tarea se cambia o se apaga desde la lista de tareas programadas de Claude. Cuesta una sesión de Claude por día hábil,
+de la suscripción de Rodrigo.

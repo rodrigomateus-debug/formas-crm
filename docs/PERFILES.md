@@ -424,11 +424,15 @@ ese artículo, un escalón más adentro y plegable. Debajo de su nombre tiene «
 
 ## EOS - KPIs del Inicio comercial (pedido de Rodrigo del 17/12/2026)
 
-Arriba de todo del Inicio, un bloque «EOS - KPIs» por unidad (Formas Shop y NoEstrés) con tres números: estimación de
-ventas de los próximos 7 días, pedidos de los últimos 7 días y ventas en $ de los últimos 7 días (`eos.ts`, `Eos.tsx`).
-- Ventas (Comercial): los suyos, uno por cada unidad de sus equipos (principal y extras). Quien está en las dos ve los dos.
-  Corporate no tiene bloque. El back office, además, los de las personas que atiende.
-- Administradores y Dirección: de todo el equipo (las dos unidades) o de la vendedora que elijan; respetan el filtro
+Arriba de todo del Inicio, un bloque «EOS - KPIs» por unidad (Formas Shop, NoEstrés y, desde el 17/12, Corporate) con
+tres números: estimación de ventas de los próximos 7 días, pedidos de los últimos 7 días y ventas en $ de los últimos 7 días
+(`eos.ts`, `Eos.tsx`).
+- Ventas (Comercial): los suyos, uno por cada unidad de sus equipos (principal y extras). Quien está en varias ve varios.
+  El back office, además, los de las personas que atiende.
+- Gerencia (Configuración → Usuarios → «Gerencia de»): de entrada, los de todo su equipo (la unidad que gerencia: los
+  negocios de sus pipelines y los pedidos de la unidad, lo mismo que ve y edita como suyo); elige también «Los míos» o los
+  de alguien de su equipo. No los de otro equipo ni los de todos.
+- Administradores y Dirección: de todo el equipo (todas las unidades) o de la vendedora que elijan; respetan el filtro
   «Unidad de negocio».
 - Marketing, Producción y Logística: no (no ven pedidos ni ventas).
 - Solo se miran, no se editan. Desde Claude: `kpis_eos`, con los mismos permisos.
@@ -449,3 +453,4 @@ hábiles entre la creación y la fecha pactada, y entregados de los últimos 7 d
 Registro de errores del Hub ([SALUD.md](SALUD.md)). La lista (Configuración → Salud del Hub) la ven y marcan solo los
 administradores; desde Claude, `salud_errores` y `salud_error_marcar`, también solo administradores. Todos los perfiles
 (también «Solo mira», Depósito y «Ver como») avisan los errores de su pantalla sin ver la lista: no cambia datos.
+Los chequeos de datos (misma pantalla; `salud_chequeos` y `salud_chequeo_arreglar`) también son solo de administradores, igual que la prueba de humo (`salud_humo`).

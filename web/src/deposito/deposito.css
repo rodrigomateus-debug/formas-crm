@@ -107,12 +107,22 @@
 .dep-nota svg { margin-top: 2px; }
 
 /* Los productos: en grilla, dos o tres por fila en la compu, para ver un PDV entero sin bajar. */
-.dep-productos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-.dep-productos.pocos { grid-template-columns: 1fr; }
-.dep-productos.pocos .dep-producto { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
-.dep-productos.pocos .dep-producto > * { flex: 1 1 380px; min-width: 0; }
-.dep-productos.pocos .dep-producto > .dep-producto-arriba { flex: 1 1 300px; }
-.dep-producto { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); }
+/* Las columnas con minmax(0, …): sin eso, lo que se abre adentro (los bultos) ensanchaba la columna y la tarjeta se salía
+   de la pantalla en el celular (17/12/2026). */
+.dep-productos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; container-type: inline-size; }
+.dep-productos.pocos { grid-template-columns: minmax(0, 1fr); }
+/* Cada producto, en una grilla fija: foto y nombre; abajo, bultos y foto real; después, el control. */
+.dep-producto { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; padding: 12px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); }
+.dep-producto-ctl { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.dep-producto-ctl:empty { display: none; }
+/* Con pocos productos y lugar (la tarjeta abierta en la compu): dos columnas parejas. A la izquierda la foto, el nombre,
+   los bultos y la foto real; a la derecha el control, arrancando a la altura de la foto. */
+@container (min-width: 760px) {
+  .dep-productos.pocos .dep-producto { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 20px; }
+  .dep-productos.pocos .dep-producto-arriba { grid-column: 1; grid-row: 1; }
+  .dep-productos.pocos .dep-producto-acc { grid-column: 1; grid-row: 2; }
+  .dep-productos.pocos .dep-producto-ctl { grid-column: 2; grid-row: 1 / span 2; padding-left: 20px; border-left: 1px solid var(--ui-line); }
+}
 .dep-foto { width: 88px; height: 88px; flex: none; border-radius: var(--r-control); background: var(--image-well); border: 1px solid var(--ui-line); display: flex; align-items: center; justify-content: center;
   color: var(--ui-ink-3); overflow: hidden; }
 .dep-foto img { width: 100%; height: 100%; object-fit: contain; }
@@ -159,8 +169,8 @@
 .dep-ctl-titulo { font-size: 14px; font-weight: 600; color: var(--ui-ink-2); }
 .dep-ctl-cuenta { display: flex; flex-direction: column; gap: 8px; }
 .dep-ctl-dif { font-weight: 700; color: var(--ui-negative-ink); }
-.dep-contador { display: grid; grid-template-columns: 1fr 56px 84px 56px; align-items: center; gap: 6px; }
-.dep-contador-et { font-weight: 600; display: flex; flex-direction: column; line-height: 1.2; }
+.dep-contador { display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(56px, 84px) 56px; align-items: center; gap: 6px; }
+.dep-contador-et { min-width: 0; font-weight: 600; display: flex; flex-direction: column; line-height: 1.2; }
 .dep-contador-et small { font-weight: 400; font-size: 14px; color: var(--ui-ink-3); }
 .dep-contador button { height: 56px; border: 1px solid var(--ui-line); border-radius: var(--r-control); background: var(--ui-surface-sunken); font-size: 26px; font-weight: 600; cursor: pointer; color: inherit; }
 .dep-contador input { height: 56px; width: 100%; text-align: center; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid var(--ui-line); border-radius: var(--r-control); background: var(--ui-surface); color: inherit; }
@@ -205,16 +215,17 @@
 .dep-bultos-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .dep-bultos-cab b { font-size: 18px; }
 .dep-bultos-cab span { font-size: 14px; color: var(--ui-ink-2); }
-.dep-renglon { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px 44px 12px 12px; border-radius: var(--r-control); background: var(--ui-surface); border: 1px solid var(--ui-line); }
+.dep-renglon { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-control); background: var(--ui-surface); border: 1px solid var(--ui-line); }
 .dep-renglon .dep-contador { max-width: 320px; }
 .dep-renglon-op { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .dep-renglon-et { min-width: 34px; font-size: 14px; color: var(--ui-ink-2); }
 .dep-op { min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: var(--r-pill); background: var(--ui-surface); font-size: 15px; font-weight: 600; cursor: pointer; }
 .dep-op.activo { background: var(--ui-info-soft); border-color: var(--ui-info-ink); color: var(--ui-info-ink); }
 .dep-renglon-detalle { min-height: 40px; width: 120px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: var(--r-control); font: inherit; background: var(--ui-surface); color: inherit; }
-.dep-renglon-sacar { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--r-control); background: transparent; cursor: pointer; color: var(--ui-ink-2); }
+.dep-renglon-sacar { margin-left: auto; flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r-control); background: transparent; cursor: pointer; color: var(--ui-ink-2); }
 .dep-renglon-sacar:hover { background: var(--ui-surface-sunken); }
-.dep-renglon-mas { align-self: flex-start; }
+.dep-renglon-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.dep-renglon-mas { display: inline-flex; align-items: center; gap: 6px; }
 .dep-bultos-fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
 .dep-bultos-fila .dep-contador button, .dep-bultos-fila .dep-contador input { background: var(--ui-surface); }
 
@@ -240,7 +251,7 @@
 /* Tablet: la lista más angosta. */
 @media (max-width: 1100px) {
   .dep-cuerpo { grid-template-columns: minmax(300px, 360px) 1fr; }
-  .dep-productos { grid-template-columns: 1fr; }
+  .dep-productos { grid-template-columns: minmax(0, 1fr); }
   .dep-atajos { display: none; }
 }
 /* Celular: una columna; la tarjeta abierta ocupa la pantalla y «Volver» vuelve a la lista. */
@@ -264,6 +275,7 @@
   .dep-det-titulo h2 { font-size: 21px; }
   .dep-estado.grande { width: 88px; min-height: 76px; }
   .dep-pronto { margin-left: 0; }
+  .dep-grande { flex-basis: 120px; padding: 0 10px; gap: 6px; font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .dep * { transition: none !important; } }
 
@@ -325,20 +337,23 @@
 .dep-ver-como button { min-height: 40px; padding: 0 16px; border: 1px solid currentColor; border-radius: var(--r-control); background: var(--ui-surface); color: var(--ui-ink); font: 600 14px var(--font); cursor: pointer; white-space: nowrap; }
 
 /* Bultos en cada producto y «Bultos totales» abajo (Rodrigo 16/12/2026). */
-.dep-bultos-prod { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin-top: 4px; padding: 0 12px; border: 1px solid var(--ui-line); border-radius: var(--r-pill);
+.dep-bultos-prod { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: var(--r-pill);
   background: var(--ui-surface-sunken); font-size: 15px; font-weight: 600; cursor: pointer; }
 .dep-bultos-prod.vacio { border-style: dashed; background: var(--ui-surface); color: var(--ui-ink-2); }
-.dep-bultos-prod-ed { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 6px; }
-.dep-bultos-prod-ed .dep-renglon { background: var(--ui-surface-sunken); }
+/* Abierto, el editor de bultos ocupa todo el renglón, debajo de «Foto real» (order), con su título. */
+.dep-bultos-prod-ed { order: 1; flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-panel); background: var(--ui-surface-sunken); }
+.dep-bultos-prod-tit { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; color: var(--ui-ink-2); }
+.dep-bultos-prod-ed .dep-renglon { background: var(--ui-surface); }
 .dep-bultos-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; font-size: 15px; color: var(--ui-ink-2); }
 .dep-bultos-nota { font-size: 14px; color: var(--ui-ink-2); }
 .dep-link { align-self: flex-start; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--accent-ink); text-decoration: underline; cursor: pointer; font-size: 15px; }
 .dep-pdv-bultos { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin: 4px 0 8px; border-radius: var(--r-control); background: var(--ui-surface-sunken); font-size: 15px; }
 
 /* «Foto real» de cada producto al salir o al entrar (Rodrigo 16/12/2026), junto a «+ Bultos». */
-.dep-producto-acc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.dep-producto-acc { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dep-producto-acc:empty { display: none; }
 .dep-foto-real-btn { cursor: pointer; }
-.dep-foto-real { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; padding: 4px 8px 4px 4px; border: 1px solid var(--ui-line); border-radius: var(--r-md, 10px); background: var(--ui-surface); color: var(--ui-ink-2); font-size: 14px; }
+.dep-foto-real { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px 4px 4px; border: 1px solid var(--ui-line); border-radius: var(--r-md, 10px); background: var(--ui-surface); color: var(--ui-ink-2); font-size: 14px; }
 .dep-foto-real img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; display: block; }
 .dep-foto-real .dep-link { display: inline-flex; align-items: center; min-height: 40px; align-self: center; }
 

@@ -1,0 +1,107 @@
+// Prueba de PANTALLA (navegador de verdad) de la tarjeta de Depósito (Rodrigo 17/12/2026: «está todo descuajeringado»).
+// Al abrir «+ Bultos» en un producto, el editor se salía de su columna: el «+» pisaba «Contá primero» en la compu y en el
+// celular la tarjeta entera quedaba más ancha que la pantalla. Esta prueba abre la tarjeta como la mesa, en el celular y
+// en la compu, con los bultos abiertos y en las variantes (por llegar, a entregar, controlado y con problema), y controla:
+// - que nada se salga a lo ancho (sin barra horizontal en la tarjeta abierta);
+// - que el editor de bultos no se monte sobre los botones del control;
+// - que los botones del contador queden dentro de la tarjeta del producto.
+//
+// Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea, salvo en CI. Datos inventados.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+
+const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
+const RUN = Date.now().toString(36);
+const DIA = '2026-11-25';   // un miércoles fijo: la pantalla pide ese día (ver page.route abajo)
+
+let chromium = null, motivo = '';
+try { ({ chromium } = await import('playwright')); } catch (e) { motivo = `sin playwright (${e.message})`; }
+let navegador = null;
+if (chromium) {
+  try { navegador = await chromium.launch(); } catch (e) { motivo = `sin Chromium (${e.message.split('\n')[0]})`; }
+}
+if (!navegador && process.env.CI) throw new Error(`Las pruebas de pantalla tienen que correr en CI: ${motivo}`);
+const opciones = navegador ? {} : { skip: motivo };
+
+async function api(method, path, body, headers = {}) {
+  const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const t = await res.text();
+  assert.ok(res.ok, `${method} ${path}: ${res.status} ${t}`);
+  return t ? JSON.parse(t) : null;
+}
+const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+
+// Un PDV con sus productos; `entra`: llega del proveedor ese día; si no, se entrega ese día.
+async function pdv(cliente, npdv, productos, entra) {
+  const pedido = await api('POST', '/records/order', { props: { hs_order_name: `PDV ${npdv} · ${cliente}` } });
+  const P = `pd${RUN}${npdv}`;
+  sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado) VALUES ('${P}', ${pedido.id}, '${P}', 1, 'PDV', '${npdv}', '${cliente}', 'en produccion')`);
+  sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, cantidad, estado, ingreso_proveedor, entrega_real) VALUES ` +
+    productos.map(([nombre, cant], i) => `('${P}${i}', ${pedido.id}, '${P}', 0, '${nombre}', ${cant}, '${entra ? 'pedido al proveedor' : 'listo para entregar'}', ${entra ? `'${DIA}'` : 'NULL'}, ${entra ? 'NULL' : `'${DIA}'`})`).join(', '));
+}
+
+async function revisar(p, donde) {
+  // Nada más ancho que la tarjeta abierta.
+  const ancho = await p.locator('.dep-detalle').evaluate((e) => ({ sw: e.scrollWidth, cw: e.clientWidth }));
+  assert.ok(ancho.sw <= ancho.cw + 1, `${donde}: la tarjeta se sale a lo ancho (${ancho.sw} > ${ancho.cw})`);
+  // Cada contador, dentro de su producto; el editor de bultos, sin pisar los botones del control.
+  const choques = await p.evaluate(() => {
+    const dentro = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1;
+    const pisa = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    const malos = [];
+    for (const li of document.querySelectorAll('.dep-producto')) {
+      const caja = li.getBoundingClientRect();
+      for (const b of li.querySelectorAll('.dep-contador button, .dep-contador input, .dep-renglon-sacar, .dep-grande, .dep-b')) {
+        if (!dentro(b.getBoundingClientRect(), caja)) malos.push(`afuera: ${b.textContent || b.getAttribute('aria-label')}`);
+      }
+      const ed = li.querySelector('.dep-bultos-prod-ed');
+      if (ed) for (const b of li.querySelectorAll('.dep-producto-ctl button')) {
+        if (pisa(ed.getBoundingClientRect(), b.getBoundingClientRect())) malos.push(`pisado: ${b.textContent}`);
+      }
+    }
+    return malos;
+  });
+  assert.deepEqual(choques, [], `${donde}: ${choques.join(', ')}`);
+}
+
+test('Depósito: la tarjeta abierta no se monta ni se sale, en el celular y en la compu', opciones, async (t) => {
+  t.after(() => navegador?.close());
+  const dep = await api('POST', '/users', { name: `Mesa pantalla ${RUN}`, role: 'member', perfiles: ['deposito'] });
+  const D = { 'x-dev-user': dep.email };
+  const n = (k) => String(8000000 + ((Date.now() + k) % 999999));
+  const [uno, varios, sale] = [n(1), n(2), n(3)];
+  await pdv(`Uno ${RUN}`, uno, [['Set de asado de madera', 400]], true);
+  await pdv(`Varios ${RUN}`, varios, [['Gorra bordada', 100], ['Botella térmica', 60], ['Mochila', 40], ['Cuaderno A5', 80]], true);
+  await pdv(`Sale ${RUN}`, sale, [['Taza blanca', 120], ['Lapicera', 300]], false);
+  // Variantes ya controladas: en lo que sale, uno OK; en lo que entra, uno con menos de los esperados (queda con problema).
+  const dia = await api('GET', `/deposito/dia?fecha=${DIA}`, undefined, D);
+  const tSale = dia.tarjetas.find((x) => x.pdv === sale), tVarios = dia.tarjetas.find((x) => x.pdv === varios);
+  assert.ok(tSale && tVarios, 'las tarjetas de prueba están en el día');
+  await api('POST', '/deposito/control', { tarjeta: tSale.clave, producto: tSale.productos[0].id, estado: 'ok' }, D);
+  await api('POST', '/deposito/control', { tarjeta: tVarios.clave, producto: tVarios.productos[0].id, estado: 'ok', recibido: 90 }, D);
+
+  for (const [nombre, viewport] of [['celular', { width: 390, height: 844 }], ['compu', { width: 1440, height: 900 }], ['compu ancha', { width: 1800, height: 1000 }]]) {
+    const ctx = await navegador.newContext({ viewport, extraHTTPHeaders: D, hasTouch: nombre === 'celular' });
+    const p = await ctx.newPage();
+    p.setDefaultTimeout(15000);
+    await p.route('**/api/deposito/dia', (r) => r.continue({ url: `${CRM}/api/deposito/dia?fecha=${DIA}` }));
+    await p.goto(`${CRM}/`);
+    for (const [cliente, sentido, abrirBultos] of [[`Uno ${RUN}`, 'Entra', true], [`Varios ${RUN}`, 'Entra', true], [`Sale ${RUN}`, 'Sale', true]]) {
+      await p.locator('.dep-sentido', { hasText: new RegExp(sentido, 'i') }).click();
+      await p.locator('.dep-fila', { hasText: cliente }).first().click();
+      await p.locator('.dep-producto').first().waitFor();
+      const donde = `${nombre}, ${cliente}`;
+      await revisar(p, donde);
+      if (abrirBultos) {
+        // El último producto (el primero puede estar controlado): abrir «+ Bultos» y sumar otra medida.
+        await p.locator('.dep-producto').last().getByRole('button', { name: '+ Bultos' }).click();
+        await p.locator('.dep-producto').last().getByRole('button', { name: /otra medida/i }).click();
+        await revisar(p, `${donde}, con los bultos abiertos`);
+        await p.locator('.dep-producto').last().getByRole('button', { name: 'Listo', exact: true }).click();
+      }
+      if (nombre === 'celular') await p.locator('.dep-volver').click();
+    }
+    await ctx.close();
+  }
+});

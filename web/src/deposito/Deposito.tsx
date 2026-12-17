@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, UNIDADES, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
@@ -688,9 +688,14 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
           {p.listo === false && !p.hecho && <span className="dep-chip amarillo"><span aria-hidden="true">◐</span>{p.falta ?? 'En producción'}</span>}
           {p.listo && !p.hecho && <span className="dep-chip azul"><span aria-hidden="true">●</span>Listo</span>}
           {p.hecho && <span className="dep-chip verde"><span aria-hidden="true">✓</span>{t.sentido === 'sale' ? 'Salió' : 'Llegó'}</span>}
-          <span className="dep-producto-acc"><BultosProducto p={p} bul={bul} /><FotoRealCtl t={t} p={p} controla={controla} onCambio={onCambio} /></span>
         </span>
       </div>
+      {/* Bultos y foto real del producto: su propio renglón, a todo el ancho de la columna (antes iban dentro del texto, al
+          lado de la foto, y el editor de bultos se salía de la tarjeta; Rodrigo 17/12/2026: «todo descuajeringado»). */}
+      <div className="dep-producto-acc"><BultosProducto p={p} bul={bul} /><FotoRealCtl t={t} p={p} controla={controla} onCambio={onCambio} /></div>
+
+      {/* El control (lo marcado, contar, OK/Problema): en la compu, a la derecha de la foto y los bultos; en el celular, abajo. */}
+      <div className="dep-producto-ctl">
 
       {/* Lo que marcó la mesa (y lo que dijo Logística). */}
       {c && !editando && (
@@ -784,6 +789,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
           )}
         </div>
       )}
+      </div>
     </li>
   );
 }
@@ -844,21 +850,28 @@ function RenglonBultos({ r, onCambio, onSacar }: { r: Renglon; onCambio: (c: Par
         ))}
         {r.medida === 'otra' && <input className="dep-renglon-detalle" value={r.detalle ?? ''} placeholder="Ej.: 30x50" maxLength={30} aria-label="Qué medida"
           onChange={(e) => onCambio({ detalle: e.target.value || null })} />}
+        {/* Sacar el renglón: al final de la fila de medidas, dentro del renglón (antes flotaba arriba a la derecha y en
+            pantallas angostas pisaba el «+»). */}
+        {onSacar && <button type="button" className="dep-renglon-sacar" aria-label="Sacar este renglón" title="Sacar este renglón" onClick={onSacar}><Icon name="trash" size={18} /></button>}
       </div>
-      {onSacar && <button type="button" className="dep-renglon-sacar" aria-label="Sacar este renglón" onClick={onSacar}><Icon name="x" size={18} /></button>}
     </div>
   );
 }
 
 // Los renglones de un grupo (los de un producto, o los del total a mano), editables, con «+ otra medida».
-function Renglones({ bul, de, nuevo }: { bul: BultosEstado; de: (r: Renglon) => boolean; nuevo: () => Renglon }) {
+// Abajo, en un mismo renglón: «Agregar otra medida» (liviano, docs/BOTONES.md tipo 9) a la izquierda y lo que cierra
+// (`pie`: «Listo», o «Volver a la suma…») a la derecha.
+function Renglones({ bul, de, nuevo, pie }: { bul: BultosEstado; de: (r: Renglon) => boolean; nuevo: () => Renglon; pie?: ReactNode }) {
   const mios = bul.rs.map((r, i) => ({ r, i })).filter((x) => de(x.r));
   const editar = (i: number, c: Partial<Renglon>) => bul.cambiar(bul.rs.map((r, k) => (k === i ? { ...r, ...c } : r)));
   return (
     <>
       {mios.map(({ r, i }) => <RenglonBultos key={i} r={r} onCambio={(c) => editar(i, c)} onSacar={() => bul.cambiar(bul.rs.filter((_, k) => k !== i), true)} />)}
-      <button type="button" className="dep-b dep-renglon-mas" onClick={() => bul.cambiar([...bul.rs, nuevo()])}>
-        + {mios.length ? 'Otra medida' : 'Bultos'}</button>
+      <div className="dep-renglon-pie">
+        <button type="button" className="dep-link dep-renglon-mas" onClick={() => bul.cambiar([...bul.rs, nuevo()])}>
+          <Icon name="plus" size={18} />{mios.length ? 'Agregar otra medida' : 'Agregar bultos'}</button>
+        {pie}
+      </div>
     </>
   );
 }
@@ -920,8 +933,9 @@ function BultosProducto({ p, bul }: { p: Producto; bul: BultosEstado }) {
   }
   return (
     <div className="dep-bultos-prod-ed">
-      <Renglones bul={bul} de={(r) => r.productos.length === 1 && r.productos[0] === p.id} nuevo={() => ({ cantidad: null, medida: '40x30', detalle: null, productos: [p.id] })} />
-      <button type="button" className="dep-b" onClick={() => setAbierto(false)}>Listo</button>
+      <span className="dep-bultos-prod-tit"><Icon name="box" size={18} />Bultos de este producto</span>
+      <Renglones bul={bul} de={(r) => r.productos.length === 1 && r.productos[0] === p.id} nuevo={() => ({ cantidad: null, medida: '40x30', detalle: null, productos: [p.id] })}
+        pie={<button type="button" className="dep-b" onClick={() => setAbierto(false)}>Listo</button>} />
     </div>
   );
 }
@@ -947,9 +961,9 @@ function BultosCtl({ t, bul }: { t: Tarjeta; bul: BultosEstado }) {
       </div>}
       {(aMano || editando) && <>
         <span className="dep-bultos-nota">A mano: cuando un bulto lleva varios productos. Este es el total que ven la Ruta y el Cronograma{deProductos ? ` (los productos suman ${num.format(deProductos)})` : ''}.</span>
-        <Renglones bul={bul} de={esManual} nuevo={() => ({ cantidad: null, medida: '40x30', detalle: null, productos: [] })} />
-        <button type="button" className="dep-link" onClick={() => { setEditando(false); bul.cambiar(bul.rs.filter((r) => !esManual(r)), true); }}>
-          Volver a la suma de los productos</button>
+        <Renglones bul={bul} de={esManual} nuevo={() => ({ cantidad: null, medida: '40x30', detalle: null, productos: [] })}
+          pie={<button type="button" className="dep-link" onClick={() => { setEditando(false); bul.cambiar(bul.rs.filter((r) => !esManual(r)), true); }}>
+            Volver a la suma de los productos</button>} />
       </>}
     </div>
   );

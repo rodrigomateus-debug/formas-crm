@@ -5,7 +5,8 @@ import { llamarApi, type Exec } from './mcpPuente';
 // Salud del Hub desde Claude (pedido de Rodrigo del 17/12/2026; errores.ts, docs/SALUD.md): la lista de errores anotados
 // (servidor, pantalla, tareas programadas y conector) y marcarlos resueltos o volver a abrirlos. Solo administradores, como
 // Configuración → Salud del Hub; pasa por las mismas rutas (mcpPuente.ts). Es lo que lee la guardia de Claude para
-// encontrar qué arreglar: nunca cambia datos del Hub ni publica nada.
+// encontrar qué arreglar. También los chequeos de datos (chequeos.ts): arreglar uno cambia datos y solo se hace si el
+// usuario lo pide (decisión de Rodrigo del 17/12/2026: los arreglos de datos nunca se aplican solos).
 
 interface Tool {
   name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean; ver?: (u: User) => boolean;
@@ -18,7 +19,7 @@ export const SALUD_TOOLS: Tool[] = [
     name: 'salud_errores',
     description: 'Salud del Hub (solo administradores): los errores que tuvo el Hub, agrupados (el mismo error con otro número de pedido cuenta como uno). '
       + 'Cada uno trae origen (servidor = una ruta de la API que contestó 500; pantalla = algo que se rompió en el navegador; tarea = una tarea programada; '
-      + 'conector = una herramienta de Claude), ruta, mensaje, detalle (stack), veces, primera y última vez, personas que lo tuvieron y si se reabrió '
+      + 'conector = una herramienta de Claude; humo = la prueba de humo después de un deploy), ruta, mensaje, detalle (stack), veces, primera y última vez, personas que lo tuvieron y si se reabrió '
       + '(volvió a pasar después de marcarlo resuelto). `estado`: abiertos (por defecto), resueltos o todos. Para arreglar uno, buscá la ruta y el '
       + 'mensaje en el código de formas-crm, abrí un PR con el arreglo y su prueba, y marcalo con salud_error_marcar con el link del PR en la nota.',
     readOnly: true,
@@ -27,7 +28,7 @@ export const SALUD_TOOLS: Tool[] = [
       type: 'object',
       properties: {
         estado: { type: 'string', enum: ['abiertos', 'resueltos', 'todos'] },
-        origen: { type: 'string', enum: ['servidor', 'pantalla', 'tarea', 'conector'] },
+        origen: { type: 'string', enum: ['servidor', 'pantalla', 'tarea', 'conector', 'humo'] },
         limite: { type: 'integer', description: 'Cuántos traer (1 a 300, por defecto 100), los más recientes primero.' },
       },
     },
@@ -48,5 +49,41 @@ export const SALUD_TOOLS: Tool[] = [
       await llamarApi(env, ctx, exec, 'PATCH', `/salud/errores/${encodeURIComponent(a.firma)}`, { body: { resuelto: a.resuelto, nota: a.nota } });
       return { ok: true, mensaje: a.resuelto ? 'Marcado como resuelto. Si vuelve a pasar, se reabre solo.' : 'Vuelve a estar abierto.' };
     },
+  },
+  {
+    name: 'salud_chequeos',
+    description: 'Salud del Hub (solo administradores): los chequeos de datos que corren todas las madrugadas (proveedores o impresores atados a '
+      + 'empresas combinadas o archivadas, subartículos sin su artículo, PDV repetidos, empresas con el mismo CUIT, asociaciones y Producción de '
+      + 'registros combinados). Cada uno trae cuántos encontró, hasta 10 ejemplos con su link, desde cuándo y si tiene arreglo seguro (`arreglo`). '
+      + 'Con `correr: true` los vuelve a correr ahora (como mucho una vez por minuto). Los arreglos de datos NO se aplican solos: proponéselos '
+      + 'al usuario y usá salud_chequeo_arreglar solo si él lo pide.',
+    ver: soloAdmin,
+    inputSchema: { type: 'object', properties: { correr: { type: 'boolean', description: 'true: correrlos ahora antes de contestar.' } } },
+    run: async (a, ctx, env, _base, exec) => (a.correr
+      ? llamarApi(env, ctx, exec, 'POST', '/salud/chequeos/correr')
+      : llamarApi(env, ctx, exec, 'GET', '/salud/chequeos')),
+  },
+  {
+    name: 'salud_chequeo_arreglar',
+    description: 'Salud del Hub (solo administradores): aplica el arreglo seguro de un chequeo de datos (los que traen `arreglo` en salud_chequeos), '
+      + 'como el botón «Arreglar» de la pantalla. Cambia datos del Hub: usala SOLO cuando el usuario lo pidió para ese chequeo. Devuelve cuántos '
+      + 'arregló y cuántos quedan.',
+    ver: soloAdmin,
+    inputSchema: { type: 'object', properties: { clave: { type: 'string', description: 'La clave del chequeo (la da salud_chequeos).' } }, required: ['clave'] },
+    run: async (a, ctx, env, _base, exec) => {
+      if (!a.clave) throw new HttpError(400, 'Falta `clave` (la da salud_chequeos).');
+      const r = await llamarApi(env, ctx, exec, 'POST', `/salud/chequeos/${encodeURIComponent(a.clave)}/arreglar`) as { arreglados: number; quedan: number };
+      return { ok: true, arreglados: r.arreglados, quedan: r.quedan };
+    },
+  },
+  {
+    name: 'salud_humo',
+    description: 'Salud del Hub (solo administradores): cómo salió la última prueba de humo, la que abre las pantallas principales de producción '
+      + 'en un navegador después de cada deploy y cada mañana hábil (solo mira, no cambia nada). Trae cuándo, si salió bien, cuántas pantallas '
+      + 'abrió, qué falló en cuál, el commit publicado y el link a la corrida de GitHub. Lo que falla también queda en salud_errores con origen humo.',
+    readOnly: true,
+    ver: soloAdmin,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/salud/humo'),
   },
 ];

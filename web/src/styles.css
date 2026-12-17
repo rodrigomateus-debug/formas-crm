@@ -1237,6 +1237,31 @@ table.prod-grid tr.prod-art-talle td.prod-nombre::after { width: 44px; border-to
 /* La pieza de un kit, un escalón adentro del kit (como un talle). */
 table.prod-grid tr.prod-art-pieza .prod-art-t { padding-left: 50px; }
 table.prod-grid tr.prod-art-pieza td.prod-nombre::after { width: 44px; border-top-style: dashed; }
+/* Subartículos (Rodrigo 17/12/2026): lo que se creó desde otro artículo cuelga de él, un escalón más adentro. Márgenes
+   parejos: el artículo con subartículos tiene la foto donde todos (54px) y su flecha para plegar va sobre la línea del
+   PDV, como un nudo; la línea de los subartículos baja desde abajo de su foto (centro en 77px: celda 8 + 54 + media foto
+   15) y cada subartículo arranca a los 96px, como un talle. */
+table.prod-grid tr.prod-art .prod-sub-btn { position: absolute; left: 35px; top: 50%; transform: translateY(-50%); width: 20px; height: 20px; z-index: 1;
+  background: var(--ui-surface); border-radius: var(--r-pill); }
+table.prod-grid tr.prod-art:hover .prod-sub-btn { background: var(--row-hover); }
+table.prod-grid tr.prod-art-sub .prod-art-t { padding-left: 96px; }
+table.prod-grid tr.prod-art-sub td.prod-nombre::after { left: 77px; width: 27px; }
+table.prod-grid tr.prod-art-sub td.prod-nombre .prod-art-t::before { content: ''; position: absolute; left: 77px; top: 0; bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }
+table.prod-grid tr.prod-art-sub.ultimo-sub td.prod-nombre .prod-art-t::before { bottom: 50%; }
+table.prod-grid tr.prod-art-con-sub td.prod-nombre .prod-art-t::after { content: ''; position: absolute; left: 77px; top: calc(50% + 15px); bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }
+table.prod-grid tr.prod-art-con-sub:not(:has(+ tr.prod-art-sub)) td.prod-nombre .prod-art-t::after { display: none; }
+/* Segundo renglón: los íconos de lo que más se usa («+», mail al impresor, «Editar») y los avisos del artículo. */
+.prod-art-linea2 { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.prod-art-linea2 > .prod-art-chips { flex: 1 1 auto; }
+.prod-art-acc { display: flex; align-items: center; gap: 0; margin-left: -4px; flex: none; }
+.prod-art-acc .btn.xs { height: 20px; width: 22px; color: var(--ui-ink-3); }
+.prod-art-acc .btn.xs:hover { color: var(--ui-ink); }
+/* El «Editar» del subartículo: la foto arriba, el nombre y, al final y separado, borrar. */
+.sub-editar { display: flex; flex-direction: column; gap: 14px; }
+.sub-foto { display: flex; align-items: center; gap: 12px; }
+.sub-foto-acc { display: flex; gap: 6px; flex-wrap: wrap; }
+.sub-borrar { border-top: 1px solid var(--ui-line); padding-top: 12px; }
+.sub-borrar-ok { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .prod-hijo-nota { position: absolute; top: 6px; right: 0; }
 .prod-hijo-nota:empty { display: none; }
 .prod-hijo-nota .nota-prod-mas { background: var(--ui-surface); }
@@ -1306,6 +1331,7 @@ table.prod-grid td.opcion-cell .input { width: 100%; }
 .prod-cliente { font-weight: 600; font-size: 13px; color: var(--ui-ink); line-height: 1.3; }
 .prod-hijos { border-top: 1px solid var(--ui-line); padding: 6px 10px 8px 12px; display: flex; flex-direction: column; background: color-mix(in srgb, var(--ui-surface-sunken) 45%, var(--ui-surface));
   border-radius: 0 0 var(--r-panel) var(--r-panel); }
+.prod-hijo-sub { margin-left: 18px; border-left: 1.5px solid var(--ui-line-strong); padding-left: 10px !important; }   /* subartículo en la tarjeta */
 .prod-hijo { position: relative; padding: 7px 0 7px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .prod-hijo + .prod-hijo { border-top: 1px dashed var(--ui-line); }
 .prod-hijo::before { content: ''; position: absolute; left: 2px; top: 0; bottom: 0; border-left: 1.5px solid var(--ui-line-strong); opacity: .5; }

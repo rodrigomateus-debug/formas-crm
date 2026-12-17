@@ -136,6 +136,69 @@ test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hu
   assert.ok(JSON.stringify(conPieza).includes(`Visera ${RUN}`));
 });
 
+// Subartículos (Rodrigo 17/12/2026, PDV 32074): lo creado desde un artículo cuelga siempre de ese artículo (aunque los
+// artículos del Hub tengan todos el mismo orden), se renombra, lleva foto y se borra. Solo Producción y administradores.
+test('subartículos: debajo de su artículo, renombrar, foto y borrar', async () => {
+  antes = antes ?? (await call('GET', '/produccion/config')).data;
+  await call('PUT', '/produccion/config', { replica_clickup: false });
+  const n = String(Number(NPDV) + 2);
+  await pedido(n, `Kits ${RUN}`);
+  await call('POST', '/integrations/clickup/sync', {});
+  const pdv = await pdvDe(n);
+  assert.equal(pdv.articulos.length, 2);
+  const [primero, segundo] = pdv.articulos;
+  for (const nombre of [`Mat ${RUN}`, `Mat ${RUN} 2`]) assert.equal((await call('POST', `/produccion/${primero.task_id}/piezas`, { nombre })).status, 200);
+  let x = await pdvDe(n);
+  assert.deepEqual(x.articulos.map((a) => a.nombre), [primero.nombre, `Mat ${RUN}`, `Mat ${RUN} 2`, segundo.nombre], 'los subartículos van debajo del artículo que los creó');
+  const [sub, sub2] = x.articulos.slice(1, 3);
+  assert.equal(sub.de, primero.task_id);
+  assert.equal(x.articulos[0].piezas, 2);
+  assert.equal(x.articulos[3].de, undefined);
+  // Renombrar.
+  const r = await call('PATCH', `/produccion/${sub.task_id}/pieza`, { nombre: `  Mat azul ${RUN} ` });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok(r.data.pdv.articulos.some((a) => a.nombre === `Mat azul ${RUN}`));
+  assert.equal((await call('PATCH', `/produccion/${sub.task_id}/pieza`, { nombre: ' ' })).status, 400);
+  // El mail al impresor: el subartículo tiene el suyo, solo con él; el del artículo no lo incluye.
+  sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
+  for (const t of [primero.task_id, sub2.task_id]) assert.equal((await call('PATCH', `/produccion/${t}`, { campo: 'impresor', valor: `imp-${RUN}` })).status, 200);
+  const mSub = (await call('GET', `/produccion/${sub2.task_id}/borrador-impresor`)).data;
+  assert.equal(mSub.articulos, 1);
+  assert.match(mSub.asunto, new RegExp(`Mat ${RUN} 2`));
+  assert.match(mSub.cuerpo, new RegExp(`Mat ${RUN} 2 \\(del kit `));
+  const mArt = (await call('GET', `/produccion/${primero.task_id}/borrador-impresor`)).data;
+  assert.equal(mArt.articulos, 1, 'sin los subartículos');
+  assert.doesNotMatch(mArt.cuerpo, /Mat /);
+  // Un artículo del pedido no se renombra ni se borra así.
+  assert.equal((await call('PATCH', `/produccion/${segundo.task_id}/pieza`, { nombre: 'X' })).status, 400);
+  assert.equal((await call('DELETE', `/produccion/${segundo.task_id}/pieza`)).status, 400);
+  // Foto (PNG de 1×1), desde la pantalla (multipart) y desde Claude (base64).
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const fd = new FormData();
+  fd.append('foto', new Blob([Buffer.from(png, 'base64')], { type: 'image/png' }), 'mat.png');
+  const f = await fetch(`${CRM}/api/produccion/${sub.task_id}/foto`, { method: 'POST', body: fd });
+  assert.equal(f.status, 200, await f.clone().text());
+  const conFoto = (await f.json()).pdv.articulos.find((a) => a.task_id === sub.task_id);
+  assert.match(conFoto.foto, new RegExp(`^/api/produccion/${sub.task_id}/foto\\?v=`));
+  const img = await fetch(`${CRM}${conFoto.foto}`);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.equal((await call('POST', `/produccion/${sub2.task_id}/foto`, { base64: png, tipo: 'image/png' })).status, 200);
+  assert.equal((await call('POST', `/produccion/${sub2.task_id}/foto`, { base64: Buffer.from('hola').toString('base64'), tipo: 'text/plain' })).status, 400);
+  assert.equal((await call('DELETE', `/produccion/${sub2.task_id}/foto`)).status, 200);
+  // Ventas no edita subartículos.
+  const u = (await call('POST', '/users', { email: `ventas-sub-${RUN}@formas.ar`, name: `Ventas sub ${RUN}`, role: 'member', profile: 'ventas' })).data;
+  const comoVentas = await fetch(`${CRM}/api/produccion/${sub.task_id}/pieza`, { method: 'DELETE', headers: { 'x-dev-user': u.email ?? `ventas-sub-${RUN}@formas.ar` } });
+  assert.equal(comoVentas.status, 403);
+  // Borrar: sale del PDV, se lleva su foto y el kit queda con una pieza.
+  const b = await call('DELETE', `/produccion/${sub.task_id}/pieza`);
+  assert.equal(b.status, 200, JSON.stringify(b.data));
+  x = b.data.pdv;
+  assert.deepEqual(x.articulos.map((a) => a.nombre), [primero.nombre, `Mat ${RUN} 2`, segundo.nombre]);
+  assert.equal(x.articulos[0].piezas, 1);
+  assert.equal((await fetch(`${CRM}${conFoto.foto}`)).status, 404);
+});
+
 test('réplica a ClickUp: cambiarla es de administradores', async () => {
   const u = (await call('POST', '/users', { email: `prod-${RUN}@formas.ar`, name: `Prod ${RUN}`, role: 'member', profile: 'produccion' })).data;
   const res = await fetch(`${CRM}/api/produccion/config`, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-dev-user': u.email ?? `prod-${RUN}@formas.ar` },

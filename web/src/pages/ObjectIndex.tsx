@@ -421,7 +421,10 @@ function IndexFor({ type }: { type: ObjectType }) {
   ]);
   // Contra qué se compara lo que se ve: la vista abierta como está guardada, o «Todos»/«Míos» como los guardó cada uno
   // (o como vienen). «Guardar» se marca solo si hay diferencia (pedido de Rodrigo del 10/12/2026).
-  const referencia = activeSaved ? withOwners(justSaved[activeSaved.id] ?? activeSaved.config) : esFija(activeView) ? deFija(activeView) : undefined;
+  // Lo que la vista no tiene guardado (columnas, orden… en una vista creada solo con filtros) se compara con lo que se
+  // ve al abrirla (deVista), no con lo de ahora: si no, sacar, sumar o mover una columna no contaba como cambio y
+  // «Guardar» no se habilitaba (Rodrigo 17/12/2026, vista «Proveedores» de Empresas).
+  const referencia = activeSaved ? deVista(type, { ...activeSaved, config: justSaved[activeSaved.id] ?? activeSaved.config }) : esFija(activeView) ? deFija(activeView) : undefined;
   const dirty = !!referencia && cfgDe === activeView && norm(current, current) !== norm(referencia, current);
   // «Todos» y «Míos» los guarda cada uno para sí; una vista guardada, quien la creó o un administrador.
   const canSaveView = esFija(activeView) || (!!activeSaved && (activeSaved.user_id === meta.me.id || meta.me.role === 'admin'));
@@ -452,7 +455,7 @@ function IndexFor({ type }: { type: ObjectType }) {
     if (restaurada.current) { if (!views.loading) restaurada.current = false; return; }
     if (esFija(activeView)) return;
     const ahora = configVista.current[activeView], previa = antes[activeView];
-    const sinTocar = previa !== undefined && norm(current, current) === norm(withOwners(JSON.parse(previa)), current);
+    const sinTocar = previa !== undefined && norm(current, current) === norm(deVista(type, { ...vistaDe(activeView)!, config: JSON.parse(previa) }), current);
     if (cfgDe !== activeView || (previa !== ahora && sinTocar && !justSaved[activeView])) applyView(activeView);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [views.data]);

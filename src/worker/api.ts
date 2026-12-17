@@ -9,6 +9,7 @@ import { aprobar, aprobarLote, bandeja as bandejaFacturacion, bandejaCuantos, ca
 import { Hono } from 'hono';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, now, OBJECT_TYPES, PROFILES } from './env';
+import { imagenDeJson } from './imagenJson';
 import { requireRole, canWrite, esSuperadmin, firmaCodigo, newToken, sha256 } from './auth';
 import { Meta } from './meta';
 import {
@@ -31,7 +32,7 @@ import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo,
 import { actualizarEntregaReal, pedidosDeTareas } from './entregaReal';
 import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
-import { agregarOpcion, combinarOpciones, listaOpciones, agregarPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, replicaClickup, vistaProduccion } from './produccion';
+import { agregarOpcion, combinarOpciones, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, replicaClickup, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
@@ -2172,6 +2173,23 @@ api.post('/produccion/:task/piezas', async (c) => {
   const b = await c.req.json<{ nombre?: unknown }>();
   return c.json(await agregarPieza(c.env, c.get('ctx'), c.req.param('task'), b.nombre));
 });
+// Subartículos que creó Producción (piezas de un kit): renombrar { nombre }, borrar y la foto (multipart «foto», o desde
+// Claude JSON { base64, tipo } o { url }; DELETE la saca). Permisos en produccion.ts (subarticulo).
+api.patch('/produccion/:task/pieza', async (c) => {
+  const b = await c.req.json<{ nombre?: unknown }>();
+  return c.json(await renombrarPieza(c.env, c.get('ctx'), c.req.param('task'), b.nombre));
+});
+api.delete('/produccion/:task/pieza', async (c) => c.json(await borrarPieza(c.env, c.get('ctx'), c.req.param('task'))));
+api.get('/produccion/:task/foto', async (c) => servirFotoPieza(c.env, c.req.param('task')));
+api.post('/produccion/:task/foto', async (c) => {
+  const tipo = c.req.header('content-type') ?? '';
+  const file = tipo.includes('multipart/form-data')
+    ? await c.req.formData().then((f) => f.get('foto')).then((x) => (x instanceof File ? x : null))
+    : await imagenDeJson(await c.req.json<Record<string, unknown>>());
+  if (!file) throw new HttpError(400, 'Elegí una foto.');
+  return c.json(await fotoPieza(c.env, c.get('ctx'), c.req.param('task'), file));
+});
+api.delete('/produccion/:task/foto', async (c) => c.json(await fotoPieza(c.env, c.get('ctx'), c.req.param('task'), null)));
 // El mail al impresor de un artículo (produccionhub.ts): armado para abrir en Gmail, no se manda nada.
 api.get('/produccion/:task/borrador-impresor', async (c) => c.json(await borradorImpresor(c.env.DB, c.get('ctx').user, c.req.param('task'))));
 api.patch('/produccion/:task', async (c) => {

@@ -61,6 +61,10 @@ before(async () => {
   assert.equal(cfg.replica_clickup, false);
   // Como si la réplica se hubiera apagado ayer (los pedidos entran con la fecha del pedido de Finnegans, hoy a las 12 UTC).
   sql(`UPDATE settings SET value = json_set(value, '$.hub_desde', '${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}T00:00:00.000Z') WHERE key = 'produccion'`);
+  // Los pedidos de Finnegans que dejaron las pruebas anteriores de la tanda (sin PDV) quedan fuera: si no, «Traer pedidos»
+  // gasta consultas leyendo sus productos y el tope (45) depende de cuántas pruebas corrieron antes, no de esta.
+  sql(`UPDATE records SET created_at = '2000-01-01T00:00:00.000Z' WHERE object_type = 'order' AND json_extract(props, '$.pdv_finnegans') IS NOT NULL
+    AND NOT EXISTS (SELECT 1 FROM produccion p WHERE p.record_id = records.id AND p.es_pdv = 1)`);
 });
 after(async () => {
   server?.close();

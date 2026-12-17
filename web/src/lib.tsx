@@ -23,7 +23,10 @@ export interface Pipeline { id: string; label: string; display_order: number; te
 // perfiles: todos sus perfiles (JSON), el primero el principal; profile, por compatibilidad. ve / ve_usuarios / gerencia_team: Qué ve y
 // la gerencia (src/worker/alcance.ts); vienen en el usuario de la sesión (meta.me) y en Configuración → Usuarios.
 export interface User { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; photo_url?: string | null; deleted_at?: string | null; superadmin?: number; direccion?: number;
-  ve?: string; ve_usuarios?: string; gerencia_team?: number | null }
+  ve?: string; ve_usuarios?: string; gerencia_team?: number | null; apodo?: string | null }
+// Con qué se saluda a la persona («Hola, …»; pedido de Rodrigo del 17/12/2026): su apodo o, si no tiene, su primer nombre
+// (src/worker/apodo.ts). Solo en los saludos: en fichas, listas e historial cada uno sigue con su nombre.
+export const saludoDe = (u?: { name?: string | null; apodo?: string | null } | null) => (u?.apodo ?? '').trim() || (u?.name ?? '').trim().split(/\s+/)[0] || '';
 // Perfiles: el área de cada usuario (por ahora todos ven todo; más adelante cada uno va a ver lo suyo). Permisos: qué puede hacer.
 export const PROFILE_LABEL: Record<string, string> = { admin: 'Admin', comercial: 'Comercial', backoffice: 'Back office', produccion: 'Producción', logistica: 'Logística', marketing: 'Marketing', deposito: 'Depósito' };
 // Varios perfiles (pedido de Rodrigo del 20/11/2026): el principal y los extra. Del lado comercial, Comercial y Back office;

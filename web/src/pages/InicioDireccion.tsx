@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { UnidadFilter } from './QuickFilters';
-import { http, qs, useMeta, useAsync, fmtMoney, recordUrl, stageOf, tienePerfil } from '../lib';
+import { saludoDe, http, qs, useMeta, useAsync, fmtMoney, recordUrl, stageOf, tienePerfil } from '../lib';
 import { UserChip, userOption } from '../components';
 import { Select } from '../Select';
 import { usePeriodo, corto, pct, plural } from './Periodo';
@@ -52,7 +52,7 @@ export default function InicioDireccion() {
   return (
     <div className="content">
       <div className="page-head" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <h1 className="grow">Hola, {meta.me.name.split(' ')[0]}</h1>
+        <h1 className="grow">Hola, {saludoDe(meta.me)}</h1>
         {controles}
         <UnidadFilter value={unidades} onChange={setUnidades} />
         <Select className="input" style={{ width: 210 }} value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Ver datos de">

@@ -105,6 +105,7 @@ export interface User {
   pipelines?: string | null;   // JSON con los pipelines que ve (Configuración → Usuarios); NULL: según sus equipos
   active: number;
   photo_url?: string | null;   // foto de su cuenta de Google (fotos.ts)
+  apodo?: string | null;       // con el que lo saluda el Hub (apodo.ts); sin apodo, el primer nombre
   avisos_mail?: number;        // 1: recibe los avisos por mail (avisos.ts); apagado por defecto
   superadmin?: number;         // 1: puede «Ver como» otro usuario (auth.ts); el de ADMIN_EMAIL lo es siempre
   aprueba_facturas?: number;   // 1: aprueba la emisión de facturas pedidas desde el Hub (facturacion.ts); el de ADMIN_EMAIL siempre

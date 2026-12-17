@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { http, qs, useMeta, Icon, fmtMoney, fmtRelative, recordUrl, stageOf, formatValue, userOf, Cargando, type Activity, type CrmRecord } from '../lib';
+import { saludoDe, http, qs, useMeta, Icon, fmtMoney, fmtRelative, recordUrl, stageOf, formatValue, userOf, Cargando, type Activity, type CrmRecord } from '../lib';
 import { Avatar, EtapaPedido } from '../components';
 import { lindo } from '../pages/Cronograma';
 import { cuando, resumen, hoyIso, sumar, ESTADO, type Encargo } from '../pages/Recorridos';
@@ -45,7 +45,7 @@ export default function Hoy() {
   return (
     <div className="m-pag">
       <div className="m-saludo">
-        <h1>Hola, {meta.me.name.split(' ')[0]}</h1>
+        <h1>Hola, {saludoDe(meta.me)}</h1>
         <p className="muted">{fecha.charAt(0).toUpperCase() + fecha.slice(1)}</p>
       </div>
 

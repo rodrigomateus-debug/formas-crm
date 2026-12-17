@@ -1270,21 +1270,24 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
             <div className="prod-pdv-t">
               {/* Las marcas («★ Evento», chat interno) van fuera del texto que se corta: con un cliente de nombre largo
                   se cortaba el nombre y la marca quedaba tapada por los «…» (16/12/2026). */}
-              {/* Solo el número: la columna ya dice «PDV / artículo» (Rodrigo 17/12/2026). El número no se corta nunca; lo
-                  que se corta con «…» es el cliente, y si no entran las marcas bajan a la línea de abajo. */}
+              {/* Dos renglones (Rodrigo 17/12/2026): arriba quién es (solo el número, la columna ya dice «PDV / artículo»,
+                  y el cliente); abajo el comercial y las marcas. El número no se corta nunca: se cortan el cliente y,
+                  abajo, el comercial; las marcas van siempre enteras, fuera del texto que se corta. */}
               <div className="prod-pdv-linea">
                 <span className="prod-pdv-num">
                   {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
                   {p.record_id ? <Link to={recordUrl('order', p.record_id)} title={`PDV ${p.npdv}`}><b>{p.npdv}</b></Link> : <b title={`PDV ${p.npdv}`}>{p.npdv}</b>}
                 </span>
                 <span className="ellipsis prod-pdv-cliente muted" title={p.cliente ?? undefined}>· {p.cliente ?? 'Sin cliente'}</span>
-                {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
               </div>
-              <div className="small muted ellipsis">
-                <Vendedor p={p} />
-                {[(p.owner_id || p.vendedor) ? '' : null, p.unidad ? UNIDADES.find((u) => u.value === p.unidad)?.label ?? null : null]
-                  .filter((x): x is string => x != null).join(' · ')}
-                {p.etiquetas.map((t) => <span key={t} className="tag" style={{ marginLeft: 6, height: 18 }}>{t}</span>)}
+              <div className="prod-pdv-linea prod-pdv-meta">
+                <span className="small muted ellipsis">
+                  <Vendedor p={p} />
+                  {[(p.owner_id || p.vendedor) ? '' : null, p.unidad ? UNIDADES.find((u) => u.value === p.unidad)?.label ?? null : null]
+                    .filter((x): x is string => x != null).join(' · ')}
+                  {p.etiquetas.map((t) => <span key={t} className="tag" style={{ marginLeft: 6, height: 18 }}>{t}</span>)}
+                </span>
+                {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
               </div>
             </div>
           </div>
@@ -1852,13 +1855,15 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
         <div className="row prod-pdv-card-top" style={{ gap: 6, minWidth: 0 }}>
           {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
           {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv" title={`PDV ${p.npdv}`}>{p.npdv}</Link> : <span className="prod-npdv" title={`PDV ${p.npdv}`}>{p.npdv}</span>}
-          <span className="prod-chips">{p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} /></span>
+          <span className="grow" />
           {p.total > 0 && <span className={`prod-avance${listo ? ' ok' : ''}`} title={`${p.listos} de ${p.total} artículos listos`}>{p.listos}/{p.total}</span>}
         </div>
         <div className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</div>
         <div className="small muted ellipsis">
           <Vendedor p={p} />{[p.creado && `Creado ${dia(p.creado)}`, p.entrega_prometida && `Pactada ${dia(p.entrega_prometida.slice(0, 10))}`].filter(Boolean).map((x, i) => `${i > 0 || p.owner_id || p.vendedor ? ' · ' : ''}${x}`).join('')}
         </div>
+        {/* Las marcas en su renglón, como etiquetas de tarjeta: solo si hay alguna (si no, el renglón no existe) (17/12/2026). */}
+        <div className="prod-card-marcas">{p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} /></div>
         <div className="row" style={{ gap: 8, justifyContent: 'space-between', minWidth: 0 }}>
           {/* En la tarjeta, todos los que tienen algo del PDV; elegir reasigna el PDV y sus artículos abiertos. */}
           <Asignados ids={p.asignados_todos} personas={v.personas} editable={v.puede_editar} label={`PDV ${p.npdv}`} nota={NOTA_PDV}

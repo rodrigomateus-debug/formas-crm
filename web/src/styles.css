@@ -1141,7 +1141,7 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
 .content.list-fixed > .prod-wrap { max-height: none; }
 table.prod-grid td { height: 40px; padding: 0 8px; max-width: none; overflow: visible; }
 table.prod-grid th { padding-left: 8px; padding-right: 8px; }
-table.prod-grid th.prod-nombre, table.prod-grid td.prod-nombre { position: sticky; left: 0; z-index: 2; background: var(--ui-surface); min-width: 300px; max-width: 360px; overflow: hidden; }
+table.prod-grid th.prod-nombre, table.prod-grid td.prod-nombre { position: sticky; left: 0; z-index: 2; background: var(--ui-surface); min-width: 300px; max-width: 400px; overflow: hidden; }
 table.prod-grid th.prod-nombre { z-index: 3; background: var(--ui-surface-sunken); }
 table.prod-grid th.prod-nombre .btn { margin-right: 4px; vertical-align: middle; }
 table.prod-grid tr:hover td.prod-nombre { background: var(--row-hover); }
@@ -1167,13 +1167,14 @@ table.prod-grid tr.lote td, table.prod-grid tr.prod-pdv.lote td { background: va
 .lote-personas { gap: 6px; max-height: 280px; overflow: auto; }
 .lote-fecha { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; cursor: pointer; text-align: left; }
 .prod-pdv-t { min-width: 0; line-height: 1.3; }
-/* El número del PDV no se corta nunca; el cliente se corta con «…» pero deja ver al menos unas letras, y si con las
-   marcas («Para avanzar», «★ Evento»…) no entra, las marcas bajan a la línea de abajo en vez de taparse (17/12/2026). */
-.prod-pdv-linea { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 6px; min-width: 0; }
+/* Fila del PDV en dos renglones (17/12/2026): número + cliente arriba, comercial + marcas abajo. El número y las marcas
+   no se achican; se cortan con «…» el cliente y el comercial (este deja ver al menos su foto y unas letras). */
+.prod-pdv-linea { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .prod-pdv-linea > .ellipsis { min-width: 0; flex: 0 1 auto; }
 .prod-pdv-linea > :not(.ellipsis) { flex-shrink: 0; }
 .prod-pdv-num { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.prod-pdv-linea > .prod-pdv-cliente { flex: 1 1 7em; min-width: 7em; max-width: max-content; }
+.prod-pdv-meta { margin-top: 1px; }
+.prod-pdv-meta > .ellipsis { min-width: 4.5em; }
 .prod-vende { color: var(--ui-ink-2); white-space: nowrap; }
 .prod-vende .avatar { margin-right: 5px; vertical-align: middle; }
 .prod-art-t { display: flex; align-items: center; gap: 6px; padding-left: 54px; color: var(--ui-ink); }
@@ -1269,10 +1270,9 @@ table.prod-grid td.opcion-cell .input { width: 100%; }
 .prod-board .col-body .card { cursor: default; padding: 0; gap: 0; content-visibility: visible; contain: none; }
 .prod-board .card.abre { cursor: pointer; }
 .prod-pdv-card-head { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px 9px; }
-/* Las marcas en su propio renglón flexible: si no entran bajan, y el número y el avance quedan arriba (17/12/2026). */
-.prod-pdv-card-top { flex-wrap: nowrap; align-items: flex-start; }
 .prod-pdv-card-top > .prod-npdv, .prod-pdv-card-top > .prod-avance { flex: none; }
-.prod-chips { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.prod-card-marcas { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 2px; }
+.prod-card-marcas:empty { display: none; }
 .prod-npdv { font-variant-numeric: tabular-nums; }
 .prod-npdv { white-space: nowrap; font-weight: 700; font-size: 13px; color: var(--accent-ink); }
 .prod-cliente { font-weight: 600; font-size: 13px; color: var(--ui-ink); line-height: 1.3; }

@@ -278,10 +278,16 @@ export async function editarEncargo(env: Env, ctx: Ctx, id: number, b: EncargoIn
 // ---------- Listas ----------
 
 // Los encargos de un rango de días: los propios o (quien organiza) los de todos. Con `estado`, solo esos.
-export async function listarEncargos(db: D1Database, user: User, q: { desde?: string; hasta?: string; todos?: boolean; estado?: string; usuario?: number }) {
+// Con `record_id` (la ficha de un pedido o negocio): los de ese registro, de cualquier fecha. Fuera de Ventas, los de todos;
+// Ventas, los suyos y los de quien atiende (como siempre).
+export async function listarEncargos(db: D1Database, user: User, q: { desde?: string; hasta?: string; todos?: boolean; estado?: string; usuario?: number; record_id?: number }) {
   const desde = esDia(q.desde) ? q.desde : sumarDias(hoyBsAs(), -30), hasta = esDia(q.hasta) ? q.hasta : sumarDias(hoyBsAs(), 60);
-  const conds = ['e.fecha BETWEEN ? AND ?'], vals: unknown[] = [desde, hasta];
-  if (!(q.todos && organiza(user))) { conds.push('e.user_id IN (SELECT value FROM json_each(?))'); vals.push(JSON.stringify([user.id, ...atiende(user)])); }
+  const conds = q.record_id ? ['e.record_id = ?'] : ['e.fecha BETWEEN ? AND ?'], vals: unknown[] = q.record_id ? [q.record_id] : [desde, hasta];
+  if (q.record_id) {
+    const ve = await db.prepare(`SELECT 1 FROM records r WHERE r.id = ? AND ${visibleSql('r', user)}`).bind(q.record_id).first();
+    if (!ve) throw new HttpError(403, 'Ese pedido o negocio no lo ves.');
+    if (esVentas(user)) { conds.push('e.user_id IN (SELECT value FROM json_each(?))'); vals.push(JSON.stringify([user.id, ...atiende(user)])); }
+  } else if (!(q.todos && organiza(user))) { conds.push('e.user_id IN (SELECT value FROM json_each(?))'); vals.push(JSON.stringify([user.id, ...atiende(user)])); }
   else if (q.usuario) { conds.push('e.user_id = ?'); vals.push(q.usuario); }
   if (q.estado && ESTADOS.includes(q.estado as EstadoEnc)) { conds.push('e.estado = ?'); vals.push(q.estado); }
   const { results } = await db.prepare(`${SELECT_ENC} WHERE ${conds.join(' AND ')} ORDER BY e.fecha DESC, e.id DESC LIMIT 400`).bind(...vals).all<EncargoFila>();

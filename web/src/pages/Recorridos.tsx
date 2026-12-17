@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Bultos } from '../bultos';
 import { useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, Icon, fmtRelative, Cargando, AvisoError, initials, atiende, tienePerfil, useDebounced, type CrmRecord } from '../lib';
-import { InfoTip, Modal, QuienPidio, alEsc, useCierreAlta } from '../components';
+import { http, qs, useMeta, useToast, Icon, fmtRelative, Cargando, AvisoError, initials, atiende, tienePerfil, useDebounced, useAsync, recordUrl, type CrmRecord } from '../lib';
+import { Link } from 'react-router-dom';
+import { InfoTip, Modal, QuienPidio, RecordPicker, alEsc, useCierreAlta } from '../components';
+import { BotonAgregar } from '../botones';
 import { Select } from '../Select';
 import { SelectorFecha } from '../Fecha';
 import { lindo } from './Cronograma';
@@ -31,7 +33,9 @@ export interface Encargo {
   anotaciones?: NotaLogistica[];   // las anotaciones de logística de siempre de ese destino (NotasLogistica.tsx)
   bultos?: Bultos | null;   // los bultos que anotó Logística en su tarjeta del cronograma, por medida
   ajeno?: boolean; zona?: string | null;   // en el cronograma de la vendedora, el encargo de otra persona: sin el detalle, con la zona
+  registro?: RegistroEnc | null;   // el pedido o negocio al que va atado (record_id)
 }
+export interface RegistroEnc { id: number; tipo: 'deal' | 'order'; nombre: string }
 interface Habitual { texto: string; dias: number[]; por_semana: number }
 export interface DestinoOpcion {
   tipo: 'lugar' | 'empresa' | 'expreso' | 'base' | 'suelto'; key: string; nombre: string; direccion: string | null; detalle: string | null;
@@ -361,6 +365,7 @@ export function ListaEncargos({ version, onAbrir }: { version: number; onAbrir: 
                 <div className="rc-enc-pie muted small">
                   {e.direccion && <span>{e.direccion}</span>}
                   {e.quien && <span className="rc-enc-pidio">Pidió <QuienPidio id={e.user_id} name={e.quien} /></span>}
+                  {e.registro && <Link className="rc-enc-registro" to={recordUrl(e.registro.tipo, e.registro.id)} title={`Abrir ${e.registro.tipo === 'deal' ? 'el negocio' : 'el pedido'}`}><Icon name={e.registro.tipo} size={12} />{e.registro.nombre}</Link>}
                   {e.motivo && <span className="rc-motivo">{e.motivo}</span>}
                   {e.hecho_chofer && e.estado === 'hecho' && <span>Lo hizo {e.hecho_chofer}</span>}
                   <span className="grow" />
@@ -457,7 +462,7 @@ export const renglones = (items: ItemForm[], va: boolean) => (va ? items.filter(
 // Lo que trae un encargo nuevo ya armado: el destino y el día (desde «Próximos días») o, desde una muestra, también el
 // renglón, el negocio, las notas y de qué viaje de la muestra se trata (muestras.ts, «Viajes»).
 export interface EncargoInicial {
-  destino?: DestinoOpcion | null; fecha?: string; llevar?: ItemForm[]; retirar?: ItemForm[]; record_id?: number | null; notas?: string;
+  destino?: DestinoOpcion | null; fecha?: string; llevar?: ItemForm[]; retirar?: ItemForm[]; record_id?: number | null; notas?: string; registro?: RegistroEnc | null;
   muestra?: { id: number; viaje: string; viaje_nombre: string; queda_nombre: string };
 }
 export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; inicial?: EncargoInicial; onClose: () => void; onListo: () => void }) {
@@ -473,6 +478,8 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
   const [extra, setExtra] = useState({ desde: '', hacia: '', horario: '', contacto: '', notas: inicial?.notas ?? '', urgente: false, record_id: inicial?.record_id ?? null as number | null, motivo: '' });
   // «Lo pide»: el back office carga el encargo a nombre de una persona que atiende (Logística, de cualquiera).
   const [aNombre, setANombre] = useState('');
+  // El pedido o negocio al que va atado (con su nombre, para mostrarlo). Desde la ficha viene ya elegido.
+  const [registro, setRegistro] = useState<RegistroEnc | null>(inicial?.registro ?? null);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
   const fechaElegida = useRef(!!inicial?.fecha);
@@ -486,6 +493,7 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
         detalle: null, lugar_id: e.lugar_id, company_id: e.company_id });
       setLlevar(e.llevar.length ? e.llevar : [vacio()]); setRetirar(e.retirar.length ? e.retirar : [vacio()]); setTipo(tipoDe(e.llevar, e.retirar));
       setExtra({ desde: e.desde ?? '', hacia: e.hacia ?? '', horario: e.horario ?? '', contacto: e.contacto ?? '', notas: e.notas ?? '', urgente: e.urgente, record_id: e.record_id, motivo: '' });
+      setRegistro(e.registro ?? null);
     }, (err) => setError((err as Error).message));
   }, [id]);
 
@@ -497,7 +505,7 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
   const editable = meta.me.role !== 'viewer' && (!enc || (enc.origen === 'hub' && (organiza || (esSuyo && ['pendiente', 'no_se_pudo'].includes(enc.estado)))));
   const elegirDestino = (d: DestinoOpcion | null) => {
     setDestino(d);
-    if (d?.record_id && !extra.record_id) setExtra((x) => ({ ...x, record_id: d.record_id ?? null }));
+    if (d?.record_id && !extra.record_id) { setExtra((x) => ({ ...x, record_id: d.record_id ?? null })); setRegistro(null); }
     if (d?.contacto && !extra.contacto && /[a-z]/i.test(d.contacto)) setExtra((x) => ({ ...x, contacto: d.contacto ?? '' }));
   };
 
@@ -585,6 +593,8 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
               <label className="field">Horario<input className="input" disabled={!editable} value={extra.horario} onChange={(e) => setExtra({ ...extra, horario: e.target.value })} placeholder="10 a 16, después del mediodía…" maxLength={120} /></label>
               <label className="field">Preguntar por<input className="input" disabled={!editable} value={extra.contacto} onChange={(e) => setExtra({ ...extra, contacto: e.target.value })} placeholder="Nombre y teléfono" maxLength={200} /></label>
             </div>
+            <ElegirRegistro id={extra.record_id} registro={registro} editable={editable}
+              onElegir={(r) => { setRegistro(r); setExtra((x) => ({ ...x, record_id: r?.id ?? null })); }} />
             <label className="field">Notas para Logística y el chofer<textarea className="input" disabled={!editable} rows={2} value={extra.notas} onChange={(e) => setExtra({ ...extra, notas: e.target.value })} placeholder="Para Delfina Pepe, dejar en recepción…" maxLength={1000} /></label>
             <label className="small row rc-urgente"><input type="checkbox" disabled={!editable} checked={extra.urgente} onChange={(e) => setExtra({ ...extra, urgente: e.target.checked })} />Tiene que ir sí o sí ese día</label>
             {enc && editable && enc.estado === 'pendiente' && <label className="field">Si lo cancelás, ¿por qué? (opcional)<input className="input" value={extra.motivo} onChange={(e) => setExtra({ ...extra, motivo: e.target.value })} placeholder="Ya no hace falta, lo llevo yo…" maxLength={300} /></label>}
@@ -880,6 +890,72 @@ export function ElegirPdv({ valor, sugeridos = [], editable, etiqueta, onElegir 
           {!buscando && <span className="rc-pdv-nada">Escribí el número o el cliente para buscar otro.</span>}
         </div>
       )}
+    </div>
+  );
+}
+
+// ---------- El pedido o negocio del encargo ----------
+
+// «Pedido o negocio» (pedido de Rodrigo del 17/12/2026: «los encargos deberían poder relacionarse a un negocio»): el
+// encargo queda atado a uno (record_id). Se ve con su nombre y se abre; se elige con el buscador de siempre.
+export function ElegirRegistro({ id, registro, editable, onElegir }: { id: number | null; registro: RegistroEnc | null; editable: boolean; onElegir: (r: RegistroEnc | null) => void }) {
+  const [buscando, setBuscando] = useState<'deal' | 'order' | null>(null);
+  // Atado sin el nombre a mano (vino del destino, que sale de un pedido): se busca para mostrarlo.
+  const falta = id && (!registro || registro.id !== id) ? id : null;
+  const res = useAsync(() => (falta ? http<{ record: CrmRecord }>('GET', `/records/order/${falta}`).catch(() => null) : Promise.resolve(null)), [falta]);
+  const actual: RegistroEnc | null = registro && registro.id === id ? registro : res.data?.record && id ? { id, tipo: 'order', nombre: res.data.record.name } : null;
+  return (
+    <div className="field rc-registro">
+      <span>Pedido o negocio</span>
+      {id ? (
+        <div className="row rc-registro-elegido">
+          {actual ? <Link to={recordUrl(actual.tipo, actual.id)} target="_blank" rel="noreferrer"><Icon name={actual.tipo} size={14} />{actual.nombre}</Link> : <span className="muted small">Cargando…</span>}
+          {editable && <button type="button" className="btn ghost sm" onClick={() => onElegir(null)}>Quitar</button>}
+        </div>
+      ) : editable ? (
+        buscando ? (
+          <div className="rc-registro-buscar">
+            <div className="seg" role="group" aria-label="Qué buscar">
+              <button type="button" className={buscando === 'deal' ? 'on' : ''} aria-pressed={buscando === 'deal'} onClick={() => setBuscando('deal')}>Negocios</button>
+              <button type="button" className={buscando === 'order' ? 'on' : ''} aria-pressed={buscando === 'order'} onClick={() => setBuscando('order')}>Pedidos</button>
+            </div>
+            <RecordPicker key={buscando} type={buscando} placeholder={buscando === 'deal' ? 'Buscar negocio…' : 'Buscar pedido (nombre o PDV)…'}
+              onPick={(r) => { onElegir({ id: r.id, tipo: buscando, nombre: r.name }); setBuscando(null); }} />
+            <button type="button" className="btn sm" onClick={() => setBuscando(null)}>Cancelar</button>
+          </div>
+        ) : <BotonAgregar onClick={() => setBuscando('deal')}>Atar a un negocio o pedido</BotonAgregar>
+      ) : <span className="muted small">Sin pedido ni negocio.</span>}
+    </div>
+  );
+}
+
+// En la ficha de un pedido o negocio: sus encargos al recorrido, para verlos y pedir uno nuevo ya atado.
+export function EncargosCard({ tipo, record }: { tipo: 'deal' | 'order'; record: CrmRecord }) {
+  const { meta } = useMeta();
+  const [version, setVersion] = useState(0);
+  const [abierto, setAbierto] = useState<number | null>(null);
+  const [nuevo, setNuevo] = useState(false);
+  const res = useAsync(() => http<{ encargos: Encargo[] }>('GET', `/recorridos/encargos${qs({ record_id: record.id })}`).catch(() => null), [record.id, version]);
+  const lista = (res.data?.encargos ?? []).filter((e) => e.estado !== 'cancelado');
+  const puede = meta.me.role !== 'viewer';
+  if (!lista.length && !puede) return null;
+  const hoy = hoyIso();
+  return (
+    <div className="panel assoc-card">
+      <div className="panel-head">
+        <h3>Encargos al recorrido <span className="muted small">({lista.length})</span></h3>
+        <Link to="/recorridos?tab=encargos" className="small">Todos</Link>
+      </div>
+      {lista.slice(0, 6).map((e) => (
+        <button key={e.id} type="button" className="rc-ficha-enc" onClick={() => setAbierto(e.id)}>
+          <span className="rc-ficha-enc-cab"><b>{lindo(e.destino)}</b><span className={`rc-estado ${ESTADO[e.estado].clase}`}>{ESTADO[e.estado].nombre}</span></span>
+          <span className="small muted">{cuando(e.fecha, hoy)} · {resumen(e)}{e.quien ? ` · pidió ${e.quien.split(' ')[0]}` : ''}</span>
+        </button>
+      ))}
+      {lista.length > 6 && <div className="small muted" style={{ padding: '6px 16px' }}>Y {lista.length - 6} más en Recorridos → Encargos.</div>}
+      {puede && <div className="panel-body" style={{ paddingTop: lista.length ? 4 : 0 }}><BotonAgregar onClick={() => setNuevo(true)}>Nuevo encargo</BotonAgregar></div>}
+      {nuevo && <EncargoModal inicial={{ record_id: record.id, registro: { id: record.id, tipo, nombre: record.name } }} onClose={() => setNuevo(false)} onListo={() => { setNuevo(false); setVersion((v) => v + 1); }} />}
+      {abierto && <EncargoModal id={abierto} onClose={() => setAbierto(null)} onListo={() => { setAbierto(null); setVersion((v) => v + 1); }} />}
     </div>
   );
 }

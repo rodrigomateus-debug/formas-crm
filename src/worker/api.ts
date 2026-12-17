@@ -95,6 +95,7 @@ import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
 import { chequeosApi } from './chequeos';
 import { saludBaseApi } from './saludBase';
+import { limpiarApodo } from './apodo';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const api = new Hono<App>();
@@ -226,6 +227,15 @@ function parseSearch(q: Record<string, string>): SearchParams {
 
 // Sin la firma del código de ingreso (perfil Depósito): no sale nunca del servidor.
 api.get('/me', (c) => c.json({ ...c.get('ctx').user, codigo_hash: undefined }));
+// Su propio apodo (apodo.ts), desde el menú del usuario o el conector: cada uno el suyo, cualquier perfil (también «Solo mira»:
+// no toca datos del CRM). Mirando «Ver como» no se puede (api.ts rechaza todo cambio). Vacío o null: vuelve al primer nombre.
+api.put('/me/apodo', async (c) => {
+  const me = c.get('ctx').user;
+  const b = await c.req.json<{ apodo?: unknown }>().catch(() => ({} as { apodo?: unknown }));
+  const apodo = limpiarApodo(b.apodo);
+  await c.env.DB.prepare('UPDATE users SET apodo = ? WHERE id = ?').bind(apodo, me.id).run();
+  return c.json({ ok: true, apodo });
+});
 
 // Quién es superadmin y, si está mirando como otro, quién es en realidad (para el cartel de arriba y el menú).
 const quienSoy = (env: Env, ctx: Ctx) => ({
@@ -255,7 +265,7 @@ api.get('/meta', async (c) => {
   }
   const [users, teams, tags, mine, keyProps, ordenVistas, defectos] = await db.batch([
     // Los eliminados también vienen (para el nombre en el historial y en sus actividades viejas); la pantalla no los ofrece.
-    db.prepare('SELECT id, email, name, role, profile, perfiles, team_id, extra_teams, pipelines, active, photo_url, deleted_at, superadmin, direccion FROM users ORDER BY active DESC, name'),
+    db.prepare('SELECT id, email, name, apodo, role, profile, perfiles, team_id, extra_teams, pipelines, active, photo_url, deleted_at, superadmin, direccion FROM users ORDER BY active DESC, name'),
     db.prepare('SELECT id, name FROM teams ORDER BY name'),
     db.prepare('SELECT id, name, color, object_type, description, rule FROM tags ORDER BY display_order, name'),
     // Pipelines donde el usuario tiene negocios, de más a menos: si no tiene equipo, Negocios arranca en el primero.
@@ -2973,7 +2983,7 @@ api.post('/users/fotos', async (c) => {
 
 api.patch('/users/:id', async (c) => {
   requireRole(c.get('ctx'), 'admin');
-  const b = await c.req.json<{ name?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; direccion?: boolean; whatsapp?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
+  const b = await c.req.json<{ name?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; aprueba_propias_campanas?: boolean; direccion?: boolean; whatsapp?: string | null; apodo?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
   const cur = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').bind(Number(c.req.param('id'))).first<Record<string, unknown>>();
   if (!cur) throw new HttpError(404, 'No existe el usuario.');
   // Superadmin: lo dan y lo sacan solo los superadmins; el administrador principal (ADMIN_EMAIL) lo es siempre.
@@ -2990,12 +3000,20 @@ api.patch('/users/:id', async (c) => {
     if (!esSuperadmin(c.env, c.get('ctx').user)) throw new HttpError(403, 'Solo un superadmin decide quién aprueba facturas y cuál es el agente de facturación.');
     await c.env.DB.prepare(`UPDATE users SET ${campo} = ? WHERE id = ?`).bind(b[campo] ? 1 : 0, cur.id).run();
   }
+  // Email marketing (campanas.ts): aprueba sus propias campañas, sin que tenga que aprobarlas otra persona. Lo da un administrador
+  // (esta ruta ya es solo de administradores); solo cuenta para Marketing y administradores, los que aprueban campañas.
+  if (b.aprueba_propias_campanas !== undefined) {
+    if (b.aprueba_propias_campanas && cur.role === 'viewer') throw new HttpError(400, 'Es de solo lectura: no aprueba campañas.');
+    await c.env.DB.prepare('UPDATE users SET aprueba_propias_campanas = ? WHERE id = ?').bind(b.aprueba_propias_campanas ? 1 : 0, cur.id).run();
+  }
   // WhatsApp: el botón «Me gustó esto» del visor de Documentos le escribe directo a este número (documentos.ts).
   if (b.whatsapp !== undefined) {
     const n = b.whatsapp == null || !String(b.whatsapp).trim() ? null : numeroWhatsapp(b.whatsapp);
     if (b.whatsapp && String(b.whatsapp).trim() && !n) throw new HttpError(400, 'Ese WhatsApp no parece un número válido (con código de área, por ejemplo 11 1234-5678).');
     await c.env.DB.prepare('UPDATE users SET whatsapp = ? WHERE id = ?').bind(n, cur.id).run();
   }
+  // Apodo (apodo.ts): con el que lo saluda el Hub; vacío vuelve al primer nombre.
+  if (b.apodo !== undefined) await c.env.DB.prepare('UPDATE users SET apodo = ? WHERE id = ?').bind(limpiarApodo(b.apodo), cur.id).run();
   // Dirección: Inicio con los resultados de todo el equipo (direccion.ts).
   if (b.direccion !== undefined) await c.env.DB.prepare('UPDATE users SET direccion = ? WHERE id = ?').bind(b.direccion ? 1 : 0, cur.id).run();
   // Gerencia (alcance.ts): el equipo que gerencia (ve y edita lo de ese equipo), o null.

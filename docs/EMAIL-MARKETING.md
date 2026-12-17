@@ -345,6 +345,11 @@ aprobado; «Traer de nuevo la plantilla» vuelve a copiarla), a un segmento o li
 - **Estados** (CAM-01): borrador, en revisión, aprobada, programada, mandándose, enviada, pausada y cancelada.
 - **Aprobación por otra persona** (CAM-03): la aprueba un administrador o alguien de Marketing que no sea quien la creó,
   quien la cambió por última vez ni quien pidió la revisión (Solo mira no aprueba). Se puede devolver con comentarios.
+  Excepción (pedido de Rodrigo del 17/12/2026, para el gerente de marketing): quien tiene **«Aprueba sus propias
+  campañas»** (`users.aprueba_propias_campanas`, migración 0165) aprueba también las suyas. Lo da o lo saca un
+  administrador en Marketing → Campañas («Aprueban sus propias campañas: … · Cambiar») o con `marketing_aprueba_propias`;
+  solo cuenta para Marketing y administradores, nunca Solo mira. Los controles corren igual y el historial dice
+  «aprobó la suya». La migración se lo dio a quien tenía el perfil Marketing.
   Cualquier cambio después de aprobada (salvo el nombre) la vuelve a revisión y la desprograma.
 - **Controles** antes de pedir revisión, aprobar y programar: el mail sin errores (los de la plantilla, EDI-08), asunto,
   segmento, tema, domicilio legal en el pie y que le llegue a alguien.
@@ -456,7 +461,7 @@ igual, dan error.
 | `marketing_opciones` (empezar acá), `marketing_supresion`, `marketing_revisar_emails`, `marketing_importar_contactos`, `marketing_cambiar_contacto`, `marketing_permiso_lote` (dar o sacar el permiso a varios contactos o a los «sin permiso» de un segmento), `marketing_permiso_por_defecto` (ver; prender, apagar o correr solo Admin) | Marketing y Admin |
 | `marketing_segmentos`, `marketing_contar_segmento`, `marketing_guardar_segmento`, `marketing_borrar_segmento`, `marketing_lista` | Marketing y Admin |
 | `marketing_plantillas`, `marketing_vista_previa` (con la revisión antispam), `marketing_guardar_plantilla` (secciones, columnas y estilos), `marketing_borrar_plantilla`, `marketing_ia` (asunto, texto, sección o mail entero; por la misma ruta que la pantalla, con su tope diario), `marketing_subir_imagen` (url o base64), `marketing_catalogos`, `marketing_pie`, `marketing_marca`, `marketing_secciones`, `marketing_guardar_seccion`, `marketing_borrar_seccion`, `marketing_inicios` (parte 4.5), `marketing_versiones`, `marketing_restaurar_version` (parte 4.6) | Marketing y Admin |
-| `marketing_campanas`, `marketing_guardar_campana`, `marketing_campana_copiar`, `marketing_borrar_campana`, `marketing_campana_vista_previa`, `marketing_campana_prueba`, `marketing_campana_estado` (revisión, aprobar, devolver, programar, pausar, cancelar…), `marketing_campana_envios` | Marketing y Admin |
+| `marketing_campanas`, `marketing_guardar_campana`, `marketing_campana_copiar`, `marketing_borrar_campana`, `marketing_campana_vista_previa`, `marketing_campana_prueba`, `marketing_campana_estado` (revisión, aprobar, devolver, programar, pausar, cancelar…), `marketing_campana_envios`, `marketing_aprueba_propias` (quiénes aprueban sus propias campañas; darlo o sacarlo, solo Admin) | Marketing y Admin |
 | `marketing_envio` (parte 6: configuración, lo que falta, números y, con `probar`, la cuenta de SES) | Marketing y Admin |
 | `marketing_guardar_pie`, `marketing_guardar_marca`, `marketing_tope`, `marketing_importar_supresion`, `marketing_correr_campanas`, `marketing_guardar_envio` (prender o apagar el envío real, dirección, tasa, tope por día) | Solo Admin |
 
@@ -476,8 +481,8 @@ Prueba: `test/marketing-mcp.test.mjs`.
 
 | Perfil | Ficha → Marketing | CRM → Marketing (menú) |
 |---|---|---|
-| Admin | Ve y cambia; da de baja | Arma segmentos, listas, plantillas y campañas; aprueba campañas de otros; cambia el pie legal y el tope semanal; ve la supresión y la carga desde un CSV; configura el envío real y lo prende o apaga |
-| Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Arma segmentos, listas, plantillas y campañas; manda pruebas; aprueba campañas que no armó ni cambió; programa campañas reales (confirmando); ve el pie legal, la supresión y el envío, no los cambia |
+| Admin | Ve y cambia; da de baja | Arma segmentos, listas, plantillas y campañas; aprueba campañas de otros (y las suyas, con «Aprueba sus propias campañas»); da o saca «Aprueba sus propias campañas»; cambia el pie legal y el tope semanal; ve la supresión y la carga desde un CSV; configura el envío real y lo prende o apaga |
+| Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Arma segmentos, listas, plantillas y campañas; manda pruebas; aprueba campañas que no armó ni cambió (y las suyas, si un administrador le dio «Aprueba sus propias campañas»); programa campañas reales (confirmando); ve el pie legal, la supresión y el envío, no los cambia |
 | Comercial y Back office | Ve el estado de lo que ve (para no mandar masivos desde Gmail a quien se dio de baja); puede dar de baja, nunca dar de alta | No |
 | Producción y Logística | No | No |
 | Solo mira | Ve, no cambia | Según su perfil |

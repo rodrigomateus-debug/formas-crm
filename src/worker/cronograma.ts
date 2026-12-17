@@ -4,7 +4,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Budget } from './budget';
 import { norm } from './clickup';
-import { CERRADOS, ESTADOS_PEC, bultosDePdvs, claveProveedor, editarProduccion, estadosPec, lista, refrescarPdv, type FilaDb, type TotalBultos } from './produccion';
+import { CERRADOS, ESTADOS_PEC, bultosDePdvs, claveProveedor, editarProduccion, estadosPec, fotosConPropias, lista, refrescarPdv, type FilaDb, type TotalBultos } from './produccion';
 import { finnegansPedidoVenta, finnegansToken } from './finnegans';
 import { ORDER_ANTICIPO, updateRecord } from './records';
 import { direccionDeEntrega } from '../../scripts/pedidos-totales.mjs';
@@ -12,7 +12,6 @@ import { clavesDeTareas, direccionDesdeRuta, direccionesDePedidos, lugar as luga
 import { MODELO } from './remitos';
 import { normalizarUbicacion } from '../../web/src/localidades';
 import { empresaDePedidos, notasPara, type NotaLogistica } from './logistica';
-import { fotosDeArticulos } from './productos';
 import { npDeArticulos } from './npproveedor';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 import { vehiculos } from './vehiculos';
@@ -382,7 +381,7 @@ async function ponerExtras(db: D1Database, movs: Movimiento[]) {
     db.prepare(`SELECT e.task_id, e.tipo, e.cantidad, e.motivo, u.name AS por FROM cronograma_enviados e LEFT JOIN users u ON u.id = e.user_id`)
       .all<{ task_id: string; tipo: string; cantidad: number; motivo: string | null; por: string | null }>(),
     bultosDe(db, movs.map((m) => m.id)),
-    fotosDeArticulos(db, arts).catch((e) => { console.error('cronograma: fotos', (e as Error).message); return new Map<string, string>(); }),
+    fotosConPropias(db, arts).catch((e) => { console.error('cronograma: fotos', (e as Error).message); return new Map<string, string>(); }),
     bultosDePdvs(db, [...new Set(movs.map((m) => m.pdv_task).filter(Boolean))]),
   ]);
   // El NP del proveedor, en lo que llega del proveedor o se le va a buscar: el número de pedido que hay que pedir allá.

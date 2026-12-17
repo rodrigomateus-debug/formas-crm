@@ -82,7 +82,7 @@ import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type G
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
 import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
-import { adjuntoDeposito, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
+import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
@@ -94,6 +94,7 @@ import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
 import { chequeosApi } from './chequeos';
+import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
@@ -109,6 +110,10 @@ api.use('*', async (c, next) => {
   await next();
 });
 
+// Guardar aunque la base esté ocupada (cambiosUnicos.ts): un cambio que la pantalla reintenta con la misma clave se hace
+// una sola vez. Va después de «Ver como» (mirando no se cambia nada) y antes de los permisos, que se controlan igual.
+api.use('*', cambioUnico);
+
 // Perfil Depósito (deposito.ts, docs/DEPOSITO.md): la API le abre solo lo suyo (una lista cerrada, no una lista de lo que
 // no puede): quién es, «Hoy en el depósito» y salir de «Ver como». Todo lo demás contesta 403, también por Claude (el conector
 // pasa por acá con llamarApi y, además, solo le muestra sus herramientas; mcp.ts).
@@ -121,6 +126,8 @@ const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   ['GET', /^(?:\/api)?\/deposito\/chat\/\d+$/],
   ['POST', /^(?:\/api)?\/deposito\/chat\/\d+(?:\/leido|\/adjuntos)?$/],
   ['GET', /^(?:\/api)?\/deposito\/adjuntos\/\d+$/],
+  // Ver los bocetos de los pedidos de la mesa (Rodrigo 17/12/2026), sin entrar a Drive.
+  ['GET', /^(?:\/api)?\/deposito\/bocetos\/\d+$/],
   ['DELETE', /^(?:\/api)?\/mensaje-adjuntos\/\d+$/],
   // Avisar un error de su pantalla (Salud del Hub, errores.ts).
   ['POST', /^(?:\/api)?\/errores$/],
@@ -2486,6 +2493,14 @@ api.post('/deposito/chat/:id/adjuntos', async (c) => {
   if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo.');
   return c.json(await adjuntoDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')), archivo, { ancho: form.get('ancho'), alto: form.get('alto') }), 201);
 });
+// El boceto de un pedido de la mesa, desde Drive (deposito.ts, bocetoDeLaMesa).
+api.get('/deposito/bocetos/:id', async (c) => {
+  const b = await bocetoDeLaMesa(c.env.DB, c.get('ctx').user, Number(c.req.param('id')));
+  const res = await bajarArchivo(c.env, b.drive_id);
+  return new Response(res.body, { headers: { 'content-type': b.mime ?? res.headers.get('content-type') ?? 'application/octet-stream',
+    'content-disposition': `${c.req.query('descargar') ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(b.nombre)}`,
+    'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' } });
+});
 api.get('/deposito/adjuntos/:id', async (c) => {
   const a = await verAdjuntoDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')));
   const ver = seVe(a.mime) && !c.req.query('descargar');
@@ -2982,7 +2997,7 @@ api.post('/users/fotos', async (c) => {
 
 api.patch('/users/:id', async (c) => {
   requireRole(c.get('ctx'), 'admin');
-  const b = await c.req.json<{ name?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; direccion?: boolean; whatsapp?: string | null; apodo?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
+  const b = await c.req.json<{ name?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; aprueba_propias_campanas?: boolean; direccion?: boolean; whatsapp?: string | null; apodo?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
   const cur = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').bind(Number(c.req.param('id'))).first<Record<string, unknown>>();
   if (!cur) throw new HttpError(404, 'No existe el usuario.');
   // Superadmin: lo dan y lo sacan solo los superadmins; el administrador principal (ADMIN_EMAIL) lo es siempre.
@@ -2998,6 +3013,12 @@ api.patch('/users/:id', async (c) => {
     if (b[campo] === undefined) continue;
     if (!esSuperadmin(c.env, c.get('ctx').user)) throw new HttpError(403, 'Solo un superadmin decide quién aprueba facturas y cuál es el agente de facturación.');
     await c.env.DB.prepare(`UPDATE users SET ${campo} = ? WHERE id = ?`).bind(b[campo] ? 1 : 0, cur.id).run();
+  }
+  // Email marketing (campanas.ts): aprueba sus propias campañas, sin que tenga que aprobarlas otra persona. Lo da un administrador
+  // (esta ruta ya es solo de administradores); solo cuenta para Marketing y administradores, los que aprueban campañas.
+  if (b.aprueba_propias_campanas !== undefined) {
+    if (b.aprueba_propias_campanas && cur.role === 'viewer') throw new HttpError(400, 'Es de solo lectura: no aprueba campañas.');
+    await c.env.DB.prepare('UPDATE users SET aprueba_propias_campanas = ? WHERE id = ?').bind(b.aprueba_propias_campanas ? 1 : 0, cur.id).run();
   }
   // WhatsApp: el botón «Me gustó esto» del visor de Documentos le escribe directo a este número (documentos.ts).
   if (b.whatsapp !== undefined) {

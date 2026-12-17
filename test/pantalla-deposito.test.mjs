@@ -24,8 +24,10 @@ if (chromium) {
 if (!navegador && process.env.CI) throw new Error(`Las pruebas de pantalla tienen que correr en CI: ${motivo}`);
 const opciones = navegador ? {} : { skip: motivo };
 
+// Las inserciones con wrangler tardan unos segundos: la conexión que quedó abierta puede venir cerrada; se reintenta una vez.
+const traer = (url, init) => fetch(url, init).catch(() => fetch(url, init));
 async function api(method, path, body, headers = {}) {
-  const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await traer(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   const t = await res.text();
   assert.ok(res.ok, `${method} ${path}: ${res.status} ${t}`);
   return t ? JSON.parse(t) : null;
@@ -39,7 +41,26 @@ async function pdv(cliente, npdv, productos, entra) {
   sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, npdv, cliente, estado) VALUES ('${P}', ${pedido.id}, '${P}', 1, 'PDV', '${npdv}', '${cliente}', 'en produccion')`);
   sql(`INSERT INTO produccion (task_id, record_id, pdv_task, es_pdv, nombre, cantidad, estado, ingreso_proveedor, entrega_real) VALUES ` +
     productos.map(([nombre, cant], i) => `('${P}${i}', ${pedido.id}, '${P}', 0, '${nombre}', ${cant}, '${entra ? 'pedido al proveedor' : 'listo para entregar'}', ${entra ? `'${DIA}'` : 'NULL'}, ${entra ? 'NULL' : `'${DIA}'`})`).join(', '));
+  return pedido.id;
 }
+// Un boceto del pedido (atado a un producto por su nombre, o general), directo en la base: el archivo lo sirve la prueba.
+const boceto = (pedido, producto, mime = 'image/png') => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command',
+  `INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, nombre, mime, drive_id)
+   VALUES (${pedido}, ${producto ? `'${producto}'` : 'NULL'}, ${producto ? `'${producto}'` : 'NULL'}, 'tecnico', 'aprobado', 'boceto-${RUN}', '${mime}', 'falso-${RUN}') RETURNING id`], { stdio: 'pipe' }).toString())[0].results[0].id;
+// Un PDF de dos hojas, armado a mano (con sus posiciones bien contadas), para el visor.
+function pdfDeDosHojas() {
+  const objs = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>', '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] >>'];
+  let pdf = '%PDF-1.4\n';
+  const pos = objs.map((o, i) => { const p = pdf.length; pdf += `${i + 1} 0 obj\n${o}\nendobj\n`; return p; });
+  const xref = pdf.length;
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n${pos.map((p) => `${String(p).padStart(10, '0')} 00000 n \n`).join('')}`;
+  pdf += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(pdf, 'latin1');
+}
+const PDF = pdfDeDosHojas();
+// Un PNG de 1×1 para las miniaturas.
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 async function revisar(p, donde) {
   // Nada más ancho que la tarjeta abierta.
@@ -52,7 +73,7 @@ async function revisar(p, donde) {
     const malos = [];
     for (const li of document.querySelectorAll('.dep-producto')) {
       const caja = li.getBoundingClientRect();
-      for (const b of li.querySelectorAll('.dep-contador button, .dep-contador input, .dep-renglon-sacar, .dep-grande, .dep-b')) {
+      for (const b of li.querySelectorAll('.dep-contador button, .dep-contador input, .dep-renglon-sacar, .dep-grande, .dep-b, .dep-boceto')) {
         if (!dentro(b.getBoundingClientRect(), caja)) malos.push(`afuera: ${b.textContent || b.getAttribute('aria-label')}`);
       }
       const ed = li.querySelector('.dep-bultos-prod-ed');
@@ -71,9 +92,13 @@ test('Depósito: la tarjeta abierta no se monta ni se sale, en el celular y en l
   const D = { 'x-dev-user': dep.email };
   const n = (k) => String(8000000 + ((Date.now() + k) % 999999));
   const [uno, varios, sale] = [n(1), n(2), n(3)];
-  await pdv(`Uno ${RUN}`, uno, [['Set de asado de madera', 400]], true);
-  await pdv(`Varios ${RUN}`, varios, [['Gorra bordada', 100], ['Botella térmica', 60], ['Mochila', 40], ['Cuaderno A5', 80]], true);
-  await pdv(`Sale ${RUN}`, sale, [['Taza blanca', 120], ['Lapicera', 300]], false);
+  const pUno = await pdv(`Uno ${RUN}`, uno, [['Set de asado de madera', 400]], true);
+  const pVarios = await pdv(`Varios ${RUN}`, varios, [['Gorra bordada', 100], ['Botella térmica', 60], ['Mochila', 40], ['Cuaderno A5', 80]], true);
+  const pSale = await pdv(`Sale ${RUN}`, sale, [['Taza blanca', 120], ['Lapicera', 300]], false);
+  // Bocetos (17/12/2026): uno en el producto, uno en un producto de la grilla y uno general (PDF).
+  boceto(pUno, 'Set de asado de madera');
+  boceto(pVarios, 'Mochila');
+  const pdfGeneral = boceto(pSale, null, 'application/pdf');
   // Variantes ya controladas: en lo que sale, uno OK; en lo que entra, uno con menos de los esperados (queda con problema).
   const dia = await api('GET', `/deposito/dia?fecha=${DIA}`, undefined, D);
   const tSale = dia.tarjetas.find((x) => x.pdv === sale), tVarios = dia.tarjetas.find((x) => x.pdv === varios);
@@ -86,12 +111,25 @@ test('Depósito: la tarjeta abierta no se monta ni se sale, en el celular y en l
     const p = await ctx.newPage();
     p.setDefaultTimeout(15000);
     await p.route('**/api/deposito/dia', (r) => r.continue({ url: `${CRM}/api/deposito/dia?fecha=${DIA}` }));
+    await p.route('**/api/deposito/bocetos/*', (r) => (r.request().url().endsWith(`/${pdfGeneral}`)
+      ? r.fulfill({ status: 200, contentType: 'application/pdf', body: PDF }) : r.fulfill({ status: 200, contentType: 'image/png', body: PNG })));
     await p.goto(`${CRM}/`);
     for (const [cliente, sentido, abrirBultos] of [[`Uno ${RUN}`, 'Entra', true], [`Varios ${RUN}`, 'Entra', true], [`Sale ${RUN}`, 'Sale', true]]) {
       await p.locator('.dep-sentido', { hasText: new RegExp(sentido, 'i') }).click();
       await p.locator('.dep-fila', { hasText: cliente }).first().click();
       await p.locator('.dep-producto').first().waitFor();
       const donde = `${nombre}, ${cliente}`;
+      // Los bocetos: en su producto, o arriba como «Bocetos del PDV».
+      if (cliente.startsWith('Sale')) {
+        assert.equal(await p.locator('.dep-bocetos-gral .dep-boceto').count(), 1, `${donde}: el boceto general`);
+        // Al tocarlo, el visor con el PDF entero (las dos hojas), sin «aprobado» a la vista; se cierra con la X.
+        await p.locator('.dep-bocetos-gral .dep-boceto').click();
+        await p.locator('.dep-visor .boceto-paginas canvas').nth(1).waitFor();
+        assert.equal(await p.locator('.dep-visor .boceto-paginas canvas').count(), 2, `${donde}: las dos hojas del PDF`);
+        assert.doesNotMatch(await p.locator('.dep-det').innerText(), /aprobad/i, `${donde}: no dice si está aprobado`);
+        await p.locator('.dep-visor').getByRole('button', { name: 'Cerrar' }).click();
+        assert.equal(await p.locator('.dep-visor').count(), 0, `${donde}: el visor se cierra`);
+      } else assert.equal(await p.locator('.dep-producto .dep-boceto').count(), 1, `${donde}: el boceto en su producto`);
       await revisar(p, donde);
       if (abrirBultos) {
         // El último producto (el primero puede estar controlado): abrir «+ Bultos» y sumar otra medida.

@@ -10,10 +10,10 @@ import { UnidadFilter } from './QuickFilters';
 import { textoTotalPdv, type TotalBultosPdv } from '../bultos';
 import { Avatar, ChipEvento, ChipAvanzar, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, OcLinks, type OcRef } from '../components';
 import { CargarNc, DetalleNc } from './NoConformidades';
-import { Select } from '../Select';
+import { Select, type Sugerencia } from '../Select';
 import { SelectorFecha } from '../Fecha';
 import { creadoDe, cumple, cumpleCreado, cumpleEntrega, DE_LISTA, FiltroCreado, FiltroEntrega, FiltroEncabezado, FiltrosActivos, hayFiltros, limitesCreado, limpiar, type ColFiltro, type Ctx as CtxFiltros, type FiltrosCol, type Rango } from './ProduccionFiltros';
-import { NombreProveedor } from '../proveedores';
+import { NombreProveedor, sugerirEmpresas } from '../proveedores';
 import { RecordPreview } from './RecordPage';
 import { BotonVacias, useColapso } from './Board';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
@@ -409,11 +409,12 @@ export default function ProduccionPage() {
 
   // Un proveedor o impresor nuevo escrito en el desplegable (pedido de Producción del 10/12/2026): queda en la lista para
   // todos y se elige en el artículo. Solo con la réplica a ClickUp apagada; con la réplica prendida se agrega en ClickUp.
-  const crearOpcion = useCallback(async (campo: 'proveedor' | 'impresor', nombre: string) => {
+  // Con `companyId`, la empresa del CRM que se eligió en el desplegable (pedido de Rodrigo del 17/12/2026: no duplicar).
+  const crearOpcion = useCallback(async (campo: 'proveedor' | 'impresor', nombre: string, companyId?: number) => {
     try {
-      const r = await http<{ opcion: Opcion; nueva: boolean; opciones: Opcion[] }>('POST', '/produccion/opciones', { campo, nombre });
+      const r = await http<{ opcion: Opcion; nueva: boolean; opciones: Opcion[] }>('POST', '/produccion/opciones', { campo, nombre, company_id: companyId });
       setV((cur) => cur && { ...cur, opciones: r.opciones });
-      toast(r.nueva ? `Listo: ${nombre} quedó en la lista de ${campo === 'proveedor' ? 'proveedores' : 'impresores'}` : `${r.opcion.empresa ?? r.opcion.nombre} ya estaba en la lista`);
+      toast(r.nueva ? `Listo: ${r.opcion.empresa ?? nombre} quedó en la lista de ${campo === 'proveedor' ? 'proveedores' : 'impresores'}` : `${r.opcion.empresa ?? r.opcion.nombre} ya estaba en la lista`);
       return r.opcion.option_id;
     } catch (e) { toast((e as Error).message, true); return null; }
   }, [toast]);
@@ -920,7 +921,7 @@ const etiquetaOpcion = (v: Vista, campo: 'proveedor' | 'impresor', id: string | 
 };
 
 // Agregar un proveedor o impresor a la lista desde el desplegable: devuelve el id de la opción (o null si no se pudo).
-const CrearOpcion = createContext<((campo: 'proveedor' | 'impresor', nombre: string) => Promise<string | null>) | null>(null);
+const CrearOpcion = createContext<((campo: 'proveedor' | 'impresor', nombre: string, companyId?: number) => Promise<string | null>) | null>(null);
 
 function OpcionCelda({ v, campo, valor, editable, onChange, opciones, label, varios }: {
   v: Vista; campo: 'proveedor' | 'impresor'; valor: string | null; editable: boolean; onChange: (x: string) => void; opciones: ReactNode; label: string;
@@ -928,8 +929,11 @@ function OpcionCelda({ v, campo, valor, editable, onChange, opciones, label, var
 }) {
   const crear = useContext(CrearOpcion);
   const onCrear = crear ? (nombre: string) => { crear(campo, nombre).then((id) => { if (id) onChange(id); }); } : undefined;
+  // Si lo escrito no está en la lista, se ofrecen las empresas del Hub (también clientes) antes de agregar una nueva.
+  const sug = crear ? { sugerir: sugerirEmpresas(campo), sugerirTitulo: 'Empresas del Hub', crearLabel: 'Agregar',
+    onSugerencia: (x: Sugerencia, texto: string) => { crear(campo, texto, Number(x.id)).then((id) => { if (id) onChange(id); }); } } : {};
   if (varios) return editable
-    ? <Select value={VARIOS} placeholder="Varios" onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} onCrear={onCrear}><option value="">—</option>{opciones}</Select>
+    ? <Select value={VARIOS} placeholder="Varios" onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} onCrear={onCrear} {...sug}><option value="">—</option>{opciones}</Select>
     : <span className="prod-varios">Varios</span>;
   const et = etiquetaOpcion(v, campo, valor);
   if (!editable) {
@@ -941,7 +945,7 @@ function OpcionCelda({ v, campo, valor, editable, onChange, opciones, label, var
   const o = valor ? v.opciones.find((x) => x.campo === campo && x.option_id === valor) : null;
   const visible = o?.company_id ? v.opciones.find((x) => x.campo === campo && x.company_id === o.company_id && opcionesDe(v, campo).some((y) => y.value === x.option_id))?.option_id ?? valor : valor;
   return (
-    <Select value={visible ?? ''} onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} placeholder="—" onCrear={onCrear}>
+    <Select value={visible ?? ''} onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} placeholder="—" onCrear={onCrear} {...sug}>
       <option value="">—</option>
       {opciones}
     </Select>
@@ -1072,7 +1076,9 @@ function CambioLote({ campo, v, texto, enviando, onCerrar, onAplicar }: {
       </label>}
       {deOpcion && <label className="field">{deOpcion === 'proveedor' ? 'Proveedor' : 'Impresor'}
         <Select className="input" value={valor ?? VARIOS} placeholder="Elegí uno" onChange={(e) => setValor(e.target.value)} autoFocus
-          onCrear={crear ? (nombre) => { crear(deOpcion, nombre).then((id) => { if (id) setValor(id); }); } : undefined}>
+          onCrear={crear ? (nombre) => { crear(deOpcion, nombre).then((id) => { if (id) setValor(id); }); } : undefined}
+          sugerir={crear ? sugerirEmpresas(deOpcion) : undefined} sugerirTitulo="Empresas del Hub"
+          onSugerencia={crear ? (x, texto) => { crear(deOpcion, texto, Number(x.id)).then((id) => { if (id) setValor(id); }); } : undefined}>
           <option value="">Sin {deOpcion} (se saca)</option>
           {opcionesDe(v, deOpcion).map((o) => <option key={o.value} value={o.value}><NombreProveedor>{o.label}</NombreProveedor></option>)}
         </Select>

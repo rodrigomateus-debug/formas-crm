@@ -405,8 +405,13 @@ y los que parecen repetidos.
 - El nombre es el de la empresa (uno solo). El **«Mail para Producción»** (a donde va el mail al impresor) lo cambian ahí
   Producción y administradores, aunque la empresa no sea suya. Los demás lo ven; en la ficha de la empresa vale el permiso
   de siempre.
-- Desde Claude: `produccion_opciones`, `produccion_agregar_opcion`, `produccion_combinar_opciones` y
-  `produccion_mail_proveedor`, con los mismos permisos.
+- **Agregar eligiendo una empresa del Hub.** Al escribir uno nuevo (en Producción, el celular o esta pantalla), primero
+  aparecen los de la lista; si no hay ninguno, las empresas del Hub con ese nombre o CUIT, también clientes, para elegir
+  una y no duplicarla. La empresa suma la marca Proveedor o Impresor y sigue siendo cliente. Producción y administradores
+  ven de esas empresas solo nombre, CUIT y relación (`GET /api/produccion/opciones/empresas`); no abren la ficha de un
+  cliente. Ventas y Marketing no usan este buscador.
+- Desde Claude: `produccion_opciones`, `produccion_buscar_empresa`, `produccion_agregar_opcion` (con `company_id`),
+  `produccion_combinar_opciones` y `produccion_mail_proveedor`, con los mismos permisos.
 
 ## Subartículos de Producción (pedido de Rodrigo del 17/12/2026)
 

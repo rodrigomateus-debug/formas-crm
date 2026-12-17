@@ -19,7 +19,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
   {
     name: 'pedido_detalle',
     description: 'Lo que muestra la ficha de un pedido además de sus propiedades (para eso, get_record): productos (de Finnegans o, si no tiene renglones, '
-      + 'los artículos de ClickUp), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC) '
+      + 'los artículos de ClickUp; `status` es el estado de Producción del Hub, y los artículos de Producción que no están en Finnegans, entregados incluidos, vienen con `sin_renglon: true` y sin precio), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC) '
       + 'y el recuadro Facturación (solicitud, preguntas del agente, propuesta y factura emitida) y el NP del proveedor (general y por producto). `partes` elige cuáles (default: todas).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: ID, partes: { type: 'array', items: { type: 'string', enum: [...PARTES] } } }, required: ['id'] },
@@ -40,6 +40,30 @@ export const PEDIDOS_TOOLS: Tool[] = [
       }
       if (Array.isArray(out.archivos)) out.archivos = (out.archivos as Array<{ id: number }>).map((f) => ({ ...f, url: `${base}/api/files/${f.id}` }));
       return out;
+    },
+  },
+  {
+    name: 'negocio_pdv_pedidos',
+    description: 'Para cargar el N° de PDV de un negocio (pdv_finnegans, el que pide «Pasos operativos» y, en Corporate, «Cierre ganado»): busca entre los pedidos '
+      + 'de venta que ya están en el Hub, como el campo de la pantalla, para elegir el número exacto y no tipearlo. `buscar`: el número (o el principio: «308» '
+      + 'trae 30812, 30867…) o el cliente. `negocio`: id del negocio; sin `buscar`, trae los pedidos recientes de sus empresas que todavía no tienen negocio. '
+      + 'Cada pedido trae `pdv`, `cliente`, `monto`, `moneda`, `fecha`, `unidad`, `anulado`, `negocio` (si ya está en uno: un pedido va en un solo negocio) y '
+      + '`otra_unidad` (de otra unidad que el negocio: no se asociaría). `exacto`: el pedido con ese número, si está. Mostrale la lista a la persona y, con el '
+      + 'elegido, update_record del negocio con { pdv_finnegans: pdv } (lo asocia con el pedido). Si no está en el Hub: `traer: true` trae los pedidos nuevos '
+      + 'de Finnegans (lo puede el lado comercial y Producción; para todos juntos, una vez cada 2 minutos) y vuelve a buscar; o se guarda el número igual y '
+      + 'el pedido se asocia solo cuando llega. Ve los mismos pedidos que la lista de Pedidos de cada uno; Marketing no ve pedidos.',
+    inputSchema: { type: 'object', properties: {
+      buscar: { type: 'string', description: 'Número de PDV (o su principio) o cliente.' },
+      negocio: { type: 'integer', description: 'id del negocio (para los sugeridos y para avisar si el pedido es de otra unidad).' },
+      traer: { type: 'boolean', description: 'true: antes de buscar, trae los pedidos nuevos de Finnegans.' },
+    } },
+    run: async (a, ctx, env, _base, exec) => {
+      const traido = a.traer ? await llamarApi(env, ctx, exec, 'POST', '/negocios/pdv-pedidos/traer', { body: {} }) : undefined;
+      const qs = new URLSearchParams();
+      if (a.buscar) qs.set('q', String(a.buscar));
+      if (a.negocio) qs.set('deal', String(Number(a.negocio)));
+      const r = await llamarApi(env, ctx, exec, 'GET', `/negocios/pdv-pedidos?${qs}`);
+      return traido ? { ...r, traido } : r;
     },
   },
   {

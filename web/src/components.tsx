@@ -8,6 +8,7 @@ import {
 import { Select, useFloating } from './Select';
 import { BotonRango, SelectorFecha, fechaCorta } from './Fecha';
 import { etapaUsada, nombreEtapaPedido } from './etapasPedido';
+import { PdvPicker } from './PdvPicker';
 
 // Las empresas muestran el favicon de su dominio y los contactos la foto de su mail, como en HubSpot; los usuarios, la
 // de su cuenta de Google (`photo`). Si no hay, las iniciales.
@@ -400,11 +401,14 @@ function opcionesEtapa(options: Array<{ value: string; label: string }>, registr
 // Campo de edición según el tipo de propiedad.
 // `registro`: las propiedades del registro que se edita, si se tienen. En la etapa de un pedido, para ofrecer solo las
 // etapas de su unidad y con su nombre (etapasPedido.ts: Corporate sin anticipo y con «Pendiente de boceto u OC»).
-export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar, registro }: {
-  prop: Property; value: any; onChange: (v: any) => void; autoFocus?: boolean; type: ObjectType; onCerrar?: () => void; registro?: Record<string, any>;
+// `registroId`: el id del registro que se edita, si ya existe (el N° de PDV de un negocio sugiere los pedidos de su empresa).
+export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar, registro, registroId }: {
+  prop: Property; value: any; onChange: (v: any) => void; autoFocus?: boolean; type: ObjectType; onCerrar?: () => void; registro?: Record<string, any>; registroId?: number;
 }) {
   const { meta } = useMeta();
   const v = value ?? '';
+  // El N° de PDV de un negocio se elige de los pedidos del Hub, no se tipea (PdvPicker.tsx, pedido de Rodrigo del 17/12/2026).
+  if (prop.name === 'pdv_finnegans' && type === 'deal') return <PdvPicker value={v} onChange={onChange} negocioId={registroId} autoFocus={autoFocus} />;
   if (prop.name === 'pipeline' && type === 'deal') {
     return (
       <Select className="input" value={v} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}>

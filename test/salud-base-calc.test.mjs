@@ -1,0 +1,75 @@
+// Salud del Hub, parte 5: las cuentas del semáforo de la base (src/worker/saludBaseCalc.ts), sin servidor.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { LIMITE_BYTES, consultaParaPlan, evaluarBase, pisadas, tablasRecorridas } from '../src/worker/saludBaseCalc.ts';
+
+const CAMP = '2-59/5 * * * *';
+const AHORA = Date.parse('2026-12-17T08:00:00Z');
+const inf = (extra = {}) => ({ at: '2026-12-17T07:40:00Z', base: { bytes: 500 * 1024 ** 2, tablas: 150 }, dias: [], picos: [], minutosOcupados: 0, minutosMedidos: 1440,
+  consultas: [], problemas: [], corrida: null, filas: {}, ...extra });
+const corrida = (cron, inicio, min, pasos = [{ paso: 'syncAll', ms: min * 60_000 }]) => ({ cron, inicio, fin: new Date(Date.parse(inicio) + min * 60_000).toISOString(), ms: min * 60_000, pasos });
+
+test('verde cuando no hay nada raro', () => {
+  assert.deepEqual(evaluarBase(inf(), [], [], CAMP, AHORA), { semaforo: 'verde', alertas: [] });
+});
+
+test('tamaño: amarillo desde la mitad del límite, rojo desde el 80 %; y el ritmo de crecimiento', () => {
+  assert.equal(evaluarBase(inf({ base: { bytes: LIMITE_BYTES * 0.6, tablas: 1 } }), [], [], CAMP, AHORA).semaforo, 'amarillo');
+  assert.equal(evaluarBase(inf({ base: { bytes: LIMITE_BYTES * 0.85, tablas: 1 } }), [], [], CAMP, AHORA).semaforo, 'rojo');
+  // De 1 GB a 3 GB en 10 días: 200 MB por día, quedan ~35 días → rojo.
+  const h = [{ dia: '2026-12-07', bytes: 1024 ** 3, filas: {}, filasLeidas: null, minutosOcupados: 0 }];
+  const r = evaluarBase(inf({ base: { bytes: 3 * 1024 ** 3, tablas: 1 } }), h, [], CAMP, AHORA);
+  const a = r.alertas.find((x) => x.clave === 'tamano_ritmo');
+  assert.ok(a, JSON.stringify(r.alertas));
+  assert.equal(a.nivel, 'rojo');
+});
+
+test('tabla que crece más de 25 % en una semana', () => {
+  const h = [{ dia: '2026-12-10', bytes: null, filas: { activities: 100_000, chica: 100 }, filasLeidas: null, minutosOcupados: 0 }];
+  const r = evaluarBase(inf({ filas: { activities: 140_000, chica: 1000 } }), h, [], CAMP, AHORA);
+  assert.deepEqual(r.alertas.map((x) => x.clave), ['crece:activities']);
+});
+
+test('consultas: sin índice, que leen de más y las livianas no avisan', () => {
+  const c = (extra) => ({ consulta: 'SELECT * FROM records WHERE x = ?', veces: 10, ms: 1000, msProm: 100, filasLeidas: 10, filasEscritas: 0, filasDevueltas: 10, ...extra });
+  assert.equal(evaluarBase(inf({ consultas: [c({})] }), [], [], CAMP, AHORA).alertas.length, 0);
+  const sinIndice = evaluarBase(inf({ consultas: [c({ filasLeidas: 2_000_000, recorre: ['records'] })] }), [], [], CAMP, AHORA).alertas[0];
+  assert.match(sinIndice.titulo, /sin índice/);
+  assert.match(sinIndice.arreglo, /índice en records/);
+  const deMas = evaluarBase(inf({ consultas: [c({ filasLeidas: 10_000_000, filasDevueltas: 100 })] }), [], [], CAMP, AHORA).alertas[0];
+  assert.match(deMas.titulo, /lee de más/);
+  assert.equal(evaluarBase(inf({ consultas: [c({ ms: 20 * 60_000 })] }), [], [], CAMP, AHORA).semaforo, 'rojo');
+});
+
+test('el plan: solo una sentencia de datos, y qué tablas grandes recorre', () => {
+  assert.deepEqual(consultaParaPlan('SELECT * FROM t WHERE a = ? AND b = ?'), { sql: 'EXPLAIN QUERY PLAN SELECT * FROM t WHERE a = ? AND b = ?', params: 2 });
+  assert.equal(consultaParaPlan('PRAGMA table_info(t)'), null);
+  assert.equal(consultaParaPlan('SELECT 1; DROP TABLE t'), null);
+  assert.ok(consultaParaPlan('UPDATE t SET a = ?;'));
+  const filas = { records: 50_000, users: 30 };
+  assert.deepEqual(tablasRecorridas(['SCAN records', 'SEARCH users USING INDEX x (id=?)', 'SCAN users'], filas), ['records']);
+  assert.deepEqual(tablasRecorridas(['SEARCH records USING INDEX records_tipo (type=?)'], filas), []);
+  assert.deepEqual(tablasRecorridas(['SCAN records USING COVERING INDEX records_tipo'], filas), ['records']);
+});
+
+test('tareas programadas: largas y que se pisan (las campañas solo entre ellas)', () => {
+  const cs = [
+    corrida('*/10 * * * *', '2026-12-17T07:00:00Z', 12),          // larga y pisa la de las :10
+    corrida('*/10 * * * *', '2026-12-17T07:10:00Z', 1),
+    corrida(CAMP, '2026-12-17T07:02:00Z', 4),                     // campañas: se pisa con las demás por diseño
+    corrida('5-59/10 * * * *', '2026-12-17T07:25:00Z', 1),
+  ];
+  const p = pisadas(cs, CAMP);
+  assert.equal(p.length, 1);   // la de las :00 (12 min) con la de las :10, la misma tarea; la de campañas no cuenta
+  assert.ok(p.some((x) => x.mismo));
+  const r = evaluarBase(inf(), [], cs, CAMP, AHORA);
+  assert.equal(r.semaforo, 'rojo');
+  assert.ok(r.alertas.some((a) => a.clave === 'corridas_largas'));
+  assert.ok(r.alertas.some((a) => a.clave === 'corridas_pisadas'));
+});
+
+test('informe viejo o que no se pudo medir: amarillo', () => {
+  assert.ok(evaluarBase(inf({ at: '2026-12-15T07:40:00Z' }), [], [], CAMP, AHORA).alertas.some((a) => a.clave === 'informe_viejo'));
+  assert.ok(evaluarBase(null, [], [], CAMP, AHORA).alertas.some((a) => a.clave === 'sin_informe'));
+  assert.equal(evaluarBase(inf({ problemas: ['GraphQL: sin permiso'] }), [], [], CAMP, AHORA).semaforo, 'amarillo');
+});

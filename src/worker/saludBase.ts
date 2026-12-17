@@ -1,0 +1,170 @@
+import { Hono } from 'hono';
+import type { Ctx, Env } from './env';
+import { now } from './env';
+import { requireRole } from './auth';
+import { LIMITE_BYTES, evaluarBase, pisadas, consultaParaPlan, tablasRecorridas, type Consulta, type Corrida, type Historia, type Informe } from './saludBaseCalc';
+
+export { LIMITE_BYTES };
+const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
+const corto = (v: unknown, n: number) => String(v ?? '').slice(0, n);
+const CLAVE = 'salud_base';
+const DIAS_HISTORIA = 60;
+const MIN_FILAS_HISTORIA = 1000;    // en la historia solo las tablas con al menos tantas filas
+
+// Salud del Hub, parte 5: solidez de la base (pedido de Rodrigo del 17/12/2026: «agreguemos al control de bugs un control de
+// la robustez y solidez de la base de TODO el Hub, para evitar con tiempo problemas estructurales de escalabilidad»;
+// docs/SALUD.md). La idea es ver venir los problemas de D1 (consultas que leen tablas enteras, tablas que crecen rápido, la
+// base que se acerca al límite, minutos en que la base está ocupada, tareas programadas que se pisan) antes de que
+// aparezca el «La base del CRM está con mucha carga».
+//
+// Dos fuentes:
+//   - Desde afuera, una vez por día (scripts/base.mjs, workflow «Solidez de la base», 4:40 de Buenos Aires): con la API
+//     de Cloudflare, el tamaño de la base, los totales por día, los minutos de más carga y las consultas más pesadas. Lo
+//     manda a POST /api/salud/base y acá se le suma lo que solo se ve desde adentro: filas por tabla y el plan de cada
+//     consulta pesada (EXPLAIN QUERY PLAN, que no corre la consulta).
+//   - Desde adentro, siempre: cuánto tarda cada corrida de las tareas programadas (salud_corridas, index.ts).
+// Con todo eso arma el semáforo y los avisos (evaluarBase), que se ven en Configuración → Salud del Hub y lee la guardia de
+// Claude con salud_base para proponer el arreglo (un índice, una consulta) en un PR. Nada se cambia solo.
+
+// ---------- Corridas de las tareas programadas ----------
+
+// Para index.ts: mide cada paso de una corrida y al final deja un renglón. Si la base está ocupada no pasa nada (se pierde
+// ese renglón): medir nunca rompe la tarea.
+export function medirCorrida(cron: string) {
+  const inicio = Date.now();
+  const pasos: Array<{ paso: string; ms: number }> = [];
+  return {
+    // El nombre del paso sale del código de la función (() => syncAll(env, b) → «syncAll»).
+    paso: async <T>(fn: () => Promise<T>) => {
+      const t = Date.now();
+      try { return await fn(); } finally {
+        const nombre = /([A-Za-z_$][\w$]*)\s*\(/.exec(String(fn).replace(/^[^=]*=>\s*/, ''))?.[1]?.replace(/\d+$/, '') ?? 'paso';
+        pasos.push({ paso: nombre, ms: Date.now() - t });
+      }
+    },
+    terminar: async (db: D1Database) => {
+      const fin = Date.now();
+      const top = pasos.filter((p) => p.ms >= 50).sort((a, b) => b.ms - a.ms).slice(0, 5);
+      await db.prepare('INSERT INTO salud_corridas (cron, inicio, fin, ms, pasos) VALUES (?, ?, ?, ?, ?)')
+        .bind(cron, new Date(inicio).toISOString(), new Date(fin).toISOString(), fin - inicio, JSON.stringify(top)).run().catch(() => undefined);
+    },
+  };
+}
+
+export async function limpiarCorridas(db: D1Database) {
+  await db.prepare('DELETE FROM salud_corridas WHERE inicio < ?').bind(new Date(Date.now() - 7 * 86_400_000).toISOString()).run();
+}
+
+// ---------- Lo que se mide desde adentro ----------
+
+const TABLA = /^[A-Za-z_][\w]*$/;
+async function filasPorTabla(db: D1Database) {
+  const { results } = await db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT LIKE 'd1_%'").all<{ name: string }>();
+  const filas: Record<string, number> = {};
+  // max(rowid) es instantáneo (va al final del árbol) y alcanza para ver el tamaño y cuánto crece; no descuenta lo borrado.
+  for (const { name } of results) {
+    if (!TABLA.test(name)) continue;
+    const r = await db.prepare(`SELECT max(rowid) AS n FROM "${name}"`).first<{ n: number | null }>().catch(() => null);
+    if (r) filas[name] = r.n ?? 0;
+  }
+  return filas;
+}
+
+async function planes(db: D1Database, consultas: Consulta[], filas: Record<string, number>) {
+  for (const c of consultas) {
+    const q = consultaParaPlan(c.consulta);
+    if (!q || q.params > 100) continue;
+    try {
+      const { results } = await db.prepare(q.sql).bind(...Array(q.params).fill(null)).all<{ detail: string }>();
+      c.plan = results.map((r) => r.detail).slice(0, 20);
+      c.recorre = tablasRecorridas(c.plan, filas);
+    } catch { /* tablas o columnas que ya no existen: sin plan */ }
+  }
+}
+
+async function leer(db: D1Database) {
+  const r = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(CLAVE).first<{ value: string }>();
+  const v = r ? JSON.parse(r.value) as { ultimo: Informe | null; historia: Historia[] } : null;
+  return { ultimo: v?.ultimo ?? null, historia: v?.historia ?? [] };
+}
+async function corridas24(db: D1Database) {
+  const { results } = await db.prepare('SELECT cron, inicio, fin, ms, pasos FROM salud_corridas WHERE inicio >= ? ORDER BY inicio')
+    .bind(new Date(Date.now() - 86_400_000).toISOString()).all<Omit<Corrida, 'pasos'> & { pasos: string }>();
+  return results.map((r) => ({ ...r, pasos: JSON.parse(r.pasos || '[]') as Corrida['pasos'] }));
+}
+
+// Resumen por tarea programada de las últimas 24 horas, para la pantalla.
+function resumenCorridas(cs: Corrida[]) {
+  const por = new Map<string, { cron: string; corridas: number; msMax: number; msTotal: number; pasos: Map<string, number> }>();
+  for (const c of cs) {
+    const x = por.get(c.cron) ?? { cron: c.cron, corridas: 0, msMax: 0, msTotal: 0, pasos: new Map() };
+    x.corridas++; x.msMax = Math.max(x.msMax, c.ms); x.msTotal += c.ms;
+    for (const p of c.pasos) x.pasos.set(p.paso, (x.pasos.get(p.paso) ?? 0) + p.ms);
+    por.set(c.cron, x);
+  }
+  return [...por.values()].map((x) => ({
+    cron: x.cron, corridas: x.corridas, msMax: x.msMax, msProm: Math.round(x.msTotal / x.corridas),
+    pasos: [...x.pasos.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([paso, ms]) => ({ paso, ms })),
+  }));
+}
+
+// ---------- API (montada en api.ts como /api/salud/base) ----------
+
+type App = { Bindings: Env; Variables: { ctx: Ctx } };
+export const saludBaseApi = new Hono<App>();
+export const CRON_CAMPANAS = '2-59/5 * * * *';
+
+async function respuesta(env: Env) {
+  const { ultimo, historia } = await leer(env.DB);
+  const cs = await corridas24(env.DB);
+  const ev = evaluarBase(ultimo, historia, cs, CRON_CAMPANAS);
+  // Las tablas más grandes y cuánto eran hace una semana (de la historia).
+  const semana = historia.filter((h) => h.dia <= new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10)).pop();
+  const tablas = Object.entries(ultimo?.filas ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 30)
+    .map(([tabla, filas]) => ({ tabla, filas, haceUnaSemana: semana?.filas[tabla] ?? null }));
+  return {
+    ...ev, informe: ultimo, limiteBytes: LIMITE_BYTES, tablas,
+    historia: historia.map((h) => ({ dia: h.dia, bytes: h.bytes, filasLeidas: h.filasLeidas, minutosOcupados: h.minutosOcupados })),
+    corridas: resumenCorridas(cs), pisadas: pisadas(cs, CRON_CAMPANAS).slice(0, 20).map((p) => ({ a: { cron: p.a.cron, inicio: p.a.inicio, ms: p.a.ms }, b: { cron: p.b.cron, inicio: p.b.inicio, ms: p.b.ms }, mismo: p.mismo })),
+  };
+}
+
+// El workflow de GitHub manda lo que midió con la API de Cloudflare (scripts/base.mjs). Solo administradores (el token del repo).
+saludBaseApi.post('/salud/base', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  const b = await c.req.json<any>().catch(() => ({}));
+  const db = c.env.DB;
+  const filas = await filasPorTabla(db);
+  const consultas: Consulta[] = (Array.isArray(b.consultas) ? b.consultas : []).slice(0, 30).map((x: any) => ({
+    consulta: corto(x?.consulta, 2000), veces: num(x?.veces), ms: num(x?.ms), msProm: num(x?.msProm),
+    filasLeidas: num(x?.filasLeidas), filasEscritas: num(x?.filasEscritas), filasDevueltas: x?.filasDevueltas == null ? null : num(x.filasDevueltas),
+  }));
+  await planes(db, consultas, filas);
+  const informe: Informe = {
+    at: now(),
+    base: { bytes: b.base?.bytes == null ? null : num(b.base.bytes), tablas: b.base?.tablas == null ? null : num(b.base.tablas) },
+    dias: (Array.isArray(b.dias) ? b.dias : []).slice(0, 10).map((d: any) => ({ dia: corto(d?.dia, 10), lecturas: num(d?.lecturas), escrituras: num(d?.escrituras), filasLeidas: num(d?.filasLeidas), filasEscritas: num(d?.filasEscritas) })),
+    picos: (Array.isArray(b.picos) ? b.picos : []).slice(0, 15).map((p: any) => ({
+      minuto: corto(p?.minuto, 16), consultas: num(p?.consultas), ms: num(p?.ms), filasLeidas: num(p?.filasLeidas), filasEscritas: num(p?.filasEscritas),
+      ...(p?.principal ? { principal: corto(p.principal, 300), principalVeces: num(p.principalVeces), principalMs: num(p.principalMs) } : {}),
+    })),
+    minutosOcupados: num(b.minutosOcupados), minutosMedidos: num(b.minutosMedidos), consultas,
+    problemas: (Array.isArray(b.problemas) ? b.problemas : []).slice(0, 10).map((p: unknown) => corto(p, 300)),
+    corrida: b.corrida ? corto(b.corrida, 300) : null, filas,
+  };
+  const { historia } = await leer(db);
+  const dia = informe.at.slice(0, 10);
+  const ayer = informe.dias.at(-2);
+  const nueva = [...historia.filter((h) => h.dia !== dia), {
+    dia, bytes: informe.base.bytes, minutosOcupados: informe.minutosOcupados, filasLeidas: ayer?.filasLeidas ?? null,
+    filas: Object.fromEntries(Object.entries(filas).filter(([, n]) => n >= MIN_FILAS_HISTORIA)),
+  }].slice(-DIAS_HISTORIA);
+  await db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(CLAVE, JSON.stringify({ ultimo: informe, historia: nueva })).run();
+  const r = await respuesta(c.env);
+  return c.json({ ok: true, semaforo: r.semaforo, alertas: r.alertas });
+});
+
+saludBaseApi.get('/salud/base', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await respuesta(c.env));
+});

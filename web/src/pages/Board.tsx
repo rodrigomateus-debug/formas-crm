@@ -307,7 +307,7 @@ export function StageProps({ deal, stage, missing, onClose, onSave }: { deal: Cr
       {props.map((p, i) => {
         // La selección múltiple son casillas con su propio texto: dentro de un <label> tocar el título marcaba la primera.
         const Campo = p.type === 'multienum' ? 'div' : 'label';
-        return <Campo key={p.name} className="field">{p.label}{opcional(p) ? <span className="muted small"> (opcional){p.description ? ` · ${p.description}` : ''}</span> : ' *'}<PropertyInput prop={p} type="deal" value={vals[p.name]} onChange={(v) => setVals((x) => ({ ...x, [p.name]: v }))} autoFocus={i === 0} /></Campo>;
+        return <Campo key={p.name} className="field">{p.label}{opcional(p) ? <span className="muted small"> (opcional){p.description ? ` · ${p.description}` : ''}</span> : ' *'}<PropertyInput prop={p} type="deal" value={vals[p.name]} onChange={(v) => setVals((x) => ({ ...x, [p.name]: v }))} autoFocus={i === 0} registroId={deal.id} /></Campo>;
       })}
       {lost && detail && !missing.includes('closed_lost_reason') && (
         <label className="field">{detail.label}<PropertyInput prop={detail} type="deal" value={vals.closed_lost_reason} onChange={(v) => setVals((x) => ({ ...x, closed_lost_reason: v }))} /></label>

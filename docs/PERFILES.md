@@ -61,6 +61,8 @@ Una vendedora (perfil Comercial que no es administradora) ve:
   proveedores e impresores va el recorrido; lo de clientes que no son suyos dice solo «Un cliente» y la localidad.
 - **Charla semanal con la IA** (08/12/2026, [CHARLAS.md](CHARLAS.md)): hace la suya y aprueba o descarta lo que propone la
   IA; el back office ve y revisa también las de quienes atiende. La configuración y «Las de todas», los administradores.
+  Quien está en «Resumen por mail» de una unidad (cualquier perfil) recibe el resumen de cada charla y puede abrirla para
+  mirarla, sin aprobar nada (17/12/2026).
 
 No ve ni hace:
 
@@ -463,4 +465,18 @@ hábiles entre la creación y la fecha pactada, y entregados de los últimos 7 d
 Registro de errores del Hub ([SALUD.md](SALUD.md)). La lista (Configuración → Salud del Hub) la ven y marcan solo los
 administradores; desde Claude, `salud_errores` y `salud_error_marcar`, también solo administradores. Todos los perfiles
 (también «Solo mira», Depósito y «Ver como») avisan los errores de su pantalla sin ver la lista: no cambia datos.
+Los chequeos de datos (misma pantalla; `salud_chequeos` y `salud_chequeo_arreglar`) también son solo de administradores, igual que la prueba de humo (`salud_humo`) y la solidez de la base (`salud_base`; el informe lo manda el workflow con el token de un administrador).
+
 Los chequeos de datos (misma pantalla; `salud_chequeos` y `salud_chequeo_arreglar`) también son solo de administradores, igual que la prueba de humo (`salud_humo`).
+
+## N° de PDV de un negocio elegido de la lista (pedido de Rodrigo del 17/12/2026)
+
+El campo «N° de PDV» de un negocio (al pasar a «Pasos operativos» o, en Corporate, a «Cierre ganado», y en la ficha, la tabla,
+la celular y la edición en lote) busca en los pedidos de venta del Hub y se elige uno: número, cliente, monto y fecha
+(`web/src/PdvPicker.tsx`, `src/worker/pdvNegocio.ts`, conector `negocio_pdv_pedidos`).
+- **Qué pedidos aparecen:** los mismos que la lista de Pedidos de cada uno. Una vendedora, los suyos y los de sus clientes;
+  Marketing, ninguno (puede escribir el número igual).
+- **No se puede elegir** un pedido que ya está en otro negocio ni uno de otra unidad (no se asociaría; FP DEMO sí).
+- **Si el número no está:** se puede guardar igual (el pedido se asocia solo cuando llega) o tocar «Traer pedidos nuevos».
+  Desde este campo lo pueden tocar también Comercial y Back office (además de admin y Producción); Marketing y «Solo mira»
+  no. Es el mismo turno para todos: una vez cada 2 minutos y hasta 15 por hora.

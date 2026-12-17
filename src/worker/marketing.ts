@@ -201,7 +201,23 @@ export async function darDeBaja(db: D1Database, ctx: Ctx, rec: RecordRow, motivo
 
 // ---------- Lista de supresión ----------
 
-export async function listaSupresion(db: D1Database, ctx: Ctx, q: { buscar?: string; motivo?: string; limite?: number; desde?: number }) {
+// Columnas por las que se puede ordenar la lista (pantalla y conector). Los vacíos van siempre al final.
+export const ORDEN_SUPRESION: Record<string, string> = {
+  email: 's.email COLLATE NOCASE',
+  motivo: "CASE s.motivo WHEN 'baja' THEN 1 WHEN 'rebote_duro' THEN 2 WHEN 'queja' THEN 3 END",
+  cuando: 'COALESCE(s.ocurrio_at, s.created_at)',
+  fuente: 's.fuente COLLATE NOCASE',
+  quien: 'u.name COLLATE NOCASE',
+  detalle: "NULLIF(s.detalle, '') COLLATE NOCASE",
+};
+function ordenSupresion(orden: string | undefined, dir: string | undefined) {
+  const expr = orden ? ORDEN_SUPRESION[orden] : undefined;
+  if (!expr) return 'COALESCE(s.ocurrio_at, s.created_at) DESC, s.email';
+  const valor = expr.replace(/ COLLATE NOCASE$/, '');
+  return `(${valor}) IS NULL, ${expr} ${dir === 'desc' ? 'DESC' : 'ASC'}, s.email`;
+}
+
+export async function listaSupresion(db: D1Database, ctx: Ctx, q: { buscar?: string; motivo?: string; limite?: number; desde?: number; orden?: string; dir?: string }) {
   if (!puedeCambiarMarketing(ctx.user)) throw new HttpError(403, 'La lista de supresión la ven Marketing y los administradores.');
   const where: string[] = [];
   const binds: unknown[] = [];
@@ -213,7 +229,7 @@ export async function listaSupresion(db: D1Database, ctx: Ctx, q: { buscar?: str
   const [filas, totales] = await db.batch([
     db.prepare(`SELECT s.email, s.motivo, s.fuente, s.detalle, COALESCE(s.ocurrio_at, s.created_at) AS at, u.name AS quien,
         (SELECT r.id FROM records r WHERE r.object_type = 'contact' AND r.email = s.email AND r.archived = 0 LIMIT 1) AS contact_id
-      FROM mk_supresion s LEFT JOIN users u ON u.id = s.user_id ${w} ORDER BY COALESCE(s.ocurrio_at, s.created_at) DESC LIMIT ${limite} OFFSET ${desde}`).bind(...binds),
+      FROM mk_supresion s LEFT JOIN users u ON u.id = s.user_id ${w} ORDER BY ${ordenSupresion(q.orden, q.dir)} LIMIT ${limite} OFFSET ${desde}`).bind(...binds),
     db.prepare('SELECT motivo, COUNT(*) AS n FROM mk_supresion GROUP BY motivo'),
   ]);
   const cuenta = Object.fromEntries(MOTIVOS_SUPRESION.map((m) => [m, 0])) as Record<MotivoSupresion, number>;

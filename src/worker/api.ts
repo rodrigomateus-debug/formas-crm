@@ -82,7 +82,7 @@ import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type G
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
 import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
-import { adjuntoDeposito, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
+import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
@@ -95,6 +95,7 @@ import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
 import { chequeosApi } from './chequeos';
 import { saludBaseApi } from './saludBase';
+import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
@@ -110,6 +111,10 @@ api.use('*', async (c, next) => {
   await next();
 });
 
+// Guardar aunque la base esté ocupada (cambiosUnicos.ts): un cambio que la pantalla reintenta con la misma clave se hace
+// una sola vez. Va después de «Ver como» (mirando no se cambia nada) y antes de los permisos, que se controlan igual.
+api.use('*', cambioUnico);
+
 // Perfil Depósito (deposito.ts, docs/DEPOSITO.md): la API le abre solo lo suyo (una lista cerrada, no una lista de lo que
 // no puede): quién es, «Hoy en el depósito» y salir de «Ver como». Todo lo demás contesta 403, también por Claude (el conector
 // pasa por acá con llamarApi y, además, solo le muestra sus herramientas; mcp.ts).
@@ -122,6 +127,8 @@ const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   ['GET', /^(?:\/api)?\/deposito\/chat\/\d+$/],
   ['POST', /^(?:\/api)?\/deposito\/chat\/\d+(?:\/leido|\/adjuntos)?$/],
   ['GET', /^(?:\/api)?\/deposito\/adjuntos\/\d+$/],
+  // Ver los bocetos de los pedidos de la mesa (Rodrigo 17/12/2026), sin entrar a Drive.
+  ['GET', /^(?:\/api)?\/deposito\/bocetos\/\d+$/],
   ['DELETE', /^(?:\/api)?\/mensaje-adjuntos\/\d+$/],
   // Avisar un error de su pantalla (Salud del Hub, errores.ts).
   ['POST', /^(?:\/api)?\/errores$/],
@@ -2486,6 +2493,14 @@ api.post('/deposito/chat/:id/adjuntos', async (c) => {
   const archivo = form.get('archivo');
   if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo.');
   return c.json(await adjuntoDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')), archivo, { ancho: form.get('ancho'), alto: form.get('alto') }), 201);
+});
+// El boceto de un pedido de la mesa, desde Drive (deposito.ts, bocetoDeLaMesa).
+api.get('/deposito/bocetos/:id', async (c) => {
+  const b = await bocetoDeLaMesa(c.env.DB, c.get('ctx').user, Number(c.req.param('id')));
+  const res = await bajarArchivo(c.env, b.drive_id);
+  return new Response(res.body, { headers: { 'content-type': b.mime ?? res.headers.get('content-type') ?? 'application/octet-stream',
+    'content-disposition': `${c.req.query('descargar') ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(b.nombre)}`,
+    'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' } });
 });
 api.get('/deposito/adjuntos/:id', async (c) => {
   const a = await verAdjuntoDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')));

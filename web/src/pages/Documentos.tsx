@@ -1,9 +1,10 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { http, Icon, fmtRelative, fmtDate, Cargando, AvisoError, useMeta, useToast, recordUrl, esOperaciones } from '../lib';
 import { filaClic } from '../botones';
 import { Modal, useCierreAlta } from '../components';
+import { ErosAlCrear } from '../ErosAlCrear';
 import { Select } from '../Select';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
@@ -114,7 +115,11 @@ export default function DocumentosPage() {
   const abierto = Number(sp.get('doc')) || null;
   const pestana = sp.get('tab') === 'visitantes' ? 'visitantes' : 'biblioteca';
   const irA = (t: string) => setSp((p) => { const n = new URLSearchParams(p); if (t === 'biblioteca') n.delete('tab'); else n.set('tab', t); return n; }, { replace: true });
-  const abrir = (id: number | null) => setSp((p) => { const n = new URLSearchParams(p); if (id) n.set('doc', String(id)); else n.delete('doc'); return n; }, { replace: true });
+  const abrir = (id: number | null, nuevo = false) => setSp((p) => {
+    const n = new URLSearchParams(p);
+    if (id) n.set('doc', String(id)); else n.delete('doc');
+    return n;
+  }, { replace: true, state: nuevo ? { altaId: id } : null });
   const cargar = () => http<{ documentos: Doc[] }>('GET', '/documentos').then((d) => { setDocs(d.documentos); setError(''); }, (e) => setError((e as Error).message));
   useEffect(() => { cargar(); }, []);
   // Tapas que faltan (documentos subidos antes): de a una, y se recarga la lista al terminar.
@@ -183,7 +188,7 @@ export default function DocumentosPage() {
       </>}
       {docs && <BarraPie onRecargar={cargar} total={totalTexto(visibles.length, docs.length, 'documento', 'documentos')} />}
       </>}
-      {subir && <SubirDocumento onClose={() => setSubir(false)} onListo={(id) => { setSubir(false); cargar(); abrir(id); }} />}
+      {subir && <SubirDocumento onClose={() => setSubir(false)} onListo={(id) => { setSubir(false); cargar(); abrir(id, true); }} />}
       {abierto && <DetalleDocumento id={abierto} onClose={() => { abrir(null); cargar(); }} />}
     </div>
   );
@@ -447,6 +452,7 @@ function TablaEnlaces({ enlaces, children }: { enlaces: Enlace[]; children: (fil
 
 function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) {
   const { meta } = useMeta();
+  const crearEnlace = useRef<HTMLButtonElement>(null);
   const toast = useToast();
   const [d, setD] = useState<Detalle | null>(null);
   const [error, setError] = useState('');
@@ -478,7 +484,8 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
     <Modal wide title={d?.documento.nombre ?? 'Documento'} onClose={onClose} footer={<>
       {puedeQuitar && <button className="btn ghost danger" onClick={quitar}><Icon name="trash" size={16} />Quitar</button>}
       <a className="btn" href={`/api/documentos/${id}/archivo`} target="_blank" rel="noreferrer"><Icon name="eye" size={16} />Ver PDF</a>
-      <button className="btn primary" onClick={() => setNuevo(true)}><Icon name="plus" size={16} />Crear enlace</button>
+      <button ref={crearEnlace} className="btn primary" onClick={() => setNuevo(true)}><Icon name="plus" size={16} />Crear enlace</button>
+      {d && <ErosAlCrear id={id} blanco={crearEnlace} />}
     </>}>
       {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!d && !error && <Cargando />}

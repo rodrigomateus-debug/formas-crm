@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, recordUrl, tienePerfil, type User } from '../lib';
+import { ErosAlCrear } from '../ErosAlCrear';
 import { filaClic } from '../botones';
 import { Modal, RecordPicker } from '../components';
 import { Select } from '../Select';
@@ -111,7 +112,7 @@ function NuevaCampana({ onClose }: { onClose: () => void }) {
     setGuardando(true);
     try {
       const r = await http<{ id: number }>('POST', '/marketing/campanas', { nombre, plantilla_id: Number(plantilla) });
-      nav(`/marketing/campanas/${r.id}`);
+      nav(`/marketing/campanas/${r.id}`, { state: { altaId: r.id } });
     } catch (e) { toast((e as Error).message, true); setGuardando(false); }
   };
   const lista = pls.data?.plantillas ?? [];
@@ -211,6 +212,7 @@ export function CampanaPage() {
 
 function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
   const { meta } = useMeta();
+  const mandarPrueba = useRef<HTMLButtonElement>(null);
   const toast = useToast();
   const nav = useNavigate();
   const segs = useAsync(() => http<{ segmentos: Array<{ id: number; nombre: string; tipo: string }> }>('GET', '/marketing/segmentos'), []);
@@ -241,9 +243,15 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
         </div>
         <div className="row wrap" style={{ gap: 8 }}>
           {p.borrar && <button className="btn ghost danger" onClick={() => confirm(`¿Borrar la campaña «${c.nombre}»?`) && hacer(async () => { await http('DELETE', `/marketing/campanas/${c.id}`); nav('/marketing?t=campanas'); }, 'Campaña borrada')}><Icon name="trash" size={14} />Borrar</button>}
-          {meta.me.role !== 'viewer' && <button className="btn" onClick={() => hacer(async () => { const r = await http<{ id: number }>('POST', `/marketing/campanas/${c.id}/duplicar`); nav(`/marketing/campanas/${r.id}`); }, 'Campaña duplicada')}>Duplicar</button>}
+          {meta.me.role !== 'viewer' && <button className="btn" onClick={() => hacer(async () => {
+            const r = await http<{ id: number }>('POST', `/marketing/campanas/${c.id}/duplicar`);
+            nav(`/marketing/campanas/${r.id}`, { state: { altaId: r.id } });
+          }, 'Campaña duplicada')}>Duplicar</button>}
           {meta.me.role !== 'viewer' && <button className="btn" onClick={() => hacer(() => http('POST', `/marketing/campanas/${c.id}/como-plantilla`, {}), 'Guardada como plantilla nueva')}>Guardar como plantilla</button>}
-          {p.probar && <button className="btn" onClick={() => setModal('prueba')}>Mandar prueba</button>}
+          {p.probar && <>
+            <button ref={mandarPrueba} className="btn" onClick={() => setModal('prueba')}>Mandar prueba</button>
+            <ErosAlCrear id={c.id} blanco={mandarPrueba} />
+          </>}
         </div>
       </div>
 

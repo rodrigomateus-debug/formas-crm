@@ -235,6 +235,28 @@ export interface TaskQuery {
   unidades?: string[];   // por el equipo de quien tiene la tarea
   limit?: number;
   offset?: number;
+  // Orden por columna (regla de tablas del 17/12/2026, docs/TABLAS.md). Sin orden: por vencimiento, como siempre.
+  orden?: string;
+  dir?: 'asc' | 'desc';
+}
+
+// Columnas de la lista de Tareas que se ordenan en el servidor. Lo vacío va siempre al final.
+export const ORDEN_TAREAS: Record<string, string> = {
+  tarea: 'a.subject COLLATE NOCASE',
+  asociada: '(SELECT MIN(r.name) FROM activity_links l JOIN records r ON r.id = l.record_id WHERE l.activity_id = a.id) COLLATE NOCASE',
+  vence: 'a.due_at',
+  estado: "CASE a.status WHEN 'NOT_STARTED' THEN 1 WHEN 'IN_PROGRESS' THEN 2 WHEN 'WAITING' THEN 3 WHEN 'COMPLETED' THEN 4 END",
+  prioridad: "CASE a.priority WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 END",
+  equipo: '(SELECT u.name FROM users u WHERE u.id = a.owner_id) COLLATE NOCASE',
+  creada: 'a.created_at',
+};
+
+function ordenTareas(orden: string | undefined, dir: string | undefined) {
+  const expr = orden ? ORDEN_TAREAS[orden] : undefined;
+  if (!expr) return 'a.due_at IS NULL, a.due_at ASC, a.id ASC';
+  const d = dir === 'desc' ? 'DESC' : 'ASC';
+  const valor = expr.replace(/ COLLATE NOCASE$/, '');
+  return `(${valor}) IS NULL, ${expr} ${d}, a.id ASC`;
 }
 
 export async function listTasks(db: D1Database, ctx: Ctx, q: TaskQuery) {
@@ -268,7 +290,7 @@ export async function listTasks(db: D1Database, ctx: Ctx, q: TaskQuery) {
   if (q.record) { where.push('a.id IN (SELECT activity_id FROM activity_links WHERE record_id = ?)'); binds.push(q.record); }
   const limit = Math.min(q.limit ?? 100, 500);
   const [list, count] = await db.batch([
-    db.prepare(`${SELECT_ACTIVITY} WHERE ${where.join(' AND ')} ORDER BY a.due_at IS NULL, a.due_at ASC, a.id ASC LIMIT ${limit} OFFSET ${q.offset ?? 0}`).bind(...binds),
+    db.prepare(`${SELECT_ACTIVITY} WHERE ${where.join(' AND ')} ORDER BY ${ordenTareas(q.orden, q.dir)} LIMIT ${limit} OFFSET ${q.offset ?? 0}`).bind(...binds),
     db.prepare(`SELECT COUNT(*) AS n FROM activities a WHERE ${where.join(' AND ')}`).bind(...binds),
   ]);
   const rows = (list.results as unknown as Array<ActivityRow & { links: string | null }>).map(shape);

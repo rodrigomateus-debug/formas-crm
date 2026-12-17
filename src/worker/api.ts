@@ -975,6 +975,8 @@ api.get('/tasks', async (c) => {
     unidades: q.unidades ? q.unidades.split(',') : undefined,
     limit: num(q.limit),
     offset: num(q.offset),
+    orden: q.orden || undefined,
+    dir: q.dir === 'desc' ? 'desc' : 'asc',
   }));
 });
 

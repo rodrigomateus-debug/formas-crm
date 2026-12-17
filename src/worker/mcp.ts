@@ -272,12 +272,14 @@ const TOOLS: Tool[] = [
         due: { type: 'string', enum: ['overdue', 'today', 'week', 'upcoming', 'none', 'all'] }, query: { type: 'string' },
         record_id: { type: 'integer' }, limit: { type: 'integer' }, offset: { type: 'integer' },
         participa: { type: 'boolean', description: 'con owner = un usuario o "me": también las tareas donde colabora' },
+        orden: { type: 'string', enum: ['tarea', 'asociada', 'vence', 'estado', 'prioridad', 'equipo', 'creada'], description: 'columna por la que ordenar, como en la tabla de Tareas (sin orden: por vencimiento)' },
+        dir: { type: 'string', enum: ['asc', 'desc'] },
       },
     },
     run: async (a, ctx, env) => {
       const owner = a.owner === 'all' ? 'all' : a.owner === 'me' || a.owner == null ? ctx.user.id : Number(a.owner);
       const res = await listTasks(env.DB, ctx, { owner, participa: a.participa === true, status: a.status, due: a.due, q: a.query, record: a.record_id,
-        limit: a.limit ?? 50, offset: Math.max(0, Number(a.offset) || 0) });
+        limit: a.limit ?? 50, offset: Math.max(0, Number(a.offset) || 0), orden: a.orden, dir: a.dir === 'desc' ? 'desc' : 'asc' });
       return { total: res.total, results: res.results.map((t) => ({ id: t.id, subject: t.subject, due_at: t.due_at, status: t.status, owner_id: t.owner_id,
         colaboradores: t.colaboradores, comentarios: t.comentarios, priority: t.priority, body: t.body.slice(0, 600), links: t.links })) };
     },
@@ -535,6 +537,8 @@ const TOOLS: Tool[] = [
       tipo: { type: 'string' }, categoria: { type: 'string' }, q: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' },
       min_cantidad: { type: 'integer' }, ocasion: { type: 'string' }, sin_venta: { type: 'boolean' }, contact_id: { type: 'integer' }, company_id: { type: 'integer' },
       owner_id: { type: 'integer' }, limit: { type: 'integer' }, offset: { type: 'integer' },
+      orden: { type: 'string', enum: ['dia', 'cliente', 'producto', 'cantidad', 'para', 'atendio'], description: 'columna por la que ordenar, como en la tabla (sin orden: la más nueva primero)' },
+      dir: { type: 'string', enum: ['asc', 'desc'] },
     } },
     run: async (a, ctx, env, base) => {
       const r = await buscarConsultas(env.DB, ctx.user, a);

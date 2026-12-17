@@ -1,4 +1,4 @@
-// Campañas y sesión simuladas. La navegación y la pantalla son las del Hub compilado.
+// Campañas, documentos y sesión simulados. La navegación y la pantalla son las del Hub compilado.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -28,6 +28,9 @@ async function preparar(p, { id = 84378462, verComo = false } = {}) {
     localStorage.setItem('chispin.hola', '1');
     localStorage.setItem('chispin.charla', new Date().toISOString().slice(0, 10));
   });
+  let subido = false;
+  const doc = { id: 73, nombre: 'Catálogo de verano', categoria: 'catalogo', paginas: 1, tiene_tapa: 1, tiene_mini: 1,
+    enlaces: 0, visitas: 0, visitantes: 0, created_at: '2026-11-01', owner_name: 'Eros Presa' };
   await p.route('**/api/**', async r => {
     const req = r.request(), path = new URL(req.url()).pathname;
     const ok = json => r.fulfill({ json });
@@ -36,6 +39,14 @@ async function preparar(p, { id = 84378462, verComo = false } = {}) {
       return ok({ me, users: [me], properties: [], pipelines: [], teams: [], tags: [], superadmin: verComo,
         real_user: verComo ? { id: 1, name: 'Administrador' } : undefined });
     }
+    if (path === '/api/documentos') {
+      if (req.method() === 'GET') return ok({ documentos: subido ? [doc] : [] });
+      subido = true;
+      return ok({ id: doc.id });
+    }
+    if (path === '/api/documentos/73/enlaces') return ok({ token: 'ejemplo' });
+    if (path === '/api/documentos/73') return ok({ documento: doc, enlaces: [], visitas: [] });
+    if (path === '/api/documentos/73/tapa') return r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="60" height="90"/>' });
     if (path === '/api/ideas') return ok({ ideas: [] });
     if (path === '/api/pedidos/festejos') return ok({ pedidos: [] });
     if (path === '/api/marketing/plantillas') return ok({ plantillas: [{ id: 7, nombre: 'Novedades' }] });
@@ -58,6 +69,9 @@ async function preparar(p, { id = 84378462, verComo = false } = {}) {
     }
     return req.method() === 'GET' ? r.continue() : ok({});
   });
+}
+
+async function nuevaCampana(p) {
   await p.goto('/marketing?t=campanas');
   await p.getByRole('button', { name: 'Nueva campaña' }).click();
   await p.getByPlaceholder('Ej.: Catálogo de fin de año').fill('Colección de verano');
@@ -66,60 +80,92 @@ async function preparar(p, { id = 84378462, verComo = false } = {}) {
   return p.getByRole('dialog').getByRole('button', { name: 'Crear', exact: true });
 }
 
-test('Eros festeja una vez al crear o duplicar, solo tras la confirmación', { skip: motivo }, async t => {
+async function nuevoDocumento(p) {
+  await p.goto('/documentos');
+  await p.getByRole('button', { name: 'Subir PDF' }).click();
+  const modal = p.getByRole('dialog', { name: 'Subir PDF' });
+  await modal.locator('input[type=file]').setInputFiles({ name: 'Catálogo de verano.pdf', mimeType: 'application/pdf', buffer: await p.pdf() });
+  return modal.getByRole('button', { name: 'Subir', exact: true });
+}
+
+test('El arquero aparece una vez por campaña, después de crear o duplicar', { skip: motivo }, async t => {
   const p = await pagina(t);
-  const crear = await preparar(p);
-  const festejo = p.locator('.eros-campana');
+  await preparar(p);
+  const crear = await nuevaCampana(p);
+  const vuelo = p.locator('.eros-vuelo');
   const nombre = p.getByPlaceholder('Ej.: Catálogo de fin de año');
   await nombre.fill('Error');
   await crear.click();
   await p.getByText('No se pudo crear').waitFor();
-  assert.equal(await festejo.count(), 0);
+  assert.equal(await vuelo.count(), 0);
   await nombre.fill('Colección de verano');
   await crear.click();
-  await festejo.getByText('Borrador creado').waitFor();
-  assert.match(await festejo.innerText(), /Colección de verano/);
-  assert.ok(await festejo.evaluate(e => e.getAnimations({ subtree: true }).length > 0));
-  await p.keyboard.press('Escape');
-  await festejo.waitFor({ state: 'detached' });
+  await vuelo.waitFor();
+  assert.equal(await vuelo.getAttribute('aria-hidden'), 'true');
+  assert.equal(await vuelo.evaluate(e => getComputedStyle(e).pointerEvents), 'none');
+  assert.equal(await vuelo.textContent(), '');
+  await p.getByRole('textbox', { name: 'Nombre', exact: true }).fill('Verano');
+  await vuelo.waitFor({ state: 'detached', timeout: 4500 });
+  await p.getByRole('button', { name: 'Guardar', exact: true }).click();
+  await p.getByText('Campaña guardada').waitFor();
+  assert.equal(await vuelo.count(), 0);
   await p.getByRole('button', { name: 'Duplicar', exact: true }).click();
-  await festejo.getByText('Campaña duplicada').waitFor();
-  assert.match(await festejo.innerText(), /Copia de verano/);
-  await p.getByRole('button', { name: 'Cerrar festejo' }).click();
-  await festejo.waitFor({ state: 'detached' });
+  await p.getByText('Campaña duplicada', { exact: true }).waitFor();
+  await vuelo.waitFor();
   for (const [ir, titulo] of [['goBack', 'Colección de verano'], ['goForward', 'Copia de verano'], ['reload', 'Copia de verano']]) {
     await p[ir]();
     await p.getByRole('heading', { name: new RegExp(titulo) }).waitFor();
-    assert.equal(await festejo.count(), 0);
+    assert.equal(await vuelo.count(), 0);
   }
 });
 
-test('Eros respeta movimiento reducido en el celular y se va al editar', { skip: motivo }, async t => {
-  const p = await pagina(t, { viewport: { width: 360, height: 690 }, reducedMotion: 'reduce' });
-  const crear = await preparar(p);
-  await crear.click();
-  const festejo = p.locator('.eros-campana');
-  await festejo.waitFor();
-  assert.equal(await festejo.evaluate(e => e.getAnimations({ subtree: true }).length), 0);
-  const { x, y, width, height } = await festejo.boundingBox();
-  assert.ok(x >= 0 && y >= 0 && x + width <= 360 && y + height <= 690);
-  await p.getByRole('textbox', { name: 'Nombre', exact: true }).fill('Verano');
-  await festejo.waitFor({ state: 'detached' });
-  await p.getByRole('button', { name: 'Guardar', exact: true }).click();
-  await p.getByText('Campaña guardada').waitFor();
-  assert.equal(await festejo.count(), 0);
+test('En el celular, solo al subir el PDF y nunca al abrirlo o crear un enlace', { skip: motivo }, async t => {
+  const p = await pagina(t, { viewport: { width: 375, height: 715 } });
+  await preparar(p);
+  const subir = await nuevoDocumento(p);
+  const vuelo = p.locator('.eros-vuelo');
+  await p.route('**/api/documentos', r => r.fulfill({ status: 400, json: { error: 'Falló la subida' } }), { times: 1 });
+  await subir.click();
+  await p.getByText('Falló la subida').waitFor();
+  assert.equal(await vuelo.count(), 0);
+  await subir.click();
+  await vuelo.waitFor();
+  const detalle = p.getByRole('dialog', { name: 'Catálogo de verano' });
+  await detalle.waitFor();
+  assert.ok(await vuelo.evaluate(e => e.clientWidth <= 100 && document.documentElement.scrollWidth <= innerWidth));
+  await detalle.getByRole('button', { name: 'Cerrar', exact: true }).click();
+  await vuelo.waitFor({ state: 'detached' });
+  await p.getByText('Catálogo de verano', { exact: true }).click();
+  await detalle.waitFor();
+  assert.equal(await vuelo.count(), 0);
+  await detalle.getByRole('button', { name: 'Crear enlace' }).click();
+  await p.getByRole('button', { name: 'Crear y copiar' }).click();
+  await p.getByRole('dialog', { name: 'Crear enlace' }).waitFor({ state: 'detached' });
+  assert.equal(await vuelo.count(), 0);
 });
 
-for (const [quien, sesion] of [['otra cuenta con el mismo nombre', { id: 99 }], ['«Ver como»', { verComo: true }]]) {
-  test(`Sin festejo con ${quien}`, { skip: motivo }, async t => {
-    const p = await pagina(t);
-    const crear = await preparar(p, sesion);
+for (const [quien, sesion, opciones] of [
+  ['otra cuenta con el mismo nombre', { id: 99 }],
+  ['«Ver como»', { verComo: true }],
+  ['movimiento reducido', {}, { reducedMotion: 'reduce' }],
+]) {
+  test(`Sin vuelo con ${quien}`, { skip: motivo }, async t => {
+    const p = await pagina(t, opciones);
+    await preparar(p, sesion);
+    const sinVuelo = async () => {
+      assert.equal(await p.locator('.eros-vuelo').count(), 0);
+      assert.equal(await p.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('VueloEros'))), false);
+    };
+    const crear = await nuevaCampana(p);
     await crear.click();
     await p.getByRole('heading', { name: /Colección de verano/ }).waitFor();
+    await sinVuelo();
     await p.getByRole('button', { name: 'Duplicar', exact: true }).click();
     await p.getByRole('heading', { name: /Copia de verano/ }).waitFor();
-    await p.getByText('Campaña duplicada', { exact: true }).waitFor();
-    assert.equal(await p.locator('.eros-campana').count(), 0);
-    assert.equal(await p.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.includes('FestejoEros'))), false);
+    await sinVuelo();
+    const subir = await nuevoDocumento(p);
+    await subir.click();
+    await p.getByRole('dialog', { name: 'Catálogo de verano' }).waitFor();
+    await sinVuelo();
   });
 }

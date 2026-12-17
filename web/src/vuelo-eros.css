@@ -1,0 +1,75 @@
+/* Pasada breve por la esquina. Por encima del detalle de Documentos y debajo de los avisos. */
+.eros-vuelo {
+  --vuelo: 2.6s;
+  position: fixed;
+  z-index: 55;
+  right: 0;
+  bottom: clamp(130px, 20vh, 180px);
+  width: clamp(92px, 9vw, 124px);
+  height: auto;
+  overflow: visible;
+  pointer-events: none;
+  user-select: none;
+  filter: drop-shadow(0 3px 3px rgb(19 12 89 / .18));
+  animation: eros-pasada var(--vuelo) both;
+}
+@media (max-width: 600px) {
+  .eros-vuelo { bottom: min(32vh, 186px); }
+}
+@media (max-height: 440px) {
+  .eros-vuelo { bottom: 26vh; width: 80px; }
+}
+@media print, (prefers-reduced-motion: reduce) {
+  .eros-vuelo { display: none; }
+}
+
+/* Llega en diagonal, planea para guiñar un ojo y sale por el borde derecho. */
+@keyframes eros-pasada {
+  0% { transform: translate(-215%, 36%) rotate(-18deg) scale(.53); opacity: 0; animation-timing-function: ease-out; }
+  17% { opacity: 1; }
+  36% { transform: translate(-94%, -32%) rotate(3deg); animation-timing-function: linear; }
+  64% { transform: translate(-59%, -16%) rotate(6deg); animation-timing-function: ease-in; }
+  86% { opacity: 1; }
+  100% { transform: translate(108%, -112%) rotate(-23deg) scale(.76); opacity: 0; }
+}
+.eros-arquero { animation: eros-planear .52s ease-in-out infinite; }
+.eros-ala, .eros-ala-lejana {
+  transform-origin: 177px 177px;
+  animation: eros-aleteo .52s ease-in-out infinite;
+}
+.eros-ala-lejana { animation-delay: -.05s; }
+.eros-pie { transform-origin: 137px 215px; animation: eros-patada .95s ease-in-out infinite alternate; }
+.eros-capa { transform-origin: 168px 188px; animation: eros-patada .52s ease-in-out infinite alternate-reverse; }
+.eros-cabeza { transform-origin: 196px 153px; animation: eros-saludo var(--vuelo) both; }
+.eros-guino { animation: eros-guino var(--vuelo) both; }
+.eros-parpado { animation: eros-parpado var(--vuelo) both; }
+.eros-mirada { animation: eros-mirar var(--vuelo) both; }
+.eros-reflejo { animation: eros-reflejo var(--vuelo) both; }
+
+@keyframes eros-planear { 50% { transform: translateY(-13px); } }
+@keyframes eros-aleteo {
+  0%, 100% { transform: rotate(10deg); }
+  44% { transform: rotate(-19deg) scaleY(.68); }
+}
+@keyframes eros-patada { from { transform: rotate(-9deg); } to { transform: rotate(10deg); } }
+@keyframes eros-saludo {
+  24%, 70% { transform: none; }
+  41% { transform: rotate(-8deg); }
+  53% { transform: translateY(4px) rotate(4deg); }
+}
+@keyframes eros-mirar {
+  27%, 68% { transform: none; }
+  34%, 60% { transform: translateX(-4px); }
+}
+@keyframes eros-guino {
+  42%, 57% { transform: none; }
+  45%, 54% { transform: scaleY(0); }
+}
+@keyframes eros-parpado {
+  0%, 42%, 57%, 100% { opacity: 0; }
+  45%, 54% { opacity: 1; }
+}
+@keyframes eros-reflejo {
+  0%, 39%, 60%, 100% { opacity: 0; }
+  47%, 52% { opacity: 1; }
+}

@@ -342,8 +342,8 @@ Prueba: `test/plantillas-versiones.test.mjs`.
 En **CRM → Marketing → Campañas**. Una campaña es un mail copiado de una plantilla (cambiar la plantilla no cambia lo
 aprobado; «Traer de nuevo la plantilla» vuelve a copiarla), a un segmento o lista, de un tema, con su remitente.
 
-- Cuando Eros Presa crea o duplica una campaña en el Hub, aparece un arquero al abrir el nuevo borrador.
-  Se puede cerrar con Esc. No se repite al volver o recargar, ni se muestra al usar «Ver como».
+- Cuando Eros Presa crea o duplica una campaña, un arquero pasa volando por la esquina del Hub.
+  También aparece al subir un PDF en Documentos. Se omite con movimiento reducido o «Ver como».
 - **Estados** (CAM-01): borrador, en revisión, aprobada, programada, mandándose, enviada, pausada y cancelada.
 - **Aprobación por otra persona** (CAM-03): la aprueba un administrador o alguien de Marketing que no sea quien la creó,
   quien la cambió por última vez ni quien pidió la revisión (Solo mira no aprueba). Se puede devolver con comentarios.

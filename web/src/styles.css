@@ -4304,6 +4304,17 @@ tr.fila-clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 .usuarios-tabla table.grid th > .th-orden { padding: 0 6px; overflow: hidden; }
 .usuarios-tabla table.grid th:first-child > .th-orden { padding-left: 14px; }
 
+/* N° de PDV de un negocio elegido de los pedidos del Hub (PdvPicker.tsx). La lista va debajo del campo, dentro del cuadro
+   (no flotando), así no la corta un modal ni el popover de la tabla. */
+.pdv-picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-weight: normal; }
+.pdv-lista { display: flex; flex-direction: column; gap: 2px; max-height: 264px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-control); padding: 4px; background: var(--surface); }
+.pdv-lista-titulo { padding: 2px 6px 4px; }
+.btn.pdv-opt { gap: 10px; align-items: flex-start; }
+.btn.pdv-opt.activo:not(:disabled) { background: var(--ui-surface-sunken); }
+.btn.pdv-opt:disabled { opacity: .6; cursor: not-allowed; }
+.pdv-num { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 5.5ch; flex: none; padding-top: 1px; }
+.pdv-elegido svg { vertical-align: -2px; }
+
 /* Guardar aunque la base esté ocupada (lib.tsx, AvisoBaseOcupada): «Guardando…» chico abajo a la derecha, sin error. */
 .aviso-guardando { position: fixed; right: 16px; bottom: 16px; z-index: 99; display: inline-flex; align-items: center; gap: 8px;
   padding: 6px 12px; border-radius: 999px; background: var(--toast-bg); color: var(--toast-ink); font-size: 12px; line-height: 1.3;

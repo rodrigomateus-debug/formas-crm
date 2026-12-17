@@ -2,7 +2,7 @@ import type { Ctx } from './env';
 import { HttpError } from './env';
 import { associate } from './associations';
 import { montosDesdePedidos } from './montos';
-import { UNIDADES } from './records';
+import { UNIDADES, numeroPdv } from './records';
 import { resolverEmpresa } from './razones';
 
 // El negocio y su pedido (pedido de Rodrigo del 13/11/2026): el negocio guarda el N° de PDV (se pide al pasar a «Pasos
@@ -13,15 +13,11 @@ import { resolverEmpresa } from './razones';
 // (en una etapa que pide el PDV, o ganado) en la misma unidad. Si no, queda «Sin negocio» en la lista de pedidos.
 // Un pedido va en un solo negocio (associations.ts); el monto del negocio pasa a ser el total de sus pedidos (montos.ts).
 
-// «PDV 31584», «31584», «PEDVTASTP - 00031584», «PDV - 31584» → 31584.
-export function numeroPdv(v: unknown): number | null {
-  const m = String(v ?? '').match(/(\d{1,8})\s*$/) ?? String(v ?? '').match(/(\d{1,8})/);
-  const n = m ? Number(m[1]) : NaN;
-  return Number.isFinite(n) && n > 0 ? n : null;
-}
+// El número de un PDV, sin espacios ni «PDV - » (records.ts).
+export { numeroPdv };
 
 // La unidad del negocio como la tienen los pedidos («FORMAS SHOP», «CORPORATE», «NO ESTRÉS»), por el equipo de su pipeline.
-async function unidadDelNegocio(db: D1Database, pipelineId: string | null) {
+export async function unidadDelNegocio(db: D1Database, pipelineId: string | null) {
   if (!pipelineId) return null;
   const p = await db.prepare('SELECT team_id FROM pipelines WHERE id = ?').bind(pipelineId).first<{ team_id: number | null }>();
   return Object.values(UNIDADES).find((u) => u.team === p?.team_id)?.pedido ?? null;

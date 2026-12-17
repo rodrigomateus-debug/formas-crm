@@ -180,7 +180,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'update_record',
-    description: 'Actualiza propiedades de un registro (para vaciar una propiedad mandá null). Mover un negocio de etapa = cambiar dealstage; si la etapa pide datos (required_props de list_pipelines, como «Feedback del cliente» al pasar a «Ajuste de Cotización» en Corporate), mandalos en el mismo llamado o el cambio se rechaza diciendo qué falta. Las propiedades de selección múltiple van como lista o separadas por «;». En un pedido, la etapa es hs_pipeline_stage: los de Corporate no van a «$ Pendiente de Anticipo» (se rechaza) y su «Pendiente de boceto u OC» es la misma etapa que «Pendiente Boceto Digital» (list_properties, etapas_por_unidad). A mano (Ventas, Back office y Producción) se mueve solo antes de producción (confirmado, anticipo, boceto, listo para producción); de ahí en adelante sale de los estados de los productos en Producción (produccion_editar), y anular es solo de administración. Queda en el historial con el origen "mcp".',
+    description: 'Actualiza propiedades de un registro (para vaciar una propiedad mandá null). Mover un negocio de etapa = cambiar dealstage; si la etapa pide datos (required_props de list_pipelines, como «Feedback del cliente» al pasar a «Ajuste de Cotización» en Corporate), mandalos en el mismo llamado o el cambio se rechaza diciendo qué falta. Las propiedades de selección múltiple van como lista o separadas por «;». En un pedido, la etapa es hs_pipeline_stage: los de Corporate no van a «$ Pendiente de Anticipo» (se rechaza) y su «Pendiente de boceto u OC» es la misma etapa que «Pendiente Boceto Digital» (list_properties, etapas_por_unidad). A mano (Ventas, Back office y Producción) se mueve solo antes de producción (confirmado, anticipo, boceto, listo para producción); de ahí en adelante sale de los estados de los productos en Producción (produccion_editar), y anular es solo de administración. El N° de PDV de un negocio (pdv_finnegans) elegilo con negocio_pdv_pedidos, no lo tipees: así es el pedido exacto. Queda en el historial con el origen "mcp".',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'integer' }, properties: { type: 'object' } },
@@ -371,12 +371,12 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'list_pipelines',
-    description: 'Pipelines de negocios con sus etapas (id, nombre, probabilidad, si es cerrada/ganada, propiedades obligatorias para entrar) y sus reglas (no saltear etapas, no volver atrás, empresa obligatoria, etapas de alta). Leelo antes de crear o mover negocios.',
+    description: 'Pipelines de negocios con sus etapas (id, nombre, probabilidad, si es cerrada/ganada, propiedades obligatorias para entrar y `ask_props`, las que se piden sin obligar: como el N° de PDV en «Pasos operativos» y, en Corporate, «Cierre Ganado») y sus reglas (no saltear etapas, no volver atrás, empresa obligatoria, etapas de alta). Leelo antes de crear o mover negocios.',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env) => (await new Meta(env.DB).pipelines()).filter((p) => canSee(ctx.user, p)).map((p) => ({
       id: p.id, label: p.label, team_id: p.team_id, rules: p.config.rules ?? {},
-      stages: p.stages.map((s) => ({ id: s.id, label: s.label, probability: s.probability, closed: !!s.is_closed, won: !!s.is_won, required_props: s.config.required_props ?? [], auto_task: s.config.task?.subject ? { titulo: s.config.task.subject, dias_habiles: s.config.task.due_days ?? 1, tipo: s.config.task.task_type ?? 'todo' } : null })),
+      stages: p.stages.map((s) => ({ id: s.id, label: s.label, probability: s.probability, closed: !!s.is_closed, won: !!s.is_won, required_props: s.config.required_props ?? [], ask_props: s.config.ask_props ?? [], auto_task: s.config.task?.subject ? { titulo: s.config.task.subject, dias_habiles: s.config.task.due_days ?? 1, tipo: s.config.task.task_type ?? 'todo' } : null })),
     })),
   },
   {

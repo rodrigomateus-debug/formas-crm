@@ -841,7 +841,7 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
             <div className="small" style={{ fontWeight: 600 }}>{prop.label}</div>
             {col === 'dealstage'
               ? <StageSelect value={String(val ?? '')} pipelineId={record.props.pipeline} onChange={(v) => save(v)} />
-              : <PropertyInput prop={prop} type={type} value={val} autoFocus onChange={(v) => (instant ? save(v) : setVal(v))} registro={record.props} />}
+              : <PropertyInput prop={prop} type={type} value={val} autoFocus onChange={(v) => (instant ? save(v) : setVal(v))} registro={record.props} registroId={record.id} />}
             {!instant && (
               <div className="row" style={{ justifyContent: 'flex-end' }}>
                 <button type="button" className="btn sm" onClick={() => setAt(null)}>Cancelar</button>

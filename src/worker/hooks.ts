@@ -1,4 +1,5 @@
 import { aplicarAnulados, aplicarPedidos, avisoDeFinnegans, type PedidoFin } from './pedidosfin';
+import { servirAdjuntoChofer } from './encargoAdjuntos';
 import { aplicarEntregas, ubicarEntregas } from './entregasFin';
 import { Hono } from 'hono';
 import { hoyBsAs, marcarParada, pedidosDeParada, rutaDelChofer } from './cronograma';
@@ -519,6 +520,11 @@ hooks.post('/chofer/api/ruta/parada', async (c) => {
 hooks.post('/chofer/api/ruta/evento', async (c) => {
   const ctx = await chofer(c.env, c.req.raw);
   return c.json(await anotarEvento(c.env, ctx.sourceDetail ?? '', await c.req.json()));
+});
+// Una foto o un archivo de un encargo de su recorrido (encargoAdjuntos.ts): la app lo pide con su link y lo muestra.
+hooks.get('/chofer/api/encargos/adjuntos/:id', async (c) => {
+  await chofer(c.env, c.req.raw);
+  return servirAdjuntoChofer(c.env, Number(c.req.param('id')));
 });
 hooks.get('/chofer/api/remitos', async (c) => {
   const ctx = await chofer(c.env, c.req.raw);

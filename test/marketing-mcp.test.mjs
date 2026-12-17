@@ -170,6 +170,12 @@ test('marketing por MCP: de punta a punta (importar, segmento, plantilla, campa�
   assert.equal(ok(await E('marketing_campana_envios', { id, estado: 'simulado' })).envios.length, 1);
   assert.ok(ok(await E('marketing_campanas')).campanas.some((c) => c.id === id));
 
+  // «Aprueba sus propias campañas» (17/12/2026): mirarlo, Marketing; darlo o sacarlo, solo un administrador (como la pantalla).
+  assert.ok(Array.isArray(ok(await E('marketing_aprueba_propias')).aprueban_propias));
+  assert.ok((await E('marketing_aprueba_propias', { usuario_id: eva.id, si: true })).error, 'no se lo da uno mismo');
+  assert.ok(ok(await A('marketing_aprueba_propias', { usuario_id: eva.id, si: true })).aprueban_propias.some((u) => u.id === eva.id));
+  assert.ok(!ok(await A('marketing_aprueba_propias', { usuario_id: eva.id, si: false })).aprueban_propias.some((u) => u.id === eva.id));
+
   // Copiar: como campaña nueva en borrador y como plantilla.
   const copia = ok(await E('marketing_campana_copiar', { id, como: 'campana' }));
   assert.equal(copia.estado, 'borrador');

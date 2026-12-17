@@ -1,3 +1,4 @@
+import { saludoDe } from './apodo';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
@@ -358,7 +359,7 @@ export async function iniciarCharla(env: Env, ctx: Ctx, id: number) {
   return {
     signed_url,
     dynamic_variables: {
-      charla_id: String(id), nombre: ctx.user.name.split(' ')[0], agenda: agendaTexto(agenda), temas: agenda.length,
+      charla_id: String(id), nombre: saludoDe(ctx.user), agenda: agendaTexto(agenda), temas: agenda.length,
       fecha: new Date(Date.now() - ZONA_MS).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }),
     },
   };

@@ -162,13 +162,21 @@ export const PRODUCCION_TOOLS: Tool[] = [
   },
   {
     name: 'produccion_opciones',
-    description: 'Los proveedores e impresores de los desplegables de Producción: `opciones` (campo, option_id, nombre, empresa del CRM con company_id, '
+    description: 'Los proveedores e impresores de los desplegables de Producción: `opciones` (campo, option_id, nombre —el de su empresa del CRM si está atado—, '
+      + 'empresa con company_id, `mail_produccion`: el «Mail para Producción» de la empresa, `mail`: a dónde va el mail al impresor —ese o, si no hay, el de su contacto o la empresa—, '
       + '`usos`: en cuántos productos está, `abiertos`: cuántos de ellos sin entregar) y `repetidos`: grupos que parecen el mismo '
       + '(`misma_empresa`: atados a la misma empresa del CRM; `mismo_nombre`: mismo nombre sin S.A., signos ni espacios). Los ya combinados no salen. '
       + 'Para juntarlos, produccion_combinar_opciones. Cualquiera con Producción (no Ventas ni Marketing).',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/produccion/opciones'),
+  },
+  {
+    name: 'produccion_mail_proveedor',
+    description: 'Pone o cambia el «Mail para Producción» de un proveedor o impresor (`company_id`: su empresa, de produccion_opciones; `mail` vacío lo saca): '
+      + 'es a dónde va el mail al impresor (produccion_mail_impresor). Como la columna «Mail» de la pantalla Proveedores e impresores. Solo Producción y administradores.',
+    inputSchema: { type: 'object', properties: { company_id: { type: 'integer' }, mail: { type: 'string' } }, required: ['company_id', 'mail'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', '/produccion/opciones/mail', { body: { company_id: a.company_id, mail: a.mail } }),
   },
   {
     name: 'produccion_combinar_opciones',

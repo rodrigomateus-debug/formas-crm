@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { http, useAsync, useMeta, useToast, Icon, Cargando, AvisoError, tienePerfil, recordUrl } from '../lib';
 import { NombreProveedor, claveMarca } from '../proveedores';
@@ -8,10 +8,11 @@ import { NombreProveedor, claveMarca } from '../proveedores';
 // contactos), y acá se ve la lista junta con en cuántos productos está cada uno. Producción y administradores agregan uno
 // nuevo y combinan los repetidos (los productos pasan al que queda; el repetido sale de los desplegables, no se borra).
 // La ven quienes tienen Producción (no Ventas ni Marketing). Lo mismo por Claude: produccion_opciones,
-// produccion_agregar_opcion y produccion_combinar_opciones.
+// produccion_agregar_opcion, produccion_combinar_opciones y produccion_mail_proveedor.
+// Un solo nombre (17/12/2026): el de la empresa. Y el «Mail para Producción» de cada uno, a donde va el mail al impresor.
 
 type Campo = 'proveedor' | 'impresor';
-interface Opcion { campo: Campo; option_id: string; nombre: string; company_id: number | null; empresa: string | null; usos: number; abiertos: number }
+interface Opcion { campo: Campo; option_id: string; nombre: string; nombre_origen: string | null; company_id: number | null; empresa: string | null; mail_produccion: string | null; mail: string | null; usos: number; abiertos: number }
 interface Lista { opciones: Opcion[]; repetidos: Array<{ campo: Campo; motivo: 'misma_empresa' | 'mismo_nombre'; opciones: string[] }> }
 const PLURAL: Record<Campo, string> = { proveedor: 'Proveedores', impresor: 'Impresores' };
 const MOTIVO = { misma_empresa: 'Atados a la misma empresa', mismo_nombre: 'Mismo nombre' };
@@ -32,7 +33,7 @@ export default function ProveedoresImpresoresPage() {
   const delCampo = useMemo(() => (data?.opciones ?? []).filter((o) => o.campo === campo), [data, campo]);
   const visibles = useMemo(() => {
     const t = sinTildes(q.trim());
-    return t ? delCampo.filter((o) => sinTildes(`${o.nombre} ${o.empresa ?? ''}`).includes(t) || claveMarca(o.nombre).includes(claveMarca(q))) : delCampo;
+    return t ? delCampo.filter((o) => sinTildes(`${o.nombre} ${o.empresa ?? ''} ${o.nombre_origen ?? ''}`).includes(t) || claveMarca(o.nombre).includes(claveMarca(q))) : delCampo;
   }, [delCampo, q]);
   const repetidos = (data?.repetidos ?? []).filter((g) => g.campo === campo);
   const porId = new Map((data?.opciones ?? []).map((o) => [o.option_id, o]));
@@ -68,7 +69,7 @@ export default function ProveedoresImpresoresPage() {
   return (
     <div className="content pi-page">
       <div className="page-head"><h1>Proveedores e impresores</h1></div>
-      <p className="muted small" style={{ marginTop: -8 }}>Los de los desplegables de Producción, cada uno con su empresa. Los datos (mail, dirección, contactos) se cargan en la empresa.</p>
+      <p className="muted small" style={{ marginTop: -8 }}>Los de los desplegables de Producción, cada uno con su empresa y su nombre. El mail es a donde va el mail al impresor; el resto de los datos (dirección, contactos) se cargan en la empresa.</p>
       <div className="tabs" role="tablist">
         {(['impresor', 'proveedor'] as Campo[]).map((c) => (
           <button key={c} type="button" role="tab" aria-selected={campo === c} className={`tab${campo === c ? ' on' : ''}`} onClick={() => cambiarCampo(c)}>
@@ -107,13 +108,15 @@ export default function ProveedoresImpresoresPage() {
             </div>
           )}
           <table className="grid pi-tabla">
-            <thead><tr>{puede && <th className="check" aria-label="Elegir" />}<th>Nombre en Producción</th><th>Empresa</th><th className="num">En productos</th><th className="num">Sin entregar</th></tr></thead>
+            <thead><tr>{puede && <th className="check" aria-label="Elegir" />}<th>Nombre</th><th>Mail para Producción</th><th className="num">En productos</th><th className="num">Sin entregar</th></tr></thead>
             <tbody>
               {visibles.map((o) => (
                 <tr key={o.option_id} className={sel.has(o.option_id) ? 'sel' : ''}>
                   {puede && <td className="check"><input type="checkbox" aria-label={`Elegir ${o.nombre}`} checked={sel.has(o.option_id)} onChange={() => alternar(o.option_id)} /></td>}
-                  <td><NombreProveedor>{o.nombre}</NombreProveedor></td>
-                  <td>{o.company_id ? <Link to={recordUrl('company', o.company_id)}>{o.empresa ?? 'Empresa'}</Link> : <span className="muted">Sin empresa</span>}</td>
+                  <td>{o.company_id ? <><Link to={recordUrl('company', o.company_id)}><NombreProveedor>{o.empresa ?? o.nombre}</NombreProveedor></Link>
+                    {o.nombre_origen && claveMarca(o.nombre_origen) !== claveMarca(o.empresa ?? o.nombre) && <span className="muted small" title="Cómo figuraba antes en Producción"> (antes «{o.nombre_origen}»)</span>}</>
+                    : <><NombreProveedor>{o.nombre}</NombreProveedor> <span className="muted small">(sin empresa)</span></>}</td>
+                  <td>{o.company_id ? <MailCelda o={o} puede={puede} onGuardado={res.reload} /> : <span className="muted">—</span>}</td>
                   <td className="num">{o.usos}</td>
                   <td className="num">{o.abiertos || <span className="muted">—</span>}</td>
                 </tr>
@@ -127,6 +130,43 @@ export default function ProveedoresImpresoresPage() {
   );
 }
 
+// El «Mail para Producción» de la empresa. Si no tiene, se ve en gris a dónde va igual (su contacto o el mail de la empresa).
+function MailCelda({ o, puede, onGuardado }: { o: Opcion; puede: boolean; onGuardado: () => void }) {
+  const toast = useToast();
+  const [editando, setEditando] = useState(false);
+  const [valor, setValor] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const abrir = () => { setValor(o.mail_produccion ?? ''); setEditando(true); };
+  const guardar = async (e?: FormEvent) => {
+    e?.preventDefault();
+    if (valor.trim() === (o.mail_produccion ?? '')) { setEditando(false); return; }
+    setGuardando(true);
+    try {
+      await http('PUT', '/produccion/opciones/mail', { company_id: o.company_id, mail: valor.trim() });
+      toast(valor.trim() ? `Listo: a ${o.empresa ?? o.nombre} le llega a ${valor.trim().toLowerCase()}` : `Sacado: va al contacto de ${o.empresa ?? o.nombre}`);
+      setEditando(false); onGuardado();
+    } catch (err) { toast((err as Error).message, true); }
+    setGuardando(false);
+  };
+  if (editando) {
+    return (
+      <form className="row" style={{ gap: 4 }} onSubmit={guardar}>
+        <input className="input sm" type="email" autoFocus value={valor} placeholder="mail@proveedor.com" aria-label={`Mail para Producción de ${o.empresa ?? o.nombre}`}
+          onChange={(e) => setValor(e.target.value)} onKeyDown={(e) => { if (e.key === 'Escape') setEditando(false); }} disabled={guardando} />
+        <button className="btn sm primary" disabled={guardando} aria-label="Guardar"><Icon name="check" size={14} /></button>
+        <button type="button" className="btn sm ghost" onClick={() => setEditando(false)} aria-label="Cancelar"><Icon name="x" size={14} /></button>
+      </form>
+    );
+  }
+  const texto = o.mail_produccion
+    ? <span>{o.mail_produccion}</span>
+    : o.mail ? <span className="muted" title="No tiene «Mail para Producción»: va al de su contacto o al de la empresa">{o.mail} <span className="small">(contacto)</span></span>
+      : <span className="muted">Sin mail</span>;
+  return puede
+    ? <button type="button" className="link-celda" onClick={abrir} title="Cambiar el mail para Producción">{texto}{!o.mail_produccion && <span className="small"> · Poner</span>}</button>
+    : texto;
+}
+
 function Repetido({ g, porId, inicial, ocupado, onCombinar }: {
   g: Lista['repetidos'][number]; porId: Map<string, Opcion>; inicial: string; ocupado: boolean; onCombinar: (ids: string[], a: string) => void;
 }) {
@@ -138,7 +178,7 @@ function Repetido({ g, porId, inicial, ocupado, onCombinar }: {
         const o = porId.get(id);
         return o ? (
           <label key={id} className="row small" style={{ gap: 4 }} title="El que queda">
-            <input type="radio" name={`q-${g.opciones.join()}`} checked={queda === id} onChange={() => setQueda(id)} />{o.nombre} <span className="muted">({o.usos})</span>
+            <input type="radio" name={`q-${g.opciones.join()}`} checked={queda === id} onChange={() => setQueda(id)} />{o.nombre}{o.nombre_origen && o.nombre_origen !== o.nombre ? ` («${o.nombre_origen}»)` : ''} <span className="muted">({o.usos})</span>
           </label>
         ) : null;
       })}

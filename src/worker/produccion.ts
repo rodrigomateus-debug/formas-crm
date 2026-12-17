@@ -315,9 +315,10 @@ async function guardarOpciones(db: D1Database, tasks: CuTask[]) {
     const antes = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(clave).first<{ value: string }>();
     if (antes?.value === firma) continue;
     await db.batch([
-      ...ops.map((o, i) => db.prepare(`INSERT INTO produccion_opciones (campo, option_id, nombre, color, orden) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(campo, option_id) DO UPDATE SET nombre = excluded.nombre, color = excluded.color, orden = excluded.orden,
-          vinculada = CASE WHEN produccion_opciones.nombre = excluded.nombre THEN produccion_opciones.vinculada ELSE 0 END`)
+      ...ops.map((o, i) => db.prepare(`INSERT INTO produccion_opciones (campo, option_id, nombre, nombre_origen, color, orden) VALUES (?1, ?2, ?3, ?3, ?4, ?5)
+        ON CONFLICT(campo, option_id) DO UPDATE SET color = excluded.color, orden = excluded.orden, nombre_origen = excluded.nombre_origen,
+          nombre = CASE WHEN produccion_opciones.company_id IS NOT NULL THEN produccion_opciones.nombre ELSE excluded.nombre END,
+          vinculada = CASE WHEN produccion_opciones.company_id IS NOT NULL OR produccion_opciones.nombre = excluded.nombre THEN produccion_opciones.vinculada ELSE 0 END`)
         .bind(campo, o.id, String(o.name ?? '').trim(), (o as { color?: string }).color ?? null, o.orderindex ?? i)),
       db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(clave, firma),
     ]);
@@ -348,7 +349,8 @@ export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10, solo?
     : db.prepare('SELECT campo, option_id, nombre FROM produccion_opciones WHERE vinculada = 0 ORDER BY orden LIMIT ?').bind(max * 3))
     .all<{ campo: 'proveedor' | 'impresor'; option_id: string; nombre: string }>()).results;
   if (!pendientes.length) return { vinculadas: 0, creadas: 0 };
-  const yaAtadas = (await db.prepare('SELECT nombre, company_id FROM produccion_opciones WHERE company_id IS NOT NULL').all<{ nombre: string; company_id: number }>()).results;
+  const yaAtadas = (await db.prepare('SELECT nombre, nombre_origen, company_id FROM produccion_opciones WHERE company_id IS NOT NULL')
+    .all<{ nombre: string; nombre_origen: string | null; company_id: number }>()).results;
   // Todas las empresas (17/12/2026: una empresa puede ser cliente y también proveedor o impresor). Primero las proveedoras
   // y las de Formas; si no hay, un cliente con ese mismo nombre (uno solo: si hay dos iguales no se adivina y se crea una
   // nueva). Al cliente se le suma la relación «Proveedor» o «Impresor», así sigue siendo cliente.
@@ -362,7 +364,8 @@ export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10, solo?
     if (['proveedor', 'impresor', 'equipo'].some((r) => relacionesDe(e.rel).includes(r))) porClave.set(k, e.id);
     else clientes.set(k, clientes.has(k) ? null : e.id);
   }
-  for (const o of yaAtadas) porClave.set(claveProveedor(o.nombre), o.company_id);
+  // También por el nombre que tenía antes de tomar el de su empresa («Dimilito» → «Mad Serigrafía (Dimilito)»).
+  for (const o of yaAtadas) for (const n of [o.nombre, o.nombre_origen]) if (n && claveProveedor(n)) porClave.set(claveProveedor(n), o.company_id);
   for (const [k, id] of clientes) if (id && !porClave.has(k)) porClave.set(k, id);
   const rels = new Map(empresas.map((e) => [e.id, relacionesDe(e.rel)]));
   let creadas = 0, vinculadas = 0;
@@ -394,6 +397,7 @@ export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10, solo?
     vinculadas++;
   }
   if (stmts.length) await db.batch(stmts);
+  await nombresDeEmpresa(db, pendientes.map((o) => o.option_id));
   return { vinculadas, creadas };
 }
 
@@ -409,17 +413,19 @@ export async function agregarOpcion(db: D1Database, ctx: Ctx, campo: unknown, no
   if (n.length > 80) throw new HttpError(400, 'El nombre es demasiado largo.');
   if (await replicaClickup(db)) throw new HttpError(409, `Con la réplica a ClickUp prendida, el ${campo} nuevo se agrega en el desplegable ${CAMPOS[campo].nombre} de ClickUp.`);
   const k = claveProveedor(n);
-  const ops = (await db.prepare(`SELECT o.option_id, o.nombre, r.name AS empresa FROM produccion_opciones o
+  const ops = (await db.prepare(`SELECT o.option_id, o.nombre, o.nombre_origen, r.name AS empresa FROM produccion_opciones o
       LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = ? AND o.combinada_en IS NULL ORDER BY o.orden`).bind(campo)
-    .all<{ option_id: string; nombre: string; empresa: string | null }>()).results;
-  const ya = ops.find((o) => claveProveedor(o.nombre) === k) ?? ops.find((o) => o.empresa && claveProveedor(o.empresa) === k);
+    .all<{ option_id: string; nombre: string; nombre_origen: string | null; empresa: string | null }>()).results;
+  const ya = ops.find((o) => claveProveedor(o.nombre) === k) ?? ops.find((o) => o.empresa && claveProveedor(o.empresa) === k)
+    ?? ops.find((o) => o.nombre_origen && claveProveedor(o.nombre_origen) === k);
   let optionId = ya?.option_id;
   if (!optionId) {
     optionId = `hub-${crypto.randomUUID()}`;
     const orden = (await db.prepare('SELECT COALESCE(MAX(orden), 0) + 1 AS o FROM produccion_opciones WHERE campo = ?').bind(campo).first<{ o: number }>())?.o ?? 0;
-    await db.prepare('INSERT INTO produccion_opciones (campo, option_id, nombre, color, orden) VALUES (?, ?, ?, NULL, ?)').bind(campo, optionId, n, orden).run();
+    await db.prepare('INSERT INTO produccion_opciones (campo, option_id, nombre, nombre_origen, color, orden) VALUES (?1, ?2, ?3, ?3, NULL, ?4)').bind(campo, optionId, n, orden).run();
     await vincularOpciones(db, ctx, 1, { campo, option_id: optionId });
   }
+  await nombresDeEmpresa(db, [optionId]);
   const opcion = await db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.color, o.orden, o.company_id, r.name AS empresa
       FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = ? AND o.option_id = ?`).bind(campo, optionId).first();
   return { opcion, nueva: !ya, opciones: (await referencias(db)).opciones };
@@ -427,13 +433,14 @@ export async function agregarOpcion(db: D1Database, ctx: Ctx, campo: unknown, no
 
 // ---------- Lista de proveedores e impresores y combinar repetidos ----------
 
-interface OpcionLista { campo: 'proveedor' | 'impresor'; option_id: string; nombre: string; company_id: number | null; empresa: string | null; usos: number; abiertos: number }
+interface OpcionLista { campo: 'proveedor' | 'impresor'; option_id: string; nombre: string; nombre_origen: string | null; company_id: number | null; empresa: string | null; mail_produccion: string | null; mail: string | null; usos: number; abiertos: number }
 
 // Los proveedores e impresores de los desplegables con su empresa, en cuántos productos están (todos y abiertos) y los
 // grupos que parecen repetidos: misma empresa del CRM o mismo nombre sin forma societaria ni signos (claveProveedor).
 // Los combinados no salen. La ven quienes tienen Producción (Ventas y Marketing no: api.ts).
 export async function listaOpciones(db: D1Database) {
-  const ops = (await db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.company_id, r.name AS empresa,
+  const ops = (await db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.nombre_origen, o.company_id, r.name AS empresa,
+      NULLIF(TRIM(json_extract(r.props, '$.mail_produccion')), '') AS mail_produccion, CASE WHEN r.id IS NULL THEN NULL ELSE ${mailDeEmpresaSql('r')} END AS mail,
       (SELECT COUNT(*) FROM produccion a WHERE a.es_pdv = 0 AND ((o.campo = 'proveedor' AND a.proveedor = o.option_id) OR (o.campo = 'impresor' AND a.impresor = o.option_id))) AS usos,
       (SELECT COUNT(*) FROM produccion a WHERE a.es_pdv = 0 AND a.estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado')
         AND ((o.campo = 'proveedor' AND a.proveedor = o.option_id) OR (o.campo = 'impresor' AND a.impresor = o.option_id))) AS abiertos
@@ -495,9 +502,46 @@ export async function combinarOpciones(db: D1Database, ctx: Ctx, campo: unknown,
   };
 }
 
-// Si se combinan dos empresas proveedoras en el CRM, sus opciones pasan a la que queda.
+// Si se combinan dos empresas proveedoras en el CRM, sus opciones pasan a la que queda (con su nombre).
 export async function opcionesAEmpresa(db: D1Database, de: number[], a: number) {
   await db.prepare('UPDATE produccion_opciones SET company_id = ? WHERE company_id IN (SELECT value FROM json_each(?))').bind(a, JSON.stringify(de)).run();
+  await nombresDeEmpresa(db);
+}
+
+// Un solo nombre (pedido de Rodrigo del 17/12/2026: «el nombre en producción debería ser el mismo que la empresa, no
+// hagamos que haya doble»): la opción atada a una empresa se llama como la empresa. Corre al atarla, al combinar empresas
+// y al cambiarle el nombre a la empresa (records.ts). `opciones`: solo esas (option_id); sin nada, todas.
+export async function nombresDeEmpresa(db: D1Database, opciones?: string[]) {
+  await db.prepare(`UPDATE produccion_opciones SET nombre = (SELECT r.name FROM records r WHERE r.id = produccion_opciones.company_id)
+    WHERE company_id IS NOT NULL ${opciones ? 'AND option_id IN (SELECT value FROM json_each(?1))' : ''}
+      AND EXISTS (SELECT 1 FROM records r WHERE r.id = produccion_opciones.company_id AND r.archived = 0
+        AND TRIM(COALESCE(r.name, '')) != '' AND r.name != produccion_opciones.nombre)`).bind(...(opciones ? [JSON.stringify(opciones)] : [])).run();
+}
+
+// El mail para mandarle el pedido al proveedor o impresor (Rodrigo 17/12/2026: «agreguemos un mail de contacto para que el
+// mail automático vaya dirigido a ese proveedor o impresor»): «Mail para Producción» de la empresa y, si no tiene, el
+// primer contacto con mail (el principal primero) y después el mail de la empresa. `al`: el alias de la empresa.
+export const mailDeEmpresaSql = (al: string) => `COALESCE(NULLIF(TRIM(json_extract(${al}.props, '$.mail_produccion')), ''),
+  (SELECT json_extract(c.props, '$.email') FROM associations x JOIN records c ON c.archived = 0 AND c.object_type = 'contact'
+    AND COALESCE(json_extract(c.props, '$.email'), '') != '' AND ((x.from_id = ${al}.id AND c.id = x.to_id) OR (x.to_id = ${al}.id AND c.id = x.from_id))
+    ORDER BY x.is_primary DESC, x.created_at LIMIT 1),
+  NULLIF(TRIM(json_extract(${al}.props, '$.email')), ''))`;
+
+const MAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Cambia el «Mail para Producción» de la empresa de un proveedor o impresor (vacío lo saca). Desde la pantalla
+// «Proveedores e impresores» y el conector: Producción y administradores, aunque la empresa no sea suya (en la ficha
+// de la empresa vale el permiso de siempre).
+export async function guardarMailProduccion(db: D1Database, ctx: Ctx, companyId: unknown, mail: unknown) {
+  if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'El mail de los proveedores e impresores lo cambian las usuarias con perfil Producción y los administradores.');
+  const id = Number(companyId);
+  if (!Number.isFinite(id) || !(await db.prepare('SELECT 1 FROM produccion_opciones WHERE company_id = ? AND combinada_en IS NULL LIMIT 1').bind(id).first())) {
+    throw new HttpError(404, 'Esa empresa no es un proveedor ni un impresor de Producción.');
+  }
+  const m = String(mail ?? '').trim().toLowerCase();
+  if (m && !MAIL_OK.test(m)) throw new HttpError(400, `«${m}» no parece un mail.`);
+  await updateRecord(db, ctx, 'company', id, { mail_produccion: m || null }, { system: true, strict: false });
+  return (await listaOpciones(db)).opciones.filter((o) => o.company_id === id);
 }
 
 // ---------- El proveedor por el SKU ----------

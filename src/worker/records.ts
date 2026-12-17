@@ -6,7 +6,7 @@ import type { Ctx, ObjectType } from './env';
 import { HttpError, now } from './env';
 import { Meta, type Property, type Tag } from './meta';
 import { emitDealEvent } from './events';
-import { assertBuscarPedidos, esMarketing, esOperaciones, esVentas, ladoComercial, restringido, visibleSql } from './alcance';
+import { assertBuscarPedidos, esMarketing, esOperaciones, esVentas, ladoComercial, ladoOperaciones, restringido, visibleSql } from './alcance';
 import { checkCreate, checkMove, requireCompany, stageAutomation, visiblePipelineIds } from './pipelines';
 import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola, tieneRelacionSql } from './relacion';
 
@@ -364,10 +364,11 @@ const quien = (ctx: Ctx) => (ctx.actor ? ctx.actor.userId : ctx.user.id);
 // Y con qué origen: por dónde lo hizo quien lo hizo afuera, si lo dice (el chofer, desde su app); si no, el del cambio.
 const origen = (ctx: Ctx) => ctx.actor?.via ?? ctx.source;
 
-// Estado del pedido: lo mueve ClickUp. A mano, las vendedoras y el backoffice lo mueven en la parte previa a la
-// producción: «Pedido confirmado», «$ Pendiente de Anticipo», «Pendiente Boceto Digital» y «Listo para producción», en
-// cualquier orden (también para atrás, si se equivocaron). Los administradores y las sincronizaciones lo pueden poner en
-// cualquiera. Las dos etapas del medio (pedido de Rodrigo del 10/11/2026) conservan los ids que tenían en HubSpot.
+// Estado del pedido. A mano, las vendedoras y el backoffice lo mueven en la parte previa a la producción: «Pedido
+// confirmado», «$ Pendiente de Anticipo», «Pendiente Boceto Digital» (en Corporate, «Pendiente de boceto u OC») y «Listo
+// para producción», en cualquier orden (también para atrás, si se equivocaron). Desde el 09/12/2026 Producción usa solo el
+// Hub (ya no ClickUp): Producción y Logística lo mueven a cualquier etapa menos «Anulado», que es solo de administración.
+// Los administradores y las sincronizaciones lo pueden poner en cualquiera. Las dos etapas del medio (pedido de Rodrigo del 10/11/2026) conservan los ids que tenían en HubSpot.
 export const ORDER_CONFIRMED = '4b27b500-f031-4927-9811-68a0b525cbae';
 export const ORDER_ANTICIPO = '937ea84d-0a4f-4dcf-9028-3f9c2aafbf03';
 export const ORDER_BOCETO_DIGITAL = 'aa99e8d0-c1d5-4071-b915-d240bbb1aed9';
@@ -387,8 +388,10 @@ function checkOrderStage(ctx: Ctx, opts: { system?: boolean }, from: unknown, to
     throw new HttpError(400, `«$ Pendiente de Anticipo» es solo para Formas Shop y No Estrés (este pedido es de ${unidad}).`);
   }
   if (ctx.user.role === 'admin') return;
+  if (String(to) === ORDER_ANULADO || String(from) === ORDER_ANULADO) throw new HttpError(403, 'Solo administración anula o desanula pedidos.');
+  if (ladoOperaciones(ctx.user)) return;
   if (ORDER_MANUAL.includes(String(from ?? ORDER_CONFIRMED)) && ORDER_MANUAL.includes(String(to))) return;
-  throw new HttpError(403, 'El estado del pedido lo mueve ClickUp. A mano solo se mueve antes de producción: «Pedido confirmado», «$ Pendiente de Anticipo», «Pendiente Boceto Digital» y «Listo para producción».');
+  throw new HttpError(403, 'Desde Producción en adelante el estado del pedido lo mueven Producción y Logística. Ventas lo mueve solo antes de producción: «Pedido confirmado», «$ Pendiente de Anticipo» (Shop y No Estrés), «Pendiente Boceto Digital» (en Corporate, «Pendiente de boceto u OC») y «Listo para producción».');
 }
 
 export async function createRecord(db: D1Database, ctx: Ctx, type: ObjectType, input: Props, opts: { strict?: boolean; system?: boolean; skipDedupe?: boolean; id?: number; createdAt?: string } = {}) {

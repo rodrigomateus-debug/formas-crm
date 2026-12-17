@@ -127,6 +127,9 @@ export async function salidaLocal(db: D1Database, recordId: number, action: stri
 // Arrancan en «ingreso de pedido», o en «pdv» si el pedido ya está listo para producción. De a pocos por corrida.
 // `budget`: el tope de consultas de quien lo llama (el botón «Traer pedidos nuevos», produccionSincro.ts): si se acaba,
 // los que faltan quedan para la próxima corrida y `quedan` lo dice.
+// Los más nuevos primero (por id, que es el orden en que entraron al Hub, no la fecha del pedido de Finnegans): un pedido
+// que no tiene productos se vuelve a revisar en cada corrida y, con el orden viejo (created_at de menor a mayor), esos
+// tapaban a los recién traídos y «Traer pedidos nuevos» no les armaba el PDV.
 export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget) {
   const db = env.DB;
   const cfg = await produccionConfig(db);
@@ -137,7 +140,7 @@ export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget) {
       AND upper(json_extract(r.props, '$.unidad_de_negocio')) IN (SELECT value FROM json_each(?2))
       AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') NOT IN (SELECT value FROM json_each(?3))
       AND NOT EXISTS (SELECT 1 FROM produccion p WHERE p.record_id = r.id AND p.es_pdv = 1)
-    ORDER BY r.created_at LIMIT ?4`).bind(cfg.hub_desde, JSON.stringify(UNIDADES_PEC), JSON.stringify([STAGE.anulado, STAGE.entregado]), limite)
+    ORDER BY r.id DESC LIMIT ?4`).bind(cfg.hub_desde, JSON.stringify(UNIDADES_PEC), JSON.stringify([STAGE.anulado, STAGE.entregado]), limite)
     .all<{ id: number; name: string; owner_id: number | null; props: string }>();
   let creados = 0, sinProductos = 0, cortado = false;
   for (const r of results) {

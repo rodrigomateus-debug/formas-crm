@@ -3,6 +3,8 @@ export interface Env {
   ASSETS: Fetcher;
   // Los PDFs de Documentos (documentos.ts, docs/DOCUMENTOS.md), en R2. Sin el binding, Documentos avisa que falta.
   DOCUMENTOS?: R2Bucket;
+  // Freno de escrituras del conector (frenoConector.ts): límite de pedidos de Cloudflare, por usuario.
+  FRENO_CONECTOR?: RateLimit;
   // Cloudflare Access: el equipo (ej. "formas" en formas.cloudflareaccess.com) y el AUD de la aplicación.
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;

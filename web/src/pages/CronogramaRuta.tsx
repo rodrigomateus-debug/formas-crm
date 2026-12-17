@@ -10,6 +10,7 @@ import { lineasMovs } from '../talles';
 import { idsYLugares, lindo, carrilDe, diaCorto, diaLargo, sumar, NuevoTransportista, opcionesChofer, useLugares, CamposHora, ayudaHora, type Mov, type Tipo } from './Cronograma';
 import { LineaNota } from '../NotasLogistica';
 import { APARTE, EncargoModal, abrirRemitoEgreso, itemTexto, juntarEncargos, type Encargo, type SitioJuntar } from './Recorridos';
+import { MiniaturasEncargo } from '../adjuntosEncargo';
 import { EditarDireccion, LinkChofer, lindaDireccion } from './DireccionParada';
 import { SIN_BULTOS, cargaRecorrido, desgloseBultos, fotoVehiculo, sumarBultos, textoBultos, textoCapacidad, tieneCapacidad, totalBultos, vehiculoDe, type Bultos, type Carga, type Vehiculo } from '../bultos';
 
@@ -547,7 +548,8 @@ export default function CronogramaRuta({ fecha, semana, hoy, resumen, onFecha, o
                           {!e.llevar.length && !e.retirar.length && e.notas ? ` · ${e.notas}` : ''}
                           {e.desde && e.desde !== datos.bases[0]?.id && e.llevar.length ? ` · está en ${datos.bases.find((b) => b.id === e.desde)?.nombre ?? e.desde}` : ''}
                           {e.hacia && e.hacia !== datos.bases[0]?.id && e.retirar.length ? ` · va a ${datos.bases.find((b) => b.id === e.hacia)?.nombre ?? e.hacia}` : ''}
-                          {e.contacto ? ` · preguntar por ${e.contacto}` : ''}{e.horario ? ` · ${e.horario}` : ''}{e.estado === 'no_se_pudo' && e.motivo ? ` · no se pudo: ${e.motivo}` : ''}</span>
+                          {e.contacto ? ` · preguntar por ${e.contacto}` : ''}{e.horario ? ` · ${e.horario}` : ''}{e.estado === 'no_se_pudo' && e.motivo ? ` · no se pudo: ${e.motivo}` : ''}
+                          <MiniaturasEncargo adjuntos={e.adjuntos} max={4} /></span>
                       </div>
                     ))}
                     {/* Primero qué se lleva o se trae y cuánto; abajo, de qué pedido es. */}

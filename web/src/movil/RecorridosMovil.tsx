@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { http, useToast, Icon } from '../lib';
 import { useCerrarConAtras, useVolver } from './base';
 import { lindo } from '../pages/Cronograma';
+import { AdjuntosEncargo, filtrarArchivos, subirAdjuntos } from '../adjuntosEncargo';
 import {
   ListaEncargos, EncargoModal, ElegirDestino, ElegirDia, DestinoElegido, Items, ElegirTipo, cuando, proximoHabil, vacio, llevaAlgo, retiraAlgo, renglones, pdvsDe, type TipoEnc,
   type DestinoOpcion, type Encargo, type ItemForm, type Sugerencias,
@@ -55,6 +56,9 @@ export function EncargoAsistente() {
   const volver = useVolver();
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
+  // Fotos y archivos (adjuntosEncargo.tsx): esperan acá y se suben apenas se carga el encargo.
+  const [pendientes, setPendientes] = useState<File[]>([]);
+  const agregar = (fs: File[]) => { const { ok, aviso } = filtrarArchivos(fs, pendientes.length); if (aviso) toast(aviso, true); setPendientes((p) => [...p, ...ok]); };
 
   // Un mismo lugar no aparece dos veces (en «A donde más mandás» y en «De tus pedidos»).
   useEffect(() => {
@@ -87,7 +91,9 @@ export function EncargoAsistente() {
         desde: extra.desde || null, hacia: extra.hacia || null,
         destino: { lugar_id: destino.lugar_id, company_id: destino.company_id, nombre: destino.nombre, direccion: destino.direccion, guardar: destino.tipo === 'suelto' && !!(destino as DestinoOpcion & { guardar?: boolean }).guardar },
       });
+      const fallaron = pendientes.length ? (await subirAdjuntos(r.id, pendientes)).errores.join(' ') : '';
       toast(`Listo: ${lindo(r.destino)}, ${cuando(r.fecha).toLowerCase()}. Logística lo ve en el cronograma.`);
+      if (fallaron) toast(`El encargo quedó cargado, pero no subió: ${fallaron} Abrilo y volvé a agregarlo.`, true);
       if (desde) salir(); else navigate('/recorridos', { replace: true });
     } catch (e) { setError((e as Error).message); setOcupado(false); }
   }
@@ -124,6 +130,8 @@ export function EncargoAsistente() {
             {llevaAlgo(tipo) && <Items titulo="Llevar" ayuda="Lo que el chofer deja ahí" items={llevar} onChange={setLlevar} editable pdvs={pdvsDe(destino)} />}
             {retiraAlgo(tipo) && <Items titulo="Retirar" ayuda="Lo que el chofer trae" items={retirar} onChange={setRetirar} editable pdvs={pdvsDe(destino)} conCodigo />}
             <label className="field">Nota para Logística y el chofer<textarea className="input" rows={2} value={extra.notas} onChange={(e) => setExtra({ ...extra, notas: e.target.value })} placeholder="Para Delfina, dejar en recepción…" maxLength={1000} /></label>
+            <AdjuntosEncargo adjuntos={[]} pendientes={pendientes} editable pegar={false} subiendo={ocupado} onAgregar={agregar} onSacar={() => undefined}
+              onSacarPendiente={(i) => setPendientes((p) => p.filter((_, k) => k !== i))} />
             <label className="m-switch"><input type="checkbox" checked={extra.urgente} onChange={(e) => setExtra({ ...extra, urgente: e.target.checked })} /><span>Tiene que ir sí o sí ese día</span></label>
             <details className="m-mas-datos">
               <summary>Más datos (horario, a quién preguntar, de dónde sale)</summary>

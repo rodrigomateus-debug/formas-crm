@@ -40,6 +40,7 @@ import { pedidosDuplicados } from './pedidosfin';
 import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
 import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from './razones';
 import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoAEmpresa, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
+import { archivoDeJson, quitarAdjuntoEncargo, servirAdjuntoEncargo, subirAdjuntoEncargo } from './encargoAdjuntos';
 import { adjunto, bandeja, internos, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { archivarTareasViejas, deshacerArchivoViejas, verTareasViejas } from './tareasViejas';
@@ -2364,6 +2365,21 @@ const encargoVisible = async (c: { env: Env; get: (k: 'ctx') => Ctx }, id: numbe
 };
 api.get('/recorridos/encargos/:id', async (c) => c.json(await encargoVisible(c, Number(c.req.param('id')))));
 api.patch('/recorridos/encargos/:id', async (c) => c.json(await editarEncargo(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
+// Fotos y archivos del encargo (encargoAdjuntos.ts): un formulario con `archivo` (la pantalla) o JSON con base64 o url (el
+// conector). Los permisos son los del encargo.
+api.post('/recorridos/encargos/:id/adjuntos', async (c) => {
+  const id = Number(c.req.param('id'));
+  if ((c.req.header('content-type') ?? '').includes('multipart/form-data')) {
+    const fd = await c.req.formData();
+    const archivo = fd.get('archivo');
+    if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo.');
+    return c.json(await subirAdjuntoEncargo(c.env, c.get('ctx'), id, archivo, { ancho: fd.get('ancho'), alto: fd.get('alto') }));
+  }
+  const b = await c.req.json().catch(() => ({}));
+  return c.json(await subirAdjuntoEncargo(c.env, c.get('ctx'), id, await archivoDeJson(b), {}));
+});
+api.get('/recorridos/encargos/adjuntos/:id', async (c) => servirAdjuntoEncargo(c.env, c.get('ctx').user, Number(c.req.param('id')), c.req.query('descargar') === '1'));
+api.delete('/recorridos/encargos/adjuntos/:id', async (c) => c.json(await quitarAdjuntoEncargo(c.env, c.get('ctx'), Number(c.req.param('id')))));
 api.post('/recorridos/encargos/:id/remito', async (c) => {
   await encargoVisible(c, Number(c.req.param('id')));
   return c.json(await numerarRemito(c.env.DB, c.get('ctx'), Number(c.req.param('id'))));

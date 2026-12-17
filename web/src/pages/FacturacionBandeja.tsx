@@ -1,7 +1,9 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { http, useAsync, useToast, fmtMoney, Cargando, recordUrl } from '../lib';
+import { http, useAsync, useToast, fmtMoney, Cargando, recordUrl, Icon } from '../lib';
 import { filaClic } from '../botones';
+import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
+import { BarraPie } from '../vistas';
 
 // Bandeja «Facturación» (src/worker/facturacion.ts → bandeja; pedido de Rodrigo del 15/12/2026: «no termino de entender si hay
 // pendientes»). Todas las facturas en curso en una pantalla, cada una con quién tiene la pelota. Arriba, «Te toca»: lo que
@@ -44,7 +46,14 @@ export default function FacturacionBandejaPage() {
   // Arranca en «Te toca» si hay algo; si no, en todas.
   const [grupo, setGrupo] = useState<Grupo | 'todas' | null>(null);
   const actual = grupo ?? (d && d.me_toca ? 'me_toca' : 'todas');
-  const items = (d?.items ?? []).filter((i) => actual === 'todas' || i.grupo === actual);
+  const delGrupo = (d?.items ?? []).filter((i) => actual === 'todas' || i.grupo === actual);
+  // Tabla (docs/TABLAS.md): buscador, orden por columna (guardado) y el total en la barra de abajo.
+  const [q, setQ] = useState('');
+  const visibles = filtrarPorTexto(delGrupo, q, (i) => [i.pedido, i.pelota, i.factura, i.letra, i.solicitada_por]);
+  const { filas: items, orden, setOrden } = useOrden(visibles, {
+    pedido: (i) => i.pedido, estado: (i) => i.pelota, factura: (i) => i.factura ?? i.letra, total: (i) => i.total, pidio: (i) => i.solicitada_por,
+    desde: (i) => i.desde,
+  }, null, 'facturacion-bandeja');
   const enLote = items.filter((i) => i.lote);
   const [marcadas, setMarcadas] = useState<Set<number>>(new Set());
   const [ocupado, setOcupado] = useState(false);
@@ -86,13 +95,16 @@ export default function FacturacionBandejaPage() {
             {ocupado ? 'Aprobando…' : `Aprobar y emitir${elegidas.length ? ` (${elegidas.length})` : ''}`}</button>
         </div>
       )}
-      {d && !items.length && <div className="empty plain" style={{ marginTop: 12 }}>{actual === 'me_toca' ? 'No tenés nada pendiente de facturación.' : 'Nada por acá.'}</div>}
+      {d && delGrupo.length > 0 && <div className="toolbar" style={{ marginTop: 12 }}><div className="search"><Icon name="search" /><input className="input" placeholder="Buscar pedido, factura o quién pidió…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar en facturación" /></div></div>}
+      {d && !items.length && <div className="empty plain" style={{ marginTop: 12 }}>{q.trim() && delGrupo.length ? `Nada con «${q.trim()}».` : actual === 'me_toca' ? 'No tenés nada pendiente de facturación.' : 'Nada por acá.'}</div>}
       {items.length > 0 && (
-        <div className="table-wrap" style={{ marginTop: 12 }}>
+        <div className="table-wrap tabla-alta" style={{ marginTop: 12 }}>
           <table className="grid">
             <thead><tr>
               {d?.puede_aprobar && enLote.length > 0 && <th className="nosort" style={{ width: 28 }} />}
-              <th className="nosort">Pedido</th><th className="nosort">En qué está</th><th className="nosort">Factura</th><th className="nosort num">Total</th><th className="nosort">Pidió</th><th className="nosort">Desde</th>
+              <ThCol col="pedido" orden={orden} onOrden={setOrden}>Pedido</ThCol><ThCol col="estado" orden={orden} onOrden={setOrden}>En qué está</ThCol>
+              <ThCol col="factura" orden={orden} onOrden={setOrden}>Factura</ThCol><ThCol col="total" orden={orden} onOrden={setOrden} num>Total</ThCol>
+              <ThCol col="pidio" orden={orden} onOrden={setOrden}>Pidió</ThCol><ThCol col="desde" orden={orden} onOrden={setOrden} titulo="Ordenar por cuánto lleva así">Desde</ThCol>
             </tr></thead>
             <tbody>
               {items.map((i) => (
@@ -107,7 +119,7 @@ export default function FacturacionBandejaPage() {
                   <td><span style={{ color: COLOR[i.grupo], fontWeight: i.grupo === 'me_toca' ? 600 : undefined }}>{i.pelota}</span>
                     {i.con_alertas && i.grupo === 'me_toca' && <div className="small muted">Tiene algo para mirar: abrilo.</div>}</td>
                   <td className="small">{i.factura ?? i.letra ?? ''}{i.directa && <div className="muted">sin aprobación</div>}</td>
-                  <td className="num">{i.total ? fmtMoney(i.total) : ''}</td>
+                  <td className="numcell">{i.total ? fmtMoney(i.total) : ''}</td>
                   <td className="small">{i.solicitada_por ?? ''}</td>
                   <td className="small muted">{hace(i.desde)}</td>
                 </tr>
@@ -116,6 +128,7 @@ export default function FacturacionBandejaPage() {
           </table>
         </div>
       )}
+      {d && <BarraPie onRecargar={res.reload} total={totalTexto(visibles.length, delGrupo.length, 'factura', 'facturas')} />}
     </div>
   );
 }

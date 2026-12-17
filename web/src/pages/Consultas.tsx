@@ -4,6 +4,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useDebounced, Icon, Cargando, fmtDate, fmtRelative, recordUrl } from '../lib';
 import { ChipFiltro, MostrarOcultar } from '../botones';
 import { Select } from '../Select';
+import { ThCol, useOrden, useOrdenServidor } from '../tablas';
+import { BarraPie } from '../vistas';
 
 // Consultas de los clientes por WhatsApp (pedido de Rodrigo del 18/11/2026; src/worker/darwin.ts). A la madrugada el Hub resume
 // el día de cada conversación de Darwin (Maru y cada vendedora) y guarda cada producto consultado con datos fijos: así se
@@ -78,6 +80,9 @@ function Semanas({ filas }: { filas: Grupo[] }) {
 }
 
 function Analitica({ d, poner }: { d: Datos; poner: (k: string, v: string) => void }) {
+  const { filas: vendedoras, orden, setOrden } = useOrden(d.por_vendedora ?? [], {
+    atendio: (g) => g.clave, consultas: (g) => g.n, clientes: (g) => g.clientes, compraron: (g) => g.con_venta,
+  }, null, 'consultas-vendedoras');
   return (
     <>
       <div className="kpis">
@@ -105,10 +110,11 @@ function Analitica({ d, poner }: { d: Datos; poner: (k: string, v: string) => vo
           <div className="panel-head"><h2>Quién atendió y cuántos compraron</h2></div>
           <div className="panel-body" style={{ overflowX: 'auto' }}>
             <table className="grid">
-              <thead><tr><th>Atendió</th><th className="num">Consultas</th><th className="num">Clientes</th><th className="num">Compraron</th></tr></thead>
-              <tbody>{(d.por_vendedora ?? []).map((g) => (
-                <tr key={g.clave ?? '-'}><td>{g.clave}</td><td className="num">{n(g.n)}</td><td className="num">{n(g.clientes)}</td>
-                  <td className="num">{n(g.con_venta)} <span className="muted small">({pct(g.con_venta, g.clientes)})</span></td></tr>
+              <thead><tr><ThCol col="atendio" orden={orden} onOrden={setOrden}>Atendió</ThCol><ThCol col="consultas" orden={orden} onOrden={setOrden} num>Consultas</ThCol>
+                <ThCol col="clientes" orden={orden} onOrden={setOrden} num>Clientes</ThCol><ThCol col="compraron" orden={orden} onOrden={setOrden} num>Compraron</ThCol></tr></thead>
+              <tbody>{vendedoras.map((g) => (
+                <tr key={g.clave ?? '-'}><td>{g.clave}</td><td className="numcell">{n(g.n)}</td><td className="numcell">{n(g.clientes)}</td>
+                  <td className="numcell">{n(g.con_venta)} <span className="muted small">({pct(g.con_venta, g.clientes)})</span></td></tr>
               ))}</tbody>
             </table>
             <p className="small muted" style={{ margin: '8px 0 0' }}>«Compraron» cuenta los clientes con un negocio ganado cerrado el día de la consulta o después.</p>
@@ -131,14 +137,18 @@ function ListaConsultas() {
     ocasion: sp.get('ocasion') ?? '', sin_venta: sp.get('sin_venta') === '1', contact_id: sp.get('contact_id') ?? '', company_id: sp.get('company_id') ?? '' };
   const poner = (k: string, v: string) => setSp((p) => { const x = new URLSearchParams(p); if (v) x.set(k, v); else x.delete(k); if (k === 'categoria') x.delete('tipo'); return x; }, { replace: true });
   const deUno = f.contact_id || f.company_id;
+  // Orden por columna (docs/TABLAS.md): lo hace el servidor, porque se traen las 300 primeras.
+  const { orden, setOrden } = useOrdenServidor<'dia' | 'cliente' | 'producto' | 'cantidad' | 'para' | 'atendio'>('consultas',
+    ['dia', 'cliente', 'producto', 'cantidad', 'para', 'atendio'], { col: 'dia', dir: 'desc' }, ['dia', 'cantidad']);
+  const [recarga, setRecarga] = useState(0);
   const [datos, setDatos] = useState<Datos | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
     http<Datos>('GET', `/consultas${qs({ q: q || undefined, categoria: f.categoria || undefined, tipo: f.tipo || undefined, desde: f.desde || undefined, hasta: f.hasta || undefined,
       min_cantidad: f.min_cantidad || undefined, ocasion: f.ocasion || undefined, sin_venta: f.sin_venta ? 1 : undefined, contact_id: f.contact_id || undefined,
-      company_id: f.company_id || undefined, analitica: deUno ? undefined : 1, limit: 300 })}`)
+      company_id: f.company_id || undefined, analitica: deUno ? undefined : 1, limit: 300, orden: orden?.col, dir: orden?.dir })}`)
       .then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message));
-  }, [q, f.categoria, f.tipo, f.desde, f.hasta, f.min_cantidad, f.ocasion, f.sin_venta, f.contact_id, f.company_id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, f.categoria, f.tipo, f.desde, f.hasta, f.min_cantidad, f.ocasion, f.sin_venta, f.contact_id, f.company_id, orden?.col, orden?.dir, recarga]); // eslint-disable-line react-hooks/exhaustive-deps
   const tipos = f.categoria ? datos?.catalogo[f.categoria] ?? [] : Object.values(datos?.catalogo ?? {}).flat();
   const filtrado = !!(q || f.categoria || f.tipo || f.desde || f.hasta || f.min_cantidad || f.ocasion || f.sin_venta || f.contact_id || f.company_id);
   return (
@@ -171,11 +181,9 @@ function ListaConsultas() {
       {error && <div className="tag bad">{error}</div>}
       {!datos && !error && <Cargando />}
       {datos?.por_categoria && datos.total > 0 && <Analitica d={datos} poner={poner} />}
-      {datos && (
+      {datos && datos.por_tipo.length > 1 && (
         <p className="small muted" style={{ margin: '4px 0 10px' }}>
-          {n(datos.total)} {datos.total === 1 ? 'consulta' : 'consultas'} de {n(datos.clientes)} {datos.clientes === 1 ? 'cliente' : 'clientes'}
-          {datos.unidades ? ` · ${n(datos.unidades)} unidades pedidas` : ''}
-          {datos.por_tipo.length > 1 && <> · lo más consultado: {datos.por_tipo.slice(0, 5).map((t, i) => (
+          {datos.por_tipo.length > 1 && <>Lo más consultado: {datos.por_tipo.slice(0, 5).map((t, i) => (
             <span key={t.tipo}>{i ? ', ' : ''}<button type="button" className="link-btn" onClick={() => poner('tipo', t.tipo)}>{t.tipo}</button> ({t.n})</span>
           ))}</>}
         </p>
@@ -186,16 +194,19 @@ function ListaConsultas() {
         </div></div>
       )}
       {datos && datos.consultas.length > 0 && (
-        <div className="panel" style={{ overflowX: 'auto' }}>
+        <div className="table-wrap tabla-alta">
           <table className="grid">
-            <thead><tr><th>Día</th><th>Cliente</th><th>Producto</th><th className="num">Cantidad</th><th>Para</th><th>Detalle</th><th>Atendió</th><th /></tr></thead>
+            <thead><tr><ThCol col="dia" orden={orden} onOrden={setOrden}>Día</ThCol><ThCol col="cliente" orden={orden} onOrden={setOrden}>Cliente</ThCol>
+              <ThCol col="producto" orden={orden} onOrden={setOrden}>Producto</ThCol><ThCol col="cantidad" orden={orden} onOrden={setOrden} num>Cantidad</ThCol>
+              <ThCol col="para" orden={orden} onOrden={setOrden} titulo="Ordenar por la ocasión">Para</ThCol><th className="nosort">Detalle</th>
+              <ThCol col="atendio" orden={orden} onOrden={setOrden}>Atendió</ThCol><th className="nosort" /></tr></thead>
             <tbody>
               {datos.consultas.map((c) => (
                 <tr key={c.id}>
                   <td className="num" style={{ whiteSpace: 'nowrap' }}>{fmtDate(c.dia)}</td>
                   <td><Link to={recordUrl('contact', c.contact_id)}>{c.contacto}</Link>{c.empresa && c.company_id ? <><br /><Link className="small muted" to={recordUrl('company', c.company_id)}>{c.empresa}</Link></> : null}</td>
                   <td><b>{c.tipo}</b>{c.producto ? <><br /><span className="small muted">{c.producto}</span></> : null}</td>
-                  <td className="num">{c.cantidad != null ? n(c.cantidad) : ''}</td>
+                  <td className="numcell">{c.cantidad != null ? n(c.cantidad) : ''}</td>
                   <td className="small">{[c.ocasion, c.fecha_necesaria].filter(Boolean).join(' · ')}</td>
                   <td className="small" style={{ whiteSpace: 'normal', minWidth: 220 }}>
                     {[c.personalizacion, c.precio_unitario != null ? `${pesos(c.precio_unitario)} c/u` : '', c.presupuesto_total != null ? `total ${pesos(c.presupuesto_total)}` : '',
@@ -210,6 +221,7 @@ function ListaConsultas() {
           </table>
         </div>
       )}
+      {datos && <BarraPie onRecargar={() => setRecarga((x) => x + 1)} total={`${datos.consultas.length < datos.total ? `${n(datos.consultas.length)} de ` : ''}${n(datos.total)} ${datos.total === 1 ? 'consulta' : 'consultas'} de ${n(datos.clientes)} ${datos.clientes === 1 ? 'cliente' : 'clientes'}${datos.unidades ? ` · ${n(datos.unidades)} unidades pedidas` : ''}`} />}
     </>
   );
 }

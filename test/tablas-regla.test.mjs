@@ -16,16 +16,8 @@ import { join, relative } from 'node:path';
 
 const RAIZ = new URL('../web/src/', import.meta.url).pathname;
 
-// Tablas que todavía no se ordenan, al 17/12/2026, por archivo: cuántas y en qué tanda se arreglan (docs/TABLAS.md).
+// Tablas que todavía no se ordenan (la tanda 1 ya está hecha), por archivo: cuántas y en qué tanda se arreglan (docs/TABLAS.md).
 const PENDIENTES = {
-  'pages/Tasks.tsx': { tablas: 1, tanda: 1 },
-  'pages/Documentos.tsx': { tablas: 3, tanda: 1 },
-  'pages/FacturacionBandeja.tsx': { tablas: 1, tanda: 1 },
-  'pages/NoConformidades.tsx': { tablas: 1, tanda: 1 },
-  'pages/RecorridosMuestras.tsx': { tablas: 1, tanda: 1 },
-  'pages/RecorridosDestinos.tsx': { tablas: 1, tanda: 1 },
-  'pages/Consultas.tsx': { tablas: 2, tanda: 1 },
-  'pages/Charla.tsx': { tablas: 1, tanda: 1 },
   'pages/Campanas.tsx': { tablas: 1, tanda: 2 },
   'pages/Plantillas.tsx': { tablas: 1, tanda: 2 },
   'pages/Segmentos.tsx': { tablas: 2, tanda: 2 },
@@ -69,7 +61,7 @@ function revisar() {
     const rel = relative(RAIZ, p).replaceAll('\\', '/');
     const src = readFileSync(p, 'utf8');
     for (const t of tablas(src)) {
-      if (/<ThOrden\b/.test(t.cuerpo)) continue;
+      if (/<(ThOrden|ThCol)\b/.test(t.cuerpo)) continue;
       if (ORDEN_EN_SERVIDOR[rel]?.test(t.cuerpo)) continue;
       const motivo = /data-sin-orden=(?:"([^"]*)"|'([^']*)')/.exec(t.etiqueta);
       if (motivo) {
@@ -110,7 +102,7 @@ test('el orden común: vacíos al final, números de mayor a menor al primer cli
   if (!ts) return;
   const src = readFileSync(join(RAIZ, 'tablas.tsx'), 'utf8');
   const js = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText
-    .replace(/^import .*$/gm, '').replace(/^export function (useOrden|ThOrden)[\s\S]*?^}\n/gm, '');
+    .replace(/^import .*$/gm, '').replace(/^export function (useOrden|ThOrden|ThCol)[\s\S]*?^}\n/gm, '');
   const mod = await import(`data:text/javascript;base64,${Buffer.from(js).toString('base64')}`);
   const filas = [{ n: 'Óptima', u: 3 }, { n: 'acme', u: null }, { n: 'Pedido 10', u: 12 }, { n: 'Pedido 9', u: 0 }, { n: '', u: 5 }];
   const cols = { n: (f) => f.n, u: (f) => f.u };

@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, propOf, type ObjectType } from '../lib';
 import { filaClic } from '../botones';
+import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
+import { BarraPie } from '../vistas';
 import { PropertyInput } from '../components';
 import { abrirLlamada, useCharlaEnCurso } from '../CharlaLlamada';
 
@@ -231,23 +233,40 @@ function PropuestaFila({ p, onCambio }: { p: Propuesta; onCambio: () => void }) 
 
 function Equipo({ onAbrir }: { onAbrir: (id: number) => void }) {
   const res = useAsync(() => http<{ charlas: Fila[]; semana_actual: string }>('GET', `/charlas${qs({})}`), []);
+  // Tabla (docs/TABLAS.md): buscador por vendedora, orden por columna (el estado, en el orden del circuito) y total abajo.
+  const [q, setQ] = useState('');
+  const todas = res.data?.charlas ?? [];
+  const visibles = filtrarPorTexto(todas, q, (f) => [f.vendedora, ESTADO[f.estado]?.[0]]);
+  const estados = Object.keys(ESTADO);
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    semana: (f) => f.semana, vendedora: (f) => f.vendedora, estado: (f) => estados.indexOf(f.estado), temas: (f) => f.temas, duracion: (f) => f.duracion_seg,
+    pendientes: (f) => f.pendientes || null, aprobadas: (f) => f.aprobadas || null,
+  }, null, 'charlas-equipo');
   if (res.error) return <p className="bad-text">{res.error}</p>;
   if (!res.data) return <Cargando />;
-  if (!res.data.charlas.length) return <p className="muted">Todavía no hay charlas. Se arman solas el día configurado, o cada una entrando a «Charla semanal».</p>;
-  return (
+  if (!todas.length) return <p className="muted">Todavía no hay charlas. Se arman solas el día configurado, o cada una entrando a «Charla semanal».</p>;
+  return (<>
+    <div className="toolbar"><div className="search"><Icon name="search" /><input className="input" placeholder="Buscar vendedora…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar vendedora" /></div></div>
+    <div className="table-wrap tabla-alta">
     <table className="grid charla-tabla">
-      <thead><tr><th>Semana</th><th>Vendedora</th><th>Estado</th><th>Temas</th><th>Duración</th><th>Para revisar</th><th>Guardados</th></tr></thead>
-      <tbody>{res.data.charlas.map((f) => {
+      <thead><tr><ThCol col="semana" orden={orden} onOrden={setOrden}>Semana</ThCol><ThCol col="vendedora" orden={orden} onOrden={setOrden}>Vendedora</ThCol>
+        <ThCol col="estado" orden={orden} onOrden={setOrden} titulo="Ordenar por el paso en que está">Estado</ThCol><ThCol col="temas" orden={orden} onOrden={setOrden} num>Temas</ThCol>
+        <ThCol col="duracion" orden={orden} onOrden={setOrden} num>Duración</ThCol><ThCol col="pendientes" orden={orden} onOrden={setOrden} num>Para revisar</ThCol>
+        <ThCol col="aprobadas" orden={orden} onOrden={setOrden} num>Guardados</ThCol></tr></thead>
+      <tbody>{filas.map((f) => {
         const [est, nivel] = ESTADO[f.estado] ?? [f.estado, 'info'];
         return (
           <tr key={f.id} className="fila-clic" {...filaClic(() => onAbrir(f.id))}>
-            <td>{diaMes(f.semana)}</td><td>{f.vendedora}</td><td><span className={`tag ${nivel}`}>{est}</span></td><td>{f.temas}</td><td>{minutos(f.duracion_seg)}</td>
-            <td>{f.pendientes || ''}</td><td>{f.aprobadas || ''}</td>
+            <td>{diaMes(f.semana)}</td><td>{f.vendedora}</td><td><span className={`tag ${nivel}`}>{est}</span></td><td className="numcell">{f.temas}</td><td className="numcell">{minutos(f.duracion_seg)}</td>
+            <td className="numcell">{f.pendientes || ''}</td><td className="numcell">{f.aprobadas || ''}</td>
           </tr>
         );
-      })}</tbody>
+      })}
+      {!filas.length && <tr><td colSpan={7} className="muted vacio-tabla">Ninguna charla de «{q.trim()}».</td></tr>}</tbody>
     </table>
-  );
+    </div>
+    <BarraPie onRecargar={res.reload} total={totalTexto(visibles.length, todas.length, 'charla', 'charlas')} />
+  </>);
 }
 
 function Configuracion() {

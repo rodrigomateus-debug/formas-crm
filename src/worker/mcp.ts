@@ -32,6 +32,7 @@ import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
 import { VISTAS_TOOLS } from './vistasMcp';
 import { MENU_TOOLS } from './menuMcp';
+import { saludoDe } from './apodo';
 import { SALUD_TOOLS } from './saludMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
@@ -272,12 +273,14 @@ const TOOLS: Tool[] = [
         due: { type: 'string', enum: ['overdue', 'today', 'week', 'upcoming', 'none', 'all'] }, query: { type: 'string' },
         record_id: { type: 'integer' }, limit: { type: 'integer' }, offset: { type: 'integer' },
         participa: { type: 'boolean', description: 'con owner = un usuario o "me": también las tareas donde colabora' },
+        orden: { type: 'string', enum: ['tarea', 'asociada', 'vence', 'estado', 'prioridad', 'equipo', 'creada'], description: 'columna por la que ordenar, como en la tabla de Tareas (sin orden: por vencimiento)' },
+        dir: { type: 'string', enum: ['asc', 'desc'] },
       },
     },
     run: async (a, ctx, env) => {
       const owner = a.owner === 'all' ? 'all' : a.owner === 'me' || a.owner == null ? ctx.user.id : Number(a.owner);
       const res = await listTasks(env.DB, ctx, { owner, participa: a.participa === true, status: a.status, due: a.due, q: a.query, record: a.record_id,
-        limit: a.limit ?? 50, offset: Math.max(0, Number(a.offset) || 0) });
+        limit: a.limit ?? 50, offset: Math.max(0, Number(a.offset) || 0), orden: a.orden, dir: a.dir === 'desc' ? 'desc' : 'asc' });
       return { total: res.total, results: res.results.map((t) => ({ id: t.id, subject: t.subject, due_at: t.due_at, status: t.status, owner_id: t.owner_id,
         colaboradores: t.colaboradores, comentarios: t.comentarios, priority: t.priority, body: t.body.slice(0, 600), links: t.links })) };
     },
@@ -403,16 +406,34 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'list_users',
-    description: 'Usuarios del CRM (propietarios posibles): id, nombre, mail, rol, perfil principal y perfiles (admin, comercial, backoffice, produccion, logistica) y equipo. También dice quién es el usuario de este token y, si es back office, a quiénes atiende (a esas personas les puede asignar y cargar cosas a su nombre).',
+    description: 'Usuarios del CRM (propietarios posibles): id, nombre, apodo (con el que lo saluda el Hub; null = su primer nombre), mail, rol, perfil principal y perfiles (admin, comercial, backoffice, produccion, logistica) y equipo. También dice quién es el usuario de este token y, si es back office, a quiénes atiende (a esas personas les puede asignar y cargar cosas a su nombre).',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env) => {
-      const { results } = await env.DB.prepare('SELECT u.id, u.name, u.email, u.role, u.profile, u.perfiles AS lista, u.active, u.aprueba_facturas, u.agente_facturacion, t.name AS team FROM users u LEFT JOIN teams t ON t.id = u.team_id WHERE u.deleted_at IS NULL ORDER BY u.active DESC, u.name').all<Record<string, unknown>>();
+      const { results } = await env.DB.prepare('SELECT u.id, u.name, u.apodo, u.email, u.role, u.profile, u.perfiles AS lista, u.active, u.aprueba_facturas, u.agente_facturacion, t.name AS team FROM users u LEFT JOIN teams t ON t.id = u.team_id WHERE u.deleted_at IS NULL ORDER BY u.active DESC, u.name').all<Record<string, unknown>>();
       // Las marcas de facturación (Configuración → Facturación), para poder ver desde Claude por qué alguien no pide o no
       // aprueba facturas (07/12/2026: una admin marcada como agente no veía «Facturar»).
       const users = results.map(({ lista, aprueba_facturas, agente_facturacion, ...u }) => ({ ...u, perfiles: perfilesDe({ profile: u.profile as Profile, perfiles: lista == null ? null : String(lista) }),
         ...(aprueba_facturas ? { aprueba_facturas: true } : {}), ...(agente_facturacion ? { agente_facturacion: true } : {}) }));
       return { me: { id: ctx.user.id, name: ctx.user.name, ...(atiende(ctx.user).length ? { atiende: atiende(ctx.user) } : {}) }, users };
+    },
+  },
+  {
+    name: 'apodo_guardar',
+    description: 'Guarda el apodo con el que el Hub saluda a una persona («Hola, Ce» en el Inicio, la celular, los mails de avisos y la charla semanal). '
+      + 'Sin user_id (o con el propio) cambia el tuyo, como «Cómo te saludamos» del menú del usuario; el de otra persona solo un administrador, '
+      + 'como la columna Apodo de Configuración → Usuarios. apodo vacío o null lo saca y vuelve a saludar con el primer nombre. Hasta 30 letras. '
+      + 'En fichas, listas e historial cada uno sigue con su nombre.',
+    inputSchema: { type: 'object', properties: {
+      apodo: { type: ['string', 'null'], description: 'Por ejemplo «Mili». Vacío o null: sin apodo.' },
+      user_id: { type: 'integer', description: 'De quién (ver list_users). Sin esto, el tuyo.' } }, required: ['apodo'] },
+    run: async (a, ctx, env, _base, exec) => {
+      const id = a.user_id == null ? ctx.user.id : Number(a.user_id);
+      const r = id === ctx.user.id
+        ? await llamarApi(env, ctx, exec, 'PUT', '/me/apodo', { body: { apodo: a.apodo ?? null } })
+        : await llamarApi(env, ctx, exec, 'PATCH', `/users/${id}`, { body: { apodo: a.apodo ?? null } });
+      const u = await env.DB.prepare('SELECT id, name, apodo FROM users WHERE id = ?').bind(id).first<{ id: number; name: string; apodo: string | null }>();
+      return { ok: !!(r as { ok?: boolean }).ok, ...u, saludo: `Hola, ${saludoDe(u ?? {})}` };
     },
   },
   {
@@ -535,6 +556,8 @@ const TOOLS: Tool[] = [
       tipo: { type: 'string' }, categoria: { type: 'string' }, q: { type: 'string' }, desde: { type: 'string' }, hasta: { type: 'string' },
       min_cantidad: { type: 'integer' }, ocasion: { type: 'string' }, sin_venta: { type: 'boolean' }, contact_id: { type: 'integer' }, company_id: { type: 'integer' },
       owner_id: { type: 'integer' }, limit: { type: 'integer' }, offset: { type: 'integer' },
+      orden: { type: 'string', enum: ['dia', 'cliente', 'producto', 'cantidad', 'para', 'atendio'], description: 'columna por la que ordenar, como en la tabla (sin orden: la más nueva primero)' },
+      dir: { type: 'string', enum: ['asc', 'desc'] },
     } },
     run: async (a, ctx, env, base) => {
       const r = await buscarConsultas(env.DB, ctx.user, a);
@@ -931,7 +954,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Salvo los administradores, cada usuario puede cambiar desde acá solo lo suyo (lo que tiene de propietario o sin propietario, y sus tareas). '
           + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
           + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
-          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. '
+          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo. '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',

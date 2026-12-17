@@ -5,6 +5,8 @@ import { ChispinDia } from './ChispinDia';
 import { EscenaVictoria, AvisoVictoria, type Cierre } from './EscenaVictoria';
 import { Accesorio } from './ViajesChispin';
 import { conEscenario, victoriaPorMonto } from './victorias';
+import { conSteamboat, esGanada } from './cierres';
+export { conSteamboat, esGanada } from './cierres';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
@@ -105,8 +107,6 @@ export function festejar(desde?: HTMLElement | null, cantidad = 34) {
 // El mismo festejo por importe en tablero, ficha, vista previa y celular. Se felicita a la persona dueña del negocio.
 export interface NegocioGanado { nombre: string; monto?: unknown; moneda?: string; duenio?: unknown }
 let ganadoDesdeAfuera: ((n: NegocioGanado, tipo: 'ganado' | 'anticipo') => void) | null = null;
-// Solo «Cierre ganado» (no otras etapas que cuentan como ganadas, como «Lead calificado» o «Pedido completo»).
-export const esGanada = (s?: Stage | null) => !!s?.is_closed && !!s?.is_won && /ganad/i.test(s.label);
 // Para llamar después de guardar el cambio de etapa: festeja solo si entra a ganada desde una que no lo era.
 export function siGano(antes: Stage | null | undefined, despues: Stage | null | undefined, negocio: CrmRecord, extra: Record<string, unknown>) {
   if (!esGanada(despues) || esGanada(antes)) return;
@@ -118,10 +118,6 @@ export function festejarGanado(n: NegocioGanado) {
   if (ganadoDesdeAfuera) ganadoDesdeAfuera(n, 'ganado');
   else lluvia(false, victoriaPorMonto(n.monto, n.moneda).lluvia);
 }
-
-// Festejo personal para los cierres propios de Mili.
-const STEAMBOAT_PARA = ['emilia.formosa@formaspublicitarias.com'];
-export const conSteamboat = (email?: string | null) => STEAMBOAT_PARA.includes((email ?? '').toLowerCase());
 
 // ---------- Entró el anticipo (pedido de Rodrigo del 19/11/2026) ----------
 // Cuando un pedido sale de «$ Pendiente de anticipo» hacia una etapa posterior (boceto, producción, entrega…), Chispín se
@@ -470,16 +466,18 @@ export default function Chispin() {
   const [globo, setGlobo] = useState<{ texto: string; tipo: 'charla' | 'nuevas' | 'festejo' | 'hola'; cierre?: Cierre } | null>(null);
   const nroVictoria = useRef(0);
   const [viaje, setViaje] = useState<Cierre | null>(null);
-  const [cine, setCine] = useState<typeof import('./Steamboat')>();
+  const [cine, setCine] = useState<typeof import('./CineSteamboat')>();
+  const [viendoCierres, setViendoCierres] = useState(false);
   const paraMili = !meta.real_user && conSteamboat(meta.me.email);
   useEffect(() => {
     if (!paraMili) return;
     const media = matchMedia('(prefers-reduced-motion: reduce)');
     let activo = true;
     const preparar = () => {
-      if (media.matches) return;
-      void import('./Steamboat').then((modulo) => {
-        if (activo && !media.matches) { modulo.precargarSteamboat(); setCine(modulo); }
+      void import('./CineSteamboat').then((modulo) => {
+        if (!activo) return;
+        if (!media.matches) modulo.precargarSteamboat();
+        setCine(modulo);
       }).catch(() => { /* Si no se puede cargar, sigue disponible el festejo habitual. */ });
     };
     preparar();
@@ -491,7 +489,7 @@ export default function Chispin() {
   const [visto, setVisto] = useState(() => Number(leer('visto') ?? 0));
   const [festejando, setFestejando] = useState(false);   // un negocio ganado: se muestra aunque esté escondido
   const festejandoRef = useRef(false);
-  festejandoRef.current = festejando;
+  festejandoRef.current = festejando || viendoCierres;
   const botonRef = useRef<HTMLButtonElement>(null);
   const ojosRef = useRef<HTMLSpanElement>(null);
 
@@ -820,7 +818,10 @@ export default function Chispin() {
   }
   return createPortal(
     <div className={`chispin-zona${(escondido || estorba) && !abierto && !festejando ? ' escondido' : ''}${abierto ? ' abierto' : ''}${festejando ? ' festejando' : ''}`}
-      data-victoria={victoria?.escena} style={victoria && { '--duracion': `${victoria.ms}ms` } as CSSProperties}>
+      data-victoria={victoria?.escena} data-reproduciendo={viendoCierres || undefined}
+      style={victoria && { '--duracion': `${victoria.ms}ms` } as CSSProperties}>
+      {paraMili && cine && !abierto && !festejando && <cine.PendientesSteamboat
+        persona={meta.me.apodo?.trim() || 'Mili'} alReproducir={setViendoCierres} />}
       {victoria && enEscena && <EscenaVictoria key={`escena-${nroVictoria.current}`} victoria={victoria} saltear={saltear} />}
       {abierto && <div className="chispin-velo" onClick={cerrar} aria-hidden="true" />}
       {abierto && <PanelChispin dia={dia} setDia={cambiarSeccion} esconder={() => esconder(true)} cerrar={cerrar}

@@ -55,6 +55,23 @@ Usa el apodo configurado en el Hub. Al cerrar negocios de otra persona sigue apa
 La película se carga solo en la sesión de Mili con movimiento habilitado y fuera de «Ver como».
 Desde $14.650.000 (US$10.000) se ve el tirón de la cuerda y contestan las tres chimeneas. Se puede silenciar el audio durante el festejo.
 
+### Cierres de Mili desde el conector
+
+Cuando Mili pasa un negocio propio o sin responsable a «Cierre ganado» desde el conector, el Hub guarda el festejo.
+Se conserva el nombre, el monto y la moneda del cierre. Editar después una propiedad no genera otro festejo.
+Los cierres hechos en la pantalla se festejan en el momento y quedan fuera de la cola.
+
+Al volver al Hub, el mini Willie junto a Chispín indica cuántos le quedan. Con un clic arranca la tanda, del más antiguo
+al más reciente. Al terminar cada película o elegir «Siguiente» o «Listo», se borra ese pendiente. «Después», Esc, tocar
+el escenario o cambiar de pestaña conservan el que estaba en curso y los siguientes. Cuando se vacía la cola desaparece el botón.
+Con movimiento reducido, se muestran tarjetas sin audio y se avanza a mano.
+
+La migración `0166_festejos_cierres.sql` guarda los pendientes a partir de su instalación. El Hub comprueba si hay novedades
+al abrirse, al recuperar el foco y cada 45 segundos mientras está visible. Solo la sesión personal puede reservar el primer
+cierre y confirmar que se vio. Si la pestaña se cierra de golpe, la reserva caduca a los 45 segundos.
+
+### Presentación de los festejos
+
 Desde $2.930.000 el festejo ocupa la pantalla unos segundos. Podés tocar el escenario para volver a la ficha.
 El aviso muestra el negocio y el importe en su moneda original.
 La paleta, los degradados y la tipografía de Formas — Your Brand Loved se aplican solo a Chispín en `web/src/chispin-marca.css`.

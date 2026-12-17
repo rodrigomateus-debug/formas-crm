@@ -23,7 +23,7 @@ async function pagina(t, opciones = {}) {
   return p;
 }
 
-async function negocio(p, { propia = true, mili = true, verComo = false, moneda = 'ARS' } = {}) {
+async function negocio(p, { propia = true, mili = true, verComo = false, moneda = 'ARS', cola } = {}) {
   const me = { id: 217, name: 'Emilia Formosa', email: mili ? 'emilia.formosa@formaspublicitarias.com' : 'otra@ejemplo.test',
     role: 'admin', permisos: [], active: 1 };
   const record = { id: 90, name: 'Kit de bienvenida', type: 'deal', tags: [],
@@ -54,6 +54,7 @@ async function negocio(p, { propia = true, mili = true, verComo = false, moneda 
       return ok({ record, associations: { company: [], contact: [], order: [] } });
     }
     if (path === '/api/ideas') return ok({ ideas: [] });
+    if (path.startsWith('/api/festejos/cierres')) return cola ? cola(r, path) : ok({ pendientes: 0 });
     if (path === '/api/pedidos/festejos') return ok({ pedidos: [] });
     return ok({ conversaciones: [], conexiones: [], results: [], total: 0, tasks: [], views: [], users: [], items: [],
       listo: [], counts: {}, activities: [], faltan: [], avisos: [], recomendo: [], lo_recomendo: [] });
@@ -182,12 +183,146 @@ for (const [caso, opciones] of [['otra cuenta', { mili: false }], ['dueño ajeno
   ['movimiento reducido', { reducido: true }], ['Ver como', { verComo: true }]]) {
   prueba('Steamboat queda fuera del cierre con ' + caso, async (t) => {
     const p = await pagina(t, { reducedMotion: opciones.reducido ? 'reduce' : 'no-preference' });
-    const { cerrar, recursos } = await negocio(p, opciones);
+    const consultas = [];
+    const { cerrar, recursos } = await negocio(p, { ...opciones, cola: (r, path) => {
+      consultas.push(path);
+      return r.fulfill({ json: { pendientes: 0 } });
+    } });
     if (!opciones.verComo) {
       await cerrar(293_000);
       await p.locator('.victoria-datos').waitFor();
     }
     assert.equal(await p.locator('.chispin-steamboat').count(), 0);
+    if (opciones.mili === false || opciones.verComo) assert.deepEqual(consultas, []);
     if (opciones.propia !== false) assert.deepEqual(recursos, []);
   });
 }
+
+function colaDelConector() {
+  const ventas = [
+    { nombre: 'Mochilas', monto: 125000, moneda: 'ARS' },
+    { nombre: 'Tazas', monto: 10000, moneda: 'USD' },
+  ];
+  const vistos = [];
+  let reserva, pedidos = 0;
+  async function cola(r, path) {
+    const ok = json => r.fulfill({ json });
+    if (path.endsWith('/siguiente')) {
+      if (reserva || !ventas.length) return ok({ cierre: null });
+      reserva = 'turno-' + ++pedidos;
+      return ok({ cierre: { ...ventas[0], reserva } });
+    }
+    if (path.endsWith('/terminar')) {
+      const dato = r.request().postDataJSON();
+      if (reserva === dato.reserva) {
+        if (dato.visto) vistos.push(ventas.shift().nombre);
+        else await new Promise(resolve => setTimeout(resolve, 100));
+        reserva = undefined;
+      }
+      return ok({ ok: true });
+    }
+    return ok({ pendientes: reserva ? 0 : ventas.length });
+  }
+  return { cola, vistos, pedidos: () => pedidos };
+}
+
+prueba('El mini Willie espera el clic, pasa los cierres en orden sin repetirlos y desaparece al terminar', async t => {
+  const p = await pagina(t);
+  await p.clock.install();
+  const datos = colaDelConector();
+  await negocio(p, datos);
+  const mini = p.getByRole('button', { name: 'Ver 2 festejos pendientes' });
+  await mini.waitFor();
+  assert.equal(datos.pedidos(), 0);
+  assert.equal(await p.locator('.chispin-steamboat').count(), 0);
+  const marco = await mini.boundingBox(), chispa = await p.locator('button.chispin').boundingBox();
+  assert.ok(marco.x >= 0 && marco.x + marco.width < chispa.x);
+  await mini.click();
+  await p.locator('[data-travesia="silbido"] .sb-timon').waitFor();
+  assert.match(await p.locator('.sb-cartel').textContent(), /1 de 2.*Mochilas/);
+  assert.deepEqual(datos.vistos, []);
+  await p.clock.fastForward(3400);
+  await p.locator('[data-travesia="globos"] .sb-cuerda').waitFor();
+  assert.match(await p.locator('.sb-cartel').textContent(), /2 de 2.*Tazas/);
+  assert.deepEqual(datos.vistos, ['Mochilas']);
+  await p.clock.fastForward(7900);
+  await p.locator('.sb-coro').waitFor();
+  await p.clock.fastForward(4900);
+  await p.locator('button.chispin').waitFor();
+  assert.deepEqual(datos.vistos, ['Mochilas', 'Tazas']);
+  assert.equal(datos.pedidos(), 2);
+  const actualizado = p.waitForResponse(r => r.url().endsWith('/api/festejos/cierres'));
+  await p.reload();
+  await actualizado;
+  assert.equal(await p.locator('.sb-pendientes, .chispin-steamboat').count(), 0);
+});
+
+prueba('Después y Esc conservan el cierre interrumpido, y Siguiente confirma solo el que se ve', async t => {
+  const p = await pagina(t, { viewport: { width: 320, height: 660 } });
+  const datos = colaDelConector();
+  await negocio(p, datos);
+  const cine = p.locator('.chispin-steamboat');
+  const mini = p.locator('.sb-pendientes');
+  await mini.click();
+  await cine.locator('.sb-timon').waitFor();
+  await cine.getByRole('button', { name: 'Después' }).click();
+  await mini.waitFor();
+  assert.deepEqual(datos.vistos, []);
+  await mini.click();
+  await cine.getByRole('button', { name: 'Siguiente' }).click();
+  await cine.locator('.sb-venta').getByText('Tazas').waitFor();
+  await p.keyboard.press('Escape');
+  await p.getByRole('button', { name: 'Ver 1 festejo pendiente' }).waitFor();
+  assert.deepEqual(datos.vistos, ['Mochilas']);
+  await p.reload();
+  await mini.click();
+  await cine.locator('.sb-venta').getByText('Tazas').waitFor();
+  await cine.getByRole('button', { name: 'Listo' }).click();
+  await p.locator('button.chispin').waitFor();
+  assert.deepEqual(datos.vistos, ['Mochilas', 'Tazas']);
+});
+
+prueba('Con movimiento reducido los pendientes se leen sin bajar películas y sin avanzar solos', async t => {
+  const p = await pagina(t, { reducedMotion: 'reduce' });
+  await p.clock.install();
+  const datos = colaDelConector();
+  const { recursos } = await negocio(p, datos);
+  await p.locator('.sb-pendientes').click();
+  await p.locator('.sb-cartel').waitFor();
+  await p.clock.fastForward(14000);
+  assert.deepEqual(datos.vistos, []);
+  assert.deepEqual(recursos, []);
+  assert.equal(await p.locator('.sb-timon, .chispin-steamboat audio').count(), 0);
+  await p.locator('.sb-controles').getByRole('button', { name: 'Siguiente' }).click();
+  await p.locator('.sb-venta').getByText('Tazas').waitFor();
+  assert.deepEqual(datos.vistos, ['Mochilas']);
+});
+
+prueba('Los cierres nuevos aparecen al recuperar el foco y pasar a otra pestaña no los consume', async t => {
+  const p = await pagina(t);
+  await p.clock.install();
+  const datos = colaDelConector();
+  let llegaron = false;
+  const consulta = p.waitForResponse(r => r.url().endsWith('/api/festejos/cierres'));
+  await negocio(p, { cola: (r, path) => llegaron ? datos.cola(r, path) : r.fulfill({ json: { pendientes: 0 } }) });
+  await (await consulta).finished();
+  assert.equal(await p.locator('.sb-pendientes').count(), 0);
+  llegaron = true;
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const mini = p.locator('.sb-pendientes');
+  await mini.click();
+  await p.locator('.sb-timon').waitFor();
+  const ocultar = valor => p.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden });
+    document.dispatchEvent(new Event('visibilitychange'));
+  }, valor);
+  await ocultar(true);
+  await p.locator('.chispin-steamboat').waitFor({ state: 'detached' });
+  await p.clock.fastForward(50000);
+  await ocultar(false);
+  await mini.click();
+  await p.locator('.sb-venta').getByText('Mochilas').waitFor();
+  await p.locator('.sb-cartel').click();
+  await mini.waitFor();
+  assert.deepEqual(datos.vistos, []);
+});

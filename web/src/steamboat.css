@@ -217,3 +217,89 @@
   .chispin-steamboat, .chispin-steamboat * { animation: none !important; }
   .sb-plano { display: none; }
 }
+
+/* La ventanilla y el botón de Chispín comparten el anclaje a la barra del Hub. */
+.chispin-zona[data-reproduciendo] { display: none; }
+.sb-pendientes {
+  --papel: #fff6df;
+  --tinta: #191918;
+  position: absolute;
+  right: 86px;
+  bottom: 1px;
+  width: 65px;
+  height: 65px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--tinta);
+  background: none;
+  cursor: pointer;
+  isolation: isolate;
+}
+.sb-ventana {
+  position: absolute;
+  inset: 3px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 40% 24%, #fffdf7 12%, var(--papel) 50%, #e1caa2 85%);
+  box-shadow: 0 0 0 2px var(--tinta), 0 0 0 4px var(--papel), 0 7px 12px #0b0b2338;
+  animation: sb-flota 4s ease-in-out infinite;
+  transition: scale .2s ease-out;
+}
+.sb-ventana::before {
+  content: '';
+  position: absolute;
+  inset: 3px;
+  border: 1px solid #19191866;
+  border-radius: inherit;
+}
+.sb-ventana img { position: relative; left: 4%; width: 94%; height: 94%; object-fit: contain; }
+.sb-ventana svg {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--formas-navy);
+  color: var(--formas-white);
+  box-shadow: 0 0 0 2px var(--papel);
+}
+.sb-ventana img + svg { position: absolute; bottom: -3px; right: -5px; width: 21px; height: 21px; }
+.sb-pendientes b {
+  position: absolute;
+  top: -3px;
+  left: -5px;
+  min-width: 22px;
+  padding: 0 5px;
+  font: 800 12px/22px Montserrat, sans-serif;
+  background: var(--formas-lime);
+  color: var(--formas-navy);
+  border-radius: 14px;
+  box-shadow: 0 0 0 2px var(--formas-navy), 0 0 0 4px var(--ui-surface);
+}
+.sb-pista {
+  pointer-events: none;
+  position: absolute;
+  right: -34px;
+  bottom: calc(100% + 13px);
+  background: var(--formas-navy);
+  color: var(--formas-white);
+  font: 600 12px/1.45 Poppins, sans-serif;
+  border-radius: 9px;
+  padding: 6px 11px;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity .16s;
+}
+.sb-pendientes:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 5px; }
+.sb-pendientes:focus-visible .sb-pista { opacity: 1; }
+@media (hover: hover) {
+  .sb-pendientes:hover .sb-pista { opacity: 1; }
+  .sb-pendientes:hover .sb-ventana { scale: 1.07; }
+}
+@keyframes sb-flota { 50% { translate: 0 -3px; } }
+body.movil .sb-pendientes { width: 54px; height: 54px; right: 78px; }
+@container (max-width: 350px) {
+  .sb-firma { letter-spacing: .1em; }
+  .sb-controles { gap: 6px; }
+  .sb-controles button { padding: 0 9px; font-size: 12px; }
+}

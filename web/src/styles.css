@@ -4299,6 +4299,10 @@ tr.fila-clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 .rc-ficha-enc { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: 8px 16px; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
 .rc-ficha-enc:hover { background: var(--ui-surface-sunken); }
 .rc-ficha-enc-cab { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+/* Usuarios (Configuración): columnas angostas; el botón de ordenar usa el mismo margen que las celdas. */
+.usuarios-tabla table.grid th:has(> .th-orden) { padding: 0; }
+.usuarios-tabla table.grid th > .th-orden { padding: 0 6px; overflow: hidden; }
+.usuarios-tabla table.grid th:first-child > .th-orden { padding-left: 14px; }
 
 /* Guardar aunque la base esté ocupada (lib.tsx, AvisoBaseOcupada): «Guardando…» chico abajo a la derecha, sin error. */
 .aviso-guardando { position: fixed; right: 16px; bottom: 16px; z-index: 99; display: inline-flex; align-items: center; gap: 8px;

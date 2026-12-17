@@ -1,7 +1,7 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { http, useAsync, useMeta, useToast, Icon, Cargando, AvisoError, tienePerfil, recordUrl } from '../lib';
-import { NombreProveedor, claveMarca } from '../proveedores';
+import { http, useAsync, useMeta, useToast, useDebounced, Icon, Cargando, AvisoError, tienePerfil, recordUrl } from '../lib';
+import { NombreProveedor, claveMarca, DatosEmpresa, buscarEmpresasElegibles, type EmpresaElegible } from '../proveedores';
 
 // Proveedores e impresores (pedido de Rodrigo del 17/12/2026: «el listado de impresores, ¿dónde está?»). Son los de los
 // desplegables de Producción, cada uno atado a su empresa del CRM: la empresa es la única fuente (mail, dirección,
@@ -36,6 +36,19 @@ export default function ProveedoresImpresoresPage() {
     return t ? delCampo.filter((o) => sinTildes(`${o.nombre} ${o.empresa ?? ''} ${o.nombre_origen ?? ''}`).includes(t) || claveMarca(o.nombre).includes(claveMarca(q))) : delCampo;
   }, [delCampo, q]);
   const repetidos = (data?.repetidos ?? []).filter((g) => g.campo === campo);
+  // Al escribir uno nuevo (pedido de Rodrigo del 17/12/2026: no duplicar): primero los que ya están en la lista y, solo si
+  // no aparece ninguno, las empresas del Hub (también clientes) para elegir una.
+  const tn = sinTildes(nuevo.trim());
+  const yaEstan = tn.length >= 2 ? delCampo.filter((o) => sinTildes(`${o.nombre} ${o.empresa ?? ''} ${o.nombre_origen ?? ''}`).includes(tn) || (claveMarca(nuevo).length >= 2 && claveMarca(o.nombre).includes(claveMarca(nuevo)))) : [];
+  const buscarEmp = useDebounced(puede && tn.length >= 2 && !yaEstan.length ? nuevo.trim() : '', 250);
+  const [empresas, setEmpresas] = useState<{ q: string; lista: EmpresaElegible[] } | null>(null);
+  useEffect(() => {
+    if (!buscarEmp) { setEmpresas(null); return; }
+    let vivo = true;
+    buscarEmpresasElegibles(buscarEmp).then((lista) => { if (vivo) setEmpresas({ q: buscarEmp, lista }); }).catch(() => { if (vivo) setEmpresas({ q: buscarEmp, lista: [] }); });
+    return () => { vivo = false; };
+  }, [buscarEmp]);
+  const sugeridas = empresas && empresas.q === buscarEmp && !yaEstan.length ? empresas.lista : [];
   const porId = new Map((data?.opciones ?? []).map((o) => [o.option_id, o]));
   const cambiarCampo = (c: Campo) => { setCampo(c); setSel(new Set()); setDestino(''); };
   const alternar = (id: string) => setSel((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -53,11 +66,11 @@ export default function ProveedoresImpresoresPage() {
     } catch (err) { toast((err as Error).message, true); }
     setOcupado(false);
   };
-  const agregar = async () => {
+  const agregar = async (companyId?: number) => {
     if (nuevo.trim().length < 2) return;
     setOcupado(true);
     try {
-      const r = await http<{ nueva: boolean; opcion: Opcion }>('POST', '/produccion/opciones', { campo, nombre: nuevo.trim() });
+      const r = await http<{ nueva: boolean; opcion: Opcion }>('POST', '/produccion/opciones', { campo, nombre: nuevo.trim(), company_id: companyId });
       toast(r.nueva ? `Agregado: ${r.opcion.nombre}` : `Ya estaba: ${r.opcion.nombre}`);
       setNuevo(''); res.reload();
     } catch (err) { toast((err as Error).message, true); }
@@ -93,10 +106,26 @@ export default function ProveedoresImpresoresPage() {
             {puede && (
               <form className="row" style={{ gap: 6 }} onSubmit={(e) => { e.preventDefault(); void agregar(); }}>
                 <input className="input" placeholder={`Nombre del ${campo} nuevo`} value={nuevo} onChange={(e) => setNuevo(e.target.value)} aria-label={`Nombre del ${campo} nuevo`} />
-                <button className="btn" disabled={ocupado || nuevo.trim().length < 2}><Icon name="plus" size={16} />Agregar</button>
+                <button className="btn" disabled={ocupado || nuevo.trim().length < 2}><Icon name="plus" size={16} />{sugeridas.length ? 'Agregar como nueva' : 'Agregar'}</button>
               </form>
             )}
           </div>
+          {puede && yaEstan.length > 0 && (
+            <div className="pi-sugerencias muted small">Ya {yaEstan.length === 1 ? 'está' : 'están'} en la lista: {yaEstan.slice(0, 6).map((o, i) => <span key={o.option_id}>{i ? ', ' : ''}<button type="button" className="link-celda" onClick={() => { setQ(nuevo.trim()); setNuevo(''); }}>{o.empresa ?? o.nombre}</button></span>)}{yaEstan.length > 6 ? '…' : ''}</div>
+          )}
+          {puede && sugeridas.length > 0 && (
+            <div className="panel pi-sugerencias">
+              <div className="panel-head"><h3>¿Es alguna de estas empresas del Hub? <span className="muted small">Elegila para no duplicarla</span></h3></div>
+              <div className="stack" style={{ gap: 4, padding: '0 16px 12px' }}>
+                {sugeridas.map((e) => (
+                  <div key={e.id} className="row" style={{ gap: 8 }}>
+                    <span className="grow stack" style={{ gap: 2 }}><span>{e.nombre}</span><span className="select-sub"><DatosEmpresa e={e} campo={campo} /></span></span>
+                    <button type="button" className="btn sm" disabled={ocupado} onClick={() => void agregar(e.id)}>Elegir</button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
           {puede && sel.size > 1 && (
             <div className="row pi-barra" style={{ gap: 8 }}>
               <span>{sel.size} elegidos. Queda:</span>

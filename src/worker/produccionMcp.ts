@@ -156,9 +156,19 @@ export const PRODUCCION_TOOLS: Tool[] = [
     description: 'Agrega un proveedor o un impresor nuevo a la lista de Producción (como escribirlo en el desplegable del tablero y tocar «Agregar»): '
       + 'queda como opción para todos y atado a su empresa del CRM (la proveedora que ya está o una nueva, tipo de relación «Proveedor»). '
       + 'Si ya hay uno con ese nombre, devuelve ese sin repetirlo (`nueva: false`). Devuelve `opcion.option_id`, que se usa en produccion_editar. '
+      + 'Antes buscá la empresa con produccion_buscar_empresa: si ya está en el CRM (aunque sea cliente), pasá su id en `company_id` y la opción queda atada a ella '
+      + '(con su nombre; la empresa suma la marca Proveedor o Impresor y sigue siendo cliente). Sin `company_id`, `nombre` es obligatorio. '
       + 'Solo con la réplica a ClickUp apagada (con la réplica prendida se agrega en ClickUp). Solo Producción y administradores.',
-    inputSchema: { type: 'object', properties: { campo: { type: 'string', enum: ['proveedor', 'impresor'] }, nombre: { type: 'string' } }, required: ['campo', 'nombre'] },
-    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/opciones', { body: { campo: a.campo, nombre: a.nombre } }),
+    inputSchema: { type: 'object', properties: { campo: { type: 'string', enum: ['proveedor', 'impresor'] }, nombre: { type: 'string' }, company_id: { type: 'integer' } }, required: ['campo'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/opciones', { body: { campo: a.campo, nombre: a.nombre, company_id: a.company_id } }),
+  },
+  {
+    name: 'produccion_buscar_empresa',
+    description: 'Busca empresas del CRM para elegir al agregar un proveedor o impresor (como el buscador de «Agregar» en Producción): todas, también los clientes, '
+      + 'por nombre (sin tildes ni forma societaria) o por CUIT. Devuelve solo id, nombre, CUIT, relación (cliente, proveedor, impresor…), en_produccion '
+      + '(si ya es proveedor y/o impresor de la lista) e igual (mismo nombre). Usá el id en produccion_agregar_opcion. Solo Producción y administradores.',
+    inputSchema: { type: 'object', properties: { q: { type: 'string', description: 'Nombre o CUIT' } }, required: ['q'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/produccion/opciones/empresas', { query: { q: String(a.q ?? '') } }),
   },
   {
     name: 'produccion_opciones',

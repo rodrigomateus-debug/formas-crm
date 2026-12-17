@@ -20,14 +20,22 @@ const nombres = (r) => r.data.results.map((x) => x.name).sort();
 
 test('proveedores e impresores: cliente que provee, Empresas para Producción y Logística, conector', async () => {
   const cliente = (await call('POST', '/records/company', { props: { name: `Cliente Solo ${RUN}` } })).data;
-  const mixto = (await call('POST', '/records/company', { props: { name: `Cliente Imprime ${RUN}`, proveedor_de: 'impresion' } })).data;
-  const prov = (await call('POST', '/records/company', { props: { name: `Proveedor Puro ${RUN}`, tipo_de_relacion: 'proveedor', proveedor_de: 'articulos' } })).data;
+  const mixto = (await call('POST', '/records/company', { props: { name: `Cliente Imprime ${RUN}`, tipo_de_relacion: 'cliente;impresor' } })).data;
+  const prov = (await call('POST', '/records/company', { props: { name: `Proveedor Puro ${RUN}`, tipo_de_relacion: 'proveedor' } })).data;
   assert.ok(cliente.id && mixto.id && prov.id);
 
-  // «Clientes y prospectos»: el cliente que imprime sigue siendo cliente. «Proveedores»: el proveedor y el cliente que imprime.
+  // «Relación» de varias opciones (17/12/2026): el cliente que imprime sigue siendo cliente y además es impresor.
   assert.deepEqual(nombres(await buscar([{ prop: '__relacion', op: 'in', values: ['cliente'] }])), [`Cliente Imprime ${RUN}`, `Cliente Solo ${RUN}`]);
-  assert.deepEqual(nombres(await buscar([{ prop: '__relacion', op: 'in', values: ['proveedor'] }])), [`Cliente Imprime ${RUN}`, `Proveedor Puro ${RUN}`]);
-  assert.deepEqual(nombres(await buscar([{ prop: 'proveedor_de', op: 'contains', value: 'impresion' }])), [`Cliente Imprime ${RUN}`]);
+  assert.deepEqual(nombres(await buscar([{ prop: '__relacion', op: 'in', values: ['proveedor'] }])), [`Proveedor Puro ${RUN}`]);
+  assert.deepEqual(nombres(await buscar([{ prop: '__relacion', op: 'in', values: ['impresor'] }])), [`Cliente Imprime ${RUN}`]);
+  assert.deepEqual(nombres(await buscar([{ prop: '__relacion', op: 'in', values: ['proveedor', 'impresor'] }])), [`Cliente Imprime ${RUN}`, `Proveedor Puro ${RUN}`]);
+  assert.deepEqual(nombres(await buscar([{ prop: '__relacion', op: 'not_in', values: ['cliente'] }])), [`Proveedor Puro ${RUN}`]);
+  // «Proveedor de» ya no está: es parte de «Relación».
+  const propsEmpresa = (await call('GET', '/meta')).data.properties.filter((p) => p.object_type === 'company');
+  assert.ok(!propsEmpresa.some((p) => p.name === 'proveedor_de'), 'Proveedor de no se ve');
+  const rel = propsEmpresa.find((p) => p.name === 'tipo_de_relacion');
+  assert.equal(rel.type, 'multienum');
+  assert.equal(rel.label, 'Relación');
 
   // Producción y Logística: solo proveedores e impresores, aunque pidan clientes.
   const sole = await usuario('sole-prov', { profile: 'produccion' });
@@ -64,8 +72,7 @@ test('proveedores e impresores: el nuevo de Producción reusa el cliente con ese
   assert.equal(r.data.opcion.company_id, cliente.id, 'atado al cliente que ya estaba, sin crear otra empresa');
   const d = (await call('GET', `/records/company/${cliente.id}`)).data;
   const despues = d.record ?? d;
-  assert.equal(despues.props.proveedor_de, 'impresion');
-  assert.ok(!despues.props.tipo_de_relacion || despues.props.tipo_de_relacion === 'cliente', 'sigue siendo cliente');
+  assert.equal(despues.props.tipo_de_relacion, 'cliente;impresor', 'sigue siendo cliente y además impresor');
   const iguales = (await call('POST', '/records/company/search', { q: `Imprenta Clara ${RUN}`, limit: 10 })).data;
   assert.equal(iguales.total, 1);
 });

@@ -778,7 +778,7 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
   const [saving, setSaving] = useState(false);
   const shown = display !== undefined ? display
     // Tipo de relación y «Proveedor de»: las marcas de color (relacionMarcas.tsx).
-    : (col === 'tipo_de_relacion' || col === 'proveedor_de') && (type === 'company' || type === 'contact') ? <MarcasRelacion props={record.props} small />
+    : col === 'tipo_de_relacion' && (type === 'company' || type === 'contact') ? <MarcasRelacion props={record.props} small />
     : type === 'order' && col === 'hs_pipeline_stage' && record.props[col] ? <EtapaPedido value={record.props[col]} label={formatValue(meta, type, col, record.props[col], record.props)} />
     : col === 'unidad_de_negocio' && unidadesDe(meta, 'order', record.props).length ? <Unidades keys={unidadesDe(meta, 'order', record.props)} />
     : prop?.type === 'owner' && record.props[col] ? <UserChip id={record.props[col]} />

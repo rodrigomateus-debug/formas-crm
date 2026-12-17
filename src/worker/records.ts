@@ -8,7 +8,7 @@ import { Meta, type Property, type Tag } from './meta';
 import { emitDealEvent } from './events';
 import { assertBuscarPedidos, esMarketing, esOperaciones, esVentas, ladoComercial, restringido, visibleSql } from './alcance';
 import { checkCreate, checkMove, requireCompany, stageAutomation, visiblePipelineIds } from './pipelines';
-import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola } from './relacion';
+import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola, tieneRelacionSql } from './relacion';
 
 // Los registros nuevos arrancan en este id para no chocar con los ids de HubSpot que trae la migración
 // (los migrados conservan su id de HubSpot, así los links y los tableros siguen andando).
@@ -806,10 +806,8 @@ async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, bind
     if (type === 'company' && esOperaciones(ctx.user)) return '1';
     const want = (f.values ?? String(f.value ?? '').split(';')).map(String).filter((v) => (RELACIONES as readonly string[]).includes(v));
     if (!want.length) return '1';
-    binds.push(...want);
-    // «Proveedores» también trae las empresas con «Proveedor de» aunque su tipo sea cliente (relacion.ts, esProveedorSql).
-    const prov = type === 'company' && want.includes('proveedor') ? ` OR ${esProveedorSql('r')}` : '';
-    const cond = `(COALESCE(NULLIF(json_extract(r.props, '$.tipo_de_relacion'), ''), 'cliente') IN (${want.map(() => '?').join(', ')})${prov})`;
+    // Una empresa puede tener varias relaciones (relacion.ts): entra si tiene alguna de las elegidas.
+    const cond = `(${want.map((v) => tieneRelacionSql('r', v as (typeof RELACIONES)[number])).join(' OR ')})`;
     return ['neq', 'not_in'].includes(f.op) ? `NOT ${cond}` : cond;
   }
   if (f.prop === '__unidad') {

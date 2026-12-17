@@ -47,7 +47,7 @@ test('La película de Mili cambia en los mismos once cortes y conserva el final 
     assert.equal(actual, funcion(dolares, 'USD'));
     assert.equal(funcion(pesos - 1), peliculas.at(-1));
     assert.ok(actual.ms > peliculas.at(-1).ms);
-    if (pesos < 43_950_000) assert.ok(actual.ms <= 7719);
+    if (pesos < 14_650_000) assert.ok(actual.ms <= 7719);
     else assert.ok(actual.ms >= 7719 + 4150 + 500);
     peliculas.push(actual);
   }

@@ -29,7 +29,7 @@ export function Steamboat({ cierre, saltear }: { cierre: Cierre; saltear: () => 
   const { victoria, importe, nombre, persona } = cierre;
   const { escena, titulo, ms } = TRAVESIAS[victoria.escena];
   const grande = conEscenario(victoria);
-  const conSilbatos = victoria.desde > 14_650_000;
+  const conSilbatos = victoria.desde >= 14_650_000;
   const [rollos, setRollos] = useState<string[]>();
   const [silbatos, setSilbatos] = useState(false);
   const [mudo, setMudo] = useState(false);

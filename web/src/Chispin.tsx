@@ -8,7 +8,7 @@ import { conEscenario, victoriaPorMonto } from './victorias';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { AvisoError, http, useMeta, useToast, Icon, fmtDate, fmtRelative, fmtMoney, fmtMoneyExact, userOf, CINTA, type CrmRecord, type Stage } from './lib';
+import { AvisoError, saludoDe, http, useMeta, useToast, Icon, fmtDate, fmtRelative, fmtMoney, fmtMoneyExact, userOf, CINTA, type CrmRecord, type Stage } from './lib';
 import { UserAvatar, etapaPedidoSlug } from './components';
 import { useFloating } from './Select';
 import { agruparProductos, svgIcono, type Subcategoria } from './iconosProducto';
@@ -617,7 +617,7 @@ export default function Chispin() {
         // Se pone los anteojos, saca el fajo y tira billetes, una vez por cada vez que mueve la mano.
         const texto = ajeno
           ? `😎💸 ¡Entró el anticipo de ${negocio}! Pedido de ${primerNombre(ajeno.name)}. ¡A producir!`
-          : ANTICIPOS[Math.floor(Math.random() * ANTICIPOS.length)](primerNombre(meta.me.name) || 'crack', negocio);
+          : ANTICIPOS[Math.floor(Math.random() * ANTICIPOS.length)](saludoDe(meta.me) || 'crack', negocio);
         setAbierto(false); setFestejando(true); setAnimo('');
         setGlobo({ tipo: 'festejo', texto });
         ponerAnteojos(true);
@@ -975,7 +975,7 @@ function PanelChispin({ dia, setDia, cerrar, esconder, animo, anteojos, acomoda,
       (e.shiftKey ? ultimo : primero)?.focus();
     }
   };
-  const nombre = primerNombre(meta.me.name);
+  const nombre = saludoDe(meta.me);
   const saludo = nombre ? `¡Hola, ${nombre}!` : '¡Hola!';
   const mensaje = dia ? 'Vamos con tus tareas' : animo === 'traga' ? '¡Idea recibida!' : animo === 'pide' ? '¿Juntamos votos?'
     : animo === 'feliz' ? '¡Idea hecha!' : anteojos ? '¡Qué buena onda!' : saludo;

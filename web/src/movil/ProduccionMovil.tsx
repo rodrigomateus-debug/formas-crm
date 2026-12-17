@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, useDebounced, Icon, Cargando, formatValue, recordUrl, userOf, type Activity } from '../lib';
+import { saludoDe, http, qs, useMeta, useToast, useDebounced, Icon, Cargando, formatValue, recordUrl, userOf, type Activity } from '../lib';
 import { Avatar, EstadoClickup, EtapaPedido, nombreEstado } from '../components';
 import { CARRILES, lindo, type Vista as VistaCrono } from '../pages/Cronograma';
 import { hoyIso } from '../pages/Recorridos';
@@ -180,7 +180,7 @@ export function HoyProduccion() {
   const fecha = new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
   return (
     <div className="m-pag">
-      <div className="m-saludo"><h1>Hola, {meta.me.name.split(' ')[0]}</h1><p className="muted">{fecha.charAt(0).toUpperCase() + fecha.slice(1)}</p></div>
+      <div className="m-saludo"><h1>Hola, {saludoDe(meta.me)}</h1><p className="muted">{fecha.charAt(0).toUpperCase() + fecha.slice(1)}</p></div>
 
       {prod.error && <Fallo error={prod.error} onReintentar={prod.recargar} />}
       {!v && !prod.error && <Cargando chico />}

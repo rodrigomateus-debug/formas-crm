@@ -12,7 +12,7 @@ import {
   vistaPrevia, type Plantilla,
 } from './plantillas';
 import {
-  aprobar, borrarCampana, cambiarCampana, cancelar, comoPlantilla, correrCampanas, crearCampana, desprogramar, devolver, duplicarCampana, enviosDeCampana, ESTADOS,
+  aprobar, apruebanPropias, borrarCampana, cambiarCampana, cancelar, comoPlantilla, correrCampanas, crearCampana, desprogramar, devolver, duplicarCampana, enviosDeCampana, ESTADOS,
   guardarTope, leerTope, listarCampanas, mandarPrueba, pausar, pedirRevision, programar, reanudar, verCampana, vistaPreviaCampana, type CuerpoCampana,
 } from './campanas';
 
@@ -27,6 +27,7 @@ import {
 // - Estado de marketing de un contacto y registrar una baja: todos menos Producción y Logística (como la tarjeta de la ficha).
 // - El resto del módulo: Marketing y los administradores. «Solo mira» las ve, pero mcp.ts le corta las que escriben.
 // - Pie legal, tope semanal, cargar supresión desde archivo y correr lo programado: solo administradores.
+// - Dar o sacar «Aprueba sus propias campañas» (marketing_aprueba_propias): solo administradores (PATCH /users, por llamarApi); mirarlo, Marketing también.
 //
 // Estas herramientas llaman directo a las funciones del módulo y no pasan por los middlewares de api.ts: no hace falta,
 // porque /marketing/* no tiene reglas de perfil en el middleware (SIN_MARKETING no lo toca), los permisos están adentro de
@@ -90,7 +91,7 @@ export const MARKETING_TOOLS: Tool[] = [
       motivos_exclusion_segmento: MOTIVOS_EXCLUSION,
       plantillas: { tipos_de_bloque: TIPOS, redes: REDES, variables: VARIABLES, max_columnas: MAX_COLUMNAS, max_kb: MAX_KB, guia: GUIA_BLOQUES },
       campanas: { estados: ESTADOS, tope_por_semana: await leerTope(env.DB),
-        flujo: 'borrador → pedir_revision → (otra persona) aprobar o devolver → programar (fecha en hora de Argentina, o ahora) → enviando → enviada. Se puede pausar, reanudar, desprogramar o cancelar.' },
+        flujo: 'borrador → pedir_revision → (otra persona, o la misma si tiene «Aprueba sus propias campañas») aprobar o devolver → programar (fecha en hora de Argentina, o ahora) → enviando → enviada. Se puede pausar, reanudar, desprogramar o cancelar.' },
       envio: 'Modo prueba: las campañas simulan el envío (no sale ningún mail a clientes) hasta que esté el envío real. Las pruebas sí llegan, solo a casillas de Formas.',
       yo: { id: ctx.user.id, nombre: ctx.user.name, perfil: ctx.user.role === 'admin' ? 'admin' : 'marketing', solo_mira: ctx.user.role === 'viewer',
         puede_cambiar_pie_tope_y_cargar_supresion: ctx.user.role === 'admin' },
@@ -545,7 +546,7 @@ export const MARKETING_TOOLS: Tool[] = [
   },
   {
     name: 'marketing_campana_estado',
-    description: 'Mueve una campaña en su flujo. accion: pedir_revision (de borrador; corre los controles), aprobar (la aprueba otra persona: no quien la armó, la cambió o pidió la revisión), '
+    description: 'Mueve una campaña en su flujo. accion: pedir_revision (de borrador; corre los controles), aprobar (la aprueba otra persona: no quien la armó, la cambió o pidió la revisión, salvo quien tenga «Aprueba sus propias campañas», ver marketing_aprueba_propias), '
       + 'devolver (con motivo, vuelve a borrador), programar (fecha "2026-12-10 09:30" en hora de Argentina, hasta 90 días, o ahora: true), desprogramar, pausar, reanudar, cancelar '
       + '(lo que no salió, no sale). Antes de aprobar o programar, confirmalo con la persona. Si el envío real está prendido (marketing_envio), programar manda mails de verdad '
       + 'y pide confirmo_real: true, que solo podés mandar si la persona lo confirmó en la conversación sabiendo a cuántos le llega.',
@@ -593,6 +594,19 @@ export const MARKETING_TOOLS: Tool[] = [
     ver: admin,
     inputSchema: { type: 'object', properties: { por_semana: { type: 'integer' } } },
     run: async (a, ctx, env) => (a.por_semana == null ? { por_semana: await leerTope(env.DB) } : guardarTope(env.DB, ctx, a)),
+  },
+  {
+    name: 'marketing_aprueba_propias',
+    description: 'Quiénes aprueban sus propias campañas (sin que tenga que aprobarlas otra persona; los controles corren igual). Sin usuario_id, '
+      + 'lo muestra. Con usuario_id y si (true o false), lo da o lo saca: solo administradores. Cuenta solo para Marketing y administradores.',
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { usuario_id: ID, si: { type: 'boolean' } } },
+    run: async (a, ctx, env, _base, exec) => {
+      if (a.usuario_id == null) return { aprueban_propias: await apruebanPropias(env.DB) };
+      if (typeof a.si !== 'boolean') throw new HttpError(400, 'Falta si: true para darlo, false para sacarlo.');
+      await llamarApi(env, ctx, exec, 'PATCH', `/users/${Number(a.usuario_id)}`, { body: { aprueba_propias_campanas: a.si } });
+      return { aprueban_propias: await apruebanPropias(env.DB) };
+    },
   },
   {
     name: 'marketing_correr_campanas',

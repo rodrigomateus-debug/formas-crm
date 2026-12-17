@@ -17,12 +17,13 @@ export const PRODUCCION_TOOLS: Tool[] = [
     name: 'produccion',
     description: 'El tablero de Producción: los PDV abiertos con sus artículos (estado, quién los tiene, cantidad, proveedor, impresor y fechas), las personas, '
       + 'las opciones de proveedor e impresor y los estados posibles. Filtros: `buscar` (texto en el PDV, el cliente o el artículo), `pedido` (id del pedido), '
-      + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `creado_desde` y `creado_hasta` (AAAA-MM-DD: solo los PDV creados en ese rango, con la fecha de creación de la pantalla; sin rango, todas las fechas, como la pantalla por defecto), `entrega_desde` y `entrega_hasta` (AAAA-MM-DD: los PDV que se entregan en ese rango, por sus entregas reales, del PDV o de sus productos sin entregar, o si no tiene ninguna la pactada; como el botón «Entrega»), `cerrados` (también los entregados y anulados, todos los creados en ese rango; sin rango, todos), `eventos` (solo los PDV de pedidos que son evento), `para_avanzar` (solo los nuevos sin tomar, como el botón «Nuevos sin tomar»), `limite` de PDV (default 30). '
+      + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `creado_desde` y `creado_hasta` (AAAA-MM-DD: solo los PDV creados en ese rango, con la fecha de creación de la pantalla; sin rango, todas las fechas, como la pantalla por defecto), `entrega_desde` y `entrega_hasta` (AAAA-MM-DD: los PDV que se entregan en ese rango, por sus entregas reales, del PDV o de sus productos sin entregar, o si no tiene ninguna la pactada; como el botón «Entrega»), `cerrados` (también los entregados y anulados, todos los creados en ese rango; sin rango, todos), `eventos` (solo los PDV de pedidos que son evento), `para_avanzar` (solo los nuevos sin tomar, como el botón «Nuevos sin tomar»), `con_mensajes` (solo los PDV cuyo pedido tiene mensajes, los de más discusión primero, como el botón «Con mensajes»), `limite` de PDV (default 30). '
       + '`comercial` (id de usuario: los PDV de los pedidos de esa persona; es el dueño del pedido, `owner_id`, el «Comercial» de la pantalla y el «Propietario» de Pedidos), '
       + '`asignado` (id de usuario: los PDV con algo asignado a esa persona de Producción, `asignados_todos`, que son ids de `personas`). '
       + 'Cada PDV trae `evento` (true si el pedido es un evento: el dato clave que Producción ve marcado con «★ Evento»), '
       + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto de «pdv»: la etiqueta «Para avanzar» de la pantalla; '
-      + 'deja de serlo cuando un producto pasa a otro estado, asignarse no alcanza) y `listo_desde` (desde cuándo espera). Los listos para avanzar vienen primero. '
+      + 'deja de serlo cuando un producto pasa a otro estado, asignarse no alcanza), `listo_desde` (desde cuándo espera) y `mensajes` (el «💬 N» de la pantalla: `total`, `conversacion`, `interno` y `ultimo`, la fecha del último; '
+      + 'el chat interno solo se cuenta para Producción, Logística, Depósito y admin; sin mensajes, null). Los listos para avanzar vienen primero. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
       + 'y dentro de cada estado juntos los del mismo proveedor (pedido al proveedor, ingreso proveedor) o impresor (en control de depósito, en el impresor, '
       + 'impresión aprobada); cada producto dice su PDV, cliente, si es evento y «2 de 3» (cuántos productos tiene el PDV). `limite` cuenta productos (default 200). '
@@ -32,6 +33,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       type: 'object',
       properties: { buscar: { type: 'string' }, pedido: { type: 'integer' }, unidades: { type: 'array', items: { type: 'string' } }, cerrados: { type: 'boolean' },
         creado_desde: { type: 'string', description: 'AAAA-MM-DD: PDV creados desde ese día.' }, creado_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV creados hasta ese día.' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' },
+        con_mensajes: { type: 'boolean', description: 'Solo los PDV cuyo pedido tiene mensajes (conversación o, para el equipo, chat interno), los de más mensajes primero.' },
         para_avanzar: { type: 'boolean', description: 'Solo los PDV listos para avanzar, que Producción todavía no arrancó (pedido en «Listo para producción» y ningún producto movido de «pdv»).' },
         entrega_desde: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega (real o, si no tiene, pactada) desde ese día.' }, entrega_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega hasta ese día.' },
         comercial: { type: 'integer', description: 'id de usuario del comercial (dueño del pedido).' }, asignado: { type: 'integer', description: 'id de usuario de quien lo produce (asignado).' }, limite: { type: 'integer' },
@@ -48,6 +50,8 @@ export const PRODUCCION_TOOLS: Tool[] = [
       if (texto) pdvs = pdvs.filter((p) => JSON.stringify(p).toLowerCase().includes(texto));
       if (a.eventos) pdvs = pdvs.filter((p) => p.evento === true);
       if (a.para_avanzar) pdvs = pdvs.filter((p) => p.para_avanzar === true);
+      const charla = (p: Record<string, unknown>) => Number((p.mensajes as { total?: number } | null)?.total ?? 0);
+      if (a.con_mensajes) pdvs = pdvs.filter((p) => charla(p) > 0);
       if (a.comercial != null) pdvs = pdvs.filter((p) => Number(p.owner_id) === Number(a.comercial));
       if (a.asignado != null) {
         const quien = ((v.personas ?? []) as Array<{ clickup_id: number; user_id: number | null }>).find((x) => Number(x.user_id) === Number(a.asignado))?.clickup_id;
@@ -75,6 +79,8 @@ export const PRODUCCION_TOOLS: Tool[] = [
       const limite = Math.min(Math.max(Number(a.limite) || 30, 1), 200);
       // Los listos para avanzar, primero (los que esperan hace más, antes), como en la pantalla.
       pdvs = [...pdvs.filter((p) => p.para_avanzar === true).sort((x, y) => String(x.listo_desde ?? '').localeCompare(String(y.listo_desde ?? ''))), ...pdvs.filter((p) => p.para_avanzar !== true)];
+      // «Con mensajes»: los de más discusión primero (como el botón de la pantalla).
+      if (a.con_mensajes) pdvs.sort((x, y) => charla(y) - charla(x));
       return { ...v, total: pdvs.length, para_avanzar: pdvs.filter((p) => p.para_avanzar === true).length, pdvs: pdvs.slice(0, limite) };
     },
   },

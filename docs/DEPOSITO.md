@@ -170,8 +170,10 @@ Si el pedido tiene bocetos cargados (bocetos.ts), la tarjeta los muestra para qu
   del artículo en Producción o porque su nombre empieza con el del producto del pedido.
 - **Generales**: arriba de los productos, «Bocetos del PDV». Son los que no tienen producto y los atados a uno que no se
   encuentra en Producción (para que no se pierdan). Uno atado a un artículo que se mueve otro día queda en esa tarjeta.
-- De cada producto, solo la **última versión**. Dice si es de referencia o técnico, la versión y si está aprobado o para
-  aprobar. Las imágenes van con miniatura; los PDF, con el ícono. Se abren en otra pestaña.
+- De cada producto, solo la **última versión**, con su miniatura (la imagen o la primera hoja del PDF). No dice si está
+  aprobado (Rodrigo: «simplemente que le aparezca el boceto»). Al tocarlo se abre el visor encima de la pantalla con el
+  boceto entero: todas las hojas del PDF (pdf.js, `VistaPdf` de pages/Bocetos.tsx) o la imagen; se cierra con la X, tocando
+  afuera o con Esc, y «Abrir aparte» lo abre en otra pestaña.
 - El archivo sale de Drive por `GET /api/deposito/bocetos/:id` (la mesa no tiene acceso a la unidad de Drive), solo para
   pedidos que pasan por el depósito y para los perfiles que ven «Hoy en el depósito». Claude los ve en `deposito_dia` y
   `deposito_buscar_pdv` (campo `bocetos` del producto y de la tarjeta). Prueba: `test/deposito-bocetos.test.mjs`.

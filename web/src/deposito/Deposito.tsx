@@ -3,6 +3,8 @@ import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, U
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
+import { BotonCerrar } from '../botones';
+import { VistaPdf } from '../pages/Bocetos';
 import './deposito.css';
 
 // «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
@@ -932,27 +934,83 @@ function FotoRealCtl({ t, p, controla, onCambio }: { t: Tarjeta; p: Producto; co
   return <label className="dep-bultos-prod vacio dep-foto-real-btn"><Icon name="camera" size={18} />Foto real{input}</label>;
 }
 
-// Los bocetos (Rodrigo 17/12/2026: «para control del depo»): cada uno se abre en otra pestaña. Las imágenes con su miniatura;
-// los PDF, con el ícono. Dice si es la referencia o el técnico, la versión y si ya está aprobado.
+// Los bocetos (Rodrigo 17/12/2026: «para control del depo»): la miniatura (la imagen, o la primera hoja del PDF) y, al
+// tocarla, el visor con el boceto entero (todas las hojas del PDF). No dice si está aprobado: en la mesa solo se mira.
 function BocetosLista({ lista, conProducto }: { lista: Boceto[]; conProducto?: boolean }) {
+  const [abierto, setAbierto] = useState<Boceto | null>(null);
   return (
-    <ul className="dep-bocetos">
-      {lista.map((b) => {
-        const img = !!b.mime?.startsWith('image/');
-        return (
+    <>
+      <ul className="dep-bocetos">
+        {lista.map((b) => (
           <li key={b.id}>
-            <a className="dep-boceto" href={b.url} target="_blank" rel="noreferrer" title={`Abrir ${b.nombre}`}>
-              <span className={`dep-boceto-mini${img ? '' : ' pdf'}`}>{img ? <img src={b.url} alt="" loading="lazy" /> : <><Icon name="boceto" size={20} /><small>PDF</small></>}</span>
+            <button type="button" className="dep-boceto" onClick={() => setAbierto(b)} aria-label={`Ver el boceto${b.producto && conProducto ? ` de ${lindo(b.producto)}` : ''}`}>
+              <span className="dep-boceto-mini">{esImagenBoceto(b) ? <img src={b.url} alt="" loading="lazy" /> : <MiniPdfBoceto url={b.url} />}</span>
               <span className="dep-boceto-txt">
-                <b>{b.tipo === 'referencia' ? 'Boceto de referencia' : 'Boceto técnico'}{b.version > 1 ? ` · v${b.version}` : ''}</b>
-                {conProducto && b.producto && <span>{lindo(b.producto)}</span>}
-                <span className={`dep-boceto-estado${b.estado === 'aprobado' ? ' ok' : ''}`}>{b.estado === 'aprobado' ? '✓ Aprobado' : 'Para aprobar'}</span>
+                <b>Boceto</b>
+                {conProducto && b.producto ? <span>{lindo(b.producto)}</span> : <span>Tocá para verlo</span>}
               </span>
-            </a>
+            </button>
           </li>
-        );
-      })}
-    </ul>
+        ))}
+      </ul>
+      {abierto && <VisorBoceto b={abierto} onClose={() => setAbierto(null)} />}
+    </>
+  );
+}
+const esImagenBoceto = (b: Boceto) => !!b.mime?.startsWith('image/');
+
+// La primera hoja de un PDF, chiquita (pdf.js se carga solo cuando hace falta). Queda guardada mientras la pantalla esté abierta.
+const minisPdf = new Map<string, string>();
+function MiniPdfBoceto({ url }: { url: string }) {
+  const [src, setSrc] = useState(() => minisPdf.get(url) ?? null);
+  useEffect(() => {
+    if (src) return;
+    let vivo = true;
+    (async () => {
+      try {
+        const pdfjs = await import('pdfjs-dist');
+        pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+        const res = await fetch(url, { credentials: 'same-origin', headers: cabecerasVerComo() });
+        if (!res.ok) return;
+        const doc = await pdfjs.getDocument({ data: new Uint8Array(await res.arrayBuffer()) }).promise;
+        const page = await doc.getPage(1);
+        const vp = page.getViewport({ scale: 160 / page.getViewport({ scale: 1 }).width });
+        const canvas = document.createElement('canvas');
+        canvas.width = vp.width; canvas.height = vp.height;
+        await page.render({ canvasContext: canvas.getContext('2d')!, viewport: vp }).promise;
+        await doc.destroy();
+        const dato = canvas.toDataURL('image/jpeg', 0.8);
+        minisPdf.set(url, dato);
+        if (vivo) setSrc(dato);
+      } catch { /* sin miniatura: queda el ícono */ }
+    })();
+    return () => { vivo = false; };
+  }, [url, src]);
+  return src ? <img src={src} alt="" /> : <span className="dep-boceto-pdf"><Icon name="boceto" size={20} /><small>PDF</small></span>;
+}
+
+// El boceto entero, encima de la pantalla: el PDF con todas sus hojas (pdf.js, igual en la compu y en el celular) o la
+// imagen. Se cierra con la X, tocando afuera o con Esc.
+function VisorBoceto({ b, onClose }: { b: Boceto; onClose: () => void }) {
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', tecla);
+    return () => window.removeEventListener('keydown', tecla);
+  }, [onClose]);
+  return (
+    <div className="dep-visor-fondo" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="dep-visor" role="dialog" aria-modal="true" aria-label="Boceto">
+        <div className="dep-visor-cab">
+          <b>{b.producto ? `Boceto · ${lindo(b.producto)}` : 'Boceto'}</b>
+          <a className="dep-link" href={b.url} target="_blank" rel="noreferrer"><Icon name="external" size={16} />Abrir aparte</a>
+          <BotonCerrar onClick={onClose} autoFocus />
+        </div>
+        <div className="dep-visor-cuerpo">
+          {esImagenBoceto(b) ? <img src={b.url} alt="Boceto" />
+            : <VistaPdf url={b.url} paginas={200} cargando="Cargando el boceto…" ayuda="Probá con «Abrir aparte»." />}
+        </div>
+      </div>
+    </div>
   );
 }
 

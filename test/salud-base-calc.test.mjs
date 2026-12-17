@@ -103,3 +103,29 @@ test('tareas programadas que dejaron de correr: rojo a los 25 minutos', () => {
   assert.ok(evaluarBase(inf(), [], [], CAMP, AHORA, '2026-12-17T07:20:00Z').alertas.some((a) => a.clave === 'tareas_paradas'));
   assert.equal(evaluarBase(inf(), [], [], CAMP, AHORA, null).semaforo, 'rojo');
 });
+
+test('integraciones: crítica que falla es rojo, otra amarillo, aviso y clave por vencer', () => {
+  const i = (extra) => ({ clave: 'x', nombre: 'X', critica: false, configurada: true, ok: true, detalle: 'Anda.', ...extra });
+  assert.equal(evaluarBase(inf({ integraciones: [i({}), i({ configurada: false, ok: false })] }), [], [], CAMP, AHORA).semaforo, 'verde');
+  assert.equal(evaluarBase(inf({ integraciones: [i({ critica: true, ok: false, detalle: 'Rechazó la clave' })] }), [], [], CAMP, AHORA).semaforo, 'rojo');
+  assert.equal(evaluarBase(inf({ integraciones: [i({ ok: false })] }), [], [], CAMP, AHORA).semaforo, 'amarillo');
+  assert.equal(evaluarBase(inf({ integraciones: [i({ aviso: 'Usó 90 %' })] }), [], [], CAMP, AHORA).alertas[0].nivel, 'amarillo');
+  const vence = evaluarBase(inf({ integraciones: [i({ vence: '2026-12-19T00:00:00Z' })] }), [], [], CAMP, AHORA).alertas[0];
+  assert.equal(vence.clave, 'vence:x');
+  assert.equal(vence.nivel, 'rojo');
+});
+
+test('desde afuera: Hub caído, publicación fallida, respaldo viejo y certificado', () => {
+  const ex = (extra) => ({ health: { status: 200, ms: 100 }, certVence: '2027-03-01T00:00:00Z', cfTokenVence: null, workflows: [
+    { nombre: 'Probar y publicar', at: '2026-12-17T06:00:00Z', conclusion: 'success', ultimoBien: '2026-12-17T06:00:00Z' },
+    { nombre: 'Respaldo de la base', at: '2026-12-17T07:43:00Z', conclusion: 'success', ultimoBien: '2026-12-17T07:43:00Z' }], ...extra });
+  assert.equal(evaluarBase(inf({ externo: ex({}) }), [], [], CAMP, AHORA).semaforo, 'verde');
+  assert.ok(evaluarBase(inf({ externo: ex({ health: { status: 'fetch failed', ms: 10000 } }) }), [], [], CAMP, AHORA).alertas.some((a) => a.clave === 'externo_health'));
+  const wf = ex({}).workflows;
+  wf[0] = { ...wf[0], conclusion: 'failure' };
+  wf[1] = { ...wf[1], ultimoBien: '2026-12-15T12:00:00Z' };
+  const r = evaluarBase(inf({ externo: ex({ workflows: wf }) }), [], [], CAMP, AHORA);
+  assert.ok(r.alertas.some((a) => a.clave === 'wf_publicar' && a.nivel === 'rojo'));
+  assert.ok(r.alertas.some((a) => a.clave === 'wf_respaldo' && a.nivel === 'amarillo'));
+  assert.ok(evaluarBase(inf({ externo: ex({ certVence: '2026-12-20T00:00:00Z' }) }), [], [], CAMP, AHORA).alertas.some((a) => a.clave === 'cert'));
+});

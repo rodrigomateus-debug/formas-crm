@@ -199,7 +199,7 @@ if (repo) {
     } catch (e) { problemas.push(`el workflow ${nombre}: ${e.message}`); }
   }
 }
-console.log(`\nDesde afuera: /health ${externo.health?.status ?? '-'} en ${externo.health?.ms ?? '-'} ms, certificado hasta ${externo.certVence?.slice(0, 10) ?? '?'}, token de Cloudflare hasta ${externo.cfTokenVence?.slice(0, 10) ?? 'sin vencimiento'}.`);
+console.log(`\nDesde afuera: /health ${externo.health?.status ?? '-'} en ${externo.health?.ms ?? '-'} ms, certificado hasta ${externo.certVence?.slice(0, 10) ?? '?'}, token de Cloudflare ${externo.cfTokenVence ? `hasta ${externo.cfTokenVence.slice(0, 10)}` : "sin vencimiento"}.`);
 for (const w of externo.workflows) console.log(`${w.nombre}: ${w.conclusion ?? '?'} (${w.at?.slice(0, 16) ?? '-'}), último bien ${w.ultimoBien?.slice(0, 16) ?? '-'}`);
 
 // 8. Al Hub.

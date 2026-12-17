@@ -14,6 +14,7 @@ interface Respuesta {
   semaforo: 'verde' | Nivel; alertas: Alerta[]; limiteBytes: number;
   informe: {
     at: string; base: { bytes: number | null; tablas: number | null }; consultas: Consulta[]; minutosOcupados: number; corrida: string | null;
+    integraciones?: Array<{ clave: string; nombre: string; critica: boolean; configurada: boolean; ok: boolean; detalle: string; aviso?: string; vence?: string | null }>;
     worker?: { medido: boolean; porEstado: Array<{ estado: string; pedidos: number }>; cpuP99: number };
     sobrecargas?: { medido: boolean; total24: number; donde: Array<{ origen: string; donde: string; nombre?: string | null; n: number }> };
   } | null;
@@ -85,6 +86,30 @@ function Ocupada({ donde }: { donde: NonNullable<NonNullable<Respuesta['informe'
         ))}</tbody>
       </table></div>
       <div className="small muted">{totalTexto(filas.length, donde.length, 'lugar', 'lugares')}</div>
+    </div>
+  );
+}
+
+function Conexiones({ lista }: { lista: NonNullable<NonNullable<Respuesta['informe']>['integraciones']> }) {
+  const estado = (i: (typeof lista)[number]) => (!i.configurada ? 3 : !i.ok ? 0 : i.aviso ? 1 : 2);
+  const { filas, orden, setOrden } = useOrden(lista, {
+    nombre: (i) => i.nombre, estado, vence: (i) => i.vence ?? null,
+  }, { col: 'estado', dir: 'asc' }, 'salud-base-conexiones');
+  return (
+    <div className="stack">
+      <div className="table-wrap"><table className="grid">
+        <thead><tr><ThCol col="nombre" orden={orden} onOrden={setOrden}>Servicio</ThCol><ThCol col="estado" orden={orden} onOrden={setOrden}>Estado</ThCol>
+          <th className="nosort">Detalle</th><ThCol col="vence" orden={orden} onOrden={setOrden}>Vence la clave</ThCol></tr></thead>
+        <tbody>{filas.map((i) => (
+          <tr key={i.clave}>
+            <td>{i.nombre}{i.critica && <span className="small muted"> · frena el trabajo</span>}</td>
+            <td>{!i.configurada ? <span className="small muted">Sin configurar</span> : !i.ok ? <span className="tag bad">No anda</span> : i.aviso ? <span className="tag warn">Mirar</span> : <span className="tag ok">Anda</span>}</td>
+            <td className="small" style={{ whiteSpace: 'normal', maxWidth: 460 }}>{i.aviso ?? i.detalle}</td>
+            <td className="small">{i.vence ? fmtDate(i.vence) : '—'}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+      <div className="small muted">{totalTexto(filas.length, lista.length, 'servicio', 'servicios')} · se prueban una vez por día, sin cambiar nada</div>
     </div>
   );
 }
@@ -177,6 +202,10 @@ export default function SolidezBase() {
           {ver && <>
             <h3 style={{ margin: '8px 0 0' }}>Consultas más pesadas</h3>
             <Consultas consultas={inf?.consultas ?? []} />
+            {!!inf?.integraciones?.length && <>
+              <h3 style={{ margin: '8px 0 0' }}>Conexiones con otros servicios</h3>
+              <Conexiones lista={inf.integraciones} />
+            </>}
             {!!inf?.sobrecargas?.donde.length && <>
               <h3 style={{ margin: '8px 0 0' }}>«Base ocupada» en 24 h</h3>
               <Ocupada donde={inf.sobrecargas.donde} />

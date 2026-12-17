@@ -153,9 +153,23 @@ console.log('\n«Base ocupada» por día y origen:');
 for (const r of sobrecargas.porDia) console.log(r.dia, r.origen, r.n);
 if (!sobrecargas.porDia.length) console.log('ninguna');
 
-// 6. Al Hub.
+// 6. El Worker: pedidos y errores por estado (excepción, límite de CPU o memoria) de las últimas 24 horas, y el tiempo de
+// CPU (p50 y p99, en microsegundos). Un «exceededResources» es una pantalla o tarea que Cloudflare cortó.
+const wk = (await gql('los errores del Worker', `query($a:String!,$s:String!,$g:Time!,$l:Time!){viewer{accounts(filter:{accountTag:$a}){
+  workersInvocationsAdaptive(limit:100,filter:{scriptName:$s,datetime_geq:$g,datetime_leq:$l}){dimensions{status} sum{requests errors subrequests} quantiles{cpuTimeP50 cpuTimeP99}}}}}`,
+{ a: acc, s: process.env.WORKER_NOMBRE ?? 'formas-crm', g: desde24, l: ahora.toISOString() }))?.workersInvocationsAdaptive;
+const worker = wk ? {
+  medido: true,
+  porEstado: wk.map((r) => ({ estado: r.dimensions.status, pedidos: r.sum.requests, errores: r.sum.errors, subpedidos: r.sum.subrequests })),
+  cpuP50: Math.max(0, ...wk.map((r) => r.quantiles?.cpuTimeP50 ?? 0)), cpuP99: Math.max(0, ...wk.map((r) => r.quantiles?.cpuTimeP99 ?? 0)),
+} : { medido: false, porEstado: [], cpuP50: 0, cpuP99: 0 };
+console.log('\nWorker en 24 h (estado, pedidos, errores):');
+for (const r of worker.porEstado) console.log(r.estado, r.pedidos, r.errores);
+console.log(`CPU p50 ${(worker.cpuP50 / 1000).toFixed(1)} ms, p99 ${(worker.cpuP99 / 1000).toFixed(1)} ms.`);
+
+// 7. Al Hub.
 const informe = {
-  base: { bytes: db.bytes, tablas: db.tablas }, dias, picos, minutosOcupados, minutosMedidos: minutos.size, consultas, problemas, sobrecargas,
+  base: { bytes: db.bytes, tablas: db.tablas }, dias, picos, minutosOcupados, minutosMedidos: minutos.size, consultas, problemas, sobrecargas, worker,
   corrida: process.env.BASE_CORRIDA || null,
 };
 if (soloMirar) {

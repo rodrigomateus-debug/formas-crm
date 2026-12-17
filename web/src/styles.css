@@ -1237,6 +1237,26 @@ table.prod-grid tr.prod-art-talle td.prod-nombre::after { width: 44px; border-to
 /* La pieza de un kit, un escalón adentro del kit (como un talle). */
 table.prod-grid tr.prod-art-pieza .prod-art-t { padding-left: 50px; }
 table.prod-grid tr.prod-art-pieza td.prod-nombre::after { width: 44px; border-top-style: dashed; }
+/* Subartículos (Rodrigo 17/12/2026): lo que se creó desde otro artículo cuelga de él, un escalón más adentro, con su propia
+   línea que baja desde la foto del artículo y termina en el último subartículo. El artículo tiene la flecha para plegarlos. */
+table.prod-grid tr.prod-art-con-sub .prod-art-t { padding-left: 50px; gap: 4px; }
+table.prod-grid tr.prod-art-sub .prod-art-t { padding-left: 100px; }
+table.prod-grid tr.prod-art-sub td.prod-nombre::after { left: 90px; width: 10px; }
+table.prod-grid tr.prod-art-sub td.prod-nombre .prod-art-t::before { content: ''; position: absolute; left: 90px; top: 0; bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }
+table.prod-grid tr.prod-art-sub.ultimo-sub td.prod-nombre .prod-art-t::before { bottom: 50%; }
+table.prod-grid tr.prod-art-con-sub td.prod-nombre .prod-art-t::after { content: ''; position: absolute; left: 90px; top: 50%; bottom: 0; border-left: 1.5px solid var(--ui-line-strong); }
+table.prod-grid tr.prod-art-con-sub:not(:has(+ tr.prod-art-sub)) td.prod-nombre .prod-art-t::after { display: none; }
+/* Lo que más se usa del artículo, debajo del nombre: «+ Subartículo», «Impresor» (mail) y, en un subartículo, «Editar». */
+.prod-art-acc { display: flex; align-items: center; gap: 2px; margin-left: -6px; margin-top: 1px; opacity: .8; }
+tr:hover .prod-art-acc, .prod-art-acc:focus-within { opacity: 1; }
+.prod-art-acc .btn.xs.prod-acc-btn { height: 22px; width: auto; padding: 0 6px; white-space: nowrap; gap: 3px; font-size: 11.5px; color: var(--ui-ink-2); font-weight: 500; }
+.prod-art-acc .prod-acc-btn:hover { color: var(--ui-ink); }
+/* El «Editar» del subartículo: la foto arriba, el nombre y, al final y separado, borrar. */
+.sub-editar { display: flex; flex-direction: column; gap: 14px; }
+.sub-foto { display: flex; align-items: center; gap: 12px; }
+.sub-foto-acc { display: flex; gap: 6px; flex-wrap: wrap; }
+.sub-borrar { border-top: 1px solid var(--ui-line); padding-top: 12px; }
+.sub-borrar-ok { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .prod-hijo-nota { position: absolute; top: 6px; right: 0; }
 .prod-hijo-nota:empty { display: none; }
 .prod-hijo-nota .nota-prod-mas { background: var(--ui-surface); }

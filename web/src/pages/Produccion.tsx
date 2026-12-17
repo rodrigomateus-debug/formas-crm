@@ -1,4 +1,5 @@
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, tienePerfil, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
 import { ChipFiltro } from '../botones';
@@ -46,6 +47,7 @@ interface Articulo {
   grupo?: string | null;           // los talles del mismo producto comparten la clave y vienen seguidos, en el orden de los talles
   kit?: { task_id: string; nombre: string } | null;   // pieza de un kit que se compra entero y Producción desglosa (kitsDesglosados)
   piezas?: number;   // kit con piezas: su estado sale de ellas (estadoDeKit) y no se cambia a mano
+  de?: string;       // subartículo creado desde otro artículo (pieza de un kit): el task_id del artículo del que cuelga
   np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (se carga en los productos del pedido)
 }
 // Un producto con talles (talles.ts): el nombre sin el talle y el costo del logo del producto entero.
@@ -95,7 +97,8 @@ interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados:
 // `replica_clickup` apagada: el Hub es la fuente de Producción y no se escribe ni se lee ClickUp (produccionhub.ts).
 interface ConfigProduccion { unidades: string[]; replica_clickup?: boolean; hub_desde?: string | null }
 // 'pieza': no es un campo, es «Agregar pieza» en el artículo de un kit (valor: el nombre; POST /produccion/:task/piezas).
-type Campo = 'pieza' | 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
+// 'pieza_nombre', 'pieza_foto' (FormData o null) y 'pieza_borrar': el «Editar» de un subartículo (PATCH/DELETE /produccion/:task/pieza y /foto).
+type Campo = 'pieza' | 'pieza_nombre' | 'pieza_foto' | 'pieza_borrar' | 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
 
 const UNIDADES = [
   { value: 'FORMAS SHOP', label: 'Formas Shop' }, { value: 'CORPORATE', label: 'Corporate' },
@@ -359,6 +362,16 @@ export default function ProduccionPage() {
         const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('POST', `/produccion/${encodeURIComponent(taskId)}/piezas`, { nombre: valor }));
         ponerPdv(r, ultimo, consulta);
         toast(`Listo: ${String(valor)} quedó como pieza del kit`);
+      } catch (e) { toast((e as Error).message, true); throw e; }
+      return;
+    }
+    if (campo === 'pieza_nombre' || campo === 'pieza_foto' || campo === 'pieza_borrar') {
+      const ruta = `/produccion/${encodeURIComponent(taskId)}/${campo === 'pieza_foto' ? 'foto' : 'pieza'}`;
+      const metodo = campo === 'pieza_nombre' ? 'PATCH' : campo === 'pieza_borrar' || valor == null ? 'DELETE' : 'POST';
+      try {
+        const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>(metodo, ruta, campo === 'pieza_nombre' ? { nombre: valor } : campo === 'pieza_foto' ? valor ?? undefined : undefined));
+        ponerPdv(r, ultimo, consulta);
+        toast(campo === 'pieza_borrar' ? 'Listo: se borró el subartículo' : campo === 'pieza_nombre' ? 'Listo: nombre cambiado' : valor == null ? 'Listo: se sacó la foto' : 'Listo: foto cargada');
       } catch (e) { toast((e as Error).message, true); throw e; }
       return;
     }
@@ -735,7 +748,7 @@ function ConfigUnidades({ config, onGuardado }: { config: ConfigProduccion; onGu
 
 // El mail al impresor (lo que hacía el bot de ClickUp para Ceci y Sole): el Hub lo arma con los artículos del PDV que van
 // a ese impresor y lo abre en Gmail, listo para revisar y mandar. No se manda solo.
-function BotonMailImpresor({ a }: { a: { task_id: string; nombre: string } }) {
+function BotonMailImpresor({ a, conTexto }: { a: { task_id: string; nombre: string }; conTexto?: boolean }) {
   const toast = useToast();
   const abrir = async () => {
     const w = window.open('', '_blank');
@@ -744,7 +757,8 @@ function BotonMailImpresor({ a }: { a: { task_id: string; nombre: string } }) {
       if (w) w.location.href = r.gmail_url; else window.open(r.gmail_url, '_blank');
     } catch (e) { w?.close(); toast((e as Error).message, true); }
   };
-  return <button type="button" className="btn ghost xs" onClick={abrir} title="Mail al impresor (se abre en Gmail para revisar y mandar)" aria-label={`Mail al impresor de ${a.nombre}`}><Icon name="email" size={14} /></button>;
+  return <button type="button" className={`btn ghost xs${conTexto ? ' prod-acc-btn' : ''}`} onClick={(e) => { e.stopPropagation(); abrir(); }} title="Mail al impresor (se abre en Gmail para revisar y mandar)" aria-label={`Mail al impresor de ${a.nombre}`}>
+    <Icon name="email" size={conTexto ? 13 : 14} />{conTexto && 'Impresor'}</button>;
 }
 
 // «Reportar un problema» (No conformidades, NoConformidades.tsx): la carga con el pedido y este artículo ya elegidos.
@@ -1253,6 +1267,10 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
   // Los productos con talles abiertos (su rama con cada talle), mientras se está en la pantalla. Arrancan cerrados.
   const [talles, setTalles] = useState<Set<string>>(new Set());
   const alternarTalles = (k: string) => setTalles((x) => { const n = new Set(x); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  // Los artículos con subartículos plegados (Rodrigo 17/12/2026: «que se puedan colapsar, como el PDV con sus artículos»).
+  // Arrancan abiertos, mientras se está en la pantalla.
+  const [plegados, setPlegados] = useState<Set<string>>(new Set());
+  const alternarPlegado = (k: string) => setPlegados((x) => { const n = new Set(x); if (n.has(k)) n.delete(k); else n.add(k); return n; });
   // Las casillas de editar en lote (null: no se edita en lote). La del PDV elige todos sus artículos que se ven.
   const mios = marcados == null ? null : new Set(marcados ? marcados.split(',') : []);
   const casilla = (ids: string[], label: string) => mios && marcar
@@ -1314,8 +1332,11 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
         </td>}
         <td>{p.url && <a href={p.url} target="_blank" rel="noreferrer" className="btn ghost xs" title="Abrir en ClickUp" aria-label={`Abrir PDV ${p.npdv} en ClickUp`}><Icon name="external" size={14} /></a>}</td>
       </tr>
-      {abierto && productos.map((x) => (x.k === 'art'
-        ? <FilaArticulo key={x.a.task_id} casilla={casilla([x.a.task_id], `Elegir ${x.a.nombre}`)} marcada={!!mios?.has(x.a.task_id)} a={x.a} p={p} v={v} ed={ed} editar={editar} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas} />
+      {abierto && productos.map((x, i) => (x.k === 'art'
+        ? (x.a.de && plegados.has(x.a.de) ? null
+          : <FilaArticulo key={x.a.task_id} casilla={casilla([x.a.task_id], `Elegir ${x.a.nombre}`)} marcada={!!mios?.has(x.a.task_id)} a={x.a} p={p} v={v} ed={ed} editar={editar} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas}
+            plegado={x.a.piezas ? plegados.has(x.a.task_id) : undefined} onPlegar={() => alternarPlegado(x.a.task_id)}
+            ultimoSub={!!x.a.de && (() => { const sig = productos[i + 1]; return !sig || sig.k !== 'art' || sig.a.de !== x.a.de; })()} />)
         : <Fragment key={`g-${x.clave}`}>
           <FilaGrupoTalles casilla={casilla(x.talles.map((a) => a.task_id), `Elegir ${x.nombre} (todos sus talles)`)} marcada={x.talles.some((a) => mios?.has(a.task_id))} g={x} p={p} v={v} ed={ed} editarGrupo={editarGrupo} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas}
             abierto={talles.has(x.clave)} onToggle={() => alternarTalles(x.clave)} />
@@ -1330,22 +1351,30 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
 
 // `enGrupo`: un talle de un producto con talles, en su rama: el talle grande y el nombre en gris (el producto ya lo dice
 // arriba); sin los avisos del producto, que van en el renglón del producto.
-function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, listo, clic, cls, ocultas, enGrupo }: {
-  casilla?: ReactNode; marcada?: boolean; a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; provs: ReactNode; imps: ReactNode; listo: boolean;
-  clic?: (e: React.MouseEvent) => void; cls: string; ocultas: string; enGrupo?: boolean;
+// `plegado`/`onPlegar`: el artículo tiene subartículos y se pueden plegar; `ultimoSub`: el último subartículo de su artículo
+// (la línea que baja del artículo termina ahí).
+function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, listo, clic, cls, ocultas, enGrupo, plegado, onPlegar, ultimoSub }: {
+  casilla?: ReactNode; marcada?: boolean; a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void; provs: ReactNode; imps: ReactNode; listo: boolean;
+  clic?: (e: React.MouseEvent) => void; cls: string; ocultas: string; enGrupo?: boolean; plegado?: boolean; onPlegar?: () => void; ultimoSub?: boolean;
 }) {
   const ver = verCol(ocultas);
   const set = (c: Campo) => (x: unknown) => editar(p, a.task_id, c, x);
   const artListo = ['listo para entergar', 'entregados'].includes(a.estado);
   const atras = (f: string | null) => !!f && f < hoyIso() && !artListo && !listo;
   return (
-    <tr className={`prod-art${enGrupo ? ' prod-art-talle' : ''}${a.kit ? ' prod-art-pieza' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}${marcada ? ' lote' : ''}${cls}`} onClick={clic}>
+    <tr className={`prod-art${enGrupo ? ' prod-art-talle' : ''}${a.de ? ' prod-art-sub' : a.kit ? ' prod-art-pieza' : ''}${plegado !== undefined ? ' prod-art-con-sub' : ''}${ultimoSub ? ' ultimo-sub' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}${marcada ? ' lote' : ''}${cls}`} onClick={clic}>
       {casilla}
       <td className="prod-nombre">{enGrupo
         ? <div className="prod-art-t"><span className="prod-talle grande" title={`Talle ${a.talle}`}>{a.talle}</span><span className="ellipsis muted small" title={a.nombre}>{a.nombre}</span></div>
-        : <div className="prod-art-t"><FotoProducto url={a.foto} nombre={a.nombre} />
+        : <div className="prod-art-t">
+          {plegado !== undefined && <button type="button" className="btn ghost xs prod-talles-btn" onClick={(e) => { e.stopPropagation(); onPlegar?.(); }} aria-expanded={!plegado}
+            aria-label={`${plegado ? 'Ver' : 'Plegar'} los subartículos de ${a.nombre}`} title={plegado ? 'Ver los subartículos' : 'Plegar los subartículos'}><Flecha abierto={!plegado} /></button>}
+          <FotoProducto url={a.foto} nombre={a.nombre} />
           {/* El nombre con todo el ancho y, abajo, los avisos (logo, costo del logo, notas): antes iban al lado y lo tapaban. */}
-          <div className="prod-art-txt"><span className="ellipsis" title={a.nombre}>{a.nombre}</span><ChipsArticulo a={a} p={p} v={v} /></div></div>}</td>
+          <div className="prod-art-txt"><span className="ellipsis" title={a.nombre}>{a.nombre}</span><ChipsArticulo a={a} p={p} v={v} />
+            {/* Lo que más se usa, a mano debajo del nombre (Rodrigo 17/12/2026): agregar un subartículo, el mail al impresor y,
+                en un subartículo, «Editar» (foto, nombre y borrar). «Reportar un problema» queda al final de la fila. */}
+            <AccionesArticulo a={a} p={p} v={v} ed={ed} editar={editar} /></div></div>}</td>
       {ver('creado') && <td />}
       {ver('estado') && <td title={a.piezas ? 'El estado del kit sale de sus piezas: se cambia el de cada pieza.' : undefined}><EstadoCelda a={a} v={v} editable={ed && !a.piezas} onChange={set('estado')} /></td>}
       {ver('asignado') && <td><Asignados ids={a.asignados} personas={v.personas} editable={v.puede_editar} onChange={set('asignados')} label={a.nombre} /></td>}
@@ -1361,13 +1390,81 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
       {ver('retiro_impresor') && <td><FechaCelda valor={a.retiro_impresor} editable={ed} onChange={set('retiro_impresor')} label={`Retiro del impresor de ${a.nombre}`} /></td>}
       {ver('ingreso_impresor') && <td><FechaCelda valor={a.ingreso_impresor} editable={ed} onChange={set('ingreso_impresor')} label={`Ingreso del impresor de ${a.nombre}`} /></td>}
       <td><span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
-        {ed && !enGrupo && !a.kit && !a.grupo && !CERRADOS.includes(a.estado) && <BotonPieza a={a} agregar={(nombre) => editar(p, a.task_id, 'pieza', nombre)} />}
-        {v.puede_editar && a.impresor && !CERRADOS.includes(a.estado) && <BotonMailImpresor a={a} />}
+        {enGrupo && v.puede_editar && a.impresor && !CERRADOS.includes(a.estado) && <BotonMailImpresor a={a} />}
         {p.record_id && !enGrupo && <BotonNc a={a} p={p} />}
         {a.url && <a href={a.url} target="_blank" rel="noreferrer" className="btn ghost xs" title="Abrir en ClickUp" aria-label={`Abrir ${a.nombre} en ClickUp`}><Icon name="external" size={14} /></a>}
       </span></td>
     </tr>
   );
+}
+
+function AccionesArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void }) {
+  const abierto = !CERRADOS.includes(a.estado);
+  const pieza = ed && !a.kit && !a.de && !a.grupo && abierto;
+  const mail = v.puede_editar && !!a.impresor && abierto;
+  const editarSub = ed && !!a.de;
+  if (!pieza && !mail && !editarSub) return null;
+  return <div className="prod-art-acc" onClick={(e) => e.stopPropagation()}>
+    {editarSub && <BotonEditarSub a={a} editar={(c, x) => editar(p, a.task_id, c, x)} />}
+    {pieza && <BotonPieza a={a} agregar={(nombre) => editar(p, a.task_id, 'pieza', nombre)} />}
+    {mail && <BotonMailImpresor a={a} conTexto />}
+  </div>;
+}
+
+// «Editar» de un subartículo que creó Producción (Rodrigo 17/12/2026): la foto, el nombre y, al final, borrarlo.
+function BotonEditarSub({ a, editar }: { a: Articulo; editar: (c: Campo, valor: unknown) => Promise<void> | void }) {
+  const [abierto, setAbierto] = useState(false);
+  const [nombre, setNombre] = useState(a.nombre);
+  const [ocupado, setOcupado] = useState<null | 'nombre' | 'foto' | 'borrar'>(null);
+  const [confirmar, setConfirmar] = useState(false);
+  const archivo = useRef<HTMLInputElement>(null);
+  const abrir = () => { setNombre(a.nombre); setConfirmar(false); setAbierto(true); };
+  const cerrar = () => { if (!ocupado) setAbierto(false); };
+  const hacer = async (que: 'nombre' | 'foto' | 'borrar', c: Campo, x: unknown, cierra = false) => {
+    setOcupado(que);
+    try { await editar(c, x); if (cierra) setAbierto(false); } catch { /* el aviso ya salió */ } finally { setOcupado(null); }
+  };
+  const subir = (f: File | undefined) => {
+    if (!f) return;
+    const fd = new FormData(); fd.append('foto', f);
+    void hacer('foto', 'pieza_foto', fd);
+    if (archivo.current) archivo.current.value = '';
+  };
+  const cambiado = nombre.trim() && nombre.trim() !== a.nombre;
+  return <>
+    <button type="button" className="btn ghost xs prod-acc-btn" onClick={(e) => { e.stopPropagation(); abrir(); }} title="Editar el subartículo: foto, nombre o borrarlo"
+      aria-label={`Editar ${a.nombre}`}><Icon name="edit" size={13} />Editar</button>
+    {/* Fuera de la tabla (portal): dentro del nombre, que queda fijo al desplazar, el encabezado de la tabla lo tapaba. */}
+    {abierto && createPortal(<div onClick={(e) => e.stopPropagation()}><Modal title={`Editar ${a.nombre}`} onClose={cerrar}
+      footer={<button className="btn" onClick={cerrar} disabled={!!ocupado}>Cerrar</button>}>
+      <div className="sub-editar">
+        <div className="sub-foto">
+          <FotoProducto url={a.foto} nombre={a.nombre} grande />
+          <div className="sub-foto-acc">
+            <input ref={archivo} type="file" accept="image/*" hidden onChange={(e) => subir(e.target.files?.[0])} />
+            <button type="button" className="btn sm" disabled={!!ocupado} onClick={() => archivo.current?.click()}>
+              <Icon name="camera" size={14} />{ocupado === 'foto' ? 'Subiendo…' : a.foto ? 'Cambiar foto' : 'Agregar foto'}</button>
+            {a.foto && <button type="button" className="btn ghost sm" disabled={!!ocupado} onClick={() => hacer('foto', 'pieza_foto', null)}>Sacar foto</button>}
+          </div>
+        </div>
+        <label className="field">Nombre
+          <span className="row" style={{ gap: 6 }}>
+            <input className="input" value={nombre} maxLength={120} onChange={(e) => setNombre(e.target.value)} style={{ flex: 1 }}
+              onKeyDown={(e) => { if (e.key === 'Enter' && cambiado) hacer('nombre', 'pieza_nombre', nombre.trim()); }} />
+            <button type="button" className="btn primary" disabled={!cambiado || !!ocupado} onClick={() => hacer('nombre', 'pieza_nombre', nombre.trim())}>
+              {ocupado === 'nombre' ? 'Guardando…' : 'Guardar'}</button>
+          </span></label>
+        <div className="sub-borrar">
+          {!confirmar
+            ? <button type="button" className="btn danger ghost sm" disabled={!!ocupado} onClick={() => setConfirmar(true)}><Icon name="trash" size={14} />Borrar subartículo</button>
+            : <div className="sub-borrar-ok"><span className="small">¿Borrar «{a.nombre}»? Sale del PDV y no se puede deshacer.</span>
+              <span className="row" style={{ gap: 6 }}><button type="button" className="btn sm" disabled={!!ocupado} onClick={() => setConfirmar(false)}>No</button>
+                <button type="button" className="btn danger sm" disabled={!!ocupado} onClick={() => hacer('borrar', 'pieza_borrar', null, true)}>
+                  <Icon name="trash" size={14} />{ocupado === 'borrar' ? 'Borrando…' : 'Sí, borrar'}</button></span></div>}
+        </div>
+      </div>
+    </Modal></div>, document.body)}
+  </>;
 }
 
 // «Agregar pieza» (kits desglosados): un kit que se le compra entero al proveedor y acá se separa en sus piezas para
@@ -1383,17 +1480,18 @@ function BotonPieza({ a, agregar }: { a: Articulo; agregar: (nombre: string) => 
     try { await agregar(nombre.trim()); setAbierto(false); setNombre(''); } catch { /* el aviso ya salió */ } finally { setEnviando(false); }
   };
   return <>
-    <button type="button" className="btn ghost xs prod-pieza-btn" title="Agregar pieza: si es un kit, separarlo en sus piezas para personalizar cada una"
-      aria-label={`Agregar una pieza al kit ${a.nombre}`} onClick={(e) => { e.stopPropagation(); setAbierto(true); }}><Icon name="plus" size={14} /></button>
-    {abierto && <div onClick={(e) => e.stopPropagation()}><Modal title={`Agregar pieza a ${a.nombre}`} onClose={cerrar}
+    <button type="button" className="btn ghost xs prod-acc-btn" title="Agregar un subartículo: si es un kit, separarlo en sus piezas para personalizar cada una"
+      aria-label={`Agregar un subartículo a ${a.nombre}`} onClick={(e) => { e.stopPropagation(); setAbierto(true); }}><Icon name="plus" size={13} />Subartículo</button>
+    {abierto && createPortal(<div onClick={(e) => e.stopPropagation()}><Modal title={`Agregar subartículo a ${a.nombre}`} onClose={cerrar}
       footer={<><button className="btn" onClick={cerrar} disabled={enviando}>Cancelar</button>
-        <button className="btn primary" onClick={enviar} disabled={!nombre.trim() || enviando}>{enviando ? 'Creando…' : 'Agregar pieza'}</button></>}>
+        <button className="btn primary" onClick={enviar} disabled={!nombre.trim() || enviando}>{enviando ? 'Creando…' : 'Agregar subartículo'}</button></>}>
       <p className="small muted" style={{ marginTop: 0 }}>Para un kit que se compra entero (por ejemplo, un set de cuaderno y bolígrafo) y acá se personaliza
-        cada pieza. La pieza se crea en ClickUp dentro de este artículo, con su estado, su gente y su cantidad, y va con la misma OC.</p>
-      <label className="field">Nombre de la pieza
+        cada pieza. Queda debajo de este artículo, con su estado, su gente y su cantidad, y va con la misma OC. Después se le puede
+        cambiar el nombre, poner foto o borrar desde «Editar».</p>
+      <label className="field">Nombre del subartículo
         <input className="input" autoFocus value={nombre} maxLength={120} placeholder="Bolígrafos" onChange={(e) => setNombre(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') enviar(); }} /></label>
-    </Modal></div>}
+    </Modal></div>, document.body)}
   </>;
 }
 
@@ -1518,7 +1616,7 @@ function KitChip({ a }: { a: Articulo }) {
     const t = `Kit en ${a.piezas === 1 ? '1 pieza' : `${a.piezas} piezas`}: su estado sale de sus piezas (el de la más atrasada) y se cambia el de cada pieza.`;
     return <span className="prod-kit" title={t} aria-label={t}>Kit · {a.piezas === 1 ? '1 pieza' : `${a.piezas} piezas`}</span>;
   }
-  if (!a.kit) return null;
+  if (!a.kit || a.de) return null;   // el subartículo ya se ve debajo de su artículo
   const title = `Va en el mismo kit que ${a.kit.nombre}: al proveedor se le compra el kit entero (un solo producto en el pedido y en la OC) y acá se personaliza cada pieza.`;
   return <span className="prod-kit" title={title} aria-label={title}>Kit con {a.kit.nombre}</span>;
 }

@@ -121,9 +121,35 @@ export const PRODUCCION_TOOLS: Tool[] = [
   },
   {
     name: 'produccion_agregar_pieza',
-    description: 'Agrega una pieza a un kit que Producción desglosa (por ejemplo «Taza» dentro de «Kit desayuno»): `kit` es el task_id del artículo del kit. Solo Producción y administradores.',
+    description: 'Agrega una pieza (subartículo) a un kit que Producción desglosa (por ejemplo «Taza» dentro de «Kit desayuno»): `kit` es el task_id del artículo del kit. '
+      + 'Queda debajo de ese artículo, con `de` = kit. Para renombrarla, ponerle foto o borrarla: produccion_subarticulo. Solo Producción y administradores.',
     inputSchema: { type: 'object', properties: { kit: { type: 'string' }, nombre: { type: 'string' } }, required: ['kit', 'nombre'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.kit))}/piezas`, { body: { nombre: a.nombre } }),
+  },
+  {
+    name: 'produccion_subarticulo',
+    description: 'Edita un subartículo que Producción creó desde otro artículo (una pieza de un kit, con `de` en la herramienta produccion), como el botón «Editar» '
+      + 'debajo de su nombre: `accion` "renombrar" (con `nombre`), "foto" (con `base64` y `tipo`, o `url` https de la imagen; JPG, PNG, WebP, GIF o HEIC hasta 5 MB; '
+      + 'reemplaza la que tenga), "sacar_foto" o "borrar" (lo borra del PDV; el estado del kit se recalcula con las piezas que quedan). `tarea`: el task_id del subartículo. '
+      + 'Los artículos que vienen del pedido no se cambian así. Solo Producción y administradores, en las unidades que se editan desde el Hub. Devuelve cómo quedó el PDV.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        tarea: { type: 'string' }, accion: { type: 'string', enum: ['renombrar', 'foto', 'sacar_foto', 'borrar'] }, nombre: { type: 'string' },
+        base64: { type: 'string' }, tipo: { type: 'string', enum: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic'] }, url: { type: 'string' },
+      },
+      required: ['tarea', 'accion'],
+    },
+    run: (a, ctx, env, _base, exec) => {
+      const t = encodeURIComponent(String(a.tarea));
+      switch (a.accion) {
+        case 'renombrar': return llamarApi(env, ctx, exec, 'PATCH', `/produccion/${t}/pieza`, { body: { nombre: a.nombre } });
+        case 'borrar': return llamarApi(env, ctx, exec, 'DELETE', `/produccion/${t}/pieza`);
+        case 'foto': return llamarApi(env, ctx, exec, 'POST', `/produccion/${t}/foto`, { body: { base64: a.base64, tipo: a.tipo, url: a.url } });
+        case 'sacar_foto': return llamarApi(env, ctx, exec, 'DELETE', `/produccion/${t}/foto`);
+        default: throw new HttpError(400, '`accion`: renombrar, foto, sacar_foto o borrar.');
+      }
+    },
   },
   {
     name: 'produccion_agregar_opcion',

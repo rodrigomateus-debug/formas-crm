@@ -403,3 +403,12 @@ y los que parecen repetidos.
 - Agregan uno nuevo y combinan repetidos solo Producción y administradores (los productos pasan al que queda; el repetido
   sale de los desplegables y no se borra).
 - Desde Claude: `produccion_opciones`, `produccion_agregar_opcion` y `produccion_combinar_opciones`, con los mismos permisos.
+
+## Subartículos de Producción (pedido de Rodrigo del 17/12/2026)
+
+Lo que Producción crea desde otro artículo («+ Agregar pieza», por ejemplo las piezas de un kit) se ve siempre debajo de
+ese artículo, un escalón más adentro y plegable. Debajo de su nombre tiene «Editar»: foto, nombre y, al final, borrar.
+- Lo ven todos los que ven Producción (administradores, Producción, Logística y Depósito con Producción).
+- Renombrar, poner o sacar la foto y borrar: solo Producción y administradores, y en las unidades que se editan desde el
+  Hub. Los artículos que vienen del pedido de Finnegans no se cambian así.
+- Desde Claude: `produccion_subarticulo` (renombrar, foto, sacar_foto, borrar), con los mismos permisos.

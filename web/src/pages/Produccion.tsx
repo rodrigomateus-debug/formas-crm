@@ -748,7 +748,7 @@ function ConfigUnidades({ config, onGuardado }: { config: ConfigProduccion; onGu
 
 // El mail al impresor (lo que hacía el bot de ClickUp para Ceci y Sole): el Hub lo arma con los artículos del PDV que van
 // a ese impresor y lo abre en Gmail, listo para revisar y mandar. No se manda solo.
-function BotonMailImpresor({ a, conTexto }: { a: { task_id: string; nombre: string }; conTexto?: boolean }) {
+function BotonMailImpresor({ a }: { a: { task_id: string; nombre: string } }) {
   const toast = useToast();
   const abrir = async () => {
     const w = window.open('', '_blank');
@@ -757,8 +757,8 @@ function BotonMailImpresor({ a, conTexto }: { a: { task_id: string; nombre: stri
       if (w) w.location.href = r.gmail_url; else window.open(r.gmail_url, '_blank');
     } catch (e) { w?.close(); toast((e as Error).message, true); }
   };
-  return <button type="button" className={`btn ghost xs${conTexto ? ' prod-acc-btn' : ''}`} onClick={(e) => { e.stopPropagation(); abrir(); }} title="Mail al impresor (se abre en Gmail para revisar y mandar)" aria-label={`Mail al impresor de ${a.nombre}`}>
-    <Icon name="email" size={conTexto ? 13 : 14} />{conTexto && 'Impresor'}</button>;
+  return <button type="button" className="btn ghost xs" onClick={(e) => { e.stopPropagation(); abrir(); }} title="Mail al impresor (se abre en Gmail para revisar y mandar)" aria-label={`Mail al impresor de ${a.nombre}`}>
+    <Icon name="email" size={14} /></button>;
 }
 
 // «Reportar un problema» (No conformidades, NoConformidades.tsx): la carga con el pedido y este artículo ya elegidos.
@@ -1371,10 +1371,11 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
             aria-label={`${plegado ? 'Ver' : 'Plegar'} los subartículos de ${a.nombre}`} title={plegado ? 'Ver los subartículos' : 'Plegar los subartículos'}><Flecha abierto={!plegado} /></button>}
           <FotoProducto url={a.foto} nombre={a.nombre} />
           {/* El nombre con todo el ancho y, abajo, los avisos (logo, costo del logo, notas): antes iban al lado y lo tapaban. */}
-          <div className="prod-art-txt"><span className="ellipsis" title={a.nombre}>{a.nombre}</span><ChipsArticulo a={a} p={p} v={v} />
-            {/* Lo que más se usa, a mano debajo del nombre (Rodrigo 17/12/2026): agregar un subartículo, el mail al impresor y,
-                en un subartículo, «Editar» (foto, nombre y borrar). «Reportar un problema» queda al final de la fila. */}
-            <AccionesArticulo a={a} p={p} v={v} ed={ed} editar={editar} /></div></div>}</td>
+          <div className="prod-art-txt"><span className="ellipsis" title={a.nombre}>{a.nombre}</span>
+            {/* Lo que más se usa, a mano debajo del nombre y en el mismo renglón que los avisos, solo los íconos (Rodrigo
+                17/12/2026: dos renglones, no tres): agregar un subartículo, el mail al impresor y, en un subartículo,
+                «Editar» (foto, nombre y borrar). «Reportar un problema» queda al final de la fila. */}
+            <div className="prod-art-linea2"><AccionesArticulo a={a} p={p} v={v} ed={ed} editar={editar} /><ChipsArticulo a={a} p={p} v={v} /></div></div></div>}</td>
       {ver('creado') && <td />}
       {ver('estado') && <td title={a.piezas ? 'El estado del kit sale de sus piezas: se cambia el de cada pieza.' : undefined}><EstadoCelda a={a} v={v} editable={ed && !a.piezas} onChange={set('estado')} /></td>}
       {ver('asignado') && <td><Asignados ids={a.asignados} personas={v.personas} editable={v.puede_editar} onChange={set('asignados')} label={a.nombre} /></td>}
@@ -1407,7 +1408,7 @@ function AccionesArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vis
   return <div className="prod-art-acc" onClick={(e) => e.stopPropagation()}>
     {editarSub && <BotonEditarSub a={a} editar={(c, x) => editar(p, a.task_id, c, x)} />}
     {pieza && <BotonPieza a={a} agregar={(nombre) => editar(p, a.task_id, 'pieza', nombre)} />}
-    {mail && <BotonMailImpresor a={a} conTexto />}
+    {mail && <BotonMailImpresor a={a} />}
   </div>;
 }
 
@@ -1432,8 +1433,8 @@ function BotonEditarSub({ a, editar }: { a: Articulo; editar: (c: Campo, valor: 
   };
   const cambiado = nombre.trim() && nombre.trim() !== a.nombre;
   return <>
-    <button type="button" className="btn ghost xs prod-acc-btn" onClick={(e) => { e.stopPropagation(); abrir(); }} title="Editar el subartículo: foto, nombre o borrarlo"
-      aria-label={`Editar ${a.nombre}`}><Icon name="edit" size={13} />Editar</button>
+    <button type="button" className="btn ghost xs prod-acc-btn" onClick={(e) => { e.stopPropagation(); abrir(); }} title="Editar: foto, nombre o borrar"
+      aria-label={`Editar ${a.nombre}`}><Icon name="edit" size={14} /></button>
     {/* Fuera de la tabla (portal): dentro del nombre, que queda fijo al desplazar, el encabezado de la tabla lo tapaba. */}
     {abierto && createPortal(<div onClick={(e) => e.stopPropagation()}><Modal title={`Editar ${a.nombre}`} onClose={cerrar}
       footer={<button className="btn" onClick={cerrar} disabled={!!ocupado}>Cerrar</button>}>
@@ -1481,7 +1482,7 @@ function BotonPieza({ a, agregar }: { a: Articulo; agregar: (nombre: string) => 
   };
   return <>
     <button type="button" className="btn ghost xs prod-acc-btn" title="Agregar un subartículo: si es un kit, separarlo en sus piezas para personalizar cada una"
-      aria-label={`Agregar un subartículo a ${a.nombre}`} onClick={(e) => { e.stopPropagation(); setAbierto(true); }}><Icon name="plus" size={13} />Subartículo</button>
+      aria-label={`Agregar un subartículo a ${a.nombre}`} onClick={(e) => { e.stopPropagation(); setAbierto(true); }}><Icon name="plus" size={14} /></button>
     {abierto && createPortal(<div onClick={(e) => e.stopPropagation()}><Modal title={`Agregar subartículo a ${a.nombre}`} onClose={cerrar}
       footer={<><button className="btn" onClick={cerrar} disabled={enviando}>Cancelar</button>
         <button className="btn primary" onClick={enviar} disabled={!nombre.trim() || enviando}>{enviando ? 'Creando…' : 'Agregar subartículo'}</button></>}>

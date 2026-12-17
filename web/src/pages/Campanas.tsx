@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, recordUrl } from '../lib';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
+import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, recordUrl, type Meta } from '../lib';
 import { filaClic } from '../botones';
 import { Modal, RecordPicker } from '../components';
 import { Select } from '../Select';
@@ -106,7 +106,7 @@ function NuevaCampana({ onClose }: { onClose: () => void }) {
     setGuardando(true);
     try {
       const r = await http<{ id: number }>('POST', '/marketing/campanas', { nombre, plantilla_id: Number(plantilla) });
-      nav(`/marketing/campanas/${r.id}`);
+      nav(`/marketing/campanas/${r.id}`, { state: { campanaCreada: r.id } });
     } catch (e) { toast((e as Error).message, true); setGuardando(false); }
   };
   const lista = pls.data?.plantillas ?? [];
@@ -167,12 +167,26 @@ interface Vista {
   conteo: { total: number; entran: number; repetidos: number; excluidos: Record<string, number> } | null;
 }
 
+// Eros Presa (migración 0111), solo en su propia sesión. El editor funciona aunque falle la descarga del festejo.
+const esEros = (meta: Meta) => meta.me.id === 84378462 && !meta.real_user;
+const FestejoEros = lazy(() => import('../FestejoEros').catch(() => ({ default: () => null })));
+
 export function CampanaPage() {
+  const { meta } = useMeta();
   const { id } = useParams();
+  const { state } = useLocation();
+  const navegacion = useNavigationType();
   const res = useAsync(() => http<Campana>('GET', `/marketing/campanas/${id}`), [id]);
   if (res.error) return <div className="content"><div className="panel panel-body muted">{res.error}</div></div>;
   if (!res.data) return <div className="content"><Cargando /></div>;
-  return <Detalle c={res.data} recargar={res.reload} />;
+  // Al duplicar, useAsync conserva la campaña anterior hasta que llega la nueva. Volver o recargar es POP.
+  const festejar = esEros(meta) && navegacion === 'PUSH' && state?.campanaCreada === res.data.id && String(res.data.id) === id;
+  return <>
+    <Detalle c={res.data} recargar={res.reload} />
+    {festejar && <Suspense fallback={null}>
+      <FestejoEros key={res.data.id} nombre={res.data.nombre} duplicada={state.duplicada} />
+    </Suspense>}
+  </>;
 }
 
 function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
@@ -207,7 +221,10 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
         </div>
         <div className="row wrap" style={{ gap: 8 }}>
           {p.borrar && <button className="btn ghost danger" onClick={() => confirm(`¿Borrar la campaña «${c.nombre}»?`) && hacer(async () => { await http('DELETE', `/marketing/campanas/${c.id}`); nav('/marketing?t=campanas'); }, 'Campaña borrada')}><Icon name="trash" size={14} />Borrar</button>}
-          {meta.me.role !== 'viewer' && <button className="btn" onClick={() => hacer(async () => { const r = await http<{ id: number }>('POST', `/marketing/campanas/${c.id}/duplicar`); nav(`/marketing/campanas/${r.id}`); }, 'Campaña duplicada')}>Duplicar</button>}
+          {meta.me.role !== 'viewer' && <button className="btn" onClick={() => hacer(async () => {
+            const r = await http<{ id: number }>('POST', `/marketing/campanas/${c.id}/duplicar`);
+            nav(`/marketing/campanas/${r.id}`, { state: { campanaCreada: r.id, duplicada: true } });
+          }, esEros(meta) ? undefined : 'Campaña duplicada')}>Duplicar</button>}
           {meta.me.role !== 'viewer' && <button className="btn" onClick={() => hacer(() => http('POST', `/marketing/campanas/${c.id}/como-plantilla`, {}), 'Guardada como plantilla nueva')}>Guardar como plantilla</button>}
           {p.probar && <button className="btn" onClick={() => setModal('prueba')}>Mandar prueba</button>}
         </div>

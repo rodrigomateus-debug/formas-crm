@@ -253,6 +253,11 @@ urgente coinciden, el Hub no deja que dos tomen la misma solicitud (409).
   `ANTHROPIC_API_KEY`, que se paga por uso), `HUB_MCP_URL` (el link del MCP del usuario «Agente de facturación»),
   `FIN_CLIENT_ID`, `FIN_SECRET`, `FINNEGANS_GO_USUARIO`, `FINNEGANS_GO_PASSWORD` y `FINNEGANS_GO_ESPACIO_DE_TRABAJO`.
 - El mail de la factura sale desde Finnegans («Enviar por Mail», con el PDF), como dice el skill: no hace falta Gmail.
+- **Imprimible:** toda factura de **FP DEMO** se imprime y se manda con el imprimible **«FP DEMO Proforma»**, nunca otro
+  (regla de Rodrigo, 17/12/2026). Las de Formas Publicitarias SA siguen con los de siempre («FACTURA DE VENTA FP»,
+  «Factura A - Monotributista») y nunca con ese. `facturacion_tomar` devuelve `imprimible` para FP DEMO, las instrucciones
+  de emitir lo recuerdan y `facturacion_mail` pide `imprimible`: en FP DEMO, si falta o es otro, responde 400; en Formas,
+  rechaza «FP DEMO Proforma». El imprimible queda en el evento del mail del pedido.
 - Las solicitudes «en revisión» que una corrida dejó tomadas más de 30 minutos vuelven a `facturacion_pendientes`.
 - Prueba: `test/facturacion-disparo.test.mjs` (GitHub simulado en el puerto 8791).
 

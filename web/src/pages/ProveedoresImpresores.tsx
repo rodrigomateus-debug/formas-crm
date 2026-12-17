@@ -2,6 +2,8 @@ import { useMemo, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { http, useAsync, useMeta, useToast, Icon, Cargando, AvisoError, tienePerfil, recordUrl } from '../lib';
 import { NombreProveedor, claveMarca } from '../proveedores';
+import { useOrden, ThOrden, ariaSort } from '../tablas';
+import { BarraPie } from '../vistas';
 
 // Proveedores e impresores (pedido de Rodrigo del 17/12/2026: «el listado de impresores, ¿dónde está?»). Son los de los
 // desplegables de Producción, cada uno atado a su empresa del CRM: la empresa es la única fuente (mail, dirección,
@@ -35,6 +37,13 @@ export default function ProveedoresImpresoresPage() {
     const t = sinTildes(q.trim());
     return t ? delCampo.filter((o) => sinTildes(`${o.nombre} ${o.empresa ?? ''} ${o.nombre_origen ?? ''}`).includes(t) || claveMarca(o.nombre).includes(claveMarca(q))) : delCampo;
   }, [delCampo, q]);
+  // Se ordena por cualquier columna (docs/TABLAS.md); el orden queda guardado en el navegador, uno para cada pestaña.
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    nombre: (o) => o.empresa ?? o.nombre,
+    mail: (o) => o.mail_produccion ?? o.mail,
+    usos: (o) => o.usos,
+    abiertos: (o) => o.abiertos,
+  }, { col: 'nombre', dir: 'asc' }, `proveedores-${campo}`);
   const repetidos = (data?.repetidos ?? []).filter((g) => g.campo === campo);
   const porId = new Map((data?.opciones ?? []).map((o) => [o.option_id, o]));
   const cambiarCampo = (c: Campo) => { setCampo(c); setSel(new Set()); setDestino(''); };
@@ -107,23 +116,31 @@ export default function ProveedoresImpresoresPage() {
               <button className="btn ghost" onClick={() => setSel(new Set())}>Cancelar</button>
             </div>
           )}
+          <div className="table-wrap tabla-alta">
           <table className="grid pi-tabla">
-            <thead><tr>{puede && <th className="check" aria-label="Elegir" />}<th>Nombre</th><th>Mail para Producción</th><th className="num">En productos</th><th className="num">Sin entregar</th></tr></thead>
+            <thead><tr>{puede && <th className="check nosort" aria-label="Elegir" />}
+              <th aria-sort={ariaSort(orden, 'nombre')}><ThOrden col="nombre" orden={orden} onOrden={setOrden}>Nombre</ThOrden></th>
+              <th aria-sort={ariaSort(orden, 'mail')}><ThOrden col="mail" orden={orden} onOrden={setOrden}>Mail para Producción</ThOrden></th>
+              <th className="numcol" aria-sort={ariaSort(orden, 'usos')}><ThOrden col="usos" orden={orden} onOrden={setOrden}>En productos</ThOrden></th>
+              <th className="numcol" aria-sort={ariaSort(orden, 'abiertos')}><ThOrden col="abiertos" orden={orden} onOrden={setOrden}>Sin entregar</ThOrden></th>
+            </tr></thead>
             <tbody>
-              {visibles.map((o) => (
+              {filas.map((o) => (
                 <tr key={o.option_id} className={sel.has(o.option_id) ? 'sel' : ''}>
                   {puede && <td className="check"><input type="checkbox" aria-label={`Elegir ${o.nombre}`} checked={sel.has(o.option_id)} onChange={() => alternar(o.option_id)} /></td>}
                   <td>{o.company_id ? <><Link to={recordUrl('company', o.company_id)}><NombreProveedor>{o.empresa ?? o.nombre}</NombreProveedor></Link>
                     {o.nombre_origen && claveMarca(o.nombre_origen) !== claveMarca(o.empresa ?? o.nombre) && <span className="muted small" title="Cómo figuraba antes en Producción"> (antes «{o.nombre_origen}»)</span>}</>
                     : <><NombreProveedor>{o.nombre}</NombreProveedor> <span className="muted small">(sin empresa)</span></>}</td>
                   <td>{o.company_id ? <MailCelda o={o} puede={puede} onGuardado={res.reload} /> : <span className="muted">—</span>}</td>
-                  <td className="num">{o.usos}</td>
-                  <td className="num">{o.abiertos || <span className="muted">—</span>}</td>
+                  <td className="numcell">{o.usos}</td>
+                  <td className="numcell">{o.abiertos || <span className="muted">—</span>}</td>
                 </tr>
               ))}
-              {!visibles.length && <tr><td colSpan={puede ? 5 : 4} className="muted">Ninguno con «{q}».</td></tr>}
+              {!visibles.length && <tr><td colSpan={puede ? 5 : 4} className="muted vacio-tabla">{q.trim() ? `Ningún ${campo} con «${q.trim()}».` : `Todavía no hay ${PLURAL[campo].toLowerCase()}.`}</td></tr>}
             </tbody>
           </table>
+          </div>
+          <BarraPie onRecargar={res.reload} total={`${visibles.length === delCampo.length ? delCampo.length : `${visibles.length} de ${delCampo.length}`} ${PLURAL[campo].toLowerCase()}`} />
         </div>
       )}
     </div>

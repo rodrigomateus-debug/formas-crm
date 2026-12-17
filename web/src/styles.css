@@ -411,6 +411,20 @@ table.grid td.editable .cell-edit:hover { border-color: var(--accent-ink); }
 .cell-veil { position: fixed; inset: 0; z-index: 39; }
 .cell-pop { position: fixed; display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .sort-ind { font-size: 9px; margin-left: 4px; color: var(--accent-ink); }
+.sort-ind:empty { display: none; }
+/* Tablas del Hub (docs/TABLAS.md): el encabezado que ordena es un botón que ocupa toda la celda. La flecha gris «↕»
+   avisa que se puede ordenar; la azul ▲/▼ dice por cuál columna y en qué sentido está ordenado. */
+table.grid th:has(> .th-orden) { padding: 0; }
+.th-orden { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 2px; width: 100%; height: 100%; min-height: 38px; padding: 0 14px; cursor: pointer; }
+.th-orden:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px; border-radius: 4px; }
+th.numcol > .th-orden { justify-content: flex-end; }
+.th-orden .sort-ind { color: var(--ui-ink-3); opacity: 0; transition: opacity var(--dur) var(--ease); }
+.th-orden:hover .sort-ind, .th-orden:focus-visible .sort-ind { opacity: 1; }
+.th-orden.on, .th-orden.on .sort-ind { color: var(--accent-ink); opacity: 1; }
+@media (hover: none) { .th-orden .sort-ind { opacity: .6; } }
+/* Tabla que se desplaza adentro con el encabezado fijo; en el celular se desplaza la página y la tabla para el costado. */
+@media (min-width: 861px) { .table-wrap.tabla-alta { max-height: calc(100dvh - 260px); min-height: 240px; } }
+.vacio-tabla { text-align: center; padding: 24px 14px !important; height: auto !important; }
 .pager { display: flex; align-items: center; gap: 10px; justify-content: flex-end; padding: 10px 2px; color: var(--ui-ink-2); font-size: 13px; }
 .bulkbar { display: flex; align-items: center; gap: 8px; background: var(--accent-soft); border-radius: var(--r-panel); padding: 6px 10px; margin-bottom: 12px; }
 

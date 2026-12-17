@@ -38,6 +38,7 @@ import { cerrarVisitas, documentosApi, visor } from './documentos';
 import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { dispararSincroPedidos } from './sincrostp';
 import { despertarAgente } from './facturacionDisparo';
+import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
 import { servirImagen, servirTapa } from './plantillas';
 import { correrCampanas } from './campanas';
 import { permisoPorDefecto } from './marketing';
@@ -62,6 +63,10 @@ app.onError((err, c) => {
   }
   if (err instanceof HttpError) return c.json({ ...(err.extra ?? {}), error: err.message }, err.status as 400);
   console.error(err);
+  // Salud del Hub (errores.ts): queda anotado para Configuración → Salud del Hub y la guardia de Claude.
+  const quien = (() => { try { const ctx = c.get('ctx') as Ctx | undefined; return (ctx?.realUser ?? ctx?.user)?.id ?? null; } catch { return null; } })();
+  const anotado = anotarFalla(c.env.DB, err, { origen: 'servidor', ruta: rutaLimpia(c.req.url), metodo: c.req.method, usuarioId: quien });
+  try { c.executionCtx.waitUntil(anotado); } catch { /* sin contexto (pruebas): que siga sola */ }
   return c.json({ error: 'Error interno del CRM.', detail: err.message }, 500);
 });
 
@@ -180,7 +185,11 @@ export default {
   // :00 y a las :30) o los pedidos de ClickUp (el resto). Van por turnos porque cada corrida tiene un tope de consultas a
   // otros servicios (budget.ts). Cada una corre aunque otra falle (el error queda en Configuración → Integraciones).
   async scheduled(event, env, ctx) {
-    const safe = (fn: () => Promise<unknown>) => fn().catch((e) => console.error((e as Error).message));
+    // Lo que falla en una tarea programada también queda en Salud del Hub (errores.ts), con la corrida en que pasó.
+    const safe = (fn: () => Promise<unknown>) => fn().catch(async (e) => {
+      console.error((e as Error).message);
+      if (!(e instanceof Sobrecarga)) await anotarFalla(env.DB, e, { origen: 'tarea', ruta: `cron ${event.cron}` });
+    });
     const turno = Math.floor(new Date(event.scheduledTime).getUTCMinutes() / 10);
     // Cada corrida tiene su propio tope de consultas (budget.ts): Gmail va en la suya (a los :05, :15…) para no
     // quitarle consultas a ClickUp y Finnegans (a los :00, :10…).
@@ -253,6 +262,8 @@ export default {
         }
         else await safe(() => (turno === 0 ? syncFacturas(env, { barrido }) : syncClickup(env)));
         if (turno === 1) await safe(() => refrescarFce(env));   // la lista de empresas grandes de ARCA, una vez por día
+        // Salud del Hub: los errores resueltos hace más de 60 días y los que no pasan hace 90 (errores.ts), a las 4:10 de Buenos Aires.
+        if (turno === 1 && hora === 7) await safe(() => limpiarErrores(env.DB));
         // A los :20, de lunes a viernes de 9 a 20 de Buenos Aires: el workflow de GitHub que carga las fotos y el costo del logo
         // de los productos, si su cron no corrió en la última hora (sincrostp.ts).
         const ahora = new Date(event.scheduledTime);

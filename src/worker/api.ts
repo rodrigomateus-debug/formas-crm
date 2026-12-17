@@ -89,6 +89,7 @@ import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaVi
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { adjuntoMail, mailCompleto } from './mailVista';
+import { erroresApi } from './errores';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const api = new Hono<App>();
@@ -96,7 +97,8 @@ export const api = new Hono<App>();
 // Mirando como otro usuario («Ver como», auth.ts) no se cambia nada: ni datos, ni lo leído, ni lo que sigue.
 api.use('*', async (c, next) => {
   const ctx = c.get('ctx');
-  if (ctx.realUser && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+  // Avisar un error de la pantalla (errores.ts) no cambia datos: se anota a la persona de verdad.
+  if (ctx.realUser && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !(c.req.method === 'POST' && /^(?:\/api)?\/errores$/.test(c.req.path))) {
     throw new HttpError(403, `Estás viendo el CRM como ${ctx.user.name}: es solo para mirar. Volvé a tu usuario para hacer cambios.`, { ver_como: true });
   }
   await next();
@@ -115,6 +117,8 @@ const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   ['POST', /^(?:\/api)?\/deposito\/chat\/\d+(?:\/leido|\/adjuntos)?$/],
   ['GET', /^(?:\/api)?\/deposito\/adjuntos\/\d+$/],
   ['DELETE', /^(?:\/api)?\/mensaje-adjuntos\/\d+$/],
+  // Avisar un error de su pantalla (Salud del Hub, errores.ts).
+  ['POST', /^(?:\/api)?\/errores$/],
 ];
 api.use('*', async (c, next) => {
   const ctx = c.get('ctx');
@@ -181,6 +185,9 @@ api.use('*', async (c, next) => {
   }
   await next();
 });
+
+// Salud del Hub (errores.ts): la pantalla avisa sus errores y un administrador los mira y marca resueltos.
+api.route('/', erroresApi);
 
 async function hiddenPipelines(db: D1Database, ctx: Ctx) {
   const meta = new Meta(db);

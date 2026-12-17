@@ -14,6 +14,7 @@ interface Respuesta {
   semaforo: 'verde' | Nivel; alertas: Alerta[]; limiteBytes: number;
   informe: {
     at: string; base: { bytes: number | null; tablas: number | null }; consultas: Consulta[]; minutosOcupados: number; corrida: string | null;
+    worker?: { medido: boolean; porEstado: Array<{ estado: string; pedidos: number }>; cpuP99: number };
     sobrecargas?: { medido: boolean; total24: number; donde: Array<{ origen: string; donde: string; nombre?: string | null; n: number }> };
   } | null;
   tablas: Array<{ tabla: string; filas: number; haceUnaSemana: number | null }>;
@@ -156,6 +157,7 @@ export default function SolidezBase() {
             {inf.base.tablas ? ` · ${inf.base.tablas} tablas` : ''}
             {` · ${inf.minutosOcupados} minutos muy ocupados en 24 h`}
             {inf.sobrecargas?.medido ? ` · ${n(inf.sobrecargas.total24)} veces «base ocupada»` : ''}
+            {inf.worker?.medido ? ` · ${n(inf.worker.porEstado.reduce((a, r) => a + r.pedidos, 0))} pedidos al Hub, ${n(inf.worker.porEstado.filter((r) => r.estado !== 'success' && r.estado !== 'clientDisconnected').reduce((a, r) => a + r.pedidos, 0))} con error` : ''}
             {inf.corrida && <> · <a href={inf.corrida} target="_blank" rel="noreferrer">ver la corrida</a></>}
           </span>}
           {uso != null && <div aria-hidden="true" style={{ height: 6, borderRadius: 3, background: 'var(--line)', overflow: 'hidden', maxWidth: 420 }}>

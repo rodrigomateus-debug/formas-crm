@@ -127,7 +127,8 @@ export const CRON_CAMPANAS = '2-59/5 * * * *';
 async function respuesta(env: Env) {
   const { ultimo, historia } = await leer(env.DB);
   const cs = await corridas24(env.DB);
-  const ev = evaluarBase(ultimo, historia, cs, CRON_CAMPANAS);
+  const ult = await env.DB.prepare('SELECT max(fin) AS fin FROM salud_corridas').first<{ fin: string | null }>();
+  const ev = evaluarBase(ultimo, historia, cs, CRON_CAMPANAS, Date.now(), ult?.fin ?? null);
   // Las tablas más grandes y cuánto eran hace una semana (de la historia).
   const semana = historia.filter((h) => h.dia <= new Date(Date.now() - 6 * 86_400_000).toISOString().slice(0, 10)).pop();
   const tablas = Object.entries(ultimo?.filas ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 30)
@@ -162,6 +163,11 @@ saludBaseApi.post('/salud/base', async (c) => {
     problemas: (Array.isArray(b.problemas) ? b.problemas : []).slice(0, 10).map((p: unknown) => corto(p, 300)),
     corrida: b.corrida ? corto(b.corrida, 300) : null, filas,
     sobrecargas: sobrecargasDe(b.sobrecargas),
+    worker: {
+      medido: !!b.worker?.medido, cpuP50: num(b.worker?.cpuP50), cpuP99: num(b.worker?.cpuP99),
+      porEstado: (Array.isArray(b.worker?.porEstado) ? b.worker.porEstado : []).slice(0, 20)
+        .map((r: any) => ({ estado: corto(r?.estado, 40), pedidos: num(r?.pedidos), errores: num(r?.errores), subpedidos: num(r?.subpedidos) })),
+    },
   };
   // A quién le tocó: el nombre de cada usuario (en el registro de GitHub solo van cantidades).
   const ids = [...new Set(informe.sobrecargas!.donde.map((d) => d.usuario).filter((x): x is number => !!x))].slice(0, 20);

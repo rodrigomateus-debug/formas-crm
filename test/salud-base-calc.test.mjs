@@ -87,3 +87,19 @@ test('«base ocupada»: amarillo desde 20 en 24 h, rojo desde 200, con origen, d
   // Sin medir (sin permiso): no se inventa nada.
   assert.equal(evaluarBase(inf({ sobrecargas: { ...oc(500), medido: false } }), [], [], CAMP, AHORA).semaforo, 'verde');
 });
+
+test('Worker: cortados por CPU o memoria, excepciones y CPU alta', () => {
+  const w = (porEstado, cpuP99 = 100_000) => ({ medido: true, porEstado, cpuP50: 5000, cpuP99 });
+  assert.equal(evaluarBase(inf({ worker: w([{ estado: 'success', pedidos: 10000, errores: 0, subpedidos: 0 }]) }), [], [], CAMP, AHORA).semaforo, 'verde');
+  const cortado = evaluarBase(inf({ worker: w([{ estado: 'success', pedidos: 10000, errores: 0 }, { estado: 'exceededResources', pedidos: 3, errores: 3 }]) }), [], [], CAMP, AHORA);
+  assert.ok(cortado.alertas.some((a) => a.clave === 'worker_cortado'));
+  const exc = evaluarBase(inf({ worker: w([{ estado: 'success', pedidos: 1000 }, { estado: 'scriptThrewException', pedidos: 30 }]) }), [], [], CAMP, AHORA);
+  assert.equal(exc.alertas.find((a) => a.clave === 'worker_excepciones').nivel, 'rojo');
+  assert.ok(evaluarBase(inf({ worker: w([], 2_000_000) }), [], [], CAMP, AHORA).alertas.some((a) => a.clave === 'worker_cpu'));
+});
+
+test('tareas programadas que dejaron de correr: rojo a los 25 minutos', () => {
+  assert.equal(evaluarBase(inf(), [], [], CAMP, AHORA, '2026-12-17T07:55:00Z').semaforo, 'verde');
+  assert.ok(evaluarBase(inf(), [], [], CAMP, AHORA, '2026-12-17T07:20:00Z').alertas.some((a) => a.clave === 'tareas_paradas'));
+  assert.equal(evaluarBase(inf(), [], [], CAMP, AHORA, null).semaforo, 'rojo');
+});

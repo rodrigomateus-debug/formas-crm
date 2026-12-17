@@ -112,3 +112,18 @@ Aires** con el conector Formas_Hub (token de administrador) y acceso a este repo
 
 La tarea se cambia o se apaga desde la lista de tareas programadas de Claude. Cuesta una sesión de Claude por día hábil,
 de la suscripción de Rodrigo.
+
+## Vigía del Hub: aviso inmediato cada 10 minutos (plan unificado, PR F)
+
+Pedido de Rodrigo del 17/12/2026: el Hub «nunca debería dejar de funcionar, sea como sea». El análisis diario mide el
+riesgo; el vigía (`.github/workflows/vigia.yml`, `scripts/vigia.mjs`) mira cada 10 minutos, desde afuera de Cloudflare,
+lo que no puede esperar a mañana:
+
+- Que el Hub conteste `/health`: 3 intentos separados 20 s (un corte de un segundo no avisa).
+- Que la base no esté ocupada en ráfaga: 30 o más avisos «base ocupada» en 15 minutos (Analytics Engine, parte A).
+
+Si hay un problema, el workflow termina en rojo y GitHub manda un mail a quien programó el workflow (Configuración de
+GitHub → Notifications → Actions, «Only notify for failed workflows», viene prendido). El resumen de la corrida dice qué
+pasó y qué mirar (la última publicación, «Volver a la versión anterior», el panel «Base ocupada»). Para no llenar la
+casilla, si ya hubo un aviso en la última hora no repite el mail: deja el detalle en el registro. El registro es
+público: muestra solo códigos y cantidades.

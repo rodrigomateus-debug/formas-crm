@@ -2,6 +2,7 @@ import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useAsync, useToast, fmtDate } from '../lib';
 import { ChipFiltro, MostrarOcultar } from '../botones';
+import SolidezBase from './SaludBase';
 
 // Configuración → Salud del Hub (pedido de Rodrigo del 17/12/2026; docs/SALUD.md, src/worker/errores.ts): los errores que
 // tuvo el Hub, agrupados, para encontrarlos antes que quien los sufre. Solo administradores. Lo mismo lee la guardia de
@@ -185,6 +186,7 @@ export default function SaludHub() {
   return (
     <div className="stack">
       <PruebaHumo />
+      <SolidezBase />
       <Chequeos />
       <div className="panel"><div className="panel-head"><h2>Errores</h2></div><div className="panel-body"><Errores /></div></div>
     </div>

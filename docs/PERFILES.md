@@ -38,6 +38,8 @@ Una vendedora (perfil Comercial que no es administradora) ve:
   - Un negocio de otra vendedora **no** se ve nunca, aunque sea de una empresa que ella ve: en la ficha de esa empresa
     aparecen solo sus negocios.
   - Encima de esto siguen valiendo los pipelines por equipo (Configuración → Pipelines → Quién lo ve).
+  - **Propietarios anteriores** (17/12/2026, [PROPIETARIOS_ANTERIORES.md](PROPIETARIOS_ANTERIORES.md)): haber tenido un
+    contacto o empresa antes no da permiso para verlo; la propiedad se ve en lo que ya ve y nadie la edita.
 - **Tareas, actividad y conversaciones**: las suyas y las de los registros que ve (aunque las haya cargado otra persona).
   En la ficha de una empresa no se suma la actividad de los negocios que no son suyos. Los **mails**, no: ver
   [Mails según permisos](#mails-según-permisos-pedido-de-rodrigo-del-09122026).

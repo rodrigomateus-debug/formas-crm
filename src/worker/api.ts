@@ -38,6 +38,7 @@ import { cambiarTipo, pedirRelectura } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
 import { pedidosDuplicados } from './pedidosfin';
 import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
+import { PROP_ANTERIORES, detallePropietarios, drenarCola, encolarDondeOwner } from './propietarios';
 import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from './razones';
 import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoAEmpresa, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
 import { archivoDeJson, quitarAdjuntoEncargo, servirAdjuntoEncargo, subirAdjuntoEncargo } from './encargoAdjuntos';
@@ -642,6 +643,15 @@ api.get('/records/:type/:id/history', async (c) => {
      ORDER BY c.changed_at DESC LIMIT 300`,
   ).bind(...(prop ? [id, prop] : [id])).all();
   return c.json(results);
+});
+
+// «Propietarios anteriores» de un contacto o empresa (propietarios.ts): quién lo tuvo, cuánto tiempo y hasta cuándo, más los
+// que lo tuvieron menos de un mes. Lo ve quien ve el registro (el middleware de arriba, RUTA_REGISTRO).
+api.get('/records/:type/:id/propietarios-anteriores', async (c) => {
+  const type = assertType(c.req.param('type'));
+  if (type !== 'contact' && type !== 'company') throw new HttpError(400, 'Los propietarios anteriores son de contactos y empresas.');
+  const row = await getRow(c.env.DB, Number(c.req.param('id')), type);
+  return c.json(await detallePropietarios(c.env.DB, row.id));
 });
 
 api.get('/records/:type/:id/timeline', async (c) => {
@@ -1462,6 +1472,8 @@ api.get('/export/:type', async (c) => {
     if (type === 'deal' && n === 'pipeline') return pipeNames.get(String(v)) ?? v;
     const d = props.find((p) => p.name === n);
     if (d?.type === 'owner') return users.get(String(v)) ?? v;
+    // «Propietarios anteriores»: ids de usuarios separados por «;» → sus nombres (propietarios.ts).
+    if (n === PROP_ANTERIORES) return String(v).split(';').map((x) => users.get(x) ?? x).join('; ');
     if (d?.type === 'bool') return v === true || v === 'true' ? 'Sí' : 'No';
     if (d?.type === 'enum') return d.options.find((o) => o.value === String(v))?.label ?? v;
     if (d?.type === 'multienum') return String(v).split(';').map((x) => d.options.find((o) => o.value === x)?.label ?? x).join('; ');
@@ -3085,6 +3097,8 @@ api.delete('/users/:id', async (c) => {
   const props = to == null ? "json_remove(props, '$.owner_id')" : "json_set(props, '$.owner_id', ?)";
   const formProps = to == null ? "json_remove(value, '$.owner_id')" : "json_set(value, '$.owner_id', ?)";
   await db.batch([
+    // Sus contactos y empresas lo van a tener en «Propietarios anteriores»: el cron los recalcula de a tandas (propietarios.ts).
+    encolarDondeOwner(db, cur.id),
     db.prepare(`INSERT INTO changes (record_id, prop, old_value, new_value, changed_at, user_id, source)
       SELECT id, 'owner_id', CAST(owner_id AS TEXT), ?, ?, ?, ? FROM records WHERE owner_id = ?`)
       .bind(to == null ? null : String(to), ts, ctx.user.id, ctx.source, cur.id),
@@ -3104,6 +3118,8 @@ api.delete('/users/:id', async (c) => {
     db.prepare('DELETE FROM avisos WHERE user_id = ? AND sent_at IS NULL').bind(cur.id),
     db.prepare('UPDATE users SET active = 0, deleted_at = ? WHERE id = ?').bind(ts, cur.id),
   ]);
+  // Una tanda de la cola ya (300): a quien tenía pocos registros le quedan listos al toque; el resto lo sigue el cron.
+  await drenarCola(db).catch((e) => console.error('propietarios anteriores', (e as Error).message));
   return c.json({ ok: true, reasignado_a: to, ...uso });
 });
 

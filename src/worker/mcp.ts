@@ -86,6 +86,8 @@ const TOOLS: Tool[] = [
       + 'Una empresa puede ser varias a la vez, por ejemplo "cliente;impresor": al cambiarla mandá la lista entera. Para clientes y prospectos (prospectar, '
       + 'seguimientos, listados comerciales) filtrá con { prop: "__relacion", op: "in", values: ["cliente"] }: los proveedores y el equipo no son clientes. '
       + '{ prop: "__relacion", values: ["proveedor", "impresor"] } trae las que tienen alguna de esas relaciones (aunque además sean clientes). '
+      + 'Contactos y empresas tienen propietarios_anteriores (ids de usuarios separados por «;»: quienes lo tuvieron antes al menos un mes, calculado solo): '
+      + 'para los que tuvo alguien antes, { prop: "propietarios_anteriores", op: "in", values: [id] }; no entra en los filtros de owner_id. Detalle con propietarios_anteriores. '
       + 'Perfiles Producción y Logística: en empresas ven solo proveedores e impresores. '
       + 'Cada pedido trae `facturacion`: "sin_facturar" (Finnegans dice que falta facturarlo entero), "en_parte" (tiene factura y queda algo por facturar) o null '
       + '(facturado, anulado o sin dato de Finnegans). Para listar los que tienen algo sin facturar: { prop: "importe_por_facturar", op: "gt", value: 0 }. '

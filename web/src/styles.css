@@ -4322,3 +4322,10 @@ tr.fila-clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 .rc-ficha-enc { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: 8px 16px; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
 .rc-ficha-enc:hover { background: var(--ui-surface-sunken); }
 .rc-ficha-enc-cab { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+
+/* «Propietarios anteriores» (propietariosAnteriores.tsx): fotos y nombres en la celda y en la ficha. */
+.anteriores { display: inline-flex; align-items: center; gap: 10px; min-width: 0; max-width: 100%; }
+.anteriores .user-chip { flex: 0 1 auto; }
+.anteriores-mas { flex: none; font-size: 12px; color: var(--ink-2); }
+.anteriores-ficha { display: flex; flex-direction: column; gap: 6px; }
+.anteriores-ficha .anterior { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }

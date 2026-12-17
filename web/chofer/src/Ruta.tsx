@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { marcarParada, pedirRuta, SinSenal, type ItemChofer, type MedicionRecorrido, type ParadaChofer, type RecorridoChofer } from './api';
+import { archivoEncargo, marcarParada, pedirRuta, SinSenal, type AdjuntoChofer, type ItemChofer, type MedicionRecorrido, type ParadaChofer, type RecorridoChofer } from './api';
 import { CERCA_KM, LEJOS_KM, encolar, guardarJornada, jornadaGuardada, km, mandarPendientes, seguirUbicacion, ultimoFijo, ultimoPunto, type Fijo, type Jornada } from './jornada';
 import { conTope, ubicacion } from './ubicacion';
 import { hhmm, simular } from '../../src/ruta';
@@ -417,6 +417,13 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
           })}
         </section>
 
+        {encs.some((e) => e.adjuntos?.length) && (
+          <section className="parada-seccion">
+            <h3>Fotos y archivos</h3>
+            <AdjuntosChofer adjuntos={encs.flatMap((e) => e.adjuntos ?? [])} />
+          </section>
+        )}
+
         {(contacto || p.observaciones || p.lugar?.observaciones || p.notas?.length || encs.some((e) => e.contacto)) && (
           <section className="parada-seccion">
             <h3>En el lugar</h3>
@@ -466,5 +473,56 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
       </footer>
     </div>,
     document.body,
+  );
+}
+
+// Las fotos y archivos de los encargos de la parada (idea de Lara del Buzón de ideas, 17/12/2026): la foto de lo que hay que
+// retirar, la OC, el plano. Se bajan con el link del chofer (no van en un <img> suelto). Una foto se agranda al tocarla;
+// un archivo se abre (PDF) o se descarga.
+function AdjuntosChofer({ adjuntos }: { adjuntos: AdjuntoChofer[] }) {
+  const [urls, setUrls] = useState<Record<number, string>>({});
+  const [grande, setGrande] = useState<AdjuntoChofer | null>(null);
+  const [error, setError] = useState('');
+  const ids = adjuntos.filter((a) => a.imagen).map((a) => a.id).join(',');
+  useEffect(() => {
+    let vivo = true;
+    const hechas: string[] = [];
+    for (const a of adjuntos.filter((x) => x.imagen)) {
+      archivoEncargo(a.id).then((b) => { const u = URL.createObjectURL(b); hechas.push(u); if (vivo) setUrls((m) => ({ ...m, [a.id]: u })); },
+        () => { if (vivo) setError('No se pudo bajar alguna foto. Probá de nuevo con señal.'); });
+    }
+    return () => { vivo = false; hechas.forEach((u) => URL.revokeObjectURL(u)); };
+  }, [ids]);   // eslint-disable-line react-hooks/exhaustive-deps
+  async function abrir(a: AdjuntoChofer) {
+    try {
+      const u = URL.createObjectURL(await archivoEncargo(a.id));
+      const link = document.createElement('a');
+      link.href = u; link.target = '_blank'; link.rel = 'noopener';
+      if (a.mime !== 'application/pdf') link.download = a.nombre;
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 60_000);
+    } catch { setError('No se pudo abrir el archivo. Probá de nuevo con señal.'); }
+  }
+  return (
+    <>
+      <div className="parada-adjuntos">
+        {adjuntos.filter((a) => a.imagen).map((a) => (
+          <button key={a.id} type="button" className="parada-adj-foto" onClick={() => setGrande(a)} aria-label={`Ver ${a.nombre}`} disabled={!urls[a.id]}>
+            {urls[a.id] ? <img src={urls[a.id]} alt={a.nombre} /> : <span>Bajando…</span>}
+          </button>
+        ))}
+      </div>
+      {adjuntos.filter((a) => !a.imagen).map((a) => (
+        <button key={a.id} type="button" className="boton chico parada-adj-archivo" onClick={() => void abrir(a)}><Icono nombre="clip" tamano={20} />{a.nombre}</button>
+      ))}
+      {error && <p className="ruta-tarde">{error}</p>}
+      {grande && urls[grande.id] && createPortal(
+        <div className="parada-adj-grande" role="dialog" aria-modal="true" aria-label={grande.nombre} onClick={() => setGrande(null)}>
+          <img src={urls[grande.id]} alt={grande.nombre} />
+          <button type="button" className="boton chico" onClick={() => setGrande(null)}>Cerrar</button>
+        </div>,
+        document.body,
+      )}
+    </>
   );
 }

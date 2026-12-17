@@ -15,6 +15,7 @@ import { anotarViaje, muestraDeEncargo, muestraParaViaje, viajesHechos, type Via
 import { zonaDe, type Zona } from '../../web/src/zonas';
 import { normalizarUbicacion } from '../../web/src/localidades';
 import { esProveedorSql, tieneRelacion } from './relacion';
+import { conAdjuntos } from './encargoAdjuntos';
 
 // Recorridos (pedido de Rodrigo del 13/11/2026): reemplaza la planilla «Recorridos» de Logística. Vendedoras, backoffice,
 // producción, compras y administración cargan lo que el chofer tiene que llevar o retirar un día (muestras, sobres,
@@ -72,7 +73,7 @@ const texto = (v: unknown, max: number) => (v == null ? null : String(v).replace
 export async function encargoPorId(db: D1Database, id: number) {
   const r = await db.prepare(`${SELECT_ENC} WHERE e.id = ?`).bind(id).first<EncargoFila>();
   if (!r) throw new HttpError(404, 'Ese encargo ya no está.');
-  return aEncargo(r);
+  return (await conAdjuntos(db, [aEncargo(r)]))[0];
 }
 
 // Quiénes de Logística se enteran cuando alguien carga o cambia algo para un día que ya tiene el recorrido armado (o
@@ -285,7 +286,7 @@ export async function listarEncargos(db: D1Database, user: User, q: { desde?: st
   else if (q.usuario) { conds.push('e.user_id = ?'); vals.push(q.usuario); }
   if (q.estado && ESTADOS.includes(q.estado as EstadoEnc)) { conds.push('e.estado = ?'); vals.push(q.estado); }
   const { results } = await db.prepare(`${SELECT_ENC} WHERE ${conds.join(' AND ')} ORDER BY e.fecha DESC, e.id DESC LIMIT 400`).bind(...vals).all<EncargoFila>();
-  return { desde, hasta, encargos: results.map(aEncargo) };
+  return { desde, hasta, encargos: await conAdjuntos(db, results.map(aEncargo)) };
 }
 
 // ---------- Destinos: una sola base ----------

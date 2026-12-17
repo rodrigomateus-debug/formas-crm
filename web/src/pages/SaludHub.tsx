@@ -8,13 +8,13 @@ import { ChipFiltro, MostrarOcultar } from '../botones';
 // Claude con salud_errores para proponer el arreglo en un PR.
 
 interface ErrorHub {
-  firma: string; origen: 'servidor' | 'pantalla' | 'tarea' | 'conector'; mensaje: string; detalle: string | null; ruta: string | null;
+  firma: string; origen: 'servidor' | 'pantalla' | 'tarea' | 'conector' | 'humo'; mensaje: string; detalle: string | null; ruta: string | null;
   metodo: string | null; veces: number; primera: string; ultima: string; personas: string[]; ultimo_usuario: string | null;
   navegador: string | null; resuelto_at: string | null; resuelto_por_nombre: string | null; nota: string | null; reabierto_at: string | null;
 }
 interface Respuesta { errores: ErrorHub[]; resumen: { abiertos: number; ultimas_24h: number; reaparecidos: number } }
 
-const ORIGEN: Record<ErrorHub['origen'], string> = { servidor: 'Servidor', pantalla: 'Pantalla', tarea: 'Tarea programada', conector: 'Claude' };
+const ORIGEN: Record<ErrorHub['origen'], string> = { servidor: 'Servidor', pantalla: 'Pantalla', tarea: 'Tarea programada', conector: 'Claude', humo: 'Prueba de humo' };
 const ESTADOS: Array<[string, string]> = [['abiertos', 'Abiertos'], ['resueltos', 'Resueltos'], ['todos', 'Todos']];
 
 function Errores() {
@@ -150,9 +150,41 @@ function Chequeos() {
   );
 }
 
+// ---------- Prueba de humo (parte 3, scripts/humo.mjs) ----------
+
+interface Humo { at: string; ok: boolean; paginas: number; fallas: Array<{ pagina: string; problema: string }>; commit?: string | null; corrida?: string | null; motivo?: string | null }
+
+function PruebaHumo() {
+  const h = useAsync(() => http<{ humo: Humo | null }>('GET', '/salud/humo'), []);
+  const humo = h.data?.humo;
+  return (
+    <div className="panel"><div className="panel-head"><h2>Prueba de humo</h2>
+      {humo && <span className={`tag ${humo.ok ? 'ok' : 'bad'}`}>{humo.ok ? 'Bien' : `${humo.fallas.length} con problemas`}</span>}</div>
+      <div className="panel-body stack">
+        <p className="small muted" style={{ margin: 0 }}>
+          Después de cada publicación y cada mañana hábil, un navegador abre las pantallas principales del Hub, solo para mirar, y revisa que carguen sin errores.
+        </p>
+        {!humo ? <span className="small muted">Todavía no corrió.</span> : (
+          <>
+            <span className="small">
+              Última vez: {fmtDate(humo.at, true)}{humo.motivo === 'deploy' ? ', después de publicar' : humo.motivo === 'mañana' ? ', la de la mañana' : ''} · {humo.paginas} pantallas
+              {humo.commit ? ` · versión ${humo.commit.slice(0, 7)}` : ''}
+              {humo.corrida && <> · <a href={humo.corrida} target="_blank" rel="noreferrer">ver la corrida</a></>}
+            </span>
+            {!!humo.fallas.length && <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
+              {humo.fallas.map((f, i) => <li key={i}><Link to={f.pagina}>{f.pagina}</Link>: {f.problema}</li>)}
+            </ul>}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function SaludHub() {
   return (
     <div className="stack">
+      <PruebaHumo />
       <Chequeos />
       <div className="panel"><div className="panel-head"><h2>Errores</h2></div><div className="panel-body"><Errores /></div></div>
     </div>

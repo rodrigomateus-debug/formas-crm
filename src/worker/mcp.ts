@@ -328,9 +328,13 @@ const TOOLS: Tool[] = [
     name: 'merge_records',
     description: 'Combina dos registros duplicados del mismo tipo: el secundario se archiva y sus asociaciones, actividades y datos vacíos pasan al principal.',
     inputSchema: { type: 'object', properties: { primary_id: { type: 'integer' }, secondary_id: { type: 'integer' } }, required: ['primary_id', 'secondary_id'] },
-    run: async (a, ctx, env, base) => {
+    // Por la misma ruta que la pantalla (mcpPuente.ts): al combinar empresas, sus proveedores e impresores de Producción,
+    // razones sociales y grupo pasan a la que queda (api.ts). Antes del 17/12/2026 iba directo a mergeRecords y eso no
+    // pasaba: las opciones de impresor quedaban atadas a la empresa archivada.
+    run: async (a, ctx, env, base, exec) => {
       const p = await getRow(env.DB, Number(a.primary_id));
-      return slim(base, rowToRecord(await mergeRecords(env.DB, ctx, p.object_type, p.id, Number(a.secondary_id))));
+      const rec = await llamarApi(env, ctx, exec, 'POST', `/records/${p.object_type}/${p.id}/merge`, { body: { other_id: Number(a.secondary_id) } });
+      return slim(base, rec as ReturnType<typeof rowToRecord>);
     },
   },
   {

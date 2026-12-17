@@ -5,7 +5,7 @@ import { estadoTraerPedidos, textoTraer, traerPedidosNuevos } from './produccion
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
 import { despertarAgente, estadoDisparo, pedirUrgente } from './facturacionDisparo';
-import { aprobar, aprobarLote, bandeja as bandejaFacturacion, bandejaCuantos, cancelar, crearTraba, editarTraba, facturacionConfig, facturacionDelPedido, guardarFacturacionConfig, listarBloqueos, listarTrabas, pedirCambios, pedirFactura, resolverBloqueo, responder } from './facturacion';
+import { aprobar, aprobarLote, bandeja as bandejaFacturacion, bandejaCuantos, cancelar, confirmarMail, crearTraba, editarTraba, facturacionConfig, facturacionDelPedido, guardarFacturacionConfig, listarBloqueos, listarTrabas, pedirCambios, pedirFactura, resolverBloqueo, responder } from './facturacion';
 import { Hono } from 'hono';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, now, OBJECT_TYPES, PROFILES } from './env';
@@ -1447,6 +1447,7 @@ api.post('/facturaciones/:id/responder', async (c) => { const r = await responde
 api.post('/facturaciones/:id/cambios', async (c) => { const r = await pedirCambios(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json()); despertar(c); return c.json(r); });
 api.post('/facturaciones/:id/aprobar', async (c) => { const r = await aprobar(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json()); despertar(c); return c.json(r); });
 api.post('/facturaciones/:id/urgente', async (c) => c.json(await pedirUrgente(c.env, c.get('ctx'), Number(c.req.param('id')))));
+api.post('/facturaciones/:id/mail-enviado', async (c) => c.json(await confirmarMail(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json().catch(() => ({})))));
 api.post('/facturaciones/:id/cancelar', async (c) => c.json(await cancelar(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json().catch(() => ({})))));
 api.get('/facturacion/config', async (c) => c.json({ ...(await facturacionConfig(c.env.DB)), disparo: await estadoDisparo(c.env) }));
 // «Probar el agente» de Configuración: lo despierta ahora aunque no haya nada (superadmins).

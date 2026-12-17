@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { http, useAsync, useToast, fmtDate, Cargando, Icon, type CrmRecord } from '../lib';
 import { Modal } from '../components';
+import { MostrarOcultar } from '../botones';
 
 // Facturar el pedido desde el Hub con un agente (src/worker/facturacion.ts, docs/FACTURACION.md). El botón «Facturar» deja
 // una solicitud; el agente pregunta acá lo que es de criterio y propone la tabla de validación; la factura se emite recién
@@ -27,6 +28,7 @@ interface Vista {
   activa: boolean; puede_pedir: boolean; puede_aprobar: boolean; puede_responder: boolean; sin_pedido_finnegans: boolean; motivo_no_pide?: string | null; urgente?: boolean;
   actual: Solicitud | null; anteriores: Solicitud[];
   agente?: { activa: boolean; proxima: string | null; directa?: boolean }; aprobadores?: Array<{ id: number; name: string }>; ya_facturado?: boolean;
+  puede_confirmar_mail?: boolean;
 }
 
 // «hoy a las 12:00», «mañana a las 9:00», «el lunes a las 9:00»: la próxima tanda del agente, en hora de Argentina.
@@ -46,6 +48,21 @@ const lista = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -
 // respuesta, esperando la autorización (y de quién, para pedirle que apure), autorizada, facturada o con error
 // (pedido de Rodrigo del 07/12/2026).
 // Si salió el mail de la factura y a quién (lo informa el agente después de emitir; pedido de Rodrigo del 07/12/2026).
+// Ya emitida, la tarjeta corta no repite el texto largo del agente (16/12/2026: es ruido una vez que la factura está): si el
+// mail salió, una línea chica; si no salió, la marca «Mail sin enviar», porque eso sigue pendiente. El texto completo queda en
+// «Ver detalle».
+function MailCorto({ s, puedeConfirmar, onConfirmar, ocupado }: { s: Solicitud; puedeConfirmar: boolean; onConfirmar: () => void; ocupado: boolean }) {
+  if (s.estado !== 'emitida') return null;
+  if (!s.mail) return s.aprobada && !s.aprobada.enviar_mail ? <div className="small muted">Sin mail (así se aprobó).</div> : null;
+  if (s.mail.enviado) return <div className="small muted"><Icon name="check" size={12} /> Mail enviado</div>;
+  return (
+    <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
+      <span className="tag warn" title={s.mail.texto ?? undefined}>Mail sin enviar</span>
+      {puedeConfirmar && <button className="btn ghost sm" disabled={ocupado} title="Ya lo mandaste vos o viste que salió desde Finnegans: saca la marca" onClick={onConfirmar}>Ya salió</button>}
+    </div>
+  );
+}
+
 function MailFactura({ s }: { s: Solicitud }) {
   if (s.estado !== 'emitida') return null;
   if (!s.mail) return <div className="small muted">{s.aprobada && !s.aprobada.enviar_mail ? 'Sin mail (así se aprobó).' : 'Mail: el agente todavía no informó si salió.'}</div>;
@@ -342,9 +359,9 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
             </div>
           )}
           <PdfFactura numero={s.factura?.numero} archivos={archivos.data} onRecargar={archivos.reload} />
-          <MailFactura s={s} />
-          {s.directa && <div className="small muted">Emitida sin aprobación: caso normal, sin dudas.</div>}
-          <button className="btn ghost sm" style={{ alignSelf: 'flex-start' }} onClick={() => setVerTodo(true)}>Ver detalle</button>
+          <MailCorto s={s} puedeConfirmar={!!d.puede_confirmar_mail} ocupado={ocupado}
+            onConfirmar={() => { if (confirm(`¿Confirmás que el mail de la ${s.factura?.numero ?? 'factura'} ya salió?`)) hacer(() => http('POST', `/facturaciones/${s.id}/mail-enviado`, {}), 'Listo: el mail figura como enviado'); }} />
+          <MostrarOcultar abierto={false} style={{ alignSelf: 'flex-start' }} onClick={() => setVerTodo(true)}>Ver detalle</MostrarOcultar>
         </div>
       </div>
     );
@@ -442,6 +459,9 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
               </details>
             )}
           </>
+        )}
+        {s?.estado === 'emitida' && s.factura && verTodo && (
+          <MostrarOcultar abierto style={{ alignSelf: 'flex-start' }} onClick={() => setVerTodo(false)}>Ocultar detalle</MostrarOcultar>
         )}
         {d.puede_pedir && (pidiendo == null
           ? <div className="row wrap" style={{ gap: 8 }}>

@@ -53,7 +53,8 @@ export const PEDIDOS_TOOLS: Tool[] = [
     name: 'facturar_pedido',
     description: 'Facturación de un pedido desde el Hub, del lado de las personas (el agente usa las herramientas facturacion_*). accion: '
       + 'pedir (pide la factura de un pedido; `nota` opcional para el agente), responder (contesta la pregunta abierta del agente, `texto`), '
-      + 'pedir_cambios (sobre una propuesta, `texto` con qué cambiar), urgente (pide que el agente corra ya) o cancelar (`texto` con el motivo, opcional). '
+      + 'pedir_cambios (sobre una propuesta, `texto` con qué cambiar), urgente (pide que el agente corra ya), cancelar (`texto` con el motivo, opcional) '
+      + 'o mail_enviado (en una factura emitida cuyo mail figura sin enviar, confirma que ya salió; `texto` opcional con a quién o cómo; saca la marca «Mail sin enviar»). '
       + 'Para pedir: `pedido` es el id del pedido; para lo demás, `solicitud` es el id de la solicitud (pedido_detalle → facturacion). '
       + 'aprobar (emite la factura: solo quien tiene «Aprueba facturas»; `huella` de la propuesta vigente, la de pedido_detalle → facturacion → actual.huella, '
       + 'y `enviar_mail` (por defecto sí). Antes de aprobar mostrale a la persona la tabla de la propuesta (comprobante, cliente, total, avisos) y aprobá '
@@ -61,7 +62,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        accion: { type: 'string', enum: ['pedir', 'responder', 'pedir_cambios', 'urgente', 'cancelar', 'aprobar'] },
+        accion: { type: 'string', enum: ['pedir', 'responder', 'pedir_cambios', 'urgente', 'cancelar', 'aprobar', 'mail_enviado'] },
         pedido: { type: 'integer' }, solicitud: { type: 'integer' }, nota: { type: 'string' }, texto: { type: 'string' },
         huella: { type: 'string' }, enviar_mail: { type: 'boolean' },
       },
@@ -72,8 +73,8 @@ export const PEDIDOS_TOOLS: Tool[] = [
         if (a.pedido == null) throw new HttpError(400, 'Falta `pedido` (id del pedido).');
         return llamarApi(env, ctx, exec, 'POST', `/records/order/${Number(a.pedido)}/facturacion`, { body: { nota: a.nota } });
       }
-      const ruta = { responder: 'responder', pedir_cambios: 'cambios', urgente: 'urgente', cancelar: 'cancelar', aprobar: 'aprobar' }[String(a.accion)];
-      if (!ruta) throw new HttpError(400, 'accion: pedir, responder, pedir_cambios, urgente, cancelar o aprobar.');
+      const ruta = { responder: 'responder', pedir_cambios: 'cambios', urgente: 'urgente', cancelar: 'cancelar', aprobar: 'aprobar', mail_enviado: 'mail-enviado' }[String(a.accion)];
+      if (!ruta) throw new HttpError(400, 'accion: pedir, responder, pedir_cambios, urgente, cancelar, aprobar o mail_enviado.');
       if (a.solicitud == null) throw new HttpError(400, 'Falta `solicitud` (id de la solicitud de facturación; está en pedido_detalle → facturacion).');
       if (ruta === 'aprobar') {
         if (!a.huella) throw new HttpError(400, 'Falta `huella` (pedido_detalle → facturacion → actual.huella): es lo que asegura que se aprueba la propuesta que viste.');

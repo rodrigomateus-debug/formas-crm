@@ -26,6 +26,10 @@ respuesta, esperando la autorización y de quién, autorizada, emitiendo, factur
 tal hora, qué días; por defecto lunes a viernes de 9 a 19, hora de Argentina); lo cambian los superadmins y tiene que
 coincidir con la tarea programada de Claude (cambiarlo en el Hub no cambia la tarea). Con la facturación apagada, el
 recuadro lo dice. Facturado y con la factura adjunta, el recuadro muestra solo la factura («Ver detalle» abre el resto).
+Ya emitida, el texto largo del agente sobre el mail no se repite en la tarjeta: si salió, dice «Mail enviado»; si no salió,
+queda la marca «Mail sin enviar» con «Ya salió» para confirmarlo (quien la pidió, quien aprueba facturas o quien puede pedirla
+en ese pedido; desde Claude, `facturar_pedido` con `accion: mail_enviado`). El texto completo está en «Ver detalle», que se
+cierra con «Ocultar detalle» (16/12/2026).
 La vista del pedido (`GET /records/order/:id/facturacion`, y `pedido_detalle` → facturacion en el conector) trae `agente`
 (`activa`, `proxima`, `horario`) y `aprobadores`; el horario se ve en el conector con `configuracion` → facturacion.
 

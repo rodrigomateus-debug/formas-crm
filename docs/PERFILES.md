@@ -403,3 +403,9 @@ y los que parecen repetidos.
 - Agregan uno nuevo y combinan repetidos solo Producción y administradores (los productos pasan al que queda; el repetido
   sale de los desplegables y no se borra).
 - Desde Claude: `produccion_opciones`, `produccion_agregar_opcion` y `produccion_combinar_opciones`, con los mismos permisos.
+
+## Salud del Hub (pedido de Rodrigo del 17/12/2026)
+
+Registro de errores del Hub ([SALUD.md](SALUD.md)). La lista (Configuración → Salud del Hub) la ven y marcan solo los
+administradores; desde Claude, `salud_errores` y `salud_error_marcar`, también solo administradores. Todos los perfiles
+(también «Solo mira», Depósito y «Ver como») avisan los errores de su pantalla sin ver la lista: no cambia datos.

@@ -1,3 +1,6 @@
+import { http } from './lib';
+import { MarcasRelacion } from './relacionMarcas';
+import type { Sugerencia } from './Select';
 // Los importadores VIP con su logo y su color, como en el seguimiento de importados del tablero de Formas Shop
 // (formas-shop-tablero: proveedores_marcas.json y assets/proveedores). Los isotipos están recortados y achicados en
 // web/public/proveedores/. Se reconocen por el nombre de la empresa o de la opción de ClickUp, con sus razones sociales
@@ -46,3 +49,27 @@ export function NombreProveedor({ children: nombre }: { children: string }) {
     </span>
   );
 }
+
+// ---------- Elegir una empresa del CRM al agregar un proveedor o impresor ----------
+// Pedido de Rodrigo del 17/12/2026: al agregar un proveedor o impresor nuevo, primero se busca entre los que ya están y,
+// solo si no aparece ninguno, entre todas las empresas del Hub (también clientes), para elegir una y no duplicarla. Se ve
+// solo nombre, CUIT y relación (Producción no abre la ficha de un cliente). Igual en Producción, el celular y la pantalla
+// Proveedores e impresores.
+export interface EmpresaElegible { id: number; nombre: string; cuit: string | null; relacion: string[]; en_produccion: string[]; igual: boolean }
+
+export async function buscarEmpresasElegibles(texto: string): Promise<EmpresaElegible[]> {
+  return (await http<{ empresas: EmpresaElegible[] }>('GET', `/produccion/opciones/empresas?q=${encodeURIComponent(texto)}`)).empresas;
+}
+
+// CUIT y marcas, en el renglón de abajo.
+export function DatosEmpresa({ e, campo }: { e: EmpresaElegible; campo: 'proveedor' | 'impresor' }) {
+  return <>
+    {e.cuit && <span>CUIT {e.cuit}</span>}
+    <MarcasRelacion props={{ tipo_de_relacion: e.relacion.join(';') }} small />
+    {e.en_produccion.includes(campo) && <span>ya está en la lista</span>}
+  </>;
+}
+
+// Para el `sugerir` del Select.
+export const sugerirEmpresas = (campo: 'proveedor' | 'impresor') => async (texto: string): Promise<Sugerencia[]> =>
+  (await buscarEmpresasElegibles(texto)).map((e) => ({ id: e.id, label: e.nombre, sub: <DatosEmpresa e={e} campo={campo} /> }));

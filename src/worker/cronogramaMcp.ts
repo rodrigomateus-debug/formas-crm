@@ -21,7 +21,7 @@ const ACCIONES: Record<string, { metodo: 'POST' | 'PUT'; ruta: string; lleva: st
   mover: { metodo: 'POST', ruta: '/cronograma/mover', lleva: '{tipo, ids (o dirs en las entregas), fecha AAAA-MM-DD o null para «sin fecha»}. En las entregas, la «Fecha real de entrega» del pedido se actualiza sola, queda en su historial y se le avisa al comercial y su back office (vuelve en entrega_real)' },
   dividir: { metodo: 'POST', ruta: '/cronograma/dividir', lleva: '{ids (los task_id de la tarjeta de entrega), dir (si el pedido ya tiene varias entregas, cuál), desde (el día de la tarjeta), fecha (el día al que pasa la otra parte), motivo, cantidades: [{id (task_id), cantidad que pasa a ese día}]}. Lo demás queda ese día; la otra parte va al mismo lugar con su día, su «hecho», su parada y su chofer, y el pedido queda «Entregado parcial» hasta completar' },
   hecho: { metodo: 'POST', ruta: '/cronograma/hecho', lleva: '{tipo, ids (o dirs), hecho: true|false}' },
-  colgar: { metodo: 'POST', ruta: '/cronograma/colgar', lleva: '{tipo, ids (o dirs), motivo: por qué queda pendiente}' },
+  colgar: { metodo: 'POST', ruta: '/cronograma/colgar', lleva: '{tipo, ids (o dirs), motivo: por qué queda pendiente}. Si es una entrega, les avisa a los comerciales del pedido y su back office (campanita y mail), y cada 3 días hábiles mientras siga colgada' },
   enviado: { metodo: 'POST', ruta: '/cronograma/enviado', lleva: '{id, tipo (ingreso, retiro o egreso), cantidad, motivo}' },
   bultos: { metodo: 'POST', ruta: '/cronograma/bultos', lleva: '{claves (de la tarjeta), c40, c60, otros}' },
   chofer: { metodo: 'PUT', ruta: '/cronograma/chofer', lleva: '{fecha, ids, chofer (nombre, o null para sacarlo)}' },
@@ -73,6 +73,15 @@ export const CRONOGRAMA_TOOLS: Tool[] = [
       + 'aunque ya haya salido hoy (cuidado: avisa a gente de verdad). `hoy` (AAAA-MM-DD) para hacer de cuenta que es otro día. Devuelve el día avisado y cuántos avisos.',
     inputSchema: { type: 'object', properties: { hoy: DIA } },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/cronograma/entregas-manana/avisar', { query: a.hoy ? { hoy: a.hoy } : {} }),
+  },
+  {
+    name: 'entregas_colgadas_avisar',
+    description: 'Revisa ya lo colgado del Cronograma (administradores; sale solo cada hora): las entregas colgadas que llevan 3 días hábiles sin '
+      + 'aviso le recuerdan a los comerciales del pedido y su back office que siguen sin día (campanita y mail; desde las 9, en día hábil), '
+      + 'a Logística le llega «ya se puede reprogramar» de lo que se destrabó y lo demás colgado hace una semana le vuelve a avisar al responsable. '
+      + 'Cuidado: avisa a gente de verdad. `hoy` (AAAA-MM-DD) para hacer de cuenta que es ese día a las 9. Devuelve cuántos avisos de cada tipo.',
+    inputSchema: { type: 'object', properties: { hoy: DIA } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/cronograma/colgados/revisar', { query: a.hoy ? { hoy: a.hoy } : {} }),
   },
   {
     name: 'notas_logistica',

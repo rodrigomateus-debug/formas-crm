@@ -232,6 +232,12 @@ impresor va ahí y, si no tiene, al primer contacto con mail y después al mail 
 cambia en la ficha o en la pantalla «Proveedores e impresores» (Producción y admin, `PUT /api/produccion/opciones/mail`,
 conector `produccion_mail_proveedor`).
 
+**Agregar eligiendo una empresa (17/12/2026, pedido de Rodrigo).** Si lo escrito no encuentra ningún proveedor o
+impresor de la lista, el desplegable (`sugerir` de `Select.tsx`), el celular y la pantalla ofrecen las empresas del Hub
+(`buscarEmpresasParaOpcion`: por palabras sin tildes ni forma societaria y por CUIT; primero las que se llaman igual y las
+que ya son de Producción). Elegir una manda `company_id` a `POST /api/produccion/opciones` (`agregarDesdeEmpresa`): si
+esa empresa ya tiene opción en ese campo devuelve esa; si no, crea la opción atada a ella y le suma la relación.
+
 Las opciones de los desplegables PROVEEDOR e IMPRESOR de ClickUp quedan atadas a empresas con «Relación» Proveedor,
 Impresor o las dos (antes del 17/12/2026 era la propiedad «Proveedor de»; migración 0159). Están en la tabla
 `produccion_opciones` y se arman con `vincularOpciones` en cada sincronización, de a pocas por vez:

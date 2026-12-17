@@ -18,9 +18,12 @@ import { equipoInternoSql } from './alcance';
 // todos, con o sin «Avisos por mail», y cada tipo en su propio mail (no mezclado con otras novedades) para que se lea.
 
 // Los avisos de entregas que salen por mail a todos (también a quien no tiene «Avisos por mail»).
-export const ENTREGAS_SIEMPRE = ['entrega_manana', 'entrega_fecha', 'entrega_parte'];
+// Desde el 17/12/2026 también la entrega que quedó colgada (sin día en el Cronograma) y el recordatorio cada 3 días
+// hábiles mientras siga así (cronograma.ts: colgarMovimiento y revisarColgados).
+export const ENTREGAS_SIEMPRE = ['entrega_manana', 'entrega_fecha', 'entrega_parte', 'entrega_colgada', 'entrega_colgada_sigue'];
+const CAMBIOS_ENTREGA = ['entrega_fecha', 'entrega_parte', 'entrega_colgada', 'entrega_colgada_sigue'];
 // En qué mail va cada aviso: los cambios de entrega (fecha y partes) juntos, las próximas entregas aparte y lo demás junto.
-const grupoMail = (kind: string) => (kind === 'entrega_fecha' || kind === 'entrega_parte' ? 'cambio' : kind === 'entrega_manana' ? 'proxima' : 'resto');
+const grupoMail = (kind: string) => (CAMBIOS_ENTREGA.includes(kind) ? 'cambio' : kind === 'entrega_manana' ? 'proxima' : 'resto');
 
 export interface AvisosConfig { enabled: boolean; resumen: boolean; asignaciones: boolean; hora: number; desde: string }
 export const DEFAULT_AVISOS = (): AvisosConfig => ({ enabled: true, resumen: true, asignaciones: true, hora: 8, desde: '' });
@@ -167,6 +170,22 @@ export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[]) {
       h = `<p style="margin:6px 0 10px;font-size:16px;font-weight:bold">${esc(titulo)}</p><table style="border-collapse:collapse;font-size:14px">`
         + salieron.map((x) => fila(`Se entregó${x.fecha ? ` (${diaMailCorto(x.fecha)})` : ''}`, esc(x.items || x.nombre || '—'))).join('')
         + faltan.map((x) => fila('Falta', `<b style="color:#b45309">${esc(x.items || x.nombre || '—')}</b> · ${esc(x.fecha ? diaMail(x.fecha) : 'sin fecha todavía')}`)).join('') + '</table>';
+    } else if ((r.kind === 'entrega_colgada' || r.kind === 'entrega_colgada_sigue') && d) {
+      // La entrega quedó colgada (sin día) o sigue así: qué día tenía, por qué, desde cuándo y quién la colgó.
+      const sigue = r.kind === 'entrega_colgada_sigue';
+      const titulo = sigue ? `La entrega sigue colgada, sin día, hace ${d.dias === 1 ? '1 día' : `${d.dias} días`} (${d.habiles} hábiles)`
+        : `La entrega del ${diaMail(d.fecha)} quedó colgada: no tiene día en el Cronograma`;
+      t.push(titulo.toUpperCase(), `  Tenía día: ${diaMail(d.fecha)}`, `  Motivo: ${d.motivo ?? '—'}`);
+      if (r.by_name) t.push(`  La colgó: ${r.by_name}`);
+      if (d.pactada) t.push(`  Fecha pactada con el cliente: ${diaMail(d.pactada)}`);
+      if (d.listo) t.push('  Ya se destrabó: Logística la puede reprogramar.');
+      h = `<p style="margin:6px 0 10px;font-size:16px;font-weight:bold">${esc(titulo)}</p><table style="border-collapse:collapse;font-size:14px">`
+        + fila('Tenía día', `<span style="text-decoration:line-through;color:#9ca3af">${esc(diaMail(d.fecha))}</span>`)
+        + fila('Ahora', '<b style="color:#b45309">sin día (colgada)</b>')
+        + fila('Motivo', esc(d.motivo ?? '—'))
+        + (r.by_name ? fila('La colgó', esc(r.by_name)) : '')
+        + (d.pactada ? fila('Pactada con el cliente', esc(diaMail(d.pactada))) : '')
+        + (d.listo ? fila('Estado', 'ya se destrabó: Logística la puede reprogramar') : '') + '</table>';
     } else {
       t.push(`  ${r.detalle ?? ''}${r.by_name ? ` · ${r.by_name}` : ''}`);
       h = `<p style="margin:6px 0">${esc(r.detalle ?? '')}${r.by_name ? ` <span style="color:#6b7280">· ${esc(r.by_name)}</span>` : ''}</p>`;
@@ -182,8 +201,12 @@ export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[]) {
       : `Cambió la fecha de entrega de ${r0.rec_name ?? 'un pedido'}: ${d0.despues ? `ahora el ${diaMailCorto(d0.despues)}` : 'quedó sin fecha'}`)
     : r0.kind === 'entrega_parte' && d0?.tipo === 'dividida' ? `Se dividió la entrega de ${r0.rec_name ?? 'un pedido'}: el resto va el ${diaMailCorto(d0.partes?.[1]?.fecha)}`
     : r0.kind === 'entrega_parte' && d0?.tipo === 'salio' ? `Se entregó una parte de ${r0.rec_name ?? 'un pedido'}: falta el resto`
+    : r0.kind === 'entrega_colgada' ? `Entrega colgada, sin día: ${r0.rec_name ?? 'un pedido'}${d0?.motivo ? ` (${d0.motivo})` : ''}`
+    : r0.kind === 'entrega_colgada_sigue' ? `Sigue colgada${d0?.dias ? ` hace ${d0.dias} días` : ''}: la entrega de ${r0.rec_name ?? 'un pedido'}`
     : r0.kind === 'entrega_fecha' ? `Cambió la fecha de entrega: ${r0.rec_name ?? 'un pedido'}` : `Entrega en partes: ${r0.rec_name ?? 'un pedido'}`;
-  const intro = `Hola ${nombre}, ${rows.length === 1 ? 'cambió la entrega de un pedido tuyo' : 'cambió la entrega de pedidos tuyos'}. Si hace falta, avisale al cliente.`;
+  const soloSigue = rows.every((r) => r.kind === 'entrega_colgada_sigue');
+  const intro = soloSigue ? `Hola ${nombre}, ${rows.length === 1 ? 'la entrega de un pedido tuyo sigue colgada' : 'hay entregas de pedidos tuyos que siguen colgadas'}, sin día en el Cronograma. Fijate con Logística y, si hace falta, avisale al cliente.`
+    : `Hola ${nombre}, ${rows.length === 1 ? 'cambió la entrega de un pedido tuyo' : 'cambió la entrega de pedidos tuyos'}. Si hace falta, avisale al cliente.`;
   const text = [intro, '', ...bloques.flatMap((b) => [...b.text, '']), 'Aviso automático de Formas Hub.'].join('\n');
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2933;max-width:600px"><p>${esc(intro)}</p>${bloques.map((b) => b.html).join('')}
 <p style="color:#9ca3af;font-size:12px">Aviso automático de Formas Hub.</p></div>`;
@@ -302,7 +325,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       : r.kind === 'entrega_fecha'
       ? { titulo: r.rec_name || 'Pedido', detalle: `${r.detalle ?? ''}${r.by_name ? ` · lo cambió ${r.by_name}` : ''}`, url: `${APP_URL(env)}/orders/${r.record_id}` }
       // Un pedido que sale en partes (cronograma.ts, avisarEntregaParte): se dividió la entrega, o salió una parte y falta otra.
-      : r.kind === 'entrega_parte'
+      : r.kind === 'entrega_parte' || r.kind === 'entrega_colgada' || r.kind === 'entrega_colgada_sigue'
       ? { titulo: r.rec_name || 'Pedido', detalle: `${r.detalle ?? ''}${r.by_name ? ` · ${r.by_name}` : ''}`, url: `${APP_URL(env)}/orders/${r.record_id}` }
       // Producción (avisarVendedoresPdv): artículos completos o entregado completo.
       : r.kind === 'pdv_completo' || r.kind === 'pdv_entregado' || r.kind === 'pdv_vence'
@@ -336,7 +359,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
     const charlas = rows.filter((r) => r.kind === 'charla');
     const pdvs = rows.filter((r) => r.kind.startsWith('pdv_'));
     const fechas = rows.filter((r) => r.kind === 'entrega_fecha');
-    const partes = rows.filter((r) => r.kind === 'entrega_parte');
+    const partes = rows.filter((r) => r.kind === 'entrega_parte' || r.kind === 'entrega_colgada' || r.kind === 'entrega_colgada_sigue');
     const ncs = rows.filter((r) => r.kind === 'nc');
     const subject = partes.length === rows.length
       ? (rows.length === 1 ? `${(rows[0].detalle ?? '').startsWith('Se divide') ? 'Se divide la entrega' : 'Salió una parte de la entrega'}: ${rows[0].rec_name ?? 'un pedido'}` : `${rows.length} novedades de entregas en partes`)
@@ -372,6 +395,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Te mencionaron', lineas.filter((_, i) => esMencion(rows[i].kind))],
       ['Cambió la fecha de entrega', lineas.filter((_, i) => rows[i].kind === 'entrega_fecha')],
       ['Entregas en partes', lineas.filter((_, i) => rows[i].kind === 'entrega_parte')],
+      ['Entregas colgadas (sin día en el Cronograma)', lineas.filter((_, i) => rows[i].kind === 'entrega_colgada' || rows[i].kind === 'entrega_colgada_sigue')],
       ['Se entregan en dos días hábiles', lineas.filter((_, i) => rows[i].kind === 'entrega_manana')],
       ['Pedidos con faltantes de entrega (según los remitos)', lineas.filter((_, i) => rows[i].kind === 'entrega')],
       ['Quedó pendiente en el cronograma (no se pudo hacer)', lineas.filter((_, i) => rows[i].kind === 'colgado')],
@@ -387,7 +411,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Charla semanal', lineas.filter((_, i) => rows[i].kind === 'charla')],
       ['No conformidades', lineas.filter((_, i) => rows[i].kind === 'nc')],
       ['Asignado a vos', lineas.filter((_, i) => rows[i].kind !== 'entrega' && rows[i].kind !== 'entrega_manana' && !rows[i].kind.startsWith('colgado') && !esMencion(rows[i].kind) && !esDoc(rows[i].kind)
-        && rows[i].kind !== 'facturado' && rows[i].kind !== 'facturacion' && rows[i].kind !== 'charla' && rows[i].kind !== 'nc' && !rows[i].kind.startsWith('pdv_') && rows[i].kind !== 'entrega_fecha' && rows[i].kind !== 'entrega_parte')],
+        && rows[i].kind !== 'facturado' && rows[i].kind !== 'facturacion' && rows[i].kind !== 'charla' && rows[i].kind !== 'nc' && !rows[i].kind.startsWith('pdv_') && !CAMBIOS_ENTREGA.includes(rows[i].kind))],
     ].filter(([, ls]) => ls.length) as Array<[string, Linea[]]>;
     const claro = partes.length + fechas.length === rows.length ? mailEntregas(env, u.user_name.split(' ')[0], rows) : null;
     const { text, html } = claro ?? cuerpo(env, partes.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de ${rows.length === 1 ? 'un pedido que sale' : 'pedidos que salen'} en partes:`

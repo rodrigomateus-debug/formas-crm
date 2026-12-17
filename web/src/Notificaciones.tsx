@@ -69,6 +69,9 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     // Se destrabó lo que lo colgó (a Logística) o lleva una semana colgado (al responsable del pedido).
     case 'colgado_listo': return { titulo: <>Ya se puede reprogramar {reg}</>, detalle: n.texto, icono: 'calendar', destino: '/cronograma' };
     case 'colgado_reaviso': return { titulo: <>Sigue colgado en el cronograma {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    // Una entrega de sus pedidos quedó colgada (sin día en el Cronograma) o sigue así (cada 3 días hábiles): cronograma.ts.
+    case 'entrega_colgada': return { titulo: <>{n.by_user ? <><b>{quien}</b> colgó la entrega de {reg}</> : <>Quedó colgada la entrega de {reg}</>}</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    case 'entrega_colgada_sigue': return { titulo: <>Sigue colgada la entrega de {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
     // Lo que se entrega en dos días hábiles de sus pedidos (cronograma.ts, avisarEntregasManana): el texto trae el día y qué va.
     case 'entrega_manana': return { titulo: <>Se entrega {reg}</>, detalle: n.texto, icono: 'truck', destino: aReg };
     // Cambió el día de entrega (entregaReal.ts): Logística la movió en el Cronograma o Producción cambió la «Entrega real».

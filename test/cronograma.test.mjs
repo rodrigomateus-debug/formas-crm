@@ -958,7 +958,7 @@ test('cronograma: lo que no se pudo hacer queda en Colgados con el motivo y avis
   assert.deepEqual([c.colgado.motivo, c.colgado.fecha], ['Fueron y nadie recibió', m.fecha]);
   // A la responsable le llega el aviso, con qué era y por qué.
   asUser = `resp.${RUN}@formas.ar`;
-  const n = (await api('GET', '/notificaciones')).data.items.find((x) => x.kind === 'colgado' && x.record_id === m.record_id);
+  const n = (await api('GET', '/notificaciones')).data.items.find((x) => x.kind === (m.tipo === 'entrega' ? 'entrega_colgada' : 'colgado') && x.record_id === m.record_id);
   assert.ok(n, 'aviso en la campanita');
   assert.match(n.texto, /Fueron y nadie recibió/);
   assert.equal((await api('POST', '/cronograma/colgar', { ids: [m.task_id], tipo: m.tipo, motivo: 'otra cosa' })).status, 403, 'Ventas no edita el cronograma');
@@ -968,6 +968,68 @@ test('cronograma: lo que no se pudo hacer queda en Colgados con el motivo y avis
   v = (await api('GET', rango)).data;
   assert.ok(v.movimientos.some((x) => x.id === m.id), 'volvió a su día');
   assert.ok(!v.colgados.some((x) => x.id === m.id), 'y ya no está en Colgados');
+});
+
+// Entregas colgadas (pedido de Rodrigo del 17/12/2026): colgar una entrega les avisa a los comerciales del pedido y a su
+// back office (no a quien la colgó), y mientras siga colgada, cada 3 días hábiles les llega «sigue colgada». Una vez cada 3.
+test('cronograma: una entrega colgada avisa a comerciales y back office, y recuerda cada 3 días hábiles', async (t) => {
+  asUser = null;
+  if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('wrangler dev sin CLICKUP_TOKEN de prueba'); return; }
+  const otra = async () => (await api('GET', '/cronograma?desde=2026-10-01&hasta=2027-03-31')).data;
+  const caja = mov(await otra(), 'entrega', 'Caja');
+  assert.ok(caja, 'la entrega de la caja');
+  const vc = (await api('POST', '/users', { email: `vc.${RUN}@formas.ar`, name: `Vc ${RUN}`, role: 'member' })).data;
+  const bc = (await api('POST', '/users', { email: `bc.${RUN}@formas.ar`, name: `Bc ${RUN}`, perfiles: ['comercial', 'backoffice'] })).data;
+  assert.equal((await api('PATCH', `/users/${bc.id}`, { ve_usuarios: [vc.id] })).status, 200);
+  const dueno = (await api('GET', `/records/order/${caja.record_id}`)).data.props?.owner_id ?? null;
+  assert.equal((await api('PATCH', `/records/order/${caja.record_id}`, { props: { owner_id: vc.id } })).status, 200);
+  const de = async (quien, kind) => {
+    asUser = quien;
+    const r = (await api('GET', '/notificaciones?limite=200')).data.items.filter((x) => x.kind === kind && x.record_id === caja.record_id);
+    asUser = null;
+    return r;
+  };
+  const r = await api('POST', '/cronograma/colgar', { ids: [caja.task_id], tipo: 'entrega', motivo: `No pagó el saldo ${RUN}` });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual([...r.data.avisados].sort(), [`Bc ${RUN}`, `Vc ${RUN}`], 'a la comercial y a su back office');
+  const [av] = await de(`vc.${RUN}@formas.ar`, 'entrega_colgada');
+  assert.ok(av, 'aviso a la comercial');
+  assert.match(av.texto, new RegExp(`^La entrega del \\S+ \\d+/\\d+ quedó colgada \\(sin día en el Cronograma\\): No pagó el saldo ${RUN}`));
+  assert.equal((await de(`bc.${RUN}@formas.ar`, 'entrega_colgada')).length, 1, 'y a su back office');
+  assert.equal((await de(null, 'entrega_colgada')).length, 0, 'a quien la colgó, no');
+
+  // Los días hábiles desde hoy: sin fines de semana ni los feriados que tiene cargados el Cronograma (Navidad, por ejemplo).
+  const hoyAR = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const masDias = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const feriados = (await api('GET', `/cronograma?desde=${hoyAR}&hasta=${masDias(hoyAR, 40)}`)).data.feriados ?? {};
+  const habil = (n) => { let d = hoyAR; for (let k = 0; k < n;) { d = masDias(d, 1); if (![0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay()) && !feriados[d]) k++; } return d; };
+  const revisar = async (hoy) => { const x = await api('POST', `/cronograma/colgados/revisar?hoy=${hoy}`); assert.equal(x.status, 200, JSON.stringify(x.data)); return x.data; };
+  await revisar(habil(2));
+  assert.equal((await de(`vc.${RUN}@formas.ar`, 'entrega_colgada_sigue')).length, 0, 'a los 2 días hábiles, todavía no');
+  await revisar(habil(3));
+  const sigue = await de(`vc.${RUN}@formas.ar`, 'entrega_colgada_sigue');
+  assert.equal(sigue.length, 1, 'a los 3 días hábiles, el recordatorio');
+  assert.match(sigue[0].texto, new RegExp(`sigue colgada hace \\d+ días \\(3 hábiles\\): «No pagó el saldo ${RUN}»`));
+  assert.equal((await de(`bc.${RUN}@formas.ar`, 'entrega_colgada_sigue')).length, 1, 'también al back office');
+  await revisar(habil(3));
+  await revisar(habil(5));
+  assert.equal((await de(`vc.${RUN}@formas.ar`, 'entrega_colgada_sigue')).length, 1, 'no se repite antes de otros 3 hábiles');
+  await revisar(habil(6));
+  assert.equal((await de(`vc.${RUN}@formas.ar`, 'entrega_colgada_sigue')).length, 2, 'a los 3 hábiles siguientes, otra vez');
+  // Ventas no lo fuerza.
+  asUser = `vc.${RUN}@formas.ar`;
+  assert.equal((await api('POST', '/cronograma/colgados/revisar')).status, 403);
+  asUser = null;
+
+  // Vuelve como estaba: con su día (sale de Colgados) y su dueño.
+  assert.equal((await api('POST', '/cronograma/mover', { ids: [caja.task_id], tipo: 'entrega', fecha: caja.fecha })).status, 200);
+  await api('PATCH', `/records/order/${caja.record_id}`, { props: { owner_id: dueno } });
+  assert.equal((await revisar(habil(12))).recordatorios >= 0, true);
+  assert.equal((await de(`vc.${RUN}@formas.ar`, 'entrega_colgada_sigue')).length, 2, 'con día, ya no recuerda');
+  const { execFileSync } = await import('node:child_process');
+  // Los mails de esta prueba no salen: si no, llenan la tanda de correrAvisos de las otras pruebas (avisos.test, remitos.test).
+  execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
+    "UPDATE avisos SET sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), error = 'prueba' WHERE sent_at IS NULL AND kind IN ('entrega_colgada', 'entrega_colgada_sigue')"], { stdio: 'pipe' });
 });
 
 // Pedidos de Producción (Rodrigo, 19/11/2026): el horario como rango desde la tarjeta, las anotaciones de logística con

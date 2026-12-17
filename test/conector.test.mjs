@@ -349,6 +349,13 @@ test('conector: tableros, los mismos números y permisos que la pantalla', async
   assert.equal(pm.status, 403);
   assert.equal((await deMkt('kpis_eos', {})).content[0].text, `Error: ${pm.data.error}`);
   assert.equal((await admin('kpis_eos', { owner: 'all', unidades: 'shop' })).structuredContent.unidades.length, 1);
+  // EOS - KPIs de Producción: lo mismo que la pantalla; Ventas, el mismo «no».
+  const ep = await admin('kpis_eos_produccion', {});
+  assert.equal(ep.isError, undefined, ep.content?.[0]?.text);
+  assert.deepEqual(ep.structuredContent, (await call('GET', '/dashboard/eos-produccion')).data);
+  const pv = await call('GET', '/dashboard/eos-produccion', undefined, { 'x-dev-user': vera.email });
+  assert.equal(pv.status, 403);
+  assert.equal((await deVera('kpis_eos_produccion', {})).content[0].text, `Error: ${pv.data.error}`);
 });
 
 // Recorridos y choferes por el conector: encargos (pedir, cambiar, estados), la libreta y las camionetas, con los permisos de la pantalla.

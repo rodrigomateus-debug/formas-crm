@@ -76,6 +76,7 @@ import { resumenDireccion, esDireccion } from './direccion';
 import { inicioProduccion } from './inicioprod';
 import { inicioVendedora } from './forecast';
 import { kpisEos, unidadesEosDe, UNIDADES_EOS, type UnidadEos } from './eos';
+import { kpisEosProduccion } from './eosProduccion';
 import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type GuardarInput } from './direcciones';
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
@@ -1286,6 +1287,10 @@ api.get('/dashboard/eos', async (c) => {
   for (const u of unidades) bloques.push(await kpisEos(c.env.DB, ownerId, u));
   return c.json({ owner: ownerId ?? 'all', unidades: bloques });
 });
+
+// «EOS - KPIs» del Inicio de Producción (eosProduccion.ts): quien ve ese Inicio (Producción, Logística, admin y Dirección).
+// `persona`: de quién son «los asignados a mí» (solo administradores y Dirección eligen; el resto, los suyos).
+api.get('/dashboard/eos-produccion', async (c) => c.json(await kpisEosProduccion(c.env.DB, c.get('ctx'), { persona: c.req.query('persona') })));
 
 // Inicio de Dirección (direccion.ts): solo para los usuarios con la marca «Dirección».
 api.get('/dashboard/direccion', async (c) => c.json(await resumenDireccion(c.env.DB, c.get('ctx'), c.req.query())));

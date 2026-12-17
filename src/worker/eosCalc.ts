@@ -1,4 +1,4 @@
-// Cuentas de los KPIs EOS (eos.ts) sin dependencias, para probarlas solas (test/eos-kpis.test.mjs).
+// Cuentas de los KPIs EOS (eos.ts, eosProduccion.ts) sin dependencias, para probarlas solas (test/eos-kpis.test.mjs).
 
 const MIN_ATIPICOS = 8;
 
@@ -18,4 +18,14 @@ export function topeAtipicos(montos: number[]) {
   if (xs.length < MIN_ATIPICOS) return null;
   const q1 = cuartil(xs, 0.25)!, q3 = cuartil(xs, 0.75)!;
   return Math.exp(q3 + 1.5 * (q3 - q1));
+}
+
+// Días hábiles entre dos fechas AAAA-MM-DD: los lunes a viernes después de `desde` hasta `hasta` inclusive, sin feriados.
+export function diasHabiles(desde: string, hasta: string, feriados: Set<string>) {
+  let n = 0;
+  for (let t = Date.parse(`${desde}T12:00:00Z`) + 86_400_000, fin = Date.parse(`${hasta}T12:00:00Z`); t <= fin; t += 86_400_000) {
+    const d = new Date(t), f = d.toISOString().slice(0, 10);
+    if (d.getUTCDay() !== 0 && d.getUTCDay() !== 6 && !feriados.has(f)) n++;
+  }
+  return n;
 }

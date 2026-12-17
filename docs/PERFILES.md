@@ -423,3 +423,14 @@ ventas de los próximos 7 días, pedidos de los últimos 7 días y ventas en $ d
   «Unidad de negocio».
 - Marketing, Producción y Logística: no (no ven pedidos ni ventas).
 - Solo se miran, no se editan. Desde Claude: `kpis_eos`, con los mismos permisos.
+
+## EOS - KPIs del Inicio de Producción (pedido de Rodrigo del 17/12/2026)
+
+Arriba de todo del Inicio de Producción, tarjetas con números (`eosProduccion.ts`): pedidos e ítems en producción asignados
+a la persona (el «Asignado» de Producción), pedidos en producción de Formas Shop, NoEstrés y Corporate (total y, en
+chiquito, los asignados a la persona), pedidos nuevos de los últimos 7 días, pedidos en producción con menos de 10 días
+hábiles entre la creación y la fecha pactada, y entregados de los últimos 7 días.
+- Lo ven quienes ven el Inicio de Producción: Producción, Logística (y Depósito si lo tiene), administradores y Dirección
+  (pestaña «Producción y entregas»). Ventas y Marketing no.
+- «Asignados a mí» es de cada uno; administradores y Dirección eligen la persona.
+- Solo se miran. Desde Claude: `kpis_eos_produccion`, con los mismos permisos.

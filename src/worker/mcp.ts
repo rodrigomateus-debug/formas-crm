@@ -799,8 +799,10 @@ const TOOLS: Tool[] = [
     name: 'facturacion_mail',
     description: 'Agente de facturación: después de facturacion_resultado (emitida), informá si salió el mail de la factura. enviado true con `texto` '
       + '«a Jorgelina Carrasco y Lara Orcellet, con el PDF y el texto para el cliente»; o enviado false con el motivo (no hubo tilde de mail, falló Finnegans…). '
-      + 'Queda en el pedido y, si no salió, avisa a quien la pidió y a quien aprueba.',
-    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, enviado: { type: 'boolean' }, texto: { type: 'string' } }, required: ['id', 'enviado', 'texto'] },
+      + 'Queda en el pedido y, si no salió, avisa a quien la pidió y a quien aprueba. `imprimible`: el formato que tildaste en «Impresion» de Finnegans. '
+      + 'En FP DEMO es obligatorio y siempre «FP DEMO Proforma» (el Hub rechaza otro); en Formas Publicitarias SA, el del skill (nunca «FP DEMO Proforma»).',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, enviado: { type: 'boolean' }, texto: { type: 'string' },
+      imprimible: { type: 'string', description: 'Formato de impresión con el que salió el PDF del mail. FP DEMO: «FP DEMO Proforma».' } }, required: ['id', 'enviado', 'texto'] },
     run: async (a, ctx, env) => mailAgente(env, ctx, Number(a.id), a),
   },
 ];

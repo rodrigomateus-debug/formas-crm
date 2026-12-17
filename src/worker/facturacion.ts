@@ -733,8 +733,11 @@ export async function tomar(env: Env, ctx: Ctx, id: number, a: { sesion?: unknow
   } else accion = 'nada';
   const row = await getRow(env.DB, f.record_id, 'order');
   const base = (env.APP_URL ?? '').replace(/\/$/, '');
+  const cuerpo = json<{ body?: unknown }>(f.propuesta)?.body;
   return {
     accion,
+    // Imprimible del mail y del PDF: en FP DEMO, siempre «FP DEMO Proforma» (17/12/2026); en Formas, el del skill.
+    imprimible: esDemo(cuerpo) ? IMPRIMIBLE_FP_DEMO : null,
     // Emisión directa de los casos normales y las trabas que ya se conocen (10/12/2026).
     emision_directa: { activa: cfg.directa, tope: cfg.tope_directa },
     trabas_conocidas: accion === 'revisar' || accion === 'emitir' ? (await listarTrabas(env, ctx)).map(({ id: tid, titulo, como_resolver }) => ({ id: tid, titulo, como_resolver })) : [],
@@ -750,7 +753,8 @@ export async function tomar(env: Env, ctx: Ctx, id: number, a: { sesion?: unknow
       emitir: 'La propuesta está aprobada. Volvé a armar el body con los datos de hoy. La fecha (dentro del mismo mes), el número de comprobante y la '
         + 'IdentificacionExterna no forman parte de lo aprobado: si solo cambió eso, NO propongas de nuevo. '
         + 'Si cambió otra cosa o algo cambió en Finnegans, mandá una propuesta nueva con facturacion_proponer y terminá. Si no, llamá a facturacion_emitiendo '
-        + 'con la IdentificacionExterna ANTES del POST, grabá, controlá con el GET, pedí el CAE según el skill y terminá con facturacion_resultado.',
+        + 'con la IdentificacionExterna ANTES del POST, grabá, controlá con el GET, pedí el CAE según el skill y terminá con facturacion_resultado.'
+        + imprimibleTxt(cuerpo),
       retomar_emision: 'Una sesión anterior empezó a grabar y no terminó. NO repitas el POST: hacé GET facturaVenta/<factura_ie>. Si existe, seguí desde ahí '
         + '(control y CAE) y terminá con facturacion_resultado; si da 404, nada quedó grabado: terminá con facturacion_resultado estado error explicándolo.',
       nada: f.bloqueo_id ? 'Está en espera de un bloqueo (en_espera): no hagas nada; sigue sola cuando se resuelva.' : 'No hay nada para hacer con esta solicitud ahora.',
@@ -774,12 +778,24 @@ export async function mensajeAgente(env: Env, ctx: Ctx, id: number, a: { texto?:
 }
 
 // Después de emitir: si salió el mail de la factura (desde Finnegans, «Enviar por Mail») y a quién, o por qué no.
-export async function mailAgente(env: Env, ctx: Ctx, id: number, a: { enviado?: unknown; texto?: unknown }) {
+// Regla de Rodrigo (17/12/2026): toda factura de FP DEMO sale con el imprimible «FP DEMO Proforma», nunca otro; las de
+// Formas Publicitarias SA siguen con los de siempre y nunca con ese. El agente informa con qué imprimible salió el mail y el
+// Hub rechaza el que no corresponde.
+export async function mailAgente(env: Env, ctx: Ctx, id: number, a: { enviado?: unknown; texto?: unknown; imprimible?: unknown }) {
   soloAgente(ctx);
   const f = await fila(env.DB, id);
   if (f.estado !== 'emitida') throw new HttpError(409, 'El mail se informa después de facturacion_resultado con estado emitida.');
-  const t = texto(a.texto, 'a quién salió (o por qué no)')!;
+  let t = texto(a.texto, 'a quién salió (o por qué no)')!;
   const ok = a.enviado !== false;
+  const imprimible = String(a.imprimible ?? '').trim();
+  const demo = esDemo(json<{ body?: unknown }>(f.propuesta)?.body);
+  if (ok && demo && imprimible !== IMPRIMIBLE_FP_DEMO) {
+    throw new HttpError(400, imprimible
+      ? `En FP DEMO la factura sale siempre con el imprimible «${IMPRIMIBLE_FP_DEMO}», no con «${imprimible}». Volvé a mandarla con ese.`
+      : `Falta imprimible. En FP DEMO la factura sale siempre con «${IMPRIMIBLE_FP_DEMO}»: decí con cuál salió.`);
+  }
+  if (ok && !demo && imprimible === IMPRIMIBLE_FP_DEMO) throw new HttpError(400, `«${IMPRIMIBLE_FP_DEMO}» es solo para facturas de FP DEMO.`);
+  if (ok && imprimible) t = `${t} (imprimible «${imprimible.slice(0, 80)}»)`;
   await evento(env.DB, ctx, f.id, ok ? 'mail' : 'mail_error', t);
   await nota(env, ctx, f.record_id, ok ? `Mail de la factura ${f.factura_numero ?? ''} enviado: ${t}`.replace('  ', ' ') : `El mail de la factura ${f.factura_numero ?? ''} no salió: ${t}`.replace('  ', ' '));
   // Solo a quien la pidió, en el mismo aviso de la factura emitida (reemplaza al «Emitida»): la que la tiene que mandar es ella.
@@ -863,6 +879,7 @@ const hoyAR = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 1
 // FP DEMO (empresa 7 de Finnegans, lo que no lleva IVA; nunca pide CAE): se emite directo aunque el Hub no tenga el saldo
 // de Finnegans y sin tope (Rodrigo, 10/12/2026: «lo de demo que no pida aprobación tampoco, se hacen sin IVA y se facturan
 // de una»). Si el saldo está, igual se controla.
+export const IMPRIMIBLE_FP_DEMO = 'FP DEMO Proforma';
 const esDemo = (body: unknown) => !!body && typeof body === 'object' && String((body as Record<string, unknown>).EmpresaCodigo ?? '').trim() === '7';
 
 async function motivoNoDirecta(env: Env, f: FacturacionRow, cfg: FacturacionConfig, p: { tabla: Record<string, unknown>; body: unknown; avisos: string[]; cambios_ficha: string[]; traba_nueva: { titulo: string } | null; controles: string[] }) {
@@ -951,7 +968,7 @@ export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unkn
     await evento(env.DB, ctx, f.id, 'mensaje', 'Lo aprobado no cambió (solo fecha del mismo mes, número o identificación): la aprobación sigue.');
     return { ...(await vista(env.DB, g, false)), huella, directa: !!g.directa, sigue_aprobada: true,
       instrucciones: 'Lo aprobado no cambió: la aprobación sigue. Emitila ahora en esta misma corrida como en «emitir»: facturacion_emitiendo con el body exacto antes del POST, '
-        + 'grabá, controlá con el GET, CAE según el skill, facturacion_resultado y facturacion_mail.' };
+        + 'grabá, controlá con el GET, CAE según el skill, facturacion_resultado y facturacion_mail.' + imprimibleTxt(a.body), ...imprimibleDe(a.body) };
   }
   // Emisión directa: el agente la pide; el Hub la da por aprobada si sus controles cierran.
   const cfg = await facturacionConfig(env.DB);
@@ -965,7 +982,7 @@ export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unkn
     await evento(env.DB, ctx, f.id, 'directa', propuesta.controles.join(' · ').slice(0, MAX_TEXTO));
     return { ...(await vista(env.DB, g, false)), huella, directa: true,
       instrucciones: 'Caso normal: quedó aprobada sin una persona. Seguí ahora en esta misma corrida como en «emitir»: facturacion_emitiendo con el body exacto antes del POST, '
-        + 'grabá, controlá con el GET, CAE según el skill, facturacion_resultado y facturacion_mail.' };
+        + 'grabá, controlá con el GET, CAE según el skill, facturacion_resultado y facturacion_mail.' + imprimibleTxt(a.body), ...imprimibleDe(a.body) };
   }
   // Pidió emitir directo y el Hub no la dejó: va a aprobación con el motivo arriba, para que quien aprueba lo vea primero.
   if (motivo) propuesta.no_directa = motivo;
@@ -981,6 +998,12 @@ export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unkn
     : `Lista para aprobar${resumen ? ` · ${resumen}` : ''}`);
   return { ...(await vista(env.DB, g, false)), huella, directa: false, ...(motivo ? { motivo } : {}),
     ...(pideDirecta ? { instrucciones: 'No se emite sola: queda esperando la aprobación de una persona. No grabes nada y terminá con esta solicitud.' } : {}) };
+}
+
+// En FP DEMO el mail y el PDF salen con «FP DEMO Proforma» (17/12/2026): se lo recuerda al agente donde emite.
+function imprimibleDe(body: unknown) { return esDemo(body) ? { imprimible: IMPRIMIBLE_FP_DEMO } : {}; }
+function imprimibleTxt(body: unknown) {
+  return esDemo(body) ? ` Es de FP DEMO: imprimí y mandá el mail con el imprimible «${IMPRIMIBLE_FP_DEMO}», nunca otro, y pasalo en facturacion_mail (imprimible).` : '';
 }
 
 // Justo antes del POST a Finnegans: confirma que lo que se va a grabar es lo aprobado y deja anotada la identificación,

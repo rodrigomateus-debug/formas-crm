@@ -1,7 +1,9 @@
 // Charla semanal con la IA (src/worker/charlas.ts, docs/CHARLAS.md): la agenda con lo trabado de la vendedora, la conexión
 // firmada de ElevenLabs, la transcripción, las propuestas de Claude (solo de lo de la agenda), aprobar con correcciones,
 // descartar, aprobar todas, quién ve qué y el conector. ElevenLabs y Claude simulados en el puerto 8797
-// (ELEVENLABS_API_URL y ANTHROPIC_BASE_URL de .dev.vars.example).
+// (ELEVENLABS_API_URL y ANTHROPIC_BASE_URL de .dev.vars.example); Gmail en el 8799 (test/gmail-dev-vars.mjs), para el
+// resumen por mail. Desde el 17/12/2026 la agenda es la de un gerente comercial: próximos cierres (en pesos, con los dólares
+// pasados), negocios en riesgo, clientes que dejaron de comprar, cuentas para crecer y dos preguntas abiertas al final.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -24,7 +26,8 @@ const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const st = {};
 const el = { firmadas: [], conversaciones: new Map() };
 const claude = { pedidos: [] };
-let server;
+const mails = [];   // lo que salió por Gmail (el resumen de la charla)
+let server, gmail;
 before(async () => {
   server = http.createServer(async (req, res) => {
     let body = '';
@@ -48,6 +51,8 @@ before(async () => {
     const nuestro = datos.includes(`Cotización ${RUN}`);
     const out = nuestro ? {
       resumen: `Contó que el negocio Cotización ${RUN} se cierra la semana que viene y que ya llamó al cliente.`,
+      puntos: [`Cotización ${RUN}: cierra la semana que viene, ya mandó la propuesta`, '• Cliente nuevo que quiere mochilas'],
+      ayuda: ['Necesita muestras de botellas negras'],
       propuestas: [
         { tipo: 'cierre', record_id: st.deal, tarea_id: null, stage_id: '', fecha: '2099-01-15', monto: null, texto: '', titulo: '', motivo: 'Dijo que cierra la semana que viene' },
         { tipo: 'etapa', record_id: st.deal, tarea_id: null, stage_id: st.etapa2, fecha: '', monto: null, texto: '', titulo: '', motivo: 'Ya mandó la propuesta' },
@@ -61,17 +66,39 @@ before(async () => {
         { tipo: 'etapa', record_id: st.deal, tarea_id: null, stage_id: 'no-existe', fecha: '', monto: null, texto: '', titulo: '', motivo: '' },
         { tipo: 'cierre', record_id: st.deal, tarea_id: null, stage_id: '', fecha: '2001-01-01', monto: null, texto: '', titulo: '', motivo: '' },
       ],
-    } : { resumen: '', propuestas: [] };
+    } : { resumen: '', puntos: [], ayuda: [], propuestas: [] };
     res.end(JSON.stringify({ id: 'msg_1', type: 'message', role: 'assistant', model: p.model, stop_reason: 'end_turn', usage: { input_tokens: 1, output_tokens: 1 },
       content: [{ type: 'text', text: JSON.stringify(out) }] }));
   });
   await new Promise((r) => server.listen(8797, r));
+  gmail = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const ch of req) body += ch;
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/token') return res.end(JSON.stringify({ access_token: 'tok', expires_in: 3600 }));
+    if (req.url === '/gmail/v1/users/me/messages/send') {
+      mails.push(Buffer.from(JSON.parse(body).raw, 'base64url').toString());
+      return res.end(JSON.stringify({ id: `m${mails.length}` }));
+    }
+    res.statusCode = 404; res.end('{}');
+  });
+  await new Promise((r) => gmail.listen(8799, r));
 });
-after(() => server?.close());
+after(() => { server?.close(); gmail?.close(); });
+// El texto de un mail: las partes en base64, decodificadas.
+const textoMail = (raw) => raw.split(/--fcrm\w+/).map((part) => {
+  const [head, ...rest] = part.split('\r\n\r\n');
+  return /base64/.test(head) ? Buffer.from(rest.join('').replace(/\s/g, ''), 'base64').toString() : part;
+}).join('\n');
+const enDias = (n) => new Date(Date.now() - 3 * 3600_000 + n * 86_400_000).toISOString().slice(0, 10);
 
 test('charla semanal: agenda, voz, propuestas y revisión', async () => {
   const vera = await usuario('vera-charla', { profile: 'comercial' });
   const otra = await usuario('otra-charla', { profile: 'comercial' });
+  // Vera es de Formas Shop; el resumen de las charlas de Shop le llega a «jefa» (que no es administradora).
+  await call('PATCH', `/users/${vera.id}`, { team_id: 57132078 });
+  const jefa = await usuario('jefa-charla', { profile: 'comercial' });
+  const comoJefa = { 'x-dev-user': jefa.email };
   const comoVera = { 'x-dev-user': vera.email };
   const comoOtra = { 'x-dev-user': otra.email };
   const meta = (await call('GET', '/meta')).data;
@@ -91,25 +118,41 @@ test('charla semanal: agenda, voz, propuestas y revisión', async () => {
   const tarea = await call('POST', '/activities', { type: 'task', subject: `Llamar ${RUN}`, owner_id: vera.id, due_at: '2026-01-05T15:00:00.000Z', links: [st.deal] });
   assert.equal(tarea.status, 201, JSON.stringify(tarea.data));
   st.tarea = tarea.data.id;
-  // Una vencida más reciente pero sin prioridad alta: la de prioridad alta va primero.
-  const urgente = await call('POST', '/activities', { type: 'task', subject: `Urgente ${RUN}`, owner_id: vera.id, priority: 'high', due_at: '2026-01-02T15:00:00.000Z' });
-  assert.equal(urgente.status, 201, JSON.stringify(urgente.data));
-  await call('POST', '/activities', { type: 'task', subject: `Reciente ${RUN}`, owner_id: vera.id, priority: 'medium', due_at: '2026-01-07T15:00:00.000Z' });
+  // Una tarea vencida que no es de ningún negocio: ya no es tema de la charla (solo entran las que traban un cierre).
+  await call('POST', '/activities', { type: 'task', subject: `Suelta ${RUN}`, owner_id: vera.id, priority: 'high', due_at: '2026-01-02T15:00:00.000Z' });
+  // Próximos cierres: uno en pesos y otro en dólares. US$ 10.000 a 1.600 son $ 16 M: va antes que los $ 5 M.
+  const pesos = await call('POST', '/records/deal', { props: { dealname: `Pesos ${RUN}`, pipeline: 'default', dealstage: etapas[0].id, amount: 5000000, closedate: enDias(5), owner_id: vera.id } });
+  assert.equal(pesos.status, 201, JSON.stringify(pesos.data));
+  const dolares = await call('POST', '/records/deal', { props: { dealname: `Dolares ${RUN}`, pipeline: 'default', dealstage: etapas[0].id, amount: 10000, deal_currency_code: 'USD', closedate: enDias(10), owner_id: vera.id } });
+  assert.equal(dolares.status, 201, JSON.stringify(dolares.data));
 
   // Sin agente configurado no arranca.
   const mia = await call('GET', '/charlas/mia', undefined, comoVera);
   assert.equal(mia.status, 200, JSON.stringify(mia.data));
-  assert.ok(mia.data.agenda.some((t) => t.tipo === 'negocio' && t.id === st.deal && /fecha de cierre/.test(t.detalle)), JSON.stringify(mia.data.agenda));
-  assert.ok(mia.data.agenda.some((t) => t.tipo === 'tarea' && t.id === st.tarea && t.record_id === st.deal), JSON.stringify(mia.data.agenda));
-  assert.equal(mia.data.agenda.find((t) => t.tipo === 'tarea')?.nombre, `Urgente ${RUN}`, 'la de prioridad alta, primero');
+  const ag = mia.data.agenda;
+  const riesgo = ag.find((t) => t.tipo === 'negocio' && t.id === st.deal);
+  assert.equal(riesgo?.seccion, 'riesgo', JSON.stringify(ag));
+  assert.match(riesgo.detalle, /fecha de cierre/);
+  assert.deepEqual(riesgo.tareas?.map((x) => x.id), [st.tarea], 'la tarea vencida del negocio va con el negocio');
+  assert.ok(!ag.some((t) => t.nombre === `Suelta ${RUN}`), 'una tarea suelta no es tema');
+  const cierres = ag.filter((t) => t.seccion === 'cierre').map((t) => t.id);
+  assert.deepEqual(cierres, [dolares.data.id, pesos.data.id], 'próximos cierres: lo de más plata primero, con los dólares en pesos');
+  assert.ok(ag.findIndex((t) => t.seccion === 'cierre') < ag.findIndex((t) => t.seccion === 'riesgo'), 'primero los cierres, después los riesgos');
+  assert.deepEqual(ag.slice(-2).map((t) => t.seccion), ['oportunidades', 'ayuda'], 'siempre terminan las dos preguntas abiertas');
+  assert.deepEqual(ag.map((t) => t.n), ag.map((_, i) => i + 1));
   st.charla = mia.data.id;
 
   // La configuración es de los administradores.
   assert.equal((await call('PUT', '/charlas/config', { agent_id: 'agent_x' }, comoVera)).status, 403);
   assert.equal((await call('PUT', '/charlas/config', { activa: true, agent_id: '' })).status, 400, 'activa sin agente');
-  const cfg = await call('PUT', '/charlas/config', { agent_id: `agent_prueba_${RUN}`, participantes: [vera.id], dia: 1, hora: 9 });
+  assert.equal((await call('PUT', '/charlas/config', { resumen_a: { otra: [jefa.id] } })).status, 400, 'unidad desconocida');
+  assert.equal((await call('PUT', '/charlas/config', { dolar: 0 })).status, 400);
+  const cfg = await call('PUT', '/charlas/config', { agent_id: `agent_prueba_${RUN}`, participantes: [vera.id], dia: 1, hora: 9, dolar: 1600, resumen_a: { shop: [jefa.id], corporate: [] } });
   assert.equal(cfg.status, 200, JSON.stringify(cfg.data));
   assert.equal(cfg.data.clave_elevenlabs, true);
+  assert.deepEqual(cfg.data.resumen_a.shop, [jefa.id]);
+  // Cambiar una unidad deja las otras como estaban.
+  assert.deepEqual((await call('PUT', '/charlas/config', { resumen_a: { noestres: [] } })).data.resumen_a.shop, [jefa.id]);
 
   // Inicio: la tarjeta con el botón, solo a quien participa (a otra no le arma charla).
   const ini0 = await call('GET', '/charlas/inicio', undefined, comoVera);
@@ -129,6 +172,7 @@ test('charla semanal: agenda, voz, propuestas y revisión', async () => {
   assert.equal(ini.data.dynamic_variables.charla_id, String(st.charla));
   assert.match(ini.data.dynamic_variables.agenda, new RegExp(`Cotización ${RUN}`));
   assert.match(ini.data.dynamic_variables.agenda, /Pregunta:/);
+  assert.match(ini.data.dynamic_variables.agenda, /gerente comercial/);
 
   // ElevenLabs todavía procesando: queda «procesando» y se reintenta.
   const conv = `conv_${RUN}`;
@@ -165,6 +209,19 @@ test('charla semanal: agenda, voz, propuestas y revisión', async () => {
   assert.equal(charla.duracion_seg, 312);
   assert.equal(charla.transcripcion.length, 4);
   assert.match(charla.resumen, /semana que viene/);
+  assert.deepEqual(charla.puntos, [`Cotización ${RUN}: cierra la semana que viene, ya mandó la propuesta`, 'Cliente nuevo que quiere mochilas']);
+  assert.deepEqual(charla.ayuda, ['Necesita muestras de botellas negras']);
+  // El resumen salió por mail a quien sigue Formas Shop, en bullets, con a qué se comprometió y el link a la charla.
+  assert.deepEqual(charla.resumen_enviado_a, [jefa.email]);
+  const mail = textoMail(mails.find((m) => m.includes(`To: <${jefa.email}>`)) ?? '');
+  assert.match(mail, /Lo que se habló/);
+  assert.match(mail, /• Cliente nuevo que quiere mochilas/);
+  assert.match(mail, /Pidió ayuda con\n• Necesita muestras de botellas negras/);
+  assert.match(mail, /Se comprometió a/);
+  assert.match(mail, new RegExp(`/charla\\?ver=${st.charla}`));
+  // Con el link, la jefa la puede ver (no aprobar); otra vendedora, no.
+  assert.equal((await call('GET', `/charlas/${st.charla}`, undefined, comoJefa)).status, 200);
+  assert.equal((await call('GET', `/charlas/${st.charla}`, undefined, comoOtra)).status, 403);
   const tipos = charla.propuestas.map((p) => p.tipo).sort();
   assert.deepEqual(tipos, ['cierre', 'etapa', 'etapa', 'nota', 'tarea', 'tarea_hecha'], 'solo las válidas');
   assert.ok(claude.pedidos.some((p) => p.datos.includes(`record_id ${st.deal}`) && p.datos.includes(`tarea_id ${st.tarea}`)));
@@ -202,6 +259,7 @@ test('charla semanal: agenda, voz, propuestas y revisión', async () => {
   const r = await deVera('charla_aprobar_todas', { id: st.charla });
   assert.equal(r.isError, undefined, r.content?.[0]?.text);
   assert.deepEqual(r.structuredContent.errores, []);
+  assert.ok(r.structuredContent.guardados >= 1);
   assert.equal(r.structuredContent.estado, 'revisada');
   const d2 = (await call('GET', `/records/deal/${st.deal}`)).data.record;
   assert.equal(d2.props.dealstage, st.etapa2);
@@ -244,5 +302,5 @@ test('charla semanal: agenda, voz, propuestas y revisión', async () => {
   assert.equal((await call('POST', `/charlas/${st.charla}/iniciar`, undefined, comoVera)).status, 409);
 
   // Dejar la configuración apagada para las otras pruebas.
-  await call('PUT', '/charlas/config', { activa: false, participantes: [] });
+  await call('PUT', '/charlas/config', { activa: false, participantes: [], resumen_a: { shop: [], corporate: [], noestres: [] } });
 });

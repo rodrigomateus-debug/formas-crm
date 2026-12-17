@@ -39,6 +39,7 @@ import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { dispararSincroPedidos } from './sincrostp';
 import { despertarAgente } from './facturacionDisparo';
 import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
+import { limpiarCambios } from './cambiosUnicos';
 import { correrChequeos } from './chequeos';
 import { CRON_CAMPANAS, limpiarCorridas, medirCorrida, nombrePaso } from './saludBase';
 import { contarSobrecarga, origenDePedido } from './sobrecargaCuenta';
@@ -278,6 +279,8 @@ export default {
         if (turno === 1 && hora === 7) await safe(() => limpiarErrores(env.DB));
         // Y las corridas de las tareas programadas de hace más de 7 días (saludBase.ts).
         if (turno === 1 && hora === 7) await safe(() => limpiarCorridas(env.DB));
+        // Guardar aunque la base esté ocupada: las claves de cambios ya hechos de más de 3 días (cambiosUnicos.ts).
+        if (turno === 1 && hora === 7) await safe(() => limpiarCambios(env.DB));
         // Salud del Hub, parte 2: los chequeos de datos (chequeos.ts), a las 4:20 de Buenos Aires, cuando nadie usa el Hub.
         if (turno === 2 && hora === 7) await safe(() => correrChequeos(env.DB));
         // A los :20, de lunes a viernes de 9 a 20 de Buenos Aires: el workflow de GitHub que carga las fotos y el costo del logo

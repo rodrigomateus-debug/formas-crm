@@ -81,8 +81,9 @@ import { kpisEosProduccion } from './eosProduccion';
 import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type GuardarInput } from './direcciones';
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
+import { cierresPendientes, siguienteCierre, terminarCierre } from './festejosCierres';
 import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
-import { adjuntoDeposito, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
+import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
   numerarRemito, recorridosConfig, remitoEgreso, remitoEgresoHtml, remitoHtml, sugerencias as sugerenciasRecorrido } from './recorridos';
@@ -95,6 +96,7 @@ import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
 import { chequeosApi } from './chequeos';
 import { saludBaseApi } from './saludBase';
+import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
@@ -110,6 +112,10 @@ api.use('*', async (c, next) => {
   await next();
 });
 
+// Guardar aunque la base esté ocupada (cambiosUnicos.ts): un cambio que la pantalla reintenta con la misma clave se hace
+// una sola vez. Va después de «Ver como» (mirando no se cambia nada) y antes de los permisos, que se controlan igual.
+api.use('*', cambioUnico);
+
 // Perfil Depósito (deposito.ts, docs/DEPOSITO.md): la API le abre solo lo suyo (una lista cerrada, no una lista de lo que
 // no puede): quién es, «Hoy en el depósito» y salir de «Ver como». Todo lo demás contesta 403, también por Claude (el conector
 // pasa por acá con llamarApi y, además, solo le muestra sus herramientas; mcp.ts).
@@ -122,6 +128,8 @@ const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   ['GET', /^(?:\/api)?\/deposito\/chat\/\d+$/],
   ['POST', /^(?:\/api)?\/deposito\/chat\/\d+(?:\/leido|\/adjuntos)?$/],
   ['GET', /^(?:\/api)?\/deposito\/adjuntos\/\d+$/],
+  // Ver los bocetos de los pedidos de la mesa (Rodrigo 17/12/2026), sin entrar a Drive.
+  ['GET', /^(?:\/api)?\/deposito\/bocetos\/\d+$/],
   ['DELETE', /^(?:\/api)?\/mensaje-adjuntos\/\d+$/],
   // Avisar un error de su pantalla (Salud del Hub, errores.ts).
   ['POST', /^(?:\/api)?\/errores$/],
@@ -1572,6 +1580,13 @@ api.get('/pedidos/articulos', async (c) => {
 // Los pedidos de la vendedora que pasaron a «Listo para entregar» o «Entregado» desde `desde` (festejos.ts): Chispín los festeja.
 api.get('/pedidos/festejos', async (c) => c.json({ pedidos: await festejosDePedidos(c.env.DB, c.get('ctx').user.id, c.req.query('desde')) }));
 
+api.get('/festejos/cierres', async (c) => c.json({ pendientes: await cierresPendientes(c.env.DB, c.get('ctx')) }));
+api.post('/festejos/cierres/siguiente', async (c) => c.json({ cierre: await siguienteCierre(c.env.DB, c.get('ctx')) }));
+api.post('/festejos/cierres/terminar', async (c) => {
+  await terminarCierre(c.env.DB, c.get('ctx'), await c.req.json());
+  return c.json({ ok: true });
+});
+
 // La razón social con que se factura un pedido (razones.ts): la del pedido o la del pedido de un negocio, y las de una empresa.
 api.get('/records/:type/:id/razon-social', async (c) => {
   const rec = await registroVisible(c, Number(c.req.param('id')));
@@ -1993,7 +2008,8 @@ api.post('/marketing/revisar-emails', async (c) => {
 });
 // La lista de supresión (Marketing y Admin) y su carga desde un CSV (solo Admin).
 api.get('/marketing/supresion', async (c) => c.json(await listaSupresion(c.env.DB, c.get('ctx'),
-  { buscar: c.req.query('q'), motivo: c.req.query('motivo'), limite: Number(c.req.query('limite')), desde: Number(c.req.query('desde')) })));
+  { buscar: c.req.query('q'), motivo: c.req.query('motivo'), limite: Number(c.req.query('limite')), desde: Number(c.req.query('desde')),
+    orden: c.req.query('orden'), dir: c.req.query('dir') })));
 api.post('/marketing/supresion/importar', async (c) => {
   const { filas, fuente } = await c.req.json<{ filas: Array<Record<string, unknown>>; fuente?: string }>();
   return c.json(await importarSupresion(c.env.DB, c.get('ctx'), filas, fuente ?? ''));
@@ -2486,6 +2502,14 @@ api.post('/deposito/chat/:id/adjuntos', async (c) => {
   const archivo = form.get('archivo');
   if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo.');
   return c.json(await adjuntoDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')), archivo, { ancho: form.get('ancho'), alto: form.get('alto') }), 201);
+});
+// El boceto de un pedido de la mesa, desde Drive (deposito.ts, bocetoDeLaMesa).
+api.get('/deposito/bocetos/:id', async (c) => {
+  const b = await bocetoDeLaMesa(c.env.DB, c.get('ctx').user, Number(c.req.param('id')));
+  const res = await bajarArchivo(c.env, b.drive_id);
+  return new Response(res.body, { headers: { 'content-type': b.mime ?? res.headers.get('content-type') ?? 'application/octet-stream',
+    'content-disposition': `${c.req.query('descargar') ? 'attachment' : 'inline'}; filename*=UTF-8''${encodeURIComponent(b.nombre)}`,
+    'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' } });
 });
 api.get('/deposito/adjuntos/:id', async (c) => {
   const a = await verAdjuntoDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')));

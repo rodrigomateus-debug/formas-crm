@@ -4,6 +4,8 @@ import { CampoImagen, EditorMail, MARCA_DEFAULT, type Marca, type Plantilla } fr
 import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync } from '../lib';
 import { filaClic } from '../botones';
 import { Modal } from '../components';
+import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
+import { BarraPie } from '../vistas';
 
 // Email marketing, parte 4 (src/worker/plantillas.ts, docs/EMAIL-MARKETING.md): plantillas de mail por bloques.
 // Marketing arma el contenido; el marco de la marca y el pie legal los pone el Hub. La vista previa es la del servidor: el
@@ -23,6 +25,11 @@ export function PlantillasPanel() {
   const [galeria, setGaleria] = useState(false);
   const puede = meta.me.role !== 'viewer';
   const ps = res.data?.plantillas ?? [];
+  const [q, setQ] = useState('');
+  const visibles = filtrarPorTexto(ps, q, (p) => [p.nombre, p.asunto, p.quien]);
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    nombre: (p) => p.nombre, asunto: (p) => p.asunto, bloques: (p) => cuantos(p), cambiada: (p) => p.updated_at,
+  }, null, 'plantillas');
   return (
     <>
       <p className="muted small" style={{ maxWidth: 760 }}>
@@ -38,16 +45,21 @@ export function PlantillasPanel() {
       {res.error && <div className="panel panel-body muted">{res.error}</div>}
       {!res.data && !res.error && <Cargando />}
       {res.data && !ps.length && <div className="panel"><div className="panel-body muted">Todavía no hay plantillas.</div></div>}
-      {ps.length > 0 && (
-        <div className="table-wrap">
+      {ps.length > 0 && <div className="toolbar"><div className="search"><Icon name="search" /><input className="input" placeholder="Buscar plantilla o asunto…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar plantillas" /></div></div>}
+      {ps.length > 0 && !filas.length && <div className="empty plain" style={{ marginTop: 12 }}>Ninguna plantilla con «{q.trim()}».</div>}
+      {filas.length > 0 && (
+        <div className="table-wrap tabla-alta" style={{ marginTop: 12 }}>
           <table className="grid">
-            <thead><tr><th className="nosort">Nombre</th><th className="nosort">Asunto</th><th className="nosort num">Bloques</th><th className="nosort">Cambiada</th></tr></thead>
+            <thead><tr>
+              <ThCol col="nombre" orden={orden} onOrden={setOrden}>Nombre</ThCol><ThCol col="asunto" orden={orden} onOrden={setOrden}>Asunto</ThCol>
+              <ThCol col="bloques" orden={orden} onOrden={setOrden} num>Bloques</ThCol><ThCol col="cambiada" orden={orden} onOrden={setOrden}>Cambiada</ThCol>
+            </tr></thead>
             <tbody>
-              {ps.map((p) => (
+              {filas.map((p) => (
                 <tr key={p.id} className="fila-clic" {...filaClic(() => nav(`/marketing/plantillas/${p.id}`))}>
                   <td><Link to={`/marketing/plantillas/${p.id}`} className="fila-enlace" tabIndex={-1} onClick={(e) => e.stopPropagation()}><b>{p.nombre}</b></Link></td>
                   <td className="small">{p.asunto}</td>
-                  <td className="num">{cuantos(p)}</td>
+                  <td className="numcell">{cuantos(p)}</td>
                   <td className="small muted">{fmtDate(p.updated_at)}{p.quien ? ` · ${p.quien}` : ''}</td>
                 </tr>
               ))}
@@ -55,6 +67,7 @@ export function PlantillasPanel() {
           </table>
         </div>
       )}
+      {res.data && <BarraPie onRecargar={res.reload} total={totalTexto(visibles.length, ps.length, 'plantilla', 'plantillas')} />}
       {pie && <PieLegal onClose={() => setPie(false)} />}
       {marca && <MarcaModal onClose={() => setMarca(false)} />}
       {galeria && <Galeria onClose={() => setGaleria(false)} onElegir={(q) => nav(`/marketing/plantillas/nueva${q}`)} />}

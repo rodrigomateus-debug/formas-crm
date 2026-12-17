@@ -12,6 +12,8 @@ import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { api } from './api';
 import { documentosApi } from './documentos';
+import { CABECERA_CLAVE } from './cambiosUnicos';
+import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 
@@ -29,6 +31,8 @@ function puente(ctx: Ctx) {
   return app;
 }
 
+const ESPERAS_OCUPADA = [1000, 2500, 5000, 10000];
+
 export type Pedido = { query?: Record<string, string | number | boolean | null | undefined>; body?: unknown };
 
 // Llama a una ruta de la API («GET /records/order/12/products») como el usuario del token y devuelve el JSON.
@@ -42,8 +46,21 @@ export async function llamarApi(env: Env, ctx: Ctx, exec: Exec | undefined, meto
     init.body = JSON.stringify(pedido.body);
     (init.headers as Record<string, string>)['content-type'] = 'application/json';
   }
+  // Guardar aunque la base esté ocupada (17/12/2026): como en la pantalla, un cambio que choca con la base ocupada se vuelve
+  // a mandar solo, con la misma clave (cambiosUnicos.ts) para que no se haga dos veces. Unos 20 segundos; si sigue, el error
+  // de siempre («la base está con mucha carga») y Claude decide.
+  if (metodo !== 'GET') (init.headers as Record<string, string>)[CABECERA_CLAVE] = crypto.randomUUID();
   const pendientes: Promise<unknown>[] = [];
-  const res = await puente(ctx).fetch(new Request(url, init), env, (exec ?? sinExec(pendientes)) as ExecutionContext);
+  let res: Response;
+  for (let i = 0; ; i++) {
+    try {
+      res = await puente(ctx).fetch(new Request(url, init), env, (exec ?? sinExec(pendientes)) as ExecutionContext);
+      break;
+    } catch (e) {
+      if (!(e instanceof Sobrecarga || esSobrecargaD1(e)) || i >= ESPERAS_OCUPADA.length) throw e;
+      await new Promise((r) => setTimeout(r, ESPERAS_OCUPADA[i] * (0.75 + Math.random() / 2)));
+    }
+  }
   await Promise.all(pendientes);
   const texto = await res.text();
   const tipo = res.headers.get('content-type') ?? '';

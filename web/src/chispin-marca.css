@@ -1,6 +1,6 @@
 /* Formas — Your Brand Loved Design System, selección de tokens.css.
    Alcance local para convivir con el DS de producto. Navy y lime ya están en styles.css. */
-.chispin-zona, .chispin-avion {
+.chispin-zona, .chispin-avion, .eros-vuelo {
   --formas-coral: #ef7958;
   --formas-magenta: #e20389;
   --formas-grape: #691bb9;

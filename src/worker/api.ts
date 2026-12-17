@@ -2497,8 +2497,13 @@ api.post('/logistica/notas', async (c) => {
 });
 api.delete('/logistica/notas/:id', async (c) => c.json(await borrarNotaLogistica(c.env.DB, c.get('ctx'), Number(c.req.param('id')), puedeEditarCronograma(c.get('ctx').user))));
 api.post('/cronograma/colgar', async (c) => c.json(await colgarMovimiento(c.env, c.get('ctx'), await c.req.json())));
-// Los avisos de los colgados (lo corre la tarea de cada hora; acá, para probarlo o forzarlo).
-api.post('/cronograma/colgados/revisar', async (c) => { requireRole(c.get('ctx'), 'admin'); return c.json(await revisarColgados(c.env)); });
+// Los avisos de los colgados (lo corre la tarea de cada hora; acá, para probarlo o forzarlo). Avisa a gente de verdad.
+// `hoy` (AAAA-MM-DD): hacer de cuenta que es ese día a las 9 (el recordatorio de las entregas colgadas sale desde esa hora).
+api.post('/cronograma/colgados/revisar', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  const hoy = c.req.query('hoy');
+  return c.json(await revisarColgados(c.env, { now: hoy && esDia(hoy) ? new Date(`${hoy}T12:00:00Z`) : undefined }));
+});
 // El aviso a Producción de los pedidos nuevos y el recordatorio de los que siguen sin avanzar (produccionAvisos.ts), a mano: para
 // probar o reenviar, sin mirar la hora ni si ya salió hoy. Solo administradores (avisa a gente de verdad).
 api.post('/produccion/avisos-nuevos', async (c) => {

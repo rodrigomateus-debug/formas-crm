@@ -1326,6 +1326,7 @@ table.prod-grid td.opcion-cell .input { width: 100%; }
 .prod-cliente { font-weight: 600; font-size: 13px; color: var(--ui-ink); line-height: 1.3; }
 .prod-hijos { border-top: 1px solid var(--ui-line); padding: 6px 10px 8px 12px; display: flex; flex-direction: column; background: color-mix(in srgb, var(--ui-surface-sunken) 45%, var(--ui-surface));
   border-radius: 0 0 var(--r-panel) var(--r-panel); }
+.prod-hijo-sub { margin-left: 18px; border-left: 1.5px solid var(--ui-line-strong); padding-left: 10px !important; }   /* subartículo en la tarjeta */
 .prod-hijo { position: relative; padding: 7px 0 7px 14px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .prod-hijo + .prod-hijo { border-top: 1px dashed var(--ui-line); }
 .prod-hijo::before { content: ''; position: absolute; left: 2px; top: 0; bottom: 0; border-left: 1.5px solid var(--ui-line-strong); opacity: .5; }

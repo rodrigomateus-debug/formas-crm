@@ -1987,7 +1987,7 @@ function HijoArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; 
   const prov = etiquetaOpcion(v, 'proveedor', a.proveedor);
   const imp = etiquetaOpcion(v, 'impresor', a.impresor);
   return (
-    <div className={`prod-hijo${CERRADOS.includes(a.estado) ? ' cerrado' : ''}`}>
+    <div className={`prod-hijo${a.de ? ' prod-hijo-sub' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}`}>
       <div className="row" style={{ gap: 8, minWidth: 0, alignItems: 'flex-start' }}>
         <FotoProducto url={a.foto} nombre={a.nombre} />
         <div style={{ minWidth: 0, flex: 1 }}>

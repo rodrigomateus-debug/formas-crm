@@ -1297,8 +1297,9 @@ export async function servirFotoPieza(env: Env, taskId: string) {
   return new Response(obj.body, { headers: { 'content-type': f.mime, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } });
 }
 
-// Las fotos de los artículos: la del producto del pedido y, si el subartículo tiene una propia, esa.
-async function fotosConPropias(db: D1Database, arts: Parameters<typeof fotosDeArticulos>[1]) {
+// Las fotos de los artículos: la del producto del pedido y, si el subartículo tiene una propia, esa (también en el
+// Cronograma y en la ficha del pedido).
+export async function fotosConPropias(db: D1Database, arts: Parameters<typeof fotosDeArticulos>[1]) {
   const [fotos, propias] = await Promise.all([fotosDeArticulos(db, arts), arts.length
     ? db.prepare('SELECT task_id, at FROM produccion_foto WHERE task_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(arts.map((a) => a.task_id)))
       .all<{ task_id: string; at: string }>().then((r) => r.results).catch(() => [])

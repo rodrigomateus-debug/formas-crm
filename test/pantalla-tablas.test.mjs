@@ -107,6 +107,8 @@ async function probarTanda(t, lista) {
       if (l.pestana) await p.locator('.tabs .tab', { hasText: l.pestana }).first().click();
       const hay = await p.locator('table.grid .th-orden').first().waitFor({ timeout: 8000 }).then(() => true, () => false);
       if (!hay) { sinDatos.push(l.nombre); continue; }
+      // Pantallas con varios paneles (Integraciones) cargan tablas de a poco: se espera a que terminen antes de elegir cuál probar.
+      await p.waitForLoadState('networkidle').catch(() => {});
       const tabla = p.locator('table.grid', { has: p.locator('.th-orden') }).first();
       // Toda columna con título se ordena; las que no (casillas, acciones) no tienen texto o lo dicen.
       const encabezados = await tabla.locator('thead th').evaluateAll((ths) => ths.map((th) => ({
@@ -115,11 +117,11 @@ async function probarTanda(t, lista) {
       const sinOrden = encabezados.filter((h) => h.texto && !h.ordena && !h.motivo && !['Detalle'].includes(h.texto));
       assert.deepEqual(sinOrden.map((h) => h.texto), [], `${l.nombre}: columnas sin orden`);
       // Un clic en la primera columna que ordena: queda marcada con su sentido.
-      const th = tabla.locator('thead th', { has: p.locator('.th-orden') }).first();
+      // Se fija el encabezado (no un localizador que se vuelve a buscar), así otra tabla que aparece después no lo cambia.
+      const th = await tabla.locator('thead th', { has: p.locator('.th-orden') }).first().elementHandle();
       const antes = await th.getAttribute('aria-sort');
-      await th.locator('.th-orden').click();
-      await p.waitForFunction(([i, a]) => document.querySelectorAll('table.grid thead th')[i]?.getAttribute('aria-sort') !== a,
-        [await th.evaluate((el) => [...el.parentElement.children].indexOf(el)), antes]).catch(() => {});
+      await (await th.$('.th-orden')).click();
+      await p.waitForFunction(([el, a]) => el.getAttribute('aria-sort') !== a, [th, antes], { timeout: 5000 }).catch(() => {});
       assert.notEqual(await th.getAttribute('aria-sort'), antes, `${l.nombre}: el clic cambió el orden`);
       // El total, en la barra de abajo (Destinos lo tiene en su paginador, también abajo).
       if (!l.sinTotal) {

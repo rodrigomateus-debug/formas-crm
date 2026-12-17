@@ -4293,3 +4293,13 @@ tr.fila-clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 .enc-mini-mas { align-items: center; gap: 2px; height: 22px; padding: 0 6px; border-radius: 11px; border: 1px solid var(--ui-line); font-size: 11px; color: var(--ui-ink-2); text-decoration: none; }
 .rc-enc .enc-mini img { width: 44px; height: 44px; }
 .cr-p-movs .enc-mini { margin-top: 4px; }
+
+/* El pedido o negocio del encargo (Recorridos.tsx, ElegirRegistro y EncargosCard) */
+.rc-registro-elegido { gap: 8px; align-items: center; flex-wrap: wrap; }
+.rc-registro-elegido a, .rc-enc-registro { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
+.rc-registro-elegido a:hover, .rc-enc-registro:hover { text-decoration: underline; }
+.rc-registro-buscar { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--ui-line); border-radius: 8px; }
+.rc-registro-buscar > .btn, .rc-registro-buscar > .seg { align-self: flex-start; }
+.rc-ficha-enc { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: 8px 16px; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.rc-ficha-enc:hover { background: var(--ui-surface-sunken); }
+.rc-ficha-enc-cab { display: flex; align-items: center; gap: 8px; justify-content: space-between; }

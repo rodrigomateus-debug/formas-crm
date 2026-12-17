@@ -2128,6 +2128,7 @@ export interface EncargoDia {
   anotaciones?: NotaLogistica[];   // las anotaciones de logística de siempre de ese destino (logistica.ts)
   bultos?: Bultos | null;   // los bultos que anotó Logística (cronograma_bultos, «enc:id»)
   ajeno?: boolean; zona?: string | null;   // para la vendedora, el encargo de otra persona (cronogramaVentas.ts)
+  registro?: { id: number; tipo: 'deal' | 'order'; nombre: string } | null;   // el pedido o negocio al que va atado (record_id)
   adjuntos?: AdjuntoEnc[];  // fotos y archivos (encargoAdjuntos.ts); sin el campo, no tiene
 }
 export interface EncargoFila {
@@ -2135,14 +2136,18 @@ export interface EncargoFila {
   company_id: number | null; record_id: number | null; llevar: string; retirar: string; desde: string | null; hacia: string | null; horario: string | null; contacto: string | null;
   notas: string | null; urgente: number; estado: EstadoEnc; motivo: string | null; remito: number | null; hecho_chofer: string | null; hecho_por: number | null; origen: string; created_at: string;
   junto_a?: string | null;
+  registro_nombre?: string | null; registro_tipo?: string | null;
 }
-export const SELECT_ENC = 'SELECT e.*, COALESCE(u.name, e.pedido_por) AS quien, u.photo_url AS quien_foto FROM encargos e LEFT JOIN users u ON u.id = e.user_id';
+// Con el pedido o negocio al que va atado (record_id): su nombre y su tipo, para mostrarlo y abrirlo (17/12/2026).
+export const SELECT_ENC = `SELECT e.*, COALESCE(u.name, e.pedido_por) AS quien, u.photo_url AS quien_foto, rg.name AS registro_nombre, rg.object_type AS registro_tipo
+  FROM encargos e LEFT JOIN users u ON u.id = e.user_id LEFT JOIN records rg ON rg.id = e.record_id AND rg.archived = 0`;
 const itemsDe = (s: string): ItemEnc[] => (lista(s) as ItemEnc[]).filter((x) => x && typeof x.que === 'string');
 export const aEncargo = (r: EncargoFila): EncargoDia => ({
   id: r.id, fecha: r.fecha, user_id: r.user_id, quien: r.quien, destino: r.destino, direccion: r.direccion, lugar_id: r.lugar_id, company_id: r.company_id, record_id: r.record_id,
   llevar: itemsDe(r.llevar), retirar: itemsDe(r.retirar), desde: r.desde, hacia: r.hacia, horario: r.horario, contacto: r.contacto, notas: r.notas, urgente: !!r.urgente,
   estado: r.estado, motivo: r.motivo, remito: r.remito, hecho_chofer: r.hecho_chofer, hecho_por: r.hecho_por, origen: r.origen, created_at: r.created_at,
   quien_foto: r.quien_foto ?? null, junto_a: r.junto_a ?? null,
+  registro: r.record_id && r.registro_nombre ? { id: r.record_id, tipo: r.registro_tipo === 'deal' ? 'deal' : 'order', nombre: r.registro_nombre } : null,
 });
 // Los de esos días, sin los cancelados ni el historial de la planilla.
 export async function encargosEntre(db: D1Database, desde: string, hasta: string) {

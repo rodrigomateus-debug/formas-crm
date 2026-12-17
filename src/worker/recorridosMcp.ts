@@ -26,7 +26,7 @@ const ENCARGO = {
   hacia: { type: 'string', description: 'Base de llegada.' },
   horario: { type: 'string' }, contacto: { type: 'string' }, notas: { type: 'string' },
   urgente: { type: 'boolean' },
-  record_id: { type: 'number', description: 'El pedido o negocio del Hub con el que va.' },
+  record_id: { type: ['number', 'null'], description: 'El pedido o negocio del Hub con el que va (uno que ves). En recorridos_editar, null lo desata.' },
   en_nombre_de: { type: 'number', description: 'Pedirlo a nombre de otra persona (back office: de quien atiende; Logística: de cualquiera).' },
 };
 
@@ -42,13 +42,14 @@ export const RECORRIDOS_TOOLS: Tool[] = [
   {
     name: 'recorridos_encargos',
     description: 'Los encargos al recorrido (llevar o retirar algo). Con `id`, uno solo. Sin `todos`, los tuyos; `todos` (Logística y fuera de Ventas) '
-      + 'trae los de todos. Filtros: desde, hasta, estado (pendiente, hecho, no_se_pudo, cancelado) y usuario. Cada encargo trae `adjuntos` '
+      + 'trae los de todos. Filtros: desde, hasta, estado (pendiente, hecho, no_se_pudo, cancelado) y usuario. Con `record_id` (un pedido o negocio), los de ese '
+      + 'registro de cualquier fecha. Cada encargo trae `registro` (el pedido o negocio al que va atado: id, tipo y nombre) y `adjuntos` '
       + '(fotos y archivos: nombre, tipo, tamaño y la url para abrirlo en el Hub) si tiene.',
     readOnly: true,
-    inputSchema: { type: 'object', properties: { id: { type: 'number' }, desde: DIA, hasta: DIA, todos: { type: 'boolean' }, estado: { type: 'string' }, usuario: { type: 'number' } } },
+    inputSchema: { type: 'object', properties: { id: { type: 'number' }, desde: DIA, hasta: DIA, todos: { type: 'boolean' }, estado: { type: 'string' }, usuario: { type: 'number' }, record_id: { type: 'number' } } },
     run: (a, ctx, env, _b, exec) => a.id
       ? llamarApi(env, ctx, exec, 'GET', `/recorridos/encargos/${Number(a.id)}`)
-      : llamarApi(env, ctx, exec, 'GET', '/recorridos/encargos', { query: { desde: a.desde, hasta: a.hasta, todos: a.todos ? '1' : undefined, estado: a.estado, usuario: a.usuario } }),
+      : llamarApi(env, ctx, exec, 'GET', '/recorridos/encargos', { query: { desde: a.desde, hasta: a.hasta, todos: a.todos ? '1' : undefined, estado: a.estado, usuario: a.usuario, record_id: a.record_id } }),
   },
   {
     name: 'recorridos_pedir',

@@ -5,7 +5,7 @@ encontraba él antes que nosotros. El sistema va en cuatro partes, un PR cada un
 
 1. **Registro de errores** (este documento, `src/worker/errores.ts`).
 2. **Chequeos de datos** de madrugada (`src/worker/chequeos.ts`): archivados o combinados que siguen referenciados, duplicados, huérfanos.
-3. Prueba de humo en producción después de cada deploy.
+3. **Prueba de humo** en producción después de cada deploy (`scripts/humo.mjs`, `.github/workflows/humo.yml`).
 4. Una tarea programada de Claude (de lunes a viernes) que lee lo que juntan las partes 1 a 3, abre un PR con el arreglo
    y su prueba y le avisa a Rodrigo. **Nunca mergea**: lo que llega a main sigue necesitando su «pasalo a main». Los
    arreglos de datos los propone y espera su OK (decisión de Rodrigo del 17/12/2026).
@@ -72,3 +72,19 @@ siguen y el error queda en Salud del Hub como tarea programada.
 - **Quién**: solo administradores (pantalla y API).
 - **Claude**: `salud_chequeos` (con `correr: true` para correrlos antes) y `salud_chequeo_arreglar` (solo los que tienen
   arreglo y solo si el usuario lo pide), por las mismas rutas.
+
+## Parte 3: prueba de humo
+
+Después de cada publicación (cuando «Probar y publicar» termina bien en main), cada mañana hábil a las 7:30 y a mano
+(GitHub → Actions → «Prueba de humo»), un navegador abre las pantallas principales de producción con el token de un
+administrador (`CRM_TOKEN`, el mismo de los otros workflows) **solo para mirar**: no aprieta nada. En cada una revisa que
+se dibuje (que no quede cargando ni muestre «Algo falló en esta pantalla»), que no haya errores de JavaScript y que la
+API no conteste 500. El token va solo en las llamadas a `/api` del Hub, nunca a otros sitios.
+
+El resultado queda arriba de todo en Configuración → Salud del Hub (cuándo, cuántas pantallas, qué falló, la versión y el
+link a la corrida) y cada problema en los errores, con origen «Prueba de humo». Si algo falla, el workflow queda en rojo
+y GitHub avisa. No vuelve atrás la publicación: eso lo decide una persona.
+
+- Las pantallas están en `PANTALLAS` de `scripts/humo.mjs`. Una pantalla nueva de todos los días se suma ahí.
+- Cuesta unos 3 minutos de GitHub Actions por corrida.
+- **Quién**: guardar el resultado y anotar errores como «humo», solo administradores. **Claude**: `salud_humo`.

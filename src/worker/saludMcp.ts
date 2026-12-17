@@ -19,7 +19,7 @@ export const SALUD_TOOLS: Tool[] = [
     name: 'salud_errores',
     description: 'Salud del Hub (solo administradores): los errores que tuvo el Hub, agrupados (el mismo error con otro número de pedido cuenta como uno). '
       + 'Cada uno trae origen (servidor = una ruta de la API que contestó 500; pantalla = algo que se rompió en el navegador; tarea = una tarea programada; '
-      + 'conector = una herramienta de Claude), ruta, mensaje, detalle (stack), veces, primera y última vez, personas que lo tuvieron y si se reabrió '
+      + 'conector = una herramienta de Claude; humo = la prueba de humo después de un deploy), ruta, mensaje, detalle (stack), veces, primera y última vez, personas que lo tuvieron y si se reabrió '
       + '(volvió a pasar después de marcarlo resuelto). `estado`: abiertos (por defecto), resueltos o todos. Para arreglar uno, buscá la ruta y el '
       + 'mensaje en el código de formas-crm, abrí un PR con el arreglo y su prueba, y marcalo con salud_error_marcar con el link del PR en la nota.',
     readOnly: true,
@@ -28,7 +28,7 @@ export const SALUD_TOOLS: Tool[] = [
       type: 'object',
       properties: {
         estado: { type: 'string', enum: ['abiertos', 'resueltos', 'todos'] },
-        origen: { type: 'string', enum: ['servidor', 'pantalla', 'tarea', 'conector'] },
+        origen: { type: 'string', enum: ['servidor', 'pantalla', 'tarea', 'conector', 'humo'] },
         limite: { type: 'integer', description: 'Cuántos traer (1 a 300, por defecto 100), los más recientes primero.' },
       },
     },
@@ -75,5 +75,15 @@ export const SALUD_TOOLS: Tool[] = [
       const r = await llamarApi(env, ctx, exec, 'POST', `/salud/chequeos/${encodeURIComponent(a.clave)}/arreglar`) as { arreglados: number; quedan: number };
       return { ok: true, arreglados: r.arreglados, quedan: r.quedan };
     },
+  },
+  {
+    name: 'salud_humo',
+    description: 'Salud del Hub (solo administradores): cómo salió la última prueba de humo, la que abre las pantallas principales de producción '
+      + 'en un navegador después de cada deploy y cada mañana hábil (solo mira, no cambia nada). Trae cuándo, si salió bien, cuántas pantallas '
+      + 'abrió, qué falló en cuál, el commit publicado y el link a la corrida de GitHub. Lo que falla también queda en salud_errores con origen humo.',
+    readOnly: true,
+    ver: soloAdmin,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/salud/humo'),
   },
 ];

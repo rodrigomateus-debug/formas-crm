@@ -1,0 +1,44 @@
+# Prueba de humo del Hub en producción (Salud del Hub, parte 3; docs/SALUD.md; scripts/humo.mjs).
+# Abre las pantallas principales en un navegador, solo para mirar, y avisa si alguna no carga, se rompe o la API contesta 500.
+# El resultado queda en Configuración → Salud del Hub. Corre después de cada publicación (cuando «Probar y publicar»
+# termina bien en main), cada mañana hábil a las 7:30 de Buenos Aires y a mano.
+# Necesita la variable CRM_URL y el secreto CRM_TOKEN (de un administrador), los mismos que usan los otros workflows.
+name: Prueba de humo
+
+on:
+  workflow_run:
+    workflows: ['Probar y publicar']
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '30 10 * * 1-5'
+  workflow_dispatch:
+
+concurrency:
+  group: prueba-de-humo
+  cancel-in-progress: false
+
+jobs:
+  humo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Después de publicar: solo si la publicación salió bien (si falló, no hay nada nuevo que mirar).
+    if: vars.CRM_URL != '' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Solo Playwright con Chromium, aparte (no hace falta instalar todo el proyecto); el script lo encuentra por NODE_PATH.
+      - run: mkdir -p /tmp/pw && cd /tmp/pw && npm init -y > /dev/null && npm i playwright@^1.63.0 && npx playwright install --with-deps chromium
+      # Cloudflare tarda unos segundos en tener la versión nueva en todos lados.
+      - if: github.event_name == 'workflow_run'
+        run: sleep 45
+      - run: node scripts/humo.mjs
+        env:
+          NODE_PATH: /tmp/pw/node_modules
+          CRM_URL: ${{ vars.CRM_URL }}
+          CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
+          HUMO_MOTIVO: ${{ github.event_name == 'workflow_run' && 'deploy' || github.event_name == 'schedule' && 'mañana' || 'manual' }}
+          HUMO_COMMIT: ${{ github.event.workflow_run.head_sha || github.sha }}
+          HUMO_CORRIDA: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}

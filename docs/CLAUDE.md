@@ -58,6 +58,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Escribirle al cliente** (`tareaClienteMcp.ts`): `tarea_contactar_cliente` (en las tareas de reseñas y fotos, los links
   de Darwin, WhatsApp y mail con el mensaje sugerido, como los botones de la tarea) y `mensajes_cliente_config` (el link de
   la reseña en Google; cambiarlo, administradores).
+- **Vínculos de las tareas** (`tareaClienteMcp.ts`): `tarea_vinculos` (por tipo con datos, sugeridos y a quién se le escribe)
+  y `tarea_vincular` (`agregar`, `quitar`, `escribir_a`). `create_task` suma el contacto del pedido salvo `sumar_contacto: false`.
 - **Menú lateral** (`menuMcp.ts`): `menu_lateral` (cómo lo ve el usuario: grupos, orden y ocultas) y `menu_lateral_guardar`
   (orden u ocultos de un grupo, o `volver_a_como_viene`). Cada uno solo el suyo y solo secciones de su perfil.
 - **Apodo** (`mcp.ts`): `apodo_guardar` (el propio, como «Cómo te saludamos»; el de otro, solo administradores, como

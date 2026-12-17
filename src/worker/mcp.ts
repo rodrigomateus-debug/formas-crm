@@ -35,6 +35,7 @@ import { PEDIDOS_TOOLS } from './pedidosMcp';
 import { VISTAS_TOOLS } from './vistasMcp';
 import { MENU_TOOLS } from './menuMcp';
 import { TAREA_CLIENTE_TOOLS } from './tareaClienteMcp';
+import { sumarContactoPrincipal } from './tareaVinculos';
 import { saludoDe } from './apodo';
 import { SALUD_TOOLS } from './saludMcp';
 import { anotarFalla, esFalla } from './errores';
@@ -259,11 +260,13 @@ const TOOLS: Tool[] = [
         task_type: { type: 'string', enum: ['todo', 'call', 'email', 'whatsapp', 'meeting'] },
         status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'COMPLETED'] },
         colaboradores: { type: 'array', items: { type: 'integer' }, description: 'ids de usuarios que colaboran, además del responsable' },
+        sumar_contacto: { type: 'boolean', description: 'Si la tarea va a un pedido, negocio o empresa sin contacto, suma su contacto principal (como la pantalla). Por defecto sí; false para no sumarlo.' },
       },
       required: ['subject'],
     },
     run: async (a, ctx, env) => {
-      const t = await createActivity(env.DB, ctx, { ...a, type: 'task', links: (a.record_ids ?? []).map(Number) } as never);
+      let t = await createActivity(env.DB, ctx, { ...a, type: 'task', links: (a.record_ids ?? []).map(Number) } as never);
+      if (a.sumar_contacto !== false && (await sumarContactoPrincipal(env.DB, ctx.user, t.id))) t = await getActivity(env.DB, t.id);
       return { id: t.id, subject: t.subject, due_at: t.due_at, owner_id: t.owner_id, colaboradores: a.colaboradores ?? [], links: t.links };
     },
   },

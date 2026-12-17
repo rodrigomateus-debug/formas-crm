@@ -55,6 +55,17 @@ test('tareas de reseñas y fotos: Darwin, WhatsApp y mail en la tarea, la lista,
   await revisar(panel);
   assert.match(await panel.locator('h3').innerText(), /Juana/);
   await foto(page, '1-tarea');
+  // Vínculos como en la ficha: el pedido y, sugerido, el contacto del pedido; al sumarlo queda con su celular y mail.
+  const vinc = page.locator('.vinculos-tarea');
+  await vinc.waitFor();
+  await vinc.locator('.vinculos-sugeridos button', { hasText: 'Juana' }).click();
+  const tarjetaContactos = vinc.locator('.vinculo-card', { hasText: 'Contactos' });
+  await tarjetaContactos.locator('.assoc-item', { hasText: 'Juana' }).waitFor();
+  assert.match(await tarjetaContactos.innerText(), new RegExp(`juana\\.${RUN}@ejemplo\\.com`));
+  assert.ok(await tarjetaContactos.locator('a.wa-link').count(), 'el celular abre WhatsApp');
+  assert.equal(await vinc.locator('.vinculo-card').count(), 4, 'Contactos, Empresas, Negocios y Pedidos');
+  await vinc.scrollIntoViewIfNeeded();
+  await foto(page, '1b-vinculos');
 
   await page.goto(`${CRM}/tasks`);
   const fila = page.locator('.tarea-card', { hasText: `Ejemplo ${RUN}` }).first();
@@ -84,6 +95,9 @@ test('tareas de reseñas y fotos: Darwin, WhatsApp y mail en la tarea, la lista,
   await revisar(panelCel);
   // En el celular, el mail abre la app de correo (mailto) y no Gmail web.
   assert.match(await panelCel.locator('a.chat-mail').getAttribute('href'), /^mailto:/);
+  await p2.locator('.vinculos-tarea .vinculo-card').first().waitFor();
+  assert.ok(await p2.evaluate(() => [...document.querySelectorAll('.vinculo-card')].every((e) => e.getBoundingClientRect().right <= window.innerWidth + 1)),
+    'las tarjetas de vínculos entran en el celular');
   await foto(p2, '5-celular-tarea');
   await cel.close();
 });

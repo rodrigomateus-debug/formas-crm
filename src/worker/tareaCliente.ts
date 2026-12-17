@@ -115,7 +115,9 @@ export async function contactoDeTarea(db: D1Database, user: User, t: { subject: 
   for (const r of contactos) if (await puedeVer(db, user, { id: r.id, object_type: 'contact', owner_id: r.owner_id })) visibles.push(r);
   contactos = visibles;
   const tel = (r: Rec) => { const p = props(r); return String(p.mobilephone || p.phone || r.phone || '').trim(); };
-  const c = contactos.find((r) => tel(r)) ?? contactos.find((r) => r.email) ?? contactos[0] ?? null;
+  // El elegido en la tarea («Escribirle a este», tareaVinculos.ts) va primero; si no, el primero con celular, o con mail.
+  const elegido = Number(t.meta?.escribir_a) || null;
+  const c = contactos.find((r) => r.id === elegido) ?? contactos.find((r) => tel(r)) ?? contactos.find((r) => r.email) ?? contactos[0] ?? null;
 
   // Darwin: el link del negocio (o del pedido); si no, la conversación de Darwin de ese contacto.
   let darwin = [...negociosRec, ...pedidosRec].map((r) => esDarwin(props(r).link_a_darwin)).find(Boolean) ?? null;

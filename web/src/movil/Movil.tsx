@@ -281,7 +281,7 @@ export function TareaRapida({ onClose, onCreada, linkId, sobre }: { onClose: () 
     if (!texto.trim() || ocupado) return;
     setOcupado(true);
     try {
-      await http('POST', '/activities', { type: 'task', subject: texto.trim(), owner_id: meta.me.id, due_at: opciones[cuando][1].toISOString(), status: 'NOT_STARTED', priority: 'none', task_type: 'todo', ...(linkId ? { links: [linkId] } : {}) });
+      await http('POST', '/activities', { type: 'task', subject: texto.trim(), owner_id: meta.me.id, due_at: opciones[cuando][1].toISOString(), status: 'NOT_STARTED', priority: 'none', task_type: 'todo', ...(linkId ? { links: [linkId], sumar_contacto: true } : {}) });
       toast(`Tarea para ${opciones[cuando][0].toLowerCase()}.`);
       onCreada?.();
       onClose();

@@ -32,7 +32,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Tableros** (`analiticasMcp.ts`): `tablero` (Inicio, Inicio de la vendedora, Dirección, Inicio de Producción y
   Rendimiento), con los mismos números que cada uno ve en su pantalla: Ventas lo suyo, Dirección solo con esa marca,
   Rendimiento Logística y admin.
-- **EOS - KPIs** (`analiticasMcp.ts`, `eos.ts`): `kpis_eos`, el bloque de Formas Shop y NoEstrés del Inicio comercial
+- **EOS - KPIs** (`analiticasMcp.ts`, `eos.ts`): `kpis_eos`, el bloque de Formas Shop, NoEstrés y Corporate del Inicio comercial (la gerencia, con `owner: "equipo"` por defecto)
   (estimación de 7 días, pedidos y ventas de los últimos 7 días), con los permisos de `/dashboard/eos`; y
   `kpis_eos_produccion` (`eosProduccion.ts`), el del Inicio de Producción, con los de `/dashboard/eos-produccion`.
 - **Recorridos y choferes** (`recorridosMcp.ts`): `recorridos_agenda`, `recorridos_encargos`, `recorridos_pedir`,

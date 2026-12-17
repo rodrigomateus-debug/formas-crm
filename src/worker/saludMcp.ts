@@ -5,7 +5,8 @@ import { llamarApi, type Exec } from './mcpPuente';
 // Salud del Hub desde Claude (pedido de Rodrigo del 17/12/2026; errores.ts, docs/SALUD.md): la lista de errores anotados
 // (servidor, pantalla, tareas programadas y conector) y marcarlos resueltos o volver a abrirlos. Solo administradores, como
 // Configuración → Salud del Hub; pasa por las mismas rutas (mcpPuente.ts). Es lo que lee la guardia de Claude para
-// encontrar qué arreglar: nunca cambia datos del Hub ni publica nada.
+// encontrar qué arreglar. También los chequeos de datos (chequeos.ts): arreglar uno cambia datos y solo se hace si el
+// usuario lo pide (decisión de Rodrigo del 17/12/2026: los arreglos de datos nunca se aplican solos).
 
 interface Tool {
   name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean; ver?: (u: User) => boolean;
@@ -47,6 +48,32 @@ export const SALUD_TOOLS: Tool[] = [
       if (!a.firma) throw new HttpError(400, 'Falta `firma` (la da salud_errores).');
       await llamarApi(env, ctx, exec, 'PATCH', `/salud/errores/${encodeURIComponent(a.firma)}`, { body: { resuelto: a.resuelto, nota: a.nota } });
       return { ok: true, mensaje: a.resuelto ? 'Marcado como resuelto. Si vuelve a pasar, se reabre solo.' : 'Vuelve a estar abierto.' };
+    },
+  },
+  {
+    name: 'salud_chequeos',
+    description: 'Salud del Hub (solo administradores): los chequeos de datos que corren todas las madrugadas (proveedores o impresores atados a '
+      + 'empresas combinadas o archivadas, subartículos sin su artículo, PDV repetidos, empresas con el mismo CUIT, asociaciones y Producción de '
+      + 'registros combinados). Cada uno trae cuántos encontró, hasta 10 ejemplos con su link, desde cuándo y si tiene arreglo seguro (`arreglo`). '
+      + 'Con `correr: true` los vuelve a correr ahora (como mucho una vez por minuto). Los arreglos de datos NO se aplican solos: proponéselos '
+      + 'al usuario y usá salud_chequeo_arreglar solo si él lo pide.',
+    ver: soloAdmin,
+    inputSchema: { type: 'object', properties: { correr: { type: 'boolean', description: 'true: correrlos ahora antes de contestar.' } } },
+    run: async (a, ctx, env, _base, exec) => (a.correr
+      ? llamarApi(env, ctx, exec, 'POST', '/salud/chequeos/correr')
+      : llamarApi(env, ctx, exec, 'GET', '/salud/chequeos')),
+  },
+  {
+    name: 'salud_chequeo_arreglar',
+    description: 'Salud del Hub (solo administradores): aplica el arreglo seguro de un chequeo de datos (los que traen `arreglo` en salud_chequeos), '
+      + 'como el botón «Arreglar» de la pantalla. Cambia datos del Hub: usala SOLO cuando el usuario lo pidió para ese chequeo. Devuelve cuántos '
+      + 'arregló y cuántos quedan.',
+    ver: soloAdmin,
+    inputSchema: { type: 'object', properties: { clave: { type: 'string', description: 'La clave del chequeo (la da salud_chequeos).' } }, required: ['clave'] },
+    run: async (a, ctx, env, _base, exec) => {
+      if (!a.clave) throw new HttpError(400, 'Falta `clave` (la da salud_chequeos).');
+      const r = await llamarApi(env, ctx, exec, 'POST', `/salud/chequeos/${encodeURIComponent(a.clave)}/arreglar`) as { arreglados: number; quedan: number };
+      return { ok: true, arreglados: r.arreglados, quedan: r.quedan };
     },
   },
 ];

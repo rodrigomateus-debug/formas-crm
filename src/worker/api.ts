@@ -89,6 +89,7 @@ import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcul
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
+import { chequeosApi } from './chequeos';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const api = new Hono<App>();
@@ -187,6 +188,7 @@ api.use('*', async (c, next) => {
 
 // Salud del Hub (errores.ts): la pantalla avisa sus errores y un administrador los mira y marca resueltos.
 api.route('/', erroresApi);
+api.route('/', chequeosApi);   // chequeos de datos (chequeos.ts)
 
 async function hiddenPipelines(db: D1Database, ctx: Ctx) {
   const meta = new Meta(db);

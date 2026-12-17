@@ -254,7 +254,7 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
             {/* Pedidos: la etapa y quién lo tiene en producción, igual que en la vista previa y en la tarjeta del tablero. */}
             {type === 'order' && (record.props.hs_pipeline_stage || produccion) && (
               <div className="rec-prod">
-                {record.props.hs_pipeline_stage && <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage)} />}
+                {record.props.hs_pipeline_stage && <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} />}
                 {produccion && <QuienProduce {...produccion} />}
               </div>
             )}
@@ -334,7 +334,7 @@ function PropRow({ type, prop, record, onSave, onHistory }: { type: ObjectType; 
         <EditarEnLinea guardando={saving} multilinea={prop.type === 'text' || prop.type === 'multienum'} sinConfirmar={instant}
           sucio={String(val ?? '') !== String(record.props[prop.name] ?? '')}
           onGuardar={() => guardar(val)} onCancelar={() => { setVal(record.props[prop.name]); setEdit(false); }}>
-          <PropertyInput prop={prop} type={type} value={val} onChange={(v) => { setVal(v); if (instant) void guardar(v); }} onCerrar={instant ? alCerrarLista : undefined} autoFocus />
+          <PropertyInput prop={prop} type={type} value={val} onChange={(v) => { setVal(v); if (instant) void guardar(v); }} onCerrar={instant ? alCerrarLista : undefined} autoFocus registro={record.props} />
         </EditarEnLinea>
       </div>
     );
@@ -1672,7 +1672,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
     ['Propietario', <UserChip key="owner" id={record.props.owner_id} empty="—" />],
   ] : [
     ['Total sin IVA', fmtMoney(record.props.hs_total_price, record.props.hs_currency_code) || '—'],
-    ['Etapa', record.props.hs_pipeline_stage ? <EtapaPedido key="etapa" value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage)} /> : '—'],
+    ['Etapa', record.props.hs_pipeline_stage ? <EtapaPedido key="etapa" value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} /> : '—'],
     // Quién lo tiene en producción (asignados en ClickUp), como en la tarjeta del tablero y en la ficha.
     ...(data.data?.produccion ? [['Producción', <QuienProduce key="prod" {...data.data.produccion} />] as [string, ReactNode]] : []),
     ['Tipo', record.props.tipo_de_pedido || '—'],

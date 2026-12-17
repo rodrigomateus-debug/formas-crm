@@ -921,6 +921,7 @@ function Integrations() {
       <Gmail />
       <Calendario />
       <DarwinActividad />
+      <MensajesCliente />
       <OutboundHooks />
       <div className="panel"><div className="panel-head"><h2>Claude (MCP)</h2></div><div className="panel-body stack">
         <p style={{ margin: 0 }}>Para que Claude y Cowork lean y actualicen el CRM: creá un token de tipo «Claude (MCP)» y cargá esta URL como conector personalizado en claude.ai (Configuración → Conectores → Agregar conector personalizado):</p>
@@ -993,6 +994,26 @@ function DarwinActividad() {
             {d?.webhook.configurada ? 'Volver a conectar' : 'Conectar Darwin'}</button>
           <button className="btn sm" disabled={busy || !d?.pendientes} onClick={() => accion('/darwin/resumir', (r) => `Resumidos: ${Number(r.hecho ?? 0)} · sin novedad: ${Number(r.sin_novedad ?? 0)} · quedan ${Number(r.quedan ?? 0)}`)}>Resumir ahora lo de días anteriores</button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+// El link de Google para dejar la reseña, que va en el mensaje sugerido de las tareas de reseñas y fotos (ContactarCliente.tsx).
+function MensajesCliente() {
+  const toast = useToast();
+  const cfg = useAsync(() => http<{ link_resena: string }>('GET', '/mensajes-cliente'), []);
+  const guardar = async (v: string) => {
+    if (v.trim() === (cfg.data?.link_resena ?? '')) return;
+    try { await http('PUT', '/mensajes-cliente', { link_resena: v.trim() }); cfg.reload(); toast('Guardado'); } catch (e) { toast((e as Error).message, true); }
+  };
+  return (
+    <div className="panel"><div className="panel-head"><h2>Mensajes al cliente: reseñas y fotos</h2></div>
+      <div className="panel-body stack small">
+        <p style={{ margin: 0 }}>Las tareas que piden reseña o fotos («Post-entrega», «Pedir fotos y reseña») traen botones para escribirle al cliente por Darwin, WhatsApp o mail con el mensaje ya escrito. Este link va en el mensaje para que deje la reseña en Google; sin link, el mensaje la pide igual.</p>
+        {cfg.data && <label className="stack" style={{ gap: 4 }}>Link para dejar la reseña en Google
+          <input key={cfg.data.link_resena} className="input" type="url" placeholder="https://g.page/r/…/review" defaultValue={cfg.data.link_resena}
+            onBlur={(e) => guardar(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>}
       </div>
     </div>
   );

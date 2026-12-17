@@ -4322,3 +4322,18 @@ tr.fila-clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 .rc-ficha-enc { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: 8px 16px; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
 .rc-ficha-enc:hover { background: var(--ui-surface-sunken); }
 .rc-ficha-enc-cab { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+/* Escribirle al cliente desde las tareas de reseñas y fotos (ContactarCliente.tsx): Darwin, WhatsApp y mail. */
+.contactar-cliente { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; vertical-align: middle; }
+.contactar-cliente .chat-ico { width: 30px; height: 28px; padding: 0; justify-content: center; border-radius: var(--r-pill); }
+.btn.chat-mail, .chat-mail { gap: 5px; font-weight: 600; background: #fdecea; color: #a8291b; border: 1px solid #f6c7c1; }
+.chat-mail svg { color: #ea4335; flex: none; }
+.btn.chat-mail:hover, .btn.chat-mail:focus-visible { background: #fadbd6; color: #8a2216; }
+[data-theme="dark"] .chat-mail { background: rgba(234, 67, 53, .14); color: #f5a49b; border-color: rgba(234, 67, 53, .4); }
+.contactar-cliente-abrir { flex: none; white-space: nowrap; }
+td .contactar-cliente, td .contactar-cliente-abrir { margin-left: 6px; }
+.contactar-cliente-panel { display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-card, 10px); background: var(--ui-surface-sunken); }
+.contactar-cliente-panel h3 { margin: 0; }
+.contactar-cliente-texto { white-space: pre-wrap; margin: 6px 0 0; }
+.m-tarea .contactar-cliente, .m-tarea .contactar-cliente-abrir { flex: none; }
+.m-tarea .contactar-cliente-abrir .txt { display: none; }
+.m-tarea .contactar-cliente-abrir { width: 34px; padding: 0; justify-content: center; }

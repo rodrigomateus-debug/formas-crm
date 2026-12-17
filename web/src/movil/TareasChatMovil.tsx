@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { http, qs, useMeta, useToast, Icon, Cargando, fmtDate, fmtRelative, recordUrl, userOf, OBJECTS, type Activity, type ObjectType } from '../lib';
 import { Avatar } from '../components';
 import { TareaPanel } from '../TareaPanel';
+import { ContactarClienteLista } from '../ContactarCliente';
 import { ConversacionPanel, refrescarNoLeidas, useNoLeidas, type ConvResumen } from '../pages/Conversacion';
 import { TareaRapida, useParametro } from './Movil';
 import { Fallo, useCarga, useCerrarConAtras, usePuedeEscribir, useVolver } from './base';
@@ -131,6 +132,7 @@ export function FilaTarea({ t, puede, onCheck, onPosponer, onAbrir }: { t: Activ
           {link && <span className="m-tarea-link"> · {link.name}</span>}
           {t.comentarios ? <span className="muted"> · {t.comentarios} coment.</span> : null}</small>
       </button>
+      <ContactarClienteLista t={t} />
       {t.sin_leer ? <span className="m-pill nuevo" aria-label={`${t.sin_leer} comentarios sin leer`}>{t.sin_leer}</span> : null}
       {puede && onPosponer && <button type="button" className="btn ghost m-mas-dia" onClick={onPosponer} aria-label={`Pasar un día: ${t.subject}`}>+1 día</button>}
     </div>

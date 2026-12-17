@@ -32,6 +32,7 @@ import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
 import { VISTAS_TOOLS } from './vistasMcp';
 import { MENU_TOOLS } from './menuMcp';
+import { TAREA_CLIENTE_TOOLS } from './tareaClienteMcp';
 import { saludoDe } from './apodo';
 import { SALUD_TOOLS } from './saludMcp';
 import { anotarFalla, esFalla } from './errores';
@@ -287,7 +288,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'get_task',
-    description: 'Una tarea con su responsable, colaboradores, registros relacionados, checklist y su conversación (comentarios del equipo, con @[Nombre](id) para las menciones).',
+    description: 'Una tarea con su responsable, colaboradores, registros relacionados, checklist y su conversación (comentarios del equipo, con @[Nombre](id) para las menciones). Si pide reseña o fotos al cliente, tarea_contactar_cliente da los links de Darwin, WhatsApp y mail con el mensaje sugerido.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] },
     run: async (a, ctx, env) => {
@@ -660,6 +661,8 @@ const TOOLS: Tool[] = [
   ...VISTAS_TOOLS,
   // El menú lateral a gusto de cada uno (menuMcp.ts): orden y secciones ocultas por grupo.
   ...MENU_TOOLS,
+  // Escribirle al cliente desde las tareas de reseñas y fotos (tareaClienteMcp.ts): Darwin, WhatsApp y mail con el mensaje sugerido.
+  ...TAREA_CLIENTE_TOOLS,
   // Salud del Hub (saludMcp.ts, errores.ts): los errores anotados y marcarlos resueltos. Solo administradores.
   ...SALUD_TOOLS,
   // Charla semanal con la IA (charlasMcp.ts): agenda, transcripción y aprobar o descartar lo que propone.

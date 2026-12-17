@@ -61,6 +61,8 @@ Una vendedora (perfil Comercial que no es administradora) ve:
   proveedores e impresores va el recorrido; lo de clientes que no son suyos dice solo «Un cliente» y la localidad.
 - **Charla semanal con la IA** (08/12/2026, [CHARLAS.md](CHARLAS.md)): hace la suya y aprueba o descarta lo que propone la
   IA; el back office ve y revisa también las de quienes atiende. La configuración y «Las de todas», los administradores.
+  Quien está en «Resumen por mail» de una unidad (cualquier perfil) recibe el resumen de cada charla y puede abrirla para
+  mirarla, sin aprobar nada (17/12/2026).
 
 No ve ni hace:
 

@@ -1002,7 +1002,7 @@ export async function handleMcp(req: Request, ctx: Ctx, env: Env, exec?: Exec) {
   const base = new URL(req.url).origin;
   let body: RpcReq | RpcReq[];
   try { body = await req.json(); } catch { return Response.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'JSON inválido' } }, { status: 400 }); }
-  const mcpCtx: Ctx = { ...ctx, source: ctx.source === 'crm' ? 'mcp' : ctx.source };
+  const mcpCtx: Ctx = { ...ctx, source: ctx.source === 'crm' ? 'mcp' : ctx.source, desdeConector: true };
   if (Array.isArray(body)) {
     const out = (await Promise.all(body.map((m) => handleOne(m, mcpCtx, env, base, exec)))).filter(Boolean);
     return out.length ? Response.json(out) : new Response(null, { status: 202 });

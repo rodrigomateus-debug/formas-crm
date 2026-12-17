@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { EncargosCard } from './Recorridos';
 import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
@@ -90,6 +91,8 @@ export default function RecordPage() {
           {type === 'deal' && <BocetosNegocioCard dealId={record.id} empresas={claveEmpresas(associations)} />}
           {/* Muestras atadas (RecorridosMuestras.tsx): solo si hay alguna que la persona ve. */}
           {(type === 'company' || type === 'deal') && !esMarketing(yo) && <MuestrasCard tipo={type} id={record.id} />}
+          {/* Encargos al recorrido atados a este negocio o pedido (Recorridos.tsx): verlos y pedir uno nuevo ya atado. */}
+          {(type === 'deal' || type === 'order') && !esMarketing(yo) && <EncargosCard tipo={type} record={record} />}
           {type === 'order' && <PagoFinnegansCard record={record} onChange={refresh} />}
           {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
           {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}

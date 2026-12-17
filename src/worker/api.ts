@@ -40,6 +40,7 @@ import { pedidosDuplicados } from './pedidosfin';
 import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
 import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from './razones';
 import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoAEmpresa, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
+import { archivoDeJson, quitarAdjuntoEncargo, servirAdjuntoEncargo, subirAdjuntoEncargo } from './encargoAdjuntos';
 import { adjunto, bandeja, internos, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { archivarTareasViejas, deshacerArchivoViejas, verTareasViejas } from './tareasViejas';
@@ -72,9 +73,11 @@ import { alertasNc, parecidasNc } from './ncRelacion';
 import { recordatoriosAhora } from './ncPlazos';
 import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
 import { Budget } from './budget';
-import { resumenDireccion } from './direccion';
+import { resumenDireccion, esDireccion } from './direccion';
 import { inicioProduccion } from './inicioprod';
 import { inicioVendedora } from './forecast';
+import { kpisEos, unidadesEosDe, UNIDADES_EOS, type UnidadEos } from './eos';
+import { kpisEosProduccion } from './eosProduccion';
 import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type GuardarInput } from './direcciones';
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
@@ -1274,6 +1277,31 @@ api.get('/dashboard/vendedora', async (c) => {
   return c.json(await inicioVendedora(c.env.DB, owner === 'all' ? null : Number(owner === 'me' ? ctx.user.id : owner)));
 });
 
+// «EOS - KPIs» del Inicio comercial (eos.ts): estimación de los próximos 7 días, pedidos y ventas de los últimos 7 días, por
+// unidad (Formas Shop y NoEstres). Como /dashboard/vendedora: Ventas, lo suyo (el back office, también lo de quienes atiende);
+// administradores y Dirección, de quien elijan o de todo el equipo. Marketing y Producción no (no ven pedidos ni ventas).
+// Sin `unidades`, las de la persona (equipo principal y extras); de todo el equipo, las dos.
+api.get('/dashboard/eos', async (c) => {
+  const ctx = c.get('ctx');
+  if (esMarketing(ctx.user) || esOperaciones(ctx.user)) throw new HttpError(403, 'Los KPIs EOS son del Inicio comercial: no están en tu perfil.');
+  const q = c.req.query('owner');
+  const owner = esDireccion(ctx.user) ? q ?? 'me' : ownerInicio(ctx.user, q) ?? 'me';
+  const ownerId = owner === 'all' ? null : Number(owner === 'me' ? ctx.user.id : owner);
+  if (ownerId != null && !Number.isFinite(ownerId)) throw new HttpError(400, 'owner: id de usuario, «me» o «all».');
+  const persona = ownerId == null ? null : ownerId === ctx.user.id ? ctx.user
+    : await c.env.DB.prepare('SELECT team_id, extra_teams FROM users WHERE id = ?').bind(ownerId).first<{ team_id: number | null; extra_teams: string | null }>();
+  const suyas: UnidadEos[] = ownerId == null ? [...UNIDADES_EOS] : unidadesEosDe(persona);
+  const pedidas = (c.req.query('unidades') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const unidades = pedidas.length ? suyas.filter((k) => pedidas.includes(k)) : suyas;
+  const bloques = [];
+  for (const u of unidades) bloques.push(await kpisEos(c.env.DB, ownerId, u));
+  return c.json({ owner: ownerId ?? 'all', unidades: bloques });
+});
+
+// «EOS - KPIs» del Inicio de Producción (eosProduccion.ts): quien ve ese Inicio (Producción, Logística, admin y Dirección).
+// `persona`: de quién son «los asignados a mí» (solo administradores y Dirección eligen; el resto, los suyos).
+api.get('/dashboard/eos-produccion', async (c) => c.json(await kpisEosProduccion(c.env.DB, c.get('ctx'), { persona: c.req.query('persona') })));
+
 // Inicio de Dirección (direccion.ts): solo para los usuarios con la marca «Dirección».
 api.get('/dashboard/direccion', async (c) => c.json(await resumenDireccion(c.env.DB, c.get('ctx'), c.req.query())));
 // Inicio de Producción (inicioprod.ts): pedidos, cumplimiento de lo pactado y tiempos de entrega. No se llama /produccion
@@ -2332,7 +2360,8 @@ api.post('/recorridos/libreta', async (c) => c.json(await guardarDestino(c.env, 
 api.patch('/recorridos/libreta/:id', async (c) => c.json(await guardarDestino(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
 api.get('/recorridos/encargos', async (c) => {
   const q = c.req.query();
-  return c.json(await listarEncargos(c.env.DB, c.get('ctx').user, { desde: q.desde, hasta: q.hasta, todos: q.todos === '1', estado: q.estado, usuario: Number(q.usuario) || undefined }));
+  return c.json(await listarEncargos(c.env.DB, c.get('ctx').user, { desde: q.desde, hasta: q.hasta, todos: q.todos === '1', estado: q.estado, usuario: Number(q.usuario) || undefined,
+    record_id: Number(q.record_id) || undefined }));
 });
 api.post('/recorridos/encargos', async (c) => c.json(await crearEncargo(c.env, c.get('ctx'), await c.req.json())));
 // Uno solo: el propio o, fuera del perfil Ventas, cualquiera.
@@ -2344,6 +2373,21 @@ const encargoVisible = async (c: { env: Env; get: (k: 'ctx') => Ctx }, id: numbe
 };
 api.get('/recorridos/encargos/:id', async (c) => c.json(await encargoVisible(c, Number(c.req.param('id')))));
 api.patch('/recorridos/encargos/:id', async (c) => c.json(await editarEncargo(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
+// Fotos y archivos del encargo (encargoAdjuntos.ts): un formulario con `archivo` (la pantalla) o JSON con base64 o url (el
+// conector). Los permisos son los del encargo.
+api.post('/recorridos/encargos/:id/adjuntos', async (c) => {
+  const id = Number(c.req.param('id'));
+  if ((c.req.header('content-type') ?? '').includes('multipart/form-data')) {
+    const fd = await c.req.formData();
+    const archivo = fd.get('archivo');
+    if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo.');
+    return c.json(await subirAdjuntoEncargo(c.env, c.get('ctx'), id, archivo, { ancho: fd.get('ancho'), alto: fd.get('alto') }));
+  }
+  const b = await c.req.json().catch(() => ({}));
+  return c.json(await subirAdjuntoEncargo(c.env, c.get('ctx'), id, await archivoDeJson(b), {}));
+});
+api.get('/recorridos/encargos/adjuntos/:id', async (c) => servirAdjuntoEncargo(c.env, c.get('ctx').user, Number(c.req.param('id')), c.req.query('descargar') === '1'));
+api.delete('/recorridos/encargos/adjuntos/:id', async (c) => c.json(await quitarAdjuntoEncargo(c.env, c.get('ctx'), Number(c.req.param('id')))));
 api.post('/recorridos/encargos/:id/remito', async (c) => {
   await encargoVisible(c, Number(c.req.param('id')));
   return c.json(await numerarRemito(c.env.DB, c.get('ctx'), Number(c.req.param('id'))));

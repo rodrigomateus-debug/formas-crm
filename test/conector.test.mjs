@@ -339,6 +339,23 @@ test('conector: tableros, los mismos números y permisos que la pantalla', async
   }
   assert.equal((await admin('tablero', { cual: 'produccion', desde: '2026-11-01', hasta: '2026-11-30' })).isError, undefined);
   assert.equal((await admin('tablero', { cual: 'rendimiento' })).isError, undefined);
+  // EOS - KPIs (17/12/2026): lo mismo que el Inicio comercial, con su mismo «no» para Marketing.
+  const eos = await deVera('kpis_eos', { owner: 'all' });
+  assert.equal(eos.isError, undefined, eos.content?.[0]?.text);
+  assert.deepEqual(eos.structuredContent, (await call('GET', '/dashboard/eos?owner=all', undefined, { 'x-dev-user': vera.email })).data);
+  const mkt = await usuario('mkt-eos-tab', { profile: 'comercial', perfiles: ['marketing'] });
+  const deMkt = herramienta(mcpDe(await tokenDe(mkt)));
+  const pm = await call('GET', '/dashboard/eos', undefined, { 'x-dev-user': mkt.email });
+  assert.equal(pm.status, 403);
+  assert.equal((await deMkt('kpis_eos', {})).content[0].text, `Error: ${pm.data.error}`);
+  assert.equal((await admin('kpis_eos', { owner: 'all', unidades: 'shop' })).structuredContent.unidades.length, 1);
+  // EOS - KPIs de Producción: lo mismo que la pantalla; Ventas, el mismo «no».
+  const ep = await admin('kpis_eos_produccion', {});
+  assert.equal(ep.isError, undefined, ep.content?.[0]?.text);
+  assert.deepEqual(ep.structuredContent, (await call('GET', '/dashboard/eos-produccion')).data);
+  const pv = await call('GET', '/dashboard/eos-produccion', undefined, { 'x-dev-user': vera.email });
+  assert.equal(pv.status, 403);
+  assert.equal((await deVera('kpis_eos_produccion', {})).content[0].text, `Error: ${pv.data.error}`);
 });
 
 // Recorridos y choferes por el conector: encargos (pedir, cambiar, estados), la libreta y las camionetas, con los permisos de la pantalla.

@@ -128,6 +128,26 @@ la foto no carga (sin señal), quedan las iniciales.
   (se le avisa a quien lo pidió); «Deshacer» o «Para después» lo vuelven a como estaba, salvo que Logística lo haya
   cambiado después.
 
+## Fotos y archivos del encargo (17/12/2026)
+
+Idea de Lara en el Buzón de ideas: «posibilidad de adjuntar fotos/archivos en los encargos del recorrido».
+
+- En la ventana del encargo, sección **Fotos y archivos**: «Agregar fotos o archivos», pegar (Ctrl+V) o arrastrar sobre
+  la ventana. En un encargo nuevo quedan esperando y se suben al cargarlo; en uno que ya existe, en el momento. En el
+  celular (asistente de «Nuevo encargo»), con el botón.
+- Van imágenes, PDF, planillas, documentos, ZIP y archivos de diseño (lo mismo que el chat de los pedidos), hasta 20 MB y
+  10 por encargo. Las fotos se achican en el navegador a 2000 px. Se mira el contenido: una imagen o un PDF tienen que
+  serlo de verdad.
+- Se ven en miniatura en la lista de encargos, en la tarjeta del Cronograma y en la ruta del día; en la app del chofer,
+  en la parada («Fotos y archivos»: la foto se agranda al tocarla, el archivo se abre o se descarga).
+- Permisos: los del encargo. Los suma o los saca quien puede cambiar el encargo (quien lo pidió o quien atiende, mientras
+  no está hecho ni cancelado; Logística, Producción y admin, siempre). Los ve quien ve el encargo (Ventas, lo suyo y lo de
+  quien atiende). «Solo mira» no suma nada. Si los suma otra persona, a quien lo pidió le llega el aviso.
+- El chofer los abre con su link, solo de encargos de hoy (o ayer y mañana, por el celular que quedó abierto).
+- Conector: `recorridos_encargos` trae `adjuntos`; `recorridos_adjuntar` suma (base64 o url https) o saca.
+- Cómo está hecho: `src/worker/encargoAdjuntos.ts`, tabla `encargo_adjuntos` (migración 0160), archivos en R2
+  (`recorridos/encargos/<encargo>/`), pantalla en `web/src/adjuntosEncargo.tsx`. Prueba: `test/recorridos-adjuntos.test.mjs`.
+
 ## Juntar paradas
 
 Pedido de Rodrigo del 20/11/2026: cargaron un encargo a BigSur Energy (San Fernando) el día que ya iban a entregarle a

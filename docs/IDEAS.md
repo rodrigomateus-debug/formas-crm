@@ -53,7 +53,7 @@ de $1.465 por US$1. Esto solo elige la animación. El negocio conserva su import
 Para Mili Formosa, el cierre de un negocio propio o sin responsable activa la película de *Steamboat Willie*.
 Usa el apodo configurado en el Hub. Al cerrar negocios de otra persona sigue apareciendo Chispín.
 La película se carga solo en la sesión de Mili con movimiento habilitado y fuera de «Ver como».
-Desde $14.650.000 se ve el tirón de la cuerda y contestan los tres silbatos. Se puede silenciar el audio durante el festejo.
+Desde $43.950.000 (US$30.000) se ve el tirón de la cuerda y contestan las tres chimeneas. Se puede silenciar el audio durante el festejo.
 
 Desde $2.930.000 el festejo ocupa la pantalla unos segundos. Podés tocar el escenario para volver a la ficha.
 El aviso muestra el negocio y el importe en su moneda original.

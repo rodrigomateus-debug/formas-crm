@@ -1,6 +1,6 @@
 import type { Victoria } from './victorias';
 
-// Se elige la función sobre el mismo corte que Chispín. Los últimos tres viajes
+// Se elige la función sobre el mismo corte que Chispín. Los últimos dos viajes
 // incluyen la respuesta completa de los silbatos después del tirón de la cuerda.
 export const TRAVESIAS = {
   salto:    { escena: 'silbido',  titulo: '¡Buen viento!',        ms: 3200 },
@@ -12,7 +12,7 @@ export const TRAVESIAS = {
   baile:    { escena: 'ballena',  titulo: '¡Tremendo salto!',     ms: 6300 },
   disco:    { escena: 'avion',    titulo: '¡Alto vuelo!',         ms: 6900 },
   regalo:   { escena: 'tormenta', titulo: '¡Imparable!',          ms: 7560 },
-  globo:    { escena: 'globos',   titulo: '¡Por las nubes!',      ms: 12400 },
+  globo:    { escena: 'globos',   titulo: '¡Por las nubes!',      ms: 7680 },
   ovni:     { escena: 'saturno',  titulo: '¡De otro planeta!',    ms: 12600 },
   cohete:   { escena: 'luna',     titulo: '¡Hiciste historia!',   ms: 12900 },
 } as const satisfies Record<Victoria['escena'], { escena: string; titulo: string; ms: number }>;

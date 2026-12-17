@@ -29,6 +29,7 @@ export function Steamboat({ cierre, saltear }: { cierre: Cierre; saltear: () => 
   const { victoria, importe, nombre, persona } = cierre;
   const { escena, titulo, ms } = TRAVESIAS[victoria.escena];
   const grande = conEscenario(victoria);
+  const conSilbatos = victoria.desde > 14_650_000;
   const [rollos, setRollos] = useState<string[]>();
   const [silbatos, setSilbatos] = useState(false);
   const [mudo, setMudo] = useState(false);
@@ -76,13 +77,13 @@ export function Steamboat({ cierre, saltear }: { cierre: Cierre; saltear: () => 
     if (!rollos) return;
     const pista = audio.current;
     const fin = setTimeout(saltear, empieza ? ms : 3200);
-    const respuesta = empieza && ms > TIRON ? setTimeout(() => setSilbatos(true), TIRON) : undefined;
+    const respuesta = empieza && conSilbatos ? setTimeout(() => setSilbatos(true), TIRON) : undefined;
     if (empieza && pista) {
       pista.volume = .55;
       void pista.play().catch(() => setSinAudio(true));
     }
     return () => { pista?.pause(); clearTimeout(fin); clearTimeout(respuesta); };
-  }, [rollos, empieza, ms, saltear]);
+  }, [rollos, empieza, conSilbatos, ms, saltear]);
 
   return <div className={`chispin-steamboat ${grande && empieza ? 'sb-sala' : 'sb-mini'}`}
     data-travesia={escena} style={{ '--sb-ms': ms + 'ms' } as CSSProperties} onClick={saltear}>
@@ -92,7 +93,7 @@ export function Steamboat({ cierre, saltear }: { cierre: Cierre; saltear: () => 
         <div className="sb-iris">
           <Paisaje escena={escena} />
           <div className="sb-barco">
-            <Cubierta larga={ms > TIRON} coro={silbatos} />
+            <Cubierta larga={conSilbatos} coro={silbatos} />
             {silbatos
               ? <img key="coro" className="sb-coro" src={rollos[1]} alt="" draggable={false} onError={saltear} />
               : <img key="timon" className="sb-timon" src={rollos[0]} alt="" draggable={false} onError={saltear} />}

@@ -125,12 +125,24 @@ prueba('Mili solo ve la película después de confirmar su cierre, puede silenci
   assert.equal(await p.locator('.chispin-steamboat').count(), 0);
 });
 
-prueba('El tirón da paso a los silbatos y activar movimiento reducido corta la película en curso', async (t) => {
+prueba('El tramo de globos termina sin cuerda ni chimeneas incluso justo antes de Saturno', async (t) => {
   const p = await pagina(t);
   await p.clock.install();
   const { cerrar } = await negocio(p);
-  await cerrar(14_650_000);
+  await cerrar(43_949_999);
   await p.locator('[data-travesia="globos"] .sb-timon').waitFor();
+  assert.equal(await p.locator('.sb-cuerda').count(), 0);
+  await p.clock.fastForward(7900);
+  await p.locator('button.chispin').waitFor();
+  assert.equal(await p.locator('.chispin-steamboat').count(), 0);
+});
+
+prueba('Desde Saturno el tirón da paso a las chimeneas y el movimiento reducido corta la película', async (t) => {
+  const p = await pagina(t);
+  await p.clock.install();
+  const { cerrar } = await negocio(p);
+  await cerrar(43_950_000);
+  await p.locator('[data-travesia="saturno"] .sb-cuerda').waitFor();
   await p.clock.fastForward(7900);
   await p.locator('.sb-coro').waitFor();
   assert.equal(await p.locator('.sb-timon').count(), 0);

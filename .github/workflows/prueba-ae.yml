@@ -1,0 +1,14 @@
+name: Prueba Analytics Engine (temporal)
+on:
+  push:
+    branches: [claude/prueba-ae]
+jobs:
+  ae:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          curl -s -X POST "https://api.cloudflare.com/client/v4/accounts/$ACC/analytics_engine/sql" -H "Authorization: Bearer $TOK" -d "SHOW TABLES" | head -c 300; echo
+          curl -s "https://api.cloudflare.com/client/v4/user/tokens/verify" -H "Authorization: Bearer $TOK" | head -c 200; echo
+        env:
+          ACC: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          TOK: ${{ secrets.CLOUDFLARE_API_TOKEN }}

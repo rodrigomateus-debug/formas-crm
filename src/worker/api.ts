@@ -36,6 +36,7 @@ import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasP
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
+import { pedidosParaNegocio } from './pdvNegocio';
 import { pedidosDuplicados } from './pedidosfin';
 import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
 import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from './razones';
@@ -2184,6 +2185,20 @@ api.post('/produccion/traer-pedidos', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
   const r = await traerPedidosNuevos(c.env, ctx);
+  return c.json({ ...r, texto: textoTraer(r) });
+});
+// El N° de PDV de un negocio, elegido de una lista (pdvNegocio.ts): los pedidos de venta del Hub que coinciden con lo escrito
+// (número o cliente) o, sin texto, los recientes de las empresas del negocio que todavía no tienen negocio.
+api.get('/negocios/pdv-pedidos', async (c) => {
+  const deal = Number(c.req.query('deal')) || null;
+  return c.json(await pedidosParaNegocio(c.env.DB, c.get('ctx'), { q: c.req.query('q'), deal }));
+});
+// Si el número todavía no está en el Hub: traer los pedidos nuevos de Finnegans desde ahí (también el lado comercial; mismo
+// turno de 2 minutos que el botón de Producción).
+api.post('/negocios/pdv-pedidos/traer', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const r = await traerPedidosNuevos(c.env, ctx, { desdeNegocio: true });
   return c.json({ ...r, texto: textoTraer(r) });
 });
 // La última vez que se trajeron y cuándo se puede de nuevo (para el botón).

@@ -21,7 +21,7 @@ export function numeroPdv(v: unknown): number | null {
 }
 
 // La unidad del negocio como la tienen los pedidos («FORMAS SHOP», «CORPORATE», «NO ESTRÉS»), por el equipo de su pipeline.
-async function unidadDelNegocio(db: D1Database, pipelineId: string | null) {
+export async function unidadDelNegocio(db: D1Database, pipelineId: string | null) {
   if (!pipelineId) return null;
   const p = await db.prepare('SELECT team_id FROM pipelines WHERE id = ?').bind(pipelineId).first<{ team_id: number | null }>();
   return Object.values(UNIDADES).find((u) => u.team === p?.team_id)?.pedido ?? null;

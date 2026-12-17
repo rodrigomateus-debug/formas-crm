@@ -339,7 +339,7 @@ function PropRow({ type, prop, record, onSave, onHistory }: { type: ObjectType; 
         <EditarEnLinea guardando={saving} multilinea={prop.type === 'text' || prop.type === 'multienum'} sinConfirmar={instant}
           sucio={String(val ?? '') !== String(record.props[prop.name] ?? '')}
           onGuardar={() => guardar(val)} onCancelar={() => { setVal(record.props[prop.name]); setEdit(false); }}>
-          <PropertyInput prop={prop} type={type} value={val} onChange={(v) => { setVal(v); if (instant) void guardar(v); }} onCerrar={instant ? alCerrarLista : undefined} autoFocus registro={record.props} />
+          <PropertyInput prop={prop} type={type} value={val} onChange={(v) => { setVal(v); if (instant) void guardar(v); }} onCerrar={instant ? alCerrarLista : undefined} autoFocus registro={record.props} registroId={record.id} />
         </EditarEnLinea>
       </div>
     );

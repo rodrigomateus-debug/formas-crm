@@ -4322,3 +4322,14 @@ tr.fila-clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 .rc-ficha-enc { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: 8px 16px; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
 .rc-ficha-enc:hover { background: var(--ui-surface-sunken); }
 .rc-ficha-enc-cab { display: flex; align-items: center; gap: 8px; justify-content: space-between; }
+
+/* N° de PDV de un negocio elegido de los pedidos del Hub (PdvPicker.tsx). La lista va debajo del campo, dentro del cuadro
+   (no flotando), así no la corta un modal ni el popover de la tabla. */
+.pdv-picker { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-weight: normal; }
+.pdv-lista { display: flex; flex-direction: column; gap: 2px; max-height: 264px; overflow: auto; border: 1px solid var(--line); border-radius: var(--r-control); padding: 4px; background: var(--surface); }
+.pdv-lista-titulo { padding: 2px 6px 4px; }
+.btn.pdv-opt { gap: 10px; align-items: flex-start; }
+.btn.pdv-opt.activo:not(:disabled) { background: var(--ui-surface-sunken); }
+.btn.pdv-opt:disabled { opacity: .6; cursor: not-allowed; }
+.pdv-num { font-weight: 700; font-variant-numeric: tabular-nums; min-width: 5.5ch; flex: none; padding-top: 1px; }
+.pdv-elegido svg { vertical-align: -2px; }

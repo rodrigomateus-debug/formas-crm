@@ -262,7 +262,7 @@ function CambiarEtapa({ deal, pipe, onClose, onListo }: { deal: CrmRecord; pipe:
           {props.length > 0 && <p className="muted small" style={{ margin: 0 }}>{props.every(opcional) ? 'Si ya lo tenés:' : 'Para pasar a esta etapa hay que completar:'}</p>}
           {props.map((p, i) => (
             <div key={p.name} className="field">{p.label}{opcional(p) ? ' (opcional)' : ' *'}{p.description && opcional(p) ? <small className="muted"> · {p.description}</small> : null}
-              <CampoMovil prop={p} tipo="deal" valor={vals[p.name]} onChange={(v) => setVals((x) => ({ ...x, [p.name]: v }))} autoFocus={i === 0} obligatorio={!opcional(p)} /></div>
+              <CampoMovil prop={p} tipo="deal" valor={vals[p.name]} onChange={(v) => setVals((x) => ({ ...x, [p.name]: v }))} autoFocus={i === 0} obligatorio={!opcional(p)} registroId={deal.id} /></div>
           ))}
           {conDetalle && (
             <label className="field">{detalle!.label} (opcional)

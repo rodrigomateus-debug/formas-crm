@@ -101,9 +101,13 @@ Aires** con el conector Formas_Hub (token de administrador) y acceso a este repo
 3. Por cada uno: busca la causa en el código, arma el arreglo con su prueba en `test/`, corre esas pruebas y abre **un PR
    por arreglo** (con «Qué más revisé», perfiles y conector, como cualquier PR). Le pone a Rodrigo de asignado y anota el PR
    en la nota del error (`salud_error_marcar` con `resuelto: false`), así al día siguiente no lo repite.
-4. **No mergea nunca**: cada PR espera el «pasalo a main» de Rodrigo. **No aplica arreglos de datos**: los chequeos con
-   algo los resume (los que tienen «Arreglar», para que él lo apriete o se lo pida; los demás, qué mirar).
-5. Le deja un resumen corto en el hilo «Proponer sistema de detección de bugs» y un aviso al celular. Si está todo bien,
+4. **Chequeos de datos con algo** (pedido de Rodrigo del 17/12/2026: «que el chequeo de madrugada tenga un PR listo con
+   las correcciones»): arma **un PR por día** con una migración de corrección genérica (sin nombrar registros; para los
+   chequeos con arreglo, el mismo SQL de `chequeos.ts`) y, si encuentra por qué pasó, el arreglo del código con su prueba.
+   Los datos se corrigen recién cuando Rodrigo publica ese PR. Lo que necesita criterio (mismo CUIT, PDV repetido,
+   empresa archivada con opciones) no lo corrige: lo lista para revisar a mano.
+5. **No mergea nunca** y **no cambia datos directamente**: cada PR espera el «pasalo a main» de Rodrigo.
+6. Le deja un resumen corto en el hilo «Proponer sistema de detección de bugs» y un aviso al celular. Si está todo bien,
    lo dice en una línea.
 
 La tarea se cambia o se apaga desde la lista de tareas programadas de Claude. Cuesta una sesión de Claude por día hábil,

@@ -48,7 +48,14 @@ interface ViewConfig {
   widths?: Record<string, number>;   // ancho de cada columna (se arrastra el borde del encabezado)
   productos?: 'abiertos' | 'cerrados';   // pedidos: los productos de cada pedido a la vista o no (sin dato, lo de este navegador)
 }
-const withOwners = (v: ViewConfig): ViewConfig => (v.owner && !v.owners ? { ...v, owners: [v.owner], owner: undefined } : v);
+const withOwners = (v: ViewConfig): ViewConfig => sinProveedorDe(v.owner && !v.owners ? { ...v, owners: [v.owner], owner: undefined } : v);
+// «Proveedor de» es parte de «Relación» desde el 17/12/2026 (migración 0159): en una vista guardada con esa columna se ve
+// «Relación» (una sola vez, si ya estaba). Sus filtros y su orden los traduce el servidor (records.ts).
+function sinProveedorDe(v: ViewConfig): ViewConfig {
+  if (!v.columns?.includes('proveedor_de')) return v;
+  const columns = v.columns.includes('tipo_de_relacion') ? v.columns.filter((c) => c !== 'proveedor_de') : v.columns.map((c) => (c === 'proveedor_de' ? 'tipo_de_relacion' : c));
+  return { ...v, columns };
+}
 interface SavedView { id: number; name: string; shared: number; team_id: number | null; user_id: number; config: ViewConfig }
 // Vista que se abría por defecto antes de que se pudieran mover Todos y Míos (en este navegador). Ahora se abre la
 // primera pestaña; esto solo sirve para que quien la tenía elegida la encuentre primera hasta que reordene.
@@ -93,9 +100,20 @@ const urlLista = (type: ObjectType, q: string, groups: Filter[][], c: ViewConfig
 function loadLocal(t: ObjectType): ViewConfig {
   try {
     const v = JSON.parse(localStorage.getItem(storeKey(t)) ?? '');
-    if (v && Array.isArray(v.columns)) return withOwners(t === 'order' ? conColumnaOc(columnasVentas(conColumnaProduccion(v))) : v);
+    if (v && Array.isArray(v.columns)) return withOwners(t === 'order' ? conColumnaOc(columnasVentas(conColumnaProduccion(v))) : relacionConImpresores(t, v));
   } catch { /* sin vista guardada */ }
   return { groups: [], columns: columnasPorDefecto(t), sort: 'hs_lastmodifieddate', dir: 'desc' };
+}
+// Antes del 17/12/2026 «Proveedores» del filtro de relación también traía a los impresores. En «Todos» y «Míos» de este
+// navegador, quien lo tenía elegido pasa una sola vez a «Proveedores» + «Impresores» (las vistas guardadas, en la
+// migración 0159). Lo que elijan después queda.
+function relacionConImpresores(t: ObjectType, v: ViewConfig): ViewConfig {
+  const clave = `crm.view.${t}.relacion-impresor`;
+  try {
+    if (localStorage.getItem(clave)) return v;
+    localStorage.setItem(clave, '1');
+  } catch { return v; }
+  return v.relacion?.includes('proveedor') && !v.relacion.includes('impresor') ? { ...v, relacion: [...v.relacion, 'impresor'] } : v;
 }
 // La columna «OC» de Pedidos (pedido de Rodrigo del 17/11/2026): se suma una sola vez, después de «Producción», en
 // «Todos» y «Míos» de este navegador. Si después la quitan, no vuelve.
@@ -421,7 +439,10 @@ function IndexFor({ type }: { type: ObjectType }) {
   ]);
   // Contra qué se compara lo que se ve: la vista abierta como está guardada, o «Todos»/«Míos» como los guardó cada uno
   // (o como vienen). «Guardar» se marca solo si hay diferencia (pedido de Rodrigo del 10/12/2026).
-  const referencia = activeSaved ? withOwners(justSaved[activeSaved.id] ?? activeSaved.config) : esFija(activeView) ? deFija(activeView) : undefined;
+  // Lo que la vista no tiene guardado (columnas, orden… en una vista creada solo con filtros) se compara con lo que se
+  // ve al abrirla (deVista), no con lo de ahora: si no, sacar, sumar o mover una columna no contaba como cambio y
+  // «Guardar» no se habilitaba (Rodrigo 17/12/2026, vista «Proveedores» de Empresas).
+  const referencia = activeSaved ? deVista(type, { ...activeSaved, config: justSaved[activeSaved.id] ?? activeSaved.config }) : esFija(activeView) ? deFija(activeView) : undefined;
   const dirty = !!referencia && cfgDe === activeView && norm(current, current) !== norm(referencia, current);
   // «Todos» y «Míos» los guarda cada uno para sí; una vista guardada, quien la creó o un administrador.
   const canSaveView = esFija(activeView) || (!!activeSaved && (activeSaved.user_id === meta.me.id || meta.me.role === 'admin'));
@@ -452,7 +473,7 @@ function IndexFor({ type }: { type: ObjectType }) {
     if (restaurada.current) { if (!views.loading) restaurada.current = false; return; }
     if (esFija(activeView)) return;
     const ahora = configVista.current[activeView], previa = antes[activeView];
-    const sinTocar = previa !== undefined && norm(current, current) === norm(withOwners(JSON.parse(previa)), current);
+    const sinTocar = previa !== undefined && norm(current, current) === norm(deVista(type, { ...vistaDe(activeView)!, config: JSON.parse(previa) }), current);
     if (cfgDe !== activeView || (previa !== ahora && sinTocar && !justSaved[activeView])) applyView(activeView);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [views.data]);
@@ -778,7 +799,7 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
   const [saving, setSaving] = useState(false);
   const shown = display !== undefined ? display
     // Tipo de relación y «Proveedor de»: las marcas de color (relacionMarcas.tsx).
-    : (col === 'tipo_de_relacion' || col === 'proveedor_de') && (type === 'company' || type === 'contact') ? <MarcasRelacion props={record.props} small />
+    : col === 'tipo_de_relacion' && (type === 'company' || type === 'contact') ? <MarcasRelacion props={record.props} small />
     : type === 'order' && col === 'hs_pipeline_stage' && record.props[col] ? <EtapaPedido value={record.props[col]} label={formatValue(meta, type, col, record.props[col], record.props)} />
     : col === 'unidad_de_negocio' && unidadesDe(meta, 'order', record.props).length ? <Unidades keys={unidadesDe(meta, 'order', record.props)} />
     : prop?.type === 'owner' && record.props[col] ? <UserChip id={record.props[col]} />

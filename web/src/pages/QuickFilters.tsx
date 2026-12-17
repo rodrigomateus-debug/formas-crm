@@ -67,9 +67,9 @@ export function presetFilter(prop: string, key: string): Filter | null {
   }
 }
 
-// Tipo de relación de contactos y empresas (relacion.ts): sin elegir, solo clientes y prospectos; [] = todos.
+// Relación de contactos y empresas (relacion.ts, varias a la vez): sin elegir, solo clientes y prospectos; [] = todos.
 export const RELACION_OPCIONES: Array<{ key: string; label: string }> = [
-  { key: 'cliente', label: 'Clientes y prospectos' }, { key: 'proveedor', label: 'Proveedores' }, { key: 'equipo', label: 'Equipo Formas' }, { key: 'otro', label: 'Otros' },
+  { key: 'cliente', label: 'Clientes y prospectos' }, { key: 'proveedor', label: 'Proveedores' }, { key: 'impresor', label: 'Impresores' }, { key: 'equipo', label: 'Equipo Formas' }, { key: 'otro', label: 'Otros' },
 ];
 export const conRelacion = (type: ObjectType) => type === 'contact' || type === 'company';
 export const relacionDe = (type: ObjectType, relacion: string[] | undefined) => (conRelacion(type) ? relacion ?? ['cliente'] : []);

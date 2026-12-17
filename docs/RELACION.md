@@ -5,8 +5,12 @@ transporte, estudios…) no se mezclen con los clientes y prospectos.
 
 ## El dato
 
-Contactos y empresas tienen **«Tipo de relación»** (`tipo_de_relacion`): Cliente / prospecto, Proveedor, Equipo Formas u
-Otro. Vacío cuenta como cliente. Se cambia en la ficha, en la tabla o en masa (Acciones masivas → editar).
+Contactos y empresas tienen **«Relación»** (`tipo_de_relacion`): Cliente / prospecto, Proveedor, Impresor, Equipo Formas
+u Otro. Desde el 17/12/2026 es de **varias opciones** (decisión de Rodrigo: antes «Tipo de relación» y «Proveedor de» se
+pisaban). Una empresa puede ser cliente e impresor a la vez y se guarda como «cliente;impresor». Vacío cuenta como
+cliente. Se cambia en la ficha, en la tabla o en masa (Acciones masivas → editar). La migración 0159 pasó «Proveedor de»
+(artículos → Proveedor, impresión → Impresor) a «Relación» y dejó de mostrar esa propiedad. El dato viejo queda
+guardado en cada empresa, no se borró.
 
 ## Qué se ve
 

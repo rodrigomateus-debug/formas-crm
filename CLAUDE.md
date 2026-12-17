@@ -13,3 +13,7 @@
   Probar también con datos guardados antes del cambio (vistas, registros o configuraciones a las que les faltan campos
   nuevos). Sumar una prueba del caso cuando se pueda; si es de pantalla, en `test/pantalla-*.test.mjs` (Playwright, corre en CI). El PR lleva una sección «Qué más revisé» con lo controlado y lo
   que no se pudo probar.
+- **Tablas** (regla del 17/12/2026, [docs/TABLAS.md](docs/TABLAS.md)): toda lista en tabla se ordena por cualquier columna
+  (`useOrden` + `ThOrden` de `web/src/tablas.tsx`), tiene buscador, encabezado fijo, el total en la barra de abajo,
+  mensaje cuando está vacía, vistas o al menos el orden guardado, y anda en el celular. `test/tablas-regla.test.mjs`
+  falla si una tabla nueva no se puede ordenar. Botones: [docs/BOTONES.md](docs/BOTONES.md).

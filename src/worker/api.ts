@@ -172,6 +172,8 @@ api.use('*', async (c, next) => {
   }
   // Perfiles Producción y Logística: no crean negocios (no los ven).
   if (esOperaciones(ctx.user) && c.req.method === 'POST' && /\/records\/deal$/.test(c.req.path)) throw new HttpError(403, `Los negocios no están en el perfil ${nombrePerfil(ctx.user)}.`);
+  // Producción y Logística: en Empresas miran los proveedores e impresores; no importan empresas (17/12/2026).
+  if (esOperaciones(ctx.user) && c.req.method === 'POST' && /^(?:\/api)?\/import\/company(?:\/|$)/.test(c.req.path)) throw new HttpError(403, `Importar empresas no está en el perfil ${nombrePerfil(ctx.user)}.`);
   if (restringido(ctx.user)) {
     const m = RUTA_REGISTRO.exec(c.req.path);
     if (m) await registroVisible(c, Number(m[1]));

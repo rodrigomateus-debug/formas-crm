@@ -4,6 +4,7 @@ import { duenosPropios, duenosVistos, esBackoffice, esMarketing, ladoComercial, 
 import { Budget } from './budget';
 import { fin, finnegansToken } from './finnegans';
 import { UNIDADES, ownersOfUnitsSql } from './records';
+import { esProveedorSql } from './relacion';
 
 // Muestras (pedido de Rodrigo del 09/12/2026, «migrar lo de MUESTRAS de Formas Studio al Hub… tiene sinergia con lo de
 // cronograma y recorrido»; docs/MUESTRAS.md). Reemplaza la pestaña «Muestras» de Formas Studio (repo formas-shop-tablero,
@@ -451,7 +452,7 @@ async function proveedorEnCrm(db: D1Database, proveedor: string | null) {
   const limpio = (x: string) => normNombre(x.replace(/\./g, '')).replace(/\b(sa|srl|sas|saic|sacif|sociedad anonima)\b/g, '').replace(/\s+/g, ' ').trim();
   const n = limpio(proveedor ?? '');
   if (n.length < 3) return null;
-  const { results } = await db.prepare(`SELECT id, name FROM records WHERE object_type = 'company' AND archived = 0 AND json_extract(props, '$.tipo_de_relacion') = 'proveedor'
+  const { results } = await db.prepare(`SELECT id, name FROM records WHERE object_type = 'company' AND archived = 0 AND ${esProveedorSql('records')}
     AND name LIKE ? LIMIT 50`).bind(`%${n.split(' ').join('%')}%`).all<{ id: number; name: string }>();
   return results.find((r) => limpio(r.name) === n)?.id ?? (results.length === 1 ? results[0].id : null);
 }
@@ -479,8 +480,8 @@ export async function muestraDeEncargo(db: D1Database, ctx: Ctx, e: {
   if (!r) return null;
   let viaje: Viaje = 'llevar_cliente';
   if (!lleva) {
-    const prov = e.company_id ? await db.prepare("SELECT json_extract(props, '$.tipo_de_relacion') AS t FROM records WHERE id = ?").bind(e.company_id).first<{ t: string | null }>() : null;
-    viaje = !e.company_id || prov?.t === 'proveedor' ? 'retirar_proveedor' : 'retirar_cliente';
+    const prov = e.company_id ? await db.prepare(`SELECT ${esProveedorSql('records')} AS t FROM records WHERE id = ?`).bind(e.company_id).first<{ t: number }>() : null;
+    viaje = !e.company_id || prov?.t ? 'retirar_proveedor' : 'retirar_cliente';
   }
   // La muestra de la OC, si el renglón trae el número.
   const num = String(r.codigo ?? '').match(/\d{2,}/)?.[0];

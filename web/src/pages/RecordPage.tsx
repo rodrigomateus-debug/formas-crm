@@ -5,6 +5,7 @@ import {
   http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
   soloMira,
 } from '../lib';
+import { MarcasRelacion, esProveedor } from '../relacionMarcas';
 import { MostrarOcultar } from '../botones';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
 import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
@@ -84,7 +85,7 @@ export default function RecordPage() {
           {/* Email marketing (marketing.ts): si puede recibir, con qué permiso, o si se dio de baja. No en Producción ni Logística. */}
           {type === 'contact' && !operaciones && <MarketingCard contactId={record.id} />}
           {type === 'company' && <LogosCard companyId={record.id} />}
-          {!ventas && type === 'company' && record.props.tipo_de_relacion === 'proveedor' && <ProduccionProveedorCard companyId={record.id} />}
+          {!ventas && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
           {type === 'deal' && <FacturarCard record={record} />}
           {type === 'deal' && <BocetosNegocioCard dealId={record.id} empresas={claveEmpresas(associations)} />}
           {/* Muestras atadas (RecorridosMuestras.tsx): solo si hay alguna que la persona ve. */}
@@ -258,6 +259,7 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
                 {produccion && <QuienProduce {...produccion} />}
               </div>
             )}
+            {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} />}
             <TagChips meta={meta} ids={record.tags} />
             {soloVer && <div className="rec-solo-ver small" title={`Lo ves por tu permiso para ver lo de otras personas (o porque está asociado a lo tuyo). Lo cambia${soloVer.de ? ` ${soloVer.de}` : ' quien lo tiene'} o un administrador.`}>
               <Icon name="eye" size={13} />Solo para ver{soloVer.de ? ` · es de ${soloVer.de}` : ''}</div>}</div>
@@ -1698,6 +1700,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
           <Avatar name={record.name} type={type} size="lg" domain={record.props.domain} email={record.props.email} />
           <div className="grow" style={{ minWidth: 0 }}>
             <NombreEditable as="h2" type={type} record={record} onSaved={changed} link={recordUrl(type, id)} />
+            {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} small />}
             <TagChips meta={meta} ids={record.tags} />
             <div className="preview-sum">
               {summary.map(([k, v]) => <div key={k}><span className="muted">{k}:</span> {v}</div>)}
@@ -1721,7 +1724,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         </div>
         {type === 'company' && <ComprasConGrupo record={record} />}
         {type === 'company' && <LogosCard companyId={record.id} />}
-        {!esVentas(meta.me) && !esMarketing(meta.me) && type === 'company' && record.props.tipo_de_relacion === 'proveedor' && <ProduccionProveedorCard companyId={record.id} />}
+        {!esVentas(meta.me) && !esMarketing(meta.me) && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
         {type === 'deal' && <FacturarCard record={record} />}
         {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={id} clave={claveEmpresas(associations)} onCambio={changed} />}
         {type === 'order' && <ProductsCard recordId={id} max={3} onCambio={onChange} empresas={claveEmpresas(associations)} />}

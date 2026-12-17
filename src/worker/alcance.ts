@@ -5,6 +5,7 @@ import type { RecordRow } from './records';
 import type { Meta } from './meta';
 import { assertDealVisible } from './pipelines';
 import { UNIDADES } from './records';
+import { esProveedorSql } from './relacion';
 
 // Perfil Ventas (perfil «comercial» que no es administrador). Pedido de Rodrigo del 12/11/2026: qué ve una vendedora.
 //
@@ -213,7 +214,7 @@ export function visibleSql(al: string, user: User): string {
   if (esDeposito(user)) return `(${al}.object_type = 'order')`;
   // Producción y Logística: los pedidos; de contactos y empresas, los proveedores y los que están en algún pedido (por el
   // índice de asociaciones de cada registro: es una búsqueda corta por fila).
-  const ops = ladoOperaciones(user) ? `(${al}.object_type = 'order' OR (${al}.object_type IN ('company', 'contact') AND (json_extract(${al}.props, '$.tipo_de_relacion') = 'proveedor'
+  const ops = ladoOperaciones(user) ? `(${al}.object_type = 'order' OR (${al}.object_type IN ('company', 'contact') AND (${esProveedorSql(al)}
       OR EXISTS (SELECT 1 FROM associations pa WHERE pa.to_id = ${al}.id AND pa.from_type = 'order'))))` : null;
   if (!ladoComercial(user)) return ops ?? '1';
   if (veTodo(user)) return '1';

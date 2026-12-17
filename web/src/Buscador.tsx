@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { MarcasRelacion } from './relacionMarcas';
 import { useNavigate } from 'react-router-dom';
 import { http, qs, useMeta, useDebounced, recordUrl, OBJECTS, Icon, esOperaciones, type CrmRecord, type ObjectType } from './lib';
 import { Avatar, UserChip } from './components';
@@ -9,7 +10,6 @@ import { Avatar, UserChip } from './components';
 // En el buscador se encuentra todo; los que no son clientes llevan su marca (tipo de relación, relacion.ts).
 // En el perfil Ventas, los contactos y empresas de otra vendedora vienen marcados «ajeno» (solo el nombre y de quién es).
 type Encontrado = CrmRecord & { ajeno?: boolean };
-const RELACION_MARCA: Record<string, string> = { proveedor: 'Proveedor', equipo: 'Equipo Formas', otro: 'Otro' };
 
 // Si se buscó un número (6 dígitos o más), el teléfono del registro que coincide, para mostrarlo abajo del nombre en vez
 // del mail: así se ve por qué apareció. Se compara por los últimos 8 dígitos (o 6), que no cambian con el 0, el 15 o el +54 9.
@@ -71,7 +71,7 @@ export function GlobalSearch({ corto }: { corto?: boolean }) {
               ) : (
                 <div key={r.id} className="opt" onClick={() => go(t, r.id)}>
                   <Avatar name={r.name} type={t} />
-                  <div className="grow"><div className="ellipsis">{r.name}{RELACION_MARCA[String(r.props.tipo_de_relacion ?? '')] && <span className="tag" style={{ marginLeft: 6 }}>{RELACION_MARCA[String(r.props.tipo_de_relacion)]}</span>}</div>
+                  <div className="grow"><div className="ellipsis">{r.name}{(t === 'company' || t === 'contact') && <MarcasRelacion props={r.props} small sinSoloCliente />}</div>
                     <div className="small muted ellipsis">{telefonoQueCoincide(r, dq) ?? (r.props.email || r.props.domain || r.props.company || '')}</div></div>
                 </div>
               ))}

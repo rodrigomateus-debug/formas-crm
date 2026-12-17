@@ -6,9 +6,9 @@ import type { Ctx, ObjectType } from './env';
 import { HttpError, now } from './env';
 import { Meta, type Property, type Tag } from './meta';
 import { emitDealEvent } from './events';
-import { assertBuscarPedidos, esMarketing, esVentas, ladoComercial, restringido, visibleSql } from './alcance';
+import { assertBuscarPedidos, esMarketing, esOperaciones, esVentas, ladoComercial, restringido, visibleSql } from './alcance';
 import { checkCreate, checkMove, requireCompany, stageAutomation, visiblePipelineIds } from './pipelines';
-import { RELACIONES, propagarRelacion, relacionSola } from './relacion';
+import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola } from './relacion';
 
 // Los registros nuevos arrancan en este id para no chocar con los ids de HubSpot que trae la migración
 // (los migrados conservan su id de HubSpot, así los links y los tableros siguen andando).
@@ -802,10 +802,14 @@ export async function unidadesDeContactos(db: D1Database, rows: Array<{ id: numb
 async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, binds: unknown[]): Promise<string> {
   // Tipo de relación de contactos y empresas: vacío cuenta como «cliente» (relacion.ts).
   if (f.prop === '__relacion') {
+    // Producción y Logística ven en Empresas solo proveedores e impresores (buildWhere): el filtro de relación no aplica.
+    if (type === 'company' && esOperaciones(ctx.user)) return '1';
     const want = (f.values ?? String(f.value ?? '').split(';')).map(String).filter((v) => (RELACIONES as readonly string[]).includes(v));
     if (!want.length) return '1';
     binds.push(...want);
-    const cond = `(COALESCE(NULLIF(json_extract(r.props, '$.tipo_de_relacion'), ''), 'cliente') IN (${want.map(() => '?').join(', ')}))`;
+    // «Proveedores» también trae las empresas con «Proveedor de» aunque su tipo sea cliente (relacion.ts, esProveedorSql).
+    const prov = type === 'company' && want.includes('proveedor') ? ` OR ${esProveedorSql('r')}` : '';
+    const cond = `(COALESCE(NULLIF(json_extract(r.props, '$.tipo_de_relacion'), ''), 'cliente') IN (${want.map(() => '?').join(', ')})${prov})`;
     return ['neq', 'not_in'].includes(f.op) ? `NOT ${cond}` : cond;
   }
   if (f.prop === '__unidad') {
@@ -879,6 +883,10 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
   }
   // Perfiles Ventas y Producción: lo que ve cada uno (alcance.ts).
   if (restringido(ctx.user)) where.push(visibleSql('r', ctx.user));
+  // Producción y Logística (sin perfil comercial), en Empresas: solo proveedores e impresores (pedido de Rodrigo del
+  // 17/12/2026). Vale para la lista, el buscador, los reportes, exportar y el conector. El cliente de un pedido lo siguen
+  // viendo desde el pedido.
+  if (type === 'company' && esOperaciones(ctx.user)) where.push(esProveedorSql('r'));
   if (!params.includeArchived) where.push('r.archived = 0');
   if (params.q?.trim()) {
     const q = params.q.trim();

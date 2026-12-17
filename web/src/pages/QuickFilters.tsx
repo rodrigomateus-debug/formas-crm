@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useMeta, propOf, UNIDADES, Icon, type Filter, type ObjectType } from '../lib';
+import { useMeta, propOf, UNIDADES, Icon, esOperaciones, type Filter, type ObjectType } from '../lib';
 import { Avatar, UnidadBadge } from '../components';
 import { CalendarioRango, fechaCorta } from '../Fecha';
 
@@ -223,7 +223,8 @@ export function QuickFilterBar({ type, owners, dates, tags, unidades, relacion, 
           </div>
         )}
       </Pop>
-      {conRelacion(type) && onRelacion && <RelacionFilter value={rel} onChange={onRelacion} />}
+      {/* Producción y Logística ven en Empresas solo proveedores e impresores (el servidor filtra): sin el filtro de relación. */}
+      {conRelacion(type) && onRelacion && !esOperaciones(meta.me) && <RelacionFilter value={rel} onChange={onRelacion} />}
       {propios}
       {dateChipsFor(type).map((prop) => <FechaChip key={prop} type={type} prop={prop} value={dates[prop]}
         onChange={(k) => { const d = { ...dates }; if (k) d[prop] = k; else delete d[prop]; onDates(d); }} />)}

@@ -23,7 +23,7 @@ const veAnaliticas = (u: User) => !esOperaciones(u) || !esMarketing(u);
 export const MENU: Grupo[] = [
   { clave: 'crm', nombre: 'CRM', secciones: [
     { clave: 'contacts', nombre: 'Contactos', ruta: '/contacts', ve: (u) => !esOperaciones(u) },
-    { clave: 'companies', nombre: 'Empresas', ruta: '/companies', ve: (u) => !esOperaciones(u) },
+    { clave: 'companies', nombre: 'Empresas', ruta: '/companies', ve: () => true },   // Producción y Logística: solo proveedores e impresores (17/12/2026)
     { clave: 'deals', nombre: 'Negocios', ruta: '/deals', ve: (u) => !esOperaciones(u) },
     { clave: 'orders', nombre: 'Pedidos', ruta: '/orders', ve: (u) => !sinPedidos(u) },
     { clave: 'marketing', nombre: 'Marketing', ruta: '/marketing', ve: (u) => u.role === 'admin' || esMarketing(u) },

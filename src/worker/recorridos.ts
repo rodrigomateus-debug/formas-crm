@@ -14,6 +14,7 @@ import { esTipo } from './destinos';
 import { anotarViaje, muestraDeEncargo, muestraParaViaje, viajesHechos, type Viaje as ViajeMuestra } from './muestras';
 import { zonaDe, type Zona } from '../../web/src/zonas';
 import { normalizarUbicacion } from '../../web/src/localidades';
+import { esProveedorSql } from './relacion';
 
 // Recorridos (pedido de Rodrigo del 13/11/2026): reemplaza la planilla «Recorridos» de Logística. Vendedoras, backoffice,
 // producción, compras y administración cargan lo que el chofer tiene que llevar o retirar un día (muestras, sobres,
@@ -100,7 +101,7 @@ async function resolverDestino(env: Env, ctx: Ctx, d: DestinoInput) {
   if (companyId) {
     // Una empresa que la persona ve (para Ventas, las suyas) o un proveedor o impresor.
     const c = await db.prepare(`SELECT id, name, json_extract(props, '$.address') AS address, json_extract(props, '$.city') AS city FROM records r
-      WHERE r.id = ? AND r.object_type = 'company' AND r.archived = 0 AND (${visibleSql('r', ctx.user)} OR json_extract(r.props, '$.tipo_de_relacion') = 'proveedor')`)
+      WHERE r.id = ? AND r.object_type = 'company' AND r.archived = 0 AND (${visibleSql('r', ctx.user)} OR ${esProveedorSql('r')})`)
       .bind(companyId).first<{ id: number; name: string; address: string | null; city: string | null }>();
     if (!c) throw new HttpError(400, 'Esa empresa no está (o no la ves).');
     const dir = texto(d.direccion, 300) ?? ([c.address, c.city].filter(Boolean).join(', ') || null);
@@ -327,7 +328,7 @@ export async function buscarDestinos(env: Env, user: User, q: string) {
     db.prepare(`SELECT r.id, r.name, json_extract(r.props, '$.address') AS address, json_extract(r.props, '$.city') AS city, json_extract(r.props, '$.tipo_de_relacion') AS rel,
         json_extract(r.props, '$.horario_recepcion') AS horario FROM records r
       WHERE r.object_type = 'company' AND r.archived = 0 AND lower(r.name) LIKE ?1
-        AND (${visibleSql('r', user)} OR json_extract(r.props, '$.tipo_de_relacion') = 'proveedor')
+        AND (${visibleSql('r', user)} OR ${esProveedorSql('r')})
       ORDER BY (lower(r.name) LIKE ?2) DESC, r.name LIMIT 10`).bind(like, empieza).all<{ id: number; name: string; address: string | null; city: string | null; rel: string | null; horario: string | null }>(),
     db.prepare("SELECT id, nombre, direccion FROM transportistas WHERE activo = 1 AND tipo = 'expreso' AND lower(nombre) LIKE ? LIMIT 5").bind(like).all<{ id: number; nombre: string; direccion: string | null }>(),
     cronogramaConfig(db),

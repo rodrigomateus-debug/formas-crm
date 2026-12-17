@@ -32,7 +32,7 @@ import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo,
 import { actualizarEntregaReal, pedidosDeTareas } from './entregaReal';
 import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
-import { agregarOpcion, combinarOpciones, guardarMailProduccion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, replicaClickup, vistaProduccion } from './produccion';
+import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, replicaClickup, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
@@ -2214,9 +2214,11 @@ api.put('/produccion/opciones/mail', async (c) => {
 });
 // Un proveedor o impresor nuevo para la lista de Producción: { campo: 'proveedor' | 'impresor', nombre }. Va antes que «/:task».
 api.post('/produccion/opciones', async (c) => {
-  const b = await c.req.json<{ campo?: unknown; nombre?: unknown }>();
-  return c.json(await agregarOpcion(c.env.DB, c.get('ctx'), b.campo, b.nombre));
+  const b = await c.req.json<{ campo?: unknown; nombre?: unknown; company_id?: unknown }>();
+  return c.json(await agregarOpcion(c.env.DB, c.get('ctx'), b.campo, b.nombre, b.company_id));
 });
+// Empresas para elegir al agregar un proveedor o impresor (todas, también clientes; solo nombre, CUIT y relación): ?q=.
+api.get('/produccion/opciones/empresas', async (c) => c.json(await buscarEmpresasParaOpcion(c.env.DB, c.get('ctx'), c.req.query('q'))));
 // Una pieza de un kit desglosado, dentro del artículo del kit: { nombre }.
 api.post('/produccion/:task/piezas', async (c) => {
   const b = await c.req.json<{ nombre?: unknown }>();

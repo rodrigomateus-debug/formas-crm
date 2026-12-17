@@ -405,9 +405,10 @@ export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10, solo?
 // en el desplegable y quedaba; con la réplica apagada las opciones ya no llegan de ClickUp). Queda como opción para todos
 // (id «hub-…») y atado a su empresa del CRM, como las de ClickUp: la proveedora que ya está o una nueva. Si ya hay una
 // opción con ese nombre (o la de su empresa), devuelve esa en lugar de repetirla. Lo agregan Producción y administradores.
-export async function agregarOpcion(db: D1Database, ctx: Ctx, campo: unknown, nombre: unknown) {
+export async function agregarOpcion(db: D1Database, ctx: Ctx, campo: unknown, nombre: unknown, companyId?: unknown) {
   if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Los proveedores e impresores los agregan las usuarias con perfil Producción y los administradores.');
   if (campo !== 'proveedor' && campo !== 'impresor') throw new HttpError(400, 'El campo tiene que ser proveedor o impresor.');
+  if (companyId != null && companyId !== '') return agregarDesdeEmpresa(db, ctx, campo, Number(companyId), nombre);
   const n = nombreEmpresa(String(nombre ?? ''));
   if (n.length < 2) throw new HttpError(400, `Escribí el nombre del ${campo}.`);
   if (n.length > 80) throw new HttpError(400, 'El nombre es demasiado largo.');
@@ -429,6 +430,64 @@ export async function agregarOpcion(db: D1Database, ctx: Ctx, campo: unknown, no
   const opcion = await db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.color, o.orden, o.company_id, r.name AS empresa
       FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = ? AND o.option_id = ?`).bind(campo, optionId).first();
   return { opcion, nueva: !ya, opciones: (await referencias(db)).opciones };
+}
+
+// Agregar eligiendo una empresa que ya está en el CRM, aunque sea cliente (pedido de Rodrigo del 17/12/2026: «que busque
+// entre las empresas ya cargadas, aunque sean clientes, para que no se dupliquen»). Si esa empresa ya es un proveedor (o
+// impresor) de la lista, devuelve ese. Si no, la opción nueva queda atada a ella con su nombre, y la empresa suma la
+// marca «Proveedor» o «Impresor» sin dejar de ser cliente.
+async function agregarDesdeEmpresa(db: D1Database, ctx: Ctx, campo: 'proveedor' | 'impresor', id: number, escrito: unknown) {
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'company_id tiene que ser el id de una empresa.');
+  if (await replicaClickup(db)) throw new HttpError(409, `Con la réplica a ClickUp prendida, el ${campo} nuevo se agrega en el desplegable ${CAMPOS[campo].nombre} de ClickUp.`);
+  const emp = await db.prepare(`SELECT id, name, COALESCE(json_extract(props, '$.tipo_de_relacion'), '') AS rel FROM records
+      WHERE id = ? AND object_type = 'company' AND archived = 0`).bind(id).first<{ id: number; name: string; rel: string }>();
+  if (!emp) throw new HttpError(404, 'No está esa empresa (o está archivada).');
+  const ya = await db.prepare(`SELECT option_id FROM produccion_opciones WHERE campo = ? AND company_id = ? AND combinada_en IS NULL ORDER BY orden LIMIT 1`)
+    .bind(campo, id).first<{ option_id: string }>();
+  let optionId = ya?.option_id;
+  if (!optionId) {
+    optionId = `hub-${crypto.randomUUID()}`;
+    const origen = nombreEmpresa(String(escrito ?? '')).slice(0, 80) || emp.name;
+    const orden = (await db.prepare('SELECT COALESCE(MAX(orden), 0) + 1 AS o FROM produccion_opciones WHERE campo = ?').bind(campo).first<{ o: number }>())?.o ?? 0;
+    await db.prepare('INSERT INTO produccion_opciones (campo, option_id, nombre, nombre_origen, color, orden, company_id, vinculada) VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, 1)')
+      .bind(campo, optionId, emp.name, origen, orden, id).run();
+  }
+  // Vacío era «cliente»: al sumarle proveedor o impresor queda escrito, para que siga siendo cliente.
+  const tiene = relacionesDe(emp.rel).length ? relacionesDe(emp.rel) : ['cliente'];
+  if (!tiene.includes(campo)) await updateRecord(db, ctx, 'company', id, { tipo_de_relacion: [...tiene, campo].join(';') }, { system: true, strict: false });
+  await nombresDeEmpresa(db, [optionId]);
+  const opcion = await db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.color, o.orden, o.company_id, r.name AS empresa
+      FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = ? AND o.option_id = ?`).bind(campo, optionId).first();
+  return { opcion, nueva: !ya, opciones: (await referencias(db)).opciones };
+}
+
+// Buscar empresas para elegir al agregar un proveedor o impresor: todas, también los clientes, pero solo nombre, CUIT y
+// relación (Producción ve en Empresas solo proveedores e impresores; esto no abre la ficha de un cliente). Busca por
+// palabras sin tildes ni forma societaria («Soutex SA» encuentra «SOUTEX S.A.») y por CUIT. Primero las que ya son de
+// Producción y las que se llaman igual. Solo Producción y administradores.
+export async function buscarEmpresasParaOpcion(db: D1Database, ctx: Ctx, q: unknown) {
+  if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Las empresas para elegir proveedor o impresor las buscan las usuarias con perfil Producción y los administradores.');
+  const texto = String(q ?? '').trim().slice(0, 80);
+  const palabras = norm(texto).replace(/[.,]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !['sa', 'srl', 'sas', 'sau', 'saic', 'sh', 'de', 'la', 'el', 'y'].includes(w)).slice(0, 5);
+  const digitos = texto.replace(/\D/g, '');
+  if (!palabras.length && digitos.length < 5) return { empresas: [] };
+  const conds: string[] = [], args: unknown[] = [];
+  if (palabras.length) { conds.push(`(${palabras.map(() => "COALESCE(r.busqueda, LOWER(r.name)) LIKE ?").join(' AND ')})`); args.push(...palabras.map((w) => `%${w}%`)); }
+  if (digitos.length >= 5) { conds.push("REPLACE(REPLACE(COALESCE(json_extract(r.props, '$.cuit'), ''), '-', ''), ' ', '') LIKE ?"); args.push(`%${digitos}%`); }
+  const filas = (await db.prepare(`SELECT r.id, r.name, NULLIF(TRIM(json_extract(r.props, '$.cuit')), '') AS cuit, COALESCE(json_extract(r.props, '$.tipo_de_relacion'), '') AS rel,
+      (SELECT GROUP_CONCAT(o.campo) FROM produccion_opciones o WHERE o.company_id = r.id AND o.combinada_en IS NULL) AS en
+    FROM records r WHERE r.object_type = 'company' AND r.archived = 0 AND (${conds.join(' OR ')}) ORDER BY r.name LIMIT 60`).bind(...args)
+    .all<{ id: number; name: string; cuit: string | null; rel: string; en: string | null }>()).results;
+  const k = claveProveedor(texto);
+  const empresas = filas.map((f) => ({
+    id: f.id, nombre: f.name, cuit: f.cuit,
+    relacion: relacionesDe(f.rel).length ? relacionesDe(f.rel) : ['cliente'],
+    en_produccion: [...new Set((f.en ?? '').split(',').filter(Boolean))],
+    igual: !!k && claveProveedor(f.name) === k,
+  }));
+  const peso = (e: typeof empresas[number]) => (e.igual ? 0 : 2) + (e.en_produccion.length || e.relacion.some((r) => r === 'proveedor' || r === 'impresor') ? 0 : 1);
+  empresas.sort((a, b) => peso(a) - peso(b) || a.nombre.localeCompare(b.nombre, 'es'));
+  return { empresas: empresas.slice(0, 12) };
 }
 
 // ---------- Lista de proveedores e impresores y combinar repetidos ----------

@@ -11,6 +11,7 @@ import { BotonConversacion } from './VentasMovil';
 import { Fallo, useCarga, usePuedeEscribir } from './base';
 import { revisarFestejos } from '../Chispin';
 import { juntarTalles, textoTalles } from '../talles';
+import { DatosEmpresa, buscarEmpresasElegibles, type EmpresaElegible } from '../proveedores';
 
 // Producción en el celular (versión celular, docs/MOVIL.md): lo que hacen Ceci y Sole con el producto en la mano, en el
 // depósito o en un proveedor. Hoy: sus PDV atrasados y los de la semana, lo que entra y sale hoy, tareas y mensajes.
@@ -33,7 +34,7 @@ interface Persona { clickup_id: number; nombre: string; user_id: number | null; 
 interface Opcion { campo: 'proveedor' | 'impresor'; option_id: string; nombre: string; company_id: number | null; empresa: string | null }
 interface Estado { status: string; color: string; type: string }
 interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; puede_editar: boolean; config?: { replica_clickup?: boolean } }
-type CrearOpcion = (campo: 'proveedor' | 'impresor', nombre: string) => Promise<string | null>;
+type CrearOpcion = (campo: 'proveedor' | 'impresor', nombre: string, companyId?: number) => Promise<string | null>;
 type Campo = 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor';
 
 const CERRADOS = ['entregados', 'anulado'];
@@ -110,9 +111,9 @@ function useProduccion() {
   };
   // Un proveedor o impresor nuevo (pedido de Producción del 10/12/2026), como en la pantalla Producción: queda en la lista
   // para todos. Solo con la réplica a ClickUp apagada.
-  const crearOpcion: CrearOpcion = async (campo, nombre) => {
+  const crearOpcion: CrearOpcion = async (campo, nombre, companyId) => {
     try {
-      const r = await http<{ opcion: Opcion; nueva: boolean; opciones: Opcion[] }>('POST', '/produccion/opciones', { campo, nombre });
+      const r = await http<{ opcion: Opcion; nueva: boolean; opciones: Opcion[] }>('POST', '/produccion/opciones', { campo, nombre, company_id: companyId });
       carga.setDatos((v) => v && { ...v, opciones: r.opciones });
       if (!r.nueva) toast(`${r.opcion.empresa ?? r.opcion.nombre} ya estaba en la lista`);
       return r.opcion.option_id;
@@ -525,7 +526,18 @@ function HojaOpcion({ v, campo, valor, onElegir, onClose, crear }: { v: Vista; c
   // Lo escrito, si no está igual en la lista, se puede agregar.
   const sinTilde = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
   const nuevo = crear && q.trim() && !opcionesDe(v, campo).some((o) => sinTilde(o.label) === sinTilde(q)) ? q.trim().replace(/\s+/g, ' ') : '';
-  const agregar = async () => { const id = await crear!(campo, nuevo); if (id) { onElegir(id); onClose(); } };
+  const agregar = async (companyId?: number) => { const id = await crear!(campo, nuevo, companyId); if (id) { onElegir(id); onClose(); } };
+  // Si lo escrito no está en la lista, las empresas del Hub (también clientes) para elegir una antes de agregar otra
+  // (pedido de Rodrigo del 17/12/2026: no duplicar).
+  const buscar = useDebounced(crear && !ops.length && q.trim().length >= 2 ? q.trim() : '', 250);
+  const [empresas, setEmpresas] = useState<{ q: string; lista: EmpresaElegible[] } | null>(null);
+  useEffect(() => {
+    if (!buscar) { setEmpresas(null); return; }
+    let vivo = true;
+    buscarEmpresasElegibles(buscar).then((lista) => { if (vivo) setEmpresas({ q: buscar, lista }); }).catch(() => { if (vivo) setEmpresas({ q: buscar, lista: [] }); });
+    return () => { vivo = false; };
+  }, [buscar]);
+  const sugeridas = empresas && empresas.q === buscar && !ops.length ? empresas.lista : [];
   return (
     <Hoja titulo={campo === 'proveedor' ? 'Proveedor' : 'Impresor'} onClose={onClose}>
       <div className="m-form">
@@ -535,7 +547,10 @@ function HojaOpcion({ v, campo, valor, onElegir, onClose, crear }: { v: Vista; c
           {ops.map((o) => <button key={o.value} type="button" role="radio" aria-checked={esActual(o.value)} className={esActual(o.value) ? 'on' : ''} onClick={() => { if (!esActual(o.value)) onElegir(o.value); onClose(); }}>
             {lindo(o.label)}{esActual(o.value) && <Icon name="check" size={16} />}</button>)}
           {!ops.length && !nuevo && <div className="m-vacio">No hay {campo === 'proveedor' ? 'proveedores' : 'impresores'} con «{q}».</div>}
-          {nuevo && <button type="button" onClick={agregar}><Icon name="plus" size={16} />Agregar «{nuevo}»</button>}
+          {sugeridas.length > 0 && <div className="m-vacio">Empresas del Hub con «{q.trim()}»: elegí una para no duplicarla.</div>}
+          {sugeridas.map((e) => <button key={e.id} type="button" className="m-empresa-sug" onClick={() => agregar(e.id)}>
+            <span className="stack" style={{ gap: 2, alignItems: 'flex-start' }}>{e.nombre}<span className="select-sub"><DatosEmpresa e={e} campo={campo} /></span></span></button>)}
+          {nuevo && <button type="button" onClick={() => agregar()}><Icon name="plus" size={16} />Agregar «{nuevo}»{sugeridas.length ? ' (nueva)' : ''}</button>}
         </div>
       </div>
     </Hoja>

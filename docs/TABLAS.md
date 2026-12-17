@@ -42,7 +42,8 @@ const { filas, orden, setOrden } = useOrden(visibles, {
   ese nombre.
 - La flecha gris «↕» aparece al pasar el mouse (y siempre en el celular); la azul ▲/▼ dice por dónde está ordenado.
 - El encabezado es un botón: se llega con Tab y se ordena con Enter.
-- Las listas que traen las filas de a páginas (ObjectIndex, Producción) ordenan en el servidor y el orden viaja en la vista.
+- Las listas que traen las filas de a páginas ordenan en el servidor: ObjectIndex y Producción (el orden viaja en la vista),
+  Tareas, Consultas y la supresión de Email marketing (`useOrdenServidor`, con `orden` y `dir` también en el conector).
 
 ## Cuándo una tabla no se ordena
 

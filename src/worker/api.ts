@@ -1981,7 +1981,8 @@ api.post('/marketing/revisar-emails', async (c) => {
 });
 // La lista de supresión (Marketing y Admin) y su carga desde un CSV (solo Admin).
 api.get('/marketing/supresion', async (c) => c.json(await listaSupresion(c.env.DB, c.get('ctx'),
-  { buscar: c.req.query('q'), motivo: c.req.query('motivo'), limite: Number(c.req.query('limite')), desde: Number(c.req.query('desde')) })));
+  { buscar: c.req.query('q'), motivo: c.req.query('motivo'), limite: Number(c.req.query('limite')), desde: Number(c.req.query('desde')),
+    orden: c.req.query('orden'), dir: c.req.query('dir') })));
 api.post('/marketing/supresion/importar', async (c) => {
   const { filas, fuente } = await c.req.json<{ filas: Array<Record<string, unknown>>; fuente?: string }>();
   return c.json(await importarSupresion(c.env.DB, c.get('ctx'), filas, fuente ?? ''));

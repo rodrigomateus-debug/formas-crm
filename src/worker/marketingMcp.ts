@@ -3,7 +3,7 @@ import { HttpError } from './env';
 import { Meta } from './meta';
 import { getRow } from './records';
 import { assertVisible, esMarketing, esOperaciones } from './alcance';
-import { BASES, cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, MOTIVOS_SUPRESION, revisarEmails, temasConfig, TEXTO_CONFIRMACION, type PermisoImportacion } from './marketing';
+import { BASES, cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, ORDEN_SUPRESION, MOTIVOS_SUPRESION, revisarEmails, temasConfig, TEXTO_CONFIRMACION, type PermisoImportacion } from './marketing';
 import { importarFilas, MAX_FILAS } from './importar';
 import { llamarApi, type Exec } from './mcpPuente';
 import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, MOTIVOS_EXCLUSION, quitarDeLista, verSegmento } from './segmentos';
@@ -150,9 +150,13 @@ export const MARKETING_TOOLS: Tool[] = [
     ver: deMarketing,
     inputSchema: {
       type: 'object',
-      properties: { buscar: { type: 'string' }, motivo: { type: 'string', enum: [...MOTIVOS_SUPRESION] }, limite: { type: 'integer' }, desde: { type: 'integer', description: 'Para paginar.' } },
+      properties: {
+        buscar: { type: 'string' }, motivo: { type: 'string', enum: [...MOTIVOS_SUPRESION] }, limite: { type: 'integer' }, desde: { type: 'integer', description: 'Para paginar.' },
+        orden: { type: 'string', enum: Object.keys(ORDEN_SUPRESION), description: 'Columna por la que ordenar, como en la pantalla (por defecto, lo más nuevo primero).' },
+        dir: { type: 'string', enum: ['asc', 'desc'] },
+      },
     },
-    run: async (a, ctx, env) => listaSupresion(env.DB, ctx, { buscar: a.buscar, motivo: a.motivo, limite: Number(a.limite), desde: Number(a.desde) }),
+    run: async (a, ctx, env) => listaSupresion(env.DB, ctx, { buscar: a.buscar, motivo: a.motivo, limite: Number(a.limite), desde: Number(a.desde), orden: a.orden, dir: a.dir }),
   },
   {
     name: 'marketing_importar_supresion',

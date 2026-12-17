@@ -95,16 +95,16 @@ const TANDA_1 = [
   { nombre: 'Consultas', ruta: '/analiticas?t=consultas' },
 ];
 
-test('pantalla tablas, tanda 1: todas las columnas se ordenan y el total va abajo', opciones, async (t) => {
-  const tarea = await api('POST', '/activities', { type: 'task', subject: `Tabla prueba ${RUN}`, due_at: new Date(Date.now() - 3_600_000).toISOString() });
-  t.after(() => api('DELETE', `/activities/${tarea.id}`).catch(() => {}));
+// Recorre una tanda: en cada pantalla, todas las columnas con título se ordenan, un clic cambia el orden y el total va abajo.
+async function probarTanda(t, lista) {
   const sinDatos = [];
-  for (const l of TANDA_1) {
+  for (const l of lista) {
     const p = await navegador.newPage({ viewport: { width: 1400, height: 900 } });
     p.setDefaultTimeout(15000);
     try {
       if (l.antes) await p.addInitScript(l.antes);
       await p.goto(`${CRM}${l.ruta}`);
+      if (l.pestana) await p.locator('.tabs .tab', { hasText: l.pestana }).first().click();
       const hay = await p.locator('table.grid .th-orden').first().waitFor({ timeout: 8000 }).then(() => true, () => false);
       if (!hay) { sinDatos.push(l.nombre); continue; }
       const tabla = p.locator('table.grid', { has: p.locator('.th-orden') }).first();
@@ -122,12 +122,45 @@ test('pantalla tablas, tanda 1: todas las columnas se ordenan y el total va abaj
         [await th.evaluate((el) => [...el.parentElement.children].indexOf(el)), antes]).catch(() => {});
       assert.notEqual(await th.getAttribute('aria-sort'), antes, `${l.nombre}: el clic cambió el orden`);
       // El total, en la barra de abajo (Destinos lo tiene en su paginador, también abajo).
-      const total = l.nombre === 'Destinos' ? p.locator('.ds-pag-cuenta') : p.locator('.barra-vista .bv-total');
-      assert.match(await total.innerText(), /\d/, `${l.nombre}: total abajo`);
+      if (!l.sinTotal) {
+        const total = l.nombre === 'Destinos' ? p.locator('.ds-pag-cuenta') : p.locator('.barra-vista .bv-total');
+        assert.match(await total.innerText(), /\d/, `${l.nombre}: total abajo`);
+      }
     } finally { await p.close(); }
   }
-  assert.ok(!sinDatos.includes('Tareas (lista)'), 'Tareas tiene que mostrar la tabla');
   if (sinDatos.length) t.diagnostic(`Sin datos en la base de prueba: ${sinDatos.join(', ')}`);
+  return sinDatos;
+}
+
+test('pantalla tablas, tanda 1: todas las columnas se ordenan y el total va abajo', opciones, async (t) => {
+  const tarea = await api('POST', '/activities', { type: 'task', subject: `Tabla prueba ${RUN}`, due_at: new Date(Date.now() - 3_600_000).toISOString() });
+  t.after(() => api('DELETE', `/activities/${tarea.id}`).catch(() => {}));
+  const sinDatos = await probarTanda(t, TANDA_1);
+  assert.ok(!sinDatos.includes('Tareas (lista)'), 'Tareas tiene que mostrar la tabla');
+});
+
+// Tanda 2 (17/12/2026): Email marketing y Configuración. La prueba crea una plantilla y una lista fija para que esas dos
+// pantallas tengan filas; Usuarios, Propiedades y Salud siempre tienen.
+const TANDA_2 = [
+  { nombre: 'Segmentos y listas', ruta: '/marketing' },
+  { nombre: 'Campañas', ruta: '/marketing?t=campanas' },
+  { nombre: 'Plantillas', ruta: '/marketing?t=plantillas' },
+  { nombre: 'Supresión', ruta: '/marketing?t=supresion' },
+  { nombre: 'Usuarios', ruta: '/settings' },
+  { nombre: 'Propiedades', ruta: '/settings', pestana: 'Propiedades' },
+  { nombre: 'Facturación (permisos)', ruta: '/settings', pestana: 'Facturación', sinTotal: true },
+  { nombre: 'Integraciones', ruta: '/settings', pestana: 'Integraciones' },
+  { nombre: 'Registro de entradas', ruta: '/settings', pestana: 'Registro de entradas' },
+  { nombre: 'Salud del Hub', ruta: '/settings', pestana: 'Salud del Hub' },
+];
+
+test('pantalla tablas, tanda 2: Email marketing y Configuración', opciones, async (t) => {
+  const plantilla = await api('POST', '/marketing/plantillas', { nombre: `Tabla prueba ${RUN}`, asunto: 'Prueba', preheader: '', bloques: [{ tipo: 'texto', texto: 'Hola' }] });
+  t.after(() => api('DELETE', `/marketing/plantillas/${plantilla.id}`).catch(() => {}));
+  const lista = await api('POST', '/marketing/segmentos', { nombre: `Tabla prueba ${RUN}`, tipo: 'fijo', descripcion: '', exclusiones: {} });
+  t.after(() => api('DELETE', `/marketing/segmentos/${lista.id}`).catch(() => {}));
+  const sinDatos = await probarTanda(t, TANDA_2);
+  for (const n of ['Segmentos y listas', 'Plantillas', 'Usuarios', 'Propiedades', 'Salud del Hub']) assert.ok(!sinDatos.includes(n), `${n} tiene que mostrar la tabla`);
 });
 
 test.after(async () => { await navegador?.close(); });

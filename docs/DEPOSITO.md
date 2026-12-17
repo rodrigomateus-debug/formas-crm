@@ -162,6 +162,22 @@ en una columna a la derecha, arrancando a la altura de la foto; si no, abajo. To
 antes, abrir los bultos ensanchaba la columna, el «+» pisaba «Contá primero» y en el celular la tarjeta se salía de la
 pantalla. Lo cuida `test/pantalla-deposito.test.mjs` (celular, compu y compu ancha, con los bultos abiertos).
 
+## Bocetos del pedido (Rodrigo 17/12/2026: «para control del depo»)
+
+Si el pedido tiene bocetos cargados (bocetos.ts), la tarjeta los muestra para que la mesa controle contra ellos:
+
+- **Atado a un producto**: en ese producto, entre el nombre y «+ Bultos». Se busca como en el mail al impresor: por el código
+  del artículo en Producción o porque su nombre empieza con el del producto del pedido.
+- **Generales**: arriba de los productos, «Bocetos del PDV». Son los que no tienen producto y los atados a uno que no se
+  encuentra en Producción (para que no se pierdan). Uno atado a un artículo que se mueve otro día queda en esa tarjeta.
+- De cada producto, solo la **última versión**, con su miniatura (la imagen o la primera hoja del PDF). No dice si está
+  aprobado (Rodrigo: «simplemente que le aparezca el boceto»). Al tocarlo se abre el visor encima de la pantalla con el
+  boceto entero: todas las hojas del PDF (pdf.js, `VistaPdf` de pages/Bocetos.tsx) o la imagen; se cierra con la X, tocando
+  afuera o con Esc, y «Abrir aparte» lo abre en otra pestaña.
+- El archivo sale de Drive por `GET /api/deposito/bocetos/:id` (la mesa no tiene acceso a la unidad de Drive), solo para
+  pedidos que pasan por el depósito y para los perfiles que ven «Hoy en el depósito». Claude los ve en `deposito_dia` y
+  `deposito_buscar_pdv` (campo `bocetos` del producto y de la tarjeta). Prueba: `test/deposito-bocetos.test.mjs`.
+
 ## Permisos
 
 | Quién | Hoy en el depósito | Chat interno desde la mesa | Control OK/Problema, bultos y foto real | Verificar o devolver | Código de ingreso |

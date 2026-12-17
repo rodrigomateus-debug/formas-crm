@@ -1,0 +1,131 @@
+/* El origen de la escena está sobre el botón. El dibujo ignora los clics y queda fuera del flujo. */
+.eros-vuelo {
+  --vuelo: 2.6s;
+  --alcance: 550px;
+  --angulo: -36deg;
+  position: fixed;
+  z-index: 101;
+  width: min(124px, 23vw, 28vh);
+  height: auto;
+  transform: translate(-50%, -50%);
+  overflow: visible;
+  pointer-events: none;
+  user-select: none;
+  animation: eros-pasada var(--vuelo) both;
+}
+.eros-vuelo.desde-arriba { --angulo: 28deg; --alcance: 480px; }
+@media (max-width: 600px) {
+  /* Dejar lugar al aviso de la subida del PDF. */
+  .eros-vuelo.desde-arriba { --angulo: 44deg; --alcance: 805px; }
+}
+@media print, (prefers-reduced-motion: reduce) {
+  .eros-vuelo { visibility: hidden; }
+}
+.eros-direccion { transform: scaleX(var(--lado)) rotate(var(--angulo)); }
+.eros-salida { transform: translate(calc(-378px - var(--alcance)), -174px); }
+.eros-arquero, .eros-corazon { filter: drop-shadow(0 4px 5px rgb(19 12 89 / .22)); }
+.eros-arquero { transform-origin: 200px 174px; animation: eros-planear var(--vuelo) both; }
+.eros-cuerda-sup { transform-origin: 282px 94px; --signo: 1; }
+.eros-cuerda-inf { transform-origin: 282px 254px; --signo: -1; }
+.eros-cuerda-sup, .eros-cuerda-inf { animation: eros-tensar var(--vuelo) both; }
+.eros-brazo, .eros-mano { transform-origin: 156px 192px; }
+.eros-brazo { animation: eros-brazo var(--vuelo) both; }
+.eros-mano { animation: eros-soltar var(--vuelo) both; }
+.eros-flecha { animation: eros-flecha var(--vuelo) both; }
+.eros-estela { animation: eros-estela var(--vuelo) both; }
+.eros-impacto { animation: eros-impacto var(--vuelo) both; }
+.eros-corazon { animation: eros-corazon var(--vuelo) both; }
+.eros-ala, .eros-ala-lejana {
+  transform-origin: 177px 177px;
+  animation: eros-aleteo .52s ease-in-out infinite;
+}
+.eros-ala-lejana { animation-delay: -.05s; }
+.eros-pie { transform-origin: 137px 215px; animation: eros-patada .95s ease-in-out infinite alternate; }
+.eros-capa { transform-origin: 168px 188px; animation: eros-patada .52s ease-in-out infinite alternate-reverse; }
+.eros-cabeza { transform-origin: 196px 153px; animation: eros-saludo var(--vuelo) both; }
+.eros-guino { animation: eros-guino var(--vuelo) both; }
+.eros-parpado { animation: eros-parpado var(--vuelo) both; }
+.eros-mirada { animation: eros-mirar var(--vuelo) both; }
+.eros-reflejo { animation: eros-reflejo var(--vuelo) both; }
+
+
+@keyframes eros-pasada {
+  0%, 100% { opacity: 0; }
+  14%, 86% { opacity: 1; }
+}
+@keyframes eros-planear {
+  0% { transform: translate(-340px, 140px) rotate(-17deg) scale(.6); }
+  26% { transform: translate(16px, -22px) rotate(4deg); }
+  39%, 56% { transform: none; }
+  60% { transform: translate(-19px, 6px) rotate(-5deg); }
+  74% { transform: translate(28px, 24px) rotate(4deg); animation-timing-function: ease-in; }
+  100% { transform: translate(450px, -375px) rotate(-36deg) scale(.4); }
+}
+/* La cuerda y la mano retroceden 50 unidades. La flecha se suelta al 43% y llega al 56%. */
+@keyframes eros-tensar {
+  26% { transform: none; }
+  39%, 43% { transform: skewX(calc(-32deg * var(--signo))); }
+  45% { transform: skewX(calc(20deg * var(--signo))); }
+  47% { transform: skewX(calc(12deg * var(--signo))); }
+  50%, 100% { transform: skewX(calc(15.38deg * var(--signo))); }
+}
+@keyframes eros-brazo {
+  26% { transform: none; }
+  39%, 43% { transform: scaleX(.4); }
+  46% { transform: scaleX(.32); }
+  60%, 100% { transform: rotate(26deg) scaleX(.8); }
+}
+@keyframes eros-soltar {
+  26% { transform: none; }
+  39%, 43% { transform: translateX(-50px); }
+  46% { transform: translateX(-56px); }
+  60%, 100% { transform: rotate(26deg) translateX(-16px); }
+}
+@keyframes eros-flecha {
+  26% { transform: none; }
+  39%, 43% { transform: translateX(-50px); animation-timing-function: linear; }
+  56% { transform: translateX(var(--alcance)); opacity: 1; }
+  57%, 100% { transform: translateX(var(--alcance)); opacity: 0; }
+}
+@keyframes eros-estela {
+  0%, 45%, 56%, 100% { opacity: 0; }
+  49%, 53% { opacity: .8; }
+}
+@keyframes eros-impacto {
+  0%, 55% { opacity: 0; transform: scale(.25); }
+  58% { opacity: 1; }
+  71%, 100% { opacity: 0; transform: scale(1.55); }
+}
+@keyframes eros-corazon {
+  0%, 55% { opacity: 0; transform: scale(.5); }
+  57% { opacity: 1; }
+  63% { transform: translateY(-72px) scale(1.35); }
+  69% { opacity: 1; transform: translateY(-90px) scale(.95); }
+  81%, 100% { opacity: 0; transform: translateY(-160px) scale(.48); }
+}
+@keyframes eros-aleteo {
+  0%, 100% { transform: rotate(10deg); }
+  44% { transform: rotate(-19deg) scaleY(.68); }
+}
+@keyframes eros-patada { from { transform: rotate(-9deg); } to { transform: rotate(10deg); } }
+@keyframes eros-saludo {
+  25%, 55%, 78% { transform: none; }
+  38%, 43% { transform: translate(-6px,3px) rotate(4deg); }
+  67% { transform: rotate(-8deg); }
+}
+@keyframes eros-mirar {
+  58%, 81% { transform: none; }
+  63%, 75% { transform: translateX(-4px); }
+}
+@keyframes eros-guino {
+  35%, 47% { transform: none; }
+  38%, 44% { transform: scaleY(0); }
+}
+@keyframes eros-parpado {
+  0%, 35%, 47%, 100% { opacity: 0; }
+  38%, 44% { opacity: 1; }
+}
+@keyframes eros-reflejo {
+  0%, 56%, 74%, 100% { opacity: 0; }
+  63%, 68% { opacity: 1; }
+}

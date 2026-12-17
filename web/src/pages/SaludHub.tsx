@@ -1,8 +1,10 @@
 import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { http, qs, useAsync, useToast, fmtDate } from '../lib';
+import { http, qs, useAsync, useToast, fmtDate, Icon } from '../lib';
 import { ChipFiltro, MostrarOcultar } from '../botones';
 import SolidezBase, { RiesgoHub } from './SaludBase';
+import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
+import { BarraPie } from '../vistas';
 
 // Configuración → Salud del Hub (pedido de Rodrigo del 17/12/2026; docs/SALUD.md, src/worker/errores.ts): los errores que
 // tuvo el Hub, agrupados, para encontrarlos antes que quien los sufre. Solo administradores. Lo mismo lee la guardia de
@@ -30,6 +32,13 @@ function Errores() {
     catch (err) { toast((err as Error).message, true); } finally { setOcupado(null); }
   };
   const r = lista.data?.resumen;
+  const [q, setQ] = useState('');
+  const todos = lista.data?.errores ?? [];
+  const visibles = filtrarPorTexto(todos, q, (e) => [ORIGEN[e.origen], e.ruta, e.mensaje, e.nota, ...e.personas]);
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    donde: (e) => `${ORIGEN[e.origen]} ${e.ruta ?? ''}`, error: (e) => e.mensaje, veces: (e) => e.veces,
+    quienes: (e) => e.personas.join(', ') || null, ultima: (e) => e.ultima,
+  }, null, 'salud-errores');
   return (
     <div className="stack">
       <p className="muted" style={{ margin: 0 }}>
@@ -38,12 +47,17 @@ function Errores() {
       </p>
       <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
         {ESTADOS.map(([k, l]) => <ChipFiltro key={k} on={estado === k} onClick={() => setEstado(k)}>{l}</ChipFiltro>)}
+        {todos.length > 0 && <div className="search" style={{ maxWidth: 280 }}><Icon name="search" /><input className="input" placeholder="Buscar error, ruta o persona…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar errores" /></div>}
         {r && <span className="small muted">{r.abiertos} abiertos · {r.ultimas_24h} en las últimas 24 h{r.reaparecidos ? ` · ${r.reaparecidos} volvieron a pasar` : ''}</span>}
       </div>
       {lista.error && <div className="small" style={{ color: 'var(--bad)' }}>{lista.error}</div>}
-      <div className="table-wrap"><table className="grid">
-        <thead><tr><th className="nosort">Dónde</th><th className="nosort">Error</th><th className="nosort">Veces</th><th className="nosort">Quiénes</th><th className="nosort">Última vez</th><th className="nosort" /></tr></thead>
-        <tbody>{lista.data?.errores.map((e) => (
+      <div className="table-wrap tabla-alta"><table className="grid">
+        <thead><tr>
+          <ThCol col="donde" orden={orden} onOrden={setOrden}>Dónde</ThCol><ThCol col="error" orden={orden} onOrden={setOrden}>Error</ThCol>
+          <ThCol col="veces" orden={orden} onOrden={setOrden} num>Veces</ThCol><ThCol col="quienes" orden={orden} onOrden={setOrden}>Quiénes</ThCol>
+          <ThCol col="ultima" orden={orden} onOrden={setOrden}>Última vez</ThCol><th className="nosort" />
+        </tr></thead>
+        <tbody>{filas.map((e) => (
           <Fragment key={e.firma}>
             <tr>
               <td style={{ whiteSpace: 'nowrap' }}>
@@ -55,7 +69,7 @@ function Errores() {
                 {e.mensaje}
                 {e.nota && <div className="small muted">Nota: {e.nota}</div>}
               </td>
-              <td>{e.veces}</td>
+              <td className="numcell">{e.veces}</td>
               <td className="small" style={{ whiteSpace: 'normal', maxWidth: 180 }}>{e.personas.length ? e.personas.join(', ') : '—'}</td>
               <td className="small" style={{ whiteSpace: 'nowrap' }}>{fmtDate(e.ultima, true)}<div className="muted">desde {fmtDate(e.primera, true)}</div></td>
               <td style={{ whiteSpace: 'nowrap' }}>
@@ -77,8 +91,9 @@ function Errores() {
           </Fragment>
         ))}</tbody>
       </table>
-        {lista.data && !lista.data.errores.length && <div className="empty">{estado === 'abiertos' ? 'No hay errores abiertos.' : 'No hay errores en esta lista.'}</div>}
+        {lista.data && !filas.length && <div className="empty">{q.trim() && todos.length ? `Ningún error con «${q.trim()}».` : estado === 'abiertos' ? 'No hay errores abiertos.' : 'No hay errores en esta lista.'}</div>}
       </div>
+      {lista.data && <BarraPie onRecargar={lista.reload} total={totalTexto(visibles.length, todos.length, 'error', 'errores')} />}
     </div>
   );
 }
@@ -111,6 +126,10 @@ function Chequeos() {
     } catch (e) { toast((e as Error).message, true); } finally { setArreglando(null); }
   };
   const ultima = lista.data?.chequeos.map((c) => c.corrido_at).filter(Boolean).sort().pop();
+  // Pocos chequeos fijos (no hace falta buscador): se ordenan por nombre o por cuántos casos encontraron.
+  const { filas: chequeos, orden, setOrden } = useOrden(lista.data?.chequeos ?? [], {
+    chequeo: (c) => c.titulo, encontro: (c) => c.cantidad,
+  }, null, 'salud-chequeos');
   return (
     <div className="panel"><div className="panel-head"><h2>Chequeos de datos</h2>
       <button type="button" className="btn ghost sm" disabled={corriendo} aria-busy={corriendo} onClick={correr}>{corriendo ? 'Corriendo…' : 'Correr ahora'}</button></div>
@@ -121,13 +140,15 @@ function Chequeos() {
         </p>
         {lista.error && <div className="small" style={{ color: 'var(--bad)' }}>{lista.error}</div>}
         <div className="table-wrap"><table className="grid">
-          <thead><tr><th className="nosort">Chequeo</th><th className="nosort">Encontró</th><th className="nosort" /></tr></thead>
-          <tbody>{lista.data?.chequeos.map((c) => (
+          <thead><tr>
+            <ThCol col="chequeo" orden={orden} onOrden={setOrden}>Chequeo</ThCol><ThCol col="encontro" orden={orden} onOrden={setOrden} num>Encontró</ThCol><th className="nosort" />
+          </tr></thead>
+          <tbody>{chequeos.map((c) => (
             <Fragment key={c.clave}>
               <tr>
                 <td style={{ whiteSpace: 'normal', maxWidth: 620 }}>{c.titulo}<div className="small muted">{c.explicacion}</div>
                   {c.arreglado_at && <div className="small muted">Arreglado el {fmtDate(c.arreglado_at, true)}{c.arreglado_por ? ` por ${c.arreglado_por}` : ''} ({c.arreglados ?? 0}).</div>}</td>
-                <td style={{ whiteSpace: 'nowrap' }}>{c.cantidad == null ? <span className="small muted">Sin correr</span>
+                <td className="numcell" style={{ whiteSpace: 'nowrap' }}>{c.cantidad == null ? <span className="small muted">Sin correr</span>
                   : c.cantidad ? <><span className="tag warn">{c.cantidad}</span>{c.desde && <div className="small muted">desde {fmtDate(c.desde)}</div>}</>
                   : <span className="tag ok">Bien</span>}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>
@@ -145,7 +166,9 @@ function Chequeos() {
               )}
             </Fragment>
           ))}</tbody>
-        </table></div>
+        </table>
+          {lista.data && !chequeos.length && <div className="empty">Todavía no hay chequeos.</div>}
+        </div>
       </div>
     </div>
   );

@@ -16,14 +16,8 @@ import { join, relative } from 'node:path';
 
 const RAIZ = new URL('../web/src/', import.meta.url).pathname;
 
-// Tablas que todavía no se ordenan (la tanda 1 ya está hecha), por archivo: cuántas y en qué tanda se arreglan (docs/TABLAS.md).
+// Tablas que todavía no se ordenan (las tandas 1 y 2 ya están hechas), por archivo: cuántas y en qué tanda se arreglan (docs/TABLAS.md).
 const PENDIENTES = {
-  'pages/Campanas.tsx': { tablas: 1, tanda: 2 },
-  'pages/Plantillas.tsx': { tablas: 1, tanda: 2 },
-  'pages/Segmentos.tsx': { tablas: 2, tanda: 2 },
-  'pages/EmailMarketing.tsx': { tablas: 2, tanda: 2 },
-  'pages/Settings.tsx': { tablas: 8, tanda: 2 },
-  'pages/SaludHub.tsx': { tablas: 2, tanda: 2 },
   'pages/Rendimiento.tsx': { tablas: 2, tanda: 3 },
   'pages/InicioDireccion.tsx': { tablas: 4, tanda: 3 },
   'pages/InicioProduccion.tsx': { tablas: 3, tanda: 3 },

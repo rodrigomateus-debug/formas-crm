@@ -27,7 +27,8 @@ export const CHARLAS_TOOLS: Tool[] = [
   },
   {
     name: 'charla',
-    description: 'Una charla semanal con todo: la agenda (los temas que pregunta la IA y por qué), la transcripción, el resumen y las propuestas de cambios con su estado. '
+    description: 'Una charla semanal con todo: la agenda (los temas que pregunta la IA, por sección: lo que prometió, próximos cierres, negocios en riesgo, clientes que dejaron de comprar, '
+      + 'cuentas para crecer, oportunidades y en qué la ayudamos), la transcripción, el resumen, lo que se habló en bullets, en qué pidió ayuda, a quién le salió el resumen por mail y las propuestas de cambios con su estado. '
       + 'Con id, esa charla; sin id, la de esta semana del usuario (o de user_id, para un administrador o back office): si todavía no existe, la arma.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, user_id: { type: 'integer' } } },
@@ -50,23 +51,31 @@ export const CHARLAS_TOOLS: Tool[] = [
   },
   {
     name: 'charla_aprobar_todas',
-    description: 'Aprueba como están todos los cambios pendientes de una charla. Si alguno falla, sigue con el resto y lo devuelve en `errores`. Confirmá con la persona antes.',
+    description: 'Hace todos los cambios recomendados de una charla como están (el botón «Hacer todos los cambios recomendados»). Cada uno pasa por las reglas de la pantalla '
+      + '(por ejemplo, los datos obligatorios al mover un negocio de etapa): lo que no se puede guardar queda «con error» con el motivo, para completarlo con charla_propuesta, '
+      + 'y vuelve en `errores`; `guardados` dice cuántos se hicieron. Confirmá con la persona antes.',
     inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'La charla.' } }, required: ['id'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/charlas/${Number(a.id)}/aprobar-todas`),
   },
   {
     name: 'charlas_config',
     description: 'Administradores: la configuración de la charla semanal (si está activa, quiénes participan, qué día y a qué hora de Buenos Aires se arma la de la semana, '
-      + 'el agente de ElevenLabs y si están las claves). Con cambios (activa, participantes, dia 1–5, hora 0–23, agent_id), los guarda.',
+      + 'el agente de ElevenLabs, el dólar para ordenar negocios en dólares, a quién le llega el resumen por mail de cada unidad y si están las claves). '
+      + 'Con cambios (activa, participantes, dia 1–5, hora 0–23, agent_id, dolar, resumen_a {corporate, noestres, shop: [ids de usuario]}), los guarda.',
     ver: admin,
     inputSchema: {
       type: 'object',
       properties: {
         activa: { type: 'boolean' }, participantes: { type: 'array', items: { type: 'integer' } }, dia: { type: 'integer' }, hora: { type: 'integer' }, agent_id: { type: 'string' },
+        dolar: { type: 'number', description: 'Pesos por dólar.' },
+        resumen_a: {
+          type: 'object', description: 'A quién le llega el resumen por mail, por unidad de la vendedora: lista de ids de usuario (reemplaza la de esa unidad).',
+          properties: { corporate: { type: 'array', items: { type: 'integer' } }, noestres: { type: 'array', items: { type: 'integer' } }, shop: { type: 'array', items: { type: 'integer' } } },
+        },
       },
     },
     run: (a, ctx, env, _base, exec) => {
-      const cambios = Object.fromEntries(Object.entries(a).filter(([k, v]) => ['activa', 'participantes', 'dia', 'hora', 'agent_id'].includes(k) && v !== undefined));
+      const cambios = Object.fromEntries(Object.entries(a).filter(([k, v]) => ['activa', 'participantes', 'dia', 'hora', 'agent_id', 'dolar', 'resumen_a'].includes(k) && v !== undefined));
       return Object.keys(cambios).length
         ? llamarApi(env, ctx, exec, 'PUT', '/charlas/config', { body: cambios })
         : llamarApi(env, ctx, exec, 'GET', '/charlas/config');

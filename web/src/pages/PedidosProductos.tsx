@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { http, useAsync, useMeta, formatValue, type CrmRecord } from '../lib';
 import { EtapaPedido, OcLinks, PersonaProd, TallesProducto, type OcRef, type PersonaProduccion } from '../components';
 import { dia, Flecha, FotoProducto, hoyIso } from './Produccion';
+import { ETAPA_BOCETO, esCorporate } from '../etapasPedido';
 
 // Producción en la lista y el tablero de Pedidos (pedido de Rodrigo del 17/11/2026): el pantallazo de la vendedora, como
 // la pantalla Producción pero simplificado. Cada pedido con sus productos (se abren y se cierran, uno o todos), cada
@@ -164,8 +165,11 @@ const PENDIENTES: Record<string, { texto: string; title: string; tuyo: boolean }
   '937ea84d-0a4f-4dcf-9028-3f9c2aafbf03': { texto: 'Te toca: el anticipo', title: 'Falta que el cliente pague el anticipo. Cuando esté, pasalo a la etapa que sigue.', tuyo: true },
   'aa99e8d0-c1d5-4071-b915-d240bbb1aed9': { texto: 'Te toca: el boceto', title: 'Falta que el cliente apruebe el boceto digital. Cuando lo apruebe, pasalo a la etapa que sigue.', tuyo: true },
 };
+// En Corporate el paso del boceto también espera la orden de compra (etapasPedido.ts): «Pendiente de boceto u OC».
+const PENDIENTE_CORPORATE = { texto: 'Te toca: el boceto o la OC', title: 'Falta que el cliente apruebe el boceto digital, mande la orden de compra o las dos cosas. Cuando esté, pasalo a la etapa que sigue.', tuyo: true };
 export function Pendiente({ r }: { r: CrmRecord }) {
-  const x = PENDIENTES[String(r.props.hs_pipeline_stage ?? '')];
+  const etapa = String(r.props.hs_pipeline_stage ?? '');
+  const x = etapa === ETAPA_BOCETO && esCorporate(r.props.unidad_de_negocio) ? PENDIENTE_CORPORATE : PENDIENTES[etapa];
   if (!x) return null;
   return <span className={`ped-pendiente${x.tuyo ? ' tuyo' : ''}`} title={x.title}>{x.texto}</span>;
 }

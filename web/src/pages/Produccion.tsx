@@ -1245,7 +1245,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
   const cls = `${p.record_id ? ' abre' : ''}${elegido ? ' sel' : ''}`;
   const { meta } = useMeta();
   const ed = v.puede_editar && p.editable;
-  const etapa = p.etapa ? formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa) : '';
+  const etapa = p.etapa ? formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa, { unidad_de_negocio: p.unidad }) : '';
   const listo = p.total > 0 && p.listos >= p.total;
   const atrasado = (f: string | null) => !!f && f < hoyIso() && !listo;
   const pactada = p.entrega_prometida ? p.entrega_prometida.slice(0, 10) : null;

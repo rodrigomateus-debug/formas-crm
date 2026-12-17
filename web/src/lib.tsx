@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ETAPA_ANTICIPO, nombreEtapaPedido } from './etapasPedido';
 
 // ---------- Tipos compartidos con el Worker ----------
 
@@ -448,7 +449,14 @@ export function formatValue(meta: Meta, type: ObjectType, name: string, value: u
     case 'date': return fmtDate(value);
     case 'datetime': return fmtDate(value, true);
     case 'bool': return value === 'true' ? 'Sí' : value === 'false' ? 'No' : String(value);
-    case 'enum': return p.options.find((o) => o.value === value)?.label ?? String(value);
+    case 'enum': {
+      // A una comercial de Corporate el anticipo no le llega entre las opciones (api.ts, propiedadesDe): si igual ve un
+      // pedido en esa etapa (de otra unidad), su nombre.
+      const label = p.options.find((o) => o.value === value)?.label
+        ?? (type === 'order' && name === 'hs_pipeline_stage' && value === ETAPA_ANTICIPO ? '$ Pendiente de Anticipo' : String(value));
+      // La etapa de un pedido se llama distinto según su unidad (etapasPedido.ts): con el pedido a mano, la de su unidad.
+      return type === 'order' && name === 'hs_pipeline_stage' && props ? nombreEtapaPedido(value, label, [props.unidad_de_negocio]) : label;
+    }
     case 'multienum': return String(value).split(';').map((v) => p.options.find((o) => o.value === v)?.label ?? v).join(', ');
     default: return String(value);
   }

@@ -773,7 +773,7 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
   const [at, setAt] = useState<DOMRect | null>(null);
   const [val, setVal] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
-  const shown = display !== undefined ? display : type === 'order' && col === 'hs_pipeline_stage' && record.props[col] ? <EtapaPedido value={record.props[col]} label={formatValue(meta, type, col, record.props[col])} />
+  const shown = display !== undefined ? display : type === 'order' && col === 'hs_pipeline_stage' && record.props[col] ? <EtapaPedido value={record.props[col]} label={formatValue(meta, type, col, record.props[col], record.props)} />
     : col === 'unidad_de_negocio' && unidadesDe(meta, 'order', record.props).length ? <Unidades keys={unidadesDe(meta, 'order', record.props)} />
     : prop?.type === 'owner' && record.props[col] ? <UserChip id={record.props[col]} />
     : prop?.type === 'phone' && record.props[col] ? <WhatsAppLink phone={record.props[col]} />
@@ -814,7 +814,7 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
             <div className="small" style={{ fontWeight: 600 }}>{prop.label}</div>
             {col === 'dealstage'
               ? <StageSelect value={String(val ?? '')} pipelineId={record.props.pipeline} onChange={(v) => save(v)} />
-              : <PropertyInput prop={prop} type={type} value={val} autoFocus onChange={(v) => (instant ? save(v) : setVal(v))} />}
+              : <PropertyInput prop={prop} type={type} value={val} autoFocus onChange={(v) => (instant ? save(v) : setVal(v))} registro={record.props} />}
             {!instant && (
               <div className="row" style={{ justifyContent: 'flex-end' }}>
                 <button type="button" className="btn sm" onClick={() => setAt(null)}>Cancelar</button>

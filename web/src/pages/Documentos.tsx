@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { http, Icon, fmtRelative, fmtDate, Cargando, AvisoError, useMeta, useToast, recordUrl, esOperaciones } from '../lib';
@@ -189,10 +189,7 @@ export default function DocumentosPage() {
       {docs && <BarraPie onRecargar={cargar} total={totalTexto(visibles.length, docs.length, 'documento', 'documentos')} />}
       </>}
       {subir && <SubirDocumento onClose={() => setSubir(false)} onListo={(id) => { setSubir(false); cargar(); abrir(id, true); }} />}
-      {abierto && <>
-        <DetalleDocumento id={abierto} onClose={() => { abrir(null); cargar(); }} />
-        <ErosAlCrear id={abierto} />
-      </>}
+      {abierto && <DetalleDocumento id={abierto} onClose={() => { abrir(null); cargar(); }} />}
     </div>
   );
 }
@@ -455,6 +452,7 @@ function TablaEnlaces({ enlaces, children }: { enlaces: Enlace[]; children: (fil
 
 function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) {
   const { meta } = useMeta();
+  const crearEnlace = useRef<HTMLButtonElement>(null);
   const toast = useToast();
   const [d, setD] = useState<Detalle | null>(null);
   const [error, setError] = useState('');
@@ -486,7 +484,8 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
     <Modal wide title={d?.documento.nombre ?? 'Documento'} onClose={onClose} footer={<>
       {puedeQuitar && <button className="btn ghost danger" onClick={quitar}><Icon name="trash" size={16} />Quitar</button>}
       <a className="btn" href={`/api/documentos/${id}/archivo`} target="_blank" rel="noreferrer"><Icon name="eye" size={16} />Ver PDF</a>
-      <button className="btn primary" onClick={() => setNuevo(true)}><Icon name="plus" size={16} />Crear enlace</button>
+      <button ref={crearEnlace} className="btn primary" onClick={() => setNuevo(true)}><Icon name="plus" size={16} />Crear enlace</button>
+      {d && <ErosAlCrear id={id} blanco={crearEnlace} />}
     </>}>
       {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!d && !error && <Cargando />}

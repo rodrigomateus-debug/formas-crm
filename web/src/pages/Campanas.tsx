@@ -173,14 +173,12 @@ export function CampanaPage() {
   const res = useAsync(() => http<Campana>('GET', `/marketing/campanas/${id}`), [id]);
   if (res.error) return <div className="content"><div className="panel panel-body muted">{res.error}</div></div>;
   if (!res.data) return <div className="content"><Cargando /></div>;
-  return <>
-    <Detalle c={res.data} recargar={res.reload} />
-    <ErosAlCrear id={res.data.id} />
-  </>;
+  return <Detalle c={res.data} recargar={res.reload} />;
 }
 
 function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
   const { meta } = useMeta();
+  const mandarPrueba = useRef<HTMLButtonElement>(null);
   const toast = useToast();
   const nav = useNavigate();
   const segs = useAsync(() => http<{ segmentos: Array<{ id: number; nombre: string; tipo: string }> }>('GET', '/marketing/segmentos'), []);
@@ -216,7 +214,10 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
             nav(`/marketing/campanas/${r.id}`, { state: { altaId: r.id } });
           }, 'Campaña duplicada')}>Duplicar</button>}
           {meta.me.role !== 'viewer' && <button className="btn" onClick={() => hacer(() => http('POST', `/marketing/campanas/${c.id}/como-plantilla`, {}), 'Guardada como plantilla nueva')}>Guardar como plantilla</button>}
-          {p.probar && <button className="btn" onClick={() => setModal('prueba')}>Mandar prueba</button>}
+          {p.probar && <>
+            <button ref={mandarPrueba} className="btn" onClick={() => setModal('prueba')}>Mandar prueba</button>
+            <ErosAlCrear id={c.id} blanco={mandarPrueba} />
+          </>}
         </div>
       </div>
 

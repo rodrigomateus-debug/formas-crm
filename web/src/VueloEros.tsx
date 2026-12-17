@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { CINTA } from './lib';
 import './chispin-marca.css';
@@ -91,7 +91,10 @@ function Arquero({ pintar }: { pintar: Pintar }) {
     <path d="M118 211Q127 235 167 248M143 192L188 219" fill="none" stroke="#a74925" strokeWidth="10" />
     <path d="M118 210Q127 234 167 247M143 191L188 218" fill="none" stroke="#ffcf39" strokeWidth="7" />
     <path fill={pintar('cinta')} d="M166 150Q162 168 190 178L214 204L201 218Q141 188 152 167Z" />
-    <path d="M282 94L260 174L282 254" fill="none" stroke="#976626" strokeWidth="3" />
+    <g stroke="#976626">
+      <path className="eros-cuerda-sup" d="M282 94L260 174" />
+      <path className="eros-cuerda-inf" d="M282 254L260 174" />
+    </g>
     <Rostro pintar={pintar} />
     <path fill={oro} d="M282 94C299 121 335 124 318 174C335 224 299 227 282 254C285 215 317 222 304 174C317 126 285 133 282 94Z" />
     <path stroke="#fffacf" strokeWidth="3" fill="none" d="M300 119Q322 138 315 158M315 191Q322 210 300 229" />
@@ -100,19 +103,21 @@ function Arquero({ pintar }: { pintar: Pintar }) {
     <path fill={oro} d="M272 158L288 157L287 190L269 189Z" />
     <path fill={piel} d="M288 165Q297 151 307 158L318 155Q327 155 323 165Q328 169 324 175Q328 183 321 185Q319 195 304 190L287 183Z" />
     <path d="M324 165L314 166M324 175H315M321 185H313" strokeWidth="2" />
-    <g>
+    <g className="eros-flecha">
+      <path className="eros-estela" d="M72 174L258 169V179Z" fill="var(--formas-yellow)" stroke="none" />
       <path d="M260 174H377" stroke="#8f412f" strokeWidth="8" />
       <path d="M260 173H377" stroke="#ffed89" strokeWidth="5" />
       <path d="M252 160L272 162L286 174L272 186L252 188L260 174Z" fill="var(--color-accent)" />
-      <g transform="translate(378 174) rotate(-90) scale(.56)">
+      <g className="eros-punta" transform="translate(378 174) rotate(-90) scale(.56)">
         <path d={corazon} stroke="#fff4bb" strokeWidth="6" fill={pintar('corazon')} />
         <path d="M-24-10Q-23-21-13-18" stroke="white" fill="none" strokeWidth="5" />
       </g>
     </g>
-    <g>
+    <g className="eros-brazo">
       <path fill={piel} d="M173 169C152 165 126 202 162 206L246 188L245 164L175 179Z" />
       <path fill={oro} d="M215 166L236 162L242 191L221 195Z" />
-
+    </g>
+    <g className="eros-mano">
       <path fill={piel} d="M238 166L248 158Q266 154 263 165Q272 170 267 176Q271 183 260 188Q250 192 241 188Z" />
       <path d="M263 165L255 167M267 176L257 177" strokeWidth="2" />
     </g>
@@ -122,14 +127,38 @@ function Arquero({ pintar }: { pintar: Pintar }) {
   </g>;
 }
 
-export default function VueloEros() {
+// El centro del SVG sigue al botón durante el vuelo, incluso si el contenido cambia de lugar.
+// El único efecto sobre el botón es leer su posición. Si queda tapado o fuera de pantalla, se corta el vuelo.
+export default function VueloEros({ blanco }: { blanco: RefObject<HTMLButtonElement> }) {
   const id = useId();
   const pintar: Pintar = tinta => `url(#${id}-${tinta})`;
+  const svg = useRef<SVGSVGElement>(null);
   const [terminado, terminar] = useState(false);
-  if (terminado) return null;
 
+  useLayoutEffect(() => {
+    const boton = blanco.current, escena = svg.current;
+    if (!boton || !escena) return;
+    let cuadro: number;
+    const apuntar = () => {
+      const r = boton.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      if (!boton.contains(document.elementFromPoint(x, y))) {
+        terminar(true);
+        return;
+      }
+      escena.style.left = x + 'px';
+      escena.style.top = y + 'px';
+      escena.style.setProperty('--lado', x < innerWidth / 2 ? '-1' : '1');
+      escena.classList.toggle('desde-arriba', y > innerHeight / 2);
+      cuadro = requestAnimationFrame(apuntar);
+    };
+    apuntar();
+    return () => cancelAnimationFrame(cuadro);
+  }, [blanco, terminado]);
+
+  if (terminado) return null;
   return createPortal(
-    <svg className="eros-vuelo" viewBox="0 0 402 292" aria-hidden="true" focusable="false"
+    <svg ref={svg} className="eros-vuelo" viewBox="-201 -146 402 292" aria-hidden="true" focusable="false"
       strokeLinecap="round" strokeLinejoin="round"
       onAnimationEnd={e => { if (e.target === e.currentTarget) terminar(true); }}>
       <defs>
@@ -137,7 +166,22 @@ export default function VueloEros() {
           {colores.map((color, i) => <stop key={i} offset={i * .5} stopColor={color} />)}
         </linearGradient>)}
       </defs>
-      <Arquero pintar={pintar} />
+      {/* El corazón de la flecha está en (378,174). Avanza hasta el origen, en el centro del botón. */}
+      <g className="eros-direccion">
+        <g className="eros-salida">
+          <Arquero pintar={pintar} />
+        </g>
+      </g>
+      <g className="eros-impacto">
+        <circle r="65" stroke="var(--formas-yellow)" strokeWidth="6" fill="none" />
+        <path d={destello} transform="translate(-72 -30)" fill="var(--formas-magenta)" />
+        <path d={destello} transform="translate(55 -53) scale(1.4)" fill="var(--formas-yellow)" />
+        <path d={destello} transform="translate(49 52)" fill="var(--color-accent)" />
+      </g>
+      <g className="eros-corazon">
+        <path d={corazon} fill={pintar('corazon')} stroke="white" strokeWidth="4" />
+        <path d="M-24-10Q-23-21-13-18" stroke="white" fill="none" strokeWidth="5" />
+      </g>
     </svg>,
     document.body,
   );

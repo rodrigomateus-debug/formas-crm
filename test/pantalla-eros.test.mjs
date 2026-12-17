@@ -65,7 +65,8 @@ async function preparar(p, { id = 84378462, verComo = false } = {}) {
       const numero = Number(path.split('/').pop());
       return ok({ id: numero, nombre: numero === 37 ? 'Colección de verano' : 'Copia de verano', estado: 'borrador', modo: 'prueba',
         asunto: 'Un verano a puro color', preheader: '', plantilla_id: 7, plantilla: 'Novedades', utm_campaign: 'verano',
-        puede: { editar: true }, envios: { salteados: {} }, eventos: [], envio_real: false, tope: 2 });
+        puede: { editar: true, probar: true, borrar: true, pedir_revision: true, cancelar: true },
+        envios: { salteados: {} }, eventos: [], envio_real: false, tope: 2 });
     }
     return req.method() === 'GET' ? r.continue() : ok({});
   });
@@ -88,6 +89,24 @@ async function nuevoDocumento(p) {
   return modal.getByRole('button', { name: 'Subir', exact: true });
 }
 
+// Adelantar hasta el impacto y medir la punta en la pantalla, con todas las transformaciones del SVG.
+async function verificarFlechazo(p, nombre) {
+  const boton = p.getByRole('button', { name: nombre, exact: true });
+  const distancia = await boton.evaluate(b => {
+    const escena = document.querySelector('.eros-vuelo');
+    for (const a of escena.getAnimations({ subtree: true })) {
+      a.currentTime = a.effect.getTiming().duration * .56;
+    }
+    const punta = escena.querySelector('.eros-punta');
+    const { x, y } = new DOMPoint().matrixTransform(punta.getScreenCTM());
+    const r = b.getBoundingClientRect();
+    return Math.hypot(x - (r.left + r.width / 2), y - (r.top + r.height / 2));
+  });
+  assert.ok(distancia < 2, `La flecha erró el centro de «${nombre}» por ${distancia}px`);
+  await p.locator('.eros-vuelo').waitFor({ state: 'detached', timeout: 4500 });
+  assert.equal(await p.getByRole('dialog', { name: nombre === 'Mandar prueba' ? 'Mandar una prueba' : 'Crear enlace' }).count(), 0);
+}
+
 test('El arquero aparece una vez por campaña, después de crear o duplicar', { skip: motivo }, async t => {
   const p = await pagina(t);
   await preparar(p);
@@ -105,7 +124,7 @@ test('El arquero aparece una vez por campaña, después de crear o duplicar', { 
   assert.equal(await vuelo.evaluate(e => getComputedStyle(e).pointerEvents), 'none');
   assert.equal(await vuelo.textContent(), '');
   await p.getByRole('textbox', { name: 'Nombre', exact: true }).fill('Verano');
-  await vuelo.waitFor({ state: 'detached', timeout: 4500 });
+  await verificarFlechazo(p, 'Mandar prueba');
   await p.getByRole('button', { name: 'Guardar', exact: true }).click();
   await p.getByText('Campaña guardada').waitFor();
   assert.equal(await vuelo.count(), 0);
@@ -133,6 +152,7 @@ test('En el celular, solo al subir el PDF y nunca al abrirlo o crear un enlace',
   const detalle = p.getByRole('dialog', { name: 'Catálogo de verano' });
   await detalle.waitFor();
   assert.ok(await vuelo.evaluate(e => e.clientWidth <= 100 && document.documentElement.scrollWidth <= innerWidth));
+  await verificarFlechazo(p, 'Crear enlace');
   await detalle.getByRole('button', { name: 'Cerrar', exact: true }).click();
   await vuelo.waitFor({ state: 'detached' });
   await p.getByText('Catálogo de verano', { exact: true }).click();

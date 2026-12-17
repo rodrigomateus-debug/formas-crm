@@ -763,15 +763,20 @@ const TOOLS: Tool[] = [
     name: 'facturacion_bandeja',
     description: 'Bandeja «Facturación» del Hub: las facturas en curso y con quién está la pelota. Cada una va en un grupo: me_toca (aprobar o '
       + 'contestar), aprobacion (esperando que apruebe otro), agente (en cola, revisando o emitiendo), en_espera (esperando algo de afuera), '
-      + 'emitidas (hoy) y error (últimos 7 días). grupo filtra uno. Quienes aprueban y los administradores ven todas; el resto, las que pidieron '
-      + 'y las de sus pedidos. Para aprobar, de a una: facturar_pedido con accion aprobar (mirando antes la propuesta).',
+      + 'emitidas (todas las facturas ya emitidas, de cualquier fecha: las del agente y las hechas directo en Finnegans; origen dice cuál) y error '
+      + '(últimos 7 días, salvo que el pedido ya se haya facturado). desde/hasta (AAAA-MM-DD, fecha de la factura) acotan las emitidas; sin fechas '
+      + 'vienen todas, hasta las 1000 más nuevas (emitidas.total dice cuántas hay). grupo filtra uno. Quienes aprueban y los administradores ven '
+      + 'todas; el resto, las que pidieron y las de sus pedidos. Para aprobar, de a una: facturar_pedido con accion aprobar (mirando antes la propuesta).',
     ver: (u) => u.role !== 'viewer' || !!u.aprueba_facturas,
     inputSchema: {
       type: 'object',
-      properties: { grupo: { type: 'string', enum: ['me_toca', 'aprobacion', 'agente', 'en_espera', 'emitidas', 'error'] } },
+      properties: { grupo: { type: 'string', enum: ['me_toca', 'aprobacion', 'agente', 'en_espera', 'emitidas', 'error'] },
+        desde: { type: 'string', description: 'AAAA-MM-DD' }, hasta: { type: 'string', description: 'AAAA-MM-DD' } },
     },
     run: async (a, ctx, env, _base, exec) => {
-      const r = await llamarApi(env, ctx, exec, 'GET', '/facturacion/bandeja') as { cuantos: unknown; items: Array<{ grupo: string }> };
+      const q = new URLSearchParams();
+      for (const k of ['desde', 'hasta'] as const) if (typeof a[k] === 'string' && a[k]) q.set(k, String(a[k]));
+      const r = await llamarApi(env, ctx, exec, 'GET', `/facturacion/bandeja${q.size ? `?${q}` : ''}`) as { cuantos: unknown; items: Array<{ grupo: string }> };
       return a.grupo ? { ...r, items: r.items.filter((i) => i.grupo === a.grupo) } : r;
     },
   },

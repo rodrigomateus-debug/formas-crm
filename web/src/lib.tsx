@@ -151,29 +151,115 @@ export function verComo(id: number | null) {
 
 // Base ocupada (429 con `reintentar`, sobrecarga.ts): D1 atiende una consulta por vez y, si una tarda unos segundos, rechaza
 // las que se le juntan. Pasa en segundos (07/12/2026: «No se pudo abrir el CRM: La base del CRM está con mucha carga»), así
-// que las lecturas (GET) se reintentan solas, esperando cada vez más, con un aviso abajo, en vez de mostrar el error.
-// Los cambios (POST, PATCH, DELETE) no se repiten solos: el error se muestra y quien lo hizo decide.
+// que las lecturas (GET) se reintentan solas, esperando cada vez más, con un aviso chico abajo, en vez de mostrar el error.
 const ESPERAS_OCUPADA = [1500, 3000, 6000, 12000];   // unos 22 segundos en total
 const avisarOcupada = (ocupada: boolean) => window.dispatchEvent(new CustomEvent('crm:base-ocupada', { detail: ocupada }));
 let reintentando = 0;
+const esOcupada = (e: unknown) => !!(e as Error & { data?: { reintentar?: boolean } }).data?.reintentar;
+const conAzar = (ms: number) => new Promise((r) => setTimeout(r, ms * (0.75 + Math.random() / 2)));
 export async function http<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
-  if (method !== 'GET') return httpUnaVez<T>(method, path, body, extra);
+  if (method !== 'GET') return guardar<T>(method, path, body, extra);
   for (let i = 0; ; i++) {
     try {
       const r = await httpUnaVez<T>(method, path, body, extra);
       if (i > 0 && --reintentando === 0) avisarOcupada(false);
       return r;
     } catch (e) {
-      const ocupada = !!(e as Error & { data?: { reintentar?: boolean } }).data?.reintentar;
-      if (!ocupada || i >= ESPERAS_OCUPADA.length) {
+      if (!esOcupada(e) || i >= ESPERAS_OCUPADA.length) {
         if (i > 0 && --reintentando === 0) avisarOcupada(false);
         throw e;
       }
       if (i === 0 && reintentando++ === 0) avisarOcupada(true);
       // Con algo de azar, para que las pantallas abiertas no vuelvan todas juntas.
-      await new Promise((r) => setTimeout(r, ESPERAS_OCUPADA[i] * (0.75 + Math.random() / 2)));
+      await conAzar(ESPERAS_OCUPADA[i]);
     }
   }
+}
+
+// ---------- Fila de cambios: guardar aunque la base esté ocupada ----------
+
+// Pedido de Rodrigo del 17/12/2026: «que guarde algo y me dice que la base está ocupada… debería quedar en un queue y
+// hacerse». Cada cambio (POST, PUT, PATCH, DELETE) lleva una clave única (x-clave-cambio). Si la base contesta ocupada, el
+// cambio queda en una fila guardada en el navegador y se vuelve a mandar solo, esperando cada vez más, hasta que entra: la
+// pantalla espera con «Guardando…» chico abajo, sin error. Si se cierra o recarga el Hub antes, la fila sigue al volver a
+// abrirlo. El servidor anota las claves hechas (cambiosUnicos.ts): un cambio nunca se hace dos veces, aunque lo mande otra
+// pestaña. Cualquier otro error (permiso, dato inválido) se muestra al toque, como siempre.
+// Un formulario con archivos (FormData) se reintenta mientras la página está abierta, pero no se guarda en la fila.
+const FILA = 'crm:fila-cambios';
+const ESPERAS_GUARDAR = [1000, 2000, 4000, 8000, 15000, 30000];   // y después cada 30 segundos, hasta que entre
+const VIGENCIA_FILA = 86_400_000;   // un cambio de más de un día no se manda (podría pisar lo que otro cambió después)
+type Pendiente = { clave: string; method: string; path: string; body?: unknown; extra: Record<string, string>; at: number; usuario?: number | null };
+const leerFila = (): Pendiente[] => { try { const v = JSON.parse(localStorage.getItem(FILA) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+const escribirFila = (f: Pendiente[]) => { try { if (f.length) localStorage.setItem(FILA, JSON.stringify(f)); else localStorage.removeItem(FILA); } catch { /* sin memoria: queda solo en la página */ } };
+const sacarDeFila = (clave: string) => escribirFila(leerFila().filter((p) => p.clave !== clave));
+let guardando = 0;
+const avisarGuardando = (delta: number) => { guardando += delta; window.dispatchEvent(new CustomEvent('crm:guardando', { detail: guardando })); };
+const nuevaClave = () => (crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+// Quién guardó: la fila de otro usuario (otra sesión en la misma compu) no se manda con la sesión de este.
+let usuarioActual: number | null | undefined;
+export const usuarioDeLaFila = (id: number | null) => { usuarioActual = id; };
+
+async function guardar<T>(method: string, path: string, body: unknown, extra: Record<string, string>): Promise<T> {
+  const clave = extra['x-clave-cambio'] ?? nuevaClave();
+  const conClave = { ...extra, 'x-clave-cambio': clave };
+  try {
+    return await httpUnaVez<T>(method, path, body, conClave);
+  } catch (e) {
+    if (!esOcupada(e)) throw e;
+  }
+  const pendiente: Pendiente = { clave, method, path, body, extra: conClave, at: Date.now(), usuario: usuarioActual };
+  if (!(body instanceof FormData)) escribirFila([...leerFila().filter((p) => p.clave !== clave), pendiente]);
+  return reintentarHastaQueEntre<T>(pendiente);
+}
+
+async function reintentarHastaQueEntre<T>(p: Pendiente): Promise<T> {
+  avisarGuardando(1);
+  try {
+    for (let i = 0; ; i++) {
+      await conAzar(ESPERAS_GUARDAR[Math.min(i, ESPERAS_GUARDAR.length - 1)]);
+      try {
+        const r = await httpUnaVez<T>(p.method, p.path, p.body, p.extra);
+        sacarDeFila(p.clave);
+        return r;
+      } catch (e) {
+        if (esOcupada(e)) continue;
+        sacarDeFila(p.clave);
+        throw e;
+      }
+    }
+  } finally {
+    avisarGuardando(-1);
+  }
+}
+
+// Al abrir el Hub: los cambios que quedaron en la fila (se cerró o recargó antes de que entraran) se mandan de a uno.
+// Si otra pestaña los está mandando, la clave hace que el servidor no los repita.
+let filaRetomada = false;
+export function retomarFila(avisar?: (msg: string, err?: boolean) => void) {
+  // Mirando como otro usuario no se cambia nada (api.ts): la fila espera a que se vuelva al propio.
+  if (filaRetomada || verComoId()) return;
+  filaRetomada = true;
+  const ahora = Date.now();
+  const fila = leerFila();
+  const vigentes = fila.filter((p) => ahora - p.at < VIGENCIA_FILA && (p.usuario == null || usuarioActual == null || p.usuario === usuarioActual));
+  const vencidos = fila.filter((p) => ahora - p.at >= VIGENCIA_FILA);
+  if (vencidos.length) escribirFila(fila.filter((p) => !vencidos.includes(p)));
+  if (!vigentes.length) return;
+  void (async () => {
+    let ok = 0; const fallas: string[] = [];
+    for (const p of vigentes) {
+      try {
+        await httpUnaVez(p.method, p.path, p.body, p.extra);
+        sacarDeFila(p.clave); ok++;
+      } catch (e) {
+        if (esOcupada(e)) {
+          try { await reintentarHastaQueEntre(p); ok++; } catch (e2) { fallas.push((e2 as Error).message); }
+        } else { sacarDeFila(p.clave); fallas.push((e as Error).message); }
+      }
+    }
+    if (avisar && ok) avisar(ok === 1 ? 'Se guardó el cambio que había quedado pendiente.' : `Se guardaron los ${ok} cambios que habían quedado pendientes.`);
+    if (avisar && fallas.length) avisar(`Un cambio que había quedado pendiente no se pudo guardar: ${fallas[0]}`, true);
+  })();
 }
 
 async function httpUnaVez<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
@@ -491,18 +577,26 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 export const useToast = () => useContext(ToastCtx);
 
-// Mientras alguna lectura está esperando que la base se libere (http, arriba): un aviso abajo, sin error.
+// Mientras la base está ocupada (http y la fila de cambios, arriba): un aviso chico abajo, sin error. Si hay cambios
+// esperando, «Guardando…»: quedan en la fila y entran solos, aunque se cierre el Hub.
 function AvisoBaseOcupada() {
   const [ocupada, setOcupada] = useState(false);
+  const [enFila, setEnFila] = useState(0);
+  const avisar = useToast();
   useEffect(() => {
     const f = (e: Event) => setOcupada(!!(e as CustomEvent<boolean>).detail);
+    const g = (e: Event) => setEnFila(Number((e as CustomEvent<number>).detail) || 0);
     window.addEventListener('crm:base-ocupada', f);
-    return () => window.removeEventListener('crm:base-ocupada', f);
-  }, []);
-  if (!ocupada) return null;
+    window.addEventListener('crm:guardando', g);
+    // Lo que quedó pendiente de la última vez que se usó el Hub en esta compu.
+    void http<{ id: number }>('GET', '/me').then((me) => usuarioDeLaFila(me?.id ?? null)).catch(() => undefined).finally(() => retomarFila(avisar));
+    return () => { window.removeEventListener('crm:base-ocupada', f); window.removeEventListener('crm:guardando', g); };
+  }, [avisar]);
+  if (!ocupada && !enFila) return null;
   return (
-    <div className="toast toast-ocupada" role="status">
-      <span className="toast-msg">La base está ocupada un momento. Reintentando…</span>
+    <div className="aviso-guardando" role="status" title="La base está ocupada un momento. Lo que guardaste queda en fila y entra solo, aunque cierres el Hub.">
+      <span className="aviso-guardando-punto" aria-hidden="true" />
+      {enFila ? (enFila === 1 ? 'Guardando…' : `Guardando ${enFila} cambios…`) : 'Cargando…'}
     </div>
   );
 }

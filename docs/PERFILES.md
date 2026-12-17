@@ -412,3 +412,9 @@ ese artículo, un escalón más adentro y plegable. Debajo de su nombre tiene «
 - Renombrar, poner o sacar la foto y borrar: solo Producción y administradores, y en las unidades que se editan desde el
   Hub. Los artículos que vienen del pedido de Finnegans no se cambian así.
 - Desde Claude: `produccion_subarticulo` (renombrar, foto, sacar_foto, borrar), con los mismos permisos.
+
+## Salud del Hub (pedido de Rodrigo del 17/12/2026)
+
+Registro de errores del Hub ([SALUD.md](SALUD.md)). La lista (Configuración → Salud del Hub) la ven y marcan solo los
+administradores; desde Claude, `salud_errores` y `salud_error_marcar`, también solo administradores. Todos los perfiles
+(también «Solo mira», Depósito y «Ver como») avisan los errores de su pantalla sin ver la lista: no cambia datos.

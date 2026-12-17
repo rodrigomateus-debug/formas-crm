@@ -54,7 +54,7 @@ test('el dominio de una empresa se guarda limpio: sin https://, sin www. y sin l
 test('tipo de relación: los proveedores, el equipo de Formas y otros no se mezclan con los clientes', async () => {
   const props = (await api('GET', '/meta')).data.properties;
   for (const t of ['contact', 'company']) {
-    assert.deepEqual(props.find((p) => p.object_type === t && p.name === 'tipo_de_relacion')?.options.map((o) => o.value), ['cliente', 'proveedor', 'equipo', 'otro']);
+    assert.deepEqual(props.find((p) => p.object_type === t && p.name === 'tipo_de_relacion')?.options.map((o) => o.value), ['cliente', 'proveedor', 'impresor', 'equipo', 'otro']);
   }
   const tag = `Rel ${RUN}`;
   // Equipo Formas, solo: el mail de un dominio de Formas.

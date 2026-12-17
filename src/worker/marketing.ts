@@ -2,7 +2,7 @@ import type { Ctx, User } from './env';
 import { HttpError } from './env';
 import { esMarketing, esOperaciones } from './alcance';
 import type { RecordRow } from './records';
-import { DOMINIOS_FORMAS } from './relacion';
+import { DOMINIOS_FORMAS, tieneRelacionSql } from './relacion';
 
 // Email marketing, parte 1 (pedido de Rodrigo del 03/12/2026, sobre los requisitos de Eros; docs/EMAIL-MARKETING.md):
 // el estado de marketing de cada contacto, la base de su permiso con evidencia, sus temas, la lista de supresión y un
@@ -445,7 +445,7 @@ export async function permisoPorDefecto(db: D1Database, opts: { tanda?: number; 
         AND NOT EXISTS (SELECT 1 FROM mk_estado e WHERE e.contact_id = r.id)
         AND NOT EXISTS (SELECT 1 FROM mk_supresion s WHERE s.email = LOWER(TRIM(r.email)))
         AND SUBSTR(LOWER(TRIM(r.email)), INSTR(TRIM(r.email), '@') + 1) NOT IN (${DOMINIOS_FORMAS.map(() => '?').join(', ')})
-        AND COALESCE(json_extract(r.props, '$.tipo_de_relacion'), '') != 'equipo'
+        AND NOT ${tieneRelacionSql('r', 'equipo')}
         AND (EXISTS (SELECT 1 FROM associations a JOIN records c ON c.id = a.to_id AND c.archived = 0
               WHERE a.from_id = r.id AND a.to_type = 'company' AND json_extract(c.props, '$.fecha_ultima_compra') IS NOT NULL)
           OR EXISTS (SELECT 1 FROM activity_links l JOIN activities x ON x.id = l.activity_id AND x.archived = 0

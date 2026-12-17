@@ -2,7 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { updateRecord, ORDER_READY } from './records';
 import { anulacionPorSalir, readPdv, STAGE, type CuTask } from './clickup';
-import { CAMPOS, enlazarPedido, puedeEditarProduccion, type FilaDb, estadoDeKit, estadosPec, guardarTareas, msDe, produccionConfig, UNIDADES_PEC } from './produccion';
+import { CAMPOS, enlazarPedido, puedeEditarProduccion, type FilaDb, estadoDeKit, estadosPec, guardarTareas, mailDeEmpresaSql, msDe, produccionConfig, UNIDADES_PEC } from './produccion';
 import { articulosServicio, TIPO_SQL } from './servicios';
 import { orderProducts } from './productos';
 import { tareaPostEntrega } from './postentrega';
@@ -239,10 +239,9 @@ export async function borradorImpresor(db: D1Database, user: User, artTask: stri
   if (!art) throw new HttpError(404, 'No está ese artículo.');
   if (!art.impresor) throw new HttpError(400, 'Ese artículo todavía no tiene impresor.');
   const pdv = await db.prepare('SELECT * FROM produccion WHERE task_id = ?').bind(art.pdv_task).first<FilaDb>();
-  const imp = await db.prepare(`SELECT o.nombre, o.company_id, (SELECT json_extract(c.props, '$.email') FROM associations x JOIN records c ON c.archived = 0 AND c.object_type = 'contact'
-      AND COALESCE(json_extract(c.props, '$.email'), '') != '' AND ((x.from_id = o.company_id AND c.id = x.to_id) OR (x.to_id = o.company_id AND c.id = x.from_id))
-      ORDER BY x.is_primary DESC, x.created_at LIMIT 1) AS email
-    FROM produccion_opciones o WHERE o.campo = 'impresor' AND o.option_id = ?`).bind(art.impresor).first<{ nombre: string; company_id: number | null; email: string | null }>();
+  // Para quién: el «Mail para Producción» de la empresa del impresor y, si no tiene, su contacto o su mail (produccion.ts).
+  const imp = await db.prepare(`SELECT o.nombre, o.company_id, CASE WHEN e.id IS NULL THEN NULL ELSE ${mailDeEmpresaSql('e')} END AS email
+    FROM produccion_opciones o LEFT JOIN records e ON e.id = o.company_id AND e.archived = 0 WHERE o.campo = 'impresor' AND o.option_id = ?`).bind(art.impresor).first<{ nombre: string; company_id: number | null; email: string | null }>();
   // Un subartículo (pieza de un kit) tiene su propio mail (Rodrigo 17/12/2026: «lo dividen justamente para manejarlos por
   // separado»): solo él. Desde un artículo, los del PDV que van a ese impresor, sin los subartículos (cada uno tiene el suyo).
   const kit = art.kit_task ? await db.prepare('SELECT nombre FROM produccion WHERE task_id = ?').bind(art.kit_task).first<{ nombre: string }>() : null;

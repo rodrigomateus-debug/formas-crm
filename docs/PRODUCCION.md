@@ -224,6 +224,14 @@ contaban como artículo y dejaban el PDV en «Entregado parcial» por un adicion
 
 ## Proveedores e impresores: empresas del CRM
 
+**Un solo nombre y mail para Producción (17/12/2026, pedido de Rodrigo).** La opción atada a una empresa se llama como
+la empresa (migración 0163 y `nombresDeEmpresa` en `produccion.ts`). Se actualiza al atarla, al combinar empresas y al
+cambiarle el nombre a la empresa. El nombre que tenía antes queda en `nombre_origen`, así si alguien lo vuelve a escribir
+(«Dimilito») se reconoce como el mismo. La empresa tiene **«Mail para Producción»** (`mail_produccion`): el mail al
+impresor va ahí y, si no tiene, al primer contacto con mail y después al mail de la empresa (`mailDeEmpresaSql`). Se
+cambia en la ficha o en la pantalla «Proveedores e impresores» (Producción y admin, `PUT /api/produccion/opciones/mail`,
+conector `produccion_mail_proveedor`).
+
 Las opciones de los desplegables PROVEEDOR e IMPRESOR de ClickUp quedan atadas a empresas con «Relación» Proveedor,
 Impresor o las dos (antes del 17/12/2026 era la propiedad «Proveedor de»; migración 0159). Están en la tabla
 `produccion_opciones` y se arman con `vincularOpciones` en cada sincronización, de a pocas por vez:

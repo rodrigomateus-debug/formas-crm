@@ -402,7 +402,11 @@ y los que parecen repetidos.
 - La ven quienes tienen Producción: administradores, Producción, Logística y Depósito con Producción. Ventas y Marketing no.
 - Agregan uno nuevo y combinan repetidos solo Producción y administradores (los productos pasan al que queda; el repetido
   sale de los desplegables y no se borra).
-- Desde Claude: `produccion_opciones`, `produccion_agregar_opcion` y `produccion_combinar_opciones`, con los mismos permisos.
+- El nombre es el de la empresa (uno solo). El **«Mail para Producción»** (a donde va el mail al impresor) lo cambian ahí
+  Producción y administradores, aunque la empresa no sea suya. Los demás lo ven; en la ficha de la empresa vale el permiso
+  de siempre.
+- Desde Claude: `produccion_opciones`, `produccion_agregar_opcion`, `produccion_combinar_opciones` y
+  `produccion_mail_proveedor`, con los mismos permisos.
 
 ## Subartículos de Producción (pedido de Rodrigo del 17/12/2026)
 

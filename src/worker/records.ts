@@ -1,5 +1,5 @@
 import { avisarAsignacion, avisarVendedoresPdv } from './avisos';
-import { replicaClickup } from './produccion';
+import { nombresDeEmpresa, replicaClickup } from './produccion';
 import { controlAlGanar } from './facturar';
 import { agradecerReferido } from './referidos';
 import type { Ctx, ObjectType } from './env';
@@ -501,6 +501,8 @@ export async function updateRecord(db: D1Database, ctx: Ctx, type: ObjectType, i
   if (changed.includes('owner_id')) await avisarAsignacion(db, ctx, c.owner_id, { recordId: id });
   // La empresa cambió de tipo de relación: sus contactos lo siguen (relacion.ts).
   if (type === 'company' && changed.includes('tipo_de_relacion')) await propagarRelacion(db, ctx, id, current.tipo_de_relacion, next.tipo_de_relacion);
+  // Un solo nombre: el proveedor o impresor de Producción atado a esta empresa se llama como ella (produccion.ts).
+  if (type === 'company' && changed.includes('name')) await nombresDeEmpresa(db);
   // La vendedora pasó el pedido a «Listo para producción» (desde «Pedido confirmado», «$ Pendiente de Anticipo» o
   // «Pendiente Boceto Digital»): en ClickUp, el PDV pasa de «ingreso de pedido» a «pdv».
   // Producción sin ClickUp (produccionhub.ts): a cada vendedor del pedido, «artículos completos» cuando todo está listo para

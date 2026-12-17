@@ -393,3 +393,13 @@ Tocando el nombre, abajo en el menú lateral, se abre el menú del usuario. Ya n
 
 En la versión celular (Ventas, Producción y Logística), el menú del avatar suma «Claude conectado». Configuración no
 aparece ahí porque los administradores usan siempre la versión completa.
+
+## Proveedores e impresores (pedido de Rodrigo del 17/12/2026)
+
+Pantalla en Operaciones (`ProveedoresImpresores.tsx`): los proveedores e impresores de los desplegables de Producción,
+cada uno con su empresa del CRM (la empresa es la única fuente de mail, dirección y contactos), en cuántos productos está
+y los que parecen repetidos.
+- La ven quienes tienen Producción: administradores, Producción, Logística y Depósito con Producción. Ventas y Marketing no.
+- Agregan uno nuevo y combinan repetidos solo Producción y administradores (los productos pasan al que queda; el repetido
+  sale de los desplegables y no se borra).
+- Desde Claude: `produccion_opciones`, `produccion_agregar_opcion` y `produccion_combinar_opciones`, con los mismos permisos.

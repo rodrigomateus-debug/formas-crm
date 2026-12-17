@@ -21,6 +21,7 @@ import EmailMarketingPage, { veEmailMarketing } from './pages/EmailMarketing';
 import { EditorPlantillaPage } from './pages/Plantillas';
 import { CampanaPage } from './pages/Campanas';
 import ChoferesPage from './pages/Choferes';
+import ProveedoresImpresoresPage from './pages/ProveedoresImpresores';
 import DepositoPage from './deposito/Deposito';
 import NoConformidadesPage from './pages/NoConformidades';
 import CharlaPage from './pages/Charla';
@@ -103,6 +104,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
     // Perfil Ventas: Cronograma (para mirar: lo suyo con detalle, lo demás en general) y Recorridos. Marketing: nada.
     { clave: 'operaciones', nombre: 'Operaciones', items: [
       ...si(!sinOps, { clave: 'produccion', nombre: 'Producción', el: <NavLink to="/produccion" className="nav-link"><Icon name="printer" />Producción</NavLink> }),
+      // Proveedores e impresores (ProveedoresImpresores.tsx, 17/12/2026): la lista de los desplegables de Producción.
+      ...si(!sinOps, { clave: 'proveedores', nombre: 'Proveedores e impresores', el: <NavLink to="/proveedores" className="nav-link"><Icon name="company" />Proveedores e impresores</NavLink> }),
       ...si(!marketing, { clave: 'cronograma', nombre: 'Cronograma', el: <NavLink to="/cronograma" className="nav-link"><Icon name="calendar" />Cronograma</NavLink> }),
       // Depósito (deposito/Deposito.tsx, docs/DEPOSITO.md): lo que marcó la mesa, para que Logística lo verifique. Logística, Producción y admin.
       ...si(veDepositoWeb(meta.me), { clave: 'deposito', nombre: 'Depósito', el: <NavLink to="/deposito" className="nav-link"><Icon name="box" />Depósito</NavLink> }),
@@ -177,6 +180,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {!sinOps && <Route path="/entregas" element={<RemitosPage />} />}
           {veFacturacion && <Route path="/facturacion" element={<FacturacionBandejaPage />} />}
           {!sinOps && <Route path="/produccion" element={<ProduccionPage />} />}
+          {!sinOps && <Route path="/proveedores" element={<ProveedoresImpresoresPage />} />}
           {!marketing && <Route path="/cronograma" element={<CronogramaPage />} />}
           {veDepositoWeb(meta.me) && <Route path="/deposito" element={<DepositoPage embebido />} />}
           {!marketing && <Route path="/recorridos" element={<RecorridosPage />} />}

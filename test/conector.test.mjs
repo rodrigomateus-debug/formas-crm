@@ -579,3 +579,14 @@ test('conector: entregas_proximas_avisar, solo administradores', async () => {
   assert.equal(a.isError, undefined, a.content?.[0]?.text);
   assert.equal(a.structuredContent.dia, '2026-11-16', 'jueves: lo del lunes');
 });
+
+// Las entregas colgadas (17/12/2026): desde Claude, como en la pantalla, solo los administradores revisan ya lo colgado.
+test('conector: entregas_colgadas_avisar, solo administradores', async () => {
+  const vera = await usuario('vera-colg', { profile: 'comercial' });
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  const admin = herramienta(mcpDe(await tokenDe({ id: (await call('GET', '/me')).data.id, name: 'admin' })));
+  assert.equal((await deVera('entregas_colgadas_avisar', {})).isError, true);
+  const a = await admin('entregas_colgadas_avisar', {});
+  assert.equal(a.isError, undefined, a.content?.[0]?.text);
+  assert.deepEqual(Object.keys(a.structuredContent).sort(), ['listos', 'reavisos', 'recordatorios']);
+});

@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { http, qs, useAsync, fmtMoney, recordUrl } from '../lib';
+import { useState } from 'react';
+import { http, qs, useAsync, useMeta, fmtMoney, recordUrl } from '../lib';
+import { Select } from '../Select';
 import { plural } from './Periodo';
 
 // «EOS - KPIs» (pedido de Rodrigo del 17/12/2026): una fila de tarjetas con números arriba de todo del Inicio. EosTarjetas es
@@ -8,11 +10,11 @@ import { plural } from './Periodo';
 
 export interface Tarjeta { label: string; value: ReactNode; sub?: ReactNode; title?: string }
 
-export function EosTarjetas({ unidad, tarjetas, pie, cargando }: { unidad?: string; tarjetas: Tarjeta[]; pie?: ReactNode; cargando?: boolean }) {
+export function EosTarjetas({ unidad, tarjetas, pie, cargando, accion, columnas }: { unidad?: string; tarjetas: Tarjeta[]; pie?: ReactNode; cargando?: boolean; accion?: ReactNode; columnas?: number }) {
   return (
     <section className="eos" aria-label={`EOS - KPIs${unidad ? ` ${unidad}` : ''}`}>
-      <div className="eos-head"><h2>EOS - KPIs</h2>{unidad && <span className="eos-unidad">{unidad}</span>}{cargando && <span className="small muted">cargando…</span>}</div>
-      <div className="kpis eos-kpis">
+      <div className="eos-head"><h2>EOS - KPIs</h2>{unidad && <span className="eos-unidad">{unidad}</span>}{cargando && <span className="small muted">cargando…</span>}{accion && <span className="eos-accion">{accion}</span>}</div>
+      <div className="kpis eos-kpis" style={columnas ? { gridTemplateColumns: `repeat(${columnas}, minmax(0, 1fr))` } : undefined}>
         {tarjetas.map((t) => (
           <div key={t.label} className="panel kpi" title={t.title}>
             <div className="label">{t.label}</div><div className="value">{t.value}</div>{t.sub != null && <div className="small muted">{t.sub}</div>}
@@ -66,4 +68,49 @@ function EosBloque({ b }: { b: Bloque }) {
         <div>Atípico: más de {plata(e.atipicos.tope ?? 0)} (muy por encima de lo ganado en {b.nombre} el último año: regla de Tukey, tercer cuartil más 1,5 veces el rango intercuartil, en escala logarítmica).</div>
       </details>) : null} />
   );
+}
+
+// EOS - KPIs del Inicio de Producción (eosProduccion.ts): asignados a la persona, en producción por unidad, nuevos, con menos
+// de 10 días hábiles y entregados. Administradores y Dirección eligen la persona.
+interface Prod {
+  persona: { id: number; nombre: string | null; en_produccion: boolean }; personas?: Array<{ id: number; name: string }>; desde: string; hasta: string;
+  asignados: { pedidos: number; items: number };
+  en_produccion: Array<{ unidad: string; nombre: string; total: number; mios: number }>;
+  nuevos: { total: number; por_unidad: Record<string, number> };
+  menos_de_10_habiles: { n: number; con_pactada: number; en_produccion: number };
+  entregados: { total: number; por_unidad: Record<string, number> };
+}
+const NOMBRES: Record<string, string> = { shop: 'Shop', noestres: 'NoEstrés', corporate: 'Corporate' };
+const porUnidad = (o: Record<string, number>) => Object.entries(o).filter(([, n]) => n).map(([k, n]) => `${NOMBRES[k] ?? k} ${n}`).join(' · ') || 'ninguno';
+
+export function EosProduccion() {
+  const { meta } = useMeta();
+  const [persona, setPersona] = useState('me');
+  const res = useAsync(() => http<Prod>('GET', `/dashboard/eos-produccion${qs({ persona })}`), [persona]);
+  const d = res.data;
+  if (res.error) return null;
+  const yo = !d || d.persona.id === meta.me.id;
+  const quien = yo ? 'a mí' : `a ${d?.persona.nombre?.split(' ')[0] ?? 'la persona'}`;
+  const sinAsignar = d && !d.persona.en_produccion ? 'sin usuario en Asignado de Producción' : undefined;
+  const t: Tarjeta[] = [
+    { label: `Pedidos asignados ${quien}`, value: d?.asignados.pedidos ?? '–', sub: sinAsignar ?? 'en producción',
+      title: 'Pedidos en producción en los que está en «Asignado» (en el PDV o en algún artículo en curso).' },
+    { label: `Ítems asignados ${quien}`, value: d?.asignados.items ?? '–', sub: sinAsignar ?? 'artículos en curso',
+      title: 'Artículos en curso (ni listos, ni entregados, ni anulados) con esa persona en «Asignado». Una prenda en varios talles cuenta una vez.' },
+    ...(d?.en_produccion ?? [{ unidad: 'shop', nombre: 'Formas Shop', total: 0, mios: 0 }, { unidad: 'noestres', nombre: 'NoEstrés', total: 0, mios: 0 }, { unidad: 'corporate', nombre: 'Corporate', total: 0, mios: 0 }])
+      .map((u) => ({ label: `En producción ${u.nombre}`, value: d ? u.total : '–', sub: d ? `${u.mios} asignados ${quien}` : undefined,
+        title: `Pedidos de ${u.nombre} abiertos en Producción que todavía no están listos para entregar.` })),
+    { label: 'Pedidos nuevos últimos 7 días', value: d?.nuevos.total ?? '–', sub: d ? porUnidad(d.nuevos.por_unidad) : undefined,
+      title: d ? `Creados del ${dm(d.desde)} al ${dm(d.hasta)} (fecha del pedido en Finnegans), sin anulados.` : undefined },
+    { label: 'Menos de 10 días hábiles', value: d?.menos_de_10_habiles.n ?? '–', sub: d ? `de ${d.menos_de_10_habiles.con_pactada} en producción con fecha pactada` : undefined,
+      title: 'Pedidos en producción con menos de 10 días hábiles (lunes a viernes, sin feriados) entre la creación y la fecha de entrega que pactó el comercial.' },
+    { label: 'Entregados última semana', value: d?.entregados.total ?? '–', sub: d ? porUnidad(d.entregados.por_unidad) : undefined,
+      title: d ? `Pedidos entregados del ${dm(d.desde)} al ${dm(d.hasta)}.` : undefined },
+  ];
+  const selector = d?.personas ? (
+    <Select className="input" style={{ width: 210 }} value={persona} onChange={(e) => setPersona(e.target.value)} aria-label="Asignados a">
+      <option value="me">Asignados a mí</option>
+      {d.personas.filter((p) => p.id !== meta.me.id).map((p) => <option key={p.id} value={String(p.id)}>Asignados a {p.name}</option>)}
+    </Select>) : undefined;
+  return <EosTarjetas tarjetas={t} cargando={res.loading} accion={selector} columnas={4} />;
 }

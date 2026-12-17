@@ -53,4 +53,15 @@ export const ANALITICAS_TOOLS: Tool[] = [
     },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/dashboard/eos', { query: { owner: a.owner, unidades: a.unidades } }),
   },
+  {
+    // «EOS - KPIs» del Inicio de Producción (eosProduccion.ts, 17/12/2026), por la misma ruta que la pantalla.
+    name: 'kpis_eos_produccion',
+    description: 'Los «EOS - KPIs» del Inicio de Producción: pedidos e ítems en producción asignados a la persona (Asignado de Producción), '
+      + 'pedidos en producción de Formas Shop, NoEstrés y Corporate (total y los asignados a la persona), pedidos nuevos de los últimos 7 días, '
+      + 'pedidos en producción con menos de 10 días hábiles entre la creación y la fecha pactada, y entregados en los últimos 7 días. '
+      + 'persona: id de usuario o "me" (default); solo administradores y Dirección eligen a otra persona. Producción, Logística, admin y Dirección; Ventas y Marketing no.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { persona: { anyOf: [{ type: 'integer' }, { type: 'string' }] } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/dashboard/eos-produccion', { query: { persona: a.persona } }),
+  },
 ];

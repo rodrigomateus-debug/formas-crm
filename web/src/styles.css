@@ -4268,6 +4268,8 @@ tr.fila-clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 .eos-pie { margin: -2px 0 14px; }
 .eos-pie summary { cursor: pointer; }
 .eos-pie > div { margin: 4px 0 0 14px; }
+.eos-accion { margin-left: auto; }
+@media (max-width: 900px) { .eos-kpis { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)) !important; } }
 
 /* Fotos y archivos de los encargos (adjuntosEncargo.tsx) */
 .rc-modal { position: relative; }
@@ -4294,3 +4296,13 @@ tr.fila-clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 /* Proveedores e impresores: el mail para Producción se toca para cambiarlo (17/12/2026). */
 .pi-tabla .link-celda { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .pi-tabla .link-celda:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+/* El pedido o negocio del encargo (Recorridos.tsx, ElegirRegistro y EncargosCard) */
+.rc-registro-elegido { gap: 8px; align-items: center; flex-wrap: wrap; }
+.rc-registro-elegido a, .rc-enc-registro { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
+.rc-registro-elegido a:hover, .rc-enc-registro:hover { text-decoration: underline; }
+.rc-registro-buscar { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--ui-line); border-radius: 8px; }
+.rc-registro-buscar > .btn, .rc-registro-buscar > .seg { align-self: flex-start; }
+.rc-ficha-enc { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: 8px 16px; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.rc-ficha-enc:hover { background: var(--ui-surface-sunken); }
+.rc-ficha-enc-cab { display: flex; align-items: center; gap: 8px; justify-content: space-between; }

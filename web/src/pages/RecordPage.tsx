@@ -1489,9 +1489,10 @@ function AssocCard({ type, record, toType, items, onChange, onPeek, grupo }: {
 
 function PestanasGrupo({ grupo, delGrupo, onCambiar }: { grupo: GrupoVista; delGrupo: boolean; onCambiar: (v: boolean) => void }) {
   return (
-    <div className="seg" role="group" aria-label="De esta empresa o de todo el grupo" style={{ margin: '0 12px 8px' }}>
+    <div className="seg seg-tarjeta" role="group" aria-label="De esta empresa o de todo el grupo">
       <button type="button" className={!delGrupo ? 'on' : ''} aria-pressed={!delGrupo} onClick={() => onCambiar(false)}>Esta empresa</button>
-      <button type="button" className={delGrupo ? 'on' : ''} aria-pressed={delGrupo} onClick={() => onCambiar(true)} title={grupo.empresas.map((e) => e.name).join(' + ')}>Del grupo {grupo.nombre}</button>
+      <button type="button" className={delGrupo ? 'on' : ''} aria-pressed={delGrupo} onClick={() => onCambiar(true)}
+        title={`Del grupo ${grupo.nombre}: ${grupo.empresas.map((e) => e.name).join(' + ')}`}><span className="ellipsis">Del grupo {grupo.nombre}</span></button>
     </div>
   );
 }

@@ -495,6 +495,33 @@ test('email marketing: campañas con aprobación de otra persona, programación 
     assert.equal(fin.envios.salteados.tope, 2);
     assert.equal(fin.resumen.excluidos.suprimido, 1);
 
+    // «Aprueba sus propias campañas» (17/12/2026, para el gerente de marketing): lo da solo un administrador, y con la marca
+    // quien la armó y pidió la revisión la aprueba; los controles corren igual y queda en el historial.
+    assert.equal((await call('PATCH', `/users/${eva.id}`, { aprueba_propias_campanas: true }, E)).status, 403, 'no se lo da uno mismo');
+    assert.equal((await call('PATCH', `/users/${vio.id}`, { aprueba_propias_campanas: true })).status, 400, 'Solo mira no aprueba');
+    assert.equal((await call('PATCH', `/users/${eva.id}`, { aprueba_propias_campanas: true })).status, 200);
+    try {
+      assert.ok((await call('GET', '/marketing/campanas', undefined, E)).data.aprueban_propias.some((u) => u.id === eva.id));
+      const suya = (await P('duplicar')).data;
+      const S = (accion, body = {}, h = E) => call('POST', `/marketing/campanas/${suya.id}/${accion}`, body, h);
+      const rev = (await S('revision')).data;
+      assert.equal(rev.aprueba_otro, false);
+      assert.equal(rev.aprueba_propia, true);
+      assert.equal(rev.puede.aprobar, true);
+      const ap = await S('aprobar');
+      assert.equal(ap.status, 200, JSON.stringify(ap.data));
+      assert.equal(ap.data.estado, 'aprobada');
+      assert.equal(ap.data.aprobo, `eva-cam ${RUN}`);
+      assert.equal(ap.data.eventos.find((e) => e.accion === 'aprobada').detalle.propia, true);
+      // Mia, sin la marca, sigue sin poder aprobar lo suyo.
+      const deMia = (await call('POST', `/marketing/campanas/${suya.id}/duplicar`, {}, M)).data;
+      assert.equal((await call('POST', `/marketing/campanas/${deMia.id}/revision`, {}, M)).data.aprueba_otro, true);
+      assert.equal((await call('POST', `/marketing/campanas/${deMia.id}/aprobar`, {}, M)).status, 403);
+      for (const x of [suya.id, deMia.id]) assert.equal((await call('POST', `/marketing/campanas/${x}/cancelar`, {}, E)).status, 200);
+    } finally {
+      await call('PATCH', `/users/${eva.id}`, { aprueba_propias_campanas: false });
+    }
+
     // Cancelar y borrar; guardar el mail como plantilla (CAM-11).
     const otra = (await P('duplicar')).data;
     assert.equal((await call('POST', `/marketing/campanas/${otra.id}/cancelar`, {}, E)).data.estado, 'cancelada');

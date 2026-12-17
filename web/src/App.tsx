@@ -176,8 +176,9 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <Route path="/" element={<Home />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/conversaciones" element={<ConversacionesPage />} />
-          {/* Charla semanal con la IA (Charla.tsx): el lado comercial y los administradores. */}
-          {(ventas || meta.me.role === 'admin') && <Route path="/charla" element={<CharlaPage />} />}
+          {/* Charla semanal con la IA (Charla.tsx): el lado comercial y los administradores. Quien recibe el resumen por mail
+              (aunque sea de otro perfil) entra con el link (/charla?ver=N) a mirar esa charla; el servidor decide si puede. */}
+          <Route path="/charla" element={<CharlaPage />} />
           {!sinOps && <Route path="/entregas" element={<RemitosPage />} />}
           {veFacturacion && <Route path="/facturacion" element={<FacturacionBandejaPage />} />}
           {!sinOps && <Route path="/produccion" element={<ProduccionPage />} />}

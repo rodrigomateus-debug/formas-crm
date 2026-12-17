@@ -1,5 +1,6 @@
 // Regla de tablas (docs/TABLAS.md, 17/12/2026): las listas que se traen de a páginas ordenan en el servidor, con el
-// mismo orden en la pantalla y en el conector. Tareas (orden y dir en /tasks y en list_tasks) y Consultas (/consultas).
+// mismo orden en la pantalla y en el conector. Tareas (orden y dir en /tasks y en list_tasks), Consultas (/consultas) y la
+// supresión de Email marketing (/marketing/supresion y marketing_supresion).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -48,4 +49,33 @@ test('consultas: aceptan orden por columna y no rompen con una columna que no ex
     assert.equal(r.status, 200, `${orden}: ${JSON.stringify(r.data)}`);
     assert.ok(Array.isArray(r.data.consultas));
   }
+});
+
+test('supresión de Email marketing: se ordena por columna en el servidor', async () => {
+  // Mails de prueba inventados (dominio de ejemplo), uno por motivo y con fechas distintas.
+  const dom = `sup-${RUN}.example.com`;
+  const filas = [
+    { email: `beta@${dom}`, motivo: 'queja', fecha: '2025-03-01' },
+    { email: `alfa@${dom}`, motivo: 'baja', fecha: '2025-01-01', detalle: 'pidió la baja' },
+    { email: `zeta@${dom}`, motivo: 'hard bounce', fecha: '2025-02-01' },
+  ];
+  const imp = await call('POST', '/marketing/supresion/importar', { filas, fuente: 'importacion' });
+  assert.equal(imp.status, 200, JSON.stringify(imp.data));
+  const lista = async (orden, dir) => {
+    const r = await call('GET', `/marketing/supresion?q=${dom}${orden ? `&orden=${orden}&dir=${dir}` : ''}`);
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    return r.data.filas.map((f) => f.email.split('@')[0]);
+  };
+  // Sin orden: lo más nuevo primero, como siempre.
+  assert.deepEqual(await lista(), ['beta', 'zeta', 'alfa']);
+  assert.deepEqual(await lista('email', 'asc'), ['alfa', 'beta', 'zeta']);
+  assert.deepEqual(await lista('email', 'desc'), ['zeta', 'beta', 'alfa']);
+  assert.deepEqual(await lista('cuando', 'asc'), ['alfa', 'zeta', 'beta']);
+  // Motivo en el orden de la pantalla: baja, rebote duro, queja.
+  assert.deepEqual(await lista('motivo', 'asc'), ['alfa', 'zeta', 'beta']);
+  // El detalle vacío va al final en los dos sentidos.
+  assert.equal((await lista('detalle', 'asc'))[0], 'alfa');
+  assert.equal((await lista('detalle', 'desc'))[0], 'alfa');
+  // Una columna que no existe no rompe: vuelve al orden de siempre.
+  assert.deepEqual(await lista('cualquiera', 'asc'), ['beta', 'zeta', 'alfa']);
 });

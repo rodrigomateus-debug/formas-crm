@@ -670,6 +670,12 @@ th.numcol > .th-orden { justify-content: flex-end; }
 .assoc-item { display: flex; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--ui-line); align-items: flex-start; }
 .assoc-item:last-child { border-bottom: 0; }
 .product-item { align-items: center; }
+/* Productos ya entregados (RecordPage.tsx): al final, plegados y en gris, con la marca «Entregado»; se despliegan con un toque. */
+.producto-entregado-cab { width: 100%; gap: 8px; align-items: center; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; color: var(--ui-ink-3); padding-top: 8px; padding-bottom: 8px; }
+.producto-entregado-cab:hover { background: var(--ui-line); color: var(--ui-ink-2); }
+.producto-entregado-cab:focus-visible { box-shadow: var(--ui-focus-ring); }
+.chip-entregado { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 11px; font-weight: 600; line-height: 18px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-positive-soft); color: var(--ui-ink-2); }
+.chip-sin-renglon { background: var(--ui-warning-soft); color: var(--ui-ink-2); }
 .product-img { width: 48px; height: 48px; flex: none; border-radius: 8px; border: 1px solid var(--ui-line); background: var(--image-well); display: grid; place-items: center; overflow: hidden; color: var(--ui-ink-3); }
 .product-img img { width: 100%; height: 100%; object-fit: contain; }
 .product-img.broken img { display: none; }

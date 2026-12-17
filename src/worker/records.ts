@@ -1,4 +1,5 @@
 import { avisarAsignacion, avisarVendedoresPdv } from './avisos';
+import { conSteamboat, esGanada } from '../../web/src/cierres';
 import { nombresDeEmpresa, replicaClickup } from './produccion';
 import { controlAlGanar } from './facturar';
 import { agradecerReferido } from './referidos';
@@ -510,6 +511,14 @@ export async function updateRecord(db: D1Database, ctx: Ctx, type: ObjectType, i
       stmts[0] = db.prepare(`UPDATE records SET name = ?, props = ?, owner_id = ?, pipeline_id = ?, stage_id = ?, amount = ?, close_date = ?,
         stage_entered_at = ?, updated_at = ? WHERE id = ?`)
         .bind(c.name, JSON.stringify(next), c.owner_id, c.pipeline_id, c.stage_id, c.amount, next.closedate, ts, ts, id);
+    }
+    if ((ctx.desdeConector || ctx.source === 'mcp') && !ctx.realUser && !ctx.actor && !opts.system &&
+        conSteamboat(ctx.user.email) && (c.owner_id == null || c.owner_id === ctx.user.id) &&
+        esGanada(st) && !esGanada(await meta.stage(current.dealstage as string))) {
+      // Antes del UPDATE en el mismo batch. Dos cierres simultáneos solo encuentran una vez la etapa anterior.
+      stmts.unshift(db.prepare(`INSERT INTO festejos_cierres (user_id, record_id, nombre, monto, moneda)
+        SELECT ?, id, ?, ?, ? FROM records WHERE id = ? AND stage_id IS ? AND archived = 0`)
+        .bind(ctx.user.id, c.name, c.amount, String(next.deal_currency_code ?? 'ARS'), id, row.stage_id));
     }
   }
   // Mover de etapa un negocio o un pedido cuenta como actividad.

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { conEscenario, victoriaPorMonto } from '../web/src/victorias.ts';
+import { TRAVESIAS } from '../web/src/travesias.ts';
 
 const cortes = [
   [293_000, 200], [439_500, 300], [732_500, 500], [1_465_000, 1000],
@@ -36,4 +37,21 @@ test('La escala tiene un mínimo seguro y un único máximo desde 87,9 millones'
 test('Cada uno de los once cortes tiene su propio gesto o viaje', () => {
   assert.deepEqual(cortes.map(([pesos]) => victoriaPorMonto(pesos).escena),
     ['doble', 'giro', 'estrella', 'facha', 'foto', 'baile', 'disco', 'regalo', 'globo', 'ovni', 'cohete']);
+});
+
+test('La película de Mili cambia en los mismos once cortes y conserva el final de los silbatos', () => {
+  const funcion = (importe, moneda) => TRAVESIAS[victoriaPorMonto(importe, moneda).escena];
+  const peliculas = [funcion(null)];
+  for (const [pesos, dolares] of cortes) {
+    const actual = funcion(pesos);
+    assert.equal(actual, funcion(dolares, 'USD'));
+    assert.equal(funcion(pesos - 1), peliculas.at(-1));
+    assert.ok(actual.ms > peliculas.at(-1).ms);
+    if (pesos < 14_650_000) assert.ok(actual.ms <= 7719);
+    else assert.ok(actual.ms >= 7719 + 4150 + 500);
+    peliculas.push(actual);
+  }
+  assert.equal(new Set(peliculas.map(v => v.escena)).size, 12);
+  assert.equal(funcion(0).escena, 'silbido');
+  assert.equal(funcion(87_900_000).escena, 'luna');
 });

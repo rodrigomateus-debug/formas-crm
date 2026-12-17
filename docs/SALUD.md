@@ -1,7 +1,7 @@
 # Salud del Hub
 
 Pedido de Rodrigo del 17/12/2026: «¿hacemos un sistema de chequeo de bugs que se autosolucionen?». Varios errores los
-encontraba él antes que nosotros. El sistema va en cuatro partes, un PR cada una:
+encontraba él antes que nosotros. El sistema va en cinco partes, un PR cada una (la quinta, pedida el mismo día, en tres PRs):
 
 1. **Registro de errores** (este documento, `src/worker/errores.ts`).
 2. **Chequeos de datos** de madrugada (`src/worker/chequeos.ts`): archivados o combinados que siguen referenciados, duplicados, huérfanos.
@@ -9,6 +9,7 @@ encontraba él antes que nosotros. El sistema va en cuatro partes, un PR cada un
 4. **Guardia de Claude**: una tarea programada (de lunes a viernes) que lee lo que juntan las partes 1 a 3, abre un PR con
    el arreglo y su prueba y le avisa a Rodrigo. **Nunca mergea**: lo que llega a main sigue necesitando su «pasalo a main». Los
    arreglos de datos los propone y espera su OK (decisión de Rodrigo del 17/12/2026).
+5. **Solidez de la base** (`src/worker/saludBase.ts`, `scripts/base.mjs`): ver venir los problemas de escala de D1.
 
 ## Parte 1: registro de errores
 
@@ -112,3 +113,50 @@ Aires** con el conector Formas_Hub (token de administrador) y acceso a este repo
 
 La tarea se cambia o se apaga desde la lista de tareas programadas de Claude. Cuesta una sesión de Claude por día hábil,
 de la suscripción de Rodrigo.
+
+## Parte 5: solidez de la base
+
+Pedido de Rodrigo del 17/12/2026: «agreguemos al control de bugs un control de la robustez y solidez de la base de TODO el
+hub, para evitar con tiempo problemas estructurales de escalabilidad». Ese día hubo 429 («La base del CRM está con mucha
+carga») por una carga masiva del conector. Eligió hacerlo en tres PRs:
+
+1. **Informe diario** (este): el workflow «Solidez de la base» (`.github/workflows/solidez-base.yml`, 4:40 de Buenos Aires y a
+   mano) lee con la API de Cloudflare (solo lectura) el tamaño de la base, los totales por día, los minutos de más carga y
+   las 25 consultas que más tiempo de base se llevaron en 24 horas, y lo manda a `POST /api/salud/base`. El Hub le suma lo
+   que solo se ve desde adentro: filas por tabla (`max(rowid)`, instantáneo, no descuenta lo borrado) y el plan de cada
+   consulta (`EXPLAIN QUERY PLAN`, que no la corre; solo una sentencia de datos, con los valores en NULL). Además, cada
+   corrida de las tareas programadas deja cuánto tardó y sus 5 pasos más lentos en `salud_corridas` (7 días).
+2. **«Base ocupada» por día y origen** (pendiente): cuántos 429 hubo, de la pantalla, el conector o una tarea, y de quién.
+3. **Freno del conector y prueba de índices** (pendiente).
+
+### El semáforo
+
+`evaluarBase` (`src/worker/saludBaseCalc.ts`, con su prueba en `test/salud-base-calc.test.mjs`) arma los avisos:
+
+| Aviso | Amarillo | Rojo |
+| --- | --- | --- |
+| Tamaño contra el límite de D1 (10 GB) | desde 50 % | desde 80 % |
+| Días hasta el límite al ritmo del último mes | menos de 180 | menos de 60 |
+| Tabla de más de 20.000 filas que crece | más de 25 % en 7 días | — |
+| Consulta pesada (tiempo total o cada una) | 2 min por día o 500 ms cada una | 15 min por día o 2 s cada una |
+| Consulta que lee de más | 5 millones de filas y 1.000 leídas por cada una que devuelve | igual que pesada |
+| Consulta sin índice | recorre entera una tabla de 5.000 filas o más y lee 1 millón por día | igual que pesada |
+| Minutos con más de 30 s de base | 5 en 24 h | 20 |
+| Minuto con escrituras masivas | 5.000 filas escritas | — |
+| Corrida de tarea programada larga | 8 min (campañas: 6) | — |
+| Corridas que se pisan | de tareas distintas (las campañas no cuentan) | la misma tarea dos veces |
+| Informe viejo o algo que no se pudo medir | sí | — |
+
+Cada aviso trae un `arreglo` sugerido. Se ve en Configuración → Salud del Hub → «Solidez de la base» (con el detalle de
+consultas, tablas y tareas programadas) y desde Claude con `salud_base`. Nada se cambia solo.
+
+### La guardia
+
+A las 8:17, además de lo de la parte 4, lee `salud_base`. Para los avisos de consulta sin índice o que lee de más busca la
+consulta en el código, arma la migración con el índice (o el cambio de la consulta), lo confirma con `EXPLAIN QUERY PLAN`
+en la base local y abre un PR con su prueba. Los de tamaño, crecimiento o tareas que se pisan solo los cuenta en el resumen,
+con la propuesta. Como siempre, no mergea.
+
+- **Quién**: solo administradores (pantalla, API y conector). El workflow usa el token de administrador del repo (`CRM_TOKEN`).
+- El registro de GitHub es público: muestra solo cantidades y el comienzo de cada consulta, con «?» en los valores.
+- Con `BASE_SOLO_MIRAR=1` el script solo imprime (para probar sin guardar).

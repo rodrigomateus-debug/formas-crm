@@ -6,6 +6,8 @@ import { filaClic } from '../botones';
 import { Modal, RecordPicker } from '../components';
 import { Select } from '../Select';
 import { MOTIVOS } from './Segmentos';
+import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
+import { BarraPie } from '../vistas';
 
 // Email marketing, parte 5 (src/worker/campanas.ts, docs/EMAIL-MARKETING.md): campañas. Se arman con una plantilla, un
 // segmento o lista y un tema; las aprueba otra persona (o la misma, si tiene «Aprueba sus propias campañas») y se programan en hora de Argentina. Hasta que se prende el envío real
@@ -55,6 +57,18 @@ export function CampanasPanel() {
   const puede = meta.me.role !== 'viewer';
   const cs = res.data?.campanas ?? [];
   const tema = (k: string | null) => res.data?.temas.find((t) => t.clave === k)?.nombre ?? '';
+  const [q, setQ] = useState('');
+  const visibles = filtrarPorTexto(cs, q, (c) => [c.nombre, c.asunto, c.segmento, tema(c.tema), ESTADO[c.estado]?.texto]);
+  const ORDEN_ESTADO = Object.keys(ESTADO);
+  const mandada = (c: Fila) => ['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado);
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    nombre: (c) => c.nombre,
+    estado: (c) => ORDEN_ESTADO.indexOf(c.estado),
+    quien: (c) => c.segmento,
+    cuando: (c) => c.terminada_at ?? c.programada_para ?? c.updated_at,
+    llegaron: (c) => (mandada(c) ? c.llegaron : null),
+    salteados: (c) => (mandada(c) ? c.salteados : null),
+  }, null, 'campanas');
   return (
     <>
       <p className="muted small" style={{ maxWidth: 760 }}>
@@ -75,25 +89,35 @@ export function CampanasPanel() {
       {res.error && <div className="panel panel-body muted">{res.error}</div>}
       {!res.data && !res.error && <Cargando />}
       {res.data && !cs.length && <div className="panel"><div className="panel-body muted">Todavía no hay campañas.</div></div>}
-      {cs.length > 0 && (
-        <div className="table-wrap">
+      {cs.length > 0 && <div className="toolbar"><div className="search"><Icon name="search" /><input className="input" placeholder="Buscar campaña, asunto o segmento…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar campañas" /></div></div>}
+      {cs.length > 0 && !filas.length && <div className="empty plain" style={{ marginTop: 12 }}>Ninguna campaña con «{q.trim()}».</div>}
+      {filas.length > 0 && (
+        <div className="table-wrap tabla-alta" style={{ marginTop: 12 }}>
           <table className="grid">
-            <thead><tr><th className="nosort">Campaña</th><th className="nosort">Estado</th><th className="nosort">A quién</th><th className="nosort">Cuándo</th><th className="nosort num">Llegaron</th><th className="nosort num">Salteados</th></tr></thead>
+            <thead><tr>
+              <ThCol col="nombre" orden={orden} onOrden={setOrden}>Campaña</ThCol>
+              <ThCol col="estado" orden={orden} onOrden={setOrden} titulo="Ordenar por estado, en el orden del circuito">Estado</ThCol>
+              <ThCol col="quien" orden={orden} onOrden={setOrden}>A quién</ThCol>
+              <ThCol col="cuando" orden={orden} onOrden={setOrden}>Cuándo</ThCol>
+              <ThCol col="llegaron" orden={orden} onOrden={setOrden} num>Llegaron</ThCol>
+              <ThCol col="salteados" orden={orden} onOrden={setOrden} num>Salteados</ThCol>
+            </tr></thead>
             <tbody>
-              {cs.map((c) => (
+              {filas.map((c) => (
                 <tr key={c.id} className="fila-clic" {...filaClic(() => nav(`/marketing/campanas/${c.id}`))}>
                   <td><Link to={`/marketing/campanas/${c.id}`} className="fila-enlace" tabIndex={-1} onClick={(e) => e.stopPropagation()}><b>{c.nombre}</b></Link><div className="small muted">{c.asunto}</div></td>
                   <td><EstadoCampana estado={c.estado} />{c.modo === 'prueba' && ['enviando', 'enviada', 'pausada'].includes(c.estado) && <div className="small muted">simulada</div>}</td>
                   <td className="small">{c.segmento ?? <span className="muted">Sin segmento</span>}{c.tema && <div className="muted">{tema(c.tema)}</div>}</td>
                   <td className="small muted">{c.terminada_at ? horaAr(c.terminada_at) : c.programada_para ? horaAr(c.programada_para) : `Cambiada ${fmtDate(c.updated_at)}`}</td>
-                  <td className="num">{['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && (c.llegaron || c.pendientes || c.salteados || c.estado !== 'cancelada') ? n(c.llegaron) : ''}</td>
-                  <td className="num">{['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && (c.llegaron || c.salteados) ? n(c.salteados) : ''}</td>
+                  <td className="numcell">{['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && (c.llegaron || c.pendientes || c.salteados || c.estado !== 'cancelada') ? n(c.llegaron) : ''}</td>
+                  <td className="numcell">{['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && (c.llegaron || c.salteados) ? n(c.salteados) : ''}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {res.data && <BarraPie onRecargar={res.reload} total={totalTexto(visibles.length, cs.length, 'campaña', 'campañas')} />}
       {nueva && <NuevaCampana onClose={() => setNueva(false)} />}
       {tope && <CambiarTope actual={res.data?.tope ?? 2} onClose={() => setTope(false)} onListo={() => { setTope(false); res.reload(); }} />}
       {propias && <ApruebanPropias onClose={() => { setPropias(false); res.reload(); }} />}

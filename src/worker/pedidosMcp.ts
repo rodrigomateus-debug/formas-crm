@@ -19,7 +19,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
   {
     name: 'pedido_detalle',
     description: 'Lo que muestra la ficha de un pedido además de sus propiedades (para eso, get_record): productos (de Finnegans o, si no tiene renglones, '
-      + 'los artículos de ClickUp), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC) '
+      + 'los artículos de ClickUp; `status` es el estado de Producción del Hub, y los artículos de Producción que no están en Finnegans, entregados incluidos, vienen con `sin_renglon: true` y sin precio), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC) '
       + 'y el recuadro Facturación (solicitud, preguntas del agente, propuesta y factura emitida) y el NP del proveedor (general y por producto). `partes` elige cuáles (default: todas).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: ID, partes: { type: 'array', items: { type: 'string', enum: [...PARTES] } } }, required: ['id'] },

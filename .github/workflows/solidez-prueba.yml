@@ -1,0 +1,35 @@
+# Solidez de la base del Hub (Salud del Hub, parte 5; docs/SALUD.md; scripts/base.mjs; src/worker/saludBase.ts).
+# Una vez por día mira la base D1 con la API de Cloudflare (solo lectura): tamaño, totales por día, minutos de más carga y
+# consultas más pesadas, y lo manda al Hub, que le suma filas por tabla, el plan de cada consulta y las tareas programadas
+# y arma el semáforo de Configuración → Salud del Hub (y de salud_base, que lee la guardia de Claude a las 8:17).
+# Corre a las 4:40 de Buenos Aires (después de los chequeos de datos de las 4:20) y a mano.
+# El repositorio es público: el registro muestra solo cantidades y el comienzo de cada consulta, con «?» en los valores.
+name: Prueba solidez (temporal)
+
+on:
+  schedule:
+    - cron: '40 7 * * *'
+  push:
+    branches: [claude/solidez-base]
+
+concurrency:
+  group: solidez-de-la-base
+  cancel-in-progress: false
+
+jobs:
+  base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    if: vars.CRM_URL != ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/base.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CRM_URL: ${{ vars.CRM_URL }}
+          CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
+          BASE_SOLO_MIRAR: "1"

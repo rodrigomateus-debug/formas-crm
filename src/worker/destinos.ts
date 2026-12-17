@@ -4,6 +4,7 @@ import { companyKey, norm } from './clickup';
 import { actualizarLugares, claveDireccion, direccionLugar, hoyBsAs, puedeEditarCronograma, sumarDias, ubicar } from './cronograma';
 import { firmaDe } from './destinosia';
 import { normalizarUbicacion } from '../../web/src/localidades';
+import { tieneRelacion } from './relacion';
 
 // La base de destinos (pestaña Destinos de Recorridos), rediseñada el 18/11/2026 para que los destinos estén bien:
 //
@@ -49,7 +50,7 @@ async function clasificar(db: D1Database) {
     else {
       const p = POR_NOMBRE.find(([, re]) => re.test(n));
       if (p) { tipo = p[0]; origen = 'nombre'; }
-      else if (l.empresa) { tipo = l.rel === 'proveedor' ? 'proveedor' : l.rel === 'equipo' || l.rel === 'otro' ? 'otro' : 'cliente'; origen = 'crm'; }
+      else if (l.empresa) { tipo = tieneRelacion(l.rel, 'proveedor') ? 'proveedor' : tieneRelacion(l.rel, 'impresor') ? 'impresor' : tieneRelacion(l.rel, 'cliente') ? 'cliente' : 'otro'; origen = 'crm'; }
     }
     if (tipo !== l.tipo || (tipo && origen !== l.tipo_origen)) stmts.push(db.prepare('UPDATE lugares SET tipo = ?, tipo_origen = ? WHERE id = ?').bind(tipo, tipo ? origen : null, l.id));
   }
@@ -94,7 +95,7 @@ export async function vincularEmpresas(db: D1Database) {
   for (const e of empresas) { const k = claveEmpresa(e.name ?? ''); if (sirve(k)) porClave.set(k, [...(porClave.get(k) ?? []), e]); }
   const elegir = (k: string) => {
     let c = sirve(k) ? porClave.get(k) ?? [] : [];
-    if (c.length > 1) { const clientes = c.filter((e) => !e.rel || e.rel === 'cliente'); if (clientes.length) c = clientes; }
+    if (c.length > 1) { const clientes = c.filter((e) => tieneRelacion(e.rel, 'cliente')); if (clientes.length) c = clientes; }
     if (c.length > 1) { const conDominio = c.filter((e) => e.dominio); if (conDominio.length) c = conDominio; }
     return c[0]?.id ?? null;
   };

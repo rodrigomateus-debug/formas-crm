@@ -4,8 +4,9 @@ import { http, qs, useMeta, useToast, useAsync, propsOf, OBJECTS, fmtDate, TagCh
 import { filaClic } from '../botones';
 import { Avatar, FilterRow, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
 import { Select } from '../Select';
+import SaludHub from './SaludHub';
 
-const TABS: Array<[string, string]> = [['users', 'Usuarios'], ['properties', 'Propiedades'], ['pipelines', 'Pipelines'], ['tags', 'Etiquetas'], ['integrations', 'Integraciones y Claude'], ['facturacion', 'Facturación'], ['inbound', 'Registro de entradas']];
+const TABS: Array<[string, string]> = [['users', 'Usuarios'], ['properties', 'Propiedades'], ['pipelines', 'Pipelines'], ['tags', 'Etiquetas'], ['integrations', 'Integraciones y Claude'], ['facturacion', 'Facturación'], ['inbound', 'Registro de entradas'], ['salud', 'Salud del Hub']];
 const TYPES: Array<[string, string]> = [['string', 'Texto corto'], ['text', 'Texto largo'], ['number', 'Número'], ['currency', 'Moneda'], ['date', 'Fecha'], ['datetime', 'Fecha y hora'], ['enum', 'Lista desplegable'], ['multienum', 'Selección múltiple'], ['bool', 'Sí / No'], ['email', 'Email'], ['phone', 'Teléfono'], ['url', 'Link'], ['owner', 'Usuario']];
 
 export default function Settings() {
@@ -21,6 +22,7 @@ export default function Settings() {
       {tab === 'integrations' && <Integrations />}
       {tab === 'facturacion' && <FacturacionConfig />}
       {tab === 'inbound' && <Inbound />}
+      {tab === 'salud' && <SaludHub />}
     </div>
   );
 }

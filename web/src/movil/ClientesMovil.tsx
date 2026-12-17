@@ -326,7 +326,7 @@ export function Actividad({ tipo, id, version }: { tipo: ObjectType; id: number;
 // Un campo en el celular: si es una lista corta, botones (se ven todas las opciones de una, sin abrir nada); si no, el
 // campo de siempre. Si es obligatorio, tocar de nuevo el elegido no lo vacía.
 // `registro`: las propiedades del registro que se edita; en la etapa de un pedido, solo las de su unidad y con su nombre.
-export function CampoMovil({ prop, tipo, valor, onChange, autoFocus, obligatorio, registro }: { prop: Property; tipo: ObjectType; valor: unknown; onChange: (v: unknown) => void; autoFocus?: boolean; obligatorio?: boolean; registro?: Record<string, any> }) {
+export function CampoMovil({ prop, tipo, valor, onChange, autoFocus, obligatorio, registro, registroId }: { prop: Property; tipo: ObjectType; valor: unknown; onChange: (v: unknown) => void; autoFocus?: boolean; obligatorio?: boolean; registro?: Record<string, any>; registroId?: number }) {
   if (prop.type === 'enum' && prop.options.length > 0 && prop.options.length <= 16) {
     const u = [registro?.unidad_de_negocio];
     const opciones = tipo === 'order' && prop.name === 'hs_pipeline_stage' && registro
@@ -339,7 +339,7 @@ export function CampoMovil({ prop, tipo, valor, onChange, autoFocus, obligatorio
       </div>
     );
   }
-  return <PropertyInput prop={prop} value={valor ?? ''} onChange={onChange} type={tipo} autoFocus={autoFocus && prop.type !== 'enum'} registro={registro} />;
+  return <PropertyInput prop={prop} value={valor ?? ''} onChange={onChange} type={tipo} autoFocus={autoFocus && prop.type !== 'enum'} registro={registro} registroId={registroId} />;
 }
 
 // Lo que pasó con un cliente. «Visita» primero: es lo que más hace una vendedora en la calle. Los resultados de una
@@ -412,7 +412,7 @@ export function EditarDato({ tipo, record, prop, obligatorio, onClose, onListo }
   return (
     <Hoja titulo={prop.label} onClose={onClose}>
       <form className="m-form" onSubmit={(e) => { e.preventDefault(); guardar(); }}>
-        <CampoMovil prop={prop} tipo={tipo} valor={valor} onChange={setValor} autoFocus obligatorio={requerido} registro={record.props} />
+        <CampoMovil prop={prop} tipo={tipo} valor={valor} onChange={setValor} autoFocus obligatorio={requerido} registro={record.props} registroId={record.id} />
         {requerido && <small className="muted">Es obligatorio: se puede cambiar, no dejar vacío.</small>}
         <button type="submit" className="btn primary m-grande" disabled={ocupado || (requerido && vacio)}>Guardar</button>
       </form>

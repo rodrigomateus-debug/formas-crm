@@ -479,6 +479,16 @@ const OTROS: Record<string, string> = {
   ai: 'application/postscript', eps: 'application/postscript', psd: 'image/vnd.adobe.photoshop', cdr: 'application/vnd.corel-draw', svg: 'image/svg+xml',
   dxf: 'image/vnd.dxf', heic: 'image/heic', tif: 'image/tiff', tiff: 'image/tiff', mp4: 'video/mp4', mov: 'video/quicktime',
 };
+// Qué es un archivo, mirando el contenido: una imagen o un PDF tienen que serlo de verdad; lo demás va por la extensión.
+// También lo usan los adjuntos de los encargos (encargoAdjuntos.ts).
+export function tipoArchivo(bytes: Uint8Array, nombre: string) {
+  const ext = (nombre.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? '').toLowerCase();
+  const mime = esJpeg(bytes) ? 'image/jpeg' : esPng(bytes) ? 'image/png' : esWebp(bytes) ? 'image/webp' : esGif(bytes) ? 'image/gif'
+    : esPdf(bytes) ? 'application/pdf' : OTROS[ext] ?? null;
+  if (!mime) throw new HttpError(415, `No se pueden adjuntar archivos .${ext || 'sin extensión'}. Van imágenes, PDF, planillas, documentos, ZIP y archivos de diseño.`);
+  return mime;
+}
+export { ARCHIVO_MAX, MIMES_IMAGEN };
 // Lo que se muestra en el CRM (el resto se descarga).
 export const seVe = (mime: string) => MIMES_IMAGEN.includes(mime) || mime === 'application/pdf';
 
@@ -492,10 +502,7 @@ export async function subirAdjunto(db: D1Database, ctx: Ctx, recordId: number, a
   const bytes = new Uint8Array(await archivo.arrayBuffer());
   if (!bytes.length) throw new HttpError(400, 'El archivo está vacío.');
   if (bytes.length > ARCHIVO_MAX) throw new HttpError(413, 'El archivo es muy pesado (más de 20 MB). Comprimilo o compartí el link de Drive.');
-  const ext = (archivo.name.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? '').toLowerCase();
-  const mime = esJpeg(bytes) ? 'image/jpeg' : esPng(bytes) ? 'image/png' : esWebp(bytes) ? 'image/webp' : esGif(bytes) ? 'image/gif'
-    : esPdf(bytes) ? 'application/pdf' : OTROS[ext] ?? null;
-  if (!mime) throw new HttpError(415, `No se pueden adjuntar archivos .${ext || 'sin extensión'}. Van imágenes, PDF, planillas, documentos, ZIP y archivos de diseño.`);
+  const mime = tipoArchivo(bytes, archivo.name);
   const dim = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 && n < 20000 ? n : null; };
   const nombre = (archivo.name || (mime === 'application/pdf' ? 'documento.pdf' : 'imagen')).replace(/[\r\n]/g, ' ').slice(0, 160);
   // De paso, los que alguien subió y nunca mandó (de hace más de un día).

@@ -116,7 +116,10 @@ interface ConfigProd { q: string; unidades: string[]; persona: string; vendedor?
   mensajes?: boolean;   // solo los PDV con mensajes, los de más discusión primero
   vacias?: boolean;   // tablero: colapsar las columnas vacías (Board.tsx, useColapso)
   agrupar?: AgruparProd;   // agrupar los PDV (en la tabla, un nivel más del árbol; en el tablero, las columnas)
-  orden?: Orden }     // cómo se ordenan los PDV (si no está, los más nuevos primero)
+  orden?: Orden;     // cómo se ordenan los PDV (si no está, los más nuevos primero)
+  // Las columnas que se sacaron de la tabla («Columnas»). Desde el 17/12/2026 van con la vista y cuentan como cambio
+  // (pedido de Rodrigo); una vista que no las tiene guardadas usa las de este navegador, como antes.
+  ocultas?: string[] }
 // Agrupar los PDV (pedido de Rodrigo del 20/11/2026): por unidad de negocio, vendedor, estado del PDV o cliente. En la
 // tabla es un nivel más del árbol (el grupo, sus PDV y los artículos de cada uno); en el tablero, las columnas (por
 // defecto, el estado).
@@ -134,7 +137,7 @@ const COLUMNAS_PROD: Array<[string, string]> = [['creado', 'Creado'], ['estado',
 const DEL_ARTICULO = ['proveedor', 'impresor', 'ingreso_proveedor', 'retiro_proveedor', 'egreso_impresor', 'retiro_impresor', 'ingreso_impresor'];
 const verCol = (ocultas: string) => { const o = ocultas.split(','); return (k: string) => !o.includes(k); };
 const normCols = (f?: FiltrosCol) => JSON.stringify(Object.entries(limpiar(f ?? {})).map(([k, x]) => [k, Array.isArray(x) ? [...x].sort() : x]));
-const normConfig = (c: Partial<ConfigProd>) => JSON.stringify([(c.q ?? '').trim(), [...(c.unidades ?? [])].sort(), c.persona ?? '', c.vendedor ?? '', c.cliente ?? '', !!c.cerrados, c.modo ?? 'lista', normCols(c.columnas), !!c.vacias, c.orden ?? ORDEN_BASE, c.agrupar ?? '', !!c.eventos, !!c.avanzar, !!c.mensajes]);
+const normConfig = (c: Partial<ConfigProd>) => JSON.stringify([(c.q ?? '').trim(), [...(c.unidades ?? [])].sort(), c.persona ?? '', c.vendedor ?? '', c.cliente ?? '', !!c.cerrados, c.modo ?? 'lista', normCols(c.columnas), !!c.vacias, c.orden ?? ORDEN_BASE, c.agrupar ?? '', !!c.eventos, !!c.avanzar, !!c.mensajes, [...(c.ocultas ?? [])].sort()]);
 
 // Cómo se ordenan los PDV (pedido de Rodrigo del 19/11/2026): por defecto, por fecha de creación, los más nuevos primero
 // (los que no tienen fecha, al final). Un clic en el encabezado «Creado» lo da vuelta; en «Real», por fecha de entrega
@@ -284,9 +287,11 @@ export default function ProduccionPage() {
   const [cliente, setCliente] = useState('');
   const [columnas, setColumnas] = useState<FiltrosCol>({});
   const [orden, setOrden] = useState<Orden>(ORDEN_BASE);
-  // Las columnas que se sacaron de la tabla («Columnas»; quedan en este navegador). Antes solo se elegía «Creado».
-  const [ocultas, setOcultas] = useState<string[]>(pref.ocultas ?? (pref.creado === false ? ['creado'] : []));
-  const cambiarOcultas = (x: string[]) => { setOcultas(x); guardarPref({ ocultas: x }); };
+  // Las columnas que se sacaron de la tabla («Columnas»). Se guardan con la vista («Guardar»), como el resto; las de este
+  // navegador (de antes del 17/12/2026) quedan solo para las pestañas que no las tienen guardadas.
+  const ocultasNavegador = useMemo(() => pref.ocultas ?? (pref.creado === false ? ['creado'] : []), [pref]);
+  const [ocultas, setOcultas] = useState<string[]>(ocultasNavegador);
+  const cambiarOcultas = (x: string[]) => setOcultas(x);
   const [agrupar, setAgrupar] = useState<AgruparProd>('');
   const [cerrados, setCerrados] = useState(false);
   // Solo los PDV con la entrega real (la del PDV o la de algún artículo abierto) después de la pactada.
@@ -518,10 +523,12 @@ export default function ProduccionPage() {
     if (c) {
       setUnidades(c.unidades?.length ? c.unidades : base); setPersona(c.persona ?? ''); setVendedor(c.vendedor ?? ''); setCliente(c.cliente ?? '');
       setCerrados(!!c.cerrados); setEventos(!!c.eventos); setAvanzar(!!c.avanzar); setConMensajes(!!c.mensajes); setBuscar(c.q ?? ''); setColumnas(c.columnas ?? {}); setOrden(c.orden ?? ORDEN_BASE); setAgrupar(c.agrupar ?? '');
+      setOcultas(c.ocultas ?? ocultasNavegador);
       if (c.modo) setModo(c.modo);
       setVacias(!!c.vacias);
     } else if (esFija(k)) {
       setUnidades(base); setPersona(k === 'mine' ? mios.persona : ''); setVendedor(k === 'mine' ? mios.vendedor : ''); setCliente(''); setColumnas({}); setCerrados(false); setEventos(false); setAvanzar(false); setConMensajes(false); setBuscar(''); setOrden(ORDEN_BASE); setAgrupar('');
+      setOcultas(ocultasNavegador);
       setVacias(!!leerPref().vacias);
     }
     // Una vista recién guardada que todavía no llegó: queda como se ve (es lo que se guardó).
@@ -539,9 +546,9 @@ export default function ProduccionPage() {
     if (base && esFija(activa) && defectos.leer(activa)) elegir(activa);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base]);
-  const actual: ConfigProd = { q: buscar, unidades: unidades ?? base ?? [], persona, vendedor, cliente, cerrados, ...(eventos ? { eventos: true } : {}), ...(avanzar ? { avanzar: true } : {}), ...(conMensajes ? { mensajes: true } : {}), modo, ...(Object.keys(limpiar(columnas)).length ? { columnas: limpiar(columnas) } : {}), ...(vacias ? { vacias: true } : {}), ...(orden !== ORDEN_BASE ? { orden } : {}), ...(agrupar ? { agrupar } : {}) };
+  const actual: ConfigProd = { q: buscar, unidades: unidades ?? base ?? [], persona, vendedor, cliente, cerrados, ...(eventos ? { eventos: true } : {}), ...(avanzar ? { avanzar: true } : {}), ...(conMensajes ? { mensajes: true } : {}), modo, ...(Object.keys(limpiar(columnas)).length ? { columnas: limpiar(columnas) } : {}), ...(vacias ? { vacias: true } : {}), ...(orden !== ORDEN_BASE ? { orden } : {}), ...(agrupar ? { agrupar } : {}), ocultas };
   // «Todos» y «Míos» sin nada guardado: limpias; lista o tablero y colapsar las vacías son de este navegador; «Míos» según el perfil (mios) (no cuentan como cambio).
-  const limpiaFija = (k: string): ConfigProd => ({ q: '', unidades: base ?? [], ...(k === 'mine' ? mios : { persona: '', vendedor: '' }), cerrados: false, modo, ...(vacias ? { vacias: true } : {}) });
+  const limpiaFija = (k: string): ConfigProd => ({ q: '', unidades: base ?? [], ...(k === 'mine' ? mios : { persona: '', vendedor: '' }), cerrados: false, modo, ...(vacias ? { vacias: true } : {}), ocultas: ocultasNavegador });
   // Los PDV en curso (algún producto sin entregar) que no se ven solo por la fecha de creación: se avisa, para que nada
   // abierto quede escondido sin saberlo.
   const fueraDeRango = useMemo(() => (v?.pdvs ?? []).filter((p) => !cumpleCreado(p.creado, columnas)
@@ -585,8 +592,8 @@ export default function ProduccionPage() {
         <BotonTraerPedidos onListo={cargar} />
       </div>
       <PestanasVistas tipo="produccion" vistas={vistas.data} pestanas={pestanas} guardarOrden={guardarOrden} activa={activa} onElegir={elegir}
-        recargar={vistas.reload} actual={actual} igual={(a, b) => !base || normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base })}
-        limpiaFija={limpiaFija} defectos={defectos} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, los listos para avanzar o los que tienen mensajes, la fecha de creación y la de entrega, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
+        recargar={vistas.reload} actual={actual} igual={(a, b) => !base || normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base, ocultas: b.ocultas ?? ocultasNavegador })}
+        limpiaFija={limpiaFija} defectos={defectos} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, los listos para avanzar o los que tienen mensajes, la fecha de creación y la de entrega, los filtros por columna, las columnas que se ven, el orden, si se ven los entregados y si se ve en lista o tablero." />
       {/* La barra de filtros: unidad, la persona (vendedor), lo propio (asignado, cliente, pasadas de lo pactado), ver lo
           terminado y los filtros por columna. El buscador va a la derecha de la fila de abajo. */}
       <div className="toolbar">

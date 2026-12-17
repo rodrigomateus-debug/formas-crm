@@ -40,6 +40,7 @@ import { pedidosDuplicados } from './pedidosfin';
 import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
 import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from './razones';
 import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoAEmpresa, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
+import { archivoDeJson, quitarAdjuntoEncargo, servirAdjuntoEncargo, subirAdjuntoEncargo } from './encargoAdjuntos';
 import { adjunto, bandeja, internos, borrarMensaje, conversacion, editarMensaje, escribir, marcarLeido, marcarNoLeido, quitarAdjunto, reaccionar, seguir, seVe, subirAdjunto } from './conversacion';
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { archivarTareasViejas, deshacerArchivoViejas, verTareasViejas } from './tareasViejas';
@@ -72,9 +73,10 @@ import { alertasNc, parecidasNc } from './ncRelacion';
 import { recordatoriosAhora } from './ncPlazos';
 import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
 import { Budget } from './budget';
-import { resumenDireccion } from './direccion';
+import { resumenDireccion, esDireccion } from './direccion';
 import { inicioProduccion } from './inicioprod';
 import { inicioVendedora } from './forecast';
+import { kpisEos, unidadesEosDe, UNIDADES_EOS, type UnidadEos } from './eos';
 import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type GuardarInput } from './direcciones';
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
@@ -89,6 +91,7 @@ import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaVi
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { adjuntoMail, mailCompleto } from './mailVista';
+import { erroresApi } from './errores';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const api = new Hono<App>();
@@ -96,7 +99,8 @@ export const api = new Hono<App>();
 // Mirando como otro usuario («Ver como», auth.ts) no se cambia nada: ni datos, ni lo leído, ni lo que sigue.
 api.use('*', async (c, next) => {
   const ctx = c.get('ctx');
-  if (ctx.realUser && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
+  // Avisar un error de la pantalla (errores.ts) no cambia datos: se anota a la persona de verdad.
+  if (ctx.realUser && !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method) && !(c.req.method === 'POST' && /^(?:\/api)?\/errores$/.test(c.req.path))) {
     throw new HttpError(403, `Estás viendo el CRM como ${ctx.user.name}: es solo para mirar. Volvé a tu usuario para hacer cambios.`, { ver_como: true });
   }
   await next();
@@ -115,6 +119,8 @@ const DEPOSITO_PUEDE: Array<[string, RegExp]> = [
   ['POST', /^(?:\/api)?\/deposito\/chat\/\d+(?:\/leido|\/adjuntos)?$/],
   ['GET', /^(?:\/api)?\/deposito\/adjuntos\/\d+$/],
   ['DELETE', /^(?:\/api)?\/mensaje-adjuntos\/\d+$/],
+  // Avisar un error de su pantalla (Salud del Hub, errores.ts).
+  ['POST', /^(?:\/api)?\/errores$/],
 ];
 api.use('*', async (c, next) => {
   const ctx = c.get('ctx');
@@ -181,6 +187,9 @@ api.use('*', async (c, next) => {
   }
   await next();
 });
+
+// Salud del Hub (errores.ts): la pantalla avisa sus errores y un administrador los mira y marca resueltos.
+api.route('/', erroresApi);
 
 async function hiddenPipelines(db: D1Database, ctx: Ctx) {
   const meta = new Meta(db);
@@ -1265,6 +1274,27 @@ api.get('/dashboard/vendedora', async (c) => {
   return c.json(await inicioVendedora(c.env.DB, owner === 'all' ? null : Number(owner === 'me' ? ctx.user.id : owner)));
 });
 
+// «EOS - KPIs» del Inicio comercial (eos.ts): estimación de los próximos 7 días, pedidos y ventas de los últimos 7 días, por
+// unidad (Formas Shop y NoEstres). Como /dashboard/vendedora: Ventas, lo suyo (el back office, también lo de quienes atiende);
+// administradores y Dirección, de quien elijan o de todo el equipo. Marketing y Producción no (no ven pedidos ni ventas).
+// Sin `unidades`, las de la persona (equipo principal y extras); de todo el equipo, las dos.
+api.get('/dashboard/eos', async (c) => {
+  const ctx = c.get('ctx');
+  if (esMarketing(ctx.user) || esOperaciones(ctx.user)) throw new HttpError(403, 'Los KPIs EOS son del Inicio comercial: no están en tu perfil.');
+  const q = c.req.query('owner');
+  const owner = esDireccion(ctx.user) ? q ?? 'me' : ownerInicio(ctx.user, q) ?? 'me';
+  const ownerId = owner === 'all' ? null : Number(owner === 'me' ? ctx.user.id : owner);
+  if (ownerId != null && !Number.isFinite(ownerId)) throw new HttpError(400, 'owner: id de usuario, «me» o «all».');
+  const persona = ownerId == null ? null : ownerId === ctx.user.id ? ctx.user
+    : await c.env.DB.prepare('SELECT team_id, extra_teams FROM users WHERE id = ?').bind(ownerId).first<{ team_id: number | null; extra_teams: string | null }>();
+  const suyas: UnidadEos[] = ownerId == null ? [...UNIDADES_EOS] : unidadesEosDe(persona);
+  const pedidas = (c.req.query('unidades') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const unidades = pedidas.length ? suyas.filter((k) => pedidas.includes(k)) : suyas;
+  const bloques = [];
+  for (const u of unidades) bloques.push(await kpisEos(c.env.DB, ownerId, u));
+  return c.json({ owner: ownerId ?? 'all', unidades: bloques });
+});
+
 // Inicio de Dirección (direccion.ts): solo para los usuarios con la marca «Dirección».
 api.get('/dashboard/direccion', async (c) => c.json(await resumenDireccion(c.env.DB, c.get('ctx'), c.req.query())));
 // Inicio de Producción (inicioprod.ts): pedidos, cumplimiento de lo pactado y tiempos de entrega. No se llama /produccion
@@ -2336,6 +2366,21 @@ const encargoVisible = async (c: { env: Env; get: (k: 'ctx') => Ctx }, id: numbe
 };
 api.get('/recorridos/encargos/:id', async (c) => c.json(await encargoVisible(c, Number(c.req.param('id')))));
 api.patch('/recorridos/encargos/:id', async (c) => c.json(await editarEncargo(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json())));
+// Fotos y archivos del encargo (encargoAdjuntos.ts): un formulario con `archivo` (la pantalla) o JSON con base64 o url (el
+// conector). Los permisos son los del encargo.
+api.post('/recorridos/encargos/:id/adjuntos', async (c) => {
+  const id = Number(c.req.param('id'));
+  if ((c.req.header('content-type') ?? '').includes('multipart/form-data')) {
+    const fd = await c.req.formData();
+    const archivo = fd.get('archivo');
+    if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo.');
+    return c.json(await subirAdjuntoEncargo(c.env, c.get('ctx'), id, archivo, { ancho: fd.get('ancho'), alto: fd.get('alto') }));
+  }
+  const b = await c.req.json().catch(() => ({}));
+  return c.json(await subirAdjuntoEncargo(c.env, c.get('ctx'), id, await archivoDeJson(b), {}));
+});
+api.get('/recorridos/encargos/adjuntos/:id', async (c) => servirAdjuntoEncargo(c.env, c.get('ctx').user, Number(c.req.param('id')), c.req.query('descargar') === '1'));
+api.delete('/recorridos/encargos/adjuntos/:id', async (c) => c.json(await quitarAdjuntoEncargo(c.env, c.get('ctx'), Number(c.req.param('id')))));
 api.post('/recorridos/encargos/:id/remito', async (c) => {
   await encargoVisible(c, Number(c.req.param('id')));
   return c.json(await numerarRemito(c.env.DB, c.get('ctx'), Number(c.req.param('id'))));

@@ -14,7 +14,8 @@ import { esTipo } from './destinos';
 import { anotarViaje, muestraDeEncargo, muestraParaViaje, viajesHechos, type Viaje as ViajeMuestra } from './muestras';
 import { zonaDe, type Zona } from '../../web/src/zonas';
 import { normalizarUbicacion } from '../../web/src/localidades';
-import { esProveedorSql } from './relacion';
+import { esProveedorSql, tieneRelacion } from './relacion';
+import { conAdjuntos } from './encargoAdjuntos';
 
 // Recorridos (pedido de Rodrigo del 13/11/2026): reemplaza la planilla «Recorridos» de Logística. Vendedoras, backoffice,
 // producción, compras y administración cargan lo que el chofer tiene que llevar o retirar un día (muestras, sobres,
@@ -72,7 +73,7 @@ const texto = (v: unknown, max: number) => (v == null ? null : String(v).replace
 export async function encargoPorId(db: D1Database, id: number) {
   const r = await db.prepare(`${SELECT_ENC} WHERE e.id = ?`).bind(id).first<EncargoFila>();
   if (!r) throw new HttpError(404, 'Ese encargo ya no está.');
-  return aEncargo(r);
+  return (await conAdjuntos(db, [aEncargo(r)]))[0];
 }
 
 // Quiénes de Logística se enteran cuando alguien carga o cambia algo para un día que ya tiene el recorrido armado (o
@@ -291,7 +292,7 @@ export async function listarEncargos(db: D1Database, user: User, q: { desde?: st
   else if (q.usuario) { conds.push('e.user_id = ?'); vals.push(q.usuario); }
   if (q.estado && ESTADOS.includes(q.estado as EstadoEnc)) { conds.push('e.estado = ?'); vals.push(q.estado); }
   const { results } = await db.prepare(`${SELECT_ENC} WHERE ${conds.join(' AND ')} ORDER BY e.fecha DESC, e.id DESC LIMIT 400`).bind(...vals).all<EncargoFila>();
-  return { desde, hasta, encargos: results.map(aEncargo) };
+  return { desde, hasta, encargos: await conAdjuntos(db, results.map(aEncargo)) };
 }
 
 // ---------- Destinos: una sola base ----------
@@ -348,7 +349,7 @@ export async function buscarDestinos(env: Env, user: User, q: string) {
     const dir = [c.address, c.city].filter(Boolean).join(', ') || null;
     // Una empresa con el mismo nombre y la misma dirección que un lugar de la libreta es ese lugar.
     if (out.some((o) => o.tipo === 'lugar' && mismoSitio({ nombre: o.nombre, direccion: o.direccion }, { nombre: c.name, direccion: dir }) && (!dir || !o.direccion || claveCalle(dir) === claveCalle(o.direccion)))) continue;
-    out.push({ tipo: 'empresa', key: `c:${c.id}`, nombre: c.name, direccion: dir, detalle: c.rel === 'proveedor' ? 'Proveedor' : 'Empresa del CRM', lugar_id: null, company_id: c.id, horario: c.horario });
+    out.push({ tipo: 'empresa', key: `c:${c.id}`, nombre: c.name, direccion: dir, detalle: tieneRelacion(c.rel, 'impresor') && !tieneRelacion(c.rel, 'proveedor') ? 'Impresor' : tieneRelacion(c.rel, 'proveedor') ? 'Proveedor' : 'Empresa del CRM', lugar_id: null, company_id: c.id, horario: c.horario });
   }
   for (const x of expresos.results) out.push({ tipo: 'expreso', key: `x:${x.id}`, nombre: x.nombre, direccion: x.direccion, detalle: 'Expreso', lugar_id: null, company_id: null });
   return { destinos: await decorar(db, out.slice(0, 30)) };
@@ -740,7 +741,7 @@ async function masVisitados(db: D1Database, user: User, excluir: Set<string>, cu
     else if (g.company_id) {
       const e = empresas.get(g.company_id);
       const dir = e ? [e.address, e.city].filter(Boolean).join(', ') : '';
-      if (e && dir && (!ventas || e.rel === 'proveedor')) o = { tipo: 'empresa', key: `c:${e.id}`, nombre: e.name, direccion: dir, detalle: null, lugar_id: null, company_id: e.id };
+      if (e && dir && (!ventas || tieneRelacion(e.rel, 'proveedor') || tieneRelacion(e.rel, 'impresor'))) o = { tipo: 'empresa', key: `c:${e.id}`, nombre: e.name, direccion: dir, detalle: null, lugar_id: null, company_id: e.id };
     }
     if (!o || excluir.has(o.key)) continue;
     const ya = porOpcion.get(o.key);

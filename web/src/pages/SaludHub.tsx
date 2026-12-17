@@ -1,0 +1,82 @@
+import { Fragment, useState } from 'react';
+import { http, qs, useAsync, useToast, fmtDate } from '../lib';
+import { ChipFiltro, MostrarOcultar } from '../botones';
+
+// Configuración → Salud del Hub (pedido de Rodrigo del 17/12/2026; docs/SALUD.md, src/worker/errores.ts): los errores que
+// tuvo el Hub, agrupados, para encontrarlos antes que quien los sufre. Solo administradores. Lo mismo lee la guardia de
+// Claude con salud_errores para proponer el arreglo en un PR.
+
+interface ErrorHub {
+  firma: string; origen: 'servidor' | 'pantalla' | 'tarea' | 'conector'; mensaje: string; detalle: string | null; ruta: string | null;
+  metodo: string | null; veces: number; primera: string; ultima: string; personas: string[]; ultimo_usuario: string | null;
+  navegador: string | null; resuelto_at: string | null; resuelto_por_nombre: string | null; nota: string | null; reabierto_at: string | null;
+}
+interface Respuesta { errores: ErrorHub[]; resumen: { abiertos: number; ultimas_24h: number; reaparecidos: number } }
+
+const ORIGEN: Record<ErrorHub['origen'], string> = { servidor: 'Servidor', pantalla: 'Pantalla', tarea: 'Tarea programada', conector: 'Claude' };
+const ESTADOS: Array<[string, string]> = [['abiertos', 'Abiertos'], ['resueltos', 'Resueltos'], ['todos', 'Todos']];
+
+export default function SaludHub() {
+  const toast = useToast();
+  const [estado, setEstado] = useState('abiertos');
+  const lista = useAsync(() => http<Respuesta>('GET', `/salud/errores${qs({ estado })}`), [estado]);
+  const [abierto, setAbierto] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const marcar = async (e: ErrorHub, resuelto: boolean) => {
+    setOcupado(e.firma);
+    try { await http('PATCH', `/salud/errores/${encodeURIComponent(e.firma)}`, { resuelto }); lista.reload(); toast(resuelto ? 'Marcado como resuelto' : 'Vuelve a estar abierto'); }
+    catch (err) { toast((err as Error).message, true); } finally { setOcupado(null); }
+  };
+  const r = lista.data?.resumen;
+  return (
+    <div className="stack">
+      <p className="muted" style={{ margin: 0 }}>
+        Lo que falló en el Hub: rutas del servidor, pantallas que se rompieron, tareas programadas y herramientas de Claude. El mismo error
+        con otro número cuenta como uno. Si un error resuelto vuelve a pasar, se reabre solo.
+      </p>
+      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        {ESTADOS.map(([k, l]) => <ChipFiltro key={k} on={estado === k} onClick={() => setEstado(k)}>{l}</ChipFiltro>)}
+        {r && <span className="small muted">{r.abiertos} abiertos · {r.ultimas_24h} en las últimas 24 h{r.reaparecidos ? ` · ${r.reaparecidos} volvieron a pasar` : ''}</span>}
+      </div>
+      {lista.error && <div className="small" style={{ color: 'var(--bad)' }}>{lista.error}</div>}
+      <div className="table-wrap"><table className="grid">
+        <thead><tr><th className="nosort">Dónde</th><th className="nosort">Error</th><th className="nosort">Veces</th><th className="nosort">Quiénes</th><th className="nosort">Última vez</th><th className="nosort" /></tr></thead>
+        <tbody>{lista.data?.errores.map((e) => (
+          <Fragment key={e.firma}>
+            <tr>
+              <td style={{ whiteSpace: 'nowrap' }}>
+                <span className="tag">{ORIGEN[e.origen]}</span>
+                <div className="small muted">{[e.metodo, e.ruta].filter(Boolean).join(' ')}</div>
+              </td>
+              <td style={{ maxWidth: 460, whiteSpace: 'normal', overflowWrap: 'anywhere' }}>
+                {e.reabierto_at && !e.resuelto_at && <span className="tag warn" style={{ marginRight: 6 }}>Volvió a pasar</span>}
+                {e.mensaje}
+                {e.nota && <div className="small muted">Nota: {e.nota}</div>}
+              </td>
+              <td>{e.veces}</td>
+              <td className="small" style={{ whiteSpace: 'normal', maxWidth: 180 }}>{e.personas.length ? e.personas.join(', ') : '—'}</td>
+              <td className="small" style={{ whiteSpace: 'nowrap' }}>{fmtDate(e.ultima, true)}<div className="muted">desde {fmtDate(e.primera, true)}</div></td>
+              <td style={{ whiteSpace: 'nowrap' }}>
+                <MostrarOcultar abierto={abierto === e.firma} onClick={() => setAbierto(abierto === e.firma ? null : e.firma)}>
+                  {abierto === e.firma ? 'Ocultar detalle' : 'Mostrar detalle'}
+                </MostrarOcultar>
+                <button type="button" className="btn sm" disabled={ocupado === e.firma} aria-busy={ocupado === e.firma} onClick={() => marcar(e, !e.resuelto_at)}>
+                  {ocupado === e.firma ? 'Guardando…' : e.resuelto_at ? 'Reabrir' : 'Resuelto'}
+                </button>
+              </td>
+            </tr>
+            {abierto === e.firma && (
+              <tr><td colSpan={6}>
+                {e.resuelto_at && <div className="small muted">Resuelto el {fmtDate(e.resuelto_at, true)}{e.resuelto_por_nombre ? ` por ${e.resuelto_por_nombre}` : ''}.</div>}
+                {e.navegador && <div className="small muted">Navegador: {e.navegador}</div>}
+                <pre className="small" style={{ whiteSpace: 'pre-wrap', margin: '6px 0 0', maxHeight: 320, overflow: 'auto' }}>{e.detalle || 'Sin más detalle.'}</pre>
+              </td></tr>
+            )}
+          </Fragment>
+        ))}</tbody>
+      </table>
+        {lista.data && !lista.data.errores.length && <div className="empty">{estado === 'abiertos' ? 'No hay errores abiertos.' : 'No hay errores en esta lista.'}</div>}
+      </div>
+    </div>
+  );
+}

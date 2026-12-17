@@ -1,4 +1,5 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { conAdjuntos, type AdjuntoEnc } from './encargoAdjuntos';
 import { hoyDePrueba } from './reloj';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
@@ -2019,8 +2020,10 @@ export async function rutaDelChofer(env: Env, user: User, chofer: string) {
           // Los talles de una prenda, en un renglón: «30 Campera Stone» con «XS 3 · S 4 · M 8…» (talles.ts).
           movimientos: juntarTalles(p.movimientos).map((x) => ({ id: x.movs[0].id, tipo: x.movs[0].tipo, npdv: x.movs[0].npdv, cliente: x.movs[0].tipo === 'entrega' ? null : x.movs[0].cliente,
             articulo: x.articulo, cantidad: x.cantidad, talles: x.talles, hecho: x.hecho })),
+          // Los adjuntos van sin la url del Hub: la app los pide a /hooks/chofer/api/encargos/adjuntos/:id con su link.
           encargos: p.encargos.map((e) => ({ id: e.id, llevar: e.llevar, retirar: e.retirar, desde: nombreBase(e.desde, r.bases), hacia: nombreBase(e.hacia, r.bases),
-            horario: e.horario, contacto: e.contacto, notas: e.notas, urgente: e.urgente, quien: e.quien, quien_foto: e.quien_foto ?? null, estado: e.estado })),
+            horario: e.horario, contacto: e.contacto, notas: e.notas, urgente: e.urgente, quien: e.quien, quien_foto: e.quien_foto ?? null, estado: e.estado,
+            adjuntos: (e.adjuntos ?? []).map((a) => ({ id: a.id, nombre: a.nombre, mime: a.mime, size: a.size, imagen: a.imagen })) })),
         })),
       };
     }),
@@ -2126,6 +2129,7 @@ export interface EncargoDia {
   bultos?: Bultos | null;   // los bultos que anotó Logística (cronograma_bultos, «enc:id»)
   ajeno?: boolean; zona?: string | null;   // para la vendedora, el encargo de otra persona (cronogramaVentas.ts)
   registro?: { id: number; tipo: 'deal' | 'order'; nombre: string } | null;   // el pedido o negocio al que va atado (record_id)
+  adjuntos?: AdjuntoEnc[];  // fotos y archivos (encargoAdjuntos.ts); sin el campo, no tiene
 }
 export interface EncargoFila {
   id: number; fecha: string; user_id: number | null; pedido_por: string | null; quien: string | null; quien_foto?: string | null; destino: string; direccion: string | null; lugar_id: number | null;
@@ -2157,7 +2161,7 @@ export async function encargosEntre(db: D1Database, desde: string, hasta: string
   const notas = await notasPara(db, encs.map((e) => ({ destino: { company_id: e.company_id, lugar_id: e.lugar_id, nombre: e.destino } })));
   const bultos = await bultosDe(db, encs.map((e) => `enc:${e.id}`));
   encs.forEach((e, i) => { if (notas[i].length) e.anotaciones = notas[i]; const b = bultos.get(`enc:${e.id}`); if (b) e.bultos = b; });
-  return encs;
+  return conAdjuntos(db, encs);
 }
 export async function lugaresPorId(db: D1Database, ids: Array<number | null>) {
   const l = [...new Set(ids.filter((x): x is number => !!x))];

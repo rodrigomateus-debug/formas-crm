@@ -32,8 +32,10 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Tableros** (`analiticasMcp.ts`): `tablero` (Inicio, Inicio de la vendedora, Dirección, Inicio de Producción y
   Rendimiento), con los mismos números que cada uno ve en su pantalla: Ventas lo suyo, Dirección solo con esa marca,
   Rendimiento Logística y admin.
+- **EOS - KPIs** (`analiticasMcp.ts`, `eos.ts`): `kpis_eos`, el bloque de Formas Shop y NoEstrés del Inicio comercial
+  (estimación de 7 días, pedidos y ventas de los últimos 7 días), con los permisos de `/dashboard/eos`.
 - **Recorridos y choferes** (`recorridosMcp.ts`): `recorridos_agenda`, `recorridos_encargos`, `recorridos_pedir`,
-  `recorridos_editar` (estado, juntar paradas), `recorridos_remito`, `recorridos_destinos`, `recorridos_guardar_destino`,
+  `recorridos_editar` (estado, juntar paradas), `recorridos_adjuntar` (fotos y archivos del encargo), `recorridos_remito`, `recorridos_destinos`, `recorridos_guardar_destino`,
   `choferes` y `chofer_camioneta`. Cada uno pide y ve lo suyo (Ventas, también lo de quien atiende); Logística organiza
   todo y carga las camionetas. Los links y códigos de la app de los choferes y la configuración de remitos quedan solo en
   pantalla (son credenciales y configuración).
@@ -54,6 +56,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `desactivar_enlace_documento` (quien lo creó o admin). Subir el PDF y la tapa quedan en pantalla.
 - **Menú lateral** (`menuMcp.ts`): `menu_lateral` (cómo lo ve el usuario: grupos, orden y ocultas) y `menu_lateral_guardar`
   (orden u ocultos de un grupo, o `volver_a_como_viene`). Cada uno solo el suyo y solo secciones de su perfil.
+- **Salud del Hub** (`saludMcp.ts`, [SALUD.md](SALUD.md)): `salud_errores` (errores del servidor, la pantalla, las tareas
+  y el conector, agrupados) y `salud_error_marcar` (resuelto o reabrir, con nota). Solo administradores.
 - **Configuración** (`configuracionMcp.ts`): `configuracion`, solo para mirar y solo administradores (integraciones,
   Gmail, calendario, agente de facturación, remitos de Recorridos, usuarios y cuánto tiene cada uno). Cambiarla, los
   tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.

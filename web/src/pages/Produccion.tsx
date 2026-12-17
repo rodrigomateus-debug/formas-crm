@@ -58,6 +58,8 @@ interface Pdv extends Articulo {
   creado: string | null;   // fecha de creación del PDV: la del pedido de venta en Finnegans o el alta en ClickUp (produccion.ts)
 fotos_reales?: FotoRealPdv[];   // las «Foto real» que sacó el depósito a sus productos al salir o al entrar (Rodrigo 16/12/2026)
 bultos?: TotalBultosPdv | null;   // el total de bultos del PDV, de todas sus tarjetas del Cronograma (Rodrigo 16/12/2026)
+  // Cuántos mensajes tiene el pedido (produccion.ts, mensajesDePedidos): conversación y, para el equipo, el chat interno.
+  mensajes?: { total: number; conversacion: number; interno: number; ultimo: string } | null;
     evento?: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO): «★ Evento» en la fila, la tarjeta y el filtro «Solo eventos»
     // Listo para avanzar (produccion.ts, esParaAvanzar): pedido en «Listo para producción» sin ningún producto movido de «pdv».
     // «Para avanzar · hace 2 días» en la fila y la tarjeta, primero en la lista y el filtro «Listos para avanzar».
@@ -106,7 +108,9 @@ const CERRADOS = ['entregados', 'anulado'];
 // Lo que guarda una vista de Producción (pestañas, como en Pedidos): búsqueda, unidades, a quién está asignado, vendedor,
 // cliente, si se ven los entregados y lista o tablero.
 // También los filtros por columna (ProduccionFiltros.tsx: familia, subfamilia, estado, cantidad, fechas, proveedor, impresor).
-interface ConfigProd { q: string; unidades: string[]; persona: string; vendedor?: string; cliente?: string; cerrados: boolean; eventos?: boolean; avanzar?: boolean; modo: 'lista' | 'tablero'; columnas?: FiltrosCol;
+interface ConfigProd { q: string; unidades: string[]; persona: string; vendedor?: string; cliente?: string; cerrados: boolean; eventos?: boolean; avanzar?: boolean;
+  modo: 'lista' | 'tablero'; columnas?: FiltrosCol;
+  mensajes?: boolean;   // solo los PDV con mensajes, los de más discusión primero
   vacias?: boolean;   // tablero: colapsar las columnas vacías (Board.tsx, useColapso)
   agrupar?: AgruparProd;   // agrupar los PDV (en la tabla, un nivel más del árbol; en el tablero, las columnas)
   orden?: Orden }     // cómo se ordenan los PDV (si no está, los más nuevos primero)
@@ -127,7 +131,7 @@ const COLUMNAS_PROD: Array<[string, string]> = [['creado', 'Creado'], ['estado',
 const DEL_ARTICULO = ['proveedor', 'impresor', 'ingreso_proveedor', 'retiro_proveedor', 'egreso_impresor', 'retiro_impresor', 'ingreso_impresor'];
 const verCol = (ocultas: string) => { const o = ocultas.split(','); return (k: string) => !o.includes(k); };
 const normCols = (f?: FiltrosCol) => JSON.stringify(Object.entries(limpiar(f ?? {})).map(([k, x]) => [k, Array.isArray(x) ? [...x].sort() : x]));
-const normConfig = (c: Partial<ConfigProd>) => JSON.stringify([(c.q ?? '').trim(), [...(c.unidades ?? [])].sort(), c.persona ?? '', c.vendedor ?? '', c.cliente ?? '', !!c.cerrados, c.modo ?? 'lista', normCols(c.columnas), !!c.vacias, c.orden ?? ORDEN_BASE, c.agrupar ?? '', !!c.eventos, !!c.avanzar]);
+const normConfig = (c: Partial<ConfigProd>) => JSON.stringify([(c.q ?? '').trim(), [...(c.unidades ?? [])].sort(), c.persona ?? '', c.vendedor ?? '', c.cliente ?? '', !!c.cerrados, c.modo ?? 'lista', normCols(c.columnas), !!c.vacias, c.orden ?? ORDEN_BASE, c.agrupar ?? '', !!c.eventos, !!c.avanzar, !!c.mensajes]);
 
 // Cómo se ordenan los PDV (pedido de Rodrigo del 19/11/2026): por defecto, por fecha de creación, los más nuevos primero
 // (los que no tienen fecha, al final). Un clic en el encabezado «Creado» lo da vuelta; en «Real», por fecha de entrega
@@ -135,6 +139,17 @@ const normConfig = (c: Partial<ConfigProd>) => JSON.stringify([(c.q ?? '').trim(
 type Orden = 'creado_desc' | 'creado_asc' | 'entrega';
 const ORDEN_BASE: Orden = 'creado_desc';
 const porNumero = (a: Pdv, b: Pdv) => Number(a.npdv ?? 0) - Number(b.npdv ?? 0);
+// Cuántos mensajes tiene el pedido, como el «💬 11» de ClickUp (Rodrigo 17/12/2026): para ver los PDV con más discusión.
+// Suma la conversación y, para Producción, Logística, Depósito y admin, el chat «🔒 Interno». Sin mensajes, nada. Va
+// fuera del texto que se corta con «…» (regla del 10/12, como «★ Evento»).
+const mensajesDe = (p: Pdv) => p.mensajes?.total ?? 0;
+function ChipMensajes({ m }: { m?: Pdv['mensajes'] }) {
+  if (!m?.total) return null;
+  const n = (x: number) => `${x} ${x === 1 ? 'mensaje' : 'mensajes'}`;
+  const titulo = m.conversacion && m.interno ? `${n(m.total)}: ${m.conversacion} en la conversación y ${m.interno} en el chat interno`
+    : m.interno ? `${n(m.total)} en el chat interno` : `${n(m.total)} en la conversación`;
+  return <span className="chip-mensajes" title={titulo} aria-label={titulo}><Icon name="chat" size={12} />{m.total}</span>;
+}
 // El total de bultos del PDV (lo que sale y lo que entra, de todas sus tarjetas del Cronograma), en la fila y en la tarjeta.
 function ChipBultosPdv({ t }: { t?: TotalBultosPdv | null }) {
   const txt = textoTotalPdv(t);
@@ -277,6 +292,8 @@ export default function ProduccionPage() {
   const [eventos, setEventos] = useState(false);
   // Solo los listos para avanzar: los que Producción todavía no arrancó (pedido de Rodrigo del 16/12/2026).
   const [avanzar, setAvanzar] = useState(false);
+  // Solo los que tienen mensajes, los de más discusión primero (Rodrigo 17/12/2026).
+  const [conMensajes, setConMensajes] = useState(false);
   const [buscar, setBuscar] = useState('');
   const q = useDebounced(buscar, 150);
   const [v, setV] = useState<Vista | null>(null);
@@ -318,7 +335,8 @@ export default function ProduccionPage() {
   const ponerPdv = (r: { pdv: Pdv | null }, ultimo: boolean, consulta: number) => {
     if (!ultimo) return;
     if (consulta !== numeroCarga.current) { recargar.current(); return; }
-    if (r.pdv) setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
+    // Lo que no vuelve al editar (bultos, fotos reales, mensajes) queda como estaba.
+    if (r.pdv) setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? { ...p, ...r.pdv! } : p)) });
   };
   // Las unidades por defecto llegan con la primera carga: no se vuelve a traer lo mismo (entraba dos veces seguidas y la
   // lista se redibujaba entera, como si se trabara).
@@ -443,11 +461,12 @@ export default function ProduccionPage() {
       if (cliente && (p.cliente ?? '') !== cliente) return false;
       if (eventos && !p.evento) return false;
       if (avanzar && !p.para_avanzar) return false;
+      if (conMensajes && !mensajesDe(p)) return false;
       if (pasadas) { const pac = p.entrega_prometida?.slice(0, 10); if (!pasada(pac, p.entrega_real) && !p.articulos.some((a) => !CERRADOS.includes(a.estado) && pasada(pac, a.entrega_real))) return false; }
       if (!t) return true;
       return [p.npdv, p.cliente, p.vendedor, p.pedido, ...p.articulos.map((a) => a.nombre), ...(p.nps ?? [])].some((x) => String(x ?? '').toLowerCase().includes(t));
-    }).sort((a, b) => primeroParaAvanzar(a, b) || ORDENES[orden](a, b));
-  }, [v, q, persona, vendedor, cliente, pasadas, eventos, avanzar, columnas, ctxFiltros, yo?.clickup_id, meta, orden]);
+    }).sort((a, b) => (conMensajes ? mensajesDe(b) - mensajesDe(a) : 0) || primeroParaAvanzar(a, b) || ORDENES[orden](a, b));
+  }, [v, q, persona, vendedor, cliente, pasadas, eventos, avanzar, conMensajes, columnas, ctxFiltros, yo?.clickup_id, meta, orden]);
   // Cuántos listos para avanzar hay entre los PDV que se cargaron (para el botón «Listos para avanzar»).
   const paraAvanzar = useMemo(() => (v ? v.pdvs.filter((p) => p.para_avanzar).length : 0), [v]);
   // Las opciones de vendedor y cliente: las que hay en los PDV que se ven (con las unidades, «entregados» y las fechas elegidas).
@@ -485,11 +504,11 @@ export default function ProduccionPage() {
     const c = vista?.config ?? (esFija(k) ? defectos.leer(k) : undefined);
     if (c) {
       setUnidades(c.unidades?.length ? c.unidades : base); setPersona(c.persona ?? ''); setVendedor(c.vendedor ?? ''); setCliente(c.cliente ?? '');
-      setCerrados(!!c.cerrados); setEventos(!!c.eventos); setAvanzar(!!c.avanzar); setBuscar(c.q ?? ''); setColumnas(c.columnas ?? {}); setOrden(c.orden ?? ORDEN_BASE); setAgrupar(c.agrupar ?? '');
+      setCerrados(!!c.cerrados); setEventos(!!c.eventos); setAvanzar(!!c.avanzar); setConMensajes(!!c.mensajes); setBuscar(c.q ?? ''); setColumnas(c.columnas ?? {}); setOrden(c.orden ?? ORDEN_BASE); setAgrupar(c.agrupar ?? '');
       if (c.modo) setModo(c.modo);
       setVacias(!!c.vacias);
     } else if (esFija(k)) {
-      setUnidades(base); setPersona(k === 'mine' ? mios.persona : ''); setVendedor(k === 'mine' ? mios.vendedor : ''); setCliente(''); setColumnas({}); setCerrados(false); setEventos(false); setAvanzar(false); setBuscar(''); setOrden(ORDEN_BASE); setAgrupar('');
+      setUnidades(base); setPersona(k === 'mine' ? mios.persona : ''); setVendedor(k === 'mine' ? mios.vendedor : ''); setCliente(''); setColumnas({}); setCerrados(false); setEventos(false); setAvanzar(false); setConMensajes(false); setBuscar(''); setOrden(ORDEN_BASE); setAgrupar('');
       setVacias(!!leerPref().vacias);
     }
     // Una vista recién guardada que todavía no llegó: queda como se ve (es lo que se guardó).
@@ -507,7 +526,7 @@ export default function ProduccionPage() {
     if (base && esFija(activa) && defectos.leer(activa)) elegir(activa);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [base]);
-  const actual: ConfigProd = { q: buscar, unidades: unidades ?? base ?? [], persona, vendedor, cliente, cerrados, ...(eventos ? { eventos: true } : {}), ...(avanzar ? { avanzar: true } : {}), modo, ...(Object.keys(limpiar(columnas)).length ? { columnas: limpiar(columnas) } : {}), ...(vacias ? { vacias: true } : {}), ...(orden !== ORDEN_BASE ? { orden } : {}), ...(agrupar ? { agrupar } : {}) };
+  const actual: ConfigProd = { q: buscar, unidades: unidades ?? base ?? [], persona, vendedor, cliente, cerrados, ...(eventos ? { eventos: true } : {}), ...(avanzar ? { avanzar: true } : {}), ...(conMensajes ? { mensajes: true } : {}), modo, ...(Object.keys(limpiar(columnas)).length ? { columnas: limpiar(columnas) } : {}), ...(vacias ? { vacias: true } : {}), ...(orden !== ORDEN_BASE ? { orden } : {}), ...(agrupar ? { agrupar } : {}) };
   // «Todos» y «Míos» sin nada guardado: limpias; lista o tablero y colapsar las vacías son de este navegador; «Míos» según el perfil (mios) (no cuentan como cambio).
   const limpiaFija = (k: string): ConfigProd => ({ q: '', unidades: base ?? [], ...(k === 'mine' ? mios : { persona: '', vendedor: '' }), cerrados: false, modo, ...(vacias ? { vacias: true } : {}) });
   // Los PDV en curso (algún producto sin entregar) que no se ven solo por la fecha de creación: se avisa, para que nada
@@ -554,7 +573,7 @@ export default function ProduccionPage() {
       </div>
       <PestanasVistas tipo="produccion" vistas={vistas.data} pestanas={pestanas} guardarOrden={guardarOrden} activa={activa} onElegir={elegir}
         recargar={vistas.reload} actual={actual} igual={(a, b) => !base || normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base })}
-        limpiaFija={limpiaFija} defectos={defectos} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos o los listos para avanzar, la fecha de creación y la de entrega, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
+        limpiaFija={limpiaFija} defectos={defectos} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, los listos para avanzar o los que tienen mensajes, la fecha de creación y la de entrega, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
       {/* La barra de filtros: unidad, la persona (vendedor), lo propio (asignado, cliente, pasadas de lo pactado), ver lo
           terminado y los filtros por columna. El buscador va a la derecha de la fila de abajo. */}
       <div className="toolbar">
@@ -591,6 +610,9 @@ export default function ProduccionPage() {
             movió de «pdv»). Aparece si hay alguno (o si está prendido). */}
         {(avanzar || paraAvanzar > 0) && <ChipFiltro on={avanzar} onClick={() => setAvanzar(!avanzar)}
           title="Los pedidos que el comercial pasó a «Listo para producción» y que Producción todavía no avanzó: dejan de estar acá cuando un producto pasa a otro estado">Listos para avanzar{paraAvanzar ? ` (${paraAvanzar})` : ''}</ChipFiltro>}
+        {/* Los de más discusión (Rodrigo 17/12/2026): solo los que tienen mensajes, los que más tienen primero. */}
+        <ChipFiltro on={conMensajes} onClick={() => setConMensajes(!conMensajes)}
+          title="Solo los PDV cuyo pedido tiene mensajes, los de más discusión primero">Con mensajes</ChipFiltro>
         {v && <FiltroCreado f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
         {v && <FiltroEntrega f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
         <ChipFiltro on={cerrados} onClick={() => setCerrados(!cerrados)}
@@ -1254,7 +1276,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
                   {p.record_id ? <Link to={recordUrl('order', p.record_id)}><b>PDV {p.npdv}</b></Link> : <b>PDV {p.npdv}</b>}
                   <span className="muted"> · {p.cliente ?? 'Sin cliente'}</span>
                 </span>
-                {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+                {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
               </div>
               <div className="small muted ellipsis">
                 <Vendedor p={p} />
@@ -1767,7 +1789,7 @@ function ResumenPdvFijo({ p, v, onAbrir, onCerrar }: { p: Pdv; v: Vista; onAbrir
     <div className="prod-fijo" role="status">
       {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
       <b className="prod-npdv">PDV {p.npdv ?? '—'}</b>
-      {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+      {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
       <span className="ellipsis prod-fijo-cliente">{p.cliente ?? 'Sin cliente'}</span>
       <span className="muted small">{productos.length === 1 ? '1 producto' : `${productos.length} productos`}{estados.length > 1 ? ` en ${estados.length} estados` : ''}:</span>
       {/* Clic en un estado: lleva a la tarjeta (la columna puede estar lejos o más abajo). */}
@@ -1800,7 +1822,7 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
           onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onAbrir(p); } }}>PDV {p.npdv}</Link>
           : <span className="prod-npdv">PDV {p.npdv ?? '—'}</span>}
         <span className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</span>
-        {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+        {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
         {total > 1 && <span className="small muted prod-de" title={`Producto ${pos} de ${total} del PDV ${p.npdv ?? ''}`}>{pos} de {total}</span>}
       </div>
       <div className="prod-hijos">
@@ -1828,7 +1850,7 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
         <div className="row" style={{ gap: 6, minWidth: 0 }}>
           {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
           {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv">PDV {p.npdv}</Link> : <span className="prod-npdv">PDV {p.npdv}</span>}
-          {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
+          {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
           <span className="grow" />
           {p.total > 0 && <span className={`prod-avance${listo ? ' ok' : ''}`} title={`${p.listos} de ${p.total} artículos listos`}>{p.listos}/{p.total}</span>}
         </div>

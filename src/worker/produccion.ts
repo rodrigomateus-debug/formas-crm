@@ -10,7 +10,7 @@ import { TAREAS_SERVICIO_SQL, tareasServicio } from './servicios';
 import { admiteNotas, resumenNotas, skusDeArticulos, type ResumenNotas } from './notasproducto';
 import { costosLogoDeArticulos, type CostoLogo } from './costoslogo';
 import { ocsDeCodigo, ocsDePedidos, sinCodigos, type OcRef } from './ordenescompra';
-import { conPerfilSql, tienePerfil } from './alcance';
+import { conPerfilSql, equipoInterno, tienePerfil, visibleSql } from './alcance';
 import { recalcularTallesPdvs } from './tallesdb';
 import { etapaDesdeProduccion, tareaDelHub, type TareaNueva } from './produccionhub';
 import { compararTalles, costoLogoDeGrupo, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION, type CostoLogoTalles } from './talles';
@@ -621,6 +621,7 @@ export interface PdvVista extends ArticuloVista {
   // lo que sale al cliente (sus entregas) y lo que entra (ingresos y retiros), de cronograma_bultos. Sin nada, null.
   bultos?: TotalBultos | null;
   fotos_reales?: FotoRealPdv[];   // las «Foto real» que sacó el depósito a sus productos al salir o al entrar (deposito_foto)
+  mensajes?: MensajesPdv | null;   // cuántos mensajes tiene el pedido (mensajesDePedidos); sin ninguno, null
   grupos: Record<string, GrupoVista>;   // los productos con talles de sus artículos, por la clave del grupo
   nps?: string[];   // los NP del proveedor de sus artículos, sin repetir (npproveedor.ts)
 }
@@ -839,7 +840,9 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   const nps = await npsDe(db, conPedido);
   const totales = await bultosDePdvs(db, pdvs.map((p) => p.task_id));
   const fotosReales = await fotosRealesDePdvs(db, pdvs.map((p) => p.task_id));
-  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [] }))
+  const charlas = await mensajesDePedidos(db, user, pdvs.map((p) => p.record_id));
+  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [],
+    mensajes: (p.record_id && charlas.get(p.record_id)) || null }))
     .sort((a, b) => (a.entrega_real ?? a.entrega_prometida ?? '9999').localeCompare(b.entrega_real ?? b.entrega_prometida ?? '9999') || Number(a.npdv) - Number(b.npdv));
   return { pdvs: out, ...(await referencias(db)), config: cfg, unidades, puede_editar: puedeEditarProduccion(user) };
 }
@@ -1234,6 +1237,30 @@ export const PRODUCCION_TARJETA_SQL = `,
         AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')} AND ${NO_KIT('pr')})
       - (SELECT COUNT(DISTINCT ${PRODUCTO_SQL('pr')}) FROM produccion pr WHERE pr.record_id = r.id AND pr.es_pdv = 0 AND pr.estado NOT IN ('anulado', 'anulada', 'cancelado')
         AND pr.estado NOT IN ('listo para entergar', 'listo para entregar', 'entregados') AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')} AND ${NO_KIT('pr')}) AS prod_listos`;
+
+// ---------- Cuántos mensajes tiene cada pedido (Rodrigo 17/12/2026: «el iconito con la cantidad, como ClickUp») ----------
+// Para ver de un vistazo los PDV con más discusión. Cuenta los mensajes que escribió la gente en el pedido, sin los borrados:
+// los de su conversación (la pestaña «Todos») y, solo para el equipo interno (Producción, Logística, Depósito y admin), los
+// del chat «🔒 Interno». A quien no es del equipo no se le cuentan los internos (ni se le dice que hay), y la conversación
+// solo se cuenta en los pedidos que puede ver (visibleSql), como al abrirlos. Los cambios de estado y los avisos
+// automáticos no son mensajes: no suman.
+export interface MensajesPdv { total: number; conversacion: number; interno: number; ultimo: string }
+export async function mensajesDePedidos(db: D1Database, user: User, ids: Array<number | null>): Promise<Map<number, MensajesPdv>> {
+  const out = new Map<number, MensajesPdv>();
+  const lista = [...new Set(ids.filter((n): n is number => Number.isInteger(n) && (n as number) > 0))];
+  if (!lista.length) return out;
+  const eq = equipoInterno(user);
+  const { results } = await db.prepare(`SELECT m.record_id, SUM(CASE WHEN COALESCE(m.interno, 0) = 0 THEN 1 ELSE 0 END) AS conversacion,
+      SUM(CASE WHEN m.interno = 1 THEN 1 ELSE 0 END) AS interno, MAX(m.created_at) AS ultimo
+    FROM mensajes m JOIN records r ON r.id = m.record_id AND r.archived = 0
+    WHERE m.record_id IN (SELECT value FROM json_each(?1)) AND m.borrado_at IS NULL ${eq ? '' : 'AND COALESCE(m.interno, 0) = 0'} AND ${visibleSql('r', user)}
+    GROUP BY m.record_id`).bind(JSON.stringify(lista)).all<{ record_id: number; conversacion: number; interno: number; ultimo: string }>();
+  for (const r of results) {
+    const total = (r.conversacion ?? 0) + (r.interno ?? 0);
+    if (total) out.set(r.record_id, { total, conversacion: r.conversacion ?? 0, interno: r.interno ?? 0, ultimo: r.ultimo });
+  }
+  return out;
+}
 
 // ---------- Las «Foto real» del depósito de cada PDV (Rodrigo 16/12/2026) ----------
 // Una por producto al salir y al entrar (deposito_foto, en el movimiento «tarea:tipo»). La imagen se ve por /deposito/adjuntos.

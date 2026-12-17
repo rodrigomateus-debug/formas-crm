@@ -1,0 +1,219 @@
+/* La película corre dentro de su propio marco. El iris nunca tapa el resto del Hub. */
+.chispin-steamboat {
+  --sb-tinta: #191918;
+  --sb-papel: #fff6df;
+  position: fixed;
+  z-index: 305;
+  color: var(--sb-papel);
+  cursor: pointer;
+  user-select: none;
+  font-family: 'Montserrat', sans-serif;
+}
+.chispin-steamboat.sb-sala {
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgb(19 17 16 / 74%);
+  animation: sb-entra .2s ease-out, sb-sale .24s calc(var(--sb-ms) - 240ms) forwards;
+}
+.sb-mini {
+  right: 20px;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  animation: sb-entra .18s ease-out;
+}
+.sb-pelicula {
+  position: relative;
+  width: min(880px, 94vw, max(265px, calc((100dvh - 247px) * 1.96)));
+  max-height: calc(100dvh - 18px);
+  padding: 8px;
+  border-radius: 18px;
+  background: var(--sb-tinta);
+  box-shadow: inset 0 0 0 1px #fff6df87, 0 16px 66px #0006, 0 5px 12px #0003;
+  container-type: inline-size;
+}
+.sb-mini .sb-pelicula { width: min(var(--sb-ancho, 400px), calc(100vw - 32px), max(262px, calc((100dvh - 206px) * 1.96))); }
+[data-travesia="silbido"] { --sb-ancho: 320px; }
+[data-travesia="gaviotas"] { --sb-ancho: 350px; }
+[data-travesia="peces"] { --sb-ancho: 375px; }
+[data-travesia="regata"] { --sb-ancho: 425px; }
+[data-travesia="tren"] { --sb-ancho: 450px; }
+.sb-plano {
+  position: relative;
+  aspect-ratio: 880 / 448;
+  overflow: hidden;
+  border: 1px solid #fff6df99;
+  border-radius: 12px 12px 4px 4px;
+  isolation: isolate;
+  background: var(--sb-tinta);
+}
+.sb-plano::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  box-shadow: inset 0 0 8cqw #24211775;
+  background: repeating-linear-gradient(90deg,transparent 0 113px,#fff6df24 114px,transparent 115px 318px);
+  animation: sb-cinta .82s steps(7) infinite;
+}
+.sb-iris, .sb-barco, .sb-barco svg, .sb-fondo { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sb-iris {
+  background: #8e8b82;
+  animation: sb-abre .32s ease-out, sb-cierra .46s ease-in calc(var(--sb-ms) - 540ms) forwards;
+}
+.sb-barco svg { overflow: visible; }
+.sb-barco { animation: sb-mecer 2.3s ease-in-out infinite alternate; transform-origin: 50% 90%; }
+.sb-timon { position: absolute; left: 26.13636%; top: 4.91071%; width: 47.72727%; height: auto; }
+.sb-cuerda { animation: sb-tiron .32s 7.304s forwards; }
+.sb-coro { position: absolute; width: 47.72727%; left: 26.13636%; top: 5%; height: auto; }
+.sb-nota { position: absolute; top: 35%; left: 43%; font: bold 5cqw/1 Georgia, serif; color: #242421; opacity: 0; animation: sb-nota 1.17s ease-out; }
+.sb-nota:nth-child(odd) { left: 42%; animation-duration: 1.44s; font-size: 4cqw; }
+.sb-cartel {
+  margin-top: 6px;
+  padding: 13px 16px 10px;
+  text-align: center;
+  border: 3px double #fff6df88;
+  border-radius: 3px 3px 12px 12px;
+  background: radial-gradient(ellipse at 50% 100%,#33312c,transparent 76%);
+  overflow: hidden;
+}
+.sb-firma, .sb-venta, .sb-controles, .sb-controles button { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.sb-firma { font-size: clamp(10px, 1.55cqw, 13px); letter-spacing: .2em; font-weight: 800; text-transform: uppercase; }
+.sb-firma::before, .sb-firma::after { content: ''; width: 12%; height: 5px; border-block: 1px solid #fff6dfa6; }
+.sb-firma svg { width: 2.2em; }
+.sb-cartel strong {
+  display: block;
+  margin: .09em 0 .16em;
+  font: bold clamp(22px, 7.3cqw, 55px)/1.12 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.035em;
+  color: var(--sb-papel);
+  text-shadow: 1px 2px var(--sb-tinta), 1px 3px #fff6df66;
+}
+.sb-venta { font-family: 'Poppins', sans-serif; font-size: clamp(13px, 2.5cqw, 18px); line-height: 1.45; }
+.sb-venta b { flex-shrink: 0; max-width: 60%; }
+.sb-venta b + span { border-left: 1px solid #fff6df70; padding-left: 10px; }
+.sb-venta span, .sb-venta b, .sb-cartel em { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.sb-cartel em { display: block; font: italic clamp(15px, 3cqw, 21px)/1.25 Georgia, serif; margin-top: 5px; }
+.sb-controles { margin-top: 5px; }
+.sb-controles button {
+  min-height: 38px;
+  padding: 0 12px;
+  gap: 6px;
+  border-radius: 22px;
+  border: 1px solid #fff6df57;
+  color: var(--sb-papel);
+  background: transparent;
+  font: 600 13px 'Poppins', sans-serif;
+  cursor: pointer;
+}
+.sb-controles button:hover, .sb-controles button:focus-visible { background: var(--sb-papel); color: var(--sb-tinta); outline: 2px solid var(--sb-tinta); }
+@container (max-width: 500px) {
+  .sb-cartel { padding: 9px 6px; }
+  .sb-firma { gap: 6px; }
+  .sb-controles button { min-height: 40px; }
+}
+@media (max-width: 600px) {
+  .sb-mini { right: 16px; bottom: max(78px, calc(68px + env(safe-area-inset-bottom))); }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .chispin-steamboat { inset: 0; display: grid; place-items: center; }
+  .sb-mini { pointer-events: none; }
+  .sb-pelicula, .sb-mini .sb-pelicula {
+    width: min(96vw, 155dvh, 730px);
+    display: grid;
+    grid-template-columns: 55% 45%;
+    align-items: center;
+    pointer-events: auto;
+  }
+  .sb-cartel { margin: 0 0 0 6px; padding: 8px 3px; }
+  .sb-cartel strong { font-size: min(5cqw, 7dvh); }
+  .sb-venta { flex-direction: column; gap: 2px; font-size: 13px; }
+  .sb-venta span, .sb-venta b { max-width: 100%; }
+  .sb-venta b + span { padding: 0; border: 0; }
+  .sb-controles { grid-column: 1/-1; }
+}
+
+@keyframes sb-entra { from { opacity: 0; } }
+@keyframes sb-sale { to { opacity: 0; } }
+@keyframes sb-cinta { to { background-position: 440px; } }
+@keyframes sb-abre { from { clip-path: circle(0 at 52% 44%); } to { clip-path: circle(66% at 52% 44%); } }
+@keyframes sb-cierra { from { clip-path: circle(66% at 52% 44%); } to { clip-path: circle(0 at 52% 44%); } }
+@keyframes sb-mecer { from { transform: rotate(-1.4deg) translateY(-.7%); } to { transform: rotate(1.4deg) translateY(.6%); } }
+@keyframes sb-tiron { 74% { transform: translate(7px,38px); } 100% { transform: translate(16px,77px); } }
+@keyframes sb-nota {
+  0% { opacity: 0; transform: scale(.3); }
+  14%, 65% { opacity: 1; }
+  50% { transform: translate(-4cqw,-6cqw) rotate(24deg); }
+  100% { opacity: 0; transform: translate(-8cqw,-14cqw) rotate(-20deg); }
+}
+.sb-olas { animation: sb-olas linear infinite; }
+.sb-nubes { animation: sb-nubes 9s linear infinite alternate; }
+.sb-boya { animation: sb-boya 1.5s ease-in-out infinite alternate; }
+.sb-bandada { animation: sb-vuelo 4s linear both; }
+.sb-alas { animation: sb-alas .56s ease-in-out alternate infinite; }
+.sb-pez { animation: sb-pez 2s ease-in-out infinite; }
+.sb-haz { transform-origin: 112px 91px; animation: sb-haz 1.75s ease-in-out alternate infinite; }
+.sb-regata { animation: sb-regata 5.3s linear both; }
+.sb-tren { animation: sb-tren 5.8s linear both; }
+.sb-ballena { transform-origin: 100px 210px; animation: sb-ballena 3.1s ease-in-out infinite; }
+.sb-chorro { transform-origin: 90px 163px; animation: sb-chorro 3.1s infinite; }
+.sb-avion { animation: sb-avion 6.8s linear both; }
+.sb-lluvia { animation: sb-lluvia .6s linear infinite; }
+.sb-relampago { animation: sb-relampago 2.3s ease-out infinite; }
+[data-travesia="tormenta"] .sb-barco { animation-duration: .78s; }
+.sb-globo { animation: sb-globo 8s ease-in-out infinite; }
+.sb-estrella { animation: sb-estrella 1.25s ease-in-out infinite alternate; }
+.sb-estela { animation: sb-estela 2.2s ease-in infinite; }
+.sb-cometa { animation: sb-cometa 4s linear infinite; }
+.sb-luna { transform-origin: 743px 115px; animation: sb-luna 9s ease-in-out infinite alternate; }
+.sb-saturno { transform-origin: 133px 165px; animation: sb-saturno 6s ease-in-out infinite alternate; }
+.sb-fuegos { animation: sb-fuegos 2.85s ease-out infinite; }
+
+@keyframes sb-olas { to { transform: translateX(144px); } }
+@keyframes sb-nubes { to { transform: translateX(175px); } }
+@keyframes sb-boya { to { transform: translate(152px,294px) rotate(17deg); } }
+@keyframes sb-vuelo { from { transform: translate(106px,27px); } to { transform: translate(-112px,-14px); } }
+@keyframes sb-alas { to { transform: scaleY(-.65); } }
+@keyframes sb-pez {
+  0%, 68%, 100% { transform: translate(-41px,61px) rotate(-55deg); opacity: 0; }
+  9% { opacity: 1; }
+  31% { transform: translate(0,-105px); }
+  54% { opacity: 1; }
+  62% { transform: translate(47px,54px) rotate(63deg); opacity: 0; }
+}
+@keyframes sb-haz { from { transform: rotate(-34deg); opacity: .15; } to { transform: rotate(13deg); opacity: .92; } }
+@keyframes sb-regata { to { transform: translateX(467px); } }
+@keyframes sb-tren { from { transform: translateX(800px); } to { transform: translateX(-650px); } }
+@keyframes sb-ballena {
+  0%, 100% { transform: translateY(170px) rotate(9deg); }
+  51% { transform: translateY(-77px) rotate(-13deg); }
+}
+@keyframes sb-chorro { 0%, 26%, 76%, 100% { transform: scale(0); } 48% { transform: scale(1); } }
+.sb-helice { transform-origin: 13px 69px; animation: sb-helice .08s linear alternate infinite; }
+@keyframes sb-helice { to { transform: scaleY(.26); } }
+@keyframes sb-avion {
+  0% { transform: translate(896px,91px) rotate(-7deg); }
+  21% { transform: translate(622px,5px) rotate(2deg); }
+  48% { transform: translate(330px,4px) rotate(-2deg); }
+  76% { transform: translate(-25px,4px) rotate(1.5deg); }
+  100% { transform: translate(-380px,143px) rotate(-4deg); }
+}
+@keyframes sb-lluvia { to { transform: translate(-60px,116px); } }
+@keyframes sb-relampago { 0%, 44%, 95% { opacity: .08; } 10% { opacity: 1; } }
+@keyframes sb-globo { from { transform: translate(32px,612px); } to { transform: translate(-18px,-160px); } }
+@keyframes sb-estrella { to { transform: scale(.36); opacity: .32; } }
+@keyframes sb-estela {
+  0%, 100% { opacity: 0; }
+  30% { opacity: .58; }
+  74%, 100% { transform: translateX(430px); opacity: 0; }
+}
+@keyframes sb-cometa { 0% { transform: translate(334px,-145px); } 59%,100% { transform: translate(-875px,379px); } }
+@keyframes sb-luna { to { transform: translate(0,68px) rotate(-7deg); } }
+@keyframes sb-saturno { to { transform: translate(-27px,-45px) rotate(-7deg); } }
+@keyframes sb-fuegos {
+  0% { stroke-dasharray: 4 115; transform: scale(.1); }
+  30% { stroke-dasharray: 76 115; opacity: 1; }
+  68%,100% { stroke-dasharray: 16 115; stroke-dashoffset: -80; transform: scale(1.18) translateY(15px); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chispin-steamboat, .chispin-steamboat * { animation: none !important; }
+  .sb-plano { display: none; }
+}

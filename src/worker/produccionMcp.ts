@@ -135,6 +135,26 @@ export const PRODUCCION_TOOLS: Tool[] = [
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/opciones', { body: { campo: a.campo, nombre: a.nombre } }),
   },
   {
+    name: 'produccion_opciones',
+    description: 'Los proveedores e impresores de los desplegables de Producción: `opciones` (campo, option_id, nombre, empresa del CRM con company_id, '
+      + '`usos`: en cuántos productos está, `abiertos`: cuántos de ellos sin entregar) y `repetidos`: grupos que parecen el mismo '
+      + '(`misma_empresa`: atados a la misma empresa del CRM; `mismo_nombre`: mismo nombre sin S.A., signos ni espacios). Los ya combinados no salen. '
+      + 'Para juntarlos, produccion_combinar_opciones. Cualquiera con Producción (no Ventas ni Marketing).',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/produccion/opciones'),
+  },
+  {
+    name: 'produccion_combinar_opciones',
+    description: 'Combina proveedores o impresores repetidos de Producción en uno: los productos que tenían los de `de` (option_id) pasan al de `a`, '
+      + 'y los de `de` salen de los desplegables (no se borran: quedan marcados como combinados en `a`). Sus empresas del CRM no se tocan: '
+      + 'si son empresas distintas, combinalas aparte con merge_records. Devuelve `productos_movidos` y la lista nueva. Hasta 20 por vez. '
+      + 'Solo con la réplica a ClickUp apagada. Solo Producción y administradores. Antes de combinar, confirmá con la persona cuáles.',
+    inputSchema: { type: 'object', properties: { campo: { type: 'string', enum: ['proveedor', 'impresor'] }, de: { type: 'array', items: { type: 'string' } }, a: { type: 'string' } },
+      required: ['campo', 'de', 'a'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/opciones/combinar', { body: { campo: a.campo, de: a.de, a: a.a } }),
+  },
+  {
     name: 'produccion_config',
     description: 'La configuración de Producción: qué unidades se editan desde el Hub (`unidades`) y la réplica a ClickUp (`replica_clickup`). '
       + 'Sin argumentos, la muestra (cualquiera con Producción). Para cambiarla (solo administradores): `replica_clickup: false` deja al Hub como fuente '

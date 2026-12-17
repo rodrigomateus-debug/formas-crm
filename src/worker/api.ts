@@ -94,6 +94,7 @@ import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
 import { chequeosApi } from './chequeos';
+import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
@@ -108,6 +109,10 @@ api.use('*', async (c, next) => {
   }
   await next();
 });
+
+// Guardar aunque la base esté ocupada (cambiosUnicos.ts): un cambio que la pantalla reintenta con la misma clave se hace
+// una sola vez. Va después de «Ver como» (mirando no se cambia nada) y antes de los permisos, que se controlan igual.
+api.use('*', cambioUnico);
 
 // Perfil Depósito (deposito.ts, docs/DEPOSITO.md): la API le abre solo lo suyo (una lista cerrada, no una lista de lo que
 // no puede): quién es, «Hoy en el depósito» y salir de «Ver como». Todo lo demás contesta 403, también por Claude (el conector

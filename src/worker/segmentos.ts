@@ -3,7 +3,7 @@ import { HttpError } from './env';
 import { Meta } from './meta';
 import { buildWhere, type Filter } from './records';
 import { esMarketing } from './alcance';
-import { DOMINIOS_FORMAS } from './relacion';
+import { DOMINIOS_FORMAS, tieneRelacionSql } from './relacion';
 import { normEmail, permisoPorImportacion, puedeCambiarMarketing, quitarPermisos, temasConfig, validarPermisoImportacion } from './marketing';
 
 // Email marketing, parte 3 (docs/EMAIL-MARKETING.md, SEG-01 a SEG-06): segmentos y listas.
@@ -234,7 +234,7 @@ export async function consultaSegmento(db: D1Database, ctx: Ctx, body: PedidoCon
   if (tema) { cuando.push("WHEN NOT EXISTS (SELECT 1 FROM json_each(COALESCE(e.temas, '[]')) WHERE value = ?) THEN 'sin_tema'"); caseBinds.push(tema); }
   if (excl.internos) {
     cuando.push(`WHEN SUBSTR(LOWER(TRIM(r.email)), INSTR(TRIM(r.email), '@') + 1) IN (${DOMINIOS_FORMAS.map(() => '?').join(', ')})
-      OR json_extract(r.props, '$.tipo_de_relacion') = 'equipo' THEN 'interno'`);
+      OR ${tieneRelacionSql('r', 'equipo')} THEN 'interno'`);
     caseBinds.push(...DOMINIOS_FORMAS);
   }
   if (excl.negocio_abierto) cuando.push(`WHEN ${NEGOCIO_ABIERTO} THEN 'negocio_abierto'`);

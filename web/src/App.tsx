@@ -92,7 +92,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   const grupos: Array<{ clave: string; nombre: string; items: ItemMenu[] }> = [
     { clave: 'crm', nombre: 'CRM', items: [
       ...si(!produccion, { clave: 'contacts', nombre: 'Contactos', el: <NavLink to="/contacts" className="nav-link"><Icon name="contact" />Contactos</NavLink> }),
-      ...si(!produccion, { clave: 'companies', nombre: 'Empresas', el: <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink> }),
+      // Empresas: también Producción y Logística, que ven solo los proveedores e impresores (records.ts buildWhere, 17/12/2026).
+      ...si(true, { clave: 'companies', nombre: 'Empresas', el: <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink> }),
       ...si(!produccion, { clave: 'deals', nombre: 'Negocios', el: <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink> }),
       ...si(!sinPedidos, { clave: 'orders', nombre: 'Pedidos', el: <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink> }),
       // Marketing (EmailMarketing.tsx, marketing.ts): los mails de marketing; lo ven Marketing y los administradores.
@@ -210,6 +211,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
 // Solo Logística, ni esa: al Cronograma, su pantalla de entrada.
 function SoloPedidos({ sinPedidos }: { sinPedidos: boolean }) {
   const { objectPath } = useParams();
+  // Empresas sí: solo proveedores e impresores (el servidor filtra; 17/12/2026).
+  if (objectPath === 'companies') return <ObjectIndex />;
   if (sinPedidos) return <Navigate to="/cronograma" replace />;
   return objectPath === 'orders' ? <ObjectIndex /> : <Navigate to="/orders" replace />;
 }

@@ -11,6 +11,12 @@ import { now } from './env';
 //   tipo a la empresa, a sus contactos que no tienen uno propio distinto.
 
 export const RELACIONES = ['cliente', 'proveedor', 'equipo', 'otro'] as const;
+
+// Proveedor o impresor (pedido de Rodrigo del 17/12/2026: «puede haber clientes, proveedores, impresores o una
+// combinación»): la empresa con tipo «Proveedor» o con algo en «Proveedor de» (artículos, impresión), aunque su tipo sea
+// cliente. Así un cliente que también le provee a Formas es una sola empresa y no deja de verse como cliente.
+export const esProveedorSql = (al: string) =>
+  `(json_extract(${al}.props, '$.tipo_de_relacion') = 'proveedor' OR COALESCE(json_extract(${al}.props, '$.proveedor_de'), '') != '')`;
 export const DOMINIOS_FORMAS = ['formaspublicitarias.com', 'formas.ar', 'soutex.com.ar'];
 type Props = Record<string, unknown>;
 const vacio = (v: unknown) => v == null || v === '';

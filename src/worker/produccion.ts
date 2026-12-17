@@ -349,12 +349,23 @@ export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10, solo?
     .all<{ campo: 'proveedor' | 'impresor'; option_id: string; nombre: string }>()).results;
   if (!pendientes.length) return { vinculadas: 0, creadas: 0 };
   const yaAtadas = (await db.prepare('SELECT nombre, company_id FROM produccion_opciones WHERE company_id IS NOT NULL').all<{ nombre: string; company_id: number }>()).results;
-  const empresas = (await db.prepare(`SELECT id, name, props FROM records WHERE object_type = 'company' AND archived = 0
-      AND json_extract(props, '$.tipo_de_relacion') IN ('proveedor', 'equipo')`).all<{ id: number; name: string; props: string }>()).results;
+  // Todas las empresas (17/12/2026: una empresa puede ser cliente y también proveedor o impresor). Primero las proveedoras
+  // y las de Formas; si no hay, un cliente con ese mismo nombre (uno solo: si hay dos iguales no se adivina y se crea una
+  // nueva). Al cliente se le suma «Proveedor de» sin tocarle el tipo, así sigue siendo cliente.
+  const empresas = (await db.prepare(`SELECT id, name, json_extract(props, '$.proveedor_de') AS rubro,
+      COALESCE(json_extract(props, '$.tipo_de_relacion'), '') IN ('proveedor', 'equipo') AS prov
+      FROM records WHERE object_type = 'company' AND archived = 0`).all<{ id: number; name: string; rubro: string | null; prov: number }>()).results;
   const porClave = new Map<string, number>();
-  for (const e of empresas) porClave.set(claveProveedor(e.name), e.id);
+  const clientes = new Map<string, number | null>();
+  for (const e of empresas) {
+    const k = claveProveedor(e.name ?? '');
+    if (!k) continue;
+    if (e.prov || e.rubro) porClave.set(k, e.id);
+    else clientes.set(k, clientes.has(k) ? null : e.id);
+  }
   for (const o of yaAtadas) porClave.set(claveProveedor(o.nombre), o.company_id);
-  const rubros = new Map(empresas.map((e) => [e.id, String(JSON.parse(e.props).proveedor_de ?? '').split(';').filter(Boolean)]));
+  for (const [k, id] of clientes) if (id && !porClave.has(k)) porClave.set(k, id);
+  const rubros = new Map(empresas.map((e) => [e.id, String(e.rubro ?? '').split(';').filter(Boolean)]));
   let creadas = 0, vinculadas = 0;
   const stmts: D1PreparedStatement[] = [];
   for (const o of pendientes) {

@@ -197,9 +197,12 @@ Producción trabaja con los pedidos, no con la parte comercial:
 
 - **Pedidos**: todos. **Producción**, **Entregas** y **Cronograma**, como siempre.
 - **Negocios**: ninguno (no los ve, no los busca, no los crea).
-- **Contactos y empresas**: no tiene sus listas en el menú. Abre solo los que necesita para trabajar: los
-  **proveedores e impresores** (tipo de relación «Proveedor») y los que están **en algún pedido** (el cliente y sus
-  contactos). En la ficha del cliente no aparecen sus negocios.
+- **Empresas** (desde el 17/12/2026): está en el menú y la lista, el buscador, los reportes y el conector muestran solo
+  los **proveedores e impresores**: tipo de relación «Proveedor» o algo en «Proveedor de» (artículos, impresión), aunque
+  la empresa también sea cliente. No crea ni importa empresas desde ahí (un proveedor o impresor nuevo se agrega en
+  Producción con «+ Agregar»). El cliente de un pedido lo sigue abriendo desde el pedido.
+- **Contactos**: no tiene su lista en el menú. Abre los de los proveedores e impresores y los que están **en algún
+  pedido** (el cliente y sus contactos). En la ficha del cliente no aparecen sus negocios.
 - **Inicio**: sus tareas, sin los números de ventas. **Crear**: solo pedidos.
 - **Tareas, actividad y conversaciones**: las suyas y las de lo que ve.
 
@@ -227,8 +230,8 @@ Pruebas: `test/ventas.test.mjs`.
 ## Perfil Logística (pedido de Rodrigo del 16/11/2026)
 
 Logística trabaja con lo de operaciones: **Producción**, **Entregas**, **Recorridos** y **Cronograma** (los pedidos, desde ahí). Para
-el resto vale lo mismo que en el perfil Producción: pedidos, todos; negocios, ninguno; contactos y empresas, sin sus
-listas en el menú, y solo los proveedores e impresores y los que están en algún pedido; Inicio con sus tareas, sin los
+el resto vale lo mismo que en el perfil Producción: pedidos, todos; negocios, ninguno; Empresas en el menú con solo los proveedores
+e impresores; contactos, sin su lista, y solo los de proveedores e impresores y los que están en algún pedido; Inicio con sus tareas, sin los
 números de ventas; crear, solo pedidos. Lo que edita no cambia: revisa los remitos y cierra las entregas, arma el
 cronograma y la ruta del día y organiza los encargos de Recorridos. La pantalla Producción la mira (la edita Producción).
 En la barra lateral tiene además **Choferes** (el código de cada chofer para su app; pedido de Rodrigo del 16/11/2026),

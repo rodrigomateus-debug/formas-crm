@@ -399,7 +399,7 @@ export async function agregarOpcion(db: D1Database, ctx: Ctx, campo: unknown, no
   if (await replicaClickup(db)) throw new HttpError(409, `Con la réplica a ClickUp prendida, el ${campo} nuevo se agrega en el desplegable ${CAMPOS[campo].nombre} de ClickUp.`);
   const k = claveProveedor(n);
   const ops = (await db.prepare(`SELECT o.option_id, o.nombre, r.name AS empresa FROM produccion_opciones o
-      LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = ? ORDER BY o.orden`).bind(campo)
+      LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = ? AND o.combinada_en IS NULL ORDER BY o.orden`).bind(campo)
     .all<{ option_id: string; nombre: string; empresa: string | null }>()).results;
   const ya = ops.find((o) => claveProveedor(o.nombre) === k) ?? ops.find((o) => o.empresa && claveProveedor(o.empresa) === k);
   let optionId = ya?.option_id;
@@ -412,6 +412,76 @@ export async function agregarOpcion(db: D1Database, ctx: Ctx, campo: unknown, no
   const opcion = await db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.color, o.orden, o.company_id, r.name AS empresa
       FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = ? AND o.option_id = ?`).bind(campo, optionId).first();
   return { opcion, nueva: !ya, opciones: (await referencias(db)).opciones };
+}
+
+// ---------- Lista de proveedores e impresores y combinar repetidos ----------
+
+interface OpcionLista { campo: 'proveedor' | 'impresor'; option_id: string; nombre: string; company_id: number | null; empresa: string | null; usos: number; abiertos: number }
+
+// Los proveedores e impresores de los desplegables con su empresa, en cuántos productos están (todos y abiertos) y los
+// grupos que parecen repetidos: misma empresa del CRM o mismo nombre sin forma societaria ni signos (claveProveedor).
+// Los combinados no salen. La ven quienes tienen Producción (Ventas y Marketing no: api.ts).
+export async function listaOpciones(db: D1Database) {
+  const ops = (await db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.company_id, r.name AS empresa,
+      (SELECT COUNT(*) FROM produccion a WHERE a.es_pdv = 0 AND ((o.campo = 'proveedor' AND a.proveedor = o.option_id) OR (o.campo = 'impresor' AND a.impresor = o.option_id))) AS usos,
+      (SELECT COUNT(*) FROM produccion a WHERE a.es_pdv = 0 AND a.estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado')
+        AND ((o.campo = 'proveedor' AND a.proveedor = o.option_id) OR (o.campo = 'impresor' AND a.impresor = o.option_id))) AS abiertos
+    FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0
+    WHERE o.combinada_en IS NULL ORDER BY o.campo, o.orden`).all<OpcionLista>()).results;
+  const repetidos: Array<{ campo: string; motivo: 'misma_empresa' | 'mismo_nombre'; opciones: string[] }> = [];
+  for (const campo of ['proveedor', 'impresor'] as const) {
+    const delCampo = ops.filter((o) => o.campo === campo);
+    const visto = new Set<string>();
+    const grupos = new Map<string, OpcionLista[]>();
+    for (const o of delCampo) if (o.company_id) grupos.set(`e${o.company_id}`, [...(grupos.get(`e${o.company_id}`) ?? []), o]);
+    for (const [, g] of grupos) if (g.length > 1) { repetidos.push({ campo, motivo: 'misma_empresa', opciones: g.map((o) => o.option_id) }); g.forEach((o) => visto.add(o.option_id)); }
+    const porNombre = new Map<string, OpcionLista[]>();
+    for (const o of delCampo) {
+      if (visto.has(o.option_id)) continue;
+      const k = claveProveedor(o.nombre);
+      if (k && !NO_EMPRESA.includes(k)) porNombre.set(k, [...(porNombre.get(k) ?? []), o]);
+    }
+    for (const [, g] of porNombre) if (g.length > 1) repetidos.push({ campo, motivo: 'mismo_nombre', opciones: g.map((o) => o.option_id) });
+  }
+  return { opciones: ops, repetidos };
+}
+
+// Combina proveedores o impresores repetidos en uno (`a`): los productos que tenían los otros (`de`) pasan a `a`, y los
+// otros salen de los desplegables pero no se borran (combinada_en, para ver qué se juntó). Sus empresas del CRM no se
+// tocan: si son dos empresas distintas, se combinan aparte en Empresas (y sus opciones siguen a la que queda). Solo
+// Producción y administradores, con la réplica a ClickUp apagada (con la réplica prendida, la lista es la de ClickUp).
+export async function combinarOpciones(db: D1Database, ctx: Ctx, campo: unknown, de: unknown, a: unknown) {
+  if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Los proveedores e impresores los combinan las usuarias con perfil Producción y los administradores.');
+  if (campo !== 'proveedor' && campo !== 'impresor') throw new HttpError(400, 'El campo tiene que ser proveedor o impresor.');
+  const ids = [...new Set((Array.isArray(de) ? de : [de]).map((x) => String(x ?? '').trim()).filter(Boolean))];
+  const destino = String(a ?? '').trim();
+  if (!destino) throw new HttpError(400, `Elegí el ${campo} que queda.`);
+  if (!ids.length) throw new HttpError(400, `Elegí los ${campo === 'proveedor' ? 'proveedores' : 'impresores'} a combinar en ese.`);
+  if (ids.includes(destino)) throw new HttpError(400, `El ${campo} que queda no puede estar entre los que se combinan.`);
+  if (ids.length > 20) throw new HttpError(400, 'Hasta 20 por vez.');
+  if (await replicaClickup(db)) throw new HttpError(409, `Con la réplica a ClickUp prendida, la lista de ${campo === 'proveedor' ? 'proveedores' : 'impresores'} es la de ClickUp.`);
+  const todas = (await db.prepare(`SELECT option_id, nombre, combinada_en FROM produccion_opciones WHERE campo = ? AND option_id IN (SELECT value FROM json_each(?))`)
+    .bind(campo, JSON.stringify([...ids, destino])).all<{ option_id: string; nombre: string; combinada_en: string | null }>()).results;
+  const dest = todas.find((o) => o.option_id === destino);
+  if (!dest || dest.combinada_en) throw new HttpError(404, `No está el ${campo} que queda (o ya se combinó en otro).`);
+  const faltan = ids.filter((id) => !todas.some((o) => o.option_id === id && !o.combinada_en));
+  if (faltan.length) throw new HttpError(404, `No están (o ya se combinaron): ${faltan.join(', ')}.`);
+  const col = campo === 'proveedor' ? 'proveedor' : 'impresor';
+  const j = JSON.stringify(ids);
+  const movidos = (await db.prepare(`SELECT COUNT(*) AS n FROM produccion WHERE ${col} IN (SELECT value FROM json_each(?))`).bind(j).first<{ n: number }>())?.n ?? 0;
+  const ts = now();
+  await db.batch([
+    db.prepare(`UPDATE produccion SET ${col} = ? WHERE ${col} IN (SELECT value FROM json_each(?))`).bind(destino, j),
+    db.prepare(`UPDATE produccion_opciones SET combinada_en = ?, combinada_at = ?, combinada_por = ? WHERE campo = ? AND option_id IN (SELECT value FROM json_each(?))`)
+      .bind(destino, ts, ctx.user.id, campo, j),
+    // Las que ya se habían combinado en alguna de estas pasan directo a la que queda.
+    db.prepare(`UPDATE produccion_opciones SET combinada_en = ? WHERE campo = ? AND combinada_en IN (SELECT value FROM json_each(?))`).bind(destino, campo, j),
+  ]);
+  return {
+    queda: { option_id: dest.option_id, nombre: dest.nombre },
+    combinadas: todas.filter((o) => ids.includes(o.option_id)).map((o) => ({ option_id: o.option_id, nombre: o.nombre })),
+    productos_movidos: movidos, ...(await listaOpciones(db)),
+  };
 }
 
 // Si se combinan dos empresas proveedoras en el CRM, sus opciones pasan a la que queda.
@@ -441,7 +511,7 @@ export const prefijoSku = (sku: string | null | undefined) => {
 // Igual o, si la clave es larga, que empiece así («STOCKSUR SOCIEDAD ANONIMA», «XTRADEONLINE»).
 async function opcionesPorPrefijo(db: D1Database) {
   const ops = (await db.prepare(`SELECT o.option_id, o.nombre, r.name AS empresa FROM produccion_opciones o
-      LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = 'proveedor' ORDER BY o.orden`)
+      LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = 'proveedor' AND o.combinada_en IS NULL ORDER BY o.orden`)
     .all<{ option_id: string; nombre: string; empresa: string | null }>()).results;
   const out = new Map<string, string>();
   for (const [pre, m] of Object.entries(PROVEEDOR_POR_SKU)) {
@@ -864,7 +934,7 @@ export async function referencias(db: D1Database) {
         CASE WHEN ${ES_PRODUCCION_SQL} THEN 1 ELSE 0 END AS produccion
       FROM clickup_personas cp LEFT JOIN users u ON u.id = cp.user_id AND u.deleted_at IS NULL ORDER BY nombre`),
     db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.color, o.orden, o.company_id, r.name AS empresa
-      FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 ORDER BY o.campo, o.orden`),
+      FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.combinada_en IS NULL ORDER BY o.campo, o.orden`),
   ]);
   return { personas: personas.results, opciones: opciones.results, estados: conAnticipo(await estadosPec(db)) };
 }
@@ -970,7 +1040,7 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     local = { [c]: v || null };
   } else if (c === 'proveedor' || c === 'impresor') {
     const v = valor == null ? '' : String(valor);
-    if (v && !(await db.prepare('SELECT 1 FROM produccion_opciones WHERE campo = ? AND option_id = ?').bind(c, v).first())) {
+    if (v && !(await db.prepare('SELECT 1 FROM produccion_opciones WHERE campo = ? AND option_id = ? AND combinada_en IS NULL').bind(c, v).first())) {
       throw new HttpError(400, `Esa opción no está en la lista de ${c === 'proveedor' ? 'proveedores' : 'impresores'}.`);
     }
     // Una opción agregada en el Hub no existe en el desplegable de ClickUp: con la réplica prendida no se puede mandar allá.

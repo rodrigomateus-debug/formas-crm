@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { UnidadFilter } from './QuickFilters';
-import { http, qs, useMeta, useAsync, fmtMoney, fmtDate, recordUrl, propOf, UNIDADES, type Activity } from '../lib';
+import { saludoDe, http, qs, useMeta, useAsync, fmtMoney, fmtDate, recordUrl, propOf, UNIDADES, type Activity } from '../lib';
 import { EstadoEntrega, UnidadBadge, UserChip } from '../components';
 import { usePeriodo, corto, pct, plural } from './Periodo';
 import { NcInicio } from './NcNumeros';
@@ -51,7 +51,7 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
   return (
     <div className="content">
       <div className="page-head" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <h1 className="grow">Hola, {meta.me.name.split(' ')[0]}</h1>
+        <h1 className="grow">Hola, {saludoDe(meta.me)}</h1>
         {controles}
         <UnidadFilter value={unidades} onChange={setUnidades} />
       </div>

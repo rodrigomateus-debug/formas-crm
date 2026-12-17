@@ -375,6 +375,16 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **Claude**: `menu_lateral` y `menu_lateral_guardar` (con `volver_a_como_viene`), por las mismas rutas.
 - La versión celular tiene su propio menú y no cambia.
 
+### Apodo (17/12/2026)
+
+- Con qué saluda el Hub a cada uno («Hola, …» del Inicio de todos los perfiles, la celular, Chispin, los mails de avisos y la
+  charla semanal). Sin apodo, el primer nombre. En fichas, listas e historial sigue el nombre.
+- **Cada uno el suyo**, cualquier perfil (también «Solo mira»): menú del usuario → «Cómo te saludamos» (y en la celular, el
+  menú del avatar). `PUT /api/me/apodo`. Mirando «Ver como» no se puede.
+- **El de otros**: solo administradores, columna «Apodo» de Configuración → Usuarios (`PATCH /api/users/:id`).
+- Hasta 30 letras, sin `< > { }`. Los apodos son datos de cada persona: se cargan desde el Hub o el conector, nunca en una migración.
+- **Claude**: `apodo_guardar` (sin `user_id`, el propio) y `list_users` trae `apodo`.
+
 ### Pendiente / a revisar
 
 - Si alguien menciona a una vendedora en la conversación de un pedido que no es suyo, ella no lo ve (ni en la bandeja).

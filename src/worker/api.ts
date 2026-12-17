@@ -2971,7 +2971,7 @@ api.post('/users/fotos', async (c) => {
 
 api.patch('/users/:id', async (c) => {
   requireRole(c.get('ctx'), 'admin');
-  const b = await c.req.json<{ name?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; direccion?: boolean; whatsapp?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
+  const b = await c.req.json<{ name?: string; role?: string; profile?: string; team_id?: number | null; extra_teams?: number[]; teams?: number[]; active?: boolean; avisos_mail?: boolean; superadmin?: boolean; aprueba_facturas?: boolean; agente_facturacion?: boolean; aprueba_propias_campanas?: boolean; direccion?: boolean; whatsapp?: string | null; gerencia_team?: number | null; pipelines?: string[] | null; ve?: string; ve_usuarios?: number[]; perfiles?: string[] }>();
   const cur = await c.env.DB.prepare('SELECT * FROM users WHERE id = ? AND deleted_at IS NULL').bind(Number(c.req.param('id'))).first<Record<string, unknown>>();
   if (!cur) throw new HttpError(404, 'No existe el usuario.');
   // Superadmin: lo dan y lo sacan solo los superadmins; el administrador principal (ADMIN_EMAIL) lo es siempre.
@@ -2987,6 +2987,12 @@ api.patch('/users/:id', async (c) => {
     if (b[campo] === undefined) continue;
     if (!esSuperadmin(c.env, c.get('ctx').user)) throw new HttpError(403, 'Solo un superadmin decide quién aprueba facturas y cuál es el agente de facturación.');
     await c.env.DB.prepare(`UPDATE users SET ${campo} = ? WHERE id = ?`).bind(b[campo] ? 1 : 0, cur.id).run();
+  }
+  // Email marketing (campanas.ts): aprueba sus propias campañas, sin que tenga que aprobarlas otra persona. Lo da un administrador
+  // (esta ruta ya es solo de administradores); solo cuenta para Marketing y administradores, los que aprueban campañas.
+  if (b.aprueba_propias_campanas !== undefined) {
+    if (b.aprueba_propias_campanas && cur.role === 'viewer') throw new HttpError(400, 'Es de solo lectura: no aprueba campañas.');
+    await c.env.DB.prepare('UPDATE users SET aprueba_propias_campanas = ? WHERE id = ?').bind(b.aprueba_propias_campanas ? 1 : 0, cur.id).run();
   }
   // WhatsApp: el botón «Me gustó esto» del visor de Documentos le escribe directo a este número (documentos.ts).
   if (b.whatsapp !== undefined) {

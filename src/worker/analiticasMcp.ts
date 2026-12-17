@@ -20,7 +20,7 @@ export const ANALITICAS_TOOLS: Tool[] = [
     name: 'tablero',
     description: 'Los números de los tableros del Hub, como se ven en la pantalla. cual: inicio (negocios del mes, ganados, perdidos, actividad, por persona), '
       + 'vendedora (estimación de la semana y del mes, negocios y pedidos abiertos, producciones en curso), direccion (el tablero de Dirección), '
-      + 'produccion (el Inicio de Producción: pedidos, cumplimiento de lo pactado y tiempos de entrega) o rendimiento (km y tiempo de los recorridos de los choferes). '
+      + 'produccion (el Inicio de Producción: pedidos, cumplimiento de lo pactado y tiempos de entrega; en «etapas», el monto de «entregado_parcial» es solo lo que falta entregar) o rendimiento (km y tiempo de los recorridos de los choferes). '
       + 'Filtros (según el tablero): owner (id de usuario, "me" o "all"), unidades (shop, corporate, noestres; separadas por coma), desde y hasta (AAAA-MM-DD). '
       + 'Para cuentas a medida, report.',
     readOnly: true,

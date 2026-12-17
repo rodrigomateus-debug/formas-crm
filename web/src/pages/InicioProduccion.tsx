@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { UnidadFilter } from './QuickFilters';
-import { http, qs, useMeta, useAsync, fmtMoney, fmtDate, recordUrl, propOf, UNIDADES, type Activity } from '../lib';
+import { saludoDe, http, qs, useMeta, useAsync, fmtMoney, fmtDate, recordUrl, propOf, UNIDADES, type Activity } from '../lib';
 import { EstadoEntrega, UnidadBadge, UserChip } from '../components';
 import { usePeriodo, corto, pct, plural } from './Periodo';
 import { NcInicio } from './NcNumeros';
@@ -51,7 +51,7 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
   return (
     <div className="content">
       <div className="page-head" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <h1 className="grow">Hola, {meta.me.name.split(' ')[0]}</h1>
+        <h1 className="grow">Hola, {saludoDe(meta.me)}</h1>
         {controles}
         <UnidadFilter value={unidades} onChange={setUnidades} />
       </div>
@@ -82,7 +82,9 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
             return <table className="dir-tabla">
               <thead><tr><th>Etapa</th>{cols.map((c) => <th key={c.k} className="num">{c.k === 'otra' ? 'Sin unidad' : <UnidadBadge k={c.k as never} />}</th>)}<th className="num">Total</th></tr></thead>
               <tbody>
-                {filas.map((e) => <tr key={e.etapa}><td>{etapa(e.etapa)}</td>{cols.map((c) => <td key={c.k} className="num">{celda(e.unidades[c.k])}</td>)}<td className="num">{celda(e)}</td></tr>)}
+                {filas.map((e) => <tr key={e.etapa}><td>{e.etapa === 'entregado_parcial'
+                  ? <span title="El monto es solo lo que falta entregar de esos pedidos, no el total del pedido">{etapa(e.etapa)} <span className="small muted">· $ de lo que falta entregar</span></span>
+                  : etapa(e.etapa)}</td>{cols.map((c) => <td key={c.k} className="num">{celda(e.unidades[c.k])}</td>)}<td className="num">{celda(e)}</td></tr>)}
                 <tr className="dir-total"><td>Total</td>{cols.map((c) => <td key={c.k} className="num">{celda(tot(c.k))}</td>)}<td className="num">{celda({ n: k?.abiertos ?? 0, monto: filas.reduce((s, e) => s + e.monto, 0) })}</td></tr>
               </tbody>
             </table>;

@@ -267,9 +267,10 @@ function Users() {
           quietos aunque la pantalla sea angosta. Los desplegables flotan, así que no hace falta dejarla desbordar. */}
       <div className="table-wrap usuarios-tabla"><table className="grid">
         {/* Anchos fijos: los textos largos se cortan con «…» (y se leen enteros al pasar el mouse) en lugar de estirar la tabla. */}
-        <colgroup><col style={{ width: 160 }} /><col style={{ width: 206 }} /><col style={{ width: 130 }} /><col style={{ width: 130 }} /><col style={{ width: 150 }} />
+        <colgroup><col style={{ width: 160 }} /><col style={{ width: 96 }} /><col style={{ width: 206 }} /><col style={{ width: 130 }} /><col style={{ width: 130 }} /><col style={{ width: 150 }} />
           <col style={{ width: 126 }} /><col style={{ width: 96 }} /><col style={{ width: 60 }} /><col style={{ width: 150 }} /><col style={{ width: 62 }} /><col style={{ width: 66 }} /></colgroup>
-        <thead><tr><th className="nosort">Usuario</th><th className="nosort" title="Puede tener varios (por ejemplo, Comercial + Back office). El primero es el principal: con ese arranca el Hub. Admin va solo.">Perfiles</th><th className="nosort">Permisos</th>
+        <thead><tr><th className="nosort">Usuario</th>
+          <th className="nosort" title="Con el que lo saluda el Hub («Hola, …» del Inicio, la celular y los mails de avisos). Vacío: su primer nombre. Cada uno lo puede cambiar desde su menú.">Apodo</th><th className="nosort" title="Puede tener varios (por ejemplo, Comercial + Back office). El primero es el principal: con ese arranca el Hub. Admin va solo.">Perfiles</th><th className="nosort">Permisos</th>
           <th className="nosort" title="El primero es el principal: Negocios arranca en su pipeline.">Equipos</th>
           <th className="nosort" title="De quiénes ve los contactos, empresas, negocios y pedidos (perfil Comercial): lo suyo, lo de su equipo, todo o personas elegidas. Acá también va la Gerencia.">Qué ve</th>
           <th className="nosort" title="Los pipelines de negocios que le aparecen. Si tiene más de uno, elige cuál se le abre guardando una vista con ese pipeline y dejándola primera.">Pipelines que ve</th>
@@ -290,6 +291,9 @@ function Users() {
                       title={u.tiene_codigo ? 'Dar un código nuevo o sacarlo' : 'Todavía no tiene código: darle uno'}>
                       <Icon name="key" size={12} />{u.tiene_codigo ? 'Código' : 'Dar código'}</button>
                   : <span className="ellipsis muted" title={u.email}>{u.email}</span>}</span></span></td>
+              <td><input key={u.apodo ?? ''} className="input sm" style={{ width: '100%' }} defaultValue={u.apodo ?? ''} maxLength={30} placeholder={u.name.trim().split(/\s+/)[0]}
+                title="Con el que lo saluda el Hub. Vacío: su primer nombre." aria-label={`Apodo de ${u.name}`}
+                onBlur={(e) => { const v = e.target.value.trim(); if (v !== (u.apodo ?? '')) patch(u.id, { apodo: v || null }); }} /></td>
               <td>{perfilesPick(perfilesDe(u), (v) => patch(u.id, { perfiles: v }), true, u.name)}</td>
               <td>{u.role === 'admin'
                 // Admin puede todo (lo dice el perfil); acá va solo la marca de superadmin.
@@ -334,7 +338,7 @@ function Users() {
         <p><b>Depósito</b> (la mesa de producción y depósito) ve solo «Hoy en el depósito»: lo que sale y entra hoy y mañana, sin plata, vendedoras ni la parte comercial, y va solo. No necesita mail de Formas: entra con un código de 8 números que se le da con la llave de su fila y se le pasa por WhatsApp. Darle uno nuevo anula el anterior.</p>
         <p><b>Permisos</b> (para los que no son Admin): «Edita» crea y edita, «Edita y borra» además borra y restaura registros, y «Solo mira» no cambia nada. Superadmin (un Admin con la marca; el administrador principal lo es siempre): puede ver el CRM como otro usuario (el ojito), solo para mirar, y dar o sacar este permiso.</p>
         <p><b>Qué ve</b> (Comercial y Back office): lo suyo o todo y, además, lo de las personas que elijas, de a una. Sin el perfil Back office, lo de esas personas lo ve sin editarlo (la ficha dice «Solo para ver»); con Back office, lo ve, lo edita, se lo asigna y lo carga a su nombre (por ejemplo, Carmen es el back office de Mili y de Sonia). La Gerencia, en la misma ventana, es ver y editar todo lo de un equipo. Los negocios, además, solo de los pipelines que ve.</p>
-        <p><b>Pipelines que ve:</b> por defecto, según sus equipos (lo que dice cada pipeline en Pipelines); al marcarlos acá quedan elegidos a mano («· a mano»; desde la misma lista se vuelve a «según sus equipos»). Producción y Logística no ven negocios. <b>Dirección:</b> su Inicio muestra los resultados de todo el equipo, aunque su perfil sea Comercial. <b>Avisos:</b> el resumen de tareas de la mañana, lo que le asignan otros y, a Logística y a los administradores, los pedidos con faltantes de entrega; arranca apagado. <b>WhatsApp:</b> cuando un cliente toca «Me gustó esto» en un catálogo, el botón de WhatsApp le escribe directo a este número (sin número, el cliente elige a quién mandarlo).</p>
+        <p><b>Pipelines que ve:</b> por defecto, según sus equipos (lo que dice cada pipeline en Pipelines); al marcarlos acá quedan elegidos a mano («· a mano»; desde la misma lista se vuelve a «según sus equipos»). Producción y Logística no ven negocios. <b>Dirección:</b> su Inicio muestra los resultados de todo el equipo, aunque su perfil sea Comercial. <b>Avisos:</b> el resumen de tareas de la mañana, lo que le asignan otros y, a Logística y a los administradores, los pedidos con faltantes de entrega; arranca apagado. <b>Apodo:</b> con el que lo saluda el Hub («Hola, …» del Inicio, la celular, los mails de avisos y la charla semanal); vacío, su primer nombre. Cada uno también lo cambia desde su menú (tocando su nombre). <b>WhatsApp:</b> cuando un cliente toca «Me gustó esto» en un catálogo, el botón de WhatsApp le escribe directo a este número (sin número, el cliente elige a quién mandarlo).</p>
       </div>
       {add && <Modal title="Agregar usuario" onClose={() => setAdd(false)} footer={<button className="btn primary" onClick={async () => {
         try { await http('POST', '/users', { ...f, teams: f.teams.map(Number) }); setAdd(false); users.reload(); reload(); toast('Usuario agregado'); } catch (e) { toast((e as Error).message, true); }
@@ -353,7 +357,7 @@ function Users() {
   );
 }
 
-type UsuarioFila = { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; hs_owner_id: string | null; photo_url: string | null; avisos_mail: number; whatsapp?: string | null;
+type UsuarioFila = { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; hs_owner_id: string | null; photo_url: string | null; avisos_mail: number; whatsapp?: string | null; apodo?: string | null;
   superadmin: number; direccion?: number; gerencia_team?: number | null; ve?: string; ve_usuarios?: string; principal: boolean; tiene_codigo?: boolean; codigo_at?: string | null };
 
 // Código de ingreso del perfil Depósito (src/worker/login.ts, «Entrar con código»): 8 números que se muestran una sola vez, para

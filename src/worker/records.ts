@@ -196,6 +196,9 @@ export async function sqlFor(meta: Meta, type: ObjectType, prop: string): Promis
   if (type === 'contact' && prop === 'email') return { expr: 'r.email', numeric: false };
   if (type === 'company' && prop === 'domain') return { expr: 'r.domain', numeric: false };
   if (COMPUTED_SQL[prop]) return { expr: COMPUTED_SQL[prop], numeric: true };
+  // «Proveedor de» es parte de «Relación» desde el 17/12/2026 (migración 0159): una vista guardada que ordena o agrupa por
+  // ella sigue andando.
+  if (type === 'company' && prop === 'proveedor_de') prop = 'tipo_de_relacion';
   const p = await meta.property(type, prop);
   if (!p) throw new HttpError(400, `La propiedad "${prop}" no existe en ${type}.`);
   const json = `json_extract(r.props, '$."${prop.replace(/"/g, '')}"')`;
@@ -809,6 +812,23 @@ async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, bind
     // Una empresa puede tener varias relaciones (relacion.ts): entra si tiene alguna de las elegidas.
     const cond = `(${want.map((v) => tieneRelacionSql('r', v as (typeof RELACIONES)[number])).join(' OR ')})`;
     return ['neq', 'not_in'].includes(f.op) ? `NOT ${cond}` : cond;
+  }
+  // «Proveedor de» es parte de «Relación» desde el 17/12/2026 (migración 0159): las vistas guardadas y el conector que la
+  // filtran siguen andando (artículos = Proveedor, impresión = Impresor).
+  if (type === 'company' && f.prop === 'proveedor_de') {
+    if (f.op === 'known') return esProveedorSql('r');
+    if (f.op === 'unknown') return `NOT ${esProveedorSql('r')}`;
+    const mapa: Record<string, string> = { articulos: 'proveedor', impresion: 'impresor' };
+    const vs = (f.values ?? String(f.value ?? '').split(';')).map((v) => mapa[String(v)] ?? String(v));
+    return filterSql(meta, ctx, type, { ...f, prop: 'tipo_de_relacion', values: vs, value: undefined }, binds);
+  }
+  // «Relación» es de varias opciones («cliente;impresor»): igual, distinto, contiene o está en = tiene alguna de esas.
+  if ((type === 'company' || type === 'contact') && f.prop === 'tipo_de_relacion' && ['eq', 'neq', 'in', 'not_in', 'contains', 'not_contains'].includes(f.op)) {
+    const want = (f.values ?? String(f.value ?? '').split(';')).map(String).filter((v) => (RELACIONES as readonly string[]).includes(v));
+    const no = ['neq', 'not_in', 'not_contains'].includes(f.op);
+    if (!want.length) return no ? '1' : '0';
+    const cond = `(${want.map((v) => tieneRelacionSql('r', v as (typeof RELACIONES)[number])).join(' OR ')})`;
+    return no ? `NOT ${cond}` : cond;
   }
   if (f.prop === '__unidad') {
     const want = (f.values ?? String(f.value ?? '').split(';')).map(String).filter((k) => UNIDADES[k]);

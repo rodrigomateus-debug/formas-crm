@@ -48,7 +48,14 @@ interface ViewConfig {
   widths?: Record<string, number>;   // ancho de cada columna (se arrastra el borde del encabezado)
   productos?: 'abiertos' | 'cerrados';   // pedidos: los productos de cada pedido a la vista o no (sin dato, lo de este navegador)
 }
-const withOwners = (v: ViewConfig): ViewConfig => (v.owner && !v.owners ? { ...v, owners: [v.owner], owner: undefined } : v);
+const withOwners = (v: ViewConfig): ViewConfig => sinProveedorDe(v.owner && !v.owners ? { ...v, owners: [v.owner], owner: undefined } : v);
+// «Proveedor de» es parte de «Relación» desde el 17/12/2026 (migración 0159): en una vista guardada con esa columna se ve
+// «Relación» (una sola vez, si ya estaba). Sus filtros y su orden los traduce el servidor (records.ts).
+function sinProveedorDe(v: ViewConfig): ViewConfig {
+  if (!v.columns?.includes('proveedor_de')) return v;
+  const columns = v.columns.includes('tipo_de_relacion') ? v.columns.filter((c) => c !== 'proveedor_de') : v.columns.map((c) => (c === 'proveedor_de' ? 'tipo_de_relacion' : c));
+  return { ...v, columns };
+}
 interface SavedView { id: number; name: string; shared: number; team_id: number | null; user_id: number; config: ViewConfig }
 // Vista que se abría por defecto antes de que se pudieran mover Todos y Míos (en este navegador). Ahora se abre la
 // primera pestaña; esto solo sirve para que quien la tenía elegida la encuentre primera hasta que reordene.
@@ -93,9 +100,20 @@ const urlLista = (type: ObjectType, q: string, groups: Filter[][], c: ViewConfig
 function loadLocal(t: ObjectType): ViewConfig {
   try {
     const v = JSON.parse(localStorage.getItem(storeKey(t)) ?? '');
-    if (v && Array.isArray(v.columns)) return withOwners(t === 'order' ? conColumnaOc(columnasVentas(conColumnaProduccion(v))) : v);
+    if (v && Array.isArray(v.columns)) return withOwners(t === 'order' ? conColumnaOc(columnasVentas(conColumnaProduccion(v))) : relacionConImpresores(t, v));
   } catch { /* sin vista guardada */ }
   return { groups: [], columns: columnasPorDefecto(t), sort: 'hs_lastmodifieddate', dir: 'desc' };
+}
+// Antes del 17/12/2026 «Proveedores» del filtro de relación también traía a los impresores. En «Todos» y «Míos» de este
+// navegador, quien lo tenía elegido pasa una sola vez a «Proveedores» + «Impresores» (las vistas guardadas, en la
+// migración 0159). Lo que elijan después queda.
+function relacionConImpresores(t: ObjectType, v: ViewConfig): ViewConfig {
+  const clave = `crm.view.${t}.relacion-impresor`;
+  try {
+    if (localStorage.getItem(clave)) return v;
+    localStorage.setItem(clave, '1');
+  } catch { return v; }
+  return v.relacion?.includes('proveedor') && !v.relacion.includes('impresor') ? { ...v, relacion: [...v.relacion, 'impresor'] } : v;
 }
 // La columna «OC» de Pedidos (pedido de Rodrigo del 17/11/2026): se suma una sola vez, después de «Producción», en
 // «Todos» y «Míos» de este navegador. Si después la quitan, no vuelve.

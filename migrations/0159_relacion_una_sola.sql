@@ -19,3 +19,15 @@ WHERE object_type = 'company' AND COALESCE(json_extract(props, '$.proveedor_de')
 
 -- «Proveedor de» deja de verse (el dato queda guardado en cada empresa, no se borra).
 UPDATE properties SET archived = 1 WHERE object_type = 'company' AND name = 'proveedor_de';
+
+-- Antes «Proveedores» del filtro de relación también traía a los impresores (los que tenían «Proveedor de»). Las vistas
+-- guardadas (pestañas compartidas como «Proveedores» y las de cada uno, y «Todos»/«Míos» guardadas) que lo tenían elegido
+-- suman «Impresores», así siguen mostrando lo mismo.
+UPDATE views SET config = json_insert(config, '$.relacion[#]', 'impresor')
+WHERE object_type IN ('company', 'contact') AND json_valid(config)
+  AND EXISTS (SELECT 1 FROM json_each(views.config, '$.relacion') WHERE value = 'proveedor')
+  AND NOT EXISTS (SELECT 1 FROM json_each(views.config, '$.relacion') WHERE value = 'impresor');
+UPDATE view_defaults SET config = json_insert(config, '$.relacion[#]', 'impresor')
+WHERE object_type IN ('company', 'contact') AND json_valid(config)
+  AND EXISTS (SELECT 1 FROM json_each(view_defaults.config, '$.relacion') WHERE value = 'proveedor')
+  AND NOT EXISTS (SELECT 1 FROM json_each(view_defaults.config, '$.relacion') WHERE value = 'impresor');

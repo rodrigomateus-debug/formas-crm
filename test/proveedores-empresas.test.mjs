@@ -30,6 +30,14 @@ test('proveedores e impresores: cliente que provee, Empresas para Producción y 
   assert.deepEqual(nombres(await buscar([{ prop: '__relacion', op: 'in', values: ['impresor'] }])), [`Cliente Imprime ${RUN}`]);
   assert.deepEqual(nombres(await buscar([{ prop: '__relacion', op: 'in', values: ['proveedor', 'impresor'] }])), [`Cliente Imprime ${RUN}`, `Proveedor Puro ${RUN}`]);
   assert.deepEqual(nombres(await buscar([{ prop: '__relacion', op: 'not_in', values: ['cliente'] }])), [`Proveedor Puro ${RUN}`]);
+  // Filtros por la propiedad, como en una vista guardada o el conector: tiene alguna de esas relaciones.
+  assert.deepEqual(nombres(await buscar([{ prop: 'tipo_de_relacion', op: 'eq', value: 'impresor' }])), [`Cliente Imprime ${RUN}`]);
+  assert.deepEqual(nombres(await buscar([{ prop: 'tipo_de_relacion', op: 'in', values: ['proveedor', 'impresor'] }])), [`Cliente Imprime ${RUN}`, `Proveedor Puro ${RUN}`]);
+  assert.deepEqual(nombres(await buscar([{ prop: 'tipo_de_relacion', op: 'neq', value: 'cliente' }])), [`Proveedor Puro ${RUN}`]);
+  // Vistas guardadas antes del 17/12/2026 que filtran u ordenan por «Proveedor de»: siguen andando, ahora por «Relación».
+  assert.deepEqual(nombres(await buscar([{ prop: 'proveedor_de', op: 'contains', value: 'impresion' }])), [`Cliente Imprime ${RUN}`]);
+  assert.deepEqual(nombres(await buscar([{ prop: 'proveedor_de', op: 'known' }])), [`Cliente Imprime ${RUN}`, `Proveedor Puro ${RUN}`]);
+  assert.equal((await call('GET', `/records/company?q=${RUN}&sort=proveedor_de&dir=asc`)).status, 200, 'ordenar por la vieja no falla');
   // «Proveedor de» ya no está: es parte de «Relación».
   const propsEmpresa = (await call('GET', '/meta')).data.properties.filter((p) => p.object_type === 'company');
   assert.ok(!propsEmpresa.some((p) => p.name === 'proveedor_de'), 'Proveedor de no se ve');

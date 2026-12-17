@@ -440,3 +440,4 @@ hábiles entre la creación y la fecha pactada, y entregados de los últimos 7 d
 Registro de errores del Hub ([SALUD.md](SALUD.md)). La lista (Configuración → Salud del Hub) la ven y marcan solo los
 administradores; desde Claude, `salud_errores` y `salud_error_marcar`, también solo administradores. Todos los perfiles
 (también «Solo mira», Depósito y «Ver como») avisan los errores de su pantalla sin ver la lista: no cambia datos.
+Los chequeos de datos (misma pantalla; `salud_chequeos` y `salud_chequeo_arreglar`) también son solo de administradores.

@@ -39,6 +39,7 @@ import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { dispararSincroPedidos } from './sincrostp';
 import { despertarAgente } from './facturacionDisparo';
 import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
+import { correrChequeos } from './chequeos';
 import { servirImagen, servirTapa } from './plantillas';
 import { correrCampanas } from './campanas';
 import { permisoPorDefecto } from './marketing';
@@ -264,6 +265,8 @@ export default {
         if (turno === 1) await safe(() => refrescarFce(env));   // la lista de empresas grandes de ARCA, una vez por día
         // Salud del Hub: los errores resueltos hace más de 60 días y los que no pasan hace 90 (errores.ts), a las 4:10 de Buenos Aires.
         if (turno === 1 && hora === 7) await safe(() => limpiarErrores(env.DB));
+        // Salud del Hub, parte 2: los chequeos de datos (chequeos.ts), a las 4:20 de Buenos Aires, cuando nadie usa el Hub.
+        if (turno === 2 && hora === 7) await safe(() => correrChequeos(env.DB));
         // A los :20, de lunes a viernes de 9 a 20 de Buenos Aires: el workflow de GitHub que carga las fotos y el costo del logo
         // de los productos, si su cron no corrió en la última hora (sincrostp.ts).
         const ahora = new Date(event.scheduledTime);

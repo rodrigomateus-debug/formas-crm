@@ -58,7 +58,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Menú lateral** (`menuMcp.ts`): `menu_lateral` (cómo lo ve el usuario: grupos, orden y ocultas) y `menu_lateral_guardar`
   (orden u ocultos de un grupo, o `volver_a_como_viene`). Cada uno solo el suyo y solo secciones de su perfil.
 - **Salud del Hub** (`saludMcp.ts`, [SALUD.md](SALUD.md)): `salud_errores` (errores del servidor, la pantalla, las tareas
-  y el conector, agrupados) y `salud_error_marcar` (resuelto o reabrir, con nota). Solo administradores.
+  y el conector, agrupados), `salud_error_marcar` (resuelto o reabrir, con nota), `salud_chequeos` (chequeos de datos) y
+  `salud_chequeo_arreglar` (solo los de arreglo seguro y solo si el usuario lo pide). Solo administradores.
 - **Configuración** (`configuracionMcp.ts`): `configuracion`, solo para mirar y solo administradores (integraciones,
   Gmail, calendario, agente de facturación, remitos de Recorridos, usuarios y cuánto tiene cada uno). Cambiarla, los
   tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.

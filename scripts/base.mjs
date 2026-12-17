@@ -167,9 +167,44 @@ console.log('\nWorker en 24 h (estado, pedidos, errores):');
 for (const r of worker.porEstado) console.log(r.estado, r.pedidos, r.errores);
 console.log(`CPU p50 ${(worker.cpuP50 / 1000).toFixed(1)} ms, p99 ${(worker.cpuP99 / 1000).toFixed(1)} ms.`);
 
-// 7. Al Hub.
+// 7. Desde afuera: que hub.formas.ar conteste, cuándo vence su certificado y el token de Cloudflare del repo, y cómo
+// terminaron las últimas corridas de los workflows que sostienen el Hub (publicar, respaldo, prueba de humo).
+const externo = { health: null, certVence: null, cfTokenVence: null, workflows: [] };
+if (crm) {
+  const t0 = Date.now();
+  const st = await fetch(`${crm}/health`).then((r) => r.status).catch((e) => e.message);
+  externo.health = { status: st, ms: Date.now() - t0 };
+  try {
+    const { connect } = await import('node:tls');
+    const host = new URL(crm).hostname;
+    externo.certVence = await new Promise((ok, no) => {
+      const s = connect({ host, port: 443, servername: host, timeout: 10_000 }, () => { const c = s.getPeerCertificate(); s.end(); ok(c?.valid_to ? new Date(c.valid_to).toISOString() : null); });
+      s.on('error', no); s.on('timeout', () => { s.destroy(); no(new Error('timeout')); });
+    });
+  } catch (e) { problemas.push(`el certificado: ${e.message}`); }
+}
+try {
+  const v = await cf('/user/tokens/verify');
+  externo.cfTokenVence = v?.expires_on ?? null;
+} catch (e) { problemas.push(`el token de Cloudflare: ${e.message}`); }
+const repo = process.env.GITHUB_REPOSITORY;
+if (repo) {
+  for (const [archivo, nombre] of [['deploy.yml', 'Probar y publicar'], ['respaldo.yml', 'Respaldo de la base'], ['humo.yml', 'Prueba de humo']]) {
+    try {
+      const gh = (q) => fetch(`https://api.github.com/repos/${repo}/actions/workflows/${archivo}/runs?branch=main&status=completed&per_page=1${q}`,
+        { headers: { accept: 'application/vnd.github+json', ...(process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {}) } }).then((r) => r.json());
+      const [ult, bien] = await Promise.all([gh(''), gh('&conclusion=success')]);
+      const u = ult.workflow_runs?.[0], b = bien.workflow_runs?.[0];
+      externo.workflows.push({ nombre, at: u?.updated_at ?? null, conclusion: u?.conclusion ?? null, ultimoBien: b?.updated_at ?? null });
+    } catch (e) { problemas.push(`el workflow ${nombre}: ${e.message}`); }
+  }
+}
+console.log(`\nDesde afuera: /health ${externo.health?.status ?? '-'} en ${externo.health?.ms ?? '-'} ms, certificado hasta ${externo.certVence?.slice(0, 10) ?? '?'}, token de Cloudflare hasta ${externo.cfTokenVence?.slice(0, 10) ?? 'sin vencimiento'}.`);
+for (const w of externo.workflows) console.log(`${w.nombre}: ${w.conclusion ?? '?'} (${w.at?.slice(0, 16) ?? '-'}), último bien ${w.ultimoBien?.slice(0, 16) ?? '-'}`);
+
+// 8. Al Hub.
 const informe = {
-  base: { bytes: db.bytes, tablas: db.tablas }, dias, picos, minutosOcupados, minutosMedidos: minutos.size, consultas, problemas, sobrecargas, worker,
+  base: { bytes: db.bytes, tablas: db.tablas }, dias, picos, minutosOcupados, minutosMedidos: minutos.size, consultas, problemas, sobrecargas, worker, externo,
   corrida: process.env.BASE_CORRIDA || null,
 };
 if (soloMirar) {
@@ -180,5 +215,6 @@ const r = await fetch(`${crm}/api/salud/base`, { method: 'POST', headers: { auth
 const j = await r.json().catch(() => ({}));
 if (r.status !== 200) { console.log(`No se pudo guardar el informe en el Hub (${r.status}).`); process.exit(1); }
 console.log(`\nSemáforo: ${j.semaforo ?? '?'} (${(j.alertas ?? []).length} avisos).`);
-for (const a of j.alertas ?? []) console.log(`- [${a.nivel}] ${a.titulo}`);
+// Solo la cantidad de avisos por color: los títulos pueden nombrar personas (el registro es público).
+console.log(`Rojos: ${(j.alertas ?? []).filter((a) => a.nivel === 'rojo').length}, amarillos: ${(j.alertas ?? []).filter((a) => a.nivel === 'amarillo').length}.`);
 process.exit(0);

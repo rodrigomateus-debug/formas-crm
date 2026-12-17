@@ -20,7 +20,19 @@ export interface Sobrecargas {
   total24: number; medido: boolean;
 }
 export interface Worker { medido: boolean; porEstado: Array<{ estado: string; pedidos: number; errores: number; subpedidos: number }>; cpuP50: number; cpuP99: number }
+// Una conexión con otro servicio (saludIntegraciones.ts): si está configurada, si la prueba anduvo, un aviso (cuota,
+// lectura atrasada) y cuándo vence la clave, si se sabe.
+export interface Integracion { clave: string; nombre: string; critica: boolean; configurada: boolean; ok: boolean; detalle: string; aviso?: string; vence?: string | null }
+// Lo que se mira desde afuera (scripts/base.mjs): el dominio, el certificado, el token de Cloudflare y las últimas
+// corridas de los workflows que importan (publicar, respaldo, prueba de humo).
+export interface Externo {
+  health: { status: number | string; ms: number } | null;
+  certVence: string | null; cfTokenVence: string | null;
+  workflows: Array<{ nombre: string; at: string | null; conclusion: string | null; ultimoBien: string | null }>;
+}
 export interface Informe {
+  integraciones?: Integracion[];
+  externo?: Externo;
   sobrecargas?: Sobrecargas;
   worker?: Worker;
   at: string; base: { bytes: number | null; tablas: number | null }; dias: Dia[]; picos: Pico[]; minutosOcupados: number; minutosMedidos: number;
@@ -134,6 +146,35 @@ export function evaluarBase(inf: Informe | null, historia: Historia[], corridas:
     if (masiva.length) add({ nivel: 'amarillo', clave: 'escrituras_masivas', titulo: `${masiva.length} minuto(s) con escrituras masivas`,
       detalle: masiva.slice(0, 3).map((p) => `${p.minuto.slice(5).replace('T', ' ')} UTC: ${mil(p.filasEscritas)} filas escritas`).join('; ') + '.',
       arreglo: 'Si fue el conector o una importación, que vaya en tandas más chicas con pausas.' });
+  }
+
+  // Integraciones: la prueba falló (rojo si es de las que frenan el trabajo), avisos y claves por vencer.
+  const dias = (iso: string) => (Date.parse(iso) - ahoraMs) / 86_400_000;
+  for (const i of inf?.integraciones ?? []) {
+    if (!i.configurada) continue;
+    if (!i.ok) add({ nivel: i.critica ? 'rojo' : 'amarillo', clave: `integracion:${i.clave}`, titulo: `${i.nombre}: no anda`, detalle: i.detalle,
+      arreglo: 'Revisar la clave en Cloudflare (secretos del Worker) o en Configuración → Integraciones, y volver a probar.' });
+    else if (i.aviso) add({ nivel: 'amarillo', clave: `integracion:${i.clave}`, titulo: `${i.nombre}: para mirar`, detalle: i.aviso });
+    if (i.vence && dias(i.vence) < 14) add({ nivel: dias(i.vence) < 3 ? 'rojo' : 'amarillo', clave: `vence:${i.clave}`,
+      titulo: `La clave de ${i.nombre} vence en ${Math.max(0, Math.floor(dias(i.vence)))} días`, detalle: `Vence el ${i.vence.slice(0, 10)}.`, arreglo: 'Generar una nueva y cargarla antes de que venza.' });
+  }
+
+  // Desde afuera: el Hub contesta, el certificado, el token de Cloudflare y los workflows que lo sostienen.
+  const ex = inf?.externo;
+  if (ex) {
+    if (ex.health && ex.health.status !== 200) add({ nivel: 'rojo', clave: 'externo_health', titulo: 'hub.formas.ar no contestó bien', detalle: `Contestó ${ex.health.status}.`, arreglo: 'Revisar el Worker y el dominio en Cloudflare.' });
+    else if (ex.health && ex.health.ms > 3000) add({ nivel: 'amarillo', clave: 'externo_lento', titulo: `hub.formas.ar tardó ${(ex.health.ms / 1000).toFixed(1)} s en contestar`, detalle: 'Lo normal es menos de 1 s.' });
+    if (ex.certVence && dias(ex.certVence) < 14) add({ nivel: dias(ex.certVence) < 3 ? 'rojo' : 'amarillo', clave: 'cert', titulo: `El certificado de hub.formas.ar vence en ${Math.floor(dias(ex.certVence))} días`,
+      detalle: 'Cloudflare lo renueva solo: si no lo hizo, algo falla en el dominio.', arreglo: 'Revisar SSL/TLS → Edge Certificates en Cloudflare.' });
+    if (ex.cfTokenVence && dias(ex.cfTokenVence) < 14) add({ nivel: dias(ex.cfTokenVence) < 3 ? 'rojo' : 'amarillo', clave: 'cf_token', titulo: `El token de Cloudflare del repo vence en ${Math.floor(dias(ex.cfTokenVence))} días`,
+      detalle: 'Sin él no se publica ni se respalda.', arreglo: 'Crear uno nuevo con los mismos permisos y cargarlo en los secretos del repo.' });
+    for (const w of ex.workflows ?? []) {
+      const horasBien = w.ultimoBien ? (ahoraMs - Date.parse(w.ultimoBien)) / 3600_000 : Infinity;
+      if (w.nombre === 'Probar y publicar' && w.conclusion && w.conclusion !== 'success') add({ nivel: 'rojo', clave: 'wf_publicar', titulo: 'La última publicación falló',
+        detalle: `«Probar y publicar» terminó en «${w.conclusion}» (${(w.at ?? '').slice(0, 16).replace('T', ' ')} UTC): lo último de main no está en el Hub.`, arreglo: 'Ver la corrida en GitHub y relanzar solo la última.' });
+      if (w.nombre === 'Respaldo de la base' && horasBien > 36) add({ nivel: horasBien > 72 ? 'rojo' : 'amarillo', clave: 'wf_respaldo', titulo: w.ultimoBien ? `El último respaldo bueno es de hace ${Math.round(horasBien)} horas` : 'No hay respaldos buenos recientes',
+        detalle: 'Queda el Time Travel de D1 (30 días), pero no la copia aparte.', arreglo: 'Ver «Respaldo de la base» en GitHub Actions (¿está activado?).' });
+    }
   }
 
   // El Worker: pantallas o tareas que Cloudflare cortó (CPU o memoria) y excepciones sin atrapar.

@@ -5,6 +5,7 @@ import { http, qs, useMeta, useAsync, fmtMoney, fmtDate, recordUrl, propOf, UNID
 import { EstadoEntrega, UnidadBadge, UserChip } from '../components';
 import { usePeriodo, corto, pct, plural } from './Periodo';
 import { NcInicio } from './NcNumeros';
+import { EosProduccion } from './Eos';
 
 // Inicio de Producción (pedido de Rodrigo del 18/11/2026; src/worker/inicioprod.ts). Para Producción y Logística: números
 // informativos de los pedidos en el período elegido (ingresados, entregados, cumplimiento de la fecha pactada, tiempos de
@@ -54,6 +55,8 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
         {controles}
         <UnidadFilter value={unidades} onChange={setUnidades} />
       </div>
+      {/* EOS - KPIs de Producción, arriba de todo (Eos.tsx, eosProduccion.ts): no dependen del período ni del filtro de unidad. */}
+      <EosProduccion />
       <p className="muted small" style={{ marginTop: -8 }}>Pedidos de {p.nombre} · del {corto(p.desde)} al {corto(p.hasta)}{res.loading ? ' · cargando…' : ''}</p>
       {res.error && <p className="danger-text">{res.error}</p>}
 

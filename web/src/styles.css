@@ -4268,6 +4268,8 @@ tr.fila-clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 .eos-pie { margin: -2px 0 14px; }
 .eos-pie summary { cursor: pointer; }
 .eos-pie > div { margin: 4px 0 0 14px; }
+.eos-accion { margin-left: auto; }
+@media (max-width: 900px) { .eos-kpis { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)) !important; } }
 
 /* Fotos y archivos de los encargos (adjuntosEncargo.tsx) */
 .rc-modal { position: relative; }

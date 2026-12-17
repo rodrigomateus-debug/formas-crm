@@ -5,6 +5,8 @@ import { MostrarOcultar, filaClic } from '../botones';
 import { Modal, FilterRow, MultiPick, describeFilter, filterableProps, opsFor } from '../components';
 import { Select } from '../Select';
 import { PermisoEnLote } from './PermisoLote';
+import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
+import { BarraPie } from '../vistas';
 
 // Email marketing, parte 3 (src/worker/segmentos.ts, docs/EMAIL-MARKETING.md): segmentos y listas.
 // Un segmento usa los mismos filtros Y/O de las listas del CRM y se actualiza solo; una lista fija se carga a mano (desde la
@@ -51,6 +53,15 @@ export function SegmentosPanel() {
   const segs = res.data?.segmentos ?? [];
   // Abiertos de entrada mientras haya pocos segmentos propios; después, con el botón.
   const mostrarSug = verSug ?? (!!res.data && segs.filter((x) => !x.sistema).length < 3);
+  const [q, setQ] = useState('');
+  // «Entran hoy» se cuenta fila por fila; cada fila avisa su número para poder ordenar por él.
+  const [entran, setEntran] = useState<Record<number, number>>({});
+  const visibles = filtrarPorTexto(segs, q, (x) => [x.nombre, x.descripcion, x.quien, x.tipo === 'fijo' ? 'lista fija' : 'segmento']);
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    nombre: (x) => x.nombre, tipo: (x) => (x.tipo === 'fijo' ? 'Lista fija' : 'Segmento'),
+    quienes: (x) => (x.tipo === 'fijo' ? x.miembros : resumenRegla(meta, x.regla.groups)),
+    entran: (x) => entran[x.id], cambiado: (x) => x.updated_at,
+  }, null, 'segmentos');
   const usar = (x: Sugerido) => setAbierto({ tipo: 'dinamico', nombre: x.nombre, descripcion: x.descripcion, regla: JSON.parse(JSON.stringify(x.regla)), exclusiones: { ...x.exclusiones }, sugerido: x });
   return (
     <>
@@ -71,17 +82,23 @@ export function SegmentosPanel() {
       {res.error && <div className="panel panel-body muted">{res.error}</div>}
       {!res.data && !res.error && <Cargando />}
       {res.data && !segs.length && <div className="panel"><div className="panel-body muted">Todavía no hay segmentos.</div></div>}
-      {segs.length > 0 && (
-        <div className="table-wrap">
+      {segs.length > 0 && <div className="toolbar"><div className="search"><Icon name="search" /><input className="input" placeholder="Buscar segmento o lista…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar segmentos" /></div></div>}
+      {segs.length > 0 && !filas.length && <div className="empty plain" style={{ marginTop: 12 }}>Ningún segmento ni lista con «{q.trim()}».</div>}
+      {filas.length > 0 && (
+        <div className="table-wrap tabla-alta" style={{ marginTop: 12 }}>
           <table className="grid">
-            <thead><tr><th className="nosort">Nombre</th><th className="nosort">Tipo</th><th className="nosort">Quiénes</th><th className="nosort num">Entran hoy</th><th className="nosort">Cambiado</th></tr></thead>
+            <thead><tr>
+              <ThCol col="nombre" orden={orden} onOrden={setOrden}>Nombre</ThCol><ThCol col="tipo" orden={orden} onOrden={setOrden}>Tipo</ThCol>
+              <ThCol col="quienes" orden={orden} onOrden={setOrden}>Quiénes</ThCol><ThCol col="entran" orden={orden} onOrden={setOrden} num>Entran hoy</ThCol>
+              <ThCol col="cambiado" orden={orden} onOrden={setOrden}>Cambiado</ThCol>
+            </tr></thead>
             <tbody>
-              {segs.map((s) => (
+              {filas.map((s) => (
                 <tr key={s.id} className="fila-clic" {...filaClic(() => setAbierto(s))}>
                   <td><b>{s.nombre}</b>{s.descripcion && <div className="small muted">{s.descripcion}</div>}</td>
                   <td>{s.tipo === 'fijo' ? <>Lista fija<div className="small muted">se carga a mano</div></> : <>Segmento<div className="small muted">se actualiza solo</div></>}</td>
                   <td className="small">{s.tipo === 'fijo' ? `${n(s.miembros)} ${s.miembros === 1 ? 'contacto' : 'contactos'}` : resumenRegla(meta, s.regla.groups)}</td>
-                  <td className="num"><EntranHoy id={s.id} /></td>
+                  <td className="numcell"><EntranHoy id={s.id} onCuenta={(v) => setEntran((m) => (m[s.id] === v ? m : { ...m, [s.id]: v }))} /></td>
                   <td className="small muted">{fmtDate(s.updated_at)}{s.quien ? ` · ${s.quien}` : ''}</td>
                 </tr>
               ))}
@@ -115,6 +132,7 @@ export function SegmentosPanel() {
           </div>
         </div>
       )}
+      {res.data && <BarraPie onRecargar={res.reload} total={totalTexto(visibles.length, segs.length, 'segmento o lista', 'segmentos y listas')} />}
       {abierto && <EditorSegmento inicial={abierto} todos={segs} onClose={() => setAbierto(null)} onListo={() => { setAbierto(null); res.reload(); }} onCambio={res.reload} />}
     </>
   );
@@ -124,8 +142,10 @@ function resumenRegla(meta: ReturnType<typeof useMeta>['meta'], groups: Filter[]
   return groups.map((g) => g.map((f) => describeFilter(meta, 'contact', f)).join(' y ')).join(' — o — ');
 }
 
-function EntranHoy({ id }: { id: number }) {
+function EntranHoy({ id, onCuenta }: { id: number; onCuenta: (entran: number) => void }) {
   const r = useAsync(() => http<Conteo>('POST', '/marketing/segmentos/contar', { segmento_id: id, limite: 1 }), [id]);
+  const entran = r.data?.entran;
+  useEffect(() => { if (entran != null) onCuenta(entran); }, [entran]); // eslint-disable-line react-hooks/exhaustive-deps
   if (r.error) return <span className="muted">—</span>;
   if (!r.data) return <span className="muted">…</span>;
   return <span title={`${n(r.data.total)} en total`}>{n(r.data.entran)}</span>;
@@ -202,6 +222,10 @@ function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
   };
 
   const c = conteo.data;
+  // La muestra (hasta 50) se ordena en la pantalla, sin guardar el orden: cambia con cada conteo.
+  const { filas: muestra, orden: ordenM, setOrden: setOrdenM } = useOrden(c?.muestra ?? [], {
+    contacto: (m) => m.name, email: (m) => m.email, empresa: (m) => m.empresa,
+  });
   const otros = todos.filter((x) => x.id !== s.id).map((x) => ({ value: String(x.id), label: x.nombre }));
   const titulo = s.id ? `«${inicial.nombre}»` : tipo === 'fijo' ? 'Nueva lista fija' : 'Nuevo segmento';
   return (
@@ -292,9 +316,12 @@ function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
             {c.muestra.length > 0 ? (
               <div className="table-wrap" style={{ maxHeight: 320, overflow: 'auto' }}>
                 <table className="grid">
-                  <thead><tr><th className="nosort">Contacto</th><th className="nosort">Email</th><th className="nosort">Empresa</th>{tipo === 'fijo' && puede && <th className="nosort" />}</tr></thead>
+                  <thead><tr>
+                    <ThCol col="contacto" orden={ordenM} onOrden={setOrdenM}>Contacto</ThCol><ThCol col="email" orden={ordenM} onOrden={setOrdenM}>Email</ThCol>
+                    <ThCol col="empresa" orden={ordenM} onOrden={setOrdenM}>Empresa</ThCol>{tipo === 'fijo' && puede && <th className="nosort" />}
+                  </tr></thead>
                   <tbody>
-                    {c.muestra.map((m) => (
+                    {muestra.map((m) => (
                       <tr key={m.id}>
                         <td><Link to={recordUrl('contact', m.id)} target="_blank">{m.name || '(sin nombre)'}</Link></td>
                         <td>{m.email ?? '—'}</td>

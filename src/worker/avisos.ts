@@ -1,3 +1,4 @@
+import { saludoDe } from './apodo';
 import type { Ctx, Env, User } from './env';
 import { b64url, serviceToken } from './google';
 import { Budget, OutOfBudget } from './budget';
@@ -251,7 +252,7 @@ async function resumenes(env: Env, cfg: AvisosConfig, b: Budget, now: Date, forc
         const partes = [deHoy.length && `${deHoy.length} para hoy`, totalVencidas && `${totalVencidas} vencida${totalVencidas > 1 ? 's' : ''}`].filter(Boolean).join(' y ');
         const masVencidas = totalVencidas > vencidas.length
           ? [{ titulo: `y ${totalVencidas - vencidas.length} vencidas más`, detalle: '', url: `${APP_URL(env)}/tasks` }] : [];
-        const { text, html } = cuerpo(env, `Hola ${u.name.split(' ')[0]}, estas son tus tareas de hoy en Formas Hub.`,
+        const { text, html } = cuerpo(env, `Hola ${saludoDe(u)}, estas son tus tareas de hoy en Formas Hub.`,
           [['Para hoy', deHoy.map(linea)], ['Vencidas', [...vencidas.map(linea), ...masVencidas]]].filter(([, ls]) => ls.length) as Array<[string, Linea[]]>);
         await enviar(env, cfg, u.email, `Tus tareas en Formas Hub: ${partes}`, text, html, b);
         n++;
@@ -267,7 +268,7 @@ async function resumenes(env: Env, cfg: AvisosConfig, b: Budget, now: Date, forc
 // Asignaciones pendientes: un mail por persona con todo lo que le asignaron desde la corrida anterior.
 async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
   const db = env.DB;
-  const { results } = await db.prepare(`SELECT v.id, v.user_id, v.kind, v.record_id, v.activity_id, v.document_id, v.nc_id, CASE WHEN v.nc_id IS NOT NULL AND (nc.id IS NULL OR nc.deleted_at IS NOT NULL) THEN 1 END AS nc_borrada, v.created_at, u.email, u.name AS user_name, u.avisos_mail,
+  const { results } = await db.prepare(`SELECT v.id, v.user_id, v.kind, v.record_id, v.activity_id, v.document_id, v.nc_id, CASE WHEN v.nc_id IS NOT NULL AND (nc.id IS NULL OR nc.deleted_at IS NOT NULL) THEN 1 END AS nc_borrada, v.created_at, u.email, u.name AS user_name, u.apodo AS user_apodo, u.avisos_mail,
       p.name AS by_name, r.name AS rec_name, r.object_type AS rec_type, a.subject AS act_subject, a.due_at AS act_due,
       json_extract(r.props, '$.estado_entrega') AS entrega, json_extract(r.props, '$.falta_entregar') AS falta,
       CASE WHEN m.borrado_at IS NULL THEN m.body END AS msg_body, m.interno AS msg_interno, ${equipoInternoSql('u')} AS u_equipo, v.detalle, CASE WHEN tc.borrado_at IS NULL THEN tc.body END AS com_body, v.datos
@@ -275,7 +276,7 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
     LEFT JOIN records r ON r.id = v.record_id LEFT JOIN activities a ON a.id = v.activity_id LEFT JOIN mensajes m ON m.id = v.mensaje_id
     LEFT JOIN tarea_comentarios tc ON tc.id = v.comentario_id LEFT JOIN no_conformidades nc ON nc.id = v.nc_id
     WHERE v.sent_at IS NULL ORDER BY v.user_id, v.id LIMIT 200`).all<{ id: number; user_id: number; kind: string; nc_id: number | null; nc_borrada: number | null; record_id: number | null; activity_id: number | null; document_id: number | null;
-      created_at: string; email: string; user_name: string; avisos_mail: number; by_name: string | null; rec_name: string | null; rec_type: string | null; act_subject: string | null; act_due: string | null;
+      created_at: string; email: string; user_name: string; user_apodo: string | null; avisos_mail: number; by_name: string | null; rec_name: string | null; rec_type: string | null; act_subject: string | null; act_due: string | null;
       entrega: string | null; falta: string | null; msg_body: string | null; msg_interno: number | null; u_equipo: number; detalle: string | null; com_body: string | null; datos: string | null }>();
   // Un mail por persona y grupo (grupoMail): los cambios de entrega no se pierden entre otras novedades.
   const porPersona = new Map<string, typeof results>();
@@ -413,20 +414,20 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
       ['Asignado a vos', lineas.filter((_, i) => rows[i].kind !== 'entrega' && rows[i].kind !== 'entrega_manana' && !rows[i].kind.startsWith('colgado') && !esMencion(rows[i].kind) && !esDoc(rows[i].kind)
         && rows[i].kind !== 'facturado' && rows[i].kind !== 'facturacion' && rows[i].kind !== 'charla' && rows[i].kind !== 'nc' && !rows[i].kind.startsWith('pdv_') && !CAMBIOS_ENTREGA.includes(rows[i].kind))],
     ].filter(([, ls]) => ls.length) as Array<[string, Linea[]]>;
-    const claro = partes.length + fechas.length === rows.length ? mailEntregas(env, u.user_name.split(' ')[0], rows) : null;
-    const { text, html } = claro ?? cuerpo(env, partes.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de ${rows.length === 1 ? 'un pedido que sale' : 'pedidos que salen'} en partes:`
-      : fechas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, cambió la fecha de entrega de ${rows.length === 1 ? 'este pedido' : 'estos pedidos'}:`
-      : ncs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, ${rows.length === 1 ? 'hay una no conformidad que te toca' : 'hay no conformidades que te tocan'}:`
-      : charlas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de tu charla semanal:`
-      : pdvs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de Producción:`
-      : facturados.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, ${rows.length === 1 ? 'este pedido ya está facturado' : 'estos pedidos ya están facturados'}:`
-      : docs.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo que mandaste desde Documentos:`
-      : manana.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, ${rows.length === 1 ? 'este pedido tuyo se entrega' : 'estos pedidos tuyos se entregan'} en dos días hábiles. Si algo no está listo o cambió, avisale a Logística:`
-      : colgados.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, novedades de lo colgado en el cronograma:`
-      : colgados.length || manana.length || docs.length || facturados.length || charlas.length || pdvs.length || ncs.length || fechas.length || partes.length || rows.some((r) => r.kind === 'facturacion') ? `Hola ${u.user_name.split(' ')[0]}, tenés estas novedades en Formas Hub:`
-      : menciones.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, te mencionaron en:`
-      : entregas.length === rows.length ? `Hola ${u.user_name.split(' ')[0]}, a estos pedidos les falta entregar algo según sus remitos:`
-      : `Hola ${u.user_name.split(' ')[0]}, te asignaron esto en Formas Hub:`, grupos);
+    const claro = partes.length + fechas.length === rows.length ? mailEntregas(env, saludoDe({ name: u.user_name, apodo: u.user_apodo }), rows) : null;
+    const { text, html } = claro ?? cuerpo(env, partes.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, novedades de ${rows.length === 1 ? 'un pedido que sale' : 'pedidos que salen'} en partes:`
+      : fechas.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, cambió la fecha de entrega de ${rows.length === 1 ? 'este pedido' : 'estos pedidos'}:`
+      : ncs.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, ${rows.length === 1 ? 'hay una no conformidad que te toca' : 'hay no conformidades que te tocan'}:`
+      : charlas.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, novedades de tu charla semanal:`
+      : pdvs.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, novedades de Producción:`
+      : facturados.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, ${rows.length === 1 ? 'este pedido ya está facturado' : 'estos pedidos ya están facturados'}:`
+      : docs.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, novedades de lo que mandaste desde Documentos:`
+      : manana.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, ${rows.length === 1 ? 'este pedido tuyo se entrega' : 'estos pedidos tuyos se entregan'} en dos días hábiles. Si algo no está listo o cambió, avisale a Logística:`
+      : colgados.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, novedades de lo colgado en el cronograma:`
+      : colgados.length || manana.length || docs.length || facturados.length || charlas.length || pdvs.length || ncs.length || fechas.length || partes.length || rows.some((r) => r.kind === 'facturacion') ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, tenés estas novedades en Formas Hub:`
+      : menciones.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, te mencionaron en:`
+      : entregas.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, a estos pedidos les falta entregar algo según sus remitos:`
+      : `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, te asignaron esto en Formas Hub:`, grupos);
     try {
       await enviar(env, cfg, u.email, claro?.subject ?? subject, text, html, b);
       await marcar(ids, null);

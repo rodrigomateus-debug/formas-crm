@@ -270,7 +270,7 @@ ni con operaciones:
 | Marketing (menú y ficha) | Estado de marketing de cualquier contacto y la lista de supresión ([EMAIL-MARKETING.md](EMAIL-MARKETING.md)) | Cambiar permiso, temas y estado (con motivo), también en lote desde Contactos o desde los «sin permiso» de un segmento (dar o sacar); no carga la supresión desde un archivo. Solo mira: no. El permiso por defecto (clientes y quienes hablaron con un comercial) lo ve y no lo cambia: lo prende o apaga Admin |
 | Segmentos y listas (menú Marketing) | Todos los segmentos y listas, con su conteo, y los segmentos sugeridos | Armarlos (también desde un sugerido), cargar listas fijas (también desde Contactos, «Agregar a una lista») y borrarlos. Solo mira: los ve. Comercial, Back office y Operaciones: no los ven |
 | Plantillas de mail (menú Marketing) | Todas, con su vista previa, y el pie legal | Armarlas, subir imágenes y borrarlas; el pie legal lo cambia solo Admin. Solo mira: las ve. Comercial, Back office y Operaciones: no |
-| Campañas de mail (menú Marketing) | Todas, con su simulación e historial | Armarlas, mandar pruebas a casillas de Formas, pedir revisión, programar, pausar y cancelar; aprueba Admin u otra persona de Marketing (no quien la armó o la cambió). Solo mira: las ve. Comercial, Back office y Operaciones: no |
+| Campañas de mail (menú Marketing) | Todas, con su simulación e historial | Armarlas, mandar pruebas a casillas de Formas, pedir revisión, programar, pausar y cancelar; aprueba Admin u otra persona de Marketing (no quien la armó o la cambió, salvo quien tenga «Aprueba sus propias campañas», que da un administrador). Solo mira: las ve. Comercial, Back office y Operaciones: no |
 | Envío real por Amazon SES (Marketing → Envío) | La configuración, lo mandado, rebotes y quejas, y cómo está la cuenta de SES | Nada: la configura y prende o apaga solo Admin. Programar una campaña con el envío real prendido pide confirmar que sale de verdad. Solo mira: lo ve. Comercial, Back office y Operaciones: no |
 | Producción, Cronograma, Recorridos, Entregas, Configuración | No | No |
 | Tareas, actividad y conversaciones | Las suyas y las de lo que ve | Lo de siempre |
@@ -376,6 +376,16 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **Arriba, sin grupo** (Inicio, Tareas, Conversaciones, Charla semanal) no se personaliza.
 - **Claude**: `menu_lateral` y `menu_lateral_guardar` (con `volver_a_como_viene`), por las mismas rutas.
 - La versión celular tiene su propio menú y no cambia.
+
+### Apodo (17/12/2026)
+
+- Con qué saluda el Hub a cada uno («Hola, …» del Inicio de todos los perfiles, la celular, Chispin, los mails de avisos y la
+  charla semanal). Sin apodo, el primer nombre. En fichas, listas e historial sigue el nombre.
+- **Cada uno el suyo**, cualquier perfil (también «Solo mira»): menú del usuario → «Cómo te saludamos» (y en la celular, el
+  menú del avatar). `PUT /api/me/apodo`. Mirando «Ver como» no se puede.
+- **El de otros**: solo administradores, columna «Apodo» de Configuración → Usuarios (`PATCH /api/users/:id`).
+- Hasta 30 letras, sin `< > { }`. Los apodos son datos de cada persona: se cargan desde el Hub o el conector, nunca en una migración.
+- **Claude**: `apodo_guardar` (sin `user_id`, el propio) y `list_users` trae `apodo`.
 
 ### Pendiente / a revisar
 

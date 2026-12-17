@@ -1,13 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, recordUrl } from '../lib';
+import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, recordUrl, tienePerfil, type User } from '../lib';
+import { ErosAlCrear } from '../ErosAlCrear';
 import { filaClic } from '../botones';
 import { Modal, RecordPicker } from '../components';
 import { Select } from '../Select';
 import { MOTIVOS } from './Segmentos';
+import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
+import { BarraPie } from '../vistas';
 
 // Email marketing, parte 5 (src/worker/campanas.ts, docs/EMAIL-MARKETING.md): campañas. Se arman con una plantilla, un
-// segmento o lista y un tema; las aprueba otra persona y se programan en hora de Argentina. Hasta que se prende el envío real
+// segmento o lista y un tema; las aprueba otra persona (o la misma, si tiene «Aprueba sus propias campañas») y se programan en hora de Argentina. Hasta que se prende el envío real
 // (parte 6, pestaña Envío) corren en modo prueba: se ve a quién le habría llegado y a quién se salteó y por qué, sin mandar nada.
 
 type Estado = 'borrador' | 'en_revision' | 'aprobada' | 'programada' | 'enviando' | 'enviada' | 'pausada' | 'cancelada';
@@ -47,16 +50,29 @@ interface Fila {
 export function CampanasPanel() {
   const { meta } = useMeta();
   const nav = useNavigate();
-  const res = useAsync(() => http<{ campanas: Fila[]; tope: number; temas: Array<{ clave: string; nombre: string }>; envio_real: boolean }>('GET', '/marketing/campanas'), []);
+  const res = useAsync(() => http<{ campanas: Fila[]; tope: number; temas: Array<{ clave: string; nombre: string }>; envio_real: boolean; aprueban_propias?: Array<{ id: number; name: string }> }>('GET', '/marketing/campanas'), []);
   const [nueva, setNueva] = useState(false);
   const [tope, setTope] = useState(false);
+  const [propias, setPropias] = useState(false);
   const puede = meta.me.role !== 'viewer';
   const cs = res.data?.campanas ?? [];
   const tema = (k: string | null) => res.data?.temas.find((t) => t.clave === k)?.nombre ?? '';
+  const [q, setQ] = useState('');
+  const visibles = filtrarPorTexto(cs, q, (c) => [c.nombre, c.asunto, c.segmento, tema(c.tema), ESTADO[c.estado]?.texto]);
+  const ORDEN_ESTADO = Object.keys(ESTADO);
+  const mandada = (c: Fila) => ['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado);
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    nombre: (c) => c.nombre,
+    estado: (c) => ORDEN_ESTADO.indexOf(c.estado),
+    quien: (c) => c.segmento,
+    cuando: (c) => c.terminada_at ?? c.programada_para ?? c.updated_at,
+    llegaron: (c) => (mandada(c) ? c.llegaron : null),
+    salteados: (c) => (mandada(c) ? c.salteados : null),
+  }, null, 'campanas');
   return (
     <>
       <p className="muted small" style={{ maxWidth: 760 }}>
-        Un mail a un segmento o lista, de un tema. La aprueba otra persona antes de programarla, y si se cambia algo después vuelve a revisión.
+        Un mail a un segmento o lista, de un tema. La aprueba otra persona antes de programarla (salvo quien aprueba sus propias campañas), y si se cambia algo después vuelve a revisión.
         {res.data?.envio_real
           ? <b> El envío real está prendido: las que se programen salen de verdad por Amazon SES.</b>
           : <><b> Por ahora corren en modo prueba:</b> se ve a quién le habría llegado y a quién se salteó y por qué, pero no sale ningún mail hasta que un administrador prenda el envío real (pestaña Envío).</>}
@@ -64,33 +80,47 @@ export function CampanasPanel() {
       <div className="row wrap" style={{ gap: 8, margin: '12px 0' }}>
         <span className="small muted">Tope: {res.data?.tope ?? '…'} mails de marketing por contacto en 7 días</span>
         {meta.me.role === 'admin' && <button className="btn sm ghost" onClick={() => setTope(true)}>Cambiar</button>}
+        <span className="small muted" title="Pueden aprobar las campañas que armaron, cambiaron o mandaron a revisión, sin que las apruebe otra persona. Los controles corren igual.">
+          · Aprueban sus propias campañas: {res.data ? (res.data.aprueban_propias?.length ? res.data.aprueban_propias.map((u) => u.name).join(', ') : 'nadie') : '…'}</span>
+        {meta.me.role === 'admin' && !meta.real_user && <button className="btn sm ghost" onClick={() => setPropias(true)}>Cambiar</button>}
         <span className="grow" />
         {puede && <button className="btn primary" onClick={() => setNueva(true)}><Icon name="plus" size={16} />Nueva campaña</button>}
       </div>
       {res.error && <div className="panel panel-body muted">{res.error}</div>}
       {!res.data && !res.error && <Cargando />}
       {res.data && !cs.length && <div className="panel"><div className="panel-body muted">Todavía no hay campañas.</div></div>}
-      {cs.length > 0 && (
-        <div className="table-wrap">
+      {cs.length > 0 && <div className="toolbar"><div className="search"><Icon name="search" /><input className="input" placeholder="Buscar campaña, asunto o segmento…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar campañas" /></div></div>}
+      {cs.length > 0 && !filas.length && <div className="empty plain" style={{ marginTop: 12 }}>Ninguna campaña con «{q.trim()}».</div>}
+      {filas.length > 0 && (
+        <div className="table-wrap tabla-alta" style={{ marginTop: 12 }}>
           <table className="grid">
-            <thead><tr><th className="nosort">Campaña</th><th className="nosort">Estado</th><th className="nosort">A quién</th><th className="nosort">Cuándo</th><th className="nosort num">Llegaron</th><th className="nosort num">Salteados</th></tr></thead>
+            <thead><tr>
+              <ThCol col="nombre" orden={orden} onOrden={setOrden}>Campaña</ThCol>
+              <ThCol col="estado" orden={orden} onOrden={setOrden} titulo="Ordenar por estado, en el orden del circuito">Estado</ThCol>
+              <ThCol col="quien" orden={orden} onOrden={setOrden}>A quién</ThCol>
+              <ThCol col="cuando" orden={orden} onOrden={setOrden}>Cuándo</ThCol>
+              <ThCol col="llegaron" orden={orden} onOrden={setOrden} num>Llegaron</ThCol>
+              <ThCol col="salteados" orden={orden} onOrden={setOrden} num>Salteados</ThCol>
+            </tr></thead>
             <tbody>
-              {cs.map((c) => (
+              {filas.map((c) => (
                 <tr key={c.id} className="fila-clic" {...filaClic(() => nav(`/marketing/campanas/${c.id}`))}>
                   <td><Link to={`/marketing/campanas/${c.id}`} className="fila-enlace" tabIndex={-1} onClick={(e) => e.stopPropagation()}><b>{c.nombre}</b></Link><div className="small muted">{c.asunto}</div></td>
                   <td><EstadoCampana estado={c.estado} />{c.modo === 'prueba' && ['enviando', 'enviada', 'pausada'].includes(c.estado) && <div className="small muted">simulada</div>}</td>
                   <td className="small">{c.segmento ?? <span className="muted">Sin segmento</span>}{c.tema && <div className="muted">{tema(c.tema)}</div>}</td>
                   <td className="small muted">{c.terminada_at ? horaAr(c.terminada_at) : c.programada_para ? horaAr(c.programada_para) : `Cambiada ${fmtDate(c.updated_at)}`}</td>
-                  <td className="num">{['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && (c.llegaron || c.pendientes || c.salteados || c.estado !== 'cancelada') ? n(c.llegaron) : ''}</td>
-                  <td className="num">{['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && (c.llegaron || c.salteados) ? n(c.salteados) : ''}</td>
+                  <td className="numcell">{['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && (c.llegaron || c.pendientes || c.salteados || c.estado !== 'cancelada') ? n(c.llegaron) : ''}</td>
+                  <td className="numcell">{['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && (c.llegaron || c.salteados) ? n(c.salteados) : ''}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       )}
+      {res.data && <BarraPie onRecargar={res.reload} total={totalTexto(visibles.length, cs.length, 'campaña', 'campañas')} />}
       {nueva && <NuevaCampana onClose={() => setNueva(false)} />}
       {tope && <CambiarTope actual={res.data?.tope ?? 2} onClose={() => setTope(false)} onListo={() => { setTope(false); res.reload(); }} />}
+      {propias && <ApruebanPropias onClose={() => { setPropias(false); res.reload(); }} />}
     </>
   );
 }
@@ -106,7 +136,7 @@ function NuevaCampana({ onClose }: { onClose: () => void }) {
     setGuardando(true);
     try {
       const r = await http<{ id: number }>('POST', '/marketing/campanas', { nombre, plantilla_id: Number(plantilla) });
-      nav(`/marketing/campanas/${r.id}`);
+      nav(`/marketing/campanas/${r.id}`, { state: { altaId: r.id } });
     } catch (e) { toast((e as Error).message, true); setGuardando(false); }
   };
   const lista = pls.data?.plantillas ?? [];
@@ -146,6 +176,35 @@ function CambiarTope({ actual, onClose, onListo }: { actual: number; onClose: ()
   );
 }
 
+// «Aprueba sus propias campañas» (pedido de Rodrigo del 17/12/2026, para el gerente de marketing): un administrador lo da o
+// lo saca a quienes aprueban campañas (Marketing y administradores). Se guarda en el usuario (PATCH /users/:id), como las
+// demás marcas de Configuración → Usuarios. Desde Claude: marketing_aprueba_propias.
+function ApruebanPropias({ onClose }: { onClose: () => void }) {
+  const toast = useToast();
+  const users = useAsync(() => http<Array<User & { active: number; aprueba_propias_campanas?: number }>>('GET', '/users'), []);
+  const lista = (users.data ?? []).filter((u) => u.active && u.role !== 'viewer' && (u.role === 'admin' || tienePerfil(u, 'marketing')));
+  const cambiar = async (id: number, si: boolean) => {
+    try { await http('PATCH', `/users/${id}`, { aprueba_propias_campanas: si }); users.reload(); toast(si ? 'Ahora aprueba sus propias campañas' : 'Sus campañas las aprueba otra persona'); }
+    catch (e) { toast((e as Error).message, true); }
+  };
+  return (
+    <Modal title="Quiénes aprueban sus propias campañas" onClose={onClose} footer={<button className="btn primary" onClick={onClose}>Listo</button>}>
+      <p className="small muted" style={{ marginTop: 0 }}>Sin la marca, una campaña la aprueba otra persona: no quien la armó, la cambió o pidió la revisión.
+        Con la marca, la puede aprobar quien la armó. Los controles (supresión, revisión antispam, a quién va) corren igual, y en el historial queda quién la aprobó.</p>
+      {!users.data ? <Cargando /> : (
+        <div className="stack" style={{ gap: 6 }}>
+          {lista.map((u) => (
+            <label key={u.id} className="row" style={{ gap: 8 }}>
+              <input type="checkbox" checked={!!u.aprueba_propias_campanas} onChange={(e) => cambiar(u.id, e.target.checked)} aria-label={`Aprueba sus propias campañas: ${u.name}`} />
+              {u.name}<span className="small muted">{u.role === 'admin' ? 'Administrador' : 'Marketing'}</span>
+            </label>
+          ))}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 // ---------- Una campaña ----------
 
 interface Campana {
@@ -159,7 +218,7 @@ interface Campana {
   envio_real: boolean;
   eventos: Array<{ accion: string; detalle: unknown; created_at: string; quien: string | null }>;
   puede: Record<'editar' | 'pedir_revision' | 'aprobar' | 'devolver' | 'programar' | 'desprogramar' | 'pausar' | 'reanudar' | 'cancelar' | 'borrar' | 'probar', boolean>;
-  aprueba_otro: boolean; tope: number;
+  aprueba_otro: boolean; aprueba_propia?: boolean; tope: number;
 }
 const real = (c: Campana) => c.modo === 'real' || (c.envio_real && ['borrador', 'en_revision', 'aprobada'].includes(c.estado));
 interface Vista {
@@ -177,6 +236,7 @@ export function CampanaPage() {
 
 function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
   const { meta } = useMeta();
+  const mandarPrueba = useRef<HTMLButtonElement>(null);
   const toast = useToast();
   const nav = useNavigate();
   const segs = useAsync(() => http<{ segmentos: Array<{ id: number; nombre: string; tipo: string }> }>('GET', '/marketing/segmentos'), []);
@@ -207,9 +267,15 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
         </div>
         <div className="row wrap" style={{ gap: 8 }}>
           {p.borrar && <button className="btn ghost danger" onClick={() => confirm(`¿Borrar la campaña «${c.nombre}»?`) && hacer(async () => { await http('DELETE', `/marketing/campanas/${c.id}`); nav('/marketing?t=campanas'); }, 'Campaña borrada')}><Icon name="trash" size={14} />Borrar</button>}
-          {meta.me.role !== 'viewer' && <button className="btn" onClick={() => hacer(async () => { const r = await http<{ id: number }>('POST', `/marketing/campanas/${c.id}/duplicar`); nav(`/marketing/campanas/${r.id}`); }, 'Campaña duplicada')}>Duplicar</button>}
+          {meta.me.role !== 'viewer' && <button className="btn" onClick={() => hacer(async () => {
+            const r = await http<{ id: number }>('POST', `/marketing/campanas/${c.id}/duplicar`);
+            nav(`/marketing/campanas/${r.id}`, { state: { altaId: r.id } });
+          }, 'Campaña duplicada')}>Duplicar</button>}
           {meta.me.role !== 'viewer' && <button className="btn" onClick={() => hacer(() => http('POST', `/marketing/campanas/${c.id}/como-plantilla`, {}), 'Guardada como plantilla nueva')}>Guardar como plantilla</button>}
-          {p.probar && <button className="btn" onClick={() => setModal('prueba')}>Mandar prueba</button>}
+          {p.probar && <>
+            <button ref={mandarPrueba} className="btn" onClick={() => setModal('prueba')}>Mandar prueba</button>
+            <ErosAlCrear id={c.id} blanco={mandarPrueba} />
+          </>}
         </div>
       </div>
 
@@ -275,7 +341,7 @@ function Pasos({ c, accion, abrir }: { c: Campana; accion: (a: string, ok: strin
   const linea = (() => {
     switch (c.estado) {
       case 'borrador': return 'Cuando esté lista, pedí que otra persona la revise.';
-      case 'en_revision': return `${c.pidio ?? 'Alguien'} pidió revisión. ${c.aprueba_otro ? 'La aprueba otra persona de Marketing o un administrador (no quien la armó o la cambió).' : 'Revisá el mail y a quién va.'}`;
+      case 'en_revision': return `${c.pidio ?? 'Alguien'} pidió revisión. ${c.aprueba_otro ? 'La aprueba otra persona de Marketing o un administrador (no quien la armó o la cambió).' : c.aprueba_propia ? 'Como aprobás tus propias campañas, la podés aprobar vos: revisá el mail y a quién va.' : 'Revisá el mail y a quién va.'}`;
       case 'aprobada': return `Aprobada por ${c.aprobo ?? '—'} el ${horaAr(c.aprobada_at)}. Falta elegir cuándo sale.`;
       case 'programada': return `Sale el ${horaAr(c.programada_para)} (hora de Argentina).`;
       case 'enviando': return 'Se está mandando de a lotes.';
@@ -344,7 +410,7 @@ function Historial({ c }: { c: Campana }) {
     const x = d as Record<string, unknown>;
     if (x.para) return `para el ${horaAr(String(x.para))}`;
     if (Array.isArray(x.emails)) return `a ${(x.emails as string[]).join(', ')}`;
-    if (x.entran != null) return `${n(Number(x.entran))} ${Number(x.entran) === 1 ? 'contacto' : 'contactos'}`;
+    if (x.entran != null) return `${n(Number(x.entran))} ${Number(x.entran) === 1 ? 'contacto' : 'contactos'}${x.propia ? ', aprobó la suya' : ''}`;
     if (x.llegaron != null) return `${n(Number(x.llegaron))} ${c.modo === 'prueba' ? 'simulados' : 'enviados'}`;
     if (x.copia_de) return 'copia de otra campaña';
     return Object.keys(x).filter((k) => k !== 'plantilla_id').join(', ');

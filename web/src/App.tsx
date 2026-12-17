@@ -35,6 +35,7 @@ import { usarVersionCompleta } from './movil/modo';
 import Chispin from './Chispin';
 import LlamadaCharla from './CharlaLlamada';
 import { GrupoMenu, usePrefMenu, type ItemMenu } from './MenuLateral';
+import { ApodoModal } from './Apodo';
 
 // Pantalla con la que abre cada perfil (pedido de Rodrigo del 16/11/2026); el resto, Inicio.
 // Como veDeposito de alcance.ts: Logística, Producción y los administradores (los de la mesa tienen su propia pantalla).
@@ -313,6 +314,7 @@ function UserMenu({ name, email, photo, admin, superadmin, mirando }: { name: st
   });
   const [open, setOpen] = useState(false);
   const [elegirUsuario, setElegirUsuario] = useState(false);
+  const [apodo, setApodo] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
@@ -326,12 +328,15 @@ function UserMenu({ name, email, photo, admin, superadmin, mirando }: { name: st
     <div className="me-wrap" ref={ref}>
       {/* Fuera del menú lateral: si no, hereda su letra blanca. */}
       {elegirUsuario && createPortal(<VerComoModal onClose={() => setElegirUsuario(false)} />, document.body)}
+      {apodo && createPortal(<ApodoModal onClose={() => setApodo(false)} />, document.body)}
       {claude.ventana}
       {instalarApp.ventana}
       {open && (
         <div className="popover me-menu" role="menu" aria-label="Tu usuario">
           {/* Configuración: solo los administradores, como antes en el menú lateral (la ruta la cuida Settings.tsx). */}
           {admin && <div className="opt" role="menuitem" tabIndex={0} {...ir(() => navigate('/settings'))}><Icon name="settings" size={16} />Configuración</div>}
+          {/* Apodo (Apodo.tsx): con qué lo saluda el Hub. */}
+          <div className="opt" role="menuitem" tabIndex={0} {...ir(() => setApodo(true))} title="El apodo con el que te saluda el Hub"><Icon name="smile" size={16} />Cómo te saludamos</div>
           {/* Conectar Claude con el CRM (ConectarClaude.tsx), con el punto verde si ya está conectado. */}
           <div className="opt" role="menuitem" tabIndex={0} {...ir(claude.abrir)} title="Usar Claude con el CRM: buscar, cargar y actualizar conversando">
             <Icon name="spark" size={16} />{claude.conectado ? 'Claude conectado' : 'Conectar con Claude'}

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { UnidadFilter } from './QuickFilters';
-import { http, qs, useMeta, esVentas, esOperaciones, esMarketing, atiende, useAsync, fmtMoney, fmtDate, recordUrl, stageOf, type Activity, type CrmRecord } from '../lib';
+import { saludoDe, http, qs, useMeta, esVentas, esOperaciones, esMarketing, atiende, useAsync, fmtMoney, fmtDate, recordUrl, stageOf, type Activity, type CrmRecord } from '../lib';
 import { UserChip, userOption } from '../components';
 import { Select } from '../Select';
 import InicioDireccion from './InicioDireccion';
@@ -87,7 +87,7 @@ function InicioEquipo() {
   return (
     <div className="content">
       <div className="page-head">
-        <h1>Hola, {meta.me.name.split(' ')[0]}</h1>
+        <h1>Hola, {saludoDe(meta.me)}</h1>
         <UnidadFilter value={unidades} onChange={setUnidades} />
         {/* Back office: sus números o los de una persona que atiende (el servidor no le da otros). */}
         {ventas && atiende(meta.me).length > 0 && <Select className="input" style={{ width: 220 }} value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Ver datos de">

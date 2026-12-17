@@ -108,10 +108,13 @@ async function remitente(db: D1Database, userId: number | null) {
   return nombre ? `${nombre} de Formas` : 'Formas';
 }
 
-// Quién puede aprobar: Admin o Marketing (no Solo mira), y no quien la creó, la cambió por última vez o pidió la revisión.
+// Quién puede aprobar: Admin o Marketing (no Solo mira), y no quien la creó, la cambió por última vez o pidió la revisión,
+// salvo que tenga «Aprueba sus propias campañas» (pedido de Rodrigo del 17/12/2026 para el gerente de marketing; lo da un
+// administrador). Los controles de aprobar (supresión, antispam, segmento) corren igual.
+const esPropia = (u: User, c: FilaCampana) => [c.user_id, c.updated_by, c.revision_por].includes(u.id);
 function puedeAprobar(u: User, c: FilaCampana) {
   if (u.role === 'viewer' || !puedeVer(u)) return false;
-  return ![c.user_id, c.updated_by, c.revision_por].includes(u.id);
+  return !esPropia(u, c) || !!u.aprueba_propias_campanas;
 }
 
 async function envios(db: D1Database, id: number) {
@@ -142,7 +145,15 @@ export async function listarCampanas(db: D1Database, ctx: Ctx) {
     FROM mk_campanas c ${JOINS} WHERE c.archivado_at IS NULL
     ORDER BY CASE c.estado WHEN 'enviando' THEN 0 WHEN 'pausada' THEN 1 WHEN 'programada' THEN 2 WHEN 'en_revision' THEN 3 WHEN 'aprobada' THEN 4 WHEN 'borrador' THEN 5 ELSE 6 END,
       COALESCE(c.programada_para, c.updated_at) DESC`).all();
-  return { campanas: results, tope: await leerTope(db), temas: await temasConfig(db), envio_real: (await leerEnvio(db)).activo };
+  return { campanas: results, tope: await leerTope(db), temas: await temasConfig(db), envio_real: (await leerEnvio(db)).activo,
+    aprueban_propias: await apruebanPropias(db) };
+}
+
+// Quiénes tienen «Aprueba sus propias campañas» (activos). Se muestra en la lista de campañas; lo cambia un administrador.
+export async function apruebanPropias(db: D1Database) {
+  const { results } = await db.prepare('SELECT id, name FROM users WHERE aprueba_propias_campanas = 1 AND active = 1 AND deleted_at IS NULL ORDER BY name')
+    .all<{ id: number; name: string }>();
+  return results;
 }
 
 export async function verCampana(db: D1Database, ctx: Ctx, id: number) {
@@ -173,6 +184,8 @@ export async function verCampana(db: D1Database, ctx: Ctx, id: number) {
     },
     // Por qué no puede aprobar, si es de los que aprueban pero la armó o la cambió.
     aprueba_otro: c.estado === 'en_revision' && armar && !puedeAprobar(ctx.user, c),
+    // La puede aprobar aunque la armó o la cambió, porque tiene «Aprueba sus propias campañas».
+    aprueba_propia: c.estado === 'en_revision' && puedeAprobar(ctx.user, c) && esPropia(ctx.user, c),
   };
 }
 
@@ -400,13 +413,13 @@ export async function aprobar(db: D1Database, ctx: Ctx, origin: string, id: numb
   asegurarArmar(ctx.user);
   const c = await fila(db, id);
   exigir(c, 'en_revision');
-  if (!puedeAprobar(ctx.user, c)) throw new HttpError(403, 'La aprueba otra persona: no quien la armó, la cambió o pidió la revisión.');
+  if (!puedeAprobar(ctx.user, c)) throw new HttpError(403, 'La aprueba otra persona: no quien la armó, la cambió o pidió la revisión (salvo quien tenga «Aprueba sus propias campañas»).');
   const ctl = await controles(db, ctx, origin, c);
   if (ctl.errores.length) throw new HttpError(400, ctl.errores.join(' '));
   const ts = new Date().toISOString();
   await db.batch([
     db.prepare("UPDATE mk_campanas SET estado = 'aprobada', aprobada_por = ?, aprobada_at = ?, updated_at = ? WHERE id = ?").bind(ctx.user.id, ts, ts, id),
-    evento(db, id, 'aprobada', ctx.user.id, { entran: ctl.conteo?.entran ?? 0 }),
+    evento(db, id, 'aprobada', ctx.user.id, { entran: ctl.conteo?.entran ?? 0, ...(esPropia(ctx.user, c) ? { propia: true } : {}) }),
   ]);
   return verCampana(db, ctx, id);
 }

@@ -1270,12 +1270,14 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
             <div className="prod-pdv-t">
               {/* Las marcas («★ Evento», chat interno) van fuera del texto que se corta: con un cliente de nombre largo
                   se cortaba el nombre y la marca quedaba tapada por los «…» (16/12/2026). */}
+              {/* Solo el número: la columna ya dice «PDV / artículo» (Rodrigo 17/12/2026). El número no se corta nunca; lo
+                  que se corta con «…» es el cliente, y si no entran las marcas bajan a la línea de abajo. */}
               <div className="prod-pdv-linea">
-                <span className="ellipsis" title={p.cliente ?? undefined}>
-                  {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}{' '}
-                  {p.record_id ? <Link to={recordUrl('order', p.record_id)}><b>PDV {p.npdv}</b></Link> : <b>PDV {p.npdv}</b>}
-                  <span className="muted"> · {p.cliente ?? 'Sin cliente'}</span>
+                <span className="prod-pdv-num">
+                  {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
+                  {p.record_id ? <Link to={recordUrl('order', p.record_id)} title={`PDV ${p.npdv}`}><b>{p.npdv}</b></Link> : <b title={`PDV ${p.npdv}`}>{p.npdv}</b>}
                 </span>
+                <span className="ellipsis prod-pdv-cliente muted" title={p.cliente ?? undefined}>· {p.cliente ?? 'Sin cliente'}</span>
                 {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
               </div>
               <div className="small muted ellipsis">
@@ -1788,7 +1790,7 @@ function ResumenPdvFijo({ p, v, onAbrir, onCerrar }: { p: Pdv; v: Vista; onAbrir
   return (
     <div className="prod-fijo" role="status">
       {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
-      <b className="prod-npdv">PDV {p.npdv ?? '—'}</b>
+      <b className="prod-npdv" title={`PDV ${p.npdv ?? ''}`}>{p.npdv ?? '—'}</b>
       {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
       <span className="ellipsis prod-fijo-cliente">{p.cliente ?? 'Sin cliente'}</span>
       <span className="muted small">{productos.length === 1 ? '1 producto' : `${productos.length} productos`}{estados.length > 1 ? ` en ${estados.length} estados` : ''}:</span>
@@ -1818,9 +1820,9 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
       onClick={(e) => { if (!clicAdentro(e)) onElegir(p.task_id); }} title={`Clic para ver todos los productos del PDV ${p.npdv ?? ""}`}>
       <div className="prod-prod-pdv">
         {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
-        {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv" title="Ver el pedido"
-          onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onAbrir(p); } }}>PDV {p.npdv}</Link>
-          : <span className="prod-npdv">PDV {p.npdv ?? '—'}</span>}
+        {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv" title={`Ver el pedido del PDV ${p.npdv}`}
+          onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onAbrir(p); } }}>{p.npdv}</Link>
+          : <span className="prod-npdv" title={`PDV ${p.npdv ?? ''}`}>{p.npdv ?? '—'}</span>}
         <span className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</span>
         {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
         {total > 1 && <span className="small muted prod-de" title={`Producto ${pos} de ${total} del PDV ${p.npdv ?? ''}`}>{pos} de {total}</span>}
@@ -1847,11 +1849,10 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
     <div className={`card prod-pdv-card${p.record_id ? ' abre' : ''}${elegido ? ' sel' : ''}`}
       onClick={(e) => { if (p.record_id && !clicAdentro(e)) onAbrir(p); }} title={p.record_id ? `Ver el pedido del PDV ${p.npdv}` : undefined}>
       <div className="prod-pdv-card-head">
-        <div className="row" style={{ gap: 6, minWidth: 0 }}>
+        <div className="row prod-pdv-card-top" style={{ gap: 6, minWidth: 0 }}>
           {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
-          {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv">PDV {p.npdv}</Link> : <span className="prod-npdv">PDV {p.npdv}</span>}
-          {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
-          <span className="grow" />
+          {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv" title={`PDV ${p.npdv}`}>{p.npdv}</Link> : <span className="prod-npdv" title={`PDV ${p.npdv}`}>{p.npdv}</span>}
+          <span className="prod-chips">{p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} /></span>
           {p.total > 0 && <span className={`prod-avance${listo ? ' ok' : ''}`} title={`${p.listos} de ${p.total} artículos listos`}>{p.listos}/{p.total}</span>}
         </div>
         <div className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</div>

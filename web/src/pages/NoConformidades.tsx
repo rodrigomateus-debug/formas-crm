@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, AvisoError, fmtDate, recordUrl, type CrmRecord } from '../lib';
+import { ThCol, useOrden } from '../tablas';
+import { BarraPie } from '../vistas';
 import { ChipFiltro, filaClic } from '../botones';
 import { Drawer, Modal, MultiPick, RecordPicker, UserChip, useCierreAlta } from '../components';
 import { Select } from '../Select';
@@ -151,15 +153,15 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
         <Select className="input sm" style={{ width: 170 }} value={area} onChange={(e) => setArea(e.target.value)} aria-label="Área">
           <option value="">Toda área</option>{opc?.areas.map((s) => <option key={s} value={s}>{s}</option>)}
         </Select>
-        <span className="muted small">{res.data ? `${res.data.total} ${res.data.total === 1 ? 'no conformidad' : 'no conformidades'}` : ''}</span>
         <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar por número, PDV, cliente o producto…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       </div>
       {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}
       {!res.data && !res.error && <Cargando />}
-      {res.data && !items.length && <p className="muted">No hay no conformidades{abiertas && vista === 'lista' ? ' abiertas' : ''} para mostrar.</p>}
-      {res.data && !!items.length && (vista === 'lista' ? <Lista items={items} onAbrir={abrir} /> : <Tablero items={items} estados={opc?.estados ?? []} onAbrir={abrir} />)}
+      {res.data && !items.length && <p className="muted">{dq ? `Ninguna no conformidad con «${dq}»` : 'No hay no conformidades'}{abiertas && vista === 'lista' ? ' abiertas' : ''}{severidad || area || mias || vencidas ? ' con estos filtros' : ''}.</p>}
+      {res.data && !!items.length && (vista === 'lista' ? <Lista items={items} estados={opc?.estados ?? []} severidades={opc?.severidades ?? []} onAbrir={abrir} /> : <Tablero items={items} estados={opc?.estados ?? []} onAbrir={abrir} />)}
       {cargar && <CargarNc onClose={() => setCargar(false)} onListo={(n) => { setCargar(false); res.reload(); abrir(n.id); }} />}
       {abierta && <DetalleNc id={abierta} onClose={() => abrir(null)} onCambio={res.reload} />}
+      {res.data && <BarraPie onRecargar={res.reload} total={`${res.data.total.toLocaleString('es-AR')} ${res.data.total === 1 ? 'no conformidad' : 'no conformidades'}`} />}
     </>
   );
 }
@@ -173,13 +175,23 @@ function Vence({ n }: { n: Nc }) {
     {dia(n.vence)}{n.etapa_texto && <span className="small muted"> · {n.etapa_texto}</span>}</span>;
 }
 
-function Lista({ items, onAbrir }: { items: Nc[]; onAbrir: (id: number) => void }) {
+// La lista (docs/TABLAS.md): se ordena por cualquier columna; severidad y estado en su orden (no alfabético).
+function Lista({ items, estados, severidades, onAbrir }: { items: Nc[]; estados: string[]; severidades: string[]; onAbrir: (id: number) => void }) {
+  const rango = (lista: string[], v: string | null) => (v == null ? null : lista.indexOf(v) < 0 ? lista.length : lista.indexOf(v));
+  const { filas, orden, setOrden } = useOrden(items, {
+    numero: (n) => n.numero, fecha: (n) => n.fecha_reclamo, pdv: (n) => n.npdv, cliente: (n) => n.empresa ?? n.cliente, productos: (n) => n.productos,
+    causa: (n) => n.causa, severidad: (n) => rango(severidades, n.severidad), estado: (n) => rango(estados, n.estado), area: (n) => n.area,
+    responsable: (n) => n.responsable, plazo: (n) => (n.estado === 'Cerrada' ? n.fecha_cierre : n.vence),
+  }, null, 'no-conformidades');
   return (
-    <div className="table-wrap">
+    <div className="table-wrap tabla-alta">
       <table className="grid">
-        <thead><tr><th>N°</th><th>Fecha</th><th>PDV</th><th>Cliente</th><th>Productos</th><th>Causa</th><th>Severidad</th><th>Estado</th><th>Área</th><th>Responsable</th><th>Plazo</th></tr></thead>
+        <thead><tr><ThCol col="numero" orden={orden} onOrden={setOrden}>N°</ThCol><ThCol col="fecha" orden={orden} onOrden={setOrden}>Fecha</ThCol><ThCol col="pdv" orden={orden} onOrden={setOrden}>PDV</ThCol><ThCol col="cliente" orden={orden} onOrden={setOrden}>Cliente</ThCol>
+          <ThCol col="productos" orden={orden} onOrden={setOrden}>Productos</ThCol><ThCol col="causa" orden={orden} onOrden={setOrden}>Causa</ThCol>
+          <ThCol col="severidad" orden={orden} onOrden={setOrden}>Severidad</ThCol><ThCol col="estado" orden={orden} onOrden={setOrden} titulo="Ordenar por el paso en que está">Estado</ThCol>
+          <ThCol col="area" orden={orden} onOrden={setOrden}>Área</ThCol><ThCol col="responsable" orden={orden} onOrden={setOrden}>Responsable</ThCol><ThCol col="plazo" orden={orden} onOrden={setOrden}>Plazo</ThCol></tr></thead>
         <tbody>
-          {items.map((n) => (
+          {filas.map((n) => (
             <tr key={n.id} className="fila-clic" {...filaClic(() => onAbrir(n.id))}>
               <td><a className="nc-num" href={`?nc=${n.id}`} onClick={(e) => { e.preventDefault(); onAbrir(n.id); }}>{n.codigo}</a></td>
               <td>{dia(n.fecha_reclamo)}</td>

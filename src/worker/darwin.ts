@@ -360,7 +360,18 @@ export async function resumirPendientes(env: Env, opts: { budget?: Budget; hasta
 
 export interface FiltroConsultas { q?: string; tipo?: string; categoria?: string; desde?: string; hasta?: string; min_cantidad?: string | number; ocasion?: string;
   sin_venta?: string | boolean; contact_id?: string | number; company_id?: string | number; owner_id?: string | number; limit?: string | number; offset?: string | number;
-  analitica?: string | boolean }
+  analitica?: string | boolean; orden?: string; dir?: string }
+
+// Columnas de la lista de Consultas que se ordenan (regla de tablas del 17/12/2026, docs/TABLAS.md). Lo vacío, al final.
+const ORDEN_CONSULTAS: Record<string, string> = {
+  dia: 'c.dia', cliente: 'ct.name COLLATE NOCASE', producto: 'c.tipo COLLATE NOCASE', cantidad: 'c.cantidad', para: 'c.ocasion COLLATE NOCASE',
+  atendio: 'c.atendio COLLATE NOCASE',
+};
+function ordenConsultas(orden?: string, dir?: string) {
+  const expr = orden ? ORDEN_CONSULTAS[orden] : undefined;
+  if (!expr) return 'c.dia DESC, c.id DESC';
+  return `(${expr.replace(/ COLLATE NOCASE$/, '')}) IS NULL, ${expr} ${dir === 'asc' ? 'ASC' : 'DESC'}, c.id DESC`;
+}
 
 // Hubo venta después de la consulta: el contacto tiene un negocio ganado cerrado ese día o después.
 const VENDIO = `EXISTS (SELECT 1 FROM associations ga JOIN records gd ON gd.id = ga.to_id JOIN stages gs ON gs.id = gd.stage_id
@@ -391,7 +402,7 @@ export async function buscarConsultas(db: D1Database, user: User, f: FiltroConsu
   const limit = Math.min(500, Math.max(1, Number(f.limit) || 100));
   const offset = Math.max(0, Number(f.offset) || 0);
   const desde = `FROM consultas c JOIN records ct ON ct.id = c.contact_id AND ct.archived = 0 LEFT JOIN records co ON co.id = c.company_id AND co.archived = 0 WHERE ${where}`;
-  const { results } = await db.prepare(`SELECT c.*, ct.name AS contacto, co.name AS empresa ${desde} ORDER BY c.dia DESC, c.id DESC LIMIT ? OFFSET ?`)
+  const { results } = await db.prepare(`SELECT c.*, ct.name AS contacto, co.name AS empresa ${desde} ORDER BY ${ordenConsultas(f.orden, f.dir)} LIMIT ? OFFSET ?`)
     .bind(...b, limit, offset).all<Record<string, unknown>>();
   const total = (await db.prepare(`SELECT COUNT(*) AS n, COUNT(DISTINCT c.contact_id) AS clientes, SUM(c.cantidad) AS unidades ${desde}`).bind(...b)
     .first<{ n: number; clientes: number; unidades: number | null }>())!;

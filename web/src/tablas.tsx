@@ -85,6 +85,22 @@ export function useOrden<T, K extends string>(filas: readonly T[], columnas: Col
 }
 
 /**
+ * Orden de una lista que ordena el servidor (trae las filas de a páginas): solo guarda qué columna y en qué sentido, y el
+ * que llama lo manda en la consulta. `deMayorAMenor` son las columnas que arrancan de mayor a menor al primer clic.
+ */
+export function useOrdenServidor<K extends string>(guardar: string, columnas: readonly K[], inicial: Orden<NoInfer<K>> | null = null, deMayorAMenor: readonly K[] = []) {
+  const todas = Object.fromEntries(columnas.map((k) => [k, true]));
+  const [orden, setOrdenCrudo] = useState<Orden<K> | null>(() => leerGuardado<K>(guardar, todas) ?? inicial);
+  useEffect(() => {
+    try { if (orden) localStorage.setItem(LLAVE + guardar, JSON.stringify(orden)); else localStorage.removeItem(LLAVE + guardar); } catch { /* sin almacenamiento */ }
+  }, [guardar, orden]);
+  const setOrden = (col: K) => setOrdenCrudo((o) => o && o.col === col
+    ? { col, dir: o.dir === 'asc' ? 'desc' : 'asc' }
+    : { col, dir: deMayorAMenor.includes(col) ? 'desc' : 'asc' });
+  return { orden, setOrden };
+}
+
+/**
  * Contenido del encabezado de una columna que se puede ordenar: un botón (se llega con Tab, se aprieta con Enter) con la
  * flecha del sentido. Va adentro del `<th>`, que lleva `aria-sort` con `ariaSort(orden, col)`.
  */
@@ -99,6 +115,30 @@ export function ThOrden<K extends string>({ col, orden, onOrden, children, titul
       <span className="sort-ind" aria-hidden="true">{on ? (orden!.dir === 'asc' ? '▲' : '▼') : '↕'}</span>
     </button>
   );
+}
+
+/** El `<th>` entero de una columna que se ordena: `<ThCol col="usos" orden={orden} onOrden={setOrden} num>En productos</ThCol>`. */
+export function ThCol<K extends string>({ col, orden, onOrden, num, className, children, titulo }: {
+  col: K; orden: Orden<K> | null; onOrden: (col: K) => void; num?: boolean; className?: string; children: ReactNode; titulo?: string;
+}) {
+  return (
+    <th className={[num ? 'numcol' : '', className ?? ''].filter(Boolean).join(' ') || undefined} aria-sort={ariaSort(orden, col)}>
+      <ThOrden col={col} orden={orden} onOrden={onOrden} titulo={titulo}>{children}</ThOrden>
+    </th>
+  );
+}
+
+/** Texto del total para la barra de abajo: «53 impresores», o «4 de 53 impresores» cuando se busca o filtra. */
+export function totalTexto(visibles: number, total: number, uno: string, varios: string) {
+  const n = (x: number) => x.toLocaleString('es-AR');
+  return `${visibles !== total ? `${n(visibles)} de ` : ''}${n(total)} ${total === 1 ? uno : varios}`;
+}
+
+/** Busca sin importar tildes ni mayúsculas en los textos de la fila. */
+export const sinTildes = (s: string) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+export function filtrarPorTexto<T>(filas: readonly T[], q: string, textos: (f: T) => Array<string | null | undefined>): T[] {
+  const t = sinTildes(q.trim());
+  return t ? filas.filter((f) => sinTildes(textos(f).filter(Boolean).join(' ')).includes(t)) : [...filas];
 }
 
 /** Valor de `aria-sort` para el `<th>` de la columna. */

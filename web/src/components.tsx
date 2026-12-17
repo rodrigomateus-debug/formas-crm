@@ -821,7 +821,8 @@ export function ChipAvanzar({ desde }: { desde?: string | null }) {
   const t = desde ? Date.parse(desde.length === 10 ? `${desde}T12:00:00-03:00` : desde) : NaN;
   const ms = Number.isFinite(t) ? Date.now() - t : 0;
   const horas = Math.floor(ms / 3_600_000), dias = habilesDesde(t);
-  const hace = !Number.isFinite(t) ? '' : horas < 1 ? 'recién' : horas < 24 ? `hace ${horas} h` : `hace ${Math.floor(horas / 24)} ${Math.floor(horas / 24) === 1 ? 'día' : 'días'}`;
+  // Corto («2 d», «5 h») para que entre al lado del comercial sin sumar renglones; el globito dice desde cuándo (17/12/2026).
+  const hace = !Number.isFinite(t) ? '' : horas < 1 ? 'recién' : horas < 24 ? `${horas} h` : `${Math.floor(horas / 24)} d`;
   const tarde = dias >= 1;
   return <span className={`chip-avanzar${tarde ? ' tarde' : ''}`}
     title={`Listo para producción${Number.isFinite(t) ? ` desde el ${new Date(t).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''} y Producción todavía no lo avanzó: deja de estar marcado cuando un producto pasa a otro estado.${tarde ? ' Pasó más de un día hábil.' : ''}`}>

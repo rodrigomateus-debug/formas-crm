@@ -17,7 +17,11 @@ export interface PedidoPdv {
 }
 interface Respuesta { pedidos: PedidoPdv[]; sugeridos: boolean; exacto: PedidoPdv | null; puede_traer: boolean }
 
-const soloNumero = (s: string) => s.trim().match(/^(?:pdv\s*[-–]?\s*)?(\d{1,8})$/i)?.[1] ?? null;
+// Lo escrito, si es un número de PDV: sin espacios ni puntos de miles, con o sin «PDV» adelante («PDV - 30 867» → «30867»).
+const soloNumero = (s: string) => {
+  const m = s.replace(/\s+/g, '').replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1').match(/^(?:pdv[-–]?)?(\d{1,8})$/i)?.[1];
+  return m && Number(m) > 0 ? String(Number(m)) : null;
+};
 
 // Por qué no se puede elegir un pedido (null: se puede).
 export function trabaPedido(p: PedidoPdv, negocioId?: number) {

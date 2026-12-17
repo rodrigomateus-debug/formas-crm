@@ -368,12 +368,12 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'list_pipelines',
-    description: 'Pipelines de negocios con sus etapas (id, nombre, probabilidad, si es cerrada/ganada, propiedades obligatorias para entrar) y sus reglas (no saltear etapas, no volver atrás, empresa obligatoria, etapas de alta). Leelo antes de crear o mover negocios.',
+    description: 'Pipelines de negocios con sus etapas (id, nombre, probabilidad, si es cerrada/ganada, propiedades obligatorias para entrar y `ask_props`, las que se piden sin obligar: como el N° de PDV en «Pasos operativos» y, en Corporate, «Cierre Ganado») y sus reglas (no saltear etapas, no volver atrás, empresa obligatoria, etapas de alta). Leelo antes de crear o mover negocios.',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env) => (await new Meta(env.DB).pipelines()).filter((p) => canSee(ctx.user, p)).map((p) => ({
       id: p.id, label: p.label, team_id: p.team_id, rules: p.config.rules ?? {},
-      stages: p.stages.map((s) => ({ id: s.id, label: s.label, probability: s.probability, closed: !!s.is_closed, won: !!s.is_won, required_props: s.config.required_props ?? [], auto_task: s.config.task?.subject ? { titulo: s.config.task.subject, dias_habiles: s.config.task.due_days ?? 1, tipo: s.config.task.task_type ?? 'todo' } : null })),
+      stages: p.stages.map((s) => ({ id: s.id, label: s.label, probability: s.probability, closed: !!s.is_closed, won: !!s.is_won, required_props: s.config.required_props ?? [], ask_props: s.config.ask_props ?? [], auto_task: s.config.task?.subject ? { titulo: s.config.task.subject, dias_habiles: s.config.task.due_days ?? 1, tipo: s.config.task.task_type ?? 'todo' } : null })),
     })),
   },
   {

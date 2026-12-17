@@ -28,7 +28,7 @@ export interface PedidoParaNegocio {
 }
 
 // El número del PDV como texto, sin «PDV - » ni «PDV » adelante (así se guarda casi siempre: «31584»).
-const PDV_SQL = "REPLACE(REPLACE(CAST(json_extract(r.props, '$.pdv_finnegans') AS TEXT), 'PDV - ', ''), 'PDV ', '')";
+const PDV_SQL = "TRIM(REPLACE(REPLACE(CAST(json_extract(r.props, '$.pdv_finnegans') AS TEXT), 'PDV - ', ''), 'PDV ', ''))";
 
 interface Fila {
   id: number; name: string; pdv: string | number | null; monto: number | null; moneda: string | null; fecha: string | null;
@@ -51,7 +51,8 @@ export async function pedidosParaNegocio(db: D1Database, ctx: Ctx, opts: { q?: s
     unidades = await unidadDelNegocio(db, d.pipeline_id);
     empresas = (await db.prepare("SELECT to_id FROM associations WHERE from_id = ? AND to_type = 'company'").bind(d.id).all<{ to_id: number }>()).results.map((x) => x.to_id);
   }
-  const n = /^(?:pdv\s*[-–]?\s*)?\d{1,8}$/i.test(q) ? numeroPdv(q) : null;
+  // Un número (con o sin «PDV», espacios o puntos de miles: « PDV - 30 867 »), o texto para buscar por cliente.
+  const n = /^(?:pdv[-–]?)?\d{1,8}$/i.test(q.replace(/\s+/g, '').replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1')) ? numeroPdv(q) : null;
   const where: string[] = ["r.object_type = 'order'", 'r.archived = 0'];
   const binds: unknown[] = [];
   let sugeridos = false;

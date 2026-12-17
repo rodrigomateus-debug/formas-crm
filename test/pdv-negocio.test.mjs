@@ -106,3 +106,46 @@ test('N° de PDV: se elige de los pedidos del Hub, con cliente, monto, fecha y a
   const deEva = herramienta(await tokenDe(eva));
   assert.equal((await deEva('negocio_pdv_pedidos', { buscar: String(N) })).data.pedidos.length, 0);
 });
+
+// Ajustes de Ro (17/12/2026): igual en NoEstrés; en Corporate se pide en «Cierre Ganado»; el número escrito con espacios
+// o «PDV -» se guarda solo como número; si no está, se guarda igual y el pedido que llega después lo reconoce.
+test('N° de PDV: NoEstrés y Corporate, espacios, y el pedido que llega después', async () => {
+  const meta = (await call('GET', '/meta')).data;
+  const etapa = (id) => meta.pipelines.flatMap((p) => p.stages).find((s) => s.id === id);
+  for (const id of ['990934411', '1086856840', '1087443028', '1087337889', '989921336']) {
+    assert.ok((etapa(id)?.config?.ask_props ?? []).includes('pdv_finnegans'), `la etapa ${etapa(id)?.label} (${id}) pide el N° de PDV`);
+  }
+  const NOESTRES = '687889576', CORP = '674405796';
+  const empresa = (await call('POST', '/records/company', { props: { name: `NoEstres Pdv ${RUN} SA` } })).data;
+  const ne = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${N + 10} · NoEstres Pdv ${RUN}`, pdv_finnegans: String(N + 10), unidad_de_negocio: 'NO ESTRÉS', hs_total_price: 90000 }, associations: [empresa.id] })).data;
+  const shop = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${N + 11} · NoEstres Pdv ${RUN}`, pdv_finnegans: String(N + 11), unidad_de_negocio: 'FORMAS SHOP' }, associations: [empresa.id] })).data;
+  const negNe = (await call('POST', '/records/deal', { props: { dealname: `NoEstres Pdv ${RUN}`, pipeline: NOESTRES, amount: 1 }, associations: [empresa.id] })).data;
+  // En NoEstrés: el de NoEstrés se elige; el de Formas Shop es de otra unidad.
+  const r = (await buscar(`NoEstres Pdv ${RUN}`, negNe.id)).data;
+  assert.equal(r.pedidos.find((p) => p.id === ne.id)?.otra_unidad, false);
+  assert.equal(r.pedidos.find((p) => p.id === shop.id)?.otra_unidad, true);
+  // Escrito con espacios y «PDV -»: se busca y se guarda como número, y queda asociado.
+  assert.equal((await buscar(`  PDV - ${String(N + 10).slice(0, 3)} ${String(N + 10).slice(3)} `, negNe.id)).data.exacto?.id, ne.id);
+  const pat = await call('PATCH', `/records/deal/${negNe.id}`, { props: { dealstage: '1087443028', pdv_finnegans: ` PDV - ${N + 10} ` } });
+  assert.equal(pat.status, 200);
+  assert.equal(pat.data.props.pdv_finnegans, String(N + 10));
+  assert.ok((await call('GET', `/records/deal/${negNe.id}`)).data.associations.order.some((o) => o.id === ne.id));
+
+  // Corporate: «Cierre Ganado» con un número que todavía no está; se guarda igual (con espacios, queda el número)…
+  const corpEmp = (await call('POST', '/records/company', { props: { name: `Corp Pdv ${RUN} SA` } })).data;
+  const negCorp = (await call('POST', '/records/deal', { props: { dealname: `Corp Pdv ${RUN}`, pipeline: CORP, amount: 1 }, associations: [corpEmp.id] })).data;
+  const tarde = N + 20;
+  assert.equal((await buscar(String(tarde), negCorp.id)).data.exacto, null);
+  const g = await call('PATCH', `/records/deal/${negCorp.id}`, { props: { dealstage: '989921336', pdv_finnegans: ` ${String(tarde).slice(0, 2)} ${String(tarde).slice(2)} ` } });
+  assert.equal(g.status, 200);
+  assert.equal(g.data.props.pdv_finnegans, String(tarde));
+  assert.equal((await call('GET', `/records/deal/${negCorp.id}`)).data.associations.order?.length ?? 0, 0, 'todavía no hay pedido');
+  // …y cuando el pedido llega de Finnegans (informe de cada hora), lo reconoce por el número y se asocia.
+  const tok = (await call('POST', '/tokens', { name: `Pdv ${RUN}`, source: 'api' })).data.token;
+  const hoy = new Date().toISOString().slice(0, 10);
+  const llega = await fetch(`${CRM}/hooks/pedidos/totales`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok}` },
+    body: JSON.stringify({ totales: { [`PEDVTAFP - ${tarde}`]: 500000 }, vendedores: {}, pedidos: { [`PEDVTAFP - ${tarde}`]: { cliente: `CORP PDV ${RUN} SA`, fecha: hoy } } }) });
+  assert.equal(llega.status, 200, await llega.text());
+  const asoc = (await call('GET', `/records/deal/${negCorp.id}`)).data.associations.order ?? [];
+  assert.equal(asoc.length, 1, 'el pedido que llegó después quedó asociado al negocio');
+});

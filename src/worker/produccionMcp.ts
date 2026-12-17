@@ -197,7 +197,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
   {
     name: 'produccion_mail_impresor',
     description: 'Arma el mail al impresor de un artículo (`tarea`: su task_id): los artículos abiertos del mismo PDV que van a ese impresor, con cantidad, '
-      + 'talle, boceto aprobado y fechas. Devuelve para quién (el mail del contacto de la empresa del impresor, si tiene), el asunto, el texto y el link que '
+      + 'talle, boceto aprobado y fechas. Un subartículo (pieza de un kit) tiene su propio mail, solo con él; el de un artículo no incluye los subartículos. Devuelve para quién (el mail del contacto de la empresa del impresor, si tiene), el asunto, el texto y el link que '
       + 'abre Gmail con el mail listo. No manda nada. Solo Producción y administradores.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { tarea: { type: 'string' } }, required: ['tarea'] },

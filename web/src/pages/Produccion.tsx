@@ -1367,7 +1367,7 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
       <td className="prod-nombre">{enGrupo
         ? <div className="prod-art-t"><span className="prod-talle grande" title={`Talle ${a.talle}`}>{a.talle}</span><span className="ellipsis muted small" title={a.nombre}>{a.nombre}</span></div>
         : <div className="prod-art-t">
-          {plegado !== undefined && <button type="button" className="btn ghost xs prod-talles-btn" onClick={(e) => { e.stopPropagation(); onPlegar?.(); }} aria-expanded={!plegado}
+          {plegado !== undefined && <button type="button" className="btn ghost xs prod-sub-btn" onClick={(e) => { e.stopPropagation(); onPlegar?.(); }} aria-expanded={!plegado}
             aria-label={`${plegado ? 'Ver' : 'Plegar'} los subartículos de ${a.nombre}`} title={plegado ? 'Ver los subartículos' : 'Plegar los subartículos'}><Flecha abierto={!plegado} /></button>}
           <FotoProducto url={a.foto} nombre={a.nombre} />
           {/* El nombre con todo el ancho y, abajo, los avisos (logo, costo del logo, notas): antes iban al lado y lo tapaban. */}

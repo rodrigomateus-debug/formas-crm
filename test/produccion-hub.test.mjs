@@ -159,6 +159,16 @@ test('subartículos: debajo de su artículo, renombrar, foto y borrar', async ()
   assert.equal(r.status, 200, JSON.stringify(r.data));
   assert.ok(r.data.pdv.articulos.some((a) => a.nombre === `Mat azul ${RUN}`));
   assert.equal((await call('PATCH', `/produccion/${sub.task_id}/pieza`, { nombre: ' ' })).status, 400);
+  // El mail al impresor: el subartículo tiene el suyo, solo con él; el del artículo no lo incluye.
+  sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
+  for (const t of [primero.task_id, sub2.task_id]) assert.equal((await call('PATCH', `/produccion/${t}`, { campo: 'impresor', valor: `imp-${RUN}` })).status, 200);
+  const mSub = (await call('GET', `/produccion/${sub2.task_id}/borrador-impresor`)).data;
+  assert.equal(mSub.articulos, 1);
+  assert.match(mSub.asunto, new RegExp(`Mat ${RUN} 2`));
+  assert.match(mSub.cuerpo, new RegExp(`Mat ${RUN} 2 \\(del kit `));
+  const mArt = (await call('GET', `/produccion/${primero.task_id}/borrador-impresor`)).data;
+  assert.equal(mArt.articulos, 1, 'sin los subartículos');
+  assert.doesNotMatch(mArt.cuerpo, /Mat /);
   // Un artículo del pedido no se renombra ni se borra así.
   assert.equal((await call('PATCH', `/produccion/${segundo.task_id}/pieza`, { nombre: 'X' })).status, 400);
   assert.equal((await call('DELETE', `/produccion/${segundo.task_id}/pieza`)).status, 400);

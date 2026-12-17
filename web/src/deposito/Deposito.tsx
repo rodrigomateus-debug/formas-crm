@@ -24,13 +24,17 @@ interface Producto {
   listo: boolean | null; hecho: boolean; control: Control | null; falta: string | null;
   np: string | null;   // lo que llega del proveedor o se le va a buscar: el número de pedido que hay que pedir allá
   foto_real?: FotoReal | null;   // la foto que le sacó la mesa al salir o al entrar (opcional; Rodrigo 16/12/2026)
+  bocetos?: Boceto[];            // los bocetos del pedido atados a este producto (Rodrigo 17/12/2026)
 }
+// Un boceto del pedido (la última versión de cada producto; deposito.ts, conBocetos).
+interface Boceto { id: number; nombre: string; tipo: string; estado: string; version: number; mime: string | null; producto: string | null; url: string }
 interface FotoReal { adjunto_id: number; quien: string | null; at: string }
 interface Tarjeta {
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
   cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; hecho: boolean;
   bultos: Bultos | null; renglones: Renglon[] | null; notas: string[]; avisos: string[]; comercial: string | null; responsables: string[]; productos: Producto[];
   pedido_id: number | null; chat: { total: number; sin_leer: number } | null;
+  bocetos?: Boceto[];   // los generales del PDV (sin producto, o de uno que no está en Producción)
 }
 // Un renglón de bultos (16/12/2026): cantidad + medida + a qué productos va (ninguno = todo el pedido; varios = combinados).
 type Medida = '40x30' | '60x40' | 'otra';
@@ -417,6 +421,13 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
 
       {verifica && sinVerificar > 0 && <VerificarTodo t={t} n={sinVerificar} onCambio={onCambio} />}
 
+      {t.bocetos && t.bocetos.length > 0 && (
+        <section className="dep-bocetos-gral" aria-label="Bocetos generales del PDV">
+          <h3><Icon name="boceto" size={18} />Bocetos del PDV</h3>
+          <BocetosLista lista={t.bocetos} conProducto />
+        </section>
+      )}
+
       {/* Con 1 a 3 productos, uno por renglón a todo el ancho; con más, en grilla (crítica del 16/12/2026, punto 16). */}
       <ul className={`dep-productos${t.productos.length <= 3 ? ' pocos' : ''}`}>
         {t.productos.map((p) => <ProductoCtl key={p.id} t={t} p={p} motivos={motivos} verifica={verifica} controla={controla} bul={bul} onCambio={onCambio} />)}
@@ -690,6 +701,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
           {p.hecho && <span className="dep-chip verde"><span aria-hidden="true">✓</span>{t.sentido === 'sale' ? 'Salió' : 'Llegó'}</span>}
         </span>
       </div>
+      {p.bocetos && p.bocetos.length > 0 && <div className="dep-producto-bocetos"><BocetosLista lista={p.bocetos} /></div>}
       {/* Bultos y foto real del producto: su propio renglón, a todo el ancho de la columna (antes iban dentro del texto, al
           lado de la foto, y el editor de bultos se salía de la tarjeta; Rodrigo 17/12/2026: «todo descuajeringado»). */}
       <div className="dep-producto-acc"><BultosProducto p={p} bul={bul} /><FotoRealCtl t={t} p={p} controla={controla} onCambio={onCambio} /></div>
@@ -918,6 +930,30 @@ function FotoRealCtl({ t, p, controla, onCambio }: { t: Tarjeta; p: Producto; co
   }
   if (!controla || !t.pedido_id) return null;
   return <label className="dep-bultos-prod vacio dep-foto-real-btn"><Icon name="camera" size={18} />Foto real{input}</label>;
+}
+
+// Los bocetos (Rodrigo 17/12/2026: «para control del depo»): cada uno se abre en otra pestaña. Las imágenes con su miniatura;
+// los PDF, con el ícono. Dice si es la referencia o el técnico, la versión y si ya está aprobado.
+function BocetosLista({ lista, conProducto }: { lista: Boceto[]; conProducto?: boolean }) {
+  return (
+    <ul className="dep-bocetos">
+      {lista.map((b) => {
+        const img = !!b.mime?.startsWith('image/');
+        return (
+          <li key={b.id}>
+            <a className="dep-boceto" href={b.url} target="_blank" rel="noreferrer" title={`Abrir ${b.nombre}`}>
+              <span className={`dep-boceto-mini${img ? '' : ' pdf'}`}>{img ? <img src={b.url} alt="" loading="lazy" /> : <><Icon name="boceto" size={20} /><small>PDF</small></>}</span>
+              <span className="dep-boceto-txt">
+                <b>{b.tipo === 'referencia' ? 'Boceto de referencia' : 'Boceto técnico'}{b.version > 1 ? ` · v${b.version}` : ''}</b>
+                {conProducto && b.producto && <span>{lindo(b.producto)}</span>}
+                <span className={`dep-boceto-estado${b.estado === 'aprobado' ? ' ok' : ''}`}>{b.estado === 'aprobado' ? '✓ Aprobado' : 'Para aprobar'}</span>
+              </span>
+            </a>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 // En cada producto: «+ Bultos», o lo anotado («3 de 40×30»), que se abre para cambiarlo.

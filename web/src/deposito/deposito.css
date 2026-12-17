@@ -119,9 +119,8 @@
    los bultos y la foto real; a la derecha el control, arrancando a la altura de la foto. */
 @container (min-width: 760px) {
   .dep-productos.pocos .dep-producto { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 20px; }
-  .dep-productos.pocos .dep-producto-arriba { grid-column: 1; grid-row: 1; }
-  .dep-productos.pocos .dep-producto-acc { grid-column: 1; grid-row: 2; }
-  .dep-productos.pocos .dep-producto-ctl { grid-column: 2; grid-row: 1 / span 2; padding-left: 20px; border-left: 1px solid var(--ui-line); }
+  .dep-productos.pocos .dep-producto > :not(.dep-producto-ctl) { grid-column: 1; }
+  .dep-productos.pocos .dep-producto-ctl { grid-column: 2; grid-row: 1 / span 3; padding-left: 20px; border-left: 1px solid var(--ui-line); }
 }
 .dep-foto { width: 88px; height: 88px; flex: none; border-radius: var(--r-control); background: var(--image-well); border: 1px solid var(--ui-line); display: flex; align-items: center; justify-content: center;
   color: var(--ui-ink-3); overflow: hidden; }
@@ -367,3 +366,22 @@
 .dep-link, .dep-link-rojo { text-decoration: none; border-radius: var(--r-control); font-weight: 600; }
 .dep-link:hover { background: var(--accent-soft); }
 .dep-link-rojo:hover { background: var(--ui-negative-soft); }
+
+/* Bocetos del pedido (Rodrigo 17/12/2026): en el producto al que están atados, o arriba como «Bocetos del PDV». */
+.dep-bocetos { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.dep-boceto { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 4px 12px 4px 4px; border: 1px solid var(--ui-line); border-radius: var(--r-panel);
+  background: var(--ui-surface); color: inherit; text-decoration: none; max-width: 100%; }
+.dep-boceto:hover { border-color: var(--ui-line-strong); background: var(--ui-surface-sunken); }
+.dep-boceto:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dep-boceto-mini { width: 48px; height: 48px; flex: none; border-radius: var(--r-control); overflow: hidden; display: grid; place-items: center; background: var(--image-well); border: 1px solid var(--ui-line); }
+.dep-boceto-mini img { width: 100%; height: 100%; object-fit: contain; display: block; background: #fff; }
+.dep-boceto-mini.pdf { display: flex; flex-direction: column; gap: 0; color: var(--ui-negative-ink); background: var(--ui-negative-soft); }
+.dep-boceto-mini.pdf small { font-size: 10px; font-weight: 800; letter-spacing: .04em; }
+.dep-boceto-txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 14px; line-height: 1.25; }
+.dep-boceto-txt b { font-size: 15px; }
+.dep-boceto-txt span { color: var(--ui-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dep-boceto-estado { font-weight: 600; color: var(--ui-warning-ink) !important; }
+.dep-boceto-estado.ok { color: var(--ui-positive-ink) !important; }
+.dep-bocetos-gral { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); }
+.dep-bocetos-gral h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
+.dep-producto-bocetos { min-width: 0; }

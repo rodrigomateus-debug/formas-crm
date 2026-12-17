@@ -13,11 +13,18 @@ export interface Consulta {
   consulta: string; veces: number; ms: number; msProm: number; filasLeidas: number; filasEscritas: number; filasDevueltas: number | null;
   plan?: string[]; recorre?: string[];   // recorre: tablas grandes que la consulta lee enteras (según el plan)
 }
+export interface Sobrecargas {
+  porDia: Array<{ dia: string; origen: string; n: number }>;
+  donde: Array<{ origen: string; donde: string; usuario: number | null; n: number; nombre?: string | null }>;
+  minutos: Array<{ minuto: string; n: number }>;
+  total24: number; medido: boolean;
+}
 export interface Informe {
+  sobrecargas?: Sobrecargas;
   at: string; base: { bytes: number | null; tablas: number | null }; dias: Dia[]; picos: Pico[]; minutosOcupados: number; minutosMedidos: number;
   consultas: Consulta[]; problemas: string[]; corrida: string | null; filas: Record<string, number>;
 }
-export interface Historia { dia: string; bytes: number | null; filas: Record<string, number>; filasLeidas: number | null; minutosOcupados: number }
+export interface Historia { dia: string; bytes: number | null; filas: Record<string, number>; filasLeidas: number | null; minutosOcupados: number; ocupada?: number | null }
 export interface Corrida { cron: string; inicio: string; fin: string; ms: number; pasos: Array<{ paso: string; ms: number }> }
 
 const mb = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(2)} GB` : `${(b / 1024 ** 2).toFixed(0)} MB`);
@@ -102,6 +109,22 @@ export function evaluarBase(inf: Informe | null, historia: Historia[], corridas:
       add({ nivel: inf.minutosOcupados >= 20 ? 'rojo' : 'amarillo', clave: 'minutos_ocupados', titulo: `${inf.minutosOcupados} minutos con la base muy ocupada en 24 h`,
         detalle: p ? `El peor: ${p.minuto.replace('T', ' ')} UTC, ${(p.ms / 1000).toFixed(0)} s de base${p.principal ? `, sobre todo «${p.principal.slice(0, 90)}» (${p.principalVeces} veces)` : ''}.` : '',
         arreglo: 'Ver si coincide con una tarea programada, una importación o una carga masiva del conector, y repartirla en tandas.' });
+    }
+    // «Base ocupada» (429) de las últimas 24 horas (Analytics Engine, sobrecargaCuenta.ts).
+    const oc = inf.sobrecargas;
+    if (oc?.medido && oc.total24 >= 20) {
+      const ORIGEN: Record<string, string> = { pantalla: 'la pantalla', token: 'un token de API', conector: 'el conector de Claude', tarea: 'las tareas programadas', integracion: 'integraciones' };
+      const por = new Map<string, number>();
+      for (const d of oc.donde) por.set(d.origen, (por.get(d.origen) ?? 0) + d.n);
+      const top = oc.donde[0];
+      const peor = oc.minutos[0];
+      add({ nivel: oc.total24 >= 200 ? 'rojo' : 'amarillo', clave: 'base_ocupada', titulo: `${mil(oc.total24)} veces «base ocupada» en 24 h`,
+        detalle: [
+          [...por.entries()].sort((a, b) => b[1] - a[1]).map(([o, n]) => `${mil(n)} desde ${ORIGEN[o] ?? o}`).join(', '),
+          top && `la que más: ${top.donde}${top.nombre ? ` (${top.nombre})` : ''}, ${mil(top.n)} veces`,
+          peor && `el peor minuto: ${peor.minuto.replace('T', ' ')} UTC con ${mil(peor.n)}`,
+        ].filter(Boolean).join('; ') + '.',
+        arreglo: 'Ver qué consulta cargó la base en esos minutos (picos y consultas pesadas) y si fue una carga masiva, que vaya en tandas.' });
     }
     // Escrituras masivas en un minuto (cargas del conector, importaciones).
     const masiva = (inf.picos ?? []).filter((p) => p.filasEscritas >= 5000);

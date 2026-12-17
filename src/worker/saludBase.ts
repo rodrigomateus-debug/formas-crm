@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
 import { now } from './env';
 import { requireRole } from './auth';
-import { LIMITE_BYTES, evaluarBase, pisadas, consultaParaPlan, tablasRecorridas, type Consulta, type Corrida, type Historia, type Informe } from './saludBaseCalc';
+import { LIMITE_BYTES, evaluarBase, pisadas, consultaParaPlan, tablasRecorridas, type Consulta, type Corrida, type Historia, type Informe, type Sobrecargas } from './saludBaseCalc';
 
 export { LIMITE_BYTES };
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -28,19 +28,19 @@ const MIN_FILAS_HISTORIA = 1000;    // en la historia solo las tablas con al men
 
 // ---------- Corridas de las tareas programadas ----------
 
+// El nombre de un paso sale del código de la función (() => syncAll(env, b) → «syncAll»).
+export const nombrePaso = (fn: () => unknown) =>
+  /([A-Za-z_$][\w$]*)\s*\(/.exec(String(fn).replace(/^[^=]*=>\s*/, ''))?.[1]?.replace(/\d+$/, '') ?? 'paso';
+
 // Para index.ts: mide cada paso de una corrida y al final deja un renglón. Si la base está ocupada no pasa nada (se pierde
 // ese renglón): medir nunca rompe la tarea.
 export function medirCorrida(cron: string) {
   const inicio = Date.now();
   const pasos: Array<{ paso: string; ms: number }> = [];
   return {
-    // El nombre del paso sale del código de la función (() => syncAll(env, b) → «syncAll»).
     paso: async <T>(fn: () => Promise<T>) => {
       const t = Date.now();
-      try { return await fn(); } finally {
-        const nombre = /([A-Za-z_$][\w$]*)\s*\(/.exec(String(fn).replace(/^[^=]*=>\s*/, ''))?.[1]?.replace(/\d+$/, '') ?? 'paso';
-        pasos.push({ paso: nombre, ms: Date.now() - t });
-      }
+      try { return await fn(); } finally { pasos.push({ paso: nombrePaso(fn), ms: Date.now() - t }); }
     },
     terminar: async (db: D1Database) => {
       const fin = Date.now();
@@ -108,6 +108,16 @@ function resumenCorridas(cs: Corrida[]) {
   }));
 }
 
+function sobrecargasDe(x: any): Sobrecargas {
+  const arr = (v: unknown) => (Array.isArray(v) ? v : []);
+  return {
+    porDia: arr(x?.porDia).slice(0, 60).map((d: any) => ({ dia: corto(d?.dia, 10), origen: corto(d?.origen, 20), n: num(d?.n) })),
+    donde: arr(x?.donde).slice(0, 20).map((d: any) => ({ origen: corto(d?.origen, 20), donde: corto(d?.donde, 140), usuario: d?.usuario ? num(d.usuario) : null, n: num(d?.n) })),
+    minutos: arr(x?.minutos).slice(0, 5).map((d: any) => ({ minuto: corto(d?.minuto, 16), n: num(d?.n) })),
+    total24: num(x?.total24), medido: !!x?.medido,
+  };
+}
+
 // ---------- API (montada en api.ts como /api/salud/base) ----------
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
@@ -124,7 +134,7 @@ async function respuesta(env: Env) {
     .map(([tabla, filas]) => ({ tabla, filas, haceUnaSemana: semana?.filas[tabla] ?? null }));
   return {
     ...ev, informe: ultimo, limiteBytes: LIMITE_BYTES, tablas,
-    historia: historia.map((h) => ({ dia: h.dia, bytes: h.bytes, filasLeidas: h.filasLeidas, minutosOcupados: h.minutosOcupados })),
+    historia: historia.map((h) => ({ dia: h.dia, bytes: h.bytes, filasLeidas: h.filasLeidas, minutosOcupados: h.minutosOcupados, ocupada: h.ocupada ?? null })),
     corridas: resumenCorridas(cs), pisadas: pisadas(cs, CRON_CAMPANAS).slice(0, 20).map((p) => ({ a: { cron: p.a.cron, inicio: p.a.inicio, ms: p.a.ms }, b: { cron: p.b.cron, inicio: p.b.inicio, ms: p.b.ms }, mismo: p.mismo })),
   };
 }
@@ -151,12 +161,20 @@ saludBaseApi.post('/salud/base', async (c) => {
     minutosOcupados: num(b.minutosOcupados), minutosMedidos: num(b.minutosMedidos), consultas,
     problemas: (Array.isArray(b.problemas) ? b.problemas : []).slice(0, 10).map((p: unknown) => corto(p, 300)),
     corrida: b.corrida ? corto(b.corrida, 300) : null, filas,
+    sobrecargas: sobrecargasDe(b.sobrecargas),
   };
+  // A quién le tocó: el nombre de cada usuario (en el registro de GitHub solo van cantidades).
+  const ids = [...new Set(informe.sobrecargas!.donde.map((d) => d.usuario).filter((x): x is number => !!x))].slice(0, 20);
+  if (ids.length) {
+    const { results } = await db.prepare(`SELECT id, name FROM users WHERE id IN (${ids.map(() => '?').join(',')})`).bind(...ids).all<{ id: number; name: string }>();
+    const nombre = new Map(results.map((u) => [u.id, u.name]));
+    for (const d of informe.sobrecargas!.donde) d.nombre = d.usuario ? nombre.get(d.usuario) ?? null : null;
+  }
   const { historia } = await leer(db);
   const dia = informe.at.slice(0, 10);
   const ayer = informe.dias.at(-2);
   const nueva = [...historia.filter((h) => h.dia !== dia), {
-    dia, bytes: informe.base.bytes, minutosOcupados: informe.minutosOcupados, filasLeidas: ayer?.filasLeidas ?? null,
+    dia, bytes: informe.base.bytes, minutosOcupados: informe.minutosOcupados, ocupada: informe.sobrecargas!.medido ? informe.sobrecargas!.total24 : null, filasLeidas: ayer?.filasLeidas ?? null,
     filas: Object.fromEntries(Object.entries(filas).filter(([, n]) => n >= MIN_FILAS_HISTORIA)),
   }].slice(-DIAS_HISTORIA);
   await db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(CLAVE, JSON.stringify({ ultimo: informe, historia: nueva })).run();

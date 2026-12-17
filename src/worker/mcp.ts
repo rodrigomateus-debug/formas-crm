@@ -2,6 +2,8 @@ import { etapasPorUnidad, nombreEtapaPedido } from './etapasPedido';
 import { facturacionPedido } from './facturado';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, OBJECT_TYPES } from './env';
+import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
+import { contarSobrecarga } from './sobrecargaCuenta';
 import { Meta } from './meta';
 import { getRow, mergeRecords, rowToRecord, searchRecords, sqlFor, type Filter } from './records';
 import { associationsOf, primaryCompanyId } from './associations';
@@ -960,6 +962,8 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
         const result = await tool.run(msg.params?.arguments ?? {}, ctx, env, base, exec);
         return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 1) }], structuredContent: Array.isArray(result) ? { results: result } : result });
       } catch (e) {
+        // Base ocupada: se cuenta (Salud del Hub, parte 5; Analytics Engine, no D1), con la herramienta y el usuario.
+        if (e instanceof Sobrecarga || esSobrecargaD1(e) || (e instanceof HttpError && e.status === 429)) contarSobrecarga(env, 'conector', tool.name, (ctx.realUser ?? ctx.user).id);
         // Un error que no es una respuesta esperada (permisos, validaciones) queda en Salud del Hub (errores.ts).
         if (esFalla(e)) {
           const p = anotarFalla(env.DB, e, { origen: 'conector', ruta: tool.name, usuarioId: (ctx.realUser ?? ctx.user).id });

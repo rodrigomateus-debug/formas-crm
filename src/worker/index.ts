@@ -40,7 +40,8 @@ import { dispararSincroPedidos } from './sincrostp';
 import { despertarAgente } from './facturacionDisparo';
 import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
 import { correrChequeos } from './chequeos';
-import { CRON_CAMPANAS, limpiarCorridas, medirCorrida } from './saludBase';
+import { CRON_CAMPANAS, limpiarCorridas, medirCorrida, nombrePaso } from './saludBase';
+import { contarSobrecarga, origenDePedido } from './sobrecargaCuenta';
 import { servirImagen, servirTapa } from './plantillas';
 import { correrCampanas } from './campanas';
 import { permisoPorDefecto } from './marketing';
@@ -57,6 +58,9 @@ app.onError((err, c) => {
   if (err instanceof Sobrecarga || esSobrecargaD1(err)) {
     const ruta = new URL(c.req.url).pathname;
     console.error('D1 sobrecargada:', c.req.method, ruta, err.message);
+    // Salud del Hub, parte 5: cuántas por día y de quién (Analytics Engine, no D1).
+    const quien = (() => { try { const ctx = c.get('ctx') as Ctx | undefined; return (ctx?.realUser ?? ctx?.user)?.id ?? null; } catch { return null; } })();
+    contarSobrecarga(c.env, origenDePedido(ruta, c.req.header('authorization')), `${c.req.method} ${ruta}`, quien);
     // Una página (no la API ni las integraciones): a la pantalla de ingreso con el aviso, en vez del JSON con el error de D1.
     if (c.req.method === 'GET' && !/^\/(api|hooks|mcp|d)\b/.test(ruta) && (c.req.header('accept') ?? '').includes('text/html')) {
       return c.redirect('/login?error=carga');
@@ -192,6 +196,7 @@ export default {
     const medida = medirCorrida(event.cron);
     const safe = (fn: () => Promise<unknown>) => medida.paso(fn).catch(async (e) => {
       console.error((e as Error).message);
+      if (e instanceof Sobrecarga || esSobrecargaD1(e)) contarSobrecarga(env, 'tarea', nombrePaso(fn));
       if (!(e instanceof Sobrecarga)) await anotarFalla(env.DB, e, { origen: 'tarea', ruta: `cron ${event.cron}` });
     });
     const turno = Math.floor(new Date(event.scheduledTime).getUTCMinutes() / 10);

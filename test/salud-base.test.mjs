@@ -31,6 +31,8 @@ test('solidez de la base: el informe del día, el plan de las consultas y el sem
       { consulta: 'SELECT 1; DELETE FROM records', veces: 1, ms: 1, msProm: 1, filasLeidas: 1, filasEscritas: 0, filasDevueltas: 1 },
     ],
     problemas: [], corrida: 'https://github.com/x/y/actions/runs/1',
+    sobrecargas: { medido: true, total24: 300, porDia: [{ dia: '2026-12-17', origen: 'conector', n: 300 }], minutos: [{ minuto: '2026-12-17T19:45', n: 200 }],
+      donde: [{ origen: 'conector', donde: 'cronograma_accion', usuario: vera.id, n: 300 }] },
   };
   assert.equal((await call('POST', '/salud/base', informe, como(vera))).status, 403);
   const r = await call('POST', '/salud/base', informe);
@@ -40,6 +42,7 @@ test('solidez de la base: el informe del día, el plan de las consultas y el sem
   assert.ok(claves.includes('tamano'), claves.join(','));
   assert.ok(claves.includes('minutos_ocupados'));
   assert.ok(claves.includes('escrituras_masivas'));
+  assert.ok(r.data.alertas.find((a) => a.clave === 'base_ocupada')?.detalle.includes(vera.name), 'dice a quién le tocó, con su nombre');
   assert.ok(claves.some((c) => c.startsWith('consulta:SELECT id FROM records')), 'la consulta pesada sale con su aviso');
 
   const g = (await call('GET', '/salud/base')).data;

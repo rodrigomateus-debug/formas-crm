@@ -25,6 +25,11 @@
   ],
   // Los PDFs de Documentos (src/worker/documentos.ts). El workflow de publicación crea el bucket si no existe
   // (scripts/ensure-r2.mjs); ver docs/DOCUMENTOS.md.
+  // Salud del Hub, parte 5 (sobrecargaCuenta.ts): cada «base ocupada» (429) se cuenta en Analytics Engine y no en D1, para no
+  // sumarle carga a la base justo cuando está saturada. El dataset se crea solo con la primera escritura.
+  "analytics_engine_datasets": [
+    { "binding": "SOBRECARGAS", "dataset": "formas_hub_sobrecargas" }
+  ],
   "r2_buckets": [
     { "binding": "DOCUMENTOS", "bucket_name": "formas-hub-documentos" }
   ],

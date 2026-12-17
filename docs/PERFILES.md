@@ -413,6 +413,17 @@ ese artículo, un escalón más adentro y plegable. Debajo de su nombre tiene «
   Hub. Los artículos que vienen del pedido de Finnegans no se cambian así.
 - Desde Claude: `produccion_subarticulo` (renombrar, foto, sacar_foto, borrar), con los mismos permisos.
 
+## EOS - KPIs del Inicio comercial (pedido de Rodrigo del 17/12/2026)
+
+Arriba de todo del Inicio, un bloque «EOS - KPIs» por unidad (Formas Shop y NoEstrés) con tres números: estimación de
+ventas de los próximos 7 días, pedidos de los últimos 7 días y ventas en $ de los últimos 7 días (`eos.ts`, `Eos.tsx`).
+- Ventas (Comercial): los suyos, uno por cada unidad de sus equipos (principal y extras). Quien está en las dos ve los dos.
+  Corporate no tiene bloque. El back office, además, los de las personas que atiende.
+- Administradores y Dirección: de todo el equipo (las dos unidades) o de la vendedora que elijan; respetan el filtro
+  «Unidad de negocio».
+- Marketing, Producción y Logística: no (no ven pedidos ni ventas).
+- Solo se miran, no se editan. Desde Claude: `kpis_eos`, con los mismos permisos.
+
 ## Salud del Hub (pedido de Rodrigo del 17/12/2026)
 
 Registro de errores del Hub ([SALUD.md](SALUD.md)). La lista (Configuración → Salud del Hub) la ven y marcan solo los

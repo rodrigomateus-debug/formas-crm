@@ -73,9 +73,10 @@ import { alertasNc, parecidasNc } from './ncRelacion';
 import { recordatoriosAhora } from './ncPlazos';
 import { aprobarTodas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, iniciarCharla, listarCharlas, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
 import { Budget } from './budget';
-import { resumenDireccion } from './direccion';
+import { resumenDireccion, esDireccion } from './direccion';
 import { inicioProduccion } from './inicioprod';
 import { inicioVendedora } from './forecast';
+import { kpisEos, unidadesEosDe, UNIDADES_EOS, type UnidadEos } from './eos';
 import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type GuardarInput } from './direcciones';
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
@@ -1271,6 +1272,27 @@ api.get('/dashboard/vendedora', async (c) => {
   const ctx = c.get('ctx');
   const owner = esMarketing(ctx.user) ? 'me' : ownerInicio(ctx.user, c.req.query('owner')) ?? 'me';
   return c.json(await inicioVendedora(c.env.DB, owner === 'all' ? null : Number(owner === 'me' ? ctx.user.id : owner)));
+});
+
+// «EOS - KPIs» del Inicio comercial (eos.ts): estimación de los próximos 7 días, pedidos y ventas de los últimos 7 días, por
+// unidad (Formas Shop y NoEstres). Como /dashboard/vendedora: Ventas, lo suyo (el back office, también lo de quienes atiende);
+// administradores y Dirección, de quien elijan o de todo el equipo. Marketing y Producción no (no ven pedidos ni ventas).
+// Sin `unidades`, las de la persona (equipo principal y extras); de todo el equipo, las dos.
+api.get('/dashboard/eos', async (c) => {
+  const ctx = c.get('ctx');
+  if (esMarketing(ctx.user) || esOperaciones(ctx.user)) throw new HttpError(403, 'Los KPIs EOS son del Inicio comercial: no están en tu perfil.');
+  const q = c.req.query('owner');
+  const owner = esDireccion(ctx.user) ? q ?? 'me' : ownerInicio(ctx.user, q) ?? 'me';
+  const ownerId = owner === 'all' ? null : Number(owner === 'me' ? ctx.user.id : owner);
+  if (ownerId != null && !Number.isFinite(ownerId)) throw new HttpError(400, 'owner: id de usuario, «me» o «all».');
+  const persona = ownerId == null ? null : ownerId === ctx.user.id ? ctx.user
+    : await c.env.DB.prepare('SELECT team_id, extra_teams FROM users WHERE id = ?').bind(ownerId).first<{ team_id: number | null; extra_teams: string | null }>();
+  const suyas: UnidadEos[] = ownerId == null ? [...UNIDADES_EOS] : unidadesEosDe(persona);
+  const pedidas = (c.req.query('unidades') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  const unidades = pedidas.length ? suyas.filter((k) => pedidas.includes(k)) : suyas;
+  const bloques = [];
+  for (const u of unidades) bloques.push(await kpisEos(c.env.DB, ownerId, u));
+  return c.json({ owner: ownerId ?? 'all', unidades: bloques });
 });
 
 // Inicio de Dirección (direccion.ts): solo para los usuarios con la marca «Dirección».

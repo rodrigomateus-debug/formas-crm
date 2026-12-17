@@ -90,8 +90,10 @@ test('avisos: quién los configura y a quién le llegan, en la campanita y por m
   if (!(await call('GET', '/hooks/avisos', undefined, H)).data.has_credentials) { t.skip('wrangler dev sin GOOGLE_SA_JSON de prueba'); return; }
   await call('PUT', '/hooks/avisos', { enabled: true }, H);
   sent.length = 0;
-  await call('POST', '/hooks/avisos/enviar', undefined, H);
-  for (const u of ['pia', 'ceci', 'martin', 'wanda', 'ana']) assert.ok(sent.some((m) => m.includes(`<${st[u].email}>`)), `le llega a ${u}`);
+  // Cada corrida manda hasta 200 avisos pendientes (por persona): con otras pruebas antes, puede hacer falta más de una.
+  const quienes = ['pia', 'ceci', 'martin', 'wanda', 'ana'];
+  for (let i = 0; i < 10 && !quienes.every((u) => sent.some((m) => m.includes(`<${st[u].email}>`))); i++) await call('POST', '/hooks/avisos/enviar', undefined, H);
+  for (const u of quienes) assert.ok(sent.some((m) => m.includes(`<${st[u].email}>`)), `le llega a ${u}`);
   const a = sent.find((m) => m.includes(`<${st.martin.email}>`));
   assert.ok(a.includes('=?UTF-8?B?'), 'asunto codificado');
   assert.ok(Buffer.from(a.split('Subject: =?UTF-8?B?')[1].split('?=')[0], 'base64').toString().includes(nc.codigo));

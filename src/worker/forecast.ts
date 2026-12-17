@@ -25,7 +25,7 @@ const GRUPO_PEDIDO: Record<string, 'previos' | 'produccion' | 'listos'> = {
   '3725360f-519b-4b18-a593-494d60a29c9f': 'previos', esperando_boceto: 'produccion', '1237498994': 'produccion', '1237498996': 'listos',
 };
 
-interface Historico { owner_id: number | null; pipeline_id: string; won: number; cierre: number; entradas: Map<string, number> }
+export interface Historico { owner_id: number | null; pipeline_id: string; won: number; cierre: number; entradas: Map<string, number> }
 
 // Fecha de cierre (AAAA-MM-DD) a las 12 de Argentina.
 const alMediodia = (d: string) => Date.parse(`${d.slice(0, 10)}T15:00:00Z`);
@@ -33,7 +33,7 @@ const alMediodia = (d: string) => Date.parse(`${d.slice(0, 10)}T15:00:00Z`);
 // Cerrados del último año de esos pipelines, con cuándo entró a cada etapa. Se guarda unos minutos por pipeline (es lo mismo
 // para todas las vendedoras y cambia poco), así abrir el Inicio no relee el historial cada vez.
 const cache = new Map<string, { at: number; filas: Historico[] }>();
-async function historico(db: D1Database, pipelines: string[]) {
+export async function historico(db: D1Database, pipelines: string[]) {
   const out: Historico[] = [];
   const faltan = pipelines.filter((p) => !(cache.get(p) && Date.now() - cache.get(p)!.at < 10 * 60_000));
   if (faltan.length) {
@@ -60,7 +60,22 @@ async function historico(db: D1Database, pipelines: string[]) {
   return out;
 }
 
-const mediana = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+// Un negocio abierto frente a los cerrados parecidos (mismo pipeline, pasaron por su etapa y seguían abiertos tantos días
+// después de entrar como lleva este quieto): cuántos son, de quién (la vendedora si hay 8, si no el equipo; con menos de 5,
+// «etapa»: sin historial), cuántos se ganaron y cuántos días le faltaban a cada ganado para cerrarse, contando desde hoy.
+// Lo usan la estimación del Inicio de Ventas y los KPIs EOS (eos.ts).
+export interface Abierto { owner_id: number | null; pipeline_id: string; stage_id: string; entro: string }
+export function parecidosA(d: Abierto, hist: Historico[], ahora = Date.now()) {
+  const a = Math.max(0, ahora - Date.parse(d.entro));
+  const parecido = (h: Historico) => h.pipeline_id === d.pipeline_id && h.entradas.has(d.stage_id) && h.cierre - h.entradas.get(d.stage_id)! >= a;
+  const propios = hist.filter((h) => h.owner_id === d.owner_id && parecido(h));
+  const lista = propios.length >= MIN_VENDEDORA ? propios : hist.filter(parecido);
+  const fuente: 'vendedora' | 'equipo' | 'etapa' = propios.length >= MIN_VENDEDORA ? 'vendedora' : lista.length >= MIN_EQUIPO ? 'equipo' : 'etapa';
+  const faltan = lista.filter((h) => h.won).map((h) => Math.max(0, (h.cierre - h.entradas.get(d.stage_id)! - a) / DIA));
+  return { a, base: lista.length, fuente, faltan, ganados: faltan.length };
+}
+
+export const mediana = (xs: number[]) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 
 export async function inicioVendedora(db: D1Database, ownerId: number | null) {
   const ahora = Date.now();
@@ -83,17 +98,10 @@ export async function inicioVendedora(db: D1Database, ownerId: number | null) {
 
   let semana = 0, mes = 0, nSemana = 0, nMes = 0, deVendedora = 0, deEquipo = 0, sinHistorial = 0;
   const negocios = deals.map((d) => {
-    const a = Math.max(0, ahora - Date.parse(d.entro));
-    const parecidos = (h: Historico) => h.pipeline_id === d.pipeline_id && h.entradas.has(d.stage_id) && h.cierre - h.entradas.get(d.stage_id)! >= a;
-    const propios = hist.filter((h) => h.owner_id === d.owner_id && parecidos(h));
-    const base = propios.length >= MIN_VENDEDORA ? propios : hist.filter(parecidos);
-    const fuente = propios.length >= MIN_VENDEDORA ? 'vendedora' : base.length >= MIN_EQUIPO ? 'equipo' : 'etapa';
-    const ganados = base.filter((h) => h.won);
-    // Días que le faltan a cada ganado parecido para cerrarse, contando desde hoy.
-    const faltan = ganados.map((h) => Math.max(0, (h.cierre - h.entradas.get(d.stage_id)! - a) / DIA));
-    const p = fuente === 'etapa' ? Number(d.probability ?? 0) : ganados.length / base.length;
-    const p7 = fuente === 'etapa' ? 0 : faltan.filter((x) => x <= VENTANAS.semana).length / base.length;
-    const p30 = fuente === 'etapa' ? 0 : faltan.filter((x) => x <= VENTANAS.mes).length / base.length;
+    const { a, base, fuente, faltan, ganados } = parecidosA(d, hist, ahora);
+    const p = fuente === 'etapa' ? Number(d.probability ?? 0) : ganados / base;
+    const p7 = fuente === 'etapa' ? 0 : faltan.filter((x) => x <= VENTANAS.semana).length / base;
+    const p30 = fuente === 'etapa' ? 0 : faltan.filter((x) => x <= VENTANAS.mes).length / base;
     if (fuente === 'vendedora') deVendedora++; else if (fuente === 'equipo') deEquipo++; else sinHistorial++;
     semana += d.amount * p7; mes += d.amount * p30;
     if (p7 > 0) nSemana++;
@@ -101,7 +109,7 @@ export async function inicioVendedora(db: D1Database, ownerId: number | null) {
     const lag = mediana(faltan);
     return { id: d.id, name: d.name, owner_id: d.owner_id, stage_id: d.stage_id, amount: d.amount, dias_en_etapa: Math.floor(a / DIA),
       p: Math.round(p * 100) / 100, p7: Math.round(p7 * 100) / 100, p30: Math.round(p30 * 100) / 100, esperado_mes: Math.round(d.amount * p30),
-      cierre_estimado: lag == null ? null : new Date(ahora + lag * DIA - 3 * 3_600_000).toISOString().slice(0, 10), fuente, parecidos: base.length };
+      cierre_estimado: lag == null ? null : new Date(ahora + lag * DIA - 3 * 3_600_000).toISOString().slice(0, 10), fuente, parecidos: base };
   });
 
   // Tasa de cierre y lag time del último año (de la vendedora, o de todas si es el equipo), para mostrar al lado.

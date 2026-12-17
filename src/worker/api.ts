@@ -1284,14 +1284,28 @@ api.get('/dashboard/vendedora', async (c) => {
 api.get('/dashboard/eos', async (c) => {
   const ctx = c.get('ctx');
   if (esMarketing(ctx.user) || esOperaciones(ctx.user)) throw new HttpError(403, 'Los KPIs EOS son del Inicio comercial: no están en tu perfil.');
-  const q = c.req.query('owner');
-  const owner = esDireccion(ctx.user) ? q ?? 'me' : ownerInicio(ctx.user, q) ?? 'me';
+  // Gerencia (alcance.ts gerenciaDe; pedido de Rodrigo del 17/12/2026: «a los roles de gerencia, esto mismo debería darte la
+  // info de todo tu equipo»): «equipo» son los números de toda la unidad que gerencia (los negocios de sus pipelines y los
+  // pedidos de la unidad, lo mismo que ve y edita como suyo), y es lo que ve si no elige; también puede elegir a alguien de su
+  // equipo. Dirección sigue eligiendo entre todo el equipo («all») o una persona.
+  const gt = gerenciaDe(ctx.user);
+  const q = c.req.query('owner') ?? (gt != null && !esDireccion(ctx.user) ? 'equipo' : undefined);
+  const pedidas = (c.req.query('unidades') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+  if (q === 'equipo') {
+    if (gt == null) throw new HttpError(403, '«Todo mi equipo» es para quien tiene un equipo a cargo (Configuración → Usuarios → Gerencia de).');
+    const deSuUnidad = UNIDADES_EOS.filter((k) => UNIDADES[k].team === gt);
+    const unidades = pedidas.length ? deSuUnidad.filter((k) => pedidas.includes(k)) : deSuUnidad;
+    const bloques = [];
+    for (const u of unidades) bloques.push(await kpisEos(c.env.DB, null, u));
+    return c.json({ owner: 'equipo', unidades: bloques });
+  }
+  const deSuEquipo = gt != null && !!q && /^\d+$/.test(q) && await esDeSuEquipo(c.env.DB, ctx.user, Number(q));
+  const owner = esDireccion(ctx.user) ? q ?? 'me' : deSuEquipo ? q! : ownerInicio(ctx.user, q) ?? 'me';
   const ownerId = owner === 'all' ? null : Number(owner === 'me' ? ctx.user.id : owner);
-  if (ownerId != null && !Number.isFinite(ownerId)) throw new HttpError(400, 'owner: id de usuario, «me» o «all».');
+  if (ownerId != null && !Number.isFinite(ownerId)) throw new HttpError(400, 'owner: id de usuario, «me», «equipo» o «all».');
   const persona = ownerId == null ? null : ownerId === ctx.user.id ? ctx.user
     : await c.env.DB.prepare('SELECT team_id, extra_teams FROM users WHERE id = ?').bind(ownerId).first<{ team_id: number | null; extra_teams: string | null }>();
   const suyas: UnidadEos[] = ownerId == null ? [...UNIDADES_EOS] : unidadesEosDe(persona);
-  const pedidas = (c.req.query('unidades') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
   const unidades = pedidas.length ? suyas.filter((k) => pedidas.includes(k)) : suyas;
   const bloques = [];
   for (const u of unidades) bloques.push(await kpisEos(c.env.DB, ownerId, u));

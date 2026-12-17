@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { useState } from 'react';
-import { http, qs, useAsync, useMeta, fmtMoney, recordUrl } from '../lib';
+import { http, qs, useAsync, useMeta, fmtMoney, recordUrl, ladoComercial, teamsOf } from '../lib';
 import { Select } from '../Select';
 import { plural } from './Periodo';
 
 // «EOS - KPIs» (pedido de Rodrigo del 17/12/2026): una fila de tarjetas con números arriba de todo del Inicio. EosTarjetas es
-// el bloque genérico (título, unidad y tarjetas); EosComercial, el del Inicio comercial de Formas Shop y NoEstres (eos.ts).
+// el bloque genérico (título, unidad y tarjetas); EosComercial, el del Inicio comercial de Formas Shop, NoEstres y Corporate (eos.ts).
 
 export interface Tarjeta { label: string; value: ReactNode; sub?: ReactNode; title?: string }
 
@@ -27,7 +27,7 @@ export function EosTarjetas({ unidad, tarjetas, pie, cargando, accion, columnas 
 }
 
 interface Bloque {
-  unidad: 'shop' | 'noestres'; nombre: string; desde: string; hasta: string;
+  unidad: 'shop' | 'noestres' | 'corporate'; nombre: string; desde: string; hasta: string;
   estimacion: {
     monto: number; negocios: number; abiertos: number; sin_historial: number;
     sin_monto: { n: number; aporte: number; ticket: number | null };
@@ -43,18 +43,33 @@ const plata = (n: number) => fmtMoney(n) || '$ 0';
 
 // owner: «me», «all» o un id (como /dashboard/vendedora). unidades: filtro de unidades del Inicio (vacío: las de la persona).
 // onBloques: cuántos bloques mostró (el Inicio de Ventas esconde su «Estimado próximos 7 días», que ya está acá).
+// Gerencia (alcance.ts gerenciaDe, pedido de Rodrigo del 17/12/2026): quien tiene un equipo a cargo ve de entrada los números
+// de todo su equipo y puede elegir los suyos o los de alguien del equipo. Dirección ya elige arriba (InicioDireccion.tsx).
 export function EosComercial({ owner, unidades, onBloques }: { owner: string; unidades?: string; onBloques?: (n: number) => void }) {
-  const res = useAsync(() => http<{ unidades: Bloque[] }>('GET', `/dashboard/eos${qs({ owner, unidades })}`).then((r) => { onBloques?.(r.unidades.length); return r; }), [owner, unidades]);
+  const { meta } = useMeta();
+  const me = meta.me;
+  const gerencia = ladoComercial(me) && !!me.gerencia_team && !me.direccion && owner === 'me' ? Number(me.gerencia_team) : null;
+  const [quien, setQuien] = useState('equipo');
+  const o = gerencia != null ? quien : owner;
+  const res = useAsync(() => http<{ unidades: Bloque[] }>('GET', `/dashboard/eos${qs({ owner: o, unidades })}`).then((r) => { onBloques?.(r.unidades.length); return r; }), [o, unidades]);
   const bloques = res.data?.unidades ?? [];
-  if (res.error || (!res.loading && !bloques.length)) return null;
-  return <>{bloques.map((b) => <EosBloque key={b.unidad} b={b} />)}</>;
+  const equipo = gerencia == null ? [] : meta.users.filter((u) => u.id !== me.id && u.active !== 0 && ladoComercial(u) && teamsOf(u).includes(gerencia));
+  const elegir = gerencia == null ? null : (
+    <Select className="input" style={{ width: 200 }} value={quien} onChange={(e) => setQuien(e.target.value)} aria-label="KPIs de">
+      <option value="equipo">Todo mi equipo</option>
+      <option value="me">Los míos</option>
+      {equipo.map((u) => <option key={u.id} value={u.id}>Los de {u.name}</option>)}
+    </Select>);
+  if (res.error || (!res.loading && !bloques.length && !elegir)) return null;
+  if (!bloques.length && elegir) return <EosTarjetas tarjetas={[]} accion={elegir} cargando={res.loading} />;
+  return <>{bloques.map((b, i) => <EosBloque key={b.unidad} b={b} accion={i === 0 ? elegir : null} />)}</>;
 }
 
-function EosBloque({ b }: { b: Bloque }) {
+function EosBloque({ b, accion }: { b: Bloque; accion?: ReactNode }) {
   const e = b.estimacion, a = b.semana_anterior;
   const top = e.negocios_top.map((n) => `${n.name}: ${Math.round(n.p7 * 100)} % de ${plata(n.amount)}${n.monto_estimado ? ' (ticket típico)' : ''} = ${plata(n.esperado)}`).join('\n');
   return (
-    <EosTarjetas unidad={b.nombre} tarjetas={[
+    <EosTarjetas unidad={b.nombre} accion={accion} tarjetas={[
       { label: 'Estimación de ventas próximos 7 días', value: plata(e.monto),
         sub: <>{plural(e.negocios, 'negocio', 'negocios')} con chance{e.atipicos.n ? <> · {plural(e.atipicos.n, 'atípico', 'atípicos')} afuera</> : null}</>,
         title: `Cada negocio abierto por la chance de ganarlo en 7 días: de los negocios del último año que estaban en la misma etapa y quietos el mismo tiempo, cuántos se ganaron en la semana siguiente.${e.sin_monto.n ? `\n${plural(e.sin_monto.n, 'negocio sin monto suma', 'negocios sin monto suman')} con el ticket típico (${plata(e.sin_monto.ticket ?? 0)}): ${plata(e.sin_monto.aporte)}.` : ''}${e.atipicos.n ? `\nNo entran ${plural(e.atipicos.n, 'negocio', 'negocios')} con monto atípico (más de ${plata(e.atipicos.tope ?? 0)}): ${plata(e.atipicos.monto)}.` : ''}${top ? `\n\nLo que más pesa:\n${top}` : ''}` },

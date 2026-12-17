@@ -7,3 +7,9 @@
   [docs/CLAUDE.md](docs/CLAUDE.md#todo-el-hub-desde-claude-regla-del-04122026).
 - Cada PR dice en qué perfiles aparece lo nuevo y quién puede ver, crear, editar o borrar ([docs/PERFILES.md](docs/PERFILES.md)).
 - Pruebas de punta a punta: `npm run dev` y, en otra terminal, `npm test` (ver README).
+- **Antes de abrir un PR, revisar todo lo que afecta** (pedido de Rodrigo del 17/12/2026: «que no sea que me tengo que
+  dar cuenta yo»). Buscar con grep todos los lugares que usan lo que se toca, no solo la pantalla pedida: las listas
+  (`ObjectIndex.tsx`: Contactos, Empresas, Negocios y Pedidos; `Produccion.tsx`), la celular, el conector, los perfiles.
+  Probar también con datos guardados antes del cambio (vistas, registros o configuraciones a las que les faltan campos
+  nuevos). Sumar una prueba del caso cuando se pueda. El PR lleva una sección «Qué más revisé» con lo controlado y lo
+  que no se pudo probar.

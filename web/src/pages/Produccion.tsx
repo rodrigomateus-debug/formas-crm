@@ -1,14 +1,17 @@
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
+import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, tienePerfil, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
+import { ChipFiltro } from '../botones';
+import { guardarPdv } from '../edicionProduccion';
 import { ChipNc } from '../ncAlertas';
-import { PestanasVistas, esFija, useOrdenPestanas, type VistaGuardada } from '../vistas';
+import { PestanasVistas, esFija, useDefectoFijas, useOrdenPestanas, type VistaGuardada } from '../vistas';
 import { UnidadFilter } from './QuickFilters';
-import { Avatar, ChipEvento, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, OcLinks, type OcRef } from '../components';
+import { textoTotalPdv, type TotalBultosPdv } from '../bultos';
+import { Avatar, ChipEvento, ChipAvanzar, Modal, UnidadBadge, UserAvatar, EtapaPedido, EstadoClickup, estiloEstado, etapaPedidoSlug, OcLinks, type OcRef } from '../components';
 import { CargarNc, DetalleNc } from './NoConformidades';
 import { Select } from '../Select';
 import { SelectorFecha } from '../Fecha';
-import { cumple, cumpleCreado, DE_LISTA, FiltroEncabezado, FiltrosActivos, hayFiltros, limpiar, type ColFiltro, type Ctx as CtxFiltros, type FiltrosCol, type Rango } from './ProduccionFiltros';
+import { creadoDe, cumple, cumpleCreado, cumpleEntrega, DE_LISTA, FiltroCreado, FiltroEntrega, FiltroEncabezado, FiltrosActivos, hayFiltros, limitesCreado, limpiar, type ColFiltro, type Ctx as CtxFiltros, type FiltrosCol, type Rango } from './ProduccionFiltros';
 import { NombreProveedor } from '../proveedores';
 import { RecordPreview } from './RecordPage';
 import { BotonVacias, useColapso } from './Board';
@@ -16,6 +19,7 @@ import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasPro
 import { revisarFestejos } from '../Chispin';
 import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
 import { BotonColapsar, ElegirColumnas } from '../vistaControles';
+import { ChipInterno } from './Conversacion';
 
 // Un clic en un renglón o una tarjeta abre la vista previa del pedido, salvo que sea en algo que se usa ahí mismo (un
 // desplegable, una fecha, un link, los asignados…).
@@ -42,6 +46,7 @@ interface Articulo {
   grupo?: string | null;           // los talles del mismo producto comparten la clave y vienen seguidos, en el orden de los talles
   kit?: { task_id: string; nombre: string } | null;   // pieza de un kit que se compra entero y Producción desglosa (kitsDesglosados)
   piezas?: number;   // kit con piezas: su estado sale de ellas (estadoDeKit) y no se cambia a mano
+  np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (se carga en los productos del pedido)
 }
 // Un producto con talles (talles.ts): el nombre sin el talle y el costo del logo del producto entero.
 interface GrupoTalles { nombre: string; costo_logo: CostoLogo | null }
@@ -51,8 +56,16 @@ interface Pdv extends Articulo {
   asignados_todos: number[]; articulos: Articulo[];
   ocs?: OcRef[];   // todas las órdenes de compra del pedido
   creado: string | null;   // fecha de creación del PDV: la del pedido de venta en Finnegans o el alta en ClickUp (produccion.ts)
-  evento?: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO): «★ Evento» en la fila, la tarjeta y el filtro «Solo eventos»
+fotos_reales?: FotoRealPdv[];   // las «Foto real» que sacó el depósito a sus productos al salir o al entrar (Rodrigo 16/12/2026)
+bultos?: TotalBultosPdv | null;   // el total de bultos del PDV, de todas sus tarjetas del Cronograma (Rodrigo 16/12/2026)
+  // Cuántos mensajes tiene el pedido (produccion.ts, mensajesDePedidos): conversación y, para el equipo, el chat interno.
+  mensajes?: { total: number; conversacion: number; interno: number; ultimo: string } | null;
+    evento?: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO): «★ Evento» en la fila, la tarjeta y el filtro «Solo eventos»
+    // Listo para avanzar (produccion.ts, esParaAvanzar): pedido en «Listo para producción» sin ningún producto movido de «pdv».
+    // «Para avanzar · hace 2 días» en la fila y la tarjeta, primero en la lista y el filtro «Listos para avanzar».
+    para_avanzar?: boolean; listo_desde?: string | null;
   grupos?: Record<string, GrupoTalles>;
+  nps?: string[];   // los NP del proveedor de sus artículos, sin repetir
 }
 // `setup_una_vez`: en un producto con talles, el setup que el STP repitió en cada talle se cuenta una sola vez.
 interface CostoLogo { logo: number; setup: number; cantidad: number | null; fuente: 'costos' | 'pedido'; setup_una_vez?: boolean }
@@ -95,7 +108,9 @@ const CERRADOS = ['entregados', 'anulado'];
 // Lo que guarda una vista de Producción (pestañas, como en Pedidos): búsqueda, unidades, a quién está asignado, vendedor,
 // cliente, si se ven los entregados y lista o tablero.
 // También los filtros por columna (ProduccionFiltros.tsx: familia, subfamilia, estado, cantidad, fechas, proveedor, impresor).
-interface ConfigProd { q: string; unidades: string[]; persona: string; vendedor?: string; cliente?: string; cerrados: boolean; eventos?: boolean; modo: 'lista' | 'tablero'; columnas?: FiltrosCol;
+interface ConfigProd { q: string; unidades: string[]; persona: string; vendedor?: string; cliente?: string; cerrados: boolean; eventos?: boolean; avanzar?: boolean;
+  modo: 'lista' | 'tablero'; columnas?: FiltrosCol;
+  mensajes?: boolean;   // solo los PDV con mensajes, los de más discusión primero
   vacias?: boolean;   // tablero: colapsar las columnas vacías (Board.tsx, useColapso)
   agrupar?: AgruparProd;   // agrupar los PDV (en la tabla, un nivel más del árbol; en el tablero, las columnas)
   orden?: Orden }     // cómo se ordenan los PDV (si no está, los más nuevos primero)
@@ -106,7 +121,7 @@ interface ConfigProd { q: string; unidades: string[]; persona: string; vendedor?
 // Y por estado de cada producto (pedido de Rodrigo del 04/12/2026, agruparPorEstado): cada producto en la columna de su
 // estado, aunque los del mismo PDV estén en estados distintos.
 type AgruparProd = '' | 'etapa' | 'estado_producto' | 'unidad' | 'vendedor' | 'cliente' | 'familia' | 'subfamilia';
-const AGRUPAR_PROD: Array<[AgruparProd, string]> = [['etapa', 'Estado del PDV'], ['estado_producto', 'Estado del producto'], ['unidad', 'Unidad de negocio'], ['vendedor', 'Vendedor'],
+const AGRUPAR_PROD: Array<[AgruparProd, string]> = [['etapa', 'Estado del PDV'], ['estado_producto', 'Estado del producto'], ['unidad', 'Unidad de negocio'], ['vendedor', 'Comercial'],
   ['cliente', 'Cliente'], ['familia', 'Familia'], ['subfamilia', 'Subfamilia']];
 // Las columnas de la tabla que se pueden sacar o agregar («Columnas»), en orden. «PDV / artículo» va siempre.
 const COLUMNAS_PROD: Array<[string, string]> = [['creado', 'Creado'], ['estado', 'Estado'], ['asignado', 'Asignado'], ['cantidad', 'Cantidad'], ['pactada', 'Pactada'],
@@ -116,7 +131,7 @@ const COLUMNAS_PROD: Array<[string, string]> = [['creado', 'Creado'], ['estado',
 const DEL_ARTICULO = ['proveedor', 'impresor', 'ingreso_proveedor', 'retiro_proveedor', 'egreso_impresor', 'retiro_impresor', 'ingreso_impresor'];
 const verCol = (ocultas: string) => { const o = ocultas.split(','); return (k: string) => !o.includes(k); };
 const normCols = (f?: FiltrosCol) => JSON.stringify(Object.entries(limpiar(f ?? {})).map(([k, x]) => [k, Array.isArray(x) ? [...x].sort() : x]));
-const normConfig = (c: Partial<ConfigProd>) => JSON.stringify([(c.q ?? '').trim(), [...(c.unidades ?? [])].sort(), c.persona ?? '', c.vendedor ?? '', c.cliente ?? '', !!c.cerrados, c.modo ?? 'lista', normCols(c.columnas), !!c.vacias, c.orden ?? ORDEN_BASE, c.agrupar ?? '', !!c.eventos]);
+const normConfig = (c: Partial<ConfigProd>) => JSON.stringify([(c.q ?? '').trim(), [...(c.unidades ?? [])].sort(), c.persona ?? '', c.vendedor ?? '', c.cliente ?? '', !!c.cerrados, c.modo ?? 'lista', normCols(c.columnas), !!c.vacias, c.orden ?? ORDEN_BASE, c.agrupar ?? '', !!c.eventos, !!c.avanzar, !!c.mensajes]);
 
 // Cómo se ordenan los PDV (pedido de Rodrigo del 19/11/2026): por defecto, por fecha de creación, los más nuevos primero
 // (los que no tienen fecha, al final). Un clic en el encabezado «Creado» lo da vuelta; en «Real», por fecha de entrega
@@ -124,7 +139,42 @@ const normConfig = (c: Partial<ConfigProd>) => JSON.stringify([(c.q ?? '').trim(
 type Orden = 'creado_desc' | 'creado_asc' | 'entrega';
 const ORDEN_BASE: Orden = 'creado_desc';
 const porNumero = (a: Pdv, b: Pdv) => Number(a.npdv ?? 0) - Number(b.npdv ?? 0);
+// Cuántos mensajes tiene el pedido, como el «💬 11» de ClickUp (Rodrigo 17/12/2026): para ver los PDV con más discusión.
+// Suma la conversación y, para Producción, Logística, Depósito y admin, el chat «🔒 Interno». Sin mensajes, nada. Va
+// fuera del texto que se corta con «…» (regla del 10/12, como «★ Evento»).
+const mensajesDe = (p: Pdv) => p.mensajes?.total ?? 0;
+function ChipMensajes({ m }: { m?: Pdv['mensajes'] }) {
+  if (!m?.total) return null;
+  const n = (x: number) => `${x} ${x === 1 ? 'mensaje' : 'mensajes'}`;
+  const titulo = m.conversacion && m.interno ? `${n(m.total)}: ${m.conversacion} en la conversación y ${m.interno} en el chat interno`
+    : m.interno ? `${n(m.total)} en el chat interno` : `${n(m.total)} en la conversación`;
+  return <span className="chip-mensajes" title={titulo} aria-label={titulo}><Icon name="chat" size={12} />{m.total}</span>;
+}
+// El total de bultos del PDV (lo que sale y lo que entra, de todas sus tarjetas del Cronograma), en la fila y en la tarjeta.
+function ChipBultosPdv({ t }: { t?: TotalBultosPdv | null }) {
+  const txt = textoTotalPdv(t);
+  return txt ? <span className="chip-bultos" title={`Bultos del PDV: ${textoTotalPdv(t, true)}`}><Icon name="box" size={12} />{txt}</span> : null;
+}
+// Las «Foto real» del depósito (una por producto al salir y al entrar): «📷 N», que se abre con las fotos.
+interface FotoRealPdv { adjunto_id: number; producto: string; sentido: 'sale' | 'entra'; at: string }
+function ChipFotosReales({ fotos }: { fotos?: FotoRealPdv[] }) {
+  const [abierto, setAbierto] = useState(false);
+  if (!fotos?.length) return null;
+  const titulo = `Fotos reales del depósito: ${fotos.length}`;
+  return (
+    <span className="chip-fotos-wrap" onClick={(e) => e.stopPropagation()}>
+      <button type="button" className="chip-bultos chip-fotos" title={titulo} aria-label={titulo} aria-expanded={abierto} onClick={() => setAbierto((v) => !v)}>
+        <Icon name="camera" size={12} />{fotos.length}</button>
+      {abierto && <div className="chip-fotos-pop" role="dialog" aria-label={titulo}>
+        {fotos.map((f) => <a key={f.adjunto_id} href={`/api/deposito/adjuntos/${f.adjunto_id}`} target="_blank" rel="noreferrer" title={`${f.producto}, ${f.sentido === 'sale' ? 'al salir' : 'al entrar'}`}>
+          <img src={`/api/deposito/adjuntos/${f.adjunto_id}`} alt="" loading="lazy" /><span>{f.producto}</span><small>{f.sentido === 'sale' ? 'Al salir' : 'Al entrar'}</small></a>)}
+      </div>}
+    </span>
+  );
+}
 const entregaDe = (p: Pdv) => p.entrega_real ?? p.entrega_prometida?.slice(0, 10) ?? '9999';
+// Los listos para avanzar van primero, en cualquier orden (pedido de Rodrigo del 16/12/2026): los que esperan hace más, antes.
+const primeroParaAvanzar = (a: Pdv, b: Pdv) => (!!a.para_avanzar === !!b.para_avanzar ? (a.para_avanzar ? (a.listo_desde ?? '').localeCompare(b.listo_desde ?? '') : 0) : a.para_avanzar ? -1 : 1);
 const ORDENES: Record<Orden, (a: Pdv, b: Pdv) => number> = {
   creado_desc: (a, b) => (b.creado ?? '').localeCompare(a.creado ?? '') || porNumero(b, a),
   creado_asc: (a, b) => (a.creado ?? '9999').localeCompare(b.creado ?? '9999') || porNumero(a, b),
@@ -132,7 +182,8 @@ const ORDENES: Record<Orden, (a: Pdv, b: Pdv) => number> = {
 };
 
 // Quién vende el PDV (pedido de Rodrigo del 12/11/2026, con su foto y como filtro): el propietario del pedido en el CRM
-// y, si el PDV no tiene pedido, el VENDEDOR de ClickUp.
+// y, si el PDV no tiene pedido, el VENDEDOR de ClickUp. Desde el 10/12/2026 se llama «Comercial» (el dueño del pedido,
+// el mismo «Propietario» de Pedidos), para separarlo de «Asignado» (quien lo produce).
 // Un PDV sin propietario en el CRM trae al vendedor escrito en ClickUp: si ese nombre es el de un usuario, es esa misma
 // persona (si no, en el filtro salía dos veces: una con foto, por sus pedidos, y otra con iniciales, por el nombre).
 type ConVendedor = { owner_id: number | null; vendedor: string | null };
@@ -153,7 +204,7 @@ function Vendedor({ p }: { p: ConVendedor }) {
   const u = usuarioVendedor(meta, p);
   const nombre = u?.name ?? p.vendedor;
   if (!nombre) return null;
-  return <span className="prod-vende" title={`Vende ${nombre}`}>{u ? <UserAvatar id={u.id} size="xs" /> : <Avatar name={nombre} size="xs" />}{nombre}</span>;
+  return <span className="prod-vende" title={`Comercial: ${nombre}`}>{u ? <UserAvatar id={u.id} size="xs" /> : <Avatar name={nombre} size="xs" />}{nombre}</span>;
 }
 
 // Preferencias de cada uno en este navegador (lista o tablero, colapsado). Si el navegador no deja guardar, no pasa nada.
@@ -177,6 +228,34 @@ export function dia(v: string | null) {
 export const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
+// «Traer pedidos nuevos» (src/worker/produccionSincro.ts, pedido de Rodrigo del 15/12/2026): trae ya de Finnegans los pedidos de
+// venta nuevos y les arma el PDV, sin esperar la corrida de cada hora. Lo ven administradores y Producción (lo dice el
+// servidor); para todos juntos, una vez cada 2 minutos y hasta 15 por hora.
+interface EstadoTraer { puede: boolean; en_curso: boolean; proximo: string | null; ultima: { at: string; por: string | null } | null }
+function BotonTraerPedidos({ onListo }: { onListo: () => void }) {
+  const toast = useToast();
+  const estado = useAsync(() => http<EstadoTraer>('GET', '/produccion/traer-pedidos'), []);
+  const [ocupado, setOcupado] = useState(false);
+  if (!estado.data?.puede) return null;
+  const u = estado.data.ultima;
+  const titulo = `Trae ya de Finnegans los pedidos de venta nuevos (últimos 15 días) y les arma el PDV, sin esperar la sincronización de cada hora.${u ? ` Última vez: ${new Date(u.at).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}${u.por ? `, ${u.por}` : ''}.` : ''} Se puede una vez cada 2 minutos.`;
+  async function traer() {
+    if (ocupado) return;
+    setOcupado(true);
+    try {
+      const r = await http<{ texto: string; pedidos_nuevos: number; pdvs_armados: number }>('POST', '/produccion/traer-pedidos', {});
+      toast(r.texto);
+      if (r.pedidos_nuevos || r.pdvs_armados) onListo();
+    } catch (e) { toast((e as Error).message, true); }
+    finally { setOcupado(false); estado.reload(); }
+  }
+  return (
+    <button type="button" className={`btn ghost sm sincro-btn${ocupado ? ' girando' : ''}`} title={titulo} disabled={ocupado} onClick={traer}>
+      <Icon name="refresh" size={14} />{ocupado ? 'Trayendo de Finnegans…' : 'Traer pedidos nuevos'}
+    </button>
+  );
+}
+
 export default function ProduccionPage() {
   const { meta } = useMeta();
   const toast = useToast();
@@ -185,6 +264,8 @@ export default function ProduccionPage() {
   const [params, setParams] = useSearchParams();
   const vistas = useAsync(() => http<Array<VistaGuardada<ConfigProd>>>('GET', '/views/produccion'), []);
   const { pestanas, guardar: guardarOrden } = useOrdenPestanas('produccion', vistas.data);
+  // «Todos» y «Míos» como los guardó cada uno («Guardar» parado en esas pestañas).
+  const defectos = useDefectoFijas<ConfigProd>('produccion');
   const [activa, setActiva] = useState(() => params.get('v') ?? pestanas[0]);
   const [modo, setModo] = useState<'lista' | 'tablero'>(pref.modo ?? 'lista');
   // Tablero: colapsar las columnas vacías. En «Todos» y «Míos» queda en este navegador; en una vista, con la vista.
@@ -192,8 +273,11 @@ export default function ProduccionPage() {
   // Sin unidades elegidas: Formas Shop, Corporate y NoEstres (las manda el servidor; quedan en `base`).
   const [unidades, setUnidades] = useState<string[] | null>(null);
   const [base, setBase] = useState<string[] | null>(null);
-  const [persona, setPersona] = useState(activa === 'mine' ? 'yo' : '');
-  const [vendedor, setVendedor] = useState('');
+  // «Míos» (pedido de Rodrigo del 10/12/2026): para quien produce, lo que tiene asignado; para el resto, los pedidos de
+  // los que es comercial. Antes ponía a cualquiera en «Asignado», aunque solo vendiera.
+  const mios = useMemo(() => (tienePerfil(meta.me, 'produccion') ? { persona: 'yo', vendedor: '' } : { persona: '', vendedor: `u${meta.me.id}` }), [meta.me]);
+  const [persona, setPersona] = useState(activa === 'mine' ? mios.persona : '');
+  const [vendedor, setVendedor] = useState(activa === 'mine' ? mios.vendedor : '');
   const [cliente, setCliente] = useState('');
   const [columnas, setColumnas] = useState<FiltrosCol>({});
   const [orden, setOrden] = useState<Orden>(ORDEN_BASE);
@@ -206,6 +290,10 @@ export default function ProduccionPage() {
   const [pasadas, setPasadas] = useState(false);
   // Solo los PDV de pedidos que son evento (pedido de Producción del 10/12/2026).
   const [eventos, setEventos] = useState(false);
+  // Solo los listos para avanzar: los que Producción todavía no arrancó (pedido de Rodrigo del 16/12/2026).
+  const [avanzar, setAvanzar] = useState(false);
+  // Solo los que tienen mensajes, los de más discusión primero (Rodrigo 17/12/2026).
+  const [conMensajes, setConMensajes] = useState(false);
   const [buscar, setBuscar] = useState('');
   const q = useDebounced(buscar, 150);
   const [v, setV] = useState<Vista | null>(null);
@@ -220,14 +308,35 @@ export default function ProduccionPage() {
   const [preview, setPreview] = useState<number | null>(null);
   const abrir = useCallback((p: Pdv) => { if (p.record_id) setPreview(p.record_id); }, []);
 
+  // «Ver entregados» trae los entregados creados en el rango de «Creado» (pedido de Rodrigo del 10/12/2026; antes, los
+  // tocados en los últimos 30 días). Los abiertos vienen todos y la creación los filtra acá.
+  const limites = limitesCreado(creadoDe(columnas));
+  const rangoCerrados = cerrados ? `${limites.desde ?? ''}..${limites.hasta ?? ''}` : '';
+  // Solo vale la última lectura: si se cambia el filtro mientras carga, la respuesta vieja no pisa la nueva.
+  const numeroCarga = useRef(0);
   const cargar = async () => {
+    const numero = ++numeroCarga.current;
     setCargando(true);
     try {
-      const d = await http<Vista>('GET', `/produccion${qs({ unidades: unidades?.join(','), cerrados: cerrados ? 1 : undefined })}`);
-      setV(d); setError(null);
+      const d = await http<Vista>('GET', `/produccion${qs({ unidades: unidades?.join(','), cerrados: cerrados ? 1 : undefined,
+        creado_desde: cerrados ? limites.desde ?? undefined : undefined, creado_hasta: cerrados ? limites.hasta ?? undefined : undefined })}`);
+      if (numero !== numeroCarga.current) return;
+      // Con «Ver como» el servidor no deja cambiar nada: la pantalla queda en solo lectura.
+      setV(meta.real_user ? { ...d, puede_editar: false } : d); setError(null);
       if (!unidades) { porDefecto.current = d.unidades.join(','); setUnidades(d.unidades); setBase(d.unidades); }
-    } catch (e) { setError((e as Error).message); }
-    setCargando(false);
+    } catch (e) { if (numero === numeroCarga.current) setError((e as Error).message); }
+    if (numero === numeroCarga.current) setCargando(false);
+  };
+  // Para volver a leer con los filtros de ahora (no los del momento en que se hizo el cambio).
+  const recargar = useRef(cargar);
+  recargar.current = cargar;
+  // Pone en pantalla el PDV que devolvió el servidor, salvo que en el medio se haya vuelto a leer todo (entonces se lee
+  // de nuevo, para no mezclar) o que haya otro cambio de ese PDV en camino (lo pone su respuesta).
+  const ponerPdv = (r: { pdv: Pdv | null }, ultimo: boolean, consulta: number) => {
+    if (!ultimo) return;
+    if (consulta !== numeroCarga.current) { recargar.current(); return; }
+    // Lo que no vuelve al editar (bultos, fotos reales, mensajes) queda como estaba.
+    if (r.pdv) setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? { ...p, ...r.pdv! } : p)) });
   };
   // Las unidades por defecto llegan con la primera carga: no se vuelve a traer lo mismo (entraba dos veces seguidas y la
   // lista se redibujaba entera, como si se trabara).
@@ -237,52 +346,75 @@ export default function ProduccionPage() {
     porDefecto.current = null;
     cargar();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [unidades?.join(','), cerrados]);
+  }, [unidades?.join(','), cerrados, rangoCerrados]);
   // Se cargó o cambió una nota de producto: el aviso de los artículos con ese SKU se actualiza.
   useCambioNotas(() => { cargar(); });
 
-  // Editar: se ve el cambio enseguida y se manda a ClickUp; si ClickUp no lo acepta, vuelve como estaba.
+  // Editar: se ve el cambio enseguida y se guarda (de a uno por PDV, edicionProduccion.ts). Si el servidor no lo acepta,
+  // se vuelve a leer cómo quedó: así no se deshacen otros cambios hechos mientras tanto.
   const editar = async (pdv: Pdv, taskId: string, campo: Campo, valor: unknown) => {
+    const consulta = numeroCarga.current;
     if (campo === 'pieza') {
       try {
-        const r = await http<{ pdv: Pdv | null }>('POST', `/produccion/${encodeURIComponent(taskId)}/piezas`, { nombre: valor });
-        if (r.pdv) setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
+        const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('POST', `/produccion/${encodeURIComponent(taskId)}/piezas`, { nombre: valor }));
+        ponerPdv(r, ultimo, consulta);
         toast(`Listo: ${String(valor)} quedó como pieza del kit`);
       } catch (e) { toast((e as Error).message, true); throw e; }
       return;
     }
-    const antes = v;
     setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id !== pdv.task_id ? p : aplicar(p, taskId, campo, valor))) });
     try {
-      const r = await http<{ pdv: Pdv | null }>('PATCH', `/produccion/${encodeURIComponent(taskId)}`, { campo, valor });
+      const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('PATCH', `/produccion/${encodeURIComponent(taskId)}`, { campo, valor }));
       revisarFestejos();   // si el pedido pasó a listo para entregar o entregado, Chispín lo festeja (Chispin.tsx)
-      if (r.pdv) setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
+      ponerPdv(r, ultimo, consulta);
     } catch (e) {
-      setV(antes);
       toast((e as Error).message, true);
-      // Reasignar un PDV puede quedar a medias (el PDV sí, algún artículo no): se vuelve a leer lo que quedó.
-      if (campo === 'asignados') cargar();
+      recargar.current();
     }
   };
 
   // Un producto con talles: el mismo cambio en todos sus talles (PATCH /produccion/grupo). Si ClickUp no acepta alguno, los
   // otros quedan y se avisa; la pantalla muestra cómo quedó.
   const editarGrupo = async (pdv: Pdv, tareas: string[], campo: Campo, valor: unknown) => {
-    const antes = v;
+    const consulta = numeroCarga.current;
     setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id !== pdv.task_id ? p : tareas.reduce((x, t) => aplicar(x, t, campo, valor), p))) });
     try {
-      const r = await http<{ pdv: Pdv | null; error: string | null }>('PATCH', '/produccion/grupo', { tareas, campo, valor });
+      const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null; error: string | null }>('PATCH', '/produccion/grupo', { tareas, campo, valor }));
       revisarFestejos();
-      if (r.pdv) setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => (p.task_id === r.pdv!.task_id ? r.pdv! : p)) });
+      ponerPdv(r, ultimo, consulta);
       if (r.error) toast(r.error, true);
     } catch (e) {
-      setV(antes);
+      recargar.current();
       toast((e as Error).message, true);
     }
   };
 
+  // Un proveedor o impresor nuevo escrito en el desplegable (pedido de Producción del 10/12/2026): queda en la lista para
+  // todos y se elige en el artículo. Solo con la réplica a ClickUp apagada; con la réplica prendida se agrega en ClickUp.
+  const crearOpcion = useCallback(async (campo: 'proveedor' | 'impresor', nombre: string) => {
+    try {
+      const r = await http<{ opcion: Opcion; nueva: boolean; opciones: Opcion[] }>('POST', '/produccion/opciones', { campo, nombre });
+      setV((cur) => cur && { ...cur, opciones: r.opciones });
+      toast(r.nueva ? `Listo: ${nombre} quedó en la lista de ${campo === 'proveedor' ? 'proveedores' : 'impresores'}` : `${r.opcion.empresa ?? r.opcion.nombre} ya estaba en la lista`);
+      return r.opcion.option_id;
+    } catch (e) { toast((e as Error).message, true); return null; }
+  }, [toast]);
+  const puedeCrear = !!v?.puede_editar && v.config.replica_clickup === false;
+
+  // Editar en lote (pedido de Producción del 16/12/2026, como la barra «Selección: N tareas» de ClickUp): las casillas de la
+  // tabla eligen artículos (la del PDV, todos los que se ven de ese PDV) y la barra de abajo les cambia un campo a todos.
+  const [elegidos, setElegidos] = useState<Set<string>>(new Set());
+  const marcar = useCallback((ids: string[], on: boolean) => setElegidos((x) => {
+    const n = new Set(x);
+    for (const id of ids) if (on) n.add(id); else n.delete(id);
+    return n;
+  }), []);
+
   const personas = v?.personas ?? [];
   const yo = personas.find((p) => p.user_id === meta.me.id);
+  // Las fechas del PDV (creación y entrega) valen para todo lo que se ve (pedido de Rodrigo del 10/12/2026): la lista y el
+  // tablero, y también las opciones de comercial, asignado y cliente y lo que cuenta cada filtro por columna.
+  const enFechas = useMemo(() => (v?.pdvs ?? []).filter((p) => cumpleCreado(p.creado, columnas) && cumpleEntrega(p, columnas)), [v, columnas.creado, columnas.entrega]);
   // Lo que necesitan los filtros por columna: estados, opciones y cuántos productos hay con cada valor.
   const ctxFiltros = useMemo<CtxFiltros>(() => {
     // Una opción por empresa y, las que no son empresa («STOCK», repetida en ClickUp), una por nombre.
@@ -294,12 +426,13 @@ export default function ProduccionPage() {
       const nombre = (o.empresa ?? o.nombre).trim().toLowerCase();
       return (v?.opciones ?? []).filter((x) => x.campo === campo && (o.company_id ? x.company_id === o.company_id : (x.empresa ?? x.nombre).trim().toLowerCase() === nombre)).map((x) => x.option_id);
     };
-    const arts = (v?.pdvs ?? []).flatMap((p) => p.articulos);
+    const arts = enFechas.flatMap((p) => p.articulos);
     const cache = new Map<string, number>();
     const cuenta = (col: ColFiltro, valor: string) => {
       const k = `${col}:${valor}`;
-      // La fecha de creación es del PDV: cuenta PDV.
-      if (col === 'creado' && !cache.has(k)) cache.set(k, (v?.pdvs ?? []).filter((p) => cumpleCreado(p.creado, { creado: valor as Rango })).length);
+      // Las fechas del PDV cuentan PDV: cada una, con la otra ya aplicada.
+      if (col === 'creado' && !cache.has(k)) cache.set(k, (v?.pdvs ?? []).filter((p) => cumpleEntrega(p, columnas) && cumpleCreado(p.creado, { creado: valor as Rango })).length);
+      if (col === 'entrega' && !cache.has(k)) cache.set(k, (v?.pdvs ?? []).filter((p) => cumpleCreado(p.creado, columnas) && cumpleEntrega(p, { entrega: valor as Rango })).length);
       if (!cache.has(k)) cache.set(k, arts.filter((a) => cumple(a, { [col]: DE_LISTA.includes(col) ? [valor] : valor } as FiltrosCol, { mismaEmpresa })).length);
       return cache.get(k)!;
     };
@@ -307,7 +440,8 @@ export default function ProduccionPage() {
     const conocidos = v?.estados ?? [];
     const otros = [...new Set(arts.map((a) => a.estado))].filter((s) => s && !conocidos.some((e) => e.status === s)).map((s) => ({ status: s, color: '#87909e' }));
     return { estados: [...conocidos, ...otros], opciones: ops, mismaEmpresa, cuenta };
-  }, [v]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [v, enFechas]);
   const filtrados = useMemo(() => {
     if (!v) return [];
     const t = q.trim().toLowerCase();
@@ -317,29 +451,43 @@ export default function ProduccionPage() {
     const porColumna = hayFiltros(deProductos);
     const pdvs = porColumna ? v.pdvs.map((p) => ({ ...p, articulos: p.articulos.filter((a) => cumple(a, deProductos, ctxFiltros)) })).filter((p) => p.articulos.length) : v.pdvs;
     return pdvs.filter((p) => {
-      if (!cumpleCreado(p.creado, columnas)) return false;
+      if (!cumpleCreado(p.creado, columnas) || !cumpleEntrega(p, columnas)) return false;
       if (persona === 'nadie' && p.asignados_todos.length) return false;
-      // «Míos»: lo que tengo asignado en producción o los pedidos que son míos (para quien vende).
-      if (persona === 'yo' && !((yo && p.asignados_todos.includes(yo.clickup_id)) || p.owner_id === meta.me.id)) return false;
+      // «Asignado: yo»: lo que tengo asignado en producción. Quien no está en Producción (una vista guardada antes, cuando
+      // «Míos» iba acá) ve sus pedidos, como antes.
+      if (persona === 'yo' && !(yo ? p.asignados_todos.includes(yo.clickup_id) : p.owner_id === meta.me.id)) return false;
       if (persona && persona !== 'nadie' && persona !== 'yo' && !p.asignados_todos.includes(Number(persona))) return false;
       if (vendedor && claveVendedor(meta, p) !== claveElegida(meta, vendedor)) return false;
       if (cliente && (p.cliente ?? '') !== cliente) return false;
       if (eventos && !p.evento) return false;
+      if (avanzar && !p.para_avanzar) return false;
+      if (conMensajes && !mensajesDe(p)) return false;
       if (pasadas) { const pac = p.entrega_prometida?.slice(0, 10); if (!pasada(pac, p.entrega_real) && !p.articulos.some((a) => !CERRADOS.includes(a.estado) && pasada(pac, a.entrega_real))) return false; }
       if (!t) return true;
-      return [p.npdv, p.cliente, p.vendedor, p.pedido, ...p.articulos.map((a) => a.nombre)].some((x) => String(x ?? '').toLowerCase().includes(t));
-    }).sort(ORDENES[orden]);
-  }, [v, q, persona, vendedor, cliente, pasadas, eventos, columnas, ctxFiltros, yo?.clickup_id, meta, orden]);
-  // Las opciones de vendedor y cliente: las que hay en los PDV que se ven (con las unidades y «entregados» elegidos).
+      return [p.npdv, p.cliente, p.vendedor, p.pedido, ...p.articulos.map((a) => a.nombre), ...(p.nps ?? [])].some((x) => String(x ?? '').toLowerCase().includes(t));
+    }).sort((a, b) => (conMensajes ? mensajesDe(b) - mensajesDe(a) : 0) || primeroParaAvanzar(a, b) || ORDENES[orden](a, b));
+  }, [v, q, persona, vendedor, cliente, pasadas, eventos, avanzar, conMensajes, columnas, ctxFiltros, yo?.clickup_id, meta, orden]);
+  // Cuántos listos para avanzar hay entre los PDV que se cargaron (para el botón «Listos para avanzar»).
+  const paraAvanzar = useMemo(() => (v ? v.pdvs.filter((p) => p.para_avanzar).length : 0), [v]);
+  // Las opciones de vendedor y cliente: las que hay en los PDV que se ven (con las unidades, «entregados» y las fechas elegidas).
   const vendedores = useMemo(() => {
     const m = new Map<string, { clave: string; nombre: string; p: Pdv }>();
-    for (const p of v?.pdvs ?? []) {
+    for (const p of enFechas) {
       const k = claveVendedor(meta, p);
       if (k && !m.has(k)) m.set(k, { clave: k, nombre: usuarioVendedor(meta, p)?.name ?? p.vendedor ?? '', p });
     }
-    return [...m.values()].sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
-  }, [v, meta]);
-  const clientes = useMemo(() => [...new Set((v?.pdvs ?? []).map((p) => p.cliente).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b, 'es')), [v]);
+    // Uno mismo, primero.
+    const mia = `u${meta.me.id}`;
+    return [...m.values()].sort((a, b) => Number(b.clave === mia) - Number(a.clave === mia) || a.nombre.localeCompare(b.nombre, 'es'));
+  }, [enFechas, meta]);
+  // Las opciones de «Asignado» (pedido de Rodrigo del 10/12/2026): solo quienes tienen algo asignado en los PDV que se
+  // ven (con las unidades, «entregados» y las fechas elegidas), no toda la gente de ClickUp. La elegida queda aunque ya no tenga nada.
+  const asignables = useMemo(() => {
+    const ids = new Set(enFechas.flatMap((p) => p.asignados_todos));
+    return personas.filter((p) => ids.has(p.clickup_id) || String(p.clickup_id) === persona || (p === yo && persona === 'yo'))
+      .sort((a, b) => Number(b === yo) - Number(a === yo) || a.nombre.localeCompare(b.nombre, 'es'));
+  }, [enFechas, personas, persona, yo]);
+  const clientes = useMemo(() => [...new Set(enFechas.map((p) => p.cliente).filter((c): c is string => !!c))].sort((a, b) => a.localeCompare(b, 'es')), [enFechas]);
 
   const cambiarUnidades = (u: string[]) => setUnidades(u);
   const cambiarPersona = (p: string) => setPersona(p);
@@ -351,16 +499,18 @@ export default function ProduccionPage() {
   const elegir = (k: string) => {
     setActiva(k);
     setParams((p) => { if (k === pestanas[0]) p.delete('v'); else p.set('v', k); return p; }, { replace: true });
+    // «Todos» y «Míos» como los guardó cada uno; si no guardó nada, limpias.
     const vista = vistaDe(k);
-    if (esFija(k)) { setUnidades(base); setPersona(k === 'mine' ? 'yo' : ''); setVendedor(''); setCliente(''); setColumnas({}); setCerrados(false); setEventos(false); setBuscar(''); setOrden(ORDEN_BASE); setAgrupar(''); }
-    else if (vista) {
-      const c = vista.config;
+    const c = vista?.config ?? (esFija(k) ? defectos.leer(k) : undefined);
+    if (c) {
       setUnidades(c.unidades?.length ? c.unidades : base); setPersona(c.persona ?? ''); setVendedor(c.vendedor ?? ''); setCliente(c.cliente ?? '');
-      setCerrados(!!c.cerrados); setEventos(!!c.eventos); setBuscar(c.q ?? ''); setColumnas(c.columnas ?? {}); setOrden(c.orden ?? ORDEN_BASE); setAgrupar(c.agrupar ?? '');
+      setCerrados(!!c.cerrados); setEventos(!!c.eventos); setAvanzar(!!c.avanzar); setConMensajes(!!c.mensajes); setBuscar(c.q ?? ''); setColumnas(c.columnas ?? {}); setOrden(c.orden ?? ORDEN_BASE); setAgrupar(c.agrupar ?? '');
       if (c.modo) setModo(c.modo);
       setVacias(!!c.vacias);
+    } else if (esFija(k)) {
+      setUnidades(base); setPersona(k === 'mine' ? mios.persona : ''); setVendedor(k === 'mine' ? mios.vendedor : ''); setCliente(''); setColumnas({}); setCerrados(false); setEventos(false); setAvanzar(false); setConMensajes(false); setBuscar(''); setOrden(ORDEN_BASE); setAgrupar('');
+      setVacias(!!leerPref().vacias);
     }
-    if (esFija(k)) setVacias(!!leerPref().vacias);
     // Una vista recién guardada que todavía no llegó: queda como se ve (es lo que se guardó).
   };
   // Al llegar las vistas: se aplica la que se abrió (del link o la primera); si ya no existe, la primera pestaña.
@@ -371,48 +521,77 @@ export default function ProduccionPage() {
     if (!esFija(activa)) { if (vistaDe(activa)) elegir(activa); else elegir(pestanas[0]); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [vistas.data]);
-  const actual: ConfigProd = { q: buscar, unidades: unidades ?? base ?? [], persona, vendedor, cliente, cerrados, ...(eventos ? { eventos: true } : {}), modo, ...(hayFiltros(columnas) ? { columnas: limpiar(columnas) } : {}), ...(vacias ? { vacias: true } : {}), ...(orden !== ORDEN_BASE ? { orden } : {}), ...(agrupar ? { agrupar } : {}) };
-  const filtrosCambiados = !!base && normConfig({ ...actual, q: '', modo: 'lista', vacias: false, agrupar: '' })
-    !== normConfig({ q: '', unidades: base, persona: activa === 'mine' ? 'yo' : '', cerrados: false, modo: 'lista' });
+  // «Todos» o «Míos» guardados por uno: se aplican apenas se saben las unidades de siempre (llegan con la primera carga).
+  useEffect(() => {
+    if (base && esFija(activa) && defectos.leer(activa)) elegir(activa);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [base]);
+  const actual: ConfigProd = { q: buscar, unidades: unidades ?? base ?? [], persona, vendedor, cliente, cerrados, ...(eventos ? { eventos: true } : {}), ...(avanzar ? { avanzar: true } : {}), ...(conMensajes ? { mensajes: true } : {}), modo, ...(Object.keys(limpiar(columnas)).length ? { columnas: limpiar(columnas) } : {}), ...(vacias ? { vacias: true } : {}), ...(orden !== ORDEN_BASE ? { orden } : {}), ...(agrupar ? { agrupar } : {}) };
+  // «Todos» y «Míos» sin nada guardado: limpias; lista o tablero y colapsar las vacías son de este navegador; «Míos» según el perfil (mios) (no cuentan como cambio).
+  const limpiaFija = (k: string): ConfigProd => ({ q: '', unidades: base ?? [], ...(k === 'mine' ? mios : { persona: '', vendedor: '' }), cerrados: false, modo, ...(vacias ? { vacias: true } : {}) });
+  // Los PDV en curso (algún producto sin entregar) que no se ven solo por la fecha de creación: se avisa, para que nada
+  // abierto quede escondido sin saberlo.
+  const fueraDeRango = useMemo(() => (v?.pdvs ?? []).filter((p) => !cumpleCreado(p.creado, columnas)
+    && (p.articulos.length ? p.articulos.some((a) => !CERRADOS.includes(a.estado)) : !CERRADOS.includes(p.estado))).length, [v, columnas]);
   // Un producto con talles cuenta una vez.
   const articulos = filtrados.reduce((n, p) => n + productosDe(p).length, 0);
   const soloLectura = v && !v.puede_editar;
+  // Lo elegido que se ve (con los filtros de ahora): solo eso se cambia. Un PDV entero (todos sus artículos que se ven)
+  // va también él, para sus campos propios (asignados, entrega real).
+  const lote = useMemo(() => {
+    const arts: string[] = [];
+    const pdvs: string[] = [];
+    let conAlgo = 0;
+    let productos = 0;   // un producto con talles cuenta una vez, como en la barra de abajo
+    for (const p of filtrados) {
+      const suyos = p.articulos.filter((a) => elegidos.has(a.task_id));
+      if (!suyos.length) continue;
+      conAlgo++;
+      productos += productosDe(p).filter((x) => (x.k === 'art' ? elegidos.has(x.a.task_id) : x.talles.some((a) => elegidos.has(a.task_id)))).length;
+      arts.push(...suyos.map((a) => a.task_id));
+      if (suyos.length === p.articulos.length) pdvs.push(p.task_id);
+    }
+    return { arts, pdvs, conAlgo, productos };
+  }, [filtrados, elegidos]);
+  const conLote = !!v?.puede_editar && modo === 'lista';
+  // Lo que volvió del servidor: los PDV cambiados, como quedaron.
+  const aplicarLote = (pdvs: Pdv[]) => setV((cur) => cur && { ...cur, pdvs: cur.pdvs.map((p) => pdvs.find((x) => x.task_id === p.task_id) ?? p) });
 
   return (
     // En lista, como Pedidos y Tareas (list-fixed): la tabla ocupa el resto de la pantalla y se desplaza adentro, con las
     // barras (también la de los costados) siempre a la vista.
+    <CrearOpcion.Provider value={puedeCrear ? crearOpcion : null}>
     <div className={`content prod-page${modo === 'lista' ? ' list-fixed' : ''}`}>
       <div className="page-head">
-        <h1>Producción {v && <span className="muted small">{filtrados.length} PDV · {articulos} artículos</span>}</h1>
+        {/* Cuántos PDV y artículos van solo en la barra de abajo, no repetidos acá (pedido de Rodrigo del 10/12/2026). */}
+        <h1>Producción</h1>
         <div className="seg" role="group" aria-label="Vista">
           <button type="button" className={modo === 'lista' ? 'on' : ''} aria-pressed={modo === 'lista'} onClick={() => cambiarModo('lista')}><Icon name="table" size={14} />Tabla</button>
           <button type="button" className={modo === 'tablero' ? 'on' : ''} aria-pressed={modo === 'tablero'} onClick={() => cambiarModo('tablero')}><Icon name="board" size={14} />Tablero</button>
         </div>
+        <BotonTraerPedidos onListo={cargar} />
       </div>
       <PestanasVistas tipo="produccion" vistas={vistas.data} pestanas={pestanas} guardarOrden={guardarOrden} activa={activa} onElegir={elegir}
-        recargar={vistas.reload} actual={actual} igual={(a, b) => normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base ?? [] })}
-        filtrosCambiados={filtrosCambiados} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el vendedor, el cliente, si son solo eventos, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
-      {/* La barra de filtros, en el mismo orden que en todos los módulos: buscar, unidad, la persona (vendedor), lo propio
-          (asignado, cliente, pasadas de lo pactado), ver lo terminado y los filtros por columna. */}
+        recargar={vistas.reload} actual={actual} igual={(a, b) => !base || normConfig(a) === normConfig({ ...b, unidades: b.unidades?.length ? b.unidades : base })}
+        limpiaFija={limpiaFija} defectos={defectos} total={v ? `${filtrados.length} PDV · ${articulos} artículos` : undefined} onActualizar={cargar} ayudaGuardar="Guarda la búsqueda, las unidades, a quién está asignado, el comercial, el cliente, si son solo eventos, los listos para avanzar o los que tienen mensajes, la fecha de creación y la de entrega, los filtros por columna, el orden, si se ven los entregados y si se ve en lista o tablero." />
+      {/* La barra de filtros: unidad, la persona (vendedor), lo propio (asignado, cliente, pasadas de lo pactado), ver lo
+          terminado y los filtros por columna. El buscador va a la derecha de la fila de abajo. */}
       <div className="toolbar">
-        <div className="search"><Icon name="search" />
-          <input className="input" placeholder="Buscar PDV, cliente o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
-        </div>
         {/* El mismo desplegable de unidades (con sus logos) que en el resto del Hub; acá se guardan con el nombre de ClickUp. */}
         <UnidadFilter value={(unidades ?? []).map((u) => unidadDeTexto(u)).filter((k): k is UnidadKey => !!k)}
           onChange={(ks) => cambiarUnidades(UNIDADES_VISIBLES.filter((u) => ks.includes(unidadDeTexto(u.value) ?? '')).map((u) => u.value))} />
         <div className="bar-select">
-          <Select value={claveElegida(meta, vendedor)} onChange={(e) => setVendedor(e.target.value)} aria-label="Vendedor" className={`input${vendedor ? ' on' : ''}`}>
-            <option value="">Vendedor: todos</option>
+          <Select value={claveElegida(meta, vendedor)} onChange={(e) => setVendedor(e.target.value)} aria-label="Comercial" title="El comercial: dueño del pedido (su propietario en Pedidos)" className={`input${vendedor ? ' on' : ''}`}>
+            <option value="">Comercial: todos</option>
             {vendedor && !vendedores.some((x) => x.clave === claveElegida(meta, vendedor)) && <option value={claveElegida(meta, vendedor)}>{userOf(meta, claveElegida(meta, vendedor).replace(/^u/, ''))?.name ?? vendedor.replace(/^n:|^u/, '')}</option>}
-            {vendedores.map((x) => <option key={x.clave} value={x.clave}><Vendedor p={x.p} /></option>)}
+            {vendedores.map((x) => <option key={x.clave} value={x.clave}><Vendedor p={x.p} />{x.clave === `u${meta.me.id}` ? ' (yo)' : ''}</option>)}
           </Select>
         </div>
         <div className="bar-select">
-          <Select value={persona} onChange={(e) => cambiarPersona(e.target.value)} aria-label="Asignado a" className={`input${persona ? ' on' : ''}`}>
+          <Select value={persona} onChange={(e) => cambiarPersona(e.target.value)} aria-label="Asignado a" title="Quien lo produce (la persona de Producción asignada al PDV o al artículo)" className={`input${persona ? ' on' : ''}`}>
             <option value="">Asignado: todos</option>
-            <option value="yo">{yo ? personaOpcion(yo, ' (yo)') : 'Míos (mis pedidos)'}</option>
-            {personas.filter((p) => p !== yo).map((p) => <option key={p.clickup_id} value={String(p.clickup_id)}>{personaOpcion(p)}</option>)}
+            {persona === 'yo' && !yo && <option value="yo">Mis pedidos</option>}
+            {asignables.map((p) => <option key={p.clickup_id} value={p === yo ? 'yo' : String(p.clickup_id)}>{personaOpcion(p, p === yo ? ' (yo)' : '')}</option>)}
             <option value="nadie">Sin asignar</option>
           </Select>
         </div>
@@ -423,15 +602,24 @@ export default function ProduccionPage() {
             {clientes.map((c) => <option key={c} value={c}>{c}</option>)}
           </Select>
         </div>
-        <button type="button" className={`btn qf-btn${pasadas ? ' on' : ''}`} aria-pressed={pasadas} onClick={() => setPasadas(!pasadas)}
-          title="Los PDV con la entrega real (la de producción) después de la pactada (la del comercial)">Pasadas de lo pactado</button>
-        <button type="button" className={`btn qf-btn${eventos ? ' on' : ''}`} aria-pressed={eventos} onClick={() => setEventos(!eventos)}
-          title="Solo los PDV de pedidos que son un evento">Solo eventos</button>
-        <button type="button" className={`btn qf-btn${cerrados ? ' on' : ''}`} aria-pressed={cerrados} onClick={() => setCerrados(!cerrados)}
-          title="Suma los PDV entregados o anulados en los últimos 30 días">Ver entregados (30 días)</button>
+        <ChipFiltro on={pasadas} onClick={() => setPasadas(!pasadas)}
+          title="Los PDV con la entrega real (la de producción) después de la pactada (la del comercial)">Pasadas de lo pactado</ChipFiltro>
+        <ChipFiltro on={eventos} onClick={() => setEventos(!eventos)}
+          title="Solo los PDV de pedidos que son un evento">Solo eventos</ChipFiltro>
+        {/* Los pedidos que el comercial pasó a «Listo para producción» y Producción todavía no avanzó (ningún producto se
+            movió de «pdv»). Aparece si hay alguno (o si está prendido). */}
+        {(avanzar || paraAvanzar > 0) && <ChipFiltro on={avanzar} onClick={() => setAvanzar(!avanzar)}
+          title="Los pedidos que el comercial pasó a «Listo para producción» y que Producción todavía no avanzó: dejan de estar acá cuando un producto pasa a otro estado">Listos para avanzar{paraAvanzar ? ` (${paraAvanzar})` : ''}</ChipFiltro>}
+        {/* Los de más discusión (Rodrigo 17/12/2026): solo los que tienen mensajes, los que más tienen primero. */}
+        <ChipFiltro on={conMensajes} onClick={() => setConMensajes(!conMensajes)}
+          title="Solo los PDV cuyo pedido tiene mensajes, los de más discusión primero">Con mensajes</ChipFiltro>
+        {v && <FiltroCreado f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
+        {v && <FiltroEntrega f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
+        <ChipFiltro on={cerrados} onClick={() => setCerrados(!cerrados)}
+          title="Suma todos los PDV entregados o anulados creados en el rango de «Creado»">Ver entregados</ChipFiltro>
         {v && <FiltrosActivos f={columnas} onChange={setColumnas} ctx={ctxFiltros} />}
       </div>
-      {/* Los controles de vista, en su propia fila (como en Pedidos y Negocios); a la derecha, qué se edita acá. */}
+      {/* Los controles de vista, en su propia fila (como en Pedidos y Negocios); a la derecha, el buscador y qué se edita acá. */}
       <div className="toolbar vista">
         <label className="row small bar-label">Agrupar por
           <Select className={`input${agrupar ? ' on' : ''}`} style={{ width: 190 }} value={agrupar} onChange={(e) => setAgrupar(e.target.value as AgruparProd)} aria-label="Agrupar por">
@@ -443,9 +631,19 @@ export default function ProduccionPage() {
           title={colapsado ? 'Mostrar los artículos de cada PDV' : 'Ver solo los PDV, sin sus artículos'} />}
         {modo === 'tablero' && <BotonVacias value={vacias} onChange={cambiarVacias} />}
         {modo === 'lista' && <ElegirColumnas columnas={COLUMNAS_PROD} ocultas={ocultas} onChange={cambiarOcultas} />}
-        {meta.me.role === 'admin' && v && <span className="vista-fin"><ConfigUnidades config={v.config} onGuardado={cargar} /></span>}
+        {/* El buscador, a la derecha, en la fila de los controles de vista (en la de filtros no entraba) (pedido de Rodrigo del 10/12/2026). */}
+        <div className="search a-la-derecha"><Icon name="search" />
+          <input className="input" placeholder="Buscar PDV, cliente o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
+        </div>
+        {meta.me.role === 'admin' && v && <ConfigUnidades config={v.config} onGuardado={cargar} />}
       </div>
       {v && <AvisoUnidades v={v} unidades={unidades ?? []} />}
+      {v && fueraDeRango > 0 && (
+        <div className="aviso info small" style={{ marginBottom: 12 }}>
+          {fueraDeRango === 1 ? 'Hay 1 PDV en curso creado' : `Hay ${fueraDeRango} PDV en curso creados`} fuera del rango de «Creado».{' '}
+          <button type="button" className="link-btn" onClick={() => setColumnas({ ...columnas, creado: 'todo' })}>Ver todos</button>
+        </div>
+      )}
       {soloLectura && <div className="aviso info small" style={{ marginBottom: 12 }}>Ves la producción para saber cómo vienen los pedidos. La editan las usuarias con perfil Producción.</div>}
       {error && <div className="aviso warn small" style={{ marginBottom: 12 }}>{error}</div>}
       {!v && cargando && <div className="empty plain">Cargando la producción…</div>}
@@ -453,12 +651,14 @@ export default function ProduccionPage() {
         <div className="empty plain">{v.pdvs.length ? 'Ningún PDV con esos filtros.' : 'No hay PDV en producción para estas unidades. Si recién se instaló, la primera lectura de ClickUp tarda unas corridas (cada 10 minutos).'}</div>
       )}
       {v && filtrados.length > 0 && (modo === 'lista'
-        ? <Lista pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} filtros={{ f: columnas, onChange: setColumnas, ctx: ctxFiltros }} orden={orden} onOrden={setOrden} ocultas={ocultas.join(',')} agrupar={agrupar} abierto={(id) => colapsado === excepciones.has(id)} onAbrir={abrir} sel={preview}
+        ? <Lista lote={conLote ? { elegidos, marcar } : null} pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} filtros={{ f: columnas, onChange: setColumnas, ctx: ctxFiltros }} orden={orden} onOrden={setOrden} ocultas={ocultas.join(',')} agrupar={agrupar} abierto={(id) => colapsado === excepciones.has(id)} onAbrir={abrir} sel={preview}
             onToggle={(id) => setExcepciones((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; })}
             onTodos={(abrir) => cambiarColapsado(!abrir)} />
         : <Tablero pdvs={filtrados} v={v} editar={editar} editarGrupo={editarGrupo} onAbrir={abrir} sel={preview} vacias={vacias} agrupar={agrupar} />)}
+      {v && conLote && lote.arts.length > 0 && <BarraLote v={v} arts={lote.arts} pdvs={lote.pdvs} nPdv={lote.conAlgo} nProductos={lote.productos} onLimpiar={() => setElegidos(new Set())} onCambio={aplicarLote} />}
       {preview && <RecordPreview key={preview} type="order" id={preview} onClose={() => setPreview(null)} onChange={cargar} />}
     </div>
+    </CrearOpcion.Provider>
   );
 }
 
@@ -698,12 +898,17 @@ const etiquetaOpcion = (v: Vista, campo: 'proveedor' | 'impresor', id: string | 
   return o ? { label: o.empresa ?? o.nombre, company: o.company_id } : { label: id, company: null };
 };
 
+// Agregar un proveedor o impresor a la lista desde el desplegable: devuelve el id de la opción (o null si no se pudo).
+const CrearOpcion = createContext<((campo: 'proveedor' | 'impresor', nombre: string) => Promise<string | null>) | null>(null);
+
 function OpcionCelda({ v, campo, valor, editable, onChange, opciones, label, varios }: {
   v: Vista; campo: 'proveedor' | 'impresor'; valor: string | null; editable: boolean; onChange: (x: string) => void; opciones: ReactNode; label: string;
   varios?: boolean;   // un producto con talles con valores distintos: «Varios»; elegir uno lo pone en todos los talles
 }) {
+  const crear = useContext(CrearOpcion);
+  const onCrear = crear ? (nombre: string) => { crear(campo, nombre).then((id) => { if (id) onChange(id); }); } : undefined;
   if (varios) return editable
-    ? <Select value={VARIOS} placeholder="Varios" onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label}><option value="">—</option>{opciones}</Select>
+    ? <Select value={VARIOS} placeholder="Varios" onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} onCrear={onCrear}><option value="">—</option>{opciones}</Select>
     : <span className="prod-varios">Varios</span>;
   const et = etiquetaOpcion(v, campo, valor);
   if (!editable) {
@@ -715,10 +920,172 @@ function OpcionCelda({ v, campo, valor, editable, onChange, opciones, label, var
   const o = valor ? v.opciones.find((x) => x.campo === campo && x.option_id === valor) : null;
   const visible = o?.company_id ? v.opciones.find((x) => x.campo === campo && x.company_id === o.company_id && opcionesDe(v, campo).some((y) => y.value === x.option_id))?.option_id ?? valor : valor;
   return (
-    <Select value={visible ?? ''} onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} placeholder="—">
+    <Select value={visible ?? ''} onChange={(e) => onChange(e.target.value)} className="input sm" aria-label={label} placeholder="—" onCrear={onCrear}>
       <option value="">—</option>
       {opciones}
     </Select>
+  );
+}
+
+// ---------- Editar en lote ----------
+
+// Una casilla que también muestra «algunos» (la del PDV o la de un producto con talles, con parte elegida).
+function Casilla({ estado, label, onChange }: { estado: 'si' | 'no' | 'algo'; label: string; onChange: (on: boolean) => void }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (ref.current) ref.current.indeterminate = estado === 'algo'; }, [estado]);
+  return <input ref={ref} type="checkbox" className="prod-casilla" checked={estado === 'si'} aria-label={label} title={label}
+    aria-checked={estado === 'algo' ? 'mixed' : estado === 'si'} onChange={() => onChange(estado !== 'si')} onClick={(e) => e.stopPropagation()} />;
+}
+const estadoCasilla = (ids: string[], elegidos: Set<string>): 'si' | 'no' | 'algo' => {
+  const n = ids.filter((id) => elegidos.has(id)).length;
+  return !n ? 'no' : n === ids.length ? 'si' : 'algo';
+};
+
+type CampoLote = 'estado' | 'asignados' | 'proveedor' | 'impresor' | 'fecha';
+type FallaLote = { task_id: string; nombre: string | null; error: string };
+const FECHAS_LOTE: Array<[Campo, string]> = [['entrega_real', 'Entrega real'], ['ingreso_proveedor', 'Ingreso del proveedor'], ['retiro_proveedor', 'Retiro del proveedor'],
+  ['egreso_impresor', 'Egreso al impresor'], ['retiro_impresor', 'Retiro del impresor'], ['ingreso_impresor', 'Ingreso del impresor']];
+const MODOS_ASIGNAR: Array<['sumar' | 'sacar' | 'reemplazar', string, string]> = [
+  ['sumar', 'Sumar', 'Se suman a quienes ya tiene cada uno'], ['sacar', 'Sacar', 'Se sacan de cada uno, el resto queda'],
+  ['reemplazar', 'Dejar solo a estas', 'Cada uno queda solo con las personas elegidas']];
+
+// La barra de abajo con lo elegido (como la de ClickUp): cuántos y qué cambiarles. Cada cambio pasa por los mismos permisos
+// y validaciones que de a uno; lo que no se pudo (otra unidad, un kit cuyo estado sale de sus piezas) se muestra con el
+// motivo y el resto queda cambiado. La selección queda, para cambiar otro campo a los mismos.
+function BarraLote({ v, arts, pdvs, nPdv, nProductos, onLimpiar, onCambio }: {
+  v: Vista; arts: string[]; pdvs: string[]; nPdv: number; nProductos: number; onLimpiar: () => void; onCambio: (pdvs: Pdv[]) => void;
+}) {
+  const toast = useToast();
+  const [abierto, setAbierto] = useState<CampoLote | null>(null);
+  const [enviando, setEnviando] = useState(false);
+  const [resultado, setResultado] = useState<{ cambiados: number; fallas: FallaLote[] } | null>(null);
+  const n = nProductos;
+  const texto = `${n.toLocaleString('es-AR')} artículo${n === 1 ? '' : 's'}${nPdv > 1 ? ` de ${nPdv} PDV` : ''}`;
+  // Esc suelta la selección (si no hay una ventana abierta).
+  useEffect(() => {
+    if (abierto || resultado) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape' && !(e.target as HTMLElement).closest('input, select, textarea, .popover, .select-pop')) onLimpiar(); };
+    window.addEventListener('keydown', k);
+    return () => window.removeEventListener('keydown', k);
+  }, [abierto, resultado, onLimpiar]);
+  const aplicar = async (campo: Campo, valor: unknown, nombre: string, modo?: string) => {
+    if (enviando) return;
+    setEnviando(true);
+    try {
+      // El PDV entero va también él en sus campos propios (asignados, entrega real).
+      const tareas = [...arts, ...(campo === 'asignados' || campo === 'entrega_real' ? pdvs : [])];
+      let cambiados = 0;
+      const fallas: FallaLote[] = [];
+      for (let i = 0; i < tareas.length; i += 300) {
+        const r = await http<{ cambiados: number; fallas: FallaLote[]; pdvs: Pdv[] }>('POST', '/produccion/lote',
+          { tareas: tareas.slice(i, i + 300), campo, valor, modo, con_articulos: false });
+        cambiados += r.cambiados;
+        fallas.push(...r.fallas);
+        onCambio(r.pdvs);
+      }
+      revisarFestejos();
+      setAbierto(null);
+      if (fallas.length) setResultado({ cambiados, fallas });
+      else toast(`Listo: ${nombre} cambiado en ${texto}`);
+    } catch (e) { toast((e as Error).message, true); } finally { setEnviando(false); }
+  };
+  const boton = (c: CampoLote, icono: string, label: string) => (
+    <button type="button" className="btn sm ghost" onClick={() => setAbierto(c)} disabled={enviando}><Icon name={icono} size={14} />{label}</button>
+  );
+  return <>
+    <div className="lote-barra" role="region" aria-label="Editar en lote">
+      <span className="lote-n">
+        <b>{texto}</b>
+        <button type="button" className="btn ghost xs icon" onClick={onLimpiar} aria-label="Deseleccionar todo" title="Deseleccionar (Esc)"><Icon name="x" size={14} /></button>
+      </span>
+      {enviando ? <span className="small muted">Cambiando…</span> : <div className="lote-acciones">
+        {boton('estado', 'board', 'Estado')}
+        {boton('asignados', 'contact', 'Asignado')}
+        {boton('proveedor', 'box', 'Proveedor')}
+        {boton('impresor', 'printer', 'Impresor')}
+        {boton('fecha', 'calendar', 'Fechas')}
+      </div>}
+    </div>
+    {abierto && <CambioLote campo={abierto} v={v} texto={texto} enviando={enviando} onCerrar={() => !enviando && setAbierto(null)} onAplicar={aplicar} />}
+    {resultado && (
+      <Modal title={`${resultado.cambiados.toLocaleString('es-AR')} cambiados, ${resultado.fallas.length.toLocaleString('es-AR')} no`} onClose={() => setResultado(null)}
+        footer={<button className="btn primary" onClick={() => setResultado(null)}>Entendido</button>}>
+        <p className="muted small" style={{ margin: 0 }}>Estos quedaron como estaban (el resto sí se cambió):</p>
+        <div className="stack" style={{ gap: 4, maxHeight: 360, overflow: 'auto' }}>
+          {resultado.fallas.slice(0, 100).map((f) => <div key={f.task_id} className="small"><b>{f.nombre ?? f.task_id}</b>: {f.error}</div>)}
+          {resultado.fallas.length > 100 && <div className="small muted">y {resultado.fallas.length - 100} más.</div>}
+        </div>
+      </Modal>
+    )}
+  </>;
+}
+
+// La ventana de cada botón de la barra: el valor nuevo y «Cambiar».
+function CambioLote({ campo, v, texto, enviando, onCerrar, onAplicar }: {
+  campo: CampoLote; v: Vista; texto: string; enviando: boolean; onCerrar: () => void; onAplicar: (campo: Campo, valor: unknown, nombre: string, modo?: string) => void;
+}) {
+  const crear = useContext(CrearOpcion);
+  const estados = useOpcionesEstado(v.estados);
+  const [valor, setValor] = useState<string | null>(null);
+  const [fecha, setFecha] = useState<Campo>('entrega_real');
+  const [modo, setModo] = useState<'sumar' | 'sacar' | 'reemplazar'>('sumar');
+  const [personas, setPersonas] = useState<number[]>([]);
+  const hayProduccion = v.personas.some((p) => p.produccion);
+  const elegibles = v.personas.filter((p) => !hayProduccion || p.produccion || modo === 'sacar').sort((a, b) => a.nombre.localeCompare(b.nombre, 'es'));
+  const deOpcion = campo === 'proveedor' || campo === 'impresor' ? campo : null;
+  const titulo = { estado: 'Cambiar el estado', asignados: 'Cambiar quién lo tiene', proveedor: 'Cambiar el proveedor', impresor: 'Cambiar el impresor', fecha: 'Cambiar una fecha' }[campo];
+  const listo = campo === 'asignados' ? personas.length > 0 || modo === 'reemplazar' : valor != null && (campo !== 'estado' || valor !== '');
+  const enviar = () => {
+    if (!listo) return;
+    if (campo === 'asignados') onAplicar('asignados', personas, 'quién lo tiene', modo);
+    else if (campo === 'fecha') onAplicar(fecha, valor || null, (FECHAS_LOTE.find(([k]) => k === fecha)?.[1] ?? 'la fecha').toLowerCase());
+    else onAplicar(campo, valor, campo);
+  };
+  return (
+    <Modal title={`${titulo} de ${texto}`} onClose={onCerrar} footer={<>
+      <button className="btn" onClick={onCerrar} disabled={enviando}>Cancelar</button>
+      <button className="btn primary" onClick={enviar} disabled={!listo || enviando}>{enviando ? 'Cambiando…' : `Cambiar en ${texto}`}</button>
+    </>}>
+      {campo === 'estado' && <label className="field">Estado nuevo
+        <Select className="input" value={valor ?? ''} placeholder="Elegí un estado" onChange={(e) => setValor(e.target.value)} autoFocus>{estados}</Select>
+      </label>}
+      {deOpcion && <label className="field">{deOpcion === 'proveedor' ? 'Proveedor' : 'Impresor'}
+        <Select className="input" value={valor ?? VARIOS} placeholder="Elegí uno" onChange={(e) => setValor(e.target.value)} autoFocus
+          onCrear={crear ? (nombre) => { crear(deOpcion, nombre).then((id) => { if (id) setValor(id); }); } : undefined}>
+          <option value="">Sin {deOpcion} (se saca)</option>
+          {opcionesDe(v, deOpcion).map((o) => <option key={o.value} value={o.value}><NombreProveedor>{o.label}</NombreProveedor></option>)}
+        </Select>
+      </label>}
+      {campo === 'fecha' && <>
+        <label className="field">Qué fecha
+          <Select className="input" value={fecha} onChange={(e) => setFecha(e.target.value as Campo)}>
+            {FECHAS_LOTE.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </Select>
+        </label>
+        <div className="field">Día
+          <SelectorFecha valor={valor || null} onElegir={setValor} label={`Día: ${valor ? dia(valor) : 'sin elegir'}. Elegir`} className="input lote-fecha">
+            <span>{valor ? dia(valor) : valor === '' ? 'Sin fecha (se borra)' : 'Elegí el día'}</span><Icon name="meeting" size={14} />
+          </SelectorFecha>
+        </div>
+        {fecha === 'entrega_real' && <p className="muted small" style={{ margin: 0 }}>Como de a uno: cambia la «Fecha real de entrega» de cada pedido y le avisa al comercial y su back office.</p>}
+      </>}
+      {campo === 'asignados' && <>
+        <div className="seg" role="group" aria-label="Cómo">
+          {MODOS_ASIGNAR.map(([k, l, t]) => <button key={k} type="button" className={modo === k ? 'on' : ''} aria-pressed={modo === k} title={t} onClick={() => setModo(k)}>{l}</button>)}
+        </div>
+        <p className="muted small" style={{ margin: 0 }}>{MODOS_ASIGNAR.find(([k]) => k === modo)![2]}{modo === 'reemplazar' && !personas.length ? ': sin nadie, quedan sin asignar.' : '.'}</p>
+        <div className="stack lote-personas">
+          {elegibles.map((p) => (
+            <label key={p.clickup_id} className="row small" style={{ gap: 8 }}>
+              <input type="checkbox" checked={personas.includes(p.clickup_id)}
+                onChange={(e) => setPersonas(e.target.checked ? [...personas, p.clickup_id] : personas.filter((x) => x !== p.clickup_id))} />
+              <PersonaAvatar p={p} size="xs" />{p.nombre}
+            </label>
+          ))}
+          {!elegibles.length && <div className="small muted">Todavía no hay nadie con perfil Producción.</div>}
+        </div>
+      </>}
+    </Modal>
   );
 }
 
@@ -735,7 +1102,7 @@ function grupoDe(meta: Meta, p: Pdv, agrupar: AgruparProd): { k: string; label: 
   }
   if (agrupar === 'vendedor') {
     const nombre = usuarioVendedor(meta, p)?.name ?? p.vendedor;
-    return nombre ? { k: claveVendedor(meta, p), label: <Vendedor p={p} />, orden: normNombre(nombre) } : { k: '', label: 'Sin vendedor', orden: '\uffff' };
+    return nombre ? { k: claveVendedor(meta, p), label: <Vendedor p={p} />, orden: normNombre(nombre) } : { k: '', label: 'Sin comercial', orden: '\uffff' };
   }
   if (agrupar === 'cliente') return p.cliente ? { k: p.cliente, label: p.cliente, orden: normNombre(p.cliente) } : { k: '', label: 'Sin cliente', orden: '\uffff' };
   // Estado del PDV: el de la etapa del pedido, en el orden de las etapas.
@@ -787,7 +1154,9 @@ function agruparPorProducto(pdvs: Pdv[], agrupar: 'familia' | 'subfamilia') {
 }
 
 type EditarGrupo = (p: Pdv, tareas: string[], c: Campo, valor: unknown) => void;
-function Lista({ pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbrir, sel, filtros, orden, onOrden, ocultas, agrupar }: {
+type Lote = { elegidos: Set<string>; marcar: (ids: string[], on: boolean) => void };
+function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbrir, sel, filtros, orden, onOrden, ocultas, agrupar }: {
+  lote: Lote | null;
   filtros: { f: FiltrosCol; onChange: (f: FiltrosCol) => void; ctx: CtxFiltros }; orden: Orden; onOrden: (o: Orden) => void; ocultas: string; agrupar: AgruparProd;
   pdvs: Pdv[]; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; abierto: (id: string) => boolean; onToggle: (id: string) => void; onTodos: (abrir: boolean) => void; onAbrir: (p: Pdv) => void; sel: number | null;
 }) {
@@ -796,20 +1165,26 @@ function Lista({ pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbr
   const todosAbiertos = pdvs.every((p) => abierto(p.task_id));
   const { meta } = useMeta();
   const ver = verCol(ocultas);
-  const nCols = 2 + COLUMNAS_PROD.filter(([k]) => ver(k)).length;   // «PDV / artículo», las que se ven y ClickUp
+  const nCols = 2 + (lote ? 1 : 0) + COLUMNAS_PROD.filter(([k]) => ver(k)).length;   // la casilla, «PDV / artículo», las que se ven y ClickUp
+  // Los elegidos de cada PDV, como texto: así cada PDV se vuelve a dibujar solo si cambia lo suyo.
+  const marcados = (p: Pdv) => (lote ? p.articulos.filter((a) => lote.elegidos.has(a.task_id)).map((a) => a.task_id).join(',') : '');
+  const todas = pdvs.flatMap((p) => p.articulos.map((a) => a.task_id));
+  const nElegidas = lote ? todas.filter((id) => lote.elegidos.has(id)).length : 0;
   // Los grupos cerrados (mientras se está en la pantalla).
   const [cerradosG, setCerradosG] = useState<Set<string>>(new Set());
   const grupos = useMemo(() => (agrupar === 'estado_producto' ? gruposPorEstado(v, pdvs) : agrupar ? agruparPdvs(meta, pdvs, agrupar) : []), [meta, v, pdvs, agrupar]);
-  const fila = (p: Pdv) => <GrupoPdv key={p.task_id} p={p} v={v} editar={editar} editarGrupo={editarGrupo} abierto={abierto(p.task_id)} onToggle={onToggle} provs={provs} imps={imps} onAbrir={onAbrir} elegido={!!p.record_id && p.record_id === sel} ocultas={ocultas} />;
+  const fila = (p: Pdv) => <GrupoPdv key={p.task_id} marcados={lote ? marcados(p) : null} marcar={lote?.marcar} p={p} v={v} editar={editar} editarGrupo={editarGrupo} abierto={abierto(p.task_id)} onToggle={onToggle} provs={provs} imps={imps} onAbrir={onAbrir} elegido={!!p.record_id && p.record_id === sel} ocultas={ocultas} />;
   // El embudo de cada columna (ProduccionFiltros.tsx).
   // En un encabezado que ordena, el clic en el embudo (y en su ventana, que sube por React) no cambia el orden.
   const fil = (c: ColFiltro) => <span onClick={(e) => e.stopPropagation()}><FiltroEncabezado col={c} f={filtros.f} onChange={filtros.onChange} ctx={filtros.ctx} /></span>;
   const flecha = (on: boolean, asc: boolean) => on && <span className="sort-ind">{asc ? '▲' : '▼'}</span>;
   return (
     <div className="table-wrap prod-wrap">
-      <table className="grid prod-grid">
+      <table className={`grid prod-grid${lote ? ' con-lote' : ''}`}>
         <thead>
           <tr>
+            {lote && <th className="nosort prod-check"><Casilla estado={!nElegidas ? 'no' : nElegidas === todas.length ? 'si' : 'algo'} label="Elegir todos los artículos que se ven"
+              onChange={(on) => lote.marcar(todas, on)} /></th>}
             <th className="nosort prod-nombre">
               <button type="button" className="btn ghost xs" onClick={() => onTodos(!todosAbiertos)} aria-label={todosAbiertos ? 'Cerrar todos' : 'Abrir todos'} title={todosAbiertos ? 'Cerrar todos' : 'Abrir todos'}>
                 <Flecha abierto={todosAbiertos} /></button>
@@ -842,7 +1217,8 @@ function Lista({ pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbr
             return (
               <Fragment key={`g-${g.k}`}>
                 <tr className="prod-grupo">
-                  <td colSpan={nCols}>
+                  {lote && <td className="prod-check" />}
+                  <td colSpan={nCols - (lote ? 1 : 0)}>
                     <button type="button" className="btn ghost xs" aria-expanded={abiertoG} aria-label={`${abiertoG ? 'Cerrar' : 'Abrir'} el grupo`}
                       onClick={() => setCerradosG((x) => { const n = new Set(x); if (n.has(g.k)) n.delete(g.k); else n.add(g.k); return n; })}><Flecha abierto={abiertoG} /></button>
                     <span className="prod-grupo-t">{g.label}</span>
@@ -859,8 +1235,8 @@ function Lista({ pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos, onAbr
   );
 }
 
-const GrupoPdv = memo(function GrupoPdv({ p, v, editar, editarGrupo, abierto, onToggle, provs, imps, onAbrir, elegido, ocultas }: {
-  p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; abierto: boolean; onToggle: (id: string) => void; provs: ReactNode; imps: ReactNode;
+const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editarGrupo, abierto, onToggle, provs, imps, onAbrir, elegido, ocultas }: {
+  marcados: string | null; marcar?: Lote['marcar']; p: Pdv; v: Vista; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; editarGrupo: EditarGrupo; abierto: boolean; onToggle: (id: string) => void; provs: ReactNode; imps: ReactNode;
   onAbrir: (p: Pdv) => void; elegido: boolean; ocultas: string;
 }) {
   const ver = verCol(ocultas);
@@ -869,7 +1245,7 @@ const GrupoPdv = memo(function GrupoPdv({ p, v, editar, editarGrupo, abierto, on
   const cls = `${p.record_id ? ' abre' : ''}${elegido ? ' sel' : ''}`;
   const { meta } = useMeta();
   const ed = v.puede_editar && p.editable;
-  const etapa = p.etapa ? formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa) : '';
+  const etapa = p.etapa ? formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa, { unidad_de_negocio: p.unidad }) : '';
   const listo = p.total > 0 && p.listos >= p.total;
   const atrasado = (f: string | null) => !!f && f < hoyIso() && !listo;
   const pactada = p.entrega_prometida ? p.entrega_prometida.slice(0, 10) : null;
@@ -877,26 +1253,41 @@ const GrupoPdv = memo(function GrupoPdv({ p, v, editar, editarGrupo, abierto, on
   // Los productos con talles abiertos (su rama con cada talle), mientras se está en la pantalla. Arrancan cerrados.
   const [talles, setTalles] = useState<Set<string>>(new Set());
   const alternarTalles = (k: string) => setTalles((x) => { const n = new Set(x); if (n.has(k)) n.delete(k); else n.add(k); return n; });
+  // Las casillas de editar en lote (null: no se edita en lote). La del PDV elige todos sus artículos que se ven.
+  const mios = marcados == null ? null : new Set(marcados ? marcados.split(',') : []);
+  const casilla = (ids: string[], label: string) => mios && marcar
+    ? <td className="prod-check"><Casilla estado={estadoCasilla(ids, mios)} label={label} onChange={(on) => marcar(ids, on)} /></td> : null;
+  const todosIds = p.articulos.map((a) => a.task_id);
   return (
     <>
-      <tr className={`prod-pdv${cls}`} onClick={clic} title={p.record_id ? `Ver el pedido del PDV ${p.npdv}` : undefined}>
+      <tr className={`prod-pdv${cls}${mios?.size ? ' lote' : ''}`} onClick={clic} title={p.record_id ? `Ver el pedido del PDV ${p.npdv}` : undefined}>
+        {mios && (todosIds.length ? casilla(todosIds, `Elegir los artículos del PDV ${p.npdv}`) : <td className="prod-check" />)}
         <td className="prod-nombre">
           <div className="row" style={{ gap: 6, minWidth: 0 }}>
             <button type="button" className="btn ghost xs" onClick={() => onToggle(p.task_id)} aria-expanded={abierto} aria-label={`${abierto ? 'Cerrar' : 'Abrir'} PDV ${p.npdv}`}>
               <Flecha abierto={abierto} /></button>
             <Icon name="order" size={15} />
             <div className="prod-pdv-t">
-              <div className="ellipsis">
-                {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}{' '}
-                {p.record_id ? <Link to={recordUrl('order', p.record_id)}><b>PDV {p.npdv}</b></Link> : <b>PDV {p.npdv}</b>}
-                <span className="muted"> · {p.cliente ?? 'Sin cliente'}</span>
-                {p.evento && <>{' '}<ChipEvento /></>}
+              {/* Las marcas («★ Evento», chat interno) van fuera del texto que se corta: con un cliente de nombre largo
+                  se cortaba el nombre y la marca quedaba tapada por los «…» (16/12/2026). */}
+              {/* Dos renglones (Rodrigo 17/12/2026): arriba quién es (solo el número, la columna ya dice «PDV / artículo»,
+                  y el cliente); abajo el comercial y las marcas. El número no se corta nunca: se cortan el cliente y,
+                  abajo, el comercial; las marcas van siempre enteras, fuera del texto que se corta. */}
+              <div className="prod-pdv-linea">
+                <span className="prod-pdv-num">
+                  {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
+                  {p.record_id ? <Link to={recordUrl('order', p.record_id)} title={`PDV ${p.npdv}`}><b>{p.npdv}</b></Link> : <b title={`PDV ${p.npdv}`}>{p.npdv}</b>}
+                </span>
+                <span className="ellipsis prod-pdv-cliente muted" title={p.cliente ?? undefined}>· {p.cliente ?? 'Sin cliente'}</span>
               </div>
-              <div className="small muted ellipsis">
-                <Vendedor p={p} />
-                {[(p.owner_id || p.vendedor) ? '' : null, p.unidad ? UNIDADES.find((u) => u.value === p.unidad)?.label ?? null : null]
-                  .filter((x): x is string => x != null).join(' · ')}
-                {p.etiquetas.map((t) => <span key={t} className="tag" style={{ marginLeft: 6, height: 18 }}>{t}</span>)}
+              <div className="prod-pdv-linea prod-pdv-meta">
+                <span className="small muted ellipsis">
+                  <Vendedor p={p} />
+                  {[(p.owner_id || p.vendedor) ? '' : null, p.unidad ? UNIDADES.find((u) => u.value === p.unidad)?.label ?? null : null]
+                    .filter((x): x is string => x != null).join(' · ')}
+                  {p.etiquetas.map((t) => <span key={t} className="tag" style={{ marginLeft: 6, height: 18 }}>{t}</span>)}
+                </span>
+                {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
               </div>
             </div>
           </div>
@@ -924,23 +1315,23 @@ const GrupoPdv = memo(function GrupoPdv({ p, v, editar, editarGrupo, abierto, on
         <td>{p.url && <a href={p.url} target="_blank" rel="noreferrer" className="btn ghost xs" title="Abrir en ClickUp" aria-label={`Abrir PDV ${p.npdv} en ClickUp`}><Icon name="external" size={14} /></a>}</td>
       </tr>
       {abierto && productos.map((x) => (x.k === 'art'
-        ? <FilaArticulo key={x.a.task_id} a={x.a} p={p} v={v} ed={ed} editar={editar} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas} />
+        ? <FilaArticulo key={x.a.task_id} casilla={casilla([x.a.task_id], `Elegir ${x.a.nombre}`)} marcada={!!mios?.has(x.a.task_id)} a={x.a} p={p} v={v} ed={ed} editar={editar} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas} />
         : <Fragment key={`g-${x.clave}`}>
-          <FilaGrupoTalles g={x} p={p} v={v} ed={ed} editarGrupo={editarGrupo} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas}
+          <FilaGrupoTalles casilla={casilla(x.talles.map((a) => a.task_id), `Elegir ${x.nombre} (todos sus talles)`)} marcada={x.talles.some((a) => mios?.has(a.task_id))} g={x} p={p} v={v} ed={ed} editarGrupo={editarGrupo} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas}
             abierto={talles.has(x.clave)} onToggle={() => alternarTalles(x.clave)} />
           {talles.has(x.clave) && x.talles.map((a) => (
-            <FilaArticulo key={a.task_id} a={a} p={p} v={v} ed={ed} editar={editar} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas} enGrupo />
+            <FilaArticulo key={a.task_id} casilla={casilla([a.task_id], `Elegir el talle ${a.talle ?? ''} de ${x.nombre}`)} marcada={!!mios?.has(a.task_id)} a={a} p={p} v={v} ed={ed} editar={editar} provs={provs} imps={imps} listo={listo} clic={clic} cls={cls} ocultas={ocultas} enGrupo />
           ))}
         </Fragment>))}
-      {abierto && !p.articulos.length && <tr className="prod-art"><td colSpan={2 + COLUMNAS_PROD.filter(([k]) => ver(k)).length} className="small muted prod-vacio">Sin artículos abiertos.</td></tr>}
+      {abierto && !p.articulos.length && <tr className="prod-art">{mios && <td className="prod-check" />}<td colSpan={2 + COLUMNAS_PROD.filter(([k]) => ver(k)).length} className="small muted prod-vacio">Sin artículos abiertos.</td></tr>}
     </>
   );
 });
 
 // `enGrupo`: un talle de un producto con talles, en su rama: el talle grande y el nombre en gris (el producto ya lo dice
 // arriba); sin los avisos del producto, que van en el renglón del producto.
-function FilaArticulo({ a, p, v, ed, editar, provs, imps, listo, clic, cls, ocultas, enGrupo }: {
-  a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; provs: ReactNode; imps: ReactNode; listo: boolean;
+function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, listo, clic, cls, ocultas, enGrupo }: {
+  casilla?: ReactNode; marcada?: boolean; a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => void; provs: ReactNode; imps: ReactNode; listo: boolean;
   clic?: (e: React.MouseEvent) => void; cls: string; ocultas: string; enGrupo?: boolean;
 }) {
   const ver = verCol(ocultas);
@@ -948,7 +1339,8 @@ function FilaArticulo({ a, p, v, ed, editar, provs, imps, listo, clic, cls, ocul
   const artListo = ['listo para entergar', 'entregados'].includes(a.estado);
   const atras = (f: string | null) => !!f && f < hoyIso() && !artListo && !listo;
   return (
-    <tr className={`prod-art${enGrupo ? ' prod-art-talle' : ''}${a.kit ? ' prod-art-pieza' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}${cls}`} onClick={clic}>
+    <tr className={`prod-art${enGrupo ? ' prod-art-talle' : ''}${a.kit ? ' prod-art-pieza' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}${marcada ? ' lote' : ''}${cls}`} onClick={clic}>
+      {casilla}
       <td className="prod-nombre">{enGrupo
         ? <div className="prod-art-t"><span className="prod-talle grande" title={`Talle ${a.talle}`}>{a.talle}</span><span className="ellipsis muted small" title={a.nombre}>{a.nombre}</span></div>
         : <div className="prod-art-t"><FotoProducto url={a.foto} nombre={a.nombre} />
@@ -1008,8 +1400,8 @@ function BotonPieza({ a, agregar }: { a: Articulo; agregar: (nombre: string) => 
 // El renglón de un producto con talles: foto, nombre sin el talle, los talles con su cantidad («XS 3 · S 4 · M 8») y lo de
 // todo el producto (logo, costo del logo, notas). Cada columna muestra el valor de los talles si es el mismo o «Varios»;
 // cambiarlo lo cambia en todos. La flecha abre la rama con cada talle.
-function FilaGrupoTalles({ g, p, v, ed, editarGrupo, provs, imps, listo, clic, cls, ocultas, abierto, onToggle }: {
-  g: Extract<Producto, { k: 'grupo' }>; p: Pdv; v: Vista; ed: boolean; editarGrupo: EditarGrupo; provs: ReactNode; imps: ReactNode; listo: boolean;
+function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, imps, listo, clic, cls, ocultas, abierto, onToggle }: {
+  casilla?: ReactNode; marcada?: boolean; g: Extract<Producto, { k: 'grupo' }>; p: Pdv; v: Vista; ed: boolean; editarGrupo: EditarGrupo; provs: ReactNode; imps: ReactNode; listo: boolean;
   clic?: (e: React.MouseEvent) => void; cls: string; ocultas: string; abierto: boolean; onToggle: () => void;
 }) {
   const ver = verCol(ocultas);
@@ -1029,13 +1421,14 @@ function FilaGrupoTalles({ g, p, v, ed, editarGrupo, provs, imps, listo, clic, c
   const conNotas = ts.find((a) => a.notas) ?? ts[0];
   const cerrado = ts.every((a) => CERRADOS.includes(a.estado));
   return (
-    <tr className={`prod-art prod-art-grupo${cerrado ? ' cerrado' : ''}${cls}`} onClick={clic}>
+    <tr className={`prod-art prod-art-grupo${cerrado ? ' cerrado' : ''}${marcada ? ' lote' : ''}${cls}`} onClick={clic}>
+      {casilla}
       <td className="prod-nombre"><div className="prod-art-t">
         <button type="button" className="btn ghost xs prod-talles-btn" onClick={onToggle} aria-expanded={abierto}
           aria-label={`${abierto ? 'Cerrar' : 'Ver'} los talles de ${g.nombre}`} title={abierto ? 'Cerrar los talles' : 'Ver cada talle'}><Flecha abierto={abierto} /></button>
         <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} />
         <div className="prod-art-txt"><span className="ellipsis" title={g.nombre}>{g.nombre}</span>
-          <div className="prod-art-chips"><TallesResumen ts={ts} v={v} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} />
+          <div className="prod-art-chips"><TallesResumen ts={ts} v={v} /><ChipNp np={ts.map((a) => a.np).find(Boolean)} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} />
             <CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} /><Notas a={conNotas} p={p} v={v} /></div></div>
       </div></td>
       {ver('creado') && <td />}
@@ -1087,10 +1480,10 @@ function EstadoTalles({ ts, v, editable, onChange, nombre }: { ts: Articulo[]; v
 // Las OC del pedido que no están en ninguno de los artículos que se ven (las que no se pudieron atar a un producto).
 const ocsSueltas = (p: Pdv) => (p.ocs ?? []).filter((o) => !p.articulos.some((a) => a.oc?.some((x) => x.nombre === o.nombre)));
 
-// Si el logo del producto no está listo para producir (falta, tiene textos sin curvas o no es vectorial), un aviso al lado
-// del nombre; se resuelve en el pedido (Productos → Logo).
+// Si el logo cargado no está listo para producir (tiene textos sin curvas o no es vectorial), un aviso al lado del nombre;
+// se resuelve en el pedido (Productos → Logo). El «Sin logo» de los productos sin logo cargado se sacó del listado (pedido
+// de Rodrigo del 16/12/2026: confundía y no se usaba); el logo se sigue cargando desde el pedido.
 const AVISOS_LOGO: Record<string, string> = {
-  falta: 'Falta el logo original en curvas (cargalo en el pedido o en la empresa)',
   textos: 'El logo tiene textos sin pasar a curvas',
   no_vectorial: 'El logo no es vectorial (es una imagen)',
 };
@@ -1116,7 +1509,7 @@ function CostoLogoChip({ c, cantidad, talles }: { c?: CostoLogo | null; cantidad
 // `notaAparte`: en la tarjeta del tablero, «+ Nota» (sin notas todavía, solo al pasar el mouse) va en la esquina del
 // producto, así no deja un renglón vacío.
 function ChipsArticulo({ a, p, v, notaAparte }: { a: Articulo; p: Pdv; v: Vista; notaAparte?: boolean }) {
-  return <div className="prod-art-chips"><KitChip a={a} /><ChipNc nombre={a.nombre} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{(!notaAparte || a.notas) && <Notas a={a} p={p} v={v} />}</div>;
+  return <div className="prod-art-chips"><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{(!notaAparte || a.notas) && <Notas a={a} p={p} v={v} />}</div>;
 }
 
 // La pieza de un kit desglosado: al proveedor se le compra el kit entero (va con la OC del kit), acá se personaliza aparte.
@@ -1130,10 +1523,22 @@ function KitChip({ a }: { a: Articulo }) {
   return <span className="prod-kit" title={title} aria-label={title}>Kit con {a.kit.nombre}</span>;
 }
 
+// NP del proveedor (pedido de Rodrigo del 16/12/2026): el número de pedido o de retiro que hay que pedirle al proveedor. Se
+// carga en los productos del pedido («+ NP proveedor»); se puede seleccionar para copiar.
+function ChipNp({ np }: { np?: string | null }) {
+  if (!np) return null;
+  return <span className="prod-np" title={`NP del proveedor: ${np}`}>NP {np}</span>;
+}
+// En la fila del PDV: el NP de todos sus productos o, si tienen distintos, el primero y cuántos más.
+function ChipNps({ nps }: { nps?: string[] }) {
+  if (!nps?.length) return null;
+  return <span className="prod-np" title={`NP del proveedor: ${nps.join(' · ')}`}>NP {nps[0]}{nps.length > 1 ? ` +${nps.length - 1}` : ''}</span>;
+}
+
 function AvisoLogo({ estado }: { estado?: string | null }) {
   const t = estado ? AVISOS_LOGO[estado] : null;
   if (!t) return null;
-  return <span className={`prod-logo-aviso${estado === 'falta' ? '' : ' mal'}`} title={t} aria-label={t}><Icon name="vector" size={12} />{estado === 'falta' ? 'Sin logo' : 'Logo'}</span>;
+  return <span className="prod-logo-aviso mal" title={t} aria-label={t}><Icon name="vector" size={12} />Logo</span>;
 }
 
 // Las notas de Producción del SKU del artículo (notasProducto.tsx): el aviso si tiene y, para quien edita Producción,
@@ -1388,8 +1793,8 @@ function ResumenPdvFijo({ p, v, onAbrir, onCerrar }: { p: Pdv; v: Vista; onAbrir
   return (
     <div className="prod-fijo" role="status">
       {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
-      <b className="prod-npdv">PDV {p.npdv ?? '—'}</b>
-      {p.evento && <ChipEvento />}
+      <b className="prod-npdv" title={`PDV ${p.npdv ?? ''}`}>{p.npdv ?? '—'}</b>
+      {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
       <span className="ellipsis prod-fijo-cliente">{p.cliente ?? 'Sin cliente'}</span>
       <span className="muted small">{productos.length === 1 ? '1 producto' : `${productos.length} productos`}{estados.length > 1 ? ` en ${estados.length} estados` : ''}:</span>
       {/* Clic en un estado: lleva a la tarjeta (la columna puede estar lejos o más abajo). */}
@@ -1418,11 +1823,11 @@ const TarjetaProducto = memo(function TarjetaProducto({ x, p, v, editar, editarG
       onClick={(e) => { if (!clicAdentro(e)) onElegir(p.task_id); }} title={`Clic para ver todos los productos del PDV ${p.npdv ?? ""}`}>
       <div className="prod-prod-pdv">
         {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
-        {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv" title="Ver el pedido"
-          onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onAbrir(p); } }}>PDV {p.npdv}</Link>
-          : <span className="prod-npdv">PDV {p.npdv ?? '—'}</span>}
+        {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv" title={`Ver el pedido del PDV ${p.npdv}`}
+          onClick={(e) => { if (!e.metaKey && !e.ctrlKey && !e.shiftKey) { e.preventDefault(); onAbrir(p); } }}>{p.npdv}</Link>
+          : <span className="prod-npdv" title={`PDV ${p.npdv ?? ''}`}>{p.npdv ?? '—'}</span>}
         <span className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</span>
-        {p.evento && <ChipEvento />}
+        {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
         {total > 1 && <span className="small muted prod-de" title={`Producto ${pos} de ${total} del PDV ${p.npdv ?? ''}`}>{pos} de {total}</span>}
       </div>
       <div className="prod-hijos">
@@ -1447,10 +1852,9 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
     <div className={`card prod-pdv-card${p.record_id ? ' abre' : ''}${elegido ? ' sel' : ''}`}
       onClick={(e) => { if (p.record_id && !clicAdentro(e)) onAbrir(p); }} title={p.record_id ? `Ver el pedido del PDV ${p.npdv}` : undefined}>
       <div className="prod-pdv-card-head">
-        <div className="row" style={{ gap: 6, minWidth: 0 }}>
+        <div className="row prod-pdv-card-top" style={{ gap: 6, minWidth: 0 }}>
           {unidadDeTexto(p.unidad) && <UnidadBadge k={unidadDeTexto(p.unidad)!} compact />}
-          {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv">PDV {p.npdv}</Link> : <span className="prod-npdv">PDV {p.npdv}</span>}
-          {p.evento && <ChipEvento />}
+          {p.record_id ? <Link to={recordUrl('order', p.record_id)} className="prod-npdv" title={`PDV ${p.npdv}`}>{p.npdv}</Link> : <span className="prod-npdv" title={`PDV ${p.npdv}`}>{p.npdv}</span>}
           <span className="grow" />
           {p.total > 0 && <span className={`prod-avance${listo ? ' ok' : ''}`} title={`${p.listos} de ${p.total} artículos listos`}>{p.listos}/{p.total}</span>}
         </div>
@@ -1458,6 +1862,8 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
         <div className="small muted ellipsis">
           <Vendedor p={p} />{[p.creado && `Creado ${dia(p.creado)}`, p.entrega_prometida && `Pactada ${dia(p.entrega_prometida.slice(0, 10))}`].filter(Boolean).map((x, i) => `${i > 0 || p.owner_id || p.vendedor ? ' · ' : ''}${x}`).join('')}
         </div>
+        {/* Las marcas en su renglón, como etiquetas de tarjeta: solo si hay alguna (si no, el renglón no existe) (17/12/2026). */}
+        <div className="prod-card-marcas">{p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} /></div>
         <div className="row" style={{ gap: 8, justifyContent: 'space-between', minWidth: 0 }}>
           {/* En la tarjeta, todos los que tienen algo del PDV; elegir reasigna el PDV y sus artículos abiertos. */}
           <Asignados ids={p.asignados_todos} personas={v.personas} editable={v.puede_editar} label={`PDV ${p.npdv}`} nota={NOTA_PDV}
@@ -1521,7 +1927,7 @@ function HijoTalles({ g, p, v, ed, editarGrupo }: { g: Extract<Producto, { k: 'g
         <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="prod-hijo-t" title={g.nombre}>{g.nombre}</div>
-          <div className="prod-art-chips"><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} />
+          <div className="prod-art-chips"><ChipNp np={ts.map((a) => a.np).find(Boolean)} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} /><CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} />
             {conNotas.notas && <Notas a={conNotas} p={p} v={v} />}</div>
           <TallesResumen ts={ts} v={v} />
           <div className="small muted ellipsis prod-card-provs">

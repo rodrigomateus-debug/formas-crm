@@ -119,7 +119,7 @@ export function RemitosCard({ record, onChange }: { record: CrmRecord; onChange?
         <h3>Entrega</h3>
         {e?.estado && <EstadoEntrega value={e.estado} />}
         {puedeEditar && <BotonArchivos onArchivos={subir} title="Subir la foto o el PDF del remito firmado por el cliente">{subiendo ? 'Leyendo…' : '+ Remito'}</BotonArchivos>}
-        {puedeEditar && <BotonArchivos onArchivos={(f) => subir(f, 'interno')} title="Subir un remito interno: de un proveedor, de un impresor o de traslado (no cuenta para la entrega al cliente)">+ Interno</BotonArchivos>}
+        {puedeEditar && <BotonArchivos onArchivos={(f) => subir(f, 'interno')} title="Subir un remito interno: de un proveedor, de un impresor o de traslado (no cuenta para la entrega al cliente)"><Icon name="plus" size={14} />Interno</BotonArchivos>}
       </div>
       {/* La dirección (o las direcciones) de entrega, con qué va a cada una (Direcciones.tsx). */}
       <DireccionesEntrega orderId={record.id} onChange={onChange} />
@@ -401,7 +401,7 @@ function RemitoFila({ r, orderId, onCambio, soloVer }: { r: Remito; orderId?: nu
           <div className="row wrap" style={{ gap: 6, marginTop: 2 }}>
             {orderId != null && r.estado === 'revisar' && <button className="btn sm" disabled={ocupado} onClick={() => accion({ accion: 'confirmar', pedido: orderId }, 'Remito confirmado en este pedido')}>Es de este pedido</button>}
             <button className="btn sm ghost" disabled={ocupado} onClick={() => accion({ accion: 'releer' }, 'Remito leído de nuevo')}>{ocupado ? 'Leyendo…' : 'Leer de nuevo'}</button>
-            <button className="btn sm ghost" disabled={ocupado} onClick={() => accion({ accion: 'descartar' }, 'Remito descartado')}>Descartar</button>
+            <button className="btn sm ghost danger" disabled={ocupado} onClick={() => accion({ accion: 'descartar' }, 'Remito descartado')}>Descartar</button>
           </div>
         )}
       </div>
@@ -617,10 +617,10 @@ function RevisionCard({ r, onCambio, revisado }: { r: Remito; onCambio: () => vo
             {sumar
               ? <BuscarPedido inicial="" excluir={varios.map((p) => p.id)} ocupado={ocupado} placeholder="Sumar otro pedido: PDV o cliente"
                   onElegir={(o) => { setVarios((v) => [...(v ?? []), { id: o.id, nombre: o.name }]); setSumar(false); }} />
-              : <button className="link-btn small" style={{ alignSelf: 'flex-start' }} onClick={() => setSumar(true)}>+ Sumar otro pedido</button>}
+              : <button className="btn ghost sm agregar" style={{ alignSelf: 'flex-start' }} onClick={() => setSumar(true)}><Icon name="plus" size={14} />Sumar otro pedido</button>}
             {varios.length > 0 && r.items.length > 0 && <ParesProductos r={r} pedidos={varios} pares={pares} onChange={setPares} />}
             <div className="acciones">
-              <button className="btn sm ghost" disabled={ocupado} onClick={() => { setVarios(null); setSumar(false); }}>Cancelar</button>
+              <button className="btn sm" disabled={ocupado} onClick={() => { setVarios(null); setSumar(false); }}>Cancelar</button>
               <button className="btn sm primary" disabled={ocupado || !varios.length} onClick={confirmarVarios}>
                 {varios.length > 1 ? `Confirmar en los ${varios.length} pedidos` : varios.length ? `Es de «${varios[0].nombre}»` : 'Elegí los pedidos'}</button>
             </div>
@@ -644,7 +644,7 @@ function RevisionCard({ r, onCambio, revisado }: { r: Remito; onCambio: () => vo
               <button className="btn sm ghost" disabled={ocupado} onClick={() => setBuscar(!buscar)}>Otro pedido…</button>
               {r.estado !== 'descartado' && <button className="btn sm ghost" disabled={ocupado} onClick={empezarVarios}>Es de varios pedidos…</button>}
               <button className="btn sm ghost" disabled={ocupado} onClick={() => accion({ accion: 'releer' }, 'Remito leído de nuevo')}>{ocupado ? 'Un momento…' : 'Leer de nuevo'}</button>
-              {r.estado !== 'descartado' && <button className="btn sm ghost" disabled={ocupado} onClick={() => accion({ accion: 'descartar' }, 'Remito descartado')}>Descartar</button>}
+              {r.estado !== 'descartado' && <button className="btn sm ghost danger" disabled={ocupado} onClick={() => accion({ accion: 'descartar' }, 'Remito descartado')}>Descartar</button>}
             </div>
             {buscar && <BuscarPedido inicial={r.pdv ? `PDV ${r.pdv}` : ''} ocupado={ocupado} placeholder="Buscar el pedido: PDV o cliente"
               onElegir={(o) => accion({ accion: 'confirmar', pedido: o.id }, 'Remito confirmado en el pedido')} />}
@@ -654,7 +654,7 @@ function RevisionCard({ r, onCambio, revisado }: { r: Remito; onCambio: () => vo
           <div className="row wrap" style={{ gap: 6 }}>
             {(r.pedidos ?? []).map((p) => <Link key={p.id} className="btn sm ghost" to={recordUrl('order', p.id)}>Abrir {p.nombre}</Link>)}
             <button className="btn sm ghost" disabled={ocupado} onClick={() => accion({ accion: 'releer' }, 'Remito leído de nuevo')}>{ocupado ? 'Un momento…' : 'Leer de nuevo'}</button>
-            {r.estado !== 'descartado' && <button className="btn sm ghost" disabled={ocupado} onClick={() => accion({ accion: 'descartar' }, 'Remito descartado')}>Descartar</button>}
+            {r.estado !== 'descartado' && <button className="btn sm ghost danger" disabled={ocupado} onClick={() => accion({ accion: 'descartar' }, 'Remito descartado')}>Descartar</button>}
           </div>
         )}
       </div>

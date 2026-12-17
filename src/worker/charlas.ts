@@ -492,6 +492,7 @@ export async function crearCharlasDeLaSemana(env: Env, t = Date.now()) {
 
 interface PropuestaClaude {
   tipo: string; record_id: number | null; tarea_id: number | null; stage_id: string; fecha: string; monto: number | null; texto: string; titulo: string; motivo: string;
+  datos_etapa: Array<{ campo: string; valor: string }>;
 }
 interface RespuestaClaude { resumen: string; propuestas: PropuestaClaude[] }
 
@@ -505,10 +506,11 @@ const ESQUEMA = {
       type: 'array',
       items: {
         type: 'object', additionalProperties: false,
-        required: ['tipo', 'record_id', 'tarea_id', 'stage_id', 'fecha', 'monto', 'texto', 'titulo', 'motivo'],
+        required: ['tipo', 'record_id', 'tarea_id', 'stage_id', 'fecha', 'monto', 'texto', 'titulo', 'motivo', 'datos_etapa'],
         properties: {
           tipo: { type: 'string', enum: TIPOS }, record_id: nul('integer'), tarea_id: nul('integer'), stage_id: { type: 'string' },
           fecha: { type: 'string' }, monto: nul('number'), texto: { type: 'string' }, titulo: { type: 'string' }, motivo: { type: 'string' },
+          datos_etapa: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['campo', 'valor'], properties: { campo: { type: 'string' }, valor: { type: 'string' } } } },
         },
       },
     },
@@ -520,23 +522,29 @@ Una vez por semana cada vendedora tiene una charla de voz corta con un asistente
 Devolvé:
 - resumen: 3 a 8 renglones en castellano rioplatense con lo que contó la vendedora, tema por tema, y lo que quedó pendiente. Sin inventar nada.
 - propuestas: los cambios concretos para cargar en el CRM, solo los que la vendedora dijo con claridad. Cada uno con un motivo corto que cite o resuma lo que dijo. Tipos:
-  - etapa: mover un negocio de la agenda a otra etapa (stage_id, de las etapas de su pipeline). Ganado o perdido solo si lo dijo explícitamente.
+  - etapa: mover un negocio de la agenda a otra etapa (stage_id, de las etapas de su pipeline). Ganado o perdido solo si lo dijo explícitamente. Si la etapa pide datos obligatorios (están en la lista de etapas, con sus opciones) y la vendedora los dijo, van en datos_etapa: campo (el nombre interno) y valor (para una lista, el valor exacto de una de las opciones). Si no los dijo, no los inventes: la vendedora los completa al revisar.
   - cierre: nueva fecha de cierre de un negocio (fecha AAAA-MM-DD, siempre a futuro).
   - monto: nuevo monto de un negocio, solo si dio un número claro (monto, en la moneda del negocio).
   - proximo_paso: el próximo paso del negocio, una frase (texto).
   - tarea: algo que se comprometió a hacer, con fecha si la dijo (titulo y fecha AAAA-MM-DD; si no dijo fecha, vacía). record_id del negocio o pedido si corresponde, o null si es algo nuevo.
   - tarea_hecha: una tarea de la agenda que dijo que ya hizo (tarea_id).
   - nota: algo útil que contó y no entra en lo anterior (texto, 1 a 3 renglones), en el registro que corresponde (record_id). Para algo nuevo sin registro en la agenda (un cliente nuevo, por ejemplo), usá tarea con record_id null.
-Usá solo record_id y tarea_id que estén en la agenda. Los campos que no usa un tipo van vacíos ("" o null). Si la vendedora no sabía o dijo que no cambió nada, no propongas nada para ese tema. No repitas propuestas.`;
+Usá solo record_id y tarea_id que estén en la agenda. Los campos que no usa un tipo van vacíos ("", null o []). Si la vendedora no sabía o dijo que no cambió nada, no propongas nada para ese tema. No repitas propuestas.`;
 
 async function datosParaClaude(db: D1Database, c: CharlaFila, agenda: Tema[], lineas: Linea[]) {
   const ids = agenda.filter((t) => t.tipo === 'negocio').map((t) => t.id);
-  const etapas = ids.length ? (await db.prepare(`SELECT r.id AS deal_id, s.id, s.label, s.is_closed, s.is_won FROM records r JOIN stages s ON s.pipeline_id = r.pipeline_id AND s.archived = 0
-      WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY r.id, s.display_order`).bind(JSON.stringify(ids)).all<{ deal_id: number; id: string; label: string; is_closed: number; is_won: number }>()).results : [];
+  const etapas = ids.length ? (await db.prepare(`SELECT r.id AS deal_id, s.id, s.label, s.is_closed, s.is_won, s.config FROM records r JOIN stages s ON s.pipeline_id = r.pipeline_id AND s.archived = 0
+      WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY r.id, s.display_order`).bind(JSON.stringify(ids)).all<{ deal_id: number; id: string; label: string; is_closed: number; is_won: number ; config: string }>()).results : [];
+  const campos = await camposDeNegocio(db);
   const porNegocio = new Map<number, string[]>();
   for (const e of etapas) {
     const l = porNegocio.get(e.deal_id) ?? [];
-    l.push(`${e.id} = ${e.label}${e.is_closed ? (e.is_won ? ' (ganado)' : ' (perdido)') : ''}`);
+    const pide = obligatoriosDe(e.config).map((n) => {
+      const p = campos.get(n);
+      const ops = p?.options.length ? `: ${p.options.map((o) => `"${o.value}"${o.label !== o.value ? ` (${o.label})` : ''}`).join(', ')}` : '';
+      return `${n}${p ? ` «${p.label}»` : ''}${ops}`;
+    });
+    l.push(`${e.id} = ${e.label}${e.is_closed ? (e.is_won ? ' (ganado)' : ' (perdido)') : ''}${pide.length ? ` [pide ${pide.join('; ')}]` : ''}`);
     porNegocio.set(e.deal_id, l);
   }
   const hoy = new Date(Date.now() - ZONA_MS).toISOString().slice(0, 10);
@@ -569,6 +577,25 @@ const FECHA = /^\d{4}-\d{2}-\d{2}$/;
 
 // Lo que propone Claude se revisa antes de guardarlo como propuesta: solo registros y tareas de la agenda, etapas del
 // pipeline del negocio, fechas válidas, nada repetido. Lo que no pasa, se descarta en silencio.
+// Los datos que una etapa pide para entrar (como en la pantalla: stages.config.required_props).
+function obligatoriosDe(config: string | null | undefined): string[] {
+  try { const r = (JSON.parse(config || '{}') as { required_props?: unknown }).required_props; return Array.isArray(r) ? r.map(String) : []; }
+  catch { return []; }
+}
+interface CampoNegocio { label: string; type: string; options: Array<{ value: string; label: string }> }
+async function camposDeNegocio(db: D1Database) {
+  const r = await db.prepare("SELECT name, label, type, options FROM properties WHERE object_type = 'deal'").all<{ name: string; label: string; type: string; options: string }>();
+  return new Map(r.results.map((p) => [p.name, { label: p.label, type: p.type, options: (() => { try { return JSON.parse(p.options) as CampoNegocio['options']; } catch { return []; } })() }]));
+}
+// Un valor que dijo la vendedora, si sirve para ese campo (en una lista, una de las opciones, por valor o por nombre).
+function valorDeCampo(p: CampoNegocio | undefined, v: unknown): string | null {
+  const s = typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '';
+  if (!p || !s) return null;
+  if (p.type === 'enum') return (p.options.find((o) => o.value === s) ?? p.options.find((o) => o.label.toLowerCase() === s.toLowerCase()))?.value ?? null;
+  if (p.type === 'number' || p.type === 'currency') return Number(s) > 0 ? s : null;
+  return s.slice(0, 500);
+}
+
 async function validarPropuestas(db: D1Database, c: CharlaFila, agenda: Tema[], lista: PropuestaClaude[]): Promise<Propuesta[]> {
   const registros = new Set(agenda.map((t) => t.record_id).filter((n): n is number => n != null));
   const negocios = new Set(agenda.filter((t) => t.tipo === 'negocio').map((t) => t.id));
@@ -583,9 +610,19 @@ async function validarPropuestas(db: D1Database, c: CharlaFila, agenda: Tema[], 
     if (['etapa', 'cierre', 'monto', 'proximo_paso'].includes(p.tipo)) {
       if (!rid || !negocios.has(rid)) continue;
       if (p.tipo === 'etapa') {
-        const ok = await db.prepare('SELECT s.id, s.label FROM records r JOIN stages s ON s.pipeline_id = r.pipeline_id AND s.archived = 0 WHERE r.id = ? AND s.id = ? AND s.id != r.stage_id')
-          .bind(rid, String(p.stage_id)).first<{ id: string; label: string }>();
-        if (ok) prop = { tipo: 'etapa', record_id: rid, datos: { stage_id: ok.id, etapa: ok.label }, motivo };
+        const ok = await db.prepare('SELECT s.id, s.label, s.config FROM records r JOIN stages s ON s.pipeline_id = r.pipeline_id AND s.archived = 0 WHERE r.id = ? AND s.id = ? AND s.id != r.stage_id')
+          .bind(rid, String(p.stage_id)).first<{ id: string; label: string; config: string }>();
+        if (ok) {
+          // Los datos obligatorios de la etapa que dijo en la charla (lo que no cuadra se descarta y lo completa al revisar).
+          const pide = obligatoriosDe(ok.config);
+          const campos = await camposDeNegocio(db);
+          const extra: Record<string, string> = {};
+          for (const x of Array.isArray(p.datos_etapa) ? p.datos_etapa : []) {
+            const v = valorDeCampo(campos.get(String(x?.campo)), x?.valor);
+            if (pide.includes(String(x?.campo)) && v != null) extra[String(x.campo)] = v;
+          }
+          prop = { tipo: 'etapa', record_id: rid, datos: { stage_id: ok.id, etapa: ok.label, ...(Object.keys(extra).length ? { extra } : {}) }, motivo };
+        }
       }
       if (p.tipo === 'cierre' && FECHA.test(p.fecha) && p.fecha >= hoy) prop = { tipo: 'cierre', record_id: rid, datos: { fecha: p.fecha }, motivo };
       // El monto de un negocio con pedidos lo maneja el total de los pedidos (montos.ts): ahí no se propone.
@@ -657,6 +694,11 @@ function corregidos(tipo: string, d: Record<string, unknown> | undefined) {
   const out: Record<string, unknown> = {};
   const txt = (k: string, max: number) => { if (typeof d[k] === 'string' && d[k]) out[k] = (d[k] as string).trim().slice(0, max); };
   if (tipo === 'etapa' && typeof d.stage_id === 'string') out.stage_id = d.stage_id;
+  if (tipo === 'etapa' && d.extra && typeof d.extra === 'object' && !Array.isArray(d.extra)) {
+    out.extra = Object.fromEntries(Object.entries(d.extra as Record<string, unknown>)
+      .filter(([k, v]) => /^[a-z0-9_]{1,80}$/.test(k) && (typeof v === 'string' || typeof v === 'number'))
+      .map(([k, v]) => [k, typeof v === 'string' ? v.trim().slice(0, 500) : v]));
+  }
   if (tipo === 'cierre' && typeof d.fecha === 'string') { if (!FECHA.test(d.fecha)) throw new HttpError(400, 'fecha: AAAA-MM-DD.'); out.fecha = d.fecha; }
   if (tipo === 'monto' && d.monto != null) { const n = Number(d.monto); if (!Number.isFinite(n) || n <= 0) throw new HttpError(400, 'monto: un número mayor que cero.'); out.monto = Math.round(n); }
   if (tipo === 'proximo_paso' || tipo === 'nota') txt('texto', tipo === 'nota' ? 2000 : 500);
@@ -682,9 +724,13 @@ async function aplicar(env: Env, ctx: Ctx, exec: Exec | undefined, p: PropuestaF
   const origen = `De la charla semanal del ${diaMes(c.semana)}`;
   switch (p.tipo) {
     case 'etapa': {
-      const ok = await env.DB.prepare('SELECT s.id FROM records r JOIN stages s ON s.pipeline_id = r.pipeline_id AND s.archived = 0 WHERE r.id = ? AND s.id = ?').bind(rid, String(d.stage_id)).first();
+      const ok = await env.DB.prepare('SELECT s.id, s.config FROM records r JOIN stages s ON s.pipeline_id = r.pipeline_id AND s.archived = 0 WHERE r.id = ? AND s.id = ?')
+        .bind(rid, String(d.stage_id)).first<{ id: string; config: string }>();
       if (!ok) throw new HttpError(400, 'Esa etapa no es del pipeline del negocio.');
-      return patch({ dealstage: d.stage_id });
+      // Con los datos que pide la etapa (el motivo de cierre perdido, por ejemplo): los valida la misma ruta que la pantalla.
+      const pide = obligatoriosDe(ok.config);
+      const extra = Object.fromEntries(Object.entries((d.extra ?? {}) as Record<string, unknown>).filter(([k, v]) => pide.includes(k) && v !== '' && v != null));
+      return patch({ ...extra, dealstage: d.stage_id });
     }
     case 'cierre': return patch({ closedate: d.fecha });
     case 'monto': return patch({ amount: d.monto });

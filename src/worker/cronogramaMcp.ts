@@ -19,6 +19,7 @@ const masDias = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) 
 // Cada acción del cronograma, con su ruta y lo que lleva (los ids, dirs y claves salen de cronograma_semana y cronograma_ruta).
 const ACCIONES: Record<string, { metodo: 'POST' | 'PUT'; ruta: string; lleva: string }> = {
   mover: { metodo: 'POST', ruta: '/cronograma/mover', lleva: '{tipo, ids (o dirs en las entregas), fecha AAAA-MM-DD o null para «sin fecha»}. En las entregas, la «Fecha real de entrega» del pedido se actualiza sola, queda en su historial y se le avisa al comercial y su back office (vuelve en entrega_real)' },
+  dividir: { metodo: 'POST', ruta: '/cronograma/dividir', lleva: '{ids (los task_id de la tarjeta de entrega), dir (si el pedido ya tiene varias entregas, cuál), desde (el día de la tarjeta), fecha (el día al que pasa la otra parte), motivo, cantidades: [{id (task_id), cantidad que pasa a ese día}]}. Lo demás queda ese día; la otra parte va al mismo lugar con su día, su «hecho», su parada y su chofer, y el pedido queda «Entregado parcial» hasta completar' },
   hecho: { metodo: 'POST', ruta: '/cronograma/hecho', lleva: '{tipo, ids (o dirs), hecho: true|false}' },
   colgar: { metodo: 'POST', ruta: '/cronograma/colgar', lleva: '{tipo, ids (o dirs), motivo: por qué queda pendiente}' },
   enviado: { metodo: 'POST', ruta: '/cronograma/enviado', lleva: '{id, tipo (ingreso, retiro o egreso), cantidad, motivo}' },
@@ -35,12 +36,15 @@ export const CRONOGRAMA_TOOLS: Tool[] = [
     name: 'cronograma_semana',
     description: 'El cronograma de Logística entre dos días: entregas, ingresos, retiros y egresos por día (movimientos, con sus ids y dirs), encargos de '
       + 'Recorridos, colgados (pendientes con motivo), notas del día, feriados, choferes y expresos. Por defecto, de hoy a 6 días. El perfil Ventas ve lo '
-      + 'suyo con detalle y lo de los demás en general.',
+      + 'suyo con detalle y lo de los demás en general. Cada movimiento trae owner_id: el comercial (dueño del pedido). `comercial` filtra como en la '
+      + 'pantalla: ids de usuario (list_users) separados por coma y/o «sin» (pedidos sin comercial); los encargos, los que pidió esa persona. A la '
+      + 'vendedora el filtro nunca le suma lo que no ve.',
     readOnly: true,
-    inputSchema: { type: 'object', properties: { desde: DIA, hasta: DIA } },
+    inputSchema: { type: 'object', properties: { desde: DIA, hasta: DIA, comercial: { type: 'string', description: 'ids de usuario separados por coma, o «sin»' } } },
     run: (a, ctx, env, _base, exec) => {
       const desde = a.desde ?? hoyAR();
-      return llamarApi(env, ctx, exec, 'GET', '/cronograma', { query: { desde, hasta: a.hasta ?? masDias(desde, 6) } });
+      const comercial = Array.isArray(a.comercial) ? a.comercial.join(',') : a.comercial != null ? String(a.comercial) : undefined;
+      return llamarApi(env, ctx, exec, 'GET', '/cronograma', { query: { desde, hasta: a.hasta ?? masDias(desde, 6), comercial } });
     },
   },
   {
@@ -61,6 +65,14 @@ export const CRONOGRAMA_TOOLS: Tool[] = [
       if (!x) throw new HttpError(400, `accion: ${Object.keys(ACCIONES).join(', ')}.`);
       return llamarApi(env, ctx, exec, x.metodo, x.ruta, { body: a.datos ?? {} });
     },
+  },
+  {
+    name: 'entregas_proximas_avisar',
+    description: 'El aviso de las próximas entregas (administradores): a cada comercial y su back office, lo que se entrega de sus pedidos dentro de dos '
+      + 'días hábiles (saltea fines de semana y feriados), en la campanita y por mail. Sale solo todos los días hábiles a las 16; esto lo manda ya, '
+      + 'aunque ya haya salido hoy (cuidado: avisa a gente de verdad). `hoy` (AAAA-MM-DD) para hacer de cuenta que es otro día. Devuelve el día avisado y cuántos avisos.',
+    inputSchema: { type: 'object', properties: { hoy: DIA } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/cronograma/entregas-manana/avisar', { query: a.hoy ? { hoy: a.hoy } : {} }),
   },
   {
     name: 'notas_logistica',

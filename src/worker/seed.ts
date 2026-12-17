@@ -258,7 +258,7 @@ export const PROPERTIES: Record<string, PropDef[]> = {
     ['link_a_darwin', 'Link a Darwin', 'url', 'Origen'],
     ['cotizacion_adjuntada_al_negocio', 'Cotización adjuntada al negocio', 'bool', 'Cotización', SI_NO],
     ['confirmacion_de_recepcion_de_cotizacion', 'Confirmación de recepción de cotización', 'bool', 'Cotización', SI_NO],
-    ['feedback_del_cliente', 'Feedback del cliente', 'enum', 'Cotización', ['Baja de precios', 'Selección de productos', 'Stock de productos', 'Pedido de muestras', 'Pedido de boceto', 'Fecha de entrega', 'Entregas en múltiples direcciones', 'Esperando Autorizacion de superior']],
+    ['feedback_del_cliente', 'Feedback del cliente', 'multienum', 'Cotización', ['Baja de precios', 'Selección de productos', 'Stock de productos', 'Pedido de muestras', 'Pedido de boceto', 'Fecha de entrega', 'Entregas en múltiples direcciones', 'Esperando Autorizacion de superior']],
     ['variables_de_ajustes_de_cotizacion', 'Variables de ajuste de cotización', 'enum', 'Cotización', ['Por cantidad', 'Por precio', 'Por tipo de producto']],
     ['fecha_pospuesta', 'Fecha pospuesta', 'date', 'Cotización'],
     ['tipo_de_confirmacion_del_cliente', 'Tipo de confirmación del cliente', 'enum', 'Cierre', ['Orden de compra', 'Carta de adjudicación', 'Mail de confirmación', ['Pago anticipo', 'Pago anticipo del 50%']]],
@@ -277,7 +277,7 @@ export const PROPERTIES: Record<string, PropDef[]> = {
   order: [
     ['hs_order_name', 'Nombre del pedido', 'string', 'Pedido', [], { ...CORE, ...FORM, required: true }],
     ['pdv_finnegans', 'PDV Finnegans', 'string', 'Pedido', [], FORM],
-    ['owner_id', 'Propietario', 'owner', 'Pedido', [], { ...CORE, ...FORM }],
+    ['owner_id', 'Comercial', 'owner', 'Pedido', [], { ...CORE, ...FORM }],
     ['hs_total_price', 'Total sin IVA', 'currency', 'Pedido', [], CORE],
     ['hs_currency_code', 'Moneda', 'enum', 'Pedido', ['ARS', 'USD'], CORE],
     ['hs_external_order_id', 'Número de pedido web', 'string', 'Pedido', [], CORE],
@@ -463,6 +463,8 @@ export async function seedConfig(db: D1Database) {
       // Perder un negocio de venta pide el motivo; mandar la cotización, el valor del negocio (migración 0024).
       const stageConfig = sales && f.is_closed && !f.is_won ? { required_props: ['motivo_de_cierre_perdido'] }
         : /^env[ií]o de cotizaci[oó]n$/i.test(label) ? { required_props: ['amount'] }
+        // En Corporate, «Ajuste de Cotización» pide qué dijo el cliente, como en HubSpot (migración 0154).
+        : id === '989921334' ? { required_props: ['feedback_del_cliente'] }
         // «Pasos operativos» y, en Corporate, «Cierre Ganado» preguntan el N° de PDV, sin obligar (migración 0060).
         : /^pasos operativos$/i.test(label) || id === '989921336' ? { ask_props: ['pdv_finnegans'] } : {};
       stmts.push(db.prepare('INSERT OR IGNORE INTO stages (id, pipeline_id, label, display_order, probability, is_closed, is_won, config) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')

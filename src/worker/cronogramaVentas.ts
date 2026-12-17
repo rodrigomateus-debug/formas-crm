@@ -44,7 +44,7 @@ async function zonasDe(db: D1Database, movs: Movimiento[]) {
   const pedidos = [...new Set(movs.filter((m) => m.tipo === 'entrega' && m.record_id).map((m) => m.record_id!))];
   const dirs = await direccionesDePedidos(db, pedidos);
   const { results: props } = pedidos.length ? await db.prepare(`SELECT r.id, json_extract(r.props, '$.direccion_entrega') AS manual,
-      (SELECT f.direccion FROM direcciones_finnegans f WHERE f.record_id = r.id) AS finnegans,
+      (SELECT COALESCE(f.direccion_google, f.direccion) FROM direcciones_finnegans f WHERE f.record_id = r.id) AS finnegans,
       (SELECT c.id FROM associations s JOIN records c ON c.id = CASE WHEN s.from_id = r.id THEN s.to_id ELSE s.from_id END AND c.object_type = 'company' AND c.archived = 0
         WHERE s.from_id = r.id OR s.to_id = r.id ORDER BY s.is_primary DESC LIMIT 1) AS company_id
     FROM records r WHERE r.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(pedidos))

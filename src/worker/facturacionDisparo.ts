@@ -52,7 +52,7 @@ export async function estadoDisparo(env: Env) {
 // que ningún agente tomó en los últimos 30 minutos (una corrida que se cortó).
 async function sinTomar(db: D1Database) {
   const { results } = await db.prepare(`SELECT id, estado, tomada_at, agente_sesion FROM facturaciones
-    WHERE estado IN ('solicitada', 'en_revision', 'aprobada', 'emitiendo') ORDER BY id`).all<{ id: number; estado: string; tomada_at: string | null; agente_sesion: string | null }>();
+    WHERE estado IN ('solicitada', 'en_revision', 'aprobada', 'emitiendo') AND bloqueo_id IS NULL ORDER BY id`).all<{ id: number; estado: string; tomada_at: string | null; agente_sesion: string | null }>();
   return results.filter((f) => f.estado === 'solicitada' || !f.tomada_at || Date.now() - Date.parse(f.tomada_at) >= TOMA_DURA);
 }
 

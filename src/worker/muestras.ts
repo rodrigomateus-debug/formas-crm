@@ -4,6 +4,7 @@ import { duenosPropios, duenosVistos, esBackoffice, esMarketing, ladoComercial, 
 import { Budget } from './budget';
 import { fin, finnegansToken } from './finnegans';
 import { UNIDADES, ownersOfUnitsSql } from './records';
+import { esProveedorSql } from './relacion';
 
 // Muestras (pedido de Rodrigo del 09/12/2026, «migrar lo de MUESTRAS de Formas Studio al Hub… tiene sinergia con lo de
 // cronograma y recorrido»; docs/MUESTRAS.md). Reemplaza la pestaña «Muestras» de Formas Studio (repo formas-shop-tablero,
@@ -451,7 +452,7 @@ async function proveedorEnCrm(db: D1Database, proveedor: string | null) {
   const limpio = (x: string) => normNombre(x.replace(/\./g, '')).replace(/\b(sa|srl|sas|saic|sacif|sociedad anonima)\b/g, '').replace(/\s+/g, ' ').trim();
   const n = limpio(proveedor ?? '');
   if (n.length < 3) return null;
-  const { results } = await db.prepare(`SELECT id, name FROM records WHERE object_type = 'company' AND archived = 0 AND json_extract(props, '$.tipo_de_relacion') = 'proveedor'
+  const { results } = await db.prepare(`SELECT id, name FROM records WHERE object_type = 'company' AND archived = 0 AND ${esProveedorSql('records')}
     AND name LIKE ? LIMIT 50`).bind(`%${n.split(' ').join('%')}%`).all<{ id: number; name: string }>();
   return results.find((r) => limpio(r.name) === n)?.id ?? (results.length === 1 ? results[0].id : null);
 }
@@ -462,6 +463,46 @@ export async function anotarViaje(db: D1Database, ctx: Ctx, muestraId: number, v
     db.prepare('UPDATE encargos SET muestra_id = ?, muestra_viaje = ? WHERE id = ?').bind(muestraId, viaje, encargo.id),
     hist(db, ctx, muestraId, `Pidió el viaje «${VIAJES[viaje].nombre}» a ${encargo.destino} para el ${encargo.fecha.split('-').reverse().slice(0, 2).join('/')}`),
   ]);
+}
+
+// Un encargo cargado en Recorridos (o desde la app del chofer o el conector) con un renglón marcado «muestra», sin pasar por la
+// muestra (pedido de Rodrigo del 10/12/2026: «cuando cargas una nueva muestra en recorridos, automaticamente aparece en
+// muestras?»). Se ata a la muestra de la OC si el renglón trae su número (N° 12345, «OC 12345»); si no, se crea una a mano a
+// nombre de quien pidió el encargo. El viaje sale del renglón: llevar → «Llevar al cliente»; retirar de un proveedor (o de
+// un lugar que no es una empresa del CRM) → «Retirar del proveedor»; retirar de un cliente → «Retirar del cliente». Una
+// muestra por encargo: la del primer renglón marcado.
+export async function muestraDeEncargo(db: D1Database, ctx: Ctx, e: {
+  id: number; fecha: string; destino: string; user_id: number; company_id: number | null; record_id: number | null;
+  llevar: Array<{ que: string; cant: number | null; muestra?: boolean; codigo?: string | null }>; retirar: Array<{ que: string; cant: number | null; muestra?: boolean; codigo?: string | null }>;
+}) {
+  const lleva = e.llevar.find((i) => i.muestra), retira = e.retirar.find((i) => i.muestra);
+  const r = lleva ?? retira;
+  if (!r) return null;
+  let viaje: Viaje = 'llevar_cliente';
+  if (!lleva) {
+    const prov = e.company_id ? await db.prepare(`SELECT ${esProveedorSql('records')} AS t FROM records WHERE id = ?`).bind(e.company_id).first<{ t: number }>() : null;
+    viaje = !e.company_id || prov?.t ? 'retirar_proveedor' : 'retirar_cliente';
+  }
+  // La muestra de la OC, si el renglón trae el número.
+  const num = String(r.codigo ?? '').match(/\d{2,}/)?.[0];
+  let id = num ? (await db.prepare("SELECT id FROM muestras WHERE oc = ? AND anulada = 0 ORDER BY fecha DESC, id DESC LIMIT 1").bind(`OC ${Number(num)}`).first<{ id: number }>())?.id ?? null : null;
+  if (!id) {
+    // Una nueva, cargada a mano: dónde está ahora (antes del viaje) y de quién es.
+    const estado: EstadoMuestra = viaje === 'retirar_proveedor' ? 'pedida' : viaje === 'retirar_cliente' ? 'en_cliente' : 'en_formas';
+    const cliente = viaje !== 'retirar_proveedor' && e.company_id ? e.company_id : null;
+    const deal = e.record_id ? await db.prepare("SELECT id FROM records WHERE id = ? AND object_type = 'deal'").bind(e.record_id).first<{ id: number }>() : null;
+    // Desde cuándo está así: lo de antes del encargo (si no, el viaje hecho no la movería: viajesHechos).
+    const at = (await db.prepare('SELECT created_at FROM encargos WHERE id = ?').bind(e.id).first<{ created_at: string }>())?.created_at ?? now();
+    const fila = await db.prepare(`INSERT INTO muestras (fecha, proveedor, descripcion, items, owner_id, owner_manual, company_id, deal_id, estado, desde, nota, origen, created_by, created_at, updated_by, updated_at)
+      VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, 'manual', ?, ?, ?, ?) RETURNING id`)
+      .bind(at.slice(0, 10), viaje === 'retirar_proveedor' ? e.destino.slice(0, 120) : null, (r.que || 'Muestra').slice(0, 300), JSON.stringify(r.que ? [{ nombre: r.que.slice(0, 160), cantidad: r.cant }] : []),
+        e.user_id, cliente, deal?.id ?? null, estado, at, r.codigo ? `N° ${r.codigo}`.slice(0, 600) : null, ctx.user.id, at, ctx.user.id, at).first<{ id: number }>();
+    id = fila!.id;
+    await hist(db, ctx, id, 'La cargó desde un encargo de Recorridos', null, NOMBRE_ESTADO[estado], at).run();
+    if (deal) await marcarPedidos(db, id);
+  }
+  await anotarViaje(db, ctx, id, viaje, e);
+  return { id, viaje };
 }
 
 // Encargos de muestras que quedaron hechos (los marca Logística en el Hub o el chofer en su app): la muestra pasa al estado del

@@ -95,6 +95,12 @@ Cuando el encargo queda hecho (lo marca el chofer en su app o Logística en el H
 No se toca si terminó en pedido, si se regaló o si alguien la movió a mano después de pedir el viaje. En la muestra se ven
 sus viajes con el estado de cada uno, y el historial dice quién pidió el viaje y cuándo se hizo.
 
+**Desde Recorridos** (pedido de Rodrigo del 10/12/2026): un encargo común (pantalla, app del chofer o conector) con un
+renglón marcado «muestra» también queda en Muestras (`muestraDeEncargo`). Si el renglón trae el N° de la OC, se ata a esa
+muestra; si no, se crea una a mano a nombre de quien pidió el encargo, con el destino como cliente si es una empresa. El
+viaje sale del renglón: llevar es «Llevar al cliente»; retirar de un proveedor (o de un lugar que no es una empresa del CRM)
+es «Retirar del proveedor»; retirar de un cliente, «Retirar del cliente». Una muestra por encargo (la del primer renglón).
+
 Piden el viaje quienes pueden cambiar la muestra (su dueña, Back office, administradores, quien la cargó) y Logística y
 Producción, que además ven las muestras que tienen un viaje. «Solo mira», no.
 

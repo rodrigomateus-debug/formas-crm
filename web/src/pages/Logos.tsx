@@ -228,17 +228,26 @@ export function LogoProducto({ type, recordId, producto, productoNombre, res, on
   if (!res) return null;
   const { logo, elegido } = logoDe(res, producto);
   const estado = logo ? logo.curvas : null;
+  const cuadro = abierto && createPortal(<ElegirLogo type={type} recordId={recordId} producto={producto} productoNombre={productoNombre} res={res}
+    onClose={() => setAbierto(false)} onCambio={onCambio} />, document.body);
+  // Sin logo (ni del producto ni de la empresa): «+ Logo», igual que «+ Boceto». Antes decía «Falta logo» en naranja y se
+  // confundía con un error (pedido de Rodrigo del 16/12/2026).
+  if (!logo) return (
+    <>
+      <button type="button" className="btn ghost sm agregar boceto-mas" onClick={() => setAbierto(true)} title="Este producto no tiene logo: elegí o subí el original en curvas"><Icon name="plus" size={14} />Logo</button>
+      {cuadro}
+    </>
+  );
   return (
     <>
-      <button type="button" className={`boceto-chip logo-chip${estado === 'ok' ? ' ok' : !logo || estado === 'textos' ? ' falta' : ''}`} onClick={() => setAbierto(true)}
-        title={logo ? `Logo: ${nombreLogo(logo)}${elegido ? '' : ' (el principal)'} · ${CURVAS[logo.curvas].label}` : 'Este producto no tiene logo: elegí o subí el original en curvas'}>
+      <button type="button" className={`boceto-chip logo-chip${estado === 'ok' ? ' ok' : estado === 'textos' ? ' falta' : ''}`} onClick={() => setAbierto(true)}
+        title={`Logo: ${nombreLogo(logo)}${elegido ? '' : ' (el principal)'} · ${CURVAS[logo.curvas].label}`}>
         <Icon name="vector" size={13} />
-        {logo ? <span className="ellipsis" style={{ maxWidth: 120 }}>{nombreLogo(logo)}</span> : 'Falta logo'}
-        {logo && (estado === 'ok' ? <Icon name="check" size={12} /> : <span className={`logo-punto ${CURVAS[logo.curvas].cls}`} aria-label={CURVAS[logo.curvas].label} />)}
+        <span className="ellipsis" style={{ maxWidth: 120 }}>{nombreLogo(logo)}</span>
+        {estado === 'ok' ? <Icon name="check" size={12} /> : <span className={`logo-punto ${CURVAS[logo.curvas].cls}`} aria-label={CURVAS[logo.curvas].label} />}
       </button>
-      {logo && <BajarLogo logo={logo} />}
-      {abierto && createPortal(<ElegirLogo type={type} recordId={recordId} producto={producto} productoNombre={productoNombre} res={res}
-        onClose={() => setAbierto(false)} onCambio={onCambio} />, document.body)}
+      <BajarLogo logo={logo} />
+      {cuadro}
     </>
   );
 }

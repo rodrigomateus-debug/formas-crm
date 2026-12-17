@@ -1,13 +1,16 @@
 {
   "name": "Formas Hub",
   "short_name": "Hub",
-  "description": "El CRM de Formas Publicitarias, en el celular.",
+  "description": "El CRM de Formas Publicitarias, en la compu y en el celular.",
   "lang": "es-AR",
   "dir": "ltr",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone"],
+  "launch_handler": { "client_mode": ["focus-existing", "auto"] },
+  "categories": ["business", "productivity"],
   "background_color": "#f4f5f9",
   "theme_color": "#000085",
   "icons": [
@@ -29,5 +32,11 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "shortcuts": [
+    { "name": "Tareas", "url": "/tasks", "icons": [{ "src": "/hub-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Conversaciones", "url": "/conversaciones", "icons": [{ "src": "/hub-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Pedidos", "url": "/orders", "icons": [{ "src": "/hub-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Cronograma", "url": "/cronograma", "icons": [{ "src": "/hub-192.png", "sizes": "192x192", "type": "image/png" }] }
   ]
 }

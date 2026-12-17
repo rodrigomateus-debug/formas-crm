@@ -3,6 +3,7 @@ import { HttpError } from './env';
 import type { Meta, Pipeline, Stage } from './meta';
 import { createActivity } from './activities';
 import { esMarketing } from './alcance';
+import { sumarHabiles } from './documentosSeguimiento';
 
 // Reglas y automatizaciones de cada pipeline (como en HubSpot: propiedades condicionales de etapa, reglas del
 // pipeline y tareas automáticas al entrar a una etapa). La migración desde HubSpot no pasa por acá.
@@ -74,17 +75,29 @@ export function requireCompany(ctx: Ctx, pipeline: Pipeline | undefined, company
   throw new HttpError(400, `En «${pipeline.label}» el negocio tiene que tener una empresa asociada.`);
 }
 
-// Tarea automática al entrar a una etapa, para el propietario del negocio.
+// Tarea automática al entrar a una etapa, para el propietario del negocio. Vence a los días hábiles configurados, a las 10 de
+// Buenos Aires. La tarea de la etapa anterior que sigue abierta se cierra sola: el negocio ya pasó de etapa (16/12/2026).
 export async function stageAutomation(db: D1Database, ctx: Ctx, dealId: number, stage: Stage, ownerId: number | null, dealName: string) {
+  if (exempt(ctx)) return;
+  const ts = new Date().toISOString();
+  await db.prepare(`UPDATE activities SET status = 'COMPLETED', completed_at = ?1, updated_at = ?1,
+      meta = json_set(COALESCE(meta, '{}'), '$.cerrada_sola', ?2)
+    WHERE type = 'task' AND archived = 0 AND status != 'COMPLETED' AND json_extract(meta, '$.etapa') IS NOT NULL AND json_extract(meta, '$.etapa') != ?3
+      AND id IN (SELECT activity_id FROM activity_links WHERE record_id = ?4)`)
+    .bind(ts, `El negocio pasó a «${stage.label}».`, stage.id, dealId).run();
   const t = stage.config.task;
-  if (exempt(ctx) || !t?.subject) return;
-  const due = new Date(Date.now() + (Number(t.due_days ?? 1)) * 86_400_000);
+  if (!t?.subject) return;
+  const dias = Math.max(0, Math.round(Number(t.due_days ?? 1)));
+  const due = dias ? new Date(await sumarHabiles(db, new Date(), dias)) : new Date();
   due.setUTCHours(13, 0, 0, 0); // 10 de la mañana en Argentina
   await createActivity(db, { ...ctx, source: 'automatización' }, {
     type: 'task', subject: t.subject.replace('{negocio}', dealName), body: `Tarea automática al entrar a «${stage.label}».`,
     due_at: due.toISOString(), owner_id: ownerId ?? undefined, task_type: t.task_type ?? 'todo', links: [dealId], link_primary_company: false,
+    meta: { etapa: stage.id },
   });
 }
+
+export const TIPOS_TAREA = ['todo', 'call', 'email', 'whatsapp', 'meeting'];
 
 // ---------- Quién ve cada pipeline ----------
 // Un pipeline sin equipos elegidos lo ven todos. Con equipos, lo ven sus integrantes (equipo principal o extra)

@@ -6,9 +6,9 @@ import type { Ctx, ObjectType } from './env';
 import { HttpError, now } from './env';
 import { Meta, type Property, type Tag } from './meta';
 import { emitDealEvent } from './events';
-import { assertBuscarPedidos, esMarketing, esVentas, ladoComercial, restringido, visibleSql } from './alcance';
+import { assertBuscarPedidos, esMarketing, esOperaciones, esVentas, ladoComercial, restringido, visibleSql } from './alcance';
 import { checkCreate, checkMove, requireCompany, stageAutomation, visiblePipelineIds } from './pipelines';
-import { RELACIONES, propagarRelacion, relacionSola } from './relacion';
+import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola } from './relacion';
 
 // Los registros nuevos arrancan en este id para no chocar con los ids de HubSpot que trae la migración
 // (los migrados conservan su id de HubSpot, así los links y los tableros siguen andando).
@@ -596,7 +596,7 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
     // de un pedido archivado), los cambios de estado de sus artículos, bocetos, remitos, logos y lo pendiente para ClickUp.
     ...['produccion', 'produccion_cambios', 'bocetos', 'remitos', 'logos', 'clickup_salida', 'producto_notas']
       .map((t) => db.prepare(`UPDATE ${t} SET record_id = ? WHERE record_id = ?`).bind(primaryId, loserId)),
-    ...['remito_pedidos', 'producto_logos'].map((t) => db.prepare(`UPDATE OR IGNORE ${t} SET record_id = ? WHERE record_id = ?`).bind(primaryId, loserId)),
+    ...['remito_pedidos', 'producto_logos', 'pedido_np'].map((t) => db.prepare(`UPDATE OR IGNORE ${t} SET record_id = ? WHERE record_id = ?`).bind(primaryId, loserId)),
     // Email marketing: el permiso (si el que queda no tiene uno), su historial y las listas fijas pasan al que queda.
     ...['mk_estado', 'mk_segmento_contactos', 'mk_historial', 'mk_envios'].map((t) => db.prepare(`UPDATE OR IGNORE ${t} SET contact_id = ? WHERE contact_id = ?`).bind(primaryId, loserId)),
     db.prepare('DELETE FROM mk_segmento_contactos WHERE contact_id = ?').bind(loserId),
@@ -691,9 +691,15 @@ export const UNIDADES: Record<string, { team: number; pedido: string[] }> = {
   noestres: { team: 57393663, pedido: ['NO ESTRÉS', 'NO ESTRES', 'NOESTRES'] },
 };
 
-export function ownersOfUnitsSql(keys: string[], binds: unknown[], col = 'r.owner_id') {
+// Con `principal`, solo el equipo principal del usuario (team_id): la unidad de una empresa o un contacto que sale del
+// propietario es una sola aunque el propietario esté en varios equipos (pedido de Rodrigo del 15/12/2026).
+export function ownersOfUnitsSql(keys: string[], binds: unknown[], col = 'r.owner_id', principal = false) {
   const teams = keys.map((k) => UNIDADES[k].team);
   const ph = teams.map(() => '?').join(', ');
+  if (principal) {
+    binds.push(...teams);
+    return `${col} IN (SELECT u.id FROM users u WHERE u.team_id IN (${ph}))`;
+  }
   binds.push(...teams, ...teams);
   return `${col} IN (SELECT u.id FROM users u WHERE u.team_id IN (${ph}) OR EXISTS (SELECT 1 FROM json_each(COALESCE(u.extra_teams, '[]')) j WHERE j.value IN (${ph})))`;
 }
@@ -714,7 +720,7 @@ function unidadSql(type: ObjectType, keys: string[], binds: unknown[]) {
   if (type === 'contact') {
     // La de su empresa principal; sin empresa (o si la empresa no tiene ni unidad ni propietario), la de su propietario.
     const emp = unidadEmpresaSql(keys, binds, 'x');
-    const own = ownersOfUnitsSql(keys, binds);
+    const own = ownersOfUnitsSql(keys, binds, 'r.owner_id', true);
     return `COALESCE((SELECT ${emp} FROM records x WHERE x.id = ${EMPRESA_PRINCIPAL_SQL}), ${own}, 0)`;
   }
   return ownersOfUnitsSql(keys, binds);
@@ -722,7 +728,7 @@ function unidadSql(type: ObjectType, keys: string[], binds: unknown[]) {
 
 // Unidad de la empresa (pedido de Rodrigo del 16/11/2026), en este orden: la que se carga a mano («Unidades de negocio»,
 // unidades_de_negocio, varias separadas por «;»); si no tiene, la de sus compras en Finnegans (unidad_finnegans, la del
-// script de clientes); si tampoco, la del equipo de su propietario. Los contactos heredan la de su empresa principal.
+// script de clientes); si tampoco, la del equipo principal de su propietario (una sola). Los contactos heredan la de su empresa principal.
 // La misma cuenta en SQL (filtro) y en JS (unidadDeEmpresa, para la columna de los contactos).
 export const UNIDAD_FINNEGANS: Record<string, string> = { 'formas shop': 'shop', corporate: 'corporate', noestres: 'noestres' };
 export const EMPRESA_PRINCIPAL_SQL = `(SELECT a.to_id FROM associations a JOIN records y ON y.id = a.to_id AND y.archived = 0
@@ -740,12 +746,13 @@ function unidadEmpresaSql(keys: string[], binds: unknown[], x: string) {
   const porCompras = `${finn} IN (${todas.map(() => '?').join(', ')})`;
   binds.push(...quiere);
   const deCompras = quiere.length ? `${finn} IN (${quiere.map(() => '?').join(', ')})` : '0';
-  const porDueno = ownersOfUnitsSql(keys, binds, `${x}.owner_id`);
+  const porDueno = ownersOfUnitsSql(keys, binds, `${x}.owner_id`, true);
   return `(CASE WHEN ${manual} != '' THEN (${aMano}) WHEN ${porCompras} THEN ${deCompras} ELSE ${porDueno} END)`;
 }
 
 export type UnidadOrigen = 'manual' | 'compras' | 'propietario';
 export interface UnidadCalculada { keys: string[]; origen: UnidadOrigen | null }
+// Equipos del propietario que cuentan para la unidad: solo el principal (el primero).
 export type EquiposDe = (owner: number | null | undefined) => number[];
 
 // La unidad de una empresa con sus datos; origen null si no tiene de dónde sacarla (sin unidad, compras ni propietario).
@@ -755,8 +762,8 @@ export function unidadDeEmpresa(props: Record<string, unknown>, owner: number | 
   const finn = UNIDAD_FINNEGANS[String(props.unidad_finnegans ?? '').trim().toLowerCase()];
   if (finn) return { keys: [finn], origen: 'compras' };
   if (owner == null) return { keys: [], origen: null };
-  const teams = equipos(owner);
-  return { keys: Object.keys(UNIDADES).filter((k) => teams.includes(UNIDADES[k].team)), origen: 'propietario' };
+  const principal = equipos(owner)[0];
+  return { keys: Object.keys(UNIDADES).filter((k) => UNIDADES[k].team === principal), origen: 'propietario' };
 }
 
 // La columna «Unidad de negocio» de los contactos: la de su empresa principal (o la de su propietario si no tiene).
@@ -785,7 +792,8 @@ export async function unidadesDeContactos(db: D1Database, rows: Array<{ id: numb
     const e = deEmpresa.get(r.id);
     if (e?.origen) { out.set(r.id, { ...e, empresa: true }); continue; }
     const owner = r.props.owner_id == null || r.props.owner_id === '' ? null : Number(r.props.owner_id);
-    const ks = Object.keys(UNIDADES).filter((k) => equipos(owner).includes(UNIDADES[k].team));
+    const principal = equipos(owner)[0];
+    const ks = Object.keys(UNIDADES).filter((k) => UNIDADES[k].team === principal);
     out.set(r.id, { keys: ks, origen: owner == null ? null : 'propietario', empresa: false });
   }
   return out;
@@ -794,10 +802,14 @@ export async function unidadesDeContactos(db: D1Database, rows: Array<{ id: numb
 async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, binds: unknown[]): Promise<string> {
   // Tipo de relación de contactos y empresas: vacío cuenta como «cliente» (relacion.ts).
   if (f.prop === '__relacion') {
+    // Producción y Logística ven en Empresas solo proveedores e impresores (buildWhere): el filtro de relación no aplica.
+    if (type === 'company' && esOperaciones(ctx.user)) return '1';
     const want = (f.values ?? String(f.value ?? '').split(';')).map(String).filter((v) => (RELACIONES as readonly string[]).includes(v));
     if (!want.length) return '1';
     binds.push(...want);
-    const cond = `(COALESCE(NULLIF(json_extract(r.props, '$.tipo_de_relacion'), ''), 'cliente') IN (${want.map(() => '?').join(', ')}))`;
+    // «Proveedores» también trae las empresas con «Proveedor de» aunque su tipo sea cliente (relacion.ts, esProveedorSql).
+    const prov = type === 'company' && want.includes('proveedor') ? ` OR ${esProveedorSql('r')}` : '';
+    const cond = `(COALESCE(NULLIF(json_extract(r.props, '$.tipo_de_relacion'), ''), 'cliente') IN (${want.map(() => '?').join(', ')})${prov})`;
     return ['neq', 'not_in'].includes(f.op) ? `NOT ${cond}` : cond;
   }
   if (f.prop === '__unidad') {
@@ -871,11 +883,18 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
   }
   // Perfiles Ventas y Producción: lo que ve cada uno (alcance.ts).
   if (restringido(ctx.user)) where.push(visibleSql('r', ctx.user));
+  // Producción y Logística (sin perfil comercial), en Empresas: solo proveedores e impresores (pedido de Rodrigo del
+  // 17/12/2026). Vale para la lista, el buscador, los reportes, exportar y el conector. El cliente de un pedido lo siguen
+  // viendo desde el pedido.
+  if (type === 'company' && esOperaciones(ctx.user)) where.push(esProveedorSql('r'));
   if (!params.includeArchived) where.push('r.archived = 0');
   if (params.q?.trim()) {
     const q = params.q.trim();
-    const parts = ['r.name LIKE ?', 'r.email LIKE ?', 'r.domain LIKE ?', "json_extract(r.props, '$.company') LIKE ?"];
-    binds.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    // `busqueda`: nombre, empresa del contacto y razón social sin tildes (migración 0146), así «jose gomez» encuentra
+    // «José Gómez» y una empresa aparece por su razón social de Finnegans. El nombre y la empresa también van tal cual
+    // para los registros que el cron todavía no completó (completarBusqueda).
+    const parts = ['r.busqueda LIKE ?', 'r.name LIKE ?', 'r.email LIKE ?', 'r.domain LIKE ?', "json_extract(r.props, '$.company') LIKE ?"];
+    binds.push(`%${sinTildes(q)}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
     const tel = telefonoBuscado(q);
     if (tel) { parts.push(tel.sql); binds.push(...tel.binds); }
     if (/^\d+$/.test(q)) { parts.push('r.id = ?'); binds.push(Number(q)); }
@@ -926,7 +945,7 @@ export async function searchRecords(db: D1Database, ctx: Ctx, type: ObjectType, 
 export const ultimaActividadSql = (ts: string) => `MAX(records.created_at, COALESCE(records.stage_entered_at, ''),
     COALESCE((SELECT MAX(CASE WHEN a.type = 'task' THEN a.completed_at ELSE a.occurred_at END) FROM activities a INDEXED BY activities_fechas JOIN activity_links l ON l.activity_id = a.id
       WHERE l.record_id = records.id AND a.archived = 0 AND (a.type != 'task' OR a.status = 'COMPLETED') AND a.occurred_at <= ${ts}), ''),
-    COALESCE((SELECT MAX(m.created_at) FROM mensajes m WHERE m.record_id = records.id AND m.borrado_at IS NULL), ''),
+    COALESCE((SELECT MAX(m.created_at) FROM mensajes m WHERE m.record_id = records.id AND m.borrado_at IS NULL AND m.interno = 0), ''),
     COALESCE((SELECT MAX(c.changed_at) FROM changes c WHERE c.record_id = records.id AND c.prop IN ('dealstage', 'hs_pipeline_stage')), ''),
     COALESCE((SELECT MAX(b.created_at) FROM bocetos b WHERE b.record_id = records.id), ''),
     COALESCE((SELECT MAX(g.created_at) FROM logos g WHERE g.company_id = records.id), ''),
@@ -949,6 +968,17 @@ export async function refreshActivityDates(db: D1Database, recordIds: number[]) 
       WHERE l.record_id = ?1 AND a.archived = 0 AND ((a.type = 'task' AND a.status != 'COMPLETED') OR (a.type = 'meeting' AND a.occurred_at > ?2)))
     WHERE id = ?1`).bind(id, ts));
   for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+}
+
+// Texto del buscador como queda en `busqueda`: minúsculas y sin tildes («Peñaló» → «penalo»).
+export const sinTildes = (q: string) => q.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+// En el cron: los registros que todavía no tienen `busqueda` (los que estaban antes de la migración 0146), de a tandas.
+// Tocar el nombre dispara el trigger que la calcula; no cambia nada más (ni updated_at). Cuando no queda ninguno es una
+// consulta por un índice vacío.
+export async function completarBusqueda(db: D1Database, max = 1000) {
+  const r = await db.prepare('UPDATE records SET name = name WHERE id IN (SELECT id FROM records WHERE busqueda IS NULL LIMIT ?)').bind(max).run();
+  return r.meta.changes ?? 0;
 }
 
 // En el cron: los contactos y empresas con los teléfonos calculados con otra versión de las reglas (o nunca: los que ya

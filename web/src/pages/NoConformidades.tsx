@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, type CrmRecord } from '../lib';
-import { Drawer, Modal, MultiPick, RecordPicker, UserChip } from '../components';
+import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon, Cargando, AvisoError, fmtDate, recordUrl, type CrmRecord } from '../lib';
+import { ChipFiltro, filaClic } from '../botones';
+import { Drawer, Modal, MultiPick, RecordPicker, UserChip, useCierreAlta } from '../components';
 import { Select } from '../Select';
 import { Cuerpo, Escribir } from './Conversacion';
 import { NcNumerosPanel } from './NcNumeros';
@@ -92,7 +93,7 @@ function AvisosConfig() {
   const guardar = async () => {
     try { setCfg(await http('PUT', '/no-conformidades/avisos', cfg)); toast('Guardado.'); } catch (e) { toast((e as Error).message, true); }
   };
-  if (res.error) return <p className="bad-text">{res.error}</p>;
+  if (res.error) return <AvisoError mensaje={res.error} reintentar={res.reload} />;
   if (!cfg) return <Cargando />;
   return (
     <div className="stack" style={{ maxWidth: 640 }}>
@@ -137,14 +138,13 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
       </div>
       {tabs}
       <div className="row wrap nc-filtros">
-        <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar por número, PDV, cliente o producto…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         <div className="seg" role="group" aria-label="Vista">
           <button type="button" className={vista === 'lista' ? 'on' : ''} onClick={() => setVista('lista')}><Icon name="table" size={14} />Lista</button>
           <button type="button" className={vista === 'tablero' ? 'on' : ''} onClick={() => setVista('tablero')}><Icon name="board" size={14} />Tablero</button>
         </div>
-        {vista === 'lista' && <button type="button" className={`chip${abiertas ? ' on' : ''}`} onClick={() => setAbiertas(!abiertas)}>Solo abiertas</button>}
-        {opc?.puede.ve_todas && <button type="button" className={`chip${mias ? ' on' : ''}`} onClick={() => setMias(!mias)}>Las mías</button>}
-        <button type="button" className={`chip${vencidas ? ' on' : ''}`} onClick={() => setVencidas(!vencidas)} title="Pasaron el plazo del paso en que están">Vencidas</button>
+        {vista === 'lista' && <ChipFiltro on={abiertas} onClick={() => setAbiertas(!abiertas)}>Solo abiertas</ChipFiltro>}
+        {opc?.puede.ve_todas && <ChipFiltro on={mias} onClick={() => setMias(!mias)}>Las mías</ChipFiltro>}
+        <ChipFiltro on={vencidas} onClick={() => setVencidas(!vencidas)} title="Pasaron el plazo del paso en que están">Vencidas</ChipFiltro>
         <Select className="input sm" style={{ width: 170 }} value={severidad} onChange={(e) => setSeveridad(e.target.value)} aria-label="Severidad">
           <option value="">Toda severidad</option>{opc?.severidades.map((s) => <option key={s} value={s}>{s}</option>)}
         </Select>
@@ -152,8 +152,9 @@ function Registro({ tabs }: { tabs: React.ReactNode }) {
           <option value="">Toda área</option>{opc?.areas.map((s) => <option key={s} value={s}>{s}</option>)}
         </Select>
         <span className="muted small">{res.data ? `${res.data.total} ${res.data.total === 1 ? 'no conformidad' : 'no conformidades'}` : ''}</span>
+        <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar por número, PDV, cliente o producto…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
       </div>
-      {res.error && <p className="bad-text">{res.error}</p>}
+      {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}
       {!res.data && !res.error && <Cargando />}
       {res.data && !items.length && <p className="muted">No hay no conformidades{abiertas && vista === 'lista' ? ' abiertas' : ''} para mostrar.</p>}
       {res.data && !!items.length && (vista === 'lista' ? <Lista items={items} onAbrir={abrir} /> : <Tablero items={items} estados={opc?.estados ?? []} onAbrir={abrir} />)}
@@ -179,7 +180,7 @@ function Lista({ items, onAbrir }: { items: Nc[]; onAbrir: (id: number) => void 
         <thead><tr><th>N°</th><th>Fecha</th><th>PDV</th><th>Cliente</th><th>Productos</th><th>Causa</th><th>Severidad</th><th>Estado</th><th>Área</th><th>Responsable</th><th>Plazo</th></tr></thead>
         <tbody>
           {items.map((n) => (
-            <tr key={n.id} onClick={() => onAbrir(n.id)} style={{ cursor: 'pointer' }}>
+            <tr key={n.id} className="fila-clic" {...filaClic(() => onAbrir(n.id))}>
               <td><a className="nc-num" href={`?nc=${n.id}`} onClick={(e) => { e.preventDefault(); onAbrir(n.id); }}>{n.codigo}</a></td>
               <td>{dia(n.fecha_reclamo)}</td>
               <td>{n.npdv ?? '—'}</td>
@@ -236,18 +237,23 @@ export function CargarNc({ onClose, onListo, recordId, pedidoNombre, taskId }: {
   const [pedido, setPedido] = useState<{ id: number; name: string } | null>(recordId ? { id: recordId, name: pedidoNombre ?? `Pedido ${recordId}` } : null);
   const [arts, setArts] = useState<Articulo[] | null>(null);
   const [fuente, setFuente] = useState<string>('');
-  const [elegidos, setElegidos] = useState<Record<string, { on: boolean; afectada: string }>>({});
+  const [elegidos, setElegidos] = useState<Record<string, { on: boolean; afectada: string }>>(taskId ? { [taskId]: { on: true, afectada: '' } } : {});
   const [f, setF] = useState({ fecha_reclamo: new Date().toLocaleDateString('sv-SE'), canal: 'Cliente', canal_otro: '', destino: '', causa: '', severidad: '', evento: false, fecha_preferida: '', descripcion: '' });
   const [archivos, setArchivos] = useState<File[]>([]);
   const [guardando, setGuardando] = useState(false);
+  const cerrar = useCierreAlta({ f, pedido: pedido?.id, archivos: archivos.map((a) => a.name), elegidos }, guardando, onClose);
   const clave = (a: Articulo) => a.task_id ?? `n:${a.nombre}`;
   useEffect(() => {
     if (!pedido) { setArts(null); return; }
+    // Si se cambia de pedido antes de que conteste, los artículos del anterior no se cargan en el nuevo.
+    let vigente = true;
     setArts(null);
     http<{ fuente: string; articulos: Articulo[] }>('GET', `/no-conformidades/pedido/${pedido.id}/articulos`).then((r) => {
+      if (!vigente) return;
       setArts(r.articulos); setFuente(r.fuente);
       setElegidos(taskId ? { [taskId]: { on: true, afectada: '' } } : {});
-    }).catch((e) => { toast((e as Error).message, true); setArts([]); });
+    }).catch((e) => { if (vigente) { toast((e as Error).message, true); setArts([]); } });
+    return () => { vigente = false; };
   }, [pedido?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k: keyof typeof f, v: unknown) => setF({ ...f, [k]: v });
   const guardar = async () => {
@@ -268,8 +274,8 @@ export function CargarNc({ onClose, onListo, recordId, pedidoNombre, taskId }: {
     } catch (e) { toast((e as Error).message, true); } finally { setGuardando(false); }
   };
   return (
-    <Modal title="Cargar no conformidad" onClose={onClose} wide
-      footer={<><button type="button" className="btn" onClick={onClose}>Cancelar</button><button type="button" className="btn primary" disabled={guardando || !pedido} onClick={guardar}>{guardando ? 'Guardando…' : 'Cargar'}</button></>}>
+    <Modal title="Cargar no conformidad" onClose={cerrar} wide
+      footer={<><button type="button" className="btn" onClick={cerrar}>Cancelar</button><button type="button" className="btn primary" disabled={guardando || !pedido} onClick={guardar}>{guardando ? 'Guardando…' : 'Cargar'}</button></>}>
       <div className="stack nc-form">
         <div className="field">
           <span>Pedido (PDV)</span>
@@ -381,10 +387,10 @@ export function DetalleNc({ id, onClose, onCambio }: { id: number; onClose: () =
   const ed = !!n?.puede.editar, tr = !!n?.puede.tratar, cl = !!n?.puede.cliente;
   return (
     <Drawer title={n ? `${n.codigo}${n.empresa || n.cliente ? ` · ${n.empresa ?? n.cliente}` : ''}` : 'No conformidad'} onClose={onClose}
-      actions={n?.puede.borrar ? <button type="button" className="btn ghost icon" title="Borrar" aria-label="Borrar" onClick={borrar}><Icon name="trash" size={16} /></button> : undefined}
+      actions={n?.puede.borrar ? <button type="button" className="btn ghost icon danger" title="Borrar" aria-label="Borrar" onClick={borrar}><Icon name="trash" size={16} /></button> : undefined}
       footer={n && (ed || tr) ? <><span className="grow" /><button type="button" className="btn" disabled={!sucio} onClick={() => setCambios({})}>Descartar</button>
         <button type="button" className="btn primary" disabled={!sucio || guardando} onClick={() => guardar()}>{guardando ? 'Guardando…' : 'Guardar'}</button></> : undefined}>
-      {res.error && <p className="bad-text">{res.error}</p>}
+      {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}
       {!n && !res.error && <Cargando />}
       {n && (
         <div className="stack nc-detalle">

@@ -1,8 +1,9 @@
 import { Fragment, useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
-import { http, Icon, fmtRelative, fmtDate, Cargando, useMeta, useToast, recordUrl, esOperaciones } from '../lib';
-import { Modal } from '../components';
+import { http, Icon, fmtRelative, fmtDate, Cargando, AvisoError, useMeta, useToast, recordUrl, esOperaciones } from '../lib';
+import { filaClic } from '../botones';
+import { Modal, useCierreAlta } from '../components';
 import { Select } from '../Select';
 import { BotonArchivos, SoltarBocetos } from './Bocetos';
 
@@ -140,7 +141,7 @@ export default function DocumentosPage() {
       </div>
       {pestana === 'visitantes' && <Visitantes onAbrir={abrir} />}
       {pestana === 'biblioteca' && <>
-      {error && <div className="tag bad">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!docs && !error && <Cargando />}
       {docs && !docs.length && <div className="panel"><div className="panel-body muted">Todavía no hay documentos. Subí un PDF para empezar.</div></div>}
       {docs && docs.length > 0 && (
@@ -150,7 +151,7 @@ export default function DocumentosPage() {
               <th className="nosort">Visitantes</th><th className="nosort">Visitas</th><th className="nosort">Última visita</th><th className="nosort">Subido por</th></tr></thead>
             <tbody>
               {docs.map((d) => (
-                <tr key={d.id} onClick={() => abrir(d.id)} style={{ cursor: 'pointer' }}>
+                <tr key={d.id} className="fila-clic" {...filaClic(() => abrir(d.id))}>
                   <td><span className="row" style={{ gap: 12, alignItems: 'center' }}><Tapa id={d.id} tiene={!!d.tiene_tapa} alto={48} /><b>{d.nombre}</b></span></td>
                   <td>{CATEGORIA[d.categoria] ?? d.categoria}</td>
                   <td className="num">{d.paginas ?? '—'}</td>
@@ -230,7 +231,7 @@ function Visitantes({ onAbrir }: { onAbrir: (id: number) => void }) {
       <p className="muted small" style={{ marginTop: 0, maxWidth: 760 }}>
         Personas que abrieron un documento con un mail que no está en el CRM (sobre todo desde el enlace general, que pide el mail). No se cargan solas: si te interesa, convertila en contacto y sus visitas pasan a su ficha.
       </p>
-      {error && <div className="tag bad">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!lista && !error && <Cargando />}
       {lista && !lista.length && <div className="panel"><div className="panel-body muted">No hay visitantes sin contacto.</div></div>}
       {lista && lista.length > 0 && (
@@ -267,6 +268,7 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
   const [categoria, setCategoria] = useState('catalogo');
   const [enviando, setEnviando] = useState(false);
   const [aviso, setAviso] = useState('');
+  const cerrar = useCierreAlta({ nombre, categoria, archivo: archivo?.name }, enviando, onClose);
   const [leido, setLeido] = useState<{ paginas: number | null; tapa: Blob | null; mini: Blob | null; url: string | null } | null>(null);
   useEffect(() => () => { if (leido?.url) URL.revokeObjectURL(leido.url); }, [leido]);
   const elegir = (f?: File) => {
@@ -296,8 +298,8 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
     } catch (e) { toast((e as Error).message, true); setEnviando(false); }
   };
   return (
-    <Modal title="Subir PDF" onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
+    <Modal title="Subir PDF" onClose={cerrar} footer={<>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
       <button className="btn primary" disabled={!archivo || enviando} onClick={enviar}>{enviando ? 'Subiendo…' : 'Subir'}</button>
     </>}>
       <div className="stack" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -400,7 +402,7 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
   const [nuevo, setNuevo] = useState(false);
   const [vista, setVista] = useState<'clientes' | 'sinabrir' | 'internas'>('clientes');
   const [sel, setSel] = useState<string | null>(null);
-  const cargar = () => http<Detalle>('GET', `/documentos/${id}`).then(setD, (e) => setError((e as Error).message));
+  const cargar = () => http<Detalle>('GET', `/documentos/${id}`).then((d) => { setError(''); setD(d); }, (e) => setError((e as Error).message));
   useEffect(() => { cargar(); }, [id]);   // eslint-disable-line react-hooks/exhaustive-deps
   const copiar = async (token: string) => {
     try { await navigator.clipboard.writeText(linkDe(token)); toast('Enlace copiado.'); } catch { window.prompt('Copiá el enlace:', linkDe(token)); }
@@ -423,11 +425,11 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
   const elegida = gente.find((p) => p.clave === sel) ?? null;
   return (
     <Modal wide title={d?.documento.nombre ?? 'Documento'} onClose={onClose} footer={<>
-      {puedeQuitar && <button className="btn ghost" onClick={quitar}><Icon name="trash" size={16} />Quitar</button>}
+      {puedeQuitar && <button className="btn ghost danger" onClick={quitar}><Icon name="trash" size={16} />Quitar</button>}
       <a className="btn" href={`/api/documentos/${id}/archivo`} target="_blank" rel="noreferrer"><Icon name="eye" size={16} />Ver PDF</a>
       <button className="btn primary" onClick={() => setNuevo(true)}><Icon name="plus" size={16} />Crear enlace</button>
     </>}>
-      {error && <div className="tag bad">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!d && !error && <Cargando />}
       {d && <>
         <div className="doc-rep-top">

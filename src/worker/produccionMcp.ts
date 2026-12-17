@@ -17,8 +17,13 @@ export const PRODUCCION_TOOLS: Tool[] = [
     name: 'produccion',
     description: 'El tablero de Producción: los PDV abiertos con sus artículos (estado, quién los tiene, cantidad, proveedor, impresor y fechas), las personas, '
       + 'las opciones de proveedor e impresor y los estados posibles. Filtros: `buscar` (texto en el PDV, el cliente o el artículo), `pedido` (id del pedido), '
-      + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `cerrados` (también los entregados del último mes), `eventos` (solo los PDV de pedidos que son evento), `limite` de PDV (default 30). '
-      + 'Cada PDV trae `evento` (true si el pedido es un evento: el dato clave que Producción ve marcado con «★ Evento»). '
+      + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `creado_desde` y `creado_hasta` (AAAA-MM-DD: solo los PDV creados en ese rango, con la fecha de creación de la pantalla; sin rango, todas las fechas, como la pantalla por defecto), `entrega_desde` y `entrega_hasta` (AAAA-MM-DD: los PDV que se entregan en ese rango, por sus entregas reales, del PDV o de sus productos sin entregar, o si no tiene ninguna la pactada; como el botón «Entrega»), `cerrados` (también los entregados y anulados, todos los creados en ese rango; sin rango, todos), `eventos` (solo los PDV de pedidos que son evento), `para_avanzar` (solo los nuevos sin tomar, como el botón «Nuevos sin tomar»), `con_mensajes` (solo los PDV cuyo pedido tiene mensajes, los de más discusión primero, como el botón «Con mensajes»), `limite` de PDV (default 30). '
+      + '`comercial` (id de usuario: los PDV de los pedidos de esa persona; es el dueño del pedido, `owner_id`, el «Comercial» de la pantalla y el «Propietario» de Pedidos), '
+      + '`asignado` (id de usuario: los PDV con algo asignado a esa persona de Producción, `asignados_todos`, que son ids de `personas`). '
+      + 'Cada PDV trae `evento` (true si el pedido es un evento: el dato clave que Producción ve marcado con «★ Evento»), '
+      + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto de «pdv»: la etiqueta «Para avanzar» de la pantalla; '
+      + 'deja de serlo cuando un producto pasa a otro estado, asignarse no alcanza), `listo_desde` (desde cuándo espera) y `mensajes` (el «💬 N» de la pantalla: `total`, `conversacion`, `interno` y `ultimo`, la fecha del último; '
+      + 'el chat interno solo se cuenta para Producción, Logística, Depósito y admin; sin mensajes, null). Los listos para avanzar vienen primero. '
       + 'Con `agrupar: "estado_producto"` devuelve en cambio `grupos`: los productos por su estado (como el tablero «Agrupar por: Estado del producto»), '
       + 'y dentro de cada estado juntos los del mismo proveedor (pedido al proveedor, ingreso proveedor) o impresor (en control de depósito, en el impresor, '
       + 'impresión aprobada); cada producto dice su PDV, cliente, si es evento y «2 de 3» (cuántos productos tiene el PDV). `limite` cuenta productos (default 200). '
@@ -26,28 +31,63 @@ export const PRODUCCION_TOOLS: Tool[] = [
     readOnly: true,
     inputSchema: {
       type: 'object',
-      properties: { buscar: { type: 'string' }, pedido: { type: 'integer' }, unidades: { type: 'array', items: { type: 'string' } }, cerrados: { type: 'boolean' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' }, limite: { type: 'integer' },
+      properties: { buscar: { type: 'string' }, pedido: { type: 'integer' }, unidades: { type: 'array', items: { type: 'string' } }, cerrados: { type: 'boolean' },
+        creado_desde: { type: 'string', description: 'AAAA-MM-DD: PDV creados desde ese día.' }, creado_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV creados hasta ese día.' }, eventos: { type: 'boolean', description: 'Solo los PDV de pedidos que son evento.' },
+        con_mensajes: { type: 'boolean', description: 'Solo los PDV cuyo pedido tiene mensajes (conversación o, para el equipo, chat interno), los de más mensajes primero.' },
+        para_avanzar: { type: 'boolean', description: 'Solo los PDV listos para avanzar, que Producción todavía no arrancó (pedido en «Listo para producción» y ningún producto movido de «pdv»).' },
+        entrega_desde: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega (real o, si no tiene, pactada) desde ese día.' }, entrega_hasta: { type: 'string', description: 'AAAA-MM-DD: PDV con entrega hasta ese día.' },
+        comercial: { type: 'integer', description: 'id de usuario del comercial (dueño del pedido).' }, asignado: { type: 'integer', description: 'id de usuario de quien lo produce (asignado).' }, limite: { type: 'integer' },
         agrupar: { type: 'string', enum: ['pdv', 'estado_producto'], description: 'pdv (default): los PDV con sus artículos. estado_producto: los productos por estado y proveedor o impresor.' } },
     },
     run: async (a, ctx, env, _base, exec) => {
-      const v = await llamarApi(env, ctx, exec, 'GET', '/produccion', { query: { unidades: Array.isArray(a.unidades) ? a.unidades.join(',') : undefined, cerrados: a.cerrados ? 1 : undefined } });
+      const desde = typeof a.creado_desde === 'string' && a.creado_desde ? a.creado_desde : undefined;
+      const hasta = typeof a.creado_hasta === 'string' && a.creado_hasta ? a.creado_hasta : undefined;
+      const v = await llamarApi(env, ctx, exec, 'GET', '/produccion', { query: { unidades: Array.isArray(a.unidades) ? a.unidades.join(',') : undefined, cerrados: a.cerrados ? 1 : undefined,
+        creado_desde: desde, creado_hasta: hasta } });
       const texto = String(a.buscar ?? '').toLowerCase();
       let pdvs: Array<Record<string, unknown>> = v.pdvs ?? [];
       if (a.pedido != null) pdvs = pdvs.filter((p) => Number(p.record_id) === Number(a.pedido));
       if (texto) pdvs = pdvs.filter((p) => JSON.stringify(p).toLowerCase().includes(texto));
       if (a.eventos) pdvs = pdvs.filter((p) => p.evento === true);
+      if (a.para_avanzar) pdvs = pdvs.filter((p) => p.para_avanzar === true);
+      const charla = (p: Record<string, unknown>) => Number((p.mensajes as { total?: number } | null)?.total ?? 0);
+      if (a.con_mensajes) pdvs = pdvs.filter((p) => charla(p) > 0);
+      if (a.comercial != null) pdvs = pdvs.filter((p) => Number(p.owner_id) === Number(a.comercial));
+      if (a.asignado != null) {
+        const quien = ((v.personas ?? []) as Array<{ clickup_id: number; user_id: number | null }>).find((x) => Number(x.user_id) === Number(a.asignado))?.clickup_id;
+        pdvs = pdvs.filter((p) => quien != null && Array.isArray(p.asignados_todos) && (p.asignados_todos as number[]).includes(quien));
+      }
+      // La creación filtra también los abiertos, como el botón «Creado» de la pantalla.
+      if (desde) pdvs = pdvs.filter((p) => typeof p.creado === 'string' && p.creado >= desde);
+      if (hasta) pdvs = pdvs.filter((p) => typeof p.creado === 'string' && p.creado <= hasta);
+      // La entrega: la real del PDV o, si no tiene, la pactada (botón «Entrega» de la pantalla).
+      // Las reales (del PDV y de sus productos sin entregar) o, si no tiene ninguna, la pactada: alguna en el rango.
+      const ed = typeof a.entrega_desde === 'string' && a.entrega_desde ? a.entrega_desde : null;
+      const eh = typeof a.entrega_hasta === 'string' && a.entrega_hasta ? a.entrega_hasta : null;
+      if (ed || eh) {
+        const fechas = (p: Record<string, unknown>) => {
+          const arts = (Array.isArray(p.articulos) ? p.articulos : []) as Array<{ estado: string; entrega_real: string | null }>;
+          const reales = [p.entrega_real as string | null, ...arts.filter((x) => !['entregados', 'anulado'].includes(x.estado)).map((x) => x.entrega_real)].filter((x): x is string => !!x);
+          return reales.length ? reales : typeof p.entrega_prometida === 'string' ? [p.entrega_prometida.slice(0, 10)] : [];
+        };
+        pdvs = pdvs.filter((p) => fechas(p).some((e) => (!ed || e >= ed) && (!eh || e <= eh)));
+      }
       if (a.agrupar === 'estado_producto') {
         const limite = Math.min(Math.max(Number(a.limite) || 200, 1), 1000);
         return { estados: v.estados, ...porEstadoDeProducto(pdvs as unknown as PdvMcp[], v.opciones ?? [], v.estados ?? [], limite) };
       }
       const limite = Math.min(Math.max(Number(a.limite) || 30, 1), 200);
-      return { ...v, total: pdvs.length, pdvs: pdvs.slice(0, limite) };
+      // Los listos para avanzar, primero (los que esperan hace más, antes), como en la pantalla.
+      pdvs = [...pdvs.filter((p) => p.para_avanzar === true).sort((x, y) => String(x.listo_desde ?? '').localeCompare(String(y.listo_desde ?? ''))), ...pdvs.filter((p) => p.para_avanzar !== true)];
+      // «Con mensajes»: los de más discusión primero (como el botón de la pantalla).
+      if (a.con_mensajes) pdvs.sort((x, y) => charla(y) - charla(x));
+      return { ...v, total: pdvs.length, para_avanzar: pdvs.filter((p) => p.para_avanzar === true).length, pdvs: pdvs.slice(0, limite) };
     },
   },
   {
     name: 'produccion_editar',
     description: 'Cambia un artículo (o el PDV) en Producción, como en el tablero; el cambio sale a ClickUp. Cambiar entrega_real actualiza la «Fecha real de entrega» del pedido, la deja en su historial y le avisa al comercial y su back office (vuelve en entrega_real). `tarea`: el task_id del artículo (de la herramienta produccion). '
-      + 'campo: estado (uno de los estados del tablero), asignados (lista de ids de personas del tablero), proveedor o impresor (option_id), cantidad_controlada, '
+      + 'campo: estado (uno de los estados del tablero), asignados (lista de ids de personas del tablero), proveedor o impresor (option_id; uno nuevo se agrega antes con produccion_agregar_opcion), cantidad_controlada, '
       + 'o una fecha (ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor o entrega_real; AAAA-MM-DD o null). '
       + 'Con `tareas` (lista) cambia todos los talles de un producto a la vez. Solo Producción y administradores.',
     inputSchema: {
@@ -62,10 +102,37 @@ export const PRODUCCION_TOOLS: Tool[] = [
     },
   },
   {
+    name: 'produccion_editar_lote',
+    description: 'Editar en lote en Producción (como seleccionar varios renglones en la tabla y usar la barra de abajo): el mismo cambio en varios artículos, de uno o de varios PDV, hasta 300 por vez. '
+      + '`tareas`: task_id de artículos y/o de PDV (de la herramienta produccion). Un PDV suma sus artículos abiertos (`con_articulos: false` para no sumarlos) y, en asignados y entrega_real, se cambia él también. '
+      + '`campo`: estado, asignados, proveedor, impresor o una fecha (entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor); `valor` como en produccion_editar (una fecha en null la borra). '
+      + 'En asignados, `modo`: reemplazar (default: quedan esas personas), sumar o sacar (sobre las que ya tiene cada uno). '
+      + 'Cada uno pasa por los mismos permisos, validaciones e historial que de a uno (otra unidad que se trabaja en ClickUp, un kit cuyo estado sale de sus piezas…): '
+      + 'devuelve `cambiados`, `fallas` (cuáles no, con el motivo; el resto queda cambiado) y cómo quedaron los PDV. Cambiar entrega_real actualiza la «Fecha real de entrega» de los pedidos y avisa como de a uno. '
+      + 'Solo Producción y administradores.',
+    inputSchema: {
+      type: 'object',
+      properties: { tareas: { type: 'array', items: { type: 'string' } }, campo: { type: 'string' }, valor: {},
+        modo: { type: 'string', enum: ['reemplazar', 'sumar', 'sacar'], description: 'Solo asignados.' },
+        con_articulos: { type: 'boolean', description: 'Un PDV de la lista suma sus artículos abiertos (default true).' } },
+      required: ['tareas', 'campo'],
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/lote', { body: { tareas: a.tareas, campo: a.campo, valor: a.valor ?? null, modo: a.modo, con_articulos: a.con_articulos } }),
+  },
+  {
     name: 'produccion_agregar_pieza',
     description: 'Agrega una pieza a un kit que Producción desglosa (por ejemplo «Taza» dentro de «Kit desayuno»): `kit` es el task_id del artículo del kit. Solo Producción y administradores.',
     inputSchema: { type: 'object', properties: { kit: { type: 'string' }, nombre: { type: 'string' } }, required: ['kit', 'nombre'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.kit))}/piezas`, { body: { nombre: a.nombre } }),
+  },
+  {
+    name: 'produccion_agregar_opcion',
+    description: 'Agrega un proveedor o un impresor nuevo a la lista de Producción (como escribirlo en el desplegable del tablero y tocar «Agregar»): '
+      + 'queda como opción para todos y atado a su empresa del CRM (la proveedora que ya está o una nueva, tipo de relación «Proveedor»). '
+      + 'Si ya hay uno con ese nombre, devuelve ese sin repetirlo (`nueva: false`). Devuelve `opcion.option_id`, que se usa en produccion_editar. '
+      + 'Solo con la réplica a ClickUp apagada (con la réplica prendida se agrega en ClickUp). Solo Producción y administradores.',
+    inputSchema: { type: 'object', properties: { campo: { type: 'string', enum: ['proveedor', 'impresor'] }, nombre: { type: 'string' } }, required: ['campo', 'nombre'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/opciones', { body: { campo: a.campo, nombre: a.nombre } }),
   },
   {
     name: 'produccion_config',
@@ -89,6 +156,28 @@ export const PRODUCCION_TOOLS: Tool[] = [
     readOnly: true,
     inputSchema: { type: 'object', properties: { tarea: { type: 'string' } }, required: ['tarea'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/produccion/${encodeURIComponent(String(a.tarea))}/borrador-impresor`),
+  },
+  {
+    name: 'produccion_traer_pedidos',
+    description: 'Como el botón «Traer pedidos nuevos» de Producción: trae ya de Finnegans los pedidos de venta nuevos (últimos 15 días, Formas Publicitarias '
+      + 'y FP DEMO), los da de alta en el Hub, pasa a «Anulado» los anulados y les arma el PDV con sus productos, sin esperar la sincronización de cada hora. '
+      + 'Devuelve cuántos pedidos entraron (`pedidos_nuevos`), cuántos PDV se armaron (`pdvs_armados`), `quedan` (si faltan PDV por armar: siguen solos en unos minutos) y `texto`. '
+      + 'Para todos juntos, una vez cada 2 minutos y hasta 15 por hora (si no, error 429 con cuándo se puede). Con `solo_estado: true` no trae nada: dice la '
+      + 'última vez y cuándo se puede de nuevo. Solo administradores y Producción (no los de solo lectura); Ventas, Back office y Marketing no tienen Producción.',
+    inputSchema: { type: 'object', properties: { solo_estado: { type: 'boolean', description: 'true: solo la última vez y cuándo se puede de nuevo.' } } },
+    run: (a, ctx, env, _base, exec) => (a.solo_estado
+      ? llamarApi(env, ctx, exec, 'GET', '/produccion/traer-pedidos')
+      : llamarApi(env, ctx, exec, 'POST', '/produccion/traer-pedidos', { body: {} })),
+  },
+  {
+    name: 'produccion_avisos_nuevos',
+    description: 'El aviso a Producción de los pedidos listos para avanzar (administradores): a todas las personas con perfil Producción, en la campanita y por '
+      + 'mail (a quien tiene «Avisos por mail»), cada pedido que el comercial pasó a «Listo para producción» y que todavía no tiene ningún producto movido de «pdv» '
+      + '(`pdv_nuevo`, una vez por pedido), y el recordatorio de los que siguen sin avanzar desde antes de hoy (`pdv_sin_avanzar`, una vez por pedido). '
+      + 'Sale solo: el aviso cuando el comercial cambia la etapa y cada 10 minutos, el recordatorio los días hábiles desde las 9. Esto los manda ya '
+      + '(cuidado: avisa a gente de verdad). Devuelve cuántos pedidos y cuántos avisos de cada uno. Lo que llegó se ve con la herramienta notificaciones.',
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/avisos-nuevos', { body: {} }),
   },
   {
     name: 'produccion_de_empresa',

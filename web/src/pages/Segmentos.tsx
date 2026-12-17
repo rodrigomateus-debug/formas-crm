@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, useDebounced, recordUrl, type Filter } from '../lib';
+import { MostrarOcultar, filaClic } from '../botones';
 import { Modal, FilterRow, MultiPick, describeFilter, filterableProps, opsFor } from '../components';
 import { Select } from '../Select';
 import { PermisoEnLote } from './PermisoLote';
@@ -61,7 +62,7 @@ export function SegmentosPanel() {
       </p>
       <div className="row wrap" style={{ gap: 8, margin: '12px 0' }}>
         <span className="grow" />
-        <button className={`btn${mostrarSug ? ' on' : ''}`} onClick={() => setVerSug(!mostrarSug)}><Icon name="star" size={16} />Sugeridos</button>
+        <button className={`btn${mostrarSug ? ' on' : ''}`} aria-expanded={mostrarSug} onClick={() => setVerSug(!mostrarSug)}><Icon name="star" size={16} />Sugeridos</button>
         {puede && <>
           <button className="btn" onClick={() => setAbierto({ tipo: 'fijo', nombre: '', descripcion: '', exclusiones: { internos: true } })}><Icon name="plus" size={16} />Nueva lista fija</button>
           <button className="btn primary" onClick={() => setAbierto({ tipo: 'dinamico', nombre: '', descripcion: '', regla: { groups: [[]] }, exclusiones: { internos: true } })}><Icon name="plus" size={16} />Nuevo segmento</button>
@@ -76,7 +77,7 @@ export function SegmentosPanel() {
             <thead><tr><th className="nosort">Nombre</th><th className="nosort">Tipo</th><th className="nosort">Quiénes</th><th className="nosort num">Entran hoy</th><th className="nosort">Cambiado</th></tr></thead>
             <tbody>
               {segs.map((s) => (
-                <tr key={s.id} onClick={() => setAbierto(s)} style={{ cursor: 'pointer' }}>
+                <tr key={s.id} className="fila-clic" {...filaClic(() => setAbierto(s))}>
                   <td><b>{s.nombre}</b>{s.descripcion && <div className="small muted">{s.descripcion}</div>}</td>
                   <td>{s.tipo === 'fijo' ? <>Lista fija<div className="small muted">se carga a mano</div></> : <>Segmento<div className="small muted">se actualiza solo</div></>}</td>
                   <td className="small">{s.tipo === 'fijo' ? `${n(s.miembros)} ${s.miembros === 1 ? 'contacto' : 'contactos'}` : resumenRegla(meta, s.regla.groups)}</td>
@@ -90,7 +91,7 @@ export function SegmentosPanel() {
       )}
       {mostrarSug && sug.data && (
         <div className="panel" style={{ marginTop: 16 }}>
-          <div className="panel-head"><h3>Segmentos sugeridos</h3><button className="btn sm ghost" onClick={() => setVerSug(false)}>Ocultar</button></div>
+          <div className="panel-head"><h3>Segmentos sugeridos</h3><MostrarOcultar abierto onClick={() => setVerSug(false)}>Ocultar</MostrarOcultar></div>
           <div className="panel-body stack" style={{ gap: 12 }}>
             <p className="small muted" style={{ margin: 0 }}>Puntos de partida con los datos que ya tiene el Hub. Elegí uno, ajustalo si hace falta y guardalo: queda como segmento y se actualiza solo.</p>
             <div className="mk-sugeridos">
@@ -235,8 +236,8 @@ function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
                     onRemove={() => setGroups(groups.map((gg, i) => i === gi ? gg.filter((_, j) => j !== fi) : gg))} />
                 ))}
                 {puede && <div className="row">
-                  <button className="btn sm" onClick={() => setGroups(groups.map((gg, i) => i === gi ? [...gg, blank()] : gg))}>+ Agregar filtro (y)</button>
-                  {gi === groups.length - 1 && <button className="btn sm ghost" onClick={() => setGroups([...groups, [blank()]])}>+ Otro grupo (o)</button>}
+                  <button className="btn ghost sm agregar" onClick={() => setGroups(groups.map((gg, i) => i === gi ? [...gg, blank()] : gg))}><Icon name="plus" size={14} />Agregar filtro (y)</button>
+                  {gi === groups.length - 1 && <button className="btn ghost sm agregar" onClick={() => setGroups([...groups, [blank()]])}><Icon name="plus" size={14} />Otro grupo (o)</button>}
                 </div>}
               </div>
             </div>
@@ -298,7 +299,7 @@ function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
                         <td><Link to={recordUrl('contact', m.id)} target="_blank">{m.name || '(sin nombre)'}</Link></td>
                         <td>{m.email ?? '—'}</td>
                         <td>{m.empresa ?? '—'}</td>
-                        {tipo === 'fijo' && puede && <td><button className="btn sm ghost" onClick={() => quitar(m.id)}>Quitar</button></td>}
+                        {tipo === 'fijo' && puede && <td><button className="btn sm ghost danger" onClick={() => quitar(m.id)}>Quitar</button></td>}
                       </tr>
                     ))}
                   </tbody>

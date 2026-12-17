@@ -26,6 +26,10 @@ respuesta, esperando la autorización y de quién, autorizada, emitiendo, factur
 tal hora, qué días; por defecto lunes a viernes de 9 a 19, hora de Argentina); lo cambian los superadmins y tiene que
 coincidir con la tarea programada de Claude (cambiarlo en el Hub no cambia la tarea). Con la facturación apagada, el
 recuadro lo dice. Facturado y con la factura adjunta, el recuadro muestra solo la factura («Ver detalle» abre el resto).
+Ya emitida, el texto largo del agente sobre el mail no se repite en la tarjeta: si salió, dice «Mail enviado»; si no salió,
+queda la marca «Mail sin enviar» con «Ya salió» para confirmarlo (quien la pidió, quien aprueba facturas o quien puede pedirla
+en ese pedido; desde Claude, `facturar_pedido` con `accion: mail_enviado`). El texto completo está en «Ver detalle», que se
+cierra con «Ocultar detalle» (16/12/2026).
 La vista del pedido (`GET /records/order/:id/facturacion`, y `pedido_detalle` → facturacion en el conector) trae `agente`
 (`activa`, `proxima`, `horario`) y `aprobadores`; el horario se ve en el conector con `configuracion` → facturacion.
 
@@ -43,6 +47,52 @@ Código: `src/worker/facturacion.ts` (lógica y permisos), `src/worker/mcp.ts` (
 3. **El skill:** sección «Desde el Hub» en `facturar-en-finnegans`.
 4. **Piloto:** FP DEMO primero, después Formas Shop.
 
+## Sin aprobación cuando no hay dudas (10/12/2026)
+
+Pedido de Rodrigo: «que todo lo que sea normal y no tenga dudas directamente se facture con ese botón», y que solo frene ante
+una traba **nueva**. Criterio acordado ese día:
+
+**Caso normal** (lo decide el agente, skill `facturar-en-finnegans`, sección «Emisión directa»): el cliente ya tiene facturas
+con CAE en esa empresa y va la misma letra y subtipo que la última; se factura el pedido entero o el saldo exacto, con
+productos, cantidades y precios iguales al pedido; la percepción es la del padrón del mes y no hay que tocar la ficha; fecha
+de hoy (en los primeros 5 días del mes, si el pedido se entregó el mes anterior, pregunta); sin preguntas abiertas, sin avisos
+y sin indicaciones especiales en la nota de quien la pidió. Corporate sigue sin CAE.
+
+Entonces el agente manda `facturacion_proponer` con `directa: true` y `controles` (qué controló). **El Hub controla por su
+cuenta** (`motivoNoDirecta`): llave prendida, sin traba nueva, sin avisos ni cambios de ficha, con controles, neto en la tabla,
+total debajo del tope (si hay), pedido no anulado ni facturado, y que el neto no supere lo que falta facturar: lo que dice
+Finnegans (`importe_por_facturar`) y el total menos lo emitido desde el Hub, el menor. Sin el saldo de Finnegans no puede
+controlarlo y va a aprobación. **FP DEMO** (body con `EmpresaCodigo` `7`: sin IVA y nunca con CAE) va directo aunque no haya
+saldo y sin tope (Rodrigo, 10/12/2026: «se hacen sin IVA y se facturan de una»); si el saldo está, igual se controla. Si todo cierra, la solicitud pasa a `aprobada` sola (`directa = 1`, sin
+`aprobada_por`, con la huella de la propuesta) y el agente sigue en la misma corrida con `facturacion_emitiendo` como siempre.
+Si no, queda `para_aprobar` con el motivo («No se emitió sola: …») arriba del recuadro y de la tabla.
+
+**Trabas conocidas** (tabla `facturacion_trabas`, migración 0143): lo que ya se encontró y cómo se resuelve. El agente las
+recibe en `facturacion_tomar` (`trabas_conocidas`, junto con `emision_directa`). Con algo que no está ni ahí ni en el skill,
+propone con `traba_nueva {titulo, detalle}`: el recuadro dice «Traba nueva para revisar» y a quien aprueba le llega el aviso.
+Al aprobarla se puede tildar **«Resolver así la próxima vez»** (con el texto de cómo se resuelve) y pasa a la lista. La lista se
+ve y se edita en Configuración → Facturación, y desde el conector con `facturacion_trabas` (listar, crear, editar).
+
+Llave **«Emitir sin aprobación los casos normales»** y **tope** (total con IVA a partir del cual siempre se aprueba) en
+Configuración → Facturación, solo superadmins (`directa`, `tope_directa` en `settings.facturacion`; prendida y sin tope por
+defecto). Siempre queda el rastro: evento «la dio por caso normal y la emite sin aprobación» con los controles, la nota del
+pedido «sin aprobación (caso normal, sin dudas)» y el aviso de la factura emitida a quien la pidió y a quienes aprueban.
+El aviso «Ya está facturado» y el bloqueo de facturas repetidas siguen igual. Prueba: `test/facturacion-directa.test.mjs`.
+
+**Más casos directos (15/12/2026).** Antes cualquier aviso o cambio de ficha mandaba a aprobación, aunque fuera un dato para
+saber. Ahora el agente marca cada uno:
+
+- Aviso `{nivel: "info", texto}`: algo para saber que no cambia la factura (otra dirección de entrega en la descripción, la
+  ficha dice CLIFCE pero no corresponde). **No frena.** Un texto suelto o `{nivel: "frena"}` sí frena (posible duplicado,
+  total distinto del de Finnegans, padrón sin el cliente…).
+- Cambio de ficha `{tipo: "arca", texto}`: alinear la ficha de un cliente nuevo del Shop/STP con lo que dice ARCA (razón
+  social, domicilio, categoría de IVA). **No frena.** Cualquier otro cambio de ficha sí.
+
+Se guardan aparte (`notas` y `cambios_arca` en la propuesta) y el recuadro los muestra en gris. Con eso salen solos: el
+cliente nuevo del Shop verificado en ARCA (no FCE), la FCE con regla fija (figura en el listado de grandes de ARCA y supera el
+mínimo), el cliente del exterior en FP DEMO (B exenta sin CAE) y una solicitud en la que quien aprueba ya contestó la
+pregunta. Las reglas van en el skill del agente; el Hub sigue controlando todo lo de arriba.
+
 ## Estados
 
 | Estado | Qué pasa | Quién sigue |
@@ -51,7 +101,7 @@ Código: `src/worker/facturacion.ts` (lógica y permisos), `src/worker/mcp.ts` (
 | `en_revision` | El agente la está revisando (la toma 30 minutos) | El agente |
 | `con_preguntas` | El agente preguntó algo de criterio | Quien la pidió o quien aprueba |
 | `para_aprobar` | Tabla de validación y body propuestos, con su huella | Quien aprueba |
-| `aprobada` | Aprobada (vence a las 24 horas) | El agente |
+| `aprobada` | Aprobada por una persona, o sola si es un caso normal (`directa`). No vence: vale mientras lo aprobado no cambie y sea el mismo mes | El agente |
 | `emitiendo` | El agente anotó la identificación y está grabando | El agente (si se corta, retoma por el GET, nunca repite el POST) |
 | `emitida` / `cancelada` / `error` | Cerrada | — |
 
@@ -69,8 +119,9 @@ Una sola solicitud abierta por pedido. Se cancela en cualquier estado antes de `
 | Solo mira | Sí, solo lectura | No | No | No |
 
 - **Aprueba facturas** (Configuración → Facturación, lo dan los superadmins): el administrador principal (`ADMIN_EMAIL`)
-  aprueba siempre. Se aprueba solo desde la pantalla con la sesión de la persona: con un token (ni el de Claude) o
-  «Ver como», no.
+  aprueba siempre. Se aprueba desde la pantalla con la sesión de la persona o, desde el 15/12/2026 (pedido de Rodrigo),
+  desde su propio Claude: `facturar_pedido` con `accion: aprobar`, la `huella` de la propuesta vigente y `enviar_mail`; queda a
+  nombre del usuario del token. Con una integración (Darwin, Zapier, formularios), con «Ver como» o con el usuario del agente, no.
 - **El agente**: el usuario marcado como agente de facturación (su token del MCP). Solo trabaja solicitudes y nunca
   aprueba. Los administradores también pueden usar las herramientas del agente, para probar.
 - **Interruptor** (Configuración → Facturación, superadmins): apagado, el botón no aparece, no se aprueba y el agente no
@@ -80,20 +131,86 @@ Una sola solicitud abierta por pedido. Se cancela en cualquier estado antes de `
 
 `facturacion_proponer` guarda el body y devuelve su huella: SHA-256 del JSON canónico (claves ordenadas, sin espacios).
 La aprobación guarda esa huella. Antes del POST, el agente rearma el body con los datos de ese momento y llama a
-`facturacion_emitiendo` con su huella: si no es la aprobada o la aprobación venció, el Hub lo frena.
+`facturacion_emitiendo` con ese body: si no es lo aprobado, el Hub lo frena.
+
+**Qué no forma parte de lo aprobado (15/12/2026).** La huella deja afuera `NumeroComprobante`, `IdentificacionExterna`,
+`Fecha` y `FechaComprobante`, y suma solo el **mes** de la fecha. Así una propuesta del 14/12 que se emite el 15/12 sigue
+aprobada (esa mañana se perdieron tres aprobaciones solo por el cambio de fecha). Si cambia el mes, o cualquier otra cosa
+(cliente, letra, renglones, importes, percepción, condición de pago), hay que volver a aprobar. `facturacion_emitiendo`
+además frena una fecha posterior a hoy. La aprobación **ya no vence a las 24 horas**: vale mientras lo aprobado no cambie.
+Si el agente vuelve a proponer lo mismo (por ejemplo, después de contestar una pregunta estando aprobada, o porque cambió
+solo la fecha), la solicitud sigue aprobada (`sigue_aprobada`) y la emite en esa corrida; preguntar ya no borra la
+aprobación. Siguen valiendo las huellas de antes (sin número, y con número) para las aprobadas antes de cada cambio.
 
 ## Herramientas del MCP (solo el agente)
 
 `facturacion_pendientes`, `facturacion_tomar`, `facturacion_mensaje`, `facturacion_preguntar`, `facturacion_proponer`,
-`facturacion_emitiendo` y `facturacion_resultado`. Al emitir, la factura queda enseguida en el pedido (tabla `files`, con
+`facturacion_emitiendo` y `facturacion_resultado`. Las trabas conocidas: `facturacion_trabas` (también para quienes aprueban). Al emitir, la factura queda enseguida en el pedido (tabla `files`, con
 la misma identificación que usa el sincronizador de `finnegans.ts`, que no la duplica) y, si tiene CAE, en «Número de
 factura». El PDF lo sigue bajando el workflow «Facturas de pedidos (PDF)».
 
+## En espera y errores sin grabar (15/12/2026)
+
+**En espera.** Cuando algo de afuera frena una o varias facturas (el caso del 15/12/2026: la A-00006-00010213 de Corporate
+sin CAE frenaba todas las Factura A de Formas, porque ARCA rechaza una factura si la anterior del talonario no tiene CAE), el
+agente no cierra con error: llama a `facturacion_esperar` con el bloqueo (título, clave para no duplicarlo, quién lo
+resuelve). La solicitud queda «En espera» con su aprobación (`facturaciones.bloqueo_id`, tabla `facturacion_bloqueos`,
+migración 0148), no aparece en `facturacion_pendientes` ni despierta al agente, y el recuadro dice qué falta y quién lo
+resuelve. Avisa una vez a quien aprueba (por bloqueo) y a quien pidió cada factura.
+
+Se resuelve con «Ya se resolvió» en el recuadro (quienes aprueban), con `facturacion_bloqueos` (`resolver`) desde Claude
+(quienes aprueban, administradores y el agente) o con `POST /facturacion/bloqueos/:id/resolver`. Al resolverse, las
+solicitudes que lo esperaban siguen solas: las aprobadas se emiten sin volver a aprobar. El agente revisa los bloqueos
+abiertos en cada corrida (`facturacion_pendientes` los trae con `accion: revisar_bloqueo`) y los marca resueltos cuando
+comprueba que ya no frenan.
+
+**Error sin grabar.** Si `facturacion_resultado` llega con error y no se grabó nada en Finnegans (antes de
+`facturacion_emitiendo`, o después con `grabado: false`), la solicitud no se cierra: queda con el motivo y el botón «Ya está
+resuelto: reintentá» (una pregunta con `error: true`), con la aprobación guardada. Si se pudo haber grabado algo, se cierra
+con error como antes, para que una persona lo revise.
+
+## Bandeja «Facturación» (15/12/2026)
+
+Menú **Facturación** (en Operaciones, después de Entregas), con el número de lo que te toca. Todas las facturas en curso, cada una con quién tiene
+la pelota, en pestañas: **Te toca** (aprobar, contestar una pregunta o un error sin grabar), **Esperando aprobación** (la pediste
+y la tiene que aprobar otro: dice quién), **Con el agente** (en cola, revisando, aprobada o emitiendo), **En espera** (un
+bloqueo, y quién lo resuelve), **Emitidas hoy** y **Con error** (últimos 7 días, solo si es la última solicitud del pedido: si después se pidió de nuevo, no aparece). Tocando la fila se abre el pedido.
+
+Quién ve qué: quienes aprueban y los administradores, todas; el resto (Comercial, Back office), las que pidieron y las de sus
+pedidos, con el mismo alcance de «Qué ve». Producción, Logística y Marketing no tienen el menú.
+
+**Aprobar en lote**: quien aprueba puede tildar las propuestas sin nada que frene (sin avisos, sin cambios de ficha, sin traba
+nueva) y aprobarlas de una; cada una se aprueba con su huella, igual que en el pedido, y una que falle no frena a las demás.
+Las que tienen algo para mirar se aprueban desde el pedido. Rutas: `GET /facturacion/bandeja`, `GET /facturacion/bandeja/cuantos`,
+`POST /facturacion/aprobar-lote`. Conector: `facturacion_bandeja` (con `grupo` para filtrar); desde Claude se aprueba de a una
+con `facturar_pedido` (`accion: aprobar`), mirando antes la propuesta. Prueba: `test/facturacion-bandeja.test.mjs`.
+
+## Tarjeta corta en el pedido (15/12/2026)
+
+El recuadro «Facturación» del pedido dice primero, en una línea, quién tiene la pelota («Te toca aprobarla», «Esperando
+autorización: la autoriza …», «En espera», «Esperando una respuesta»), después un solo botón según el caso, y en hasta 3
+renglones por qué no salió sola (traba nueva, cambios de ficha, avisos que frenan o el control del Hub). Si el agente vuelve a
+proponer, la propuesta trae `que_cambio` (comprobante, cliente, CUIT, fecha, condición, importes y productos: «Total: $ 1.210 →
+$ 2.420») y es el primer renglón. La historia, la sesión del agente, «Urgente» y «Cancelar facturación» quedan plegados en
+«Historia y opciones». Prueba: `test/facturacion-tarjeta.test.mjs`.
+
 ## Avisos
 
-Por la campanita (`avisos.kind = 'facturacion'`): a quienes aprueban cuando se pide, cuando hay una propuesta y cuando
-vence una aprobación; a quien la pidió y a quienes aprueban cuando el agente pregunta, cuando se emite y cuando hay un
-error. En la línea de tiempo del pedido quedan una nota al pedirla y otra al emitirla.
+Por la campanita (`avisos.kind = 'facturacion'`), con las reglas del 15/12/2026 (pedido de Rodrigo: muchas notificaciones,
+explicaciones largas y sin saber qué quedaba pendiente):
+
+- **Uno solo por pedido y persona.** Cada aviso nuevo reemplaza a los anteriores de ese pedido: la campanita muestra el
+  estado de hoy; la historia queda en el recuadro del pedido.
+- **Solo a quien le toca hacer algo.** Pedir no avisa. A quienes aprueban: «Lista para aprobar · FC A · $ …», «Cambió la
+  propuesta: aprobala de nuevo», «Traba nueva: …», las preguntas y los errores. A quien la pidió: las preguntas, los
+  errores, «Emitida A-… · $ …» y, si el mail no salió, «Emitida A-…, pero el mail no salió: mandala vos».
+- **Una línea** (hasta 80 caracteres). El agente manda `titulo` en `facturacion_preguntar` y `resumen` en
+  `facturacion_resultado` (error); si no, el Hub toma la pregunta («¿…?») o la primera oración.
+- **Se resuelven solos.** Aprobar, contestar, pedir cambios, cancelar o emitir marcan leídos los avisos de facturación del
+  pedido para todos (y no salen por mail si todavía no salieron).
+- Arriba de la campanita, una línea: «Facturación: 2 para aprobar · 1 pregunta».
+
+En la línea de tiempo del pedido quedan una nota al pedirla y otra al emitirla.
 
 ## El agente
 

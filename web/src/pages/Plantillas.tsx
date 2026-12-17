@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CampoImagen, EditorMail, MARCA_DEFAULT, type Marca, type Plantilla } from './EditorMail';
 import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync } from '../lib';
+import { filaClic } from '../botones';
 import { Modal } from '../components';
 
 // Email marketing, parte 4 (src/worker/plantillas.ts, docs/EMAIL-MARKETING.md): plantillas de mail por bloques.
@@ -43,8 +44,8 @@ export function PlantillasPanel() {
             <thead><tr><th className="nosort">Nombre</th><th className="nosort">Asunto</th><th className="nosort num">Bloques</th><th className="nosort">Cambiada</th></tr></thead>
             <tbody>
               {ps.map((p) => (
-                <tr key={p.id} onClick={() => nav(`/marketing/plantillas/${p.id}`)} style={{ cursor: 'pointer' }}>
-                  <td><b>{p.nombre}</b></td>
+                <tr key={p.id} className="fila-clic" {...filaClic(() => nav(`/marketing/plantillas/${p.id}`))}>
+                  <td><Link to={`/marketing/plantillas/${p.id}`} className="fila-enlace" tabIndex={-1} onClick={(e) => e.stopPropagation()}><b>{p.nombre}</b></Link></td>
                   <td className="small">{p.asunto}</td>
                   <td className="num">{cuantos(p)}</td>
                   <td className="small muted">{fmtDate(p.updated_at)}{p.quien ? ` · ${p.quien}` : ''}</td>

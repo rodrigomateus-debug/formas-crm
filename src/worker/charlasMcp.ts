@@ -13,7 +13,7 @@ interface Tool {
 const admin = (u: User) => u.role === 'admin';
 const DATOS = {
   type: 'object',
-  description: 'Corrección antes de aprobar, según el tipo: etapa {stage_id}, cierre {fecha AAAA-MM-DD}, monto {monto}, proximo_paso y nota {texto}, tarea {titulo, vence AAAA-MM-DD o null}.',
+  description: 'Corrección antes de aprobar, según el tipo: etapa {stage_id, extra: {campo: valor} con los datos que pide la etapa, como motivo_de_cierre_perdido}, cierre {fecha AAAA-MM-DD}, monto {monto}, proximo_paso y nota {texto}, tarea {titulo, vence AAAA-MM-DD o null}.',
 };
 
 export const CHARLAS_TOOLS: Tool[] = [

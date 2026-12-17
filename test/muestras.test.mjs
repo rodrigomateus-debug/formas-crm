@@ -260,3 +260,29 @@ test('muestras: más de 30 días en el cliente, aviso a la dueña (una vez) y en
   assert.deepEqual((await mias(lu, `?empresa=${emp.id}`)).muestras.map((m) => m.id), [m2.id]);
   assert.equal((await mias(vera, `?empresa=${emp.id}`)).muestras.length, 0, 'Vera no la ve');
 });
+
+test('muestras: un encargo de Recorridos con un renglón «muestra» la crea o la ata a la de su OC', async () => {
+  const lola = await usuario('lola2', { profile: 'logistica' });
+  const cli = (await api('POST', '/records/company', { props: { name: `Cliente Encargo ${RUN}`, address: 'Calle Falsa 742', city: 'CABA' } }, vera)).data;
+  // Sin N° de OC: se crea, a nombre de quien pidió, en Formas (se lleva al cliente).
+  const e = await api('POST', '/recorridos/encargos', { fecha: '2099-02-01', destino: { company_id: cli.id }, llevar: [{ que: `Gorra muestra ${RUN}`, cant: 1, muestra: true }] }, vera);
+  assert.equal(e.status, 200, JSON.stringify(e.data));
+  const nueva = (await mias(vera, `?q=${encodeURIComponent(`Gorra muestra ${RUN}`)}`)).muestras;
+  assert.equal(nueva.length, 1); assert.equal(nueva[0].owner_id, vera.id); assert.equal(nueva[0].estado, 'en_formas'); assert.equal(nueva[0].empresa?.id, cli.id);
+  const v = (await api('GET', `/recorridos/muestras/${nueva[0].id}`, undefined, vera)).data;
+  assert.equal(v.viajes.length, 1); assert.equal(v.viajes[0].viaje, 'llevar_cliente'); assert.equal(v.viajes[0].id, e.data.id);
+  // Hecho: queda en el cliente.
+  await api('PATCH', `/recorridos/encargos/${e.data.id}`, { estado: 'hecho' }, lola);
+  assert.equal((await api('GET', `/recorridos/muestras/${nueva[0].id}`, undefined, vera)).data.estado, 'en_cliente');
+  // Con el N° de OC: se ata a esa muestra (la de Vera que vino de Finnegans), sin crear otra.
+  const m1 = deTx(await mias(vera), TX + 1);
+  const antes = (await mias(undefined)).muestras.length;
+  const e2 = await api('POST', '/recorridos/encargos', { fecha: '2099-02-02', destino: { nombre: `Proveedor X ${RUN}`, direccion: 'Calle 1 100, CABA' }, retirar: [{ que: 'Mochila', muestra: true, codigo: m1.oc.replace('OC ', '') }] }, vera);
+  assert.equal(e2.status, 200, JSON.stringify(e2.data));
+  assert.equal((await mias(undefined)).muestras.length, antes, 'no se creó otra');
+  const v1 = (await api('GET', `/recorridos/muestras/${m1.id}`, undefined, vera)).data;
+  assert.ok(v1.viajes.some((x) => x.id === e2.data.id && x.viaje === 'retirar_proveedor'));
+  // Un encargo sin renglón «muestra» no crea nada.
+  await api('POST', '/recorridos/encargos', { fecha: '2099-02-03', destino: { company_id: cli.id }, llevar: [{ que: `Sobre ${RUN}` }] }, vera);
+  assert.equal((await mias(undefined)).muestras.length, antes);
+});

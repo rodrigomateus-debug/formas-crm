@@ -51,6 +51,8 @@ before(async () => {
       propuestas: [
         { tipo: 'cierre', record_id: st.deal, tarea_id: null, stage_id: '', fecha: '2099-01-15', monto: null, texto: '', titulo: '', motivo: 'Dijo que cierra la semana que viene' },
         { tipo: 'etapa', record_id: st.deal, tarea_id: null, stage_id: st.etapa2, fecha: '', monto: null, texto: '', titulo: '', motivo: 'Ya mandó la propuesta' },
+        { tipo: 'etapa', record_id: st.perdido, tarea_id: null, stage_id: st.perdida, fecha: '', monto: null, texto: '', titulo: '', motivo: 'Se lo ganó otro por precio',
+          datos_etapa: [{ campo: 'motivo_de_cierre_perdido', valor: 'precio del producto' }, { campo: 'dealname', valor: 'no' }] },
         { tipo: 'tarea_hecha', record_id: null, tarea_id: st.tarea, stage_id: '', fecha: '', monto: null, texto: '', titulo: '', motivo: 'Ya llamó' },
         { tipo: 'nota', record_id: st.deal, tarea_id: null, stage_id: '', fecha: '', monto: null, texto: 'Prefieren botellas negras', titulo: '', motivo: 'Lo dijo' },
         { tipo: 'tarea', record_id: null, tarea_id: null, stage_id: '', fecha: '2099-01-10', monto: null, texto: '', titulo: `Cotizar mochilas a cliente nuevo ${RUN}`, motivo: 'Cliente nuevo' },
@@ -75,11 +77,17 @@ test('charla semanal: agenda, voz, propuestas y revisión', async () => {
   const meta = (await call('GET', '/meta')).data;
   const etapas = meta.pipelines.find((p) => p.id === 'default').stages.filter((s) => !s.is_closed);
   st.etapa2 = etapas[1].id;
+  // Cierre perdido pide el motivo (como en la pantalla).
+  st.perdida = meta.pipelines.find((p) => p.id === 'default').stages.find((s) => s.is_closed && !s.is_won && s.config?.required_props?.includes('motivo_de_cierre_perdido'))?.id;
+  assert.ok(st.perdida, 'el pipeline tiene una etapa perdida que pide el motivo');
 
   // Lo trabado de Vera: un negocio con la fecha de cierre vencida y una tarea vencida.
   const deal = await call('POST', '/records/deal', { props: { dealname: `Cotización ${RUN}`, pipeline: 'default', dealstage: etapas[0].id, amount: 500000, closedate: '2026-01-10', owner_id: vera.id } });
   assert.equal(deal.status, 201, JSON.stringify(deal.data));
   st.deal = deal.data.id;
+  const perdido = await call('POST', '/records/deal', { props: { dealname: `Perdido ${RUN}`, pipeline: 'default', dealstage: etapas[0].id, amount: 90000, closedate: '2026-01-12', owner_id: vera.id } });
+  assert.equal(perdido.status, 201, JSON.stringify(perdido.data));
+  st.perdido = perdido.data.id;
   const tarea = await call('POST', '/activities', { type: 'task', subject: `Llamar ${RUN}`, owner_id: vera.id, due_at: '2026-01-05T15:00:00.000Z', links: [st.deal] });
   assert.equal(tarea.status, 201, JSON.stringify(tarea.data));
   st.tarea = tarea.data.id;
@@ -158,8 +166,23 @@ test('charla semanal: agenda, voz, propuestas y revisión', async () => {
   assert.equal(charla.transcripcion.length, 4);
   assert.match(charla.resumen, /semana que viene/);
   const tipos = charla.propuestas.map((p) => p.tipo).sort();
-  assert.deepEqual(tipos, ['cierre', 'etapa', 'nota', 'tarea', 'tarea_hecha'], 'solo las válidas');
+  assert.deepEqual(tipos, ['cierre', 'etapa', 'etapa', 'nota', 'tarea', 'tarea_hecha'], 'solo las válidas');
   assert.ok(claude.pedidos.some((p) => p.datos.includes(`record_id ${st.deal}`) && p.datos.includes(`tarea_id ${st.tarea}`)));
+  // Claude ve lo que pide cada etapa, con las opciones.
+  assert.ok(claude.pedidos.some((p) => p.datos.includes('[pide motivo_de_cierre_perdido') && p.datos.includes('"Precio"')), 'la etapa perdida dice qué pide');
+
+  // Pasar a perdido: el motivo que dijo ya viene propuesto (por el nombre de la opción); lo que la etapa no pide, no.
+  const aPerdido = charla.propuestas.find((p) => p.tipo === 'etapa' && p.record_id === st.perdido);
+  assert.deepEqual(aPerdido.datos.extra, { motivo_de_cierre_perdido: 'Precio' });
+  // Sin motivo no pasa (el mismo control que la pantalla) y queda con error para corregir.
+  const sin = await call('POST', `/charlas/propuestas/${aPerdido.id}`, { accion: 'aprobar', datos: { extra: { motivo_de_cierre_perdido: '' } } }, comoVera);
+  assert.equal(sin.status, 400);
+  assert.match(sin.data.error, /Motivo de cierre perdido/);
+  // Con otro motivo elegido al revisar, pasa.
+  const con = await call('POST', `/charlas/propuestas/${aPerdido.id}`, { accion: 'aprobar', datos: { extra: { motivo_de_cierre_perdido: 'Sin respuesta' } } }, comoVera);
+  assert.equal(con.status, 200, JSON.stringify(con.data));
+  const dp = (await call('GET', `/records/deal/${st.perdido}`)).data.record;
+  assert.deepEqual([dp.props.dealstage, dp.props.motivo_de_cierre_perdido], [st.perdida, 'Sin respuesta']);
 
   // Otra vendedora no puede aprobar lo de Vera.
   const cierre = charla.propuestas.find((p) => p.tipo === 'cierre');

@@ -53,28 +53,46 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Documentos completo** (`documentosMcp.ts`): además de la biblioteca, enlaces y visitas, `documento_visitantes`,
   `convertir_visitante`, `documento_editar` (nombre, categoría o quitarlo: quien lo subió o admin), `documento_enlaces` y
   `desactivar_enlace_documento` (quien lo creó o admin). Subir el PDF y la tapa quedan en pantalla.
+- **Menú lateral** (`menuMcp.ts`): `menu_lateral` (cómo lo ve el usuario: grupos, orden y ocultas) y `menu_lateral_guardar`
+  (orden u ocultos de un grupo, o `volver_a_como_viene`). Cada uno solo el suyo y solo secciones de su perfil.
 - **Configuración** (`configuracionMcp.ts`): `configuracion`, solo para mirar y solo administradores (integraciones,
   Gmail, calendario, agente de facturación, remitos de Recorridos, usuarios y cuánto tiene cada uno). Cambiarla, los
   tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.
-- **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros), `produccion_editar` (estado, asignados,
+- **Producción** (`produccionMcp.ts`): `produccion` (el tablero, con filtros; los listos para avanzar primero y `para_avanzar`), `produccion_editar` (estado, asignados,
   proveedor, impresor, fechas, cantidad controlada; un artículo o todos sus talles; sale a ClickUp),
-  `produccion_agregar_pieza` (kits desglosados), `produccion_de_empresa` (lo que está en un proveedor o impresor) y
+  `produccion_editar_lote` (editar en lote: el mismo cambio en varios artículos o PDV, como la barra de selección de la
+  tabla; asignados con sumar o sacar; devuelve cuáles no y por qué),
+  `produccion_avisos_nuevos` (administradores: manda ya el aviso a Producción de los pedidos listos para avanzar y el recordatorio),
+  `produccion_agregar_pieza` (kits desglosados), `produccion_agregar_opcion` (un proveedor o impresor nuevo para la lista,
+  con la réplica apagada), `produccion_de_empresa` (lo que está en un proveedor o impresor) y
   `produccion_config` (unidades y réplica a ClickUp: mirarla Producción, cambiarla admin) y `produccion_mail_impresor`
-  (el mail al impresor armado para abrir en Gmail). La editan Producción y admin,
+  (el mail al impresor armado para abrir en Gmail) y `produccion_traer_pedidos` (el botón «Traer pedidos nuevos»: los
+  pedidos de venta nuevos de Finnegans y sus PDV, ya; una vez cada 2 minutos para todos). La editan Producción y admin,
   solo en las unidades que ya se trabajan en el CRM (todas, con la réplica apagada); Logística la mira; Ventas y
   Marketing no la tienen.
 - **Cronograma y Entregas** (`cronogramaMcp.ts`): `cronograma_semana`, `cronograma_ruta`, `cronograma_accion` (mover,
   hecho, colgar, enviado, bultos, chofer, hora, expreso, nota del día, sugerencia), `notas_logistica`, `remitos_pedido`,
-  `remitos_para_revisar` y `entrega_accion` (revisar remito, asignar renglón, finalizar o reabrir la entrega). Editan
+  `remitos_para_revisar`, `entrega_accion` (revisar remito, asignar renglón, finalizar o reabrir la entrega) y
+  `entregas_proximas_avisar` (admin: manda ya el aviso de las entregas de dentro de dos días hábiles). Editan
   Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
   Marketing no lo tiene.
+- **Hoy en el depósito** (`depositoMcp.ts`, perfil Depósito, 15/12/2026): `deposito_dia`, `deposito_chat`,
+  `deposito_chat_escribir` (solo el chat interno), `deposito_controlar` y `deposito_bultos` (16/12). Depósito, Logística,
+  Producción y admin. `deposito_para_verificar` y `deposito_verificar`: Logística y admin. Al Claude de alguien de
+  Depósito el conector le muestra solo las suyas ([DEPOSITO.md](DEPOSITO.md)).
 - **Conversación de las fichas y tareas** (`conversacionMcp.ts`): `conversacion_ficha`, `escribir_en_ficha` (con
   @menciones), `mensaje_ficha` (editar, borrar o reaccionar; solo los propios), `conversaciones` (la bandeja),
   `marcar_conversacion` (leída, no leída, seguir), `comentario_tarea` (editar o borrar los propios) y `tarea_leida`.
   Todos los perfiles, en las fichas que ven; «Solo mira» lee pero no escribe.
+  Chat interno de los pedidos: `escribir_en_ficha` y `marcar_conversacion` con `interno`, y `chat_interno_pedidos`
+  (los pedidos con chat interno y cuántos sin leer). Solo Producción, Logística, Depósito (por `deposito_chat`) y admin: al Claude de un comercial o de
+  Back office no le llega nada de eso (las mismas rutas lo filtran).
 - **Pedidos y Facturación** (`pedidosMcp.ts`): `pedido_detalle` (productos, razón social, direcciones, archivos y el
   recuadro Facturación), `negocio_datos_para_facturar`, `facturar_pedido` (pedir, responder al agente, pedir cambios,
-  urgente, cancelar; **aprobar sigue solo en la pantalla**), `razon_social_pedido`, `direcciones_pedido` y
+  urgente, cancelar; **aprobar sigue solo en la pantalla**), `razon_social_pedido`, `direcciones_pedido`,
+  `pedido_producto_tipo` (pasar un renglón a servicio o a producto; solo administradores),
+  `pedido_np_proveedor` (el NP del proveedor: uno general y uno por producto, que le gana al general; Marketing y Depósito no lo cargan; se ve con
+  `pedido_detalle` partes `np_proveedor` y en `produccion`, `cronograma_semana` y `deposito_dia`) y
   `pedido_sincronizar` («Sincronizar ahora» con Finnegans: si está pago, saldo, facturas y remito; mismo límite de 5 minutos). Mismos
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
 - **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
@@ -87,6 +105,11 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   recibe los avisos; administradores). Los mismos permisos que la
   pantalla (docs/PERFILES.md); Marketing no las tiene. Los archivos (fotos, videos) se suben desde la pantalla: el conector
   no recibe archivos.
+- **Vistas de las listas** (`vistasMcp.ts`, pedido de Rodrigo del 10/12/2026): `vistas` (las pestañas de Contactos,
+  Empresas, Negocios, Pedidos o Producción: «Todos», «Míos» y las vistas guardadas, con su configuración y link) y
+  `vista_guardar`, con el mismo modelo que «Guardar» en la pantalla: en una vista guardada la cambia (quien la creó o un
+  administrador); en «Todos» o «Míos» guarda cómo se abre esa pestaña para quien guarda (o la vuelve a como viene); sin
+  `vista` y con `nombre`, crea una vista nueva. Mismos perfiles que la pantalla. Borrar una vista queda en la pantalla.
 
 ## Todo el Hub desde Claude (regla del 04/12/2026)
 

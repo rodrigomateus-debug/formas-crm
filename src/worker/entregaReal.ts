@@ -7,7 +7,8 @@ import { atiende } from './alcance';
 // - la propiedad `fecha_entrega_real` del pedido («Fecha real de entrega») queda con el día nuevo, y por updateRecord el
 //   cambio queda en el historial y en la actividad (conversación) del pedido: de qué día a qué día, quién y cuándo;
 // - al comercial del pedido (su dueño y el de cada negocio vinculado, como avisarVendedoresPdv) y a su back office (quien
-//   lo atiende, `atiende`) les llega una notificación en el Hub y, a quien tiene «Avisos por mail», un mail.
+//   lo atiende, `atiende`) les llega una notificación en el Hub y un mail que dice bien claro de qué día a qué día pasó
+//   (desde el 15/12/2026, a todos, aunque no tengan prendido «Avisos por mail»: avisos.ts, ENTREGAS_SIEMPRE).
 // La «Fecha de entrega» pactada (`fecha_de_entrega`, la del pedido de venta de Finnegans) no se toca: es lo que se le
 // prometió al cliente, y la diferencia entre las dos es lo que se le avisa («+4 d»).
 //
@@ -17,8 +18,10 @@ import { atiende } from './alcance';
 
 const CERRADOS = ['entregados', 'anulado', 'anulada', 'cancelado'];
 const diaMes = (d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`;
-const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
-const conDia = (d: string) => `${DIAS[new Date(`${d.slice(0, 10)}T12:00:00Z`).getUTCDay()]} ${diaMes(d)}`;
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+// «jueves 17/12»: con el día de la semana entero, así no hay dudas en el aviso.
+export const diaLargo = (d: string) => `${DIAS[new Date(`${d.slice(0, 10)}T12:00:00Z`).getUTCDay()]} ${diaMes(d)}`;
+const conDia = diaLargo;
 
 // `undefined`: no hay nada abierto (todo entregado o anulado, o el pedido no está en producción): no se cambia.
 export async function fechaRealDe(db: D1Database, recordId: number): Promise<string | null | undefined> {
@@ -60,7 +63,8 @@ export interface CambioEntrega { record_id: number; antes: string | null; despue
 
 // Vuelve a calcular la fecha real de esos pedidos; donde cambió, la guarda (historial y actividad, a nombre de `ctx`) y
 // avisa. `por`: qué la cambió, para el texto del aviso («en el Cronograma», «en Producción»).
-export async function actualizarEntregaReal(env: Env, ctx: Ctx, recordIds: Iterable<number | null | undefined>, por: string): Promise<CambioEntrega[]> {
+// `avisar: false`: quien lo llama ya avisa por su lado (al dividir una entrega, el aviso dice las dos partes).
+export async function actualizarEntregaReal(env: Env, ctx: Ctx, recordIds: Iterable<number | null | undefined>, por: string, opts: { avisar?: boolean } = {}): Promise<CambioEntrega[]> {
   const db = env.DB;
   const out: CambioEntrega[] = [];
   for (const id of new Set([...recordIds].filter((x): x is number => Number.isInteger(x)))) {
@@ -73,7 +77,7 @@ export async function actualizarEntregaReal(env: Env, ctx: Ctx, recordIds: Itera
       const antes = typeof props.fecha_entrega_real === 'string' && props.fecha_entrega_real ? props.fecha_entrega_real.slice(0, 10) : null;
       if (antes === nueva) continue;
       await updateRecord(db, ctx, 'order', id, { fecha_entrega_real: nueva }, { system: true, strict: false });
-      out.push({ record_id: id, antes, despues: nueva, avisados: await avisarCambio(db, ctx, id, props, antes, nueva, por) });
+      out.push({ record_id: id, antes, despues: nueva, avisados: opts.avisar === false ? 0 : await avisarCambio(db, ctx, id, props, antes, nueva, por) });
     } catch (e) {
       // El movimiento ya quedó hecho: si falla esto, no se deshace (lo levanta el próximo cambio).
       console.error('entrega real', id, (e as Error).message);
@@ -89,14 +93,16 @@ async function avisarCambio(db: D1Database, ctx: Ctx, recordId: number, props: R
   if (!para.length) return 0;
   const pdv = await db.prepare("SELECT npdv, cliente FROM produccion WHERE es_pdv = 1 AND record_id = ? ORDER BY npdv LIMIT 1").bind(recordId).first<{ npdv: string | null; cliente: string | null }>();
   const pactada = typeof props.fecha_de_entrega === 'string' ? props.fecha_de_entrega.slice(0, 10) : null;
-  const que = despues && antes ? `Pasó del ${conDia(antes)} al ${conDia(despues)}`
+  const que = despues && antes ? `La entrega pasó del ${conDia(antes)} al ${conDia(despues)}`
     : despues ? `Quedó para el ${conDia(despues)}`
     : `Quedó sin fecha (era el ${conDia(antes!)})`;
   const detalle = [que, por, pactada && despues && pactada !== despues ? `pactada con el cliente: ${diaMes(pactada)}` : null,
     pdv?.npdv ? `PDV ${pdv.npdv}` : null, pdv?.cliente].filter(Boolean).join(' · ');
+  // Lo mismo, por partes, para el mail (avisos.ts, mailEntregas): antes, ahora, dónde se cambió y la pactada.
+  const datos = JSON.stringify({ antes, despues, por, pactada, npdv: pdv?.npdv ?? null, cliente: pdv?.cliente ?? null });
   const by = ctx.actor ? ctx.actor.userId : ctx.user.id;
-  await db.batch(para.map((u) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, 'entrega_fecha', ?, ?, ?)")
-    .bind(u, recordId, by ?? null, detalle.slice(0, 300))));
+  await db.batch(para.map((u) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle, datos) VALUES (?, 'entrega_fecha', ?, ?, ?, ?)")
+    .bind(u, recordId, by ?? null, detalle.slice(0, 300), datos)));
   return para.length;
 }
 

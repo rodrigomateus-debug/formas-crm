@@ -1,10 +1,13 @@
-import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, esMarketing, ladoComercial, useToast, useAsync, precargar, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
+  http, qs, useMeta, esVentas, esMarketing, esOperaciones, ladoComercial, useToast, useAsync, precargar, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
   type Activity, type CrmRecord, type Filter, type ObjectType, unidadesDe, unidadDeEmpresa, origenUnidad, unidadDeEquipo, type UnidadKey,
+  soloMira,
 } from '../lib';
+import { MarcasRelacion } from '../relacionMarcas';
+import { ChipFiltro, opcionMenu } from '../botones';
 import { Avatar, CreateRecord, Drawer, FilterRow, Modal, PropertyInput, StageSelect, describeFilter, filterableProps, opsFor } from '../components';
 import Board from './Board';
 import { Adjuntos, Saldo, SinFacturar } from './PropBoard';
@@ -18,7 +21,7 @@ import { CobroFilter, cobroDe, conCobro, QuickFilterBar, quickFilters, relacionD
 import { Select } from '../Select';
 import { BotonColapsar } from '../vistaControles';
 import { siFestejaPedido } from '../Chispin';
-import { BarraVista, PestanaNombre, ViewMenu, type CrearVista } from '../vistas';
+import { BarraVista, MenuFija, PestanaNombre, ViewMenu, nombreFija, useDefectoFijas, type CrearVista } from '../vistas';
 import { CeldaOc, CeldaProduccion, CeldaResponsable, FilasProductos, FlechaPedido, PREF_PRODUCTOS, productosCerradosAca, recordarProductosAca, urlArticulos, useEsperaCorta, useProduccionPedidos, useProductosAbiertos } from './PedidosProductos';
 
 const PIPE_KEY = 'crm.deals.pipeline';
@@ -41,6 +44,7 @@ interface ViewConfig {
   q?: string; groups: Filter[][]; columns: string[]; sort: string; dir: 'asc' | 'desc'; owner?: string; owners?: string[]; dates?: Record<string, string>; tags?: string[]; unidades?: string[];
   relacion?: string[];   // contactos y empresas: tipo de relación (sin elegir, solo clientes y prospectos; [] = todos)
   pipeline?: string; mode?: 'table' | 'board'; boardProp?: string; cardProps?: string[];
+  cerrados?: number;   // tablero de negocios: solo los cerrados en los últimos N días (sin dato, todos: todas las fechas)
   vacias?: boolean;   // tablero: colapsar las columnas vacías (se abren solas cuando reciben algo)
   widths?: Record<string, number>;   // ancho de cada columna (se arrastra el borde del encabezado)
   productos?: 'abiertos' | 'cerrados';   // pedidos: los productos de cada pedido a la vista o no (sin dato, lo de este navegador)
@@ -77,7 +81,7 @@ function ordenPestanas(guardado: string[] | null, vistas: SavedView[] | undefine
 
 // Columnas, orden y anchos de «Todos» y «Míos» (en este navegador). Los filtros no: cada vez que se entra, arrancan limpias.
 const storeKey = (t: ObjectType) => `crm.view.${t}`;
-const SIN_FILTROS = { groups: [] as Filter[][], owner: undefined, owners: [] as string[], dates: {}, tags: [] as string[], unidades: [] as string[], relacion: undefined };
+const SIN_FILTROS = { groups: [] as Filter[][], owner: undefined, owners: [] as string[], dates: {}, tags: [] as string[], unidades: [] as string[], relacion: undefined, cerrados: undefined };
 // Filtros de una vista: los avanzados (grupos O) más los rápidos (propietarios, fechas, etiquetas, unidades, relación) en
 // cada grupo.
 function gruposDeVista(c: ViewConfig, type: ObjectType) {
@@ -166,6 +170,7 @@ export default function ObjectIndex() {
 
 function IndexFor({ type }: { type: ObjectType }) {
   const { meta } = useMeta();
+  const soloMiraEmpresas = esOperaciones(meta.me);   // Producción y Logística en Empresas: solo proveedores e impresores, para mirar
   perfil.ventas = esVentas(meta.me);
   const toast = useToast();
   const [params, setParams] = useSearchParams();
@@ -182,6 +187,9 @@ function IndexFor({ type }: { type: ObjectType }) {
     try { localStorage.setItem(vistasKey, JSON.stringify(viewsRes.data)); } catch { /* sin almacenamiento */ }
   }, [viewsRes.data, viewsRes.loading, vistasKey]);
   const views = { ...viewsRes, data: viewsRes.data ?? vistasAca };
+  // «Todos» y «Míos» como los guardó cada uno («Guardar» parado en esas pestañas); sin nada guardado, limpias.
+  const defectos = useDefectoFijas<ViewConfig>(type);
+  const deFija = (k: string): ViewConfig => { const d = defectos.leer(k); return d ? withOwners({ ...loadLocal(type), q: undefined, ...SIN_FILTROS, ...d }) : limpia(type, k); };
   // Orden de las pestañas: el de cada usuario (viene en /meta) o, recién arrastradas, el nuevo.
   const [ordenGuardado, setOrdenGuardado] = useState<string[] | null>(() => ordenNuevo.get(type) ?? meta.orden_vistas?.[type]?.map(String) ?? null);
   const comercial = ladoComercial(meta.me);
@@ -194,7 +202,7 @@ function IndexFor({ type }: { type: ObjectType }) {
     const ses = vuelveALaLista() ? leerSesion(type) : null;
     const v = params.get('v') ?? ses?.v ?? pestanas[0];
     if (ses && ses.v === v) return { v, de: v, cfg: withOwners(ses.cfg), q: ses.q ?? '', mode: ses.mode as 'table' | 'board' | undefined, restaurada: true };
-    if (esFija(v)) return { v, de: v, cfg: limpia(type, v), q: '', mode: undefined, restaurada: false };
+    if (esFija(v)) { const c = deFija(v); return { v, de: v, cfg: c, q: c.q ?? '', mode: c.mode, pipeline: c.pipeline, restaurada: false }; }
     const sv = views.data?.find((x) => String(x.id) === v); // si ya se vieron las vistas en esta página
     return sv ? { v, de: v, cfg: deVista(type, sv), q: sv.config.q ?? '', mode: sv.config.mode, pipeline: sv.config.pipeline, restaurada: false }
       : { v, de: '', cfg: limpia(type, 'all'), q: '', mode: undefined, restaurada: false }; // la vista llega con las vistas
@@ -254,7 +262,11 @@ function IndexFor({ type }: { type: ObjectType }) {
   const setSelected = (s: Set<number>) => { setSelectedRaw(s); if (!s.size) setSelAll(false); };
   const toggleSel = (id: number) => { const s = new Set(selected); s.has(id) ? s.delete(id) : s.add(id); setSelected(s); setSelAll(false); };
   const [boardTotal, setBoardTotal] = useState<number>();
-  const [closedDays, setClosedDays] = useState(90);   // tablero de negocios: cuántos días de cerrados se ven
+  // Lo que el tablero agrega al total en la barra de abajo (activos y montos en pedidos, total y ponderado en negocios).
+  const [boardResumen, setBoardResumen] = useState<ReactNode>(null);
+  // Tablero de negocios: cuántos días de cerrados se ven. Por defecto todos (pedido de Rodrigo del 16/12/2026); se guarda en la vista.
+  const closedDays = cfg.cerrados ?? 0;
+  const setClosedDays = (n: number) => setCfg((c) => ({ ...c, cerrados: n > 0 ? n : undefined }));
   const [createDefaults, setCreateDefaults] = useState<Record<string, unknown> | undefined>();
   const [filterProp, setFilterProp] = useState<string>();
   const createIn = (d: Record<string, unknown>) => { setCreateDefaults(d); setShow('create'); };
@@ -311,12 +323,9 @@ function IndexFor({ type }: { type: ObjectType }) {
   const claseArrastre = (k: string) => `${arrastrando === k ? ' arrastrando' : ''}${marca?.k === k ? ` marca-${marca.lado}` : ''}`;
   const AYUDA_ORDEN = 'Arrastrala para cambiar el orden: la primera es la que se abre al entrar.';
 
-  // «Todos» y «Míos» recuerdan sus columnas, orden y anchos; la lista entera (con filtros), solo en esta pestaña del
-  // navegador, para encontrarla igual al volver de una ficha.
-  useEffect(() => {
-    if (!esFija(cfgDe)) return;
-    try { localStorage.setItem(storeKey(type), JSON.stringify({ ...cfg, q: undefined, ...SIN_FILTROS })); } catch { /* ignorar */ }
-  }, [cfg, cfgDe, type]);
+  // La lista entera (con filtros), solo en esta pestaña del navegador, para encontrarla igual al volver de una ficha.
+  // «Todos» y «Míos» ya no se guardan solas en el navegador al cambiarlas (las columnas de antes siguen valiendo de base):
+  // se guardan con «Guardar», como cualquier vista (pedido de Rodrigo del 10/12/2026).
   useEffect(() => {
     if (!cfgDe) return;
     try { sessionStorage.setItem(sesionKey(type), JSON.stringify({ v: cfgDe, cfg, q, mode } satisfies ListaComoQuedo)); } catch { /* ignorar */ }
@@ -376,17 +385,19 @@ function IndexFor({ type }: { type: ObjectType }) {
   };
   const applyViewConfig = (key: string) => {
     const v = views.data?.find((x) => String(x.id) === key);
-    const pipe = type === 'deal' && v?.config.pipeline && (v.config.pipeline === 'all' || meta.pipelines.some((p) => p.id === v.config.pipeline)) ? v.config.pipeline : null;
+    const fijaCfg = esFija(key) ? deFija(key) : undefined;
+    const conf = v?.config ?? fijaCfg;
+    const pipe = type === 'deal' && conf?.pipeline && (conf.pipeline === 'all' || meta.pipelines.some((p) => p.id === conf.pipeline)) ? conf.pipeline : null;
     if (pipe) { setPipelineSelRaw(pipe); try { localStorage.setItem(PIPE_KEY, pipe); } catch { /* ignorar */ } }
     // Un solo cambio del link: la vista, su modo (tabla o tablero) y su pipeline.
     setParams((p) => {
       vEnLink(key) ? p.set('v', key) : p.delete('v');
-      if (v?.config.mode) p.set('view', v.config.mode);
+      if (conf?.mode) p.set('view', conf.mode);
       if (pipe) p.set('pipeline', pipe);
       return p;
     }, { replace: true });
-    // Todos y Míos con sus columnas y sin filtros; una vista guardada, como está guardada.
-    if (esFija(key)) { setCfg(limpia(type, key)); setCfgDe(key); }
+    // Todos y Míos como los guardó cada uno (o con sus columnas y sin filtros); una vista guardada, como está guardada.
+    if (fijaCfg) { setCfg(fijaCfg); setQ(fijaCfg.q ?? ''); setCfgDe(key); }
     else if (v) { setCfg(deVista(type, v)); setQ(v.config.q ?? ''); setCfgDe(key); }
   };
   // Lo que se ve ahora, para guardar en una vista y saber si la vista abierta tiene cambios sin guardar (como HubSpot).
@@ -394,6 +405,7 @@ function IndexFor({ type }: { type: ObjectType }) {
     q, groups: cfg.groups, columns: cfg.columns, sort: cfg.sort, dir: cfg.dir, owners: cfg.owners ?? [], dates: cfg.dates ?? {}, tags: cfg.tags ?? [], unidades: cfg.unidades ?? [], mode,
     ...(cfg.relacion ? { relacion: cfg.relacion } : {}),
     ...(cfg.boardProp ? { boardProp: cfg.boardProp } : {}), ...(cfg.cardProps?.length ? { cardProps: cfg.cardProps } : {}), ...(cfg.vacias ? { vacias: true } : {}), ...(type === 'deal' ? { pipeline: pipelineSel } : {}),
+    ...(type === 'deal' && cfg.cerrados ? { cerrados: cfg.cerrados } : {}),
     ...(cfg.widths && Object.keys(cfg.widths).length ? { widths: cfg.widths } : {}),
     // Pedidos: se guarda lo que se ve (así una vista nueva armada desde «Todos» también lo recuerda).
     ...(type === 'order' ? { productos: productos.cerrados ? 'cerrados' as const : 'abiertos' as const } : {}),
@@ -404,34 +416,45 @@ function IndexFor({ type }: { type: ObjectType }) {
   const norm = (c: ViewConfig, base: ViewConfig) => JSON.stringify([
     c.q ?? '', c.groups ?? [], c.columns ?? base.columns, c.sort ?? base.sort, c.dir ?? base.dir, [...(c.owners ?? [])].sort(), c.dates ?? {}, [...(c.tags ?? [])].sort(), [...(c.unidades ?? [])].sort(), c.mode ?? base.mode,
     c.boardProp ?? base.boardProp ?? '', c.cardProps ?? [], type === 'deal' ? c.pipeline ?? base.pipeline : '', c.widths ?? {},
-    [...relacionDe(type, c.relacion)].sort(), !!c.vacias,
+    [...relacionDe(type, c.relacion)].sort(), !!c.vacias, type === 'deal' ? c.cerrados ?? 0 : 0,
     // Pedidos: los productos a la vista o no. La vista que no lo tiene guardado sigue a este navegador.
     type === 'order' ? c.productos ?? (prodAca[(c.mode ?? base.mode) === 'board' ? 'board' : 'table'] ? 'cerrados' : 'abiertos') : '',
   ]);
-  const dirty = !!activeSaved && cfgDe === activeView && norm(current, current) !== norm(withOwners(justSaved[activeSaved.id] ?? activeSaved.config), current);
-  // En «Todos» y «Míos» no hay qué guardar salvo los filtros: si se cambiaron, se ofrece guardarlos como vista nueva.
-  const filtersChanged = esFija(activeView) && cfgDe === activeView && JSON.stringify([cfg.groups, [...(cfg.owners ?? [])].sort(), cfg.dates ?? {}, cfg.tags ?? [], cfg.unidades ?? [], [...relacionDe(type, cfg.relacion)].sort()])
-    !== JSON.stringify([[], activeView === 'mine' ? ['me'] : [], {}, [], [], relacionDe(type, undefined)]);
-  const canSaveView = !!activeSaved && (activeSaved.user_id === meta.me.id || meta.me.role === 'admin');
+  // Contra qué se compara lo que se ve: la vista abierta como está guardada, o «Todos»/«Míos» como los guardó cada uno
+  // (o como vienen). «Guardar» se marca solo si hay diferencia (pedido de Rodrigo del 10/12/2026).
+  const referencia = activeSaved ? withOwners(justSaved[activeSaved.id] ?? activeSaved.config) : esFija(activeView) ? deFija(activeView) : undefined;
+  const dirty = !!referencia && cfgDe === activeView && norm(current, current) !== norm(referencia, current);
+  // «Todos» y «Míos» los guarda cada uno para sí; una vista guardada, quien la creó o un administrador.
+  const canSaveView = esFija(activeView) || (!!activeSaved && (activeSaved.user_id === meta.me.id || meta.me.role === 'admin'));
+  // Guarda la pestaña en la que se está parado, exactamente como se ve. Los errores los muestra la barra de abajo.
   const saveView = async () => {
+    if (esFija(activeView)) { await defectos.guardar(activeView, current); return; }
     if (!activeSaved) return;
-    try {
-      await http('PATCH', `/views/${type}/${activeSaved.id}`, { config: current });
-      setJustSaved((m) => ({ ...m, [activeSaved.id]: current }));
-      toast(`Vista «${activeSaved.name}» guardada`);
-      views.reload();
-    } catch (e) { toast((e as Error).message, true); }
+    await http('PATCH', `/views/${type}/${activeSaved.id}`, { config: current });
+    setJustSaved((m) => ({ ...m, [activeSaved.id]: current }));
+    views.reload();
+  };
+  const restablecerFija = async (k: string) => {
+    try { await defectos.borrar(k); toast(`«${nombreFija(k)}» vuelve a abrirse como viene`); applyView(k); } catch (e) { toast((e as Error).message, true); }
   };
   // Al llegar las vistas: se aplica la abierta (con lo último guardado); si se volvió de una ficha, queda como estaba.
+  // Después (al guardar, renombrar, crear o borrar otra) no se vuelve a aplicar: pisaba lo que se estaba cambiando y
+  // parecía que «Guardar» no terminaba de guardar. Solo si la vista cambió en otro lado y acá no se tocó nada.
+  const configVista = useRef<Record<string, string>>(Object.fromEntries((vistasAca ?? []).map((v) => [String(v.id), JSON.stringify(v.config)])));
   useEffect(() => {
     if (!views.data) return;
+    const antes = configVista.current;
+    configVista.current = Object.fromEntries(views.data.map((v) => [String(v.id), JSON.stringify(v.config)]));
     if (!esFija(activeView) && !vistaDe(activeView)) {
       // Ya no está (la borraron o dejaron de compartirla): se abre la primera pestaña.
       if (!views.loading) applyView(pestanas[0]);
       return;
     }
     if (restaurada.current) { if (!views.loading) restaurada.current = false; return; }
-    if (!esFija(activeView)) applyView(activeView);
+    if (esFija(activeView)) return;
+    const ahora = configVista.current[activeView], previa = antes[activeView];
+    const sinTocar = previa !== undefined && norm(current, current) === norm(withOwners(JSON.parse(previa)), current);
+    if (cfgDe !== activeView || (previa !== ahora && sinTocar && !justSaved[activeView])) applyView(activeView);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [views.data]);
 
@@ -517,21 +540,23 @@ function IndexFor({ type }: { type: ObjectType }) {
   // Los filtros propios de los pedidos van después de la unidad y el propietario (QuickFilterBar, `propios`).
   const propios = type === 'order' && (
     <>
-      <div className="qf"><button className={`btn qf-btn${sinNegocio ? ' on' : ''}`} aria-pressed={sinNegocio} onClick={toggleSinNegocio}
-        title="Pedidos que no están en ningún negocio (para control)">Sin negocio</button></div>
+      <div className="qf"><ChipFiltro on={sinNegocio} onClick={toggleSinNegocio}
+        title="Pedidos que no están en ningún negocio (para control)">Sin negocio</ChipFiltro></div>
       <CobroFilter value={cobroDe(cfg.groups)} onChange={(v) => setCfg((c) => ({ ...c, groups: conCobro(c.groups, v) }))} />
-      <div className="qf"><button className={`btn qf-btn${sinFacturar ? ' on' : ''}`} aria-pressed={sinFacturar} onClick={toggleSinFacturar}
-        title="Pedidos que en Finnegans tienen algo por facturar: sin factura o facturados en parte (los anulados y los que no tienen dato de Finnegans no entran)">Sin facturar</button></div>
-      <div className="qf"><button className={`btn qf-btn${faltanEntregas ? ' on' : ''}`} aria-pressed={faltanEntregas} onClick={toggleFaltan}
-        title="Pedidos a los que les falta entregar algo según sus remitos, con diferencias, o entregados sin remito">Faltan entregas</button></div>
+      <div className="qf"><ChipFiltro on={sinFacturar} onClick={toggleSinFacturar}
+        title="Pedidos que en Finnegans tienen algo por facturar: sin factura o facturados en parte (los anulados y los que no tienen dato de Finnegans no entran)">Sin facturar</ChipFiltro></div>
+      <div className="qf"><ChipFiltro on={faltanEntregas} onClick={toggleFaltan}
+        title="Pedidos a los que les falta entregar algo según sus remitos, con diferencias, o entregados sin remito">Faltan entregas</ChipFiltro></div>
     </>
   );
   // Ver lo terminado: en el tablero de negocios, cuántos días de cerrados se muestran (va en el lugar de «ver terminados»).
+  // Por defecto, todos los cerrados (todas las fechas); elegir un corte lo marca en color, como cualquier filtro puesto.
   const terminados = mode === 'board' && type === 'deal' && (
-    <Select className={`input${closedDays !== 90 ? ' on' : ''}`} style={{ width: 170 }} value={closedDays} onChange={(e) => setClosedDays(Number(e.target.value))} aria-label="Cerrados" title="Negocios cerrados que se muestran">
-      <option value={30}>Cerrados: 30 días</option>
-      <option value={90}>Cerrados: 90 días</option>
-      <option value={365}>Cerrados: 1 año</option>
+    <Select className={`input${closedDays > 0 ? ' on' : ''}`} style={{ width: 210 }} value={closedDays} onChange={(e) => setClosedDays(Number(e.target.value))} aria-label="Cerrados" title="Negocios cerrados (ganados y perdidos) que se muestran">
+      <option value={0}>Cerrados: todos</option>
+      <option value={365}>Cerrados: último año</option>
+      <option value={90}>Cerrados: últimos 90 días</option>
+      <option value={30}>Cerrados: últimos 30 días</option>
     </Select>
   );
   const quickBar = (
@@ -539,11 +564,11 @@ function IndexFor({ type }: { type: ObjectType }) {
     <QuickFilterBar type={type} propios={propios} terminados={terminados} owners={cfg.owners ?? []} dates={cfg.dates ?? {}} tags={cfg.tags ?? []} unidades={cfg.unidades ?? []} relacion={cfg.relacion} extra={cfg.groups.length > 0}
       onOwners={(owners) => setCfg((c) => ({ ...c, owners }))} onDates={(dates) => setCfg((c) => ({ ...c, dates }))} onTags={(tags) => setCfg((c) => ({ ...c, tags }))}
       onUnidades={(unidades) => setCfg((c) => ({ ...c, unidades }))} onRelacion={(relacion) => setCfg((c) => ({ ...c, relacion }))}
-      onClear={() => setCfg((c) => ({ ...c, owners: [], dates: {}, tags: [], unidades: [], groups: [], relacion: undefined }))}
+      onClear={() => setCfg((c) => ({ ...c, owners: [], dates: {}, tags: [], unidades: [], groups: [], relacion: undefined, cerrados: undefined }))}
       filtros={<button className={`btn qf-btn${nFilters ? ' on' : ''}`} onClick={() => setShow('filters')}><Icon name="filter" size={16} />Filtros{nFilters ? ` (${nFilters})` : ''}</button>}
       chips={cfg.groups.flatMap((g, gi) => g.map((f, fi) => (
         <span key={`${gi}-${fi}`} className="chip on">{gi > 0 && fi === 0 ? 'o ' : ''}{describeFilter(meta, type, f)}
-          <button aria-label="Quitar" onClick={() => setCfg((c) => ({ ...c, groups: c.groups.map((gg, i) => i === gi ? gg.filter((_, j) => j !== fi) : gg).filter((gg) => gg.length) }))}>×</button>
+          <button aria-label="Quitar este filtro" title="Quitar este filtro" onClick={() => setCfg((c) => ({ ...c, groups: c.groups.map((gg, i) => i === gi ? gg.filter((_, j) => j !== fi) : gg).filter((gg) => gg.length) }))}><Icon name="x" size={12} /></button>
         </span>
       )))} />
     </>
@@ -552,7 +577,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   // La barra de abajo (BarraVista): cuántos hay, el paginado de la tabla, y el nombre de la vista nueva o duplicada.
   const [crear, setCrear] = useState<CrearVista>('');
   const nombrar = { tipo: type, abierta: activeSaved, actual: current, onCerrar: () => setCrear(''),
-    onCreada: (id: number) => { views.reload(); setActiveView(String(id)); setCfgDe(String(id)); }, onRenombrada: () => views.reload() };
+    onCreada: (id: number) => { views.reload(); setActiveView(String(id)); setCfgDe(String(id)); setParams((p) => { p.set('v', String(id)); return p; }, { replace: true }); }, onRenombrada: () => views.reload() };
   const nTotal = mode === 'board' ? boardTotal ?? null : list.data?.total ?? null;
   const pager = (
     <div className="pager">
@@ -573,15 +598,15 @@ function IndexFor({ type }: { type: ObjectType }) {
   return (
     // En la tabla, la lista ocupa el alto que queda y se desplaza adentro, con sus dos barras siempre a mano (como HubSpot).
     <div className={`content${mode === 'table' ? ' list-fixed' : ''}`}>
+      {/* Cuántos hay (y el resto del resumen) va solo en la barra de abajo, no repetido en el título (pedido de Rodrigo del 10/12/2026). */}
       <div className="page-head">
         {type === 'deal' ? (
           <div className="pipe-head">
             <h1>Negocios</h1>
             <PipelineSwitcher value={mode === 'board' ? boardPipeline : pipelineSel} allowAll={mode === 'table'} onChange={setPipelineSel} />
-            {mode === 'table' && <span className="muted small num">{list.data ? `${list.data.total.toLocaleString('es-AR')} negocios` : ''}</span>}
           </div>
         ) : (
-          <h1>{OBJECTS[type].plural} <span className="muted small num">{list.data ? list.data.total.toLocaleString('es-AR') : ''}</span></h1>
+          <h1>{OBJECTS[type].plural}</h1>
         )}
         {(
           <div className="seg" role="group" aria-label="Vista">
@@ -591,8 +616,9 @@ function IndexFor({ type }: { type: ObjectType }) {
         )}
         {/* Perfil Ventas: no importa ni exporta listas (cuida la base de clientes). Exportar está en la barra de abajo. */}
         {/* Perfil Marketing: importa y crea contactos y empresas; los negocios los mira (src/worker/alcance.ts). */}
-        {!esVentas(meta.me) && !(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && <button className="btn" onClick={() => setShow('import')}><Icon name="upload" size={16} />Importar</button>}
-        {!(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && <button className="btn primary" onClick={() => setShow('create')}><Icon name="plus" size={16} />{OBJECTS[type].create}</button>}
+        {/* Producción y Logística: en Empresas solo miran los proveedores e impresores; los nuevos se agregan desde Producción (17/12/2026). */}
+        {!esVentas(meta.me) && !(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && !(soloMiraEmpresas && type === 'company') && <button className="btn" onClick={() => setShow('import')}><Icon name="upload" size={16} />Importar</button>}
+        {!(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && !(soloMiraEmpresas && type === 'company') && <button className="btn primary" onClick={() => setShow('create')}><Icon name="plus" size={16} />{OBJECTS[type].create}</button>}
       </div>
 
       {/* Las vistas (Todos, Míos, guardadas) y los filtros valen para la tabla y para el tablero, como en HubSpot.
@@ -602,7 +628,11 @@ function IndexFor({ type }: { type: ObjectType }) {
           const v = vistaDe(k);
           if (!v) return (
             <div key={k} className={`tab-wrap${activeView === k ? ' on' : ''}${claseArrastre(k)}`} {...arrastre(k)}>
-              <button className={`tab ${activeView === k ? 'on' : ''}`} onClick={() => applyView(k)} title={AYUDA_ORDEN}>{k === 'all' ? 'Todos' : 'Míos'}</button>
+              <button className={`tab ${activeView === k ? 'on' : ''}`} onClick={() => applyView(k)}
+                title={`${defectos.leer(k) ? 'Se abre como la guardaste (solo vos). ' : ''}${AYUDA_ORDEN}`}>{nombreFija(k)}</button>
+              {activeView === k && <MenuFija k={k} guardada={defectos.leer(k) !== undefined} onRestablecer={() => restablecerFija(k)}
+                onMover={(d) => moverPestana(k, d)} puedeIzq={i > 0} puedeDer={i < visibles.length - 1}
+                primera={i === 0} onPrimera={() => { guardarOrden([k, ...pestanas.filter((x) => x !== k)]); toast(`«${nombreFija(k)}» quedó primera: se abre al entrar`); }} />}
             </div>
           );
           // Renombrar o compartir: el nombre se cambia en la pestaña misma.
@@ -626,20 +656,20 @@ function IndexFor({ type }: { type: ObjectType }) {
           : <button className="tab add" onClick={() => setCrear('nueva')}>+ Agregar vista</button>}
       </div>
 
-      {selected.size > 0 && (
+      {/* Siempre montada: el resultado de una operación en lote queda a la vista aunque se limpie la selección. */}
+      {(
         <BulkBar type={type} sel={{ ids: selected, all: selAll }} total={mode === 'board' ? boardTotal : list.data?.total}
-          query={mode === 'board' ? { q: dq, groups: type === 'deal' ? (viewGroups.length ? viewGroups : [[]]).map((g) => [...g, { prop: 'pipeline', op: 'eq', value: boardPipeline }]) : viewGroups } : { q: dq, groups }}
+          query={mode === 'board' ? { q: dq, groups: viewGroups, ...(type === 'deal' ? { pipeline: boardPipeline, closed_days: closedDays } : {}) } : { q: dq, groups }}
           onSelectAll={() => setSelAll(true)} onClear={() => setSelected(new Set())}
           onDone={() => { setSelected(new Set()); list.reload(); setBoardKey((k) => k + 1); }} />
       )}
-      {sinVista ? <Cargando /> : mode === 'board' && type === 'deal' ? <Board closedDays={closedDays} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} pipelineId={boardPipeline} openId={preview?.id} onOpen={setPreview} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onCreate={createIn} reloadKey={boardKey} q={dq} groups={viewGroups}
+      {sinVista ? <Cargando /> : mode === 'board' && type === 'deal' ? <Board closedDays={closedDays} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} pipelineId={boardPipeline} openId={preview?.id} onOpen={setPreview} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onResumen={setBoardResumen} onCreate={createIn} reloadKey={boardKey} q={dq} groups={viewGroups}
         sort={cfg.sort} dir={cfg.dir} onSort={(sort, dir) => setCfg((c) => ({ ...c, sort, dir }))} tools={<>{quickBar}</>} onSearch={setQ} search={q} />
-        : mode === 'board' ? <PropBoard productos={type === 'order' ? productos : undefined} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} type={type} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onCreate={createIn} prop={cfg.boardProp}
+        : mode === 'board' ? <PropBoard productos={type === 'order' ? productos : undefined} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} type={type} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onResumen={setBoardResumen} onCreate={createIn} prop={cfg.boardProp}
           cardProps={cfg.cardProps} onCardProps={(cardProps) => setCfg((c) => ({ ...c, cardProps }))} onProp={(boardProp) => setCfg((c) => ({ ...c, boardProp }))} openId={preview?.id} onOpen={setPreview}
           reloadKey={boardKey} q={dq} groups={viewGroups} sort={cfg.sort} dir={cfg.dir} onSort={(sort, dir) => setCfg((c) => ({ ...c, sort, dir }))}
           tools={<>{quickBar}</>} onSearch={setQ} search={q} /> : <>
         <div className="toolbar">
-          <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar nombre, mail, teléfono…" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} /></div>
           {quickBar}
         </div>
         {/* Los controles de vista, en su propia fila: no se mezclan con los filtros. */}
@@ -647,6 +677,7 @@ function IndexFor({ type }: { type: ObjectType }) {
             {type === 'order' && <BotonColapsar on={productos.cerrados} onChange={(v) => productos.todos(!v)} label="Colapsar productos"
               title={productos.cerrados ? 'Mostrar los productos de cada pedido' : 'Ver solo los pedidos, sin sus productos'} />}
             <button type="button" className="btn qf-btn" onClick={() => setShow('columns')} title="Agregar o sacar columnas de la tabla"><Icon name="columns" size={14} />Columnas</button>
+            <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar nombre, mail, teléfono…" aria-label="Buscar" value={q} onChange={(e) => setQ(e.target.value)} /></div>
         </div>
 
         <div className={`table-wrap${list.fresh && !esperaProductos ? '' : ' cargando'}`} aria-busy={list.loading || esperaProductos}>
@@ -679,7 +710,7 @@ function IndexFor({ type }: { type: ObjectType }) {
                 <tr className={`${selected.has(r.id) ? 'sel' : ''}${abierto ? ' ped-con-arts' : ''}`}>
                   <td className="check"><input type="checkbox" aria-label={`Seleccionar ${r.name}`} checked={selected.has(r.id)} onChange={() => toggleSel(r.id)} /></td>
                   <td className="name">{type === 'company' || type === 'contact'
-                    ? <Link to={recordUrl(type, r.id)} className="with-logo" title={r.name}><Avatar name={r.name} type={type} domain={r.props.domain} email={r.props.email} /><span className="ellipsis">{r.name}</span>
+                    ? <Link to={recordUrl(type, r.id)} className="with-logo" title={r.name}><Avatar name={r.name} type={type} domain={r.props.domain} email={r.props.email} /><span className="ellipsis">{r.name}</span><MarcasRelacion props={r.props} small sinSoloCliente />
                       {/* Intermediario de compra (intermediarios.ts): compra a nombre de marcas, su venta es de ellas. */}
                       {type === 'company' && esIntermediario(r.props.intermediario) && <span className="tag info sm" title="Intermediario de compra: compra a nombre de marcas; su venta se suma a cada cliente final">Intermediario</span>}</Link>
                     : esPedidos ? <span className="ped-nombre"><FlechaPedido p={p} abierto={abierto} onToggle={() => productos.alternar(r.id)} nombre={r.name} /><Link to={recordUrl(type, r.id)} title={r.name} className="ellipsis">{r.name}</Link><SinFacturar r={r} /></span>
@@ -712,8 +743,10 @@ function IndexFor({ type }: { type: ObjectType }) {
       {show === 'filters' && <FiltersDrawer type={type} groups={cfg.groups} addProp={filterProp} onClose={() => { setShow(''); setFilterProp(undefined); }} onApply={(g) => { setCfg((c) => ({ ...c, groups: g })); setShow(''); setFilterProp(undefined); }} />}
       {show === 'columns' && <ColumnsModal type={type} columns={cfg.columns} onClose={() => setShow('')} onApply={(columns) => { setCfg((c) => ({ ...c, columns })); setShow(''); }} />}
       {show === 'import' && <ImportModal type={type} onClose={() => { setShow(''); list.reload(); }} />}
-      <BarraVista abierta={activeSaved} cambiada={dirty} filtrosCambiados={filtersChanged} puedeGuardar={canSaveView}
+      <BarraVista nombre={activeSaved ? activeSaved.name : nombreFija(activeView)} cambiada={dirty} puedeGuardar={canSaveView}
+        motivoNoPuede={activeSaved ? `«${activeSaved.name}» es de ${meta.users.find((u) => u.id === activeSaved.user_id)?.name ?? 'otra persona'}: solo quien la creó (o un administrador) la cambia. Guardala como vista nueva.` : undefined}
         total={nTotal == null ? null : `${nTotal.toLocaleString('es-AR')} ${nTotal === 1 ? OBJECTS[type].single.toLowerCase() : OBJECTS[type].plural.toLowerCase()}`}
+        resumen={mode === 'board' ? boardResumen : undefined}
         centro={mode === 'table' ? pager : undefined}
         onDescartar={() => applyView(activeView)} onGuardar={saveView}
         crear={crear} setCrear={setCrear} onRecargar={() => { list.reload(); setBoardKey((k) => k + 1); }}
@@ -746,7 +779,10 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
   const [at, setAt] = useState<DOMRect | null>(null);
   const [val, setVal] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
-  const shown = display !== undefined ? display : type === 'order' && col === 'hs_pipeline_stage' && record.props[col] ? <EtapaPedido value={record.props[col]} label={formatValue(meta, type, col, record.props[col])} />
+  const shown = display !== undefined ? display
+    // Tipo de relación y «Proveedor de»: las marcas de color (relacionMarcas.tsx).
+    : (col === 'tipo_de_relacion' || col === 'proveedor_de') && (type === 'company' || type === 'contact') ? <MarcasRelacion props={record.props} small />
+    : type === 'order' && col === 'hs_pipeline_stage' && record.props[col] ? <EtapaPedido value={record.props[col]} label={formatValue(meta, type, col, record.props[col], record.props)} />
     : col === 'unidad_de_negocio' && unidadesDe(meta, 'order', record.props).length ? <Unidades keys={unidadesDe(meta, 'order', record.props)} />
     : prop?.type === 'owner' && record.props[col] ? <UserChip id={record.props[col]} />
     : prop?.type === 'phone' && record.props[col] ? <WhatsAppLink phone={record.props[col]} />
@@ -758,7 +794,7 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
   if (col === 'estado_entrega' && record.props[col]) return <td title={record.props.falta_entregar ? `Falta: ${record.props.falta_entregar}` : undefined}><EstadoEntrega value={record.props[col]} /></td>;
   // Números y montos alineados a la derecha, como en la tabla del Design System.
   const numeric = !!prop && ['number', 'currency'].includes(prop.type);
-  if (meta.me.role === 'viewer' || !prop || prop.read_only || col === 'pipeline') return <td title={exact} className={numeric ? 'numcell' : undefined}>{shown}</td>;
+  if (soloMira(meta) || !prop || prop.read_only || col === 'pipeline') return <td title={exact} className={numeric ? 'numcell' : undefined}>{shown}</td>;
   const instant = ['owner', 'enum', 'bool'].includes(prop.type) || col === 'dealstage';
   const open = (e: React.MouseEvent) => { setVal(record.props[col]); setAt((e.currentTarget.closest('td') as HTMLElement).getBoundingClientRect()); };
   const save = async (v: unknown) => {
@@ -787,7 +823,7 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
             <div className="small" style={{ fontWeight: 600 }}>{prop.label}</div>
             {col === 'dealstage'
               ? <StageSelect value={String(val ?? '')} pipelineId={record.props.pipeline} onChange={(v) => save(v)} />
-              : <PropertyInput prop={prop} type={type} value={val} autoFocus onChange={(v) => (instant ? save(v) : setVal(v))} />}
+              : <PropertyInput prop={prop} type={type} value={val} autoFocus onChange={(v) => (instant ? save(v) : setVal(v))} registro={record.props} />}
             {!instant && (
               <div className="row" style={{ justifyContent: 'flex-end' }}>
                 <button type="button" className="btn sm" onClick={() => setAt(null)}>Cancelar</button>
@@ -806,21 +842,21 @@ function ColMenu({ label, sortable, filterable, first, last, onSort, onFilter, o
   onSort: (dir: 'asc' | 'desc') => void; onFilter: () => void; onMove: (d: number) => void; onRemove: () => void;
 }) {
   const [at, setAt] = useState<DOMRect | null>(null);
-  const pick = (fn: () => void) => (e: React.MouseEvent) => { e.stopPropagation(); setAt(null); fn(); };
+  const pick = (fn: () => void) => (e: React.SyntheticEvent) => { e.stopPropagation(); setAt(null); fn(); };
   return (
     <>
       <button className="col-menu" aria-label={`Opciones de la columna ${label}`} title="Opciones de la columna"
-        onClick={(e) => { e.stopPropagation(); setAt((e.currentTarget as HTMLElement).getBoundingClientRect()); }}>⋮</button>
+        onClick={(e) => { e.stopPropagation(); setAt((e.currentTarget as HTMLElement).getBoundingClientRect()); }}><Icon name="dots" size={14} /></button>
       {at && createPortal(
         <>
           <div className="cell-veil" onClick={() => setAt(null)} />
           <div className="popover cell-pop" style={{ top: at.bottom + 4, left: Math.min(at.left - 180, window.innerWidth - 240), minWidth: 220, padding: 6 }} onClick={(e) => e.stopPropagation()}>
-            {sortable && <div className="opt" onClick={pick(() => onSort('asc'))}>Ordenar de menor a mayor</div>}
-            {sortable && <div className="opt" onClick={pick(() => onSort('desc'))}>Ordenar de mayor a menor</div>}
-            {filterable && <div className="opt" onClick={pick(onFilter)}>Filtrar por esta columna</div>}
-            {!first && <div className="opt" onClick={pick(() => onMove(-1))}>Mover a la izquierda</div>}
-            {!last && <div className="opt" onClick={pick(() => onMove(1))}>Mover a la derecha</div>}
-            <div className="opt danger-text" onClick={pick(onRemove)}>Quitar columna</div>
+            {sortable && <div className="opt" {...opcionMenu(pick(() => onSort('asc')))}>Ordenar de menor a mayor</div>}
+            {sortable && <div className="opt" {...opcionMenu(pick(() => onSort('desc')))}>Ordenar de mayor a menor</div>}
+            {filterable && <div className="opt" {...opcionMenu(pick(onFilter))}>Filtrar por esta columna</div>}
+            {!first && <div className="opt" {...opcionMenu(pick(() => onMove(-1)))}>Mover a la izquierda</div>}
+            {!last && <div className="opt" {...opcionMenu(pick(() => onMove(1)))}>Mover a la derecha</div>}
+            <div className="opt danger-text" {...opcionMenu(pick(onRemove))}>Quitar columna</div>
           </div>
         </>, document.body)}
     </>
@@ -854,11 +890,11 @@ function FiltersDrawer({ type, groups, addProp, onClose, onApply }: { type: Obje
                 onChange={(nf) => setDraft(draft.map((gg, i) => i === gi ? gg.map((x, j) => j === fi ? nf : x) : gg))}
                 onRemove={() => setDraft(draft.map((gg, i) => i === gi ? gg.filter((_, j) => j !== fi) : gg))} />
             ))}
-            <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setDraft(draft.map((gg, i) => i === gi ? [...gg, blank()] : gg))}>+ Agregar filtro</button>
+            <button className="btn ghost sm agregar" style={{ alignSelf: 'flex-start' }} onClick={() => setDraft(draft.map((gg, i) => i === gi ? [...gg, blank()] : gg))}><Icon name="plus" size={14} />Agregar filtro</button>
           </div>
         </div>
       ))}
-      <button className="btn" onClick={() => setDraft([...draft, [blank()]])}>+ Agregar grupo (O)</button>
+      <button className="btn ghost sm agregar" onClick={() => setDraft([...draft, [blank()]])}><Icon name="plus" size={14} />Agregar grupo (O)</button>
     </Drawer>
   );
 }
@@ -898,7 +934,7 @@ function ColumnsModal({ type, columns, onClose, onApply }: { type: ObjectType; c
               <span className="grow ellipsis">{options.find((o) => o.name === c)?.label ?? c}</span>
               <button className="btn sm ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Subir">↑</button>
               <button className="btn sm ghost" disabled={i === sel.length - 1} onClick={() => move(i, 1)} aria-label="Bajar">↓</button>
-              <button className="btn sm ghost" onClick={() => setSel(sel.filter((x) => x !== c))} aria-label="Quitar">×</button>
+              <button className="btn sm ghost icon" onClick={() => setSel(sel.filter((x) => x !== c))} aria-label="Quitar la columna" title="Quitar la columna"><Icon name="x" size={14} /></button>
             </div>
           ))}
         </div>

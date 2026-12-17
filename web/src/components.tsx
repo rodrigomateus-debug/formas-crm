@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
@@ -6,6 +6,8 @@ import {
   userOf, userName, type User, safeUrl, whatsappUrl, fmtMoney, propietariosPosibles,
 } from './lib';
 import { Select, useFloating } from './Select';
+import { BotonRango, SelectorFecha, fechaCorta } from './Fecha';
+import { etapaUsada, nombreEtapaPedido } from './etapasPedido';
 
 // Las empresas muestran el favicon de su dominio y los contactos la foto de su mail, como en HubSpot; los usuarios, la
 // de su cuenta de Google (`photo`). Si no hay, las iniciales.
@@ -312,19 +314,54 @@ function scrollBehind(e: React.WheelEvent<HTMLDivElement>) {
   }
 }
 
-// Con un cuadro (Modal) encima, Escape cierra el cuadro y no la vista previa de atrás (el visor de bocetos, que se abre
-// solo al subir uno, cerraba todo). Los dos escuchan en `window` y el orden depende de cuál se registró último: si el
-// lateral va primero, ve que hay un cuadro abierto; si va después, el cuadro ya marcó la tecla (`defaultPrevented`).
-let modalesAbiertos = 0;
+// Cuadros y laterales abiertos, del de abajo al de arriba. Escape cierra solo el de arriba: con un cuadro encima de otro
+// (o de una vista previa), antes se cerraban todos de una. Una tecla que ya usó algo de adentro (un desplegable abierto
+// que se cierra con Escape) no cierra el cuadro. Al cerrarse, el foco vuelve a lo que lo abrió.
+const dialogos: object[] = [];
+function useEscapeArriba(onClose: () => void) {
+  const cerrar = useRef(onClose);
+  cerrar.current = onClose;
+  useEffect(() => {
+    const yo = {};
+    dialogos.push(yo);
+    const origen = document.activeElement;
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || dialogos[dialogos.length - 1] !== yo) return;
+      e.preventDefault();
+      cerrar.current();
+    };
+    window.addEventListener('keydown', tecla);
+    return () => {
+      window.removeEventListener('keydown', tecla);
+      dialogos.splice(dialogos.indexOf(yo), 1);
+      queueMicrotask(() => {
+        if (origen instanceof HTMLElement && origen.isConnected && (!document.activeElement || document.activeElement === document.body)) origen.focus({ preventScroll: true });
+      });
+    };
+  }, []);
+}
+
+// Cerrar un formulario de alta o edición (cruz, Cancelar, Escape o clic afuera) con algo escrito pregunta antes de
+// descartarlo; mientras guarda, no se cierra. `datos`: lo que se completa; `listo`: falso mientras llegan los datos
+// de un formulario de edición (lo primero que llega es «como estaba»). Devuelve la función para pasar como onClose.
+export function useCierreAlta(datos: unknown, guardando: boolean, onClose: () => void, listo = true) {
+  // Un campo que se completó y se volvió a vaciar cuenta como no tocado.
+  const actual = JSON.stringify(datos, (_, v) => (v == null || v === '' || (Array.isArray(v) && !v.length) ? undefined : v)) ?? '';
+  const original = useRef(listo ? actual : undefined);
+  useLayoutEffect(() => { if (listo && original.current === undefined) original.current = actual; }, [listo, actual]);
+  const cambiado = listo && original.current !== undefined && actual !== original.current;
+  return () => {
+    if (guardando) return false;
+    if (cambiado && !window.confirm('Hay cambios sin guardar. ¿Descartarlos y cerrar?')) return false;
+    onClose();
+    return true;
+  };
+}
 
 // `aside`: un panel pegado a la izquierda del lateral (la conversación del pedido en la vista previa). `actions`: botones
 // en la cabecera, antes de la cruz.
 export function Drawer({ title, onClose, children, footer, clear, aside, actions }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; clear?: boolean; aside?: ReactNode; actions?: ReactNode }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && !modalesAbiertos && onClose();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  useEscapeArriba(onClose);
   return (
     // Clic fuera del panel: se cierra (en todas las vistas previas y en los paneles laterales). Afuera, el mouse muestra
     // un círculo con una cruz. La rueda sigue moviendo la lista o el tablero de atrás.
@@ -341,12 +378,7 @@ export function Drawer({ title, onClose, children, footer, clear, aside, actions
 }
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
-  useEffect(() => { modalesAbiertos++; return () => { modalesAbiertos--; }; }, []);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  useEscapeArriba(onClose);
   return (
     <div className="overlay center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-label={title}>
@@ -358,9 +390,18 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   );
 }
 
+// Las etapas que se ofrecen para un pedido: las de su unidad, con su nombre. La que tiene ahora queda siempre (aunque su
+// unidad no la use), para no mostrar el desplegable vacío.
+function opcionesEtapa(options: Array<{ value: string; label: string }>, registro: Record<string, any>, actual: unknown) {
+  const u = [registro.unidad_de_negocio];
+  return options.filter((o) => o.value === String(actual ?? '') || etapaUsada(o.value, u)).map((o) => ({ ...o, label: nombreEtapaPedido(o.value, o.label, u) }));
+}
+
 // Campo de edición según el tipo de propiedad.
-export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar }: {
-  prop: Property; value: any; onChange: (v: any) => void; autoFocus?: boolean; type: ObjectType; onCerrar?: () => void;
+// `registro`: las propiedades del registro que se edita, si se tienen. En la etapa de un pedido, para ofrecer solo las
+// etapas de su unidad y con su nombre (etapasPedido.ts: Corporate sin anticipo y con «Pendiente de boceto u OC»).
+export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar, registro }: {
+  prop: Property; value: any; onChange: (v: any) => void; autoFocus?: boolean; type: ObjectType; onCerrar?: () => void; registro?: Record<string, any>;
 }) {
   const { meta } = useMeta();
   const v = value ?? '';
@@ -387,7 +428,9 @@ export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar
       return (
         <Select className="input" value={v} onChange={(e) => onChange(e.target.value || null)} autoFocus={autoFocus} onCerrar={onCerrar}>
           <option value="">—</option>
-          {(prop.type === 'bool' && !prop.options.length ? [{ value: 'true', label: 'Sí' }, { value: 'false', label: 'No' }] : prop.options)
+          {(prop.type === 'bool' && !prop.options.length ? [{ value: 'true', label: 'Sí' }, { value: 'false', label: 'No' }]
+            : type === 'order' && prop.name === 'hs_pipeline_stage' && registro ? opcionesEtapa(prop.options, registro, v)
+            : prop.options)
             .map((o) => <option key={o.value} value={o.value}>{type === 'order' && prop.name === 'hs_pipeline_stage' ? <><EtapaIcono value={o.value} />{o.label}</> : o.label}</option>)}
         </Select>
       );
@@ -517,6 +560,7 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
     return [...base, ...extra];
   }, [meta, type, stage]);
   const [busy, setBusy] = useState(false);
+  const cerrar = useCierreAlta({ form, picked }, busy, onClose);
   const set = (k: string, v: any) => setForm((f) => {
     const next = { ...f, [k]: v };
     if (k === 'pipeline') next.dealstage = firstStage(v);
@@ -559,8 +603,8 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
     }
   };
   return (
-    <Drawer title={OBJECTS[type].create} onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
+    <Drawer title={OBJECTS[type].create} onClose={cerrar} footer={<>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
       <button className="btn" disabled={busy} onClick={() => save(false)}>Crear</button>
       <button className="btn primary" disabled={busy} onClick={() => save(true)}>Crear y abrir</button>
     </>}>
@@ -568,7 +612,7 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
         <label key={p.name} className="field">{p.label}{p.required || stage?.config.required_props?.includes(p.name) ? ' *' : ''}
           {p.name === 'dealstage'
             ? <StageSelect value={form.dealstage} onChange={(v) => set('dealstage', v)} pipelineId={form.pipeline} only={pipeline?.config.rules?.create_stages} />
-            : <PropertyInput prop={p} type={type} value={form[p.name]} onChange={(v) => set(p.name, v)} />}
+            : <PropertyInput prop={p} type={type} value={form[p.name]} onChange={(v) => set(p.name, v)} registro={form} />}
         </label>
       ))}
       <div className="create-assoc">
@@ -594,7 +638,7 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
                   <span className="grow ellipsis">{r.name}</span>
                   {r.id === associateWith?.id
                     ? <span className="small muted">Desde la ficha</span>
-                    : <button className="btn sm ghost" aria-label={`Quitar ${r.name}`} onClick={() => quitar(t, r.id)}>Quitar</button>}
+                    : <button className="btn sm ghost danger" aria-label={`Quitar ${r.name}`} onClick={() => quitar(t, r.id)}>Quitar</button>}
                 </div>
               ))}
               {picking === t && (
@@ -615,7 +659,7 @@ export const OPS: Record<string, Array<[string, string]>> = {
   text: [['contains', 'contiene'], ['eq', 'es igual a'], ['neq', 'no es'], ['not_contains', 'no contiene'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
   enum: [['in', 'es alguno de'], ['not_in', 'no es ninguno de'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
   number: [['gte', 'mayor o igual a'], ['lte', 'menor o igual a'], ['eq', 'igual a'], ['between', 'entre'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
-  date: [['within_last', 'en los últimos (días)'], ['within_next', 'en los próximos (días)'], ['before_days_ago', 'hace más de (días)'], ['gte', 'desde'], ['lte', 'hasta'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
+  date: [['within_last', 'en los últimos (días)'], ['within_next', 'en los próximos (días)'], ['before_days_ago', 'hace más de (días)'], ['between', 'entre'], ['gte', 'desde'], ['lte', 'hasta'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
 };
 // Operadores que pueden venir de reglas o de la API aunque no estén en el desplegable de ese tipo de propiedad.
 const OP_WORDS: Record<string, string> = { eq: 'es', neq: 'no es', gt: 'mayor a', lt: 'menor a', gte: 'desde', lte: 'hasta', in: 'es alguno de', not_in: 'no es ninguno de' };
@@ -659,6 +703,7 @@ export function FilterRow({ type, f, onChange, onRemove }: { type: ObjectType; f
   const ops = opsFor(p);
   const needsValue = !['known', 'unknown'].includes(f.op);
   const opts = p ? optionsFor(meta, type, p) : [];
+  const esFecha = !!p && ['date', 'datetime'].includes(p.type);
   return (
     <div className="filter-row">
       <Select className="input" value={f.prop} onChange={(e) => {
@@ -673,10 +718,21 @@ export function FilterRow({ type, f, onChange, onRemove }: { type: ObjectType; f
       {needsValue ? (
         (f.op === 'in' || f.op === 'not_in') ? (
           <MultiPick options={opts} values={(f.values ?? []).map(String)} onChange={(values) => onChange({ ...f, values })} />
+        ) : f.op === 'between' && esFecha ? (
+          // Rango entre dos días con el calendario del Hub (15/12/2026); el «hasta» incluye todo ese día.
+          <BotonRango className="input fecha-btn" label="Elegir fechas" valor={f.value ? { desde: String(f.value).slice(0, 10), hasta: String(f.high ?? '').slice(0, 10) || undefined } : null}
+            onElegir={(r) => onChange({ ...f, value: r.desde, high: `${r.hasta}T23:59:59.999Z` })}>
+            {f.value ? `${fechaCorta(String(f.value).slice(0, 10))} al ${fechaCorta(String(f.high ?? '').slice(0, 10))}` : 'Elegir fechas'}<Icon name="calendar" size={14} />
+          </BotonRango>
+        ) : esFecha && ['gte', 'lte'].includes(f.op) ? (
+          <SelectorFecha className="input fecha-btn" label={f.op === 'gte' ? 'Desde' : 'Hasta'} valor={f.value ? String(f.value).slice(0, 10) : null}
+            onElegir={(v) => onChange({ ...f, value: v || undefined })}>
+            {f.value ? fechaCorta(String(f.value).slice(0, 10)) : 'Elegir día'}<Icon name="calendar" size={14} />
+          </SelectorFecha>
         ) : f.op === 'between' ? (
           <div className="row"><input className="input" value={String(f.value ?? '')} onChange={(e) => onChange({ ...f, value: e.target.value })} /><input className="input" value={String(f.high ?? '')} onChange={(e) => onChange({ ...f, high: e.target.value })} /></div>
         ) : (
-          <input className="input" type={p && ['date', 'datetime'].includes(p.type) && ['gte', 'lte'].includes(f.op) ? 'date' : 'text'} value={String(f.value ?? '')} onChange={(e) => onChange({ ...f, value: e.target.value })} />
+          <input className="input" type="text" value={String(f.value ?? '')} onChange={(e) => onChange({ ...f, value: e.target.value })} />
         )
       ) : <span />}
       <button className="btn ghost icon" onClick={onRemove} aria-label="Quitar filtro"><Icon name="x" size={16} /></button>
@@ -725,7 +781,10 @@ export function describeFilter(meta: Meta, type: ObjectType, f: Filter) {
   const p = propOf(meta, type, f.prop) ?? filterableProps(meta, type).find((x) => x.name === f.prop);
   const op = opsFor(p).find(([v]) => v === f.op)?.[1] ?? OP_WORDS[f.op] ?? f.op;
   const opts = p ? optionsFor(meta, type, p) : [];
-  const val = f.values ? f.values.map((v) => opts.find((o) => o.value === String(v))?.label ?? v).join(', ') : f.value ?? '';
+  const esFecha = !!p && ['date', 'datetime'].includes(p.type) && typeof f.value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(f.value);
+  const val = f.values ? f.values.map((v) => opts.find((o) => o.value === String(v))?.label ?? v).join(', ')
+    : esFecha && f.op === 'between' ? `${fechaCorta(String(f.value).slice(0, 10))} y ${fechaCorta(String(f.high ?? '').slice(0, 10))}`
+    : esFecha ? fechaCorta(String(f.value).slice(0, 10)) : f.value ?? '';
   return `${p?.label ?? f.prop} ${op} ${val}`.trim();
 }
 
@@ -755,6 +814,28 @@ export function EstadoEntrega({ value, title }: { value: unknown; title?: string
 const CIRCULO: Record<UnidadKey, string> = { shop: '/unidades/shop-circulo.png', corporate: '/unidades/corporate-circulo.png', noestres: '/unidades/noestres-circulo.png' };
 // «★ Evento» (pedido de Producción del 10/12/2026): el mismo chip en el Cronograma y en Producción, para que un pedido que
 // es un evento se vea igual en todo el Hub. Sale de tipo_de_pedido = EVENTO.
+// «Para avanzar · hace 2 días» (pedido de Rodrigo del 16/12/2026): el PDV de un pedido que el comercial pasó a «Listo
+// para producción» y que Producción todavía no avanzó (ningún producto se movió de «pdv»). Pasado un día hábil, en rojo.
+// `desde`: cuándo pasó a «Listo para producción» (ISO, o AAAA-MM-DD si nació así).
+export function ChipAvanzar({ desde }: { desde?: string | null }) {
+  const t = desde ? Date.parse(desde.length === 10 ? `${desde}T12:00:00-03:00` : desde) : NaN;
+  const ms = Number.isFinite(t) ? Date.now() - t : 0;
+  const horas = Math.floor(ms / 3_600_000), dias = habilesDesde(t);
+  // Corto («2 d», «5 h») para que entre al lado del comercial sin sumar renglones; el globito dice desde cuándo (17/12/2026).
+  const hace = !Number.isFinite(t) ? '' : horas < 1 ? 'recién' : horas < 24 ? `${horas} h` : `${Math.floor(horas / 24)} d`;
+  const tarde = dias >= 1;
+  return <span className={`chip-avanzar${tarde ? ' tarde' : ''}`}
+    title={`Listo para producción${Number.isFinite(t) ? ` desde el ${new Date(t).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''} y Producción todavía no lo avanzó: deja de estar marcado cuando un producto pasa a otro estado.${tarde ? ' Pasó más de un día hábil.' : ''}`}>
+    Para avanzar{hace ? ` · ${hace}` : ''}</span>;
+}
+// Días hábiles enteros (sin sábados ni domingos) desde `t` hasta ahora.
+function habilesDesde(t: number) {
+  if (!Number.isFinite(t)) return 0;
+  let n = 0;
+  for (let d = t + 86_400_000; d <= Date.now(); d += 86_400_000) { const w = new Date(d).getDay(); if (w !== 0 && w !== 6) n++; }
+  return n;
+}
+
 export function ChipEvento() {
   return <span className="cr-evento" title="El pedido es un evento"><svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M12 2l3 7 7 .6-5.3 4.7 1.7 7.2L12 17.8 5.6 21.5l1.7-7.2L2 9.6 9 9z" /></svg>Evento</span>;
 }

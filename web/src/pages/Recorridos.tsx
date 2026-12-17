@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Bultos } from '../bultos';
 import { useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, Icon, fmtRelative, Cargando, initials, atiende, tienePerfil, useDebounced, type CrmRecord } from '../lib';
-import { InfoTip, Modal, QuienPidio, alEsc } from '../components';
+import { http, qs, useMeta, useToast, Icon, fmtRelative, Cargando, AvisoError, initials, atiende, tienePerfil, useDebounced, type CrmRecord } from '../lib';
+import { InfoTip, Modal, QuienPidio, alEsc, useCierreAlta } from '../components';
 import { Select } from '../Select';
 import { SelectorFecha } from '../Fecha';
 import { lindo } from './Cronograma';
@@ -106,7 +106,8 @@ export default function RecorridosPage() {
     <div className={`content rc-page${tab === 'destinos' ? ' list-fixed' : ''}`}>
       <div className="page-head">
         <h1 className="rc-titulo">Recorridos <InfoTip label="Qué es Recorridos">Lo que necesitás que el chofer lleve o retire un día: muestras, un sobre, mercadería, un trámite. Elegí el destino y te decimos si ese día ya se va ahí.</InfoTip></h1>
-        {puede && <button type="button" className="btn primary" onClick={() => setNuevo({})}><Icon name="plus" size={16} />Nuevo encargo</button>}
+        {/* Una sola acción principal por pantalla: en Muestras y Destinos la principal es la de la pestaña. */}
+        {puede && <button type="button" className={`btn${tab === 'muestras' || tab === 'destinos' ? '' : ' primary'}`} onClick={() => setNuevo({})}><Icon name="plus" size={16} />Nuevo encargo</button>}
       </div>
       <div className="rc-tabs-fila">
       <div className="tabs" role="tablist">
@@ -175,8 +176,9 @@ function Agenda({ version, puede, onNuevo, onAbrir, onCambio }: { version: numbe
   const [error, setError] = useState('');
   const [buscar, setBuscar] = useState('');
   const [zona, setZona] = useState<Zona | 'otros' | null>(null);
-  useEffect(() => { http<{ hoy: string; dias: DiaAgenda[] }>('GET', `/recorridos/agenda${qs({ dias: 8 })}`).then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message)); }, [version]);
-  if (error) return <div className="aviso warn small">{error}</div>;
+  const [intento, recargar] = useState(0);
+  useEffect(() => { http<{ hoy: string; dias: DiaAgenda[] }>('GET', `/recorridos/agenda${qs({ dias: 8 })}`).then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message)); }, [version, intento]);
+  if (error) return <AvisoError mensaje={error} reintentar={() => recargar((n) => n + 1)} />;
   if (!datos) return <div className="empty plain">Cargando los próximos días…</div>;
   // «¿Es el mismo lugar?»: sus encargos van a la parada elegida, o quedan aparte y no se vuelve a preguntar.
   async function juntar(fecha: string, p: ParadaAgenda, con: SitioJuntar | null) {
@@ -196,15 +198,15 @@ function Agenda({ version, puede, onNuevo, onAbrir, onCambio }: { version: numbe
   return (
     <>
       <div className="toolbar rc-toolbar">
-        <div className="search" style={{ minWidth: 220, flex: '0 1 320px' }}><Icon name="search" />
-          <input className="input" placeholder="Buscar un lugar, una localidad o una zona" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar en los próximos días" />
-        </div>
         <div className="rc-zonas" role="group" aria-label="Zona">
           <button type="button" aria-pressed={!zona} className={!zona ? 'on' : ''} onClick={() => setZona(null)}>Todas</button>
           {[...ZONAS, 'otros' as const].filter(hayZona).map((z) => (
             <button key={z} type="button" data-z={z === 'otros' ? undefined : z} aria-pressed={zona === z} className={zona === z ? 'on' : ''} onClick={() => setZona(zona === z ? null : z)}>
               {z !== 'otros' && <i />}{z === 'otros' ? 'Sin zona' : nombreZona(z)}</button>
           ))}
+        </div>
+        <div className="search a-la-derecha" style={{ minWidth: 220, flex: '0 1 320px' }}><Icon name="search" />
+          <input className="input" placeholder="Buscar un lugar, una localidad o una zona" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar en los próximos días" />
         </div>
       </div>
       <div className="rc-dias">
@@ -306,11 +308,15 @@ export function ListaEncargos({ version, onAbrir }: { version: number; onAbrir: 
   const [historial, setHistorial] = useState(false);
   const [datos, setDatos] = useState<Encargo[] | null>(null);
   const [error, setError] = useState('');
+  const [intento, recargar] = useState(0);
   useEffect(() => {
+    // Con los filtros cambiando rápido, solo vale la respuesta del último.
+    let vigente = true;
     const hoy = hoyIso();
     http<{ encargos: Encargo[] }>('GET', `/recorridos/encargos${qs({ todos: todos ? '1' : undefined, estado: estado || undefined, desde: historial ? sumar(hoy, -182) : sumar(hoy, -14), hasta: sumar(hoy, 90) })}`)
-      .then((r) => { setDatos(r.encargos); setError(''); }, (e) => setError((e as Error).message));
-  }, [todos, estado, historial, version]);
+      .then((r) => { if (vigente) { setDatos(r.encargos); setError(''); } }, (e) => { if (vigente) setError((e as Error).message); });
+    return () => { vigente = false; };
+  }, [todos, estado, historial, version, intento]);
   const hoy = hoyIso();
   const grupos = useMemo(() => {
     const m = new Map<string, Encargo[]>();
@@ -336,7 +342,7 @@ export function ListaEncargos({ version, onAbrir }: { version: number; onAbrir: 
         <span className="grow" />
         <label className="small row" style={{ gap: 6 }}><input type="checkbox" checked={historial} onChange={(e) => setHistorial(e.target.checked)} />Últimos 6 meses</label>
       </div>
-      {error && <div className="aviso warn small">{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={() => recargar((n) => n + 1)} />}
       {!datos && !error && <Cargando />}
       {datos && !datos.length && <div className="empty plain">{todos ? 'No hay encargos con ese filtro.' : 'Todavía no cargaste encargos. Con «Nuevo encargo» le pedís algo al recorrido de un día.'}</div>}
       <div className="rc-lista">
@@ -520,15 +526,16 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
 
   const titulo = enc ? `Encargo a ${lindo(enc.destino)}` : 'Nuevo encargo';
   const pdvsDestino = pdvsDe(destino);
+  const cerrar = useCierreAlta({ destino, fecha, llevar, retirar, tipo, extra, aNombre }, ocupado, onClose, !id || !!enc);
   if (id && !enc) return <Modal title="Encargo" onClose={onClose}>{error ? <div className="aviso warn small">{error}</div> : <Cargando />}</Modal>;
   return (
-    <Modal wide title={titulo} onClose={onClose} footer={<>
+    <Modal wide title={titulo} onClose={cerrar} footer={<>
       {enc && editable && enc.estado !== 'cancelado' && <button type="button" className="btn ghost danger" disabled={ocupado} onClick={() => cambiarEstado('cancelado')}>Cancelar encargo</button>}
       {enc && organiza && enc.origen === 'hub' && enc.estado !== 'hecho' && <button type="button" className="btn ghost" disabled={ocupado} onClick={() => cambiarEstado('hecho')}><Icon name="check" size={14} />Marcar hecho</button>}
       {enc && enc.estado !== 'pendiente' && enc.origen === 'hub' && (organiza || (esSuyo && enc.estado === 'cancelado')) && <button type="button" className="btn ghost" disabled={ocupado} onClick={() => cambiarEstado('pendiente')}>Volver a pendiente</button>}
       {enc && enc.origen === 'hub' && enc.llevar.length + enc.retirar.length > 0 && <button type="button" className="btn ghost" onClick={() => abrirRemito(enc.id, toast)}><Icon name="printer" size={14} />{enc.remito ? `Remito ${enc.remito}` : 'Remito de traslado'}</button>}
       <span className="grow" />
-      <button type="button" className="btn" onClick={onClose}>{editable ? 'Cancelar' : 'Cerrar'}</button>
+      <button type="button" className="btn" onClick={cerrar}>{editable ? 'Cancelar' : 'Cerrar'}</button>
       {editable && <button type="button" className="btn primary" disabled={ocupado || !destino} onClick={guardar}>{enc ? 'Guardar' : 'Cargar encargo'}</button>}
     </>}>
       <div className="rc-modal">
@@ -640,7 +647,7 @@ export function ElegirDestino({ sug, onElegir, autoFocus = true }: { sug: Sugere
             <label className="field">Dirección<input className="input" value={suelto.direccion} onChange={(e) => setSuelto({ ...suelto, direccion: e.target.value })} placeholder="Calle y altura, localidad" /></label>
           </div>
           <label className="small row"><input type="checkbox" checked={suelto.guardar} onChange={(e) => setSuelto({ ...suelto, guardar: e.target.checked })} />Guardarlo en Destinos (para la próxima)</label>
-          <div className="acciones"><button type="button" className="btn sm ghost" onClick={() => setOtro(false)}>Cancelar</button>
+          <div className="acciones"><button type="button" className="btn sm" onClick={() => setOtro(false)}>Cancelar</button>
             <button type="button" className="btn sm primary" disabled={!suelto.direccion.trim()} onClick={() => onElegir({ tipo: 'suelto', key: 'd', nombre: suelto.nombre.trim() || suelto.direccion.trim(), direccion: suelto.direccion.trim(), detalle: null, lugar_id: null, company_id: null, ...{ guardar: suelto.guardar } } as DestinoOpcion)}>Usar esta dirección</button></div>
         </div>
       ) : <button type="button" className="cr-link" onClick={() => setOtro(true)}><Icon name="plus" size={12} />Otro lugar (una dirección que no está en la base)</button>}

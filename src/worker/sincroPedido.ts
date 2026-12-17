@@ -54,7 +54,7 @@ async function informe(env: Env, token: string, b: Budget, nombre: string, param
   throw new Error(`Finnegans ${nombre}: ${error}`);
 }
 // Los informes por fecha van de a 31 días, como en el script.
-async function porTramos(env: Env, token: string, b: Budget, nombre: string, params: Record<string, string>, desde: string, hasta: string) {
+export async function porTramos(env: Env, token: string, b: Budget, nombre: string, params: Record<string, string>, desde: string, hasta: string) {
   const filas: Array<Record<string, any>> = [];
   for (let d = desde; d <= hasta; d = sumarDias(d, 31)) {
     const h = sumarDias(d, 30) < hasta ? sumarDias(d, 30) : hasta;

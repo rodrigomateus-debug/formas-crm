@@ -608,7 +608,7 @@ export default function CronogramaRuta({ fecha, semana, hoy, resumen, onFecha, o
                     <div className="cr-ubicar">
                       <span>{p.lat == null ? <>El número <b>{i + 1}</b> está en el centro del mapa: arrastralo hasta donde queda <b>{lindaDireccion(p.direccion!)}</b>.</> : <>Arrastrá el número <b>{i + 1}</b> en el mapa hasta donde queda de verdad.</>} Vale para esta dirección en todas las rutas.{p.punto_manual ? ' Ya tiene una ubicación corregida a mano.' : ''}</span>
                       <div className="acciones">
-                        <button type="button" className="btn sm ghost" onClick={() => setUbicando(null)}>Cancelar</button>
+                        <button type="button" className="btn sm" onClick={() => setUbicando(null)}>Cancelar</button>
                         {p.punto_manual && <button type="button" className="btn sm ghost" onClick={() => rebuscar(p)}>Volver a buscar en el mapa</button>}
                         <button type="button" className="btn sm primary" disabled={ubicando.lat == null} onClick={() => fijar(p)}>Guardar ubicación</button>
                       </div>
@@ -725,7 +725,7 @@ function OtroLugar({ titulo = 'De dónde sale este recorrido', onElegir, onCance
       <label>{titulo}<input className="input sm" autoFocus value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Nombre del lugar o dirección" /></label>
       {lugares.length > 0 && <ul className="cr-lugares">{lugares.map((l) => <li key={l.id}><button type="button" onClick={() => onElegir({ nombre: l.nombre, direccion: l.direccion })}><b>{l.nombre}</b><span>{l.direccion}</span></button></li>)}</ul>}
       <div className="acciones">
-        <button type="button" className="btn sm ghost" onClick={onCancelar}>Cancelar</button>
+        <button type="button" className="btn sm" onClick={onCancelar}>Cancelar</button>
         {/\d/.test(texto) && texto.length > 5 && <button type="button" className="btn sm" onClick={() => onElegir({ nombre: texto, direccion: texto })}>Usar «{texto}» como dirección</button>}
       </div>
     </div>
@@ -756,7 +756,7 @@ function JuntarCon({ p, paradas, numero, ocupado, onElegir, onCancelar }: {
         ))}
         {!lista.length && <li className="muted small" style={{ padding: '6px 9px' }}>Ninguna parada coincide.</li>}
       </ul>
-      <div className="acciones"><button type="button" className="btn sm ghost" onClick={onCancelar}>Cancelar</button></div>
+      <div className="acciones"><button type="button" className="btn sm" onClick={onCancelar}>Cancelar</button></div>
     </div>
   );
 }
@@ -784,7 +784,7 @@ function PorExpreso({ p, expresos, onListo }: { p: Parada; expresos: Array<{ id:
         </Select></label>
       <label>Número de guía (se puede cargar después)<input className="input sm" value={guia} onChange={(e) => setGuia(e.target.value)} maxLength={80} /></label>
       <div className="acciones">
-        <button type="button" className="btn sm ghost" onClick={onListo}>Cancelar</button>
+        <button type="button" className="btn sm" onClick={onListo}>Cancelar</button>
         {p.expreso && <button type="button" className="btn sm ghost" onClick={() => guardar('')}>Va directo al cliente</button>}
         <button type="submit" className="btn sm primary" disabled={!expreso}>Guardar</button>
       </div>
@@ -807,7 +807,7 @@ function FijarHora({ p, llega, aMano, onGuardar, onCancelar }: { p: Parada; lleg
       <span className="muted small">{ayudaHora(modo)} El recorrido se ordena solo para cumplirla, junto con las demás horas fijadas.</span>
       {aMano && <span className="cr-ojo small"><Icon name="alert" size={12} />Este recorrido está ordenado a mano: al guardar se vuelve a ordenar solo y se pierde ese orden.</span>}
       <div className="acciones">
-        <button type="button" className="btn sm ghost" onClick={onCancelar}>Cancelar</button>
+        <button type="button" className="btn sm" onClick={onCancelar}>Cancelar</button>
         {p.pactada && <button type="button" className="btn sm ghost" disabled={ocupado} onClick={() => guardar(null)}>Sacar la hora</button>}
         <button type="submit" className="btn sm primary" disabled={ocupado || !ok}>Fijar la hora</button>
       </div>

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { ETAPA_ANTICIPO, nombreEtapaPedido } from './etapasPedido';
 
 // ---------- Tipos compartidos con el Worker ----------
 
@@ -24,7 +25,7 @@ export interface Pipeline { id: string; label: string; display_order: number; te
 export interface User { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; photo_url?: string | null; deleted_at?: string | null; superadmin?: number; direccion?: number;
   ve?: string; ve_usuarios?: string; gerencia_team?: number | null }
 // Perfiles: el área de cada usuario (por ahora todos ven todo; más adelante cada uno va a ver lo suyo). Permisos: qué puede hacer.
-export const PROFILE_LABEL: Record<string, string> = { admin: 'Admin', comercial: 'Comercial', backoffice: 'Back office', produccion: 'Producción', logistica: 'Logística', marketing: 'Marketing' };
+export const PROFILE_LABEL: Record<string, string> = { admin: 'Admin', comercial: 'Comercial', backoffice: 'Back office', produccion: 'Producción', logistica: 'Logística', marketing: 'Marketing', deposito: 'Depósito' };
 // Varios perfiles (pedido de Rodrigo del 20/11/2026): el principal y los extra. Del lado comercial, Comercial y Back office;
 // del de operaciones, Producción y Logística. Quien tiene de los dos lados tiene las pantallas de los dos (src/worker/alcance.ts).
 type ConPerfil = Pick<User, 'profile' | 'role'> & { perfiles?: string | null };
@@ -33,12 +34,15 @@ export function perfilesDe(u: Pick<User, 'profile'> & { perfiles?: string | null
   try { const a = JSON.parse(u.perfiles || '[]'); if (Array.isArray(a)) lista = a; } catch { /* sin lista: el de profile */ }
   const ok = [...new Set(lista.filter((p): p is string => typeof p === 'string' && p in PROFILE_LABEL))];
   if (u.profile !== 'admin' && ok.includes('marketing')) return ['marketing'];   // Marketing va solo, como Admin
+  if (u.profile !== 'admin' && ok.includes('deposito')) return ['deposito'];     // Depósito también
   return u.profile === 'admin' || !ok.length ? [u.profile] : ok;
 }
 export const tienePerfil = (u: Pick<User, 'profile'> & { perfiles?: string | null }, p: string) => perfilesDe(u).includes(p);
 export const nombresPerfiles = (u: Pick<User, 'profile'> & { perfiles?: string | null }) => perfilesDe(u).map((p) => PROFILE_LABEL[p] ?? p).join(' + ');
 // Del lado comercial (Comercial o Back office, no administradores): sus listas arrancan en «Míos».
 export const ladoComercial = (u: ConPerfil) => u.role !== 'admin' && perfilesDe(u).some((p) => p === 'comercial' || p === 'backoffice');
+// Chat interno de los pedidos (como equipoInterno de src/worker/alcance.ts): Producción, Logística y admin; Back office no.
+export const equipoInterno = (u: ConPerfil) => u.role === 'admin' || tienePerfil(u, 'produccion') || tienePerfil(u, 'logistica') || tienePerfil(u, 'deposito');
 const ladoOperaciones = (u: ConPerfil) => u.role !== 'admin' && perfilesDe(u).some((p) => p === 'produccion' || p === 'logistica');
 // Back office: las personas que atiende (las de «Qué ve» → «Lo de estas personas»): ve y edita lo de ellas, se lo asigna y
 // carga a su nombre.
@@ -72,13 +76,20 @@ export const soloLogistica = (u: ConPerfil) => !ladoComercial(u) && u.role !== '
 // Marketing (pedido de Rodrigo del 01/12/2026): contactos, empresas y negocios de todos (los negocios, para mirar), Documentos y
 // las consultas por WhatsApp; sin pedidos ni operaciones. Va solo. Lo controla el servidor (src/worker/alcance.ts, esMarketing).
 export const esMarketing = (u: ConPerfil) => u.role !== 'admin' && tienePerfil(u, 'marketing');
+// Depósito (pedido de Rodrigo del 15/12/2026): la mesa de producción y depósito. Ve solo «Hoy en el depósito» (web/src/deposito),
+// en la compu, la tablet y el celular. Va solo. Lo controla el servidor (src/worker/alcance.ts y deposito.ts).
+export const esDeposito = (u: ConPerfil) => u.role !== 'admin' && tienePerfil(u, 'deposito');
 // Etiqueta de color con regla: se pone sola a los registros que cumplen sus filtros (en los pipelines elegidos).
 export interface Tag { id: number; name: string; color: string; object_type: ObjectType; description: string; rule: { groups?: Filter[][]; pipelines?: string[] } }
 export interface Meta {
   // superadmin: quien está en la sesión puede «Ver como»; real_user: mirando como otro, quién es en realidad.
   superadmin?: boolean; real_user?: { id: number; name: string; email: string; photo_url: string | null };
   me: User & { deal_pipelines?: string[] }; properties: Property[]; pipelines: Pipeline[]; users: User[]; teams: Array<{ id: number; name: string }>; tags: Tag[]; key_props?: Partial<Record<ObjectType, string[]>>;
-  orden_vistas?: Partial<Record<ObjectType, Array<number | string>>> }
+  orden_vistas?: Partial<Record<ObjectType, Array<number | string>>>;
+  // Cómo guardó cada uno sus pestañas «Todos» y «Míos» (vistas.tsx, useDefectoFijas): por tipo de lista y pestaña.
+  vistas_defecto?: Record<string, { all?: unknown; mine?: unknown }>;
+  // El menú lateral a gusto de cada uno (MenuLateral.tsx): orden y secciones ocultas por grupo.
+  menu?: Record<string, { orden: string[]; ocultos: string[] }> }
 // unidad: la unidad de negocio de un contacto (la de su empresa), que manda el servidor en las listas.
 export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; tags?: number[]; unidad?: UnidadCalculada }
 export interface Activity {
@@ -438,7 +449,14 @@ export function formatValue(meta: Meta, type: ObjectType, name: string, value: u
     case 'date': return fmtDate(value);
     case 'datetime': return fmtDate(value, true);
     case 'bool': return value === 'true' ? 'Sí' : value === 'false' ? 'No' : String(value);
-    case 'enum': return p.options.find((o) => o.value === value)?.label ?? String(value);
+    case 'enum': {
+      // A una comercial de Corporate el anticipo no le llega entre las opciones (api.ts, propiedadesDe): si igual ve un
+      // pedido en esa etapa (de otra unidad), su nombre.
+      const label = p.options.find((o) => o.value === value)?.label
+        ?? (type === 'order' && name === 'hs_pipeline_stage' && value === ETAPA_ANTICIPO ? '$ Pendiente de Anticipo' : String(value));
+      // La etapa de un pedido se llama distinto según su unidad (etapasPedido.ts): con el pedido a mano, la de su unidad.
+      return type === 'order' && name === 'hs_pipeline_stage' && props ? nombreEtapaPedido(value, label, [props.unidad_de_negocio]) : label;
+    }
     case 'multienum': return String(value).split(';').map((v) => p.options.find((o) => o.value === v)?.label ?? v).join(', ');
     default: return String(value);
   }
@@ -513,8 +531,9 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], key?: string)
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
-    setState((s) => ({ ...s, loading: true }));
-    fn().then((data) => { if (key) recordar(key, data); if (alive) setState({ data, loading: false, key }); })
+    // Al reintentar se borra el error anterior. Una respuesta que llega tarde (ya se pidió otra cosa) no se guarda.
+    setState((s) => ({ ...s, loading: true, error: undefined }));
+    fn().then((data) => { if (alive) { if (key) recordar(key, data); setState({ data, loading: false, key }); } })
       .catch((e) => alive && setState((s) => ({ ...s, error: (e as Error).message, loading: false, key })));
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -522,7 +541,7 @@ export function useAsync<T>(fn: () => Promise<T>, deps: unknown[], key?: string)
   const otro = key !== undefined && state.key !== key;
   const guardado = otro && memoria.has(key) ? (memoria.get(key) as T) : undefined;
   return {
-    ...state, data: guardado ?? state.data, loading: state.loading || otro,
+    ...state, data: guardado ?? state.data, error: otro ? undefined : state.error, loading: state.loading || otro,
     fresh: !otro || guardado !== undefined, reload: () => setTick((x) => x + 1),
   };
 }
@@ -537,6 +556,9 @@ export function useDebounced<T>(value: T, ms = 300) {
 
 const paths: Record<string, string> = {
   bag: 'M5 8h14l-1.2 12.1a1 1 0 0 1-1 .9H7.2a1 1 0 0 1-1-.9zM9 8V6.5a3 3 0 0 1 6 0V8',
+  pausa: 'M9 5v14M15 5v14',
+  achicar: 'M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7',
+  agrandar: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
   briefcase: 'M3 8h18v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM8 8V5.5A1.5 1.5 0 0 1 9.5 4h5A1.5 1.5 0 0 1 16 5.5V8M3 13h18',
   smile: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01',
   home: 'M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
@@ -569,6 +591,7 @@ const paths: Record<string, string> = {
   dots: 'M5 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2ZM12 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2ZM19 11a1 1 0 1 0 0 2a1 1 0 1 0 0-2Z',
   history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2',
   merge: 'M6 3v6a6 6 0 0 0 6 6h6M18 15l-3-3M18 15l-3 3M6 21v-4',
+  tijera: 'M6 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM20 4 8.12 15.88M14.47 14.48 20 20M8.12 8.12 12 12',
   trash: 'M4 7h16M10 11v6M14 11v6M5 7l1 13h12l1-13M9 7V4h6v3',
   external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9',
@@ -581,6 +604,10 @@ const paths: Record<string, string> = {
   chevron: 'M15 18l-6-6 6-6',
   down: 'M6 9l6 6 6-6',
   updown: 'M8 9l4-4 4 4M8 15l4 4 4-4',
+  // Tema (TemaBoton.tsx): sol = claro, luna = oscuro, pantalla = automático (como el sistema); «theme» = alto contraste.
+  sol: 'M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  luna: 'M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z',
+  pantalla: 'M3 4h18v12H3zM8 20h8M12 16v4',
   theme: 'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18zM12 3v18M12 3a9 9 0 0 1 0 18',
   timer: 'M10 2h4M12 14l3-3M12 22a8 8 0 1 0 0-16 8 8 0 0 0 0 16Z',
   chat: 'M4 5h16v11H10l-5 4v-4H4z',
@@ -588,6 +615,8 @@ const paths: Record<string, string> = {
   clip: 'M20.5 11.5l-8.2 8.2a5 5 0 0 1-7.1-7.1l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7l-8.5 8.5a1.7 1.7 0 0 1-2.4-2.4l7.8-7.8',
   eye: 'M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15.5 9.5h.01',
+  lock: 'M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  camera: 'M4 8h3.5L9 6h6l1.5 2H20v11H4zM12 16.5a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
   reply: 'M9 15l-5-5 5-5M4 10h10a6 6 0 0 1 6 6v3',
   send: 'M4 12l16-8-6 16-2.5-6.5z',
   at: 'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM16 12v1.5a2.5 2.5 0 0 0 5 0V12a9 9 0 1 0-3.5 7.1',
@@ -599,6 +628,13 @@ const paths: Record<string, string> = {
   pin: 'M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z',
   alert: 'M12 4l9 16H3zM12 10v4M12 17h.01',
   star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z',
+  // Una llave: el código de ingreso del perfil Depósito.
+  key: 'M8 15a4 4 0 1 1 3.5-6M11.5 9H21l-2 2.5 2 2.5h-3l-1.5-1.5L15 14h-3.5M8 13.5h.01',
+  // Una caja: los bultos.
+  box: 'M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5l9 4.5 9-4.5M12 12v9',
+  // Flechas de lo que sale y lo que entra del depósito.
+  sale: 'M5 12h14M13 6l6 6-6 6',
+  entra: 'M19 12H5M11 6l-6 6 6 6',
   vector: 'M5 19C7 9 17 9 19 19M3.5 17.5h3v3h-3zM17.5 17.5h3v3h-3zM10.5 5.5h3v3h-3zM12 8.5v3',
 };
 // Con tamaño fijo no se achica nunca: en una fila flex, al lado de un texto largo con «…», el navegador le sacaba ancho
@@ -612,22 +648,48 @@ export function Icon({ name, size }: { name: keyof typeof paths | string; size?:
   );
 }
 
-// ---------- Cargando: el isotipo de Formas animado ----------
-// La cinta del logo se dibuja por el contorno, se rellena y se borra, en loop, mientras el círculo «respira».
-// «chico» va dentro de un renglón o panel; «pantalla» ocupa toda la ventana (la primera carga del CRM).
-// La cinta del isotipo (el moño de Formas): también son los anteojos de Chispín (Chispin.tsx).
+// ---------- Cargando: el logo del Hub («Módulos») animado ----------
+// Los cuatro bucles del logo del Hub (el de la app instalable, web/public/hub-512.png), sin la placa azul: cada bucle se
+// dibuja con una línea, se rellena, aparece el verde y el logo gira de a cuartos de vuelta; después se apaga y vuelve a
+// empezar (opción «C» que eligió Rodrigo el 17/12/2026).
+// «chico» va dentro de un renglón o panel; «pantalla» ocupa toda la ventana (la primera carga del Hub).
 export const CINTA = 'M595.71,272.9c-21.44-30.93-47.87-48.56-76.44-50.98-30.49-2.56-62.21,11.97-91.74,42.09-32.04,32.68-54.15,72.92-74.21,113.41-1.31,2.64-5.04,2.63-6.35,0-19.71-39.86-41.64-79.25-72.76-111.79-30.79-32.2-64.09-47.13-96.27-43.3-31.6,3.8-59.71,25.57-81.3,62.95-19.14,33.15-23.2,63.88-12.07,91.33,18.28,45.06,72.87,68.93,115.46,81.01,48.52,13.77,99.38,20.76,149.93,20.76,22.91,0,45.76-1.44,68.28-4.32,59.23-7.6,137.99-25.25,176.82-66.17,35.1-37,35.33-84.94.64-134.99ZM284.99,406.59c-27.92-3.87-56.29-9.12-82.88-18.35-33.03-11.47-51.1-23.78-55.26-37.61-3.33-11.08,1.9-25.73,15.54-43.55,8.97-11.71,17.27-17.96,24.67-18.59.44-.04.89-.05,1.35-.05,7.97,0,18.02,5.73,30.66,17.46,28.16,26.14,48.88,62.27,66.92,99.32.34.69-.24,1.49-1,1.39ZM553.14,350.63c-4.15,13.84-22.23,26.14-55.26,37.61-26.59,9.23-54.96,14.48-82.88,18.35-.76.11-1.34-.69-1-1.39,18.04-37.05,38.76-73.18,66.92-99.32,12.64-11.73,22.7-17.46,30.66-17.46.46,0,.91.02,1.35.05,7.4.63,15.7,6.89,24.67,18.59,13.64,17.82,18.87,32.47,15.54,43.55Z';
+const HUB_BUCLE = 'M-5-5C-49-4-122-9-158-48C-205-98-125-191-69-176C-23-164-4-86-5-5Z';
+const HUB_HUECO = 'M-42-42C-48-84-67-131-86-131C-103-131-132-100-131-86C-129-67-85-48-42-42Z';
+// En el orden en que se dibujan: arriba a la derecha (el verde del logo), abajo a la derecha, abajo a la izquierda y
+// arriba a la izquierda.
+const HUB_GIROS = [90, 180, 270, 0];
 export function Cargando({ texto = 'Cargando…', chico, pantalla }: { texto?: string; chico?: boolean; pantalla?: boolean }) {
   return (
     <div className={`formas-loader${chico ? ' chico' : ''}${pantalla ? ' pantalla' : ''}`} role="status" aria-live="polite">
-      <svg viewBox="0 0 700 700" aria-hidden="true">
-        <circle className="halo" cx="350" cy="350" r="350" />
-        <circle className="fondo" cx="350" cy="350" r="350" />
-        <path className="cinta" d={CINTA} pathLength={1} />
+      <svg viewBox="0 0 512 512" aria-hidden="true">
+        <g transform="translate(256 256)">
+          <g className="giro">
+            {HUB_GIROS.map((g, i) => (
+              <g key={g} className={`modulo m${i}`} transform={`rotate(${g})`}>
+                <path className="bucle" fillRule="evenodd" d={HUB_BUCLE + HUB_HUECO} />
+                {i === 0 && <path className="lleno" d={HUB_BUCLE} />}
+                <path className="trazo" d={HUB_BUCLE} pathLength={1} />
+                <path className="trazo" d={HUB_HUECO} pathLength={1} />
+              </g>
+            ))}
+          </g>
+        </g>
       </svg>
       {texto && <span className="t">{texto}</span>}
     </div>
   );
+}
+
+// Solo para mirar: rol «Solo mira» o un superadmin usando «Ver como» (el servidor rechaza cualquier cambio en los dos
+// casos). La pantalla esconde lo que no se puede hacer en vez de dejarlo tocar y contestar con un error.
+export const soloMira = (meta: Pick<Meta, 'me' | 'real_user'>) => !!meta.real_user || meta.me.role === 'viewer';
+
+// Una carga que falló: el motivo y «Reintentar», en vez de quedar en blanco o con un texto suelto.
+export function AvisoError({ mensaje, reintentar }: { mensaje: string; reintentar: () => void }) {
+  return <div className="aviso bad fallo-carga" role="alert">
+    <span>{mensaje}</span><button type="button" className="btn sm" onClick={reintentar}>Reintentar</button>
+  </div>;
 }
 
 export const ACTIVITY_LABEL: Record<Activity['type'], string> = {
@@ -667,9 +729,11 @@ export function teamsOf(u: User | undefined): number[] {
   return [u.team_id, ...extra].filter((t): t is number => t != null);
 }
 const FINNEGANS_UNIDAD: Record<string, UnidadKey> = { 'formas shop': 'shop', corporate: 'corporate', noestres: 'noestres' };
+// La unidad que sale del propietario es una sola: la de su equipo principal, aunque esté en varios (15/12/2026).
 const delPropietario = (meta: Meta, owner: unknown): UnidadKey[] => {
   const u = owner == null || owner === '' ? undefined : meta.users.find((x) => x.id === Number(owner));
-  return [...new Set(teamsOf(u).map(unidadDeEquipo).filter((k): k is UnidadKey => !!k))];
+  const k = unidadDeEquipo(u?.team_id);
+  return k ? [k] : [];
 };
 export type UnidadOrigen = 'manual' | 'compras' | 'propietario';
 export interface UnidadCalculada { keys: UnidadKey[]; origen: UnidadOrigen | null; empresa?: boolean }

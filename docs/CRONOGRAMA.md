@@ -42,7 +42,12 @@ parada del mismo lugar en la ruta del día.
   pasar una tarjeta a otro día de la semana se suelta en su pestaña. Link: `/cronograma?vista=dia&dia=AAAA-MM-DD`.
   En el día, cada producto con **su foto** (la misma del pedido y de Producción, por el SKU: `fotosDeArticulos`) y todos
   a la vista (en la semana siguen los tres primeros), y arriba el total de bultos del día.
-- **Mover**: arrastrar la tarjeta a otro día (o el ícono de calendario, para el celular) escribe la fecha en ClickUp en
+- **Acciones de la tarjeta, al pie** (pedido de Rodrigo del 10/12/2026: arriba tapaban «Cliente» y el nombre): el nombre va
+  entero arriba y las acciones en la fila del pie, a la derecha del chofer y los bultos (si no entran, bajan a su propia
+  línea): remito de traslado (egresos), anotaciones, dividir, «No se pudo hacer» y el círculo de hecho. Lo menos usado va
+  en el **«⋯»**: el horario y «Pasar a otro día…» (abre el calendario ahí mismo). En los encargos, igual: anotaciones,
+  «⋯» con «Pasar a otro día…» y el círculo. Solo para quien edita el Cronograma (Logística, Producción y administradores).
+- **Mover**: arrastrar la tarjeta a otro día (o «⋯» → «Pasar a otro día…», para el celular) escribe la fecha en ClickUp en
   el momento. Si ClickUp no lo acepta, no cambia nada. En las entregas la fecha queda en cada artículo que se movió; la
   del PDV se mueve solo si se movieron todos sus artículos abiertos (pasar uno a otro día no arrastra a los demás). Lo que
   estaba marcado hecho y se pasa a otro día vuelve a pendiente.
@@ -103,7 +108,7 @@ parada del mismo lugar en la ruta del día.
   que se entrega, se anula o se queda sin fecha en ClickUp sale solo. Los encargos no se cuelgan (se pasan de día o se
   cancelan). Tabla `cronograma_colgados` (migración `0095`), `colgados` y `colgarMovimiento` en `cronograma.ts`,
   `POST /api/cronograma/colgar` con `{ ids, tipo, motivo }`.
-- **Horario desde la tarjeta, también como rango** (pedido de Producción, Rodrigo del 19/11/2026): el reloj de cada
+- **Horario desde la tarjeta, también como rango** (pedido de Producción, Rodrigo del 19/11/2026): «⋯» → horario de cada
   tarjeta que es parada abre «Horario»: **Entre las… y las…**, A las, Antes de las o Desde las. Es la misma hora fijada de
   la Ruta del día (`cronograma_horas`, con `hasta` para el rango; migración `0097`): vale para toda la parada de ese día,
   el recorrido se ordena solo para cumplirla y el chofer la ve en su app.
@@ -145,6 +150,24 @@ parada del mismo lugar en la ruta del día.
   (`hechoPorLugar`). Si ClickUp no acepta la fecha, el lugar vuelve a donde estaba. En la ficha del pedido, cada lugar
   dice qué día va o si ya se entregó. Mover la entrega entera (por ejemplo desde «listos sin fecha») pasa a ese día todos
   los lugares que faltan. Lo que cambien a mano en ClickUp no mueve los lugares que ya tienen día propio.
+- **Dividir una entrega** (Logística, Rodrigo 10/12/2026): un pedido que sale en varias veces **al mismo lugar**, en días
+  distintos (falta un producto del proveedor, el cliente no recibe todo junto…). En la tarjeta de la entrega, el botón de la
+  tijera abre «Dividir la entrega»: de cada artículo, cuánto sale ese día; lo demás pasa al día elegido, con un motivo.
+  Por dentro es lo mismo que los varios lugares: una fila más de `entrega_direcciones` con la misma dirección
+  (`dividida_de`, `motivo`, `dividida_por`, `dividida_at`; migración `0144`) y sus `entrega_cantidades`; la que se divide
+  queda con lo que no pasó. Si el pedido no tenía dirección cargada se usa la de la ruta (la escrita, la de Finnegans o la de
+  la empresa). Cada parte tiene su día, su parada (y con ella el chofer de ese día), su «hecho» y sus Colgados; la tarjeta
+  dice «Entrega 1 de 2». El artículo queda «parcial entregado» hasta que salen todas, su fecha es la de la última que
+  falta y la «Fecha real de entrega» del pedido se actualiza con su aviso. Todos los artículos del pedido tienen que estar
+  atados a su renglón (si no, no se sabe a qué parte va cada uno). La tarjeta «Entrega» del pedido no la toma como dirección
+  repetida. `POST /api/cronograma/dividir` con `{ ids, dir?, desde, fecha, motivo, cantidades: [{ id, cantidad }] }`
+  (cantidad: lo que pasa al otro día). Lo usan Logística, Producción y los administradores; en el conector,
+  `cronograma_accion` con `accion: dividir`.
+  **Avisos** (kind `entrega_parte`, en el Hub y por mail a todos, aunque no tengan «Avisos por mail»: ver «Mail claro de los cambios de entrega»): al comercial del pedido (dueño y
+  dueños de los negocios vinculados) y a su back office, cuando se divide la entrega (qué sale, qué pasa a otro día y por
+  qué; la «Fecha real de entrega» cambia sin su aviso aparte) y cada vez que sale una parte y falta otra (qué salió y qué
+  falta, con su día). Vale también para un pedido repartido en varios lugares. Con la última parte no hay aviso de parte:
+  es el de «Entrega completada». En la tarjeta «Entrega» del pedido, cada parte dice «Entrega N», qué lleva y si salió.
 - **Cantidad enviada (demasía)**: en ingresos, retiros y egresos (no en las entregas al cliente), la cantidad de cada
   producto se toca para anotar la que realmente va o llega («110», con «+10 de más» al lado) y por qué. La cantidad del PDV
   no cambia. El remito de traslado del egreso y la app del chofer salen con esa cantidad. Tabla `cronograma_enviados`,
@@ -248,6 +271,12 @@ los colgados que no se olvidan y la corrección a mano (la maqueta con las ideas
   `listo_avisado_at` y `reavisado_at` de `cronograma_colgados`; avisos `colgado_listo` y `colgado_reaviso`.
 - **Le toca a**: en la barra, Producción · Ventas · Proveedor · Logística con cuántas tarjetas tiene cada uno (también las
   colgadas); un clic deja solo esas.
+- **Comercial** (15/12/2026): en la barra, cada comercial (el dueño del pedido, `owner_id` de cada movimiento) con su foto
+  y cuántas tarjetas tiene, y «Sin comercial». Deja lo de los pedidos de esas personas (también colgados y «listos sin
+  fecha») y los encargos que pidieron. Va en la dirección (`?comercial=12,34`). La vendedora solo puede elegir entre ella
+  y quienes ve (lo de los demás le llega sin comercial y no pasa); con una sola persona, el filtro no aparece. El servidor
+  acepta el mismo `comercial` en `GET /api/cronograma` (`filtrarPorComercial`, después de lo que ve cada perfil) y el
+  conector lo pasa en `cronograma_semana`.
 - **Cómo está hecho**: el servidor arma el despacho de cada movimiento (`despachoDe` en `cronograma.ts`, campo `despacho`
   de cada movimiento) y la pantalla junta los de una tarjeta y suma la dirección de la parada, que llega aparte
   (`web/src/despacho.ts`). El orden de los estados de ClickUp dice si un artículo ya pasó por el depósito («en control de
@@ -452,19 +481,35 @@ día), y también cuando Producción cambia la «Entrega real» de un PDV o de u
 - El cambio queda en el historial y en la actividad (conversación) del pedido: de qué día a qué día, quién y cuándo, y
   si fue desde la pantalla o desde Claude.
 - Al comercial del pedido (su dueño y el de cada negocio vinculado) y a quien lo atiende como back office les llega una
-  notificación en el Hub (`entrega_fecha`) y, si tienen «Avisos por mail», un mail: «Pasó del mié 16/12 al vie 18/12 · en
-  el Cronograma · pactada con el cliente: 15/12 · PDV …». A quien hizo el cambio no se le avisa.
+  notificación en el Hub (`entrega_fecha`): «La entrega pasó del miércoles 16/12 al viernes 18/12 · en el Cronograma ·
+  pactada con el cliente: 15/12 · PDV …», y un mail (a todos, aunque no tengan «Avisos por mail»; ver abajo). A quien
+  hizo el cambio no se le avisa.
 - Desde Claude: `cronograma_accion` (mover) y `produccion_editar` (entrega_real) pasan por las mismas rutas y devuelven
   `entrega_real` con lo que cambió.
 - No sale a Finnegans (ahí queda la pactada). A ClickUp va lo de siempre, la fecha de cada artículo, solo si la réplica
   está prendida. Lo que cambia por la lectura de ClickUp no actualiza esta fecha.
 
-## Aviso a las vendedoras de lo que se entrega mañana
+## Mail claro de los cambios de entrega
 
-Pedido de Rodrigo del 24/11/2026. A las 16 de cada día hábil, a cada vendedora le llega a la campanita y al mail (si
-tiene «Avisos por mail» prendido) qué pedidos suyos se entregan el próximo día hábil: el viernes, lo del lunes, y se
-saltean los feriados cargados en el cronograma. Un aviso por pedido, con el cliente, el PDV y los artículos («martes 24/11 · Nestlé
-S.A. · PDV 12345 · 40 Caja»).
+Pedido de Rodrigo del 15/12/2026 (`mailEntregas` en `avisos.ts`). Los avisos `entrega_fecha` y `entrega_parte` salen por
+mail a todos los comerciales y su back office, tengan o no prendido «Avisos por mail», en un mail propio (no mezclado con
+otras novedades). Un bloque por pedido, con el link:
+
+- **Cambió la fecha**: asunto «Cambió la fecha de entrega de PDV 123 · Cliente: del mié 16/12 al vie 18/12»; adentro
+  «La entrega pasó del miércoles 16/12 al viernes 18/12», Antes (tachado) / Ahora, quién lo cambió y dónde (Cronograma o
+  Producción) y la fecha pactada con el cliente.
+- **Se dividió**: qué va el día de la tarjeta, qué va el otro día («el resto»), el motivo y quién la dividió.
+- **Salió una parte**: qué se entregó, qué falta y para qué día está.
+
+Los datos van en `avisos.datos` (JSON, migración 0151); un aviso anterior sin datos muestra su texto.
+
+## Aviso de las próximas entregas (dos días hábiles antes)
+
+Pedido de Rodrigo del 24/11/2026; desde el 15/12/2026, dos días hábiles antes y por mail a todos. A las 16 de cada día
+hábil, a cada comercial le llega a la campanita y al mail (aunque no tenga «Avisos por mail») qué pedidos suyos se
+entregan dentro de dos días hábiles: el jueves, lo del lunes; el viernes, lo del martes; y se saltean los feriados
+cargados en el cronograma. Para todas las unidades de negocio (Corporate incluida). Un aviso por pedido, con el día, el
+cliente, el PDV y los artículos («Se entrega el martes 24/11 (en 2 días hábiles) · Nestlé S.A. · PDV 12345 · 40 Caja»).
 
 - Solo **entregas al cliente** (tipo `entrega`): nunca los retiros, ingresos ni egresos de producción. Tampoco lo ya
   entregado ni lo colgado.

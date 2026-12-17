@@ -176,7 +176,8 @@ persona. Con token de administrador: `GET /hooks/avisos` (configuración y estad
 Cuando un pedido pasa a «Entregado» (ClickUp), la vendedora tiene una tarea para los 3 días de recibido: preguntar cómo
 le fue, pedir un referido si le fue bien y, a los 10 días, la reseña de Google (`src/worker/postentrega.ts`, la misma regla
 que «PARA HACER URGENTE» del tablero). Varios pedidos del mismo cliente en la misma semana van en una sola tarea. No va para
-clientes internos ni para lo que carga la tienda con vendedor «STP». El referido que consiga se carga desde la ficha del cliente («+ Nos recomendó a…», [docs/REFERIDOS.md](docs/REFERIDOS.md)).
+clientes internos ni para lo que carga la tienda con vendedor «STP». Se cierra sola cuando la vendedora registra el contacto
+con el cliente en el pedido o la empresa (llamada, WhatsApp, reunión, nota o mail que mandó; ver [docs/TAREAS.md](docs/TAREAS.md#tareas-automáticas)). El referido que consiga se carga desde la ficha del cliente («+ Nos recomendó a…», [docs/REFERIDOS.md](docs/REFERIDOS.md)).
 
 ## Unidades de negocio
 
@@ -190,7 +191,7 @@ principal o uno de los extra, en Configuración → Usuarios). La columna «Unid
 
 Cuando un negocio pasa a ganado, el CRM revisa la empresa principal (`src/worker/facturar.ts`): que tenga CUIT y que sea
 válido (dígito verificador) y razón social. Si falta algo, la vendedora tiene una tarea «Completar datos para facturar»
-para hoy (una por negocio). Además avisa si es cliente nuevo en Finnegans (administración lo tiene que dar de alta), si
+para el día hábil siguiente (una por negocio), que se cierra sola cuando ya no falta nada. Además avisa si es cliente nuevo en Finnegans (administración lo tiene que dar de alta), si
 tiene saldo vencido y si es empresa grande para ARCA (va con Factura de Crédito Electrónica). La lista de empresas grandes
 es la oficial de ARCA, sin captcha, y se baja una vez por día (`POST /hooks/arca/fce` la trae ya). En la ficha del negocio,
 la tarjeta «Datos para facturar» muestra lo mismo.
@@ -280,6 +281,16 @@ bandeja que hace más que no se lee; lo que falta sigue en la próxima. Con toke
 Nadie tiene que conectar su Gmail: con `users: "all"` (lo de fábrica) se leen todos los usuarios activos con mail de un
 dominio propio. Si `users` es una lista, solo esas bandejas. En Configuración → Integraciones → «Mails (Gmail)» se ve
 qué bandejas se leen, cuándo se leyó cada una y su error, y si quedó una lista, el botón «Leer las de todo el equipo».
+
+**Cómo se ve un mail en la línea de tiempo** (17/12/2026, `web/src/MailActividad.tsx` y `src/worker/mailVista.ts`): quién
+lo mandó con su foto y nombre, los destinatarios como chips («y 2 más»), el texto sin la cita del mail anterior (plegada en
+«Mostrar mensaje anterior») y los adjuntos. «Mostrar mail completo» lee el mail de Gmail en ese momento
+(`GET /api/activities/:id/mail`) y lo muestra con su formato: el HTML se limpia en el Worker (sin scripts, formularios ni
+píxeles de seguimiento, links en otra pestaña) y se dibuja en un iframe aislado sin scripts. Los adjuntos y las imágenes
+pegadas salen de `GET /api/activities/:id/adjuntos/:parte` (PDF e imágenes se abren; lo demás se descarga, nunca como
+página). Mismos permisos que la línea de tiempo (`mailVisibleSql`). Desde Claude: `mail_completo`. Los mails nuevos
+guardan además los nombres del encabezado y la lista de adjuntos (`meta.nombres`, `meta.adjuntos`); los viejos de HubSpot
+muestran lo guardado.
 
 ## Google Calendar
 

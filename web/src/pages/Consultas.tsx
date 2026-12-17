@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
+import { FiltroPeriodo, isoDia, limitesPeriodo, type Periodo } from '../Fecha';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useDebounced, Icon, Cargando, fmtDate, fmtRelative, recordUrl } from '../lib';
+import { ChipFiltro, MostrarOcultar } from '../botones';
 import { Select } from '../Select';
 
 // Consultas de los clientes por WhatsApp (pedido de Rodrigo del 18/11/2026; src/worker/darwin.ts). A la madrugada el Hub resume
@@ -28,6 +30,8 @@ const pesos = (v: number | null) => (v == null ? '' : `$ ${Math.round(v).toLocal
 const pct = (a: number, b: number) => (b ? `${Math.round((a / b) * 100)} %` : '–');
 
 // La pestaña de Analíticas.
+const PERIODOS_CONSULTAS = ['semana', 'mes', 'mes_pasado', 'ultimos30', 'ultimos90', 'anio', 'anio_pasado'];
+
 export function ConsultasPanel() {
   return (
     <>
@@ -119,7 +123,11 @@ function ListaConsultas() {
   const [sp, setSp] = useSearchParams();
   const [buscar, setBuscar] = useState(sp.get('q') ?? '');
   const q = useDebounced(buscar, 250);
-  const f = { categoria: sp.get('categoria') ?? '', tipo: sp.get('tipo') ?? '', desde: sp.get('desde') ?? '', hasta: sp.get('hasta') ?? '', min_cantidad: sp.get('min') ?? '',
+  // La fecha (15/12/2026): un período listo (`per`, se recalcula cada día) o un rango propio (`desde` y `hasta`).
+  const per = sp.get('per');
+  const periodo: Periodo = per ? { k: per } : sp.get('desde') || sp.get('hasta') ? { desde: sp.get('desde') ?? '', hasta: sp.get('hasta') ?? '' } : null;
+  const lim = per ? limitesPeriodo(periodo, isoDia(new Date())) : null;
+  const f = { categoria: sp.get('categoria') ?? '', tipo: sp.get('tipo') ?? '', desde: lim?.desde ?? sp.get('desde') ?? '', hasta: lim?.hasta ?? sp.get('hasta') ?? '', min_cantidad: sp.get('min') ?? '',
     ocasion: sp.get('ocasion') ?? '', sin_venta: sp.get('sin_venta') === '1', contact_id: sp.get('contact_id') ?? '', company_id: sp.get('company_id') ?? '' };
   const poner = (k: string, v: string) => setSp((p) => { const x = new URLSearchParams(p); if (v) x.set(k, v); else x.delete(k); if (k === 'categoria') x.delete('tipo'); return x; }, { replace: true });
   const deUno = f.contact_id || f.company_id;
@@ -149,10 +157,14 @@ function ListaConsultas() {
           <option value="">Cualquier ocasión</option>
           {(datos?.ocasiones ?? []).map((o) => <option key={o} value={o}>{o}</option>)}
         </Select>
-        <label className="row small" style={{ gap: 6 }}>Desde<input className="input" type="date" value={f.desde} onChange={(e) => poner('desde', e.target.value)} /></label>
-        <label className="row small" style={{ gap: 6 }}>Hasta<input className="input" type="date" value={f.hasta} onChange={(e) => poner('hasta', e.target.value)} /></label>
+        <FiltroPeriodo label="Fecha" cualquiera claves={PERIODOS_CONSULTAS} valor={periodo}
+          onChange={(x) => setSp((prev) => {
+            const n = new URLSearchParams(prev); n.delete('per'); n.delete('desde'); n.delete('hasta');
+            if (x && 'k' in x) n.set('per', x.k); else if (x) { n.set('desde', x.desde); n.set('hasta', x.hasta); }
+            return n;
+          }, { replace: true })} />
         <label className="row small" style={{ gap: 6 }}>Mín. unidades<input className="input" type="number" min={0} style={{ width: 90 }} value={f.min_cantidad} onChange={(e) => poner('min', e.target.value)} /></label>
-        <label className="row small" style={{ gap: 6 }}><input type="checkbox" checked={f.sin_venta} onChange={(e) => poner('sin_venta', e.target.checked ? '1' : '')} />Sin venta después</label>
+        <ChipFiltro on={f.sin_venta} onClick={() => poner('sin_venta', f.sin_venta ? '' : '1')} title="Consultas de clientes que después no compraron">Sin venta después</ChipFiltro>
       </div>
       {deUno && <p className="small">Solo las de {datos?.consultas[0] ? (f.contact_id ? datos.consultas[0].contacto : datos.consultas[0].empresa) : 'este cliente'}.{' '}
         <button type="button" className="link-btn" onClick={() => { poner('contact_id', ''); poner('company_id', ''); }}>Ver todas</button></p>}
@@ -230,7 +242,7 @@ export function SinRespuestaInicio() {
             {p.link && <a className="btn ghost sm" href={p.link} target="_blank" rel="noopener noreferrer" title="Abrir la conversación en Darwin"><img src="/darwin.png" alt="" width={13} height={13} />Darwin</a>}
           </div>
         ))}
-        {lista.length > 6 && <div className="panel-body"><button type="button" className="btn sm ghost" onClick={() => setTodos(!todos)}>{todos ? 'Ver menos' : `Ver todos (${lista.length})`}</button></div>}
+        {lista.length > 6 && <div className="panel-body"><MostrarOcultar abierto={todos} onClick={() => setTodos(!todos)}>{todos ? 'Ver menos' : `Ver todos (${lista.length})`}</MostrarOcultar></div>}
       </>}
     </div>
   );

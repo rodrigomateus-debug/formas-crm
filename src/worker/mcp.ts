@@ -1,3 +1,4 @@
+import { etapasPorUnidad, nombreEtapaPedido } from './etapasPedido';
 import { facturacionPedido } from './facturado';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, OBJECT_TYPES } from './env';
@@ -18,6 +19,7 @@ import { MARKETING_TOOLS } from './marketingMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
 import { CRONOGRAMA_TOOLS } from './cronogramaMcp';
+import { DEPOSITO_TOOLS } from './depositoMcp';
 import { CONFIGURACION_TOOLS } from './configuracionMcp';
 import { FICHA_TOOLS } from './fichaMcp';
 import { INTERMEDIARIOS_TOOLS } from './intermediariosMcp';
@@ -29,8 +31,11 @@ import { CHARLAS_TOOLS } from './charlasMcp';
 import { llamarApi, type Exec } from './mcpPuente';
 import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
-import { emitiendo, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
-import { assertActividadVisible, assertVisible, atiende, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
+import { VISTAS_TOOLS } from './vistasMcp';
+import { MENU_TOOLS } from './menuMcp';
+import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
+import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
+import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
 // Reemplaza al conector de HubSpot: mismas ideas (buscar, crear, actualizar, asociar, registrar actividad).
@@ -78,6 +83,9 @@ const TOOLS: Tool[] = [
     description: 'Busca contactos, empresas, negocios o pedidos. Texto libre (nombre, mail, dominio, teléfono, id) y/o filtros por propiedad. Devuelve total y registros con link al CRM. Para ver qué propiedades existen usá list_properties. '
       + 'Contactos y empresas tienen tipo_de_relacion: cliente (o vacío), proveedor, equipo (gente de Formas) u otro. Para clientes y prospectos (prospectar, '
       + 'seguimientos, listados comerciales) filtrá con { prop: "__relacion", op: "in", values: ["cliente"] }: los proveedores y el equipo no son clientes. '
+      + 'Una empresa puede ser cliente y además proveedor o impresor: lo dice proveedor_de (articulos, impresion; vale aunque el tipo sea cliente). '
+      + '{ prop: "__relacion", values: ["proveedor"] } trae las de tipo proveedor y las que tienen proveedor_de; para solo impresores sumá { prop: "proveedor_de", op: "contains", value: "impresion" }. '
+      + 'Perfiles Producción y Logística: en empresas ven solo proveedores e impresores. '
       + 'Cada pedido trae `facturacion`: "sin_facturar" (Finnegans dice que falta facturarlo entero), "en_parte" (tiene factura y queda algo por facturar) o null '
       + '(facturado, anulado o sin dato de Finnegans). Para listar los que tienen algo sin facturar: { prop: "importe_por_facturar", op: "gt", value: 0 }. '
       + 'Perfil Logística (sin Producción): no tiene la lista de pedidos; busca un pedido puntual por texto (limit hasta 10, sin filtros ni offset) o los de una empresa (associated_with).',
@@ -131,6 +139,14 @@ const TOOLS: Tool[] = [
           direction: x.direction, status: x.status, owner_id: x.owner_id,
         })),
         activity_counts: tl?.counts,
+        // El nombre de la etapa del pedido como lo ve su unidad (Corporate: «Pendiente de boceto u OC»; etapasPedido.ts).
+        ...(row.object_type === 'order' ? { etapa_nombre: await (async () => {
+          const props = rowToRecord(row).props;
+          const v = props.hs_pipeline_stage;
+          if (v == null) return null;
+          const base = (await meta.property('order', 'hs_pipeline_stage'))?.options.find((o) => o.value === v)?.label ?? String(v);
+          return nombreEtapaPedido(v, base, [props.unidad_de_negocio]);
+        })() } : {}),
         ...(row.object_type === 'order' ? { productos: await orderProducts(env, row.id, rowToRecord(row).props).then((r) => ({ origen: r.source, error: r.error,
           // talle y producto: una prenda en varios talles es un solo producto (talles.ts); sus renglones comparten `producto`.
           items: r.items.map((i) => ({ nombre: i.name, codigo: i.code, cantidad: i.quantity, precio: i.unit_price, subtotal: i.subtotal, estado: i.status, foto: i.image_url,
@@ -160,7 +176,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'update_record',
-    description: 'Actualiza propiedades de un registro (para vaciar una propiedad mandá null). Mover un negocio de etapa = cambiar dealstage. Queda en el historial con el origen "mcp".',
+    description: 'Actualiza propiedades de un registro (para vaciar una propiedad mandá null). Mover un negocio de etapa = cambiar dealstage; si la etapa pide datos (required_props de list_pipelines, como «Feedback del cliente» al pasar a «Ajuste de Cotización» en Corporate), mandalos en el mismo llamado o el cambio se rechaza diciendo qué falta. Las propiedades de selección múltiple van como lista o separadas por «;». En un pedido, la etapa es hs_pipeline_stage: los de Corporate no van a «$ Pendiente de Anticipo» (se rechaza) y su «Pendiente de boceto u OC» es la misma etapa que «Pendiente Boceto Digital» (list_properties, etapas_por_unidad). Queda en el historial con el origen "mcp".',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'integer' }, properties: { type: 'object' } },
@@ -246,19 +262,21 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'list_tasks',
-    description: 'Lista tareas. owner: id de usuario, "me" o "all". status: open (default), done, all. due: overdue, today, week, upcoming, all.',
+    description: 'Lista tareas. owner: id de usuario, "me" o "all". participa: true suma las tareas donde el usuario es colaborador. status: open (default), done, all. due: overdue, today, week, upcoming, none (sin vencimiento), all. Para paginar: limit (hasta 500) y offset; total dice cuántas hay.',
     readOnly: true,
     inputSchema: {
       type: 'object',
       properties: {
         owner: { type: ['integer', 'string'] }, status: { type: 'string', enum: ['open', 'done', 'all'] },
-        due: { type: 'string', enum: ['overdue', 'today', 'week', 'upcoming', 'all'] }, query: { type: 'string' },
-        record_id: { type: 'integer' }, limit: { type: 'integer' },
+        due: { type: 'string', enum: ['overdue', 'today', 'week', 'upcoming', 'none', 'all'] }, query: { type: 'string' },
+        record_id: { type: 'integer' }, limit: { type: 'integer' }, offset: { type: 'integer' },
+        participa: { type: 'boolean', description: 'con owner = un usuario o "me": también las tareas donde colabora' },
       },
     },
     run: async (a, ctx, env) => {
       const owner = a.owner === 'all' ? 'all' : a.owner === 'me' || a.owner == null ? ctx.user.id : Number(a.owner);
-      const res = await listTasks(env.DB, ctx, { owner, status: a.status, due: a.due, q: a.query, record: a.record_id, limit: a.limit ?? 50 });
+      const res = await listTasks(env.DB, ctx, { owner, participa: a.participa === true, status: a.status, due: a.due, q: a.query, record: a.record_id,
+        limit: a.limit ?? 50, offset: Math.max(0, Number(a.offset) || 0) });
       return { total: res.total, results: res.results.map((t) => ({ id: t.id, subject: t.subject, due_at: t.due_at, status: t.status, owner_id: t.owner_id,
         colaboradores: t.colaboradores, comentarios: t.comentarios, priority: t.priority, body: t.body.slice(0, 600), links: t.links })) };
     },
@@ -329,7 +347,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'list_properties',
-    description: 'Propiedades de un tipo de objeto: nombre interno, etiqueta, tipo y opciones válidas (para enums).',
+    description: 'Propiedades de un tipo de objeto: nombre interno, etiqueta, tipo y opciones válidas (para enums). La etapa del pedido (hs_pipeline_stage) trae además `etapas_por_unidad`: Corporate no usa «$ Pendiente de Anticipo» y su paso del boceto se llama «Pendiente de boceto u OC» (mismo id que «Pendiente Boceto Digital»).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { object_type: OBJ, query: { type: 'string', description: 'Filtra por nombre o etiqueta.' } }, required: ['object_type'] },
     run: async (a, _ctx, env) => {
@@ -337,6 +355,7 @@ const TOOLS: Tool[] = [
       const q = (a.query ?? '').toLowerCase();
       return props.filter((p) => !q || p.name.includes(q) || p.label.toLowerCase().includes(q)).map((p) => ({
         name: p.name, label: p.label, type: p.type, group: p.group_name, read_only: !!p.read_only, options: p.options.length ? p.options : undefined,
+        ...(p.object_type === 'order' && p.name === 'hs_pipeline_stage' ? { etapas_por_unidad: etapasPorUnidad(p.options) } : {}),
       }));
     },
   },
@@ -347,8 +366,35 @@ const TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env) => (await new Meta(env.DB).pipelines()).filter((p) => canSee(ctx.user, p)).map((p) => ({
       id: p.id, label: p.label, team_id: p.team_id, rules: p.config.rules ?? {},
-      stages: p.stages.map((s) => ({ id: s.id, label: s.label, probability: s.probability, closed: !!s.is_closed, won: !!s.is_won, required_props: s.config.required_props ?? [], auto_task: s.config.task?.subject ?? null })),
+      stages: p.stages.map((s) => ({ id: s.id, label: s.label, probability: s.probability, closed: !!s.is_closed, won: !!s.is_won, required_props: s.config.required_props ?? [], auto_task: s.config.task?.subject ? { titulo: s.config.task.subject, dias_habiles: s.config.task.due_days ?? 1, tipo: s.config.task.task_type ?? 'todo' } : null })),
     })),
+  },
+  {
+    name: 'tareas_viejas_hubspot',
+    description: 'Administradores: las tareas abiertas que vinieron de HubSpot y vencieron hace más de `dias` (default 30, mínimo 7), con filtro opcional por persona (owner_id) '
+      + 'y por texto del título. Sin archivar=true solo cuenta: total, por título y por persona. Con archivar=true las archiva de a `limite` (default 300, máx. 500): '
+      + 'salen de las listas y de la próxima actividad, no se borran. Devuelve cuántas quedan y el lote para deshacer con tareas_viejas_deshacer.',
+    ver: (u) => u.role === 'admin',
+    inputSchema: { type: 'object', properties: { dias: { type: 'integer' }, owner_id: { type: 'integer' }, texto: { type: 'string' }, archivar: { type: 'boolean' }, limite: { type: 'integer' } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/tareas-viejas', { body: a }),
+  },
+  {
+    name: 'tareas_viejas_deshacer',
+    description: 'Administradores: vuelve a dejar abiertas las tareas de HubSpot de un lote que archivó tareas_viejas_hubspot.',
+    ver: (u) => u.role === 'admin',
+    inputSchema: { type: 'object', properties: { lote: { type: 'string' } }, required: ['lote'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/tareas-viejas/deshacer', { body: { lote: a.lote } }),
+  },
+  {
+    name: 'pipeline_tarea_etapa',
+    description: 'Administradores: la tarea automática de una etapa de un pipeline, para el propietario del negocio cuando entra a esa etapa (como la columna «Tarea al entrar» '
+      + 'de Configuración → Pipelines). titulo puede llevar {negocio}; dias: días hábiles para vencer (0 = hoy, default 1); tipo: todo, call, email, whatsapp o meeting. '
+      + 'Sin titulo (o titulo null) se saca. La tarea que sigue abierta se cierra sola cuando el negocio pasa a otra etapa. Ids en list_pipelines.',
+    ver: (u) => u.role === 'admin',
+    inputSchema: { type: 'object', properties: { pipeline_id: { type: 'string' }, stage_id: { type: 'string' }, titulo: { type: ['string', 'null'] },
+      dias: { type: 'integer' }, tipo: { type: 'string', enum: ['todo', 'call', 'email', 'whatsapp', 'meeting'] } }, required: ['pipeline_id', 'stage_id'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/pipelines/${encodeURIComponent(String(a.pipeline_id))}/etapas/${encodeURIComponent(String(a.stage_id))}/tarea`,
+      { body: { titulo: a.titulo ?? null, dias: a.dias, tipo: a.tipo } }),
   },
   {
     name: 'list_users',
@@ -466,7 +512,8 @@ const TOOLS: Tool[] = [
         contactos: assoc.contact.slice(0, 15).map((c) => ({ id: c.id, name: c.name, cargo: c.props.jobtitle ?? null, email: c.props.email ?? null, telefono: c.props.mobilephone ?? c.props.phone ?? null, url: link(base, 'contact', c.id) })),
         negocios_abiertos: deals.filter((d) => d.abierto),
         negocios_ganados: deals.filter((d) => d.ganado).slice(0, 5),
-        pedidos: assoc.order.slice(0, 10).map((o) => ({ id: o.id, name: o.name, estado: orderStage.get(String(o.props.hs_pipeline_stage)) ?? o.props.hs_pipeline_stage ?? null,
+        pedidos: assoc.order.slice(0, 10).map((o) => ({ id: o.id, name: o.name, estado: o.props.hs_pipeline_stage == null ? null
+          : nombreEtapaPedido(o.props.hs_pipeline_stage, orderStage.get(String(o.props.hs_pipeline_stage)) ?? String(o.props.hs_pipeline_stage), [o.props.unidad_de_negocio]),
           entrega_prometida: o.props.fecha_de_entrega ?? null, entregado_el: o.props.entregado_el ?? null, detalle_produccion: o.props.detalle_produccion ?? null,
           evento: o.props.tipo_de_pedido === 'EVENTO', factura: o.props.factura_numero ?? null, facturacion: facturacionPedido(o.props), url: link(base, 'order', o.id) })),
         tareas_abiertas: tl.activities.filter((x) => x.type === 'task' && x.status !== 'COMPLETED').map((x) => ({ id: x.id, subject: x.subject, vence: x.due_at, owner_id: x.owner_id })),
@@ -523,6 +570,23 @@ const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'mail_completo',
+    description: 'Un mail de la línea de tiempo como se ve en el Hub al tocar «Mostrar mail completo»: quién lo mandó y a quiénes (con nombre), '
+      + 'el texto, si tiene formato (HTML) y la lista de adjuntos (nombre, tipo, tamaño y link para abrirlo en el Hub). Para los mails que vinieron de Gmail '
+      + 'lo lee de Gmail en el momento; los viejos de HubSpot traen lo guardado. Mismos permisos que la pantalla: solo mails que el usuario puede ver. '
+      + 'Con `con_html` devuelve también el HTML limpio (sin scripts, con la cita del mail anterior plegada).',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'id de la actividad de mail (get_activity, search o timeline)' }, con_html: { type: 'boolean' } }, required: ['id'] },
+    run: async (a, ctx, env, base, exec) => {
+      const m = await llamarApi(env, ctx, exec, 'GET', `/activities/${Number(a.id)}/mail`) as { html: string | null; adjuntos: Array<{ parte: string }> } & Record<string, unknown>;
+      const { html, ...resto } = m;
+      return {
+        ...resto, tiene_formato: !!html, ...(a.con_html ? { html } : {}),
+        adjuntos: m.adjuntos.map((x) => ({ ...x, url: `${base}/api/activities/${Number(a.id)}/adjuntos/${encodeURIComponent(x.parte)}` })),
+      };
+    },
+  },
+  {
     name: 'ideas_del_hub',
     description: 'El buzón de ideas del Hub (Chispín, abajo a la derecha): las mejoras que propone el equipo, en el orden del ranking (en marcha, después las pendientes de más votos a menos, '
       + 'después las hechas y las descartadas). Cada una con su texto, quién la propuso, votos y estado. `estado` filtra: pendiente, en_curso, hecha, descartada o abiertas (pendientes y en marcha).',
@@ -552,8 +616,10 @@ const TOOLS: Tool[] = [
   ...MARKETING_TOOLS,
   // Herramientas que pasan por las rutas de la pantalla (mcpPuente.ts): mismos permisos de perfil y validaciones.
   ...NOTIFICACIONES_TOOLS,
+  ...TAREAS_AUTO_TOOLS,
   ...PRODUCCION_TOOLS,
   ...CRONOGRAMA_TOOLS,
+  ...DEPOSITO_TOOLS,
   ...CONFIGURACION_TOOLS,
   ...FICHA_TOOLS,
   ...INTERMEDIARIOS_TOOLS,
@@ -563,6 +629,9 @@ const TOOLS: Tool[] = [
   ...ANALITICAS_TOOLS,
   ...CONVERSACION_TOOLS,
   ...PEDIDOS_TOOLS,
+  ...VISTAS_TOOLS,
+  // El menú lateral a gusto de cada uno (menuMcp.ts): orden y secciones ocultas por grupo.
+  ...MENU_TOOLS,
   // Charla semanal con la IA (charlasMcp.ts): agenda, transcripción y aprobar o descartar lo que propone.
   ...CHARLAS_TOOLS,
   // Facturación desde el Hub (facturacion.ts, docs/FACTURACION.md): solo para el agente de facturación (o un administrador).
@@ -570,7 +639,9 @@ const TOOLS: Tool[] = [
   {
     name: 'facturacion_pendientes',
     description: 'Agente de facturación: las solicitudes de facturar pedidos que esperan al agente. accion: revisar (nueva o con respuesta), emitir (aprobada en el Hub) '
-      + 'o retomar_emision (una sesión anterior empezó a grabar y no terminó). Seguí el skill facturar-en-finnegans, sección «Desde el Hub».',
+      + 'o retomar_emision (una sesión anterior empezó a grabar y no terminó). También revisar_bloqueo (id null, bloqueo_id): un bloqueo abierto que deja '
+      + 'facturas en espera; fijate si ya se resolvió (por ejemplo, si la factura que frenaba ya tiene CAE) y, si es así, marcalo con facturacion_bloqueos '
+      + 'resolver. Las solicitudes en espera no aparecen: siguen solas. Seguí el skill facturar-en-finnegans, sección «Desde el Hub».',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env) => pendientesAgente(env, ctx),
@@ -591,41 +662,136 @@ const TOOLS: Tool[] = [
   {
     name: 'facturacion_preguntar',
     description: 'Agente de facturación: deja una pregunta de criterio en el pedido (avisa a quien la pidió y a quien aprueba) y la solicitud queda esperando. '
-      + '`opciones`: respuestas cortas para elegir con un toque («Fecha de este mes», «Fecha del mes anterior»). Después de preguntar, terminá la sesión.',
-    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, texto: { type: 'string' }, opciones: { type: 'array', items: { type: 'string' } } }, required: ['id', 'texto'] },
+      + '`titulo`: la pregunta en una línea, hasta 80 caracteres («¿FCE o Factura A común?»): es lo que llega a la campanita. `texto`: el contexto, corto '
+      + '(unas pocas oraciones). `opciones`: respuestas cortas para elegir con un toque («Fecha de este mes», «Fecha del mes anterior»). Después de preguntar, terminá la sesión.',
+    inputSchema: { type: 'object', properties: { id: { type: 'integer' }, titulo: { type: 'string' }, texto: { type: 'string' }, opciones: { type: 'array', items: { type: 'string' } } }, required: ['id', 'texto'] },
     run: async (a, ctx, env) => preguntar(env, ctx, Number(a.id), a),
   },
   {
     name: 'facturacion_proponer',
-    description: 'Agente de facturación: la tabla de validación y el body EXACTO que se va a mandar a Finnegans (POST facturaVenta), para que una persona lo apruebe en el Hub. '
+    description: 'Agente de facturación: la tabla de validación y el body EXACTO que se va a mandar a Finnegans (POST facturaVenta). '
       + 'tabla: {empresa, pedido, cliente, cuit, categoria, comprobante (subtipo y letra), numero, fecha, condicion, vendedor, descripcion, oc, destino, '
       + 'items: [{producto, descripcion, cantidad, precio, subtotal}], neto, iva, percepcion, total, cae (si se pide o no), mail (a quién)}. '
-      + 'avisos: lo que conviene saber; cambios_ficha: cambios a la ficha del cliente que también se aprueban. Devuelve la huella: SHA-256 del body en JSON '
-      + 'canónico (claves ordenadas, sin espacios). Después de proponer, terminá la sesión.',
+      + 'avisos: lo que conviene saber; cada uno texto (frena: va a aprobación) o {nivel: "info", texto} (para saber, no cambia la factura ni frena la emisión '
+      + 'directa). cambios_ficha: cambios a la ficha del cliente; texto (frena) o {tipo: "arca", texto} (alinear la ficha con ARCA: razón social, domicilio '
+      + 'fiscal, categoría de IVA, o la condición de pago del pedido como la de siempre; no frena). Devuelve la huella (la calcula el Hub: SHA-256 del body '
+      + 'sin número, identificación ni día; la fecha cuenta solo por mes). Si la solicitud ya estaba aprobada y lo aprobado no cambió, sigue aprobada '
+      + '(sigue_aprobada: true) y emitís en esta misma corrida. '
+      + 'Emisión directa (10/12/2026): si el caso es normal según el skill, mandá directa: true y `controles` (qué controlaste, una frase cada uno). '
+      + 'Si el Hub contesta directa: true, quedó aprobada sola: seguí en esta misma corrida con facturacion_emitiendo. Si contesta directa: false (con `motivo`), '
+      + 'espera la aprobación de una persona: terminá. Si encontraste algo que no está en trabas_conocidas (facturacion_tomar) ni en el skill, mandá '
+      + 'traba_nueva {titulo, detalle} (y no directa): la revisa una persona y puede guardarla como conocida.',
     inputSchema: {
       type: 'object',
-      properties: { id: { type: 'integer' }, tabla: { type: 'object' }, body: { type: 'object' }, avisos: { type: 'array', items: { type: 'string' } }, cambios_ficha: { type: 'array', items: { type: 'string' } } },
+      properties: {
+        id: { type: 'integer' }, tabla: { type: 'object' }, body: { type: 'object' }, avisos: { type: 'array', items: {} },
+        cambios_ficha: { type: 'array', items: {} }, directa: { type: 'boolean' }, controles: { type: 'array', items: { type: 'string' } },
+        traba_nueva: { type: 'object', properties: { titulo: { type: 'string' }, detalle: { type: 'string' } } },
+      },
       required: ['id', 'tabla', 'body'],
     },
     run: async (a, ctx, env) => proponer(env, ctx, Number(a.id), a),
   },
   {
+    name: 'facturacion_esperar',
+    description: 'Agente de facturación: deja la solicitud «En espera» de algo de afuera que la frena y no depende de vos ni de quien aprueba '
+      + '(ej.: una factura anterior del mismo talonario sin CAE, que pide administración). No es un error: la aprobación se guarda y sigue sola '
+      + 'cuando el bloqueo se marca resuelto. Mandá bloqueo_id si ya hay uno abierto (facturacion_pendientes los lista), o titulo (una línea, '
+      + '«Falta el CAE de la A-00006-00010213»), clave (el comprobante que frena, para no duplicarlo), responsable («Administración») y detalle. '
+      + 'Desde emitiendo, solo con grabado: false (no se grabó nada). Después, seguí con la próxima.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'integer' }, bloqueo_id: { type: 'integer' }, titulo: { type: 'string' }, clave: { type: 'string' }, responsable: { type: 'string' },
+        detalle: { type: 'string' }, grabado: { type: 'boolean' },
+      },
+      required: ['id'],
+    },
+    run: async (a, ctx, env) => esperar(env, ctx, Number(a.id), a),
+  },
+  {
+    name: 'facturacion_bloqueos',
+    description: 'Bloqueos que dejan facturas «En espera» (algo de afuera, como una factura anterior sin CAE). accion: listar (todos: true incluye los '
+      + 'resueltos; trae qué pedidos esperan cada uno) o resolver {bloqueo_id, como}: las solicitudes que lo esperaban siguen solas. Los ven y '
+      + 'resuelven el agente, los administradores y quienes tienen «Aprueba facturas». El agente lo resuelve cuando comprueba que ya no frena '
+      + '(por ejemplo, la factura que faltaba ya tiene CAE).',
+    ver: (u) => u.role === 'admin' || !!u.agente_facturacion || !!u.aprueba_facturas,
+    inputSchema: {
+      type: 'object',
+      properties: { accion: { type: 'string', enum: ['listar', 'resolver'] }, todos: { type: 'boolean' }, bloqueo_id: { type: 'integer' }, como: { type: 'string' } },
+      required: ['accion'],
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      if (a.accion === 'resolver') {
+        if (!a.bloqueo_id) throw new HttpError(400, 'Falta bloqueo_id.');
+        return llamarApi(env, ctx, exec, 'POST', `/facturacion/bloqueos/${Number(a.bloqueo_id)}/resolver`, { body: { como: a.como } });
+      }
+      return llamarApi(env, ctx, exec, 'GET', '/facturacion/bloqueos', { query: { todos: a.todos ? 1 : undefined } });
+    },
+  },
+  {
+    name: 'facturacion_bandeja',
+    description: 'Bandeja «Facturación» del Hub: las facturas en curso y con quién está la pelota. Cada una va en un grupo: me_toca (aprobar o '
+      + 'contestar), aprobacion (esperando que apruebe otro), agente (en cola, revisando o emitiendo), en_espera (esperando algo de afuera), '
+      + 'emitidas (hoy) y error (últimos 7 días). grupo filtra uno. Quienes aprueban y los administradores ven todas; el resto, las que pidieron '
+      + 'y las de sus pedidos. Para aprobar, de a una: facturar_pedido con accion aprobar (mirando antes la propuesta).',
+    ver: (u) => u.role !== 'viewer' || !!u.aprueba_facturas,
+    inputSchema: {
+      type: 'object',
+      properties: { grupo: { type: 'string', enum: ['me_toca', 'aprobacion', 'agente', 'en_espera', 'emitidas', 'error'] } },
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      const r = await llamarApi(env, ctx, exec, 'GET', '/facturacion/bandeja') as { cuantos: unknown; items: Array<{ grupo: string }> };
+      return a.grupo ? { ...r, items: r.items.filter((i) => i.grupo === a.grupo) } : r;
+    },
+  },
+  {
+    name: 'facturacion_trabas',
+    description: 'Trabas conocidas del agente de facturación: lo que ya se encontró alguna vez al facturar y cómo se resuelve. Con una traba de la lista, '
+      + 'el caso sigue siendo normal y se emite sin aprobación; con una nueva, el agente frena y pide aprobación. accion: listar (el agente, los '
+      + 'administradores y quienes aprueban facturas; todas: true incluye las desactivadas), crear {titulo, como_resolver} o editar {traba_id, titulo, '
+      + 'como_resolver, activa} (solo quienes tienen «Aprueba facturas»).',
+    ver: (u) => u.role === 'admin' || !!u.agente_facturacion || !!u.aprueba_facturas,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accion: { type: 'string', enum: ['listar', 'crear', 'editar'] }, todas: { type: 'boolean' }, traba_id: { type: 'integer' },
+        titulo: { type: 'string' }, como_resolver: { type: 'string' }, activa: { type: 'boolean' },
+      },
+      required: ['accion'],
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      const cuerpo = { titulo: a.titulo, como_resolver: a.como_resolver, activa: a.activa };
+      if (a.accion === 'crear') return llamarApi(env, ctx, exec, 'POST', '/facturacion/trabas', { body: cuerpo });
+      if (a.accion === 'editar') {
+        if (!a.traba_id) throw new HttpError(400, 'Falta traba_id.');
+        return llamarApi(env, ctx, exec, 'PATCH', `/facturacion/trabas/${Number(a.traba_id)}`, { body: cuerpo });
+      }
+      return llamarApi(env, ctx, exec, 'GET', '/facturacion/trabas', { query: { todas: a.todas ? 1 : undefined } });
+    },
+  },
+  {
     name: 'facturacion_emitiendo',
     description: 'Agente de facturación: llamalo justo ANTES del POST a Finnegans, con el `body` EXACTO que vas a mandar y su IdentificacionExterna (factura_ie). '
-      + 'El Hub lo compara con lo aprobado sin mirar NumeroComprobante: el número lo tomás al emitir (última con CAE + 1) y puede ser otro que el de la propuesta '
-      + 'sin volver a aprobar. Si cambió cualquier otra cosa o la aprobación venció, devuelve error: no grabes. (`huella` en vez de `body` sigue andando.)',
+      + 'El Hub lo compara con lo aprobado sin mirar NumeroComprobante, IdentificacionExterna ni el día de la fecha (sí el mes): el número lo tomás al emitir '
+      + '(última con CAE + 1) y la fecha puede ser la de hoy aunque la propuesta fuera de otro día del mismo mes, sin volver a aprobar. La fecha no puede ser '
+      + 'posterior a hoy. Si cambió cualquier otra cosa, devuelve error: no grabes. (`huella` en vez de `body` sigue andando, solo en el mes de la aprobación.)',
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, body: { type: 'object' }, huella: { type: 'string' }, factura_ie: { type: 'string' } }, required: ['id', 'factura_ie'] },
     run: async (a, ctx, env) => emitiendo(env, ctx, Number(a.id), a),
   },
   {
     name: 'facturacion_resultado',
     description: 'Agente de facturación: cierra la solicitud. estado emitida (con numero «A-00006-00010120», documento «FCVTAELECT - 2720», cae, cae_vto, total, fecha, '
-      + 'razon_social, empresa EMPRE01 o 7, detalle) o error (detalle: qué pasó y si quedó algo grabado en Finnegans). La factura queda enganchada al pedido.',
+      + 'razon_social, empresa EMPRE01 o 7, detalle) o error (`resumen`: una línea de hasta 80 caracteres con qué pasó y qué hacer, «Falta el CAE de la 10213: '
+      + 'pedíselo a administración»; es lo que llega a la campanita; `detalle`: qué pasó y si quedó algo grabado en Finnegans). Si no se grabó nada (antes de '
+      + 'facturacion_emitiendo, o después con grabado: false), la solicitud no se cierra: queda con «Reintentar» y la aprobación guardada. Si lo que frena es '
+      + 'algo de afuera que va a frenar a otras también, usá facturacion_esperar en vez de error. La factura queda enganchada al pedido.',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'integer' }, estado: { type: 'string', enum: ['emitida', 'error'] }, numero: { type: 'string' }, documento: { type: 'string' }, cae: { type: 'string' },
         cae_vto: { type: 'string' }, total: { type: 'number' }, fecha: { type: 'string' }, razon_social: { type: 'string' }, empresa: { type: 'string' }, detalle: { type: 'string' },
+        resumen: { type: 'string' }, grabado: { type: 'boolean' },
       },
       required: ['id', 'estado'],
     },
@@ -734,6 +900,10 @@ async function soloLoSuyo(tool: string, a: Record<string, any>, ctx: Ctx, env: E
   }
 }
 
+// Si la herramienta le aparece: la regla de cada una (`ver`) y, al perfil Depósito, solo las suyas (deposito_*): las demás
+// llaman directo a funciones del Hub que no pasan por la lista cerrada de api.ts (DEPOSITO_PUEDE).
+const alcanza = (t: Tool, u: User) => (!esDeposito(u) || t.name.startsWith('deposito_')) && (!t.ver || t.ver(u));
+
 type RpcReq = { jsonrpc: '2.0'; id?: string | number | null; method: string; params?: Record<string, any> };
 
 async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: Exec) {
@@ -752,6 +922,8 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'list_pipelines para etapas y list_users para propietarios. Todo lo que hagas queda en el historial con origen "mcp". '
           + 'Salvo los administradores, cada usuario puede cambiar desde acá solo lo suyo (lo que tiene de propietario o sin propietario, y sus tareas). '
           + 'Documentos (PDF con seguimiento de lectura): documentos, crear_enlace_documento, quien_vio, documento_vistas y vistas_sin_comercial. '
+          + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
+          + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',
       });
@@ -759,7 +931,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
       return ok({});
     case 'tools/list':
       return ok({
-        tools: TOOLS.filter((t) => !t.ver || t.ver(ctx.user)).map((t) => ({
+        tools: TOOLS.filter((t) => alcanza(t, ctx.user)).map((t) => ({
           name: t.name, description: t.description, inputSchema: t.inputSchema,
           annotations: { readOnlyHint: !!t.readOnly, destructiveHint: false, openWorldHint: false },
         })),
@@ -768,7 +940,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
       const tool = TOOLS.find((t) => t.name === msg.params?.name);
       if (!tool) return fail(-32602, `Herramienta desconocida: ${msg.params?.name}`);
       try {
-        if (tool.ver && !tool.ver(ctx.user)) throw new HttpError(403, 'Esta herramienta no está en tu perfil.');
+        if (!alcanza(tool, ctx.user)) throw new HttpError(403, 'Esta herramienta no está en tu perfil.');
         if (!tool.readOnly && ctx.user.role === 'viewer') throw new HttpError(403, 'El usuario del token es de solo lectura.');
         if (restringido(ctx.user)) await alcanceVentas(tool.name, msg.params?.arguments ?? {}, ctx, env);
         if (!tool.readOnly && ctx.user.role !== 'admin') await soloLoSuyo(tool.name, msg.params?.arguments ?? {}, ctx, env);

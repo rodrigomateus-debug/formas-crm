@@ -13,6 +13,8 @@ azul de Formas) y del otro el botón **Ingresar con Google**, que es la única f
   deja afuera en el próximo clic, aunque tenga la sesión abierta.
 - La sesión dura 30 días. **Cerrar sesión** está en el menú de tu usuario (tu foto, abajo a la izquierda), al final.
 - Los tokens (Claude, Darwin, chofer) siguen igual: no pasan por esta pantalla.
+- **Perfil Depósito** (15/12/2026): entran con un código de 8 números, sin Google ni mail de Formas («¿Sos del depósito?
+  Entrá con tu código», `POST /auth/codigo`). Ver [DEPOSITO.md](DEPOSITO.md#cómo-entran).
 
 ## Cómo está hecho
 

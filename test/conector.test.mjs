@@ -88,6 +88,11 @@ test('conector: cronograma y entregas, con los perfiles de la pantalla', async (
   assert.ok(nota.id);
   assert.ok(ok(await deLu('cronograma_semana', { desde: '2026-12-09', hasta: '2026-12-09' })).notas.some((n) => n.id === nota.id));
   ok(await deLu('remitos_para_revisar', {}));
+  // El filtro «Comercial» (15/12/2026): lo mismo que la pantalla con `comercial`.
+  const filtrada = ok(await deLu('cronograma_semana', { desde: '2026-12-07', hasta: '2026-12-11', comercial: String(vera.id) }));
+  const pantalla = (await call('GET', `/cronograma?desde=2026-12-07&hasta=2026-12-11&comercial=${vera.id}`, undefined, { 'x-dev-user': lu.email })).data;
+  assert.deepEqual(filtrada.movimientos.map((m) => m.id), pantalla.movimientos.map((m) => m.id));
+  assert.ok(filtrada.movimientos.every((m) => m.owner_id === vera.id));
 
   // Ventas: mira la semana (lo suyo), anota sobre la entrega de su pedido y ve sus remitos; no cambia el cronograma ni ve la bandeja.
   assert.equal(ok(await deVera('cronograma_semana', {})).puede_editar, false);
@@ -95,6 +100,10 @@ test('conector: cronograma y entregas, con los perfiles de la pantalla', async (
   assert.ok(ok(await deLu('notas_logistica', { accion: 'ver', record_id: pedido.id })).notas.some((n) => n.id === nv.id));
   ok(await deVera('remitos_pedido', { id: pedido.id }));
   await igual(await deVera('cronograma_accion', { accion: 'nota_del_dia', datos: { fecha: '2026-12-09', texto: 'x' } }), 'POST', '/cronograma/notas', { fecha: '2026-12-09', texto: 'x' }, vera);
+  // Dividir una entrega: la vendedora no (como en la pantalla); Logística llega a la validación de siempre.
+  const div = { ids: ['no-existe'], desde: '2026-12-09', fecha: '2026-12-10', motivo: 'Faltan tazas', cantidades: [] };
+  await igual(await deVera('cronograma_accion', { accion: 'dividir', datos: div }), 'POST', '/cronograma/dividir', div, vera);
+  await igual(await deLu('cronograma_accion', { accion: 'dividir', datos: div }), 'POST', '/cronograma/dividir', div, lu);
   await igual(await deVera('remitos_para_revisar', {}), 'GET', '/remitos/revisar', undefined, vera);
   await igual(await deVera('entrega_accion', { accion: 'finalizar', pedido: pedido.id, datos: { motivo: 'falta' } }), 'POST', `/records/order/${pedido.id}/entrega/finalizar`, { motivo: 'falta' }, vera);
 
@@ -246,6 +255,21 @@ test('conector: crear, cambiar y asociar pedidos y negocios replica como en la p
   assert.match(rep.content[0].text, /ya está cargado en el negocio/);
 });
 
+// Las etapas que piden datos valen igual por el conector: «Ajuste de Cotización» en Corporate pide el «Feedback del cliente».
+test('conector: «Ajuste de Cotización» en Corporate pide el «Feedback del cliente»', async () => {
+  const yo = (await call('GET', '/me')).data;
+  const mcp = herramienta(mcpDe(await tokenDe({ id: yo.id, name: 'admin' })));
+  const ok = (r) => { assert.equal(r.isError, undefined, r.content?.[0]?.text); return r.structuredContent; };
+  const emp = ok(await mcp('create_record', { object_type: 'company', properties: { name: `Corp Conector Ajuste ${RUN}` } }));
+  const d = ok(await mcp('create_record', { object_type: 'deal', properties: { dealname: `Conector ajuste ${RUN}`, pipeline: '674405796', dealstage: '989921333' }, associate_with: [emp.id] }));
+  const sin = await mcp('update_record', { id: d.id, properties: { dealstage: '989921334' } });
+  assert.equal(sin.isError, true);
+  assert.match(sin.content[0].text, /Feedback del cliente/);
+  ok(await mcp('update_record', { id: d.id, properties: { dealstage: '989921334', feedback_del_cliente: 'Stock de productos;Fecha de entrega' } }));
+  const r = (await call('GET', `/records/deal/${d.id}`)).data.record.props;
+  assert.deepEqual([r.dealstage, r.feedback_del_cliente], ['989921334', 'Stock de productos;Fecha de entrega']);
+});
+
 // PR 4 del plan: Producción por el conector (produccion.ts), con los perfiles de la pantalla.
 test('conector: producción, con los perfiles de la pantalla', async () => {
   const sole = await usuario('sole-prod', { profile: 'produccion' });
@@ -264,6 +288,15 @@ test('conector: producción, con los perfiles de la pantalla', async () => {
   assert.equal(t.isError, undefined, t.content?.[0]?.text);
   assert.equal(t.structuredContent.puede_editar, true);
   assert.ok(t.structuredContent.pdvs.length <= 5);
+  // «Comercial» (dueño del pedido) y «Asignado» (quien produce), como los filtros de la pantalla (10/12/2026).
+  const todos = (await deSole('produccion', { cerrados: true, limite: 200 })).structuredContent;
+  const conDueno = todos.pdvs.find((p) => p.owner_id);
+  if (conDueno) {
+    const c = (await deSole('produccion', { cerrados: true, limite: 200, comercial: conDueno.owner_id })).structuredContent;
+    assert.ok(c.pdvs.length > 0 && c.pdvs.every((p) => p.owner_id === conDueno.owner_id));
+  }
+  const nadie = (await deSole('produccion', { cerrados: true, asignado: sole.id })).structuredContent;
+  assert.equal(nadie.total, 0, 'Sole no tiene nada asignado');
   // Logística la mira pero no la edita; Ventas no la tiene.
   assert.equal((await deLu('produccion', {})).structuredContent.puede_editar, false);
   await igual(await deLu('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, lu);
@@ -271,6 +304,9 @@ test('conector: producción, con los perfiles de la pantalla', async () => {
   await igual(await deVera('produccion_agregar_pieza', { kit: `k-${RUN}`, nombre: 'Taza' }), 'POST', `/produccion/k-${RUN}/piezas`, { nombre: 'Taza' }, vera);
   // Producción: una tarea que no está da el mismo aviso que la pantalla.
   await igual(await deSole('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, sole);
+  // Editar en lote: Logística no edita (403, como la pantalla); Producción, lo mismo que la pantalla.
+  await igual(await deLu('produccion_editar_lote', { tareas: [`no-existe-${RUN}`], campo: 'estado', valor: 'pdv' }), 'POST', '/produccion/lote', { tareas: [`no-existe-${RUN}`], campo: 'estado', valor: 'pdv' }, lu);
+  await igual(await deSole('produccion_editar_lote', { tareas: [], campo: 'estado', valor: 'pdv' }), 'POST', '/produccion/lote', { tareas: [], campo: 'estado', valor: 'pdv' }, sole);
   // La configuración (y la réplica a ClickUp): Producción la mira; cambiarla es de administradores.
   const cfg = await deSole('produccion_config', {});
   assert.equal(typeof cfg.structuredContent.replica_clickup, 'boolean');
@@ -478,4 +514,46 @@ test('conector: configuración, solo para mirar y solo administradores', async (
     assert.equal(r.isError, undefined, `${que}: ${r.content?.[0]?.text}`);
   }
   assert.equal((await herramienta(admin)('configuracion', { usuario_id: vera.id })).isError, undefined);
+});
+
+// Producción por fechas del PDV en el conector (10/12/2026): creación y entrega, como los botones de la pantalla.
+test('conector: producción por fecha de creación y de entrega', async () => {
+  const sole = await usuario('sole-fechas', { profile: 'produccion' });
+  const deSole = herramienta(mcpDe(await tokenDe(sole)));
+  const todos = (await deSole('produccion', { cerrados: true, limite: 200 })).structuredContent;
+  assert.equal((await deSole('produccion', { cerrados: true, creado_desde: '2999-01-01' })).structuredContent.total, 0);
+  assert.equal((await deSole('produccion', { cerrados: true, entrega_desde: '2999-01-01' })).structuredContent.total, 0);
+  const conEntrega = todos.pdvs.find((p) => p.entrega_real);
+  if (conEntrega) {
+    const dia = conEntrega.entrega_real;
+    const r = (await deSole('produccion', { cerrados: true, limite: 200, entrega_desde: dia, entrega_hasta: dia })).structuredContent;
+    assert.ok(r.pdvs.some((p) => p.task_id === conEntrega.task_id));
+  }
+});
+
+// Listos para avanzar (16/12/2026): el filtro `para_avanzar` trae los mismos que marca la pantalla, y van primero.
+test('conector: producción, listos para avanzar primero y con su filtro', async () => {
+  const sole = await usuario('sole-nuevos', { profile: 'produccion' });
+  const deSole = herramienta(mcpDe(await tokenDe(sole)));
+  const todos = (await deSole('produccion', { limite: 200 })).structuredContent;
+  const marcados = todos.pdvs.filter((p) => p.para_avanzar);
+  assert.equal(todos.para_avanzar, marcados.length);
+  assert.ok(todos.pdvs.slice(0, marcados.length).every((p) => p.para_avanzar), 'los listos para avanzar, primero');
+  const solo = (await deSole('produccion', { para_avanzar: true, limite: 200 })).structuredContent;
+  assert.equal(solo.total, marcados.length);
+  assert.ok(solo.pdvs.every((p) => p.para_avanzar && p.listo_desde));
+});
+
+// El aviso de las próximas entregas (dos días hábiles antes, cronograma.ts): desde Claude, como en la pantalla, solo los
+// administradores lo pueden mandar ya.
+test('conector: entregas_proximas_avisar, solo administradores', async () => {
+  const vera = await usuario('vera-prox', { profile: 'comercial' });
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  const admin = herramienta(mcpDe(await tokenDe({ id: (await call('GET', '/me')).data.id, name: 'admin' })));
+  const v = await deVera('entregas_proximas_avisar', { hoy: '2026-11-12' });
+  assert.equal(v.isError, true);
+  assert.equal((await call('POST', '/cronograma/entregas-manana/avisar?hoy=2026-11-12', undefined, { 'x-dev-user': vera.email })).status, 403);
+  const a = await admin('entregas_proximas_avisar', { hoy: '2026-11-12' });
+  assert.equal(a.isError, undefined, a.content?.[0]?.text);
+  assert.equal(a.structuredContent.dia, '2026-11-16', 'jueves: lo del lunes');
 });

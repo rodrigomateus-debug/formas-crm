@@ -10,10 +10,20 @@ ve). Se eligen en Configuración → Usuarios.
 | Back office | Lo mismo, y lo de las personas que atiende lo ve **y lo edita**: les asigna, carga a su nombre y pide encargos por ellas. |
 | Producción | Lo suyo: pedidos, Producción, Entregas y Cronograma (ver abajo). Edita Producción. |
 | Logística | Producción, Entregas, Recorridos y Cronograma (ver abajo; sin la pantalla Pedidos desde el 10/12/2026). Revisa remitos y cierra entregas. |
+| Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
 | Marketing | Contactos, empresas y negocios de todos, Documentos y Consultas por WhatsApp; sin pedidos ni operaciones ([ver abajo](#perfil-marketing-pedido-de-rodrigo-del-01122026)). Va solo. |
 
 Permisos (para los que no son Admin): **Edita** crea y edita; **Edita y borra** además borra y restaura; **Solo mira** no
 cambia nada.
+
+**Solo para mirar en la pantalla:** con el permiso «Solo mira», o cuando un superadmin usa «Ver como», el servidor rechaza
+cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
+- la barra de selección queda en «Solo para mirar»;
+- no hay edición en la celda de las listas;
+- en la ficha no aparecen «Cambiar nombre», «Combinar», «Clonar», «Borrar» ni «Restaurar»;
+- Producción queda en solo lectura.
+
+(`soloMira` en `web/src/lib.tsx`.)
 
 ## Perfil Ventas (pedido de Rodrigo del 12/11/2026)
 
@@ -40,6 +50,10 @@ Una vendedora (perfil Comercial que no es administradora) ve:
   y la segunda **«Todos»**; después, sus vistas guardadas, que agrega con los filtros que quiera y ordena arrastrándolas
   como siempre. Vale para todo el lado comercial (Comercial y Back office). A quien ya tenía un orden guardado con «Todos»
   antes se le intercambiaron las dos (migración `0108_mios_primero.sql`); sus vistas quedaron donde estaban.
+- **Guardar una vista** (pedido de Rodrigo del 10/12/2026, todos los perfiles en las listas que tienen): «Guardar» guarda
+  la pestaña en la que se está parado. En «Todos» o «Míos», cada uno guarda cómo se le abren a él (no se comparte ni crea
+  una vista; tabla `view_defaults`); en una vista guardada, la cambia quien la creó o un administrador. Crear una vista
+  nueva es «Guardar como nueva» o «+ Agregar vista». Lo mismo por Claude (`vistas`, `vista_guardar`).
 - **Cronograma** (pedido de Rodrigo del 30/11/2026, [CRONOGRAMA.md](CRONOGRAMA.md#las-vendedoras-perfil-ventas)): lo mira.
   Sus entregas y sus encargos (y los de las personas que ve o atiende como back office) con todo el detalle; lo de los demás
   dice solo qué se hace, quién va y la zona. Sin la Ruta del día; no edita.
@@ -183,9 +197,12 @@ Producción trabaja con los pedidos, no con la parte comercial:
 
 - **Pedidos**: todos. **Producción**, **Entregas** y **Cronograma**, como siempre.
 - **Negocios**: ninguno (no los ve, no los busca, no los crea).
-- **Contactos y empresas**: no tiene sus listas en el menú. Abre solo los que necesita para trabajar: los
-  **proveedores e impresores** (tipo de relación «Proveedor») y los que están **en algún pedido** (el cliente y sus
-  contactos). En la ficha del cliente no aparecen sus negocios.
+- **Empresas** (desde el 17/12/2026): está en el menú y la lista, el buscador, los reportes y el conector muestran solo
+  los **proveedores e impresores**: tipo de relación «Proveedor» o algo en «Proveedor de» (artículos, impresión), aunque
+  la empresa también sea cliente. No crea ni importa empresas desde ahí (un proveedor o impresor nuevo se agrega en
+  Producción con «+ Agregar»). El cliente de un pedido lo sigue abriendo desde el pedido.
+- **Contactos**: no tiene su lista en el menú. Abre los de los proveedores e impresores y los que están **en algún
+  pedido** (el cliente y sus contactos). En la ficha del cliente no aparecen sus negocios.
 - **Inicio**: sus tareas, sin los números de ventas. **Crear**: solo pedidos.
 - **Tareas, actividad y conversaciones**: las suyas y las de lo que ve.
 
@@ -213,8 +230,8 @@ Pruebas: `test/ventas.test.mjs`.
 ## Perfil Logística (pedido de Rodrigo del 16/11/2026)
 
 Logística trabaja con lo de operaciones: **Producción**, **Entregas**, **Recorridos** y **Cronograma** (los pedidos, desde ahí). Para
-el resto vale lo mismo que en el perfil Producción: pedidos, todos; negocios, ninguno; contactos y empresas, sin sus
-listas en el menú, y solo los proveedores e impresores y los que están en algún pedido; Inicio con sus tareas, sin los
+el resto vale lo mismo que en el perfil Producción: pedidos, todos; negocios, ninguno; Empresas en el menú con solo los proveedores
+e impresores; contactos, sin su lista, y solo los de proveedores e impresores y los que están en algún pedido; Inicio con sus tareas, sin los
 números de ventas; crear, solo pedidos. Lo que edita no cambia: revisa los remitos y cierra las entregas, arma el
 cronograma y la ruta del día y organiza los encargos de Recorridos. La pantalla Producción la mira (la edita Producción).
 En la barra lateral tiene además **Choferes** (el código de cada chofer para su app; pedido de Rodrigo del 16/11/2026),
@@ -276,6 +293,11 @@ Logística y «Solo mira», solo lectura). Aprobar: solo con la marca «Aprueba 
 los superadmins; el administrador principal aprueba siempre), desde la pantalla y nunca con un token o «Ver como».
 Marketing no ve pedidos. Se controla en `src/worker/facturacion.ts`. Prueba: `test/facturacion.test.mjs`.
 
+Sin aprobación (10/12/2026): los casos normales se emiten solos al tocar «Facturar» (quién pide no cambia). La llave y el
+tope de Configuración → Facturación los cambian los superadmins. Las **trabas conocidas** las ven el agente, los
+administradores y quienes aprueban facturas; las cargan, editan y desactivan solo quienes tienen «Aprueba facturas»
+(pantalla, «Resolver así la próxima vez» al aprobar, o `facturacion_trabas` del conector). Prueba: `test/facturacion-directa.test.mjs`.
+
 ## No conformidades (pedido de Rodrigo del 09/12/2026)
 
 Los reclamos de clientes, que estaban en Formas Studio, en la entrada **No conformidades** del menú (Operaciones) y en la
@@ -298,6 +320,34 @@ quien los subió o quien gestiona. Juan y Lara, que en Studio veían todas o las
 (Configuración → Usuarios). Se controla en `src/worker/noConformidades.ts` (`veTodas`, `gestiona`, `ncVisibleSql`,
 `tocaTratamiento`), así vale igual para la pantalla y para Claude. Prueba: `test/no-conformidades.test.mjs`.
 
+## NP del proveedor (pedido de Rodrigo del 16/12/2026)
+
+El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del
+pedido con «+ NP proveedor» (al lado de «+ Bocetos»): uno para todo el pedido y, si hace falta, uno por producto, que le
+gana al general.
+
+- **Lo ve** quien ve el pedido, y además: Producción en la tabla y el tablero (cada producto y la fila del PDV),
+  Logística y Producción en el Cronograma (en lo que llega del proveedor o se le va a buscar) y Depósito en «Hoy en el
+  depósito» (en lo que entra). En las tarjetas ajenas del Cronograma de una vendedora no aparece.
+- **Lo carga, cambia o saca** quien puede escribir en el pedido: administradores, Ventas, Back office, Producción y
+  Logística. **No**: Marketing, Depósito ni «Solo mira».
+- Desde Claude: `pedido_np_proveedor` y `pedido_detalle` (parte `np_proveedor`), con los mismos permisos.
+
+## Chat interno de los pedidos (pedido de Producción, Rodrigo 10/12/2026)
+
+| Perfil | Ve la pestaña «🔒 Interno» y el candado | Escribe | Lo mencionan ahí |
+|---|---|---|---|
+| Admin | Sí | Sí | Sí |
+| Producción | Sí | Sí | Sí |
+| Logística | Sí | Sí | Sí |
+| Back office | No (decidido por Rodrigo) | No | No |
+| Comercial | No | No | No |
+| Marketing | No | No | No |
+
+Con varios perfiles, cuenta Producción o Logística (Comercial + Producción lo ve). «Solo mira» del equipo lee y no escribe.
+Cada uno edita y borra solo lo suyo (admin borra cualquiera), como en la conversación de todos. Se controla en la API
+(`equipoInterno`, conversacion.ts), no solo en la pantalla, y el conector pasa por las mismas rutas. Ver [CONVERSACION.md](CONVERSACION.md).
+
 ## Barra lateral y pantalla de inicio (pedido de Rodrigo del 16/11/2026)
 
 La barra lateral va en grupos, cada uno con una línea sutil arriba (`App.tsx`):
@@ -309,6 +359,21 @@ La barra lateral va en grupos, cada uno con una línea sutil arriba (`App.tsx`):
 
 Al abrir el Hub, el perfil **Producción** arranca en **Producción** y el perfil **Logística** en el **Cronograma**
 (`PANTALLA_INICIAL`); los demás, en Inicio. Es solo al abrirlo: «Inicio» sigue llevando a Inicio.
+
+### Cada uno ordena y oculta lo suyo (pedido de Rodrigo del 15/12/2026)
+
+Al lado del nombre de cada grupo (CRM, Operaciones, Recursos, Reportes) hay un ícono ⋯ que abre la lista de sus
+secciones: se ordenan arrastrando o con las flechas, se ocultan o muestran con la tilde, y «Volver a como viene» deja el
+grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario`).
+
+- **Quién**: todos los perfiles y roles (también «Solo mira»: no toca datos), cada uno solo su menú. Se guarda en el
+  servidor, así que se ve igual en cualquier computadora.
+- **Qué secciones**: solo las que su perfil ya ve (el catálogo de `menu.ts` repite las reglas de `App.tsx`). Si intenta
+  ordenar u ocultar una que no ve, la API contesta 400. Esconder no da ni saca permisos: la pantalla y la API siguen
+  cerrando lo mismo, y una sección oculta se puede abrir por su link.
+- **Arriba, sin grupo** (Inicio, Tareas, Conversaciones, Charla semanal) no se personaliza.
+- **Claude**: `menu_lateral` y `menu_lateral_guardar` (con `volver_a_como_viene`), por las mismas rutas.
+- La versión celular tiene su propio menú y no cambia.
 
 ### Pendiente / a revisar
 

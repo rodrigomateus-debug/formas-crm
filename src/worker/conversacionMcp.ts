@@ -7,6 +7,9 @@ import { llamarApi, type Exec } from './mcpPuente';
 // Claude», 04/12/2026; conversacion.ts, tareas.ts, docs/CONVERSACION.md). Por las rutas de la pantalla (mcpPuente.ts): cada
 // uno ve la conversación de las fichas que ve, escribe donde puede escribir y edita o borra solo sus mensajes. Todos los
 // perfiles; «Solo mira» lee pero no escribe.
+// Chat interno de los pedidos (10/12/2026): mensajes con `interno: true` que solo ven, escriben y cuentan Producción,
+// Logística y admin (alcance.ts, equipoInterno). Las mismas rutas de la pantalla los filtran: el Claude de un comercial o de
+// Back office no los ve ni los puede escribir.
 
 interface Tool {
   name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean;
@@ -24,7 +27,9 @@ export const CONVERSACION_TOOLS: Tool[] = [
   {
     name: 'conversacion_ficha',
     description: 'La conversación interna del equipo en la ficha de un contacto, empresa, negocio o pedido (el chat de la ficha, con @menciones, reacciones y '
-      + 'la actividad entremezclada). desde: solo lo posterior a esa fecha ISO. limite: cuántos mensajes (default 50, máximo 500).',
+      + 'la actividad entremezclada). desde: solo lo posterior a esa fecha ISO. limite: cuántos mensajes (default 50, máximo 500). '
+      + 'En pedidos, a Producción, Logística y admin también les trae el chat interno: los mensajes con interno=true (los comerciales y Back office no los ven; '
+      + 'no los cuentes ni los resumas para ellos).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: REGISTRO, desde: { type: 'string' }, limite: { type: 'integer' } }, required: ['id'] },
     run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', await ficha(env, a.id), { query: { desde: a.desde, limite: a.limite ?? 50 } }),
@@ -32,9 +37,12 @@ export const CONVERSACION_TOOLS: Tool[] = [
   {
     name: 'escribir_en_ficha',
     description: 'Escribe un mensaje en la conversación interna de una ficha. Para mencionar: @[Nombre](id del usuario) (ver list_users); le llega el aviso. '
-      + 'responde_a: id del mensaje al que responde. No es un mail ni un WhatsApp al cliente: lo ve solo el equipo.',
-    inputSchema: { type: 'object', properties: { id: REGISTRO, texto: { type: 'string' }, responde_a: { type: 'integer' } }, required: ['id', 'texto'] },
-    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', await ficha(env, a.id), { body: { body: a.texto, responde_a: a.responde_a ?? null } }),
+      + 'responde_a: id del mensaje al que responde. No es un mail ni un WhatsApp al cliente: lo ve solo el equipo. '
+      + 'interno=true (solo pedidos, solo Producción, Logística y admin): va al chat interno, que no ven los comerciales ni Back office; ahí solo se puede '
+      + 'mencionar a quien es del equipo, y una respuesta queda del mismo lado que el mensaje al que responde.',
+    inputSchema: { type: 'object', properties: { id: REGISTRO, texto: { type: 'string' }, responde_a: { type: 'integer' }, interno: { type: 'boolean' } }, required: ['id', 'texto'] },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', await ficha(env, a.id),
+      { body: { body: a.texto, responde_a: a.responde_a ?? null, ...(a.interno ? { interno: true } : {}) } }),
   },
   {
     name: 'mensaje_ficha',
@@ -55,30 +63,42 @@ export const CONVERSACION_TOOLS: Tool[] = [
   },
   {
     name: 'conversaciones',
-    description: 'La bandeja de conversaciones del usuario: las fichas cuya conversación sigue, con el último mensaje y cuántos sin leer. no_leidas=true: solo las que tienen algo sin leer.',
+    description: 'La bandeja de conversaciones del usuario: las fichas cuya conversación sigue, con el último mensaje y cuántos sin leer. no_leidas=true: solo las que tienen algo sin leer. '
+      + 'Para Producción, Logística y admin, no_leidos incluye el chat interno y internos_no_leidos dice cuántos son de ahí.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { no_leidas: { type: 'boolean' }, limite: { type: 'integer' } } },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/conversaciones', { query: { no_leidas: a.no_leidas ? 1 : undefined, limite: a.limite } }),
   },
   {
     name: 'marcar_conversacion',
-    description: 'La conversación de una ficha, para el usuario: leida (hasta el mensaje `hasta`, o todo), no_leida, seguir o dejar_de_seguir (deja de aparecer en su bandeja).',
+    description: 'La conversación de una ficha, para el usuario: leida (hasta el mensaje `hasta`, o todo), no_leida, seguir o dejar_de_seguir (deja de aparecer en su bandeja). '
+      + 'interno=true con leida: marca leído el chat interno del pedido (se lee aparte; solo Producción, Logística y admin).',
     inputSchema: {
       type: 'object',
-      properties: { id: REGISTRO, accion: { type: 'string', enum: ['leida', 'no_leida', 'seguir', 'dejar_de_seguir'] }, hasta: { type: 'integer' } },
+      properties: { id: REGISTRO, accion: { type: 'string', enum: ['leida', 'no_leida', 'seguir', 'dejar_de_seguir'] }, hasta: { type: 'integer' }, interno: { type: 'boolean' } },
       required: ['id', 'accion'],
     },
     run: async (a, ctx, env, _base, exec) => {
       const ruta = await ficha(env, a.id);
       if (a.accion === 'leida') {
         // Sin `hasta`: hasta el último mensaje de hoy (no un número enorme, que dejaría leídos los que lleguen después).
-        const hasta = a.hasta ?? (await env.DB.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM mensajes WHERE record_id = ?').bind(Number(a.id)).first<{ id: number }>())?.id ?? 0;
-        return llamarApi(env, ctx, exec, 'POST', `${ruta}/leido`, { body: { hasta } });
+        const hasta = a.hasta ?? (await env.DB.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM mensajes WHERE record_id = ? AND interno = ?').bind(Number(a.id), a.interno ? 1 : 0)
+          .first<{ id: number }>())?.id ?? 0;
+        return llamarApi(env, ctx, exec, 'POST', `${ruta}/leido`, { body: { hasta, ...(a.interno ? { interno: true } : {}) } });
       }
       if (a.accion === 'no_leida') return llamarApi(env, ctx, exec, 'POST', `${ruta}/no-leido`);
       if (a.accion === 'seguir' || a.accion === 'dejar_de_seguir') return llamarApi(env, ctx, exec, 'PUT', `${ruta}/seguir`, { body: { siguiendo: a.accion === 'seguir' } });
       throw new HttpError(400, 'accion: leida, no_leida, seguir o dejar_de_seguir.');
     },
+  },
+  {
+    name: 'chat_interno_pedidos',
+    description: 'Los pedidos que tienen chat interno (Producción, Logística y admin): por cada pedido, cuántos mensajes internos tiene y cuántos no leyó el usuario. '
+      + 'Es el candado de las tarjetas de Producción y Cronograma. ids: solo esos pedidos. Para cualquier otro perfil devuelve vacío. Para leerlos: conversacion_ficha.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { ids: { type: 'array', items: { type: 'integer' } } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/conversaciones/internos',
+      { query: { ids: Array.isArray(a.ids) && a.ids.length ? a.ids.map(Number).join(',') : undefined } }),
   },
   {
     name: 'comentario_tarea',

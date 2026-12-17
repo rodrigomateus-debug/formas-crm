@@ -13,12 +13,14 @@ import { juntarTalles } from '../talles';
 interface Direccion { id: number; direccion: string; detalle: string | null; place_id: string | null; validada: boolean; precisa: boolean; maps: string; localidad: string | null;
   retira: string | null; retira_nombre: string | null;
   fecha: string | null; hecho_at: string | null;   // con varias direcciones: el día de este lugar en el cronograma y si ya se entregó acá
-  nombre: string | null; observaciones: string | null; obs_por: string | null }   // cómo se llama el lugar y su anotación, con quién la escribió
+  nombre: string | null; observaciones: string | null; obs_por: string | null;   // cómo se llama el lugar y su anotación, con quién la escribió
+  dividida_de: number | null; motivo: string | null }   // una entrega dividida desde el Cronograma («Dividir entrega…»): de cuál salió y por qué
 interface Producto { clave: string; nombre: string; codigo: string | null; total: number | null; asignado: number; quedan: number | null;
   talle?: string | null; grupo?: string | null; producto?: string | null }   // una prenda en varios talles (talles.ts): se reparte talle por talle
 interface Base { id: string; nombre: string; direccion: string }
 interface Datos { direcciones: Direccion[]; cantidades: Array<{ direccion_id: number; clave: string; cantidad: number }>; productos: Producto[]; varias: boolean;
-  sugerida: string | null; maps: boolean; sin_repartir: number; bases: Base[] }
+  sugerida: string | null; sugerida_de?: 'finnegans' | 'empresa' | null;
+  sugerida_lugar?: { place_id: string; direccion: string; detalle: string | null; texto: string } | null; maps: boolean; sin_repartir: number; bases: Base[] }
 export interface Sugerencia { place_id: string; texto: string; principal: string; secundario: string }
 
 const cant = (n: number) => n.toLocaleString('es-AR', { maximumFractionDigits: 2 });
@@ -60,7 +62,7 @@ export function DireccionesEntrega({ orderId, onChange }: { orderId: number; onC
   const soloRetira = dirs.length === 1 && !!dirs[0].retira;
   return (
     <div className="panel-body direcciones">
-      <div className="remitos-sub" style={{ padding: 0 }}>{dirs.length > 1 ? `Entrega en ${dirs.length} direcciones` : soloRetira ? 'Retira en Formas' : 'Dirección de entrega'}</div>
+      <div className="remitos-sub" style={{ padding: 0 }}>{dirs.length > 1 ? (dirs.some((x) => x.dividida_de) ? `${dirs.length} entregas` : `Entrega en ${dirs.length} direcciones`) : soloRetira ? 'Retira en Formas' : 'Dirección de entrega'}</div>
       {!dirs.length && (
         <div className="stack" style={{ gap: 6 }}>
           <div className="aviso warn small">Este pedido todavía no tiene dirección de entrega.</div>
@@ -92,7 +94,7 @@ export function DireccionesEntrega({ orderId, onChange }: { orderId: number; onC
         <div key={x.id} className="direccion">
           <Icon name={x.retira ? 'company' : 'pin'} size={16} />
           <div className="grow" style={{ minWidth: 0 }}>
-            <div className="direccion-texto">{dirs.length > 1 && <span className="muted">{i + 1}. </span>}
+            <div className="direccion-texto">{dirs.length > 1 && <span className="muted">{dirs.some((y) => y.dividida_de) ? `Entrega ${i + 1} · ` : `${i + 1}. `}</span>}
               {dirs.length > 1 && x.nombre && <b>{x.nombre} · </b>}
               {x.retira ? (soloRetira ? x.retira_nombre : <>Retira en Formas: {x.retira_nombre}</>) : x.direccion}</div>
             {x.retira && <div className="small muted">{x.direccion}</div>}
@@ -102,10 +104,18 @@ export function DireccionesEntrega({ orderId, onChange }: { orderId: number; onC
             <div className="row wrap small" style={{ gap: 6, marginTop: 2 }}>
               {x.retira ? <span className="tag info" title="No va en el recorrido del chofer: el cliente lo retira en esta dirección de Formas.">Lo retira el cliente</span> : <Validacion d={x} />}
               {(x.validada || x.retira) && <a href={x.maps} target="_blank" rel="noreferrer">Ver en el mapa</a>}
+              {x.dividida_de != null && <span className="tag warn" title="Logística dividió la entrega en el Cronograma: esta parte va otro día al mismo lugar">Entrega dividida{x.motivo ? `: ${x.motivo}` : ''}</span>}
               {dirs.length > 1 && x.hecho_at && <span className="tag ok" title="Ya se entregó en este lugar">Entregado</span>}
               {dirs.length > 1 && x.fecha && !x.hecho_at && <span className="tag info" title="El día de este lugar en el cronograma (lo mueve Logística)">Va el {diaLugar(x.fecha)}</span>}
               {dirs.length > 1 && <span className="muted">{items(x.id).length ? `${nProductos(x.id)} ${nProductos(x.id) === 1 ? 'producto' : 'productos'} · ${cant(unidades(x.id))} u.` : 'Sin productos asignados'}</span>}
             </div>
+            {/* Una entrega dividida: qué lleva cada parte, así se ve qué salió y qué falta. */}
+            {dirs.some((y) => y.dividida_de) && items(x.id).length > 0 && (
+              <div className="small" style={{ marginTop: 2 }}>{(() => {
+                const ls = items(x.id).map((c) => `${cant(c.cantidad)} ${d.productos.find((p) => p.clave === c.clave)?.nombre ?? c.clave}`);
+                return `${ls.slice(0, 4).join(' · ')}${ls.length > 4 ? ` y ${ls.length - 4} más` : ''}`;
+              })()}</div>
+            )}
           </div>
         </div>
       ))}
@@ -219,15 +229,19 @@ function EditorDirecciones({ orderId, datos, varias: variasIn, onClose, onSaved 
                       ))}
                     </div>
                   : <BuscarDireccion valor={f.texto} validada={!!f.place_id} sesion={sesion} maps={datos.maps}
-                      sugerida={i === 0 && !datos.direcciones.length ? datos.sugerida : null}
+                      sugerida={i === 0 && !datos.direcciones.length ? datos.sugerida : null} sugeridaDe={datos.sugerida_de ?? 'empresa'}
                       onTexto={(texto) => setFila(f.key, { texto, place_id: null, validada: false })}
-                      onElegir={(s) => setFila(f.key, { texto: s.texto, place_id: s.place_id, validada: true })} />}
+                      onElegir={(s) => setFila(f.key, { texto: s.texto, place_id: s.place_id, validada: true })}
+                      // La de Finnegans ya ubicada en Google Maps: con un toque queda validada, y el piso o depto va al detalle.
+                      onUsarSugerida={i === 0 && datos.sugerida_lugar ? () => { const l = datos.sugerida_lugar!;
+                        setFila(f.key, { texto: l.direccion, place_id: l.place_id, validada: true, ...(l.detalle && !f.detalle ? { detalle: l.detalle } : {}) }); } : undefined}
+                      sugeridaOriginal={i === 0 ? datos.sugerida_lugar?.texto ?? null : null} />}
                 <input className="input sm" placeholder={f.retira ? 'Detalle (opcional): quién retira, día y horario…' : 'Detalle (opcional): piso, depto, horario, quién recibe…'}
                   value={f.detalle} maxLength={300} onChange={(e) => setFila(f.key, { detalle: e.target.value })} aria-label={`Detalle de la dirección ${i + 1}`} />
                 {varias && <textarea className="input sm" rows={2} placeholder="Anotación para este lugar (solo acá): por dónde entrar, por quién preguntar…" value={f.obs} maxLength={500}
                   onChange={(e) => setFila(f.key, { obs: e.target.value })} aria-label={`Anotación del lugar ${i + 1}`} />}
               </div>
-              {varias && <button className="btn ghost icon sm" title="Quitar esta dirección" aria-label={`Quitar la dirección ${i + 1}`} onClick={() => quitar(f.key)}><Icon name="trash" size={14} /></button>}
+              {varias && <button className="btn ghost icon sm danger" title="Quitar esta dirección" aria-label={`Quitar la dirección ${i + 1}`} onClick={() => quitar(f.key)}><Icon name="trash" size={14} /></button>}
             </div>
           </div>
         ))}
@@ -278,8 +292,9 @@ function EditorDirecciones({ orderId, datos, varias: variasIn, onClose, onSaved 
 }
 
 // Buscador de direcciones con las sugerencias de Google Maps (las pide el servidor, con la clave de Google).
-export function BuscarDireccion({ valor, validada, sesion, maps, sugerida, onTexto, onElegir, etiqueta = 'Dirección de entrega' }: {
-  valor: string; validada: boolean; sesion: string; maps: boolean; sugerida: string | null; onTexto: (t: string) => void; onElegir: (s: Sugerencia) => void; etiqueta?: string;
+export function BuscarDireccion({ valor, validada, sesion, maps, sugerida, sugeridaDe = 'empresa', onTexto, onElegir, onUsarSugerida, sugeridaOriginal, etiqueta = 'Dirección de entrega' }: {
+  valor: string; validada: boolean; sesion: string; maps: boolean; sugerida: string | null; sugeridaDe?: 'finnegans' | 'empresa'; onTexto: (t: string) => void; onElegir: (s: Sugerencia) => void;
+  onUsarSugerida?: () => void; sugeridaOriginal?: string | null; etiqueta?: string;
 }) {
   const [abierto, setAbierto] = useState(false);
   const [lista, setLista] = useState<Sugerencia[]>([]);
@@ -331,7 +346,9 @@ export function BuscarDireccion({ valor, validada, sesion, maps, sugerida, onTex
       {validada && <div className="small ok-text"><Icon name="check" size={12} /> Validada con Google Maps</div>}
       {ayuda && <div className="small muted">{ayuda}</div>}
       {sugerida && !valor && (
-        <div className="small">La de la empresa: <button className="link-btn" onClick={() => { onTexto(sugerida); }}>{sugerida}</button>{maps ? ' (después elegila de la lista de Google)' : ''}</div>
+        <div className="small">{sugeridaDe === 'finnegans' ? 'La del pedido en Finnegans' : 'La de la empresa'}: <button className="link-btn" title={sugeridaOriginal ? `En Finnegans: ${sugeridaOriginal}` : undefined}
+          onClick={() => { if (onUsarSugerida) onUsarSugerida(); else onTexto(sugerida); }}>{sugerida}</button>
+          {onUsarSugerida ? <span className="ok-text"> <Icon name="check" size={12} /> ubicada en Google Maps</span> : maps ? ' (después elegila de la lista de Google)' : ''}</div>
       )}
     </div>
   );

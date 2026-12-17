@@ -207,7 +207,7 @@ export function HoyLogistica() {
             <Link key={`${c.object_type}-${c.record_id}`} to={`/conversaciones/${c.object_type}/${c.record_id}`} className="m-item m-item-link">
               <Avatar name={c.name} type={c.object_type} />
               <div className="m-item-txt"><b>{c.menciones > 0 && <span className="m-mencion">@ </span>}{c.name}</b>
-                <small className="muted">{c.ultimo ? `${userOf(meta, c.ultimo.user_id)?.name.split(' ')[0] ?? 'Alguien'}: ${c.ultimo.body.replace(/\s+/g, ' ')}` : ''}</small></div>
+                <small className="muted">{c.ultimo ? `${c.ultimo.interno ? '🔒 ' : ''}${userOf(meta, c.ultimo.user_id)?.name.split(' ')[0] ?? 'Alguien'}: ${c.ultimo.body.replace(/\s+/g, ' ')}` : ''}</small></div>
               <span className="m-badge-fila">{c.no_leidos}</span>
             </Link>
           ))}
@@ -558,7 +558,7 @@ function RemitoMovil({ r, revisado, onCambio }: { r: Remito; revisado: boolean; 
               : <button type="button" className="btn" disabled={ocupado} onClick={() => setBuscar(true)}><Icon name="search" size={14} />Es de otro pedido</button>}
             <div className="m-remito-sec">
               <button type="button" className="btn ghost sm" disabled={ocupado} onClick={() => accion({ accion: 'releer' }, 'Remito leído de nuevo')}>{ocupado ? 'Un momento…' : 'Leer de nuevo'}</button>
-              <button type="button" className="btn ghost sm" disabled={ocupado} onClick={() => { if (confirm('¿Descartar este remito? No va a contar para ninguna entrega.')) void accion({ accion: 'descartar' }, 'Remito descartado'); }}>Descartar</button>
+              <button type="button" className="btn ghost sm danger" disabled={ocupado} onClick={() => { if (confirm('¿Descartar este remito? No va a contar para ninguna entrega.')) void accion({ accion: 'descartar' }, 'Remito descartado'); }}>Descartar</button>
             </div>
             {enLaCompu && <small className="muted">Para elegir a qué producto va cada renglón, o si es de varios pedidos, abrilo en Entregas en la compu.</small>}
           </div>

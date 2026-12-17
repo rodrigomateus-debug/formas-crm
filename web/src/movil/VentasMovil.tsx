@@ -237,7 +237,7 @@ function CambiarEtapa({ deal, pipe, onClose, onListo }: { deal: CrmRecord; pipe:
     setOcupado(true);
     try {
       await http('PATCH', `/records/deal/${deal.id}`, { props: { dealstage: stage.id, ...extra } }); toast(`Pasó a «${stage.label}»`); onListo(); onClose();
-      siGano(stageOf(meta, deal.props.dealstage)?.stage, stage, { nombre: deal.name, monto: deal.props.amount, moneda: deal.props.deal_currency_code, duenio: deal.props.owner_id });
+      siGano(stageOf(meta, deal.props.dealstage)?.stage, stage, deal, extra);
     }
     catch (e) {
       const m = (e as Error & { data?: { missing?: string[] } }).data?.missing;
@@ -417,7 +417,7 @@ export function PedidosLista() {
 function TarjetaPedido({ r }: { r: Con }) {
   const { meta } = useMeta();
   const sin = useNoLeidosDe(r.id);
-  const etapa = formatValue(meta, 'order', 'hs_pipeline_stage', r.props.hs_pipeline_stage);
+  const etapa = formatValue(meta, 'order', 'hs_pipeline_stage', r.props.hs_pipeline_stage, r.props);
   return (
     <Link to={recordUrl('order', r.id)} className="m-item m-item-link">
       <div className="m-item-txt">
@@ -443,7 +443,7 @@ export function FichaPedido() {
   if (!carga.datos?.record) return <div className="m-pag"><Cargando /></div>;
   const { record: r, associations: a } = carga.datos;
   const empresa = a.company?.find((c) => c.primary) ?? a.company?.[0];
-  const etapa = formatValue(meta, 'order', 'hs_pipeline_stage', r.props.hs_pipeline_stage);
+  const etapa = formatValue(meta, 'order', 'hs_pipeline_stage', r.props.hs_pipeline_stage, r.props);
   const destino: DestinoOpcion | null = empresa ? {
     tipo: 'empresa', key: `c:${empresa.id}`, nombre: empresa.name, direccion: [empresa.props.address, empresa.props.city].filter(Boolean).join(', ') || null,
     detalle: null, lugar_id: null, company_id: empresa.id, record_id: r.id,

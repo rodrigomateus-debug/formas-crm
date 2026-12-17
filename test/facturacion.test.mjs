@@ -20,6 +20,11 @@ const sql = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm
 const canonico = (v) => (Array.isArray(v) ? `[${v.map(canonico).join(',')}]`
   : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${canonico(v[k])}`).join(',')}}` : JSON.stringify(v ?? null));
 const huella = (b) => createHash('sha256').update(canonico(b)).digest('hex');
+// La huella de lo aprobado (15/12/2026): sin número, identificación ni fecha, con el mes de la fecha.
+const huellaAprobable = (b) => {
+  const { NumeroComprobante: _n, IdentificacionExterna: _i, Fecha: _f, FechaComprobante: _fc, ...resto } = b;
+  return huella({ ...resto, _mes: String(b.FechaComprobante ?? b.Fecha ?? '').slice(0, 7) || null });
+};
 
 after(async () => { como(null); await api('PUT', '/facturacion/config', { activa: false }); });
 
@@ -128,7 +133,12 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   como(bo);
   assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && n.record_id === pedido.id && /pregunta/.test(n.texto)));
   como(null);
-  assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && n.record_id === pedido.id));
+  // Un solo aviso por pedido (pedir no avisó; la pregunta es lo único), en una línea: la pregunta en sí, no el párrafo.
+  const deFact = async () => (await api('GET', '/notificaciones?limite=100')).data.items.filter((n) => n.kind === 'facturacion' && n.record_id === pedido.id);
+  let mios = await deFact();
+  assert.equal(mios.length, 1, 'un solo aviso de facturación por pedido');
+  assert.equal(mios[0].texto, 'Te pregunta: ¿Con fecha de este mes o del anterior?');
+  assert.equal(mios[0].leido_at, null);
   // Producción no contesta (no la pidió ni puede pedirla); el back office sí.
   como(prod);
   assert.equal((await api('POST', `/facturaciones/${id}/responder`, { texto: 'Este mes' })).status, 403);
@@ -136,6 +146,9 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
   assert.deepEqual(v.actual.pregunta.opciones, ['Este mes', 'Mes anterior']);
   assert.equal((await api('POST', `/facturaciones/${id}/responder`, { texto: 'Este mes' })).data.estado, 'solicitada');
+  como(null);
+  assert.ok((await deFact()).every((n) => n.leido_at), 'contestada: el aviso de la pregunta queda leído para todos');
+  como(bo);
 
   // El agente vuelve, lee la respuesta y propone.
   r = (await mcp('facturacion_tomar', { id })).structuredContent;
@@ -149,15 +162,29 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   assert.equal((await mcp('facturacion_proponer', { id, tabla })).isError, true, 'sin body no');
   const prop = (await mcp('facturacion_proponer', { id, tabla, body, avisos: ['Cliente nuevo'], cambios_ficha: ['Razón social según ARCA'] })).structuredContent;
   assert.equal(prop.estado, 'para_aprobar');
-  assert.equal(prop.huella, huella(sinNumero), 'la huella es el SHA-256 del JSON canónico, sin el número de comprobante');
+  assert.equal(prop.huella, huellaAprobable(sinNumero), 'la huella es el SHA-256 del JSON canónico, sin el número de comprobante');
+  como(null);
+  mios = await deFact();
+  assert.equal(mios.length, 1, 'la propuesta reemplaza al aviso de la pregunta');
+  assert.equal(mios[0].texto, 'Lista para aprobar · FC A · $ 24.200');
+  assert.equal(mios[0].leido_at, null);
 
-  // Aprobar: no el back office, no con un token (ni el de Claude), no con una huella vieja; sí el administrador principal.
+  // Aprobar: no el back office (ni desde su Claude), no el agente, no una integración (aunque sea del administrador principal),
+  // no con una huella vieja ni sin huella; sí el administrador principal, en la pantalla o desde su Claude (15/12/2026).
+  const mcpBo = mcpDe(await tokenDe(bo));
   como(bo);
   assert.equal((await api('POST', `/facturaciones/${id}/aprobar`, { huella: prop.huella })).status, 403);
   como(null);
-  const conToken = await fetch(`${BASE}/api/facturaciones/${id}/aprobar`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${await tokenDe((await api('GET', '/users')).data.find((u) => u.principal))}` },
+  assert.equal((await mcpBo('facturar_pedido', { accion: 'aprobar', solicitud: id, huella: prop.huella })).isError, true);
+  assert.equal((await mcp('facturar_pedido', { accion: 'aprobar', solicitud: id, huella: prop.huella })).isError, true, 'el agente no aprueba');
+  const principal = (await api('GET', '/users')).data.find((u) => u.principal);
+  const integracion = (await api('POST', '/tokens', { name: `Zapier ${RUN}`, source: 'api', user_id: principal.id })).data.token;
+  const conToken = await fetch(`${BASE}/api/facturaciones/${id}/aprobar`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${integracion}` },
     body: JSON.stringify({ huella: prop.huella }) });
   assert.equal(conToken.status, 403);
+  const mcpPrincipal = mcpDe(await tokenDe(principal));
+  assert.equal((await mcpPrincipal('facturar_pedido', { accion: 'aprobar', solicitud: id })).isError, true, 'sin huella no');
+  assert.equal((await mcpPrincipal('facturar_pedido', { accion: 'aprobar', solicitud: id, huella: 'otra' })).isError, true, 'huella vieja no');
   assert.equal((await api('POST', `/facturaciones/${id}/aprobar`, { huella: 'otra' })).status, 409);
   v = (await api('GET', `/records/order/${pedido.id}/facturacion`)).data;
   assert.equal(v.puede_aprobar, true);
@@ -197,7 +224,10 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   assert.equal(v.actual.estado, 'emitida');
   // Ya facturado (factura adjunta y nada por facturar): no se pide otra. Si Finnegans dice que falta una parte, sí.
   assert.equal(v.puede_pedir, false, 'ya facturado: sin botón Facturar');
-  assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && /emitida/.test(n.texto)));
+  assert.ok((await api('GET', '/notificaciones')).data.items.some((n) => n.kind === 'facturacion' && n.texto === 'Emitida A-00006-00010999 · $ 24.200'));
+  como(null);
+  assert.ok((await deFact()).every((n) => n.leido_at), 'aprobada y emitida: a quien aprueba no le queda nada pendiente');
+  como(bo);
   // La vendedora y su otra back office reciben «Ya está facturado» con el número; quien la pidió ya tiene el aviso de arriba.
   for (const u of [vend, bo2]) {
     como(u);
@@ -223,17 +253,40 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   assert.equal((await api('POST', `/facturaciones/${otra.id}/cancelar`, { texto: 'Me equivoqué' })).data.estado, 'cancelada');
   assert.equal((await mcp('facturacion_tomar', { id: otra.id })).structuredContent.accion, 'nada');
 
-  // Una aprobación de más de 24 horas vuelve a pedirse.
+  // La aprobación no se pierde (15/12/2026): ni por el día de la fecha, ni por el tiempo, ni por una pregunta.
+  const hoy = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const dia1 = `${hoy.slice(0, 7)}-01`;
+  const conFecha = (fecha, extra = {}) => ({ ...body, Fecha: fecha, FechaComprobante: fecha, IdentificacionExterna: `FC Y ${fecha}`, ...extra });
   const tercera = (await api('POST', `/records/order/${pedido.id}/facturacion`, {})).data;
   await mcp('facturacion_tomar', { id: tercera.id });
-  const p3 = (await mcp('facturacion_proponer', { id: tercera.id, tabla, body })).structuredContent;
+  const p3 = (await mcp('facturacion_proponer', { id: tercera.id, tabla, body: conFecha(dia1) })).structuredContent;
   como(null);
   assert.equal((await api('POST', `/facturaciones/${tercera.id}/aprobar`, { huella: p3.huella })).status, 200);
-  sql(`UPDATE facturaciones SET aprobada_at = '2020-01-01T00:00:00.000Z' WHERE id = ${Number(tercera.id)}`);
-  assert.equal((await mcp('facturacion_emitiendo', { id: tercera.id, huella: p3.huella, factura_ie: 'FC Y 1' })).isError, true);
+  // Aprobada hace días: ya no vence.
+  sql(`UPDATE facturaciones SET aprobada_at = '${dia1}T12:00:00.000Z' WHERE id = ${Number(tercera.id)}`);
   r = (await mcp('facturacion_tomar', { id: tercera.id })).structuredContent;
-  assert.equal(r.accion, 'nada');
-  assert.equal(r.solicitud.estado, 'para_aprobar');
+  assert.equal(r.accion, 'emitir', 'la aprobación no vence a las 24 horas');
+  // El agente pregunta algo estando aprobada: la aprobación no se borra.
+  assert.equal((await mcp('facturacion_preguntar', { id: tercera.id, texto: '¿Va con mail?' })).structuredContent.estado, 'con_preguntas');
+  assert.equal((await api('POST', `/facturaciones/${tercera.id}/responder`, { texto: 'Sí' })).data.estado, 'solicitada');
+  await mcp('facturacion_tomar', { id: tercera.id });
+  // Vuelve a proponer lo mismo con la fecha de hoy y otro número: sigue aprobada, sin pedir de nuevo.
+  const misma = (await mcp('facturacion_proponer', { id: tercera.id, tabla, body: conFecha(hoy, { NumeroComprobante: 'A-00006-00011000' }) })).structuredContent;
+  assert.equal(misma.estado, 'aprobada', 'cambió solo la fecha del mismo mes y el número: sigue aprobada');
+  assert.equal(misma.sigue_aprobada, true);
+  // Al grabar: con fecha futura no; con otro cliente no; con la de hoy sí.
+  const manana = new Date(Date.parse(hoy) + 86_400_000).toISOString().slice(0, 10);
+  if (manana.slice(0, 7) === hoy.slice(0, 7)) {
+    assert.equal((await mcp('facturacion_emitiendo', { id: tercera.id, body: conFecha(manana), factura_ie: 'FC Y 1' })).isError, true, 'fecha futura: no se graba');
+  }
+  assert.equal((await mcp('facturacion_emitiendo', { id: tercera.id, body: conFecha(hoy, { Cliente: 'otro' }), factura_ie: 'FC Y 1' })).isError, true);
+  assert.equal((await mcp('facturacion_emitiendo', { id: tercera.id, body: conFecha(dia1), factura_ie: 'FC Y 1' })).structuredContent.estado, 'emitiendo',
+    'la fecha del mismo mes no cambia lo aprobado');
+  sql(`UPDATE facturaciones SET estado = 'aprobada' WHERE id = ${Number(tercera.id)}`);
+  // Otro mes sí cambia lo aprobado: hay que proponer y aprobar de nuevo.
+  const otroMes = new Date(Date.parse(dia1) - 86_400_000).toISOString().slice(0, 10);
+  assert.equal((await mcp('facturacion_emitiendo', { id: tercera.id, body: conFecha(otroMes), factura_ie: 'FC Y 1' })).isError, true, 'otro mes: no se graba');
+  assert.equal((await mcp('facturacion_proponer', { id: tercera.id, tabla, body: conFecha(otroMes) })).structuredContent.estado, 'para_aprobar');
   // El agente puede cerrar con error.
   await api('POST', `/facturaciones/${tercera.id}/cancelar`, {});
 
@@ -246,7 +299,10 @@ test('facturación desde el Hub: pedir, preguntar, proponer, aprobar y emitir', 
   await api('PUT', '/facturacion/config', { activa: true });
   await mcp('facturacion_tomar', { id: cuarta.id });
   const err = (await mcp('facturacion_resultado', { id: cuarta.id, estado: 'error', detalle: 'El pedido ya estaba facturado (Finalizado).' })).structuredContent;
-  assert.equal(err.estado, 'error');
+  // Sin nada grabado, el error no cierra la solicitud (15/12/2026): queda con «Reintentar» (o se cancela).
+  assert.equal(err.estado, 'con_preguntas');
+  assert.equal(err.pregunta.error, true);
+  assert.equal((await api('POST', `/facturaciones/${cuarta.id}/cancelar`, { texto: 'Ya estaba facturado' })).data.estado, 'cancelada');
 });
 
 test('facturación: un pedido ya facturado (factura adjunta y nada por facturar) no muestra Facturar ni deja pedir', async () => {

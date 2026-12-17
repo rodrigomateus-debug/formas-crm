@@ -16,14 +16,16 @@ import { Budget } from './budget';
 import { actualizarFotos } from './fotos';
 import { procesarSalidaClickup, syncClickup } from './clickup';
 import { recordatoriosProduccion } from './produccionhub';
+import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { revisarRemitos, syncFacturas } from './finnegans';
 import { avisarEntregasManana, revisarColgados } from './cronograma';
 import { recordatoriosNc } from './ncPlazos';
 import { sincronizarOrdenesCompra } from './ordenescompra';
+import { revisarTareasAutomaticas } from './tareasAuto';
 import { avisarVueltas, sincronizarMuestras } from './muestras';
 import { reatarPendientes } from './productos';
 import { completarTalles } from './tallesdb';
-import { completarTelefonos } from './records';
+import { completarBusqueda, completarTelefonos } from './records';
 import { conHoyDePrueba } from './reloj';
 import { refrescarFce } from './facturar';
 import { StageError } from './pipelines';
@@ -198,7 +200,7 @@ export default {
         const b = Budget.of(env);
         // Los colgados del cronograma que ya se pueden reprogramar o que llevan una semana (solo la base), una vez por hora.
         if (turno === 2) await safe(() => revisarColgados(env));
-        // Lo que se entrega el próximo día hábil, a cada vendedora (a las 16, una vez por día): sale en los avisos de abajo.
+        // Lo que se entrega en dos días hábiles, a cada comercial y su back office (a las 16, una vez por día): sale en los avisos de abajo.
         await safe(() => avisarEntregasManana(env));
         // Charla semanal con la IA (charlas.ts): el día y la hora configurados se arma la de cada participante (sale en los avisos
         // de abajo), y las que terminaron y ElevenLabs todavía estaba procesando pasan a propuestas.
@@ -206,6 +208,10 @@ export default {
         await safe(() => procesarCharlas(env));
         // Producción sin ClickUp: el recordatorio de lo que vence el próximo día hábil (una vez por día, produccionhub.ts).
         await safe(() => recordatoriosProduccion(env));
+        // Los pedidos nuevos listos para producción que Producción no avanzó: el aviso y, una vez por día hábil, el recordatorio
+        // de los que siguen sin avanzar (produccionAvisos.ts). Antes de correrAvisos, para que salgan por mail en esta misma corrida.
+        await safe(() => avisarPedidosNuevos(env));
+        await safe(() => recordarSinAvanzar(env));
         // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).
         await safe(() => recordatoriosNc(env));
         await safe(() => correrAvisos(env, b));
@@ -257,6 +263,10 @@ export default {
         await safe(() => completarTalles(env.DB));
         // Los teléfonos de los contactos y empresas para el buscador (records.ts): los que faltan o con reglas viejas.
         await safe(() => completarTelefonos(env.DB));
+        // El texto sin tildes del buscador de los registros que estaban antes de la migración 0146 (records.ts).
+        await safe(() => completarBusqueda(env.DB));
+        // Tareas automáticas que se cierran solas (tareasAuto.ts; solo la base de datos), una vez por hora a los :40.
+        if (turno === 4) await safe(() => revisarTareasAutomaticas(env));
         // Las visitas a Documentos con 30 minutos sin señales y su evento en la ficha (documentos.ts; solo la base de datos).
         await safe(() => cerrarVisitas(env));
         // Facturación desde el Hub: si quedó algo para el agente sin tomar (un aviso que falló o una corrida que se cortó), lo

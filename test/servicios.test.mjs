@@ -11,6 +11,8 @@ const PDV = String(20000 + Math.floor(Math.random() * 9000));
 const ARTE = `ARTE_${RUN}`.toUpperCase();   // un código nuevo cuyo rubro en Finnegans es Servicios de Arte
 const ENTREGADO = '1237498998';
 let asUser = null;
+const mcp = async (tok, name, args) => (await (await fetch(`${BASE}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }) })).json()).result;
 async function api(method, path, body) {
   const res = await fetch(`${BASE}/api${path}`, {
     method, headers: { 'content-type': 'application/json', ...(asUser ? { 'x-dev-user': asUser } : {}) }, body: body === undefined ? undefined : JSON.stringify(body),
@@ -126,8 +128,14 @@ test('servicios: vienen marcados, no cuentan en Producción ni en el estado del 
   assert.notEqual(o.props.hs_pipeline_stage, ENTREGADO, 'con el 1161 como producto, falta entregarlo');
   const abierto = await enProduccion();
   assert.ok(abierto?.articulos.some((a) => a.nombre.startsWith('adicional')), 'y aparece en Producción');
-  // Volver a servicio borra la excepción.
-  assert.equal((await api('PUT', `/records/order/${o.id}/products/tipo`, { code: '1161', tipo: 'servicio' })).status, 200);
+  // Volver a servicio borra la excepción. Desde Claude (pedido_producto_tipo), con el mismo permiso: la vendedora no.
+  const yo = (await api('GET', '/me')).data;
+  const tokVende = (await api('POST', '/tokens', { name: `MCP VENDE ${RUN}`, source: 'mcp', user_id: (await api('GET', '/users')).data.find((u) => u.email === vende).id })).data.token;
+  assert.ok((await mcp(tokVende, 'pedido_producto_tipo', { id: o.id, code: '1161', tipo: 'servicio' })).isError, 'por el conector, una vendedora tampoco');
+  const tok = (await api('POST', '/tokens', { name: `MCP SERV ${RUN}`, source: 'mcp', user_id: yo.id })).data.token;
+  const r = await mcp(tok, 'pedido_producto_tipo', { id: o.id, code: '1161', tipo: 'servicio' });
+  assert.ok(!r.isError, JSON.stringify(r));
+  assert.equal((await api('GET', `/records/order/${o.id}/products`)).data.items.find((i) => i.code === '1161').tipo, 'servicio');
   await sync();
   assert.equal((await pedido()).props.hs_pipeline_stage, ENTREGADO);
 });

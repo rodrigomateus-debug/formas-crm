@@ -1,6 +1,7 @@
 import { useEffect, useState, type CSSProperties } from 'react';
 import { Link } from 'react-router-dom';
-import { http, qs, useMeta, useToast, useAsync, propsOf, OBJECTS, fmtDate, TagChips, type Filter, type ObjectType, type Option, type Pipeline, type Property, type Stage, type Tag, canSeePipeline, pipelinesDe, perfilesDe, nombresPerfiles, teamsOf, PROFILE_LABEL, ROLE_LABEL, Icon, verComo } from '../lib';
+import { http, qs, useMeta, useToast, useAsync, propsOf, OBJECTS, fmtDate, TagChips, type Filter, type ObjectType, type Option, type Pipeline, type Property, type Stage, type Tag, canSeePipeline, pipelinesDe, perfilesDe, nombresPerfiles, teamsOf, PROFILE_LABEL, ROLE_LABEL, Icon, verComo, esDeposito } from '../lib';
+import { filaClic } from '../botones';
 import { Avatar, FilterRow, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
 import { Select } from '../Select';
 
@@ -56,7 +57,7 @@ function HorarioAgente({ h, puede, onGuardado }: { h: { dias: number[]; desde: n
 function FacturacionConfig() {
   const { meta } = useMeta();
   const toast = useToast();
-  const cfg = useAsync(() => http<{ activa: boolean; horario?: { dias: number[]; desde: number; hasta: number; minuto: number }; disparo: { configurado: boolean; canal?: 'rutina' | 'github' | null; ultimo_at?: string; ok?: boolean; sesion_url?: string; error?: string } }>('GET', '/facturacion/config'), []);
+  const cfg = useAsync(() => http<{ activa: boolean; directa?: boolean; tope_directa?: number | null; horario?: { dias: number[]; desde: number; hasta: number; minuto: number }; disparo: { configurado: boolean; canal?: 'rutina' | 'github' | null; ultimo_at?: string; ok?: boolean; sesion_url?: string; error?: string } }>('GET', '/facturacion/config'), []);
   const [probando, setProbando] = useState(false);
   const d = cfg.data?.disparo;
   const users = useAsync(() => http<Array<UsuarioFila & { aprueba_facturas?: number; agente_facturacion?: number }>>('GET', '/users'), []);
@@ -69,13 +70,16 @@ function FacturacionConfig() {
     <div className="stack" style={{ gap: 16, maxWidth: 720 }}>
       <p className="muted small" style={{ margin: 0 }}>Con esto prendido, en los pedidos aparece «Facturar». El botón no emite nada: deja una solicitud que revisa el agente
         de facturación (Claude con el skill de Finnegans), que pregunta lo que haga falta en el pedido y propone la factura. La factura se graba en Finnegans
-        recién cuando alguien con «Aprueba facturas» toca «Aprobar y emitir». La piden los administradores y el back office (de los pedidos que edita).</p>
+        recién cuando alguien con «Aprueba facturas» toca «Aprobar y emitir», salvo los casos normales (abajo). La piden los administradores, el back office
+        (de los pedidos que edita) y los comerciales (de sus pedidos).</p>
       <label className="row" style={{ gap: 8 }}>
         <input type="checkbox" disabled={!puede || !cfg.data} checked={!!cfg.data?.activa} onChange={async (e) => {
           try { await http('PUT', '/facturacion/config', { activa: e.target.checked }); cfg.reload(); toast(e.target.checked ? 'Facturación desde el Hub prendida' : 'Facturación desde el Hub apagada'); }
           catch (err) { toast((err as Error).message, true); }
         }} /><b>Facturar desde el Hub</b>{!cfg.data?.activa && <span className="muted small">(apagado: no aparece el botón y el agente no toma nada)</span>}
       </label>
+      <EmisionDirecta cfg={cfg.data} puede={puede} onGuardado={cfg.reload} />
+      <TrabasConocidas />
       <div className="stack" style={{ gap: 4 }}>
         <b>El agente</b>
         {cfg.data?.horario && <HorarioAgente h={cfg.data.horario} puede={puede} onGuardado={cfg.reload} />}
@@ -106,6 +110,89 @@ function FacturacionConfig() {
         ))}</tbody>
       </table>
       {!puede && <p className="muted small" style={{ margin: 0 }}>Lo cambian solo los superadmins.</p>}
+    </div>
+  );
+}
+
+// Emitir sin aprobación los casos normales (pedido de Rodrigo del 10/12/2026): la llave y el tope. Lo cambian los superadmins.
+function EmisionDirecta({ cfg, puede, onGuardado }: { cfg?: { activa: boolean; directa?: boolean; tope_directa?: number | null } | null; puede: boolean; onGuardado: () => void }) {
+  const toast = useToast();
+  const [tope, setTope] = useState<string>(cfg?.tope_directa != null ? String(cfg.tope_directa) : '');
+  useEffect(() => { setTope(cfg?.tope_directa != null ? String(cfg.tope_directa) : ''); }, [cfg?.tope_directa]);
+  const guardar = async (body: Record<string, unknown>, ok: string) => {
+    try { await http('PUT', '/facturacion/config', body); toast(ok); onGuardado(); } catch (e) { toast((e as Error).message, true); }
+  };
+  const cambiado = tope !== (cfg?.tope_directa != null ? String(cfg.tope_directa) : '');
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <label className="row" style={{ gap: 8 }}>
+        <input type="checkbox" disabled={!puede || !cfg} checked={cfg?.directa !== false}
+          onChange={(e) => guardar({ directa: e.target.checked }, e.target.checked ? 'Los casos normales se emiten sin aprobación' : 'Todas las facturas esperan la aprobación')} />
+        <b>Emitir sin aprobación los casos normales</b>
+      </label>
+      <span className="muted small">Si el agente no tiene dudas (cliente con facturas previas y la misma letra, el pedido entero o el saldo exacto, percepción del padrón
+        sin tocar la ficha, fecha de hoy, sin avisos) y el Hub confirma que el pedido tiene ese saldo por facturar, la emite directo. Si encuentra una traba que no
+        está en la lista de abajo, frena y la deja para aprobar. Igual llega el aviso de cada factura emitida.</span>
+      <span className="small row wrap" style={{ gap: 6 }}>Tope: las de más de $
+        <input className="input" type="number" min={0} step="0.01" disabled={!puede} style={{ width: 140 }} placeholder="sin tope" value={tope}
+          onChange={(e) => setTope(e.target.value)} aria-label="Tope para emitir sin aprobación" /> (total con IVA) siempre piden aprobación.
+        {puede && cambiado && <button className="btn sm primary" onClick={() => guardar({ tope_directa: tope === '' ? null : Number(tope) }, 'Tope guardado')}>Guardar tope</button>}
+      </span>
+    </div>
+  );
+}
+
+// Trabas conocidas del agente de facturación (10/12/2026): lo que ya se resolvió alguna vez y cómo. Las cargan y cambian quienes
+// aprueban facturas; también desde «Resolver así la próxima vez» al aprobar una traba nueva.
+interface Traba { id: number; titulo: string; como_resolver: string; activa: boolean; creada_por: string | null; created_at: string }
+function TrabasConocidas() {
+  const toast = useToast();
+  const lista = useAsync(() => http<Traba[]>('GET', '/facturacion/trabas?todas=1'), []);
+  const [nueva, setNueva] = useState<{ titulo: string; como_resolver: string } | null>(null);
+  const [editando, setEditando] = useState<Traba | null>(null);
+  if (lista.error) return null;   // sin permiso para verlas
+  const guardar = async (fn: () => Promise<unknown>, ok: string) => {
+    try { await fn(); toast(ok); setNueva(null); setEditando(null); lista.reload(); } catch (e) { toast((e as Error).message, true); }
+  };
+  return (
+    <div className="stack" style={{ gap: 6 }}>
+      <div className="row" style={{ gap: 8 }}><b className="grow">Trabas conocidas</b>
+        {!nueva && <button className="btn sm" onClick={() => setNueva({ titulo: '', como_resolver: '' })}><Icon name="plus" size={14} />Agregar</button>}</div>
+      <span className="muted small">Con una traba de esta lista el agente la resuelve solo y la factura sale sin aprobación. Las cargan quienes aprueban facturas.</span>
+      {nueva && (
+        <div className="stack" style={{ gap: 6 }}>
+          <input className="input" placeholder="Qué pasa (por ejemplo: «pedido de FP DEMO con cliente de Formas»)" value={nueva.titulo} onChange={(e) => setNueva({ ...nueva, titulo: e.target.value })} />
+          <textarea className="input" placeholder="Cómo se resuelve" value={nueva.como_resolver} onChange={(e) => setNueva({ ...nueva, como_resolver: e.target.value })} />
+          <div className="row" style={{ gap: 6 }}>
+            <button className="btn sm" onClick={() => setNueva(null)}>Cancelar</button>
+            <button className="btn sm primary" disabled={!nueva.titulo.trim() || !nueva.como_resolver.trim()} onClick={() => guardar(() => http('POST', '/facturacion/trabas', nueva), 'Traba guardada')}>Guardar</button>
+          </div>
+        </div>
+      )}
+      {!lista.data?.length ? <span className="muted small">{lista.data ? 'Todavía no hay ninguna.' : 'Cargando…'}</span> : (
+        <table className="grid">
+          <thead><tr><th className="nosort">Traba</th><th className="nosort">Cómo se resuelve</th><th className="nosort centro">Activa</th><th className="nosort" /></tr></thead>
+          <tbody>{lista.data.map((t) => editando?.id === t.id ? (
+            <tr key={t.id}>
+              <td><input className="input" value={editando.titulo} onChange={(e) => setEditando({ ...editando, titulo: e.target.value })} /></td>
+              <td><textarea className="input" value={editando.como_resolver} onChange={(e) => setEditando({ ...editando, como_resolver: e.target.value })} /></td>
+              <td />
+              <td className="row" style={{ gap: 4 }}>
+                <button className="btn sm" onClick={() => setEditando(null)}>Cancelar</button>
+                <button className="btn sm primary" onClick={() => guardar(() => http('PATCH', `/facturacion/trabas/${t.id}`, { titulo: editando.titulo, como_resolver: editando.como_resolver }), 'Traba guardada')}>Guardar</button>
+              </td>
+            </tr>
+          ) : (
+            <tr key={t.id} style={t.activa ? undefined : { opacity: 0.55 }}>
+              <td>{t.titulo}{t.creada_por && <div className="small muted">{t.creada_por} · {fmtDate(t.created_at)}</div>}</td>
+              <td className="small" style={{ whiteSpace: 'pre-wrap' }}>{t.como_resolver}</td>
+              <td className="centro"><input type="checkbox" checked={t.activa} aria-label={`Activa: ${t.titulo}`}
+                onChange={(e) => guardar(() => http('PATCH', `/facturacion/trabas/${t.id}`, { activa: e.target.checked }), e.target.checked ? 'Traba activa' : 'Traba desactivada: el agente vuelve a frenar por esto')} /></td>
+              <td><button className="btn sm ghost" onClick={() => setEditando(t)}>Editar</button></td>
+            </tr>
+          ))}</tbody>
+        </table>
+      )}
     </div>
   );
 }
@@ -149,8 +236,9 @@ function Users() {
       title={`${values.map((x) => PROFILE_LABEL[x] ?? x).join(' + ')}. El primero es el principal (con el que arranca el Hub).`}
       onChange={(v) => {
         const nuevo = v.find((x) => !values.includes(x));
-        // Admin y Marketing van solos: elegir uno saca los demás; sumar otro lo saca.
-        const r = nuevo === 'admin' || nuevo === 'marketing' ? [nuevo] : nuevo ? v.filter((x) => x !== 'admin' && x !== 'marketing') : v;
+        // Admin, Marketing y Depósito van solos: elegir uno saca los demás; sumar otro lo saca.
+        const SOLOS = ['admin', 'marketing', 'deposito'];
+        const r = nuevo && SOLOS.includes(nuevo) ? [nuevo] : nuevo ? v.filter((x) => !SOLOS.includes(x)) : v;
         if (r.length) onChange(r); else toast('Tiene que tener al menos un perfil.', true);
       }} />
   );
@@ -163,6 +251,7 @@ function Users() {
     try { await http('PATCH', `/users/${id}`, body); users.reload(); reload(); toast('Guardado'); } catch (e) { toast((e as Error).message, true); }
   };
   const [queVe, setQueVe] = useState<UsuarioFila | null>(null);
+  const [codigo, setCodigo] = useState<UsuarioFila | null>(null);
   const lista = users.data ?? [];
   return (
     <>
@@ -192,7 +281,13 @@ function Users() {
           return (
             <tr key={u.id} className={u.active ? undefined : 'inactivo'}>
               <td className="usuario"><span className="user-chip"><Avatar name={u.name} photo={u.photo_url} />
-                <span className="usuario-txt"><span className="ellipsis" title={u.name}>{u.name}</span><span className="ellipsis muted" title={u.email}>{u.email}</span></span></span></td>
+                <span className="usuario-txt"><span className="ellipsis" title={u.name}>{u.name}</span>{esDeposito(u)
+                  // Perfil Depósito: el código de ingreso a la vista, bajo el nombre (la llave del final de la fila queda fuera de la
+                  // pantalla en una compu común; Rodrigo 16/12/2026: «de qué llave amarilla me hablás, no veo nada»).
+                  ? <button type="button" className={`codigo-link${u.tiene_codigo ? '' : ' falta'}`} onClick={() => setCodigo(u)}
+                      title={u.tiene_codigo ? 'Dar un código nuevo o sacarlo' : 'Todavía no tiene código: darle uno'}>
+                      <Icon name="key" size={12} />{u.tiene_codigo ? 'Código' : 'Dar código'}</button>
+                  : <span className="ellipsis muted" title={u.email}>{u.email}</span>}</span></span></td>
               <td>{perfilesPick(perfilesDe(u), (v) => patch(u.id, { perfiles: v }), true, u.name)}</td>
               <td>{u.role === 'admin'
                 // Admin puede todo (lo dice el perfil); acá va solo la marca de superadmin.
@@ -223,6 +318,8 @@ function Users() {
                 aria-label={`WhatsApp de ${u.name}`} onBlur={(e) => { const v = e.target.value.trim(); if (v !== (u.whatsapp ?? '')) patch(u.id, { whatsapp: v || null }); }} /></td>
               <td className="centro"><input type="checkbox" checked={!!u.active} onChange={(e) => patch(u.id, { active: e.target.checked })} aria-label={`Activo: ${u.name}`} /></td>
               <td className="acciones"><span className="row" style={{ gap: 2, justifyContent: 'flex-end', flexWrap: 'nowrap' }}>
+                {esDeposito(u) && <button className={`btn sm ghost icon${u.tiene_codigo ? '' : ' aviso-codigo'}`} title={u.tiene_codigo ? `Código de ingreso de ${u.name}: dar uno nuevo o sacarlo` : `${u.name} todavía no tiene código de ingreso: darle uno`}
+                  aria-label={`Código de ingreso de ${u.name}`} onClick={() => setCodigo(u)}><Icon name="key" size={14} /></button>}
                 {meta.superadmin && u.active && u.id !== meta.me.id && <button className="btn sm ghost icon" title={`Ver el CRM como ${u.name} (solo para mirar)`}
                   aria-label={`Ver como ${u.name}`} onClick={() => verComo(u.id)}><Icon name="eye" size={14} /></button>}
                 {u.id !== meta.me.id && <button className="btn sm ghost icon danger" title={`Eliminar a ${u.name}`} aria-label={`Eliminar a ${u.name}`} onClick={() => setBorrar(u)}><Icon name="trash" size={14} /></button>}</span></td>
@@ -232,6 +329,7 @@ function Users() {
       </table></div>
       <div className="muted small usuarios-ayuda">
         <p><b>Perfiles</b> (puede tener varios; el primero es el principal, con el que arranca el Hub). Admin ve y puede todo, incluida esta configuración, y va solo. Comercial (ventas) ve lo suyo, lo que no tiene propietario (para tomarlo) y lo asociado a eso, con sus tareas y conversaciones; ve el saldo y la deuda del cliente y los remitos de sus pedidos, pero no Producción, la bandeja de Entregas ni el ranking del equipo, y no importa ni exporta listas. Back office es lo mismo, más lo de las personas que atiende (en «Qué ve»): lo ve y lo edita, se lo asigna y carga cosas a su nombre. Producción y Logística ven todos los pedidos y sus pantallas; no ven negocios ni las listas de contactos y empresas (solo abren el cliente y los contactos de un pedido y los proveedores). Con perfiles de los dos lados (por ejemplo, Comercial y Producción) tiene las pantallas y lo que ven los dos.</p>
+        <p><b>Depósito</b> (la mesa de producción y depósito) ve solo «Hoy en el depósito»: lo que sale y entra hoy y mañana, sin plata, vendedoras ni la parte comercial, y va solo. No necesita mail de Formas: entra con un código de 8 números que se le da con la llave de su fila y se le pasa por WhatsApp. Darle uno nuevo anula el anterior.</p>
         <p><b>Permisos</b> (para los que no son Admin): «Edita» crea y edita, «Edita y borra» además borra y restaura registros, y «Solo mira» no cambia nada. Superadmin (un Admin con la marca; el administrador principal lo es siempre): puede ver el CRM como otro usuario (el ojito), solo para mirar, y dar o sacar este permiso.</p>
         <p><b>Qué ve</b> (Comercial y Back office): lo suyo o todo y, además, lo de las personas que elijas, de a una. Sin el perfil Back office, lo de esas personas lo ve sin editarlo (la ficha dice «Solo para ver»); con Back office, lo ve, lo edita, se lo asigna y lo carga a su nombre (por ejemplo, Carmen es el back office de Mili y de Sonia). La Gerencia, en la misma ventana, es ver y editar todo lo de un equipo. Los negocios, además, solo de los pipelines que ve.</p>
         <p><b>Pipelines que ve:</b> por defecto, según sus equipos (lo que dice cada pipeline en Pipelines); al marcarlos acá quedan elegidos a mano («· a mano»; desde la misma lista se vuelve a «según sus equipos»). Producción y Logística no ven negocios. <b>Dirección:</b> su Inicio muestra los resultados de todo el equipo, aunque su perfil sea Comercial. <b>Avisos:</b> el resumen de tareas de la mañana, lo que le asignan otros y, a Logística y a los administradores, los pedidos con faltantes de entrega; arranca apagado. <b>WhatsApp:</b> cuando un cliente toca «Me gustó esto» en un catálogo, el botón de WhatsApp le escribe directo a este número (sin número, el cliente elige a quién mandarlo).</p>
@@ -240,20 +338,56 @@ function Users() {
         try { await http('POST', '/users', { ...f, teams: f.teams.map(Number) }); setAdd(false); users.reload(); reload(); toast('Usuario agregado'); } catch (e) { toast((e as Error).message, true); }
       }}>Agregar</button>}>
         <label className="field">Nombre<input className="input" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></label>
-        <label className="field">Email<input className="input" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+        <label className="field">{f.perfiles.includes('deposito') ? 'Email (opcional: el depósito entra con un código)' : 'Email'}<input className="input" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
         <label className="field">Perfiles{perfilesPick(f.perfiles, (v) => setF({ ...f, perfiles: v }), false)}</label>
         {!f.perfiles.includes('admin') && <label className="field">Permisos{roleSelect(f.role, (v) => setF({ ...f, role: v }), 'input')}</label>}
         <label className="field">Equipos{teamsPick(f.teams, (v) => setF({ ...f, teams: v }), false)}</label>
         <label className="row small" style={{ gap: 8 }}><input type="checkbox" checked={f.avisos_mail} onChange={(e) => setF({ ...f, avisos_mail: e.target.checked })} />Recibe avisos por mail</label>
       </Modal>}
       {borrar && <EliminarUsuario u={borrar} onClose={() => setBorrar(null)} onDone={() => { setBorrar(null); users.reload(); reload(); }} />}
+      {codigo && <CodigoIngreso u={codigo} onClose={() => setCodigo(null)} onCambio={() => users.reload()} />}
       {queVe && <QueVe u={queVe} usuarios={lista} onClose={() => setQueVe(null)} onGuardado={() => { setQueVe(null); users.reload(); reload(); }} />}
     </>
   );
 }
 
 type UsuarioFila = { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; hs_owner_id: string | null; photo_url: string | null; avisos_mail: number; whatsapp?: string | null;
-  superadmin: number; direccion?: number; gerencia_team?: number | null; ve?: string; ve_usuarios?: string; principal: boolean };
+  superadmin: number; direccion?: number; gerencia_team?: number | null; ve?: string; ve_usuarios?: string; principal: boolean; tiene_codigo?: boolean; codigo_at?: string | null };
+
+// Código de ingreso del perfil Depósito (src/worker/login.ts, «Entrar con código»): 8 números que se muestran una sola vez, para
+// pasárselos a la persona. Darle uno nuevo anula el anterior; sacarlo la deja sin entrar (salvo con Google, si tiene mail).
+function CodigoIngreso({ u, onClose, onCambio }: { u: UsuarioFila; onClose: () => void; onCambio: () => void }) {
+  const toast = useToast();
+  const [codigo, setCodigo] = useState<string | null>(null);
+  const [haciendo, setHaciendo] = useState(false);
+  const dar = async () => {
+    setHaciendo(true);
+    try { setCodigo((await http<{ codigo: string }>('POST', `/users/${u.id}/codigo`)).codigo); onCambio(); } catch (e) { toast((e as Error).message, true); } finally { setHaciendo(false); }
+  };
+  const sacar = async () => {
+    setHaciendo(true);
+    try { await http('DELETE', `/users/${u.id}/codigo`); onCambio(); toast('Código sacado'); onClose(); } catch (e) { toast((e as Error).message, true); } finally { setHaciendo(false); }
+  };
+  const lindo = codigo ? `${codigo.slice(0, 4)} ${codigo.slice(4)}` : '';
+  const whatsapp = codigo ? `https://wa.me/?text=${encodeURIComponent(`Hola ${u.name.split(' ')[0]}, tu código para entrar a Formas Hub es ${lindo}. Entrá a ${location.origin}/login y tocá «¿Sos del depósito? Entrá con tu código».`)}` : '';
+  return (
+    <Modal title={`Código de ingreso · ${u.name}`} onClose={onClose} footer={<>
+      {u.tiene_codigo && !codigo && <button className="btn danger" disabled={haciendo} onClick={sacar}>Sacar el código</button>}
+      <button className="btn primary" disabled={haciendo} onClick={dar}>{haciendo ? 'Un momento…' : u.tiene_codigo || codigo ? 'Dar un código nuevo' : 'Dar código'}</button></>}>
+      {codigo
+        ? <div className="codigo-ingreso">
+          <p className="muted small">Pasáselo ahora: después no se puede volver a ver (si se pierde, se le da otro).</p>
+          <div className="codigo-ingreso-num" aria-label={`Código: ${codigo.split('').join(' ')}`}>{lindo}</div>
+          <div className="row" style={{ gap: 8 }}>
+            <button className="btn" onClick={() => { navigator.clipboard?.writeText(codigo).then(() => toast('Copiado')); }}><Icon name="copy" size={14} />Copiar</button>
+            <a className="btn" href={whatsapp} target="_blank" rel="noreferrer">Mandar por WhatsApp</a></div>
+        </div>
+        : <p className="muted">{u.tiene_codigo
+          ? `Ya tiene un código${u.codigo_at ? ` (desde el ${fmtDate(u.codigo_at)})` : ''}. Dar uno nuevo anula el anterior.`
+          : 'Entra al Hub con un código de 8 números, sin mail: en la pantalla de ingreso, «¿Sos del depósito? Entrá con tu código».'}</p>}
+    </Modal>
+  );
+}
 
 // ---------- Perfiles, Qué ve y back office (src/worker/alcance.ts, docs/PERFILES.md) ----------
 // Varios perfiles por usuario (el primero, el principal). Del lado comercial (Comercial y Back office), «Qué ve»: lo suyo o
@@ -477,7 +611,7 @@ function Properties() {
       <div className="table-wrap"><table className="grid">
         <thead><tr><th className="nosort">Etiqueta</th><th className="nosort">Nombre interno</th><th className="nosort">Tipo</th><th className="nosort">Grupo</th><th className="nosort">Opciones</th><th className="nosort">En el alta</th></tr></thead>
         <tbody>{list.map((p) => (
-          <tr key={p.name} onClick={() => !p.read_only && setEdit(p)} style={{ cursor: p.read_only ? 'default' : 'pointer' }}>
+          <tr key={p.name} className={p.read_only ? undefined : 'fila-clic'} {...(p.read_only ? {} : filaClic(() => setEdit(p)))}>
             <td>{p.label}{p.system ? <span className="tag" style={{ marginLeft: 6 }}>sistema</span> : null}</td>
             <td className="muted small">{p.name}</td><td>{TYPES.find(([k]) => k === p.type)?.[1] ?? p.type}</td><td>{p.group_name}</td>
             <td className="small">{p.options.length || ''}</td><td>{p.in_create_form ? 'Sí' : ''}</td>
@@ -531,10 +665,10 @@ function PropertyEditor({ type, prop, onClose, onSaved }: { type: ObjectType; pr
               <span className="small muted ellipsis" style={{ width: 160 }} title={`Valor interno: ${o.value}`}>{o.value}</span>
               <button className="btn ghost sm" disabled={i === 0} title="Subir" aria-label={`Subir ${o.label}`} onClick={() => moveOpt(i, -1)}>↑</button>
               <button className="btn ghost sm" disabled={i === opts.length - 1} title="Bajar" aria-label={`Bajar ${o.label}`} onClick={() => moveOpt(i, 1)}>↓</button>
-              <button className="btn ghost sm" title="Quitar" aria-label={`Quitar ${o.label}`} onClick={() => setOpts(opts.filter((_, j) => j !== i))}>×</button>
+              <button className="btn ghost sm icon" title="Quitar" aria-label={`Quitar ${o.label}`} onClick={() => setOpts(opts.filter((_, j) => j !== i))}><Icon name="x" size={14} /></button>
             </div>
           ))}
-          <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setOpts([...opts, { value: '', label: '', nueva: true }])}>+ Opción</button>
+          <button className="btn ghost sm agregar" style={{ alignSelf: 'flex-start' }} onClick={() => setOpts([...opts, { value: '', label: '', nueva: true }])}><Icon name="plus" size={14} />Opción</button>
           <span className="small muted">El orden de las opciones es el de las columnas del tablero. Quitar una opción no cambia los registros que ya la tienen.</span>
         </div>
       )}
@@ -592,7 +726,7 @@ function Pipelines() {
         <Select className="input" style={{ width: 300 }} value={selId ?? ''} onChange={(e) => setSelId(e.target.value)} aria-label="Pipeline">
           {meta.pipelines.map((p) => <option key={p.id} value={p.id}>{p.label}{p.team_id ? ` · ${meta.teams.find((t) => t.id === p.team_id)?.name ?? ''}` : ''}</option>)}
         </Select>
-        <button className="btn" onClick={() => setCreating(true)}>+ Crear pipeline</button>
+        <button className="btn ghost sm agregar" onClick={() => setCreating(true)}><Icon name="plus" size={14} />Crear pipeline</button>
         <span className="grow" />
         <button className="btn danger" onClick={async () => {
           if (!confirm(`¿Borrar el pipeline «${draft.label}»? Solo se puede si no tiene negocios.`)) return;
@@ -631,7 +765,7 @@ function Pipelines() {
       </div>
 
       <div className="panel"><div className="panel-head"><h2>Etapas</h2>
-        <button className="btn sm" onClick={() => setDraft({ ...draft, stages: [...draft.stages.filter((s) => !s.is_closed), { id: `nueva-${Date.now()}`, _new: true, pipeline_id: draft.id, label: 'Nueva etapa', display_order: 0, probability: 0.5, is_closed: 0, is_won: 0, config: {} }, ...draft.stages.filter((s) => s.is_closed)] })}>+ Etapa</button></div>
+        <button className="btn ghost sm agregar" onClick={() => setDraft({ ...draft, stages: [...draft.stages.filter((s) => !s.is_closed), { id: `nueva-${Date.now()}`, _new: true, pipeline_id: draft.id, label: 'Nueva etapa', display_order: 0, probability: 0.5, is_closed: 0, is_won: 0, config: {} }, ...draft.stages.filter((s) => s.is_closed)] })}><Icon name="plus" size={14} />Etapa</button></div>
         <div className="table-wrap" style={{ border: 0, overflow: 'visible' }}><table className="grid">
           <thead><tr><th className="nosort" /><th className="nosort">Etapa</th><th className="nosort">Probabilidad</th><th className="nosort">Tipo</th><th className="nosort">Para entrar pide</th><th className="nosort" title="Se pregunta al entrar a la etapa, pero se puede seguir sin completarlo">Pregunta (opcional)</th><th className="nosort">Tarea automática al entrar</th><th className="nosort" /></tr></thead>
           <tbody>{draft.stages.map((s, i) => (
@@ -645,8 +779,8 @@ function Pipelines() {
               <td style={{ minWidth: 200, overflow: 'visible' }}><MultiPick options={propOpts} values={s.config?.ask_props ?? []} onChange={(v) => setStage(i, { config: { ...s.config, ask_props: v } })} /></td>
               <td style={{ minWidth: 300 }}><div className="row">
                 <input className="input" placeholder="Ej.: Seguimiento de {negocio}" value={s.config?.task?.subject ?? ''} onChange={(e) => setStage(i, { config: { ...s.config, task: e.target.value ? { ...(s.config?.task ?? {}), subject: e.target.value } : null } })} />
-                <input className="input num" style={{ width: 70 }} type="number" min={0} title="Vence en días" value={s.config?.task?.due_days ?? 1} disabled={!s.config?.task?.subject} onChange={(e) => setStage(i, { config: { ...s.config, task: { ...(s.config?.task ?? { subject: '' }), due_days: Number(e.target.value) } } })} />
-                <span className="small muted">días</span>
+                <input className="input num" style={{ width: 70 }} type="number" min={0} title="Vence en días hábiles" value={s.config?.task?.due_days ?? 1} disabled={!s.config?.task?.subject} onChange={(e) => setStage(i, { config: { ...s.config, task: { ...(s.config?.task ?? { subject: '' }), due_days: Number(e.target.value) } } })} />
+                <span className="small muted">días hábiles</span>
               </div></td>
               <td><button className="btn ghost sm danger" disabled={draft.stages.filter((x) => !x.is_closed).length <= 1 && !s.is_closed} onClick={() => removeStage(i)}>Borrar</button></td>
             </tr>
@@ -865,7 +999,7 @@ function Inbound() {
     <div className="table-wrap"><table className="grid">
       <thead><tr><th className="nosort">Cuándo</th><th className="nosort">Origen</th><th className="nosort">Resultado</th><th className="nosort" /></tr></thead>
       <tbody>{log.data?.map((l) => (
-        <tr key={l.id} onClick={() => setOpen(open === l.id ? null : l.id)} style={{ cursor: 'pointer' }}>
+        <tr key={l.id} className="fila-clic" {...filaClic(() => setOpen(open === l.id ? null : l.id))}>
           <td>{fmtDate(l.received_at, true)}</td><td>{l.source}</td>
           <td style={{ whiteSpace: open === l.id ? 'pre-wrap' : undefined, maxWidth: 600 }}>{l.ok ? <span className="tag ok">ok</span> : <span className="tag bad">error</span>} {open === l.id ? `${l.result}\n\n${l.payload}` : l.result}</td><td />
         </tr>
@@ -1028,10 +1162,10 @@ function OutboundHooks() {
             </Select>
             <input className="input grow" style={{ minWidth: 240 }} placeholder="https://…" value={h.url} onChange={(e) => set(i, { url: e.target.value })} />
             <input className="input" style={{ width: 160 }} placeholder="Clave para firmar (opcional)" value={h.secret ?? ''} onChange={(e) => set(i, { secret: e.target.value || undefined })} />
-            <button className="btn ghost sm" onClick={() => setDraft(list.filter((_, j) => j !== i))}>Quitar</button>
+            <button className="btn ghost sm danger" onClick={() => setDraft(list.filter((_, j) => j !== i))}>Quitar</button>
           </div>
         ))}
-        <button className="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setDraft([...list, { event: 'deal.won', url: '', name: 'Darwin' }])}>+ Aviso</button>
+        <button className="btn ghost sm agregar" style={{ alignSelf: 'flex-start' }} onClick={() => setDraft([...list, { event: 'deal.won', url: '', name: 'Darwin' }])}><Icon name="plus" size={14} />Aviso</button>
       </div>
     </div>
   );
@@ -1132,8 +1266,8 @@ function TagEditor({ tag, onClose, onSaved }: { tag: Partial<Tag>; onClose: () =
                   onRemove={() => setGroups(groups.map((gg, i) => i === gi ? gg.filter((_, j) => j !== fi) : gg))} />
               ))}
               <div className="row">
-                <button className="btn sm" onClick={() => setGroups(groups.map((gg, i) => i === gi ? [...gg, blank()] : gg))}>+ Agregar filtro (y)</button>
-                {gi === groups.length - 1 && <button className="btn sm ghost" onClick={() => setGroups([...groups, [blank()]])}>+ Otro grupo (o)</button>}
+                <button className="btn ghost sm agregar" onClick={() => setGroups(groups.map((gg, i) => i === gi ? [...gg, blank()] : gg))}><Icon name="plus" size={14} />Agregar filtro (y)</button>
+                {gi === groups.length - 1 && <button className="btn ghost sm agregar" onClick={() => setGroups([...groups, [blank()]])}><Icon name="plus" size={14} />Otro grupo (o)</button>}
               </div>
             </div>
           </div>

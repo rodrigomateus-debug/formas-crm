@@ -1,0 +1,478 @@
+/* El mismo personaje en la esquina y en el panel. */
+.chispin-retrato { position: relative; display: block; border: 0; background: none; padding: 0; cursor: pointer; }
+.chispin-bicho {
+  position: absolute; width: 64px; height: 72px; left: 0; top: 0; pointer-events: none;
+  transform-origin: 50% 85%; animation: chispin-flota 3.8s ease-in-out infinite;
+}
+.chispin::before, .chispin-retrato::before {
+  content: ''; position: absolute; inset: auto 17% 0; height: 10%; border-radius: 50%;
+  background: radial-gradient(ellipse closest-side, #15188452, transparent); animation: chispin-sombra 3.8s ease-in-out infinite;
+}
+.chispin-cuerpo, .chispin-mano {
+  position: absolute;
+  background:
+    radial-gradient(ellipse at 27% 8%, #a7dfffaa, transparent 28%),
+    radial-gradient(ellipse at 78% 89%, #644cff66, transparent 45%),
+    radial-gradient(ellipse at 38% 32%, #474dfb 0%, #2020d1 44%, #080877 72%, #050447 96%);
+  box-shadow: inset 1px 1px 2px #a4bfff85, inset -1px -2px 2px #736dff92, 0 3px 4px -2px #05044675;
+}
+.chispin-cuerpo {
+  left: 5px; right: 5px; bottom: 6px; height: 48px; border-radius: 49% 51% 46% 54% / 55% 56% 44% 45%;
+  animation: chispin-forma 14s ease-in-out infinite; transition: rotate .45s cubic-bezier(.2,1.7,.5,1);
+}
+.chispin-cuerpo::before {
+  content: ''; position: absolute; width: 12px; height: 5px; top: 4px; left: 12px;
+  border-radius: 50%; rotate: -24deg; background: linear-gradient(#fff9, #bfc4ff00);
+}
+.chispin-cara {
+  --mx: 0px; --my: 0px; position: absolute; inset: 0;
+  translate: calc(var(--mx) * .66) calc(var(--my) * .54); transition: translate .22s ease-out;
+}
+.chispin-ojos {
+  position: absolute; top: 11.5px; inset-inline: 0; display: flex; gap: 4px; justify-content: center;
+  transition: opacity .08s .04s, scale .22s .04s;
+}
+.chispin-ojo {
+  display: grid; place-items: center; width: 14px; height: 16px; overflow: hidden; border-radius: 50%;
+  transition: scale .24s ease;
+  background: radial-gradient(ellipse at 55% 55%, white 55%, #bcc9ff); box-shadow: 0 1px 1.5px #040454a6;
+}
+.chispin-bicho:not(.duerme,.feliz,.anteojos,.acomoda,.pide) .chispin-ojos { animation: chispin-parpadeo 6.8s infinite; }
+.chispin-pupila {
+  width: 8.8px; height: 10px; border-radius: 50%; translate: var(--mx) var(--my); transition: translate .13s ease-out, scale .23s ease;
+  background: radial-gradient(circle at 30% 25%, white 0 12%, transparent 16%),
+    radial-gradient(circle at 76% 72%, #95caff 0 6%, transparent 11%), linear-gradient(#030321 55%,#1f2171);
+}
+.chispin-cachetes { position: absolute; inset: 27px 6px auto; display: flex; justify-content: space-between; transition: translate .3s ease, scale .3s ease; }
+.chispin-cachetes span { width: 7px; height: 3.6px; border-radius: 48%; background: #b2fb56; box-shadow: 0 0 3px #b0fe5266; }
+.chispin-boca {
+  position: absolute; top: 29px; left: 50%; translate: -50% 0; width: 12px; height: 6px; border-radius: 2px 2px 10px 10px;
+  border: 2px solid white; border-top: none; transition: rotate .3s ease, scale .2s ease;
+}
+.chispin-mano {
+  bottom: 12px; width: 12px; height: 14px; border-radius: 60% 50% 50% 55%;
+  transition: transform .33s cubic-bezier(.16,1.5,.4,1), translate .34s ease-in-out;
+}
+.chispin-mano::before {
+  content: ''; position: absolute; inset: 0; border-radius: inherit;
+  box-shadow: inset 0 1px 1px #d7edff99, inset 1px 0 1px #95c4ff55;
+}
+.chispin-mano.izq { left: 0; rotate: 24deg; }
+.chispin-mano.der { right: 0; rotate: -24deg; transform-origin: 45% 88%; }
+.chispin-antena {
+  position: absolute; top: 10px; height: 11px; left: 31px; width: 2.6px; border-radius: 4px;
+  background: linear-gradient(90deg,#626afb,#101073); transform-origin: bottom; animation: chispin-antena 3.8s ease-in-out infinite;
+}
+.chispin-lampara {
+  position: absolute; left: 50%; translate: -50% 0; top: -10px; width: 14px; color: #cbdaff;
+  filter: drop-shadow(0 1px 1px #070859); transition: color .22s, filter .28s;
+}
+.chispin-lampara svg { display: block; }
+.chispin-antena.prendida .chispin-lampara {
+  color: #bcff53;
+  filter: drop-shadow(0 0 1px #428017) drop-shadow(0 0 4px #c6ff6488);
+}
+.chispin-lampara::after { content: ''; position: absolute; inset: 0 1px 5px; border-radius: 50%; }
+.chispin-antena.prendida .chispin-lampara::after { animation: chispin-onda 2.8s ease-out infinite; }
+.chispin-zzz { position: absolute; top: 9px; right: 6px; color: var(--ui-ink-2); font: 700 12px system-ui; display: none; }
+.chispin-zzz i { position: absolute; font-style: normal; opacity: 0; animation: chispin-z 3s ease-in infinite; }
+.chispin-zzz i:nth-child(2) { animation-delay: 1s; }
+.chispin-zzz i:nth-child(3) { animation-delay: 2s; }
+.chispin-bicho.duerme { animation-duration: 7s; }
+.duerme .chispin-zzz { display: block; }
+.duerme .chispin-ojo, .feliz .chispin-ojo {
+  height: 7px; width: 12px; margin: 5px 1px; border-radius: 50%; border-bottom: 2px solid white;
+  animation: none; background: none; box-shadow: none;
+}
+.feliz .chispin-ojo { rotate: 180deg; }
+.chispin-bicho:is(.duerme,.feliz) .chispin-pupila { opacity: 0; }
+.duerme .chispin-boca { width: 6px; height: 6px; border: 1.8px solid white; border-radius: 50%; }
+.duerme .chispin-antena { animation: none; rotate: 20deg; }
+.chispin-bicho:is(.mira,.feliz,.traga) .chispin-boca, .chispin-retrato:hover .chispin-boca {
+  width: 14px; height: 8px; border: 0; background: radial-gradient(ellipse at 50% 115%,#ff749c 43%,#160c53 48%);
+}
+.chispin-bicho.mira .chispin-cuerpo { rotate: -5deg; }
+.chispin-bicho.feliz { animation: chispin-salta .64s ease-in-out 3; }
+.feliz .chispin-mano.izq { transform: translate(-9px,-14px); }
+.feliz .chispin-mano.der { transform: translate(9px,-14px); }
+.traga .chispin-cuerpo { animation: chispin-traga .76s ease-in-out; }
+.traga .chispin-boca { border-radius: 50%; scale: .85 1.6; }
+.chispin-bicho:is(.mira,.saluda) .chispin-mano.der { animation: chispin-saluda 1.45s ease-in-out; }
+.mira .chispin-ojo:last-child, .chispin-retrato:hover .chispin-ojo:last-child { animation: chispin-guino .7s ease-in-out; }
+.chispin-panel:has(.chispin-buzon:not([hidden]) textarea:focus:not(:placeholder-shown)) .chispin-cara { --mx: .6px !important; --my: 2.7px !important; }
+.chispin-panel:has(textarea:focus:not(:placeholder-shown)) .chispin-antena { animation-duration: 1.6s; }
+
+/* Primero levanta la mirada. Las manos llegan un instante después y se aprietan bajo la carita. */
+.pide .chispin-cuerpo { rotate: -8deg; animation: chispin-inclina 2.8s ease-in-out; }
+.pide .chispin-cuerpo::before { opacity: .3; }
+.pide .chispin-antena { rotate: -10deg; }
+.pide .chispin-cara { translate: 0 -1px; }
+.pide .chispin-ojos { scale: 1.16; transition: scale var(--duration-slow) var(--formas-ease-out); }
+.pide .chispin-ojos::before, .pide .chispin-ojos::after {
+  content: ''; position: absolute; top: -5px; width: 8px; height: 3px;
+  border-bottom: 1.6px solid var(--text-on-inverse); border-radius: 50%; animation: chispin-cejas var(--duration-slow) var(--formas-ease-out) both;
+}
+.pide .chispin-ojos::before { left: 12px; rotate: -26deg; }
+.pide .chispin-ojos::after { right: 12px; rotate: 26deg; }
+.chispin-bicho.pide .chispin-ojo { scale: 1.17 1.1; animation: none; }
+.pide .chispin-pupila {
+  position: relative; translate: .5px -.9px; scale: 1.46;
+  background: radial-gradient(circle at 28% 28%, white 0 13%, transparent 16%),
+    radial-gradient(circle at 65% 17%, #e1faff 0 6%, transparent 9%),
+    radial-gradient(ellipse at 50% 25%, var(--formas-ink) 42%, #1c1665 57%, var(--formas-blurple) 68%, var(--formas-cyan) 78%);
+}
+.pide .chispin-ojo:last-child .chispin-pupila { translate: -.5px -.9px; }
+.pide .chispin-pupila::after {
+  content: ''; position: absolute; right: 12%; bottom: 21%; width: 23%; aspect-ratio: 1; border-radius: 50%;
+  background: white; box-shadow: 0 0 1.5px #9bfaff; animation: chispin-ojito 1.35s ease-in-out .32s 2;
+}
+.pide .chispin-cachetes { translate: 0 3px; }
+.pide .chispin-cachetes span {
+  width: 8px; height: 4px; background: var(--formas-grad-coral);
+  box-shadow: 0 0 4px var(--formas-fuchsia), inset 1px 1px 2px #fff8;
+}
+.chispin-bicho.pide .chispin-boca {
+  top: 30px; width: 6px; height: 3.5px; border: 1.5px solid var(--text-on-inverse); border-top: none;
+  border-radius: 1px 1px 6px 6px; background: none;
+}
+.pide .chispin-mano {
+  transform-origin: center; translate: 20.5px 6.6px; transition: translate var(--duration-slow) var(--ease-standard) .1s;
+  animation: chispin-junta 1.35s ease-in-out .52s 2;
+}
+.pide .chispin-mano.der { translate: -20.5px 6.6px; transform-origin: center; }
+.pide .chispin-mano::after {
+  content: ''; position: absolute; width: 5px; height: 6px; right: 0; top: 0; border-radius: 50%;
+  background: linear-gradient(165deg, #b4cdff, #494af3 34%, transparent 76%);
+}
+.pide .chispin-mano.der::after { right: auto; left: 0; }
+.chispin-carino svg {
+  position: absolute; left: 52px; top: 9px; width: 12px; rotate: 16deg; color: var(--formas-fuchsia);
+  filter: drop-shadow(0 1px 2px var(--formas-grape)); animation: chispin-corazon 1.45s var(--ease-standard) .6s both;
+}
+.chispin-carino svg:nth-child(2) { left: -4px; top: 18px; width: 8px; color: var(--formas-coral); rotate: -22deg; animation-delay: .92s; }
+.chispin-carino svg:nth-child(3) { left: 46px; top: 5px; width: 7px; color: var(--formas-coral); animation-delay: 1.93s; }
+@keyframes chispin-corazon {
+  0% { opacity: 0; transform: translateY(9px) scale(.3); }
+  32% { opacity: 1; transform: scale(1.1); }
+  65% { opacity: 1; transform: translateY(-2px) scale(.9); }
+  100% { opacity: 0; transform: translateY(-12px) scale(.7); }
+}
+@keyframes chispin-inclina {
+  0%,100% { transform: none; }
+  27%,75% { transform: translateY(-1px) rotate(-4deg); }
+  55% { transform: rotate(3deg); }
+}
+@keyframes chispin-cejas { from { opacity: 0; translate: 0 2px; } }
+@keyframes chispin-ojito { 40% { scale: 1.35; } 65% { scale: .72; } }
+@keyframes chispin-junta {
+  0%,100% { transform: none; }
+  25%,55% { transform: translateY(-1.6px) scale(1.05,.96); }
+  40% { transform: translateY(-.5px); }
+}
+
+/* El moño de Formas se convierte en anteojos. La mano llega antes de que se asiente el marco. */
+.chispin-anteojos {
+  position: absolute; left: 2px; top: 7px; width: 50px; height: 24px;
+  opacity: 0; transform: translateY(-23px) rotate(-10deg) scale(.92);
+  transition: transform .22s ease-in, opacity .15s ease-in;
+}
+.anteojos .chispin-anteojos {
+  opacity: 1; transform: none;
+  transition: transform .48s cubic-bezier(.3,1.32,.5,1), opacity .16s ease;
+}
+.anteojos .chispin-cuerpo { rotate: -7deg; }
+.anteojos .chispin-cara { translate: none; }
+.anteojos .chispin-ojos { opacity: 0; scale: 1 .1; transition: opacity .08s .06s, scale .11s .04s; }
+.anteojos .chispin-boca { rotate: -12deg; }
+.anteojos .chispin-cachetes { translate: 0 4px; scale: .89; }
+.chispin-destello { transform: translateX(-24px); }
+.anteojos .chispin-destello { animation: chispin-destello .88s ease-in-out .55s both; }
+.chispin-bicho.acomoda .chispin-mano.der { animation: none; z-index: 1; transform: translate(8px,-18px) rotate(-25deg); }
+
+/* Al embalar sigue la caja con la vista y la recibe con las dos manos. */
+.chispin-bicho.embala .chispin-cara { --mx: -2px !important; --my: -2px !important; }
+.embala .chispin-cuerpo { rotate: -9deg; }
+.embala .chispin-mano.izq { transform: translate(-12px,-15px); }
+.embala .chispin-mano.der { transform: translate(-15px,-3px); }
+.recibe .chispin-cuerpo { animation: chispin-recibe .8s ease-out; }
+.recibe .chispin-mano.izq { animation: chispin-aplaude .42s ease-in-out .32s 5; }
+.recibe .chispin-mano.der { animation: chispin-aplaude .42s ease-in-out .32s 5; --juntar: -19px; }
+@keyframes chispin-recibe {
+  0% { transform: scale(1.18,.79) rotate(8deg); }
+  42% { transform: translateY(-9px) scale(.9,1.1) rotate(-6deg); }
+  70% { transform: scale(1.06,.94); }
+}
+@keyframes chispin-aplaude {
+  0%,100% { transform: translateX(0); }
+  45%,55% { transform: translateX(var(--juntar,19px)); }
+}
+/* Saluda cuando el camión vuelve a arrancar. En la entrega muestra la tilde. */
+.despide .chispin-mano.der { animation: chispin-saluda 1.46s ease-in-out 2.88s; }
+.despide .chispin-cara, .despide .chispin-pupila { animation: chispin-sigue 4.8s ease-in-out both; }
+@keyframes chispin-sigue {
+  0%,42%,60% { translate: -2px -1.5px; }
+  84% { translate: -1px -2px; }
+  96%,100% { translate: 2px -1.6px; }
+}
+.chispin-premio {
+  position: absolute; width: 34px; top: 6px; left: -25px; transform-origin: 50% 100%;
+  filter: drop-shadow(0 2px 2px #09094461); animation: chispin-premio 2.5s ease-in-out both;
+}
+.chispin-bicho.entregado .chispin-mano.izq { z-index: 1; transform: translate(-15px,-11px); }
+@keyframes chispin-premio {
+  0%,100% { transform: translate(14px,12px) scale(.1); opacity: 0; }
+  14% { transform: scale(1.15) rotate(-12deg); opacity: 1; }
+  25%,55%,84% { transform: scale(1) rotate(5deg); opacity: 1; }
+  40%,70% { transform: rotate(-8deg); }
+}
+.chispin-zona.festejando .chispin-lampara { filter: drop-shadow(0 0 4px #a8fb50); }
+.chispin-zona.festejando .chispin-lugar { zoom: 1.48; margin: 7px 8px 0 0; }
+.chispin-zona.festejando .chispin-globo.festejo {
+  border: 0; border-radius: 18px; padding: 12px 16px 16px;
+  color: white; background: linear-gradient(130deg,#2524bb,#100c75 75%); font-weight: 500; line-height: 1.5;
+}
+.chispin-zona.festejando .chispin-globo::after {
+  right: 18px; bottom: -6px; transform: rotate(45deg); background: #100c75; border: 0;
+}
+body.movil .chispin-zona.festejando .chispin-globo { margin-bottom: -14px; }
+body.movil .chispin-zona.festejando .chispin-globo::after { right: 10px; }
+.chispin-festejo-cab, .chispin-festejo-cab b, .chispin-festejo-cab button { display: flex; align-items: center; gap: 6px; }
+.chispin-festejo-cab { justify-content: space-between; margin-bottom: 7px; color: #c2ff67; }
+.chispin-festejo-cab button { border: 0; cursor: pointer; font: inherit; font-size: 12px; color: white; padding: 5px 9px; background: #ffffff21; border-radius: 10px; }
+.chispin-festejo-cab button:hover { background: #ffffff40; }
+.chispin-festejo-cab button:focus-visible { outline: 2px solid white; }
+/* El detalle espera a que la caja o el camión dejen lugar. Saltear queda siempre disponible. */
+@media (max-width: 1060px), (max-height: 650px) {
+  .chispin-globo.en-viaje > span { display: none; }
+  .chispin-globo.en-viaje .chispin-festejo-cab { margin: 0; gap: 18px; }
+  .chispin-zona.festejando .chispin-globo.en-viaje { padding: 8px 12px; }
+}
+@media (max-height: 600px) {
+  .chispin-zona.festejando .chispin-lugar { zoom: 1; }
+  .chispin-zona.festejando .chispin-globo::after { right: 4px; }
+  body.movil .chispin-zona.festejando .chispin-globo { margin-bottom: -8px; }
+  .chispin-zona.festejando .chispin-globo.festejo:not(.en-viaje) { max-height: 48dvh; overflow: auto; }
+}
+.chispin-zona .chispin-esconder, .chispin-zona .chispin-globo-x { width: 26px; height: 26px; }
+.chispin-zona .chispin-esconder { top: -6px; left: -10px; }
+@media (pointer: coarse) {
+  /* Ampliar hacia afuera evita que tocar el ojo esconda al personaje. En móvil el contenedor se escala a .8. */
+  .chispin-zona .chispin-esconder { left: -20px; top: -12px; }
+  .chispin-zona .chispin-esconder::before { content: ''; position: absolute; inset: -21px -6px -10px -25px; }
+  .chispin-cab-botones button { position: relative; }
+  .chispin-cab-botones button::after { content: ''; position: absolute; inset: -6px -2px; }
+  .chispin-festejo-cab button { min-height: 36px; }
+  .chispin-panel .chispin-menu-btn { width: 40px; height: 40px; }
+  .chispin-panel .chispin-escribir-pie .btn, .chispin-panel .chispin-pestanas button, .chispin-panel .chispin-filtros button,
+  .chispin-panel .chispin-voto.chico, .chispin-panel .chispin-acciones .btn.sm, .chispin-menu-pop .opt { min-height: 40px; }
+  .chispin-zona .chispin-globo-x::before { content: ''; position: absolute; inset: -9px; }
+}
+.chispin-zona .chispin-globo { max-width: min(300px, calc(100vw - 64px)); overflow-wrap: anywhere; }
+.chispin-zona.festejando .chispin-n { display: none; }
+
+@keyframes chispin-flota { 0%,100% { transform: translateY(1px) rotate(-1deg); } 50% { transform: translateY(-2px) rotate(1.3deg); } }
+@keyframes chispin-sombra { 0%,100% { scale: 1; opacity: 1; } 50% { scale: .72; opacity: .6; } }
+@keyframes chispin-antena { 0%,100% { transform: rotate(-10deg); } 55% { transform: rotate(10deg); } }
+@keyframes chispin-onda {
+  0% { opacity: 0; box-shadow: 0 0 0 0 #bcff53; }
+  10% { opacity: .8; }
+  52%,100% { opacity: 0; box-shadow: 0 0 0 6px #bcff5300; }
+}
+@keyframes chispin-forma {
+  0%,100% { border-radius: 49% 51% 46% 54% / 55% 56% 44% 45%; }
+  25%,35% { border-radius: 31% 31% 32% 32% / 36% 36% 28% 28%; }
+  60% { border-radius: 55% 45% 48% 52% / 65% 62% 38% 35%; }
+  85% { border-radius: 50%; }
+}
+@keyframes chispin-parpadeo { 0%,44%,48%,90%,94%,96%,100% { transform: scaleY(1); } 46%,92%,98% { transform: scaleY(.08); } }
+@keyframes chispin-guino { 0%,25%,74%,100% { transform: scaleY(1); } 39%,57% { transform: scaleY(.12); } }
+@keyframes chispin-saluda {
+  0%,100% { transform: translate(0,0); }
+  20%,48%,76% { transform: translate(12px,-15px) rotate(-4deg); }
+  34%,62% { transform: translate(16px,-12px) rotate(68deg); }
+}
+@keyframes chispin-salta {
+  0%,100% { transform: none; }
+  15% { transform: scale(1.1,.9); }
+  50% { transform: translateY(-7px) scale(.95,1.06); }
+  85% { transform: scale(1.06,.94); }
+}
+@keyframes chispin-traga { 0%,45%,100% { transform: none; } 68% { transform: scale(1.15,.82); } 84% { transform: scale(.92,1.12); } }
+@keyframes chispin-destello { from { transform: translateX(-24px); } to { transform: translateX(124px); } }
+.chispin-avion {
+  pointer-events: none; position: fixed; top: 0; left: 0; width: 34px; height: 26px; z-index: 315;
+  filter: drop-shadow(0 2px 2px #08116075); animation: chispin-vuelo .52s ease-in-out both;
+}
+.chispin-avion::before {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(150deg,var(--formas-white),var(--formas-lime) 46%, var(--color-brand) 96%);
+  clip-path: polygon(0 0, 100% 50%, 12% 67%, 22% 46%);
+}
+.chispin-avion::after {
+  content: ''; position: absolute; inset: 0; background: var(--formas-grad-lime);
+  clip-path: polygon(0 100%, 100% 50%, 24% 55%);
+}
+@keyframes chispin-vuelo {
+  0% { offset-distance: 0%; scale: .2; }
+  35%,72% { scale: 1; }
+  100% { offset-distance: 100%; scale: 0; }
+}
+
+/* El panel se abre desde la esquina. En celular se presenta como una hoja. */
+.chispin-zona.abierto {
+  inset: 0; z-index: 55; justify-content: flex-end; padding: 14px 20px 18px;
+}
+.chispin-zona.abierto .chispin-velo { position: fixed; inset: 0; background: rgb(9 13 54 / 21%); animation: fade-in .18s ease; }
+.chispin-panel {
+  position: relative; overflow: hidden; display: flex; flex-direction: column; width: min(438px, 100%); height: min(698px, 100%);
+  border-radius: 22px; color: var(--ui-ink); background: var(--ui-surface);
+  box-shadow: 0 24px 64px -16px #0b0d4847, 0 6px 18px #07093014, 0 0 0 1px var(--ui-line);
+  animation: chispin-aparece .31s cubic-bezier(.21,1.25,.4,1); transform-origin: bottom right; container-type: size;
+}
+.chispin-panel:focus { outline: none; }
+.chispin-cab {
+  display: flex; position: relative; isolation: isolate; overflow: hidden; align-items: center; flex: none;
+  height: 128px; gap: 15px; padding-inline: 16px 10px; color: #fff;
+  background: radial-gradient(ellipse 40% 130% at 15% 62%,var(--formas-cyan), var(--formas-blurple) 40%, transparent 82%),
+    linear-gradient(119deg, var(--formas-indigo),var(--surface-inverse) 54%,var(--formas-ink));
+}
+.chispin-cab:has(.pide)::before {
+  inset: 0; width: auto; height: auto; rotate: none; border: 0; border-radius: 0;
+  background: radial-gradient(ellipse 37% 100% at 15% 48%, var(--formas-coral), var(--formas-magenta) 26%,transparent 87%);
+  animation: chispin-rubor 3.8s var(--ease-standard) both;
+}
+@keyframes chispin-rubor { 0%,100% { opacity: 0; } 14%,76% { opacity: .62; } }
+.chispin-retrato:has(.pide) .chispin-chispas { visibility: hidden; }
+.chispin-cab::before, .chispin-cab::after {
+  content: ''; pointer-events: none; position: absolute; z-index: -1; border: 1px solid #a2c7ff47;
+  width: 450px; height: 160px; border-radius: 50%; rotate: -23deg; left: -160px; top: -32px;
+}
+.chispin-cab::after { left: 55%; top: 57%; border-color: #adf35e6e; box-shadow: 0 16px 0 #9494ff1f, 0 32px 0 #9494ff17; }
+.chispin-retrato { flex: none; width: 106px; height: 112px; border-radius: 50%; }
+.chispin-retrato::before { bottom: 1px; background: radial-gradient(ellipse closest-side, #05045685, transparent); }
+.chispin-retrato-escala { position: absolute; inset: 0; margin: auto; width: 64px; height: 72px; zoom: 1.38; animation: chispin-entra .76s ease-out; }
+.chispin-retrato:active .chispin-retrato-escala { scale: .93; }
+.chispin-chispas { pointer-events: none; }
+.chispin-chispas i {
+  position: absolute; top: 14%; right: 9%; width: 14px; aspect-ratio: 1; background: #cbff6a;
+  clip-path: polygon(50% 0,62% 34%,100% 50%,63% 62%,50% 100%,36% 63%,0 50%,36% 36%);
+  animation: chispin-chispa 3.8s ease-in-out infinite;
+}
+.chispin-chispas i:nth-child(2) { top: 32%; left: 1%; width: 9px; background: white; animation-delay: -1s; }
+.chispin-chispas i:nth-child(3) { top: 85%; right: 8%; width: 8px; background: #a5dcff; animation-delay: -2s; }
+.chispin-cab-txt { flex: 1; min-width: 0; display: grid; gap: 6px; }
+.chispin-cab-txt b {
+  font: var(--weight-extrabold) var(--text-h2)/var(--leading-tight) var(--font-display);
+  letter-spacing: var(--tracking-tight);
+}
+.chispin-cab-txt span { font-size: 14px; font-weight: 500; color: #e2ebff; overflow-wrap: anywhere; animation: chispin-idea-in .25s ease-out; }
+.chispin-cab-botones { display: flex; align-self: flex-start; padding-top: 10px; gap: 4px; }
+.chispin-cab-botones button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: #ffffff17; color: #fff; border: 0; cursor: pointer; }
+.chispin-cab-botones button:hover { background: #ffffff34; }
+.chispin-cab button:focus-visible { outline-color: white; }
+.chispin-secciones { position: relative; display: flex; flex: none; border-bottom: 1px solid var(--ui-line); }
+.chispin-secciones::after {
+  content: ''; position: absolute; left: 0; bottom: 0; height: 3px; width: 50%; background: var(--accent-ink);
+  transition: translate .26s cubic-bezier(.2,.8,.3,1);
+}
+.chispin-secciones:has(button:last-child[aria-pressed=true])::after { translate: 100%; }
+.chispin-secciones button {
+  border: 0; background: none; color: var(--ui-ink-2); flex: 1; padding: 0; cursor: pointer; height: 46px;
+  font: inherit; font-weight: 600; font-size: 13.5px; display: flex; align-items: center; justify-content: center; gap: 7px;
+}
+.chispin-secciones button:hover { background: var(--ui-surface-sunken); }
+.chispin-secciones button[aria-pressed=true] { color: var(--accent-ink); }
+.chispin-secciones button:focus-visible { outline-offset: -4px; }
+
+.chispin-buzon:not([hidden]) { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.chispin-cargando { padding: 28px; text-align: center; color: var(--ui-ink-2); }
+.chispin-escribir {
+  display: flex; flex-direction: column; gap: 6px;
+  flex: none; border-radius: 14px; border: 1px solid var(--ui-line-strong); margin: 16px 16px 4px;
+  padding: 10px 10px 9px 14px; background: var(--ui-surface); transition: box-shadow .2s, border-color .2s;
+}
+.chispin-escribir:focus-within { border-color: var(--accent-ink); box-shadow: 0 0 0 3px var(--accent-soft); }
+.chispin-panel .chispin-escribir textarea.input {
+  display: block; border: 0; background: transparent; box-shadow: none; outline: none; padding: 0; min-height: 42px;
+  max-height: 20dvh; resize: none; font-family: inherit;
+}
+.chispin-escribir-pie .btn { border-radius: 9px; min-height: 34px; padding: 0 14px; }
+.chispin-panel .chispin-pestanas { margin: 10px 16px 6px; align-self: stretch; flex-shrink: 0; }
+.chispin-panel .chispin-pestanas button { flex: 1; justify-content: center; padding: 0 6px; min-height: 31px; }
+.chispin-panel .chispin-lista { min-height: 145px; gap: 9px; padding: 6px 16px 16px; overscroll-behavior: contain; }
+.chispin-panel .chispin-lista > * { flex: none; }
+.chispin-buzon:has(.chispin-parecidas) .chispin-lista { flex: none; overflow: visible; }
+.chispin-panel .chispin-ayuda-voto { background: none; border: 0; padding: 2px; color: var(--ui-ink-2); align-items: center; font-size: 12px; }
+.chispin-panel .chispin-ayuda-ic { background: var(--accent-soft); color: var(--accent-ink); }
+.chispin-panel .chispin-idea { border-radius: 14px; padding: 12px; gap: 13px; }
+.chispin-panel .chispin-voto:not(.on,:disabled) { border-color: transparent; }
+.chispin-panel .chispin-menu-btn { height: 30px; width: 30px; }
+.chispin-panel .chispin-vacio { padding-block: 18px; }
+.chispin-idea-cuerpo { min-width: 0; }
+.chispin-dia { overflow: auto; padding: 18px; overscroll-behavior: contain; }
+.chispin-dia-titulo, .chispin-dia-pie, .chispin-dia a { display: flex; align-items: center; justify-content: space-between; }
+.chispin-dia a { text-decoration: none; gap: 6px; }
+.chispin-dia a svg:last-child { rotate: 180deg; }
+.chispin-dia-titulo strong { font-size: 16px; }
+.chispin-dia-titulo a { font-size: 13px; font-weight: 600; }
+.chispin-filtros { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 12px; }
+.chispin-filtros button {
+  border: 1px solid var(--ui-line); background: none; border-radius: 20px; padding: 6px 10px;
+  font: inherit; font-size: 12px; line-height: 18px; color: var(--ui-ink-2); cursor: pointer;
+}
+.chispin-filtros button:hover { border-color: var(--accent-ink); }
+.chispin-filtros button[aria-pressed=true] { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.chispin-tareas { animation: chispin-idea-in .24s ease-out; }
+.chispin-tareas a { padding: 14px 3px; gap: 10px; border-top: 1px solid var(--ui-line); color: var(--ui-ink); font-size: 13px; }
+.chispin-tareas a:is(:hover,:focus-visible) { background: var(--accent-soft); color: var(--accent-ink); }
+.chispin-tareas a > span { display: grid; flex: 1; min-width: 0; gap: 3px; }
+.chispin-tareas strong { font-weight: 600; overflow-wrap: anywhere; }
+.chispin-tareas small { color: var(--ui-ink-2); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; }
+.chispin-tareas a > small { display: grid; text-align: right; }
+.chispin-tareas .vencida { color: var(--ui-negative-ink); }
+.chispin-dia-pie { margin-top: 12px; color: var(--ui-ink-2); font-size: 12px; }
+.chispin-dia-vacio { display: grid; place-items: center; gap: 10px; text-align: center; margin: 36px auto; }
+.chispin-dia-vacio svg { color: var(--ui-positive-ink); }
+@keyframes chispin-aparece { from { opacity: 0; transform: translateY(18px) scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes chispin-entra {
+  0% { transform: translateY(68px) scale(.65,.8); }
+  48% { transform: translateY(-6px) scale(.97,1.05) rotate(-7deg); }
+  72% { transform: translateY(3px) scale(1.06,.94) rotate(3deg); }
+  100% { transform: none; }
+}
+@keyframes chispin-chispa { 0%,100% { opacity: .6; transform: scale(.68) rotate(-8deg); } 46% { opacity: 1; transform: scale(1.15) rotate(10deg); } }
+@media (max-width: 640px) {
+  body.movil .chispin-zona.abierto, .chispin-zona.abierto {
+    inset: var(--vvt,0px) 0 auto; height: var(--vvh,100dvh); padding: 0; align-items: stretch; justify-content: flex-end;
+  }
+  .chispin-zona.abierto .chispin-panel {
+    width: 100%; border-radius: 22px 22px 0 0; height: min(700px, 96%); max-height: 100%; padding-bottom: env(safe-area-inset-bottom);
+    transform-origin: bottom; animation-name: chispin-subir;
+  }
+  .chispin-panel .chispin-escribir textarea.input { font-size: 16px; }
+  .chispin-retrato { scale: .91; margin-inline: -6px; }
+  .chispin-cab { height: 110px; padding-left: 10px; gap: 9px; }
+  .chispin-cab-txt b { font-size: 23px; }
+  .chispin-cab-txt span { font-size: 13px; }
+  .chispin-panel .chispin-pestanas button { padding-inline: 3px; font-size: 11.5px; }
+  .chispin-panel .chispin-idea { gap: 10px; padding: 10px; }
+}
+@keyframes chispin-subir { from { transform: translateY(30px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (max-height: 570px) { .chispin-zona.abierto { padding-top: 6px; } }
+/* El teclado también puede achicar la hoja sin cambiar el alto de la ventana. */
+@container (max-height: 540px) {
+  .chispin-cab { height: 70px; }
+  .chispin-retrato { scale: .56; margin-inline: -20px; }
+  .chispin-cab-txt b { font-size: 19px; }
+  .chispin-cab-txt { gap: 2px; }
+  .chispin-secciones button { height: 36px; }
+  .chispin-panel .chispin-lista { flex: none; overflow: visible; }
+}
+[data-theme=contrast] .chispin-cab { background: #000060; }
+[data-theme=contrast] .chispin-bicho, [data-theme=dark] .chispin > .chispin-bicho { filter: drop-shadow(0 0 1px white); }
+@media (prefers-reduced-motion: reduce) {
+  .chispin-zona *, .chispin-zona *::before, .chispin-zona *::after { animation: none !important; transition: none !important; }
+  .chispin-premio { display: none; }
+  .chispin-cab:has(.pide)::before { opacity: .58; }
+  .chispin-cara, .chispin-pupila { translate: none; }
+}

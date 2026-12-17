@@ -2,16 +2,21 @@ import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from '
 import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor
+  http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
+  soloMira,
 } from '../lib';
+import { MarcasRelacion, esProveedor } from '../relacionMarcas';
+import { MostrarOcultar } from '../botones';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
-import { Avatar, EditarEnLinea, alEsc, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
+import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
 import { StageProps } from './Board';
 import { LogoProducto, LogosCard, useLogos } from './Logos';
 import { MarketingCard } from './EmailMarketing';
 import { AvisoSubida, BocetoChips, BocetosNegocioCard, BocetoVisor, BotonArchivos, claveEmpresas, SoltarBocetos, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
 import { useCambioArchivos } from './CargarAdjunto';
 import { Select, useFloating } from '../Select';
+import { MenuMas, type AccionMas } from '../MenuMas';
+import { BotonNp, ChipNpProducto, ModalNp, useNp } from './NpProveedor';
 import { RemitosCard } from './Remitos';
 import { ClienteFinalCard, IntermediarioCard, esIntermediario } from './Intermediarios';
 import { NcDePedido } from './NoConformidades';
@@ -23,7 +28,7 @@ import { ConversacionPanel, useNoLeidosDe } from './Conversacion';
 import { TareaPanel } from '../TareaPanel';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { siFestejaPedido, siGano } from '../Chispin';
-import { limpiarMail, trozosMail } from '../mail';
+import { MailActividad } from '../MailActividad';
 
 type Assoc = Record<ObjectType, Array<CrmRecord & { label: string | null; primary: boolean }>>;
 interface Loaded { record: CrmRecord; associations: Assoc; redirect?: number; produccion?: { asignados: PersonaProduccion[]; listos: number; total: number };
@@ -46,7 +51,7 @@ export default function RecordPage() {
     type === 'company' ? `/grupos/empresa/${id}` : undefined);
   const [tlKey, setTlKey] = useState(0);
   // Perfil Ventas: sin Producción (los remitos de sus pedidos sí, solo para ver y bajar).
-  const yo = useMeta().meta.me;
+  const { me: yo, real_user } = useMeta().meta;
   const ventas = esVentas(yo);
   const operaciones = esOperaciones(yo);
   const [peek, setPeek] = useState<{ type: ObjectType; id: number } | null>(null);
@@ -61,7 +66,7 @@ export default function RecordPage() {
       <div className="record">
         <aside className="left"><LeftPanel type={type} record={record} associations={associations} onChange={refresh} produccion={data.data.produccion} soloVer={data.data.solo_ver} /></aside>
         <section className="center">
-          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. <RestoreButton type={type} id={record.id} onDone={refresh} /></div>}
+          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. {!real_user && ['admin', 'manager'].includes(yo.role) && <RestoreButton type={type} id={record.id} onDone={refresh} />}</div>}
           {type === 'deal' && <StageBar record={record} onChange={refresh} />}
           {/* En pantallas angostas (menos de 1200 px) la columna derecha baja al final de la página, debajo de toda la
               historia, y el recuadro de Facturación no se veía (07/12/2026: a una admin con notebook no le aparecía
@@ -81,7 +86,7 @@ export default function RecordPage() {
           {/* Email marketing (marketing.ts): si puede recibir, con qué permiso, o si se dio de baja. No en Producción ni Logística. */}
           {type === 'contact' && !operaciones && <MarketingCard contactId={record.id} />}
           {type === 'company' && <LogosCard companyId={record.id} />}
-          {!ventas && type === 'company' && record.props.tipo_de_relacion === 'proveedor' && <ProduccionProveedorCard companyId={record.id} />}
+          {!ventas && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
           {type === 'deal' && <FacturarCard record={record} />}
           {type === 'deal' && <BocetosNegocioCard dealId={record.id} empresas={claveEmpresas(associations)} />}
           {/* Intermediarios de compra (Intermediarios.tsx): el cliente final del negocio o pedido; en la empresa, sus marcas o por quién compra. */}
@@ -254,24 +259,25 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
             {/* Pedidos: la etapa y quién lo tiene en producción, igual que en la vista previa y en la tarjeta del tablero. */}
             {type === 'order' && (record.props.hs_pipeline_stage || produccion) && (
               <div className="rec-prod">
-                {record.props.hs_pipeline_stage && <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage)} />}
+                {record.props.hs_pipeline_stage && <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} />}
                 {produccion && <QuienProduce {...produccion} />}
               </div>
             )}
+            {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} />}
             <TagChips meta={meta} ids={record.tags} />
             {type === 'company' && esIntermediario(record.props.intermediario) && <span className="tag info" style={{ marginTop: 6 }} title="Compra a nombre de marcas: su venta se suma a cada cliente final">Intermediario de compra</span>}
             {soloVer && <div className="rec-solo-ver small" title={`Lo ves por tu permiso para ver lo de otras personas (o porque está asociado a lo tuyo). Lo cambia${soloVer.de ? ` ${soloVer.de}` : ' quien lo tiene'} o un administrador.`}>
               <Icon name="eye" size={13} />Solo para ver{soloVer.de ? ` · es de ${soloVer.de}` : ''}</div>}</div>
           <RecordMenu items={[
-            ...(meta.me.role !== 'viewer' ? [{ label: 'Cambiar nombre', icon: 'edit', onClick: () => setEditNombre(true) }] : []),
-            { label: 'Combinar con otro…', icon: 'merge', onClick: () => setMerge(true) },
-            ...(type === 'deal' && meta.me.role !== 'viewer' ? [{
+            ...(!soloMira(meta) ? [{ label: 'Cambiar nombre', icon: 'edit', onClick: () => setEditNombre(true) },
+              { label: 'Combinar con otro…', icon: 'merge', onClick: () => setMerge(true) }] : []),
+            ...(type === 'deal' && !soloMira(meta) ? [{
               label: 'Clonar', icon: 'plus', title: 'Crea una copia con los mismos datos y asociaciones, en la primera etapa', onClick: async () => {
                 try { const r = await http<CrmRecord>('POST', `/records/deal/${record.id}/clone`); toast('Negocio clonado'); navigate(recordUrl('deal', r.id)); }
                 catch (e) { toast((e as Error).message, true); }
               },
             }] : []),
-            ...(['admin', 'manager'].includes(meta.me.role) && !record.archived ? [{
+            ...(!meta.real_user && ['admin', 'manager'].includes(meta.me.role) && !record.archived ? [{
               label: 'Borrar', icon: 'trash', danger: true, onClick: async () => {
                 if (!confirm(`¿Borrar «${record.name}»? Se puede restaurar.`)) return;
                 await http('DELETE', `/records/${type}/${record.id}`); toast('Borrado'); navigate(`/${OBJECTS[type].path}`);
@@ -335,7 +341,7 @@ function PropRow({ type, prop, record, onSave, onHistory }: { type: ObjectType; 
         <EditarEnLinea guardando={saving} multilinea={prop.type === 'text' || prop.type === 'multienum'} sinConfirmar={instant}
           sucio={String(val ?? '') !== String(record.props[prop.name] ?? '')}
           onGuardar={() => guardar(val)} onCancelar={() => { setVal(record.props[prop.name]); setEdit(false); }}>
-          <PropertyInput prop={prop} type={type} value={val} onChange={(v) => { setVal(v); if (instant) void guardar(v); }} onCerrar={instant ? alCerrarLista : undefined} autoFocus />
+          <PropertyInput prop={prop} type={type} value={val} onChange={(v) => { setVal(v); if (instant) void guardar(v); }} onCerrar={instant ? alCerrarLista : undefined} autoFocus registro={record.props} />
         </EditarEnLinea>
       </div>
     );
@@ -438,7 +444,7 @@ function StageBar({ record, onChange }: { record: CrmRecord; onChange: () => voi
     if (missing.length) { setAsk({ stage, missing }); return; }
     try {
       await http('PATCH', `/records/deal/${record.id}`, { props: { dealstage: stage.id, ...extra } }); toast('Etapa actualizada'); onChange();
-      siGano(cur, stage, { nombre: record.name, monto: record.props.amount, moneda: record.props.deal_currency_code, duenio: record.props.owner_id });
+      siGano(cur, stage, record, extra);
     }
     catch (e) {
       const m = (e as Error & { data?: { missing?: string[] } }).data?.missing;
@@ -545,7 +551,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
             <div key={`c${c.changed_at}${c.prop}`}>{head}
               <div className="tl-change">
                 <time className="tl-hora" dateTime={c.changed_at}>{new Date(c.changed_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}</time>
-                <span>{CHANGE_LABEL[c.prop] ?? c.prop}: {c.old_value != null && c.prop !== 'merged' ? `${val(c.old_value)} → ` : ''}<b>{c.prop === 'merged' ? c.new_value : val(c.new_value)}</b>
+                <span>{(type === 'order' && c.prop === 'owner_id' ? 'Comercial' : CHANGE_LABEL[c.prop]) ?? c.prop}: {c.old_value != null && c.prop !== 'merged' ? `${val(c.old_value)} → ` : ''}<b>{c.prop === 'merged' ? c.new_value : val(c.new_value)}</b>
                   {' · '}<UserChip id={c.user_id} name={c.user_name} empty="sistema" size="xs" />{c.source !== 'crm' ? ` (${SOURCE_LABEL[c.source] ?? c.source})` : ''}</span>
               </div>
             </div>
@@ -569,25 +575,6 @@ function gmailUrl(a: Activity): string | null {
 }
 
 const LINKS_VISIBLES = 3;
-
-// El cuerpo de un mail de Gmail, limpio (mail.ts): sin los marcadores de imágenes, con los links acortados y la firma
-// escondida detrás de «Ver firma».
-function CuerpoMail({ body }: { body: string }) {
-  const [open, setOpen] = useState(false);
-  const [firma, setFirma] = useState(false);
-  const m = useMemo(() => limpiarMail(body), [body]);
-  const texto = m.texto || m.firma;
-  const ver = (t: string) => trozosMail(t).map((x, i) => (typeof x === 'string' ? <Fragment key={i}>{x}</Fragment>
-    : <a key={i} href={x.url} target="_blank" rel="noopener noreferrer" title={x.url} onClick={(e) => e.stopPropagation()}>{x.texto}</a>));
-  return (
-    <>
-      <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{ver(texto)}</div>
-      {m.texto && m.firma && (firma
-        ? <div className="b firma open">{ver(m.firma)}</div>
-        : <button className="btn ghost sm ver-firma" onClick={() => setFirma(true)}>Ver firma</button>)}
-    </>
-  );
-}
 
 function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: number; onChange: () => void }) {
   const { meta } = useMeta();
@@ -630,7 +617,6 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
             ? typeof a.meta.link === 'string' && <a className="btn ghost sm" href={a.meta.link} target="_blank" rel="noopener noreferrer" title="Abrir la conversación en Darwin"><img src="/darwin.png" alt="" width={13} height={13} />Darwin</a>
             : <button className="btn ghost sm" onClick={() => setEdit(true)}>{a.type === 'task' ? 'Abrir' : 'Editar'}</button>}
       </div>
-      {a.type === 'email' && (a.meta.from || a.meta.to) && <div className="small muted" style={{ marginTop: 4 }}>De {a.meta.from} · Para {a.meta.to}{a.meta.cc ? ` · CC ${a.meta.cc}` : ''}</div>}
       {/* Reuniones de Google Calendar (calendar.ts): hasta qué hora, dónde, el Meet y el evento. */}
       {a.type === 'meeting' && (a.meta?.end_at || a.meta?.location || a.meta?.meet || a.meta?.html_link) && (
         <div className="small muted row wrap" style={{ marginTop: 4, gap: 10 }}>
@@ -653,8 +639,9 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
           <span className="darwin-de"><img src="/darwin.png" alt="" width={14} height={14} />De la conversación en Darwin{a.meta.atendio ? ` · atendió ${a.meta.atendio}` : ''}</span>
         </div>
       )}
-      {a.body && (a.type === 'email' ? <CuerpoMail body={a.body} />
-        : <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{a.body}</div>)}
+      {/* Los mails, como en un cliente de correo (MailActividad.tsx): remitente, destinatarios, formato, cita plegada y adjuntos. */}
+      {a.type === 'email' ? <MailActividad a={a} />
+        : a.body && <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{a.body}</div>}
       {/* Los registros asociados: los primeros tres y «+N» para ver el resto (un mail suele estar en muchos negocios). */}
       {otros.length > 0 && (
         <div className="links">
@@ -673,11 +660,12 @@ export function EditActivity({ a, onClose, onSaved }: { a: Activity; onClose: ()
   const { meta } = useMeta();
   const toast = useToast();
   const [f, setF] = useState({ subject: a.subject, body: a.body, due_at: a.due_at, occurred_at: a.occurred_at, owner_id: a.owner_id, priority: a.priority, outcome: a.outcome });
+  const cerrar = useCierreAlta(f, false, onClose);
   return (
-    <Modal title={`Editar ${ACTIVITY_LABEL[a.type].toLowerCase()}`} onClose={onClose} footer={<>
+    <Modal title={`Editar ${ACTIVITY_LABEL[a.type].toLowerCase()}`} onClose={cerrar} footer={<>
       <button className="btn danger" onClick={async () => { if (!confirm('¿Borrar esta actividad?')) return; await http('DELETE', `/activities/${a.id}`); toast('Borrada'); onSaved(); }}>Borrar</button>
       <span className="grow" />
-      <button className="btn" onClick={onClose}>Cancelar</button>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
       <button className="btn primary" onClick={async () => { try { await http('PATCH', `/activities/${a.id}`, f); toast('Guardado'); onSaved(); } catch (e) { toast((e as Error).message, true); } }}>Guardar</button>
     </>}>
       {a.type !== 'note' && a.type !== 'whatsapp' && <label className="field">Título<input className="input" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></label>}
@@ -752,7 +740,7 @@ function Composer({ type, record, associations, onClose, onSaved }: {
   };
   return (
     <div className="panel composer">
-      <div className="panel-head"><h3>{type === 'task' ? 'Crear tarea' : enCalendar ? 'Agendar reunión' : `Registrar ${ACTIVITY_LABEL[type].toLowerCase()}`}</h3><button className="btn ghost sm" onClick={onClose}>Cancelar</button></div>
+      <div className="panel-head"><h3>{type === 'task' ? 'Crear tarea' : enCalendar ? 'Agendar reunión' : `Registrar ${ACTIVITY_LABEL[type].toLowerCase()}`}</h3><button className="btn sm" onClick={onClose}>Cancelar</button></div>
       <div className="panel-body">
         {(type === 'task' || type === 'email' || type === 'meeting') && (
           <input className="input" autoFocus placeholder={type === 'task' ? 'Título de la tarea' : type === 'email' ? 'Asunto' : 'Título de la reunión'} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} />
@@ -951,7 +939,13 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   const cambio = () => { bo.reload(); onCambio?.(); };
   // Los servicios (envío, setup de logo, un adicional) no llevan boceto ni logo.
   const esServicio = (it: ProductRow) => it.tipo === 'servicio';
-  const productos: ProductoRef[] = useMemo(() => productosParaElegir(d?.items ?? [], d?.grupos), [d]);
+  const productosNp = useMemo(() => productosParaElegir(d?.items ?? [], d?.grupos), [d]);
+  const productos: ProductoRef[] = productosNp;
+  // NP del proveedor (NpProveedor.tsx): uno general y, si hace falta, uno por producto. `npFoco`: abierto desde un producto.
+  const np = useNp(recordId);
+  const [npAbierto, setNpAbierto] = useState<{ foco: string | null } | null>(null);
+  const clavesDe = (clave: string) => productosNp.find((p) => p.claves.includes(clave))?.claves ?? [clave];
+  const chipNp = (clave: string) => <ChipNpProducto np={np.data} claves={clavesDe(clave)} onAbrir={() => setNpAbierto({ foco: productosNp.find((p) => p.claves.includes(clave))?.key ?? null })} />;
   const nServicios = items.filter(esServicio).length;
   const nProductos = entradas.filter((x) => x.k === 'grupo' || !esServicio(x.it)).length;
   const me = useMeta().meta.me;
@@ -992,6 +986,17 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
     : !d?.pedido && !d?.clickup ? 'Este pedido no tiene pedido de Finnegans ni PDV de ClickUp asociado.'
     : !d?.configured && !d?.clickup ? 'Falta conectar Finnegans (Configuración → Integraciones).'
     : 'Ni Finnegans ni ClickUp tienen productos para este pedido (pasa con los anulados).';
+  // Las acciones del «⋯» de cada renglón (pedido de Rodrigo del 16/12/2026): por ahora solo para administradores, y es
+  // donde van las acciones del producto que se sumen. Sin acciones, el «⋯» no aparece.
+  const accionesProducto = (it: ProductRow): AccionMas[] => {
+    const out: AccionMas[] = [];
+    if (admin && it.code) {
+      out.push(esServicio(it)
+        ? { label: 'Pasar a producto', icon: 'box', title: 'En este pedido, este renglón es mercadería que se produce y se entrega', onClick: () => cambiarTipo(it) }
+        : { label: 'Pasar a servicio', icon: 'receipt', title: 'No es un producto sino un cobro (envío, setup, un adicional): no se produce ni lleva logo', onClick: () => cambiarTipo(it) });
+    }
+    return out;
+  };
   // Un renglón del pedido (un producto sin talles, o un servicio).
   const fila = (it: ProductRow) => (
         <div className="assoc-item product-item">
@@ -1010,31 +1015,31 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
               </div>
             )}
             {it.description && <div className="small muted clamp-2" title={it.description}>{it.description}</div>}
-            {esServicio(it) ? (admin && it.code && (
-              <div className="row" style={{ gap: 6, marginTop: 4 }}>
-                <button type="button" className="btn ghost sm" onClick={() => cambiarTipo(it)} title="En este pedido, este renglón es mercadería que se produce y se entrega">Pasar a producto</button>
-              </div>
-            )) : (
+            {!esServicio(it) && (
             <div className="row" style={{ gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
               <OcProducto ocs={it.oc} />
+              {chipNp(claveProducto(it))}
               <NotasDelProducto sku={it.sku} resumen={it.notas} nombre={it.name} foto={it.image_url} recordId={recordId} taskId={it.clickup_task} puedeAgregar={puedeNotas} />
               <BocetoChips lista={deProducto(it.code || it.name)} onAbrir={(b) => abrir(b)} />
               <LogoProducto type="order" recordId={recordId} producto={it.code || it.name} productoNombre={it.name} res={lg.data} onCambio={() => lg.reload()} />
               {pg && pg.fase !== 'leyendo' && pg.producto === (it.code || it.name)
                 ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
-                : puedeSubir && <BotonArchivos className="btn ghost sm boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${it.name}`}
-                  onArchivos={(f) => sub.elegir(f, { key: it.code || it.name, nombre: it.name })}>+ Boceto</BotonArchivos>}
-              {admin && it.code && <button type="button" className="btn ghost sm" onClick={() => cambiarTipo(it)} title="No es un producto sino un cobro (envío, setup, un adicional): no se produce ni lleva logo">Pasar a servicio</button>}
+                : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${it.name}`}
+                  onArchivos={(f) => sub.elegir(f, { key: it.code || it.name, nombre: it.name })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
             </div>
             )}
           </div>
           {it.subtotal != null && <b className="num" style={{ whiteSpace: 'nowrap' }}>{fmtMoney(it.subtotal, it.currency)}</b>}
+          <MenuMas label={`Más acciones de ${it.name}`} items={accionesProducto(it)} />
         </div>
   );
   return (
     <SoltarBocetos className="panel assoc-card soltar" onArchivos={(f) => (puedeSubir ? sub.elegir(f) : toast('Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).', true))}>
       <div className="panel-head"><h3>Productos <span className="muted small">({nProductos}{nServicios ? ` + ${nServicios} ${nServicios === 1 ? 'servicio' : 'servicios'}` : ''})</span></h3>
-        {puedeSubir && productos.length > 0 && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima">{sub.subiendo ? 'Subiendo…' : '+ Bocetos'}</BotonArchivos>}
+        <span className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {productosNp.length > 0 && <BotonNp np={np.data} onAbrir={() => setNpAbierto({ foco: null })} />}
+          {puedeSubir && productos.length > 0 && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima">{sub.subiendo ? 'Subiendo…' : '+ Bocetos'}</BotonArchivos>}
+        </span>
       </div>
       {pg && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={pg} /></div>}
       {/* Quién lo tiene en producción (asignado en ClickUp), con su foto: a quién preguntarle cómo viene. */}
@@ -1044,13 +1049,14 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           onVerTalles={() => setVerTalles((v) => { const n = new Set(v); if (n.has(x.clave)) n.delete(x.clave); else n.add(x.clave); return n; })}>
           {/* Lo del producto entero: un boceto y un logo (con la clave de su primer talle), las OC y las notas de cualquiera de sus talles. */}
           <OcProducto ocs={[...new Map(x.talles.flatMap((t) => t.oc ?? []).map((o) => [o.nombre ?? o.numero, o])).values()]} />
+          {chipNp(claveProducto(x.talles[0]))}
           {(() => { const n = x.talles.find((t) => t.notas) ?? x.talles[0]; return <NotasDelProducto sku={n.sku} resumen={n.notas} nombre={x.nombre} foto={n.image_url} recordId={recordId} taskId={n.clickup_task} puedeAgregar={puedeNotas} />; })()}
           <BocetoChips lista={deProducto(...x.talles.map(claveProducto))} onAbrir={(b) => abrir(b)} />
           <LogoProducto type="order" recordId={recordId} producto={claveProducto(x.talles[0])} productoNombre={x.nombre} res={lg.data} onCambio={() => lg.reload()} />
           {pg && pg.fase !== 'leyendo' && pg.producto === claveProducto(x.talles[0])
             ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
-            : puedeSubir && <BotonArchivos className="btn ghost sm boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${x.nombre} (vale para todos sus talles)`}
-              onArchivos={(f) => sub.elegir(f, { key: claveProducto(x.talles[0]), nombre: x.nombre })}>+ Boceto</BotonArchivos>}
+            : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${x.nombre} (vale para todos sus talles)`}
+              onArchivos={(f) => sub.elegir(f, { key: claveProducto(x.talles[0]), nombre: x.nombre })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
         </ProductoConTalles>
       )))}
       {(d?.cotizacion_fotos?.length ?? 0) > 0 && (
@@ -1064,7 +1070,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
         </div>
       )}
       {entradas.length > max && (
-        <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)} aria-expanded={all}>{all ? 'Ver menos' : `Ver más (${entradas.length - max})`}</button></div>
+        <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver más (${entradas.length - max})`}</MostrarOcultar></div>
       )}
       {items.length > 0 && !deClickup && (
         <div className="assoc-item product-total">
@@ -1096,6 +1102,9 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
       )}
       {bo.data && !puedeSubir && items.length > 0 && <div className="panel-body small muted">Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).</div>}
       {sub.cuadro}
+      {npAbierto && np.data && (np.data.puede_cargar
+        ? <ModalNp recordId={recordId} np={np.data} productos={productosNp} foco={npAbierto.foco} onClose={() => setNpAbierto(null)} onGuardado={() => { np.reload(); onCambio?.(); }} />
+        : null)}
       {ver && <BocetoVisor key={ver.id} b={ver} esPedido productos={productos} subidos={subidos} onIr={(b) => setVer(bocetos.find((y) => y.id === b.id) ?? b)}
         onClose={() => abrir(null)} onCambio={cambio} logos={{ type: 'order', recordId, res: lg.data, onCambio: () => lg.reload() }} />}
     </SoltarBocetos>
@@ -1135,7 +1144,7 @@ function ProductoConTalles({ x, abierto, onVerTalles, qty, children }: {
         )}
         <div className="row" style={{ gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
           {children}
-          <button type="button" className="btn ghost sm" onClick={onVerTalles} aria-expanded={abierto}>{abierto ? 'Ocultar talles' : 'Ver talles'}</button>
+          <MostrarOcultar abierto={abierto} onClick={onVerTalles}>{abierto ? 'Ocultar talles' : 'Ver talles'}</MostrarOcultar>
         </div>
         {abierto && (
           <div className="product-talles-lista">
@@ -1316,7 +1325,7 @@ function ReferidosCard({ type, record, onChange }: { type: ObjectType; record: C
   return (
     <div className="panel assoc-card">
       <div className="panel-head"><h3>Referidos {recomendo.length > 0 && <span className="muted small">({recomendo.length})</span>}</h3>
-        {cliente && !form && <button className="btn sm" onClick={() => setForm({ nombre: '', empresa: '', contacto: '', nota: '' })}>+ Nos recomendó a…</button>}</div>
+        {cliente && !form && <button className="btn ghost sm agregar" onClick={() => setForm({ nombre: '', empresa: '', contacto: '', nota: '' })}><Icon name="plus" size={14} />Nos recomendó a…</button>}</div>
       {lo.map((r) => (
         <div key={`lo-${r.id ?? r.negocio?.id}`} className="panel-body small">
           <span className="muted">Lo recomendó </span><QuienRecomendo r={r} />{type !== 'deal' && r.negocio && <> · <Link to={recordUrl('deal', r.negocio.id)}>negocio</Link> <EstadoNegocio n={r.negocio} /></>}
@@ -1330,8 +1339,8 @@ function ReferidosCard({ type, record, onChange }: { type: ObjectType; record: C
           {campo('nota', 'Nota (opcional)', { maxLength: 600, placeholder: 'Qué necesita, de dónde lo conoce…' })}
           <div className="small muted">Creamos el contacto, un negocio en Lead a tu nombre y la tarea de contactarlo mañana.</div>
           <div className="row" style={{ gap: 6 }}>
+            <button className="btn sm" type="button" onClick={() => setForm(null)}>Cancelar</button>
             <button className="btn primary sm" type="submit" disabled={guardando || !(form.nombre.trim() || form.empresa.trim()) || !form.contacto.trim()}>{guardando ? 'Guardando…' : 'Guardar referido'}</button>
-            <button className="btn sm ghost" type="button" onClick={() => setForm(null)}>Cancelar</button>
           </div>
         </form>
       )}
@@ -1409,7 +1418,7 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
   return (
     <div className="panel assoc-card">
       <div className="panel-head"><h3>Empresas del grupo <span className="muted small">({items.length})</span></h3>
-        <button className="btn sm" onClick={() => setAgregar(agregar ? '' : 'junto')}>+ Agregar</button></div>
+        <button className="btn ghost sm agregar" onClick={() => setAgregar(agregar ? '' : 'junto')}><Icon name="plus" size={14} />Agregar</button></div>
       {grupo && (
         <div className="panel-body grupo-nombre">
           {nombre == null ? <>
@@ -1425,15 +1434,15 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
               <div className="row wrap" style={{ gap: 4 }}>
                 {grupo.empresas.filter((e) => e.name !== nombre).map((e) => <button key={e.id} type="button" className="chip sm" onClick={() => setNombre(e.name)} title="Usar este nombre">{e.name}</button>)}
               </div>
-              <div className="row" style={{ gap: 6 }}><button className="btn sm primary" type="submit" disabled={!nombre.trim()}>Guardar</button><button className="btn sm" type="button" onClick={() => setNombre(null)}>Cancelar</button></div>
+              <div className="row" style={{ gap: 6 }}><button className="btn sm" type="button" onClick={() => setNombre(null)}>Cancelar</button><button className="btn sm primary" type="submit" disabled={!nombre.trim()}>Guardar</button></div>
             </form>
           )}
         </div>
       )}
       {agregar && (
         <div className="panel-body stack" onKeyDown={alEsc(() => setAgregar(''))}>
-          <div className="btn-group" role="group" aria-label="Cómo se relacionan">
-            {(['junto', 'aparte'] as const).map((m) => <button key={m} type="button" className={`btn sm${agregar === m ? ' primary' : ''}`} aria-pressed={agregar === m} onClick={() => setAgregar(m)}>{MODOS[m]}</button>)}
+          <div className="seg" role="group" aria-label="Cómo se relacionan" style={{ alignSelf: 'flex-start' }}>
+            {(['junto', 'aparte'] as const).map((m) => <button key={m} type="button" className={agregar === m ? 'on' : ''} aria-pressed={agregar === m} onClick={() => setAgregar(m)}>{MODOS[m]}</button>)}
           </div>
           <div className="small muted">{agregar === 'junto' ? 'Cada una mantiene su ficha, pero el estado del cliente y las compras se calculan con las de todas.' : 'Quedan vinculadas y cada una se mide con sus propias compras.'}</div>
           <RecordPicker type="company" exclude={[record.id, ...items.map((i) => i.id)]} onPick={(r) => cambiar(r.id, agregar)} />
@@ -1448,10 +1457,10 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
           </div>
           <div className="x row">
             {onPeek && <button className="btn ghost sm" title="Vista previa" aria-label={`Vista previa de ${r.name}`} onClick={() => onPeek('company', r.id)}>Ver</button>}
-            {r.directa && <button className="btn ghost sm" aria-label="Quitar la relación" onClick={async () => {
+            {r.directa && <button className="btn ghost sm danger" title="Quitar la relación" onClick={async () => {
               if (!confirm(`¿Quitar la relación con «${r.name}»?${r.modo === 'junto' ? ' También sale del grupo.' : ''}`)) return;
               try { await http('DELETE', `/grupos/empresa/${record.id}`, { con: r.id }); onChange(); } catch (e) { toast((e as Error).message, true); }
-            }}>×</button>}
+            }}>Quitar</button>}
           </div>
           {/* Cómo se relaciona, a todo el ancho (al lado del nombre no entra). */}
           <div className="assoc-modo">
@@ -1464,7 +1473,7 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
         </div>
       ))}
       {!items.length && !agregar && <div className="panel-body muted small">Sin empresas relacionadas. Con «+ Agregar» elegís si se miden juntas (mismo grupo) o aparte.</div>}
-      {items.length > 6 && <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver las ${items.length}`}</button></div>}
+      {items.length > 6 && <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver las ${items.length}`}</MostrarOcultar></div>}
     </div>
   );
 }
@@ -1481,9 +1490,9 @@ function AssocCard({ type, record, toType, items, onChange, onPeek, grupo }: {
 
 function PestanasGrupo({ grupo, delGrupo, onCambiar }: { grupo: GrupoVista; delGrupo: boolean; onCambiar: (v: boolean) => void }) {
   return (
-    <div className="btn-group" role="group" aria-label="De esta empresa o de todo el grupo" style={{ margin: '0 12px 8px' }}>
-      <button type="button" className={`btn sm${!delGrupo ? ' primary' : ''}`} aria-pressed={!delGrupo} onClick={() => onCambiar(false)}>Esta empresa</button>
-      <button type="button" className={`btn sm${delGrupo ? ' primary' : ''}`} aria-pressed={delGrupo} onClick={() => onCambiar(true)} title={grupo.empresas.map((e) => e.name).join(' + ')}>Del grupo {grupo.nombre}</button>
+    <div className="seg" role="group" aria-label="De esta empresa o de todo el grupo" style={{ margin: '0 12px 8px' }}>
+      <button type="button" className={!delGrupo ? 'on' : ''} aria-pressed={!delGrupo} onClick={() => onCambiar(false)}>Esta empresa</button>
+      <button type="button" className={delGrupo ? 'on' : ''} aria-pressed={delGrupo} onClick={() => onCambiar(true)} title={grupo.empresas.map((e) => e.name).join(' + ')}>Del grupo {grupo.nombre}</button>
     </div>
   );
 }
@@ -1514,7 +1523,7 @@ function DelGrupoCard({ companyId, toType, grupo, onEsta, onPeek }: { companyId:
         </div>
       ))}
       {res.data && !items.length && <div className="panel-body muted small">Ninguna empresa del grupo tiene {OBJECTS[toType].plural.toLowerCase()}.</div>}
-      {items.length > 5 && <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</button></div>}
+      {items.length > 5 && <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</MostrarOcultar></div>}
     </div>
   );
 }
@@ -1539,7 +1548,7 @@ function AssocCardEsta({ type, record, toType, items, onChange, onPeek, pestanas
   return (
     <div className="panel assoc-card">
       <div className="panel-head"><h3>{title} <span className="muted small">({items.length})</span></h3>
-        {!lleno && <button className="btn sm" onClick={() => setMode(mode ? '' : 'pick')}>+ Agregar</button>}</div>
+        {!lleno && <button className="btn ghost sm agregar" onClick={() => setMode(mode ? '' : 'pick')}><Icon name="plus" size={14} />Agregar</button>}</div>
       {pestanas}
       {mode === 'pick' && (
         <div className="panel-body stack" onKeyDown={alEsc(() => setMode(''))}>
@@ -1565,17 +1574,17 @@ function AssocCardEsta({ type, record, toType, items, onChange, onPeek, pestanas
             {toType === 'company' && !r.primary && type !== 'company' && (
               <button className="btn ghost sm" title="Marcar como principal" onClick={async () => { await http('POST', '/associations', { from_id: record.id, to_id: r.id, primary: true }); onChange(); }}>★</button>
             )}
-            <button className="btn ghost sm" aria-label="Quitar asociación" onClick={async () => {
+            <button className="btn ghost sm danger" title="Quitar la asociación" onClick={async () => {
               if (!confirm(`¿Quitar la asociación con «${r.name}»?`)) return;
               await http('DELETE', '/associations', { from_id: record.id, to_id: r.id }); onChange();
-            }}>×</button>
+            }}>Quitar</button>
           </div>
         </div>
       ))}
       {!items.length && mode === '' && (pedidoNegocio
         ? <div className="panel-body small warn-text">Sin negocio asociado: asocialo para que el monto del negocio siga al total de este pedido.</div>
         : <div className="panel-body muted small">Nada asociado todavía.</div>)}
-      {items.length > 5 && <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</button></div>}
+      {items.length > 5 && <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</MostrarOcultar></div>}
     </div>
   );
 }
@@ -1640,7 +1649,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
       await http('PATCH', `/records/deal/${id}`, { props: { dealstage: stageId, ...extra } });
       toast(`Pasó a ${st.label}`);
       changed();
-      siGano(stageOf(meta, record.props.dealstage)?.stage, st, { nombre: record.name, monto: record.props.amount, moneda: record.props.deal_currency_code, duenio: record.props.owner_id });
+      siGano(stageOf(meta, record.props.dealstage)?.stage, st, record, extra);
     } catch (e) {
       const m = (e as Error & { data?: { missing?: string[] } }).data?.missing;
       if (m?.length) setAsk({ stage: st, missing: m }); else toast((e as Error).message, true);
@@ -1670,7 +1679,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
     ['Propietario', <UserChip key="owner" id={record.props.owner_id} empty="—" />],
   ] : [
     ['Total sin IVA', fmtMoney(record.props.hs_total_price, record.props.hs_currency_code) || '—'],
-    ['Etapa', record.props.hs_pipeline_stage ? <EtapaPedido key="etapa" value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage)} /> : '—'],
+    ['Etapa', record.props.hs_pipeline_stage ? <EtapaPedido key="etapa" value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} /> : '—'],
     // Quién lo tiene en producción (asignados en ClickUp), como en la tarjeta del tablero y en la ficha.
     ...(data.data?.produccion ? [['Producción', <QuienProduce key="prod" {...data.data.produccion} />] as [string, ReactNode]] : []),
     ['Tipo', record.props.tipo_de_pedido || '—'],
@@ -1696,6 +1705,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
           <Avatar name={record.name} type={type} size="lg" domain={record.props.domain} email={record.props.email} />
           <div className="grow" style={{ minWidth: 0 }}>
             <NombreEditable as="h2" type={type} record={record} onSaved={changed} link={recordUrl(type, id)} />
+            {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} small />}
             <TagChips meta={meta} ids={record.tags} />
             <div className="preview-sum">
               {summary.map(([k, v]) => <div key={k}><span className="muted">{k}:</span> {v}</div>)}
@@ -1719,7 +1729,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
         </div>
         {type === 'company' && <ComprasConGrupo record={record} />}
         {type === 'company' && <LogosCard companyId={record.id} />}
-        {!esVentas(meta.me) && !esMarketing(meta.me) && type === 'company' && record.props.tipo_de_relacion === 'proveedor' && <ProduccionProveedorCard companyId={record.id} />}
+        {!esVentas(meta.me) && !esMarketing(meta.me) && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
         {type === 'deal' && <FacturarCard record={record} />}
         {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={id} clave={claveEmpresas(associations)} onCambio={changed} />}
         {type === 'order' && <ProductsCard recordId={id} max={3} onCambio={onChange} empresas={claveEmpresas(associations)} />}

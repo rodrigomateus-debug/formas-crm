@@ -328,6 +328,24 @@ test('pasar a «Envío de cotización» pide el valor del negocio (y $0 no cuent
   assert.deepEqual(stage.config.required_props, ['amount'], 'la etapa lo pide (la pantalla abre la ventana para cargarlo)');
 });
 
+test('Corporate: pasar a «Ajuste de Cotización» pide el «Feedback del cliente» (selección múltiple, como HubSpot)', async () => {
+  const emp = (await api('POST', '/records/company', { props: { name: `Corp Ajuste ${RUN}` } })).data;
+  const deal = (await api('POST', '/records/deal', { props: { dealname: `Ajuste ${RUN}`, pipeline: '674405796', dealstage: '989921333' }, associations: [emp.id] })).data;
+  assert.ok(deal.id, JSON.stringify(deal));
+  const sin = await api('PATCH', `/records/deal/${deal.id}`, { props: { dealstage: '989921334' } });
+  assert.equal(sin.status, 400);
+  assert.deepEqual(sin.data.missing, ['feedback_del_cliente']);
+  assert.match(sin.data.error, /Ajuste de Cotización.*Feedback del cliente/);
+  assert.equal((await api('PATCH', `/records/deal/${deal.id}`, { props: { dealstage: '989921334', feedback_del_cliente: 'Cualquier cosa' } })).status, 400, 'solo las opciones de la lista');
+  const ok = await api('PATCH', `/records/deal/${deal.id}`, { props: { dealstage: '989921334', feedback_del_cliente: ['Baja de precios', 'Pedido de muestras'] } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal(ok.data.props.feedback_del_cliente, 'Baja de precios;Pedido de muestras');
+  const meta = (await api('GET', '/meta')).data;
+  assert.equal(meta.properties.find((p) => p.object_type === 'deal' && p.name === 'feedback_del_cliente').type, 'multienum');
+  const stage = meta.pipelines.find((p) => p.id === '674405796').stages.find((s) => s.id === '989921334');
+  assert.ok(stage.config.required_props.includes('feedback_del_cliente'), 'la etapa lo pide (la pantalla abre la ventana para cargarlo)');
+});
+
 test('el monto del negocio sigue al total de sus pedidos (y los casos raros)', async () => {
   const monto = async (id) => (await api('GET', `/records/deal/${id}`)).data.record.props;
   const asociar = (a, b) => api('POST', '/associations', { from_id: a, to_id: b });
@@ -533,8 +551,34 @@ test('el tablero respeta los filtros de la vista (grupos)', async () => {
   await api('POST', '/records/deal', { props: { dealname: `${tag} chico`, pipeline: '740095901', amount: 1000 } });
   const groups = JSON.stringify([[{ prop: 'amount', op: 'gte', value: 500000 }]]);
   const b = (await api('GET', `/board?pipeline=740095901&q=${encodeURIComponent(tag)}&groups=${encodeURIComponent(groups)}`)).data;
+  const seleccion = (await api('GET', `/board?ids=1&pipeline=740095901&q=${encodeURIComponent(tag)}&groups=${encodeURIComponent(groups)}`)).data;
+  assert.deepEqual(seleccion.ids, b.columns.flatMap((c) => c.deals.map((d) => d.id)));
   const names = b.columns.flatMap((c) => c.deals.map((d) => d.name));
   assert.deepEqual(names, [`${tag} grande`]);
+});
+
+test('tablero: «Seleccionar los N» excluye los cerrados fuera del período visible', async () => {
+  const tag = `Corte ${Date.now().toString(36)}`;
+  const crear = async (nombre) => {
+    const deal = await api('POST', '/records/deal', { props: { dealname: `${tag} ${nombre}`, pipeline: 'default', amount: 250000 } });
+    assert.equal(deal.status, 201, JSON.stringify(deal.data));
+    return deal.data.id;
+  };
+  const abierto = await crear('abierto');
+  const cerrado = await crear('cerrado');
+  const cierre = await api('PATCH', `/records/deal/${cerrado}`, { props: { dealstage: 'closedwon' } });
+  assert.equal(cierre.status, 200, JSON.stringify(cierre.data));
+  // Acortamos el período a un milisegundo para probar el corte sin cambiar fechas en la base.
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  const path = `/board?pipeline=default&q=${encodeURIComponent(tag)}&closed_days=${1 / 86_400_000}`;
+  const tablero = (await api('GET', path)).data;
+  assert.deepEqual(tablero.columns.flatMap((c) => c.deals.map((d) => d.id)), [abierto]);
+  assert.deepEqual((await api('GET', path + '&ids=1')).data.ids, [abierto]);
+  assert.deepEqual((await api('GET', path + '&ids=1&closed_all=1')).data.ids, [abierto, cerrado]);
+  // Sin `closed_days`, todos los cerrados (por defecto, todas las fechas).
+  const todos = `/board?pipeline=default&q=${encodeURIComponent(tag)}`;
+  assert.deepEqual((await api('GET', todos + '&ids=1')).data.ids, [abierto, cerrado]);
+  assert.deepEqual((await api('GET', todos)).data.columns.flatMap((c) => c.deals.map((d) => d.id)).sort((a, b) => a - b), [abierto, cerrado]);
 });
 
 test('tablero: ponderado, «Cargar más», orden y datos de la tarjeta', async () => {
@@ -551,6 +595,8 @@ test('tablero: ponderado, «Cargar más», orden y datos de la tarjeta', async (
   const b = (await api('GET', `/board?${q}&per_stage=2&sort=amount&dir=desc`)).data;
   const col = b.columns.find((c) => c.stage.id === st.id);
   assert.equal(col.total, 3);
+  const seleccion = (await api('GET', `/board?${q}&ids=1&per_stage=2&closed_days=30`)).data;
+  assert.deepEqual(seleccion.ids, ids, 'selecciona todo lo filtrado, incluso la tarjeta que no se cargó todavía');
   assert.equal(col.amount, 6000);
   assert.equal(Math.round(col.weighted), Math.round(6000 * st.probability));
   assert.deepEqual(col.deals.map((d) => d.props.amount), [3000, 2000], 'ordenado por monto, de mayor a menor, y corta en 2');

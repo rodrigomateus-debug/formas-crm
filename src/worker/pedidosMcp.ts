@@ -13,14 +13,14 @@ interface Tool {
 }
 
 const ID = { type: 'integer', description: 'id del pedido (search_records con object_type order).' };
-const PARTES = ['productos', 'razon_social', 'direcciones', 'archivos', 'facturacion'] as const;
+const PARTES = ['productos', 'razon_social', 'direcciones', 'archivos', 'facturacion', 'np_proveedor'] as const;
 
 export const PEDIDOS_TOOLS: Tool[] = [
   {
     name: 'pedido_detalle',
     description: 'Lo que muestra la ficha de un pedido además de sus propiedades (para eso, get_record): productos (de Finnegans o, si no tiene renglones, '
       + 'los artículos de ClickUp), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC) '
-      + 'y el recuadro Facturación (solicitud, preguntas del agente, propuesta y factura emitida). `partes` elige cuáles (default: todas).',
+      + 'y el recuadro Facturación (solicitud, preguntas del agente, propuesta y factura emitida) y el NP del proveedor (general y por producto). `partes` elige cuáles (default: todas).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: ID, partes: { type: 'array', items: { type: 'string', enum: [...PARTES] } } }, required: ['id'] },
     run: async (a, ctx, env, base, exec) => {
@@ -28,7 +28,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
       const partes: string[] = Array.isArray(a.partes) && a.partes.length ? a.partes : [...PARTES];
       const rutas: Record<string, string> = {
         productos: `/records/order/${id}/products`, razon_social: `/records/order/${id}/razon-social`, direcciones: `/records/order/${id}/direcciones`,
-        archivos: `/records/order/${id}/files`, facturacion: `/records/order/${id}/facturacion`,
+        archivos: `/records/order/${id}/files`, facturacion: `/records/order/${id}/facturacion`, np_proveedor: `/records/order/${id}/np`,
       };
       const out: Record<string, unknown> = { id, url: `${base}/orders/${id}` };
       // La primera parte va sola: si el pedido no existe o no lo puede ver, el error es uno solo (el de la pantalla).
@@ -53,14 +53,18 @@ export const PEDIDOS_TOOLS: Tool[] = [
     name: 'facturar_pedido',
     description: 'Facturación de un pedido desde el Hub, del lado de las personas (el agente usa las herramientas facturacion_*). accion: '
       + 'pedir (pide la factura de un pedido; `nota` opcional para el agente), responder (contesta la pregunta abierta del agente, `texto`), '
-      + 'pedir_cambios (sobre una propuesta, `texto` con qué cambiar), urgente (pide que el agente corra ya) o cancelar (`texto` con el motivo, opcional). '
+      + 'pedir_cambios (sobre una propuesta, `texto` con qué cambiar), urgente (pide que el agente corra ya), cancelar (`texto` con el motivo, opcional) '
+      + 'o mail_enviado (en una factura emitida cuyo mail figura sin enviar, confirma que ya salió; `texto` opcional con a quién o cómo; saca la marca «Mail sin enviar»). '
       + 'Para pedir: `pedido` es el id del pedido; para lo demás, `solicitud` es el id de la solicitud (pedido_detalle → facturacion). '
-      + 'Aprobar la emisión no se puede desde Claude: se aprueba en la pantalla del pedido.',
+      + 'aprobar (emite la factura: solo quien tiene «Aprueba facturas»; `huella` de la propuesta vigente, la de pedido_detalle → facturacion → actual.huella, '
+      + 'y `enviar_mail` (por defecto sí). Antes de aprobar mostrale a la persona la tabla de la propuesta (comprobante, cliente, total, avisos) y aprobá '
+      + 'solo con su OK: emitir una factura con CAE no se deshace. Si la propuesta cambió, la huella no coincide y no se aprueba.)',
     inputSchema: {
       type: 'object',
       properties: {
-        accion: { type: 'string', enum: ['pedir', 'responder', 'pedir_cambios', 'urgente', 'cancelar'] },
+        accion: { type: 'string', enum: ['pedir', 'responder', 'pedir_cambios', 'urgente', 'cancelar', 'aprobar', 'mail_enviado'] },
         pedido: { type: 'integer' }, solicitud: { type: 'integer' }, nota: { type: 'string' }, texto: { type: 'string' },
+        huella: { type: 'string' }, enviar_mail: { type: 'boolean' },
       },
       required: ['accion'],
     },
@@ -69,9 +73,13 @@ export const PEDIDOS_TOOLS: Tool[] = [
         if (a.pedido == null) throw new HttpError(400, 'Falta `pedido` (id del pedido).');
         return llamarApi(env, ctx, exec, 'POST', `/records/order/${Number(a.pedido)}/facturacion`, { body: { nota: a.nota } });
       }
-      const ruta = { responder: 'responder', pedir_cambios: 'cambios', urgente: 'urgente', cancelar: 'cancelar' }[String(a.accion)];
-      if (!ruta) throw new HttpError(400, 'accion: pedir, responder, pedir_cambios, urgente o cancelar. Aprobar se hace en la pantalla del pedido.');
+      const ruta = { responder: 'responder', pedir_cambios: 'cambios', urgente: 'urgente', cancelar: 'cancelar', aprobar: 'aprobar', mail_enviado: 'mail-enviado' }[String(a.accion)];
+      if (!ruta) throw new HttpError(400, 'accion: pedir, responder, pedir_cambios, urgente, cancelar, aprobar o mail_enviado.');
       if (a.solicitud == null) throw new HttpError(400, 'Falta `solicitud` (id de la solicitud de facturación; está en pedido_detalle → facturacion).');
+      if (ruta === 'aprobar') {
+        if (!a.huella) throw new HttpError(400, 'Falta `huella` (pedido_detalle → facturacion → actual.huella): es lo que asegura que se aprueba la propuesta que viste.');
+        return llamarApi(env, ctx, exec, 'POST', `/facturaciones/${Number(a.solicitud)}/aprobar`, { body: { huella: a.huella, enviar_mail: a.enviar_mail !== false } });
+      }
       return llamarApi(env, ctx, exec, 'POST', `/facturaciones/${Number(a.solicitud)}/${ruta}`, { body: ruta === 'urgente' ? {} : { texto: a.texto } });
     },
   },
@@ -102,6 +110,38 @@ export const PEDIDOS_TOOLS: Tool[] = [
       required: ['id', 'direcciones'],
     },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/direcciones`, { body: { direcciones: a.direcciones, cantidades: a.cantidades } }),
+  },
+  {
+    name: 'pedido_producto_tipo',
+    description: 'Cambia el tipo de un renglón de un pedido: «servicio» (un cobro: envío, setup, un adicional; no se produce, no lleva logo ni boceto y '
+      + 'no cuenta en Producción, pero suma y se factura) o «producto» (mercadería que se produce y se entrega). Es el «⋯ → Pasar a servicio / Pasar a producto» '
+      + 'de cada producto del pedido. Vale para ese código en ese pedido. Solo administradores. `code`: el código del renglón (pedido_detalle → productos).',
+    inputSchema: {
+      type: 'object',
+      properties: { id: ID, code: { type: 'string' }, tipo: { type: 'string', enum: ['servicio', 'producto'] } },
+      required: ['id', 'code', 'tipo'],
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/products/tipo`, { body: { code: a.code, tipo: a.tipo } }),
+  },
+  {
+    name: 'pedido_np_proveedor',
+    description: 'Carga el NP del proveedor de un pedido: el número de pedido o de retiro que da el proveedor, para que Producción, Logística y Depósito '
+      + 'sepan qué pedido ir a buscar (lo ven en Producción, en el Cronograma y en Hoy en el depósito). Es el «+ NP proveedor» de los productos del pedido. '
+      + '`general`: el de todo el pedido (vale para todos los productos). `productos`: {clave: NP} para un producto que viene de otro proveedor; le gana al '
+      + 'general. La clave es el código del renglón (o su nombre si no tiene código; pedido_detalle → productos); en una prenda con talles, mandá el '
+      + 'código de cada talle. Lo que no se manda queda como está; null o "" lo saca (un producto sin el suyo vuelve a usar el general). '
+      + 'Lo carga quien puede escribir en el pedido, menos Marketing, Depósito y «Solo mira». Para verlo: pedido_detalle con partes [np_proveedor].',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: ID,
+        general: { type: ['string', 'null'] },
+        productos: { type: 'object', additionalProperties: { type: ['string', 'null'] } },
+      },
+      required: ['id'],
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/np`,
+      { body: { ...(a.general !== undefined ? { general: a.general } : {}), ...(a.productos != null ? { productos: a.productos } : {}) } }),
   },
   {
     name: 'pedido_sincronizar',

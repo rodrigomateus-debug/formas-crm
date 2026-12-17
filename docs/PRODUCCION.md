@@ -190,7 +190,9 @@ contaban como artículo y dejaban el PDV en «Entregado parcial» por un adicion
   tarjeta, y no pesa en el estado del pedido: con los productos entregados, el pedido queda Entregado aunque el
   adicional siga en «ingreso de pedido» en ClickUp. Un PDV al que solo le quedan servicios abiertos no se ve en
   Producción (sí con «Ver entregados»).
-- **Solo un administrador cambia el tipo**, desde los productos del pedido («Pasar a producto» / «Pasar a servicio»).
+- **Solo un administrador cambia el tipo**, desde el menú «⋯» de cada producto del pedido («Pasar a producto» / «Pasar a
+  servicio»; el «⋯» solo lo ven los administradores y es donde van las acciones del producto que se sumen), o desde
+  Claude con `pedido_producto_tipo`.
   Vale para ese código en ese pedido (tabla `line_item_tipos`): «Artículos varios» casi siempre es un adicional, pero a
   veces es mercadería, y cambiarlo en un pedido no lo cambia en los demás.
 - **El estado del pedido** se calcula al leer el PDV de ClickUp (`readPdv`), sin sus artículos de servicio (por el renglón
@@ -304,6 +306,23 @@ cada vez que ese producto se vuelve a vender, aparece sola.
   Se eligen varias a la vez o se pegan en el texto (Ctrl+V). Después, quien escribió la nota o un administrador agrega o
   saca fotos desde «Editar» (se guarda en el momento; la sacada queda en Drive).
 
+## Aviso a Producción de los pedidos listos para avanzar (pedido de Rodrigo del 16/12/2026)
+
+Hasta el 16/12/2026, cuando un comercial pasaba un pedido a «Listo para producción», a Producción no le llegaba nada.
+Ahora (`src/worker/produccionAvisos.ts`):
+
+- **«Pedido nuevo para producción»** (`pdv_nuevo`): a todas las personas con perfil Producción, en la campanita y por mail
+  a quien tiene «Avisos por mail». Dice PDV, cliente, comercial, entrega pactada y cuántos productos. Sale enseguida cuando
+  el comercial cambia la etapa (también desde Claude) y, para los pedidos que nacen ya listos o cuyo PDV se arma después,
+  en la corrida de cada 10 minutos. Una sola vez por pedido. Lo que ya esperaba cuando se publicó no se avisa como nuevo
+  (`settings.produccion_aviso_nuevo_desde`).
+- **«Sigue sin avanzar»** (`pdv_sin_avanzar`): una vez por día hábil desde las 9 (sin feriados), los que están listos
+  para producción desde antes de hoy y todavía no tienen ningún producto movido de «pdv». Una sola vez por pedido.
+- Mismo criterio que «Listos para avanzar» en la pantalla: pedido en «Listo para producción» y todos sus productos
+  abiertos en «pdv» o «ingreso de pedido». Asignarse no alcanza; mover un producto, sí.
+- **Quién**: solo el perfil Producción (no Logística, comerciales ni administradores, salvo que tengan perfil Producción).
+- **Conector**: `produccion_avisos_nuevos` (administradores) los manda ya; lo que llegó se ve con `notificaciones`.
+
 ## Cómo está hecho
 
 | Qué | Dónde |
@@ -387,3 +406,22 @@ del mismo PDV estén en estados distintos (un producto con talles es una sola ta
 - **Conector**: la herramienta `produccion` con `agrupar: "estado_producto"` devuelve `grupos` (estado, si junta por
   proveedor o impresor, la empresa y sus productos con PDV, cliente y «2 de 3»). Las listas de estados que juntan por
   empresa están en `Produccion.tsx` (`juntarPor`) y en `produccionMcp.ts`: si se cambian, cambiarlas en los dos.
+
+## Listos para avanzar (pedido de Rodrigo del 16/12/2026)
+
+Producción arranca los pedidos cuando el comercial los pasa a «Listo para producción» (antes de eso el PDV puede estar en
+otras etapas: pedido confirmado, pendiente de anticipo, de boceto…). Hasta que Producción los avanza, se tienen que ver:
+
+- **Qué es «listo para avanzar»** (`esParaAvanzar` en `src/worker/produccion.ts`): el pedido está en «Listo para
+  producción» y todos sus productos abiertos siguen en «pdv» (o «ingreso de pedido»). Deja de serlo apenas **un producto
+  pasa a otro estado**. Asignarse el PDV no alcanza (Rodrigo eligió así: hay PDV asignados que siguen días sin arrancar).
+- **En la pantalla**: «Para avanzar · hace 2 días» al lado del número de PDV, en la tabla, el tablero, el resumen fijo y
+  la tarjeta por producto (`ChipAvanzar` en `web/src/components.tsx`); celeste, y rojo pasado un día hábil (sábados y
+  domingos no cuentan). Van **primero** en la tabla y en cada columna del tablero, los que esperan hace más antes. El
+  botón **«Listos para avanzar (N)»** muestra solo esos (aparece si hay alguno; se guarda en las vistas).
+- **Desde cuándo** (`listo_desde`): el último paso del pedido a «Listo para producción» en el historial (`changes`); si
+  nació así, la fecha de creación del PDV.
+- **Quién lo ve**: todos los que entran a Producción (administradores, Producción y Logística, también con «Solo mira»).
+  Las vendedoras y Back office no tienen la pantalla; Depósito tampoco.
+- **Conector**: `produccion` trae `para_avanzar` y `listo_desde` en cada PDV, `para_avanzar` (cuántos) arriba, los listos
+  para avanzar primero y el filtro `para_avanzar: true`.

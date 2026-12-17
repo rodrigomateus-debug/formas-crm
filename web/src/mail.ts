@@ -55,3 +55,36 @@ function textoLink(url: string) {
     return 'enlace';
   }
 }
+
+// Separa lo que escribió la persona del mail anterior que viene citado abajo (pedido de Rodrigo del 17/12/2026: se veía
+// la respuesta citada con «>»). La cita empieza en «El … escribió:» / «On … wrote:» (aunque venga en dos renglones), en
+// «-----Original Message-----», en «De: …» seguido de «Enviado:»/«Fecha:» (Outlook) o en dos renglones seguidos que
+// empiezan con «>». Siempre que antes haya algo escrito.
+export function separarCita(body: string): { propio: string; citado: string } {
+  const lineas = (body ?? '').replace(/\r/g, '').split('\n');
+  const esInicio = (i: number) => {
+    const l = lineas[i].trim();
+    const dos = `${l} ${(lineas[i + 1] ?? '').trim()}`;
+    if (/^(El|On) .{5,160}(escribió|wrote):$/i.test(l) || (/^(El|On) /i.test(l) && /(escribió|wrote):$/i.test(dos) && dos.length < 220)) return true;
+    if (/^-{3,}\s*(Original Message|Mensaje original|Forwarded message|Mensaje reenviado)\s*-{3,}$/i.test(l)) return true;
+    if (/^(De|From):\s/.test(l) && lineas.slice(i + 1, i + 4).some((x) => /^(Enviado|Fecha|Sent|Date):\s/.test(x.trim()))) return true;
+    return /^>/.test(l) && /^>/.test((lineas[i + 1] ?? '').trim());
+  };
+  const corte = lineas.findIndex((_, i) => i > 0 && lineas.slice(0, i).some((x) => x.trim()) && esInicio(i));
+  if (corte < 0) return { propio: (body ?? '').trim(), citado: '' };
+  const citado = lineas.slice(corte).map((l) => l.replace(/^(> ?)+/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return { propio: lineas.slice(0, corte).join('\n').trim(), citado };
+}
+
+// Cómo se muestra una dirección: el nombre si lo hay; si no, la parte de antes de la @ («compras@x.com» → «compras»).
+export function nombreCorto(p: { email: string; nombre?: string }) {
+  return (p.nombre || '').trim() || p.email.split('@')[0];
+}
+
+// «120 KB», «2,3 MB».
+export function tamanoArchivo(b: number) {
+  if (!b) return '';
+  if (b < 1024) return `${b} B`;
+  if (b < 1024 * 1024) return `${Math.round(b / 1024)} KB`;
+  return `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
+}

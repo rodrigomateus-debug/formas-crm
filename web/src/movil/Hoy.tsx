@@ -68,7 +68,7 @@ export default function Hoy() {
             <Link key={`${c.object_type}-${c.record_id}`} to={`/conversaciones/${c.object_type}/${c.record_id}`} className="m-item m-item-link">
               <Avatar name={c.name} type={c.object_type} />
               <div className="m-item-txt"><b>{c.menciones > 0 && <span className="m-mencion">@ </span>}{c.name}</b>
-                <small className="muted">{c.ultimo ? `${userOf(meta, c.ultimo.user_id)?.name.split(' ')[0] ?? 'Alguien'}: ${c.ultimo.body.replace(/\s+/g, ' ')}` : ''}</small></div>
+                <small className="muted">{c.ultimo ? `${c.ultimo.interno ? '🔒 ' : ''}${userOf(meta, c.ultimo.user_id)?.name.split(' ')[0] ?? 'Alguien'}: ${c.ultimo.body.replace(/\s+/g, ' ')}` : ''}</small></div>
               <span className="m-badge-fila">{c.no_leidos}</span>
             </Link>
           ))}
@@ -82,7 +82,7 @@ export default function Hoy() {
             <Link key={o.id} to={recordUrl('order', o.id)} className="m-item m-item-link">
               <span className="m-fecha"><b>{o.props.fecha_de_entrega ? cuando(String(o.props.fecha_de_entrega).slice(0, 10), hoy).replace(/^El /, '') : ''}</b></span>
               <div className="m-item-txt"><b>{o.name}</b><small className="muted">{o.company?.name ?? ''}</small></div>
-              <span className="m-etapa-chip"><EtapaPedido value={o.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', o.props.hs_pipeline_stage)} /></span>
+              <span className="m-etapa-chip"><EtapaPedido value={o.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', o.props.hs_pipeline_stage, o.props)} /></span>
             </Link>
           ))}
         </section>

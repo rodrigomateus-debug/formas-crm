@@ -198,8 +198,8 @@ Producción trabaja con los pedidos, no con la parte comercial:
 - **Pedidos**: todos. **Producción**, **Entregas** y **Cronograma**, como siempre.
 - **Negocios**: ninguno (no los ve, no los busca, no los crea).
 - **Empresas** (desde el 17/12/2026): está en el menú y la lista, el buscador, los reportes y el conector muestran solo
-  los **proveedores e impresores**: tipo de relación «Proveedor» o algo en «Proveedor de» (artículos, impresión), aunque
-  la empresa también sea cliente. No crea ni importa empresas desde ahí (un proveedor o impresor nuevo se agrega en
+  los **proveedores e impresores**: «Relación» con Proveedor o Impresor, aunque la empresa también
+  sea cliente. No crea ni importa empresas desde ahí (un proveedor o impresor nuevo se agrega en
   Producción con «+ Agregar»). El cliente de un pedido lo sigue abriendo desde el pedido.
 - **Contactos**: no tiene su lista en el menú. Abre los de los proveedores e impresores y los que están **en algún
   pedido** (el cliente y sus contactos). En la ficha del cliente no aparecen sus negocios.

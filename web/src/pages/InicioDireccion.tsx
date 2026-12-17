@@ -7,6 +7,7 @@ import { Select } from '../Select';
 import { usePeriodo, corto, pct, plural } from './Periodo';
 import { SinRespuestaInicio } from './Consultas';
 import { NcInicio } from './NcNumeros';
+import { EosComercial } from './Eos';
 
 // Inicio de Dirección (pedido de Rodrigo del 18/11/2026; src/worker/direccion.ts). Para los usuarios marcados «Dirección»:
 // resultados de todo el equipo en el período elegido, sin tareas. Arriba los números del período; después ganado por
@@ -61,6 +62,8 @@ export default function InicioDireccion() {
       </div>
       <p className="muted small" style={{ marginTop: -8 }}>Resultados de {p.nombre} · del {corto(p.desde)} al {corto(p.hasta)}{res.loading ? ' · cargando…' : ''}</p>
       {res.error && <p className="danger-text">{res.error}</p>}
+      {/* EOS - KPIs de Formas Shop y NoEstres (Eos.tsx): de la vendedora elegida (sus unidades) o de todo el equipo (las dos). */}
+      <EosComercial owner={owner} unidades={u} />
       {nSueltos > 0 && <a href="#sin-negocio" className="dir-alerta"><span aria-hidden>⚠</span>
         <span><b>{plural(nSueltos, 'pedido', 'pedidos')} del período sin negocio</b> ({fmtMoney(montoSueltos) || '$ 0'}). Todo pedido tiene que estar en un negocio: asocialos para que el ganado cuadre.</span></a>}
 

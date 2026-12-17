@@ -10,6 +10,7 @@ import { SinRespuestaInicio } from './Consultas';
 import { CharlaInicio } from './Charla';
 import { NcInicio } from './NcNumeros';
 import { MuestrasInicio } from './RecorridosMuestras';
+import { EosComercial } from './Eos';
 
 interface Vendedora {
   estimacion: { semana: number; mes: number; negocios_semana: number; negocios_mes: number; tasa_cierre: number | null; cerrados: number; lag_mediana: number | null;
@@ -60,6 +61,8 @@ function InicioEquipo() {
   const mkt = esMarketing(meta.me);
   const [owner, setOwner] = useState(mkt || (!ventas && (meta.me.role === 'admin' || meta.me.role === 'manager')) ? 'all' : 'me');
   const [unidades, setUnidades] = useState<string[]>([]);
+  // Bloques «EOS - KPIs» que se ven arriba: con alguno, su estimación de 7 días reemplaza la de abajo (que no filtra atípicos).
+  const [eos, setEos] = useState(0);
   const u = unidades.length ? unidades.join(',') : undefined;
   const dash = useAsync(() => http<Dash>('GET', `/dashboard${qs({ owner, unidades: u })}`), [owner, u]);
   // Estimación de ventas, pedidos y producciones (forecast.ts). Sin filtro de unidad: es lo de la vendedora.
@@ -97,6 +100,8 @@ function InicioEquipo() {
           {meta.users.filter((u) => u.active && u.id !== meta.me.id).map((u) => <option key={u.id} value={u.id}>{userOption(u)}</option>)}
         </Select>}
       </div>
+      {/* EOS - KPIs de Formas Shop y NoEstres, arriba de todo (Eos.tsx, eos.ts): de quien se mira, uno por unidad. */}
+      {!prod && !mkt && <EosComercial owner={owner} unidades={u} onBloques={setEos} />}
       {/* La charla semanal con la IA, a quien participa (Charla.tsx). */}
       <CharlaInicio />
       <div className="kpis">
@@ -109,9 +114,9 @@ function InicioEquipo() {
         </>}
       </div>
       {!prod && !mkt && <div className="kpis">
-        <div className="panel kpi" title="Lo que se espera ganar en los próximos 7 días: cada negocio abierto por la probabilidad de ganarlo en ese plazo, según los negocios parecidos del último año (misma etapa, mismo tiempo quieto)">
+        {!eos && <div className="panel kpi" title="Lo que se espera ganar en los próximos 7 días: cada negocio abierto por la probabilidad de ganarlo en ese plazo, según los negocios parecidos del último año (misma etapa, mismo tiempo quieto)">
           <div className="label">Estimado próximos 7 días</div><div className="value">{v ? fmtMoney(v.estimacion.semana) || '$ 0' : '–'}</div>
-          <div className="small muted">{v ? `${v.estimacion.negocios_semana} ${v.estimacion.negocios_semana === 1 ? 'negocio' : 'negocios'} con chance esta semana` : ''}</div></div>
+          <div className="small muted">{v ? `${v.estimacion.negocios_semana} ${v.estimacion.negocios_semana === 1 ? 'negocio' : 'negocios'} con chance esta semana` : ''}</div></div>}
         <div className="panel kpi" title="Lo mismo para los próximos 30 días (incluye la semana)">
           <div className="label">Estimado próximos 30 días</div><div className="value">{v ? fmtMoney(v.estimacion.mes) || '$ 0' : '–'}</div>
           <div className="small muted">{v ? `cierre ${pct(v.estimacion.tasa_cierre)} · lag ${v.estimacion.lag_mediana == null ? '—' : `${Math.round(v.estimacion.lag_mediana)} días`}` : ''}</div></div>

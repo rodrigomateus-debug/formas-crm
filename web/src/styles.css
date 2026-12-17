@@ -667,6 +667,14 @@ th.numcol > .th-orden { justify-content: flex-end; }
 .stagebar button.won { background: var(--ok-fill); }
 .stagebar button.lost { background: var(--ui-negative); }
 .assoc-card .panel-head { padding: 12px 16px; }
+/* Pestañas dentro de una tarjeta de la columna (Negocios y Pedidos de una empresa en grupo: «Esta empresa / Del grupo …»):
+   a lo ancho de la tarjeta, con los mismos 16 px de costado que el título y los renglones; un nombre de grupo largo se
+   corta con «…» dentro de su pestaña (el nombre entero queda al pasar el mouse) y nunca se sale del borde. */
+.seg.seg-tarjeta { display: flex; margin: 12px 16px 4px; min-width: 0; }
+.seg.seg-tarjeta button { flex: 1 1 0; min-width: 0; justify-content: center; }
+.seg.seg-tarjeta button:first-child { flex: 0 0 auto; }
+.seg.seg-tarjeta button .ellipsis { min-width: 0; }
+.assoc-card .panel-body { padding-inline: 16px; }
 .assoc-item { display: flex; gap: 10px; padding: 10px 16px; border-bottom: 1px solid var(--ui-line); align-items: flex-start; }
 .assoc-item:last-child { border-bottom: 0; }
 .product-item { align-items: center; }

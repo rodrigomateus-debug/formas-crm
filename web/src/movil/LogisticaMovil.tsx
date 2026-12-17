@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { juntarTalles, lineasMovs, textoTalles } from '../talles';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, Icon, Cargando, fmtDate, fmtRelative, userOf, recordUrl, type CrmRecord } from '../lib';
+import { saludoDe, http, qs, useMeta, useToast, Icon, Cargando, fmtDate, fmtRelative, userOf, recordUrl, type CrmRecord } from '../lib';
 import { Avatar } from '../components';
 import {
   CARRILES, carrilDe, cantidad, diaCorto, diaLargo, lindo, lunesDe, sumar, tarjetas, NuevoTransportista,
@@ -147,7 +147,7 @@ export function HoyLogistica() {
   const pendientesResolver = (remitos.datos ?? 0) + sinFoto.length + sinChofer.length + atrasadas.length + (v?.sin_fecha.length ?? 0);
   return (
     <div className="m-pag">
-      <div className="m-saludo"><h1>Hola, {meta.me.name.split(' ')[0]}</h1><p className="muted">{fecha.charAt(0).toUpperCase() + fecha.slice(1)}</p></div>
+      <div className="m-saludo"><h1>Hola, {saludoDe(meta.me)}</h1><p className="muted">{fecha.charAt(0).toUpperCase() + fecha.slice(1)}</p></div>
 
       <section className="m-sec" aria-label="El recorrido de hoy">
         <div className="m-sec-cab"><h2>El recorrido de hoy</h2><span className="grow" /><Link to={`/cronograma?vista=ruta&dia=${hoy}`} className="m-link">Ver la ruta</Link></div>

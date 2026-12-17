@@ -91,13 +91,17 @@ export async function inicioProduccion(db: D1Database, ctx: Ctx, q: Record<strin
       atrasados: abiertos.filter((r) => de(r) && r.pactada && r.pactada < hoy).length, ...cumplimiento(ent), ...tiempos(ent) };
   }).filter((u) => u.ingresados || u.entregados || u.abiertos);
 
-  // En curso por etapa y por unidad de negocio (shop, corporate, noestres; «otra» si no tiene unidad).
+  // En curso por etapa y por unidad de negocio (shop, corporate, noestres; «otra» si no tiene unidad). En «Entregado
+  // parcial» el monto es solo lo que falta entregar (pedido de Rodrigo del 17/12/2026), no el total del pedido.
+  const falta = await faltaEntregarMontos(db, abiertos.filter((r) => r.etapa === PARCIAL));
+  const montoEnCurso = (r: Fila) => (r.etapa === PARCIAL ? falta.get(r.id) ?? Number(r.amount ?? 0) : Number(r.amount ?? 0));
   const etapas = new Map<string, { n: number; monto: number; unidades: Record<string, { n: number; monto: number }> }>();
   for (const r of abiertos) {
     const e = etapas.get(r.etapa ?? '') ?? { n: 0, monto: 0, unidades: {} };
     const k = UNIDAD_DE[r.unidad ?? ''] ?? 'otra';
     const x = e.unidades[k] ?? { n: 0, monto: 0 };
-    e.n++; e.monto += Number(r.amount ?? 0); x.n++; x.monto += Number(r.amount ?? 0);
+    const m = montoEnCurso(r);
+    e.n++; e.monto += m; x.n++; x.monto += m;
     e.unidades[k] = x; etapas.set(r.etapa ?? '', e);
   }
   const lista = (r: Fila) => ({ id: r.id, name: r.name, cliente: r.cliente, owner_id: r.owner_id, unidad: UNIDAD_DE[r.unidad ?? ''] ?? null, etapa: r.etapa,
@@ -127,4 +131,79 @@ export async function inicioProduccion(db: D1Database, ctx: Ctx, q: Record<strin
     proximas: proximas.slice(0, 20),
     remitos: [...remitos].map(([estado, n]) => ({ estado, n })).sort((a, b) => b.n - a.n),
   };
+}
+
+// ---------- Cuánto falta entregar de un pedido entregado en parte ----------
+// Pedido de Rodrigo del 17/12/2026: en «Entregado parcial» capaz falta un solo producto de cada pedido, así que el monto
+// que importa es el de lo que falta, no el del pedido entero. Por cada producto del pedido (sus renglones de Finnegans):
+// - su artículo de Producción está «entregados» (o anulado): no falta nada;
+// - es un kit con piezas: falta la parte de las piezas que no se entregaron (por cantidad);
+// - el pedido va a varios lugares: falta lo que va a los lugares que todavía no se marcaron hechos;
+// - si no, falta entero.
+// El monto es el del pedido por la parte del valor de sus renglones (cantidad × precio con descuento) que falta, así queda
+// en la misma base que el resto del tablero (con o sin IVA, como el total del pedido). Sin renglones con precio, el total.
+export interface RenglonFalta { clave: string; valor: number; cantidad: number | null; estado: string | null; piezas: Array<{ estado: string; cantidad: number | null }> }
+const NO_SE_ENTREGAN = ['anulado', 'anulada', 'cancelado'];
+export function fraccionQueFalta(renglones: RenglonFalta[], lugares: Array<{ hecho: boolean; cantidades: Map<string, number> }>): number | null {
+  const total = renglones.reduce((s, r) => s + r.valor, 0);
+  if (!(total > 0)) return null;
+  const varios = lugares.length > 1;
+  let falta = 0;
+  for (const r of renglones) {
+    if (r.estado === 'entregados' || NO_SE_ENTREGAN.includes(r.estado ?? '')) continue;
+    let parte = 1;
+    const vivas = r.piezas.filter((p) => !NO_SE_ENTREGAN.includes(p.estado));
+    if (vivas.length) {
+      const peso = (p: { cantidad: number | null }) => (p.cantidad != null && p.cantidad > 0 ? p.cantidad : 1);
+      parte = vivas.filter((p) => p.estado !== 'entregados').reduce((s, p) => s + peso(p), 0) / vivas.reduce((s, p) => s + peso(p), 0);
+    } else if (varios && r.cantidad != null && r.cantidad > 0) {
+      const hecho = lugares.filter((l) => l.hecho).reduce((s, l) => s + (l.cantidades.get(r.clave) ?? 0), 0);
+      parte = Math.max(0, r.cantidad - hecho) / r.cantidad;
+    }
+    falta += r.valor * parte;
+  }
+  return Math.min(1, falta / total);
+}
+
+// Lo que falta entregar (en pesos) de cada pedido; sin dato para calcularlo, el pedido no está en el mapa.
+export async function faltaEntregarMontos(db: D1Database, pedidos: Array<{ id: number; amount: number | null }>) {
+  const out = new Map<number, number>();
+  if (!pedidos.length) return out;
+  const ids = JSON.stringify(pedidos.map((p) => p.id));
+  const [li, pz, dirs, cants] = await db.batch([
+    db.prepare(`SELECT li.record_id, li.code, COALESCE(pr.name, li.name, li.description, li.code, 'Producto') AS name, li.quantity, li.unit_price, li.discount,
+        li.clickup_task, p.estado FROM line_items li LEFT JOIN products pr ON pr.code = li.code LEFT JOIN produccion p ON p.task_id = li.clickup_task
+      WHERE li.record_id IN (SELECT value FROM json_each(?)) ORDER BY li.record_id, li.position, li.id`).bind(ids),
+    db.prepare(`SELECT k.kit_task, k.estado, k.cantidad FROM produccion k WHERE k.kit_task IN (SELECT li.clickup_task FROM line_items li
+      WHERE li.record_id IN (SELECT value FROM json_each(?)) AND li.clickup_task IS NOT NULL)`).bind(ids),
+    db.prepare('SELECT id, record_id, hecho_at FROM entrega_direcciones WHERE record_id IN (SELECT value FROM json_each(?))').bind(ids),
+    db.prepare(`SELECT c.direccion_id, c.clave, c.cantidad FROM entrega_cantidades c JOIN entrega_direcciones d ON d.id = c.direccion_id
+      WHERE d.record_id IN (SELECT value FROM json_each(?))`).bind(ids),
+  ]);
+  const piezas = new Map<string, Array<{ estado: string; cantidad: number | null }>>();
+  for (const p of pz.results as Array<{ kit_task: string; estado: string; cantidad: number | null }>) piezas.set(p.kit_task, [...(piezas.get(p.kit_task) ?? []), { estado: p.estado, cantidad: p.cantidad }]);
+  const porDir = new Map<number, Map<string, number>>();
+  for (const c of cants.results as Array<{ direccion_id: number; clave: string; cantidad: number }>) {
+    const m = porDir.get(c.direccion_id) ?? new Map<string, number>(); m.set(c.clave, Number(c.cantidad)); porDir.set(c.direccion_id, m);
+  }
+  const lugares = new Map<number, Array<{ hecho: boolean; cantidades: Map<string, number> }>>();
+  for (const d of dirs.results as Array<{ id: number; record_id: number; hecho_at: string | null }>) {
+    lugares.set(d.record_id, [...(lugares.get(d.record_id) ?? []), { hecho: !!d.hecho_at, cantidades: porDir.get(d.id) ?? new Map() }]);
+  }
+  // La clave de cada producto es la misma que usa el reparto entre lugares (direcciones.ts, productosDelPedido).
+  const renglones = new Map<number, RenglonFalta[]>();
+  const vistas = new Map<string, number>();
+  for (const r of li.results as Array<{ record_id: number; code: string | null; name: string; quantity: number | null; unit_price: number | null; discount: number | null; clickup_task: string | null; estado: string | null }>) {
+    const base = (r.code?.trim() || r.name.trim()).toUpperCase();
+    const k = `${r.record_id}|${base}`, n = (vistas.get(k) ?? 0) + 1;
+    vistas.set(k, n);
+    const valor = r.quantity != null && r.unit_price != null ? Number(r.quantity) * Number(r.unit_price) * (1 - Number(r.discount ?? 0) / 100) : 0;
+    renglones.set(r.record_id, [...(renglones.get(r.record_id) ?? []), { clave: n === 1 ? base : `${base}#${n}`, valor: Math.max(0, valor),
+      cantidad: r.quantity == null ? null : Number(r.quantity), estado: r.estado, piezas: r.clickup_task ? piezas.get(r.clickup_task) ?? [] : [] }]);
+  }
+  for (const p of pedidos) {
+    const f = fraccionQueFalta(renglones.get(p.id) ?? [], lugares.get(p.id) ?? []);
+    if (f != null) out.set(p.id, Math.round(Number(p.amount ?? 0) * f * 100) / 100);
+  }
+  return out;
 }

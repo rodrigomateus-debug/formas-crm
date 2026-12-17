@@ -20,6 +20,7 @@ import { HoyLogistica, DiaMovil, EntregasMovil, ChoferesMovil } from './Logistic
 import { HoyProduccion, ProduccionLista, FichaPdv } from './ProduccionMovil';
 import Chispin from '../Chispin';
 import LlamadaCharla from '../CharlaLlamada';
+import { ApodoModal } from '../Apodo';
 import './movil.css';
 
 // Versión celular del Hub (pedido de Rodrigo del 18/11/2026): en el teléfono, los perfiles Ventas, Logística y Producción
@@ -49,6 +50,7 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
   // La ventana de «Conectar con Claude» va acá y no adentro del menú: el menú se cierra al abrirla y no la tapa.
   const claude = useConectarClaude();
   const [crear, setCrear] = useState(false);
+  const [apodo, setApodo] = useState(false);
   useEffect(() => { setMas(false); setCrear(false); }, [loc.pathname]);
   // Los modales del escritorio que se usan acá (un encargo, el panel de una tarea) ocupan toda la pantalla (body.movil).
   useEffect(() => { document.body.classList.add('movil'); return () => document.body.classList.remove('movil'); }, []);
@@ -129,8 +131,9 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
         </nav>
       )}
       {crear && <MenuCrear perfil={perfil} onClose={() => setCrear(false)} />}
-      {mas && <MenuMas perfil={perfil} claude={claude} onClose={() => setMas(false)} />}
+      {mas && <MenuMas perfil={perfil} claude={claude} onApodo={() => { setMas(false); setApodo(true); }} onClose={() => setMas(false)} />}
       {claude.ventana}
+      {apodo && <ApodoModal onClose={() => setApodo(false)} />}
       {puede && !operaciones && <PreguntaLlamada />}
       {/* Chispín, el buzón de ideas (Chispin.tsx): arriba de la barra de abajo, salvo donde se escribe (un chat, un encargo). */}
       {!completa && !/^\/conversaciones\/|\/nuevo$/.test(loc.pathname) && <Chispin />}
@@ -298,7 +301,7 @@ export function TareaRapida({ onClose, onCreada, linkId, sobre }: { onClose: () 
 }
 
 // El menú del avatar: lo que no entra en la barra de abajo (Contactos y Pedidos ya están en Clientes y Ventas).
-function MenuMas({ perfil, claude, onClose }: { perfil: PerfilMovil; claude: ReturnType<typeof useConectarClaude>; onClose: () => void }) {
+function MenuMas({ perfil, claude, onApodo, onClose }: { perfil: PerfilMovil; claude: ReturnType<typeof useConectarClaude>; onApodo: () => void; onClose: () => void }) {
   const { meta } = useMeta();
   const { tema, elegir } = useTema();
   const navigate = useNavigate();
@@ -329,6 +332,7 @@ function MenuMas({ perfil, claude, onClose }: { perfil: PerfilMovil; claude: Ret
       {/* Como en el menú del usuario de la computadora (pedido de Rodrigo del 10/12/2026): Claude conectado. Configuración
           no va: es solo de administradores, y los administradores usan siempre la versión completa (modo.ts). */}
       <div className="m-lista-menu">
+        <button type="button" onClick={onApodo}><Icon name="smile" size={18} />Cómo te saludamos</button>
         <button type="button" onClick={() => { onClose(); claude.abrir(); }}><Icon name="spark" size={18} />{claude.conectado ? 'Claude conectado' : 'Conectar con Claude'}
           {claude.conectado && <span className="cc-ok" aria-label="Conectado" />}</button>
         {meta.real_user && <button type="button" onClick={() => verComo(null)}><Icon name="eye" size={18} />Volver a mi usuario ({meta.real_user.name})</button>}

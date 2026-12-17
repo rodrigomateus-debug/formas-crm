@@ -13,8 +13,9 @@ import { esSobrecargaD1 } from './sobrecarga';
 // Anotar nunca rompe lo que se estaba haciendo: si falla, se pierde ese renglón y listo. Con la base sobrecargada no se
 // anota (sería sumarle carga justo cuando le sobra) y los 429 de «mucha carga» no son errores del código.
 
-export type Origen = 'servidor' | 'pantalla' | 'tarea' | 'conector';
-export const ORIGENES: Origen[] = ['servidor', 'pantalla', 'tarea', 'conector'];
+// humo: la prueba de humo después de cada deploy (parte 3, scripts/humo.mjs), con el token de un administrador.
+export type Origen = 'servidor' | 'pantalla' | 'tarea' | 'conector' | 'humo';
+export const ORIGENES: Origen[] = ['servidor', 'pantalla', 'tarea', 'conector', 'humo'];
 
 export interface ErrorNuevo {
   origen: Origen;
@@ -116,13 +117,16 @@ export const erroresApi = new Hono<App>();
 // está en «Ver como» (se anota a la persona de verdad): avisar un error no cambia datos.
 erroresApi.post('/errores', async (c) => {
   const ctx = c.get('ctx');
-  const b = await c.req.json<{ mensaje?: string; detalle?: string; ruta?: string }>().catch(() => ({} as Record<string, never>));
+  const b = await c.req.json<{ mensaje?: string; detalle?: string; ruta?: string; origen?: string }>().catch(() => ({} as Record<string, never>));
   const mensaje = String(b.mensaje ?? '').trim();
   if (!mensaje) throw new HttpError(400, 'Falta el mensaje del error.');
+  // La prueba de humo (scripts/humo.mjs) anota lo que encontró como «Prueba de humo»: solo con un administrador.
+  const origen: Origen = b.origen === 'humo' ? 'humo' : 'pantalla';
+  if (origen === 'humo') requireRole(ctx, 'admin');
   const quien = ctx.realUser ?? ctx.user;
   const ver = ctx.realUser ? ` (viendo como ${ctx.user.name})` : '';
   const p = anotarError(c.env.DB, {
-    origen: 'pantalla', mensaje, detalle: b.detalle ? `${b.detalle}${ver}` : ver || null, ruta: rutaLimpia(b.ruta),
+    origen, mensaje, detalle: b.detalle ? `${b.detalle}${ver}` : ver || null, ruta: rutaLimpia(b.ruta),
     usuarioId: quien.id, navegador: c.req.header('user-agent') ?? null,
   });
   try { c.executionCtx.waitUntil(p); } catch { await p; }
@@ -186,6 +190,31 @@ erroresApi.patch('/salud/errores/:firma', async (c) => {
   // Recién resuelto: si vuelve a pasar, que se anote enseguida (y se reabra), sin esperar la pausa de 15 segundos.
   recientes.delete(firma);
   return c.json({ ok: true });
+});
+
+// ---------- Prueba de humo (parte 3, scripts/humo.mjs y .github/workflows/humo.yml) ----------
+// Después de cada deploy (y cada mañana hábil) un navegador abre las pantallas principales de producción, solo para mirar,
+// y deja acá cómo le fue. La pantalla lo muestra arriba de todo y Claude lo lee con salud_humo.
+
+interface Humo { at: string; ok: boolean; paginas: number; fallas: Array<{ pagina: string; problema: string }>; commit?: string | null; corrida?: string | null; motivo?: string | null }
+
+erroresApi.post('/salud/humo', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  const b = await c.req.json<Partial<Humo>>().catch(() => ({} as Partial<Humo>));
+  const fallas = (Array.isArray(b.fallas) ? b.fallas : []).slice(0, 50)
+    .map((f) => ({ pagina: corto(f?.pagina, 200) ?? '', problema: corto(f?.problema, 500) ?? '' }));
+  const humo: Humo = {
+    at: now(), ok: fallas.length === 0, paginas: Math.max(0, Number(b.paginas) || 0), fallas,
+    commit: corto(b.commit, 40), corrida: corto(b.corrida, 300), motivo: corto(b.motivo, 40),
+  };
+  await c.env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('salud_humo', ?)").bind(JSON.stringify(humo)).run();
+  return c.json({ ok: true });
+});
+
+erroresApi.get('/salud/humo', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  const r = await c.env.DB.prepare("SELECT value FROM settings WHERE key = 'salud_humo'").first<{ value: string }>();
+  return c.json({ humo: r ? JSON.parse(r.value) as Humo : null });
 });
 
 // Solo en desarrollo (DEV_USER_EMAIL, que en producción no está): una ruta que falla a propósito, para probar que el error

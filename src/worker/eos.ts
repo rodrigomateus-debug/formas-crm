@@ -3,7 +3,7 @@ import { UNIDADES } from './records';
 import { topeAtipicos } from './eosCalc';
 export { cuartil, topeAtipicos } from './eosCalc';
 
-// «EOS - KPIs» del Inicio comercial (pedido de Rodrigo del 17/12/2026), para las unidades Formas Shop y NoEstres: tres
+// «EOS - KPIs» del Inicio comercial (pedido de Rodrigo del 17/12/2026), para las unidades Formas Shop, NoEstres y Corporate: tres
 // números por unidad.
 //
 // 1. Estimación de ventas de los próximos 7 días. Negocio abierto por negocio abierto de los pipelines de la unidad:
@@ -22,9 +22,10 @@ export { cuartil, topeAtipicos } from './eosCalc';
 // 3. Ventas en $ de los últimos 7 días: el total sin IVA de esos pedidos.
 // Al lado, los mismos dos números de los 7 días anteriores, para comparar.
 
-export const UNIDADES_EOS = ['shop', 'noestres'] as const;
+// Corporate, desde el 17/12/2026 (Rodrigo: «Corporate para todos los de Corporate», con la gerencia).
+export const UNIDADES_EOS = ['shop', 'noestres', 'corporate'] as const;
 export type UnidadEos = (typeof UNIDADES_EOS)[number];
-const NOMBRE: Record<UnidadEos, string> = { shop: 'Formas Shop', noestres: 'NoEstrés' };
+const NOMBRE: Record<UnidadEos, string> = { shop: 'Formas Shop', noestres: 'NoEstrés', corporate: 'Corporate' };
 const ANULADO = '3c85a297-e9ce-400b-b42e-9f16853d69d6';   // etapa «Anulado» de pedidos (montos.ts)
 const DIA = 86_400_000, VENTANA = 7, MIN_TICKET = 8;
 
@@ -40,10 +41,14 @@ export function unidadesEosDe(u: { team_id: number | null; extra_teams?: string 
   return UNIDADES_EOS.filter((k) => teams.has(UNIDADES[k].team));
 }
 
-export async function kpisEos(db: D1Database, ownerId: number | null, unidad: UnidadEos, ahora = Date.now()) {
+// De quién son los números: null, de toda la unidad; un id, de esa persona; varios ids, de esas personas (la gerencia: todo su
+// equipo, alcance.ts gerenciaDe).
+export async function kpisEos(db: D1Database, owners: number | number[] | null, unidad: UnidadEos, ahora = Date.now()) {
   const { team, pedido } = UNIDADES[unidad];
-  const ow = ownerId ? ' AND r.owner_id = ?' : '';
-  const ob = ownerId ? [ownerId] : [];
+  const ob = owners == null ? [] : Array.isArray(owners) ? owners : [owners];
+  // Una lista vacía no es «todos»: no hay a nadie que mirar.
+  const ow = owners == null ? '' : ob.length ? ` AND r.owner_id IN (${ob.map(() => '?').join(', ')})` : ' AND 0';
+  const ownerId = ob.length === 1 ? ob[0] : null;
   const hoy = diaAr(ahora), desde = diaAr(ahora - (VENTANA - 1) * DIA), antesDesde = diaAr(ahora - (2 * VENTANA - 1) * DIA), antesHasta = diaAr(ahora - VENTANA * DIA);
   const fechaPedido = `COALESCE(json_extract(r.props, '$.fecha_pedido'), CASE WHEN COALESCE(r.source, '') NOT LIKE 'clickup%' THEN substr(datetime(r.created_at, '-3 hours'), 1, 10) END)`;
   const haceUnAnio = new Date(ahora - 365 * DIA).toISOString().slice(0, 10);

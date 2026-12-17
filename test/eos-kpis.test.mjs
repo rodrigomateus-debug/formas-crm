@@ -1,5 +1,5 @@
 // «EOS - KPIs» del Inicio comercial (pedido de Rodrigo del 17/12/2026; src/worker/eos.ts, web/src/pages/Eos.tsx): por unidad
-// (Formas Shop y NoEstres), estimación de los próximos 7 días, pedidos y ventas de los últimos 7 días. Las cuentas de atípicos
+// (Formas Shop, NoEstres y Corporate), estimación de los próximos 7 días, pedidos y ventas de los últimos 7 días. Las cuentas de atípicos
 // se prueban solas; lo demás, con el CRM corriendo (npm run dev).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -73,14 +73,16 @@ test('KPIs EOS: un bloque por unidad de la persona, pedidos y ventas de los últ
   // Ventas no ve los de otra persona: pide los de Ana y le da los suyos.
   const otra = await call('GET', `/dashboard/eos?owner=${ana.id}`, undefined, L);
   assert.deepEqual(otra.data.unidades.map((u) => u.pedidos), r.data.unidades.map((u) => u.pedidos));
-  // Ana es solo de Shop; Corporate no tiene bloques.
+  // Ana es solo de Shop; la de Corporate ve su bloque de Corporate (desde el 17/12/2026).
   assert.deepEqual((await call('GET', '/dashboard/eos', undefined, { 'x-dev-user': ana.email })).data.unidades.map((u) => u.unidad), ['shop']);
-  assert.deepEqual((await call('GET', '/dashboard/eos', undefined, { 'x-dev-user': corp.email })).data.unidades, []);
+  assert.deepEqual((await call('GET', '/dashboard/eos', undefined, { 'x-dev-user': corp.email })).data.unidades.map((u) => u.unidad), ['corporate']);
   // Admin: los de la vendedora que elija, filtrando unidades; y los de todo el equipo, las dos.
   const deLuli = await call('GET', `/dashboard/eos?owner=${luli.id}&unidades=noestres`);
   assert.deepEqual(deLuli.data.unidades.map((u) => [u.unidad, u.pedidos.n]), [['noestres', 1]]);
   const todos = await call('GET', '/dashboard/eos?owner=all');
-  assert.deepEqual(todos.data.unidades.map((u) => u.unidad), ['shop', 'noestres']);
+  assert.deepEqual(todos.data.unidades.map((u) => u.unidad), ['shop', 'noestres', 'corporate']);
+  // Ventas sin equipo a cargo no puede pedir «equipo».
+  assert.equal((await call('GET', '/dashboard/eos?owner=equipo', undefined, L)).status, 403);
   assert.ok(todos.data.unidades[0].pedidos.n >= 2);
   // Marketing y Producción: no (no ven pedidos ni ventas).
   const mkt = await usuario('mkt-eos', { perfiles: ['marketing'], teams: [SHOP] });
@@ -105,4 +107,40 @@ test('KPIs EOS: negocios con monto atípico no entran en la estimación y se lis
   assert.ok(e.atipicos.tope > 0, JSON.stringify(e.atipicos));
   assert.ok(e.atipicos.negocios.some((n) => n.id === grande.data.id), 'el enorme está entre los atípicos');
   assert.ok(e.monto < 900_000_000_000, 'y no suma a la estimación');
+});
+
+test('KPIs EOS: la gerencia ve los de todo su equipo, o los de alguien de su equipo, y no los de otro equipo', async () => {
+  const jefa = await usuario('jefa-eos', { teams: [NOESTRES] });
+  assert.equal((await call('PATCH', `/users/${jefa.id}`, { gerencia_team: NOESTRES })).status, 200);
+  const una = await usuario('una-eos', { teams: [NOESTRES] });
+  const afuera = await usuario('afuera-eos', { teams: [SHOP] });
+  const J = { 'x-dev-user': jefa.email };
+  await pedido(una.id, 'NO ESTRÉS', 1500, 1);
+  await pedido(afuera.id, 'FORMAS SHOP', 8000, 1);
+  try {
+    // Sin elegir: todo su equipo (la unidad que gerencia), igual que «equipo» y que lo que ve un administrador de la unidad.
+    const def = await call('GET', '/dashboard/eos', undefined, J);
+    assert.equal(def.status, 200, JSON.stringify(def.data));
+    assert.equal(def.data.owner, 'equipo');
+    assert.deepEqual(def.data.unidades.map((u) => u.unidad), ['noestres']);
+    const admin = (await call('GET', '/dashboard/eos?owner=all&unidades=noestres')).data.unidades[0];
+    assert.deepEqual(def.data.unidades[0].pedidos, admin.pedidos);
+    assert.ok(def.data.unidades[0].pedidos.n >= 1);
+    // Alguien de su equipo: sus números.
+    const deUna = await call('GET', `/dashboard/eos?owner=${una.id}`, undefined, J);
+    assert.deepEqual(deUna.data.unidades.map((u) => [u.unidad, u.pedidos.n, u.pedidos.monto]), [['noestres', 1, 1500]]);
+    // Alguien de otro equipo: no; le da los suyos.
+    const deAfuera = await call('GET', `/dashboard/eos?owner=${afuera.id}`, undefined, J);
+    assert.equal(deAfuera.data.owner, jefa.id);
+    assert.deepEqual(deAfuera.data.unidades.map((u) => u.pedidos.n), [0]);
+    // «all» no es para la gerencia: lo suyo.
+    assert.equal((await call('GET', '/dashboard/eos?owner=all', undefined, J)).data.owner, jefa.id);
+    // Por el conector, lo mismo.
+    const tok = (await call('POST', '/tokens', { name: `MCP ${jefa.name}`, source: 'mcp', user_id: jefa.id })).data.token;
+    const mcp = await (await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'kpis_eos', arguments: {} } }) })).json();
+    assert.deepEqual(mcp.result.structuredContent, def.data);
+  } finally {
+    await call('PATCH', `/users/${jefa.id}`, { gerencia_team: null });
+  }
 });

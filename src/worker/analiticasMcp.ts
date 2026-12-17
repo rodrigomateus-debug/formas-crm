@@ -41,11 +41,12 @@ export const ANALITICAS_TOOLS: Tool[] = [
   {
     // «EOS - KPIs» del Inicio comercial (eos.ts, 17/12/2026), por la misma ruta que la pantalla.
     name: 'kpis_eos',
-    description: 'Los «EOS - KPIs» del Inicio comercial de Formas Shop y NoEstrés, un bloque por unidad: estimación de ventas de los próximos 7 días '
+    description: 'Los «EOS - KPIs» del Inicio comercial de Formas Shop, NoEstrés y Corporate, un bloque por unidad: estimación de ventas de los próximos 7 días '
       + '(negocios abiertos × chance de ganarlos en 7 días según los parecidos del último año por etapa y tiempo quieto; sin monto, el ticket típico; '
       + 'sin los montos atípicos por IQR), pedidos y ventas $ (sin IVA) de los últimos 7 días por fecha del pedido en Finnegans, y los de la semana anterior. '
-      + 'owner: id de usuario, "me" (default) o "all" (todo el equipo). unidades: shop, noestres (separadas por coma; default: las de la persona). '
-      + 'Ventas ve lo suyo (el back office, también lo de quienes atiende); admin y Dirección, de cualquiera. Marketing y Producción no.',
+      + 'owner: id de usuario, "me", "equipo" (la unidad que gerencia; es el default para la gerencia) o "all" (todo el equipo, admin y Dirección; default "me"). '
+      + 'unidades: shop, noestres, corporate (separadas por coma; default: las de la persona). '
+      + 'Ventas ve lo suyo (el back office, también lo de quienes atiende); la gerencia, todo su equipo o alguien de él; admin y Dirección, de cualquiera. Marketing y Producción no.',
     readOnly: true,
     inputSchema: {
       type: 'object',

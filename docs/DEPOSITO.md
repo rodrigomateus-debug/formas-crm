@@ -148,6 +148,20 @@ aviso «📷 Foto real de … al salir/al entrar» con la foto en el chat intern
 (pestaña 🔒 Interno). En Producción, cada PDV con fotos muestra «📷 N», que se abre con las fotos. Logística la ve en el
 producto al verificar. Se puede cambiar o sacar (sacarla no borra el aviso del chat). No traba nada: es opcional.
 
+## Cómo se arma cada producto en la tarjeta (Rodrigo 17/12/2026: «está todo descuajeringado»)
+
+Cada producto es una grilla fija, igual en todas las variantes (por llegar, a entregar, controlado, con problema):
+
+1. Foto, cantidad, nombre, NP, talles y estado.
+2. Un renglón propio con **+ Bultos** y **Foto real** (44 px, el mismo estilo). Al abrir los bultos, el editor ocupa todo
+   ese renglón, debajo de «Foto real», con «Agregar otra medida» a la izquierda y «Listo» a la derecha.
+3. El control: lo marcado, «¿Cuántos llegaron?», «Todo OK»/«Problema», o lo que marcó la mesa.
+
+Con pocos productos y lugar (la lista de productos de 760 px o más, medido con una consulta de contenedor) el control va
+en una columna a la derecha, arrancando a la altura de la foto; si no, abajo. Todas las columnas van con `minmax(0, …)`:
+antes, abrir los bultos ensanchaba la columna, el «+» pisaba «Contá primero» y en el celular la tarjeta se salía de la
+pantalla. Lo cuida `test/pantalla-deposito.test.mjs` (celular, compu y compu ancha, con los bultos abiertos).
+
 ## Permisos
 
 | Quién | Hoy en el depósito | Chat interno desde la mesa | Control OK/Problema, bultos y foto real | Verificar o devolver | Código de ingreso |

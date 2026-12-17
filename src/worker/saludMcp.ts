@@ -101,4 +101,16 @@ export const SALUD_TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/salud/base'),
   },
+  {
+    name: 'salud_resumen',
+    description: 'Salud del Hub (solo administradores): TODO junto, para empezar por acá. El `riesgo` de que el Hub (o algo que frena el trabajo) '
+      + 'falle en los próximos 7 días, en %, el de ayer (`riesgoAyer`), los 3 `motivos` que más pesan, los 7 `frentes` (base de datos, servidor, '
+      + 'publicaciones, acceso, conexiones con otros servicios, tareas programadas, datos y código) con su color, y todas las `alertas` de las '
+      + 'cinco partes (errores, chequeos de datos, prueba de humo y solidez de la base) con su arreglo sugerido. Es lo que lee la guardia de '
+      + 'Claude cada mañana; para el detalle de cada parte, salud_base, salud_errores, salud_chequeos y salud_humo.',
+    readOnly: true,
+    ver: soloAdmin,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/salud/resumen'),
+  },
 ];

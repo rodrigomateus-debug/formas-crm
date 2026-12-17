@@ -35,20 +35,42 @@ Al pasar un negocio a **Cierre ganado**, Chispín festeja según el importe conf
 el valor indicado. Para negocios en dólares, la escala de festejos usa la equivalencia de la tabla de Formas
 de $1.465 por US$1. Esto solo elige la animación. El negocio conserva su importe y su moneda.
 
-| Desde (ARS) | Desde (USD) | Festejo |
-| ---: | ---: | --- |
-| Sin monto o por debajo del primer corte | — | Saltito con unos papelitos |
-| $293.000 | 200 | Doble saltito |
-| $439.500 | 300 | Da una vuelta en el aire |
-| $732.500 | 500 | Atrapa una estrella dorada |
-| $1.465.000 | 1.000 | Se acomoda los anteojos |
-| $2.197.500 | 1.500 | Posa para la foto con los anteojos |
-| $2.930.000 | 2.000 | Sale a bailar con reflectores |
-| $4.395.000 | 3.000 | Baila con auriculares bajo la bola de espejos |
-| $8.790.000 | 6.000 | Salta de un regalo con el moño de Formas |
-| $14.650.000 | 10.000 | Pasea en globo entre las nubes |
-| $43.950.000 | 30.000 | Un ovni lo sube a bordo y se lo lleva |
-| $87.900.000 | 60.000 | Despega en un cohete, pasa la Luna y sigue hasta un planeta con anillos |
+| Desde (ARS) | Desde (USD) | Festejo | Steamboat Willie |
+| ---: | ---: | --- | --- |
+| Sin monto o por debajo del primer corte | — | Saltito con unos papelitos | Silbido y boya |
+| $293.000 | 200 | Doble saltito | Bandada de gaviotas |
+| $439.500 | 300 | Da una vuelta en el aire | Peces saltando |
+| $732.500 | 500 | Atrapa una estrella dorada | Faro en la costa |
+| $1.465.000 | 1.000 | Se acomoda los anteojos | Regata |
+| $2.197.500 | 1.500 | Posa para la foto con los anteojos | Tren a vapor |
+| $2.930.000 | 2.000 | Sale a bailar con reflectores | Ballena y chorro de agua |
+| $4.395.000 | 3.000 | Baila con auriculares bajo la bola de espejos | Avioneta con bandera |
+| $8.790.000 | 6.000 | Salta de un regalo con el moño de Formas | Tormenta eléctrica |
+| $14.650.000 | 10.000 | Pasea en globo entre las nubes | Globos aerostáticos, silbido y chimeneas |
+| $43.950.000 | 30.000 | Un ovni lo sube a bordo y se lo lleva | Saturno y cometas |
+| $87.900.000 | 60.000 | Despega en un cohete, pasa la Luna y sigue hasta un planeta con anillos | Luna y fuegos artificiales |
+
+Para Mili Formosa, el cierre de un negocio propio o sin responsable activa la película de *Steamboat Willie*.
+Usa el apodo configurado en el Hub. Al cerrar negocios de otra persona sigue apareciendo Chispín.
+La película se carga solo en la sesión de Mili con movimiento habilitado y fuera de «Ver como».
+Desde $14.650.000 (US$10.000) se ve el tirón de la cuerda y contestan las tres chimeneas. Se puede silenciar el audio durante el festejo.
+
+### Cierres de Mili desde el conector
+
+Cuando Mili pasa un negocio propio o sin responsable a «Cierre ganado» desde el conector, el Hub guarda el festejo.
+Se conserva el nombre, el monto y la moneda del cierre. Editar después una propiedad no genera otro festejo.
+Los cierres hechos en la pantalla se festejan en el momento y quedan fuera de la cola.
+
+Al volver al Hub, el mini Willie junto a Chispín indica cuántos le quedan. Con un clic arranca la tanda, del más antiguo
+al más reciente. Al terminar cada película o elegir «Siguiente» o «Listo», se borra ese pendiente. «Después», Esc, tocar
+el escenario o cambiar de pestaña conservan el que estaba en curso y los siguientes. Cuando se vacía la cola desaparece el botón.
+Con movimiento reducido, se muestran tarjetas sin audio y se avanza a mano.
+
+La migración `0166_festejos_cierres.sql` guarda los pendientes a partir de su instalación. El Hub comprueba si hay novedades
+al abrirse, al recuperar el foco y cada 45 segundos mientras está visible. Solo la sesión personal puede reservar el primer
+cierre y confirmar que se vio. Si la pestaña se cierra de golpe, la reserva caduca a los 45 segundos.
+
+### Presentación de los festejos
 
 Desde $2.930.000 el festejo ocupa la pantalla unos segundos. Podés tocar el escenario para volver a la ficha.
 El aviso muestra el negocio y el importe en su moneda original.

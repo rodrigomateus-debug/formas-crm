@@ -224,8 +224,8 @@ contaban como artículo y dejaban el PDV en «Entregado parcial» por un adicion
 
 ## Proveedores e impresores: empresas del CRM
 
-Las opciones de los desplegables PROVEEDOR e IMPRESOR de ClickUp quedan atadas a empresas con tipo de relación
-«Proveedor» y la propiedad nueva **«Proveedor de»** (Artículos, Impresión o las dos). Están en la tabla
+Las opciones de los desplegables PROVEEDOR e IMPRESOR de ClickUp quedan atadas a empresas con «Relación» Proveedor,
+Impresor o las dos (antes del 17/12/2026 era la propiedad «Proveedor de»; migración 0159). Están en la tabla
 `produccion_opciones` y se arman con `vincularOpciones` en cada sincronización, de a pocas por vez:
 
 1. Las repetidas van a la misma empresa: mismo nombre sin forma societaria, signos ni espacios («FYR SA» y «FYRSA»,

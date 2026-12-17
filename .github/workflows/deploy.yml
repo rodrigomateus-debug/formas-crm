@@ -16,6 +16,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Chromium para las pruebas de pantalla (test/pantalla-*.test.mjs): abren el Hub en un navegador de verdad.
+      - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm run build
       # Cuenta de servicio y Google simulados (Gmail, Drive) para las pruebas; ver test/gmail-dev-vars.mjs.

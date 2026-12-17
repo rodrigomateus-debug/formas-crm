@@ -338,6 +338,9 @@ body:has(.barra-vista) .toast { bottom: 76px; }
 .avatar.photo img { width: 100%; height: 100%; object-fit: cover; }
 .with-logo { display: inline-flex; align-items: center; gap: 8px; }
 .with-logo .avatar { width: 22px; height: 22px; font-size: 9px; }
+/* Al pasar el mouse se subraya solo el nombre, no las marcas Cliente/Proveedor/Impresor ni el logo (17/12/2026). */
+a.with-logo:hover { text-decoration: none; }
+a.with-logo:hover > .ellipsis { text-decoration: underline; }
 .with-logo .avatar.company { border-radius: 6px; }
 
 /* ---------- Paneles (Panel y StatCard del DS): blancos, borde fino, sin sombra ---------- */
@@ -4255,3 +4258,48 @@ tr.fila-clic:focus-visible { outline: 2px solid var(--accent); outline-offset: -
 /* Marcas de relación (relacionMarcas.tsx): al lado del nombre, en la lista, la ficha y el buscador. */
 .marcas-relacion { display: inline-flex; margin: 0 0 0 6px; vertical-align: middle; flex-wrap: nowrap; }
 .rec-head .marcas-relacion, .preview .marcas-relacion { margin: 4px 0 0; }
+
+/* EOS - KPIs arriba del Inicio (Eos.tsx) */
+.eos { margin-bottom: 4px; }
+.eos-head { display: flex; align-items: baseline; gap: 10px; margin: 0 0 8px; }
+.eos-head h2 { font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--ui-ink); margin: 0; }
+.eos-unidad { font-size: 12px; font-weight: 600; padding: 2px 10px; border-radius: 999px; background: var(--sunken); color: var(--ui-ink); }
+.eos-kpis { margin-bottom: 10px; }
+.eos-pie { margin: -2px 0 14px; }
+.eos-pie summary { cursor: pointer; }
+.eos-pie > div { margin: 4px 0 0 14px; }
+.eos-accion { margin-left: auto; }
+@media (max-width: 900px) { .eos-kpis { grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)) !important; } }
+
+/* Fotos y archivos de los encargos (adjuntosEncargo.tsx) */
+.rc-modal { position: relative; }
+.rc-modal.soltando > :not(.enc-adj-soltar) { opacity: .35; }
+.enc-adj-soltar { position: absolute; inset: -8px; z-index: 5; display: flex; align-items: flex-start; justify-content: center; border: 2px dashed var(--accent); border-radius: 12px; background: var(--accent-soft); color: var(--ui-ink); font-weight: 600; pointer-events: none; }
+.enc-adj-soltar > span { position: sticky; top: 35%; margin-top: 120px; display: inline-flex; align-items: center; gap: 8px; padding: 12px 18px; border-radius: 999px; background: var(--ui-surface); box-shadow: var(--shadow-pop); }
+.enc-adj { display: flex; flex-direction: column; gap: 8px; }
+.enc-adj-cab { display: flex; flex-direction: column; gap: 2px; }
+.enc-adj-cab .field-label { font-size: 12px; font-weight: 500; color: var(--ui-ink-2); }
+.enc-adj-lista { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; }
+.enc-adj-item { position: relative; border: 1px solid var(--ui-line); border-radius: 8px; overflow: hidden; background: var(--ui-surface); }
+.enc-adj-item.pendiente { border-style: dashed; }
+.enc-adj-ver { display: flex; flex-direction: column; color: inherit; text-decoration: none; }
+.enc-adj-ver img, .enc-adj-ext { width: 100%; height: 84px; object-fit: cover; display: flex; align-items: center; justify-content: center; gap: 4px; background: var(--ui-surface-sunken); font-size: 12px; font-weight: 600; color: var(--ui-ink-2); }
+.enc-adj-nombre { font-size: 12px; padding: 6px 8px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.enc-adj-peso { font-size: 11px; color: var(--ui-ink-3); padding: 0 8px 6px; }
+.enc-adj-sacar { position: absolute; top: 4px; right: 4px; background: var(--ui-surface); box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+.enc-mini { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; align-items: center; }
+.enc-mini a { display: inline-flex; }
+.enc-mini img { width: 32px; height: 32px; object-fit: cover; border-radius: 4px; border: 1px solid var(--ui-line); display: block; }
+.enc-mini-mas { align-items: center; gap: 2px; height: 22px; padding: 0 6px; border-radius: 11px; border: 1px solid var(--ui-line); font-size: 11px; color: var(--ui-ink-2); text-decoration: none; }
+.rc-enc .enc-mini img { width: 44px; height: 44px; }
+.cr-p-movs .enc-mini { margin-top: 4px; }
+
+/* El pedido o negocio del encargo (Recorridos.tsx, ElegirRegistro y EncargosCard) */
+.rc-registro-elegido { gap: 8px; align-items: center; flex-wrap: wrap; }
+.rc-registro-elegido a, .rc-enc-registro { display: inline-flex; align-items: center; gap: 6px; color: var(--accent-ink); font-weight: 500; text-decoration: none; overflow-wrap: anywhere; }
+.rc-registro-elegido a:hover, .rc-enc-registro:hover { text-decoration: underline; }
+.rc-registro-buscar { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--ui-line); border-radius: 8px; }
+.rc-registro-buscar > .btn, .rc-registro-buscar > .seg { align-self: flex-start; }
+.rc-ficha-enc { display: flex; flex-direction: column; align-items: stretch; gap: 2px; width: 100%; padding: 8px 16px; border: 0; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.rc-ficha-enc:hover { background: var(--ui-surface-sunken); }
+.rc-ficha-enc-cab { display: flex; align-items: center; gap: 8px; justify-content: space-between; }

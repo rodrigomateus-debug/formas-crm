@@ -16,6 +16,7 @@ import { BarraPie } from '../vistas';
 import { seguimientoExpreso } from '../expresos';
 import { LogoProveedor, marcaProveedor } from '../proveedores';
 import { EncargoModal, ESTADO as ESTADO_ENC, abrirRemitoEgreso, itemTexto, type Encargo } from './Recorridos';
+import { MiniaturasEncargo } from '../adjuntosEncargo';
 import { EditarDireccion, lindaDireccion } from './DireccionParada';
 
 // Cronograma (pedido de Rodrigo del 12/11/2026): reemplaza la planilla «Cronograma Semanal» de Logística. Cada día con
@@ -1283,6 +1284,8 @@ function TarjetaEncargo({ e, hoy, puede, choferes, expresos, dir, buscando, onDi
         </div>
       )}
       {!lineas.length && e.notas && <div className="cr-t-item">{e.notas}</div>}
+      {/* Las fotos y archivos del encargo, en miniatura (cada una abre el archivo). */}
+      <MiniaturasEncargo adjuntos={e.adjuntos} />
       {/* Las anotaciones de logística de siempre de ese destino. */}
       {!!e.anotaciones?.length && <div className="cr-t-notas">{e.anotaciones.map((n) => <LineaNota key={n.id} n={n} />)}</div>}
       {(e.urgente || e.estado === 'no_se_pudo' || e.horario || e.hora) && (

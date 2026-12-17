@@ -256,7 +256,21 @@ export type EncargoChofer = {
   notas: string | null; urgente: boolean; quien: string | null; estado: 'pendiente' | 'hecho' | 'no_se_pudo' | 'cancelado';
   /** La foto de Google de quien lo pidió (un servidor viejo no la manda). */
   quien_foto?: string | null;
+  /** Fotos y archivos que sumó quien lo pidió o Logística (un servidor viejo no los manda). Se piden con archivoEncargo. */
+  adjuntos?: AdjuntoChofer[];
 };
+export type AdjuntoChofer = { id: number; nombre: string; mime: string; size: number; imagen: boolean };
+
+/** Una foto o un archivo de un encargo, con el link del chofer (no se puede poner en un <img>: va con la cabecera). */
+export async function archivoEncargo(id: number): Promise<Blob> {
+  if (!tokenEnMemoria) throw new LinkInvalido();
+  let r: Response;
+  try { r = await fetch(`${API}/encargos/adjuntos/${id}`, { headers: { Authorization: `Bearer ${tokenEnMemoria}` } }); } catch { throw new SinSenal(); }
+  if (r.status === 401) throw new LinkInvalido();
+  if (reintentable(r.status)) throw new SinSenal();
+  if (!r.ok) throw new Rechazo(r.status);
+  return r.blob();
+}
 type LugarChofer = { nombre: string; direccion: string; lat: number | null; lng: number | null };
 /** `fin`: dónde termina (null: en la última parada); `vuelve`: es el mismo lugar de donde sale. Sin `fin` (servidor de
     antes), vuelve. */

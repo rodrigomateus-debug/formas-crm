@@ -7,6 +7,8 @@ const TRAZOS: Record<string, ReactNode> = {
     <circle cx="12" cy="12.5" r="3.4" />
   </>),
   bien: <path d="m5 12.5 4.5 4.5L19 7.5" />,
+  // Un archivo adjunto (los de un encargo).
+  clip: <path d="M20 11.5 12.3 19.2a5 5 0 0 1-7.1-7.1l8-8a3.4 3.4 0 0 1 4.8 4.8l-8 8a1.7 1.7 0 0 1-2.4-2.4l7.3-7.3" />,
   // Volver (la flecha de «Recorrido» en la pantalla de una parada).
   atras: <path d="M15 5.5 8.5 12l6.5 6.5" />,
   // El lugar: el alfiler del mapa.

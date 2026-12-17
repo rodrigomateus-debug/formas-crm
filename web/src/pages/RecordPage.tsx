@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { EncargosCard } from './Recorridos';
 import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
   soloMira,
 } from '../lib';
-import { MarcasRelacion, esProveedor } from '../relacionMarcas';
+import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
 import { MostrarOcultar } from '../botones';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
 import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
@@ -90,6 +91,8 @@ export default function RecordPage() {
           {type === 'deal' && <BocetosNegocioCard dealId={record.id} empresas={claveEmpresas(associations)} />}
           {/* Muestras atadas (RecorridosMuestras.tsx): solo si hay alguna que la persona ve. */}
           {(type === 'company' || type === 'deal') && !esMarketing(yo) && <MuestrasCard tipo={type} id={record.id} />}
+          {/* Encargos al recorrido atados a este negocio o pedido (Recorridos.tsx): verlos y pedir uno nuevo ya atado. */}
+          {(type === 'deal' || type === 'order') && !esMarketing(yo) && <EncargosCard tipo={type} record={record} />}
           {type === 'order' && <PagoFinnegansCard record={record} onChange={refresh} />}
           {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
           {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
@@ -1298,10 +1301,9 @@ function ReferidosCard({ type, record, onChange }: { type: ObjectType; record: C
   const res = useAsync(() => http<{ recomendo: ReferidoVista[]; lo_recomendo: ReferidoVista[] }>('GET', `/records/${type}/${record.id}/referidos`), [type, record.id]);
   const [form, setForm] = useState<{ nombre: string; empresa: string; contacto: string; nota: string } | null>(null);
   const [guardando, setGuardando] = useState(false);
-  const relacion = String(record.props.tipo_de_relacion ?? '');
   if (esOperaciones(meta.me) || !res.data) return null;
   const { recomendo, lo_recomendo: lo } = res.data;
-  const cliente = type !== 'deal' && relacion !== 'proveedor' && relacion !== 'equipo';
+  const cliente = type !== 'deal' && marcasDe(record.props).includes('cliente');
   if (!lo.length && !(cliente)) return null;
   const guardar = async (e: React.FormEvent) => {
     e.preventDefault();

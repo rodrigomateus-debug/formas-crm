@@ -26,7 +26,7 @@ const ENCARGO = {
   hacia: { type: 'string', description: 'Base de llegada.' },
   horario: { type: 'string' }, contacto: { type: 'string' }, notas: { type: 'string' },
   urgente: { type: 'boolean' },
-  record_id: { type: 'number', description: 'El pedido o negocio del Hub con el que va.' },
+  record_id: { type: ['number', 'null'], description: 'El pedido o negocio del Hub con el que va (uno que ves). En recorridos_editar, null lo desata.' },
   en_nombre_de: { type: 'number', description: 'Pedirlo a nombre de otra persona (back office: de quien atiende; Logística: de cualquiera).' },
 };
 
@@ -42,12 +42,14 @@ export const RECORRIDOS_TOOLS: Tool[] = [
   {
     name: 'recorridos_encargos',
     description: 'Los encargos al recorrido (llevar o retirar algo). Con `id`, uno solo. Sin `todos`, los tuyos; `todos` (Logística y fuera de Ventas) '
-      + 'trae los de todos. Filtros: desde, hasta, estado (pendiente, hecho, no_se_pudo, cancelado) y usuario.',
+      + 'trae los de todos. Filtros: desde, hasta, estado (pendiente, hecho, no_se_pudo, cancelado) y usuario. Con `record_id` (un pedido o negocio), los de ese '
+      + 'registro de cualquier fecha. Cada encargo trae `registro` (el pedido o negocio al que va atado: id, tipo y nombre) y `adjuntos` '
+      + '(fotos y archivos: nombre, tipo, tamaño y la url para abrirlo en el Hub) si tiene.',
     readOnly: true,
-    inputSchema: { type: 'object', properties: { id: { type: 'number' }, desde: DIA, hasta: DIA, todos: { type: 'boolean' }, estado: { type: 'string' }, usuario: { type: 'number' } } },
+    inputSchema: { type: 'object', properties: { id: { type: 'number' }, desde: DIA, hasta: DIA, todos: { type: 'boolean' }, estado: { type: 'string' }, usuario: { type: 'number' }, record_id: { type: 'number' } } },
     run: (a, ctx, env, _b, exec) => a.id
       ? llamarApi(env, ctx, exec, 'GET', `/recorridos/encargos/${Number(a.id)}`)
-      : llamarApi(env, ctx, exec, 'GET', '/recorridos/encargos', { query: { desde: a.desde, hasta: a.hasta, todos: a.todos ? '1' : undefined, estado: a.estado, usuario: a.usuario } }),
+      : llamarApi(env, ctx, exec, 'GET', '/recorridos/encargos', { query: { desde: a.desde, hasta: a.hasta, todos: a.todos ? '1' : undefined, estado: a.estado, usuario: a.usuario, record_id: a.record_id } }),
   },
   {
     name: 'recorridos_pedir',
@@ -66,6 +68,24 @@ export const RECORRIDOS_TOOLS: Tool[] = [
       required: ['id'],
     },
     run: ({ id, ...b }, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'PATCH', `/recorridos/encargos/${Number(id)}`, { body: b }),
+  },
+  {
+    name: 'recorridos_adjuntar',
+    description: 'Fotos y archivos de un encargo (lo mismo que «Agregar», pegar o arrastrar en la pantalla): con `id` (el encargo) y base64 (con '
+      + '`nombre`, por ejemplo foto.jpg u oc.pdf) o url https pública, lo suma; con `quitar` (el id del adjunto, de recorridos_encargos), lo saca. '
+      + 'Van imágenes, PDF, planillas, documentos, ZIP y archivos de diseño, hasta 20 MB y 10 por encargo. Los ven Logística, el chofer en su app '
+      + 'y el Cronograma. Lo cambia quien puede cambiar el encargo (quien lo pidió mientras no está hecho; Logística, siempre).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'number', description: 'El encargo.' },
+        base64: { type: 'string' }, url: { type: 'string' }, nombre: { type: 'string' }, tipo: { type: 'string', description: 'image/jpeg, application/pdf… (opcional)' },
+        quitar: { type: 'number', description: 'El id del adjunto a sacar.' },
+      },
+    },
+    run: (a, ctx, env, _b, exec) => a.quitar
+      ? llamarApi(env, ctx, exec, 'DELETE', `/recorridos/encargos/adjuntos/${Number(a.quitar)}`)
+      : llamarApi(env, ctx, exec, 'POST', `/recorridos/encargos/${Number(a.id)}/adjuntos`, { body: { base64: a.base64, url: a.url, nombre: a.nombre, tipo: a.tipo } }),
   },
   {
     name: 'recorridos_remito',

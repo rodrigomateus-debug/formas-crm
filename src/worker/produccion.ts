@@ -14,6 +14,7 @@ import { conPerfilSql, equipoInterno, tienePerfil, visibleSql } from './alcance'
 import { recalcularTallesPdvs } from './tallesdb';
 import { etapaDesdeProduccion, tareaDelHub, type TareaNueva } from './produccionhub';
 import { compararTalles, costoLogoDeGrupo, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION, type CostoLogoTalles } from './talles';
+import { relacionesDe } from './relacion';
 
 // Producción en el CRM (pedido de Rodrigo del 12/11/2026). Producción (Ceci y Sole) trabaja en ClickUp con la vista «Estado
 // PDV CECI»: cada PDV con sus artículos abiertos abajo, y en cada artículo su estado, proveedor, impresor y las fechas de
@@ -337,7 +338,6 @@ export function claveProveedor(nombre: string) {
 }
 // El nombre de la empresa nueva: como está en ClickUp, sin espacios de más.
 const nombreEmpresa = (s: string) => s.replace(/\s+/g, ' ').trim();
-const RUBRO = { proveedor: 'articulos', impresor: 'impresion' } as const;
 
 // Ata cada opción nueva a su empresa: la de otra opción con el mismo nombre, una empresa proveedora que ya está en el CRM
 // o, si no, una nueva (tipo de relación «Proveedor»). Pocas por vez para no pasarse de consultas; sigue en la próxima.
@@ -351,21 +351,20 @@ export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10, solo?
   const yaAtadas = (await db.prepare('SELECT nombre, company_id FROM produccion_opciones WHERE company_id IS NOT NULL').all<{ nombre: string; company_id: number }>()).results;
   // Todas las empresas (17/12/2026: una empresa puede ser cliente y también proveedor o impresor). Primero las proveedoras
   // y las de Formas; si no hay, un cliente con ese mismo nombre (uno solo: si hay dos iguales no se adivina y se crea una
-  // nueva). Al cliente se le suma «Proveedor de» sin tocarle el tipo, así sigue siendo cliente.
-  const empresas = (await db.prepare(`SELECT id, name, json_extract(props, '$.proveedor_de') AS rubro,
-      COALESCE(json_extract(props, '$.tipo_de_relacion'), '') IN ('proveedor', 'equipo') AS prov
-      FROM records WHERE object_type = 'company' AND archived = 0`).all<{ id: number; name: string; rubro: string | null; prov: number }>()).results;
+  // nueva). Al cliente se le suma la relación «Proveedor» o «Impresor», así sigue siendo cliente.
+  const empresas = (await db.prepare(`SELECT id, name, COALESCE(json_extract(props, '$.tipo_de_relacion'), '') AS rel
+      FROM records WHERE object_type = 'company' AND archived = 0`).all<{ id: number; name: string; rel: string }>()).results;
   const porClave = new Map<string, number>();
   const clientes = new Map<string, number | null>();
   for (const e of empresas) {
     const k = claveProveedor(e.name ?? '');
     if (!k) continue;
-    if (e.prov || e.rubro) porClave.set(k, e.id);
+    if (['proveedor', 'impresor', 'equipo'].some((r) => relacionesDe(e.rel).includes(r))) porClave.set(k, e.id);
     else clientes.set(k, clientes.has(k) ? null : e.id);
   }
   for (const o of yaAtadas) porClave.set(claveProveedor(o.nombre), o.company_id);
   for (const [k, id] of clientes) if (id && !porClave.has(k)) porClave.set(k, id);
-  const rubros = new Map(empresas.map((e) => [e.id, String(e.rubro ?? '').split(';').filter(Boolean)]));
+  const rels = new Map(empresas.map((e) => [e.id, relacionesDe(e.rel)]));
   let creadas = 0, vinculadas = 0;
   const stmts: D1PreparedStatement[] = [];
   for (const o of pendientes) {
@@ -375,18 +374,19 @@ export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10, solo?
       company = porClave.get(k) ?? null;
       if (!company) {
         if (creadas >= max) continue;
-        const row = await createRecord(db, ctx, 'company', { name: nombreEmpresa(o.nombre), tipo_de_relacion: 'proveedor', proveedor_de: RUBRO[o.campo] },
+        const row = await createRecord(db, ctx, 'company', { name: nombreEmpresa(o.nombre), tipo_de_relacion: o.campo },
           { system: true, strict: false, skipDedupe: true });
         company = row.id;
         porClave.set(k, company);
-        rubros.set(company, [RUBRO[o.campo]]);
+        rels.set(company, [o.campo]);
         creadas++;
       } else {
-        const tiene = rubros.get(company) ?? [];
-        if (!tiene.includes(RUBRO[o.campo])) {
-          const nuevo = [...tiene, RUBRO[o.campo]];
-          await updateRecord(db, ctx, 'company', company, { proveedor_de: nuevo.join(';') }, { system: true, strict: false }).catch(() => undefined);
-          rubros.set(company, nuevo);
+        // Vacío era «cliente»: al sumarle proveedor o impresor queda escrito, para que siga siendo cliente.
+        const tiene = rels.get(company)?.length ? rels.get(company)! : ['cliente'];
+        if (!tiene.includes(o.campo)) {
+          const nuevo = [...tiene, o.campo];
+          await updateRecord(db, ctx, 'company', company, { tipo_de_relacion: nuevo.join(';') }, { system: true, strict: false }).catch(() => undefined);
+          rels.set(company, nuevo);
         }
       }
     }

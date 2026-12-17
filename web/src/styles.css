@@ -2680,33 +2680,42 @@ span.oc-link { color: var(--ui-ink-2); }
 .oc-globo-lista .oc-link { line-height: 1.6; }
 
 /* ---------- Cargando: el isotipo de Formas animado (Cargando en lib.tsx) ---------- */
-.formas-loader { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 40px 20px; color: var(--ui-ink-2); font-size: 13px; }
+.formas-loader { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 40px 20px; color: var(--ui-ink-2); font-size: 13px; --loader-tinta: #000085; }
 .formas-loader svg { width: 56px; height: 56px; overflow: visible; }
-/* El logo del Hub (lib.tsx, Cargando): placa azul, cuatro bucles blancos y uno verde que da la vuelta cada 2,4 s. */
-.formas-loader .fondo { fill: #000085; }
-.formas-loader .bucle { fill: #fff; }
-.formas-loader .lleno { fill: #8ee021; opacity: 0; animation: fl-lleno 2.4s ease-in-out infinite; }
-.formas-loader .modulo { transform-box: view-box; transform-origin: 256px 256px; animation: fl-asoma 2.4s ease-in-out infinite; }
-.formas-loader .modulo.m1 { animation-delay: .6s; }
-.formas-loader .modulo.m2 { animation-delay: 1.2s; }
-.formas-loader .modulo.m3 { animation-delay: 1.8s; }
-.formas-loader .modulo.m1 .lleno { animation-delay: .6s; }
-.formas-loader .modulo.m2 .lleno { animation-delay: 1.2s; }
-.formas-loader .modulo.m3 .lleno { animation-delay: 1.8s; }
+/* El logo del Hub sin placa (lib.tsx, Cargando), en 4,8 s: los bucles se dibujan uno tras otro (0–22 %), se rellenan,
+   aparece el verde, el logo gira tres cuartos de vuelta con un pequeño rebote en cada frenada y se apaga para empezar de
+   nuevo. Los grupos están dentro de translate(256 256): el centro del giro es 0 0. */
+.formas-loader .bucle { fill: var(--loader-tinta); opacity: 0; animation: fl-relleno 4.8s ease-in-out infinite; }
+.formas-loader .lleno { fill: #8ee021; opacity: 0; animation: fl-verde 4.8s ease-in-out infinite; }
+.formas-loader .trazo { fill: none; stroke: var(--loader-tinta); stroke-width: 10; stroke-linejoin: round; stroke-dasharray: 1; stroke-dashoffset: 1; animation: fl-trazo 4.8s ease-in-out infinite; }
+.formas-loader .modulo.m1 > * { animation-delay: .1s; }
+.formas-loader .modulo.m2 > * { animation-delay: .2s; }
+.formas-loader .modulo.m3 > * { animation-delay: .3s; }
+.formas-loader .giro { transform-box: view-box; transform-origin: 0 0; animation: fl-giro 4.8s infinite; }
 .formas-loader .t { letter-spacing: .01em; animation: fl-texto 2.4s ease-in-out infinite; }
 .formas-loader.chico { flex-direction: row; justify-content: flex-start; gap: 8px; padding: 0; font-size: inherit; }
 .formas-loader.chico svg { width: 18px; height: 18px; }
+.formas-loader.chico .trazo { stroke-width: 24; }
 .formas-loader.pantalla { min-height: 100vh; min-height: 100dvh; padding: 0; gap: 18px; background: var(--ui-canvas); }
 .formas-loader.pantalla svg { width: 72px; height: 72px; }
-/* En oscuro, la placa un poco más clara para que no se pierda contra el fondo. */
-[data-theme="dark"] .formas-loader .fondo { fill: #1a1aa8; }
-@keyframes fl-lleno { 0%, 100% { opacity: 0; } 8%, 28% { opacity: 1; } 36% { opacity: 0; } }
-@keyframes fl-asoma { 0%, 100% { transform: scale(1); } 15% { transform: scale(1.06); } 38% { transform: scale(1); } }
+/* En oscuro los bucles van en blanco (el verde no cambia). */
+[data-theme="dark"] .formas-loader { --loader-tinta: #fff; }
+@keyframes fl-trazo { 0% { stroke-dashoffset: 1; opacity: 1; } 22% { stroke-dashoffset: 0; opacity: 1; } 32%, 100% { stroke-dashoffset: 0; opacity: 0; } }
+@keyframes fl-relleno { 0%, 18% { opacity: 0; } 28%, 88% { opacity: 1; } 97%, 100% { opacity: 0; } }
+@keyframes fl-verde { 0%, 28% { opacity: 0; } 34%, 88% { opacity: 1; } 97%, 100% { opacity: 0; } }
+@keyframes fl-giro {
+  0%, 36% { transform: rotate(0); animation-timing-function: cubic-bezier(.6,-.3,.3,1.3); }
+  48%, 52% { transform: rotate(90deg); animation-timing-function: cubic-bezier(.6,-.3,.3,1.3); }
+  64%, 68% { transform: rotate(180deg); animation-timing-function: cubic-bezier(.6,-.3,.3,1.3); }
+  80%, 100% { transform: rotate(270deg); }
+}
 @keyframes fl-texto { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
-/* Movimiento reducido: el logo quieto, tal cual el ícono de la app (el bucle de arriba a la derecha en verde). */
+/* Movimiento reducido: el logo quieto y completo, tal cual el ícono (si no, la regla general lo dejaría en el último
+   cuadro, apagado). */
 @media (prefers-reduced-motion: reduce) {
-  .formas-loader .modulo, .formas-loader .lleno, .formas-loader .t { animation: none; }
-  .formas-loader .modulo.m0 .lleno { opacity: 1; }
+  .formas-loader .bucle, .formas-loader .lleno, .formas-loader .trazo, .formas-loader .giro, .formas-loader .t { animation: none; }
+  .formas-loader .bucle, .formas-loader .lleno { opacity: 1; }
+  .formas-loader .trazo { opacity: 0; }
 }
 .board > .formas-loader { flex: 1; align-self: center; }
 .card .meta .logo-empresa { width: 13px; height: 13px; flex: none; border-radius: 3px; object-fit: contain; }

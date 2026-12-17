@@ -641,30 +641,31 @@ export function Icon({ name, size }: { name: keyof typeof paths | string; size?:
 }
 
 // ---------- Cargando: el logo del Hub («Módulos») animado ----------
-// Los cuatro bucles del logo del Hub (el mismo de la app instalable, web/public/hub-512.png). El verde pasa de un bucle al
-// siguiente en el sentido del reloj, y el bucle encendido se asoma un poco hacia afuera: un módulo por vez, en loop.
+// Los cuatro bucles del logo del Hub (el de la app instalable, web/public/hub-512.png), sin la placa azul: cada bucle se
+// dibuja con una línea, se rellena, aparece el verde y el logo gira de a cuartos de vuelta; después se apaga y vuelve a
+// empezar (opción «C» que eligió Rodrigo el 17/12/2026).
 // «chico» va dentro de un renglón o panel; «pantalla» ocupa toda la ventana (la primera carga del Hub).
-// La cinta del isotipo de Formas (el moño): son los anteojos de Chispín y el sticker de su caja (Chispin.tsx).
 export const CINTA = 'M595.71,272.9c-21.44-30.93-47.87-48.56-76.44-50.98-30.49-2.56-62.21,11.97-91.74,42.09-32.04,32.68-54.15,72.92-74.21,113.41-1.31,2.64-5.04,2.63-6.35,0-19.71-39.86-41.64-79.25-72.76-111.79-30.79-32.2-64.09-47.13-96.27-43.3-31.6,3.8-59.71,25.57-81.3,62.95-19.14,33.15-23.2,63.88-12.07,91.33,18.28,45.06,72.87,68.93,115.46,81.01,48.52,13.77,99.38,20.76,149.93,20.76,22.91,0,45.76-1.44,68.28-4.32,59.23-7.6,137.99-25.25,176.82-66.17,35.1-37,35.33-84.94.64-134.99ZM284.99,406.59c-27.92-3.87-56.29-9.12-82.88-18.35-33.03-11.47-51.1-23.78-55.26-37.61-3.33-11.08,1.9-25.73,15.54-43.55,8.97-11.71,17.27-17.96,24.67-18.59.44-.04.89-.05,1.35-.05,7.97,0,18.02,5.73,30.66,17.46,28.16,26.14,48.88,62.27,66.92,99.32.34.69-.24,1.49-1,1.39ZM553.14,350.63c-4.15,13.84-22.23,26.14-55.26,37.61-26.59,9.23-54.96,14.48-82.88,18.35-.76.11-1.34-.69-1-1.39,18.04-37.05,38.76-73.18,66.92-99.32,12.64-11.73,22.7-17.46,30.66-17.46.46,0,.91.02,1.35.05,7.4.63,15.7,6.89,24.67,18.59,13.64,17.82,18.87,32.47,15.54,43.55Z';
 const HUB_BUCLE = 'M-5-5C-49-4-122-9-158-48C-205-98-125-191-69-176C-23-164-4-86-5-5Z';
 const HUB_HUECO = 'M-42-42C-48-84-67-131-86-131C-103-131-132-100-131-86C-129-67-85-48-42-42Z';
-// En el orden en que se encienden: arriba a la derecha (el verde del logo), abajo a la derecha, abajo a la izquierda y
+// En el orden en que se dibujan: arriba a la derecha (el verde del logo), abajo a la derecha, abajo a la izquierda y
 // arriba a la izquierda.
 const HUB_GIROS = [90, 180, 270, 0];
 export function Cargando({ texto = 'Cargando…', chico, pantalla }: { texto?: string; chico?: boolean; pantalla?: boolean }) {
   return (
     <div className={`formas-loader${chico ? ' chico' : ''}${pantalla ? ' pantalla' : ''}`} role="status" aria-live="polite">
       <svg viewBox="0 0 512 512" aria-hidden="true">
-        <rect className="fondo" width="512" height="512" rx="112" />
         <g transform="translate(256 256)">
-          {HUB_GIROS.map((g, i) => (
-            <g key={g} className={`modulo m${i}`}>
-              <g transform={`rotate(${g})`}>
+          <g className="giro">
+            {HUB_GIROS.map((g, i) => (
+              <g key={g} className={`modulo m${i}`} transform={`rotate(${g})`}>
                 <path className="bucle" fillRule="evenodd" d={HUB_BUCLE + HUB_HUECO} />
-                <path className="lleno" d={HUB_BUCLE} />
+                {i === 0 && <path className="lleno" d={HUB_BUCLE} />}
+                <path className="trazo" d={HUB_BUCLE} pathLength={1} />
+                <path className="trazo" d={HUB_HUECO} pathLength={1} />
               </g>
-            </g>
-          ))}
+            ))}
+          </g>
         </g>
       </svg>
       {texto && <span className="t">{texto}</span>}

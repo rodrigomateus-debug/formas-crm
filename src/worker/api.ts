@@ -1,10 +1,11 @@
+import { etapaUsada, nombreEtapaPedido, opcionesEtapaPedido, unidadesDeUsuario } from './etapasPedido';
 import { procesarSalidaClickup } from './clickup';
 import { borradorImpresor } from './produccionhub';
 import { estadoTraerPedidos, textoTraer, traerPedidosNuevos } from './produccionSincro';
 import { buscarConsultas, conectarDarwin, estadoDarwin, pendientesDeRespuesta, resumirPendientes, suscripcionDarwin } from './darwin';
 import { datosParaFacturar } from './facturar';
 import { despertarAgente, estadoDisparo, pedirUrgente } from './facturacionDisparo';
-import { aprobar, aprobarLote, bandeja as bandejaFacturacion, bandejaCuantos, cancelar, crearTraba, editarTraba, facturacionConfig, facturacionDelPedido, guardarFacturacionConfig, listarBloqueos, listarTrabas, pedirCambios, pedirFactura, resolverBloqueo, responder } from './facturacion';
+import { aprobar, aprobarLote, bandeja as bandejaFacturacion, bandejaCuantos, cancelar, confirmarMail, crearTraba, editarTraba, facturacionConfig, facturacionDelPedido, guardarFacturacionConfig, listarBloqueos, listarTrabas, pedirCambios, pedirFactura, resolverBloqueo, responder } from './facturacion';
 import { Hono } from 'hono';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, now, OBJECT_TYPES, PROFILES } from './env';
@@ -217,6 +218,17 @@ const quienSoy = (env: Env, ctx: Ctx) => ({
   ...(ctx.realUser ? { real_user: { id: ctx.realUser.id, name: ctx.realUser.name, email: ctx.realUser.email, photo_url: ctx.realUser.photo_url ?? null } } : {}),
 });
 
+// Las propiedades para la pantalla. A una comercial o un back office (no administradores: ellos editan las opciones en
+// Configuración) la etapa del pedido le llega con las etapas de sus unidades y su nombre (etapasPedido.ts): en Corporate,
+// sin «$ Pendiente de Anticipo» y con «Pendiente de boceto u OC», también en los filtros y los desplegables.
+async function propiedadesDe(meta: Meta, me: User) {
+  const props = await meta.properties();
+  if (!ladoComercial(me)) return props;
+  const unidades = unidadesDeUsuario(me, UNIDADES);
+  if (!unidades.length) return props;
+  return props.map((p) => (p.object_type === 'order' && p.name === 'hs_pipeline_stage' ? { ...p, options: opcionesEtapaPedido(p.options, unidades) } : p));
+}
+
 api.get('/meta', async (c) => {
   const db = c.env.DB;
   const meta = new Meta(db);
@@ -243,7 +255,7 @@ api.get('/meta', async (c) => {
   return c.json({
     ...quienSoy(c.env, c.get('ctx')),
     me: { ...me, deal_pipelines: (mine.results as Array<{ pipeline_id: string }>).map((r) => r.pipeline_id).filter((id) => pipelines.some((p) => p.id === id)) },
-    properties: await meta.properties(),
+    properties: await propiedadesDe(meta, me),
     pipelines,
     users: users.results,
     teams: teams.results,
@@ -1157,6 +1169,7 @@ api.get('/board-prop/:type', async (c) => {
     return c.json({ records: await conFotos(db, type, (results as unknown as RecordRow[]).map(rowToRecord)) });
   }
   // Pedidos: cuántos siguen activos (ni entregados ni anulados) y cuánto suman sin IVA, agrupe por lo que agrupe el tablero.
+  const porEtapa = type === 'order' && propName === 'hs_pipeline_stage';
   const activosSql = type === 'order'
     ? db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS amount FROM records r WHERE ${whereSql} AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') NOT IN (?, ?)`).bind(...binds, ...ORDER_CLOSED)
     : db.prepare('SELECT NULL AS n, NULL AS amount');
@@ -1171,7 +1184,10 @@ api.get('/board-prop/:type', async (c) => {
     activosSql,
     ...(type === 'order' ? [...fotosSql(db, `SELECT id FROM (${cardsSql})`, binds), adjuntosSql(db, `SELECT id FROM (${cardsSql})`, binds)] : []),
     ...(prop.type === 'owner' ? [db.prepare('SELECT id, name FROM users WHERE active = 1 ORDER BY name')] : []),
+    // Pedidos por etapa: de qué unidades son los que se ven, para las etapas de cada unidad (etapasPedido.ts).
+    ...(porEtapa ? [db.prepare(`SELECT DISTINCT UPPER(TRIM(COALESCE(json_extract(r.props, '$.unidad_de_negocio'), ''))) AS u FROM records r WHERE ${whereSql}`).bind(...binds)] : []),
   ]);
+  const unidadesVistas = porEtapa ? (resto.pop()!.results as Array<{ u: string }>).map((x) => x.u).filter(Boolean) : [];
   const fotos = type === 'order' ? armarFotos(resto[0].results, resto[1].results) : null;
   const adjuntos = type === 'order' ? armarAdjuntos(resto[2].results) : null;
   const usuarios = prop.type === 'owner' ? resto[resto.length - 1].results as Array<{ id: number; name: string }> : [];
@@ -1186,7 +1202,12 @@ api.get('/board-prop/:type', async (c) => {
   const rows = cards.results as unknown as Array<RecordRow & { board_value: string | null }>;
   const recs = rows.map(rowToRecord).map((r) => (type === 'order' ? sumarExtras(r, fotos, adjuntos) : r));
   const valueOf = new Map(rows.map((r) => [r.id, r.board_value ?? '']));
-  const columns = [...options, ...others, { value: '', label: 'Sin dato' }]
+  // Pedidos por etapa (pedido de Rodrigo del 17/12/2026): si todos los que se ven son de Corporate, no va la columna del
+  // anticipo (salvo que tenga pedidos) y la del boceto se llama «Pendiente de boceto u OC»; si se mezclan, «… / OC».
+  const opciones = porEtapa
+    ? options.filter((o) => etapaUsada(o.value, unidadesVistas) || (counts.get(o.value) ?? 0) > 0).map((o) => ({ ...o, label: nombreEtapaPedido(o.value, o.label, unidadesVistas) }))
+    : options;
+  const columns = [...opciones, ...others, { value: '', label: 'Sin dato' }]
     // Monto de la columna (pedidos: el total sin IVA) y cuántas tarjetas no lo tienen, para el pie de la columna.
     .map((o) => ({ value: o.value, label: o.label, total: counts.get(o.value) ?? 0, amount: tot.get(o.value)?.amount ?? 0, sin_monto: tot.get(o.value)?.sin_monto ?? 0,
       records: recs.filter((r) => valueOf.get(r.id) === o.value) }))
@@ -1428,6 +1449,7 @@ api.post('/facturaciones/:id/responder', async (c) => { const r = await responde
 api.post('/facturaciones/:id/cambios', async (c) => { const r = await pedirCambios(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json()); despertar(c); return c.json(r); });
 api.post('/facturaciones/:id/aprobar', async (c) => { const r = await aprobar(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json()); despertar(c); return c.json(r); });
 api.post('/facturaciones/:id/urgente', async (c) => c.json(await pedirUrgente(c.env, c.get('ctx'), Number(c.req.param('id')))));
+api.post('/facturaciones/:id/mail-enviado', async (c) => c.json(await confirmarMail(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json().catch(() => ({})))));
 api.post('/facturaciones/:id/cancelar', async (c) => c.json(await cancelar(c.env, c.get('ctx'), Number(c.req.param('id')), await c.req.json().catch(() => ({})))));
 api.get('/facturacion/config', async (c) => c.json({ ...(await facturacionConfig(c.env.DB)), disparo: await estadoDisparo(c.env) }));
 // «Probar el agente» de Configuración: lo despierta ahora aunque no haya nada (superadmins).

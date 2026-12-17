@@ -7,6 +7,7 @@ import {
 } from './lib';
 import { Select, useFloating } from './Select';
 import { BotonRango, SelectorFecha, fechaCorta } from './Fecha';
+import { etapaUsada, nombreEtapaPedido } from './etapasPedido';
 
 // Las empresas muestran el favicon de su dominio y los contactos la foto de su mail, como en HubSpot; los usuarios, la
 // de su cuenta de Google (`photo`). Si no hay, las iniciales.
@@ -389,9 +390,18 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   );
 }
 
+// Las etapas que se ofrecen para un pedido: las de su unidad, con su nombre. La que tiene ahora queda siempre (aunque su
+// unidad no la use), para no mostrar el desplegable vacío.
+function opcionesEtapa(options: Array<{ value: string; label: string }>, registro: Record<string, any>, actual: unknown) {
+  const u = [registro.unidad_de_negocio];
+  return options.filter((o) => o.value === String(actual ?? '') || etapaUsada(o.value, u)).map((o) => ({ ...o, label: nombreEtapaPedido(o.value, o.label, u) }));
+}
+
 // Campo de edición según el tipo de propiedad.
-export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar }: {
-  prop: Property; value: any; onChange: (v: any) => void; autoFocus?: boolean; type: ObjectType; onCerrar?: () => void;
+// `registro`: las propiedades del registro que se edita, si se tienen. En la etapa de un pedido, para ofrecer solo las
+// etapas de su unidad y con su nombre (etapasPedido.ts: Corporate sin anticipo y con «Pendiente de boceto u OC»).
+export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar, registro }: {
+  prop: Property; value: any; onChange: (v: any) => void; autoFocus?: boolean; type: ObjectType; onCerrar?: () => void; registro?: Record<string, any>;
 }) {
   const { meta } = useMeta();
   const v = value ?? '';
@@ -418,7 +428,9 @@ export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar
       return (
         <Select className="input" value={v} onChange={(e) => onChange(e.target.value || null)} autoFocus={autoFocus} onCerrar={onCerrar}>
           <option value="">—</option>
-          {(prop.type === 'bool' && !prop.options.length ? [{ value: 'true', label: 'Sí' }, { value: 'false', label: 'No' }] : prop.options)
+          {(prop.type === 'bool' && !prop.options.length ? [{ value: 'true', label: 'Sí' }, { value: 'false', label: 'No' }]
+            : type === 'order' && prop.name === 'hs_pipeline_stage' && registro ? opcionesEtapa(prop.options, registro, v)
+            : prop.options)
             .map((o) => <option key={o.value} value={o.value}>{type === 'order' && prop.name === 'hs_pipeline_stage' ? <><EtapaIcono value={o.value} />{o.label}</> : o.label}</option>)}
         </Select>
       );
@@ -600,7 +612,7 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
         <label key={p.name} className="field">{p.label}{p.required || stage?.config.required_props?.includes(p.name) ? ' *' : ''}
           {p.name === 'dealstage'
             ? <StageSelect value={form.dealstage} onChange={(v) => set('dealstage', v)} pipelineId={form.pipeline} only={pipeline?.config.rules?.create_stages} />
-            : <PropertyInput prop={p} type={type} value={form[p.name]} onChange={(v) => set(p.name, v)} />}
+            : <PropertyInput prop={p} type={type} value={form[p.name]} onChange={(v) => set(p.name, v)} registro={form} />}
         </label>
       ))}
       <div className="create-assoc">

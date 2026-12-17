@@ -136,7 +136,7 @@ function Personas({ ids, v }: { ids: number[]; v: Vista }) {
 
 function TarjetaPdv({ p, v, hoy }: { p: Pdv; v: Vista; hoy: string }) {
   const { meta } = useMeta();
-  const etapa = p.etapa ? formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa) : '';
+  const etapa = p.etapa ? formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa, { unidad_de_negocio: p.unidad }) : '';
   const atr = atrasado(p, hoy);
   const c = corrida(p);
   return (
@@ -314,7 +314,7 @@ export function FichaPdv() {
   if (!p) return <div className="m-pag"><div className="m-al-dia"><span className="m-al-dia-ico neutro"><Icon name="printer" size={22} /></span><b>Este PDV ya no está en Producción</b>
     <small className="muted">Puede estar entregado o anulado.</small><button type="button" className="btn" onClick={() => navigate('/produccion')}>Volver a Producción</button></div></div>;
   const ed = v.puede_editar && p.editable;
-  const etapa = p.etapa ? formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa) : '';
+  const etapa = p.etapa ? formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa, { unidad_de_negocio: p.unidad }) : '';
   const c = corrida(p);
   const abiertos = p.articulos.filter((a) => !CERRADOS.includes(a.estado));
   const cerrados = p.articulos.filter((a) => CERRADOS.includes(a.estado));

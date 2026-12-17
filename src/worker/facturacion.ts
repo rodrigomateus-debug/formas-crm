@@ -230,6 +230,9 @@ export async function facturacionDelPedido(env: Env, ctx: Ctx, recordId: number)
     // Botón «Urgente: revisarla ya» (facturacionDisparo.ts): dispara al agente en GitHub Actions sin esperar la corrida de cada hora.
     urgente: cfg.activa && !!env.FACT_GH_TOKEN,
     puede_responder: !!abierta && !ctx.realUser && (pide || aprueba || abierta.solicitada_por === ctx.user.id) && ctx.user.role !== 'viewer',
+    // «Ya salió el mail» en una factura emitida cuyo mail no salió: los mismos que pueden intervenir en la facturación.
+    puede_confirmar_mail: !!actual && actual.estado === 'emitida' && !ctx.realUser && ctx.user.role !== 'viewer'
+      && (pide || aprueba || actual.solicitada_por === ctx.user.id),
     // Cuándo corre el agente y quién aprueba, para que el pedido diga en qué está y a quién pedirle que apure (07/12/2026).
     agente: { activa: cfg.activa, proxima: cfg.activa ? proximaTanda(cfg.horario) : null, horario: cfg.horario, directa: cfg.directa },
     aprobadores: await quienesAprueban(env),
@@ -782,6 +785,22 @@ export async function mailAgente(env: Env, ctx: Ctx, id: number, a: { enviado?: 
   // Solo a quien la pidió, en el mismo aviso de la factura emitida (reemplaza al «Emitida»): la que la tiene que mandar es ella.
   if (!ok) await avisar(env, ctx, f, { solicitante: true }, `Emitida ${f.factura_numero ?? ''}, pero el mail no salió: mandala vos`.replace('  ', ' '));
   return { ok: true };
+}
+
+// Una persona confirma que el mail de la factura ya salió (lo mandó a mano o vio que Finnegans lo mandó): la marca «Mail sin
+// enviar» del pedido se va. Lo pueden hacer quien la pidió, quien aprueba facturas o quien puede pedirla en ese pedido
+// (pedido de Rodrigo del 16/12/2026).
+export async function confirmarMail(env: Env, ctx: Ctx, id: number, body: { texto?: unknown }) {
+  const { f, row } = await abiertaPara(env, ctx, id);
+  await puedeResponder(env, ctx, f, row);
+  if (f.estado !== 'emitida') throw new HttpError(409, 'Solo se confirma el mail de una factura ya emitida.');
+  const previo = await mailDe(env.DB, f.id);
+  if (previo?.enviado) throw new HttpError(409, 'El mail ya figura como enviado.');
+  const t = texto(body.texto, 'cómo salió', true);
+  await evento(env.DB, ctx, f.id, 'mail', t ? `Confirmado a mano: ${t}` : 'Confirmado a mano.');
+  await nota(env, ctx, f.record_id, `Mail de la factura ${f.factura_numero ?? ''} confirmado como enviado${t ? `: ${t}` : '.'}`.replace('  ', ' '));
+  await resolverAvisos(env.DB, f.record_id);
+  return vista(env.DB, await fila(env.DB, f.id));
 }
 
 export async function preguntar(env: Env, ctx: Ctx, id: number, a: { texto?: unknown; opciones?: unknown; titulo?: unknown }) {

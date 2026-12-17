@@ -1,3 +1,4 @@
+import { etapasPorUnidad, nombreEtapaPedido } from './etapasPedido';
 import { facturacionPedido } from './facturado';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, OBJECT_TYPES } from './env';
@@ -137,6 +138,14 @@ const TOOLS: Tool[] = [
           direction: x.direction, status: x.status, owner_id: x.owner_id,
         })),
         activity_counts: tl?.counts,
+        // El nombre de la etapa del pedido como lo ve su unidad (Corporate: «Pendiente de boceto u OC»; etapasPedido.ts).
+        ...(row.object_type === 'order' ? { etapa_nombre: await (async () => {
+          const props = rowToRecord(row).props;
+          const v = props.hs_pipeline_stage;
+          if (v == null) return null;
+          const base = (await meta.property('order', 'hs_pipeline_stage'))?.options.find((o) => o.value === v)?.label ?? String(v);
+          return nombreEtapaPedido(v, base, [props.unidad_de_negocio]);
+        })() } : {}),
         ...(row.object_type === 'order' ? { productos: await orderProducts(env, row.id, rowToRecord(row).props).then((r) => ({ origen: r.source, error: r.error,
           // talle y producto: una prenda en varios talles es un solo producto (talles.ts); sus renglones comparten `producto`.
           items: r.items.map((i) => ({ nombre: i.name, codigo: i.code, cantidad: i.quantity, precio: i.unit_price, subtotal: i.subtotal, estado: i.status, foto: i.image_url,
@@ -166,7 +175,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'update_record',
-    description: 'Actualiza propiedades de un registro (para vaciar una propiedad mandá null). Mover un negocio de etapa = cambiar dealstage; si la etapa pide datos (required_props de list_pipelines, como «Feedback del cliente» al pasar a «Ajuste de Cotización» en Corporate), mandalos en el mismo llamado o el cambio se rechaza diciendo qué falta. Las propiedades de selección múltiple van como lista o separadas por «;». Queda en el historial con el origen "mcp".',
+    description: 'Actualiza propiedades de un registro (para vaciar una propiedad mandá null). Mover un negocio de etapa = cambiar dealstage; si la etapa pide datos (required_props de list_pipelines, como «Feedback del cliente» al pasar a «Ajuste de Cotización» en Corporate), mandalos en el mismo llamado o el cambio se rechaza diciendo qué falta. Las propiedades de selección múltiple van como lista o separadas por «;». En un pedido, la etapa es hs_pipeline_stage: los de Corporate no van a «$ Pendiente de Anticipo» (se rechaza) y su «Pendiente de boceto u OC» es la misma etapa que «Pendiente Boceto Digital» (list_properties, etapas_por_unidad). Queda en el historial con el origen "mcp".',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'integer' }, properties: { type: 'object' } },
@@ -337,7 +346,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'list_properties',
-    description: 'Propiedades de un tipo de objeto: nombre interno, etiqueta, tipo y opciones válidas (para enums).',
+    description: 'Propiedades de un tipo de objeto: nombre interno, etiqueta, tipo y opciones válidas (para enums). La etapa del pedido (hs_pipeline_stage) trae además `etapas_por_unidad`: Corporate no usa «$ Pendiente de Anticipo» y su paso del boceto se llama «Pendiente de boceto u OC» (mismo id que «Pendiente Boceto Digital»).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { object_type: OBJ, query: { type: 'string', description: 'Filtra por nombre o etiqueta.' } }, required: ['object_type'] },
     run: async (a, _ctx, env) => {
@@ -345,6 +354,7 @@ const TOOLS: Tool[] = [
       const q = (a.query ?? '').toLowerCase();
       return props.filter((p) => !q || p.name.includes(q) || p.label.toLowerCase().includes(q)).map((p) => ({
         name: p.name, label: p.label, type: p.type, group: p.group_name, read_only: !!p.read_only, options: p.options.length ? p.options : undefined,
+        ...(p.object_type === 'order' && p.name === 'hs_pipeline_stage' ? { etapas_por_unidad: etapasPorUnidad(p.options) } : {}),
       }));
     },
   },
@@ -501,7 +511,8 @@ const TOOLS: Tool[] = [
         contactos: assoc.contact.slice(0, 15).map((c) => ({ id: c.id, name: c.name, cargo: c.props.jobtitle ?? null, email: c.props.email ?? null, telefono: c.props.mobilephone ?? c.props.phone ?? null, url: link(base, 'contact', c.id) })),
         negocios_abiertos: deals.filter((d) => d.abierto),
         negocios_ganados: deals.filter((d) => d.ganado).slice(0, 5),
-        pedidos: assoc.order.slice(0, 10).map((o) => ({ id: o.id, name: o.name, estado: orderStage.get(String(o.props.hs_pipeline_stage)) ?? o.props.hs_pipeline_stage ?? null,
+        pedidos: assoc.order.slice(0, 10).map((o) => ({ id: o.id, name: o.name, estado: o.props.hs_pipeline_stage == null ? null
+          : nombreEtapaPedido(o.props.hs_pipeline_stage, orderStage.get(String(o.props.hs_pipeline_stage)) ?? String(o.props.hs_pipeline_stage), [o.props.unidad_de_negocio]),
           entrega_prometida: o.props.fecha_de_entrega ?? null, entregado_el: o.props.entregado_el ?? null, detalle_produccion: o.props.detalle_produccion ?? null,
           evento: o.props.tipo_de_pedido === 'EVENTO', factura: o.props.factura_numero ?? null, facturacion: facturacionPedido(o.props), url: link(base, 'order', o.id) })),
         tareas_abiertas: tl.activities.filter((x) => x.type === 'task' && x.status !== 'COMPLETED').map((x) => ({ id: x.id, subject: x.subject, vence: x.due_at, owner_id: x.owner_id })),

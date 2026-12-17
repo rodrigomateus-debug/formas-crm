@@ -47,6 +47,15 @@ export interface ProductoDeposito {
   falta: string | null;      // en lo que sale y no está listo: por qué («No llegó del proveedor (Textil Oeste)», «En producción»)
   np: string | null;         // en lo que llega del proveedor o se le va a buscar: el NP del proveedor (npproveedor.ts)
   foto_real?: FotoReal | null;   // la foto que le sacó la mesa al salir o al entrar (opcional; deposito_foto)
+  bocetos?: BocetoDeposito[];    // los bocetos del pedido atados a este producto (Rodrigo 17/12/2026, para control)
+}
+// Un boceto del pedido, para que la mesa lo mire al controlar (Rodrigo 17/12/2026: «que aparezcan los BOCETOS siempre que
+// estén cargados en el PDV… si están linkeados en un producto, en el producto; si no, como generales»). La última versión de
+// cada producto, sea referencia o técnico, aprobada o no (se dice cuál). El archivo se ve por /deposito/bocetos/:id.
+export interface BocetoDeposito {
+  id: number; nombre: string; tipo: string; estado: string; version: number; mime: string | null;
+  producto: string | null;   // el producto al que está atado, como se cargó en el pedido (null: general)
+  url: string;
 }
 // La «Foto real» de un producto (Rodrigo 16/12/2026): un adjunto del chat interno del pedido.
 export interface FotoReal { adjunto_id: number; quien: string | null; at: string }
@@ -90,6 +99,7 @@ export interface TarjetaDeposito {
   responsables: string[];    // quién lo tiene en Producción (los asignados del PDV)
   pdv_task: string;          // el PDV en Producción (para buscar sus responsables)
   productos: ProductoDeposito[];
+  bocetos?: BocetoDeposito[];   // los bocetos generales del PDV: sin producto, o atados a uno que no se encuentra en Producción
 }
 // Un renglón de bultos (16/12/2026): «3 bultos de 30×40 con las botellas», «2 de 60×40 con mates y gorras».
 // `productos`: ids de productos de la tarjeta; vacío = todo el pedido (general).
@@ -195,7 +205,7 @@ export async function diaDeposito(db: D1Database, user: User, fecha?: string): P
   const todas = tarjetasDeposito(v.movimientos.filter((m) => m.fecha === hoy || m.fecha === manana || m.fecha < hoy));
   await conControl(db, todas);
   const tarjetas = todas.filter((t) => t.fecha >= hoy || !t.hecho || t.productos.some((p) => p.control && !p.control.verificado));
-  await Promise.all([conChat(db, user, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas)]);
+  await Promise.all([conChat(db, user, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas), conBocetos(db, tarjetas)]);
   const cuenta = (filtro: (t: TarjetaDeposito) => boolean) => {
     const ts = tarjetas.filter(filtro);
     return { sale: ts.filter((t) => t.sentido === 'sale').length, entra: ts.filter((t) => t.sentido === 'entra').length, pendientes: ts.filter((t) => !t.hecho).length,
@@ -249,7 +259,7 @@ export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise
     const desde = fechas[0] < masDias(hasta, -199) ? masDias(hasta, -199) : fechas[0];
     const v = await vistaCronograma(db, user, { desde, hasta });
     tarjetas = tarjetasDeposito(v.movimientos.filter((m) => m.pdv_task === cab.task_id));
-    await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas)]);
+    await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas), conBocetos(db, tarjetas)]);
   }
   const bultos = (await bultosDePdvs(db, [cab.task_id])).get(cab.task_id) ?? null;
   return { pdv, encontrado: true, cliente: cab.cliente, estado: cab.estado, hoy, tarjetas, bultos, sin_fecha };
@@ -274,6 +284,67 @@ async function conPersonas(db: D1Database, tarjetas: TarjetaDeposito[]) {
   const resp = new Map<string, string[]>();
   for (const r of asignados?.results ?? []) { const l = resp.get(r.task_id) ?? []; if (r.name && !l.includes(r.name)) l.push(r.name); resp.set(r.task_id, l); }
   for (const t of tarjetas) { t.comercial = t.pedido_id ? comercial.get(t.pedido_id) ?? null : null; t.responsables = resp.get(t.pdv_task) ?? []; }
+}
+
+// ---------- Bocetos del pedido, para control de la mesa ----------
+
+const normNombre = (s: string | null | undefined) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+// Si un boceto es de un artículo de Producción: por código, o porque el nombre del artículo empieza con el del producto del
+// pedido (la misma regla que el mail al impresor, produccionhub.ts).
+const esDelArticulo = (b: { producto: string | null; producto_nombre: string | null }, a: { codigo: string | null; nombre: string }) =>
+  (!!a.codigo && b.producto === a.codigo) || (!!b.producto_nombre && normNombre(a.nombre).startsWith(normNombre(b.producto_nombre)));
+
+// Los bocetos de cada pedido de la lista: la última versión de cada producto. Los atados a un producto de la tarjeta van en
+// ese producto; los generales (sin producto, o de un producto que no aparece en Producción, para que no se pierdan), en la
+// tarjeta. Uno atado a un artículo que se mueve en otra tarjeta queda en la suya.
+async function conBocetos(db: D1Database, tarjetas: TarjetaDeposito[]) {
+  const pedidos = [...new Set(tarjetas.map((t) => t.pedido_id).filter((x): x is number => !!x))];
+  if (!pedidos.length) return;
+  const [bocs, arts] = await Promise.all([
+    db.prepare(`SELECT id, record_id, producto, producto_nombre, tipo, estado, version, nombre, mime FROM bocetos
+        WHERE archived = 0 AND record_id IN (SELECT value FROM json_each(?)) ORDER BY version DESC, id DESC`).bind(JSON.stringify(pedidos))
+      .all<{ id: number; record_id: number; producto: string | null; producto_nombre: string | null; tipo: string; estado: string; version: number; nombre: string; mime: string | null }>(),
+    db.prepare(`SELECT p.task_id, p.codigo, p.nombre, COALESCE(p.record_id, d.record_id) AS record_id FROM produccion p LEFT JOIN produccion d ON d.task_id = p.pdv_task
+        WHERE p.es_pdv = 0 AND COALESCE(p.record_id, d.record_id) IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(pedidos))
+      .all<{ task_id: string; codigo: string | null; nombre: string; record_id: number }>(),
+  ]);
+  // La última versión de cada producto (o la última general).
+  const ultimos = new Map<number, typeof bocs.results>();
+  const vistos = new Set<string>();
+  for (const b of bocs.results) {
+    const k = `${b.record_id}|${b.producto ?? ''}`;
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    ultimos.set(b.record_id, [...(ultimos.get(b.record_id) ?? []), b]);
+  }
+  const artsDe = new Map<number, typeof arts.results>();
+  for (const a of arts.results) artsDe.set(a.record_id, [...(artsDe.get(a.record_id) ?? []), a]);
+  const tarea = (id: string) => id.split(':')[0];
+  for (const t of tarjetas) {
+    const lista = t.pedido_id ? ultimos.get(t.pedido_id) ?? [] : [];
+    const delPedido = t.pedido_id ? artsDe.get(t.pedido_id) ?? [] : [];
+    const generales: BocetoDeposito[] = [];
+    for (const p of t.productos) p.bocetos = [];
+    for (const b of lista) {
+      const item: BocetoDeposito = { id: b.id, nombre: b.nombre, tipo: b.tipo, estado: b.estado, version: b.version, mime: b.mime,
+        producto: b.producto ? b.producto_nombre ?? b.producto : null, url: `/api/deposito/bocetos/${b.id}` };
+      if (!b.producto) { generales.push(item); continue; }
+      const enTarjeta = t.productos.filter((p) => p.ids.some((id) => { const a = delPedido.find((x) => x.task_id === tarea(id)); return a ? esDelArticulo(b, a) : false; }));
+      if (enTarjeta.length) { for (const p of enTarjeta) p.bocetos!.push(item); continue; }
+      if (!delPedido.some((a) => esDelArticulo(b, a))) generales.push(item);
+    }
+    t.bocetos = generales;
+  }
+}
+
+// El archivo de un boceto, para verlo desde la mesa (la gente del depósito no tiene acceso a la unidad de Drive): solo de un
+// pedido que pasa por el depósito.
+export async function bocetoDeLaMesa(db: D1Database, user: User, id: number) {
+  const b = await db.prepare('SELECT id, record_id, nombre, mime, drive_id FROM bocetos WHERE id = ? AND archived = 0').bind(Number(id) || 0)
+    .first<{ id: number; record_id: number; nombre: string; mime: string | null; drive_id: string }>();
+  if (!b) throw new HttpError(404, 'No existe el boceto.');
+  await pedidoDeLaMesa(db, user, b.record_id);
+  return b;
 }
 
 // ---------- Chat interno del pedido, desde la mesa ----------

@@ -44,7 +44,7 @@ export async function gmailConfig(db: D1Database): Promise<GmailConfig> {
 
 // ---------- Lectura de mensajes ----------
 
-interface Part { mimeType?: string; body?: { data?: string }; parts?: Part[]; headers?: Array<{ name: string; value: string }> }
+interface Part { partId?: string; mimeType?: string; filename?: string; body?: { data?: string; attachmentId?: string; size?: number }; parts?: Part[]; headers?: Array<{ name: string; value: string }> }
 interface GMessage { id: string; threadId: string; labelIds?: string[]; internalDate: string; snippet?: string; payload: Part }
 
 function decode(data?: string) {
@@ -66,7 +66,8 @@ export function textOf(p: Part) {
   const plain = findPart(p, 'text/plain');
   const raw = plain || findPart(p, 'text/html').replace(/<(br|\/p|\/div)[^>]*>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ');
   // Corta la cita del mail anterior ("El jue, 22 oct 2026 … escribió:" / "On … wrote:").
-  const cut = raw.search(/\n\s*(El .{5,80}(escribió|wrote):|On .{5,80}wrote:|-----Original Message-----|De: .+\nEnviado)/);
+  // El encabezado de la cita puede venir cortado en dos renglones («… Argentina (<\nventas@…>) escribió:»).
+  const cut = raw.search(/\n\s*((El|On) [^\n]{5,120}(\n[^\n]{1,80})?(escribió|wrote):|-----Original Message-----|De: .+\nEnviado)/);
   return (cut > 0 ? raw.slice(0, cut) : raw).replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, 20000);
 }
 
@@ -89,6 +90,18 @@ export function personName(raw: string): { firstname?: string; lastname?: string
   if (comma) n = `${comma[2].trim()} ${comma[1].trim()}`;
   const [firstname, ...rest] = n.split(' ');
   return { firstname, lastname: rest.join(' ') || undefined };
+}
+
+// Los adjuntos de verdad (no las imágenes pegadas en el cuerpo, que llevan Content-ID): nombre, tipo y tamaño, para que la
+// línea de tiempo muestre el clip sin ir a Gmail. Se bajan por la parte (mailVista.ts).
+export function adjuntosDe(p: Part, out: Array<{ parte: string; nombre: string; tipo: string; tamano: number }> = []) {
+  const cid = p.headers?.some((h) => h.name.toLowerCase() === 'content-id');
+  const disp = p.headers?.find((h) => h.name.toLowerCase() === 'content-disposition')?.value ?? '';
+  if (p.filename && p.body?.attachmentId && p.partId && (!cid || /^attachment/i.test(disp))) {
+    out.push({ parte: p.partId, nombre: p.filename, tipo: p.mimeType ?? 'application/octet-stream', tamano: p.body.size ?? 0 });
+  }
+  for (const c of p.parts ?? []) adjuntosDe(c, out);
+  return out;
 }
 
 const header = (m: GMessage, name: string) => m.payload.headers?.find((h) => h.name.toLowerCase() === name.toLowerCase())?.value ?? '';
@@ -174,7 +187,12 @@ export async function syncMailbox(env: Env, user: User, cfg: GmailConfig, b: Bud
     const act = await createActivity(db, ctx, {
       type: 'email', direction: outgoing ? 'out' : 'in', subject: header(m, 'Subject'), body: textOf(m.payload),
       occurred_at: new Date(Number(m.internalDate)).toISOString(), owner_id: user.id, thread_id: m.threadId, external_id: messageId, links,
-      meta: { from: from.email, to: to.map((a) => a.email).join(';'), cc: cc.map((a) => a.email).join(';'), gmail_id: m.id, mailbox: user.email },
+      meta: {
+        from: from.email, to: to.map((a) => a.email).join(';'), cc: cc.map((a) => a.email).join(';'), gmail_id: m.id, mailbox: user.email,
+        // Los nombres que trae el encabezado (para mostrar «Juan Pérez» y no el mail) y los adjuntos (mailVista.ts).
+        nombres: Object.fromEntries([from, ...to, ...cc].map((a) => [a.email, personName(a.name).firstname ? a.name.replace(/['"]/g, '').trim() : '']).filter(([, n]) => n).slice(0, 30)),
+        adjuntos: adjuntosDe(m.payload).slice(0, 20),
+      },
     });
     // El mismo mail en otra casilla (mismo Message-ID: una sola actividad): se anota que llegó también a esta, para que lo vea
     // su dueña aunque no figure en el encabezado (copia oculta, reenvío de un grupo). Ver `mailVisibleSql` (alcance.ts).

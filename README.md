@@ -281,6 +281,16 @@ Nadie tiene que conectar su Gmail: con `users: "all"` (lo de fábrica) se leen t
 dominio propio. Si `users` es una lista, solo esas bandejas. En Configuración → Integraciones → «Mails (Gmail)» se ve
 qué bandejas se leen, cuándo se leyó cada una y su error, y si quedó una lista, el botón «Leer las de todo el equipo».
 
+**Cómo se ve un mail en la línea de tiempo** (17/12/2026, `web/src/MailActividad.tsx` y `src/worker/mailVista.ts`): quién
+lo mandó con su foto y nombre, los destinatarios como chips («y 2 más»), el texto sin la cita del mail anterior (plegada en
+«Mostrar mensaje anterior») y los adjuntos. «Mostrar mail completo» lee el mail de Gmail en ese momento
+(`GET /api/activities/:id/mail`) y lo muestra con su formato: el HTML se limpia en el Worker (sin scripts, formularios ni
+píxeles de seguimiento, links en otra pestaña) y se dibuja en un iframe aislado sin scripts. Los adjuntos y las imágenes
+pegadas salen de `GET /api/activities/:id/adjuntos/:parte` (PDF e imágenes se abren; lo demás se descarga, nunca como
+página). Mismos permisos que la línea de tiempo (`mailVisibleSql`). Desde Claude: `mail_completo`. Los mails nuevos
+guardan además los nombres del encabezado y la lista de adjuntos (`meta.nombres`, `meta.adjuntos`); los viejos de HubSpot
+muestran lo guardado.
+
 ## Google Calendar
 
 Con la misma cuenta de servicio de `GOOGLE_SA_JSON` (código en `src/worker/calendar.ts`). Antes de prenderlo, en Google

@@ -34,3 +34,29 @@ test('los links sueltos se acortan a su dominio', () => {
     ', y ', { url: 'https://ejemplo.com/a', texto: 'ejemplo.com/a' }, '.',
   ]);
 });
+
+import { separarCita, nombreCorto, tamanoArchivo } from '../web/src/mail.ts';
+
+test('la cita del mail anterior se separa aunque el «escribió:» venga en dos renglones', () => {
+  const body = 'Reserva ok, se vence el 21-12\nSaludos\n\nEl mié, 16 dic 2026 a las 10:41, Proveedor Demo (<\nventas@proveedor-demo.com>) escribió:\n\n> Proveedor Demo\n>\n> Se recibió la reserva';
+  const r = separarCita(body);
+  assert.equal(r.propio, 'Reserva ok, se vence el 21-12\nSaludos');
+  assert.ok(r.citado.startsWith('El mié, 16 dic 2026'));
+  assert.ok(r.citado.includes('Se recibió la reserva') && !r.citado.includes('> '), 'sin los «>»');
+});
+
+test('otras citas: Outlook, «-----Original Message-----», «>» sueltos; sin cita queda todo', () => {
+  assert.equal(separarCita('Dale\n\nDe: Juan <juan@x.com>\nEnviado: lunes\nPara: yo').propio, 'Dale');
+  assert.equal(separarCita('Ok\n-----Original Message-----\nHola').propio, 'Ok');
+  assert.equal(separarCita('Visto\n> línea 1\n> línea 2').citado, 'línea 1\nlínea 2');
+  assert.deepEqual(separarCita('Solo texto\n> una cita de una línea no corta'), { propio: 'Solo texto\n> una cita de una línea no corta', citado: '' });
+  // Un mail que empieza citando no queda vacío.
+  assert.equal(separarCita('El lun escribió:\nhola').citado, '');
+});
+
+test('nombre corto y tamaño de archivo', () => {
+  assert.equal(nombreCorto({ email: 'compras@x.com', nombre: '' }), 'compras');
+  assert.equal(nombreCorto({ email: 'compras@x.com', nombre: 'Ana Gómez' }), 'Ana Gómez');
+  assert.equal(tamanoArchivo(2048), '2 KB');
+  assert.equal(tamanoArchivo(2.5 * 1024 * 1024), '2,5 MB');
+});

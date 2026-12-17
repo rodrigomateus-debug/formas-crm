@@ -86,6 +86,7 @@ import { grupoDe, guardarPrefMenu, leerPrefMenu, menuDe, validarPrefGrupo } from
 import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
+import { adjuntoMail, mailCompleto } from './mailVista';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const api = new Hono<App>();
@@ -878,6 +879,11 @@ api.get('/activities/:id', async (c) => {
   await assertActividadVisible(c.env.DB, c.get('ctx').user, Number(c.req.param('id')));
   return c.json(await getActivity(c.env.DB, Number(c.req.param('id'))));
 });
+
+// El mail entero como en un cliente de correo (mailVista.ts): nombres, HTML limpio, lo citado plegado y los adjuntos.
+// Lo ve quien ve la actividad (mismos permisos que la línea de tiempo).
+api.get('/activities/:id/mail', async (c) => c.json(await mailCompleto(c.env, c.get('ctx').user, Number(c.req.param('id')))));
+api.get('/activities/:id/adjuntos/:parte', async (c) => adjuntoMail(c.env, c.get('ctx').user, Number(c.req.param('id')), c.req.param('parte')));
 
 api.patch('/activities/:id', async (c) => {
   const ctx = c.get('ctx');

@@ -555,6 +555,23 @@ const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'mail_completo',
+    description: 'Un mail de la línea de tiempo como se ve en el Hub al tocar «Mostrar mail completo»: quién lo mandó y a quiénes (con nombre), '
+      + 'el texto, si tiene formato (HTML) y la lista de adjuntos (nombre, tipo, tamaño y link para abrirlo en el Hub). Para los mails que vinieron de Gmail '
+      + 'lo lee de Gmail en el momento; los viejos de HubSpot traen lo guardado. Mismos permisos que la pantalla: solo mails que el usuario puede ver. '
+      + 'Con `con_html` devuelve también el HTML limpio (sin scripts, con la cita del mail anterior plegada).',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'id de la actividad de mail (get_activity, search o timeline)' }, con_html: { type: 'boolean' } }, required: ['id'] },
+    run: async (a, ctx, env, base, exec) => {
+      const m = await llamarApi(env, ctx, exec, 'GET', `/activities/${Number(a.id)}/mail`) as { html: string | null; adjuntos: Array<{ parte: string }> } & Record<string, unknown>;
+      const { html, ...resto } = m;
+      return {
+        ...resto, tiene_formato: !!html, ...(a.con_html ? { html } : {}),
+        adjuntos: m.adjuntos.map((x) => ({ ...x, url: `${base}/api/activities/${Number(a.id)}/adjuntos/${encodeURIComponent(x.parte)}` })),
+      };
+    },
+  },
+  {
     name: 'ideas_del_hub',
     description: 'El buzón de ideas del Hub (Chispín, abajo a la derecha): las mejoras que propone el equipo, en el orden del ranking (en marcha, después las pendientes de más votos a menos, '
       + 'después las hechas y las descartadas). Cada una con su texto, quién la propuso, votos y estado. `estado` filtra: pendiente, en_curso, hecha, descartada o abiertas (pendientes y en marcha).',

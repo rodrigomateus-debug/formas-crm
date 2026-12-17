@@ -26,7 +26,7 @@ import { ConversacionPanel, useNoLeidosDe } from './Conversacion';
 import { TareaPanel } from '../TareaPanel';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { siFestejaPedido, siGano } from '../Chispin';
-import { limpiarMail, trozosMail } from '../mail';
+import { MailActividad } from '../MailActividad';
 
 type Assoc = Record<ObjectType, Array<CrmRecord & { label: string | null; primary: boolean }>>;
 interface Loaded { record: CrmRecord; associations: Assoc; redirect?: number; produccion?: { asignados: PersonaProduccion[]; listos: number; total: number };
@@ -569,25 +569,6 @@ function gmailUrl(a: Activity): string | null {
 
 const LINKS_VISIBLES = 3;
 
-// El cuerpo de un mail de Gmail, limpio (mail.ts): sin los marcadores de imágenes, con los links acortados y la firma
-// escondida detrás de «Ver firma».
-function CuerpoMail({ body }: { body: string }) {
-  const [open, setOpen] = useState(false);
-  const [firma, setFirma] = useState(false);
-  const m = useMemo(() => limpiarMail(body), [body]);
-  const texto = m.texto || m.firma;
-  const ver = (t: string) => trozosMail(t).map((x, i) => (typeof x === 'string' ? <Fragment key={i}>{x}</Fragment>
-    : <a key={i} href={x.url} target="_blank" rel="noopener noreferrer" title={x.url} onClick={(e) => e.stopPropagation()}>{x.texto}</a>));
-  return (
-    <>
-      <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{ver(texto)}</div>
-      {m.texto && m.firma && (firma
-        ? <div className="b firma open">{ver(m.firma)}</div>
-        : <button className="btn ghost sm ver-firma" onClick={() => setFirma(true)}>Ver firma</button>)}
-    </>
-  );
-}
-
 function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: number; onChange: () => void }) {
   const { meta } = useMeta();
   const toast = useToast();
@@ -629,7 +610,6 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
             ? typeof a.meta.link === 'string' && <a className="btn ghost sm" href={a.meta.link} target="_blank" rel="noopener noreferrer" title="Abrir la conversación en Darwin"><img src="/darwin.png" alt="" width={13} height={13} />Darwin</a>
             : <button className="btn ghost sm" onClick={() => setEdit(true)}>{a.type === 'task' ? 'Abrir' : 'Editar'}</button>}
       </div>
-      {a.type === 'email' && (a.meta.from || a.meta.to) && <div className="small muted" style={{ marginTop: 4 }}>De {a.meta.from} · Para {a.meta.to}{a.meta.cc ? ` · CC ${a.meta.cc}` : ''}</div>}
       {/* Reuniones de Google Calendar (calendar.ts): hasta qué hora, dónde, el Meet y el evento. */}
       {a.type === 'meeting' && (a.meta?.end_at || a.meta?.location || a.meta?.meet || a.meta?.html_link) && (
         <div className="small muted row wrap" style={{ marginTop: 4, gap: 10 }}>
@@ -652,8 +632,9 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
           <span className="darwin-de"><img src="/darwin.png" alt="" width={14} height={14} />De la conversación en Darwin{a.meta.atendio ? ` · atendió ${a.meta.atendio}` : ''}</span>
         </div>
       )}
-      {a.body && (a.type === 'email' ? <CuerpoMail body={a.body} />
-        : <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{a.body}</div>)}
+      {/* Los mails, como en un cliente de correo (MailActividad.tsx): remitente, destinatarios, formato, cita plegada y adjuntos. */}
+      {a.type === 'email' ? <MailActividad a={a} />
+        : a.body && <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{a.body}</div>}
       {/* Los registros asociados: los primeros tres y «+N» para ver el resto (un mail suele estar en muchos negocios). */}
       {otros.length > 0 && (
         <div className="links">

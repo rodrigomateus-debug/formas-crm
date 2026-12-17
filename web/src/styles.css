@@ -688,6 +688,34 @@ table.grid td.editable .cell-edit:hover { border-color: var(--accent-ink); }
 .tl-item .b { margin-top: 8px; white-space: pre-wrap; word-break: break-word; color: var(--ui-ink); max-height: 220px; overflow: hidden; position: relative; }
 .tl-item .b.open { max-height: none; }
 .tl-item .links { margin-top: 8px; display: flex; gap: 6px; flex-wrap: wrap; }
+/* Mails en la línea de tiempo (MailActividad.tsx), como en un cliente de correo. */
+.tl-item .mail-cab { display: flex; gap: 10px; align-items: flex-start; margin-top: 10px; }
+.tl-item .mail-quien { min-width: 0; flex: 1; font-size: 13px; line-height: 1.35; }
+.tl-item .mail-quien .muted { font-size: 12px; }
+.tl-item .mail-para { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 3px; }
+.tl-item .mail-rotulo { font-size: 12px; color: var(--text-3); margin-right: 2px; }
+.tl-item .mail-rotulo:not(:first-child) { margin-left: 6px; }
+.tl-item .mail-dest { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--r-pill); background: var(--ui-surface-sunken); color: var(--ui-ink-2);
+  font: inherit; font-size: 12px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid transparent; }
+.tl-item .mail-dest.equipo { background: var(--accent-soft); color: var(--accent-ink); }
+.tl-item .mail-dest.mas { cursor: pointer; background: none; border: 1px dashed var(--ui-line-strong); color: var(--text-3); }
+.tl-item .mail-dest.mas:hover { color: var(--ui-ink); border-color: var(--ui-ink-2); }
+.tl-item .mail .b { margin-left: 38px; max-height: 110px; }
+.tl-item .mail .b.open { max-height: none; }
+.tl-item .mail .b.citado { color: var(--text-3); border-left: 3px solid var(--ui-line); padding-left: 10px; margin-top: 4px; }
+.tl-item .mail .ver-firma, .tl-item .mail-cita-texto, .tl-item .mail-ver { margin-left: 38px; }
+.tl-item .mail-cita-texto { margin-top: 6px; }
+.tl-item .mail-ver { margin-top: 6px; padding-left: 0; color: var(--text-3); }
+.tl-item .mail-html { display: block; width: calc(100% - 38px); margin: 10px 0 0 38px; border: 1px solid var(--ui-line); border-radius: 10px; background: #fff; }
+.tl-item .mail-adjuntos { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0 38px; }
+.tl-item .mail-adjunto { display: inline-flex; align-items: center; gap: 6px; max-width: 260px; height: 30px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: 8px;
+  background: var(--ui-surface); color: var(--ui-ink); font-size: 12px; text-decoration: none; }
+.tl-item .mail-adjunto:hover { border-color: var(--ui-line-strong); background: var(--ui-surface-sunken); }
+.tl-item .mail-adjunto .muted { flex: none; }
+@container (max-width: 480px) {
+  .tl-item .mail .b, .tl-item .mail .ver-firma, .tl-item .mail-cita-texto, .tl-item .mail-ver, .tl-item .mail-adjuntos { margin-left: 0; }
+  .tl-item .mail-html { width: 100%; margin-left: 0; }
+}
 .tl-item.task.done .subj { text-decoration: line-through; color: var(--text-3); }
 .tl-change { display: grid; grid-template-columns: 40px 1fr; column-gap: 12px; align-items: baseline; font-size: 12px; color: var(--text-3); padding: 4px 0 8px; }
 .tl-change .tl-hora { text-align: left; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ui-ink-2); }

@@ -126,6 +126,7 @@ export interface Ctx {
   // De dónde viene el cambio: 'crm' (pantalla), 'mcp' (Claude), 'api', 'darwin', 'linkedin', 'gmail', 'form', 'import', 'hubspot'.
   source: string;
   sourceDetail?: string;
+  desdeConector?: boolean; // También si se entró al MCP con un token de integración de otro origen.
   tokenId?: number;   // el token con que entró (integraciones y choferes)
   // Quién hizo el cambio afuera, cuando no es el usuario de la sincronización: en ClickUp, quien tiene asignado el PDV.
   // El historial lo guarda a su nombre (userId: su usuario del CRM, si lo tiene). Lo demás sigue siendo de `user`.

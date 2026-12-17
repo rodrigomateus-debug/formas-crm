@@ -339,7 +339,7 @@ function PropRow({ type, prop, record, onSave, onHistory }: { type: ObjectType; 
         <EditarEnLinea guardando={saving} multilinea={prop.type === 'text' || prop.type === 'multienum'} sinConfirmar={instant}
           sucio={String(val ?? '') !== String(record.props[prop.name] ?? '')}
           onGuardar={() => guardar(val)} onCancelar={() => { setVal(record.props[prop.name]); setEdit(false); }}>
-          <PropertyInput prop={prop} type={type} value={val} onChange={(v) => { setVal(v); if (instant) void guardar(v); }} onCerrar={instant ? alCerrarLista : undefined} autoFocus registro={record.props} />
+          <PropertyInput prop={prop} type={type} value={val} onChange={(v) => { setVal(v); if (instant) void guardar(v); }} onCerrar={instant ? alCerrarLista : undefined} autoFocus registro={record.props} registroId={record.id} />
         </EditarEnLinea>
       </div>
     );
@@ -890,7 +890,8 @@ interface ProductRow { code: string | null; name: string; description: string | 
   tipo?: 'producto' | 'servicio';   // servicio: envío, setup, un adicional… no se produce, así que va sin logo, boceto ni estado
   clickup_task?: string | null;
   sku?: string | null; notas?: ResumenNotas | null;   // las notas de Producción del SKU (notasProducto.tsx); los genéricos no tienen
-  talle?: string | null; grupo?: string | null }      // una prenda en varios talles (talles.ts): los talles de un producto comparten `grupo`
+  talle?: string | null; grupo?: string | null       // una prenda en varios talles (talles.ts): los talles de un producto comparten `grupo`
+  sin_renglon?: boolean }                             // un artículo de Producción que no está en el pedido de Finnegans: va sin precio
 interface OrderProducts { pedido: string | null; configured: boolean; clickup?: boolean; source?: 'finnegans' | 'clickup' | null; error: string | null; items: ProductRow[]; total: number; currency: string; tax_included: boolean; cotizacion_fotos?: string[];
   produccion?: { asignados: PersonaProduccion[]; listos: number; total: number } | null;
   grupos?: Record<string, { nombre: string }> }   // el nombre sin el talle de cada producto con talles
@@ -910,6 +911,11 @@ function entradasDe(d: OrderProducts | undefined): EntradaProducto[] {
   }
   return out;
 }
+// Entregado: el estado de Producción del producto (el de todos sus talles). Los entregados van al final, plegados y en gris
+// (pedido de Rodrigo del 17/12/2026: «deberían aparecer todos los productos, incluso los entregados»).
+const esEntregado = (it: ProductRow) => /^entregad/i.test((it.status ?? '').trim());
+const entradaEntregada = (x: EntradaProducto) => (x.k === 'item' ? esEntregado(x.it) : x.talles.every(esEntregado));
+const claveEntrada = (x: EntradaProducto) => (x.k === 'item' ? `i-${x.it.clickup_task || x.it.code || x.it.name}` : `g-${x.clave}`);
 // El boceto y el logo de un producto van con su código (o su nombre); el de un producto con talles, con el de su primer talle.
 const claveProducto = (it: ProductRow) => it.code || it.name;
 // Productos del pedido, de Finnegans: foto, nombre, descripción, cantidad y precio. Si Finnegans no tiene los renglones,
@@ -926,7 +932,11 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   const items = d?.items ?? [];
   // Cada producto una vez: los talles de una prenda, juntos.
   const entradas = useMemo(() => entradasDe(d), [d]);
-  const shown = all ? entradas : entradas.slice(0, max);
+  // Primero los que faltan entregar (de ellos, los primeros `max`); los entregados, siempre, plegados al final.
+  const pendientes = useMemo(() => entradas.filter((x) => !entradaEntregada(x)), [entradas]);
+  const entregadas = useMemo(() => entradas.filter(entradaEntregada), [entradas]);
+  const shown = all ? pendientes : pendientes.slice(0, max);
+  const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
   const [verTalles, setVerTalles] = useState<Set<string>>(new Set());
   // Bocetos de cada producto (PDF o foto en Drive); se suben con el botón o soltándolos encima del recuadro.
   const toast = useToast();
@@ -1002,7 +1012,8 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
             ? <a href={it.image_url} target="_blank" rel="noreferrer" className="product-img" title="Ver la foto"><img src={it.image_url} alt="" loading="lazy" onError={(e) => { (e.currentTarget.parentElement as HTMLElement).classList.add('broken'); }} /></a>
             : <span className="product-img none" aria-hidden><Icon name="order" size={18} /></span>}
           <div className="grow" style={{ minWidth: 0 }}>
-            <div className="product-name">{it.name}{esServicio(it) && <span className="chip-servicio" title="No es un producto: no se produce ni se entrega, así que no lleva logo ni boceto y no cuenta en Producción. Suma en el total y se factura igual.">Servicio</span>}</div>
+            <div className="product-name">{it.name}{esServicio(it) && <span className="chip-servicio" title="No es un producto: no se produce ni se entrega, así que no lleva logo ni boceto y no cuenta en Producción. Suma en el total y se factura igual.">Servicio</span>}
+              {it.sin_renglon && <span className="chip-servicio chip-sin-renglon" title="Está en Producción pero no en el pedido de venta de Finnegans: va sin precio y no suma en el total.">No está en Finnegans</span>}</div>
             <div className="small muted">{it.unit_price != null
               ? <>{qty(it.quantity)} × {fmtMoney(it.unit_price, it.currency)}{it.discount ? ` · ${qty(it.discount)} % de descuento` : ''}</>
               : it.quantity != null ? `${qty(it.quantity)} unidades` : 'Cantidad sin cargar'}{it.code && it.code !== it.name ? ` · ${it.code}` : ''}</div>
@@ -1031,18 +1042,8 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           <MenuMas label={`Más acciones de ${it.name}`} items={accionesProducto(it)} />
         </div>
   );
-  return (
-    <SoltarBocetos className="panel assoc-card soltar" onArchivos={(f) => (puedeSubir ? sub.elegir(f) : toast('Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).', true))}>
-      <div className="panel-head"><h3>Productos <span className="muted small">({nProductos}{nServicios ? ` + ${nServicios} ${nServicios === 1 ? 'servicio' : 'servicios'}` : ''})</span></h3>
-        <span className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          {productosNp.length > 0 && <BotonNp np={np.data} onAbrir={() => setNpAbierto({ foco: null })} />}
-          {puedeSubir && productos.length > 0 && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima">{sub.subiendo ? 'Subiendo…' : '+ Bocetos'}</BotonArchivos>}
-        </span>
-      </div>
-      {pg && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={pg} /></div>}
-      {/* Quién lo tiene en producción (asignado en ClickUp), con su foto: a quién preguntarle cómo viene. */}
-      {deClickup && items.length > 0 && <div className="panel-body small muted" style={{ paddingTop: 0 }}>Según ClickUp: {d?.pedido ? `el pedido ${d.pedido} no tiene renglones en Finnegans` : 'este PDV no tiene pedido de Finnegans'}, así que van sin precio.</div>}
-      {shown.map((x, i) => (x.k === 'item' ? <Fragment key={i}>{fila(x.it)}</Fragment> : (
+  // Un producto (o una prenda con sus talles) con todo: estado, OC, NP, notas, bocetos y logo.
+  const entrada = (x: EntradaProducto) => (x.k === 'item' ? fila(x.it) : (
         <ProductoConTalles key={`g-${x.clave}`} x={x} abierto={verTalles.has(x.clave)} qty={qty}
           onVerTalles={() => setVerTalles((v) => { const n = new Set(v); if (n.has(x.clave)) n.delete(x.clave); else n.add(x.clave); return n; })}>
           {/* Lo del producto entero: un boceto y un logo (con la clave de su primer talle), las OC y las notas de cualquiera de sus talles. */}
@@ -1056,7 +1057,36 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
             : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${x.nombre} (vale para todos sus talles)`}
               onArchivos={(f) => sub.elegir(f, { key: claveProducto(x.talles[0]), nombre: x.nombre })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
         </ProductoConTalles>
-      )))}
+  ));
+  return (
+    <SoltarBocetos className="panel assoc-card soltar" onArchivos={(f) => (puedeSubir ? sub.elegir(f) : toast('Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).', true))}>
+      <div className="panel-head"><h3>Productos <span className="muted small">({nProductos}{nServicios ? ` + ${nServicios} ${nServicios === 1 ? 'servicio' : 'servicios'}` : ''}{entregadas.length ? ` · ${entregadas.length} ${entregadas.length === 1 ? 'entregado' : 'entregados'}` : ''})</span></h3>
+        <span className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {productosNp.length > 0 && <BotonNp np={np.data} onAbrir={() => setNpAbierto({ foco: null })} />}
+          {puedeSubir && productos.length > 0 && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima">{sub.subiendo ? 'Subiendo…' : '+ Bocetos'}</BotonArchivos>}
+        </span>
+      </div>
+      {pg && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={pg} /></div>}
+      {/* Quién lo tiene en producción (asignado en ClickUp), con su foto: a quién preguntarle cómo viene. */}
+      {deClickup && items.length > 0 && <div className="panel-body small muted" style={{ paddingTop: 0 }}>Según ClickUp: {d?.pedido ? `el pedido ${d.pedido} no tiene renglones en Finnegans` : 'este PDV no tiene pedido de Finnegans'}, así que van sin precio.</div>}
+      {shown.map((x) => <Fragment key={claveEntrada(x)}>{entrada(x)}</Fragment>)}
+      {entregadas.map((x) => {
+        const k = claveEntrada(x);
+        const abierta = abiertas.has(k);
+        const it = x.k === 'item' ? x.it : x.talles[0];
+        const cant = x.k === 'item' ? it.quantity : x.talles.some((t) => t.quantity != null) ? x.talles.reduce((n, t) => n + (t.quantity ?? 0), 0) : null;
+        return (
+          <div key={k} className={`producto-entregado${abierta ? ' abierto' : ''}`}>
+            <button type="button" className="assoc-item producto-entregado-cab" aria-expanded={abierta} title={abierta ? 'Plegar' : 'Ver el detalle'}
+              onClick={() => setAbiertas((v) => { const n = new Set(v); if (n.has(k)) n.delete(k); else n.add(k); return n; })}>
+              <span className={`mostrar-flecha${abierta ? ' abierta' : ''}`}><Icon name="chevron" size={14} /></span>
+              <span className="grow ellipsis">{x.k === 'item' ? it.name : x.nombre}{cant != null && <span className="muted"> · {qty(cant)} u.</span>}</span>
+              <span className="chip-entregado"><Icon name="check" size={12} />Entregado</span>
+            </button>
+            {abierta && entrada(x)}
+          </div>
+        );
+      })}
       {(d?.cotizacion_fotos?.length ?? 0) > 0 && (
         <div className="assoc-item" style={{ flexDirection: 'column', gap: 6 }}>
           <div className="small muted">{items.length ? 'Fotos de la cotización del STP que no se pudieron atribuir a un producto' : 'Fotos de la cotización del STP'}</div>
@@ -1067,8 +1097,8 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           </div>
         </div>
       )}
-      {entradas.length > max && (
-        <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver más (${entradas.length - max})`}</MostrarOcultar></div>
+      {pendientes.length > max && (
+        <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver más (${pendientes.length - max})`}</MostrarOcultar></div>
       )}
       {items.length > 0 && !deClickup && (
         <div className="assoc-item product-total">
@@ -1487,9 +1517,10 @@ function AssocCard({ type, record, toType, items, onChange, onPeek, grupo }: {
 
 function PestanasGrupo({ grupo, delGrupo, onCambiar }: { grupo: GrupoVista; delGrupo: boolean; onCambiar: (v: boolean) => void }) {
   return (
-    <div className="seg" role="group" aria-label="De esta empresa o de todo el grupo" style={{ margin: '0 12px 8px' }}>
+    <div className="seg seg-tarjeta" role="group" aria-label="De esta empresa o de todo el grupo">
       <button type="button" className={!delGrupo ? 'on' : ''} aria-pressed={!delGrupo} onClick={() => onCambiar(false)}>Esta empresa</button>
-      <button type="button" className={delGrupo ? 'on' : ''} aria-pressed={delGrupo} onClick={() => onCambiar(true)} title={grupo.empresas.map((e) => e.name).join(' + ')}>Del grupo {grupo.nombre}</button>
+      <button type="button" className={delGrupo ? 'on' : ''} aria-pressed={delGrupo} onClick={() => onCambiar(true)}
+        title={`Del grupo ${grupo.nombre}: ${grupo.empresas.map((e) => e.name).join(' + ')}`}><span className="ellipsis">Del grupo {grupo.nombre}</span></button>
     </div>
   );
 }

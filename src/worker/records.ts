@@ -1,4 +1,5 @@
 import { avisarAsignacion, avisarVendedoresPdv } from './avisos';
+import { conSteamboat, esGanada } from '../../web/src/cierres';
 import { nombresDeEmpresa, replicaClickup } from './produccion';
 import { controlAlGanar } from './facturar';
 import { agradecerReferido } from './referidos';
@@ -230,6 +231,15 @@ export function rowToRecord(row: RecordRow): CrmRecord {
 
 // ---------- Validación ----------
 
+// «PDV 31584», «31584», « 31 584 », «PEDVTASTP - 00031584», «PDV - 31584», «30.867» → 31584 / 30867. Se sacan los espacios (y
+// los puntos de miles) y vale el último número. Lo usan el N° de PDV de los negocios y la asociación con su pedido (vinculos.ts).
+export function numeroPdv(v: unknown): number | null {
+  const t = String(v ?? '').replace(/\s+/g, '').replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1');
+  const m = t.match(/(\d{1,8})$/) ?? t.match(/(\d{1,8})/);
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
 function coerce(p: Property, raw: unknown): unknown {
   if (raw === null || raw === undefined || raw === '') return null;
   const s = typeof raw === 'string' ? raw.trim() : raw;
@@ -300,6 +310,10 @@ export async function validateProps(meta: Meta, type: ObjectType, input: Props, 
     // El dominio de una empresa se guarda limpio, venga de donde venga (pantalla, importación, Claude): sin «https://», sin
     // «www.» y sin lo que sigue a la barra («https://go.illumin.com/» → «go.illumin.com»).
     if (type === 'company' && name === 'domain' && typeof out[name] === 'string') out[name] = normDomain(out[name]);
+    // El N° de PDV de un negocio se guarda solo como número (pedido de Rodrigo del 17/12/2026: «trimea espacios, basate en el
+    // número»), venga de la pantalla, la edición en lote, la charla o Claude: « PDV - 30 867 » → «30867». Así el pedido que llega
+    // después lo reconoce (vinculos.ts). Si no tiene número, queda vacío.
+    if (type === 'deal' && name === 'pdv_finnegans' && out[name] != null) { const n = numeroPdv(out[name]); out[name] = n ? String(n) : null; }
   }
   return { props: out, ignored };
 }
@@ -497,6 +511,14 @@ export async function updateRecord(db: D1Database, ctx: Ctx, type: ObjectType, i
       stmts[0] = db.prepare(`UPDATE records SET name = ?, props = ?, owner_id = ?, pipeline_id = ?, stage_id = ?, amount = ?, close_date = ?,
         stage_entered_at = ?, updated_at = ? WHERE id = ?`)
         .bind(c.name, JSON.stringify(next), c.owner_id, c.pipeline_id, c.stage_id, c.amount, next.closedate, ts, ts, id);
+    }
+    if ((ctx.desdeConector || ctx.source === 'mcp') && !ctx.realUser && !ctx.actor && !opts.system &&
+        conSteamboat(ctx.user.email) && (c.owner_id == null || c.owner_id === ctx.user.id) &&
+        esGanada(st) && !esGanada(await meta.stage(current.dealstage as string))) {
+      // Antes del UPDATE en el mismo batch. Dos cierres simultáneos solo encuentran una vez la etapa anterior.
+      stmts.unshift(db.prepare(`INSERT INTO festejos_cierres (user_id, record_id, nombre, monto, moneda)
+        SELECT ?, id, ?, ?, ? FROM records WHERE id = ? AND stage_id IS ? AND archived = 0`)
+        .bind(ctx.user.id, c.name, c.amount, String(next.deal_currency_code ?? 'ARS'), id, row.stage_id));
     }
   }
   // Mover de etapa un negocio o un pedido cuenta como actividad.

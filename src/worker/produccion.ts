@@ -1006,7 +1006,6 @@ const SELECT_PDV = `SELECT p.*, r.name AS pedido, r.owner_id, json_extract(r.pro
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function vistaProduccion(db: D1Database, user: User, q: { unidades?: string[]; cerrados?: boolean; creado_desde?: string; creado_hasta?: string }) {
-  const cfg = await produccionConfig(db);
   const unidades = q.unidades?.length ? q.unidades.map((u) => u.toUpperCase()) : UNIDADES_POR_DEFECTO;
   const desde = q.creado_desde && DIA.test(q.creado_desde) ? q.creado_desde : null;
   const hasta = q.creado_hasta && DIA.test(q.creado_hasta) ? q.creado_hasta : null;
@@ -1014,6 +1013,10 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   // creados entre `creado_desde` y `creado_hasta` (sin límites, todos), con la misma fecha de creación que se ve en la
   // pantalla (pedido de Rodrigo del 10/12/2026; antes eran los tocados en los últimos 30 días). La pantalla filtra los
   // abiertos por la creación. Si el pedido del CRM se borró, el PDV no se ve (aunque la tarea siga en ClickUp); si se restaura, vuelve.
+  // Lo que no depende de los PDV (configuración, estados, personas y opciones) se lee a la par de la lista: antes iba
+  // todo en fila, una consulta detrás de otra, y la tabla tardaba la suma (Rodrigo 18/12/2026: «a veces tarda mucho»).
+  const fijos = Promise.all([produccionConfig(db), estadosPec(db), referencias(db)]);
+  fijos.catch(() => undefined);   // si la lista falla, el error es ese (no un rechazo suelto de estas)
   const pdvs = (await db.prepare(`${SELECT_PDV} WHERE p.es_pdv = 1 AND COALESCE(p.unidad, '') IN (SELECT value FROM json_each(?1))
       AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id = p.record_id AND x.archived = 1)
       AND (EXISTS (SELECT 1 FROM produccion a WHERE a.pdv_task = p.task_id AND a.es_pdv = 0 AND a.estado NOT IN ('entregados', 'anulado'))
@@ -1029,24 +1032,24 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   for (const a of arts) { const l = dePdv.get(a.pdv_task) ?? []; l.push(a); dePdv.set(a.pdv_task, l); }
   const pedidoDe = new Map(pdvs.map((p) => [p.task_id, p.record_id]));
   const conPedido = arts.map((a) => ({ ...a, record_id: a.record_id ?? pedidoDe.get(a.pdv_task) ?? null }));
-  const [fotos, logos, servicios, notas] = await Promise.all([fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, pdvs.map((p) => p.record_id)),
-    notasDeArticulos(db, arts)]);
-  const [costos, ocs] = await Promise.all([costosDe(db, conPedido, notas), ocsDePedidos(db, pdvs.map((p) => p.record_id))]);
+  const tareas = pdvs.map((p) => p.task_id), pedidos = pdvs.map((p) => p.record_id);
+  // Todo lo que cuelga de los PDV y sus artículos, a la par (los costos esperan solo a las notas, que traen los SKU).
+  const notasP = notasDeArticulos(db, arts);
+  const [fotos, logos, servicios, notas, costos, ocs, nps, totales, fotosReales, charlas, [cfg, estados, refs]] = await Promise.all([
+    fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, pedidos), notasP,
+    notasP.then((n) => costosDe(db, conPedido, n)), ocsDePedidos(db, pedidos), npsDe(db, conPedido), bultosDePdvs(db, tareas),
+    fotosRealesDePdvs(db, tareas), mensajesDePedidos(db, user, pedidos), fijos]);
   // Un PDV al que solo le queda abierto un servicio (o que es todo servicios) no tiene nada para producir: no se ve.
   const conTrabajo = (p: FilaDb) => {
     const suyos = dePdv.get(p.task_id) ?? [];
     if (q.cerrados || !suyos.some((a) => servicios.has(a.task_id))) return true;
     return suyos.some((a) => !servicios.has(a.task_id) && !CERRADOS.includes(a.estado));
   };
-  const orden = (await estadosPec(db)).map((e) => e.status);
-  const nps = await npsDe(db, conPedido);
-  const totales = await bultosDePdvs(db, pdvs.map((p) => p.task_id));
-  const fotosReales = await fotosRealesDePdvs(db, pdvs.map((p) => p.task_id));
-  const charlas = await mensajesDePedidos(db, user, pdvs.map((p) => p.record_id));
+  const orden = estados.map((e) => e.status);
   const out = pdvs.filter(conTrabajo).map((p) => ({ ...conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [],
     mensajes: (p.record_id && charlas.get(p.record_id)) || null }))
     .sort((a, b) => (a.entrega_real ?? a.entrega_prometida ?? '9999').localeCompare(b.entrega_real ?? b.entrega_prometida ?? '9999') || Number(a.npdv) - Number(b.npdv));
-  return { pdvs: out, ...(await referencias(db)), config: cfg, unidades, puede_editar: puedeEditarProduccion(user) };
+  return { pdvs: out, ...refs, config: cfg, unidades, puede_editar: puedeEditarProduccion(user) };
 }
 
 // A quién se le asigna en Producción (pedido de Rodrigo del 17/11/2026): a las usuarias con perfil Producción que

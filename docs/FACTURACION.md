@@ -174,7 +174,14 @@ con error como antes, para que una persona lo revise.
 Menú **Facturación** (en Operaciones, después de Entregas), con el número de lo que te toca. Todas las facturas en curso, cada una con quién tiene
 la pelota, en pestañas: **Te toca** (aprobar, contestar una pregunta o un error sin grabar), **Esperando aprobación** (la pediste
 y la tiene que aprobar otro: dice quién), **Con el agente** (en cola, revisando, aprobada o emitiendo), **En espera** (un
-bloqueo, y quién lo resuelve), **Emitidas hoy** y **Con error** (últimos 7 días, solo si es la última solicitud del pedido: si después se pidió de nuevo, no aparece). Tocando la fila se abre el pedido.
+bloqueo, y quién lo resuelve), **Emitidas** y **Con error** (últimos 7 días, solo si es la última solicitud del pedido: si después se pidió de nuevo,
+o el pedido ya se facturó —tiene factura adjunta o Finnegans dice que no queda nada por facturar—, no aparece). Tocando la fila se abre el pedido.
+
+**Emitidas** (17/12/2026; antes «Emitidas hoy»): todas las facturas ya emitidas, de cualquier fecha, sacadas de las facturas
+adjuntas a los pedidos: las que emitió el agente («Emitida desde el Hub») y las que se hicieron directo en Finnegans y trajo el
+sincronizador («Emitida directo en Finnegans»). **Todas** suma las en curso y las emitidas. Filtro «Fecha de factura» (arranca
+en todas las fechas; `desde`/`hasta` en la ruta y el conector); sin fechas vienen las 1000 más nuevas y un aviso dice cuántas
+hay. Ojo: las de FP DEMO hechas por fuera del Hub no aparecen, porque el sincronizador solo adjunta facturas con CAE.
 
 Quién ve qué: quienes aprueban y los administradores, todas; el resto (Comercial, Back office), las que pidieron y las de sus
 pedidos, con el mismo alcance de «Qué ve». Producción, Logística y Marketing no tienen el menú.

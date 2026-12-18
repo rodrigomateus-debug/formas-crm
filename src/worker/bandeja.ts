@@ -7,18 +7,9 @@ import { pendientesDeRespuesta } from './darwin';
 import { assertActividadVisible } from './alcance';
 import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos';
 
-// Prioridades: lo que le toca a cada uno (pedido de Rodrigo del 18/12/2026; docs/PRIORIDADES.md).
-//
-// Junta lo que le toca a la persona, con un semáforo y una acción recomendada en cada ítem, para la app «Prioridades»
-// (aparte del Hub) y para Claude. No suma pantallas ni tablas al Hub (Rodrigo, 18/12: «ya tenemos tareas… que se resuelvan
-// en todos lados»): arma los ítems al pedirlos desde lo que ya existe, y cada botón usa la función de siempre (cerrar o
-// mover una tarea pasa por updateActivity con los mismos controles que PATCH /activities/:id), así queda hecho en el Hub.
-//
-// Parte 1: la pestaña Tareas (sus tareas vencidas, de hoy y de los próximos 7 días, y los WhatsApp que esperan respuesta).
-// Las Decisiones, delegar y los Números vienen en los PRs siguientes del plan.
-//
-// Semáforo (regla fija, nunca la IA): rojo = vencido, vence hoy o un cliente esperando; amarillo = vence en 1 a 3 días
-// hábiles; verde = más adelante. Días hábiles con los feriados del cronograma (ncPlazos.ts).
+// Prioridades: lo que le toca a cada uno, para la app /prioridades y el conector (docs/PRIORIDADES.md). No guarda nada:
+// arma los ítems desde las tareas y Darwin, y los botones usan updateActivity como Tareas.
+// Semáforo (regla fija): rojo = vencida, vence hoy o cliente esperando; amarillo = vence en 1 a 3 días hábiles; verde = después.
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 
@@ -28,18 +19,15 @@ export interface Accion { clave: AccionClave; etiqueta: string; link?: string }
 export interface ItemBandeja {
   clave: string;
   tipo: 'tarea' | 'whatsapp';
-  pestana: 'tareas';
   semaforo: Semaforo;
   titulo: string;
   detalle: string;
   vence_at: string | null;
-  link: string | null;      // ruta del Hub (empieza con /) o dirección de afuera (Darwin)
+  link: string | null;
   registro: { id: number; type: string; name: string } | null;
   acciones: Accion[];
   recomendada: AccionClave;
-  recomendacion: string;    // la recomendación en palabras («Hacela hoy»)
-  por_que: string;          // por qué se recomienda esa acción
-  orden: number;
+  recomendacion: string;
 }
 
 const SEMAFORO_ORDEN: Record<Semaforo, number> = { rojo: 0, amarillo: 1, verde: 2 };
@@ -48,17 +36,15 @@ const fechaCorta = (dia: string) => { const d = new Date(`${dia}T12:00:00Z`); re
 const horaBA = (iso: string) => new Date(Date.parse(iso) - 3 * 3600_000).toISOString().slice(11, 16);
 const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
 
-// La bandeja de `user` (por ahora, solo la propia). `ctx` es el de quien pide: las tareas salen con su alcance.
 export async function armarBandeja(db: D1Database, ctx: Ctx) {
   const user = ctx.user;
   const fer = await feriados(db);
   const hoy = hoyBA();
-  const items: ItemBandeja[] = [];
+  const items: Array<ItemBandeja & { orden: number }> = [];
 
-  // 1. Tareas: las suyas y en las que colabora, abiertas, vencidas o que vencen en los próximos 7 días.
-  const tareas = await listTasks(db, ctx, { owner: user.id, participa: true, status: 'open', due: 'week', limit: 150 });
+  // Tareas suyas o en las que colabora, abiertas, vencidas o de los próximos 7 días (500 es el tope de listTasks).
+  const tareas = await listTasks(db, ctx, { owner: user.id, participa: true, status: 'open', due: 'week', limit: 500 });
   for (const t of tareas.results as Array<Record<string, any>>) {
-    const clave = `tarea:${t.id}`;
     if (!t.due_at) continue;
     const dia = hoyBA(new Date(t.due_at));
     let semaforo: Semaforo; let detalle: string;
@@ -66,7 +52,9 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
       const atraso = Math.max(1, habilesEntre(dia, hoy, fer));
       semaforo = 'rojo'; detalle = `Vencida hace ${plural(atraso, 'día hábil', 'días hábiles')}`;
     } else if (dia === hoy) {
-      semaforo = 'rojo'; detalle = horaBA(t.due_at) === '09:00' || horaBA(t.due_at) === '00:00' ? 'Vence hoy' : `Vence hoy a las ${horaBA(t.due_at)}`;
+      const hora = horaBA(t.due_at);
+      // 9:00 es la hora que pone «Posponer» y 00:00 la de las tareas sin hora: no se muestran.
+      semaforo = 'rojo'; detalle = hora === '09:00' || hora === '00:00' ? 'Vence hoy' : `Vence hoy a las ${hora}`;
     } else {
       const faltan = habilesEntre(hoy, dia, fer);
       semaforo = faltan <= 3 ? 'amarillo' : 'verde';
@@ -74,39 +62,33 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
     }
     const reg = (t.links ?? [])[0] ?? null;
     items.push({
-      clave, tipo: 'tarea', pestana: 'tareas', semaforo,
+      clave: `tarea:${t.id}`, tipo: 'tarea', semaforo,
       titulo: t.subject || 'Tarea sin título',
       detalle: reg ? `${detalle} · ${reg.name}` : detalle,
       vence_at: t.due_at, link: `/tasks?tarea=${t.id}`, registro: reg,
       acciones: [{ clave: 'hecho', etiqueta: 'Ya la hice' }, { clave: 'posponer', etiqueta: 'Posponer' }, { clave: 'abrir', etiqueta: 'Abrir', link: `/tasks?tarea=${t.id}` }],
       recomendada: 'hecho',
-      recomendacion: semaforo === 'verde' ? 'Sacala antes de que se junte' : 'Hacela hoy',
-      por_que: semaforo === 'rojo' ? (dia < hoy ? 'Ya venció: es lo primero.' : 'Vence hoy.')
-        : semaforo === 'amarillo' ? 'Vence en pocos días: mejor sacarla ahora.' : 'Tiene tiempo, pero ya la podés ir cerrando.',
+      recomendacion: semaforo === 'rojo' ? 'Hacela hoy' : 'Hacela esta semana',
       orden: Date.parse(t.due_at) - (t.priority === 'high' ? 86_400_000 : 0),
     });
   }
 
-  // 2. WhatsApp que esperan respuesta (Darwin): conversaciones suyas (asignadas a ella o de sus contactos) donde el cliente
-  // escribió hace más de 24 horas y nadie le contestó. Se resuelve contestando en Darwin: sale sola cuando le contestan.
-  const wa = await pendientesDeRespuesta(db, user, 24);
+  // WhatsApp de Darwin asignados a la persona o de sus contactos, sin contestar hace más de 24 horas. Salen solos al contestar.
+  const wa = await pendientesDeRespuesta(db, user, 24, user.id);
   for (const p of wa.pendientes as Array<Record<string, any>>) {
-    if (p.asignada_user_id !== user.id && p.owner_id !== user.id) continue;
-    const clave = `whatsapp:${p.conversation_id}`;
     const huella = String(p.ultima_respuesta_cliente);
-    const horas = Math.max(24, Math.round((Date.now() - Date.parse(huella)) / 3600_000));
+    const horas = Math.round((Date.now() - Date.parse(huella)) / 3600_000);
     const espera = horas >= 48 ? plural(Math.floor(horas / 24), 'día', 'días') : `${horas} horas`;
     const quien = p.contacto || p.titulo || 'Un cliente';
     items.push({
-      clave, tipo: 'whatsapp', pestana: 'tareas', semaforo: 'rojo',
+      clave: `whatsapp:${p.conversation_id}`, tipo: 'whatsapp', semaforo: 'rojo',
       titulo: `Contestarle a ${quien} por WhatsApp`,
-      detalle: `Escribió hace ${espera} y nadie le contestó`,
+      detalle: `Escribió hace ${espera}`,
       vence_at: huella, link: p.link || null,
       registro: p.contact_id ? { id: p.contact_id, type: 'contact', name: p.contacto ?? quien } : null,
       acciones: p.link ? [{ clave: 'abrir', etiqueta: 'Contestar en Darwin', link: p.link }] : [],
       recomendada: 'abrir',
-      recomendacion: p.link ? 'Contestale hoy desde Darwin' : 'Contestale hoy',
-      por_que: 'Un cliente esperando respuesta es lo que más rápido se enfría. Sale de acá cuando le contestan.',
+      recomendacion: 'Contestale hoy',
       orden: Date.parse(huella),
     });
   }
@@ -114,10 +96,7 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
   items.sort((a, b) => SEMAFORO_ORDEN[a.semaforo] - SEMAFORO_ORDEN[b.semaforo] || a.orden - b.orden);
   const cuenta = { rojo: 0, amarillo: 0, verde: 0 } as Record<Semaforo, number>;
   for (const it of items) cuenta[it.semaforo]++;
-  return {
-    pestanas: [{ clave: 'tareas', nombre: 'Tareas', total: items.length, rojos: cuenta.rojo }],
-    items, semaforo: cuenta, hoy,
-  };
+  return { items: items.map(({ orden: _, ...it }) => it), semaforo: cuenta, hoy };
 }
 
 // Posponer: «manana» (el próximo día hábil), «lunes» (el próximo lunes hábil) o una fecha YYYY-MM-DD futura. A las 9 de
@@ -126,7 +105,7 @@ export async function fechaPosponer(db: D1Database, hasta: unknown) {
   const fer = await feriados(db);
   const hoy = hoyBA();
   let dia: string;
-  if (hasta == null || hasta === '' || hasta === 'manana' || hasta === 'mañana') dia = sumarHabiles(hoy, 1, fer);
+  if (hasta == null || hasta === 'manana') dia = sumarHabiles(hoy, 1, fer);
   else if (hasta === 'lunes') {
     let d = Date.parse(`${hoy}T12:00:00Z`);
     do d += 86_400_000; while (new Date(d).getUTCDay() !== 1);
@@ -139,10 +118,9 @@ export async function fechaPosponer(db: D1Database, hasta: unknown) {
   return { dia, iso: `${dia}T12:00:00.000Z` };   // 9:00 en Buenos Aires
 }
 
-// Por ahora se posponen y se dan por hechas solo las tareas (lo demás se resuelve en su lugar: un WhatsApp, contestándolo).
 function tareaDe(clave: unknown) {
   const m = typeof clave === 'string' ? /^tarea:(\d+)$/.exec(clave) : null;
-  if (!m) throw new HttpError(400, 'Solo las tareas se posponen o se dan por hechas desde acá (clave «tarea:123»); lo demás se resuelve en su lugar.');
+  if (!m) throw new HttpError(400, 'Solo se pueden posponer o dar por hechas las tareas (clave «tarea:123»).');
   return m[1];
 }
 
@@ -164,7 +142,6 @@ export async function posponer(db: D1Database, ctx: Ctx, clave: unknown, hasta: 
   return { ok: true, clave, hasta: f.dia };
 }
 
-// «Ya la hice»: la tarea queda completada, como tildarla en Tareas.
 export async function resolver(db: D1Database, ctx: Ctx, clave: unknown) {
   canWrite(ctx);
   const id = tareaDe(clave);
@@ -176,12 +153,6 @@ export async function resolver(db: D1Database, ctx: Ctx, clave: unknown) {
 export const bandejaApi = new Hono<App>();
 
 bandejaApi.get('/bandeja', async (c) => c.json(await armarBandeja(c.env.DB, c.get('ctx'))));
-
-// Para el número del menú: cuántos rojos hay.
-bandejaApi.get('/bandeja/cuantos', async (c) => {
-  const b = await armarBandeja(c.env.DB, c.get('ctx'));
-  return c.json({ rojos: b.semaforo.rojo, total: b.items.length });
-});
 
 bandejaApi.post('/bandeja/posponer', async (c) => {
   const body = await c.req.json<{ clave?: string; hasta?: string }>().catch(() => ({} as { clave?: string; hasta?: string }));

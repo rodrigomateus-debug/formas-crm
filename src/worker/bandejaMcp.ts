@@ -1,8 +1,7 @@
 import type { Ctx, Env, User } from './env';
 import { llamarApi, type Exec } from './mcpPuente';
 
-// Prioridades desde Claude (bandeja.ts, docs/PRIORIDADES.md): lo mismo que usa la app «Prioridades». Pasan por las mismas rutas que la pantalla (mcpPuente.ts),
-// así tienen los mismos permisos: cada uno ve y maneja su propia bandeja. Depósito no la tiene (api.ts la corta).
+// Prioridades desde Claude (bandeja.ts): por las mismas rutas que la app, con los mismos permisos (mcpPuente.ts).
 
 interface Tool {
   name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean; ver?: (u: User) => boolean;
@@ -14,30 +13,28 @@ const CLAVE = { type: 'string', description: 'La clave de la tarea, como la devu
 export const BANDEJA_TOOLS: Tool[] = [
   {
     name: 'bandeja',
-    description: 'Prioridades (lo mismo que la app «Prioridades»): lo que le toca a quien usa el conector, ordenada por urgencia. Pestaña Tareas: sus tareas vencidas, de hoy y de los próximos 7 días '
-      + '(también las que colabora) y los WhatsApp de Darwin donde un cliente suyo espera respuesta hace más de 24 horas. Cada ítem trae `semaforo` '
-      + '(rojo: vencido, vence hoy o un cliente esperando; amarillo: vence en 1 a 3 días hábiles; verde: más adelante), `detalle`, las `acciones` posibles, '
-      + 'la `recomendada` (clave de la acción) con `recomendacion` (en palabras) y `por_que`, y `link` (ruta del Hub o la conversación en Darwin). Un WhatsApp sale solo cuando le contestan. '
-      + 'Para armarle el día a alguien, empezá por acá y proponele la acción recomendada de los rojos.',
+    description: 'Pendientes de quien usa el conector, por urgencia (lo mismo que la app /prioridades): sus tareas abiertas vencidas o de los próximos 7 días '
+      + '(también las que colabora) y los WhatsApp de Darwin de sus clientes sin contestar hace más de 24 horas. Cada ítem trae `semaforo` '
+      + '(rojo: vencida, vence hoy o cliente esperando; amarillo: vence en 1 a 3 días hábiles; verde: después), `detalle`, `acciones`, '
+      + '`recomendada` (clave de la acción) con `recomendacion`, y `link`. Un WhatsApp sale solo cuando le contestan en Darwin.',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env, base, exec) => {
       const r = await llamarApi(env, ctx, exec, 'GET', '/bandeja');
-      // Los links del Hub, completos para abrirlos desde Claude.
       for (const it of r.items ?? []) if (typeof it.link === 'string' && it.link.startsWith('/')) it.link = `${base}${it.link}`;
       return r;
     },
   },
   {
     name: 'bandeja_posponer',
-    description: 'Prioridades: pospone una tarea de la bandeja moviéndole el vencimiento (lo mismo que en Tareas). '
+    description: 'Pospone una tarea de `bandeja` moviéndole el vencimiento en Tareas. '
       + '`hasta`: «manana» (el próximo día hábil, por defecto), «lunes» o una fecha YYYY-MM-DD; queda para las 9.',
     inputSchema: { type: 'object', properties: { clave: CLAVE, hasta: { type: 'string' } }, required: ['clave'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/posponer', { body: { clave: a.clave, hasta: a.hasta } }),
   },
   {
     name: 'bandeja_resolver',
-    description: 'Prioridades: da por hecha una tarea de la bandeja: queda completada, como tildarla en Tareas. Usalo cuando la persona confirme que ya la hizo.',
+    description: 'Da por hecha una tarea de `bandeja` (la completa en Tareas). Solo cuando la persona confirme que ya la hizo.',
     inputSchema: { type: 'object', properties: { clave: CLAVE }, required: ['clave'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/resolver', { body: { clave: a.clave } }),
   },

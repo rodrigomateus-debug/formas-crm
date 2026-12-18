@@ -427,8 +427,8 @@ export async function buscarConsultas(db: D1Database, user: User, f: FiltroConsu
 }
 
 // Conversaciones que Maru ya pasó a una vendedora donde el cliente escribió después de la última respuesta del equipo y no
-// se le contestó en `horas` (por defecto 24). Ventas ve las suyas.
-export async function pendientesDeRespuesta(db: D1Database, user: User, horas = 24) {
+// se le contestó en `horas` (por defecto 24). Ventas ve las suyas. Con `soloDe`, solo las asignadas a esa persona o de sus contactos.
+export async function pendientesDeRespuesta(db: D1Database, user: User, horas = 24, soloDe?: number) {
   const limite = new Date(Date.now() - horas * 3600_000).toISOString();
   const { results } = await db.prepare(`SELECT dc.conversation_id, dc.titulo, dc.link, dc.asignada_a, dc.asignada_user_id, dc.asignada_at, dc.ultima_respuesta_cliente,
       dc.ultima_actividad_equipo, dc.contact_id, ct.name AS contacto, ct.owner_id
@@ -439,7 +439,8 @@ export async function pendientesDeRespuesta(db: D1Database, user: User, horas = 
       AND (dc.cerrada_at IS NULL OR dc.cerrada_at < dc.ultima_respuesta_cliente)
       AND (dc.contact_id IS NULL OR ${visibleSql('ct', user)})
       ${ladoComercial(user) ? `AND (dc.asignada_user_id IN ${propiosSql(user)} OR ct.owner_id IN ${propiosSql(user)})` : ''}
-    ORDER BY dc.ultima_respuesta_cliente LIMIT 200`).bind(limite).all<Record<string, unknown>>();
+      ${soloDe ? 'AND (dc.asignada_user_id = ? OR ct.owner_id = ?)' : ''}
+    ORDER BY dc.ultima_respuesta_cliente LIMIT 200`).bind(limite, ...(soloDe ? [soloDe, soloDe] : [])).all<Record<string, unknown>>();
   return { pendientes: results, horas };
 }
 

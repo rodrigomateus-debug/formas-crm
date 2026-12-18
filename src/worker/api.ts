@@ -11,6 +11,7 @@ import { Hono } from 'hono';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, now, OBJECT_TYPES, PROFILES } from './env';
 import { imagenDeJson } from './imagenJson';
+import { motivoNoBorra, asegurarPuedeBorrar, esAdminBorra } from './borrarPropios';
 import { requireRole, canWrite, esSuperadmin, firmaCodigo, newToken, sha256 } from './auth';
 import { Meta } from './meta';
 import {
@@ -559,18 +560,37 @@ api.patch('/records/:type/:id', async (c) => {
   return c.json(rowToRecord(row));
 });
 
+// Borrar (archivar): admin y manager, cualquier registro; el resto, los negocios y pedidos que creó y que todavía no tienen
+// factura, PDV en Producción ni datos de Finnegans (borrarPropios.ts). El GET dice si se puede y por qué no, para la ficha.
+api.get('/records/:type/:id/puede-borrar', async (c) => {
+  const ctx = c.get('ctx');
+  assertType(c.req.param('type'));
+  const id = Number(c.req.param('id'));
+  await registroVisible(c, id);
+  const motivo = await motivoNoBorra(c.env.DB, ctx, id);
+  return c.json({ puede: !motivo, motivo });
+});
+
 api.delete('/records/:type/:id', async (c) => {
   const ctx = c.get('ctx');
-  requireRole(ctx, 'admin', 'manager');
   assertType(c.req.param('type'));
-  await archiveRecords(c.env.DB, ctx, [Number(c.req.param('id'))]);
+  const id = Number(c.req.param('id'));
+  await registroVisible(c, id);
+  await asegurarPuedeBorrar(c.env.DB, ctx, id);
+  await archiveRecords(c.env.DB, ctx, [id]);
   return c.json({ ok: true });
 });
 
+// Restaurar: admin y manager, o quien lo creó (para deshacer un borrado propio).
 api.post('/records/:type/:id/restore', async (c) => {
   const ctx = c.get('ctx');
-  requireRole(ctx, 'admin', 'manager');
-  await restoreRecord(c.env.DB, ctx, Number(c.req.param('id')));
+  const id = Number(c.req.param('id'));
+  if (!esAdminBorra(ctx)) {
+    canWrite(ctx);
+    const r = await getRow(c.env.DB, id);
+    if (r.created_by !== ctx.user.id || !['deal', 'order'].includes(r.object_type)) throw new HttpError(403, 'Lo restaura quien lo creó o un administrador.');
+  }
+  await restoreRecord(c.env.DB, ctx, id);
   return c.json({ ok: true });
 });
 
@@ -584,9 +604,15 @@ api.post('/records/:type/batch', async (c) => {
   const ids = [...new Set((body.ids ?? []).map(Number).filter(Number.isInteger))];
   if (ids.length > 200) throw new HttpError(400, 'Mandá hasta 200 registros por vez.');
   if (body.archive) {
-    requireRole(ctx, 'admin', 'manager');
-    for (const id of ids) await registroVisible(c, id);
-    return c.json({ archived: await archiveRecords(c.env.DB, ctx, ids), failed: [] });
+    // Admin y manager borran todo; el resto, lo suyo (borrarPropios.ts): lo que no puede se informa con el motivo.
+    const ok: number[] = [];
+    const failed: Array<{ id: number; name?: string; error: string }> = [];
+    for (const id of ids) {
+      const row = await registroVisible(c, id);
+      const motivo = await motivoNoBorra(c.env.DB, ctx, id);
+      if (motivo) failed.push({ id, name: row.name, error: motivo }); else ok.push(id);
+    }
+    return c.json({ archived: await archiveRecords(c.env.DB, ctx, ok), failed });
   }
   if (type === 'order' && !body.task) await confirmarAnulacion(c, ids, body.props);
   const failed: Array<{ id: number; name?: string; error: string; missing?: string[] }> = [];

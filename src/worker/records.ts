@@ -41,6 +41,7 @@ export interface RecordRow {
   updated_at: string;
   source: string;
   source_detail: string | null;
+  created_by?: number | null;
   archived: number;
 }
 
@@ -52,6 +53,7 @@ export interface CrmRecord {
   created_at: string;
   updated_at: string;
   archived: boolean;
+  created_by?: number | null;   // quien lo creó (borrarPropios.ts: puede borrar sus negocios y pedidos)
 }
 
 const FREE_MAIL = new Set([
@@ -233,6 +235,7 @@ export function rowToRecord(row: RecordRow): CrmRecord {
     created_at: row.created_at,
     updated_at: row.updated_at,
     archived: !!row.archived,
+    created_by: row.created_by ?? null,
   };
 }
 

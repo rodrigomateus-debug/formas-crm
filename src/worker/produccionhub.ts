@@ -9,6 +9,7 @@ import { tareaPostEntrega } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
 import { OutOfBudget, type Budget } from './budget';
+import { ETAPAS_CON_PRODUCCION, SIN_PDV_SQL } from './pedidosSinPdv';
 
 // El Hub como fuente de Producción (pedido de Rodrigo del 07/12/2026: desde el 09/12 Producción trabaja solo en el Hub).
 // Con la réplica a ClickUp apagada (Configuración de Producción, `replica_clickup`):
@@ -127,20 +128,33 @@ export async function salidaLocal(db: D1Database, recordId: number, action: stri
 // Arrancan en «ingreso de pedido», o en «pdv» si el pedido ya está listo para producción. De a pocos por corrida.
 // `budget`: el tope de consultas de quien lo llama (el botón «Traer pedidos nuevos», produccionSincro.ts): si se acaba,
 // los que faltan quedan para la próxima corrida y `quedan` lo dice.
-// Los más nuevos primero (por id, que es el orden en que entraron al Hub, no la fecha del pedido de Finnegans): un pedido
-// que no tiene productos se vuelve a revisar en cada corrida y, con el orden viejo (created_at de menor a mayor), esos
-// tapaban a los recién traídos y «Traer pedidos nuevos» no les armaba el PDV.
-export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget) {
+// Desde el día del corte entero, no desde la hora: Finnegans da de alta los pedidos con su fecha a las 12:00 UTC
+// (created_at = fecha_pedido al mediodía) y la réplica se apagó el 10/12/2026 a las 12:08 UTC, así que los pedidos del
+// 10/12 que entraron después quedaban «viejos» y sin PDV en ningún lado (PDV 32041, 18/12). Los de ese día que ya tienen
+// su PDV de ClickUp no se repiten: los filtra el NOT EXISTS.
+// Red de seguridad (pedido de Rodrigo del 18/12/2026: «que no vuelva a pasar»): además, cualquier pedido en «Listo para
+// producción» o más adelante sin PDV, aunque sea de antes del corte (de los últimos 180 días), porque ya lo están
+// esperando. Lo que igual quede afuera (sin N° de PDV, sin unidad, sin productos) lo muestra el chequeo de Salud del Hub
+// «pedido_sin_pdv» (chequeos.ts), que mira la guardia todos los días.
+// Los que ya tienen productos leídos van primero: un pedido sin productos se vuelve a revisar en cada corrida y, si hay
+// muchos, tapaban a los que sí se pueden armar.
+export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget, ids?: number[]) {
   const db = env.DB;
   const cfg = await produccionConfig(db);
   if (cfg.replica_clickup || !cfg.hub_desde) return { skipped: 'La réplica a ClickUp está prendida: los PDV vienen de ClickUp.' };
+  // Con `ids` (el «Arreglar» del chequeo), esos pedidos aunque no entren por fecha.
+  const cuales = ids ? `r.id IN (SELECT value FROM json_each(?5))`
+    : `(r.created_at >= substr(?1, 1, 10) OR (COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') IN (SELECT value FROM json_each(?5))
+        AND r.created_at >= datetime('now', '-180 days')))`;
   const { results } = await db.prepare(`SELECT r.id, r.name, r.owner_id, r.props FROM records r
-    WHERE r.object_type = 'order' AND r.archived = 0 AND r.created_at >= ?1
+    WHERE ${SIN_PDV_SQL} AND ${cuales}
       AND json_extract(r.props, '$.pdv_finnegans') IS NOT NULL AND json_extract(r.props, '$.pedido_finnegans') IS NOT NULL
       AND upper(json_extract(r.props, '$.unidad_de_negocio')) IN (SELECT value FROM json_each(?2))
       AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') NOT IN (SELECT value FROM json_each(?3))
-      AND NOT EXISTS (SELECT 1 FROM produccion p WHERE p.record_id = r.id AND p.es_pdv = 1)
-    ORDER BY r.id DESC LIMIT ?4`).bind(cfg.hub_desde, JSON.stringify(UNIDADES_PEC), JSON.stringify([STAGE.anulado, STAGE.entregado]), limite)
+    ORDER BY EXISTS (SELECT 1 FROM line_items li WHERE li.record_id = r.id) DESC, r.id DESC LIMIT ?4`)
+    // ?5: los ids con `ids`; las etapas sin. ?1 (el corte) no se usa con `ids`.
+    .bind(...(ids ? [null, JSON.stringify(UNIDADES_PEC), JSON.stringify([STAGE.anulado, STAGE.entregado]), limite, JSON.stringify(ids)]
+      : [cfg.hub_desde, JSON.stringify(UNIDADES_PEC), JSON.stringify([STAGE.anulado, STAGE.entregado]), limite, JSON.stringify(ETAPAS_CON_PRODUCCION)]))
     .all<{ id: number; name: string; owner_id: number | null; props: string }>();
   let creados = 0, sinProductos = 0, cortado = false;
   for (const r of results) {

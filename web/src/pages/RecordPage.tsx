@@ -4,7 +4,7 @@ import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
-  soloMira,
+  soloMira, puedeIntentarBorrar,
 } from '../lib';
 import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
 import { MostrarOcultar } from '../botones';
@@ -67,7 +67,7 @@ export default function RecordPage() {
       <div className="record">
         <aside className="left"><LeftPanel type={type} record={record} associations={associations} onChange={refresh} produccion={data.data.produccion} soloVer={data.data.solo_ver} /></aside>
         <section className="center">
-          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. {!real_user && ['admin', 'manager'].includes(yo.role) && <RestoreButton type={type} id={record.id} onDone={refresh} />}</div>}
+          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. {!real_user && puedeIntentarBorrar(yo, type, record) && <RestoreButton type={type} id={record.id} onDone={refresh} />}</div>}
           {type === 'deal' && <StageBar record={record} onChange={refresh} />}
           {/* En pantallas angostas (menos de 1200 px) la columna derecha baja al final de la página, debajo de toda la
               historia, y el recuadro de Facturación no se veía (07/12/2026: a una admin con notebook no le aparecía
@@ -276,10 +276,16 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
                 catch (e) { toast((e as Error).message, true); }
               },
             }] : []),
-            ...(!meta.real_user && ['admin', 'manager'].includes(meta.me.role) && !record.archived ? [{
+            // Borrar: admin y manager, cualquiera; el resto, los negocios y pedidos que creó (borrarPropios.ts). Si el pedido ya
+            // tiene factura, PDV en Producción o datos de Finnegans, se avisa por qué no y qué hacer en vez de borrar.
+            ...(!meta.real_user && puedeIntentarBorrar(meta.me, type, record) && !record.archived ? [{
               label: 'Borrar', icon: 'trash', danger: true, onClick: async () => {
-                if (!confirm(`¿Borrar «${record.name}»? Se puede restaurar.`)) return;
-                await http('DELETE', `/records/${type}/${record.id}`); toast('Borrado'); navigate(`/${OBJECTS[type].path}`);
+                try {
+                  const p = await http<{ puede: boolean; motivo: string | null }>('GET', `/records/${type}/${record.id}/puede-borrar`);
+                  if (!p.puede) { alert(p.motivo ?? 'No se puede borrar.'); return; }
+                  if (!confirm(`¿Borrar «${record.name}»? Se puede restaurar.`)) return;
+                  await http('DELETE', `/records/${type}/${record.id}`); toast('Borrado'); navigate(`/${OBJECTS[type].path}`);
+                } catch (e) { toast((e as Error).message, true); }
               },
             }] : []),
           ]} /></div>

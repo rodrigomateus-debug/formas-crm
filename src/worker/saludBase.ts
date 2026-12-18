@@ -3,7 +3,8 @@ import type { Ctx, Env } from './env';
 import { now } from './env';
 import { requireRole } from './auth';
 import { probarIntegraciones } from './saludIntegraciones';
-import { LIMITE_BYTES, evaluarBase, pisadas, consultaParaPlan, tablasRecorridas, type Consulta, type Corrida, type Historia, type Informe, type Sobrecargas, type Externo } from './saludBaseCalc';
+import { lista as listaChequeos } from './chequeos';
+import { LIMITE_BYTES, evaluarBase, pisadas, consultaParaPlan, tablasRecorridas, type Consulta, type Corrida, type Historia, type Informe, type Sobrecargas, type Externo, alertasOtras, riesgo, frenteDe, FRENTES, type Frente, type OtrasPartes } from './saludBaseCalc';
 
 export { LIMITE_BYTES };
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -200,7 +201,59 @@ saludBaseApi.post('/salud/base', async (c) => {
   }].slice(-DIAS_HISTORIA);
   await db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(CLAVE, JSON.stringify({ ultimo: informe, historia: nueva })).run();
   const r = await respuesta(c.env);
-  return c.json({ ok: true, semaforo: r.semaforo, alertas: r.alertas });
+  const porcentaje = await anotarRiesgo(c.env);
+  return c.json({ ok: true, semaforo: r.semaforo, alertas: r.alertas, riesgo: porcentaje });
+});
+
+// ---------- El resumen único (PR C): las cinco partes juntas y el riesgo de falla en 7 días ----------
+
+async function otrasPartes(db: D1Database): Promise<OtrasPartes> {
+  const h = await db.prepare("SELECT value FROM settings WHERE key = 'salud_humo'").first<{ value: string }>();
+  const e = await db.prepare(`SELECT SUM(resuelto_at IS NULL) AS abiertos, SUM(resuelto_at IS NULL AND ultima >= ?1) AS ultimas_24h,
+      SUM(reabierto_at IS NOT NULL AND resuelto_at IS NULL) AS reaparecidos FROM hub_errores`).bind(new Date(Date.now() - 86_400_000).toISOString())
+    .first<{ abiertos: number | null; ultimas_24h: number | null; reaparecidos: number | null }>();
+  const ch = await listaChequeos(db);
+  return {
+    humo: h ? JSON.parse(h.value) : null,
+    errores: { abiertos: e?.abiertos ?? 0, ultimas_24h: e?.ultimas_24h ?? 0, reaparecidos: e?.reaparecidos ?? 0 },
+    chequeos: ch.map((x) => ({ clave: x.clave, titulo: x.titulo, cantidad: x.cantidad })),
+  };
+}
+
+export async function resumenSalud(env: Env) {
+  const base = await respuesta(env);
+  const otras = await otrasPartes(env.DB);
+  const alertas = [...base.alertas, ...alertasOtras(otras)].sort((a, b) => (a.nivel === b.nivel ? 0 : a.nivel === 'rojo' ? -1 : 1));
+  const r = riesgo(alertas);
+  const frentes = (Object.keys(FRENTES) as Frente[]).map((f) => {
+    const av = alertas.filter((a) => frenteDe(a.clave) === f);
+    return { clave: f, nombre: FRENTES[f], estado: av.some((a) => a.nivel === 'rojo') ? 'rojo' : av.length ? 'amarillo' : 'verde', avisos: av.length };
+  });
+  const { historia } = await leer(env.DB);
+  const ayer = [...historia].reverse().find((h) => h.dia < new Date().toISOString().slice(0, 10) && h.riesgo != null);
+  return {
+    riesgo: r.porcentaje, riesgoAyer: ayer?.riesgo ?? null, motivos: r.motivos, frentes, alertas,
+    semaforo: alertas.some((a) => a.nivel === 'rojo') ? 'rojo' : alertas.length ? 'amarillo' : 'verde',
+    informeAt: base.informe?.at ?? null, humo: otras.humo ? { ok: otras.humo.ok, at: otras.humo.at } : null, errores: otras.errores,
+    historia: historia.filter((h) => h.riesgo != null).map((h) => ({ dia: h.dia, riesgo: h.riesgo })),
+  };
+}
+
+// Deja el riesgo del día en la historia (una vez por día, al llegar el informe).
+async function anotarRiesgo(env: Env) {
+  const { porcentaje } = riesgo((await resumenSalud(env)).alertas);
+  const v = await leer(env.DB);
+  const dia = new Date().toISOString().slice(0, 10);
+  const h = v.historia.find((x) => x.dia === dia);
+  if (!h) return porcentaje;
+  h.riesgo = porcentaje;
+  await env.DB.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(CLAVE, JSON.stringify(v)).run();
+  return porcentaje;
+}
+
+saludBaseApi.get('/salud/resumen', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await resumenSalud(c.env));
 });
 
 saludBaseApi.get('/salud/base', async (c) => {

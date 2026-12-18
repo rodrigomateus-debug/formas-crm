@@ -168,7 +168,7 @@ export default function SolidezBase() {
   const [clase, texto] = SEMAFORO[d?.semaforo ?? 'verde'];
   const uso = inf?.base.bytes && d ? inf.base.bytes / d.limiteBytes : null;
   return (
-    <div className="panel"><div className="panel-head"><h2>Solidez de la base</h2>{d && <span className={`tag ${clase}`}>{texto}</span>}</div>
+    <div className="panel"><div className="panel-head"><h2>Solidez del Hub</h2>{d && <span className={`tag ${clase}`}>{texto}</span>}</div>
       <div className="panel-body stack">
         <p className="small muted" style={{ margin: 0 }}>
           Para ver venir los problemas de la base antes de que aparezca «mucha carga»: consultas pesadas o sin índice, tablas que crecen rápido, el tamaño
@@ -218,5 +218,42 @@ export default function SolidezBase() {
         </>}
       </div>
     </div>
+  );
+}
+
+// ---------- Arriba de todo: el riesgo de falla en 7 días y los 7 frentes (PR C) ----------
+
+interface Resumen {
+  riesgo: number; riesgoAyer: number | null; semaforo: 'verde' | Nivel; informeAt: string | null;
+  motivos: Array<{ titulo: string; aporte: number }>;
+  frentes: Array<{ clave: string; nombre: string; estado: 'verde' | Nivel; avisos: number }>;
+}
+
+export function RiesgoHub() {
+  const r = useAsync(() => http<Resumen>('GET', '/salud/resumen'), []);
+  const d = r.data;
+  if (r.error) return <div className="small" style={{ color: 'var(--bad)' }}>{r.error}</div>;
+  if (!d) return null;
+  const color = d.riesgo >= 30 ? 'var(--bad)' : d.riesgo >= 10 ? 'var(--warn)' : 'var(--ok)';
+  const cambio = d.riesgoAyer == null ? null : d.riesgo - d.riesgoAyer;
+  return (
+    <div className="panel"><div className="panel-body stack">
+      <div className="row" style={{ gap: 16, alignItems: 'baseline', flexWrap: 'wrap' }}>
+        <span style={{ fontSize: 36, fontWeight: 700, color, lineHeight: 1 }}>{d.riesgo} %</span>
+        <span>de riesgo de que el Hub falle en los próximos 7 días
+          {cambio != null && cambio !== 0 && <span className="small muted"> ({cambio > 0 ? 'subió' : 'bajó'} {Math.abs(cambio)} desde ayer)</span>}</span>
+      </div>
+      {d.motivos.length ? <div className="small">Sobre todo por: {d.motivos.map((m) => m.titulo).join(' · ')}</div>
+        : <div className="small muted">No hay nada que lo empuje para arriba.</div>}
+      <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+        {d.frentes.map((f) => (
+          <span key={f.clave} className={`tag ${f.estado === 'rojo' ? 'bad' : f.estado === 'amarillo' ? 'warn' : 'ok'}`} title={f.avisos ? `${f.avisos} aviso(s)` : 'Bien'}>{f.nombre}{f.avisos ? ` · ${f.avisos}` : ''}</span>
+        ))}
+      </div>
+      <div className="small muted">
+        Junta todo lo de abajo: errores, chequeos de datos, prueba de humo, la base, el servidor, las conexiones y las tareas programadas.
+        Es una estimación que se ajusta con los incidentes reales{d.informeAt ? ` · informe del ${fmtDate(d.informeAt, true)}` : ''}.
+      </div>
+    </div></div>
   );
 }

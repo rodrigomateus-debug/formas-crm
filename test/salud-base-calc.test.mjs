@@ -1,7 +1,7 @@
 // Salud del Hub, parte 5: las cuentas del semáforo de la base (src/worker/saludBaseCalc.ts), sin servidor.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { LIMITE_BYTES, consultaParaPlan, evaluarBase, pisadas, tablasRecorridas } from '../src/worker/saludBaseCalc.ts';
+import { LIMITE_BYTES, alertasOtras, consultaParaPlan, evaluarBase, frenteDe, pisadas, riesgo, tablasRecorridas } from '../src/worker/saludBaseCalc.ts';
 
 const CAMP = '2-59/5 * * * *';
 const AHORA = Date.parse('2026-12-17T08:00:00Z');
@@ -128,4 +128,31 @@ test('desde afuera: Hub caído, publicación fallida, respaldo viejo y certifica
   assert.ok(r.alertas.some((a) => a.clave === 'wf_publicar' && a.nivel === 'rojo'));
   assert.ok(r.alertas.some((a) => a.clave === 'wf_respaldo' && a.nivel === 'amarillo'));
   assert.ok(evaluarBase(inf({ externo: ex({ certVence: '2026-12-20T00:00:00Z' }) }), [], [], CAMP, AHORA).alertas.some((a) => a.clave === 'cert'));
+});
+
+test('riesgo: 0 sin avisos, sube con cada uno, el Hub caído lo dispara y los motivos van ordenados', () => {
+  assert.deepEqual(riesgo([]), { porcentaje: 0, motivos: [] });
+  const am = (clave) => ({ nivel: 'amarillo', clave, titulo: clave, detalle: '' });
+  const ro = (clave) => ({ nivel: 'rojo', clave, titulo: clave, detalle: '' });
+  assert.equal(riesgo([am('crece:x')]).porcentaje, 4);
+  assert.equal(riesgo([am('crece:x'), am('consulta:y')]).porcentaje, 8);   // 1 − 0,96²
+  assert.ok(riesgo([ro('externo_health')]).porcentaje >= 90);
+  const r = riesgo([am('crece:x'), ro('tareas_paradas'), ro('integracion:darwin')]);
+  assert.deepEqual(r.motivos.map((m) => m.titulo), ['tareas_paradas', 'integracion:darwin', 'crece:x']);
+  assert.ok(r.porcentaje < 100);
+});
+
+test('frentes y las otras partes (humo, errores, chequeos)', () => {
+  assert.equal(frenteDe('consulta:SELECT'), 'base');
+  assert.equal(frenteDe('worker_cpu'), 'worker');
+  assert.equal(frenteDe('wf_publicar'), 'publicaciones');
+  assert.equal(frenteDe('cert'), 'acceso');
+  assert.equal(frenteDe('vence:finnegans'), 'integraciones');
+  assert.equal(frenteDe('tareas_paradas'), 'tareas');
+  assert.equal(frenteDe('chequeos'), 'datos');
+  const nada = { humo: { ok: true, at: '2026-12-17T07:30:00Z', fallas: [] }, errores: { abiertos: 2, ultimas_24h: 1, reaparecidos: 0 }, chequeos: [{ clave: 'a', titulo: 'A', cantidad: 0 }] };
+  assert.deepEqual(alertasOtras(nada, AHORA), []);
+  const algo = alertasOtras({ humo: { ok: false, at: '2026-12-17T07:30:00Z', fallas: [{ pagina: '/produccion', problema: 'no cargó' }] },
+    errores: { abiertos: 30, ultimas_24h: 25, reaparecidos: 2 }, chequeos: [{ clave: 'a', titulo: 'A', cantidad: 3 }] }, AHORA);
+  assert.deepEqual(algo.map((a) => [a.clave, a.nivel]), [['humo', 'rojo'], ['errores_reaparecidos', 'amarillo'], ['errores_24h', 'rojo'], ['chequeos', 'amarillo']]);
 });

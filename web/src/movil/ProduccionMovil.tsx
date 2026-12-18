@@ -24,6 +24,7 @@ interface Articulo {
   ingreso_proveedor: string | null; retiro_proveedor: string | null; egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; asignados: number[];
   url: string | null; foto?: string | null; logo?: string | null;
   talle?: string | null; grupo?: string | null;   // una prenda en varios talles es un producto (talles.ts)
+  quitado_fin?: string | null;   // se sacó del pedido en Finnegans (cambiosFinnegans.ts): en el celular se anula eligiendo «Anulado»
 }
 interface Pdv extends Articulo {
   npdv: string | null; unidad: string | null; vendedor: string | null; record_id: number | null; pedido: string | null; owner_id: number | null;
@@ -398,6 +399,7 @@ export function FichaPdv() {
                   {a.entrega_real && <span className={`small${atr ? ' overdue' : ' muted'}`}>Real {dia(a.entrega_real)}</span>}
                 </span>
                 {fechas.length > 0 && <small className="muted m-art-fechas">{fechas.map(([l, f]) => `${l} ${dia(f)}`).join(' · ')}</small>}
+                {a.quitado_fin && !CERRADOS.includes(a.estado) && <span className="m-pill aviso">Quitado en Finnegans: anulalo si ya no va</span>}
                 {a.logo && ['falta', 'textos', 'no_vectorial'].includes(a.logo) && <span className="m-pill aviso">{a.logo === 'falta' ? 'Falta el logo en curvas' : a.logo === 'textos' ? 'Logo con textos sin curvas' : 'Logo no vectorial'}</span>}
               </span>
             </button>

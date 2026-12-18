@@ -453,6 +453,22 @@ ese artículo, un escalón más adentro y plegable. Debajo de su nombre tiene «
   Hub. Los artículos que vienen del pedido de Finnegans no se cambian así.
 - Desde Claude: `produccion_subarticulo` (renombrar, foto, sacar_foto, borrar), con los mismos permisos.
 
+## Productos sacados o sumados en Finnegans (pedido de Rodrigo del 18/12/2026)
+
+Cuando el pedido de venta se cambia en Finnegans después de armado el PDV, el Hub lo ve al releer los renglones (cada 6
+horas, «Sincronizar ahora» o al abrir la ficha del pedido) y no borra nada:
+- Producto sacado que no había arrancado (en «ingreso de pedido» o «pdv») y sin proveedor, impresor, OC ni NP: se anula
+  solo, con la marca «Quitado en Finnegans».
+- Producto sacado con algo avanzado: queda marcado «Quitado en Finnegans» con «Anular» y «Mantener» al lado.
+- Producto sumado: entra como artículo nuevo del mismo PDV, con quien tiene el PDV.
+- Aviso (campanita y mail) a quienes tienen el PDV o esos artículos en Producción (si nadie, a todo el perfil Producción)
+  y al comercial del pedido.
+- La marca la ven todos los que ven Producción y, en la ficha del pedido, todos los que ven el pedido. «Anular» y
+  «Mantener»: solo Producción y administradores (`POST /api/produccion/:task/quitado-finnegans`). En el celular se ve la
+  marca y se anula eligiendo «Anulado».
+- Desde Claude: `produccion_quitado_finnegans` (anular, mantener), con los mismos permisos; `produccion` y `pedido_detalle`
+  traen `quitado_fin`.
+
 ## EOS - KPIs del Inicio comercial (pedido de Rodrigo del 17/12/2026)
 
 Arriba de todo del Inicio, un bloque «EOS - KPIs» por unidad (Formas Shop, NoEstrés y, desde el 17/12, Corporate) con

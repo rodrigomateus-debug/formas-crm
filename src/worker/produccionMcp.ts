@@ -20,6 +20,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE; sin elegir, Formas Shop, Corporate y NoEstres, como al entrar a la pantalla), `creado_desde` y `creado_hasta` (AAAA-MM-DD: solo los PDV creados en ese rango, con la fecha de creación de la pantalla; sin rango, todas las fechas, como la pantalla por defecto), `entrega_desde` y `entrega_hasta` (AAAA-MM-DD: los PDV que se entregan en ese rango, por sus entregas reales, del PDV o de sus productos sin entregar, o si no tiene ninguna la pactada; como el botón «Entrega»), `cerrados` (también los entregados y anulados, todos los creados en ese rango; sin rango, todos), `eventos` (solo los PDV de pedidos que son evento), `para_avanzar` (solo los nuevos sin tomar, como el botón «Nuevos sin tomar»), `con_mensajes` (solo los PDV cuyo pedido tiene mensajes, los de más discusión primero, como el botón «Con mensajes»), `limite` de PDV (default 30). '
       + '`comercial` (id de usuario: los PDV de los pedidos de esa persona; es el dueño del pedido, `owner_id`, el «Comercial» de la pantalla y el «Propietario» de Pedidos), '
       + '`asignado` (id de usuario: los PDV con algo asignado a esa persona de Producción, `asignados_todos`, que son ids de `personas`). '
+      + 'Un artículo con `quitado_fin` (fecha) es uno cuyo producto se sacó del pedido en Finnegans: se resuelve con produccion_quitado_finnegans. '
       + 'Cada PDV trae `evento` (true si el pedido es un evento: el dato clave que Producción ve marcado con «★ Evento»), '
       + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto de «pdv»: la etiqueta «Para avanzar» de la pantalla; '
       + 'deja de serlo cuando un producto pasa a otro estado, asignarse no alcanza), `listo_desde` (desde cuándo espera) y `mensajes` (el «💬 N» de la pantalla: `total`, `conversacion`, `interno` y `ultimo`, la fecha del último; '
@@ -150,6 +151,16 @@ export const PRODUCCION_TOOLS: Tool[] = [
         default: throw new HttpError(400, '`accion`: renombrar, foto, sacar_foto o borrar.');
       }
     },
+  },
+  {
+    name: 'produccion_quitado_finnegans',
+    description: 'Resuelve un artículo marcado «Quitado en Finnegans» (en la herramienta produccion viene con `quitado_fin`: su producto se sacó del pedido '
+      + 'de venta en Finnegans después de armado el PDV). `accion` "anular" lo pasa a anulado (deja de contar en el PDV y en el pedido; la marca queda para saber '
+      + 'por qué) y "mantener" saca la marca y lo deja como está (por ejemplo, si el producto sigue en el pedido con otro renglón). Lo que no había arrancado y no '
+      + 'tenía proveedor, impresor, OC ni NP ya lo anula el Hub solo. Los productos que se suman en Finnegans entran solos como artículos nuevos del PDV. '
+      + 'Antes de anular algo con proveedor u OC, confirmalo con quien pidió. `tarea`: task_id del artículo. Solo Producción y administradores. Devuelve cómo quedó el PDV.',
+    inputSchema: { type: 'object', properties: { tarea: { type: 'string' }, accion: { type: 'string', enum: ['anular', 'mantener'] } }, required: ['tarea', 'accion'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.tarea))}/quitado-finnegans`, { body: { accion: a.accion } }),
   },
   {
     name: 'produccion_agregar_opcion',

@@ -101,6 +101,7 @@ interface Fila {
   orden: number; url: string | null; actualizado: number; codigo: string | null;
   creado: string | null;   // alta de la tarea en ClickUp (date_created), AAAA-MM-DD
   kit_task: string | null;  // la pieza de un kit desglosado: el artículo del kit, del que cuelga en ClickUp (kitsDesglosados)
+  quitado_fin?: string | null;  // cuándo se vio que su renglón ya no está en el pedido de Finnegans (cambiosFinnegans.ts)
 }
 
 // Una fecha de ClickUp (ms) → AAAA-MM-DD en Buenos Aires.
@@ -792,6 +793,8 @@ export interface ArticuloVista {
   kit?: { task_id: string; nombre: string } | null;   // si es una pieza de un kit desglosado: el artículo del kit (kitsDesglosados)
   piezas?: number;   // si es un kit con piezas: cuántas; su estado sale de ellas (estadoDeKit) y no se cambia a mano
   np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (npproveedor.ts)
+  // Se sacó del pedido en Finnegans (cambiosFinnegans.ts): desde cuándo. Producción lo anula con un clic o lo mantiene.
+  quitado_fin?: string | null;
 }
 // Un producto con talles: el nombre sin el talle y lo que se tomó para el logo del producto entero (con el setup una sola
 // vez, aunque el STP lo prorratee en cada talle).
@@ -823,6 +826,7 @@ const articulo = (f: FilaDb): ArticuloVista => ({
   proveedor: f.proveedor, impresor: f.impresor, entrega_real: f.entrega_real, ingreso_proveedor: f.ingreso_proveedor, retiro_proveedor: f.retiro_proveedor,
   egreso_impresor: f.egreso_impresor, retiro_impresor: f.retiro_impresor, ingreso_impresor: f.ingreso_impresor, vence: f.vence, asignados: lista(f.asignados).map(Number), etiquetas: lista(f.etiquetas).map(String),
   url: f.url, proveedor_sku: f.proveedor && f.proveedor === f.proveedor_auto ? f.codigo : null, talle: f.talle ?? null, grupo: f.grupo_talle ?? null,
+  ...(f.quitado_fin ? { quitado_fin: f.quitado_fin } : {}),
 });
 
 // Cuántos productos tiene y cuántos están listos: un producto con talles es uno solo, listo cuando lo están todos sus talles.
@@ -1074,7 +1078,7 @@ export async function referencias(db: D1Database) {
   return { personas: personas.results, opciones: opciones.results, estados: conAnticipo(await estadosPec(db)) };
 }
 
-async function pdvVista(db: D1Database, pdvTask: string) {
+export async function pdvVista(db: D1Database, pdvTask: string) {
   const cfg = await produccionConfig(db);
   const p = await db.prepare(`${SELECT_PDV} WHERE p.task_id = ?`).bind(pdvTask)
     .first<FilaPdv>();

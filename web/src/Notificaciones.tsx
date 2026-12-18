@@ -104,6 +104,7 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     case 'pdv_entregado': return { titulo: <>Entrega completada: {reg}</>, detalle: n.texto, icono: 'truck', destino: aReg };
     // Se sacaron o se sumaron productos al pedido en Finnegans después de armado el PDV (cambiosFinnegans.ts).
     case 'pdv_cambio_fin': return { titulo: <>Cambiaron productos de {reg} en Finnegans</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    case 'pdv_razon_fin': return { titulo: <>Cambió la razón social de {reg} en Finnegans</>, detalle: n.texto, icono: 'alert', destino: aReg };
     case 'pdv_vence': return { titulo: <>Vence mañana {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
     // A Producción (produccionAvisos.ts): un pedido nuevo listo para producción y el recordatorio de los que siguen sin avanzar.
     case 'pdv_nuevo': return { titulo: <>Pedido nuevo para producción: {reg}</>, detalle: n.texto, icono: 'box', destino: aReg };

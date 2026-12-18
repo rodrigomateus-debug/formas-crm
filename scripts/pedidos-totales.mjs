@@ -95,6 +95,13 @@ export function pedidosNuevos(filas, desde) {
   for (const k of anulados) delete out[k];
   return out;
 }
+// La razón social (el cliente) y el CUIT de cada pedido de los 120 días, para ver si se los cambiaron en Finnegans después de
+// cargado (pedido de Rodrigo del 18/12/2026, src/worker/cambiosFinnegans.ts): {"PEDVTASTP - 31277": {cliente, cuit}}.
+export function razonesPorPedido(filas) {
+  const out = {};
+  for (const f of filas) for (const [k, p] of Object.entries(pedidosNuevos(f ?? [], '0000-00-00'))) if (!(k in out)) out[k] = { cliente: p.cliente, cuit: p.cuit };
+  return out;
+}
 // La dirección de entrega de cada pedido (pedido de Rodrigo del 15/12/2026: «la mayoría de los pedidos vienen sin dirección
 // de entrega»). En el informe hay dos campos del pedido de venta: «Dirección de entrega» (USRDIRECCIONENTREGA), que casi
 // nadie llena, y «Observaciones de entrega» (USROBSERVACIONESENTREGA), donde muchas veces escriben la dirección (en los
@@ -535,10 +542,13 @@ async function main() {
       pedidos: { ...pedidosNuevos(filas[1] ?? [], masDias(hoy, -15)), ...pedidosNuevos(filas[0], masDias(hoy, -15)) },
       anulados: [...pedidosAnulados(filas[0]), ...pedidosAnulados(filas[1] ?? [])],
       // La dirección de entrega de cada pedido (dirección u observaciones de entrega): la sugerida de «Entrega» y del Cronograma.
-      entregas: entregasPorPedido(filas) }) });
+      entregas: entregasPorPedido(filas),
+      // La razón social y el CUIT de cada pedido: si cambiaron en Finnegans, el Hub los actualiza y avisa.
+      razones: razonesPorPedido([filas[0], filas[1]]) }) });
   if (!res.ok) throw new Error(`CRM /hooks/pedidos/totales: HTTP ${res.status}`);
   const r = await res.json();
   console.log(`CRM: ${r.pedidos} pedidos con pedido de Finnegans, ${r.cruzados} cruzan, ${r.actualizados} actualizados, ${r.propietarios ?? 0} con propietario nuevo (vendedor de Finnegans), ${r.fechas ?? 0} con fecha del pedido nueva.`);
+  if (r.razones) console.log(`Razón social: ${r.razones.recibidos} pedidos, ${r.razones.nuevos} vistos por primera vez, ${r.razones.cambiados} cambiados en Finnegans.`);
   if (r.entregas) console.log(`Direcciones de entrega: ${r.entregas.con_direccion} de ${r.entregas.pedidos} pedidos del Hub con dirección en Finnegans, ${r.entregas.cambiadas} nuevas o cambiadas.`);
   if (r.nuevos) console.log(`Pedidos nuevos de Finnegans: ${r.nuevos.recibidos} recientes, ${r.nuevos.creados} dados de alta, ${r.nuevos.completados} completados, ${r.nuevos.con_negocio} asociados a su negocio, ${r.nuevos.anulados ?? 0} pasados a anulado; ${r.nuevos.duplicados} números de PDV repetidos.`);
   // Si un informe falla no se manda nada (si no, todos los pedidos facturados quedarían en 0).

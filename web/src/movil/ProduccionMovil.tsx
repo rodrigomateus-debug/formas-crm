@@ -25,6 +25,7 @@ interface Articulo {
   url: string | null; foto?: string | null; logo?: string | null;
   talle?: string | null; grupo?: string | null;   // una prenda en varios talles es un producto (talles.ts)
   quitado_fin?: string | null;   // se sacó del pedido en Finnegans (cambiosFinnegans.ts): en el celular se anula eligiendo «Anulado»
+  cantidad_fin?: number | null;  // cambió la cantidad en Finnegans con el artículo ya arrancado: se usa o se mantiene en la computadora
 }
 interface Pdv extends Articulo {
   npdv: string | null; unidad: string | null; vendedor: string | null; record_id: number | null; pedido: string | null; owner_id: number | null;
@@ -400,6 +401,7 @@ export function FichaPdv() {
                 </span>
                 {fechas.length > 0 && <small className="muted m-art-fechas">{fechas.map(([l, f]) => `${l} ${dia(f)}`).join(' · ')}</small>}
                 {a.quitado_fin && !CERRADOS.includes(a.estado) && <span className="m-pill aviso">Quitado en Finnegans: anulalo si ya no va</span>}
+                {a.cantidad_fin != null && !CERRADOS.includes(a.estado) && <span className="m-pill aviso">En Finnegans ahora son {a.cantidad_fin.toLocaleString('es-AR')}: usala o mantené la de antes en la computadora</span>}
                 {a.logo && ['falta', 'textos', 'no_vectorial'].includes(a.logo) && <span className="m-pill aviso">{a.logo === 'falta' ? 'Falta el logo en curvas' : a.logo === 'textos' ? 'Logo con textos sin curvas' : 'Logo no vectorial'}</span>}
               </span>
             </button>

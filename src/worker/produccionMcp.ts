@@ -21,6 +21,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`comercial` (id de usuario: los PDV de los pedidos de esa persona; es el dueño del pedido, `owner_id`, el «Comercial» de la pantalla y el «Propietario» de Pedidos), '
       + '`asignado` (id de usuario: los PDV con algo asignado a esa persona de Producción, `asignados_todos`, que son ids de `personas`). '
       + 'Un artículo con `quitado_fin` (fecha) es uno cuyo producto se sacó del pedido en Finnegans: se resuelve con produccion_quitado_finnegans. '
+      + 'Uno con `cantidad_fin` (número) es uno cuya cantidad cambió en Finnegans cuando ya había arrancado: `cantidad` sigue siendo la de antes; se resuelve con produccion_cantidad_finnegans. '
       + 'Cada PDV trae `evento` (true si el pedido es un evento: el dato clave que Producción ve marcado con «★ Evento»), '
       + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto de «pdv»: la etiqueta «Para avanzar» de la pantalla; '
       + 'deja de serlo cuando un producto pasa a otro estado, asignarse no alcanza), `listo_desde` (desde cuándo espera) y `mensajes` (el «💬 N» de la pantalla: `total`, `conversacion`, `interno` y `ultimo`, la fecha del último; '
@@ -161,6 +162,15 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + 'Antes de anular algo con proveedor u OC, confirmalo con quien pidió. `tarea`: task_id del artículo. Solo Producción y administradores. Devuelve cómo quedó el PDV.',
     inputSchema: { type: 'object', properties: { tarea: { type: 'string' }, accion: { type: 'string', enum: ['anular', 'mantener'] } }, required: ['tarea', 'accion'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.tarea))}/quitado-finnegans`, { body: { accion: a.accion } }),
+  },
+  {
+    name: 'produccion_cantidad_finnegans',
+    description: 'Resuelve un artículo cuya cantidad cambió en Finnegans cuando ya había arrancado (en la herramienta produccion viene con `cantidad_fin`, la nueva; '
+      + '`cantidad` sigue siendo la de antes). `accion` "usar" pasa la cantidad a la nueva y "mantener" deja la de antes; en los dos casos se va la marca. '
+      + 'Si el artículo no había arrancado (sin proveedor, impresor, OC ni NP y en «ingreso de pedido» o «pdv»), el Hub ya tomó la cantidad nueva solo. '
+      + 'Antes de cambiar la cantidad de algo con proveedor u OC, confirmalo con quien pidió. `tarea`: task_id del artículo. Solo Producción y administradores. Devuelve cómo quedó el PDV.',
+    inputSchema: { type: 'object', properties: { tarea: { type: 'string' }, accion: { type: 'string', enum: ['usar', 'mantener'] } }, required: ['tarea', 'accion'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/produccion/${encodeURIComponent(String(a.tarea))}/cantidad-finnegans`, { body: { accion: a.accion } }),
   },
   {
     name: 'produccion_agregar_opcion',

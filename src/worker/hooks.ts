@@ -1,3 +1,4 @@
+import { aplicarRazones, type RazonFin } from './cambiosFinnegans';
 import { aplicarAnulados, aplicarPedidos, avisoDeFinnegans, type PedidoFin } from './pedidosfin';
 import { servirAdjuntoChofer } from './encargoAdjuntos';
 import { aplicarEntregas, ubicarEntregas } from './entregasFin';
@@ -375,7 +376,7 @@ hooks.all('/finnegans/:key', async (c) => {
 // Total sin IVA de cada pedido (scripts/pedidos-totales.mjs): {totales: {"PEDVTASTP - 31277": 123456.78, …}}.
 hooks.post('/pedidos/totales', async (c) => {
   await adminToken(c.env, c.req.raw);
-  const body = await c.req.json<Parameters<typeof aplicarTotales>[1] & { pedidos?: Record<string, PedidoFin>; anulados?: string[]; entregas?: Record<string, string | null> }>();
+  const body = await c.req.json<Parameters<typeof aplicarTotales>[1] & { pedidos?: Record<string, PedidoFin>; anulados?: string[]; entregas?: Record<string, string | null>; razones?: Record<string, RazonFin> }>();
   // Primero los pedidos nuevos de Finnegans (pedidosfin.ts): así reciben su total y su vendedora en la misma pasada.
   const pedidos = body.pedidos && typeof body.pedidos === 'object' ? await aplicarPedidos(c.env, body.pedidos) : undefined;
   // Y los que se anularon en Finnegans pasan a «Anulado».
@@ -383,7 +384,9 @@ hooks.post('/pedidos/totales', async (c) => {
   // La dirección de entrega de cada pedido (entregasFin.ts): después de los nuevos, así ya la tienen.
   // Y unas cuantas, ubicadas en Google Maps (las que quedan, en la próxima pasada).
   const entregas = body.entregas ? { ...(await aplicarEntregas(c.env.DB, body.entregas)), google: await ubicarEntregas(c.env, 15) } : undefined;
-  return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}), ...(entregas ? { entregas } : {}) });
+  // La razón social y el CUIT de cada pedido, por si los cambiaron en Finnegans (cambiosFinnegans.ts): después de los nuevos.
+  const razones = body.razones && typeof body.razones === 'object' ? await aplicarRazones(c.env, body.razones) : undefined;
+  return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}), ...(entregas ? { entregas } : {}), ...(razones ? { razones } : {}) });
 });
 hooks.get('/pedidos/totales', async (c) => {
   await adminToken(c.env, c.req.raw);

@@ -569,6 +569,33 @@ th.numcol > .th-orden { justify-content: flex-end; }
 .popover .opt.danger-text:hover { background: var(--ui-negative-soft); }
 .preview-sum { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; font-size: 13px; }
 .preview-sum .input.select-like { height: 30px; font-size: 13px; width: auto; max-width: 100%; display: inline-flex; }
+/* Vista previa del pedido (18/12/2026): etapa y «Evento» como marcas bajo el título, los datos en dos columnas parejas y el
+   saldo en su recuadro, con un color, un ícono y un texto por estado (RecordPage.tsx: SaldoPedido). */
+.preview-marcas { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.preview-datos { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 7px 16px; align-items: center; margin: 14px 0 0; font-size: 13px; }
+.preview-datos dt { color: var(--text-3); font-size: 12px; font-weight: 500; }
+.preview-datos dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.preview-datos dd b.num { font-size: 14px; }
+.entrega-falta { color: var(--text-3); }
+.entrega-falta.soon { color: var(--warn); font-weight: 700; }
+.entrega-falta.late { color: var(--bad); font-weight: 700; }
+.saldo-caja { --s: var(--ui-ink-2); --s-soft: var(--ui-surface-sunken); margin: 12px 0 14px; padding: 10px 12px; border-radius: var(--r-panel); background: var(--s-soft);
+  display: flex; flex-direction: column; gap: 6px; }
+.pago-fin .saldo-caja { margin: 0; }
+.saldo-caja.s-total, .saldo-caja.s-debe { --s: var(--bad); --s-soft: var(--bad-soft); }
+.saldo-caja.s-parcial { --s: var(--warn); --s-soft: var(--warn-soft); }
+.saldo-caja.s-pagado { --s: var(--ok); --s-soft: var(--ok-soft); }
+/* Sin dato no es un estado de cobro: sin fondo, con borde punteado. */
+.saldo-caja.s-sin-dato { background: none; border: 1px dashed var(--ui-line-strong); }
+/* El rótulo toma el tono del recuadro (no gris sobre color). */
+.saldo-caja-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 12px; font-weight: 500; color: color-mix(in srgb, var(--s) 55%, var(--ui-ink)); }
+.saldo-caja-main { display: flex; align-items: center; gap: 7px; color: var(--s); font-size: 15px; line-height: 1.3; }
+.saldo-caja-main svg { flex: none; }
+.saldo-caja .cr-sincro { background: var(--ui-surface); color: var(--ui-ink-2); border-color: var(--ui-line-strong); }
+.saldo-barra { height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--s) 22%, var(--ui-surface)); overflow: hidden; }
+.saldo-barra i { display: block; height: 100%; border-radius: 999px; background: var(--s); }
+.saldo-caja-det { font-size: 12.5px; color: var(--ui-ink); }
+.chip-evento.con-icono { display: inline-flex; align-items: center; gap: 3px; }
 /* «Chat en Darwin» (components.tsx): el ícono en el verde de WhatsApp, para que se entienda adónde lleva. */
 /* Botones de chat con los colores de cada marca (ChatDarwin y ChatWhatsApp en components.tsx): Darwin en su azul
    (#3A58ED), WhatsApp en su verde (#25D366). En la tarjeta del tablero van solo con el logo (.chat-ico). */

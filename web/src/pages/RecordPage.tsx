@@ -3,7 +3,7 @@ import { EncargosCard } from './Recorridos';
 import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
+  http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
   soloMira,
 } from '../lib';
 import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
@@ -1694,6 +1694,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
     } catch (e) { toast((e as Error).message, true); }
   };
   const next = record?.props.notes_next_activity_date;
+  const comprador = record && ([record.props.hs_billing_address_firstname, record.props.hs_billing_address_lastname].filter(Boolean).join(' ') || associations?.contact?.[0]?.name || '');
   const summary: Array<[string, ReactNode]> = !record ? [] : type === 'deal' ? [
     ['Valor', <ValorEditable key="valor" record={record} onSaved={changed} />],
     ['Fecha de cierre', record.props.closedate ? fmtDate(record.props.closedate) : '—'],
@@ -1708,17 +1709,15 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
     ['Celular', record.props.mobilephone || record.props.phone ? <WhatsAppLink key="cel" phone={record.props.mobilephone || record.props.phone} /> : '—'],
     ['Propietario', <UserChip key="owner" id={record.props.owner_id} empty="—" />],
   ] : [
-    ['Total sin IVA', fmtMoney(record.props.hs_total_price, record.props.hs_currency_code) || '—'],
-    ['Etapa', record.props.hs_pipeline_stage ? <EtapaPedido key="etapa" value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} /> : '—'],
+    ['Total sin IVA', <b key="total" className="num">{fmtMoney(record.props.hs_total_price, record.props.hs_currency_code) || '—'}</b>],
+    entregaPedido(record.props),
     // Quién lo tiene en producción (asignados en ClickUp), como en la tarjeta del tablero y en la ficha.
     ...(data.data?.produccion ? [['Producción', <QuienProduce key="prod" {...data.data.produccion} />] as [string, ReactNode]] : []),
-    ['Tipo', record.props.tipo_de_pedido || '—'],
-    ['Entrega pactada', record.props.fecha_de_entrega ? fmtDate(record.props.fecha_de_entrega) : '—'],
-    ['PDV', safeUrl(record.props.url_pdv_finnegans) ? <a key="pdv" href={safeUrl(record.props.url_pdv_finnegans)} target="_blank" rel="noreferrer">{record.props.pdv_finnegans || 'Abrir en Finnegans'}</a> : record.props.pdv_finnegans || '—'],
-    ['Comprador', [record.props.hs_billing_address_firstname, record.props.hs_billing_address_lastname].filter(Boolean).join(' ') || associations?.contact?.[0]?.name || '—'],
-    // De Finnegans, sin IVA: lo facturado que falta cobrar más lo que falta facturar; si es total o parcial.
-    ['Saldo pendiente', <span key="saldo" className="row" style={{ gap: 6, display: 'inline-flex', alignItems: 'center' }}>{saldoPedido(record.props)}
-      <BotonSincronizar chico id={record.id} onListo={() => { data.reload(); onChange?.(); }} /></span>],
+    // «Evento» va como marca al lado de la etapa y el pedido normal no lleva nada; cualquier otro tipo, acá.
+    ...(record.props.tipo_de_pedido && !['EVENTO', 'PEDIDO NORMAL'].includes(record.props.tipo_de_pedido) ? [['Tipo', record.props.tipo_de_pedido] as [string, ReactNode]] : []),
+    ...(comprador ? [['Comprador', comprador] as [string, ReactNode]] : []),
+    // El número ya está en el título: acá queda solo el acceso a Finnegans, si lo tiene.
+    ...(safeUrl(record.props.url_pdv_finnegans) ? [['Finnegans', <a key="pdv" href={safeUrl(record.props.url_pdv_finnegans)} target="_blank" rel="noreferrer">Abrir el PDV {record.props.pdv_finnegans || ''}</a>] as [string, ReactNode]] : []),
   ];
   return (
     <Drawer clear title={`Vista previa · ${OBJECTS[type].single}`} onClose={onClose}
@@ -1737,12 +1736,20 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
             <NombreEditable as="h2" type={type} record={record} onSaved={changed} link={recordUrl(type, id)} />
             {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} small />}
             <TagChips meta={meta} ids={record.tags} />
-            <div className="preview-sum">
+            {type === 'order' ? <div className="preview-marcas">
+              {record.props.hs_pipeline_stage ? <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} /> : null}
+              {record.props.tipo_de_pedido === 'EVENTO' && <span className="chip-evento con-icono"><Icon name="star" size={11} />Evento</span>}
+            </div> : <div className="preview-sum">
               {summary.map(([k, v]) => <div key={k}><span className="muted">{k}:</span> {v}</div>)}
-            </div>
+            </div>}
             {type === 'deal' && <div className="row wrap" style={{ marginTop: 8 }}><ChatDarwin url={record.props.link_a_darwin} /><WhatsAppDelNegocio record={record} associations={associations} /></div>}
           </div>
         </div>
+        {/* El pedido: los datos en dos columnas parejas y el saldo en su recuadro, con un color por estado. */}
+        {type === 'order' && <dl className="preview-datos">
+          {summary.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
+        </dl>}
+        {type === 'order' && <SaldoPedido record={record} onListo={() => { data.reload(); onChange?.(); }} />}
         {arriba}
         <div className="rec-actions">
           {(['note', 'email', 'call', 'task', 'meeting', 'whatsapp'] as const).map((t) => (
@@ -1792,7 +1799,7 @@ function PagoFinnegansCard({ record, onChange }: { record: CrmRecord; onChange: 
     <div className="panel">
       <div className="panel-head"><h3>Pago</h3><span className="small muted">De Finnegans, sin IVA</span></div>
       <div className="panel-body pago-fin small">
-        <div>{saldoPedido(record.props) === '—' ? 'Sin datos de Finnegans todavía' : saldoPedido(record.props)}</div>
+        <SaldoPedido record={record} sinTitulo />
         <UltimaSincro at={est.data?.ultima?.at} />
         <BotonSincronizar id={record.id} onListo={() => { est.reload(); onChange(); }} />
       </div>
@@ -1800,19 +1807,51 @@ function PagoFinnegansCard({ record, onChange }: { record: CrmRecord; onChange: 
   );
 }
 
-// El saldo pendiente del pedido (Finnegans, sin IVA): si es total (no pagó nada) o parcial (ya pagó algo, el anticipo, y
-// cuánto), como en la tarjeta del tablero; y, si una parte todavía no se facturó, cuánto.
-function saldoPedido(p: Record<string, any>) {
-  const num = (v: unknown) => (v == null || v === '' ? null : Number(v));
-  const saldo = num(p.saldo_pendiente_de_pago_mxn), pf = num(p.importe_por_facturar);
-  if (saldo == null) return '—';
-  if (saldo <= 0) return 'Cobrado';
+// El saldo pendiente del pedido (Finnegans, sin IVA), en un recuadro con un color y un ícono por estado (pedido de Rodrigo
+// del 18/12/2026: «más claro, como en Pedidos; si pagó un anticipo, el porcentaje; colores bien distintivos»):
+// rojo «Debe todo» si no pagó nada, ámbar «Pagó el NN %» con su barra si pagó una parte (el anticipo), verde «Pagado»,
+// gris punteado sin dato de Finnegans (no saber no es estar pago) y gris «Pedido anulado». Un solo fondo de color, sin
+// franja ni ícono en círculo, y el segundo renglón solo cuando suma un dato (cuánto pagó, qué falta facturar). Mismas cuentas que la tarjeta
+// del tablero (cobroPedido y facturacionPedido en lib.tsx). En la vista previa y en el recuadro «Pago» de la ficha.
+const ETAPA_ENTREGADO = '1237498998', ETAPA_ANULADO = '3c85a297-e9ce-400b-b42e-9f16853d69d6';
+export function estadoSaldo(p: Record<string, any>): { estado: 'anulado' | 'sin-dato' | 'pagado' | 'total' | 'parcial' | 'debe'; icono: string; titulo: string; detalle: string; pct: number | null; facturar: string } {
+  const num = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const saldo = num(p.saldo_pendiente_de_pago_mxn);
+  const base = { pct: null as number | null, facturar: '' };
+  if (p.hs_pipeline_stage === ETAPA_ANULADO) return { ...base, estado: 'anulado', icono: 'x', titulo: 'Pedido anulado: nada para cobrar', detalle: '' };
+  if (saldo == null) return { ...base, estado: 'sin-dato', icono: 'history', titulo: 'Sin datos de Finnegans todavía', detalle: '' };
+  if (saldo <= 0) return { ...base, estado: 'pagado', icono: 'check', titulo: 'Pagado', detalle: '' };
+  // «sin facturar» solo si no se facturó nada; con una factura parcial (por ejemplo el anticipo), dice que falta el resto
+  // (07/12/2026: el 31904 tenía la factura del anticipo y decía «sin facturar»).
+  const f = facturacionPedido(p);
+  const facturar = !f ? '' : f.estado === 'sin_facturar' ? 'Todavía sin facturar.' : f.falta >= saldo - 1 ? 'Facturado en parte: falta facturar el saldo.' : `Falta facturar ${fmtMoney(f.falta)}.`;
   const c = cobroPedido(p);
-  return [fmtMoney(saldo),
-    c && (c.parcial ? `parcial: ya pagó ${fmtMoney(c.pagado)} (${c.pct} %)` : 'total: no pagó nada'),
-    // «sin facturar» solo si no se facturó nada; con una factura parcial (por ejemplo el anticipo), dice que falta el resto
-    // (07/12/2026: el 31904 tenía la factura del anticipo y decía «sin facturar»).
-    pf ? (pf >= (num(p.hs_total_price) ?? Infinity) - 1 ? 'sin facturar'
-      : pf >= saldo - 1 ? 'facturado en parte: falta facturar el saldo' : `${fmtMoney(pf)} sin facturar`) : null].filter(Boolean).join(' · ');
+  if (!c) return { ...base, facturar, estado: 'debe', icono: 'alert', titulo: `Debe ${fmtMoney(saldo)}`, detalle: '' };
+  if (!c.parcial) return { ...base, facturar, estado: 'total', icono: 'alert', titulo: `Debe todo: ${fmtMoney(saldo)}`, detalle: '' };
+  return { pct: c.pct, facturar, estado: 'parcial', icono: 'timer', titulo: `Pagó el ${c.pct} % · debe ${fmtMoney(saldo)}`, detalle: `Ya pagó ${fmtMoney(c.pagado)} de ${fmtMoney(c.total)}.` };
+}
+function SaldoPedido({ record, onListo, sinTitulo }: { record: CrmRecord; onListo?: () => void; sinTitulo?: boolean }) {
+  const e = estadoSaldo(record.props);
+  return (
+    <div className={`saldo-caja s-${e.estado}`} data-estado={e.estado}>
+      {!sinTitulo && <div className="saldo-caja-head"><span title="De Finnegans, sin IVA: lo facturado que falta cobrar más lo que falta facturar.">Saldo pendiente</span>
+        {onListo && e.estado !== 'anulado' && <BotonSincronizar chico id={record.id} onListo={onListo} />}</div>}
+      <div className="saldo-caja-main"><Icon name={e.icono} size={16} /><b>{e.titulo}</b></div>
+      {e.pct != null && <div className="saldo-barra" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={e.pct} aria-label={`Pagó el ${e.pct} %`}><i style={{ width: `${e.pct}%` }} /></div>}
+      {(e.detalle || e.facturar) && <div className="saldo-caja-det">{[e.detalle, e.facturar].filter(Boolean).join(' ')}</div>}
+    </div>
+  );
+}
+
+// La entrega del pedido para la vista previa: la fecha pactada y cuánto falta («hoy», «mañana», «en 5 días», «vencida hace
+// 3 días»), en ámbar si es hoy o mañana y en rojo si ya pasó, como en la tarjeta del tablero. Uno entregado dice cuándo.
+function entregaPedido(p: Record<string, any>): [string, ReactNode] {
+  if (p.hs_pipeline_stage === ETAPA_ENTREGADO && p.entregado_el) return ['Entregado', fmtDate(p.entregado_el)];
+  if (!p.fecha_de_entrega) return ['Entrega pactada', '—'];
+  if ([ETAPA_ENTREGADO, ETAPA_ANULADO].includes(p.hs_pipeline_stage)) return ['Entrega pactada', fmtDate(p.fecha_de_entrega)];
+  const d = new Date(`${String(p.fecha_de_entrega).slice(0, 10)}T00:00:00`), hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const n = Math.round((d.getTime() - hoy.getTime()) / 86_400_000);
+  const falta = n === 0 ? 'hoy' : n === 1 ? 'mañana' : n > 1 ? `en ${n} días` : `vencida hace ${-n} ${n === -1 ? 'día' : 'días'}`;
+  return ['Entrega pactada', <span key="ent">{fmtDate(p.fecha_de_entrega)} <span className={`entrega-falta${n < 0 ? ' late' : n <= 1 ? ' soon' : ''}`}>· {falta}</span></span>];
 }
 

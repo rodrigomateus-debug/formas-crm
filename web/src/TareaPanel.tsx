@@ -4,6 +4,7 @@ import { http, qs, useMeta, useToast, fmtDate, fmtRelative, recordUrl, userOf, I
 import { Avatar, Drawer, Modal, MultiPick, useCierreAlta, RecordPicker, UserAvatar, toLocalInput, userOption } from './components';
 import { Cuerpo, Escribir, gifDe, textoPlano } from './pages/Conversacion';
 import { Select } from './Select';
+import { ContactarClientePanel, esTareaCliente } from './ContactarCliente';
 
 // Tareas en equipo, como en ClickUp y Asana (pedido de Rodrigo del 18/11/2026). Una tarea tiene un responsable principal
 // y colaboradores, se relaciona con pedidos, negocios, empresas y contactos (y aparece en la actividad y la conversación
@@ -289,6 +290,7 @@ export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () 
             </dd>
           </dl>
           {relacionando && <Relacionar excluir={t.links.map((l) => l.id)} onPick={(l) => relacionar(l.id)} onCancel={() => setRelacionando(false)} />}
+          {esTareaCliente(t) && <ContactarClientePanel key={`${t.id}-${t.links.map((l) => l.id).join(',')}`} id={t.id} />}
           <div>
             <h3>Descripción</h3>
             <textarea key={`b${t.id}`} className="input tarea-desc" rows={3} placeholder="Qué hay que hacer, links, datos…" defaultValue={t.body}

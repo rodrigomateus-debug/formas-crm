@@ -7,6 +7,7 @@ import { Select } from '../Select';
 import { ElegirColumnas } from '../vistaControles';
 import { ThOrden, ariaSort, useOrdenServidor } from '../tablas';
 import { BarraPie } from '../vistas';
+import { ContactarClienteLista } from '../ContactarCliente';
 import { ChipRelacion, ESTADOS, EquipoTarea, EstadoTarea, NuevaTarea, PRIORIDADES, TIPOS, TareaPanel, pasosDe } from '../TareaPanel';
 
 // Tareas, como en ClickUp y Asana (pedido de Rodrigo del 18/11/2026): una lista por vencimiento (la de siempre) y un
@@ -92,6 +93,7 @@ const TareaCard = memo(function TareaCard({ t, on, dragging, onOpen, onToggle, o
         {prio && <span className={`tag ${prio.cls}`}>{prio.label}</span>}
         {pasos.length > 0 && <span className="muted small tarea-cuenta" title="Pasos hechos"><Icon name="check" size={12} />{pasos.filter((p) => p.hecho).length}/{pasos.length}</span>}
         {!!t.comentarios && <span className={`tarea-cuenta${t.sin_leer ? ' sin-leer' : ' muted small'}`} title={t.sin_leer ? `${t.sin_leer} sin leer` : 'Comentarios'}><Icon name="chat" size={12} />{t.comentarios}</span>}
+        <ContactarClienteLista t={t} />
         <span className="grow" />
         <EquipoTarea owner={t.owner_id} colaboradores={t.colaboradores} />
       </div>
@@ -257,6 +259,7 @@ export default function Tasks() {
                     <td style={{ maxWidth: resize.widths.tarea ? undefined : 420 }}>
                       <button className="btn ghost tarea-link" onClick={() => abrir(a.id)}>{a.subject}</button>
                       {!!a.comentarios && <span className={`tarea-cuenta${a.sin_leer ? ' sin-leer' : ' muted small'}`} title={a.sin_leer ? `${a.sin_leer} sin leer` : 'Comentarios'}><Icon name="chat" size={12} />{a.comentarios}</span>}
+                      <ContactarClienteLista t={a} />
                       {a.body && <div className="small muted ellipsis" style={{ maxWidth: resize.widths.tarea ? '100%' : 400 }}>{a.body.split('\n')[0]}</div>}
                     </td>
                     {ver('asociada') && <td><span className="tarea-card-rels">{a.links.slice(0, 2).map((l) => <ChipRelacion key={l.id} l={l} />)}</span></td>}

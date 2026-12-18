@@ -38,7 +38,7 @@ export interface Informe {
   at: string; base: { bytes: number | null; tablas: number | null }; dias: Dia[]; picos: Pico[]; minutosOcupados: number; minutosMedidos: number;
   consultas: Consulta[]; problemas: string[]; corrida: string | null; filas: Record<string, number>;
 }
-export interface Historia { dia: string; bytes: number | null; filas: Record<string, number>; filasLeidas: number | null; minutosOcupados: number; ocupada?: number | null }
+export interface Historia { dia: string; bytes: number | null; filas: Record<string, number>; filasLeidas: number | null; minutosOcupados: number; ocupada?: number | null; riesgo?: number | null }
 export interface Corrida { cron: string; inicio: string; fin: string; ms: number; pasos: Array<{ paso: string; ms: number }> }
 
 const mb = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(2)} GB` : `${(b / 1024 ** 2).toFixed(0)} MB`);
@@ -237,4 +237,55 @@ export function tablasRecorridas(plan: string[], filas: Record<string, number>) 
     if (m && (filas[m[1]] ?? 0) >= TABLA_GRANDE) res.add(m[1]);
   }
   return [...res];
+}
+
+// ---------- Riesgo de falla en 7 días (PR C del plan unificado) ----------
+// Pedido de Rodrigo del 17/12/2026: «ponerle un porcentaje de probabilidad de crasheo y poder anticiparse». Cada aviso
+// abierto suma una probabilidad de que el Hub (o una parte que frena el trabajo) falle en los próximos 7 días, y se
+// combinan como sucesos independientes: riesgo = 1 − Π(1 − pᵢ). Los pesos son una estimación inicial y están acá a la
+// vista; se ajustan con los incidentes reales (días con el Hub caído o con ráfagas de «base ocupada»).
+
+export type Frente = 'base' | 'worker' | 'publicaciones' | 'acceso' | 'integraciones' | 'tareas' | 'datos';
+export const FRENTES: Record<Frente, string> = {
+  base: 'Base de datos', worker: 'Servidor (Worker)', publicaciones: 'Publicaciones', acceso: 'Acceso (dominio y token)',
+  integraciones: 'Conexiones con otros servicios', tareas: 'Tareas programadas', datos: 'Datos y código',
+};
+export function frenteDe(clave: string): Frente {
+  if (/^(tamano|crece|consulta|minutos_ocupados|escrituras_masivas|base_ocupada|sin_informe|informe_viejo|no_medido)/.test(clave)) return 'base';
+  if (clave.startsWith('worker_')) return 'worker';
+  if (/^(wf_publicar|humo)/.test(clave)) return 'publicaciones';
+  if (/^(externo_|cert|cf_token)/.test(clave)) return 'acceso';
+  if (/^(integracion|vence|wf_respaldo)/.test(clave)) return 'integraciones';
+  if (/^(corridas_|tareas_paradas)/.test(clave)) return 'tareas';
+  return 'datos';
+}
+// Lo que más pesa: el Hub que no contesta, tareas paradas y publicaciones rotas ya son una falla en curso.
+const PESO_ROJO: Record<string, number> = { externo_health: 0.9, tareas_paradas: 0.6, wf_publicar: 0.35, humo: 0.35, base_ocupada: 0.3, minutos_ocupados: 0.3 };
+export function pesoDe(a: Alerta) {
+  const k = a.clave.split(':')[0];
+  if (a.nivel === 'rojo') return PESO_ROJO[k] ?? 0.2;
+  return k === 'no_medido' || k === 'informe_viejo' ? 0.02 : 0.04;
+}
+export function riesgo(alertas: Alerta[]) {
+  const con = alertas.map((a) => ({ a, p: pesoDe(a) })).sort((x, y) => y.p - x.p);
+  const total = 1 - con.reduce((acc, { p }) => acc * (1 - p), 1);
+  return { porcentaje: Math.round(total * 100), motivos: con.slice(0, 3).map(({ a, p }) => ({ titulo: a.titulo, aporte: Math.round(p * 100), frente: frenteDe(a.clave) })) };
+}
+
+// Los avisos de las partes 1 a 3 (errores, chequeos, prueba de humo) en el mismo formato, para el resumen único.
+export interface OtrasPartes {
+  humo: { ok: boolean; at: string; fallas: Array<{ pagina: string; problema: string }> } | null;
+  errores: { abiertos: number; ultimas_24h: number; reaparecidos: number };
+  chequeos: Array<{ clave: string; titulo: string; cantidad: number | null }>;
+}
+export function alertasOtras(o: OtrasPartes, ahoraMs = Date.now()): Alerta[] {
+  const res: Alerta[] = [];
+  if (o.humo && !o.humo.ok) res.push({ nivel: 'rojo', clave: 'humo', titulo: `La prueba de humo encontró ${o.humo.fallas.length} pantalla(s) con problemas`,
+    detalle: o.humo.fallas.slice(0, 3).map((f) => `${f.pagina}: ${f.problema}`).join('; '), arreglo: 'Ver los errores de origen «Prueba de humo» y arreglar en un PR.' });
+  else if (o.humo && ahoraMs - Date.parse(o.humo.at) > 4 * 86_400_000) res.push({ nivel: 'amarillo', clave: 'humo_viejo', titulo: 'La prueba de humo no corre hace más de 4 días', detalle: `La última fue el ${o.humo.at.slice(0, 10)}.` });
+  if (o.errores.reaparecidos) res.push({ nivel: 'amarillo', clave: 'errores_reaparecidos', titulo: `${o.errores.reaparecidos} error(es) volvieron a pasar después de resueltos`, detalle: 'El arreglo no alcanzó.' });
+  if (o.errores.ultimas_24h >= 5) res.push({ nivel: o.errores.ultimas_24h >= 20 ? 'rojo' : 'amarillo', clave: 'errores_24h', titulo: `${o.errores.ultimas_24h} errores distintos en las últimas 24 h`, detalle: `${o.errores.abiertos} abiertos en total.` });
+  const conAlgo = o.chequeos.filter((c) => (c.cantidad ?? 0) > 0);
+  if (conAlgo.length) res.push({ nivel: 'amarillo', clave: 'chequeos', titulo: `${conAlgo.length} chequeo(s) de datos encontraron algo`, detalle: conAlgo.map((c) => `${c.titulo}: ${c.cantidad}`).join('; ') });
+  return res;
 }

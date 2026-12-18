@@ -64,6 +64,19 @@ test('solidez de la base: el informe del día, el plan de las consultas y el sem
   const tools = (await mcp(await tokenDe(vera), 'list')).tools.map((t) => t.name);
   assert.ok(!tools.includes('salud_base'));
 
+  // El resumen único: riesgo, frentes y alertas de todas las partes; el riesgo del día queda en la historia.
+  const resumen = (await call('GET', '/salud/resumen')).data;
+  assert.ok(resumen.riesgo > 0 && resumen.riesgo <= 100, String(resumen.riesgo));
+  assert.equal(resumen.frentes.length, 7);
+  assert.equal(resumen.frentes.find((f) => f.clave === 'base').estado, 'rojo');
+  assert.ok(resumen.motivos.length >= 1);
+  assert.ok(resumen.historia.some((h) => h.riesgo === r.data.riesgo));
+  assert.equal((await call('GET', '/salud/resumen', undefined, como(vera))).status, 403);
+  const rr = await mcp(await tokenDe(admin), 'salud_resumen');
+  assert.equal(rr.isError, undefined, rr.content?.[0]?.text);
+  assert.equal(typeof rr.structuredContent.riesgo, 'number');
+  assert.ok(!tools.includes('salud_resumen'));
+
   // Vuelve a dejar un informe tranquilo, para no dejar la base de prueba en rojo.
   assert.equal((await call('POST', '/salud/base', { base: { bytes: 100 * 1024 ** 2, tablas: 150 }, dias: [], picos: [], minutosOcupados: 0, consultas: [], problemas: [] })).status, 200);
 });

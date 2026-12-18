@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { Cargando } from '../lib';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, propsOf, OBJECTS, fmtDate, TagChips, type Filter, type ObjectType, type Option, type Pipeline, type Property, type Stage, type Tag, canSeePipeline, pipelinesDe, perfilesDe, nombresPerfiles, teamsOf, PROFILE_LABEL, ROLE_LABEL, Icon, verComo, esDeposito } from '../lib';
 import { filaClic } from '../botones';
@@ -180,7 +181,7 @@ function TrabasConocidas() {
           </div>
         </div>
       )}
-      {!lista.data?.length ? <span className="muted small">{lista.data ? 'Todavía no hay ninguna.' : 'Cargando…'}</span> : (
+      {!lista.data?.length ? <span className="muted small">{lista.data ? 'Todavía no hay ninguna.' : <Cargando chico />}</span> : (
         <table className="grid">
           <thead><tr><ThCol col="traba" orden={orden} onOrden={setOrden}>Traba</ThCol><ThCol col="como" orden={orden} onOrden={setOrden}>Cómo se resuelve</ThCol>
             <ThCol col="activa" orden={orden} onOrden={setOrden} className="centro">Activa</ThCol><th className="nosort" /></tr></thead>

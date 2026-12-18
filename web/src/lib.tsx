@@ -602,7 +602,7 @@ function AvisoBaseOcupada() {
   if (!ocupada && !enFila) return null;
   return (
     <div className="aviso-guardando" role="status" title="La base está ocupada un momento. Lo que guardaste queda en fila y entra solo, aunque cierres el Hub.">
-      <span className="aviso-guardando-punto" aria-hidden="true" />
+      <Cargando icono />
       {enFila ? (enFila === 1 ? 'Guardando…' : `Guardando ${enFila} cambios…`) : 'Cargando…'}
     </div>
   );
@@ -760,9 +760,21 @@ const HUB_HUECO = 'M-42-42C-48-84-67-131-86-131C-103-131-132-100-131-86C-129-67-
 // En el orden en que se dibujan: arriba a la derecha (el verde del logo), abajo a la derecha, abajo a la izquierda y
 // arriba a la izquierda.
 const HUB_GIROS = [90, 180, 270, 0];
-export function Cargando({ texto = 'Cargando…', chico, pantalla }: { texto?: string; chico?: boolean; pantalla?: boolean }) {
+// Es la carga por defecto de todo el Hub (Rodrigo 18/12/2026: «en todas las cargas que ese ícono sea el por defecto»):
+// `pantalla` al abrir, el normal en el lugar de una lista o un panel, `chico` en un renglón (con su texto al lado) e `icono`
+// solo el logo, en línea, donde antes giraba una ruedita (subiendo un archivo, mandando un GIF). Nada de «Cargando…» suelto
+// ni ruedas propias: test/cargando-regla.test.mjs falla si vuelve a aparecer uno.
+export function Cargando({ texto = 'Cargando…', chico, pantalla, icono }: { texto?: string; chico?: boolean; pantalla?: boolean; icono?: boolean }) {
+  if (icono) return <span className="formas-loader icono" role="status" aria-label={texto}><LogoGirando /></span>;
   return (
     <div className={`formas-loader${chico ? ' chico' : ''}${pantalla ? ' pantalla' : ''}`} role="status" aria-live="polite">
+      <LogoGirando />
+      {texto && <span className="t">{texto}</span>}
+    </div>
+  );
+}
+function LogoGirando() {
+  return (
       <svg viewBox="0 0 512 512" aria-hidden="true">
         <g transform="translate(256 256)">
           <g className="giro">
@@ -777,8 +789,6 @@ export function Cargando({ texto = 'Cargando…', chico, pantalla }: { texto?: s
           </g>
         </g>
       </svg>
-      {texto && <span className="t">{texto}</span>}
-    </div>
   );
 }
 

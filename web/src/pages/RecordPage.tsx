@@ -536,7 +536,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
           {(['note', 'email', 'call', 'task', 'meeting', 'whatsapp'] as const).map((t) => <button key={t} className="btn sm" onClick={() => setCompose(t)}><Icon name={t} size={14} />{ACTIVITY_LABEL[t]}</button>)}
         </div>
       )}
-      {tl.loading && !tl.data && <div className="muted">Cargando actividad…</div>}
+      {tl.loading && !tl.data && <Cargando chico texto="Cargando actividad…" />}
       {!tl.loading && !items.length && <div className="empty panel">{dsearch || owner ? 'Nada coincide con la búsqueda.' : 'Todavía no hay actividad registrada.'}</div>}
       {items.map((it) => {
         const day = it.at === 'ZZZZ' ? 'Fijadas' : it.at === '9999' ? 'Pendientes' : new Date(it.at).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -1034,7 +1034,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
               <BocetoChips lista={deProducto(it.code || it.name)} onAbrir={(b) => abrir(b)} />
               <LogoProducto type="order" recordId={recordId} producto={it.code || it.name} productoNombre={it.name} res={lg.data} onCambio={() => lg.reload()} />
               {pg && pg.fase !== 'leyendo' && pg.producto === (it.code || it.name)
-                ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
+                ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
                 : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${it.name}`}
                   onArchivos={(f) => sub.elegir(f, { key: it.code || it.name, nombre: it.name })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
             </div>
@@ -1055,7 +1055,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           <BocetoChips lista={deProducto(...x.talles.map(claveProducto))} onAbrir={(b) => abrir(b)} />
           <LogoProducto type="order" recordId={recordId} producto={claveProducto(x.talles[0])} productoNombre={x.nombre} res={lg.data} onCambio={() => lg.reload()} />
           {pg && pg.fase !== 'leyendo' && pg.producto === claveProducto(x.talles[0])
-            ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
+            ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
             : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${x.nombre} (vale para todos sus talles)`}
               onArchivos={(f) => sub.elegir(f, { key: claveProducto(x.talles[0]), nombre: x.nombre })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
         </ProductoConTalles>
@@ -1108,7 +1108,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           <b className="num">{fmtMoney(d!.total, d!.currency)}</b>
         </div>
       )}
-      {!items.length && <div className="panel-body muted small">{empty}</div>}
+      {!items.length && <div className="panel-body muted small">{res.loading ? <Cargando chico texto={empty} /> : empty}</div>}
       {sinProducto.length > 0 && (
         <div className="assoc-item" style={{ flexDirection: 'column', gap: 4 }}>
           <div className="small muted">Bocetos sin producto (abrilos para elegir a cuál van)</div>

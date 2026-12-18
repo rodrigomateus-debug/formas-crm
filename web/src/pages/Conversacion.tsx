@@ -460,7 +460,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
               title={p.error ?? `${p.nombre}${p.adj ? '' : ' · subiendo…'}`}>
               {p.url ? <img src={p.url} alt="" />
                 : <><span className="pend-ext">{extension(p.nombre) || 'ARCHIVO'}</span><span className="pend-nombre">{p.nombre}</span><span className="pend-peso">{peso(p.size)}</span></>}
-              {!p.adj && !p.error && <span className="spinner" aria-label="Subiendo" />}
+              {!p.adj && !p.error && <span className="spinner"><Cargando icono texto="Subiendo" /></span>}
               {p.error && <span className="pend-error">No se subió</span>}
               <button type="button" className="pend-x" onClick={() => quitar(p)} aria-label={`Sacar ${p.nombre}`}><Icon name="x" size={12} /></button>
             </div>
@@ -597,10 +597,10 @@ function ElegirGif({ onElegir }: { onElegir: (body: string) => Promise<boolean> 
                     <button key={g.id} type="button" className={`gif-item${mandando === g.id ? ' mandando' : ''}`} onClick={() => elegir(g)} title={g.titulo || undefined}
                       aria-label={`Mandar ${g.titulo || (tipo === 'gif' ? 'este GIF' : 'este sticker')}`} disabled={!!mandando}>
                       <img src={g.preview} alt="" loading="lazy" style={{ aspectRatio: `${g.ancho} / ${g.alto}` }} />
-                      {mandando === g.id && <span className="spinner" />}
+                      {mandando === g.id && <span className="spinner"><Cargando icono texto="Mandando" /></span>}
                     </button>
                   ))}
-            {cargando && <div className="gif-cargando"><span className="spinner" /></div>}
+            {cargando && <div className="gif-cargando"><span className="spinner"><Cargando icono /></span></div>}
           </div>
           <div className="gif-pie">Powered by GIPHY</div>
         </div>

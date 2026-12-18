@@ -493,7 +493,7 @@ function ParesProductos({ r, pedidos, pares, onChange }: { r: Remito; pedidos: P
     return () => { vivo = false; };
   }, [ids]);   // eslint-disable-line react-hooks/exhaustive-deps
   if (error) return <div className="small warn-text">No se pudieron traer los productos del pedido: {error}</div>;
-  if (!lineas) return <div className="small muted">Cargando los productos del pedido…</div>;
+  if (!lineas) return <div className="small muted"><Cargando chico texto="Cargando los productos del pedido…" /></div>;
   const varios = pedidos.length > 1;
   if (!pedidos.some((p) => lineas[p.id]?.length)) return <div className="small muted">{varios ? 'Los pedidos todavía no tienen productos cargados' : 'El pedido todavía no tiene productos cargados'}: confirmalo y asigná los productos desde la ficha del pedido.</div>;
   // Con varios pedidos, cada producto lleva adelante su pedido (el PDV): así se ve también con el desplegable cerrado.

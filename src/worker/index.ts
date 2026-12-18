@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { marcarDesarrollo } from './pedidosAMano';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { authenticate } from './auth';
@@ -17,6 +18,7 @@ import { actualizarFotos } from './fotos';
 import { procesarSalidaClickup, syncClickup } from './clickup';
 import { recordatoriosProduccion } from './produccionhub';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
+import { asignarAlListo } from './produccionAsignar';
 import { revisarRemitos, syncFacturas } from './finnegans';
 import { avisarEntregasManana, revisarColgados } from './cronograma';
 import { recordatoriosNc } from './ncPlazos';
@@ -80,6 +82,7 @@ app.onError((err, c) => {
 
 app.use('*', async (c, next) => {
   await ensureSeeded(c.env.DB);
+  marcarDesarrollo(!!c.env.DEV_USER_EMAIL);   // pedidosAMano.ts: en local, sin llave guardada, los pedidos se crean como antes
   await conHoyDePrueba(c.env, c.req.raw, next);   // solo en desarrollo (reloj.ts)
 });
 
@@ -233,6 +236,8 @@ export default {
         await safe(() => recordatoriosProduccion(env));
         // Los pedidos nuevos listos para producción que Producción no avanzó: el aviso y, una vez por día hábil, el recordatorio
         // de los que siguen sin avanzar (produccionAvisos.ts). Antes de correrAvisos, para que salgan por mail en esta misma corrida.
+        // Y el responsable de Producción de los que llegaron a Listo (produccionAsignar.ts), por si no salió en el momento.
+        await safe(() => asignarAlListo(env));
         await safe(() => avisarPedidosNuevos(env));
         await safe(() => recordarSinAvanzar(env));
         // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).

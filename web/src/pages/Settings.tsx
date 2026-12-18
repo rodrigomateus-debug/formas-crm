@@ -943,6 +943,47 @@ function PedidosAMano() {
 
 // Dónde se guardan los bocetos de producción: una unidad compartida (o carpeta) de Drive de Formas, y el usuario con el que
 // entra el CRM (necesita el permiso de Drive en la delegación de la cuenta de servicio).
+// Responsable de Producción automático (produccionAsignar.ts, pedido de Rodrigo del 18/12/2026): a quién queda asignado
+// solo el PDV de cada unidad cuando el pedido llega a «Listo para producción». Una vez por PDV: reasignarlo o sacarle la
+// asignación después no se pisa. Completar los de antes que siguen sin nadie es de administradores.
+const UNIDADES_ASIGNAR: Array<[string, string]> = [['FORMAS SHOP', 'Formas Shop'], ['NO ESTRÉS', 'NoEstres'], ['CORPORATE', 'Corporate'], ['MERCADO LIBRE', 'Mercado Libre']];
+type EstadoAsignar = { por_unidad: Record<string, number | null>; desde: string | null; responsables: Array<{ id: number; name: string }>;
+  sin_asignar: Array<{ record_id: number; npdv: string | null; unidad: string | null; anterior: boolean }>;
+  ultimas: Array<{ record_id: number; npdv: string | null; resultado: string; at: string; responsable: string | null }> };
+function ProduccionAsignar() {
+  const toast = useToast();
+  const { meta } = useMeta();
+  const est = useAsync(() => http<EstadoAsignar>('GET', '/produccion/asignar'), []);
+  const [busy, setBusy] = useState(false);
+  const d = est.data;
+  const cambiar = async (unidad: string, v: string) => {
+    try { await http('PUT', '/produccion/asignar', { por_unidad: { [unidad]: v ? Number(v) : null } }); est.reload(); toast('Guardado'); } catch (e) { toast((e as Error).message, true); }
+  };
+  const faltan = d?.sin_asignar ?? [];
+  return (
+    <div className="panel"><div className="panel-head"><h2>Producción: responsable automático</h2></div>
+      <div className="panel-body stack small">
+        <p style={{ margin: 0 }}>Cuando un pedido pasa a «Listo para producción», su PDV queda asignado solo a esta persona (y sus productos sin nadie). Pasa una vez por PDV: si después lo reasignan o le sacan la asignación, queda así. Si el PDV ya tenía a alguien, no se toca.</p>
+        {est.error && <span className="muted">{est.error}</span>}
+        {d && <div className="stack" style={{ gap: 6 }}>{UNIDADES_ASIGNAR.map(([u, l]) => (
+          <label key={u} className="row" style={{ gap: 8 }}><span style={{ width: 120 }}>{l}</span>
+            <Select style={{ width: 240 }} value={d.por_unidad[u] ?? ''} onChange={(e) => cambiar(u, e.target.value)} aria-label={`Responsable de ${l}`}>
+              <option value="">Nadie (queda sin asignar)</option>
+              {d.responsables.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </Select></label>))}</div>}
+        {d && (faltan.length
+          ? <div className="row" style={{ gap: 8 }}><span>{faltan.length === 1 ? '1 PDV pasó' : `${faltan.length} PDV pasaron`} por Listo y sigue{faltan.length === 1 ? '' : 'n'} sin nadie: {faltan.slice(0, 8).map((f) => f.npdv ?? f.record_id).join(', ')}{faltan.length > 8 ? '…' : ''}.</span>
+            {meta.me.role === 'admin' && <button className="btn sm" disabled={busy} onClick={async () => {
+              if (!confirm(`¿Asignar ya ${faltan.length === 1 ? 'ese PDV' : `esos ${faltan.length} PDV`} a la responsable de su unidad?`)) return;
+              setBusy(true);
+              try { const r = await http<{ asignados: number }>('POST', '/produccion/asignar/completar', {}); toast(`${r.asignados} asignado${r.asignados === 1 ? '' : 's'}`); est.reload(); } catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
+            }}>Completar los que faltan</button>}</div>
+          : <span className="muted">No hay PDV en Listo o más adelante sin asignar.</span>)}
+      </div>
+    </div>
+  );
+}
+
 function BocetosDrive() {
   const toast = useToast();
   const cfg = useAsync(() => http<{ carpeta: string | null; usuario: string | null; cuenta_de_servicio: boolean }>('GET', '/integrations/bocetos'), []);
@@ -989,6 +1030,7 @@ function Integrations() {
   return (
     <div className="stack" style={{ gap: 16 }}>
       <Pedidos />
+      <ProduccionAsignar />
       <BocetosDrive />
       <Gmail />
       <Calendario />

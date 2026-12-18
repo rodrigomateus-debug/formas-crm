@@ -34,7 +34,7 @@ import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo,
 import { actualizarEntregaReal, pedidosDeTareas } from './entregaReal';
 import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
-import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, replicaClickup, vistaProduccion } from './produccion';
+import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, replicaClickup, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
@@ -96,6 +96,7 @@ import { grupoDe, guardarPrefMenu, leerPrefMenu, menuDe, validarPrefGrupo } from
 import { crearMuestra, editarMuestra, listarMuestras, moverMuestras, propuestaViaje, verMuestra } from './muestras';
 import { archivoDeRemito, cambiarTipoRemito, remitoPorId, asignarRenglon, calcularEntrega, finalizarEntrega, recalcularEntrega, guardarRemito, itemsDe, leerPendientes, leerRemito, puedeFinalizar, remitoPublico, remitosDelPedido, remitosParaRevisar, remitosRevisados, revisarRemito } from './remitos';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
+import { asignarAlListo, estadoAsignar, guardarAsignarConfig } from './produccionAsignar';
 import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
 import { chequeosApi } from './chequeos';
@@ -557,6 +558,8 @@ api.patch('/records/:type/:id', async (c) => {
   if (type === 'order' && 'hs_pipeline_stage' in (body.props ?? {})) c.executionCtx.waitUntil(procesarSalidaClickup(c.env).catch(() => undefined));
   // Y a Producción le llega el aviso del pedido nuevo (produccionAvisos.ts), si ya tiene su PDV (si no, en la corrida de cada 10 minutos).
   if (type === 'order' && body.props?.hs_pipeline_stage === ORDER_READY) c.executionCtx.waitUntil(avisarPedidosNuevos(c.env, { recordId: row.id }).catch((e) => console.error('aviso de pedido nuevo', (e as Error).message)));
+  // Y su PDV queda asignado a la responsable de Producción de su unidad (produccionAsignar.ts), una sola vez.
+  if (type === 'order' && body.props?.hs_pipeline_stage === ORDER_READY) c.executionCtx.waitUntil(asignarAlListo(c.env, { recordId: row.id }).catch((e) => console.error('asignar al pasar a listo', (e as Error).message)));
   return c.json(rowToRecord(row));
 });
 
@@ -2688,6 +2691,23 @@ api.post('/cronograma/colgados/revisar', async (c) => {
 api.post('/produccion/avisos-nuevos', async (c) => {
   requireRole(c.get('ctx'), 'admin');
   return c.json({ nuevos: await avisarPedidosNuevos(c.env), recordatorio: await recordarSinAvanzar(c.env, { force: true }) });
+});
+// Responsable de Producción automático al pasar a Listo (produccionAsignar.ts). Lo ven y lo cambian Producción y los
+// administradores (los mismos que reasignan en la pantalla de Producción); completar los PDV de antes que siguen sin nadie,
+// solo administradores (toca muchos de una vez).
+api.get('/produccion/asignar', async (c) => {
+  if (!puedeEditarProduccion(c.get('ctx').user)) throw new HttpError(403, 'La asignación automática de Producción la ven Producción y los administradores.');
+  return c.json(await estadoAsignar(c.env.DB));
+});
+api.put('/produccion/asignar', async (c) => {
+  if (!puedeEditarProduccion(c.get('ctx').user)) throw new HttpError(403, 'La asignación automática de Producción la cambian Producción y los administradores.');
+  return c.json(await guardarAsignarConfig(c.env.DB, await c.req.json()));
+});
+api.post('/produccion/asignar/completar', async (c) => {
+  const ctx = c.get('ctx');
+  requireRole(ctx, 'admin');
+  const r = await asignarAlListo(c.env, { anteriores: true, ctx });
+  return c.json({ ...r, estado: await estadoAsignar(c.env.DB) });
 });
 // El aviso de las entregas de dentro de dos días hábiles, a mano (para probar o reenviar): sin mirar la hora ni si ya salió hoy; `hoy`
 // (AAAA-MM-DD) para hacer de cuenta que es otro día.

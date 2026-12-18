@@ -18,6 +18,7 @@ import { actualizarFotos } from './fotos';
 import { procesarSalidaClickup, syncClickup } from './clickup';
 import { recordatoriosProduccion } from './produccionhub';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
+import { asignarAlListo } from './produccionAsignar';
 import { revisarRemitos, syncFacturas } from './finnegans';
 import { avisarEntregasManana, revisarColgados } from './cronograma';
 import { recordatoriosNc } from './ncPlazos';
@@ -235,6 +236,8 @@ export default {
         await safe(() => recordatoriosProduccion(env));
         // Los pedidos nuevos listos para producción que Producción no avanzó: el aviso y, una vez por día hábil, el recordatorio
         // de los que siguen sin avanzar (produccionAvisos.ts). Antes de correrAvisos, para que salgan por mail en esta misma corrida.
+        // Y el responsable de Producción de los que llegaron a Listo (produccionAsignar.ts), por si no salió en el momento.
+        await safe(() => asignarAlListo(env));
         await safe(() => avisarPedidosNuevos(env));
         await safe(() => recordarSinAvanzar(env));
         // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).

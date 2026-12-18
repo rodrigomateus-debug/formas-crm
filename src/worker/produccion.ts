@@ -497,12 +497,17 @@ interface OpcionLista { campo: 'proveedor' | 'impresor'; option_id: string; nomb
 // Los proveedores e impresores de los desplegables con su empresa, en cuántos productos están (todos y abiertos) y los
 // grupos que parecen repetidos: misma empresa del CRM o mismo nombre sin forma societaria ni signos (claveProveedor).
 // Los combinados no salen. La ven quienes tienen Producción (Ventas y Marketing no: api.ts).
+// Los usos se cuentan con una subconsulta por campo (no con «proveedor = … OR impresor = …»), así cada una va por su
+// índice (migración 0170) en vez de recorrer Producción entera por cada opción: tardaba 13 s (Salud del Hub, 18/12).
 export async function listaOpciones(db: D1Database) {
   const ops = (await db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.nombre_origen, o.company_id, r.name AS empresa,
       NULLIF(TRIM(json_extract(r.props, '$.mail_produccion')), '') AS mail_produccion, CASE WHEN r.id IS NULL THEN NULL ELSE ${mailDeEmpresaSql('r')} END AS mail,
-      (SELECT COUNT(*) FROM produccion a WHERE a.es_pdv = 0 AND ((o.campo = 'proveedor' AND a.proveedor = o.option_id) OR (o.campo = 'impresor' AND a.impresor = o.option_id))) AS usos,
-      (SELECT COUNT(*) FROM produccion a WHERE a.es_pdv = 0 AND a.estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado')
-        AND ((o.campo = 'proveedor' AND a.proveedor = o.option_id) OR (o.campo = 'impresor' AND a.impresor = o.option_id))) AS abiertos
+      CASE o.campo WHEN 'proveedor' THEN (SELECT COUNT(*) FROM produccion a WHERE a.proveedor = o.option_id AND a.es_pdv = 0)
+        ELSE (SELECT COUNT(*) FROM produccion a WHERE a.impresor = o.option_id AND a.es_pdv = 0) END AS usos,
+      CASE o.campo WHEN 'proveedor' THEN (SELECT COUNT(*) FROM produccion a WHERE a.proveedor = o.option_id AND a.es_pdv = 0
+          AND a.estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado'))
+        ELSE (SELECT COUNT(*) FROM produccion a WHERE a.impresor = o.option_id AND a.es_pdv = 0
+          AND a.estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado')) END AS abiertos
     FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0
     WHERE o.combinada_en IS NULL ORDER BY o.campo, o.orden`).all<OpcionLista>()).results;
   const repetidos: Array<{ campo: string; motivo: 'misma_empresa' | 'mismo_nombre'; opciones: string[] }> = [];

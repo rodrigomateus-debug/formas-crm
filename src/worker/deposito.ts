@@ -56,6 +56,10 @@ export interface BocetoDeposito {
   id: number; nombre: string; tipo: string; estado: string; version: number; mime: string | null;
   producto: string | null;   // el producto al que está atado, como se cargó en el pedido (null: general)
   url: string;
+  // 'conversacion': un adjunto de la conversación del pedido con «boceto» en el nombre, que nadie cargó en un producto
+  // (Rodrigo 18/12/2026). Sale solo cuando a los productos les falta el boceto; ver bocetosDeLaConversacion.
+  origen?: 'conversacion';
+  enviado?: { quien: string | null; at: string } | null;
 }
 // La «Foto real» de un producto (Rodrigo 16/12/2026): un adjunto del chat interno del pedido.
 export interface FotoReal { adjunto_id: number; quien: string | null; at: string }
@@ -350,6 +354,36 @@ async function conBocetos(db: D1Database, tarjetas: TarjetaDeposito[]) {
     }
     t.bocetos = generales;
   }
+  await conBocetosDeLaConversacion(db, tarjetas, bocs.results);
+}
+
+// Rodrigo 18/12/2026: «a veces las chicas simplemente los mandan por la conversación y por la dinámica del día no los
+// relacionan a los productos». Si a algún producto de la tarjeta le falta el boceto y no hay bocetos generales, van como
+// generales los adjuntos de la conversación del pedido (la de los comerciales y la interna) con la palabra «boceto» en el
+// nombre, sin importar mayúsculas ni tildes. No cuentan los de mensajes borrados (se borran con el mensaje) ni los que
+// todavía no se mandaron, y se saltea el que ya se cargó en un producto (mismo nombre). Los más nuevos primero, hasta 6.
+export const esNombreDeBoceto = (nombre: string | null | undefined) => /\bboceto/.test(normNombre(nombre));
+const MAX_BOCETOS_CONVERSACION = 6;
+async function conBocetosDeLaConversacion(db: D1Database, tarjetas: TarjetaDeposito[], cargados: Array<{ record_id: number; nombre: string }>) {
+  const faltan = tarjetas.filter((t) => t.pedido_id && !(t.bocetos ?? []).length && (!t.productos.length || t.productos.some((p) => !(p.bocetos ?? []).length)));
+  const pedidos = [...new Set(faltan.map((t) => t.pedido_id!))];
+  if (!pedidos.length) return;
+  // «boc_to» deja pasar «bocéto» (LIKE no distingue mayúsculas en ASCII); el filtro fino es esNombreDeBoceto.
+  const { results } = await db.prepare(`SELECT a.id, a.record_id, a.nombre, a.mime, m.created_at, u.name AS quien FROM mensaje_adjuntos a
+      JOIN mensajes m ON m.id = a.mensaje_id LEFT JOIN users u ON u.id = m.user_id
+      WHERE m.borrado_at IS NULL AND a.record_id IN (SELECT value FROM json_each(?)) AND a.nombre LIKE '%boc_to%' ORDER BY a.id DESC`)
+    .bind(JSON.stringify(pedidos)).all<{ id: number; record_id: number; nombre: string; mime: string; created_at: string; quien: string | null }>();
+  const por = new Map<number, BocetoDeposito[]>();
+  for (const a of results) {
+    if (!esNombreDeBoceto(a.nombre)) continue;
+    if (cargados.some((b) => b.record_id === a.record_id && normNombre(b.nombre) === normNombre(a.nombre))) continue;
+    const l = por.get(a.record_id) ?? [];
+    if (l.length >= MAX_BOCETOS_CONVERSACION) continue;
+    l.push({ id: a.id, nombre: a.nombre, tipo: 'conversacion', estado: '', version: 0, mime: a.mime, producto: null,
+      url: `/api/deposito/adjuntos/${a.id}`, origen: 'conversacion', enviado: { quien: a.quien, at: a.created_at } });
+    por.set(a.record_id, l);
+  }
+  for (const t of faltan) { const l = por.get(t.pedido_id!); if (l?.length) t.bocetos = l; }
 }
 
 // El archivo de un boceto, para verlo desde la mesa (la gente del depósito no tiene acceso a la unidad de Drive): solo de un
@@ -426,9 +460,10 @@ export async function adjuntoDeposito(db: D1Database, ctx: Ctx, pedido: number, 
 }
 // Ver un archivo del chat: solo de un mensaje interno (o uno propio que todavía no se mandó).
 export async function verAdjuntoDeposito(db: D1Database, ctx: Ctx, id: number) {
-  const fila = await db.prepare(`SELECT a.record_id, a.mensaje_id, m.interno FROM mensaje_adjuntos a LEFT JOIN mensajes m ON m.id = a.mensaje_id WHERE a.id = ?`)
-    .bind(Number(id) || 0).first<{ record_id: number; mensaje_id: number | null; interno: number | null }>();
-  if (!fila || (fila.mensaje_id != null && !fila.interno)) throw new HttpError(404, 'No existe el archivo.');
+  const fila = await db.prepare(`SELECT a.record_id, a.mensaje_id, a.nombre, m.interno FROM mensaje_adjuntos a LEFT JOIN mensajes m ON m.id = a.mensaje_id WHERE a.id = ?`)
+    .bind(Number(id) || 0).first<{ record_id: number; mensaje_id: number | null; nombre: string; interno: number | null }>();
+  // De la conversación con los comerciales, solo los bocetos (los que la mesa ve en la tarjeta; conBocetosDeLaConversacion).
+  if (!fila || (fila.mensaje_id != null && !fila.interno && !esNombreDeBoceto(fila.nombre))) throw new HttpError(404, 'No existe el archivo.');
   await pedidoDeLaMesa(db, ctx.user, fila.record_id);
   return adjunto(db, ctx, id);
 }

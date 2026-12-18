@@ -36,8 +36,10 @@ import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasP
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
 import { numeroPdv, vincularNegocio } from './vinculos';
+import { pedidosParaNegocio } from './pdvNegocio';
 import { pedidosDuplicados } from './pedidosfin';
 import { cargarReferido, listarReferidos, pipelineDe } from './referidos';
+import { PROP_ANTERIORES, detallePropietarios, drenarCola, encolarDondeOwner } from './propietarios';
 import { asignarRazon, razonesAEmpresa, razonSocialDe, resolverEmpresa } from './razones';
 import { cambiarModo, empresaDeGrupo, empresaDeRazon, grupoAEmpresa, grupoIdDe, grupoPorId, listaGrupos, quitarRelacion, registrosDelGrupo, renombrar, vistaGrupo, type Modo } from './grupos';
 import { archivoDeJson, quitarAdjuntoEncargo, servirAdjuntoEncargo, subirAdjuntoEncargo } from './encargoAdjuntos';
@@ -95,8 +97,10 @@ import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
 import { chequeosApi } from './chequeos';
+import { saludBaseApi } from './saludBase';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
+import { configMensajes, contactoDeTarea, guardarConfigMensajes } from './tareaCliente';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const api = new Hono<App>();
@@ -202,6 +206,7 @@ api.use('*', async (c, next) => {
 // Salud del Hub (errores.ts): la pantalla avisa sus errores y un administrador los mira y marca resueltos.
 api.route('/', erroresApi);
 api.route('/', chequeosApi);   // chequeos de datos (chequeos.ts)
+api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
 
 async function hiddenPipelines(db: D1Database, ctx: Ctx) {
   const meta = new Meta(db);
@@ -662,6 +667,15 @@ api.get('/records/:type/:id/history', async (c) => {
   return c.json(results);
 });
 
+// «Propietarios anteriores» de un contacto o empresa (propietarios.ts): quién lo tuvo, cuánto tiempo y hasta cuándo, más los
+// que lo tuvieron menos de un mes. Lo ve quien ve el registro (el middleware de arriba, RUTA_REGISTRO).
+api.get('/records/:type/:id/propietarios-anteriores', async (c) => {
+  const type = assertType(c.req.param('type'));
+  if (type !== 'contact' && type !== 'company') throw new HttpError(400, 'Los propietarios anteriores son de contactos y empresas.');
+  const row = await getRow(c.env.DB, Number(c.req.param('id')), type);
+  return c.json(await detallePropietarios(c.env.DB, row.id));
+});
+
 api.get('/records/:type/:id/timeline', async (c) => {
   const q = c.req.query();
   return c.json(await timeline(c.env.DB, Number(c.req.param('id')), {
@@ -1041,6 +1055,19 @@ api.post('/tasks/:id/leido', async (c) => {
   await tareaVisible(c, id);
   const b = await c.req.json<{ hasta?: number }>().catch(() => ({} as { hasta?: number }));
   return c.json(await leerTarea(c.env.DB, c.get('ctx'), id, b.hasta));
+});
+
+// Escribirle al cliente desde la tarea (tareaCliente.ts): Darwin, WhatsApp y mail con el mensaje sugerido, en las tareas
+// de reseñas y fotos. Lo ve quien ve la tarea, y solo con los contactos que su perfil deja ver.
+api.get('/tasks/:id/contactar-cliente', async (c) => {
+  const t = await tareaVisible(c, Number(c.req.param('id')));
+  return c.json(await contactoDeTarea(c.env.DB, c.get('ctx').user, t));
+});
+api.get('/mensajes-cliente', async (c) => c.json(await configMensajes(c.env.DB)));
+api.put('/mensajes-cliente', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  return c.json(await guardarConfigMensajes(c.env.DB, ctx.user, await c.req.json()));
 });
 
 api.patch('/tarea-comentarios/:id', async (c) => {
@@ -1480,6 +1507,8 @@ api.get('/export/:type', async (c) => {
     if (type === 'deal' && n === 'pipeline') return pipeNames.get(String(v)) ?? v;
     const d = props.find((p) => p.name === n);
     if (d?.type === 'owner') return users.get(String(v)) ?? v;
+    // «Propietarios anteriores»: ids de usuarios separados por «;» → sus nombres (propietarios.ts).
+    if (n === PROP_ANTERIORES) return String(v).split(';').map((x) => users.get(x) ?? x).join('; ');
     if (d?.type === 'bool') return v === true || v === 'true' ? 'Sí' : 'No';
     if (d?.type === 'enum') return d.options.find((o) => o.value === String(v))?.label ?? v;
     if (d?.type === 'multienum') return String(v).split(';').map((x) => d.options.find((o) => o.value === x)?.label ?? x).join('; ');
@@ -1536,7 +1565,7 @@ api.put('/facturacion/config', async (c) => c.json(await guardarFacturacionConfi
 // Bloqueos que dejan facturas «en espera» (15/12/2026): los ven el agente, los administradores y quienes aprueban; al
 // marcarlo resuelto, las solicitudes que lo esperaban siguen solas (despierta al agente). ?todos=1 incluye los resueltos.
 // Bandeja «Facturación» (15/12/2026): todas las facturas en curso con quién tiene la pelota, el número del menú y aprobar en lote.
-api.get('/facturacion/bandeja', async (c) => c.json(await bandejaFacturacion(c.env, c.get('ctx'))));
+api.get('/facturacion/bandeja', async (c) => c.json(await bandejaFacturacion(c.env, c.get('ctx'), { desde: c.req.query('desde'), hasta: c.req.query('hasta') })));
 api.get('/facturacion/bandeja/cuantos', async (c) => c.json(await bandejaCuantos(c.env, c.get('ctx'))));
 api.post('/facturacion/aprobar-lote', async (c) => { const r = await aprobarLote(c.env, c.get('ctx'), await c.req.json()); despertar(c); return c.json(r); });
 api.get('/facturacion/bloqueos', async (c) => c.json(await listarBloqueos(c.env, c.get('ctx'), c.req.query('todos') === '1')));
@@ -2210,6 +2239,20 @@ api.post('/produccion/traer-pedidos', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
   const r = await traerPedidosNuevos(c.env, ctx);
+  return c.json({ ...r, texto: textoTraer(r) });
+});
+// El N° de PDV de un negocio, elegido de una lista (pdvNegocio.ts): los pedidos de venta del Hub que coinciden con lo escrito
+// (número o cliente) o, sin texto, los recientes de las empresas del negocio que todavía no tienen negocio.
+api.get('/negocios/pdv-pedidos', async (c) => {
+  const deal = Number(c.req.query('deal')) || null;
+  return c.json(await pedidosParaNegocio(c.env.DB, c.get('ctx'), { q: c.req.query('q'), deal }));
+});
+// Si el número todavía no está en el Hub: traer los pedidos nuevos de Finnegans desde ahí (también el lado comercial; mismo
+// turno de 2 minutos que el botón de Producción).
+api.post('/negocios/pdv-pedidos/traer', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const r = await traerPedidosNuevos(c.env, ctx, { desdeNegocio: true });
   return c.json({ ...r, texto: textoTraer(r) });
 });
 // La última vez que se trajeron y cuándo se puede de nuevo (para el botón).
@@ -3127,6 +3170,8 @@ api.delete('/users/:id', async (c) => {
   const props = to == null ? "json_remove(props, '$.owner_id')" : "json_set(props, '$.owner_id', ?)";
   const formProps = to == null ? "json_remove(value, '$.owner_id')" : "json_set(value, '$.owner_id', ?)";
   await db.batch([
+    // Sus contactos y empresas lo van a tener en «Propietarios anteriores»: el cron los recalcula de a tandas (propietarios.ts).
+    encolarDondeOwner(db, cur.id),
     db.prepare(`INSERT INTO changes (record_id, prop, old_value, new_value, changed_at, user_id, source)
       SELECT id, 'owner_id', CAST(owner_id AS TEXT), ?, ?, ?, ? FROM records WHERE owner_id = ?`)
       .bind(to == null ? null : String(to), ts, ctx.user.id, ctx.source, cur.id),
@@ -3146,6 +3191,8 @@ api.delete('/users/:id', async (c) => {
     db.prepare('DELETE FROM avisos WHERE user_id = ? AND sent_at IS NULL').bind(cur.id),
     db.prepare('UPDATE users SET active = 0, deleted_at = ? WHERE id = ?').bind(ts, cur.id),
   ]);
+  // Una tanda de la cola ya (300): a quien tenía pocos registros le quedan listos al toque; el resto lo sigue el cron.
+  await drenarCola(db).catch((e) => console.error('propietarios anteriores', (e as Error).message));
   return c.json({ ok: true, reasignado_a: to, ...uso });
 });
 

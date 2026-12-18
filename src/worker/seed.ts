@@ -101,6 +101,8 @@ const INDUSTRIAS: Opt[] = [
 const CORE = { system: true };
 const RO = { system: true, read_only: true };
 const FORM = { in_create_form: true };
+// Calculada del historial de «Propietario» (propietarios.ts, migración 0168).
+const ANTERIORES = 'Quiénes lo tuvieron antes que el propietario de hoy, al menos un mes (sumando todas sus veces), según el historial de «Propietario». Se calcula sola. No cuenta como propietario: no entra en el filtro «Propietario» ni da permiso para verlo.';
 
 // Estados generales del pedido. Los mueve ClickUp, salvo los de antes de producción (de «Pedido confirmado» a «Listo para
 // producción»), que los mueven a mano las vendedoras y el backoffice (records.ts, checkOrderStage).
@@ -141,6 +143,7 @@ export const PROPERTIES: Record<string, PropDef[]> = {
     ['jobtitle', 'Cargo', 'string', 'Información del contacto', [], { ...CORE, ...FORM }],
     ['company', 'Nombre de la empresa (texto)', 'string', 'Información del contacto', [], CORE],
     ['owner_id', 'Propietario', 'owner', 'Información del contacto', [], { ...CORE, ...FORM }],
+    ['propietarios_anteriores', 'Propietarios anteriores', 'multienum', 'Información del contacto', [], { ...RO, description: ANTERIORES }],
     ['lifecyclestage', 'Etapa del ciclo de vida', 'enum', 'Información del contacto', LIFECYCLE, { ...CORE, ...FORM }],
     ['tipo_de_relacion', 'Relación', 'multienum', 'Información del contacto', RELACION, CORE],
     ['hs_lead_status', 'Estado del lead', 'enum', 'Información del contacto', LEAD_STATUS, CORE],
@@ -181,6 +184,7 @@ export const PROPERTIES: Record<string, PropDef[]> = {
     ['phone', 'Teléfono', 'phone', 'Información de la empresa', [], { ...CORE, ...FORM }],
     ['email', 'Email', 'email', 'Información de la empresa'],
     ['owner_id', 'Propietario', 'owner', 'Información de la empresa', [], { ...CORE, ...FORM }],
+    ['propietarios_anteriores', 'Propietarios anteriores', 'multienum', 'Información de la empresa', [], { ...RO, description: ANTERIORES }],
     ['lifecyclestage', 'Etapa del ciclo de vida', 'enum', 'Información de la empresa', LIFECYCLE, { ...CORE, ...FORM }],
     ['tipo_de_relacion', 'Relación', 'multienum', 'Información de la empresa', RELACION, CORE],
     ['unidades_de_negocio', 'Unidades de negocio', 'multienum', 'Información de la empresa', [['shop', 'Formas Shop'], ['corporate', 'Corporate'], ['noestres', 'NoEstres']], { ...CORE, description: 'A mano. Si queda vacío, se usa la unidad de sus compras en Finnegans y, si no compró, la del equipo del propietario. Sus contactos la heredan.' }],

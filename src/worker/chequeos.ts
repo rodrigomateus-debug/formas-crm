@@ -141,7 +141,7 @@ export async function correrChequeos(db: D1Database) {
 
 type Guardado = { clave: string; cantidad: number; muestra: string; corrido_at: string; desde: string | null; arreglado_at: string | null; arreglado_por: number | null; arreglados: number | null };
 
-async function lista(db: D1Database) {
+export async function lista(db: D1Database) {
   const [g, u] = await db.batch([db.prepare('SELECT * FROM salud_chequeos'), db.prepare('SELECT id, name FROM users')]);
   const guardados = new Map((g.results as unknown as Guardado[]).map((r) => [r.clave, r]));
   const nombres = new Map((u.results as Array<{ id: number; name: string }>).map((x) => [x.id, x.name]));

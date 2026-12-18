@@ -26,6 +26,7 @@ import { avisarVueltas, sincronizarMuestras } from './muestras';
 import { reatarPendientes } from './productos';
 import { completarTalles } from './tallesdb';
 import { completarBusqueda, completarTelefonos } from './records';
+import { drenarCola } from './propietarios';
 import { conHoyDePrueba } from './reloj';
 import { refrescarFce } from './facturar';
 import { StageError } from './pipelines';
@@ -41,6 +42,8 @@ import { despertarAgente } from './facturacionDisparo';
 import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
 import { limpiarCambios } from './cambiosUnicos';
 import { correrChequeos } from './chequeos';
+import { CRON_CAMPANAS, limpiarCorridas, medirCorrida, nombrePaso } from './saludBase';
+import { contarSobrecarga, origenDePedido } from './sobrecargaCuenta';
 import { servirImagen, servirTapa } from './plantillas';
 import { correrCampanas } from './campanas';
 import { permisoPorDefecto } from './marketing';
@@ -48,7 +51,7 @@ import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPr
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const GMAIL_CRON = '5-59/10 * * * *';   // el mismo que en wrangler.jsonc
-const MARKETING_CRON = '2-59/5 * * * *';   // campañas de marketing (campanas.ts), en su propia corrida
+const MARKETING_CRON = CRON_CAMPANAS;   // '2-59/5 * * * *': campañas de marketing (campanas.ts), en su propia corrida
 const app = new Hono<App>();
 
 app.onError((err, c) => {
@@ -57,6 +60,9 @@ app.onError((err, c) => {
   if (err instanceof Sobrecarga || esSobrecargaD1(err)) {
     const ruta = new URL(c.req.url).pathname;
     console.error('D1 sobrecargada:', c.req.method, ruta, err.message);
+    // Salud del Hub, parte 5: cuántas por día y de quién (Analytics Engine, no D1).
+    const quien = (() => { try { const ctx = c.get('ctx') as Ctx | undefined; return (ctx?.realUser ?? ctx?.user)?.id ?? null; } catch { return null; } })();
+    contarSobrecarga(c.env, origenDePedido(ruta, c.req.header('authorization')), `${c.req.method} ${ruta}`, quien);
     // Una página (no la API ni las integraciones): a la pantalla de ingreso con el aviso, en vez del JSON con el error de D1.
     if (c.req.method === 'GET' && !/^\/(api|hooks|mcp|d)\b/.test(ruta) && (c.req.header('accept') ?? '').includes('text/html')) {
       return c.redirect('/login?error=carga');
@@ -188,14 +194,20 @@ export default {
   // otros servicios (budget.ts). Cada una corre aunque otra falle (el error queda en Configuración → Integraciones).
   async scheduled(event, env, ctx) {
     // Lo que falla en una tarea programada también queda en Salud del Hub (errores.ts), con la corrida en que pasó.
-    const safe = (fn: () => Promise<unknown>) => fn().catch(async (e) => {
+    // Salud del Hub, parte 5 (saludBase.ts): cuánto tarda cada paso y la corrida entera, para ver las que se pisan o tardan de más.
+    const medida = medirCorrida(event.cron);
+    const safe = (fn: () => Promise<unknown>) => medida.paso(fn).catch(async (e) => {
       console.error((e as Error).message);
+      if (e instanceof Sobrecarga || esSobrecargaD1(e)) contarSobrecarga(env, 'tarea', nombrePaso(fn));
       if (!(e instanceof Sobrecarga)) await anotarFalla(env.DB, e, { origen: 'tarea', ruta: `cron ${event.cron}` });
     });
     const turno = Math.floor(new Date(event.scheduledTime).getUTCMinutes() / 10);
     // Cada corrida tiene su propio tope de consultas (budget.ts): Gmail va en la suya (a los :05, :15…) para no
     // quitarle consultas a ClickUp y Finnegans (a los :00, :10…).
     ctx.waitUntil((async () => {
+      try { await correr(); } finally { await medida.terminar(env.DB); }
+    })());
+    async function correr() {
       await ensureSeeded(env.DB);
       // Campañas de marketing: las programadas y las que se están mandando. Con el envío real (parte 6) manda hasta 4
       // minutos por corrida, a la tasa de la configuración, así que va sola y no le quita tiempo ni consultas al resto.
@@ -266,6 +278,8 @@ export default {
         if (turno === 1) await safe(() => refrescarFce(env));   // la lista de empresas grandes de ARCA, una vez por día
         // Salud del Hub: los errores resueltos hace más de 60 días y los que no pasan hace 90 (errores.ts), a las 4:10 de Buenos Aires.
         if (turno === 1 && hora === 7) await safe(() => limpiarErrores(env.DB));
+        // Y las corridas de las tareas programadas de hace más de 7 días (saludBase.ts).
+        if (turno === 1 && hora === 7) await safe(() => limpiarCorridas(env.DB));
         // Guardar aunque la base esté ocupada: las claves de cambios ya hechos de más de 3 días (cambiosUnicos.ts).
         if (turno === 1 && hora === 7) await safe(() => limpiarCambios(env.DB));
         // Salud del Hub, parte 2: los chequeos de datos (chequeos.ts), a las 4:20 de Buenos Aires, cuando nadie usa el Hub.
@@ -282,6 +296,8 @@ export default {
         await safe(() => completarTelefonos(env.DB));
         // El texto sin tildes del buscador de los registros que estaban antes de la migración 0146 (records.ts).
         await safe(() => completarBusqueda(env.DB));
+        // «Propietarios anteriores» de los contactos y empresas anotados en la cola (propietarios.ts), de a 300.
+        await safe(() => drenarCola(env.DB));
         // Tareas automáticas que se cierran solas (tareasAuto.ts; solo la base de datos), una vez por hora a los :40.
         if (turno === 4) await safe(() => revisarTareasAutomaticas(env));
         // Las visitas a Documentos con 30 minutos sin señales y su evento en la ficha (documentos.ts; solo la base de datos).
@@ -290,6 +306,6 @@ export default {
         // vuelve a despertar (facturacionDisparo.ts; como mucho cada 10 minutos).
         await safe(() => despertarAgente(env, 'cron'));
       }
-    })());
+    }
   },
 } satisfies ExportedHandler<Env>;

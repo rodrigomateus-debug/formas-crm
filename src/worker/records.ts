@@ -10,6 +10,7 @@ import { emitDealEvent } from './events';
 import { assertBuscarPedidos, esMarketing, esOperaciones, esVentas, ladoComercial, restringido, visibleSql } from './alcance';
 import { checkCreate, checkMove, requireCompany, stageAutomation, visiblePipelineIds } from './pipelines';
 import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola, tieneRelacionSql } from './relacion';
+import { PROP_ANTERIORES, recalcularPropietarios } from './propietarios';
 
 // Los registros nuevos arrancan en este id para no chocar con los ids de HubSpot que trae la migración
 // (los migrados conservan su id de HubSpot, así los links y los tableros siguen andando).
@@ -191,12 +192,16 @@ const COMPUTED_SQL: Record<string, string> = {
 };
 
 const NUMERIC = new Set(['number', 'currency']);
+const ANTERIORES_SQL = `COALESCE(CAST(json_extract(r.props, '$.${PROP_ANTERIORES}') AS TEXT), '')`;
+const ANTERIOR_RECIENTE_SQL = `(SELECT u.name FROM users u WHERE u.id = CAST(substr(${ANTERIORES_SQL}, 1, instr(${ANTERIORES_SQL} || ';', ';') - 1) AS INTEGER))`;
 
 export async function sqlFor(meta: Meta, type: ObjectType, prop: string): Promise<{ expr: string; numeric: boolean }> {
   if (COLUMNS[prop]) return { expr: COLUMNS[prop], numeric: ['amount', 'hs_object_id', 'owner_id'].includes(prop) };
   if (type === 'contact' && prop === 'email') return { expr: 'r.email', numeric: false };
   if (type === 'company' && prop === 'domain') return { expr: 'r.domain', numeric: false };
   if (COMPUTED_SQL[prop]) return { expr: COMPUTED_SQL[prop], numeric: true };
+  // «Propietarios anteriores» (propietarios.ts): se ordena por el nombre del más reciente.
+  if ((type === 'contact' || type === 'company') && prop === PROP_ANTERIORES) return { expr: ANTERIOR_RECIENTE_SQL, numeric: false };
   // «Proveedor de» es parte de «Relación» desde el 17/12/2026 (migración 0159): una vista guardada que ordena o agrupa por
   // ella sigue andando.
   if (type === 'company' && prop === 'proveedor_de') prop = 'tipo_de_relacion';
@@ -230,6 +235,15 @@ export function rowToRecord(row: RecordRow): CrmRecord {
 }
 
 // ---------- Validación ----------
+
+// «PDV 31584», «31584», « 31 584 », «PEDVTASTP - 00031584», «PDV - 31584», «30.867» → 31584 / 30867. Se sacan los espacios (y
+// los puntos de miles) y vale el último número. Lo usan el N° de PDV de los negocios y la asociación con su pedido (vinculos.ts).
+export function numeroPdv(v: unknown): number | null {
+  const t = String(v ?? '').replace(/\s+/g, '').replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1');
+  const m = t.match(/(\d{1,8})$/) ?? t.match(/(\d{1,8})/);
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
 
 function coerce(p: Property, raw: unknown): unknown {
   if (raw === null || raw === undefined || raw === '') return null;
@@ -301,6 +315,10 @@ export async function validateProps(meta: Meta, type: ObjectType, input: Props, 
     // El dominio de una empresa se guarda limpio, venga de donde venga (pantalla, importación, Claude): sin «https://», sin
     // «www.» y sin lo que sigue a la barra («https://go.illumin.com/» → «go.illumin.com»).
     if (type === 'company' && name === 'domain' && typeof out[name] === 'string') out[name] = normDomain(out[name]);
+    // El N° de PDV de un negocio se guarda solo como número (pedido de Rodrigo del 17/12/2026: «trimea espacios, basate en el
+    // número»), venga de la pantalla, la edición en lote, la charla o Claude: « PDV - 30 867 » → «30867». Así el pedido que llega
+    // después lo reconoce (vinculos.ts). Si no tiene número, queda vacío.
+    if (type === 'deal' && name === 'pdv_finnegans' && out[name] != null) { const n = numeroPdv(out[name]); out[name] = n ? String(n) : null; }
   }
   return { props: out, ignored };
 }
@@ -512,6 +530,8 @@ export async function updateRecord(db: D1Database, ctx: Ctx, type: ObjectType, i
   if (stageMoved || changed.includes('hs_pipeline_stage')) stmts.push(tocarActividad(db, id, ts));
   await db.batch(stmts);
   if (changed.includes('owner_id')) await avisarAsignacion(db, ctx, c.owner_id, { recordId: id });
+  // Cambió el propietario de un contacto o empresa: quien lo tenía puede pasar a «Propietarios anteriores» (propietarios.ts).
+  if (changed.includes('owner_id') && (type === 'contact' || type === 'company')) await recalcularPropietarios(db, [id]);
   // La empresa cambió de tipo de relación: sus contactos lo siguen (relacion.ts).
   if (type === 'company' && changed.includes('tipo_de_relacion')) await propagarRelacion(db, ctx, id, current.tipo_de_relacion, next.tipo_de_relacion);
   // Un solo nombre: el proveedor o impresor de Producción atado a esta empresa se llama como ella (produccion.ts).
@@ -585,6 +605,8 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
   const lp = JSON.parse(loser.props) as Props;
   const fill: Props = {};
   for (const [k, v] of Object.entries(lp)) if ((pp[k] == null || pp[k] === '') && v != null && v !== '') fill[k] = v;
+  // «Propietarios anteriores» se calcula con el historial del que queda (abajo), no se copia del duplicado.
+  delete fill[PROP_ANTERIORES];
   if (type === 'contact' && lp.email && pp.email && lp.email !== pp.email) {
     fill.hs_additional_emails = [pp.hs_additional_emails, lp.email].filter(Boolean).join(';');
   }
@@ -634,6 +656,7 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
     if (Object.keys(known).length) await updateRecord(db, ctx, type, primaryId, known, { strict: false, system: true });
   }
   await refreshActivityDates(db, [primaryId]);
+  if (type === 'contact' || type === 'company') await recalcularPropietarios(db, [primaryId]);
   return getRow(db, primaryId);
 }
 
@@ -843,6 +866,17 @@ async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, bind
     const no = ['neq', 'not_in', 'not_contains'].includes(f.op);
     if (!want.length) return no ? '1' : '0';
     const cond = `(${want.map((v) => tieneRelacionSql('r', v as (typeof RELACIONES)[number])).join(' OR ')})`;
+    return no ? `NOT ${cond}` : cond;
+  }
+  // «Propietarios anteriores» (pedido de Rodrigo del 17/12/2026): su propio filtro, aparte de «Propietario». Es alguno de =
+  // alguno de esos lo tuvo antes; no es ninguno de = ninguno de esos. «Yo» vale como en «Propietario».
+  if ((type === 'contact' || type === 'company') && f.prop === PROP_ANTERIORES) {
+    if (f.op === 'known') return `${ANTERIORES_SQL} != ''`;
+    if (f.op === 'unknown') return `${ANTERIORES_SQL} = ''`;
+    const want = (f.values ?? String(f.value ?? '').split(';')).map((v) => (v === 'me' ? ctx.user.id : Number(v))).filter((n) => Number.isInteger(n) && n > 0);
+    const no = ['neq', 'not_in', 'not_contains'].includes(f.op);
+    if (!want.length) return no ? '1' : '0';
+    const cond = `(${want.map((n) => { binds.push(`;${n};`); return `instr(';' || ${ANTERIORES_SQL} || ';', ?) > 0`; }).join(' OR ')})`;
     return no ? `NOT ${cond}` : cond;
   }
   if (f.prop === '__unidad') {

@@ -2,6 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { Budget } from './budget';
 import { puedeEditarProduccion } from './produccion';
+import { esMarketing, ladoComercial } from './alcance';
 import { finnegansToken } from './finnegans';
 import { aplicarAnulados, aplicarPedidos } from './pedidosfin';
 import { crearPdvsDelHub } from './produccionhub';
@@ -38,6 +39,9 @@ const EMPRESAS = ['EMPRE01', '7'];
 
 // Los mismos que editan Producción (produccion.ts): administradores y perfil Producción, no los de solo lectura.
 export const puedeTraerPedidos = (u: User) => puedeEditarProduccion(u);
+// Desde el campo «N° de PDV» de un negocio (pdvNegocio.ts), cuando el número todavía no está en el Hub: también el lado
+// comercial (Comercial y Back office), con el mismo turno de 2 minutos para todos. No Marketing ni los de solo lectura.
+export const puedeTraerDesdeNegocio = (u: User) => u.role !== 'viewer' && (puedeTraerPedidos(u) || (ladoComercial(u) && !esMarketing(u)));
 
 export interface TraerResultado {
   pedidos_nuevos: number; completados: number; anulados: number;
@@ -94,9 +98,9 @@ async function hubspotEnCurso(env: Env, b: Budget) {
   } catch { return false; }
 }
 
-export async function traerPedidosNuevos(env: Env, ctx: Ctx): Promise<TraerResultado> {
+export async function traerPedidosNuevos(env: Env, ctx: Ctx, opts: { desdeNegocio?: boolean } = {}): Promise<TraerResultado> {
   const db = env.DB;
-  if (!puedeTraerPedidos(ctx.user)) throw new HttpError(403, 'Traer los pedidos nuevos de Finnegans es de Producción y los administradores.');
+  if (!(opts.desdeNegocio ? puedeTraerDesdeNegocio(ctx.user) : puedeTraerPedidos(ctx.user))) throw new HttpError(403, 'Traer los pedidos nuevos de Finnegans es de Producción y los administradores.');
   const ahora = Date.now();
   const at = new Date(ahora).toISOString();
   // Se toma el turno antes de consultar (compara y cambia): dos toques a la vez no consultan dos veces.

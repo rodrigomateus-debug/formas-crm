@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, propOf, type ObjectType } from '../lib';
+import { Link, useSearchParams } from 'react-router-dom';
+import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, propOf, esVentas, type ObjectType } from '../lib';
 import { filaClic } from '../botones';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
@@ -13,14 +13,29 @@ import { abrirLlamada, useCharlaEnCurso } from '../CharlaLlamada';
 // navegador. Al terminar, el Hub arma las propuestas de cambios y acá mismo las aprueba (corrigiendo si hace falta) o las
 // descarta: nada se guarda sin su OK. Los administradores ven además las charlas de todas y la configuración.
 
-interface Tema { n: number; tipo: 'negocio' | 'pedido' | 'tarea'; id: number; record_id: number | null; nombre: string; empresa: string | null; etapa: string | null; monto: number | null; moneda: string | null; detalle: string; pregunta: string }
+// tipo: negocio, empresa o abierta (desde el 17/12/2026, la charla de gerente comercial); pedido y tarea, charlas anteriores.
+interface Tema {
+  n: number; tipo: 'negocio' | 'empresa' | 'abierta' | 'pedido' | 'tarea'; seccion?: string; id: number; record_id: number | null; nombre: string; empresa: string | null;
+  etapa: string | null; monto: number | null; moneda: string | null; detalle: string; pregunta: string; tareas?: Array<{ id: number; nombre: string }>;
+}
+const SECCION: Record<string, string> = {
+  seguimiento: 'Lo que prometiste', cierre: 'Próximo cierre', riesgo: 'Negocio en riesgo', cliente_frio: 'Dejó de comprar',
+  cuenta: 'Cuenta para crecer', oportunidades: 'Oportunidades nuevas', ayuda: 'En qué te ayudamos',
+};
+const temaUrl = (t: Tema) => (t.record_id && t.tipo !== 'tarea' && t.tipo !== 'abierta'
+  ? recordUrl(t.tipo === 'negocio' ? 'deal' : t.tipo === 'empresa' ? 'company' : 'order', t.record_id) : null);
 interface Propuesta { id: number; tipo: string; record_id: number | null; registro: string | null; object_type: ObjectType | null; datos: Record<string, any>; motivo: string | null; estado: string; resultado: string | null }
 interface Charla {
-  id: number; user_id: number; vendedora: string | null; semana: string; estado: string; agenda: Tema[]; resumen: string | null; duracion_seg: number | null; detalle: string | null;
+  id: number; user_id: number; vendedora: string | null; semana: string; estado: string; agenda: Tema[]; resumen: string | null; puntos?: string[]; ayuda?: string[]; resumen_enviado_a?: string[]; duracion_seg: number | null; detalle: string | null;
   transcripcion: Array<{ rol: 'ia' | 'vendedora'; texto: string }> | null; propuestas: Propuesta[]; participa?: boolean; configurada?: boolean; terminada_at: string | null;
 }
 interface Fila { id: number; user_id: number; vendedora: string; semana: string; estado: string; duracion_seg: number | null; temas: number; pendientes: number; aprobadas: number }
-interface Config { activa: boolean; participantes: number[]; dia: number; hora: number; agent_id: string; clave_elevenlabs: boolean; clave_claude: boolean }
+type Unidad = 'corporate' | 'noestres' | 'shop';
+interface Config {
+  activa: boolean; participantes: number[]; dia: number; hora: number; agent_id: string; dolar: number; resumen_a: Partial<Record<Unidad, number[]>>;
+  clave_elevenlabs: boolean; clave_claude: boolean;
+}
+const UNIDADES: Array<[Unidad, string]> = [['corporate', 'Corporate'], ['noestres', 'NoEstrés'], ['shop', 'Formas Shop']];
 
 const ESTADO: Record<string, [string, string]> = {
   pendiente: ['Para hacer', 'info'], en_curso: ['En curso', 'warn'], procesando: ['Armando las propuestas…', 'warn'], para_revisar: ['Para revisar', 'warn'],
@@ -33,8 +48,21 @@ const diaMes = (iso: string) => `${Number(iso.slice(8, 10))}/${Number(iso.slice(
 export default function CharlaPage() {
   const { meta } = useMeta();
   const admin = meta.me.role === 'admin';
-  const [tab, setTab] = useState<'mia' | 'equipo' | 'config'>('mia');
-  const [abierta, setAbierta] = useState<number | null>(null);
+  // El link del mail del resumen (/charla?ver=N) abre esa charla.
+  const [params] = useSearchParams();
+  const ver = Number(params.get('ver')) || null;
+  const [tab, setTab] = useState<'mia' | 'equipo' | 'config'>(ver && admin ? 'equipo' : 'mia');
+  const [abierta, setAbierta] = useState<number | null>(ver);
+  useEffect(() => { if (ver) { setAbierta(ver); if (admin) setTab('equipo'); } }, [ver, admin]);
+  // Quien no es del lado comercial ni administrador solo entra por el link del mail, a mirar esa charla.
+  if (!admin && !esVentas(meta.me)) {
+    return <div className="content charla"><div className="page-head"><h1>Charla semanal</h1></div>
+      {ver ? <CharlaVista id={ver} /> : <p className="muted">La charla semanal es del equipo comercial.</p>}</div>;
+  }
+  if (!admin && ver) {
+    return <div className="content charla"><div className="page-head"><h1>Charla semanal</h1></div>
+      <Link to="/charla" className="btn sm"><Icon name="chevron" size={14} />Mi charla</Link><CharlaVista id={ver} /></div>;
+  }
   return (
     <div className="content charla">
       <div className="page-head"><h1>Charla semanal</h1></div>
@@ -79,11 +107,15 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
     try { await http('POST', `/charlas/${c.id}/agenda`); onCambio(); } catch (e) { toast((e as Error).message, true); }
   };
   const pendientes = c.propuestas.filter((p) => p.estado === 'pendiente' || p.estado === 'error');
+  const porGuardar = c.propuestas.filter((p) => p.estado === 'pendiente');
+  // «Hacer todos los cambios recomendados» (pedido de Rodrigo del 17/12/2026): cada uno con las reglas de la pantalla. Lo que
+  // no se puede (por ejemplo, una etapa que pide un dato que no dijo) queda marcado con lo que falta para completarlo.
   const aprobarTodas = async () => {
-    if (!confirm(`¿Guardar los ${pendientes.length} cambios como están?`)) return;
+    if (!confirm(`¿Hacer los ${porGuardar.length} ${porGuardar.length === 1 ? 'cambio recomendado' : 'cambios recomendados'} como están?`)) return;
     try {
-      const r = await http<{ errores: string[] }>('POST', `/charlas/${c.id}/aprobar-todas`);
-      if (r.errores.length) toast(`No se pudieron guardar ${r.errores.length}: ${r.errores[0]}`, true); else toast('Listo, quedó todo guardado');
+      const r = await http<{ errores: string[]; guardados?: number }>('POST', `/charlas/${c.id}/aprobar-todas`);
+      if (r.errores.length) toast(`Se guardaron ${r.guardados ?? 0}. Quedan ${r.errores.length} para completar: ${r.errores[0]}`, true);
+      else toast('Listo, quedó todo guardado');
     } catch (e) { toast((e as Error).message, true); }
     onCambio();
   };
@@ -106,16 +138,20 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
           </div>
           <div className="charla-temas">
             {c.agenda.length === 0 && <p className="muted">No hay nada trabado esta semana. La charla va a ser cortita: solo novedades.</p>}
-            {c.agenda.map((t) => (
-              <div key={`${t.tipo}-${t.id}`} className="charla-tema">
+            {c.agenda.map((t) => {
+              const url = temaUrl(t);
+              return (
+              <div key={t.n} className="charla-tema">
                 <span className="charla-n">{t.n}</span>
                 <div className="grow">
-                  <div>{t.record_id && t.tipo !== 'tarea' ? <Link to={recordUrl(t.tipo === 'negocio' ? 'deal' : 'order', t.record_id)}>{t.nombre}</Link> : <b>{t.nombre}</b>}
+                  {t.seccion && t.tipo !== 'abierta' && <div className="small muted"><b>{SECCION[t.seccion] ?? t.seccion}</b></div>}
+                  <div>{url ? <Link to={url}>{t.nombre}</Link> : <b>{t.nombre}</b>}
                     {t.empresa ? <span className="muted"> · {t.empresa}</span> : null}</div>
                   <div className="small muted">{t.detalle}</div>
                 </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         </section>
       )}
@@ -126,13 +162,21 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
       {c.propuestas.length > 0 && (
         <section className="panel">
           <div className="panel-head"><h2>Cambios para guardar en el Hub</h2>
-            {pendientes.length > 1 && <button type="button" className="btn sm primary" onClick={aprobarTodas}><Icon name="check" size={14} />Guardar todos</button>}
+            {porGuardar.length > 0 && <button type="button" className="btn sm primary" onClick={aprobarTodas}><Icon name="check" size={14} />Hacer todos los cambios recomendados</button>}
           </div>
           <p className="small muted charla-ayuda">Revisá cada uno: si algo no es así, corregilo antes de guardarlo o descartalo. Nada se guarda sin tu OK.</p>
           <div className="charla-props">{c.propuestas.map((p) => <PropuestaFila key={p.id} p={p} onCambio={onCambio} />)}</div>
         </section>
       )}
 
+      {(c.puntos?.length || c.ayuda?.length) ? (
+        <section className="panel">
+          <div className="panel-head"><h2>Lo que se habló</h2></div>
+          {c.puntos?.length ? <ul className="charla-puntos">{c.puntos.map((x, i) => <li key={i}>{x}</li>)}</ul> : null}
+          {c.ayuda?.length ? <><b className="small">Pidió ayuda con</b><ul className="charla-puntos">{c.ayuda.map((x, i) => <li key={i}>{x}</li>)}</ul></> : null}
+          {c.resumen_enviado_a?.length ? <p className="small muted">El resumen salió por mail a {c.resumen_enviado_a.join(', ')}.</p> : null}
+        </section>
+      ) : null}
       {c.resumen && (
         <section className="panel">
           <div className="panel-head"><h2>Resumen</h2></div>
@@ -279,7 +323,12 @@ function Configuracion() {
   if (!cfg) return <Cargando />;
   const vendedoras = meta.users.filter((u) => u.active && (u.profile === 'comercial' || cfg.participantes.includes(u.id)));
   const guardar = async () => {
-    try { setCfg(await http<Config>('PUT', '/charlas/config', { activa: cfg.activa, participantes: cfg.participantes, dia: cfg.dia, hora: cfg.hora, agent_id: cfg.agent_id })); toast('Guardado'); }
+    try {
+      setCfg(await http<Config>('PUT', '/charlas/config', {
+        activa: cfg.activa, participantes: cfg.participantes, dia: cfg.dia, hora: cfg.hora, agent_id: cfg.agent_id, dolar: cfg.dolar, resumen_a: cfg.resumen_a ?? {},
+      }));
+      toast('Guardado');
+    }
     catch (e) { toast((e as Error).message, true); }
   };
   return (
@@ -303,6 +352,30 @@ function Configuracion() {
         </div>
         <span className="small muted">Las que no están igual pueden entrar a «Charla semanal» y hacerla cuando quieran.</span>
       </div>
+      <div>
+        <b>Resumen por mail</b>
+        <span className="small muted"> Al terminar cada charla, lo que se habló en bullets, en qué pidió ayuda y a qué se comprometió, según la unidad de la vendedora.</span>
+        {UNIDADES.map(([k, nombre]) => {
+          const sel = cfg.resumen_a?.[k] ?? [];
+          const poner = (ids: number[]) => setCfg({ ...cfg, resumen_a: { ...(cfg.resumen_a ?? {}), [k]: ids } });
+          return (
+            <div key={k} className="row wrap charla-quienes">
+              <span className="small"><b>{nombre}</b></span>
+              {sel.map((id) => <button key={id} type="button" className="chip on" title="Sacar" onClick={() => poner(sel.filter((x) => x !== id))}>
+                {meta.users.find((u) => u.id === id)?.name ?? `#${id}`}<Icon name="x" size={12} /></button>)}
+              <select className="input sm" style={{ width: "auto" }} value="" aria-label={`Agregar a quién le llega el resumen de ${nombre}`}
+                onChange={(e) => { if (e.target.value) poner([...sel, Number(e.target.value)]); }}>
+                <option value="">+ Agregar…</option>
+                {meta.users.filter((u) => u.active && !sel.includes(u.id)).sort((a, b) => a.name.localeCompare(b.name)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+              </select>
+              {!sel.length && <span className="small muted">no le llega a nadie</span>}
+            </div>
+          );
+        })}
+      </div>
+      <label className="row wrap"><b>Dólar para ordenar</b>
+        <input className="input sm" type="number" min={1} value={cfg.dolar ?? ''} onChange={(e) => setCfg({ ...cfg, dolar: Number(e.target.value) })} style={{ width: 110 }} />
+        <span className="small muted">pesos por dólar: así un negocio en dólares se ordena junto con los en pesos (lo de más plata primero).</span></label>
       <label className="stack"><b>Agente de voz (ElevenLabs)</b>
         <input className="input" value={cfg.agent_id} placeholder="agent_…" onChange={(e) => setCfg({ ...cfg, agent_id: e.target.value })} /></label>
       <div className="small">

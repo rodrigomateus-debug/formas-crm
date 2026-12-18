@@ -464,6 +464,17 @@ horas, «Sincronizar ahora» o al abrir la ficha del pedido) y no borra nada:
 - La marca la ven todos los que ven Producción y, en la ficha del pedido, todos los que ven el pedido. «Anular» y
   «Mantener»: solo Producción y administradores (`POST /api/produccion/:task/quitado-finnegans`). En el celular se ve la
   marca y se anula eligiendo «Anulado».
+- Cantidad cambiada (mismo producto, otra cantidad): si el artículo no arrancó, toma la nueva solo; si ya arrancó, sigue
+  con la de antes y al lado dice «En Finnegans: N» con «Usar N» y «Mantener» (Producción y administradores,
+  `POST /api/produccion/:task/cantidad-finnegans`, conector `produccion_cantidad_finnegans`). En el celular se ve el aviso.
+
+## Razón social cambiada en Finnegans (pedido de Rodrigo del 18/12/2026)
+
+La corrida de cada hora trae cliente y CUIT de los pedidos de los últimos 120 días. Si cambiaron en Finnegans, el pedido
+toma la razón social y el CUIT nuevos (queda en su historial, origen Finnegans) y se revisa su empresa. Nadie lo hace a
+mano: la razón social del pedido sigue siendo de solo lectura. Aviso (campanita y mail) al comercial del pedido; si ya
+tiene factura o una facturación en curso, también a quienes aprueban facturas y a quien la pidió. La factura emitida no se
+toca: el aviso dice que puede hacer falta una nota de crédito.
 - Desde Claude: `produccion_quitado_finnegans` (anular, mantener), con los mismos permisos; `produccion` y `pedido_detalle`
   traen `quitado_fin`.
 

@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
 import { requireRole } from './auth';
+import { cu } from './clickup';
 
 // Salud del Hub, parte 2: chequeos de datos (pedido de Rodrigo del 17/12/2026; docs/SALUD.md). Una vez por día, de
 // madrugada (index.ts), busca datos que quedaron mal: lo que ya le pasó al Hub y encontró Rodrigo antes que nosotros
@@ -20,7 +21,8 @@ interface Chequeo {
   explicacion: string;        // qué significa y por qué importa, en castellano llano
   contar: string;             // SQL que devuelve { n }
   ejemplos: string;           // SQL con hasta 10 filas { texto, link }
-  arreglo?: { texto: string; sql: string[] };   // solo si es seguro y se puede deshacer a mano
+  // Solo si es seguro y se puede deshacer a mano. `sql`: consultas fijas; `fn`: cuando hace falta mirar afuera (ClickUp).
+  arreglo?: { texto: string; sql?: string[]; fn?: (env: Env) => Promise<void> };
 }
 
 const COMBINADOS = 'SELECT id FROM records WHERE merged_into IS NOT NULL';
@@ -72,6 +74,10 @@ export const CHEQUEOS: Chequeo[] = [
     ejemplos: `SELECT 'PDV ' || npdv || ' (' || COUNT(DISTINCT pdv_task) || ' veces)' AS texto, '/orders/' || record_id AS link
       FROM produccion WHERE es_pdv = 1 AND COALESCE(npdv, '') != '' AND record_id IS NOT NULL
       GROUP BY record_id, npdv HAVING COUNT(DISTINCT pdv_task) > 1 LIMIT 10`,
+    arreglo: {
+      texto: 'Sacar de Producción el PDV repetido que en ClickUp está archivado o borrado (con sus artículos). Si los dos siguen activos, quedan los dos.',
+      fn: pdvsRepetidosArchivados,
+    },
   },
   {
     clave: 'cuit_repetido',
@@ -115,6 +121,33 @@ export const CHEQUEOS: Chequeo[] = [
       FROM produccion p JOIN records r ON r.id = p.record_id WHERE r.merged_into IS NOT NULL LIMIT 10`,
   },
 ];
+
+// PDV repetidos (pedido de Rodrigo del 18/12/2026: 31367, 31704 y 31781, cargados dos veces por la integración de
+// ClickUp). Con la réplica a ClickUp apagada ya no hay sincronización que pode el que sobra (podarPdvsReemplazados en
+// produccion.ts solo corre al leer de ClickUp), así que se archiva el que sobra allá y este arreglo lo saca del Hub.
+// Solo saca un PDV si ClickUp contesta que está archivado o que no existe, y nunca deja el pedido sin ninguno.
+async function pdvsRepetidosArchivados(env: Env) {
+  const db = env.DB;
+  const { results } = await db.prepare(`SELECT record_id, npdv, group_concat(DISTINCT pdv_task) AS tareas FROM produccion
+      WHERE es_pdv = 1 AND COALESCE(npdv, '') != '' AND record_id IS NOT NULL
+      GROUP BY record_id, npdv HAVING COUNT(DISTINCT pdv_task) > 1`).all<{ record_id: number; npdv: string; tareas: string }>();
+  for (const g of results) {
+    const tareas = g.tareas.split(',');
+    const fuera: string[] = [];
+    for (const t of tareas) {
+      try {
+        const x = await cu<{ archived?: boolean }>(env, `/task/${encodeURIComponent(t)}`);
+        if (x.archived) fuera.push(t);
+      } catch (e) {
+        if (/HTTP 404/.test((e as Error).message)) fuera.push(t);
+        // Otro error (ClickUp caído, sin permiso): no se toca nada de este pedido.
+        else { console.error('salud: PDV repetido', t, (e as Error).message); fuera.length = 0; break; }
+      }
+    }
+    if (!fuera.length || fuera.length === tareas.length) continue;
+    await db.batch(fuera.map((t) => db.prepare('DELETE FROM produccion WHERE task_id = ?1 OR pdv_task = ?1').bind(t)));
+  }
+}
 
 const porClave = new Map(CHEQUEOS.map((c) => [c.clave, c]));
 
@@ -187,7 +220,8 @@ chequeosApi.post('/salud/chequeos/:clave/arreglar', async (c) => {
   if (!ch.arreglo) throw new HttpError(400, 'Este chequeo no tiene arreglo automático: hay que revisarlo a mano.');
   const db = c.env.DB;
   const antes = (await db.prepare(ch.contar).first<{ n: number }>())?.n ?? 0;
-  if (antes) await db.batch(ch.arreglo.sql.map((s) => db.prepare(s)));
+  if (antes && ch.arreglo.fn) await ch.arreglo.fn(c.env);
+  else if (antes && ch.arreglo.sql?.length) await db.batch(ch.arreglo.sql.map((s) => db.prepare(s)));
   const despues = await correrUno(db, ch);
   const arreglados = Math.max(antes - despues, 0);
   if (antes) await db.prepare('UPDATE salud_chequeos SET arreglado_at = ?2, arreglado_por = ?3, arreglados = ?4 WHERE clave = ?1').bind(ch.clave, now(), ctx.user.id, arreglados).run();

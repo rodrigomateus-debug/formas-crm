@@ -29,7 +29,8 @@ import { LineaNota, NotasLogistica, type NotaLogistica } from '../NotasLogistica
 import type { ModoHora } from '../ruta';
 import { juntarTalles, textoTalles } from '../talles';
 import { ChipInterno } from './Conversacion';
-const CronogramaRuta = lazy(() => import('./CronogramaRuta'));
+import { importarConRecarga } from '../recargaVersion';
+const CronogramaRuta = lazy(importarConRecarga(() => import('./CronogramaRuta')));
 
 export type Tipo = 'entrega' | 'ingreso' | 'retiro_proveedor' | 'egreso' | 'retiro_impresor' | 'ingreso_impresor';
 // Los que llegan solos al depósito (los trae el proveedor o el impresor): no son una parada de ningún recorrido.

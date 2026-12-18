@@ -387,6 +387,12 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **El link de la reseña**: lo cambian los administradores (Configuración, pantalla y `mensajes_cliente_config`); verlo, todos.
 - **Claude**: `tarea_contactar_cliente` por la misma ruta que la pantalla (`docs/TAREAS.md`).
 
+### Vínculos de las tareas (17/12/2026)
+
+- **Quién**: quien ve la tarea ve y cambia sus vínculos; solo vincula lo que su perfil deja ver (403 si no). Lo vinculado que
+  su perfil no ve aparece con el nombre solo, sin datos. Los contactos sugeridos y el que se suma solo, también según perfil.
+- **Claude**: `tarea_vinculos` y `tarea_vincular` por las mismas rutas.
+
 ### Apodo (17/12/2026)
 
 - Con qué saluda el Hub a cada uno («Hola, …» del Inicio de todos los perfiles, la celular, Chispin, los mails de avisos y la

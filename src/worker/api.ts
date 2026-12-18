@@ -101,6 +101,7 @@ import { saludBaseApi } from './saludBase';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
 import { configMensajes, contactoDeTarea, guardarConfigMensajes } from './tareaCliente';
+import { escribirA, sumarContactoPrincipal, vincularTarea, vinculosDeTarea } from './tareaVinculos';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const api = new Hono<App>();
@@ -929,9 +930,14 @@ async function linksVisibles(c: { env: Env; get: (k: 'ctx') => Ctx }, links: unk
 api.post('/activities', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
-  const input = await c.req.json<ActivityInput>();
+  const input = await c.req.json<ActivityInput & { sumar_contacto?: boolean }>();
   await linksVisibles(c, input.links);
-  return c.json(await createActivity(c.env.DB, ctx, input), 201);
+  const a = await createActivity(c.env.DB, ctx, input);
+  // Tarea nueva vinculada a un pedido, negocio o empresa: con `sumar_contacto`, también su contacto (tareaVinculos.ts).
+  if (input.type === 'task' && input.sumar_contacto && a) {
+    if (await sumarContactoPrincipal(c.env.DB, ctx.user, a.id)) return c.json(await getActivity(c.env.DB, a.id), 201);
+  }
+  return c.json(a, 201);
 });
 
 api.get('/activities/:id', async (c) => {
@@ -1062,6 +1068,41 @@ api.post('/tasks/:id/leido', async (c) => {
 api.get('/tasks/:id/contactar-cliente', async (c) => {
   const t = await tareaVisible(c, Number(c.req.param('id')));
   return c.json(await contactoDeTarea(c.env.DB, c.get('ctx').user, t));
+});
+// Vínculos de la tarea como en las fichas (tareaVinculos.ts): por tipo con sus datos, sugeridos, sumar, sacar y a quién
+// escribirle. Lo ve y cambia quien ve la tarea; solo se vincula lo que su perfil deja ver.
+api.get('/tasks/:id/vinculos', async (c) => {
+  const id = Number(c.req.param('id'));
+  await tareaVisible(c, id);
+  return c.json(await vinculosDeTarea(c.env.DB, c.get('ctx').user, id));
+});
+api.post('/tasks/:id/vinculos', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const id = Number(c.req.param('id'));
+  await tareaVisible(c, id);
+  const b = await c.req.json<{ record_id?: unknown; sumar_contacto?: boolean }>();
+  const rid = Number(b.record_id);
+  if (!Number.isInteger(rid) || rid <= 0) throw new HttpError(400, 'Falta record_id: el contacto, empresa, negocio o pedido para vincular.');
+  await registroVisible(c, rid);
+  return c.json(await vincularTarea(c.env.DB, ctx, id, rid, b.sumar_contacto !== false));
+});
+api.delete('/tasks/:id/vinculos/:record', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const id = Number(c.req.param('id'));
+  await tareaVisible(c, id);
+  await registroVisible(c, Number(c.req.param('record')));
+  await unlinkActivity(c.env.DB, id, Number(c.req.param('record')));
+  return c.json(await vinculosDeTarea(c.env.DB, ctx.user, id));
+});
+api.put('/tasks/:id/escribir-a', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  const id = Number(c.req.param('id'));
+  await tareaVisible(c, id);
+  const b = await c.req.json<{ contact_id?: unknown }>();
+  return c.json(await escribirA(c.env.DB, ctx, id, b.contact_id == null || b.contact_id === '' ? null : Number(b.contact_id)));
 });
 api.get('/mensajes-cliente', async (c) => c.json(await configMensajes(c.env.DB)));
 api.put('/mensajes-cliente', async (c) => {

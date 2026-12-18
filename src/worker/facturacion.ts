@@ -2,7 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Meta } from './meta';
 import { getRow, updateRecord } from './records';
-import { assertVisible, atiende, esBackoffice, esSuyo, tienePerfil } from './alcance';
+import { assertVisible, atiende, esBackoffice, esSuyo, suyoSql, tienePerfil } from './alcance';
 import { esSuperadmin } from './auth';
 import { createActivity } from './activities';
 import { completarFacturaEmitida } from './finnegans';
@@ -577,7 +577,11 @@ export async function resolverBloqueo(env: Env, ctx: Ctx, id: number, a: { como?
 //   - aprobacion: esperando que apruebe otro (lo ve quien la pidió, para saber a quién pedirle que apure).
 //   - agente: en manos del agente (en cola, revisando, aprobada para emitir, emitiendo).
 //   - en_espera: esperando algo de afuera (un bloqueo); sigue sola cuando se resuelve.
-//   - emitidas: emitidas hoy.  - error: cerradas con error en los últimos 7 días.
+//   - emitidas: todas las facturas emitidas, de cualquier fecha (17/12/2026, Ro: «no veo todas las facturas que ya están
+//     aprobadas pasadas»; antes eran solo las de hoy). Salen de las facturas adjuntas a los pedidos (files kind 'factura'):
+//     las que emitió el agente y las que se hicieron directo en Finnegans y trajo el sincronizador. `desde`/`hasta` (fecha
+//     de la factura) las acotan; sin fechas, todas (regla del 16/12), hasta las HISTORIAL_MAX más nuevas.
+//   - error: cerradas con error en los últimos 7 días, salvo que el pedido ya se haya facturado.
 // Quién ve qué: quienes aprueban y los administradores, todas; el resto, las que pidió y las de los pedidos que son suyos
 // (los mismos de «Qué ve»: propios, de su equipo si gerencia, de quienes atiende si es back office).
 export type GrupoBandeja = 'me_toca' | 'aprobacion' | 'agente' | 'en_espera' | 'emitidas' | 'error';
@@ -590,10 +594,15 @@ function aprobableEnLote(f: FacturacionRow) {
   return !!p && !(p.avisos ?? []).length && !(p.cambios_ficha ?? []).length && !p.traba_nueva;
 }
 
-export interface ItemBandeja { id: number; record_id: number; pedido: string; grupo: GrupoBandeja; estado: Estado; pelota: string; letra: string | null;
-  total: number | null; solicitada_por: string | null; desde: string; factura: string | null; directa: boolean; con_alertas: boolean; lote: { huella: string | null } | null }
+export interface ItemBandeja { id: number | string; record_id: number; pedido: string; grupo: GrupoBandeja; estado: Estado; pelota: string; letra: string | null;
+  total: number | null; solicitada_por: string | null; desde: string; factura: string | null; directa: boolean; con_alertas: boolean; lote: { huella: string | null } | null;
+  // Solo en las emitidas: fecha de la factura (AAAA-MM-DD) y si salió por el Hub o directo en Finnegans.
+  fecha?: string | null; origen?: 'hub' | 'finnegans' }
 
-export async function bandeja(env: Env, ctx: Ctx) {
+const HISTORIAL_MAX = 1000;
+const diaOk = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+
+export async function bandeja(env: Env, ctx: Ctx, opts: { desde?: unknown; hasta?: unknown; sinHistorial?: boolean } = {}) {
   const u = ctx.user;
   if (u.role === 'viewer' && !apruebaFacturas(env, u)) throw new HttpError(403, 'No tenés acceso a la facturación.');
   const aprueba = apruebaFacturas(env, u);
@@ -603,15 +612,18 @@ export async function bandeja(env: Env, ctx: Ctx) {
       us.name AS solicitante_nombre, b.titulo AS bloqueo_titulo, b.responsable AS bloqueo_responsable
     FROM facturaciones f JOIN records r ON r.id = f.record_id LEFT JOIN users us ON us.id = f.solicitada_por
     LEFT JOIN facturacion_bloqueos b ON b.id = f.bloqueo_id AND b.resuelto_at IS NULL
-    WHERE (f.estado NOT IN ('emitida', 'cancelada', 'error') OR (f.estado IN ('emitida', 'error') AND f.cerrada_at >= ?))
+    WHERE (f.estado NOT IN ('emitida', 'cancelada', 'error') OR (f.estado = 'error' AND f.cerrada_at >= ?))
       -- Un error que ya quedó atrás (después se pidió de nuevo, o el pedido se facturó) no se muestra (15/12/2026: el 32096
-      -- figuraba «No se pudo facturar» aunque la factura había salido en la solicitud siguiente).
-      AND NOT (f.estado = 'error' AND EXISTS (SELECT 1 FROM facturaciones g WHERE g.record_id = f.record_id AND g.id > f.id))
+      -- figuraba «No se pudo facturar» aunque la factura había salido en la solicitud siguiente; 17/12/2026: el 32087 se
+      -- terminó de facturar a mano en Finnegans y seguía en «Con error»). Facturado: tiene factura adjunta o Finnegans dice
+      -- que no queda nada por facturar (sin el dato, el error se sigue mostrando).
+      AND NOT (f.estado = 'error' AND (EXISTS (SELECT 1 FROM facturaciones g WHERE g.record_id = f.record_id AND g.id > f.id)
+        OR EXISTS (SELECT 1 FROM files x WHERE x.record_id = f.record_id AND x.kind = 'factura')
+        OR COALESCE(CAST(json_extract(r.props, '$.importe_por_facturar') AS REAL), 1) <= 0))
     ORDER BY f.id DESC LIMIT 300`).bind(desde)
     .all<FacturacionRow & { pedido_nombre: string; pedido_owner: number | null; pedido_props: string; solicitante_nombre: string | null; bloqueo_titulo: string | null; bloqueo_responsable: string | null }>();
   const quienes = await quienesAprueban(env);
   const otrosAprueban = quienes.filter((q) => q.id !== u.id).map((q) => q.name.split(' ')[0]);
-  const hoy = hoyAR();
   const items: ItemBandeja[] = [];
   for (const f of results) {
     const mio = f.solicitada_por === u.id;
@@ -621,10 +633,8 @@ export async function bandeja(env: Env, ctx: Ctx) {
     const pregunta = f.estado === 'con_preguntas' ? json<{ texto: string; error?: boolean }>(f.pregunta) : null;
     const prop = json<{ tabla?: Record<string, unknown>; avisos?: string[]; traba_nueva?: { titulo: string } | null }>(f.propuesta);
     const tabla = prop?.tabla ?? {};
-    const emitidaHoy = f.estado === 'emitida' && !!f.cerrada_at && new Date(Date.parse(f.cerrada_at) - 3 * 3600_000).toISOString().slice(0, 10) === hoy;
     let grupo: GrupoBandeja | null; let pelota: string;
-    if (f.estado === 'emitida') { grupo = emitidaHoy ? 'emitidas' : null; pelota = `Emitida ${f.factura_numero ?? ''}`.trim(); }
-    else if (f.estado === 'error') { grupo = 'error'; pelota = `No se pudo facturar${f.error ? `: ${preguntaCorta(f.error)}` : ''}`; }
+    if (f.estado === 'error') { grupo = 'error'; pelota = `No se pudo facturar${f.error ? `: ${preguntaCorta(f.error)}` : ''}`; }
     else if (f.bloqueo_id) { grupo = 'en_espera'; pelota = `En espera: ${f.bloqueo_titulo ?? 'un bloqueo'}${f.bloqueo_responsable ? ` (lo resuelve ${f.bloqueo_responsable})` : ''}`; }
     else if (f.estado === 'para_aprobar') {
       grupo = aprueba ? 'me_toca' : 'aprobacion';
@@ -651,13 +661,52 @@ export async function bandeja(env: Env, ctx: Ctx) {
   }
   const orden: Record<GrupoBandeja, number> = { me_toca: 0, error: 1, en_espera: 2, aprobacion: 3, agente: 4, emitidas: 5 };
   items.sort((a, b) => orden[a.grupo] - orden[b.grupo] || a.desde.localeCompare(b.desde));
+  const hist = opts.sinHistorial ? { items: [], total: 0 } : await historialEmitidas(env, ctx, todas, { desde: diaOk(opts.desde), hasta: diaOk(opts.hasta) });
+  items.push(...hist.items);
   const cuantos = Object.fromEntries(GRUPOS_BANDEJA.map((g) => [g, items.filter((i) => i.grupo === g).length])) as Record<GrupoBandeja, number>;
-  return { cuantos, me_toca: cuantos.me_toca, puede_aprobar: aprueba && !ctx.realUser, items };
+  cuantos.emitidas = hist.total;
+  return { cuantos, me_toca: cuantos.me_toca, puede_aprobar: aprueba && !ctx.realUser, items,
+    emitidas: { total: hist.total, mostradas: hist.items.length, desde: diaOk(opts.desde), hasta: diaOk(opts.hasta) } };
 }
 
-// Solo el número de «Te toca», para el menú.
+// Las facturas emitidas, de cualquier fecha, para la bandeja (grupo «emitidas»): las adjuntas a los pedidos (las del agente y
+// las hechas directo en Finnegans que trajo el sincronizador). Una consulta para la lista y otra para el total.
+async function historialEmitidas(env: Env, ctx: Ctx, todas: boolean, rango: { desde: string | null; hasta: string | null }) {
+  const u = ctx.user;
+  // Fecha de la factura: la de Finnegans si viene como AAAA-MM-DD…, si no, cuándo quedó adjunta.
+  const fecha = `COALESCE(CASE WHEN json_extract(x.meta, '$.fecha') GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' THEN substr(json_extract(x.meta, '$.fecha'), 1, 10) END, substr(x.created_at, 1, 10))`;
+  const quien = todas ? '1' : `(${suyoSql('r', u)} OR EXISTS (SELECT 1 FROM facturaciones q WHERE q.record_id = x.record_id AND q.solicitada_por = ${Number(u.id)}))`;
+  const where = `x.kind = 'factura' AND r.object_type = 'order' AND ${quien} AND (?1 IS NULL OR ${fecha} >= ?1) AND (?2 IS NULL OR ${fecha} <= ?2)`;
+  const [lista, total] = await Promise.all([
+    env.DB.prepare(`SELECT x.id, x.record_id, x.source_ref, x.meta, x.created_at, ${fecha} AS fecha, r.name AS pedido, r.props AS pedido_props,
+        f.id AS fact_id, f.directa, us.name AS solicitante
+      FROM files x JOIN records r ON r.id = x.record_id
+      LEFT JOIN facturaciones f ON f.id = (SELECT g.id FROM facturaciones g WHERE g.record_id = x.record_id AND g.estado = 'emitida'
+        AND UPPER(TRIM(g.factura_ie)) = UPPER(TRIM(x.source_ref)) ORDER BY g.id DESC LIMIT 1)
+      LEFT JOIN users us ON us.id = f.solicitada_por
+      WHERE ${where} ORDER BY fecha DESC, x.id DESC LIMIT ${HISTORIAL_MAX}`).bind(rango.desde, rango.hasta)
+      .all<{ id: number; record_id: number; source_ref: string; meta: string; created_at: string; fecha: string; pedido: string; pedido_props: string;
+        fact_id: number | null; directa: number | null; solicitante: string | null }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM files x JOIN records r ON r.id = x.record_id WHERE ${where}`).bind(rango.desde, rango.hasta).first<{ n: number }>(),
+  ]);
+  const items: ItemBandeja[] = lista.results.map((x) => {
+    const m = json<{ numero?: string; documento?: string; total?: number | string | null; cae?: string | null }>(x.meta) ?? {};
+    const numero = m.numero || m.documento || x.source_ref;
+    const props = propsDe({ props: x.pedido_props });
+    const origen = x.fact_id ? 'hub' : 'finnegans';
+    return {
+      id: `f${x.id}`, record_id: x.record_id, pedido: x.pedido, grupo: 'emitidas', estado: 'emitida',
+      pelota: origen === 'finnegans' ? 'Emitida directo en Finnegans' : 'Emitida desde el Hub',
+      letra: null, total: Number(m.total ?? props.hs_total_price ?? 0) || null, solicitada_por: x.solicitante,
+      desde: x.created_at, factura: numero, directa: !!x.directa, con_alertas: false, lote: null, fecha: x.fecha, origen,
+    };
+  });
+  return { items, total: total?.n ?? items.length };
+}
+
+// Solo el número de «Te toca», para el menú (sin el historial de emitidas, que no hace falta y cuesta consultas).
 export async function bandejaCuantos(env: Env, ctx: Ctx) {
-  try { return { me_toca: (await bandeja(env, ctx)).me_toca }; } catch { return { me_toca: 0 }; }
+  try { return { me_toca: (await bandeja(env, ctx, { sinHistorial: true })).me_toca }; } catch { return { me_toca: 0 }; }
 }
 
 // Aprobar varias de una (en la pantalla): cada una con su huella, solo las que no tienen nada que frene. Usa la misma

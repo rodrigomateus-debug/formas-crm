@@ -107,4 +107,43 @@ test('facturación: bandeja con la pelota, aprobar en lote y conector', async ()
   assert.equal((await api('GET', '/facturacion/bandeja')).data.items.find((i) => i.id === enCola.id).grupo, 'error');
   assert.equal((await mcpVend('facturar_pedido', { accion: 'pedir', pedido: enCola.pedido.id })).isError, undefined);
   assert.ok(!(await api('GET', '/facturacion/bandeja')).data.items.some((i) => i.id === enCola.id), 'el error viejo ya no aparece');
+
+  // Un error de un pedido que después se facturó (a mano, directo en Finnegans) ya no aparece (17/12/2026, caso 32087).
+  sql(`UPDATE facturaciones SET estado = 'error', error = 'Quedó grabada sin número.', cerrada_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ${conPregunta.id}`);
+  assert.equal((await api('GET', '/facturacion/bandeja')).data.items.find((i) => i.id === conPregunta.id).grupo, 'error');
+  sql(`UPDATE records SET props = json_set(props, '$.importe_por_facturar', 0) WHERE id = ${Number(conPregunta.pedido.id)}`);
+  assert.ok(!(await api('GET', '/facturacion/bandeja')).data.items.some((i) => i.id === conPregunta.id), 'facturado: el error ya no aparece');
+});
+
+test('facturación: «Emitidas» y «Todas» traen las facturas pasadas, también las hechas directo en Finnegans', async () => {
+  como(null);
+  const vend = (await api('POST', '/users', { email: `vend.hist.${RUN}@formas.ar`, name: `Hilda ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  const otra = (await api('POST', '/users', { email: `otra.hist.${RUN}@formas.ar`, name: `Olivia ${RUN}`, profile: 'comercial', role: 'member' })).data;
+  const p = (await api('POST', '/records/order', { props: { hs_order_name: `PDV Historial ${RUN}`, owner_id: vend.id } })).data;
+  const ie = `FC PEDVTASTP-9${RUN} 1`;
+  sql(`INSERT INTO files (record_id, kind, name, mime, source, source_ref, meta, created_at) VALUES (${Number(p.id)}, 'factura', 'Factura A-00006-00000001.pdf',
+    'application/pdf', 'finnegans', '${ie}', '{"numero":"A-00006-00000001","fecha":"2026-03-10","total":1210}', '2026-03-10T15:00:00.000Z')`);
+  const b = (await api('GET', '/facturacion/bandeja')).data;
+  const f = b.items.find((i) => i.record_id === p.id);
+  assert.ok(f, 'la factura vieja aparece');
+  assert.equal(f.grupo, 'emitidas');
+  assert.equal(f.origen, 'finnegans');
+  assert.equal(f.factura, 'A-00006-00000001');
+  assert.equal(f.fecha, '2026-03-10');
+  assert.equal(f.total, 1210);
+  assert.equal(b.cuantos.emitidas, b.emitidas.total);
+  // Con fechas: entra si la fecha de la factura cae adentro.
+  assert.ok((await api('GET', '/facturacion/bandeja?desde=2026-03-01&hasta=2026-03-31')).data.items.some((i) => i.record_id === p.id));
+  assert.ok(!(await api('GET', '/facturacion/bandeja?desde=2026-04-01&hasta=2026-04-30')).data.items.some((i) => i.record_id === p.id));
+  // El menú no carga el historial.
+  assert.ok('me_toca' in (await api('GET', '/facturacion/bandeja/cuantos')).data);
+  // La vendedora ve la de su pedido; otra vendedora, no.
+  como(vend);
+  assert.ok((await api('GET', '/facturacion/bandeja')).data.items.some((i) => i.record_id === p.id));
+  como(otra);
+  assert.ok(!(await api('GET', '/facturacion/bandeja')).data.items.some((i) => i.record_id === p.id));
+  // Desde Claude, con fechas.
+  como(null);
+  const mv = (await mcpDe(await tokenDe(vend))('facturacion_bandeja', { grupo: 'emitidas', desde: '2026-03-10', hasta: '2026-03-10' })).structuredContent;
+  assert.deepEqual(mv.items.filter((i) => i.record_id === p.id).map((i) => i.factura), ['A-00006-00000001']);
 });

@@ -1551,7 +1551,7 @@ api.put('/facturacion/config', async (c) => c.json(await guardarFacturacionConfi
 // Bloqueos que dejan facturas «en espera» (15/12/2026): los ven el agente, los administradores y quienes aprueban; al
 // marcarlo resuelto, las solicitudes que lo esperaban siguen solas (despierta al agente). ?todos=1 incluye los resueltos.
 // Bandeja «Facturación» (15/12/2026): todas las facturas en curso con quién tiene la pelota, el número del menú y aprobar en lote.
-api.get('/facturacion/bandeja', async (c) => c.json(await bandejaFacturacion(c.env, c.get('ctx'))));
+api.get('/facturacion/bandeja', async (c) => c.json(await bandejaFacturacion(c.env, c.get('ctx'), { desde: c.req.query('desde'), hasta: c.req.query('hasta') })));
 api.get('/facturacion/bandeja/cuantos', async (c) => c.json(await bandejaCuantos(c.env, c.get('ctx'))));
 api.post('/facturacion/aprobar-lote', async (c) => { const r = await aprobarLote(c.env, c.get('ctx'), await c.req.json()); despertar(c); return c.json(r); });
 api.get('/facturacion/bloqueos', async (c) => c.json(await listarBloqueos(c.env, c.get('ctx'), c.req.query('todos') === '1')));

@@ -13,11 +13,20 @@ export interface Consulta {
   consulta: string; veces: number; ms: number; msProm: number; filasLeidas: number; filasEscritas: number; filasDevueltas: number | null;
   plan?: string[]; recorre?: string[];   // recorre: tablas grandes que la consulta lee enteras (según el plan)
 }
+export interface Sobrecargas {
+  porDia: Array<{ dia: string; origen: string; n: number }>;
+  donde: Array<{ origen: string; donde: string; usuario: number | null; n: number; nombre?: string | null }>;
+  minutos: Array<{ minuto: string; n: number }>;
+  total24: number; medido: boolean;
+}
+export interface Worker { medido: boolean; porEstado: Array<{ estado: string; pedidos: number; errores: number; subpedidos: number }>; cpuP50: number; cpuP99: number }
 export interface Informe {
+  sobrecargas?: Sobrecargas;
+  worker?: Worker;
   at: string; base: { bytes: number | null; tablas: number | null }; dias: Dia[]; picos: Pico[]; minutosOcupados: number; minutosMedidos: number;
   consultas: Consulta[]; problemas: string[]; corrida: string | null; filas: Record<string, number>;
 }
-export interface Historia { dia: string; bytes: number | null; filas: Record<string, number>; filasLeidas: number | null; minutosOcupados: number }
+export interface Historia { dia: string; bytes: number | null; filas: Record<string, number>; filasLeidas: number | null; minutosOcupados: number; ocupada?: number | null }
 export interface Corrida { cron: string; inicio: string; fin: string; ms: number; pasos: Array<{ paso: string; ms: number }> }
 
 const mb = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(2)} GB` : `${(b / 1024 ** 2).toFixed(0)} MB`);
@@ -41,7 +50,8 @@ export function pisadas(corridas: Corrida[], cronCampanas: string) {
 
 // ---------- El semáforo ----------
 
-export function evaluarBase(inf: Informe | null, historia: Historia[], corridas: Corrida[], cronCampanas: string, ahoraMs = Date.now()): { semaforo: 'verde' | Nivel; alertas: Alerta[] } {
+// ultimaCorrida: cuándo terminó la última corrida de una tarea programada (null: ninguna en 7 días; undefined: no revisar).
+export function evaluarBase(inf: Informe | null, historia: Historia[], corridas: Corrida[], cronCampanas: string, ahoraMs = Date.now(), ultimaCorrida?: string | null): { semaforo: 'verde' | Nivel; alertas: Alerta[] } {
   const alertas: Alerta[] = [];
   const add = (a: Alerta) => alertas.push(a);
 
@@ -103,11 +113,51 @@ export function evaluarBase(inf: Informe | null, historia: Historia[], corridas:
         detalle: p ? `El peor: ${p.minuto.replace('T', ' ')} UTC, ${(p.ms / 1000).toFixed(0)} s de base${p.principal ? `, sobre todo «${p.principal.slice(0, 90)}» (${p.principalVeces} veces)` : ''}.` : '',
         arreglo: 'Ver si coincide con una tarea programada, una importación o una carga masiva del conector, y repartirla en tandas.' });
     }
+    // «Base ocupada» (429) de las últimas 24 horas (Analytics Engine, sobrecargaCuenta.ts).
+    const oc = inf.sobrecargas;
+    if (oc?.medido && oc.total24 >= 20) {
+      const ORIGEN: Record<string, string> = { pantalla: 'la pantalla', token: 'un token de API', conector: 'el conector de Claude', tarea: 'las tareas programadas', integracion: 'integraciones' };
+      const por = new Map<string, number>();
+      for (const d of oc.donde) por.set(d.origen, (por.get(d.origen) ?? 0) + d.n);
+      const top = oc.donde[0];
+      const peor = oc.minutos[0];
+      add({ nivel: oc.total24 >= 200 ? 'rojo' : 'amarillo', clave: 'base_ocupada', titulo: `${mil(oc.total24)} veces «base ocupada» en 24 h`,
+        detalle: [
+          [...por.entries()].sort((a, b) => b[1] - a[1]).map(([o, n]) => `${mil(n)} desde ${ORIGEN[o] ?? o}`).join(', '),
+          top && `la que más: ${top.donde}${top.nombre ? ` (${top.nombre})` : ''}, ${mil(top.n)} veces`,
+          peor && `el peor minuto: ${peor.minuto.replace('T', ' ')} UTC con ${mil(peor.n)}`,
+        ].filter(Boolean).join('; ') + '.',
+        arreglo: 'Ver qué consulta cargó la base en esos minutos (picos y consultas pesadas) y si fue una carga masiva, que vaya en tandas.' });
+    }
     // Escrituras masivas en un minuto (cargas del conector, importaciones).
     const masiva = (inf.picos ?? []).filter((p) => p.filasEscritas >= 5000);
     if (masiva.length) add({ nivel: 'amarillo', clave: 'escrituras_masivas', titulo: `${masiva.length} minuto(s) con escrituras masivas`,
       detalle: masiva.slice(0, 3).map((p) => `${p.minuto.slice(5).replace('T', ' ')} UTC: ${mil(p.filasEscritas)} filas escritas`).join('; ') + '.',
       arreglo: 'Si fue el conector o una importación, que vaya en tandas más chicas con pausas.' });
+  }
+
+  // El Worker: pantallas o tareas que Cloudflare cortó (CPU o memoria) y excepciones sin atrapar.
+  const wk = inf?.worker;
+  if (wk?.medido) {
+    const total = wk.porEstado.reduce((a, r) => a + r.pedidos, 0);
+    const cortadas = wk.porEstado.filter((r) => /exceeded/i.test(r.estado)).reduce((a, r) => a + r.pedidos, 0);
+    const excepciones = wk.porEstado.filter((r) => /exception|internal/i.test(r.estado)).reduce((a, r) => a + r.pedidos, 0);
+    if (cortadas) add({ nivel: cortadas >= 20 ? 'rojo' : 'amarillo', clave: 'worker_cortado', titulo: `Cloudflare cortó ${mil(cortadas)} pedido(s) por pasarse de CPU o memoria en 24 h`,
+      detalle: wk.porEstado.filter((r) => /exceeded/i.test(r.estado)).map((r) => `${r.estado}: ${mil(r.pedidos)}`).join(', ') + '.',
+      arreglo: 'Buscar en el registro de Cloudflare qué ruta fue y partir el trabajo en tandas o pasarlo a una tarea programada.' });
+    if (total && excepciones / total >= 0.005) add({ nivel: excepciones / total >= 0.02 ? 'rojo' : 'amarillo', clave: 'worker_excepciones',
+      titulo: `${(excepciones / total * 100).toFixed(1)} % de los pedidos terminó en un error sin atrapar`, detalle: `${mil(excepciones)} de ${mil(total)} en 24 h.`,
+      arreglo: 'Ver los errores de Salud del Hub de origen servidor de las mismas horas.' });
+    if (wk.cpuP99 >= 1_000_000) add({ nivel: wk.cpuP99 >= 10_000_000 ? 'rojo' : 'amarillo', clave: 'worker_cpu', titulo: `El 1 % más pesado de los pedidos usa ${(wk.cpuP99 / 1e6).toFixed(1)} s de CPU`,
+      detalle: 'El tope de Cloudflare es 30 s por pedido.', arreglo: 'Buscar la ruta más pesada y cachear o dividir el cálculo.' });
+  }
+
+  // Tareas programadas que dejaron de correr.
+  if (ultimaCorrida !== undefined) {
+    const hace = ultimaCorrida ? (ahoraMs - Date.parse(ultimaCorrida)) / 60_000 : Infinity;
+    if (hace >= 25) add({ nivel: 'rojo', clave: 'tareas_paradas', titulo: ultimaCorrida ? `Las tareas programadas no corren hace ${Math.round(hace)} minutos` : 'No hay corridas de tareas programadas anotadas',
+      detalle: 'Deberían correr cada 5 minutos: sin ellas no entran mails, pedidos de Finnegans, ClickUp ni avisos.',
+      arreglo: 'Revisar en Cloudflare los Cron Triggers del Worker y el último deploy.' });
   }
 
   // Tareas programadas: corridas largas y que se pisan.

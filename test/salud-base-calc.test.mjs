@@ -73,3 +73,33 @@ test('informe viejo o que no se pudo medir: amarillo', () => {
   assert.ok(evaluarBase(null, [], [], CAMP, AHORA).alertas.some((a) => a.clave === 'sin_informe'));
   assert.equal(evaluarBase(inf({ problemas: ['GraphQL: sin permiso'] }), [], [], CAMP, AHORA).semaforo, 'amarillo');
 });
+
+test('«base ocupada»: amarillo desde 20 en 24 h, rojo desde 200, con origen, dónde y quién', () => {
+  const oc = (total24) => ({ medido: true, total24, porDia: [], minutos: [{ minuto: '2026-12-17T19:45', n: 120 }],
+    donde: [{ origen: 'conector', donde: 'cronograma_accion', usuario: 3, nombre: 'Ro', n: 150 }, { origen: 'pantalla', donde: 'GET /api/produccion', usuario: 4, n: 30 }] });
+  assert.equal(evaluarBase(inf({ sobrecargas: oc(10) }), [], [], CAMP, AHORA).semaforo, 'verde');
+  const a = evaluarBase(inf({ sobrecargas: oc(180) }), [], [], CAMP, AHORA).alertas[0];
+  assert.equal(a.clave, 'base_ocupada');
+  assert.equal(a.nivel, 'amarillo');
+  assert.match(a.detalle, /150 desde el conector de Claude/);
+  assert.match(a.detalle, /cronograma_accion \(Ro\)/);
+  assert.equal(evaluarBase(inf({ sobrecargas: oc(250) }), [], [], CAMP, AHORA).semaforo, 'rojo');
+  // Sin medir (sin permiso): no se inventa nada.
+  assert.equal(evaluarBase(inf({ sobrecargas: { ...oc(500), medido: false } }), [], [], CAMP, AHORA).semaforo, 'verde');
+});
+
+test('Worker: cortados por CPU o memoria, excepciones y CPU alta', () => {
+  const w = (porEstado, cpuP99 = 100_000) => ({ medido: true, porEstado, cpuP50: 5000, cpuP99 });
+  assert.equal(evaluarBase(inf({ worker: w([{ estado: 'success', pedidos: 10000, errores: 0, subpedidos: 0 }]) }), [], [], CAMP, AHORA).semaforo, 'verde');
+  const cortado = evaluarBase(inf({ worker: w([{ estado: 'success', pedidos: 10000, errores: 0 }, { estado: 'exceededResources', pedidos: 3, errores: 3 }]) }), [], [], CAMP, AHORA);
+  assert.ok(cortado.alertas.some((a) => a.clave === 'worker_cortado'));
+  const exc = evaluarBase(inf({ worker: w([{ estado: 'success', pedidos: 1000 }, { estado: 'scriptThrewException', pedidos: 30 }]) }), [], [], CAMP, AHORA);
+  assert.equal(exc.alertas.find((a) => a.clave === 'worker_excepciones').nivel, 'rojo');
+  assert.ok(evaluarBase(inf({ worker: w([], 2_000_000) }), [], [], CAMP, AHORA).alertas.some((a) => a.clave === 'worker_cpu'));
+});
+
+test('tareas programadas que dejaron de correr: rojo a los 25 minutos', () => {
+  assert.equal(evaluarBase(inf(), [], [], CAMP, AHORA, '2026-12-17T07:55:00Z').semaforo, 'verde');
+  assert.ok(evaluarBase(inf(), [], [], CAMP, AHORA, '2026-12-17T07:20:00Z').alertas.some((a) => a.clave === 'tareas_paradas'));
+  assert.equal(evaluarBase(inf(), [], [], CAMP, AHORA, null).semaforo, 'rojo');
+});

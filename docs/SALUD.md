@@ -126,8 +126,17 @@ carga») por una carga masiva del conector. Eligió hacerlo en tres PRs:
    que solo se ve desde adentro: filas por tabla (`max(rowid)`, instantáneo, no descuenta lo borrado) y el plan de cada
    consulta (`EXPLAIN QUERY PLAN`, que no la corre; solo una sentencia de datos, con los valores en NULL). Además, cada
    corrida de las tareas programadas deja cuánto tardó y sus 5 pasos más lentos en `salud_corridas` (7 días).
-2. **«Base ocupada» por día y origen** (pendiente): cuántos 429 hubo, de la pantalla, el conector o una tarea, y de quién.
-3. **Freno del conector y prueba de índices** (pendiente).
+2. **«Base ocupada», Worker y tareas paradas** (PR A del plan unificado): cada 429 se cuenta en Analytics Engine
+   (`sobrecargaCuenta.ts`, dataset `formas_hub_sobrecargas`, no en D1) con su origen (pantalla, token, conector, tarea,
+   integración), dónde y quién; el workflow lo lee con la API SQL de Cloudflare. También lee del Worker los pedidos por
+   estado (cortados por CPU o memoria, excepciones) y el CPU p50/p99, y el Hub avisa si las tareas programadas no
+   corren hace 25 minutos.
+3. **Freno del conector y prueba de índices** (pendiente, PR E del plan unificado).
+
+El 17/12/2026 Rodrigo amplió el pedido: «al ser un sistema integral para toda la empresa nunca debería dejar de funcionar…
+ponerle un porcentaje de probabilidad de crasheo». El plan unificado (PRs A a F) suma integraciones y vencimientos (B),
+el porcentaje de riesgo y un resumen único para la guardia (C), publicaciones seguras (D), el freno del conector (E) y
+un aviso inmediato cada 10 minutos (F).
 
 ### El semáforo
 
@@ -145,6 +154,11 @@ carga») por una carga masiva del conector. Eligió hacerlo en tres PRs:
 | Minuto con escrituras masivas | 5.000 filas escritas | — |
 | Corrida de tarea programada larga | 8 min (campañas: 6) | — |
 | Corridas que se pisan | de tareas distintas (las campañas no cuentan) | la misma tarea dos veces |
+| «Base ocupada» (429) en 24 h | 20 | 200 |
+| Pedidos cortados por CPU o memoria | alguno | 20 |
+| Pedidos con error sin atrapar | 0,5 % | 2 % |
+| CPU del 1 % más pesado | 1 s | 10 s |
+| Tareas programadas sin correr | — | 25 minutos |
 | Informe viejo o algo que no se pudo medir | sí | — |
 
 Cada aviso trae un `arreglo` sugerido. Se ve en Configuración → Salud del Hub → «Solidez de la base» (con el detalle de

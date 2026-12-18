@@ -467,8 +467,6 @@ administradores; desde Claude, `salud_errores` y `salud_error_marcar`, también 
 (también «Solo mira», Depósito y «Ver como») avisan los errores de su pantalla sin ver la lista: no cambia datos.
 Los chequeos de datos (misma pantalla; `salud_chequeos` y `salud_chequeo_arreglar`) también son solo de administradores, igual que la prueba de humo (`salud_humo`) y la solidez de la base (`salud_base`; el informe lo manda el workflow con el token de un administrador).
 
-Los chequeos de datos (misma pantalla; `salud_chequeos` y `salud_chequeo_arreglar`) también son solo de administradores, igual que la prueba de humo (`salud_humo`).
-
 ## N° de PDV de un negocio elegido de la lista (pedido de Rodrigo del 17/12/2026)
 
 El campo «N° de PDV» de un negocio (al pasar a «Pasos operativos» o, en Corporate, a «Cierre ganado», y en la ficha, la tabla,

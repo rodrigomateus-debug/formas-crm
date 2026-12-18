@@ -30,11 +30,22 @@ const DEFAULT_COLUMNS: Record<ObjectType, string[]> = {
   contact: ['email', 'phone', '__company', 'owner_id', '__unidad', 'lifecyclestage', 'notes_last_updated', 'createdate'],
   company: ['domain', 'owner_id', '__unidad', 'estado_cliente', 'fecha_ultima_compra', 'compra_12m_usd', 'saldo_vencido', 'notes_last_updated'],
   deal: ['dealstage', 'amount', '__company', 'closedate', 'owner_id', '__unidad', 'notes_last_updated', 'createdate'],
-  order: ['pdv_finnegans', 'hs_pipeline_stage', '__produccion', '__responsable', '__oc', 'unidad_de_negocio', 'hs_total_price', 'owner_id', 'createdate'],
+  order: ['pdv_finnegans', 'fecha_pedido', 'hs_pipeline_stage', '__produccion', '__responsable', '__oc', 'unidad_de_negocio', 'hs_total_price', 'owner_id'],
 };
 // Pedidos para el perfil Ventas (pedido de Rodrigo del 17/11/2026): su pantallazo. Sin «PDV Finnegans» (el número ya está
 // en el nombre), «Unidad de negocio» ni «Propietario» (vende en su unidad y ve lo suyo); con «Cobro y papeles».
-const PEDIDOS_VENTAS = ['hs_pipeline_stage', '__produccion', '__responsable', '__oc', '__cobro', 'hs_total_price', 'createdate'];
+const PEDIDOS_VENTAS = ['fecha_pedido', 'hs_pipeline_stage', '__produccion', '__responsable', '__oc', '__cobro', 'hs_total_price'];
+// La fecha de creación de un pedido es la del pedido de venta en Finnegans (fecha_pedido, «Fecha de creación»; pedido de
+// Rodrigo del 18/12/2026), la misma de «Creado» en Producción. «createdate» es el alta en el Hub (migración 0173: «Alta en
+// el Hub»): los de Finnegans quedan a las 12:00 UTC y los de ClickUp, todos el 2/11/2026. En las columnas de Pedidos que
+// todavía tienen el alta y no la fecha de creación (Todos, Míos y vistas guardadas de antes), va la fecha de creación en
+// su lugar. Quien quiera ver las dos, las pone.
+const conFechaCols = (t: ObjectType, cols: string[]) => (t !== 'order' || cols.includes('fecha_pedido') || !cols.includes('createdate') ? cols
+  : cols.map((c) => (c === 'createdate' ? 'fecha_pedido' : c)));
+const conFechaCreacion = (t: ObjectType, v: ViewConfig): ViewConfig => {
+  const columns = conFechaCols(t, v.columns ?? []);
+  return columns === v.columns ? v : { ...v, columns };
+};
 // El perfil de quien mira (lo pone IndexFor al dibujarse): las columnas por defecto de Pedidos dependen de él.
 const perfil = { ventas: false };
 const columnasPorDefecto = (t: ObjectType) => (t === 'order' && perfil.ventas ? PEDIDOS_VENTAS : DEFAULT_COLUMNS[t]);
@@ -101,7 +112,7 @@ const urlLista = (type: ObjectType, q: string, groups: Filter[][], c: ViewConfig
 function loadLocal(t: ObjectType): ViewConfig {
   try {
     const v = JSON.parse(localStorage.getItem(storeKey(t)) ?? '');
-    if (v && Array.isArray(v.columns)) return withOwners(t === 'order' ? conColumnaOc(columnasVentas(conColumnaProduccion(v))) : relacionConImpresores(t, v));
+    if (v && Array.isArray(v.columns)) return withOwners(t === 'order' ? conColumnaFecha(conColumnaOc(columnasVentas(conColumnaProduccion(conFechaCreacion(t, v))))) : relacionConImpresores(t, v));
   } catch { /* sin vista guardada */ }
   return { groups: [], columns: columnasPorDefecto(t), sort: 'hs_lastmodifieddate', dir: 'desc' };
 }
@@ -123,6 +134,8 @@ function conColumnaOc(v: ViewConfig): ViewConfig {
   return conColumnaUnaVez(conColumnaUnaVez(v, '__oc', OC_SUMADA, ['__produccion', 'hs_pipeline_stage']),
     '__responsable', 'crm.view.order.responsable', ['__produccion', 'hs_pipeline_stage']);
 }
+// «Fecha de creación» (18/12/2026): se suma una sola vez, después del PDV (o primera), en «Todos» y «Míos» de este navegador.
+const conColumnaFecha = (v: ViewConfig) => conColumnaUnaVez(v, 'fecha_pedido', 'crm.view.order.fecha-creacion', ['pdv_finnegans']);
 // Una columna nueva de Pedidos se suma una sola vez en «Todos» y «Míos» de este navegador, después de la primera de
 // `despuesDe` que esté. Si después la quitan, no vuelve.
 function conColumnaUnaVez(v: ViewConfig, col: string, clave: string, despuesDe: string[]): ViewConfig {
@@ -167,7 +180,7 @@ function conColumnaProduccion(v: ViewConfig): ViewConfig {
 // «Todos» o «Míos» recién abiertas: sus columnas y orden, sin filtros (Míos, con el propietario «yo»).
 const limpia = (t: ObjectType, k: string): ViewConfig => ({ ...loadLocal(t), q: undefined, ...SIN_FILTROS, owners: k === 'mine' ? ['me'] : [], productos: undefined });
 // Una vista guardada; lo que no tenga guardado (anchos, por ejemplo) sale de «Todos».
-const deVista = (t: ObjectType, v: SavedView): ViewConfig => withOwners({ ...loadLocal(t), q: undefined, ...SIN_FILTROS, ...v.config });
+const deVista = (t: ObjectType, v: SavedView): ViewConfig => conFechaCreacion(t, withOwners({ ...loadLocal(t), q: undefined, ...SIN_FILTROS, ...v.config }));
 
 // Cómo quedó cada lista (pestaña, filtros, búsqueda, tabla o tablero) en esta pestaña del navegador: se recupera al
 // volver de una ficha o recargar; al entrar desde el menú u otra pantalla, no (se abre limpia en la primera pestaña).
@@ -207,7 +220,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   const views = { ...viewsRes, data: viewsRes.data ?? vistasAca };
   // «Todos» y «Míos» como los guardó cada uno («Guardar» parado en esas pestañas); sin nada guardado, limpias.
   const defectos = useDefectoFijas<ViewConfig>(type);
-  const deFija = (k: string): ViewConfig => { const d = defectos.leer(k); return d ? withOwners({ ...loadLocal(type), q: undefined, ...SIN_FILTROS, ...d }) : limpia(type, k); };
+  const deFija = (k: string): ViewConfig => { const d = defectos.leer(k); return d ? conFechaCreacion(type, withOwners({ ...loadLocal(type), q: undefined, ...SIN_FILTROS, ...d })) : limpia(type, k); };
   // Orden de las pestañas: el de cada usuario (viene en /meta) o, recién arrastradas, el nuevo.
   const [ordenGuardado, setOrdenGuardado] = useState<string[] | null>(() => ordenNuevo.get(type) ?? meta.orden_vistas?.[type]?.map(String) ?? null);
   const comercial = ladoComercial(meta.me);
@@ -432,7 +445,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   // Lo recién guardado vale enseguida (la barra se va al guardar, sin esperar a que se recarguen las vistas).
   const [justSaved, setJustSaved] = useState<Record<string, ViewConfig>>({});
   const norm = (c: ViewConfig, base: ViewConfig) => JSON.stringify([
-    c.q ?? '', c.groups ?? [], c.columns ?? base.columns, c.sort ?? base.sort, c.dir ?? base.dir, [...(c.owners ?? [])].sort(), c.dates ?? {}, [...(c.tags ?? [])].sort(), [...(c.unidades ?? [])].sort(), c.mode ?? base.mode,
+    c.q ?? '', c.groups ?? [], conFechaCols(type, c.columns ?? base.columns), c.sort ?? base.sort, c.dir ?? base.dir, [...(c.owners ?? [])].sort(), c.dates ?? {}, [...(c.tags ?? [])].sort(), [...(c.unidades ?? [])].sort(), c.mode ?? base.mode,
     c.boardProp ?? base.boardProp ?? '', c.cardProps ?? [], type === 'deal' ? c.pipeline ?? base.pipeline : '', c.widths ?? {},
     [...relacionDe(type, c.relacion)].sort(), !!c.vacias, type === 'deal' ? c.cerrados ?? 0 : 0,
     // Pedidos: los productos a la vista o no. La vista que no lo tiene guardado sigue a este navegador.

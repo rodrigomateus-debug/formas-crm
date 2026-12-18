@@ -1,7 +1,7 @@
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, tienePerfil, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
+import { http, qs, fmtDate, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, tienePerfil, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
 import { ChipFiltro } from '../botones';
 import { guardarPdv } from '../edicionProduccion';
 import { ChipNc } from '../ncAlertas';
@@ -220,6 +220,15 @@ const PREF = 'produccion:pref';
 function leerPref(): { modo?: 'lista' | 'tablero'; unidades?: string[]; persona?: string; colapsado?: boolean; vacias?: boolean; creado?: boolean; ocultas?: string[] } {
   try { return JSON.parse(localStorage.getItem(PREF) ?? '{}'); } catch { return {}; }
 }
+function creadoVisibleUnaVez(ocultas: string[]): string[] {
+  try {
+    if (localStorage.getItem('prod.creado-visible') || !ocultas.includes('creado')) return ocultas;
+    localStorage.setItem('prod.creado-visible', '1');
+  } catch { return ocultas; }
+  const sin = ocultas.filter((c) => c !== 'creado');
+  guardarPref({ ocultas: sin, creado: true });
+  return sin;
+}
 function guardarPref(p: object) { try { localStorage.setItem(PREF, JSON.stringify({ ...leerPref(), ...p })); } catch { /* sin almacenamiento */ } }
 
 // «mié 18/11»: el día de la semana ayuda a ver qué es de esta semana (en ClickUp se ve «miércoles»).
@@ -232,6 +241,9 @@ export function dia(v: string | null) {
   const año = f.getFullYear() !== hoy.getFullYear() ? `/${String(y).slice(2)}` : '';
   return `${DIAS[f.getDay()]} ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}${año}`;
 }
+// La fecha de creación del PDV con el mes en letras y el año («18 dic 2026»), igual que «Fecha de creación» en Pedidos: con
+// «mar 15/12» se leía «marzo» (Rodrigo, 16/12/2026) y es el dato que más se mira para saber de cuándo es un pedido (18/12/2026).
+export const fechaCreado = (v: string) => fmtDate(v.slice(0, 10));
 export const hoyIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
@@ -290,7 +302,9 @@ export default function ProduccionPage() {
   const [orden, setOrden] = useState<Orden>(ORDEN_BASE);
   // Las columnas que se sacaron de la tabla («Columnas»). Se guardan con la vista («Guardar»), como el resto; las de este
   // navegador (de antes del 17/12/2026) quedan solo para las pestañas que no las tienen guardadas.
-  const ocultasNavegador = useMemo(() => pref.ocultas ?? (pref.creado === false ? ['creado'] : []), [pref]);
+  // «Creado» vuelve a verse una vez en este navegador (Rodrigo 18/12/2026: «es importante que esté bien clara la fecha de
+  // creación»); si después la sacan, queda sacada. Las vistas guardadas no se tocan.
+  const ocultasNavegador = useMemo(() => creadoVisibleUnaVez(pref.ocultas ?? (pref.creado === false ? ['creado'] : [])), [pref]);
   const [ocultas, setOcultas] = useState<string[]>(ocultasNavegador);
   const cambiarOcultas = (x: string[]) => setOcultas(x);
   const [agrupar, setAgrupar] = useState<AgruparProd>('');
@@ -1273,7 +1287,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
             </div>
           </div>
         </td>
-        {ver('creado') && <td className="prod-creado">{p.creado ? dia(p.creado) : <span className="muted">—</span>}</td>}
+        {ver('creado') && <td className="prod-creado" title={p.creado ? `Creado el ${dia(p.creado)}: fecha del pedido de venta en Finnegans` : undefined}>{p.creado ? fechaCreado(p.creado) : <span className="muted">—</span>}</td>}
         {ver('estado') && <td>
           <div className="row" style={{ gap: 6 }}>
             {etapa ? <EtapaPedido value={p.etapa} label={etapa} /> : <span className="muted small">Sin arrancar</span>}
@@ -1922,7 +1936,7 @@ const TarjetaPdv = memo(function TarjetaPdv({ p, v, editar, editarGrupo, onAbrir
         </div>
         <div className="prod-cliente ellipsis" title={p.cliente ?? undefined}>{p.cliente ?? 'Sin cliente'}</div>
         <div className="small muted ellipsis">
-          <Vendedor p={p} />{[p.creado && `Creado ${dia(p.creado)}`, p.entrega_prometida && `Pactada ${dia(p.entrega_prometida.slice(0, 10))}`].filter(Boolean).map((x, i) => `${i > 0 || p.owner_id || p.vendedor ? ' · ' : ''}${x}`).join('')}
+          <Vendedor p={p} />{[p.creado && `Creado ${fechaCreado(p.creado)}`, p.entrega_prometida && `Pactada ${dia(p.entrega_prometida.slice(0, 10))}`].filter(Boolean).map((x, i) => `${i > 0 || p.owner_id || p.vendedor ? ' · ' : ''}${x}`).join('')}
         </div>
         {/* Las marcas en su renglón, como etiquetas de tarjeta: solo si hay alguna (si no, el renglón no existe) (17/12/2026). */}
         <div className="prod-card-marcas">{p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} /></div>

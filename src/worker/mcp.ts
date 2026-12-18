@@ -34,6 +34,7 @@ import { CONVERSACION_TOOLS } from './conversacionMcp';
 import { PEDIDOS_TOOLS } from './pedidosMcp';
 import { VISTAS_TOOLS } from './vistasMcp';
 import { MENU_TOOLS } from './menuMcp';
+import { TAREA_CLIENTE_TOOLS } from './tareaClienteMcp';
 import { saludoDe } from './apodo';
 import { SALUD_TOOLS } from './saludMcp';
 import { anotarFalla, esFalla } from './errores';
@@ -291,7 +292,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'get_task',
-    description: 'Una tarea con su responsable, colaboradores, registros relacionados, checklist y su conversación (comentarios del equipo, con @[Nombre](id) para las menciones).',
+    description: 'Una tarea con su responsable, colaboradores, registros relacionados, checklist y su conversación (comentarios del equipo, con @[Nombre](id) para las menciones). Si pide reseña o fotos al cliente, tarea_contactar_cliente da los links de Darwin, WhatsApp y mail con el mensaje sugerido.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' } }, required: ['id'] },
     run: async (a, ctx, env) => {
@@ -664,6 +665,8 @@ const TOOLS: Tool[] = [
   ...VISTAS_TOOLS,
   // El menú lateral a gusto de cada uno (menuMcp.ts): orden y secciones ocultas por grupo.
   ...MENU_TOOLS,
+  // Escribirle al cliente desde las tareas de reseñas y fotos (tareaClienteMcp.ts): Darwin, WhatsApp y mail con el mensaje sugerido.
+  ...TAREA_CLIENTE_TOOLS,
   // Salud del Hub (saludMcp.ts, errores.ts): los errores anotados y marcarlos resueltos. Solo administradores.
   ...SALUD_TOOLS,
   // Charla semanal con la IA (charlasMcp.ts): agenda, transcripción y aprobar o descartar lo que propone.
@@ -767,15 +770,20 @@ const TOOLS: Tool[] = [
     name: 'facturacion_bandeja',
     description: 'Bandeja «Facturación» del Hub: las facturas en curso y con quién está la pelota. Cada una va en un grupo: me_toca (aprobar o '
       + 'contestar), aprobacion (esperando que apruebe otro), agente (en cola, revisando o emitiendo), en_espera (esperando algo de afuera), '
-      + 'emitidas (hoy) y error (últimos 7 días). grupo filtra uno. Quienes aprueban y los administradores ven todas; el resto, las que pidieron '
-      + 'y las de sus pedidos. Para aprobar, de a una: facturar_pedido con accion aprobar (mirando antes la propuesta).',
+      + 'emitidas (todas las facturas ya emitidas, de cualquier fecha: las del agente y las hechas directo en Finnegans; origen dice cuál) y error '
+      + '(últimos 7 días, salvo que el pedido ya se haya facturado). desde/hasta (AAAA-MM-DD, fecha de la factura) acotan las emitidas; sin fechas '
+      + 'vienen todas, hasta las 1000 más nuevas (emitidas.total dice cuántas hay). grupo filtra uno. Quienes aprueban y los administradores ven '
+      + 'todas; el resto, las que pidieron y las de sus pedidos. Para aprobar, de a una: facturar_pedido con accion aprobar (mirando antes la propuesta).',
     ver: (u) => u.role !== 'viewer' || !!u.aprueba_facturas,
     inputSchema: {
       type: 'object',
-      properties: { grupo: { type: 'string', enum: ['me_toca', 'aprobacion', 'agente', 'en_espera', 'emitidas', 'error'] } },
+      properties: { grupo: { type: 'string', enum: ['me_toca', 'aprobacion', 'agente', 'en_espera', 'emitidas', 'error'] },
+        desde: { type: 'string', description: 'AAAA-MM-DD' }, hasta: { type: 'string', description: 'AAAA-MM-DD' } },
     },
     run: async (a, ctx, env, _base, exec) => {
-      const r = await llamarApi(env, ctx, exec, 'GET', '/facturacion/bandeja') as { cuantos: unknown; items: Array<{ grupo: string }> };
+      const q = new URLSearchParams();
+      for (const k of ['desde', 'hasta'] as const) if (typeof a[k] === 'string' && a[k]) q.set(k, String(a[k]));
+      const r = await llamarApi(env, ctx, exec, 'GET', `/facturacion/bandeja${q.size ? `?${q}` : ''}`) as { cuantos: unknown; items: Array<{ grupo: string }> };
       return a.grupo ? { ...r, items: r.items.filter((i) => i.grupo === a.grupo) } : r;
     },
   },

@@ -1,4 +1,5 @@
 import { Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Cargando } from './lib';
 
 // Desplegable del Design System de Formas (SelectField): el campo con el chevron y una lista propia, con el mismo aspecto
 // en todos los navegadores y en los tres temas, en lugar de la lista nativa del sistema operativo.
@@ -241,7 +242,7 @@ export function Select({ value, onChange, children, className = 'input', style, 
               );
             })}
             {!shown.length && !nuevo && !sugs.length && !buscandoSug && <div className="select-empty">Sin resultados para «{q}»</div>}
-            {buscandoSug && <div className="select-empty">Buscando…</div>}
+            {buscandoSug && <div className="select-empty"><Cargando chico texto="Buscando…" /></div>}
             {sugs.length > 0 && <div className="select-grp" role="presentation">{sugerirTitulo ?? 'Otras opciones'}</div>}
             {sugs.map((x, i) => (
               <div key={x.id} role="option" aria-selected={false} className={`select-opt select-sug${i === 0 ? ' act' : ''}`}

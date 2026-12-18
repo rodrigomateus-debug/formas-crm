@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   esOperaciones, http, qs, useMeta, useToast, useDebounced, Icon, Cargando, fmtDate, fmtMoney, fmtMoneyExact, fmtRelative, formatValue, propOf, recordUrl, stageOf, canSeePipeline, defaultPipeline,
-  missingFor, faltaDato, keyPropsFor, type CrmRecord, type ObjectType, type Pipeline, type Property, type Stage,
+  missingFor, faltaDato, keyPropsFor, puedeIntentarBorrar, OBJECTS, type CrmRecord, type ObjectType, type Pipeline, type Property, type Stage,
 } from '../lib';
 import { EtapaPedido } from '../components';
 import { useNoLeidosDe } from '../pages/Conversacion';
@@ -212,6 +212,7 @@ export function FichaNegocio() {
       )}
       <Datos tipo="deal" record={r} claves={claves} todos={todos} onTodos={() => setTodos(!todos)} onEditar={(p) => setHoja({ editar: p })} onCambio={cambio} obligatorios={obligatorios} />
       <Actividad tipo="deal" id={r.id} version={version} />
+      {puede && puedeIntentarBorrar(meta.me, 'deal', r) && <BorrarMovil tipo="deal" r={r} />}
       {hoja === 'etapa' && pipe && <CambiarEtapa deal={r} pipe={pipe} onClose={() => setHoja(null)} onListo={cambio} />}
       {hoja === 'registrar' && <Registrar record={{ id: r.id, name: r.name }} onClose={() => setHoja(null)} onListo={cambio} />}
       {hoja === 'tarea' && <TareaRapida linkId={r.id} sobre={r.name} onClose={() => setHoja(null)} onCreada={cambio} />}
@@ -422,7 +423,8 @@ function TarjetaPedido({ r }: { r: Con }) {
     <Link to={recordUrl('order', r.id)} className="m-item m-item-link">
       <div className="m-item-txt">
         <b>{r.name}{sin ? <span className="m-pill nuevo" aria-label={`${sin.no_leidos} mensajes sin leer`}>{sin.menciones ? '@' : ''}{sin.no_leidos}</span> : null}</b>
-        <small className="muted">{[r.company?.name, r.props.fecha_de_entrega ? `Entrega ${fmtDate(r.props.fecha_de_entrega)}` : null].filter(Boolean).join(' · ') || 'Sin datos'}</small>
+        {/* La fecha de creación (la del pedido en Finnegans) también en el celular (Rodrigo 18/12/2026). */}
+        <small className="muted">{[r.company?.name, r.props.fecha_pedido ? `Creado ${fmtDate(r.props.fecha_pedido)}` : null, r.props.fecha_de_entrega ? `Entrega ${fmtDate(r.props.fecha_de_entrega)}` : null].filter(Boolean).join(' · ') || 'Sin datos'}</small>
       </div>
       {etapa && <span className="m-etapa-chip"><EtapaPedido value={r.props.hs_pipeline_stage} label={etapa} /></span>}
     </Link>
@@ -455,6 +457,7 @@ export function FichaPedido() {
         <p className="muted">{[r.props.pdv_finnegans && !r.name.includes(String(r.props.pdv_finnegans)) ? `PDV ${r.props.pdv_finnegans}` : null, empresa?.name].filter(Boolean).join(' · ')}</p>
         <div className="m-pedido-estado">
           {etapa && <EtapaPedido value={r.props.hs_pipeline_stage} label={etapa} />}
+          {r.props.fecha_pedido && <span className="small muted">Creado {fmtDate(r.props.fecha_pedido)}</span>}
           {r.props.fecha_de_entrega && <span className="small muted">Entrega {fmtDate(r.props.fecha_de_entrega)}</span>}
         </div>
       </div>
@@ -465,8 +468,28 @@ export function FichaPedido() {
         </div>
       )}
       <DetallePedido r={r} a={a} empresa={empresa} />
+      {puede && puedeIntentarBorrar(meta.me, 'order', r) && <BorrarMovil tipo="order" r={r} />}
     </div>
   );
+}
+
+// Borrar desde el celular, igual que el «Borrar» de la ficha del escritorio: lo que creó cada uno (admin y manager, todo).
+// Si no se puede (factura, PDV en Producción, datos de Finnegans), se dice por qué y qué hacer (borrarPropios.ts).
+function BorrarMovil({ tipo, r }: { tipo: 'deal' | 'order'; r: CrmRecord }) {
+  const toast = useToast();
+  const navigate = useNavigate();
+  if (r.archived) return null;
+  const borrar = async () => {
+    try {
+      const p = await http<{ puede: boolean; motivo: string | null }>('GET', `/records/${tipo}/${r.id}/puede-borrar`);
+      if (!p.puede) { alert(p.motivo ?? 'No se puede borrar.'); return; }
+      if (!confirm(`¿Borrar «${r.name}»? Se puede restaurar.`)) return;
+      await http('DELETE', `/records/${tipo}/${r.id}`);
+      toast('Borrado');
+      navigate(`/${OBJECTS[tipo].path}`);
+    } catch (e) { toast((e as Error).message, true); }
+  };
+  return <div className="m-rapidas"><button type="button" className="btn danger" onClick={borrar}><Icon name="trash" size={16} />Borrar {tipo === 'deal' ? 'negocio' : 'pedido'}</button></div>;
 }
 
 function DetallePedido({ r, a, empresa }: { r: CrmRecord; a: Assoc; empresa?: CrmRecord }) {

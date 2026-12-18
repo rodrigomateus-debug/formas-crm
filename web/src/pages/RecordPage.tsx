@@ -3,8 +3,8 @@ import { EncargosCard } from './Recorridos';
 import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
-  soloMira,
+  http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
+  soloMira, puedeIntentarBorrar,
 } from '../lib';
 import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
 import { MostrarOcultar } from '../botones';
@@ -67,7 +67,7 @@ export default function RecordPage() {
       <div className="record">
         <aside className="left"><LeftPanel type={type} record={record} associations={associations} onChange={refresh} produccion={data.data.produccion} soloVer={data.data.solo_ver} /></aside>
         <section className="center">
-          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. {!real_user && ['admin', 'manager'].includes(yo.role) && <RestoreButton type={type} id={record.id} onDone={refresh} />}</div>}
+          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. {!real_user && puedeIntentarBorrar(yo, type, record) && <RestoreButton type={type} id={record.id} onDone={refresh} />}</div>}
           {type === 'deal' && <StageBar record={record} onChange={refresh} />}
           {/* En pantallas angostas (menos de 1200 px) la columna derecha baja al final de la página, debajo de toda la
               historia, y el recuadro de Facturación no se veía (07/12/2026: a una admin con notebook no le aparecía
@@ -276,10 +276,16 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
                 catch (e) { toast((e as Error).message, true); }
               },
             }] : []),
-            ...(!meta.real_user && ['admin', 'manager'].includes(meta.me.role) && !record.archived ? [{
+            // Borrar: admin y manager, cualquiera; el resto, los negocios y pedidos que creó (borrarPropios.ts). Si el pedido ya
+            // tiene factura, PDV en Producción o datos de Finnegans, se avisa por qué no y qué hacer en vez de borrar.
+            ...(!meta.real_user && puedeIntentarBorrar(meta.me, type, record) && !record.archived ? [{
               label: 'Borrar', icon: 'trash', danger: true, onClick: async () => {
-                if (!confirm(`¿Borrar «${record.name}»? Se puede restaurar.`)) return;
-                await http('DELETE', `/records/${type}/${record.id}`); toast('Borrado'); navigate(`/${OBJECTS[type].path}`);
+                try {
+                  const p = await http<{ puede: boolean; motivo: string | null }>('GET', `/records/${type}/${record.id}/puede-borrar`);
+                  if (!p.puede) { alert(p.motivo ?? 'No se puede borrar.'); return; }
+                  if (!confirm(`¿Borrar «${record.name}»? Se puede restaurar.`)) return;
+                  await http('DELETE', `/records/${type}/${record.id}`); toast('Borrado'); navigate(`/${OBJECTS[type].path}`);
+                } catch (e) { toast((e as Error).message, true); }
               },
             }] : []),
           ]} /></div>
@@ -536,7 +542,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
           {(['note', 'email', 'call', 'task', 'meeting', 'whatsapp'] as const).map((t) => <button key={t} className="btn sm" onClick={() => setCompose(t)}><Icon name={t} size={14} />{ACTIVITY_LABEL[t]}</button>)}
         </div>
       )}
-      {tl.loading && !tl.data && <div className="muted">Cargando actividad…</div>}
+      {tl.loading && !tl.data && <Cargando chico texto="Cargando actividad…" />}
       {!tl.loading && !items.length && <div className="empty panel">{dsearch || owner ? 'Nada coincide con la búsqueda.' : 'Todavía no hay actividad registrada.'}</div>}
       {items.map((it) => {
         const day = it.at === 'ZZZZ' ? 'Fijadas' : it.at === '9999' ? 'Pendientes' : new Date(it.at).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -1037,7 +1043,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
               <BocetoChips lista={deProducto(it.code || it.name)} onAbrir={(b) => abrir(b)} />
               <LogoProducto type="order" recordId={recordId} producto={it.code || it.name} productoNombre={it.name} res={lg.data} onCambio={() => lg.reload()} />
               {pg && pg.fase !== 'leyendo' && pg.producto === (it.code || it.name)
-                ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
+                ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
                 : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${it.name}`}
                   onArchivos={(f) => sub.elegir(f, { key: it.code || it.name, nombre: it.name })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
             </div>
@@ -1058,7 +1064,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           <BocetoChips lista={deProducto(...x.talles.map(claveProducto))} onAbrir={(b) => abrir(b)} />
           <LogoProducto type="order" recordId={recordId} producto={claveProducto(x.talles[0])} productoNombre={x.nombre} res={lg.data} onCambio={() => lg.reload()} />
           {pg && pg.fase !== 'leyendo' && pg.producto === claveProducto(x.talles[0])
-            ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
+            ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
             : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${x.nombre} (vale para todos sus talles)`}
               onArchivos={(f) => sub.elegir(f, { key: claveProducto(x.talles[0]), nombre: x.nombre })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
         </ProductoConTalles>
@@ -1111,7 +1117,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           <b className="num">{fmtMoney(d!.total, d!.currency)}</b>
         </div>
       )}
-      {!items.length && <div className="panel-body muted small">{empty}</div>}
+      {!items.length && <div className="panel-body muted small">{res.loading ? <Cargando chico texto={empty} /> : empty}</div>}
       {sinProducto.length > 0 && (
         <div className="assoc-item" style={{ flexDirection: 'column', gap: 4 }}>
           <div className="small muted">Bocetos sin producto (abrilos para elegir a cuál van)</div>
@@ -1586,7 +1592,10 @@ function AssocCardEsta({ type, record, toType, items, onChange, onPeek, pestanas
       {mode === 'pick' && (
         <div className="panel-body stack" onKeyDown={alEsc(() => setMode(''))}>
           <RecordPicker type={toType} exclude={[record.id, ...items.map((i) => i.id)]} onPick={add} />
-          <button className="btn sm" onClick={() => setMode('create')}>Crear {OBJECTS[toType].single.toLowerCase()} {toType === 'company' ? 'nueva' : 'nuevo'}</button>
+          {/* Un pedido nuevo no se crea acá: vienen de Finnegans (pedidosAMano.ts); se asocia uno que ya entró. */}
+          {toType === 'order' && !meta.crea_pedidos
+            ? <span className="muted small">{SIN_CREAR_PEDIDOS}</span>
+            : <button className="btn sm" onClick={() => setMode('create')}>Crear {OBJECTS[toType].single.toLowerCase()} {toType === 'company' ? 'nueva' : 'nuevo'}</button>}
         </div>
       )}
       {mode === 'create' && <CreateRecord type={toType} associateWith={record} onClose={() => setMode('')} onCreated={() => onChange()} />}

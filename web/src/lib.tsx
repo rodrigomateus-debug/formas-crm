@@ -92,9 +92,13 @@ export interface Meta {
   // Cómo guardó cada uno sus pestañas «Todos» y «Míos» (vistas.tsx, useDefectoFijas): por tipo de lista y pestaña.
   vistas_defecto?: Record<string, { all?: unknown; mine?: unknown }>;
   // El menú lateral a gusto de cada uno (MenuLateral.tsx): orden y secciones ocultas por grupo.
-  menu?: Record<string, { orden: string[]; ocultos: string[] }> }
+  menu?: Record<string, { orden: string[]; ocultos: string[] }>;
+  // Los pedidos vienen de Finnegans (src/worker/pedidosAMano.ts): solo con la llave de Configuración, y solo administradores.
+  crea_pedidos?: boolean }
+// Por qué no hay «Crear pedido» (el mismo texto que devuelve el servidor).
+export const SIN_CREAR_PEDIDOS = 'Los pedidos vienen de Finnegans: no se crean a mano en el Hub. Cargalo en Finnegans y entra solo (en Producción, «Traer pedidos nuevos» lo trae ya). Acá se pueden mover y editar.';
 // unidad: la unidad de negocio de un contacto (la de su empresa), que manda el servidor en las listas.
-export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; tags?: number[]; unidad?: UnidadCalculada }
+export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; created_by?: number | null; tags?: number[]; unidad?: UnidadCalculada }
 export interface Activity {
   id: number; type: 'note' | 'email' | 'call' | 'meeting' | 'task' | 'whatsapp'; occurred_at: string; owner_id: number | null; subject: string; body: string;
   direction: string | null; status: string | null; outcome: string | null; due_at: string | null; completed_at: string | null; priority: string | null;
@@ -602,7 +606,7 @@ function AvisoBaseOcupada() {
   if (!ocupada && !enFila) return null;
   return (
     <div className="aviso-guardando" role="status" title="La base está ocupada un momento. Lo que guardaste queda en fila y entra solo, aunque cierres el Hub.">
-      <span className="aviso-guardando-punto" aria-hidden="true" />
+      <Cargando icono />
       {enFila ? (enFila === 1 ? 'Guardando…' : `Guardando ${enFila} cambios…`) : 'Cargando…'}
     </div>
   );
@@ -760,9 +764,21 @@ const HUB_HUECO = 'M-42-42C-48-84-67-131-86-131C-103-131-132-100-131-86C-129-67-
 // En el orden en que se dibujan: arriba a la derecha (el verde del logo), abajo a la derecha, abajo a la izquierda y
 // arriba a la izquierda.
 const HUB_GIROS = [90, 180, 270, 0];
-export function Cargando({ texto = 'Cargando…', chico, pantalla }: { texto?: string; chico?: boolean; pantalla?: boolean }) {
+// Es la carga por defecto de todo el Hub (Rodrigo 18/12/2026: «en todas las cargas que ese ícono sea el por defecto»):
+// `pantalla` al abrir, el normal en el lugar de una lista o un panel, `chico` en un renglón (con su texto al lado) e `icono`
+// solo el logo, en línea, donde antes giraba una ruedita (subiendo un archivo, mandando un GIF). Nada de «Cargando…» suelto
+// ni ruedas propias: test/cargando-regla.test.mjs falla si vuelve a aparecer uno.
+export function Cargando({ texto = 'Cargando…', chico, pantalla, icono }: { texto?: string; chico?: boolean; pantalla?: boolean; icono?: boolean }) {
+  if (icono) return <span className="formas-loader icono" role="status" aria-label={texto}><LogoGirando /></span>;
   return (
     <div className={`formas-loader${chico ? ' chico' : ''}${pantalla ? ' pantalla' : ''}`} role="status" aria-live="polite">
+      <LogoGirando />
+      {texto && <span className="t">{texto}</span>}
+    </div>
+  );
+}
+function LogoGirando() {
+  return (
       <svg viewBox="0 0 512 512" aria-hidden="true">
         <g transform="translate(256 256)">
           <g className="giro">
@@ -777,14 +793,19 @@ export function Cargando({ texto = 'Cargando…', chico, pantalla }: { texto?: s
           </g>
         </g>
       </svg>
-      {texto && <span className="t">{texto}</span>}
-    </div>
   );
 }
 
 // Solo para mirar: rol «Solo mira» o un superadmin usando «Ver como» (el servidor rechaza cualquier cambio en los dos
 // casos). La pantalla esconde lo que no se puede hacer en vez de dejarlo tocar y contestar con un error.
 export const soloMira = (meta: Pick<Meta, 'me' | 'real_user'>) => !!meta.real_user || meta.me.role === 'viewer';
+// Quién ve «Borrar» y «Restaurar»: admin y manager siempre; el resto, en los negocios y pedidos que creó (la API decide
+// si de verdad se puede, ver borrarPropios.ts).
+export function puedeIntentarBorrar(me: { id: number; role: string }, type: ObjectType, record: { created_by?: number | null }) {
+  if (['admin', 'manager'].includes(me.role)) return true;
+  return me.role !== 'viewer' && (type === 'deal' || type === 'order') && record.created_by != null && record.created_by === me.id;
+}
+
 
 // Una carga que falló: el motivo y «Reintentar», en vez de quedar en blanco o con un texto suelto.
 export function AvisoError({ mensaje, reintentar }: { mensaje: string; reintentar: () => void }) {

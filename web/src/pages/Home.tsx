@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Cargando } from '../lib';
 import { Link } from 'react-router-dom';
 import { UnidadFilter } from './QuickFilters';
 import { saludoDe, http, qs, useMeta, esVentas, esOperaciones, esMarketing, atiende, useAsync, fmtMoney, fmtDate, recordUrl, stageOf, type Activity, type CrmRecord } from '../lib';
@@ -150,7 +151,7 @@ function InicioEquipo() {
               <span className="small num" style={{ textAlign: 'right' }} title={`Probabilidad de ganarlo: ${pct(n.p)} en total, ${pct(n.p7)} en 7 días, ${pct(n.p30)} en 30 días (${n.parecidos} negocios parecidos). Monto ${fmtMoney(n.amount)}.`}>
                 {pct(n.p30)} · <b>{fmtMoney(n.esperado_mes)}</b></span>
             </div>
-          )) : <div className="empty">{vend.loading ? 'Calculando…' : 'Sin negocios con chance de cerrarse en 30 días.'}</div>}
+          )) : <div className="empty">{vend.loading ? <Cargando chico texto="Calculando…" /> : 'Sin negocios con chance de cerrarse en 30 días.'}</div>}
           {v && v.estimacion.fuentes.etapa > 0 && <div className="small muted" style={{ padding: '8px 20px' }}>{v.estimacion.fuentes.etapa} negocios sin historial parecido: no suman a la estimación.</div>}
         </div>}
         {/* Los clientes que escribieron por WhatsApp y nadie les contestó (Consultas.tsx, darwin.ts). */}

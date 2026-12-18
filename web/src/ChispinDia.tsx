@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Cargando } from './lib';
 import { Link, useLocation } from 'react-router-dom';
 import { AvisoError, Icon, http, qs, useAsync, type Activity } from './lib';
 
@@ -36,7 +37,7 @@ export function ChispinDia({ cerrar }: { cerrar: () => void }) {
         <button type="button" key={k} aria-pressed={k === filtro} onClick={() => { cambiar(k); setOffset(0); }}>{filtros[k]}</button>)}
     </div>
     {error ? <AvisoError mensaje={error} reintentar={reload} /> : loading || !data
-      ? <p className="muted" role="status">Buscando tus tareas…</p>
+      ? <div className="muted"><Cargando chico texto="Buscando tus tareas…" /></div>
       : !data.results.length && !offset
         ? <div className="chispin-dia-vacio" role="status"><Icon name="check" size={22} /><b>{vacios[filtro]}</b></div>
         : <>

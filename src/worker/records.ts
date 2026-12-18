@@ -12,6 +12,7 @@ import { checkCreate, checkMove, requireCompany, stageAutomation, visiblePipelin
 import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola, tieneRelacionSql } from './relacion';
 import { PROP_ANTERIORES, recalcularPropietarios } from './propietarios';
 import { likeContiene } from './like';
+import { assertCrearPedido } from './pedidosAMano';
 
 // Los registros nuevos arrancan en este id para no chocar con los ids de HubSpot que trae la migración
 // (los migrados conservan su id de HubSpot, así los links y los tableros siguen andando).
@@ -40,6 +41,7 @@ export interface RecordRow {
   updated_at: string;
   source: string;
   source_detail: string | null;
+  created_by?: number | null;
   archived: number;
 }
 
@@ -51,6 +53,7 @@ export interface CrmRecord {
   created_at: string;
   updated_at: string;
   archived: boolean;
+  created_by?: number | null;   // quien lo creó (borrarPropios.ts: puede borrar sus negocios y pedidos)
 }
 
 const FREE_MAIL = new Set([
@@ -232,6 +235,7 @@ export function rowToRecord(row: RecordRow): CrmRecord {
     created_at: row.created_at,
     updated_at: row.updated_at,
     archived: !!row.archived,
+    created_by: row.created_by ?? null,
   };
 }
 
@@ -417,6 +421,9 @@ function checkOrderStage(ctx: Ctx, opts: { system?: boolean }, from: unknown, to
 
 export async function createRecord(db: D1Database, ctx: Ctx, type: ObjectType, input: Props, opts: { strict?: boolean; system?: boolean; skipDedupe?: boolean; id?: number; createdAt?: string } = {}) {
   const meta = new Meta(db);
+  // Los pedidos vienen de Finnegans (pedidosAMano.ts, 18/12/2026): a mano no se crean —pantalla, API, Claude, clonar ni
+  // importar—; los procesos automáticos (traer pedidos, lectura de Finnegans y de ClickUp) entran con `system`.
+  if (type === 'order' && !opts.system) await assertCrearPedido(db, ctx);
   const { props } = await validateProps(meta, type, input, opts);
   if (type === 'order' && props.hs_pipeline_stage != null) checkOrderStage(ctx, opts, ORDER_CONFIRMED, props.hs_pipeline_stage, props.unidad_de_negocio);
   // Obligatorias: las del sistema (nombre, pipeline, etapa…) siempre; las que se marcan en Configuración (como el «Canal de

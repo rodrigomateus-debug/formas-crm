@@ -3552,6 +3552,14 @@ body.movil .chispin-zona .chispin-lugar { transform: scale(.8); transform-origin
 .msg-img-caja:hover .msg-img-cargar, .msg-img-cargar:focus-visible { opacity: 1; }
 @media (hover: none) { .msg-img-cargar { opacity: 1; } }
 
+/* Adjunto ya cargado en un producto (pedido de Rodrigo del 18/12/2026): marquita verde con el producto o «En N productos».
+   En las tarjetas de archivo, abajo del peso; en las imágenes, abajo a la izquierda, sobre la foto. */
+.adj-asignado { display: inline-flex; align-items: center; gap: 3px; align-self: flex-start; max-width: 100%; min-width: 0; padding: 1px 7px 1px 5px;
+  border-radius: 999px; background: var(--ok-soft); color: var(--ok); font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; }
+.adj-asignado.sobre-img { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); background: var(--ok-fill); color: var(--on-ok-fill);
+  box-shadow: 0 1px 3px rgba(0,0,0,.25); pointer-events: auto; }
+.visor-barra .adj-asignado { flex: 0 1 auto; }
+
 /* Producción agrupada (por unidad, vendedor, estado o cliente): el grupo es un nivel más del árbol, arriba de los PDV. */
 .prod-grupo td { background: var(--sunken); border-top: 1px solid var(--line); padding: 6px 8px !important; }
 .prod-grupo td > * { vertical-align: middle; }

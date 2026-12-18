@@ -104,7 +104,7 @@ function Tarjeta({ it, onAccion }: { it: Item; onAccion: (a: Accion) => void }) 
       <p className="detalle">{it.detalle}</p>
       <div className="acciones">
         {it.acciones.map((a) => {
-          const clase = a.clave === it.recomendada ? ' primary' : a.clave === 'abrir' ? ' ghost' : '';
+          const clase = a.clave === it.recomendada ? ' primary' : a.clave === 'abrir' ? ' ghost' : ' suave';
           return (
             <button key={a.clave} type="button" className={`btn${clase}`} onClick={() => onAccion(a)}>{a.etiqueta}</button>
           );
@@ -126,14 +126,14 @@ function Posponer({ onElegir, onCerrar }: { onElegir: (hasta: string) => void; o
       <div className="hoja" role="dialog" aria-modal="true" aria-labelledby="posponer-titulo" onClick={(e) => e.stopPropagation()}>
         <h2 id="posponer-titulo">Posponer hasta</h2>
         <div className="fila">
-          <button type="button" className="btn" onClick={() => onElegir('manana')}>Mañana</button>
-          <button type="button" className="btn" onClick={() => onElegir('lunes')}>El lunes</button>
+          <button type="button" className="btn suave" onClick={() => onElegir('manana')}>Mañana</button>
+          <button type="button" className="btn suave" onClick={() => onElegir('lunes')}>El lunes</button>
         </div>
         <div className="fila">
           <input type="date" lang="es-AR" aria-label="Otra fecha" value={otra} onChange={(e) => setOtra(e.target.value)} />
           <button type="button" className="btn primary" disabled={!otra} onClick={() => onElegir(otra)}>Listo</button>
         </div>
-        <button type="button" className="btn" onClick={onCerrar}>Cancelar</button>
+        <button type="button" className="btn ghost" onClick={onCerrar}>Cancelar</button>
       </div>
     </div>
   );

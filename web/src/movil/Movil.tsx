@@ -1,4 +1,3 @@
-import PrioridadesPage from '../pages/Prioridades';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { http, useMeta, useToast, Icon, verComo, soloLogistica, type ObjectType } from '../lib';
@@ -97,8 +96,6 @@ export default function AppMovil({ perfil }: { perfil: PerfilMovil }) {
           <Route path="/recorridos" element={<RecorridosMovil />} />
           <Route path="/recorridos/nuevo" element={<EncargoAsistente />} />
           <Route path="/tasks" element={<TareasMovil />} />
-          {/* Prioridades (pages/Prioridades.tsx): la misma pantalla que en la computadora, que se acomoda al ancho. */}
-          <Route path="/prioridades" element={<PrioridadesPage />} />
           <Route path="/conversaciones" element={<ChatMovil />} />
           <Route path="/conversaciones/:tipo/:id" element={<ConKey><ChatAbierto /></ConKey>} />
           {!soloLogistica(meta.me) && <Route path="/productos" element={<ProductosPage />} />}
@@ -312,7 +309,6 @@ function MenuMas({ perfil, claude, onApodo, onClose }: { perfil: PerfilMovil; cl
   return (
     <Hoja titulo={meta.me.name} onClose={onClose}>
       <div className="m-lista-menu">
-        <button type="button" onClick={() => ir('/prioridades')}><Icon name="star" size={18} />Prioridades</button>
         <button type="button" onClick={() => ir('/tasks')}><Icon name="task" size={18} />Tareas</button>
         {perfil === 'produccion' ? <>
           <button type="button" onClick={() => ir('/cronograma')}><Icon name="calendar" size={18} />Cronograma del día</button>

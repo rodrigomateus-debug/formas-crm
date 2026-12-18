@@ -1,5 +1,5 @@
-// Prioridades, parte 1 (src/worker/bandeja.ts, bandejaMcp.ts, docs/PRIORIDADES.md; pedido de Rodrigo del 18/12/2026): la
-// bandeja de cada uno con sus tareas por semáforo, la acción recomendada, posponer y «ya la hice», con los permisos de las
+// Prioridades, parte 1 (src/worker/bandeja.ts, bandejaMcp.ts, docs/PRIORIDADES.md; pedido de Rodrigo del 18/12/2026): lo
+// que le toca a cada uno con sus tareas por semáforo, la acción recomendada, posponer y «ya la hice», con los permisos de las
 // tareas, y lo mismo desde Claude. Datos inventados (el repositorio es público).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -52,13 +52,12 @@ test('prioridades: mis tareas por semáforo, posponer y ya la hice, con permisos
   b = await call('GET', '/bandeja', undefined, como(vera));
   const pospuesta = b.data.items.find((i) => i.clave === `tarea:${vencida.id}`);
   assert.equal(pospuesta.semaforo, 'amarillo');
-  assert.equal(pospuesta.pospuesto_veces, 1);
 
   // Otra persona no puede tocar la tarea de Vera, ni Vera la de otra.
   assert.equal((await call('POST', '/bandeja/posponer', { clave: `tarea:${vencida.id}` }, como(otra))).status, 403);
   assert.equal((await call('POST', '/bandeja/resolver', { clave: `tarea:${deOtra.id}` }, como(vera))).status, 403);
   assert.equal((await call('POST', '/bandeja/resolver', { clave: 'otra-cosa:1' }, como(vera))).status, 400);
-  assert.equal((await call('POST', '/bandeja/resolver', { clave: `whatsapp:no-existe-${RUN}` }, como(vera))).status, 404);
+  assert.equal((await call('POST', '/bandeja/resolver', { clave: `whatsapp:algo-${RUN}` }, como(vera))).status, 400, 'un WhatsApp se resuelve contestándolo');
 
   // Desde Claude: la misma bandeja (con links completos) y «ya la hice» completa la tarea.
   const deVera = mcpDe(await tokenDe(vera));

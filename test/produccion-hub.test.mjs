@@ -153,8 +153,17 @@ test('pedidos sin PDV: los del día del corte y los listos de antes se arman; lo
   const sinDatos = await pedido(n3, `Sin datos ${RUN}`);
   sql(`UPDATE records SET created_at = datetime('now', '-20 days'), props = json_remove(json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}'), '$.pedido_finnegans') WHERE id = ${sinDatos.id}`);
 
+  // Uno listo cuyo N° de PDV ya tiene PDV en otro pedido (como el 31537 con su gemelo DEMO): no se arma otro.
+  const n4 = String(Number(NPDV) + 4);
+  const gemelo = await pedido(n4, `Gemelo ${RUN}`);
+  sql(`UPDATE records SET props = json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}') WHERE id = ${gemelo.id}`);
+  sql(`INSERT INTO produccion (task_id, pdv_task, es_pdv, record_id, nombre, npdv) VALUES ('otro-${RUN}', 'otro-${RUN}', 1, ${gemelo.id + 999999}, 'PDV', '${n4}')`);
+
   await call('POST', '/integrations/clickup/sync', {});
   await call('POST', '/integrations/clickup/sync', {});
+  const armados = JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command',
+    `SELECT COUNT(*) AS n FROM produccion WHERE es_pdv = 1 AND record_id = ${gemelo.id}`], { stdio: 'pipe' }).toString())[0].results[0].n;
+  assert.equal(armados, 0, 'no se arma un segundo PDV con el mismo número');
   assert.ok(await pdvDe(n1), 'el del día del corte tiene PDV');
   const listo = await pdvDe(n2);
   assert.ok(listo, 'el listo de antes del corte tiene PDV');
@@ -165,9 +174,11 @@ test('pedidos sin PDV: los del día del corte y los listos de antes se arman; lo
   assert.ok(ch.cantidad >= 1, JSON.stringify(ch));
   if (ch.cantidad <= 10) assert.ok(ch.muestra.some((m) => m.texto.includes(`Sin datos ${RUN}`) && /sin N° de PDV/.test(m.texto)), JSON.stringify(ch.muestra));
   assert.ok(!ch.muestra.some((m) => m.texto.includes(`Viejo listo ${RUN}`)), 'el que se armó ya no está');
+  if (ch.cantidad <= 10) assert.ok(ch.muestra.some((m) => m.texto.includes(`Gemelo ${RUN}`) && /en otro pedido/.test(m.texto)), JSON.stringify(ch.muestra));
   // «Arreglar» no inventa datos: el que no tiene pedido de Finnegans sigue sin PDV.
   assert.equal((await call('POST', '/salud/chequeos/pedido_sin_pdv/arreglar')).status, 200);
   assert.equal(await pdvDe(n3), undefined);
+  sql(`DELETE FROM produccion WHERE task_id = 'otro-${RUN}'`);
 });
 
 test('subartículos: debajo de su artículo, renombrar, foto y borrar', async () => {

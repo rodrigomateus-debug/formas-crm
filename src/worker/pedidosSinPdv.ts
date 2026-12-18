@@ -9,3 +9,7 @@ export const ETAPA_PRODUCCION_SQL = `COALESCE(json_extract(r.props, '$.hs_pipeli
 // Un pedido sin PDV en Producción (sin mirar fechas ni si tiene los datos para armarlo). `r` es el pedido.
 export const SIN_PDV_SQL = `r.object_type = 'order' AND r.archived = 0 AND r.merged_into IS NULL
   AND NOT EXISTS (SELECT 1 FROM produccion p WHERE p.record_id = r.id AND p.es_pdv = 1)`;
+// El N° de PDV ya tiene su PDV en Producción atado a otro pedido (pasó con el 31537: el PDV quedó en su gemelo «DEMO» de
+// FP DEMO). No se arma otro: saldría dos veces. Lo muestra el chequeo para revisarlo a mano.
+export const PDV_EN_OTRO_PEDIDO_SQL = `EXISTS (SELECT 1 FROM produccion p2 WHERE p2.es_pdv = 1 AND p2.record_id != r.id
+  AND p2.npdv = json_extract(r.props, '$.pdv_finnegans'))`;

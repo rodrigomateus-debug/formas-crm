@@ -4,7 +4,7 @@ import { HttpError, now } from './env';
 import { requireRole } from './auth';
 import { cu } from './clickup';
 import { crearPdvsDelHub } from './produccionhub';
-import { ETAPA_PRODUCCION_SQL, SIN_PDV_SQL } from './pedidosSinPdv';
+import { ETAPA_PRODUCCION_SQL, PDV_EN_OTRO_PEDIDO_SQL, SIN_PDV_SQL } from './pedidosSinPdv';
 
 // Salud del Hub, parte 2: chequeos de datos (pedido de Rodrigo del 17/12/2026; docs/SALUD.md). Una vez por día, de
 // madrugada (index.ts), busca datos que quedaron mal: lo que ya le pasó al Hub y encontró Rodrigo antes que nosotros
@@ -84,16 +84,17 @@ export const CHEQUEOS: Chequeo[] = [
   {
     clave: 'pedido_sin_pdv',
     titulo: 'Pedidos listos para producción que no están en Producción',
-    explicacion: 'El pedido está en «Listo para producción» o más adelante y no tiene PDV, así que Producción no lo ve con ningún filtro (pasó con el 32041 el 18/12). El Hub los arma solo cada 10 minutos; si alguno queda acá es porque le falta el N° de PDV o de pedido de Finnegans, la unidad o los productos.',
+    explicacion: 'El pedido está en «Listo para producción» o más adelante y no tiene PDV, así que Producción no lo ve con ningún filtro (pasó con el 32041 el 18/12). El Hub los arma solo cada 10 minutos; si alguno queda acá es porque le falta el N° de PDV o de pedido de Finnegans, la unidad o los productos, o porque su N° de PDV ya está en otro pedido.',
     contar: `SELECT COUNT(*) AS n FROM records r WHERE ${SIN_PDV_SQL} AND ${ETAPA_PRODUCCION_SQL}`,
     ejemplos: `SELECT COALESCE(r.name, 'Pedido ' || r.id) || CASE
         WHEN json_extract(r.props, '$.pdv_finnegans') IS NULL OR json_extract(r.props, '$.pedido_finnegans') IS NULL THEN ' — sin N° de PDV o de pedido de Finnegans'
         WHEN upper(COALESCE(json_extract(r.props, '$.unidad_de_negocio'), '')) NOT IN ('FORMAS SHOP', 'CORPORATE', 'NO ESTRÉS', 'MERCADO LIBRE') THEN ' — sin unidad de negocio'
+        WHEN ${PDV_EN_OTRO_PEDIDO_SQL} THEN ' — su N° de PDV ya está en Producción en otro pedido (revisar cuál es el bueno)'
         WHEN NOT EXISTS (SELECT 1 FROM line_items li WHERE li.record_id = r.id) THEN ' — sin productos leídos de Finnegans'
         ELSE ' — se puede armar' END AS texto, '/orders/' || r.id AS link
       FROM records r WHERE ${SIN_PDV_SQL} AND ${ETAPA_PRODUCCION_SQL} ORDER BY r.id DESC LIMIT 10`,
     arreglo: {
-      texto: 'Armarles el PDV con los productos del pedido de Finnegans (como los pedidos nuevos). Los que no tienen N° de PDV, unidad o productos quedan para revisar a mano.',
+      texto: 'Armarles el PDV con los productos del pedido de Finnegans (como los pedidos nuevos). Los que no tienen N° de PDV, unidad o productos, o cuyo PDV está en otro pedido, quedan para revisar a mano.',
       fn: armarPdvsFaltantes,
     },
   },

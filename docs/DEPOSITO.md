@@ -178,6 +178,22 @@ Si el pedido tiene bocetos cargados (bocetos.ts), la tarjeta los muestra para qu
   pedidos que pasan por el depósito y para los perfiles que ven «Hoy en el depósito». Claude los ve en `deposito_dia` y
   `deposito_buscar_pdv` (campo `bocetos` del producto y de la tarjeta). Prueba: `test/deposito-bocetos.test.mjs`.
 
+### Bocetos mandados por la conversación (Rodrigo 18/12/2026)
+
+«A veces las chicas simplemente los mandan por la conversación y por la dinámica del día no los relacionan a los
+productos.» Si a algún producto de la tarjeta le falta el boceto y no hay bocetos generales, «Bocetos del PDV» muestra los
+adjuntos de la conversación del pedido con la palabra «boceto» en el nombre (sin importar mayúsculas ni tildes), con la
+nota «Los mandaron por la conversación del pedido y no están cargados en un producto» y quién lo mandó.
+
+- Cuentan la conversación de todos y el chat interno. No cuentan los de mensajes borrados (el archivo se borra con el
+  mensaje) ni los que todavía no se mandaron. Se saltea el que ya se cargó en un producto (mismo nombre de archivo).
+  Los más nuevos primero, hasta 6.
+- El archivo se ve por `GET /api/deposito/adjuntos/:id`: de la conversación de todos, la mesa solo puede abrir los que
+  tienen «boceto» en el nombre; el resto sigue cerrado. Mismos perfiles que la pantalla (Depósito, Logística, Producción,
+  admin).
+- Conector: `deposito_dia` y `deposito_buscar_pdv` los traen en `bocetos` de la tarjeta con `origen: 'conversacion'`.
+  Prueba: `test/deposito-bocetos-conversacion.test.mjs`.
+
 ## Permisos
 
 | Quién | Hoy en el depósito | Chat interno desde la mesa | Control OK/Problema, bultos y foto real | Verificar o devolver | Código de ingreso |

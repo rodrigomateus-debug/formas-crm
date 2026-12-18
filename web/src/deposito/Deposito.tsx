@@ -29,7 +29,8 @@ interface Producto {
   bocetos?: Boceto[];            // los bocetos del pedido atados a este producto (Rodrigo 17/12/2026)
 }
 // Un boceto del pedido (la última versión de cada producto; deposito.ts, conBocetos).
-interface Boceto { id: number; nombre: string; tipo: string; estado: string; version: number; mime: string | null; producto: string | null; url: string }
+interface Boceto { id: number; nombre: string; tipo: string; estado: string; version: number; mime: string | null; producto: string | null; url: string;
+  origen?: 'conversacion'; enviado?: { quien: string | null; at: string } | null }   // conversacion: mandado por el chat, sin cargar en un producto
 interface FotoReal { adjunto_id: number; quien: string | null; at: string }
 interface Tarjeta {
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
@@ -426,6 +427,7 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
       {t.bocetos && t.bocetos.length > 0 && (
         <section className="dep-bocetos-gral" aria-label="Bocetos generales del PDV">
           <h3><Icon name="boceto" size={18} />Bocetos del PDV</h3>
+          {t.bocetos.some((b) => b.origen === 'conversacion') && <p className="dep-bocetos-nota">Los mandaron por la conversación del pedido y no están cargados en un producto.</p>}
           <BocetosLista lista={t.bocetos} conProducto />
         </section>
       )}
@@ -947,7 +949,9 @@ function BocetosLista({ lista, conProducto }: { lista: Boceto[]; conProducto?: b
               <span className="dep-boceto-mini">{esImagenBoceto(b) ? <img src={b.url} alt="" loading="lazy" /> : <MiniPdfBoceto url={b.url} />}</span>
               <span className="dep-boceto-txt">
                 <b>Boceto</b>
-                {conProducto && b.producto ? <span>{lindo(b.producto)}</span> : <span>Tocá para verlo</span>}
+                {conProducto && b.producto ? <span>{lindo(b.producto)}</span>
+                  : b.origen === 'conversacion' ? <span title={b.nombre}>De la conversación{b.enviado?.quien ? ` · ${b.enviado.quien.split(' ')[0]}` : ''}</span>
+                  : <span>Tocá para verlo</span>}
               </span>
             </button>
           </li>
@@ -1001,7 +1005,7 @@ function VisorBoceto({ b, onClose }: { b: Boceto; onClose: () => void }) {
     <div className="dep-visor-fondo" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="dep-visor" role="dialog" aria-modal="true" aria-label="Boceto">
         <div className="dep-visor-cab">
-          <b>{b.producto ? `Boceto · ${lindo(b.producto)}` : 'Boceto'}</b>
+          <b>{b.producto ? `Boceto · ${lindo(b.producto)}` : b.origen === 'conversacion' ? b.nombre.replace(/\.[a-z0-9]+$/i, '') : 'Boceto'}</b>
           <a className="dep-link" href={b.url} target="_blank" rel="noreferrer"><Icon name="external" size={16} />Abrir aparte</a>
           <BotonCerrar onClick={onClose} autoFocus />
         </div>

@@ -384,6 +384,7 @@
 .dep-boceto-txt span { color: var(--ui-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dep-bocetos-gral { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); }
 .dep-bocetos-gral h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
+.dep-bocetos-nota { margin: 0; font-size: 13px; color: var(--ui-ink-2); }
 .dep-producto-bocetos { min-width: 0; }
 .dep-visor-fondo { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(10, 14, 40, .55); }
 .dep-visor { width: min(1000px, 100%); height: 100%; display: flex; flex-direction: column; border-radius: var(--r-panel); background: var(--ui-surface); color: var(--ui-ink); overflow: hidden;

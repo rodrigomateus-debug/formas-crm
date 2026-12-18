@@ -28,6 +28,7 @@ let items = [];
 const item = (code, desc, cant) => ({ ProductoCodigo: code, Descripcion: desc, Cantidad: cant, Precio: 100, IncluyeImpuesto: false });
 let server;
 let antes = null;
+let pedidoId = null;
 before(async () => {
   server = http.createServer((req, res) => {
     const p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
@@ -42,6 +43,9 @@ before(async () => {
 });
 after(async () => {
   server.close();
+  // Los avisos de esta prueba salen de la fila (a todo el perfil Producción): si no, la fila de mails de la base compartida
+  // crece y las pruebas que vienen después (remitos.test.mjs) no alcanzan a mandar los suyos en una pasada (LIMIT 200).
+  if (pedidoId) sql(`UPDATE avisos SET sent_at = COALESCE(sent_at, '2026-01-01T00:00:00Z') WHERE record_id = ${pedidoId}`);
   if (antes) await call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades });
 });
 
@@ -60,6 +64,7 @@ test('pedido cambiado en Finnegans: se anula lo que no arrancó, se marca lo ava
   const p = (await call('POST', '/records/order', { props: { hs_order_name: `PDV ${NPDV} · Quitados ${RUN}`, pdv_finnegans: NPDV,
     unidad_de_negocio: 'CORPORATE', cliente_clickup: `Cliente ${RUN}`, hs_pipeline_stage: STAGE.confirmado, fecha_de_entrega: '2026-12-30' } })).data;
   assert.ok(p?.id, JSON.stringify(p));
+  pedidoId = p.id;
   sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTAFP - ${NPDV}') WHERE id = ${p.id}`);
   sql(`INSERT INTO line_items (record_id, position, code, description, quantity) VALUES (${p.id}, 0, '${GORRA}', 'Gorra ${RUN}', 100), (${p.id}, 1, '${TAZA}', 'Taza ${RUN}', 50), (${p.id}, 2, '${BOLSO}', 'Bolso ${RUN}', 20)`);
   sql(`INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${p.id}, '2999-01-01T00:00:00Z', NULL, 'finnegans', 999)`);

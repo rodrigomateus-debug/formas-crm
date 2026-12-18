@@ -9,6 +9,7 @@ import { tareaPostEntrega } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
 import { OutOfBudget, type Budget } from './budget';
+import { asignarAlListo } from './produccionAsignar';
 
 // El Hub como fuente de Producción (pedido de Rodrigo del 07/12/2026: desde el 09/12 Producción trabaja solo en el Hub).
 // Con la réplica a ClickUp apagada (Configuración de Producción, `replica_clickup`):
@@ -157,6 +158,8 @@ export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget) {
     await armarPdv(db, r.id, props, renglones);
     creados++;
   }
+  // Los que ya estaban en «Listo para producción» quedan asignados a su responsable de Producción (produccionAsignar.ts).
+  if (creados) await asignarAlListo(env).catch((e) => console.error('produccion hub: asignar', (e as Error).message));
   return { creados, sin_productos: sinProductos, revisados: results.length, quedan: cortado || results.length === limite };
 }
 

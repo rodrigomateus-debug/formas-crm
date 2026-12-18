@@ -342,6 +342,24 @@ Ahora (`src/worker/produccionAvisos.ts`):
 - **Quién**: solo el perfil Producción (no Logística, comerciales ni administradores, salvo que tengan perfil Producción).
 - **Conector**: `produccion_avisos_nuevos` (administradores) los manda ya; lo que llegó se ve con `notificaciones`.
 
+## Responsable automático al pasar a Listo (18/12/2026)
+
+Pedido de Rodrigo: que ningún pedido listo para producción quede sin responsable (`src/worker/produccionAsignar.ts`).
+
+- Cuando un pedido llega a «Listo para producción», su PDV y sus productos abiertos sin nadie (sin los servicios) quedan
+  asignados a la persona de Producción de su unidad. De entrada: Formas Shop, NoEstres y Mercado Libre a Cecilia;
+  Corporate a Soledad (`settings.produccion_asignar`, migración 0171).
+- **Una vez por PDV** (tabla `produccion_auto_asignado`): si después lo reasignan o le sacan la asignación, no se vuelve a
+  pisar, ni si el pedido vuelve a una etapa anterior y otra vez a Listo. Si el PDV ya tenía a alguien, no se toca.
+- Sale enseguida al cambiar la etapa (pantalla o Claude), cuando el Hub arma el PDV de un pedido que ya estaba listo
+  (`crearPdvsDelHub`) y en la corrida de cada 10 minutos. Vale para Listo o más adelante (sin anulados ni entregados).
+- Lo que ya estaba en Listo o más adelante antes de publicarse no se toca solo: Configuración → Integraciones →
+  «Producción: responsable automático» lo lista y «Completar los que faltan» (administradores) lo asigna.
+- **Quién**: ver y cambiar a quién va cada unidad, Producción y administradores (en la pantalla, solo administradores
+  porque Configuración es de ellos; Producción por Claude). Completar los de antes, solo administradores. El
+  responsable tiene que tener perfil Producción y estar en la lista del «Asignado».
+- **Conector**: `produccion_asignar` (mirar), `produccion_asignar_guardar` y `produccion_asignar_completar` (administradores).
+
 ## Cómo está hecho
 
 | Qué | Dónde |

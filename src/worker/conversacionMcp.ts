@@ -29,7 +29,9 @@ export const CONVERSACION_TOOLS: Tool[] = [
     description: 'La conversación interna del equipo en la ficha de un contacto, empresa, negocio o pedido (el chat de la ficha, con @menciones, reacciones y '
       + 'la actividad entremezclada). desde: solo lo posterior a esa fecha ISO. limite: cuántos mensajes (default 50, máximo 500). '
       + 'En pedidos, a Producción, Logística y admin también les trae el chat interno: los mensajes con interno=true (los comerciales y Back office no los ven; '
-      + 'no los cuentes ni los resumas para ellos).',
+      + 'no los cuentes ni los resumas para ellos). Los adjuntos ya cargados en un producto (boceto o logo, con «Cargar en un producto» o '
+      + 'subidos al producto con el mismo nombre y tamaño) traen `asignado`: [{como: boceto|logo, producto, producto_nombre, estado}] (también en '
+      + '`asignados`, por id de adjunto). Es la marquita verde de la pantalla (cargarlo en un producto se hace desde la pantalla).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: REGISTRO, desde: { type: 'string' }, limite: { type: 'integer' } }, required: ['id'] },
     run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', await ficha(env, a.id), { query: { desde: a.desde, limite: a.limite ?? 50 } }),

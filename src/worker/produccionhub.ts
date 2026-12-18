@@ -127,6 +127,10 @@ export async function salidaLocal(db: D1Database, recordId: number, action: stri
 // Arrancan en «ingreso de pedido», o en «pdv» si el pedido ya está listo para producción. De a pocos por corrida.
 // `budget`: el tope de consultas de quien lo llama (el botón «Traer pedidos nuevos», produccionSincro.ts): si se acaba,
 // los que faltan quedan para la próxima corrida y `quedan` lo dice.
+// Desde el día del corte entero, no desde la hora: Finnegans da de alta los pedidos con su fecha a las 12:00 UTC
+// (created_at = fecha_pedido al mediodía) y la réplica se apagó el 10/12/2026 a las 12:08 UTC, así que los pedidos del
+// 10/12 que entraron después quedaban «viejos» y sin PDV en ningún lado (PDV 32041, 18/12). Los de ese día que ya tienen
+// su PDV de ClickUp no se repiten: los filtra el NOT EXISTS.
 // Los más nuevos primero (por id, que es el orden en que entraron al Hub, no la fecha del pedido de Finnegans): un pedido
 // que no tiene productos se vuelve a revisar en cada corrida y, con el orden viejo (created_at de menor a mayor), esos
 // tapaban a los recién traídos y «Traer pedidos nuevos» no les armaba el PDV.
@@ -135,7 +139,7 @@ export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget) {
   const cfg = await produccionConfig(db);
   if (cfg.replica_clickup || !cfg.hub_desde) return { skipped: 'La réplica a ClickUp está prendida: los PDV vienen de ClickUp.' };
   const { results } = await db.prepare(`SELECT r.id, r.name, r.owner_id, r.props FROM records r
-    WHERE r.object_type = 'order' AND r.archived = 0 AND r.created_at >= ?1
+    WHERE r.object_type = 'order' AND r.archived = 0 AND r.created_at >= substr(?1, 1, 10)
       AND json_extract(r.props, '$.pdv_finnegans') IS NOT NULL AND json_extract(r.props, '$.pedido_finnegans') IS NOT NULL
       AND upper(json_extract(r.props, '$.unidad_de_negocio')) IN (SELECT value FROM json_each(?2))
       AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') NOT IN (SELECT value FROM json_each(?3))

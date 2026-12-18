@@ -25,6 +25,7 @@ import ProveedoresImpresoresPage from './pages/ProveedoresImpresores';
 import DepositoPage from './deposito/Deposito';
 import NoConformidadesPage from './pages/NoConformidades';
 import CharlaPage from './pages/Charla';
+import PrioridadesPage from './pages/Prioridades';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
 import { TemaBoton } from './TemaBoton';
 import { useConectarClaude } from './ConectarClaude';
@@ -54,6 +55,15 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   useEffect(() => {
     http<{ total: number }>('GET', `/tasks${qs({ due: 'today', limit: 1 })}`).then((r) => setTasks(r.total)).catch(() => {});
   }, [loc.pathname]);
+  // Prioridades (Prioridades.tsx, bandeja.ts; 18/12/2026): cuántos rojos tiene. Al abrir y cada 5 minutos, no en cada
+  // pantalla: arma la bandeja entera y no hace falta tanto.
+  const [rojos, setRojos] = useState<number | null>(null);
+  useEffect(() => {
+    const traer = () => http<{ rojos: number }>('GET', '/bandeja/cuantos').then((r) => setRojos(r.rojos)).catch(() => {});
+    traer();
+    const t = setInterval(traer, 5 * 60_000);
+    return () => clearInterval(t);
+  }, [loc.pathname === '/prioridades']);
   // Remitos para revisar (bandeja de Logística, pestaña «Entregas»).
   const [remitos, setRemitos] = useState<number | null>(null);
   const ventas = esVentas(meta.me);
@@ -145,6 +155,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {/* Solo esto se scrollea: el logo arriba y el nombre abajo quedan fijos (pedido de Rodrigo del 15/12/2026). */}
         <div className="sidebar-nav">
         <NavLink to="/" end className="nav-link"><Icon name="home" />Inicio</NavLink>
+        {/* Prioridades (Prioridades.tsx): lo que le toca a cada uno, con semáforo y acción recomendada. El número: los rojos. */}
+        <NavLink to="/prioridades" className="nav-link"><Icon name="star" />Prioridades{rojos ? <span className="count badge" title={`${rojos} para hoy`}>{rojos}</span> : null}</NavLink>
         <NavLink to="/tasks" className="nav-link"><Icon name="task" />Tareas{tasks ? <span className="count">{tasks}</span> : null}</NavLink>
         <NavLink to="/conversaciones" className="nav-link"><Icon name="chat" />Conversaciones
           {sinLeer.no_leidos ? <span className={`count badge${sinLeer.menciones ? ' mencion' : ''}`} title={sinLeer.menciones ? `${sinLeer.no_leidos} sin leer · te mencionaron` : `${sinLeer.no_leidos} sin leer`}>{sinLeer.menciones ? '@ ' : ''}{sinLeer.no_leidos}</span> : null}</NavLink>
@@ -176,6 +188,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/tasks" element={<Tasks />} />
+          <Route path="/prioridades" element={<PrioridadesPage />} />
           <Route path="/conversaciones" element={<ConversacionesPage />} />
           {/* Charla semanal con la IA (Charla.tsx): el lado comercial y los administradores. Quien recibe el resumen por mail
               (aunque sea de otro perfil) entra con el link (/charla?ver=N) a mirar esa charla; el servidor decide si puede. */}

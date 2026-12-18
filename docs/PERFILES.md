@@ -358,7 +358,7 @@ Cada uno edita y borra solo lo suyo (admin borra cualquiera), como en la convers
 
 La barra lateral va en grupos, cada uno con una línea sutil arriba (`App.tsx`):
 
-- arriba, sin título: Inicio, Tareas y Conversaciones;
+- arriba, sin título: Inicio, Prioridades (18/12/2026, [PRIORIDADES.md](PRIORIDADES.md)), Tareas y Conversaciones;
 - **CRM**: Contactos, Empresas, Negocios y Pedidos (Producción ve solo Pedidos; Logística, ninguna desde el 10/12/2026);
 - **Operaciones**, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas, Choferes en el perfil
   Logística y, al final, Notas de productos. El perfil Ventas ve Cronograma (para mirar), Recorridos y Notas de productos.
@@ -541,3 +541,15 @@ Borrar es archivar: sale de las listas y se restaura desde la ficha.
 - **Solo mira** y «Ver como» no borran nada.
 
 (`src/worker/borrarPropios.ts`; `puedeIntentarBorrar` en `web/src/lib.tsx`; prueba en `test/borrar-propios.test.mjs`.)
+
+## Prioridades (pedido de Rodrigo del 18/12/2026)
+
+La bandeja de cada uno ([PRIORIDADES.md](PRIORIDADES.md)). La ven todos los perfiles menos Depósito (la mesa sigue con «Hoy en el
+depósito»; `api.ts` le corta `/bandeja`), en la barra lateral arriba y en el celular en el menú del avatar.
+
+- **Ver**: cada uno, solo la suya: sus tareas (también las que colabora) y los WhatsApp de sus clientes o asignados a él. Nadie
+  ve la bandeja de otro (la vista de equipo viene en un PR aparte).
+- **Cambiar**: «Ya la hice» y «Posponer» en una tarea son lo mismo que tildarla o moverle el vencimiento en Tareas, con los
+  mismos controles (`assertActividadVisible` + `updateActivity`). En un WhatsApp, posponer o «Ya está resuelto» solo lo
+  saca de su propia bandeja (`bandeja_elecciones`); no cambia nada en Darwin. «Solo mira» la ve pero no puede cambiar nada.
+- **Claude**: `bandeja`, `bandeja_posponer` y `bandeja_resolver`, por las mismas rutas.

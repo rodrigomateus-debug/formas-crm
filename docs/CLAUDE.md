@@ -62,6 +62,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   y `tarea_vincular` (`agregar`, `quitar`, `escribir_a`). `create_task` suma el contacto del pedido salvo `sumar_contacto: false`.
 - **Menú lateral** (`menuMcp.ts`): `menu_lateral` (cómo lo ve el usuario: grupos, orden y ocultas) y `menu_lateral_guardar`
   (orden u ocultos de un grupo, o `volver_a_como_viene`). Cada uno solo el suyo y solo secciones de su perfil.
+- **Prioridades** (`bandejaMcp.ts`, [PRIORIDADES.md](PRIORIDADES.md)): `bandeja` (la bandeja propia ordenada por semáforo, con la
+  acción recomendada de cada ítem), `bandeja_posponer` (`manana`, `lunes` o una fecha) y `bandeja_resolver`. Cada uno la suya.
 - **Apodo** (`mcp.ts`): `apodo_guardar` (el propio, como «Cómo te saludamos»; el de otro, solo administradores, como
   Configuración → Usuarios). `list_users` trae el `apodo` de cada uno.
 - **Salud del Hub** (`saludMcp.ts`, [SALUD.md](SALUD.md)): `salud_errores` (errores del servidor, la pantalla, las tareas

@@ -544,12 +544,11 @@ Borrar es archivar: sale de las listas y se restaura desde la ficha.
 
 ## Prioridades (pedido de Rodrigo del 18/12/2026)
 
-Lo que le toca a cada uno, para la app «Prioridades» (aparte del Hub, en hub.formas.ar/prioridades) y para Claude ([PRIORIDADES.md](PRIORIDADES.md)).
-No suma pantallas, menús ni tablas al Hub.
+Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES.md](PRIORIDADES.md)).
 
 - **Quién**: todos los perfiles menos Depósito (`api.ts` le corta `/bandeja`; la mesa sigue con «Hoy en el depósito»).
 - **Ver**: cada uno, solo lo suyo: sus tareas (también las que colabora) y los WhatsApp de sus clientes o asignados a él.
 - **Cambiar**: «Ya la hice» y «Posponer» en una tarea son lo mismo que tildarla o moverle el vencimiento en Tareas, con los
-  mismos controles (`assertActividadVisible` + `updateActivity`); quedan hechos en Tareas. Un WhatsApp se resuelve
-  contestándolo en Darwin. «Solo mira» ve pero no cambia nada.
+  mismos controles (`assertActividadVisible` + `updateActivity`). Un WhatsApp se resuelve contestándolo en Darwin.
+  «Solo mira» ve pero no cambia nada.
 - **Claude**: `bandeja`, `bandeja_posponer` y `bandeja_resolver`, por las mismas rutas.

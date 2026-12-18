@@ -60,7 +60,7 @@ Hub («Bien» o cuántos y desde cuándo). «Correr ahora» los vuelve a correr 
 | `opciones_empresa_combinada` | Proveedor o impresor de Producción atado a una empresa que se combinó | Pasarlo a la empresa que quedó |
 | `opciones_empresa_archivada` | Proveedor o impresor atado a una empresa archivada (sin combinar) | A mano |
 | `subarticulos_sin_articulo` | Pieza de kit cuyo artículo ya no está en Producción | A mano |
-| `pdv_repetido` | El mismo pedido con dos PDV del mismo número (lo del 31923) | A mano |
+| `pdv_repetido` | El mismo pedido con dos PDV del mismo número (lo del 31923) | «Arreglar» saca el que en ClickUp está archivado o borrado (si los dos siguen activos, no toca nada); archivar el que sobra en ClickUp primero |
 | `cuit_repetido` | Empresas activas con el mismo CUIT (escrito con o sin guiones) | A mano (combinar) |
 | `asociaciones_a_combinados` | Asociaciones que siguen apuntando al registro que se combinó | Pasarlas al que quedó, como al combinar |
 | `produccion_de_pedido_combinado` | PDV o artículos de un pedido que se combinó en otro | A mano |

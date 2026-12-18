@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Cargando } from '../lib';
 import { Link } from 'react-router-dom';
 import { UnidadFilter } from './QuickFilters';
 import { saludoDe, http, qs, useMeta, useAsync, fmtMoney, fmtDate, recordUrl, propOf, UNIDADES, type Activity } from '../lib';
@@ -95,7 +96,7 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
                 <tr className="dir-total"><td>Total</td>{cols.map((c) => <td key={c.k} className="num">{celda(tot(c.k))}</td>)}<td className="num">{celda({ n: k?.abiertos ?? 0, monto: filas.reduce((s, e) => s + e.monto, 0) })}</td></tr>
               </tbody>
             </table>;
-          })() : <div className="muted">{res.loading ? 'Cargando…' : 'No hay pedidos en curso.'}</div>}
+          })() : <div className="muted">{res.loading ? <Cargando chico /> : 'No hay pedidos en curso.'}</div>}
         </div>
       </div>
 
@@ -143,19 +144,19 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
         <div className="panel">
           <div className="panel-head"><h2>Atrasados hoy</h2><span className={`small ${k?.atrasados ? 'danger-text' : 'muted'}`}>{k ? `${k.atrasados}` : ''}</span></div>
           {d?.atrasados.length ? d.atrasados.map((o) => fila(o, <span className="small num danger-text" title={`Pactado para el ${corto(o.pactada!)}`}>{plural(o.dias_tarde ?? 0, 'día', 'días')} tarde</span>))
-            : <div className="empty plain">{res.loading ? 'Cargando…' : 'Nada atrasado.'}</div>}
+            : <div className="empty plain">{res.loading ? <Cargando chico /> : 'Nada atrasado.'}</div>}
           {k && k.atrasados > (d?.atrasados.length ?? 0) && <div className="small muted" style={{ padding: '8px 20px' }}>Y {k.atrasados - d!.atrasados.length} más.</div>}
         </div>
         <div className="panel">
           <div className="panel-head"><h2>Entregas pactadas en los próximos 7 días</h2><span className="small muted">{k?.proximos7 ?? ''}</span></div>
           {d?.proximas.length ? d.proximas.map((o) => fila(o, <span className="small num">{corto(o.pactada!)}</span>))
-            : <div className="empty plain">{res.loading ? 'Cargando…' : 'No hay entregas pactadas para esta semana.'}</div>}
+            : <div className="empty plain">{res.loading ? <Cargando chico /> : 'No hay entregas pactadas para esta semana.'}</div>}
         </div>
         <div className="panel">
           <div className="panel-head"><h2>Remitos de lo entregado</h2><span className="small muted">Entregados en el período</span></div>
           <div className="panel-body stack" style={{ gap: 8 }}>
             {d?.remitos.length ? d.remitos.map((r) => <div key={r.estado} className="row"><span className="grow"><EstadoEntrega value={r.estado} /></span><b className="num">{r.n}</b></div>)
-              : <div className="muted">{res.loading ? 'Cargando…' : 'Sin datos de remitos en el período.'}</div>}
+              : <div className="muted">{res.loading ? <Cargando chico /> : 'Sin datos de remitos en el período.'}</div>}
           </div>
         </div>
         {tareas && <div className="panel">

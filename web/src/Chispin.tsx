@@ -1,4 +1,5 @@
 import '@fontsource/montserrat/latin-800.css';
+import { Cargando } from './lib';
 import './chispin-marca.css';
 import './chispin.css';
 import { ChispinDia } from './ChispinDia';
@@ -827,7 +828,7 @@ export default function Chispin() {
       {abierto && <PanelChispin dia={dia} setDia={cambiarSeccion} esconder={() => esconder(true)} cerrar={cerrar}
         animo={animo} anteojos={anteojos} acomoda={acomoda} ojosRef={ojosCab} saludar={facha}>
         {errorIdeas && <AvisoError mensaje={errorIdeas} reintentar={cargar} />}
-        {!ideas && !errorIdeas && <div role="status" className="chispin-cargando">Buscando las ideas…</div>}
+        {!ideas && !errorIdeas && <div className="chispin-cargando"><Cargando chico texto="Buscando las ideas…" /></div>}
         {ideas && <Buzon ideas={ideas} admin={admin} yo={yo} resaltar={resaltar} onResaltado={() => setResaltar(null)}
           cambiar={(i) => { revision.current++; setIdeas((l) => (l ?? []).map((x) => (x.id === i.id ? i : x))); }}
           agregar={(i) => {

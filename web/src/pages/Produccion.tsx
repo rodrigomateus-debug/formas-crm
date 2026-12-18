@@ -1,4 +1,5 @@
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Cargando } from '../lib';
 import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, fmtDate, useMeta, useToast, useAsync, Icon, recordUrl, formatValue, useDebounced, propOf, userOf, tienePerfil, unidadDeTexto, type Meta, type UnidadKey } from '../lib';
@@ -681,7 +682,7 @@ export default function ProduccionPage() {
       )}
       {soloLectura && <div className="aviso info small" style={{ marginBottom: 12 }}>Ves la producción para saber cómo vienen los pedidos. La editan las usuarias con perfil Producción.</div>}
       {error && <div className="aviso warn small" style={{ marginBottom: 12 }}>{error}</div>}
-      {!v && cargando && <div className="empty plain">Cargando la producción…</div>}
+      {!v && cargando && <Cargando texto="Cargando la producción…" />}
       {v && !filtrados.length && !cargando && (
         <div className="empty plain">{v.pdvs.length ? 'Ningún PDV con esos filtros.' : 'No hay PDV en producción para estas unidades. Si recién se instaló, la primera lectura de ClickUp tarda unas corridas (cada 10 minutos).'}</div>
       )}

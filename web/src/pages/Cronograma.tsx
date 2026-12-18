@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Cargando } from '../lib';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { http, qs, useToast, Icon, unidadDeTexto, useMeta, userOf, AvisoError } from '../lib';
@@ -472,7 +473,7 @@ export default function CronogramaPage() {
           {v && !puede && <div className="aviso info small" style={{ marginBottom: 12 }}>{privado
             ? <>Las entregas de tus pedidos y tus encargos (y los de las personas que ves o atendés) van con todo el detalle; un clic abre el pedido. Lo demás (los retiros y egresos, y lo de los demás) dice solo qué se hace, quién va y la zona. Lo editan Logística, Producción y los administradores.</>
             : 'Ves el cronograma para saber cuándo sale cada cosa. Lo editan Logística, Producción y los administradores.'}</div>}
-          {!v && !error && <div className="empty plain">Cargando la semana…</div>}
+          {!v && !error && <Cargando texto="Cargando la semana…" />}
           {v && vista === 'semana' && (
             <div className="cr-scroll">
               {/* Colgados es una columna más de la grilla, al final y del mismo ancho que los días. */}
@@ -630,7 +631,7 @@ export default function CronogramaPage() {
       )}
 
       {vista === 'ruta' && (
-        <Suspense fallback={<div className="empty plain">Cargando el mapa…</div>}>
+        <Suspense fallback={<Cargando texto="Cargando el mapa…" />}>
           <CronogramaRuta fecha={dia} semana={semana} hoy={datos?.hoy ?? hoyIso()} resumen={datos?.dias ?? {}} onFecha={(d) => ir({ dia: d })} onAbrir={setPreview} onCambio={cargar} />
         </Suspense>
       )}
@@ -1421,7 +1422,7 @@ function LineaDireccion({ d: d0, buscando, puede, onCorregir }: { d: DirParada; 
       <span className="cr-t-dir-txt">{texto}</span>
       {d.otras > 0 && <span className="cr-t-dir-mas num">+{d.otras}</span>}
       {d.estado === 'ok' ? <span className="cr-t-dir-ok" aria-label="Ubicada en el mapa"><Icon name="check" size={10} /></span>
-        : ubicando ? <span className="cr-t-dir-busca" aria-label="Buscándola en el mapa" />
+        : ubicando ? <span className="cr-t-dir-busca"><Cargando icono texto="Buscándola en el mapa" /></span>
           : <span className="cr-t-dir-falta" aria-label={ESTADO_DIR[d0.estado]}><Icon name="alert" size={11} /></span>}
       </span>
       {(d.detalle || d.observaciones) && <span className="cr-t-dir-obs">{d.detalle && <b>{d.detalle}</b>}{d.detalle && d.observaciones ? ' · ' : ''}{d.observaciones && <i>{d.observaciones}</i>}</span>}

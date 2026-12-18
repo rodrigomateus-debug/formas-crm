@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Cargando } from '../lib';
 import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, UNIDADES, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
@@ -263,7 +264,7 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
           <div className="dep-scroll" ref={lista}>
             {error && <div className="dep-aviso" role="alert">{datos ? 'No se pudo actualizar: se ve lo último que llegó. ' : ''}{error}
               <button type="button" className="dep-btn chico" onClick={pedir}>Reintentar</button></div>}
-            {!datos && !error && <div className="dep-vacio">Cargando el día…</div>}
+            {!datos && !error && <Cargando texto="Cargando el día…" />}
             {pdvBuscado.pdv && <PdvEnTodos b={pdvBuscado} abierta={abierta} onAbrir={setAbierta} />}
             {datos && !visibles.length && !pdvBuscado.pdv && <div className="dep-vacio">{q ? 'No hay nada con esa búsqueda.' : sentido === 'sale' ? 'No sale nada este día.' : 'No entra nada este día.'}</div>}
             {datos && !visibles.length && pdvBuscado.pdv && <div className="dep-vacio chico">Nada de esto en {dia === 'hoy' ? 'hoy' : dia === 'manana' ? 'mañana' : 'lo atrasado'} ({sentido === 'sale' ? 'Sale' : 'Entra'}).</div>}
@@ -327,7 +328,7 @@ function PdvEnTodos({ b, abierta, onAbrir }: { b: PdvBuscado; abierta: string | 
   return (
     <div className="dep-grupo dep-pdv-todos">
       <h3>PDV {b.pdv} en todos los días</h3>
-      {b.cargando && <div className="dep-vacio chico">Buscando…</div>}
+      {b.cargando && <div className="dep-vacio chico"><Cargando chico texto="Buscando…" /></div>}
       {b.error && <div className="dep-aviso" role="alert">{b.error}</div>}
       {r && !b.cargando && !r.encontrado && <div className="dep-vacio chico">No hay ningún PDV {b.pdv} en Producción.</div>}
       {r && !b.cargando && r.encontrado && <>

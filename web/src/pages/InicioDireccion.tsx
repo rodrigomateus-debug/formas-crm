@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Cargando } from '../lib';
 import { Link } from 'react-router-dom';
 import { UnidadFilter } from './QuickFilters';
 import { saludoDe, http, qs, useMeta, useAsync, fmtMoney, recordUrl, stageOf, tienePerfil } from '../lib';
@@ -118,7 +119,7 @@ export default function InicioDireccion() {
               <tr className="dir-total"><td>Total</td><td className="num small muted">{plural(ganados, 'negocio', 'negocios')}</td><td className="num"><b>{fmtMoney((d?.ganado ?? []).reduce((s, g) => s + g.monto, 0)) || '$ 0'}</b></td><td className="muted">/</td>
                 <td className="num small muted">{plural((d?.ganado ?? []).reduce((s, g) => s + g.pedidos, 0), 'pedido', 'pedidos')}</td><td className="num"><b>{fmtMoney((d?.ganado ?? []).reduce((s, g) => s + g.pedidos_monto, 0)) || '$ 0'}</b></td>
                 <td className="num small">{nSueltos ? <a href="#sin-negocio" className="danger-text">+{plural(nSueltos, 'pedido', 'pedidos')} sin negocio</a> : null}</td></tr>
-            </tbody></table> : <div className="muted">{res.loading ? 'Cargando…' : 'No hay negocios ganados en el período.'}</div>}
+            </tbody></table> : <div className="muted">{res.loading ? <Cargando chico /> : 'No hay negocios ganados en el período.'}</div>}
           </div>
         </div>
 
@@ -130,7 +131,7 @@ export default function InicioDireccion() {
                 <div className="small muted">{stageOf(meta, r.stage_id)?.stage.label} · <UserChip id={r.owner_id} size="xs" /></div></div>
               <span className="small num">{fmtMoney(r.amount)}</span>
             </div>
-          )) : <div className="empty">{res.loading ? 'Cargando…' : 'Todo con movimiento.'}</div>}
+          )) : <div className="empty">{res.loading ? <Cargando chico /> : 'Todo con movimiento.'}</div>}
         </div>
       </div>
 
@@ -190,7 +191,7 @@ export default function InicioDireccion() {
                 <div className="small muted">{o.pedido ? `${o.pedido} · ` : ''}del {corto(o.fecha)} · <UserChip id={o.owner_id} size="xs" /></div></div>
               <span className="small num">{fmtMoney(o.amount)}</span>
             </div>
-          )) : <div className="empty plain">{res.loading ? 'Cargando…' : 'Todos los pedidos del período están en un negocio.'}</div>}
+          )) : <div className="empty plain">{res.loading ? <Cargando chico /> : 'Todos los pedidos del período están en un negocio.'}</div>}
           {sueltos && nSueltos > sueltos.negocios.length && <div className="small muted" style={{ padding: '8px 20px' }}>Y {nSueltos - sueltos.negocios.length} más en el período.</div>}
           {sueltos && sueltos.historico > nSueltos && <div className="small muted" style={{ padding: '8px 20px' }}>En total hay {plural(sueltos.historico, 'pedido', 'pedidos')} sin negocio (contando los de antes del período).</div>}
         </div>
@@ -217,7 +218,7 @@ export default function InicioDireccion() {
                 </tr>
               ))}
             </tbody>
-          </table> : <div className="muted">{res.loading ? 'Cargando…' : 'Sin negocios en el período.'}</div>}
+          </table> : <div className="muted">{res.loading ? <Cargando chico /> : 'Sin negocios en el período.'}</div>}
           {empresas.length > 15 && <button className="btn sm ghost" style={{ marginTop: 8 }} onClick={() => setTodasEmpresas(!todasEmpresas)}>{todasEmpresas ? 'Ver las primeras 15' : `Ver las ${empresas.length}`}</button>}
         </div>
       </div>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Cargando } from '../lib';
 import { http, useAsync, useToast, fmtDate, Icon, type ObjectType, cabecerasVerComo } from '../lib';
 import { Modal, teclasAlSalir } from '../components';
 import { Select } from '../Select';
@@ -121,7 +122,7 @@ export function AvisoSubida({ p }: { p: Progreso }) {
   return (
     <div className="boceto-progreso">
       <div className="boceto-progreso-txt">
-        <span className="spinner" aria-hidden />
+        <span className="spinner" aria-hidden><Cargando icono /></span>
         <span className="ellipsis grow" role="status">{texto}</span>
         {conPct && <span className="num" aria-hidden>{pct} %</span>}
         {p.de > 1 && <span className="muted">{p.n} de {p.de}</span>}
@@ -273,7 +274,7 @@ export function VistaPdf({ url, paginas = 6, cargando = 'Cargando el boceto…',
     return () => { vivo = false; };
   }, [url]);
   return error ? <div className="muted small" style={{ padding: 16 }}>No se pudo mostrar el PDF: {error}. {ayuda}</div>
-    : <div ref={ref} className="boceto-paginas"><span className="muted small">{cargando}</span></div>;
+    : <div ref={ref} className="boceto-paginas"><span className="muted small"><Cargando chico texto={cargando} /></span></div>;
 }
 
 // Las fichitas de los bocetos de un producto: versión, tipo y estado; un clic abre el visor.

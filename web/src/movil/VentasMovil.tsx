@@ -423,7 +423,8 @@ function TarjetaPedido({ r }: { r: Con }) {
     <Link to={recordUrl('order', r.id)} className="m-item m-item-link">
       <div className="m-item-txt">
         <b>{r.name}{sin ? <span className="m-pill nuevo" aria-label={`${sin.no_leidos} mensajes sin leer`}>{sin.menciones ? '@' : ''}{sin.no_leidos}</span> : null}</b>
-        <small className="muted">{[r.company?.name, r.props.fecha_de_entrega ? `Entrega ${fmtDate(r.props.fecha_de_entrega)}` : null].filter(Boolean).join(' · ') || 'Sin datos'}</small>
+        {/* La fecha de creación (la del pedido en Finnegans) también en el celular (Rodrigo 18/12/2026). */}
+        <small className="muted">{[r.company?.name, r.props.fecha_pedido ? `Creado ${fmtDate(r.props.fecha_pedido)}` : null, r.props.fecha_de_entrega ? `Entrega ${fmtDate(r.props.fecha_de_entrega)}` : null].filter(Boolean).join(' · ') || 'Sin datos'}</small>
       </div>
       {etapa && <span className="m-etapa-chip"><EtapaPedido value={r.props.hs_pipeline_stage} label={etapa} /></span>}
     </Link>
@@ -456,6 +457,7 @@ export function FichaPedido() {
         <p className="muted">{[r.props.pdv_finnegans && !r.name.includes(String(r.props.pdv_finnegans)) ? `PDV ${r.props.pdv_finnegans}` : null, empresa?.name].filter(Boolean).join(' · ')}</p>
         <div className="m-pedido-estado">
           {etapa && <EtapaPedido value={r.props.hs_pipeline_stage} label={etapa} />}
+          {r.props.fecha_pedido && <span className="small muted">Creado {fmtDate(r.props.fecha_pedido)}</span>}
           {r.props.fecha_de_entrega && <span className="small muted">Entrega {fmtDate(r.props.fecha_de_entrega)}</span>}
         </div>
       </div>

@@ -185,7 +185,7 @@ function Agenda({ version, puede, onNuevo, onAbrir, onCambio }: { version: numbe
   const [intento, recargar] = useState(0);
   useEffect(() => { http<{ hoy: string; dias: DiaAgenda[] }>('GET', `/recorridos/agenda${qs({ dias: 8 })}`).then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message)); }, [version, intento]);
   if (error) return <AvisoError mensaje={error} reintentar={() => recargar((n) => n + 1)} />;
-  if (!datos) return <div className="empty plain">Cargando los próximos días…</div>;
+  if (!datos) return <Cargando texto="Cargando los próximos días…" />;
   // «¿Es el mismo lugar?»: sus encargos van a la parada elegida, o quedan aparte y no se vuelve a preguntar.
   async function juntar(fecha: string, p: ParadaAgenda, con: SitioJuntar | null) {
     setJuntando(`${fecha}|${p.clave}`);
@@ -681,7 +681,7 @@ export function ElegirDestino({ sug, onElegir, autoFocus = true }: { sug: Sugere
           {!!sug.generales?.length && <Sugeridos titulo={sug.frecuentes.length || sug.de_pedidos.length ? 'Donde más va el recorrido' : 'Donde más va el recorrido (cuando cargues encargos, acá van a aparecer los tuyos)'} items={sug.generales} onElegir={onElegir} />}
         </>
       )}
-      {!res && !sug && <div className="muted small">Buscando tus destinos de siempre…</div>}
+      {!res && !sug && <div className="muted small"><Cargando chico texto="Buscando tus destinos de siempre…" /></div>}
       {otro ? (
         <div className="rc-otro" onKeyDown={alEsc(() => setOtro(false))}>
           <div className="rc-2">
@@ -918,7 +918,7 @@ export function ElegirPdv({ valor, sugeridos = [], editable, etiqueta, onElegir 
             </button>
           ))}
           {buscando && res && !res.length && <span className="rc-pdv-nada">No hay un PDV así en los pedidos de Finnegans.</span>}
-          {buscando && !res && <span className="rc-pdv-nada">Buscando…</span>}
+          {buscando && !res && <span className="rc-pdv-nada"><Cargando chico texto="Buscando…" /></span>}
           {!buscando && <span className="rc-pdv-nada">Escribí el número o el cliente para buscar otro.</span>}
         </div>
       )}
@@ -941,7 +941,7 @@ export function ElegirRegistro({ id, registro, editable, onElegir }: { id: numbe
       <span>Pedido o negocio</span>
       {id ? (
         <div className="row rc-registro-elegido">
-          {actual ? <Link to={recordUrl(actual.tipo, actual.id)} target="_blank" rel="noreferrer"><Icon name={actual.tipo} size={14} />{actual.nombre}</Link> : <span className="muted small">Cargando…</span>}
+          {actual ? <Link to={recordUrl(actual.tipo, actual.id)} target="_blank" rel="noreferrer"><Icon name={actual.tipo} size={14} />{actual.nombre}</Link> : <span className="muted small"><Cargando chico /></span>}
           {editable && <button type="button" className="btn ghost sm" onClick={() => onElegir(null)}>Quitar</button>}
         </div>
       ) : editable ? (

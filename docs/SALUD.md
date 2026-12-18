@@ -202,3 +202,18 @@ con la propuesta. Como siempre, no mergea.
 - **Quién**: solo administradores (pantalla, API y conector). El workflow usa el token de administrador del repo (`CRM_TOKEN`).
 - El registro de GitHub es público: muestra solo cantidades y el comienzo de cada consulta, con «?» en los valores.
 - Con `BASE_SOLO_MIRAR=1` el script solo imprime (para probar sin guardar).
+
+## Publicaciones seguras (plan unificado, PR D)
+
+Pedido de Rodrigo del 17/12/2026: el Hub «nunca debería dejar de funcionar». Una publicación es el momento en que más
+fácil se rompe, así que:
+
+- **Migraciones compatibles con el código anterior.** Al publicar se migra la base y después se sube el código. Si subir
+  falla, queda el código viejo con la base nueva. `test/migraciones-seguras.test.mjs` falla si una migración nueva borra
+  o renombra una tabla o columna. Se hace en dos publicaciones (primero el código deja de usarla, después se borra) y la
+  segunda lleva `-- seguro: <motivo>`. También falla si una migración nueva repite número.
+- **De a una publicación por vez y con reintentos.** «Probar y publicar» no corre dos publicaciones juntas (lo del 10013
+  del 15/12) y, si subir el código falla por algo pasajero, reintenta 2 veces.
+- **Volver a la versión anterior** (`.github/workflows/volver-atras.yml`): GitHub → Actions → «Volver a la versión
+  anterior» → Run workflow, con el motivo (y, si se quiere, el id de una versión). En segundos vuelve el Worker anterior;
+  la base no se toca. Después se arregla en un PR y la próxima publicación pone el código nuevo.

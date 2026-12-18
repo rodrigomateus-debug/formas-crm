@@ -214,7 +214,7 @@ if (soloMirar) {
 const r = await fetch(`${crm}/api/salud/base`, { method: 'POST', headers: { authorization: `Bearer ${crmToken}`, 'content-type': 'application/json' }, body: JSON.stringify(informe) });
 const j = await r.json().catch(() => ({}));
 if (r.status !== 200) { console.log(`No se pudo guardar el informe en el Hub (${r.status}).`); process.exit(1); }
-console.log(`\nSemáforo: ${j.semaforo ?? '?'} (${(j.alertas ?? []).length} avisos).`);
+console.log(`\nSemáforo: ${j.semaforo ?? '?'} (${(j.alertas ?? []).length} avisos). Riesgo de falla en 7 días: ${j.riesgo ?? '?'} %.`);
 // Solo la cantidad de avisos por color: los títulos pueden nombrar personas (el registro es público).
 console.log(`Rojos: ${(j.alertas ?? []).filter((a) => a.nivel === 'rojo').length}, amarillos: ${(j.alertas ?? []).filter((a) => a.nivel === 'amarillo').length}.`);
 process.exit(0);

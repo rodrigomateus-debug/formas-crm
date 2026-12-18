@@ -197,6 +197,11 @@ export async function esSuyo(db: D1Database, user: User, row: { id?: number; own
   if (await esDeSuEquipo(db, user, row.owner_id)) return true;
   return row.id != null && !!(await db.prepare(`SELECT 1 FROM records r WHERE r.id = ? AND ${deLaUnidad('r', user)}`).bind(row.id).first());
 }
+// Condición SQL igual a esSuyo, para listas largas (el historial de facturas de la bandeja Facturación): sin propietario, suyo,
+// de quienes atiende, de su equipo o, si es gerencia, de su unidad.
+export function suyoSql(al: string, user: User) {
+  return `(${al}.owner_id IS NULL OR ${al}.owner_id IN ${propios(user)} OR ${deLaUnidad(al, user)})`;
+}
 // ¿Ese usuario es ella o de su equipo? (para asignar propietario).
 export async function esDeSuEquipo(db: D1Database, user: User, ownerId: unknown) {
   if (ownerId == null || ownerId === '' || Number(ownerId) === user.id || atiende(user).includes(Number(ownerId))) return true;

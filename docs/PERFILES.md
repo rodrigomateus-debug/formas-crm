@@ -379,6 +379,14 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **Claude**: `menu_lateral` y `menu_lateral_guardar` (con `volver_a_como_viene`), por las mismas rutas.
 - La versión celular tiene su propio menú y no cambia.
 
+### Escribirle al cliente desde las tareas de reseñas y fotos (17/12/2026)
+
+- **Quién lo ve**: quien ve la tarea (los mismos permisos de siempre de Tareas). Los datos del cliente (celular, mail) salen
+  solo de contactos que su perfil deja ver; si no ve ninguno, no aparecen WhatsApp ni mail.
+- **No manda nada**: los botones abren Darwin, WhatsApp o el mail con el texto, y la persona lo manda.
+- **El link de la reseña**: lo cambian los administradores (Configuración, pantalla y `mensajes_cliente_config`); verlo, todos.
+- **Claude**: `tarea_contactar_cliente` por la misma ruta que la pantalla (`docs/TAREAS.md`).
+
 ### Apodo (17/12/2026)
 
 - Con qué saluda el Hub a cada uno («Hola, …» del Inicio de todos los perfiles, la celular, Chispin, los mails de avisos y la

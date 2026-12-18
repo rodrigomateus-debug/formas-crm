@@ -529,6 +529,10 @@ export function formatValue(meta: Meta, type: ObjectType, name: string, value: u
   if (value == null || value === '') return '';
   if (name === 'dealstage') return stageOf(meta, String(value))?.stage.label ?? String(value);
   if (name === 'pipeline') return meta.pipelines.find((p) => p.id === value)?.label ?? String(value);
+  // «Propietarios anteriores» (propietariosAnteriores.tsx): ids separados por «;» → los nombres.
+  if (name === 'propietarios_anteriores' && (type === 'contact' || type === 'company')) {
+    return String(value).split(';').filter((x) => /^\d+$/.test(x.trim())).map((x) => userName(meta, Number(x))).join(', ');
+  }
   const p = propOf(meta, type, name);
   if (!p) return String(value);
   switch (p.type) {
@@ -858,8 +862,8 @@ export function unidadesDe(meta: Meta, type: ObjectType | 'task', props: Record<
 // Los datos principales de cada ficha (los elige un administrador; si no, estos). Los usan la ficha de escritorio y la
 // versión celular.
 export const KEY_PROPS: Record<ObjectType, string[]> = {
-  contact: ['email', 'phone', 'mobilephone', 'jobtitle', 'owner_id', 'lifecyclestage', 'hs_lead_status', 'origen_del_contacto', 'tipo_de_origen'],
-  company: ['domain', 'phone', 'owner_id', 'industry', 'city', 'lifecyclestage', 'tipo_de_empresa_cotizacion', 'objetivo_economico_anual', 'cuit'],
+  contact: ['email', 'phone', 'mobilephone', 'jobtitle', 'owner_id', 'propietarios_anteriores', 'lifecyclestage', 'hs_lead_status', 'origen_del_contacto', 'tipo_de_origen'],
+  company: ['domain', 'phone', 'owner_id', 'propietarios_anteriores', 'industry', 'city', 'lifecyclestage', 'tipo_de_empresa_cotizacion', 'objetivo_economico_anual', 'cuit'],
   deal: ['amount', 'closedate', 'pipeline', 'dealstage', 'owner_id', 'producto', 'cantidad', 'tipo_de_producto', 'origen_del_negocio', 'hs_next_step'],
   order: ['pdv_finnegans', 'hs_pipeline_stage', 'hs_total_price', 'owner_id', 'hs_billing_address_email', 'hs_billing_address_phone'],
 };

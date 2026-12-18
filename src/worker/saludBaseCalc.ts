@@ -13,11 +13,32 @@ export interface Consulta {
   consulta: string; veces: number; ms: number; msProm: number; filasLeidas: number; filasEscritas: number; filasDevueltas: number | null;
   plan?: string[]; recorre?: string[];   // recorre: tablas grandes que la consulta lee enteras (según el plan)
 }
+export interface Sobrecargas {
+  porDia: Array<{ dia: string; origen: string; n: number }>;
+  donde: Array<{ origen: string; donde: string; usuario: number | null; n: number; nombre?: string | null }>;
+  minutos: Array<{ minuto: string; n: number }>;
+  total24: number; medido: boolean;
+}
+export interface Worker { medido: boolean; porEstado: Array<{ estado: string; pedidos: number; errores: number; subpedidos: number }>; cpuP50: number; cpuP99: number }
+// Una conexión con otro servicio (saludIntegraciones.ts): si está configurada, si la prueba anduvo, un aviso (cuota,
+// lectura atrasada) y cuándo vence la clave, si se sabe.
+export interface Integracion { clave: string; nombre: string; critica: boolean; configurada: boolean; ok: boolean; detalle: string; aviso?: string; vence?: string | null }
+// Lo que se mira desde afuera (scripts/base.mjs): el dominio, el certificado, el token de Cloudflare y las últimas
+// corridas de los workflows que importan (publicar, respaldo, prueba de humo).
+export interface Externo {
+  health: { status: number | string; ms: number } | null;
+  certVence: string | null; cfTokenVence: string | null;
+  workflows: Array<{ nombre: string; at: string | null; conclusion: string | null; ultimoBien: string | null }>;
+}
 export interface Informe {
+  integraciones?: Integracion[];
+  externo?: Externo;
+  sobrecargas?: Sobrecargas;
+  worker?: Worker;
   at: string; base: { bytes: number | null; tablas: number | null }; dias: Dia[]; picos: Pico[]; minutosOcupados: number; minutosMedidos: number;
   consultas: Consulta[]; problemas: string[]; corrida: string | null; filas: Record<string, number>;
 }
-export interface Historia { dia: string; bytes: number | null; filas: Record<string, number>; filasLeidas: number | null; minutosOcupados: number }
+export interface Historia { dia: string; bytes: number | null; filas: Record<string, number>; filasLeidas: number | null; minutosOcupados: number; ocupada?: number | null }
 export interface Corrida { cron: string; inicio: string; fin: string; ms: number; pasos: Array<{ paso: string; ms: number }> }
 
 const mb = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(2)} GB` : `${(b / 1024 ** 2).toFixed(0)} MB`);
@@ -41,7 +62,8 @@ export function pisadas(corridas: Corrida[], cronCampanas: string) {
 
 // ---------- El semáforo ----------
 
-export function evaluarBase(inf: Informe | null, historia: Historia[], corridas: Corrida[], cronCampanas: string, ahoraMs = Date.now()): { semaforo: 'verde' | Nivel; alertas: Alerta[] } {
+// ultimaCorrida: cuándo terminó la última corrida de una tarea programada (null: ninguna en 7 días; undefined: no revisar).
+export function evaluarBase(inf: Informe | null, historia: Historia[], corridas: Corrida[], cronCampanas: string, ahoraMs = Date.now(), ultimaCorrida?: string | null): { semaforo: 'verde' | Nivel; alertas: Alerta[] } {
   const alertas: Alerta[] = [];
   const add = (a: Alerta) => alertas.push(a);
 
@@ -103,11 +125,80 @@ export function evaluarBase(inf: Informe | null, historia: Historia[], corridas:
         detalle: p ? `El peor: ${p.minuto.replace('T', ' ')} UTC, ${(p.ms / 1000).toFixed(0)} s de base${p.principal ? `, sobre todo «${p.principal.slice(0, 90)}» (${p.principalVeces} veces)` : ''}.` : '',
         arreglo: 'Ver si coincide con una tarea programada, una importación o una carga masiva del conector, y repartirla en tandas.' });
     }
+    // «Base ocupada» (429) de las últimas 24 horas (Analytics Engine, sobrecargaCuenta.ts).
+    const oc = inf.sobrecargas;
+    if (oc?.medido && oc.total24 >= 20) {
+      const ORIGEN: Record<string, string> = { pantalla: 'la pantalla', token: 'un token de API', conector: 'el conector de Claude', tarea: 'las tareas programadas', integracion: 'integraciones' };
+      const por = new Map<string, number>();
+      for (const d of oc.donde) por.set(d.origen, (por.get(d.origen) ?? 0) + d.n);
+      const top = oc.donde[0];
+      const peor = oc.minutos[0];
+      add({ nivel: oc.total24 >= 200 ? 'rojo' : 'amarillo', clave: 'base_ocupada', titulo: `${mil(oc.total24)} veces «base ocupada» en 24 h`,
+        detalle: [
+          [...por.entries()].sort((a, b) => b[1] - a[1]).map(([o, n]) => `${mil(n)} desde ${ORIGEN[o] ?? o}`).join(', '),
+          top && `la que más: ${top.donde}${top.nombre ? ` (${top.nombre})` : ''}, ${mil(top.n)} veces`,
+          peor && `el peor minuto: ${peor.minuto.replace('T', ' ')} UTC con ${mil(peor.n)}`,
+        ].filter(Boolean).join('; ') + '.',
+        arreglo: 'Ver qué consulta cargó la base en esos minutos (picos y consultas pesadas) y si fue una carga masiva, que vaya en tandas.' });
+    }
     // Escrituras masivas en un minuto (cargas del conector, importaciones).
     const masiva = (inf.picos ?? []).filter((p) => p.filasEscritas >= 5000);
     if (masiva.length) add({ nivel: 'amarillo', clave: 'escrituras_masivas', titulo: `${masiva.length} minuto(s) con escrituras masivas`,
       detalle: masiva.slice(0, 3).map((p) => `${p.minuto.slice(5).replace('T', ' ')} UTC: ${mil(p.filasEscritas)} filas escritas`).join('; ') + '.',
       arreglo: 'Si fue el conector o una importación, que vaya en tandas más chicas con pausas.' });
+  }
+
+  // Integraciones: la prueba falló (rojo si es de las que frenan el trabajo), avisos y claves por vencer.
+  const dias = (iso: string) => (Date.parse(iso) - ahoraMs) / 86_400_000;
+  for (const i of inf?.integraciones ?? []) {
+    if (!i.configurada) continue;
+    if (!i.ok) add({ nivel: i.critica ? 'rojo' : 'amarillo', clave: `integracion:${i.clave}`, titulo: `${i.nombre}: no anda`, detalle: i.detalle,
+      arreglo: 'Revisar la clave en Cloudflare (secretos del Worker) o en Configuración → Integraciones, y volver a probar.' });
+    else if (i.aviso) add({ nivel: 'amarillo', clave: `integracion:${i.clave}`, titulo: `${i.nombre}: para mirar`, detalle: i.aviso });
+    if (i.vence && dias(i.vence) < 14) add({ nivel: dias(i.vence) < 3 ? 'rojo' : 'amarillo', clave: `vence:${i.clave}`,
+      titulo: `La clave de ${i.nombre} vence en ${Math.max(0, Math.floor(dias(i.vence)))} días`, detalle: `Vence el ${i.vence.slice(0, 10)}.`, arreglo: 'Generar una nueva y cargarla antes de que venza.' });
+  }
+
+  // Desde afuera: el Hub contesta, el certificado, el token de Cloudflare y los workflows que lo sostienen.
+  const ex = inf?.externo;
+  if (ex) {
+    if (ex.health && ex.health.status !== 200) add({ nivel: 'rojo', clave: 'externo_health', titulo: 'hub.formas.ar no contestó bien', detalle: `Contestó ${ex.health.status}.`, arreglo: 'Revisar el Worker y el dominio en Cloudflare.' });
+    else if (ex.health && ex.health.ms > 3000) add({ nivel: 'amarillo', clave: 'externo_lento', titulo: `hub.formas.ar tardó ${(ex.health.ms / 1000).toFixed(1)} s en contestar`, detalle: 'Lo normal es menos de 1 s.' });
+    if (ex.certVence && dias(ex.certVence) < 14) add({ nivel: dias(ex.certVence) < 3 ? 'rojo' : 'amarillo', clave: 'cert', titulo: `El certificado de hub.formas.ar vence en ${Math.floor(dias(ex.certVence))} días`,
+      detalle: 'Cloudflare lo renueva solo: si no lo hizo, algo falla en el dominio.', arreglo: 'Revisar SSL/TLS → Edge Certificates en Cloudflare.' });
+    if (ex.cfTokenVence && dias(ex.cfTokenVence) < 14) add({ nivel: dias(ex.cfTokenVence) < 3 ? 'rojo' : 'amarillo', clave: 'cf_token', titulo: `El token de Cloudflare del repo vence en ${Math.floor(dias(ex.cfTokenVence))} días`,
+      detalle: 'Sin él no se publica ni se respalda.', arreglo: 'Crear uno nuevo con los mismos permisos y cargarlo en los secretos del repo.' });
+    for (const w of ex.workflows ?? []) {
+      const horasBien = w.ultimoBien ? (ahoraMs - Date.parse(w.ultimoBien)) / 3600_000 : Infinity;
+      if (w.nombre === 'Probar y publicar' && w.conclusion && w.conclusion !== 'success') add({ nivel: 'rojo', clave: 'wf_publicar', titulo: 'La última publicación falló',
+        detalle: `«Probar y publicar» terminó en «${w.conclusion}» (${(w.at ?? '').slice(0, 16).replace('T', ' ')} UTC): lo último de main no está en el Hub.`, arreglo: 'Ver la corrida en GitHub y relanzar solo la última.' });
+      if (w.nombre === 'Respaldo de la base' && horasBien > 36) add({ nivel: horasBien > 72 ? 'rojo' : 'amarillo', clave: 'wf_respaldo', titulo: w.ultimoBien ? `El último respaldo bueno es de hace ${Math.round(horasBien)} horas` : 'No hay respaldos buenos recientes',
+        detalle: 'Queda el Time Travel de D1 (30 días), pero no la copia aparte.', arreglo: 'Ver «Respaldo de la base» en GitHub Actions (¿está activado?).' });
+    }
+  }
+
+  // El Worker: pantallas o tareas que Cloudflare cortó (CPU o memoria) y excepciones sin atrapar.
+  const wk = inf?.worker;
+  if (wk?.medido) {
+    const total = wk.porEstado.reduce((a, r) => a + r.pedidos, 0);
+    const cortadas = wk.porEstado.filter((r) => /exceeded/i.test(r.estado)).reduce((a, r) => a + r.pedidos, 0);
+    const excepciones = wk.porEstado.filter((r) => /exception|internal/i.test(r.estado)).reduce((a, r) => a + r.pedidos, 0);
+    if (cortadas) add({ nivel: cortadas >= 20 ? 'rojo' : 'amarillo', clave: 'worker_cortado', titulo: `Cloudflare cortó ${mil(cortadas)} pedido(s) por pasarse de CPU o memoria en 24 h`,
+      detalle: wk.porEstado.filter((r) => /exceeded/i.test(r.estado)).map((r) => `${r.estado}: ${mil(r.pedidos)}`).join(', ') + '.',
+      arreglo: 'Buscar en el registro de Cloudflare qué ruta fue y partir el trabajo en tandas o pasarlo a una tarea programada.' });
+    if (total && excepciones / total >= 0.005) add({ nivel: excepciones / total >= 0.02 ? 'rojo' : 'amarillo', clave: 'worker_excepciones',
+      titulo: `${(excepciones / total * 100).toFixed(1)} % de los pedidos terminó en un error sin atrapar`, detalle: `${mil(excepciones)} de ${mil(total)} en 24 h.`,
+      arreglo: 'Ver los errores de Salud del Hub de origen servidor de las mismas horas.' });
+    if (wk.cpuP99 >= 1_000_000) add({ nivel: wk.cpuP99 >= 10_000_000 ? 'rojo' : 'amarillo', clave: 'worker_cpu', titulo: `El 1 % más pesado de los pedidos usa ${(wk.cpuP99 / 1e6).toFixed(1)} s de CPU`,
+      detalle: 'El tope de Cloudflare es 30 s por pedido.', arreglo: 'Buscar la ruta más pesada y cachear o dividir el cálculo.' });
+  }
+
+  // Tareas programadas que dejaron de correr.
+  if (ultimaCorrida !== undefined) {
+    const hace = ultimaCorrida ? (ahoraMs - Date.parse(ultimaCorrida)) / 60_000 : Infinity;
+    if (hace >= 25) add({ nivel: 'rojo', clave: 'tareas_paradas', titulo: ultimaCorrida ? `Las tareas programadas no corren hace ${Math.round(hace)} minutos` : 'No hay corridas de tareas programadas anotadas',
+      detalle: 'Deberían correr cada 5 minutos: sin ellas no entran mails, pedidos de Finnegans, ClickUp ni avisos.',
+      arreglo: 'Revisar en Cloudflare los Cron Triggers del Worker y el último deploy.' });
   }
 
   // Tareas programadas: corridas largas y que se pisan.

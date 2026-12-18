@@ -165,7 +165,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'create_record',
-    description: 'Crea un contacto, empresa, negocio o pedido. Los contactos se deduplican por email (si ya existe da error con el id). En negocios: pipeline y dealstage aceptan id o nombre; si falta la etapa va a la primera. Conviene usar upsert_bundle cuando hay que crear contacto + empresa + negocio juntos.',
+    description: 'Crea un contacto, empresa o negocio. Los pedidos NO se crean a mano: vienen de Finnegans (entran solos; produccion_traer_pedidos los trae ya) y se rechaza con ese aviso, salvo que un administrador prenda la llave «Crear pedidos a mano» en Configuración (entonces solo administradores). Los contactos se deduplican por email (si ya existe da error con el id). En negocios: pipeline y dealstage aceptan id o nombre; si falta la etapa va a la primera. Conviene usar upsert_bundle cuando hay que crear contacto + empresa + negocio juntos.',
     inputSchema: {
       type: 'object',
       properties: {

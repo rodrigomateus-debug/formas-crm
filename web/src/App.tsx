@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent as TeclaEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, type CrmRecord, type ObjectType, type User } from './lib';
+import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, SIN_CREAR_PEDIDOS, type CrmRecord, type ObjectType, type User } from './lib';
 import { opcionMenu } from './botones';
 import { Avatar, CreateRecord, Modal, UserChip } from './components';
 import Home from './pages/Home';
@@ -233,7 +233,8 @@ function CreateMenu() {
   const marketing = esMarketing(meta.me);
   const encargos = meta.me.role !== 'viewer' && !marketing;
   // Solo Logística: no crea pedidos (pedido de Rodrigo del 10/12/2026); le queda el encargo.
-  const sinPedido = soloLogistica(meta.me);
+  // Y para nadie, desde el 18/12/2026: los pedidos vienen de Finnegans (pedidosAMano.ts); solo con la llave de Configuración.
+  const sinPedido = soloLogistica(meta.me) || !meta.crea_pedidos;
   const [open, setOpen] = useState(false);
   const [type, setType] = useState<ObjectType | null>(null);
   const [encargo, setEncargo] = useState(false);
@@ -253,6 +254,8 @@ function CreateMenu() {
             <div key={t} className="opt" {...opcionMenu(() => { setType(t); setOpen(false); })}><Icon name={t} size={16} />{OBJECTS[t].single}</div>
           ))}
           {encargos && <div className="opt" {...opcionMenu(() => { setEncargo(true); setOpen(false); })}><Icon name="route" size={16} />Encargo</div>}
+          {/* Quien antes creaba pedidos ve por qué ya no está (pedidosAMano.ts). */}
+          {!meta.crea_pedidos && !marketing && !soloLogistica(meta.me) && <div className="muted small" style={{ padding: '6px 10px', maxWidth: 240 }} title={SIN_CREAR_PEDIDOS}><Icon name="order" size={14} /> Los pedidos vienen de Finnegans</div>}
         </div>
       )}
       {type && <CreateRecord type={type} onClose={() => setType(null)} />}

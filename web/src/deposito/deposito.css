@@ -69,7 +69,14 @@
 .dep-fila.on { border-color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent-ink); }
 .dep-fila:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
 .dep-fila-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 10px 14px; }
-.dep-fila-titulo { display: flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 600; line-height: 1.25; }
+.dep-fila-titulo { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 600; line-height: 1.25; }
+/* El N° de PDV primero y bien grande (18/12/2026): es lo que la mesa busca en la caja. */
+.dep-fila-pdv { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.dep-fila-pdv-num { display: inline-flex; align-items: baseline; gap: 5px; }
+.dep-fila-pdv-n { font-size: 24px; font-weight: 800; line-height: 1.1; letter-spacing: .01em; color: var(--ui-ink); font-variant-numeric: tabular-nums; }
+.dep-fila-pdv-l { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ui-ink-2); }
+.dep-fila-lugar { display: inline-flex; align-items: center; gap: 5px; font-size: 14.5px; font-weight: 500; color: var(--ui-ink); }
+.dep-fila-cant { font-size: 14.5px; font-weight: 600; color: var(--ui-ink-2); font-variant-numeric: tabular-nums; }
 .dep-fila-sub { font-size: 14px; color: var(--ui-ink-2); line-height: 1.35; }
 .dep-fila-pie { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .dep-hora { font-weight: 600; color: var(--accent-ink); }

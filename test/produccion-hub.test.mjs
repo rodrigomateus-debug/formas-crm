@@ -138,6 +138,38 @@ test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hu
 
 // Subartículos (Rodrigo 17/12/2026, PDV 32074): lo creado desde un artículo cuelga siempre de ese artículo (aunque los
 // artículos del Hub tengan todos el mismo orden), se renombra, lleva foto y se borra. Solo Producción y administradores.
+// PDV 32041 (18/12/2026): Finnegans da de alta los pedidos a las 12:00 UTC de su fecha, y los del día del corte quedaban
+// «antes» de la hora del corte y sin PDV. Y la red de seguridad: un pedido listo para producción sin PDV, aunque sea de
+// antes del corte, se arma igual; lo que no se puede armar lo muestra el chequeo «pedido_sin_pdv» de Salud del Hub.
+test('pedidos sin PDV: los del día del corte y los listos de antes se arman; los que no se pueden, al chequeo', async () => {
+  const cfg = (await call('PUT', '/produccion/config', { replica_clickup: false })).data;
+  const dia = cfg.hub_desde.slice(0, 10);
+  const n1 = String(Number(NPDV) + 1), n2 = String(Number(NPDV) + 2), n3 = String(Number(NPDV) + 3);
+  const delDia = await pedido(n1, `Del día ${RUN}`);
+  sql(`UPDATE records SET created_at = '${dia}T00:00:00.000Z' WHERE id = ${delDia.id}`);
+  const viejoListo = await pedido(n2, `Viejo listo ${RUN}`);
+  sql(`UPDATE records SET created_at = datetime('now', '-20 days'), props = json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}') WHERE id = ${viejoListo.id}`);
+  // Uno listo sin N° de pedido de Finnegans: no se puede armar y lo avisa el chequeo.
+  const sinDatos = await pedido(n3, `Sin datos ${RUN}`);
+  sql(`UPDATE records SET created_at = datetime('now', '-20 days'), props = json_remove(json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}'), '$.pedido_finnegans') WHERE id = ${sinDatos.id}`);
+
+  await call('POST', '/integrations/clickup/sync', {});
+  await call('POST', '/integrations/clickup/sync', {});
+  assert.ok(await pdvDe(n1), 'el del día del corte tiene PDV');
+  const listo = await pdvDe(n2);
+  assert.ok(listo, 'el listo de antes del corte tiene PDV');
+  assert.ok(listo.articulos.every((a) => a.estado === 'pdv'), 'y arranca en pdv');
+  assert.equal(await pdvDe(n3), undefined);
+
+  const ch = (await call('POST', '/salud/chequeos/correr')).data.chequeos.find((c) => c.clave === 'pedido_sin_pdv');
+  assert.ok(ch.cantidad >= 1, JSON.stringify(ch));
+  if (ch.cantidad <= 10) assert.ok(ch.muestra.some((m) => m.texto.includes(`Sin datos ${RUN}`) && /sin N° de PDV/.test(m.texto)), JSON.stringify(ch.muestra));
+  assert.ok(!ch.muestra.some((m) => m.texto.includes(`Viejo listo ${RUN}`)), 'el que se armó ya no está');
+  // «Arreglar» no inventa datos: el que no tiene pedido de Finnegans sigue sin PDV.
+  assert.equal((await call('POST', '/salud/chequeos/pedido_sin_pdv/arreglar')).status, 200);
+  assert.equal(await pdvDe(n3), undefined);
+});
+
 test('subartículos: debajo de su artículo, renombrar, foto y borrar', async () => {
   antes = antes ?? (await call('GET', '/produccion/config')).data;
   await call('PUT', '/produccion/config', { replica_clickup: false });

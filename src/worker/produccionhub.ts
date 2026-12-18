@@ -164,29 +164,53 @@ export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget) {
   return { creados, sin_productos: sinProductos, revisados: results.length, quedan: cortado || results.length === limite };
 }
 
-async function armarPdv(db: D1Database, recordId: number, props: Record<string, unknown>, renglones: Array<{ id: number; code: string | null; quantity: number | null; nombre: string }>) {
+type Renglon = { id: number; code: string | null; quantity: number | null; nombre: string };
+
+// Lo que comparten el PDV y sus artículos (los mismos campos que traían las tareas de ClickUp, produccion.ts CAMPOS: N° PDV,
+// unidad, cliente, vendedor) y cómo arrancan.
+async function datosDelPedido(db: D1Database, props: Record<string, unknown>) {
   const npdv = String(props.pdv_finnegans ?? '').match(/(\d+)/)?.[1] ?? '';
   const unidad = String(props.unidad_de_negocio ?? '').toUpperCase();
   const estado = props.hs_pipeline_stage === ORDER_READY ? 'pdv' : 'ingreso de pedido';
   const vence = typeof props.fecha_de_entrega === 'string' && /^\d{4}-\d{2}-\d{2}/.test(props.fecha_de_entrega) ? msDe(props.fecha_de_entrega.slice(0, 10)) : undefined;
   const cliente = String(props.cliente_clickup ?? '').trim() || null;
   const vendedor = props.owner_id != null ? (await db.prepare('SELECT name FROM users WHERE id = ?').bind(props.owner_id).first<{ name: string }>())?.name ?? null : null;
-  // Los mismos campos que traían las tareas de ClickUp (produccion.ts, CAMPOS): N° PDV, unidad, cliente, vendedor, cantidad.
   const comunes = [
     { id: CAMPOS.npdv.id, value: `PDV - ${npdv}` }, { id: CAMPOS.unidad.id, value: unidad },
     ...(cliente ? [{ id: CAMPOS.cliente.id, value: cliente }] : []), ...(vendedor ? [{ id: CAMPOS.vendedor.id, value: vendedor }] : []),
   ];
-  const pdv = tareaDelHub({ name: `PDV ${npdv}${cliente ? ` - ${cliente}` : ''}`, status: estado, due_date: vence, custom_fields: comunes });
-  const arts = renglones.map((li) => ({ li, t: tareaDelHub({
-    name: li.nombre, parent: pdv.id, status: estado, due_date: vence,
+  return { npdv, estado, vence, cliente, comunes };
+}
+// Un artículo por renglón, colgado del PDV.
+function articulosDeRenglones(pdvTask: string, renglones: Renglon[], d: Awaited<ReturnType<typeof datosDelPedido>>, asignados: number[] = []) {
+  return renglones.map((li) => ({ li, t: tareaDelHub({
+    name: li.nombre, parent: pdvTask, status: d.estado, due_date: d.vence, assignees: asignados,
     description: `Producto: ${li.nombre}\nCódigo: ${li.code ?? ''}\nCantidad: ${li.quantity ?? ''}`,
-    custom_fields: [...comunes, ...(li.quantity != null ? [{ id: CAMPOS.cantidad.id, value: li.quantity }] : [])],
+    custom_fields: [...d.comunes, ...(li.quantity != null ? [{ id: CAMPOS.cantidad.id, value: li.quantity }] : [])],
   }) }));
+}
+
+async function armarPdv(db: D1Database, recordId: number, props: Record<string, unknown>, renglones: Renglon[]) {
+  const d = await datosDelPedido(db, props);
+  const pdv = tareaDelHub({ name: `PDV ${d.npdv}${d.cliente ? ` - ${d.cliente}` : ''}`, status: d.estado, due_date: d.vence, custom_fields: d.comunes });
+  const arts = articulosDeRenglones(pdv.id, renglones, d);
   await guardarTareas(db, [pdv, ...arts.map((a) => ({ ...a.t, top_level_parent: pdv.id }))]);
   await enlazarPedido(db, pdv.id, recordId);
   // Cada renglón del pedido con su artículo (como con las subtareas de ClickUp): estado, notas, OC y fotos.
-  await db.batch(arts.map((a) => db.prepare('UPDATE line_items SET clickup_task = ?, status = ? WHERE id = ?').bind(a.t.id, estado, a.li.id)));
+  await db.batch(arts.map((a) => db.prepare('UPDATE line_items SET clickup_task = ?, status = ? WHERE id = ?').bind(a.t.id, d.estado, a.li.id)));
   return pdv.id;
+}
+
+// Productos que se sumaron al pedido de Finnegans después de armado el PDV (cambiosFinnegans.ts): un artículo nuevo por
+// cada renglón, en el PDV que ya está, atado a su renglón. Arrancan como los del PDV recién armado, con quien tiene el PDV.
+export async function sumarArticulos(db: D1Database, pdvTask: string, recordId: number, props: Record<string, unknown>, renglones: Renglon[], asignados: number[] = []) {
+  if (!renglones.length) return [];
+  const d = await datosDelPedido(db, props);
+  const arts = articulosDeRenglones(pdvTask, renglones, d, asignados);
+  await guardarTareas(db, arts.map((a) => ({ ...a.t, top_level_parent: pdvTask })));
+  await enlazarPedido(db, pdvTask, recordId);
+  await db.batch(arts.map((a) => db.prepare('UPDATE line_items SET clickup_task = ?, status = ? WHERE id = ?').bind(a.t.id, d.estado, a.li.id)));
+  return arts.map((a) => ({ task_id: a.t.id, nombre: a.li.nombre }));
 }
 
 // ---------- Recordatorio por fecha límite ----------

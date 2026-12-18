@@ -50,6 +50,7 @@ interface Articulo {
   piezas?: number;   // kit con piezas: su estado sale de ellas (estadoDeKit) y no se cambia a mano
   de?: string;       // subartículo creado desde otro artículo (pieza de un kit): el task_id del artículo del que cuelga
   np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (se carga en los productos del pedido)
+  quitado_fin?: string | null;   // se sacó del pedido en Finnegans (cambiosFinnegans.ts): Producción lo anula o lo mantiene
 }
 // Un producto con talles (talles.ts): el nombre sin el talle y el costo del logo del producto entero.
 interface GrupoTalles { nombre: string; costo_logo: CostoLogo | null }
@@ -99,7 +100,8 @@ interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados:
 interface ConfigProduccion { unidades: string[]; replica_clickup?: boolean; hub_desde?: string | null }
 // 'pieza': no es un campo, es «Agregar pieza» en el artículo de un kit (valor: el nombre; POST /produccion/:task/piezas).
 // 'pieza_nombre', 'pieza_foto' (FormData o null) y 'pieza_borrar': el «Editar» de un subartículo (PATCH/DELETE /produccion/:task/pieza y /foto).
-type Campo = 'pieza' | 'pieza_nombre' | 'pieza_foto' | 'pieza_borrar' | 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
+// 'quitado': un artículo «Quitado en Finnegans» (valor: 'anular' o 'mantener'; POST /produccion/:task/quitado-finnegans).
+type Campo = 'pieza' | 'quitado' | 'pieza_nombre' | 'pieza_foto' | 'pieza_borrar' | 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor' | 'cantidad_controlada';
 
 const UNIDADES = [
   { value: 'FORMAS SHOP', label: 'Formas Shop' }, { value: 'CORPORATE', label: 'Corporate' },
@@ -368,6 +370,14 @@ export default function ProduccionPage() {
         const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('POST', `/produccion/${encodeURIComponent(taskId)}/piezas`, { nombre: valor }));
         ponerPdv(r, ultimo, consulta);
         toast(`Listo: ${String(valor)} quedó como pieza del kit`);
+      } catch (e) { toast((e as Error).message, true); throw e; }
+      return;
+    }
+    if (campo === 'quitado') {
+      try {
+        const { resultado: r, ultimo } = await guardarPdv(pdv.task_id, () => http<{ pdv: Pdv | null }>('POST', `/produccion/${encodeURIComponent(taskId)}/quitado-finnegans`, { accion: valor }));
+        ponerPdv(r, ultimo, consulta);
+        toast(valor === 'anular' ? 'Listo: se anuló el artículo' : 'Listo: queda en el PDV');
       } catch (e) { toast((e as Error).message, true); throw e; }
       return;
     }
@@ -1338,7 +1348,7 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
             {/* Lo que más se usa, a mano debajo del nombre y en el mismo renglón que los avisos, solo los íconos (Rodrigo
                 17/12/2026: dos renglones, no tres): agregar un subartículo, el mail al impresor y, en un subartículo,
                 «Editar» (foto, nombre y borrar). «Reportar un problema» queda al final de la fila. */}
-            <div className="prod-art-linea2"><AccionesArticulo a={a} p={p} v={v} ed={ed} editar={editar} /><ChipsArticulo a={a} p={p} v={v} /></div></div></div>}</td>
+            <div className="prod-art-linea2"><AccionesArticulo a={a} p={p} v={v} ed={ed} editar={editar} /><QuitadoFin a={a} puede={ed} resolver={(x) => editar(p, a.task_id, 'quitado', x)} /><ChipsArticulo a={a} p={p} v={v} /></div></div></div>}</td>
       {ver('creado') && <td />}
       {ver('estado') && <td title={a.piezas ? 'El estado del kit sale de sus piezas: se cambia el de cada pieza.' : undefined}><EstadoCelda a={a} v={v} editable={ed && !a.piezas} onChange={set('estado')} /></td>}
       {ver('asignado') && <td><Asignados ids={a.asignados} personas={v.personas} editable={v.puede_editar} onChange={set('asignados')} label={a.nombre} /></td>}
@@ -1572,6 +1582,25 @@ function CostoLogoChip({ c, cantidad, talles }: { c?: CostoLogo | null; cantidad
 // producto, así no deja un renglón vacío.
 function ChipsArticulo({ a, p, v, notaAparte }: { a: Articulo; p: Pdv; v: Vista; notaAparte?: boolean }) {
   return <div className="prod-art-chips"><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{(!notaAparte || a.notas) && <Notas a={a} p={p} v={v} />}</div>;
+}
+
+// Se sacó del pedido en Finnegans después de armado el PDV (pedido de Rodrigo del 18/12/2026, cambiosFinnegans.ts). El Hub
+// no lo borra: lo marca y Producción lo anula con un clic, o lo mantiene (la marca se va). Ya anulado, queda la marca.
+function QuitadoFin({ a, puede, resolver }: { a: Articulo; puede: boolean; resolver?: (accion: 'anular' | 'mantener') => Promise<void> | void }) {
+  const [ocupado, setOcupado] = useState(false);
+  if (!a.quitado_fin) return null;
+  const abierto = !CERRADOS.includes(a.estado);
+  const cuando = new Date(a.quitado_fin).toLocaleDateString('es-AR', { day: 'numeric', month: 'numeric' });
+  const t = abierto ? `Se sacó del pedido de venta en Finnegans (lo vio el Hub el ${cuando}). Anulalo si ya no va, o mantenelo si sigue en el pedido con otro renglón.`
+    : `Se sacó del pedido de venta en Finnegans (lo vio el Hub el ${cuando}).`;
+  const hacer = async (x: 'anular' | 'mantener') => { setOcupado(true); try { await resolver?.(x); } catch { /* el aviso ya salió */ } finally { setOcupado(false); } };
+  return <span className="prod-quitado" onClick={(e) => e.stopPropagation()}>
+    <span className="chip-servicio chip-quitado-fin" title={t} aria-label={t}>Quitado en Finnegans</span>
+    {abierto && puede && resolver && <>
+      <button type="button" className="btn xs danger" disabled={ocupado} onClick={() => hacer('anular')} title="Pasa el artículo a anulado: deja de contar en el PDV y en el pedido">Anular</button>
+      <button type="button" className="btn xs ghost" disabled={ocupado} onClick={() => hacer('mantener')} title="Lo deja como está y saca la marca">Mantener</button>
+    </>}
+  </span>;
 }
 
 // La pieza de un kit desglosado: al proveedor se le compra el kit entero (va con la OC del kit), acá se personaliza aparte.
@@ -1957,6 +1986,7 @@ function HijoArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; 
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="prod-hijo-t" title={a.nombre}>{a.nombre}</div>
           <ChipsArticulo a={a} p={p} v={v} notaAparte />
+          <QuitadoFin a={a} puede={ed} resolver={(x) => editar(p, a.task_id, 'quitado', x)} />
           {!a.notas && <span className="prod-hijo-nota"><Notas a={a} p={p} v={v} /></span>}
           <div className="small muted ellipsis prod-card-provs">
             {[a.cantidad != null && `${a.cantidad.toLocaleString('es-AR')} u.`, prov && <NombreProveedor>{prov.label}</NombreProveedor>, imp && <>imp. <NombreProveedor>{imp.label}</NombreProveedor></>,

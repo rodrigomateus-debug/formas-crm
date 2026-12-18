@@ -1,4 +1,5 @@
 import type { Env } from './env';
+import { revisarCambiosFinnegans, type RenglonAntes } from './cambiosFinnegans';
 import { Budget, OutOfBudget } from './budget';
 import { fechaEntregaDeFinnegans, finnegansPedidoVenta, finnegansProducto, finnegansToken } from './finnegans';
 import { updateRecord } from './records';
@@ -198,7 +199,12 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
     .first<{ fetched_at: string; error: string | null; source: string | null; talles_v?: number }>();
   // Si la última vez falló, se reintenta a los 10 minutos.
   const stale = !sync || opts.refresh || Date.now() - Date.parse(sync.fetched_at) > (sync.error ? 10 * 60_000 : RENGLONES_HORAS * 3600_000);
+  // Cómo estaban los renglones (con su artículo) antes de releerlos: para ver qué se sacó o se sumó en Finnegans
+  // (cambiosFinnegans.ts). La primera lectura no compara con nada.
+  let antes: RenglonAntes[] = [];
+  let releido: string | null = null;
   if (canRead && stale) {
+    if (sync && !sync.error) antes = (await db.prepare('SELECT code, description, quantity, clickup_task FROM line_items WHERE record_id = ?').bind(recordId).all<RenglonAntes>()).results;
     let error: string | null = null;
     let source: string | null = null;
     let cortado = false;
@@ -209,6 +215,7 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
     if (cortado) { if (opts.budget) throw new OutOfBudget(); }
     else {
       sync = { fetched_at: new Date().toISOString(), error, source, talles_v: 0 };
+      if (!error) releido = source;
       await db.prepare('INSERT OR REPLACE INTO line_item_sync (record_id, fetched_at, error, source) VALUES (?, ?, ?, ?)').bind(recordId, sync.fetched_at, error, source).run();
       // El talle de cada renglón recién leído (talles.ts), antes del aviso de notas: una nota escrita en otro talle del
       // mismo producto también avisa.
@@ -227,6 +234,10 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   }
   // Los renglones sin su artículo de ClickUp, con lo que ya está guardado (sin consultas).
   await reatarRenglones(db, recordId).catch((e) => console.error('productos: reatar', recordId, (e as Error).message));
+  // Releído de Finnegans: los productos que se sacaron o se sumaron después de armado el PDV (cambiosFinnegans.ts).
+  if (releido === 'finnegans' && antes.length) {
+    await revisarCambiosFinnegans(env, recordId, antes).catch((e) => console.error('productos: cambios en Finnegans', recordId, (e as Error).message));
+  }
   // El talle de cada renglón y los talles que van juntos (talles.ts), si se leyeron de nuevo o cambiaron las reglas.
   if (sync && (sync.talles_v ?? 0) < TALLES_VERSION) await recalcularTallesPedidos(db, [recordId]).catch((e) => console.error('productos: talles', recordId, (e as Error).message));
   const clave = clavePedido(props.pedido_finnegans);
@@ -265,15 +276,16 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
     talle: r.tipo !== 'servicio' ? r.talle : null, grupo: r.tipo !== 'servicio' ? r.grupo_talle : null,
     // Un artículo de Producción que no está en el pedido de Finnegans (abajo).
     sin_renglon: false,
+    quitado_fin: null as string | null,
   }));
   // Producción se maneja en el Hub (tabla `produccion`; ClickUp quedó congelado desde el 09/12/2026): el estado de cada
   // producto es el de Producción, no el que se leyó de ClickUp al traer los renglones (aviso de Rodrigo del 17/12/2026: la
   // B52 decía «Entregados» en el pedido y «Listo para entregar» en Producción). Y los artículos de Producción que no tienen
   // renglón en el pedido de Finnegans también van, sin precio: el pedido muestra todos sus productos, entregados incluidos.
-  const enProd = (await db.prepare(`SELECT p.task_id, p.nombre, p.codigo, p.cantidad, p.estado, f.image_url, f.name AS ficha
+  const enProd = (await db.prepare(`SELECT p.task_id, p.nombre, p.codigo, p.cantidad, p.estado, p.quitado_fin, f.image_url, f.name AS ficha
       FROM produccion p LEFT JOIN products f ON f.code = p.codigo
       WHERE p.record_id = ? AND p.es_pdv = 0 AND p.kit_task IS NULL ORDER BY p.orden, p.task_id`).bind(recordId)
-    .all<{ task_id: string; nombre: string; codigo: string | null; cantidad: number | null; estado: string; image_url: string | null; ficha: string | null }>()).results;
+    .all<{ task_id: string; nombre: string; codigo: string | null; cantidad: number | null; estado: string; quitado_fin: string | null; image_url: string | null; ficha: string | null }>()).results;
   const estadoProd = new Map(enProd.map((a) => [a.task_id, a.estado]));
   const colorDe = async (status: string | null) => {
     if (!status) return null;
@@ -297,6 +309,8 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
       asignados: prod?.porTarea.get(a.task_id) ?? [], oc: ocsDeCodigo(ocs, a.codigo), status_color: await colorDe(a.estado),
       quantity: a.cantidad, unit_price: null, discount: 0, tax_included: false, currency: items[0]?.currency ?? 'ARS', subtotal: null,
       talle: null, grupo: null, sin_renglon: true,
+      // Se sacó del pedido en Finnegans y Producción todavía no lo anuló (cambiosFinnegans.ts).
+      quitado_fin: a.quitado_fin ?? null,
     });
   }
   // Los talles de cada producto juntos (donde va el primero), en el orden de los talles; y el nombre del producto sin el talle.

@@ -302,7 +302,8 @@ export const PROPERTIES: Record<string, PropDef[]> = {
     ['detalle_produccion', 'Detalle de producción', 'text', 'Pedido', [], RO],
     ['entregado_el', 'Entregado el', 'date', 'Pedido', [], RO],
     ['fecha_entrega_real', 'Fecha real de entrega', 'date', 'Pedido', [], { ...RO, description: 'El día en que se entrega según Producción y Logística; se actualiza sola desde el Cronograma y Producción (entregaReal.ts).' }],
-    ['fecha_pedido', 'Fecha del pedido', 'date', 'Pedido', [], { ...RO, description: 'La fecha del pedido de venta en Finnegans (scripts/pedidos-totales.mjs).' }],
+    // «Fecha de creación» del pedido (migración 0173): la del pedido de venta en Finnegans, la misma de «Creado» en Producción.
+    ['fecha_pedido', 'Fecha de creación', 'date', 'Pedido', [], { ...RO, description: 'La fecha del pedido de venta en Finnegans (la misma de «Creado» en Producción).' }],
     ['factura_numero', 'Factura', 'string', 'Pedido', [], RO],
     ['remito_finnegans', 'Remito en Finnegans', 'string', 'Pedido', [], RO],
     ['remito_finnegans_fecha', 'Fecha del remito', 'date', 'Pedido', [], RO],
@@ -357,7 +358,7 @@ export const COMPUTED: Record<string, PropDef[]> = {
     ['source', 'Origen del registro', 'string', 'Actividad', [], RO],
   ],
   order: [
-    ['createdate', 'Fecha de creación', 'datetime', 'Actividad', [], RO],
+    ['createdate', 'Alta en el Hub', 'datetime', 'Actividad', [], { ...RO, description: 'Cuándo se cargó el registro en el Hub. La fecha de creación del pedido es la de Finnegans («Fecha de creación»).' }],
     ['source', 'Origen del registro', 'string', 'Actividad', [], RO],
     // Para controlar los pedidos sin negocio (filtro «Sin negocio» de la lista de pedidos; migración 0026).
     ['num_associated_deals', 'Negocios asociados', 'number', 'Actividad', [], { ...RO, description: 'Un pedido va en un solo negocio: 0 es un pedido sin negocio.' }],

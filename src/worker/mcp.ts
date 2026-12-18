@@ -2,6 +2,8 @@ import { etapasPorUnidad, nombreEtapaPedido } from './etapasPedido';
 import { facturacionPedido } from './facturado';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, OBJECT_TYPES } from './env';
+import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
+import { contarSobrecarga } from './sobrecargaCuenta';
 import { Meta } from './meta';
 import { getRow, mergeRecords, rowToRecord, searchRecords, sqlFor, type Filter } from './records';
 import { associationsOf, primaryCompanyId } from './associations';
@@ -87,6 +89,8 @@ const TOOLS: Tool[] = [
       + 'Una empresa puede ser varias a la vez, por ejemplo "cliente;impresor": al cambiarla mandá la lista entera. Para clientes y prospectos (prospectar, '
       + 'seguimientos, listados comerciales) filtrá con { prop: "__relacion", op: "in", values: ["cliente"] }: los proveedores y el equipo no son clientes. '
       + '{ prop: "__relacion", values: ["proveedor", "impresor"] } trae las que tienen alguna de esas relaciones (aunque además sean clientes). '
+      + 'Contactos y empresas tienen propietarios_anteriores (ids de usuarios separados por «;»: quienes lo tuvieron antes al menos un mes, calculado solo): '
+      + 'para los que tuvo alguien antes, { prop: "propietarios_anteriores", op: "in", values: [id] }; no entra en los filtros de owner_id. Detalle con propietarios_anteriores. '
       + 'Perfiles Producción y Logística: en empresas ven solo proveedores e impresores. '
       + 'Cada pedido trae `facturacion`: "sin_facturar" (Finnegans dice que falta facturarlo entero), "en_parte" (tiene factura y queda algo por facturar) o null '
       + '(facturado, anulado o sin dato de Finnegans). Para listar los que tienen algo sin facturar: { prop: "importe_por_facturar", op: "gt", value: 0 }. '
@@ -980,6 +984,8 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
         const result = await tool.run(msg.params?.arguments ?? {}, ctx, env, base, exec);
         return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 1) }], structuredContent: Array.isArray(result) ? { results: result } : result });
       } catch (e) {
+        // Base ocupada: se cuenta (Salud del Hub, parte 5; Analytics Engine, no D1), con la herramienta y el usuario.
+        if (e instanceof Sobrecarga || esSobrecargaD1(e) || (e instanceof HttpError && e.status === 429)) contarSobrecarga(env, 'conector', tool.name, (ctx.realUser ?? ctx.user).id);
         // Un error que no es una respuesta esperada (permisos, validaciones) queda en Salud del Hub (errores.ts).
         if (esFalla(e)) {
           const p = anotarFalla(env.DB, e, { origen: 'conector', ruta: tool.name, usuarioId: (ctx.realUser ?? ctx.user).id });

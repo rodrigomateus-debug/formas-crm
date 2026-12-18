@@ -5,6 +5,7 @@ import { useInstalar } from '../instalar';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BotonCerrar } from '../botones';
 import { VistaPdf } from '../pages/Bocetos';
+import { Avatar } from '../components';
 import './deposito.css';
 
 // «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
@@ -35,6 +36,8 @@ interface Tarjeta {
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
   cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; hecho: boolean;
   bultos: Bultos | null; renglones: Renglon[] | null; notas: string[]; avisos: string[]; comercial: string | null; responsables: string[]; productos: Producto[];
+  // Con foto (18/12/2026). Las tarjetas guardadas antes en el navegador pueden no traerlos.
+  comercial_foto?: string | null; produccion?: { nombre: string; foto: string | null }[];
   pedido_id: number | null; chat: { total: number; sin_leer: number } | null;
   bocetos?: Boceto[];   // los generales del PDV (sin producto, o de uno que no está en Producción)
 }
@@ -409,8 +412,12 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
           <span><Icon name="calendar" size={16} />{fechaLarga(t.fecha)}{t.hora ? ` · ${t.hora}` : ''}</span>
           {(t.sentido === 'sale' || t.chofer || (t.tipo !== 'ingreso' && t.tipo !== 'ingreso_impresor')) &&
             <span><Icon name={t.retira_en_formas ? 'home' : 'truck'} size={16} />{t.retira_en_formas ? 'Lo retira el cliente' : t.chofer ? lindo(t.chofer) : 'Sin chofer asignado'}</span>}
-          {t.comercial && <span title="De qué comercial es el pedido"><Icon name="contact" size={16} />Comercial: {t.comercial}</span>}
-          {t.responsables.length > 0 && <span title="Quién lo tiene en Producción"><Icon name="printer" size={16} />Producción: {t.responsables.join(', ')}</span>}
+          {/* Con la foto de cada uno (Rodrigo 18/12/2026: «para que sea más visual»); sin foto, sus iniciales. */}
+          {t.comercial && <span className="dep-persona" title="De qué comercial es el pedido">Comercial:
+            <span className="user-inline"><Avatar name={t.comercial} photo={t.comercial_foto} size="xs" />{t.comercial}</span></span>}
+          {t.responsables.length > 0 && <span className="dep-persona" title="Quién lo tiene en Producción">Producción:
+            {(t.produccion?.length ? t.produccion : t.responsables.map((nombre) => ({ nombre, foto: null }))).map((p) =>
+              <span key={p.nombre} className="user-inline"><Avatar name={p.nombre} photo={p.foto} size="xs" />{p.nombre}</span>)}</span>}
           <Unidad u={t.unidad} />
         </div>
       </div>

@@ -32,7 +32,7 @@ import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo,
 import { actualizarEntregaReal, pedidosDeTareas } from './entregaReal';
 import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
-import { resolverQuitado } from './cambiosFinnegans';
+import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
 import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, replicaClickup, vistaProduccion } from './produccion';
 import { adjuntosSql, armarAdjuntos, armarFotos, extrasDePedidos, fotosSql, orderProducts, type Adjuntos } from './productos';
 import { cambiarTipo, pedirRelectura } from './servicios';
@@ -2365,6 +2365,11 @@ api.delete('/produccion/:task/foto', async (c) => c.json(await fotoPieza(c.env, 
 api.post('/produccion/:task/quitado-finnegans', async (c) => {
   const b = await c.req.json<{ accion?: unknown }>();
   return c.json(await resolverQuitado(c.env, c.get('ctx'), c.req.param('task'), b.accion));
+});
+// La cantidad que cambió en Finnegans con el artículo ya arrancado: {accion: 'usar' | 'mantener'} (cambiosFinnegans.ts).
+api.post('/produccion/:task/cantidad-finnegans', async (c) => {
+  const b = await c.req.json<{ accion?: unknown }>();
+  return c.json(await resolverCantidad(c.env, c.get('ctx'), c.req.param('task'), b.accion));
 });
 // El mail al impresor de un artículo (produccionhub.ts): armado para abrir en Gmail, no se manda nada.
 api.get('/produccion/:task/borrador-impresor', async (c) => c.json(await borradorImpresor(c.env.DB, c.get('ctx').user, c.req.param('task'))));

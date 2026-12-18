@@ -77,7 +77,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `produccion_editar_lote` (editar en lote: el mismo cambio en varios artículos o PDV, como la barra de selección de la
   tabla; asignados con sumar o sacar; devuelve cuáles no y por qué),
   `produccion_avisos_nuevos` (administradores: manda ya el aviso a Producción de los pedidos listos para avanzar y el recordatorio),
-  `produccion_agregar_pieza` (kits desglosados), `produccion_subarticulo` (renombrar, foto o borrar un subartículo que creó Producción), `produccion_quitado_finnegans` (anular o mantener un artículo cuyo producto se sacó del pedido en Finnegans), `produccion_agregar_opcion` (un proveedor o impresor nuevo para la lista,
+  `produccion_agregar_pieza` (kits desglosados), `produccion_subarticulo` (renombrar, foto o borrar un subartículo que creó Producción), `produccion_quitado_finnegans` (anular o mantener un artículo cuyo producto se sacó del pedido en Finnegans), `produccion_cantidad_finnegans` (usar o mantener la cantidad que cambió en Finnegans), `produccion_agregar_opcion` (un proveedor o impresor nuevo para la lista,
   con la réplica apagada), `produccion_opciones` (la lista de proveedores e impresores con su empresa, su uso y los que
   parecen repetidos), `produccion_combinar_opciones` (juntar repetidos en uno: Producción y admin), `produccion_de_empresa` (lo que está en un proveedor o impresor) y
   `produccion_config` (unidades y réplica a ClickUp, solo para mirar: desde el 18/12/2026 no se cambia) y `produccion_mail_impresor`

@@ -250,7 +250,7 @@ async function quienesAprueban(env: Env) {
     .bind(env.ADMIN_EMAIL ?? '').all<User>();
   return results.filter((u) => apruebaFacturas(env, u)).map((u) => ({ id: u.id, name: u.name }));
 }
-async function aprobadores(env: Env) { return (await quienesAprueban(env)).map((u) => u.id); }
+export async function aprobadores(env: Env) { return (await quienesAprueban(env)).map((u) => u.id); }
 
 // Avisos de facturación (15/12/2026, pedido de Rodrigo: «me aparecen varias notificaciones, explicaciones largas, y no
 // termino de entender si hay pendientes»):

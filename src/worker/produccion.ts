@@ -102,6 +102,7 @@ interface Fila {
   creado: string | null;   // alta de la tarea en ClickUp (date_created), AAAA-MM-DD
   kit_task: string | null;  // la pieza de un kit desglosado: el artículo del kit, del que cuelga en ClickUp (kitsDesglosados)
   quitado_fin?: string | null;  // cuándo se vio que su renglón ya no está en el pedido de Finnegans (cambiosFinnegans.ts)
+  cantidad_fin?: number | null;  // la cantidad nueva del renglón en Finnegans, si el artículo ya había arrancado (cambiosFinnegans.ts)
 }
 
 // Una fecha de ClickUp (ms) → AAAA-MM-DD en Buenos Aires.
@@ -795,6 +796,8 @@ export interface ArticuloVista {
   np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (npproveedor.ts)
   // Se sacó del pedido en Finnegans (cambiosFinnegans.ts): desde cuándo. Producción lo anula con un clic o lo mantiene.
   quitado_fin?: string | null;
+  // Cambió la cantidad en Finnegans con el artículo ya arrancado (cambiosFinnegans.ts): la nueva. Producción la usa o mantiene.
+  cantidad_fin?: number | null;
 }
 // Un producto con talles: el nombre sin el talle y lo que se tomó para el logo del producto entero (con el setup una sola
 // vez, aunque el STP lo prorratee en cada talle).
@@ -827,6 +830,7 @@ const articulo = (f: FilaDb): ArticuloVista => ({
   egreso_impresor: f.egreso_impresor, retiro_impresor: f.retiro_impresor, ingreso_impresor: f.ingreso_impresor, vence: f.vence, asignados: lista(f.asignados).map(Number), etiquetas: lista(f.etiquetas).map(String),
   url: f.url, proveedor_sku: f.proveedor && f.proveedor === f.proveedor_auto ? f.codigo : null, talle: f.talle ?? null, grupo: f.grupo_talle ?? null,
   ...(f.quitado_fin ? { quitado_fin: f.quitado_fin } : {}),
+  ...(f.cantidad_fin != null ? { cantidad_fin: f.cantidad_fin } : {}),
 });
 
 // Cuántos productos tiene y cuántos están listos: un producto con talles es uno solo, listo cuando lo están todos sus talles.

@@ -34,7 +34,8 @@ test('tareas de reseñas y fotos: Darwin, WhatsApp y mail en la tarea, la lista,
   const contacto = await api('POST', '/records/contact', { props: { origen_del_contacto: 'Contacto por Whatsapp', firstname: 'Juana', lastname: `Ejemplo ${RUN}`, email: `juana.${RUN}@ejemplo.com`, mobilephone: '11 5555-0101', owner_id: vera.id } });
   const negocio = await api('POST', '/records/deal', { props: { dealname: `Botellas ${RUN}`, pipeline: 'default', amount: 1, link_a_darwin: `https://app.getdarwin.ai/agent/1986/conversations/all/15552-${RUN}`, owner_id: vera.id }, associations: [contacto.id] });
   const pedido = await api('POST', '/records/order', { props: { hs_order_name: `PDV 77 · Ejemplo ${RUN}`, owner_id: vera.id }, associations: [contacto.id, negocio.id] });
-  const hoy = new Date(); hoy.setHours(10, 0, 0, 0);
+  // Vencida hace un rato: sale en «para hoy y vencidas» a cualquier hora (CI corre en UTC y el Hub cuenta el día en Buenos Aires).
+  const hoy = new Date(Date.now() - 2 * 3600_000);
   const tarea = await api('POST', '/activities', { type: 'task', subject: `Pedir fotos y reseña: Ejemplo ${RUN} (PDV 77)`, owner_id: vera.id, due_at: hoy.toISOString(), links: [pedido.id], body: 'Recibió el pedido.' }, D);
 
   const revisar = async (scope) => {

@@ -1,4 +1,5 @@
 import { etapaUsada, nombreEtapaPedido, opcionesEtapaPedido, unidadesDeUsuario } from './etapasPedido';
+import { assertCrearPedido, guardarPedidosAMano, MENSAJE_SIN_PEDIDOS, pedidosAMano, puedeCrearPedidos } from './pedidosAMano';
 import { procesarSalidaClickup } from './clickup';
 import { borradorImpresor } from './produccionhub';
 import { estadoTraerPedidos, textoTraer, traerPedidosNuevos } from './produccionSincro';
@@ -10,6 +11,7 @@ import { Hono } from 'hono';
 import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, now, OBJECT_TYPES, PROFILES } from './env';
 import { imagenDeJson } from './imagenJson';
+import { motivoNoBorra, asegurarPuedeBorrar, esAdminBorra } from './borrarPropios';
 import { requireRole, canWrite, esSuperadmin, firmaCodigo, newToken, sha256 } from './auth';
 import { Meta } from './meta';
 import {
@@ -274,7 +276,7 @@ api.get('/meta', async (c) => {
   // Perfil Depósito: solo quién es (su pantalla no usa propiedades, pipelines, etiquetas ni la lista de usuarios).
   if (esDeposito(me)) {
     return c.json({ ...quienSoy(c.env, c.get('ctx')), me: { ...me, codigo_hash: undefined, deal_pipelines: [] }, properties: [], pipelines: [], users: [{ id: me.id, name: me.name, photo_url: me.photo_url ?? null, active: 1 }],
-      teams: [], tags: [], key_props: {}, orden_vistas: {}, vistas_defecto: {}, menu: {} });
+      teams: [], tags: [], key_props: {}, orden_vistas: {}, vistas_defecto: {}, menu: {}, crea_pedidos: false });
   }
   const [users, teams, tags, mine, keyProps, ordenVistas, defectos] = await db.batch([
     // Los eliminados también vienen (para el nombre en el historial y en sus actividades viejas); la pantalla no los ofrece.
@@ -306,6 +308,8 @@ api.get('/meta', async (c) => {
     vistas_defecto: defectosPorTipo(defectos.results as FilaDefecto[]),
     // El menú lateral a gusto de cada uno (menu.ts): orden y secciones ocultas por grupo. Sin nada, como viene.
     menu,
+    // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
+    crea_pedidos: await puedeCrearPedidos(db, c.get('ctx')),
   });
 });
 
@@ -559,18 +563,37 @@ api.patch('/records/:type/:id', async (c) => {
   return c.json(rowToRecord(row));
 });
 
+// Borrar (archivar): admin y manager, cualquier registro; el resto, los negocios y pedidos que creó y que todavía no tienen
+// factura, PDV en Producción ni datos de Finnegans (borrarPropios.ts). El GET dice si se puede y por qué no, para la ficha.
+api.get('/records/:type/:id/puede-borrar', async (c) => {
+  const ctx = c.get('ctx');
+  assertType(c.req.param('type'));
+  const id = Number(c.req.param('id'));
+  await registroVisible(c, id);
+  const motivo = await motivoNoBorra(c.env.DB, ctx, id);
+  return c.json({ puede: !motivo, motivo });
+});
+
 api.delete('/records/:type/:id', async (c) => {
   const ctx = c.get('ctx');
-  requireRole(ctx, 'admin', 'manager');
   assertType(c.req.param('type'));
-  await archiveRecords(c.env.DB, ctx, [Number(c.req.param('id'))]);
+  const id = Number(c.req.param('id'));
+  await registroVisible(c, id);
+  await asegurarPuedeBorrar(c.env.DB, ctx, id);
+  await archiveRecords(c.env.DB, ctx, [id]);
   return c.json({ ok: true });
 });
 
+// Restaurar: admin y manager, o quien lo creó (para deshacer un borrado propio).
 api.post('/records/:type/:id/restore', async (c) => {
   const ctx = c.get('ctx');
-  requireRole(ctx, 'admin', 'manager');
-  await restoreRecord(c.env.DB, ctx, Number(c.req.param('id')));
+  const id = Number(c.req.param('id'));
+  if (!esAdminBorra(ctx)) {
+    canWrite(ctx);
+    const r = await getRow(c.env.DB, id);
+    if (r.created_by !== ctx.user.id || !['deal', 'order'].includes(r.object_type)) throw new HttpError(403, 'Lo restaura quien lo creó o un administrador.');
+  }
+  await restoreRecord(c.env.DB, ctx, id);
   return c.json({ ok: true });
 });
 
@@ -584,9 +607,15 @@ api.post('/records/:type/batch', async (c) => {
   const ids = [...new Set((body.ids ?? []).map(Number).filter(Number.isInteger))];
   if (ids.length > 200) throw new HttpError(400, 'Mandá hasta 200 registros por vez.');
   if (body.archive) {
-    requireRole(ctx, 'admin', 'manager');
-    for (const id of ids) await registroVisible(c, id);
-    return c.json({ archived: await archiveRecords(c.env.DB, ctx, ids), failed: [] });
+    // Admin y manager borran todo; el resto, lo suyo (borrarPropios.ts): lo que no puede se informa con el motivo.
+    const ok: number[] = [];
+    const failed: Array<{ id: number; name?: string; error: string }> = [];
+    for (const id of ids) {
+      const row = await registroVisible(c, id);
+      const motivo = await motivoNoBorra(c.env.DB, ctx, id);
+      if (motivo) failed.push({ id, name: row.name, error: motivo }); else ok.push(id);
+    }
+    return c.json({ archived: await archiveRecords(c.env.DB, ctx, ok), failed });
   }
   if (type === 'order' && !body.task) await confirmarAnulacion(c, ids, body.props);
   const failed: Array<{ id: number; name?: string; error: string; missing?: string[] }> = [];
@@ -1527,6 +1556,8 @@ api.post('/import/:type', async (c) => {
   const ctx: Ctx = { ...c.get('ctx'), source: 'import' };
   canWrite(ctx);
   const type = assertType(c.req.param('type'));
+  // Importar pedidos es crearlos (importar.ts no actualiza pedidos): los pedidos vienen de Finnegans (pedidosAMano.ts).
+  if (type === 'order') await assertCrearPedido(c.env.DB, ctx);
   return c.json(await importarFilas(c.env.DB, ctx, type, await c.req.json<CuerpoImportacion>()));
 });
 
@@ -2764,6 +2795,17 @@ api.post('/darwin/resumir', async (c) => {
   requireRole(c.get('ctx'), 'admin');
   const b = await c.req.json<{ hasta?: string }>().catch(() => ({} as { hasta?: string }));
   return c.json(await resumirPendientes(c.env, { hasta: b.hasta }));
+});
+
+// «Crear pedidos a mano» (pedidosAMano.ts): los pedidos vienen de Finnegans. Apagada (como viene), nadie los crea; prendida,
+// solo los administradores. Mirarla puede cualquiera (la pantalla y Claude explican por qué no hay «Crear pedido»).
+api.get('/config/pedidos-a-mano', async (c) => {
+  const modo = await pedidosAMano(c.env.DB);
+  return c.json({ prendida: modo !== 'no', modo, puedo: await puedeCrearPedidos(c.env.DB, c.get('ctx')), mensaje: MENSAJE_SIN_PEDIDOS });
+});
+api.put('/config/pedidos-a-mano', async (c) => {
+  const b = await c.req.json<{ prendida?: unknown }>().catch(() => ({} as { prendida?: unknown }));
+  return c.json(await guardarPedidosAMano(c.env.DB, c.get('ctx'), b.prendida));
 });
 
 api.get('/integrations/pedidos', async (c) => {

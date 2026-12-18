@@ -484,8 +484,8 @@ test('conector: ficha extendida, con los permisos de la pantalla', async () => {
   assert.equal(lote.updated, 0);
   assert.equal(lote.failed.length, 1);
   assert.equal(ok(await deVera('editar_en_lote', { type: 'deal', ids: [deal.id, copia.id], props: { description: 'lote' } })).updated, 2);
-  // Archivar: administradores y managers; se restaura.
-  await igual(await deVera('archivar_registro', { type: 'deal', id: copia.id }), 'DELETE', `/records/deal/${copia.id}`, undefined, vera);
+  // Archivar: administradores y managers, o quien lo creó (borrarPropios.ts): el negocio lo cargó el admin, aunque sea de Vera.
+  await igual(await deVera('archivar_registro', { type: 'deal', id: deal.id }), 'DELETE', `/records/deal/${deal.id}`, undefined, vera);
   ok(await admin('archivar_registro', { type: 'deal', id: copia.id }));
   ok(await admin('archivar_registro', { type: 'deal', id: copia.id, restaurar: true }));
 });

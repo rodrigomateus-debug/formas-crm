@@ -14,6 +14,7 @@ import { articulosDePdv, CERRADOS, podarPdvsReemplazados, sincronizarKitsDePdv, 
 import { crearPdvsDelHub, salidaLocal } from './produccionhub';
 import { articulosServicio, relecturasPedidas } from './servicios';
 import { vincularPedido } from './vinculos';
+import { likeContiene } from './like';
 
 // Pedidos desde ClickUp (pedido de Rodrigo del 30/10/2026). La lista PEC («Producciones en curso → Produccion Merch»)
 // tiene una tarea por PDV y una subtarea por artículo, cada una con su estado. Cada 10 minutos se leen las tareas que
@@ -472,7 +473,7 @@ async function companyFor(env: Env, pdv: ReturnType<typeof readPdv>, fin: string
   const key = companyKey(pdv.cliente);
   if (key.length < 3) return null;
   const { results } = await db.prepare("SELECT id, name FROM records WHERE object_type = 'company' AND archived = 0 AND name LIKE ? LIMIT 50")
-    .bind(`%${key.split(' ')[0]}%`).all<{ id: number; name: string }>();
+    .bind(likeContiene(key.split(' ')[0])).all<{ id: number; name: string }>();
   return results.find((r) => companyKey(r.name) === key)?.id ?? null;
 }
 

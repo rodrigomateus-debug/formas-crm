@@ -8,6 +8,7 @@ import { systemCtx, usuarioPorNombre } from './clickup';
 import { Budget, OutOfBudget } from './budget';
 import { ladoComercial, propiosSql, visibleSql } from './alcance';
 import { newToken, sha256 } from './auth';
+import { likeContiene, likeTermina } from './like';
 
 // Actividad diaria de Darwin en el CRM (pedido de Rodrigo del 18/11/2026; docs/DARWIN.md § 4).
 //
@@ -200,7 +201,7 @@ async function negocioDe(db: D1Database, contactId: number, convId: string) {
   const r = await db.prepare(`SELECT d.id FROM associations a JOIN records d ON d.id = a.to_id LEFT JOIN stages s ON s.id = d.stage_id
     WHERE a.from_id = ? AND a.to_type = 'deal' AND d.archived = 0
     ORDER BY (json_extract(d.props, '$.link_a_darwin') LIKE ?) DESC, COALESCE(s.is_closed, 0), d.updated_at DESC LIMIT 1`)
-    .bind(contactId, `%${convId}`).first<{ id: number }>();
+    .bind(contactId, likeTermina(convId)).first<{ id: number }>();
   return r?.id ?? null;
 }
 
@@ -392,7 +393,7 @@ export async function buscarConsultas(db: D1Database, user: User, f: FiltroConsu
   if (Number(f.company_id) > 0) { w.push('c.company_id = ?'); b.push(Number(f.company_id)); }
   if (Number(f.owner_id) > 0) { w.push('c.owner_id = ?'); b.push(Number(f.owner_id)); }
   if (f.q && String(f.q).trim()) {
-    const q = `%${String(f.q).trim().toLowerCase()}%`;
+    const q = likeContiene(String(f.q).trim().toLowerCase());
     w.push(`(lower(COALESCE(c.producto, '')) LIKE ? OR lower(COALESCE(c.tipo, '')) LIKE ? OR lower(COALESCE(c.categoria, '')) LIKE ?
       OR lower(COALESCE(c.personalizacion, '')) LIKE ? OR lower(ct.name) LIKE ? OR lower(COALESCE(co.name, '')) LIKE ?)`);
     b.push(q, q, q, q, q, q);

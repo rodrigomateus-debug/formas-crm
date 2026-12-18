@@ -1,6 +1,7 @@
 import type { Ctx } from './env';
 import { HttpError } from './env';
 import { refreshActivityDates } from './records';
+import { likeContiene } from './like';
 
 // Tareas viejas de HubSpot (16/12/2026: de 1.568 tareas abiertas vencidas, 1.383 eran de HubSpot: sus workflows «Enviar
 // correo de seguimiento», «Contactar: abrió el catálogo…» y las cargadas allá). Se archivan, no se borran: quedan fuera de
@@ -15,7 +16,7 @@ function where(f: FiltroViejas, ahora: Date) {
   const cond = ["a.type = 'task'", 'a.archived = 0', "a.status != 'COMPLETED'", "a.source = 'hubspot'", 'a.due_at < ?'];
   const binds: unknown[] = [hasta];
   if (f.owner_id != null) { cond.push('a.owner_id = ?'); binds.push(Number(f.owner_id)); }
-  if (f.texto?.trim()) { cond.push('a.subject LIKE ?'); binds.push(`%${f.texto.trim()}%`); }
+  if (f.texto?.trim()) { cond.push('a.subject LIKE ?'); binds.push(likeContiene(f.texto.trim())); }
   return { sql: cond.join(' AND '), binds, dias, hasta };
 }
 

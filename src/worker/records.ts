@@ -11,6 +11,7 @@ import { assertBuscarPedidos, esMarketing, esOperaciones, esVentas, ladoComercia
 import { checkCreate, checkMove, requireCompany, stageAutomation, visiblePipelineIds } from './pipelines';
 import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola, tieneRelacionSql } from './relacion';
 import { PROP_ANTERIORES, recalcularPropietarios } from './propietarios';
+import { likeContiene } from './like';
 
 // Los registros nuevos arrancan en este id para no chocar con los ids de HubSpot que trae la migración
 // (los migrados conservan su id de HubSpot, así los links y los tableros siguen andando).
@@ -124,8 +125,8 @@ export function telefonoBuscado(q: string): { sql: string; binds: string[] } | n
   if (digitos.length < 6) return null;
   const col = "COALESCE(r.telefonos, ' ' || r.phone || ' ')";
   const n = digitos.length >= 8 ? normPhone(digitos) ?? digitos : digitos;
-  if (n.length === 10) return { sql: `(${col} LIKE ? OR ${col} LIKE ?)`, binds: [`%${n}%`, `% ${n.slice(-8)} %`] };
-  return { sql: `${col} LIKE ?`, binds: [`%${n}%`] };
+  if (n.length === 10) return { sql: `(${col} LIKE ? OR ${col} LIKE ?)`, binds: [likeContiene(n), `% ${n.slice(-8)} %`] };
+  return { sql: `${col} LIKE ?`, binds: [likeContiene(n)] };
 }
 
 // Perfil de LinkedIn → "linkedin.com/in/<slug>" (sin protocolo, www, parámetros ni barra final; acentos decodificados).
@@ -912,8 +913,8 @@ async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, bind
   switch (f.op) {
     case 'eq': binds.push(val(f.value)); return `${expr} = ?`;
     case 'neq': binds.push(val(f.value)); return `(${expr} IS NULL OR ${expr} != ?)`;
-    case 'contains': binds.push(`%${f.value}%`); return `${expr} LIKE ?`;
-    case 'not_contains': binds.push(`%${f.value}%`); return `(${expr} IS NULL OR ${expr} NOT LIKE ?)`;
+    case 'contains': binds.push(likeContiene(f.value)); return `${expr} LIKE ?`;
+    case 'not_contains': binds.push(likeContiene(f.value)); return `(${expr} IS NULL OR ${expr} NOT LIKE ?)`;
     case 'in':
     case 'not_in': {
       const raw = f.values ?? String(f.value ?? '').split(';');
@@ -961,14 +962,14 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
     // «José Gómez» y una empresa aparece por su razón social de Finnegans. El nombre y la empresa también van tal cual
     // para los registros que el cron todavía no completó (completarBusqueda).
     const parts = ['r.busqueda LIKE ?', 'r.name LIKE ?', 'r.email LIKE ?', 'r.domain LIKE ?', "json_extract(r.props, '$.company') LIKE ?"];
-    binds.push(`%${sinTildes(q)}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    binds.push(likeContiene(sinTildes(q)), likeContiene(q), likeContiene(q), likeContiene(q), likeContiene(q));
     const tel = telefonoBuscado(q);
     if (tel) { parts.push(tel.sql); binds.push(...tel.binds); }
     if (/^\d+$/.test(q)) { parts.push('r.id = ?'); binds.push(Number(q)); }
     // Pedidos: también por el número de PDV («31644» o «PDV 31644»), aunque no esté en el nombre (los que vienen de
     // HubSpot se llaman como el negocio).
     const pdv = type === 'order' ? q.match(/^(?:pdv\s*)?(\d{3,})$/i)?.[1] : null;
-    if (pdv) { parts.push("CAST(json_extract(r.props, '$.pdv_finnegans') AS TEXT) LIKE ?"); binds.push(`%${pdv}%`); }
+    if (pdv) { parts.push("CAST(json_extract(r.props, '$.pdv_finnegans') AS TEXT) LIKE ?"); binds.push(likeContiene(pdv)); }
     where.push(`(${parts.join(' OR ')})`);
   }
   if (params.associatedWith) {

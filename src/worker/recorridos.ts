@@ -16,6 +16,7 @@ import { zonaDe, type Zona } from '../../web/src/zonas';
 import { normalizarUbicacion } from '../../web/src/localidades';
 import { esProveedorSql, tieneRelacion } from './relacion';
 import { conAdjuntos } from './encargoAdjuntos';
+import { likeContiene, likeEmpieza } from './like';
 
 // Recorridos (pedido de Rodrigo del 13/11/2026): reemplaza la planilla «Recorridos» de Logística. Vendedoras, backoffice,
 // producción, compras y administración cargan lo que el chofer tiene que llevar o retirar un día (muestras, sobres,
@@ -328,7 +329,7 @@ export async function buscarDestinos(env: Env, user: User, q: string) {
   await actualizarLugares(env, organiza(user));
   const t = norm(q).replace(/[%_]/g, ' ').trim();
   if (t.length < 2) return { destinos: [] as DestinoOpcion[] };
-  const like = `%${t}%`, empieza = `${t}%`;
+  const like = likeContiene(t), empieza = likeEmpieza(t);
   const [lugares, empresas, expresos, cfg] = await Promise.all([
     db.prepare(`SELECT * FROM lugares WHERE activo = 1 AND (lower(nombre) LIKE ?1 OR lower(COALESCE(direccion, '')) LIKE ?1 OR lower(COALESCE(localidad, '')) LIKE ?1)
       ORDER BY (lower(nombre) LIKE ?2) DESC, nombre LIMIT 20`).bind(like, empieza).all<Lugar & { company_id: number | null }>(),

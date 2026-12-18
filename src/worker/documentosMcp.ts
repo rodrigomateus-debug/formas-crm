@@ -4,6 +4,7 @@ import { esOperaciones } from './alcance';
 import { crearEnlace, documento, filtroEnlaces, mapaDeCalor } from './documentos';
 import { duracion } from './documentosDerivar';
 import { llamarApi, type Exec } from './mcpPuente';
+import { likeContiene } from './like';
 
 // Documentos desde Claude (fase 3, pedido de Rodrigo del 01/12/2026; docs/DOCUMENTOS.md). Mismos permisos que la pantalla:
 // Producción y Logística no lo tienen; cada uno ve las visitas de los enlaces suyos y de quienes ve («Qué ve», alcance.ts);
@@ -25,7 +26,7 @@ async function resolverDocumento(db: D1Database, ref: unknown) {
   if (ref == null || ref === '') throw new HttpError(400, 'Falta el documento (id o nombre). Usá documentos para ver la biblioteca.');
   if (Number.isInteger(Number(ref))) return documento(db, Number(ref));
   const { results } = await db.prepare('SELECT id, nombre FROM documents WHERE archived_at IS NULL AND nombre LIKE ? ORDER BY COALESCE(updated_at, created_at) DESC LIMIT 6')
-    .bind(`%${String(ref).trim()}%`).all<{ id: number; nombre: string }>();
+    .bind(likeContiene(String(ref).trim())).all<{ id: number; nombre: string }>();
   if (!results.length) throw new HttpError(404, `No hay ningún documento que se llame «${ref}».`);
   if (results.length > 1 && !results.some((d) => d.nombre.toLowerCase() === String(ref).trim().toLowerCase())) {
     throw new HttpError(400, `Hay varios: ${results.map((d) => `«${d.nombre}» (id ${d.id})`).join(', ')}. Decime cuál.`);
@@ -68,7 +69,7 @@ export const DOCUMENTOS_TOOLS: Tool[] = [
           (SELECT COUNT(*) FROM document_sessions s JOIN document_links l ON l.id = s.link_id WHERE s.document_id = d.id AND ${f}) AS visitas,
           (SELECT MAX(s.inicio) FROM document_sessions s JOIN document_links l ON l.id = s.link_id WHERE s.document_id = d.id AND ${f}) AS ultima_visita
         FROM documents d WHERE d.archived_at IS NULL AND d.nombre LIKE ? ORDER BY COALESCE(d.updated_at, d.created_at) DESC LIMIT 100`)
-        .bind(`%${String(a.buscar ?? '').trim()}%`).all<Record<string, unknown>>();
+        .bind(likeContiene(String(a.buscar ?? '').trim())).all<Record<string, unknown>>();
       return results.map((d) => ({ ...d, url: `${base}/documentos?doc=${d.id}` }));
     },
   },

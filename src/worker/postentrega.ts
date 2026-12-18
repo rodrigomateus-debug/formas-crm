@@ -31,8 +31,8 @@ export async function tareaPostEntrega(db: D1Database, ctx: Ctx, orderId: number
 
   // Ya hay una tarea abierta de este cliente de la misma semana: se le suma el pedido.
   const open = await db.prepare(`SELECT id, subject, meta FROM activities WHERE type = 'task' AND archived = 0 AND status != 'COMPLETED'
-    AND external_id LIKE ? AND ABS(julianday(due_at) - julianday(?)) <= ? ORDER BY id DESC LIMIT 1`)
-    .bind(`postentrega:${key}:%`, due.toISOString(), AGRUPA_DIAS).first<{ id: number; subject: string; meta: string }>();
+    AND instr(external_id, ?) = 1 AND ABS(julianday(due_at) - julianday(?)) <= ? ORDER BY id DESC LIMIT 1`)
+    .bind(`postentrega:${key}:`, due.toISOString(), AGRUPA_DIAS).first<{ id: number; subject: string; meta: string }>();
   if (open) {
     const meta = JSON.parse(open.meta || '{}') as { pdvs?: string[] };
     const pdvs = [...new Set([...(meta.pdvs ?? []), e.npdv])];

@@ -4,6 +4,7 @@ import { createRecord, updateRecord, normDomain, normPhone, normLinkedin, emailD
 import { associate, primaryCompanyId } from './associations';
 import { createActivity, type ActivityInput } from './activities';
 import { esSuyo, ladoComercial } from './alcance';
+import { likeContiene } from './like';
 
 // Alta "inteligente" para integraciones (Darwin, Zapier, formularios, Claude): busca antes de crear,
 // completa solo lo vacío y asocia contacto ↔ empresa ↔ negocio.
@@ -23,7 +24,7 @@ export async function findContact(db: D1Database, p: Props) {
   const li = normLinkedin(p.linkedin_url);
   if (li) {
     const r = await db.prepare("SELECT * FROM records WHERE object_type = 'contact' AND archived = 0 AND json_extract(props, '$.linkedin_url') LIKE ? ORDER BY created_at LIMIT 1")
-      .bind(`%${li}%`).first<RecordRow>();
+      .bind(likeContiene(li)).first<RecordRow>();
     if (r) return r;
   }
   return null;

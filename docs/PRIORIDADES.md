@@ -5,7 +5,7 @@ lo que le toca, ordenado por urgencia con un semáforo y una acción recomendada
 lados**: en las tareas del Hub, en el pedido, en el mail que se manda. «Ya tenemos tareas… no es para hacer cosas nuevas en el
 Hub que sumen quilombo»: no hay pantallas, menús ni tablas nuevas en el Hub. Cada botón usa la función que ya existe.
 
-Código: `src/worker/bandeja.ts` (rutas `/api/bandeja…`) y `src/worker/bandejaMcp.ts` (conector). La app va en un PR aparte.
+Código: `src/worker/bandeja.ts` (rutas `/api/bandeja…`) y `src/worker/bandejaMcp.ts` (conector). La app: `web/prioridades` (se compila con `vite.prioridades.config.ts` a `dist/prioridades`).
 Perfiles: [PERFILES.md](PERFILES.md#prioridades-pedido-de-rodrigo-del-18122026).
 
 ## Cómo funciona
@@ -25,9 +25,21 @@ Perfiles: [PERFILES.md](PERFILES.md#prioridades-pedido-de-rodrigo-del-18122026).
 - `GET /api/bandeja`, `GET /api/bandeja/cuantos` (los rojos, para el número del ícono), `POST /api/bandeja/posponer`
   (`clave`, `hasta`) y `POST /api/bandeja/resolver` (`clave`).
 
+## Parte 2: la app
+
+- **hub.formas.ar/prioridades**, aparte del Hub: sin menú ni nada más, solo lo que te toca. Se instala en el celular
+  («Agregar a la pantalla de inicio» en Safari, «Instalar app» en Chrome) con su ícono y el nombre «Prioridades».
+- **Mismo login** que el Hub (la cookie de sesión vale para todo el dominio). Sin sesión, va a «Ingresar con Google» y vuelve.
+- Arriba: el saludo (con el apodo), la fecha, cuántas hay de cada color y las pestañas, que salen de `/api/bandeja` (las que
+  se sumen aparecen solas). La primera tarjeta es «Ahora», con la recomendada como botón grande («Te lo recomendamos»).
+- «Ya la hice» y «Posponer» (Mañana, El lunes u otra fecha) llaman a las mismas rutas que Claude; «Abrir en el Hub» abre
+  la tarea en el Hub y «Contestar en Darwin» abre la conversación. Al volver a la app se trae todo de nuevo, así lo resuelto
+  en otro lado sale solo.
+- `public/sw.js` no guarda nada (solo avisa si no hay conexión); el del Hub no se mete en `/prioridades/`.
+- Prueba de pantalla: `test/pantalla-prioridades.test.mjs`.
+
 ## Lo que sigue (plan aprobado el 18/12/2026)
 
-2. **App «Prioridades»** aparte en `/prioridades`, instalable en el celular, con el mismo login: Decisiones, Tareas y Números.
 3. **Decisiones que se resuelven de verdad**: negocio frenado (seguimiento, mover el cierre, darlo por perdido), factura que
    te toca (aprobarla, con confirmación), no conformidad (tomarla), con las rutas de siempre.
 4. **Contestar mails** desde la app: respuesta sugerida que sale desde la casilla de cada uno y queda en la ficha.

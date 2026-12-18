@@ -544,7 +544,7 @@ Borrar es archivar: sale de las listas y se restaura desde la ficha.
 
 ## Prioridades (pedido de Rodrigo del 18/12/2026)
 
-Lo que le toca a cada uno, para la app «Prioridades» (aparte del Hub, en un PR siguiente) y para Claude ([PRIORIDADES.md](PRIORIDADES.md)).
+Lo que le toca a cada uno, para la app «Prioridades» (aparte del Hub, en hub.formas.ar/prioridades) y para Claude ([PRIORIDADES.md](PRIORIDADES.md)).
 No suma pantallas, menús ni tablas al Hub.
 
 - **Quién**: todos los perfiles menos Depósito (`api.ts` le corta `/bandeja`; la mesa sigue con «Hoy en el depósito»).

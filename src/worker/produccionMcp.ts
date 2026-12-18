@@ -200,17 +200,12 @@ export const PRODUCCION_TOOLS: Tool[] = [
   },
   {
     name: 'produccion_config',
-    description: 'La configuración de Producción: qué unidades se editan desde el Hub (`unidades`) y la réplica a ClickUp (`replica_clickup`). '
-      + 'Sin argumentos, la muestra (cualquiera con Producción). Para cambiarla (solo administradores): `replica_clickup: false` deja al Hub como fuente '
-      + '(lo editado queda solo en el Hub, el Hub arma los PDV de los pedidos nuevos y ClickUp deja de leerse); `true` la vuelve a prender. '
-      + '`unidades` (FORMAS SHOP, CORPORATE, NO ESTRÉS, MERCADO LIBRE) vale mientras la réplica está prendida.',
-    inputSchema: { type: 'object', properties: { replica_clickup: { type: 'boolean' }, unidades: { type: 'array', items: { type: 'string' } } } },
-    run: (a, ctx, env, _base, exec) => {
-      const cambio: Record<string, unknown> = {};
-      if (typeof a.replica_clickup === 'boolean') cambio.replica_clickup = a.replica_clickup;
-      if (Array.isArray(a.unidades)) cambio.unidades = a.unidades;
-      return Object.keys(cambio).length ? llamarApi(env, ctx, exec, 'PUT', '/produccion/config', { body: cambio }) : llamarApi(env, ctx, exec, 'GET', '/produccion/config');
-    },
+    description: 'La configuración de Producción (solo para mirar): `replica_clickup` (apagada desde el 10/12/2026: el Hub es la fuente de Producción, '
+      + 'lo editado queda solo en el Hub y el Hub arma los PDV de los pedidos nuevos), `hub_desde` (desde cuándo) y `unidades`. '
+      + 'Ya no se cambia: el 18/12/2026 se sacó de la pantalla el botón «Qué se edita acá» porque ya no se usa ClickUp. Cualquiera con Producción.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/produccion/config'),
   },
   {
     name: 'produccion_mail_impresor',

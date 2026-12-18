@@ -30,7 +30,8 @@ const clicAdentro = (e: React.MouseEvent) =>
 // Producción (pedido de Rodrigo del 12/11/2026): la vista con la que trabajan Ceci y Sole en ClickUp («Estado PDV CECI»),
 // en el CRM. Cada PDV con sus artículos abajo; cada artículo con su estado, quién lo tiene, proveedor, impresor y las
 // fechas de ingreso y retiro. Se edita acá y se escribe en ClickUp en el momento. El estado del PDV sale de sus artículos.
-// Arranca con Formas Shop, Corporate y NoEstres; qué unidades se editan acá lo elige el administrador («Qué se edita acá»).
+// Arranca con Formas Shop, Corporate y NoEstres. Con la réplica a ClickUp apagada (desde el 10/12/2026) se editan todas acá;
+// el botón «Qué se edita acá» se sacó el 18/12/2026 porque ya no se usa ClickUp.
 
 interface Articulo {
   task_id: string; nombre: string; estado: string; cantidad: number | null; cantidad_controlada: number | null; cliente: string | null;
@@ -656,7 +657,6 @@ export default function ProduccionPage() {
         <div className="search a-la-derecha"><Icon name="search" />
           <input className="input" placeholder="Buscar PDV, cliente o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
         </div>
-        {meta.me.role === 'admin' && v && <ConfigUnidades config={v.config} onGuardado={cargar} />}
       </div>
       {v && <AvisoUnidades v={v} unidades={unidades ?? []} />}
       {v && fueraDeRango > 0 && (
@@ -702,56 +702,6 @@ function AvisoUnidades({ v, unidades }: { v: Vista; unidades: string[] }) {
   if (v.config.replica_clickup === false || !fuera.length) return null;
   const nombre = (u: string) => UNIDADES.find((x) => x.value === u)?.label ?? u;
   return <div className="aviso info small" style={{ marginBottom: 12 }}>{fuera.map(nombre).join(', ')}: se ve{fuera.length > 1 ? 'n' : ''} acá, pero se sigue{fuera.length > 1 ? 'n' : ''} trabajando en ClickUp. Desde el CRM se edita{v.config.unidades.length > 1 ? 'n' : ''}: {v.config.unidades.map(nombre).join(', ') || 'ninguna'}.</div>;
-}
-
-// Para el administrador: qué unidades se trabajan desde el CRM (el resto, en ClickUp) y la réplica a ClickUp. Con la
-// réplica apagada, el Hub es la fuente: todas las unidades se editan acá y ClickUp queda como estaba.
-function ConfigUnidades({ config, onGuardado }: { config: ConfigProduccion; onGuardado: () => void }) {
-  const toast = useToast();
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setOpen(false);
-    document.addEventListener('mousedown', h);
-    return () => document.removeEventListener('mousedown', h);
-  }, [open]);
-  const replica = config.replica_clickup !== false;
-  const guardar = async (cambio: Partial<ConfigProduccion>) => {
-    try { await http('PUT', '/produccion/config', cambio); toast('Listo'); onGuardado(); } catch (e) { toast((e as Error).message, true); }
-  };
-  const cambiarReplica = (v: boolean) => {
-    const aviso = v
-      ? '¿Volver a prender la réplica a ClickUp? Lo que se edite en Producción se escribe también en ClickUp y lo de ClickUp vuelve a leerse. Los PDV que armó el Hub mientras estuvo apagada siguen solo en el Hub.'
-      : '¿Apagar la réplica a ClickUp? Desde ahora el Hub es la fuente de Producción: lo que se edita queda solo acá, el Hub arma los PDV de los pedidos nuevos y ClickUp deja de leerse (queda como está).';
-    if (confirm(aviso)) guardar({ replica_clickup: v });
-  };
-  return (
-    <div ref={ref} style={{ position: 'relative' }}>
-      <button type="button" className="btn ghost" onClick={() => setOpen(!open)} aria-expanded={open}><Icon name="settings" size={15} />Qué se edita acá</button>
-      {open && (
-        <div className="popover" style={{ right: 0, top: 36, minWidth: 280 }}>
-          <div className="grp">Réplica a ClickUp</div>
-          <label className="opt small">
-            <input type="checkbox" checked={replica} onChange={(e) => cambiarReplica(e.target.checked)} />Escribir y leer en ClickUp
-          </label>
-          <div className="small muted" style={{ padding: '2px 10px 6px' }}>
-            {replica ? 'Apagada, el Hub es la fuente de Producción.' : `Apagada${config.hub_desde ? ` desde el ${new Date(config.hub_desde).toLocaleDateString('es-AR')}` : ''}: todo se edita acá.`}
-          </div>
-          {replica && <>
-            <div className="grp">Se trabaja desde el CRM</div>
-            {UNIDADES_VISIBLES.map((u) => (
-              <label key={u.value} className="opt small">
-                <input type="checkbox" checked={config.unidades.includes(u.value)}
-                  onChange={(e) => guardar({ unidades: e.target.checked ? [...config.unidades, u.value] : config.unidades.filter((x) => x !== u.value) })} />{u.label}
-              </label>
-            ))}
-            <div className="small muted" style={{ padding: '6px 10px 4px' }}>Las otras se ven, pero se editan en ClickUp.</div>
-          </>}
-        </div>
-      )}
-    </div>
-  );
 }
 
 // El mail al impresor (lo que hacía el bot de ClickUp para Ceci y Sole): el Hub lo arma con los artículos del PDV que van

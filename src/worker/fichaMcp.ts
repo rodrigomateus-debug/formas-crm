@@ -207,7 +207,9 @@ export const FICHA_TOOLS: Tool[] = [
   },
   {
     name: 'archivar_registro',
-    description: 'Archivar un registro (lo saca de las listas; se puede restaurar) o restaurarlo (restaurar: true). Administradores y managers.',
+    description: 'Borrar (archivar) un registro: lo saca de las listas y se puede restaurar (restaurar: true). Administradores y managers, cualquiera; '
+      + 'el resto, los negocios y pedidos que creó, salvo que el pedido (o un pedido del negocio) ya tenga factura, PDV en Producción o datos de '
+      + 'Finnegans: ahí devuelve el motivo y qué hacer (combinarlo con el otro o pedírselo a un administrador). Restaurar: quien lo creó o un admin.',
     inputSchema: { type: 'object', properties: { type: TIPO, id: ID, restaurar: { type: 'boolean' } }, required: ['type', 'id'] },
     run: (a, ctx, env, _b, exec) => a.restaurar
       ? llamarApi(env, ctx, exec, 'POST', `/records/${tipoDe(a.type)}/${Number(a.id)}/restore`)

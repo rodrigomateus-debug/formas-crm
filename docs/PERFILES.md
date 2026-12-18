@@ -13,8 +13,9 @@ ve). Se eligen en Configuración → Usuarios.
 | Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
 | Marketing | Contactos, empresas y negocios de todos, Documentos y Consultas por WhatsApp; sin pedidos ni operaciones ([ver abajo](#perfil-marketing-pedido-de-rodrigo-del-01122026)). Va solo. |
 
-Permisos (para los que no son Admin): **Edita** crea y edita; **Edita y borra** además borra y restaura; **Solo mira** no
-cambia nada.
+Permisos (para los que no son Admin): **Edita** crea y edita, y borra los negocios y pedidos que creó él mismo
+([ver abajo](#borrar-lo-que-uno-creó-pedido-de-rodrigo-del-18122026)); **Edita y borra** además borra y restaura cualquier
+registro; **Solo mira** no cambia nada.
 
 **Solo para mirar en la pantalla:** con el permiso «Solo mira», o cuando un superadmin usa «Ver como», el servidor rechaza
 cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
@@ -495,3 +496,20 @@ la celular y la edición en lote) busca en los pedidos de venta del Hub y se eli
 - **Si el número no está:** se puede guardar igual (el pedido se asocia solo cuando llega) o tocar «Traer pedidos nuevos».
   Desde este campo lo pueden tocar también Comercial y Back office (además de admin y Producción); Marketing y «Solo mira»
   no. Es el mismo turno para todos: una vez cada 2 minutos y hasta 15 por hora.
+
+## Borrar lo que uno creó (pedido de Rodrigo del 18/12/2026)
+
+Borrar es archivar: sale de las listas y se restaura desde la ficha.
+
+- **Admin y «Edita y borra»**: borran y restauran cualquier registro, como siempre.
+- **El resto con «Edita»** (cualquier perfil): borra los **negocios y pedidos que creó él** (quien lo cargó en el Hub,
+  no el propietario de hoy), desde la ficha («⋯ → Borrar»), la selección de la lista, la celular o Claude
+  (`archivar_registro`). También los restaura, para deshacer.
+- No se puede si el pedido ya está en marcha afuera del Hub: **tiene factura** (número de factura o una solicitud de
+  factura que no se canceló), **tiene el PDV en Producción** o **tiene datos de Finnegans** (pedido, remito o cobro). Un
+  negocio se frena igual si alguno de sus pedidos (no anulados) está en ese caso. El aviso dice por qué y qué hacer: si
+  es un duplicado, combinarlo con el otro («Combinar con otro…», que tiene todo el que edita) o pedírselo a un admin.
+- Contactos y empresas siguen siendo solo de Admin y «Edita y borra».
+- **Solo mira** y «Ver como» no borran nada.
+
+(`src/worker/borrarPropios.ts`; `puedeIntentarBorrar` en `web/src/lib.tsx`; prueba en `test/borrar-propios.test.mjs`.)

@@ -112,7 +112,8 @@ export function BulkBar({ type, sel, total, query, onClear, onSelectAll, onDone 
         <button className="btn sm" onClick={() => setShow('tasks')}>Crear tareas</button>
         {type === 'contact' && veEmailMarketing(meta.me) && meta.me.role !== 'viewer' && <button className="btn sm" onClick={() => setShow('lista')}>Agregar a una lista</button>}
         {type === 'contact' && veEmailMarketing(meta.me) && meta.me.role !== 'viewer' && <button className="btn sm" onClick={() => setShow('permiso')}>Permiso de marketing</button>}
-        {['admin', 'manager'].includes(meta.me.role) && (
+        {/* Admin y manager borran todo; el resto, en Negocios y Pedidos, lo que creó (los demás vuelven con el motivo). */}
+        {(['admin', 'manager'].includes(meta.me.role) || ((type === 'deal' || type === 'order') && meta.me.role !== 'viewer' && !meta.real_user)) && (
           <button className="btn sm danger" onClick={() => {
             if (confirm(`¿Borrar ${count.toLocaleString('es-AR')} ${word}? Se pueden restaurar desde la ficha.`)) run('Borrados', { archive: true });
           }}><Icon name="trash" size={14} />Borrar</button>

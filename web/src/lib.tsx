@@ -94,7 +94,7 @@ export interface Meta {
   // El menú lateral a gusto de cada uno (MenuLateral.tsx): orden y secciones ocultas por grupo.
   menu?: Record<string, { orden: string[]; ocultos: string[] }> }
 // unidad: la unidad de negocio de un contacto (la de su empresa), que manda el servidor en las listas.
-export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; tags?: number[]; unidad?: UnidadCalculada }
+export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; created_by?: number | null; tags?: number[]; unidad?: UnidadCalculada }
 export interface Activity {
   id: number; type: 'note' | 'email' | 'call' | 'meeting' | 'task' | 'whatsapp'; occurred_at: string; owner_id: number | null; subject: string; body: string;
   direction: string | null; status: string | null; outcome: string | null; due_at: string | null; completed_at: string | null; priority: string | null;
@@ -785,6 +785,13 @@ export function Cargando({ texto = 'Cargando…', chico, pantalla }: { texto?: s
 // Solo para mirar: rol «Solo mira» o un superadmin usando «Ver como» (el servidor rechaza cualquier cambio en los dos
 // casos). La pantalla esconde lo que no se puede hacer en vez de dejarlo tocar y contestar con un error.
 export const soloMira = (meta: Pick<Meta, 'me' | 'real_user'>) => !!meta.real_user || meta.me.role === 'viewer';
+// Quién ve «Borrar» y «Restaurar»: admin y manager siempre; el resto, en los negocios y pedidos que creó (la API decide
+// si de verdad se puede, ver borrarPropios.ts).
+export function puedeIntentarBorrar(me: { id: number; role: string }, type: ObjectType, record: { created_by?: number | null }) {
+  if (['admin', 'manager'].includes(me.role)) return true;
+  return me.role !== 'viewer' && (type === 'deal' || type === 'order') && record.created_by != null && record.created_by === me.id;
+}
+
 
 // Una carga que falló: el motivo y «Reintentar», en vez de quedar en blanco o con un texto suelto.
 export function AvisoError({ mensaje, reintentar }: { mensaje: string; reintentar: () => void }) {

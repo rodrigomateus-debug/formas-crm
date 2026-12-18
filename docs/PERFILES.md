@@ -255,7 +255,8 @@ para volver), el buscador de arriba, el de Entregas, el PDV de un encargo y la a
 Tampoco **crea ni clona pedidos** (en «Crear» le queda el encargo; `POST /records/order` y `create_record` de pedidos
 contestan 403) ni tiene la pantalla **Productos** (`/productos/vendidos` y `/productos/notas`, también `notas_de_producto`
 sin `sku`); la ficha de un producto con sus notas (`/productos/sku/…`) la sigue abriendo desde el pedido y Producción.
-Prueba: `test/logistica-sin-pedidos.test.mjs`.
+Prueba: `test/logistica-sin-pedidos.test.mjs`. Desde el 18/12/2026 nadie crea pedidos a mano (vienen de Finnegans; ver
+[PEDIDOS.md](PEDIDOS.md#nadie-crea-pedidos-a-mano-18122026)), salvo administradores con la llave de Configuración.
 
 ## Perfil Marketing (pedido de Rodrigo del 01/12/2026)
 

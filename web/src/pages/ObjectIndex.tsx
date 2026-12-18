@@ -4,7 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
   http, qs, useMeta, esVentas, esMarketing, esOperaciones, ladoComercial, useToast, useAsync, precargar, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
   type Activity, type CrmRecord, type Filter, type ObjectType, unidadesDe, unidadDeEmpresa, origenUnidad, unidadDeEquipo, type UnidadKey,
-  soloMira,
+  soloMira, SIN_CREAR_PEDIDOS,
 } from '../lib';
 import { MarcasRelacion } from '../relacionMarcas';
 import { ChipFiltro, opcionMenu } from '../botones';
@@ -188,6 +188,7 @@ export default function ObjectIndex() {
 
 function IndexFor({ type }: { type: ObjectType }) {
   const { meta } = useMeta();
+  const sinCrearPedidos = type === 'order' && !meta.crea_pedidos;   // los pedidos vienen de Finnegans (pedidosAMano.ts)
   const soloMiraEmpresas = esOperaciones(meta.me);   // Producción y Logística en Empresas: solo proveedores e impresores, para mirar
   perfil.ventas = esVentas(meta.me);
   const toast = useToast();
@@ -641,8 +642,10 @@ function IndexFor({ type }: { type: ObjectType }) {
         {/* Perfil Ventas: no importa ni exporta listas (cuida la base de clientes). Exportar está en la barra de abajo. */}
         {/* Perfil Marketing: importa y crea contactos y empresas; los negocios los mira (src/worker/alcance.ts). */}
         {/* Producción y Logística: en Empresas solo miran los proveedores e impresores; los nuevos se agregan desde Producción (17/12/2026). */}
-        {!esVentas(meta.me) && !(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && !(soloMiraEmpresas && type === 'company') && <button className="btn" onClick={() => setShow('import')}><Icon name="upload" size={16} />Importar</button>}
-        {!(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && !(soloMiraEmpresas && type === 'company') && <button className="btn primary" onClick={() => setShow('create')}><Icon name="plus" size={16} />{OBJECTS[type].create}</button>}
+        {/* Pedidos (18/12/2026): vienen de Finnegans; sin la llave de Configuración nadie los crea ni los importa (pedidosAMano.ts). */}
+        {!esVentas(meta.me) && !(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && !(soloMiraEmpresas && type === 'company') && !sinCrearPedidos && <button className="btn" onClick={() => setShow('import')}><Icon name="upload" size={16} />Importar</button>}
+        {!(esMarketing(meta.me) && type !== 'contact' && type !== 'company') && !(soloMiraEmpresas && type === 'company') && !sinCrearPedidos && <button className="btn primary" onClick={() => setShow('create')}><Icon name="plus" size={16} />{OBJECTS[type].create}</button>}
+        {sinCrearPedidos && <span className="muted small sin-crear-pedidos" title={SIN_CREAR_PEDIDOS}><Icon name="order" size={14} /> Los pedidos vienen de Finnegans</span>}
       </div>
 
       {/* Las vistas (Todos, Míos, guardadas) y los filtros valen para la tabla y para el tablero, como en HubSpot.
@@ -689,7 +692,7 @@ function IndexFor({ type }: { type: ObjectType }) {
       )}
       {sinVista ? <Cargando /> : mode === 'board' && type === 'deal' ? <Board closedDays={closedDays} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} pipelineId={boardPipeline} openId={preview?.id} onOpen={setPreview} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onResumen={setBoardResumen} onCreate={createIn} reloadKey={boardKey} q={dq} groups={viewGroups}
         sort={cfg.sort} dir={cfg.dir} onSort={(sort, dir) => setCfg((c) => ({ ...c, sort, dir }))} tools={<>{quickBar}</>} onSearch={setQ} search={q} />
-        : mode === 'board' ? <PropBoard productos={type === 'order' ? productos : undefined} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} type={type} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onResumen={setBoardResumen} onCreate={createIn} prop={cfg.boardProp}
+        : mode === 'board' ? <PropBoard productos={type === 'order' ? productos : undefined} vacias={!!cfg.vacias} onVacias={(vacias) => setCfg((c) => ({ ...c, vacias }))} type={type} selected={selected} onSelect={toggleSel} onTotal={setBoardTotal} onResumen={setBoardResumen} onCreate={sinCrearPedidos ? undefined : createIn} prop={cfg.boardProp}
           cardProps={cfg.cardProps} onCardProps={(cardProps) => setCfg((c) => ({ ...c, cardProps }))} onProp={(boardProp) => setCfg((c) => ({ ...c, boardProp }))} openId={preview?.id} onOpen={setPreview}
           reloadKey={boardKey} q={dq} groups={viewGroups} sort={cfg.sort} dir={cfg.dir} onSort={(sort, dir) => setCfg((c) => ({ ...c, sort, dir }))}
           tools={<>{quickBar}</>} onSearch={setQ} search={q} /> : <>

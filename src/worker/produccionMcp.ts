@@ -208,6 +208,34 @@ export const PRODUCCION_TOOLS: Tool[] = [
     run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/produccion/config'),
   },
   {
+    name: 'produccion_asignar',
+    description: 'El responsable de Producción automático: cuando un pedido llega a «Listo para producción», su PDV (y sus artículos abiertos sin nadie) '
+      + 'queda asignado solo, una vez, a la persona de Producción de su unidad. Devuelve `por_unidad` (unidad → id de usuario; null = nadie), `desde` '
+      + '(lo que llegó a Listo antes no se tocó solo), `responsables` (quiénes se pueden elegir: perfil Producción con persona en el «Asignado»), '
+      + '`sin_asignar` (PDV que ya pasaron por Listo y siguen sin nadie; `anterior: true` = de antes de `desde`, se completan con '
+      + 'produccion_asignar_completar) y `ultimas` (las últimas asignaciones automáticas; `ya_tenia` = el PDV ya tenía a alguien y no se tocó). '
+      + 'Si después lo reasignan o le sacan la asignación, no se vuelve a pisar. Producción y administradores.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/produccion/asignar'),
+  },
+  {
+    name: 'produccion_asignar_guardar',
+    description: 'Cambia a quién se asigna solo cada unidad al pasar a «Listo para producción» (como Configuración → Integraciones → «Producción: '
+      + 'responsable automático»). `por_unidad`: { "FORMAS SHOP": id, "NO ESTRÉS": id, "MERCADO LIBRE": id, "CORPORATE": id } con ids de usuario '
+      + 'de `responsables` (produccion_asignar); null = nadie. Solo cambia los próximos: lo ya asignado queda como está. Producción y administradores.',
+    inputSchema: { type: 'object', properties: { por_unidad: { type: 'object', additionalProperties: { type: ['integer', 'null'] } } }, required: ['por_unidad'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', '/produccion/asignar', { body: { por_unidad: a.por_unidad } }),
+  },
+  {
+    name: 'produccion_asignar_completar',
+    description: 'Asigna ya a su responsable los PDV que pasaron por «Listo para producción» y siguen sin nadie, también los de antes de que existiera '
+      + 'la asignación automática (`sin_asignar` de produccion_asignar). Los que ya tienen a alguien no se tocan. Solo administradores '
+      + '(cambia muchos de una vez: pedir confirmación antes).',
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/produccion/asignar/completar', { body: {} }),
+  },
+  {
     name: 'produccion_mail_impresor',
     description: 'Arma el mail al impresor de un artículo (`tarea`: su task_id): los artículos abiertos del mismo PDV que van a ese impresor, con cantidad, '
       + 'talle, boceto aprobado y fechas. Un subartículo (pieza de un kit) tiene su propio mail, solo con él; el de un artículo no incluye los subartículos. Devuelve para quién (el mail del contacto de la empresa del impresor, si tiene), el asunto, el texto y el link que '

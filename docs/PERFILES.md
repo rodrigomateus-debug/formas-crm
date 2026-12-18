@@ -424,7 +424,8 @@ aparece ahí porque los administradores usan siempre la versión completa.
 
 ## Proveedores e impresores (pedido de Rodrigo del 17/12/2026)
 
-Pantalla en Operaciones (`ProveedoresImpresores.tsx`): los proveedores e impresores de los desplegables de Producción,
+Pantalla en Operaciones (`ProveedoresImpresores.tsx`; en el menú lateral dice solo «Proveedores», para que entre en un
+renglón, 18/12/2026): los proveedores e impresores de los desplegables de Producción,
 cada uno con su empresa del CRM (la empresa es la única fuente de mail, dirección y contactos), en cuántos productos está
 y los que parecen repetidos.
 - La ven quienes tienen Producción: administradores, Producción, Logística y Depósito con Producción. Ventas y Marketing no.

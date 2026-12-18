@@ -116,6 +116,16 @@ test('Depósito: la tarjeta abierta no se monta ni se sale, en el celular y en l
     await p.goto(`${CRM}/`);
     for (const [cliente, sentido, abrirBultos] of [[`Uno ${RUN}`, 'Entra', true], [`Varios ${RUN}`, 'Entra', true], [`Sale ${RUN}`, 'Sale', true]]) {
       await p.locator('.dep-sentido', { hasText: new RegExp(sentido, 'i') }).click();
+      if (cliente.startsWith('Varios')) {
+        // La fila (Rodrigo 18/12/2026): primero el N° de PDV, bien grande; después el cliente, y cuántos ítems y unidades.
+        const fila = p.locator('.dep-fila', { hasText: cliente }).first();
+        assert.equal((await fila.locator('.dep-fila-pdv-n').innerText()).trim(), varios, `${nombre}: el N° de PDV`);
+        assert.match(await fila.locator('.dep-fila-cant').innerText(), /^4 ítems · 280 productos$/, `${nombre}: ítems y total`);
+        const orden = await fila.evaluate((f) => ['.dep-fila-pdv', '.dep-fila-titulo', '.dep-fila-cant'].map((c) => f.querySelector(c).getBoundingClientRect().top));
+        assert.ok(orden[0] < orden[1] && orden[1] < orden[2], `${nombre}: PDV, cliente y cantidades en ese orden (${orden})`);
+        const tam = await fila.evaluate((f) => [f.querySelector('.dep-fila-pdv-n'), f.querySelector('.dep-fila-titulo')].map((e) => parseFloat(getComputedStyle(e).fontSize)));
+        assert.ok(tam[0] > tam[1], `${nombre}: el PDV más grande que el cliente`);
+      }
       await p.locator('.dep-fila', { hasText: cliente }).first().click();
       await p.locator('.dep-producto').first().waitFor();
       const donde = `${nombre}, ${cliente}`;

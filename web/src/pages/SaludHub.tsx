@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, qs, useAsync, useToast, fmtDate, Icon } from '../lib';
 import { ChipFiltro, MostrarOcultar } from '../botones';
-import SolidezBase from './SaludBase';
+import SolidezBase, { RiesgoHub } from './SaludBase';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
 
@@ -208,6 +208,7 @@ function PruebaHumo() {
 export default function SaludHub() {
   return (
     <div className="stack">
+      <RiesgoHub />
       <PruebaHumo />
       <SolidezBase />
       <Chequeos />

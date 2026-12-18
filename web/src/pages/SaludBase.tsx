@@ -12,7 +12,12 @@ interface Alerta { nivel: Nivel; clave: string; titulo: string; detalle: string;
 interface Consulta { consulta: string; veces: number; ms: number; msProm: number; filasLeidas: number; filasDevueltas: number | null; plan?: string[]; recorre?: string[] }
 interface Respuesta {
   semaforo: 'verde' | Nivel; alertas: Alerta[]; limiteBytes: number;
-  informe: { at: string; base: { bytes: number | null; tablas: number | null }; consultas: Consulta[]; minutosOcupados: number; corrida: string | null } | null;
+  informe: {
+    at: string; base: { bytes: number | null; tablas: number | null }; consultas: Consulta[]; minutosOcupados: number; corrida: string | null;
+    integraciones?: Array<{ clave: string; nombre: string; critica: boolean; configurada: boolean; ok: boolean; detalle: string; aviso?: string; vence?: string | null }>;
+    worker?: { medido: boolean; porEstado: Array<{ estado: string; pedidos: number }>; cpuP99: number };
+    sobrecargas?: { medido: boolean; total24: number; donde: Array<{ origen: string; donde: string; nombre?: string | null; n: number }> };
+  } | null;
   tablas: Array<{ tabla: string; filas: number; haceUnaSemana: number | null }>;
   corridas: Array<{ cron: string; corridas: number; msMax: number; msProm: number; pasos: Array<{ paso: string; ms: number }> }>;
 }
@@ -62,6 +67,49 @@ function Consultas({ consultas }: { consultas: Consulta[] }) {
         {!filas.length && <div className="empty">{q ? 'Ninguna consulta coincide.' : 'Sin consultas medidas.'}</div>}
       </div>
       <div className="small muted">{totalTexto(filas.length, consultas.length, 'consulta', 'consultas')} de las últimas 24 h · tocá una para ver su plan</div>
+    </div>
+  );
+}
+
+const ORIGEN: Record<string, string> = { pantalla: 'Pantalla', token: 'Token de API', conector: 'Claude', tarea: 'Tarea programada', integracion: 'Integración' };
+function Ocupada({ donde }: { donde: NonNullable<NonNullable<Respuesta['informe']>['sobrecargas']>['donde'] }) {
+  const { filas, orden, setOrden } = useOrden(donde, {
+    origen: (d) => ORIGEN[d.origen] ?? d.origen, donde: (d) => d.donde, quien: (d) => d.nombre ?? '', veces: (d) => d.n,
+  }, { col: 'veces', dir: 'desc' }, 'salud-base-ocupada');
+  return (
+    <div className="stack">
+      <div className="table-wrap"><table className="grid">
+        <thead><tr><ThCol col="origen" orden={orden} onOrden={setOrden}>Desde</ThCol><ThCol col="donde" orden={orden} onOrden={setOrden}>Dónde</ThCol>
+          <ThCol col="quien" orden={orden} onOrden={setOrden}>Quién</ThCol><ThCol col="veces" orden={orden} onOrden={setOrden} num>Veces</ThCol></tr></thead>
+        <tbody>{filas.map((d, i) => (
+          <tr key={i}><td>{ORIGEN[d.origen] ?? d.origen}</td><td><code className="small">{d.donde}</code></td><td>{d.nombre ?? '—'}</td><td className="numcell">{n(d.n)}</td></tr>
+        ))}</tbody>
+      </table></div>
+      <div className="small muted">{totalTexto(filas.length, donde.length, 'lugar', 'lugares')}</div>
+    </div>
+  );
+}
+
+function Conexiones({ lista }: { lista: NonNullable<NonNullable<Respuesta['informe']>['integraciones']> }) {
+  const estado = (i: (typeof lista)[number]) => (!i.configurada ? 3 : !i.ok ? 0 : i.aviso ? 1 : 2);
+  const { filas, orden, setOrden } = useOrden(lista, {
+    nombre: (i) => i.nombre, estado, vence: (i) => i.vence ?? null,
+  }, { col: 'estado', dir: 'asc' }, 'salud-base-conexiones');
+  return (
+    <div className="stack">
+      <div className="table-wrap"><table className="grid">
+        <thead><tr><ThCol col="nombre" orden={orden} onOrden={setOrden}>Servicio</ThCol><ThCol col="estado" orden={orden} onOrden={setOrden}>Estado</ThCol>
+          <th className="nosort">Detalle</th><ThCol col="vence" orden={orden} onOrden={setOrden}>Vence la clave</ThCol></tr></thead>
+        <tbody>{filas.map((i) => (
+          <tr key={i.clave}>
+            <td>{i.nombre}{i.critica && <span className="small muted"> · frena el trabajo</span>}</td>
+            <td>{!i.configurada ? <span className="small muted">Sin configurar</span> : !i.ok ? <span className="tag bad">No anda</span> : i.aviso ? <span className="tag warn">Mirar</span> : <span className="tag ok">Anda</span>}</td>
+            <td className="small" style={{ whiteSpace: 'normal', maxWidth: 460 }}>{i.aviso ?? i.detalle}</td>
+            <td className="small">{i.vence ? fmtDate(i.vence) : '—'}</td>
+          </tr>
+        ))}</tbody>
+      </table></div>
+      <div className="small muted">{totalTexto(filas.length, lista.length, 'servicio', 'servicios')} · se prueban una vez por día, sin cambiar nada</div>
     </div>
   );
 }
@@ -133,6 +181,8 @@ export default function SolidezBase() {
             {inf.base.bytes ? ` · ${tam(inf.base.bytes)} de ${tam(d.limiteBytes)} (${Math.round(uso! * 100)} %)` : ''}
             {inf.base.tablas ? ` · ${inf.base.tablas} tablas` : ''}
             {` · ${inf.minutosOcupados} minutos muy ocupados en 24 h`}
+            {inf.sobrecargas?.medido ? ` · ${n(inf.sobrecargas.total24)} veces «base ocupada»` : ''}
+            {inf.worker?.medido ? ` · ${n(inf.worker.porEstado.reduce((a, r) => a + r.pedidos, 0))} pedidos al Hub, ${n(inf.worker.porEstado.filter((r) => r.estado !== 'success' && r.estado !== 'clientDisconnected').reduce((a, r) => a + r.pedidos, 0))} con error` : ''}
             {inf.corrida && <> · <a href={inf.corrida} target="_blank" rel="noreferrer">ver la corrida</a></>}
           </span>}
           {uso != null && <div aria-hidden="true" style={{ height: 6, borderRadius: 3, background: 'var(--line)', overflow: 'hidden', maxWidth: 420 }}>
@@ -152,6 +202,14 @@ export default function SolidezBase() {
           {ver && <>
             <h3 style={{ margin: '8px 0 0' }}>Consultas más pesadas</h3>
             <Consultas consultas={inf?.consultas ?? []} />
+            {!!inf?.integraciones?.length && <>
+              <h3 style={{ margin: '8px 0 0' }}>Conexiones con otros servicios</h3>
+              <Conexiones lista={inf.integraciones} />
+            </>}
+            {!!inf?.sobrecargas?.donde.length && <>
+              <h3 style={{ margin: '8px 0 0' }}>«Base ocupada» en 24 h</h3>
+              <Ocupada donde={inf.sobrecargas.donde} />
+            </>}
             <h3 style={{ margin: '8px 0 0' }}>Tablas</h3>
             <Tablas tablas={d.tablas} />
             <h3 style={{ margin: '8px 0 0' }}>Tareas programadas</h3>

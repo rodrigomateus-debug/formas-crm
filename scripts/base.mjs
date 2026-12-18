@@ -117,9 +117,94 @@ const consultas = (pesadas ?? []).map((r) => ({
 console.log('\nConsultas más pesadas (segundos de base, veces, ms promedio, filas leídas, devueltas, comienzo):');
 for (const c of consultas) console.log((c.ms / 1000).toFixed(1), c.veces, c.msProm, c.filasLeidas, c.filasDevueltas ?? '-', c.consulta.slice(0, 80));
 
-// 5. Al Hub.
+// 5. «Base ocupada» (429): las cuenta el Hub en Analytics Engine (src/worker/sobrecargaCuenta.ts). Por día y origen, de los
+// últimos 8 días, y de las últimas 24 horas dónde y a quién (esto último solo va al Hub, no al registro).
+const ae = async (nombre, sql) => {
+  try {
+    const r = await fetch(`https://api.cloudflare.com/client/v4/accounts/${acc}/analytics_engine/sql`, { method: 'POST', headers: { authorization: `Bearer ${tok}` }, body: sql });
+    const t = await r.text();
+    if (!r.ok) throw new Error(`${r.status}: ${t.slice(0, 200)}`);
+    return JSON.parse(t).data ?? [];
+  } catch (e) {
+    // Si todavía no hay ninguna (el dataset se crea con la primera), no es un problema.
+    if (/unknown table|does not exist|not found/i.test(e.message)) return [];
+    problemas.push(`${nombre}: ${e.message}`);
+    console.log(`No se pudo medir ${nombre}: ${e.message}`);
+    return null;
+  }
+};
+const T = 'formas_hub_sobrecargas';
+const ocPorDia = await ae('las «base ocupada» por día', `SELECT toDate(timestamp) AS dia, blob1 AS origen, SUM(_sample_interval * double1) AS n FROM ${T}
+  WHERE timestamp > NOW() - INTERVAL '8' DAY GROUP BY dia, origen ORDER BY dia`);
+const ocDonde = await ae('dónde fueron las «base ocupada»', `SELECT blob1 AS origen, blob2 AS donde, blob3 AS usuario, SUM(_sample_interval * double1) AS n FROM ${T}
+  WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY origen, donde, usuario ORDER BY n DESC LIMIT 20`);
+const ocTotal = await ae('el total de «base ocupada»', `SELECT SUM(_sample_interval * double1) AS n FROM ${T} WHERE timestamp > NOW() - INTERVAL '1' DAY`);
+const ocMinutos = await ae('los minutos con más «base ocupada»', `SELECT toStartOfInterval(timestamp, INTERVAL '1' MINUTE) AS minuto, SUM(_sample_interval * double1) AS n FROM ${T}
+  WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY minuto ORDER BY n DESC LIMIT 5`);
+const sobrecargas = {
+  porDia: (ocPorDia ?? []).map((r) => ({ dia: String(r.dia).slice(0, 10), origen: String(r.origen), n: Math.round(Number(r.n)) })),
+  donde: (ocDonde ?? []).map((r) => ({ origen: String(r.origen), donde: String(r.donde), usuario: r.usuario ? Number(r.usuario) : null, n: Math.round(Number(r.n)) })),
+  minutos: (ocMinutos ?? []).map((r) => ({ minuto: String(r.minuto).replace(' ', 'T').slice(0, 16), n: Math.round(Number(r.n)) })),
+  total24: Math.round(Number(ocTotal?.[0]?.n ?? 0)),
+  medido: ocPorDia != null,
+};
+console.log(`\n«Base ocupada» en las últimas 24 h: ${sobrecargas.total24}.`);
+console.log('\n«Base ocupada» por día y origen:');
+for (const r of sobrecargas.porDia) console.log(r.dia, r.origen, r.n);
+if (!sobrecargas.porDia.length) console.log('ninguna');
+
+// 6. El Worker: pedidos y errores por estado (excepción, límite de CPU o memoria) de las últimas 24 horas, y el tiempo de
+// CPU (p50 y p99, en microsegundos). Un «exceededResources» es una pantalla o tarea que Cloudflare cortó.
+const wk = (await gql('los errores del Worker', `query($a:String!,$s:String!,$g:Time!,$l:Time!){viewer{accounts(filter:{accountTag:$a}){
+  workersInvocationsAdaptive(limit:100,filter:{scriptName:$s,datetime_geq:$g,datetime_leq:$l}){dimensions{status} sum{requests errors subrequests} quantiles{cpuTimeP50 cpuTimeP99}}}}}`,
+{ a: acc, s: process.env.WORKER_NOMBRE ?? 'formas-crm', g: desde24, l: ahora.toISOString() }))?.workersInvocationsAdaptive;
+const worker = wk ? {
+  medido: true,
+  porEstado: wk.map((r) => ({ estado: r.dimensions.status, pedidos: r.sum.requests, errores: r.sum.errors, subpedidos: r.sum.subrequests })),
+  cpuP50: Math.max(0, ...wk.map((r) => r.quantiles?.cpuTimeP50 ?? 0)), cpuP99: Math.max(0, ...wk.map((r) => r.quantiles?.cpuTimeP99 ?? 0)),
+} : { medido: false, porEstado: [], cpuP50: 0, cpuP99: 0 };
+console.log('\nWorker en 24 h (estado, pedidos, errores):');
+for (const r of worker.porEstado) console.log(r.estado, r.pedidos, r.errores);
+console.log(`CPU p50 ${(worker.cpuP50 / 1000).toFixed(1)} ms, p99 ${(worker.cpuP99 / 1000).toFixed(1)} ms.`);
+
+// 7. Desde afuera: que hub.formas.ar conteste, cuándo vence su certificado y el token de Cloudflare del repo, y cómo
+// terminaron las últimas corridas de los workflows que sostienen el Hub (publicar, respaldo, prueba de humo).
+const externo = { health: null, certVence: null, cfTokenVence: null, workflows: [] };
+if (crm) {
+  const t0 = Date.now();
+  const st = await fetch(`${crm}/health`).then((r) => r.status).catch((e) => e.message);
+  externo.health = { status: st, ms: Date.now() - t0 };
+  try {
+    const { connect } = await import('node:tls');
+    const host = new URL(crm).hostname;
+    externo.certVence = await new Promise((ok, no) => {
+      const s = connect({ host, port: 443, servername: host, timeout: 10_000 }, () => { const c = s.getPeerCertificate(); s.end(); ok(c?.valid_to ? new Date(c.valid_to).toISOString() : null); });
+      s.on('error', no); s.on('timeout', () => { s.destroy(); no(new Error('timeout')); });
+    });
+  } catch (e) { problemas.push(`el certificado: ${e.message}`); }
+}
+try {
+  const v = await cf('/user/tokens/verify');
+  externo.cfTokenVence = v?.expires_on ?? null;
+} catch (e) { problemas.push(`el token de Cloudflare: ${e.message}`); }
+const repo = process.env.GITHUB_REPOSITORY;
+if (repo) {
+  for (const [archivo, nombre] of [['deploy.yml', 'Probar y publicar'], ['respaldo.yml', 'Respaldo de la base'], ['humo.yml', 'Prueba de humo']]) {
+    try {
+      const gh = (q) => fetch(`https://api.github.com/repos/${repo}/actions/workflows/${archivo}/runs?branch=main&status=completed&per_page=1${q}`,
+        { headers: { accept: 'application/vnd.github+json', ...(process.env.GH_TOKEN ? { authorization: `Bearer ${process.env.GH_TOKEN}` } : {}) } }).then((r) => r.json());
+      const [ult, bien] = await Promise.all([gh(''), gh('&conclusion=success')]);
+      const u = ult.workflow_runs?.[0], b = bien.workflow_runs?.[0];
+      externo.workflows.push({ nombre, at: u?.updated_at ?? null, conclusion: u?.conclusion ?? null, ultimoBien: b?.updated_at ?? null });
+    } catch (e) { problemas.push(`el workflow ${nombre}: ${e.message}`); }
+  }
+}
+console.log(`\nDesde afuera: /health ${externo.health?.status ?? '-'} en ${externo.health?.ms ?? '-'} ms, certificado hasta ${externo.certVence?.slice(0, 10) ?? '?'}, token de Cloudflare ${externo.cfTokenVence ? `hasta ${externo.cfTokenVence.slice(0, 10)}` : "sin vencimiento"}.`);
+for (const w of externo.workflows) console.log(`${w.nombre}: ${w.conclusion ?? '?'} (${w.at?.slice(0, 16) ?? '-'}), último bien ${w.ultimoBien?.slice(0, 16) ?? '-'}`);
+
+// 8. Al Hub.
 const informe = {
-  base: { bytes: db.bytes, tablas: db.tablas }, dias, picos, minutosOcupados, minutosMedidos: minutos.size, consultas, problemas,
+  base: { bytes: db.bytes, tablas: db.tablas }, dias, picos, minutosOcupados, minutosMedidos: minutos.size, consultas, problemas, sobrecargas, worker, externo,
   corrida: process.env.BASE_CORRIDA || null,
 };
 if (soloMirar) {
@@ -130,5 +215,6 @@ const r = await fetch(`${crm}/api/salud/base`, { method: 'POST', headers: { auth
 const j = await r.json().catch(() => ({}));
 if (r.status !== 200) { console.log(`No se pudo guardar el informe en el Hub (${r.status}).`); process.exit(1); }
 console.log(`\nSemáforo: ${j.semaforo ?? '?'} (${(j.alertas ?? []).length} avisos).`);
-for (const a of j.alertas ?? []) console.log(`- [${a.nivel}] ${a.titulo}`);
+// Solo la cantidad de avisos por color: los títulos pueden nombrar personas (el registro es público).
+console.log(`Rojos: ${(j.alertas ?? []).filter((a) => a.nivel === 'rojo').length}, amarillos: ${(j.alertas ?? []).filter((a) => a.nivel === 'amarillo').length}.`);
 process.exit(0);

@@ -1211,7 +1211,7 @@ function ModalDividir({ t, onCerrar, onListo }: { t: Tarjeta; onCerrar: () => vo
             {lugares.map((m) => <option key={m.dir ?? 0} value={m.dir ?? 0}>{m.partes ? `Entrega ${m.parte} de ${m.partes}` : m.sitio ?? 'Otra dirección'}</option>)}
           </select></label>
       )}
-      <table className="tabla-dividir">
+      <table className="tabla-dividir" data-sin-orden="formulario para dividir la entrega: un renglón por producto, en el orden del pedido">
         <thead><tr><th>Producto</th><th className="num">Lleva</th><th className="num">Sale el {diaCorto(t.fecha)}</th><th className="num">Pasa al otro día</th></tr></thead>
         <tbody>{movs.map((m) => {
           const p = pasa(m);

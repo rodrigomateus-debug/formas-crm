@@ -110,6 +110,21 @@ Solo aparecen los que tienen datos.
 - Rutas: `GET /api/tasks/:id/contactar-cliente`, `GET/PUT /api/mensajes-cliente`. Código: `src/worker/tareaCliente.ts`,
   `web/src/ContactarCliente.tsx`. Conector: `tarea_contactar_cliente` y `mensajes_cliente_config` (`tareaClienteMcp.ts`).
 
+## Vínculos como en las fichas (17/12/2026)
+
+Pedido de Rodrigo: las tareas se vinculan como los demás objetos, para que de ahí salgan los datos del cliente.
+
+- En la tarea abierta (compu y celular), «Vínculos»: una tarjeta por Contactos, Empresas, Negocios y Pedidos con «+ Agregar»,
+  los datos (celular que abre WhatsApp y mail del contacto; monto y etapa del negocio; PDV y monto del pedido) y «Quitar».
+- «Contactos de lo vinculado»: los contactos de sus pedidos, negocios y empresas que no están en la tarea, para sumarlos con
+  un toque.
+- Sumar el contacto solo: al vincular un pedido, negocio o empresa a una tarea sin contacto, se suma su contacto principal
+  (el que tiene celular o mail). También al crear la tarea (alta, celular desde una ficha y `create_task` de Claude, salvo
+  `sumar_contacto: false`). Las tareas que crea el Hub solo no cambian.
+- Con más de un contacto, ★ elige a quién se le escribe desde «Escribirle» (`meta.escribir_a`).
+- Rutas: `GET/POST /api/tasks/:id/vinculos`, `DELETE /api/tasks/:id/vinculos/:record`, `PUT /api/tasks/:id/escribir-a`.
+  Código: `src/worker/tareaVinculos.ts`, `web/src/VinculosTarea.tsx`. Conector: `tarea_vinculos` y `tarea_vincular`.
+
 ## Lo que falta (ideas)
 
 - Adjuntar archivos en los comentarios de la tarea (hoy solo texto).

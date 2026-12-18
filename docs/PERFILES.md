@@ -387,6 +387,12 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **El link de la reseña**: lo cambian los administradores (Configuración, pantalla y `mensajes_cliente_config`); verlo, todos.
 - **Claude**: `tarea_contactar_cliente` por la misma ruta que la pantalla (`docs/TAREAS.md`).
 
+### Vínculos de las tareas (17/12/2026)
+
+- **Quién**: quien ve la tarea ve y cambia sus vínculos; solo vincula lo que su perfil deja ver (403 si no). Lo vinculado que
+  su perfil no ve aparece con el nombre solo, sin datos. Los contactos sugeridos y el que se suma solo, también según perfil.
+- **Claude**: `tarea_vinculos` y `tarea_vincular` por las mismas rutas.
+
 ### Apodo (17/12/2026)
 
 - Con qué saluda el Hub a cada uno («Hola, …» del Inicio de todos los perfiles, la celular, Chispin, los mails de avisos y la
@@ -418,7 +424,8 @@ aparece ahí porque los administradores usan siempre la versión completa.
 
 ## Proveedores e impresores (pedido de Rodrigo del 17/12/2026)
 
-Pantalla en Operaciones (`ProveedoresImpresores.tsx`): los proveedores e impresores de los desplegables de Producción,
+Pantalla en Operaciones (`ProveedoresImpresores.tsx`; en el menú lateral dice solo «Proveedores», para que entre en un
+renglón, 18/12/2026): los proveedores e impresores de los desplegables de Producción,
 cada uno con su empresa del CRM (la empresa es la única fuente de mail, dirección y contactos), en cuántos productos está
 y los que parecen repetidos.
 - La ven quienes tienen Producción: administradores, Producción, Logística y Depósito con Producción. Ventas y Marketing no.

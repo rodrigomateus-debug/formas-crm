@@ -6,6 +6,7 @@ import { EstadoEntrega, UnidadBadge, UserChip } from '../components';
 import { usePeriodo, corto, pct, plural } from './Periodo';
 import { NcInicio } from './NcNumeros';
 import { EosProduccion } from './Eos';
+import { ThCol, useOrden } from '../tablas';
 
 // Inicio de Producción (pedido de Rodrigo del 18/11/2026; src/worker/inicioprod.ts). Para Producción y Logística: números
 // informativos de los pedidos en el período elegido (ingresados, entregados, cumplimiento de la fecha pactada, tiempos de
@@ -37,6 +38,12 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
   const etapa = (v: string | null) => etapaOpts.find((o) => o.value === v)?.label ?? (v || 'Sin etapa');
   const orden = (v: string) => { const i = etapaOpts.findIndex((o) => o.value === v); return i < 0 ? 99 : i; };
   const t = d?.tiempos;
+  // Por unidad de negocio (regla de tablas, tanda 3): se ordena por cualquier columna.
+  const unidad = useOrden(d?.por_unidad ?? [], {
+    unidad: (x) => UNIDADES.find((y) => y.key === x.unidad)?.label ?? x.unidad, ingresados: (x) => x.ingresados, entregados: (x) => x.entregados,
+    a_tiempo: (x) => (x.con_pactada ? x.a_tiempo / x.con_pactada : null), demora: (x) => x.dias_tarde.mediana,
+    pedido_entrega: (x) => x.pedido_a_entrega.mediana, produccion_entrega: (x) => x.produccion_a_entrega.mediana, en_curso: (x) => x.abiertos, atrasados: (x) => x.atrasados,
+  }, null, 'produccion-por-unidad');
 
   const fila = (o: Pedido, derecha: React.ReactNode) => (
     <div key={o.id} className="assoc-item">
@@ -79,7 +86,7 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
             const filas = [...d.etapas].sort((a, b) => orden(a.etapa) - orden(b.etapa));
             const tot = (k: string) => filas.reduce((s, e) => ({ n: s.n + (e.unidades[k]?.n ?? 0), monto: s.monto + (e.unidades[k]?.monto ?? 0) }), { n: 0, monto: 0 });
             const celda = (x?: { n: number; monto: number }) => x?.n ? <><b>{x.n}</b> <span className="small muted">{fmtMoney(x.monto) || '$ 0'}</span></> : <span className="muted">—</span>;
-            return <table className="dir-tabla">
+            return <table className="dir-tabla" data-sin-orden="las etapas van en el orden del circuito de producción">
               <thead><tr><th>Etapa</th>{cols.map((c) => <th key={c.k} className="num">{c.k === 'otra' ? 'Sin unidad' : <UnidadBadge k={c.k as never} />}</th>)}<th className="num">Total</th></tr></thead>
               <tbody>
                 {filas.map((e) => <tr key={e.etapa}><td>{e.etapa === 'entregado_parcial'
@@ -95,7 +102,7 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
       <div className="panel" style={{ marginTop: 16 }}>
         <div className="panel-head"><h2>Tiempos de entrega</h2><span className="small muted">Pedidos entregados en el período · días corridos</span></div>
         <div className="panel-body" style={{ overflowX: 'auto' }}>
-          <table className="dir-tabla">
+          <table className="dir-tabla" data-sin-orden="cuadro fijo de tres tramos, en el orden del pedido a la entrega">
             <thead><tr><th>Tramo</th><th className="num">Mediana</th><th className="num" title="El 75 % de los pedidos tardó esto o menos">Percentil 75</th><th className="num">Promedio</th><th className="num">Pedidos con el dato</th></tr></thead>
             <tbody>
               {t && ([['Desde el pedido hasta la entrega', t.pedido_a_entrega], ['Desde listo para producción hasta la entrega', t.produccion_a_entrega], ['Desde el pedido hasta listo para producción', t.pedido_a_produccion]] as Array<[string, Resumen]>).map(([l, r]) => (
@@ -111,9 +118,11 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
         <div className="panel-head"><h2>Por unidad de negocio</h2></div>
         <div className="panel-body" style={{ overflowX: 'auto' }}>
           <table className="dir-tabla">
-            <thead><tr><th>Unidad</th><th className="num">Ingresados</th><th className="num">Entregados</th><th className="num">A tiempo</th><th className="num">Demora tardíos</th><th className="num">Pedido → entrega</th><th className="num">Producción → entrega</th><th className="num">En curso</th><th className="num">Atrasados</th></tr></thead>
+            <thead><tr><ThCol col="unidad" orden={unidad.orden} onOrden={unidad.setOrden}>Unidad</ThCol><ThCol col="ingresados" orden={unidad.orden} onOrden={unidad.setOrden} className="num">Ingresados</ThCol><ThCol col="entregados" orden={unidad.orden} onOrden={unidad.setOrden} className="num">Entregados</ThCol>
+              <ThCol col="a_tiempo" orden={unidad.orden} onOrden={unidad.setOrden} className="num">A tiempo</ThCol><ThCol col="demora" orden={unidad.orden} onOrden={unidad.setOrden} className="num">Demora tardíos</ThCol><ThCol col="pedido_entrega" orden={unidad.orden} onOrden={unidad.setOrden} className="num">Pedido → entrega</ThCol>
+              <ThCol col="produccion_entrega" orden={unidad.orden} onOrden={unidad.setOrden} className="num">Producción → entrega</ThCol><ThCol col="en_curso" orden={unidad.orden} onOrden={unidad.setOrden} className="num">En curso</ThCol><ThCol col="atrasados" orden={unidad.orden} onOrden={unidad.setOrden} className="num">Atrasados</ThCol></tr></thead>
             <tbody>
-              {d.por_unidad.map((x) => (
+              {unidad.filas.map((x) => (
                 <tr key={x.unidad}>
                   <td><UnidadBadge k={x.unidad as never} /></td>
                   <td className="num">{x.ingresados}</td><td className="num">{x.entregados}</td>

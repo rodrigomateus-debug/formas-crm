@@ -56,6 +56,10 @@ export interface BocetoDeposito {
   id: number; nombre: string; tipo: string; estado: string; version: number; mime: string | null;
   producto: string | null;   // el producto al que está atado, como se cargó en el pedido (null: general)
   url: string;
+  // 'conversacion': un adjunto de la conversación del pedido con «boceto» en el nombre, que nadie cargó en un producto
+  // (Rodrigo 18/12/2026). Sale solo cuando a los productos les falta el boceto; ver bocetosDeLaConversacion.
+  origen?: 'conversacion';
+  enviado?: { quien: string | null; at: string } | null;
 }
 // La «Foto real» de un producto (Rodrigo 16/12/2026): un adjunto del chat interno del pedido.
 export interface FotoReal { adjunto_id: number; quien: string | null; at: string }
@@ -97,6 +101,10 @@ export interface TarjetaDeposito {
   avisos: string[];          // los avisos del Cronograma («Se retira y se entrega el mismo día»…)
   comercial: string | null;  // de qué comercial es el pedido (Rodrigo 16/12/2026: «el depo también debería ver de qué comercial es»)
   responsables: string[];    // quién lo tiene en Producción (los asignados del PDV)
+  // Las mismas personas con su foto (Rodrigo 18/12/2026: «la fotito a la comercial y la de producción»). La pantalla del
+  // Depósito no recibe la lista de usuarios, así que la foto viaja acá. Sin foto, null: la pantalla pone las iniciales.
+  comercial_foto: string | null;
+  produccion: { nombre: string; foto: string | null }[];
   pdv_task: string;          // el PDV en Producción (para buscar sus responsables)
   productos: ProductoDeposito[];
   bocetos?: BocetoDeposito[];   // los bocetos generales del PDV: sin producto, o atados a uno que no se encuentra en Producción
@@ -142,7 +150,7 @@ export function tarjetasDeposito(movs: Movimiento[]): TarjetaDeposito[] {
         clave, pedido_id: m.record_id ?? null, chat: null, sentido: sentido(m.tipo), tipo: m.tipo, que: m.retira_en ? 'Lo retira el cliente' : QUE[m.tipo], fecha: m.fecha, hora: m.hora ?? null,
         chofer: m.expreso?.nombre ?? m.chofer ?? null, retira_en_formas: !!m.retira_en, cliente: m.cliente ?? null, pdv: m.npdv ?? null,
         lugar: m.tipo === 'entrega' ? null : m.lugar ?? null, sitio: m.sitio ?? null, parte: m.parte && m.partes ? `${m.parte} de ${m.partes}` : null,
-        unidad: m.unidad ?? null, evento: false, hecho: true, bultos: null, renglones: null, notas: [], avisos: [], comercial: null, responsables: [], pdv_task: m.pdv_task, productos: [],
+        unidad: m.unidad ?? null, evento: false, hecho: true, bultos: null, renglones: null, notas: [], avisos: [], comercial: null, comercial_foto: null, responsables: [], produccion: [], pdv_task: m.pdv_task, productos: [],
       };
       out.set(clave, t);
     }
@@ -274,16 +282,27 @@ async function conPersonas(db: D1Database, tarjetas: TarjetaDeposito[]) {
   const pedidos = [...new Set(tarjetas.map((t) => t.pedido_id).filter((x): x is number => !!x))];
   const pdvs = [...new Set(tarjetas.map((t) => t.pdv_task).filter(Boolean))];
   const [duenios, asignados] = await Promise.all([
-    pedidos.length ? db.prepare(`SELECT r.id, u.name FROM records r JOIN users u ON u.id = r.owner_id WHERE r.id IN (SELECT value FROM json_each(?))`)
-      .bind(JSON.stringify(pedidos)).all<{ id: number; name: string }>() : null,
-    pdvs.length ? db.prepare(`SELECT p.task_id, COALESCE(u.name, cp.nombre) AS name FROM produccion p, json_each(COALESCE(p.asignados, '[]')) a
+    pedidos.length ? db.prepare(`SELECT r.id, u.name, u.photo_url AS foto FROM records r JOIN users u ON u.id = r.owner_id WHERE r.id IN (SELECT value FROM json_each(?))`)
+      .bind(JSON.stringify(pedidos)).all<{ id: number; name: string; foto: string | null }>() : null,
+    pdvs.length ? db.prepare(`SELECT p.task_id, COALESCE(u.name, cp.nombre) AS name, COALESCE(u.photo_url, cp.foto) AS foto
+        FROM produccion p, json_each(COALESCE(p.asignados, '[]')) a
         JOIN clickup_personas cp ON cp.clickup_id = a.value LEFT JOIN users u ON u.id = cp.user_id AND u.deleted_at IS NULL
-        WHERE p.task_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(pdvs)).all<{ task_id: string; name: string }>() : null,
+        WHERE p.task_id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(pdvs)).all<{ task_id: string; name: string; foto: string | null }>() : null,
   ]);
-  const comercial = new Map((duenios?.results ?? []).map((r) => [r.id, r.name]));
-  const resp = new Map<string, string[]>();
-  for (const r of asignados?.results ?? []) { const l = resp.get(r.task_id) ?? []; if (r.name && !l.includes(r.name)) l.push(r.name); resp.set(r.task_id, l); }
-  for (const t of tarjetas) { t.comercial = t.pedido_id ? comercial.get(t.pedido_id) ?? null : null; t.responsables = resp.get(t.pdv_task) ?? []; }
+  const comercial = new Map((duenios?.results ?? []).map((r) => [r.id, r]));
+  const resp = new Map<string, { nombre: string; foto: string | null }[]>();
+  for (const r of asignados?.results ?? []) {
+    const l = resp.get(r.task_id) ?? [];
+    if (r.name && !l.some((x) => x.nombre === r.name)) l.push({ nombre: r.name, foto: r.foto || null });
+    resp.set(r.task_id, l);
+  }
+  for (const t of tarjetas) {
+    const c = t.pedido_id ? comercial.get(t.pedido_id) : undefined;
+    t.comercial = c?.name ?? null;
+    t.comercial_foto = c?.foto || null;
+    t.produccion = resp.get(t.pdv_task) ?? [];
+    t.responsables = t.produccion.map((p) => p.nombre);
+  }
 }
 
 // ---------- Bocetos del pedido, para control de la mesa ----------
@@ -335,6 +354,36 @@ async function conBocetos(db: D1Database, tarjetas: TarjetaDeposito[]) {
     }
     t.bocetos = generales;
   }
+  await conBocetosDeLaConversacion(db, tarjetas, bocs.results);
+}
+
+// Rodrigo 18/12/2026: «a veces las chicas simplemente los mandan por la conversación y por la dinámica del día no los
+// relacionan a los productos». Si a algún producto de la tarjeta le falta el boceto y no hay bocetos generales, van como
+// generales los adjuntos de la conversación del pedido (la de los comerciales y la interna) con la palabra «boceto» en el
+// nombre, sin importar mayúsculas ni tildes. No cuentan los de mensajes borrados (se borran con el mensaje) ni los que
+// todavía no se mandaron, y se saltea el que ya se cargó en un producto (mismo nombre). Los más nuevos primero, hasta 6.
+export const esNombreDeBoceto = (nombre: string | null | undefined) => /\bboceto/.test(normNombre(nombre));
+const MAX_BOCETOS_CONVERSACION = 6;
+async function conBocetosDeLaConversacion(db: D1Database, tarjetas: TarjetaDeposito[], cargados: Array<{ record_id: number; nombre: string }>) {
+  const faltan = tarjetas.filter((t) => t.pedido_id && !(t.bocetos ?? []).length && (!t.productos.length || t.productos.some((p) => !(p.bocetos ?? []).length)));
+  const pedidos = [...new Set(faltan.map((t) => t.pedido_id!))];
+  if (!pedidos.length) return;
+  // «boc_to» deja pasar «bocéto» (LIKE no distingue mayúsculas en ASCII); el filtro fino es esNombreDeBoceto.
+  const { results } = await db.prepare(`SELECT a.id, a.record_id, a.nombre, a.mime, m.created_at, u.name AS quien FROM mensaje_adjuntos a
+      JOIN mensajes m ON m.id = a.mensaje_id LEFT JOIN users u ON u.id = m.user_id
+      WHERE m.borrado_at IS NULL AND a.record_id IN (SELECT value FROM json_each(?)) AND a.nombre LIKE '%boc_to%' ORDER BY a.id DESC`)
+    .bind(JSON.stringify(pedidos)).all<{ id: number; record_id: number; nombre: string; mime: string; created_at: string; quien: string | null }>();
+  const por = new Map<number, BocetoDeposito[]>();
+  for (const a of results) {
+    if (!esNombreDeBoceto(a.nombre)) continue;
+    if (cargados.some((b) => b.record_id === a.record_id && normNombre(b.nombre) === normNombre(a.nombre))) continue;
+    const l = por.get(a.record_id) ?? [];
+    if (l.length >= MAX_BOCETOS_CONVERSACION) continue;
+    l.push({ id: a.id, nombre: a.nombre, tipo: 'conversacion', estado: '', version: 0, mime: a.mime, producto: null,
+      url: `/api/deposito/adjuntos/${a.id}`, origen: 'conversacion', enviado: { quien: a.quien, at: a.created_at } });
+    por.set(a.record_id, l);
+  }
+  for (const t of faltan) { const l = por.get(t.pedido_id!); if (l?.length) t.bocetos = l; }
 }
 
 // El archivo de un boceto, para verlo desde la mesa (la gente del depósito no tiene acceso a la unidad de Drive): solo de un
@@ -411,9 +460,10 @@ export async function adjuntoDeposito(db: D1Database, ctx: Ctx, pedido: number, 
 }
 // Ver un archivo del chat: solo de un mensaje interno (o uno propio que todavía no se mandó).
 export async function verAdjuntoDeposito(db: D1Database, ctx: Ctx, id: number) {
-  const fila = await db.prepare(`SELECT a.record_id, a.mensaje_id, m.interno FROM mensaje_adjuntos a LEFT JOIN mensajes m ON m.id = a.mensaje_id WHERE a.id = ?`)
-    .bind(Number(id) || 0).first<{ record_id: number; mensaje_id: number | null; interno: number | null }>();
-  if (!fila || (fila.mensaje_id != null && !fila.interno)) throw new HttpError(404, 'No existe el archivo.');
+  const fila = await db.prepare(`SELECT a.record_id, a.mensaje_id, a.nombre, m.interno FROM mensaje_adjuntos a LEFT JOIN mensajes m ON m.id = a.mensaje_id WHERE a.id = ?`)
+    .bind(Number(id) || 0).first<{ record_id: number; mensaje_id: number | null; nombre: string; interno: number | null }>();
+  // De la conversación con los comerciales, solo los bocetos (los que la mesa ve en la tarjeta; conBocetosDeLaConversacion).
+  if (!fila || (fila.mensaje_id != null && !fila.interno && !esNombreDeBoceto(fila.nombre))) throw new HttpError(404, 'No existe el archivo.');
   await pedidoDeLaMesa(db, ctx.user, fila.record_id);
   return adjunto(db, ctx, id);
 }

@@ -35,12 +35,14 @@ import { PEDIDOS_TOOLS } from './pedidosMcp';
 import { VISTAS_TOOLS } from './vistasMcp';
 import { MENU_TOOLS } from './menuMcp';
 import { TAREA_CLIENTE_TOOLS } from './tareaClienteMcp';
+import { sumarContactoPrincipal } from './tareaVinculos';
 import { saludoDe } from './apodo';
 import { SALUD_TOOLS } from './saludMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
 import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
+import { hayCupo, MENSAJE_FRENO } from './frenoConector';
 
 // Servidor MCP (Streamable HTTP, respuestas JSON) para que Claude y Cowork lean y actualicen el CRM.
 // Reemplaza al conector de HubSpot: mismas ideas (buscar, crear, actualizar, asociar, registrar actividad).
@@ -259,11 +261,13 @@ const TOOLS: Tool[] = [
         task_type: { type: 'string', enum: ['todo', 'call', 'email', 'whatsapp', 'meeting'] },
         status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'COMPLETED'] },
         colaboradores: { type: 'array', items: { type: 'integer' }, description: 'ids de usuarios que colaboran, además del responsable' },
+        sumar_contacto: { type: 'boolean', description: 'Si la tarea va a un pedido, negocio o empresa sin contacto, suma su contacto principal (como la pantalla). Por defecto sí; false para no sumarlo.' },
       },
       required: ['subject'],
     },
     run: async (a, ctx, env) => {
-      const t = await createActivity(env.DB, ctx, { ...a, type: 'task', links: (a.record_ids ?? []).map(Number) } as never);
+      let t = await createActivity(env.DB, ctx, { ...a, type: 'task', links: (a.record_ids ?? []).map(Number) } as never);
+      if (a.sumar_contacto !== false && (await sumarContactoPrincipal(env.DB, ctx.user, t.id))) t = await getActivity(env.DB, t.id);
       return { id: t.id, subject: t.subject, due_at: t.due_at, owner_id: t.owner_id, colaboradores: a.colaboradores ?? [], links: t.links };
     },
   },
@@ -989,6 +993,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
         if (!tool.readOnly && ctx.user.role === 'viewer') throw new HttpError(403, 'El usuario del token es de solo lectura.');
         if (restringido(ctx.user)) await alcanceVentas(tool.name, msg.params?.arguments ?? {}, ctx, env);
         if (!tool.readOnly && ctx.user.role !== 'admin') await soloLoSuyo(tool.name, msg.params?.arguments ?? {}, ctx, env);
+        if (!tool.readOnly && !(await hayCupo(env.FRENO_CONECTOR, (ctx.realUser ?? ctx.user).id))) throw new HttpError(429, MENSAJE_FRENO);
         const result = await tool.run(msg.params?.arguments ?? {}, ctx, env, base, exec);
         return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 1) }], structuredContent: Array.isArray(result) ? { results: result } : result });
       } catch (e) {

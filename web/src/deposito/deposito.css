@@ -69,7 +69,14 @@
 .dep-fila.on { border-color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent-ink); }
 .dep-fila:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
 .dep-fila-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 10px 14px; }
-.dep-fila-titulo { display: flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 600; line-height: 1.25; }
+.dep-fila-titulo { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 600; line-height: 1.25; }
+/* El N° de PDV primero y bien grande (18/12/2026): es lo que la mesa busca en la caja. */
+.dep-fila-pdv { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.dep-fila-pdv-num { display: inline-flex; align-items: baseline; gap: 5px; }
+.dep-fila-pdv-n { font-size: 24px; font-weight: 800; line-height: 1.1; letter-spacing: .01em; color: var(--ui-ink); font-variant-numeric: tabular-nums; }
+.dep-fila-pdv-l { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ui-ink-2); }
+.dep-fila-lugar { display: inline-flex; align-items: center; gap: 5px; font-size: 14.5px; font-weight: 500; color: var(--ui-ink); }
+.dep-fila-cant { font-size: 14.5px; font-weight: 600; color: var(--ui-ink-2); font-variant-numeric: tabular-nums; }
 .dep-fila-sub { font-size: 14px; color: var(--ui-ink-2); line-height: 1.35; }
 .dep-fila-pie { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .dep-hora { font-weight: 600; color: var(--accent-ink); }
@@ -99,6 +106,10 @@
 .dep-det-titulo p { margin: 4px 0 0; color: var(--ui-ink-2); font-size: 16px; }
 .dep-det-datos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 16px; color: var(--ui-ink-2); }
 .dep-det-datos > span { display: inline-flex; align-items: center; gap: 6px; }
+/* Comercial y Producción con la foto de cada uno (18/12/2026); en la tablet, un poco más grande que la de las listas. */
+.dep-det-datos > .dep-persona { gap: 6px 10px; flex-wrap: wrap; }
+.dep-persona .user-inline { display: inline-flex; align-items: center; color: var(--ui-ink); }
+.dep-persona .avatar.xs { width: 24px; height: 24px; font-size: 9px; margin-right: 6px; }
 .dep-det-datos .unidad { font-size: 13px; line-height: 24px; }
 
 .dep-aviso { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 14px; border-radius: var(--r-panel); font-size: 15px; background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
@@ -384,6 +395,7 @@
 .dep-boceto-txt span { color: var(--ui-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dep-bocetos-gral { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); }
 .dep-bocetos-gral h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
+.dep-bocetos-nota { margin: 0; font-size: 13px; color: var(--ui-ink-2); }
 .dep-producto-bocetos { min-width: 0; }
 .dep-visor-fondo { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(10, 14, 40, .55); }
 .dep-visor { width: min(1000px, 100%); height: 100%; display: flex; flex-direction: column; border-radius: var(--r-panel); background: var(--ui-surface); color: var(--ui-ink); overflow: hidden;

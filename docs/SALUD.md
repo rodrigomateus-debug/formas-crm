@@ -202,3 +202,52 @@ con la propuesta. Como siempre, no mergea.
 - **Quién**: solo administradores (pantalla, API y conector). El workflow usa el token de administrador del repo (`CRM_TOKEN`).
 - El registro de GitHub es público: muestra solo cantidades y el comienzo de cada consulta, con «?» en los valores.
 - Con `BASE_SOLO_MIRAR=1` el script solo imprime (para probar sin guardar).
+
+## Publicaciones seguras (plan unificado, PR D)
+
+Pedido de Rodrigo del 17/12/2026: el Hub «nunca debería dejar de funcionar». Una publicación es el momento en que más
+fácil se rompe, así que:
+
+- **Migraciones compatibles con el código anterior.** Al publicar se migra la base y después se sube el código. Si subir
+  falla, queda el código viejo con la base nueva. `test/migraciones-seguras.test.mjs` falla si una migración nueva borra
+  o renombra una tabla o columna. Se hace en dos publicaciones (primero el código deja de usarla, después se borra) y la
+  segunda lleva `-- seguro: <motivo>`. También falla si una migración nueva repite número.
+- **De a una publicación por vez y con reintentos.** «Probar y publicar» no corre dos publicaciones juntas (lo del 10013
+  del 15/12) y, si subir el código falla por algo pasajero, reintenta 2 veces.
+- **Volver a la versión anterior** (`.github/workflows/volver-atras.yml`): GitHub → Actions → «Volver a la versión
+  anterior» → Run workflow, con el motivo (y, si se quiere, el id de una versión). En segundos vuelve el Worker anterior;
+  la base no se toca. Después se arregla en un PR y la próxima publicación pone el código nuevo.
+
+## Freno del conector y prueba de índices (plan unificado, PR E)
+
+Pedido de Rodrigo del 17/12/2026: controlar la solidez de la base de todo el Hub «para evitar con tiempo problemas
+estructurales de escalabilidad», y que el Hub «nunca debería dejar de funcionar».
+
+**Freno de escrituras del conector** (`src/worker/frenoConector.ts`). El 17/12 a las 19:45 UTC un hilo hizo ~470
+llamadas del conector en 2 minutos y la base quedó ocupada para todos. Ahora las herramientas que escriben aceptan hasta
+60 cambios por minuto por persona (límite de pedidos de Cloudflare, binding `FRENO_CONECTOR` en `wrangler.jsonc`). Si
+alguien se pasa, la llamada espera hasta ~12 s a que se libere el cupo; si sigue pasado, contesta «Andá más despacio…»
+sin tocar la base y sugiere usar una herramienta en lote. Las herramientas de solo lectura no se frenan. Sin el binding,
+o si el freno mismo falla, el conector sigue andando.
+
+**Prueba de índices** (`test/indices-regla.test.mjs`, corre con `npm test` antes de cada publicación). Arma una base
+vacía con todas las migraciones y pide el plan de cada consulta escrita tal cual en `src/worker`. Falla si una consulta
+nueva recorre entera (SCAN) una tabla que crece con el uso (lista `GRANDES`): hay que agregarle un índice en una
+migración. Los 17 recorridos que ya estaban el 17/12 están en `PENDIENTES` (por archivo y tabla), que solo puede
+achicarse. Un recorrido a propósito (una limpieza que lee todo) se marca con `-- recorre: motivo` dentro de la consulta.
+No ve las consultas armadas con `${}`; esas las mira el informe diario (consultas más pesadas en producción).
+
+## Vigía del Hub: aviso inmediato cada 10 minutos (plan unificado, PR F)
+
+Pedido de Rodrigo del 17/12/2026: el Hub «nunca debería dejar de funcionar, sea como sea». El análisis diario mide el
+riesgo; el vigía (`.github/workflows/vigia.yml`, `scripts/vigia.mjs`) mira cada 10 minutos, desde afuera de Cloudflare,
+lo que no puede esperar a mañana:
+
+- Que el Hub conteste `/health`: 3 intentos separados 20 s (un corte de un segundo no avisa).
+- Que la base no esté ocupada en ráfaga: 30 o más avisos «base ocupada» en 15 minutos (Analytics Engine, parte A).
+
+Si hay un problema, el workflow termina en rojo y GitHub manda un mail a quien programó el workflow (Configuración de
+GitHub → Notifications → Actions, «Only notify for failed workflows», viene prendido). El resumen de la corrida dice qué
+pasó y qué mirar (la última publicación, «Volver a la versión anterior», el panel «Base ocupada»). Para no llenar la
+casilla, si ya hubo un aviso en la última hora no repite el mail: deja el detalle en el registro. El registro es
+público: muestra solo códigos y cantidades.

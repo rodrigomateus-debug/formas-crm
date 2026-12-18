@@ -105,11 +105,12 @@ async function probarTanda(t, lista) {
       if (l.antes) await p.addInitScript(l.antes);
       await p.goto(`${CRM}${l.ruta}`);
       if (l.pestana) await p.locator('.tabs .tab', { hasText: l.pestana }).first().click();
-      const hay = await p.locator('table.grid .th-orden').first().waitFor({ timeout: 8000 }).then(() => true, () => false);
+      const sel = l.tabla ?? 'table.grid';
+      const hay = await p.locator(`${sel} .th-orden`).first().waitFor({ timeout: 8000 }).then(() => true, () => false);
       if (!hay) { sinDatos.push(l.nombre); continue; }
       // Pantallas con varios paneles (Integraciones) cargan tablas de a poco: se espera a que terminen antes de elegir cuál probar.
       await p.waitForLoadState('networkidle').catch(() => {});
-      const tabla = p.locator('table.grid', { has: p.locator('.th-orden') }).first();
+      const tabla = p.locator(sel, { has: p.locator('.th-orden') }).first();
       // Toda columna con título se ordena; las que no (casillas, acciones) no tienen texto o lo dicen.
       const encabezados = await tabla.locator('thead th').evaluateAll((ths) => ths.map((th) => ({
         texto: th.textContent.replace(/[▲▼↕]/g, '').trim(), ordena: !!th.querySelector('.th-orden'), nosort: th.classList.contains('nosort'), motivo: th.getAttribute('title') ?? '',
@@ -163,6 +164,24 @@ test('pantalla tablas, tanda 2: Email marketing y Configuración', opciones, asy
   t.after(() => api('DELETE', `/marketing/segmentos/${lista.id}`).catch(() => {}));
   const sinDatos = await probarTanda(t, TANDA_2);
   for (const n of ['Segmentos y listas', 'Plantillas', 'Usuarios', 'Propiedades', 'Salud del Hub']) assert.ok(!sinDatos.includes(n), `${n} tiene que mostrar la tabla`);
+});
+
+// Tanda 3 (17/12/2026): los tableros. Rankings de Rendimiento y de los Inicio de Dirección y de Producción (tablas
+// .dir-tabla). El usuario de prueba pasa a tener «Dirección» mientras dura la prueba, para ver esos Inicio.
+const TANDA_3 = [
+  { nombre: 'Rendimiento de recorridos', ruta: '/analiticas?t=recorridos', sinTotal: true },
+  { nombre: 'Inicio de Dirección', ruta: '/', tabla: 'table.dir-tabla', sinTotal: true, antes: () => localStorage.setItem('crm.inicio.vista', 'comercial') },
+  { nombre: 'Inicio de Producción', ruta: '/', tabla: 'table.dir-tabla', sinTotal: true, antes: () => localStorage.setItem('crm.inicio.vista', 'produccion') },
+];
+
+test('pantalla tablas, tanda 3: los rankings de los tableros se ordenan', opciones, async (t) => {
+  const yo = await api('GET', '/me');
+  if (!yo.direccion) {
+    await api('PATCH', `/users/${yo.id}`, { direccion: true });
+    t.after(() => api('PATCH', `/users/${yo.id}`, { direccion: false }).catch(() => {}));
+  }
+  const sinDatos = await probarTanda(t, TANDA_3);
+  assert.ok(!sinDatos.includes('Inicio de Producción'), 'Inicio de Producción tiene que mostrar «Por unidad de negocio»');
 });
 
 test.after(async () => { await navegador?.close(); });

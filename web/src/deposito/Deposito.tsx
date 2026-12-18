@@ -5,6 +5,7 @@ import { useInstalar } from '../instalar';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BotonCerrar } from '../botones';
 import { VistaPdf } from '../pages/Bocetos';
+import { Avatar } from '../components';
 import './deposito.css';
 
 // «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
@@ -29,12 +30,15 @@ interface Producto {
   bocetos?: Boceto[];            // los bocetos del pedido atados a este producto (Rodrigo 17/12/2026)
 }
 // Un boceto del pedido (la última versión de cada producto; deposito.ts, conBocetos).
-interface Boceto { id: number; nombre: string; tipo: string; estado: string; version: number; mime: string | null; producto: string | null; url: string }
+interface Boceto { id: number; nombre: string; tipo: string; estado: string; version: number; mime: string | null; producto: string | null; url: string;
+  origen?: 'conversacion'; enviado?: { quien: string | null; at: string } | null }   // conversacion: mandado por el chat, sin cargar en un producto
 interface FotoReal { adjunto_id: number; quien: string | null; at: string }
 interface Tarjeta {
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
   cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; hecho: boolean;
   bultos: Bultos | null; renglones: Renglon[] | null; notas: string[]; avisos: string[]; comercial: string | null; responsables: string[]; productos: Producto[];
+  // Con foto (18/12/2026). Las tarjetas guardadas antes en el navegador pueden no traerlos.
+  comercial_foto?: string | null; produccion?: { nombre: string; foto: string | null }[];
   pedido_id: number | null; chat: { total: number; sin_leer: number } | null;
   bocetos?: Boceto[];   // los generales del PDV (sin producto, o de uno que no está en Producción)
 }
@@ -364,6 +368,13 @@ function useAncha() {
 // «2 de 3 controlados» (cuando ya se empezó y falta).
 const controlados = (t: Tarjeta) => { const n = t.productos.filter((p) => p.control).length; return n && n < t.productos.length ? `${n} de ${t.productos.length} controlados` : null; };
 
+// «2 ítems · 260 productos»: los renglones de la tarjeta y la suma de unidades (con talles, la suma de los talles).
+const unidades = (p: Producto) => p.cantidad ?? (p.talles ?? []).reduce((a, x) => a + (x.cantidad ?? 0), 0);
+const cantidades = (t: Pick<Tarjeta, 'productos'>) => {
+  const items = t.productos.length, total = t.productos.reduce((a, p) => a + unidades(p), 0);
+  return `${items} ítem${items === 1 ? '' : 's'}${total ? ` · ${num.format(total)} producto${total === 1 ? '' : 's'}` : ''}`;
+};
+
 function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: () => void }) {
   const { hoy } = useContext(HoyCtx);
   const e = estadoDe(t, hoy);
@@ -372,9 +383,14 @@ function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: 
     <button type="button" data-clave={t.clave} className={`dep-fila${abierta ? ' on' : ''}`} aria-current={abierta || undefined} onClick={onAbrir}>
       <span className={`dep-estado e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
       <span className="dep-fila-txt">
-        <span className="dep-fila-titulo">{titulo(t)}{t.evento && <span className="dep-evento"><Icon name="star" size={12} />Evento</span>}</span>
-        <span className="dep-fila-sub">{[deDonde(t), t.pdv ? `PDV ${t.pdv}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null,
-          `${t.productos.length} producto${t.productos.length === 1 ? '' : 's'}`, controlados(t)].filter(Boolean).join(' · ')}</span>
+        {/* Orden de importancia (Rodrigo 18/12/2026): el N° de PDV bien grande, el cliente, de dónde viene (el proveedor o el
+            impresor), si es evento, y cuántos ítems y cuántas unidades en total. */}
+        <span className="dep-fila-pdv">{t.pdv ? <span className="dep-fila-pdv-num"><span className="dep-fila-pdv-l">PDV</span><span className="dep-fila-pdv-n">{t.pdv}</span></span> : <span className="dep-fila-pdv-l">Sin PDV</span>}
+          {t.evento && <span className="dep-evento"><Icon name="star" size={12} />Evento</span>}</span>
+        <span className="dep-fila-titulo">{titulo(t)}</span>
+        {t.lugar && t.tipo !== 'entrega' && <span className="dep-fila-lugar"><Icon name={t.sentido === 'entra' ? 'truck' : 'printer'} size={14} />{lindo(t.lugar)}</span>}
+        <span className="dep-fila-cant">{cantidades(t)}</span>
+        <span className="dep-fila-sub">{[t.que, t.sitio, t.parte ? `Parte ${t.parte}` : null, controlados(t)].filter(Boolean).join(' · ')}</span>
         <span className="dep-fila-pie">{t.hora && <span className="dep-hora">{t.hora}</span>}
           {(b || t.sentido === 'sale') && <span className={b ? 'dep-bultos' : 'dep-bultos sin'}><Icon name="box" size={15} />{b ? textoBultos(b) : 'Sin bultos'}</span>}
           {t.notas.length > 0 && <span className="dep-chat-hay" title={t.notas.join(' · ')}><Icon name="note" size={15} />Nota</span>}
@@ -409,8 +425,12 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
           <span><Icon name="calendar" size={16} />{fechaLarga(t.fecha)}{t.hora ? ` · ${t.hora}` : ''}</span>
           {(t.sentido === 'sale' || t.chofer || (t.tipo !== 'ingreso' && t.tipo !== 'ingreso_impresor')) &&
             <span><Icon name={t.retira_en_formas ? 'home' : 'truck'} size={16} />{t.retira_en_formas ? 'Lo retira el cliente' : t.chofer ? lindo(t.chofer) : 'Sin chofer asignado'}</span>}
-          {t.comercial && <span title="De qué comercial es el pedido"><Icon name="contact" size={16} />Comercial: {t.comercial}</span>}
-          {t.responsables.length > 0 && <span title="Quién lo tiene en Producción"><Icon name="printer" size={16} />Producción: {t.responsables.join(', ')}</span>}
+          {/* Con la foto de cada uno (Rodrigo 18/12/2026: «para que sea más visual»); sin foto, sus iniciales. */}
+          {t.comercial && <span className="dep-persona" title="De qué comercial es el pedido">Comercial:
+            <span className="user-inline"><Avatar name={t.comercial} photo={t.comercial_foto} size="xs" />{t.comercial}</span></span>}
+          {t.responsables.length > 0 && <span className="dep-persona" title="Quién lo tiene en Producción">Producción:
+            {(t.produccion?.length ? t.produccion : t.responsables.map((nombre) => ({ nombre, foto: null }))).map((p) =>
+              <span key={p.nombre} className="user-inline"><Avatar name={p.nombre} photo={p.foto} size="xs" />{p.nombre}</span>)}</span>}
           <Unidad u={t.unidad} />
         </div>
       </div>
@@ -426,6 +446,7 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
       {t.bocetos && t.bocetos.length > 0 && (
         <section className="dep-bocetos-gral" aria-label="Bocetos generales del PDV">
           <h3><Icon name="boceto" size={18} />Bocetos del PDV</h3>
+          {t.bocetos.some((b) => b.origen === 'conversacion') && <p className="dep-bocetos-nota">Los mandaron por la conversación del pedido y no están cargados en un producto.</p>}
           <BocetosLista lista={t.bocetos} conProducto />
         </section>
       )}
@@ -947,7 +968,9 @@ function BocetosLista({ lista, conProducto }: { lista: Boceto[]; conProducto?: b
               <span className="dep-boceto-mini">{esImagenBoceto(b) ? <img src={b.url} alt="" loading="lazy" /> : <MiniPdfBoceto url={b.url} />}</span>
               <span className="dep-boceto-txt">
                 <b>Boceto</b>
-                {conProducto && b.producto ? <span>{lindo(b.producto)}</span> : <span>Tocá para verlo</span>}
+                {conProducto && b.producto ? <span>{lindo(b.producto)}</span>
+                  : b.origen === 'conversacion' ? <span title={b.nombre}>De la conversación{b.enviado?.quien ? ` · ${b.enviado.quien.split(' ')[0]}` : ''}</span>
+                  : <span>Tocá para verlo</span>}
               </span>
             </button>
           </li>
@@ -1001,7 +1024,7 @@ function VisorBoceto({ b, onClose }: { b: Boceto; onClose: () => void }) {
     <div className="dep-visor-fondo" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div className="dep-visor" role="dialog" aria-modal="true" aria-label="Boceto">
         <div className="dep-visor-cab">
-          <b>{b.producto ? `Boceto · ${lindo(b.producto)}` : 'Boceto'}</b>
+          <b>{b.producto ? `Boceto · ${lindo(b.producto)}` : b.origen === 'conversacion' ? b.nombre.replace(/\.[a-z0-9]+$/i, '') : 'Boceto'}</b>
           <a className="dep-link" href={b.url} target="_blank" rel="noreferrer"><Icon name="external" size={16} />Abrir aparte</a>
           <BotonCerrar onClick={onClose} autoFocus />
         </div>

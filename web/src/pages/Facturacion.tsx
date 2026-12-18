@@ -158,7 +158,7 @@ function TablaValidacion({ p }: { p: NonNullable<Solicitud['propuesta']> }) {
         <div className="fact-row warn"><b>Traba nueva: {p.traba_nueva.titulo}</b>{p.traba_nueva.detalle && <div className="small">{p.traba_nueva.detalle}</div>}</div>
       )}
       {!p.traba_nueva && p.no_directa && <div className="fact-row warn small">No se emitió sola: {p.no_directa}</div>}
-      <table className="tabla-fact">
+      <table className="tabla-fact" data-sin-orden="datos de la factura (campo y valor), no es una lista">
         <tbody>
           {[...CAMPOS.filter(([k]) => t[k] != null && t[k] !== ''), ...extra.map(([k]) => [k, k] as [string, string])].map(([k, l]) => (
             <tr key={k}><th>{l}</th><td>{String(t[k])}</td></tr>
@@ -166,7 +166,7 @@ function TablaValidacion({ p }: { p: NonNullable<Solicitud['propuesta']> }) {
         </tbody>
       </table>
       {!!t.items?.length && (
-        <table className="tabla-fact">
+        <table className="tabla-fact" data-sin-orden="renglones de la factura, en el orden en que salen en la factura">
           <thead><tr><th>Producto</th><th className="num">Cant.</th><th className="num">Precio</th><th className="num">Subtotal</th></tr></thead>
           <tbody>
             {t.items.map((it, i) => (
@@ -176,7 +176,7 @@ function TablaValidacion({ p }: { p: NonNullable<Solicitud['propuesta']> }) {
           </tbody>
         </table>
       )}
-      <table className="tabla-fact">
+      <table className="tabla-fact" data-sin-orden="totales de la factura, en el orden del comprobante">
         <tbody>{TOTALES.filter(([k]) => t[k] != null).map(([k, l]) => <tr key={k} className={k === 'total' ? 'total' : ''}><th>{l}</th><td className="num">{plata(t[k])}</td></tr>)}</tbody>
       </table>
       {!!p.cambios_ficha?.length && (

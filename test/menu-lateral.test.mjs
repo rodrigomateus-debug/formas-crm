@@ -28,6 +28,8 @@ test('menú lateral: cada uno ordena y oculta lo suyo, solo lo que su perfil ve'
   // 17/12/2026: Logística entra a Empresas (solo proveedores e impresores); el resto del grupo CRM, no.
   assert.deepEqual(claves(l0, 'crm'), ['companies'], 'Logística ve Empresas y nada más del grupo CRM');
   assert.ok(claves(l0, 'operaciones').includes('choferes'));
+  // 18/12/2026: la pantalla «Proveedores e impresores» en el menú dice solo «Proveedores» (un renglón, como las demás).
+  assert.equal(l0.find((g) => g.clave === 'operaciones').secciones.find((s) => s.clave === 'proveedores').nombre, 'Proveedores');
 
   // Vera ordena y oculta.
   const r = await call('PUT', '/menu/crm', { orden: ['orders', 'deals', 'contacts', 'companies'], ocultos: ['companies'] }, como(vera));

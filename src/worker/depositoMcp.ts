@@ -21,7 +21,8 @@ export const DEPOSITO_TOOLS: Tool[] = [
       + 'como en el Cronograma (una por PDV, movimiento, día y lugar), con hora fijada, chofer o expreso, cliente, PDV, unidad, ★ evento, bultos '
       + 'anotados, anotaciones de Logística y sus productos (foto, cantidad, talles y, en lo que sale, si Producción ya lo terminó). Los bocetos del '
       + 'pedido (última versión de cada producto: tipo, versión, aprobado o no y `url` del archivo) van en `bocetos` del producto al que están atados, '
-      + 'y los generales en `bocetos` de la tarjeta. Sin montos, pago, '
+      + 'y los generales en `bocetos` de la tarjeta. Si a algún producto le falta el boceto y no hay generales, van como generales los adjuntos '
+      + 'de la conversación del pedido con «boceto» en el nombre (`origen: \'conversacion\'`, quién lo mandó en `enviado`). Sin montos, pago, '
       + 'vendedora ni dirección. `fecha` (AAAA-MM-DD) toma otro día como «hoy».',
     readOnly: true,
     ver: veDeposito,

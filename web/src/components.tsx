@@ -692,6 +692,12 @@ export function filterableProps(meta: Meta, type: ObjectType) {
 }
 
 export function optionsFor(meta: Meta, type: ObjectType, p: Property) {
+  // «Propietarios anteriores»: todos los usuarios, también los que ya no están en Formas (abajo), que es para quienes más sirve.
+  if (p.name === 'propietarios_anteriores' && (type === 'contact' || type === 'company')) {
+    const fuera = (u: Meta['users'][number]) => !u.active || !!u.deleted_at;
+    return [{ value: 'me', label: 'Yo' }, ...[...meta.users].sort((a, b) => Number(fuera(a)) - Number(fuera(b)) || a.name.localeCompare(b.name))
+      .map((u) => ({ value: String(u.id), label: fuera(u) ? `${u.name} (ya no está)` : u.name }))];
+  }
   if (p.type === 'owner') return [{ value: 'me', label: 'Yo' }, ...meta.users.filter((u) => !u.deleted_at).map((u) => ({ value: String(u.id), label: u.name }))];
   if (p.name === 'pipeline') return meta.pipelines.map((x) => ({ value: x.id, label: x.label }));
   if (p.name === 'dealstage') return meta.pipelines.flatMap((x) => x.stages.map((s) => ({ value: s.id, label: `${s.label} · ${x.label}` })));

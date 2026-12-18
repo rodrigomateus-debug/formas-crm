@@ -1738,7 +1738,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
             <TagChips meta={meta} ids={record.tags} />
             {type === 'order' ? <div className="preview-marcas">
               {record.props.hs_pipeline_stage ? <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} /> : null}
-              {record.props.tipo_de_pedido === 'EVENTO' && <span className="chip-evento">★ Evento</span>}
+              {record.props.tipo_de_pedido === 'EVENTO' && <span className="chip-evento con-icono"><Icon name="star" size={11} />Evento</span>}
             </div> : <div className="preview-sum">
               {summary.map(([k, v]) => <div key={k}><span className="muted">{k}:</span> {v}</div>)}
             </div>}
@@ -1810,32 +1810,33 @@ function PagoFinnegansCard({ record, onChange }: { record: CrmRecord; onChange: 
 // El saldo pendiente del pedido (Finnegans, sin IVA), en un recuadro con un color y un ícono por estado (pedido de Rodrigo
 // del 18/12/2026: «más claro, como en Pedidos; si pagó un anticipo, el porcentaje; colores bien distintivos»):
 // rojo «Debe todo» si no pagó nada, ámbar «Pagó el NN %» con su barra si pagó una parte (el anticipo), verde «Pagado»,
-// gris punteado sin dato de Finnegans (no saber no es estar pago) y gris «Pedido anulado». Mismas cuentas que la tarjeta
+// gris punteado sin dato de Finnegans (no saber no es estar pago) y gris «Pedido anulado». Un solo fondo de color, sin
+// franja ni ícono en círculo, y el segundo renglón solo cuando suma un dato (cuánto pagó, qué falta facturar). Mismas cuentas que la tarjeta
 // del tablero (cobroPedido y facturacionPedido en lib.tsx). En la vista previa y en el recuadro «Pago» de la ficha.
 const ETAPA_ENTREGADO = '1237498998', ETAPA_ANULADO = '3c85a297-e9ce-400b-b42e-9f16853d69d6';
 export function estadoSaldo(p: Record<string, any>): { estado: 'anulado' | 'sin-dato' | 'pagado' | 'total' | 'parcial' | 'debe'; icono: string; titulo: string; detalle: string; pct: number | null; facturar: string } {
   const num = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
   const saldo = num(p.saldo_pendiente_de_pago_mxn);
   const base = { pct: null as number | null, facturar: '' };
-  if (p.hs_pipeline_stage === ETAPA_ANULADO) return { ...base, estado: 'anulado', icono: 'x', titulo: 'Pedido anulado', detalle: 'No hay nada para cobrar.' };
-  if (saldo == null) return { ...base, estado: 'sin-dato', icono: 'history', titulo: 'Sin datos de Finnegans todavía', detalle: 'Todavía no sabemos si está pago.' };
-  if (saldo <= 0) return { ...base, estado: 'pagado', icono: 'check', titulo: 'Pagado', detalle: 'Sin saldo pendiente.' };
+  if (p.hs_pipeline_stage === ETAPA_ANULADO) return { ...base, estado: 'anulado', icono: 'x', titulo: 'Pedido anulado: nada para cobrar', detalle: '' };
+  if (saldo == null) return { ...base, estado: 'sin-dato', icono: 'history', titulo: 'Sin datos de Finnegans todavía', detalle: '' };
+  if (saldo <= 0) return { ...base, estado: 'pagado', icono: 'check', titulo: 'Pagado', detalle: '' };
   // «sin facturar» solo si no se facturó nada; con una factura parcial (por ejemplo el anticipo), dice que falta el resto
   // (07/12/2026: el 31904 tenía la factura del anticipo y decía «sin facturar»).
   const f = facturacionPedido(p);
   const facturar = !f ? '' : f.estado === 'sin_facturar' ? 'Todavía sin facturar.' : f.falta >= saldo - 1 ? 'Facturado en parte: falta facturar el saldo.' : `Falta facturar ${fmtMoney(f.falta)}.`;
   const c = cobroPedido(p);
   if (!c) return { ...base, facturar, estado: 'debe', icono: 'alert', titulo: `Debe ${fmtMoney(saldo)}`, detalle: '' };
-  if (!c.parcial) return { pct: 0, facturar, estado: 'total', icono: 'alert', titulo: `Debe todo: ${fmtMoney(saldo)}`, detalle: 'No pagó nada todavía.' };
+  if (!c.parcial) return { ...base, facturar, estado: 'total', icono: 'alert', titulo: `Debe todo: ${fmtMoney(saldo)}`, detalle: '' };
   return { pct: c.pct, facturar, estado: 'parcial', icono: 'timer', titulo: `Pagó el ${c.pct} % · debe ${fmtMoney(saldo)}`, detalle: `Ya pagó ${fmtMoney(c.pagado)} de ${fmtMoney(c.total)}.` };
 }
 function SaldoPedido({ record, onListo, sinTitulo }: { record: CrmRecord; onListo?: () => void; sinTitulo?: boolean }) {
   const e = estadoSaldo(record.props);
   return (
     <div className={`saldo-caja s-${e.estado}`} data-estado={e.estado}>
-      {!sinTitulo && <div className="saldo-caja-head"><span>Saldo pendiente</span><span className="de">Finnegans, sin IVA</span>
+      {!sinTitulo && <div className="saldo-caja-head"><span title="De Finnegans, sin IVA: lo facturado que falta cobrar más lo que falta facturar.">Saldo pendiente</span>
         {onListo && e.estado !== 'anulado' && <BotonSincronizar chico id={record.id} onListo={onListo} />}</div>}
-      <div className="saldo-caja-main"><span className="ic"><Icon name={e.icono} size={15} /></span><b>{e.titulo}</b></div>
+      <div className="saldo-caja-main"><Icon name={e.icono} size={16} /><b>{e.titulo}</b></div>
       {e.pct != null && <div className="saldo-barra" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={e.pct} aria-label={`Pagó el ${e.pct} %`}><i style={{ width: `${e.pct}%` }} /></div>}
       {(e.detalle || e.facturar) && <div className="saldo-caja-det">{[e.detalle, e.facturar].filter(Boolean).join(' ')}</div>}
     </div>

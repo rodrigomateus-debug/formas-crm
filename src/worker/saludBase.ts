@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
 import { now } from './env';
 import { requireRole } from './auth';
-import { LIMITE_BYTES, evaluarBase, pisadas, consultaParaPlan, tablasRecorridas, type Consulta, type Corrida, type Historia, type Informe, type Sobrecargas } from './saludBaseCalc';
+import { probarIntegraciones } from './saludIntegraciones';
+import { LIMITE_BYTES, evaluarBase, pisadas, consultaParaPlan, tablasRecorridas, type Consulta, type Corrida, type Historia, type Informe, type Sobrecargas, type Externo } from './saludBaseCalc';
 
 export { LIMITE_BYTES };
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
@@ -108,6 +109,18 @@ function resumenCorridas(cs: Corrida[]) {
   }));
 }
 
+function externoDe(x: any): Externo | undefined {
+  if (!x || typeof x !== 'object') return undefined;
+  const fecha = (v: unknown) => (typeof v === 'string' && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+  return {
+    health: x.health ? { status: typeof x.health.status === 'number' ? x.health.status : corto(x.health.status, 80), ms: num(x.health.ms) } : null,
+    certVence: fecha(x.certVence), cfTokenVence: fecha(x.cfTokenVence),
+    workflows: (Array.isArray(x.workflows) ? x.workflows : []).slice(0, 10).map((w: any) => ({
+      nombre: corto(w?.nombre, 60), at: fecha(w?.at), conclusion: w?.conclusion ? corto(w.conclusion, 30) : null, ultimoBien: fecha(w?.ultimoBien),
+    })),
+  };
+}
+
 function sobrecargasDe(x: any): Sobrecargas {
   const arr = (v: unknown) => (Array.isArray(v) ? v : []);
   return {
@@ -163,6 +176,8 @@ saludBaseApi.post('/salud/base', async (c) => {
     problemas: (Array.isArray(b.problemas) ? b.problemas : []).slice(0, 10).map((p: unknown) => corto(p, 300)),
     corrida: b.corrida ? corto(b.corrida, 300) : null, filas,
     sobrecargas: sobrecargasDe(b.sobrecargas),
+    integraciones: await probarIntegraciones(c.env).catch(() => []),
+    externo: externoDe(b.externo),
     worker: {
       medido: !!b.worker?.medido, cpuP50: num(b.worker?.cpuP50), cpuP99: num(b.worker?.cpuP99),
       porEstado: (Array.isArray(b.worker?.porEstado) ? b.worker.porEstado : []).slice(0, 20)

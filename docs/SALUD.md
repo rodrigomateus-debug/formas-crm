@@ -131,7 +131,13 @@ carga») por una carga masiva del conector. Eligió hacerlo en tres PRs:
    integración), dónde y quién; el workflow lo lee con la API SQL de Cloudflare. También lee del Worker los pedidos por
    estado (cortados por CPU o memoria, excepciones) y el CPU p50/p99, y el Hub avisa si las tareas programadas no
    corren hace 25 minutos.
-3. **Freno del conector y prueba de índices** (pendiente, PR E del plan unificado).
+3. **Integraciones y lo que se ve desde afuera** (PR B): el Hub prueba una vez por día cada conexión con la llamada más
+   barata que confirma la clave, sin cambiar nada (`saludIntegraciones.ts`): Finnegans (y si la última lectura falló),
+   Google (cuenta de servicio y si Gmail se lee), Darwin (que la suscripción siga apuntando al Hub), Amazon SES (estado
+   de la cuenta y cuota del día), Claude, ElevenLabs (caracteres del mes), ClickUp y los tokens de GitHub (y cuándo
+   vencen). El workflow mira desde afuera que `hub.formas.ar/health` conteste, el certificado, el vencimiento del token
+   de Cloudflare y las últimas corridas de «Probar y publicar», «Respaldo de la base» y «Prueba de humo».
+4. **Freno del conector y prueba de índices** (pendiente, PR E del plan unificado).
 
 El 17/12/2026 Rodrigo amplió el pedido: «al ser un sistema integral para toda la empresa nunca debería dejar de funcionar…
 ponerle un porcentaje de probabilidad de crasheo». El plan unificado (PRs A a F) suma integraciones y vencimientos (B),
@@ -159,6 +165,12 @@ un aviso inmediato cada 10 minutos (F).
 | Pedidos con error sin atrapar | 0,5 % | 2 % |
 | CPU del 1 % más pesado | 1 s | 10 s |
 | Tareas programadas sin correr | — | 25 minutos |
+| Conexión que no anda | si no frena el trabajo | Finnegans, Google, Darwin o el agente de facturación |
+| Clave por vencer | menos de 14 días | menos de 3 |
+| hub.formas.ar no contesta 200 / tarda más de 3 s | lento | no contesta |
+| Certificado o token de Cloudflare por vencer | menos de 14 días | menos de 3 |
+| Última publicación fallida | — | sí |
+| Último respaldo bueno | más de 36 h | más de 72 h |
 | Informe viejo o algo que no se pudo medir | sí | — |
 
 Cada aviso trae un `arreglo` sugerido. Se ve en Configuración → Salud del Hub → «Solidez de la base» (con el detalle de

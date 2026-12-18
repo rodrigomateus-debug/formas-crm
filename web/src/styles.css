@@ -4344,3 +4344,7 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 .aviso-guardando-punto { width: 8px; height: 8px; border-radius: 50%; background: var(--ui-positive); animation: aviso-guardando-latido 1.2s ease-in-out infinite; }
 @keyframes aviso-guardando-latido { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .aviso-guardando-punto { animation: none; } }
+/* Tablas de los tableros (.dir-tabla, Inicio de Dirección y de Producción): el botón de ordenar con el margen del tablero. */
+.dir-tabla th:has(> .th-orden) { padding: 0; }
+.dir-tabla th > .th-orden { padding: 4px 6px; min-height: 0; }
+.dir-tabla th.num > .th-orden { justify-content: flex-end; width: 100%; box-sizing: border-box; }

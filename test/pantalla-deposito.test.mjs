@@ -32,7 +32,17 @@ async function api(method, path, body, headers = {}) {
   assert.ok(res.ok, `${method} ${path}: ${res.status} ${t}`);
   return t ? JSON.parse(t) : null;
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+// `wrangler d1 execute` abre la misma base local que el servidor de prueba: si el servidor justo está escribiendo (tareas de
+// fondo), SQLite contesta «database is locked». Se reintenta unas veces en vez de fallar (CI del 18/12/2026).
+const sql = (command) => {
+  for (let i = 0; ; i++) {
+    try { return execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' }); }
+    catch (e) {
+      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
+    }
+  }
+};
 
 // Un PDV con sus productos; `entra`: llega del proveedor ese día; si no, se entrega ese día.
 async function pdv(cliente, npdv, productos, entra) {
@@ -99,6 +109,10 @@ test('Depósito: la tarjeta abierta no se monta ni se sale, en el celular y en l
   boceto(pUno, 'Set de asado de madera');
   boceto(pVarios, 'Mochila');
   const pdfGeneral = boceto(pSale, null, 'application/pdf');
+  // Quién lo tiene en Producción (18/12/2026): una persona de ClickUp con foto, para ver «Comercial» y «Producción» con fotito.
+  const CU = 700000000 + (Date.now() % 100000000);
+  sql(`INSERT OR REPLACE INTO clickup_personas (clickup_id, nombre, foto) VALUES (${CU}, 'Prod Pantalla ${RUN}', '${CRM}/foto-prueba-${RUN}.png')`);
+  sql(`UPDATE produccion SET asignados = '[${CU}]' WHERE es_pdv = 1 AND record_id = ${pSale}`);
   // Variantes ya controladas: en lo que sale, uno OK; en lo que entra, uno con menos de los esperados (queda con problema).
   const dia = await api('GET', `/deposito/dia?fecha=${DIA}`, undefined, D);
   const tSale = dia.tarjetas.find((x) => x.pdv === sale), tVarios = dia.tarjetas.find((x) => x.pdv === varios);
@@ -113,15 +127,31 @@ test('Depósito: la tarjeta abierta no se monta ni se sale, en el celular y en l
     await p.route('**/api/deposito/dia', (r) => r.continue({ url: `${CRM}/api/deposito/dia?fecha=${DIA}` }));
     await p.route('**/api/deposito/bocetos/*', (r) => (r.request().url().endsWith(`/${pdfGeneral}`)
       ? r.fulfill({ status: 200, contentType: 'application/pdf', body: PDF }) : r.fulfill({ status: 200, contentType: 'image/png', body: PNG })));
+    await p.route(`**/foto-prueba-${RUN}.png`, (r) => r.fulfill({ status: 200, contentType: 'image/png', body: PNG }));
     await p.goto(`${CRM}/`);
     for (const [cliente, sentido, abrirBultos] of [[`Uno ${RUN}`, 'Entra', true], [`Varios ${RUN}`, 'Entra', true], [`Sale ${RUN}`, 'Sale', true]]) {
       await p.locator('.dep-sentido', { hasText: new RegExp(sentido, 'i') }).click();
+      if (cliente.startsWith('Varios')) {
+        // La fila (Rodrigo 18/12/2026): primero el N° de PDV, bien grande; después el cliente, y cuántos ítems y unidades.
+        const fila = p.locator('.dep-fila', { hasText: cliente }).first();
+        assert.equal((await fila.locator('.dep-fila-pdv-n').innerText()).trim(), varios, `${nombre}: el N° de PDV`);
+        assert.match(await fila.locator('.dep-fila-cant').innerText(), /^4 ítems · 280 productos$/, `${nombre}: ítems y total`);
+        const orden = await fila.evaluate((f) => ['.dep-fila-pdv', '.dep-fila-titulo', '.dep-fila-cant'].map((c) => f.querySelector(c).getBoundingClientRect().top));
+        assert.ok(orden[0] < orden[1] && orden[1] < orden[2], `${nombre}: PDV, cliente y cantidades en ese orden (${orden})`);
+        const tam = await fila.evaluate((f) => [f.querySelector('.dep-fila-pdv-n'), f.querySelector('.dep-fila-titulo')].map((e) => parseFloat(getComputedStyle(e).fontSize)));
+        assert.ok(tam[0] > tam[1], `${nombre}: el PDV más grande que el cliente`);
+      }
       await p.locator('.dep-fila', { hasText: cliente }).first().click();
       await p.locator('.dep-producto').first().waitFor();
       const donde = `${nombre}, ${cliente}`;
       // Los bocetos: en su producto, o arriba como «Bocetos del PDV».
       if (cliente.startsWith('Sale')) {
         assert.equal(await p.locator('.dep-bocetos-gral .dep-boceto').count(), 1, `${donde}: el boceto general`);
+        // Comercial y Producción, cada uno con su foto (o sus iniciales): la de Producción es una imagen.
+        const personas = p.locator('.dep-det-datos .dep-persona');
+        assert.equal(await personas.count(), 2, `${donde}: Comercial y Producción`);
+        assert.equal(await personas.nth(1).locator('.avatar img').count(), 1, `${donde}: la foto de quien lo tiene en Producción`);
+        assert.equal(await personas.nth(0).locator('.avatar').count(), 1, `${donde}: la fotito de la comercial`);
         // Al tocarlo, el visor con el PDF entero (las dos hojas), sin «aprobado» a la vista; se cierra con la X.
         await p.locator('.dep-bocetos-gral .dep-boceto').click();
         await p.locator('.dep-visor .boceto-paginas canvas').nth(1).waitFor();

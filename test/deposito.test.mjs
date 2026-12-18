@@ -249,6 +249,17 @@ test('perfil Depósito: control por producto, cuántos llegaron, bultos y verifi
   const yaLlego = await conTaza();
   assert.equal(yaLlego.productos.find((p) => p.id === taza.id).hecho, true);
   assert.ok(yaLlego.comercial, 'muestra de qué comercial es el pedido');
+  // Comercial y Producción con su foto (Rodrigo 18/12/2026): la pantalla del Depósito no tiene la lista de usuarios.
+  // Una persona de Producción con usuario (la foto de su cuenta) y otra solo de ClickUp (la foto de ClickUp).
+  const CU = 800000000 + (Date.now() % 100000000);
+  sql(`UPDATE users SET photo_url = 'https://ejemplo.test/comercial.png' WHERE id = (SELECT owner_id FROM records WHERE id = ${pedido.id})`);
+  sql(`UPDATE users SET photo_url = 'https://ejemplo.test/pepe.png' WHERE id = ${pepe.id}`);
+  sql(`INSERT OR REPLACE INTO clickup_personas (clickup_id, nombre, foto, user_id) VALUES (${CU}, 'Pepe ClickUp', NULL, ${pepe.id}), (${CU + 1}, 'Sole Foto ${RUN}', 'https://ejemplo.test/sole.png', NULL)`);
+  sql(`UPDATE produccion SET asignados = '[${CU},${CU + 1}]' WHERE task_id = '${P}'`);
+  const conFotos = await conTaza();
+  assert.equal(conFotos.comercial_foto, 'https://ejemplo.test/comercial.png');
+  assert.deepEqual(conFotos.produccion, [{ nombre: pepe.name, foto: 'https://ejemplo.test/pepe.png' }, { nombre: `Sole Foto ${RUN}`, foto: 'https://ejemplo.test/sole.png' }]);
+  assert.deepEqual(conFotos.responsables, [pepe.name, `Sole Foto ${RUN}`], 'los nombres siguen como antes (conector)');
   assert.equal((await ctl({ tarjeta: entra.clave, producto: taza.id, estado: null })).data.control, null);
   assert.equal((await conTaza()).productos.find((p) => p.id === taza.id).hecho, false);
   // Si llegaron menos, queda como problema (sin foto: es una diferencia de cantidad) y avisa en el chat interno.

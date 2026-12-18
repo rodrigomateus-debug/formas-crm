@@ -253,7 +253,7 @@ function EditorDirecciones({ orderId, datos, varias: variasIn, onClose, onSaved 
           <h3>Qué va a cada dirección</h3>
           {!datos.productos.length
             ? <div className="muted small">El pedido todavía no tiene productos (llegan de Finnegans o de ClickUp). Las direcciones se guardan igual; el reparto, cuando estén.</div>
-            : <div className="table-wrap"><table className="grid reparto-tabla">
+            : <div className="table-wrap"><table className="grid reparto-tabla" data-sin-orden="formulario de reparto: productos en el orden del pedido, con los talles bajo su prenda">
               <thead><tr><th className="nosort">Producto</th><th className="nosort num">Pedido</th>
                 {filas.map((f, i) => <th key={f.key} className="nosort num" title={f.retira ? `Retira en Formas: ${baseDe(f.retira)?.nombre ?? ''}` : f.texto}>{f.retira ? `Retira (${i + 1})` : `Dirección ${i + 1}`}
                   <button className="link-btn small" style={{ display: 'block', marginLeft: 'auto' }} onClick={() => restoA(f.key)} title="Pasar acá todo lo que falta repartir">+ lo que falta</button></th>)}

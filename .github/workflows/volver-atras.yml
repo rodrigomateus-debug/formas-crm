@@ -1,0 +1,52 @@
+# Volver a la versión anterior del Hub (Salud del Hub, publicaciones seguras; pedido de Rodrigo del 17/12/2026: «nunca
+# debería dejar de funcionar»; docs/SALUD.md).
+#
+# Si una publicación rompe algo, esto vuelve a poner en hub.formas.ar la versión anterior del Worker (o la que se elija)
+# en unos segundos, sin esperar a que se arregle y se vuelva a publicar. La base NO vuelve atrás: por eso las migraciones
+# tienen que ser compatibles con el código anterior (test/migraciones-seguras.test.mjs). Para volver la base a un minuto
+# anterior está el Time Travel de D1 (`npx wrangler d1 time-travel restore`), que es otra cosa y borra lo cargado después.
+#
+# Se usa a mano: GitHub → Actions → «Volver a la versión anterior» → Run workflow, con el motivo. Después, arreglar en un
+# PR: la próxima publicación de main vuelve a poner el código nuevo.
+name: Volver a la versión anterior
+
+on:
+  workflow_dispatch:
+    inputs:
+      motivo:
+        description: 'Por qué se vuelve atrás (queda en Cloudflare)'
+        required: true
+      version:
+        description: 'Id de la versión a la que volver (vacío: la anterior)'
+        required: false
+
+concurrency:
+  group: publicar-hub
+  cancel-in-progress: false
+
+jobs:
+  volver:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Versiones publicadas (las últimas)
+        run: npx wrangler deployments list 2>/dev/null | tail -40
+      - name: Volver
+        env:
+          MOTIVO: ${{ inputs.motivo }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$VERSION" ]; then npx wrangler rollback "$VERSION" --message "$MOTIVO" -y; else npx wrangler rollback --message "$MOTIVO" -y; fi
+      - name: Que conteste
+        run: |
+          sleep 20
+          curl -sf "${{ vars.CRM_URL }}/health" && echo " · el Hub contesta" || (echo "El Hub no contesta después de volver atrás"; exit 1)

@@ -7,6 +7,11 @@ se edita desde ahí.
 
 ## Cómo se trabaja: de a poco, con ClickUp como fuente de verdad
 
+> **Desde el 10/12/2026 la réplica a ClickUp está apagada** y el Hub es la fuente de Producción. El 18/12/2026 se sacó
+> el botón «Qué se edita acá» (pedido de Rodrigo: ya no se usa ClickUp): la réplica no se vuelve a prender ni desde la
+> pantalla ni desde el conector (`PUT /produccion/config` con `replica_clickup: true` da 409; solo en local, para las
+> pruebas). El código de ClickUp sigue estando. Lo que sigue en esta sección es cómo era antes.
+
 - **Arranca con Formas Shop.** Ceci trabaja los PDV del Shop desde el CRM; si anda bien, se suma Corporate. Las
   unidades que se editan desde el CRM las elige un administrador («Qué se edita acá», arriba a la derecha de la
   pantalla; settings `produccion`, por defecto `["FORMAS SHOP"]`). Las otras se ven igual, pero se siguen editando en
@@ -354,7 +359,6 @@ hay que actualizarlo ahí. Para leer, también se reconoce por el nombre.
 ## Lo que sigue
 
 - El calendario ya está: es la pestaña Cronograma ([CRONOGRAMA.md](CRONOGRAMA.md)).
-- Si se suma Corporate: tildarlo en «Qué se edita acá».
 
 ## Vistas, filtros por columna y fechas
 

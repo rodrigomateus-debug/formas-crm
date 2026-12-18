@@ -312,10 +312,15 @@ test('conector: producción, con los perfiles de la pantalla', async () => {
   // Editar en lote: Logística no edita (403, como la pantalla); Producción, lo mismo que la pantalla.
   await igual(await deLu('produccion_editar_lote', { tareas: [`no-existe-${RUN}`], campo: 'estado', valor: 'pdv' }), 'POST', '/produccion/lote', { tareas: [`no-existe-${RUN}`], campo: 'estado', valor: 'pdv' }, lu);
   await igual(await deSole('produccion_editar_lote', { tareas: [], campo: 'estado', valor: 'pdv' }), 'POST', '/produccion/lote', { tareas: [], campo: 'estado', valor: 'pdv' }, sole);
-  // La configuración (y la réplica a ClickUp): Producción la mira; cambiarla es de administradores.
+  // La configuración (y la réplica a ClickUp): Producción la mira. Desde el 18/12/2026 el conector ya no la cambia (se sacó
+  // el botón «Qué se edita acá»): lo que se le pase se ignora y devuelve lo mismo que la pantalla.
   const cfg = await deSole('produccion_config', {});
   assert.equal(typeof cfg.structuredContent.replica_clickup, 'boolean');
-  await igual(await deSole('produccion_config', { replica_clickup: false }), 'PUT', '/produccion/config', { replica_clickup: false }, sole);
+  const antesCfg = (await call('GET', '/produccion/config')).data;
+  const ignorado = await deSole('produccion_config', { replica_clickup: !antesCfg.replica_clickup, unidades: [] });
+  assert.equal(ignorado.isError, undefined, ignorado.content?.[0]?.text);
+  assert.deepEqual(ignorado.structuredContent, antesCfg);
+  assert.deepEqual((await call('GET', '/produccion/config')).data, antesCfg, 'el conector no la cambia');
 });
 
 // PR 5 del plan: los tableros por el conector (Inicio, Dirección, Inicio de Producción, Rendimiento), con los mismos números y permisos.

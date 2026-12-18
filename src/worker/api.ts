@@ -2231,7 +2231,14 @@ api.get('/produccion', async (c) => {
 api.get('/produccion/config', async (c) => c.json(await produccionConfig(c.env.DB)));
 api.put('/produccion/config', async (c) => {
   requireRole(c.get('ctx'), 'admin');
-  return c.json(await guardarProduccionConfig(c.env.DB, await c.req.json()));
+  const cambio = await c.req.json<Record<string, unknown>>();
+  // La réplica a ClickUp está apagada desde el 10/12/2026 y ya no se usa ClickUp (Rodrigo, 18/12/2026): no se vuelve a
+  // prender, ni desde la pantalla ni desde el conector. Solo en local (DEV_USER_EMAIL) las pruebas la prenden para
+  // probar el código de ClickUp, que sigue estando.
+  if (cambio?.replica_clickup === true && !c.env.DEV_USER_EMAIL && !(await replicaClickup(c.env.DB))) {
+    throw new HttpError(409, 'La réplica a ClickUp está apagada y no se vuelve a prender: Producción se maneja solo en el Hub.');
+  }
+  return c.json(await guardarProduccionConfig(c.env.DB, cambio));
 });
 // «Traer pedidos nuevos» (produccionSincro.ts): los pedidos de venta nuevos de Finnegans y sus PDV, ya. Administradores y
 // Producción (no los de solo lectura); para todos juntos, una vez cada 2 minutos y hasta 15 por hora.

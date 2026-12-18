@@ -51,5 +51,8 @@ Solo si no es una lista: el detalle de una factura, una tabla dentro de un mail,
 cuadro de pocos números fijos. Se marca en el `<table>` con `data-sin-orden="motivo"`, con el motivo escrito. Cualquier
 otra tabla sin orden hace fallar `test/tablas-regla.test.mjs`.
 
-Las tablas que existían el 17/12/2026 y todavía no cumplen están en `PENDIENTES` de esa prueba, con su tanda. Esa lista
-solo se achica: al arreglar una tabla se baja su número, y una tabla nueva nunca entra ahí.
+Las tablas que existían el 17/12/2026 se arreglaron en tres tandas (#402, #409 y la tanda 3), y `PENDIENTES` de esa prueba
+quedó vacía. Una tabla nueva nunca entra ahí: se ordena o lleva `data-sin-orden` con su motivo.
+
+Los tableros (Inicio de Dirección y de Producción, Rendimiento) ordenan sus rankings como cualquier lista, sin buscador ni
+total abajo: el total ya está en la fila «Total» o en los números de arriba.

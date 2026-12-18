@@ -16,16 +16,9 @@ import { join, relative } from 'node:path';
 
 const RAIZ = new URL('../web/src/', import.meta.url).pathname;
 
-// Tablas que todavía no se ordenan (las tandas 1 y 2 ya están hechas), por archivo: cuántas y en qué tanda se arreglan (docs/TABLAS.md).
-const PENDIENTES = {
-  'pages/Rendimiento.tsx': { tablas: 2, tanda: 3 },
-  'pages/InicioDireccion.tsx': { tablas: 4, tanda: 3 },
-  'pages/InicioProduccion.tsx': { tablas: 3, tanda: 3 },
-  'pages/Cronograma.tsx': { tablas: 1, tanda: 3 },
-  'pages/Direcciones.tsx': { tablas: 1, tanda: 3 },
-  'pages/Facturacion.tsx': { tablas: 3, tanda: 3 },
-  'pages/EditorMail.tsx': { tablas: 1, tanda: 3 },
-};
+// Tablas que todavía no se ordenan, por archivo: cuántas y en qué tanda se arreglan (docs/TABLAS.md). Con la tanda 3
+// (17/12/2026) quedó vacía: desde ahora toda tabla se ordena o dice por qué no, y esta lista no vuelve a crecer.
+const PENDIENTES = {};
 
 // Listas que ordenan en el servidor, con el orden guardado en la vista (se reconocen por cómo llaman al orden).
 const ORDEN_EN_SERVIDOR = { 'pages/ObjectIndex.tsx': /sortBy\(/, 'pages/Produccion.tsx': /onOrden\(/ };

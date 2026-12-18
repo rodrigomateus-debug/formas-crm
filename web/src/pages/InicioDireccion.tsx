@@ -8,6 +8,7 @@ import { usePeriodo, corto, pct, plural } from './Periodo';
 import { SinRespuestaInicio } from './Consultas';
 import { NcInicio } from './NcNumeros';
 import { EosComercial } from './Eos';
+import { ThCol, useOrden } from '../tablas';
 
 // Inicio de Dirección (pedido de Rodrigo del 18/11/2026; src/worker/direccion.ts). Para los usuarios marcados «Dirección»:
 // resultados de todo el equipo en el período elegido, sin tareas. Arriba los números del período; después ganado por
@@ -48,6 +49,20 @@ export default function InicioDireccion() {
   // Vendedoras con pedidos sin negocio pero sin ganados en el período: también van en la tabla.
   const filasGanado: Ganado[] = [...(d?.ganado ?? []), ...(sueltos?.por_duenio ?? []).filter((x) => !d?.ganado.some((g) => g.owner_id === x.owner_id))
     .map((x) => ({ owner_id: x.owner_id, n: 0, monto: 0, pedidos: 0, pedidos_monto: 0, sin_pedido: 0 }))];
+  // Rankings (regla de tablas, tanda 3): arrancan como vienen (de mayor a menor) y se ordenan por cualquier columna.
+  const nombreDe = (id: number | null) => meta.users.find((x) => x.id === id)?.name ?? null;
+  const ganado = useOrden(filasGanado, {
+    vendedora: (g) => nombreDe(g.owner_id), negocios: (g) => g.n, ganado: (g) => g.monto, pedidos: (g) => g.pedidos,
+    monto_pedidos: (g) => g.pedidos_monto, sin_negocio: (g) => sueltosDe(g.owner_id)?.n ?? null,
+  }, null, 'direccion-ganado');
+  const motivos = useOrden(d?.perdidos ?? [], {
+    motivo: (l) => l.motivo, negocios: (l) => l.n, monto: (l) => l.monto,
+  }, null, 'direccion-motivos');
+  const ranking = useOrden(empresas, {
+    empresa: (e) => e.name, oportunidades: (e) => e.oportunidades, monto_oport: (e) => e.oportunidades_monto, ganados: (e) => e.ganados,
+    monto_ganado: (e) => e.ganados_monto, perdidos: (e) => e.perdidos, conversion: (e) => (e.ganados + e.perdidos ? e.ganados / (e.ganados + e.perdidos) : null),
+    ticket: (e) => (e.ganados ? e.ganados_monto / e.ganados : null), abiertos: (e) => e.abiertos_monto || null,
+  }, null, 'direccion-empresas');
 
   return (
     <div className="content">
@@ -81,8 +96,11 @@ export default function InicioDireccion() {
         <div className="panel">
           <div className="panel-head"><h2>Ganado por vendedora</h2><span className="small muted" title="Pedidos (no anulados) asociados a los negocios ganados en el período">negocios / pedidos</span></div>
           <div className="panel-body" style={{ overflowX: 'auto' }}>
-            {filasGanado.length ? <table className="dir-tabla"><tbody>
-              {filasGanado.map((g) => {
+            {filasGanado.length ? <table className="dir-tabla">
+              <thead><tr><ThCol col="vendedora" orden={ganado.orden} onOrden={ganado.setOrden}>Vendedora</ThCol><ThCol col="negocios" orden={ganado.orden} onOrden={ganado.setOrden} className="num">Negocios</ThCol><ThCol col="ganado" orden={ganado.orden} onOrden={ganado.setOrden} className="num">Ganado</ThCol><th />
+                <ThCol col="pedidos" orden={ganado.orden} onOrden={ganado.setOrden} className="num">Pedidos</ThCol><ThCol col="monto_pedidos" orden={ganado.orden} onOrden={ganado.setOrden} className="num">Monto pedidos</ThCol><ThCol col="sin_negocio" orden={ganado.orden} onOrden={ganado.setOrden} className="num">Sin negocio</ThCol></tr></thead>
+              <tbody>
+              {ganado.filas.map((g) => {
                 const suelto = sueltosDe(g.owner_id);
                 const descuadre = g.sin_pedido > 0 || Math.abs(g.pedidos_monto - g.monto) > Math.max(1, g.monto * 0.01);
                 return (
@@ -124,7 +142,7 @@ export default function InicioDireccion() {
             return (
               <div key={e.id} className="dir-embudo">
                 <div className="row"><b className="grow">{e.label}</b><span className="small num">{plural(e.creados, 'negocio', 'negocios')} · {fmtMoney(e.monto) || '$ 0'}</span></div>
-                {e.creados ? <table className="dir-tabla">
+                {e.creados ? <table className="dir-tabla" data-sin-orden="las etapas van en el orden del embudo">
                   <thead><tr><th>Etapa</th><th /><th className="num">Negocios</th><th className="num">Monto</th><th className="num" title="Sobre los que entraron a la primera etapa">Del total</th><th className="num" title="Sobre la etapa anterior">Vs. ant.</th></tr></thead>
                   <tbody>
                     {e.etapas.map((s, i) => (
@@ -153,8 +171,10 @@ export default function InicioDireccion() {
         <div className="panel">
           <div className="panel-head"><h2>Motivos de pérdida</h2><span className="small muted">{plural(perdidos, 'negocio', 'negocios')} · {fmtMoney(k?.perdidos_monto ?? 0) || '$ 0'}</span></div>
           <div className="panel-body">
-            {d?.perdidos.length ? <table className="dir-tabla"><tbody>
-              {d.perdidos.map((l) => (
+            {d?.perdidos.length ? <table className="dir-tabla">
+              <thead><tr><ThCol col="motivo" orden={motivos.orden} onOrden={motivos.setOrden}>Motivo</ThCol><th /><ThCol col="negocios" orden={motivos.orden} onOrden={motivos.setOrden} className="num">Negocios</ThCol><th className="num" title="Sobre el total de perdidos">%</th><ThCol col="monto" orden={motivos.orden} onOrden={motivos.setOrden} className="num">Monto</ThCol></tr></thead>
+              <tbody>
+              {motivos.filas.map((l) => (
                 <tr key={l.motivo ?? 'x'}><td>{l.motivo ?? <span className="muted">Sin motivo cargado</span>}</td>
                   <td style={{ width: '30%' }}><span className="dir-barra"><i style={{ width: `${perdidos ? (l.n / perdidos) * 100 : 0}%` }} /></span></td>
                   <td className="num">{l.n}</td><td className="num muted small">{pct(perdidos ? l.n / perdidos : null)}</td><td className="num">{fmtMoney(l.monto) || '$ 0'}</td></tr>
@@ -180,9 +200,12 @@ export default function InicioDireccion() {
         <div className="panel-head"><h2>Ranking de ventas por empresa</h2><span className="small muted">{empresas.length ? `${empresas.length}${empresas.length >= 60 ? '+' : ''} empresas` : ''}</span></div>
         <div className="panel-body" style={{ overflowX: 'auto' }}>
           {empresas.length ? <table className="dir-tabla dir-empresas">
-            <thead><tr><th>#</th><th>Empresa</th><th className="num">Oportunidades</th><th className="num">Monto oport.</th><th className="num">Ganados</th><th className="num">Monto ganado</th><th className="num">Perdidos</th><th className="num">Conversión</th><th className="num">Ticket prom.</th><th className="num">Abiertos</th></tr></thead>
+            <thead><tr><th title="Puesto en el orden elegido">#</th><ThCol col="empresa" orden={ranking.orden} onOrden={ranking.setOrden}>Empresa</ThCol><ThCol col="oportunidades" orden={ranking.orden} onOrden={ranking.setOrden} className="num">Oportunidades</ThCol>
+              <ThCol col="monto_oport" orden={ranking.orden} onOrden={ranking.setOrden} className="num">Monto oport.</ThCol><ThCol col="ganados" orden={ranking.orden} onOrden={ranking.setOrden} className="num">Ganados</ThCol><ThCol col="monto_ganado" orden={ranking.orden} onOrden={ranking.setOrden} className="num">Monto ganado</ThCol>
+              <ThCol col="perdidos" orden={ranking.orden} onOrden={ranking.setOrden} className="num">Perdidos</ThCol><ThCol col="conversion" orden={ranking.orden} onOrden={ranking.setOrden} className="num">Conversión</ThCol><ThCol col="ticket" orden={ranking.orden} onOrden={ranking.setOrden} className="num">Ticket prom.</ThCol>
+              <ThCol col="abiertos" orden={ranking.orden} onOrden={ranking.setOrden} className="num" titulo="Ordenar por el monto abierto">Abiertos</ThCol></tr></thead>
             <tbody>
-              {(todasEmpresas ? empresas : empresas.slice(0, 15)).map((e, i) => (
+              {(todasEmpresas ? ranking.filas : ranking.filas.slice(0, 15)).map((e, i) => (
                 <tr key={String(e.cid)}>
                   <td className="muted">{i + 1}</td>
                   <td className="ellipsis" style={{ maxWidth: 260 }}>{e.cid ? <Link to={recordUrl('company', e.cid)}>{e.name || 'Empresa sin nombre'}</Link> : <span className="muted">Sin empresa</span>}</td>

@@ -19,6 +19,17 @@ const tipoDe = (t: unknown) => String(t ?? 'company');
 
 export const FICHA_TOOLS: Tool[] = [
   {
+    name: 'propietarios_anteriores',
+    description: 'Quiénes tuvieron un contacto o una empresa antes que su propietario de hoy (propiedad «Propietarios anteriores»): cada uno con cuántos días '
+      + 'lo tuvo en total, desde y hasta cuándo y si sigue en Formas. Solo entran los que lo tuvieron al menos 30 días (sumando todas sus veces); los de menos '
+      + 'van aparte en `de_paso` (errores o cambios corregidos). `sin_historial_previo`: vino de HubSpot y el primer tramo se cuenta desde su creación. '
+      + 'Para buscar los registros que tuvo alguien antes usá search_records con { prop: "propietarios_anteriores", op: "in", values: [id del usuario] } '
+      + '(no es el propietario: owner_id sigue siendo solo el de hoy). Se ve si se ve el registro.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { type: { type: 'string', enum: ['contact', 'company'] }, id: ID }, required: ['type', 'id'] },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/records/${a.type === 'contact' ? 'contact' : 'company'}/${Number(a.id)}/propietarios-anteriores`),
+  },
+  {
     name: 'referidos',
     description: 'Los referidos de una ficha: a quiénes nos recomendó (empresa o contacto) y quién lo recomendó a él.',
     readOnly: true,

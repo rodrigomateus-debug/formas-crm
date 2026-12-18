@@ -17,6 +17,7 @@ import { RecordPreview } from './RecordPage';
 import { ColumnWidths, EstadoCliente, EstadoEntrega, EtapaPedido, UnidadBadge, UserChip, WhatsAppLink, useColumnResize } from '../components';
 import { BulkBar } from './Bulk';
 import { CobroFilter, cobroDe, conCobro, QuickFilterBar, quickFilters, relacionDe } from './QuickFilters';
+import { AnterioresCelda, AnterioresFilter, PROP_ANTERIORES, anterioresDe, conAnteriores, conFiltroAnteriores } from '../propietariosAnteriores';
 import { Select } from '../Select';
 import { BotonColapsar } from '../vistaControles';
 import { siFestejaPedido } from '../Chispin';
@@ -558,7 +559,10 @@ function IndexFor({ type }: { type: ObjectType }) {
     return { ...c, groups: c.groups.length ? c.groups.map((g) => [...g, f]) : [[f]] };
   });
   // Los filtros propios de los pedidos van después de la unidad y el propietario (QuickFilterBar, `propios`).
-  const propios = type === 'order' && (
+  // Contactos y empresas: «Propietarios anteriores», su propio filtro (aparte de «Propietario»; propietariosAnteriores.tsx).
+  const propios = conAnteriores(type) ? (
+    <AnterioresFilter value={anterioresDe(cfg.groups)} onChange={(v) => setCfg((c) => ({ ...c, groups: conFiltroAnteriores(c.groups, v) }))} />
+  ) : type === 'order' && (
     <>
       <div className="qf"><ChipFiltro on={sinNegocio} onClick={toggleSinNegocio}
         title="Pedidos que no están en ningún negocio (para control)">Sin negocio</ChipFiltro></div>
@@ -802,6 +806,7 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
     : col === 'tipo_de_relacion' && (type === 'company' || type === 'contact') ? <MarcasRelacion props={record.props} small />
     : type === 'order' && col === 'hs_pipeline_stage' && record.props[col] ? <EtapaPedido value={record.props[col]} label={formatValue(meta, type, col, record.props[col], record.props)} />
     : col === 'unidad_de_negocio' && unidadesDe(meta, 'order', record.props).length ? <Unidades keys={unidadesDe(meta, 'order', record.props)} />
+    : (type === 'contact' || type === 'company') && col === PROP_ANTERIORES ? <AnterioresCelda value={record.props[col]} />
     : prop?.type === 'owner' && record.props[col] ? <UserChip id={record.props[col]} />
     : prop?.type === 'phone' && record.props[col] ? <WhatsAppLink phone={record.props[col]} />
     : formatValue(meta, type, col, record.props[col], record.props) || <span className="muted">—</span>;

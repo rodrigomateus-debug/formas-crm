@@ -26,6 +26,7 @@ import { avisarVueltas, sincronizarMuestras } from './muestras';
 import { reatarPendientes } from './productos';
 import { completarTalles } from './tallesdb';
 import { completarBusqueda, completarTelefonos } from './records';
+import { drenarCola } from './propietarios';
 import { conHoyDePrueba } from './reloj';
 import { refrescarFce } from './facturar';
 import { StageError } from './pipelines';
@@ -295,6 +296,8 @@ export default {
         await safe(() => completarTelefonos(env.DB));
         // El texto sin tildes del buscador de los registros que estaban antes de la migración 0146 (records.ts).
         await safe(() => completarBusqueda(env.DB));
+        // «Propietarios anteriores» de los contactos y empresas anotados en la cola (propietarios.ts), de a 300.
+        await safe(() => drenarCola(env.DB));
         // Tareas automáticas que se cierran solas (tareasAuto.ts; solo la base de datos), una vez por hora a los :40.
         if (turno === 4) await safe(() => revisarTareasAutomaticas(env));
         // Las visitas a Documentos con 30 minutos sin señales y su evento en la ficha (documentos.ts; solo la base de datos).

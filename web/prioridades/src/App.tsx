@@ -1,65 +1,45 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { http, type Accion, type Bandeja, type Item, type Semaforo, type Yo } from './api';
+import { http, type Accion, type Bandeja, type Item, type Semaforo } from './api';
 
-// «Prioridades»: la app aparte para el celular (pedido de Ro del 18/12/2026, docs/PRIORIDADES.md). Muestra lo que le toca
-// a quien entra, ordenado por un semáforo con texto (no solo color), y cada ítem trae la acción recomendada como botón
-// grande. Los botones resuelven en el Hub mismo: «Ya la hice» completa la tarea en Tareas y «Posponer» le mueve la fecha.
-// No hay nada guardado aparte. Las pestañas salen del servidor, así las que se suman (Decisiones, Números) aparecen solas.
+// Prioridades (docs/PRIORIDADES.md): los pendientes de quien entra, por semáforo, con la acción recomendada como botón
+// principal. Los botones llaman a /api/bandeja, que cambia la tarea en Tareas.
 
 const SEMAFORO: Record<Semaforo, { texto: string; clase: string }> = {
-  rojo: { texto: 'Hoy', clase: 'rojo' },
-  amarillo: { texto: 'Esta semana', clase: 'amarillo' },
-  verde: { texto: 'Puede esperar', clase: 'verde' },
+  rojo: { texto: 'Urgente', clase: 'bad' },
+  amarillo: { texto: 'Esta semana', clase: 'warn' },
+  verde: { texto: 'Puede esperar', clase: 'ok' },
 };
-const TIPO: Record<string, string> = { tarea: 'Tarea', whatsapp: 'WhatsApp' };
 
-function fechaLarga(iso: string) {
-  const d = new Date(`${iso}T12:00:00Z`);
-  const t = new Intl.DateTimeFormat('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(d);
-  return t.charAt(0).toUpperCase() + t.slice(1);
-}
-function primerNombre(yo: Yo | null) {
-  if (!yo) return '';
-  return yo.apodo || (yo.name || yo.nombre || '').split(' ')[0] || '';
-}
-function linkDeHub(link: string) {
-  return link.startsWith('/') ? `${window.location.origin}${link}` : link;
-}
+const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+const fecha = (iso: string) => `${DIAS[new Date(`${iso}T12:00:00Z`).getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 export default function App() {
-  const [yo, setYo] = useState<Yo | null>(null);
   const [datos, setDatos] = useState<Bandeja | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [pestana, setPestana] = useState<string | null>(null);
   const [posponiendo, setPosponiendo] = useState<Item | null>(null);
-  const [aviso, setAviso] = useState<{ texto: string; mal?: boolean } | null>(null);
+  const [aviso, setAviso] = useState<{ texto: string; err?: boolean } | null>(null);
   const reloj = useRef<number>();
 
-  const avisar = useCallback((texto: string, mal = false) => {
-    setAviso({ texto, mal });
+  const avisar = useCallback((texto: string, err = false) => {
+    setAviso({ texto, err });
     window.clearTimeout(reloj.current);
-    reloj.current = window.setTimeout(() => setAviso(null), 3200);
+    reloj.current = window.setTimeout(() => setAviso(null), 3000);
   }, []);
 
   const cargar = useCallback(async () => {
     try {
-      const d = await http<Bandeja>('GET', '/bandeja');
-      setDatos(d);
+      setDatos(await http<Bandeja>('GET', '/bandeja'));
       setError(null);
     } catch (e) { setError((e as Error).message); }
   }, []);
 
   useEffect(() => {
-    http<Yo>('GET', '/me').then(setYo).catch(() => { /* el saludo es opcional */ });
     cargar();
-    // Al volver a la app (desde Darwin, el mail o el Hub) se trae de nuevo: lo resuelto en otro lado sale solo.
+    // Al volver a la app se trae de nuevo: lo resuelto en el Hub o en Darwin sale solo.
     const alVolver = () => { if (document.visibilityState === 'visible') cargar(); };
     document.addEventListener('visibilitychange', alVolver);
     return () => document.removeEventListener('visibilitychange', alVolver);
   }, [cargar]);
-
-  const actual = pestana ?? datos?.pestanas[0]?.clave ?? 'tareas';
-  const items = (datos?.items ?? []).filter((i) => (i.pestana ?? 'tareas') === actual);
 
   const sacar = (clave: string) => setDatos((d) => d && { ...d, items: d.items.filter((i) => i.clave !== clave) });
 
@@ -67,7 +47,7 @@ export default function App() {
     sacar(it.clave);
     try {
       await http('POST', '/bandeja/resolver', { clave: it.clave });
-      avisar(it.tipo === 'tarea' ? 'Listo: la tarea quedó hecha en el Hub.' : 'Listo.');
+      avisar('Tarea hecha.');
     } catch (e) { avisar((e as Error).message, true); }
     cargar();
   };
@@ -77,7 +57,7 @@ export default function App() {
     sacar(it.clave);
     try {
       const r = await http<{ hasta: string }>('POST', '/bandeja/posponer', { clave: it.clave, hasta });
-      avisar(`Pospuesta para el ${fechaLarga(r.hasta.slice(0, 10)).toLowerCase()}.`);
+      avisar(`Pospuesta para el ${fecha(r.hasta)}.`);
     } catch (e) { avisar((e as Error).message, true); }
     cargar();
   };
@@ -86,95 +66,56 @@ export default function App() {
     if (a.clave === 'hecho') return resolver(it);
     if (a.clave === 'posponer') { setAviso(null); return setPosponiendo(it); }
     const link = a.link ?? it.link;
-    if (link) window.open(linkDeHub(link), '_blank', 'noopener');
+    if (link) window.open(link.startsWith('/') ? `${location.origin}${link}` : link, '_blank', 'noopener');
   };
 
-  const nombre = primerNombre(yo);
   return (
     <div className="app">
-      <header className="cabecera">
-        <p className="fecha">{datos ? fechaLarga(datos.hoy) : '\u00a0'}</p>
-        <h1>{nombre ? `Hola, ${nombre}` : 'Prioridades'}</h1>
-        {datos && (
-          <p className="resumen" aria-live="polite">
-            {datos.items.length === 0 ? 'Estás al día.' : (
-              <>
-                {datos.semaforo.rojo > 0 && <span className="punto rojo">{datos.semaforo.rojo} para hoy</span>}
-                {datos.semaforo.amarillo > 0 && <span className="punto amarillo">{datos.semaforo.amarillo} esta semana</span>}
-                {datos.semaforo.verde > 0 && <span className="punto verde">{datos.semaforo.verde} pueden esperar</span>}
-              </>
-            )}
-          </p>
-        )}
-        {datos && datos.pestanas.length > 0 && (
-          <nav className="pestanas" role="tablist" aria-label="Qué mirar">
-            {datos.pestanas.map((p) => (
-              <button key={p.clave} role="tab" type="button" aria-selected={actual === p.clave} className={actual === p.clave ? 'on' : ''} onClick={() => setPestana(p.clave)}>
-                {p.nombre}
-                {p.total > 0 && <span className={`cuenta${p.rojos ? ' urgente' : ''}`}>{p.total}</span>}
-              </button>
-            ))}
-          </nav>
-        )}
+      <header className="barra">
+        <h1>Prioridades</h1>
+        {datos && <span className="fecha">{fecha(datos.hoy)}</span>}
       </header>
-
       <main className="lista">
         {error && (
-          <div className="vacio">
-            <b>No se pudo traer lo que te toca.</b>
+          <div className="estado">
             <span>{error}</span>
-            <button type="button" className="btn grande" onClick={cargar}>Probar de nuevo</button>
+            <button type="button" className="btn" onClick={cargar}>Probar de nuevo</button>
           </div>
         )}
-        {!datos && !error && <div className="cargando" aria-label="Cargando"><span /><span /><span /></div>}
-        {datos && items.length === 0 && !error && (
-          <div className="vacio">
-            <b>Nada pendiente acá.</b>
-            <span>No tenés tareas vencidas ni para esta semana, y ningún cliente esperando respuesta.</span>
-          </div>
-        )}
-        {items.map((it, i) => <Tarjeta key={it.clave} it={it} foco={i === 0} onAccion={(a) => accion(it, a)} />)}
+        {!datos && !error && <div className="estado">Cargando…</div>}
+        {datos && !error && datos.items.length === 0 && <div className="estado">Nada pendiente.</div>}
+        {datos?.items.map((it) => <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} />)}
       </main>
-
-      {posponiendo && <Posponer it={posponiendo} onElegir={(h) => posponer(posponiendo, h)} onCerrar={() => setPosponiendo(null)} />}
-      {aviso && <div className={`aviso${aviso.mal ? ' mal' : ''}`} role="status">{aviso.texto}</div>}
+      {posponiendo && <Posponer onElegir={(h) => posponer(posponiendo, h)} onCerrar={() => setPosponiendo(null)} />}
+      {aviso && <div className={`toast${aviso.err ? ' err' : ''}`} role="status">{aviso.texto}</div>}
     </div>
   );
 }
 
-function Tarjeta({ it, foco, onAccion }: { it: Item; foco: boolean; onAccion: (a: Accion) => void }) {
+function Tarjeta({ it, onAccion }: { it: Item; onAccion: (a: Accion) => void }) {
   const sem = SEMAFORO[it.semaforo];
-  const rec = it.acciones.find((a) => a.clave === it.recomendada);
-  const otras = it.acciones.filter((a) => a !== rec);
   return (
-    <article className={`tarjeta ${sem.clase}${foco ? ' foco' : ''}`} aria-label={it.titulo}>
-      {foco && <p className="ahora">Ahora</p>}
+    <article className="panel item" aria-label={it.titulo}>
       <div className="meta">
-        <span className={`semaforo ${sem.clase}`}>{sem.texto}</span>
-        <span className="tipo">{TIPO[it.tipo] ?? it.tipo}</span>
+        <span className={`tag ${sem.clase}`}>{sem.texto}</span>
+        {it.tipo === 'whatsapp' && <span className="tipo">WhatsApp</span>}
       </div>
       <h2>{it.titulo}</h2>
       <p className="detalle">{it.detalle}</p>
-      {it.por_que && <p className="porque">{it.por_que}</p>}
-      <div className="botones">
-        {rec && (
-          <button type="button" className="btn principal" onClick={() => onAccion(rec)}>
-            {rec.etiqueta}
-            <small>Te lo recomendamos</small>
-          </button>
-        )}
-        {otras.map((a) => (
-          <button key={a.clave} type="button" className="btn" onClick={() => onAccion(a)}>
-            {a.clave === 'abrir' && a.link?.startsWith('/') ? 'Abrir en el Hub' : a.etiqueta}
-          </button>
-        ))}
+      <div className="acciones">
+        {it.acciones.map((a) => {
+          const clase = a.clave === it.recomendada ? ' primary' : a.clave === 'abrir' ? ' ghost' : '';
+          return (
+            <button key={a.clave} type="button" className={`btn${clase}`} onClick={() => onAccion(a)}>{a.etiqueta}</button>
+          );
+        })}
       </div>
     </article>
   );
 }
 
-function Posponer({ it, onElegir, onCerrar }: { it: Item; onElegir: (hasta: string) => void; onCerrar: () => void }) {
-  const [fecha, setFecha] = useState('');
+function Posponer({ onElegir, onCerrar }: { onElegir: (hasta: string) => void; onCerrar: () => void }) {
+  const [otra, setOtra] = useState('');
   useEffect(() => {
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar(); };
     window.addEventListener('keydown', esc);
@@ -182,16 +123,17 @@ function Posponer({ it, onElegir, onCerrar }: { it: Item; onElegir: (hasta: stri
   }, [onCerrar]);
   return (
     <div className="velo" onClick={onCerrar}>
-      <div className="hoja" role="dialog" aria-modal="true" aria-label="Posponer hasta" onClick={(e) => e.stopPropagation()}>
-        <p className="hoja-titulo">¿Hasta cuándo la posponés?</p>
-        <p className="hoja-sub">{it.titulo}</p>
-        <button type="button" className="btn grande" onClick={() => onElegir('manana')}>Mañana</button>
-        <button type="button" className="btn grande" onClick={() => onElegir('lunes')}>El lunes</button>
-        <div className="otra-fecha">
-          <input type="date" aria-label="Otra fecha" value={fecha} onChange={(e) => setFecha(e.target.value)} />
-          <button type="button" className="btn" disabled={!fecha} onClick={() => onElegir(fecha)}>Posponer</button>
+      <div className="hoja" role="dialog" aria-modal="true" aria-labelledby="posponer-titulo" onClick={(e) => e.stopPropagation()}>
+        <h2 id="posponer-titulo">Posponer hasta</h2>
+        <div className="fila">
+          <button type="button" className="btn" onClick={() => onElegir('manana')}>Mañana</button>
+          <button type="button" className="btn" onClick={() => onElegir('lunes')}>El lunes</button>
         </div>
-        <button type="button" className="btn fantasma" onClick={onCerrar}>Cancelar</button>
+        <div className="fila">
+          <input type="date" lang="es-AR" aria-label="Otra fecha" value={otra} onChange={(e) => setOtra(e.target.value)} />
+          <button type="button" className="btn primary" disabled={!otra} onClick={() => onElegir(otra)}>Listo</button>
+        </div>
+        <button type="button" className="btn" onClick={onCerrar}>Cancelar</button>
       </div>
     </div>
   );

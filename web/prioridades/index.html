@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <title>Prioridades · Formas Hub</title>
-    <meta name="description" content="Lo que te toca hoy, ordenado, para resolverlo desde el celular." />
+    <meta name="description" content="Tus pendientes del día." />
     <meta name="robots" content="noindex, nofollow" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#000085" />
@@ -18,7 +18,17 @@
     <meta name="format-detection" content="telephone=no" />
     <link rel="icon" href="/icono.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <style>html{background:#f4f5f9}@media (prefers-color-scheme:dark){html{background:#0b0c19}}</style>
+    <script>
+      // El tema elegido en el Hub (web/src/theme.ts), antes de dibujar.
+      (function () {
+        var t = 'auto';
+        try { t = localStorage.getItem('crm-tema') || 'auto'; } catch (e) {}
+        var m = function (q) { return window.matchMedia && window.matchMedia(q).matches; };
+        if (t === 'auto') t = m('(prefers-contrast: more)') ? 'contrast' : m('(prefers-color-scheme: dark)') ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', t);
+      })();
+    </script>
+    <style>html{background:#f4f5f9}html[data-theme="dark"]{background:#0b0c19}</style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />

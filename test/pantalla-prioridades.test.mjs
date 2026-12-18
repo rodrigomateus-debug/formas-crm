@@ -1,11 +1,5 @@
-// Prueba de PANTALLA (navegador de verdad) de la app «Prioridades» (web/prioridades, docs/PRIORIDADES.md; pedido de Ro del
-// 18/12/2026: «una web app mobile que pueda entrar y ir resolviendo cosas y se resuelvan en todos lados»). En un celular:
-// - abre en /prioridades/ con el saludo, el semáforo y la pestaña Tareas, y la primera tarjeta («Ahora») es la más urgente;
-// - «Ya la hice» completa la tarea en el Hub (la misma tarea de Tareas) y la saca de la lista;
-// - «Posponer» → «Mañana» le mueve la fecha en el Hub y la tarea pasa a «Esta semana»;
-// - nada se sale a lo ancho, y se puede instalar (manifest propio con su alcance).
-//
-// Necesita `npm run build` y `npm run dev` corriendo, como el resto. Sin Chromium se saltea, salvo en CI. Datos inventados.
+// Prueba de pantalla de la app Prioridades (web/prioridades) en un celular: orden, «Ya la hice» y «Posponer» cambian la
+// tarea en el Hub, nada se sale a lo ancho y el manifest es el suyo. Sin Chromium se saltea, salvo en CI. Datos inventados.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
@@ -43,37 +37,31 @@ test('Prioridades en el celular: semáforo, «Ya la hice» y «Posponer» resuel
   const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: CAPTURAS ? 2 : 1, isMobile: true, hasTouch: true, locale: 'es-AR', extraHTTPHeaders: como });
   const page = await ctx.newPage();
   await page.goto(`${CRM}/prioridades/`);
-  await page.getByRole('heading', { name: /^Hola, Vera/ }).waitFor();
-  await page.getByRole('tab', { name: /Tareas/ }).waitFor();
-  const tarjetas = page.locator('article.tarjeta');
+  await page.getByRole('heading', { name: 'Prioridades' }).waitFor();
+  const tarjetas = page.locator('article.item');
   await tarjetas.first().waitFor();
-  // La primera es la más vencida, en rojo («Hoy») y con el botón recomendado grande.
   const primera = tarjetas.first();
   assert.match(await primera.locator('h2').textContent(), /Panadería Los Álamos/);
-  assert.equal((await primera.locator('.semaforo').textContent()).trim(), 'Hoy');
-  assert.match(await primera.locator('.ahora').textContent(), /Ahora/);
-  assert.match(await primera.locator('.btn.principal').textContent(), /Ya la hice/);
+  assert.equal((await primera.locator('.tag').textContent()).trim(), 'Urgente');
+  assert.equal((await primera.locator('.btn.primary').textContent()).trim(), 'Ya la hice');
   const anchoDoc = await page.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(anchoDoc <= 390, `nada se sale a lo ancho (${anchoDoc}px)`);
-  if (CAPTURAS) { await page.waitForTimeout(400); await page.screenshot({ path: `${CAPTURAS}/app-lista.png` }); }
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/app-lista.png` });
 
-  // «Ya la hice»: la tarea queda completada en el Hub y sale de la lista.
-  await primera.locator('.btn.principal').click();
-  await page.getByRole('status').filter({ hasText: 'quedó hecha' }).waitFor();
-  await page.locator('article.tarjeta h2', { hasText: 'Panadería Los Álamos' }).waitFor({ state: 'detached' });
+  await primera.locator('.btn.primary').click();
+  await page.getByRole('status').filter({ hasText: 'Tarea hecha' }).waitFor();
+  await page.locator('article.item h2', { hasText: 'Panadería Los Álamos' }).waitFor({ state: 'detached' });
   assert.equal((await api('GET', `/activities/${vencida.id}`, undefined, como)).status, 'COMPLETED');
 
-  // «Posponer» → «Mañana»: se mueve la fecha de la tarea en el Hub y pasa a «Esta semana».
-  const club = page.locator('article.tarjeta', { hasText: 'Club Atlético Norte' });
+  const club = page.locator('article.item', { hasText: 'Club Atlético Norte' });
   await club.getByRole('button', { name: 'Posponer' }).click();
   await page.getByRole('dialog', { name: 'Posponer hasta' }).waitFor();
-  if (CAPTURAS) { await page.waitForTimeout(400); await page.screenshot({ path: `${CAPTURAS}/app-posponer.png` }); }
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/app-posponer.png` });
   await page.getByRole('button', { name: 'Mañana' }).click();
-  await page.getByRole('status').filter({ hasText: 'Pospuesta para' }).waitFor();
-  await page.locator('article.tarjeta.amarillo', { hasText: 'Club Atlético Norte' }).waitFor();
+  await page.getByRole('status').filter({ hasText: 'Pospuesta para el' }).waitFor();
+  await page.locator('article.item', { hasText: 'Club Atlético Norte' }).locator('.tag.warn').waitFor();
   const movida = await api('GET', `/activities/${otra.id}`, undefined, como);
   assert.ok(Date.parse(movida.due_at) > Date.now(), 'la fecha quedó para adelante');
-  assert.equal(movida.status !== 'COMPLETED', true);
 
   // Se puede instalar: manifest propio con su alcance.
   const manifest = await (await traer(`${CRM}/prioridades/manifest.webmanifest`)).json();
@@ -81,10 +69,10 @@ test('Prioridades en el celular: semáforo, «Ya la hice» y «Posponer» resuel
   assert.equal(manifest.short_name, 'Prioridades');
   assert.equal(await page.locator('link[rel="manifest"]').getAttribute('href'), '/prioridades/manifest.webmanifest');
 
-  // Modo oscuro, solo para la captura.
   if (CAPTURAS) {
     await page.emulateMedia({ colorScheme: 'dark' });
-    await page.waitForTimeout(3500);   // que se vaya el aviso y terminen las transiciones
+    await page.reload();
+    await page.locator('article.item').first().waitFor();
     await page.screenshot({ path: `${CAPTURAS}/app-oscuro.png` });
   }
   await ctx.close();

@@ -217,3 +217,22 @@ fácil se rompe, así que:
 - **Volver a la versión anterior** (`.github/workflows/volver-atras.yml`): GitHub → Actions → «Volver a la versión
   anterior» → Run workflow, con el motivo (y, si se quiere, el id de una versión). En segundos vuelve el Worker anterior;
   la base no se toca. Después se arregla en un PR y la próxima publicación pone el código nuevo.
+
+## Freno del conector y prueba de índices (plan unificado, PR E)
+
+Pedido de Rodrigo del 17/12/2026: controlar la solidez de la base de todo el Hub «para evitar con tiempo problemas
+estructurales de escalabilidad», y que el Hub «nunca debería dejar de funcionar».
+
+**Freno de escrituras del conector** (`src/worker/frenoConector.ts`). El 17/12 a las 19:45 UTC un hilo hizo ~470
+llamadas del conector en 2 minutos y la base quedó ocupada para todos. Ahora las herramientas que escriben aceptan hasta
+60 cambios por minuto por persona (límite de pedidos de Cloudflare, binding `FRENO_CONECTOR` en `wrangler.jsonc`). Si
+alguien se pasa, la llamada espera hasta ~12 s a que se libere el cupo; si sigue pasado, contesta «Andá más despacio…»
+sin tocar la base y sugiere usar una herramienta en lote. Las herramientas de solo lectura no se frenan. Sin el binding,
+o si el freno mismo falla, el conector sigue andando.
+
+**Prueba de índices** (`test/indices-regla.test.mjs`, corre con `npm test` antes de cada publicación). Arma una base
+vacía con todas las migraciones y pide el plan de cada consulta escrita tal cual en `src/worker`. Falla si una consulta
+nueva recorre entera (SCAN) una tabla que crece con el uso (lista `GRANDES`): hay que agregarle un índice en una
+migración. Los 17 recorridos que ya estaban el 17/12 están en `PENDIENTES` (por archivo y tabla), que solo puede
+achicarse. Un recorrido a propósito (una limpieza que lee todo) se marca con `-- recorre: motivo` dentro de la consulta.
+No ve las consultas armadas con `${}`; esas las mira el informe diario (consultas más pesadas en producción).

@@ -57,6 +57,8 @@ before(async () => {
   });
   await new Promise((r) => server.listen(8797, r));
   antes = (await call('GET', '/produccion/config')).data;
+  // Como en producción (pedidosAMano.ts, 18/12/2026): nadie crea pedidos a mano, y «Traer pedidos» los crea igual.
+  sql("INSERT INTO settings (key, value) VALUES ('pedidos_a_mano', 'no') ON CONFLICT (key) DO UPDATE SET value = excluded.value");
   const cfg = (await call('PUT', '/produccion/config', { replica_clickup: false })).data;
   assert.equal(cfg.replica_clickup, false);
   // Como si la réplica se hubiera apagado ayer (los pedidos entran con la fecha del pedido de Finnegans, hoy a las 12 UTC).
@@ -68,6 +70,7 @@ before(async () => {
 });
 after(async () => {
   server?.close();
+  sql("DELETE FROM settings WHERE key = 'pedidos_a_mano'");
   if (antes) await call('PUT', '/produccion/config', { replica_clickup: antes.replica_clickup, unidades: antes.unidades });
 });
 

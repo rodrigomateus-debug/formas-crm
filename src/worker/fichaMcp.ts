@@ -189,7 +189,8 @@ export const FICHA_TOOLS: Tool[] = [
   {
     name: 'clonar_registro',
     description: 'Clonar un negocio, pedido, empresa o contacto (como «Clonar» de la ficha): mismos datos y asociaciones con contactos y empresas; '
-      + 'un negocio vuelve a la primera etapa abierta, sin fecha ni motivo de cierre.',
+      + 'un negocio vuelve a la primera etapa abierta, sin fecha ni motivo de cierre. Un pedido no se clona: los pedidos vienen de Finnegans '
+      + '(salvo con la llave «Crear pedidos a mano» prendida, y entonces solo un administrador).',
     inputSchema: { type: 'object', properties: { type: TIPO, id: ID }, required: ['type', 'id'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/records/${tipoDe(a.type)}/${Number(a.id)}/clone`),
   },

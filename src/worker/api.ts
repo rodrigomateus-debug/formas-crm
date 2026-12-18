@@ -1,4 +1,5 @@
 import { etapaUsada, nombreEtapaPedido, opcionesEtapaPedido, unidadesDeUsuario } from './etapasPedido';
+import { assertCrearPedido, guardarPedidosAMano, MENSAJE_SIN_PEDIDOS, pedidosAMano, puedeCrearPedidos } from './pedidosAMano';
 import { procesarSalidaClickup } from './clickup';
 import { borradorImpresor } from './produccionhub';
 import { estadoTraerPedidos, textoTraer, traerPedidosNuevos } from './produccionSincro';
@@ -273,7 +274,7 @@ api.get('/meta', async (c) => {
   // Perfil Depósito: solo quién es (su pantalla no usa propiedades, pipelines, etiquetas ni la lista de usuarios).
   if (esDeposito(me)) {
     return c.json({ ...quienSoy(c.env, c.get('ctx')), me: { ...me, codigo_hash: undefined, deal_pipelines: [] }, properties: [], pipelines: [], users: [{ id: me.id, name: me.name, photo_url: me.photo_url ?? null, active: 1 }],
-      teams: [], tags: [], key_props: {}, orden_vistas: {}, vistas_defecto: {}, menu: {} });
+      teams: [], tags: [], key_props: {}, orden_vistas: {}, vistas_defecto: {}, menu: {}, crea_pedidos: false });
   }
   const [users, teams, tags, mine, keyProps, ordenVistas, defectos] = await db.batch([
     // Los eliminados también vienen (para el nombre en el historial y en sus actividades viejas); la pantalla no los ofrece.
@@ -305,6 +306,8 @@ api.get('/meta', async (c) => {
     vistas_defecto: defectosPorTipo(defectos.results as FilaDefecto[]),
     // El menú lateral a gusto de cada uno (menu.ts): orden y secciones ocultas por grupo. Sin nada, como viene.
     menu,
+    // Los pedidos vienen de Finnegans (pedidosAMano.ts): sin la llave nadie ve «Crear pedido».
+    crea_pedidos: await puedeCrearPedidos(db, c.get('ctx')),
   });
 });
 
@@ -1524,6 +1527,8 @@ api.post('/import/:type', async (c) => {
   const ctx: Ctx = { ...c.get('ctx'), source: 'import' };
   canWrite(ctx);
   const type = assertType(c.req.param('type'));
+  // Importar pedidos es crearlos (importar.ts no actualiza pedidos): los pedidos vienen de Finnegans (pedidosAMano.ts).
+  if (type === 'order') await assertCrearPedido(c.env.DB, ctx);
   return c.json(await importarFilas(c.env.DB, ctx, type, await c.req.json<CuerpoImportacion>()));
 });
 
@@ -2744,6 +2749,17 @@ api.post('/darwin/resumir', async (c) => {
   requireRole(c.get('ctx'), 'admin');
   const b = await c.req.json<{ hasta?: string }>().catch(() => ({} as { hasta?: string }));
   return c.json(await resumirPendientes(c.env, { hasta: b.hasta }));
+});
+
+// «Crear pedidos a mano» (pedidosAMano.ts): los pedidos vienen de Finnegans. Apagada (como viene), nadie los crea; prendida,
+// solo los administradores. Mirarla puede cualquiera (la pantalla y Claude explican por qué no hay «Crear pedido»).
+api.get('/config/pedidos-a-mano', async (c) => {
+  const modo = await pedidosAMano(c.env.DB);
+  return c.json({ prendida: modo !== 'no', modo, puedo: await puedeCrearPedidos(c.env.DB, c.get('ctx')), mensaje: MENSAJE_SIN_PEDIDOS });
+});
+api.put('/config/pedidos-a-mano', async (c) => {
+  const b = await c.req.json<{ prendida?: unknown }>().catch(() => ({} as { prendida?: unknown }));
+  return c.json(await guardarPedidosAMano(c.env.DB, c.get('ctx'), b.prendida));
 });
 
 api.get('/integrations/pedidos', async (c) => {

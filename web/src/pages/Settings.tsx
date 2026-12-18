@@ -904,6 +904,7 @@ function Pedidos() {
           : <span className="grow muted">Faltan los secretos FINNEGANS_CLIENT_ID y FINNEGANS_CLIENT_SECRET en el repo.</span>}
         <button className="btn sm" disabled={!f?.configured || !!busy} onClick={() => go('fin', '/integrations/finnegans/sync')}>{busy === 'fin' ? 'Buscando…' : 'Buscar facturas ahora'}</button>
       </div>
+      <PedidosAMano />
       {/* Lectura de remitos con la API de Claude (src/worker/remitos.ts). */}
       <div className="row wrap">
         <b style={{ width: 90 }}>Remitos</b>
@@ -912,6 +913,31 @@ function Pedidos() {
         <button className="btn sm" disabled={!r?.configured || !!busy} onClick={() => go('rem', '/integrations/remitos/leer')}>{busy === 'rem' ? 'Leyendo…' : 'Leer pendientes'}</button>
       </div>
     </div></div>
+  );
+}
+
+// «Crear pedidos a mano» (src/worker/pedidosAMano.ts, 18/12/2026): los pedidos vienen de Finnegans. Apagada, nadie los crea
+// (pantalla, importar, clonar, API ni Claude); prendida, solo los administradores. Lo automático sigue igual.
+function PedidosAMano() {
+  const toast = useToast();
+  const { meta, reload } = useMeta();
+  const st = useAsync(() => http<{ prendida: boolean; modo: string }>('GET', '/config/pedidos-a-mano'), []);
+  const [busy, setBusy] = useState(false);
+  const admin = meta.me.role === 'admin';
+  const cambiar = async (prendida: boolean) => {
+    setBusy(true);
+    try { await http('PUT', '/config/pedidos-a-mano', { prendida }); toast(prendida ? 'Los administradores pueden crear pedidos a mano' : 'Nadie crea pedidos a mano: vienen de Finnegans'); st.reload(); reload(); }
+    catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
+  };
+  return (
+    <div className="row wrap">
+      <b style={{ width: 90 }}>A mano</b>
+      <label className="row grow" title="Los pedidos vienen de Finnegans. Apagada, nadie crea pedidos en el Hub (ni importa ni clona, ni por la API ni por Claude). Prendida, solo los administradores. Traer pedidos y la lectura de Finnegans siguen igual.">
+        <input type="checkbox" disabled={!admin || busy || !st.data} checked={!!st.data?.prendida} onChange={(e) => cambiar(e.target.checked)} />
+        Crear pedidos a mano (solo administradores)
+        <span className="muted">· {st.data?.prendida ? 'prendida' : 'apagada: los pedidos vienen de Finnegans'}</span>
+      </label>
+    </div>
   );
 }
 

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { marcarDesarrollo } from './pedidosAMano';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { authenticate } from './auth';
@@ -80,6 +81,7 @@ app.onError((err, c) => {
 
 app.use('*', async (c, next) => {
   await ensureSeeded(c.env.DB);
+  marcarDesarrollo(!!c.env.DEV_USER_EMAIL);   // pedidosAMano.ts: en local, sin llave guardada, los pedidos se crean como antes
   await conHoyDePrueba(c.env, c.req.raw, next);   // solo en desarrollo (reloj.ts)
 });
 

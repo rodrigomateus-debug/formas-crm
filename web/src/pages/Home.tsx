@@ -4,6 +4,7 @@ import { UnidadFilter } from './QuickFilters';
 import { saludoDe, http, qs, useMeta, esVentas, esOperaciones, esMarketing, atiende, useAsync, fmtMoney, fmtDate, recordUrl, stageOf, type Activity, type CrmRecord } from '../lib';
 import { UserChip, userOption } from '../components';
 import { Select } from '../Select';
+import { ContactarClienteLista } from '../ContactarCliente';
 import InicioDireccion from './InicioDireccion';
 import InicioProduccion from './InicioProduccion';
 import { SinRespuestaInicio } from './Consultas';
@@ -134,6 +135,7 @@ function InicioEquipo() {
           {tasks.data?.results.length ? tasks.data.results.map((t) => (
             <div key={t.id} className="assoc-item">
               <div className="grow"><div className="ellipsis">{t.subject}</div><div className="small muted">{t.links.map((l) => l.name).join(' · ')}</div></div>
+              <ContactarClienteLista t={t} />
               <span className={`small${t.due_at && Date.parse(t.due_at) < Date.now() ? ' overdue' : ' muted'}`}>{fmtDate(t.due_at, true)}</span>
             </div>
           )) : <div className="empty">Nada pendiente para hoy.</div>}

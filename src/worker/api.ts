@@ -100,6 +100,7 @@ import { chequeosApi } from './chequeos';
 import { saludBaseApi } from './saludBase';
 import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
+import { configMensajes, contactoDeTarea, guardarConfigMensajes } from './tareaCliente';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const api = new Hono<App>();
@@ -1054,6 +1055,19 @@ api.post('/tasks/:id/leido', async (c) => {
   await tareaVisible(c, id);
   const b = await c.req.json<{ hasta?: number }>().catch(() => ({} as { hasta?: number }));
   return c.json(await leerTarea(c.env.DB, c.get('ctx'), id, b.hasta));
+});
+
+// Escribirle al cliente desde la tarea (tareaCliente.ts): Darwin, WhatsApp y mail con el mensaje sugerido, en las tareas
+// de reseñas y fotos. Lo ve quien ve la tarea, y solo con los contactos que su perfil deja ver.
+api.get('/tasks/:id/contactar-cliente', async (c) => {
+  const t = await tareaVisible(c, Number(c.req.param('id')));
+  return c.json(await contactoDeTarea(c.env.DB, c.get('ctx').user, t));
+});
+api.get('/mensajes-cliente', async (c) => c.json(await configMensajes(c.env.DB)));
+api.put('/mensajes-cliente', async (c) => {
+  const ctx = c.get('ctx');
+  canWrite(ctx);
+  return c.json(await guardarConfigMensajes(c.env.DB, ctx.user, await c.req.json()));
 });
 
 api.patch('/tarea-comentarios/:id', async (c) => {

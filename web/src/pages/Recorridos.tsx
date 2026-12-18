@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import type { Bultos } from '../bultos';
 import { useSearchParams } from 'react-router-dom';
 import { http, qs, useMeta, useToast, Icon, fmtRelative, Cargando, AvisoError, initials, atiende, tienePerfil, useDebounced, useAsync, recordUrl, type CrmRecord } from '../lib';
 import { Link } from 'react-router-dom';
 import { InfoTip, Modal, QuienPidio, RecordPicker, alEsc, useCierreAlta } from '../components';
 import { BotonAgregar } from '../botones';
-import { Select } from '../Select';
+import { Select, useFloating } from '../Select';
 import { SelectorFecha } from '../Fecha';
 import { lindo } from './Cronograma';
 import { marcaProveedor } from '../proveedores';
@@ -879,6 +880,11 @@ export function ElegirPdv({ valor, sugeridos = [], editable, etiqueta, onElegir 
     buscarPdvs(dq).then((r) => { if (vivo) { setRes(r); setActivo(0); } }, () => { if (vivo) setRes([]); });
     return () => { vivo = false; };
   }, [dq]);
+  // La lista flota sobre la pantalla (en document.body): en el modal del encargo no queda cortada (18/12/2026).
+  const caja = useRef<HTMLInputElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const mostrar = abierto && !valor && editable && (q.trim().length >= 2 || sugeridos.length > 0);
+  const { style } = useFloating(caja, pop, mostrar, () => setAbierto(false), 260);
   if (valor) {
     return (
       <span className="rc-pdv-ok" title={`PDV ${valor}`}>
@@ -901,7 +907,7 @@ export function ElegirPdv({ valor, sugeridos = [], editable, etiqueta, onElegir 
   };
   return (
     <div className="rc-pdv">
-      <input className="input sm" value={q} placeholder="PDV (opcional)" aria-label={etiqueta} aria-autocomplete="list" aria-expanded={abierto}
+      <input ref={caja} className="input sm" value={q} placeholder="PDV (opcional)" aria-label={etiqueta} aria-autocomplete="list" aria-expanded={abierto}
         onChange={(e) => { setQ(e.target.value); setAbierto(true); }} onFocus={() => setAbierto(true)} onBlur={() => void alSalir()}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setActivo((a) => Math.min(a + 1, lista.length - 1)); }
@@ -909,8 +915,8 @@ export function ElegirPdv({ valor, sugeridos = [], editable, etiqueta, onElegir 
           else if (e.key === 'Enter' && abierto && lista[activo]) { e.preventDefault(); elegir(lista[activo]); }
           else if (e.key === 'Escape' && abierto) { e.stopPropagation(); setAbierto(false); }
         }} />
-      {abierto && (buscando || lista.length > 0) && (
-        <div className="rc-pdv-lista" role="listbox" onMouseDown={(e) => e.preventDefault()}>
+      {mostrar && createPortal(
+        <div ref={pop} className="rc-pdv-lista" role="listbox" style={alDerecha(style, caja.current)} onMouseDown={(e) => e.preventDefault()}>
           {!buscando && <span className="rc-pdv-tit">De este destino</span>}
           {lista.map((o, k) => (
             <button key={o.pdv} type="button" role="option" aria-selected={k === activo} className={k === activo ? 'on' : ''} onMouseEnter={() => setActivo(k)} onClick={() => elegir(o)}>
@@ -920,10 +926,19 @@ export function ElegirPdv({ valor, sugeridos = [], editable, etiqueta, onElegir 
           {buscando && res && !res.length && <span className="rc-pdv-nada">No hay un PDV así en los pedidos de Finnegans.</span>}
           {buscando && !res && <span className="rc-pdv-nada">Buscando…</span>}
           {!buscando && <span className="rc-pdv-nada">Escribí el número o el cliente para buscar otro.</span>}
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
+}
+
+// La lista del PDV, alineada con el borde derecho del campo (como antes, cuando iba adentro) y de al menos 280 px.
+function alDerecha(style: CSSProperties, campo: HTMLElement | null): CSSProperties {
+  const r = campo?.getBoundingClientRect();
+  if (!r || style.opacity === 0) return style;
+  const ancho = Math.min(Math.max(280, r.width), innerWidth - 16);
+  return { ...style, width: ancho, minWidth: ancho, left: Math.max(8, Math.min(r.right - ancho, innerWidth - ancho - 8)) };
 }
 
 // ---------- El pedido o negocio del encargo ----------

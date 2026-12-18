@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useFloating } from '../Select';
 import { http, qs, useAsync, useDebounced, useMeta, useToast, Icon } from '../lib';
 import { Modal, alEsc } from '../components';
 import { juntarTalles } from '../talles';
@@ -301,6 +303,8 @@ export function BuscarDireccion({ valor, validada, sesion, maps, sugerida, suger
   const [activa, setActiva] = useState(0);
   const dq = useDebounced(valor, 250);
   const ref = useRef<HTMLDivElement>(null);
+  const caja = useRef<HTMLDivElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!maps || validada || dq.trim().length < 3) { setLista([]); return; }
     let vivo = true;
@@ -308,12 +312,14 @@ export function BuscarDireccion({ valor, validada, sesion, maps, sugerida, suger
     return () => { vivo = false; };
   }, [dq, maps, validada, sesion]);
   useEffect(() => {
-    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && setAbierto(false);
+    const h = (e: MouseEvent) => ref.current && !ref.current.contains(e.target as Node) && !pop.current?.contains(e.target as Node) && setAbierto(false);
     document.addEventListener('mousedown', h);
     return () => document.removeEventListener('mousedown', h);
   }, []);
   const elegir = (s: Sugerencia) => { onElegir(s); setAbierto(false); setLista([]); };
   const mostrar = abierto && lista.length > 0 && !validada;
+  // La lista flota sobre la pantalla (en document.body): dentro de un modal no queda cortada ni tapada (18/12/2026).
+  const { style } = useFloating(caja, pop, mostrar, () => setAbierto(false), 360);
   const ayuda = useMemo(() => {
     if (!valor.trim()) return null;
     if (validada) return null;
@@ -321,7 +327,7 @@ export function BuscarDireccion({ valor, validada, sesion, maps, sugerida, suger
   }, [valor, validada, maps]);
   return (
     <div className="buscar-direccion" ref={ref}>
-      <div className={`search${validada ? ' validada' : ''}`}>
+      <div ref={caja} className={`search${validada ? ' validada' : ''}`}>
         <Icon name={validada ? 'check' : 'pin'} />
         <input className="input" autoFocus={!valor} placeholder="Calle y número, localidad…" value={valor} aria-label={etiqueta} role="combobox" aria-expanded={mostrar} aria-autocomplete="list"
           onChange={(e) => { onTexto(e.target.value); setAbierto(true); }} onFocus={() => setAbierto(true)}
@@ -333,15 +339,16 @@ export function BuscarDireccion({ valor, validada, sesion, maps, sugerida, suger
             else if (e.key === 'Escape') setAbierto(false);
           }} />
       </div>
-      {mostrar && (
-        <div className="popover" role="listbox">
+      {mostrar && createPortal(
+        <div ref={pop} className="popover dir-sugerencias" role="listbox" style={style}>
           {lista.map((s, i) => (
             <div key={s.place_id} className={`opt${i === activa ? ' on' : ''}`} role="option" aria-selected={i === activa} onMouseDown={(e) => { e.preventDefault(); elegir(s); }}>
               <Icon name="pin" size={14} /><div className="grow" style={{ minWidth: 0 }}><div className="ellipsis">{s.principal}</div><div className="small muted ellipsis">{s.secundario}</div></div>
             </div>
           ))}
           <div className="small muted" style={{ padding: '4px 10px', textAlign: 'right' }}>Sugerencias de Google Maps</div>
-        </div>
+        </div>,
+        document.body,
       )}
       {validada && <div className="small ok-text"><Icon name="check" size={12} /> Validada con Google Maps</div>}
       {ayuda && <div className="small muted">{ayuda}</div>}

@@ -807,8 +807,11 @@ table.grid td.name .peek { position: absolute; right: 8px; top: 50%; transform: 
 table.grid tr:hover td.name .peek, table.grid td.name .peek:focus-visible { display: inline-flex; }
 .popover { position: absolute; z-index: 40; background: var(--ui-surface); border-radius: var(--r-panel); box-shadow: var(--shadow-pop); padding: 4px; min-width: 220px; max-height: 360px; overflow: auto;
   color: var(--ui-ink); animation: fade-in var(--dur) var(--ease-out); }
-/* MultiPick: flota sobre la pantalla (fixed) y queda arriba de los modales. */
-.popover.multipick-pop { z-index: 200; }
+/* Todo lo que flota sobre la pantalla (se abre en document.body: calendarios, menús, filtros, MultiPick) queda arriba
+   de los modales y paneles (.overlay, 50), como las listas de Select (.select-pop, 200). Antes iba en 40 y el calendario
+   de «Cambiar una fecha de N artículos» de Producción se abría detrás del modal (18/12/2026). Los que van dentro de
+   otro elemento (absolute) siguen en 40. */
+.popover.multipick-pop, body > .popover { z-index: 200; }
 .popover .opt { min-height: 32px; padding: 6px 10px; border-radius: var(--r-control); cursor: pointer; display: flex; gap: 8px; align-items: center; transition: background var(--dur-fast) var(--ease); }
 .popover .opt:hover, .popover .opt.on { background: var(--ui-surface-sunken); }
 .popover .opt.muted { cursor: default; }
@@ -2181,7 +2184,7 @@ button.cr-t-dir:focus-visible { outline: 2px solid var(--k, var(--ui-ink)); outl
 .cr-t-acciones { display: flex; align-items: center; gap: 0; margin-left: auto; flex: none; }
 .cr-t-acciones .cr-mini { width: 20px; }
 .cr-t-acciones .cr-check { margin-left: 2px; }
-.popover.cr-mas-pop { z-index: 60; }
+.popover.cr-mas-pop { z-index: 200; }
 .cr-mas-pop .opt { width: 100%; border: 0; background: none; font: inherit; font-size: 13px; color: inherit; text-align: left; }
 .cr-mas-pop .opt:hover, .cr-mas-pop .opt:focus-visible { background: var(--ui-surface-sunken); outline: none; }
 /* Los bultos: como el desplegable del chofer (24 px, el color del tipo de movimiento); sin anotar, punteado. */
@@ -2396,7 +2399,6 @@ a.cr-tag.exp { text-decoration: none; } a.cr-tag.exp:hover { text-decoration: un
 .buscar-direccion .search .input { padding-left: 34px; width: 100%; }
 .buscar-direccion .search.validada svg { color: var(--ok); }
 .buscar-direccion .search.validada .input { border-color: color-mix(in srgb, var(--ok) 55%, var(--ui-line)); }
-.buscar-direccion .popover { left: 0; right: 0; top: 42px; z-index: 30; }
 .reparto { margin-top: 16px; display: flex; flex-direction: column; gap: 8px; }
 .reparto h3 { margin: 0; font-size: 14px; }
 .reparto-tabla td, .reparto-tabla th { vertical-align: middle; }
@@ -2638,7 +2640,7 @@ a.cr-tag.exp { text-decoration: none; } a.cr-tag.exp:hover { text-decoration: un
 .rc-tipo-op:disabled { cursor: default; } .rc-tipo-op:disabled:not(.on) { opacity: .5; }
 /* El PDV de un renglón: se busca y se elige de los pedidos de Finnegans. */
 .rc-pdv { position: relative; } .rc-pdv .input { width: 100%; }
-.rc-pdv-lista { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; width: max(100%, 280px); max-height: 260px; overflow-y: auto; display: flex; flex-direction: column;
+.rc-pdv-lista { position: fixed; z-index: 200; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column;
   padding: 4px; border: 1px solid var(--ui-line-strong); border-radius: var(--r-control); background: var(--ui-surface); box-shadow: 0 8px 24px rgba(18, 20, 58, .16); }
 .rc-pdv-lista button { display: flex; align-items: baseline; gap: 8px; padding: 6px 8px; border: 0; border-radius: 4px; background: none; font: inherit; font-size: 12.5px;
   color: var(--ui-ink); text-align: left; cursor: pointer; }
@@ -3266,7 +3268,7 @@ body.movil .chispin-zona .chispin-lugar { transform: scale(.8); transform-origin
   color: var(--ui-ink-3); cursor: pointer; transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease); }
 .chispin-menu-btn:hover, .chispin-menu-btn.on { background: var(--ui-surface-sunken); color: var(--accent-ink); }
 .chispin-menu-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
-.popover.chispin-menu-pop { z-index: 60; min-width: 180px; }
+.popover.chispin-menu-pop { z-index: 200; min-width: 180px; }
 .chispin-menu-pop .opt { width: 100%; border: 0; background: none; font: inherit; font-size: 13px; color: inherit; text-align: left; }
 .chispin-menu-pop .opt:hover, .chispin-menu-pop .opt:focus-visible { background: var(--ui-surface-sunken); outline: none; }
 .chispin-menu-pop .opt.positivo { color: var(--ui-positive-ink); }

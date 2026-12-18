@@ -99,6 +99,10 @@
 .dep-det-titulo p { margin: 4px 0 0; color: var(--ui-ink-2); font-size: 16px; }
 .dep-det-datos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 16px; color: var(--ui-ink-2); }
 .dep-det-datos > span { display: inline-flex; align-items: center; gap: 6px; }
+/* Comercial y Producción con la foto de cada uno (18/12/2026); en la tablet, un poco más grande que la de las listas. */
+.dep-det-datos > .dep-persona { gap: 6px 10px; flex-wrap: wrap; }
+.dep-persona .user-inline { display: inline-flex; align-items: center; color: var(--ui-ink); }
+.dep-persona .avatar.xs { width: 24px; height: 24px; font-size: 9px; margin-right: 6px; }
 .dep-det-datos .unidad { font-size: 13px; line-height: 24px; }
 
 .dep-aviso { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 14px; border-radius: var(--r-panel); font-size: 15px; background: var(--ui-negative-soft); color: var(--ui-negative-ink); }

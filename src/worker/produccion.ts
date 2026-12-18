@@ -15,6 +15,7 @@ import { recalcularTallesPdvs } from './tallesdb';
 import { etapaDesdeProduccion, tareaDelHub, type TareaNueva } from './produccionhub';
 import { compararTalles, costoLogoDeGrupo, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION, type CostoLogoTalles } from './talles';
 import { relacionesDe } from './relacion';
+import { likeContiene } from './like';
 
 // Producción en el CRM (pedido de Rodrigo del 12/11/2026). Producción (Ceci y Sole) trabaja en ClickUp con la vista «Estado
 // PDV CECI»: cada PDV con sus artículos abiertos abajo, y en cada artículo su estado, proveedor, impresor y las fechas de
@@ -472,8 +473,8 @@ export async function buscarEmpresasParaOpcion(db: D1Database, ctx: Ctx, q: unkn
   const digitos = texto.replace(/\D/g, '');
   if (!palabras.length && digitos.length < 5) return { empresas: [] };
   const conds: string[] = [], args: unknown[] = [];
-  if (palabras.length) { conds.push(`(${palabras.map(() => "COALESCE(r.busqueda, LOWER(r.name)) LIKE ?").join(' AND ')})`); args.push(...palabras.map((w) => `%${w}%`)); }
-  if (digitos.length >= 5) { conds.push("REPLACE(REPLACE(COALESCE(json_extract(r.props, '$.cuit'), ''), '-', ''), ' ', '') LIKE ?"); args.push(`%${digitos}%`); }
+  if (palabras.length) { conds.push(`(${palabras.map(() => "COALESCE(r.busqueda, LOWER(r.name)) LIKE ?").join(' AND ')})`); args.push(...palabras.map((w) => likeContiene(w))); }
+  if (digitos.length >= 5) { conds.push("REPLACE(REPLACE(COALESCE(json_extract(r.props, '$.cuit'), ''), '-', ''), ' ', '') LIKE ?"); args.push(likeContiene(digitos)); }
   const filas = (await db.prepare(`SELECT r.id, r.name, NULLIF(TRIM(json_extract(r.props, '$.cuit')), '') AS cuit, COALESCE(json_extract(r.props, '$.tipo_de_relacion'), '') AS rel,
       (SELECT GROUP_CONCAT(o.campo) FROM produccion_opciones o WHERE o.company_id = r.id AND o.combinada_en IS NULL) AS en
     FROM records r WHERE r.object_type = 'company' AND r.archived = 0 AND (${conds.join(' OR ')}) ORDER BY r.name LIMIT 60`).bind(...args)

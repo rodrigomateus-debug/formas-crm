@@ -5,6 +5,7 @@ import { Budget } from './budget';
 import { fin, finnegansToken } from './finnegans';
 import { UNIDADES, ownersOfUnitsSql } from './records';
 import { esProveedorSql } from './relacion';
+import { likeContiene } from './like';
 
 // Muestras (pedido de Rodrigo del 09/12/2026, «migrar lo de MUESTRAS de Formas Studio al Hub… tiene sinergia con lo de
 // cronograma y recorrido»; docs/MUESTRAS.md). Reemplaza la pestaña «Muestras» de Formas Studio (repo formas-shop-tablero,
@@ -453,7 +454,7 @@ async function proveedorEnCrm(db: D1Database, proveedor: string | null) {
   const n = limpio(proveedor ?? '');
   if (n.length < 3) return null;
   const { results } = await db.prepare(`SELECT id, name FROM records WHERE object_type = 'company' AND archived = 0 AND ${esProveedorSql('records')}
-    AND name LIKE ? LIMIT 50`).bind(`%${n.split(' ').join('%')}%`).all<{ id: number; name: string }>();
+    AND name LIKE ? LIMIT 50`).bind(likeContiene(n.split(' ').join('%'))).all<{ id: number; name: string }>();
   return results.find((r) => limpio(r.name) === n)?.id ?? (results.length === 1 ? results[0].id : null);
 }
 

@@ -5,6 +5,7 @@ import { duenosVistos, esMarketing, ladoComercial, puedeVer, tienePerfil, veTodo
 import { avisarNc, cerrarTareaNc, tomarNc } from './ncAvisos';
 import { escribir } from './conversacion';
 import { feriados, plazos } from './ncPlazos';
+import { likeContiene } from './like';
 
 // No conformidades (pedido de Rodrigo del 09/12/2026; docs/NO-CONFORMIDADES.md). El registro de reclamos de clientes que
 // estaba en Formas Studio, ahora en el Hub y atado al pedido: la empresa, el PDV y los artículos de Producción (con su
@@ -144,7 +145,7 @@ export async function listarNc(db: D1Database, ctx: Ctx, f: FiltroNc = {}) {
   if (f.q?.trim()) {
     const q = f.q.trim();
     const num = q.match(/^(?:nc-?)?0*(\d+)$/i)?.[1];
-    const like = `%${q}%`;
+    const like = likeContiene(q);
     w.push(`(${num ? 'n.numero = ? OR ' : ''}n.npdv LIKE ? OR n.cliente LIKE ? OR co.name LIKE ? OR n.descripcion LIKE ?
       OR EXISTS (SELECT 1 FROM no_conformidad_items qi WHERE qi.nc_id = n.id AND (qi.nombre LIKE ? OR qi.codigo LIKE ?)))`);
     if (num) b.push(Number(num));

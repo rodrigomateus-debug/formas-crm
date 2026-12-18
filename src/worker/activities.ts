@@ -6,6 +6,7 @@ import { HttpError, now } from './env';
 import { refreshActivityDates } from './records';
 import { primaryCompanyId } from './associations';
 import { guardarColaboradores, resumenTareas, sacarPrincipalDeColaboradores } from './tareas';
+import { likeContiene } from './like';
 
 export type ActivityType = 'note' | 'email' | 'call' | 'meeting' | 'task' | 'whatsapp';
 export const ACTIVITY_TYPES: ActivityType[] = ['note', 'email', 'call', 'meeting', 'task', 'whatsapp'];
@@ -203,7 +204,7 @@ export async function timeline(db: D1Database, recordId: number, opts: { types?:
      ORDER BY COALESCE(json_extract(a.meta, '$.pinned'), 0) DESC, CASE WHEN a.type = 'task' AND a.status != 'COMPLETED' THEN 0 ELSE 1 END,
        COALESCE(CASE WHEN a.type = 'task' THEN a.due_at END, a.occurred_at) DESC
      LIMIT ${limit}`,
-  ).bind(recordId, before, JSON.stringify(opts.hiddenPipelines ?? []), opts.q?.trim() ? `%${opts.q.trim()}%` : null, opts.owner ?? null).all<ActivityRow & { links: string | null }>();
+  ).bind(recordId, before, JSON.stringify(opts.hiddenPipelines ?? []), opts.q?.trim() ? likeContiene(opts.q.trim()) : null, opts.owner ?? null).all<ActivityRow & { links: string | null }>();
   const changes = await db.prepare(
     `SELECT c.*, COALESCE(c.actor, u.name) AS user_name FROM changes c LEFT JOIN users u ON u.id = c.user_id
      WHERE c.record_id = ? AND c.prop IN ('dealstage', 'pipeline', 'owner_id', 'lifecyclestage', 'archived', 'merged', 'amount', 'hs_pipeline_stage', 'factura_numero', 'direccion_entrega')
@@ -286,7 +287,7 @@ export async function listTasks(db: D1Database, ctx: Ctx, q: TaskQuery) {
   if (q.due === 'week') { where.push('a.due_at < ?'); binds.push(new Date(start.getTime() + 7 * 86_400_000).toISOString()); }
   if (q.due === 'none') where.push('a.due_at IS NULL');
   if (q.due === 'upcoming') { where.push('a.due_at >= ?'); binds.push(end.toISOString()); }
-  if (q.q) { where.push('(a.subject LIKE ? OR a.body LIKE ?)'); binds.push(`%${q.q}%`, `%${q.q}%`); }
+  if (q.q) { where.push('(a.subject LIKE ? OR a.body LIKE ?)'); binds.push(likeContiene(q.q), likeContiene(q.q)); }
   if (q.record) { where.push('a.id IN (SELECT activity_id FROM activity_links WHERE record_id = ?)'); binds.push(q.record); }
   const limit = Math.min(q.limit ?? 100, 500);
   const [list, count] = await db.batch([

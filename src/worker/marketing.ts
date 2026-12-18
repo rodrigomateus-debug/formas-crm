@@ -3,6 +3,7 @@ import { HttpError } from './env';
 import { esMarketing, esOperaciones } from './alcance';
 import type { RecordRow } from './records';
 import { DOMINIOS_FORMAS, tieneRelacionSql } from './relacion';
+import { likeContiene } from './like';
 
 // Email marketing, parte 1 (pedido de Rodrigo del 03/12/2026, sobre los requisitos de Eros; docs/EMAIL-MARKETING.md):
 // el estado de marketing de cada contacto, la base de su permiso con evidencia, sus temas, la lista de supresión y un
@@ -221,7 +222,7 @@ export async function listaSupresion(db: D1Database, ctx: Ctx, q: { buscar?: str
   if (!puedeCambiarMarketing(ctx.user)) throw new HttpError(403, 'La lista de supresión la ven Marketing y los administradores.');
   const where: string[] = [];
   const binds: unknown[] = [];
-  if (q.buscar) { where.push('s.email LIKE ?'); binds.push(`%${normEmail(q.buscar)}%`); }
+  if (q.buscar) { where.push('s.email LIKE ?'); binds.push(likeContiene(normEmail(q.buscar))); }
   if (q.motivo && (MOTIVOS_SUPRESION as readonly string[]).includes(q.motivo)) { where.push('s.motivo = ?'); binds.push(q.motivo); }
   const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const limite = Math.min(Math.max(Number(q.limite) || 100, 1), 500);

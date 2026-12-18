@@ -5,6 +5,7 @@ import { STAGE } from './clickup';
 import { sinTildes } from './records';
 import { puedeTraerDesdeNegocio } from './produccionSincro';
 import { numeroPdv, unidadDelNegocio } from './vinculos';
+import { likeContiene, likeEmpieza } from './like';
 
 // Elegir el N° de PDV de un negocio de una lista (pedido de Rodrigo del 17/12/2026: «que te busque en la base real de PDV así
 // lo seleccionás exactamente y evitamos errores de tipeo»). Al pasar a «Pasos operativos» (o a «Cierre ganado» en Corporate),
@@ -56,11 +57,11 @@ export async function pedidosParaNegocio(db: D1Database, ctx: Ctx, opts: { q?: s
   const where: string[] = ["r.object_type = 'order'", 'r.archived = 0'];
   const binds: unknown[] = [];
   let sugeridos = false;
-  if (n) { where.push(`${PDV_SQL} LIKE ?`); binds.push(`${n}%`); }
+  if (n) { where.push(`${PDV_SQL} LIKE ?`); binds.push(likeEmpieza(n)); }
   else if (q.length >= 2) {
     // Por cliente o nombre del pedido (sin tildes), como el buscador de Pedidos.
     where.push("(r.busqueda LIKE ? OR r.name LIKE ? OR json_extract(r.props, '$.cliente_clickup') LIKE ?)");
-    binds.push(`%${sinTildes(q)}%`, `%${q}%`, `%${q}%`);
+    binds.push(likeContiene(sinTildes(q)), likeContiene(q), likeContiene(q));
   } else if (empresas.length) {
     sugeridos = true;
     where.push(`r.id IN (SELECT a.to_id FROM associations a WHERE a.to_type = 'order' AND a.from_id IN (${empresas.map(() => '?').join(', ')}))`);

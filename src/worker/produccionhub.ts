@@ -10,7 +10,7 @@ import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
 import { OutOfBudget, type Budget } from './budget';
 import { asignarAlListo } from './produccionAsignar';
-import { ETAPAS_CON_PRODUCCION, SIN_PDV_SQL } from './pedidosSinPdv';
+import { ETAPAS_CON_PRODUCCION, PDV_EN_OTRO_PEDIDO_SQL, SIN_PDV_SQL } from './pedidosSinPdv';
 
 // El Hub como fuente de Producción (pedido de Rodrigo del 07/12/2026: desde el 09/12 Producción trabaja solo en el Hub).
 // Con la réplica a ClickUp apagada (Configuración de Producción, `replica_clickup`):
@@ -148,7 +148,7 @@ export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget, id
     : `(r.created_at >= substr(?1, 1, 10) OR (COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') IN (SELECT value FROM json_each(?5))
         AND r.created_at >= datetime('now', '-180 days')))`;
   const { results } = await db.prepare(`SELECT r.id, r.name, r.owner_id, r.props FROM records r
-    WHERE ${SIN_PDV_SQL} AND ${cuales}
+    WHERE ${SIN_PDV_SQL} AND ${cuales} AND NOT ${PDV_EN_OTRO_PEDIDO_SQL}
       AND json_extract(r.props, '$.pdv_finnegans') IS NOT NULL AND json_extract(r.props, '$.pedido_finnegans') IS NOT NULL
       AND upper(json_extract(r.props, '$.unidad_de_negocio')) IN (SELECT value FROM json_each(?2))
       AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') NOT IN (SELECT value FROM json_each(?3))

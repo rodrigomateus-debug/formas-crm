@@ -48,8 +48,8 @@ test('la regla detecta lo que tiene que detectar', () => {
 
 test('las migraciones nuevas no repiten número', () => {
   const nums = readdirSync(DIR).filter((x) => x.endsWith('.sql')).map((x) => x.slice(0, 4));
-  // Puede haber huecos (PRs que no salieron) y hay números repetidos de antes de esta regla (hasta 0167): solo se controla
+  // Puede haber huecos (PRs que no salieron) y hay números repetidos de antes de esta regla (hasta 0169; la 0168 está dos veces y ya corrió en producción, no se renombra): solo se controla
   // que las nuevas no repitan número. Wrangler las aplica por nombre completo, así que un repetido no rompe, pero confunde.
-  const repetidos = nums.filter((n, i) => nums.indexOf(n) !== i && n > '0167');
+  const repetidos = nums.filter((n, i) => nums.indexOf(n) !== i && n > '0169');
   assert.deepEqual(repetidos, [], 'Dos migraciones con el mismo número: renumerá la tuya.');
 });

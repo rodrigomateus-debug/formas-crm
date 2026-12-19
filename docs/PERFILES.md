@@ -555,5 +555,10 @@ Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES
   lo deja ver; lo que lee Claude para escribirlo es lo que esa persona ve en la ficha.
 - **Avisos de tu Claude** (Calendar, mails, suscripciones, oportunidades): privados, solo los ve y los toca quien los cargó,
   también frente a los administradores. Cualquier perfil con bandeja (incluso «Solo mira») carga los suyos.
-- **Claude**: `bandeja`, `bandeja_cargar`, `bandeja_descartar`, `bandeja_borrador`, `bandeja_mandar`, `bandeja_posponer` y
-  `bandeja_resolver`, por las mismas rutas.
+- **WhatsApp**: la respuesta que escribe Claude sale por Darwin solo a una conversación que espera respuesta de esa persona (la
+  misma lista), al tocar «Mandar por WhatsApp» y dentro de las 24 horas.
+- **Negocios frenados**: solo los propios (propietario); «Seguimiento» y «Cierre» pasan por las rutas de la pantalla.
+- **Plata**: Ventas, back office, gerencia, Dirección y administradores; Marketing, Producción, Logística y Depósito no (403).
+  Cada uno ve los pedidos suyos y de quienes ve, como en Pedidos; administradores y «Lo de todos», todos.
+- **Claude**: `bandeja`, `bandeja_cargar`, `bandeja_descartar`, `bandeja_borrador`, `bandeja_mandar`, `bandeja_posponer`,
+  `bandeja_resolver`, `bandeja_negocio`, `bandeja_whatsapp_borrador`, `bandeja_whatsapp_mandar` y `bandeja_plata`, por las mismas rutas.

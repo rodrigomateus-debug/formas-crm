@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { http, type Accion, type Bandeja, type Item, type Semaforo } from './api';
+import { http, type Accion, type Bandeja, type Item, type Plata, type Semaforo } from './api';
 
 // Prioridades (docs/PRIORIDADES.md): los pendientes de quien entra, por semáforo, con la acción recomendada como botón
 // principal. Si la tarea es escribirle a un cliente, Claude deja el mail escrito y sale al tocar «Mandar». Los avisos los
@@ -12,6 +12,11 @@ const SEMAFORO: Record<Semaforo, { texto: string; clase: string }> = {
 };
 
 const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
+type Pestana = 'decisiones' | 'tareas' | 'plata';
+const PESTANAS: Array<{ id: Pestana; texto: string }> = [{ id: 'decisiones', texto: 'Decisiones' }, { id: 'tareas', texto: 'Tareas' }, { id: 'plata', texto: 'Plata' }];
+const GUARDADA = 'prioridades-pestana';
+const pesos = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`;
+
 const fecha = (iso: string) => `${DIAS[new Date(`${iso}T12:00:00Z`).getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
 export default function App() {
@@ -19,6 +24,8 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [posponiendo, setPosponiendo] = useState<Item | null>(null);
   const [escribiendo, setEscribiendo] = useState<Item | null>(null);
+  const [contestando, setContestando] = useState<Item | null>(null);
+  const [pestana, setPestana] = useState<Pestana | null>(() => (localStorage.getItem(GUARDADA) as Pestana | null));
   const [aviso, setAviso] = useState<{ texto: string; err?: boolean } | null>(null);
   const reloj = useRef<number>();
 
@@ -30,7 +37,10 @@ export default function App() {
 
   const cargar = useCallback(async () => {
     try {
-      setDatos(await http<Bandeja>('GET', '/bandeja'));
+      const d = await http<Bandeja>('GET', '/bandeja');
+      setDatos(d);
+      // La primera vez abre en Decisiones si hay algo para decidir; después, en la última que eligió.
+      setPestana((p) => p ?? (d.items.some((i) => i.pestana === 'decisiones') ? 'decisiones' : 'tareas'));
       setError(null);
     } catch (e) { setError((e as Error).message); }
   }, []);
@@ -86,7 +96,27 @@ export default function App() {
     cargar();
   };
 
+  const negocio = async (it: Item, a: Accion) => {
+    sacar(it.clave);
+    try {
+      const r = await http<{ hecho: string }>('POST', '/bandeja/negocio', { clave: it.clave, accion: a.clave });
+      avisar(`${r.hecho}.`);
+    } catch (e) { avisar((e as Error).message, true); }
+    cargar();
+  };
+
+  const contestado = (it: Item, para: string) => {
+    setContestando(null);
+    sacar(it.clave);
+    avisar(`WhatsApp enviado a ${para}.`);
+    cargar();
+  };
+
+  const elegirPestana = (p: Pestana) => { setPestana(p); localStorage.setItem(GUARDADA, p); };
+
   const accion = (it: Item, a: Accion) => {
+    if (a.clave === 'whatsapp') { setAviso(null); return setContestando(it); }
+    if (a.clave === 'seguimiento' || a.clave === 'cierre') return negocio(it, a);
     if (a.clave === 'mail') { setAviso(null); return setEscribiendo(it); }
     if (a.clave === 'hecho') return resolver(it);
     if (a.clave === 'descartar') return descartar(it);
@@ -96,12 +126,25 @@ export default function App() {
     if (link) window.open(link.startsWith('/') ? `${location.origin}${link}` : link, '_blank', 'noopener');
   };
 
+  const visibles = (datos?.items ?? []).filter((i) => (i.pestana ?? 'tareas') === pestana);
+
   return (
     <div className="app">
       <header className="barra">
         <h1>Prioridades</h1>
         {datos && <span className="fecha">{fecha(datos.hoy)}</span>}
+        <nav className="pestanas" role="tablist">
+          {PESTANAS.map((p) => {
+            const n = p.id === 'plata' ? null : datos?.items.filter((i) => (i.pestana ?? 'tareas') === p.id).length;
+            return (
+              <button key={p.id} type="button" role="tab" aria-selected={pestana === p.id} className={pestana === p.id ? 'activa' : ''} onClick={() => elegirPestana(p.id)}>
+                {p.texto}{n ? <span className="cuenta">{n}</span> : null}
+              </button>
+            );
+          })}
+        </nav>
       </header>
+      {pestana === 'plata' ? <PlataVista /> : (
       <main className="lista">
         {error && (
           <div className="estado">
@@ -110,9 +153,11 @@ export default function App() {
           </div>
         )}
         {!datos && !error && <div className="estado">Cargando…</div>}
-        {datos && !error && datos.items.length === 0 && <div className="estado">Nada pendiente.</div>}
-        {datos?.items.map((it) => <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} />)}
+        {datos && !error && visibles.length === 0 && <div className="estado">{pestana === 'decisiones' ? 'Nada para decidir.' : 'Nada pendiente.'}</div>}
+        {visibles.map((it) => <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} />)}
       </main>
+      )}
+      {contestando && <WhatsApp it={contestando} onMandado={(para) => contestado(contestando, para)} onCerrar={() => setContestando(null)} />}
       {escribiendo && <Mail it={escribiendo} onMandado={(para) => mandado(escribiendo, para)} onCerrar={() => setEscribiendo(null)} />}
       {posponiendo && <Posponer onElegir={(h) => posponer(posponiendo, h)} onCerrar={() => setPosponiendo(null)} />}
       {aviso && <div className={`toast${aviso.err ? ' err' : ''}`} role="status">{aviso.texto}</div>}
@@ -126,12 +171,12 @@ function Tarjeta({ it, onAccion }: { it: Item; onAccion: (a: Accion) => void }) 
     <article className="panel item" aria-label={it.titulo}>
       <div className="meta">
         <span className={`tag ${sem.clase}`}>{sem.texto}</span>
-        {it.tipo !== 'tarea' && <span className="tipo">{it.origen ?? 'WhatsApp'}</span>}
+        {it.tipo !== 'tarea' && <span className="tipo">{it.origen ?? (it.tipo === 'negocio' ? 'Negocio' : 'WhatsApp')}</span>}
       </div>
       <h2>{it.titulo}</h2>
       {it.detalle && <p className="detalle">{it.detalle}</p>}
       {it.deduccion && <p className="deduccion">{it.deduccion}</p>}
-      {it.tipo === 'aviso' && it.recomendacion && <p className="sugerencia">{it.recomendacion}</p>}
+      {it.recomendacion && <p className="sugerencia">{it.recomendacion}</p>}
       {(() => {
         const boton = (a: Accion) => {
           const recomendada = a.clave === it.recomendada && (a.clave !== 'elegir' || a.opcion === 0);
@@ -144,7 +189,7 @@ function Tarjeta({ it, onAccion }: { it: Item; onAccion: (a: Accion) => void }) 
         const principal = it.acciones.filter(esPrincipal);
         const resto = it.acciones.filter((a) => !esPrincipal(a) && a.clave !== 'abrir' && a.clave !== 'descartar');
         const livianas = it.acciones.filter((a) => !esPrincipal(a) && (a.clave === 'abrir' || a.clave === 'descartar'));
-        const sola = principal.length && resto.length + livianas.length > 2;
+        const sola = principal.length && resto.length + livianas.length >= 2;
         return (
           <>
             <div className="acciones">
@@ -221,5 +266,84 @@ function Mail({ it, onMandado, onCerrar }: { it: Item; onMandado: (para: string)
         </div>
       </div>
     </div>
+  );
+}
+
+function WhatsApp({ it, onMandado, onCerrar }: { it: Item; onMandado: (para: string) => void; onCerrar: () => void }) {
+  const [msj, setMsj] = useState<{ texto: string; para: string; resumen: string | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [mandando, setMandando] = useState(false);
+  useEffect(() => {
+    http<{ texto: string; para: string; resumen: string | null }>('POST', '/bandeja/whatsapp/borrador', { clave: it.clave })
+      .then(setMsj).catch((e) => setError((e as Error).message));
+  }, [it.clave]);
+  const mandar = async () => {
+    if (!msj) return;
+    setMandando(true);
+    try {
+      const r = await http<{ para: string }>('POST', '/bandeja/whatsapp/mandar', { clave: it.clave, texto: msj.texto });
+      onMandado(r.para);
+    } catch (e) { setError((e as Error).message); setMandando(false); }
+  };
+  return (
+    <div className="velo" onClick={mandando ? undefined : onCerrar}>
+      <div className="hoja" role="dialog" aria-modal="true" aria-labelledby="wa-titulo" onClick={(e) => e.stopPropagation()}>
+        <h2 id="wa-titulo">WhatsApp a {it.titulo.replace(/ espera respuesta$/, '')}</h2>
+        {msj?.resumen && <p className="detalle">{msj.resumen}</p>}
+        {!msj && !error && <p className="detalle">Claude lo está escribiendo…</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        {msj && <textarea aria-label="Mensaje" rows={6} value={msj.texto} onChange={(e) => setMsj({ ...msj, texto: e.target.value })} />}
+        <div className="fila">
+          <button type="button" className="btn ghost" disabled={mandando} onClick={onCerrar}>No, gracias</button>
+          <button type="button" className="btn primary" disabled={!msj || mandando || !msj.texto.trim()} onClick={mandar}>
+            {mandando ? 'Mandando…' : 'Mandar por WhatsApp'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PlataVista() {
+  const [p, setP] = useState<Plata | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => { http<Plata>('GET', '/bandeja/plata').then(setP).catch((e) => setError((e as Error).message)); }, []);
+  if (error) return <main className="lista"><div className="estado">{error}</div></main>;
+  if (!p) return <main className="lista"><div className="estado">Cargando…</div></main>;
+  const abrir = (link: string) => window.open(`${location.origin}${link}`, '_blank', 'noopener');
+  const bloque = (titulo: string, b: Plata['cobrar'], vacio: string) => (
+    <section className="panel item" aria-label={titulo}>
+      <div className="meta"><span className="tipo">{titulo}</span></div>
+      <h2>{b.n ? pesos(b.total) : vacio}</h2>
+      {b.n > 0 && <p className="detalle">{b.n === 1 ? '1 pedido' : `${b.n} pedidos`}{b.n > b.pedidos.length ? `; los ${b.pedidos.length} más grandes:` : ':'}</p>}
+      {b.pedidos.length > 0 && (
+        <ul className="montos">
+          {b.pedidos.map((x) => (
+            <li key={x.id}><button type="button" className="fila-monto" onClick={() => abrir(x.link)}><span>{x.nombre}</span><b>{pesos(x.monto)}</b></button></li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+  return (
+    <main className="lista">
+      {bloque('Por cobrar', p.cobrar, 'Nada por cobrar')}
+      {bloque('Por facturar', p.facturar, 'Nada por facturar')}
+      {p.ventas.map((v) => {
+        const dif = v.pedidos.monto - v.semana_anterior.monto;
+        return (
+          <section key={v.unidad} className="panel item" aria-label={`Pedidos ${v.nombre}`}>
+            <div className="meta"><span className="tipo">Pedidos de los últimos 7 días · {v.nombre}</span></div>
+            <h2>{pesos(v.pedidos.monto)}</h2>
+            <p className="detalle">
+              {v.pedidos.n === 1 ? '1 pedido' : `${v.pedidos.n} pedidos`}; la semana anterior {pesos(v.semana_anterior.monto)}
+              {v.semana_anterior.monto > 0 ? ` (${dif >= 0 ? '+' : '−'}${Math.abs(Math.round((dif / v.semana_anterior.monto) * 100))} %)` : ''}.
+            </p>
+            {v.estimacion > 0 && <p className="sugerencia">Se estima que entren {pesos(v.estimacion)} en negocios los próximos 7 días.</p>}
+          </section>
+        );
+      })}
+      <p className="pie">Pedidos {p.de}, con los datos de Finnegans.</p>
+    </main>
   );
 }

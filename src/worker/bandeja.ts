@@ -8,6 +8,9 @@ import { assertActividadVisible } from './alcance';
 import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos';
 import { borradorMail, mandarMail, paraDeTarea, type Tarea } from './bandejaMail';
 import { avisosDe, cargarAvisos, cerrarAviso, decididosDe, elegirAviso, esAviso, posponerAviso } from './bandejaAvisos';
+import { negociosFrenados, plata } from './bandejaPlata';
+import { llamarApi } from './mcpPuente';
+import { borradorWhatsApp, conversacionPendiente, fueraDeVentana, mandarWhatsAppPendiente, resumenDarwin } from './bandejaWhatsapp';
 
 // Prioridades: lo que le toca a cada uno, para la app /prioridades y el conector (docs/PRIORIDADES.md). No guarda nada:
 // arma los ítems desde las tareas y Darwin, y los botones usan updateActivity como Tareas.
@@ -16,11 +19,12 @@ import { avisosDe, cargarAvisos, cerrarAviso, decididosDe, elegirAviso, esAviso,
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 
 export type Semaforo = 'rojo' | 'amarillo' | 'verde';
-export type AccionClave = 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir';
+export type AccionClave = 'whatsapp' | 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir' | 'seguimiento' | 'cierre';
 export interface Accion { clave: AccionClave; etiqueta: string; link?: string; opcion?: number }
 export interface ItemBandeja {
   clave: string;
-  tipo: 'tarea' | 'whatsapp' | 'aviso';
+  tipo: 'tarea' | 'whatsapp' | 'aviso' | 'negocio';
+  pestana?: 'decisiones' | 'tareas';   // lo que espera que elija / lo que hay que hacer
   origen?: string;          // avisos: Calendar, Mail, Suscripción, Oportunidad
   deduccion?: string;       // avisos: lo que Claude sacó en limpio
   semaforo: Semaforo;
@@ -78,27 +82,34 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
     });
   }
 
-  // WhatsApp de Darwin asignados a la persona o de sus contactos, sin contestar hace más de 24 horas. Salen solos al contestar.
-  const wa = await pendientesDeRespuesta(db, user, 24, user.id);
+  // WhatsApp de Darwin asignados a la persona o de sus contactos, sin contestar hace más de una hora. Mientras WhatsApp deja
+  // escribir libre (24 horas desde el último mensaje del cliente), Claude deja la respuesta escrita y sale por Darwin.
+  const wa = await pendientesDeRespuesta(db, user, 1, user.id);
   for (const p of wa.pendientes as Array<Record<string, any>>) {
     const huella = String(p.ultima_respuesta_cliente);
     const horas = Math.round((Date.now() - Date.parse(huella)) / 3600_000);
-    const espera = horas >= 48 ? plural(Math.floor(horas / 24), 'día', 'días') : `${horas} horas`;
+    const espera = horas >= 48 ? plural(Math.floor(horas / 24), 'día', 'días') : plural(horas, 'hora', 'horas');
     const quien = p.contacto || p.titulo || 'Un cliente';
+    const fuera = fueraDeVentana({ ultima_respuesta_cliente: huella });
+    const tema = await resumenDarwin(db, String(p.conversation_id)).catch(() => null);
+    const abrir: Accion = { clave: 'abrir', etiqueta: 'Abrir en Darwin', link: p.link || undefined };
     items.push({
-      clave: `whatsapp:${p.conversation_id}`, tipo: 'whatsapp', semaforo: 'rojo',
-      titulo: `Contestarle a ${quien} por WhatsApp`,
-      detalle: `Escribió hace ${espera}`,
+      clave: `whatsapp:${p.conversation_id}`, tipo: 'whatsapp', semaforo: horas >= 4 ? 'rojo' : 'amarillo',
+      titulo: `${quien} espera respuesta`,
+      detalle: `Escribió hace ${espera} por WhatsApp`,
+      deduccion: tema ?? undefined,
       vence_at: huella, link: p.link || null,
       registro: p.contact_id ? { id: p.contact_id, type: 'contact', name: p.contacto ?? quien } : null,
-      acciones: p.link ? [{ clave: 'abrir', etiqueta: 'Contestar en Darwin', link: p.link }] : [],
-      recomendada: 'abrir',
-      recomendacion: 'Contestale hoy',
+      acciones: fuera ? (p.link ? [abrir] : []) : [{ clave: 'whatsapp', etiqueta: `Contestarle a ${String(quien).split(' ')[0]}` }, ...(p.link ? [abrir] : [])],
+      recomendada: fuera ? 'abrir' : 'whatsapp',
+      recomendacion: fuera ? 'Pasaron más de 24 horas: WhatsApp solo deja mandar una plantilla desde Darwin'
+        : `Claude le contesta a ${String(quien).split(' ')[0]}; lo mirás y sale por WhatsApp`,
       orden: Date.parse(huella),
     });
   }
 
   items.push(...await avisosDe(db, ctx));
+  items.push(...await negociosFrenados(db, ctx));
 
   items.sort((a, b) => SEMAFORO_ORDEN[a.semaforo] - SEMAFORO_ORDEN[b.semaforo] || a.orden - b.orden);
   // Las primeras tareas que son escribirle a un cliente con mail: lo recomendado es que Claude le escriba (bandejaMail.ts).
@@ -112,7 +123,11 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
     it.recomendacion = `Claude le escribe a ${p.nombre}; lo mirás y sale desde tu mail`;
   }));
   const cuenta = { rojo: 0, amarillo: 0, verde: 0 } as Record<Semaforo, number>;
-  for (const it of items) cuenta[it.semaforo]++;
+  for (const it of items) {
+    cuenta[it.semaforo]++;
+    // Decisiones: lo que tiene opciones para elegir (avisos con opciones, negocios frenados); el resto, Tareas.
+    it.pestana ??= it.acciones.some((a) => a.clave === 'elegir') ? 'decisiones' : 'tareas';
+  }
   return { items: items.map(({ orden: _, ...it }) => it), semaforo: cuenta, hoy, decididos: await decididosDe(db, ctx) };
 }
 
@@ -221,6 +236,47 @@ bandejaApi.post('/bandeja/descartar', async (c) => {
   await cerrarAviso(c.env.DB, c.get('ctx'), body.clave, 'descartado');
   return c.json({ ok: true, clave: body.clave });
 });
+
+// Negocio frenado (bandejaPlata.ts): «seguimiento» crea una tarea para mañana vinculada al negocio; «cierre» corre la fecha
+// de cierre 2 semanas. Por las rutas de la pantalla, con sus permisos y validaciones.
+bandejaApi.post('/bandeja/negocio', async (c) => {
+  const ctx = c.get('ctx');
+  const body = await c.req.json<{ clave?: string; accion?: string }>().catch(() => ({} as { clave?: string; accion?: string }));
+  const m = typeof body.clave === 'string' ? /^negocio:(\d+)$/.exec(body.clave) : null;
+  if (!m) throw new HttpError(400, 'Clave de negocio inválida («negocio:123»).');
+  const id = Number(m[1]);
+  const deal = await llamarApi(c.env, ctx, c.executionCtx, 'GET', `/records/deal/${id}`);
+  const nombre = String(deal?.record?.name ?? deal?.record?.props?.dealname ?? 'el negocio');
+  if (body.accion === 'seguimiento') {
+    const f = await fechaPosponer(c.env.DB, 'manana');
+    await llamarApi(c.env, ctx, c.executionCtx, 'POST', '/activities', { body: {
+      type: 'task', subject: `Seguimiento: ${nombre}`, due_at: f.iso, owner_id: ctx.user.id, status: 'NOT_STARTED', task_type: 'CALL', links: [id], sumar_contacto: true,
+    } });
+    return c.json({ ok: true, clave: body.clave, hecho: `Seguimiento para el ${f.dia.slice(8, 10)}/${f.dia.slice(5, 7)}` });
+  }
+  if (body.accion === 'cierre') {
+    const dia = new Date(Date.now() + 14 * 86_400_000 - 3 * 3600_000).toISOString().slice(0, 10);
+    await llamarApi(c.env, ctx, c.executionCtx, 'PATCH', `/records/deal/${id}`, { body: { props: { closedate: dia } } });
+    return c.json({ ok: true, clave: body.clave, hecho: `Cierre movido al ${dia.slice(8, 10)}/${dia.slice(5, 7)}` });
+  }
+  throw new HttpError(400, 'accion: «seguimiento» o «cierre».');
+});
+
+// WhatsApp que espera respuesta (bandejaWhatsapp.ts): Claude escribe; sale por Darwin solo al tocar «Mandar».
+bandejaApi.post('/bandeja/whatsapp/borrador', async (c) => {
+  const body = await c.req.json<{ clave?: string }>().catch(() => ({} as { clave?: string }));
+  const conv = await conversacionPendiente(c.env.DB, c.get('ctx'), body.clave);
+  return c.json({ para: conv.contacto || conv.titulo || 'el cliente', ...(await borradorWhatsApp(c.env, c.get('ctx'), conv)) });
+});
+
+bandejaApi.post('/bandeja/whatsapp/mandar', async (c) => {
+  const body = await c.req.json<{ clave?: string; texto?: string }>().catch(() => ({} as { clave?: string; texto?: string }));
+  canWrite(c.get('ctx'));
+  const conv = await conversacionPendiente(c.env.DB, c.get('ctx'), body.clave);
+  return c.json(await mandarWhatsAppPendiente(c.env, c.get('ctx'), conv, body.texto));
+});
+
+bandejaApi.get('/bandeja/plata', async (c) => c.json(await plata(c.env.DB, c.get('ctx'))));
 
 bandejaApi.post('/bandeja/resolver', async (c) => {
   const body = await c.req.json<{ clave?: string }>().catch(() => ({} as { clave?: string }));

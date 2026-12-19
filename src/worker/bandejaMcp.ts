@@ -14,7 +14,7 @@ export const BANDEJA_TOOLS: Tool[] = [
   {
     name: 'bandeja',
     description: 'Pendientes de quien usa el conector, por urgencia (lo mismo que la app /prioridades): sus tareas abiertas vencidas o de los próximos 7 días '
-      + '(también las que colabora) y los WhatsApp de Darwin de sus clientes sin contestar hace más de 24 horas. Cada ítem trae `semaforo` '
+      + '(también las que colabora), los WhatsApp de Darwin de sus clientes sin contestar hace más de una hora y sus negocios frenados (21 días en la etapa, 14 sin actividad, sin tarea abierta). Cada ítem trae `pestana` (decisiones o tareas). Cada ítem trae `semaforo` '
       + '(rojo: vencida, vence hoy o cliente esperando; amarillo: vence en 1 a 3 días hábiles; verde: después), `detalle`, `acciones`, '
       + '`recomendada` (clave de la acción) con `recomendacion`, y `link`. Un WhatsApp sale solo cuando le contestan en Darwin. '
       + 'Trae también los avisos que cargó su Claude (`bandeja_cargar`) y `decididos`: lo que la persona eligió en esos avisos y falta hacer.',
@@ -95,5 +95,39 @@ export const BANDEJA_TOOLS: Tool[] = [
     description: 'Da por hecha una tarea de `bandeja` (la completa en Tareas). Solo cuando la persona confirme que ya la hizo.',
     inputSchema: { type: 'object', properties: { clave: CLAVE }, required: ['clave'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/resolver', { body: { clave: a.clave } }),
+  },
+  {
+    name: 'bandeja_negocio',
+    description: 'Para un negocio frenado de `bandeja` (clave «negocio:123», pestaña Decisiones): `accion` «seguimiento» crea una tarea de llamada para '
+      + 'el próximo día hábil vinculada al negocio y su contacto; «cierre» corre la fecha de cierre 2 semanas. Con los permisos de la pantalla.',
+    inputSchema: { type: 'object', properties: { clave: { type: 'string' }, accion: { type: 'string', enum: ['seguimiento', 'cierre'] } }, required: ['clave', 'accion'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/negocio', { body: { clave: a.clave, accion: a.accion } }),
+  },
+  {
+    name: 'bandeja_whatsapp_borrador',
+    description: 'Para un WhatsApp que espera respuesta en `bandeja` (clave «whatsapp:…»): Claude escribe la respuesta con lo que el Hub sabe de la '
+      + 'conversación (resumen de Darwin, mensajes cargados, datos de la IA). No manda nada: mostráselo a la persona antes de `bandeja_whatsapp_mandar`.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { clave: { type: 'string' } }, required: ['clave'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/whatsapp/borrador', { body: { clave: a.clave } }),
+  },
+  {
+    name: 'bandeja_whatsapp_mandar',
+    description: 'Manda por Darwin (mismo canal de WhatsApp de la conversación) la respuesta a un WhatsApp de `bandeja`, la deja en la ficha del contacto '
+      + 'y la conversación deja de esperar. Solo con el texto aprobado por la persona y dentro de las 24 horas del último mensaje del cliente.',
+    inputSchema: { type: 'object', properties: { clave: { type: 'string' }, texto: { type: 'string' } }, required: ['clave', 'texto'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/whatsapp/mandar', { body: { clave: a.clave, texto: a.texto } }),
+  },
+  {
+    name: 'bandeja_plata',
+    description: 'Pestaña «Plata» de Prioridades: pedidos con saldo por cobrar y pedidos por facturar (total, cantidad y los 10 más grandes, de la persona '
+      + 'y de quienes ve), y los pedidos de los últimos 7 días contra la semana anterior por unidad. Lado comercial y administradores.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: {} },
+    run: async (_a, ctx, env, base, exec) => {
+      const r = await llamarApi(env, ctx, exec, 'GET', '/bandeja/plata');
+      for (const k of ['cobrar', 'facturar']) for (const p of r?.[k]?.pedidos ?? []) p.link = `${base}${p.link}`;
+      return r;
+    },
   },
 ];

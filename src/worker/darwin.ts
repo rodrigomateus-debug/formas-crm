@@ -563,3 +563,12 @@ export async function cargarConversacion(env: Env, ctx: Ctx, b: ConversacionEntr
   for (let i = 0; i < stmts.length; i += 90) await db.batch(stmts.slice(i, i + 90));
   return { conversation_id: conv, mensajes: mensajes.length, dias, se_resume: 'a la madrugada (o con «Resumir ahora» en Configuración → Integraciones)' };
 }
+
+// ---------- 6. Mandar un WhatsApp desde el Hub (Prioridades, bandejaWhatsapp.ts) ----------
+// POST /v1/thread/{número}/messages/outbound, por el mismo canal de la conversación: su id es «canal-número».
+export async function mandarWhatsApp(env: Env, conversationId: string, texto: string) {
+  const fila = await env.DB.prepare('SELECT telefono FROM darwin_conversaciones WHERE conversation_id = ?').bind(conversationId).first<{ telefono: string | null }>();
+  const m = /^(\d+)-(\d{8,15})$/.exec(conversationId);
+  if (!fila?.telefono || !m) throw new HttpError(400, 'Esta conversación no es de WhatsApp: contestala en Darwin.');
+  return darwinApi<{ channelId?: number }>(env, 'POST', `/v1/thread/${m[2]}/messages/outbound`, { channel: Number(m[1]), message: texto });
+}

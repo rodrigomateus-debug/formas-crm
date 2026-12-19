@@ -9,8 +9,16 @@ Perfiles: [PERFILES.md](PERFILES.md#prioridades-pedido-de-rodrigo-del-18122026).
 ## Qué entra
 
 - Sus **tareas** abiertas (propias y las que colabora) vencidas, de hoy o de los próximos 7 días.
-- Los **WhatsApp** de Darwin asignados a la persona o de sus contactos, sin contestar hace más de 24 horas
-  (`pendientesDeRespuesta`). Salen solos cuando le contestan en Darwin.
+- Los **WhatsApp** de Darwin asignados a la persona o de sus contactos, sin contestar hace más de una hora
+  (`pendientesDeRespuesta`), con lo que pidió según el resumen de Darwin. Salen solos cuando le contestan.
+- Sus **negocios frenados** (`bandejaPlata.ts`): abiertos, 21 días o más en la misma etapa, 14 sin actividad y sin una tarea
+  abierta. Los 15 de mayor monto.
+
+Pestañas (19/12, Rodrigo: «decisiones, to do y money»): **Decisiones** (lo que tiene opciones para elegir: avisos con
+opciones y negocios frenados; `pestana: 'decisiones'`), **Tareas** (el resto) y **Plata** (`GET /api/bandeja/plata`): pedidos
+con saldo por cobrar y por facturar (Finnegans: `saldo_pendiente_de_pago_mxn`, `importe_por_facturar`; sin anulados), de la
+persona y de quienes ve (`duenosVistos`), y los pedidos de los últimos 7 días contra la semana anterior por unidad, como los
+KPIs EOS (Dirección y no Ventas: todas; gerencia: su unidad).
 
 No se guarda nada aparte: los ítems se arman al pedirlos.
 
@@ -32,6 +40,17 @@ recomendada («Escribirle a Laura»). Al tocarla, Claude escribe el mail con la 
 (solo lo que la persona ve); las de reseña y fotos usan el mensaje de siempre. La persona lo puede cambiar y toca «Mandar»:
 sale desde su casilla (delegación de Gmail) al mail del contacto, queda en la ficha con el mismo Message-ID que trae la
 sincronización, y la tarea queda hecha. «No, gracias» cierra sin mandar nada.
+
+**WhatsApp que escribe Claude** (`bandejaWhatsapp.ts`): mientras WhatsApp deja escribir libre (24 horas desde el último mensaje
+del cliente), la acción recomendada es «Contestarle a Ana». Claude escribe la respuesta con el resumen de Darwin, los datos que
+juntó la IA y los mensajes cargados; la persona la cambia si quiere y toca «Mandar por WhatsApp»: sale por Darwin
+(`POST /v1/thread/{número}/messages/outbound`, con el canal de la conversación, que es el número antes del guion en su id),
+queda en la ficha del contacto y la conversación deja de esperar. Pasadas las 24 horas solo queda «Abrir en Darwin» (WhatsApp
+pide una plantilla). Ojo: los mensajes del día los carga Claude a la noche; lo de hoy llega por el resumen de Darwin.
+
+**Negocio frenado**: «Seguimiento mañana» crea una tarea de llamada para el próximo día hábil vinculada al negocio y su contacto
+(`POST /activities`); «Cierre en 2 semanas» le corre la fecha de cierre (`PATCH /records/deal/:id`). Las dos por las rutas de
+la pantalla (`llamarApi`), con sus permisos.
 
 ## Avisos de tu Claude
 

@@ -27,3 +27,10 @@ Cada ítem trae sus `acciones` y la `recomendada`. «Ya la hice» completa la ta
 en el Hub o a la conversación en Darwin.
 
 Rutas: `GET /api/bandeja`, `POST /api/bandeja/posponer` (`clave`, `hasta`) y `POST /api/bandeja/resolver` (`clave`).
+
+## La app
+
+`web/prioridades`, compilada con `vite.prioridades.config.ts` a `dist/prioridades` y servida en **hub.formas.ar/prioridades**.
+Se instala en el celular (manifest y service worker propios; el service worker no guarda nada). Mismo login que el Hub: sin
+sesión va a «Ingresar con Google» y vuelve. Al volver a la app se trae todo de nuevo, así lo resuelto en otro lado sale solo.
+Prueba de pantalla: `test/pantalla-prioridades.test.mjs`.

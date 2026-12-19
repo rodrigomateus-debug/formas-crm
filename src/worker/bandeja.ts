@@ -7,6 +7,7 @@ import { pendientesDeRespuesta } from './darwin';
 import { assertActividadVisible } from './alcance';
 import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos';
 import { borradorMail, mandarMail, paraDeTarea, type Tarea } from './bandejaMail';
+import { avisosDe, cargarAvisos, cerrarAviso, decididosDe, elegirAviso, esAviso, posponerAviso } from './bandejaAvisos';
 
 // Prioridades: lo que le toca a cada uno, para la app /prioridades y el conector (docs/PRIORIDADES.md). No guarda nada:
 // arma los ítems desde las tareas y Darwin, y los botones usan updateActivity como Tareas.
@@ -15,11 +16,13 @@ import { borradorMail, mandarMail, paraDeTarea, type Tarea } from './bandejaMail
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 
 export type Semaforo = 'rojo' | 'amarillo' | 'verde';
-export type AccionClave = 'mail' | 'hecho' | 'posponer' | 'abrir';
-export interface Accion { clave: AccionClave; etiqueta: string; link?: string }
+export type AccionClave = 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir';
+export interface Accion { clave: AccionClave; etiqueta: string; link?: string; opcion?: number }
 export interface ItemBandeja {
   clave: string;
-  tipo: 'tarea' | 'whatsapp';
+  tipo: 'tarea' | 'whatsapp' | 'aviso';
+  origen?: string;          // avisos: Calendar, Mail, Suscripción, Oportunidad
+  deduccion?: string;       // avisos: lo que Claude sacó en limpio
   semaforo: Semaforo;
   titulo: string;
   detalle: string;
@@ -95,6 +98,8 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
     });
   }
 
+  items.push(...await avisosDe(db, ctx));
+
   items.sort((a, b) => SEMAFORO_ORDEN[a.semaforo] - SEMAFORO_ORDEN[b.semaforo] || a.orden - b.orden);
   // Las primeras tareas que son escribirle a un cliente con mail: lo recomendado es que Claude le escriba (bandejaMail.ts).
   const porId = new Map((tareas.results as Array<Record<string, any>>).map((t) => [`tarea:${t.id}`, t as Tarea]));
@@ -108,7 +113,7 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
   }));
   const cuenta = { rojo: 0, amarillo: 0, verde: 0 } as Record<Semaforo, number>;
   for (const it of items) cuenta[it.semaforo]++;
-  return { items: items.map(({ orden: _, ...it }) => it), semaforo: cuenta, hoy };
+  return { items: items.map(({ orden: _, ...it }) => it), semaforo: cuenta, hoy, decididos: await decididosDe(db, ctx) };
 }
 
 // Posponer: «manana» (el próximo día hábil), «lunes» (el próximo lunes hábil) o una fecha YYYY-MM-DD futura. A las 9 de
@@ -132,7 +137,7 @@ export async function fechaPosponer(db: D1Database, hasta: unknown) {
 
 function tareaDe(clave: unknown) {
   const m = typeof clave === 'string' ? /^tarea:(\d+)$/.exec(clave) : null;
-  if (!m) throw new HttpError(400, 'Solo se pueden posponer o dar por hechas las tareas (clave «tarea:123»).');
+  if (!m) throw new HttpError(400, 'Solo se pueden posponer o dar por hechas las tareas y los avisos (clave «tarea:123» o «aviso:123»).');
   return m[1];
 }
 
@@ -153,6 +158,11 @@ async function tareaConPara(db: D1Database, ctx: Ctx, clave: unknown) {
 }
 
 export async function posponer(db: D1Database, ctx: Ctx, clave: unknown, hasta: unknown) {
+  if (esAviso(clave)) {
+    const f = await fechaPosponer(db, hasta);
+    await posponerAviso(db, ctx, clave, f.iso);
+    return { ok: true, clave, hasta: f.dia };
+  }
   canWrite(ctx);
   const id = tareaDe(clave);
   const f = await fechaPosponer(db, hasta);
@@ -162,6 +172,7 @@ export async function posponer(db: D1Database, ctx: Ctx, clave: unknown, hasta: 
 }
 
 export async function resolver(db: D1Database, ctx: Ctx, clave: unknown) {
+  if (esAviso(clave)) { await cerrarAviso(db, ctx, clave, 'hecho'); return { ok: true, clave }; }
   canWrite(ctx);
   const id = tareaDe(clave);
   await tareaPropia(db, ctx, id);
@@ -190,6 +201,25 @@ bandejaApi.post('/bandeja/mandar', async (c) => {
   canWrite(c.get('ctx'));
   const { t, para } = await tareaConPara(c.env.DB, c.get('ctx'), body.clave);
   return c.json(await mandarMail(c.env, c.get('ctx'), t, para, body.asunto, body.texto));
+});
+
+// Avisos que carga el Claude de cada uno (bandejaAvisos.ts): solo para sí mismo.
+bandejaApi.post('/bandeja/cargar', async (c) => {
+  const body = await c.req.json<{ items?: unknown }>().catch(() => ({} as { items?: unknown }));
+  return c.json(await cargarAvisos(c.env.DB, c.get('ctx'), body.items));
+});
+
+bandejaApi.post('/bandeja/elegir', async (c) => {
+  const body = await c.req.json<{ clave?: string; opcion?: number }>().catch(() => ({} as { clave?: string; opcion?: number }));
+  if (!esAviso(body.clave)) throw new HttpError(400, 'Solo los avisos tienen opciones (clave «aviso:123»).');
+  return c.json(await elegirAviso(c.env.DB, c.get('ctx'), body.clave, body.opcion));
+});
+
+bandejaApi.post('/bandeja/descartar', async (c) => {
+  const body = await c.req.json<{ clave?: string }>().catch(() => ({} as { clave?: string }));
+  if (!esAviso(body.clave)) throw new HttpError(400, 'Solo se descartan avisos (clave «aviso:123»).');
+  await cerrarAviso(c.env.DB, c.get('ctx'), body.clave, 'descartado');
+  return c.json({ ok: true, clave: body.clave });
 });
 
 bandejaApi.post('/bandeja/resolver', async (c) => {

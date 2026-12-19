@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { http, type Accion, type Bandeja, type Item, type Semaforo } from './api';
 
 // Prioridades (docs/PRIORIDADES.md): los pendientes de quien entra, por semáforo, con la acción recomendada como botón
-// principal. Si la tarea es escribirle a un cliente, Claude deja el mail escrito y sale al tocar «Mandar».
+// principal. Si la tarea es escribirle a un cliente, Claude deja el mail escrito y sale al tocar «Mandar». Los avisos los
+// carga el Claude de cada uno desde su Calendar y sus mails (bandeja_cargar).
 
 const SEMAFORO: Record<Semaforo, { texto: string; clase: string }> = {
   rojo: { texto: 'Urgente', clase: 'bad' },
@@ -48,7 +49,7 @@ export default function App() {
     sacar(it.clave);
     try {
       await http('POST', '/bandeja/resolver', { clave: it.clave });
-      avisar('Tarea hecha.');
+      avisar(it.tipo === 'aviso' ? 'Listo.' : 'Tarea hecha.');
     } catch (e) { avisar((e as Error).message, true); }
     cargar();
   };
@@ -63,6 +64,21 @@ export default function App() {
     cargar();
   };
 
+  const descartar = async (it: Item) => {
+    sacar(it.clave);
+    try { await http('POST', '/bandeja/descartar', { clave: it.clave }); } catch (e) { avisar((e as Error).message, true); }
+    cargar();
+  };
+
+  const elegir = async (it: Item, a: Accion) => {
+    sacar(it.clave);
+    try {
+      await http('POST', '/bandeja/elegir', { clave: it.clave, opcion: a.opcion });
+      avisar(`Anotado: ${a.etiqueta}. Tu Claude lo hace en su próxima pasada.`);
+    } catch (e) { avisar((e as Error).message, true); }
+    cargar();
+  };
+
   const mandado = (it: Item, para: string) => {
     setEscribiendo(null);
     sacar(it.clave);
@@ -73,6 +89,8 @@ export default function App() {
   const accion = (it: Item, a: Accion) => {
     if (a.clave === 'mail') { setAviso(null); return setEscribiendo(it); }
     if (a.clave === 'hecho') return resolver(it);
+    if (a.clave === 'descartar') return descartar(it);
+    if (a.clave === 'elegir') return elegir(it, a);
     if (a.clave === 'posponer') { setAviso(null); return setPosponiendo(it); }
     const link = a.link ?? it.link;
     if (link) window.open(link.startsWith('/') ? `${location.origin}${link}` : link, '_blank', 'noopener');
@@ -108,19 +126,35 @@ function Tarjeta({ it, onAccion }: { it: Item; onAccion: (a: Accion) => void }) 
     <article className="panel item" aria-label={it.titulo}>
       <div className="meta">
         <span className={`tag ${sem.clase}`}>{sem.texto}</span>
-        {it.tipo === 'whatsapp' && <span className="tipo">WhatsApp</span>}
+        {it.tipo !== 'tarea' && <span className="tipo">{it.origen ?? 'WhatsApp'}</span>}
       </div>
       <h2>{it.titulo}</h2>
-      <p className="detalle">{it.detalle}</p>
-      <div className={`acciones${it.acciones.length > 3 ? ' dos-filas' : ''}`}>
-        {it.acciones.map((a) => {
-          const clase = a.clave === it.recomendada ? ' primary' : a.clave === 'abrir' ? ' ghost' : ' suave';
+      {it.detalle && <p className="detalle">{it.detalle}</p>}
+      {it.deduccion && <p className="deduccion">{it.deduccion}</p>}
+      {it.tipo === 'aviso' && it.recomendacion && <p className="sugerencia">{it.recomendacion}</p>}
+      {(() => {
+        const boton = (a: Accion) => {
+          const recomendada = a.clave === it.recomendada && (a.clave !== 'elegir' || a.opcion === 0);
           const etiqueta = a.clave === 'mail' && it.para ? `Escribirle a ${it.para.nombre.split(' ')[0]}` : a.etiqueta;
-          return (
-            <button key={a.clave} type="button" className={`btn${clase}`} onClick={() => onAccion(a)}>{etiqueta}</button>
-          );
-        })}
-      </div>
+          const clase = recomendada ? ' primary' : a.clave === 'abrir' || a.clave === 'descartar' ? ' ghost' : ' suave';
+          return <button key={`${a.clave}${a.opcion ?? ''}`} type="button" className={`btn${clase}`} onClick={() => onAccion(a)}>{etiqueta}</button>;
+        };
+        const esPrincipal = (a: Accion) => a.clave === it.recomendada && (a.clave !== 'elegir' || a.opcion === 0);
+        // La recomendada sola arriba; abajo las demás, y «Abrir» y «No me interesa» como enlaces livianos al final.
+        const principal = it.acciones.filter(esPrincipal);
+        const resto = it.acciones.filter((a) => !esPrincipal(a) && a.clave !== 'abrir' && a.clave !== 'descartar');
+        const livianas = it.acciones.filter((a) => !esPrincipal(a) && (a.clave === 'abrir' || a.clave === 'descartar'));
+        const sola = principal.length && resto.length + livianas.length > 2;
+        return (
+          <>
+            <div className="acciones">
+              {sola ? principal.map(boton) : [...principal, ...resto, ...livianas].map(boton)}
+            </div>
+            {sola && <div className="acciones">{resto.map(boton)}</div>}
+            {sola && livianas.length > 0 && <div className="livianas">{livianas.map(boton)}</div>}
+          </>
+        );
+      })()}
     </article>
   );
 }

@@ -33,7 +33,26 @@ recomendada («Escribirle a Laura»). Al tocarla, Claude escribe el mail con la 
 sale desde su casilla (delegación de Gmail) al mail del contacto, queda en la ficha con el mismo Message-ID que trae la
 sincronización, y la tarea queda hecha. «No, gracias» cierra sin mandar nada.
 
-Rutas: `GET /api/bandeja`, `POST /api/bandeja/borrador` (`clave`), `POST /api/bandeja/mandar` (`clave`, `asunto`, `texto`),
+## Avisos de tu Claude
+
+Lo que el Hub no ve (tu Calendar, mails que no son de clientes, suscripciones, oportunidades) lo carga **el Claude de cada
+uno** con `bandeja_cargar`, desde una tarea programada en su cuenta con sus conectores de Gmail y Calendar. Van a
+`bandeja_avisos` (migración 0181) y son **privados**: solo los ve y los toca su dueño, ni los administradores. Se repiten por
+`clave` (cargar de nuevo actualiza) y vencen a los 14 días. Semáforo por su fecha, como las tareas; sin fecha, «Esta semana».
+Cada aviso puede traer `deduccion` (lo que Claude sacó en limpio), `recomendacion` (su sugerencia) y hasta 3 `opciones`
+(la recomendada primero). Tocar una opción la anota (`/bandeja/elegir`, estado «decidido») y sale de la lista; el Claude de
+la persona la ve en `decididos` de `/bandeja`, la hace en su próxima pasada y la cierra con `bandeja_resolver`. Además:
+«Abrir» (el mail o el evento), «Listo» (sin opciones), «Posponer» y «No me interesa».
+
+Texto para la tarea programada (cada mañana, en el Claude de cada uno):
+
+> Revisá mi Gmail de los últimos 2 días y mi Calendar de hoy y mañana. Con `bandeja` del conector Formas Hub fijate qué ya
+> tengo. Cargá con `bandeja_cargar` lo que pide que haga algo y no está: reuniones para preparar o confirmar, mails que esperan
+> mi respuesta y no son de clientes del Hub, suscripciones que vencen o cobran, y oportunidades de venta. Nada de publicidad.
+> En cada uno poné lo que deduzcas, tu sugerencia y, si hay que decidir, hasta 3 opciones que puedas hacer vos. Antes, hacé lo
+> que elegí en `decididos` y cerralo con `bandeja_resolver`.
+
+Rutas: `GET /api/bandeja`, `POST /api/bandeja/cargar` (`items`), `POST /api/bandeja/elegir` (`clave`, `opcion`), `POST /api/bandeja/descartar` (`clave`), `POST /api/bandeja/borrador` (`clave`), `POST /api/bandeja/mandar` (`clave`, `asunto`, `texto`),
 `POST /api/bandeja/posponer` (`clave`, `hasta`) y `POST /api/bandeja/resolver` (`clave`).
 
 ## La app

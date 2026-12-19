@@ -65,7 +65,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Prioridades** (`bandejaMcp.ts`, [PRIORIDADES.md](PRIORIDADES.md)): `bandeja` (los pendientes de cada uno por semáforo,
   con la acción recomendada), `bandeja_posponer` (mueve el vencimiento de la tarea: `manana`, `lunes` o una fecha),
   `bandeja_resolver` (completa la tarea), `bandeja_borrador` (Claude escribe el mail al cliente) y `bandeja_mandar` (lo manda desde la
-  casilla de la persona, solo con su OK). Cada uno lo suyo.
+  casilla de la persona, solo con su OK), `bandeja_cargar` (avisos privados que trae el Claude de cada uno de su Calendar y sus
+  mails) y `bandeja_descartar`. Cada uno lo suyo.
 - **Apodo** (`mcp.ts`): `apodo_guardar` (el propio, como «Cómo te saludamos»; el de otro, solo administradores, como
   Configuración → Usuarios). `list_users` trae el `apodo` de cada uno.
 - **Salud del Hub** (`saludMcp.ts`, [SALUD.md](SALUD.md)): `salud_errores` (errores del servidor, la pantalla, las tareas

@@ -1,9 +1,9 @@
 // Llamadas al Hub con la cookie de sesión del Hub. Sin sesión (401 con { login }) va a ingresar y vuelve.
 
 export type Semaforo = 'rojo' | 'amarillo' | 'verde';
-export interface Accion { clave: 'mail' | 'hecho' | 'posponer' | 'abrir'; etiqueta: string; link?: string }
+export interface Accion { clave: 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir'; etiqueta: string; link?: string; opcion?: number }
 export interface Item {
-  clave: string; tipo: 'tarea' | 'whatsapp'; semaforo: Semaforo; titulo: string; detalle: string;
+  clave: string; tipo: 'tarea' | 'whatsapp' | 'aviso'; origen?: string; deduccion?: string; recomendacion?: string; semaforo: Semaforo; titulo: string; detalle: string;
   link: string | null; acciones: Accion[]; recomendada: Accion['clave']; para?: { nombre: string; email: string };
 }
 export interface Bandeja { items: Item[]; hoy: string }

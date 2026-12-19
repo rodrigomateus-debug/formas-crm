@@ -8,7 +8,25 @@ import type { Accion, ItemBandeja, Semaforo } from './bandeja';
 // también para los administradores. Vencen a los 14 días. Con `opciones`, la persona elige con un toque y su Claude lo
 // ejecuta en la próxima pasada (`decididos` en /bandeja).
 
-export const ORIGENES: Record<string, string> = { calendar: 'Calendar', mail: 'Mail', suscripcion: 'Suscripción', oportunidad: 'Oportunidad', otro: 'Aviso' };
+export const ORIGENES: Record<string, string> = { calendar: 'Calendar', mail: 'Mail', suscripcion: 'Suscripción', oportunidad: 'Oportunidad', negocio: 'Negocio', otro: 'Aviso' };
+
+// Una opción es un texto («Aceptar la reunión»: la hace el Claude de la persona en su próxima pasada) o una que el Hub hace
+// en el momento al tocarla: pasar un negocio a otra etapa ({ texto, negocio, etapa }), por la ruta de la pantalla.
+export interface Opcion { texto: string; negocio?: number; etapa?: string }
+const opcionDe = (o: unknown): Opcion | null => {
+  if (typeof o === 'string') return o.trim() ? { texto: o.trim().slice(0, 60) } : null;
+  if (!o || typeof o !== 'object') return null;
+  const x = o as Record<string, unknown>;
+  const t = texto(x.texto, 60);
+  if (!t) return null;
+  const negocio = Number(x.negocio), etapa = texto(x.etapa, 80);
+  if (x.negocio != null || x.etapa != null) {
+    if (!Number.isInteger(negocio) || negocio <= 0 || !etapa) throw new HttpError(400, 'Una opción que mueve un negocio necesita `negocio` (id) y `etapa` (id de la etapa).');
+    return { texto: t, negocio, etapa };
+  }
+  return { texto: t };
+};
+export const leerOpciones = (json: string | null): Opcion[] => (json ? (JSON.parse(json) as unknown[]).map((o) => (typeof o === 'string' ? { texto: o } : o as Opcion)) : []);
 const MAX_POR_CARGA = 30;
 const DIAS_VIGENCIA = 14;
 
@@ -29,7 +47,7 @@ export async function cargarAvisos(db: D1Database, ctx: Ctx, items: unknown) {
     if (!clave || !titulo) throw new HttpError(400, 'Cada aviso necesita clave y titulo.');
     const link = texto(raw.link, 1000);
     if (link && !/^https:\/\//.test(link)) throw new HttpError(400, 'link: una dirección https.');
-    const opciones = Array.isArray(raw.opciones) ? raw.opciones.map((o) => texto(o, 60)).filter(Boolean) : [];
+    const opciones = Array.isArray(raw.opciones) ? raw.opciones.map(opcionDe).filter((o): o is Opcion => !!o) : [];
     if (opciones.length > 3) throw new HttpError(400, 'opciones: hasta 3.');
     const vence = texto(raw.vence_at, 30);
     if (vence && Number.isNaN(Date.parse(vence))) throw new HttpError(400, 'vence_at: fecha ISO.');
@@ -68,13 +86,13 @@ export async function avisosDe(db: D1Database, ctx: Ctx): Promise<Array<ItemBand
       const dia = hoyBA(new Date(a.vence_at));
       semaforo = dia <= hoy ? 'rojo' : habilesEntre(hoy, dia, fer) <= 3 ? 'amarillo' : 'verde';
     }
-    const opciones = a.opciones ? (JSON.parse(a.opciones) as string[]) : [];
-    const acciones: Accion[] = opciones.map((o, i) => ({ clave: 'elegir', etiqueta: o, opcion: i }));
+    const opciones = leerOpciones(a.opciones);
+    const acciones: Accion[] = opciones.map((o, i) => ({ clave: 'elegir', etiqueta: o.texto, opcion: i }));
     if (a.link) acciones.push({ clave: 'abrir', etiqueta: 'Abrir', link: a.link });
     if (!opciones.length) acciones.push({ clave: 'hecho', etiqueta: 'Listo' });
     acciones.push({ clave: 'posponer', etiqueta: 'Posponer' }, { clave: 'descartar', etiqueta: 'No me interesa' });
     return {
-      clave: `aviso:${a.id}`, tipo: 'aviso', origen: ORIGENES[a.origen] ?? 'Aviso', semaforo,
+      clave: `aviso:${a.id}`, tipo: 'aviso', pestana: opciones.length ? 'decisiones' : 'tareas', origen: ORIGENES[a.origen] ?? 'Aviso', semaforo,
       titulo: a.titulo, detalle: a.detalle ?? '', vence_at: a.vence_at, link: a.link, registro: null,
       deduccion: a.deduccion ?? undefined,
       acciones, recomendada: opciones.length ? 'elegir' : a.link ? 'abrir' : 'hecho', recomendacion: a.recomendacion ?? '',
@@ -104,16 +122,23 @@ export async function cerrarAviso(db: D1Database, ctx: Ctx, clave: string, estad
   await cambiar(db, ctx, avisoDe(clave)!, 'estado = ?', estado);
 }
 
-// Elegir una de las opciones: queda «decidido» hasta que el Claude de la persona lo hace y lo da por hecho (bandeja_resolver).
-export async function elegirAviso(db: D1Database, ctx: Ctx, clave: string, opcion: unknown) {
+// Elegir una de las opciones. La que mueve un negocio se hace en el momento (`mover`, con los permisos de la pantalla) y el
+// aviso queda hecho; las demás quedan «decididas» hasta que el Claude de la persona las hace (bandeja_resolver).
+export async function elegirAviso(db: D1Database, ctx: Ctx, clave: string, opcion: unknown, mover?: (negocio: number, etapa: string) => Promise<unknown>) {
   const id = avisoDe(clave)!;
   const a = await db.prepare('SELECT opciones FROM bandeja_avisos WHERE id = ? AND user_id = ?').bind(id, ctx.user.id).first<{ opciones: string | null }>();
   if (!a) throw new HttpError(404, 'No existe ese aviso.');
-  const opciones = a.opciones ? (JSON.parse(a.opciones) as string[]) : [];
+  const opciones = leerOpciones(a.opciones);
   const i = Number(opcion);
   if (!Number.isInteger(i) || !opciones[i]) throw new HttpError(400, 'opcion: el número de una de las opciones del aviso.');
-  await cambiar(db, ctx, id, "estado = 'decidido', eleccion = ?, decidido_at = ?", opciones[i], ahora());
-  return { ok: true, clave, eleccion: opciones[i] };
+  const o = opciones[i];
+  if (o.negocio && o.etapa && mover) {
+    await mover(o.negocio, o.etapa);
+    await cambiar(db, ctx, id, "estado = 'hecho', eleccion = ?, decidido_at = ?", o.texto, ahora());
+    return { ok: true, clave, eleccion: o.texto, hecho: true };
+  }
+  await cambiar(db, ctx, id, "estado = 'decidido', eleccion = ?, decidido_at = ?", o.texto, ahora());
+  return { ok: true, clave, eleccion: o.texto, hecho: false };
 }
 
 // Lo decidido en los últimos 7 días que el Claude de la persona todavía tiene que hacer.

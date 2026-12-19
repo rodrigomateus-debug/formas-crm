@@ -76,6 +76,12 @@ Cada aviso puede traer `deduccion` (lo que Claude sacó en limpio), `recomendaci
 la persona la ve en `decididos` de `/bandeja`, la hace en su próxima pasada y la cierra con `bandeja_resolver`. Además:
 «Abrir» (el mail o el evento), «Listo» (sin opciones), «Posponer» y «No me interesa».
 
+**Negocios que avanzaron o se cayeron** (19/12, Rodrigo: «sugerencias de pasar negocios en decisiones según lo que leas en mail o
+WhatsApp»): el Claude de la persona carga un aviso `origen: 'negocio'` con una opción que mueve el negocio
+(`{ texto: 'Pasar a Envío de cotización', negocio: id, etapa: id }`). Esa opción no espera a la próxima pasada: al tocarla el Hub
+cambia la etapa en el momento por `PATCH /records/deal/:id` (`llamarApi`, mismos permisos y campos obligatorios que la pantalla;
+si falta un dato, el error sale en la app y el aviso queda) y el aviso queda hecho.
+
 Texto para la tarea programada (cada mañana, en el Claude de cada uno):
 
 > Revisá mi Gmail de los últimos 2 días y mi Calendar de hoy y mañana. Con `bandeja` del conector Formas Hub fijate qué ya

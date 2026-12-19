@@ -58,7 +58,11 @@ export const BANDEJA_TOOLS: Tool[] = [
       + '(«Confirmar la reunión con Acme»), `detalle` (una línea con el dato que importa), `link` https al mail o evento, `vence_at` ISO si tiene fecha, '
       + '`deduccion` (lo que sacaste en limpio cruzando datos: «es la 3.ª vez que pide precio, está por comprar»), `recomendacion` (tu sugerencia) '
       + 'y, si hay que decidir algo, `opciones` (hasta 3, la recomendada primero, cosas que vos podés hacer después: «Aceptar la reunión», «Dar de baja»). '
-      + 'Lo que la persona elige aparece en `decididos` de `bandeja`: hacelo en tu próxima pasada y cerralo con `bandeja_resolver`. Hasta 30 por vez; vencen a los 14 días.',
+      + 'Lo que la persona elige aparece en `decididos` de `bandeja`: hacelo en tu próxima pasada y cerralo con `bandeja_resolver`. '
+      + 'Negocios (origen negocio): si un mail o un WhatsApp muestra que un negocio de la persona avanzó o se cayó (pidió cotización, la aprobó, mandó la OC, '
+      + 'dijo que no), cargá la sugerencia con una opción que lo mueve: { texto: «Pasar a Envío de cotización», negocio: id, etapa: id de la etapa } '
+      + '(ids con search_records y list_pipelines). Esa opción la hace el Hub en el momento al tocarla, con los permisos y los campos obligatorios de la pantalla. '
+      + 'Hasta 30 por vez; vencen a los 14 días.',
     inputSchema: {
       type: 'object', required: ['items'],
       properties: {
@@ -67,10 +71,13 @@ export const BANDEJA_TOOLS: Tool[] = [
           items: {
             type: 'object', required: ['origen', 'clave', 'titulo'],
             properties: {
-              origen: { type: 'string', enum: ['calendar', 'mail', 'suscripcion', 'oportunidad', 'otro'] },
+              origen: { type: 'string', enum: ['calendar', 'mail', 'suscripcion', 'oportunidad', 'negocio', 'otro'] },
               clave: { type: 'string' }, titulo: { type: 'string' }, detalle: { type: 'string' }, link: { type: 'string' },
               vence_at: { type: 'string' }, deduccion: { type: 'string' }, recomendacion: { type: 'string' },
-              opciones: { type: 'array', maxItems: 3, items: { type: 'string' } },
+              opciones: { type: 'array', maxItems: 3, items: { anyOf: [{ type: 'string' }, {
+                type: 'object', required: ['texto', 'negocio', 'etapa'],
+                properties: { texto: { type: 'string' }, negocio: { type: 'integer' }, etapa: { type: 'string' } },
+              }] } },
             },
           },
         },
@@ -80,7 +87,8 @@ export const BANDEJA_TOOLS: Tool[] = [
   },
   {
     name: 'bandeja_elegir',
-    description: 'Elige una de las `opciones` de un aviso (por su número, desde 0), como el botón de la app. Queda en `decididos` hasta que se hace.',
+    description: 'Elige una de las `opciones` de un aviso (por su número, desde 0), como el botón de la app. La que mueve un negocio se hace en el momento '
+      + '(`hecho: true`); las demás quedan en `decididos` hasta que se hacen.',
     inputSchema: { type: 'object', properties: { clave: { type: 'string' }, opcion: { type: 'integer' } }, required: ['clave', 'opcion'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/elegir', { body: { clave: a.clave, opcion: a.opcion } }),
   },

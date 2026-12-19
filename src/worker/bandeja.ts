@@ -227,7 +227,9 @@ bandejaApi.post('/bandeja/cargar', async (c) => {
 bandejaApi.post('/bandeja/elegir', async (c) => {
   const body = await c.req.json<{ clave?: string; opcion?: number }>().catch(() => ({} as { clave?: string; opcion?: number }));
   if (!esAviso(body.clave)) throw new HttpError(400, 'Solo los avisos tienen opciones (clave «aviso:123»).');
-  return c.json(await elegirAviso(c.env.DB, c.get('ctx'), body.clave, body.opcion));
+  const ctx = c.get('ctx');
+  return c.json(await elegirAviso(c.env.DB, ctx, body.clave, body.opcion,
+    (negocio, etapa) => llamarApi(c.env, ctx, c.executionCtx, 'PATCH', `/records/deal/${negocio}`, { body: { props: { dealstage: etapa } } })));
 });
 
 bandejaApi.post('/bandeja/descartar', async (c) => {

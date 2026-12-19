@@ -226,3 +226,28 @@ test('objetivos de venta: la corrida de Finnegans los separa por unidad y mes (s
   ], [fila('PDVOBJETIVOS - 7', '2026-12-01', 40, { PRODUCTO: 'Objetivo Corporate' })]]);
   assert.deepEqual(o, { shop: { '2026-12': 90 }, noestres: { '2026-12': 30, '2026-11': 25 }, corporate: { '2026-12': 40 } });
 });
+
+test('prioridades: sugerencia de mover un negocio (lo que leyó tu Claude) se hace al tocarla', async () => {
+  const vera = await usuario('vera-mover', { profile: 'comercial' });
+  const deal = (await call('POST', '/records/deal', { props: { dealname: `Gorras ${RUN}`, amount: 200000, owner_id: vera.id } }, como(vera))).data;
+  const pipe = (await call('GET', '/meta', undefined, como(vera))).data.pipelines.find((p) => p.id === deal.props.pipeline);
+  const otra = pipe.stages.find((s) => !s.is_closed && s.id !== deal.props.dealstage);
+  assert.ok(otra, 'hay otra etapa abierta');
+
+  assert.equal((await call('POST', '/bandeja/cargar', { items: [{ origen: 'negocio', clave: 'x', titulo: 'Mal', opciones: [{ texto: 'Mover', negocio: deal.id }] }] }, como(vera))).status, 400, 'sin etapa no');
+  const c = await call('POST', '/bandeja/cargar', { items: [{ origen: 'negocio', clave: `mail-${RUN}`, titulo: `Pasar «Gorras ${RUN}» a ${otra.label}`,
+    deduccion: 'En el mail de ayer pidió la cotización de 200 gorras.', opciones: [{ texto: `Pasar a ${otra.label}`, negocio: deal.id, etapa: otra.id }, 'Dejarlo como está'] }] }, como(vera));
+  assert.equal(c.status, 200, JSON.stringify(c.data));
+  const it = (await call('GET', '/bandeja', undefined, como(vera))).data.items.find((i) => i.titulo.includes(`Gorras ${RUN}`));
+  assert.equal(it.pestana, 'decisiones');
+  assert.equal(it.origen, 'Negocio');
+  assert.equal(it.acciones[0].etiqueta, `Pasar a ${otra.label}`);
+
+  const e = await call('POST', '/bandeja/elegir', { clave: it.clave, opcion: 0 }, como(vera));
+  assert.equal(e.status, 200, JSON.stringify(e.data));
+  assert.equal(e.data.hecho, true);
+  assert.equal((await call('GET', `/records/deal/${deal.id}`, undefined, como(vera))).data.record.props.dealstage, otra.id, 'el negocio pasó de etapa');
+  const b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  assert.ok(!b.items.some((i) => i.clave === it.clave), 'sale de la lista');
+  assert.ok(!b.decididos.some((d) => d.clave === it.clave), 'no queda para tu Claude: ya está hecho');
+});

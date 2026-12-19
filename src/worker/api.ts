@@ -100,6 +100,7 @@ import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { asignarAlListo, estadoAsignar, guardarAsignarConfig } from './produccionAsignar';
 import { adjuntoMail, mailCompleto } from './mailVista';
 import { erroresApi } from './errores';
+import { bandejaApi } from './bandeja';
 import { chequeosApi } from './chequeos';
 import { saludBaseApi } from './saludBase';
 import { cambioUnico } from './cambiosUnicos';
@@ -212,6 +213,7 @@ api.use('*', async (c, next) => {
 api.route('/', erroresApi);
 api.route('/', chequeosApi);   // chequeos de datos (chequeos.ts)
 api.route('/', saludBaseApi);   // solidez de la base (saludBase.ts)
+api.route('/', bandejaApi);   // Prioridades: la bandeja de cada uno (bandeja.ts)
 
 async function hiddenPipelines(db: D1Database, ctx: Ctx) {
   const meta = new Meta(db);

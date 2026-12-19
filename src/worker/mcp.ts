@@ -40,6 +40,7 @@ import { saludoDe } from './apodo';
 import { SALUD_TOOLS } from './saludMcp';
 import { anotarFalla, esFalla } from './errores';
 import { TAREAS_AUTO_TOOLS } from './tareasAutoMcp';
+import { BANDEJA_TOOLS } from './bandejaMcp';
 import { emitiendo, esperar, mailAgente, mensajeAgente, pendientesAgente, preguntar, proponer, resultado, tomar } from './facturacion';
 import { assertActividadVisible, assertVisible, atiende, esDeposito, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, nombrePerfil, perfilesDe, puedeVer, restringido, soloLogistica, visibleSql } from './alcance';
 import { hayCupo, MENSAJE_FRENO } from './frenoConector';
@@ -655,6 +656,7 @@ const TOOLS: Tool[] = [
   // Herramientas que pasan por las rutas de la pantalla (mcpPuente.ts): mismos permisos de perfil y validaciones.
   ...NOTIFICACIONES_TOOLS,
   ...TAREAS_AUTO_TOOLS,
+  ...BANDEJA_TOOLS,
   ...PRODUCCION_TOOLS,
   ...CRONOGRAMA_TOOLS,
   ...DEPOSITO_TOOLS,

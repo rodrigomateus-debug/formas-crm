@@ -1,0 +1,29 @@
+# Prioridades
+
+Pedido de Rodrigo del 18/12/2026: una app aparte para el celular donde cada uno ve lo que tiene pendiente, ordenado por
+urgencia, y lo resuelve ahí mismo. No suma pantallas, menús ni tablas al Hub: cada botón usa la función que ya existe.
+
+Código: `src/worker/bandeja.ts` (rutas `/api/bandeja…`) y `src/worker/bandejaMcp.ts` (conector).
+Perfiles: [PERFILES.md](PERFILES.md#prioridades-pedido-de-rodrigo-del-18122026).
+
+## Qué entra
+
+- Sus **tareas** abiertas (propias y las que colabora) vencidas, de hoy o de los próximos 7 días.
+- Los **WhatsApp** de Darwin asignados a la persona o de sus contactos, sin contestar hace más de 24 horas
+  (`pendientesDeRespuesta`). Salen solos cuando le contestan en Darwin.
+
+No se guarda nada aparte: los ítems se arman al pedirlos.
+
+## Semáforo
+
+Regla fija, con texto y no solo color: **Urgente** (rojo) = vencida, vence hoy o cliente esperando; **Esta semana**
+(amarillo) = vence en 1 a 3 días hábiles; **Puede esperar** (verde) = después. Días hábiles con los feriados del cronograma
+(`ncPlazos.ts`). Dentro de cada color, lo más viejo primero (las de prioridad alta cuentan un día antes).
+
+## Acciones
+
+Cada ítem trae sus `acciones` y la `recomendada`. «Ya la hice» completa la tarea y «Posponer» le mueve el vencimiento
+(próximo día hábil, el lunes o una fecha, a las 9), las dos con `updateActivity` como en Tareas. «Abrir» lleva a la tarea
+en el Hub o a la conversación en Darwin.
+
+Rutas: `GET /api/bandeja`, `POST /api/bandeja/posponer` (`clave`, `hasta`) y `POST /api/bandeja/resolver` (`clave`).

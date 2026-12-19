@@ -541,3 +541,14 @@ Borrar es archivar: sale de las listas y se restaura desde la ficha.
 - **Solo mira** y «Ver como» no borran nada.
 
 (`src/worker/borrarPropios.ts`; `puedeIntentarBorrar` en `web/src/lib.tsx`; prueba en `test/borrar-propios.test.mjs`.)
+
+## Prioridades (pedido de Rodrigo del 18/12/2026)
+
+Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES.md](PRIORIDADES.md)).
+
+- **Quién**: todos los perfiles menos Depósito (`api.ts` le corta `/bandeja`; la mesa sigue con «Hoy en el depósito»).
+- **Ver**: cada uno, solo lo suyo: sus tareas (también las que colabora) y los WhatsApp de sus clientes o asignados a él.
+- **Cambiar**: «Ya la hice» y «Posponer» en una tarea son lo mismo que tildarla o moverle el vencimiento en Tareas, con los
+  mismos controles (`assertActividadVisible` + `updateActivity`). Un WhatsApp se resuelve contestándolo en Darwin.
+  «Solo mira» ve pero no cambia nada.
+- **Claude**: `bandeja`, `bandeja_posponer` y `bandeja_resolver`, por las mismas rutas.

@@ -1,0 +1,165 @@
+import { Hono } from 'hono';
+import type { Ctx, Env } from './env';
+import { HttpError } from './env';
+import { canWrite } from './auth';
+import { getActivity, listTasks, updateActivity } from './activities';
+import { pendientesDeRespuesta } from './darwin';
+import { assertActividadVisible } from './alcance';
+import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos';
+
+// Prioridades: lo que le toca a cada uno, para la app /prioridades y el conector (docs/PRIORIDADES.md). No guarda nada:
+// arma los ítems desde las tareas y Darwin, y los botones usan updateActivity como Tareas.
+// Semáforo (regla fija): rojo = vencida, vence hoy o cliente esperando; amarillo = vence en 1 a 3 días hábiles; verde = después.
+
+type App = { Bindings: Env; Variables: { ctx: Ctx } };
+
+export type Semaforo = 'rojo' | 'amarillo' | 'verde';
+export type AccionClave = 'hecho' | 'posponer' | 'abrir';
+export interface Accion { clave: AccionClave; etiqueta: string; link?: string }
+export interface ItemBandeja {
+  clave: string;
+  tipo: 'tarea' | 'whatsapp';
+  semaforo: Semaforo;
+  titulo: string;
+  detalle: string;
+  vence_at: string | null;
+  link: string | null;
+  registro: { id: number; type: string; name: string } | null;
+  acciones: Accion[];
+  recomendada: AccionClave;
+  recomendacion: string;
+}
+
+const SEMAFORO_ORDEN: Record<Semaforo, number> = { rojo: 0, amarillo: 1, verde: 2 };
+const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+const fechaCorta = (dia: string) => { const d = new Date(`${dia}T12:00:00Z`); return `${DIAS[d.getUTCDay()]} ${dia.slice(8, 10)}/${dia.slice(5, 7)}`; };
+const horaBA = (iso: string) => new Date(Date.parse(iso) - 3 * 3600_000).toISOString().slice(11, 16);
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`;
+
+export async function armarBandeja(db: D1Database, ctx: Ctx) {
+  const user = ctx.user;
+  const fer = await feriados(db);
+  const hoy = hoyBA();
+  const items: Array<ItemBandeja & { orden: number }> = [];
+
+  // Tareas suyas o en las que colabora, abiertas, vencidas o de los próximos 7 días (500 es el tope de listTasks).
+  const tareas = await listTasks(db, ctx, { owner: user.id, participa: true, status: 'open', due: 'week', limit: 500 });
+  for (const t of tareas.results as Array<Record<string, any>>) {
+    if (!t.due_at) continue;
+    const dia = hoyBA(new Date(t.due_at));
+    let semaforo: Semaforo; let detalle: string;
+    if (dia < hoy) {
+      const atraso = Math.max(1, habilesEntre(dia, hoy, fer));
+      semaforo = 'rojo'; detalle = `Vencida hace ${plural(atraso, 'día hábil', 'días hábiles')}`;
+    } else if (dia === hoy) {
+      const hora = horaBA(t.due_at);
+      // 9:00 es la hora que pone «Posponer» y 00:00 la de las tareas sin hora: no se muestran.
+      semaforo = 'rojo'; detalle = hora === '09:00' || hora === '00:00' ? 'Vence hoy' : `Vence hoy a las ${hora}`;
+    } else {
+      const faltan = habilesEntre(hoy, dia, fer);
+      semaforo = faltan <= 3 ? 'amarillo' : 'verde';
+      detalle = `Vence el ${fechaCorta(dia)}`;
+    }
+    const reg = (t.links ?? [])[0] ?? null;
+    items.push({
+      clave: `tarea:${t.id}`, tipo: 'tarea', semaforo,
+      titulo: t.subject || 'Tarea sin título',
+      detalle: reg ? `${detalle} · ${reg.name}` : detalle,
+      vence_at: t.due_at, link: `/tasks?tarea=${t.id}`, registro: reg,
+      acciones: [{ clave: 'hecho', etiqueta: 'Ya la hice' }, { clave: 'posponer', etiqueta: 'Posponer' }, { clave: 'abrir', etiqueta: 'Abrir', link: `/tasks?tarea=${t.id}` }],
+      recomendada: 'hecho',
+      recomendacion: semaforo === 'rojo' ? 'Hacela hoy' : 'Hacela esta semana',
+      orden: Date.parse(t.due_at) - (t.priority === 'high' ? 86_400_000 : 0),
+    });
+  }
+
+  // WhatsApp de Darwin asignados a la persona o de sus contactos, sin contestar hace más de 24 horas. Salen solos al contestar.
+  const wa = await pendientesDeRespuesta(db, user, 24, user.id);
+  for (const p of wa.pendientes as Array<Record<string, any>>) {
+    const huella = String(p.ultima_respuesta_cliente);
+    const horas = Math.round((Date.now() - Date.parse(huella)) / 3600_000);
+    const espera = horas >= 48 ? plural(Math.floor(horas / 24), 'día', 'días') : `${horas} horas`;
+    const quien = p.contacto || p.titulo || 'Un cliente';
+    items.push({
+      clave: `whatsapp:${p.conversation_id}`, tipo: 'whatsapp', semaforo: 'rojo',
+      titulo: `Contestarle a ${quien} por WhatsApp`,
+      detalle: `Escribió hace ${espera}`,
+      vence_at: huella, link: p.link || null,
+      registro: p.contact_id ? { id: p.contact_id, type: 'contact', name: p.contacto ?? quien } : null,
+      acciones: p.link ? [{ clave: 'abrir', etiqueta: 'Contestar en Darwin', link: p.link }] : [],
+      recomendada: 'abrir',
+      recomendacion: 'Contestale hoy',
+      orden: Date.parse(huella),
+    });
+  }
+
+  items.sort((a, b) => SEMAFORO_ORDEN[a.semaforo] - SEMAFORO_ORDEN[b.semaforo] || a.orden - b.orden);
+  const cuenta = { rojo: 0, amarillo: 0, verde: 0 } as Record<Semaforo, number>;
+  for (const it of items) cuenta[it.semaforo]++;
+  return { items: items.map(({ orden: _, ...it }) => it), semaforo: cuenta, hoy };
+}
+
+// Posponer: «manana» (el próximo día hábil), «lunes» (el próximo lunes hábil) o una fecha YYYY-MM-DD futura. A las 9 de
+// Buenos Aires de ese día.
+export async function fechaPosponer(db: D1Database, hasta: unknown) {
+  const fer = await feriados(db);
+  const hoy = hoyBA();
+  let dia: string;
+  if (hasta == null || hasta === 'manana') dia = sumarHabiles(hoy, 1, fer);
+  else if (hasta === 'lunes') {
+    let d = Date.parse(`${hoy}T12:00:00Z`);
+    do d += 86_400_000; while (new Date(d).getUTCDay() !== 1);
+    dia = new Date(d).toISOString().slice(0, 10);
+    if (!esHabil(dia, fer)) dia = sumarHabiles(dia, 1, fer);
+  } else if (typeof hasta === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(hasta)) {
+    if (hasta <= hoy) throw new HttpError(400, 'Elegí una fecha a partir de mañana.');
+    dia = hasta;
+  } else throw new HttpError(400, 'hasta: «manana», «lunes» o una fecha YYYY-MM-DD.');
+  return { dia, iso: `${dia}T12:00:00.000Z` };   // 9:00 en Buenos Aires
+}
+
+function tareaDe(clave: unknown) {
+  const m = typeof clave === 'string' ? /^tarea:(\d+)$/.exec(clave) : null;
+  if (!m) throw new HttpError(400, 'Solo se pueden posponer o dar por hechas las tareas (clave «tarea:123»).');
+  return m[1];
+}
+
+async function tareaPropia(db: D1Database, ctx: Ctx, id: string) {
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= 0) throw new HttpError(400, 'Tarea inválida.');
+  await assertActividadVisible(db, ctx.user, n);
+  const t = await getActivity(db, n);
+  if (!t || t.type !== 'task') throw new HttpError(404, 'No existe esa tarea.');
+  return t;
+}
+
+export async function posponer(db: D1Database, ctx: Ctx, clave: unknown, hasta: unknown) {
+  canWrite(ctx);
+  const id = tareaDe(clave);
+  const f = await fechaPosponer(db, hasta);
+  await tareaPropia(db, ctx, id);
+  await updateActivity(db, ctx, Number(id), { due_at: f.iso });
+  return { ok: true, clave, hasta: f.dia };
+}
+
+export async function resolver(db: D1Database, ctx: Ctx, clave: unknown) {
+  canWrite(ctx);
+  const id = tareaDe(clave);
+  await tareaPropia(db, ctx, id);
+  await updateActivity(db, ctx, Number(id), { status: 'COMPLETED' });
+  return { ok: true, clave };
+}
+
+export const bandejaApi = new Hono<App>();
+
+bandejaApi.get('/bandeja', async (c) => c.json(await armarBandeja(c.env.DB, c.get('ctx'))));
+
+bandejaApi.post('/bandeja/posponer', async (c) => {
+  const body = await c.req.json<{ clave?: string; hasta?: string }>().catch(() => ({} as { clave?: string; hasta?: string }));
+  return c.json(await posponer(c.env.DB, c.get('ctx'), body.clave, body.hasta));
+});
+
+bandejaApi.post('/bandeja/resolver', async (c) => {
+  const body = await c.req.json<{ clave?: string }>().catch(() => ({} as { clave?: string }));
+  return c.json(await resolver(c.env.DB, c.get('ctx'), body.clave));
+});

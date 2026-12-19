@@ -91,9 +91,10 @@ export interface ContactoTarea {
 }
 
 // Lo que hace falta para escribirle al cliente de una tarea (la visibilidad de la tarea la controla quien llama).
-export async function contactoDeTarea(db: D1Database, user: User, t: { subject: string | null; meta?: Record<string, unknown> | null; links: Array<{ id: number; type: string }> }): Promise<ContactoTarea> {
+// Con `cualquiera`, también para tareas que no piden reseña ni fotos (Prioridades: mail escrito por Claude); `mensaje` viene null.
+export async function contactoDeTarea(db: D1Database, user: User, t: { subject: string | null; meta?: Record<string, unknown> | null; links: Array<{ id: number; type: string }> }, opts: { cualquiera?: boolean } = {}): Promise<ContactoTarea> {
   const pedido = pedidoDeTarea(t.subject, t.meta);
-  if (!pedido) return { pedido: null, contacto: null, darwin: null, telefono: null, email: null, mensaje: null };
+  if (!pedido && !opts.cualquiera) return { pedido: null, contacto: null, darwin: null, telefono: null, email: null, mensaje: null };
   const de = (tipo: string) => t.links.filter((l) => l.type === tipo).map((l) => l.id);
   const pedidos = de('order');
   const negocios = [...new Set([...de('deal'), ...(await asociados(db, pedidos, 'deal')).map((r) => r.id)])];
@@ -138,6 +139,6 @@ export async function contactoDeTarea(db: D1Database, user: User, t: { subject: 
     darwin,
     telefono: telefono || null,
     email: email || null,
-    mensaje: mensajeSugerido(pedido, cliente, primerNombre(user.name), link_resena),
+    mensaje: pedido ? mensajeSugerido(pedido, cliente, primerNombre(user.name), link_resena) : null,
   };
 }

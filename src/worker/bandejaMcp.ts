@@ -33,6 +33,21 @@ export const BANDEJA_TOOLS: Tool[] = [
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/posponer', { body: { clave: a.clave, hasta: a.hasta } }),
   },
   {
+    name: 'bandeja_borrador',
+    description: 'Para una tarea de `bandeja` con la acción `mail`: Claude escribe el mail al cliente (asunto y texto) con lo último que se habló. '
+      + 'No manda nada. Mostráselo a la persona antes de `bandeja_mandar`.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { clave: CLAVE }, required: ['clave'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/borrador', { body: { clave: a.clave } }),
+  },
+  {
+    name: 'bandeja_mandar',
+    description: 'Manda el mail de una tarea de `bandeja` al cliente desde la casilla de la persona, lo deja en la ficha y completa la tarea. '
+      + 'Solo después de que la persona apruebe el asunto y el texto.',
+    inputSchema: { type: 'object', properties: { clave: CLAVE, asunto: { type: 'string' }, texto: { type: 'string' } }, required: ['clave', 'asunto', 'texto'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/mandar', { body: { clave: a.clave, asunto: a.asunto, texto: a.texto } }),
+  },
+  {
     name: 'bandeja_resolver',
     description: 'Da por hecha una tarea de `bandeja` (la completa en Tareas). Solo cuando la persona confirme que ya la hizo.',
     inputSchema: { type: 'object', properties: { clave: CLAVE }, required: ['clave'] },

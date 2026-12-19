@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { http, type Accion, type Bandeja, type Item, type Semaforo } from './api';
 
 // Prioridades (docs/PRIORIDADES.md): los pendientes de quien entra, por semáforo, con la acción recomendada como botón
-// principal. Los botones llaman a /api/bandeja, que cambia la tarea en Tareas.
+// principal. Si la tarea es escribirle a un cliente, Claude deja el mail escrito y sale al tocar «Mandar».
 
 const SEMAFORO: Record<Semaforo, { texto: string; clase: string }> = {
   rojo: { texto: 'Urgente', clase: 'bad' },
@@ -17,6 +17,7 @@ export default function App() {
   const [datos, setDatos] = useState<Bandeja | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [posponiendo, setPosponiendo] = useState<Item | null>(null);
+  const [escribiendo, setEscribiendo] = useState<Item | null>(null);
   const [aviso, setAviso] = useState<{ texto: string; err?: boolean } | null>(null);
   const reloj = useRef<number>();
 
@@ -62,7 +63,15 @@ export default function App() {
     cargar();
   };
 
+  const mandado = (it: Item, para: string) => {
+    setEscribiendo(null);
+    sacar(it.clave);
+    avisar(`Mail enviado a ${para} y tarea hecha.`);
+    cargar();
+  };
+
   const accion = (it: Item, a: Accion) => {
+    if (a.clave === 'mail') { setAviso(null); return setEscribiendo(it); }
     if (a.clave === 'hecho') return resolver(it);
     if (a.clave === 'posponer') { setAviso(null); return setPosponiendo(it); }
     const link = a.link ?? it.link;
@@ -86,6 +95,7 @@ export default function App() {
         {datos && !error && datos.items.length === 0 && <div className="estado">Nada pendiente.</div>}
         {datos?.items.map((it) => <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} />)}
       </main>
+      {escribiendo && <Mail it={escribiendo} onMandado={(para) => mandado(escribiendo, para)} onCerrar={() => setEscribiendo(null)} />}
       {posponiendo && <Posponer onElegir={(h) => posponer(posponiendo, h)} onCerrar={() => setPosponiendo(null)} />}
       {aviso && <div className={`toast${aviso.err ? ' err' : ''}`} role="status">{aviso.texto}</div>}
     </div>
@@ -102,11 +112,12 @@ function Tarjeta({ it, onAccion }: { it: Item; onAccion: (a: Accion) => void }) 
       </div>
       <h2>{it.titulo}</h2>
       <p className="detalle">{it.detalle}</p>
-      <div className="acciones">
+      <div className={`acciones${it.acciones.length > 3 ? ' dos-filas' : ''}`}>
         {it.acciones.map((a) => {
           const clase = a.clave === it.recomendada ? ' primary' : a.clave === 'abrir' ? ' ghost' : ' suave';
+          const etiqueta = a.clave === 'mail' && it.para ? `Escribirle a ${it.para.nombre.split(' ')[0]}` : a.etiqueta;
           return (
-            <button key={a.clave} type="button" className={`btn${clase}`} onClick={() => onAccion(a)}>{a.etiqueta}</button>
+            <button key={a.clave} type="button" className={`btn${clase}`} onClick={() => onAccion(a)}>{etiqueta}</button>
           );
         })}
       </div>
@@ -134,6 +145,46 @@ function Posponer({ onElegir, onCerrar }: { onElegir: (hasta: string) => void; o
           <button type="button" className="btn primary" disabled={!otra} onClick={() => onElegir(otra)}>Listo</button>
         </div>
         <button type="button" className="btn ghost" onClick={onCerrar}>Cancelar</button>
+      </div>
+    </div>
+  );
+}
+
+function Mail({ it, onMandado, onCerrar }: { it: Item; onMandado: (para: string) => void; onCerrar: () => void }) {
+  const [mail, setMail] = useState<{ asunto: string; texto: string; para: { nombre: string; email: string } } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [mandando, setMandando] = useState(false);
+  useEffect(() => {
+    http<{ asunto: string; texto: string; para: { nombre: string; email: string } }>('POST', '/bandeja/borrador', { clave: it.clave })
+      .then(setMail).catch((e) => setError((e as Error).message));
+  }, [it.clave]);
+  const mandar = async () => {
+    if (!mail) return;
+    setMandando(true);
+    try {
+      await http('POST', '/bandeja/mandar', { clave: it.clave, asunto: mail.asunto, texto: mail.texto });
+      onMandado(mail.para.nombre);
+    } catch (e) { setError((e as Error).message); setMandando(false); }
+  };
+  return (
+    <div className="velo" onClick={mandando ? undefined : onCerrar}>
+      <div className="hoja" role="dialog" aria-modal="true" aria-labelledby="mail-titulo" onClick={(e) => e.stopPropagation()}>
+        <h2 id="mail-titulo">Mail a {it.para?.nombre ?? 'el cliente'}</h2>
+        {it.para && <p className="detalle">{it.para.email}</p>}
+        {!mail && !error && <p className="detalle">Claude lo está escribiendo…</p>}
+        {error && <p className="error" role="alert">{error}</p>}
+        {mail && (
+          <>
+            <input aria-label="Asunto" value={mail.asunto} onChange={(e) => setMail({ ...mail, asunto: e.target.value })} />
+            <textarea aria-label="Texto" rows={9} value={mail.texto} onChange={(e) => setMail({ ...mail, texto: e.target.value })} />
+          </>
+        )}
+        <div className="fila">
+          <button type="button" className="btn ghost" disabled={mandando} onClick={onCerrar}>No, gracias</button>
+          <button type="button" className="btn primary" disabled={!mail || mandando || !mail.asunto.trim() || !mail.texto.trim()} onClick={mandar}>
+            {mandando ? 'Mandando…' : 'Mandar'}
+          </button>
+        </div>
       </div>
     </div>
   );

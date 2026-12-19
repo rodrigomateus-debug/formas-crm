@@ -26,7 +26,15 @@ Cada ítem trae sus `acciones` y la `recomendada`. «Ya la hice» completa la ta
 (próximo día hábil, el lunes o una fecha, a las 9), las dos con `updateActivity` como en Tareas. «Abrir» lleva a la tarea
 en el Hub o a la conversación en Darwin.
 
-Rutas: `GET /api/bandeja`, `POST /api/bandeja/posponer` (`clave`, `hasta`) y `POST /api/bandeja/resolver` (`clave`).
+**Mails que escribe Claude** (`bandejaMail.ts`): entre las primeras 25 tareas, las que piden escribirle a alguien (cotización,
+seguimiento, contactar, confirmar, reseña…) y tienen un contacto con mail que la persona puede ver vienen con la acción `mail`
+recomendada («Escribirle a Laura»). Al tocarla, Claude escribe el mail con la tarea y lo último que se habló con ese contacto
+(solo lo que la persona ve); las de reseña y fotos usan el mensaje de siempre. La persona lo puede cambiar y toca «Mandar»:
+sale desde su casilla (delegación de Gmail) al mail del contacto, queda en la ficha con el mismo Message-ID que trae la
+sincronización, y la tarea queda hecha. «No, gracias» cierra sin mandar nada.
+
+Rutas: `GET /api/bandeja`, `POST /api/bandeja/borrador` (`clave`), `POST /api/bandeja/mandar` (`clave`, `asunto`, `texto`),
+`POST /api/bandeja/posponer` (`clave`, `hasta`) y `POST /api/bandeja/resolver` (`clave`).
 
 ## La app
 

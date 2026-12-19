@@ -6,6 +6,7 @@ import { getActivity, listTasks, updateActivity } from './activities';
 import { pendientesDeRespuesta } from './darwin';
 import { assertActividadVisible } from './alcance';
 import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos';
+import { borradorMail, mandarMail, paraDeTarea, type Tarea } from './bandejaMail';
 
 // Prioridades: lo que le toca a cada uno, para la app /prioridades y el conector (docs/PRIORIDADES.md). No guarda nada:
 // arma los ítems desde las tareas y Darwin, y los botones usan updateActivity como Tareas.
@@ -14,7 +15,7 @@ import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 
 export type Semaforo = 'rojo' | 'amarillo' | 'verde';
-export type AccionClave = 'hecho' | 'posponer' | 'abrir';
+export type AccionClave = 'mail' | 'hecho' | 'posponer' | 'abrir';
 export interface Accion { clave: AccionClave; etiqueta: string; link?: string }
 export interface ItemBandeja {
   clave: string;
@@ -25,6 +26,7 @@ export interface ItemBandeja {
   vence_at: string | null;
   link: string | null;
   registro: { id: number; type: string; name: string } | null;
+  para?: { nombre: string; email: string };   // con la acción «mail»: a quién le escribe Claude
   acciones: Accion[];
   recomendada: AccionClave;
   recomendacion: string;
@@ -94,6 +96,16 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
   }
 
   items.sort((a, b) => SEMAFORO_ORDEN[a.semaforo] - SEMAFORO_ORDEN[b.semaforo] || a.orden - b.orden);
+  // Las primeras tareas que son escribirle a un cliente con mail: lo recomendado es que Claude le escriba (bandejaMail.ts).
+  const porId = new Map((tareas.results as Array<Record<string, any>>).map((t) => [`tarea:${t.id}`, t as Tarea]));
+  await Promise.all(items.filter((it) => it.tipo === 'tarea').slice(0, 25).map(async (it) => {
+    const p = await paraDeTarea(db, ctx, porId.get(it.clave)!).catch(() => null);
+    if (!p) return;
+    it.para = { nombre: p.nombre, email: p.email };
+    it.acciones = [{ clave: 'mail', etiqueta: 'Escribirle' }, ...it.acciones];
+    it.recomendada = 'mail';
+    it.recomendacion = `Claude le escribe a ${p.nombre}; lo mirás y sale desde tu mail`;
+  }));
   const cuenta = { rojo: 0, amarillo: 0, verde: 0 } as Record<Semaforo, number>;
   for (const it of items) cuenta[it.semaforo]++;
   return { items: items.map(({ orden: _, ...it }) => it), semaforo: cuenta, hoy };
@@ -133,6 +145,13 @@ async function tareaPropia(db: D1Database, ctx: Ctx, id: string) {
   return t;
 }
 
+async function tareaConPara(db: D1Database, ctx: Ctx, clave: unknown) {
+  const t = await tareaPropia(db, ctx, tareaDe(clave)) as unknown as Tarea;
+  const para = await paraDeTarea(db, ctx, t);
+  if (!para) throw new HttpError(400, 'Esta tarea no es para escribirle a un cliente, o el cliente no tiene mail.');
+  return { t, para };
+}
+
 export async function posponer(db: D1Database, ctx: Ctx, clave: unknown, hasta: unknown) {
   canWrite(ctx);
   const id = tareaDe(clave);
@@ -157,6 +176,20 @@ bandejaApi.get('/bandeja', async (c) => c.json(await armarBandeja(c.env.DB, c.ge
 bandejaApi.post('/bandeja/posponer', async (c) => {
   const body = await c.req.json<{ clave?: string; hasta?: string }>().catch(() => ({} as { clave?: string; hasta?: string }));
   return c.json(await posponer(c.env.DB, c.get('ctx'), body.clave, body.hasta));
+});
+
+// Claude escribe el mail de la tarea (no manda nada).
+bandejaApi.post('/bandeja/borrador', async (c) => {
+  const body = await c.req.json<{ clave?: string }>().catch(() => ({} as { clave?: string }));
+  const { t, para } = await tareaConPara(c.env.DB, c.get('ctx'), body.clave);
+  return c.json({ para: { nombre: para.nombre, email: para.email }, ...(await borradorMail(c.env, c.get('ctx'), t, para)) });
+});
+
+bandejaApi.post('/bandeja/mandar', async (c) => {
+  const body = await c.req.json<{ clave?: string; asunto?: string; texto?: string }>().catch(() => ({} as { clave?: string; asunto?: string; texto?: string }));
+  canWrite(c.get('ctx'));
+  const { t, para } = await tareaConPara(c.env.DB, c.get('ctx'), body.clave);
+  return c.json(await mandarMail(c.env, c.get('ctx'), t, para, body.asunto, body.texto));
 });
 
 bandejaApi.post('/bandeja/resolver', async (c) => {

@@ -122,6 +122,8 @@ button, input { font: inherit; color: inherit; }
 .item .acciones { display: flex; gap: 8px; margin-top: 12px; }
 .item .acciones .btn { flex: 1 1 0; }
 .item .acciones .btn.ghost { flex: 0 0 auto; }
+.item .acciones.dos-filas { flex-wrap: wrap; }
+.item .acciones.dos-filas .btn.primary { flex: 1 1 100%; }
 
 .tag { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: var(--r-pill); font-size: 12px; font-weight: 500;
   line-height: 1; white-space: nowrap; background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
@@ -149,6 +151,9 @@ button, input { font: inherit; color: inherit; }
 .hoja h2 { margin: 0; font-size: 15px; font-weight: 600; }
 .hoja .fila { display: flex; gap: 8px; }
 .hoja .fila > * { flex: 1 1 0; }
+.hoja .detalle { margin: -8px 0 0; font-size: 13px; color: var(--ui-ink-2); }
+.hoja .error { margin: 0; font-size: 13px; color: var(--ui-negative-ink); }
+.hoja textarea { padding: 10px 12px; border-radius: var(--r-control); border: 0; background: var(--ui-surface-sunken); resize: vertical; font: inherit; line-height: 1.45; }
 .hoja input { height: 44px; padding: 0 12px; border-radius: var(--r-control); border: 0; background: var(--ui-surface-sunken); min-width: 0; }
 
 .toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30;

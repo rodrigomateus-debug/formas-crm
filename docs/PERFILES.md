@@ -551,4 +551,6 @@ Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES
 - **Cambiar**: «Ya la hice» y «Posponer» en una tarea son lo mismo que tildarla o moverle el vencimiento en Tareas, con los
   mismos controles (`assertActividadVisible` + `updateActivity`). Un WhatsApp se resuelve contestándolo en Darwin.
   «Solo mira» ve pero no cambia nada.
-- **Claude**: `bandeja`, `bandeja_posponer` y `bandeja_resolver`, por las mismas rutas.
+- **Mails**: el mail que escribe Claude sale desde la casilla de quien toca «Mandar» y solo al contacto de la tarea, si su perfil
+  lo deja ver; lo que lee Claude para escribirlo es lo que esa persona ve en la ficha.
+- **Claude**: `bandeja`, `bandeja_borrador`, `bandeja_mandar`, `bandeja_posponer` y `bandeja_resolver`, por las mismas rutas.

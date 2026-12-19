@@ -15,6 +15,7 @@ async function call(method, path, body, headers = {}) {
 }
 const usuario = async (nombre, extra) => (await call('POST', '/users', { email: `${nombre}.${RUN}@formas.ar`, name: `${nombre} ${RUN}`, role: 'member', ...extra })).data;
 const como = (u) => ({ 'x-dev-user': u.email });
+const SHOP = 57132078, NOESTRES = 57393663, CORPORATE = 58079782;
 const horas = (n) => new Date(Date.now() - n * 3600_000).toISOString();
 const tokenDe = async (u) => (await call('POST', '/tokens', { name: `MCP ${u.name}`, source: 'mcp', user_id: u.id })).data.token;
 const mcpDe = (tok) => async (name, args = {}) => (await (await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' },
@@ -98,8 +99,8 @@ test('prioridades: WhatsApp que espera respuesta, Claude lo escribe y sale por D
 });
 
 test('prioridades: negocio frenado se resuelve con un toque (seguimiento o cierre) y Plata muestra lo de cada uno', async () => {
-  const vera = await usuario('vera-plata', { profile: 'comercial' });
-  const otra = await usuario('otra-plata', { profile: 'comercial' });
+  const vera = await usuario('vera-plata', { profile: 'comercial', teams: [SHOP] });
+  const otra = await usuario('otra-plata', { profile: 'comercial', teams: [SHOP] });
   const deal = (await call('POST', '/records/deal', { props: { dealname: `Botellas ${RUN}`, amount: 500000, owner_id: vera.id } }, como(vera))).data;
   assert.ok(deal?.id, JSON.stringify(deal));
   // Frenado: 30 días en la etapa y 20 sin actividad, sin tareas. Va a Decisiones con seguimiento recomendado.
@@ -127,21 +128,101 @@ test('prioridades: negocio frenado se resuelve con un toque (seguimiento o cierr
 
   // Plata: el pedido de Vera con saldo y por facturar; el de otra, no.
   const pedido = async (owner, finnegans) => {
-    const r = (await call('POST', '/records/order', { props: { hs_order_name: `Pedido plata ${RUN} ${owner.id}`, owner_id: owner.id, hs_total_price: 1000000 } })).data;
+    const r = (await call('POST', '/records/order', { props: { hs_order_name: `Pedido plata ${RUN} ${owner.id}`, owner_id: owner.id, hs_total_price: 1000000, unidad_de_negocio: 'FORMAS SHOP' } })).data;
     sql(`UPDATE records SET props = json_set(props, ${Object.entries(finnegans).map(([k, v]) => `'$.${k}', ${v}`).join(', ')}) WHERE id = ${r.id}`);
   };
   await pedido(vera, { saldo_pendiente_de_pago_mxn: 600000, importe_por_facturar: 250000 });
   await pedido(otra, { saldo_pendiente_de_pago_mxn: 999999 });
   const p = await call('GET', '/bandeja/plata', undefined, como(vera));
   assert.equal(p.status, 200, JSON.stringify(p.data));
-  assert.deepEqual(p.data.cobrar.pedidos.map((x) => x.monto), [600000]);
-  assert.equal(p.data.cobrar.total, 600000);
-  assert.deepEqual(p.data.facturar.pedidos.map((x) => x.monto), [250000]);
-  assert.match(p.data.cobrar.pedidos[0].link, /^\/orders\/\d+$/);
+  // Una vendedora de Formas Shop ve solo su unidad, lo suyo, sin objetivo (es de la unidad entera) ni total.
+  assert.deepEqual(p.data.unidades.map((u) => u.unidad), ['shop']);
+  assert.equal(p.data.total, null);
+  const shop = p.data.unidades[0];
+  assert.deepEqual(shop.cobrar.pedidos.map((x) => x.monto), [600000]);
+  assert.equal(shop.cobrar.total, 600000);
+  assert.deepEqual(shop.facturar.pedidos.map((x) => x.monto), [250000]);
+  assert.match(shop.cobrar.pedidos[0].link, /^\/orders\/\d+$/);
+  assert.equal(shop.mes.objetivo, null);
+  assert.equal(shop.vendedoras, undefined, 'la venta por vendedora es para quien ve la unidad entera');
   const prod = await usuario('prod-plata', { profile: 'produccion' });
   assert.equal((await call('GET', '/bandeja/plata', undefined, como(prod))).status, 403, 'Producción no ve la plata');
 
   const r = await mcpDe(await tokenDe(vera))('bandeja_plata');
   assert.equal(r.isError, undefined, r.content?.[0]?.text);
   assert.match(r.content[0].text, /600000/);
+});
+
+test('Plata por unidad: Formas Shop primero con objetivo de Finnegans, ritmo y vendedoras; Corporate, NoEstrés y el total', async () => {
+  const dire = await usuario('dire-plata', { profile: 'comercial', teams: [SHOP] });
+  sql(`UPDATE users SET direccion = 1 WHERE id = ${dire.id}`);
+  const ana = await usuario('ana-plata', { profile: 'comercial', teams: [SHOP] });
+  const hoy = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const mes = hoy.slice(0, 7);
+  // El objetivo llega con la corrida de Finnegans (scripts/pedidos-totales.mjs); el de Corporate no está cargado.
+  const tok = (await call('POST', '/tokens', { name: `Plata ${RUN}`, source: 'api' })).data.token;
+  const h = await (await fetch(`${CRM}/hooks/pedidos/totales`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok}` },
+    body: JSON.stringify({ totales: {}, objetivos: { shop: { [mes]: 90_000_000 }, noestres: { [mes]: 30_000_000 }, otra: { [mes]: 5 }, corporate: { 'mal': 3 } } }) })).json();
+  assert.equal(h.objetivos?.meses, 2, JSON.stringify(h));
+
+  const antes = (await call('GET', '/bandeja/plata', undefined, como(dire))).data;
+  assert.deepEqual(antes.unidades.map((u) => u.unidad), ['shop', 'corporate', 'noestres'], 'Formas Shop primero');
+  const pedido = async (owner, unidad, monto, extra = '') => {
+    const r = (await call('POST', '/records/order', { props: { hs_order_name: `Mes ${RUN} ${unidad}`, owner_id: owner.id, hs_total_price: monto, unidad_de_negocio: unidad } })).data;
+    sql(`UPDATE records SET amount = ${monto}, props = json_set(props, '$.fecha_pedido', '${hoy}'${extra}) WHERE id = ${r.id}`);
+  };
+  await pedido(ana, 'FORMAS SHOP', 3_000_000, `, '$.saldo_pendiente_de_pago_mxn', 1200000`);
+  await pedido(ana, 'FORMAS SHOP', 1_000_000);
+  await pedido(ana, 'CORPORATE', 7_000_000, `, '$.importe_por_facturar', 7000000`);
+  const p = (await call('GET', '/bandeja/plata', undefined, como(dire))).data;
+  const de = (k, d = p) => d.unidades.find((u) => u.unidad === k);
+  const shop = de('shop');
+  assert.equal(shop.mes.venta - de('shop', antes).mes.venta, 4_000_000);
+  assert.equal(shop.mes.pedidos - de('shop', antes).mes.pedidos, 2);
+  assert.equal(shop.mes.objetivo, 90_000_000);
+  const [a, m] = mes.split('-').map(Number);
+  assert.equal(shop.mes.exigible, Math.round(90_000_000 * Number(hoy.slice(8)) / new Date(Date.UTC(a, m, 0)).getUTCDate()), 'objetivo × día / días del mes');
+  assert.ok(['verde', 'amarillo', 'rojo'].includes(shop.mes.estado));
+  if (p.habiles.pasados >= 5) assert.equal(shop.mes.ritmo, Math.round(shop.mes.venta / p.habiles.pasados * p.habiles.mes));
+  else assert.equal(shop.mes.ritmo, null, 'antes del 5.° hábil no se proyecta');
+  assert.equal(shop.vendedoras.find((v) => v.id === ana.id)?.venta, 4_000_000, 'Formas Shop: venta del mes por vendedora');
+  assert.equal(shop.cobrar.total - de('shop', antes).cobrar.total, 1_200_000);
+  assert.equal(de('corporate').mes.objetivo, null, 'Corporate sin objetivo cargado');
+  assert.equal(de('corporate').mes.venta - de('corporate', antes).mes.venta, 7_000_000);
+  assert.equal(de('corporate').facturar.total - de('corporate', antes).facturar.total, 7_000_000);
+  assert.equal(de('corporate').vendedoras, undefined);
+  assert.equal(de('noestres').mes.objetivo, 30_000_000);
+  // El total suma las tres; el objetivo, los cargados, y dice cuáles faltan.
+  assert.equal(p.total.mes.venta, p.unidades.reduce((s, u) => s + u.mes.venta, 0));
+  assert.equal(p.total.mes.objetivo, 120_000_000);
+  assert.deepEqual(p.total.mes.sin_objetivo, ['Corporate']);
+  assert.equal(p.total.cobrar.total, p.unidades.reduce((s, u) => s + u.cobrar.total, 0));
+
+  // Ana (vendedora de Shop) ve lo suyo de Shop, sin objetivo ni vendedoras; lo de Corporate no le aparece.
+  const pa = (await call('GET', '/bandeja/plata', undefined, como(ana))).data;
+  assert.deepEqual(pa.unidades.map((u) => u.unidad), ['shop']);
+  assert.equal(pa.unidades[0].mes.venta, 4_000_000);
+  assert.equal(pa.unidades[0].mes.objetivo, null);
+
+  // Lo mismo desde el conector.
+  const r = await mcpDe(await tokenDe(dire))('bandeja_plata');
+  assert.equal(r.isError, undefined, r.content?.[0]?.text);
+  const pm = JSON.parse(r.content[0].text);
+  assert.equal(pm.unidades[0].unidad, 'shop');
+  assert.ok(pm.unidades[0].cobrar.pedidos.every((x) => /^https?:\/\/.+\/orders\/\d+$/.test(x.link)), 'links completos');
+});
+
+test('objetivos de venta: la corrida de Finnegans los separa por unidad y mes (scripts/pedidos-totales.mjs)', async () => {
+  const { objetivosPorMes } = await import('../scripts/pedidos-totales.mjs');
+  const fila = (doc, fecha, importe, extra = {}) => ({ DOCNROINT: doc, FECHA: fecha, IMPORTE: importe, ESTADO: 'Activa', ...extra });
+  const o = objetivosPorMes([[
+    fila('PDVOBJETIVOS - 1', '2026-12-01', 80, { PRODUCTO: 'Objetivos de ventas Formas.Shop', TRANSACCONSUBTIPONOMBRE: 'OBJETIVOS DE VENTA' }),
+    fila('PDVOBJETIVOS - 2', '01/12/2026', 10, { PRODUCTO: 'Objetivo Formas Shop extra' }),
+    fila('PEDVTANOE - 3', '2026-12-01', 30, { PRODUCTO: 'Objetivo mensual', TRANSACCONSUBTIPONOMBRE: 'OBJETIVOS DE VENTA' }),
+    fila('PDVOBJETIVOS - 4', '2026-11-01', 25, { PRODUCTO: 'Objetivo No Estrés' }),
+    fila('PDVOBJETIVOS - 5', '2026-12-01', 99, { PRODUCTO: 'Formas.Shop', ESTADO: 'Anulado' }),
+    fila('PDVOBJETIVOS - 6', '2026-12-01', 7, { PRODUCTO: 'Sin unidad' }),
+    fila('PEDVTASTP - 31277', '2026-12-02', 5000, { PRODUCTO: 'Botella Formas Shop' }),
+  ], [fila('PDVOBJETIVOS - 7', '2026-12-01', 40, { PRODUCTO: 'Objetivo Corporate' })]]);
+  assert.deepEqual(o, { shop: { '2026-12': 90 }, noestres: { '2026-12': 30, '2026-11': 25 }, corporate: { '2026-12': 40 } });
 });

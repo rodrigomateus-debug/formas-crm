@@ -8,11 +8,22 @@ export interface Item {
 }
 export interface Bandeja { items: Item[]; hoy: string }
 export interface PedidoPlata { id: number; nombre: string; monto: number; fecha: string | null; link: string }
+export interface Montos { total: number; n: number; pedidos: PedidoPlata[] }
+export interface BloquePlata {
+  unidad: 'shop' | 'corporate' | 'noestres'; nombre: string;
+  mes: { venta: number; pedidos: number; ticket: number | null; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; ritmo: number | null };
+  semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
+  cobrar: Montos; facturar: Montos;
+  vendedoras?: Array<{ id: number | null; nombre: string; venta: number; pedidos: number }>;
+}
 export interface Plata {
-  de: string;
-  cobrar: { total: number; n: number; pedidos: PedidoPlata[] };
-  facturar: { total: number; n: number; pedidos: PedidoPlata[] };
-  ventas: Array<{ unidad: string; nombre: string; pedidos: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number }>;
+  de: string; mes: string; dia: number; dias_mes: number; habiles: { pasados: number; mes: number };
+  unidades: BloquePlata[];
+  total: null | {
+    mes: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; venta_con_objetivo: number; sin_objetivo: string[]; ritmo: number | null };
+    semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
+    cobrar: { total: number; n: number }; facturar: { total: number; n: number };
+  };
 }
 export async function http<T>(metodo: 'GET' | 'POST', ruta: string, cuerpo?: unknown): Promise<T> {
   const res = await fetch(`/api${ruta}`, {

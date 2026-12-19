@@ -83,8 +83,8 @@ export default function App() {
   const elegir = async (it: Item, a: Accion) => {
     sacar(it.clave);
     try {
-      await http('POST', '/bandeja/elegir', { clave: it.clave, opcion: a.opcion });
-      avisar(`Anotado: ${a.etiqueta}. Tu Claude lo hace en su próxima pasada.`);
+      const r = await http<{ hecho: boolean }>('POST', '/bandeja/elegir', { clave: it.clave, opcion: a.opcion });
+      avisar(r.hecho ? `Listo: ${a.etiqueta}.` : `Anotado: ${a.etiqueta}. Tu Claude lo hace en su próxima pasada.`);
     } catch (e) { avisar((e as Error).message, true); }
     cargar();
   };

@@ -558,6 +558,8 @@ Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES
 - **WhatsApp**: la respuesta que escribe Claude sale por Darwin solo a una conversación que espera respuesta de esa persona (la
   misma lista), al tocar «Mandar por WhatsApp» y dentro de las 24 horas.
 - **Negocios frenados**: solo los propios (propietario); «Seguimiento» y «Cierre» pasan por las rutas de la pantalla.
+- **Mover un negocio desde un aviso**: el cambio de etapa pasa por la ruta de la pantalla con el usuario que toca el botón: si no
+  puede cambiar ese negocio (otro comercial, «Solo mira»), no se mueve.
 - **Plata**: Ventas, back office, gerencia, Dirección y administradores; Marketing, Producción, Logística y Depósito no (403).
   Cada uno ve los pedidos suyos y de quienes ve, como en Pedidos; administradores y «Lo de todos», todos.
 - **Claude**: `bandeja`, `bandeja_cargar`, `bandeja_descartar`, `bandeja_borrador`, `bandeja_mandar`, `bandeja_posponer`,

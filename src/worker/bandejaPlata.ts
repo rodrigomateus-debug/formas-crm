@@ -5,6 +5,7 @@ import { esDireccion } from './direccion';
 import { kpisEos, unidadesEosDe, UNIDADES_EOS, type UnidadEos } from './eos';
 import { UNIDADES } from './records';
 import { hoyBA, feriados, habilesEntre } from './ncPlazos';
+import { objetivosDelMes } from './objetivos';
 import type { ItemBandeja } from './bandeja';
 
 // Prioridades, pestañas «Decisiones» (negocios frenados) y «Plata» (docs/PRIORIDADES.md). Solo lee: las acciones de los
@@ -60,43 +61,119 @@ export async function negociosFrenados(db: D1Database, ctx: Ctx): Promise<Array<
 
 const pesos = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`;
 
-// Lo de plata que le toca: pedidos con saldo por cobrar, pedidos por facturar y cómo vienen los pedidos de la semana.
-// Mismos permisos que el Inicio comercial (KPIs EOS): Marketing, Producción, Logística y Depósito no.
+// Plata, por unidad de negocio (pedido de Ro del 19/12/2026: «dividirlo por las 3 unidades principales y el total, y más que
+// nada Formas Shop, que es lo que más lidero»). Sigue la forma del tablero de Formas Shop (formas-shop-tablero, shop_data.py):
+// - Venta del mes: pedidos de la unidad del 1.° a hoy, por la fecha del pedido en Finnegans, sin anulados, total sin IVA.
+// - Objetivo del mes: el de Finnegans (documentos «Objetivos de venta», scripts/pedidos-totales.mjs → objetivos.ts). Es de
+//   la unidad entera, así que solo se muestra a quien ve la unidad entera. Exigible a hoy = objetivo × día / días del mes
+//   (regla de Ro en el tablero: si no, medio mes se compara con el objetivo entero). Semáforo: verde si llega a lo exigible,
+//   amarillo del 85 % al 100 %, rojo por debajo; sin objetivo cargado, sin semáforo.
+// - A este ritmo: lo vendido por día hábil × días hábiles del mes, desde el 5.° hábil (antes es ruido, igual que el tablero).
+// - Últimos 7 días contra los 7 anteriores y la estimación de los próximos 7 (los KPIs EOS del Inicio, eos.ts).
+// - Por cobrar y por facturar (Finnegans, sin IVA).
+// Formas Shop va primero y con más detalle: la venta del mes por vendedora y los pedidos más grandes por cobrar.
+// Quién ve qué: lo mismo que antes. Dirección y quien no es de Ventas, todas las unidades enteras y el total; la gerencia, su
+// unidad entera; una vendedora, lo suyo (y lo de quienes atiende) en sus unidades.
+const ORDEN_UNIDADES: UnidadEos[] = ['shop', 'corporate', 'noestres'];
+const PROYECCION_MIN_HABILES = 5;
+type Pedido = { id: number; name: string; monto: number; fecha: string | null; owner_id: number | null };
+type Montos = { total: number; n: number; pedidos: Array<{ id: number; nombre: string; monto: number; fecha: string | null; link: string }> };
+interface BloquePlata {
+  unidad: UnidadEos; nombre: string;
+  mes: { venta: number; pedidos: number; ticket: number | null; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; ritmo: number | null };
+  semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
+  cobrar: Montos; facturar: Montos;
+  vendedoras?: Array<{ id: number | null; nombre: string; venta: number; pedidos: number }>;
+}
+
 export async function plata(db: D1Database, ctx: Ctx) {
   const u = ctx.user;
   if (esMarketing(u) || esOperaciones(u) || esDeposito(u)) throw new HttpError(403, 'La plata es del lado comercial: no está en tu perfil.');
-  const duenos = await duenosVistos(db, u);
+  const gt = gerenciaDe(u);
+  let enteras = false;
+  let unidades: UnidadEos[];
+  if (esDireccion(u) || !ladoComercial(u)) { enteras = true; unidades = [...UNIDADES_EOS]; }
+  else if (gt != null) { enteras = true; unidades = UNIDADES_EOS.filter((k) => UNIDADES[k].team === gt); }
+  else unidades = unidadesEosDe(u);
+  unidades = ORDEN_UNIDADES.filter((k) => unidades.includes(k));
+  const duenos = enteras ? null : await duenosVistos(db, u);
   const ob = duenos == null ? [] : [...duenos];
   const ow = duenos == null ? '' : ob.length ? ` AND r.owner_id IN (${ob.map(() => '?').join(', ')})` : ' AND 0';
-  const n = (campo: string) => `CAST(json_extract(r.props, '$.${campo}') AS REAL)`;
-  const consulta = (campo: string) => db.prepare(`SELECT r.id, r.name, ${n(campo)} AS monto, r.owner_id,
-      json_extract(r.props, '$.fecha_pedido') AS fecha
-    FROM records r WHERE r.object_type = 'order' AND r.archived = 0
-      AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') != ? AND ${n(campo)} > 1${ow}
-    ORDER BY monto DESC`).bind(ANULADO, ...ob);
-  const [cobrar, facturar] = await db.batch([consulta('saldo_pendiente_de_pago_mxn'), consulta('importe_por_facturar')]);
-  const resumen = (rs: unknown[]) => {
-    const filas = rs as Array<{ id: number; name: string; monto: number; fecha: string | null }>;
-    return {
-      total: Math.round(filas.reduce((s, f) => s + f.monto, 0)), n: filas.length,
-      pedidos: filas.slice(0, 10).map((f) => ({ id: f.id, nombre: f.name, monto: Math.round(f.monto), fecha: f.fecha, link: `/orders/${f.id}` })),
-    };
-  };
+  const owners = duenos == null ? null : ob;
 
-  // Pedidos de la semana: los de la persona; la gerencia, los de su unidad; Dirección y quien no es de Ventas, todo.
-  const gt = gerenciaDe(u);
-  let owner: number | null = u.id;
-  let unidades: UnidadEos[];
-  if (esDireccion(u) || !ladoComercial(u)) { owner = null; unidades = [...UNIDADES_EOS]; }
-  else if (gt != null) { owner = null; unidades = UNIDADES_EOS.filter((k) => UNIDADES[k].team === gt); }
-  else unidades = unidadesEosDe(u);
-  const ventas = [];
+  const fer = await feriados(db);
+  const hoy = hoyBA();
+  const mes = hoy.slice(0, 7), desdeMes = `${mes}-01`;
+  const [a, m] = mes.split('-').map(Number);
+  const diasMes = new Date(Date.UTC(a, m, 0)).getUTCDate();
+  const finMes = `${mes}-${String(diasMes).padStart(2, '0')}`;
+  const antesDelMes = new Date(Date.parse(`${desdeMes}T12:00:00Z`) - DIA).toISOString().slice(0, 10);
+  const habilesPasados = habilesEntre(antesDelMes, hoy, fer);
+  const habilesMes = habilesEntre(antesDelMes, finMes, fer);
+  const objetivos = await objetivosDelMes(db, mes);
+
+  const n = (campo: string) => `CAST(json_extract(r.props, '$.${campo}') AS REAL)`;
+  const fechaPedido = `COALESCE(json_extract(r.props, '$.fecha_pedido'), CASE WHEN COALESCE(r.source, '') NOT LIKE 'clickup%' THEN substr(datetime(r.created_at, '-3 hours'), 1, 10) END)`;
+  const deUnidad = (k: UnidadEos) => `UPPER(COALESCE(json_extract(r.props, '$.unidad_de_negocio'), '')) IN (${UNIDADES[k].pedido.map(() => '?').join(', ')})`;
+  const vivos = `r.object_type = 'order' AND r.archived = 0 AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') != ?`;
+  const lista = (rs: Pedido[], tope: number) => rs.slice(0, tope).map((f) => ({ id: f.id, nombre: f.name, monto: Math.round(f.monto), fecha: f.fecha, link: `/orders/${f.id}` }));
+  const resumen = (rs: Pedido[], tope: number) => ({ total: Math.round(rs.reduce((s, f) => s + f.monto, 0)), n: rs.length, pedidos: lista(rs, tope) });
+  const nombres = new Map((await db.prepare('SELECT id, name FROM users').all<{ id: number; name: string }>()).results.map((x) => [x.id, x.name]));
+
+  const bloques: BloquePlata[] = [];
   for (const k of unidades) {
-    const r = await kpisEos(db, owner, k);
-    ventas.push({ unidad: k, nombre: r.nombre, pedidos: r.pedidos, semana_anterior: r.semana_anterior, estimacion: r.estimacion.monto });
+    const ped = UNIDADES[k].pedido;
+    const [venta, cobrar, facturar] = await db.batch([
+      db.prepare(`SELECT r.owner_id, COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto FROM records r
+        WHERE ${vivos} AND ${deUnidad(k)}${ow} AND ${fechaPedido} BETWEEN ? AND ? GROUP BY r.owner_id`).bind(ANULADO, ...ped, ...ob, desdeMes, hoy),
+      db.prepare(`SELECT r.id, r.name, ${n('saldo_pendiente_de_pago_mxn')} AS monto, r.owner_id, json_extract(r.props, '$.fecha_pedido') AS fecha
+        FROM records r WHERE ${vivos} AND ${deUnidad(k)} AND ${n('saldo_pendiente_de_pago_mxn')} > 1${ow} ORDER BY monto DESC`).bind(ANULADO, ...ped, ...ob),
+      db.prepare(`SELECT r.id, r.name, ${n('importe_por_facturar')} AS monto, r.owner_id, json_extract(r.props, '$.fecha_pedido') AS fecha
+        FROM records r WHERE ${vivos} AND ${deUnidad(k)} AND ${n('importe_por_facturar')} > 1${ow} ORDER BY monto DESC`).bind(ANULADO, ...ped, ...ob),
+    ]);
+    const porVendedora = venta.results as Array<{ owner_id: number | null; n: number; monto: number }>;
+    const real = porVendedora.reduce((s, x) => s + Number(x.monto), 0);
+    const pedidos = porVendedora.reduce((s, x) => s + Number(x.n), 0);
+    const objetivo = enteras ? objetivos[k] ?? null : null;
+    const exigible = objetivo ? Math.round((objetivo * Number(hoy.slice(8, 10))) / diasMes) : null;
+    const eos = await kpisEos(db, owners, k);
+    const principal = k === 'shop';
+    bloques.push({
+      unidad: k, nombre: eos.nombre,
+      mes: {
+        venta: Math.round(real), pedidos, ticket: pedidos ? Math.round(real / pedidos) : null,
+        objetivo: objetivo ? Math.round(objetivo) : null, exigible,
+        estado: exigible ? (real >= exigible ? 'verde' as const : real >= exigible * 0.85 ? 'amarillo' as const : 'rojo' as const) : null,
+        ritmo: habilesPasados >= PROYECCION_MIN_HABILES ? Math.round((real / habilesPasados) * habilesMes) : null,
+      },
+      semana: eos.pedidos, semana_anterior: eos.semana_anterior, estimacion: eos.estimacion.monto,
+      cobrar: resumen(cobrar.results as Pedido[], principal ? 5 : 3),
+      facturar: resumen(facturar.results as Pedido[], principal ? 5 : 3),
+      // Solo Formas Shop y solo a quien ve la unidad entera: cuánto vendió cada una en el mes.
+      ...(principal && enteras ? {
+        vendedoras: porVendedora.filter((x) => x.monto > 0).sort((x, y) => y.monto - x.monto)
+          .map((x) => ({ id: x.owner_id, nombre: x.owner_id == null ? 'Sin vendedora' : nombres.get(x.owner_id) ?? 'Sin vendedora', venta: Math.round(x.monto), pedidos: Number(x.n) })),
+      } : {}),
+    });
   }
+  const suma = (f: (b: BloquePlata) => number | null) => bloques.reduce((s, b) => s + (f(b) ?? 0), 0);
+  const conObjetivo = bloques.filter((b) => b.mes.objetivo);
+  const total = bloques.length > 1 ? {
+    mes: { venta: suma((b) => b.mes.venta), pedidos: suma((b) => b.mes.pedidos),
+      // El objetivo total es la suma de los que están cargados; se dice cuáles faltan para no comparar peras con manzanas.
+      objetivo: conObjetivo.length ? suma((b) => b.mes.objetivo) : null, exigible: conObjetivo.length ? suma((b) => b.mes.exigible) : null,
+      venta_con_objetivo: conObjetivo.reduce((s, b) => s + b.mes.venta, 0),
+      sin_objetivo: bloques.filter((b) => !b.mes.objetivo).map((b) => b.nombre),
+      ritmo: bloques.every((b) => b.mes.ritmo != null) ? suma((b) => b.mes.ritmo) : null },
+    semana: { n: suma((b) => b.semana.n), monto: suma((b) => b.semana.monto) },
+    semana_anterior: { n: suma((b) => b.semana_anterior.n), monto: suma((b) => b.semana_anterior.monto) },
+    estimacion: suma((b) => b.estimacion),
+    cobrar: { total: suma((b) => b.cobrar.total), n: suma((b) => b.cobrar.n) },
+    facturar: { total: suma((b) => b.facturar.total), n: suma((b) => b.facturar.n) },
+  } : null;
   return {
-    de: duenos == null ? 'todos' : ob.length > 1 ? 'tuyos y de quienes ves' : 'tuyos',
-    cobrar: resumen(cobrar.results), facturar: resumen(facturar.results), ventas,
+    de: enteras ? (unidades.length > 1 ? 'todas las unidades' : 'toda la unidad') : ob.length > 1 ? 'tuyos y de quienes atendés' : 'tuyos',
+    mes, dia: Number(hoy.slice(8, 10)), dias_mes: diasMes, habiles: { pasados: habilesPasados, mes: habilesMes },
+    unidades: bloques, total,
   };
 }

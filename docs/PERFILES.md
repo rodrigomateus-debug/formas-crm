@@ -561,6 +561,8 @@ Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES
 - **Mover un negocio desde un aviso**: el cambio de etapa pasa por la ruta de la pantalla con el usuario que toca el botón: si no
   puede cambiar ese negocio (otro comercial, «Solo mira»), no se mueve.
 - **Plata**: Ventas, back office, gerencia, Dirección y administradores; Marketing, Producción, Logística y Depósito no (403).
-  Cada uno ve los pedidos suyos y de quienes ve, como en Pedidos; administradores y «Lo de todos», todos.
+  Por unidad (Formas Shop primero, Corporate, NoEstrés y el total). Dirección y quien no es de Ventas ven las unidades enteras,
+  con objetivo, venta por vendedora (Shop) y total; la gerencia, su unidad entera; una vendedora, lo suyo y de quienes atiende
+  en sus unidades, sin objetivo (es de la unidad) ni vendedoras ni total. Solo lectura: nadie crea, edita ni borra.
 - **Claude**: `bandeja`, `bandeja_cargar`, `bandeja_descartar`, `bandeja_borrador`, `bandeja_mandar`, `bandeja_posponer`,
   `bandeja_resolver`, `bandeja_negocio`, `bandeja_whatsapp_borrador`, `bandeja_whatsapp_mandar` y `bandeja_plata`, por las mismas rutas.

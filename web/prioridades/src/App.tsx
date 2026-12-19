@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { http, type Accion, type Bandeja, type Item, type Plata, type Semaforo } from './api';
+import { http, type Accion, type Bandeja, type Item, type Montos, type Plata, type Semaforo } from './api';
 
 // Prioridades (docs/PRIORIDADES.md): los pendientes de quien entra, por semáforo, con la acción recomendada como botón
 // principal. Si la tarea es escribirle a un cliente, Claude deja el mail escrito y sale al tocar «Mandar». Los avisos los
@@ -15,7 +15,7 @@ const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', '
 type Pestana = 'decisiones' | 'tareas' | 'plata';
 const PESTANAS: Array<{ id: Pestana; texto: string }> = [{ id: 'decisiones', texto: 'Decisiones' }, { id: 'tareas', texto: 'Tareas' }, { id: 'plata', texto: 'Plata' }];
 const GUARDADA = 'prioridades-pestana';
-const pesos = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`;
+const pesos = (n: number) => `$\u00a0${Math.round(n).toLocaleString('es-AR')}`;
 
 const fecha = (iso: string) => `${DIAS[new Date(`${iso}T12:00:00Z`).getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
@@ -304,14 +304,29 @@ function WhatsApp({ it, onMandado, onCerrar }: { it: Item; onMandado: (para: str
   );
 }
 
+const MESES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+const pct = (a: number, b: number) => Math.round((a / b) * 100);
+const versus = (ahora: number, antes: number) => {
+  if (!antes) return null;
+  const d = pct(ahora - antes, antes);
+  return `${d >= 0 ? '+' : '−'}${Math.abs(d)} %`;
+};
+const ESTADO_TAG = { verde: 'ok', amarillo: 'warn', rojo: 'bad' } as const;
+
 function PlataVista() {
   const [p, setP] = useState<Plata | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [cual, setCual] = useState<string>(() => localStorage.getItem('prioridades-plata') ?? 'shop');
   useEffect(() => { http<Plata>('GET', '/bandeja/plata').then(setP).catch((e) => setError((e as Error).message)); }, []);
   if (error) return <main className="lista"><div className="estado">{error}</div></main>;
   if (!p) return <main className="lista"><div className="estado">Cargando…</div></main>;
+  if (!p.unidades.length) return <main className="lista"><div className="estado">No tenés unidades de negocio asignadas.</div></main>;
+  const opciones = [...p.unidades.map((u) => ({ id: u.unidad as string, texto: u.unidad === 'shop' ? 'Shop' : u.nombre })), ...(p.total ? [{ id: 'total', texto: 'Total' }] : [])];
+  const elegida = opciones.some((o) => o.id === cual) ? cual : opciones[0].id;
+  const elegir = (id: string) => { setCual(id); localStorage.setItem('prioridades-plata', id); };
   const abrir = (link: string) => window.open(`${location.origin}${link}`, '_blank', 'noopener');
-  const bloque = (titulo: string, b: Plata['cobrar'], vacio: string) => (
+  const mesTxt = `${MESES[Number(p.mes.slice(5, 7)) - 1]}`;
+  const lista = (titulo: string, b: Montos, vacio: string) => (
     <section className="panel item" aria-label={titulo}>
       <div className="meta"><span className="tipo">{titulo}</span></div>
       <h2>{b.n ? pesos(b.total) : vacio}</h2>
@@ -325,25 +340,101 @@ function PlataVista() {
       )}
     </section>
   );
+  const semana = (s: { n: number; monto: number }, antes: { n: number; monto: number }, estimacion: number) => {
+    const v = versus(s.monto, antes.monto);
+    return (
+      <section className="panel item" aria-label="Últimos 7 días">
+        <div className="meta"><span className="tipo">Últimos 7 días</span>{v && <span className={`tag ${s.monto >= antes.monto ? 'ok' : 'bad'}`}>{v}</span>}</div>
+        <h2>{pesos(s.monto)}</h2>
+        <p className="detalle">{s.n === 1 ? '1 pedido' : `${s.n} pedidos`}; la semana anterior, {pesos(antes.monto)}.</p>
+        {estimacion > 0 && <p className="sugerencia">En los próximos 7 días se estima que entren {pesos(estimacion)} de los negocios abiertos.</p>}
+      </section>
+    );
+  };
+  const ritmo = (r: number | null, objetivo: number | null) => r == null
+    ? <p className="detalle">Para proyectar el cierre hacen falta 5 días hábiles de venta.</p>
+    : <p className="detalle">A este ritmo cerraría {mesTxt} en <b>{pesos(r)}</b>{objetivo ? `, el ${pct(r, objetivo)} % del objetivo` : ''}.</p>;
+
+  let cuerpo;
+  if (elegida === 'total' && p.total) {
+    const t = p.total;
+    cuerpo = (
+      <>
+        <section className="panel item" aria-label="Venta del mes, total">
+          <div className="meta"><span className="tipo">Venta de {mesTxt}</span></div>
+          <h2>{pesos(t.mes.venta)}</h2>
+          <p className="detalle">{t.mes.pedidos === 1 ? '1 pedido' : `${t.mes.pedidos} pedidos`} entre las {p.unidades.length} unidades.</p>
+          {t.mes.objetivo != null && t.mes.exigible != null && (
+            <p className="detalle">
+              Con objetivo cargado ({p.unidades.filter((u) => u.mes.objetivo).map((u) => u.nombre).join(' y ')}): {pesos(t.mes.venta_con_objetivo)} contra {pesos(t.mes.exigible)} al día de hoy, de {pesos(t.mes.objetivo)} del mes.
+            </p>
+          )}
+          {t.mes.sin_objetivo.length > 0 && <p className="detalle">Sin objetivo en Finnegans: {t.mes.sin_objetivo.join(', ')}.</p>}
+          {ritmo(t.mes.ritmo, null)}
+          <ul className="montos">
+            {p.unidades.map((u) => (
+              <li key={u.unidad}><button type="button" className="fila-monto" onClick={() => elegir(u.unidad)}><span>{u.nombre}</span><b>{pesos(u.mes.venta)}</b></button></li>
+            ))}
+          </ul>
+        </section>
+        {semana(t.semana, t.semana_anterior, t.estimacion)}
+        {(['cobrar', 'facturar'] as const).map((k) => (
+          <section key={k} className="panel item" aria-label={k === 'cobrar' ? 'Por cobrar' : 'Por facturar'}>
+            <div className="meta"><span className="tipo">{k === 'cobrar' ? 'Por cobrar' : 'Por facturar'}</span></div>
+            <h2>{pesos(t[k].total)}</h2>
+            <ul className="montos">
+              {p.unidades.map((u) => (
+                <li key={u.unidad}><button type="button" className="fila-monto" onClick={() => elegir(u.unidad)}><span>{u.nombre}</span><b>{pesos(u[k].total)}</b></button></li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </>
+    );
+  } else {
+    const u = p.unidades.find((x) => x.unidad === elegida) ?? p.unidades[0];
+    const m = u.mes;
+    cuerpo = (
+      <>
+        <section className="panel item" aria-label={`Venta del mes, ${u.nombre}`}>
+          <div className="meta">
+            <span className="tipo">Venta de {mesTxt}</span>
+            {m.estado && m.exigible != null && <span className={`tag ${ESTADO_TAG[m.estado]}`}>{pct(m.venta, m.exigible)} % de lo exigible</span>}
+          </div>
+          <h2>{pesos(m.venta)}</h2>
+          {m.objetivo != null && m.exigible != null
+            ? <p className="detalle">Al {p.dia} de {mesTxt} tendría que ir en {pesos(m.exigible)}; el objetivo del mes es {pesos(m.objetivo)}.</p>
+            : p.de.startsWith('tod') ? <p className="detalle">Sin objetivo cargado en Finnegans para {mesTxt}.</p> : null}
+          {ritmo(m.ritmo, m.objetivo)}
+          <p className="detalle">{m.pedidos === 1 ? '1 pedido' : `${m.pedidos} pedidos`}{m.ticket ? `; ticket promedio ${pesos(m.ticket)}` : ''}.</p>
+        </section>
+        {semana(u.semana, u.semana_anterior, u.estimacion)}
+        {u.vendedoras && u.vendedoras.length > 0 && (
+          <section className="panel item" aria-label="Venta del mes por vendedora">
+            <div className="meta"><span className="tipo">Por vendedora en {mesTxt}</span></div>
+            <ul className="montos">
+              {u.vendedoras.map((v) => (
+                <li key={v.id ?? 'sin'}><div className="fila-monto"><span>{v.nombre} <small>· {v.pedidos === 1 ? '1 pedido' : `${v.pedidos} pedidos`}</small></span><b>{pesos(v.venta)}</b></div></li>
+              ))}
+            </ul>
+          </section>
+        )}
+        {lista('Por cobrar', u.cobrar, 'Nada por cobrar')}
+        {lista('Por facturar', u.facturar, 'Nada por facturar')}
+      </>
+    );
+  }
   return (
     <main className="lista">
-      {bloque('Por cobrar', p.cobrar, 'Nada por cobrar')}
-      {bloque('Por facturar', p.facturar, 'Nada por facturar')}
-      {p.ventas.map((v) => {
-        const dif = v.pedidos.monto - v.semana_anterior.monto;
-        return (
-          <section key={v.unidad} className="panel item" aria-label={`Pedidos ${v.nombre}`}>
-            <div className="meta"><span className="tipo">Pedidos de los últimos 7 días · {v.nombre}</span></div>
-            <h2>{pesos(v.pedidos.monto)}</h2>
-            <p className="detalle">
-              {v.pedidos.n === 1 ? '1 pedido' : `${v.pedidos.n} pedidos`}; la semana anterior {pesos(v.semana_anterior.monto)}
-              {v.semana_anterior.monto > 0 ? ` (${dif >= 0 ? '+' : '−'}${Math.abs(Math.round((dif / v.semana_anterior.monto) * 100))} %)` : ''}.
-            </p>
-            {v.estimacion > 0 && <p className="sugerencia">Se estima que entren {pesos(v.estimacion)} en negocios los próximos 7 días.</p>}
-          </section>
-        );
-      })}
-      <p className="pie">Pedidos {p.de}, con los datos de Finnegans.</p>
+      {opciones.length > 1 && (
+        <div className="pestanas unidades" role="tablist" aria-label="Unidad de negocio">
+          {opciones.map((o) => (
+            <button key={o.id} type="button" role="tab" aria-selected={o.id === elegida} className={o.id === elegida ? 'activa' : ''} onClick={() => elegir(o.id)}>{o.texto}</button>
+          ))}
+        </div>
+      )}
+      {cuerpo}
+      <p className="pie">{p.de === 'todas las unidades' ? 'Las unidades enteras' : p.de === 'toda la unidad' ? 'La unidad entera' : p.de === 'tuyos' ? 'Tus pedidos' : 'Tus pedidos y los de quienes atendés'}, sin IVA, con los datos de Finnegans.</p>
     </main>
   );
 }

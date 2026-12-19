@@ -128,13 +128,16 @@ export const BANDEJA_TOOLS: Tool[] = [
   },
   {
     name: 'bandeja_plata',
-    description: 'Pestaña «Plata» de Prioridades: pedidos con saldo por cobrar y pedidos por facturar (total, cantidad y los 10 más grandes, de la persona '
-      + 'y de quienes ve), y los pedidos de los últimos 7 días contra la semana anterior por unidad. Lado comercial y administradores.',
+    description: 'Pestaña «Plata» de Prioridades, por unidad de negocio (Formas Shop primero, Corporate, NoEstrés) y el total: venta del mes (pedidos de '
+      + 'Finnegans sin IVA, cantidad y ticket), objetivo del mes de Finnegans y lo exigible a hoy con semáforo (solo a quien ve la unidad entera), '
+      + 'a qué ritmo cerraría el mes, últimos 7 días contra los 7 anteriores con la estimación de los próximos 7, por cobrar y por facturar con '
+      + 'los pedidos más grandes y, en Formas Shop, la venta del mes por vendedora. Dirección ve todo; la gerencia, su unidad; una vendedora, lo suyo. '
+      + 'Lado comercial y administradores.',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env, base, exec) => {
       const r = await llamarApi(env, ctx, exec, 'GET', '/bandeja/plata');
-      for (const k of ['cobrar', 'facturar']) for (const p of r?.[k]?.pedidos ?? []) p.link = `${base}${p.link}`;
+      for (const u of r?.unidades ?? []) for (const k of ['cobrar', 'facturar']) for (const p of u?.[k]?.pedidos ?? []) p.link = `${base}${p.link}`;
       return r;
     },
   },

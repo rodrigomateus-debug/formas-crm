@@ -15,10 +15,23 @@ Perfiles: [PERFILES.md](PERFILES.md#prioridades-pedido-de-rodrigo-del-18122026).
   abierta. Los 15 de mayor monto.
 
 Pestañas (19/12, Rodrigo: «decisiones, to do y money»): **Decisiones** (lo que tiene opciones para elegir: avisos con
-opciones y negocios frenados; `pestana: 'decisiones'`), **Tareas** (el resto) y **Plata** (`GET /api/bandeja/plata`): pedidos
-con saldo por cobrar y por facturar (Finnegans: `saldo_pendiente_de_pago_mxn`, `importe_por_facturar`; sin anulados), de la
-persona y de quienes ve (`duenosVistos`), y los pedidos de los últimos 7 días contra la semana anterior por unidad, como los
-KPIs EOS (Dirección y no Ventas: todas; gerencia: su unidad).
+opciones y negocios frenados; `pestana: 'decisiones'`), **Tareas** (el resto) y **Plata** (`GET /api/bandeja/plata`).
+
+Plata va por unidad de negocio (19/12, Ro: «dividirlo por las 3 unidades principales y el total, y más que nada Formas Shop,
+que es lo que más lidero»), con la forma del tablero de Formas Shop (formas-shop-tablero, `shop_data.py`). Selector Shop /
+Corporate / NoEstrés / Total (se recuerda en el celular). En cada unidad:
+- Venta del mes: pedidos de la unidad del 1.° a hoy por `fecha_pedido`, sin anulados, sin IVA; pedidos y ticket promedio.
+- Objetivo del mes de Finnegans (documentos «Objetivos de venta», que `scripts/pedidos-totales.mjs` manda en `objetivos` a
+  `/hooks/pedidos/totales` y `objetivos.ts` guarda en settings `objetivos_venta`). Exigible a hoy = objetivo × día / días del
+  mes; semáforo verde ≥ 100 %, amarillo desde 85 %, rojo abajo. El objetivo es de la unidad entera: solo lo ve quien ve la
+  unidad entera. Corporate no tiene objetivo cargado hoy y se dice.
+- A este ritmo: venta / días hábiles pasados × días hábiles del mes (feriados de la tabla), desde el 5.° hábil.
+- Últimos 7 días contra los 7 anteriores y la estimación de los próximos 7 (KPIs EOS, `eos.ts`).
+- Por cobrar y por facturar (Finnegans: `saldo_pendiente_de_pago_mxn`, `importe_por_facturar`), con los pedidos más grandes.
+- Solo Formas Shop: venta del mes por vendedora (a quien ve la unidad entera).
+Total: la suma de las tres; el objetivo, la suma de los cargados, diciendo cuáles faltan.
+Quién ve qué: Dirección y quien no es de Ventas, las unidades enteras y el total; la gerencia, su unidad entera; una vendedora,
+lo suyo y lo de quienes atiende (`duenosVistos`) en sus unidades.
 
 No se guarda nada aparte: los ítems se arman al pedirlos.
 

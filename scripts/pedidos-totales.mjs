@@ -74,6 +74,28 @@ export function fechasPorPedido(filasPorEmpresa) {
   }
   return out;
 }
+// Los objetivos de venta de cada unidad por mes: {shop: {"2026-12": monto}, noestres: {…}, corporate: {…}}. Son los documentos
+// «Objetivos de venta» de Finnegans, los mismos que usa el tablero de Formas Shop (formas-shop-tablero, shop_data.py
+// objetivos_mensuales): el de Formas Shop dice «Formas.Shop» en el producto; el de No Estrés va con su talonario PEDVTANOE
+// o lo nombra. Corporate, si algún día se carga, por su nombre. Sin anulados. Para la pestaña «Plata» de Prioridades.
+export function objetivosPorMes(filasPorEmpresa) {
+  const out = {};
+  const sinTildes = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  for (const filas of filasPorEmpresa) {
+    for (const r of filas) {
+      const doc = String(r.DOCNROINT ?? '').trim().toUpperCase();
+      const esObjetivo = /objetivo/i.test(String(r.TRANSACCONSUBTIPONOMBRE ?? '')) || /^(PDVOBJETIVOS|PEDVTANOE)\b/.test(doc);
+      const f = aIso(r.FECHA);
+      if (!esObjetivo || !f || /anulad/i.test(r.ESTADO ?? '')) continue;
+      const texto = sinTildes(`${r.PRODUCTO ?? ''} ${r.DESCRIPCION ?? ''}`);
+      const unidad = /^PEDVTANOE\b/.test(doc) || /no\s*estres/.test(texto) ? 'noestres' : /formas\s*\.?\s*shop/.test(texto) ? 'shop' : /corporate/.test(texto) ? 'corporate' : null;
+      if (!unidad) continue;
+      const mes = f.slice(0, 7);
+      (out[unidad] ??= {})[mes] = Math.round(((out[unidad][mes] ?? 0) + Number(r.IMPORTEMONPRINCIPAL ?? r.IMPORTE ?? 0)) * 100) / 100;
+    }
+  }
+  return out;
+}
 // Finnegans cobra por cantidad de consultas: se cuentan y se informan al final de cada corrida.
 export const consultas = { n: 0 };
 // Los pedidos de venta recientes de una empresa (Formas Publicitarias o FP DEMO), para darlos de alta en el CRM sin esperar a ClickUp
@@ -544,10 +566,13 @@ async function main() {
       // La dirección de entrega de cada pedido (dirección u observaciones de entrega): la sugerida de «Entrega» y del Cronograma.
       entregas: entregasPorPedido(filas),
       // La razón social y el CUIT de cada pedido: si cambiaron en Finnegans, el Hub los actualiza y avisa.
-      razones: razonesPorPedido([filas[0], filas[1]]) }) });
+      razones: razonesPorPedido([filas[0], filas[1]]),
+      // Los objetivos de venta de cada unidad (para «Plata» en Prioridades).
+      objetivos: objetivosPorMes(filas) }) });
   if (!res.ok) throw new Error(`CRM /hooks/pedidos/totales: HTTP ${res.status}`);
   const r = await res.json();
   console.log(`CRM: ${r.pedidos} pedidos con pedido de Finnegans, ${r.cruzados} cruzan, ${r.actualizados} actualizados, ${r.propietarios ?? 0} con propietario nuevo (vendedor de Finnegans), ${r.fechas ?? 0} con fecha del pedido nueva.`);
+  if (r.objetivos) console.log(`Objetivos de venta: ${r.objetivos.meses} meses por unidad.`);
   if (r.razones) console.log(`Razón social: ${r.razones.recibidos} pedidos, ${r.razones.nuevos} vistos por primera vez, ${r.razones.cambiados} cambiados en Finnegans.`);
   if (r.entregas) console.log(`Direcciones de entrega: ${r.entregas.con_direccion} de ${r.entregas.pedidos} pedidos del Hub con dirección en Finnegans, ${r.entregas.cambiadas} nuevas o cambiadas.`);
   if (r.nuevos) console.log(`Pedidos nuevos de Finnegans: ${r.nuevos.recibidos} recientes, ${r.nuevos.creados} dados de alta, ${r.nuevos.completados} completados, ${r.nuevos.con_negocio} asociados a su negocio, ${r.nuevos.anulados ?? 0} pasados a anulado; ${r.nuevos.duplicados} números de PDV repetidos.`);

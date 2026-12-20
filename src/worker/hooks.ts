@@ -1,4 +1,5 @@
 import { aplicarObjetivos } from './objetivos';
+import { aplicarVentas } from './ventasComparar';
 import { aplicarRazones, type RazonFin } from './cambiosFinnegans';
 import { aplicarAnulados, aplicarPedidos, avisoDeFinnegans, type PedidoFin } from './pedidosfin';
 import { servirAdjuntoChofer } from './encargoAdjuntos';
@@ -377,7 +378,7 @@ hooks.all('/finnegans/:key', async (c) => {
 // Total sin IVA de cada pedido (scripts/pedidos-totales.mjs): {totales: {"PEDVTASTP - 31277": 123456.78, …}}.
 hooks.post('/pedidos/totales', async (c) => {
   await adminToken(c.env, c.req.raw);
-  const body = await c.req.json<Parameters<typeof aplicarTotales>[1] & { pedidos?: Record<string, PedidoFin>; anulados?: string[]; entregas?: Record<string, string | null>; razones?: Record<string, RazonFin>; objetivos?: unknown }>();
+  const body = await c.req.json<Parameters<typeof aplicarTotales>[1] & { pedidos?: Record<string, PedidoFin>; anulados?: string[]; entregas?: Record<string, string | null>; razones?: Record<string, RazonFin>; objetivos?: unknown; ventas?: unknown }>();
   // Primero los pedidos nuevos de Finnegans (pedidosfin.ts): así reciben su total y su vendedora en la misma pasada.
   const pedidos = body.pedidos && typeof body.pedidos === 'object' ? await aplicarPedidos(c.env, body.pedidos) : undefined;
   // Y los que se anularon en Finnegans pasan a «Anulado».
@@ -389,7 +390,9 @@ hooks.post('/pedidos/totales', async (c) => {
   const razones = body.razones && typeof body.razones === 'object' ? await aplicarRazones(c.env, body.razones) : undefined;
   // Los objetivos de venta de cada unidad por mes (objetivos.ts), para la pestaña «Plata» de Prioridades.
   const objetivos = body.objetivos ? await aplicarObjetivos(c.env.DB, body.objetivos) : undefined;
-  return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}), ...(entregas ? { entregas } : {}), ...(razones ? { razones } : {}), ...(objetivos ? { objetivos } : {}) });
+  // La venta de cada unidad por día (ventasComparar.ts), para comparar con el año anterior en «Plata».
+  const ventas = body.ventas ? await aplicarVentas(c.env.DB, body.ventas) : undefined;
+  return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}), ...(entregas ? { entregas } : {}), ...(razones ? { razones } : {}), ...(objetivos ? { objetivos } : {}), ...(ventas ? { ventas } : {}) });
 });
 hooks.get('/pedidos/totales', async (c) => {
   await adminToken(c.env, c.req.raw);

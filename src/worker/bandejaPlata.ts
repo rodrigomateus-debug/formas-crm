@@ -6,6 +6,7 @@ import { kpisEos, unidadesEosDe, UNIDADES_EOS, type UnidadEos } from './eos';
 import { UNIDADES } from './records';
 import { hoyBA, feriados, habilesEntre } from './ncPlazos';
 import { objetivosDelMes } from './objetivos';
+import { compararConAnioAnterior, type Comparacion } from './ventasComparar';
 import type { ItemBandeja } from './bandeja';
 
 // Prioridades, pestañas «Decisiones» (negocios frenados) y «Plata» (docs/PRIORIDADES.md). Solo lee: las acciones de los
@@ -85,6 +86,8 @@ interface BloquePlata {
   semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
   cobrar: Montos; facturar: Montos;
   vendedoras?: Array<{ id: number | null; nombre: string; venta: number; pedidos: number }>;
+  // Contra el año anterior (ventasComparar.ts), solo a quien ve la unidad entera.
+  comparar?: { mes: Comparacion; anio: Comparacion };
 }
 
 export async function plata(db: D1Database, ctx: Ctx) {
@@ -163,6 +166,9 @@ export async function plata(db: D1Database, ctx: Ctx) {
       } : {}),
     });
   }
+  // El mes y el año a hoy contra los mismos días del año anterior, en pesos, en pesos de hoy (IPC) y en dólar MEP.
+  const comp = enteras ? await compararConAnioAnterior(db, bloques.map((b) => b.unidad), hoy) : null;
+  for (const b of bloques) { const c = comp?.por_unidad[b.unidad]; if (c) b.comparar = c; }
   const suma = (f: (b: BloquePlata) => number | null) => bloques.reduce((s, b) => s + (f(b) ?? 0), 0);
   const conObjetivo = bloques.filter((b) => b.mes.objetivo);
   const total = bloques.length > 1 ? {
@@ -179,10 +185,25 @@ export async function plata(db: D1Database, ctx: Ctx) {
     estimacion: suma((b) => b.estimacion),
     cobrar: { total: suma((b) => b.cobrar.total), n: suma((b) => b.cobrar.n) },
     facturar: { total: suma((b) => b.facturar.total), n: suma((b) => b.facturar.n) },
+    ...(bloques.every((b) => b.comparar) && bloques.length ? { comparar: sumarComparaciones(bloques.map((b) => b.comparar!)) } : {}),
   } : null;
   return {
     de: enteras ? (unidades.length > 1 ? 'todas las unidades' : 'toda la unidad') : ob.length > 1 ? 'tuyos y de quienes atendés' : 'tuyos',
     al: new Date().toISOString(), mes, dia: Number(hoy.slice(8, 10)), dias_mes: diasMes, habiles: { pasados: habilesPasados, mes: habilesMes },
     unidades: bloques, total,
+    // El último IPC publicado (los pesos «de hoy» son de ese mes) y la última cotización del MEP (para pasar todo a dólares).
+    indices: comp ? { ipc_hasta: comp.ipc_hasta, mep: comp.mep } : null,
   };
+}
+
+function sumarComparaciones(cs: Array<{ mes: Comparacion; anio: Comparacion }>) {
+  const sumar = (xs: Comparacion[]): Comparacion => {
+    const m = (f: (c: Comparacion) => Comparacion['actual']) => ({
+      ars: xs.reduce((s, c) => s + f(c).ars, 0), pedidos: xs.reduce((s, c) => s + f(c).pedidos, 0),
+      ipc: xs.some((c) => f(c).ipc == null) ? null : xs.reduce((s, c) => s + f(c).ipc!, 0),
+      usd: xs.some((c) => f(c).usd == null) ? null : xs.reduce((s, c) => s + f(c).usd!, 0),
+    });
+    return { ...xs[0], actual: m((c) => c.actual), anterior: m((c) => c.anterior) };
+  };
+  return { mes: sumar(cs.map((c) => c.mes)), anio: sumar(cs.map((c) => c.anio)) };
 }

@@ -184,3 +184,46 @@ button, input { font: inherit; color: inherit; }
   width: max-content; max-width: calc(100% - 32px); padding: 12px 16px; border-radius: var(--r-panel);
   background: var(--toast-bg); color: var(--toast-ink); box-shadow: var(--shadow-float); font-size: 13px; }
 .toast.err { background: var(--ui-negative); color: var(--on-negative); }
+
+/* Plata (Plata.tsx), forma «barra de ritmo» elegida por Ro el 20/12/2026: números grandes y abreviados, barra contra el
+   objetivo con la marca de dónde tendría que ir hoy. */
+.plata .fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-width: 0; }
+.plata .fila.base { align-items: baseline; }
+.plata .fila > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plata .fila-der { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.plata .rotulo { font-size: 13px; color: var(--text-3); }
+.plata .num { padding: 0; border: 0; background: none; color: var(--ui-ink); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: left; cursor: pointer; }
+.plata .num.grande { display: block; font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; margin-top: 2px; }
+.plata .num.mediano { display: block; font-size: 24px; line-height: 1.2; font-weight: 700; margin-top: 4px; }
+.plata .num.chico { font-size: inherit; font-weight: 600; color: inherit; }
+.plata .fila.base .num.grande { margin-top: 2px; }
+.plata .tag.sin-punto::before { display: none; }
+.plata .tag { flex: none; font-variant-numeric: tabular-nums; }
+.plata .bullet { position: relative; height: 12px; margin: 12px 0 6px; border-radius: 6px; background: var(--ui-surface-sunken); }
+.plata .bullet.fina { height: 8px; margin: 6px 0 0; }
+.plata .bullet i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--ui-ink-2); }
+.plata .bullet u { position: absolute; inset: 0 auto 0 0; border-radius: inherit; border: 1px dashed var(--ui-line-strong); }
+.plata .bullet em { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ui-ink); border-radius: 1px; }
+.plata .fila.detalle { font-size: 12px; flex-wrap: wrap; row-gap: 2px; }
+.plata .fila.detalle > span:first-child { white-space: normal; }
+.plata .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.plata .grid2 > .item { min-width: 0; }
+.plata .tocable { cursor: pointer; }
+.plata .comparar { padding: 8px 0 0; }
+.plata .comparar + .comparar { margin-top: 6px; border-top: 1px solid var(--ui-line); }
+.plata .comparar .fila > span:first-child { font-size: 15px; color: var(--ui-ink); }
+.plata .comparar .fila .num { font-size: 17px; }
+.plata .nota { margin: 10px 0 0; font-size: 12px; color: var(--text-3); }
+.plata .vendedora { margin-top: 10px; font-size: 15px; }
+.plata .vendedora .num { font-size: 15px; }
+.plata .mini { height: 6px; margin-top: 6px; border-radius: 3px; background: var(--ui-surface-sunken); overflow: hidden; }
+.plata .mini i { display: block; height: 100%; border-radius: inherit; background: var(--ui-ink-3); }
+.plata .unidad-fila { display: block; width: 100%; margin-top: 12px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.plata .unidad-fila small { color: var(--text-3); font-size: 13px; }
+.plata .unidad-fila .detalle { display: block; margin-top: 2px; }
+.plata .total-fila { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--ui-line); font-size: 15px; }
+.plata .moneda { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 2px; }
+.plata .segmento { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: var(--ui-surface-sunken); }
+.plata .segmento button { height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--ui-ink-2); font: inherit; font-size: 13px; font-weight: 500; }
+.plata .segmento button[aria-pressed="true"] { background: var(--ui-surface); color: var(--ui-ink); font-weight: 600; }
+.plata .moneda .detalle { font-size: 12px; color: var(--text-3); }

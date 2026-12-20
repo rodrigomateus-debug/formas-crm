@@ -233,6 +233,66 @@ test('objetivos de venta: la corrida de Finnegans los separa por unidad y mes (s
   assert.deepEqual(o, { shop: { '2026-12': 90 }, noestres: { '2026-12': 30, '2026-11': 25 }, corporate: { '2026-12': 40 } });
 });
 
+test('Plata contra el año pasado: venta por día de Finnegans, en pesos de hoy (IPC) y en dólar MEP', async () => {
+  const dire = await usuario('dire-anio', { profile: 'comercial', teams: [SHOP] });
+  sql(`UPDATE users SET direccion = 1 WHERE id = ${dire.id}`);
+  const vende = await usuario('vende-anio', { profile: 'comercial', teams: [SHOP] });
+  const hoy = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const [a, mm] = hoy.split('-');
+  const mes = `${a}-${mm}`, mesAnt = `${Number(a) - 1}-${mm}`;
+  const previo = new Date(Date.UTC(Number(a), Number(mm) - 2, 1)).toISOString().slice(0, 7);
+  // Índices fijos (si no, el Worker los pide a ArgentinaDatos): el mes del año pasado vale 100 y el último IPC publicado, 125.
+  const ix = { at: new Date().toISOString(), ipc: { [mesAnt]: 100, [previo]: 125 }, mep: { [`${mesAnt}-01`]: 1000, [`${mes}-01`]: 2000 } };
+  sql(`INSERT INTO settings (key, value) VALUES ('indices_plata', '${JSON.stringify(ix)}') ON CONFLICT(key) DO UPDATE SET value = excluded.value`);
+  const tok = (await call('POST', '/tokens', { name: `Anio ${RUN}`, source: 'api' })).data.token;
+  const mandar = async (ventas) => (await fetch(`${CRM}/hooks/pedidos/totales`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok}` },
+    body: JSON.stringify({ totales: {}, ventas }) })).json();
+  const h = await mandar({ desde: `${Number(a) - 1}-01-01`, hasta: hoy, dias: {
+    shop: { [`${mesAnt}-01`]: { monto: 1_000_000, pedidos: 2 }, [`${mes}-01`]: { monto: 2_000_000, pedidos: 3 }, '1999-01-01': { monto: 9, pedidos: 1 } },
+    corporate: { [`${mes}-01`]: { monto: 500_000, pedidos: 1 } }, otra: { [`${mes}-01`]: { monto: 7, pedidos: 1 } } } });
+  assert.equal(h.ventas?.dias, 3, JSON.stringify(h.ventas));
+  const p = (await call('GET', '/bandeja/plata', undefined, como(dire))).data;
+  const shop = p.unidades.find((u) => u.unidad === 'shop').comparar;
+  assert.deepEqual(shop.mes.actual, { ars: 2_000_000, ipc: 2_000_000, usd: 1000, pedidos: 3 }, 'este mes, sin IPC todavía: cuenta como el último');
+  assert.deepEqual(shop.mes.anterior, { ars: 1_000_000, ipc: 1_250_000, usd: 1000, pedidos: 2 }, 'el año pasado, a pesos del último IPC');
+  assert.equal(shop.anio.anterior.ipc, 1_250_000);
+  assert.equal(shop.mes.desde_anterior, `${mesAnt}-01`);
+  assert.equal(p.unidades.find((u) => u.unidad === 'corporate').comparar.mes.anterior.ars, 0);
+  assert.equal(p.unidades.find((u) => u.unidad === 'noestres').comparar, undefined, 'sin ventas cargadas, sin comparación');
+  assert.equal(p.total.comparar, undefined, 'el total solo si todas las unidades tienen datos');
+  assert.equal(p.indices.ipc_hasta, previo);
+  assert.deepEqual(p.indices.mep, { valor: 2000, fecha: `${mes}-01` });
+  // Una vendedora no ve la unidad entera: sin comparación.
+  const pv = (await call('GET', '/bandeja/plata', undefined, como(vende))).data;
+  assert.equal(pv.unidades[0].comparar, undefined);
+  assert.equal(pv.indices, null);
+  // La corrida de cada hora trae 120 días: reemplaza esos días (el pedido anulado deja de contar).
+  await mandar({ desde: `${mes}-01`, hasta: hoy, dias: { shop: {} } });
+  const p2 = (await call('GET', '/bandeja/plata', undefined, como(dire))).data;
+  assert.equal(p2.unidades.find((u) => u.unidad === 'shop').comparar.mes.actual.ars, 0);
+  assert.equal(p2.unidades.find((u) => u.unidad === 'shop').comparar.mes.anterior.ars, 1_000_000);
+  // Desde el conector, lo mismo.
+  const r = await mcpDe(await tokenDe(dire))('bandeja_plata');
+  assert.equal(JSON.parse(r.content[0].text).unidades[0].comparar.mes.anterior.ipc, 1_250_000);
+});
+
+test('venta por día: la corrida de Finnegans suma cada pedido en su unidad y su día, sin anulados (scripts/pedidos-totales.mjs)', async () => {
+  const { ventasPorDia } = await import('../scripts/pedidos-totales.mjs');
+  const fila = (doc, fecha, importe, extra = {}) => ({ DOCNROINT: doc, FECHA: fecha, IMPORTEMONPRINCIPAL: importe, ESTADO: 'Activa', ...extra });
+  const v = ventasPorDia([[
+    fila('PEDVTASTP - 00031277', '02/12/2025', 100), fila('PEDVTASTP - 31277', '03/12/2025', 50),
+    fila('PEDVTASTP - 31278', '2025-12-02', 30),
+    fila('PEDVTAFP - 900', '2025-12-02', 1000),
+    fila('PEDVTANE - 12', '2025-12-05', 70), fila('PEDVTANE - 13', '2025-12-05', 80, { ESTADO: 'Anulado' }),
+    fila('PDVOBJETIVOS - 1', '2025-12-01', 999), fila('PEDVTANOE - 3', '2025-12-01', 999),
+  ], [fila('PEDVTASTP - 40000', '2025-12-02', 5)]]);
+  assert.deepEqual(v, {
+    shop: { '2025-12-02': { monto: 185, pedidos: 3 } },
+    corporate: { '2025-12-02': { monto: 1000, pedidos: 1 } },
+    noestres: { '2025-12-05': { monto: 70, pedidos: 1 } },
+  });
+});
+
 test('prioridades: sugerencia de mover un negocio (lo que leyó tu Claude) se hace al tocarla', async () => {
   const vera = await usuario('vera-mover', { profile: 'comercial' });
   const deal = (await call('POST', '/records/deal', { props: { dealname: `Gorras ${RUN}`, amount: 200000, owner_id: vera.id } }, como(vera))).data;

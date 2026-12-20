@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { http, type Accion, type Bandeja, type Item, type Montos, type Plata, type Semaforo } from './api';
 
@@ -126,6 +127,7 @@ export default function App() {
     if (link) window.open(link.startsWith('/') ? `${location.origin}${link}` : link, '_blank', 'noopener');
   };
 
+  const [extra, setExtra] = useState<HTMLDivElement | null>(null);
   const visibles = (datos?.items ?? []).filter((i) => (i.pestana ?? 'tareas') === pestana);
 
   return (
@@ -143,8 +145,10 @@ export default function App() {
             );
           })}
         </nav>
+        {/* El selector de unidades de Plata va acá, fijo arriba con las pestañas (PlataVista lo pone con un portal). */}
+        <div id="barra-extra" className="barra-extra" ref={setExtra} />
       </header>
-      {pestana === 'plata' ? <PlataVista /> : (
+      {pestana === 'plata' ? <PlataVista destino={extra} /> : (
       <main className="lista">
         {error && (
           <div className="estado">
@@ -313,12 +317,19 @@ const versus = (ahora: number, antes: number) => {
 };
 const ESTADO_TAG = { verde: 'ok', amarillo: 'warn', rojo: 'bad' } as const;
 
-function PlataVista() {
+function PlataVista({ destino }: { destino: HTMLDivElement | null }) {
   const [p, setP] = useState<Plata | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [cual, setCual] = useState<string>(() => localStorage.getItem('prioridades-plata') ?? 'shop');
-  useEffect(() => { http<Plata>('GET', '/bandeja/plata').then(setP).catch((e) => setError((e as Error).message)); }, []);
-  if (error) return <main className="lista"><div className="estado">{error}</div></main>;
+  // Se vuelve a pedir cada 2 minutos mientras está a la vista, y al volver a la app: así la venta de hoy va en vivo.
+  useEffect(() => {
+    const traer = () => { if (document.visibilityState === 'visible') http<Plata>('GET', '/bandeja/plata').then((x) => { setP(x); setError(null); }).catch((e) => setError((e as Error).message)); };
+    traer();
+    const t = window.setInterval(traer, 120_000);
+    document.addEventListener('visibilitychange', traer);
+    return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', traer); };
+  }, []);
+  if (error && !p) return <main className="lista"><div className="estado">{error}</div></main>;
   if (!p) return <main className="lista"><div className="estado">Cargando…</div></main>;
   if (!p.unidades.length) return <main className="lista"><div className="estado">No tenés unidades de negocio asignadas.</div></main>;
   const opciones = [...p.unidades.map((u) => ({ id: u.unidad as string, texto: u.unidad === 'shop' ? 'Shop' : u.nombre })), ...(p.total ? [{ id: 'total', texto: 'Total' }] : [])];
@@ -351,6 +362,15 @@ function PlataVista() {
       </section>
     );
   };
+  const hora = new Date(p.al).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'America/Argentina/Buenos_Aires' });
+  const diaSemana = new Date(Date.now() - 3 * 3600_000).toLocaleDateString('es-AR', { weekday: 'long', timeZone: 'UTC' });
+  const hoyPanel = (h: { monto: number; n: number }, antes: { monto: number; n: number }) => (
+    <section className="panel item" aria-label="Venta de hoy">
+      <div className="meta"><span className="tipo">Hoy, en vivo</span><span className="tipo">a las {hora}</span></div>
+      <h2>{pesos(h.monto)}</h2>
+      <p className="detalle">{h.n === 0 ? 'Todavía ningún pedido hoy' : h.n === 1 ? '1 pedido' : `${h.n} pedidos`}; el {diaSemana} pasado, {pesos(antes.monto)}{antes.n ? ` en ${antes.n === 1 ? '1 pedido' : `${antes.n} pedidos`}` : ''}.</p>
+    </section>
+  );
   const ritmo = (r: number | null, objetivo: number | null) => r == null
     ? <p className="detalle">Para proyectar el cierre hacen falta 5 días hábiles de venta.</p>
     : <p className="detalle">A este ritmo cerraría {mesTxt} en <b>{pesos(r)}</b>{objetivo ? `, el ${pct(r, objetivo)} % del objetivo` : ''}.</p>;
@@ -360,6 +380,7 @@ function PlataVista() {
     const t = p.total;
     cuerpo = (
       <>
+        {hoyPanel(t.hoy, t.semana_pasada_dia)}
         <section className="panel item" aria-label="Venta del mes, total">
           <div className="meta"><span className="tipo">Venta de {mesTxt}</span></div>
           <h2>{pesos(t.mes.venta)}</h2>
@@ -396,6 +417,7 @@ function PlataVista() {
     const m = u.mes;
     cuerpo = (
       <>
+        {hoyPanel(u.hoy, u.semana_pasada_dia)}
         <section className="panel item" aria-label={`Venta del mes, ${u.nombre}`}>
           <div className="meta">
             <span className="tipo">Venta de {mesTxt}</span>
@@ -426,13 +448,12 @@ function PlataVista() {
   }
   return (
     <main className="lista">
-      {opciones.length > 1 && (
+      {opciones.length > 1 && destino && createPortal(
         <div className="pestanas unidades" role="tablist" aria-label="Unidad de negocio">
           {opciones.map((o) => (
             <button key={o.id} type="button" role="tab" aria-selected={o.id === elegida} className={o.id === elegida ? 'activa' : ''} onClick={() => elegir(o.id)}>{o.texto}</button>
           ))}
-        </div>
-      )}
+        </div>, destino)}
       {cuerpo}
       <p className="pie">{p.de === 'todas las unidades' ? 'Las unidades enteras' : p.de === 'toda la unidad' ? 'La unidad entera' : p.de === 'tuyos' ? 'Tus pedidos' : 'Tus pedidos y los de quienes atendés'}, sin IVA, con los datos de Finnegans.</p>
     </main>

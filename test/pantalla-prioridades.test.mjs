@@ -1,6 +1,6 @@
 // Prueba de pantalla de la app Prioridades (web/prioridades) en un celular: orden, «Ya la hice» y «Posponer» cambian la
 // tarea en el Hub, nada se sale a lo ancho y el manifest es el suyo. Sin Chromium se saltea, salvo en CI. Datos inventados.
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -23,10 +23,10 @@ async function api(method, path, body, headers = {}) {
   assert.ok(res.ok, `${method} ${path}: ${res.status} ${t}`);
   return t ? JSON.parse(t) : null;
 }
+after(() => navegador?.close());
 const dias = (n) => new Date(Date.now() + n * 86_400_000).toISOString();
 
 test('Prioridades en el celular: semáforo, «Ya la hice» y «Posponer» resuelven en el Hub', opciones, async (t) => {
-  t.after(() => navegador?.close());
   const vera = await api('POST', '/users', { email: `vera-app.${RUN}@formas.ar`, name: `Vera ${RUN}`, role: 'member', profile: 'comercial' });
   const como = { 'x-dev-user': vera.email };
   const tarea = async (subject, due_at) => api('POST', '/activities', { type: 'task', subject, owner_id: vera.id, due_at }, como);
@@ -75,5 +75,34 @@ test('Prioridades en el celular: semáforo, «Ya la hice» y «Posponer» resuel
     await page.locator('article.item').first().waitFor();
     await page.screenshot({ path: `${CAPTURAS}/app-oscuro.png` });
   }
+  await ctx.close();
+});
+
+test('Plata en el celular: nada se sale a lo ancho, el selector de unidades queda fijo arriba y la venta de hoy se ve', opciones, async () => {
+  // Un administrador ve las tres unidades y el total. Nombres y montos largos, como los de verdad.
+  const ro = await api('POST', '/users', { email: `ro-plata.${RUN}@formas.ar`, name: `Ro ${RUN}`, role: 'admin' });
+  const como = { 'x-dev-user': ro.email };
+  for (let i = 0; i < 6; i++) {
+    await api('POST', '/records/order', { props: { hs_order_name: `PDV 9${i}123 · DISTRIBUIDORA DE ARTÍCULOS PROMOCIONALES DEL NOROESTE ${RUN}`, owner_id: ro.id, hs_total_price: 168624950 + i, unidad_de_negocio: 'FORMAS SHOP' } });
+  }
+  const ctx = await navegador.newContext({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true, locale: 'es-AR', colorScheme: 'dark', extraHTTPHeaders: como });
+  const page = await ctx.newPage();
+  await page.goto(`${CRM}/prioridades/`);
+  await page.getByRole('tab', { name: 'Plata' }).click();
+  await page.getByRole('region', { name: 'Venta de hoy' }).waitFor();
+  const unidades = page.getByRole('tablist', { name: 'Unidad de negocio' });
+  for (const n of ['Shop', 'Corporate', 'NoEstrés', 'Total']) assert.ok(await unidades.getByRole('tab', { name: n, exact: true }).isVisible(), `está ${n}`);
+  const ancho = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vista: window.innerWidth,
+    mas: [...document.querySelectorAll('.panel, .pestanas')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1).length }));
+  assert.ok(ancho.doc <= ancho.vista, `la página no se va de ancho (${ancho.doc} > ${ancho.vista})`);
+  assert.equal(ancho.mas, 0, 'ninguna tarjeta se sale por la derecha');
+  // Al bajar, el selector sigue a la vista (va en la barra fija).
+  await page.mouse.wheel(0, 2000);
+  await page.waitForTimeout(200);
+  const caja = await unidades.boundingBox();
+  assert.ok(caja && caja.y >= 0 && caja.y < 200, 'el selector queda arriba al bajar');
+  await unidades.getByRole('tab', { name: 'Total', exact: true }).click();
+  await page.getByRole('region', { name: 'Venta del mes, total' }).waitFor();
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/plata-celular.png`, fullPage: true });
   await ctx.close();
 });

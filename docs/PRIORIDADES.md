@@ -19,7 +19,10 @@ opciones y negocios frenados; `pestana: 'decisiones'`), **Tareas** (el resto) y 
 
 Plata va por unidad de negocio (19/12, Ro: «dividirlo por las 3 unidades principales y el total, y más que nada Formas Shop,
 que es lo que más lidero»), con la forma del tablero de Formas Shop (formas-shop-tablero, `shop_data.py`). Selector Shop /
-Corporate / NoEstrés / Total (se recuerda en el celular). En cada unidad:
+Corporate / NoEstrés / Total (se recuerda en el celular), fijo arriba con las pestañas. Se vuelve a pedir cada 2 minutos
+mientras está a la vista. En cada unidad:
+- Hoy, en vivo (19/12, Ro): pedidos de hoy por `fecha_pedido` y los del mismo día de la semana pasada. Los pedidos entran a
+  los pocos minutos por el aviso de Finnegans (`pedidosfin.ts`).
 - Venta del mes: pedidos de la unidad del 1.° a hoy por `fecha_pedido`, sin anulados, sin IVA; pedidos y ticket promedio.
 - Objetivo del mes de Finnegans (documentos «Objetivos de venta», que `scripts/pedidos-totales.mjs` manda en `objetivos` a
   `/hooks/pedidos/totales` y `objetivos.ts` guarda en settings `objetivos_venta`). Exigible a hoy = objetivo × día / días del

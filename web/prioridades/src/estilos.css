@@ -110,18 +110,25 @@ button, input { font: inherit; color: inherit; }
 .barra h1 { margin: 0; font-size: 17px; font-weight: 600; }
 .barra .fecha { font-size: 13px; color: var(--text-3); }
 
-.lista { padding: 12px; display: grid; gap: 8px; }
+.lista { padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.barra > * { min-width: 0; }
+.barra-extra { width: 100%; }
+.barra-extra:empty { display: none; }
 .barra { flex-wrap: wrap; }
 .pestanas { display: flex; gap: 4px; width: 100%; padding: 4px; border-radius: 10px; background: var(--ui-surface-sunken); }
 .pestanas button { flex: 1; min-height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--ui-ink-2); font: inherit; font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .pestanas button.activa { background: var(--ui-surface); color: var(--ui-ink); font-weight: 600; }
 .pestanas .cuenta { font-size: 12px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--ui-canvas); color: var(--ui-ink-2); }
-.pestanas.unidades { margin: 0 0 4px; }
+.pestanas.unidades { margin: 0; }
 .pestanas.unidades button { font-size: 13px; min-width: 0; padding: 0 4px; }
 .fila-monto small { color: var(--ui-ink-2); font-size: 12px; }
-.montos { list-style: none; margin: 4px 0 0; padding: 0; display: grid; }
+.montos { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.montos > li { min-width: 0; }
+.item .meta { min-width: 0; flex-wrap: wrap; }
+.item .meta .tipo + .tipo { margin-left: auto; }
+.item .detalle, .item .sugerencia { overflow-wrap: anywhere; }
 .fila-monto { width: 100%; min-height: 40px; display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 6px 0; border: 0; border-top: 1px solid var(--ui-line); background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; }
-.fila-monto span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fila-monto span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fila-monto b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pie { margin: 4px 4px 16px; font-size: 12px; color: var(--text-3); }
 .estado { padding: 40px 16px; text-align: center; color: var(--text-3); display: grid; gap: 12px; justify-items: center; }

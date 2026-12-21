@@ -251,3 +251,55 @@ GitHub → Notifications → Actions, «Only notify for failed workflows», vien
 pasó y qué mirar (la última publicación, «Volver a la versión anterior», el panel «Base ocupada»). Para no llenar la
 casilla, si ya hubo un aviso en la última hora no repite el mail: deja el detalle en el registro. El registro es
 público: muestra solo códigos y cantidades.
+
+## Tiempos de respuesta y mantenimiento
+
+En **Configuración → Salud del Hub → Solidez del Hub**, el informe diario cubre las últimas 24 horas.
+La herramienta `salud_base` del conector entrega el mismo resumen a administradores en `informe.tiemposApi`.
+Si no hay mediciones, se omite el resumen. Los informes anteriores siguen siendo válidos.
+
+- El tiempo empieza antes de autenticar y termina cuando el Worker prepara la respuesta. Excluye el traslado
+  por la red y el trabajo del navegador. Una pantalla puede hacer varios pedidos.
+- Para lecturas desde la pantalla (GET y HEAD) se propone que el 95 % de las respuestas exitosas demore menos
+  de un segundo. Para acciones desde la pantalla, incluidas consultas por POST, el objetivo es el 95 % por
+  debajo de 500 ms. El porcentaje usa solo las respuestas exitosas. También se muestra cuántas lo fueron.
+- Para D1 ocupada, se busca menos del 0,1 % de todos los intentos de pantalla. Se cuentan también los
+  reintentos que terminaron bien. Los límites de negocio con HTTP 429 quedan fuera del numerador.
+- Se separan los pedidos con token, de integraciones y del conector. Se excluyen avatares, favicons, archivos
+  estáticos y solicitudes OPTIONS. El tiempo de las rutas incluye servicios externos cuando los hay.
+  Las ocho rutas que acumulan más tiempo sirven para decidir dónde medir en detalle.
+- El Worker manda a Analytics Engine (`formas_hub_tiempos_api`) un punto por respuesta medida con grupo,
+  ruta registrada y contadores. Las cuatro listas principales se distinguen por tipo de registro.
+  No se mandan datos de usuarios, cuerpos ni URLs reales. El workflow diario pondera por el muestreo
+  de Cloudflare. No hay una consulta a D1 por medición.
+
+### Configuración de inicio
+
+Cada instancia del Worker conserva en memoria un catálogo común de propiedades, pipelines, etapas,
+equipos y etiquetas. La migración 0191 cambia su versión en cada alta, edición o baja de esas tablas.
+En cada apertura se lee la versión junto con las preferencias actuales. Los permisos, el usuario,
+el menú, las vistas y las opciones por unidad se resuelven en cada solicitud. Si el Worker se reinicia,
+vuelve a cargar el catálogo. En `GET /api/meta`, la cabecera `Server-Timing` indica si se reutilizó
+la copia. El perfil Depósito sigue recibiendo su respuesta reducida.
+
+### Trabajo que se puede postergar
+
+Al final del turno de ClickUp y Finnegans se atienden las colas durables de teléfonos, búsqueda, propietarios
+anteriores y talles. La reserva en `settings.turno_mantenimiento` impide repetir un mismo turno de diez
+minutos. No hace falta aprovisionar un servicio externo de colas.
+
+Cada vuelta procesa hasta 50 teléfonos, 50 textos de búsqueda, 30 propietarios y 15 pedidos o PDV por
+tipo para talles. La primera cola rota entre turnos. Se conservan los límites totales anteriores.
+De lunes a viernes de 9 a 21 de Buenos Aires se dejan de iniciar tandas al cumplir 1,5 segundos.
+En otros horarios se permiten 8 segundos. Si una tanda tarda 400 ms o D1 responde ocupada, se deja el
+resto para la próxima corrida. Una tanda en curso termina normalmente. Los pendientes siguen registrados
+en sus tablas de origen. Los avisos con horario y las sincronizaciones mantienen sus turnos.
+
+### Verificación local y próximos pasos
+
+Con `wrangler dev` y datos de prueba, ejecutar `node scripts/carga-local.mjs` (por defecto en el puerto
+8787, o con `CRM_URL` local). Compara 100 lecturas en serie y 100 con diez en paralelo. El p95 incluye
+la respuesta completa y su lectura por Node. Esta prueba no permite extrapolar por sí sola la capacidad de
+producción. En producción conviene comparar días de actividad similar, revisar los motivos de sobrecarga
+y separar las rutas lentas por volumen. Antes de evaluar otra base, comprobar qué parte del tiempo se va
+en D1, en servicios externos o en el navegador.

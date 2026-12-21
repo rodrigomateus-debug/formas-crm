@@ -320,7 +320,7 @@ hooks.post('/pedidos/revisar', async (c) => {
 // cambiar la configuración (prender, qué bandejas) y leer ahora.
 hooks.get('/gmail', async (c) => {
   await adminToken(c.env, c.req.raw);
-  const { results } = await c.env.DB.prepare("SELECT key, value FROM settings WHERE key LIKE 'gmail_state:%' OR key = 'gmail_last_run'").all<{ key: string; value: string }>();
+  const { results } = await c.env.DB.prepare("SELECT key, json_remove(value, '$.cola') AS value FROM settings WHERE key LIKE 'gmail_state:%' OR key = 'gmail_last_run'").all<{ key: string; value: string }>();
   return c.json({ config: await gmailConfig(c.env.DB), has_credentials: !!c.env.GOOGLE_SA_JSON,
     state: Object.fromEntries(results.map((r) => [r.key.replace('gmail_state:', ''), JSON.parse(r.value)])) });
 });

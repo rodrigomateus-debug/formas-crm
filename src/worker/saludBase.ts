@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
+import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { now } from './env';
 import { requireRole } from './auth';
 import { probarIntegraciones } from './saludIntegraciones';
@@ -38,11 +39,17 @@ export const nombrePaso = (fn: () => unknown) =>
 // ese renglón): medir nunca rompe la tarea.
 export function medirCorrida(cron: string) {
   const inicio = Date.now();
+  let ocupada = false;
   const pasos: Array<{ paso: string; ms: number }> = [];
   return {
+    get ocupada() { return ocupada; },
     paso: async <T>(fn: () => Promise<T>) => {
       const t = Date.now();
-      try { return await fn(); } finally { pasos.push({ paso: nombrePaso(fn), ms: Date.now() - t }); }
+      try { return await fn(); }
+      catch (e) {
+        if (e instanceof Sobrecarga || esSobrecargaD1(e)) ocupada = true;
+        throw e;
+      } finally { pasos.push({ paso: nombrePaso(fn), ms: Date.now() - t }); }
     },
     terminar: async (db: D1Database) => {
       const fin = Date.now();

@@ -4,7 +4,6 @@ import { avisarAsignacion } from './avisos';
 import type { Ctx, User } from './env';
 import { HttpError, now } from './env';
 import { refreshActivityDates } from './records';
-import { primaryCompanyId } from './associations';
 import { guardarColaboradores, resumenTareas, sacarPrincipalDeColaboradores } from './tareas';
 import { likeContiene } from './like';
 
@@ -90,14 +89,19 @@ function shape(a: ActivityRow & { links?: string | null }) {
 
 async function linksWithCompanies(db: D1Database, links: number[], linkCompany: boolean) {
   const out = new Set(links.filter(Boolean));
-  if (linkCompany) {
-    for (const id of links) {
-      const t = await db.prepare('SELECT object_type FROM records WHERE id = ?').bind(id).first<{ object_type: string }>();
-      if (!t) throw new HttpError(404, `No existe el registro ${id} para asociar la actividad.`);
-      if (t.object_type === 'contact') {
-        const c = await primaryCompanyId(db, id);
-        if (c) out.add(c);
-      }
+  if (linkCompany && links.length) {
+    // Una búsqueda por clave primaria y por associations_from para todo el grupo.
+    // LEFT JOIN conserva los inexistentes para devolver el mismo error que al consultarlos de a uno.
+    const { results } = await db.prepare(`SELECT j.value AS id, r.object_type,
+      CASE WHEN r.object_type = 'contact' THEN (
+        SELECT to_id FROM associations WHERE from_id = r.id AND to_type = 'company'
+        ORDER BY is_primary DESC, created_at LIMIT 1
+      ) END AS empresa
+      FROM json_each(?) j LEFT JOIN records r ON r.id = j.value`)
+      .bind(JSON.stringify([...new Set(links)])).all<{ id: number; object_type: string | null; empresa: number | null }>();
+    for (const r of results) {
+      if (!r.object_type) throw new HttpError(404, `No existe el registro ${r.id} para asociar la actividad.`);
+      if (r.empresa) out.add(r.empresa);
     }
   }
   return [...out];
@@ -143,13 +147,13 @@ export async function createActivity(db: D1Database, ctx: Ctx, input: ActivityIn
 
 export async function linkActivity(db: D1Database, activityId: number, recordIds: number[]) {
   if (!recordIds.length) return;
-  const res = await db.batch(recordIds.map((rid) => db.prepare(
-    'INSERT OR IGNORE INTO activity_links (activity_id, record_id, object_type) SELECT ?, id, object_type FROM records WHERE id = ?',
-  ).bind(activityId, rid)));
+  const { results } = await db.prepare(`INSERT OR IGNORE INTO activity_links (activity_id, record_id, object_type)
+    SELECT ?, r.id, r.object_type FROM json_each(?) j CROSS JOIN records r ON r.id = j.value
+    RETURNING record_id`).bind(activityId, JSON.stringify(recordIds)).all<{ record_id: number }>();
   // Solo los registros con un vínculo nuevo: si ya estaban vinculados, sus fechas no cambian. La sincronización de Calendar y
   // Gmail vuelve a pasar cada 10 minutos por las mismas reuniones y mails, y recalcular todo cada vez era la consulta que
   // más cargaba la base (01/12/2026: «D1 DB is overloaded» en los leads de Darwin).
-  await refreshActivityDates(db, recordIds.filter((_, i) => (res[i]?.meta?.changes ?? 1) > 0));
+  await refreshActivityDates(db, results.map((r) => r.record_id));
 }
 
 export async function unlinkActivity(db: D1Database, activityId: number, recordId: number) {

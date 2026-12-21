@@ -1,7 +1,7 @@
 // Llamadas al Hub con la cookie de sesión del Hub. Sin sesión (401 con { login }) va a ingresar y vuelve.
 
 export type Semaforo = 'rojo' | 'amarillo' | 'verde';
-export interface Accion { clave: 'whatsapp' | 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir' | 'seguimiento' | 'cierre' | 'claude'; etiqueta: string; link?: string; opcion?: number; hace?: 'claude' | 'hub' | 'nada' }
+export interface Accion { clave: 'whatsapp' | 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir' | 'seguimiento' | 'cierre' | 'claude'; etiqueta: string; link?: string; opcion?: number; hace?: 'claude' | 'hub' | 'nada'; confirmar?: string }
 export interface Item {
   clave: string; tipo: 'tarea' | 'whatsapp' | 'aviso' | 'negocio'; pestana?: 'decisiones' | 'tareas'; origen?: string; deduccion?: string; recomendacion?: string; semaforo: Semaforo; titulo: string; detalle: string;
   link: string | null; acciones: Accion[]; recomendada: Accion['clave']; para?: { nombre: string; email: string };

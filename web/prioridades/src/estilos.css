@@ -278,3 +278,5 @@ html, body { overflow-x: clip; }
 .item .otra-cosa label { font-size: 13px; font-weight: 600; }
 .item .otra-cosa textarea { padding: 10px 12px; border-radius: var(--r-control); border: 0; background: var(--ui-surface-sunken); resize: vertical; font: inherit; font-size: 16px; line-height: 1.45; min-height: 64px; }
 .item .otra-cosa .acciones { margin-top: 4px; }
+.hoja .confirmar-detalle { margin: 0; font-size: 14px; color: var(--ui-ink-2); }
+.hoja .confirmar-detalle + .confirmar-detalle { color: var(--ui-ink); }

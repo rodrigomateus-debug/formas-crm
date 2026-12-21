@@ -2,13 +2,15 @@ import { saludoDe } from './apodo';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
-import { atiende } from './alcance';
+import { atiende, puedeVer as veRegistro } from './alcance';
 import { canWrite } from './auth';
 import { tienePedidos } from './montos';
 import { llamarApi, type Exec } from './mcpPuente';
 import { MODELO_RESUMEN } from './darwin';
 import { avisosConfig, mandarPorGmail } from './avisos';
 import { UNIDADES } from './records';
+import { asociados } from './tareaCliente';
+import { mandarDesdeSuCasilla } from './bandejaMail';
 
 // Charla semanal con la IA (pedido de Rodrigo del 08/12/2026; docs/CHARLAS.md).
 //
@@ -20,6 +22,9 @@ import { UNIDADES } from './records';
 // tarea, dejar una nota). Nada se guarda hasta que la vendedora (o un administrador, o su back office) lo aprueba: al
 // aprobar, el cambio pasa por las mismas rutas que la pantalla (mcpPuente.ts), con sus permisos y validaciones, y queda en
 // el historial a nombre de quien lo aprobó.
+// Desde el 21/12/2026 cada uno elige el modo: con validación (lo de arriba, por defecto) o automático, en el que al terminar se
+// guarda todo sin pedir OK, a su nombre y por las mismas rutas; lo que no queda claro sigue esperando revisión. Y si pide un
+// mail en la charla, sale desde su casilla.
 //
 // Configuración (Configuración → Charla semanal; solo administradores): si está activa, quiénes participan, qué día y a qué
 // hora se arma la charla de la semana (y le llega el aviso) y el agente de ElevenLabs. La clave de ElevenLabs va como secreto
@@ -340,9 +345,16 @@ export const seccionDe = (t: Pick<Tema, 'tipo' | 'seccion'>) =>
   (t.seccion ? SECCION[t.seccion] : t.tipo === 'negocio' ? 'Negocio' : t.tipo === 'pedido' ? 'Pedido' : t.tipo === 'tarea' ? 'Tarea' : 'Tema');
 
 // La agenda como la lee el agente de voz (variable {{agenda}} del prompt).
-export function agendaTexto(temas: Tema[]) {
+export type Modo = 'validacion' | 'automatico';
+export function agendaTexto(temas: Tema[], modo: Modo = 'validacion') {
+  const auto = modo === 'automatico';
+  const cierre = `${auto
+    ? 'Modo automático: al terminar la charla, lo que te diga se guarda solo en el Hub. No le digas que tiene que aprobar los cambios.'
+    : 'Modo con validación: al terminar, ella ve los cambios en la pantalla y los aprueba todos juntos o de a uno.'} `
+    + 'Si te pide que mandes un mail, tomá el pedido: preguntale a quién (nombre y empresa) y qué tiene que decir, y confirmáselo en una frase. '
+    + `Sale desde la casilla de ella ${auto ? 'apenas termine la charla' : 'cuando ella lo apruebe en la pantalla'}: no digas que ya salió. No se pueden adjuntar archivos.`;
   const guia = 'Actuá como su gerente comercial: el foco es vender. Andá tema por tema, en este orden, con preguntas cortas y concretas, '
-    + 'y cerrá cada tema con un próximo paso y una fecha. Al final, preguntá siempre por oportunidades nuevas y en qué la podemos ayudar.';
+    + 'y cerrá cada tema con un próximo paso y una fecha. Al final, preguntá siempre por oportunidades nuevas y en qué la podemos ayudar. ' + cierre;
   if (!temas.length) return `${guia}\nNo hay temas con datos esta semana: preguntale por oportunidades nuevas y en qué la ayudamos.`;
   return `${guia}\n` + temas.map((t) => {
     if (t.tipo === 'abierta') return `${t.n}. ${seccionDe(t)}. Pregunta: ${t.pregunta}`;
@@ -357,6 +369,7 @@ export interface CharlaFila {
   id: number; user_id: number; semana: string; estado: string; agenda: string; conversation_id: string | null; transcripcion: string | null;
   resumen: string | null; duracion_seg: number | null; intentos: number; detalle: string | null; created_at: string; iniciada_at: string | null;
   terminada_at: string | null; procesada_at: string | null; puntos: string | null; ayuda: string | null; resumen_enviado_a: string | null;
+  modo: Modo | null; auto_pend: number;
 }
 interface PropuestaFila {
   id: number; charla_id: number; orden: number; tipo: string; record_id: number | null; datos: string; motivo: string | null; estado: string;
@@ -383,11 +396,13 @@ async function conVisible(db: D1Database, ctx: Ctx, id: number) {
 async function forma(db: D1Database, c: CharlaFila) {
   const [props, u, nombres] = await db.batch([
     db.prepare('SELECT * FROM charla_propuestas WHERE charla_id = ? ORDER BY orden, id').bind(c.id),
-    db.prepare('SELECT name FROM users WHERE id = ?').bind(c.user_id),
+    db.prepare('SELECT name, charla_modo FROM users WHERE id = ?').bind(c.user_id),
     db.prepare(`SELECT r.id, r.name, r.object_type FROM records r WHERE r.id IN (SELECT DISTINCT record_id FROM charla_propuestas WHERE charla_id = ? AND record_id IS NOT NULL)`).bind(c.id),
   ]);
   const reg = new Map((nombres.results as Array<{ id: number; name: string; object_type: string }>).map((r) => [r.id, r]));
   return {
+    // Con qué modo se hizo; si todavía no empezó, el último que eligió.
+    modo: (c.estado !== 'pendiente' && c.modo) || (u.results[0] as { charla_modo: Modo | null } | undefined)?.charla_modo || 'validacion', aplicando: !!c.auto_pend,
     id: c.id, user_id: c.user_id, vendedora: (u.results[0] as { name: string } | undefined)?.name ?? null, semana: c.semana, estado: c.estado,
     agenda: JSON.parse(c.agenda) as Tema[], resumen: c.resumen, puntos: c.puntos ? JSON.parse(c.puntos) as string[] : [], ayuda: c.ayuda ? JSON.parse(c.ayuda) as string[] : [],
     resumen_enviado_a: c.resumen_enviado_a ? JSON.parse(c.resumen_enviado_a) as string[] : [], duracion_seg: c.duracion_seg, detalle: c.detalle,
@@ -430,6 +445,7 @@ async function anteriorDe(db: D1Database, c: CharlaFila): Promise<Anterior | nul
       estado = p.cerrado ? 'hecho' : 'pendiente';
     } else if (p.tipo === 'etapa') texto = p.etapa ? `Pasar a «${p.etapa}»` : 'Cambiar la etapa';
     else if (p.tipo === 'monto') texto = 'Cambiar el monto';
+    else if (p.tipo === 'mail') texto = `Mail a ${d.nombre || d.email}: «${d.asunto}»`;
     else if (p.tipo === 'tarea_hecha') texto = `Hacer «${d.titulo ?? 'la tarea'}»`;
     return { tipo: p.tipo, texto, record_id: p.record_id, object_type: p.object_type, registro: p.registro, estado };
   });
@@ -468,6 +484,7 @@ export async function listarCharlas(db: D1Database, ctx: Ctx, q: { user_id?: str
 
 // Mientras la pantalla espera las propuestas (pregunta cada 5 segundos), cada tanto se vuelve a probar sin esperar a la corrida.
 function seguirProcesando(env: Env, c: CharlaFila, exec?: Exec) {
+  if (c.auto_pend && exec) exec.waitUntil(aplicarAutomatico(env, c.id).catch((e) => console.error('charla automática', c.id, (e as Error).message)));
   if (c.estado !== 'procesando' || !exec) return;
   exec.waitUntil(procesarCharla(env, c.id).catch((e) => console.error('charla', c.id, (e as Error).message)));
 }
@@ -536,7 +553,16 @@ async function sePuedeRehacer(db: D1Database, c: CharlaFila) {
   return !n?.n;
 }
 
-export async function iniciarCharla(env: Env, ctx: Ctx, id: number) {
+const esModo = (m: unknown): m is Modo => m === 'validacion' || m === 'automatico';
+// El modo de la charla: cada uno el suyo, y queda el último que eligió.
+export async function guardarModo(db: D1Database, ctx: Ctx, modo: unknown) {
+  canWrite(ctx);
+  if (!esModo(modo)) throw new HttpError(400, 'modo: validacion o automatico.');
+  await db.prepare('UPDATE users SET charla_modo = ? WHERE id = ?').bind(modo, ctx.user.id).run();
+  return { modo };
+}
+
+export async function iniciarCharla(env: Env, ctx: Ctx, id: number, body: { modo?: unknown } = {}) {
   canWrite(ctx);
   const db = env.DB;
   const c = await fila(db, id);
@@ -557,11 +583,14 @@ export async function iniciarCharla(env: Env, ctx: Ctx, id: number) {
   });
   if (!res.ok) throw new HttpError(502, `ElevenLabs no dio la conexión (${res.status}). Probá de nuevo en un rato.`);
   const { signed_url } = await res.json() as { signed_url: string };
-  await db.prepare("UPDATE charlas SET estado = 'en_curso', iniciada_at = ?, detalle = NULL, resumen_enviado_a = NULL WHERE id = ?").bind(now(), id).run();
+  // El que se ve en la pantalla al empezar; si no viene, el último que eligió.
+  const modo: Modo = body.modo !== undefined ? (await guardarModo(db, ctx, body.modo)).modo
+    : (await db.prepare('SELECT charla_modo FROM users WHERE id = ?').bind(ctx.user.id).first<{ charla_modo: Modo | null }>())?.charla_modo ?? 'validacion';
+  await db.prepare("UPDATE charlas SET estado = 'en_curso', iniciada_at = ?, detalle = NULL, resumen_enviado_a = NULL, modo = ?, auto_pend = 0 WHERE id = ?").bind(now(), modo, id).run();
   return {
     signed_url,
     dynamic_variables: {
-      charla_id: String(id), nombre: saludoDe(ctx.user), agenda: agendaTexto(agenda), temas: agenda.length,
+      charla_id: String(id), nombre: saludoDe(ctx.user), agenda: agendaTexto(agenda, modo), temas: agenda.length,
       fecha: new Date(Date.now() - ZONA_MS).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }),
     },
   };
@@ -633,25 +662,56 @@ export async function procesarCharla(env: Env, id: number, opts: { ya?: boolean 
   if (!env.ANTHROPIC_API_KEY) { await marcar(db, id, 'error', { detalle: 'Falta ANTHROPIC_API_KEY para armar las propuestas.' }); return { estado: 'error' }; }
 
   const agenda = JSON.parse(c.agenda) as Tema[];
+  const libreta = await libretaDe(db, c, agenda);
   let r: RespuestaClaude;
-  try { r = await preguntarAClaude(env, await datosParaClaude(db, c, agenda, lineas)); }
+  try { r = await preguntarAClaude(env, await datosParaClaude(db, c, agenda, lineas, libreta)); }
   catch (e) { return reintentar(db, c, `Claude: ${(e as Error).message}`.slice(0, 300)); }
 
-  const validas = await validarPropuestas(db, c, agenda, r.propuestas);
+  const validas = await validarPropuestas(env, agenda, r.propuestas, libreta);
   const stmts = validas.map((p, i) => db.prepare('INSERT INTO charla_propuestas (charla_id, orden, tipo, record_id, datos, motivo) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(id, i, p.tipo, p.record_id, JSON.stringify(p.datos), p.motivo || null));
   const lista = (l: unknown) => (Array.isArray(l) ? l.map((x) => String(x ?? '').replace(/^[\s•\-*·]+/, '').trim().slice(0, 300)).filter(Boolean).slice(0, 12) : []);
   const puntos = lista(r.puntos), ayuda = lista(r.ayuda);
-  stmts.push(db.prepare("UPDATE charlas SET estado = ?, resumen = ?, puntos = ?, ayuda = ?, procesada_at = ?, detalle = NULL WHERE id = ? AND estado = 'procesando'")
-    .bind(validas.length ? 'para_revisar' : 'revisada', r.resumen.trim() || null, JSON.stringify(puntos), JSON.stringify(ayuda), now(), id));
-  if (validas.length) {
+  const auto = c.modo === 'automatico' && validas.length > 0;
+  stmts.push(db.prepare("UPDATE charlas SET estado = ?, resumen = ?, puntos = ?, ayuda = ?, procesada_at = ?, auto_pend = ?, detalle = NULL WHERE id = ? AND estado = 'procesando'")
+    .bind(validas.length ? 'para_revisar' : 'revisada', r.resumen.trim() || null, JSON.stringify(puntos), JSON.stringify(ayuda), now(), auto ? 1 : 0, id));
+  if (validas.length && !auto) {
     stmts.push(db.prepare("INSERT INTO avisos (user_id, kind, detalle) VALUES (?, 'charla', ?)")
       .bind(c.user_id, `${validas.length} ${validas.length === 1 ? 'cambio para revisar' : 'cambios para revisar'} de tu charla de la semana`));
   }
   await db.batch(stmts);
   // El resumen por mail a quien sigue la unidad de la vendedora (si falla el mail, la charla queda igual).
   await mandarResumen(env, id).catch((e) => console.error('charla resumen', id, (e as Error).message));
+  if (auto) await aplicarAutomatico(env, id, { ya: true });
   return { estado: validas.length ? 'para_revisar' : 'revisada', propuestas: validas.length };
+}
+
+// Modo automático: guarda lo que quedó claro como si lo aprobara la vendedora (mismas rutas, permisos y validaciones). Lo dudoso
+// (`revisar`: a quién va un mail, un dato que falta) y lo que el Hub no deja guardar quedan para que lo mire. Si se corta, sigue
+// en la próxima corrida: `auto_pend` queda en 1 y cada propuesta la toma uno solo (estado «aplicando»).
+export async function aplicarAutomatico(env: Env, id: number, opts: { ya?: boolean } = {}) {
+  const db = env.DB;
+  const tomado = await db.prepare('UPDATE charlas SET intento_at = ? WHERE id = ? AND auto_pend = 1 AND (intento_at IS NULL OR intento_at < ?)')
+    .bind(now(), id, new Date(Date.now() - (opts.ya ? -1000 : 15_000)).toISOString()).run();
+  if (!tomado.meta.changes) return;
+  const c = await fila(db, id);
+  const user = await db.prepare('SELECT * FROM users WHERE id = ? AND active = 1 AND deleted_at IS NULL').bind(c.user_id).first<User>();
+  if (user) {
+    const ctx: Ctx = { user, source: 'crm', sourceDetail: 'Charla semanal, modo automático' };
+    const r = await db.prepare(`SELECT id FROM charla_propuestas WHERE charla_id = ? AND estado = 'pendiente' AND json_extract(datos, '$.revisar') IS NULL ORDER BY orden, id`)
+      .bind(id).all<{ id: number }>();
+    for (const p of r.results) {
+      try { await revisarPropuesta(env, ctx, undefined, p.id, { accion: 'aprobar' }); }
+      catch (e) { console.error('charla automática', id, p.id, (e as Error).message); }
+    }
+  }
+  // Terminó (y ninguna otra corrida está guardando): el aviso sale una sola vez.
+  const fin = await db.prepare(`UPDATE charlas SET auto_pend = 0 WHERE id = ? AND auto_pend = 1
+    AND NOT EXISTS (SELECT 1 FROM charla_propuestas WHERE charla_id = ? AND estado = 'aplicando')`).bind(id, id).run();
+  if (!fin.meta.changes) return;
+  const n = await db.prepare("SELECT SUM(estado = 'aprobada') AS hechos, SUM(estado IN ('pendiente', 'error')) AS faltan FROM charla_propuestas WHERE charla_id = ?").bind(id).first<{ hechos: number; faltan: number }>();
+  const partes = [n?.hechos ? `${n.hechos === 1 ? 'se hizo 1 cambio' : `se hicieron ${n.hechos} cambios`}` : null, n?.faltan ? `${n.faltan === 1 ? 'queda 1' : `quedan ${n.faltan}`} para revisar` : null].filter(Boolean);
+  await db.prepare("INSERT INTO avisos (user_id, kind, detalle) VALUES (?, 'charla', ?)").bind(c.user_id, `Tu charla de la semana: ${partes.join(' y ')}`).run();
 }
 
 async function reintentar(db: D1Database, c: CharlaFila, detalle: string) {
@@ -666,6 +726,11 @@ export async function procesarPendientes(env: Env, max = 5) {
   const db = env.DB;
   await db.prepare("UPDATE charlas SET estado = 'sin_datos', detalle = 'Se cortó antes de terminar: se puede volver a hacer.' WHERE estado = 'en_curso' AND iniciada_at < ?")
     .bind(new Date(Date.now() - 3600_000).toISOString()).run();
+  // Lo que se cortó mientras se guardaba: no se repite solo (pudo haber quedado hecho).
+  await db.prepare("UPDATE charla_propuestas SET estado = 'error', resultado = 'Se cortó mientras se guardaba. Fijate si quedó hecho (un mail, en tus Enviados) antes de repetirlo.' WHERE estado = 'aplicando' AND revisada_at < ?")
+    .bind(new Date(Date.now() - 5 * 60_000).toISOString()).run();
+  const autos = await db.prepare('SELECT id FROM charlas WHERE auto_pend = 1 ORDER BY terminada_at LIMIT ?').bind(max).all<{ id: number }>();
+  for (const { id } of autos.results) await aplicarAutomatico(env, id).catch((e) => console.error('charla automática', id, (e as Error).message));
   const r = await db.prepare("SELECT id FROM charlas WHERE estado = 'procesando' ORDER BY terminada_at LIMIT ?").bind(max).all<{ id: number }>();
   const hechas = [];
   for (const { id } of r.results) hechas.push({ id, ...(await procesarCharla(env, id).catch((e) => ({ estado: 'error', detalle: (e as Error).message }))) });
@@ -699,11 +764,11 @@ export async function crearCharlasDeLaSemana(env: Env, t = Date.now()) {
 
 interface PropuestaClaude {
   tipo: string; record_id: number | null; tarea_id: number | null; stage_id: string; fecha: string; monto: number | null; texto: string; titulo: string; motivo: string;
-  datos_etapa: Array<{ campo: string; valor: string }>;
+  datos_etapa: Array<{ campo: string; valor: string }>; para?: string; para_nombre?: string; falta?: string;
 }
 interface RespuestaClaude { resumen: string; puntos?: string[]; ayuda?: string[]; propuestas: PropuestaClaude[] }
 
-const TIPOS = ['etapa', 'cierre', 'monto', 'proximo_paso', 'tarea', 'tarea_hecha', 'nota'];
+const TIPOS = ['etapa', 'cierre', 'monto', 'proximo_paso', 'tarea', 'tarea_hecha', 'nota', 'mail'];
 const nul = (type: string) => ({ anyOf: [{ type }, { type: 'null' }] });
 const ESQUEMA = {
   type: 'object', additionalProperties: false, required: ['resumen', 'puntos', 'ayuda', 'propuestas'],
@@ -715,10 +780,11 @@ const ESQUEMA = {
       type: 'array',
       items: {
         type: 'object', additionalProperties: false,
-        required: ['tipo', 'record_id', 'tarea_id', 'stage_id', 'fecha', 'monto', 'texto', 'titulo', 'motivo', 'datos_etapa'],
+        required: ['tipo', 'record_id', 'tarea_id', 'stage_id', 'fecha', 'monto', 'texto', 'titulo', 'motivo', 'datos_etapa', 'para', 'para_nombre', 'falta'],
         properties: {
           tipo: { type: 'string', enum: TIPOS }, record_id: nul('integer'), tarea_id: nul('integer'), stage_id: { type: 'string' },
           fecha: { type: 'string' }, monto: nul('number'), texto: { type: 'string' }, titulo: { type: 'string' }, motivo: { type: 'string' },
+          para: { type: 'string' }, para_nombre: { type: 'string' }, falta: { type: 'string' },
           datos_etapa: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['campo', 'valor'], properties: { campo: { type: 'string' }, valor: { type: 'string' } } } },
         },
       },
@@ -740,10 +806,16 @@ Devolvé:
   - tarea: algo que se comprometió a hacer, con fecha si la dijo (titulo y fecha AAAA-MM-DD; si no dijo fecha, vacía). record_id del negocio o pedido si corresponde, o null si es algo nuevo.
   - tarea_hecha: una tarea de la agenda que dijo que ya hizo (tarea_id).
   - nota: algo útil que contó y no entra en lo anterior (texto, 1 a 3 renglones), en el registro que corresponde (record_id). Para algo nuevo sin registro en la agenda (un cliente nuevo, por ejemplo), usá tarea con record_id null.
-Los temas «empresa» (clientes que dejaron de comprar y cuentas para crecer) solo admiten tarea (por ejemplo, «Llamar a X», con record_id de la empresa) y nota. Si se habló de llamar o visitar a un cliente que dejó de comprar, proponé esa tarea.
+  - mail: un mail que le pidió a la asistente que mande («mandale un mail a…», «escribile vos»). Sale desde la casilla de la vendedora, firmado por ella. Si dijo que lo manda ella, es una tarea, no un mail; y un mail pedido no va además como tarea.
+    - para: el destinatario de las listas de abajo, tal cual («contacto:123» o «usuario:45»), solo si está claro cuál es. Si el cliente tiene varios contactos y no dijo cuál, o no está en las listas, vacío.
+    - para_nombre: a quién dijo que va, como lo dijo (nombre y empresa), o la dirección si la dictó.
+    - titulo: el asunto, corto y concreto. texto: el mail completo, en castellano rioplatense con voseo, cordial y directo: saludo con el nombre de pila (o «Hola» si no se sabe), lo que ella pidió decir en 2 a 6 oraciones, y la firma con su nombre de pila. No agregues precios, fechas, cantidades ni promesas que ella no haya dicho.
+    - falta: qué falta para poder mandarlo así (un adjunto que mencionó, un dato que no dijo), en una frase corta. Vacío si está completo.
+    - record_id: el negocio o la empresa de la agenda del que se trata, o null.
+Los temas «empresa» (clientes que dejaron de comprar y cuentas para crecer) solo admiten tarea (por ejemplo, «Llamar a X», con record_id de la empresa), nota y mail. Si se habló de llamar o visitar a un cliente que dejó de comprar, proponé esa tarea.
 Usá solo record_id y tarea_id que estén en la agenda. Los campos que no usa un tipo van vacíos ("", null o []). Si la vendedora no sabía o dijo que no cambió nada, no propongas nada para ese tema. No repitas propuestas.`;
 
-async function datosParaClaude(db: D1Database, c: CharlaFila, agenda: Tema[], lineas: Linea[]) {
+async function datosParaClaude(db: D1Database, c: CharlaFila, agenda: Tema[], lineas: Linea[], libreta: Libreta) {
   const ids = agenda.filter((t) => t.tipo === 'negocio').map((t) => t.id);
   const etapas = ids.length ? (await db.prepare(`SELECT r.id AS deal_id, s.id, s.label, s.is_closed, s.is_won, s.config FROM records r JOIN stages s ON s.pipeline_id = r.pipeline_id AND s.archived = 0
       WHERE r.id IN (SELECT value FROM json_each(?)) ORDER BY r.id, s.display_order`).bind(JSON.stringify(ids)).all<{ deal_id: number; id: string; label: string; is_closed: number; is_won: number ; config: string }>()).results : [];
@@ -768,12 +840,58 @@ async function datosParaClaude(db: D1Database, c: CharlaFila, agenda: Tema[], li
     return `${t.n}. ${t.tipo} · ${seccionDe(t)} «${t.nombre}» (${ids})${t.empresa ? ` · ${t.empresa}` : ''}${t.monto ? ` · ${plata(t.monto, t.moneda)}` : ''}${t.etapa ? ` · etapa ${t.etapa}` : ''} · ${t.detalle}${ts}${et}`;
   }).join('\n');
   const charla = lineas.map((l) => `${l.rol === 'ia' ? 'IA' : 'Vendedora'}: ${l.texto.replace(/\s+/g, ' ').slice(0, 2000)}`).join('\n').slice(-40_000);
-  return `Hoy: ${hoy}\nSemana: ${c.semana}\n\nAgenda:\n${temas || '(sin temas)'}\n\nTranscripción:\n${charla}`;
+  const contactos = [...libreta.contactos.values()].map((x) => `contacto:${x.id} ${x.nombre} (de ${x.de.join(', ')})`).join('\n');
+  const equipo = [...libreta.usuarios.values()].map((x) => `usuario:${x.id} ${x.nombre}`).join('\n');
+  return `Hoy: ${hoy}\nSemana: ${c.semana}\nVendedora: ${libreta.vendedora}\n\nContactos con mail de los clientes de la agenda:\n${contactos || '(ninguno)'}\n\nEl equipo de Formas:\n${equipo}\n\nAgenda:\n${temas || '(sin temas)'}\n\nTranscripción:\n${charla}`;
+}
+
+// A quién le puede escribir: los contactos con mail de los negocios y empresas de la agenda (los que ella ve) y el equipo.
+interface Libreta {
+  vendedora: string; user: User | null;
+  contactos: Map<number, { id: number; nombre: string; email: string; de: string[]; registros: number[] }>;
+  usuarios: Map<number, { id: number; nombre: string; email: string }>;
+}
+async function libretaDe(db: D1Database, c: CharlaFila, agenda: Tema[]): Promise<Libreta> {
+  const user = await db.prepare('SELECT * FROM users WHERE id = ?').bind(c.user_id).first<User>();
+  const contactos: Libreta['contactos'] = new Map();
+  for (const t of agenda) {
+    if (!user || (t.tipo !== 'negocio' && t.tipo !== 'empresa')) continue;
+    let l = await asociados(db, [t.id], 'contact');
+    if (!l.length && t.tipo === 'negocio') l = await asociados(db, (await asociados(db, [t.id], 'company')).slice(0, 1).map((r) => r.id), 'contact');
+    for (const r of l.filter((x) => x.email).slice(0, 8)) {
+      const ya = contactos.get(r.id);
+      if (ya) { ya.de.push(t.nombre); ya.registros.push(t.id); continue; }
+      if (!(await veRegistro(db, user, { id: r.id, object_type: 'contact', owner_id: r.owner_id }))) continue;
+      contactos.set(r.id, { id: r.id, nombre: r.name, email: r.email!, de: [t.nombre], registros: [t.id] });
+    }
+  }
+  const eq = await db.prepare("SELECT id, name AS nombre, email FROM users WHERE active = 1 AND deleted_at IS NULL AND id != ? AND email LIKE '%@formas%' ORDER BY name LIMIT 80").bind(c.user_id).all<{ id: number; nombre: string; email: string }>();
+  return { vendedora: user?.name ?? '', user, contactos, usuarios: new Map(eq.results.map((u) => [u.id, u])) };
+}
+
+const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i;
+// A quién va un mail. Si Claude no lo encontró en la libreta, se busca por el nombre que dijo, pero queda para revisar: un
+// nombre pasado de voz a texto no alcanza para mandar solo.
+async function destinatarioDe(env: Env, libreta: Libreta, p: PropuestaClaude, rid: number | null) {
+  const [tipo, num] = String(p.para ?? '').split(':');
+  const x = tipo === 'contacto' ? libreta.contactos.get(Number(num)) : tipo === 'usuario' ? libreta.usuarios.get(Number(num)) : undefined;
+  if (x) return { email: x.email, nombre: x.nombre, contacto_id: tipo === 'contacto' ? x.id : null, opciones: [], revisar: null };
+  const dicho = String(p.para_nombre ?? '').trim().slice(0, 120);
+  if (EMAIL.test(dicho)) return { email: dicho.toLowerCase(), nombre: '', contacto_id: null, opciones: [], revisar: 'La dirección la dictaste en la charla: revisá que esté bien escrita.' };
+  let opciones = [...libreta.contactos.values()].filter((k) => rid != null && k.registros.includes(rid)).map(({ id, nombre, email }) => ({ id, nombre, email }));
+  if (!opciones.length && dicho.length >= 3 && libreta.user) {
+    const r = await llamarApi(env, { user: libreta.user, source: 'crm' }, undefined, 'GET', '/records/contact', { query: { q: dicho, limit: 6 } })
+      .catch(() => null) as { results?: Array<{ id: number; name: string; email?: string | null; props?: Record<string, unknown> }> } | null;
+    opciones = (r?.results ?? []).map((k) => ({ id: k.id, nombre: k.name, email: String(k.email ?? k.props?.email ?? '') })).filter((k) => EMAIL.test(k.email));
+  }
+  const uno = opciones.length === 1 ? opciones[0] : null;
+  return { email: uno?.email ?? '', nombre: uno?.nombre ?? '', contacto_id: uno?.id ?? null, opciones,
+    revisar: uno ? `Revisá que sea para ${uno.nombre}: en la charla no quedó claro.` : `No quedó claro a quién va${dicho ? ` («${dicho}»)` : ''}: elegilo antes de mandarlo.` };
 }
 
 async function preguntarAClaude(env: Env, datos: string): Promise<RespuestaClaude> {
   const res = await new Anthropic({ apiKey: env.ANTHROPIC_API_KEY, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 1, timeout: 90_000 }).beta.messages.create({
-    model: MODELO_RESUMEN, max_tokens: 4000,
+    model: MODELO_RESUMEN, max_tokens: 8000,
     output_config: { effort: 'low', format: { type: 'json_schema', schema: ESQUEMA } },
     system: INSTRUCCIONES,
     messages: [{ role: 'user', content: datos }],
@@ -810,7 +928,8 @@ function valorDeCampo(p: CampoNegocio | undefined, v: unknown): string | null {
   return s.slice(0, 500);
 }
 
-async function validarPropuestas(db: D1Database, c: CharlaFila, agenda: Tema[], lista: PropuestaClaude[]): Promise<Propuesta[]> {
+async function validarPropuestas(env: Env, agenda: Tema[], lista: PropuestaClaude[], libreta: Libreta): Promise<Propuesta[]> {
+  const db = env.DB;
   const registros = new Set(agenda.map((t) => t.record_id).filter((n): n is number => n != null));
   const negocios = new Set(agenda.filter((t) => t.tipo === 'negocio').map((t) => t.id));
   // Las tareas de la agenda: las de las charlas viejas (un tema cada una) y las vencidas de cada negocio.
@@ -856,8 +975,15 @@ async function validarPropuestas(db: D1Database, c: CharlaFila, agenda: Tema[], 
       prop = { tipo: 'tarea_hecha', record_id: t.record_id, datos: { tarea_id: Number(p.tarea_id), titulo: t.nombre }, motivo };
     }
     if (p.tipo === 'nota' && rid && p.texto.trim()) prop = { tipo: 'nota', record_id: rid, datos: { texto: p.texto.trim().slice(0, 2000) }, motivo };
+    if (p.tipo === 'mail' && p.titulo.trim() && p.texto.trim()) {
+      const { revisar, opciones, ...para } = await destinatarioDe(env, libreta, p, rid);
+      const falta = String(p.falta ?? '').trim().slice(0, 200);
+      const avisos = [revisar, falta ? `Falta: ${falta}` : null].filter(Boolean).join(' ');
+      prop = { tipo: 'mail', record_id: rid, motivo, datos: { ...para, asunto: p.titulo.trim().slice(0, 200), texto: p.texto.trim().slice(0, 10_000),
+        ...(opciones.length ? { opciones } : {}), ...(avisos ? { revisar: avisos } : {}) } };
+    }
     if (!prop) continue;
-    const clave = `${prop.tipo}|${prop.record_id}|${prop.tipo === 'tarea' || prop.tipo === 'nota' ? JSON.stringify(prop.datos) : ''}`;
+    const clave = `${prop.tipo}|${prop.record_id}|${prop.tipo === 'tarea' || prop.tipo === 'nota' || prop.tipo === 'mail' ? JSON.stringify(prop.datos) : ''}`;
     if (vistos.has(clave)) continue;
     vistos.add(clave);
     out.push(prop);
@@ -874,10 +1000,15 @@ export async function revisarPropuesta(env: Env, ctx: Ctx, exec: Exec | undefine
   if (!p) throw new HttpError(404, 'No existe esa propuesta.');
   const c = await conVisible(db, ctx, p.charla_id);
   if (p.estado === 'aprobada') throw new HttpError(409, 'Esa propuesta ya se aprobó.');
+  if (p.estado === 'aplicando') throw new HttpError(409, 'Ese cambio se está guardando: esperá un momento.');
   if (body.accion === 'descartar') {
-    await db.prepare("UPDATE charla_propuestas SET estado = 'descartada', revisada_por = ?, revisada_at = ? WHERE id = ?").bind(ctx.user.id, now(), id).run();
+    await db.prepare("UPDATE charla_propuestas SET estado = 'descartada', revisada_por = ?, revisada_at = ? WHERE id = ? AND estado = ?").bind(ctx.user.id, now(), id, p.estado).run();
   } else if (body.accion === 'aprobar') {
     const datos = { ...JSON.parse(p.datos), ...corregidos(p.tipo, body.datos) } as Record<string, unknown>;
+    if (p.tipo === 'mail' && c.user_id !== ctx.user.id) throw new HttpError(403, 'El mail sale de la casilla de quien hizo la charla: lo manda esa persona.');
+    // Una sola vez: la toma quien la guarda (un doble clic o dos corridas a la vez no la repiten).
+    const toma = await db.prepare("UPDATE charla_propuestas SET estado = 'aplicando', revisada_por = ?, revisada_at = ? WHERE id = ? AND estado = ?").bind(ctx.user.id, now(), id, p.estado).run();
+    if (!toma.meta.changes) throw new HttpError(409, 'Ese cambio ya se está guardando.');
     let resultado: string;
     try { resultado = await aplicar(env, ctx, exec, p, c, datos); }
     catch (e) {
@@ -890,22 +1021,26 @@ export async function revisarPropuesta(env: Env, ctx: Ctx, exec: Exec | undefine
   } else throw new HttpError(400, 'accion: aprobar o descartar.');
   // Sin nada pendiente, la charla queda revisada.
   await db.prepare(`UPDATE charlas SET estado = 'revisada' WHERE id = ? AND estado = 'para_revisar'
-    AND NOT EXISTS (SELECT 1 FROM charla_propuestas WHERE charla_id = ? AND estado IN ('pendiente', 'error'))`).bind(c.id, c.id).run();
+    AND NOT EXISTS (SELECT 1 FROM charla_propuestas WHERE charla_id = ? AND estado IN ('pendiente', 'aplicando', 'error'))`).bind(c.id, c.id).run();
   return forma(db, await fila(db, c.id));
 }
 
-// Aprobar todas las pendientes como están. Sigue aunque alguna falle: el error queda en esa propuesta.
-export async function aprobarTodas(env: Env, ctx: Ctx, exec: Exec | undefined, charlaId: number) {
+// Aprobar todas las pendientes como están (o con las correcciones de `datos`, por id de propuesta). Sigue aunque alguna falle: el error queda en esa propuesta.
+export async function aprobarTodas(env: Env, ctx: Ctx, exec: Exec | undefined, charlaId: number, body: { datos?: Record<string, Record<string, unknown>> } = {}) {
   canWrite(ctx);
-  await conVisible(env.DB, ctx, charlaId);
-  const r = await env.DB.prepare(`SELECT p.id, p.tipo, r.name AS registro FROM charla_propuestas p LEFT JOIN records r ON r.id = p.record_id
-    WHERE p.charla_id = ? AND p.estado = 'pendiente' ORDER BY p.orden, p.id`).bind(charlaId).all<{ id: number; tipo: string; registro: string | null }>();
+  const c = await conVisible(env.DB, ctx, charlaId);
+  const r = await env.DB.prepare(`SELECT p.id, p.tipo, r.name AS registro, json_extract(p.datos, '$.revisar') AS revisar FROM charla_propuestas p LEFT JOIN records r ON r.id = p.record_id
+    WHERE p.charla_id = ? AND p.estado = 'pendiente' ORDER BY p.orden, p.id`).bind(charlaId).all<{ id: number; tipo: string; registro: string | null; revisar: string | null }>();
   // Cada cambio pasa por las mismas reglas que la pantalla (por ejemplo, los datos obligatorios de una etapa). Lo que no se
   // puede guardar queda «con error», con el motivo, para completarlo y guardarlo a mano.
   const errores: string[] = [];
   let guardados = 0;
   for (const p of r.results) {
-    try { await revisarPropuesta(env, ctx, exec, p.id, { accion: 'aprobar' }); guardados++; }
+    const datos = body.datos?.[p.id];
+    // Un mail no sale desde la casilla de otra persona, ni sin mirar lo que quedó dudoso.
+    if (p.tipo === 'mail' && c.user_id !== ctx.user.id) { errores.push('Los mails los manda quien hizo la charla, desde su casilla.'); continue; }
+    if (p.tipo === 'mail' && p.revisar && !datos) { errores.push(`Mail: ${p.revisar}`); continue; }
+    try { await revisarPropuesta(env, ctx, exec, p.id, { accion: 'aprobar', datos }); guardados++; }
     catch (e) { errores.push(`${p.registro ? `${p.registro}: ` : ''}${(e as Error).message}`); }
   }
   return { ...(await forma(env.DB, await fila(env.DB, charlaId))), guardados, errores };
@@ -925,6 +1060,11 @@ function corregidos(tipo: string, d: Record<string, unknown> | undefined) {
   if (tipo === 'cierre' && typeof d.fecha === 'string') { if (!FECHA.test(d.fecha)) throw new HttpError(400, 'fecha: AAAA-MM-DD.'); out.fecha = d.fecha; }
   if (tipo === 'monto' && d.monto != null) { const n = Number(d.monto); if (!Number.isFinite(n) || n <= 0) throw new HttpError(400, 'monto: un número mayor que cero.'); out.monto = Math.round(n); }
   if (tipo === 'proximo_paso' || tipo === 'nota') txt('texto', tipo === 'nota' ? 2000 : 500);
+  if (tipo === 'mail') {
+    if (typeof d.email === 'string') out.email = d.email.trim().toLowerCase();
+    // Vacío no vuelve al texto original: lo que se manda es lo que se ve.
+    for (const [k, max] of [['asunto', 200], ['texto', 10_000]] as const) if (typeof d[k] === 'string') out[k] = (d[k] as string).trim().slice(0, max);
+  }
   if (tipo === 'tarea') {
     txt('titulo', 200);
     if (d.vence === null || d.vence === '') out.vence = null;
@@ -971,6 +1111,19 @@ async function aplicar(env: Env, ctx: Ctx, exec: Exec | undefined, p: PropuestaF
     case 'nota': {
       const n = await llamarApi(env, ctx, exec, 'POST', '/activities', { body: { type: 'note', body: `${d.texto}\n\n(${origen})`, links: [rid] } }) as { id: number };
       return `nota ${n.id}`;
+    }
+    case 'mail': {
+      const email = String(d.email ?? '');
+      if (!EMAIL.test(email)) throw new HttpError(400, 'Falta a quién va el mail (la dirección).');
+      const k = await env.DB.prepare("SELECT id, name, owner_id FROM records WHERE object_type = 'contact' AND archived = 0 AND email = ? ORDER BY id = ? DESC LIMIT 1")
+        .bind(email, Number(d.contacto_id) || 0).first<{ id: number; name: string; owner_id: number | null }>();
+      const contacto = k && await veRegistro(env.DB, ctx.user, { id: k.id, object_type: 'contact', owner_id: k.owner_id }) ? k : null;
+      await mandarDesdeSuCasilla(env, ctx, { email, asunto: d.asunto, texto: d.texto, origen: 'charla', clave: String(p.id), links: [contacto?.id, rid].filter((x): x is number => !!x) });
+      // Lo que queda guardado: a quién salió de verdad, sin las opciones ni las dudas.
+      if (contacto) { d.nombre = contacto.name; d.contacto_id = contacto.id; }
+      else if (email !== String(JSON.parse(p.datos).email ?? '')) { d.nombre = ''; d.contacto_id = null; }
+      delete d.opciones; delete d.revisar;
+      return `mail a ${email}`;
     }
   }
   throw new HttpError(400, `Tipo de propuesta desconocido: ${p.tipo}`);
@@ -1024,6 +1177,7 @@ export async function mandarResumen(env: Env, id: number) {
     const d = JSON.parse(p.datos) as Record<string, string | null>;
     if (p.tipo === 'cierre') return [`${p.registro ?? 'Negocio'}: cierra el ${diaMes(String(d.fecha))}`];
     if (p.tipo === 'proximo_paso') return [`${p.registro ?? 'Negocio'}: ${d.texto}`];
+    if (p.tipo === 'mail') return [`Mail a ${d.nombre || d.email || 'definir'}: «${d.asunto}»`];
     if (p.tipo === 'tarea') return [`${d.titulo}${d.vence ? ` (para el ${diaMes(String(d.vence))})` : ''}${p.registro ? ` · ${p.registro}` : ''}`];
     return [];
   });

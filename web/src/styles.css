@@ -3974,6 +3974,16 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
   .charla-estado { order: -1; }
   .charla-anterior { order: 1; }
 }
+.charla-modo { margin-top: 14px; }
+.charla-modo .seg { display: flex; }
+.charla-modo .seg button { flex: 1; justify-content: center; }
+body.movil .charla-modo .seg button { height: 40px; font-size: 14px; }
+.charla-mail { display: grid; gap: 8px; max-width: 640px; line-height: 1.4; }
+.charla-mail .field { display: grid; gap: 2px; }
+.charla-que .charla-mail .input { display: block; width: 100%; margin: 0; }
+.charla-mail-texto { line-height: 1.5; }
+.charla-mail-texto summary { cursor: pointer; }
+.charla-mail-texto p { white-space: pre-wrap; margin: 4px 0; }
 .charla-empezar { margin-top: 14px; }
 .charla-empezar .btn { width: 100%; height: 42px; justify-content: center; font-size: 14px; }
 /* En el celular el botón queda fijo arriba de las pestañas, y Chispín sube para no taparlo. */

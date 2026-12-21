@@ -13,7 +13,7 @@ interface Tool {
 const admin = (u: User) => u.role === 'admin';
 const DATOS = {
   type: 'object',
-  description: 'Corrección antes de aprobar, según el tipo: etapa {stage_id, extra: {campo: valor} con los datos que pide la etapa, como motivo_de_cierre_perdido}, cierre {fecha AAAA-MM-DD}, monto {monto}, proximo_paso y nota {texto}, tarea {titulo, vence AAAA-MM-DD o null}.',
+  description: 'Corrección antes de aprobar, según el tipo: etapa {stage_id, extra: {campo: valor} con los datos que pide la etapa, como motivo_de_cierre_perdido}, cierre {fecha AAAA-MM-DD}, monto {monto}, proximo_paso y nota {texto}, tarea {titulo, vence AAAA-MM-DD o null}, mail {email, asunto, texto}.',
 };
 
 export const CHARLAS_TOOLS: Tool[] = [
@@ -30,6 +30,7 @@ export const CHARLAS_TOOLS: Tool[] = [
     description: 'Una charla semanal con todo: la agenda (los temas que pregunta la IA, por sección: lo que prometió, próximos cierres, negocios en riesgo, clientes que dejaron de comprar, '
       + 'cuentas para crecer, oportunidades y en qué la ayudamos), la transcripción, el resumen, lo que se habló en bullets, en qué pidió ayuda, a quién le salió el resumen por mail y las propuestas de cambios con su estado. '
       + '`prospectos`: los negocios sin cotizar y sin actividad, que no se hablan en la charla. `anterior`: lo que quedó guardado de la charla anterior y si se cumplió (hecho, pendiente en fecha o falta). '
+      + '`modo`: con validación o automático; `aplicando`: en automático, todavía se están guardando los cambios. '
       + 'Con id, esa charla; sin id, la de esta semana del usuario (o de user_id, para un administrador o back office): si todavía no existe, la arma.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, user_id: { type: 'integer' } } },
@@ -46,7 +47,8 @@ export const CHARLAS_TOOLS: Tool[] = [
   {
     name: 'charla_propuesta',
     description: 'Aprobar o descartar un cambio que propuso la IA después de la charla. Al aprobar se guarda en el Hub como si se hiciera en la pantalla (mismos permisos), '
-      + 'con las correcciones de `datos` si se pasan. Confirmá con la persona antes de aprobar.',
+      + 'con las correcciones de `datos` si se pasan. Aprobar una de tipo mail LO MANDA en el momento desde la casilla de quien hizo la charla (solo esa persona puede): mostrale antes a quién va, el asunto y el texto. '
+      + 'Si trae `datos.revisar`, eso es lo que quedó dudoso. Confirmá con la persona antes de aprobar.',
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, accion: { type: 'string', enum: ['aprobar', 'descartar'] }, datos: DATOS }, required: ['id', 'accion'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/charlas/propuestas/${Number(a.id)}`, { body: { accion: a.accion, datos: a.datos } }),
   },
@@ -54,9 +56,16 @@ export const CHARLAS_TOOLS: Tool[] = [
     name: 'charla_aprobar_todas',
     description: 'Hace todos los cambios recomendados de una charla como están (el botón «Hacer todos los cambios recomendados»). Cada uno pasa por las reglas de la pantalla '
       + '(por ejemplo, los datos obligatorios al mover un negocio de etapa): lo que no se puede guardar queda «con error» con el motivo, para completarlo con charla_propuesta, '
-      + 'y vuelve en `errores`; `guardados` dice cuántos se hicieron. Confirmá con la persona antes.',
+      + 'y vuelve en `errores`; `guardados` dice cuántos se hicieron. Incluye mandar los mails que quedaron claros. Confirmá con la persona antes.',
     inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'La charla.' } }, required: ['id'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/charlas/${Number(a.id)}/aprobar-todas`),
+  },
+  {
+    name: 'charla_modo',
+    description: 'Cómo termina la charla semanal del usuario: «validacion» (al final revisa los cambios y los aprueba juntos o de a uno; por defecto) o «automatico» (al cortar se guardan solos '
+      + 'los cambios y salen los mails que pidió, sin preguntar; lo que no quedó claro espera revisión). Cada uno cambia el suyo y queda para las próximas. El actual lo dice `charla` en `modo`.',
+    inputSchema: { type: 'object', properties: { modo: { type: 'string', enum: ['validacion', 'automatico'] } }, required: ['modo'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', '/charlas/modo', { body: { modo: a.modo } }),
   },
   {
     name: 'charlas_config',

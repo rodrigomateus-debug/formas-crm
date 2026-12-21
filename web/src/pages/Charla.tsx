@@ -1,17 +1,17 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, fmtMoneyExact, recordUrl, propOf, esVentas, type ObjectType } from '../lib';
-import { filaClic, MostrarOcultar } from '../botones';
+import { ChipFiltro, filaClic, MostrarOcultar } from '../botones';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
 import { PropertyInput } from '../components';
-import { abrirLlamada, useCharlaEnCurso } from '../CharlaLlamada';
+import { abrirLlamada, ModoCharla, useCharlaEnCurso, type Modo } from '../CharlaLlamada';
 
 // Charla semanal con la IA (pedido de Rodrigo del 08/12/2026; src/worker/charlas.ts, docs/CHARLAS.md).
 //
 // «Mi charla»: la vendedora ve los temas de la semana, toca «Empezar» y habla con el agente de voz (ElevenLabs) desde el
 // navegador. Al terminar, el Hub arma las propuestas de cambios y acá mismo las aprueba (corrigiendo si hace falta) o las
-// descarta: nada se guarda sin su OK. Los administradores ven además las charlas de todas y la configuración.
+// descarta: nada se guarda sin su OK, salvo que elija el modo automático (ModoCharla). Los administradores ven además las charlas de todas y la configuración.
 
 // tipo: negocio, empresa o abierta (desde el 17/12/2026, la charla de gerente comercial); pedido y tarea, charlas anteriores.
 interface Tema {
@@ -40,7 +40,7 @@ interface Propuesta { id: number; tipo: string; record_id: number | null; regist
 interface Anterior { id: number; semana: string; sin_revisar: number; items: Array<{ tipo: string; texto: string; record_id: number | null; object_type: ObjectType | null; registro: string | null; estado: 'hecho' | 'pendiente' | 'falta' }> }
 interface Prospecto { id: number; nombre: string; etapa: string; dias: number }
 interface Charla {
-  anterior?: Anterior | null; prospectos?: Prospecto[];
+  anterior?: Anterior | null; prospectos?: Prospecto[]; modo: Modo; aplicando?: boolean;
   id: number; user_id: number; vendedora: string | null; semana: string; estado: string; agenda: Tema[]; resumen: string | null; puntos?: string[]; ayuda?: string[]; resumen_enviado_a?: string[]; duracion_seg: number | null; detalle: string | null;
   transcripcion: Array<{ rol: 'ia' | 'vendedora'; texto: string }> | null; propuestas: Propuesta[]; participa?: boolean; configurada?: boolean; terminada_at: string | null;
 }
@@ -111,10 +111,16 @@ function CharlaVista({ id }: { id: number }) {
 
 function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; onCambio: () => void }) {
   const toast = useToast();
-  const [est, nivel] = ESTADO[c.estado] ?? [c.estado, 'info'];
-  // Mientras se arman las propuestas, se vuelve a preguntar cada 5 segundos.
+  const { meta } = useMeta();
+  const mia = c.user_id === meta.me.id;
+  const [est, nivel] = c.aplicando ? ['Guardando los cambios…', 'warn'] : ESTADO[c.estado] ?? [c.estado, 'info'];
+  const [modo, setModo] = useState<Modo>(c.modo);
+  useEffect(() => setModo(c.modo), [c]);
+  // Lo que se va corrigiendo en cada propuesta, para que «Hacer todos» guarde lo que se ve.
+  const corregidas = useRef<Record<number, Record<string, any>>>({});
+  // Mientras se arman las propuestas o se guardan solas, se vuelve a preguntar cada 5 segundos.
   useEffect(() => {
-    if (c.estado !== 'procesando') return;
+    if (c.estado !== 'procesando' && !c.aplicando) return;
     const t = setTimeout(onCambio, 5000);
     return () => clearTimeout(t);
   }, [c, onCambio]);
@@ -125,13 +131,16 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
     setRearmando(false);
   };
   const pendientes = c.propuestas.filter((p) => p.estado === 'pendiente' || p.estado === 'error');
+  // En automático, lo que falta revisar va primero: lo demás ya está hecho.
+  const enOrden = c.modo === 'automatico' ? [...pendientes, ...c.propuestas.filter((p) => !pendientes.includes(p))] : c.propuestas;
   const porGuardar = c.propuestas.filter((p) => p.estado === 'pendiente');
+  const mails = mia ? porGuardar.filter((p) => p.tipo === 'mail' && (!p.datos.revisar || corregidas.current[p.id])).length : 0;
   // «Hacer todos los cambios recomendados» (pedido de Rodrigo del 17/12/2026): cada uno con las reglas de la pantalla. Lo que
   // no se puede (por ejemplo, una etapa que pide un dato que no dijo) queda marcado con lo que falta para completarlo.
   const aprobarTodas = async () => {
-    if (!confirm(`¿Hacer los ${porGuardar.length} ${porGuardar.length === 1 ? 'cambio recomendado' : 'cambios recomendados'} como están?`)) return;
+    if (!confirm(`¿Hacer los ${porGuardar.length} ${porGuardar.length === 1 ? 'cambio recomendado' : 'cambios recomendados'} como están?${mails ? ` ${mails === 1 ? 'Sale 1 mail' : `Salen ${mails} mails`} desde tu casilla.` : ''}`)) return;
     try {
-      const r = await http<{ errores: string[]; guardados?: number }>('POST', `/charlas/${c.id}/aprobar-todas`);
+      const r = await http<{ errores: string[]; guardados?: number }>('POST', `/charlas/${c.id}/aprobar-todas`, { datos: corregidas.current });
       if (r.errores.length) toast(`Se guardaron ${r.guardados ?? 0}. Quedan ${r.errores.length} para completar: ${r.errores[0]}`, true);
       else toast('Listo, quedó todo guardado');
     } catch (e) { toast((e as Error).message, true); }
@@ -151,14 +160,14 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
             <span className={`tag ${nivel}`}>{est}</span>
           </div>
           {c.detalle && c.estado !== 'revisada' && <p>{c.detalle}</p>}
-          {c.estado === 'pendiente' && <p>{propia ? `${temas}, unos ${minutosDe} minutos. Hablás con la IA y al final revisás los cambios antes de que se guarden.` : `${temas}. Todavía no la hizo.`}</p>}
+          {c.estado === 'pendiente' && <p>{propia ? `${temas}, unos ${minutosDe} minutos. Hablás con la IA, y si querés le pedís que mande un mail desde tu casilla.` : `${temas}. Todavía no la hizo.`}</p>}
           {['para_revisar', 'revisada'].includes(c.estado) && (
             <p>{[c.duracion_seg ? `Duró ${minutos(c.duracion_seg)}` : null,
               pendientes.length ? `${pendientes.length} ${pendientes.length === 1 ? 'cambio' : 'cambios'} para revisar` : null,
               guardados ? `${guardados} ${guardados === 1 ? 'guardado' : 'guardados'}` : null].filter(Boolean).join(', ') || 'No quedaron cambios para guardar'}.</p>
           )}
           {propia && c.configurada === false && <p>La charla todavía no está configurada (falta el agente de voz): avisale a un administrador.</p>}
-          {puedeHablar && c.configurada !== false && <Empezar c={c} onFin={onCambio} />}
+          {puedeHablar && c.configurada !== false && <><ModoCharla modo={modo} onCambio={setModo} /><Empezar c={{ ...c, modo }} onFin={onCambio} /></>}
         </section>
         {c.anterior && <LaAnterior a={c.anterior} />}
       </aside>
@@ -190,11 +199,13 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
 
       {c.propuestas.length > 0 && (
         <section className="panel">
-          <div className="panel-head charla-guardar"><h2>Cambios para guardar en el Hub</h2>
-            {porGuardar.length > 0 && <button type="button" className="btn sm primary" onClick={aprobarTodas}><Icon name="check" size={14} />Hacer todos los cambios recomendados</button>}
+          <div className="panel-head charla-guardar"><h2>{c.modo === 'automatico' && !pendientes.length ? 'Lo que se hizo en el Hub' : 'Cambios para guardar en el Hub'}</h2>
+            {porGuardar.length > 0 && !c.aplicando && <button type="button" className="btn sm primary" onClick={aprobarTodas}><Icon name="check" size={14} />Hacer todos los cambios recomendados</button>}
           </div>
-          <p className="small muted charla-ayuda">Revisá cada uno: si algo no es así, corregilo antes de guardarlo o descartalo. Nada se guarda sin tu OK.</p>
-          <div className="charla-props">{c.propuestas.map((p) => <PropuestaFila key={p.id} p={p} onCambio={onCambio} />)}</div>
+          <p className="small muted charla-ayuda">{c.modo !== 'automatico' ? 'Revisá cada uno: si algo no es así, corregilo antes de guardarlo o descartalo. Nada se guarda sin tu OK.'
+            : c.aplicando ? 'Modo automático: se están guardando los cambios y mandando los mails.'
+            : pendientes.length ? 'Modo automático: lo que quedó claro ya se hizo. Falta que revises lo demás.' : 'Modo automático: se hizo todo al terminar la charla.'}</p>
+          <div className="charla-props">{enOrden.map((p) => <PropuestaFila key={p.id} p={p} mia={mia} quien={c.vendedora} quieta={c.aplicando} onDatos={(d) => { corregidas.current[p.id] = d; }} onCambio={onCambio} />)}</div>
         </section>
       )}
 
@@ -308,13 +319,15 @@ function Empezar({ c, onFin }: { c: Charla; onFin: () => void }) {
   );
 }
 
-function PropuestaFila({ p, onCambio }: { p: Propuesta; onCambio: () => void }) {
+function PropuestaFila({ p, mia, quien, quieta, onDatos, onCambio }: { p: Propuesta; mia: boolean; quien: string | null; quieta?: boolean; onDatos: (d: Record<string, any>) => void; onCambio: () => void }) {
   const toast = useToast();
   const { meta } = useMeta();
   const [datos, setDatos] = useState<Record<string, any>>(p.datos);
   const [ocupado, setOcupado] = useState(false);
-  const abierta = p.estado === 'pendiente' || p.estado === 'error';
-  const set = (k: string, v: unknown) => setDatos((d) => ({ ...d, [k]: v }));
+  // Un mail lo corrige y lo manda solo quien hizo la charla: sale de su casilla.
+  const abierta = !quieta && (p.estado === 'pendiente' || p.estado === 'error');
+  const edita = abierta && (p.tipo !== 'mail' || mia);
+  const set = (k: string, v: unknown) => { const d = { ...datos, [k]: v }; setDatos(d); onDatos(d); };
   const revisar = async (accion: 'aprobar' | 'descartar') => {
     setOcupado(true);
     try { await http('POST', `/charlas/propuestas/${p.id}`, { accion, datos: accion === 'aprobar' ? datos : undefined }); onCambio(); }
@@ -336,11 +349,25 @@ function PropuestaFila({ p, onCambio }: { p: Propuesta; onCambio: () => void }) 
       : <b>{datos.titulo}{datos.vence ? ` (vence ${fmtDate(datos.vence)})` : ''}</b>}</>; break;
     case 'tarea_hecha': que = <>Marcar hecha la tarea <b>{datos.titulo}</b>{reg ? <> de {reg}</> : null}</>; break;
     case 'nota': que = <>Nota en {reg}: {abierta ? <textarea className="input grow" rows={2} value={datos.texto ?? ''} onChange={(e) => set('texto', e.target.value)} /> : <span>{datos.texto}</span>}</>; break;
+    case 'mail': que = edita
+      ? <div className="charla-mail">
+          <label className="field"><span className="small">Mail para</span>
+            <input className="input" type="email" list={`para-${p.id}`} value={datos.email ?? ''} placeholder="nombre@empresa.com" onChange={(e) => set('email', e.target.value)} /></label>
+          {p.datos.opciones?.length > 0 && <datalist id={`para-${p.id}`}>{p.datos.opciones.map((o: { id: number; nombre: string; email: string }) => <option key={o.id} value={o.email}>{o.nombre}</option>)}</datalist>}
+          {p.datos.opciones?.length > 1 && <div className="row wrap">{p.datos.opciones.map((o: { id: number; nombre: string; email: string }) =>
+            <ChipFiltro key={o.id} on={datos.email === o.email} onClick={() => set('email', o.email)}>{o.nombre}</ChipFiltro>)}</div>}
+          {datos.nombre && datos.email === p.datos.email && <span className="small muted">{datos.nombre}{reg ? <>, por {reg}</> : null}</span>}
+          <label className="field"><span className="small">Asunto</span><input className="input" value={datos.asunto ?? ''} onChange={(e) => set('asunto', e.target.value)} /></label>
+          <label className="field"><span className="small">Mensaje</span><textarea className="input" rows={7} value={datos.texto ?? ''} onChange={(e) => set('texto', e.target.value)} /></label>
+        </div>
+      : <>Mail a <b>{datos.nombre || datos.email || 'definir'}</b>{datos.nombre && datos.email ? <span className="muted"> ({datos.email})</span> : null}: «{datos.asunto}»
+          <details className="charla-mail-texto"><summary className="small">Ver el mensaje</summary><p>{datos.texto}</p></details></>; break;
     default: que = p.tipo;
   }
   // Lo que pide la etapa elegida para entrar (el motivo de cierre perdido, por ejemplo), ya cargado si lo dijo en la charla.
   const pide = p.tipo === 'etapa' ? (pipeline?.stages.find((s) => s.id === datos.stage_id)?.config?.required_props ?? []) : [];
   const extra = (datos.extra ?? {}) as Record<string, unknown>;
+  const esMail = p.tipo === 'mail';
   return (
     <div className={`charla-prop ${p.estado}`}>
       <div className="charla-que">{que}</div>
@@ -356,11 +383,13 @@ function PropuestaFila({ p, onCambio }: { p: Propuesta; onCambio: () => void }) 
             return v ? `${prop?.label ?? n}: ${prop?.options.find((o) => o.value === v)?.label ?? v}` : null;
           }).filter(Boolean).join(' · ')}</div>)}
       {p.motivo && <div className="small muted">«{p.motivo}»</div>}
-      {p.estado === 'error' && <div className="small bad-text">No se pudo guardar: {p.resultado}</div>}
+      {abierta && p.datos.revisar && <div className="small bad-text">{p.datos.revisar}</div>}
+      {p.estado === 'error' && <div className="small bad-text">No se pudo {esMail ? 'mandar' : 'guardar'}: {p.resultado}</div>}
       {abierta
-        ? <div className="row"><button type="button" className="btn sm primary" disabled={ocupado} onClick={() => revisar('aprobar')}><Icon name="check" size={14} />Guardar</button>
+        ? <div className="row">{edita ? <button type="button" className="btn sm primary" disabled={ocupado || (esMail && !(datos.email && datos.asunto && datos.texto))} aria-busy={ocupado} onClick={() => revisar('aprobar')}><Icon name={esMail ? 'send' : 'check'} size={14} />{esMail ? 'Mandar' : 'Guardar'}</button>
+              : <span className="small muted">Lo manda {quien?.split(' ')[0] ?? 'quien hizo la charla'}, desde su casilla.</span>}
             <button type="button" className="btn sm ghost" disabled={ocupado} onClick={() => revisar('descartar')}>Descartar</button></div>
-        : <span className={`tag ${p.estado === 'aprobada' ? 'ok' : 'info'}`}>{p.estado === 'aprobada' ? 'Guardado' : 'Descartado'}</span>}
+        : <span className={`tag ${p.estado === 'aprobada' ? 'ok' : 'info'}`}>{p.estado === 'aprobada' ? (esMail ? 'Mandado' : 'Guardado') : p.estado === 'descartada' ? 'Descartado' : 'En proceso'}</span>}
     </div>
   );
 }

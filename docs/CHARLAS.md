@@ -98,6 +98,28 @@ historial a nombre de quien lo aprobó. Si una ruta lo rechaza, la propuesta que
 
 La pantalla aparece para el lado comercial y los administradores. Nadie puede hacer la charla de otra (es su voz).
 
+## Con validación o automático (21/12/2026)
+
+Al lado de «Empezar la charla» (y en la prueba del micrófono) cada uno elige cómo termina la suya. Queda el último que eligió
+(`users.charla_modo`); el de cada charla se anota al empezar (`charlas.modo`).
+
+- **Con validación** (por defecto): al final ve los cambios y los mails, y los aprueba todos juntos o de a uno.
+- **Automático**: al terminar se guarda todo sin pedir OK, a su nombre y por las mismas rutas que la pantalla
+  (`aplicarAutomatico`), y le llega un aviso con cuántos se hicieron. Lo que no quedó claro (`datos.revisar`) y lo que el Hub no
+  deja guardar (un dato obligatorio que no dijo) espera su revisión.
+
+## Mails que se piden en la charla (21/12/2026)
+
+Si le pide a la asistente que mande un mail (de lo que sea), Claude lo escribe con lo que dijo y sale **desde la casilla de quien
+hizo la charla**; queda en la ficha del contacto y del negocio (`mandarDesdeSuCasilla`, el mismo envío que Prioridades).
+
+- El destinatario sale de los contactos con mail de los negocios y empresas de la agenda (los que ella ve) o del equipo. A Claude
+  le llegan los nombres, no las direcciones. Si no está claro cuál es, se busca por el nombre pero **no sale solo**: hay que
+  elegirlo. Igual si dictó la dirección o si falta algo (no se adjuntan archivos).
+- Lo manda solo esa persona: ni un administrador ni el back office pueden mandar desde su casilla.
+- Cada propuesta la toma uno solo (estado `aplicando`): un doble clic no manda dos mails. Si se corta a la mitad queda con error
+  y no se repite sola.
+
 ## Configuración (administradores)
 
 En **Charla semanal → Configuración**: si se arma sola cada semana, qué día (lunes a viernes) y a qué hora de Buenos Aires,
@@ -132,12 +154,13 @@ Una sola vez:
   y avisa (`avisos`, tipo `charla`). Una charla «en curso» hace más de una hora sin terminar pasa a `sin_datos`.
 - `web/src/pages/Charla.tsx`: «Mi charla», «Las de todas» y la configuración. La voz usa `@elevenlabs/client` (se carga
   solo al empezar la charla).
-- Pruebas: `test/charlas.test.mjs` (ElevenLabs y Claude simulados) y `test/pantalla-charla.test.mjs` (la pantalla, compu y celular).
+- Pruebas: `test/charlas.test.mjs` (ElevenLabs y Claude simulados), `test/charla-modo-mails.test.mjs`
+  (el modo y los mails) y `test/pantalla-charla.test.mjs` (la pantalla, compu y celular).
 
 ## Desde Claude (`src/worker/charlasMcp.ts`)
 
 `charlas` (la lista), `charla` (una, o la de esta semana), `charla_rearmar_agenda`, `charla_propuesta` (aprobar, con
-correcciones, o descartar), `charla_aprobar_todas` y `charlas_config` (administradores: ver y cambiar). Pasan por las
+correcciones, o descartar), `charla_aprobar_todas`, `charla_modo` (con validación o automático, cada uno el suyo) y `charlas_config` (administradores: ver y cambiar). Pasan por las
 rutas de la pantalla, con los mismos permisos. La charla de voz en sí queda en la pantalla: necesita el micrófono de la
 persona.
 

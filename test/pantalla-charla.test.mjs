@@ -115,6 +115,32 @@ test('pantalla «Mi charla» en el celular', opciones, async () => {
   } finally { await p.context().close(); }
 });
 
+test('pantalla: el modo queda elegido y un mail dudoso se completa antes de mandarlo', opciones, async () => {
+  const p = await abrir({ width: 1313, height: 760 });
+  try {
+    const auto = p.locator('.charla-modo').getByRole('button', { name: 'Automático' });
+    assert.equal(await p.getByRole('button', { name: 'Con validación' }).getAttribute('aria-pressed'), 'true', 'por defecto, con validación');
+    await Promise.all([p.waitForResponse((r) => r.url().includes('/charlas/modo') && r.ok()), auto.click()]);
+    await p.reload();
+    await p.locator('.charla-grupo').first().waitFor();
+    assert.equal(await auto.getAttribute('aria-pressed'), 'true', 'queda el último que eligió');
+    assert.ok(await aLaVista(p));
+    const id = (await api('GET', '/charlas/mia')).id;
+    sql(`UPDATE charlas SET estado = 'para_revisar', modo = 'automatico' WHERE id = ${Number(id)};
+      INSERT INTO charla_propuestas (charla_id, orden, tipo, record_id, datos) VALUES (${Number(id)}, 0, 'mail', ${Number(st.cierre)},
+        '{"email":"","nombre":"","contacto_id":null,"asunto":"Tu cotización","texto":"Hola, ¿la viste?","revisar":"No quedó claro a quién va.","opciones":[{"id":1,"nombre":"Juana Prueba","email":"juana@ejemplo.com"},{"id":2,"nombre":"Pedro Prueba","email":"pedro@ejemplo.com"}]}');`);
+    await p.reload();
+    const fila = p.locator('.charla-prop');
+    await fila.waitFor();
+    assert.match(await fila.innerText(), /No quedó claro a quién va/);
+    assert.ok(await fila.getByRole('button', { name: 'Mandar' }).isDisabled(), 'sin destinatario no se manda');
+    await fila.getByRole('button', { name: 'Pedro Prueba' }).click();
+    assert.equal(await fila.getByLabel('Mail para').inputValue(), 'pedro@ejemplo.com');
+    assert.ok(await fila.getByRole('button', { name: 'Mandar' }).isEnabled());
+    assert.ok(await sinDesborde(p));
+  } finally { await p.context().close(); }
+});
+
 test.after(async () => {
   if (st.antes) await api('PUT', '/charlas/config', { activa: st.antes.activa, agent_id: st.antes.agent_id }, {});
   await navegador?.close();

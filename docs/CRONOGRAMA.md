@@ -395,6 +395,14 @@ que marcó el chofer. Lo que se pasa a un día después de armar sus recorridos 
   semana la tarjeta dice «Interior · va por expreso». Tabla `entrega_directo` (migración `0195_entregas_interior.sql`).
   Lo ven y lo cambian quienes editan el cronograma (Logística, Producción, administradores); Ventas no tiene la Ruta del
   día. Conector: `cronograma_ruta` (paradas con `interior`, `expresos_libreta`), `cronograma_accion` `interior` y `expreso`.
+- **Agenda de expresos y expreso propuesto** (21/12/2026, parte 2). En la libreta de direcciones, un destino de tipo
+  expreso tiene **A qué ciudades y provincias lleva** (columna `lugares.destinos`, migración `0196_expresos_destinos.sql`,
+  separadas por coma) y su horario se llama **Horario de recepción**. En «Van por expreso», cada entrega trae el expreso
+  que conviene (`expreso_propuesto` {nombre, motivo, horario}): primero el último con el que se le mandó a esa empresa
+  (otro pedido suyo en `entrega_expresos`), si no el de la agenda cuyo destino aparece en la dirección (palabra entera; el
+  más largo gana, «Río Cuarto» antes que «Córdoba»). Dice por qué y cuándo recibe, y **Mandar por …** lo elige con un
+  toque; «Otro expreso» abre la lista con ese ya elegido. Conector: `recorridos_guardar_destino` `destinos`,
+  `cronograma_ruta` (`expreso_propuesto`, `expresos_libreta` con `horario` y `destinos`).
 - **Termina en** (pedido de Rodrigo del 13/11/2026): un recorrido no siempre vuelve a donde salió. Al lado de «Sale de»:
   **Donde sale** (como hasta ahora), uno de los depósitos de Formas, **La última parada** (no vuelve a ningún lado) u
   **Otro lugar**, que se busca en la libreta o se escribe la dirección, como en «Sale de». El último tramo, la hora a la

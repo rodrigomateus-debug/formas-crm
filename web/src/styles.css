@@ -4413,4 +4413,6 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 .cr-interior-quien { display: grid; gap: 1px; min-width: 0; flex: 1 1 260px; font-size: 13px; }
 .cr-interior-pdv { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 12px; }
 .cr-interior-acciones { display: flex; flex-wrap: wrap; gap: 6px; }
+.cr-interior-propuesto { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-top: 3px; }
+.cr-interior-propuesto svg { align-self: center; color: var(--ui-info); }
 .cr-t-interior { margin-top: 2px; align-self: flex-start; }

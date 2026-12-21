@@ -68,6 +68,7 @@ export function MetricasCampana({ id, iniciada }: { id: number; iniciada: string
       {m.por_hora.length > 0 && <Evolucion horas={m.por_hora} desde={iniciada} />}
       {m.links.length > 0 && <Links id={id} links={m.links} total={m.clickearon} />}
       {(m.abrieron > 0 || m.entregados > 0) && <Quienes id={id} m={m} />}
+      {m.clickearon > 0 && <QueSalio id={id} />}
     </div>
   );
 }
@@ -243,5 +244,66 @@ function Quienes({ id, m }: { id: number; m: Metricas }) {
       </div>
       {res.data && <BarraPie onRecargar={res.reload} total={totalTexto(visibles.length, todos.length, que === 'sin_abrir' ? 'sin abrir' : 'persona', que === 'sin_abrir' ? 'sin abrir' : 'personas')} />}
     </div>
+  );
+}
+
+interface QueSalio {
+  clickearon: number;
+  whatsapp: { cantidad: number; contactos: Array<{ contact_id: number; name: string | null }> };
+  negocios: { cantidad: number; monto: number; lista: Fila[] };
+  pedidos: { cantidad: number; monto: number; lista: Fila[] } | null;
+  ventanas: { whatsapp_dias: number; negocios_dias: number };
+}
+interface Fila { id: number; name: string; amount: number | null; created_at: string; contacto: string | null }
+const plata = (x: number) => (x ? `$ ${Math.round(x).toLocaleString('es-AR')}` : '—');
+
+// Qué salió de la campaña: de quienes clickearon, WhatsApp en los 7 días y negocios y pedidos nuevos en los 30. Los pedidos,
+// solo Admin (Marketing no ve pedidos ni ventas).
+function QueSalio({ id }: { id: number }) {
+  const res = useAsync(() => http<QueSalio>('GET', `/marketing/campanas/${id}/que-salio`), [id]);
+  const [ver, setVer] = useState<'' | 'whatsapp' | 'negocios' | 'pedidos'>('');
+  const d = res.data;
+  const fila = (k: 'whatsapp' | 'negocios' | 'pedidos', titulo: string, cantidad: number, monto: string) => (
+    <tr className="fila-clic" onClick={() => setVer(ver === k ? '' : k)}>
+      <td><button type="button" className="btn sm ghost" aria-expanded={ver === k}>{ver === k ? '▾' : '▸'} {titulo}</button></td>
+      <td className="numcell">{n(cantidad)}</td><td className="numcell">{monto}</td>
+    </tr>
+  );
+  return (
+    <div className="panel"><div className="panel-head"><h3>Qué salió de la campaña</h3><span className="small muted">de quienes clickearon</span></div>
+      <div className="panel-body">
+        {!d ? <Cargando chico /> : (
+          <>
+            <table className="grid mk-que-salio" data-sin-orden="resumen fijo de tres renglones, no es una lista">
+              <thead><tr><th>Qué</th><th className="numcol">Cantidad</th><th className="numcol">Monto</th></tr></thead>
+              <tbody>
+                {fila('whatsapp', `Escribieron por WhatsApp (en ${d.ventanas.whatsapp_dias} días)`, d.whatsapp.cantidad, '')}
+                {ver === 'whatsapp' && <tr><td colSpan={3} className="small">{d.whatsapp.contactos.length
+                  ? d.whatsapp.contactos.map((c, i) => <span key={c.contact_id}>{i ? ', ' : ''}<Link to={recordUrl('contact', c.contact_id)}>{c.name || 'Contacto'}</Link></span>)
+                  : <span className="muted">Nadie todavía.</span>}</td></tr>}
+                {fila('negocios', `Negocios nuevos (en ${d.ventanas.negocios_dias} días)`, d.negocios.cantidad, plata(d.negocios.monto))}
+                {ver === 'negocios' && <Lista tipo="deal" filas={d.negocios.lista} />}
+                {d.pedidos && fila('pedidos', `Pedidos nuevos (en ${d.ventanas.negocios_dias} días)`, d.pedidos.cantidad, plata(d.pedidos.monto))}
+                {d.pedidos && ver === 'pedidos' && <Lista tipo="order" filas={d.pedidos.lista} />}
+              </tbody>
+            </table>
+            <div className="small muted" style={{ marginTop: 8 }}>
+              Cuenta lo del contacto y lo de su empresa después del primer clic de cada uno: es lo que pasó después, no prueba que haya sido por el mail.
+              {!d.pedidos && ' Los pedidos los ve un administrador.'}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+function Lista({ tipo, filas }: { tipo: 'deal' | 'order'; filas: Fila[] }) {
+  return (
+    <tr><td colSpan={3} className="small">
+      {filas.length ? <ul style={{ margin: 0, paddingLeft: 18 }}>{filas.map((f) =>
+        <li key={f.id}><Link to={recordUrl(tipo, f.id)}>{f.name || (tipo === 'deal' ? 'Negocio' : 'Pedido')}</Link>
+          <span className="muted"> · {plata(f.amount ?? 0)}{f.contacto ? ` · clickeó ${f.contacto}` : ''} · {hora(f.created_at)}</span></li>)}</ul>
+        : <span className="muted">Ninguno todavía.</span>}
+    </td></tr>
   );
 }

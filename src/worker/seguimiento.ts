@@ -247,3 +247,43 @@ export async function mapaCampana(db: D1Database, ctx: Ctx, origin: string, id: 
   const v = await vistaPrevia(db, ctx, origin, { asunto: c.asunto, preheader: c.preheader, bloques: bloques as Plantilla['bloques'], catalogos_marcados: true });
   return { html: v.html };
 }
+
+// ---------- Qué salió de la campaña ----------
+
+// De quienes clickearon: conversaciones de WhatsApp (Darwin) en los 7 días después del clic, y negocios y pedidos nuevos
+// (del contacto o de su empresa) en los 30 días. Es lo que pasó después, no prueba que haya sido por el mail. Los pedidos
+// (y sus montos) los ve solo Admin: Marketing no ve pedidos ni ventas (alcance.ts).
+export async function queSalioCampana(db: D1Database, ctx: Ctx, id: number) {
+  if (!puedeVer(ctx.user)) throw new HttpError(403, 'Las campañas son de Marketing y los administradores.');
+  const verPedidos = ctx.user.role === 'admin';
+  const clics = `cl AS (SELECT contact_id, clic_at FROM mk_envios WHERE campana_id = ?1 AND clic_at IS NOT NULL AND contact_id IS NOT NULL),
+    de AS (SELECT contact_id, clic_at, contact_id AS duenio FROM cl
+      UNION SELECT cl.contact_id, cl.clic_at, a.to_id FROM cl JOIN associations a ON a.from_id = cl.contact_id AND a.to_type = 'company')`;
+  const nuevos = (tipo: 'deal' | 'order') => db.prepare(`WITH ${clics}
+    SELECT r.id, r.name, r.amount, r.created_at, MIN(c.name) AS contacto FROM de
+      JOIN associations x ON x.from_id = de.duenio AND x.to_type = ?2
+      JOIN records r ON r.id = x.to_id AND r.archived = 0 AND r.object_type = ?2
+      LEFT JOIN records c ON c.id = de.contact_id
+    WHERE r.created_at >= de.clic_at AND r.created_at <= strftime('%Y-%m-%dT%H:%M:%fZ', de.clic_at, '+30 days')
+    GROUP BY r.id ORDER BY r.created_at LIMIT 200`).bind(id, tipo)
+    .all<{ id: number; name: string; amount: number | null; created_at: string; contacto: string | null }>();
+  const [wa, negocios, pedidos, base] = await Promise.all([
+    db.prepare(`WITH ${clics}
+      SELECT DISTINCT cl.contact_id, c.name FROM cl JOIN darwin_conversaciones dc ON dc.contact_id = cl.contact_id
+        LEFT JOIN records c ON c.id = cl.contact_id
+      WHERE COALESCE(dc.ultima_respuesta_cliente, dc.abierta_at) >= cl.clic_at
+        AND COALESCE(dc.ultima_respuesta_cliente, dc.abierta_at) <= strftime('%Y-%m-%dT%H:%M:%fZ', cl.clic_at, '+7 days') LIMIT 200`).bind(id)
+      .all<{ contact_id: number; name: string | null }>(),
+    nuevos('deal'),
+    verPedidos ? nuevos('order') : Promise.resolve(null),
+    db.prepare('SELECT COUNT(*) AS c FROM mk_envios WHERE campana_id = ? AND clic_at IS NOT NULL').bind(id).first<{ c: number }>(),
+  ]);
+  const suma = (xs: { amount: number | null }[]) => xs.reduce((s, x) => s + (x.amount ?? 0), 0);
+  return {
+    clickearon: base?.c ?? 0,
+    whatsapp: { cantidad: wa.results.length, contactos: wa.results },
+    negocios: { cantidad: negocios.results.length, monto: suma(negocios.results), lista: negocios.results },
+    pedidos: pedidos ? { cantidad: pedidos.results.length, monto: suma(pedidos.results), lista: pedidos.results } : null,
+    ventanas: { whatsapp_dias: 7, negocios_dias: 30 },
+  };
+}

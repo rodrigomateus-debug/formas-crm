@@ -45,7 +45,7 @@ const personas = [
 ].map(([name, email, comercial, clics, links], i) => ({ envio_id: 100 + i, email, contact_id: 500 + i, name, comercial, clics, links,
   abierto_at: new Date(Date.parse(salio) + (i * 37 + 5) * 60_000).toISOString(), clic_at: new Date(Date.parse(salio) + (i * 41 + 8) * 60_000).toISOString() }));
 
-async function abrir(estado, modo) {
+async function abrir(estado, modo, conPedidos = true) {
   const p = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   p.setDefaultTimeout(15000);
   const errores = [];
@@ -66,6 +66,13 @@ async function abrir(estado, modo) {
     ${caja(metricas.links[3].url, '#5e9a63', 'Kit matero')}
     <tr><td style="padding:12px;text-align:center"><a href="${metricas.links[4].url}" style="display:inline-block;background:#000085;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:700">Pedir presupuesto</a></td></tr>
     <tr><td style="padding:16px;text-align:center;color:#888;font-size:12px">Boceto en 24 hs · Envíos a todo el país</td></tr></table></body></html>`;
+  await p.route('**/api/marketing/campanas/9001/que-salio', (r) => r.fulfill({ json: {
+    clickearon: 38, ventanas: { whatsapp_dias: 7, negocios_dias: 30 },
+    whatsapp: { cantidad: 2, contactos: [{ contact_id: 500, name: 'Laura Méndez' }, { contact_id: 501, name: 'Julián Pereyra' }] },
+    negocios: { cantidad: 2, monto: 4850000, lista: [{ id: 700, name: 'Coolers Ejemplo Bebidas', amount: 3200000, created_at: '2027-01-13T15:00:00.000Z', contacto: 'Laura Méndez' },
+      { id: 701, name: 'Mates Demo Seguros', amount: 1650000, created_at: '2027-01-15T15:00:00.000Z', contacto: 'Julián Pereyra' }] },
+    pedidos: conPedidos ? { cantidad: 1, monto: 2120000, lista: [{ id: 800, name: 'Pedido 99901', amount: 2120000, created_at: '2027-01-20T15:00:00.000Z', contacto: 'Laura Méndez' }] } : null,
+  } }));
   await p.route('**/api/marketing/campanas/9001/mapa', (r) => r.fulfill({ json: { html: mail } }));
   await p.route('**/api/marketing/campanas/9001/vista-previa', (r) => r.fulfill({ json: { asunto: 'Ejemplo', html: '<p>Mail de ejemplo</p>', texto: '', kb: 10, max_kb: 95, errores: [], avisos: [], riesgo: 0, condiciones: [] } }));
   await p.route('**/api/marketing/segmentos', (r) => r.fulfill({ json: { segmentos: [] } }));
@@ -108,6 +115,13 @@ test('ficha de campaña: resultados, cómo fue llegando, qué tocaron y quiénes
     assert.equal(await quienes.locator('tbody tr').count(), 1);
     assert.match(await p.locator('.barra-vista').innerText(), /1 de 5 personas/);
     await quienes.getByLabel('Buscar en quiénes').fill('');
+    // Qué salió: WhatsApp, negocios y pedidos (Admin), con el detalle al tocar.
+    const salio = p.locator('.panel', { has: p.getByRole('heading', { name: 'Qué salió de la campaña' }) });
+    await salio.locator('tbody tr').nth(2).waitFor();
+    assert.match(await salio.innerText(), /Negocios nuevos \(en 30 días\)\s+2\s+\$ 4\.850\.000/);
+    await salio.getByRole('button', { name: /Negocios nuevos/ }).click();
+    assert.equal(await salio.getByRole('link', { name: 'Coolers Ejemplo Bebidas' }).getAttribute('href'), '/deals/700');
+    assert.match(await salio.innerText(), /Pedidos nuevos/);
     await quienes.getByRole('button', { name: /No abrieron/ }).click();
     await quienes.getByText('Todos los que lo recibieron lo abrieron.').waitFor();
     if (process.env.CAPTURA) {
@@ -127,6 +141,17 @@ test('ficha de campaña: sin resultados mientras no salió', opciones, async () 
   try {
     await p.getByRole('heading', { name: 'Qué y a quién' }).waitFor();
     assert.equal(await p.getByRole('heading', { name: 'Resultados' }).count(), 0);
+    assert.deepEqual(errores, []);
+  } finally { await p.close(); }
+});
+
+test('ficha de campaña: sin pedidos para quien no los ve', opciones, async () => {
+  const { p, errores } = await abrir('enviada', 'real', false);
+  try {
+    const salio = p.locator('.panel', { has: p.getByRole('heading', { name: 'Qué salió de la campaña' }) });
+    await salio.locator('tbody tr').nth(1).waitFor();
+    assert.doesNotMatch(await salio.innerText(), /Pedidos nuevos/);
+    assert.match(await salio.innerText(), /Los pedidos los ve un administrador/);
     assert.deepEqual(errores, []);
   } finally { await p.close(); }
 });

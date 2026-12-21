@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from '../lib';
-import { EstadoClickup } from '../components';
+import { EstadoClickup, InputNumero } from '../components';
 import { useFloating } from '../Select';
 import { CalendarioRango, isoDia } from '../Fecha';
 import { FAMILIAS, SUBFAMILIAS, subcategoriaDe } from '../iconosProducto';
@@ -230,11 +230,10 @@ function Control({ col, f, set, ctx }: { col: ColFiltro; f: FiltrosCol; set: (x:
   }
   if (col === 'cantidad') {
     const r = f.cantidad ?? {};
-    const num = (s: string) => (s.trim() === '' ? null : Number(s));
     return (
       <div className="row" style={{ gap: 8 }}>
-        <label className="field small" style={{ flex: 1 }}>Desde<input className="input sm" type="number" min={0} autoFocus value={r.min ?? ''} onChange={(e) => set({ ...r, min: num(e.target.value) })} /></label>
-        <label className="field small" style={{ flex: 1 }}>Hasta<input className="input sm" type="number" min={0} value={r.max ?? ''} onChange={(e) => set({ ...r, max: num(e.target.value) })} /></label>
+        <label className="field small" style={{ flex: 1 }}>Desde<InputNumero className="input sm" autoFocus value={r.min} onChange={(n) => set({ ...r, min: n })} /></label>
+        <label className="field small" style={{ flex: 1 }}>Hasta<InputNumero className="input sm" value={r.max} onChange={(n) => set({ ...r, max: n })} /></label>
       </div>
     );
   }

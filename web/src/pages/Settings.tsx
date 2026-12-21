@@ -3,7 +3,7 @@ import { Cargando } from '../lib';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, propsOf, OBJECTS, fmtDate, TagChips, type Filter, type ObjectType, type Option, type Pipeline, type Property, type Stage, type Tag, canSeePipeline, pipelinesDe, perfilesDe, nombresPerfiles, teamsOf, PROFILE_LABEL, ROLE_LABEL, Icon, verComo, esDeposito } from '../lib';
 import { filaClic } from '../botones';
-import { Avatar, FilterRow, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
+import { Avatar, FilterRow, InputNumero, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
 import { Select } from '../Select';
 import SaludHub from './SaludHub';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
@@ -143,8 +143,8 @@ function EmisionDirecta({ cfg, puede, onGuardado }: { cfg?: { activa: boolean; d
         sin tocar la ficha, fecha de hoy, sin avisos) y el Hub confirma que el pedido tiene ese saldo por facturar, la emite directo. Si encuentra una traba que no
         está en la lista de abajo, frena y la deja para aprobar. Igual llega el aviso de cada factura emitida.</span>
       <span className="small row wrap" style={{ gap: 6 }}>Tope: las de más de $
-        <input className="input" type="number" min={0} step="0.01" disabled={!puede} style={{ width: 140 }} placeholder="sin tope" value={tope}
-          onChange={(e) => setTope(e.target.value)} aria-label="Tope para emitir sin aprobación" /> (total con IVA) siempre piden aprobación.
+        <InputNumero className="input" disabled={!puede} style={{ width: 140 }} placeholder="sin tope" value={tope === '' ? null : Number(tope)}
+          onChange={(n) => setTope(n == null ? '' : String(n))} aria-label="Tope para emitir sin aprobación" /> (total con IVA) siempre piden aprobación.
         {puede && cambiado && <button className="btn sm primary" onClick={() => guardar({ tope_directa: tope === '' ? null : Number(tope) }, 'Tope guardado')}>Guardar tope</button>}
       </span>
     </div>

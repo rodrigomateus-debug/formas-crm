@@ -1,3 +1,4 @@
+import { leerNumero } from '../../web/src/numeros';
 import { etapaUsada, nombreEtapaPedido, opcionesEtapaPedido, unidadesDeUsuario } from './etapasPedido';
 import { assertCrearPedido, guardarPedidosAMano, MENSAJE_SIN_PEDIDOS, pedidosAMano, puedeCrearPedidos } from './pedidosAMano';
 import { procesarSalidaClickup } from './clickup';
@@ -411,11 +412,22 @@ api.post('/records/:type/search', async (c) => {
   return c.json(await searchRecords(c.env.DB, c.get('ctx'), type, await c.req.json<SearchParams>()));
 });
 
+// El monto de un negocio escrito como texto (el conector de Claude o un script: «430.510», «1.731.021,50») se lee como en
+// la Argentina, igual que el campo de la pantalla (web/src/numeros.ts): antes Number("430.510") lo dejaba en 430,51 (aviso
+// del 21/12/2026). Los números (430510) pasan igual. Lo que no se entiende rebota en lugar de guardarse mal.
+function montoDeTexto(type: ObjectType, props: Record<string, unknown> | undefined) {
+  if (type !== 'deal' || !props || typeof props.amount !== 'string') return;
+  const n = leerNumero(props.amount);
+  if (n != null && Number.isNaN(n)) throw new HttpError(400, `No se entiende el monto «${props.amount}»: mandalo como número (430510) o con punto de miles y coma decimal (430.510,50).`);
+  props.amount = n;
+}
+
 api.post('/records/:type', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
   const type = assertType(c.req.param('type'));
   const body = await c.req.json<{ props: Record<string, unknown>; associations?: number[] }>();
+  montoDeTexto(type, body.props);
   const assoc = [...new Set((body.associations ?? []).map(Number))];
   // Se revisa todo antes de crear: si una asociación no se puede hacer, no queda creado un registro suelto.
   const bad = assoc.find((id) => !Number.isInteger(id));
@@ -536,6 +548,7 @@ api.patch('/records/:type/:id', async (c) => {
   canWrite(ctx);
   const type = assertType(c.req.param('type'));
   const body = await c.req.json<{ props: Record<string, unknown> }>();
+  montoDeTexto(type, body.props);
   if (type === 'deal') await assertDealVisible(new Meta(c.env.DB), ctx.user, (await getRow(c.env.DB, Number(c.req.param('id')), type)).pipeline_id);
   await soloLoSuyoVentas(c, await registroVisible(c, Number(c.req.param('id'))), body.props);
   if (type === 'order') await confirmarAnulacion(c, [Number(c.req.param('id'))], body.props);
@@ -609,6 +622,7 @@ api.post('/records/:type/batch', async (c) => {
   const type = assertType(c.req.param('type'));
   const body = await c.req.json<{ ids: number[]; props?: Record<string, unknown>; archive?: boolean; task?: { subject: string; due_at?: string; task_type?: string; priority?: string; body?: string; owner?: 'record' | 'me' } }>();
   const ids = [...new Set((body.ids ?? []).map(Number).filter(Number.isInteger))];
+  montoDeTexto(type, body.props);
   if (ids.length > 200) throw new HttpError(400, 'Mandá hasta 200 registros por vez.');
   if (body.archive) {
     // Admin y manager borran todo; el resto, lo suyo (borrarPropios.ts): lo que no puede se informa con el motivo.

@@ -8,9 +8,13 @@ una conversación en cada tarea, sin perder la relación con el resto del Hub.
 
 - **Menú → Tareas** abre el **Tablero** (o la **Lista**, la de siempre, con Vencidas / Para hoy / Esta semana…; cada uno
   queda con la última que eligió).
-- El tablero se **agrupa por** Estado (Por hacer, En curso, En espera, Hecha), Vencimiento (Vencidas, Hoy, Mañana, Esta
+- El tablero se **agrupa por** Estado (Por hacer, En curso, En espera, Stand by, Hecha), Vencimiento (Vencidas, Hoy, Mañana, Esta
   semana, Más adelante, Hechas), Prioridad o Responsable. **Arrastrar** una tarjeta a otra columna le cambia eso (el estado,
   la fecha, la prioridad o el responsable). «Agregar tarea» arriba de cada columna la crea ahí mismo.
+- **Stand by** (21/12/2026) es para cuando el cliente no contestó. «En espera» queda para algo nuestro o de un tercero.
+  Al pasarla a Stand by, la tarea vence de nuevo **a los 7 días a las 9** (o en la fecha que se elija en el mismo cambio), no
+  cuenta como vencida mientras tanto, y ese día vuelve sola a **Por hacer** para volver a intentar (la revisión de cada hora,
+  `tareasAuto.ts` → `volverDeStandby`). El panel dice hasta cuándo y cuántas veces no contestó (`meta.standby`).
 - **Mis tareas** son las que tengo de responsable y en las que colaboro. También: Todo el equipo, o una persona.
   «Relacionadas con»: pedidos, negocios, empresas, contactos o sin relacionar.
 - La **tarjeta** muestra con qué está relacionada, el vencimiento (en rojo si venció), la prioridad, los pasos hechos, los

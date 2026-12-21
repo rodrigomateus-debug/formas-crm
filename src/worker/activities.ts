@@ -57,7 +57,21 @@ export interface ActivityRow {
   archived: number;
 }
 
-export const TASK_STATUS = ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'COMPLETED'];
+export const TASK_STATUS = ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'STANDBY', 'COMPLETED'];
+
+// «Stand by» (pedido de Rodrigo del 21/12/2026): el cliente no contestó. La tarea se guarda por STANDBY_DIAS: vence de nuevo
+// ese día a las 9 de Buenos Aires (12 UTC), no cuenta como vencida mientras tanto y la revisión de cada hora
+// (tareasAuto.ts, volverDeStandby) la pasa otra vez a «Por hacer» para reintentar. meta.standby lleva desde cuándo, hasta
+// cuándo y cuántas veces quedó en stand by.
+export const STANDBY_DIAS = 7;
+export function standbyHasta(desde = new Date()) {
+  return new Date(Date.parse(`${desde.toISOString().slice(0, 10)}T12:00:00Z`) + STANDBY_DIAS * 86_400_000).toISOString();
+}
+function entraEnStandby(antes: { status: string | null; meta: Record<string, unknown> | null } | null, dueAt: string | undefined | null) {
+  const prev = (antes?.meta?.standby ?? null) as { veces?: number } | null;
+  const hasta = dueAt ?? standbyHasta();
+  return { due_at: hasta, standby: { desde: now(), hasta, veces: (prev?.veces ?? 0) + 1 } };
+}
 export const CALL_OUTCOMES = ['Conectada', 'Ocupado', 'No atendió', 'Dejó mensaje', 'Número equivocado'];
 
 const NATIVE_ACTIVITY_START = 900_000_000_001;
@@ -94,8 +108,13 @@ export async function createActivity(db: D1Database, ctx: Ctx, input: ActivityIn
   if (input.type === 'task' && !input.subject?.trim()) throw new HttpError(400, 'La tarea necesita un título.');
   const ts = now();
   const occurred = iso(input.occurred_at, 'occurred_at') ?? ts;
-  const due = input.type === 'task' ? (iso(input.due_at, 'due_at') ?? occurred) : iso(input.due_at, 'due_at');
+  let due = input.type === 'task' ? (iso(input.due_at, 'due_at') ?? occurred) : iso(input.due_at, 'due_at');
   const status = input.type === 'task' ? (input.status && TASK_STATUS.includes(input.status) ? input.status : 'NOT_STARTED') : input.status ?? null;
+  if (input.type === 'task' && status === 'STANDBY') {
+    const sb = entraEnStandby(null, iso(input.due_at, 'due_at'));
+    due = sb.due_at;
+    input = { ...input, meta: { ...(input.meta ?? {}), standby: sb.standby } };
+  }
   const links = await linksWithCompanies(db, input.links ?? [], input.link_primary_company !== false);
   // Mails y mensajes sincronizados: si ya está (mismo external_id), solo se suman los vínculos nuevos.
   if (input.external_id) {
@@ -151,6 +170,11 @@ export async function updateActivity(db: D1Database, ctx: Ctx, id: number, input
   const cur = await getActivity(db, id);
   const ts = now();
   const status = input.status ?? cur.status;
+  // Pasa a «Stand by»: vence de nuevo en STANDBY_DIAS (o en la fecha que manden) y se anota en meta.standby.
+  if (cur.type === 'task' && status === 'STANDBY' && cur.status !== 'STANDBY') {
+    const sb = entraEnStandby(cur, input.due_at === undefined || input.due_at === null ? null : iso(input.due_at, 'due_at'));
+    input = { ...input, due_at: sb.due_at, meta: { ...(input.meta ?? {}), standby: sb.standby } };
+  }
   const fields: Record<string, unknown> = {
     subject: input.subject ?? cur.subject,
     body: input.body ?? cur.body,
@@ -246,7 +270,7 @@ export const ORDEN_TAREAS: Record<string, string> = {
   tarea: 'a.subject COLLATE NOCASE',
   asociada: '(SELECT MIN(r.name) FROM activity_links l JOIN records r ON r.id = l.record_id WHERE l.activity_id = a.id) COLLATE NOCASE',
   vence: 'a.due_at',
-  estado: "CASE a.status WHEN 'NOT_STARTED' THEN 1 WHEN 'IN_PROGRESS' THEN 2 WHEN 'WAITING' THEN 3 WHEN 'COMPLETED' THEN 4 END",
+  estado: "CASE a.status WHEN 'NOT_STARTED' THEN 1 WHEN 'IN_PROGRESS' THEN 2 WHEN 'WAITING' THEN 3 WHEN 'STANDBY' THEN 4 WHEN 'COMPLETED' THEN 5 END",
   prioridad: "CASE a.priority WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 END",
   equipo: '(SELECT u.name FROM users u WHERE u.id = a.owner_id) COLLATE NOCASE',
   creada: 'a.created_at',

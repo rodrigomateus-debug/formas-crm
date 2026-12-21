@@ -32,6 +32,17 @@ export async function cerrarPostEntregaContactadas(db: D1Database, ahora = new D
   return r.meta.changes ?? 0;
 }
 
+// «Stand by» (21/12/2026): las tareas que quedaron así porque el cliente no contestó vuelven a «Por hacer» el día que
+// vencen (activities.ts, STANDBY_DIAS), para volver a intentar. Usa el índice activities_tasks (type, status, …).
+export const SQL_VOLVER_STANDBY = `UPDATE activities SET status = 'NOT_STARTED', updated_at = ?1,
+      meta = json_set(COALESCE(meta, '{}'), '$.standby.volvio', ?1)
+    WHERE type = 'task' AND status = 'STANDBY' AND archived = 0 AND due_at <= ?1`;
+
+export async function volverDeStandby(db: D1Database, ahora = new Date()) {
+  const r = await db.prepare(SQL_VOLVER_STANDBY).bind(ahora.toISOString()).run();
+  return r.meta.changes ?? 0;
+}
+
 // «Completar datos para facturar»: se vuelve a mirar el negocio. Si ya no falta nada, la tarea queda hecha; si falta menos
 // que antes, la tarea dice solo lo que falta.
 export async function revisarDatosFacturar(db: D1Database, ctx: Ctx) {
@@ -58,7 +69,8 @@ export async function revisarTareasAutomaticas(env: Env, ahora = new Date()) {
   const ctx = { ...(await systemCtx(env)), source: 'automatización', sourceDetail: 'Tareas automáticas' };
   const post_entrega_cerradas = await cerrarPostEntregaContactadas(env.DB, ahora);
   const facturar = await revisarDatosFacturar(env.DB, ctx);
-  return { post_entrega_cerradas, facturar_cerradas: facturar.cerradas, facturar_actualizadas: facturar.actualizadas };
+  const standby_vueltas = await volverDeStandby(env.DB, ahora);
+  return { post_entrega_cerradas, standby_vueltas, facturar_cerradas: facturar.cerradas, facturar_actualizadas: facturar.actualizadas };
 }
 
 // Cuántas tareas dejó cada automatización: total, abiertas, vencidas, hechas y las que se cerraron solas. Las que vinieron de

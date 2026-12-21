@@ -15,6 +15,8 @@ export const ESTADOS: Array<{ k: string; label: string; cls: string }> = [
   { k: 'NOT_STARTED', label: 'Por hacer', cls: 'por-hacer' },
   { k: 'IN_PROGRESS', label: 'En curso', cls: 'en-curso' },
   { k: 'WAITING', label: 'En espera', cls: 'en-espera' },
+  // El cliente no contestó (21/12/2026): vuelve sola a «Por hacer» a los 7 días para reintentar.
+  { k: 'STANDBY', label: 'Stand by', cls: 'standby' },
   { k: 'COMPLETED', label: 'Hecha', cls: 'hecha' },
 ];
 export const estadoDe = (k: string | null) => ESTADOS.find((e) => e.k === k) ?? ESTADOS[0];
@@ -228,6 +230,7 @@ export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () 
     try { await http('DELETE', `/activities/${id}`); toast('Tarea borrada'); onChange?.(); onClose(); } catch (e) { toast((e as Error).message, true); }
   };
   const hecha = t?.status === 'COMPLETED';
+  const vecesStandby = Number((t?.meta?.standby as { veces?: number } | undefined)?.veces ?? 0);
   const vencida = t && !hecha && t.due_at && Date.parse(t.due_at) < Date.now();
   const cols = t?.colaboradores ?? [];
   const libres = usuariosActivos(meta).filter((u) => u.id !== t?.owner_id && !cols.includes(u.id));
@@ -249,6 +252,9 @@ export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () 
             {ESTADOS.map((e) => <button key={e.k} type="button" className={`${t.status === e.k ? 'on' : ''} ${e.cls}`} aria-pressed={t.status === e.k} onClick={() => guardar({ status: e.k })}>
               <i className={`estado-punto ${e.cls}`} />{e.label}</button>)}
           </div>
+          {t.status === 'STANDBY' && <p className="muted small tarea-standby">
+            No contestó{vecesStandby > 1 ? ` (${vecesStandby}.ª vez)` : ''}.
+            {t.due_at ? ` El ${fmtDate(t.due_at)} vuelve sola a «Por hacer» para volver a intentar.` : ''}</p>}
           <dl className="tarea-campos">
             <dt>Responsable</dt>
             <dd><Select className="input" value={t.owner_id ?? ''} onChange={(e) => guardar({ owner_id: e.target.value ? Number(e.target.value) : null })} aria-label="Responsable principal">

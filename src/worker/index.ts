@@ -38,6 +38,7 @@ import { login } from './login';
 import { resumirPendientes } from './darwin';
 import { crearCharlasDeLaSemana, procesarPendientes as procesarCharlas } from './charlas';
 import { cerrarVisitas, documentosApi, visor } from './documentos';
+import { destinoDeClic, PIXEL, registrarApertura, registrarClic, type Visita } from './seguimiento';
 import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { dispararSincroPedidos } from './sincrostp';
 import { despertarAgente } from './facturacionDisparo';
@@ -171,6 +172,26 @@ app.get('/d/mk/c/:t/:doc', async (c) => {
   const id = await idDeToken(c.env, c.req.param('t'));
   const token = id ? await enlaceCatalogo(c.env, id, Number(c.req.param('doc'))) : null;
   return token ? c.redirect(`/d/${token}`) : c.text('Ese catálogo ya no está disponible.', 404);
+});
+// Parte 7 (seguimiento.ts): el píxel de apertura y los links de cada mail. Contestan siempre (la imagen o la redirección),
+// aunque el link esté mal o la base ocupada: anotar va aparte y, si falla, no se entera la persona.
+const visita = (c: { req: { method: string; header: (k: string) => string | undefined; raw: Request } }): Visita => ({
+  metodo: c.req.method, ua: c.req.header('user-agent') ?? '', asn: (c.req.raw as Request & { cf?: { asn?: number } }).cf?.asn,
+});
+const aparte = (c: { executionCtx: { waitUntil: (p: Promise<unknown>) => void } }, p: Promise<unknown>) => {
+  const q = p.catch((e) => console.error(`Seguimiento de marketing: ${(e as Error).message}`));
+  try { c.executionCtx.waitUntil(q); } catch { /* sin contexto (pruebas): que siga sola */ }
+};
+app.on(['GET', 'HEAD'], '/d/mk/o/:archivo', (c) => {
+  aparte(c, registrarApertura(c.env, c.req.param('archivo').replace(/\.gif$/, ''), visita(c)));
+  return new Response(PIXEL, { headers: { 'content-type': 'image/gif', 'cache-control': 'no-store, private', 'content-length': String(PIXEL.length) } });
+});
+app.on(['GET', 'HEAD'], '/d/mk/l/:t/:n/:f', async (c) => {
+  const n = Number(c.req.param('n'));
+  const d = await destinoDeClic(c.env, c.req.param('t'), n, c.req.param('f'), c.req.query('u') ?? '').catch(() => null);
+  if (!d) return c.text('Este link no sirve: puede que esté cortado.', 404);
+  aparte(c, registrarClic(c.env, d.id, n, d.url, visita(c)));
+  return new Response(null, { status: 302, headers: { location: d.url, 'cache-control': 'no-store, private', 'referrer-policy': 'no-referrer' } });
 });
 app.route('/d', visor);
 

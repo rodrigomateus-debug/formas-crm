@@ -480,7 +480,13 @@ const boton = (texto: string, url: string, fondo: string = BTN.fondo, alinear: A
 </tr></table>`;
 const fila = (inner: string, pad = '0 32px') => `<tr><td class="mk-pad" style="padding:${pad}">${inner}</td></tr>`;
 
+// Parte 7 (seguimiento.ts): con la medición de aperturas y clics prendida, el pie lo dice (ley 25.326: la persona sabe qué
+// se registra de ella).
+export const AVISO_SEGUIMIENTO = 'Para mejorar lo que te mandamos, registramos si abrís este mail y qué links tocás.';
+
 export interface Opciones { origin: string; datos: Datos; pie: Pie; marca?: Marca; catalogos: Map<number, { nombre: string; tapa: boolean }>; oscuro?: boolean;
+  /** Parte 7: si el mail mide aperturas y clics, el pie lo avisa (seguimiento.ts). */
+  seguimiento?: boolean;
   bajaUrl?: string; preferenciasUrl?: string; catalogoUrl?: (docId: number) => string }
 
 // Ancho útil del mail (600 px menos 32 de margen de cada lado) y, en una sección con columnas, el de cada columna.
@@ -655,9 +661,10 @@ function armarConMarca(p: Plantilla, o: Opciones, m: Marca) {
   const pieHtml = `<p class="mk-s" style="margin:0 0 10px;font-family:${FUENTE};font-size:13px;line-height:1.5;color:${C.suave}">
       Te escribe ${esc(quien)}, porque ${esc(motivo)}. <strong>Podés pedir en cualquier momento que retiremos o bloqueemos tus datos de esta base, en forma total o parcial:</strong>
       <a href="${esc(baja)}" style="color:${C.navy};font-weight:600">Darme de baja</a> · <a href="${esc(pref)}" style="color:${C.navy}">Elegir qué recibir</a></p>
+    ${o.seguimiento ? `<p class="mk-s" style="margin:0 0 8px;font-family:${FUENTE};font-size:11px;line-height:1.45;color:${C.suave}">${esc(AVISO_SEGUIMIENTO)}</p>` : ''}
     ${NORMAS.map((n) => `<p class="mk-s" style="margin:0 0 8px;font-family:${FUENTE};font-size:11px;line-height:1.45;color:${C.suave}">${esc(n)}</p>`).join('')}`;
   texto.push('—', `Te escribe ${quien}, porque ${motivo}. Podés pedir en cualquier momento que retiremos o bloqueemos tus datos de esta base, en forma total o parcial.`,
-    `Darme de baja: ${baja}`, `Elegir qué recibir: ${pref}`, '', ...NORMAS);
+    `Darme de baja: ${baja}`, `Elegir qué recibir: ${pref}`, ...(o.seguimiento ? [AVISO_SEGUIMIENTO] : []), '', ...NORMAS);
 
   const oscuroCss = `.mk-fondo{background:#121212!important}.mk-papel{background:#1e1f24!important}.mk-t,.mk-t a{color:#f1f1f4!important}
     .mk-s{color:#b8bcc8!important}.mk-s a{color:#a9b0ff!important}.mk-caja{background:#2a2b31!important}.mk-linea{border-color:#3a3b42!important}.mk-pie{background:#17181c!important}.mk-secf{background:#2a2b31!important}`;
@@ -756,14 +763,15 @@ export async function vistaPrevia(db: D1Database, ctx: Ctx, origin: string, body
   // Parte 4.6: lo que se muestra según los datos. Con «ejemplo», todo lo condicional se ve (para revisarlo);
   // con un contacto real o sin datos, solo lo que le llega a ese contacto.
   const condiciones = conCondicion(p.bloques);
-  const [pie, marca] = await Promise.all([leerPie(db), leerMarca(db)]);
+  const [pie, marca, seg] = await Promise.all([leerPie(db), leerMarca(db),
+    db.prepare("SELECT value FROM settings WHERE key = 'mk_seguimiento'").first<{ value: string }>()]);
   const todos = todosLosBloques(p.bloques);
   const cats = await catalogos(db, todos);
   for (const b of todos) {
     if (b.tipo === 'catalogo' && b.documento_id && !cats.has(Number(b.documento_id))) errores.push('Uno de los catálogos ya no está en Documentos.');
   }
   if (!pie.domicilio) avisos.push('Falta el domicilio legal en el pie (lo carga un administrador en «Pie legal»). Sin eso no se puede mandar.');
-  const m = armar(body.contact_id || body.ver === 'vacio' ? p : { ...p, bloques: sinCondiciones(p.bloques) }, { origin, datos, pie, marca, catalogos: cats, oscuro: !!body.oscuro });
+  const m = armar(body.contact_id || body.ver === 'vacio' ? p : { ...p, bloques: sinCondiciones(p.bloques) }, { origin, datos, pie, marca, catalogos: cats, oscuro: !!body.oscuro, seguimiento: seg?.value !== '0' });
   const kb = Math.round(new TextEncoder().encode(m.html).length / 102.4) / 10;
   if (kb > MAX_KB) errores.push(`El mail pesa ${kb} KB: Gmail corta los de más de 100 KB y esconde el pie y la baja. Sacá contenido hasta quedar debajo de ${MAX_KB} KB.`);
   else if (kb > AVISO_KB) avisos.push(`El mail pesa ${kb} KB: se acerca al límite (${MAX_KB} KB). Gmail corta los de más de 100 KB y esconde el pie y la baja.`);

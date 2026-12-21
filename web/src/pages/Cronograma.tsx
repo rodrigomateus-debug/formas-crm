@@ -85,6 +85,7 @@ const MOTIVOS_COLGADO = ['El cliente todavía no abonó el total', 'Fueron y nad
 export interface DirParada {
   direccion: string | null; origen: string | null; estado: 'ok' | 'no_encontrada' | 'buscando' | 'sin_direccion';
   nombre: string; record_ids: number[]; company_id: number | null; horario: string | null; expreso: boolean; otras: number;
+  interior?: boolean;   // es al interior y todavía no tiene expreso: no está en ningún recorrido («Van por expreso» de la Ruta del día)
   detalle: string | null; observaciones: string | null;   // piso, depto, puerta, unidad y las observaciones de entrega
   sitios?: string[];   // un pedido que va a varias direcciones: cada lugar con lo que va ahí («Central: 250»)
 }
@@ -1425,6 +1426,7 @@ function LineaDireccion({ d: d0, buscando, puede, onCorregir }: { d: DirParada; 
         : ubicando ? <span className="cr-t-dir-busca"><Cargando icono texto="Buscándola en el mapa" /></span>
           : <span className="cr-t-dir-falta" aria-label={ESTADO_DIR[d0.estado]}><Icon name="alert" size={11} /></span>}
       </span>
+      {d.interior && <span className="cr-tag exp cr-t-interior" title="Queda lejos del depósito: no entra en el recorrido. Elegí el expreso en la Ruta del día.">Interior · va por expreso</span>}
       {(d.detalle || d.observaciones) && <span className="cr-t-dir-obs">{d.detalle && <b>{d.detalle}</b>}{d.detalle && d.observaciones ? ' · ' : ''}{d.observaciones && <i>{d.observaciones}</i>}</span>}
       {/* Un pedido que se reparte entre varios lugares: cuánto va a cada uno. */}
       {(d.sitios?.length ?? 0) > 1 && <span className="cr-t-sitios">{d.sitios!.map((x) => <span key={x}>{x}</span>)}</span>}

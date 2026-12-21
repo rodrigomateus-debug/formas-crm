@@ -3993,13 +3993,13 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 
 /* Muestras (RecorridosMuestras.tsx): la pestaña de Recorridos con las muestras, en tablero o lista. */
 .mu-cuentas { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin-bottom: 12px; }
-.mu-cuenta { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: var(--r-md, 10px);
+.mu-cuenta { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border: 1px solid var(--ui-line); border-radius: var(--r-panel);
   background: var(--ui-surface); color: var(--ui-ink-2); cursor: pointer; text-align: left; font: inherit; }
 .mu-cuenta b { font-size: 22px; line-height: 1.1; color: var(--ui-ink); }
 .mu-cuenta:hover { border-color: var(--ui-line-strong); }
 .mu-cuenta.on { border-color: var(--accent-ink); background: var(--accent-soft); color: var(--accent-ink); }
 .mu-tablero { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(180px, 1fr); gap: 10px; overflow-x: auto; padding-bottom: 8px; }
-.mu-col { background: var(--ui-surface-sunken); border-radius: var(--r-md, 10px); padding: 8px; min-height: 120px; border: 2px solid transparent; }
+.mu-col { background: var(--ui-surface-sunken); border-radius: var(--r-panel); padding: 8px; min-height: 120px; border: 2px solid transparent; }
 .mu-col.sobre { border-color: var(--accent-ink); }
 .mu-col h3 { margin: 2px 4px 8px; font-size: 13px; font-weight: 600; }
 .mu-col-lista { display: flex; flex-direction: column; gap: 6px; }
@@ -4255,7 +4255,7 @@ button.np-chip:hover { border-color: var(--ui-warning); }
 /* «Foto real» del depósito en Producción (Rodrigo 16/12/2026). */
 .chip-fotos-wrap { position: relative; display: inline-flex; }
 .chip-fotos { border: 0; cursor: pointer; font-family: inherit; }
-.chip-fotos-pop { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; display: grid; grid-template-columns: repeat(auto-fill, 120px); gap: 8px; width: max-content; max-width: 400px; padding: 8px; border: 1px solid var(--ui-line); border-radius: var(--r-md, 10px); background: var(--ui-surface); box-shadow: var(--shadow-md, 0 6px 20px rgba(0,0,0,.15)); }
+.chip-fotos-pop { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; display: grid; grid-template-columns: repeat(auto-fill, 120px); gap: 8px; width: max-content; max-width: 400px; padding: 8px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); box-shadow: var(--shadow-md, 0 6px 20px rgba(0,0,0,.15)); }
 .chip-fotos-pop a { display: flex; flex-direction: column; gap: 2px; color: var(--ui-ink); text-decoration: none; font-size: 12px; }
 .chip-fotos-pop img { width: 120px; height: 90px; object-fit: cover; border-radius: 6px; }
 .chip-fotos-pop span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -4404,3 +4404,16 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 .dir-tabla th:has(> .th-orden) { padding: 0; }
 .dir-tabla th > .th-orden { padding: 4px 6px; min-height: 0; }
 .dir-tabla th.num > .th-orden { justify-content: flex-end; width: 100%; box-sizing: border-box; }
+
+/* «Van por expreso» de la Ruta del día: las entregas al interior, fuera de los recorridos (21/12/2026). */
+.cr-interior { margin: 0 0 14px; padding: 12px 14px; border-radius: var(--r-panel); background: var(--ui-info-soft); color: var(--ui-ink); }
+.cr-interior h3 { display: flex; align-items: center; gap: 6px; margin: 0 0 2px; font-size: 14px; }
+.cr-interior h3 .num { font-size: 12px; padding: 0 7px; border-radius: var(--r-pill); background: var(--ui-surface); }
+.cr-interior > p { margin: 0 0 8px; }
+.cr-interior ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.cr-interior li { background: var(--ui-surface); border-radius: var(--r-control); padding: 8px 10px; }
+.cr-interior-fila { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; justify-content: space-between; }
+.cr-interior-quien { display: grid; gap: 1px; min-width: 0; flex: 1 1 260px; font-size: 13px; }
+.cr-interior-pdv { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 12px; }
+.cr-interior-acciones { display: flex; flex-wrap: wrap; gap: 6px; }
+.cr-t-interior { margin-top: 2px; align-self: flex-start; }

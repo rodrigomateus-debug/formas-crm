@@ -136,6 +136,7 @@ before(async () => {
         if (q.includes(`Nicaragua ${PDV_V}`)) return send([{ lat: '-34.6790', lon: '-58.3460' }]);
         if (q.includes(`JOSE INGENIEROS ${PDV}`)) return send([{ lat: '-34.5140', lon: '-58.4970' }]);
         if (q.includes(`Cnel. Sayos ${PDV}`)) return send([{ lat: '-34.6990', lon: '-58.3930' }]);
+        if (q.includes(`Sobremonte ${PDV}`)) return send([{ lat: '-33.1230', lon: '-64.3490' }]);   // Río Cuarto: al interior
         return send([]);
       }
       const tarea = p.match(/^\/clickup\/task\/([^/]+)/)?.[1];
@@ -801,6 +802,63 @@ test('cronograma: choferes y expresos, una entrega por expreso con su guía y un
   await api('PUT', '/cronograma/ruta', { fecha: '2026-11-20', rutas: [{ chofer: null, base: 'roca', salida: 540, orden: [] }] });
   r = (await api('GET', '/cronograma/ruta?fecha=2026-11-20')).data;
   assert.deepEqual([r.rutas[0].base, r.rutas[0].base_otro ?? null], ['roca', null]);
+});
+
+test('cronograma: una entrega al interior va en «Van por expreso», no en el recorrido del chofer', async (t) => {
+  if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('sin ClickUp de prueba'); return; }
+  asUser = null;
+  const ruta = async () => { let r = (await api('GET', '/cronograma/ruta?fecha=2026-11-20')).data; for (let i = 0; i < 6 && r.buscando > 0; i++) r = (await api('GET', '/cronograma/ruta?fecha=2026-11-20')).data; return r; };
+  const enRecorrido = (r, clave) => r.rutas.some((x) => x.orden.includes(clave));
+  let r = await ruta();
+  const antes = r.paradas.find((p) => p.movimientos.some((m) => m.tipo === 'entrega' && m.npdv === PDV));
+  const dirAntes = antes.direccion;
+  assert.equal(antes.interior ?? null, null, 'en el AMBA no es al interior');
+  assert.equal(r.interior_km, 70);
+  // El pedido pasa a ir a Río Cuarto: queda en «Van por expreso», fuera de todos los recorridos.
+  assert.equal((await api('PUT', '/cronograma/direccion', { record_id: antes.record_id, direccion: `Sobremonte ${PDV}, Río Cuarto, Córdoba` })).status, 200);
+  r = await ruta();
+  let par = r.paradas.find((p) => p.clave === antes.clave);
+  assert.ok(par.interior && par.interior.km > 500, JSON.stringify(par.interior));
+  assert.ok(!enRecorrido(r, antes.clave), 'no está en ningún recorrido');
+  // Aunque un recorrido guardado la traiga, no entra.
+  await api('PUT', '/cronograma/ruta', { fecha: '2026-11-20', rutas: [{ chofer: null, base: 'roca', salida: 540, orden: r.paradas.map((p) => p.clave) }] });
+  assert.ok(!enRecorrido(await ruta(), antes.clave));
+  // En la tarjeta de la semana dice que es al interior.
+  const dirs = (await api('GET', '/cronograma/direcciones?desde=2026-11-16&hasta=2026-11-22')).data;
+  assert.equal(dirs.direcciones[`2026-11-20|${antes.clave}`].interior, true);
+  // Solo Logística, Producción y administradores la cambian.
+  assert.equal((await api('PUT', '/cronograma/interior', { clave: antes.clave })).status, 400);
+  assert.equal((await api('PUT', '/cronograma/interior', { clave: 'e:1', directo: true })).status, 400);
+  // «Lo lleva el chofer»: entra en el recorrido; «Sacarla del recorrido» la devuelve.
+  assert.equal((await api('PUT', '/cronograma/interior', { clave: antes.clave, directo: true })).status, 200);
+  r = await ruta();
+  par = r.paradas.find((p) => p.clave === antes.clave);
+  assert.deepEqual([par.interior ?? null, par.lleva_chofer, enRecorrido(r, antes.clave)], [null, true, true]);
+  assert.equal((await api('PUT', '/cronograma/interior', { clave: antes.clave, directo: false })).status, 200);
+  r = await ruta();
+  assert.ok(r.paradas.find((p) => p.clave === antes.clave).interior);
+  // Elegirle chofer desde la semana también la deja en el recorrido (la lleva él).
+  const ids = par.movimientos.map((m) => m.id);
+  assert.equal((await api('PUT', '/cronograma/chofer', { fecha: '2026-11-20', ids, chofer: `Carlos ${RUN}` })).status, 200);
+  r = await ruta();
+  assert.equal(r.paradas.find((p) => p.clave === antes.clave).lleva_chofer, true);
+  assert.ok(r.rutas.some((x) => x.chofer === `Carlos ${RUN}` && x.orden.includes(antes.clave)));
+  await api('PUT', '/cronograma/interior', { clave: antes.clave, directo: false });
+  // Con el expreso elegido pasa a ser una parada en el expreso, en el recorrido.
+  assert.equal((await api('PUT', '/cronograma/expreso', { clave: antes.clave, record_id: antes.record_id, expreso: `Expreso ${RUN}` })).status, 200);
+  r = await ruta();
+  par = r.paradas.find((p) => p.clave === antes.clave);
+  assert.deepEqual([par.nombre, par.interior ?? null, enRecorrido(r, antes.clave)], [`Expreso ${RUN}`, null, true]);
+  // El límite lo cambia un administrador; con 0 se apaga.
+  assert.equal((await api('PUT', '/cronograma/config', { interior_km: -3 })).status, 400);
+  assert.equal((await api('PUT', '/cronograma/expreso', { clave: antes.clave, expreso: '' })).status, 200);
+  assert.equal((await api('PUT', '/cronograma/config', { interior_km: 0 })).status, 200);
+  r = await ruta();
+  assert.equal(r.paradas.find((p) => p.clave === antes.clave).interior ?? null, null, 'apagado');
+  assert.equal((await api('PUT', '/cronograma/config', { interior_km: 70 })).status, 200);
+  // Vuelve a su dirección.
+  await api('PUT', '/cronograma/direccion', { record_id: antes.record_id, direccion: dirAntes });
+  await api('PUT', '/cronograma/ruta', { fecha: '2026-11-20', rutas: [{ chofer: null, base: 'roca', salida: 540, orden: [] }] });
 });
 
 test('cronograma: la entrega pactada viene de Finnegans y avisa cuando la real quedó para después', async (t) => {

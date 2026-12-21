@@ -1,3 +1,4 @@
+import { esGenerico as esGenericoSku, nombreDeRenglon, tipoGenerico } from './genericos';
 import type { Env } from './env';
 import { revisarCambiosFinnegans, type RenglonAntes } from './cambiosFinnegans';
 import { Budget, OutOfBudget } from './budget';
@@ -261,9 +262,14 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   // Las órdenes de compra de Finnegans de cada producto, por su código (ordenescompra.ts).
   const ocs = (await ocsDePedidos(db, [recordId])).get(recordId);
   // Un servicio (envío, setup, un adicional) no se produce: va sin estado de producción ni asignados (servicios.ts).
+  const generico = (r: { code: string | null }) => esGenericoSku(r.code);
   const items = results.map((r, i) => ({
-    code: r.code, name: r.name ?? r.li_name ?? r.code ?? 'Producto', // Las fichas copiadas de WordPress traen «[vc_row]…» o HTML (textoweb.ts); también las ya guardadas.
-    description: limpiarTextoWeb(r.description) ?? limpiarTextoWeb(r.product_description), image_url: fotos[i], tipo: r.tipo,
+    // En un SKU genérico el nombre es lo que escribió la vendedora en el renglón (si no escribió nada, el de la ficha) y, en vez
+    // de la descripción, el tipo de genérico corto y con su color (genericos.ts).
+    ...(generico(r) ? { code: r.code, name: nombreDeRenglon({ code: r.code, ficha: r.name, li_name: r.li_name, description: r.description }), description: null, generico: tipoGenerico(r.code, r.name) }
+      : { code: r.code, name: r.name ?? r.li_name ?? r.code ?? 'Producto', // Las fichas copiadas de WordPress traen «[vc_row]…» o HTML (textoweb.ts); también las ya guardadas.
+        description: limpiarTextoWeb(r.description) ?? limpiarTextoWeb(r.product_description) }),
+    image_url: fotos[i], tipo: r.tipo,
     status: r.tipo === 'servicio' ? null : r.status, clickup_task: r.clickup_task,
     // El SKU, si puede llevar notas (los genéricos no), y el resumen de sus notas vigentes.
     sku: r.tipo !== 'servicio' && admiteNotas(r.code) ? skuDe(r.code) : null, notas: r.tipo !== 'servicio' ? notas.get(skuDe(r.code)) ?? null : null,

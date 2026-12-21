@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useSalidaMarketing } from './useSalidaMarketing';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, recordUrl, tienePerfil, type User } from '../lib';
 import { ErosAlCrear } from '../ErosAlCrear';
@@ -248,17 +249,23 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
   const [vtick, setVtick] = useState(0);
   const sucio = f.nombre !== c.nombre || f.asunto !== c.asunto || f.preheader !== c.preheader || String(f.segmento_id) !== String(c.segmento_id ?? '')
     || f.tema !== (c.tema ?? '') || String(f.remitente_user_id) !== String(c.remitente_user_id ?? '');
+  useSalidaMarketing(sucio);
+  const [procesando, setProcesando] = useState(false);
   const aprobadaOProg = ['aprobada', 'programada'].includes(c.estado);
   const hacer = async (fn: () => Promise<unknown>, ok?: string) => {
-    try { await fn(); if (ok) toast(ok); recargar(); setVtick((t) => t + 1); } catch (e) { toast((e as Error).message, true); }
+    if (procesando) return;
+    setProcesando(true);
+    try { await fn(); if (ok) toast(ok); recargar(); setVtick((t) => t + 1); }
+    catch (e) { toast((e as Error).message, true); }
+    finally { setProcesando(false); }
   };
   const guardar = (extra: Record<string, unknown> = {}) => {
     if (aprobadaOProg && !confirm('Ya está aprobada: si la cambiás vuelve a revisión y otra persona la tiene que aprobar de nuevo. ¿Seguir?')) return;
-    hacer(() => http('PUT', `/marketing/campanas/${c.id}`, { ...f, segmento_id: f.segmento_id || null, tema: f.tema || null, remitente_user_id: f.remitente_user_id || null, ...extra }), 'Campaña guardada');
+    hacer(() => http('PUT', `/marketing/campanas/${c.id}`, { ...f, version: c.updated_at, segmento_id: f.segmento_id || null, tema: f.tema || null, remitente_user_id: f.remitente_user_id || null, ...extra }), 'Campaña guardada');
   };
-  const accion = (a: string, ok: string, body: unknown = {}) => hacer(() => http('POST', `/marketing/campanas/${c.id}/${a}`, body), ok);
+  const accion = (a: string, ok: string) => hacer(() => http('POST', `/marketing/campanas/${c.id}/${a}`, { version: c.updated_at }), ok);
   const p = c.puede;
-  const editar = p.editar;
+  const editar = p.editar && !procesando;
   const personas = meta.users.filter((u) => u.active);
   return (
     <div className="content">
@@ -274,7 +281,7 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
           }, 'Campaña duplicada')}>Duplicar</button>}
           {meta.me.role !== 'viewer' && <button className="btn" onClick={() => hacer(() => http('POST', `/marketing/campanas/${c.id}/como-plantilla`, {}), 'Guardada como plantilla nueva')}>Guardar como plantilla</button>}
           {p.probar && <>
-            <button ref={mandarPrueba} className="btn" onClick={() => setModal('prueba')}>Mandar prueba</button>
+            <button ref={mandarPrueba} disabled={sucio || procesando} className="btn" onClick={() => setModal('prueba')}>Mandar prueba</button>
             <ErosAlCrear id={c.id} blanco={mandarPrueba} />
           </>}
         </div>
@@ -288,7 +295,11 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
         Para mandar de verdad, un administrador prende el envío real en Marketing → Envío.
       </div>}
 
-      <Pasos c={c} accion={accion} abrir={setModal} />
+      <Pasos c={c} accion={accion} abrir={setModal} pendiente={sucio || procesando} />
+      {sucio && <div className="row wrap small" role="status" style={{ marginTop: 10, gap: 10 }}>
+        Guardá los cambios antes de probar, revisar o programar. La vista previa muestra la versión guardada.
+        <button className="btn sm" disabled={procesando} onClick={recargar}>Descartar cambios</button>
+      </div>}
 
       {c.modo === 'real' && ['enviando', 'enviada', 'pausada', 'cancelada'].includes(c.estado) && <MetricasCampana id={c.id} iniciada={c.iniciada_at ?? null} />}
       <div className="mk-editor" style={{ marginTop: 16 }}>
@@ -321,7 +332,7 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
                 {editar && c.plantilla_id && c.plantilla && <> <button className="btn sm ghost" onClick={() => guardar({ recargar_plantilla: true })}>Traer de nuevo la plantilla</button></>}
               </div>
               <div className="small muted">Los links salen con etiquetas UTM (<code>utm_campaign={c.utm_campaign}</code>) para ver en Analytics qué visitas vinieron de este mail.</div>
-              {editar && <div className="row" style={{ gap: 8 }}><span className="grow" /><button className="btn primary" disabled={!sucio} onClick={() => guardar()}>Guardar</button></div>}
+              {editar && <div className="row" style={{ gap: 8 }}><span className="grow" /><button className="btn primary" disabled={!sucio || procesando} onClick={() => guardar()}>Guardar</button></div>}
             </div>
           </div>
           <Resultado c={c} />
@@ -338,7 +349,7 @@ function Detalle({ c, recargar }: { c: Campana; recargar: () => void }) {
 }
 
 // Los pasos: borrador → revisión → aprobada → programada → enviada, con el botón que corresponde ahora.
-function Pasos({ c, accion, abrir }: { c: Campana; accion: (a: string, ok: string) => void; abrir: (m: 'programar' | 'devolver') => void }) {
+function Pasos({ c, accion, abrir, pendiente }: { c: Campana; pendiente: boolean; accion: (a: string, ok: string) => void; abrir: (m: 'programar' | 'devolver') => void }) {
   const p = c.puede;
   const linea = (() => {
     switch (c.estado) {
@@ -355,10 +366,10 @@ function Pasos({ c, accion, abrir }: { c: Campana; accion: (a: string, ok: strin
   return (
     <div className="panel panel-body row wrap" style={{ gap: 8, alignItems: 'center' }}>
       <span className="grow small">{linea}</span>
-      {p.pedir_revision && <button className="btn primary" onClick={() => accion('revision', 'Pediste la revisión')}>Pedir revisión</button>}
-      {p.devolver && <button className="btn" onClick={() => abrir('devolver')}>Devolver con comentarios</button>}
-      {p.aprobar && <button className="btn primary" onClick={() => accion('aprobar', 'Campaña aprobada')}>Aprobar</button>}
-      {p.programar && <button className="btn primary" onClick={() => abrir('programar')}>Programar</button>}
+      {p.pedir_revision && <button disabled={pendiente} className="btn primary" onClick={() => accion('revision', 'Pediste la revisión')}>Pedir revisión</button>}
+      {p.devolver && <button disabled={pendiente} className="btn" onClick={() => abrir('devolver')}>Devolver con comentarios</button>}
+      {p.aprobar && <button disabled={pendiente} className="btn primary" onClick={() => accion('aprobar', 'Campaña aprobada')}>Aprobar</button>}
+      {p.programar && <button disabled={pendiente} className="btn primary" onClick={() => abrir('programar')}>Programar</button>}
       {p.desprogramar && <button className="btn" onClick={() => accion('desprogramar', 'Desprogramada')}>Desprogramar</button>}
       {p.pausar && <button className="btn" onClick={() => accion('pausar', 'Pausada')}>Pausar</button>}
       {p.reanudar && <button className="btn primary" onClick={() => accion('reanudar', 'Reanudada')}>Reanudar</button>}
@@ -380,29 +391,40 @@ function Resultado({ c }: { c: Campana }) {
         {c.modo === 'real' && e.enviado > 0 && <div>Entregados {n(e.entregados)} · rebotes duros {n(e.rebotes)} · marcaron spam {n(e.quejas)}
           <span className="muted"> (los rebotes y las quejas ya están en la supresión; las aperturas y los clics llegan con las métricas)</span></div>}
         {e.error > 0 && <div>SES no aceptó {n(e.error)}.</div>}
-        {e.dudoso > 0 && <div>{n(e.dudoso)} quedaron en duda: la corrida se cortó mientras salían y no se reintentan, para no mandarlos dos veces.</div>}
+        {e.dudoso > 0 && <div>{n(e.dudoso)} quedaron sin confirmación de SES y no se reintentan para evitar duplicados.</div>}
         {e.salteado > 0 && <div>Salteados al mandar: {Object.entries(e.salteados).map(([k, v]) => `${MOTIVO[k] ?? k} ${n(v)}`).join(' · ')}</div>}
         {c.resumen && <div className="muted">Al arrancar: {n(c.resumen.total)} en el segmento, {n(c.resumen.entran)} con mail que podía recibir
           {Object.entries(c.resumen.excluidos).filter(([, v]) => v).map(([k, v]) => ` · ${MOTIVO[k] ?? k} ${n(v)}`).join('')}.</div>}
         <div className="row wrap" style={{ gap: 6 }}>
           {chip('llegaron', 'Ver a quiénes')}
+          {e.entregados > 0 && chip('entregado', 'Ver entregados')}
+          {e.rebotes > 0 && chip('rebote', 'Ver rebotes')}
+          {e.quejas > 0 && chip('queja', 'Ver quejas')}
           {e.salteado > 0 && chip('salteado', 'Ver salteados')}
           {e.error > 0 && chip('error', 'Ver los que no aceptó')}
           {e.dudoso > 0 && chip('dudoso', 'Ver los dudosos')}
         </div>
-        {ver && <ListaEnvios id={c.id} estado={ver === 'llegaron' ? (c.modo === 'prueba' ? 'simulado' : 'enviado') : ver} />}
+        {ver && <ListaEnvios key={`${c.id}-${ver}`} id={c.id} estado={ver === 'llegaron' ? (c.modo === 'prueba' ? 'simulado' : 'enviado') : ver} />}
       </div>
     </div>
   );
 }
 
 function ListaEnvios({ id, estado }: { id: number; estado: string }) {
-  const res = useAsync(() => http<{ envios: Array<{ email: string; contact_id: number | null; name: string | null; motivo: string | null; error: string | null; rebote: string | null; queja_at: string | null }> }>('GET', `/marketing/campanas/${id}/envios?estado=${estado}&limite=200`), [id, estado]);
-  if (!res.data) return <Cargando chico />;
+  const [paginas, setPaginas] = useState([0]);
+  const despues = paginas[paginas.length - 1];
+  const res = useAsync(() => http<{ siguiente: number | null; envios: Array<{ email: string; contact_id: number | null; name: string | null; motivo: string | null; error: string | null; rebote: string | null; queja_at: string | null }> }>('GET', `/marketing/campanas/${id}/envios?estado=${estado}&limite=200&despues=${despues}`), [id, estado, despues]);
+  if (res.error) return <div role="alert">{res.error} <button className="btn sm" onClick={res.reload}>Reintentar</button></div>;
+  if (res.loading || !res.data) return <Cargando chico />;
+  const siguiente = res.data.siguiente;
   return (
     <ul style={{ margin: 0, paddingLeft: 18 }}>
       {res.data.envios.map((v) => <li key={v.email}>{v.contact_id ? <Link to={recordUrl('contact', v.contact_id)}>{v.name || v.email}</Link> : v.email} <span className="muted">{v.email}{v.motivo ? ` · ${MOTIVO[v.motivo] ?? v.motivo}` : ''}{v.error ? ` · ${v.error}` : ''}{v.rebote === 'Permanent' ? ' · rebotó' : ''}{v.queja_at ? ' · marcó spam' : ''}</span></li>)}
-      {res.data.envios.length === 200 && <li className="muted">Se muestran los primeros 200.</li>}
+      {(paginas.length > 1 || siguiente) && <li className="row wrap" style={{ gap: 8 }}>
+        <button className="btn sm" disabled={paginas.length === 1} onClick={() => setPaginas(paginas.slice(0, -1))}>Anterior</button>
+        Página {paginas.length}
+        <button className="btn sm" disabled={!siguiente} onClick={() => siguiente && setPaginas([...paginas, siguiente])}>Siguiente</button>
+      </li>}
     </ul>
   );
 }
@@ -496,16 +518,17 @@ function Programar({ c, onClose, onListo }: { c: Campana; onClose: () => void; o
   const esReal = real(c);
   const [confirmo, setConfirmo] = useState(false);
   const conteo = useAsync(() => (esReal ? http<Vista>('POST', `/marketing/campanas/${c.id}/vista-previa`, {}) : Promise.resolve(null)), [c.id, esReal]);
+  const listo = !esReal || (confirmo && !!conteo.data?.conteo?.entran && !conteo.data.errores.length);
   const ir = async (body: Record<string, unknown>) => {
     setGuardando(true);
-    try { await http('POST', `/marketing/campanas/${c.id}/programar`, { ...body, ...(esReal ? { confirmo_real: confirmo } : {}) }); toast('Campaña programada'); onListo(); }
+    try { await http('POST', `/marketing/campanas/${c.id}/programar`, { ...body, version: c.updated_at, ...(esReal ? { confirmo_real: confirmo } : {}) }); toast('Campaña programada'); onListo(); }
     catch (e) { toast((e as Error).message, true); setGuardando(false); }
   };
   return (
     <Modal title="Programar el envío" onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Cancelar</button>
-      <button className="btn" disabled={guardando || (esReal && !confirmo)} onClick={() => confirm('¿Arrancar ahora?') && ir({ ahora: true })}>Mandar ahora</button>
-      <button className="btn primary" disabled={guardando || !fecha || !hora || (esReal && !confirmo)} onClick={() => ir({ fecha: `${fecha} ${hora}` })}>Programar</button>
+      <button className="btn" disabled={guardando || !listo} onClick={() => confirm('¿Arrancar ahora?') && ir({ ahora: true })}>Mandar ahora</button>
+      <button className="btn primary" disabled={guardando || !fecha || !hora || !listo} onClick={() => ir({ fecha: `${fecha} ${hora}` })}>Programar</button>
     </>}>
       <div className="row wrap" style={{ gap: 10 }}>
         <label className="field">Día<input className="input" type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} /></label>
@@ -513,9 +536,11 @@ function Programar({ c, onClose, onListo }: { c: Campana; onClose: () => void; o
       </div>
       {!esReal && <p className="small muted">En modo prueba no sale ningún mail: se simula.</p>}
       {esReal && <div className="panel panel-body small mk-avisos" style={{ marginTop: 12 }}>
-        <b>Sale de verdad.</b> {conteo.data?.conteo ? <>Hoy le llega a <b>{n(conteo.data.conteo.entran)}</b> {conteo.data.conteo.entran === 1 ? 'contacto' : 'contactos'}. </> : null}
+        <b>Sale de verdad.</b> {conteo.error && <p role="alert">{conteo.error}</p>}
+        {conteo.data?.errores.map((error) => <p key={error} role="alert">{error}</p>)}
+        {conteo.data?.conteo ? <>Hoy le llega a <b>{n(conteo.data.conteo.entran)}</b> {conteo.data.conteo.entran === 1 ? 'contacto' : 'contactos'}. </> : null}
         Arranca a la hora elegida (con «Mandar ahora», en los próximos 5 minutos) y sale de a poco, a la tasa y con el tope por día de Marketing → Envío.
-        <label className="row" style={{ gap: 8, marginTop: 8 }}><input type="checkbox" checked={confirmo} onChange={(e) => setConfirmo(e.target.checked)} />Confirmo que esta campaña sale de verdad</label>
+        <label className="row" style={{ gap: 8, marginTop: 8 }}><input type="checkbox" disabled={!conteo.data?.conteo?.entran || !!conteo.data.errores.length} checked={confirmo} onChange={(e) => setConfirmo(e.target.checked)} />Confirmo que esta campaña sale de verdad</label>
       </div>}
     </Modal>
   );
@@ -543,7 +568,7 @@ function Prueba({ c, onClose }: { c: Campana; onClose: () => void }) {
   const ir = async () => {
     setMandando(true);
     try {
-      const r = await http<{ enviados: string[] }>('POST', `/marketing/campanas/${c.id}/prueba`, { emails: emails.split(/[\s,;]+/).filter(Boolean), contact_id: contacto?.id });
+      const r = await http<{ enviados: string[] }>('POST', `/marketing/campanas/${c.id}/prueba`, { version: c.updated_at, emails: emails.split(/[\s,;]+/).filter(Boolean), contact_id: contacto?.id });
       toast(`Prueba mandada a ${r.enviados.join(', ')}`); onClose();
     } catch (e) { toast((e as Error).message, true); setMandando(false); }
   };

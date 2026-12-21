@@ -7,7 +7,7 @@ import { pendientesDeRespuesta } from './darwin';
 import { assertActividadVisible } from './alcance';
 import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos';
 import { borradorMail, mandarMail, paraDeTarea, type Tarea } from './bandejaMail';
-import { anotarPasada, avisosDe, cargarAvisos, cerrarAviso, decididosDe, delegados, delegarAviso, delegarRegistro, deshacerDelegado, elegirAviso, enManosDe, esAviso, pasadaDe, posponerAviso, QUE_LO_HAGA, tareaDelAviso } from './bandejaAvisos';
+import { textoAMano, anotarPasada, avisosDe, cargarAvisos, cerrarAviso, decididosDe, delegados, delegarAviso, delegarRegistro, deshacerDelegado, elegirAviso, enManosDe, esAviso, pasadaDe, posponerAviso, QUE_LO_HAGA, tareaDelAviso } from './bandejaAvisos';
 import { negociosFrenados, plata } from './bandejaPlata';
 import { llamarApi } from './mcpPuente';
 import { borradorWhatsApp, conversacionPendiente, fueraDeVentana, mandarWhatsAppPendiente, resumenDarwin } from './bandejaWhatsapp';
@@ -22,7 +22,8 @@ export type Semaforo = 'rojo' | 'amarillo' | 'verde';
 export type AccionClave = 'whatsapp' | 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir' | 'seguimiento' | 'cierre' | 'claude';
 // `hace` dice quién hace la opción elegida de un aviso, para el ícono del botón (pedido de Ro del 21/12/2026): «claude» la
 // hace su Claude en la próxima pasada, «hub» la hace el Hub al tocar (mover un negocio), «nada» es dejarlo como está.
-export interface Accion { clave: AccionClave; etiqueta: string; link?: string; opcion?: number; hace?: 'claude' | 'hub' | 'nada' }
+// `confirmar`: lo que no se deshace (facturar, emitir): la app lo pregunta una vez antes de pasárselo a su Claude.
+export interface Accion { clave: AccionClave; etiqueta: string; link?: string; opcion?: number; hace?: 'claude' | 'hub' | 'nada'; confirmar?: string }
 export interface ItemBandeja {
   clave: string;
   tipo: 'tarea' | 'whatsapp' | 'aviso' | 'negocio';
@@ -91,6 +92,7 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
   // escribir libre (24 horas desde el último mensaje del cliente), Claude deja la respuesta escrita y sale por Darwin.
   const wa = await pendientesDeRespuesta(db, user, 1, user.id);
   for (const p of wa.pendientes as Array<Record<string, any>>) {
+    if (delegadas.has(`whatsapp:${p.conversation_id}`)) continue;
     const huella = String(p.ultima_respuesta_cliente);
     const horas = Math.round((Date.now() - Date.parse(huella)) / 3600_000);
     const espera = horas >= 48 ? plural(Math.floor(horas / 24), 'día', 'días') : plural(horas, 'hora', 'horas');
@@ -98,6 +100,9 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
     const fuera = fueraDeVentana({ ultima_respuesta_cliente: huella });
     const tema = await resumenDarwin(db, String(p.conversation_id)).catch(() => null);
     const abrir: Accion = { clave: 'abrir', etiqueta: 'Abrir en Darwin', link: p.link || undefined };
+    // Pasadas las 24 horas, WhatsApp solo deja mandar una plantilla: igual lo resuelve su Claude (la plantilla de Darwin o un
+    // mail, para aprobar), en vez de mandar a la persona a Darwin (pedido de Ro del 21/12/2026).
+    const delegar: Accion = { clave: 'claude', etiqueta: QUE_LO_HAGA };
     items.push({
       clave: `whatsapp:${p.conversation_id}`, tipo: 'whatsapp', semaforo: horas >= 4 ? 'rojo' : 'amarillo',
       titulo: `${quien} espera respuesta`,
@@ -105,9 +110,9 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
       deduccion: tema ?? undefined,
       vence_at: huella, link: p.link || null,
       registro: p.contact_id ? { id: p.contact_id, type: 'contact', name: p.contacto ?? quien } : null,
-      acciones: fuera ? (p.link ? [abrir] : []) : [{ clave: 'whatsapp', etiqueta: `Contestarle a ${String(quien).split(' ')[0]}` }, ...(p.link ? [abrir] : [])],
-      recomendada: fuera ? 'abrir' : 'whatsapp',
-      recomendacion: fuera ? 'Pasaron más de 24 horas: WhatsApp solo deja mandar una plantilla desde Darwin'
+      acciones: fuera ? [delegar, ...(p.link ? [abrir] : [])] : [{ clave: 'whatsapp', etiqueta: `Contestarle a ${String(quien).split(' ')[0]}` }, ...(p.link ? [abrir] : [])],
+      recomendada: fuera ? 'claude' : 'whatsapp',
+      recomendacion: fuera ? `Pasaron más de 24 horas: Claude lee la charla y te deja para aprobar la plantilla de Darwin o un mail a ${String(quien).split(' ')[0]}`
         : `Claude le contesta a ${String(quien).split(' ')[0]}; lo mirás y sale por WhatsApp`,
       orden: Date.parse(huella),
     });
@@ -248,21 +253,31 @@ bandejaApi.post('/bandeja/elegir', async (c) => {
 });
 
 // «Que lo haga Claude»: un aviso o una tarea queda para que la haga el Claude de la persona en su próxima pasada (`decididos`).
+// Con `texto` («Otra cosa…»), lo que la persona escribió a mano: su Claude hace eso en vez de lo que proponía la tarjeta.
 bandejaApi.post('/bandeja/delegar', async (c) => {
-  const body = await c.req.json<{ clave?: string }>().catch(() => ({} as { clave?: string }));
+  const body = await c.req.json<{ clave?: string; texto?: unknown }>().catch(() => ({} as { clave?: string; texto?: unknown }));
   const ctx = c.get('ctx');
-  if (esAviso(body.clave)) return c.json(await delegarAviso(c.env.DB, ctx, body.clave));
+  const texto = textoAMano(body.texto);
+  if (esAviso(body.clave)) return c.json(await delegarAviso(c.env.DB, ctx, body.clave, texto));
   canWrite(ctx);
+  const wa = typeof body.clave === 'string' ? /^whatsapp:(.+)$/.exec(body.clave) : null;
+  if (wa) {
+    // Solo una charla que espera respuesta de la persona (la misma lista que arma la bandeja).
+    const p = ((await pendientesDeRespuesta(c.env.DB, ctx.user, 1, ctx.user.id)).pendientes as Array<Record<string, any>>)
+      .find((x) => String(x.conversation_id) === wa[1]);
+    if (!p) throw new HttpError(404, 'Esa charla no está entre las tuyas que esperan respuesta.');
+    return c.json(await delegarRegistro(c.env.DB, ctx, 'whatsapp', body.clave!, `Contestarle a ${p.contacto || p.titulo || 'un cliente'} por WhatsApp`, String(p.link ?? ''), texto));
+  }
   const neg = typeof body.clave === 'string' ? /^negocio:(\d+)$/.exec(body.clave) : null;
   if (neg) {
     // Con los permisos de la pantalla: si no lo puede ver, no lo puede delegar.
     const deal = await llamarApi(c.env, ctx, c.executionCtx, 'GET', `/records/deal/${neg[1]}`);
     const nombre = String(deal?.record?.name ?? deal?.record?.props?.dealname ?? 'Negocio');
-    return c.json(await delegarRegistro(c.env.DB, ctx, 'frenado', body.clave!, nombre, `/deals/${neg[1]}`));
+    return c.json(await delegarRegistro(c.env.DB, ctx, 'frenado', body.clave!, nombre, `/deals/${neg[1]}`, texto));
   }
   const id = tareaDe(body.clave);
   const t = await tareaPropia(c.env.DB, ctx, id);
-  return c.json(await delegarRegistro(c.env.DB, ctx, 'tarea', `tarea:${id}`, (t as { subject?: string | null } | null)?.subject ?? 'Tarea sin título', `/tasks?tarea=${id}`));
+  return c.json(await delegarRegistro(c.env.DB, ctx, 'tarea', `tarea:${id}`, (t as { subject?: string | null } | null)?.subject ?? 'Tarea sin título', `/tasks?tarea=${id}`, texto));
 });
 
 bandejaApi.post('/bandeja/descartar', async (c) => {

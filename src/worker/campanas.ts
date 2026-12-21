@@ -99,9 +99,27 @@ async function fila(db: D1Database, id: number) {
   return r;
 }
 
-const evento = (db: D1Database, id: number, accion: string, user: number | null, detalle?: unknown) =>
-  db.prepare('INSERT INTO mk_campana_eventos (campana_id, accion, detalle, user_id) VALUES (?, ?, ?, ?)')
+const evento = (db: D1Database, id: number, accion: string, user: number | null, detalle?: unknown, siCambio = false) =>
+  db.prepare(`INSERT INTO mk_campana_eventos (campana_id, accion, detalle, user_id) SELECT ?, ?, ?, ? ${siCambio ? 'WHERE changes() = 1' : ''}`)
     .bind(id, accion, detalle == null ? null : typeof detalle === 'string' ? detalle : JSON.stringify(detalle), user);
+
+function exigirVersion(c: FilaCampana, version?: string) {
+  if (version !== undefined && version !== c.updated_at) throw new HttpError(409, 'La campaña cambió. Actualizá la pantalla y revisala de nuevo.');
+}
+
+// El contenido podría cambiar mientras se valida la audiencia. El evento depende del UPDATE
+// anterior dentro del mismo batch. Una acción sobre una versión vieja no deja un evento falso.
+async function transicion(db: D1Database, c: FilaCampana, ctx: Ctx, sets: string, args: unknown[], accion: string, detalle: unknown, vuelve = false) {
+  const [r] = await db.batch([
+    db.prepare(`UPDATE mk_campanas SET ${sets} WHERE id = ? AND estado = ? AND updated_at = ? AND archivado_at IS NULL`)
+      .bind(...args, c.id, c.estado, c.updated_at),
+    evento(db, c.id, accion, ctx.user.id, detalle, true),
+    ...(vuelve ? [evento(db, c.id, 'volvio_a_revision', ctx.user.id, 'Se cambió después de aprobada', true)] : []),
+    ...(accion === 'cancelada' ? [db.prepare(`UPDATE mk_envios SET estado = 'cancelado', procesado_at = ?
+      WHERE campana_id = ? AND estado = 'pendiente' AND changes() = 1`).bind(new Date().toISOString(), c.id)] : []),
+  ]);
+  if (!r.meta.changes) throw new HttpError(409, 'La campaña cambió durante la operación. Volvé a revisarla.');
+}
 
 async function remitente(db: D1Database, userId: number | null) {
   if (!userId) return 'Formas';
@@ -222,7 +240,7 @@ async function contenidoDePlantilla(db: D1Database, plantillaId: unknown) {
   return p;
 }
 
-export interface CuerpoCampana { nombre?: string; plantilla_id?: unknown; segmento_id?: unknown; tema?: unknown; remitente_user_id?: unknown;
+export interface CuerpoCampana { version?: string; nombre?: string; plantilla_id?: unknown; segmento_id?: unknown; tema?: unknown; remitente_user_id?: unknown;
   asunto?: string; preheader?: string; recargar_plantilla?: boolean }
 
 export async function crearCampana(db: D1Database, ctx: Ctx, body: CuerpoCampana) {
@@ -263,6 +281,7 @@ export async function duplicarCampana(db: D1Database, ctx: Ctx, id: number) {
 export async function cambiarCampana(db: D1Database, ctx: Ctx, id: number, body: CuerpoCampana) {
   asegurarArmar(ctx.user);
   const c = await fila(db, id);
+  exigirVersion(c, body.version);
   if (!EDITABLE.includes(c.estado)) throw new HttpError(409, 'Una campaña que ya arrancó no se cambia: se puede pausar, cancelar o duplicar.');
   const cambios: Record<string, unknown> = {};
   if (body.nombre !== undefined) {
@@ -287,11 +306,7 @@ export async function cambiarCampana(db: D1Database, ctx: Ctx, id: number, body:
   if (vuelve) sets.push("estado = 'en_revision'", 'aprobada_por = NULL', 'aprobada_at = NULL', 'programada_para = NULL', 'programada_por = NULL');
   const ts = new Date().toISOString();
   const detalle = Object.fromEntries(Object.keys(cambios).map((k) => [k, k === 'bloques' ? 'contenido de la plantilla' : cambios[k]]));
-  await db.batch([
-    db.prepare(`UPDATE mk_campanas SET ${sets.join(', ')}, updated_by = ?, updated_at = ? WHERE id = ?`).bind(...vals, ctx.user.id, ts, id),
-    evento(db, id, 'cambiada', ctx.user.id, detalle),
-    ...(vuelve ? [evento(db, id, 'volvio_a_revision', ctx.user.id, 'Se cambió después de aprobada')] : []),
-  ]);
+  await transicion(db, c, ctx, `${sets.join(', ')}, updated_by = ?, updated_at = ?`, [...vals, ctx.user.id, ts], 'cambiada', detalle, vuelve);
   return verCampana(db, ctx, id);
 }
 
@@ -367,10 +382,11 @@ export async function vistaPreviaCampana(db: D1Database, ctx: Ctx, origin: strin
 }
 
 // Prueba (CAM-02): el mail tal cual, a casillas de Formas, con los datos de un contacto real si se elige uno.
-export async function mandarPrueba(env: Env, ctx: Ctx, origin: string, id: number, body: { emails?: unknown[]; contact_id?: number }) {
+export async function mandarPrueba(env: Env, ctx: Ctx, origin: string, id: number, body: { version?: string; emails?: unknown[]; contact_id?: number }) {
   asegurarArmar(ctx.user);
   const db = env.DB;
   const c = await fila(db, id);
+  exigirVersion(c, body.version);
   const emails = [...new Set((body.emails?.length ? body.emails : [ctx.user.email]).map(normEmail).filter(Boolean))];
   if (emails.length > MAX_PRUEBAS) throw new HttpError(400, `Hasta ${MAX_PRUEBAS} casillas por prueba.`);
   const deFormas = (e: string) => DOMINIOS_FORMAS.includes(e.split('@')[1] ?? '');
@@ -397,32 +413,30 @@ function exigir(c: FilaCampana, ...estados: EstadoCampana[]) {
   if (!estados.includes(c.estado)) throw new HttpError(409, `La campaña está ${c.estado.replace('_', ' ')}.`);
 }
 
-export async function pedirRevision(db: D1Database, ctx: Ctx, origin: string, id: number) {
+export async function pedirRevision(db: D1Database, ctx: Ctx, origin: string, id: number, version?: string) {
   asegurarArmar(ctx.user);
   const c = await fila(db, id);
+  exigirVersion(c, version);
   exigir(c, 'borrador');
   const ctl = await controles(db, ctx, origin, c);
   if (ctl.errores.length) throw new HttpError(400, ctl.errores.join(' '));
   const ts = new Date().toISOString();
-  await db.batch([
-    db.prepare("UPDATE mk_campanas SET estado = 'en_revision', revision_por = ?, revision_at = ?, updated_at = ? WHERE id = ?").bind(ctx.user.id, ts, ts, id),
-    evento(db, id, 'pidio_revision', ctx.user.id, { entran: ctl.conteo?.entran ?? 0 }),
-  ]);
+  await transicion(db, c, ctx, "estado = 'en_revision', revision_por = ?, revision_at = ?, updated_at = ?", [ctx.user.id, ts, ts],
+    'pidio_revision', { entran: ctl.conteo?.entran ?? 0 });
   return verCampana(db, ctx, id);
 }
 
-export async function aprobar(db: D1Database, ctx: Ctx, origin: string, id: number) {
+export async function aprobar(db: D1Database, ctx: Ctx, origin: string, id: number, version?: string) {
   asegurarArmar(ctx.user);
   const c = await fila(db, id);
+  exigirVersion(c, version);
   exigir(c, 'en_revision');
   if (!puedeAprobar(ctx.user, c)) throw new HttpError(403, 'La aprueba otra persona: no quien la armó, la cambió o pidió la revisión (salvo quien tenga «Aprueba sus propias campañas»).');
   const ctl = await controles(db, ctx, origin, c);
   if (ctl.errores.length) throw new HttpError(400, ctl.errores.join(' '));
   const ts = new Date().toISOString();
-  await db.batch([
-    db.prepare("UPDATE mk_campanas SET estado = 'aprobada', aprobada_por = ?, aprobada_at = ?, updated_at = ? WHERE id = ?").bind(ctx.user.id, ts, ts, id),
-    evento(db, id, 'aprobada', ctx.user.id, { entran: ctl.conteo?.entran ?? 0, ...(esPropia(ctx.user, c) ? { propia: true } : {}) }),
-  ]);
+  await transicion(db, c, ctx, "estado = 'aprobada', aprobada_por = ?, aprobada_at = ?, updated_at = ?", [ctx.user.id, ts, ts],
+    'aprobada', { entran: ctl.conteo?.entran ?? 0, ...(esPropia(ctx.user, c) ? { propia: true } : {}) });
   return verCampana(db, ctx, id);
 }
 
@@ -433,17 +447,16 @@ export async function devolver(db: D1Database, ctx: Ctx, id: number, body: { mot
   const motivo = String(body.motivo ?? '').trim().slice(0, 500);
   if (!motivo) throw new HttpError(400, 'Contá qué hay que cambiar.');
   const ts = new Date().toISOString();
-  await db.batch([
-    db.prepare("UPDATE mk_campanas SET estado = 'borrador', revision_por = NULL, revision_at = NULL, updated_at = ? WHERE id = ?").bind(ts, id),
-    evento(db, id, 'devuelta', ctx.user.id, motivo),
-  ]);
+  await transicion(db, c, ctx, "estado = 'borrador', revision_por = NULL, revision_at = NULL, updated_at = ?", [ts],
+    'devuelta', motivo);
   return verCampana(db, ctx, id);
 }
 
-export async function programar(env: Env, ctx: Ctx, origin: string, id: number, body: { fecha?: string; ahora?: boolean; confirmo_real?: boolean }) {
+export async function programar(env: Env, ctx: Ctx, origin: string, id: number, body: { version?: string; fecha?: string; ahora?: boolean; confirmo_real?: boolean }) {
   asegurarArmar(ctx.user);
   const db = env.DB;
   const c = await fila(db, id);
+  exigirVersion(c, body.version);
   exigir(c, 'aprobada');
   // Parte 6: con el envío real prendido, la campaña sale de verdad. Se pide confirmarlo (en la pantalla y en Claude).
   const cfg = await leerEnvio(db);
@@ -459,11 +472,8 @@ export async function programar(env: Env, ctx: Ctx, origin: string, id: number, 
   if (Date.parse(cuando) > ahora + 90 * 86400_000) throw new HttpError(400, 'Se programa hasta 90 días para adelante.');
   const ctl = await controles(db, ctx, origin, c);
   if (ctl.errores.length) throw new HttpError(400, ctl.errores.join(' '));
-  await db.batch([
-    db.prepare("UPDATE mk_campanas SET estado = 'programada', modo = ?, programada_para = ?, programada_por = ?, updated_at = ? WHERE id = ?")
-      .bind(modo, cuando, ctx.user.id, new Date().toISOString(), id),
-    evento(db, id, 'programada', ctx.user.id, { para: cuando, modo }),
-  ]);
+  await transicion(db, c, ctx, "estado = 'programada', modo = ?, programada_para = ?, programada_por = ?, updated_at = ?",
+    [modo, cuando, ctx.user.id, new Date().toISOString()], 'programada', { para: cuando, modo });
   // «Ahora» en modo prueba: arranca en el momento (es solo la base de datos); lo que no entre en este lote sigue en el cron.
   // En modo real lo arranca el cron de marketing (cada 5 minutos), que es el que respeta la tasa y el tope del día.
   if (body.ahora && modo === 'prueba') await correrCampanas(env, { id });
@@ -475,12 +485,7 @@ async function pasar(db: D1Database, ctx: Ctx, id: number, de: EstadoCampana[], 
   const c = await fila(db, id);
   exigir(c, ...de);
   const ts = new Date().toISOString();
-  await db.batch([
-    db.prepare(`UPDATE mk_campanas SET estado = ?, ${[...extra, 'updated_at = ?'].join(', ')} WHERE id = ?`).bind(a, ts, id),
-    evento(db, id, accion, ctx.user.id),
-    // Cancelar: lo que no salió, no sale (CAM-07).
-    ...(a === 'cancelada' ? [db.prepare("UPDATE mk_envios SET estado = 'cancelado', procesado_at = ? WHERE campana_id = ? AND estado = 'pendiente'").bind(ts, id)] : []),
-  ]);
+  await transicion(db, c, ctx, `estado = ?, ${[...extra, 'updated_at = ?'].join(', ')}`, [a, ts], accion, null);
   return verCampana(db, ctx, id);
 }
 export const desprogramar = (db: D1Database, ctx: Ctx, id: number) => pasar(db, ctx, id, ['programada'], 'aprobada', 'desprogramada', ['programada_para = NULL', 'programada_por = NULL']);
@@ -524,19 +529,21 @@ async function iniciar(db: D1Database, c: FilaCampana) {
 // Las sentencias del arranque, en orden, para un solo db.batch: limpiar una lista vieja que no salió, la lista nueva, el
 // estado y el evento «arranco» (con cuántos entraron, contados de la lista recién guardada). El evento se anota solo si
 // esta corrida fue la que la arrancó.
-export function sqlArranque(db: D1Database, c: Pick<FilaCampana, 'id' | 'modo'>, ts: string, base: string, binds: unknown[]) {
+export function sqlArranque(db: D1Database, c: Pick<FilaCampana, 'id' | 'modo' | 'updated_at'>, ts: string, base: string, binds: unknown[]) {
   return [
     // Si quedó una lista de un arranque que no terminó (o de antes de desprogramarla), se arma de nuevo con el segmento de
     // ahora: una campaña que sigue «programada» nunca mandó nada, así que esos pendientes no salieron a nadie.
     db.prepare(`DELETE FROM mk_envios WHERE campana_id = ? AND estado = 'pendiente' AND procesado_at IS NULL
-      AND EXISTS (SELECT 1 FROM mk_campanas WHERE id = ? AND estado = 'programada')`).bind(c.id, c.id),
+      AND EXISTS (SELECT 1 FROM mk_campanas WHERE id = ? AND estado = 'programada' AND updated_at = ?)`).bind(c.id, c.id, c.updated_at),
     db.prepare(`INSERT OR IGNORE INTO mk_envios (campana_id, email, contact_id, created_at)
-      SELECT ?, em, MIN(id), ? FROM (${base}) WHERE motivo = 'entra' GROUP BY em`).bind(c.id, ts, ...binds),
-    db.prepare("UPDATE mk_campanas SET estado = 'enviando', iniciada_at = ?, updated_at = ? WHERE id = ? AND estado = 'programada'")
-      .bind(ts, ts, c.id),
+      SELECT ?, em, MIN(id), ? FROM (${base}) WHERE motivo = 'entra'
+        AND EXISTS (SELECT 1 FROM mk_campanas WHERE id = ? AND estado = 'programada' AND updated_at = ?)
+      GROUP BY em`).bind(c.id, ts, ...binds, c.id, c.updated_at),
+    db.prepare("UPDATE mk_campanas SET estado = 'enviando', iniciada_at = ?, updated_at = ? WHERE id = ? AND estado = 'programada' AND updated_at = ?")
+      .bind(ts, ts, c.id, c.updated_at),
     db.prepare(`INSERT INTO mk_campana_eventos (campana_id, accion, detalle, user_id)
       SELECT ?, 'arranco', json_object('entran', (SELECT COUNT(*) FROM mk_envios WHERE campana_id = ?), 'modo', ?), NULL
-      WHERE EXISTS (SELECT 1 FROM mk_campanas WHERE id = ? AND iniciada_at = ?)`).bind(c.id, c.id, c.modo, c.id, ts),
+      WHERE changes() = 1`).bind(c.id, c.id, c.modo),
   ];
 }
 
@@ -552,6 +559,7 @@ async function procesar(db: D1Database, c: FilaCampana, tope: number) {
   const contados = c.modo === 'real' ? "('enviado', 'enviando')" : "('enviado', 'simulado')";
   await db.batch([
     db.prepare(`UPDATE mk_envios AS v SET procesado_at = ?, motivo = CASE
+        WHEN NOT EXISTS (SELECT 1 FROM records r WHERE r.id = v.contact_id AND r.archived = 0 AND lower(trim(r.email)) = v.email) THEN 'sin_permiso'
         WHEN EXISTS (SELECT 1 FROM mk_supresion s WHERE s.email = v.email) THEN 'suprimido'
         WHEN (SELECT e.estado FROM mk_estado e WHERE e.contact_id = v.contact_id) = 'pausa' THEN 'pausa'
         WHEN COALESCE((SELECT e.estado FROM mk_estado e WHERE e.contact_id = v.contact_id), 'sin_permiso') != 'puede_recibir' THEN 'sin_permiso'
@@ -570,11 +578,12 @@ async function terminarSiListo(db: D1Database, id: number) {
   if (queda) return false;
   const ts = new Date().toISOString();
   const e = await envios(db, id);
-  await db.batch([
+  const [fin] = await db.batch([
     db.prepare("UPDATE mk_campanas SET estado = 'enviada', terminada_at = ?, updated_at = ? WHERE id = ? AND estado = 'enviando'").bind(ts, ts, id),
-    evento(db, id, 'terminada', null, { llegaron: e.simulado + e.enviado, salteados: e.salteados }),
+    db.prepare(`INSERT INTO mk_campana_eventos (campana_id, accion, detalle)
+      SELECT ?, 'terminada', ? WHERE changes() = 1`).bind(id, JSON.stringify({ llegaron: e.simulado + e.enviado, salteados: e.salteados })),
   ]);
-  return true;
+  return !!fin.meta.changes;
 }
 
 // ---------- El envío real (parte 6) ----------
@@ -621,7 +630,7 @@ async function frenar(db: D1Database, id: number, motivo: string) {
   const ts = new Date().toISOString();
   await db.batch([
     db.prepare("UPDATE mk_campanas SET estado = 'pausada', updated_at = ? WHERE id = ? AND estado = 'enviando'").bind(ts, id),
-    evento(db, id, 'frenada', null, motivo),
+    evento(db, id, 'frenada', null, motivo, true),
   ]);
 }
 
@@ -662,58 +671,69 @@ async function procesarReal(env: Env, c: FilaCampana, tope: number, plan: Plan, 
   const db = env.DB;
   const n = Math.min(LOTE_REAL, plan.quedan);
   if (n <= 0 || Date.now() >= plan.hasta) return 0;
-  const { results } = await db.prepare("SELECT id FROM mk_envios WHERE campana_id = ? AND estado = 'pendiente' ORDER BY id LIMIT ?").bind(c.id, n).all<{ id: number }>();
+  const { results } = await db.prepare("SELECT id, contact_id FROM mk_envios WHERE campana_id = ? AND estado = 'pendiente' ORDER BY id LIMIT ?")
+    .bind(c.id, n).all<{ id: number; contact_id: number }>();
   if (!results.length) return 0;
-  const ids = JSON.stringify(results.map((r) => r.id));
-  const ts = new Date().toISOString();
-  const hace7 = new Date(Date.now() - 7 * 86400_000).toISOString();
-  await db.batch([
-    db.prepare(`UPDATE mk_envios AS v SET procesado_at = ?, motivo = CASE
-        WHEN EXISTS (SELECT 1 FROM mk_supresion s WHERE s.email = v.email) THEN 'suprimido'
-        WHEN (SELECT e.estado FROM mk_estado e WHERE e.contact_id = v.contact_id) = 'pausa' THEN 'pausa'
-        WHEN COALESCE((SELECT e.estado FROM mk_estado e WHERE e.contact_id = v.contact_id), 'sin_permiso') != 'puede_recibir' THEN 'sin_permiso'
-        WHEN ? IS NOT NULL AND NOT EXISTS (SELECT 1 FROM mk_estado e, json_each(COALESCE(e.temas, '[]')) j WHERE e.contact_id = v.contact_id AND j.value = ?) THEN 'sin_tema'
-        WHEN (SELECT COUNT(*) FROM mk_envios w WHERE w.email = v.email AND w.campana_id != v.campana_id AND w.estado IN ('enviado', 'enviando') AND w.procesado_at >= ?) >= ? THEN 'tope'
-        ELSE NULL END
-      WHERE v.id IN (SELECT value FROM json_each(?)) AND v.estado = 'pendiente'`).bind(ts, c.tema, c.tema, hace7, tope, ids),
-    db.prepare(`UPDATE mk_envios SET estado = CASE WHEN motivo IS NULL THEN 'enviando' ELSE 'salteado' END, enviado_at = CASE WHEN motivo IS NULL THEN ? END
-      WHERE id IN (SELECT value FROM json_each(?)) AND estado = 'pendiente' AND procesado_at = ?`).bind(ts, ids, ts),
-  ]);
-  const { results: tomados } = await db.prepare("SELECT id, email, contact_id FROM mk_envios WHERE id IN (SELECT value FROM json_each(?)) AND estado = 'enviando' AND procesado_at = ?")
-    .bind(ids, ts).all<{ id: number; email: string; contact_id: number | null }>();
-  const datos = await datosDeContactos(db, tomados.map((t) => t.contact_id).filter((x): x is number => !!x));
-  const enviados: { id: number; mensaje: string }[] = [];
-  const errores: { id: number; error: string }[] = [];
-  const devolver: number[] = [];
-  for (let i = 0; i < tomados.length; i += plan.porSegundo) {
-    const tanda = tomados.slice(i, i + plan.porSegundo);
-    // Sin tiempo, sin cupo o con SES frenando: lo que falta vuelve a la fila para la próxima corrida.
-    if (plan.parar || Date.now() >= plan.hasta || plan.quedan <= 0) { devolver.push(...tanda.map((t) => t.id)); continue; }
+  const datos = await datosDeContactos(db, results.map((v) => v.contact_id).filter(Boolean));
+  let tomados = 0;
+  for (let i = 0; i < results.length && !plan.parar && Date.now() < plan.hasta; i += plan.porSegundo) {
     const inicio = Date.now();
-    await Promise.all(tanda.map(async (t) => {
-      if (plan.parar || plan.quedan <= 0) { devolver.push(t.id); return; }
+    const ids = JSON.stringify(results.slice(i, i + plan.porSegundo).map((r) => r.id));
+    const ts = new Date(inicio).toISOString();
+    const hace7 = new Date(inicio - 7 * 86400_000).toISOString();
+    // Solo reservar los que salen ahora. La pausa, el apagado, la baja y el permiso
+    // se leen en la misma transacción que los toma, después de la espera de tasa.
+    const [reserva, enviadosAhora] = await db.batch([
+      db.prepare(`UPDATE mk_envios AS v SET procesado_at = ?, motivo = CASE
+          WHEN NOT EXISTS (SELECT 1 FROM records r WHERE r.id = v.contact_id AND r.archived = 0 AND lower(trim(r.email)) = v.email) THEN 'sin_permiso'
+          WHEN EXISTS (SELECT 1 FROM mk_supresion s WHERE s.email = v.email) THEN 'suprimido'
+          WHEN (SELECT e.estado FROM mk_estado e WHERE e.contact_id = v.contact_id) = 'pausa' THEN 'pausa'
+          WHEN COALESCE((SELECT e.estado FROM mk_estado e WHERE e.contact_id = v.contact_id), 'sin_permiso') != 'puede_recibir' THEN 'sin_permiso'
+          WHEN ? IS NOT NULL AND NOT EXISTS (SELECT 1 FROM mk_estado e, json_each(COALESCE(e.temas, '[]')) j WHERE e.contact_id = v.contact_id AND j.value = ?) THEN 'sin_tema'
+          WHEN (SELECT COUNT(*) FROM mk_envios w WHERE w.email = v.email AND w.campana_id != v.campana_id AND w.estado IN ('enviado', 'enviando', 'dudoso') AND w.procesado_at >= ?) >= ? THEN 'tope'
+          ELSE NULL END
+        WHERE v.id IN (SELECT value FROM json_each(?)) AND v.estado = 'pendiente'
+          AND EXISTS (SELECT 1 FROM mk_campanas WHERE id = ? AND estado = 'enviando' AND archivado_at IS NULL)
+          AND EXISTS (SELECT 1 FROM settings WHERE key = 'mk_envio' AND json_extract(value, '$.activo') = 1)`)
+        .bind(ts, c.tema, c.tema, hace7, tope, ids, c.id),
+      db.prepare(`UPDATE mk_envios SET estado = CASE WHEN motivo IS NULL THEN 'enviando' ELSE 'salteado' END, enviado_at = CASE WHEN motivo IS NULL THEN ? END
+        WHERE id IN (SELECT value FROM json_each(?)) AND estado = 'pendiente' AND procesado_at = ?
+        RETURNING id, email, contact_id, estado`).bind(ts, ids, ts),
+    ]);
+    if (!reserva.meta.changes) break;
+    tomados += reserva.meta.changes;
+    const tanda = (enviadosAhora.results as Array<{ id: number; email: string; contact_id: number; estado: string }>)
+      .filter((r) => r.estado === 'enviando');
+    if (!tanda.length) continue;
+    const guardar = await Promise.all(tanda.map(async (t) => {
       plan.quedan--;
+      // Un rechazo o una entrega de SNS puede haberse registrado mientras SES respondía.
+      const actual = "WHERE id = ? AND estado = 'enviando' AND procesado_at = ?";
       try {
-        const m = await mail.para(t.id, t.email, datos.get(t.contact_id ?? 0) ?? {});
-        enviados.push({ id: t.id, mensaje: await mandarSes(env, plan.cfg, m) });
+        const m = await mail.para(t.id, t.email, datos.get(t.contact_id) ?? {});
+        const mensaje = await mandarSes(env, plan.cfg, m);
+        return db.prepare(`UPDATE mk_envios SET estado = 'enviado', mensaje_id = ? ${actual}`).bind(mensaje, t.id, ts);
       } catch (e) {
+        const mensaje = (e as Error).message.slice(0, 500);
+        if (e instanceof ErrorSes && e.incierto) {
+          plan.parar ??= 'Sin confirmación de SES. Revisá los envíos dudosos antes de volver a mandar.';
+          return db.prepare(`UPDATE mk_envios SET estado = 'dudoso', error = ? ${actual}`).bind(mensaje, t.id, ts);
+        }
         plan.quedan++;
         if (e instanceof ErrorSes && (e.reintentar || e.frenaTodo)) {
-          devolver.push(t.id);
           if (e.frenaTodo) { plan.parar = `SES no deja mandar: ${e.message}`; plan.frena = true; }
           else plan.parar ??= `SES pidió esperar: ${e.message}`;
-        } else errores.push({ id: t.id, error: (e as Error).message.slice(0, 500) });
+          return db.prepare(`UPDATE mk_envios SET estado = CASE WHEN EXISTS (
+            SELECT 1 FROM mk_campanas WHERE id = campana_id AND estado = 'cancelada'
+          ) THEN 'cancelado' ELSE 'pendiente' END, procesado_at = NULL, enviado_at = NULL ${actual}`).bind(t.id, ts);
+        }
+        return db.prepare(`UPDATE mk_envios SET estado = 'error', error = ?, enviado_at = NULL ${actual}`).bind(mensaje, t.id, ts);
       }
     }));
+    await db.batch(guardar);
     await espera(1000 - (Date.now() - inicio));
   }
-  const fin = new Date().toISOString();
-  const stmts: D1PreparedStatement[] = [];
-  for (const e of enviados) stmts.push(db.prepare("UPDATE mk_envios SET estado = 'enviado', mensaje_id = ?, enviado_at = ? WHERE id = ?").bind(e.mensaje, fin, e.id));
-  for (const e of errores) stmts.push(db.prepare("UPDATE mk_envios SET estado = 'error', error = ?, enviado_at = NULL WHERE id = ?").bind(e.error, e.id));
-  if (devolver.length) stmts.push(db.prepare("UPDATE mk_envios SET estado = 'pendiente', procesado_at = NULL, enviado_at = NULL WHERE id IN (SELECT value FROM json_each(?)) AND estado = 'enviando'").bind(JSON.stringify(devolver)));
-  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
-  return enviados.length + errores.length || (plan.parar || Date.now() >= plan.hasta ? 0 : results.length);
+  return tomados;
 }
 
 // Lo que se arma una vez por campaña (pie, marca, catálogos, remitente) y, con eso, el mail de cada persona.
@@ -768,7 +788,13 @@ export async function correrCampanas(env: Env, o: { id?: number; lotes?: number;
     try { await iniciar(db, c); }
     catch (e) {
       console.error(`Campaña ${c.id}: ${(e as Error).message}`);
-      await evento(db, c.id, 'error', null, (e as Error).message).run();
+      // Una lista archivada o una exclusión inválida no se arreglan con otro intento del cron.
+      if (e instanceof HttpError && [400, 403, 404, 409].includes(e.status)) {
+        await db.prepare(`UPDATE mk_campanas SET estado = 'borrador', programada_para = NULL, programada_por = NULL,
+          aprobada_por = NULL, aprobada_at = NULL, revision_por = NULL, revision_at = NULL, updated_at = ?
+          WHERE id = ? AND estado = 'programada' AND updated_at = ?`).bind(ahora, c.id, c.updated_at).run();
+      }
+      await eventoUnaVez(db, c.id, 'error', (e as Error).message);
       await anotarFalla(db, e, { origen: 'tarea', ruta: `campaña ${c.id}: arrancar` }).catch(() => undefined);
     }
   }
@@ -842,15 +868,19 @@ async function avisarAtrasadas(db: D1Database, filtro: string, binds: unknown[])
 }
 
 // A quiénes les llegó (o se saltearon) en una campaña: para revisar la simulación.
-export async function enviosDeCampana(db: D1Database, ctx: Ctx, id: number, q: { estado?: string; motivo?: string; limite?: number }) {
+export async function enviosDeCampana(db: D1Database, ctx: Ctx, id: number, q: { estado?: string; motivo?: string; limite?: number; despues?: number }) {
   asegurarVer(ctx.user);
   await fila(db, id);
-  const limite = Math.min(Math.max(Number(q.limite) || 100, 1), 500);
+  const limite = Math.min(Math.max(Math.trunc(Number(q.limite)) || 100, 1), 500);
   const w = ['v.campana_id = ?'];
   const b: unknown[] = [id];
-  if (q.estado) { w.push('v.estado = ?'); b.push(q.estado); }
+  if (q.despues) { w.push('v.id > ?'); b.push(q.despues); }
+  if (q.estado === 'entregado') w.push("v.estado = 'enviado' AND v.entregado_at IS NOT NULL");
+  else if (q.estado === 'rebote') w.push("v.estado = 'enviado' AND v.rebote = 'Permanent'");
+  else if (q.estado === 'queja') w.push("v.estado = 'enviado' AND v.queja_at IS NOT NULL");
+  else if (q.estado) { w.push('v.estado = ?'); b.push(q.estado); }
   if (q.motivo) { w.push('v.motivo = ?'); b.push(q.motivo); }
-  const { results } = await db.prepare(`SELECT v.email, v.contact_id, v.estado, v.motivo, v.procesado_at, v.enviado_at, v.entregado_at, v.rebote, v.queja_at, v.error, r.name FROM mk_envios v LEFT JOIN records r ON r.id = v.contact_id
-    WHERE ${w.join(' AND ')} ORDER BY v.id LIMIT ${limite}`).bind(...b).all();
-  return { envios: results };
+  const { results } = await db.prepare(`SELECT v.id, v.email, v.contact_id, v.estado, v.motivo, v.procesado_at, v.enviado_at, v.entregado_at, v.rebote, v.queja_at, v.error, r.name FROM mk_envios v LEFT JOIN records r ON r.id = v.contact_id
+    WHERE ${w.join(' AND ')} ORDER BY v.id LIMIT ${limite + 1}`).bind(...b).all<{ id: number } & Record<string, unknown>>();
+  return { envios: results.slice(0, limite), siguiente: results.length > limite ? results[limite - 1].id : null };
 }

@@ -4,6 +4,7 @@ import { Meta } from './meta';
 import { getRow } from './records';
 import { assertVisible, esMarketing, esOperaciones } from './alcance';
 import { BASES, cambiarMarketing, darDeBaja, importarSupresion, listaSupresion, marketingDe, ORDEN_SUPRESION, MOTIVOS_SUPRESION, revisarEmails, temasConfig, TEXTO_CONFIRMACION, type PermisoImportacion } from './marketing';
+import { leerEnvio } from './envio';
 import { importarFilas, MAX_FILAS } from './importar';
 import { llamarApi, type Exec } from './mcpPuente';
 import { agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, MOTIVOS_EXCLUSION, quitarDeLista, verSegmento } from './segmentos';
@@ -46,6 +47,7 @@ const comercial = (u: User) => !esOperaciones(u);
 const admin = (u: User) => u.role === 'admin';
 
 const ID = { type: 'integer' };
+const VERSION_CAMPANA = { type: 'string', description: 'updated_at de la campaña revisada, para detectar ediciones de otra persona.' };
 const origen = (env: Env, base: string) => (env.APP_URL ?? base).replace(/\/$/, '');
 
 async function contacto(env: Env, ctx: Ctx, id: unknown) {
@@ -92,7 +94,9 @@ export const MARKETING_TOOLS: Tool[] = [
       plantillas: { tipos_de_bloque: TIPOS, redes: REDES, variables: VARIABLES, max_columnas: MAX_COLUMNAS, max_kb: MAX_KB, guia: GUIA_BLOQUES },
       campanas: { estados: ESTADOS, tope_por_semana: await leerTope(env.DB),
         flujo: 'borrador → pedir_revision → (otra persona, o la misma si tiene «Aprueba sus propias campañas») aprobar o devolver → programar (fecha en hora de Argentina, o ahora) → enviando → enviada. Se puede pausar, reanudar, desprogramar o cancelar.' },
-      envio: 'Modo prueba: las campañas simulan el envío (no sale ningún mail a clientes) hasta que esté el envío real. Las pruebas sí llegan, solo a casillas de Formas.',
+      envio: (await leerEnvio(env.DB)).activo
+        ? 'Envío real activo. Programar manda correos reales. Pedí confirmación de la audiencia y del envío antes de programar.'
+        : 'Modo prueba. Las campañas se simulan. Las pruebas sí llegan a casillas de Formas.',
       yo: { id: ctx.user.id, nombre: ctx.user.name, perfil: ctx.user.role === 'admin' ? 'admin' : 'marketing', solo_mira: ctx.user.role === 'viewer',
         puede_cambiar_pie_tope_y_cargar_supresion: ctx.user.role === 'admin' },
     }),
@@ -122,6 +126,7 @@ export const MARKETING_TOOLS: Tool[] = [
       type: 'object',
       properties: {
         contact_id: ID,
+        email: { type: 'string', description: 'Correo de la ficha revisada. Si cambió, hay que revisar el permiso de nuevo.' },
         estado: { type: 'string', enum: ['puede_recibir', 'sin_permiso', 'pausa'] },
         base: { type: 'string', description: 'Clave de bases_del_permiso (marketing_opciones).' },
         temas: { type: 'array', items: { type: 'string' }, description: 'Claves de temas (reemplaza la lista).' },
@@ -133,7 +138,7 @@ export const MARKETING_TOOLS: Tool[] = [
     },
     run: async (a, ctx, env) => {
       const rec = await contacto(env, ctx, a.contact_id);
-      return cambiarMarketing(env.DB, ctx, rec, { estado: a.estado, base: a.base, temas: a.temas, evidencia: a.evidencia, base_at: a.base_at, motivo: a.motivo });
+      return cambiarMarketing(env.DB, ctx, rec, { email: a.email, estado: a.estado, base: a.base, temas: a.temas, evidencia: a.evidencia, base_at: a.base_at, motivo: a.motivo });
     },
   },
   {
@@ -510,7 +515,7 @@ export const MARKETING_TOOLS: Tool[] = [
     inputSchema: {
       type: 'object',
       properties: {
-        id: ID, nombre: { type: 'string' }, plantilla_id: ID, segmento_id: ID, tema: { type: 'string' }, remitente_user_id: ID,
+        id: ID, version: VERSION_CAMPANA, nombre: { type: 'string' }, plantilla_id: ID, segmento_id: ID, tema: { type: 'string' }, remitente_user_id: ID,
         asunto: { type: 'string' }, preheader: { type: 'string' }, recargar_plantilla: { type: 'boolean' },
       },
     },
@@ -545,8 +550,8 @@ export const MARKETING_TOOLS: Tool[] = [
     description: 'Manda la campaña de prueba, tal cual sale, a casillas de Formas (hasta 10; por defecto, la del usuario). Sale desde la casilla del usuario, con [Prueba] en el asunto. '
       + 'contact_id usa los datos de ese contacto.',
     ver: deMarketing,
-    inputSchema: { type: 'object', properties: { id: ID, emails: { type: 'array', items: { type: 'string' } }, contact_id: ID }, required: ['id'] },
-    run: async (a, ctx, env, base) => mandarPrueba(env, ctx, origen(env, base), Number(a.id), { emails: a.emails, contact_id: a.contact_id }),
+    inputSchema: { type: 'object', properties: { id: ID, version: VERSION_CAMPANA, emails: { type: 'array', items: { type: 'string' } }, contact_id: ID }, required: ['id'] },
+    run: async (a, ctx, env, base) => mandarPrueba(env, ctx, origen(env, base), Number(a.id), { version: a.version, emails: a.emails, contact_id: a.contact_id }),
   },
   {
     name: 'marketing_campana_estado',
@@ -559,6 +564,7 @@ export const MARKETING_TOOLS: Tool[] = [
       type: 'object',
       properties: {
         id: ID,
+        version: VERSION_CAMPANA,
         accion: { type: 'string', enum: ['pedir_revision', 'aprobar', 'devolver', 'programar', 'desprogramar', 'pausar', 'reanudar', 'cancelar'] },
         motivo: { type: 'string', description: 'Para devolver: qué hay que cambiar.' },
         fecha: { type: 'string', description: 'Para programar: día y hora de Argentina (AAAA-MM-DD HH:MM).' },
@@ -571,10 +577,10 @@ export const MARKETING_TOOLS: Tool[] = [
       const id = Number(a.id);
       const o = origen(env, base);
       switch (a.accion) {
-        case 'pedir_revision': return pedirRevision(env.DB, ctx, o, id);
-        case 'aprobar': return aprobar(env.DB, ctx, o, id);
+        case 'pedir_revision': return pedirRevision(env.DB, ctx, o, id, a.version);
+        case 'aprobar': return aprobar(env.DB, ctx, o, id, a.version);
         case 'devolver': return devolver(env.DB, ctx, id, { motivo: a.motivo });
-        case 'programar': return programar(env, ctx, o, id, { fecha: a.fecha, ahora: a.ahora, confirmo_real: a.confirmo_real === true });
+        case 'programar': return programar(env, ctx, o, id, { version: a.version, fecha: a.fecha, ahora: a.ahora, confirmo_real: a.confirmo_real === true });
         case 'desprogramar': return desprogramar(env.DB, ctx, id);
         case 'pausar': return pausar(env.DB, ctx, id);
         case 'reanudar': return reanudar(env.DB, ctx, id);
@@ -586,11 +592,11 @@ export const MARKETING_TOOLS: Tool[] = [
   {
     name: 'marketing_campana_envios',
     description: 'A quiénes les salió (o se simuló, en modo prueba) una campaña y a quiénes no y por qué. estado: pendiente, enviando, simulado, enviado, salteado, cancelado, '
-      + 'error (SES no lo aceptó) o dudoso (se cortó mientras salía; no se reintenta); motivo filtra los salteados.',
+      + 'error, dudoso, entregado, rebote o queja. Para la próxima página pasá el valor de siguiente en despues. motivo filtra los salteados.',
     readOnly: true,
     ver: deMarketing,
-    inputSchema: { type: 'object', properties: { id: ID, estado: { type: 'string' }, motivo: { type: 'string' }, limite: { type: 'integer' } }, required: ['id'] },
-    run: async (a, ctx, env) => enviosDeCampana(env.DB, ctx, Number(a.id), { estado: a.estado, motivo: a.motivo, limite: Number(a.limite) || undefined }),
+    inputSchema: { type: 'object', properties: { id: ID, estado: { type: 'string' }, motivo: { type: 'string' }, limite: { type: 'integer' }, despues: { type: 'integer' } }, required: ['id'] },
+    run: async (a, ctx, env) => enviosDeCampana(env.DB, ctx, Number(a.id), { estado: a.estado, motivo: a.motivo, limite: Number(a.limite) || undefined, despues: Number(a.despues) || undefined }),
   },
   {
     name: 'marketing_tope',
@@ -638,7 +644,7 @@ export const MARKETING_TOOLS: Tool[] = [
   // Permiso en lote (04/12/2026), por las mismas rutas que la barra de Contactos y el segmento.
   {
     name: 'marketing_permiso_lote',
-    description: 'Da o saca el permiso de marketing a muchos contactos que ya están en el Hub: por contact_ids, o a los «sin permiso» de un segmento (segmento_id). '
+    description: 'Da o saca el permiso de marketing a muchos contactos que ya están en el Hub: por contact_ids o segmento_id. En un segmento, dar toma a quienes están sin permiso y quitar a quienes entran hoy. '
       + 'accion dar: pide base (ver marketing_opciones), temas, detalle (de dónde sale y cómo dieron el permiso) y confirmo: true, que solo podés mandar si la persona '
       + 'confirmó en la conversación el texto de confirmación de marketing_opciones; la supresión, los que están en pausa y los sin mail quedan como estaban. '
       + 'accion quitar: los deja «sin permiso» con el detalle como motivo.',
@@ -647,15 +653,24 @@ export const MARKETING_TOOLS: Tool[] = [
       type: 'object',
       properties: {
         accion: { type: 'string', enum: ['dar', 'quitar'] }, contact_ids: { type: 'array', items: { type: 'integer' } },
-        segmento_id: { type: 'integer', description: 'Para dar permiso a los que quedan afuera de ese segmento por no tener permiso.' },
+        segmento_id: { type: 'integer', description: 'Para dar a los sin permiso o quitar a los que entran en ese segmento.' },
         base: { type: 'string' }, temas: { type: 'array', items: { type: 'string' } }, detalle: { type: 'string' }, confirmo: { type: 'boolean' },
       },
       required: ['accion', 'detalle'],
     },
     run: async (a, ctx, env, _base, exec) => {
-      const ids: number[] = a.segmento_id
-        ? ((await llamarApi(env, ctx, exec, 'POST', '/marketing/segmentos/ids', { body: { segmento_id: Number(a.segmento_id), motivo: 'sin_permiso' } })) as { ids: number[] }).ids
-        : (a.contact_ids ?? []).map(Number);
+      if (a.segmento_id && a.contact_ids?.length) throw new HttpError(400, 'Elegí un segmento o contactos, no ambos.');
+      const ids: number[] = (a.contact_ids ?? []).map(Number);
+      if (a.segmento_id) {
+        let despues: number | null = 0;
+        do {
+          const pagina = await llamarApi(env, ctx, exec, 'POST', '/marketing/segmentos/ids', {
+            body: { segmento_id: Number(a.segmento_id), motivo: a.accion === 'quitar' ? 'entra' : 'sin_permiso', despues },
+          }) as { ids: number[]; siguiente: number | null };
+          ids.push(...pagina.ids);
+          despues = pagina.siguiente;
+        } while (despues);
+      }
       if (!ids.length) return { contactos: 0 };
       const suma: Record<string, number> = {};
       for (let i = 0; i < ids.length; i += 500) {

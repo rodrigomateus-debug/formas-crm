@@ -6,6 +6,7 @@ import {
 } from '../lib';
 import { Avatar, PropertyInput } from '../components';
 import { siFestejaPedido } from '../Chispin';
+import { conCampanas, EstadoEnvio, RotuloCampana, type CampanaEnActividad } from '../CampanaActividad';
 import type { DestinoOpcion } from '../pages/Recorridos';
 import { Hoja, TareaRapida } from './Movil';
 import { AltaNegocio } from './VentasMovil';
@@ -294,8 +295,8 @@ export function Accion({ icono, texto, falta, href, nueva, onClick }: { icono: s
 // Lo último que pasó con el cliente: notas, llamadas, mails, reuniones, WhatsApp y tareas.
 export function Actividad({ tipo, id, version }: { tipo: ObjectType; id: number; version: number }) {
   const [cuantas, setCuantas] = useState(10);
-  const carga = useCarga(() => http<{ activities: Activity[] }>('GET', `/records/${tipo}/${id}/timeline${qs({ limit: cuantas })}`).then((r) => r.activities), [tipo, id, version, cuantas]);
-  const acts = carga.datos;
+  const carga = useCarga(() => http<{ activities: Activity[]; campanas?: CampanaEnActividad[] }>('GET', `/records/${tipo}/${id}/timeline${qs({ limit: cuantas })}`), [tipo, id, version, cuantas]);
+  const acts = carga.datos && conCampanas(carga.datos.activities, carga.datos.campanas);
   return (
     <section className="m-sec" aria-label="Actividad">
       <div className="m-sec-cab"><h2>Actividad</h2></div>
@@ -303,6 +304,16 @@ export function Actividad({ tipo, id, version }: { tipo: ObjectType; id: number;
       {!acts && !carga.error && <Cargando chico />}
       {acts && !acts.length && <div className="m-vacio">Todavía no hay nada registrado.</div>}
       {acts?.map((x) => {
+        if ('campana_id' in x) return (
+          <div key={`m${x.campana_id}`} className="m-act t-campana">
+            <span className="m-act-ico t-campana"><Icon name="megafono" size={15} /></span>
+            <div className="m-item-txt">
+              <RotuloCampana c={x} />
+              <b>{x.asunto || x.campana}</b>
+              <small className="muted"><EstadoEnvio c={x} /> · {fmtRelative(x.occurred_at)}</small>
+            </div>
+          </div>
+        );
         const texto = sinHtml(x.body || '');
         const hecha = x.type === 'task' && x.status === 'COMPLETED';
         return (
@@ -316,7 +327,7 @@ export function Actividad({ tipo, id, version }: { tipo: ObjectType; id: number;
           </div>
         );
       })}
-      {acts && acts.length >= cuantas && <button type="button" className="m-ver" onClick={() => setCuantas((n) => n + 20)}>Ver más</button>}
+      {carga.datos && carga.datos.activities.length >= cuantas && <button type="button" className="m-ver" onClick={() => setCuantas((n) => n + 20)}>Ver más</button>}
     </section>
   );
 }

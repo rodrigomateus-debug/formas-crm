@@ -190,6 +190,9 @@ body.movil:has(.m-full) .toast { bottom: calc(84px + env(safe-area-inset-bottom)
 .m-act-ico.t-call, .m-act-ico.t-whatsapp { color: var(--ui-positive-ink); background: var(--ui-positive-soft); }
 .m-act-ico.t-email { color: var(--ui-info-ink); background: var(--ui-info-soft); }
 .m-act-ico.t-task { color: var(--ui-warning-ink); background: var(--ui-warning-soft); }
+.m-act.t-campana { box-shadow: inset 4px 0 0 var(--campana); background: color-mix(in srgb, var(--campana-soft) 45%, var(--ui-surface)); }
+.m-act-ico.t-campana { color: var(--campana-ink); background: var(--campana-soft); }
+.m-act.t-campana .campana-tag { margin-bottom: 4px; }
 .m-act .m-item-txt b { white-space: normal; }
 .m-act-txt { margin: 2px 0; font-size: 13px; color: var(--ui-ink-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .tachada { text-decoration: line-through; color: var(--text-3); }

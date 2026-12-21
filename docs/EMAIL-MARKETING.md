@@ -469,6 +469,19 @@ En este orden (el DNS y AWS los hace quien administre el dominio y la cuenta de 
    «Prender el envío real». Para calentar el subdominio, empezar con un tope por día bajo, con los contactos más
    comprometidos, y subirlo de a poco mientras no haya rebotes ni quejas.
 
+## Los mails de campaña en la línea de tiempo (`campanasActividad.ts`, `CampanaActividad.tsx`, migración 0205)
+
+Pedido de Rodrigo del 21/12/2026. En la ficha del contacto, cada mail de campaña que salió de verdad aparece en su fecha, en
+violeta y con «Automático · Campaña X», con lo que se sabe: entregado, rebotó, spam, sin confirmar y, con el seguimiento de
+campañas, si lo abrió o hizo clic. En la empresa, el negocio y el pedido sale una tarjeta por campaña, con sus contactos. La
+pestaña «Campañas» aparece solo si recibió alguna.
+
+- Se leen de `mk_envios` al abrir la ficha y **no se guardan como actividades**: no mueven «Última actividad» ni «Último
+  contacto», ni cuentan en KPIs, avisos o segmentos. En la respuesta de `/timeline` van en `campanas`, no en `activities`.
+- Las ve quien ve el contacto, salvo Producción, Logística y Depósito (tampoco ven la tarjeta de Marketing). «Ver campaña»
+  es solo de Marketing y administradores.
+- Desde Claude: `campanas_recibidas` en `get_record` y `preparar_reunion`.
+
 ## Desde Claude (`src/worker/marketingMcp.ts`)
 
 Pedido de Rodrigo del 04/12/2026: que Marketing pueda manejar todo el módulo pidiéndoselo a su Claude, por el conector

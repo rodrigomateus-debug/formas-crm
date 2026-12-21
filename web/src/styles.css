@@ -784,6 +784,16 @@ th.numcol > .th-orden { justify-content: flex-end; }
   .tl-item .mail .b, .tl-item .mail .ver-firma, .tl-item .mail-cita-texto, .tl-item .mail-ver, .tl-item .mail-adjuntos { margin-left: 0; }
   .tl-item .mail-html { width: 100%; margin-left: 0; }
 }
+/* Mails de campaña (CampanaActividad.tsx): violeta, para que no se confundan con uno escrito por una comercial. */
+:root { --campana: #7a4fd0; --campana-ink: #5b33ad; --campana-soft: #f1ebfc; }
+[data-theme="dark"] { --campana: #b9a0ff; --campana-ink: #cbb8ff; --campana-soft: #261b47; }
+[data-theme="contrast"] { --campana: #4a1f9e; --campana-ink: #3b1685; --campana-soft: #f1ebfc; }
+.tl-item.campana { border-left: 4px solid var(--campana); background: color-mix(in srgb, var(--campana-soft) 45%, var(--ui-surface)); }
+.tl-item.campana .h .ic { background: var(--campana-soft); color: var(--campana-ink); }
+.tag.campana-tag { background: var(--campana-soft); color: var(--campana-ink); font-weight: 600; max-width: 100%; min-width: 0; }
+.tag.campana-tag svg { flex: none; }
+.campana-sello { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0 34px; font-size: 12px; }
+.tl-item.campana .links { margin-left: 34px; }
 .tl-item.task.done .subj { text-decoration: line-through; color: var(--text-3); }
 .tl-change { display: grid; grid-template-columns: 40px 1fr; column-gap: 12px; align-items: baseline; font-size: 12px; color: var(--text-3); padding: 4px 0 8px; }
 .tl-change .tl-hora { text-align: left; font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ui-ink-2); }

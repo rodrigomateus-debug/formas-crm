@@ -163,9 +163,20 @@ test('campañas: aperturas y clics propios del Hub, sin antivirus, con métricas
     assert.equal((await call('GET', `/marketing/campanas/${id}/quienes?que=sin_abrir`, undefined, E)).data.quienes.length, 0, 'sin entregas confirmadas por SES');
     assert.equal((await call('GET', `/marketing/campanas/${id}/quienes?que=otra`, undefined, E)).status, 400);
 
+    // Qué salió: un negocio nuevo de Ana después de su clic cuenta; los pedidos, solo Admin.
+    const neg = await call('POST', '/records/deal', { props: { dealname: `Negocio ${RUN}`, pipeline: 'default', dealstage: 'appointmentscheduled', amount: 150000 }, associations: [a.id] });
+    assert.equal(neg.status, 201, JSON.stringify(neg.data));
+    let qs = (await call('GET', `/marketing/campanas/${id}/que-salio`, undefined, E)).data;
+    assert.equal(qs.negocios.cantidad, 1, JSON.stringify(qs));
+    assert.equal(qs.negocios.monto, 150000);
+    assert.equal(qs.pedidos, null, 'Marketing no ve pedidos');
+    qs = (await call('GET', `/marketing/campanas/${id}/que-salio`)).data;
+    assert.ok(qs.pedidos, 'Admin sí');
+    assert.equal((await call('GET', `/marketing/campanas/${id}/que-salio`, undefined, { 'x-dev-user': olga.email })).status, 403);
+
     // El conector: mismas herramientas y permisos.
     const nombres = (await mcp(eva, 'tools/list', {})).tools.map((x) => x.name);
-    for (const n of ['marketing_campana_metricas', 'marketing_campana_quienes', 'marketing_seguimiento']) assert.ok(nombres.includes(n), n);
+    for (const n of ['marketing_campana_metricas', 'marketing_campana_quienes', 'marketing_campana_que_salio', 'marketing_seguimiento']) assert.ok(nombres.includes(n), n);
     assert.ok(!(await mcp(olga, 'tools/list', {})).tools.some((x) => x.name === 'marketing_campana_metricas'));
     const porClaude = JSON.parse((await mcp(eva, 'tools/call', { name: 'marketing_campana_metricas', arguments: { id } })).content[0].text);
     assert.equal(porClaude.clickearon, 1);

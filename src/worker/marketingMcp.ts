@@ -730,6 +730,16 @@ export const MARKETING_TOOLS: Tool[] = [
     run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/marketing/campanas/${Number(a.id)}/quienes`, { query: { que: a.que, limite: a.limite } }),
   },
   {
+    name: 'marketing_campana_que_salio',
+    description: 'Qué salió de una campaña, de quienes clickearon: conversaciones de WhatsApp (Darwin) en los 7 días después del clic y negocios nuevos '
+      + '(del contacto o de su empresa) en los 30 días, con montos. Los pedidos solo los ven los administradores (pedidos: null para Marketing). '
+      + 'Es lo que pasó después del clic, no prueba que haya sido por el mail.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID }, required: ['id'] },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/marketing/campanas/${Number(a.id)}/que-salio`),
+  },
+  {
     name: 'marketing_seguimiento',
     description: 'La llave «Medir aperturas y clics» de los mails de marketing (prendida de entrada): con ella, cada mail lleva un píxel y sus links pasan '
       + 'por el Hub, y el pie lo avisa. Sin prendido, la muestra. Con prendido (true o false), la cambia: solo administradores.',

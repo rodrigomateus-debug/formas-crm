@@ -498,6 +498,10 @@ Amazon y no separa a los antivirus). En SES siguen apagados Opens y Clicks.
   /api/marketing/campanas/:id/mapa`, catálogos con su link marcado) y, encima, cada link pintado del verde al rojo según
   sus clics o sus personas, con el número y el %. Los clics se cruzan por destino (`claveLink`: sin UTM; los catálogos
   por documento), así que un mismo link en dos lugares se pinta igual. Si un link ya no está en el mail, se avisa.
+- **Qué salió de la campaña** (`GET /api/marketing/campanas/:id/que-salio`, conector `marketing_campana_que_salio`): de
+  quienes clickearon, cuántos escribieron por WhatsApp (conversación de Darwin con respuesta del cliente en los 7 días
+  después del clic) y los negocios y pedidos nuevos del contacto o de su empresa en los 30 días, con montos y links. Es lo
+  que pasó después, no prueba que haya sido por el mail. Los pedidos los ve solo Admin (Marketing no ve pedidos ni ventas).
   Prueba: `test/pantalla-campana-metricas.test.mjs`.
 
 ## Desde Claude (`src/worker/marketingMcp.ts`)

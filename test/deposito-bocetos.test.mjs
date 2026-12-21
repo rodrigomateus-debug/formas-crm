@@ -18,7 +18,16 @@ async function call(method, path, body, headers = {}) {
   try { data = t ? JSON.parse(t) : null; } catch { data = t; }
   return { status: res.status, data };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString();
+const sql = (command) => {
+  for (let i = 0; ; i++) {
+    try { return execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString(); }
+    catch (e) {
+      // La base local está ocupada por el servidor (SQLITE_BUSY): se reintenta.
+      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
+    }
+  }
+};
 const idDe = (out) => JSON.parse(out)[0].results[0].id;
 
 test('Depósito: los bocetos del pedido, en su producto o como generales', async () => {

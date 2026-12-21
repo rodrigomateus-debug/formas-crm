@@ -25,6 +25,16 @@ const form = (nombre, contenido, campos, type) => {
   for (const [k, v] of Object.entries(campos)) fd.append(k, v);
   return fd;
 };
+const sql = (command) => {
+  for (let i = 0; ; i++) {
+    try { return execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' }); }
+    catch (e) {
+      // La base local está ocupada por el servidor (SQLITE_BUSY): se reintenta.
+      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
+    }
+  }
+};
 const marca = (fondo, tinta, texto) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 120"><rect width="240" height="120" rx="12" fill="${fondo}"/><circle cx="60" cy="60" r="32" fill="${tinta}"/>`
   + `<path d="M110 40h100v14H110zM110 66h${texto}v14H110z" fill="${tinta}"/></svg>`;
 
@@ -47,9 +57,8 @@ test('usados antes en la conversación del pedido', browser ? {} : { skip: 'sin 
   await api('POST', `/records/order/${viejo.id}/bocetos`, form('Boceto taza.png', png, { producto: 'TAZ-1', producto_nombre: 'Taza de cerámica' }, 'image/png'));
 
   const nuevo = await crear('PDV 90455 · Café del Puerto');
-  execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
-    `INSERT INTO line_items (record_id, position, code, name, quantity) VALUES (${nuevo.id}, 0, 'BOT${RUN}', 'Botella térmica 500 ml', 80), (${nuevo.id}, 1, 'CUA${RUN}', 'Cuaderno A5', 80);
-     INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${nuevo.id}, '2999-01-01T00:00:00Z', NULL, 'clickup', 999)`], { stdio: 'pipe' });
+  sql(`INSERT INTO line_items (record_id, position, code, name, quantity) VALUES (${nuevo.id}, 0, 'BOT${RUN}', 'Botella térmica 500 ml', 80), (${nuevo.id}, 1, 'CUA${RUN}', 'Cuaderno A5', 80);
+     INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${nuevo.id}, '2999-01-01T00:00:00Z', NULL, 'clickup', 999)`);
   const foto = async (n) => { if (CAPTURAS) { await p.waitForTimeout(500); await p.screenshot({ path: `${CAPTURAS}/${n}.png` }); } };
 
   await p.goto(`${CRM}/orders/${nuevo.id}`);

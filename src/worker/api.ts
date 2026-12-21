@@ -59,7 +59,7 @@ import { listarInicios, verInicio } from './inicios';
 import { guardarMarca, listarVersiones, restaurarVersion, verMarca, verVersion, type Marca } from './plantillas';
 import { borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, listarPlantillas, subirImagen, verPie, verPlantilla, vistaPrevia, type Pie, type Plantilla } from './plantillas';
 import { guardarEnvio, verEnvio } from './envio';
-import { guardarSeguimiento, metricasCampana, quienesCampana, verSeguimiento } from './seguimiento';
+import { guardarSeguimiento, mapaCampana, metricasCampana, quienesCampana, verSeguimiento } from './seguimiento';
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
 import { idsDeSegmento, permisoEnLote, segmentosSugeridos, agregarALista, conteosSegmentos, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
@@ -2205,6 +2205,7 @@ api.get('/marketing/seguimiento', async (c) => c.json(await verSeguimiento(c.env
 api.put('/marketing/seguimiento', async (c) => c.json(await guardarSeguimiento(c.env.DB, c.get('ctx'), await c.req.json())));
 // Parte 7: aperturas, clics, CTR, links, por hora, y quiénes abrieron o clickearon.
 api.get('/marketing/campanas/:id/metricas', async (c) => c.json(await metricasCampana(c.env.DB, c.get('ctx'), idc(c))));
+api.get('/marketing/campanas/:id/mapa', async (c) => c.json(await mapaCampana(c.env.DB, c.get('ctx'), origen(c), idc(c))));
 api.get('/marketing/campanas/:id/quienes', async (c) => c.json(await quienesCampana(c.env.DB, c.get('ctx'), idc(c),
   { que: c.req.query('que'), limite: Number(c.req.query('limite')) || undefined })));
 api.get('/marketing/campanas/:id', async (c) => c.json(await verCampana(c.env.DB, c.get('ctx'), idc(c))));

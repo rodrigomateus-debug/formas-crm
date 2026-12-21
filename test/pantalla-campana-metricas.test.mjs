@@ -27,12 +27,13 @@ const metricas = {
   seguimiento: true, enviados: 412, entregados: 405, abrieron: 171, abrieron_solo_apple: 52, clickearon: 38, clics: 64, tasa_apertura: 42.2, ctr: 9.4, ctor: 22.2,
   rebotes: 5, quejas: 0, bajas: 2, descartados_antivirus: 23,
   links: [
-    { n: 1, url: 'https://api.whatsapp.com/send?phone=5490000000000&text=Quiero cotizar coolers', clics: 18, personas: 14 },
+    { n: 1, url: 'https://api.whatsapp.com/send?phone=5490000000000&text=Quiero+cotizar+coolers', clics: 18, personas: 14 },
     { n: 2, url: 'https://formas.shop/botellas', clics: 9, personas: 8 },
     { n: 3, url: 'https://formas.shop/sets', clics: 5, personas: 5 },
-    { n: 4, url: 'https://api.whatsapp.com/send?phone=5490000000000&text=Quiero cotizar kits materos', clics: 14, personas: 11 },
-    { n: 5, url: 'https://api.whatsapp.com/send?phone=5490000000000&text=Quiero pedir un presupuesto', clics: 18, personas: 15 },
-  ],
+    { n: 4, url: 'https://api.whatsapp.com/send?phone=5490000000000&text=Quiero+cotizar+kits+materos', clics: 14, personas: 11 },
+    { n: 5, url: 'https://api.whatsapp.com/send?phone=5490000000000&text=Quiero+pedir+un+presupuesto', clics: 18, personas: 15 },
+    { n: 6, url: 'https://formas.shop/un-link-que-ya-no-esta', clics: 1, personas: 1 },
+  ].map((l) => ({ ...l, clave: l.url })),
   por_hora: horas.map(([h, a, c]) => ({ hora: new Date(Date.parse(salio) + h * 3600_000).toISOString().slice(0, 13), aperturas: a, clics: c })),
 };
 const personas = [
@@ -55,6 +56,17 @@ async function abrir(estado, modo) {
     const que = new URL(r.request().url()).searchParams.get('que');
     return r.fulfill({ json: { quienes: que === 'sin_abrir' ? [] : personas } });
   });
+  // El mail del mapa de calor: bloques de colores en lugar de fotos (datos inventados).
+  const caja = (url, color, texto) => `<tr><td style="padding:0 24px 12px"><a href="${url}&utm_source=formas_hub"><img alt="${texto}" width="552" height="130" src="data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='552' height='130'><rect width='552' height='130' rx='6' fill='${color}'/><text x='16' y='114' font-family='sans-serif' font-size='18' font-weight='700' fill='white'>${texto}</text></svg>`)}" style="display:block;width:100%;height:130px"></a></td></tr>`;
+  const mail = `<!DOCTYPE html><html><body style="margin:0;background:#fff;font-family:sans-serif"><table width="600" style="margin:0 auto">
+    <tr><td style="padding:24px;text-align:center"><h1 style="margin:0;font-size:24px;color:#000085">Armá tu pedido como quieras</h1><p>Combiná productos con tu logo.</p></td></tr>
+    ${caja(metricas.links[0].url, '#65a7dd', 'Coolers')}
+    ${caja('https://formas.shop/botellas?x=1', '#9aa7b5', 'Botellas').replace('?x=1&', '?')}
+    ${caja('https://formas.shop/sets?x=1', '#a57c52', 'Sets').replace('?x=1&', '?')}
+    ${caja(metricas.links[3].url, '#5e9a63', 'Kit matero')}
+    <tr><td style="padding:12px;text-align:center"><a href="${metricas.links[4].url}" style="display:inline-block;background:#000085;color:#fff;padding:12px 28px;border-radius:6px;text-decoration:none;font-weight:700">Pedir presupuesto</a></td></tr>
+    <tr><td style="padding:16px;text-align:center;color:#888;font-size:12px">Boceto en 24 hs · Envíos a todo el país</td></tr></table></body></html>`;
+  await p.route('**/api/marketing/campanas/9001/mapa', (r) => r.fulfill({ json: { html: mail } }));
   await p.route('**/api/marketing/campanas/9001/vista-previa', (r) => r.fulfill({ json: { asunto: 'Ejemplo', html: '<p>Mail de ejemplo</p>', texto: '', kb: 10, max_kb: 95, errores: [], avisos: [], riesgo: 0, condiciones: [] } }));
   await p.route('**/api/marketing/segmentos', (r) => r.fulfill({ json: { segmentos: [] } }));
   await p.route('**/api/marketing/opciones', (r) => r.fulfill({ json: { temas: [{ clave: 'ofertas_shop', nombre: 'Ofertas de formas.shop' }] } }));
@@ -71,7 +83,17 @@ test('ficha de campaña: resultados, cómo fue llegando, qué tocaron y quiénes
     assert.match(await p.locator('.panel', { hasText: 'Resultados' }).first().innerText(), /No cuentan 23/);
     await p.getByRole('heading', { name: 'Cómo fue llegando' }).waitFor();
     assert.equal(await p.locator('svg[aria-label="Aperturas y clics por hora"] path').count(), 2);
-    assert.match(await p.locator('.panel', { hasText: 'Qué tocaron' }).innerText(), /WhatsApp: «Quiero cotizar coolers»/);
+    const tocaron = p.locator('.panel', { has: p.getByRole('heading', { name: 'Qué tocaron' }) });
+    assert.match(await tocaron.innerText(), /WhatsApp: «Quiero cotizar coolers»/);
+    // El mapa: las 4 imágenes y el botón pintados (UTM aparte), con su número; el link que ya no está, avisado.
+    await tocaron.locator('.mk-mapa-caja').nth(4).waitFor();
+    assert.equal(await tocaron.locator('.mk-mapa-caja').count(), 5);
+    assert.deepEqual(await tocaron.locator('.mk-mapa-tag').allInnerTexts(), ['18 · 28 %', '9 · 14 %', '5 · 8 %', '14 · 22 %', '18 · 28 %']);
+    assert.match(await tocaron.innerText(), /Un link no está en el mail de ahora/);
+    await tocaron.getByRole('button', { name: 'Personas' }).click();
+    assert.equal(await tocaron.locator('.mk-mapa-tag').first().innerText(), '14 · 26 %');
+    await tocaron.getByRole('button', { name: 'Clics' }).click();
+    if (process.env.CAPTURA_MAPA) { await p.waitForTimeout(400); await tocaron.screenshot({ path: process.env.CAPTURA_MAPA }); }
 
     const quienes = p.locator('.panel', { has: p.getByRole('heading', { name: 'Quiénes' }) });
     await quienes.locator('tbody tr').nth(4).waitFor();

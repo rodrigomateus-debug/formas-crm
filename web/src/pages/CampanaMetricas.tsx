@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { http, Icon, Cargando, useAsync, recordUrl } from '../lib';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
@@ -12,7 +12,7 @@ import { BarraPie } from '../vistas';
 export interface Metricas {
   seguimiento: boolean; enviados: number; entregados: number; abrieron: number; abrieron_solo_apple: number; clickearon: number; clics: number;
   tasa_apertura: number | null; ctr: number | null; ctor: number | null; rebotes: number; quejas: number; bajas: number; descartados_antivirus: number;
-  links: Array<{ n: number; url: string; clics: number; personas: number }>;
+  links: Array<{ clave: string; n: number; url: string; clics: number; personas: number }>;
   por_hora: Array<{ hora: string; aperturas: number; clics: number }>;
 }
 interface Quien { envio_id: number; email: string; contact_id: number | null; name: string | null; comercial: string | null;
@@ -66,7 +66,7 @@ export function MetricasCampana({ id, iniciada }: { id: number; iniciada: string
         </div>
       </div>
       {m.por_hora.length > 0 && <Evolucion horas={m.por_hora} desde={iniciada} />}
-      {m.links.length > 0 && <Links links={m.links} total={m.clickearon} />}
+      {m.links.length > 0 && <Links id={id} links={m.links} total={m.clickearon} />}
       {(m.abrieron > 0 || m.entregados > 0) && <Quienes id={id} m={m} />}
     </div>
   );
@@ -116,19 +116,79 @@ function Evolucion({ horas, desde }: { horas: Metricas['por_hora']; desde: strin
   );
 }
 
-// Qué se tocó del mail: cada link con sus clics y cuántas personas (el mapa sobre el mail viene en el paso siguiente).
-function Links({ links, total }: { links: Metricas['links']; total: number }) {
-  const max = Math.max(...links.map((l) => l.clics), 1);
+// La clave de un link (igual que claveLink en src/worker/seguimiento.ts): el destino sin UTM; los catálogos, por su documento.
+export function claveLink(u: string) {
+  const cat = /\/d\/mk\/c\/[^/]+\/(\d+)(?:[?#]|$)/.exec(u);
+  if (cat) return `catalogo:${cat[1]}`;
+  try { const x = new URL(u); for (const k of [...x.searchParams.keys()]) if (k.startsWith('utm_')) x.searchParams.delete(k); return x.toString(); } catch { return u; }
+}
+
+// Del verde (pocos) al rojo (muchos), sobre el mail.
+const calor = (f: number) => {
+  const a = 0.18 + 0.5 * f;
+  return f < 0.5 ? `rgba(140, 198, 63, ${a})` : `rgba(${Math.round(140 + 61 * (f - 0.5) * 2)}, ${Math.round(198 - 134 * (f - 0.5) * 2)}, ${Math.round(63 - 5 * (f - 0.5) * 2)}, ${a})`;
+};
+
+// Qué tocaron: el mail con cada link pintado según sus clics (o personas) y, al lado, la lista. Un mismo destino en varios
+// lugares del mail (la imagen y el botón, por ejemplo) se cuenta junto y se pinta igual en los dos.
+function Links({ id, links, total }: { id: number; links: Metricas['links']; total: number }) {
+  const [por, setPor] = useState<'clics' | 'personas'>('clics');
+  const mapa = useAsync(() => http<{ html: string }>('GET', `/marketing/campanas/${id}/mapa`), [id]);
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [cajas, setCajas] = useState<Array<{ clave: string; x: number; y: number; w: number; h: number }>>([]);
+  const [alto, setAlto] = useState(400);
+  const porClave = useMemo(() => new Map(links.map((l) => [l.clave, l])), [links]);
+  const max = Math.max(...links.map((l) => l[por]), 1);
+  const suma = links.reduce((s, l) => s + l[por], 0) || 1;
+  const medir = () => {
+    const doc = frame.current?.contentDocument;
+    if (!doc?.body) return;
+    setAlto(doc.documentElement.scrollHeight);
+    const out: typeof cajas = [];
+    doc.querySelectorAll<HTMLAnchorElement>('a[href]').forEach((a) => {
+      const clave = claveLink(a.href);
+      if (!porClave.has(clave)) return;
+      const r = (a.querySelector('img') ?? a).getBoundingClientRect();
+      if (r.width && r.height) out.push({ clave, x: r.left, y: r.top, w: r.width, h: r.height });
+    });
+    setCajas(out);
+  };
+  useEffect(() => { const t = setTimeout(medir, 300); return () => clearTimeout(t); });
+  const sinUbicar = links.filter((l) => !cajas.some((c) => c.clave === l.clave));
   return (
-    <div className="panel"><div className="panel-head"><h3>Qué tocaron</h3><span className="small muted">clics por link, en el orden del mail</span></div>
-      <div className="panel-body stack" style={{ gap: 8 }}>
-        {links.map((l) => (
-          <div key={l.url} className="mk-link-fila">
-            <a href={l.url} target="_blank" rel="noreferrer noopener" className="mk-link-nombre" title={l.url}>{nombreLink(l.url)}</a>
-            <span className="mk-link-barra"><span style={{ width: `${(l.clics / max) * 100}%` }} /></span>
-            <span className="numcell small">{n(l.clics)} · {n(l.personas)} {l.personas === 1 ? 'persona' : 'personas'}{total ? ` (${Math.round((l.personas / total) * 100)} %)` : ''}</span>
-          </div>
-        ))}
+    <div className="panel"><div className="panel-head" style={{ flexWrap: 'wrap', gap: 8 }}><h3>Qué tocaron</h3><span className="small muted">mapa de calor sobre el mail</span><span className="grow" />
+      <div className="row" style={{ gap: 6 }}>{(['clics', 'personas'] as const).map((k) =>
+        <button key={k} type="button" className={`chip${por === k ? ' on' : ''}`} aria-pressed={por === k} onClick={() => setPor(k)}>{k === 'clics' ? 'Clics' : 'Personas'}</button>)}</div></div>
+      <div className="panel-body mk-mapa">
+        <div className="mk-mapa-mail">
+          {!mapa.data ? <Cargando chico /> : (
+            <div style={{ position: 'relative' }}>
+              <iframe ref={frame} title="El mail con el mapa de calor" srcDoc={mapa.data.html} onLoad={medir} sandbox="allow-same-origin"
+                style={{ width: '100%', height: alto, border: 0, display: 'block', borderRadius: 8, pointerEvents: 'none' }} />
+              {cajas.map((c, i) => {
+                const l = porClave.get(c.clave)!;
+                return (
+                  <div key={i} className="mk-mapa-caja" style={{ left: c.x - 3, top: c.y - 3, width: c.w + 6, height: c.h + 6, background: calor(l[por] / max) }}
+                    title={`${nombreLink(l.url)}: ${n(l.clics)} clics de ${n(l.personas)} ${l.personas === 1 ? 'persona' : 'personas'}`}>
+                    <span className={`mk-mapa-tag${c.h < 60 ? ' afuera' : ''}`}>{n(l[por])} · {Math.round((l[por] / suma) * 100)} %</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="row small muted" style={{ gap: 8, alignItems: 'center', marginTop: 8 }}>Menos <span className="mk-mapa-escala" /> Más</div>
+        </div>
+        <div className="stack" style={{ gap: 8, minWidth: 0 }}>
+          {links.map((l) => (
+            <div key={l.clave} className="mk-link-fila">
+              <a href={l.url} target="_blank" rel="noreferrer noopener" className="mk-link-nombre" title={l.url}>{nombreLink(l.url)}</a>
+              <span className="mk-link-barra"><span style={{ width: `${(l[por] / max) * 100}%` }} /></span>
+              <span className="numcell small">{n(l.clics)} · {n(l.personas)} {l.personas === 1 ? 'persona' : 'personas'}{total ? ` (${Math.round((l.personas / total) * 100)} %)` : ''}</span>
+            </div>
+          ))}
+          {mapa.data && sinUbicar.length > 0 && <div className="small muted">{sinUbicar.length === 1 ? 'Un link no está' : `${sinUbicar.length} links no están`} en el mail de ahora (se cambió o venía de un bloque que solo veían algunos).</div>}
+          <div className="small muted">Si el mismo link está en varios lugares del mail, sus clics se cuentan juntos.</div>
+        </div>
       </div>
     </div>
   );

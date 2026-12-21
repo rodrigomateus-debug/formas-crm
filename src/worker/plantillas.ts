@@ -755,7 +755,7 @@ function limpiar(body: Partial<Plantilla>): Plantilla {
 }
 
 // La vista previa (EDI-07): el mail como sale, con datos de ejemplo, sin datos (los valores por defecto) o de un contacto.
-export async function vistaPrevia(db: D1Database, ctx: Ctx, origin: string, body: Partial<Plantilla> & { oscuro?: boolean; ver?: string; contact_id?: number }) {
+export async function vistaPrevia(db: D1Database, ctx: Ctx, origin: string, body: Partial<Plantilla> & { oscuro?: boolean; ver?: string; contact_id?: number; catalogos_marcados?: boolean }) {
   asegurarVer(ctx.user);
   const p = limpiar(body);
   const { errores, avisos, riesgo } = validar(p);
@@ -771,7 +771,9 @@ export async function vistaPrevia(db: D1Database, ctx: Ctx, origin: string, body
     if (b.tipo === 'catalogo' && b.documento_id && !cats.has(Number(b.documento_id))) errores.push('Uno de los catálogos ya no está en Documentos.');
   }
   if (!pie.domicilio) avisos.push('Falta el domicilio legal en el pie (lo carga un administrador en «Pie legal»). Sin eso no se puede mandar.');
-  const m = armar(body.contact_id || body.ver === 'vacio' ? p : { ...p, bloques: sinCondiciones(p.bloques) }, { origin, datos, pie, marca, catalogos: cats, oscuro: !!body.oscuro, seguimiento: seg?.value !== '0' });
+  const m = armar(body.contact_id || body.ver === 'vacio' ? p : { ...p, bloques: sinCondiciones(p.bloques) }, { origin, datos, pie, marca, catalogos: cats, oscuro: !!body.oscuro, seguimiento: seg?.value !== '0',
+    // Mapa de calor (seguimiento.ts): los catálogos con un link que se pueda ubicar.
+    ...(body.catalogos_marcados ? { catalogoUrl: (doc: number) => `${origin}/d/mk/c/-/${doc}` } : {}) });
   const kb = Math.round(new TextEncoder().encode(m.html).length / 102.4) / 10;
   if (kb > MAX_KB) errores.push(`El mail pesa ${kb} KB: Gmail corta los de más de 100 KB y esconde el pie y la baja. Sacá contenido hasta quedar debajo de ${MAX_KB} KB.`);
   else if (kb > AVISO_KB) avisos.push(`El mail pesa ${kb} KB: se acerca al límite (${MAX_KB} KB). Gmail corta los de más de 100 KB y esconde el pie y la baja.`);

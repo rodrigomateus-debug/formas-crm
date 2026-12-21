@@ -494,6 +494,10 @@ Amazon y no separa a los antivirus). En SES siguen apagados Opens y Clicks.
 - **En la ficha** (`CampanaMetricas.tsx`, campañas reales que ya salieron): tablero de resultados, «Cómo fue llegando»
   (aperturas y clics por hora), «Qué tocaron» (clics por link; WhatsApp se muestra con el texto que deja escrito) y
   «Quiénes» (clickearon, abrieron, no abrieron) con link al contacto, su comercial, orden por columna y buscador.
+- **Mapa de calor** («Qué tocaron»): el mail como en la vista previa con datos de ejemplo (`GET
+  /api/marketing/campanas/:id/mapa`, catálogos con su link marcado) y, encima, cada link pintado del verde al rojo según
+  sus clics o sus personas, con el número y el %. Los clics se cruzan por destino (`claveLink`: sin UTM; los catálogos
+  por documento), así que un mismo link en dos lugares se pinta igual. Si un link ya no está en el mail, se avisa.
   Prueba: `test/pantalla-campana-metricas.test.mjs`.
 
 ## Desde Claude (`src/worker/marketingMcp.ts`)

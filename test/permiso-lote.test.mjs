@@ -69,4 +69,27 @@ test('permiso de marketing en lote: dar y sacar, desde Contactos, un segmento y 
   assert.equal(cl.contactos, 2, JSON.stringify(cl));
   assert.equal(cl.con_permiso, 2);
   assert.equal((await call('POST', '/marketing/segmentos/contar', { segmento_id: seg.id, limite: 1 }, E)).data.entran, 2);
+  const contar = async () => (await call('POST', '/marketing/segmentos/conteos', { ids: [seg.id] }, E)).data.conteos[seg.id];
+  assert.equal(await contar(), 2);
+  const quitar = await herramienta(eva, 'marketing_permiso_lote', { accion: 'quitar', segmento_id: seg.id, detalle: 'Retiro del permiso' });
+  assert.equal(quitar.sin_permiso, 2);
+  assert.equal(await contar(), 0);
+  assert.equal((await call('POST', '/marketing/segmentos/conteos', { ids: [seg.id] }, { 'x-dev-user': olga.email })).status, 403);
+});
+
+test('importar respeta la pausa y el permiso no pasa a otra dirección por coincidencia telefónica', async () => {
+  const phone = '1156' + String(Date.now()).slice(-6);
+  const old = { firstname: 'Prueba', lastname: RUN, email: `antes.${RUN}@example.test`, phone };
+  const c = await crear(old);
+  const ficha = `/records/contact/${c.id}/marketing`;
+  const importar = async email => (await call('POST', '/import/contact', {
+    rows: [{ ...old, email }], marketing: { base: 'evento', temas: ['eventos'], detalle: 'Evento de prueba', confirmo: true },
+  })).data;
+  const otra = await importar(`otra.${RUN}@example.test`);
+  assert.equal(otra.marketing.con_permiso, 0);
+  assert.match(otra.errors[0].error, /otro correo/);
+  assert.equal((await call('GET', ficha)).data.estado, 'sin_permiso');
+  await call('PATCH', ficha, { estado: 'pausa', motivo: 'Esperar' });
+  assert.equal((await importar(old.email)).marketing.en_pausa, 1);
+  assert.equal((await call('GET', ficha)).data.estado, 'pausa');
 });

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useSalidaMarketing } from './useSalidaMarketing';
 import { Link, useNavigate } from 'react-router-dom';
 import { DndContext, DragOverlay, PointerSensor, pointerWithin, type CollisionDetection, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent, type DragStartEvent } from '@dnd-kit/core';
 import { http, Icon, Cargando, useMeta, useToast, useDebounced, achicarImagen } from '../lib';
@@ -206,14 +207,14 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
       setGuardado({ json, at: new Date() });
       if (!id) { setId(r.id); nav(`/marketing/plantillas/${r.id}`, { replace: true }); }
       if (!auto) toast('Plantilla guardada');
-    } catch (e) { if (!auto) toast((e as Error).message, true); }
+    } catch (e) { toast((e as Error).message, true); }
     setGuardando(false);
   }, [json, id, puede, nav, toast]);
 
   // Guardado automático: una plantilla ya creada se guarda sola a los 3 segundos de dejar de editar, si no tiene errores.
   const quieto = useDebounced(json, 3000);
   useEffect(() => {
-    if (id && puede && cambio && quieto === json && vista && !vista.errores.length && pedido === JSON.stringify({ asunto: d.asunto, preheader: d.preheader, bloques: compactar(d.secciones) })) guardar(true);
+    if (id && puede && !guardando && cambio && quieto === json && vista && !vista.errores.length && pedido === JSON.stringify({ asunto: d.asunto, preheader: d.preheader, bloques: compactar(d.secciones) })) guardar(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quieto, vista]);
 
@@ -231,12 +232,7 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   });
-  useEffect(() => {
-    if (!cambio) return;
-    const f = (e: BeforeUnloadEvent) => { e.preventDefault(); };
-    window.addEventListener('beforeunload', f);
-    return () => window.removeEventListener('beforeunload', f);
-  }, [cambio]);
+  useSalidaMarketing(cambio);
 
   function quitar(x: Sel) {
     if (!x) return;
@@ -390,7 +386,7 @@ export function EditorMail({ inicial }: { inicial: Plantilla }) {
       <div className="page-head">
         <div><Link to="/marketing?t=plantillas" className="small muted">← Plantillas</Link>
           <h1>{id ? d.nombre || 'Plantilla' : 'Nueva plantilla'}</h1></div>
-        <div className="row" style={{ gap: 8, alignItems: 'center' }}>
+        <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>
           <span className="small muted">{estado}</span>
           {id && <button className="btn ghost" onClick={() => setHistorial(true)} title="Versiones anteriores de la plantilla">Historial</button>}
           <button className="btn" onClick={() => setPrevia(true)}><Icon name="eye" size={14} />Vista previa</button>

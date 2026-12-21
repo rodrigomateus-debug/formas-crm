@@ -101,7 +101,7 @@ function EditarPermiso({ contactId, m, onClose, onListo }: { contactId: number; 
   const guardar = async () => {
     setGuardando(true);
     try {
-      await http('PATCH', `/records/contact/${contactId}/marketing`, { estado, base: base || null, temas, motivo });
+      await http('PATCH', `/records/contact/${contactId}/marketing`, { email: m.email, estado, base: base || null, temas, motivo });
       toast('Guardado');
       onListo();
     } catch (e) { toast((e as Error).message, true); } finally { setGuardando(false); }

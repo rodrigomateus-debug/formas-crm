@@ -85,3 +85,23 @@ test('campañas: arranque en un solo paso, lista vieja rearmada y aviso de atras
   assert.equal(c.eventos.filter((e) => e.accion === 'arranco').length, 1);
   assert.equal(c.eventos.filter((e) => e.accion === 'atrasada').length, 1);
 });
+
+test('una campaña guardada con una lista ya archivada vuelve a borrador una sola vez', async () => {
+  const nombre = 'Anterior-' + RUN;
+  const lista = (await call('POST', '/marketing/segmentos', { nombre, tipo: 'fijo' })).data;
+  assert.ok(Number.isInteger(lista.id));
+  assert.equal((await call('DELETE', '/marketing/segmentos/' + lista.id)).status, 200);
+  // Simula una programación de antes del control al archivar. La API ya impide crear este estado.
+  sql(`INSERT INTO mk_campanas (nombre, segmento_id, estado, programada_para)
+    VALUES ('${nombre}', ${lista.id}, 'programada', '${new Date().toISOString()}')`);
+  const { campanas } = (await call('GET', '/marketing/campanas')).data;
+  const { id } = campanas.find(c => c.nombre === nombre);
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await call('POST', '/marketing/campanas/correr')).status, 200);
+    const c = (await call('GET', '/marketing/campanas/' + id)).data;
+    assert.equal(c.estado, 'borrador');
+    assert.equal(c.programada_para, null);
+    assert.equal(c.iniciada_at, null);
+    assert.equal(c.eventos.filter(e => e.accion === 'error').length, 1);
+  }
+});

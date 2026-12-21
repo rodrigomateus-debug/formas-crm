@@ -164,7 +164,16 @@ const avisarOcupada = (ocupada: boolean) => window.dispatchEvent(new CustomEvent
 let reintentando = 0;
 const esOcupada = (e: unknown) => !!(e as Error & { data?: { reintentar?: boolean } }).data?.reintentar;
 const conAzar = (ms: number) => new Promise((r) => setTimeout(r, ms * (0.75 + Math.random() / 2)));
+// Son consultas con cuerpo. No llevan clave de cambio ni persisten datos de vistas previas o contactos.
+const consultaMarketing = (metodo: string, ruta: string) => metodo === 'POST'
+  && /^\/marketing\/(segmentos\/(conteos|contar|ids)|revisar-emails|(plantillas|campanas\/\d+)\/vista-previa)$/.test(ruta);
+
+export function contarSegmentos(ids: number[], signal: AbortSignal) {
+  return httpUnaVez<{ conteos: Record<number, number | null> }>('POST', '/marketing/segmentos/conteos', { ids }, {}, signal);
+}
+
 export async function http<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
+  if (consultaMarketing(method, path)) return httpUnaVez<T>(method, path, body, extra);
   if (method !== 'GET') return guardar<T>(method, path, body, extra);
   for (let i = 0; ; i++) {
     try {
@@ -247,7 +256,9 @@ export function retomarFila(avisar?: (msg: string, err?: boolean) => void) {
   if (filaRetomada || verComoId()) return;
   filaRetomada = true;
   const ahora = Date.now();
-  const fila = leerFila();
+  const anteriores = leerFila();
+  const fila = anteriores.filter((p) => !consultaMarketing(p.method, p.path));
+  if (fila.length !== anteriores.length) escribirFila(fila);
   const vigentes = fila.filter((p) => ahora - p.at < VIGENCIA_FILA && (p.usuario == null || usuarioActual == null || p.usuario === usuarioActual));
   const vencidos = fila.filter((p) => ahora - p.at >= VIGENCIA_FILA);
   if (vencidos.length) escribirFila(fila.filter((p) => !vencidos.includes(p)));
@@ -269,11 +280,11 @@ export function retomarFila(avisar?: (msg: string, err?: boolean) => void) {
   })();
 }
 
-async function httpUnaVez<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
+async function httpUnaVez<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
-      method,
+      method, signal,
       // Un formulario con archivos (FormData) va como está: el navegador pone el tipo con su separador.
       headers: { ...(body === undefined || body instanceof FormData ? {} : { 'content-type': 'application/json' }), ...cabecerasVerComo(), ...extra },
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),

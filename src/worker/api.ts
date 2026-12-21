@@ -64,7 +64,8 @@ import { idsDeSegmento, permisoEnLote, segmentosSugeridos, agregarALista, conteo
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { usarDeAntes, verUsadosAntes } from './usadosAntes';
-import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
+import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, bocetosDe, bocetosDeNegocios, datosDeBoceto, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
+import { datosBoceteador } from './boceteador';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
 import { fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
@@ -2060,7 +2061,8 @@ api.get('/records/:type/:id/bocetos', async (c) => {
     configurado: !!(cfg.carpeta && cfg.usuario && c.env.GOOGLE_SA_JSON),
   });
 });
-// Subir uno (formulario con «archivo», «producto», «producto_nombre» y «tipo»).
+// Subir uno (formulario con «archivo», «producto», «producto_nombre» y «tipo»). Los del Boceteador traen además «datos» (el .json
+// para volver a abrirlo), «nota» y «repite» (el id del boceto del que salió).
 api.post('/records/:type/:id/bocetos', async (c) => {
   canWrite(c.get('ctx'));
   const rec = await registroVisible(c, Number(c.req.param('id')));
@@ -2068,7 +2070,17 @@ api.post('/records/:type/:id/bocetos', async (c) => {
   const archivo = form.get('archivo');
   if (!(archivo instanceof File)) throw new HttpError(400, 'Falta el archivo del boceto.');
   const s = (k: string) => (typeof form.get(k) === 'string' ? (form.get(k) as string) : null);
-  return c.json(await subirBoceto(c.env, c.get('ctx'), rec, archivo, { producto: s('producto'), producto_nombre: s('producto_nombre'), tipo: s('tipo') ?? undefined }), 201);
+  const editable = form.get('datos');
+  const repite = Number(s('repite')) || null;
+  if (repite) await registroVisible(c, (await bocetoPorId(c.env.DB, repite)).record_id);
+  return c.json(await subirBoceto(c.env, c.get('ctx'), rec, archivo, { producto: s('producto'), producto_nombre: s('producto_nombre'), tipo: s('tipo') ?? undefined,
+    editable: editable instanceof File ? editable : null, nota: s('nota'), origen_id: repite }), 201);
+});
+// Con qué se abre el Boceteador (boceteador.ts): los datos del pedido o negocio y, con ?repetir=boceto:12, el boceto anterior.
+api.get('/records/:type/:id/boceteador', async (c) => {
+  canWrite(c.get('ctx'));
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  return c.json(await datosBoceteador(c.env, c.get('ctx'), rec, origen(c), c.req.query()));
 });
 // Cargar en un producto un adjunto de la conversación que ya está en Drive (uno de antes, usadosAntes.ts), sin subirlo de nuevo.
 api.post('/records/:type/:id/bocetos/desde-adjunto', async (c) => {
@@ -2100,6 +2112,14 @@ api.delete('/bocetos/:id', async (c) => {
   await registroVisible(c, b0.record_id);
   await quitarBoceto(c.env.DB, b0.id);
   return c.json({ ok: true });
+});
+// Los datos de un boceto hecho con el Boceteador, para volver a abrirlo.
+api.get('/bocetos/:id/datos', async (c) => {
+  const b = await bocetoPorId(c.env.DB, Number(c.req.param('id')));
+  await registroVisible(c, b.record_id);
+  const id = await datosDeBoceto(c.env.DB, b.id);
+  if (!id) throw new HttpError(404, 'Ese boceto se subió hecho: no tiene datos para volver a abrirlo.');
+  return new Response((await bajarArchivo(c.env, id)).body, { headers: { 'content-type': 'application/json', 'cache-control': 'private, max-age=3600' } });
 });
 // El archivo, desde Drive (para verlo en el CRM aunque no se tenga acceso a la unidad de Drive).
 api.get('/bocetos/:id/archivo', async (c) => {

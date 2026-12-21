@@ -359,6 +359,28 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
   se ven aunque no se tenga acceso a la unidad (el CRM los trae de Drive). Quitar un boceto lo saca del CRM; el archivo queda
   en Drive.
 
+### El Boceteador adentro del Hub (Ro, 21/12/2026)
+
+- **«Nuevo boceto»** (en «Productos» del pedido y en «Bocetos» del negocio) abre el Boceteador con el PDV, el cliente, el
+  ejecutivo, el producto y la cantidad ya puestos. Al guardar, el PDF queda en el pedido, para aprobar.
+- **«Repetir con cambios»** (en «Usados antes» de la conversación, al elegir un boceto en PDF): el logo, la medida y el boceto
+  quedan igual. El PDV sale del pedido y se cambian la cantidad y las observaciones del producto y del logo, viendo la ficha al
+  lado. Si cambió otra cosa, «abrir el Boceteador» sigue ahí con lo ya escrito.
+- **«Cambiar»**, en el visor de un boceto técnico, lo abre entero en el Boceteador. Queda una versión nueva.
+- **La nota**: el repetido dice de cuál sale y qué cambió («Repite el de PDV 90210. Cambia: cantidad 100 → 250…»), para quien lo
+  aprueba. Siempre queda para aprobar.
+- **Bocetos de antes**: los que se hicieron acá guardan sus datos en un `.json` al lado del PDF en Drive (`bocetos.datos_drive_id`,
+  migración 0204). Los subidos se leen de su PDF; uno en curvas, con dos medidas en una hoja, con lista de nombres o con otro
+  diseño no se puede leer: lo dice y se usa tal cual o se hace una vez con «Nuevo boceto». Las imágenes no se repiten.
+- **Cómo está hecho**: el Boceteador es otra página (repo `boceteador-de-logos`, se publica sola) dentro de un iframe, y se
+  hablan con mensajes (`web/src/pages/Boceteador.tsx`; el protocolo está comentado en `generador-bocetos.html`). El PDF se arma en
+  el navegador. `src/worker/boceteador.ts` da los datos con que se abre.
+- **Desde Claude**: `boceto_preparar` devuelve el link que abre esta pantalla cargada (`/orders/12?boceteador=1&repetir=boceto:34`).
+  No lo guarda: el PDF lo dibuja el navegador y alguien lo tiene que mirar.
+
+API: `GET /records/:type/:id/boceteador`, `GET /bocetos/:id/datos`, `POST /records/:type/:id/bocetos` con `datos`, `nota` y `repite`.
+Pruebas: `test/boceteador.test.mjs` y `test/pantalla-boceteador.test.mjs`.
+
 ## Migración desde HubSpot
 
 Si ClickUp creó un pedido antes de la migración, al migrar se combina con el de HubSpot por número de PDV: queda el de

@@ -101,10 +101,18 @@ test('Decisiones en el iPhone: nada se corre de costado con opciones largas, y l
   let a = await ancho();
   assert.ok(a.doc <= a.vista, `Decisiones no se va de ancho (${a.doc} > ${a.vista})`);
   assert.equal(a.fuera, 0, 'ningún botón ni tarjeta se sale');
+  // Cada botón lleva el ícono de lo que hace: el de Claude si lo hace su Claude, una pausa si es dejarlo como está.
+  const adm = page.locator('article.item', { hasText: 'licencias de diseño' });
+  assert.equal(await adm.getByRole('button', { name: /Contestarle/ }).locator('svg').getAttribute('data-icono'), 'claude');
+  assert.equal(await adm.getByRole('button', { name: /Ignorarlo/ }).locator('svg').getAttribute('data-icono'), 'pausa');
+  assert.equal(await adm.getByRole('button', { name: 'Posponer' }).locator('svg').getAttribute('data-icono'), 'reloj');
+  assert.equal(await page.locator('article.item .btn:not(:has(svg.icono))').count(), 0, 'ningún botón sin ícono');
   if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/decisiones-iphone.png`, fullPage: true });
   await page.getByRole('tab', { name: /Tareas/ }).click();
   const inv = page.locator('article.item', { hasText: 'invitación al repositorio' });
   assert.equal((await inv.locator('.btn.primary').textContent()).trim(), 'Que lo haga Claude');
+  assert.equal(await inv.locator('.btn.primary svg').getAttribute('data-icono'), 'claude');
+  assert.equal(await inv.getByRole('button', { name: 'Abrir' }).locator('svg').getAttribute('data-icono'), 'external');
   a = await ancho();
   assert.ok(a.doc <= a.vista && a.fuera === 0, 'Tareas tampoco se va de ancho');
   if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/tareas-iphone.png`, fullPage: true });
@@ -145,5 +153,36 @@ test('Plata en el celular: nada se sale a lo ancho, el selector de unidades qued
   await unidades.getByRole('tab', { name: 'Total', exact: true }).click();
   await page.getByRole('region', { name: / por unidad$/ }).waitFor();
   if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/plata-celular.png`, fullPage: true });
+  await ctx.close();
+});
+
+test('Plata en Corporate: cada vendedora contra su objetivo, con su barra y su semáforo', opciones, async () => {
+  const ro = await api('POST', '/users', { email: `ro-corp.${RUN}@formas.ar`, name: `Ro Corp ${RUN}`, role: 'admin' });
+  const como = { 'x-dev-user': ro.email };
+  const nombres = ['Paula Ríos', 'Lucía Benítez', 'Marta Quiroga'];
+  const vend = [];
+  for (const [i, n] of nombres.entries()) vend.push(await api('POST', '/users', { email: `corp${i}.${RUN}@formas.ar`, name: `${n} ${RUN}`, role: 'member', profile: 'comercial' }));
+  const mes = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 7);
+  const tok = (await api('POST', '/tokens', { name: `Corp pantalla ${RUN}`, source: 'api' })).token;
+  const objetivos = [90_000_000, 60_000_000, 25_000_000];
+  const r = await traer(`${CRM}/hooks/pedidos/totales`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok}` },
+    body: JSON.stringify({ totales: {}, objetivos: { corporate: { [mes]: objetivos.reduce((s, x) => s + x, 0) },
+      vendedoras: { corporate: Object.fromEntries(vend.map((v, i) => [v.name, { [mes]: objetivos[i] }])) } } }) });
+  assert.ok(r.ok, `objetivos: ${r.status}`);
+  for (const [i, monto] of [52_000_000, 21_500_000].entries()) {
+    await api('POST', '/records/order', { props: { hs_order_name: `Pedido corporate ${i} ${RUN}`, owner_id: vend[i].id, hs_total_price: monto, unidad_de_negocio: 'CORPORATE' } });
+  }
+  const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: CAPTURAS ? 2 : 1, isMobile: true, hasTouch: true, locale: 'es-AR', extraHTTPHeaders: como });
+  const page = await ctx.newPage();
+  await page.goto(`${CRM}/prioridades/`);
+  await page.getByRole('tab', { name: 'Plata' }).click();
+  await page.getByRole('tablist', { name: 'Unidad de negocio' }).getByRole('tab', { name: 'Corporate', exact: true }).click();
+  const lista = page.getByRole('region', { name: /^Vendedoras en / });
+  await lista.waitFor();
+  for (const n of nombres) assert.ok(await lista.getByText(new RegExp(n)).isVisible(), `está ${n}, aunque no haya vendido`);
+  assert.ok(await lista.locator('.bullet').count() >= 3, 'cada una con su barra contra el objetivo');
+  const ancho = await page.evaluate(() => document.documentElement.scrollWidth);
+  assert.ok(ancho <= 390, `nada se sale a lo ancho (${ancho}px)`);
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/plata-corporate.png`, fullPage: true });
   await ctx.close();
 });

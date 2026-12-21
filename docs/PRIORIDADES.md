@@ -26,12 +26,17 @@ mientras está a la vista. En cada unidad:
 - Venta del mes: pedidos de la unidad del 1.° a hoy por `fecha_pedido`, sin anulados, sin IVA; pedidos y ticket promedio.
 - Objetivo del mes de Finnegans (documentos «Objetivos de venta», que `scripts/pedidos-totales.mjs` manda en `objetivos` a
   `/hooks/pedidos/totales` y `objetivos.ts` guarda en settings `objetivos_venta`). Exigible a hoy = objetivo × día / días del
-  mes; semáforo verde ≥ 100 %, amarillo desde 85 %, rojo abajo. El objetivo es de la unidad entera: solo lo ve quien ve la
-  unidad entera. Corporate no tiene objetivo cargado hoy y se dice.
+  mes; semáforo verde ≥ 100 %, amarillo desde 85 %, rojo abajo. El de Formas Shop y el de No Estrés son de la unidad entera:
+  solo los ve quien ve la unidad entera. Corporate (21/12, Ro: «cada vendedora de corporate tiene su propio objetivo»): todo
+  objetivo que no es de Formas Shop ni de No Estrés es el personal de una vendedora de Corporate (cargado a su nombre en
+  VENDEDOR, igual que el tablero de márgenes, `formas-tablero`); el de la unidad es la suma y cada uno se guarda también en
+  `objetivos_venta.vendedoras.corporate[nombre]`. Una vendedora de Corporate ve el suyo (o la suma de los de quienes atiende)
+  contra lo que ve.
 - A este ritmo: venta / días hábiles pasados × días hábiles del mes (feriados de la tabla), desde el 5.° hábil.
 - Últimos 7 días contra los 7 anteriores y la estimación de los próximos 7 (KPIs EOS, `eos.ts`).
 - Por cobrar y por facturar (Finnegans: `saldo_pendiente_de_pago_mxn`, `importe_por_facturar`), con los pedidos más grandes.
-- Solo Formas Shop: venta del mes por vendedora (a quien ve la unidad entera).
+- Formas Shop y Corporate: venta del mes por vendedora (a quien ve la unidad entera). En Corporate, cada una con su objetivo,
+  su barra y su semáforo; las que tienen objetivo y no vendieron también aparecen.
 Total: la suma de las tres; el objetivo, la suma de los cargados, diciendo cuáles faltan.
 Quién ve qué: Dirección y quien no es de Ventas, las unidades enteras y el total; la gerencia, su unidad entera; una vendedora,
 lo suyo y lo de quienes atiende (`duenosVistos`) en sus unidades.
@@ -86,6 +91,12 @@ pide una plantilla). Ojo: los mensajes del día los carga Claude a la noche; lo 
 **Negocio frenado**: «Seguimiento mañana» crea una tarea de llamada para el próximo día hábil vinculada al negocio y su contacto
 (`POST /activities`); «Cierre en 2 semanas» le corre la fecha de cierre (`PATCH /records/deal/:id`). Las dos por las rutas de
 la pantalla (`llamarApi`), con sus permisos.
+
+**Íconos** (21/12, Ro: «ponele iconitos para identificar las distintas acciones; si lo hace Claude, el iconito de Claude»,
+`web/prioridades/src/iconos.tsx`): cada botón lleva el ícono de lo que hace, con los trazos del Hub. El destello de Claude va en
+«Que lo haga Claude» y en las opciones de un aviso que hace su Claude; las que mueven un negocio llevan el del negocio (`hace:
+'hub'`) y las que dejan todo como está, una pausa (`hace: 'nada'`). Escribirle (mail o WhatsApp) lleva el del canal: Claude
+escribe el borrador, pero lo manda la persona. Las clases de botón no cambian (docs/BOTONES.md).
 
 **«Que lo haga Claude»** (21/12, Ro: «el botón hace que yo lo tenga que hacer; no puede ser que las tareas se las delegue a
 Claude?»): es la acción recomendada en las tareas (salvo las que son escribirle a un cliente, donde «Escribirle» ya es Claude

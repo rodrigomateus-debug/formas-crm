@@ -20,7 +20,9 @@ type App = { Bindings: Env; Variables: { ctx: Ctx } };
 
 export type Semaforo = 'rojo' | 'amarillo' | 'verde';
 export type AccionClave = 'whatsapp' | 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir' | 'seguimiento' | 'cierre' | 'claude';
-export interface Accion { clave: AccionClave; etiqueta: string; link?: string; opcion?: number }
+// `hace` dice quién hace la opción elegida de un aviso, para el ícono del botón (pedido de Ro del 21/12/2026): «claude» la
+// hace su Claude en la próxima pasada, «hub» la hace el Hub al tocar (mover un negocio), «nada» es dejarlo como está.
+export interface Accion { clave: AccionClave; etiqueta: string; link?: string; opcion?: number; hace?: 'claude' | 'hub' | 'nada' }
 export interface ItemBandeja {
   clave: string;
   tipo: 'tarea' | 'whatsapp' | 'aviso' | 'negocio';

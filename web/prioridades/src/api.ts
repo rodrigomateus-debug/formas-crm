@@ -1,7 +1,7 @@
 // Llamadas al Hub con la cookie de sesión del Hub. Sin sesión (401 con { login }) va a ingresar y vuelve.
 
 export type Semaforo = 'rojo' | 'amarillo' | 'verde';
-export interface Accion { clave: 'whatsapp' | 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir' | 'seguimiento' | 'cierre' | 'claude'; etiqueta: string; link?: string; opcion?: number }
+export interface Accion { clave: 'whatsapp' | 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir' | 'seguimiento' | 'cierre' | 'claude'; etiqueta: string; link?: string; opcion?: number; hace?: 'claude' | 'hub' | 'nada' }
 export interface Item {
   clave: string; tipo: 'tarea' | 'whatsapp' | 'aviso' | 'negocio'; pestana?: 'decisiones' | 'tareas'; origen?: string; deduccion?: string; recomendacion?: string; semaforo: Semaforo; titulo: string; detalle: string;
   link: string | null; acciones: Accion[]; recomendada: Accion['clave']; para?: { nombre: string; email: string };
@@ -15,7 +15,7 @@ export interface BloquePlata {
   mes: { venta: number; pedidos: number; ticket: number | null; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; ritmo: number | null };
   semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
   cobrar: Montos; facturar: Montos;
-  vendedoras?: Array<{ id: number | null; nombre: string; venta: number; pedidos: number }>;
+  vendedoras?: Array<{ id: number | null; nombre: string; venta: number; pedidos: number; objetivo?: number | null; exigible?: number | null; estado?: 'verde' | 'amarillo' | 'rojo' | null }>;
   comparar?: Comparar;
 }
 // Contra el año anterior (src/worker/ventasComparar.ts): pesos, pesos del último IPC y dólar MEP de cada día.

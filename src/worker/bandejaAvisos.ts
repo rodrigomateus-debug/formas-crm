@@ -17,6 +17,8 @@ export const QUE_LO_HAGA = 'Que lo haga Claude';
 const DIAS_MEMORIA = 30;
 // Pagar algo nunca se delega, aunque su Claude no lo marque como sensible.
 const PAGO = /^(pagar|abonar|transferir|renovar la tarjeta|cambiar la tarjeta)\b/i;
+// Las opciones que son dejar todo como está («Ignorarlo», «Dejarlo así», «No hacer nada»): no las hace nadie.
+const NO_HACER = /^(ignorar|dejar(lo|la)? (as[ií]|como est[aá])|no hacer nada|nada)/i;
 
 // Una opción es un texto («Aceptar la reunión»: la hace el Claude de la persona en su próxima pasada) o una que el Hub hace
 // en el momento al tocarla: pasar un negocio a otra etapa ({ texto, negocio, etapa }), por la ruta de la pantalla.
@@ -109,7 +111,8 @@ export async function avisosDe(db: D1Database, ctx: Ctx): Promise<Array<ItemBand
       semaforo = dia <= hoy ? 'rojo' : habilesEntre(hoy, dia, fer) <= 3 ? 'amarillo' : 'verde';
     }
     const opciones = leerOpciones(a.opciones);
-    const acciones: Accion[] = opciones.map((o, i) => ({ clave: 'elegir', etiqueta: o.texto, opcion: i }));
+    const acciones: Accion[] = opciones.map((o, i) => ({ clave: 'elegir', etiqueta: o.texto, opcion: i,
+      hace: o.negocio ? 'hub' as const : NO_HACER.test(o.texto) ? 'nada' as const : 'claude' as const }));
     // Sin opciones, lo recomendado es delegárselo a su Claude (pedido de Ro del 21/12/2026: «que las tareas se las delegue a
     // Claude»), salvo lo sensible (pagos, tarjetas): eso queda como sugerencia, con el link para hacerlo.
     const delegable = !opciones.length && !a.sensible;

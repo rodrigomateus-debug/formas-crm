@@ -77,9 +77,13 @@ export function fechasPorPedido(filasPorEmpresa) {
 // Los objetivos de venta de cada unidad por mes: {shop: {"2026-12": monto}, noestres: {…}, corporate: {…}}. Son los documentos
 // «Objetivos de venta» de Finnegans, los mismos que usa el tablero de Formas Shop (formas-shop-tablero, shop_data.py
 // objetivos_mensuales): el de Formas Shop dice «Formas.Shop» en el producto; el de No Estrés va con su talonario PEDVTANOE
-// o lo nombra. Corporate, si algún día se carga, por su nombre. Sin anulados. Para la pestaña «Plata» de Prioridades.
+// o lo nombra. Todos los demás son los personales de cada vendedora de Corporate (cargados a su nombre en VENDEDOR), como en
+// el tablero de márgenes (formas-tablero, refresh_margenes.py: OBJ_UN «Corporate»): el de la unidad es la suma, y cada uno
+// va también en `vendedoras.corporate[«nombre de Finnegans»]` (pedido de Ro del 21/12/2026: «cada vendedora de corporate
+// tiene su propio objetivo»). Sin anulados. Para la pestaña «Plata» de Prioridades.
 export function objetivosPorMes(filasPorEmpresa) {
   const out = {};
+  const vend = {};
   const sinTildes = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   for (const filas of filasPorEmpresa) {
     for (const r of filas) {
@@ -88,12 +92,18 @@ export function objetivosPorMes(filasPorEmpresa) {
       const f = aIso(r.FECHA);
       if (!esObjetivo || !f || /anulad/i.test(r.ESTADO ?? '')) continue;
       const texto = sinTildes(`${r.PRODUCTO ?? ''} ${r.DESCRIPCION ?? ''}`);
-      const unidad = /^PEDVTANOE\b/.test(doc) || /no\s*estres/.test(texto) ? 'noestres' : /formas\s*\.?\s*shop/.test(texto) ? 'shop' : /corporate/.test(texto) ? 'corporate' : null;
-      if (!unidad) continue;
+      const unidad = /^PEDVTANOE\b/.test(doc) || /no\s*estres/.test(texto) ? 'noestres' : /formas\s*\.?\s*shop/.test(texto) ? 'shop' : 'corporate';
       const mes = f.slice(0, 7);
-      (out[unidad] ??= {})[mes] = Math.round(((out[unidad][mes] ?? 0) + Number(r.IMPORTEMONPRINCIPAL ?? r.IMPORTE ?? 0)) * 100) / 100;
+      const monto = Number(r.IMPORTEMONPRINCIPAL ?? r.IMPORTE ?? 0);
+      (out[unidad] ??= {})[mes] = Math.round(((out[unidad][mes] ?? 0) + monto) * 100) / 100;
+      const quien = String(r.VENDEDOR ?? '').trim();
+      if (unidad === 'corporate' && quien) {
+        const m = ((vend.corporate ??= {})[quien] ??= {});
+        m[mes] = Math.round(((m[mes] ?? 0) + monto) * 100) / 100;
+      }
     }
   }
+  if (Object.keys(vend).length) out.vendedoras = vend;
   return out;
 }
 // La venta de cada unidad por día, para comparar con el año anterior en «Plata» de Prioridades (pedido de Ro del 20/12/2026):
@@ -603,7 +613,7 @@ async function main() {
   if (!res.ok) throw new Error(`CRM /hooks/pedidos/totales: HTTP ${res.status}`);
   const r = await res.json();
   console.log(`CRM: ${r.pedidos} pedidos con pedido de Finnegans, ${r.cruzados} cruzan, ${r.actualizados} actualizados, ${r.propietarios ?? 0} con propietario nuevo (vendedor de Finnegans), ${r.fechas ?? 0} con fecha del pedido nueva.`);
-  if (r.objetivos) console.log(`Objetivos de venta: ${r.objetivos.meses} meses por unidad.`);
+  if (r.objetivos) console.log(`Objetivos de venta: ${r.objetivos.meses} meses por unidad, ${r.objetivos.vendedoras ?? 0} vendedoras.`);
   if (r.ventas) console.log(`Venta por día: ${r.ventas.dias} días por unidad guardados.`);
   if (r.razones) console.log(`Razón social: ${r.razones.recibidos} pedidos, ${r.razones.nuevos} vistos por primera vez, ${r.razones.cambiados} cambiados en Finnegans.`);
   if (r.entregas) console.log(`Direcciones de entrega: ${r.entregas.con_direccion} de ${r.entregas.pedidos} pedidos del Hub con dirección en Finnegans, ${r.entregas.cambiadas} nuevas o cambiadas.`);

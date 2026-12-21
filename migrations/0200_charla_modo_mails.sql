@@ -6,6 +6,8 @@ ALTER TABLE charlas ADD COLUMN auto_pend INTEGER NOT NULL DEFAULT 0;   -- 1: aut
 
 -- La tabla de propuestas suma el tipo «mail» y el estado «aplicando» (tomada por quien la está guardando: así un doble clic
 -- o dos corridas a la vez no mandan el mismo mail dos veces). SQLite no cambia un CHECK: se rehace la tabla.
+-- seguro: la tabla nueva queda con el mismo nombre, las mismas columnas y todas las filas, y acepta todo lo que escribe el código
+-- anterior (solo suma un tipo y un estado que ese código no usa).
 CREATE TABLE charla_propuestas_n (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   charla_id INTEGER NOT NULL REFERENCES charlas(id),

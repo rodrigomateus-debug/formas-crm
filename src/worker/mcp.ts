@@ -21,6 +21,7 @@ import { MARKETING_TOOLS } from './marketingMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
 import { CRONOGRAMA_TOOLS } from './cronogramaMcp';
+import { hoyBsAs } from './cronograma';
 import { DEPOSITO_TOOLS } from './depositoMcp';
 import { CONFIGURACION_TOOLS } from './configuracionMcp';
 import { FICHA_TOOLS } from './fichaMcp';
@@ -76,6 +77,9 @@ interface Tool {
   run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
 }
 
+// Días desde una fecha AAAA-MM-DD hasta hoy en Buenos Aires (cronograma.ts, hoyBsAs), por día calendario.
+const diasDesdeFecha = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)
+  ? Math.round((Date.parse(hoyBsAs()) - Date.parse(v.slice(0, 10))) / 86_400_000) : null);
 const link = (base: string, type: string, id: number) => `${base}/${type === 'company' ? 'companies' : `${type}s`}/${id}`;
 
 function slim(base: string, r: ReturnType<typeof rowToRecord>, props?: string[]) {
@@ -544,7 +548,8 @@ const TOOLS: Tool[] = [
         'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
       return {
         cliente: { ...slim(base, rec, ['domain', 'owner_id', 'industry', 'city', 'cuit', 'razon_social', 'tipo_de_empresa_cotizacion', 'hs_ideal_customer_profile', 'notes_last_contacted']), tipo: row.object_type },
-        compras: row.object_type === 'company' && p.estado_cliente ? Object.fromEntries(COMPRAS.map((k) => [k, p[k] ?? null]))
+        // dias_desde_ultima_compra: lo mismo que muestra la columna «Última compra» de Empresas («hace 18 d · 3 dic»).
+        compras: row.object_type === 'company' && p.estado_cliente ? { ...Object.fromEntries(COMPRAS.map((k) => [k, p[k] ?? null])), dias_desde_ultima_compra: diasDesdeFecha(p.fecha_ultima_compra) }
           : 'Sin compras registradas en Finnegans para esta empresa (o la empresa todavía no cruza con un cliente de Finnegans).',
         contactos: assoc.contact.slice(0, 15).map((c) => ({ id: c.id, name: c.name, cargo: c.props.jobtitle ?? null, email: c.props.email ?? null, telefono: c.props.mobilephone ?? c.props.phone ?? null, url: link(base, 'contact', c.id) })),
         negocios_abiertos: deals.filter((d) => d.abierto),

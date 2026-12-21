@@ -488,6 +488,30 @@ export function fmtDate(v: unknown, withTime = false) {
   if (Number.isNaN(d.getTime())) return s;
   return (withTime ? fechaHora : fecha).format(d);
 }
+// «Última compra» se lee de un vistazo (pedido de Rodrigo del 21/12/2026): cuántos días pasaron y la fecha abreviada
+// («hace 18 d · 3 dic»; con año si no es de este año: «17 jun 2025»). El dato guardado sigue siendo la fecha (AAAA-MM-DD)
+// y la columna se sigue ordenando por fecha. Los días se cuentan por día calendario, no por horas.
+export const FECHAS_HACE_DIAS = new Set(['fecha_ultima_compra']);
+export function diasDesde(v: unknown, hoy = new Date()): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ''));
+  if (!m) return null;
+  const f = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const h = Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+  return Math.round((h - f) / 86_400_000);
+}
+export function fmtFechaCorta(v: unknown, hoy = new Date()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ''));
+  if (!m) return fmtDate(v);
+  const mes = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(m[2]) - 1];
+  return `${Number(m[3])} ${mes}${Number(m[1]) === hoy.getFullYear() ? '' : ` ${m[1]}`}`;
+}
+// `largo`: «hace 18 días» (fichas); si no, «hace 18 d» (celdas de las listas).
+export function fmtHaceDias(v: unknown, largo = false, hoy = new Date()) {
+  const d = diasDesde(v, hoy);
+  if (d == null) return fmtDate(v);
+  if (d < 0) return fmtFechaCorta(v, hoy);
+  return d === 0 ? 'hoy' : d === 1 ? 'ayer' : largo ? `hace ${d} días` : `hace ${d} d`;
+}
 // `corto` («hace 27 min», «hace 3 h», «hace 6 d»): para las tarjetas del tablero, donde no entra el texto largo.
 export function fmtRelative(v: unknown, corto = false) {
   if (!v) return '';
@@ -558,6 +582,7 @@ export function formatValue(meta: Meta, type: ObjectType, name: string, value: u
   if (name === 'propietarios_anteriores' && (type === 'contact' || type === 'company')) {
     return String(value).split(';').filter((x) => /^\d+$/.test(x.trim())).map((x) => userName(meta, Number(x))).join(', ');
   }
+  if (type === 'company' && FECHAS_HACE_DIAS.has(name) && diasDesde(value) != null) return `${fmtHaceDias(value)} · ${fmtFechaCorta(value)}`;
   const p = propOf(meta, type, name);
   if (!p) return String(value);
   switch (p.type) {

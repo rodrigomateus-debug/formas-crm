@@ -3,7 +3,8 @@ import { logosDeArticulos } from './logos';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Budget, OutOfBudget } from './budget';
-import { createRecord, updateRecord, ORDER_ANTICIPO, ORDER_READY } from './records';
+import { createRecord, updateRecord, ORDER_ANTICIPO, ORDER_ANULADO, ORDER_READY } from './records';
+import { anuladoComoPedido } from './anuladosFin';
 import { API, cu, generalStage, leerArticulo, LIST, norm, STAGE, upsertPdv, usuarioPorNombre, type CuTask } from './clickup';
 import { fotosDeArticulos } from './productos';
 import { TAREAS_SERVICIO_SQL, tareasServicio } from './servicios';
@@ -1151,6 +1152,13 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     throw new HttpError(409, `Los PDV de ${pdv?.unidad ?? fila.unidad ?? 'esta unidad'} todavía se trabajan en ClickUp. Desde el CRM se editan: ${cfg.unidades.join(', ') || 'ninguna unidad'}.`);
   }
   const c = campo as Editable;
+  // Con el pedido anulado (en Finnegans o por administración), sus artículos no vuelven a arrancar desde Producción.
+  if (!opts.libre && c === 'estado' && pdv?.record_id && !['anulado', 'anulada', 'cancelado'].includes(String(valor ?? '').toLowerCase().trim())) {
+    const etapa = await db.prepare("SELECT json_extract(props, '$.hs_pipeline_stage') AS e FROM records WHERE id = ?").bind(pdv.record_id).first<{ e: string | null }>();
+    if (etapa?.e === ORDER_ANULADO && await anuladoComoPedido(db, pdv.record_id)) {
+      throw new HttpError(409, 'Este pedido está anulado: no se le puede cambiar el estado a sus productos. Si no tenía que anularse, un administrador lo desanula desde el pedido.');
+    }
+  }
   const path = `/task/${encodeURIComponent(taskId)}`;
   let local: Record<string, unknown> = {};
   // El estado de un kit con piezas sale de ellas. Desde el cronograma (Logística marca lo hecho), pasa a sus piezas.

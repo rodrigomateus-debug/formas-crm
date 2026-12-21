@@ -206,9 +206,14 @@ async function condicionDe(db: D1Database, meta: Meta, ctx: Ctx, segId: number, 
   return `(${w.whereSql})`;
 }
 
-const NEGOCIO_ABIERTO = `EXISTS (SELECT 1 FROM associations an JOIN records d ON d.id = an.to_id AND d.archived = 0 AND d.object_type = 'deal'
-  JOIN stages st ON st.id = d.stage_id AND st.is_closed = 0
-  WHERE an.to_type = 'deal' AND (an.from_id = r.id OR an.from_id IN (SELECT ac.to_id FROM associations ac WHERE ac.from_id = r.id AND ac.to_type = 'company')))`;
+// Negocio abierto del contacto o de su empresa. Son dos EXISTS que arrancan por associations_from (CROSS JOIN fija ese
+// orden): con un OR adentro, SQLite recorría todos los negocios abiertos por cada contacto (~1,4 M filas leídas para la
+// campaña 1 el 21/12/2026) y Cloudflare frenaba la base («D1 DB is overloaded… within a 10 second window»).
+const DEAL_ABIERTO = `CROSS JOIN records d ON d.id = an.to_id AND d.archived = 0 AND d.object_type = 'deal'
+  CROSS JOIN stages st ON st.id = d.stage_id AND st.is_closed = 0`;
+const NEGOCIO_ABIERTO = `(EXISTS (SELECT 1 FROM associations an ${DEAL_ABIERTO} WHERE an.from_id = r.id AND an.to_type = 'deal')
+  OR EXISTS (SELECT 1 FROM associations ac CROSS JOIN associations an ON an.from_id = ac.to_id AND an.to_type = 'deal' ${DEAL_ABIERTO}
+    WHERE ac.from_id = r.id AND ac.to_type = 'company'))`;
 
 export interface PedidoConteo { segmento_id?: number; tipo?: string; regla?: unknown; exclusiones?: unknown; tema?: string; ver?: string; limite?: number }
 // La consulta de quiénes entran y por qué no los otros (una fila por contacto: id, name, em, motivo). La usan el conteo y

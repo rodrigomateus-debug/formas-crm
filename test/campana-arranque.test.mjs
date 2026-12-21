@@ -77,7 +77,9 @@ test('campañas: arranque en un solo paso, lista vieja rearmada y aviso de atras
   assert.match(atrasada[0].detalle, /sigue programada/);
   const errores = (await call('GET', '/salud/errores?estado=abiertos&origen=tarea')).data;
   const lista2 = errores.errores ?? errores;
-  assert.ok(lista2.some((x) => x.ruta === `campaña ${id}: arrancar` && /atrasada/.test(x.mensaje)), JSON.stringify(lista2).slice(0, 500));
+  // Salud agrupa los avisos iguales (la firma no lleva el número): si otra prueba dejó una campaña atrasada antes, el renglón
+  // puede tener el número de esa.
+  assert.ok(lista2.some((x) => /^campaña \d+: arrancar$/.test(x.ruta) && /atrasada/.test(x.mensaje)), JSON.stringify(lista2).slice(0, 500));
 
   // Otra corrida no repite nada.
   assert.equal((await call('POST', '/marketing/campanas/correr')).status, 200);

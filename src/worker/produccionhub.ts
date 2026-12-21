@@ -6,6 +6,7 @@ import { anulacionPorSalir, readPdv, STAGE, type CuTask } from './clickup';
 import { CAMPOS, enlazarPedido, puedeEditarProduccion, type FilaDb, estadoDeKit, estadosPec, guardarTareas, mailDeEmpresaSql, msDe, produccionConfig, UNIDADES_PEC } from './produccion';
 import { articulosServicio, TIPO_SQL } from './servicios';
 import { orderProducts } from './productos';
+import { anuladoComoPedido } from './anuladosFin';
 import { tareasAlEntregar } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
@@ -82,7 +83,9 @@ export async function etapaDesdeProduccion(env: Env, ctx: Ctx, pdvTask: string) 
   if (r.detalle && r.detalle !== cur.detalle_produccion) change.detalle_produccion = r.detalle;
   const entregado = r.stage === STAGE.entregado || r.stage === STAGE.parcial ? r.entregado : null;
   if (entregado && entregado !== cur.entregado_el) change.entregado_el = entregado;
-  if (r.stage && r.stage !== cur.hs_pipeline_stage && !(await anulacionPorSalir(db, pdv.record_id))) change.hs_pipeline_stage = r.stage;
+  // Un pedido anulado (en Finnegans o por administración) no lo revive un cambio en Producción (anuladosFin.ts).
+  if (r.stage && r.stage !== cur.hs_pipeline_stage && !(await anulacionPorSalir(db, pdv.record_id))
+    && !(cur.hs_pipeline_stage === STAGE.anulado && await anuladoComoPedido(db, pdv.record_id))) change.hs_pipeline_stage = r.stage;
   if (!Object.keys(change).length) return 'igual';
   const actor = ctx.actor ?? { name: ctx.user.name, userId: ctx.user.id };
   await updateRecord(db, { ...ctx, actor }, 'order', pdv.record_id, change, { system: true, strict: false });

@@ -1,0 +1,110 @@
+// Email marketing, parte 7: los resultados arriba de la ficha de una campaña real (CampanaMetricas.tsx). Datos simulados
+// (inventados) para que la prueba sea igual con cualquier base: tablero, cómo fue llegando, qué tocaron y quiénes, con
+// link al contacto, orden por columna y buscador. Una campaña en borrador no muestra resultados.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+
+const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
+let browser;
+try { browser = await chromium.launch(); } catch (e) { if (process.env.CI) throw e; }
+after(async () => { await browser?.close(); });
+const opciones = browser ? {} : { skip: 'sin Chromium' };
+
+const salio = '2027-01-12T13:00:00.000Z';
+const campana = (estado, modo) => ({
+  id: 9001, nombre: 'Promo de verano (ejemplo)', plantilla_id: null, plantilla: null, asunto: 'Coolers y botellas con tu logo', preheader: '',
+  bloques: [], segmento_id: null, tema: 'ofertas_shop', remitente_user_id: null, utm_campaign: 'promo-verano-9001', modo, estado,
+  revision_por: null, revision_at: null, aprobada_por: null, aprobada_at: null, programada_para: salio, programada_por: null,
+  iniciada_at: estado === 'borrador' ? null : salio, terminada_at: estado === 'borrador' ? null : '2027-01-12T13:20:00.000Z', resumen: null,
+  user_id: 1, updated_by: 1, created_at: salio, updated_at: salio, archivado_at: null, segmento: 'Clientes de ejemplo', segmento_tipo: 'dinamico',
+  creo: 'Ana Ejemplo', aprobo: 'Beto Ejemplo', pidio: 'Ana Ejemplo', remitente: 'Formas', eventos: [],
+  envios: { pendiente: 0, enviando: 0, simulado: 0, enviado: 412, salteado: 0, cancelado: 0, error: 0, dudoso: 0, salteados: {}, entregados: 405, rebotes: 5, quejas: 0 },
+  tope: 2, envio_real: true, puede: { probar: true }, aprueba_otro: false, aprueba_propia: false,
+});
+const horas = [[0, 38, 9], [1, 26, 6], [2, 15, 3], [3, 10, 2], [4, 8, 1], [5, 6, 1], [8, 4, 0], [20, 9, 2], [21, 12, 3], [22, 7, 1], [26, 3, 0], [44, 5, 1], [45, 3, 0]];
+const metricas = {
+  seguimiento: true, enviados: 412, entregados: 405, abrieron: 171, abrieron_solo_apple: 52, clickearon: 38, clics: 64, tasa_apertura: 42.2, ctr: 9.4, ctor: 22.2,
+  rebotes: 5, quejas: 0, bajas: 2, descartados_antivirus: 23,
+  links: [
+    { n: 1, url: 'https://api.whatsapp.com/send?phone=5490000000000&text=Quiero cotizar coolers', clics: 18, personas: 14 },
+    { n: 2, url: 'https://formas.shop/botellas', clics: 9, personas: 8 },
+    { n: 3, url: 'https://formas.shop/sets', clics: 5, personas: 5 },
+    { n: 4, url: 'https://api.whatsapp.com/send?phone=5490000000000&text=Quiero cotizar kits materos', clics: 14, personas: 11 },
+    { n: 5, url: 'https://api.whatsapp.com/send?phone=5490000000000&text=Quiero pedir un presupuesto', clics: 18, personas: 15 },
+  ],
+  por_hora: horas.map(([h, a, c]) => ({ hora: new Date(Date.parse(salio) + h * 3600_000).toISOString().slice(0, 13), aperturas: a, clics: c })),
+};
+const personas = [
+  ['Laura Méndez', 'laura@ejemplo-bebidas.test', 'Comercial A', 4, ['https://formas.shop/botellas', metricas.links[4].url]],
+  ['Julián Pereyra', 'julian@demo-seguros.test', 'Comercial B', 3, [metricas.links[3].url]],
+  ['Sofía Ríos', 'sofia@prueba-logistica.test', 'Comercial A', 2, ['https://formas.shop/botellas']],
+  ['Martín Gómez', 'martin@ficticia-agro.test', null, 1, [metricas.links[4].url]],
+  ['Carla Acosta', 'carla@inventada-tech.test', 'Comercial C', 2, ['https://formas.shop/sets']],
+].map(([name, email, comercial, clics, links], i) => ({ envio_id: 100 + i, email, contact_id: 500 + i, name, comercial, clics, links,
+  abierto_at: new Date(Date.parse(salio) + (i * 37 + 5) * 60_000).toISOString(), clic_at: new Date(Date.parse(salio) + (i * 41 + 8) * 60_000).toISOString() }));
+
+async function abrir(estado, modo) {
+  const p = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  p.setDefaultTimeout(15000);
+  const errores = [];
+  p.on('pageerror', (e) => errores.push(e.message));
+  await p.route('**/api/marketing/campanas/9001', (r) => r.fulfill({ json: campana(estado, modo) }));
+  await p.route('**/api/marketing/campanas/9001/metricas', (r) => r.fulfill({ json: metricas }));
+  await p.route('**/api/marketing/campanas/9001/quienes?*', (r) => {
+    const que = new URL(r.request().url()).searchParams.get('que');
+    return r.fulfill({ json: { quienes: que === 'sin_abrir' ? [] : personas } });
+  });
+  await p.route('**/api/marketing/campanas/9001/vista-previa', (r) => r.fulfill({ json: { asunto: 'Ejemplo', html: '<p>Mail de ejemplo</p>', texto: '', kb: 10, max_kb: 95, errores: [], avisos: [], riesgo: 0, condiciones: [] } }));
+  await p.route('**/api/marketing/segmentos', (r) => r.fulfill({ json: { segmentos: [] } }));
+  await p.route('**/api/marketing/opciones', (r) => r.fulfill({ json: { temas: [{ clave: 'ofertas_shop', nombre: 'Ofertas de formas.shop' }] } }));
+  await p.goto(`${CRM}/marketing/campanas/9001`);
+  return { p, errores };
+}
+
+test('ficha de campaña: resultados, cómo fue llegando, qué tocaron y quiénes', opciones, async () => {
+  const { p, errores } = await abrir('enviada', 'real');
+  try {
+    await p.getByRole('heading', { name: 'Resultados' }).waitFor();
+    const tablero = p.locator('.mk-kpis');
+    for (const t of ['412', '405 entregados', '171', '42,2 %', '38', 'CTR 9,4 %', '22,2 %', '5 · 0']) assert.ok((await tablero.innerText()).includes(t), t);
+    assert.match(await p.locator('.panel', { hasText: 'Resultados' }).first().innerText(), /No cuentan 23/);
+    await p.getByRole('heading', { name: 'Cómo fue llegando' }).waitFor();
+    assert.equal(await p.locator('svg[aria-label="Aperturas y clics por hora"] path').count(), 2);
+    assert.match(await p.locator('.panel', { hasText: 'Qué tocaron' }).innerText(), /WhatsApp: «Quiero cotizar coolers»/);
+
+    const quienes = p.locator('.panel', { has: p.getByRole('heading', { name: 'Quiénes' }) });
+    await quienes.locator('tbody tr').nth(4).waitFor();
+    assert.equal(await quienes.getByRole('link', { name: 'Laura Méndez' }).getAttribute('href'), '/contacts/500');
+    assert.match(await quienes.locator('tbody tr').filter({ hasText: 'Martín Gómez' }).innerText(), /Sin comercial/);
+    // Ordenar por clics (de mayor a menor) y buscar.
+    await quienes.getByRole('button', { name: /Clics/ }).click();
+    assert.match(await quienes.locator('tbody tr').first().innerText(), /Laura Méndez/);
+    await quienes.getByRole('button', { name: /Clics/ }).click();
+    assert.match(await quienes.locator('tbody tr').first().innerText(), /Martín Gómez/);
+    await quienes.getByLabel('Buscar en quiénes').fill('seguros');
+    assert.equal(await quienes.locator('tbody tr').count(), 1);
+    assert.match(await p.locator('.barra-vista').innerText(), /1 de 5 personas/);
+    await quienes.getByLabel('Buscar en quiénes').fill('');
+    await quienes.getByRole('button', { name: /No abrieron/ }).click();
+    await quienes.getByText('Todos los que lo recibieron lo abrieron.').waitFor();
+    if (process.env.CAPTURA) {
+      await quienes.getByRole('button', { name: /Clickearon/ }).click();
+      await quienes.locator('tbody tr').nth(4).waitFor();
+      // Sin la barra lateral (lleva el usuario de quien corre la prueba).
+      await p.setViewportSize({ width: 1440, height: 2300 });
+      await p.waitForTimeout(500);
+      await p.screenshot({ path: process.env.CAPTURA, clip: { x: 256, y: 0, width: 1184, height: 1420 } });
+    }
+    assert.deepEqual(errores, []);
+  } finally { await p.close(); }
+});
+
+test('ficha de campaña: sin resultados mientras no salió', opciones, async () => {
+  const { p, errores } = await abrir('borrador', 'prueba');
+  try {
+    await p.getByRole('heading', { name: 'Qué y a quién' }).waitFor();
+    assert.equal(await p.getByRole('heading', { name: 'Resultados' }).count(), 0);
+    assert.deepEqual(errores, []);
+  } finally { await p.close(); }
+});

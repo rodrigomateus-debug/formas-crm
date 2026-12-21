@@ -491,6 +491,10 @@ Amazon y no separa a los antivirus). En SES siguen apagados Opens y Clicks.
   `GET /api/marketing/campanas/:id/quienes?que=clic|apertura|sin_abrir`. Las ven Marketing y Admin. Llave:
   `GET`/`PUT /api/marketing/seguimiento`. Conector: `marketing_campana_metricas`, `marketing_campana_quienes` y
   `marketing_seguimiento` (por `llamarApi`). Prueba: `test/seguimiento-campanas.test.mjs`.
+- **En la ficha** (`CampanaMetricas.tsx`, campañas reales que ya salieron): tablero de resultados, «Cómo fue llegando»
+  (aperturas y clics por hora), «Qué tocaron» (clics por link; WhatsApp se muestra con el texto que deja escrito) y
+  «Quiénes» (clickearon, abrieron, no abrieron) con link al contacto, su comercial, orden por columna y buscador.
+  Prueba: `test/pantalla-campana-metricas.test.mjs`.
 
 ## Desde Claude (`src/worker/marketingMcp.ts`)
 

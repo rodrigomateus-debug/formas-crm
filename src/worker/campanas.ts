@@ -599,7 +599,7 @@ async function planDeEnvio(env: Env, hasta: number): Promise<Plan> {
   const db = env.DB;
   const cfg = await leerEnvio(db);
   const plan: Plan = { cfg, app: (env.APP_URL ?? '').replace(/\/$/, ''), porSegundo: cfg.por_segundo, quedan: 0, hasta, parar: null, frena: false };
-  if (!cfg.activo) { plan.parar = 'El envío real está apagado (Marketing → Envío): espera a que lo prendan.'; return plan; }
+  if (!cfg.activo) { plan.parar = 'El envío real está apagado (Email marketing → Envío): espera a que lo prendan.'; return plan; }
   const f = await faltan(env, cfg);
   if (!plan.app) f.push('La dirección pública del Hub (APP_URL).');
   if (f.length) { plan.parar = `Falta: ${f.join(' ')}`; return plan; }

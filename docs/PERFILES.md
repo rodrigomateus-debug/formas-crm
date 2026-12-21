@@ -271,11 +271,11 @@ ni con operaciones:
 | Documentos | Toda la biblioteca y el tracking de todos los enlaces | Subir y crear enlaces |
 | Analíticas | Consultas por WhatsApp, todas | Mirar |
 | Notas de productos | Sí | Mirar |
-| Marketing (menú y ficha) | Estado de marketing de cualquier contacto y la lista de supresión ([EMAIL-MARKETING.md](EMAIL-MARKETING.md)) | Cambiar permiso, temas y estado (con motivo), también en lote desde Contactos o desde los «sin permiso» de un segmento (dar o sacar); no carga la supresión desde un archivo. Solo mira: no. El permiso por defecto (clientes y quienes hablaron con un comercial) lo ve y no lo cambia: lo prende o apaga Admin |
-| Segmentos y listas (menú Marketing) | Todos los segmentos y listas, con su conteo, y los segmentos sugeridos | Armarlos (también desde un sugerido), cargar listas fijas (también desde Contactos, «Agregar a una lista») y borrarlos. Solo mira: los ve. Comercial, Back office y Operaciones: no los ven |
-| Plantillas de mail (menú Marketing) | Todas, con su vista previa, y el pie legal | Armarlas, subir imágenes y borrarlas; el pie legal lo cambia solo Admin. Solo mira: las ve. Comercial, Back office y Operaciones: no |
-| Campañas de mail (menú Marketing) | Todas, con su simulación e historial | Armarlas, mandar pruebas a casillas de Formas, pedir revisión, programar, pausar y cancelar; aprueba Admin u otra persona de Marketing (no quien la armó o la cambió, salvo quien tenga «Aprueba sus propias campañas», que da un administrador). Solo mira: las ve. Comercial, Back office y Operaciones: no |
-| Envío real por Amazon SES (Marketing → Envío) | La configuración, lo mandado, rebotes y quejas, y cómo está la cuenta de SES | Nada: la configura y prende o apaga solo Admin. Programar una campaña con el envío real prendido pide confirmar que sale de verdad. Solo mira: lo ve. Comercial, Back office y Operaciones: no |
+| Email marketing (menú y ficha) | Estado de marketing de cualquier contacto y la lista de supresión ([EMAIL-MARKETING.md](EMAIL-MARKETING.md)) | Cambiar permiso, temas y estado (con motivo), también en lote desde Contactos o desde los «sin permiso» de un segmento (dar o sacar); no carga la supresión desde un archivo. Solo mira: no. El permiso por defecto (clientes y quienes hablaron con un comercial) lo ve y no lo cambia: lo prende o apaga Admin |
+| Segmentos y listas (menú Email marketing) | Todos los segmentos y listas, con su conteo, y los segmentos sugeridos | Armarlos (también desde un sugerido), cargar listas fijas (también desde Contactos, «Agregar a una lista») y borrarlos. Solo mira: los ve. Comercial, Back office y Operaciones: no los ven |
+| Plantillas de mail (menú Email marketing) | Todas, con su vista previa, y el pie legal | Armarlas, subir imágenes y borrarlas; el pie legal lo cambia solo Admin. Solo mira: las ve. Comercial, Back office y Operaciones: no |
+| Campañas de mail (menú Email marketing) | Todas, con su simulación e historial | Armarlas, mandar pruebas a casillas de Formas, pedir revisión, programar, pausar y cancelar; aprueba Admin u otra persona de Marketing (no quien la armó o la cambió, salvo quien tenga «Aprueba sus propias campañas», que da un administrador). Solo mira: las ve. Comercial, Back office y Operaciones: no |
+| Envío real por Amazon SES (Email marketing → Envío) | La configuración, lo mandado, rebotes y quejas, y cómo está la cuenta de SES | Nada: la configura y prende o apaga solo Admin. Programar una campaña con el envío real prendido pide confirmar que sale de verdad. Solo mira: lo ve. Comercial, Back office y Operaciones: no |
 | Producción, Cronograma, Recorridos, Entregas, Configuración | No | No |
 | Tareas, actividad y conversaciones | Las suyas y las de lo que ve | Lo de siempre |
 | Inicio | Los números de negocios de todo el equipo (o de una persona) y sus tareas; sin la estimación ni los pedidos | |
@@ -360,6 +360,8 @@ La barra lateral va en grupos, cada uno con una línea sutil arriba (`App.tsx`):
 
 - arriba, sin título: Inicio, Tareas y Conversaciones;
 - **CRM**: Contactos, Empresas, Negocios y Pedidos (Producción ve solo Pedidos; Logística, ninguna desde el 10/12/2026);
+- **Marketing** (desde el 21/12/2026): Email marketing (perfil Marketing y administradores) y Documentos (todos menos
+  Producción y Logística; Ventas y Back office ven el grupo solo con Documentos);
 - **Operaciones**, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas, Choferes en el perfil
   Logística y, al final, Notas de productos. El perfil Ventas ve Cronograma (para mirar), Recorridos y Notas de productos.
 
@@ -368,7 +370,7 @@ Al abrir el Hub, el perfil **Producción** arranca en **Producción** y el perfi
 
 ### Cada uno ordena y oculta lo suyo (pedido de Rodrigo del 15/12/2026)
 
-Al lado del nombre de cada grupo (CRM, Operaciones, Recursos, Reportes) hay un ícono ⋯ que abre la lista de sus
+Al lado del nombre de cada grupo (CRM, Marketing, Operaciones, Recursos, Reportes) hay un ícono ⋯ que abre la lista de sus
 secciones: se ordenan arrastrando o con las flechas, se ocultan o muestran con la tilde, y «Volver a como viene» deja el
 grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario`).
 
@@ -377,6 +379,7 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **Qué secciones**: solo las que su perfil ya ve (el catálogo de `menu.ts` repite las reglas de `App.tsx`). Si intenta
   ordenar u ocultar una que no ve, la API contesta 400. Esconder no da ni saca permisos: la pantalla y la API siguen
   cerrando lo mismo, y una sección oculta se puede abrir por su link.
+- **Si una sección cambia de grupo** (`MUDADAS` en `menu.ts`), lo que cada uno había ocultado sigue oculto en el grupo nuevo.
 - **Arriba, sin grupo** (Inicio, Tareas, Conversaciones, Charla semanal) no se personaliza.
 - **Claude**: `menu_lateral` y `menu_lateral_guardar` (con `volver_a_como_viene`), por las mismas rutas.
 - La versión celular tiene su propio menú y no cambia.

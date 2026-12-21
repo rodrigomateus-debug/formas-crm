@@ -86,8 +86,12 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
       ...si(true, { clave: 'companies', nombre: 'Empresas', el: <NavLink to="/companies" className="nav-link"><Icon name="company" />Empresas</NavLink> }),
       ...si(!produccion, { clave: 'deals', nombre: 'Negocios', el: <NavLink to="/deals" className="nav-link"><Icon name="deal" />Negocios</NavLink> }),
       ...si(!sinPedidos, { clave: 'orders', nombre: 'Pedidos', el: <NavLink to="/orders" className="nav-link"><Icon name="order" />Pedidos</NavLink> }),
-      // Marketing (EmailMarketing.tsx, marketing.ts): los mails de marketing; lo ven Marketing y los administradores.
-      ...si(veEmailMarketing(meta.me), { clave: 'marketing', nombre: 'Marketing', el: <NavLink to="/marketing" className="nav-link"><Icon name="email" />Marketing</NavLink> }),
+    ] },
+    // Marketing (21/12/2026): Email marketing (EmailMarketing.tsx, marketing.ts), que ven el perfil
+    // Marketing y los administradores, y Documentos con tracking (documentos.ts), catálogos y propuestas con un enlace por persona.
+    { clave: 'marketing', nombre: 'Marketing', items: [
+      ...si(veEmailMarketing(meta.me), { clave: 'marketing', nombre: 'Email marketing', el: <NavLink to="/marketing" className="nav-link"><Icon name="email" />Email marketing</NavLink> }),
+      ...si(!produccion, { clave: 'documentos', nombre: 'Documentos', el: <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink> }),
     ] },
     // Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística).
     // Perfil Ventas: Cronograma (para mirar: lo suyo con detalle, lo demás en general) y Recorridos. Marketing: nada.
@@ -112,10 +116,9 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
     ] },
     // Recursos (pedido de Rodrigo del 01/12/2026): lo que se consulta para trabajar, aparte de los módulos del día a día.
     // Productos (Productos.tsx): los vendidos y sus notas; lo ven todos, las notas las escriben Producción y los
-    // administradores. Documentos con tracking (documentos.ts): catálogos y propuestas con un enlace por persona.
+    // administradores.
     { clave: 'recursos', nombre: 'Recursos', items: [
       ...si(!sinProductos, { clave: 'productos', nombre: 'Productos', el: <NavLink to="/productos" className="nav-link"><Icon name="bag" />Productos</NavLink> }),
-      ...si(!produccion, { clave: 'documentos', nombre: 'Documentos', el: <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink> }),
     ] },
     // Reportes (pedido de Rodrigo del 01/12/2026): Analíticas, los números de cada área en una sola entrada (18/11/2026).
     // Adentro, una pestaña por tema según el perfil (Analiticas.tsx).
@@ -138,7 +141,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {sinLeer.no_leidos ? <span className={`count badge${sinLeer.menciones ? ' mencion' : ''}`} title={sinLeer.menciones ? `${sinLeer.no_leidos} sin leer · te mencionaron` : `${sinLeer.no_leidos} sin leer`}>{sinLeer.menciones ? '@ ' : ''}{sinLeer.no_leidos}</span> : null}</NavLink>
         {/* Charla semanal con la IA (Charla.tsx, pedido de Rodrigo del 08/12/2026): la entrevista de voz de cada semana. */}
         {(ventas || meta.me.role === 'admin') && <NavLink to="/charla" className="nav-link"><Icon name="mic" />Charla semanal</NavLink>}
-        {/* Cada grupo, con una línea sutil arriba (pedido de Rodrigo del 16/11/2026): CRM, Operaciones, Recursos y Reportes.
+        {/* Cada grupo, con una línea sutil arriba (pedido de Rodrigo del 16/11/2026): CRM, Marketing, Operaciones, Recursos y Reportes.
             Cada uno con su ícono para ordenar, ocultar o mostrar sus secciones (MenuLateral.tsx, 15/12/2026). Cada entrada
             sale solo si el perfil la ve (lo mismo que src/worker/menu.ts); sin ninguna, no aparece ni el título. */}
         {grupos.map((g) => <GrupoMenu key={g.clave} clave={g.clave} nombre={g.nombre} items={g.items} pref={menuPref.pref[g.clave]} onGuardar={menuPref.guardar} error={menuPref.error} />)}

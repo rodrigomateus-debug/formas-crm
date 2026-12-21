@@ -80,7 +80,7 @@ export const MARKETING_TOOLS: Tool[] = [
   // ---------- Para empezar ----------
   {
     name: 'marketing_opciones',
-    description: 'Email marketing (CRM → Marketing): punto de partida. Devuelve las bases del permiso, los temas, el texto de confirmación para importar, '
+    description: 'Email marketing (menú Marketing → Email marketing): punto de partida. Devuelve las bases del permiso, los temas, el texto de confirmación para importar, '
       + 'los tipos de bloque y variables de las plantillas, los estados de campaña, el tope semanal y qué puede hacer el usuario. Leelo antes de armar algo.',
     readOnly: true,
     ver: deMarketing,

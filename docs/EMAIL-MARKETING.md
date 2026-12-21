@@ -22,7 +22,7 @@ DataCrush (ver [Puesta en marcha](#puesta-en-marcha-lo-que-no-es-código)).
 
 ## Parte 1: estado de marketing y supresión (`src/worker/marketing.ts`, migración 0120)
 
-**En la ficha del contacto**, la tarjeta «Marketing» (`web/src/pages/EmailMarketing.tsx`, `MarketingCard`) muestra:
+**En la ficha del contacto**, la tarjeta «Email marketing» (`web/src/pages/EmailMarketing.tsx`, `MarketingCard`) muestra:
 
 - El estado: *Puede recibir*, *Sin permiso* (lo que tienen todos al principio), *En pausa*, y los que vienen de la supresión:
   *Se dio de baja*, *Rebotado*, *Marcó spam*. La supresión manda sobre lo guardado (CON-02).
@@ -34,7 +34,7 @@ DataCrush (ver [Puesta en marcha](#puesta-en-marcha-lo-que-no-es-código)).
 - El historial: cada cambio de estado, permiso, temas o supresión, con quién, cuándo, desde dónde y por qué. No se borra
   (CON-05) y va por email, así sigue aunque el contacto se borre o se vuelva a cargar.
 
-**La lista de supresión** (CRM → Marketing → Supresión) guarda bajas, rebotes duros y quejas por email, no por
+**La lista de supresión** (Marketing → Email marketing → Supresión) guarda bajas, rebotes duros y quejas por email, no por
 contacto: un mail ahí no vuelve a poder recibir aunque se reimporte o lo cargue un comercial (IMP-03). Nadie lo saca a mano,
 ni un administrador: vuelve solo si la persona se suscribe de nuevo y lo confirma desde su casilla (BAJ-09, en una parte
 posterior). Se carga:
@@ -99,7 +99,7 @@ quien nunca nos dio el mail):
 - Corre solo, en el cron de marketing, una vez por hora (en la primera corrida de cada hora), hasta 300 contactos por
   vez en tandas de 50, liviano para no cargar D1 (si la base está sobrecargada, sigue la hora siguiente). Lo que ya está
   entra en unas horas; los contactos nuevos que cumplen, en la hora siguiente. Un administrador puede correrlo ya (hasta 1.000).
-- Se ve arriba de Marketing → Supresión. Lo prende o apaga un administrador (`settings.mk_permiso_auto`, queda en
+- Se ve arriba de Email marketing → Supresión. Lo prende o apaga un administrador (`settings.mk_permiso_auto`, queda en
   `mk_config_cambios`); apagado, los que ya tienen permiso lo conservan.
 - El pie legal suma el «por qué le llega» de la base nueva: «estuviste en contacto con nuestro equipo comercial».
 
@@ -108,7 +108,7 @@ API: `GET /api/marketing/permiso-por-defecto` (Marketing y Admin), `PUT` con `ac
 
 ## Parte 3: segmentos y listas (`src/worker/segmentos.ts`, `Segmentos.tsx`, migración 0122)
 
-CRM → Marketing → **Segmentos y listas**. No hay una base aparte: todo sale de los contactos del Hub.
+Marketing → Email marketing → **Segmentos y listas**. No hay una base aparte: todo sale de los contactos del Hub.
 
 - **Segmento** (SEG-01, SEG-02): una regla con los mismos filtros Y/O de las listas del CRM, sobre el contacto, su empresa
   (empresa · rubro, estado del cliente, última compra…), sus etiquetas, la unidad de negocio y el tipo de relación. Se
@@ -116,7 +116,7 @@ CRM → Marketing → **Segmentos y listas**. No hay una base aparte: todo sale 
   hizo clic) llegan con las métricas (parte 7).
 - **Lista fija** (SEG-01): los que se cargan a mano. Desde Contactos, seleccionando y «Agregar a una lista» (también con
   «Seleccionar los N» de un filtro), o pegando mails en la lista. Estar en una lista no da permiso. En la ficha del
-  contacto, la tarjeta Marketing muestra en qué listas está.
+  contacto, la tarjeta Email marketing muestra en qué listas está.
 - **Exclusiones que no se pueden sacar** (SEG-03): sin email, en la supresión, en pausa, sin permiso y, cuando se elige
   el tema del envío, sin ese tema.
 - **Exclusiones a elección** de cada segmento (SEG-04): internos de Formas (mails de formas.ar, formaspublicitarias.com,
@@ -157,7 +157,7 @@ guardarlo, `marketing_guardar_segmento`.
 
 ## Parte 4: plantillas y editor por bloques (`src/worker/plantillas.ts`, `Plantillas.tsx`, migración 0123)
 
-CRM → Marketing → **Plantillas**. Una plantilla es el contenido: asunto, preheader (EDI-05) y bloques. El marco lo pone el
+Marketing → Email marketing → **Plantillas**. Una plantilla es el contenido: asunto, preheader (EDI-05) y bloques. El marco lo pone el
 Hub y nadie lo edita (EDI-02): encabezado azul con el logo y la franja verde, la tipografía y los colores de Formas, y el
 pie legal.
 
@@ -205,7 +205,7 @@ sobre dnd-kit, reusando este armado de HTML). Esta parte no cambia la pantalla: 
 
 ### Parte 4.2: el editor de arrastrar y soltar (`web/src/pages/EditorMail.tsx`)
 
-CRM → Marketing → Plantillas → una plantilla. Reemplaza al editor de bloques en fila de la parte 4.
+Marketing → Email marketing → Plantillas → una plantilla. Reemplaza al editor de bloques en fila de la parte 4.
 
 - **Tres columnas**: a la izquierda la **paleta** (pestañas Bloques y Secciones), en el medio el **mail como se va a ver**
   (con el encabezado de Formas y el pie legal, que se ven pero no se tocan) y a la derecha el **panel** del elemento
@@ -350,7 +350,7 @@ Prueba: `test/plantillas-versiones.test.mjs`.
 
 ## Parte 5: campañas en modo prueba (`src/worker/campanas.ts`, `Campanas.tsx`, migración 0124)
 
-En **CRM → Marketing → Campañas**. Una campaña es un mail copiado de una plantilla (cambiar la plantilla no cambia lo
+En **Marketing → Email marketing → Campañas**. Una campaña es un mail copiado de una plantilla (cambiar la plantilla no cambia lo
 aprobado; «Traer de nuevo la plantilla» vuelve a copiarla), a un segmento o lista, de un tema, con su remitente.
 
 - La pantalla pide guardar o descartar los cambios antes de probar, pedir revisión, aprobar o programar. Envía
@@ -365,7 +365,7 @@ aprobado; «Traer de nuevo la plantilla» vuelve a copiarla), a un segmento o li
   quien la cambió por última vez ni quien pidió la revisión (Solo mira no aprueba). Se puede devolver con comentarios.
   Excepción (pedido de Rodrigo del 17/12/2026, para el gerente de marketing): quien tiene **«Aprueba sus propias
   campañas»** (`users.aprueba_propias_campanas`, migración 0165) aprueba también las suyas. Lo da o lo saca un
-  administrador en Marketing → Campañas («Aprueban sus propias campañas: … · Cambiar») o con `marketing_aprueba_propias`;
+  administrador en Email marketing → Campañas («Aprueban sus propias campañas: … · Cambiar») o con `marketing_aprueba_propias`;
   solo cuenta para Marketing y administradores, nunca Solo mira. Los controles corren igual y el historial dice
   «aprobó la suya». La migración se lo dio a quien tenía el perfil Marketing.
   Cualquier cambio después de aprobada (salvo el nombre) la vuelve a revisión y la desprograma.
@@ -398,7 +398,7 @@ API: `GET`/`POST /api/marketing/campanas`, `GET`/`PUT`/`DELETE /api/marketing/ca
 ## Parte 6: envío real por Amazon SES (`src/worker/envio.ts`, `Envio.tsx`, migración 0128)
 
 Rodrigo eligió Amazon SES el 04/12/2026 (análisis de proveedores en el doc «Proveedor de envío para Email marketing»).
-En **CRM → Marketing → Envío**, la configuración y cómo está la cuenta. La ven Marketing y Admin; la cambia solo Admin y
+En **Marketing → Email marketing → Envío**, la configuración y cómo está la cuenta. La ven Marketing y Admin; la cambia solo Admin y
 cada cambio queda en `mk_config_cambios`.
 
 - **La llave «envío real»**: apagada, todo sigue en modo prueba. Prendida, la campaña que se programa queda en modo
@@ -455,7 +455,7 @@ En este orden (el DNS y AWS los hace quien administre el dominio y la cuenta de 
    MAIL FROM propio (MX y TXT de SPF que da SES) y un DMARC para el subdominio (para empezar, `p=none` con un mail que
    reciba los reportes).
 3. **Configuration set** (por ejemplo `hub-marketing`) con un destino de eventos a **SNS** con rebotes, quejas, entregas y
-   rechazos. En SNS, suscribir por HTTPS la dirección que muestra Marketing → Envío (se confirma sola).
+   rechazos. En SNS, suscribir por HTTPS la dirección que muestra Email marketing → Envío (se confirma sola).
 4. **Usuario de AWS** solo con permiso para mandar y consultar la cuenta (`ses:SendEmail` y `ses:GetAccount`), y sus
    claves como secretos del Worker en Cloudflare: `AWS_SES_ACCESS_KEY_ID` y `AWS_SES_SECRET_ACCESS_KEY`. Además
    `MK_SECRET`, cualquier texto largo al azar.
@@ -465,7 +465,7 @@ En este orden (el DNS y AWS los hace quien administre el dominio y la cuenta de 
    Mientras tanto se puede probar de punta a punta mandando solo a casillas verificadas en SES (hasta 200 por día).
 7. **Abogado**: revisar el pie legal y la página de baja y preferencias. **Inscripción de la base** y cargar las bajas y
    rebotes de DataCrush en la supresión (Supresión → Cargar desde CSV) antes del primer envío.
-8. En **Marketing → Envío**: cargar dirección, casilla, región y configuration set, «Consultar la cuenta de SES», y
+8. En **Email marketing → Envío**: cargar dirección, casilla, región y configuration set, «Consultar la cuenta de SES», y
    «Prender el envío real». Para calentar el subdominio, empezar con un tope por día bajo, con los contactos más
    comprometidos, y subirlo de a poco mientras no haya rebotes ni quejas.
 
@@ -501,7 +501,7 @@ Prueba: `test/marketing-mcp.test.mjs`.
 
 ## Quién puede qué
 
-| Perfil | Ficha → Marketing | CRM → Marketing (menú) |
+| Perfil | Ficha → Email marketing | Marketing → Email marketing (menú) |
 |---|---|---|
 | Admin | Ve y cambia; da de baja | Arma segmentos, listas, plantillas y campañas; aprueba campañas de otros (y las suyas, con «Aprueba sus propias campañas»); da o saca «Aprueba sus propias campañas»; cambia el pie legal y el tope semanal; ve la supresión y la carga desde un CSV; configura el envío real y lo prende o apaga |
 | Marketing | Ve y cambia el permiso, los temas y el estado de cualquier contacto que ve; da de baja | Arma segmentos, listas, plantillas y campañas; manda pruebas; aprueba campañas que no armó ni cambió (y las suyas, si un administrador le dio «Aprueba sus propias campañas»); programa campañas reales (confirmando); ve el pie legal, la supresión y el envío, no los cambia |

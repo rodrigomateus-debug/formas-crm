@@ -504,7 +504,7 @@ export async function permisoPorDefecto(db: D1Database, opts: { tanda?: number; 
   return { con_permiso: total, apagado: false };
 }
 
-// Lo ven Marketing y Admin (Marketing → Supresión y permisos); prender, apagar o correrlo ya: solo Admin.
+// Lo ven Marketing y Admin (Email marketing → Supresión y permisos); prender, apagar o correrlo ya: solo Admin.
 export async function verPermisoPorDefecto(db: D1Database, ctx: Ctx) {
   asegurarVer(ctx.user);
   if (!puedeCambiarMarketing(ctx.user)) throw new HttpError(403, 'El permiso por defecto lo ven Marketing y los administradores.');

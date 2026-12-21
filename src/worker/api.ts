@@ -324,7 +324,7 @@ api.get('/menu', async (c) => {
   const me = c.get('ctx').user;
   return c.json({ grupos: menuDe(me, await leerPrefMenu(c.env.DB, me.id)) });
 });
-// Guarda el orden y lo oculto de un grupo: {orden: ['orders', 'deals', …], ocultos: ['marketing']}. Solo secciones de ese
+// Guarda el orden y lo oculto de un grupo: {orden: ['orders', 'deals', …], ocultos: ['companies']}. Solo secciones de ese
 // grupo que el perfil deja ver; esconder no cambia permisos. Es de cada uno (también para «Solo mira»: no toca datos).
 api.put('/menu/:grupo', async (c) => {
   const me = c.get('ctx').user;

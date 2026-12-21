@@ -52,7 +52,7 @@ test('prioridades: Claude escribe el mail de la tarea, sale desde la casilla, qu
   assert.equal(it.recomendada, 'mail');
   assert.equal(it.para.email, `laura.${RUN}@ejemplo.com`);
   assert.deepEqual(it.acciones.map((a) => a.clave), ['mail', 'hecho', 'posponer', 'abrir']);
-  assert.equal(b.items.find((i) => i.clave === `tarea:${interna.id}`).recomendada, 'hecho', 'una tarea interna no se manda por mail');
+  assert.equal(b.items.find((i) => i.clave === `tarea:${interna.id}`).recomendada, 'claude', 'una tarea interna no se manda por mail: la hace Claude');
 
   // El borrador: no manda nada.
   const br = await call('POST', '/bandeja/borrador', { clave: `tarea:${tarea.id}` }, como(vera));

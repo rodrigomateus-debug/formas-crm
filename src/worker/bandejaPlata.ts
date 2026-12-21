@@ -48,13 +48,16 @@ export async function negociosFrenados(db: D1Database, ctx: Ctx): Promise<Array<
         : `Nadie lo tocó en ${sinTocar} días y no tiene ninguna tarea abierta.`,
       vence_at: cierre, link: `/deals/${d.id}`,
       registro: { id: d.id, type: 'deal', name: d.name },
+      // Lo recomendado es que lo haga su Claude (pedido de Ro del 21/12/2026): le escribe al contacto y te deja el borrador para
+      // aprobar, o lo mueve de etapa, según lo que vea en el negocio y sus mails.
       acciones: [
+        { clave: 'claude' as const, etiqueta: 'Que lo haga Claude' },
         { clave: 'seguimiento' as const, etiqueta: 'Seguimiento mañana' },
         { clave: 'cierre' as const, etiqueta: 'Cierre en 2 semanas' },
         { clave: 'abrir' as const, etiqueta: 'Abrir', link: `/deals/${d.id}` },
       ],
-      recomendada: 'seguimiento' as const,
-      recomendacion: vencido ? 'Llamalo o escribile mañana, o mové el cierre' : 'Agendá un seguimiento para mañana',
+      recomendada: 'claude' as const,
+      recomendacion: 'Tu Claude le escribe al contacto (te deja el borrador para aprobar) o lo mueve de etapa, según lo que vea',
       orden: Date.parse(d.actividad),
     };
   });

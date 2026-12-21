@@ -89,6 +89,16 @@ export default function App() {
     cargar();
   };
 
+  // «Que lo haga Claude»: queda para la próxima pasada del Claude de la persona, que lo hace y lo cierra.
+  const delegar = async (it: Item) => {
+    sacar(it.clave);
+    try {
+      await http('POST', '/bandeja/delegar', { clave: it.clave });
+      avisar('Listo: tu Claude lo hace en su próxima pasada y te avisa si algo no se pudo.');
+    } catch (e) { avisar((e as Error).message, true); }
+    cargar();
+  };
+
   const mandado = (it: Item, para: string) => {
     setEscribiendo(null);
     sacar(it.clave);
@@ -118,6 +128,7 @@ export default function App() {
     if (a.clave === 'whatsapp') { setAviso(null); return setContestando(it); }
     if (a.clave === 'seguimiento' || a.clave === 'cierre') return negocio(it, a);
     if (a.clave === 'mail') { setAviso(null); return setEscribiendo(it); }
+    if (a.clave === 'claude') return delegar(it);
     if (a.clave === 'hecho') return resolver(it);
     if (a.clave === 'descartar') return descartar(it);
     if (a.clave === 'elegir') return elegir(it, a);

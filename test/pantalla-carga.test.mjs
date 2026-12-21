@@ -140,3 +140,40 @@ test('notificaciones y conversaciones ocupadas dejan trabajar y esperan el próx
     assert.deepEqual(veces, [2, 2]);
   } finally { await p.close(); }
 });
+
+test('la lista de Contactos se recupera sola cuando se libera D1', opciones, async () => {
+  const p = await browser.newPage();
+  p.setDefaultTimeout(15000);
+  try {
+    let solicitudes = 0;
+    await p.route('**/api/records/contact?*', r => ++solicitudes === 1
+      ? r.fulfill({ status: 429, json: { reintentar: true, error: 'Base ocupada' } })
+      : r.fulfill({ json: { total: 1, results: [{ id: 1, type: 'contact', name: 'Registro de prueba', props: {} }] } }));
+    await p.goto(CRM + '/contacts?view=table');
+    await p.locator('.table-wrap[aria-busy="false"]').getByText('Registro de prueba').first().waitFor();
+    assert.equal(solicitudes, 2);
+    assert.equal(await p.locator('.aviso-guardando, .toast.err').count(), 0);
+    assert.equal(await p.evaluate(() => localStorage.getItem('crm:fila-cambios')), null);
+  } finally { await p.close(); }
+});
+
+test('Salud muestra dónde falló una lectura y qué consulta coincidió con el pico', opciones, async () => {
+  const p = await browser.newPage({ timezoneId: 'America/Argentina/Buenos_Aires' });
+  p.setDefaultTimeout(15000);
+  try {
+    const informe = { at: '2026-12-22T07:40:00Z', base: {}, consultas: [], minutosOcupados: 1,
+      sobrecargas: { medido: true, total24: 35, motivos: [{ motivo: 'Cola saturada', n: 35 }],
+        donde: [{ origen: 'pantalla', donde: 'GET /api/me', n: 35 }],
+        minutos: [{ minuto: '2026-12-21T13:20', n: 30, principal: 'SELECT id FROM records WHERE id = ?', principalVeces: 20, principalMs: 19000 }] } };
+    await p.route('**/api/salud/base', r => r.fulfill({ json: { informe, semaforo: 'amarillo', alertas: [], tablas: [], corridas: [] } }));
+    await p.goto(CRM + '/settings');
+    await p.getByRole('button', { name: 'Salud del Hub' }).click();
+    const solidez = p.locator('.panel').filter({ has: p.getByRole('heading', { name: 'Solidez del Hub' }) });
+    await solidez.getByText('Mostrar detalle').click();
+    await solidez.getByText('Cola saturada (35)').waitFor();
+    await solidez.getByText('GET /api/me').waitFor();
+    await solidez.getByText(/Minutos con más avisos/).click();
+    assert.match(await solidez.locator('details li').innerText(), /10:20.*30 avisos/);
+    await solidez.getByText('SELECT id FROM records WHERE id = ?').waitFor();
+  } finally { await p.close(); }
+});

@@ -115,6 +115,43 @@ test('pantalla «Mi charla» en el celular', opciones, async () => {
   } finally { await p.context().close(); }
 });
 
+test('pantalla: agregar un tema, sacar otro y el mail que escribe Claude', opciones, async () => {
+  const p = await abrir({ width: 390, height: 844 }, { isMobile: true, hasTouch: true });
+  try {
+    await p.getByRole('button', { name: 'Agregar un tema' }).click();
+    const modal = p.getByRole('dialog');
+    assert.ok(await modal.getByRole('button', { name: 'Agregar', exact: true }).isDisabled(), 'vacío no se agrega');
+    await modal.getByLabel('De qué querés hablar').fill('Me piden un descuento');
+    await modal.getByRole('button', { name: 'Agregar', exact: true }).click();
+    const propios = p.getByRole('region', { name: 'Lo que agregaste' });
+    assert.match(await propios.innerText(), /Me piden un descuento/);
+    await propios.getByRole('button', { name: 'Quitar' }).click();
+    await propios.waitFor({ state: 'detached' });
+
+    const cierres = p.getByRole('region', { name: 'Próximos cierres' });
+    await cierres.getByRole('button', { name: `Más acciones de Estudio ${RUN}` }).click();
+    await p.getByRole('menuitem', { name: 'No hablarlo esta semana' }).click();
+    await cierres.getByText(`Estudio ${RUN}`).waitFor({ state: 'detached' });
+    await p.getByRole('button', { name: 'Volver a ponerlo' }).click();
+    await cierres.getByText(`Estudio ${RUN}`).waitFor();
+
+    // El borrador, simulado: se corrige y sale con lo corregido; cancelar no manda nada.
+    const mandados = [];
+    await p.route('**/mail/borrador', (r) => r.fulfill({ json: { contactos: [{ id: 1, nombre: 'Juana Prueba', email: 'juana@ejemplo.com' }], para: { id: 1, nombre: 'Juana Prueba', email: 'juana@ejemplo.com' }, asunto: 'Tu cotización', texto: 'Hola' } }));
+    await p.route(/\/charlas\/\d+\/mail$/, (r) => { mandados.push(r.request().postDataJSON()); return r.fulfill({ json: { ok: true } }); });
+    await cierres.getByRole('button', { name: 'Que le escriba Claude' }).first().click();
+    await modal.getByLabel('Mensaje').fill('Hola Juana, ¿la viste?');
+    await modal.getByRole('button', { name: 'Cancelar' }).click();
+    assert.equal(mandados.length, 0);
+    await cierres.getByRole('button', { name: 'Que le escriba Claude' }).first().click();
+    await modal.getByLabel('Mensaje').fill('Hola Juana, ¿la viste?');
+    await modal.getByRole('button', { name: 'Mandar desde mi casilla' }).click();
+    await modal.waitFor({ state: 'detached' });
+    assert.deepEqual([mandados.length, mandados[0].email, mandados[0].texto], [1, 'juana@ejemplo.com', 'Hola Juana, ¿la viste?']);
+    assert.ok(await sinDesborde(p));
+  } finally { await p.context().close(); }
+});
+
 test('pantalla: el modo queda elegido y un mail dudoso se completa antes de mandarlo', opciones, async () => {
   const p = await abrir({ width: 1313, height: 760 });
   try {

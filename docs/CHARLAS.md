@@ -108,6 +108,17 @@ Al lado de «Empezar la charla» (y en la prueba del micrófono) cada uno elige 
   (`aplicarAutomatico`), y le llega un aviso con cuántos se hicieron. Lo que no quedó claro (`datos.revisar`) y lo que el Hub no
   deja guardar (un dato obligatorio que no dijo) espera su revisión.
 
+## Qué se puede hacer con cada tema sin esperar a la charla (21/12/2026)
+
+`src/worker/charlaTemas.ts`, `web/src/CharlaAcciones.tsx`. Solo en la charla propia (nadie actúa sobre la de otra persona):
+
+- **Que le escriba Claude**: arma el mail con lo último del negocio o la empresa y sus contactos. Se lee, se corrige y sale desde
+  su casilla recién al tocar «Mandar desde mi casilla». Queda en la ficha y el tema dice cuándo le escribió.
+- **Que lo haga Claude**: pasa el negocio a su Claude por Prioridades (`/bandeja/delegar`). Aparece solo si su Claude ya pasó por
+  Prioridades alguna vez; si no, nadie lo haría. Se puede deshacer hasta que lo haga. En «Prospectos quietos» se pasan de a 20.
+- **No hablarlo esta semana**, **Agregar un tema** (con sus palabras, de un negocio, una empresa o de nada en particular) y volver
+  a poner lo que sacó. Se guardan en `charlas.ajustes` y se respetan al actualizar la agenda. Solo antes de empezar la charla.
+
 ## Mails que se piden en la charla (21/12/2026)
 
 Si le pide a la asistente que mande un mail (de lo que sea), Claude lo escribe con lo que dijo y sale **desde la casilla de quien
@@ -160,7 +171,8 @@ Una sola vez:
 ## Desde Claude (`src/worker/charlasMcp.ts`)
 
 `charlas` (la lista), `charla` (una, o la de esta semana), `charla_rearmar_agenda`, `charla_propuesta` (aprobar, con
-correcciones, o descartar), `charla_aprobar_todas`, `charla_modo` (con validación o automático, cada uno el suyo) y `charlas_config` (administradores: ver y cambiar). Pasan por las
+correcciones, o descartar), `charla_aprobar_todas`, `charla_modo` (con validación o automático, cada uno el suyo), `charla_temas` (sacar,
+agregar o volver a poner temas), `charla_mail` (el borrador de un tema; manda solo con `mandar`) y `charlas_config` (administradores: ver y cambiar). Pasan por las
 rutas de la pantalla, con los mismos permisos. La charla de voz en sí queda en la pantalla: necesita el micrófono de la
 persona.
 

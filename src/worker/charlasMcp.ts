@@ -30,7 +30,7 @@ export const CHARLAS_TOOLS: Tool[] = [
     description: 'Una charla semanal con todo: la agenda (los temas que pregunta la IA, por sección: lo que prometió, próximos cierres, negocios en riesgo, clientes que dejaron de comprar, '
       + 'cuentas para crecer, oportunidades y en qué la ayudamos), la transcripción, el resumen, lo que se habló en bullets, en qué pidió ayuda, a quién le salió el resumen por mail y las propuestas de cambios con su estado. '
       + '`prospectos`: los negocios sin cotizar y sin actividad, que no se hablan en la charla. `anterior`: lo que quedó guardado de la charla anterior y si se cumplió (hecho, pendiente en fecha o falta). '
-      + '`modo`: con validación o automático; `aplicando`: en automático, todavía se están guardando los cambios. '
+      + '`acciones`: para quien hace la charla, si su Claude está pasando por Prioridades, qué negocios ya le pasó y a quién le escribió. `sacados`: los temas que sacó. `modo`: con validación o automático; `aplicando`: en automático, todavía se están guardando los cambios. '
       + 'Con id, esa charla; sin id, la de esta semana del usuario (o de user_id, para un administrador o back office): si todavía no existe, la arma.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, user_id: { type: 'integer' } } },
@@ -59,6 +59,29 @@ export const CHARLAS_TOOLS: Tool[] = [
       + 'y vuelve en `errores`; `guardados` dice cuántos se hicieron. Incluye mandar los mails que quedaron claros. Confirmá con la persona antes.',
     inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'La charla.' } }, required: ['id'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/charlas/${Number(a.id)}/aprobar-todas`),
+  },
+  {
+    name: 'charla_temas',
+    description: 'Cambia de qué se habla en la charla semanal, mientras no empezó: «agregar» un tema (texto, o un negocio o empresa con record_id y tipo, más lo que quiere hablar en texto), '
+      + '«sacar» uno («No hablarlo esta semana»: por record_id, o por clave si lo agregó sin registro) y «volver» a poner lo que sacó (record_id, o sin nada, todos).',
+    inputSchema: {
+      type: 'object', required: ['id', 'accion'],
+      properties: { id: { type: 'integer', description: 'La charla.' }, accion: { type: 'string', enum: ['agregar', 'sacar', 'volver'] }, texto: { type: 'string' },
+        tipo: { type: 'string', enum: ['negocio', 'empresa'] }, record_id: { type: 'integer' }, clave: { type: 'string' } },
+    },
+    run: ({ id, ...b }, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/charlas/${Number(id)}/temas`, { body: b }),
+  },
+  {
+    name: 'charla_mail',
+    description: 'El mail de un tema (o de un prospecto quieto) de la charla semanal propia. Sin `mandar`, devuelve el borrador que escribe Claude y los contactos con mail. Con `mandar: true`, LO MANDA '
+      + 'desde la casilla de quien hace la charla (email, asunto y texto) y queda en la ficha: mostrale antes a la persona a quién va y qué dice, y esperá su OK. '
+      + 'Para que lo haga su Claude en Prioridades está bandeja_delegar (clave «negocio:<id>»).',
+    inputSchema: {
+      type: 'object', required: ['id', 'record_id'],
+      properties: { id: { type: 'integer', description: 'La charla.' }, record_id: { type: 'integer', description: 'El negocio o la empresa del tema.' }, contacto_id: { type: 'integer' },
+        mandar: { type: 'boolean' }, email: { type: 'string' }, asunto: { type: 'string' }, texto: { type: 'string' } },
+    },
+    run: ({ id, mandar, ...b }, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/charlas/${Number(id)}/mail${mandar === true ? '' : '/borrador'}`, { body: b }),
   },
   {
     name: 'charla_modo',

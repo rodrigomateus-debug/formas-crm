@@ -31,6 +31,7 @@ export interface Externo {
   workflows: Array<{ nombre: string; at: string | null; conclusion: string | null; ultimoBien: string | null }>;
 }
 export interface Informe {
+  tiemposApi?: import('./tiemposApi').TiemposApi;
   integraciones?: Integracion[];
   externo?: Externo;
   sobrecargas?: Sobrecargas;

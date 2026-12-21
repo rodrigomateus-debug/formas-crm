@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { GrupoApi, TiemposApi } from '../../../src/worker/tiemposApi';
 import { http, useAsync, fmtDate } from '../lib';
 import { MostrarOcultar } from '../botones';
 import { ThCol, filtrarPorTexto, totalTexto, useOrden } from '../tablas';
@@ -13,6 +14,7 @@ interface Consulta { consulta: string; veces: number; ms: number; msProm: number
 interface Respuesta {
   semaforo: 'verde' | Nivel; alertas: Alerta[]; limiteBytes: number;
   informe: {
+    tiemposApi?: TiemposApi;
     at: string; base: { bytes: number | null; tablas: number | null }; consultas: Consulta[]; minutosOcupados: number; corrida: string | null;
     integraciones?: Array<{ clave: string; nombre: string; critica: boolean; configurada: boolean; ok: boolean; detalle: string; aviso?: string; vence?: string | null }>;
     worker?: { medido: boolean; porEstado: Array<{ estado: string; pedidos: number }>; cpuP99: number };
@@ -160,6 +162,37 @@ function Corridas({ corridas }: { corridas: Respuesta['corridas'] }) {
   );
 }
 
+const GRUPO: Record<GrupoApi, string> = {
+  lecturas: 'Lecturas', acciones: 'Acciones', token: 'API con token', integracion: 'Integraciones', conector: 'Conector',
+};
+const porcentaje = (parte: number, total: number) => total
+  ? (parte / total).toLocaleString('es-AR', { style: 'percent', maximumFractionDigits: 3 }) : '—';
+
+function Tiempos({ datos }: { datos: TiemposApi }) {
+  const pantalla = datos.grupos.filter((g) => g.grupo === 'lecturas' || g.grupo === 'acciones');
+  const suma = (k: 'n' | 'ocupada' | 'aciertos' | 'cargas') => pantalla.reduce((s, g) => s + g[k], 0);
+  return (
+    <div className="stack">
+      <h3 style={{ margin: 0 }}>Tiempos de la API en 24 h</h3>
+      <div className="small muted">Desde que el servidor recibe el pedido hasta que prepara la respuesta. No incluye la red ni el tiempo de dibujar la pantalla.</div>
+      {pantalla.map((g) => (
+        <div key={g.grupo}><b>{GRUPO[g.grupo]}</b> · {porcentaje(g.rapidas, g.ok)} en menos de {g.grupo === 'lecturas' ? '1 s' : '500 ms'}
+          <span className="small muted"> · {n(g.ok)} de {n(g.n)} solicitudes exitosas · objetivo del 95 % entre las exitosas</span></div>
+      ))}
+      {suma('n') > 0 && <div><b>Base ocupada</b> · {porcentaje(suma('ocupada'), suma('n'))} de las solicitudes de pantalla
+        <span className="small muted"> · objetivo menor al 0,1 %</span></div>}
+      {suma('cargas') > 0 && <div><b>Configuración de inicio</b> · {porcentaje(suma('aciertos'), suma('cargas'))} de {n(suma('cargas'))} aperturas reutilizaron la caché</div>}
+      <details>
+        <summary>Rutas con más tiempo acumulado</summary>
+        <ul>{datos.rutas.map((r) => (
+          <li key={r.grupo + r.ruta}><code className="small" style={{ overflowWrap: 'anywhere' }}>{r.ruta}</code>
+            <div className="small muted">{GRUPO[r.grupo]} · {n(r.n)} solicitudes · {n(r.ms / r.n)} ms en promedio · {seg(r.ms)} en total · {n(r.ocupada)} con la base ocupada</div></li>
+        ))}</ul>
+      </details>
+    </div>
+  );
+}
+
 export default function SolidezBase() {
   const r = useAsync(() => http<Respuesta>('GET', '/salud/base'), []);
   const [ver, setVer] = useState(false);
@@ -187,6 +220,7 @@ export default function SolidezBase() {
           </span>}
           {uso != null && <div aria-hidden="true" style={{ height: 6, borderRadius: 3, background: 'var(--line)', overflow: 'hidden', maxWidth: 420 }}>
             <div style={{ width: `${Math.min(100, Math.max(1, uso * 100))}%`, height: '100%', background: uso >= 0.8 ? 'var(--bad)' : uso >= 0.5 ? 'var(--warn)' : 'var(--ok)' }} /></div>}
+          {inf?.tiemposApi && <Tiempos datos={inf.tiemposApi} />}
           {d.alertas.length ? (
             <ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
               {d.alertas.map((a) => (

@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { medirApi } from './medirApi';
 import { marcarDesarrollo } from './pedidosAMano';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
@@ -26,6 +27,7 @@ import { sincronizarOrdenesCompra } from './ordenescompra';
 import { revisarTareasAutomaticas } from './tareasAuto';
 import { avisarVueltas, sincronizarMuestras } from './muestras';
 import { reatarPendientes } from './productos';
+import { correrTandas, reservarTurno } from './turnosMantenimiento';
 import { completarTalles } from './tallesdb';
 import { completarBusqueda, completarTelefonos } from './records';
 import { drenarCola } from './propietarios';
@@ -80,6 +82,7 @@ app.onError((err, c) => {
   return c.json({ error: 'Error interno del CRM.', detail: err.message }, 500);
 });
 
+app.use('*', medirApi);
 app.use('*', async (c, next) => {
   await ensureSeeded(c.env.DB);
   marcarDesarrollo(!!c.env.DEV_USER_EMAIL);   // pedidosAMano.ts: en local, sin llave guardada, los pedidos se crean como antes
@@ -295,14 +298,6 @@ export default {
         if (turno === 2 && ahora.getUTCDay() >= 1 && ahora.getUTCDay() <= 5 && ahora.getUTCHours() >= 12 && ahora.getUTCHours() <= 23) {
           await safe(() => dispararSincroPedidos(env, ahora.getTime()));
         }
-        // Los talles de lo que todavía no se calculó o se calculó con reglas viejas (tallesdb.ts; solo la base de datos).
-        await safe(() => completarTalles(env.DB));
-        // Los teléfonos de los contactos y empresas para el buscador (records.ts): los que faltan o con reglas viejas.
-        await safe(() => completarTelefonos(env.DB));
-        // El texto sin tildes del buscador de los registros que estaban antes de la migración 0146 (records.ts).
-        await safe(() => completarBusqueda(env.DB));
-        // «Propietarios anteriores» de los contactos y empresas anotados en la cola (propietarios.ts), de a 300.
-        await safe(() => drenarCola(env.DB));
         // Tareas automáticas que se cierran solas (tareasAuto.ts; solo la base de datos), una vez por hora a los :40.
         if (turno === 4) await safe(() => revisarTareasAutomaticas(env));
         // Las visitas a Documentos con 30 minutos sin señales y su evento en la ficha (documentos.ts; solo la base de datos).
@@ -310,6 +305,17 @@ export default {
         // Facturación desde el Hub: si quedó algo para el agente sin tomar (un aviso que falló o una corrida que se cortó), lo
         // vuelve a despertar (facturacionDisparo.ts; como mucho cada 10 minutos).
         await safe(() => despertarAgente(env, 'cron'));
+
+        // Dejar las cuatro colas de mantenimiento para el final. Las sincronizaciones,
+        // los avisos y los cambios que pidió alguien tienen prioridad.
+        if (medida.ocupada || !await safe(() => reservarTurno(env.DB, event.scheduledTime))) return;
+        await correrTandas(event.scheduledTime, [
+          { tanda: 50, maximo: 1000, ejecutar: async (n) => await safe(() => completarTelefonos(env.DB, n)) === n },
+          { tanda: 50, maximo: 1000, ejecutar: async (n) => await safe(() => completarBusqueda(env.DB, n)) === n },
+          { tanda: 30, maximo: 300, ejecutar: async (n) => await safe(() => drenarCola(env.DB, n)) === n },
+          { tanda: 15, maximo: 150, ejecutar: async (n) => await safe(() => completarTalles(env.DB, n)
+            .then((r) => r.pdvs === n || r.pedidos === n)) === true },
+        ], () => medida.ocupada);
       }
     }
   },

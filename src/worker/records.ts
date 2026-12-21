@@ -1060,14 +1060,15 @@ export async function completarBusqueda(db: D1Database, max = 1000) {
 // estaban, los que llegan de la carga de HubSpot), de a tandas. Recalcula también `phone` (el principal), que con las
 // reglas nuevas puede cambiar (los cargados con 0 y 15). Cuando no queda ninguno es una consulta que no devuelve nada.
 export async function completarTelefonos(db: D1Database, max = 1000) {
-  const { results } = await db.prepare(`SELECT id, props FROM records WHERE telefonos_v < ? AND object_type IN ('contact', 'company', 'order') LIMIT ?`)
-    .bind(TELEFONOS_V, max).all<{ id: number; props: string }>();
+  const { results } = await db.prepare(`SELECT id, props, updated_at FROM records INDEXED BY records_telefonos_v WHERE telefonos_v < ? AND object_type IN ('contact', 'company', 'order') LIMIT ?`)
+    .bind(TELEFONOS_V, max).all<{ id: number; props: string; updated_at: string }>();
   if (!results.length) return 0;
   const stmts = results.map((r) => {
     let p: Props = {};
     try { p = JSON.parse(r.props) as Props; } catch { /* queda sin teléfonos */ }
-    return db.prepare('UPDATE records SET phone = ?, telefonos = ?, telefonos_v = ? WHERE id = ?')
-      .bind(normPhone(p.phone || p.mobilephone || p.hs_customer_phone || p.hs_billing_address_phone), telefonosDe(p), TELEFONOS_V, r.id);
+    // Si alguien editó el registro mientras se preparaba esta tanda, no pisar su cálculo nuevo.
+    return db.prepare('UPDATE records SET phone = ?, telefonos = ?, telefonos_v = ? WHERE id = ? AND telefonos_v < ? AND updated_at = ?')
+      .bind(normPhone(p.phone || p.mobilephone || p.hs_customer_phone || p.hs_billing_address_phone), telefonosDe(p), TELEFONOS_V, r.id, TELEFONOS_V, r.updated_at);
   });
   for (let i = 0; i < stmts.length; i += 100) await db.batch(stmts.slice(i, i + 100));
   return results.length;

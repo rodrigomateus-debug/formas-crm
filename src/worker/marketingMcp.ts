@@ -708,6 +708,37 @@ export const MARKETING_TOOLS: Tool[] = [
     },
     run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', '/marketing/envio', { body: a }),
   },
+  // Parte 7 (seguimiento.ts): aperturas y clics, por llamarApi (mismas rutas y permisos que la pantalla).
+  {
+    name: 'marketing_campana_metricas',
+    description: 'Los resultados de una campaña: enviados, entregados, abrieron (abrieron_solo_apple es la parte estimada: Apple Mail baja las imágenes solo), '
+      + 'clickearon, clics, tasa_apertura, ctr (clickearon sobre entregados), ctor (clickearon sobre abrieron), rebotes, quejas, bajas, los clics de cada link '
+      + '(links: n, url sin UTM, clics, personas) y por_hora (UTC). No cuentan los antivirus que prueban los links solos (descartados_antivirus). '
+      + 'seguimiento: si la medición está prendida.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID }, required: ['id'] },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/marketing/campanas/${Number(a.id)}/metricas`),
+  },
+  {
+    name: 'marketing_campana_quienes',
+    description: 'Quiénes de una campaña: que = clic (clickearon, con cuántos clics y qué links), apertura (abrieron) o sin_abrir (les llegó y no lo abrieron). '
+      + 'Con contact_id para abrir el contacto. limite hasta 500.',
+    readOnly: true,
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { id: ID, que: { type: 'string', enum: ['clic', 'apertura', 'sin_abrir'] }, limite: { type: 'integer' } }, required: ['id'] },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/marketing/campanas/${Number(a.id)}/quienes`, { query: { que: a.que, limite: a.limite } }),
+  },
+  {
+    name: 'marketing_seguimiento',
+    description: 'La llave «Medir aperturas y clics» de los mails de marketing (prendida de entrada): con ella, cada mail lleva un píxel y sus links pasan '
+      + 'por el Hub, y el pie lo avisa. Sin prendido, la muestra. Con prendido (true o false), la cambia: solo administradores.',
+    ver: deMarketing,
+    inputSchema: { type: 'object', properties: { prendido: { type: 'boolean' } } },
+    run: async (a, ctx, env, _base, exec) => (typeof a.prendido === 'boolean'
+      ? llamarApi(env, ctx, exec, 'PUT', '/marketing/seguimiento', { body: { prendido: a.prendido } })
+      : llamarApi(env, ctx, exec, 'GET', '/marketing/seguimiento')),
+  },
 ];
 
 // La imagen desde Claude: una url pública o el archivo en base64 (subirImagen revisa tipo y tamaño, igual que la pantalla).

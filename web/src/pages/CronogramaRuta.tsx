@@ -23,6 +23,9 @@ export interface Parada {
   clave: string; nombre: string; direccion: string | null; origen: 'pedido' | 'finnegans' | 'ultima_entrega' | 'empresa' | 'libreta' | 'expreso' | null;
   lat: number | null; lng: number | null; punto_manual: boolean; horario: [number, number] | null; horario_texto: string | null;
   expreso?: { nombre: string; guia: string | null; cliente: string } | null;   // no va directo: se lleva a este expreso
+  // Entrega al interior (pedido de Rodrigo del 21/12/2026): no está en ningún recorrido hasta que se elige el expreso
+  // («Van por expreso»). `lleva_chofer`: es al interior, pero alguien dijo que la lleva el chofer.
+  interior?: { km: number } | null; lleva_chofer?: boolean;
   company_id: number | null; record_id: number | null; movimientos: Mov[];
   encargos?: Encargo[];   // lo que pidió alguien para ese día en ese lugar (Recorridos)
   lugar?: { nombre: string; horario: string | null; telefono: string | null; contacto: string | null; observaciones: string | null; coordinacion: string | null } | null;
@@ -52,7 +55,12 @@ interface BaseGeo { id: string; nombre: string; direccion: string; lat: number |
 export interface Datos { fecha: string; paradas: Parada[]; llegan: Mov[]; retiran?: Array<Mov & { retira_en: string; parcial: boolean }>; rutas: Recorrido[]; guardada: boolean;
   choferes: string[]; con_link?: string[]; expresos?: Array<{ id: number; nombre: string; direccion: string | null }>; bases: BaseGeo[]; buscando: number; puede_editar: boolean;
   vehiculos?: Vehiculo[];   // la camioneta de cada chofer (pantalla Choferes): para avisar si la carga no entra
+  interior_km?: number;     // desde cuántos km del depósito una entrega es al interior (0: apagado)
+  expresos_libreta?: Array<{ id: number; nombre: string; direccion: string | null }>;   // los expresos de la libreta, para elegir
 }
+type Expreso = { id: number; nombre: string; direccion: string | null };
+// Los expresos para elegir: los de la lista de choferes y expresos y los de la libreta de direcciones, sin repetir.
+const expresosPara = (d: Datos): Expreso[] => [...new Map([...(d.expresos ?? []), ...(d.expresos_libreta ?? [])].map((x) => [lindo(x.nombre).toLowerCase(), x])).values()];
 
 // Los bultos que se dejan y los que se retiran en una parada (los que anotó Logística en las tarjetas): las entregas y los
 // egresos se dejan, los retiros se suben; un encargo que solo retira se sube y si no, se deja.
@@ -83,7 +91,9 @@ export const hechaParada = (p: Pick<Parada, 'movimientos' | 'encargos'>) => p.mo
 const ORIGEN_DUDOSO: Partial<Record<NonNullable<Parada['origen']>, string>> = { ultima_entrega: 'de la última entrega', libreta: 'de la libreta' };
 
 // Las paradas que no están en ningún recorrido van al primero; las que ya no existen se sacan.
+// Las entregas al interior no van en ningún recorrido («Van por expreso»).
 function acomodar(rutas: Recorrido[], paradas: Parada[]): Recorrido[] {
+  paradas = paradas.filter((p) => !p.interior);
   const claves = new Set(paradas.map((p) => p.clave)), vistas = new Set<string>();
   const out = rutas.map((r) => ({ ...r, orden: r.orden.filter((c) => claves.has(c) && !vistas.has(c) && (vistas.add(c), true)) }));
   out[0] = { ...out[0], orden: [...out[0].orden, ...paradas.map((p) => p.clave).filter((c) => !vistas.has(c))] };
@@ -356,6 +366,11 @@ export default function CronogramaRuta({ fecha, semana, hoy, resumen, onFecha, o
     setOcupadoJuntar(false);
     void cargar(); onCambio();
   }
+  // Una entrega al interior que la lleva el chofer (o que vuelve a «Van por expreso»).
+  async function directo(p: Parada, si: boolean) {
+    try { await http('PUT', '/cronograma/interior', { clave: p.clave, directo: si }); toast(si ? `${lindo(p.nombre)} va en el recorrido.` : `${lindo(p.nombre)} volvió a «Van por expreso».`); } catch (e) { toast((e as Error).message, true); }
+    void cargar(); onCambio();
+  }
   async function sugerencia(p: Parada, aceptar: boolean) {
     try { await http('POST', '/cronograma/sugerencia', { record_id: p.sugerencia!.record_id, aceptar }); toast(aceptar ? 'Dirección de entrega actualizada en el pedido.' : 'Queda la dirección del pedido.'); } catch (e) { toast((e as Error).message, true); }
     void cargar();
@@ -457,6 +472,8 @@ export default function CronogramaRuta({ fecha, semana, hoy, resumen, onFecha, o
       {sinBase && !datos.buscando && <div className="aviso warn small">No se pudo ubicar {act.base?.nombre ?? 'el depósito'} ({act.base?.direccion}). {act.r.base === 'otro' ? <>Elegí otro lugar en «Sale de».</> : 'Corregí la dirección en la configuración del cronograma.'}</div>}
       {sinFin && !datos.buscando && <div className="aviso warn small">No se pudo ubicar dónde termina: {act.fin!.nombre} ({act.fin!.direccion}). La vuelta queda sin calcular. {act.r.fin === 'otro' ? <>Elegí otro lugar en «Termina en».</> : 'Corregí la dirección en la configuración del cronograma.'}</div>}
 
+      <VanPorExpreso datos={datos} puede={puede} onAbrir={onAbrir} onListo={() => { void cargar(); onCambio(); }} />
+
       <div className="cr-ruta-cuerpo">
         <ol className="cr-paradas">
           <li className="cr-parada base"><div className="cr-n-col"><div className="cr-n base"><Icon name="home" size={13} /></div></div><div><div className="cr-p-nombre">{act.base?.nombre}</div><div className="cr-p-sub">{act.base?.direccion}</div></div><div className="cr-eta"><b className="num">{hhmm(act.r.salida)}</b><span>sale</span></div></li>
@@ -482,6 +499,7 @@ export default function CronogramaRuta({ fecha, semana, hoy, resumen, onFecha, o
               ...(puedeDireccion ? [{ label: p.direccion ? 'Corregir la dirección' : 'Cargar la dirección', icon: 'edit', nota: entregas.length ? 'Se cambia en el pedido' : 'Se cambia en la ficha de la empresa', onClick: () => abrirPanel('direccion', p.clave) }] : []),
               ...(puede && p.direccion ? [{ label: p.lat == null ? 'Ubicarla en el mapa' : 'Corregir el punto en el mapa', icon: 'pin', nota: 'Vale para esta dirección en todas las rutas', onClick: () => abrirPanel('ubicar', p.clave) }] : []),
               ...(puede && /^p:/.test(p.clave) ? [{ label: p.expreso ? (p.expreso.guia ? 'Cambiar expreso o guía' : 'Cargar la guía') : 'Mandar por expreso', icon: 'truck', onClick: () => abrirPanel('expreso', p.clave) }] : []),
+              ...(puede && p.lleva_chofer ? [{ label: 'Sacarla del recorrido', icon: 'truck', nota: 'Es al interior: vuelve a «Van por expreso»', onClick: () => void directo(p, false) }] : []),
               ...(p.lat != null ? [{ label: 'Cómo llegar (Google Maps)', icon: 'external', onClick: () => window.open(`https://www.google.com/maps/dir/?api=1&destination=${p.lat},${p.lng}`, '_blank', 'noopener') }] : []),
               ...(puede ? armadas.filter((a) => a.i !== act.i).map((a, k) => ({ label: `Recorrido ${a.i + 1} · ${a.r.chofer ?? 'sin chofer'}`, icon: 'route', grupo: k === 0 ? 'Pasar a otro recorrido' : undefined, onClick: () => pasar(p, a.i) })) : []),
               ...(puedeJuntar ? [{ label: 'Juntar con otra parada…', icon: 'merge', nota: 'Si es el mismo lugar que otra de este día', onClick: () => abrirPanel('juntar', p.clave) }] : []),
@@ -618,7 +636,7 @@ export default function CronogramaRuta({ fecha, semana, hoy, resumen, onFecha, o
                   )}
                   {juntando === p.clave && <JuntarCon p={p} paradas={datos.paradas} numero={numeroDe} ocupado={ocupadoJuntar} onCancelar={() => setJuntando(null)}
                     onElegir={(c) => juntar(encs, c.clave, `${nombre} va junto con ${lindo(c.nombre)}.`)} />}
-                  {expresando === p.clave && <PorExpreso p={p} expresos={datos.expresos ?? []} onListo={() => { setExpresando(null); void cargar(); onCambio(); }} />}
+                  {expresando === p.clave && <PorExpreso p={p} expresos={expresosPara(datos)} onListo={() => { setExpresando(null); void cargar(); onCambio(); }} />}
                   {editando === p.clave && <EditarDireccion p={p} pedidos={entregas} onListo={() => { setEditando(null); void cargar(); }} />}
                   {fijando === p.clave && <FijarHora p={p} llega={s.tramo.sinUbicar ? null : s.llega} aMano={!!act.r.a_mano} onGuardar={(modo, hora, hasta) => fijarHora(p, modo, hora, hasta)} onCancelar={() => setFijando(null)} />}
                 </li>
@@ -760,6 +778,56 @@ function JuntarCon({ p, paradas, numero, ocupado, onElegir, onCancelar }: {
       </ul>
       <div className="acciones"><button type="button" className="btn sm" onClick={onCancelar}>Cancelar</button></div>
     </div>
+  );
+}
+
+// «Van por expreso» (pedido de Rodrigo del 21/12/2026): las entregas que quedan más lejos que `interior_km` del depósito
+// no las lleva el chofer: se despachan en un expreso. No entran en ningún recorrido (no suman km ni horas) hasta que se
+// elige el expreso; ahí pasan a ser una parada en la dirección del expreso, como «Mandar por expreso». Si alguna la lleva
+// el chofer igual (La Plata, un cliente que queda de paso), «Lo lleva el chofer» la deja en el recorrido.
+function VanPorExpreso({ datos, puede, onAbrir, onListo }: { datos: Datos; puede: boolean; onAbrir: (id: number) => void; onListo: () => void }) {
+  const toast = useToast();
+  const [eligiendo, setEligiendo] = useState<string | null>(null);
+  const [ocupado, setOcupado] = useState<string | null>(null);
+  const lista = datos.paradas.filter((p) => p.interior);
+  if (!lista.length) return null;
+  const directo = async (p: Parada) => {
+    setOcupado(p.clave);
+    try { await http('PUT', '/cronograma/interior', { clave: p.clave, directo: true }); toast(`${lindo(p.nombre)} va en el recorrido del chofer.`); onListo(); } catch (e) { toast((e as Error).message, true); }
+    setOcupado(null);
+  };
+  return (
+    <section className="cr-interior" aria-labelledby="cr-interior-t">
+      <h3 id="cr-interior-t"><Icon name="truck" size={15} />Van por expreso <span className="num">{lista.length}</span></h3>
+      <p className="muted small">Quedan a más de {datos.interior_km ?? 70} km del depósito: no entran en el recorrido. Elegí el expreso y pasan a ser una parada en su terminal.</p>
+      <ul>
+        {lista.map((p) => {
+          const pdvs = [...new Map(p.movimientos.filter((m) => m.tipo === 'entrega').map((m) => [m.npdv ?? m.pdv_task, m])).values()];
+          return (
+            <li key={p.clave} data-clave={p.clave}>
+              <div className="cr-interior-fila">
+                <div className="cr-interior-quien">
+                  <b>{lindo(p.nombre)}</b>
+                  <span className="muted">{p.direccion ? lindaDireccion(p.direccion) : 'Sin dirección'} · <span className="num">{p.interior!.km} km</span></span>
+                  <span className="cr-interior-pdv">{pdvs.map((m) => (m.record_id
+                    ? <button key={m.id} type="button" className="cr-link" onClick={() => onAbrir(m.record_id!)}>PDV {m.npdv}</button>
+                    : <span key={m.id}>PDV {m.npdv ?? '—'}</span>))}
+                    <span className="muted"> · {lineasMovs(p.movimientos).map((l) => l.texto).filter(Boolean).join(' · ')}</span></span>
+                </div>
+                {puede && (
+                  <div className="cr-interior-acciones">
+                    <button type="button" className={`btn sm primary${eligiendo === p.clave ? ' on' : ''}`} aria-expanded={eligiendo === p.clave} onClick={() => setEligiendo(eligiendo === p.clave ? null : p.clave)}>
+                      <Icon name="truck" size={13} />Elegir expreso</button>
+                    <button type="button" className="btn sm ghost" disabled={ocupado === p.clave} title="Es al interior, pero la lleva el chofer: entra en el recorrido" onClick={() => directo(p)}>Lo lleva el chofer</button>
+                  </div>
+                )}
+              </div>
+              {eligiendo === p.clave && <PorExpreso p={p} expresos={expresosPara(datos)} onListo={() => { setEligiendo(null); onListo(); }} />}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }
 

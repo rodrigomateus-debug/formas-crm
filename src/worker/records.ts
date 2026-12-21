@@ -604,6 +604,15 @@ export async function restoreRecord(db: D1Database, ctx: Ctx, id: number) {
   ]);
 }
 
+// Los logos de la empresa `de` pasan a `a`. Si `a` ya tiene un principal, sigue siendo ese; si no, queda el que traía la otra.
+function logosAEmpresaSql(db: D1Database, de: number, a: number) {
+  return [
+    db.prepare(`UPDATE logos SET principal = 0 WHERE company_id = ?1 AND principal = 1
+      AND EXISTS (SELECT 1 FROM logos q WHERE q.company_id = ?2 AND q.principal = 1 AND q.archived = 0)`).bind(de, a),
+    db.prepare('UPDATE logos SET company_id = ? WHERE company_id = ?').bind(a, de),
+  ];
+}
+
 // Combinar: el registro `loserId` se archiva y todo lo suyo (asociaciones, actividades, propiedades vacías) pasa al primario.
 export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, primaryId: number, loserId: number) {
   if (primaryId === loserId) throw new HttpError(400, 'No se puede combinar un registro consigo mismo.');
@@ -644,6 +653,8 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
     // de un pedido archivado), los cambios de estado de sus artículos, bocetos, remitos, logos y lo pendiente para ClickUp.
     ...['produccion', 'produccion_cambios', 'bocetos', 'remitos', 'logos', 'clickup_salida', 'producto_notas']
       .map((t) => db.prepare(`UPDATE ${t} SET record_id = ? WHERE record_id = ?`).bind(primaryId, loserId)),
+    // Los logos guardados en la empresa que se va: si no, dejaban de ofrecerse en la que queda y en sus pedidos (21/12/2026).
+    ...(type === 'company' ? logosAEmpresaSql(db, loserId, primaryId) : []),
     ...['remito_pedidos', 'producto_logos', 'pedido_np'].map((t) => db.prepare(`UPDATE OR IGNORE ${t} SET record_id = ? WHERE record_id = ?`).bind(primaryId, loserId)),
     // Al combinar contactos solo se puede trasladar un permiso a la misma casilla.
     db.prepare(`UPDATE OR IGNORE mk_estado SET contact_id = ?1 WHERE contact_id = ?2 AND

@@ -57,5 +57,9 @@ Migración `0050_logos.sql`: `logos` (de la empresa), `producto_logos` (el elegi
 del producto es la misma que en `bocetos`) y `logos_clickup`. Un boceto del negocio usado en el pedido se lleva el logo elegido
 para ese producto.
 
+**Al combinar dos empresas** (desde el 21/12/2026, `mergeRecords`), los logos de la que se va pasan a la que queda, que
+conserva su principal si ya tenía. Antes quedaban en la empresa archivada y no se ofrecían más. Los de combinaciones
+anteriores los encuentra el chequeo `logos_empresa_combinada` de Salud del Hub, y pasan con «Arreglar».
+
 API: `GET/POST /records/:type/:id/logos`, `PUT /records/:type/:id/logos/producto`, `PATCH/DELETE /logos/:id`,
 `GET /logos/:id/archivo`. Pruebas: `test/logos.test.mjs` y el final de «bocetos» en `test/pedidos.test.mjs`.

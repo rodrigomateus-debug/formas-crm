@@ -63,6 +63,7 @@ Hub («Bien» o cuántos y desde cuándo). «Correr ahora» los vuelve a correr 
 | `pdv_repetido` | El mismo pedido con dos PDV del mismo número (lo del 31923) | «Arreglar» saca el que en ClickUp está archivado o borrado (si los dos siguen activos, no toca nada); archivar el que sobra en ClickUp primero |
 | `cuit_repetido` | Empresas activas con el mismo CUIT (escrito con o sin guiones) | A mano (combinar) |
 | `asociaciones_a_combinados` | Asociaciones que siguen apuntando al registro que se combinó | Pasarlas al que quedó, como al combinar |
+| `logos_empresa_combinada` | Logos guardados en una empresa que se combinó en otra (no se ofrecen en la que quedó) | Pasarlos a la que quedó; si ya tiene principal, sigue ese |
 | `produccion_de_pedido_combinado` | PDV o artículos de un pedido que se combinó en otro | A mano |
 
 **Nada se arregla solo** (decisión de Rodrigo del 17/12/2026). Solo los chequeos con arreglo seguro muestran

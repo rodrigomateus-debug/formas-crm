@@ -98,6 +98,13 @@ historial a nombre de quien lo aprobó. Si una ruta lo rechaza, la propuesta que
 
 La pantalla aparece para el lado comercial y los administradores. Nadie puede hacer la charla de otra (es su voz).
 
+## «Las de todas» (21/12/2026)
+
+Los administradores ven **una semana por vez** (`src/worker/charlasEquipo.ts`): cada participante con su estado aunque no haya
+entrado nunca, cuántas hizo de las últimas tres semanas, y los filtros «Sin hacer» y «Con cambios para revisar». Quien no participa
+aparece solo si la hizo. **Recordarles a las que faltan** les manda un aviso (campanita, y mail a quien tiene los avisos por mail):
+solo de la semana actual, solo cuando alguien lo toca y como mucho uno por día a cada una (`charlas.recordada_at`).
+
 ## Con validación o automático (21/12/2026)
 
 Al lado de «Empezar la charla» (y en la prueba del micrófono) cada uno elige cómo termina la suya. Queda el último que eligió
@@ -172,7 +179,8 @@ Una sola vez:
 
 `charlas` (la lista), `charla` (una, o la de esta semana), `charla_rearmar_agenda`, `charla_propuesta` (aprobar, con
 correcciones, o descartar), `charla_aprobar_todas`, `charla_modo` (con validación o automático, cada uno el suyo), `charla_temas` (sacar,
-agregar o volver a poner temas), `charla_mail` (el borrador de un tema; manda solo con `mandar`) y `charlas_config` (administradores: ver y cambiar). Pasan por las
+agregar o volver a poner temas), `charla_mail` (el borrador de un tema; manda solo con `mandar`) `charlas_equipo`
+y `charla_recordar` (administradores: la semana de todo el equipo y el recordatorio) y `charlas_config` (administradores: ver y cambiar). Pasan por las
 rutas de la pantalla, con los mismos permisos. La charla de voz en sí queda en la pantalla: necesita el micrófono de la
 persona.
 

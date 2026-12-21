@@ -78,6 +78,7 @@ import { numerosNc } from './ncNumeros';
 import { alertasNc, parecidasNc } from './ncRelacion';
 import { recordatoriosAhora } from './ncPlazos';
 import { aprobarTodas, cambiarTemas, charlaDeLaSemana, charlaParaInicio, guardarCharlasConfig, guardarModo, iniciarCharla, listarCharlas, mailDeTema, mandarMailDeTema, rearmarAgenda, revisarPropuesta, terminarCharla, verCharla, verCharlasConfig } from './charlas';
+import { charlasDelEquipo, recordarCharla } from './charlasEquipo';
 import { Budget } from './budget';
 import { resumenDireccion, esDireccion } from './direccion';
 import { inicioProduccion } from './inicioprod';
@@ -2514,6 +2515,8 @@ api.delete('/no-conformidades/adjuntos/:aid{[0-9]+}', async (c) => c.json(await 
 // Cada una ve y revisa lo suyo (el back office, también lo de quienes atiende; los administradores, todo). La charla la empieza
 // solo la vendedora. La configuración, los administradores.
 api.get('/charlas', async (c) => c.json(await listarCharlas(c.env.DB, c.get('ctx'), c.req.query())));
+api.get('/charlas/equipo', async (c) => c.json(await charlasDelEquipo(c.env.DB, c.get('ctx'), c.req.query('semana'))));
+api.post('/charlas/recordar', async (c) => c.json(await recordarCharla(c.env, c.get('ctx'), await c.req.json().catch(() => ({})))));
 api.get('/charlas/mia', async (c) => c.json(await charlaDeLaSemana(c.env, c.get('ctx'), num(c.req.query('user_id')), c.executionCtx)));
 api.get('/charlas/inicio', async (c) => c.json(await charlaParaInicio(c.env, c.get('ctx'), c.executionCtx)));
 api.get('/charlas/config', async (c) => c.json(await verCharlasConfig(c.env, c.get('ctx'))));

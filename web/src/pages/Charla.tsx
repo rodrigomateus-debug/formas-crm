@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, fmtMoneyExact, recordUrl, propOf, esVentas, type ObjectType } from '../lib';
 import { BotonAgregar, ChipFiltro, filaClic, MostrarOcultar } from '../botones';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
+import { Select } from '../Select';
 import { BarraPie } from '../vistas';
 import { PropertyInput } from '../components';
 import { AccionesTema, AgregarTema, type Acciones } from '../CharlaAcciones';
@@ -45,7 +46,8 @@ interface Charla {
   id: number; user_id: number; vendedora: string | null; semana: string; estado: string; agenda: Tema[]; resumen: string | null; puntos?: string[]; ayuda?: string[]; resumen_enviado_a?: string[]; duracion_seg: number | null; detalle: string | null;
   transcripcion: Array<{ rol: 'ia' | 'vendedora'; texto: string }> | null; propuestas: Propuesta[]; participa?: boolean; configurada?: boolean; terminada_at: string | null;
 }
-interface Fila { id: number; user_id: number; vendedora: string; semana: string; estado: string; duracion_seg: number | null; temas: number; pendientes: number; aprobadas: number }
+interface FilaEquipo { user_id: number; vendedora: string; id: number | null; estado: string; falta: boolean; hechas: number; duracion_seg: number | null; pendientes: number; aprobadas: number; recordada_at: string | null }
+interface EquipoSemana { semana: string; semana_actual: string; semanas: string[]; de: number; filas: FilaEquipo[] }
 type Unidad = 'corporate' | 'noestres' | 'shop';
 interface Config {
   activa: boolean; participantes: number[]; dia: number; hora: number; agent_id: string; dolar: number; resumen_a: Partial<Record<Unidad, number[]>>;
@@ -426,40 +428,74 @@ function PropuestaFila({ p, mia, quien, quieta, onDatos, onCambio }: { p: Propue
 }
 
 function Equipo({ onAbrir }: { onAbrir: (id: number) => void }) {
-  const res = useAsync(() => http<{ charlas: Fila[]; semana_actual: string }>('GET', `/charlas${qs({})}`), []);
+  const toast = useToast();
+  // La semana elegida queda en la dirección: al volver de una charla sigue la misma.
+  const [params, setParams] = useSearchParams();
+  const semana = params.get('semana') ?? '';
+  const res = useAsync(() => http<EquipoSemana>('GET', `/charlas/equipo${qs({ semana })}`), [semana]);
   // Tabla (docs/TABLAS.md): buscador por vendedora, orden por columna (el estado, en el orden del circuito) y total abajo.
   const [q, setQ] = useState('');
-  const todas = res.data?.charlas ?? [];
-  const visibles = filtrarPorTexto(todas, q, (f) => [f.vendedora, ESTADO[f.estado]?.[0]]);
+  const [filtro, setFiltro] = useState<'faltan' | 'revisar' | null>(null);
+  const [mandando, setMandando] = useState(false);
+  const todas = res.data?.filas ?? [];
+  const esta = !!res.data && res.data.semana === res.data.semana_actual;
+  const estadoDe = (f: FilaEquipo): [string, string] => (f.falta && !esta && f.estado === 'pendiente' ? ['No la hizo', 'bad'] : ESTADO[f.estado] ?? [f.estado, 'info']);
+  const visibles = filtrarPorTexto(todas, q, (f) => [f.vendedora, estadoDe(f)[0]]).filter((f) => (filtro === 'faltan' ? f.falta : filtro === 'revisar' ? f.pendientes > 0 : true));
   const estados = Object.keys(ESTADO);
   const { filas, orden, setOrden } = useOrden(visibles, {
-    semana: (f) => f.semana, vendedora: (f) => f.vendedora, estado: (f) => estados.indexOf(f.estado), temas: (f) => f.temas, duracion: (f) => f.duracion_seg,
+    vendedora: (f) => f.vendedora, estado: (f) => estados.indexOf(f.estado), hechas: (f) => f.hechas, duracion: (f) => f.duracion_seg,
     pendientes: (f) => f.pendientes || null, aprobadas: (f) => f.aprobadas || null,
   }, null, 'charlas-equipo');
   if (res.error) return <p className="bad-text">{res.error}</p>;
   if (!res.data) return <Cargando />;
-  if (!todas.length) return <p className="muted">Todavía no hay charlas. Se arman solas el día configurado, o cada una entrando a «Charla semanal».</p>;
+  const { de, semanas, semana_actual } = res.data;
+  const faltan = todas.filter((f) => f.falta);
+  // Ya recordadas hoy: el Hub no manda dos por día, así que no se cuentan en el botón.
+  const recordables = esta ? faltan.filter((f) => !f.recordada_at || Date.now() - Date.parse(f.recordada_at) > 20 * 3600_000) : [];
+  const recordar = async () => {
+    const n = recordables.length;
+    if (!confirm(`¿Mandarle${n === 1 ? '' : 's'} un recordatorio a ${recordables.map((f) => f.vendedora).join(', ')}?`)) return;
+    setMandando(true);
+    try {
+      const r = await http<{ avisadas: string[] }>('POST', '/charlas/recordar', { user_ids: recordables.map((f) => f.user_id) });
+      toast(r.avisadas.length === 1 ? `Le avisamos a ${r.avisadas[0]}` : `Les avisamos a ${r.avisadas.length}`);
+      res.reload();
+    } catch (e) { toast((e as Error).message, true); }
+    setMandando(false);
+  };
+  const n = todas.length, nf = faltan.length;
   return (<>
-    <div className="toolbar"><div className="search"><Icon name="search" /><input className="input" placeholder="Buscar vendedora…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar vendedora" /></div></div>
+    <div className="toolbar">
+      <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar vendedora…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar vendedora" /></div>
+      <Select className="input charla-semana" aria-label="Semana" value={res.data.semana} onChange={(e) => setParams((p) => { p.delete('ver'); if (e.target.value === semana_actual) p.delete('semana'); else p.set('semana', e.target.value); return p; }, { replace: true })}>
+        {semanas.map((s) => <option key={s} value={s}>{s === semana_actual ? `Esta semana (${diaMes(s)})` : `Semana del ${diaMes(s)}`}</option>)}
+      </Select>
+      <ChipFiltro on={filtro === 'faltan'} onClick={() => setFiltro(filtro === 'faltan' ? null : 'faltan')}>Sin hacer</ChipFiltro>
+      <ChipFiltro on={filtro === 'revisar'} onClick={() => setFiltro(filtro === 'revisar' ? null : 'revisar')}>Con cambios para revisar</ChipFiltro>
+      {recordables.length > 0 && <button type="button" className="btn charla-recordar" disabled={mandando} aria-busy={mandando} onClick={recordar}><Icon name="bell" size={15} />
+        {recordables.length === 1 ? 'Recordarle a la que falta' : `Recordarles a las ${recordables.length} que faltan`}</button>}
+    </div>
     <div className="table-wrap tabla-alta">
     <table className="grid charla-tabla">
-      <thead><tr><ThCol col="semana" orden={orden} onOrden={setOrden}>Semana</ThCol><ThCol col="vendedora" orden={orden} onOrden={setOrden}>Vendedora</ThCol>
-        <ThCol col="estado" orden={orden} onOrden={setOrden} titulo="Ordenar por el paso en que está">Estado</ThCol><ThCol col="temas" orden={orden} onOrden={setOrden} num>Temas</ThCol>
+      <thead><tr><ThCol col="vendedora" orden={orden} onOrden={setOrden}>Vendedora</ThCol>
+        <ThCol col="estado" orden={orden} onOrden={setOrden} titulo="Ordenar por el paso en que está">Estado</ThCol>
+        <ThCol col="hechas" orden={orden} onOrden={setOrden} num>{de === 1 ? 'Hechas' : `Hechas, últimas ${de} semanas`}</ThCol>
         <ThCol col="duracion" orden={orden} onOrden={setOrden} num>Duración</ThCol><ThCol col="pendientes" orden={orden} onOrden={setOrden} num>Para revisar</ThCol>
         <ThCol col="aprobadas" orden={orden} onOrden={setOrden} num>Guardados</ThCol></tr></thead>
       <tbody>{filas.map((f) => {
-        const [est, nivel] = ESTADO[f.estado] ?? [f.estado, 'info'];
+        const [est, nivel] = estadoDe(f);
         return (
-          <tr key={f.id} className="fila-clic" {...filaClic(() => onAbrir(f.id))}>
-            <td>{diaMes(f.semana)}</td><td>{f.vendedora}</td><td><span className={`tag ${nivel}`}>{est}</span></td><td className="numcell">{f.temas}</td><td className="numcell">{minutos(f.duracion_seg)}</td>
+          <tr key={f.user_id} {...(f.id ? { className: 'fila-clic', ...filaClic(() => onAbrir(f.id!)) } : {})}>
+            <td>{f.vendedora}</td><td><span className={`tag ${nivel}`}>{est}</span>{esta && f.falta && f.recordada_at ? <span className="small muted charla-recordada">Recordada el {diaMes(new Date(Date.parse(f.recordada_at) - 3 * 3600_000).toISOString())}</span> : null}</td>
+            <td className="numcell">{f.hechas} de {de}</td><td className="numcell">{minutos(f.duracion_seg)}</td>
             <td className="numcell">{f.pendientes || ''}</td><td className="numcell">{f.aprobadas || ''}</td>
           </tr>
         );
       })}
-      {!filas.length && <tr><td colSpan={7} className="muted vacio-tabla">Ninguna charla de «{q.trim()}».</td></tr>}</tbody>
+      {!filas.length && <tr><td colSpan={6} className="muted vacio-tabla">{q.trim() ? `Ninguna charla de «${q.trim()}».` : filtro === 'faltan' ? 'No falta ninguna.' : filtro === 'revisar' ? 'No hay cambios para revisar.' : 'Nadie participa todavía: se eligen en Configuración.'}</td></tr>}</tbody>
     </table>
     </div>
-    <BarraPie onRecargar={res.reload} total={totalTexto(visibles.length, todas.length, 'charla', 'charlas')} />
+    <BarraPie onRecargar={res.reload} total={`${totalTexto(visibles.length, n, 'charla', 'charlas')}${n && visibles.length === n ? `, ${nf} sin hacer` : ''}`} />
   </>);
 }
 

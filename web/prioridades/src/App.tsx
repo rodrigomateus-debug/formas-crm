@@ -117,6 +117,8 @@ export default function App() {
     cargar();
   };
   const delegar = (it: Item) => pasarAClaude(it, () => http('POST', '/bandeja/delegar', { clave: it.clave }));
+  // «Otra cosa…»: lo que la persona escribe a mano en vez de lo que propone la tarjeta. Su Claude hace eso.
+  const aMano = (it: Item, texto: string) => pasarAClaude(it, () => http('POST', '/bandeja/delegar', { clave: it.clave, texto }), `«${texto.replace(/[.\s]+$/, '')}»`);
 
   const deshacer = async (clave: string, delItem?: string) => {
     if (delItem) setPasados((ps) => ps.filter((p) => p.it.clave !== delItem));
@@ -206,7 +208,7 @@ export default function App() {
         {filas.map(({ it, pasado }) => (pasado
           ? <PasadoAClaude key={it.clave} it={it} vuela={pasado.vuela} eleccion={pasado.eleccion} cuando={cuando}
               onDeshacer={pasado.aviso ? () => deshacer(pasado.aviso!, it.clave) : undefined} />
-          : <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} />))}
+          : <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} onAMano={(t) => aMano(it, t)} />))}
         {datos && enManos.length > 0 && <EnManosDeClaude lista={enManos} cuando={cuando} onDeshacer={(m) => deshacer(m.clave)} />}
       </main>
       )}
@@ -263,8 +265,28 @@ function EnManosDeClaude({ lista, cuando, onDeshacer }: { lista: EnManos[]; cuan
   );
 }
 
-function Tarjeta({ it, onAccion }: { it: Item; onAccion: (a: Accion) => void }) {
+// Dónde se puede escribir otra solución: lo que su Claude puede hacer (no un WhatsApp, que sale desde Darwin).
+const conOtraCosa = (it: Item) => it.tipo === 'tarea' || it.tipo === 'aviso' || it.tipo === 'negocio';
+
+function Tarjeta({ it, onAccion, onAMano }: { it: Item; onAccion: (a: Accion) => void; onAMano: (texto: string) => void }) {
   const sem = SEMAFORO[it.semaforo];
+  const [escribe, setEscribe] = useState(false);
+  const [texto, setTexto] = useState('');
+  const listo = texto.trim().length >= 3;
+  const otraCosa = conOtraCosa(it) && (escribe
+    ? (
+      <form className="otra-cosa" onSubmit={(e) => { e.preventDefault(); if (listo) onAMano(texto.trim()); }}>
+        <label htmlFor={`otra-${it.clave}`}>¿Qué querés que haga Claude?</label>
+        <textarea id={`otra-${it.clave}`} rows={2} maxLength={500} autoFocus value={texto} placeholder="Por ejemplo: escribile a Adaly y preguntale si ya se pagó"
+          onChange={(e) => setTexto(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape') { setEscribe(false); setTexto(''); } }} />
+        <div className="acciones">
+          <button type="submit" className="btn primary" disabled={!listo}><Icono nombre="claude" />Que lo haga Claude</button>
+          <button type="button" className="btn ghost" onClick={() => { setEscribe(false); setTexto(''); }}>Cancelar</button>
+        </div>
+      </form>
+    )
+    : <button type="button" className="btn ghost" onClick={() => setEscribe(true)}><Icono nombre="lapiz" />Otra cosa…</button>);
   return (
     <article className="panel item" aria-label={it.titulo}>
       <div className="meta">
@@ -288,13 +310,14 @@ function Tarjeta({ it, onAccion }: { it: Item; onAccion: (a: Accion) => void }) 
         const resto = it.acciones.filter((a) => !esPrincipal(a) && a.clave !== 'abrir' && a.clave !== 'descartar');
         const livianas = it.acciones.filter((a) => !esPrincipal(a) && (a.clave === 'abrir' || a.clave === 'descartar'));
         const sola = principal.length && resto.length + livianas.length >= 2;
+        if (escribe) return otraCosa;
         return (
           <>
             <div className="acciones">
               {sola ? principal.map(boton) : [...principal, ...resto, ...livianas].map(boton)}
             </div>
             {sola && <div className="acciones">{resto.map(boton)}</div>}
-            {sola && livianas.length > 0 && <div className="livianas">{livianas.map(boton)}</div>}
+            {(otraCosa || (sola && livianas.length > 0)) && <div className="livianas">{otraCosa}{sola && livianas.map(boton)}</div>}
           </>
         );
       })()}

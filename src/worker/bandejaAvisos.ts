@@ -200,30 +200,40 @@ export async function pasadaDe(db: D1Database, ctx: Ctx): Promise<{ ultima: stri
 }
 
 // «Que lo haga Claude» en un aviso: queda decidido y su Claude lo hace (y lo cierra) en la próxima pasada.
-export async function delegarAviso(db: D1Database, ctx: Ctx, clave: string) {
+// «Otra cosa…»: lo que la persona escribe a mano en vez de las opciones. Llega a su Claude en `decididos` como `eleccion`.
+export function textoAMano(texto: unknown): string | null {
+  if (texto == null) return null;
+  const t = String(texto).replace(/\s+/g, ' ').trim();
+  if (t.length < 3) throw new HttpError(400, 'texto: escribí qué querés que haga Claude (al menos 3 letras).');
+  if (t.length > 500) throw new HttpError(400, 'texto: hasta 500 caracteres.');
+  return t;
+}
+
+export async function delegarAviso(db: D1Database, ctx: Ctx, clave: string, texto: string | null = null) {
   const id = avisoDe(clave)!;
   const a = await db.prepare("SELECT sensible, opciones FROM bandeja_avisos WHERE id = ? AND user_id = ? AND estado = 'abierto'").bind(id, ctx.user.id)
     .first<{ sensible: number; opciones: string | null }>();
   if (!a) throw new HttpError(404, 'No existe ese aviso.');
-  if (a.sensible) throw new HttpError(400, 'Este aviso es sensible (un pago o algo que no se deshace): lo hacés vos.');
-  if (a.opciones) throw new HttpError(400, 'Este aviso tiene opciones: elegí una.');
-  await cambiar(db, ctx, id, "estado = 'decidido', eleccion = ?, decidido_at = ?", QUE_LO_HAGA, ahora());
-  return { ok: true, clave, aviso: clave };
+  // Con un texto escrito a mano sí: lo pidió la persona con sus palabras (su Claude igual nunca paga ni pone contraseñas).
+  if (!texto && a.sensible) throw new HttpError(400, 'Este aviso es sensible (un pago o algo que no se deshace): lo hacés vos, o escribí qué querés que haga Claude.');
+  if (!texto && a.opciones) throw new HttpError(400, 'Este aviso tiene opciones: elegí una o escribí otra.');
+  await cambiar(db, ctx, id, "estado = 'decidido', eleccion = ?, decidido_at = ?", texto ?? QUE_LO_HAGA, ahora());
+  return { ok: true, clave, aviso: clave, ...(texto ? { eleccion: texto } : {}) };
 }
 
 // «Que lo haga Claude» en una tarea o un negocio frenado del Hub: queda anotado como aviso de origen «tarea» o «frenado»
 // (decidido), con la clave «tarea:<id>» o «negocio:<id>». Mientras tanto no aparece en Prioridades; su Claude lo hace (en un
 // negocio: le escribe al contacto, con el borrador para aprobar, o lo mueve, según lo que vea) y lo cierra con bandeja_resolver.
 // En una tarea, eso la completa también.
-export async function delegarRegistro(db: D1Database, ctx: Ctx, origen: 'tarea' | 'frenado', clave: string, titulo: string, link: string) {
+export async function delegarRegistro(db: D1Database, ctx: Ctx, origen: 'tarea' | 'frenado', clave: string, titulo: string, link: string, texto: string | null = null) {
   const ts = ahora();
   await db.prepare(`INSERT INTO bandeja_avisos (user_id, origen, clave, titulo, link, estado, eleccion, decidido_at, created_at, updated_at, expira_at)
       VALUES (?1, ?2, ?3, ?4, ?5, 'decidido', ?6, ?7, ?7, ?7, ?8)
       ON CONFLICT (user_id, origen, clave) DO UPDATE SET titulo = ?4, estado = 'decidido', eleccion = ?6, decidido_at = ?7, updated_at = ?7, expira_at = ?8`)
-    .bind(ctx.user.id, origen, clave, (titulo || 'Sin título').slice(0, 160), link, QUE_LO_HAGA, ts,
+    .bind(ctx.user.id, origen, clave, (titulo || 'Sin título').slice(0, 160), link, texto ?? QUE_LO_HAGA, ts,
       new Date(Date.now() + DIAS_VIGENCIA * 86_400_000).toISOString()).run();
   const r = await db.prepare('SELECT id FROM bandeja_avisos WHERE user_id = ? AND origen = ? AND clave = ?').bind(ctx.user.id, origen, clave).first<{ id: number }>();
-  return { ok: true, clave, aviso: `aviso:${r!.id}` };
+  return { ok: true, clave, aviso: `aviso:${r!.id}`, ...(texto ? { eleccion: texto } : {}) };
 }
 
 // Lo del Hub (tareas y negocios frenados) que la persona delegó y su Claude todavía no hizo: no se muestra en la bandeja.

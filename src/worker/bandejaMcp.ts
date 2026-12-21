@@ -117,9 +117,11 @@ export const BANDEJA_TOOLS: Tool[] = [
   {
     name: 'bandeja_delegar',
     description: '«Que lo haga Claude»: deja una tarea («tarea:123») o un aviso sin opciones («aviso:123») de `bandeja` para que lo haga el Claude de la '
-      + 'persona en su próxima pasada: aparece en `decididos` y se cierra con `bandeja_resolver`. Mientras, la tarea no se muestra. Lo sensible no se delega.',
-    inputSchema: { type: 'object', properties: { clave: CLAVE }, required: ['clave'] },
-    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/delegar', { body: { clave: a.clave } }),
+      + 'persona en su próxima pasada: aparece en `decididos` y se cierra con `bandeja_resolver`. Mientras, la tarea no se muestra. Lo sensible no se delega. '
+      + 'Con `texto` («Otra cosa…» de la app) va lo que la persona escribió a mano: llega en `decididos` como `eleccion` y vale también en avisos con '
+      + 'opciones, sensibles, tareas y negocios frenados.',
+    inputSchema: { type: 'object', properties: { clave: CLAVE, texto: { type: 'string', description: 'Lo que la persona quiere que haga su Claude, con sus palabras (3 a 500 caracteres).' } }, required: ['clave'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/delegar', { body: { clave: a.clave, texto: a.texto } }),
   },
   {
     name: 'bandeja_deshacer',

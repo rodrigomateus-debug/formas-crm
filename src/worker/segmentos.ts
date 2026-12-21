@@ -4,7 +4,7 @@ import { Meta } from './meta';
 import { buildWhere, type Filter } from './records';
 import { esMarketing } from './alcance';
 import { DOMINIOS_FORMAS, tieneRelacionSql } from './relacion';
-import { normEmail, permisoPorImportacion, puedeCambiarMarketing, quitarPermisos, temasConfig, validarPermisoImportacion } from './marketing';
+import { normEmail, darPermisos, puedeCambiarMarketing, quitarPermisos, temasConfig, validarPermisoImportacion } from './marketing';
 
 // Email marketing, parte 3 (docs/EMAIL-MARKETING.md, SEG-01 a SEG-06): segmentos y listas.
 //
@@ -91,7 +91,7 @@ export async function guardarSegmento(db: D1Database, ctx: Ctx, id: number | nul
   if (excl.segmentos?.length) {
     const { results } = await db.prepare('SELECT id FROM mk_segmentos WHERE archivado_at IS NULL AND id IN (SELECT value FROM json_each(?))')
       .bind(JSON.stringify(excl.segmentos)).all<{ id: number }>();
-    excl.segmentos = results.map((r) => r.id);
+    if (results.length !== excl.segmentos.length) throw new HttpError(409, 'Falta una lista de exclusión. Revisá las exclusiones antes de guardar.');
   }
   const dup = await db.prepare('SELECT id FROM mk_segmentos WHERE archivado_at IS NULL AND nombre = ? COLLATE NOCASE AND id != ?').bind(nombre, id ?? 0).first();
   if (dup) throw new HttpError(409, `Ya hay un segmento o lista que se llama «${nombre}».`);
@@ -112,7 +112,13 @@ export async function borrarSegmento(db: D1Database, ctx: Ctx, id: number) {
   asegurarArmar(ctx.user);
   const s = await fila(db, id);
   if (s.sistema) throw new HttpError(400, `«${s.nombre}» viene con el Hub y no se borra; se puede cambiar su regla.`);
-  await db.prepare('UPDATE mk_segmentos SET archivado_at = ? WHERE id = ?').bind(new Date().toISOString(), id).run();
+  // No cambiar la audiencia de una campaña ya revisada. La comprobación y el archivo son atómicos.
+  const r = await db.prepare(`UPDATE mk_segmentos SET archivado_at = ?1 WHERE id = ?2 AND NOT EXISTS (
+    SELECT 1 FROM mk_campanas c JOIN mk_segmentos s ON s.id = c.segmento_id
+    WHERE c.archivado_at IS NULL AND c.estado IN ('en_revision', 'aprobada', 'programada')
+      AND (s.id = ?2 OR EXISTS (SELECT 1 FROM json_each(s.exclusiones, '$.segmentos') WHERE value = ?2))
+  )`).bind(new Date().toISOString(), id).run();
+  if (!r.meta.changes) throw new HttpError(409, 'Una campaña en revisión, aprobada o programada usa esta lista o la excluye. Cambiá la campaña antes de borrarla.');
   return { ok: true };
 }
 
@@ -197,26 +203,31 @@ async function candidatos(meta: Meta, ctx: Ctx, tipo: Tipo, regla: Regla, id: nu
 // Lo de otro segmento como condición sobre `r` (para excluirlo). Sin la visibilidad: excluir de más nunca le manda a nadie.
 async function condicionDe(db: D1Database, meta: Meta, ctx: Ctx, segId: number, binds: unknown[]) {
   const s = await db.prepare('SELECT * FROM mk_segmentos WHERE id = ? AND archivado_at IS NULL').bind(segId).first<FilaSegmento>();
-  if (!s) return null;
+  if (!s) throw new HttpError(409, 'Falta una lista de exclusión. Revisá el segmento antes de enviar.');
   if (s.tipo === 'fijo') { binds.push(s.id); return 'r.id IN (SELECT contact_id FROM mk_segmento_contactos WHERE segmento_id = ?)'; }
   const regla = parse<Regla>(s.regla, { groups: [] });
-  if (!regla.groups.length) return null;
+  if (!regla.groups.length) throw new HttpError(409, 'El segmento de exclusión no tiene filtros.');
   const w = await buildWhere(meta, ctx, 'contact', { groups: regla.groups });
   binds.push(...w.binds);
   return `(${w.whereSql})`;
 }
 
-const NEGOCIO_ABIERTO = `EXISTS (SELECT 1 FROM associations an JOIN records d ON d.id = an.to_id AND d.archived = 0 AND d.object_type = 'deal'
-  JOIN stages st ON st.id = d.stage_id AND st.is_closed = 0
-  WHERE an.to_type = 'deal' AND (an.from_id = r.id OR an.from_id IN (SELECT ac.to_id FROM associations ac WHERE ac.from_id = r.id AND ac.to_type = 'company')))`;
+// Negocio abierto del contacto o de su empresa. Son dos EXISTS que arrancan por associations_from (CROSS JOIN fija ese
+// orden): con un OR adentro, SQLite recorría todos los negocios abiertos por cada contacto (~1,4 M filas leídas para la
+// campaña 1 el 21/12/2026) y Cloudflare frenaba la base («D1 DB is overloaded… within a 10 second window»).
+const DEAL_ABIERTO = `CROSS JOIN records d ON d.id = an.to_id AND d.archived = 0 AND d.object_type = 'deal'
+  CROSS JOIN stages st ON st.id = d.stage_id AND st.is_closed = 0`;
+const NEGOCIO_ABIERTO = `(EXISTS (SELECT 1 FROM associations an ${DEAL_ABIERTO} WHERE an.from_id = r.id AND an.to_type = 'deal')
+  OR EXISTS (SELECT 1 FROM associations ac CROSS JOIN associations an ON an.from_id = ac.to_id AND an.to_type = 'deal' ${DEAL_ABIERTO}
+    WHERE ac.from_id = r.id AND ac.to_type = 'company'))`;
 
 export interface PedidoConteo { segmento_id?: number; tipo?: string; regla?: unknown; exclusiones?: unknown; tema?: string; ver?: string; limite?: number }
 // La consulta de quiénes entran y por qué no los otros (una fila por contacto: id, name, em, motivo). La usan el conteo y
 // las campañas, al arrancar el envío, para que lo que se ve al contar sea lo que se manda.
-export async function consultaSegmento(db: D1Database, ctx: Ctx, body: PedidoConteo) {
+export async function consultaSegmento(db: D1Database, ctx: Ctx, body: PedidoConteo, precargado?: FilaSegmento) {
   asegurarVer(ctx.user);
   const meta = new Meta(db);
-  const guardado = body.segmento_id ? await fila(db, Number(body.segmento_id)) : null;
+  const guardado = precargado ?? (body.segmento_id ? await fila(db, Number(body.segmento_id)) : null);
   const tipo = (guardado?.tipo ?? body.tipo ?? 'dinamico') as Tipo;
   const regla = body.regla !== undefined ? limpiarRegla(body.regla) : parse<Regla>(guardado?.regla, { groups: [] });
   const excl = limpiarExclusiones(body.exclusiones !== undefined ? body.exclusiones : parse(guardado?.exclusiones, {}), guardado?.id);
@@ -241,7 +252,6 @@ export async function consultaSegmento(db: D1Database, ctx: Ctx, body: PedidoCon
   const otros: Array<{ id: number; nombre: string }> = [];
   for (const sid of excl.segmentos ?? []) {
     const c = await condicionDe(db, meta, ctx, sid, caseBinds);
-    if (!c) continue;
     cuando.push(`WHEN ${c} THEN 'otro_segmento'`);
     const n = await db.prepare('SELECT nombre FROM mk_segmentos WHERE id = ?').bind(sid).first<{ nombre: string }>();
     otros.push({ id: sid, nombre: n?.nombre ?? '' });
@@ -251,6 +261,31 @@ export async function consultaSegmento(db: D1Database, ctx: Ctx, body: PedidoCon
     FROM records r LEFT JOIN mk_supresion s ON s.email = LOWER(TRIM(r.email)) LEFT JOIN mk_estado e ON e.contact_id = r.id
     WHERE ${whereSql}`;
   return { base, binds: [...caseBinds, ...binds], otros };
+}
+
+// Solo los totales que se ven en la lista, sin ordenar ni traer una muestra de contactos por fila.
+export async function conteosSegmentos(db: D1Database, ctx: Ctx, ids: number[]) {
+  asegurarVer(ctx.user);
+  if (!Array.isArray(ids) || ids.length > 6 || !ids.every(Number.isSafeInteger)) throw new HttpError(400, 'Hasta seis segmentos por consulta.');
+  const { results } = await db.prepare('SELECT * FROM mk_segmentos WHERE archivado_at IS NULL AND id IN (SELECT value FROM json_each(?))')
+    .bind(JSON.stringify(ids)).all<FilaSegmento>();
+  const consultas: D1PreparedStatement[] = [];
+  const conteos: Record<number, number | null> = Object.fromEntries(ids.map((id) => [id, null]));
+  for (const s of results) {
+    try {
+      const { base, binds } = await consultaSegmento(db, ctx, {}, s);
+      consultas.push(db.prepare(`SELECT ? AS id, COUNT(DISTINCT em) AS n FROM (${base}) WHERE motivo = 'entra'`).bind(s.id, ...binds));
+    } catch (e) {
+      if (!(e instanceof HttpError) || e.status >= 500) throw e;
+    }
+  }
+  if (consultas.length) {
+    for (const r of await db.batch<{ id: number; n: number }>(consultas)) {
+      const { id, n } = r.results[0];
+      conteos[id] = n;
+    }
+  }
+  return { conteos };
 }
 
 export async function contarSegmento(db: D1Database, ctx: Ctx, body: PedidoConteo) {
@@ -374,11 +409,15 @@ export async function segmentosSugeridos(db: D1Database, ctx: Ctx) {
 
 // Los contactos de un segmento (guardado o el que se está armando) con un motivo del conteo: «sin_permiso», por ejemplo,
 // para darles el permiso en lote desde el segmento.
-export async function idsDeSegmento(db: D1Database, ctx: Ctx, body: PedidoConteo & { motivo?: string }) {
+export async function idsDeSegmento(db: D1Database, ctx: Ctx, body: PedidoConteo & { motivo?: string; despues?: number }) {
   const { base, binds } = await consultaSegmento(db, ctx, body);
   const motivo = String(body.motivo ?? 'entra');
-  const { results } = await db.prepare(`SELECT id FROM (${base}) WHERE motivo = ? LIMIT ${MAX_MAILS}`).bind(...binds, motivo).all<{ id: number }>();
-  return { ids: results.map((r) => r.id) };
+  const despues = Number(body.despues ?? 0);
+  if (!Number.isSafeInteger(despues) || despues < 0) throw new HttpError(400, 'El inicio de página no es válido.');
+  const { results } = await db.prepare(`SELECT id FROM (${base}) WHERE motivo = ? AND id > ? ORDER BY id LIMIT ${MAX_MAILS + 1}`)
+    .bind(...binds, motivo, despues).all<{ id: number }>();
+  const ids = results.slice(0, MAX_MAILS).map((r) => r.id);
+  return { ids, siguiente: results.length > MAX_MAILS ? ids[ids.length - 1] : null };
 }
 
 // El permiso a muchos contactos que ya están en el Hub (desde Contactos o desde un segmento), con la misma base, temas,
@@ -388,6 +427,7 @@ export async function idsDeSegmento(db: D1Database, ctx: Ctx, body: PedidoConteo
 export async function permisoEnLote(db: D1Database, ctx: Ctx, body: { accion?: string; ids?: unknown[]; base?: string; temas?: string[]; detalle?: string; confirmo?: boolean }) {
   if (ctx.user.role === 'viewer') throw new HttpError(403, 'Tu usuario es de solo lectura.');
   if (!puedeCambiarMarketing(ctx.user)) throw new HttpError(403, 'El permiso de marketing lo cambian Marketing y los administradores.');
+  if (!['dar', 'quitar'].includes(body.accion ?? '')) throw new HttpError(400, 'Elegí dar o quitar el permiso.');
   const quitar = body.accion === 'quitar';
   const mk = { base: String(body.base ?? ''), temas: Array.isArray(body.temas) ? body.temas.map(String) : [], detalle: String(body.detalle ?? '').trim(), confirmo: body.confirmo === true, origen: 'lote' as const };
   if (quitar) { if (!mk.detalle) throw new HttpError(400, 'Contá por qué se lo sacás (queda en el historial).'); }
@@ -402,7 +442,5 @@ export async function permisoEnLote(db: D1Database, ctx: Ctx, body: { accion?: s
     const n = await quitarPermisos(db, ctx, results, mk.detalle);
     return { sin_permiso: n, no_tenian: results.length - n, no_visible: ids.length - results.length };
   }
-  const out = { con_permiso: 0, ya_tenia: 0, suprimido: 0, sin_email: 0, en_pausa: 0, no_visible: ids.length - results.length };
-  for (const r of results) out[await permisoPorImportacion(db, ctx, r.id, r.email, mk, 0)]++;
-  return out;
+  return { ...await darPermisos(db, ctx, results, mk), no_visible: ids.length - results.length };
 }

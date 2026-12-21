@@ -172,3 +172,41 @@ test('prioridades: «Que lo haga Claude» en avisos y tareas, lo sensible no se 
   const enHorario = ba.getUTCDay() >= 1 && ba.getUTCDay() <= 5 && ba.getUTCHours() >= 7 && ba.getUTCHours() < 20;
   assert.equal(b.pasada.proxima != null, enHorario, 'la próxima, solo en horario');
 });
+
+test('prioridades: «Otra cosa…» deja lo que la persona escribe a mano para su Claude, en avisos con opciones, sensibles y tareas', async () => {
+  const vera = await usuario('vera-amano', { profile: 'comercial' });
+  const otra = await usuario('otra-amano', { profile: 'comercial' });
+  const mcp = await mcpDe(vera);
+  const txt = (r) => JSON.parse(r.content[0].text);
+  txt(await mcp('bandeja_cargar', { items: [
+    { origen: 'mail', clave: `op-${RUN}`, titulo: `Confirmar el admin de las licencias ${RUN}`, opciones: ['Contestarle que sí', 'Dejarlo así'] },
+    { origen: 'suscripcion', clave: `sens-${RUN}`, titulo: `Revisar cheques rechazados ${RUN}`, sensible: true },
+  ] }));
+  let b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  const op = b.items.find((i) => i.titulo.startsWith('Confirmar el admin'));
+  const sens = b.items.find((i) => i.titulo.startsWith('Revisar cheques'));
+  // Sin texto sigue igual: el aviso con opciones pide elegir una y el sensible no se delega.
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: op.clave }, como(vera))).status, 400);
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: sens.clave }, como(vera))).status, 400);
+  // El texto se valida.
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: op.clave, texto: ' a ' }, como(vera))).status, 400);
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: op.clave, texto: 'x'.repeat(501) }, como(vera))).status, 400);
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: op.clave, texto: 'Reenviáselo a Martín' }, como(otra))).status, 404, 'el de otra no');
+  // Con texto, sí: llega a su Claude como la elección.
+  const r = (await call('POST', '/bandeja/delegar', { clave: op.clave, texto: '  Reenviáselo a   Martín y preguntale quién quedó ' }, como(vera))).data;
+  assert.equal(r.eleccion, 'Reenviáselo a Martín y preguntale quién quedó');
+  assert.ok(!(await mcp('bandeja_delegar', { clave: sens.clave, texto: 'Escribile a Adaly y preguntale cómo se reemplazan' })).isError, 'desde el conector');
+  const t = (await call('POST', '/activities', { type: 'task', subject: `Prospectar Vivero Las Lilas ${RUN}`, owner_id: vera.id, due_at: hoy }, como(vera))).data;
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: `tarea:${t.id}`, texto: 'Buscale el mail de compras y armame el borrador' }, como(vera))).status, 200);
+  b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  const dec = (clave) => b.decididos.find((x) => x.clave === clave || x.clave_origen === clave);
+  assert.equal(dec(op.clave).eleccion, 'Reenviáselo a Martín y preguntale quién quedó');
+  assert.equal(dec(sens.clave).eleccion, 'Escribile a Adaly y preguntale cómo se reemplazan');
+  assert.equal(dec(`tarea:${t.id}`).eleccion, 'Buscale el mail de compras y armame el borrador');
+  assert.ok(!b.items.some((i) => [op.clave, sens.clave, `tarea:${t.id}`].includes(i.clave)), 'ninguno queda en la lista');
+  assert.equal(b.en_manos.find((m) => m.clave === op.clave).eleccion, 'Reenviáselo a Martín y preguntale quién quedó', 'en «En manos de Claude», con lo que escribió');
+  // «Deshacer» lo devuelve como estaba.
+  assert.equal((await call('POST', '/bandeja/deshacer', { clave: op.clave }, como(vera))).status, 200);
+  b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  assert.ok(b.items.some((i) => i.clave === op.clave));
+});

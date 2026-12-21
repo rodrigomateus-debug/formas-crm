@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { http, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, useDebounced, recordUrl, type Filter } from '../lib';
+import { http, contarSegmentos, Icon, fmtDate, Cargando, useMeta, useToast, useAsync, useDebounced, recordUrl, type Filter } from '../lib';
 import { MostrarOcultar, filaClic } from '../botones';
 import { Modal, FilterRow, MultiPick, describeFilter, filterableProps, opsFor } from '../components';
 import { Select } from '../Select';
@@ -46,7 +46,7 @@ type Abierto = Partial<Segmento> & { sugerido?: Sugerido };
 export function SegmentosPanel() {
   const { meta } = useMeta();
   const res = useAsync(() => http<{ segmentos: Segmento[] }>('GET', '/marketing/segmentos'), []);
-  const sug = useAsync(() => http<{ sugeridos: Sugerido[]; buenas_practicas: string[] }>('GET', '/marketing/segmentos/sugeridos'), [res.data]);
+  const sug = useAsync(() => res.data ? http<{ sugeridos: Sugerido[]; buenas_practicas: string[] }>('GET', '/marketing/segmentos/sugeridos') : Promise.resolve(null), [res.data]);
   const [abierto, setAbierto] = useState<Abierto | null>(null);
   const [verSug, setVerSug] = useState<boolean | null>(null);
   const puede = meta.me.role !== 'viewer';
@@ -54,13 +54,32 @@ export function SegmentosPanel() {
   // Abiertos de entrada mientras haya pocos segmentos propios; después, con el botón.
   const mostrarSug = verSug ?? (!!res.data && segs.filter((x) => !x.sistema).length < 3);
   const [q, setQ] = useState('');
-  // «Entran hoy» se cuenta fila por fila; cada fila avisa su número para poder ordenar por él.
-  const [entran, setEntran] = useState<Record<number, number>>({});
+  const [entran, setEntran] = useState<Record<number, number | null>>({});
+  const [errorConteo, setErrorConteo] = useState('');
+  // Una tanda a la vez. Actualizar la lista también invalida los totales de las filas que siguen montadas.
+  useEffect(() => {
+    if (!res.data) return;
+    const ids = res.data.segmentos.map((s) => s.id);
+    const control = new AbortController();
+    setEntran({});
+    setErrorConteo('');
+    const cargar = async () => {
+      for (let i = 0; i < ids.length; i += 6) {
+        const r = await contarSegmentos(ids.slice(i, i + 6), control.signal);
+        if (control.signal.aborted) return;
+        setEntran((anteriores) => ({ ...anteriores, ...r.conteos }));
+      }
+    };
+    cargar().catch(() => {
+      if (!control.signal.aborted) setErrorConteo('Faltan conteos. Usá Actualizar para volver a pedirlos.');
+    });
+    return () => control.abort();
+  }, [res.data]);
   const visibles = filtrarPorTexto(segs, q, (x) => [x.nombre, x.descripcion, x.quien, x.tipo === 'fijo' ? 'lista fija' : 'segmento']);
   const { filas, orden, setOrden } = useOrden(visibles, {
     nombre: (x) => x.nombre, tipo: (x) => (x.tipo === 'fijo' ? 'Lista fija' : 'Segmento'),
     quienes: (x) => (x.tipo === 'fijo' ? x.miembros : resumenRegla(meta, x.regla.groups)),
-    entran: (x) => entran[x.id], cambiado: (x) => x.updated_at,
+    entran: (x) => entran[x.id] ?? undefined, cambiado: (x) => x.updated_at,
   }, null, 'segmentos');
   const usar = (x: Sugerido) => setAbierto({ tipo: 'dinamico', nombre: x.nombre, descripcion: x.descripcion, regla: JSON.parse(JSON.stringify(x.regla)), exclusiones: { ...x.exclusiones }, sugerido: x });
   return (
@@ -79,6 +98,7 @@ export function SegmentosPanel() {
           <button className="btn primary" onClick={() => setAbierto({ tipo: 'dinamico', nombre: '', descripcion: '', regla: { groups: [[]] }, exclusiones: { internos: true } })}><Icon name="plus" size={16} />Nuevo segmento</button>
         </>}
       </div>
+      {errorConteo && <div className="muted small" role="status">{errorConteo}</div>}
       {res.error && <div className="panel panel-body muted">{res.error}</div>}
       {!res.data && !res.error && <Cargando />}
       {res.data && !segs.length && <div className="panel"><div className="panel-body muted">Todavía no hay segmentos.</div></div>}
@@ -98,7 +118,7 @@ export function SegmentosPanel() {
                   <td><b>{s.nombre}</b>{s.descripcion && <div className="small muted">{s.descripcion}</div>}</td>
                   <td>{s.tipo === 'fijo' ? <>Lista fija<div className="small muted">se carga a mano</div></> : <>Segmento<div className="small muted">se actualiza solo</div></>}</td>
                   <td className="small">{s.tipo === 'fijo' ? `${n(s.miembros)} ${s.miembros === 1 ? 'contacto' : 'contactos'}` : resumenRegla(meta, s.regla.groups)}</td>
-                  <td className="numcell"><EntranHoy id={s.id} onCuenta={(v) => setEntran((m) => (m[s.id] === v ? m : { ...m, [s.id]: v }))} /></td>
+                  <td className="numcell">{entran[s.id] != null ? n(entran[s.id]!) : errorConteo || entran[s.id] === null ? '—' : '…'}</td>
                   <td className="small muted">{fmtDate(s.updated_at)}{s.quien ? ` · ${s.quien}` : ''}</td>
                 </tr>
               ))}
@@ -142,13 +162,17 @@ function resumenRegla(meta: ReturnType<typeof useMeta>['meta'], groups: Filter[]
   return groups.map((g) => g.map((f) => describeFilter(meta, 'contact', f)).join(' y ')).join(' — o — ');
 }
 
-function EntranHoy({ id, onCuenta }: { id: number; onCuenta: (entran: number) => void }) {
-  const r = useAsync(() => http<Conteo>('POST', '/marketing/segmentos/contar', { segmento_id: id, limite: 1 }), [id]);
-  const entran = r.data?.entran;
-  useEffect(() => { if (entran != null) onCuenta(entran); }, [entran]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (r.error) return <span className="muted">—</span>;
-  if (!r.data) return <span className="muted">…</span>;
-  return <span title={`${n(r.data.total)} en total`}>{n(r.data.entran)}</span>;
+async function todosSinPermiso(pedido: string) {
+  const ids: number[] = [];
+  let despues: number | null = 0;
+  do {
+    const r: { ids: number[]; siguiente: number | null } = await http('POST', '/marketing/segmentos/ids', {
+      ...JSON.parse(pedido), motivo: 'sin_permiso', despues,
+    });
+    ids.push(...r.ids);
+    despues = r.siguiente;
+  } while (despues);
+  return ids;
 }
 
 function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
@@ -310,8 +334,8 @@ function EditorSegmento({ inicial, todos, onClose, onListo, onCambio }: {
               <button className="btn sm" onClick={() => setPermiso(true)}>Darles permiso a los {n(c.excluidos.sin_permiso)}</button>
               <span className="muted">Con la base, los temas y la confirmación, como al importar.</span>
             </div>}
-            {permiso && <PermisoEnLote count={c.excluidos.sin_permiso} onClose={() => setPermiso(false)} onListo={() => { setPermiso(false); setTick((x) => x + 1); }}
-              ids={async () => (await http<{ ids: number[] }>('POST', '/marketing/segmentos/ids', { ...JSON.parse(pedido), motivo: 'sin_permiso' })).ids} />}
+            {permiso && <PermisoEnLote soloDar count={c.excluidos.sin_permiso} onClose={() => setPermiso(false)} onListo={() => { setPermiso(false); setTick((x) => x + 1); onCambio(); }}
+              ids={() => todosSinPermiso(pedido)} />}
             {c.repetidos > 0 && <div className="muted">{n(c.repetidos)} {c.repetidos === 1 ? 'contacto tiene' : 'contactos tienen'} el mismo mail que otro: a cada mail le llega uno solo.</div>}
             {c.muestra.length > 0 ? (
               <div className="table-wrap" style={{ maxHeight: 320, overflow: 'auto' }}>

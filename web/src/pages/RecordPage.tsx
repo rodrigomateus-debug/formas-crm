@@ -1,9 +1,10 @@
+import { ChipGenerico, type TipoGenerico } from '../genericos';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { EncargosCard } from './Recorridos';
 import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
+  http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtHaceDias, fmtFechaCorta, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
   soloMira, puedeIntentarBorrar,
 } from '../lib';
 import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
@@ -900,7 +901,8 @@ interface ProductRow { code: string | null; name: string; description: string | 
   sku?: string | null; notas?: ResumenNotas | null;   // las notas de Producción del SKU (notasProducto.tsx); los genéricos no tienen
   talle?: string | null; grupo?: string | null       // una prenda en varios talles (talles.ts): los talles de un producto comparten `grupo`
   sin_renglon?: boolean                               // un artículo de Producción que no está en el pedido de Finnegans: va sin precio
-  quitado_fin?: string | null }                       // se sacó del pedido en Finnegans y Producción todavía no lo anuló (cambiosFinnegans.ts)
+  quitado_fin?: string | null;                        // se sacó del pedido en Finnegans y Producción todavía no lo anuló (cambiosFinnegans.ts)
+  generico?: TipoGenerico | null }                     // SKU genérico: el nombre es la descripción del renglón y va el tipo corto (genericos.tsx)
 interface OrderProducts { pedido: string | null; configured: boolean; clickup?: boolean; source?: 'finnegans' | 'clickup' | null; error: string | null; items: ProductRow[]; total: number; currency: string; tax_included: boolean; cotizacion_fotos?: string[];
   produccion?: { asignados: PersonaProduccion[]; listos: number; total: number } | null;
   grupos?: Record<string, { nombre: string }> }   // el nombre sin el talle de cada producto con talles
@@ -1021,7 +1023,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
             ? <a href={it.image_url} target="_blank" rel="noreferrer" className="product-img" title="Ver la foto"><img src={it.image_url} alt="" loading="lazy" onError={(e) => { (e.currentTarget.parentElement as HTMLElement).classList.add('broken'); }} /></a>
             : <span className="product-img none" aria-hidden><Icon name="order" size={18} /></span>}
           <div className="grow" style={{ minWidth: 0 }}>
-            <div className="product-name">{it.name}{esServicio(it) && <span className="chip-servicio" title="No es un producto: no se produce ni se entrega, así que no lleva logo ni boceto y no cuenta en Producción. Suma en el total y se factura igual.">Servicio</span>}
+            <div className="product-name">{it.name}<ChipGenerico g={it.generico} />{esServicio(it) && <span className="chip-servicio" title="No es un producto: no se produce ni se entrega, así que no lleva logo ni boceto y no cuenta en Producción. Suma en el total y se factura igual.">Servicio</span>}
               {it.sin_renglon && (it.quitado_fin
                 ? <span className="chip-servicio chip-quitado-fin" title={`Se sacó del pedido de venta en Finnegans el ${new Date(it.quitado_fin).toLocaleDateString('es-AR')}. Producción lo anula o lo mantiene desde su pantalla.`}>Quitado en Finnegans</span>
                 : <span className="chip-servicio chip-sin-renglon" title="Está en Producción pero no en el pedido de venta de Finnegans: va sin precio y no suma en el total.">No está en Finnegans</span>)}</div>
@@ -1242,12 +1244,12 @@ function ProduccionProveedorCard({ companyId }: { companyId: number }) {
 
 // Los números de compras (de una empresa o de su grupo), con las mismas claves (clientes.ts, PROPS_COMPRAS).
 function FilasCompras({ p }: { p: Record<string, unknown> }) {
-  const dias = p.fecha_ultima_compra ? Math.round((Date.now() - Date.parse(`${p.fecha_ultima_compra}T12:00:00Z`)) / 86_400_000) : null;
   const fila = (label: string, value: React.ReactNode, hint?: string) => (value == null || value === '' || value === false ? null
     : <div className="compras-row" title={hint}><span className="muted">{label}</span><span>{value}</span></div>);
   const usd = (v: unknown) => (v == null || v === '' ? null : fmtMoney(v, 'USD'));
   return <>
-    {fila('Última compra', !!p.fecha_ultima_compra && `${fmtDate(p.fecha_ultima_compra)}${dias != null ? ` · hace ${dias} días` : ''}`)}
+    {/* Igual que en la lista de Empresas: los días primero y la fecha abreviada (lib.tsx, fmtHaceDias). */}
+    {fila('Última compra', !!p.fecha_ultima_compra && `${fmtHaceDias(p.fecha_ultima_compra, true)} · ${fmtFechaCorta(p.fecha_ultima_compra)}`, p.fecha_ultima_compra ? fmtDate(p.fecha_ultima_compra) : undefined)}
     {fila('Compra cada', p.cada_cuanto_compra != null && `${p.cada_cuanto_compra} días`, 'Mediana de los días entre una compra y la siguiente')}
     {fila('Últimos 12 meses', usd(p.compra_12m_usd), 'Neto sin IVA, al dólar MEP del día de cada compra')}
     {fila('Compra histórica', usd(p.compra_historica_usd), p.fecha_primera_compra ? `Desde ${fmtDate(p.fecha_primera_compra)}` : undefined)}

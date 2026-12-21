@@ -1061,7 +1061,7 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   const tareas = pdvs.map((p) => p.task_id), pedidos = pdvs.map((p) => p.record_id);
   // Todo lo que cuelga de los PDV y sus artículos, a la par (los costos esperan solo a las notas, que traen los SKU).
   const notasP = notasDeArticulos(db, arts);
-  await cargarFichasGenericas(db);   // el tipo corto de los genéricos (genericos.ts)
+  await cargarFichasGenericas(db, arts.map((a) => a.codigo));   // el tipo corto de los genéricos (genericos.ts)
   const [fotos, logos, servicios, notas, costos, ocs, nps, totales, fotosReales, charlas, [cfg, estados, refs]] = await Promise.all([
     fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, pedidos), notasP,
     notasP.then((n) => costosDe(db, conPedido, n)), ocsDePedidos(db, pedidos), npsDe(db, conPedido), bultosDePdvs(db, tareas),
@@ -1110,7 +1110,7 @@ export async function pdvVista(db: D1Database, pdvTask: string) {
   const arts = (await db.prepare('SELECT * FROM produccion WHERE es_pdv = 0 AND pdv_task = ?').bind(pdvTask).all<FilaDb>()).results;
   const conPedido = arts.map((a) => ({ ...a, record_id: a.record_id ?? p.record_id }));
   const [fotos, logos, servicios, notas] = await Promise.all([fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, [p.record_id]),
-    notasDeArticulos(db, arts), cargarFichasGenericas(db)]);
+    notasDeArticulos(db, arts), cargarFichasGenericas(db, arts.map((a) => a.codigo))]);
   return conNp(armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
     (await estadosPec(db)).map((e) => e.status)), await npsDe(db, conPedido));
 }

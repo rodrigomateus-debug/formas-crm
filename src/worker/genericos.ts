@@ -59,14 +59,18 @@ export function tipoGenerico(code: string | null | undefined, ficha?: string | n
 }
 
 // Los nombres de las fichas genéricas (son pocas, unas 25), para el tipo de un artículo que ya se llama como su producto.
-// Se leen una vez cada 10 minutos por instancia; mientras, tipoDeArticulo usa lo último leído (o solo el SKU).
-let fichas: { at: number; m: Map<string, string> } | null = null;
-export async function cargarFichasGenericas(db: D1Database) {
-  if (fichas && Date.now() - fichas.at < 600_000) return;
+// Se leen una vez cada 10 minutos por instancia, o enseguida si aparece un SKU genérico que no estaba (una ficha nueva).
+// Un SKU que tampoco estaba al releer queda anotado y no vuelve a disparar la lectura hasta los 10 minutos.
+let fichas: { at: number; m: Map<string, string>; faltan: Set<string> } | null = null;
+export async function cargarFichasGenericas(db: D1Database, codigos: Array<string | null> = []) {
+  const genericos = [...new Set(codigos.filter((c): c is string => !!c && esGenerico(c)).map((c) => c.trim().toUpperCase()))];
+  const nuevos = genericos.filter((c) => !fichas?.m.has(c) && !fichas?.faltan.has(c));
+  if (fichas && Date.now() - fichas.at < 600_000 && !nuevos.length) return;
   try {
     const rs = (await db.prepare(`SELECT code, name FROM products WHERE (instr(UPPER(code), '_GE_') > 0 OR substr(UPPER(TRIM(code)), -3) = '_GE') AND name IS NOT NULL`)
       .all<{ code: string; name: string }>()).results;
-    fichas = { at: Date.now(), m: new Map(rs.map((r) => [r.code.trim().toUpperCase(), r.name])) };
+    const m = new Map(rs.map((r) => [r.code.trim().toUpperCase(), r.name]));
+    fichas = { at: Date.now(), m, faltan: new Set(genericos.filter((c) => !m.has(c))) };
   } catch (e) { console.error('genericos: fichas', (e as Error).message); }
 }
 // El tipo de un artículo de Producción: por su SKU y la ficha genérica; si no hay ficha, por su nombre (los de ClickUp que

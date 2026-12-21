@@ -32,9 +32,9 @@ test('prioridades: mis tareas por semáforo, posponer y ya la hice, con permisos
   const it = mias[0];
   assert.equal(it.semaforo, 'rojo');
   assert.match(it.detalle, /^Vencida hace \d+ días? hábil/);
-  assert.equal(it.recomendada, 'hecho');
-  assert.equal(it.recomendacion, 'Hacela hoy');
-  assert.deepEqual(it.acciones.map((a) => a.clave), ['hecho', 'posponer', 'abrir']);
+  assert.equal(it.recomendada, 'claude', 'lo recomendado es que la haga Claude');
+  assert.match(it.recomendacion, /tu Claude la hace/);
+  assert.deepEqual(it.acciones.map((a) => a.clave), ['claude', 'hecho', 'posponer', 'abrir']);
   assert.ok(b.data.semaforo.rojo >= 1);
 
   // Posponer a mañana: la tarea vence el próximo día hábil a las 9 (12:00 UTC) y pasa a «Esta semana».

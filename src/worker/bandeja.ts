@@ -7,7 +7,7 @@ import { pendientesDeRespuesta } from './darwin';
 import { assertActividadVisible } from './alcance';
 import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos';
 import { borradorMail, mandarMail, paraDeTarea, type Tarea } from './bandejaMail';
-import { avisosDe, cargarAvisos, cerrarAviso, decididosDe, elegirAviso, esAviso, posponerAviso } from './bandejaAvisos';
+import { avisosDe, cargarAvisos, cerrarAviso, decididosDe, delegados, delegarAviso, delegarRegistro, elegirAviso, esAviso, posponerAviso, QUE_LO_HAGA, tareaDelAviso } from './bandejaAvisos';
 import { negociosFrenados, plata } from './bandejaPlata';
 import { llamarApi } from './mcpPuente';
 import { borradorWhatsApp, conversacionPendiente, fueraDeVentana, mandarWhatsAppPendiente, resumenDarwin } from './bandejaWhatsapp';
@@ -19,7 +19,7 @@ import { borradorWhatsApp, conversacionPendiente, fueraDeVentana, mandarWhatsApp
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 
 export type Semaforo = 'rojo' | 'amarillo' | 'verde';
-export type AccionClave = 'whatsapp' | 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir' | 'seguimiento' | 'cierre';
+export type AccionClave = 'whatsapp' | 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir' | 'seguimiento' | 'cierre' | 'claude';
 export interface Accion { clave: AccionClave; etiqueta: string; link?: string; opcion?: number }
 export interface ItemBandeja {
   clave: string;
@@ -53,8 +53,9 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
 
   // Tareas suyas o en las que colabora, abiertas, vencidas o de los próximos 7 días (500 es el tope de listTasks).
   const tareas = await listTasks(db, ctx, { owner: user.id, participa: true, status: 'open', due: 'week', limit: 500 });
+  const delegadas = await delegados(db, ctx);
   for (const t of tareas.results as Array<Record<string, any>>) {
-    if (!t.due_at) continue;
+    if (!t.due_at || delegadas.has(`tarea:${t.id}`)) continue;
     const dia = hoyBA(new Date(t.due_at));
     let semaforo: Semaforo; let detalle: string;
     if (dia < hoy) {
@@ -75,9 +76,11 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
       titulo: t.subject || 'Tarea sin título',
       detalle: reg ? `${detalle} · ${reg.name}` : detalle,
       vence_at: t.due_at, link: `/tasks?tarea=${t.id}`, registro: reg,
-      acciones: [{ clave: 'hecho', etiqueta: 'Ya la hice' }, { clave: 'posponer', etiqueta: 'Posponer' }, { clave: 'abrir', etiqueta: 'Abrir', link: `/tasks?tarea=${t.id}` }],
-      recomendada: 'hecho',
-      recomendacion: semaforo === 'rojo' ? 'Hacela hoy' : 'Hacela esta semana',
+      // Lo recomendado es que la haga su Claude (pedido de Ro del 21/12/2026); si es escribirle a un cliente, más abajo pasa a
+      // «Escribirle» (Claude escribe y lo mirás antes de que salga).
+      acciones: [{ clave: 'claude', etiqueta: QUE_LO_HAGA }, { clave: 'hecho', etiqueta: 'Ya la hice' }, { clave: 'posponer', etiqueta: 'Posponer' }, { clave: 'abrir', etiqueta: 'Abrir', link: `/tasks?tarea=${t.id}` }],
+      recomendada: 'claude',
+      recomendacion: semaforo === 'rojo' ? 'Vence hoy o ya venció: tu Claude la hace en su próxima pasada' : 'Tu Claude la hace en su próxima pasada',
       orden: Date.parse(t.due_at) - (t.priority === 'high' ? 86_400_000 : 0),
     });
   }
@@ -109,7 +112,7 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
   }
 
   items.push(...await avisosDe(db, ctx));
-  items.push(...await negociosFrenados(db, ctx));
+  items.push(...(await negociosFrenados(db, ctx)).filter((n) => !delegadas.has(n.clave)));
 
   items.sort((a, b) => SEMAFORO_ORDEN[a.semaforo] - SEMAFORO_ORDEN[b.semaforo] || a.orden - b.orden);
   // Las primeras tareas que son escribirle a un cliente con mail: lo recomendado es que Claude le escriba (bandejaMail.ts).
@@ -118,7 +121,8 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
     const p = await paraDeTarea(db, ctx, porId.get(it.clave)!).catch(() => null);
     if (!p) return;
     it.para = { nombre: p.nombre, email: p.email };
-    it.acciones = [{ clave: 'mail', etiqueta: 'Escribirle' }, ...it.acciones];
+    // Escribirle ya es Claude haciéndolo (lo mirás antes de que salga): no hace falta además «Que lo haga Claude».
+    it.acciones = [{ clave: 'mail', etiqueta: 'Escribirle' }, ...it.acciones.filter((x) => x.clave !== 'claude')];
     it.recomendada = 'mail';
     it.recomendacion = `Claude le escribe a ${p.nombre}; lo mirás y sale desde tu mail`;
   }));
@@ -187,7 +191,13 @@ export async function posponer(db: D1Database, ctx: Ctx, clave: unknown, hasta: 
 }
 
 export async function resolver(db: D1Database, ctx: Ctx, clave: unknown) {
-  if (esAviso(clave)) { await cerrarAviso(db, ctx, clave, 'hecho'); return { ok: true, clave }; }
+  if (esAviso(clave)) {
+    // Una tarea del Hub delegada a Claude: al cerrar su aviso se completa también la tarea.
+    const tarea = await tareaDelAviso(db, ctx, clave);
+    if (tarea) { canWrite(ctx); const id = tareaDe(tarea); await tareaPropia(db, ctx, id); await updateActivity(db, ctx, Number(id), { status: 'COMPLETED' }); }
+    await cerrarAviso(db, ctx, clave, 'hecho');
+    return { ok: true, clave, ...(tarea ? { tarea } : {}) };
+  }
   canWrite(ctx);
   const id = tareaDe(clave);
   await tareaPropia(db, ctx, id);
@@ -230,6 +240,24 @@ bandejaApi.post('/bandeja/elegir', async (c) => {
   const ctx = c.get('ctx');
   return c.json(await elegirAviso(c.env.DB, ctx, body.clave, body.opcion,
     (negocio, etapa) => llamarApi(c.env, ctx, c.executionCtx, 'PATCH', `/records/deal/${negocio}`, { body: { props: { dealstage: etapa } } })));
+});
+
+// «Que lo haga Claude»: un aviso o una tarea queda para que la haga el Claude de la persona en su próxima pasada (`decididos`).
+bandejaApi.post('/bandeja/delegar', async (c) => {
+  const body = await c.req.json<{ clave?: string }>().catch(() => ({} as { clave?: string }));
+  const ctx = c.get('ctx');
+  if (esAviso(body.clave)) return c.json(await delegarAviso(c.env.DB, ctx, body.clave));
+  canWrite(ctx);
+  const neg = typeof body.clave === 'string' ? /^negocio:(\d+)$/.exec(body.clave) : null;
+  if (neg) {
+    // Con los permisos de la pantalla: si no lo puede ver, no lo puede delegar.
+    const deal = await llamarApi(c.env, ctx, c.executionCtx, 'GET', `/records/deal/${neg[1]}`);
+    const nombre = String(deal?.record?.name ?? deal?.record?.props?.dealname ?? 'Negocio');
+    return c.json(await delegarRegistro(c.env.DB, ctx, 'frenado', body.clave!, nombre, `/deals/${neg[1]}`));
+  }
+  const id = tareaDe(body.clave);
+  const t = await tareaPropia(c.env.DB, ctx, id);
+  return c.json(await delegarRegistro(c.env.DB, ctx, 'tarea', `tarea:${id}`, (t as { subject?: string | null } | null)?.subject ?? 'Tarea sin título', `/tasks?tarea=${id}`));
 });
 
 bandejaApi.post('/bandeja/descartar', async (c) => {

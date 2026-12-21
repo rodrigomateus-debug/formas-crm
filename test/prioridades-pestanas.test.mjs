@@ -109,10 +109,21 @@ test('prioridades: negocio frenado se resuelve con un toque (seguimiento o cierr
   const fr = (await call('GET', '/bandeja', undefined, como(vera))).data.items.find((i) => i.clave === `negocio:${deal.id}`);
   assert.ok(fr, 'aparece el negocio frenado');
   assert.equal(fr.pestana, 'decisiones');
-  assert.equal(fr.recomendada, 'seguimiento');
+  assert.equal(fr.recomendada, 'claude', 'lo recomendado es que lo haga Claude');
+  assert.deepEqual(fr.acciones.map((x) => x.clave), ['claude', 'seguimiento', 'cierre', 'abrir']);
   assert.match(fr.deduccion, /20 días/);
   assert.ok(!(await call('GET', '/bandeja', undefined, como(otra))).data.items.some((i) => i.clave === `negocio:${deal.id}`), 'a otra no le aparece');
 
+  // «Que lo haga Claude»: el de otra no se puede; el propio sale de la lista y queda en «decididos» para su Claude.
+  assert.notEqual((await call('POST', '/bandeja/delegar', { clave: `negocio:${deal.id}` }, como(otra))).status, 200);
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: `negocio:${deal.id}` }, como(vera))).status, 200);
+  let bd = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  assert.ok(!bd.items.some((i) => i.clave === `negocio:${deal.id}`));
+  const del = bd.decididos.find((x) => x.clave_origen === `negocio:${deal.id}`);
+  assert.equal(del.origen, 'frenado');
+  assert.equal(del.titulo, `Botellas ${RUN}`);
+  assert.equal((await call('POST', '/bandeja/resolver', { clave: del.clave }, como(vera))).status, 200);
+  assert.ok(!(await call('GET', '/bandeja', undefined, como(vera))).data.items.some((i) => i.clave === `negocio:${deal.id}`), 'atendido por Claude: no vuelve en la semana');
   assert.equal((await call('POST', '/bandeja/negocio', { clave: `negocio:${deal.id}`, accion: 'otra' }, como(vera))).status, 400);
   assert.equal((await call('POST', '/bandeja/negocio', { clave: `negocio:${deal.id}`, accion: 'cierre' }, como(otra))).status, 403, 'el de otra no');
   const s = await call('POST', '/bandeja/negocio', { clave: `negocio:${deal.id}`, accion: 'seguimiento' }, como(vera));

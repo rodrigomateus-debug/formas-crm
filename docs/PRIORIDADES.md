@@ -87,6 +87,17 @@ pide una plantilla). Ojo: los mensajes del día los carga Claude a la noche; lo 
 (`POST /activities`); «Cierre en 2 semanas» le corre la fecha de cierre (`PATCH /records/deal/:id`). Las dos por las rutas de
 la pantalla (`llamarApi`), con sus permisos.
 
+**«Que lo haga Claude»** (21/12, Ro: «el botón hace que yo lo tenga que hacer; no puede ser que las tareas se las delegue a
+Claude?»): es la acción recomendada en las tareas (salvo las que son escribirle a un cliente, donde «Escribirle» ya es Claude
+escribiendo), en los avisos sin opciones y en los negocios frenados. `POST /bandeja/delegar` (`clave`) lo deja «decidido» con
+`eleccion: 'Que lo haga Claude'` y sale de la lista; el Claude de la persona lo ve en `decididos`, lo hace en su próxima pasada y
+lo cierra con `bandeja_resolver`. Una tarea delegada queda como aviso de origen `tarea` (clave `tarea:<id>`): al cerrarlo se
+completa la tarea. Un negocio frenado queda como origen `frenado` (clave `negocio:<id>`): su Claude le escribe al contacto (deja
+el borrador como aviso con «Mandarlo» / «No mandarlo» para aprobar) o lo mueve con un aviso de negocio, según lo que vea; atendido,
+no vuelve a aparecer como frenado en esa semana. Lo **sensible** no se delega (pagos, tarjetas, contraseñas, algo que no se
+deshace: `sensible: true` al cargar, y todo título que empieza con «Pagar», «Abonar» o «Transferir»): queda como sugerencia con
+«Abrir» como paso claro.
+
 ## Avisos de tu Claude
 
 Lo que el Hub no ve (tu Calendar, mails que no son de clientes, suscripciones, oportunidades) lo carga **el Claude de cada
@@ -96,7 +107,14 @@ uno** con `bandeja_cargar`, desde una tarea programada en su cuenta con sus cone
 Cada aviso puede traer `deduccion` (lo que Claude sacó en limpio), `recomendacion` (su sugerencia) y hasta 3 `opciones`
 (la recomendada primero). Tocar una opción la anota (`/bandeja/elegir`, estado «decidido») y sale de la lista; el Claude de
 la persona la ve en `decididos` de `/bandeja`, la hace en su próxima pasada y la cierra con `bandeja_resolver`. Además:
-«Abrir» (el mail o el evento), «Listo» (sin opciones), «Posponer» y «No me interesa».
+«Abrir» (el mail o el evento), «Ya está» (sin opciones), «Posponer» y «No me interesa».
+
+**Lo resuelto no vuelve** (21/12, Ro: «esto lo resolví ayer y sigue apareciendo; este tipo de cosas no pueden pasar»): al cargar,
+el Hub no vuelve a abrir lo que la persona resolvió, descartó o delegó en los últimos 30 días, aunque llegue con otra clave: misma
+clave, mismo `link` (el mismo mail o evento) o mismo título. Lo devuelve en `ya_resueltos`. Para reabrirlo a propósito (su Claude no
+pudo hacerlo, o un mail nuevo lo cambia) va `reabrir: true`. Además, su Claude revisa en cada pasada los avisos abiertos contra el
+origen (¿el mail ya tiene respuesta?, ¿la invitación ya se aceptó?, ¿el pago ya salió?) y cierra lo que ya está resuelto. Las
+reuniones que pasaron hace más de 12 horas no se muestran.
 
 **Negocios que avanzaron o se cayeron** (19/12, Rodrigo: «sugerencias de pasar negocios en decisiones según lo que leas en mail o
 WhatsApp»): el Claude de la persona carga un aviso `origen: 'negocio'` con una opción que mueve el negocio
@@ -113,7 +131,7 @@ Texto para la tarea programada (cada mañana, en el Claude de cada uno):
 > que elegí en `decididos` y cerralo con `bandeja_resolver`.
 
 Rutas: `GET /api/bandeja`, `POST /api/bandeja/cargar` (`items`), `POST /api/bandeja/elegir` (`clave`, `opcion`), `POST /api/bandeja/descartar` (`clave`), `POST /api/bandeja/borrador` (`clave`), `POST /api/bandeja/mandar` (`clave`, `asunto`, `texto`),
-`POST /api/bandeja/posponer` (`clave`, `hasta`) y `POST /api/bandeja/resolver` (`clave`).
+`POST /api/bandeja/posponer` (`clave`, `hasta`), `POST /api/bandeja/delegar` (`clave`) y `POST /api/bandeja/resolver` (`clave`).
 
 ## La app
 

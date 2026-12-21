@@ -227,3 +227,12 @@ button, input { font: inherit; color: inherit; }
 .plata .segmento button { height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--ui-ink-2); font: inherit; font-size: 13px; font-weight: 500; }
 .plata .segmento button[aria-pressed="true"] { background: var(--ui-surface); color: var(--ui-ink); font-weight: 600; }
 .plata .moneda .detalle { font-size: 12px; color: var(--text-3); }
+
+/* En el iPhone la pantalla se corría de costado (21/12, captura de Ro): una opción larga («Contestarle que el admin sos vos y
+   que está todo bien») no cortaba renglón y ensanchaba la página. Los botones de las tarjetas bajan de renglón y, si no entran
+   de a dos, van uno abajo del otro; y por las dudas nada puede correr la página de costado. */
+html, body { overflow-x: clip; }
+.item .acciones { flex-wrap: wrap; }
+.item .acciones .btn { flex: 1 1 calc(50% - 4px); height: auto; min-height: 44px; padding: 10px 14px; white-space: normal; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+.item .acciones .btn.ghost { flex: 0 0 auto; }
+.item h2, .item .detalle, .item .deduccion, .item .sugerencia { overflow-wrap: anywhere; }

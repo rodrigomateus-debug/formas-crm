@@ -43,12 +43,12 @@ test('Prioridades en el celular: semáforo, «Ya la hice» y «Posponer» resuel
   const primera = tarjetas.first();
   assert.match(await primera.locator('h2').textContent(), /Panadería Los Álamos/);
   assert.equal((await primera.locator('.tag').textContent()).trim(), 'Urgente');
-  assert.equal((await primera.locator('.btn.primary').textContent()).trim(), 'Ya la hice');
+  assert.equal((await primera.locator('.btn.primary').textContent()).trim(), 'Que lo haga Claude');
   const anchoDoc = await page.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(anchoDoc <= 390, `nada se sale a lo ancho (${anchoDoc}px)`);
   if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/app-lista.png` });
 
-  await primera.locator('.btn.primary').click();
+  await primera.getByRole('button', { name: 'Ya la hice' }).click();
   await page.getByRole('status').filter({ hasText: 'Tarea hecha' }).waitFor();
   await page.locator('article.item h2', { hasText: 'Panadería Los Álamos' }).waitFor({ state: 'detached' });
   assert.equal((await api('GET', `/activities/${vencida.id}`, undefined, como)).status, 'COMPLETED');
@@ -63,6 +63,11 @@ test('Prioridades en el celular: semáforo, «Ya la hice» y «Posponer» resuel
   const movida = await api('GET', `/activities/${otra.id}`, undefined, como);
   assert.ok(Date.parse(movida.due_at) > Date.now(), 'la fecha quedó para adelante');
 
+  // «Que lo haga Claude»: la tarea queda para su Claude y sale de la lista.
+  await page.locator('article.item', { hasText: 'Ferretería Sur' }).locator('.btn.primary').click();
+  await page.getByRole('status').filter({ hasText: 'tu Claude lo hace' }).waitFor();
+  await page.locator('article.item', { hasText: 'Ferretería Sur' }).waitFor({ state: 'detached' });
+
   // Se puede instalar: manifest propio con su alcance.
   const manifest = await (await traer(`${CRM}/prioridades/manifest.webmanifest`)).json();
   assert.equal(manifest.scope, '/prioridades/');
@@ -75,6 +80,37 @@ test('Prioridades en el celular: semáforo, «Ya la hice» y «Posponer» resuel
     await page.locator('article.item').first().waitFor();
     await page.screenshot({ path: `${CAPTURAS}/app-oscuro.png` });
   }
+  await ctx.close();
+});
+
+test('Decisiones en el iPhone: nada se corre de costado con opciones largas, y los avisos ofrecen «Que lo haga Claude»', opciones, async () => {
+  const ana = await api('POST', '/users', { email: `ana-dec.${RUN}@formas.ar`, name: `Ana ${RUN}`, role: 'member', profile: 'comercial' });
+  const como = { 'x-dev-user': ana.email };
+  await api('POST', '/bandeja/cargar', { items: [
+    { origen: 'mail', clave: `adm-${RUN}`, titulo: 'Confirmar el administrador de las licencias de diseño', deduccion: 'Parece prospección del proveedor.',
+      opciones: ['Contestarle que el admin sos vos y que está todo bien', 'Ignorarlo y archivar el mail en la carpeta de proveedores'] },
+    { origen: 'mail', clave: `inv-${RUN}`, titulo: 'Aceptar la invitación al repositorio del evento', link: 'https://mail.google.com/x' },
+  ] }, como);
+  const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: CAPTURAS ? 2 : 1, isMobile: true, hasTouch: true, locale: 'es-AR', colorScheme: 'dark', extraHTTPHeaders: como });
+  const page = await ctx.newPage();
+  await page.goto(`${CRM}/prioridades/`);
+  await page.getByRole('tab', { name: /Decisiones/ }).click();
+  await page.locator('article.item', { hasText: 'licencias de diseño' }).waitFor();
+  const ancho = () => page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vista: window.innerWidth,
+    fuera: [...document.querySelectorAll('.panel, .btn, h1')].filter((e) => e.getBoundingClientRect().right > window.innerWidth + 1 || e.getBoundingClientRect().left < -1).length }));
+  let a = await ancho();
+  assert.ok(a.doc <= a.vista, `Decisiones no se va de ancho (${a.doc} > ${a.vista})`);
+  assert.equal(a.fuera, 0, 'ningún botón ni tarjeta se sale');
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/decisiones-iphone.png`, fullPage: true });
+  await page.getByRole('tab', { name: /Tareas/ }).click();
+  const inv = page.locator('article.item', { hasText: 'invitación al repositorio' });
+  assert.equal((await inv.locator('.btn.primary').textContent()).trim(), 'Que lo haga Claude');
+  a = await ancho();
+  assert.ok(a.doc <= a.vista && a.fuera === 0, 'Tareas tampoco se va de ancho');
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/tareas-iphone.png`, fullPage: true });
+  await inv.locator('.btn.primary').click();
+  await page.getByRole('status').filter({ hasText: 'tu Claude lo hace' }).waitFor();
+  await inv.waitFor({ state: 'detached' });
   await ctx.close();
 });
 

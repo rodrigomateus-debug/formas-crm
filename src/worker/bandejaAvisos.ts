@@ -8,7 +8,15 @@ import type { Accion, ItemBandeja, Semaforo } from './bandeja';
 // también para los administradores. Vencen a los 14 días. Con `opciones`, la persona elige con un toque y su Claude lo
 // ejecuta en la próxima pasada (`decididos` en /bandeja).
 
-export const ORIGENES: Record<string, string> = { calendar: 'Calendar', mail: 'Mail', suscripcion: 'Suscripción', oportunidad: 'Oportunidad', negocio: 'Negocio', otro: 'Aviso' };
+export const ORIGENES: Record<string, string> = { calendar: 'Calendar', mail: 'Mail', suscripcion: 'Suscripción', oportunidad: 'Oportunidad', negocio: 'Negocio', otro: 'Aviso', tarea: 'Tarea', frenado: 'Negocio frenado' };
+// «tarea» y «frenado» no se cargan: son una tarea o un negocio frenado del Hub que la persona le delegó a su Claude (delegar).
+const CARGABLES = Object.keys(ORIGENES).filter((k) => k !== 'tarea' && k !== 'frenado');
+export const QUE_LO_HAGA = 'Que lo haga Claude';
+// Lo que se resolvió o descartó en este plazo no se vuelve a cargar, aunque llegue con otra clave (pedido de Ro del 21/12/2026:
+// «esto lo resolví ayer y sigue apareciendo; este tipo de cosas no pueden pasar»).
+const DIAS_MEMORIA = 30;
+// Pagar algo nunca se delega, aunque su Claude no lo marque como sensible.
+const PAGO = /^(pagar|abonar|transferir|renovar la tarjeta|cambiar la tarjeta)\b/i;
 
 // Una opción es un texto («Aceptar la reunión»: la hace el Claude de la persona en su próxima pasada) o una que el Hub hace
 // en el momento al tocarla: pasar un negocio a otra etapa ({ texto, negocio, etapa }), por la ruta de la pantalla.
@@ -39,9 +47,11 @@ export async function cargarAvisos(db: D1Database, ctx: Ctx, items: unknown) {
   const ts = ahora();
   const expira = new Date(Date.now() + DIAS_VIGENCIA * 86_400_000).toISOString();
   let nuevos = 0, actualizados = 0;
+  const yaResueltos: string[] = [];
+  const desde = new Date(Date.now() - DIAS_MEMORIA * 86_400_000).toISOString();
   for (const raw of items as Array<Record<string, unknown>>) {
     const origen = texto(raw.origen, 20);
-    if (!ORIGENES[origen]) throw new HttpError(400, `origen: ${Object.keys(ORIGENES).join(', ')}.`);
+    if (!CARGABLES.includes(origen)) throw new HttpError(400, `origen: ${CARGABLES.join(', ')}.`);
     const clave = texto(raw.clave, 200);
     const titulo = texto(raw.titulo, 160);
     if (!clave || !titulo) throw new HttpError(400, 'Cada aviso necesita clave y titulo.');
@@ -51,31 +61,43 @@ export async function cargarAvisos(db: D1Database, ctx: Ctx, items: unknown) {
     if (opciones.length > 3) throw new HttpError(400, 'opciones: hasta 3.');
     const vence = texto(raw.vence_at, 30);
     if (vence && Number.isNaN(Date.parse(vence))) throw new HttpError(400, 'vence_at: fecha ISO.');
+    // Ya resuelto, descartado o delegado: la misma clave, el mismo mail o evento (link) o el mismo título en los últimos 30 días.
+    const cerrado = await db.prepare(`SELECT id FROM bandeja_avisos WHERE user_id = ? AND estado != 'abierto' AND updated_at > ?
+        AND ((origen = ? AND clave = ?) OR (? != '' AND link = ?) OR lower(trim(titulo)) = lower(trim(?))) LIMIT 1`)
+      .bind(ctx.user.id, desde, origen, clave, link, link, titulo).first<{ id: number }>();
+    // `reabrir`: lo que su Claude no pudo hacer, o algo que cambió de verdad (un mail nuevo que lo reabre), vuelve a la bandeja.
+    const reabrir = raw.reabrir === true;
+    if (cerrado && !reabrir) { yaResueltos.push(clave); continue; }
     const r = await db.prepare(`INSERT INTO bandeja_avisos (user_id, origen, clave, titulo, detalle, link, recomendacion, vence_at, created_at, updated_at, expira_at,
-          deduccion, opciones)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12)
+          deduccion, opciones, sensible)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13)
         ON CONFLICT (user_id, origen, clave) DO UPDATE SET titulo = ?4, detalle = ?5, link = ?6, recomendacion = ?7, vence_at = ?8, updated_at = ?9,
-          expira_at = MAX(expira_at, ?10), deduccion = ?11, opciones = ?12
+          expira_at = MAX(expira_at, ?10), deduccion = ?11, opciones = ?12, sensible = ?13,
+          estado = CASE WHEN ?14 THEN 'abierto' ELSE estado END, eleccion = CASE WHEN ?14 THEN NULL ELSE eleccion END
         RETURNING created_at = updated_at AS nuevo`)
       .bind(ctx.user.id, origen, clave, titulo, texto(raw.detalle, 400) || null, link || null, texto(raw.recomendacion, 160) || null,
-        vence ? new Date(vence).toISOString() : null, ts, expira, texto(raw.deduccion, 300) || null, opciones.length ? JSON.stringify(opciones) : null)
+        vence ? new Date(vence).toISOString() : null, ts, expira, texto(raw.deduccion, 300) || null, opciones.length ? JSON.stringify(opciones) : null,
+        raw.sensible === true || PAGO.test(titulo) ? 1 : 0, reabrir ? 1 : 0)
       .first<{ nuevo: number }>();
     if (r?.nuevo) nuevos++; else actualizados++;
   }
-  return { ok: true, nuevos, actualizados };
+  return { ok: true, nuevos, actualizados, ya_resueltos: yaResueltos };
 }
 
 interface Fila {
   id: number; origen: string; titulo: string; detalle: string | null; link: string | null; recomendacion: string | null; vence_at: string | null;
-  deduccion: string | null; opciones: string | null;
+  deduccion: string | null; opciones: string | null; sensible: number;
 }
 
 // Los abiertos de la persona, sin los pospuestos para más adelante ni los vencidos.
 export async function avisosDe(db: D1Database, ctx: Ctx): Promise<Array<ItemBandeja & { orden: number }>> {
   const ts = ahora();
-  const { results } = await db.prepare(`SELECT id, origen, titulo, detalle, link, recomendacion, vence_at, deduccion, opciones FROM bandeja_avisos
+  // Una reunión que ya pasó hace más de 12 horas no se muestra más: ya no hay nada que preparar.
+  const pasada = new Date(Date.now() - 12 * 3600_000).toISOString();
+  const { results } = await db.prepare(`SELECT id, origen, titulo, detalle, link, recomendacion, vence_at, deduccion, opciones, sensible FROM bandeja_avisos
       WHERE user_id = ? AND estado = 'abierto' AND expira_at > ? AND (pospuesto_hasta IS NULL OR pospuesto_hasta <= ?)
-      ORDER BY COALESCE(vence_at, created_at) LIMIT 100`).bind(ctx.user.id, ts, ts).all<Fila>();
+        AND NOT (origen = 'calendar' AND vence_at IS NOT NULL AND vence_at < ?)
+      ORDER BY COALESCE(vence_at, created_at) LIMIT 100`).bind(ctx.user.id, ts, ts, pasada).all<Fila>();
   if (!results.length) return [];
   const fer = await feriados(db);
   const hoy = hoyBA();
@@ -88,14 +110,18 @@ export async function avisosDe(db: D1Database, ctx: Ctx): Promise<Array<ItemBand
     }
     const opciones = leerOpciones(a.opciones);
     const acciones: Accion[] = opciones.map((o, i) => ({ clave: 'elegir', etiqueta: o.texto, opcion: i }));
+    // Sin opciones, lo recomendado es delegárselo a su Claude (pedido de Ro del 21/12/2026: «que las tareas se las delegue a
+    // Claude»), salvo lo sensible (pagos, tarjetas): eso queda como sugerencia, con el link para hacerlo.
+    const delegable = !opciones.length && !a.sensible;
+    if (delegable) acciones.push({ clave: 'claude', etiqueta: QUE_LO_HAGA });
     if (a.link) acciones.push({ clave: 'abrir', etiqueta: 'Abrir', link: a.link });
-    if (!opciones.length) acciones.push({ clave: 'hecho', etiqueta: 'Listo' });
+    if (!opciones.length) acciones.push({ clave: 'hecho', etiqueta: 'Ya está' });
     acciones.push({ clave: 'posponer', etiqueta: 'Posponer' }, { clave: 'descartar', etiqueta: 'No me interesa' });
     return {
       clave: `aviso:${a.id}`, tipo: 'aviso', pestana: opciones.length ? 'decisiones' : 'tareas', origen: ORIGENES[a.origen] ?? 'Aviso', semaforo,
       titulo: a.titulo, detalle: a.detalle ?? '', vence_at: a.vence_at, link: a.link, registro: null,
       deduccion: a.deduccion ?? undefined,
-      acciones, recomendada: opciones.length ? 'elegir' : a.link ? 'abrir' : 'hecho', recomendacion: a.recomendacion ?? '',
+      acciones, recomendada: opciones.length ? 'elegir' : delegable ? 'claude' : a.link ? 'abrir' : 'hecho', recomendacion: a.recomendacion ?? '',
       orden: Date.parse(a.vence_at ?? '') || Date.now(),
     };
   });
@@ -120,6 +146,49 @@ export async function posponerAviso(db: D1Database, ctx: Ctx, clave: string, iso
 
 export async function cerrarAviso(db: D1Database, ctx: Ctx, clave: string, estado: 'hecho' | 'descartado') {
   await cambiar(db, ctx, avisoDe(clave)!, 'estado = ?', estado);
+}
+
+// «Que lo haga Claude» en un aviso: queda decidido y su Claude lo hace (y lo cierra) en la próxima pasada.
+export async function delegarAviso(db: D1Database, ctx: Ctx, clave: string) {
+  const id = avisoDe(clave)!;
+  const a = await db.prepare("SELECT sensible, opciones FROM bandeja_avisos WHERE id = ? AND user_id = ? AND estado = 'abierto'").bind(id, ctx.user.id)
+    .first<{ sensible: number; opciones: string | null }>();
+  if (!a) throw new HttpError(404, 'No existe ese aviso.');
+  if (a.sensible) throw new HttpError(400, 'Este aviso es sensible (un pago o algo que no se deshace): lo hacés vos.');
+  if (a.opciones) throw new HttpError(400, 'Este aviso tiene opciones: elegí una.');
+  await cambiar(db, ctx, id, "estado = 'decidido', eleccion = ?, decidido_at = ?", QUE_LO_HAGA, ahora());
+  return { ok: true, clave };
+}
+
+// «Que lo haga Claude» en una tarea o un negocio frenado del Hub: queda anotado como aviso de origen «tarea» o «frenado»
+// (decidido), con la clave «tarea:<id>» o «negocio:<id>». Mientras tanto no aparece en Prioridades; su Claude lo hace (en un
+// negocio: le escribe al contacto, con el borrador para aprobar, o lo mueve, según lo que vea) y lo cierra con bandeja_resolver.
+// En una tarea, eso la completa también.
+export async function delegarRegistro(db: D1Database, ctx: Ctx, origen: 'tarea' | 'frenado', clave: string, titulo: string, link: string) {
+  const ts = ahora();
+  await db.prepare(`INSERT INTO bandeja_avisos (user_id, origen, clave, titulo, link, estado, eleccion, decidido_at, created_at, updated_at, expira_at)
+      VALUES (?1, ?2, ?3, ?4, ?5, 'decidido', ?6, ?7, ?7, ?7, ?8)
+      ON CONFLICT (user_id, origen, clave) DO UPDATE SET titulo = ?4, estado = 'decidido', eleccion = ?6, decidido_at = ?7, updated_at = ?7, expira_at = ?8`)
+    .bind(ctx.user.id, origen, clave, (titulo || 'Sin título').slice(0, 160), link, QUE_LO_HAGA, ts,
+      new Date(Date.now() + DIAS_VIGENCIA * 86_400_000).toISOString()).run();
+  return { ok: true, clave };
+}
+
+// Lo del Hub (tareas y negocios frenados) que la persona delegó y su Claude todavía no hizo: no se muestra en la bandeja.
+export async function delegados(db: D1Database, ctx: Ctx): Promise<Set<string>> {
+  const desde = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  // Un negocio frenado que su Claude ya atendió tampoco vuelve en esa semana, aunque siga sin actividad en el Hub (el mail
+  // pudo salir desde la casilla).
+  const { results } = await db.prepare(`SELECT clave FROM bandeja_avisos WHERE user_id = ?2 AND origen IN ('tarea', 'frenado')
+      AND ((estado = 'decidido' AND decidido_at > ?1) OR (origen = 'frenado' AND estado = 'hecho' AND updated_at > ?1))`)
+    .bind(desde, ctx.user.id).all<{ clave: string }>();
+  return new Set(results.map((r) => r.clave));
+}
+
+// El aviso de una tarea delegada: al cerrarlo se completa también la tarea. Devuelve la clave «tarea:<id>» o null.
+export async function tareaDelAviso(db: D1Database, ctx: Ctx, clave: string): Promise<string | null> {
+  const r = await db.prepare("SELECT clave FROM bandeja_avisos WHERE id = ? AND user_id = ? AND origen = 'tarea'").bind(avisoDe(clave), ctx.user.id).first<{ clave: string }>();
+  return r?.clave ?? null;
 }
 
 // Elegir una de las opciones. La que mueve un negocio se hace en el momento (`mover`, con los permisos de la pantalla) y el

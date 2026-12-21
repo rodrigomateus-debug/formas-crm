@@ -17,7 +17,7 @@ export const BANDEJA_TOOLS: Tool[] = [
       + '(también las que colabora), los WhatsApp de Darwin de sus clientes sin contestar hace más de una hora y sus negocios frenados (21 días en la etapa, 14 sin actividad, sin tarea abierta). Cada ítem trae `pestana` (decisiones o tareas). Cada ítem trae `semaforo` '
       + '(rojo: vencida, vence hoy o cliente esperando; amarillo: vence en 1 a 3 días hábiles; verde: después), `detalle`, `acciones`, '
       + '`recomendada` (clave de la acción) con `recomendacion`, y `link`. Un WhatsApp sale solo cuando le contestan en Darwin. '
-      + 'Trae también los avisos que cargó su Claude (`bandeja_cargar`) y `decididos`: lo que la persona eligió en esos avisos y falta hacer.',
+      + 'Trae también los avisos que cargó su Claude (`bandeja_cargar`) y `decididos`: lo que la persona eligió en esos avisos o te delegó con «Que lo haga Claude» (avisos y tareas del Hub, `eleccion` «Que lo haga Claude») y falta hacer.',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env, base, exec) => {
@@ -62,6 +62,11 @@ export const BANDEJA_TOOLS: Tool[] = [
       + 'Negocios (origen negocio): si un mail o un WhatsApp muestra que un negocio de la persona avanzó o se cayó (pidió cotización, la aprobó, mandó la OC, '
       + 'dijo que no), cargá la sugerencia con una opción que lo mueve: { texto: «Pasar a Envío de cotización», negocio: id, etapa: id de la etapa } '
       + '(ids con search_records y list_pipelines). Esa opción la hace el Hub en el momento al tocarla, con los permisos y los campos obligatorios de la pantalla. '
+      + 'Antes de cargar, fijate en el origen si ya está resuelto (el mail ya tiene respuesta, la invitación ya se aceptó, el pago ya salió, la reunión '
+      + 'ya pasó): eso no se carga. El Hub tampoco vuelve a cargar lo que la persona resolvió, descartó o te delegó en los últimos 30 días (misma clave, '
+      + 'mismo link o mismo título): lo devuelve en `ya_resueltos`. Para volver a abrir uno a propósito (no pudiste hacerlo, o un mail nuevo lo reabre), '
+      + '`reabrir: true` explicando en la deducción qué pasó. Marcá `sensible: true` lo que no se delega (pagos, tarjetas, contraseñas, algo que no se '
+      + 'deshace): queda como sugerencia con el link. Lo demás sale con el botón «Que lo haga Claude». '
       + 'Hasta 30 por vez; vencen a los 14 días.',
     inputSchema: {
       type: 'object', required: ['items'],
@@ -73,6 +78,8 @@ export const BANDEJA_TOOLS: Tool[] = [
             properties: {
               origen: { type: 'string', enum: ['calendar', 'mail', 'suscripcion', 'oportunidad', 'negocio', 'otro'] },
               clave: { type: 'string' }, titulo: { type: 'string' }, detalle: { type: 'string' }, link: { type: 'string' },
+              sensible: { type: 'boolean', description: 'Pagos, tarjetas, contraseñas o algo que no se deshace: no se ofrece delegarlo.' },
+              reabrir: { type: 'boolean', description: 'Volver a abrir uno ya resuelto, descartado o delegado (explicá por qué en la deducción).' },
               vence_at: { type: 'string' }, deduccion: { type: 'string' }, recomendacion: { type: 'string' },
               opciones: { type: 'array', maxItems: 3, items: { anyOf: [{ type: 'string' }, {
                 type: 'object', required: ['texto', 'negocio', 'etapa'],
@@ -100,9 +107,18 @@ export const BANDEJA_TOOLS: Tool[] = [
   },
   {
     name: 'bandeja_resolver',
-    description: 'Da por hecha una tarea de `bandeja` (la completa en Tareas). Solo cuando la persona confirme que ya la hizo.',
+    description: 'Da por hecha una tarea o un aviso de `bandeja` (la tarea se completa en Tareas). Usala cuando la persona confirme que ya lo hizo, '
+      + 'cuando termines algo de `decididos` (si es una tarea delegada, clave «aviso:…» de origen «Tarea», se completa también la tarea) o cuando '
+      + 'veas en el origen que ya está resuelto (el mail ya tiene respuesta, la invitación ya se aceptó, la reunión ya pasó).',
     inputSchema: { type: 'object', properties: { clave: CLAVE }, required: ['clave'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/resolver', { body: { clave: a.clave } }),
+  },
+  {
+    name: 'bandeja_delegar',
+    description: '«Que lo haga Claude»: deja una tarea («tarea:123») o un aviso sin opciones («aviso:123») de `bandeja` para que lo haga el Claude de la '
+      + 'persona en su próxima pasada: aparece en `decididos` y se cierra con `bandeja_resolver`. Mientras, la tarea no se muestra. Lo sensible no se delega.',
+    inputSchema: { type: 'object', properties: { clave: CLAVE }, required: ['clave'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/delegar', { body: { clave: a.clave } }),
   },
   {
     name: 'bandeja_negocio',

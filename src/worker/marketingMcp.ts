@@ -707,7 +707,7 @@ export const MARKETING_TOOLS: Tool[] = [
   },
   {
     name: 'marketing_campana_quienes',
-    description: 'Quiénes de una campaña: que = clic (clickearon, con cuántos clics y qué links), apertura (abrieron) o sin_abrir (les llegó y no lo abrieron). '
+    description: 'Quiénes de una campaña: que = clic (clickearon, con cuántos clics y qué links), apertura (abrieron) o sin_abrir (les llegó y no lo abrieron), con su comercial. '
       + 'Con contact_id para abrir el contacto. limite hasta 500.',
     readOnly: true,
     ver: deMarketing,

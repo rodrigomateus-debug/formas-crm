@@ -218,12 +218,12 @@ export async function quienesCampana(db: D1Database, ctx: Ctx, id: number, q: { 
   const cond = { clic: 'v.clic_at IS NOT NULL', apertura: 'v.abierto_at IS NOT NULL', sin_abrir: 'v.abierto_at IS NULL AND v.entregado_at IS NOT NULL' }[que];
   if (!cond) throw new HttpError(400, 'que va como clic, apertura o sin_abrir.');
   const limite = Math.min(Math.max(Number(q.limite) || 200, 1), 500);
-  const { results } = await db.prepare(`SELECT v.id AS envio_id, v.email, v.contact_id, r.name, v.abierto_at, v.clic_at,
+  const { results } = await db.prepare(`SELECT v.id AS envio_id, v.email, v.contact_id, r.name, u.name AS comercial, v.abierto_at, v.clic_at,
       (SELECT COUNT(*) FROM mk_interacciones i WHERE i.envio_id = v.id AND i.tipo = 'clic' AND i.origen = 'persona') AS clics,
       (SELECT json_group_array(DISTINCT i.url) FROM mk_interacciones i WHERE i.envio_id = v.id AND i.tipo = 'clic' AND i.origen = 'persona') AS links
-    FROM mk_envios v LEFT JOIN records r ON r.id = v.contact_id
+    FROM mk_envios v LEFT JOIN records r ON r.id = v.contact_id LEFT JOIN users u ON u.id = r.owner_id
     WHERE v.campana_id = ? AND v.estado IN ('enviado', 'dudoso') AND ${cond}
     ORDER BY ${que === 'sin_abrir' ? 'v.id' : que === 'clic' ? 'v.clic_at' : 'v.abierto_at'} LIMIT ${limite}`).bind(id)
-    .all<{ envio_id: number; email: string; contact_id: number | null; name: string | null; abierto_at: string | null; clic_at: string | null; clics: number; links: string }>();
+    .all<{ envio_id: number; email: string; contact_id: number | null; name: string | null; comercial: string | null; abierto_at: string | null; clic_at: string | null; clics: number; links: string }>();
   return { quienes: results.map((x) => ({ ...x, links: (JSON.parse(x.links || '[]') as string[]).map(sinUtm) })) };
 }

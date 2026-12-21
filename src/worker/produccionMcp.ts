@@ -21,6 +21,8 @@ export const PRODUCCION_TOOLS: Tool[] = [
       + '`comercial` (id de usuario: los PDV de los pedidos de esa persona; es el dueño del pedido, `owner_id`, el «Comercial» de la pantalla y el «Propietario» de Pedidos), '
       + '`asignado` (id de usuario: los PDV con algo asignado a esa persona de Producción, `asignados_todos`, que son ids de `personas`). '
       + 'Un artículo con `quitado_fin` (fecha) es uno cuyo producto se sacó del pedido en Finnegans: se resuelve con produccion_quitado_finnegans. '
+      + 'Un artículo con `generico` ({ sku, tipo, color }) es un SKU genérico de Finnegans («Producción simple», «Desarrollo», «Importación»): su nombre es lo que '
+      + 'la vendedora escribió en el renglón del pedido; con `sin_detalle` el renglón no decía qué producto es y se le pone nombre con produccion_subarticulo (renombrar). '
       + 'Uno con `cantidad_fin` (número) es uno cuya cantidad cambió en Finnegans cuando ya había arrancado: `cantidad` sigue siendo la de antes; se resuelve con produccion_cantidad_finnegans. '
       + 'Cada PDV trae `evento` (true si el pedido es un evento: el dato clave que Producción ve marcado con «★ Evento»), '
       + '`para_avanzar` (true si el comercial lo pasó a «Listo para producción» y Producción todavía no movió ningún producto de «pdv»: la etiqueta «Para avanzar» de la pantalla; '
@@ -133,7 +135,9 @@ export const PRODUCCION_TOOLS: Tool[] = [
     description: 'Edita un subartículo que Producción creó desde otro artículo (una pieza de un kit, con `de` en la herramienta produccion), como el botón «Editar» '
       + 'debajo de su nombre: `accion` "renombrar" (con `nombre`), "foto" (con `base64` y `tipo`, o `url` https de la imagen; JPG, PNG, WebP, GIF o HEIC hasta 5 MB; '
       + 'reemplaza la que tenga), "sacar_foto" o "borrar" (lo borra del PDV; el estado del kit se recalcula con las piezas que quedan). `tarea`: el task_id del subartículo. '
-      + 'Los artículos que vienen del pedido no se cambian así. Solo Producción y administradores, en las unidades que se editan desde el Hub. Devuelve cómo quedó el PDV.',
+      + 'Un artículo genérico del pedido (en la herramienta produccion viene con `generico`: SKU genérico de Finnegans) solo se renombra, con `accion` "renombrar": '
+      + 'se escribe qué producto es, sobre todo si viene con `sin_detalle` (el renglón de Finnegans no lo decía). '
+      + 'Los demás artículos que vienen del pedido no se cambian así. Solo Producción y administradores, en las unidades que se editan desde el Hub. Devuelve cómo quedó el PDV.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -14,7 +14,8 @@ import { ocsDeCodigo, ocsDePedidos, sinCodigos, type OcRef } from './ordenescomp
 import { conPerfilSql, equipoInterno, tienePerfil, visibleSql } from './alcance';
 import { recalcularTallesPdvs } from './tallesdb';
 import { etapaDesdeProduccion, tareaDelHub, type TareaNueva } from './produccionhub';
-import { compararTalles, costoLogoDeGrupo, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION, type CostoLogoTalles } from './talles';
+import { cargarFichasGenericas, tipoDeArticulo, type TipoGenerico } from './genericos';
+import { compararTalles, costoLogoDeGrupo, esGenerico, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION, type CostoLogoTalles } from './talles';
 import { relacionesDe } from './relacion';
 import { likeContiene } from './like';
 
@@ -797,6 +798,9 @@ export interface ArticuloVista {
   egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; vence: string | null; asignados: number[]; etiquetas: string[]; url: string | null;
   foto?: string | null;   // la foto del producto, la misma que en el pedido (fotosDeArticulos en productos.ts), o la propia del subartículo
   de?: string;            // subartículo (pieza de un kit): el task_id del artículo del que cuelga
+  // Artículo genérico de Finnegans (genericos.ts): el SKU genérico. Su nombre sale de la descripción del renglón y se puede
+  // cambiar en el Hub; `sin_detalle` si sigue con el nombre genérico (el renglón no decía qué producto es).
+  generico?: TipoGenerico; sin_detalle?: true;
   logo?: string | null;   // cómo está el logo del producto: ok, textos, no_vectorial, sin_verificar o falta (logos.ts)
   proveedor_sku: string | null;   // el SKU, si el proveedor lo puso el CRM por el SKU y sigue ese (completarProveedores)
   sku?: string | null;             // el SKU del artículo, si puede llevar notas de producto (no los genéricos)
@@ -843,6 +847,7 @@ const articulo = (f: FilaDb): ArticuloVista => ({
   proveedor: f.proveedor, impresor: f.impresor, entrega_real: f.entrega_real, ingreso_proveedor: f.ingreso_proveedor, retiro_proveedor: f.retiro_proveedor,
   egreso_impresor: f.egreso_impresor, retiro_impresor: f.retiro_impresor, ingreso_impresor: f.ingreso_impresor, vence: f.vence, asignados: lista(f.asignados).map(Number), etiquetas: lista(f.etiquetas).map(String),
   url: f.url, proveedor_sku: f.proveedor && f.proveedor === f.proveedor_auto ? f.codigo : null, talle: f.talle ?? null, grupo: f.grupo_talle ?? null,
+  ...(articuloGenerico(f) ? { generico: tipoDeArticulo(f.codigo, f.nombre), ...(/GENERIC/i.test(f.nombre) ? { sin_detalle: true as const } : {}) } : {}),
   ...(f.quitado_fin ? { quitado_fin: f.quitado_fin } : {}),
   ...(f.cantidad_fin != null ? { cantidad_fin: f.cantidad_fin } : {}),
 });
@@ -1057,6 +1062,7 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   const tareas = pdvs.map((p) => p.task_id), pedidos = pdvs.map((p) => p.record_id);
   // Todo lo que cuelga de los PDV y sus artículos, a la par (los costos esperan solo a las notas, que traen los SKU).
   const notasP = notasDeArticulos(db, arts);
+  await cargarFichasGenericas(db, arts.map((a) => a.codigo));   // el tipo corto de los genéricos (genericos.ts)
   const [fotos, logos, servicios, notas, costos, ocs, nps, totales, fotosReales, charlas, [cfg, estados, refs]] = await Promise.all([
     fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, pedidos), notasP,
     notasP.then((n) => costosDe(db, conPedido, n)), ocsDePedidos(db, pedidos), npsDe(db, conPedido), bultosDePdvs(db, tareas),
@@ -1105,7 +1111,7 @@ export async function pdvVista(db: D1Database, pdvTask: string) {
   const arts = (await db.prepare('SELECT * FROM produccion WHERE es_pdv = 0 AND pdv_task = ?').bind(pdvTask).all<FilaDb>()).results;
   const conPedido = arts.map((a) => ({ ...a, record_id: a.record_id ?? p.record_id }));
   const [fotos, logos, servicios, notas] = await Promise.all([fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, [p.record_id]),
-    notasDeArticulos(db, arts)]);
+    notasDeArticulos(db, arts), cargarFichasGenericas(db, arts.map((a) => a.codigo))]);
   return conNp(armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
     (await estadosPec(db)).map((e) => e.status)), await npsDe(db, conPedido));
 }
@@ -1370,11 +1376,14 @@ export async function agregarPieza(env: Env, ctx: Ctx, kitTask: string, nombre: 
 // Lo que Producción crea desde otro artículo («Agregar pieza»: kit_task) es suyo: se puede renombrar, borrar y ponerle
 // foto, desde el botón «Editar» debajo del nombre o desde Claude (produccionMcp.ts). Solo Producción y administradores,
 // y en las unidades que se editan desde el Hub. Los artículos que vienen del pedido no se tocan así.
-async function subarticulo(env: Env, ctx: Ctx, taskId: string) {
+async function subarticulo(env: Env, ctx: Ctx, taskId: string, o: { generico?: boolean } = {}) {
   if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Los subartículos los editan las usuarias con perfil Producción y los administradores.');
   const f = await env.DB.prepare('SELECT * FROM produccion WHERE task_id = ?').bind(taskId).first<FilaDb>();
   if (!f) throw new HttpError(404, 'No está ese subartículo (puede que ya lo hayan borrado).');
-  if (f.es_pdv || !f.kit_task) throw new HttpError(400, 'Así se cambian solo los subartículos creados desde otro artículo. Los artículos del pedido vienen de Finnegans.');
+  if (f.es_pdv || (!f.kit_task && !(o.generico && articuloGenerico(f)))) {
+    throw new HttpError(400, o.generico ? 'Así se renombran los subartículos y los artículos genéricos. Los demás artículos del pedido toman el nombre de Finnegans.'
+      : 'Así se cambian solo los subartículos creados desde otro artículo. Los artículos del pedido vienen de Finnegans.');
+  }
   const pdv = await env.DB.prepare('SELECT unidad FROM produccion WHERE task_id = ?').bind(f.pdv_task).first<{ unidad: string | null }>();
   const cfg = await produccionConfig(env.DB);
   if (!cfg.unidades.includes(pdv?.unidad ?? f.unidad ?? '')) {
@@ -1383,8 +1392,13 @@ async function subarticulo(env: Env, ctx: Ctx, taskId: string) {
   return f;
 }
 
+// Un artículo genérico (SKU «_GE_» o todavía con el nombre de la ficha genérica): su nombre se puede cambiar en el Hub
+// (Rodrigo 21/12/2026), como en ClickUp, porque la ficha no dice qué producto es. Los subartículos no son genéricos.
+export const articuloGenerico = (f: Pick<FilaDb, 'es_pdv' | 'kit_task' | 'codigo' | 'nombre'>) => !f.es_pdv && !f.kit_task && (esGenerico(f.codigo) || /GENERIC/i.test(f.nombre));
+
+// Renombrar: un subartículo, o un artículo genérico del pedido (el nombre de Finnegans no sirve). Mismos permisos.
 export async function renombrarPieza(env: Env, ctx: Ctx, taskId: string, nombre: unknown) {
-  const f = await subarticulo(env, ctx, taskId);
+  const f = await subarticulo(env, ctx, taskId, { generico: true });
   const n = String(nombre ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
   if (!n) throw new HttpError(400, 'Falta el nombre del subartículo.');
   if (n !== f.nombre) {

@@ -121,9 +121,9 @@ export const PEDIDOS_TOOLS: Tool[] = [
   {
     name: 'direcciones_pedido',
     description: 'Guarda las direcciones de entrega de un pedido y cuánto de cada producto va a cada una. Reemplaza todas de una vez (o queda todo, o no cambia nada): '
-      + 'leé antes pedido_detalle → direcciones y mandá la lista completa. Cada dirección: {id (si ya existía), direccion, detalle, observaciones, nombre, '
+      + 'leé antes pedido_detalle → direcciones y mandá la lista completa. Cada dirección: {id (si ya existía), direccion, detalle, contacto (quién recibe, con su teléfono), horario (en qué horario reciben, «lunes a viernes de 9 a 17»), observaciones, nombre, '
       + 'retira (base de Formas si el cliente retira)}. cantidades: [{direccion: posición en la lista (desde 0), clave: la del producto, cantidad}]. '
-      + 'Las direcciones escritas a mano no se validan con Google Maps.',
+      + 'El contacto y el horario que no se mandan quedan como estaban. Las direcciones escritas a mano no se validan con Google Maps.',
     inputSchema: {
       type: 'object',
       properties: {

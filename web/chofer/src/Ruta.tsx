@@ -370,7 +370,7 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
   const estado = hecha ? { t: conFoto ? 'Hecha' : 'Hecha · falta la foto del remito', c: conFoto ? 'bien' : 'mal' }
     : p.visita?.resultado === 'no_se_pudo' ? { t: `No se pudo: ${MOTIVOS.find((x) => x[0] === p.visita!.motivo)?.[1] ?? 'otro motivo'}${p.visita.nota ? ` (${p.visita.nota})` : ''}`, c: 'mal' }
     : p.visita?.resultado === 'salteada' ? { t: 'La dejaste para después', c: 'neutro' } : { t: 'Pendiente', c: 'acento' };
-  const telefonos = [...new Set([p.lugar?.telefono, ...encs.map((e) => e.contacto)].map((t) => String(t ?? '').match(/(\+?\d[\d\s-]{6,}\d)/)?.[1]?.replace(/[\s-]/g, '')).filter((x): x is string => !!x))];
+  const telefonos = [...new Set([p.lugar?.telefono, p.lugar?.contacto, ...encs.map((e) => e.contacto)].map((t) => String(t ?? '').match(/(\+?\d[\d\s-]{6,}\d)/)?.[1]?.replace(/[\s-]/g, '')).filter((x): x is string => !!x))];
   const contacto = [p.lugar?.contacto, p.lugar?.telefono].filter(Boolean).join(' · ');
   return createPortal(
     <div className="parada-pantalla" role="dialog" aria-modal="true" aria-labelledby="parada-titulo">

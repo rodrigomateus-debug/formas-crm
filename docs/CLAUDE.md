@@ -98,7 +98,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Cronograma y Entregas** (`cronogramaMcp.ts`): `cronograma_semana`, `cronograma_ruta`, `cronograma_accion` (mover,
   hecho, colgar, enviado, bultos, chofer, hora, expreso, nota del día, sugerencia), `notas_logistica`, `remitos_pedido`,
   `remitos_para_revisar`, `entrega_accion` (revisar remito, asignar renglón, finalizar o reabrir la entrega) y
-  `entregas_proximas_avisar` (admin: manda ya el aviso de las entregas de dentro de dos días hábiles) y
+  `entregas_proximas_avisar` (admin: manda ya el aviso de las entregas de dentro de dos días hábiles; con `solo_ver`, lo muestra sin
+  avisar), `entregas_cambios_avisar` (admin: avisa ya lo que cambió en las entregas ya avisadas) y
   `entregas_colgadas_avisar` (admin, 17/12/2026: revisa ya lo colgado y manda los recordatorios que tocan). Editan
   Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
   Marketing no lo tiene.

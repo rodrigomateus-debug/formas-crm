@@ -32,7 +32,7 @@ import { borrarNota as borrarNotaLogistica, crearNota, horariosDePedido, notasDe
 import { textoPactada, type ModoHora } from '../../web/src/ruta';
 import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo, vehiculos } from './vehiculos';
 import { actualizarEntregaReal, pedidosDeTareas } from './entregaReal';
-import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
+import { asignarChofer, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
 import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, replicaClickup, vistaProduccion } from './produccion';
@@ -84,6 +84,7 @@ import { inicioProduccion } from './inicioprod';
 import { inicioVendedora } from './forecast';
 import { kpisEos, unidadesEosDe, UNIDADES_EOS, type UnidadEos } from './eos';
 import { kpisEosProduccion } from './eosProduccion';
+import { avisarEntregasManana, revisarCambiosEntregas } from './avisosEntrega';
 import { direccionesDe, guardarDirecciones, mapsConfigurado, sugerencias, type GuardarInput } from './direcciones';
 import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
@@ -2735,7 +2736,15 @@ api.post('/produccion/asignar/completar', async (c) => {
 api.post('/cronograma/entregas-manana/avisar', async (c) => {
   requireRole(c.get('ctx'), 'admin');
   const hoy = c.req.query('hoy');
-  return c.json(await avisarEntregasManana(c.env, { force: true, now: hoy && esDia(hoy) ? new Date(`${hoy}T19:00:00Z`) : undefined }));
+  // Con otro día, en producción, no se toca lo que ya se dio por cerrado: solo avisa. `ver=1`: lo que avisaría, sin avisar.
+  const otroDia = !!hoy && esDia(hoy);
+  return c.json(await avisarEntregasManana(c.env, { force: true, ver: c.req.query('ver') === '1', cerrar: !otroDia || !!c.env.DEV_USER_EMAIL, now: otroDia ? new Date(`${hoy}T19:00:00Z`) : undefined }));
+});
+// Lo que cambió en las entregas ya avisadas, a mano y ya (sale solo cada 10 minutos). `hoy`, solo en desarrollo.
+api.post('/cronograma/entregas-cambios/avisar', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  const hoy = c.env.DEV_USER_EMAIL ? c.req.query('hoy') : undefined;
+  return c.json(await revisarCambiosEntregas(c.env, { force: c.req.query('esperar') !== '1', now: hoy && esDia(hoy) ? new Date(`${hoy}T19:30:00Z`) : undefined }));
 });
 api.post('/cronograma/mover', async (c) => c.json(await moverMovimiento(c.env, c.get('ctx'), await c.req.json())));
 // Dividir una entrega: parte sale el día de la tarjeta y el resto otro día, al mismo lugar (Logística, Producción y admin).

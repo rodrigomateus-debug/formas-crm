@@ -1,3 +1,4 @@
+import { esGenerico, nombreDeRenglon } from './genericos';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { conPerfilSql } from './alcance';
@@ -75,7 +76,7 @@ export async function revisarCambiosFinnegans(env: Env, recordId: number, antes:
   // Se sumaron: renglones de producto que no estaban antes y siguen sin artículo.
   const nuevos = renglones.filter((r) => !r.clickup_task && !clavesAntes.has(clave(r)));
   const sumados = nuevos.length
-    ? await sumarArticulos(db, pdv.task_id, recordId, props, nuevos.map((r) => ({ id: r.id, code: r.code, quantity: r.quantity, nombre: r.description || r.nombre })), lista(pdv.asignados).map(Number))
+    ? await sumarArticulos(db, pdv.task_id, recordId, props, nuevos.map((r) => ({ id: r.id, code: r.code, quantity: r.quantity, nombre: esGenerico(r.code) ? nombreDeRenglon({ code: r.code, ficha: r.nombre, description: r.description }) : r.description || r.nombre })), lista(pdv.asignados).map(Number))
     : [];
   // Si todavía queda algún producto del pedido sin artículo, un artículo que perdió su renglón puede ser ese mismo: se marca
   // y se avisa, pero no se anula solo.

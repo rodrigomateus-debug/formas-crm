@@ -1,13 +1,31 @@
 // Diagnóstico temporal: renglones con SKU genérico (_GE_) y si traen el producto real en la descripción.
 // Imprime solo cantidades (el log del repo es público): nada de clientes ni descripciones.
 import { execFileSync } from 'node:child_process';
-const q = (sql) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--remote', '--json', '--command', sql], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }))[0].results;
+const dormir = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const q = (sql) => {
+  for (let i = 0; ; i++) {
+    try { return JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--remote', '--json', '--command', sql], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }))[0].results; }
+    catch (e) { if (i >= 5) throw new Error('consulta fallida'); console.log('reintento', i + 1); dormir(20000 * (i + 1)); }
+  }
+};
 const GE = "(instr(UPPER(li.code), '_GE_') > 0 OR substr(UPPER(TRIM(li.code)), -3) = '_GE')";
-const rows = q(`SELECT li.record_id, li.code, li.description d, li.name li_name, li.source, li.clickup_task, p.name pname,
-    pr.nombre art, r.owner_id, upper(json_extract(r.props, '$.unidad_de_negocio')) unidad, substr(r.created_at, 1, 7) mes
-  FROM line_items li JOIN records r ON r.id = li.record_id AND r.archived = 0
-  LEFT JOIN products p ON p.code = li.code LEFT JOIN produccion pr ON pr.task_id = li.clickup_task
-  WHERE ${GE} AND r.created_at >= '2026-06-01'`);
+// En pasos chicos para no cargar D1: los renglones genéricos, después sus pedidos y artículos.
+const lis = q(`SELECT li.record_id, li.code, li.description d, li.source, li.clickup_task FROM line_items li WHERE ${GE}`);
+const ids = [...new Set(lis.map((r) => r.record_id))];
+const recs = new Map(), arts = new Map(), prods = new Map();
+for (let i = 0; i < ids.length; i += 80) {
+  dormir(1500);
+  for (const r of q(`SELECT id, owner_id, upper(json_extract(props, '$.unidad_de_negocio')) unidad, substr(created_at, 1, 7) mes FROM records WHERE archived = 0 AND id IN (${ids.slice(i, i + 80).join(',')})`)) recs.set(r.id, r);
+}
+const tasks = [...new Set(lis.map((r) => r.clickup_task).filter(Boolean))];
+for (let i = 0; i < tasks.length; i += 80) {
+  dormir(1500);
+  for (const a of q(`SELECT task_id, nombre FROM produccion WHERE task_id IN (${tasks.slice(i, i + 80).map((t) => `'${String(t).replace(/'/g, "''")}'`).join(',')})`)) arts.set(a.task_id, a.nombre);
+}
+for (const p of q(`SELECT code, name FROM products WHERE instr(UPPER(code), '_GE_') > 0 OR substr(UPPER(TRIM(code)), -3) = '_GE'`)) prods.set(p.code, p.name);
+const rows = lis.filter((l) => recs.has(l.record_id) && recs.get(l.record_id).mes >= '2026-06')
+  .map((l) => ({ ...l, ...recs.get(l.record_id), art: arts.get(l.clickup_task) ?? null, pname: prods.get(l.code) ?? null }));
+console.log('renglones_genericos_todos', lis.length);
 const norm = (s) => String(s ?? '').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Z0-9]+/g, ' ').trim();
 const clase = (r) => {
   const d = norm(r.d);

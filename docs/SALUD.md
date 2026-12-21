@@ -276,7 +276,7 @@ Si no hay mediciones, se omite el resumen. Los informes anteriores siguen siendo
 ### Configuración de inicio
 
 Cada instancia del Worker conserva en memoria un catálogo común de propiedades, pipelines, etapas,
-equipos y etiquetas. La migración 0191 cambia su versión en cada alta, edición o baja de esas tablas.
+equipos y etiquetas. La migración 0198 cambia su versión en cada alta, edición o baja de esas tablas.
 En cada apertura se lee la versión junto con las preferencias actuales. Los permisos, el usuario,
 el menú, las vistas y las opciones por unidad se resuelven en cada solicitud. Si el Worker se reinicia,
 vuelve a cargar el catálogo. En `GET /api/meta`, la cabecera `Server-Timing` indica si se reutilizó

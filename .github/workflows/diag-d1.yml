@@ -13,6 +13,6 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node scripts/diag-cron.mjs
-        env:
-          DESDE: x
+      - run: npm i --no-save wrangler@4 >/dev/null 2>&1
+      - run: node scripts/diag-tail.mjs
+        env: { MINUTOS: '14' }

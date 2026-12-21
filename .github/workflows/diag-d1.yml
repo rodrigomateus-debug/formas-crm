@@ -15,5 +15,4 @@ jobs:
         with: { node-version: 22 }
       - run: node scripts/diag-cron.mjs
         env:
-          DESDE: '2026-12-21T12:40:00Z'
-          HASTA: '2026-12-21T16:25:00Z'
+          DESDE: x

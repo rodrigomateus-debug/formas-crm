@@ -29,7 +29,7 @@ const ACCION: Record<string, string> = {
   creada: 'La creó', cambiada: 'La cambió', volvio_a_revision: 'Volvió a revisión', pidio_revision: 'Pidió revisión', aprobada: 'La aprobó',
   devuelta: 'La devolvió', programada: 'La programó', desprogramada: 'La desprogramó', arranco: 'Arrancó el envío', terminada: 'Terminó',
   pausada: 'La pausó', reanudada: 'La reanudó', cancelada: 'La canceló', borrada: 'La borró', prueba: 'Mandó una prueba', error: 'Error',
-  frenada: 'Se pausó sola', en_espera: 'Esperando',
+  frenada: 'Se pausó sola', en_espera: 'Esperando', atrasada: 'No arrancó a horario',
 };
 const n = (x: number) => (x ?? 0).toLocaleString('es-AR');
 const ZONA = 'America/Argentina/Buenos_Aires';

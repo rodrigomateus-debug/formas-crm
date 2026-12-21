@@ -113,3 +113,30 @@ test('Destinos corta la ubicación automática si deja de avanzar o D1 se ocupa'
     assert.equal(await p.locator('.aviso-guardando').count(), 0);
   } finally { await p.close(); }
 });
+
+test('notificaciones y conversaciones ocupadas dejan trabajar y esperan el próximo turno', opciones, async () => {
+  const p = await browser.newPage();
+  p.setDefaultTimeout(15000);
+  try {
+    await p.clock.install();
+    const veces = [0, 0];
+    const rutas = ['**/api/notificaciones?limite=40', '**/api/conversaciones?no_leidas=1'];
+    for (const [i, ruta] of rutas.entries()) {
+      await p.route(ruta, (r) => {
+        veces[i]++;
+        return r.fulfill({ status: 429, headers: { 'retry-after': '60' }, json: { reintentar: true, error: 'Base ocupada' } });
+      });
+    }
+    await p.goto(CRM + '/contacts?view=table');
+    await p.locator('.table-wrap[aria-busy="false"]').waitFor();
+    assert.deepEqual(veces, [1, 1]);
+    assert.equal(await p.locator('.aviso-guardando').count(), 0);
+    await p.clock.fastForward(46_000);
+    assert.equal(await p.locator('input[aria-label="Buscar"]').isEditable(), true);
+    assert.deepEqual(veces, [1, 1], 'se saltea la actualización de los 45 segundos');
+    const siguientes = rutas.map(ruta => p.waitForResponse(ruta));
+    await p.clock.fastForward(45_000);
+    await Promise.all(siguientes);
+    assert.deepEqual(veces, [2, 2]);
+  } finally { await p.close(); }
+});

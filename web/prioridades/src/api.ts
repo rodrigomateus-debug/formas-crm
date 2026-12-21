@@ -36,6 +36,14 @@ export interface Plata {
   };
   indices: null | { ipc_hasta: string | null; mep: { valor: number; fecha: string } | null };
 }
+export class BaseOcupada extends Error {
+  espera: number;
+  constructor(mensaje: string, segundos: number) {
+    super(mensaje);
+    this.espera = (segundos > 0 ? segundos : 60) * 1000;
+  }
+}
+
 export async function http<T>(metodo: 'GET' | 'POST', ruta: string, cuerpo?: unknown): Promise<T> {
   const res = await fetch(`/api${ruta}`, {
     method: metodo,
@@ -43,10 +51,13 @@ export async function http<T>(metodo: 'GET' | 'POST', ruta: string, cuerpo?: unk
     headers: cuerpo ? { 'content-type': 'application/json' } : undefined,
     body: cuerpo ? JSON.stringify(cuerpo) : undefined,
   });
-  const data = await res.json().catch(() => null) as (T & { error?: string; login?: string }) | null;
+  const data = await res.json().catch(() => null) as (T & { error?: string; login?: string; reintentar?: boolean }) | null;
   if (res.status === 401 && data?.login) {
     window.location.assign(`${data.login}?volver=${encodeURIComponent(window.location.pathname)}`);
     return new Promise<T>(() => { /* la página se va a ingresar */ });
+  }
+  if (res.status === 429 && data?.reintentar) {
+    throw new BaseOcupada(data.error ?? 'La base está ocupada.', Number(res.headers.get('retry-after')));
   }
   if (!res.ok) throw new Error(data?.error || 'No se pudo cargar.');
   return data as T;

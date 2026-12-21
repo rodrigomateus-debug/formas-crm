@@ -209,3 +209,75 @@ test('Plata en Corporate: cada vendedora contra su objetivo, con su barra y su s
   if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/plata-corporate.png`, fullPage: true });
   await ctx.close();
 });
+
+test('Prioridades al volver agrupa refrescos, conserva las tarjetas y respeta Retry-After', opciones, async t => {
+  const p = await navegador.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, serviceWorkers: 'block' });
+  t.after(() => p.close());
+  p.setDefaultTimeout(10000);
+  await p.clock.install();
+  let lecturas = 0, cambios = 0;
+  const ocupada = { status: 429, headers: { 'retry-after': '60' }, json: { error: 'Base ocupada', reintentar: true } };
+  const tarjeta = (titulo) => ({ titulo, tipo: 'tarea', clave: 'tarea:1', semaforo: 'rojo', detalle: 'Prueba',
+    recomendada: 'hecho', acciones: [{ clave: 'hecho', etiqueta: 'Ya la hice' }] });
+  await p.route('**/api/bandeja', r => {
+    lecturas++;
+    if (lecturas === 2) return r.fulfill(ocupada);
+    const item = tarjeta(lecturas === 1 ? 'Primera versión' : 'Actualizada');
+    return r.fulfill({ json: { hoy: '2026-12-21', items: [item] } });
+  });
+  await p.route('**/api/bandeja/resolver', r => { cambios++; return r.fulfill(ocupada); });
+  const volver = () => p.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    for (let i = 0; i < 5; i++) document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await p.goto(CRM + '/prioridades/');
+  await p.getByText('Primera versión').waitFor();
+  await volver();
+  await p.clock.fastForward(5000);
+  assert.equal(lecturas, 1);
+  await p.clock.fastForward(11000);
+  const aviso = p.getByRole('status').filter({ hasText: 'última actualización' });
+  await aviso.waitFor();
+  assert.ok(await p.getByText('Primera versión').isVisible());
+  assert.equal(await p.getByRole('button', { name: 'Probar de nuevo' }).count(), 0);
+  await volver();
+  await p.clock.fastForward(55000);
+  assert.equal(lecturas, 2);
+  await p.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await p.clock.fastForward(15000);
+  assert.equal(lecturas, 2, 'no reintenta con la app oculta');
+  await volver();
+  await p.getByText('Actualizada').waitFor();
+  assert.equal(lecturas, 3);
+  assert.equal(await aviso.count(), 0);
+  await p.getByRole('button', { name: 'Ya la hice' }).click();
+  await p.getByText('Base ocupada', { exact: true }).waitFor();
+  await p.getByText('Actualizada').waitFor();
+  await p.clock.fastForward(90000);
+  assert.equal(cambios, 1, 'no se reenvían acciones');
+  assert.equal(lecturas, 3, 'si falla la acción no se relee toda la bandeja');
+});
+
+test('si abre en Plata con D1 ocupada recupera esa pestaña sola, sin pedir tareas de fondo', opciones, async t => {
+  const p = await navegador.newPage({ serviceWorkers: 'block' });
+  t.after(() => p.close());
+  p.setDefaultTimeout(10000);
+  await p.clock.install();
+  await p.addInitScript(() => localStorage.setItem('prioridades-pestana', 'plata'));
+  let bandeja = 0, plata = 0;
+  await p.route('**/api/bandeja', r => { bandeja++; return r.fulfill({ json: { items: [], hoy: '2026-12-21' } }); });
+  await p.route('**/api/bandeja/plata', r => ++plata === 1
+    ? r.fulfill({ status: 429, headers: { 'retry-after': '5' }, json: { reintentar: true } })
+    : r.fulfill({ json: { unidades: [] } }));
+  await p.goto(CRM + '/prioridades/');
+  await p.getByText(/reintentar automáticamente/).waitFor();
+  await p.clock.fastForward(6500);
+  await p.getByText(/No tenés unidades/).waitFor();
+  assert.deepEqual([plata,bandeja], [2,0]);
+  await p.getByRole('tab', { name: 'Tareas' }).click();
+  await p.getByText('Nada pendiente.').waitFor();
+  assert.equal(bandeja, 1);
+});

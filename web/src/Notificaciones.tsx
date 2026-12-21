@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { http, qs, useMeta, Icon, recordUrl, fmtDate, fmtRelative, userOf, type ObjectType } from './lib';
+import { http, leerDeFondo, qs, useMeta, Icon, recordUrl, fmtDate, fmtRelative, userOf, type ObjectType } from './lib';
 import { UserAvatar } from './components';
 import { refrescarNoLeidas } from './pages/Conversacion';
 import { abrirChispin } from './Chispin';
@@ -25,7 +25,7 @@ let estado: Res = { no_leidas: 0, items: [] };
 const oyentes = new Set<(r: Res) => void>();
 let pidiendo: Promise<void> | null = null;
 export function refrescarNotificaciones() {
-  pidiendo ??= http<Res>('GET', `/notificaciones${qs({ limite: 40 })}`)
+  pidiendo ??= leerDeFondo<Res>(`/notificaciones${qs({ limite: 40 })}`)
     .then((r) => { estado = r; oyentes.forEach((f) => f(r)); }, () => undefined)
     .finally(() => { pidiendo = null; });
   return pidiendo;
@@ -40,7 +40,10 @@ export function useNotificaciones() {
       refrescarNotificaciones();
       reloj = setInterval(() => { if (document.visibilityState === 'visible') refrescarNotificaciones(); }, 45_000);
     }
-    return () => { oyentes.delete(setV); };
+    return () => {
+      oyentes.delete(setV);
+      if (!oyentes.size && reloj) { clearInterval(reloj); reloj = null; }
+    };
   }, []);
   return v;
 }

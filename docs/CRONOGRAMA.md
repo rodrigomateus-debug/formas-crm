@@ -557,7 +557,7 @@ fijada. A quien no le cambió nada no le llega nada.
 
 | Qué | Dónde |
 |---|---|
-| Contacto y horario de cada dirección de entrega, y cómo estaba cada entrega al avisarla (`entregas_avisadas`) | `migrations/0204_entregas_contacto.sql`, `src/worker/avisosEntrega.ts` |
+| Contacto y horario de cada dirección de entrega, y cómo estaba cada entrega al avisarla (`entregas_avisadas`) | `migrations/0205_entregas_contacto.sql`, `src/worker/avisosEntrega.ts` |
 | Correcciones de la revisión: qué marcó el chofer en cada parada, a nombre de quién, feriados que faltaban | `migrations/0046_cronograma_chofer.sql` |
 | La libreta de direcciones: tablas `lugares` y `lugares_claves`, y de qué planilla se copia (settings `lugares`) | `migrations/0047_lugares.sql` |
 | Choferes y expresos (`transportistas`), entregas por expreso con su guía (`entrega_expresos`) y el otro lugar de salida de un recorrido | `migrations/0054_transportistas.sql` |

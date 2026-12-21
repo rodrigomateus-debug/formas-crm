@@ -5,7 +5,7 @@ import { anulacionPorSalir, readPdv, STAGE, type CuTask } from './clickup';
 import { CAMPOS, enlazarPedido, puedeEditarProduccion, type FilaDb, estadoDeKit, estadosPec, guardarTareas, mailDeEmpresaSql, msDe, produccionConfig, UNIDADES_PEC } from './produccion';
 import { articulosServicio, TIPO_SQL } from './servicios';
 import { orderProducts } from './productos';
-import { tareaPostEntrega } from './postentrega';
+import { tareasAlEntregar } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
 import { OutOfBudget, type Budget } from './budget';
@@ -88,7 +88,7 @@ export async function etapaDesdeProduccion(env: Env, ctx: Ctx, pdvTask: string) 
   if ('hs_pipeline_stage' in change) {
     if (change.hs_pipeline_stage === STAGE.anulado || cur.hs_pipeline_stage === STAGE.anulado) await montosDesdePedidos(db, [pdv.record_id], ctx);
     if (change.hs_pipeline_stage === STAGE.entregado) {
-      await tareaPostEntrega(db, ctx, pdv.record_id, { npdv: pdv.npdv ?? '', cliente: pdv.cliente ?? '', vendedor: pdv.vendedor ?? '', recibido: entregado,
+      await tareasAlEntregar(db, ctx, pdv.record_id, { npdv: pdv.npdv ?? '', cliente: pdv.cliente ?? '', vendedor: pdv.vendedor ?? '', recibido: entregado,
         ownerId: (cur.owner_id ?? null) as number | null }).catch((e) => console.error('post-entrega', pdv.npdv, (e as Error).message));
     }
     await recalcularEntrega(env, pdv.record_id).catch((e) => console.error('entrega', pdv.npdv, (e as Error).message));

@@ -50,6 +50,7 @@ import { adjunto, bandeja, internos, borrarMensaje, conversacion, editarMensaje,
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { archivarTareasViejas, deshacerArchivoViejas, verTareasViejas } from './tareasViejas';
 import { resumenTareasAutomaticas, revisarTareasAutomaticas } from './tareasAuto';
+import { estadoFotosResena, guardarFotosResena } from './fotosResena';
 import { buscarGifs } from './gifs';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
 import { cupoIA, pedirIA, type PedidoIA } from './plantillasia';
@@ -1034,6 +1035,12 @@ api.post('/tareas-automaticas/revisar', async (c) => {
   requireRole(c.get('ctx'), 'admin');
   return c.json(await revisarTareasAutomaticas(c.env));
 });
+// «Pedir fotos y reseña» al entregar (fotosResena.ts): quién la recibe, a los cuántos días y de qué unidades. Administradores.
+api.get('/tareas-automaticas/fotos-resena', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await estadoFotosResena(c.env.DB));
+});
+api.put('/tareas-automaticas/fotos-resena', async (c) => c.json(await guardarFotosResena(c.env.DB, c.get('ctx').user, await c.req.json())));
 
 api.get('/tasks', async (c) => {
   const q = c.req.query();

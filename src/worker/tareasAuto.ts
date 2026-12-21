@@ -66,6 +66,7 @@ export async function revisarTareasAutomaticas(env: Env, ahora = new Date()) {
 const TIPO = `CASE
   WHEN a.source = 'hubspot' THEN 'hubspot'
   WHEN a.external_id LIKE 'postentrega:%' THEN 'post_entrega'
+  WHEN a.external_id LIKE 'fotosresena:%' THEN 'fotos_resena'
   WHEN a.external_id LIKE 'facturar:%' THEN 'datos_para_facturar'
   WHEN a.source = 'documentos' THEN 'documentos'
   WHEN a.id IN (SELECT tarea_id FROM referidos WHERE tarea_id IS NOT NULL UNION SELECT agradecer_tarea_id FROM referidos WHERE agradecer_tarea_id IS NOT NULL) THEN 'referidos'
@@ -75,6 +76,7 @@ END`;
 
 export const TIPOS_AUTOMATICOS: Record<string, string> = {
   post_entrega: 'Post-entrega: al pasar un pedido a Entregado, para su comercial, a los 3 días. Se cierra sola cuando registra el contacto con el cliente.',
+  fotos_resena: 'Pedir fotos y reseña: al pasar a Entregado un pedido de las unidades configuradas (Formas Shop), para posventa (Lara), a los 7 días. Se completa a mano; si el cliente no contesta, va a «Stand by».',
   datos_para_facturar: 'Completar datos para facturar: al ganar un negocio sin empresa, CUIT o razón social, para su comercial, al día hábil siguiente. Se cierra sola al completarlos.',
   documentos: 'Documentos: cuando alguien abre un PDF con seguimiento («Contactar» para el comercial o «Asignar» para el jefe del equipo).',
   referidos: 'Referidos: «Contactar a…» al cargar un referido y «Agradecerle a…» al ganar su negocio.',

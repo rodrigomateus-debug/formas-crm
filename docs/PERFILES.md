@@ -389,6 +389,12 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **El link de la reseña**: lo cambian los administradores (Configuración, pantalla y `mensajes_cliente_config`); verlo, todos.
 - **Claude**: `tarea_contactar_cliente` por la misma ruta que la pantalla (`docs/TAREAS.md`).
 
+### Tarea «Pedir fotos y reseña» al entregar (21/12/2026)
+
+- **La recibe** la persona configurada (por defecto Lara, posventa); la ve y la trabaja como cualquier tarea suya.
+- **La configuran** solo los administradores (Configuración → Integraciones y Claude, y `fotos_resena_config`): prender,
+  a quién va, días y unidades. Nadie más ve esa configuración.
+
 ### Vínculos de las tareas (17/12/2026)
 
 - **Quién**: quien ve la tarea ve y cambia sus vínculos; solo vincula lo que su perfil deja ver (403 si no). Lo vinculado que

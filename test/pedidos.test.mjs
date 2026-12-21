@@ -197,6 +197,11 @@ test('pedidos desde ClickUp: alta, regla de la vendedora, estado por artículos,
   assert.deepEqual([ch[0].user_id, ch[0].user_name], [ceciUser.id, ceci], 'con su usuario del CRM');
   assert.match((await order()).props.detalle_produccion, /1 en el impresor/);
 
+  // «Pedir fotos y reseña» (fotosResena.ts): para posventa en Formas Shop. Se configura antes de la entrega y se deja como estaba.
+  const fotosAntes = (await api('GET', '/tareas-automaticas/fotos-resena')).data;
+  const lara = (await api('POST', '/users', { email: `lara.${RUN}@formas.ar`, name: `Lara ${RUN}`, role: 'member', profile: 'comercial' })).data;
+  assert.equal((await api('PUT', '/tareas-automaticas/fotos-resena', { activo: true, owner_id: lara.id, dias: 7, unidades: ['FORMAS SHOP'] })).status, 200);
+
   // 4. Entregado: con el remito que suben a ClickUp (al artículo, como hacen en la realidad; se busca al abrir el pedido).
   cu.statuses = ['entregados', 'entregados'];
   // En el artículo, además del remito, una foto del producto, una captura y un boceto: esos no son remitos.
@@ -227,6 +232,15 @@ test('pedidos desde ClickUp: alta, regla de la vendedora, estado por artículos,
   assert.equal(post[0].owner_id, (await order()).props.owner_id);
   const recibido = new Date(RECIBIDO - 3 * 3600_000).toISOString().slice(0, 10);
   assert.equal(post[0].due_at.slice(0, 10), new Date(Date.parse(`${recibido}T12:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10));
+  // En Formas Shop la reseña la pide posventa: la post-entrega no tiene ese paso y Lara tiene la suya a los 7 días.
+  assert.doesNotMatch(post[0].body, /reseña/);
+  const fotos = (await api("GET", `/records/order/${o.id}/timeline?types=task`)).data.activities.filter((a) => /^Pedir fotos y reseña/.test(a.subject));
+  assert.equal(fotos.length, 1, 'una tarea de fotos y reseña');
+  assert.equal(fotos[0].owner_id, lara.id);
+  assert.match(fotos[0].subject, new RegExp(`PDV ${PDV}`));
+  assert.equal(fotos[0].due_at.slice(0, 10), new Date(Date.parse(`${recibido}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10));
+  await api('PUT', '/tareas-automaticas/fotos-resena', { activo: fotosAntes.activo, dias: fotosAntes.dias, unidades: fotosAntes.unidades, owner_id: fotosAntes.owner_id });
+
   // Se cierra sola cuando la vendedora registra el contacto con el cliente (un WhatsApp en el pedido). Una nota de otra
   // persona no alcanza.
   const ownerPost = post[0].owner_id;

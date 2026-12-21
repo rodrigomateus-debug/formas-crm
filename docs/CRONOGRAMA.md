@@ -403,6 +403,16 @@ que marcó el chofer. Lo que se pasa a un día después de armar sus recorridos 
   más largo gana, «Río Cuarto» antes que «Córdoba»). Dice por qué y cuándo recibe, y **Mandar por …** lo elige con un
   toque; «Otro expreso» abre la lista con ese ya elegido. Conector: `recorridos_guardar_destino` `destinos`,
   `cronograma_ruta` (`expreso_propuesto`, `expresos_libreta` con `horario` y `destinos`).
+- **Despachar en el expreso** (21/12/2026, parte 3: «tuviste en cuenta… lo que ven los choferes, que tienen que ir a
+  despachar al expreso… tomemos el número de seguimiento directamente, quizás de la foto del chofer»). Las entregas de un
+  recorrido que van al mismo expreso quedan seguidas, donde iba la primera (`juntarExpresos`, `src/worker/despachos.ts`).
+  En la app del chofer son **una sola parada** con clave `v:<clave>|<clave>…` (`despachos`): el expreso, su dirección y
+  su horario de recepción, y **Envíos para despachar**, cada cliente con sus PDV y su guía. Cada envío tiene **Foto de la
+  guía** (la foto va con la clave de esa entrega y `remitos.ts` lee el número y lo carga, como antes) y **Escribir / Corregir
+  número** (`POST /hooks/chofer/api/ruta/guia`, solo envíos de su recorrido de hoy; letras, números o guiones). **Despaché
+  todo** se habilita con la guía (o la foto) de cada envío y marca cada entrega (`marcarParada` con `v:` marca una por
+  una). Una sola entrega al expreso también muestra su envío. Logística ve y corrige la guía en el Cronograma («⋯» →
+  «Mandar por expreso», o `cronograma_accion expreso` con `guia` en el conector).
 - **Termina en** (pedido de Rodrigo del 13/11/2026): un recorrido no siempre vuelve a donde salió. Al lado de «Sale de»:
   **Donde sale** (como hasta ahora), uno de los depósitos de Formas, **La última parada** (no vuelve a ningún lado) u
   **Otro lugar**, que se busca en la libreta o se escribe la dirección, como en «Sale de». El último tramo, la hora a la

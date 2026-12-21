@@ -57,7 +57,13 @@ Al importar contactos, Marketing y los administradores ven, antes de importar:
   armada a mano (IMP-07). La confirmación, el archivo, la fila y quién importó quedan como evidencia en cada contacto y en
   el historial (origen «importacion»).
 - La supresión manda (IMP-03): un dado de baja o rebotado se importa igual pero sigue sin recibir. Quien ya podía recibir queda
-  como estaba (no se le pisa la evidencia).
+  como estaba (no se le pisa la evidencia). El resumen cuenta aparte los contactos en pausa. Si la fila coincide por
+  teléfono con una ficha de otra dirección, se informa el conflicto y se omite el permiso.
+
+La migración 0189 controla los cambios de correo en la ficha y las sincronizaciones. Si cambia la dirección después
+de quitar espacios y normalizar mayúsculas, se limpian la base, la evidencia y los temas. La ficha queda sin permiso
+o mantiene la pausa. La supresión y los enlaces de preferencias siguen asociados a la casilla original. El historial
+se conserva. Conviene revisar los cambios de dirección anteriores a la migración porque esta regla actúa hacia adelante.
 
 API: `POST /api/marketing/revisar-emails` (Marketing y Admin), `GET /api/marketing/opciones` y el campo `marketing` de
 `POST /api/import/contact`. El DNS se consulta en `DNS_API_URL` (por defecto `https://cloudflare-dns.com/dns-query`).
@@ -75,7 +81,8 @@ marketing»; y en un segmento, al ver los «sin permiso», «Darles permiso a lo
 Marketing y Admin, sobre los contactos que ven; «Solo mira» no. Hasta 500 por vez (la pantalla y Claude los mandan de a
 500). API: `POST /api/marketing/permiso-lote` (`accion` dar o quitar, `ids`, `base`, `temas`, `detalle`, `confirmo`) y
 `POST /api/marketing/segmentos/ids` (los contactos de un segmento, con `motivo: 'sin_permiso'` solo esos). Prueba:
-`test/permiso-lote.test.mjs`.
+`test/permiso-lote.test.mjs`. Para seguir después de los primeros 5.000 contactos se pasa `siguiente` como `despues`
+hasta que sea nulo. Cada tanda vuelve a verificar las direcciones y los estados al escribir los permisos y su historial.
 
 ### Permiso por defecto (decisión de Rodrigo del 04/12/2026)
 
@@ -127,8 +134,12 @@ CRM → Marketing → **Segmentos y listas**. No hay una base aparte: todo sale 
 - **Activos** (SEG-06) viene armado y no se borra: contactos de empresas que compraron en el último año y los que
   hablaron con un comercial en los últimos 90 días. Los clics de DataCrush se suman cuando llegue ese export.
 
-Al combinar dos contactos, el permiso, el historial y las listas pasan al que queda (si el que queda ya tenía permiso,
-queda el suyo).
+Al combinar dos contactos, el historial y las listas pasan al que queda. Solo se traslada un permiso si coincide
+la dirección de correo y la ficha que queda todavía no tiene estado guardado.
+
+La lista pide los totales de hasta seis segmentos por vez en `POST /api/marketing/segmentos/conteos`. Actualizar
+renueva los números. Salir de la pantalla cancela el pedido y un error de sobrecarga detiene los siguientes.
+Los conteos, las vistas previas y la consulta de identificadores quedan fuera de la cola de guardados.
 
 API: `GET`/`POST /api/marketing/segmentos`, `GET`/`PUT`/`DELETE /api/marketing/segmentos/:id`,
 `POST /api/marketing/segmentos/contar`, `POST /api/marketing/segmentos/:id/contactos` y `.../quitar`.
@@ -348,6 +359,11 @@ Prueba: `test/plantillas-versiones.test.mjs`.
 En **CRM → Marketing → Campañas**. Una campaña es un mail copiado de una plantilla (cambiar la plantilla no cambia lo
 aprobado; «Traer de nuevo la plantilla» vuelve a copiarla), a un segmento o lista, de un tema, con su remitente.
 
+- La pantalla pide guardar o descartar los cambios antes de probar, pedir revisión, aprobar o programar. Envía
+  `updated_at` como `version` y el servidor responde 409 si otra persona cambió la campaña. Al seguir un enlace del
+  Hub con cambios pendientes en una campaña o plantilla, el editor pide confirmar la salida.
+- Una lista que se usa como audiencia o exclusión en revisión, aprobada o programada queda protegida contra el
+  archivo. Si al arrancar falta una lista anterior, la campaña vuelve a borrador y se registra el motivo.
 - Cuando Eros Presa crea o duplica una campaña, un arquero le tira una flecha a «Mandar prueba». Al subir un
   PDF apunta a «Crear enlace». El gesto es decorativo y se omite con movimiento reducido o «Ver como».
 - **Estados** (CAM-01): borrador, en revisión, aprobada, programada, mandándose, enviada, pausada y cancelada.
@@ -399,7 +415,9 @@ cada cambio queda en `mk_config_cambios`.
   resto) manda hasta 4 minutos por corrida, de a lotes de 100, a la **tasa por segundo** configurada (y nunca más de lo
   que permite la cuenta de SES), hasta el **tope por día** (24 horas corridas; también se respeta el cupo de SES). Una
   sola corrida manda a la vez. Cada mail se arma con los datos de su contacto (variables, bloques condicionales, firma)
-  y justo antes de salir se vuelve a mirar supresión, permiso, tema y el tope de la semana.
+  y antes de reservar cada tanda de un segundo se comprueban la campaña, el interruptor global, la dirección actual,
+  la supresión, el permiso, el tema y el tope de la semana. Pausar, cancelar o apagar frena las tandas siguientes.
+  Los mensajes ya despachados a SES pueden llegar igualmente.
 - **Remitente**: «Formas» o «Nombre de Formas» desde la dirección configurada (el subdominio verificado en SES). Las
   respuestas van a quien firma, si es de Formas, o a la casilla de respuestas.
 - **Baja y preferencias** (LEG-01, BAJ-01): cada mail lleva links firmados (`/d/mk/p/<envío>.<firma>`, nadie da de baja a
@@ -413,15 +431,17 @@ cada cambio queda en `mk_config_cambios`.
   rebote duro → supresión «rebote_duro»; queja → supresión «queja» (si el proveedor tapó la dirección, vale la del
   envío); entrega, rechazo y lo demás quedan en `mk_ses_eventos` para las métricas (parte 7). La suscripción de SNS se
   confirma sola.
-- **Reintentos y errores**: si SES pide esperar (tasa, cupo, caído), el mail vuelve a la fila y sigue en la próxima
-  corrida, con «Esperando» en el historial de la campaña. Si SES lo rechaza (dirección inválida, sandbox), queda «error»
-  con el motivo. Si una corrida se corta mientras mandaba, esos quedan «dudoso» y no se reintentan, para no mandar dos
-  veces.
+- **Reintentos y errores**. Si SES pide esperar explícitamente por tasa o cupo, la próxima corrida lo intenta
+  de nuevo. Un rechazo queda en «error», aunque llegue antes que la respuesta de envío. Si se corta la conexión,
+  vence el tiempo, SES devuelve un 5xx o falta el identificador, el correo queda «dudoso». Cuenta para los topes y
+  no se reintenta automáticamente. Un aviso posterior de SES puede confirmar el resultado. Revisá esos mensajes
+  con el proveedor antes de volver a mandar.
 - **Frenos**: la campaña se pausa sola con 4% o más de rebotes duros (desde 100 enviados) o 0,1% o más de quejas (desde 2
   quejas). AWS revisa la cuenta con 5% de rebotes o 0,1% de quejas y puede pausarla con 10% o 0,5%. Si AWS pausó la
   cuenta o las claves no andan, se pausan las campañas que se estaban mandando. Se reanudan a mano.
 - **Números**: en Envío, lo mandado en 24 horas contra el tope, y en 30 días enviados, rebotes y quejas. En la campaña,
-  entregados, rebotes, quejas, rechazados y dudosos, con la lista de cada uno.
+  entregados, rebotes, quejas, rechazados y dudosos, con la lista de cada uno. El detalle muestra 200 por página.
+  En `marketing_campana_envios`, pasá `siguiente` como `despues` para avanzar con el mismo filtro.
 
 Secretos del Worker: `AWS_SES_ACCESS_KEY_ID`, `AWS_SES_SECRET_ACCESS_KEY` y `MK_SECRET` (si falta, se usa
 `SESSION_SECRET`). La firma de AWS (Signature Version 4) está hecha a mano con WebCrypto (`firmaV4`, probada con el
@@ -466,7 +486,7 @@ igual, dan error.
 | Herramientas | Quién las ve |
 |---|---|
 | `marketing_contacto` (estado, permiso, temas, historial), `marketing_baja` | Todos menos Producción y Logística (lo que ve cada uno) |
-| `marketing_opciones` (empezar acá), `marketing_supresion`, `marketing_revisar_emails`, `marketing_importar_contactos`, `marketing_cambiar_contacto`, `marketing_permiso_lote` (dar o sacar el permiso a varios contactos o a los «sin permiso» de un segmento), `marketing_permiso_por_defecto` (ver; prender, apagar o correr solo Admin) | Marketing y Admin |
+| `marketing_opciones` (incluye el modo de envío activo), `marketing_supresion`, `marketing_revisar_emails`, `marketing_importar_contactos`, `marketing_cambiar_contacto`, `marketing_permiso_lote` (por contactos o segmento, da a quienes están sin permiso y quita a quienes entran), `marketing_permiso_por_defecto` (ver; prender, apagar o correr solo Admin) | Marketing y Admin |
 | `marketing_segmentos`, `marketing_contar_segmento`, `marketing_guardar_segmento`, `marketing_borrar_segmento`, `marketing_lista` | Marketing y Admin |
 | `marketing_plantillas`, `marketing_vista_previa` (con la revisión antispam), `marketing_guardar_plantilla` (secciones, columnas y estilos), `marketing_borrar_plantilla`, `marketing_ia` (asunto, texto, sección o mail entero; por la misma ruta que la pantalla, con su tope diario), `marketing_subir_imagen` (url o base64), `marketing_catalogos`, `marketing_pie`, `marketing_marca`, `marketing_secciones`, `marketing_guardar_seccion`, `marketing_borrar_seccion`, `marketing_inicios` (parte 4.5), `marketing_versiones`, `marketing_restaurar_version` (parte 4.6) | Marketing y Admin |
 | `marketing_campanas`, `marketing_guardar_campana`, `marketing_campana_copiar`, `marketing_borrar_campana`, `marketing_campana_vista_previa`, `marketing_campana_prueba`, `marketing_campana_estado` (revisión, aprobar, devolver, programar, pausar, cancelar…), `marketing_campana_envios`, `marketing_aprueba_propias` (quiénes aprueban sus propias campañas; darlo o sacarlo, solo Admin) | Marketing y Admin |

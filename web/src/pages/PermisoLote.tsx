@@ -6,12 +6,12 @@ import { Select } from '../Select';
 // Permiso de marketing en lote (pedido de Rodrigo del 04/12/2026): dar o sacar el permiso a muchos contactos que ya están,
 // desde la barra de selección de Contactos o desde los «sin permiso» de un segmento. Mismas reglas que el importador: base,
 // temas, de dónde sale y la confirmación; la supresión manda. Se manda de a 500.
-export function PermisoEnLote({ count, ids, accionInicial = 'dar', onClose, onListo }: {
-  count: number; ids: () => Promise<number[]>; accionInicial?: 'dar' | 'quitar'; onClose: () => void; onListo: () => void;
+export function PermisoEnLote({ count, ids, soloDar = false, onClose, onListo }: {
+  count: number; ids: () => Promise<number[]>; soloDar?: boolean; onClose: () => void; onListo: () => void;
 }) {
   const toast = useToast();
   const op = useAsync(() => http<{ bases: Record<string, string>; temas: Array<{ clave: string; nombre: string }>; confirmacion: string }>('GET', '/marketing/opciones'), []);
-  const [accion, setAccion] = useState<'dar' | 'quitar'>(accionInicial);
+  const [accion, setAccion] = useState<'dar' | 'quitar'>('dar');
   const [base, setBase] = useState('cliente');
   const [temas, setTemas] = useState<string[]>([]);
   const [detalle, setDetalle] = useState('');
@@ -21,7 +21,9 @@ export function PermisoEnLote({ count, ids, accionInicial = 'dar', onClose, onLi
   const listo = detalle.trim() && (accion === 'quitar' || (base && temas.length && confirmo));
   const ir = async () => {
     try {
+      setProgreso('Revisando contactos…');
       const todos = await ids();
+      if (todos.length !== count) throw new Error('La cantidad de contactos cambió. Actualizá la selección antes de continuar.');
       const suma: Record<string, number> = {};
       for (let i = 0; i < todos.length; i += 500) {
         setProgreso(`${n(Math.min(i + 500, todos.length))} de ${n(todos.length)}…`);
@@ -32,6 +34,7 @@ export function PermisoEnLote({ count, ids, accionInicial = 'dar', onClose, onLi
         ? [`${n(suma.con_permiso ?? 0)} con permiso`, suma.ya_tenia && `${n(suma.ya_tenia)} ya lo tenían`, suma.suprimido && `${n(suma.suprimido)} en la supresión`,
           suma.en_pausa && `${n(suma.en_pausa)} en pausa`, suma.sin_email && `${n(suma.sin_email)} sin mail`]
         : [`${n(suma.sin_permiso ?? 0)} quedaron sin permiso`, suma.no_tenian && `${n(suma.no_tenian)} no lo tenían`];
+      if (suma.no_visible) partes.push(`${n(suma.no_visible)} sin acceso`);
       toast(partes.filter(Boolean).join(' · '));
       onListo();
     } catch (e) { setProgreso(''); toast((e as Error).message, true); }
@@ -45,10 +48,10 @@ export function PermisoEnLote({ count, ids, accionInicial = 'dar', onClose, onLi
       {!o && !op.error && <Cargando chico />}
       {op.error && <div className="muted">{op.error}</div>}
       {o && <div className="stack" style={{ gap: 10 }}>
-        <div className="row" style={{ gap: 6 }}>
+        {!soloDar && <div className="row" style={{ gap: 6 }}>
           <button type="button" className={`chip${accion === 'dar' ? ' on' : ''}`} onClick={() => setAccion('dar')}>Dar permiso</button>
           <button type="button" className={`chip${accion === 'quitar' ? ' on' : ''}`} onClick={() => setAccion('quitar')}>Sacar permiso</button>
-        </div>
+        </div>}
         {accion === 'dar' && <>
           <label className="field">Cómo lo dieron (base del permiso)
             <Select className="input" value={base} onChange={(e) => setBase(e.target.value)}>

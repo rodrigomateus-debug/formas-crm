@@ -30,3 +30,12 @@ for (const e of ev) {
   if ((w.outcome && w.outcome !== 'ok') || m.error || w.wallTimeMs > 25000)
     console.log(new Date(e.timestamp ?? m.startTime ?? 0).toISOString(), w.event?.cron, w.outcome, 'wall', w.wallTimeMs, 'cpu', w.cpuTimeMs, 'tipo', m.type, 'err', String(m.error ?? '').slice(0, 60).replace(/[\w.+-]+@[\w.-]+/g, '<mail>'));
 }
+
+const ts = ev.map(e => e.timestamp).filter(Boolean).sort((a,b)=>a-b);
+console.log('rango', new Date(ts[0]).toISOString(), new Date(ts.at(-1)).toISOString());
+const msgs = {};
+for (const e of ev) { const er = String(e.$metadata?.error ?? ''); if (/D1_ERROR/.test(er)) { const k = er.replace(/^.*?(D1_ERROR)/, '$1').replace(/[\w.+-]+@[\w.-]+/g,'<mail>').slice(0, 220); msgs[k] = (msgs[k] ?? 0) + 1; } }
+console.log(msgs);
+const porHora = {};
+for (const e of ev) if (/D1_ERROR/.test(String(e.$metadata?.error ?? ''))) { const h = new Date(e.timestamp).toISOString().slice(0, 15) + '0'; porHora[h] = (porHora[h] ?? 0) + 1; }
+console.log(porHora);

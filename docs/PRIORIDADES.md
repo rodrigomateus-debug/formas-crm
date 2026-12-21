@@ -36,6 +36,25 @@ Total: la suma de las tres; el objetivo, la suma de los cargados, diciendo cuál
 Quién ve qué: Dirección y quien no es de Ventas, las unidades enteras y el total; la gerencia, su unidad entera; una vendedora,
 lo suyo y lo de quienes atiende (`duenosVistos`) en sus unidades.
 
+Forma de la pantalla (20/12, Ro eligió la opción A, «barra de ritmo», `web/prioridades/src/Plata.tsx`): hoy arriba en grande;
+el mes con una barra contra el objetivo, la proyección punteada y la marca «▏» de dónde tendría que ir hoy; 7 días y cobrar ·
+facturar lado a lado (tocando cobrar se abren los pedidos); vendedoras con barras. En Total, una barra por unidad. Los números
+van abreviados en castellano (`$ 114,6 M`, `$ 1.790 M`, nunca «B»; `$ 950 mil`) y tocándolos se ven enteros. Flechas ▲ ▼ con
+color, nunca color solo.
+
+Contra el año pasado (20/12, Ro: «mismo período YTD año anterior y mismo mes año anterior en pesos IPC y un toggle en dólar
+MEP», `ventasComparar.ts`):
+- El Hub no tiene los pedidos del año pasado: la corrida de Finnegans (`scripts/pedidos-totales.mjs`, `ventasPorDia`) manda la
+  venta de cada unidad por día (talonario PEDVTASTP / PEDVTAFP / PEDVTANE, fecha del pedido, sin IVA, sin anulados) en
+  `ventas` y se guarda en la tabla `ventas_dia` (migración 0182). Cada corrida reemplaza los días que trae: la de cada hora, 120
+  días; la diaria, desde 2023. Las dos puntas de la comparación salen de esa tabla.
+- El mes del 1.° a hoy y el año del 1/1 a hoy, contra los mismos días del año anterior.
+- Pesos de hoy: cada mes × IPC del último mes publicado / IPC de ese mes (inflación mensual del INDEC de ArgentinaDatos);
+  los meses sin IPC todavía cuentan como el último. Dólar MEP: cada día con su cotización «bolsa» de ArgentinaDatos (o la
+  última anterior). Los índices se guardan en settings `indices_plata` y se piden cada 12 horas; si falla, sigue lo guardado.
+- Botón Pesos / Dólar MEP (se recuerda): en dólares, lo del mes y de hoy va con la última cotización del MEP.
+- Solo a quien ve la unidad entera (la tabla no separa por vendedora). El total, cuando las tres unidades tienen datos.
+
 No se guarda nada aparte: los ítems se arman al pedirlos.
 
 ## Semáforo

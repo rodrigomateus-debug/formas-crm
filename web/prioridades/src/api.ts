@@ -16,7 +16,12 @@ export interface BloquePlata {
   semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
   cobrar: Montos; facturar: Montos;
   vendedoras?: Array<{ id: number | null; nombre: string; venta: number; pedidos: number }>;
+  comparar?: Comparar;
 }
+// Contra el año anterior (src/worker/ventasComparar.ts): pesos, pesos del último IPC y dólar MEP de cada día.
+export interface Medida { ars: number; ipc: number | null; usd: number | null; pedidos: number }
+export interface Comparacion { actual: Medida; anterior: Medida; desde: string; hasta: string; desde_anterior: string; hasta_anterior: string }
+export interface Comparar { mes: Comparacion; anio: Comparacion }
 export interface Plata {
   de: string; al: string; mes: string; dia: number; dias_mes: number; habiles: { pasados: number; mes: number };
   unidades: BloquePlata[];
@@ -25,7 +30,9 @@ export interface Plata {
     mes: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; venta_con_objetivo: number; sin_objetivo: string[]; ritmo: number | null };
     semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
     cobrar: { total: number; n: number }; facturar: { total: number; n: number };
+    comparar?: Comparar;
   };
+  indices: null | { ipc_hasta: string | null; mep: { valor: number; fecha: string } | null };
 }
 export async function http<T>(metodo: 'GET' | 'POST', ruta: string, cuerpo?: unknown): Promise<T> {
   const res = await fetch(`/api${ruta}`, {

@@ -131,7 +131,10 @@ export const BANDEJA_TOOLS: Tool[] = [
     description: 'Pestaña «Plata» de Prioridades, por unidad de negocio (Formas Shop primero, Corporate, NoEstrés) y el total: venta del mes (pedidos de '
       + 'Finnegans sin IVA, cantidad y ticket), objetivo del mes de Finnegans y lo exigible a hoy con semáforo (solo a quien ve la unidad entera), '
       + 'a qué ritmo cerraría el mes, últimos 7 días contra los 7 anteriores con la estimación de los próximos 7, por cobrar y por facturar con '
-      + 'los pedidos más grandes y, en Formas Shop, la venta del mes por vendedora. Dirección ve todo; la gerencia, su unidad; una vendedora, lo suyo. '
+      + 'los pedidos más grandes y, en Formas Shop, la venta del mes por vendedora. A quien ve la unidad entera, además `comparar`: el mes y el año a hoy '
+      + 'contra los mismos días del año anterior (venta de Finnegans por día), en pesos (`ars`), en pesos del último IPC publicado (`ipc`) y en dólar '
+      + 'MEP de cada día (`usd`); `indices` dice hasta qué mes hay IPC y la última cotización del MEP. '
+      + 'Dirección ve todo; la gerencia, su unidad; una vendedora, lo suyo. '
       + 'Lado comercial y administradores.',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },

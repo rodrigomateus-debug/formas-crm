@@ -588,10 +588,23 @@ export async function nombresDeEmpresa(db: D1Database, opciones?: string[]) {
 // El mail para mandarle el pedido al proveedor o impresor (Rodrigo 17/12/2026: «agreguemos un mail de contacto para que el
 // mail automático vaya dirigido a ese proveedor o impresor»): «Mail para Producción» de la empresa y, si no tiene, el
 // primer contacto con mail (el principal primero) y después el mail de la empresa. `al`: el alias de la empresa.
+//
+// Salud del Hub (21/12/2026): con el OR entre las dos direcciones de la asociación, SQLite recorría TODOS los contactos por
+// cada proveedor (y leía el mail de cada uno): la lista de Proveedores tardaba 20-30 s y dejaba al Hub entero sin contestar
+// mientras tanto (la prueba de humo fallaba en Recorridos, la pantalla siguiente). Ahora arranca por las asociaciones de la
+// empresa, de un lado y del otro (índices associations_from y associations_to), y busca cada contacto por su id.
 export const mailDeEmpresaSql = (al: string) => `COALESCE(NULLIF(TRIM(json_extract(${al}.props, '$.mail_produccion')), ''),
-  (SELECT json_extract(c.props, '$.email') FROM associations x JOIN records c ON c.archived = 0 AND c.object_type = 'contact'
-    AND COALESCE(json_extract(c.props, '$.email'), '') != '' AND ((x.from_id = ${al}.id AND c.id = x.to_id) OR (x.to_id = ${al}.id AND c.id = x.from_id))
-    ORDER BY x.is_primary DESC, x.created_at LIMIT 1),
+  (SELECT m.email FROM (
+      SELECT json_extract(c.props, '$.email') AS email, x.is_primary AS principal, x.created_at AS desde
+        FROM associations x CROSS JOIN records c ON c.id = x.to_id
+        WHERE x.from_id = ${al}.id AND x.to_type = 'contact' AND c.archived = 0 AND c.object_type = 'contact'
+          AND COALESCE(json_extract(c.props, '$.email'), '') != ''
+      UNION ALL
+      SELECT json_extract(c.props, '$.email'), x.is_primary, x.created_at
+        FROM associations x CROSS JOIN records c ON c.id = x.from_id
+        WHERE x.to_id = ${al}.id AND x.from_type = 'contact' AND c.archived = 0 AND c.object_type = 'contact'
+          AND COALESCE(json_extract(c.props, '$.email'), '') != '') m
+    ORDER BY m.principal DESC, m.desde LIMIT 1),
   NULLIF(TRIM(json_extract(${al}.props, '$.email')), ''))`;
 
 const MAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

@@ -24,7 +24,7 @@ export const TAREAS_AUTO_TOOLS: Tool[] = [
   {
     name: 'tareas_automaticas_revisar',
     description: 'Administradores: corre ahora la revisión que el Hub hace cada hora. Cierra las «Post-entrega» donde el comercial ya registró el contacto con el cliente '
-      + 'y las «Completar datos para facturar» que ya no tienen nada pendiente. En las demás actualiza lo que falta. Devuelve cuántas cerró.',
+      + 'y las «Completar datos para facturar» que ya no tienen nada pendiente. En las demás actualiza lo que falta. También pasa a «Por hacer» las tareas en «Stand by» que ya llegaron a su fecha. Devuelve cuántas cerró y cuántas volvieron.',
     ver: admin,
     inputSchema: { type: 'object', properties: {} },
     run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/tareas-automaticas/revisar'),

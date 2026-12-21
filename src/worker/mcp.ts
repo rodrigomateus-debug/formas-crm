@@ -260,7 +260,7 @@ const TOOLS: Tool[] = [
         subject: { type: 'string' }, body: { type: 'string' }, due_at: { type: 'string' }, owner_id: { type: 'integer' },
         record_ids: IDS, priority: { type: 'string', enum: ['none', 'low', 'medium', 'high'] },
         task_type: { type: 'string', enum: ['todo', 'call', 'email', 'whatsapp', 'meeting'] },
-        status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'COMPLETED'] },
+        status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'STANDBY', 'COMPLETED'] },
         colaboradores: { type: 'array', items: { type: 'integer' }, description: 'ids de usuarios que colaboran, además del responsable' },
         sumar_contacto: { type: 'boolean', description: 'Si la tarea va a un pedido, negocio o empresa sin contacto, suma su contacto principal (como la pantalla). Por defecto sí; false para no sumarlo.' },
       },
@@ -323,11 +323,11 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'update_activity',
-    description: 'Cambia una actividad o tarea: completar (status COMPLETED), reprogramar (due_at), editar texto, reasignar (owner_id) o borrar (archived true).',
+    description: 'Cambia una actividad o tarea: completar (status COMPLETED), reprogramar (due_at), editar texto, reasignar (owner_id) o borrar (archived true). status STANDBY = «Stand by» (el cliente no contestó): vence de nuevo en 7 días a las 9 (o en el due_at que mandes) y ese día vuelve sola a NOT_STARTED para reintentar. WAITING = «En espera» (algo nuestro o de un tercero).',
     inputSchema: {
       type: 'object',
       properties: {
-        id: { type: 'integer' }, status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'COMPLETED'] }, due_at: { type: 'string' },
+        id: { type: 'integer' }, status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'STANDBY', 'COMPLETED'] }, due_at: { type: 'string' },
         subject: { type: 'string' }, body: { type: 'string' }, owner_id: { type: 'integer' }, archived: { type: 'boolean' }, record_ids: IDS,
         colaboradores: { type: 'array', items: { type: 'integer' }, description: 'tareas: la lista completa de colaboradores (reemplaza la anterior)' },
       },

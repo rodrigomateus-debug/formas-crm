@@ -2,6 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { esMarketing } from './alcance';
 import { idDeToken } from './envio';
+import { vistaPrevia, type Plantilla } from './plantillas';
 
 // Email marketing, parte 7 (docs/EMAIL-MARKETING.md): aperturas y clics, medidos por el propio Hub (Rodrigo eligió esto el
 // 21/12/2026 en lugar de prender el seguimiento de SES: los links no pasan por un dominio de Amazon y se pueden separar los
@@ -158,6 +159,12 @@ export const PIXEL = Uint8Array.from(atob('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAAL
 // ---------- Las métricas de una campaña ----------
 
 const sinUtm = (u: string) => { try { const x = new URL(u); for (const k of [...x.searchParams.keys()]) if (k.startsWith('utm_')) x.searchParams.delete(k); return x.toString(); } catch { return u; } };
+// La clave de un link para juntar sus clics y ubicarlo en el mail (mapa de calor): el destino sin UTM, y los catálogos por
+// su documento (cada persona tiene su propio link de catálogo). Igual que claveLink en web/src/pages/CampanaMetricas.tsx.
+export function claveLink(u: string) {
+  const cat = /\/d\/mk\/c\/[^/]+\/(\d+)(?:[?#]|$)/.exec(u);
+  return cat ? `catalogo:${cat[1]}` : sinUtm(u);
+}
 
 export async function metricasCampana(db: D1Database, ctx: Ctx, id: number) {
   if (!puedeVer(ctx.user)) throw new HttpError(403, 'Las campañas son de Marketing y los administradores.');
@@ -181,10 +188,10 @@ export async function metricasCampana(db: D1Database, ctx: Ctx, id: number) {
   ]);
   const escaner = await db.prepare("SELECT COUNT(*) AS c FROM mk_interacciones WHERE campana_id = ? AND origen = 'escaner'").bind(id).first<{ c: number }>();
   // Un mismo link puede aparecer con distinto n si el mail cambia por persona (bloques condicionales): se juntan por destino.
-  const porDestino = new Map<string, { url: string; n: number; clics: number; personas: number }>();
+  const porDestino = new Map<string, { clave: string; url: string; n: number; clics: number; personas: number }>();
   for (const l of links.results) {
-    const k = sinUtm(l.url);
-    const x = porDestino.get(k) ?? { url: k, n: l.n, clics: 0, personas: 0 };
+    const k = claveLink(l.url);
+    const x = porDestino.get(k) ?? { clave: k, url: sinUtm(l.url), n: l.n, clics: 0, personas: 0 };
     x.clics += l.clics; x.personas += l.personas; x.n = Math.min(x.n, l.n);
     porDestino.set(k, x);
   }
@@ -226,4 +233,17 @@ export async function quienesCampana(db: D1Database, ctx: Ctx, id: number, q: { 
     ORDER BY ${que === 'sin_abrir' ? 'v.id' : que === 'clic' ? 'v.clic_at' : 'v.abierto_at'} LIMIT ${limite}`).bind(id)
     .all<{ envio_id: number; email: string; contact_id: number | null; name: string | null; comercial: string | null; abierto_at: string | null; clic_at: string | null; clics: number; links: string }>();
   return { quienes: results.map((x) => ({ ...x, links: (JSON.parse(x.links || '[]') as string[]).map(sinUtm) })) };
+}
+
+// El mail de la campaña para el mapa de calor: como en la vista previa con datos de ejemplo (todo lo condicional a la vista),
+// con los links de catálogo marcados para poder ubicarlos. Los clics se cruzan en la pantalla por claveLink.
+export async function mapaCampana(db: D1Database, ctx: Ctx, origin: string, id: number) {
+  if (!puedeVer(ctx.user)) throw new HttpError(403, 'Las campañas son de Marketing y los administradores.');
+  const c = await db.prepare('SELECT asunto, preheader, bloques FROM mk_campanas WHERE id = ? AND archivado_at IS NULL').bind(id)
+    .first<{ asunto: string; preheader: string; bloques: string }>();
+  if (!c) throw new HttpError(404, 'No existe esa campaña.');
+  let bloques: unknown[] = [];
+  try { bloques = JSON.parse(c.bloques); } catch { /* sin bloques */ }
+  const v = await vistaPrevia(db, ctx, origin, { asunto: c.asunto, preheader: c.preheader, bloques: bloques as Plantilla['bloques'], catalogos_marcados: true });
+  return { html: v.html };
 }

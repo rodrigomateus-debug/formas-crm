@@ -148,6 +148,12 @@ test('campañas: aperturas y clics propios del Hub, sin antivirus, con métricas
     assert.ok(m.descartados_antivirus >= 2, JSON.stringify(m));
     assert.deepEqual(m.links.map((l) => [l.url, l.clics, l.personas]), [['https://formas.shop/presupuesto', 2, 1]]);
     assert.ok(m.por_hora.length >= 1);
+    assert.equal(m.links[0].clave, 'https://formas.shop/presupuesto');
+    // El mail del mapa de calor: con los dos links (para ubicarlos en la pantalla), solo para Marketing y Admin.
+    assert.equal((await call('GET', `/marketing/campanas/${id}/mapa`, undefined, { 'x-dev-user': olga.email })).status, 403);
+    const mapa = (await call('GET', `/marketing/campanas/${id}/mapa`, undefined, E)).data;
+    assert.match(mapa.html, /formas\.shop\/presupuesto/);
+    assert.match(mapa.html, /formas\.shop\/catalogo/);
 
     const q = (await call('GET', `/marketing/campanas/${id}/quienes?que=clic`, undefined, E)).data.quienes;
     assert.equal(q.length, 1);

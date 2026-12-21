@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition,
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, esMarketing, esOperaciones, ladoComercial, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
+  http, qs, useMeta, esVentas, esMarketing, esOperaciones, ladoComercial, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, fmtDate, fmtHaceDias, fmtFechaCorta, diasDesde, FECHAS_HACE_DIAS, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
   type Activity, type CrmRecord, type Filter, type ObjectType, unidadesDe, unidadDeEmpresa, origenUnidad, unidadDeEquipo, type UnidadKey,
   soloMira, SIN_CREAR_PEDIDOS,
 } from '../lib';
@@ -821,12 +821,16 @@ function EditCell({ type, record, col, onSaved, display, tip }: { type: ObjectTy
     : type === 'order' && col === 'hs_pipeline_stage' && record.props[col] ? <EtapaPedido value={record.props[col]} label={formatValue(meta, type, col, record.props[col], record.props)} />
     : col === 'unidad_de_negocio' && unidadesDe(meta, 'order', record.props).length ? <Unidades keys={unidadesDe(meta, 'order', record.props)} />
     : (type === 'contact' || type === 'company') && col === PROP_ANTERIORES ? <AnterioresCelda value={record.props[col]} />
+    // «Última compra»: los días que pasaron primero y la fecha abreviada al lado, en gris; la completa al pasar el mouse.
+    : type === 'company' && FECHAS_HACE_DIAS.has(col) && diasDesde(record.props[col]) != null
+      ? <span className="hace-dias"><span>{fmtHaceDias(record.props[col])}</span> <span className="muted">· {fmtFechaCorta(record.props[col])}</span></span>
     : prop?.type === 'owner' && record.props[col] ? <UserChip id={record.props[col]} />
     : prop?.type === 'phone' && record.props[col] ? <WhatsAppLink phone={record.props[col]} />
     : formatValue(meta, type, col, record.props[col], record.props) || <span className="muted">—</span>;
   // Montos abreviados en la celda; la cifra exacta, al pasar el mouse.
   const exact = prop?.type === 'currency' && record.props[col] != null && record.props[col] !== ''
-    ? fmtMoneyExact(record.props[col], col.endsWith('_usd') ? 'USD' : record.props.deal_currency_code ?? record.props.hs_currency_code) : tip || undefined;
+    ? fmtMoneyExact(record.props[col], col.endsWith('_usd') ? 'USD' : record.props.deal_currency_code ?? record.props.hs_currency_code)
+    : type === 'company' && FECHAS_HACE_DIAS.has(col) && record.props[col] ? fmtDate(record.props[col]) : tip || undefined;
   if ((col === 'estado_cliente' || col === 'estado_propio') && record.props[col]) return <td><EstadoCliente value={String(record.props[col])} /></td>;
   if (col === 'estado_entrega' && record.props[col]) return <td title={record.props.falta_entregar ? `Falta: ${record.props.falta_entregar}` : undefined}><EstadoEntrega value={record.props[col]} /></td>;
   // Números y montos alineados a la derecha, como en la tabla del Design System.

@@ -135,3 +135,43 @@ test('tareas: colaboradores, relaciones, tablero y conversación', async () => {
   const nota = (await call('POST', '/activities', { type: 'note', body: 'hola', links: [pedido.id] })).data;
   assert.equal((await call('GET', `/tasks/${nota.id}`)).status, 404);
 });
+
+// «Stand by» (21/12/2026): el cliente no contestó. Vence de nuevo en 7 días a las 9 (12 UTC), se anota en meta.standby y la
+// revisión de cada hora la devuelve a «Por hacer» cuando llega la fecha.
+test('tareas: stand by vence en 7 días y vuelve sola a Por hacer', async (t) => {
+  const res = await call('POST', '/activities', { type: 'task', subject: `standby-${RUN}`, due_at: new Date().toISOString() });
+  assert.equal(res.status, 201);
+  const id = res.data.id;
+  t.after(() => call('DELETE', `/activities/${id}`));
+
+  const sb = await call('PATCH', `/activities/${id}`, { status: 'STANDBY' });
+  assert.equal(sb.status, 200);
+  assert.equal(sb.data.status, 'STANDBY');
+  const hoy = new Date().toISOString().slice(0, 10);
+  assert.equal(sb.data.due_at, new Date(Date.parse(`${hoy}T12:00:00Z`) + 7 * 86_400_000).toISOString());
+  assert.equal(sb.data.meta.standby.veces, 1);
+
+  // Otro cambio estando en stand by no corre la fecha ni suma una vez.
+  const otro = await call('PATCH', `/activities/${id}`, { status: 'STANDBY', priority: 'high' });
+  assert.equal(otro.data.due_at, sb.data.due_at);
+  assert.equal(otro.data.meta.standby.veces, 1);
+
+  // Con la fecha cumplida, la revisión la pasa a «Por hacer».
+  await call('PATCH', `/activities/${id}`, { due_at: new Date(Date.now() - 60_000).toISOString() });
+  const rev = await call('POST', '/tareas-automaticas/revisar');
+  assert.equal(rev.status, 200);
+  assert.ok(rev.data.standby_vueltas >= 1);
+  const vuelta = await call('GET', `/activities/${id}`);
+  assert.equal(vuelta.data.status, 'NOT_STARTED');
+  assert.ok(vuelta.data.meta.standby.volvio);
+
+  // La segunda vez que no contesta, se cuenta.
+  const segunda = await call('PATCH', `/activities/${id}`, { status: 'STANDBY' });
+  assert.equal(segunda.data.meta.standby.veces, 2);
+
+  // Con una fecha elegida, se respeta.
+  await call('PATCH', `/activities/${id}`, { status: 'NOT_STARTED' });
+  const fecha = new Date(Date.now() + 3 * 86_400_000).toISOString();
+  const elegida = await call('PATCH', `/activities/${id}`, { status: 'STANDBY', due_at: fecha });
+  assert.equal(elegida.data.due_at, fecha);
+});

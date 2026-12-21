@@ -21,6 +21,7 @@ import { MARKETING_TOOLS } from './marketingMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
 import { CRONOGRAMA_TOOLS } from './cronogramaMcp';
+import { hoyBsAs } from './cronograma';
 import { DEPOSITO_TOOLS } from './depositoMcp';
 import { CONFIGURACION_TOOLS } from './configuracionMcp';
 import { FICHA_TOOLS } from './fichaMcp';
@@ -76,6 +77,9 @@ interface Tool {
   run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
 }
 
+// Días desde una fecha AAAA-MM-DD hasta hoy en Buenos Aires (cronograma.ts, hoyBsAs), por día calendario.
+const diasDesdeFecha = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)
+  ? Math.round((Date.parse(hoyBsAs()) - Date.parse(v.slice(0, 10))) / 86_400_000) : null);
 const link = (base: string, type: string, id: number) => `${base}/${type === 'company' ? 'companies' : `${type}s`}/${id}`;
 
 function slim(base: string, r: ReturnType<typeof rowToRecord>, props?: string[]) {
@@ -260,7 +264,7 @@ const TOOLS: Tool[] = [
         subject: { type: 'string' }, body: { type: 'string' }, due_at: { type: 'string' }, owner_id: { type: 'integer' },
         record_ids: IDS, priority: { type: 'string', enum: ['none', 'low', 'medium', 'high'] },
         task_type: { type: 'string', enum: ['todo', 'call', 'email', 'whatsapp', 'meeting'] },
-        status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'COMPLETED'] },
+        status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'STANDBY', 'COMPLETED'] },
         colaboradores: { type: 'array', items: { type: 'integer' }, description: 'ids de usuarios que colaboran, además del responsable' },
         sumar_contacto: { type: 'boolean', description: 'Si la tarea va a un pedido, negocio o empresa sin contacto, suma su contacto principal (como la pantalla). Por defecto sí; false para no sumarlo.' },
       },
@@ -323,11 +327,11 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'update_activity',
-    description: 'Cambia una actividad o tarea: completar (status COMPLETED), reprogramar (due_at), editar texto, reasignar (owner_id) o borrar (archived true).',
+    description: 'Cambia una actividad o tarea: completar (status COMPLETED), reprogramar (due_at), editar texto, reasignar (owner_id) o borrar (archived true). status STANDBY = «Stand by» (el cliente no contestó): vence de nuevo en 7 días a las 9 (o en el due_at que mandes) y ese día vuelve sola a NOT_STARTED para reintentar. WAITING = «En espera» (algo nuestro o de un tercero).',
     inputSchema: {
       type: 'object',
       properties: {
-        id: { type: 'integer' }, status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'COMPLETED'] }, due_at: { type: 'string' },
+        id: { type: 'integer' }, status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'STANDBY', 'COMPLETED'] }, due_at: { type: 'string' },
         subject: { type: 'string' }, body: { type: 'string' }, owner_id: { type: 'integer' }, archived: { type: 'boolean' }, record_ids: IDS,
         colaboradores: { type: 'array', items: { type: 'integer' }, description: 'tareas: la lista completa de colaboradores (reemplaza la anterior)' },
       },
@@ -544,7 +548,8 @@ const TOOLS: Tool[] = [
         'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
       return {
         cliente: { ...slim(base, rec, ['domain', 'owner_id', 'industry', 'city', 'cuit', 'razon_social', 'tipo_de_empresa_cotizacion', 'hs_ideal_customer_profile', 'notes_last_contacted']), tipo: row.object_type },
-        compras: row.object_type === 'company' && p.estado_cliente ? Object.fromEntries(COMPRAS.map((k) => [k, p[k] ?? null]))
+        // dias_desde_ultima_compra: lo mismo que muestra la columna «Última compra» de Empresas («hace 18 d · 3 dic»).
+        compras: row.object_type === 'company' && p.estado_cliente ? { ...Object.fromEntries(COMPRAS.map((k) => [k, p[k] ?? null])), dias_desde_ultima_compra: diasDesdeFecha(p.fecha_ultima_compra) }
           : 'Sin compras registradas en Finnegans para esta empresa (o la empresa todavía no cruza con un cliente de Finnegans).',
         contactos: assoc.contact.slice(0, 15).map((c) => ({ id: c.id, name: c.name, cargo: c.props.jobtitle ?? null, email: c.props.email ?? null, telefono: c.props.mobilephone ?? c.props.phone ?? null, url: link(base, 'contact', c.id) })),
         negocios_abiertos: deals.filter((d) => d.abierto),

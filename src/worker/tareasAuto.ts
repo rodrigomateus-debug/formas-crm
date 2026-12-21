@@ -32,6 +32,17 @@ export async function cerrarPostEntregaContactadas(db: D1Database, ahora = new D
   return r.meta.changes ?? 0;
 }
 
+// «Stand by» (21/12/2026): las tareas que quedaron así porque el cliente no contestó vuelven a «Por hacer» el día que
+// vencen (activities.ts, STANDBY_DIAS), para volver a intentar. Usa el índice activities_tasks (type, status, …).
+export const SQL_VOLVER_STANDBY = `UPDATE activities SET status = 'NOT_STARTED', updated_at = ?1,
+      meta = json_set(COALESCE(meta, '{}'), '$.standby.volvio', ?1)
+    WHERE type = 'task' AND status = 'STANDBY' AND archived = 0 AND due_at <= ?1`;
+
+export async function volverDeStandby(db: D1Database, ahora = new Date()) {
+  const r = await db.prepare(SQL_VOLVER_STANDBY).bind(ahora.toISOString()).run();
+  return r.meta.changes ?? 0;
+}
+
 // «Completar datos para facturar»: se vuelve a mirar el negocio. Si ya no falta nada, la tarea queda hecha; si falta menos
 // que antes, la tarea dice solo lo que falta.
 export async function revisarDatosFacturar(db: D1Database, ctx: Ctx) {
@@ -58,7 +69,8 @@ export async function revisarTareasAutomaticas(env: Env, ahora = new Date()) {
   const ctx = { ...(await systemCtx(env)), source: 'automatización', sourceDetail: 'Tareas automáticas' };
   const post_entrega_cerradas = await cerrarPostEntregaContactadas(env.DB, ahora);
   const facturar = await revisarDatosFacturar(env.DB, ctx);
-  return { post_entrega_cerradas, facturar_cerradas: facturar.cerradas, facturar_actualizadas: facturar.actualizadas };
+  const standby_vueltas = await volverDeStandby(env.DB, ahora);
+  return { post_entrega_cerradas, standby_vueltas, facturar_cerradas: facturar.cerradas, facturar_actualizadas: facturar.actualizadas };
 }
 
 // Cuántas tareas dejó cada automatización: total, abiertas, vencidas, hechas y las que se cerraron solas. Las que vinieron de
@@ -66,6 +78,7 @@ export async function revisarTareasAutomaticas(env: Env, ahora = new Date()) {
 const TIPO = `CASE
   WHEN a.source = 'hubspot' THEN 'hubspot'
   WHEN a.external_id LIKE 'postentrega:%' THEN 'post_entrega'
+  WHEN a.external_id LIKE 'fotosresena:%' THEN 'fotos_resena'
   WHEN a.external_id LIKE 'facturar:%' THEN 'datos_para_facturar'
   WHEN a.source = 'documentos' THEN 'documentos'
   WHEN a.id IN (SELECT tarea_id FROM referidos WHERE tarea_id IS NOT NULL UNION SELECT agradecer_tarea_id FROM referidos WHERE agradecer_tarea_id IS NOT NULL) THEN 'referidos'
@@ -75,6 +88,7 @@ END`;
 
 export const TIPOS_AUTOMATICOS: Record<string, string> = {
   post_entrega: 'Post-entrega: al pasar un pedido a Entregado, para su comercial, a los 3 días. Se cierra sola cuando registra el contacto con el cliente.',
+  fotos_resena: 'Pedir fotos y reseña: al pasar a Entregado un pedido de las unidades configuradas (Formas Shop), para posventa (Lara), a los 7 días. Se completa a mano; si el cliente no contesta, va a «Stand by».',
   datos_para_facturar: 'Completar datos para facturar: al ganar un negocio sin empresa, CUIT o razón social, para su comercial, al día hábil siguiente. Se cierra sola al completarlos.',
   documentos: 'Documentos: cuando alguien abre un PDF con seguimiento («Contactar» para el comercial o «Asignar» para el jefe del equipo).',
   referidos: 'Referidos: «Contactar a…» al cargar un referido y «Agradecerle a…» al ganar su negocio.',

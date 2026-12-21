@@ -1,0 +1,115 @@
+// El menú y las listas no deben pedirle a D1 todas las vistas de todos los módulos al navegar.
+// Se simulan los registros para que la prueba sea igual con una base vacía o llena.
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+
+const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
+let browser;
+try { browser = await chromium.launch(); } catch (e) { if (process.env.CI) throw e; }
+after(async () => { await browser?.close(); });
+const opciones = browser ? {} : { skip: 'sin Chromium' };
+const rutas = ['/api/tasks', '/api/remitos/revisar/cuantos', '/api/facturacion/bandeja/cuantos'];
+
+test('navegar respeta los contadores, la vista elegida y las fotos que se ven', opciones, async () => {
+  const p = await browser.newPage({ viewport: { width: 1440, height: 800 } });
+  p.setDefaultTimeout(15000);
+  const errores = [];
+  p.on('pageerror', (e) => errores.push(e.message));
+  const contadores = [], listas = [], fotos = [];
+  p.on('request', (req) => {
+    const { pathname } = new URL(req.url());
+    if (rutas.includes(pathname)) contadores.push(pathname);
+  });
+  const contactos = Array.from({ length: 50 }, (_, i) => ({
+    id: 101 + i, type: 'contact', name: `Prueba ${i}`, props: { email: `fila${i}@example.test` },
+  }));
+  await p.route('**/api/avatar/*', (r) => {
+    fotos.push(decodeURIComponent(r.request().url()).split('/').pop());
+    return r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>' });
+  });
+  await p.route('**/api/views/*', (r) => r.fulfill({ json: [] }));
+  await p.route('**/api/records/*?*', (r) => {
+    const tipo = new URL(r.request().url()).pathname.split('/').pop();
+    listas.push(tipo);
+    const results = tipo === 'contact' ? contactos : [];
+    return r.fulfill({ json: { results, total: results.length } });
+  });
+
+  try {
+    await p.goto(CRM + '/contacts?view=table');
+    const tabla = p.locator('.table-wrap[aria-busy="false"]');
+    await tabla.locator('tbody tr').nth(49).waitFor({ state: 'attached' });
+    // Superar la espera de la antigua precarga automática de las demás pestañas.
+    await p.waitForTimeout(1650);
+    assert.ok(fotos.includes('fila0@example.test'), 'se carga la foto visible');
+    assert.ok(!fotos.includes('fila49@example.test'), 'no se adelanta a la última fila');
+    await tabla.locator('tbody tr').last().scrollIntoViewIfNeeded();
+    await p.waitForFunction(() => document.querySelector('tbody tr:last-child .avatar img')?.naturalWidth > 0);
+    assert.ok(fotos.includes('fila49@example.test'));
+    const check = tabla.locator('tbody tr').last().getByRole('checkbox');
+    await check.check();
+    assert.equal(await check.isChecked(), true);
+    await check.uncheck();
+    assert.equal(await check.isChecked(), false);
+    for (const [path, titulo] of [['companies', 'Empresas'], ['deals', 'Negocios'], ['orders', 'Pedidos']]) {
+      await p.locator(`nav a[href="/${path}"]`).click();
+      await p.locator('h1', { hasText: titulo }).waitFor();
+      await tabla.waitFor();
+      await p.waitForTimeout(500);
+    }
+    assert.deepEqual(listas, ['contact', 'company', 'deal', 'order']);
+    assert.deepEqual(contadores.sort(), [...rutas].sort());
+    assert.deepEqual(errores, []);
+  } finally { await p.close(); }
+});
+
+test('si D1 devuelve 429 al contador, la lista sigue disponible y el menú no reintenta en ráfaga', opciones, async () => {
+  const p = await browser.newPage();
+  p.setDefaultTimeout(15000);
+  try {
+    let veces = 0;
+    await p.route('**/api/tasks?*', (r) => {
+      veces++;
+      return r.fulfill({ status: 429, json: { reintentar: true, error: 'Base ocupada' } });
+    });
+    await p.goto(CRM + '/deals?view=table');
+    await p.locator('.table-wrap[aria-busy="false"]').waitFor();
+    await p.waitForTimeout(2000);
+    assert.equal(veces, 1);
+    assert.equal(await p.locator('.aviso-guardando').count(), 0);
+    assert.ok(await p.locator('input[aria-label="Buscar"]').isEditable());
+  } finally { await p.close(); }
+});
+
+test('Destinos corta la ubicación automática si deja de avanzar o D1 se ocupa', opciones, async () => {
+  const p = await browser.newPage();
+  p.setDefaultTimeout(15000);
+  let lotes = 0, lecturas = 0;
+  try {
+    await p.route('**/api/recorridos/libreta', async (r) => {
+      const res = await r.fetch();
+      const datos = await res.json();
+      datos.resumen.sin_buscar = 5;
+      lecturas++;
+      await r.fulfill({ json: datos });
+    });
+    await p.route('**/api/recorridos/libreta/mapa', (r) => {
+      lotes++;
+      return lotes <= 2 ? r.fulfill({ json: { pendientes: 4 } })
+        : r.fulfill({ status: 429, json: { reintentar: true, error: 'Base ocupada' } });
+    });
+    await p.goto(CRM + '/recorridos?tab=destinos');
+    await p.locator('.ds-pag-cuenta').waitFor();
+    await p.waitForTimeout(1000);
+    assert.equal(lotes, 2, 'dos respuestas seguidas con los mismos pendientes');
+    assert.equal(lecturas, 2, 'la actualización de la libreta no reinicia el ciclo');
+    const respuesta = p.waitForResponse((res) => res.url().endsWith('/libreta/mapa') && res.status() === 429);
+    await p.reload();
+    await respuesta;
+    await p.waitForTimeout(500);
+    assert.equal(lotes, 3);
+    assert.equal(await p.evaluate(() => localStorage.getItem('crm:fila-cambios')), null);
+    assert.equal(await p.locator('.aviso-guardando').count(), 0);
+  } finally { await p.close(); }
+});

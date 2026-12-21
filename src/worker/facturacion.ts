@@ -602,17 +602,17 @@ export interface ItemBandeja { id: number | string; record_id: number; pedido: s
 const HISTORIAL_MAX = 1000;
 const diaOk = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
 
-export async function bandeja(env: Env, ctx: Ctx, opts: { desde?: unknown; hasta?: unknown; sinHistorial?: boolean } = {}) {
-  const u = ctx.user;
-  if (u.role === 'viewer' && !apruebaFacturas(env, u)) throw new HttpError(403, 'No tenés acceso a la facturación.');
+// La bandeja y su contador usan las mismas 300 solicitudes, antes de filtrar por persona.
+// Resolver «es suyo» en SQL evita hasta dos consultas por pedido para una gerencia.
+// Sin propietario, solo se la mostramos a quien la pidió o a quien puede ver todas.
+function pendientesBandeja(env: Env, u: User) {
   const aprueba = apruebaFacturas(env, u);
   const todas = aprueba || u.role === 'admin' || !!u.agente_facturacion;
+  const visible = todas ? '1' : `(f.solicitada_por = ${Number(u.id)} OR (r.owner_id IS NOT NULL AND ${suyoSql('r', u)}))`;
   const desde = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const { results } = await env.DB.prepare(`SELECT f.*, r.name AS pedido_nombre, r.owner_id AS pedido_owner, r.props AS pedido_props,
-      us.name AS solicitante_nombre, b.titulo AS bloqueo_titulo, b.responsable AS bloqueo_responsable
-    FROM facturaciones f JOIN records r ON r.id = f.record_id LEFT JOIN users us ON us.id = f.solicitada_por
-    LEFT JOIN facturacion_bloqueos b ON b.id = f.bloqueo_id AND b.resuelto_at IS NULL
-    WHERE (f.estado NOT IN ('emitida', 'cancelada', 'error') OR (f.estado = 'error' AND f.cerrada_at >= ?))
+  const sql = `SELECT f.id, f.estado, f.bloqueo_id, ${visible} AS visible
+    FROM facturaciones f JOIN records r ON r.id = f.record_id
+    WHERE f.estado NOT IN ('emitida', 'cancelada') AND (f.estado <> 'error' OR f.cerrada_at >= ?)
       -- Un error que ya quedó atrás (después se pidió de nuevo, o el pedido se facturó) no se muestra (15/12/2026: el 32096
       -- figuraba «No se pudo facturar» aunque la factura había salido en la solicitud siguiente; 17/12/2026: el 32087 se
       -- terminó de facturar a mano en Finnegans y seguía en «Con error»). Facturado: tiene factura adjunta o Finnegans dice
@@ -620,16 +620,25 @@ export async function bandeja(env: Env, ctx: Ctx, opts: { desde?: unknown; hasta
       AND NOT (f.estado = 'error' AND (EXISTS (SELECT 1 FROM facturaciones g WHERE g.record_id = f.record_id AND g.id > f.id)
         OR EXISTS (SELECT 1 FROM files x WHERE x.record_id = f.record_id AND x.kind = 'factura')
         OR COALESCE(CAST(json_extract(r.props, '$.importe_por_facturar') AS REAL), 1) <= 0))
-    ORDER BY f.id DESC LIMIT 300`).bind(desde)
-    .all<FacturacionRow & { pedido_nombre: string; pedido_owner: number | null; pedido_props: string; solicitante_nombre: string | null; bloqueo_titulo: string | null; bloqueo_responsable: string | null }>();
+    ORDER BY f.id DESC LIMIT 300`;
+  return { sql, desde, todas, aprueba };
+}
+
+export async function bandeja(env: Env, ctx: Ctx, opts: { desde?: unknown; hasta?: unknown } = {}) {
+  const u = ctx.user;
+  if (u.role === 'viewer') throw new HttpError(403, 'No tenés acceso a la facturación.');
+  const { sql, desde, todas, aprueba } = pendientesBandeja(env, u);
+  const { results } = await env.DB.prepare(`SELECT f.*, r.name AS pedido_nombre, r.props AS pedido_props,
+      us.name AS solicitante_nombre, b.titulo AS bloqueo_titulo, b.responsable AS bloqueo_responsable
+    FROM (${sql}) pendientes JOIN facturaciones f ON f.id = pendientes.id
+    JOIN records r ON r.id = f.record_id LEFT JOIN users us ON us.id = f.solicitada_por
+    LEFT JOIN facturacion_bloqueos b ON b.id = f.bloqueo_id AND b.resuelto_at IS NULL
+    WHERE pendientes.visible ORDER BY f.id DESC`).bind(desde)
+    .all<FacturacionRow & { pedido_nombre: string; pedido_props: string; solicitante_nombre: string | null; bloqueo_titulo: string | null; bloqueo_responsable: string | null }>();
   const quienes = await quienesAprueban(env);
   const otrosAprueban = quienes.filter((q) => q.id !== u.id).map((q) => q.name.split(' ')[0]);
   const items: ItemBandeja[] = [];
   for (const f of results) {
-    const mio = f.solicitada_por === u.id;
-    const suyo = !todas && !mio ? f.pedido_owner != null && (await esSuyo(env.DB, u, { id: f.record_id, owner_id: f.pedido_owner })) : true;
-    if (!todas && !mio && !suyo) continue;
-    const puedeContestar = u.role !== 'viewer' && (aprueba || mio || suyo);
     const pregunta = f.estado === 'con_preguntas' ? json<{ texto: string; error?: boolean }>(f.pregunta) : null;
     const prop = json<{ tabla?: Record<string, unknown>; avisos?: string[]; traba_nueva?: { titulo: string } | null }>(f.propuesta);
     const tabla = prop?.tabla ?? {};
@@ -641,7 +650,7 @@ export async function bandeja(env: Env, ctx: Ctx, opts: { desde?: unknown; hasta
       pelota = aprueba ? (prop?.traba_nueva ? `Te toca aprobar · traba nueva: ${prop.traba_nueva.titulo}` : 'Te toca aprobar')
         : `Esperando la aprobación${otrosAprueban.length ? ` de ${otrosAprueban.join(' o ')}` : ''}`;
     } else if (f.estado === 'con_preguntas') {
-      grupo = puedeContestar ? 'me_toca' : 'aprobacion';
+      grupo = 'me_toca';
       pelota = pregunta?.error ? `No se pudo facturar: ${preguntaCorta(pregunta.texto.replace(/^No se pudo facturar:\s*/, ''))}` : `Te pregunta: ${preguntaCorta(pregunta?.texto ?? '')}`;
     } else {
       grupo = 'agente';
@@ -661,7 +670,7 @@ export async function bandeja(env: Env, ctx: Ctx, opts: { desde?: unknown; hasta
   }
   const orden: Record<GrupoBandeja, number> = { me_toca: 0, error: 1, en_espera: 2, aprobacion: 3, agente: 4, emitidas: 5 };
   items.sort((a, b) => orden[a.grupo] - orden[b.grupo] || a.desde.localeCompare(b.desde));
-  const hist = opts.sinHistorial ? { items: [], total: 0 } : await historialEmitidas(env, ctx, todas, { desde: diaOk(opts.desde), hasta: diaOk(opts.hasta) });
+  const hist = await historialEmitidas(env, ctx, todas, { desde: diaOk(opts.desde), hasta: diaOk(opts.hasta) });
   items.push(...hist.items);
   const cuantos = Object.fromEntries(GRUPOS_BANDEJA.map((g) => [g, items.filter((i) => i.grupo === g).length])) as Record<GrupoBandeja, number>;
   cuantos.emitidas = hist.total;
@@ -704,9 +713,14 @@ async function historialEmitidas(env: Env, ctx: Ctx, todas: boolean, rango: { de
   return { items, total: total?.n ?? items.length };
 }
 
-// Solo el número de «Te toca», para el menú (sin el historial de emitidas, que no hace falta y cuesta consultas).
+// Una sola consulta, sin traer propuestas, comprobantes, nombres ni historial para pintar un número.
 export async function bandejaCuantos(env: Env, ctx: Ctx) {
-  try { return { me_toca: (await bandeja(env, ctx, { sinHistorial: true })).me_toca }; } catch { return { me_toca: 0 }; }
+  if (ctx.user.role === 'viewer') return { me_toca: 0 };
+  const { sql, desde, aprueba } = pendientesBandeja(env, ctx.user);
+  const total = await env.DB.prepare(`SELECT COUNT(*) AS n FROM (${sql}) pendientes
+    WHERE visible AND bloqueo_id IS NULL AND (estado = 'con_preguntas' OR (estado = 'para_aprobar' AND ?))`)
+    .bind(desde, Number(aprueba)).first<number>('n');
+  return { me_toca: total ?? 0 };
 }
 
 // Aprobar varias de una (en la pantalla): cada una con su huella, solo las que no tienen nada que frene. Usa la misma

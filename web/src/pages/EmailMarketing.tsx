@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, Icon, fmtDate, Cargando, AvisoError, useMeta, useToast, useAsync, useDebounced, recordUrl, esMarketing } from '../lib';
 import { Modal } from '../components';
 import { Select } from '../Select';
 import { parseCsv } from './Import';
 import { SegmentosPanel } from './Segmentos';
-import { PlantillasPanel } from './Plantillas';
+import { importarConRecarga } from '../recargaVersion';
 import { EnvioPanel } from './Envio';
 import { CampanasPanel } from './Campanas';
 import { PermisoPorDefecto } from './PermisoLote';
@@ -210,6 +210,8 @@ function Historial({ m, onClose }: { m: Marketing; onClose: () => void }) {
 interface Supresion { filas: Array<{ email: string; motivo: string; fuente: string; detalle: string | null; at: string; quien: string | null; contact_id: number | null }>;
   totales: Record<string, number>; total: number }
 
+const PlantillasPanel = lazy(importarConRecarga(async () => ({ default: (await import('./Plantillas')).PlantillasPanel })));
+
 export default function EmailMarketingPage() {
   const [sp, setSp] = useSearchParams();
   const t = sp.get('t');
@@ -230,7 +232,7 @@ export default function EmailMarketingPage() {
         {tab('supresion', 'Supresión')}
         {tab('envio', 'Envío')}
       </div>
-      {pestana === 'segmentos' ? <SegmentosPanel /> : pestana === 'campanas' ? <CampanasPanel /> : pestana === 'plantillas' ? <PlantillasPanel /> : pestana === 'envio' ? <EnvioPanel /> : <SupresionPanel />}
+      {pestana === 'segmentos' ? <SegmentosPanel /> : pestana === 'campanas' ? <CampanasPanel /> : pestana === 'plantillas' ? <Suspense fallback={<Cargando />}><PlantillasPanel /></Suspense> : pestana === 'envio' ? <EnvioPanel /> : <SupresionPanel />}
     </div>
   );
 }

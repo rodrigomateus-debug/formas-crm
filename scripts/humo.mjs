@@ -56,6 +56,16 @@ if (!fallas.length) {
     page.on('response', (r) => {
       if (r.status() >= 500 && r.url().startsWith(`${base}/api/`)) problemas.push(`La API contestó ${r.status()} en ${new URL(r.url()).pathname}`);
     });
+    // Para saber POR QUÉ tarda (el log es público: solo los dos primeros tramos de la ruta, sin ids ni nombres).
+    const pedidos = new Map();
+    const corta = (u) => { const x = new URL(u); return x.pathname.split('/').slice(0, 4).map((t) => (/\d|\./.test(t) ? '…' : t)).join('/'); };
+    page.on('request', (q) => { if (q.url().startsWith(`${base}/api/`)) pedidos.set(q, { ruta: corta(q.url()), desde: Date.now(), ms: null }); });
+    const fin = (q) => { const x = pedidos.get(q); if (x && x.ms == null) x.ms = Date.now() - x.desde; };
+    page.on('requestfinished', fin);
+    page.on('requestfailed', fin);
+    const inicio = Date.now();
+    const lentos = () => [...pedidos.values()].map((x) => ({ ...x, ms: x.ms ?? Date.now() - x.desde, sigue: x.ms == null }))
+      .sort((a, b) => b.ms - a.ms).slice(0, 4).map((x) => `${x.ruta} ${(x.ms / 1000).toFixed(1)} s${x.sigue ? ' (sin respuesta)' : ''}`).join(', ');
     try {
       await page.goto(`${base}${ruta}`, { waitUntil: 'domcontentloaded', timeout: ESPERA_MS });
       // Que se dibuje algo más que la animación de carga.
@@ -68,11 +78,21 @@ if (!fallas.length) {
       if (/\/login/.test(new URL(page.url()).pathname)) problemas.push('Mandó a la pantalla de ingreso (el token no alcanzó)');
       if (await page.getByText('Algo falló en esta pantalla').count()) problemas.push('Se rompió al dibujarse («Algo falló en esta pantalla»)');
     } catch (e) {
-      problemas.push(`No terminó de cargar en ${ESPERA_MS / 1000} s (${e.message.split('\n')[0]})`);
+      const como = await page.evaluate(() => {
+        const t = document.getElementById('root')?.innerText ?? '';
+        return `${/Abriendo Formas Hub/.test(t) ? 'seguía en «Abriendo Formas Hub»' : /Cargando/.test(t) ? 'seguía «Cargando…»' : 'texto'} (${t.trim().length} letras)`;
+      }, null).catch(() => 'la página no contestó');
+      problemas.push(`No terminó de cargar en ${ESPERA_MS / 1000} s (${e.message.split('\n')[0]}); ${como}; API más lentas: ${lentos() || 'ninguna'}`);
+    }
+    const ms = Date.now() - inicio;
+    if (process.env.HUMO_DETALLE) {
+      const g = {};
+      for (const x of pedidos.values()) { const k = x.ruta.split('/').slice(0, 3).join('/'); g[k] ??= [0, 0, 0]; g[k][0]++; if (x.ms == null) g[k][1]++; else g[k][2] = Math.max(g[k][2], x.ms); }
+      console.log(`   ${ruta}: ` + Object.entries(g).map(([k, [n, sin, max]]) => `${k} ×${n}${sin ? ` (${sin} sin respuesta)` : ''} máx ${(max / 1000).toFixed(1)} s`).join(' · '));
     }
     abiertas++;
     if (problemas.length) fallo(ruta, [...new Set(problemas)].join(' · '));
-    else console.log(`✓ ${ruta}`);
+    else console.log(`✓ ${ruta} (${(ms / 1000).toFixed(1)} s${ms > 10_000 ? `; API más lentas: ${lentos()}` : ''})`);
     await page.close();
   }
   await navegador.close();

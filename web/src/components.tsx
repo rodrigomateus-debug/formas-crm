@@ -12,6 +12,17 @@ import { PdvPicker } from './PdvPicker';
 
 // Las empresas muestran el favicon de su dominio y los contactos la foto de su mail, como en HubSpot; los usuarios, la
 // de su cuenta de Google (`photo`). Si no hay, las iniciales.
+// Cada avatar del CRM pasa por la autenticación en D1. El lazy nativo anticipa muchas filas.
+// Esperar a que entre en la zona visible de su tabla, con un pequeño margen para el desplazamiento.
+const observarAvatar = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entradas, observer) => {
+  for (const entrada of entradas) {
+    const img = entrada.target as HTMLImageElement;
+    if (!entrada.isIntersecting || !img.isConnected || !img.dataset.src) continue;
+    observer.unobserve(img);
+    img.src = img.dataset.src;
+  }
+}, { rootMargin: '80px' });
+
 const sinImagen = new Set<string>();
 export function Avatar({ name, type, size, domain, email, photo }: { name: string; type?: ObjectType; size?: 'lg' | 'sm' | 'xs'; domain?: string | null; email?: string | null; photo?: string | null }) {
   const src = photo ? photo
@@ -19,10 +30,19 @@ export function Avatar({ name, type, size, domain, email, photo }: { name: strin
     : type === 'contact' && email ? `/api/avatar/${encodeURIComponent(String(email).trim().toLowerCase())}` : '';
   const [failed, setFailed] = useState(() => !src || sinImagen.has(src));
   useEffect(() => { setFailed(!src || sinImagen.has(src)); }, [src]);
+  const diferir = !!observarAvatar && !photo && !!src;
+  const imagen = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const img = imagen.current;
+    if (!img || !diferir || failed) return;
+    observarAvatar!.observe(img);
+    return () => observarAvatar!.unobserve(img);
+  }, [src, diferir, failed]);
   const cls = `avatar ${type && type !== 'contact' ? type : ''} ${size ?? ''}`;
   if (!failed) {
     // Las fotos de Google (lh3.googleusercontent.com) a veces no cargan si el pedido lleva de qué página viene.
-    return <span className={`${cls} ${type === 'company' && !photo ? 'logo' : 'photo'}`}><img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => { sinImagen.add(src); setFailed(true); }} /></span>;
+    return <span className={`${cls} ${type === 'company' && !photo ? 'logo' : 'photo'}`}><img key={src} ref={imagen}
+      src={diferir ? undefined : src} data-src={diferir ? src : undefined} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => { sinImagen.add(src); setFailed(true); }} /></span>;
   }
   return <span className={cls}>{initials(name)}</span>;
 }

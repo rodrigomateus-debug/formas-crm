@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { http, Icon, useMeta } from './lib';
+import { useLocation } from 'react-router-dom';
+import { http, leerContador, versionCambios, Icon, useMeta } from './lib';
 
 // Menú lateral a gusto de cada uno (pedido de Rodrigo del 15/12/2026; servidor: src/worker/menu.ts).
 // Al lado del nombre de cada grupo (CRM, Operaciones, Recursos, Reportes) hay un ícono: abre la lista de las secciones de ese
@@ -11,6 +12,38 @@ import { http, Icon, useMeta } from './lib';
 export interface PrefGrupo { orden: string[]; ocultos: string[] }
 export type PrefMenu = Record<string, PrefGrupo>;
 export interface ItemMenu { clave: string; nombre: string; el: ReactNode }
+
+// Cada contador se monta solo si el perfil y las preferencias lo muestran. Su respuesta
+// redibuja el número, sin volver a dibujar la lista o el tablero que está abierto.
+const CONTADORES = {
+  tareas: '/tasks?due=today&limit=0',
+  entregas: '/remitos/revisar/cuantos',
+  facturacion: '/facturacion/bandeja/cuantos',
+};
+export function ContadorMenu({ tipo }: { tipo: keyof typeof CONTADORES }) {
+  const { pathname } = useLocation();
+  const { meta } = useMeta();
+  const [n, setN] = useState(0);
+  const ultima = useRef<{ usuario: number; cambio: number; hora: number }>();
+  useEffect(() => {
+    // Dar prioridad a la pantalla y no acumular lecturas al recorrer varias secciones seguidas.
+    const timer = window.setTimeout(() => {
+      const anterior = ultima.current;
+      const consulta = { usuario: meta.me.id, cambio: versionCambios(), hora: Date.now() };
+      if (anterior && anterior.usuario === consulta.usuario && anterior.cambio === consulta.cambio
+        && consulta.hora - anterior.hora < 30_000) return;
+      ultima.current = consulta;
+      leerContador(CONTADORES[tipo]).then((valor) => {
+        if (ultima.current === consulta) setN(valor);
+      }).catch(() => { /* conservar el último número si la base está ocupada */ });
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [pathname, tipo, meta.me.id]);
+  if (!n) return null;
+  return tipo === 'facturacion'
+    ? <span className="count badge" title={`${n} te toca${n === 1 ? '' : 'n'}`}>{n}</span>
+    : <span className="count">{n}</span>;
+}
 
 // Las secciones en el orden de cada uno: las que no ordenó (nuevas), al final, como vienen.
 export function ordenar<T extends { clave: string }>(items: T[], pref?: PrefGrupo): T[] {

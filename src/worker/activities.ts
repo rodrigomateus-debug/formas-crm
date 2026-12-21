@@ -290,9 +290,15 @@ export async function listTasks(db: D1Database, ctx: Ctx, q: TaskQuery) {
   if (q.q) { where.push('(a.subject LIKE ? OR a.body LIKE ?)'); binds.push(likeContiene(q.q), likeContiene(q.q)); }
   if (q.record) { where.push('a.id IN (SELECT activity_id FROM activity_links WHERE record_id = ?)'); binds.push(q.record); }
   const limit = Math.min(q.limit ?? 100, 500);
+  const contar = db.prepare(`SELECT COUNT(*) AS n FROM activities a WHERE ${where.join(' AND ')}`).bind(...binds);
+  // El contador del menú pide limit=0. No ordenar ni armar las tareas, sus vínculos y sus conversaciones.
+  if (limit === 0) {
+    const total = await contar.first<number>('n');
+    return { results: [], total: total ?? 0, today_end: end.toISOString(), today_start: start.toISOString() };
+  }
   const [list, count] = await db.batch([
     db.prepare(`${SELECT_ACTIVITY} WHERE ${where.join(' AND ')} ORDER BY ${ordenTareas(q.orden, q.dir)} LIMIT ${limit} OFFSET ${q.offset ?? 0}`).bind(...binds),
-    db.prepare(`SELECT COUNT(*) AS n FROM activities a WHERE ${where.join(' AND ')}`).bind(...binds),
+    contar,
   ]);
   const rows = (list.results as unknown as Array<ActivityRow & { links: string | null }>).map(shape);
   const extra = await resumenTareas(db, ctx.user.id, rows.map((r) => r.id));

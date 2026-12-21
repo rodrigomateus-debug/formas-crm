@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Link } from 'react-router-dom';
-import { http, useMeta, useToast, Icon, fmtRelative, Cargando, whatsappUrl, recordUrl } from '../lib';
+import { http, ubicarDestinosDeFondo, useMeta, useToast, Icon, fmtRelative, Cargando, whatsappUrl, recordUrl } from '../lib';
 import { Avatar, InfoTip, Modal, RecordPicker } from '../components';
 import { Select } from '../Select';
 import { lindo } from './Cronograma';
@@ -99,24 +99,38 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
   const [verTodos, setVerTodos] = useState(false);   // la lista y el mapa con todos, no solo los más visitados
   const [ia, setIa] = useState<{ corriendo: boolean; corregidos: number; dudosos: number; pendientes: number; google: boolean } | null>(null);
   const frenar = useRef(false);
-  const buscandoMapa = useRef(false);
+  const [buscandoMapa, setBuscandoMapa] = useState(false);
 
   useEffect(() => {
     let vivo = true;
     http<Datos>('GET', '/recorridos/libreta').then((d) => { if (vivo) setDatos(d); }, (e) => toast((e as Error).message, true));
     return () => { vivo = false; };
   }, [v, toast]);
-  // Las direcciones que nunca se buscaron en el mapa se buscan de fondo, de a pocas (el buscador pide 1 por segundo).
+  // Si falla el geocodificador, D1 sigue devolviendo la misma cantidad de direcciones pendientes.
+  // Cortar cuando no hay progreso y al salir de Destinos. No reiniciar con cada actualización parcial.
+  const faltanPuntos = !!datos?.resumen.sin_buscar;
   useEffect(() => {
-    if (!datos?.resumen.sin_buscar || buscandoMapa.current) return;
-    buscandoMapa.current = true;
-    (async () => {
-      try { for (let i = 0; i < 60; i++) { const r = await http<{ pendientes: number }>('POST', '/recorridos/libreta/mapa'); if (!r.pendientes) break; if (i % 3 === 2) setV((x) => x + 1); } }
-      catch { /* se intenta la próxima vez */ }
-      buscandoMapa.current = false;
-      setV((x) => x + 1);
+    if (!faltanPuntos) return;
+    let activo = true;
+    setBuscandoMapa(true);
+    void (async () => {
+      let anterior = Infinity;
+      try {
+        for (let i = 0; i < 60 && activo; i++) {
+          const r = await ubicarDestinosDeFondo();
+          if (!activo || !r || r.pendientes >= anterior) break;
+          anterior = r.pendientes;
+          if (!anterior) break;
+          if (i % 3 === 2) setV((x) => x + 1);
+        }
+      } catch { /* se intenta al volver a la pantalla */ }
+      if (activo) {
+        setBuscandoMapa(false);
+        if (anterior < Infinity) setV((x) => x + 1);
+      }
     })();
-  }, [datos?.resumen.sin_buscar]);
+    return () => { activo = false; };
+  }, [faltanPuntos]);
 
   const organiza = !!datos?.organiza;
   const recargar = () => setV((x) => x + 1);
@@ -326,7 +340,7 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
           {enfocado ? (
             <FichaMapa d={enfocado} organiza={organiza} ubicando={ubicando?.id === enfocado.id} onUbicar={(lat, lng) => setUbicando({ id: enfocado.id, lat, lng })}
               onGuardar={guardarPunto} onCancelar={() => setUbicando(null)} onEditar={() => setEditando(enfocado)} />
-          ) : datos.resumen.sin_buscar > 0 ? <p className="small muted ds-ficha">Buscando {datos.resumen.sin_buscar} direcciones en el mapa…</p> : null}
+          ) : datos.resumen.sin_buscar > 0 ? <p className="small muted ds-ficha">{buscandoMapa ? `Buscando ${datos.resumen.sin_buscar} direcciones en el mapa…` : 'Quedaron direcciones por ubicar. Se volverá a intentar al abrir Destinos.'}</p> : null}
           {mostrados.length > TOPE && (
             <p className="small muted ds-mapa-tope">{mapaTope ? `En el mapa: los ${TOPE} más visitados.` : `En el mapa: los ${mostrados.length}.`}{' '}
               <button type="button" className="cr-link" onClick={() => setVerTodos(!verTodos)}>{mapaTope ? 'Ver todos' : 'Solo los más visitados'}</button>

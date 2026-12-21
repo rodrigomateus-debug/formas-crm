@@ -77,6 +77,7 @@ test('facturación: bandeja con la pelota, aprobar en lote y conector', async ()
   assert.equal(bv.items.find((i) => i.id === limpia.id).lote, null);
   assert.equal(bv.items.find((i) => i.id === conPregunta.id).grupo, 'me_toca');
   assert.equal(bv.puede_aprobar, false);
+  assert.equal((await api('GET', '/facturacion/bandeja/cuantos')).data.me_toca, bv.me_toca);
   assert.equal((await api('POST', '/facturacion/aprobar-lote', { items: [{ id: limpia.id, huella: pLimpia.huella }] })).status, 403);
   // Desde Claude, lo mismo, filtrado por grupo.
   const mv = (await mcpVend('facturacion_bandeja', { grupo: 'me_toca' })).structuredContent;
@@ -84,6 +85,8 @@ test('facturación: bandeja con la pelota, aprobar en lote y conector', async ()
   // Otra vendedora no ve las de Vera.
   como(otra);
   assert.ok(!(await api('GET', '/facturacion/bandeja')).data.items.some((i) => i.id === limpia.id));
+
+  assert.equal((await api('GET', '/facturacion/bandeja/cuantos')).data.me_toca, 0);
 
   // Aprobar en lote: la limpia sale; la que tiene un aviso no (hay que mirarla en el pedido).
   como(null);

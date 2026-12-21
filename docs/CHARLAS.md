@@ -17,7 +17,10 @@ la ayudamos. Al terminar, el resumen en bullets le llega por mail a quien sigue 
 
 1. El día y la hora configurados (por defecto, lunes a las 9) le llega el aviso «Tu charla de la semana está lista» en la
    campanita (y por mail, si tiene los avisos por mail).
-2. Entra a **Charla semanal** (barra lateral; en el celular, en el menú del avatar). Ve los temas, cada uno con su sección.
+2. Entra a **Charla semanal** (barra lateral; en el celular, en el menú del avatar). Ve los temas agrupados (lo que prometió, próximos
+   cierres, en riesgo…), cada grupo con su total y cada negocio con su monto. Al costado, siempre a la vista, el estado con
+   **Empezar la charla** (en el celular, fijo abajo) y **lo que quedó de la anterior**: lo que se guardó, con lo que se
+   cumplió y lo que no (un cierre que ya venció con el negocio abierto, una tarea vencida sin hacer).
 3. Toca **Empezar la charla** y se abre una **ventana grande** (`web/src/CharlaLlamada.tsx`) con la asistente (una chica
    animada con vincha, en `web/public/asistente/`: dos videos cortos en loop, uno en reposo que parpadea y otro que habla
    mientras habla la IA; un aro verde late cuando la escucha), los temas que va a preguntar y lo
@@ -50,6 +53,9 @@ Lo que ella tiene de propietaria, en este orden (hasta 8 temas con datos, más l
 2. **Próximos cierres** (hasta 4): negocios abiertos con fecha de cierre en los próximos 30 días, lo de más plata primero.
 3. **Negocios en riesgo** (hasta 2): con la fecha de cierre vencida, sin actividad hace 14 días o más o 21 días o más en la
    etapa. Lo de más plata primero.
+   Un **prospecto** quieto no es un tema: sin monto y antes de la cotización (etapa con menos de 35 % de probabilidad). Van
+   todos juntos en «Prospectos quietos», que se despliega, y la IA no pregunta por ellos (21/12/2026: ocupaban casi la mitad de
+   la charla). Se calculan al abrir la pantalla mientras la charla no empezó (`prospectosQuietos`), no se guardan en la agenda.
 4. **Clientes que dejaron de comprar** (hasta 2): empresas con 2 pedidos o más suyos en los últimos dos años que no piden
    hace 90 días o más y el doble de lo que tardaban entre pedidos, sin un negocio abierto. Las que más compraron primero.
 5. **Cuenta para crecer** (1): de sus mejores clientes del año que compró en los últimos 6 meses.
@@ -126,7 +132,7 @@ Una sola vez:
   y avisa (`avisos`, tipo `charla`). Una charla «en curso» hace más de una hora sin terminar pasa a `sin_datos`.
 - `web/src/pages/Charla.tsx`: «Mi charla», «Las de todas» y la configuración. La voz usa `@elevenlabs/client` (se carga
   solo al empezar la charla).
-- Pruebas: `test/charlas.test.mjs` (ElevenLabs y Claude simulados).
+- Pruebas: `test/charlas.test.mjs` (ElevenLabs y Claude simulados) y `test/pantalla-charla.test.mjs` (la pantalla, compu y celular).
 
 ## Desde Claude (`src/worker/charlasMcp.ts`)
 

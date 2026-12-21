@@ -162,7 +162,27 @@ const CUENTA_ACTIVA_DIAS = 180;  // una cuenta para crecer compró en los últim
 
 interface NegocioAbierto {
   id: number; name: string; monto: number; moneda: string | null; etapa: string; cierre: string | null; proximo: string | null;
-  entro: string; ultima: string; empresa: string | null; empresa_id: number | null;
+  entro: string; ultima: string; empresa: string | null; empresa_id: number | null; prob: number | null;
+}
+
+// Un prospecto: todavía sin monto y antes de la cotización (en todos los pipelines «Envío de cotización» pide el monto; las
+// etapas de antes tienen menos de 35 %). Si está quieto no ocupa un tema de la charla: va aparte, todos en un renglón
+// (rediseño del 21/12/2026: 4 de los 10 temas de Ro eran contactos de LinkedIn sin monto).
+const PROB_PROSPECTO = 0.35;
+const DIAS_QUIETO = 14;
+export interface Prospecto { id: number; nombre: string; etapa: string; dias: number }
+const esProspecto = (d: { monto: number; prob: number | null }) => !d.monto && d.prob != null && d.prob < PROB_PROSPECTO;
+
+export async function prospectosQuietos(db: D1Database, userId: number, agenda: Tema[], hoy = Date.now()): Promise<Prospecto[]> {
+  const r = await db.prepare(`SELECT r.id, r.name AS nombre, s.label AS etapa, COALESCE(r.last_activity_at, r.updated_at, r.created_at) AS ultima
+      FROM records r JOIN stages s ON s.id = r.stage_id
+      WHERE r.object_type = 'deal' AND r.archived = 0 AND s.is_closed = 0 AND r.owner_id = ? AND COALESCE(r.amount, 0) = 0 AND s.probability < ?
+        AND COALESCE(r.last_activity_at, r.updated_at, r.created_at) <= ?
+      ORDER BY ultima DESC LIMIT 100`).bind(userId, PROB_PROSPECTO, new Date(hoy - DIAS_QUIETO * DIA).toISOString())
+    .all<{ id: number; nombre: string; etapa: string; ultima: string }>();
+  // Una agenda armada antes de este cambio los puede tener como tema: ahí no se repiten.
+  const enAgenda = new Set(agenda.map((t) => t.record_id));
+  return r.results.filter((d) => !enAgenda.has(d.id)).map((d) => ({ id: d.id, nombre: d.nombre, etapa: d.etapa, dias: diasDesde(d.ultima, hoy) ?? 0 }));
 }
 
 // La charla de un gerente comercial (pedido de Rodrigo del 17/12/2026): primero lo que prometió la semana pasada, después los
@@ -180,7 +200,7 @@ export async function armarAgenda(db: D1Database, userId: number, hoy = Date.now
   const fechaPedido = `COALESCE(json_extract(r.props, '$.fecha_pedido'), substr(datetime(r.created_at, '-3 hours'), 1, 10))`;
   const empresaDe = (campo: string) => `(SELECT c.${campo} FROM associations a JOIN records c ON c.id = a.to_id AND c.archived = 0 WHERE a.from_id = r.id AND a.to_type = 'company' LIMIT 1)`;
   const [negocios, tareas, empresas, prometidos] = await db.batch([
-    db.prepare(`SELECT r.id, r.name, COALESCE(r.amount, 0) AS monto, json_extract(r.props, '$.deal_currency_code') AS moneda, s.label AS etapa,
+    db.prepare(`SELECT r.id, r.name, COALESCE(r.amount, 0) AS monto, json_extract(r.props, '$.deal_currency_code') AS moneda, s.label AS etapa, s.probability AS prob,
         json_extract(r.props, '$.closedate') AS cierre, json_extract(r.props, '$.hs_next_step') AS proximo,
         COALESCE(r.stage_entered_at, r.created_at) AS entro, COALESCE(r.last_activity_at, r.updated_at, r.created_at) AS ultima,
         ${empresaDe('name')} AS empresa, ${empresaDe('id')} AS empresa_id
@@ -236,7 +256,7 @@ export async function armarAgenda(db: D1Database, userId: number, hoy = Date.now
   for (const p of prometidos.results as Array<{ record_id: number; fecha: string | null; semana: string }>) {
     const d = abiertos.find((x) => x.id === p.record_id);
     if (!d || usados.has(d.id) || !p.fecha || p.fecha > hoyDia || seguimiento.length >= CUPO.seguimiento) continue;
-    seguimiento.push(negocioTema(d, 'seguimiento', `en la charla del ${diaMes(p.semana)} dijo que cerraba el ${diaMes(p.fecha)}`,
+    seguimiento.push(negocioTema(d, 'seguimiento', `en la charla del ${diaMes(p.semana)} quedó en cerrar el ${diaMes(p.fecha)}`,
       `En la charla anterior me dijiste que «${d.name}»${de(d)} se cerraba el ${diaMes(p.fecha)}. ¿Firmó? Si no, ¿qué pasó y para cuándo lo esperás?`));
   }
 
@@ -247,12 +267,12 @@ export async function armarAgenda(db: D1Database, userId: number, hoy = Date.now
 
   // 3. En riesgo: con la fecha de cierre vencida, quietos hace 14 días o más o 21 días o más en la etapa. Lo de más plata primero.
   const riesgo: Tema[] = [];
-  for (const d of abiertos.filter((x) => !usados.has(x.id) && !cierres.some((t) => t.id === x.id)).sort(porMonto)) {
+  for (const d of abiertos.filter((x) => !usados.has(x.id) && !cierres.some((t) => t.id === x.id) && !esProspecto(x)).sort(porMonto)) {
     const motivos: string[] = [];
     const cierre = cierreDe(d);
     if (cierre && cierre < hoyDia) motivos.push(`la fecha de cierre (${diaMes(cierre)}) ya pasó`);
     const quieto = diasDesde(d.ultima, hoy);
-    if (quieto != null && quieto >= 14) motivos.push(`hace ${quieto} días que no tiene actividad`);
+    if (quieto != null && quieto >= DIAS_QUIETO) motivos.push(`hace ${quieto} días que no tiene actividad`);
     const enEtapa = diasDesde(d.entro, hoy);
     if (enEtapa != null && enEtapa >= 21 && !motivos.length) motivos.push(`lleva ${enEtapa} días en «${d.etapa}»`);
     if (!motivos.length) continue;
@@ -273,13 +293,13 @@ export async function armarAgenda(db: D1Database, userId: number, hoy = Date.now
     if (cadaCuanto != null && !conNegocio.has(e.id) && sinComprar >= Math.max(FRIO_MIN_DIAS, 2 * cadaCuanto)) {
       frios.push({
         n: 0, tipo: 'empresa', seccion: 'cliente_frio', id: e.id, record_id: e.id, nombre: e.name, empresa: null, etapa: null, monto: Math.round(e.total) || null, moneda: 'ARS',
-        detalle: `le compró ${e.n} veces en dos años (más o menos cada ${Math.max(1, Math.round(cadaCuanto / 30))} ${Math.round(cadaCuanto / 30) > 1 ? 'meses' : 'mes'}) y no pide desde ${mesDe(e.ultima, hoyDia)}`,
+        detalle: `compró ${e.n} veces en dos años (más o menos cada ${Math.max(1, Math.round(cadaCuanto / 30))} ${Math.round(cadaCuanto / 30) > 1 ? 'meses' : 'mes'}) y no pide desde ${mesDe(e.ultima, hoyDia)}`,
         pregunta: `${e.name} te compraba seguido y no pide nada desde ${mesDe(e.ultima, hoyDia)}. ¿Sabés por qué? ¿Lo llamamos esta semana?`,
       });
     } else if (e.anio > 0 && sinComprar <= CUENTA_ACTIVA_DIAS) {
       cuentas.push({
         n: 0, tipo: 'empresa', seccion: 'cuenta', id: e.id, record_id: e.id, nombre: e.name, empresa: null, etapa: null, monto: Math.round(e.anio) || null, moneda: 'ARS',
-        detalle: `es de sus mejores clientes del año (${e.n} ${e.n === 1 ? 'pedido' : 'pedidos'} en dos años)`,
+        detalle: `de los mejores clientes del año (${e.n} ${e.n === 1 ? 'pedido' : 'pedidos'} en dos años)`,
         pregunta: `${e.name} es de tus mejores clientes. ¿Qué se viene en su calendario que les podamos ofrecer? ¿Otra área, otra fecha, un kit?`,
       });
     }
@@ -301,7 +321,7 @@ export async function armarAgenda(db: D1Database, userId: number, hoy = Date.now
       detalle: 'clientes o negocios nuevos que todavía no están cargados',
       pregunta: '¿Qué cliente nuevo o qué oportunidad estás trabajando que todavía no está cargada en el Hub?' },
     { n: 0, tipo: 'abierta', seccion: 'ayuda', id: 0, record_id: null, nombre: 'En qué te ayudamos', empresa: null, etapa: null, monto: null, moneda: null,
-      detalle: 'qué le está frenando una venta',
+      detalle: 'qué está frenando una venta',
       pregunta: '¿Qué te está frenando una venta? ¿Precio, muestras, producción, algo que necesites de nosotros?' },
   ];
   return [...elegidos, ...abiertas].map((t, i) => ({ ...t, n: i + 1 }));
@@ -381,6 +401,52 @@ async function forma(db: D1Database, c: CharlaFila) {
   };
 }
 
+// Lo que quedó de la charla anterior (panel del costado): lo que se guardó, y si se cumplió. «falta» es una fecha de cierre
+// que ya llegó con el negocio abierto o una tarea vencida sin hacer; «pendiente», lo que todavía está en fecha.
+export interface Anterior { id: number; semana: string; sin_revisar: number; items: Array<{ tipo: string; texto: string; record_id: number | null; object_type: string | null; registro: string | null; estado: 'hecho' | 'pendiente' | 'falta' }> }
+async function anteriorDe(db: D1Database, c: CharlaFila): Promise<Anterior | null> {
+  const a = await db.prepare("SELECT id, semana FROM charlas WHERE user_id = ? AND semana < ? AND estado IN ('para_revisar', 'revisada') ORDER BY semana DESC LIMIT 1")
+    .bind(c.user_id, c.semana).first<{ id: number; semana: string }>();
+  if (!a) return null;
+  // El resultado de una tarea creada es «tarea <id>» (aplicar, abajo).
+  const r = await db.prepare(`SELECT p.tipo, p.datos, p.estado, p.record_id, r.name AS registro, r.object_type, s.is_closed AS cerrado, t.status AS tarea, t.due_at AS vence, e.label AS etapa
+      FROM charla_propuestas p LEFT JOIN records r ON r.id = p.record_id LEFT JOIN stages s ON s.id = r.stage_id
+        LEFT JOIN stages e ON p.tipo = 'etapa' AND e.id = json_extract(p.datos, '$.stage_id')
+        LEFT JOIN activities t ON p.tipo = 'tarea' AND t.id = CAST(substr(p.resultado, 7) AS INTEGER)
+      WHERE p.charla_id = ? AND p.estado != 'descartada' AND p.tipo != 'nota' ORDER BY p.orden, p.id`).bind(a.id)
+    .all<{ tipo: string; datos: string; estado: string; record_id: number | null; registro: string | null; object_type: string | null; cerrado: number | null; tarea: string | null; vence: string | null; etapa: string | null }>();
+  const hoy = semanaHoy(Date.now());
+  const items: Anterior['items'] = r.results.filter((p) => p.estado === 'aprobada').map((p) => {
+    const d = JSON.parse(p.datos) as Record<string, string | null>;
+    let texto = '', estado: Anterior['items'][number]['estado'] = 'hecho';
+    if (p.tipo === 'cierre') {
+      texto = `Cerrar el ${diaMes(String(d.fecha))}`;
+      estado = p.cerrado ? 'hecho' : String(d.fecha) < hoy ? 'falta' : 'pendiente';
+    } else if (p.tipo === 'tarea') {
+      texto = String(d.titulo ?? '');
+      estado = p.tarea === 'COMPLETED' ? 'hecho' : p.vence && Date.parse(p.vence) < Date.now() ? 'falta' : 'pendiente';
+    } else if (p.tipo === 'proximo_paso') {
+      texto = String(d.texto ?? '');
+      estado = p.cerrado ? 'hecho' : 'pendiente';
+    } else if (p.tipo === 'etapa') texto = p.etapa ? `Pasar a «${p.etapa}»` : 'Cambiar la etapa';
+    else if (p.tipo === 'monto') texto = 'Cambiar el monto';
+    else if (p.tipo === 'tarea_hecha') texto = `Hacer «${d.titulo ?? 'la tarea'}»`;
+    return { tipo: p.tipo, texto, record_id: p.record_id, object_type: p.object_type, registro: p.registro, estado };
+  });
+  // Primero lo que falta, después lo que está en fecha y al final lo hecho.
+  const orden = ['falta', 'pendiente', 'hecho'];
+  items.sort((x, y) => orden.indexOf(x.estado) - orden.indexOf(y.estado));
+  return { id: a.id, semana: a.semana, sin_revisar: r.results.length - items.length, items };
+}
+
+// Lo que se ve al costado y debajo de los temas, además de la charla.
+async function conContexto(db: D1Database, c: CharlaFila) {
+  const [f, anterior, prospectos] = await Promise.all([
+    forma(db, c), anteriorDe(db, c), c.estado === 'pendiente' ? prospectosQuietos(db, c.user_id, JSON.parse(c.agenda) as Tema[]) : Promise.resolve([]),
+  ]);
+  return { ...f, anterior, prospectos };
+}
+
 // La lista: lo propio (y de quienes atiende); los administradores, de todos. Filtros: user_id, semana, estado.
 export async function listarCharlas(db: D1Database, ctx: Ctx, q: { user_id?: string; semana?: string; estado?: string } = {}) {
   const where: string[] = [];
@@ -410,7 +476,7 @@ export async function verCharla(env: Env, ctx: Ctx, id: number, exec?: Exec) {
   const c = await fila(env.DB, id);
   if (!puedeVer(ctx.user, c) && !(await recibeResumen(env.DB, ctx.user, c))) throw new HttpError(403, 'Esa charla es de otra persona.');
   seguirProcesando(env, c, exec);
-  return forma(env.DB, c);
+  return conContexto(env.DB, c);
 }
 
 // Crea la charla de la semana con su agenda, si no existe. Devuelve la fila y si se creó.
@@ -432,7 +498,7 @@ export async function charlaDeLaSemana(env: Env, ctx: Ctx, userId?: number, exec
   const { c } = await asegurarCharla(db, uid, semanaDe());
   seguirProcesando(env, c, exec);
   const cfg = await charlasConfig(db);
-  return { ...(await forma(db, c)), participa: cfg.participantes.includes(uid), configurada: !!cfg.agent_id };
+  return { ...(await conContexto(db, c)), participa: cfg.participantes.includes(uid), configurada: !!cfg.agent_id };
 }
 
 // La tarjeta de Inicio (pedido de Rodrigo del 09/12/2026): a quien participa, su charla de la semana con un botón para
@@ -440,7 +506,9 @@ export async function charlaDeLaSemana(env: Env, ctx: Ctx, userId?: number, exec
 export async function charlaParaInicio(env: Env, ctx: Ctx, exec?: Exec) {
   const cfg = await charlasConfig(env.DB);
   if (!cfg.agent_id || !cfg.participantes.includes(ctx.user.id)) return { mostrar: false as const };
-  const c = await charlaDeLaSemana(env, ctx, ctx.user.id, exec);
+  const { c: f } = await asegurarCharla(env.DB, ctx.user.id, semanaDe());
+  seguirProcesando(env, f, exec);
+  const c = await forma(env.DB, f);
   return {
     mostrar: true as const, id: c.id, estado: c.estado, temas: c.agenda.length,
     pendientes: c.propuestas.filter((p) => p.estado === 'pendiente' || p.estado === 'error').length,

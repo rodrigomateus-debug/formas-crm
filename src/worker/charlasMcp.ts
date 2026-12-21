@@ -29,6 +29,7 @@ export const CHARLAS_TOOLS: Tool[] = [
     name: 'charla',
     description: 'Una charla semanal con todo: la agenda (los temas que pregunta la IA, por sección: lo que prometió, próximos cierres, negocios en riesgo, clientes que dejaron de comprar, '
       + 'cuentas para crecer, oportunidades y en qué la ayudamos), la transcripción, el resumen, lo que se habló en bullets, en qué pidió ayuda, a quién le salió el resumen por mail y las propuestas de cambios con su estado. '
+      + '`prospectos`: los negocios sin cotizar y sin actividad, que no se hablan en la charla. `anterior`: lo que quedó guardado de la charla anterior y si se cumplió (hecho, pendiente en fecha o falta). '
       + 'Con id, esa charla; sin id, la de esta semana del usuario (o de user_id, para un administrador o back office): si todavía no existe, la arma.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'integer' }, user_id: { type: 'integer' } } },

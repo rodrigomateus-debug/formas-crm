@@ -5,6 +5,8 @@
 // Para no llenar la lista de ruido: el mismo error se avisa una sola vez por página abierta, como mucho 10 por página, y
 // no se avisa lo que no es del Hub (extensiones del navegador, «Script error.» de otro sitio, el aviso del ResizeObserver).
 
+import { estaRecargando } from './recargaVersion';
+
 const avisados = new Set<string>();
 const MAXIMO = 10;
 // Tampoco los «sin señal» de lib.tsx: son de la conexión de quien lo usa, no del Hub.
@@ -15,6 +17,8 @@ export function avisarError(error: unknown, extra?: string) {
     const e = error instanceof Error ? error : new Error(typeof error === 'string' ? error : JSON.stringify(error) ?? String(error));
     const mensaje = (e.message || String(error)).slice(0, 500);
     if (!mensaje || RUIDO.test(mensaje)) return;
+    // La página se está recargando por una versión nueva: lo que falle en ese segundo es consecuencia, no un error.
+    if (estaRecargando()) return;
     // Los errores de la API ya los anota el servidor si fueron suyos (500); los demás (permisos, validaciones) son respuestas.
     if ((e as Error & { data?: unknown }).data !== undefined) return;
     const clave = `${location.pathname}|${mensaje}`;

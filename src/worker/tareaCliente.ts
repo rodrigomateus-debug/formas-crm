@@ -94,8 +94,9 @@ export interface ContactoTarea {
 // Se comprueba la visibilidad al elegir y nunca se comparte esta lista entre pedidos o usuarios.
 export async function contactosDirectos(db: D1Database, ids: number[]) {
   if (!ids.length) return new Map<number, Rec>();
-  const { results } = await db.prepare(`SELECT id, object_type, name, props, email, phone, owner_id FROM records
-    WHERE id IN (SELECT value FROM json_each(?)) AND object_type = 'contact' AND archived = 0`)
+  const { results } = await db.prepare(`SELECT r.id, r.object_type, r.name, r.props, r.email, r.phone, r.owner_id
+    FROM json_each(?) j CROSS JOIN records r ON r.id = j.value
+    WHERE r.object_type = 'contact' AND r.archived = 0`)
     .bind(JSON.stringify([...new Set(ids)])).all<Rec>();
   return new Map(results.map((r) => [r.id, r]));
 }

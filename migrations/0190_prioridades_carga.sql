@@ -1,7 +1,3 @@
--- El mismo índice de Tareas sirve si ya está instalada la migración de la lista del Hub.
-CREATE INDEX IF NOT EXISTS activities_tareas_abiertas ON activities(owner_id, due_at)
-  WHERE type = 'task' AND archived = 0 AND status != 'COMPLETED';
-
 -- Solo las conversaciones asignadas donde todavía espera el cliente, en orden de espera.
 CREATE INDEX IF NOT EXISTS darwin_pendientes_respuesta ON darwin_conversaciones(ultima_respuesta_cliente)
   WHERE (asignada_at IS NOT NULL OR asignada_a IS NOT NULL)

@@ -980,7 +980,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   };
   // Al terminar de subir, se abre el primero en el visor para ver que quedó bien.
   const sub = useSubirBocetos('order', recordId, productos, (s) => { cambio(); abrir(s[0], s); });
-  // El logo original de cada producto (logos.ts): el elegido o el principal de la empresa.
+  // El logo original de cada producto (logos.ts): el elegido, o el que se sugiere de la empresa.
   const lg = useLogos('order', recordId, empresas);
   // Se cargó un boceto o un logo desde la conversación del pedido (CargarAdjunto.tsx).
   useCambioArchivos(recordId, () => { bo.reload(); lg.reload(); onCambio?.(); });

@@ -1,5 +1,6 @@
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
+import { equipoInterno } from './alcance';
 import { primaryCompanyId } from './associations';
 import { subirArchivo } from './drive';
 import { copiarLogoElegido } from './logos';
@@ -73,6 +74,27 @@ export async function subirBoceto(env: Env, ctx: Ctx, rec: { id: number; object_
     mime, archivo.size, f.id, f.link, ctx.user.id).first<{ id: number }>();
   await tocarActividad(db, rec.id).run();   // subir un boceto cuenta como actividad
   return (await db.prepare(`SELECT ${COLS} FROM bocetos b WHERE b.id = ?`).bind(row!.id).first<Boceto>())!;
+}
+
+// Un adjunto de la conversación que apunta a Drive (un logo o boceto de antes, usadosAntes.ts) como boceto de un producto: el
+// mismo archivo, sin copiarlo. Queda para aprobar aunque el de antes estuviera aprobado: es otro pedido.
+export async function bocetoDesdeAdjunto(db: D1Database, ctx: Ctx, rec: { id: number; object_type: string },
+  datos: { adjunto_id?: unknown; producto?: string | null; producto_nombre?: string | null; tipo?: string }) {
+  if (!['order', 'deal'].includes(rec.object_type)) throw new HttpError(400, 'Los bocetos van en pedidos o negocios.');
+  // El del chat interno, solo quien lo ve.
+  const a = await db.prepare(`SELECT a.nombre, a.mime, a.size, a.drive_id, a.origen FROM mensaje_adjuntos a JOIN mensajes m ON m.id = a.mensaje_id AND m.borrado_at IS NULL AND (m.interno = 0 OR ?)
+    WHERE a.id = ? AND a.record_id = ? AND a.drive_id IS NOT NULL`).bind(equipoInterno(ctx.user) ? 1 : 0, Number(datos.adjunto_id) || 0, rec.id)
+    .first<{ nombre: string; mime: string; size: number; drive_id: string; origen: string | null }>();
+  if (!a) throw new HttpError(404, 'Ese archivo no está en la conversación.');
+  if (!MIMES.test(a.mime)) throw new HttpError(400, 'El boceto tiene que ser un PDF o una imagen (JPG, PNG, WebP).');
+  const tipo = TIPOS.includes(datos.tipo as (typeof TIPOS)[number]) ? datos.tipo! : (a.mime === 'application/pdf' ? 'tecnico' : 'referencia');
+  const producto = datos.producto?.trim() || null;
+  const deBoceto = a.origen?.match(/^boceto:(\d+)$/)?.[1];
+  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, await siguienteVersion(db, rec.id, producto),
+    a.nombre, a.mime, a.size, a.drive_id, `https://drive.google.com/file/d/${a.drive_id}/view`, deBoceto ? Number(deBoceto) : null, ctx.user.id).first<{ id: number }>();
+  await tocarActividad(db, rec.id).run();
+  return bocetoPorId(db, row!.id);
 }
 
 export async function bocetoPorId(db: D1Database, id: number) {

@@ -129,7 +129,7 @@ export const FICHA_TOOLS: Tool[] = [
   {
     name: 'productos_logo_boceto',
     description: 'Cada producto de un pedido (sin los servicios; una prenda con talles es un producto) con su foto y si ya tiene logo y boceto, '
-      + 'como la lista de «Cargar en un producto» de la conversación: logo elegido, principal (no se eligió y va el de la empresa) o falta; '
+      + 'como la lista de «Cargar en un producto» de la conversación: logo elegido, sugerido (no se eligió; la empresa tiene logos y logo_id es el primero que se sugiere) o falta; '
       + 'boceto aprobado, para_aprobar o falta. `producto` es la clave para logo_cambiar y boceto_cambiar.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: { type: 'number', description: 'Id del pedido' } }, required: ['id'] },
@@ -146,7 +146,7 @@ export const FICHA_TOOLS: Tool[] = [
   },
   {
     name: 'logo_cambiar',
-    description: 'Elegir el logo de un producto de un negocio o pedido (type, id, producto, logo_id; null = el principal; en un pedido sale a '
+    description: 'Elegir el logo de un producto de un negocio o pedido (type, id, producto, logo_id; null = ninguno; en un pedido sale a '
       + 'ClickUp), o cambiar un logo de la empresa (logo_id con etiqueta o principal: true).',
     inputSchema: {
       type: 'object',
@@ -238,15 +238,15 @@ export function logoYBocetoPorProducto(prods: { items?: Renglon[]; grupos?: Reco
     lista.push(p);
   }
   const nombre = (l: LogoRes['logos'][number]) => l.etiqueta || l.nombre.replace(/\.[a-z0-9]+$/i, '');
-  const principal = logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null;
+  const sugerido = logos.logos.find((l) => l.principal) ?? logos.logos[0] ?? null;
   return lista.map(({ claves, ...p }) => {
     const bs = bocetos.bocetos.filter((b) => b.producto != null && claves.includes(b.producto));
     const idElegido = logos.elegidos.find((e) => claves.includes(e.producto))?.logo_id;
     const elegido = idElegido ? logos.logos.find((l) => l.id === idElegido) ?? null : null;
-    const logo = elegido ?? principal;
+    const logo = elegido ?? sugerido;
     return {
       ...p,
-      logo: elegido ? 'elegido' : logo ? 'principal' : 'falta',
+      logo: elegido ? 'elegido' : logo ? 'sugerido' : 'falta',
       logo_id: logo?.id ?? null, logo_nombre: logo ? nombre(logo) : null, logo_curvas: logo?.curvas ?? null,
       boceto: bs.some((b) => b.estado === 'aprobado') ? 'aprobado' : bs.length ? 'para_aprobar' : 'falta',
       bocetos: bs.map((b) => ({ id: b.id, estado: b.estado, tipo: b.tipo, version: b.version })),

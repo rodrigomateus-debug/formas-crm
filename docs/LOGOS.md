@@ -10,7 +10,8 @@ textos convertidos a trazos) en el formato que sea.
   principal, descargar, abrir en Drive, quitar (deja de ofrecerse; el archivo queda en Drive).
 - **Pedido → Productos** y **Negocio → Bocetos**: cada producto tiene su fichita de logo (`LogoProducto`). Un clic abre el
   cuadro para elegir entre los logos de la empresa o «Subir uno nuevo», que lo guarda en la empresa y lo deja elegido para
-  ese producto. Sin elegir, va el principal. Los logos son de la empresa del pedido o negocio: si no tiene, el cuadro pide
+  ese producto. Sin elegir, el producto queda sin logo y se ve cuál
+  se sugiere («+ Logo sugerido: Color»; hasta el 21/12/2026 iba solo el principal). Los logos son de la empresa del pedido o negocio: si no tiene, el cuadro pide
   asociarle una, y al asociarla (o crearla) desde la vista previa o la ficha, los logos se vuelven a pedir enseguida
   (`useLogos` con las empresas asociadas; aviso de Rodrigo del 13/11/2026: seguía diciendo «no tiene empresa» hasta cerrar
   y abrir la vista previa).
@@ -24,6 +25,25 @@ textos convertidos a trazos) en el formato que sea.
   cargado se sacó el 16/12/2026 (confundía y no se usaba).
 - **Producto sin logo en el pedido** (16/12/2026): en vez de «Falta logo» en naranja, «+ Logo» como «+ Boceto»; abre el
   mismo cuadro para elegir o subir el original.
+
+## Usados antes (Ro, 21/12/2026)
+
+En la conversación de un pedido o negocio, los logos y bocetos que ya se hicieron para la empresa (`web/src/pages/UsadosAntes.tsx`,
+`src/worker/usadosAntes.ts`). Son sugerencias, nada se aplica solo:
+
+- Mientras el pedido no tiene logo ni boceto, los últimos se ven arriba del cuadro de escribir. El botón del reloj los abre siempre.
+- La lista junta los logos de la empresa, los bocetos de sus otros pedidos y negocios, y los archivos con «logo» o «boceto» en
+  el nombre que solo se mandaron por esas conversaciones (nunca los del chat interno). El mismo archivo sale una vez.
+- «Usar en este pedido» lo deja en la conversación y pregunta a qué producto va (`Cargar en un producto`). Un boceto que estaba
+  aprobado en otro pedido vuelve a quedar para aprobar.
+- El adjunto apunta al archivo de Drive (`mensaje_adjuntos.drive_id`, `origen`; migración 0201): no se copia. Solo se copia el
+  que vivía en otra conversación, que se borra con su mensaje.
+- Permisos: lo de un pedido que el usuario no ve no aparece. Los logos de la empresa sí, sin decir de qué pedido.
+- Subir dos veces el mismo archivo como logo no deja otra copia (mismo nombre, tamaño y bytes).
+- Desde Claude: `usados_antes`, `usar_de_antes` y `cargar_usado_antes`.
+
+API: `GET/POST /records/:type/:id/usados-antes`, `POST /records/:type/:id/bocetos/desde-adjunto`. Pruebas:
+`test/usados-antes.test.mjs` y `test/pantalla-usados-antes.test.mjs`.
 
 ## Archivos
 

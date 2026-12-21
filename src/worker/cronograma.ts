@@ -17,7 +17,7 @@ import { npDeArticulos } from './npproveedor';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 import { vehiculos } from './vehiculos';
 import { viajesHechos } from './muestras';
-import { dondeEntra as posicionNueva, optimizar, textoPactada, ventanaPactada, type Destino, type ModoHora, type Pactada, type Punto } from '../../web/src/ruta';
+import { distanciaKm, dondeEntra as posicionNueva, optimizar, textoPactada, ventanaPactada, type Destino, type ModoHora, type Pactada, type Punto } from '../../web/src/ruta';
 import { atiende, conPerfilSql, tienePerfil } from './alcance';
 import { actualizarEntregaReal, comercialesYBackoffice, pedidosDeTareas, type CambioEntrega } from './entregaReal';
 import { likeContiene, likeEmpieza } from './like';
@@ -59,7 +59,10 @@ const ESTADO_AL_HACER: Record<Tipo, string> = {
 const AVANZADOS = ['listo para entergar', 'listo para entregar', 'parcial entregado', 'entregados'];
 
 export interface Base { id: string; nombre: string; direccion: string }
-export interface CronogramaConfig { bases: Base[]; estados: Record<Tipo, string> }
+// `interior_km` (pedido de Rodrigo del 21/12/2026): una entrega a más de esos km en línea recta del depósito más cercano
+// es al interior y se despacha en un expreso, no la lleva el chofer. 0 apaga la detección.
+export interface CronogramaConfig { bases: Base[]; estados: Record<Tipo, string>; interior_km: number }
+export const INTERIOR_KM = 70;
 const BASES: Base[] = [
   { id: 'roca', nombre: 'Depósito Gral. Roca', direccion: 'General Roca 4250, Florida Oeste, Vicente López, Buenos Aires' },
   { id: 'matienzo', nombre: 'Oficina Matienzo', direccion: 'Matienzo 1308, Florida Oeste, Vicente López, Buenos Aires' },
@@ -69,14 +72,17 @@ export async function cronogramaConfig(db: D1Database): Promise<CronogramaConfig
   let c: Partial<CronogramaConfig> = {};
   try { c = r ? JSON.parse(r.value) : {}; } catch { /* rota: la de siempre */ }
   const bases = Array.isArray(c.bases) && c.bases.length ? c.bases.filter((b) => b && b.id && b.direccion) : BASES;
-  return { bases: bases.length ? bases : BASES, estados: { ...ESTADO_AL_HACER, ...(c.estados ?? {}) } };
+  const km = Number(c.interior_km);
+  return { bases: bases.length ? bases : BASES, estados: { ...ESTADO_AL_HACER, ...(c.estados ?? {}) }, interior_km: Number.isFinite(km) && km >= 0 ? km : INTERIOR_KM };
 }
 export async function guardarCronogramaConfig(db: D1Database, cfg: Partial<CronogramaConfig>) {
   const actual = await cronogramaConfig(db);
   const bases = Array.isArray(cfg.bases) ? cfg.bases.map((b, i) => ({ id: String(b.id || `base${i + 1}`), nombre: String(b.nombre ?? '').trim() || `Base ${i + 1}`, direccion: String(b.direccion ?? '').trim() })).filter((b) => b.direccion) : actual.bases;
   const estados = { ...actual.estados };
   for (const [k, v] of Object.entries(cfg.estados ?? {})) if (esTipo(k) && typeof v === 'string' && v.trim()) estados[k] = v.toLowerCase().trim();
-  const nuevo = { bases: bases.length ? bases : actual.bases, estados };
+  const km = cfg.interior_km === undefined ? actual.interior_km : Number(cfg.interior_km);
+  if (!Number.isFinite(km) || km < 0 || km > 2000) throw new HttpError(400, 'El límite del interior va en km, entre 0 (apagado) y 2000.');
+  const nuevo = { bases: bases.length ? bases : actual.bases, estados, interior_km: Math.round(km) };
   await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('cronograma', ?)").bind(JSON.stringify(nuevo)).run();
   return nuevo;
 }
@@ -1660,6 +1666,10 @@ export interface Parada {
   sugerencia: { record_id: number; sugerida: string; motivo: string } | null;
   visita?: Visita | null;   // lo que marcó el chofer en la app
   expreso?: { nombre: string; guia: string | null; cliente: string } | null;   // no va directo: se lleva a este expreso
+  // Una entrega al interior (más lejos que `interior_km` del depósito): no entra en ningún recorrido, va en «Van por
+  // expreso» hasta que se elige el expreso (pedido de Rodrigo del 21/12/2026). `km`: en línea recta del depósito más cercano.
+  interior?: { km: number } | null;
+  lleva_chofer?: boolean;   // es al interior, pero alguien dijo «Lo lleva el chofer»: va en el recorrido como siempre
   lugar?: LugarInfo | null; // lo que dice la libreta de direcciones de ese lugar
   pactada?: (Pactada & { texto: string }) | null;   // la hora fijada a mano en la ruta del día; `horario` ya es esa ventana
   fotos?: number;           // las fotos del remito que mandó el chofer de esta parada ese día (obligatoria en todas)
@@ -1872,6 +1882,7 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
     // Validada con Google Maps en la tarjeta del pedido: el punto de Google, aunque el buscador del mapa no la haya buscado.
     else { const pg = p.direccion ? puntoGoogle.get(claveDireccion(p.direccion)) : undefined; if (pg) { p.lat = pg.lat; p.lng = pg.lng; } }
   }
+  await marcarInterior(db, lista_, cfg, geo);
 
   const visitas = new Map((await db.prepare('SELECT clave, resultado, motivo, nota, chofer, at FROM cronograma_visitas WHERE fecha = ?').bind(fecha)
     .all<Visita & { clave: string }>()).results.map((x) => [x.clave, x]));
@@ -1906,9 +1917,10 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
     : [{ n: 1, chofer: null, base: cfg.bases[0].id, salida: 510, orden: [], a_mano: false, fin: 'igual', fin_otro: null }];
   // Las paradas que no están en ningún recorrido (un movimiento que se pasó a este día después de armarlo) van al primero,
   // también para el chofer; las que ya no existen se sacan.
-  const existen = new Set(lista_.map((p) => p.clave)), vistas = new Set<string>();
+  // Las entregas al interior no son de ningún recorrido: van en «Van por expreso» (marcarInterior).
+  const existen = new Set(lista_.filter((p) => !p.interior).map((p) => p.clave)), vistas = new Set<string>();
   for (const r of rutas) r.orden = r.orden.filter((c) => existen.has(c) && !vistas.has(c) && (vistas.add(c), true));
-  rutas[0].orden.push(...lista_.map((p) => p.clave).filter((c) => !vistas.has(c)));
+  rutas[0].orden.push(...[...existen].filter((c) => !vistas.has(c)));
   const bases = cfg.bases.map((x) => { const g = geo.get(claveDireccion(x.direccion)); return { ...x, lat: g?.lat ?? null, lng: g?.lng ?? null }; });
   // Los recorridos que nadie ordenó a mano (los armaron las tarjetas de la semana, o todavía nadie los tocó) van por el
   // más corto, también en la app del chofer; se vuelven a ordenar a medida que se ubican las direcciones.
@@ -1920,6 +1932,8 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
   const { choferes, con_link, expresos } = await choferesYExpresos(db, transportistas);
   return {
     fecha, paradas: lista_, llegan, retiran, rutas, guardada: guardadas.length > 0, choferes, con_link, expresos, bases,
+    // Para «Elegir expreso»: los expresos de la libreta de direcciones (tipo expreso), además de los de la lista.
+    interior_km: cfg.interior_km, expresos_libreta: lista_.some((p) => p.interior || p.lleva_chofer) ? await expresosDeLibreta(db) : [],
     buscando: pendientes + fin.pendientes, puede_editar: puedeEditarCronograma(user),
     // La camioneta de cada chofer (vehiculos.ts): con los bultos, la pantalla avisa si la carga de un recorrido no entra.
     vehiculos: await vehiculos(db),
@@ -1936,6 +1950,7 @@ export interface DireccionParada {
   direccion: string | null; origen: Parada['origen']; estado: 'ok' | 'no_encontrada' | 'buscando' | 'sin_direccion';
   nombre: string; record_ids: number[]; company_id: number | null; horario: string | null; expreso: boolean; otras: number;
   detalle: string | null; observaciones: string | null;
+  interior?: boolean;   // es al interior y todavía no tiene expreso: va en «Van por expreso», no en un recorrido
   sitios?: string[];   // solo en un pedido que va a varias direcciones: cada lugar con lo que va ahí («Central: 250»)
 }
 const cantTexto = (n: number) => n.toLocaleString('es-AR', { maximumFractionDigits: 2 });
@@ -1964,6 +1979,7 @@ export async function direccionesSemana(env: Env, user: User, q: { desde?: strin
     out[k] = {
       ...(sitio ? { sitios: [sitio] } : {}),
       direccion: p.direccion, origen: p.origen, estado, nombre: p.nombre, company_id: p.company_id, horario: p.horario_texto, expreso: !!p.expreso, otras: 0,
+      ...(p.interior ? { interior: true } : {}),
       detalle: p.detalle ?? null, observaciones: p.observaciones ?? null,
       record_ids: [...new Set(p.movimientos.filter((m) => m.tipo === 'entrega' && m.record_id).map((m) => m.record_id!))],
     };
@@ -2018,7 +2034,16 @@ export async function asignarChofer(env: Env, ctx: Ctx, b: { fecha?: unknown; id
   const chofer = pedido ? [...r.choferes, ...r.expresos.map((x) => x.nombre)].find((n) => norm(n) === norm(pedido)) ?? pedido : null;
   const paradas = r.paradas.filter((p) => p.movimientos.some((m) => ids.has(m.id)) || p.encargos.some((e) => ids.has(`enc:${e.id}`)));
   if (!paradas.length) throw new HttpError(400, 'Eso no es una parada de la ruta de ese día: lo retira el cliente en Formas, es un ingreso al depósito o el encargo ya no es de ese día.');
-  const claves = new Set(paradas.map((p) => p.clave));
+  // Una entrega al interior a la que se le elige chofer desde la semana: si es un expreso, va por ese expreso; si es un
+  // chofer, lo lleva el chofer (deja de estar en «Van por expreso»).
+  const esExpreso = !!chofer && r.expresos.some((x) => norm(x.nombre) === norm(chofer));
+  for (const p of paradas.filter((x) => x.interior)) {
+    if (esExpreso) await db_expreso(env.DB, ctx, p, chofer!);
+    else if (chofer) await env.DB.prepare('INSERT OR REPLACE INTO entrega_directo (clave, user_id, at) VALUES (?, ?, ?)').bind(p.clave, ctx.user.id, now()).run();
+  }
+  const fuera = new Set(paradas.filter((x) => x.interior && !chofer).map((x) => x.clave));
+  if (fuera.size === paradas.length) throw new HttpError(400, 'Es una entrega al interior: va por expreso. Elegí el expreso (o el chofer, si lo lleva él).');
+  const claves = new Set(paradas.filter((x) => !fuera.has(x.clave)).map((p) => p.clave));
   const rutas: RutaGuardada[] = r.rutas.map((x) => ({ ...x, orden: x.orden.filter((c) => !claves.has(c)) }));
   let destino = rutas.find((x) => (chofer ? !!x.chofer && norm(x.chofer) === norm(chofer) : !x.chofer));
   if (!destino) {
@@ -2028,7 +2053,7 @@ export async function asignarChofer(env: Env, ctx: Ctx, b: { fecha?: unknown; id
   }
   if (destino.a_mano) {
     const porClave = new Map(r.paradas.map((p) => [p.clave, p]));
-    for (const p of paradas) destino.orden = dondeEntra(salidaDe(destino, r.bases), destinoDe(destino, r.bases), destino.orden, p, porClave, destino.salida);
+    for (const p of paradas.filter((x) => claves.has(x.clave))) destino.orden = dondeEntra(salidaDe(destino, r.bases), destinoDe(destino, r.bases), destino.orden, p, porClave, destino.salida);
   } else destino.orden.push(...claves);
   const quedan = rutas.filter((x) => x === destino || x.chofer || x.orden.length);
   await escribirRutas(env.DB, ctx, fecha, quedan);
@@ -2403,6 +2428,51 @@ export async function guardarExpreso(db: D1Database, ctx: Ctx, b: { clave?: unkn
   await db.prepare('INSERT OR REPLACE INTO entrega_expresos (clave, record_id, expreso, guia, user_id, at) VALUES (?, ?, ?, ?, ?, ?)')
     .bind(clave, Number(b.record_id) || null, expreso, String(b.guia ?? '').trim().slice(0, 80) || null, ctx.user.id, now()).run();
   return { ok: true };
+}
+
+// Una entrega al interior con el expreso elegido desde la semana (la misma fila que «Mandar por expreso»).
+async function db_expreso(db: D1Database, ctx: Ctx, p: Parada, expreso: string) {
+  await db.prepare('INSERT OR REPLACE INTO entrega_expresos (clave, record_id, expreso, guia, user_id, at) VALUES (?, ?, ?, (SELECT guia FROM entrega_expresos WHERE clave = ?), ?, ?)')
+    .bind(p.clave, p.record_id, expreso, p.clave, ctx.user.id, now()).run();
+}
+
+// «Lo lleva el chofer» (`directo` true) o «Va por expreso» (false) en una entrega al interior (pedido de Rodrigo del
+// 21/12/2026). Con true entra en el recorrido como cualquier parada; con false vuelve a «Van por expreso».
+export async function guardarInterior(db: D1Database, ctx: Ctx, b: { clave?: unknown; directo?: unknown }) {
+  exigir(ctx);
+  const clave = String(b.clave ?? '').trim();
+  if (!/^p:[\w-]+(:\d+)?$/.test(clave)) throw new HttpError(400, 'Solo una entrega puede ir al interior.');
+  if (b.directo === true) await db.prepare('INSERT OR REPLACE INTO entrega_directo (clave, user_id, at) VALUES (?, ?, ?)').bind(clave, ctx.user.id, now()).run();
+  else if (b.directo === false) await db.prepare('DELETE FROM entrega_directo WHERE clave = ?').bind(clave).run();
+  else throw new HttpError(400, 'Falta directo: true (lo lleva el chofer) o false (va por expreso).');
+  return { ok: true };
+}
+
+// Las entregas al interior (pedido de Rodrigo del 21/12/2026): las que no van por expreso y quedan más lejos que
+// `interior_km` (en línea recta) del depósito más cercano. Sin «Lo lleva el chofer», salen de los recorridos.
+async function marcarInterior(db: D1Database, paradas: Parada[], cfg: CronogramaConfig, geo: Map<string, { lat: number; lng: number } | null>) {
+  if (!cfg.interior_km) return;
+  const depositos = cfg.bases.map((x) => geo.get(claveDireccion(x.direccion))).filter((g): g is { lat: number; lng: number } => !!g);
+  if (!depositos.length) return;
+  const lejos = paradas.filter((p) => /^p:/.test(p.clave) && !p.expreso && p.lat != null && p.lng != null && p.movimientos.some((m) => m.tipo === 'entrega'));
+  if (!lejos.length) return;
+  const directos = new Set((await db.prepare('SELECT clave FROM entrega_directo WHERE clave IN (SELECT value FROM json_each(?))').bind(JSON.stringify(lejos.map((p) => p.clave)))
+    .all<{ clave: string }>()).results.map((x) => x.clave));
+  for (const p of lejos) {
+    const km = Math.min(...depositos.map((d) => distanciaKm(d, { lat: p.lat!, lng: p.lng! })));
+    if (km <= cfg.interior_km) continue;
+    if (directos.has(p.clave)) p.lleva_chofer = true;
+    else p.interior = { km: Math.round(km) };
+  }
+}
+
+// Los expresos de la libreta de direcciones (lugares de tipo expreso), con su dirección: se pueden elegir en «Elegir
+// expreso» aunque no estén en la lista de choferes y expresos. Al elegirlo, la parada va a esa dirección (rutaDelDia la
+// busca en la libreta por el nombre).
+async function expresosDeLibreta(db: D1Database) {
+  const { results } = await db.prepare("SELECT id, nombre, direccion, localidad, zona, provincia FROM lugares WHERE activo = 1 AND tipo = 'expreso' ORDER BY nombre LIMIT 80")
+    .all<{ id: number; nombre: string; direccion: string | null; localidad: string | null; zona: string | null; provincia: string | null }>();
+  return results.map((l) => ({ id: l.id, nombre: l.nombre, direccion: l.direccion ? direccionLugar(l) : null }));
 }
 
 // ---------- La libreta de direcciones ----------

@@ -645,8 +645,10 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
     ...['produccion', 'produccion_cambios', 'bocetos', 'remitos', 'logos', 'clickup_salida', 'producto_notas']
       .map((t) => db.prepare(`UPDATE ${t} SET record_id = ? WHERE record_id = ?`).bind(primaryId, loserId)),
     ...['remito_pedidos', 'producto_logos', 'pedido_np'].map((t) => db.prepare(`UPDATE OR IGNORE ${t} SET record_id = ? WHERE record_id = ?`).bind(primaryId, loserId)),
-    // Email marketing: el permiso (si el que queda no tiene uno), su historial y las listas fijas pasan al que queda.
-    ...['mk_estado', 'mk_segmento_contactos', 'mk_historial', 'mk_envios'].map((t) => db.prepare(`UPDATE OR IGNORE ${t} SET contact_id = ? WHERE contact_id = ?`).bind(primaryId, loserId)),
+    // Al combinar contactos solo se puede trasladar un permiso a la misma casilla.
+    db.prepare(`UPDATE OR IGNORE mk_estado SET contact_id = ?1 WHERE contact_id = ?2 AND
+      (SELECT lower(trim(email)) FROM records WHERE id = ?1) = (SELECT lower(trim(email)) FROM records WHERE id = ?2)`).bind(primaryId, loserId),
+    ...['mk_segmento_contactos', 'mk_historial', 'mk_envios'].map((t) => db.prepare(`UPDATE OR IGNORE ${t} SET contact_id = ? WHERE contact_id = ?`).bind(primaryId, loserId)),
     db.prepare('DELETE FROM mk_segmento_contactos WHERE contact_id = ?').bind(loserId),
     // Los productos (de Finnegans) se vuelven a leer en el registro que queda.
     db.prepare('DELETE FROM line_items WHERE record_id = ?').bind(loserId),

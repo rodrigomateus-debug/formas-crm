@@ -57,7 +57,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `desactivar_enlace_documento` (quien lo creó o admin). Subir el PDF y la tapa quedan en pantalla.
 - **Escribirle al cliente** (`tareaClienteMcp.ts`): `tarea_contactar_cliente` (en las tareas de reseñas y fotos, los links
   de Darwin, WhatsApp y mail con el mensaje sugerido, como los botones de la tarea) y `mensajes_cliente_config` (el link de
-  la reseña en Google; cambiarlo, administradores).
+  la reseña en Google; cambiarlo, administradores). `fotos_resena_config` (`tareasAutoMcp.ts`, administradores): la tarea
+  «Pedir fotos y reseña» al entregar pedidos de Formas Shop (a quién va, días, unidades, prender/apagar).
 - **Vínculos de las tareas** (`tareaClienteMcp.ts`): `tarea_vinculos` (por tipo con datos, sugeridos y a quién se le escribe)
   y `tarea_vincular` (`agregar`, `quitar`, `escribir_a`). `create_task` suma el contacto del pedido salvo `sumar_contacto: false`.
 - **Menú lateral** (`menuMcp.ts`): `menu_lateral` (cómo lo ve el usuario: grupos, orden y ocultas) y `menu_lateral_guardar`

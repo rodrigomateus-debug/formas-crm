@@ -1037,6 +1037,7 @@ function Integrations() {
       <Calendario />
       <DarwinActividad />
       <MensajesCliente />
+      <FotosResena />
       <OutboundHooks />
       <div className="panel"><div className="panel-head"><h2>Claude (MCP)</h2></div><div className="panel-body stack">
         <p style={{ margin: 0 }}>Para que Claude y Cowork lean y actualicen el CRM: creá un token de tipo «Claude (MCP)» y cargá esta URL como conector personalizado en claude.ai (Configuración → Conectores → Agregar conector personalizado):</p>
@@ -1136,6 +1137,44 @@ function MensajesCliente() {
         {cfg.data && <label className="stack" style={{ gap: 4 }}>Link para dejar la reseña en Google
           <input key={cfg.data.link_resena} className="input" type="url" placeholder="https://g.page/r/…/review" defaultValue={cfg.data.link_resena}
             onBlur={(e) => guardar(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>}
+      </div>
+    </div>
+  );
+}
+
+// «Pedir fotos y reseña» al entregar (fotosResena.ts, pedido de Rodrigo del 21/12/2026): cuando un pedido de las unidades
+// elegidas pasa a Entregado, posventa recibe la tarea a los N días. Solo cambia las próximas.
+const UNIDADES_FOTOS: Array<[string, string]> = [['FORMAS SHOP', 'Formas Shop'], ['NO ESTRÉS', 'NoEstres'], ['CORPORATE', 'Corporate'], ['MERCADO LIBRE', 'Mercado Libre']];
+type EstadoFotos = { activo: boolean; owner_id: number | null; dias: number; unidades: string[]; responsables: Array<{ id: number; name: string }> };
+function FotosResena() {
+  const toast = useToast();
+  const est = useAsync(() => http<EstadoFotos>('GET', '/tareas-automaticas/fotos-resena'), []);
+  const d = est.data;
+  const guardar = async (cambio: Partial<EstadoFotos>) => {
+    try { await http('PUT', '/tareas-automaticas/fotos-resena', cambio); est.reload(); toast('Guardado'); } catch (e) { toast((e as Error).message, true); }
+  };
+  return (
+    <div className="panel"><div className="panel-head"><h2>Tarea de fotos y reseña al entregar</h2>
+      {d && (d.activo && d.owner_id ? <span className="tag ok">Prendida</span> : <span className="tag warn">Apagada</span>)}</div>
+      <div className="panel-body stack small">
+        <p style={{ margin: 0 }}>Cuando un pedido de estas unidades pasa a Entregado, esta persona recibe «Pedir fotos y reseña» para escribirle al cliente. Si no contesta, la pasa a «Stand by». Donde está prendida, la post-entrega de la vendedora ya no pide la reseña. Solo cambia las próximas.</p>
+        {est.error && <span className="muted">{est.error}</span>}
+        {d && <div className="stack" style={{ gap: 8 }}>
+          <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={d.activo} onChange={(e) => guardar({ activo: e.target.checked })} />Crear la tarea al entregar</label>
+          <label className="row" style={{ gap: 8 }}><span style={{ width: 120 }}>Para</span>
+            <Select style={{ width: 240 }} value={d.owner_id ?? ''} onChange={(e) => guardar({ owner_id: e.target.value ? Number(e.target.value) : null })} aria-label="Quién recibe la tarea">
+              {d.owner_id == null && <option value="">Nadie todavía (no se crea)</option>}
+              {d.responsables.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </Select></label>
+          <label className="row" style={{ gap: 8 }}><span style={{ width: 120 }}>Días después</span>
+            <input key={d.dias} className="input" type="number" min={1} max={30} style={{ width: 80 }} defaultValue={d.dias} aria-label="Días después de recibido"
+              onBlur={(e) => { const v = Number(e.target.value); if (v !== d.dias) guardar({ dias: v }); }} />
+            <span className="muted">de recibido, a las 9</span></label>
+          <div className="row wrap" style={{ gap: 12 }}><span style={{ width: 120 }}>Unidades</span>
+            {UNIDADES_FOTOS.map(([u, l]) => <label key={u} className="row" style={{ gap: 4 }}>
+              <input type="checkbox" checked={d.unidades.includes(u)} onChange={(e) => guardar({ unidades: e.target.checked ? [...d.unidades, u] : d.unidades.filter((x) => x !== u) })} />{l}</label>)}
+          </div>
+        </div>}
       </div>
     </div>
   );

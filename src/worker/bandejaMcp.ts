@@ -65,8 +65,11 @@ export const BANDEJA_TOOLS: Tool[] = [
       + 'Antes de cargar, fijate en el origen si ya está resuelto (el mail ya tiene respuesta, la invitación ya se aceptó, el pago ya salió, la reunión '
       + 'ya pasó): eso no se carga. El Hub tampoco vuelve a cargar lo que la persona resolvió, descartó o te delegó en los últimos 30 días (misma clave, '
       + 'mismo link o mismo título): lo devuelve en `ya_resueltos`. Para volver a abrir uno a propósito (no pudiste hacerlo, o un mail nuevo lo reabre), '
-      + '`reabrir: true` explicando en la deducción qué pasó. Marcá `sensible: true` lo que no se delega (pagos, tarjetas, contraseñas, algo que no se '
-      + 'deshace): queda como sugerencia con el link. Lo demás sale con el botón «Que lo haga Claude». '
+      + '`reabrir: true` explicando en la deducción qué pasó. Cada aviso es algo que hacés vos cuando la persona toca el botón: poné en `boton` '
+      + 'la acción («Facturar», «Aceptar la invitación», «Pedirle el reemplazo a Adaly») y en `recomendacion` qué vas a hacer, nunca '
+      + 'instrucciones para que lo haga la persona («Abrí… y emití…»). `sensible: true` es lo que no se deshace (facturar, emitir, firmar): '
+      + 'se hace igual, con una confirmación en la app. Solo un pago (título que empieza con Pagar, Abonar, Transferir) no lo hacés: ahí poné '
+      + '`opciones` que sí puedas hacer (avisarle a quien paga, dar de baja). '
       + 'Hasta 30 por vez; vencen a los 14 días.',
     inputSchema: {
       type: 'object', required: ['items'],
@@ -78,7 +81,8 @@ export const BANDEJA_TOOLS: Tool[] = [
             properties: {
               origen: { type: 'string', enum: ['calendar', 'mail', 'suscripcion', 'oportunidad', 'negocio', 'otro'] },
               clave: { type: 'string' }, titulo: { type: 'string' }, detalle: { type: 'string' }, link: { type: 'string' },
-              sensible: { type: 'boolean', description: 'Pagos, tarjetas, contraseñas o algo que no se deshace: no se ofrece delegarlo.' },
+              sensible: { type: 'boolean', description: 'Algo que no se deshace (facturar, emitir): la app pide confirmar antes de pasártelo. Un pago no se delega.' },
+              boton: { type: 'string', description: 'El botón con el que la persona te lo pasa, hasta 40 letras: «Facturar», «Aceptar la invitación». Sin esto, «Que lo haga Claude».' },
               reabrir: { type: 'boolean', description: 'Volver a abrir uno ya resuelto, descartado o delegado (explicá por qué en la deducción).' },
               vence_at: { type: 'string' }, deduccion: { type: 'string' }, recomendacion: { type: 'string' },
               opciones: { type: 'array', maxItems: 3, items: { anyOf: [{ type: 'string' }, {
@@ -117,9 +121,11 @@ export const BANDEJA_TOOLS: Tool[] = [
   {
     name: 'bandeja_delegar',
     description: '«Que lo haga Claude»: deja una tarea («tarea:123») o un aviso sin opciones («aviso:123») de `bandeja` para que lo haga el Claude de la '
-      + 'persona en su próxima pasada: aparece en `decididos` y se cierra con `bandeja_resolver`. Mientras, la tarea no se muestra. Lo sensible no se delega.',
-    inputSchema: { type: 'object', properties: { clave: CLAVE }, required: ['clave'] },
-    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/delegar', { body: { clave: a.clave } }),
+      + 'persona en su próxima pasada: aparece en `decididos` y se cierra con `bandeja_resolver`. Mientras, la tarea no se muestra. Lo sensible no se delega. '
+      + 'Con `texto` («Otra cosa…» de la app) va lo que la persona escribió a mano: llega en `decididos` como `eleccion` y vale también en avisos con '
+      + 'opciones, sensibles, tareas y negocios frenados.',
+    inputSchema: { type: 'object', properties: { clave: CLAVE, texto: { type: 'string', description: 'Lo que la persona quiere que haga su Claude, con sus palabras (3 a 500 caracteres).' } }, required: ['clave'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/delegar', { body: { clave: a.clave, texto: a.texto } }),
   },
   {
     name: 'bandeja_deshacer',

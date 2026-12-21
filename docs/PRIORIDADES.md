@@ -98,6 +98,24 @@ la pantalla (`llamarApi`), con sus permisos.
 'hub'`) y las que dejan todo como está, una pausa (`hace: 'nada'`). Escribirle (mail o WhatsApp) lleva el del canal: Claude
 escribe el borrador, pero lo manda la persona. Las clases de botón no cambian (docs/BOTONES.md).
 
+**Claude lo hace, vos aprobás** (21/12, Ro, con la tarjeta «Facturar en Soutex»: «acá directamente podría decirme facturar o
+aprobar factura y listo»). Ninguna tarjeta manda a la persona a hacerlo a mano cuando su Claude puede hacerlo:
+- Cada aviso trae `boton`, la acción que hace su Claude («Facturar», «Aceptar la invitación»), y `recomendacion` dice qué va a
+  hacer, nunca «Abrí… y emití…». Sin `boton`, «Que lo haga Claude».
+- Lo que no se deshace (`sensible`: facturar, emitir, firmar) también se delega. La app pregunta una vez («No se deshace. ¿Se lo
+  pasás a Claude?») y después queda igual que el resto.
+- Un pago (Pagar, Abonar, Transferir…) no lo hace su Claude: queda «Ir a pagar» con el link. Su Claude le carga opciones que sí puede
+  hacer (avisarle a quien paga, dar de baja).
+- WhatsApp de más de 24 horas: en vez de «Abrir en Darwin», «Que lo haga Claude». Su Claude lee la charla y le deja para aprobar la
+  plantilla de Darwin o un mail. Darwin queda como enlace.
+
+**«Otra cosa…»** (21/12, Ro: «que también puedas proponer una solución que escribas a mano como opción»). En las tareas, los
+avisos y los negocios frenados, abajo de las opciones, «Otra cosa…» abre una caja en la misma tarjeta: lo que escribís (3 a 500
+letras) queda delegado como si fuera una opción elegida, y tu Claude lo hace en su próxima pasada (llega en `decididos` como
+`eleccion`). Sirve también en avisos con opciones y en los sensibles: el pago lo hacés vos, pero podés pedirle a Claude, por ejemplo,
+que le pregunte a alguien. Tu Claude igual nunca paga ni pone contraseñas. Los WhatsApp no la tienen porque salen desde Darwin. Se
+deshace igual que el resto. API: `POST /bandeja/delegar` con `texto`; conector: `bandeja_delegar` con `texto`.
+
 **Lo que se le pasa a Claude, a la vista** (21/12, Ro: «el feedback de "que lo haga claude" es poco claro, tocás y desaparece
 la tarjeta» y «que tenga una pequeña animación de que lo delegaste»; eligió la opción A). Al tocar «Que lo haga Claude» (o una
 opción de un aviso que hace su Claude) la tarjeta no se va: el destello gira y se asienta, un anillo se abre y queda un renglón

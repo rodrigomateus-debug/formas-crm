@@ -1,3 +1,4 @@
+import { NOMBRE_RENGLON_SQL } from './genericos';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { updateRecord, ORDER_READY } from './records';
@@ -5,7 +6,8 @@ import { anulacionPorSalir, readPdv, STAGE, type CuTask } from './clickup';
 import { CAMPOS, enlazarPedido, puedeEditarProduccion, type FilaDb, estadoDeKit, estadosPec, guardarTareas, mailDeEmpresaSql, msDe, produccionConfig, UNIDADES_PEC } from './produccion';
 import { articulosServicio, TIPO_SQL } from './servicios';
 import { orderProducts } from './productos';
-import { tareaPostEntrega } from './postentrega';
+import { anuladoComoPedido } from './anuladosFin';
+import { tareasAlEntregar } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
 import { OutOfBudget, type Budget } from './budget';
@@ -81,14 +83,16 @@ export async function etapaDesdeProduccion(env: Env, ctx: Ctx, pdvTask: string) 
   if (r.detalle && r.detalle !== cur.detalle_produccion) change.detalle_produccion = r.detalle;
   const entregado = r.stage === STAGE.entregado || r.stage === STAGE.parcial ? r.entregado : null;
   if (entregado && entregado !== cur.entregado_el) change.entregado_el = entregado;
-  if (r.stage && r.stage !== cur.hs_pipeline_stage && !(await anulacionPorSalir(db, pdv.record_id))) change.hs_pipeline_stage = r.stage;
+  // Un pedido anulado (en Finnegans o por administración) no lo revive un cambio en Producción (anuladosFin.ts).
+  if (r.stage && r.stage !== cur.hs_pipeline_stage && !(await anulacionPorSalir(db, pdv.record_id))
+    && !(cur.hs_pipeline_stage === STAGE.anulado && await anuladoComoPedido(db, pdv.record_id))) change.hs_pipeline_stage = r.stage;
   if (!Object.keys(change).length) return 'igual';
   const actor = ctx.actor ?? { name: ctx.user.name, userId: ctx.user.id };
   await updateRecord(db, { ...ctx, actor }, 'order', pdv.record_id, change, { system: true, strict: false });
   if ('hs_pipeline_stage' in change) {
     if (change.hs_pipeline_stage === STAGE.anulado || cur.hs_pipeline_stage === STAGE.anulado) await montosDesdePedidos(db, [pdv.record_id], ctx);
     if (change.hs_pipeline_stage === STAGE.entregado) {
-      await tareaPostEntrega(db, ctx, pdv.record_id, { npdv: pdv.npdv ?? '', cliente: pdv.cliente ?? '', vendedor: pdv.vendedor ?? '', recibido: entregado,
+      await tareasAlEntregar(db, ctx, pdv.record_id, { npdv: pdv.npdv ?? '', cliente: pdv.cliente ?? '', vendedor: pdv.vendedor ?? '', recibido: entregado,
         ownerId: (cur.owner_id ?? null) as number | null }).catch((e) => console.error('post-entrega', pdv.npdv, (e as Error).message));
     }
     await recalcularEntrega(env, pdv.record_id).catch((e) => console.error('entrega', pdv.npdv, (e as Error).message));
@@ -165,7 +169,8 @@ export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget, id
       if (e instanceof OutOfBudget) { cortado = true; break; }
       console.error('produccion hub: productos', r.id, (e as Error).message);
     }
-    const renglones = (await db.prepare(`SELECT li.id, li.code, li.quantity, COALESCE(p.name, li.name, li.description, li.code, 'Producto') AS nombre
+    // El nombre del artículo: el de la ficha o, en un SKU genérico, lo que escribió la vendedora en el renglón (genericos.ts).
+    const renglones = (await db.prepare(`SELECT li.id, li.code, li.quantity, ${NOMBRE_RENGLON_SQL()} AS nombre
         FROM line_items li LEFT JOIN products p ON p.code = li.code WHERE li.record_id = ? AND ${TIPO_SQL()} = 'producto' ORDER BY li.position`)
       .bind(r.id).all<{ id: number; code: string | null; quantity: number | null; nombre: string }>()).results;
     if (!renglones.length) { sinProductos++; continue; }

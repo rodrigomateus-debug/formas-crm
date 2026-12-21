@@ -19,7 +19,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
   {
     name: 'pedido_detalle',
     description: 'Lo que muestra la ficha de un pedido además de sus propiedades (para eso, get_record): productos (de Finnegans o, si no tiene renglones, '
-      + 'los artículos de ClickUp; `status` es el estado de Producción del Hub, y los artículos de Producción que no están en Finnegans, entregados incluidos, vienen con `sin_renglon: true` y sin precio; si además traen `quitado_fin`, se sacaron del pedido en Finnegans y Producción todavía no los anuló: produccion_quitado_finnegans), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC) '
+      + 'los artículos de ClickUp; `status` es el estado de Producción del Hub, y los artículos de Producción que no están en Finnegans, entregados incluidos, vienen con `sin_renglon: true` y sin precio; si además traen `quitado_fin`, se sacaron del pedido en Finnegans y Producción todavía no los anuló: produccion_quitado_finnegans; un producto con `generico` ({ sku, tipo, color }) tiene SKU genérico: `name` es la descripción del renglón de Finnegans, donde la vendedora escribe el producto real), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC) '
       + 'y el recuadro Facturación (solicitud, preguntas del agente, propuesta y factura emitida) y el NP del proveedor (general y por producto). `partes` elige cuáles (default: todas).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: ID, partes: { type: 'array', items: { type: 'string', enum: [...PARTES] } } }, required: ['id'] },
@@ -171,6 +171,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
     name: 'pedido_sincronizar',
     description: 'Sincroniza ahora un pedido con Finnegans (el botón «Sincronizar ahora» del Cronograma y de la ficha): trae solo ese pedido y dice si está pago '
       + '(pago.v: ok = pagó, parcial = pagó una parte, no = no pagó nada), con saldo, cobrado, por facturar y total sin IVA, facturas nuevas y remito. '
+      + 'Si el pedido está anulado en Finnegans, lo anula también en el Hub con sus productos y contesta que quedó anulado. '
       + 'Sin esto, esos datos se actualizan solos una vez por hora en horario de trabajo. Un pedido se puede sincronizar una vez cada 5 minutos '
       + '(y entre todos hasta 30 por hora: Finnegans cobra por consulta). Con `solo_ver: true` dice la última sincronización sin consultar Finnegans.',
     inputSchema: { type: 'object', properties: { id: ID, solo_ver: { type: 'boolean' } }, required: ['id'] },

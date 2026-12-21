@@ -1,6 +1,7 @@
 import { aplicarObjetivos } from './objetivos';
 import { aplicarVentas } from './ventasComparar';
 import { aplicarRazones, type RazonFin } from './cambiosFinnegans';
+import { revisarAnulados } from './anuladosFin';
 import { aplicarAnulados, aplicarPedidos, avisoDeFinnegans, type PedidoFin } from './pedidosfin';
 import { servirAdjuntoChofer } from './encargoAdjuntos';
 import { aplicarEntregas, ubicarEntregas } from './entregasFin';
@@ -378,11 +379,14 @@ hooks.all('/finnegans/:key', async (c) => {
 // Total sin IVA de cada pedido (scripts/pedidos-totales.mjs): {totales: {"PEDVTASTP - 31277": 123456.78, …}}.
 hooks.post('/pedidos/totales', async (c) => {
   await adminToken(c.env, c.req.raw);
-  const body = await c.req.json<Parameters<typeof aplicarTotales>[1] & { pedidos?: Record<string, PedidoFin>; anulados?: string[]; entregas?: Record<string, string | null>; razones?: Record<string, RazonFin>; objetivos?: unknown; ventas?: unknown }>();
+  const body = await c.req.json<Parameters<typeof aplicarTotales>[1] & { pedidos?: Record<string, PedidoFin>; anulados?: string[]; entregas?: Record<string, string | null>; razones?: Record<string, RazonFin>; objetivos?: unknown; ventas?: unknown; rango?: { desde: string; hasta: string } }>();
   // Primero los pedidos nuevos de Finnegans (pedidosfin.ts): así reciben su total y su vendedora en la misma pasada.
   const pedidos = body.pedidos && typeof body.pedidos === 'object' ? await aplicarPedidos(c.env, body.pedidos) : undefined;
   // Y los que se anularon en Finnegans pasan a «Anulado».
   const anulados = Array.isArray(body.anulados) ? await aplicarAnulados(c.env, body.anulados.map(String)) : undefined;
+  // Los anulados no están en el informe: los del Hub que no vinieron se consultan, por si el aviso de Finnegans no llegó (anuladosFin.ts).
+  const control = body.rango ? await revisarAnulados(c.env, Object.keys(body.totales ?? {}), String(body.rango.desde), String(body.rango.hasta))
+    .catch((e) => { console.error('anulados: control', (e as Error).message); return undefined; }) : undefined;
   // La dirección de entrega de cada pedido (entregasFin.ts): después de los nuevos, así ya la tienen.
   // Y unas cuantas, ubicadas en Google Maps (las que quedan, en la próxima pasada).
   const entregas = body.entregas ? { ...(await aplicarEntregas(c.env.DB, body.entregas)), google: await ubicarEntregas(c.env, 15) } : undefined;
@@ -392,7 +396,7 @@ hooks.post('/pedidos/totales', async (c) => {
   const objetivos = body.objetivos ? await aplicarObjetivos(c.env.DB, body.objetivos) : undefined;
   // La venta de cada unidad por día (ventasComparar.ts), para comparar con el año anterior en «Plata».
   const ventas = body.ventas ? await aplicarVentas(c.env.DB, body.ventas) : undefined;
-  return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}), ...(entregas ? { entregas } : {}), ...(razones ? { razones } : {}), ...(objetivos ? { objetivos } : {}), ...(ventas ? { ventas } : {}) });
+  return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}), ...(entregas ? { entregas } : {}), ...(razones ? { razones } : {}), ...(objetivos ? { objetivos } : {}), ...(ventas ? { ventas } : {}), ...(control ? { control_anulados: control } : {}) });
 });
 hooks.get('/pedidos/totales', async (c) => {
   await adminToken(c.env, c.req.raw);

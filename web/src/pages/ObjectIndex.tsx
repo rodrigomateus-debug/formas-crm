@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, useTransition, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, esMarketing, esOperaciones, ladoComercial, useToast, useAsync, precargar, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
+  http, qs, useMeta, esVentas, esMarketing, esOperaciones, ladoComercial, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, fmtMoneyExact, recordUrl, Icon, Cargando, defaultPipeline, TagChips, vuelveALaLista,
   type Activity, type CrmRecord, type Filter, type ObjectType, unidadesDe, unidadDeEmpresa, origenUnidad, unidadDeEquipo, type UnidadKey,
   soloMira, SIN_CREAR_PEDIDOS,
 } from '../lib';
@@ -11,7 +11,7 @@ import { ChipFiltro, opcionMenu } from '../botones';
 import { Avatar, CreateRecord, Drawer, FilterRow, Modal, PropertyInput, StageSelect, describeFilter, filterableProps, opsFor } from '../components';
 import Board from './Board';
 import { Adjuntos, Saldo, SinFacturar } from './PropBoard';
-import PropBoard, { urlTableroProp } from './PropBoard';
+import PropBoard from './PropBoard';
 import ImportModal from './Import';
 import { RecordPreview } from './RecordPage';
 import { ColumnWidths, EstadoCliente, EstadoEntrega, EtapaPedido, UnidadBadge, UserChip, WhatsAppLink, useColumnResize } from '../components';
@@ -22,7 +22,7 @@ import { Select } from '../Select';
 import { BotonColapsar } from '../vistaControles';
 import { siFestejaPedido } from '../Chispin';
 import { BarraVista, MenuFija, PestanaNombre, ViewMenu, nombreFija, useDefectoFijas, type CrearVista } from '../vistas';
-import { CeldaOc, CeldaProduccion, CeldaResponsable, FilasProductos, FlechaPedido, PREF_PRODUCTOS, productosCerradosAca, recordarProductosAca, urlArticulos, useEsperaCorta, useProduccionPedidos, useProductosAbiertos } from './PedidosProductos';
+import { type AdjuntosPedido, type ProduccionPedido, CeldaOc, CeldaProduccion, CeldaResponsable, FilasProductos, FlechaPedido, PREF_PRODUCTOS, productosCerradosAca, recordarProductosAca, useEsperaCorta, useProduccionPedidos, useProductosAbiertos } from './PedidosProductos';
 
 const PIPE_KEY = 'crm.deals.pipeline';
 
@@ -292,7 +292,10 @@ function IndexFor({ type }: { type: ObjectType }) {
   // «Seleccionar los N»: la acción masiva va sobre todo lo filtrado, no solo lo que se ve.
   const [selAll, setSelAll] = useState(false);
   const setSelected = (s: Set<number>) => { setSelectedRaw(s); if (!s.size) setSelAll(false); };
-  const toggleSel = (id: number) => { const s = new Set(selected); s.has(id) ? s.delete(id) : s.add(id); setSelected(s); setSelAll(false); };
+  const toggleSel = useCallback((id: number) => {
+    setSelectedRaw((actual) => { const s = new Set(actual); s.has(id) ? s.delete(id) : s.add(id); return s; });
+    setSelAll(false);
+  }, []);
   const [boardTotal, setBoardTotal] = useState<number>();
   // Lo que el tablero agrega al total en la barra de abajo (activos y montos en pedidos, total y ponderado en negocios).
   const [boardResumen, setBoardResumen] = useState<ReactNode>(null);
@@ -304,7 +307,7 @@ function IndexFor({ type }: { type: ObjectType }) {
   const createIn = (d: Record<string, unknown>) => { setCreateDefaults(d); setShow('create'); };
   // Vista previa al costado (clic en una tarjeta del tablero o «Vista previa» en la tabla), como en HubSpot.
   const [preview, setPreviewState] = useState<{ id: number; compose?: Activity['type'] } | null>(null);
-  const setPreview = (id: number | null, compose?: Activity['type']) => setPreviewState(id ? { id, compose } : null);
+  const setPreview = useCallback((id: number | null, compose?: Activity['type']) => setPreviewState(id ? { id, compose } : null), []);
   const [boardKey, setBoardKey] = useState(0);
   const [show, setShow] = useState<'' | 'filters' | 'columns' | 'create' | 'import'>('');
   const vistaDe = (k: string) => views.data?.find((v) => String(v.id) === k);
@@ -401,7 +404,9 @@ function IndexFor({ type }: { type: ObjectType }) {
     return cols;
   }, [type, pipelineSel, cfg.columns, mode, productos.cerrados]);
 
-  type ListRes = { results: Array<CrmRecord & { company?: { id: number; name: string } | null }>; total: number };
+  type ListRes = { results: RegistroLista[]; total: number };
+  // Pedir solo la pestaña elegida. useAsync recuerda las que se visitaron para volver al instante,
+  // sin disparar una búsqueda (y otra de artículos) por cada vista guardada al abrir la lista.
   const listUrl = urlLista(type, dq, groups, cfg, pageSize, page * pageSize);
   // Mientras no se sabe cómo es la vista que se abre (la primera vez, sin sus datos en el navegador), no se trae nada.
   const sinVista = cfgDe === '';
@@ -493,32 +498,6 @@ function IndexFor({ type }: { type: ObjectType }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [views.data]);
 
-  // Las otras pestañas (Todos, Míos y las vistas guardadas) se traen en segundo plano, de a una, un rato después de abrir
-  // la lista: al tocarlas aparecen al instante (y se actualizan atrás). Negocios no: su tablero depende del pipeline.
-  useEffect(() => {
-    if (!views.data || type === 'deal') return;
-    let vivo = true;
-    const t = window.setTimeout(async () => {
-      const otras: Array<[string, ViewConfig, 'board' | 'table']> = [
-        ['all', { ...limpia(type, 'all'), q: dq }, mode], ['mine', { ...limpia(type, 'mine'), q: dq }, mode],
-        ...views.data!.map((v): [string, ViewConfig, 'board' | 'table'] => {
-          const c = deVista(type, v);
-          return [String(v.id), c, c.mode === 'board' || c.mode === 'table' ? c.mode : mode];
-        }),
-      ];
-      for (const [key, c, m] of otras) {
-        if (!vivo) return;
-        if (key === activeView) continue;
-        const g = gruposDeVista(c, type);
-        const d = await precargar<{ results?: CrmRecord[] }>(m === 'board' ? urlTableroProp(meta, type, c.boardProp, c.q ?? '', g, c.sort, c.dir).url : urlLista(type, c.q ?? '', g, c, pageSize, 0));
-        // La tabla de Pedidos espera a sus productos para mostrarse: se traen también, así la pestaña aparece al instante.
-        if (vivo && type === 'order' && m === 'table' && d?.results?.length) await precargar(urlArticulos(d.results.map((r) => r.id), c.columns.includes('__cobro')));
-      }
-    }, 1200);
-    return () => { vivo = false; window.clearTimeout(t); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [views.data, type]);
-
   const sortBy = (col: string) => {
     const prop = col === '__name' ? (type === 'contact' || type === 'company' ? 'name' : OBJECTS[type].nameProp) : col;
     setCfg((c) => ({ ...c, sort: prop, dir: c.sort === prop && c.dir === 'desc' ? 'asc' : 'desc' }));
@@ -529,7 +508,8 @@ function IndexFor({ type }: { type: ObjectType }) {
   const nFilters = cfg.groups.reduce((n, g) => n + g.length, 0);
   // Lo editado en las celdas se ve enseguida, sin recargar la lista (ni cambiar el orden).
   const [patched, setPatched] = useState<Record<number, CrmRecord>>({});
-  useEffect(() => { setPatched({}); }, [list.data]);
+  useEffect(() => { setPatched((prev) => Object.keys(prev).length ? {} : prev); }, [list.data]);
+  const guardarCelda = useCallback((id: number, r: CrmRecord) => setPatched((prev) => ({ ...prev, [id]: r })), []);
   // Pedidos: sus productos abajo y quién los tiene en Producción (PedidosProductos.tsx).
   const esPedidos = type === 'order' && mode === 'table';
   const prodRes = useProduccionPedidos(esPedidos ? (list.data?.results ?? []).map((r) => r.id) : [], esPedidos, list.data, columns.includes('__cobro'));
@@ -541,7 +521,8 @@ function IndexFor({ type }: { type: ObjectType }) {
   if (list.data && (prodRes.listo || tardan)) mostrada.current = { data: list.data, prod: prodRes.pedidos, adjuntos: prodRes.adjuntos };
   const esperaProductos = !!list.data && !prodRes.listo && !tardan;
   const { prod, adjuntos } = mostrada.current;
-  const rows = (mostrada.current.data?.results ?? []).map((r) => (patched[r.id] ? { ...r, ...patched[r.id] } : r));
+  const registros = mostrada.current.data?.results;
+  const rows = useMemo(() => (registros ?? []).map((r) => (patched[r.id] ? { ...r, ...patched[r.id] } : r)), [registros, patched]);
   const allSel = rows.length > 0 && rows.every((r) => selected.has(r.id));
 
   const resize = useColumnResize(cfg.widths, (widths) => setCfg((c) => ({ ...c, widths })));
@@ -745,28 +726,9 @@ function IndexFor({ type }: { type: ObjectType }) {
               {rows.map((r) => {
                 const p = esPedidos ? prod[r.id] : undefined;
                 const abierto = !!p?.articulos.length && productos.abierto(r);
-                return (
-                <Fragment key={r.id}>
-                <tr className={`${selected.has(r.id) ? 'sel' : ''}${abierto ? ' ped-con-arts' : ''}`}>
-                  <td className="check"><input type="checkbox" aria-label={`Seleccionar ${r.name}`} checked={selected.has(r.id)} onChange={() => toggleSel(r.id)} /></td>
-                  <td className="name">{type === 'company' || type === 'contact'
-                    ? <Link to={recordUrl(type, r.id)} className="with-logo" title={r.name}><Avatar name={r.name} type={type} domain={r.props.domain} email={r.props.email} /><span className="ellipsis">{r.name}</span><MarcasRelacion props={r.props} small sinSoloCliente /></Link>
-                    : esPedidos ? <span className="ped-nombre"><FlechaPedido p={p} abierto={abierto} onToggle={() => productos.alternar(r.id)} nombre={r.name} /><Link to={recordUrl(type, r.id)} title={r.name} className="ellipsis">{r.name}</Link><SinFacturar r={r} /></span>
-                    : <Link to={recordUrl(type, r.id)} title={r.name}>{r.name}</Link>}
-                    <button className="btn sm peek" onClick={() => setPreview(r.id)}>Vista previa</button></td>
-                  {columns.map((col) => (col === '__company'
-                    ? <td key={col}>{r.company ? <Link to={recordUrl('company', r.company.id)}>{r.company.name}</Link> : <span className="muted">—</span>}</td>
-                    : col === '__tags' ? <td key={col}><TagChips meta={meta} ids={r.tags} small />{!r.tags?.length && <span className="muted">—</span>}</td>
-                    : col === '__unidad' ? <UnidadCell key={col} type={type} record={r} onSaved={(nr) => setPatched((p) => ({ ...p, [r.id]: nr }))} />
-                    : col === '__produccion' ? <CeldaProduccion key={col} p={p} r={r} />
-                    : col === '__oc' ? <CeldaOc key={col} p={p} />
-                    : col === '__responsable' ? <CeldaResponsable key={col} p={p} r={r} />
-                    : col === '__cobro' ? <td key={col} className="ped-prod"><span className="ped-cobro"><Saldo r={r} />{adjuntos[r.id] && <Adjuntos r={{ ...r, adjuntos: adjuntos[r.id] } as CrmRecord} />}</span></td>
-                    : <EditCell key={col} type={type} record={r} col={col} onSaved={(nr) => setPatched((p) => ({ ...p, [r.id]: nr }))} />))}
-                </tr>
-                {abierto && p && <FilasProductos p={p} r={r} columns={columns} sel={preview?.id === r.id} onAbrir={() => setPreview(r.id)} />}
-                </Fragment>
-                );
+                return <FilaLista key={r.id} type={type} r={r} columns={columns} seleccionada={selected.has(r.id)}
+                  enVistaPrevia={preview?.id === r.id} p={p} abierto={abierto} adjuntos={adjuntos[r.id]}
+                  toggleSel={toggleSel} setPreview={setPreview} alternar={productos.alternar} guardarCelda={guardarCelda} />;
               })}
             </tbody>
           </table>
@@ -792,6 +754,42 @@ function IndexFor({ type }: { type: ObjectType }) {
     </div>
   );
 }
+
+type RegistroLista = CrmRecord & { company?: { id: number; name: string } | null };
+
+// Teclear en el buscador y cambiar una selección no deberían volver a dibujar cientos de celdas.
+// Pasar a cada fila solo sus datos y su estado, con funciones estables para las acciones.
+const FilaLista = memo(function FilaLista({ type, r, columns, seleccionada, enVistaPrevia, p, abierto, adjuntos, toggleSel, setPreview, alternar, guardarCelda }: {
+  type: ObjectType; r: RegistroLista; columns: string[]; seleccionada: boolean; enVistaPrevia: boolean;
+  p?: ProduccionPedido; abierto: boolean; adjuntos?: AdjuntosPedido;
+  toggleSel: (id: number) => void; setPreview: (id: number) => void; alternar: (id: number) => void;
+  guardarCelda: (id: number, r: CrmRecord) => void;
+}) {
+  const { meta } = useMeta();
+  const esPedidos = type === 'order';
+  return (
+    <>
+      <tr className={`${seleccionada ? 'sel' : ''}${abierto ? ' ped-con-arts' : ''}`}>
+        <td className="check"><input type="checkbox" aria-label={`Seleccionar ${r.name}`} checked={seleccionada} onChange={() => toggleSel(r.id)} /></td>
+        <td className="name">{type === 'company' || type === 'contact'
+          ? <Link to={recordUrl(type, r.id)} className="with-logo" title={r.name}><Avatar name={r.name} type={type} domain={r.props.domain} email={r.props.email} /><span className="ellipsis">{r.name}</span><MarcasRelacion props={r.props} small sinSoloCliente /></Link>
+          : esPedidos ? <span className="ped-nombre"><FlechaPedido p={p} abierto={abierto} onToggle={() => alternar(r.id)} nombre={r.name} /><Link to={recordUrl(type, r.id)} title={r.name} className="ellipsis">{r.name}</Link><SinFacturar r={r} /></span>
+          : <Link to={recordUrl(type, r.id)} title={r.name}>{r.name}</Link>}
+          <button className="btn sm peek" onClick={() => setPreview(r.id)}>Vista previa</button></td>
+        {columns.map((col) => (col === '__company'
+          ? <td key={col}>{r.company ? <Link to={recordUrl('company', r.company.id)}>{r.company.name}</Link> : <span className="muted">—</span>}</td>
+          : col === '__tags' ? <td key={col}><TagChips meta={meta} ids={r.tags} small />{!r.tags?.length && <span className="muted">—</span>}</td>
+          : col === '__unidad' ? <UnidadCell key={col} type={type} record={r} onSaved={(nr) => guardarCelda(r.id, nr)} />
+          : col === '__produccion' ? <CeldaProduccion key={col} p={p} r={r} />
+          : col === '__oc' ? <CeldaOc key={col} p={p} />
+          : col === '__responsable' ? <CeldaResponsable key={col} p={p} r={r} />
+          : col === '__cobro' ? <td key={col} className="ped-prod"><span className="ped-cobro"><Saldo r={r} />{adjuntos && <Adjuntos r={{ ...r, adjuntos } as CrmRecord} />}</span></td>
+          : <EditCell key={col} type={type} record={r} col={col} onSaved={(nr) => guardarCelda(r.id, nr)} />))}
+      </tr>
+      {abierto && p && <FilasProductos p={p} r={r} columns={columns} sel={enVistaPrevia} onAbrir={() => setPreview(r.id)} />}
+    </>
+  );
+});
 
 function Unidades({ keys }: { keys: UnidadKey[] }) {
   return keys.length ? <span className="unidades">{keys.map((k) => <UnidadBadge key={k} k={k} />)}</span> : <span className="muted">—</span>;

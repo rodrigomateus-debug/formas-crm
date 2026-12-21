@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { http, useAsync, useMeta, formatValue, type CrmRecord } from '../lib';
 import { EtapaPedido, OcLinks, PersonaProd, TallesProducto, type OcRef, type PersonaProduccion } from '../components';
 import { dia, Flecha, FotoProducto, hoyIso } from './Produccion';
@@ -29,7 +29,7 @@ export function CeldaOc({ p }: { p?: ProduccionPedido }) {
 // Factura, remito, bocetos y conversación de cada pedido (los iconitos de la tarjeta del tablero, PropBoard.tsx).
 export interface AdjuntosPedido { facturas: number; remitos: number; bocetos: number; con_boceto: number; productos: number; mensajes?: number }
 const VACIO = { pedidos: {} as Record<number, ProduccionPedido>, adjuntos: {} as Record<number, AdjuntosPedido> };
-// La dirección de los productos de esos pedidos (también para traerlos antes de tiempo, en las otras pestañas de la lista).
+// La dirección de los productos de esos pedidos.
 export const urlArticulos = (ids: number[], adjuntos = false) => `/pedidos/articulos?ids=${ids.join(',')}${adjuntos ? '&adjuntos=1' : ''}`;
 // Los productos de los pedidos de la página o del tablero (una consulta) y, en la lista, sus adjuntos. `version`: cambia
 // cuando se recarga. Quedan en la memoria de la página, como las listas: al volver a Pedidos aparecen enseguida.
@@ -78,10 +78,13 @@ export function useProductosAbiertos(pref: string = PREF_PRODUCTOS.table, contro
   const cerrados = control ? control.cerrados : propios;
   // Al cambiar todos (con el botón, o porque se abrió otra vista), cada pedido vuelve a seguir a los demás.
   useEffect(() => { setExcepciones((s) => (s.size ? new Set() : s)); }, [cerrados]);
+  const alternar = useCallback((id: number) => {
+    setExcepciones((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  }, []);
   return {
     cerrados,
     abierto: (r: CrmRecord) => (cerrados || CERRADOS.includes(r.props.hs_pipeline_stage)) === excepciones.has(r.id),
-    alternar: (id: number) => setExcepciones((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }),
+    alternar,
     todos: (abrir: boolean) => {
       setExcepciones(new Set());
       if (control) { control.todos(abrir); return; }

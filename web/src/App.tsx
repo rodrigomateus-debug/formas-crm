@@ -1,16 +1,13 @@
-import { useEffect, useRef, useState, type KeyboardEvent as TeclaEvent } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent as TeclaEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
-import { http, qs, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, SIN_CREAR_PEDIDOS, type CrmRecord, type ObjectType, type User } from './lib';
+import { Cargando, useMeta, useDebounced, recordUrl, registrarRuta, OBJECTS, Icon, verComo, esVentas, esOperaciones, esMarketing, soloLogistica, nombresPerfiles, perfilesDe, tienePerfil, PROFILE_LABEL, ROLE_LABEL, SIN_CREAR_PEDIDOS, type CrmRecord, type ObjectType, type User } from './lib';
 import { opcionMenu } from './botones';
 import { Avatar, CreateRecord, Modal, UserChip } from './components';
 import Home from './pages/Home';
 import ObjectIndex from './pages/ObjectIndex';
 import RecordPage from './pages/RecordPage';
-import Tasks from './pages/Tasks';
-import Settings from './pages/Settings';
 import RemitosPage from './pages/Remitos';
-import FacturacionBandejaPage from './pages/FacturacionBandeja';
 import ProduccionPage from './pages/Produccion';
 import CronogramaPage from './pages/Cronograma';
 import RecorridosPage, { EncargoModal } from './pages/Recorridos';
@@ -18,11 +15,8 @@ import AnaliticasPage, { analiticasDe } from './pages/Analiticas';
 import ProductosPage from './pages/Productos';
 import DocumentosPage from './pages/Documentos';
 import EmailMarketingPage, { veEmailMarketing } from './pages/EmailMarketing';
-import { EditorPlantillaPage } from './pages/Plantillas';
 import { CampanaPage } from './pages/Campanas';
 import ChoferesPage from './pages/Choferes';
-import ProveedoresImpresoresPage from './pages/ProveedoresImpresores';
-import DepositoPage from './deposito/Deposito';
 import NoConformidadesPage from './pages/NoConformidades';
 import CharlaPage from './pages/Charla';
 import ConversacionesPage, { useNoLeidas } from './pages/Conversacion';
@@ -34,8 +28,17 @@ import { GlobalSearch } from './Buscador';
 import { usarVersionCompleta } from './movil/modo';
 import Chispin from './Chispin';
 import LlamadaCharla from './CharlaLlamada';
-import { GrupoMenu, usePrefMenu, type ItemMenu } from './MenuLateral';
+import { ContadorMenu, GrupoMenu, usePrefMenu, type ItemMenu } from './MenuLateral';
 import { ApodoModal } from './Apodo';
+import { importarConRecarga } from './recargaVersion';
+
+// El menú sigue disponible mientras se baja la sección elegida.
+const Settings = lazy(importarConRecarga(() => import('./pages/Settings')));
+const Tasks = lazy(importarConRecarga(() => import('./pages/Tasks')));
+const FacturacionBandejaPage = lazy(importarConRecarga(() => import('./pages/FacturacionBandeja')));
+const ProveedoresImpresoresPage = lazy(importarConRecarga(() => import('./pages/ProveedoresImpresores')));
+const DepositoPage = lazy(importarConRecarga(() => import('./deposito/Deposito')));
+const EditorPlantillaPage = lazy(importarConRecarga(async () => ({ default: (await import('./pages/Plantillas')).EditorPlantillaPage })));
 
 // Pantalla con la que abre cada perfil (pedido de Rodrigo del 16/11/2026); el resto, Inicio.
 // Como veDeposito de alcance.ts: Logística, Producción y los administradores (los de la mesa tienen su propia pantalla).
@@ -50,12 +53,6 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   // Antes de dibujar la pantalla nueva: así cada lista sabe si se vuelve a ella desde una ficha o se entra de cero.
   registrarRuta(loc.pathname);
   useEffect(() => setMenu(false), [loc.pathname]);
-  const [tasks, setTasks] = useState<number | null>(null);
-  useEffect(() => {
-    http<{ total: number }>('GET', `/tasks${qs({ due: 'today', limit: 1 })}`).then((r) => setTasks(r.total)).catch(() => {});
-  }, [loc.pathname]);
-  // Remitos para revisar (bandeja de Logística, pestaña «Entregas»).
-  const [remitos, setRemitos] = useState<number | null>(null);
   const ventas = esVentas(meta.me);
   // Perfiles Producción y Logística: sin la parte comercial (contactos, empresas y negocios).
   const produccion = esOperaciones(meta.me);   // Producción y Logística: sin la parte comercial
@@ -71,15 +68,6 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
   // Bandeja «Facturación» (FacturacionBandeja.tsx, 15/12/2026): el lado comercial y quienes aprueban; el número es lo que
   // le toca a quien mira (aprobar o contestar).
   const veFacturacion = !sinPedidos && !produccion;
-  const [factura, setFactura] = useState<number | null>(null);
-  useEffect(() => {
-    if (!veFacturacion) { setFactura(null); return; }
-    http<{ me_toca: number }>('GET', '/facturacion/bandeja/cuantos').then((r) => setFactura(r.me_toca)).catch(() => {});
-  }, [loc.pathname, veFacturacion]);
-  useEffect(() => {
-    if (sinOps) { setRemitos(null); return; }
-    http<{ total: number }>('GET', '/remitos/revisar/cuantos').then((r) => setRemitos(r.total)).catch(() => {});
-  }, [loc.pathname, sinOps]);
 
   // Al abrir el Hub (no al tocar «Inicio»): el perfil Producción arranca en Producción y Logística en el Cronograma.
   const navigate = useNavigate();
@@ -113,9 +101,9 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
       ...si(veDepositoWeb(meta.me), { clave: 'deposito', nombre: 'Depósito', el: <NavLink to="/deposito" className="nav-link"><Icon name="box" />Depósito</NavLink> }),
       // Recorridos: todos cargan lo que el chofer tiene que llevar o retirar (recorridos.ts).
       ...si(!marketing, { clave: 'recorridos', nombre: 'Recorridos', el: <NavLink to="/recorridos" className="nav-link"><Icon name="route" />Recorridos</NavLink> }),
-      ...si(!sinOps, { clave: 'entregas', nombre: 'Entregas', el: <NavLink to="/entregas" className="nav-link"><Icon name="truck" />Entregas{remitos ? <span className="count">{remitos}</span> : null}</NavLink> }),
+      ...si(!sinOps, { clave: 'entregas', nombre: 'Entregas', el: <NavLink to="/entregas" className="nav-link"><Icon name="truck" />Entregas<ContadorMenu tipo="entregas" /></NavLink> }),
       // Facturación en Operaciones, después de Entregas (pedido de Rodrigo del 15/12/2026: en CRM quedaba desprolijo).
-      ...si(veFacturacion, { clave: 'facturacion', nombre: 'Facturación', el: <NavLink to="/facturacion" className="nav-link"><Icon name="receipt" />Facturación{factura ? <span className="count badge" title={`${factura} te toca${factura === 1 ? '' : 'n'}`}>{factura}</span> : null}</NavLink> }),
+      ...si(veFacturacion, { clave: 'facturacion', nombre: 'Facturación', el: <NavLink to="/facturacion" className="nav-link"><Icon name="receipt" />Facturación<ContadorMenu tipo="facturacion" /></NavLink> }),
       // Perfil Logística: el código de cada chofer para su app, a mano (los administradores, en Entregas → Choferes).
       ...si(logistica, { clave: 'choferes', nombre: 'Choferes', el: <NavLink to="/choferes" className="nav-link"><Icon name="volante" />Choferes</NavLink> }),
       // No conformidades (NoConformidades.tsx, noConformidades.ts; pedido de Rodrigo del 09/12/2026): los reclamos de clientes.
@@ -145,7 +133,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
         {/* Solo esto se scrollea: el logo arriba y el nombre abajo quedan fijos (pedido de Rodrigo del 15/12/2026). */}
         <div className="sidebar-nav">
         <NavLink to="/" end className="nav-link"><Icon name="home" />Inicio</NavLink>
-        <NavLink to="/tasks" className="nav-link"><Icon name="task" />Tareas{tasks ? <span className="count">{tasks}</span> : null}</NavLink>
+        <NavLink to="/tasks" className="nav-link"><Icon name="task" />Tareas<ContadorMenu tipo="tareas" /></NavLink>
         <NavLink to="/conversaciones" className="nav-link"><Icon name="chat" />Conversaciones
           {sinLeer.no_leidos ? <span className={`count badge${sinLeer.menciones ? ' mencion' : ''}`} title={sinLeer.menciones ? `${sinLeer.no_leidos} sin leer · te mencionaron` : `${sinLeer.no_leidos} sin leer`}>{sinLeer.menciones ? '@ ' : ''}{sinLeer.no_leidos}</span> : null}</NavLink>
         {/* Charla semanal con la IA (Charla.tsx, pedido de Rodrigo del 08/12/2026): la entrevista de voz de cada semana. */}
@@ -173,7 +161,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           {puedeVolver && <button type="button" className="btn" onClick={() => usarVersionCompleta(false)}>Versión celular</button>}
           <CreateMenu />
         </header>
-        <Routes>
+        <Suspense fallback={<Cargando />}><Routes>
           <Route path="/" element={<Home />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/conversaciones" element={<ConversacionesPage />} />
@@ -202,7 +190,7 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <Route path="/settings/*" element={<Settings />} />
           <Route path="/:objectPath" element={produccion ? <SoloPedidos sinPedidos={sinPedidos} /> : <ObjectIndex />} />
           <Route path="/:objectPath/:id" element={<RecordPage />} />
-        </Routes>
+        </Routes></Suspense>
         {/* Al pie: la barra de las vistas (BarraVista en vistas.tsx) se dibuja acá cuando la pantalla tiene vistas. */}
         <div id="barra-vista" />
       </div>

@@ -140,6 +140,8 @@ test('actividades: nota en el contacto aparece en la empresa y el negocio; tarea
   assert.ok(dealRec.data.record.props.notes_last_contacted, 'último contacto por la llamada');
   const tasks = await api('GET', `/tasks?q=${encodeURIComponent(`Llamar ${RUN}`)}`);
   assert.equal(tasks.data.total, 1);
+  const contador = await api('GET', `/tasks?limit=0&q=${encodeURIComponent(`Llamar ${RUN}`)}`);
+  assert.deepEqual(contador.data, { ...tasks.data, results: [] });
   const done = await api('PATCH', `/activities/${state.task}`, { status: 'COMPLETED' });
   assert.ok(done.data.completed_at);
 });

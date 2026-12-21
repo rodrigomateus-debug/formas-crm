@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import type { Bultos } from '../bultos';
 import { useSearchParams } from 'react-router-dom';
@@ -11,7 +11,7 @@ import { SelectorFecha } from '../Fecha';
 import { lindo } from './Cronograma';
 import { marcaProveedor } from '../proveedores';
 import { ZONAS, nombreZona, type Zona } from '../zonas';
-import { DestinosTab } from './RecorridosDestinos';
+import { importarConRecarga } from '../recargaVersion';
 import { MuestrasTab } from './RecorridosMuestras';
 import { AdjuntosEncargo, MiniaturasEncargo, filtrarArchivos, subirAdjuntos, useSoltarArchivos, type AdjuntoEnc } from '../adjuntosEncargo';
 
@@ -92,6 +92,9 @@ export async function abrirRemito(id: number, toast: (m: string, e?: boolean) =>
   } catch (e) { w?.close(); toast((e as Error).message, true); }
 }
 
+// El mapa y las localidades solo se necesitan dentro de Destinos.
+const DestinosTab = lazy(importarConRecarga(async () => ({ default: (await import('./RecorridosDestinos')).DestinosTab })));
+
 // ---------- La página ----------
 
 type Pestaña = 'agenda' | 'encargos' | 'muestras' | 'destinos';
@@ -127,7 +130,7 @@ export default function RecorridosPage() {
       {tab === 'agenda' && <Agenda version={version} puede={puede} onCambio={cambio} onNuevo={(destino, fecha) => setNuevo({ destino, fecha })} onAbrir={(id) => ir({ encargo: String(id) })} />}
       {tab === 'encargos' && <ListaEncargos version={version} onAbrir={(id) => ir({ encargo: String(id) })} />}
       {tab === 'muestras' && <MuestrasTab version={version} onViaje={setNuevo} onAbrirEncargo={(id) => ir({ encargo: String(id) })} />}
-      {tab === 'destinos' && <DestinosTab slot={slot} admin={meta.me.role === 'admin' ? <AdminRecorridos abierto /> : null} />}
+      {tab === 'destinos' && <Suspense fallback={<Cargando />}><DestinosTab slot={slot} admin={meta.me.role === 'admin' ? <AdminRecorridos abierto /> : null} /></Suspense>}
       {nuevo && <EncargoModal inicial={nuevo} onClose={() => { setNuevo(null); ir({ nuevo: null }); }} onListo={() => { setNuevo(null); ir({ nuevo: null }); cambio(); }} />}
       {abierto && <EncargoModal id={abierto} onClose={() => ir({ encargo: null })} onListo={() => { ir({ encargo: null }); cambio(); }} />}
     </div>

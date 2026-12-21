@@ -314,7 +314,25 @@ async function httpUnaVez<T = any>(method: string, path: string, body?: unknown,
     err.data = data;
     throw err;
   }
+  if (extra['x-clave-cambio']) cambiosGuardados++;
   return data as T;
+}
+
+// Renovar los contadores al navegar después de guardar, incluidos los cambios que salieron de la fila.
+// Son datos secundarios: si D1 está ocupada, no competir con las lecturas y escrituras del usuario.
+let cambiosGuardados = 0;
+export const versionCambios = () => cambiosGuardados;
+export async function leerContador(path: string) {
+  if (reintentando || guardando) throw new Error('Contador pendiente');
+  const r = await httpUnaVez<{ total?: number; me_toca?: number }>('GET', path);
+  return r.me_toca ?? r.total ?? 0;
+}
+
+// Rellenar la caché geográfica es una tarea automática. No dejarla en la fila de cambios del usuario
+// ni volver a pedirla en otras pantallas si D1 o el servicio del mapa no responden.
+export function ubicarDestinosDeFondo() {
+  if (reintentando || guardando) return;
+  return httpUnaVez<{ pendientes: number }>('POST', '/recorridos/libreta/mapa');
 }
 
 export function qs(params: Record<string, unknown>) {
@@ -460,12 +478,15 @@ export function cobroPedido(p: Record<string, unknown>) {
   if (pagado <= total * 0.01) return { parcial: false, pagado: 0, total, pct: 0 };
   return { parcial: true, pagado, total, pct: Math.min(99, Math.max(1, Math.round((pagado / total) * 100))) };
 }
+// Reusar los formatos en todas las celdas de la lista.
+const fecha = new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: 'short', year: 'numeric' });
+const fechaHora = new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function fmtDate(v: unknown, withTime = false) {
   if (!v) return '';
   const s = String(v);
   const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T12:00:00`) : new Date(s);
   if (Number.isNaN(d.getTime())) return s;
-  return d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric', ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}) });
+  return (withTime ? fechaHora : fecha).format(d);
 }
 // `corto` («hace 27 min», «hace 3 h», «hace 6 d»): para las tarjetas del tablero, donde no entra el texto largo.
 export function fmtRelative(v: unknown, corto = false) {
@@ -620,13 +641,6 @@ function recordar(key: string, data: unknown) {
   memoria.delete(key);
   memoria.set(key, data);
   if (memoria.size > 40) memoria.delete(memoria.keys().next().value as string);
-}
-
-// Trae algo para tenerlo en la memoria antes de que se lo pida (las otras pestañas de la lista). Sin errores a la vista.
-// Devuelve lo traído (o lo que ya estaba), por si hace falta traer algo más que depende de eso.
-export function precargar<T = unknown>(path: string): Promise<T | undefined> {
-  if (memoria.has(path)) return Promise.resolve(memoria.get(path) as T);
-  return http<T>('GET', path).then((d) => { recordar(path, d); return d; }, () => undefined);
 }
 
 // Datos de un pedido al servidor. Con `key` (la dirección del pedido) usa la memoria: si ya se vio, lo muestra enseguida

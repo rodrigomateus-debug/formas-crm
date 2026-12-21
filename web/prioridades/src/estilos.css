@@ -197,7 +197,7 @@ button, input { font: inherit; color: inherit; }
 .plata .num.mediano { display: block; font-size: 24px; line-height: 1.2; font-weight: 700; margin-top: 4px; }
 .plata .num.chico { font-size: inherit; font-weight: 600; color: inherit; }
 .plata .fila.base .num.grande { margin-top: 2px; }
-.plata .tag.sin-punto::before { display: none; }
+.tag.sin-punto::before { display: none; }
 .plata .tag { flex: none; font-variant-numeric: tabular-nums; }
 .plata .bullet { position: relative; height: 12px; margin: 12px 0 6px; border-radius: 6px; background: var(--ui-surface-sunken); }
 .plata .bullet.fina { height: 8px; margin: 6px 0 0; }
@@ -240,3 +240,35 @@ html, body { overflow-x: clip; }
    cada botón. No se achican al lado de un texto largo. */
 .btn .icono { flex-shrink: 0; }
 .item .livianas .btn .icono { width: 16px; height: 16px; }
+
+/* Lo que se le pasa a Claude (opción A elegida por Ro el 21/12/2026): la tarjeta queda como renglón en su lugar, con quién lo
+   hace, cuándo y «Deshacer». Al tocar, el destello gira una vez y se asienta, un anillo se abre desde él y el renglón
+   baja a su lugar con un tinte que se apaga. Con movimiento reducido, nada se mueve. */
+.pasado { display: flex; align-items: center; gap: 12px; padding: 12px 10px 12px 14px; }
+.pasado .txt, .en-manos .txt { flex: 1; min-width: 0; }
+.pasado b { display: block; font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.pasado small, .en-manos small { display: block; margin-top: 2px; font-size: 13px; color: var(--ui-ink-2); overflow-wrap: anywhere; }
+.pasado .btn.ghost { flex: none; height: 40px; padding: 0 8px; font-size: 13px; }
+.chispa { position: relative; width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent-ink); }
+.chispa .icono { width: 20px; height: 20px; }
+@media (prefers-reduced-motion: no-preference) {
+  .pasado.vuela { animation: pasado-entra 520ms var(--ease-out); }
+  .pasado.vuela .chispa .icono { animation: chispa-gira 650ms var(--ease-out); }
+  .pasado.vuela .chispa::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent-ink);
+    animation: chispa-anillo 650ms var(--ease-out) forwards; }
+}
+@keyframes pasado-entra { from { opacity: .35; transform: translateY(-8px); background: var(--accent-soft); } 60% { background: var(--accent-soft); } to { opacity: 1; transform: none; } }
+@keyframes chispa-gira { from { transform: rotate(-200deg) scale(1.7); } 60% { transform: rotate(15deg) scale(.95); } to { transform: none; } }
+@keyframes chispa-anillo { from { transform: scale(.6); opacity: .7; } to { transform: scale(1.9); opacity: 0; } }
+
+/* «En manos de Claude», abajo de la lista: en curso con el destello y «Deshacer»; lo terminado hoy, con la tilde y qué hizo. */
+.en-manos { margin-top: 8px; }
+.en-manos .rotulo { display: flex; justify-content: space-between; padding: 0 4px 6px; font-size: 13px; color: var(--text-3); }
+.en-manos .renglon { display: flex; align-items: flex-start; gap: 10px; padding: 10px 10px 10px 14px; }
+.en-manos .renglon + .renglon { border-top: 1px solid var(--ui-line); }
+.en-manos .marca { padding-top: 2px; color: var(--accent-ink); }
+.en-manos .renglon.listo .marca { color: var(--ui-positive-ink); }
+.en-manos a, .en-manos .txt > span { font-size: 14px; color: var(--ui-ink); text-decoration: none; overflow-wrap: anywhere; }
+.en-manos .btn.ghost { flex: none; height: 36px; padding: 0 8px; font-size: 13px; }
+.en-manos .tag { flex: none; margin-top: 2px; }

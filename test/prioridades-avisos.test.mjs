@@ -138,6 +138,37 @@ test('prioridades: «Que lo haga Claude» en avisos y tareas, lo sensible no se 
   const dt = b.decididos.find((x) => x.clave_origen === `tarea:${t.id}`);
   assert.equal(dt.eleccion, 'Que lo haga Claude');
   assert.equal(dt.origen, 'tarea');
-  assert.equal((await mcp('bandeja_resolver', { clave: dt.clave })).isError, undefined);
+  // «En manos de Claude»: en curso mientras no lo hace; al resolverlo, listo con lo que hizo.
+  assert.ok(b.en_manos.some((m) => m.clave === dt.clave && m.estado === 'en_curso'));
+  assert.equal((await mcp('bandeja_resolver', { clave: dt.clave, resultado: 'Le pedí el logo por mail; quedó en la tarea.' })).isError, undefined);
   assert.equal((await call('GET', `/activities/${t.id}`, undefined, como(vera))).data.status, 'COMPLETED');
+  b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  const listo = b.en_manos.find((m) => m.clave === dt.clave);
+  assert.equal(listo.estado, 'listo');
+  assert.equal(listo.resultado, 'Le pedí el logo por mail; quedó en la tarea.');
+  assert.ok(listo.hecho_at);
+  assert.equal((await call('POST', '/bandeja/deshacer', { clave: dt.clave }, como(vera))).status, 409, 'lo hecho no se deshace');
+
+  // «Deshacer» mientras su Claude no lo hizo: la tarea vuelve a la lista; un aviso vuelve a abierto. Lo de otra, no.
+  const t2 = (await call('POST', '/activities', { type: 'task', subject: `Llamar a Vivero Las Lilas ${RUN}`, owner_id: vera.id, due_at: hoy }, como(vera))).data;
+  const d2 = (await call('POST', '/bandeja/delegar', { clave: `tarea:${t2.id}` }, como(vera))).data;
+  assert.match(d2.aviso, /^aviso:\d+$/, 'devuelve la clave para deshacer');
+  assert.equal((await call('POST', '/bandeja/deshacer', { clave: d2.aviso }, como(otra))).status, 404);
+  assert.ok(!(await mcp('bandeja_deshacer', { clave: d2.aviso })).isError, 'desde el conector');
+  b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  assert.ok(b.items.some((i) => i.clave === `tarea:${t2.id}`), 'la tarea volvió');
+  assert.ok(!b.en_manos.some((m) => m.clave === d2.aviso));
+  const inv2 = b.items.find((i) => i.clave === inv.clave);
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: inv2.clave }, como(vera))).data.aviso, inv2.clave);
+  assert.equal((await call('POST', '/bandeja/deshacer', { clave: inv2.clave }, como(vera))).status, 200);
+  b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  assert.equal(b.items.find((i) => i.clave === inv.clave)?.recomendada, 'claude', 'el aviso volvió a abierto');
+
+  // La pasada: cuando su Claude mira la bandeja por el conector, queda anotada y la app dice cuándo vuelve.
+  assert.ok(!(await mcp('bandeja')).isError);
+  b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  assert.ok(Date.now() - Date.parse(b.pasada.ultima) < 60_000);
+  const ba = new Date(Date.parse(b.pasada.ultima) + 3600_000 - 3 * 3600_000);
+  const enHorario = ba.getUTCDay() >= 1 && ba.getUTCDay() <= 5 && ba.getUTCHours() >= 7 && ba.getUTCHours() < 20;
+  assert.equal(b.pasada.proxima != null, enHorario, 'la próxima, solo en horario');
 });

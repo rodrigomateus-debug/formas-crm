@@ -63,9 +63,9 @@ test('Prioridades en el celular: semáforo, «Ya la hice» y «Posponer» resuel
   const movida = await api('GET', `/activities/${otra.id}`, undefined, como);
   assert.ok(Date.parse(movida.due_at) > Date.now(), 'la fecha quedó para adelante');
 
-  // «Que lo haga Claude»: la tarea queda para su Claude y sale de la lista.
+  // «Que lo haga Claude»: la tarjeta queda como renglón de Claude en su lugar.
   await page.locator('article.item', { hasText: 'Ferretería Sur' }).locator('.btn.primary').click();
-  await page.getByRole('status').filter({ hasText: 'tu Claude lo hace' }).waitFor();
+  await page.locator('article.pasado', { hasText: 'Ferretería Sur' }).waitFor();
   await page.locator('article.item', { hasText: 'Ferretería Sur' }).waitFor({ state: 'detached' });
 
   // Se puede instalar: manifest propio con su alcance.
@@ -116,9 +116,32 @@ test('Decisiones en el iPhone: nada se corre de costado con opciones largas, y l
   a = await ancho();
   assert.ok(a.doc <= a.vista && a.fuera === 0, 'Tareas tampoco se va de ancho');
   if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/tareas-iphone.png`, fullPage: true });
+  // Al tocar, la tarjeta no desaparece: el destello sale del botón y queda un renglón en su lugar con quién lo hace y
+  // «Deshacer» (opción A que eligió Ro el 21/12/2026).
   await inv.locator('.btn.primary').click();
-  await page.getByRole('status').filter({ hasText: 'tu Claude lo hace' }).waitFor();
-  await inv.waitFor({ state: 'detached' });
+  const renglon = page.locator('article.pasado', { hasText: 'invitación al repositorio' });
+  await renglon.waitFor();
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/delegar-animacion.png` });
+  assert.match(await renglon.textContent(), /Claude lo hace en su próxima pasada/);
+  await renglon.getByRole('button', { name: 'Deshacer' }).waitFor();
+  await page.waitForTimeout(800);
+  assert.equal(await page.locator('article.pasado.vuela').count(), 0, 'la animación termina');
+  a = await ancho();
+  assert.ok(a.doc <= a.vista && a.fuera === 0, 'el renglón tampoco se va de ancho');
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/delegar-renglon.png` });
+  // «Deshacer» la vuelve a la lista como estaba.
+  await renglon.getByRole('button', { name: 'Deshacer' }).click();
+  await page.getByRole('status').filter({ hasText: 'volvió a tu lista' }).waitFor();
+  await page.locator('article.item', { hasText: 'invitación al repositorio' }).locator('.btn.primary').waitFor();
+  // Delegada otra vez y con la app abierta de nuevo: queda abajo, en «En manos de Claude».
+  await page.locator('article.item', { hasText: 'invitación al repositorio' }).locator('.btn.primary').click();
+  await page.locator('article.pasado').getByRole('button', { name: 'Deshacer' }).waitFor();
+  await page.reload();
+  await page.getByRole('tab', { name: /Tareas/ }).click();
+  const manos = page.getByRole('region', { name: 'En manos de Claude' });
+  await manos.waitFor();
+  assert.match(await manos.textContent(), /invitación al repositorio.*Lo hace en su próxima pasada/s);
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/en-manos.png`, fullPage: true });
   await ctx.close();
 });
 
@@ -179,7 +202,7 @@ test('Plata en Corporate: cada vendedora contra su objetivo, con su barra y su s
   await page.getByRole('tablist', { name: 'Unidad de negocio' }).getByRole('tab', { name: 'Corporate', exact: true }).click();
   const lista = page.getByRole('region', { name: /^Vendedoras en / });
   await lista.waitFor();
-  for (const n of nombres) assert.ok(await lista.getByText(new RegExp(n)).isVisible(), `está ${n}, aunque no haya vendido`);
+  for (const n of nombres) assert.ok(await lista.getByText(`${n} ${RUN}`).isVisible(), `está ${n}, aunque no haya vendido`);
   assert.ok(await lista.locator('.bullet').count() >= 3, 'cada una con su barra contra el objetivo');
   const ancho = await page.evaluate(() => document.documentElement.scrollWidth);
   assert.ok(ancho <= 390, `nada se sale a lo ancho (${ancho}px)`);

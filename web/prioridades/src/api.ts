@@ -6,7 +6,9 @@ export interface Item {
   clave: string; tipo: 'tarea' | 'whatsapp' | 'aviso' | 'negocio'; pestana?: 'decisiones' | 'tareas'; origen?: string; deduccion?: string; recomendacion?: string; semaforo: Semaforo; titulo: string; detalle: string;
   link: string | null; acciones: Accion[]; recomendada: Accion['clave']; para?: { nombre: string; email: string };
 }
-export interface Bandeja { items: Item[]; hoy: string }
+// «En manos de Claude»: lo que la persona le pasó a su Claude (en curso) y lo que terminó hoy (listo, con qué hizo).
+export interface EnManos { clave: string; titulo: string; link: string | null; estado: 'en_curso' | 'listo'; eleccion?: string; resultado?: string; delegado_at: string; hecho_at?: string }
+export interface Bandeja { items: Item[]; hoy: string; en_manos?: EnManos[]; pasada?: { ultima: string | null; proxima: string | null } }
 export interface PedidoPlata { id: number; nombre: string; monto: number; fecha: string | null; link: string }
 export interface Montos { total: number; n: number; pedidos: PedidoPlata[] }
 export interface BloquePlata {

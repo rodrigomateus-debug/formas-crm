@@ -98,6 +98,19 @@ la pantalla (`llamarApi`), con sus permisos.
 'hub'`) y las que dejan todo como está, una pausa (`hace: 'nada'`). Escribirle (mail o WhatsApp) lleva el del canal: Claude
 escribe el borrador, pero lo manda la persona. Las clases de botón no cambian (docs/BOTONES.md).
 
+**Lo que se le pasa a Claude, a la vista** (21/12, Ro: «el feedback de "que lo haga claude" es poco claro, tocás y desaparece
+la tarjeta» y «que tenga una pequeña animación de que lo delegaste»; eligió la opción A). Al tocar «Que lo haga Claude» (o una
+opción de un aviso que hace su Claude) la tarjeta no se va: el destello gira y se asienta, un anillo se abre y queda un renglón
+en el mismo lugar: «Claude lo hace en su pasada de las 13:38» (o «en su próxima pasada») con «Deshacer». Con movimiento
+reducido no se mueve nada. Abajo de la lista, «En manos de Claude»: lo que tiene en curso (7 días) con «Deshacer», y lo que
+terminó hoy con la hora y qué hizo (`resultado`, que su Claude pasa al cerrar con `bandeja_resolver`).
+- `POST /bandeja/delegar` devuelve `aviso` («aviso:123»), la clave para deshacer. `POST /bandeja/deshacer` (`bandeja_deshacer`)
+  la vuelve atrás mientras su Claude no lo hizo: el aviso vuelve a abierto; una tarea o un negocio delegados vuelven a aparecer.
+  Lo ya hecho contesta 409.
+- `GET /bandeja` trae `en_manos` y `pasada` ({ultima, proxima}). La pasada se anota cuando su Claude mira la bandeja por el
+  conector; la próxima se dice solo si pasó hace menos de una hora y cae en horario (lun a vie, de 7 a 20).
+- Columna `resultado` en `bandeja_avisos` (migración 0184).
+
 **«Que lo haga Claude»** (21/12, Ro: «el botón hace que yo lo tenga que hacer; no puede ser que las tareas se las delegue a
 Claude?»): es la acción recomendada en las tareas (salvo las que son escribirle a un cliente, donde «Escribirle» ya es Claude
 escribiendo), en los avisos sin opciones y en los negocios frenados. `POST /bandeja/delegar` (`clave`) lo deja «decidido» con

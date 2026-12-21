@@ -1,3 +1,4 @@
+import { NOMBRE_RENGLON_SQL } from './genericos';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { updateRecord, ORDER_READY } from './records';
@@ -165,7 +166,8 @@ export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget, id
       if (e instanceof OutOfBudget) { cortado = true; break; }
       console.error('produccion hub: productos', r.id, (e as Error).message);
     }
-    const renglones = (await db.prepare(`SELECT li.id, li.code, li.quantity, COALESCE(p.name, li.name, li.description, li.code, 'Producto') AS nombre
+    // El nombre del artículo: el de la ficha o, en un SKU genérico, lo que escribió la vendedora en el renglón (genericos.ts).
+    const renglones = (await db.prepare(`SELECT li.id, li.code, li.quantity, ${NOMBRE_RENGLON_SQL()} AS nombre
         FROM line_items li LEFT JOIN products p ON p.code = li.code WHERE li.record_id = ? AND ${TIPO_SQL()} = 'producto' ORDER BY li.position`)
       .bind(r.id).all<{ id: number; code: string | null; quantity: number | null; nombre: string }>()).results;
     if (!renglones.length) { sinProductos++; continue; }

@@ -7,7 +7,7 @@ import { pendientesDeRespuesta } from './darwin';
 import { assertActividadVisible } from './alcance';
 import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos';
 import { borradorMail, mandarMail, paraDeTarea, type Tarea } from './bandejaMail';
-import { avisosDe, cargarAvisos, cerrarAviso, decididosDe, delegados, delegarAviso, delegarRegistro, elegirAviso, esAviso, posponerAviso, QUE_LO_HAGA, tareaDelAviso } from './bandejaAvisos';
+import { anotarPasada, avisosDe, cargarAvisos, cerrarAviso, decididosDe, delegados, delegarAviso, delegarRegistro, deshacerDelegado, elegirAviso, enManosDe, esAviso, pasadaDe, posponerAviso, QUE_LO_HAGA, tareaDelAviso } from './bandejaAvisos';
 import { negociosFrenados, plata } from './bandejaPlata';
 import { llamarApi } from './mcpPuente';
 import { borradorWhatsApp, conversacionPendiente, fueraDeVentana, mandarWhatsAppPendiente, resumenDarwin } from './bandejaWhatsapp';
@@ -134,7 +134,10 @@ export async function armarBandeja(db: D1Database, ctx: Ctx) {
     // Decisiones: lo que tiene opciones para elegir (avisos con opciones, negocios frenados); el resto, Tareas.
     it.pestana ??= it.acciones.some((a) => a.clave === 'elegir') ? 'decisiones' : 'tareas';
   }
-  return { items: items.map(({ orden: _, ...it }) => it), semaforo: cuenta, hoy, decididos: await decididosDe(db, ctx) };
+  // Cuando la mira su Claude (por el conector), queda anotada la pasada: la app dice a qué hora vuelve.
+  if (ctx.source === 'mcp') await anotarPasada(db, ctx);
+  return { items: items.map(({ orden: _, ...it }) => it), semaforo: cuenta, hoy, decididos: await decididosDe(db, ctx),
+    en_manos: await enManosDe(db, ctx), pasada: await pasadaDe(db, ctx) };
 }
 
 // Posponer: «manana» (el próximo día hábil), «lunes» (el próximo lunes hábil) o una fecha YYYY-MM-DD futura. A las 9 de
@@ -192,12 +195,12 @@ export async function posponer(db: D1Database, ctx: Ctx, clave: unknown, hasta: 
   return { ok: true, clave, hasta: f.dia };
 }
 
-export async function resolver(db: D1Database, ctx: Ctx, clave: unknown) {
+export async function resolver(db: D1Database, ctx: Ctx, clave: unknown, resultado?: unknown) {
   if (esAviso(clave)) {
     // Una tarea del Hub delegada a Claude: al cerrar su aviso se completa también la tarea.
     const tarea = await tareaDelAviso(db, ctx, clave);
     if (tarea) { canWrite(ctx); const id = tareaDe(tarea); await tareaPropia(db, ctx, id); await updateActivity(db, ctx, Number(id), { status: 'COMPLETED' }); }
-    await cerrarAviso(db, ctx, clave, 'hecho');
+    await cerrarAviso(db, ctx, clave, 'hecho', typeof resultado === 'string' ? resultado : null);
     return { ok: true, clave, ...(tarea ? { tarea } : {}) };
   }
   canWrite(ctx);
@@ -311,6 +314,13 @@ bandejaApi.post('/bandeja/whatsapp/mandar', async (c) => {
 bandejaApi.get('/bandeja/plata', async (c) => c.json(await plata(c.env.DB, c.get('ctx'))));
 
 bandejaApi.post('/bandeja/resolver', async (c) => {
+  const body = await c.req.json<{ clave?: string; resultado?: string }>().catch(() => ({} as { clave?: string; resultado?: string }));
+  return c.json(await resolver(c.env.DB, c.get('ctx'), body.clave, body.resultado));
+});
+
+// «Deshacer» lo que se le pasó a Claude mientras todavía no lo hizo (clave «aviso:123», la que devuelve /bandeja/delegar).
+bandejaApi.post('/bandeja/deshacer', async (c) => {
   const body = await c.req.json<{ clave?: string }>().catch(() => ({} as { clave?: string }));
-  return c.json(await resolver(c.env.DB, c.get('ctx'), body.clave));
+  if (!esAviso(body.clave)) throw new HttpError(400, 'clave: la de lo delegado («aviso:123»).');
+  return c.json(await deshacerDelegado(c.env.DB, c.get('ctx'), body.clave));
 });

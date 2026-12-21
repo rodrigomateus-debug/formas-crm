@@ -129,7 +129,9 @@ export async function compararConAnioAnterior(db: D1Database, unidades: UnidadEo
   };
   const redondear = (m: Medida): Medida => ({ ars: Math.round(m.ars), ipc: m.ipc == null ? null : Math.round(m.ipc), usd: m.usd == null ? null : Math.round(m.usd), pedidos: m.pedidos });
   const out: Partial<Record<UnidadEos, { mes: Comparacion; anio: Comparacion }>> = {};
-  const hay = new Set(results.map((x) => x.unidad));
+  // Solo las unidades con venta cargada del año anterior: sin eso, «2025: sin ventas» parecía un dato y era que la lectura
+  // diaria de Finnegans todavía no la había traído (21/12/2026).
+  const hay = new Set(results.filter((x) => x.dia <= hoyAnt).map((x) => x.unidad));
   for (const k of unidades) {
     if (!hay.has(k)) continue;
     const mes = { a: vacio(), b: vacio() }, anio = { a: vacio(), b: vacio() };

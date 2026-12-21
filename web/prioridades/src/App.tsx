@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { http, type Accion, type Bandeja, type Item, type Semaforo } from './api';
+import { http, type Accion, type Bandeja, type EnManos, type Item, type Semaforo } from './api';
 import { PlataVista } from './Plata';
 import { Icono, iconoDe } from './iconos';
 
@@ -28,6 +28,9 @@ export default function App() {
   const [contestando, setContestando] = useState<Item | null>(null);
   const [pestana, setPestana] = useState<Pestana | null>(() => (localStorage.getItem(GUARDADA) as Pestana | null));
   const [aviso, setAviso] = useState<{ texto: string; err?: boolean } | null>(null);
+  // Lo que se le acaba de pasar a Claude se queda en su lugar, como renglón con «Deshacer» (opción A elegida por Ro el
+  // 21/12/2026), en vez de desaparecer. `vuela`: los primeros 700 ms, mientras corre la animación.
+  const [pasados, setPasados] = useState<Array<{ it: Item; pos: number; aviso: string | null; eleccion?: string; vuela: boolean }>>([]);
   const reloj = useRef<number>();
 
   const avisar = useCallback((texto: string, err = false) => {
@@ -53,6 +56,12 @@ export default function App() {
     document.addEventListener('visibilitychange', alVolver);
     return () => document.removeEventListener('visibilitychange', alVolver);
   }, [cargar]);
+
+  // Cuando su Claude lo termina, el renglón se va: queda en «En manos de Claude» como listo.
+  useEffect(() => {
+    const listos = new Set((datos?.en_manos ?? []).filter((m) => m.estado === 'listo').map((m) => m.clave));
+    if (listos.size) setPasados((ps) => (ps.some((p) => p.aviso && listos.has(p.aviso)) ? ps.filter((p) => !(p.aviso && listos.has(p.aviso))) : ps));
+  }, [datos]);
 
   const sacar = (clave: string) => setDatos((d) => d && { ...d, items: d.items.filter((i) => i.clave !== clave) });
 
@@ -82,6 +91,7 @@ export default function App() {
   };
 
   const elegir = async (it: Item, a: Accion) => {
+    if (a.hace === 'claude' || a.hace == null) return pasarAClaude(it, () => http('POST', '/bandeja/elegir', { clave: it.clave, opcion: a.opcion }), a.etiqueta);
     sacar(it.clave);
     try {
       const r = await http<{ hecho: boolean }>('POST', '/bandeja/elegir', { clave: it.clave, opcion: a.opcion });
@@ -90,12 +100,29 @@ export default function App() {
     cargar();
   };
 
-  // «Que lo haga Claude»: queda para la próxima pasada del Claude de la persona, que lo hace y lo cierra.
-  const delegar = async (it: Item) => {
-    sacar(it.clave);
+  // «Que lo haga Claude» (y las opciones de un aviso que hace su Claude): queda para su próxima pasada. La tarjeta no se
+  // va: el destello sale del botón y queda un renglón en el mismo lugar que dice quién lo hace y cuándo, con «Deshacer».
+  const pasarAClaude = async (it: Item, pedir: () => Promise<{ aviso?: string } | unknown>, eleccion?: string) => {
+    const pos = visibles.findIndex((i) => i.clave === it.clave);
+    setPasados((ps) => [...ps.filter((p) => p.it.clave !== it.clave), { it, pos: Math.max(0, pos), aviso: null, eleccion, vuela: true }]);
+    window.setTimeout(() => setPasados((ps) => ps.map((p) => (p.it.clave === it.clave ? { ...p, vuela: false } : p))), 700);
     try {
-      await http('POST', '/bandeja/delegar', { clave: it.clave });
-      avisar('Listo: tu Claude lo hace en su próxima pasada y te avisa si algo no se pudo.');
+      const r = (await pedir()) as { aviso?: string; clave?: string };
+      const aviso = r?.aviso ?? (it.tipo === 'aviso' ? it.clave : null);
+      setPasados((ps) => ps.map((p) => (p.it.clave === it.clave ? { ...p, aviso } : p)));
+    } catch (e) {
+      setPasados((ps) => ps.filter((p) => p.it.clave !== it.clave));
+      avisar((e as Error).message, true);
+    }
+    cargar();
+  };
+  const delegar = (it: Item) => pasarAClaude(it, () => http('POST', '/bandeja/delegar', { clave: it.clave }));
+
+  const deshacer = async (clave: string, delItem?: string) => {
+    if (delItem) setPasados((ps) => ps.filter((p) => p.it.clave !== delItem));
+    try {
+      await http('POST', '/bandeja/deshacer', { clave });
+      avisar('Listo, volvió a tu lista.');
     } catch (e) { avisar((e as Error).message, true); }
     cargar();
   };
@@ -139,7 +166,14 @@ export default function App() {
   };
 
   const [extra, setExtra] = useState<HTMLDivElement | null>(null);
-  const visibles = (datos?.items ?? []).filter((i) => (i.pestana ?? 'tareas') === pestana);
+  const dePestana = (i: Item) => (i.pestana ?? 'tareas') === pestana;
+  const pasadosAca = pasados.filter((p) => dePestana(p.it));
+  const visibles = (datos?.items ?? []).filter((i) => dePestana(i) && !pasados.some((p) => p.it.clave === i.clave));
+  // Las tarjetas y los renglones de lo recién pasado a Claude, cada uno donde estaba.
+  const filas: Array<{ it: Item; pasado?: (typeof pasados)[number] }> = visibles.map((it) => ({ it }));
+  for (const p of [...pasadosAca].sort((a, b) => a.pos - b.pos)) filas.splice(Math.min(p.pos, filas.length), 0, { it: p.it, pasado: p });
+  const enManos = (datos?.en_manos ?? []).filter((m) => !pasados.some((p) => p.aviso === m.clave && m.estado === 'en_curso'));
+  const cuando = cuandoPasa(datos?.pasada?.proxima ?? null);
 
   return (
     <div className="app">
@@ -168,8 +202,12 @@ export default function App() {
           </div>
         )}
         {!datos && !error && <div className="estado">Cargando…</div>}
-        {datos && !error && visibles.length === 0 && <div className="estado">{pestana === 'decisiones' ? 'Nada para decidir.' : 'Nada pendiente.'}</div>}
-        {visibles.map((it) => <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} />)}
+        {datos && !error && filas.length === 0 && <div className="estado">{enManos.some((m) => m.estado === 'en_curso') ? 'Nada más: lo demás lo tiene Claude.' : pestana === 'decisiones' ? 'Nada para decidir.' : 'Nada pendiente.'}</div>}
+        {filas.map(({ it, pasado }) => (pasado
+          ? <PasadoAClaude key={it.clave} it={it} vuela={pasado.vuela} eleccion={pasado.eleccion} cuando={cuando}
+              onDeshacer={pasado.aviso ? () => deshacer(pasado.aviso!, it.clave) : undefined} />
+          : <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} />))}
+        {datos && enManos.length > 0 && <EnManosDeClaude lista={enManos} cuando={cuando} onDeshacer={(m) => deshacer(m.clave)} />}
       </main>
       )}
       {contestando && <WhatsApp it={contestando} onMandado={(para) => contestado(contestando, para)} onCerrar={() => setContestando(null)} />}
@@ -177,6 +215,51 @@ export default function App() {
       {posponiendo && <Posponer onElegir={(h) => posponer(posponiendo, h)} onCerrar={() => setPosponiendo(null)} />}
       {aviso && <div className={`toast${aviso.err ? ' err' : ''}`} role="status">{aviso.texto}</div>}
     </div>
+  );
+}
+
+const hora = (iso: string) => new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: 'America/Argentina/Buenos_Aires' });
+// «en su pasada de las 13:38» si se sabe cuándo vuelve su Claude (pasó hace menos de una hora); si no, «en su próxima pasada».
+function cuandoPasa(proxima: string | null) { return proxima ? `en su pasada de las ${hora(proxima)}` : 'en su próxima pasada'; }
+
+// El renglón que queda en lugar de la tarjeta. Mientras `vuela`, el destello sale del botón y la tarjeta se achica
+// (con movimiento reducido, sin movimiento: aparece el renglón).
+function PasadoAClaude({ it, vuela, eleccion, cuando, onDeshacer }: { it: Item; vuela: boolean; eleccion?: string; cuando: string; onDeshacer?: () => void }) {
+  return (
+    <article className={`panel pasado${vuela ? ' vuela' : ''}`} aria-label={it.titulo} aria-live="polite">
+      <span className="chispa"><Icono nombre="claude" /></span>
+      <div className="txt">
+        <b>{it.titulo}</b>
+        <small>{eleccion ? `${eleccion}. ` : ''}Claude lo hace {cuando}.</small>
+      </div>
+      {onDeshacer && <button type="button" className="btn ghost" onClick={onDeshacer}><Icono nombre="deshacer" />Deshacer</button>}
+    </article>
+  );
+}
+
+// Abajo de la lista: lo que tiene su Claude y lo que ya terminó hoy, con qué hizo.
+function EnManosDeClaude({ lista, cuando, onDeshacer }: { lista: EnManos[]; cuando: string; onDeshacer: (m: EnManos) => void }) {
+  const enCurso = lista.filter((m) => m.estado === 'en_curso').length;
+  return (
+    <section className="en-manos" aria-label="En manos de Claude">
+      <div className="rotulo"><span>En manos de Claude</span><span>{enCurso ? `${enCurso} en curso` : 'todo listo'}</span></div>
+      <div className="panel">
+        {lista.map((m) => (
+          <div key={m.clave} className={`renglon ${m.estado}`}>
+            <span className="marca"><Icono nombre={m.estado === 'listo' ? 'check' : 'claude'} /></span>
+            <div className="txt">
+              {m.link ? <a href={m.link.startsWith('/') ? `${location.origin}${m.link}` : m.link} target="_blank" rel="noopener">{m.titulo}</a> : <span>{m.titulo}</span>}
+              <small>{m.estado === 'listo'
+                ? `Hecho a las ${hora(m.hecho_at ?? m.delegado_at)}${m.resultado ? ` · ${m.resultado}` : ''}`
+                : `${m.eleccion ? `${m.eleccion}. ` : ''}Lo hace ${cuando}.`}</small>
+            </div>
+            {m.estado === 'en_curso'
+              ? <button type="button" className="btn ghost" onClick={() => onDeshacer(m)}>Deshacer</button>
+              : <span className="tag ok sin-punto">Listo</span>}
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 

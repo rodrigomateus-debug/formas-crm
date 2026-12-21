@@ -309,7 +309,8 @@ test('Plata contra el año pasado: venta por día de Finnegans, en pesos de hoy 
   assert.deepEqual(shop.mes.anterior, { ars: 1_000_000, ipc: 1_250_000, usd: 1000, pedidos: 2 }, 'el año pasado, a pesos del último IPC');
   assert.equal(shop.anio.anterior.ipc, 1_250_000);
   assert.equal(shop.mes.desde_anterior, `${mesAnt}-01`);
-  assert.equal(p.unidades.find((u) => u.unidad === 'corporate').comparar.mes.anterior.ars, 0);
+  // Corporate tiene venta de este año pero no la del año pasado: sin comparación (antes decía «sin ventas», que parecía un dato).
+  assert.equal(p.unidades.find((u) => u.unidad === 'corporate').comparar, undefined);
   assert.equal(p.unidades.find((u) => u.unidad === 'noestres').comparar, undefined, 'sin ventas cargadas, sin comparación');
   assert.equal(p.total.comparar, undefined, 'el total solo si todas las unidades tienen datos');
   assert.equal(p.indices.ipc_hasta, previo);

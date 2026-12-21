@@ -147,8 +147,56 @@ export async function posponerAviso(db: D1Database, ctx: Ctx, clave: string, iso
   await cambiar(db, ctx, avisoDe(clave)!, 'pospuesto_hasta = ?', iso);
 }
 
-export async function cerrarAviso(db: D1Database, ctx: Ctx, clave: string, estado: 'hecho' | 'descartado') {
-  await cambiar(db, ctx, avisoDe(clave)!, 'estado = ?', estado);
+export async function cerrarAviso(db: D1Database, ctx: Ctx, clave: string, estado: 'hecho' | 'descartado', resultado?: string | null) {
+  if (resultado) await cambiar(db, ctx, avisoDe(clave)!, 'estado = ?, resultado = ?', estado, resultado.trim().slice(0, 240));
+  else await cambiar(db, ctx, avisoDe(clave)!, 'estado = ?', estado);
+}
+
+// «Deshacer» de lo que se le pasó a Claude (pedido de Ro del 21/12/2026): mientras su Claude no lo hizo, vuelve a como
+// estaba. Un aviso vuelve a abierto; una tarea o un negocio frenado delegados vuelven a aparecer (se borra la anotación).
+export async function deshacerDelegado(db: D1Database, ctx: Ctx, clave: string) {
+  const id = avisoDe(clave)!;
+  const a = await db.prepare('SELECT origen, estado FROM bandeja_avisos WHERE id = ? AND user_id = ?').bind(id, ctx.user.id).first<{ origen: string; estado: string }>();
+  if (!a) throw new HttpError(404, 'No existe ese aviso.');
+  if (a.estado === 'hecho') throw new HttpError(409, 'Tu Claude ya lo hizo: no se puede deshacer desde acá.');
+  if (a.estado !== 'decidido') throw new HttpError(409, 'No estaba en manos de Claude.');
+  if (a.origen === 'tarea' || a.origen === 'frenado') await db.prepare('DELETE FROM bandeja_avisos WHERE id = ? AND user_id = ?').bind(id, ctx.user.id).run();
+  else await cambiar(db, ctx, id, "estado = 'abierto', eleccion = NULL, decidido_at = NULL");
+  return { ok: true, clave };
+}
+
+// «En manos de Claude»: lo que la persona le pasó y todavía no hizo (7 días), y lo que terminó hoy, con qué hizo.
+export async function enManosDe(db: D1Database, ctx: Ctx) {
+  const desde = new Date(Date.now() - 7 * 86_400_000).toISOString();
+  const hoy = `${hoyBA()}T03:00:00.000Z`;
+  const { results } = await db.prepare(`SELECT id, origen, titulo, link, estado, eleccion, resultado, decidido_at, updated_at FROM bandeja_avisos
+      WHERE user_id = ?1 AND decidido_at IS NOT NULL AND ((estado = 'decidido' AND decidido_at > ?2) OR (estado = 'hecho' AND updated_at >= ?3))
+      ORDER BY estado = 'hecho', decidido_at DESC LIMIT 30`).bind(ctx.user.id, desde, hoy)
+    .all<{ id: number; origen: string; titulo: string; link: string | null; estado: string; eleccion: string | null; resultado: string | null; decidido_at: string; updated_at: string }>();
+  return results.map((a) => ({
+    clave: `aviso:${a.id}`, titulo: a.titulo, link: a.link, estado: a.estado === 'hecho' ? 'listo' as const : 'en_curso' as const,
+    ...(a.eleccion && a.eleccion !== QUE_LO_HAGA ? { eleccion: a.eleccion } : {}),
+    ...(a.resultado ? { resultado: a.resultado } : {}),
+    delegado_at: a.decidido_at, ...(a.estado === 'hecho' ? { hecho_at: a.updated_at } : {}),
+  }));
+}
+
+// Cuándo pasa el Claude de la persona: se anota cada vez que mira la bandeja desde el conector. La próxima pasada se da
+// solo si pasó hace menos de una hora y es en horario (lun a vie, hasta las 20 de Buenos Aires); si no, «en su próxima pasada».
+const CLAVE_PASADA = (id: number) => `bandeja_pasada:${id}`;
+export async function anotarPasada(db: D1Database, ctx: Ctx) {
+  await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(CLAVE_PASADA(ctx.user.id), ahora()).run();
+}
+export async function pasadaDe(db: D1Database, ctx: Ctx): Promise<{ ultima: string | null; proxima: string | null }> {
+  const r = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(CLAVE_PASADA(ctx.user.id)).first<{ value: string }>();
+  const ultima = r?.value ?? null;
+  if (!ultima) return { ultima: null, proxima: null };
+  const t = Date.parse(ultima);
+  if (!(Date.now() - t < 60 * 60_000)) return { ultima, proxima: null };
+  const p = new Date(t + 60 * 60_000);
+  const ba = new Date(p.getTime() - 3 * 3600_000);
+  const habil = ba.getUTCDay() >= 1 && ba.getUTCDay() <= 5 && ba.getUTCHours() < 20 && ba.getUTCHours() >= 7;
+  return { ultima, proxima: habil ? p.toISOString() : null };
 }
 
 // «Que lo haga Claude» en un aviso: queda decidido y su Claude lo hace (y lo cierra) en la próxima pasada.
@@ -160,7 +208,7 @@ export async function delegarAviso(db: D1Database, ctx: Ctx, clave: string) {
   if (a.sensible) throw new HttpError(400, 'Este aviso es sensible (un pago o algo que no se deshace): lo hacés vos.');
   if (a.opciones) throw new HttpError(400, 'Este aviso tiene opciones: elegí una.');
   await cambiar(db, ctx, id, "estado = 'decidido', eleccion = ?, decidido_at = ?", QUE_LO_HAGA, ahora());
-  return { ok: true, clave };
+  return { ok: true, clave, aviso: clave };
 }
 
 // «Que lo haga Claude» en una tarea o un negocio frenado del Hub: queda anotado como aviso de origen «tarea» o «frenado»
@@ -174,7 +222,8 @@ export async function delegarRegistro(db: D1Database, ctx: Ctx, origen: 'tarea' 
       ON CONFLICT (user_id, origen, clave) DO UPDATE SET titulo = ?4, estado = 'decidido', eleccion = ?6, decidido_at = ?7, updated_at = ?7, expira_at = ?8`)
     .bind(ctx.user.id, origen, clave, (titulo || 'Sin título').slice(0, 160), link, QUE_LO_HAGA, ts,
       new Date(Date.now() + DIAS_VIGENCIA * 86_400_000).toISOString()).run();
-  return { ok: true, clave };
+  const r = await db.prepare('SELECT id FROM bandeja_avisos WHERE user_id = ? AND origen = ? AND clave = ?').bind(ctx.user.id, origen, clave).first<{ id: number }>();
+  return { ok: true, clave, aviso: `aviso:${r!.id}` };
 }
 
 // Lo del Hub (tareas y negocios frenados) que la persona delegó y su Claude todavía no hizo: no se muestra en la bandeja.

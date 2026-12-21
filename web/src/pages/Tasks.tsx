@@ -5,6 +5,9 @@ import { ColumnWidths, UnidadBadge, useColumnResize, userOption } from '../compo
 import { UnidadFilter } from './QuickFilters';
 import { Select } from '../Select';
 import { ElegirColumnas } from '../vistaControles';
+import { ThOrden, ariaSort, useOrdenServidor } from '../tablas';
+import { BarraPie } from '../vistas';
+import { ContactarClienteLista } from '../ContactarCliente';
 import { ChipRelacion, ESTADOS, EquipoTarea, EstadoTarea, NuevaTarea, PRIORIDADES, TIPOS, TareaPanel, pasosDe } from '../TareaPanel';
 
 // Tareas, como en ClickUp y Asana (pedido de Rodrigo del 18/11/2026): una lista por vencimiento (la de siempre) y un
@@ -90,6 +93,7 @@ const TareaCard = memo(function TareaCard({ t, on, dragging, onOpen, onToggle, o
         {prio && <span className={`tag ${prio.cls}`}>{prio.label}</span>}
         {pasos.length > 0 && <span className="muted small tarea-cuenta" title="Pasos hechos"><Icon name="check" size={12} />{pasos.filter((p) => p.hecho).length}/{pasos.length}</span>}
         {!!t.comentarios && <span className={`tarea-cuenta${t.sin_leer ? ' sin-leer' : ' muted small'}`} title={t.sin_leer ? `${t.sin_leer} sin leer` : 'Comentarios'}><Icon name="chat" size={12} />{t.comentarios}</span>}
+        <ContactarClienteLista t={t} />
         <span className="grow" />
         <EquipoTarea owner={t.owner_id} colaboradores={t.colaboradores} />
       </div>
@@ -114,6 +118,9 @@ function AgregarEnColumna({ col, onCrear }: { col: Columna; onCrear: (subject: s
 
 // ---------- Pantalla ----------
 
+const COLS_ORDEN = ['tarea', 'asociada', 'vence', 'estado', 'prioridad', 'equipo'] as const;
+type ColTarea = typeof COLS_ORDEN[number];
+
 export default function Tasks() {
   const { meta } = useMeta();
   const toast = useToast();
@@ -133,10 +140,13 @@ export default function Tasks() {
   const [widths, setWidths] = useState<Record<string, number>>(() => { try { return JSON.parse(localStorage.getItem('crm.tasks.widths') ?? '{}'); } catch { return {}; } });
   const resize = useColumnResize(widths, (w) => { setWidths(w); guardarLocal('crm.tasks.widths', JSON.stringify(w)); });
   const dq = useDebounced(q, 300);
+  // Orden por columna de la tabla (docs/TABLAS.md): lo hace el servidor, porque la lista se trae de a 200.
+  const { orden, setOrden } = useOrdenServidor<ColTarea>('tareas', COLS_ORDEN, null, ['prioridad']);
   const filtros = { owner, participa: owner !== 'all' ? 1 : undefined, objeto: objeto || undefined, q: dq || undefined, unidades: unidades.length ? unidades.join(',') : undefined };
   const list = useAsync(() => http<{ results: Activity[]; total: number }>('GET', `/tasks${qs(vista === 'tablero'
     ? { ...filtros, status: 'board', due: 'all', limit: 500 }
-    : { ...filtros, status: tab === 'done' ? 'done' : 'open', due: tab === 'done' ? 'all' : tab, limit: 200 })}`), [vista, tab, owner, objeto, dq, unidades.join(',')]);
+    : { ...filtros, status: tab === 'done' ? 'done' : 'open', due: tab === 'done' ? 'all' : tab, limit: 200, orden: orden?.col, dir: orden?.dir })}`),
+    [vista, tab, owner, objeto, dq, unidades.join(','), vista === 'lista' ? `${orden?.col}-${orden?.dir}` : '']);
   // La lista que se ve (con los cambios del tablero aplicados enseguida, antes de que conteste el servidor).
   const [tareas, setTareas] = useState<Activity[]>([]);
   useEffect(() => { if (list.data) setTareas(list.data.results); }, [list.data]);
@@ -180,7 +190,7 @@ export default function Tasks() {
   return (
     <div className={`content${vista === 'lista' ? ' list-fixed' : ' tareas-tablero'}`}>
       <div className="page-head">
-        <h1>Tareas {total != null && <span className="muted small num">{total.toLocaleString('es-AR')}</span>}</h1>
+        <h1>Tareas</h1>
         <div className="seg" role="group" aria-label="Vista">
           <button type="button" className={vista === 'lista' ? 'on' : ''} aria-pressed={vista === 'lista'} onClick={() => { setVista('lista'); guardarLocal('crm.tasks.vista', 'lista'); }}><Icon name="table" size={14} />Tabla</button>
           <button type="button" className={vista === 'tablero' ? 'on' : ''} aria-pressed={vista === 'tablero'} onClick={() => { setVista('tablero'); guardarLocal('crm.tasks.vista', 'tablero'); }}><Icon name="board" size={14} />Tablero</button>
@@ -235,7 +245,9 @@ export default function Tasks() {
           <ColumnWidths scope="grid-tasks" order={['__check', ...listCols.map(([k]) => k)]} widths={resize.widths} />
           <table className="grid grid-tasks">
             <thead><tr><th className="check nosort" />
-              {listCols.map(([k, l]) => <th key={k} className="nosort">{l}{resize.handle(k)}</th>)}
+              {listCols.map(([k, l]) => k === 'unidad'
+                ? <th key={k} className="nosort" title="La unidad sale del equipo del responsable: se ordena por «Equipo»">{l}{resize.handle(k)}</th>
+                : <th key={k} aria-sort={ariaSort(orden, k as ColTarea)}><ThOrden col={k as ColTarea} orden={orden} onOrden={setOrden}>{l}</ThOrden>{resize.handle(k)}</th>)}
               <th className="nosort" /></tr></thead>
             <tbody>
               {tareas.map((a) => {
@@ -247,6 +259,7 @@ export default function Tasks() {
                     <td style={{ maxWidth: resize.widths.tarea ? undefined : 420 }}>
                       <button className="btn ghost tarea-link" onClick={() => abrir(a.id)}>{a.subject}</button>
                       {!!a.comentarios && <span className={`tarea-cuenta${a.sin_leer ? ' sin-leer' : ' muted small'}`} title={a.sin_leer ? `${a.sin_leer} sin leer` : 'Comentarios'}><Icon name="chat" size={12} />{a.comentarios}</span>}
+                      <ContactarClienteLista t={a} />
                       {a.body && <div className="small muted ellipsis" style={{ maxWidth: resize.widths.tarea ? '100%' : 400 }}>{a.body.split('\n')[0]}</div>}
                     </td>
                     {ver('asociada') && <td><span className="tarea-card-rels">{a.links.slice(0, 2).map((l) => <ChipRelacion key={l.id} l={l} />)}</span></td>}
@@ -261,9 +274,10 @@ export default function Tasks() {
               })}
             </tbody>
           </table>
-          {list.data && !tareas.length && <div className="empty">{tab === 'overdue' ? 'No hay tareas vencidas.' : 'No hay tareas acá.'}</div>}
+          {list.data && !tareas.length && <div className="empty">{dq ? `Ninguna tarea con «${dq}».` : tab === 'overdue' ? 'No hay tareas vencidas.' : 'No hay tareas acá.'}</div>}
         </div>
       )}
+      {total != null && <BarraPie onRecargar={list.reload} total={`${vista === 'lista' && total > tareas.length ? `${tareas.length.toLocaleString('es-AR')} de ` : ''}${total.toLocaleString('es-AR')} ${total === 1 ? 'tarea' : 'tareas'}`} />}
       {abierta && <TareaPanel id={abierta} onClose={() => abrir(null)} onChange={() => recarga.current()} />}
       {nueva && <NuevaTarea onClose={() => setNueva(false)} inicial={owner !== 'all' ? { owner_id: Number(owner) } : undefined}
         onCreated={(t) => { setNueva(false); list.reload(); abrir(t.id); }} />}

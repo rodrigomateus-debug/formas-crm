@@ -14,7 +14,9 @@ import { esTipo } from './destinos';
 import { anotarViaje, muestraDeEncargo, muestraParaViaje, viajesHechos, type Viaje as ViajeMuestra } from './muestras';
 import { zonaDe, type Zona } from '../../web/src/zonas';
 import { normalizarUbicacion } from '../../web/src/localidades';
-import { esProveedorSql } from './relacion';
+import { esProveedorSql, tieneRelacion } from './relacion';
+import { conAdjuntos } from './encargoAdjuntos';
+import { likeContiene, likeEmpieza } from './like';
 
 // Recorridos (pedido de Rodrigo del 13/11/2026): reemplaza la planilla «Recorridos» de Logística. Vendedoras, backoffice,
 // producción, compras y administración cargan lo que el chofer tiene que llevar o retirar un día (muestras, sobres,
@@ -72,7 +74,7 @@ const texto = (v: unknown, max: number) => (v == null ? null : String(v).replace
 export async function encargoPorId(db: D1Database, id: number) {
   const r = await db.prepare(`${SELECT_ENC} WHERE e.id = ?`).bind(id).first<EncargoFila>();
   if (!r) throw new HttpError(404, 'Ese encargo ya no está.');
-  return aEncargo(r);
+  return (await conAdjuntos(db, [aEncargo(r)]))[0];
 }
 
 // Quiénes de Logística se enteran cuando alguien carga o cambia algo para un día que ya tiene el recorrido armado (o
@@ -278,14 +280,20 @@ export async function editarEncargo(env: Env, ctx: Ctx, id: number, b: EncargoIn
 // ---------- Listas ----------
 
 // Los encargos de un rango de días: los propios o (quien organiza) los de todos. Con `estado`, solo esos.
-export async function listarEncargos(db: D1Database, user: User, q: { desde?: string; hasta?: string; todos?: boolean; estado?: string; usuario?: number }) {
+// Con `record_id` (la ficha de un pedido o negocio): los de ese registro, de cualquier fecha. Fuera de Ventas, los de todos;
+// Ventas, los suyos y los de quien atiende (como siempre).
+export async function listarEncargos(db: D1Database, user: User, q: { desde?: string; hasta?: string; todos?: boolean; estado?: string; usuario?: number; record_id?: number }) {
   const desde = esDia(q.desde) ? q.desde : sumarDias(hoyBsAs(), -30), hasta = esDia(q.hasta) ? q.hasta : sumarDias(hoyBsAs(), 60);
-  const conds = ['e.fecha BETWEEN ? AND ?'], vals: unknown[] = [desde, hasta];
-  if (!(q.todos && organiza(user))) { conds.push('e.user_id IN (SELECT value FROM json_each(?))'); vals.push(JSON.stringify([user.id, ...atiende(user)])); }
+  const conds = q.record_id ? ['e.record_id = ?'] : ['e.fecha BETWEEN ? AND ?'], vals: unknown[] = q.record_id ? [q.record_id] : [desde, hasta];
+  if (q.record_id) {
+    const ve = await db.prepare(`SELECT 1 FROM records r WHERE r.id = ? AND ${visibleSql('r', user)}`).bind(q.record_id).first();
+    if (!ve) throw new HttpError(403, 'Ese pedido o negocio no lo ves.');
+    if (esVentas(user)) { conds.push('e.user_id IN (SELECT value FROM json_each(?))'); vals.push(JSON.stringify([user.id, ...atiende(user)])); }
+  } else if (!(q.todos && organiza(user))) { conds.push('e.user_id IN (SELECT value FROM json_each(?))'); vals.push(JSON.stringify([user.id, ...atiende(user)])); }
   else if (q.usuario) { conds.push('e.user_id = ?'); vals.push(q.usuario); }
   if (q.estado && ESTADOS.includes(q.estado as EstadoEnc)) { conds.push('e.estado = ?'); vals.push(q.estado); }
   const { results } = await db.prepare(`${SELECT_ENC} WHERE ${conds.join(' AND ')} ORDER BY e.fecha DESC, e.id DESC LIMIT 400`).bind(...vals).all<EncargoFila>();
-  return { desde, hasta, encargos: results.map(aEncargo) };
+  return { desde, hasta, encargos: await conAdjuntos(db, results.map(aEncargo)) };
 }
 
 // ---------- Destinos: una sola base ----------
@@ -321,7 +329,7 @@ export async function buscarDestinos(env: Env, user: User, q: string) {
   await actualizarLugares(env, organiza(user));
   const t = norm(q).replace(/[%_]/g, ' ').trim();
   if (t.length < 2) return { destinos: [] as DestinoOpcion[] };
-  const like = `%${t}%`, empieza = `${t}%`;
+  const like = likeContiene(t), empieza = likeEmpieza(t);
   const [lugares, empresas, expresos, cfg] = await Promise.all([
     db.prepare(`SELECT * FROM lugares WHERE activo = 1 AND (lower(nombre) LIKE ?1 OR lower(COALESCE(direccion, '')) LIKE ?1 OR lower(COALESCE(localidad, '')) LIKE ?1)
       ORDER BY (lower(nombre) LIKE ?2) DESC, nombre LIMIT 20`).bind(like, empieza).all<Lugar & { company_id: number | null }>(),
@@ -342,7 +350,7 @@ export async function buscarDestinos(env: Env, user: User, q: string) {
     const dir = [c.address, c.city].filter(Boolean).join(', ') || null;
     // Una empresa con el mismo nombre y la misma dirección que un lugar de la libreta es ese lugar.
     if (out.some((o) => o.tipo === 'lugar' && mismoSitio({ nombre: o.nombre, direccion: o.direccion }, { nombre: c.name, direccion: dir }) && (!dir || !o.direccion || claveCalle(dir) === claveCalle(o.direccion)))) continue;
-    out.push({ tipo: 'empresa', key: `c:${c.id}`, nombre: c.name, direccion: dir, detalle: c.rel === 'proveedor' ? 'Proveedor' : 'Empresa del CRM', lugar_id: null, company_id: c.id, horario: c.horario });
+    out.push({ tipo: 'empresa', key: `c:${c.id}`, nombre: c.name, direccion: dir, detalle: tieneRelacion(c.rel, 'impresor') && !tieneRelacion(c.rel, 'proveedor') ? 'Impresor' : tieneRelacion(c.rel, 'proveedor') ? 'Proveedor' : 'Empresa del CRM', lugar_id: null, company_id: c.id, horario: c.horario });
   }
   for (const x of expresos.results) out.push({ tipo: 'expreso', key: `x:${x.id}`, nombre: x.nombre, direccion: x.direccion, detalle: 'Expreso', lugar_id: null, company_id: null });
   return { destinos: await decorar(db, out.slice(0, 30)) };
@@ -734,7 +742,7 @@ async function masVisitados(db: D1Database, user: User, excluir: Set<string>, cu
     else if (g.company_id) {
       const e = empresas.get(g.company_id);
       const dir = e ? [e.address, e.city].filter(Boolean).join(', ') : '';
-      if (e && dir && (!ventas || e.rel === 'proveedor')) o = { tipo: 'empresa', key: `c:${e.id}`, nombre: e.name, direccion: dir, detalle: null, lugar_id: null, company_id: e.id };
+      if (e && dir && (!ventas || tieneRelacion(e.rel, 'proveedor') || tieneRelacion(e.rel, 'impresor'))) o = { tipo: 'empresa', key: `c:${e.id}`, nombre: e.name, direccion: dir, detalle: null, lugar_id: null, company_id: e.id };
     }
     if (!o || excluir.has(o.key)) continue;
     const ya = porOpcion.get(o.key);

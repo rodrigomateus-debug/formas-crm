@@ -19,6 +19,17 @@ const tipoDe = (t: unknown) => String(t ?? 'company');
 
 export const FICHA_TOOLS: Tool[] = [
   {
+    name: 'propietarios_anteriores',
+    description: 'Quiénes tuvieron un contacto o una empresa antes que su propietario de hoy (propiedad «Propietarios anteriores»): cada uno con cuántos días '
+      + 'lo tuvo en total, desde y hasta cuándo y si sigue en Formas. Solo entran los que lo tuvieron al menos 30 días (sumando todas sus veces); los de menos '
+      + 'van aparte en `de_paso` (errores o cambios corregidos). `sin_historial_previo`: vino de HubSpot y el primer tramo se cuenta desde su creación. '
+      + 'Para buscar los registros que tuvo alguien antes usá search_records con { prop: "propietarios_anteriores", op: "in", values: [id del usuario] } '
+      + '(no es el propietario: owner_id sigue siendo solo el de hoy). Se ve si se ve el registro.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { type: { type: 'string', enum: ['contact', 'company'] }, id: ID }, required: ['type', 'id'] },
+    run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/records/${a.type === 'contact' ? 'contact' : 'company'}/${Number(a.id)}/propietarios-anteriores`),
+  },
+  {
     name: 'referidos',
     description: 'Los referidos de una ficha: a quiénes nos recomendó (empresa o contacto) y quién lo recomendó a él.',
     readOnly: true,
@@ -178,7 +189,8 @@ export const FICHA_TOOLS: Tool[] = [
   {
     name: 'clonar_registro',
     description: 'Clonar un negocio, pedido, empresa o contacto (como «Clonar» de la ficha): mismos datos y asociaciones con contactos y empresas; '
-      + 'un negocio vuelve a la primera etapa abierta, sin fecha ni motivo de cierre.',
+      + 'un negocio vuelve a la primera etapa abierta, sin fecha ni motivo de cierre. Un pedido no se clona: los pedidos vienen de Finnegans '
+      + '(salvo con la llave «Crear pedidos a mano» prendida, y entonces solo un administrador).',
     inputSchema: { type: 'object', properties: { type: TIPO, id: ID }, required: ['type', 'id'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'POST', `/records/${tipoDe(a.type)}/${Number(a.id)}/clone`),
   },
@@ -196,7 +208,9 @@ export const FICHA_TOOLS: Tool[] = [
   },
   {
     name: 'archivar_registro',
-    description: 'Archivar un registro (lo saca de las listas; se puede restaurar) o restaurarlo (restaurar: true). Administradores y managers.',
+    description: 'Borrar (archivar) un registro: lo saca de las listas y se puede restaurar (restaurar: true). Administradores y managers, cualquiera; '
+      + 'el resto, los negocios y pedidos que creó, salvo que el pedido (o un pedido del negocio) ya tenga factura, PDV en Producción o datos de '
+      + 'Finnegans: ahí devuelve el motivo y qué hacer (combinarlo con el otro o pedírselo a un administrador). Restaurar: quien lo creó o un admin.',
     inputSchema: { type: 'object', properties: { type: TIPO, id: ID, restaurar: { type: 'boolean' } }, required: ['type', 'id'] },
     run: (a, ctx, env, _b, exec) => a.restaurar
       ? llamarApi(env, ctx, exec, 'POST', `/records/${tipoDe(a.type)}/${Number(a.id)}/restore`)

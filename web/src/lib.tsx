@@ -23,7 +23,10 @@ export interface Pipeline { id: string; label: string; display_order: number; te
 // perfiles: todos sus perfiles (JSON), el primero el principal; profile, por compatibilidad. ve / ve_usuarios / gerencia_team: Qué ve y
 // la gerencia (src/worker/alcance.ts); vienen en el usuario de la sesión (meta.me) y en Configuración → Usuarios.
 export interface User { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; photo_url?: string | null; deleted_at?: string | null; superadmin?: number; direccion?: number;
-  ve?: string; ve_usuarios?: string; gerencia_team?: number | null }
+  ve?: string; ve_usuarios?: string; gerencia_team?: number | null; apodo?: string | null }
+// Con qué se saluda a la persona («Hola, …»; pedido de Rodrigo del 17/12/2026): su apodo o, si no tiene, su primer nombre
+// (src/worker/apodo.ts). Solo en los saludos: en fichas, listas e historial cada uno sigue con su nombre.
+export const saludoDe = (u?: { name?: string | null; apodo?: string | null } | null) => (u?.apodo ?? '').trim() || (u?.name ?? '').trim().split(/\s+/)[0] || '';
 // Perfiles: el área de cada usuario (por ahora todos ven todo; más adelante cada uno va a ver lo suyo). Permisos: qué puede hacer.
 export const PROFILE_LABEL: Record<string, string> = { admin: 'Admin', comercial: 'Comercial', backoffice: 'Back office', produccion: 'Producción', logistica: 'Logística', marketing: 'Marketing', deposito: 'Depósito' };
 // Varios perfiles (pedido de Rodrigo del 20/11/2026): el principal y los extra. Del lado comercial, Comercial y Back office;
@@ -89,9 +92,13 @@ export interface Meta {
   // Cómo guardó cada uno sus pestañas «Todos» y «Míos» (vistas.tsx, useDefectoFijas): por tipo de lista y pestaña.
   vistas_defecto?: Record<string, { all?: unknown; mine?: unknown }>;
   // El menú lateral a gusto de cada uno (MenuLateral.tsx): orden y secciones ocultas por grupo.
-  menu?: Record<string, { orden: string[]; ocultos: string[] }> }
+  menu?: Record<string, { orden: string[]; ocultos: string[] }>;
+  // Los pedidos vienen de Finnegans (src/worker/pedidosAMano.ts): solo con la llave de Configuración, y solo administradores.
+  crea_pedidos?: boolean }
+// Por qué no hay «Crear pedido» (el mismo texto que devuelve el servidor).
+export const SIN_CREAR_PEDIDOS = 'Los pedidos vienen de Finnegans: no se crean a mano en el Hub. Cargalo en Finnegans y entra solo (en Producción, «Traer pedidos nuevos» lo trae ya). Acá se pueden mover y editar.';
 // unidad: la unidad de negocio de un contacto (la de su empresa), que manda el servidor en las listas.
-export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; tags?: number[]; unidad?: UnidadCalculada }
+export interface CrmRecord { id: number; type: ObjectType; name: string; props: Record<string, any>; created_at: string; updated_at: string; archived: boolean; created_by?: number | null; tags?: number[]; unidad?: UnidadCalculada }
 export interface Activity {
   id: number; type: 'note' | 'email' | 'call' | 'meeting' | 'task' | 'whatsapp'; occurred_at: string; owner_id: number | null; subject: string; body: string;
   direction: string | null; status: string | null; outcome: string | null; due_at: string | null; completed_at: string | null; priority: string | null;
@@ -151,29 +158,115 @@ export function verComo(id: number | null) {
 
 // Base ocupada (429 con `reintentar`, sobrecarga.ts): D1 atiende una consulta por vez y, si una tarda unos segundos, rechaza
 // las que se le juntan. Pasa en segundos (07/12/2026: «No se pudo abrir el CRM: La base del CRM está con mucha carga»), así
-// que las lecturas (GET) se reintentan solas, esperando cada vez más, con un aviso abajo, en vez de mostrar el error.
-// Los cambios (POST, PATCH, DELETE) no se repiten solos: el error se muestra y quien lo hizo decide.
+// que las lecturas (GET) se reintentan solas, esperando cada vez más, con un aviso chico abajo, en vez de mostrar el error.
 const ESPERAS_OCUPADA = [1500, 3000, 6000, 12000];   // unos 22 segundos en total
 const avisarOcupada = (ocupada: boolean) => window.dispatchEvent(new CustomEvent('crm:base-ocupada', { detail: ocupada }));
 let reintentando = 0;
+const esOcupada = (e: unknown) => !!(e as Error & { data?: { reintentar?: boolean } }).data?.reintentar;
+const conAzar = (ms: number) => new Promise((r) => setTimeout(r, ms * (0.75 + Math.random() / 2)));
 export async function http<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
-  if (method !== 'GET') return httpUnaVez<T>(method, path, body, extra);
+  if (method !== 'GET') return guardar<T>(method, path, body, extra);
   for (let i = 0; ; i++) {
     try {
       const r = await httpUnaVez<T>(method, path, body, extra);
       if (i > 0 && --reintentando === 0) avisarOcupada(false);
       return r;
     } catch (e) {
-      const ocupada = !!(e as Error & { data?: { reintentar?: boolean } }).data?.reintentar;
-      if (!ocupada || i >= ESPERAS_OCUPADA.length) {
+      if (!esOcupada(e) || i >= ESPERAS_OCUPADA.length) {
         if (i > 0 && --reintentando === 0) avisarOcupada(false);
         throw e;
       }
       if (i === 0 && reintentando++ === 0) avisarOcupada(true);
       // Con algo de azar, para que las pantallas abiertas no vuelvan todas juntas.
-      await new Promise((r) => setTimeout(r, ESPERAS_OCUPADA[i] * (0.75 + Math.random() / 2)));
+      await conAzar(ESPERAS_OCUPADA[i]);
     }
   }
+}
+
+// ---------- Fila de cambios: guardar aunque la base esté ocupada ----------
+
+// Pedido de Rodrigo del 17/12/2026: «que guarde algo y me dice que la base está ocupada… debería quedar en un queue y
+// hacerse». Cada cambio (POST, PUT, PATCH, DELETE) lleva una clave única (x-clave-cambio). Si la base contesta ocupada, el
+// cambio queda en una fila guardada en el navegador y se vuelve a mandar solo, esperando cada vez más, hasta que entra: la
+// pantalla espera con «Guardando…» chico abajo, sin error. Si se cierra o recarga el Hub antes, la fila sigue al volver a
+// abrirlo. El servidor anota las claves hechas (cambiosUnicos.ts): un cambio nunca se hace dos veces, aunque lo mande otra
+// pestaña. Cualquier otro error (permiso, dato inválido) se muestra al toque, como siempre.
+// Un formulario con archivos (FormData) se reintenta mientras la página está abierta, pero no se guarda en la fila.
+const FILA = 'crm:fila-cambios';
+const ESPERAS_GUARDAR = [1000, 2000, 4000, 8000, 15000, 30000];   // y después cada 30 segundos, hasta que entre
+const VIGENCIA_FILA = 86_400_000;   // un cambio de más de un día no se manda (podría pisar lo que otro cambió después)
+type Pendiente = { clave: string; method: string; path: string; body?: unknown; extra: Record<string, string>; at: number; usuario?: number | null };
+const leerFila = (): Pendiente[] => { try { const v = JSON.parse(localStorage.getItem(FILA) ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
+const escribirFila = (f: Pendiente[]) => { try { if (f.length) localStorage.setItem(FILA, JSON.stringify(f)); else localStorage.removeItem(FILA); } catch { /* sin memoria: queda solo en la página */ } };
+const sacarDeFila = (clave: string) => escribirFila(leerFila().filter((p) => p.clave !== clave));
+let guardando = 0;
+const avisarGuardando = (delta: number) => { guardando += delta; window.dispatchEvent(new CustomEvent('crm:guardando', { detail: guardando })); };
+const nuevaClave = () => (crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`);
+// Quién guardó: la fila de otro usuario (otra sesión en la misma compu) no se manda con la sesión de este.
+let usuarioActual: number | null | undefined;
+export const usuarioDeLaFila = (id: number | null) => { usuarioActual = id; };
+
+async function guardar<T>(method: string, path: string, body: unknown, extra: Record<string, string>): Promise<T> {
+  const clave = extra['x-clave-cambio'] ?? nuevaClave();
+  const conClave = { ...extra, 'x-clave-cambio': clave };
+  try {
+    return await httpUnaVez<T>(method, path, body, conClave);
+  } catch (e) {
+    if (!esOcupada(e)) throw e;
+  }
+  const pendiente: Pendiente = { clave, method, path, body, extra: conClave, at: Date.now(), usuario: usuarioActual };
+  if (!(body instanceof FormData)) escribirFila([...leerFila().filter((p) => p.clave !== clave), pendiente]);
+  return reintentarHastaQueEntre<T>(pendiente);
+}
+
+async function reintentarHastaQueEntre<T>(p: Pendiente): Promise<T> {
+  avisarGuardando(1);
+  try {
+    for (let i = 0; ; i++) {
+      await conAzar(ESPERAS_GUARDAR[Math.min(i, ESPERAS_GUARDAR.length - 1)]);
+      try {
+        const r = await httpUnaVez<T>(p.method, p.path, p.body, p.extra);
+        sacarDeFila(p.clave);
+        return r;
+      } catch (e) {
+        if (esOcupada(e)) continue;
+        sacarDeFila(p.clave);
+        throw e;
+      }
+    }
+  } finally {
+    avisarGuardando(-1);
+  }
+}
+
+// Al abrir el Hub: los cambios que quedaron en la fila (se cerró o recargó antes de que entraran) se mandan de a uno.
+// Si otra pestaña los está mandando, la clave hace que el servidor no los repita.
+let filaRetomada = false;
+export function retomarFila(avisar?: (msg: string, err?: boolean) => void) {
+  // Mirando como otro usuario no se cambia nada (api.ts): la fila espera a que se vuelva al propio.
+  if (filaRetomada || verComoId()) return;
+  filaRetomada = true;
+  const ahora = Date.now();
+  const fila = leerFila();
+  const vigentes = fila.filter((p) => ahora - p.at < VIGENCIA_FILA && (p.usuario == null || usuarioActual == null || p.usuario === usuarioActual));
+  const vencidos = fila.filter((p) => ahora - p.at >= VIGENCIA_FILA);
+  if (vencidos.length) escribirFila(fila.filter((p) => !vencidos.includes(p)));
+  if (!vigentes.length) return;
+  void (async () => {
+    let ok = 0; const fallas: string[] = [];
+    for (const p of vigentes) {
+      try {
+        await httpUnaVez(p.method, p.path, p.body, p.extra);
+        sacarDeFila(p.clave); ok++;
+      } catch (e) {
+        if (esOcupada(e)) {
+          try { await reintentarHastaQueEntre(p); ok++; } catch (e2) { fallas.push((e2 as Error).message); }
+        } else { sacarDeFila(p.clave); fallas.push((e as Error).message); }
+      }
+    }
+    if (avisar && ok) avisar(ok === 1 ? 'Se guardó el cambio que había quedado pendiente.' : `Se guardaron los ${ok} cambios que habían quedado pendientes.`);
+    if (avisar && fallas.length) avisar(`Un cambio que había quedado pendiente no se pudo guardar: ${fallas[0]}`, true);
+  })();
 }
 
 async function httpUnaVez<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
@@ -221,7 +314,25 @@ async function httpUnaVez<T = any>(method: string, path: string, body?: unknown,
     err.data = data;
     throw err;
   }
+  if (extra['x-clave-cambio']) cambiosGuardados++;
   return data as T;
+}
+
+// Renovar los contadores al navegar después de guardar, incluidos los cambios que salieron de la fila.
+// Son datos secundarios: si D1 está ocupada, no competir con las lecturas y escrituras del usuario.
+let cambiosGuardados = 0;
+export const versionCambios = () => cambiosGuardados;
+export async function leerContador(path: string) {
+  if (reintentando || guardando) throw new Error('Contador pendiente');
+  const r = await httpUnaVez<{ total?: number; me_toca?: number }>('GET', path);
+  return r.me_toca ?? r.total ?? 0;
+}
+
+// Rellenar la caché geográfica es una tarea automática. No dejarla en la fila de cambios del usuario
+// ni volver a pedirla en otras pantallas si D1 o el servicio del mapa no responden.
+export function ubicarDestinosDeFondo() {
+  if (reintentando || guardando) return;
+  return httpUnaVez<{ pendientes: number }>('POST', '/recorridos/libreta/mapa');
 }
 
 export function qs(params: Record<string, unknown>) {
@@ -367,12 +478,15 @@ export function cobroPedido(p: Record<string, unknown>) {
   if (pagado <= total * 0.01) return { parcial: false, pagado: 0, total, pct: 0 };
   return { parcial: true, pagado, total, pct: Math.min(99, Math.max(1, Math.round((pagado / total) * 100))) };
 }
+// Reusar los formatos en todas las celdas de la lista.
+const fecha = new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: 'short', year: 'numeric' });
+const fechaHora = new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 export function fmtDate(v: unknown, withTime = false) {
   if (!v) return '';
   const s = String(v);
   const d = /^\d{4}-\d{2}-\d{2}$/.test(s) ? new Date(`${s}T12:00:00`) : new Date(s);
   if (Number.isNaN(d.getTime())) return s;
-  return d.toLocaleDateString('es-AR', { day: '2-digit', month: 'short', year: 'numeric', ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}) });
+  return (withTime ? fechaHora : fecha).format(d);
 }
 // `corto` («hace 27 min», «hace 3 h», «hace 6 d»): para las tarjetas del tablero, donde no entra el texto largo.
 export function fmtRelative(v: unknown, corto = false) {
@@ -440,6 +554,10 @@ export function formatValue(meta: Meta, type: ObjectType, name: string, value: u
   if (value == null || value === '') return '';
   if (name === 'dealstage') return stageOf(meta, String(value))?.stage.label ?? String(value);
   if (name === 'pipeline') return meta.pipelines.find((p) => p.id === value)?.label ?? String(value);
+  // «Propietarios anteriores» (propietariosAnteriores.tsx): ids separados por «;» → los nombres.
+  if (name === 'propietarios_anteriores' && (type === 'contact' || type === 'company')) {
+    return String(value).split(';').filter((x) => /^\d+$/.test(x.trim())).map((x) => userName(meta, Number(x))).join(', ');
+  }
   const p = propOf(meta, type, name);
   if (!p) return String(value);
   switch (p.type) {
@@ -491,18 +609,26 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 }
 export const useToast = () => useContext(ToastCtx);
 
-// Mientras alguna lectura está esperando que la base se libere (http, arriba): un aviso abajo, sin error.
+// Mientras la base está ocupada (http y la fila de cambios, arriba): un aviso chico abajo, sin error. Si hay cambios
+// esperando, «Guardando…»: quedan en la fila y entran solos, aunque se cierre el Hub.
 function AvisoBaseOcupada() {
   const [ocupada, setOcupada] = useState(false);
+  const [enFila, setEnFila] = useState(0);
+  const avisar = useToast();
   useEffect(() => {
     const f = (e: Event) => setOcupada(!!(e as CustomEvent<boolean>).detail);
+    const g = (e: Event) => setEnFila(Number((e as CustomEvent<number>).detail) || 0);
     window.addEventListener('crm:base-ocupada', f);
-    return () => window.removeEventListener('crm:base-ocupada', f);
-  }, []);
-  if (!ocupada) return null;
+    window.addEventListener('crm:guardando', g);
+    // Lo que quedó pendiente de la última vez que se usó el Hub en esta compu.
+    void http<{ id: number }>('GET', '/me').then((me) => usuarioDeLaFila(me?.id ?? null)).catch(() => undefined).finally(() => retomarFila(avisar));
+    return () => { window.removeEventListener('crm:base-ocupada', f); window.removeEventListener('crm:guardando', g); };
+  }, [avisar]);
+  if (!ocupada && !enFila) return null;
   return (
-    <div className="toast toast-ocupada" role="status">
-      <span className="toast-msg">La base está ocupada un momento. Reintentando…</span>
+    <div className="aviso-guardando" role="status" title="La base está ocupada un momento. Lo que guardaste queda en fila y entra solo, aunque cierres el Hub.">
+      <Cargando icono />
+      {enFila ? (enFila === 1 ? 'Guardando…' : `Guardando ${enFila} cambios…`) : 'Cargando…'}
     </div>
   );
 }
@@ -515,13 +641,6 @@ function recordar(key: string, data: unknown) {
   memoria.delete(key);
   memoria.set(key, data);
   if (memoria.size > 40) memoria.delete(memoria.keys().next().value as string);
-}
-
-// Trae algo para tenerlo en la memoria antes de que se lo pida (las otras pestañas de la lista). Sin errores a la vista.
-// Devuelve lo traído (o lo que ya estaba), por si hace falta traer algo más que depende de eso.
-export function precargar<T = unknown>(path: string): Promise<T | undefined> {
-  if (memoria.has(path)) return Promise.resolve(memoria.get(path) as T);
-  return http<T>('GET', path).then((d) => { recordar(path, d); return d; }, () => undefined);
 }
 
 // Datos de un pedido al servidor. Con `key` (la dirección del pedido) usa la memoria: si ya se vio, lo muestra enseguida
@@ -659,9 +778,21 @@ const HUB_HUECO = 'M-42-42C-48-84-67-131-86-131C-103-131-132-100-131-86C-129-67-
 // En el orden en que se dibujan: arriba a la derecha (el verde del logo), abajo a la derecha, abajo a la izquierda y
 // arriba a la izquierda.
 const HUB_GIROS = [90, 180, 270, 0];
-export function Cargando({ texto = 'Cargando…', chico, pantalla }: { texto?: string; chico?: boolean; pantalla?: boolean }) {
+// Es la carga por defecto de todo el Hub (Rodrigo 18/12/2026: «en todas las cargas que ese ícono sea el por defecto»):
+// `pantalla` al abrir, el normal en el lugar de una lista o un panel, `chico` en un renglón (con su texto al lado) e `icono`
+// solo el logo, en línea, donde antes giraba una ruedita (subiendo un archivo, mandando un GIF). Nada de «Cargando…» suelto
+// ni ruedas propias: test/cargando-regla.test.mjs falla si vuelve a aparecer uno.
+export function Cargando({ texto = 'Cargando…', chico, pantalla, icono }: { texto?: string; chico?: boolean; pantalla?: boolean; icono?: boolean }) {
+  if (icono) return <span className="formas-loader icono" role="status" aria-label={texto}><LogoGirando /></span>;
   return (
     <div className={`formas-loader${chico ? ' chico' : ''}${pantalla ? ' pantalla' : ''}`} role="status" aria-live="polite">
+      <LogoGirando />
+      {texto && <span className="t">{texto}</span>}
+    </div>
+  );
+}
+function LogoGirando() {
+  return (
       <svg viewBox="0 0 512 512" aria-hidden="true">
         <g transform="translate(256 256)">
           <g className="giro">
@@ -676,14 +807,19 @@ export function Cargando({ texto = 'Cargando…', chico, pantalla }: { texto?: s
           </g>
         </g>
       </svg>
-      {texto && <span className="t">{texto}</span>}
-    </div>
   );
 }
 
 // Solo para mirar: rol «Solo mira» o un superadmin usando «Ver como» (el servidor rechaza cualquier cambio en los dos
 // casos). La pantalla esconde lo que no se puede hacer en vez de dejarlo tocar y contestar con un error.
 export const soloMira = (meta: Pick<Meta, 'me' | 'real_user'>) => !!meta.real_user || meta.me.role === 'viewer';
+// Quién ve «Borrar» y «Restaurar»: admin y manager siempre; el resto, en los negocios y pedidos que creó (la API decide
+// si de verdad se puede, ver borrarPropios.ts).
+export function puedeIntentarBorrar(me: { id: number; role: string }, type: ObjectType, record: { created_by?: number | null }) {
+  if (['admin', 'manager'].includes(me.role)) return true;
+  return me.role !== 'viewer' && (type === 'deal' || type === 'order') && record.created_by != null && record.created_by === me.id;
+}
+
 
 // Una carga que falló: el motivo y «Reintentar», en vez de quedar en blanco o con un texto suelto.
 export function AvisoError({ mensaje, reintentar }: { mensaje: string; reintentar: () => void }) {
@@ -761,8 +897,8 @@ export function unidadesDe(meta: Meta, type: ObjectType | 'task', props: Record<
 // Los datos principales de cada ficha (los elige un administrador; si no, estos). Los usan la ficha de escritorio y la
 // versión celular.
 export const KEY_PROPS: Record<ObjectType, string[]> = {
-  contact: ['email', 'phone', 'mobilephone', 'jobtitle', 'owner_id', 'lifecyclestage', 'hs_lead_status', 'origen_del_contacto', 'tipo_de_origen'],
-  company: ['domain', 'phone', 'owner_id', 'industry', 'city', 'lifecyclestage', 'tipo_de_empresa_cotizacion', 'objetivo_economico_anual', 'cuit'],
+  contact: ['email', 'phone', 'mobilephone', 'jobtitle', 'owner_id', 'propietarios_anteriores', 'lifecyclestage', 'hs_lead_status', 'origen_del_contacto', 'tipo_de_origen'],
+  company: ['domain', 'phone', 'owner_id', 'propietarios_anteriores', 'industry', 'city', 'lifecyclestage', 'tipo_de_empresa_cotizacion', 'objetivo_economico_anual', 'cuit'],
   deal: ['amount', 'closedate', 'pipeline', 'dealstage', 'owner_id', 'producto', 'cantidad', 'tipo_de_producto', 'origen_del_negocio', 'hs_next_step'],
   order: ['pdv_finnegans', 'hs_pipeline_stage', 'hs_total_price', 'owner_id', 'hs_billing_address_email', 'hs_billing_address_phone'],
 };

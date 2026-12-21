@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="es-AR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Prioridades · Formas Hub</title>
+    <meta name="description" content="Tus pendientes del día." />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#000085" />
+    <meta name="theme-color" content="#101113" media="(prefers-color-scheme: dark)" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Prioridades" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="application-name" content="Prioridades" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="icon" href="/icono.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script>
+      // El tema elegido en el Hub (web/src/theme.ts), antes de dibujar.
+      (function () {
+        var t = 'auto';
+        try { t = localStorage.getItem('crm-tema') || 'auto'; } catch (e) {}
+        var m = function (q) { return window.matchMedia && window.matchMedia(q).matches; };
+        if (t === 'auto') t = m('(prefers-contrast: more)') ? 'contrast' : m('(prefers-color-scheme: dark)') ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', t);
+      })();
+    </script>
+    <style>html{background:#f4f5f9}html[data-theme="dark"]{background:#101113}</style>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body>
+    <div id="root"></div>
+    <noscript>Prioridades necesita JavaScript: abrila con Chrome o Safari.</noscript>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

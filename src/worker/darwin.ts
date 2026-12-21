@@ -8,6 +8,7 @@ import { systemCtx, usuarioPorNombre } from './clickup';
 import { Budget, OutOfBudget } from './budget';
 import { ladoComercial, propiosSql, visibleSql } from './alcance';
 import { newToken, sha256 } from './auth';
+import { likeContiene, likeTermina } from './like';
 
 // Actividad diaria de Darwin en el CRM (pedido de Rodrigo del 18/11/2026; docs/DARWIN.md § 4).
 //
@@ -200,7 +201,7 @@ async function negocioDe(db: D1Database, contactId: number, convId: string) {
   const r = await db.prepare(`SELECT d.id FROM associations a JOIN records d ON d.id = a.to_id LEFT JOIN stages s ON s.id = d.stage_id
     WHERE a.from_id = ? AND a.to_type = 'deal' AND d.archived = 0
     ORDER BY (json_extract(d.props, '$.link_a_darwin') LIKE ?) DESC, COALESCE(s.is_closed, 0), d.updated_at DESC LIMIT 1`)
-    .bind(contactId, `%${convId}`).first<{ id: number }>();
+    .bind(contactId, likeTermina(convId)).first<{ id: number }>();
   return r?.id ?? null;
 }
 
@@ -360,7 +361,18 @@ export async function resumirPendientes(env: Env, opts: { budget?: Budget; hasta
 
 export interface FiltroConsultas { q?: string; tipo?: string; categoria?: string; desde?: string; hasta?: string; min_cantidad?: string | number; ocasion?: string;
   sin_venta?: string | boolean; contact_id?: string | number; company_id?: string | number; owner_id?: string | number; limit?: string | number; offset?: string | number;
-  analitica?: string | boolean }
+  analitica?: string | boolean; orden?: string; dir?: string }
+
+// Columnas de la lista de Consultas que se ordenan (regla de tablas del 17/12/2026, docs/TABLAS.md). Lo vacío, al final.
+const ORDEN_CONSULTAS: Record<string, string> = {
+  dia: 'c.dia', cliente: 'ct.name COLLATE NOCASE', producto: 'c.tipo COLLATE NOCASE', cantidad: 'c.cantidad', para: 'c.ocasion COLLATE NOCASE',
+  atendio: 'c.atendio COLLATE NOCASE',
+};
+function ordenConsultas(orden?: string, dir?: string) {
+  const expr = orden ? ORDEN_CONSULTAS[orden] : undefined;
+  if (!expr) return 'c.dia DESC, c.id DESC';
+  return `(${expr.replace(/ COLLATE NOCASE$/, '')}) IS NULL, ${expr} ${dir === 'asc' ? 'ASC' : 'DESC'}, c.id DESC`;
+}
 
 // Hubo venta después de la consulta: el contacto tiene un negocio ganado cerrado ese día o después.
 const VENDIO = `EXISTS (SELECT 1 FROM associations ga JOIN records gd ON gd.id = ga.to_id JOIN stages gs ON gs.id = gd.stage_id
@@ -381,7 +393,7 @@ export async function buscarConsultas(db: D1Database, user: User, f: FiltroConsu
   if (Number(f.company_id) > 0) { w.push('c.company_id = ?'); b.push(Number(f.company_id)); }
   if (Number(f.owner_id) > 0) { w.push('c.owner_id = ?'); b.push(Number(f.owner_id)); }
   if (f.q && String(f.q).trim()) {
-    const q = `%${String(f.q).trim().toLowerCase()}%`;
+    const q = likeContiene(String(f.q).trim().toLowerCase());
     w.push(`(lower(COALESCE(c.producto, '')) LIKE ? OR lower(COALESCE(c.tipo, '')) LIKE ? OR lower(COALESCE(c.categoria, '')) LIKE ?
       OR lower(COALESCE(c.personalizacion, '')) LIKE ? OR lower(ct.name) LIKE ? OR lower(COALESCE(co.name, '')) LIKE ?)`);
     b.push(q, q, q, q, q, q);
@@ -391,7 +403,7 @@ export async function buscarConsultas(db: D1Database, user: User, f: FiltroConsu
   const limit = Math.min(500, Math.max(1, Number(f.limit) || 100));
   const offset = Math.max(0, Number(f.offset) || 0);
   const desde = `FROM consultas c JOIN records ct ON ct.id = c.contact_id AND ct.archived = 0 LEFT JOIN records co ON co.id = c.company_id AND co.archived = 0 WHERE ${where}`;
-  const { results } = await db.prepare(`SELECT c.*, ct.name AS contacto, co.name AS empresa ${desde} ORDER BY c.dia DESC, c.id DESC LIMIT ? OFFSET ?`)
+  const { results } = await db.prepare(`SELECT c.*, ct.name AS contacto, co.name AS empresa ${desde} ORDER BY ${ordenConsultas(f.orden, f.dir)} LIMIT ? OFFSET ?`)
     .bind(...b, limit, offset).all<Record<string, unknown>>();
   const total = (await db.prepare(`SELECT COUNT(*) AS n, COUNT(DISTINCT c.contact_id) AS clientes, SUM(c.cantidad) AS unidades ${desde}`).bind(...b)
     .first<{ n: number; clientes: number; unidades: number | null }>())!;
@@ -415,8 +427,8 @@ export async function buscarConsultas(db: D1Database, user: User, f: FiltroConsu
 }
 
 // Conversaciones que Maru ya pasó a una vendedora donde el cliente escribió después de la última respuesta del equipo y no
-// se le contestó en `horas` (por defecto 24). Ventas ve las suyas.
-export async function pendientesDeRespuesta(db: D1Database, user: User, horas = 24) {
+// se le contestó en `horas` (por defecto 24). Ventas ve las suyas. Con `soloDe`, solo las asignadas a esa persona o de sus contactos.
+export async function pendientesDeRespuesta(db: D1Database, user: User, horas = 24, soloDe?: number) {
   const limite = new Date(Date.now() - horas * 3600_000).toISOString();
   const { results } = await db.prepare(`SELECT dc.conversation_id, dc.titulo, dc.link, dc.asignada_a, dc.asignada_user_id, dc.asignada_at, dc.ultima_respuesta_cliente,
       dc.ultima_actividad_equipo, dc.contact_id, ct.name AS contacto, ct.owner_id
@@ -427,7 +439,8 @@ export async function pendientesDeRespuesta(db: D1Database, user: User, horas = 
       AND (dc.cerrada_at IS NULL OR dc.cerrada_at < dc.ultima_respuesta_cliente)
       AND (dc.contact_id IS NULL OR ${visibleSql('ct', user)})
       ${ladoComercial(user) ? `AND (dc.asignada_user_id IN ${propiosSql(user)} OR ct.owner_id IN ${propiosSql(user)})` : ''}
-    ORDER BY dc.ultima_respuesta_cliente LIMIT 200`).bind(limite).all<Record<string, unknown>>();
+      ${soloDe ? 'AND (dc.asignada_user_id = ? OR ct.owner_id = ?)' : ''}
+    ORDER BY dc.ultima_respuesta_cliente LIMIT 200`).bind(limite, ...(soloDe ? [soloDe, soloDe] : [])).all<Record<string, unknown>>();
   return { pendientes: results, horas };
 }
 
@@ -549,4 +562,13 @@ export async function cargarConversacion(env: Env, ctx: Ctx, b: ConversacionEntr
   ];
   for (let i = 0; i < stmts.length; i += 90) await db.batch(stmts.slice(i, i + 90));
   return { conversation_id: conv, mensajes: mensajes.length, dias, se_resume: 'a la madrugada (o con «Resumir ahora» en Configuración → Integraciones)' };
+}
+
+// ---------- 6. Mandar un WhatsApp desde el Hub (Prioridades, bandejaWhatsapp.ts) ----------
+// POST /v1/thread/{número}/messages/outbound, por el mismo canal de la conversación: su id es «canal-número».
+export async function mandarWhatsApp(env: Env, conversationId: string, texto: string) {
+  const fila = await env.DB.prepare('SELECT telefono FROM darwin_conversaciones WHERE conversation_id = ?').bind(conversationId).first<{ telefono: string | null }>();
+  const m = /^(\d+)-(\d{8,15})$/.exec(conversationId);
+  if (!fila?.telefono || !m) throw new HttpError(400, 'Esta conversación no es de WhatsApp: contestala en Darwin.');
+  return darwinApi<{ channelId?: number }>(env, 'POST', `/v1/thread/${m[2]}/messages/outbound`, { channel: Number(m[1]), message: texto });
 }

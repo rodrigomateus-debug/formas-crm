@@ -90,6 +90,41 @@ que carga una automatización. La revisión corre a los :40 de cada hora y se pu
 - Conector: `tareas_automaticas` y `tareas_automaticas_revisar` (`src/worker/tareasAutoMcp.ts`), solo administradores.
 - La tarea cerrada sola guarda el motivo en `meta.cerrada_sola`.
 
+## Escribirle al cliente: reseñas y fotos (17/12/2026)
+
+Pedido de Rodrigo: las tareas que piden reseña o fotos al cliente («Post-entrega: …», «Pedir fotos y reseña: …», «Pedir
+reseña…», «Pedir fotos…») traen botones para escribirle sin buscar la conversación a mano: **Darwin**, **WhatsApp** y
+**Mail**, con el mensaje sugerido ya escrito (pide la reseña, las fotos o las dos, según la tarea; firma quien lo manda).
+Solo aparecen los que tienen datos.
+
+- Dónde: en la tarea abierta (con «Ver el mensaje sugerido»), en la lista de Tareas (tabla y tablero), en el Inicio y en
+  el celular. En las listas es un botón «Escribirle» que trae los datos al tocarlo (así la lista no pregunta por cada tarea).
+- Darwin: el «Link a Darwin» del negocio del pedido (o del pedido); si no, la conversación de Darwin del contacto (por
+  contacto o teléfono). Darwin no deja precargar el mensaje: al tocarlo se copia para pegarlo.
+- WhatsApp: el celular del contacto (o el teléfono de su conversación de Darwin), con el mensaje en el link.
+- Mail: Gmail con asunto y mensaje en la compu; la app de correo (mailto) en el celular.
+- El contacto: el relacionado con la tarea; si no, el de sus pedidos o negocios; si no, el de su empresa. Solo contactos
+  que el perfil deja ver; la tarea, con los permisos de siempre.
+- El link de Google para la reseña: Configuración → Integraciones y Claude → «Mensajes al cliente: reseñas y fotos» (administradores). Sin link, el
+  mensaje pide la reseña igual.
+- Rutas: `GET /api/tasks/:id/contactar-cliente`, `GET/PUT /api/mensajes-cliente`. Código: `src/worker/tareaCliente.ts`,
+  `web/src/ContactarCliente.tsx`. Conector: `tarea_contactar_cliente` y `mensajes_cliente_config` (`tareaClienteMcp.ts`).
+
+## Vínculos como en las fichas (17/12/2026)
+
+Pedido de Rodrigo: las tareas se vinculan como los demás objetos, para que de ahí salgan los datos del cliente.
+
+- En la tarea abierta (compu y celular), «Vínculos»: una tarjeta por Contactos, Empresas, Negocios y Pedidos con «+ Agregar»,
+  los datos (celular que abre WhatsApp y mail del contacto; monto y etapa del negocio; PDV y monto del pedido) y «Quitar».
+- «Contactos de lo vinculado»: los contactos de sus pedidos, negocios y empresas que no están en la tarea, para sumarlos con
+  un toque.
+- Sumar el contacto solo: al vincular un pedido, negocio o empresa a una tarea sin contacto, se suma su contacto principal
+  (el que tiene celular o mail). También al crear la tarea (alta, celular desde una ficha y `create_task` de Claude, salvo
+  `sumar_contacto: false`). Las tareas que crea el Hub solo no cambian.
+- Con más de un contacto, ★ elige a quién se le escribe desde «Escribirle» (`meta.escribir_a`).
+- Rutas: `GET/POST /api/tasks/:id/vinculos`, `DELETE /api/tasks/:id/vinculos/:record`, `PUT /api/tasks/:id/escribir-a`.
+  Código: `src/worker/tareaVinculos.ts`, `web/src/VinculosTarea.tsx`. Conector: `tarea_vinculos` y `tarea_vincular`.
+
 ## Lo que falta (ideas)
 
 - Adjuntar archivos en los comentarios de la tarea (hoy solo texto).

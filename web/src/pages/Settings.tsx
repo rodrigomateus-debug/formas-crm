@@ -1,11 +1,15 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { Cargando } from '../lib';
 import { Link } from 'react-router-dom';
 import { http, qs, useMeta, useToast, useAsync, propsOf, OBJECTS, fmtDate, TagChips, type Filter, type ObjectType, type Option, type Pipeline, type Property, type Stage, type Tag, canSeePipeline, pipelinesDe, perfilesDe, nombresPerfiles, teamsOf, PROFILE_LABEL, ROLE_LABEL, Icon, verComo, esDeposito } from '../lib';
 import { filaClic } from '../botones';
 import { Avatar, FilterRow, Modal, teclasAlSalir, MultiPick, UserChip, describeFilter, filterableProps, opsFor, userOption } from '../components';
 import { Select } from '../Select';
+import SaludHub from './SaludHub';
+import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
+import { BarraPie } from '../vistas';
 
-const TABS: Array<[string, string]> = [['users', 'Usuarios'], ['properties', 'Propiedades'], ['pipelines', 'Pipelines'], ['tags', 'Etiquetas'], ['integrations', 'Integraciones y Claude'], ['facturacion', 'Facturación'], ['inbound', 'Registro de entradas']];
+const TABS: Array<[string, string]> = [['users', 'Usuarios'], ['properties', 'Propiedades'], ['pipelines', 'Pipelines'], ['tags', 'Etiquetas'], ['integrations', 'Integraciones y Claude'], ['facturacion', 'Facturación'], ['inbound', 'Registro de entradas'], ['salud', 'Salud del Hub']];
 const TYPES: Array<[string, string]> = [['string', 'Texto corto'], ['text', 'Texto largo'], ['number', 'Número'], ['currency', 'Moneda'], ['date', 'Fecha'], ['datetime', 'Fecha y hora'], ['enum', 'Lista desplegable'], ['multienum', 'Selección múltiple'], ['bool', 'Sí / No'], ['email', 'Email'], ['phone', 'Teléfono'], ['url', 'Link'], ['owner', 'Usuario']];
 
 export default function Settings() {
@@ -21,6 +25,7 @@ export default function Settings() {
       {tab === 'integrations' && <Integrations />}
       {tab === 'facturacion' && <FacturacionConfig />}
       {tab === 'inbound' && <Inbound />}
+      {tab === 'salud' && <SaludHub />}
     </div>
   );
 }
@@ -66,6 +71,9 @@ function FacturacionConfig() {
     try { await http('PATCH', `/users/${id}`, body); users.reload(); toast('Guardado'); } catch (e) { toast((e as Error).message, true); }
   };
   const activos = (users.data ?? []).filter((u) => u.active);
+  const { filas: permisos, orden, setOrden } = useOrden(activos, {
+    usuario: (u) => u.name, aprueba: (u) => u.principal || !!u.aprueba_facturas, agente: (u) => !!u.agente_facturacion,
+  }, null, 'facturacion-permisos');
   return (
     <div className="stack" style={{ gap: 16, maxWidth: 720 }}>
       <p className="muted small" style={{ margin: 0 }}>Con esto prendido, en los pedidos aparece «Facturar». El botón no emite nada: deja una solicitud que revisa el agente
@@ -97,9 +105,10 @@ function FacturacionConfig() {
         }}>{probando ? 'Despertando…' : 'Probar el agente'}</button></div>}
       </div>
       <table className="grid">
-        <thead><tr><th className="nosort">Usuario</th><th className="nosort centro" title="Aprueba la emisión, sobre la tabla que propone el agente. El administrador principal aprueba siempre.">Aprueba facturas</th>
-          <th className="nosort centro" title="El usuario con que entra el agente (su token del MCP). Solo puede trabajar las solicitudes; nunca aprueba.">Es el agente</th></tr></thead>
-        <tbody>{activos.map((u) => (
+        <thead><tr><ThCol col="usuario" orden={orden} onOrden={setOrden}>Usuario</ThCol>
+          <ThCol col="aprueba" orden={orden} onOrden={setOrden} className="centro" titulo="Aprueba la emisión, sobre la tabla que propone el agente. El administrador principal aprueba siempre. Tocá para ordenar.">Aprueba facturas</ThCol>
+          <ThCol col="agente" orden={orden} onOrden={setOrden} className="centro" titulo="El usuario con que entra el agente (su token del MCP). Solo puede trabajar las solicitudes; nunca aprueba. Tocá para ordenar.">Es el agente</ThCol></tr></thead>
+        <tbody>{permisos.map((u) => (
           <tr key={u.id}>
             <td><span className="user-chip"><Avatar name={u.name} photo={u.photo_url} /><span className="ellipsis">{u.name}</span></span></td>
             <td className="centro"><input type="checkbox" disabled={!puede || u.principal || !!u.agente_facturacion || u.role === 'viewer'} checked={u.principal || !!u.aprueba_facturas}
@@ -150,6 +159,9 @@ function TrabasConocidas() {
   const lista = useAsync(() => http<Traba[]>('GET', '/facturacion/trabas?todas=1'), []);
   const [nueva, setNueva] = useState<{ titulo: string; como_resolver: string } | null>(null);
   const [editando, setEditando] = useState<Traba | null>(null);
+  const { filas: trabas, orden, setOrden } = useOrden(lista.data ?? [], {
+    traba: (t) => t.titulo, como: (t) => t.como_resolver, activa: (t) => t.activa,
+  }, null, 'facturacion-trabas');
   if (lista.error) return null;   // sin permiso para verlas
   const guardar = async (fn: () => Promise<unknown>, ok: string) => {
     try { await fn(); toast(ok); setNueva(null); setEditando(null); lista.reload(); } catch (e) { toast((e as Error).message, true); }
@@ -169,10 +181,11 @@ function TrabasConocidas() {
           </div>
         </div>
       )}
-      {!lista.data?.length ? <span className="muted small">{lista.data ? 'Todavía no hay ninguna.' : 'Cargando…'}</span> : (
+      {!lista.data?.length ? <span className="muted small">{lista.data ? 'Todavía no hay ninguna.' : <Cargando chico />}</span> : (
         <table className="grid">
-          <thead><tr><th className="nosort">Traba</th><th className="nosort">Cómo se resuelve</th><th className="nosort centro">Activa</th><th className="nosort" /></tr></thead>
-          <tbody>{lista.data.map((t) => editando?.id === t.id ? (
+          <thead><tr><ThCol col="traba" orden={orden} onOrden={setOrden}>Traba</ThCol><ThCol col="como" orden={orden} onOrden={setOrden}>Cómo se resuelve</ThCol>
+            <ThCol col="activa" orden={orden} onOrden={setOrden} className="centro">Activa</ThCol><th className="nosort" /></tr></thead>
+          <tbody>{trabas.map((t) => editando?.id === t.id ? (
             <tr key={t.id}>
               <td><input className="input" value={editando.titulo} onChange={(e) => setEditando({ ...editando, titulo: e.target.value })} /></td>
               <td><textarea className="input" value={editando.como_resolver} onChange={(e) => setEditando({ ...editando, como_resolver: e.target.value })} /></td>
@@ -253,9 +266,23 @@ function Users() {
   const [queVe, setQueVe] = useState<UsuarioFila | null>(null);
   const [codigo, setCodigo] = useState<UsuarioFila | null>(null);
   const lista = users.data ?? [];
+  const [q, setQ] = useState('');
+  const ROLES = Object.keys(ROLE_LABEL);
+  const visibles = filtrarPorTexto(lista, q, (u) => [u.name, u.apodo, u.email, u.whatsapp, ...perfilesDe(u).map((x) => PROFILE_LABEL[x] ?? x),
+    ...teamsOf(u).map((t) => meta.teams.find((x) => x.id === t)?.name)]);
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    usuario: (u) => u.name, apodo: (u) => u.apodo || null,
+    perfiles: (u) => perfilesDe(u).map((x) => PROFILE_LABEL[x] ?? x).join(' + '),
+    permisos: (u) => (u.role === 'admin' ? -1 - (u.superadmin ? 1 : 0) : ROLES.indexOf(u.role)),
+    equipos: (u) => teamsOf(u).map((t) => meta.teams.find((x) => x.id === t)?.name ?? '').join(', ') || null,
+    ve: (u) => resumenVe(u, lista, meta.teams).corto,
+    pipelines: (u) => pipelinesSummary(u),
+    direccion: (u) => !!u.direccion, avisos: (u) => !!u.avisos_mail, whatsapp: (u) => u.whatsapp || null, activo: (u) => !!u.active,
+  }, null, 'usuarios');
   return (
     <>
-      <div className="toolbar"><span className="muted small grow">Entra al CRM quien está en esta lista y activo, con su mail de Formas. Para dar acceso, agregalo; para sacarlo, desactivalo o eliminalo.</span>
+      <div className="toolbar"><div className="search" style={{ maxWidth: 260 }}><Icon name="search" /><input className="input" placeholder="Buscar usuario, perfil o equipo…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar usuarios" /></div>
+        <span className="muted small grow">Entra al CRM quien está en esta lista y activo, con su mail de Formas. Para dar acceso, agregalo; para sacarlo, desactivalo o eliminalo.</span>
         <button className="btn" disabled={trayendo || !fotos.data?.cuenta_de_servicio} onClick={traerFotos}
           title={fotos.data && !fotos.data.cuenta_de_servicio ? 'Falta la cuenta de servicio de Google (GOOGLE_SA_JSON).' : 'Trae la foto de la cuenta de Google de cada usuario (también se actualizan solas una vez por semana).'}>
           {trayendo ? 'Trayendo fotos…' : 'Traer fotos de Google'}</button>
@@ -263,19 +290,23 @@ function Users() {
       {fotos.data?.error && <p className="small danger-text" style={{ marginTop: 0 }}>Fotos de Google: {fotos.data.error}</p>}
       {/* La tabla se desplaza sola de costado (con el nombre fijo a la izquierda): la página, el título y las pestañas quedan
           quietos aunque la pantalla sea angosta. Los desplegables flotan, así que no hace falta dejarla desbordar. */}
-      <div className="table-wrap usuarios-tabla"><table className="grid">
+      <div className="table-wrap usuarios-tabla tabla-alta"><table className="grid">
         {/* Anchos fijos: los textos largos se cortan con «…» (y se leen enteros al pasar el mouse) en lugar de estirar la tabla. */}
-        <colgroup><col style={{ width: 160 }} /><col style={{ width: 206 }} /><col style={{ width: 130 }} /><col style={{ width: 130 }} /><col style={{ width: 150 }} />
+        <colgroup><col style={{ width: 160 }} /><col style={{ width: 96 }} /><col style={{ width: 206 }} /><col style={{ width: 130 }} /><col style={{ width: 130 }} /><col style={{ width: 150 }} />
           <col style={{ width: 126 }} /><col style={{ width: 96 }} /><col style={{ width: 60 }} /><col style={{ width: 150 }} /><col style={{ width: 62 }} /><col style={{ width: 66 }} /></colgroup>
-        <thead><tr><th className="nosort">Usuario</th><th className="nosort" title="Puede tener varios (por ejemplo, Comercial + Back office). El primero es el principal: con ese arranca el Hub. Admin va solo.">Perfiles</th><th className="nosort">Permisos</th>
-          <th className="nosort" title="El primero es el principal: Negocios arranca en su pipeline.">Equipos</th>
-          <th className="nosort" title="De quiénes ve los contactos, empresas, negocios y pedidos (perfil Comercial): lo suyo, lo de su equipo, todo o personas elegidas. Acá también va la Gerencia.">Qué ve</th>
-          <th className="nosort" title="Los pipelines de negocios que le aparecen. Si tiene más de uno, elige cuál se le abre guardando una vista con ese pipeline y dejándola primera.">Pipelines que ve</th>
-          <th className="nosort centro" title="Dirección: Inicio con los resultados de todo el equipo (ganado por vendedora con sus pedidos, embudos, ranking por empresa), sin tareas.">Dirección</th>
-          <th className="nosort centro" title="Recibe los avisos del CRM por mail: resumen de tareas, asignaciones y faltantes de entrega.">Avisos</th>
-          <th className="nosort" title="Su WhatsApp: el botón «Me gustó esto» de los catálogos le escribe directo a este número.">WhatsApp</th>
-          <th className="nosort centro">Activo</th><th className="nosort" aria-label="Acciones" /></tr></thead>
-        <tbody>{lista.map((u) => {
+        <thead><tr><ThCol col="usuario" orden={orden} onOrden={setOrden}>Usuario</ThCol>
+          <ThCol col="apodo" orden={orden} onOrden={setOrden} titulo="Con el que lo saluda el Hub («Hola, …» del Inicio, la celular y los mails de avisos). Vacío: su primer nombre. Cada uno lo puede cambiar desde su menú. Tocá para ordenar.">Apodo</ThCol>
+          <ThCol col="perfiles" orden={orden} onOrden={setOrden} titulo="Puede tener varios (por ejemplo, Comercial + Back office). El primero es el principal: con ese arranca el Hub. Admin va solo. Tocá para ordenar.">Perfiles</ThCol>
+          <ThCol col="permisos" orden={orden} onOrden={setOrden}>Permisos</ThCol>
+          <ThCol col="equipos" orden={orden} onOrden={setOrden} titulo="El primero es el principal: Negocios arranca en su pipeline. Tocá para ordenar.">Equipos</ThCol>
+          <ThCol col="ve" orden={orden} onOrden={setOrden} titulo="De quiénes ve los contactos, empresas, negocios y pedidos (perfil Comercial): lo suyo, lo de su equipo, todo o personas elegidas. Acá también va la Gerencia. Tocá para ordenar.">Qué ve</ThCol>
+          <ThCol col="pipelines" orden={orden} onOrden={setOrden} titulo="Los pipelines de negocios que le aparecen. Si tiene más de uno, elige cuál se le abre guardando una vista con ese pipeline y dejándola primera. Tocá para ordenar.">Pipelines que ve</ThCol>
+          <ThCol col="direccion" orden={orden} onOrden={setOrden} className="centro" titulo="Dirección: Inicio con los resultados de todo el equipo (ganado por vendedora con sus pedidos, embudos, ranking por empresa), sin tareas. Tocá para ordenar.">Dirección</ThCol>
+          <ThCol col="avisos" orden={orden} onOrden={setOrden} className="centro" titulo="Recibe los avisos del CRM por mail: resumen de tareas, asignaciones y faltantes de entrega. Tocá para ordenar.">Avisos</ThCol>
+          <ThCol col="whatsapp" orden={orden} onOrden={setOrden} titulo="Su WhatsApp: el botón «Me gustó esto» de los catálogos le escribe directo a este número. Tocá para ordenar.">WhatsApp</ThCol>
+          <ThCol col="activo" orden={orden} onOrden={setOrden} className="centro">Activo</ThCol><th className="nosort" aria-label="Acciones" /></tr></thead>
+        <tbody>{!filas.length && users.data && <tr><td colSpan={12} className="vacio-tabla muted">{q.trim() ? `Ningún usuario con «${q.trim()}».` : 'Todavía no hay usuarios.'}</td></tr>}
+          {filas.map((u) => {
           const aMano = !!pipelinesDe(u);
           const ve = resumenVe(u, lista, meta.teams);
           return (
@@ -288,6 +319,9 @@ function Users() {
                       title={u.tiene_codigo ? 'Dar un código nuevo o sacarlo' : 'Todavía no tiene código: darle uno'}>
                       <Icon name="key" size={12} />{u.tiene_codigo ? 'Código' : 'Dar código'}</button>
                   : <span className="ellipsis muted" title={u.email}>{u.email}</span>}</span></span></td>
+              <td><input key={u.apodo ?? ''} className="input sm" style={{ width: '100%' }} defaultValue={u.apodo ?? ''} maxLength={30} placeholder={u.name.trim().split(/\s+/)[0]}
+                title="Con el que lo saluda el Hub. Vacío: su primer nombre." aria-label={`Apodo de ${u.name}`}
+                onBlur={(e) => { const v = e.target.value.trim(); if (v !== (u.apodo ?? '')) patch(u.id, { apodo: v || null }); }} /></td>
               <td>{perfilesPick(perfilesDe(u), (v) => patch(u.id, { perfiles: v }), true, u.name)}</td>
               <td>{u.role === 'admin'
                 // Admin puede todo (lo dice el perfil); acá va solo la marca de superadmin.
@@ -327,12 +361,13 @@ function Users() {
           );
         })}</tbody>
       </table></div>
+      {users.data && <BarraPie onRecargar={users.reload} total={totalTexto(visibles.length, lista.length, 'usuario', 'usuarios')} />}
       <div className="muted small usuarios-ayuda">
         <p><b>Perfiles</b> (puede tener varios; el primero es el principal, con el que arranca el Hub). Admin ve y puede todo, incluida esta configuración, y va solo. Comercial (ventas) ve lo suyo, lo que no tiene propietario (para tomarlo) y lo asociado a eso, con sus tareas y conversaciones; ve el saldo y la deuda del cliente y los remitos de sus pedidos, pero no Producción, la bandeja de Entregas ni el ranking del equipo, y no importa ni exporta listas. Back office es lo mismo, más lo de las personas que atiende (en «Qué ve»): lo ve y lo edita, se lo asigna y carga cosas a su nombre. Producción y Logística ven todos los pedidos y sus pantallas; no ven negocios ni las listas de contactos y empresas (solo abren el cliente y los contactos de un pedido y los proveedores). Con perfiles de los dos lados (por ejemplo, Comercial y Producción) tiene las pantallas y lo que ven los dos.</p>
         <p><b>Depósito</b> (la mesa de producción y depósito) ve solo «Hoy en el depósito»: lo que sale y entra hoy y mañana, sin plata, vendedoras ni la parte comercial, y va solo. No necesita mail de Formas: entra con un código de 8 números que se le da con la llave de su fila y se le pasa por WhatsApp. Darle uno nuevo anula el anterior.</p>
         <p><b>Permisos</b> (para los que no son Admin): «Edita» crea y edita, «Edita y borra» además borra y restaura registros, y «Solo mira» no cambia nada. Superadmin (un Admin con la marca; el administrador principal lo es siempre): puede ver el CRM como otro usuario (el ojito), solo para mirar, y dar o sacar este permiso.</p>
         <p><b>Qué ve</b> (Comercial y Back office): lo suyo o todo y, además, lo de las personas que elijas, de a una. Sin el perfil Back office, lo de esas personas lo ve sin editarlo (la ficha dice «Solo para ver»); con Back office, lo ve, lo edita, se lo asigna y lo carga a su nombre (por ejemplo, Carmen es el back office de Mili y de Sonia). La Gerencia, en la misma ventana, es ver y editar todo lo de un equipo. Los negocios, además, solo de los pipelines que ve.</p>
-        <p><b>Pipelines que ve:</b> por defecto, según sus equipos (lo que dice cada pipeline en Pipelines); al marcarlos acá quedan elegidos a mano («· a mano»; desde la misma lista se vuelve a «según sus equipos»). Producción y Logística no ven negocios. <b>Dirección:</b> su Inicio muestra los resultados de todo el equipo, aunque su perfil sea Comercial. <b>Avisos:</b> el resumen de tareas de la mañana, lo que le asignan otros y, a Logística y a los administradores, los pedidos con faltantes de entrega; arranca apagado. <b>WhatsApp:</b> cuando un cliente toca «Me gustó esto» en un catálogo, el botón de WhatsApp le escribe directo a este número (sin número, el cliente elige a quién mandarlo).</p>
+        <p><b>Pipelines que ve:</b> por defecto, según sus equipos (lo que dice cada pipeline en Pipelines); al marcarlos acá quedan elegidos a mano («· a mano»; desde la misma lista se vuelve a «según sus equipos»). Producción y Logística no ven negocios. <b>Dirección:</b> su Inicio muestra los resultados de todo el equipo, aunque su perfil sea Comercial. <b>Avisos:</b> el resumen de tareas de la mañana, lo que le asignan otros y, a Logística y a los administradores, los pedidos con faltantes de entrega; arranca apagado. <b>Apodo:</b> con el que lo saluda el Hub («Hola, …» del Inicio, la celular, los mails de avisos y la charla semanal); vacío, su primer nombre. Cada uno también lo cambia desde su menú (tocando su nombre). <b>WhatsApp:</b> cuando un cliente toca «Me gustó esto» en un catálogo, el botón de WhatsApp le escribe directo a este número (sin número, el cliente elige a quién mandarlo).</p>
       </div>
       {add && <Modal title="Agregar usuario" onClose={() => setAdd(false)} footer={<button className="btn primary" onClick={async () => {
         try { await http('POST', '/users', { ...f, teams: f.teams.map(Number) }); setAdd(false); users.reload(); reload(); toast('Usuario agregado'); } catch (e) { toast((e as Error).message, true); }
@@ -351,7 +386,7 @@ function Users() {
   );
 }
 
-type UsuarioFila = { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; hs_owner_id: string | null; photo_url: string | null; avisos_mail: number; whatsapp?: string | null;
+type UsuarioFila = { id: number; email: string; name: string; role: string; profile: string; perfiles?: string | null; team_id: number | null; extra_teams?: string; pipelines?: string | null; active: number; hs_owner_id: string | null; photo_url: string | null; avisos_mail: number; whatsapp?: string | null; apodo?: string | null;
   superadmin: number; direccion?: number; gerencia_team?: number | null; ve?: string; ve_usuarios?: string; principal: boolean; tiene_codigo?: boolean; codigo_at?: string | null };
 
 // Código de ingreso del perfil Depósito (src/worker/login.ts, «Entrar con código»): 8 números que se muestran una sola vez, para
@@ -600,24 +635,35 @@ function Properties() {
   const [type, setType] = useState<ObjectType>('deal');
   const [edit, setEdit] = useState<Property | 'new' | null>(null);
   const [f, setF] = useState('');
-  const list = propsOf(meta, type).filter((p) => !f || p.label.toLowerCase().includes(f.toLowerCase()) || p.name.includes(f.toLowerCase()));
+  const todas = propsOf(meta, type);
+  const visibles = filtrarPorTexto(todas, f, (p) => [p.label, p.name, p.group_name]);
+  const { filas: list, orden, setOrden } = useOrden(visibles, {
+    etiqueta: (p) => p.label, nombre: (p) => p.name, tipo: (p) => TYPES.find(([k]) => k === p.type)?.[1] ?? p.type,
+    grupo: (p) => p.group_name, opciones: (p) => p.options.length || null, alta: (p) => !!p.in_create_form,
+  }, null, 'propiedades');
   return (
     <>
       <div className="toolbar">
         <Select className="input" style={{ width: 180 }} value={type} onChange={(e) => setType(e.target.value as ObjectType)}>{(Object.keys(OBJECTS) as ObjectType[]).map((t) => <option key={t} value={t}>{OBJECTS[t].plural}</option>)}</Select>
-        <input className="input" style={{ width: 260 }} placeholder="Buscar propiedad…" value={f} onChange={(e) => setF(e.target.value)} />
+        <div className="search" style={{ maxWidth: 260 }}><Icon name="search" /><input className="input" placeholder="Buscar propiedad…" value={f} onChange={(e) => setF(e.target.value)} aria-label="Buscar propiedades" /></div>
         <span className="grow" /><button className="btn primary" onClick={() => setEdit('new')}>Crear propiedad</button>
       </div>
-      <div className="table-wrap"><table className="grid">
-        <thead><tr><th className="nosort">Etiqueta</th><th className="nosort">Nombre interno</th><th className="nosort">Tipo</th><th className="nosort">Grupo</th><th className="nosort">Opciones</th><th className="nosort">En el alta</th></tr></thead>
-        <tbody>{list.map((p) => (
+      <div className="table-wrap tabla-alta"><table className="grid">
+        <thead><tr>
+          <ThCol col="etiqueta" orden={orden} onOrden={setOrden}>Etiqueta</ThCol><ThCol col="nombre" orden={orden} onOrden={setOrden}>Nombre interno</ThCol>
+          <ThCol col="tipo" orden={orden} onOrden={setOrden}>Tipo</ThCol><ThCol col="grupo" orden={orden} onOrden={setOrden}>Grupo</ThCol>
+          <ThCol col="opciones" orden={orden} onOrden={setOrden} num>Opciones</ThCol><ThCol col="alta" orden={orden} onOrden={setOrden}>En el alta</ThCol>
+        </tr></thead>
+        <tbody>{!list.length && <tr><td colSpan={6} className="vacio-tabla muted">{f.trim() ? `Ninguna propiedad con «${f.trim()}».` : 'No hay propiedades.'}</td></tr>}
+          {list.map((p) => (
           <tr key={p.name} className={p.read_only ? undefined : 'fila-clic'} {...(p.read_only ? {} : filaClic(() => setEdit(p)))}>
             <td>{p.label}{p.system ? <span className="tag" style={{ marginLeft: 6 }}>sistema</span> : null}</td>
             <td className="muted small">{p.name}</td><td>{TYPES.find(([k]) => k === p.type)?.[1] ?? p.type}</td><td>{p.group_name}</td>
-            <td className="small">{p.options.length || ''}</td><td>{p.in_create_form ? 'Sí' : ''}</td>
+            <td className="small numcell">{p.options.length || ''}</td><td>{p.in_create_form ? 'Sí' : ''}</td>
           </tr>
         ))}</tbody>
       </table></div>
+      <BarraPie onRecargar={reload} total={totalTexto(visibles.length, todas.length, 'propiedad', 'propiedades')} />
       {edit && <PropertyEditor type={type} prop={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={() => { setEdit(null); reload(); }} />}
     </>
   );
@@ -766,7 +812,7 @@ function Pipelines() {
 
       <div className="panel"><div className="panel-head"><h2>Etapas</h2>
         <button className="btn ghost sm agregar" onClick={() => setDraft({ ...draft, stages: [...draft.stages.filter((s) => !s.is_closed), { id: `nueva-${Date.now()}`, _new: true, pipeline_id: draft.id, label: 'Nueva etapa', display_order: 0, probability: 0.5, is_closed: 0, is_won: 0, config: {} }, ...draft.stages.filter((s) => s.is_closed)] })}><Icon name="plus" size={14} />Etapa</button></div>
-        <div className="table-wrap" style={{ border: 0, overflow: 'visible' }}><table className="grid">
+        <div className="table-wrap" style={{ border: 0, overflow: 'visible' }}><table className="grid" data-sin-orden="las etapas van en el orden del embudo y se mueven con ↑ ↓">
           <thead><tr><th className="nosort" /><th className="nosort">Etapa</th><th className="nosort">Probabilidad</th><th className="nosort">Tipo</th><th className="nosort">Para entrar pide</th><th className="nosort" title="Se pregunta al entrar a la etapa, pero se puede seguir sin completarlo">Pregunta (opcional)</th><th className="nosort">Tarea automática al entrar</th><th className="nosort" /></tr></thead>
           <tbody>{draft.stages.map((s, i) => (
             <tr key={s.id}>
@@ -859,6 +905,7 @@ function Pedidos() {
           : <span className="grow muted">Faltan los secretos FINNEGANS_CLIENT_ID y FINNEGANS_CLIENT_SECRET en el repo.</span>}
         <button className="btn sm" disabled={!f?.configured || !!busy} onClick={() => go('fin', '/integrations/finnegans/sync')}>{busy === 'fin' ? 'Buscando…' : 'Buscar facturas ahora'}</button>
       </div>
+      <PedidosAMano />
       {/* Lectura de remitos con la API de Claude (src/worker/remitos.ts). */}
       <div className="row wrap">
         <b style={{ width: 90 }}>Remitos</b>
@@ -870,8 +917,74 @@ function Pedidos() {
   );
 }
 
+// «Crear pedidos a mano» (src/worker/pedidosAMano.ts, 18/12/2026): los pedidos vienen de Finnegans. Apagada, nadie los crea
+// (pantalla, importar, clonar, API ni Claude); prendida, solo los administradores. Lo automático sigue igual.
+function PedidosAMano() {
+  const toast = useToast();
+  const { meta, reload } = useMeta();
+  const st = useAsync(() => http<{ prendida: boolean; modo: string }>('GET', '/config/pedidos-a-mano'), []);
+  const [busy, setBusy] = useState(false);
+  const admin = meta.me.role === 'admin';
+  const cambiar = async (prendida: boolean) => {
+    setBusy(true);
+    try { await http('PUT', '/config/pedidos-a-mano', { prendida }); toast(prendida ? 'Los administradores pueden crear pedidos a mano' : 'Nadie crea pedidos a mano: vienen de Finnegans'); st.reload(); reload(); }
+    catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
+  };
+  return (
+    <div className="row wrap">
+      <b style={{ width: 90 }}>A mano</b>
+      <label className="row grow" title="Los pedidos vienen de Finnegans. Apagada, nadie crea pedidos en el Hub (ni importa ni clona, ni por la API ni por Claude). Prendida, solo los administradores. Traer pedidos y la lectura de Finnegans siguen igual.">
+        <input type="checkbox" disabled={!admin || busy || !st.data} checked={!!st.data?.prendida} onChange={(e) => cambiar(e.target.checked)} />
+        Crear pedidos a mano (solo administradores)
+        <span className="muted">· {st.data?.prendida ? 'prendida' : 'apagada: los pedidos vienen de Finnegans'}</span>
+      </label>
+    </div>
+  );
+}
+
 // Dónde se guardan los bocetos de producción: una unidad compartida (o carpeta) de Drive de Formas, y el usuario con el que
 // entra el CRM (necesita el permiso de Drive en la delegación de la cuenta de servicio).
+// Responsable de Producción automático (produccionAsignar.ts, pedido de Rodrigo del 18/12/2026): a quién queda asignado
+// solo el PDV de cada unidad cuando el pedido llega a «Listo para producción». Una vez por PDV: reasignarlo o sacarle la
+// asignación después no se pisa. Completar los de antes que siguen sin nadie es de administradores.
+const UNIDADES_ASIGNAR: Array<[string, string]> = [['FORMAS SHOP', 'Formas Shop'], ['NO ESTRÉS', 'NoEstres'], ['CORPORATE', 'Corporate'], ['MERCADO LIBRE', 'Mercado Libre']];
+type EstadoAsignar = { por_unidad: Record<string, number | null>; desde: string | null; responsables: Array<{ id: number; name: string }>;
+  sin_asignar: Array<{ record_id: number; npdv: string | null; unidad: string | null; anterior: boolean }>;
+  ultimas: Array<{ record_id: number; npdv: string | null; resultado: string; at: string; responsable: string | null }> };
+function ProduccionAsignar() {
+  const toast = useToast();
+  const { meta } = useMeta();
+  const est = useAsync(() => http<EstadoAsignar>('GET', '/produccion/asignar'), []);
+  const [busy, setBusy] = useState(false);
+  const d = est.data;
+  const cambiar = async (unidad: string, v: string) => {
+    try { await http('PUT', '/produccion/asignar', { por_unidad: { [unidad]: v ? Number(v) : null } }); est.reload(); toast('Guardado'); } catch (e) { toast((e as Error).message, true); }
+  };
+  const faltan = d?.sin_asignar ?? [];
+  return (
+    <div className="panel"><div className="panel-head"><h2>Producción: responsable automático</h2></div>
+      <div className="panel-body stack small">
+        <p style={{ margin: 0 }}>Cuando un pedido pasa a «Listo para producción», su PDV queda asignado solo a esta persona (y sus productos sin nadie). Pasa una vez por PDV: si después lo reasignan o le sacan la asignación, queda así. Si el PDV ya tenía a alguien, no se toca.</p>
+        {est.error && <span className="muted">{est.error}</span>}
+        {d && <div className="stack" style={{ gap: 6 }}>{UNIDADES_ASIGNAR.map(([u, l]) => (
+          <label key={u} className="row" style={{ gap: 8 }}><span style={{ width: 120 }}>{l}</span>
+            <Select style={{ width: 240 }} value={d.por_unidad[u] ?? ''} onChange={(e) => cambiar(u, e.target.value)} aria-label={`Responsable de ${l}`}>
+              <option value="">Nadie (queda sin asignar)</option>
+              {d.responsables.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </Select></label>))}</div>}
+        {d && (faltan.length
+          ? <div className="row" style={{ gap: 8 }}><span>{faltan.length === 1 ? '1 PDV pasó' : `${faltan.length} PDV pasaron`} por Listo y sigue{faltan.length === 1 ? '' : 'n'} sin nadie: {faltan.slice(0, 8).map((f) => f.npdv ?? f.record_id).join(', ')}{faltan.length > 8 ? '…' : ''}.</span>
+            {meta.me.role === 'admin' && <button className="btn sm" disabled={busy} onClick={async () => {
+              if (!confirm(`¿Asignar ya ${faltan.length === 1 ? 'ese PDV' : `esos ${faltan.length} PDV`} a la responsable de su unidad?`)) return;
+              setBusy(true);
+              try { const r = await http<{ asignados: number }>('POST', '/produccion/asignar/completar', {}); toast(`${r.asignados} asignado${r.asignados === 1 ? '' : 's'}`); est.reload(); } catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
+            }}>Completar los que faltan</button>}</div>
+          : <span className="muted">No hay PDV en Listo o más adelante sin asignar.</span>)}
+      </div>
+    </div>
+  );
+}
+
 function BocetosDrive() {
   const toast = useToast();
   const cfg = useAsync(() => http<{ carpeta: string | null; usuario: string | null; cuenta_de_servicio: boolean }>('GET', '/integrations/bocetos'), []);
@@ -908,13 +1021,22 @@ function Integrations() {
   const [fresh, setFresh] = useState<{ token: string; source: string } | null>(null);
   const [f, setF] = useState({ name: '', source: 'mcp' });
   const origin = window.location.origin;
+  const [qt, setQt] = useState('');
+  const todosTokens = tokens.data ?? [];
+  const tokensVisibles = filtrarPorTexto(todosTokens, qt, (t) => [t.name, t.source, t.user_name]);
+  const { filas: filasTokens, orden, setOrden } = useOrden(tokensVisibles, {
+    nombre: (t) => t.name, tipo: (t) => t.source, usuario: (t) => t.user_name, creado: (t) => t.created_at, uso: (t) => t.last_used_at,
+    estado: (t) => (t.revoked ? 'Revocado' : 'Activo'),
+  }, null, 'tokens');
   return (
     <div className="stack" style={{ gap: 16 }}>
       <Pedidos />
+      <ProduccionAsignar />
       <BocetosDrive />
       <Gmail />
       <Calendario />
       <DarwinActividad />
+      <MensajesCliente />
       <OutboundHooks />
       <div className="panel"><div className="panel-head"><h2>Claude (MCP)</h2></div><div className="panel-body stack">
         <p style={{ margin: 0 }}>Para que Claude y Cowork lean y actualicen el CRM: creá un token de tipo «Claude (MCP)» y cargá esta URL como conector personalizado en claude.ai (Configuración → Conectores → Agregar conector personalizado):</p>
@@ -943,15 +1065,22 @@ function Integrations() {
           <code style={{ display: 'block', wordBreak: 'break-all', margin: '6px 0' }}>{fresh.source === 'mcp' ? `${origin}/mcp/${fresh.token}` : fresh.token}</code>
           <button className="btn sm" onClick={() => { navigator.clipboard.writeText(fresh.source === 'mcp' ? `${origin}/mcp/${fresh.token}` : fresh.token); toast('Copiado'); }}>Copiar</button>
         </div>}
-        <div className="table-wrap"><table className="grid">
-          <thead><tr><th className="nosort">Nombre</th><th className="nosort">Tipo</th><th className="nosort">Usuario</th><th className="nosort">Creado</th><th className="nosort">Último uso</th><th className="nosort" /></tr></thead>
-          <tbody>{tokens.data?.map((t) => (
+        {todosTokens.length > 0 && <div className="search" style={{ maxWidth: 260 }}><Icon name="search" /><input className="input" placeholder="Buscar token, tipo o usuario…" value={qt} onChange={(e) => setQt(e.target.value)} aria-label="Buscar tokens" /></div>}
+        <div className="table-wrap tabla-alta"><table className="grid">
+          <thead><tr>
+            <ThCol col="nombre" orden={orden} onOrden={setOrden}>Nombre</ThCol><ThCol col="tipo" orden={orden} onOrden={setOrden}>Tipo</ThCol>
+            <ThCol col="usuario" orden={orden} onOrden={setOrden}>Usuario</ThCol><ThCol col="creado" orden={orden} onOrden={setOrden}>Creado</ThCol>
+            <ThCol col="uso" orden={orden} onOrden={setOrden}>Último uso</ThCol><ThCol col="estado" orden={orden} onOrden={setOrden} titulo="Ordenar: activos o revocados">Estado</ThCol>
+          </tr></thead>
+          <tbody>{tokens.data && !filasTokens.length && <tr><td colSpan={6} className="vacio-tabla muted">{qt.trim() ? `Ningún token con «${qt.trim()}».` : 'Todavía no hay tokens.'}</td></tr>}
+            {filasTokens.map((t) => (
             <tr key={t.id} style={{ opacity: t.revoked ? 0.5 : 1 }}>
               <td>{t.name}</td><td>{t.source}</td><td><UserChip id={t.user_id} name={t.user_name} /></td><td>{fmtDate(t.created_at)}</td><td>{t.last_used_at ? fmtDate(t.last_used_at, true) : '—'}</td>
               <td>{!t.revoked ? <button className="btn sm danger" onClick={async () => { if (confirm('¿Revocar el token? Lo que lo use deja de andar.')) { await http('DELETE', `/tokens/${t.id}`); tokens.reload(); } }}>Revocar</button> : 'revocado'}</td>
             </tr>
           ))}</tbody>
         </table></div>
+        {tokens.data && <BarraPie onRecargar={tokens.reload} total={totalTexto(tokensVisibles.length, todosTokens.length, 'token', 'tokens')} />}
       </div></div>
     </div>
   );
@@ -992,19 +1121,52 @@ function DarwinActividad() {
   );
 }
 
+// El link de Google para dejar la reseña, que va en el mensaje sugerido de las tareas de reseñas y fotos (ContactarCliente.tsx).
+function MensajesCliente() {
+  const toast = useToast();
+  const cfg = useAsync(() => http<{ link_resena: string }>('GET', '/mensajes-cliente'), []);
+  const guardar = async (v: string) => {
+    if (v.trim() === (cfg.data?.link_resena ?? '')) return;
+    try { await http('PUT', '/mensajes-cliente', { link_resena: v.trim() }); cfg.reload(); toast('Guardado'); } catch (e) { toast((e as Error).message, true); }
+  };
+  return (
+    <div className="panel"><div className="panel-head"><h2>Mensajes al cliente: reseñas y fotos</h2></div>
+      <div className="panel-body stack small">
+        <p style={{ margin: 0 }}>Las tareas que piden reseña o fotos («Post-entrega», «Pedir fotos y reseña») traen botones para escribirle al cliente por Darwin, WhatsApp o mail con el mensaje ya escrito. Este link va en el mensaje para que deje la reseña en Google; sin link, el mensaje la pide igual.</p>
+        {cfg.data && <label className="stack" style={{ gap: 4 }}>Link para dejar la reseña en Google
+          <input key={cfg.data.link_resena} className="input" type="url" placeholder="https://g.page/r/…/review" defaultValue={cfg.data.link_resena}
+            onBlur={(e) => guardar(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} /></label>}
+      </div>
+    </div>
+  );
+}
+
 function Inbound() {
   const log = useAsync(() => http<Array<{ id: number; source: string; received_at: string; payload: string; result: string; ok: number }>>('GET', '/inbound'), []);
   const [open, setOpen] = useState<number | null>(null);
+  const [q, setQ] = useState('');
+  const todos = log.data ?? [];
+  const visibles = filtrarPorTexto(todos, q, (l) => [l.source, l.result, l.ok ? 'ok' : 'error']);
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    cuando: (l) => l.received_at, origen: (l) => l.source, resultado: (l) => `${l.ok ? 1 : 0} ${l.result}`,
+  }, { col: 'cuando', dir: 'desc' }, 'registro-entradas');
   return (
-    <div className="table-wrap"><table className="grid">
-      <thead><tr><th className="nosort">Cuándo</th><th className="nosort">Origen</th><th className="nosort">Resultado</th><th className="nosort" /></tr></thead>
-      <tbody>{log.data?.map((l) => (
+    <>
+    {todos.length > 0 && <div className="toolbar"><div className="search" style={{ maxWidth: 280 }}><Icon name="search" /><input className="input" placeholder="Buscar origen o resultado…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar en el registro" /></div></div>}
+    <div className="table-wrap tabla-alta"><table className="grid">
+      <thead><tr>
+        <ThCol col="cuando" orden={orden} onOrden={setOrden}>Cuándo</ThCol><ThCol col="origen" orden={orden} onOrden={setOrden}>Origen</ThCol>
+        <ThCol col="resultado" orden={orden} onOrden={setOrden} titulo="Ordenar: primero los errores o primero los que salieron bien">Resultado</ThCol><th className="nosort" />
+      </tr></thead>
+      <tbody>{filas.map((l) => (
         <tr key={l.id} className="fila-clic" {...filaClic(() => setOpen(open === l.id ? null : l.id))}>
           <td>{fmtDate(l.received_at, true)}</td><td>{l.source}</td>
           <td style={{ whiteSpace: open === l.id ? 'pre-wrap' : undefined, maxWidth: 600 }}>{l.ok ? <span className="tag ok">ok</span> : <span className="tag bad">error</span>} {open === l.id ? `${l.result}\n\n${l.payload}` : l.result}</td><td />
         </tr>
       ))}</tbody>
-    </table>{log.data && !log.data.length && <div className="empty">Todavía no entró nada por integraciones.</div>}</div>
+    </table>{log.data && !filas.length && <div className="empty">{q.trim() && todos.length ? `Nada con «${q.trim()}».` : 'Todavía no entró nada por integraciones.'}</div>}</div>
+    {log.data && <BarraPie onRecargar={log.reload} total={`${totalTexto(visibles.length, todos.length, 'entrada', 'entradas')}${todos.length >= 200 ? ' (las últimas)' : ''}`} />}
+    </>
   );
 }
 
@@ -1066,6 +1228,14 @@ function GmailBandejas({ data, last, save }: {
   const lee = (email: string) => !wanted || wanted.includes(email.toLowerCase());
   const afuera = data.team.filter((u) => !lee(u.email));
   const out = new Map((last?.out ?? []).filter((o) => o.mailbox).map((o) => [o.mailbox!.toLowerCase(), o]));
+  const estado = (u: { email: string }) => {
+    const o = out.get(u.email.toLowerCase());
+    return !lee(u.email) ? 'No se lee' : o?.error ? `Error: ${o.error}` : o?.skipped ? 'Sigue en la próxima pasada' : data.state[u.email]?.at ? 'Al día' : 'Todavía no se leyó';
+  };
+  // Una fila por persona del equipo (no hace falta buscador); el total de bandejas ya lo dice el texto de arriba.
+  const { filas, orden, setOrden } = useOrden(data.team, {
+    bandeja: (u) => u.name, lectura: (u) => data.state[u.email]?.at, registrados: (u) => data.state[u.email]?.logged, estado: (u) => estado(u),
+  }, null, 'gmail-bandejas');
   return (
     <>
       {wanted ? (
@@ -1077,16 +1247,20 @@ function GmailBandejas({ data, last, save }: {
         </div>
       ) : <span className="small muted">Se leen las bandejas de todo el equipo ({data.team.length}), con la cuenta de servicio: nadie tiene que conectar nada.</span>}
       <div className="table-wrap"><table className="grid small">
-        <thead><tr><th>Bandeja</th><th>Última lectura</th><th>Registrados</th><th>Estado</th></tr></thead>
+        <thead><tr>
+          <ThCol col="bandeja" orden={orden} onOrden={setOrden}>Bandeja</ThCol><ThCol col="lectura" orden={orden} onOrden={setOrden}>Última lectura</ThCol>
+          <ThCol col="registrados" orden={orden} onOrden={setOrden} num>Registrados</ThCol><ThCol col="estado" orden={orden} onOrden={setOrden}>Estado</ThCol>
+        </tr></thead>
         <tbody>
-          {data.team.map((u) => {
+          {!filas.length && <tr><td colSpan={4} className="vacio-tabla muted">No hay nadie del equipo con mail.</td></tr>}
+          {filas.map((u) => {
             const s = data.state[u.email];
             const o = out.get(u.email.toLowerCase());
             return (
               <tr key={u.email}>
                 <td>{u.name}<div className="muted">{u.email}</div></td>
                 <td>{s?.at ? fmtDate(s.at, true) : 'nunca'}</td>
-                <td>{s?.logged ?? '—'}{s?.pending ? ` · ${s.pending} pendientes` : ''}</td>
+                <td className="numcell">{s?.logged ?? '—'}{s?.pending ? ` · ${s.pending} pendientes` : ''}</td>
                 <td>{!lee(u.email) ? <span className="muted">No se lee</span>
                   : o?.error ? <span style={{ color: 'var(--bad)' }}>{o.error}</span>
                   : o?.skipped ? <span className="muted">Sigue en la próxima pasada</span>

@@ -13,8 +13,9 @@ ve). Se eligen en Configuración → Usuarios.
 | Depósito | Solo «Hoy en el depósito» (lo que sale y entra, sin montos) y el chat interno de esos pedidos con Producción y Logística. Entra con código de 8 números ([DEPOSITO.md](DEPOSITO.md)). Va solo. |
 | Marketing | Contactos, empresas y negocios de todos, Documentos y Consultas por WhatsApp; sin pedidos ni operaciones ([ver abajo](#perfil-marketing-pedido-de-rodrigo-del-01122026)). Va solo. |
 
-Permisos (para los que no son Admin): **Edita** crea y edita; **Edita y borra** además borra y restaura; **Solo mira** no
-cambia nada.
+Permisos (para los que no son Admin): **Edita** crea y edita, y borra los negocios y pedidos que creó él mismo
+([ver abajo](#borrar-lo-que-uno-creó-pedido-de-rodrigo-del-18122026)); **Edita y borra** además borra y restaura cualquier
+registro; **Solo mira** no cambia nada.
 
 **Solo para mirar en la pantalla:** con el permiso «Solo mira», o cuando un superadmin usa «Ver como», el servidor rechaza
 cualquier cambio. La pantalla lo esconde en vez de dejarlo tocar:
@@ -38,6 +39,8 @@ Una vendedora (perfil Comercial que no es administradora) ve:
   - Un negocio de otra vendedora **no** se ve nunca, aunque sea de una empresa que ella ve: en la ficha de esa empresa
     aparecen solo sus negocios.
   - Encima de esto siguen valiendo los pipelines por equipo (Configuración → Pipelines → Quién lo ve).
+  - **Propietarios anteriores** (17/12/2026, [PROPIETARIOS_ANTERIORES.md](PROPIETARIOS_ANTERIORES.md)): haber tenido un
+    contacto o empresa antes no da permiso para verlo; la propiedad se ve en lo que ya ve y nadie la edita.
 - **Tareas, actividad y conversaciones**: las suyas y las de los registros que ve (aunque las haya cargado otra persona).
   En la ficha de una empresa no se suma la actividad de los negocios que no son suyos. Los **mails**, no: ver
   [Mails según permisos](#mails-según-permisos-pedido-de-rodrigo-del-09122026).
@@ -61,6 +64,8 @@ Una vendedora (perfil Comercial que no es administradora) ve:
   proveedores e impresores va el recorrido; lo de clientes que no son suyos dice solo «Un cliente» y la localidad.
 - **Charla semanal con la IA** (08/12/2026, [CHARLAS.md](CHARLAS.md)): hace la suya y aprueba o descarta lo que propone la
   IA; el back office ve y revisa también las de quienes atiende. La configuración y «Las de todas», los administradores.
+  Quien está en «Resumen por mail» de una unidad (cualquier perfil) recibe el resumen de cada charla y puede abrirla para
+  mirarla, sin aprobar nada (17/12/2026).
 
 No ve ni hace:
 
@@ -198,8 +203,8 @@ Producción trabaja con los pedidos, no con la parte comercial:
 - **Pedidos**: todos. **Producción**, **Entregas** y **Cronograma**, como siempre.
 - **Negocios**: ninguno (no los ve, no los busca, no los crea).
 - **Empresas** (desde el 17/12/2026): está en el menú y la lista, el buscador, los reportes y el conector muestran solo
-  los **proveedores e impresores**: tipo de relación «Proveedor» o algo en «Proveedor de» (artículos, impresión), aunque
-  la empresa también sea cliente. No crea ni importa empresas desde ahí (un proveedor o impresor nuevo se agrega en
+  los **proveedores e impresores**: «Relación» con Proveedor o Impresor, aunque la empresa también
+  sea cliente. No crea ni importa empresas desde ahí (un proveedor o impresor nuevo se agrega en
   Producción con «+ Agregar»). El cliente de un pedido lo sigue abriendo desde el pedido.
 - **Contactos**: no tiene su lista en el menú. Abre los de los proveedores e impresores y los que están **en algún
   pedido** (el cliente y sus contactos). En la ficha del cliente no aparecen sus negocios.
@@ -250,7 +255,8 @@ para volver), el buscador de arriba, el de Entregas, el PDV de un encargo y la a
 Tampoco **crea ni clona pedidos** (en «Crear» le queda el encargo; `POST /records/order` y `create_record` de pedidos
 contestan 403) ni tiene la pantalla **Productos** (`/productos/vendidos` y `/productos/notas`, también `notas_de_producto`
 sin `sku`); la ficha de un producto con sus notas (`/productos/sku/…`) la sigue abriendo desde el pedido y Producción.
-Prueba: `test/logistica-sin-pedidos.test.mjs`.
+Prueba: `test/logistica-sin-pedidos.test.mjs`. Desde el 18/12/2026 nadie crea pedidos a mano (vienen de Finnegans; ver
+[PEDIDOS.md](PEDIDOS.md#nadie-crea-pedidos-a-mano-18122026)), salvo administradores con la llave de Configuración.
 
 ## Perfil Marketing (pedido de Rodrigo del 01/12/2026)
 
@@ -268,7 +274,7 @@ ni con operaciones:
 | Marketing (menú y ficha) | Estado de marketing de cualquier contacto y la lista de supresión ([EMAIL-MARKETING.md](EMAIL-MARKETING.md)) | Cambiar permiso, temas y estado (con motivo), también en lote desde Contactos o desde los «sin permiso» de un segmento (dar o sacar); no carga la supresión desde un archivo. Solo mira: no. El permiso por defecto (clientes y quienes hablaron con un comercial) lo ve y no lo cambia: lo prende o apaga Admin |
 | Segmentos y listas (menú Marketing) | Todos los segmentos y listas, con su conteo, y los segmentos sugeridos | Armarlos (también desde un sugerido), cargar listas fijas (también desde Contactos, «Agregar a una lista») y borrarlos. Solo mira: los ve. Comercial, Back office y Operaciones: no los ven |
 | Plantillas de mail (menú Marketing) | Todas, con su vista previa, y el pie legal | Armarlas, subir imágenes y borrarlas; el pie legal lo cambia solo Admin. Solo mira: las ve. Comercial, Back office y Operaciones: no |
-| Campañas de mail (menú Marketing) | Todas, con su simulación e historial | Armarlas, mandar pruebas a casillas de Formas, pedir revisión, programar, pausar y cancelar; aprueba Admin u otra persona de Marketing (no quien la armó o la cambió). Solo mira: las ve. Comercial, Back office y Operaciones: no |
+| Campañas de mail (menú Marketing) | Todas, con su simulación e historial | Armarlas, mandar pruebas a casillas de Formas, pedir revisión, programar, pausar y cancelar; aprueba Admin u otra persona de Marketing (no quien la armó o la cambió, salvo quien tenga «Aprueba sus propias campañas», que da un administrador). Solo mira: las ve. Comercial, Back office y Operaciones: no |
 | Envío real por Amazon SES (Marketing → Envío) | La configuración, lo mandado, rebotes y quejas, y cómo está la cuenta de SES | Nada: la configura y prende o apaga solo Admin. Programar una campaña con el envío real prendido pide confirmar que sale de verdad. Solo mira: lo ve. Comercial, Back office y Operaciones: no |
 | Producción, Cronograma, Recorridos, Entregas, Configuración | No | No |
 | Tareas, actividad y conversaciones | Las suyas y las de lo que ve | Lo de siempre |
@@ -375,6 +381,30 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **Claude**: `menu_lateral` y `menu_lateral_guardar` (con `volver_a_como_viene`), por las mismas rutas.
 - La versión celular tiene su propio menú y no cambia.
 
+### Escribirle al cliente desde las tareas de reseñas y fotos (17/12/2026)
+
+- **Quién lo ve**: quien ve la tarea (los mismos permisos de siempre de Tareas). Los datos del cliente (celular, mail) salen
+  solo de contactos que su perfil deja ver; si no ve ninguno, no aparecen WhatsApp ni mail.
+- **No manda nada**: los botones abren Darwin, WhatsApp o el mail con el texto, y la persona lo manda.
+- **El link de la reseña**: lo cambian los administradores (Configuración, pantalla y `mensajes_cliente_config`); verlo, todos.
+- **Claude**: `tarea_contactar_cliente` por la misma ruta que la pantalla (`docs/TAREAS.md`).
+
+### Vínculos de las tareas (17/12/2026)
+
+- **Quién**: quien ve la tarea ve y cambia sus vínculos; solo vincula lo que su perfil deja ver (403 si no). Lo vinculado que
+  su perfil no ve aparece con el nombre solo, sin datos. Los contactos sugeridos y el que se suma solo, también según perfil.
+- **Claude**: `tarea_vinculos` y `tarea_vincular` por las mismas rutas.
+
+### Apodo (17/12/2026)
+
+- Con qué saluda el Hub a cada uno («Hola, …» del Inicio de todos los perfiles, la celular, Chispin, los mails de avisos y la
+  charla semanal). Sin apodo, el primer nombre. En fichas, listas e historial sigue el nombre.
+- **Cada uno el suyo**, cualquier perfil (también «Solo mira»): menú del usuario → «Cómo te saludamos» (y en la celular, el
+  menú del avatar). `PUT /api/me/apodo`. Mirando «Ver como» no se puede.
+- **El de otros**: solo administradores, columna «Apodo» de Configuración → Usuarios (`PATCH /api/users/:id`).
+- Hasta 30 letras, sin `< > { }`. Los apodos son datos de cada persona: se cargan desde el Hub o el conector, nunca en una migración.
+- **Claude**: `apodo_guardar` (sin `user_id`, el propio) y `list_users` trae `apodo`.
+
 ### Pendiente / a revisar
 
 - Si alguien menciona a una vendedora en la conversación de un pedido que no es suyo, ella no lo ve (ni en la bandeja).
@@ -393,3 +423,146 @@ Tocando el nombre, abajo en el menú lateral, se abre el menú del usuario. Ya n
 
 En la versión celular (Ventas, Producción y Logística), el menú del avatar suma «Claude conectado». Configuración no
 aparece ahí porque los administradores usan siempre la versión completa.
+
+## Proveedores e impresores (pedido de Rodrigo del 17/12/2026)
+
+Pantalla en Operaciones (`ProveedoresImpresores.tsx`; en el menú lateral dice solo «Proveedores», para que entre en un
+renglón, 18/12/2026): los proveedores e impresores de los desplegables de Producción,
+cada uno con su empresa del CRM (la empresa es la única fuente de mail, dirección y contactos), en cuántos productos está
+y los que parecen repetidos.
+- La ven quienes tienen Producción: administradores, Producción, Logística y Depósito con Producción. Ventas y Marketing no.
+- Agregan uno nuevo y combinan repetidos solo Producción y administradores (los productos pasan al que queda; el repetido
+  sale de los desplegables y no se borra).
+- El nombre es el de la empresa (uno solo). El **«Mail para Producción»** (a donde va el mail al impresor) lo cambian ahí
+  Producción y administradores, aunque la empresa no sea suya. Los demás lo ven; en la ficha de la empresa vale el permiso
+  de siempre.
+- **Agregar eligiendo una empresa del Hub.** Al escribir uno nuevo (en Producción, el celular o esta pantalla), primero
+  aparecen los de la lista; si no hay ninguno, las empresas del Hub con ese nombre o CUIT, también clientes, para elegir
+  una y no duplicarla. La empresa suma la marca Proveedor o Impresor y sigue siendo cliente. Producción y administradores
+  ven de esas empresas solo nombre, CUIT y relación (`GET /api/produccion/opciones/empresas`); no abren la ficha de un
+  cliente. Ventas y Marketing no usan este buscador.
+- Desde Claude: `produccion_opciones`, `produccion_buscar_empresa`, `produccion_agregar_opcion` (con `company_id`),
+  `produccion_combinar_opciones` y `produccion_mail_proveedor`, con los mismos permisos.
+
+## Subartículos de Producción (pedido de Rodrigo del 17/12/2026)
+
+Lo que Producción crea desde otro artículo («+ Agregar pieza», por ejemplo las piezas de un kit) se ve siempre debajo de
+ese artículo, un escalón más adentro y plegable. Debajo de su nombre tiene «Editar»: foto, nombre y, al final, borrar.
+- Lo ven todos los que ven Producción (administradores, Producción, Logística y Depósito con Producción).
+- Renombrar, poner o sacar la foto y borrar: solo Producción y administradores, y en las unidades que se editan desde el
+  Hub. Los artículos que vienen del pedido de Finnegans no se cambian así.
+- Desde Claude: `produccion_subarticulo` (renombrar, foto, sacar_foto, borrar), con los mismos permisos.
+
+## Productos sacados o sumados en Finnegans (pedido de Rodrigo del 18/12/2026)
+
+Cuando el pedido de venta se cambia en Finnegans después de armado el PDV, el Hub lo ve al releer los renglones (cada 6
+horas, «Sincronizar ahora» o al abrir la ficha del pedido) y no borra nada:
+- Producto sacado que no había arrancado (en «ingreso de pedido» o «pdv») y sin proveedor, impresor, OC ni NP: se anula
+  solo, con la marca «Quitado en Finnegans».
+- Producto sacado con algo avanzado: queda marcado «Quitado en Finnegans» con «Anular» y «Mantener» al lado.
+- Producto sumado: entra como artículo nuevo del mismo PDV, con quien tiene el PDV.
+- Aviso (campanita y mail) a quienes tienen el PDV o esos artículos en Producción (si nadie, a todo el perfil Producción)
+  y al comercial del pedido.
+- La marca la ven todos los que ven Producción y, en la ficha del pedido, todos los que ven el pedido. «Anular» y
+  «Mantener»: solo Producción y administradores (`POST /api/produccion/:task/quitado-finnegans`). En el celular se ve la
+  marca y se anula eligiendo «Anulado».
+- Cantidad cambiada (mismo producto, otra cantidad): si el artículo no arrancó, toma la nueva solo; si ya arrancó, sigue
+  con la de antes y al lado dice «En Finnegans: N» con «Usar N» y «Mantener» (Producción y administradores,
+  `POST /api/produccion/:task/cantidad-finnegans`, conector `produccion_cantidad_finnegans`). En el celular se ve el aviso.
+
+## Razón social cambiada en Finnegans (pedido de Rodrigo del 18/12/2026)
+
+La corrida de cada hora trae cliente y CUIT de los pedidos de los últimos 120 días. Si cambiaron en Finnegans, el pedido
+toma la razón social y el CUIT nuevos (queda en su historial, origen Finnegans) y se revisa su empresa. Nadie lo hace a
+mano: la razón social del pedido sigue siendo de solo lectura. Aviso (campanita y mail) al comercial del pedido; si ya
+tiene factura o una facturación en curso, también a quienes aprueban facturas y a quien la pidió. La factura emitida no se
+toca: el aviso dice que puede hacer falta una nota de crédito.
+- Desde Claude: `produccion_quitado_finnegans` (anular, mantener), con los mismos permisos; `produccion` y `pedido_detalle`
+  traen `quitado_fin`.
+
+## EOS - KPIs del Inicio comercial (pedido de Rodrigo del 17/12/2026)
+
+Arriba de todo del Inicio, un bloque «EOS - KPIs» por unidad (Formas Shop, NoEstrés y, desde el 17/12, Corporate) con
+tres números: estimación de ventas de los próximos 7 días, pedidos de los últimos 7 días y ventas en $ de los últimos 7 días
+(`eos.ts`, `Eos.tsx`).
+- Ventas (Comercial): los suyos, uno por cada unidad de sus equipos (principal y extras). Quien está en varias ve varios.
+  El back office, además, los de las personas que atiende.
+- Gerencia (Configuración → Usuarios → «Gerencia de»): de entrada, los de todo su equipo (la unidad que gerencia: los
+  negocios de sus pipelines y los pedidos de la unidad, lo mismo que ve y edita como suyo); elige también «Los míos» o los
+  de alguien de su equipo. No los de otro equipo ni los de todos.
+- Administradores y Dirección: de todo el equipo (todas las unidades) o de la vendedora que elijan; respetan el filtro
+  «Unidad de negocio».
+- Marketing, Producción y Logística: no (no ven pedidos ni ventas).
+- Solo se miran, no se editan. Desde Claude: `kpis_eos`, con los mismos permisos.
+
+## EOS - KPIs del Inicio de Producción (pedido de Rodrigo del 17/12/2026)
+
+Arriba de todo del Inicio de Producción, tarjetas con números (`eosProduccion.ts`): pedidos e ítems en producción asignados
+a la persona (el «Asignado» de Producción), pedidos en producción de Formas Shop, NoEstrés y Corporate (total y, en
+chiquito, los asignados a la persona), pedidos nuevos de los últimos 7 días, pedidos en producción con menos de 10 días
+hábiles entre la creación y la fecha pactada, y entregados de los últimos 7 días.
+- Lo ven quienes ven el Inicio de Producción: Producción, Logística (y Depósito si lo tiene), administradores y Dirección
+  (pestaña «Producción y entregas»). Ventas y Marketing no.
+- «Asignados a mí» es de cada uno; administradores y Dirección eligen la persona.
+- Solo se miran. Desde Claude: `kpis_eos_produccion`, con los mismos permisos.
+
+## Salud del Hub (pedido de Rodrigo del 17/12/2026)
+
+Registro de errores del Hub ([SALUD.md](SALUD.md)). La lista (Configuración → Salud del Hub) la ven y marcan solo los
+administradores; desde Claude, `salud_errores` y `salud_error_marcar`, también solo administradores. Todos los perfiles
+(también «Solo mira», Depósito y «Ver como») avisan los errores de su pantalla sin ver la lista: no cambia datos.
+Los chequeos de datos (misma pantalla; `salud_chequeos` y `salud_chequeo_arreglar`) también son solo de administradores, igual que la prueba de humo (`salud_humo`) y la solidez de la base (`salud_base`; el informe lo manda el workflow con el token de un administrador).
+
+## N° de PDV de un negocio elegido de la lista (pedido de Rodrigo del 17/12/2026)
+
+El campo «N° de PDV» de un negocio (al pasar a «Pasos operativos» o, en Corporate, a «Cierre ganado», y en la ficha, la tabla,
+la celular y la edición en lote) busca en los pedidos de venta del Hub y se elige uno: número, cliente, monto y fecha
+(`web/src/PdvPicker.tsx`, `src/worker/pdvNegocio.ts`, conector `negocio_pdv_pedidos`).
+- **Qué pedidos aparecen:** los mismos que la lista de Pedidos de cada uno. Una vendedora, los suyos y los de sus clientes;
+  Marketing, ninguno (puede escribir el número igual).
+- **No se puede elegir** un pedido que ya está en otro negocio ni uno de otra unidad (no se asociaría; FP DEMO sí).
+- **Si el número no está:** se puede guardar igual (el pedido se asocia solo cuando llega) o tocar «Traer pedidos nuevos».
+  Desde este campo lo pueden tocar también Comercial y Back office (además de admin y Producción); Marketing y «Solo mira»
+  no. Es el mismo turno para todos: una vez cada 2 minutos y hasta 15 por hora.
+
+## Borrar lo que uno creó (pedido de Rodrigo del 18/12/2026)
+
+Borrar es archivar: sale de las listas y se restaura desde la ficha.
+
+- **Admin y «Edita y borra»**: borran y restauran cualquier registro, como siempre.
+- **El resto con «Edita»** (cualquier perfil): borra los **negocios y pedidos que creó él** (quien lo cargó en el Hub,
+  no el propietario de hoy), desde la ficha («⋯ → Borrar»), la selección de la lista, la celular o Claude
+  (`archivar_registro`). También los restaura, para deshacer.
+- No se puede si el pedido ya está en marcha afuera del Hub: **tiene factura** (número de factura o una solicitud de
+  factura que no se canceló), **tiene el PDV en Producción** o **tiene datos de Finnegans** (pedido, remito o cobro). Un
+  negocio se frena igual si alguno de sus pedidos (no anulados) está en ese caso. El aviso dice por qué y qué hacer: si
+  es un duplicado, combinarlo con el otro («Combinar con otro…», que tiene todo el que edita) o pedírselo a un admin.
+- Contactos y empresas siguen siendo solo de Admin y «Edita y borra».
+- **Solo mira** y «Ver como» no borran nada.
+
+(`src/worker/borrarPropios.ts`; `puedeIntentarBorrar` en `web/src/lib.tsx`; prueba en `test/borrar-propios.test.mjs`.)
+
+## Prioridades (pedido de Rodrigo del 18/12/2026)
+
+Los pendientes de cada uno, para la app /prioridades y para Claude ([PRIORIDADES.md](PRIORIDADES.md)).
+
+- **Quién**: todos los perfiles menos Depósito (`api.ts` le corta `/bandeja`; la mesa sigue con «Hoy en el depósito»).
+- **Ver**: cada uno, solo lo suyo: sus tareas (también las que colabora) y los WhatsApp de sus clientes o asignados a él.
+- **Cambiar**: «Ya la hice» y «Posponer» en una tarea son lo mismo que tildarla o moverle el vencimiento en Tareas, con los
+  mismos controles (`assertActividadVisible` + `updateActivity`). Un WhatsApp se resuelve contestándolo en Darwin.
+  «Solo mira» ve pero no cambia nada.
+- **Mails**: el mail que escribe Claude sale desde la casilla de quien toca «Mandar» y solo al contacto de la tarea, si su perfil
+  lo deja ver; lo que lee Claude para escribirlo es lo que esa persona ve en la ficha.
+- **Avisos de tu Claude** (Calendar, mails, suscripciones, oportunidades): privados, solo los ve y los toca quien los cargó,
+  también frente a los administradores. Cualquier perfil con bandeja (incluso «Solo mira») carga los suyos.
+- **WhatsApp**: la respuesta que escribe Claude sale por Darwin solo a una conversación que espera respuesta de esa persona (la
+  misma lista), al tocar «Mandar por WhatsApp» y dentro de las 24 horas.
+- **Negocios frenados**: solo los propios (propietario); «Seguimiento» y «Cierre» pasan por las rutas de la pantalla.
+- **Mover un negocio desde un aviso**: el cambio de etapa pasa por la ruta de la pantalla con el usuario que toca el botón: si no
+  puede cambiar ese negocio (otro comercial, «Solo mira»), no se mueve.
+- **Plata**: Ventas, back office, gerencia, Dirección y administradores; Marketing, Producción, Logística y Depósito no (403).
+  Por unidad (Formas Shop primero, Corporate, NoEstrés y el total). Dirección y quien no es de Ventas ven las unidades enteras,
+  con objetivo, venta por vendedora (Shop) y total; la gerencia, su unidad entera; una vendedora, lo suyo y de quienes atiende
+  en sus unidades, sin objetivo (es de la unidad) ni vendedoras ni total. Solo lectura: nadie crea, edita ni borra.
+- **Claude**: `bandeja`, `bandeja_cargar`, `bandeja_descartar`, `bandeja_borrador`, `bandeja_mandar`, `bandeja_posponer`,
+  `bandeja_resolver`, `bandeja_negocio`, `bandeja_whatsapp_borrador`, `bandeja_whatsapp_mandar` y `bandeja_plata`, por las mismas rutas.

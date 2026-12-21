@@ -17,6 +17,26 @@ artículo en el PDV (ver «Bocetos de producción»); solo se adjunta, no se cam
 Rodrigo del 20/11/2026): al anular el pedido a mano en el CRM, se anulan en ClickUp el PDV y sus artículos no entregados
 (ver «Anulado a mano en el CRM», más abajo).
 
+## Nadie crea pedidos a mano (18/12/2026)
+
+Pedido de Rodrigo del 18/12/2026: «deshabilitemos la opción de crear pedidos a los usuarios, por ahora. Ni por API ni por el
+uso normal. Que los puedan mover, editar, cambiar lo que quieran pero NO crear nuevos, ya que los pedidos vienen de una
+integración de Finnegans». `src/worker/pedidosAMano.ts`, llamado desde `createRecord` para todo pedido que no sea `system`:
+
+- Pantalla: sin «Crear pedido» en Pedidos, en el menú «Crear» de arriba, en el «+» de las columnas del tablero ni en «Crear
+  pedido nuevo» de la tarjeta Pedidos de un negocio o empresa (se asocia uno que ya entró); sin «Importar» en Pedidos. En su
+  lugar dice «Los pedidos vienen de Finnegans».
+- API: `POST /records/order`, `/records/order/:id/clone`, `/import/order` y la API compatible con HubSpot contestan 403 con
+  ese aviso. Claude: `create_record` de pedidos y `clonar_registro` de un pedido, igual.
+- Vale para todos los perfiles, también administradores. Editar, mover de estado, asociar, anular y borrar siguen igual.
+- Siguen creando pedidos (con `system: true`): «Traer pedidos nuevos» y la lectura de Finnegans (`pedidosfin.ts`) y la
+  lectura de ClickUp (`clickup.ts`, si se vuelve a prender la réplica).
+- Llave «Crear pedidos a mano» (Configuración → Integraciones → Pedidos, `GET/PUT /api/config/pedidos-a-mano`, solo
+  administradores la cambian): apagada como viene; prendida, solo los administradores crean pedidos a mano.
+- En local (`DEV_USER_EMAIL`), sin la llave guardada, se crean como antes, para que las pruebas armen sus pedidos.
+
+Prueba: `test/pedidos-sin-crear.test.mjs` (y `test/produccion-traer.test.mjs` trae pedidos con la llave apagada).
+
 ## De dónde sale cada cosa
 
 | Qué | Fuente | Cada cuánto | Código |

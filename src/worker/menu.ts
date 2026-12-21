@@ -30,6 +30,7 @@ export const MENU: Grupo[] = [
   ] },
   { clave: 'operaciones', nombre: 'Operaciones', secciones: [
     { clave: 'produccion', nombre: 'Producción', ruta: '/produccion', ve: (u) => !sinOps(u) },
+    { clave: 'proveedores', nombre: 'Proveedores', ruta: '/proveedores', ve: (u) => !sinOps(u) },   // pantalla «Proveedores e impresores»; en el menú, un renglón (18/12/2026)
     { clave: 'cronograma', nombre: 'Cronograma', ruta: '/cronograma', ve: (u) => !esMarketing(u) },
     { clave: 'deposito', nombre: 'Depósito', ruta: '/deposito', ve: (u) => u.role === 'admin' || tienePerfil(u, 'logistica') || tienePerfil(u, 'produccion') },
     { clave: 'recorridos', nombre: 'Recorridos', ruta: '/recorridos', ve: (u) => !esMarketing(u) },

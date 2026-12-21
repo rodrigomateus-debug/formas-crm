@@ -1,13 +1,13 @@
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { equipoInterno, http, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando, AvisoError } from '../lib';
 import { Avatar, EstadoClickup, UserAvatar } from '../components';
 import { RecordPreview } from './RecordPage';
 import { VistaPdf } from './Bocetos';
 import { EstadoCurvas, LogoMini, type Curvas, type Logo } from './Logos';
 import { CrearTareaDesdeMensaje } from '../TareaDesdeMensaje';
-import { CargarAdjunto, sePuedeCargar, type AdjuntoRef } from './CargarAdjunto';
+import { CargarAdjunto, sePuedeCargar, useCambioArchivos, type AdjuntoRef } from './CargarAdjunto';
 
 // Conversación de un pedido o negocio (src/worker/conversacion.ts): un chat grupal entre el vendedor, producción y
 // logística, con @menciones, y entremezclada la actividad del pedido (cambios de estado, de cada artículo, bocetos,
@@ -33,7 +33,27 @@ type Evento =
 type Item = Mensaje | Evento;
 interface Participante { user_id: number; leido_hasta: number; leido_interno_hasta?: number; siguiendo: boolean; motivo: string | null }
 interface Respuesta { ahora: string; nombre?: string; items: Item[]; participantes: Participante[]; siguiendo: boolean; leido_hasta: number; estados?: Array<{ status: string; color: string }>;
-  interno?: boolean; leido_interno_hasta?: number }
+  interno?: boolean; leido_interno_hasta?: number; asignados?: Record<string, Asignacion[]> }
+
+// Archivos de la conversación ya cargados en un producto (src/worker/adjuntosAsignados.ts, pedido de Rodrigo del 18/12/2026):
+// por id del adjunto, en qué productos está y como qué. Llega entero en cada lectura (también en las de «lo nuevo»), porque
+// la marca de un mensaje viejo cambia cuando alguien lo carga.
+export interface Asignacion { como: 'boceto' | 'logo'; producto: string; producto_nombre: string; estado?: 'aprobado' | 'para_aprobar' }
+const AsignadosCtx = createContext<Record<string, Asignacion[]>>({});
+const detalleAsignacion = (x: Asignacion) => `${x.como === 'logo' ? 'Logo' : x.estado === 'aprobado' ? 'Boceto aprobado' : 'Boceto para aprobar'} en ${x.producto_nombre}`;
+// La marquita verde: «En <producto>» o «En N productos»; al pasar el mouse, el detalle (boceto o logo, en cuál).
+export function MarcaAsignado({ id, sobreImagen }: { id: number; sobreImagen?: boolean }) {
+  const l = useContext(AsignadosCtx)[String(id)];
+  if (!l?.length) return null;
+  const productos = [...new Set(l.map((x) => x.producto_nombre))];
+  const texto = productos.length === 1 ? `En ${productos[0]}` : `En ${productos.length} productos`;
+  const detalle = `Ya está cargado en un producto: ${l.map(detalleAsignacion).join(' · ')}`;
+  return (
+    <span className={`adj-asignado${sobreImagen ? ' sobre-img' : ''}`} title={detalle} aria-label={detalle}>
+      <Icon name="check" size={11} /><span className="ellipsis">{texto}</span>
+    </span>
+  );
+}
 
 // ---------- Mensajes sin leer (el globito del menú y de las tarjetas) ----------
 
@@ -460,7 +480,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
               title={p.error ?? `${p.nombre}${p.adj ? '' : ' · subiendo…'}`}>
               {p.url ? <img src={p.url} alt="" />
                 : <><span className="pend-ext">{extension(p.nombre) || 'ARCHIVO'}</span><span className="pend-nombre">{p.nombre}</span><span className="pend-peso">{peso(p.size)}</span></>}
-              {!p.adj && !p.error && <span className="spinner" aria-label="Subiendo" />}
+              {!p.adj && !p.error && <span className="spinner"><Cargando icono texto="Subiendo" /></span>}
               {p.error && <span className="pend-error">No se subió</span>}
               <button type="button" className="pend-x" onClick={() => quitar(p)} aria-label={`Sacar ${p.nombre}`}><Icon name="x" size={12} /></button>
             </div>
@@ -597,10 +617,10 @@ function ElegirGif({ onElegir }: { onElegir: (body: string) => Promise<boolean> 
                     <button key={g.id} type="button" className={`gif-item${mandando === g.id ? ' mandando' : ''}`} onClick={() => elegir(g)} title={g.titulo || undefined}
                       aria-label={`Mandar ${g.titulo || (tipo === 'gif' ? 'este GIF' : 'este sticker')}`} disabled={!!mandando}>
                       <img src={g.preview} alt="" loading="lazy" style={{ aspectRatio: `${g.ancho} / ${g.alto}` }} />
-                      {mandando === g.id && <span className="spinner" />}
+                      {mandando === g.id && <span className="spinner"><Cargando icono texto="Mandando" /></span>}
                     </button>
                   ))}
-            {cargando && <div className="gif-cargando"><span className="spinner" /></div>}
+            {cargando && <div className="gif-cargando"><span className="spinner"><Cargando icono /></span></div>}
           </div>
           <div className="gif-pie">Powered by GIPHY</div>
         </div>
@@ -658,7 +678,8 @@ function Adjuntos({ adjuntos, onAbrir, onCargar }: { adjuntos: Adjunto[]; onAbri
           const cuerpo = <>
             <span className={`arch-mini${pdf ? ' pdf' : ''}`}>{pdf ? <MiniPdf id={a.id} /> : <span className="arch-ext">{extension(a.nombre) || 'ARCHIVO'}</span>}</span>
             <span className="arch-info"><span className="arch-nombre" title={a.nombre}>{a.nombre}</span>
-              <span className="arch-peso">{[extension(a.nombre), peso(a.size)].filter(Boolean).join(' · ')}</span></span>
+              <span className="arch-peso">{[extension(a.nombre), peso(a.size)].filter(Boolean).join(' · ')}</span>
+              <MarcaAsignado id={a.id} /></span>
           </>;
           return (
             <div key={a.id} className="msg-archivo">
@@ -685,6 +706,7 @@ function Imagenes({ adjuntos, onAbrir, onCargar }: { adjuntos: Adjunto[]; onAbri
             style={una && a.ancho && a.alto ? { aspectRatio: `${a.ancho} / ${a.alto}`, width: `min(100%, ${Math.round(240 * a.ancho / a.alto)}px, ${a.ancho}px)` } : undefined}>
             <img src={urlImagen(a.id)} alt={a.nombre} loading="lazy" draggable={false} />
           </button>
+          <MarcaAsignado id={a.id} sobreImagen />
           {onCargar && <button type="button" className="msg-img-cargar" title="Cargar en un producto (boceto o logo)" aria-label={`Cargar ${a.nombre} en un producto`} onClick={() => onCargar(a)}><Icon name="boceto" size={14} /></button>}
         </span>
       ))}
@@ -711,6 +733,7 @@ function Visor({ imagenes, inicio, onClose, onCargar }: { imagenes: Array<Adjunt
     <div className="visor" role="dialog" aria-label="Imagen" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="visor-barra">
         <span className="grow ellipsis"><b>{a.autor}</b> · {fmtDate(a.at, true)} · {a.nombre}</span>
+        <MarcaAsignado id={a.id} />
         {imagenes.length > 1 && <span className="num">{i + 1} de {imagenes.length}</span>}
         {onCargar && <button className="btn sm" onClick={() => { onCargar(a); onClose(); }} title="Cargarlo como boceto o logo de un producto del pedido"><Icon name="boceto" size={14} />Cargar en un producto</button>}
         <a className="btn sm" href={urlImagen(a.id, true)}><Icon name="download" size={14} />Descargar</a>
@@ -885,6 +908,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   const [visor, setVisor] = useState<number | null>(null);
   // Cargar un archivo de la conversación en un producto del pedido (CargarAdjunto.tsx).
   const [cargar, setCargar] = useState<AdjuntoRef | null>(null);
+  const [asignados, setAsignados] = useState<Record<string, Asignacion[]>>({});
   const [nombre, setNombre] = useState('');
   const [tarea, setTarea] = useState<Mensaje | null>(null);
   // Los grupos de actualizaciones que se abrieron (por la primera de cada uno).
@@ -910,6 +934,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
     const r = await http<Respuesta>('GET', `/records/${type}/${recordId}/conversacion${qs({ desde })}`);
     cursor.current = r.ahora;
     if (r.nombre) setNombre(r.nombre);
+    if (r.asignados) setAsignados(r.asignados);
     if (inicial) {
       setItems(new Map(r.items.map((it) => [it.key, it])));
       setLeidoAlAbrir(r.leido_hasta);
@@ -922,13 +947,16 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
 
   useEffect(() => {
     let vivo = true;
-    setCargado(false); setItems(new Map()); cursor.current = null; marcado.current = 0; marcadoInterno.current = 0; pegado.current = true; setPestana('todos');
+    setCargado(false); setItems(new Map()); setAsignados({}); cursor.current = null; marcado.current = 0; marcadoInterno.current = 0; pegado.current = true; setPestana('todos');
     traer(true).catch((e) => vivo && setError((e as Error).message));
     const t = setInterval(() => { if (document.visibilityState === 'visible') traer(false).catch(() => undefined); }, 12_000);
     const alVolver = () => { if (document.visibilityState === 'visible') traer(false).catch(() => undefined); };
     document.addEventListener('visibilitychange', alVolver);
     return () => { vivo = false; clearInterval(t); document.removeEventListener('visibilitychange', alVolver); };
   }, [traer]);
+
+  // Recién cargado en un producto (CargarAdjunto.tsx): la marca enseguida, sin esperar la próxima lectura.
+  useCambioArchivos(recordId, () => { traer(false).catch(() => undefined); });
 
   const ordenados = useMemo(() => [...items.values()].sort((x, y) => x.at.localeCompare(y.at) || x.key.localeCompare(y.key)), [items]);
   const todosLosMensajes = useMemo(() => ordenados.filter((i): i is Mensaje => i.kind === 'mensaje'), [ordenados]);
@@ -1041,6 +1069,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   let rayaPuesta = false;
   const leidoAbrir = enInterno ? leidoInternoAlAbrir : leidoAlAbrir;
   return (
+    <AsignadosCtx.Provider value={asignados}>
     <section className={`conv ${className}${encima > 0 ? ' soltando' : ''}${enInterno ? ' interno' : ''}`} aria-label={enInterno ? 'Chat interno' : 'Conversación'}
       onDragEnter={(e) => { if (puedeEscribir && conArchivos(e)) { e.preventDefault(); setEncima((n) => n + 1); } }}
       onDragLeave={(e) => { if (conArchivos(e)) setEncima((n) => Math.max(0, n - 1)); }}
@@ -1142,6 +1171,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
       {tarea && <CrearTareaDesdeMensaje m={{ id: tarea.id, user_id: tarea.user_id, texto: textoPlano(tarea.body), recordId, type, recordName: nombre || OBJECTS[type].single }}
         onClose={() => setTarea(null)} onCreada={() => traer(false).catch(() => undefined)} />}
     </section>
+    </AsignadosCtx.Provider>
   );
 }
 

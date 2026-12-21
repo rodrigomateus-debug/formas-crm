@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 import type { Bultos } from '../bultos';
 import { useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, Icon, fmtRelative, Cargando, AvisoError, initials, atiende, tienePerfil, useDebounced, type CrmRecord } from '../lib';
-import { InfoTip, Modal, QuienPidio, alEsc, useCierreAlta } from '../components';
-import { Select } from '../Select';
+import { http, qs, useMeta, useToast, Icon, fmtRelative, Cargando, AvisoError, initials, atiende, tienePerfil, useDebounced, useAsync, recordUrl, type CrmRecord } from '../lib';
+import { Link } from 'react-router-dom';
+import { InfoTip, Modal, QuienPidio, RecordPicker, alEsc, useCierreAlta } from '../components';
+import { BotonAgregar } from '../botones';
+import { Select, useFloating } from '../Select';
 import { SelectorFecha } from '../Fecha';
 import { lindo } from './Cronograma';
 import { marcaProveedor } from '../proveedores';
 import { ZONAS, nombreZona, type Zona } from '../zonas';
-import { DestinosTab } from './RecorridosDestinos';
+import { importarConRecarga } from '../recargaVersion';
 import { MuestrasTab } from './RecorridosMuestras';
+import { AdjuntosEncargo, MiniaturasEncargo, filtrarArchivos, subirAdjuntos, useSoltarArchivos, type AdjuntoEnc } from '../adjuntosEncargo';
 
 // Recorridos (pedido de Rodrigo del 13/11/2026; src/worker/recorridos.ts, docs/RECORRIDOS.md): reemplaza la planilla
 // «Recorridos» de Logística. Cualquiera carga un encargo al recorrido de un día —llevar o retirar muestras, un sobre,
@@ -31,7 +35,10 @@ export interface Encargo {
   anotaciones?: NotaLogistica[];   // las anotaciones de logística de siempre de ese destino (NotasLogistica.tsx)
   bultos?: Bultos | null;   // los bultos que anotó Logística en su tarjeta del cronograma, por medida
   ajeno?: boolean; zona?: string | null;   // en el cronograma de la vendedora, el encargo de otra persona: sin el detalle, con la zona
+  registro?: RegistroEnc | null;   // el pedido o negocio al que va atado (record_id)
+  adjuntos?: AdjuntoEnc[];   // fotos y archivos (adjuntosEncargo.tsx); sin el campo, no tiene
 }
+export interface RegistroEnc { id: number; tipo: 'deal' | 'order'; nombre: string }
 interface Habitual { texto: string; dias: number[]; por_semana: number }
 export interface DestinoOpcion {
   tipo: 'lugar' | 'empresa' | 'expreso' | 'base' | 'suelto'; key: string; nombre: string; direccion: string | null; detalle: string | null;
@@ -85,6 +92,9 @@ export async function abrirRemito(id: number, toast: (m: string, e?: boolean) =>
   } catch (e) { w?.close(); toast((e as Error).message, true); }
 }
 
+// El mapa y las localidades solo se necesitan dentro de Destinos.
+const DestinosTab = lazy(importarConRecarga(async () => ({ default: (await import('./RecorridosDestinos')).DestinosTab })));
+
 // ---------- La página ----------
 
 type Pestaña = 'agenda' | 'encargos' | 'muestras' | 'destinos';
@@ -120,7 +130,7 @@ export default function RecorridosPage() {
       {tab === 'agenda' && <Agenda version={version} puede={puede} onCambio={cambio} onNuevo={(destino, fecha) => setNuevo({ destino, fecha })} onAbrir={(id) => ir({ encargo: String(id) })} />}
       {tab === 'encargos' && <ListaEncargos version={version} onAbrir={(id) => ir({ encargo: String(id) })} />}
       {tab === 'muestras' && <MuestrasTab version={version} onViaje={setNuevo} onAbrirEncargo={(id) => ir({ encargo: String(id) })} />}
-      {tab === 'destinos' && <DestinosTab slot={slot} admin={meta.me.role === 'admin' ? <AdminRecorridos abierto /> : null} />}
+      {tab === 'destinos' && <Suspense fallback={<Cargando />}><DestinosTab slot={slot} admin={meta.me.role === 'admin' ? <AdminRecorridos abierto /> : null} /></Suspense>}
       {nuevo && <EncargoModal inicial={nuevo} onClose={() => { setNuevo(null); ir({ nuevo: null }); }} onListo={() => { setNuevo(null); ir({ nuevo: null }); cambio(); }} />}
       {abierto && <EncargoModal id={abierto} onClose={() => ir({ encargo: null })} onListo={() => { ir({ encargo: null }); cambio(); }} />}
     </div>
@@ -179,7 +189,7 @@ function Agenda({ version, puede, onNuevo, onAbrir, onCambio }: { version: numbe
   const [intento, recargar] = useState(0);
   useEffect(() => { http<{ hoy: string; dias: DiaAgenda[] }>('GET', `/recorridos/agenda${qs({ dias: 8 })}`).then((d) => { setDatos(d); setError(''); }, (e) => setError((e as Error).message)); }, [version, intento]);
   if (error) return <AvisoError mensaje={error} reintentar={() => recargar((n) => n + 1)} />;
-  if (!datos) return <div className="empty plain">Cargando los próximos días…</div>;
+  if (!datos) return <Cargando texto="Cargando los próximos días…" />;
   // «¿Es el mismo lugar?»: sus encargos van a la parada elegida, o quedan aparte y no se vuelve a preguntar.
   async function juntar(fecha: string, p: ParadaAgenda, con: SitioJuntar | null) {
     setJuntando(`${fecha}|${p.clave}`);
@@ -358,9 +368,11 @@ export function ListaEncargos({ version, onAbrir }: { version: number; onAbrir: 
                   {e.origen === 'planilla' && <span className="cr-tag" title="Traído de la planilla vieja">Planilla</span>}
                 </div>
                 <div className="rc-enc-que">{resumen(e)}</div>
+                <MiniaturasEncargo adjuntos={e.adjuntos} max={4} />
                 <div className="rc-enc-pie muted small">
                   {e.direccion && <span>{e.direccion}</span>}
                   {e.quien && <span className="rc-enc-pidio">Pidió <QuienPidio id={e.user_id} name={e.quien} /></span>}
+                  {e.registro && <Link className="rc-enc-registro" to={recordUrl(e.registro.tipo, e.registro.id)} title={`Abrir ${e.registro.tipo === 'deal' ? 'el negocio' : 'el pedido'}`}><Icon name={e.registro.tipo} size={12} />{e.registro.nombre}</Link>}
                   {e.motivo && <span className="rc-motivo">{e.motivo}</span>}
                   {e.hecho_chofer && e.estado === 'hecho' && <span>Lo hizo {e.hecho_chofer}</span>}
                   <span className="grow" />
@@ -457,7 +469,7 @@ export const renglones = (items: ItemForm[], va: boolean) => (va ? items.filter(
 // Lo que trae un encargo nuevo ya armado: el destino y el día (desde «Próximos días») o, desde una muestra, también el
 // renglón, el negocio, las notas y de qué viaje de la muestra se trata (muestras.ts, «Viajes»).
 export interface EncargoInicial {
-  destino?: DestinoOpcion | null; fecha?: string; llevar?: ItemForm[]; retirar?: ItemForm[]; record_id?: number | null; notas?: string;
+  destino?: DestinoOpcion | null; fecha?: string; llevar?: ItemForm[]; retirar?: ItemForm[]; record_id?: number | null; notas?: string; registro?: RegistroEnc | null;
   muestra?: { id: number; viaje: string; viaje_nombre: string; queda_nombre: string };
 }
 export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; inicial?: EncargoInicial; onClose: () => void; onListo: () => void }) {
@@ -473,19 +485,26 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
   const [extra, setExtra] = useState({ desde: '', hacia: '', horario: '', contacto: '', notas: inicial?.notas ?? '', urgente: false, record_id: inicial?.record_id ?? null as number | null, motivo: '' });
   // «Lo pide»: el back office carga el encargo a nombre de una persona que atiende (Logística, de cualquiera).
   const [aNombre, setANombre] = useState('');
+  // El pedido o negocio al que va atado (con su nombre, para mostrarlo). Desde la ficha viene ya elegido.
+  const [registro, setRegistro] = useState<RegistroEnc | null>(inicial?.registro ?? null);
   const [ocupado, setOcupado] = useState(false);
   const [error, setError] = useState('');
   const fechaElegida = useRef(!!inicial?.fecha);
+  // Fotos y archivos: los guardados (encargo que ya existe, se suben en el momento) y los que esperan a que se cargue el nuevo.
+  const [adjuntos, setAdjuntos] = useState<AdjuntoEnc[]>([]);
+  const [pendientes, setPendientes] = useState<File[]>([]);
+  const [subiendo, setSubiendo] = useState(false);
 
   useEffect(() => { http<Sugerencias>('GET', '/recorridos/sugerencias').then(setSug, () => setSug({ frecuentes: [], de_pedidos: [], bases: [], organiza: false })); }, []);
   useEffect(() => {
     if (!id) return;
     http<Encargo>('GET', `/recorridos/encargos/${id}`).then((e) => {
-      setEnc(e); fechaElegida.current = true; setFecha(e.fecha);
+      setEnc(e); fechaElegida.current = true; setFecha(e.fecha); setAdjuntos(e.adjuntos ?? []);
       setDestino({ tipo: e.lugar_id ? 'lugar' : e.company_id ? 'empresa' : 'suelto', key: e.lugar_id ? `l:${e.lugar_id}` : e.company_id ? `c:${e.company_id}` : 'd', nombre: e.destino, direccion: e.direccion,
         detalle: null, lugar_id: e.lugar_id, company_id: e.company_id });
       setLlevar(e.llevar.length ? e.llevar : [vacio()]); setRetirar(e.retirar.length ? e.retirar : [vacio()]); setTipo(tipoDe(e.llevar, e.retirar));
       setExtra({ desde: e.desde ?? '', hacia: e.hacia ?? '', horario: e.horario ?? '', contacto: e.contacto ?? '', notas: e.notas ?? '', urgente: e.urgente, record_id: e.record_id, motivo: '' });
+      setRegistro(e.registro ?? null);
     }, (err) => setError((err as Error).message));
   }, [id]);
 
@@ -497,9 +516,26 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
   const editable = meta.me.role !== 'viewer' && (!enc || (enc.origen === 'hub' && (organiza || (esSuyo && ['pendiente', 'no_se_pudo'].includes(enc.estado)))));
   const elegirDestino = (d: DestinoOpcion | null) => {
     setDestino(d);
-    if (d?.record_id && !extra.record_id) setExtra((x) => ({ ...x, record_id: d.record_id ?? null }));
+    if (d?.record_id && !extra.record_id) { setExtra((x) => ({ ...x, record_id: d.record_id ?? null })); setRegistro(null); }
     if (d?.contacto && !extra.contacto && /[a-z]/i.test(d.contacto)) setExtra((x) => ({ ...x, contacto: d.contacto ?? '' }));
   };
+
+  async function agregarArchivos(fs: File[]) {
+    const { ok, aviso } = filtrarArchivos(fs, adjuntos.length + pendientes.length);
+    if (aviso) toast(aviso, true);
+    if (!ok.length) return;
+    if (!enc) { setPendientes((p) => [...p, ...ok]); return; }
+    setSubiendo(true);
+    const r = await subirAdjuntos(enc.id, ok);
+    if (r.adjuntos) setAdjuntos(r.adjuntos);
+    if (r.errores.length) toast(r.errores.join(' '), true); else toast(ok.length > 1 ? 'Archivos agregados.' : 'Archivo agregado.');
+    setSubiendo(false);
+  }
+  async function sacarAdjunto(a: AdjuntoEnc) {
+    if (!window.confirm(`¿Sacar «${a.nombre}» del encargo?`)) return;
+    try { setAdjuntos((await http<{ adjuntos: AdjuntoEnc[] }>('DELETE', `/recorridos/encargos/adjuntos/${a.id}`)).adjuntos); toast('Archivo sacado.'); }
+    catch (e) { toast((e as Error).message, true); }
+  }
 
   async function guardar() {
     if (!destino) { setError('Elegí a dónde va.'); return; }
@@ -513,7 +549,11 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
     try {
       const r = await http<Encargo>(enc ? 'PATCH' : 'POST', enc ? `/recorridos/encargos/${enc.id}` : '/recorridos/encargos', enc && enc.destino === destino.nombre && enc.direccion === destino.direccion ? { ...body, destino: undefined } : body);
       const de = !enc && aNombre ? meta.users.find((u) => u.id === Number(aNombre))?.name.split(' ')[0] : null;
+      // Los archivos de un encargo nuevo, ya cargado: si alguno no sube, el encargo queda igual y se avisa cuál.
+      let fallaron = '';
+      if (!enc && pendientes.length) { setSubiendo(true); fallaron = (await subirAdjuntos(r.id, pendientes)).errores.join(' '); setSubiendo(false); }
       toast(enc ? 'Encargo guardado.' : `Listo: ${lindo(r.destino)}, ${cuando(r.fecha).toLowerCase()}${de ? `, a nombre de ${de}` : ''}. Logística lo ve en el cronograma.`);
+      if (fallaron) toast(`El encargo quedó cargado, pero no subió: ${fallaron} Abrilo y volvé a agregarlo.`, true);
       onListo();
     } catch (e) { setError((e as Error).message); setOcupado(false); }
   }
@@ -526,7 +566,8 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
 
   const titulo = enc ? `Encargo a ${lindo(enc.destino)}` : 'Nuevo encargo';
   const pdvsDestino = pdvsDe(destino);
-  const cerrar = useCierreAlta({ destino, fecha, llevar, retirar, tipo, extra, aNombre }, ocupado, onClose, !id || !!enc);
+  const cerrar = useCierreAlta({ destino, fecha, llevar, retirar, tipo, extra, aNombre, pendientes: pendientes.length }, ocupado, onClose, !id || !!enc);
+  const soltar = useSoltarArchivos(editable && destino ? (fs) => void agregarArchivos(fs) : null);
   if (id && !enc) return <Modal title="Encargo" onClose={onClose}>{error ? <div className="aviso warn small">{error}</div> : <Cargando />}</Modal>;
   return (
     <Modal wide title={titulo} onClose={cerrar} footer={<>
@@ -536,9 +577,10 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
       {enc && enc.origen === 'hub' && enc.llevar.length + enc.retirar.length > 0 && <button type="button" className="btn ghost" onClick={() => abrirRemito(enc.id, toast)}><Icon name="printer" size={14} />{enc.remito ? `Remito ${enc.remito}` : 'Remito de traslado'}</button>}
       <span className="grow" />
       <button type="button" className="btn" onClick={cerrar}>{editable ? 'Cancelar' : 'Cerrar'}</button>
-      {editable && <button type="button" className="btn primary" disabled={ocupado || !destino} onClick={guardar}>{enc ? 'Guardar' : 'Cargar encargo'}</button>}
+      {editable && <button type="button" className="btn primary" disabled={ocupado || subiendo || !destino} aria-busy={ocupado || undefined} onClick={guardar}>{ocupado && subiendo ? 'Subiendo archivos…' : enc ? 'Guardar' : 'Cargar encargo'}</button>}
     </>}>
-      <div className="rc-modal">
+      <div className={`rc-modal${soltar.encima ? ' soltando' : ''}`} {...soltar.props}>
+        {soltar.encima && <div className="enc-adj-soltar" aria-hidden="true"><span><Icon name="upload" size={22} />Soltá acá para sumarlo al encargo</span></div>}
         {!enc && inicial?.muestra && <div className="aviso small">Viaje de la muestra: <b>{inicial.muestra.viaje_nombre}</b>. Cuando el chofer o Logística lo marquen hecho, la muestra pasa sola a «{inicial.muestra.queda_nombre}».</div>}
         {enc && (
           <div className="rc-estado-linea">
@@ -585,7 +627,11 @@ export function EncargoModal({ id, inicial, onClose, onListo }: { id?: number; i
               <label className="field">Horario<input className="input" disabled={!editable} value={extra.horario} onChange={(e) => setExtra({ ...extra, horario: e.target.value })} placeholder="10 a 16, después del mediodía…" maxLength={120} /></label>
               <label className="field">Preguntar por<input className="input" disabled={!editable} value={extra.contacto} onChange={(e) => setExtra({ ...extra, contacto: e.target.value })} placeholder="Nombre y teléfono" maxLength={200} /></label>
             </div>
+            <ElegirRegistro id={extra.record_id} registro={registro} editable={editable}
+              onElegir={(r) => { setRegistro(r); setExtra((x) => ({ ...x, record_id: r?.id ?? null })); }} />
             <label className="field">Notas para Logística y el chofer<textarea className="input" disabled={!editable} rows={2} value={extra.notas} onChange={(e) => setExtra({ ...extra, notas: e.target.value })} placeholder="Para Delfina Pepe, dejar en recepción…" maxLength={1000} /></label>
+            <AdjuntosEncargo adjuntos={adjuntos} pendientes={pendientes} editable={editable} subiendo={subiendo} onAgregar={(fs) => void agregarArchivos(fs)}
+              onSacar={(a) => void sacarAdjunto(a)} onSacarPendiente={(i) => setPendientes((p) => p.filter((_, k) => k !== i))} />
             <label className="small row rc-urgente"><input type="checkbox" disabled={!editable} checked={extra.urgente} onChange={(e) => setExtra({ ...extra, urgente: e.target.checked })} />Tiene que ir sí o sí ese día</label>
             {enc && editable && enc.estado === 'pendiente' && <label className="field">Si lo cancelás, ¿por qué? (opcional)<input className="input" value={extra.motivo} onChange={(e) => setExtra({ ...extra, motivo: e.target.value })} placeholder="Ya no hace falta, lo llevo yo…" maxLength={300} /></label>}
           </section>
@@ -639,7 +685,7 @@ export function ElegirDestino({ sug, onElegir, autoFocus = true }: { sug: Sugere
           {!!sug.generales?.length && <Sugeridos titulo={sug.frecuentes.length || sug.de_pedidos.length ? 'Donde más va el recorrido' : 'Donde más va el recorrido (cuando cargues encargos, acá van a aparecer los tuyos)'} items={sug.generales} onElegir={onElegir} />}
         </>
       )}
-      {!res && !sug && <div className="muted small">Buscando tus destinos de siempre…</div>}
+      {!res && !sug && <div className="muted small"><Cargando chico texto="Buscando tus destinos de siempre…" /></div>}
       {otro ? (
         <div className="rc-otro" onKeyDown={alEsc(() => setOtro(false))}>
           <div className="rc-2">
@@ -837,6 +883,11 @@ export function ElegirPdv({ valor, sugeridos = [], editable, etiqueta, onElegir 
     buscarPdvs(dq).then((r) => { if (vivo) { setRes(r); setActivo(0); } }, () => { if (vivo) setRes([]); });
     return () => { vivo = false; };
   }, [dq]);
+  // La lista flota sobre la pantalla (en document.body): en el modal del encargo no queda cortada (18/12/2026).
+  const caja = useRef<HTMLInputElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const mostrar = abierto && !valor && editable && (q.trim().length >= 2 || sugeridos.length > 0);
+  const { style } = useFloating(caja, pop, mostrar, () => setAbierto(false), 260);
   if (valor) {
     return (
       <span className="rc-pdv-ok" title={`PDV ${valor}`}>
@@ -859,7 +910,7 @@ export function ElegirPdv({ valor, sugeridos = [], editable, etiqueta, onElegir 
   };
   return (
     <div className="rc-pdv">
-      <input className="input sm" value={q} placeholder="PDV (opcional)" aria-label={etiqueta} aria-autocomplete="list" aria-expanded={abierto}
+      <input ref={caja} className="input sm" value={q} placeholder="PDV (opcional)" aria-label={etiqueta} aria-autocomplete="list" aria-expanded={abierto}
         onChange={(e) => { setQ(e.target.value); setAbierto(true); }} onFocus={() => setAbierto(true)} onBlur={() => void alSalir()}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') { e.preventDefault(); setActivo((a) => Math.min(a + 1, lista.length - 1)); }
@@ -867,8 +918,8 @@ export function ElegirPdv({ valor, sugeridos = [], editable, etiqueta, onElegir 
           else if (e.key === 'Enter' && abierto && lista[activo]) { e.preventDefault(); elegir(lista[activo]); }
           else if (e.key === 'Escape' && abierto) { e.stopPropagation(); setAbierto(false); }
         }} />
-      {abierto && (buscando || lista.length > 0) && (
-        <div className="rc-pdv-lista" role="listbox" onMouseDown={(e) => e.preventDefault()}>
+      {mostrar && createPortal(
+        <div ref={pop} className="rc-pdv-lista" role="listbox" style={alDerecha(style, caja.current)} onMouseDown={(e) => e.preventDefault()}>
           {!buscando && <span className="rc-pdv-tit">De este destino</span>}
           {lista.map((o, k) => (
             <button key={o.pdv} type="button" role="option" aria-selected={k === activo} className={k === activo ? 'on' : ''} onMouseEnter={() => setActivo(k)} onClick={() => elegir(o)}>
@@ -876,10 +927,85 @@ export function ElegirPdv({ valor, sugeridos = [], editable, etiqueta, onElegir 
             </button>
           ))}
           {buscando && res && !res.length && <span className="rc-pdv-nada">No hay un PDV así en los pedidos de Finnegans.</span>}
-          {buscando && !res && <span className="rc-pdv-nada">Buscando…</span>}
+          {buscando && !res && <span className="rc-pdv-nada"><Cargando chico texto="Buscando…" /></span>}
           {!buscando && <span className="rc-pdv-nada">Escribí el número o el cliente para buscar otro.</span>}
-        </div>
+        </div>,
+        document.body,
       )}
+    </div>
+  );
+}
+
+// La lista del PDV, alineada con el borde derecho del campo (como antes, cuando iba adentro) y de al menos 280 px.
+function alDerecha(style: CSSProperties, campo: HTMLElement | null): CSSProperties {
+  const r = campo?.getBoundingClientRect();
+  if (!r || style.opacity === 0) return style;
+  const ancho = Math.min(Math.max(280, r.width), innerWidth - 16);
+  return { ...style, width: ancho, minWidth: ancho, left: Math.max(8, Math.min(r.right - ancho, innerWidth - ancho - 8)) };
+}
+
+// ---------- El pedido o negocio del encargo ----------
+
+// «Pedido o negocio» (pedido de Rodrigo del 17/12/2026: «los encargos deberían poder relacionarse a un negocio»): el
+// encargo queda atado a uno (record_id). Se ve con su nombre y se abre; se elige con el buscador de siempre.
+export function ElegirRegistro({ id, registro, editable, onElegir }: { id: number | null; registro: RegistroEnc | null; editable: boolean; onElegir: (r: RegistroEnc | null) => void }) {
+  const [buscando, setBuscando] = useState<'deal' | 'order' | null>(null);
+  // Atado sin el nombre a mano (vino del destino, que sale de un pedido): se busca para mostrarlo.
+  const falta = id && (!registro || registro.id !== id) ? id : null;
+  const res = useAsync(() => (falta ? http<{ record: CrmRecord }>('GET', `/records/order/${falta}`).catch(() => null) : Promise.resolve(null)), [falta]);
+  const actual: RegistroEnc | null = registro && registro.id === id ? registro : res.data?.record && id ? { id, tipo: 'order', nombre: res.data.record.name } : null;
+  return (
+    <div className="field rc-registro">
+      <span>Pedido o negocio</span>
+      {id ? (
+        <div className="row rc-registro-elegido">
+          {actual ? <Link to={recordUrl(actual.tipo, actual.id)} target="_blank" rel="noreferrer"><Icon name={actual.tipo} size={14} />{actual.nombre}</Link> : <span className="muted small"><Cargando chico /></span>}
+          {editable && <button type="button" className="btn ghost sm" onClick={() => onElegir(null)}>Quitar</button>}
+        </div>
+      ) : editable ? (
+        buscando ? (
+          <div className="rc-registro-buscar">
+            <div className="seg" role="group" aria-label="Qué buscar">
+              <button type="button" className={buscando === 'deal' ? 'on' : ''} aria-pressed={buscando === 'deal'} onClick={() => setBuscando('deal')}>Negocios</button>
+              <button type="button" className={buscando === 'order' ? 'on' : ''} aria-pressed={buscando === 'order'} onClick={() => setBuscando('order')}>Pedidos</button>
+            </div>
+            <RecordPicker key={buscando} type={buscando} placeholder={buscando === 'deal' ? 'Buscar negocio…' : 'Buscar pedido (nombre o PDV)…'}
+              onPick={(r) => { onElegir({ id: r.id, tipo: buscando, nombre: r.name }); setBuscando(null); }} />
+            <button type="button" className="btn sm" onClick={() => setBuscando(null)}>Cancelar</button>
+          </div>
+        ) : <BotonAgregar onClick={() => setBuscando('deal')}>Atar a un negocio o pedido</BotonAgregar>
+      ) : <span className="muted small">Sin pedido ni negocio.</span>}
+    </div>
+  );
+}
+
+// En la ficha de un pedido o negocio: sus encargos al recorrido, para verlos y pedir uno nuevo ya atado.
+export function EncargosCard({ tipo, record }: { tipo: 'deal' | 'order'; record: CrmRecord }) {
+  const { meta } = useMeta();
+  const [version, setVersion] = useState(0);
+  const [abierto, setAbierto] = useState<number | null>(null);
+  const [nuevo, setNuevo] = useState(false);
+  const res = useAsync(() => http<{ encargos: Encargo[] }>('GET', `/recorridos/encargos${qs({ record_id: record.id })}`).catch(() => null), [record.id, version]);
+  const lista = (res.data?.encargos ?? []).filter((e) => e.estado !== 'cancelado');
+  const puede = meta.me.role !== 'viewer';
+  if (!lista.length && !puede) return null;
+  const hoy = hoyIso();
+  return (
+    <div className="panel assoc-card">
+      <div className="panel-head">
+        <h3>Encargos al recorrido <span className="muted small">({lista.length})</span></h3>
+        <Link to="/recorridos?tab=encargos" className="small">Todos</Link>
+      </div>
+      {lista.slice(0, 6).map((e) => (
+        <button key={e.id} type="button" className="rc-ficha-enc" onClick={() => setAbierto(e.id)}>
+          <span className="rc-ficha-enc-cab"><b>{lindo(e.destino)}</b><span className={`rc-estado ${ESTADO[e.estado].clase}`}>{ESTADO[e.estado].nombre}</span></span>
+          <span className="small muted">{cuando(e.fecha, hoy)} · {resumen(e)}{e.quien ? ` · pidió ${e.quien.split(' ')[0]}` : ''}</span>
+        </button>
+      ))}
+      {lista.length > 6 && <div className="small muted" style={{ padding: '6px 16px' }}>Y {lista.length - 6} más en Recorridos → Encargos.</div>}
+      {puede && <div className="panel-body" style={{ paddingTop: lista.length ? 4 : 0 }}><BotonAgregar onClick={() => setNuevo(true)}>Nuevo encargo</BotonAgregar></div>}
+      {nuevo && <EncargoModal inicial={{ record_id: record.id, registro: { id: record.id, tipo, nombre: record.name } }} onClose={() => setNuevo(false)} onListo={() => { setNuevo(false); setVersion((v) => v + 1); }} />}
+      {abierto && <EncargoModal id={abierto} onClose={() => setAbierto(null)} onListo={() => { setAbierto(null); setVersion((v) => v + 1); }} />}
     </div>
   );
 }

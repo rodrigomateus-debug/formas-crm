@@ -1,14 +1,16 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, Icon, fmtDate, Cargando, AvisoError, useMeta, useToast, useAsync, useDebounced, recordUrl, esMarketing } from '../lib';
 import { Modal } from '../components';
 import { Select } from '../Select';
 import { parseCsv } from './Import';
 import { SegmentosPanel } from './Segmentos';
-import { PlantillasPanel } from './Plantillas';
+import { importarConRecarga } from '../recargaVersion';
 import { EnvioPanel } from './Envio';
 import { CampanasPanel } from './Campanas';
 import { PermisoPorDefecto } from './PermisoLote';
+import { ThCol, useOrden, useOrdenServidor, totalTexto } from '../tablas';
+import { BarraPie } from '../vistas';
 
 // Email marketing (pedido de Rodrigo del 03/12/2026, sobre los requisitos de Eros; src/worker/marketing.ts,
 // docs/EMAIL-MARKETING.md). Parte 1: el estado de marketing en la ficha del contacto y la lista de supresión. Parte 3: los
@@ -171,13 +173,22 @@ function Historial({ m, onClose }: { m: Marketing; onClose: () => void }) {
     if (campo === 'supresion') return MOTIVO[v] ?? v;
     return v;
   };
+  const { filas, orden, setOrden } = useOrden(m.historial, {
+    cuando: (h) => h.created_at, que: (h) => CAMPO[h.campo] ?? h.campo, antes: (h) => nombre(h.campo, h.antes).replace(/^—$/, ''),
+    despues: (h) => nombre(h.campo, h.despues).replace(/^—$/, ''), quien: (h) => h.quien, motivo: (h) => h.motivo,
+  }, { col: 'cuando', dir: 'desc' }, 'historial-marketing');
   return (
     <Modal title="Historial de marketing" onClose={onClose} wide>
-      <div className="table-wrap">
+      {!m.historial.length && <div className="empty plain">Todavía no hubo cambios de marketing en este contacto.</div>}
+      {m.historial.length > 0 && <div className="table-wrap" style={{ maxHeight: '60vh', overflow: 'auto' }}>
         <table className="grid">
-          <thead><tr><th className="nosort">Cuándo</th><th className="nosort">Qué</th><th className="nosort">Antes</th><th className="nosort">Después</th><th className="nosort">Quién</th><th className="nosort">Motivo</th></tr></thead>
+          <thead><tr>
+            <ThCol col="cuando" orden={orden} onOrden={setOrden}>Cuándo</ThCol><ThCol col="que" orden={orden} onOrden={setOrden}>Qué</ThCol>
+            <ThCol col="antes" orden={orden} onOrden={setOrden}>Antes</ThCol><ThCol col="despues" orden={orden} onOrden={setOrden}>Después</ThCol>
+            <ThCol col="quien" orden={orden} onOrden={setOrden}>Quién</ThCol><ThCol col="motivo" orden={orden} onOrden={setOrden}>Motivo</ThCol>
+          </tr></thead>
           <tbody>
-            {m.historial.map((h) => (
+            {filas.map((h) => (
               <tr key={h.id}>
                 <td>{fmtDate(h.created_at, true)}</td>
                 <td>{CAMPO[h.campo] ?? h.campo}</td>
@@ -189,7 +200,7 @@ function Historial({ m, onClose }: { m: Marketing; onClose: () => void }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
     </Modal>
   );
 }
@@ -198,6 +209,8 @@ function Historial({ m, onClose }: { m: Marketing; onClose: () => void }) {
 
 interface Supresion { filas: Array<{ email: string; motivo: string; fuente: string; detalle: string | null; at: string; quien: string | null; contact_id: number | null }>;
   totales: Record<string, number>; total: number }
+
+const PlantillasPanel = lazy(importarConRecarga(async () => ({ default: (await import('./Plantillas')).PlantillasPanel })));
 
 export default function EmailMarketingPage() {
   const [sp, setSp] = useSearchParams();
@@ -219,10 +232,12 @@ export default function EmailMarketingPage() {
         {tab('supresion', 'Supresión')}
         {tab('envio', 'Envío')}
       </div>
-      {pestana === 'segmentos' ? <SegmentosPanel /> : pestana === 'campanas' ? <CampanasPanel /> : pestana === 'plantillas' ? <PlantillasPanel /> : pestana === 'envio' ? <EnvioPanel /> : <SupresionPanel />}
+      {pestana === 'segmentos' ? <SegmentosPanel /> : pestana === 'campanas' ? <CampanasPanel /> : pestana === 'plantillas' ? <Suspense fallback={<Cargando />}><PlantillasPanel /></Suspense> : pestana === 'envio' ? <EnvioPanel /> : <SupresionPanel />}
     </div>
   );
 }
+
+const COLS_SUPRESION = ['email', 'motivo', 'cuando', 'fuente', 'quien', 'detalle'] as const;
 
 function SupresionPanel() {
   const { meta } = useMeta();
@@ -230,8 +245,12 @@ function SupresionPanel() {
   const q = useDebounced(buscar, 300);
   const [motivo, setMotivo] = useState('');
   const [cargar, setCargar] = useState(false);
-  const res = useAsync(() => http<Supresion>('GET', `/marketing/supresion${qs({ q: q || undefined, motivo: motivo || undefined, limite: 200 })}`), [q, motivo]);
+  // La lista puede ser larga (trae de a 200): la ordena el servidor, así el orden vale para toda la lista y no solo para lo que se ve.
+  const { orden, setOrden } = useOrdenServidor('supresion', COLS_SUPRESION, null, ['cuando']);
+  const res = useAsync(() => http<Supresion>('GET', `/marketing/supresion${qs({ q: q || undefined, motivo: motivo || undefined, limite: 200, orden: orden?.col, dir: orden?.dir })}`),
+    [q, motivo, `${orden?.col}-${orden?.dir}`]);
   const d = res.data;
+  const enFiltro = d ? (motivo ? d.totales[motivo] ?? 0 : d.total) : 0;
   return (
     <>
       <PermisoPorDefecto />
@@ -240,7 +259,7 @@ function SupresionPanel() {
         Solo vuelven si la persona se suscribe de nuevo y lo confirma desde su casilla.
       </p>
       <div className="row wrap" style={{ gap: 8, margin: '12px 0' }}>
-        <input className="input" style={{ maxWidth: 280 }} placeholder="Buscar un email" value={buscar} onChange={(e) => setBuscar(e.target.value)} />
+        <div className="search" style={{ maxWidth: 280 }}><Icon name="search" /><input className="input" placeholder="Buscar un email" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar en la supresión" /></div>
         {(['', 'baja', 'rebote_duro', 'queja'] as const).map((k) => (
           <button key={k} type="button" className={`chip${motivo === k ? ' on' : ''}`} onClick={() => setMotivo(k)}>
             {k ? MOTIVO[k] : 'Todos'} <span className="muted num">{d ? (k ? d.totales[k] ?? 0 : d.total).toLocaleString('es-AR') : ''}</span>
@@ -251,11 +270,15 @@ function SupresionPanel() {
       </div>
       {res.error && <AvisoError mensaje={res.error} reintentar={res.reload} />}
       {!d && !res.error && <Cargando />}
-      {d && !d.filas.length && <div className="panel"><div className="panel-body muted">{q || motivo ? 'No hay nada con ese filtro.' : 'La lista está vacía.'}</div></div>}
+      {d && !d.filas.length && <div className="panel"><div className="panel-body muted">{q ? `Ningún mail con «${q}».` : motivo ? 'No hay nada con ese filtro.' : 'La lista está vacía.'}</div></div>}
       {d && d.filas.length > 0 && (
-        <div className="table-wrap">
+        <div className="table-wrap tabla-alta">
           <table className="grid">
-            <thead><tr><th className="nosort">Email</th><th className="nosort">Motivo</th><th className="nosort">Cuándo</th><th className="nosort">De dónde</th><th className="nosort">Cargó</th><th className="nosort">Detalle</th></tr></thead>
+            <thead><tr>
+              <ThCol col="email" orden={orden} onOrden={setOrden}>Email</ThCol><ThCol col="motivo" orden={orden} onOrden={setOrden}>Motivo</ThCol>
+              <ThCol col="cuando" orden={orden} onOrden={setOrden}>Cuándo</ThCol><ThCol col="fuente" orden={orden} onOrden={setOrden}>De dónde</ThCol>
+              <ThCol col="quien" orden={orden} onOrden={setOrden}>Cargó</ThCol><ThCol col="detalle" orden={orden} onOrden={setOrden}>Detalle</ThCol>
+            </tr></thead>
             <tbody>
               {d.filas.map((f) => (
                 <tr key={f.email}>
@@ -271,6 +294,7 @@ function SupresionPanel() {
           </table>
         </div>
       )}
+      {d && <BarraPie onRecargar={res.reload} total={q ? `${d.filas.length.toLocaleString('es-AR')}${d.filas.length >= 200 ? '+' : ''} con «${q}»` : totalTexto(d.filas.length, enFiltro, 'mail', 'mails')} />}
       {cargar && <CargarSupresion onClose={() => setCargar(false)} onListo={() => { setCargar(false); res.reload(); }} />}
     </>
   );

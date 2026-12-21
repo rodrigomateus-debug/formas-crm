@@ -32,8 +32,11 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Tableros** (`analiticasMcp.ts`): `tablero` (Inicio, Inicio de la vendedora, Dirección, Inicio de Producción y
   Rendimiento), con los mismos números que cada uno ve en su pantalla: Ventas lo suyo, Dirección solo con esa marca,
   Rendimiento Logística y admin.
+- **EOS - KPIs** (`analiticasMcp.ts`, `eos.ts`): `kpis_eos`, el bloque de Formas Shop, NoEstrés y Corporate del Inicio comercial (la gerencia, con `owner: "equipo"` por defecto)
+  (estimación de 7 días, pedidos y ventas de los últimos 7 días), con los permisos de `/dashboard/eos`; y
+  `kpis_eos_produccion` (`eosProduccion.ts`), el del Inicio de Producción, con los de `/dashboard/eos-produccion`.
 - **Recorridos y choferes** (`recorridosMcp.ts`): `recorridos_agenda`, `recorridos_encargos`, `recorridos_pedir`,
-  `recorridos_editar` (estado, juntar paradas), `recorridos_remito`, `recorridos_destinos`, `recorridos_guardar_destino`,
+  `recorridos_editar` (estado, juntar paradas), `recorridos_adjuntar` (fotos y archivos del encargo), `recorridos_remito`, `recorridos_destinos`, `recorridos_guardar_destino`,
   `choferes` y `chofer_camioneta`. Cada uno pide y ve lo suyo (Ventas, también lo de quien atiende); Logística organiza
   todo y carga las camionetas. Los links y códigos de la app de los choferes y la configuración de remitos quedan solo en
   pantalla (son credenciales y configuración).
@@ -44,7 +47,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Calendario y Darwin** (`calendarioMcp.ts`): `agendar_reunion` (como el botón de la ficha, en el calendario propio;
   no «Solo mira»), `darwin_estado` y `darwin_resumir` (administradores). Conectar Darwin y configurar el calendario
   quedan en Configuración.
-- **Ficha extendida** (`fichaMcp.ts`): `referidos`, `cargar_referido`, `grupo_empresas`, `grupo_empresas_cambiar`, `grupos_lista`,
+- **Ficha extendida** (`fichaMcp.ts`): `propietarios_anteriores` ([PROPIETARIOS_ANTERIORES.md](PROPIETARIOS_ANTERIORES.md)), `referidos`, `cargar_referido`, `grupo_empresas`, `grupo_empresas_cambiar`, `grupos_lista`,
   `grupo_razon_social`,
   `bocetos`, `boceto_cambiar`, `logos`, `logo_cambiar`, `productos_logo_boceto`, `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
   `editar_en_lote` y `archivar_registro` (administradores y managers). Intermediarios de compra (`intermediariosMcp.ts`): `intermediarios`,
@@ -53,8 +56,27 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Documentos completo** (`documentosMcp.ts`): además de la biblioteca, enlaces y visitas, `documento_visitantes`,
   `convertir_visitante`, `documento_editar` (nombre, categoría o quitarlo: quien lo subió o admin), `documento_enlaces` y
   `desactivar_enlace_documento` (quien lo creó o admin). Subir el PDF y la tapa quedan en pantalla.
+- **Escribirle al cliente** (`tareaClienteMcp.ts`): `tarea_contactar_cliente` (en las tareas de reseñas y fotos, los links
+  de Darwin, WhatsApp y mail con el mensaje sugerido, como los botones de la tarea) y `mensajes_cliente_config` (el link de
+  la reseña en Google; cambiarlo, administradores).
+- **Vínculos de las tareas** (`tareaClienteMcp.ts`): `tarea_vinculos` (por tipo con datos, sugeridos y a quién se le escribe)
+  y `tarea_vincular` (`agregar`, `quitar`, `escribir_a`). `create_task` suma el contacto del pedido salvo `sumar_contacto: false`.
 - **Menú lateral** (`menuMcp.ts`): `menu_lateral` (cómo lo ve el usuario: grupos, orden y ocultas) y `menu_lateral_guardar`
   (orden u ocultos de un grupo, o `volver_a_como_viene`). Cada uno solo el suyo y solo secciones de su perfil.
+- **Prioridades** (`bandejaMcp.ts`, [PRIORIDADES.md](PRIORIDADES.md)): `bandeja` (los pendientes de cada uno por semáforo,
+  con la acción recomendada), `bandeja_posponer` (mueve el vencimiento de la tarea: `manana`, `lunes` o una fecha),
+  `bandeja_resolver` (completa la tarea), `bandeja_borrador` (Claude escribe el mail al cliente) y `bandeja_mandar` (lo manda desde la
+  casilla de la persona, solo con su OK), `bandeja_cargar` (avisos privados que trae el Claude de cada uno de su Calendar y sus
+  mails), `bandeja_descartar`, `bandeja_negocio` (seguimiento o cierre de un negocio frenado), `bandeja_whatsapp_borrador` y
+  `bandeja_whatsapp_mandar` (Claude contesta el WhatsApp y sale por Darwin con su OK) y `bandeja_plata` (por cobrar, por facturar
+  y pedidos de la semana). Cada uno lo suyo.
+- **Apodo** (`mcp.ts`): `apodo_guardar` (el propio, como «Cómo te saludamos»; el de otro, solo administradores, como
+  Configuración → Usuarios). `list_users` trae el `apodo` de cada uno.
+- **Salud del Hub** (`saludMcp.ts`, [SALUD.md](SALUD.md)): `salud_errores` (errores del servidor, la pantalla, las tareas
+  y el conector, agrupados), `salud_error_marcar` (resuelto o reabrir, con nota), `salud_chequeos` (chequeos de datos) y
+  `salud_chequeo_arreglar` (solo los de arreglo seguro y solo si el usuario lo pide), `salud_humo` (la última prueba de
+  humo) y `salud_base` (solidez de la base: semáforo, consultas pesadas o sin índice, tablas que crecen, tamaño y tareas
+  programadas que se pisan). Solo administradores.
 - **Configuración** (`configuracionMcp.ts`): `configuracion`, solo para mirar y solo administradores (integraciones,
   Gmail, calendario, agente de facturación, remitos de Recorridos, usuarios y cuánto tiene cada uno). Cambiarla, los
   tokens, los avisos a otros sistemas (tienen secretos) e importar o exportar quedan en pantalla.
@@ -63,9 +85,12 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `produccion_editar_lote` (editar en lote: el mismo cambio en varios artículos o PDV, como la barra de selección de la
   tabla; asignados con sumar o sacar; devuelve cuáles no y por qué),
   `produccion_avisos_nuevos` (administradores: manda ya el aviso a Producción de los pedidos listos para avanzar y el recordatorio),
-  `produccion_agregar_pieza` (kits desglosados), `produccion_agregar_opcion` (un proveedor o impresor nuevo para la lista,
-  con la réplica apagada), `produccion_de_empresa` (lo que está en un proveedor o impresor) y
-  `produccion_config` (unidades y réplica a ClickUp: mirarla Producción, cambiarla admin) y `produccion_mail_impresor`
+  `produccion_asignar` y `produccion_asignar_guardar` (responsable automático por unidad al pasar a Listo: Producción y admin) y
+  `produccion_asignar_completar` (asignar los PDV de antes que siguen sin nadie: administradores),
+  `produccion_agregar_pieza` (kits desglosados), `produccion_subarticulo` (renombrar, foto o borrar un subartículo que creó Producción), `produccion_quitado_finnegans` (anular o mantener un artículo cuyo producto se sacó del pedido en Finnegans), `produccion_cantidad_finnegans` (usar o mantener la cantidad que cambió en Finnegans), `produccion_agregar_opcion` (un proveedor o impresor nuevo para la lista,
+  con la réplica apagada), `produccion_opciones` (la lista de proveedores e impresores con su empresa, su uso y los que
+  parecen repetidos), `produccion_combinar_opciones` (juntar repetidos en uno: Producción y admin), `produccion_de_empresa` (lo que está en un proveedor o impresor) y
+  `produccion_config` (unidades y réplica a ClickUp, solo para mirar: desde el 18/12/2026 no se cambia) y `produccion_mail_impresor`
   (el mail al impresor armado para abrir en Gmail) y `produccion_traer_pedidos` (el botón «Traer pedidos nuevos»: los
   pedidos de venta nuevos de Finnegans y sus PDV, ya; una vez cada 2 minutos para todos). La editan Producción y admin,
   solo en las unidades que ya se trabajan en el CRM (todas, con la réplica apagada); Logística la mira; Ventas y
@@ -73,7 +98,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
 - **Cronograma y Entregas** (`cronogramaMcp.ts`): `cronograma_semana`, `cronograma_ruta`, `cronograma_accion` (mover,
   hecho, colgar, enviado, bultos, chofer, hora, expreso, nota del día, sugerencia), `notas_logistica`, `remitos_pedido`,
   `remitos_para_revisar`, `entrega_accion` (revisar remito, asignar renglón, finalizar o reabrir la entrega) y
-  `entregas_proximas_avisar` (admin: manda ya el aviso de las entregas de dentro de dos días hábiles). Editan
+  `entregas_proximas_avisar` (admin: manda ya el aviso de las entregas de dentro de dos días hábiles) y
+  `entregas_colgadas_avisar` (admin, 17/12/2026: revisa ya lo colgado y manda los recordatorios que tocan). Editan
   Logística, Producción y admin; Ventas mira la semana, anota en la entrega de sus pedidos y ve sus remitos de entrega;
   Marketing no lo tiene.
 - **Hoy en el depósito** (`depositoMcp.ts`, perfil Depósito, 15/12/2026): `deposito_dia`, `deposito_chat`,

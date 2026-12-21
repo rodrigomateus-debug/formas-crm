@@ -1,10 +1,11 @@
 import Anthropic from '@anthropic-ai/sdk';
+import { conAdjuntos, type AdjuntoEnc } from './encargoAdjuntos';
 import { hoyDePrueba } from './reloj';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Budget } from './budget';
 import { norm } from './clickup';
-import { CERRADOS, ESTADOS_PEC, bultosDePdvs, claveProveedor, editarProduccion, estadosPec, lista, refrescarPdv, type FilaDb, type TotalBultos } from './produccion';
+import { CERRADOS, ESTADOS_PEC, bultosDePdvs, claveProveedor, editarProduccion, estadosPec, fotosConPropias, lista, refrescarPdv, type FilaDb, type TotalBultos } from './produccion';
 import { finnegansPedidoVenta, finnegansToken } from './finnegans';
 import { ORDER_ANTICIPO, updateRecord } from './records';
 import { direccionDeEntrega } from '../../scripts/pedidos-totales.mjs';
@@ -12,7 +13,6 @@ import { clavesDeTareas, direccionDesdeRuta, direccionesDePedidos, lugar as luga
 import { MODELO } from './remitos';
 import { normalizarUbicacion } from '../../web/src/localidades';
 import { empresaDePedidos, notasPara, type NotaLogistica } from './logistica';
-import { fotosDeArticulos } from './productos';
 import { npDeArticulos } from './npproveedor';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 import { vehiculos } from './vehiculos';
@@ -20,6 +20,7 @@ import { viajesHechos } from './muestras';
 import { dondeEntra as posicionNueva, optimizar, textoPactada, ventanaPactada, type Destino, type ModoHora, type Pactada, type Punto } from '../../web/src/ruta';
 import { atiende, conPerfilSql, tienePerfil } from './alcance';
 import { actualizarEntregaReal, comercialesYBackoffice, pedidosDeTareas, type CambioEntrega } from './entregaReal';
+import { likeContiene, likeEmpieza } from './like';
 
 // Cronograma (pedido de Rodrigo del 12/11/2026): reemplaza la planilla «Cronograma Semanal» de Logística. La planilla
 // repetía a mano lo que ya está en ClickUp, y las dos se desfasaban. Acá los movimientos no se cargan: salen de las
@@ -382,7 +383,7 @@ async function ponerExtras(db: D1Database, movs: Movimiento[]) {
     db.prepare(`SELECT e.task_id, e.tipo, e.cantidad, e.motivo, u.name AS por FROM cronograma_enviados e LEFT JOIN users u ON u.id = e.user_id`)
       .all<{ task_id: string; tipo: string; cantidad: number; motivo: string | null; por: string | null }>(),
     bultosDe(db, movs.map((m) => m.id)),
-    fotosDeArticulos(db, arts).catch((e) => { console.error('cronograma: fotos', (e as Error).message); return new Map<string, string>(); }),
+    fotosConPropias(db, arts).catch((e) => { console.error('cronograma: fotos', (e as Error).message); return new Map<string, string>(); }),
     bultosDePdvs(db, [...new Set(movs.map((m) => m.pdv_task).filter(Boolean))]),
   ]);
   // El NP del proveedor, en lo que llega del proveedor o se le va a buscar: el número de pedido que hay que pedir allá.
@@ -509,15 +510,22 @@ export async function colgados(db: D1Database): Promise<Movimiento[]> {
 // Que los colgados no se olviden (estados de despacho, etapa 3; pedido de Logística del 19/11/2026). Corre cada hora:
 // - Si se destrabó lo que lo colgó (todos sus movimientos quedan listos o remitidos: entró el pago, llegó la mercadería),
 //   a Logística le llega «ya se puede reprogramar». Una vez; si se vuelve a trabar y se destraba, de nuevo.
-// - Si pasó una semana colgado, al responsable del pedido le llega otra vez el aviso. Una vez.
+// - Las ENTREGAS colgadas (pedido de Rodrigo del 17/12/2026): mientras sigan colgadas, cada 3 días hábiles (saltea fines
+//   de semana y feriados; a partir de las 9) a los comerciales del pedido y su back office les llega «sigue colgada hace N
+//   días», en la campanita y por mail a todos (ENTREGAS_SIEMPRE, avisos.ts). `reavisado_at`: el último recordatorio.
+// - Lo demás colgado (retiros, ingresos, egresos): si pasó una semana, al responsable del pedido le llega otra vez el aviso. Una vez.
 const SEMANA_MS = 7 * 86_400_000;
-export async function revisarColgados(env: Env) {
+export const HABILES_RECORDATORIO_COLGADA = 3;
+export const HORA_RECORDATORIO_COLGADA = 9;
+const diaAR = (iso: string) => new Date(Date.parse(iso) - 3 * 3600_000).toISOString().slice(0, 10);
+export async function revisarColgados(env: Env, opts: { now?: Date } = {}) {
   const db = env.DB;
+  const ahora = opts.now ?? new Date();
   const movs = await colgados(db);
-  const out = { listos: 0, reavisos: 0 };
+  const out = { listos: 0, reavisos: 0, recordatorios: 0 };
   if (!movs.length) return out;
-  const { results: filas } = await db.prepare('SELECT task_id, tipo, dir, motivo, at, listo_avisado_at, reavisado_at FROM cronograma_colgados')
-    .all<{ task_id: string; tipo: string; dir: number; motivo: string; at: string; listo_avisado_at: string | null; reavisado_at: string | null }>();
+  const { results: filas } = await db.prepare('SELECT task_id, tipo, dir, motivo, fecha, at, listo_avisado_at, reavisado_at FROM cronograma_colgados')
+    .all<{ task_id: string; tipo: string; dir: number; motivo: string; fecha: string; at: string; listo_avisado_at: string | null; reavisado_at: string | null }>();
   const porId = new Map(filas.map((c) => [claveColgado(c), c]));
   const grupos = new Map<string, Movimiento[]>();
   for (const m of movs) {
@@ -527,6 +535,14 @@ export async function revisarColgados(env: Env) {
   const logistica = (await db.prepare(`SELECT id FROM users WHERE active = 1 AND ${conPerfilSql('logistica')}`).all<{ id: number }>()).results.map((u) => u.id);
   const duenios = new Map((await db.prepare('SELECT id, owner_id FROM records WHERE id IN (SELECT value FROM json_each(?))')
     .bind(JSON.stringify([...new Set(movs.map((m) => m.record_id).filter((x): x is number => !!x))])).all<{ id: number; owner_id: number | null }>()).results.map((r) => [r.id, r.owner_id]));
+  // Los días hábiles (sin fines de semana ni feriados) que pasaron desde el último aviso de cada entrega colgada.
+  const hoy = diaAR(ahora.toISOString());
+  const desdeFer = filas.map((c) => diaAR(c.reavisado_at ?? c.at)).sort()[0] ?? hoy;
+  const feriados = new Set((await db.prepare('SELECT fecha FROM feriados WHERE fecha > ? AND fecha <= ?').bind(desdeFer, hoy).all<{ fecha: string }>()).results.map((f) => f.fecha));
+  const habil = (d: string) => ![0, 6].includes(diaSemana(d)) && !feriados.has(d);
+  const habilesDesde = (d: string) => { let n = 0; for (let x = sumarDias(d, 1); x <= hoy; x = sumarDias(x, 1)) if (habil(x)) n++; return n; };
+  const horaRecordatorio = habil(hoy) && new Date(ahora.getTime() - 3 * 3600_000).getUTCHours() >= HORA_RECORDATORIO_COLGADA;
+  const destinatarios = new Map<number, number[]>();
   const ts = now();
   const avisos = new Map<string, D1PreparedStatement>();   // uno por persona, pedido y tipo de aviso, aunque cuelguen varios artículos
   const marcas: D1PreparedStatement[] = [];
@@ -542,9 +558,23 @@ export async function revisarColgados(env: Env) {
     } else if (!listo && c.listo_avisado_at) {
       marcas.push(db.prepare('UPDATE cronograma_colgados SET listo_avisado_at = NULL WHERE task_id = ? AND tipo = ? AND dir = ?').bind(c.task_id, c.tipo, c.dir));
     }
+    const dias = Math.floor((ahora.getTime() - Date.parse(c.at)) / 86_400_000);
+    if (m.tipo === 'entrega') {
+      // Entregas: a los comerciales y su back office, cada 3 días hábiles, aunque ya se pueda reprogramar (sigue sin día).
+      if (!m.record_id || !horaRecordatorio || habilesDesde(diaAR(c.reavisado_at ?? c.at)) < HABILES_RECORDATORIO_COLGADA) continue;
+      if (!destinatarios.has(m.record_id)) destinatarios.set(m.record_id, (await comercialesYBackoffice(db, m.record_id)).todos);
+      const habiles = habilesDesde(diaAR(c.at));
+      const detalle = `La entrega del ${diaLargoCron(c.fecha)} sigue colgada hace ${dias === 1 ? '1 día' : `${dias} días`} (${habiles} hábiles): «${c.motivo}»`
+        + `${listo ? ' · ya se puede reprogramar' : ''} · PDV ${m.npdv ?? '—'}${m.cliente ? ` · ${m.cliente}` : ''}`;
+      const datos = JSON.stringify({ tipo: 'sigue', fecha: c.fecha, motivo: c.motivo, desde: c.at, dias, habiles, listo, npdv: m.npdv ?? null, cliente: m.cliente ?? null });
+      for (const u of destinatarios.get(m.record_id)!) avisos.set(`${u}|${m.record_id}|sigue`, db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle, datos) VALUES (?, 'entrega_colgada_sigue', ?, ?, ?)")
+        .bind(u, m.record_id, detalle.slice(0, 300), datos));
+      marcas.push(db.prepare('UPDATE cronograma_colgados SET reavisado_at = ? WHERE task_id = ? AND tipo = ? AND dir = ?').bind(ahora.toISOString(), c.task_id, c.tipo, c.dir));
+      out.recordatorios++;
+      continue;
+    }
     const owner = m.record_id ? duenios.get(m.record_id) : null;
-    if (!c.reavisado_at && Date.now() - Date.parse(c.at) > SEMANA_MS && !listo) {
-      const dias = Math.floor((Date.now() - Date.parse(c.at)) / 86_400_000);
+    if (!c.reavisado_at && ahora.getTime() - Date.parse(c.at) > SEMANA_MS && !listo) {
       if (owner) avisos.set(`${owner}|${m.record_id}|reaviso`, db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle) VALUES (?, 'colgado_reaviso', ?, ?)")
         .bind(owner, m.record_id, `${que} sigue colgado hace ${dias} días: «${c.motivo}».`));
       marcas.push(db.prepare('UPDATE cronograma_colgados SET reavisado_at = ? WHERE task_id = ? AND tipo = ? AND dir = ?').bind(ts, c.task_id, c.tipo, c.dir));
@@ -600,6 +630,8 @@ export async function avisarEntregasManana(env: Env, opts: { now?: Date; force?:
 }
 
 const diaMes = (d: string) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
+// «jueves 17/12»: el día de la semana entero, para que el aviso no deje dudas.
+const diaLargoCron = (d: string) => `${['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][diaSemana(d.slice(0, 10))]} ${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`;
 // `dirs` (en paralelo con `ids`): en un pedido que va a varios lugares, de cuál es cada entrega (la dirección del pedido).
 const dirsDe = (b: { ids?: unknown; dirs?: unknown }) => {
   const ids = Array.isArray(b.ids) ? b.ids.map(String) : [], ds = Array.isArray(b.dirs) ? b.dirs : [];
@@ -631,17 +663,37 @@ export async function colgarMovimiento(env: Env, ctx: Ctx, b: { ids?: unknown; d
   const ts = now();
   await db.batch(conFecha.map(({ f, dir, fecha }) => db.prepare('INSERT OR REPLACE INTO cronograma_colgados (task_id, tipo, dir, motivo, fecha, user_id, at) VALUES (?, ?, ?, ?, ?, ?, ?)')
     .bind(f.task_id, tipo, dir, motivo, fecha, ctx.user.id, ts)));
-  // El aviso al responsable de cada pedido: en la campanita y por mail (avisos.ts), con el motivo.
+  // El aviso, con el motivo. Las ENTREGAS (pedido de Rodrigo del 17/12/2026): a los comerciales del pedido y su back
+  // office, en la campanita y por mail a todos (`entrega_colgada`, ENTREGAS_SIEMPRE en avisos.ts), como un cambio de fecha.
+  // Lo demás (retiros, ingresos, egresos): al responsable del pedido, en la campanita y por mail a quien tiene «Avisos por mail».
   const pedidos = [...new Set(conFecha.map(({ f }) => f.record_id ?? pdvs.get(f.pdv_task)?.record_id).filter((x): x is number => !!x))];
   const avisados: string[] = [];
   if (pedidos.length) {
-    const { results } = await db.prepare(`SELECT r.id, r.owner_id, u.name FROM records r JOIN users u ON u.id = r.owner_id AND u.active = 1 AND u.deleted_at IS NULL
-      WHERE r.archived = 0 AND r.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(pedidos)).all<{ id: number; owner_id: number; name: string }>();
+    const { results } = await db.prepare(`SELECT r.id, r.owner_id, u.name, r.props FROM records r LEFT JOIN users u ON u.id = r.owner_id AND u.active = 1 AND u.deleted_at IS NULL
+      WHERE r.archived = 0 AND r.id IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(pedidos)).all<{ id: number; owner_id: number | null; name: string | null; props: string }>();
     const fecha = conFecha[0].fecha;
-    const detalle = `${TIPOS[tipo].nombre} del ${diaMes(fecha)}: ${motivo}`.slice(0, 300);
-    const para = results.filter((r) => r.owner_id !== ctx.user.id);
-    if (para.length) await db.batch(para.map((r) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, 'colgado', ?, ?, ?)").bind(r.owner_id, r.id, ctx.user.id, detalle)));
-    avisados.push(...new Set(para.map((r) => r.name)));
+    const by = ctx.actor ? ctx.actor.userId : ctx.user.id;
+    if (tipo === 'entrega') {
+      const stmts: D1PreparedStatement[] = [];
+      const ids = new Set<number>();
+      for (const r of results) {
+        const para = (await comercialesYBackoffice(db, r.id)).todos.filter((u) => u !== Number(ctx.user.id) || !!ctx.actor);
+        const pdv = [...pdvs.values()].find((p) => p.record_id === r.id);
+        const cli = await db.prepare('SELECT cliente FROM produccion WHERE es_pdv = 1 AND record_id = ? LIMIT 1').bind(r.id).first<{ cliente: string | null }>();
+        let pactada: string | null = null;
+        try { const p = JSON.parse(r.props) as Record<string, unknown>; pactada = typeof p.fecha_de_entrega === 'string' ? p.fecha_de_entrega.slice(0, 10) : null; } catch { /* sin props */ }
+        const detalle = `La entrega del ${diaLargoCron(fecha)} quedó colgada (sin día en el Cronograma): ${motivo}${pdv?.npdv ? ` · PDV ${pdv.npdv}` : ''}${cli?.cliente ? ` · ${cli.cliente}` : ''}`;
+        const datos = JSON.stringify({ tipo: 'colgada', fecha, motivo, pactada, npdv: pdv?.npdv ?? null, cliente: cli?.cliente ?? null });
+        for (const u of para) { ids.add(u); stmts.push(db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle, datos) VALUES (?, 'entrega_colgada', ?, ?, ?, ?)").bind(u, r.id, by ?? null, detalle.slice(0, 300), datos)); }
+      }
+      if (stmts.length) await db.batch(stmts);
+      if (ids.size) avisados.push(...(await db.prepare('SELECT name FROM users WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name').bind(JSON.stringify([...ids])).all<{ name: string }>()).results.map((u) => u.name));
+    } else {
+      const detalle = `${TIPOS[tipo].nombre} del ${diaMes(fecha)}: ${motivo}`.slice(0, 300);
+      const para = results.filter((r): r is typeof r & { owner_id: number; name: string } => !!r.owner_id && !!r.name && r.owner_id !== ctx.user.id);
+      if (para.length) await db.batch(para.map((r) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle) VALUES (?, 'colgado', ?, ?, ?)").bind(r.owner_id, r.id, ctx.user.id, detalle)));
+      avisados.push(...new Set(para.map((r) => r.name)));
+    }
   }
   return { colgados: conFecha.length, avisados };
 }
@@ -2020,8 +2072,10 @@ export async function rutaDelChofer(env: Env, user: User, chofer: string) {
           // Los talles de una prenda, en un renglón: «30 Campera Stone» con «XS 3 · S 4 · M 8…» (talles.ts).
           movimientos: juntarTalles(p.movimientos).map((x) => ({ id: x.movs[0].id, tipo: x.movs[0].tipo, npdv: x.movs[0].npdv, cliente: x.movs[0].tipo === 'entrega' ? null : x.movs[0].cliente,
             articulo: x.articulo, cantidad: x.cantidad, talles: x.talles, hecho: x.hecho })),
+          // Los adjuntos van sin la url del Hub: la app los pide a /hooks/chofer/api/encargos/adjuntos/:id con su link.
           encargos: p.encargos.map((e) => ({ id: e.id, llevar: e.llevar, retirar: e.retirar, desde: nombreBase(e.desde, r.bases), hacia: nombreBase(e.hacia, r.bases),
-            horario: e.horario, contacto: e.contacto, notas: e.notas, urgente: e.urgente, quien: e.quien, quien_foto: e.quien_foto ?? null, estado: e.estado })),
+            horario: e.horario, contacto: e.contacto, notas: e.notas, urgente: e.urgente, quien: e.quien, quien_foto: e.quien_foto ?? null, estado: e.estado,
+            adjuntos: (e.adjuntos ?? []).map((a) => ({ id: a.id, nombre: a.nombre, mime: a.mime, size: a.size, imagen: a.imagen })) })),
         })),
       };
     }),
@@ -2126,20 +2180,26 @@ export interface EncargoDia {
   anotaciones?: NotaLogistica[];   // las anotaciones de logística de siempre de ese destino (logistica.ts)
   bultos?: Bultos | null;   // los bultos que anotó Logística (cronograma_bultos, «enc:id»)
   ajeno?: boolean; zona?: string | null;   // para la vendedora, el encargo de otra persona (cronogramaVentas.ts)
+  registro?: { id: number; tipo: 'deal' | 'order'; nombre: string } | null;   // el pedido o negocio al que va atado (record_id)
+  adjuntos?: AdjuntoEnc[];  // fotos y archivos (encargoAdjuntos.ts); sin el campo, no tiene
 }
 export interface EncargoFila {
   id: number; fecha: string; user_id: number | null; pedido_por: string | null; quien: string | null; quien_foto?: string | null; destino: string; direccion: string | null; lugar_id: number | null;
   company_id: number | null; record_id: number | null; llevar: string; retirar: string; desde: string | null; hacia: string | null; horario: string | null; contacto: string | null;
   notas: string | null; urgente: number; estado: EstadoEnc; motivo: string | null; remito: number | null; hecho_chofer: string | null; hecho_por: number | null; origen: string; created_at: string;
   junto_a?: string | null;
+  registro_nombre?: string | null; registro_tipo?: string | null;
 }
-export const SELECT_ENC = 'SELECT e.*, COALESCE(u.name, e.pedido_por) AS quien, u.photo_url AS quien_foto FROM encargos e LEFT JOIN users u ON u.id = e.user_id';
+// Con el pedido o negocio al que va atado (record_id): su nombre y su tipo, para mostrarlo y abrirlo (17/12/2026).
+export const SELECT_ENC = `SELECT e.*, COALESCE(u.name, e.pedido_por) AS quien, u.photo_url AS quien_foto, rg.name AS registro_nombre, rg.object_type AS registro_tipo
+  FROM encargos e LEFT JOIN users u ON u.id = e.user_id LEFT JOIN records rg ON rg.id = e.record_id AND rg.archived = 0`;
 const itemsDe = (s: string): ItemEnc[] => (lista(s) as ItemEnc[]).filter((x) => x && typeof x.que === 'string');
 export const aEncargo = (r: EncargoFila): EncargoDia => ({
   id: r.id, fecha: r.fecha, user_id: r.user_id, quien: r.quien, destino: r.destino, direccion: r.direccion, lugar_id: r.lugar_id, company_id: r.company_id, record_id: r.record_id,
   llevar: itemsDe(r.llevar), retirar: itemsDe(r.retirar), desde: r.desde, hacia: r.hacia, horario: r.horario, contacto: r.contacto, notas: r.notas, urgente: !!r.urgente,
   estado: r.estado, motivo: r.motivo, remito: r.remito, hecho_chofer: r.hecho_chofer, hecho_por: r.hecho_por, origen: r.origen, created_at: r.created_at,
   quien_foto: r.quien_foto ?? null, junto_a: r.junto_a ?? null,
+  registro: r.record_id && r.registro_nombre ? { id: r.record_id, tipo: r.registro_tipo === 'deal' ? 'deal' : 'order', nombre: r.registro_nombre } : null,
 });
 // Los de esos días, sin los cancelados ni el historial de la planilla.
 export async function encargosEntre(db: D1Database, desde: string, hasta: string) {
@@ -2153,7 +2213,7 @@ export async function encargosEntre(db: D1Database, desde: string, hasta: string
   const notas = await notasPara(db, encs.map((e) => ({ destino: { company_id: e.company_id, lugar_id: e.lugar_id, nombre: e.destino } })));
   const bultos = await bultosDe(db, encs.map((e) => `enc:${e.id}`));
   encs.forEach((e, i) => { if (notas[i].length) e.anotaciones = notas[i]; const b = bultos.get(`enc:${e.id}`); if (b) e.bultos = b; });
-  return encs;
+  return conAdjuntos(db, encs);
 }
 export async function lugaresPorId(db: D1Database, ids: Array<number | null>) {
   const l = [...new Set(ids.filter((x): x is number => !!x))];
@@ -2420,7 +2480,7 @@ export async function buscarLugares(db: D1Database, q: string, de = '') {
   const texto = norm(q).replace(/[%_]/g, ' ').trim();
   const sugeridos = de ? (await lugaresPara(db, [de])).get(de)?.parecidos ?? [] : [];
   const encontrados = texto.length >= 2 ? (await db.prepare(`SELECT * FROM lugares WHERE activo = 1 AND direccion IS NOT NULL AND (lower(nombre) LIKE ?1 OR lower(direccion) LIKE ?1 OR lower(COALESCE(localidad, '')) LIKE ?1)
-      ORDER BY (lower(nombre) LIKE ?2) DESC, nombre LIMIT 25`).bind(`%${texto}%`, `${texto}%`).all<Lugar>()).results : [];
+      ORDER BY (lower(nombre) LIKE ?2) DESC, nombre LIMIT 25`).bind(likeContiene(texto), likeEmpieza(texto)).all<Lugar>()).results : [];
   const vistos = new Set<number>();
   return { lugares: [...(texto ? [] : sugeridos), ...encontrados, ...(texto ? sugeridos : [])].filter((l) => l.direccion && !vistos.has(l.id) && (vistos.add(l.id), true)).slice(0, 25)
     .map((l) => ({ id: l.id, nombre: l.nombre, direccion: direccionLugar(l), horario: l.horario, contacto: l.contacto, observaciones: l.observaciones })) };

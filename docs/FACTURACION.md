@@ -174,7 +174,14 @@ con error como antes, para que una persona lo revise.
 Menú **Facturación** (en Operaciones, después de Entregas), con el número de lo que te toca. Todas las facturas en curso, cada una con quién tiene
 la pelota, en pestañas: **Te toca** (aprobar, contestar una pregunta o un error sin grabar), **Esperando aprobación** (la pediste
 y la tiene que aprobar otro: dice quién), **Con el agente** (en cola, revisando, aprobada o emitiendo), **En espera** (un
-bloqueo, y quién lo resuelve), **Emitidas hoy** y **Con error** (últimos 7 días, solo si es la última solicitud del pedido: si después se pidió de nuevo, no aparece). Tocando la fila se abre el pedido.
+bloqueo, y quién lo resuelve), **Emitidas** y **Con error** (últimos 7 días, solo si es la última solicitud del pedido: si después se pidió de nuevo,
+o el pedido ya se facturó —tiene factura adjunta o Finnegans dice que no queda nada por facturar—, no aparece). Tocando la fila se abre el pedido.
+
+**Emitidas** (17/12/2026; antes «Emitidas hoy»): todas las facturas ya emitidas, de cualquier fecha, sacadas de las facturas
+adjuntas a los pedidos: las que emitió el agente («Emitida desde el Hub») y las que se hicieron directo en Finnegans y trajo el
+sincronizador («Emitida directo en Finnegans»). **Todas** suma las en curso y las emitidas. Filtro «Fecha de factura» (arranca
+en todas las fechas; `desde`/`hasta` en la ruta y el conector); sin fechas vienen las 1000 más nuevas y un aviso dice cuántas
+hay. Ojo: las de FP DEMO hechas por fuera del Hub no aparecen, porque el sincronizador solo adjunta facturas con CAE.
 
 Quién ve qué: quienes aprueban y los administradores, todas; el resto (Comercial, Back office), las que pidieron y las de sus
 pedidos, con el mismo alcance de «Qué ve». Producción, Logística y Marketing no tienen el menú.
@@ -253,6 +260,11 @@ urgente coinciden, el Hub no deja que dos tomen la misma solicitud (409).
   `ANTHROPIC_API_KEY`, que se paga por uso), `HUB_MCP_URL` (el link del MCP del usuario «Agente de facturación»),
   `FIN_CLIENT_ID`, `FIN_SECRET`, `FINNEGANS_GO_USUARIO`, `FINNEGANS_GO_PASSWORD` y `FINNEGANS_GO_ESPACIO_DE_TRABAJO`.
 - El mail de la factura sale desde Finnegans («Enviar por Mail», con el PDF), como dice el skill: no hace falta Gmail.
+- **Imprimible:** toda factura de **FP DEMO** se imprime y se manda con el imprimible **«FP DEMO Proforma»**, nunca otro
+  (regla de Rodrigo, 17/12/2026). Las de Formas Publicitarias SA siguen con los de siempre («FACTURA DE VENTA FP»,
+  «Factura A - Monotributista») y nunca con ese. `facturacion_tomar` devuelve `imprimible` para FP DEMO, las instrucciones
+  de emitir lo recuerdan y `facturacion_mail` pide `imprimible`: en FP DEMO, si falta o es otro, responde 400; en Formas,
+  rechaza «FP DEMO Proforma». El imprimible queda en el evento del mail del pedido.
 - Las solicitudes «en revisión» que una corrida dejó tomadas más de 30 minutos vuelven a `facturacion_pendientes`.
 - Prueba: `test/facturacion-disparo.test.mjs` (GitHub simulado en el puerto 8791).
 

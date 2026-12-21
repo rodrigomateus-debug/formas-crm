@@ -6,7 +6,7 @@
 const VERSION = 'hub-v1';
 
 // Rutas que atiende el Worker directamente (run_worker_first en wrangler.jsonc): siempre de largo.
-const DE_LARGO = ['/api/', '/hubspot/', '/crm/', '/oauth/', '/hooks/', '/mcp', '/health', '/login', '/auth/', '/conectar/', '/.well-known/', '/d/', '/favicon'];
+const DE_LARGO = ['/api/', '/hubspot/', '/crm/', '/oauth/', '/hooks/', '/mcp', '/health', '/login', '/auth/', '/conectar/', '/.well-known/', '/d/', '/favicon', '/prioridades/'];
 
 self.addEventListener('install', () => self.skipWaiting());
 

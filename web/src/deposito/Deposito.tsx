@@ -1,8 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Cargando } from '../lib';
 import { achicarImagen, cabecerasVerComo, esDeposito, http, Icon, tienePerfil, UNIDADES, unidadDeTexto, useMeta, useToast, verComo } from '../lib';
 import { useTema } from '../theme';
 import { useInstalar } from '../instalar';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
+import { BotonCerrar } from '../botones';
+import { VistaPdf } from '../pages/Bocetos';
+import { Avatar } from '../components';
 import './deposito.css';
 
 // «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
@@ -24,13 +28,20 @@ interface Producto {
   listo: boolean | null; hecho: boolean; control: Control | null; falta: string | null;
   np: string | null;   // lo que llega del proveedor o se le va a buscar: el número de pedido que hay que pedir allá
   foto_real?: FotoReal | null;   // la foto que le sacó la mesa al salir o al entrar (opcional; Rodrigo 16/12/2026)
+  bocetos?: Boceto[];            // los bocetos del pedido atados a este producto (Rodrigo 17/12/2026)
 }
+// Un boceto del pedido (la última versión de cada producto; deposito.ts, conBocetos).
+interface Boceto { id: number; nombre: string; tipo: string; estado: string; version: number; mime: string | null; producto: string | null; url: string;
+  origen?: 'conversacion'; enviado?: { quien: string | null; at: string } | null }   // conversacion: mandado por el chat, sin cargar en un producto
 interface FotoReal { adjunto_id: number; quien: string | null; at: string }
 interface Tarjeta {
   clave: string; sentido: Sentido; tipo: string; que: string; fecha: string; hora: string | null; chofer: string | null; retira_en_formas: boolean;
   cliente: string | null; pdv: string | null; lugar: string | null; sitio: string | null; parte: string | null; unidad: string | null; evento: boolean; hecho: boolean;
   bultos: Bultos | null; renglones: Renglon[] | null; notas: string[]; avisos: string[]; comercial: string | null; responsables: string[]; productos: Producto[];
+  // Con foto (18/12/2026). Las tarjetas guardadas antes en el navegador pueden no traerlos.
+  comercial_foto?: string | null; produccion?: { nombre: string; foto: string | null }[];
   pedido_id: number | null; chat: { total: number; sin_leer: number } | null;
+  bocetos?: Boceto[];   // los generales del PDV (sin producto, o de uno que no está en Producción)
 }
 // Un renglón de bultos (16/12/2026): cantidad + medida + a qué productos va (ninguno = todo el pedido; varios = combinados).
 type Medida = '40x30' | '60x40' | 'otra';
@@ -253,7 +264,7 @@ export default function Deposito({ embebido = false }: { embebido?: boolean }) {
           <div className="dep-scroll" ref={lista}>
             {error && <div className="dep-aviso" role="alert">{datos ? 'No se pudo actualizar: se ve lo último que llegó. ' : ''}{error}
               <button type="button" className="dep-btn chico" onClick={pedir}>Reintentar</button></div>}
-            {!datos && !error && <div className="dep-vacio">Cargando el día…</div>}
+            {!datos && !error && <Cargando texto="Cargando el día…" />}
             {pdvBuscado.pdv && <PdvEnTodos b={pdvBuscado} abierta={abierta} onAbrir={setAbierta} />}
             {datos && !visibles.length && !pdvBuscado.pdv && <div className="dep-vacio">{q ? 'No hay nada con esa búsqueda.' : sentido === 'sale' ? 'No sale nada este día.' : 'No entra nada este día.'}</div>}
             {datos && !visibles.length && pdvBuscado.pdv && <div className="dep-vacio chico">Nada de esto en {dia === 'hoy' ? 'hoy' : dia === 'manana' ? 'mañana' : 'lo atrasado'} ({sentido === 'sale' ? 'Sale' : 'Entra'}).</div>}
@@ -317,7 +328,7 @@ function PdvEnTodos({ b, abierta, onAbrir }: { b: PdvBuscado; abierta: string | 
   return (
     <div className="dep-grupo dep-pdv-todos">
       <h3>PDV {b.pdv} en todos los días</h3>
-      {b.cargando && <div className="dep-vacio chico">Buscando…</div>}
+      {b.cargando && <div className="dep-vacio chico"><Cargando chico texto="Buscando…" /></div>}
       {b.error && <div className="dep-aviso" role="alert">{b.error}</div>}
       {r && !b.cargando && !r.encontrado && <div className="dep-vacio chico">No hay ningún PDV {b.pdv} en Producción.</div>}
       {r && !b.cargando && r.encontrado && <>
@@ -358,6 +369,13 @@ function useAncha() {
 // «2 de 3 controlados» (cuando ya se empezó y falta).
 const controlados = (t: Tarjeta) => { const n = t.productos.filter((p) => p.control).length; return n && n < t.productos.length ? `${n} de ${t.productos.length} controlados` : null; };
 
+// «2 ítems · 260 productos»: los renglones de la tarjeta y la suma de unidades (con talles, la suma de los talles).
+const unidades = (p: Producto) => p.cantidad ?? (p.talles ?? []).reduce((a, x) => a + (x.cantidad ?? 0), 0);
+const cantidades = (t: Pick<Tarjeta, 'productos'>) => {
+  const items = t.productos.length, total = t.productos.reduce((a, p) => a + unidades(p), 0);
+  return `${items} ítem${items === 1 ? '' : 's'}${total ? ` · ${num.format(total)} producto${total === 1 ? '' : 's'}` : ''}`;
+};
+
 function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: () => void }) {
   const { hoy } = useContext(HoyCtx);
   const e = estadoDe(t, hoy);
@@ -366,9 +384,14 @@ function Fila({ t, abierta, onAbrir }: { t: Tarjeta; abierta: boolean; onAbrir: 
     <button type="button" data-clave={t.clave} className={`dep-fila${abierta ? ' on' : ''}`} aria-current={abierta || undefined} onClick={onAbrir}>
       <span className={`dep-estado e-${e.k}`}><span className="dep-estado-i" aria-hidden="true">{e.icono}</span>{e.texto}</span>
       <span className="dep-fila-txt">
-        <span className="dep-fila-titulo">{titulo(t)}{t.evento && <span className="dep-evento"><Icon name="star" size={12} />Evento</span>}</span>
-        <span className="dep-fila-sub">{[deDonde(t), t.pdv ? `PDV ${t.pdv}` : null, t.sitio, t.parte ? `Parte ${t.parte}` : null,
-          `${t.productos.length} producto${t.productos.length === 1 ? '' : 's'}`, controlados(t)].filter(Boolean).join(' · ')}</span>
+        {/* Orden de importancia (Rodrigo 18/12/2026): el N° de PDV bien grande, el cliente, de dónde viene (el proveedor o el
+            impresor), si es evento, y cuántos ítems y cuántas unidades en total. */}
+        <span className="dep-fila-pdv">{t.pdv ? <span className="dep-fila-pdv-num"><span className="dep-fila-pdv-l">PDV</span><span className="dep-fila-pdv-n">{t.pdv}</span></span> : <span className="dep-fila-pdv-l">Sin PDV</span>}
+          {t.evento && <span className="dep-evento"><Icon name="star" size={12} />Evento</span>}</span>
+        <span className="dep-fila-titulo">{titulo(t)}</span>
+        {t.lugar && t.tipo !== 'entrega' && <span className="dep-fila-lugar"><Icon name={t.sentido === 'entra' ? 'truck' : 'printer'} size={14} />{lindo(t.lugar)}</span>}
+        <span className="dep-fila-cant">{cantidades(t)}</span>
+        <span className="dep-fila-sub">{[t.que, t.sitio, t.parte ? `Parte ${t.parte}` : null, controlados(t)].filter(Boolean).join(' · ')}</span>
         <span className="dep-fila-pie">{t.hora && <span className="dep-hora">{t.hora}</span>}
           {(b || t.sentido === 'sale') && <span className={b ? 'dep-bultos' : 'dep-bultos sin'}><Icon name="box" size={15} />{b ? textoBultos(b) : 'Sin bultos'}</span>}
           {t.notas.length > 0 && <span className="dep-chat-hay" title={t.notas.join(' · ')}><Icon name="note" size={15} />Nota</span>}
@@ -403,8 +426,12 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
           <span><Icon name="calendar" size={16} />{fechaLarga(t.fecha)}{t.hora ? ` · ${t.hora}` : ''}</span>
           {(t.sentido === 'sale' || t.chofer || (t.tipo !== 'ingreso' && t.tipo !== 'ingreso_impresor')) &&
             <span><Icon name={t.retira_en_formas ? 'home' : 'truck'} size={16} />{t.retira_en_formas ? 'Lo retira el cliente' : t.chofer ? lindo(t.chofer) : 'Sin chofer asignado'}</span>}
-          {t.comercial && <span title="De qué comercial es el pedido"><Icon name="contact" size={16} />Comercial: {t.comercial}</span>}
-          {t.responsables.length > 0 && <span title="Quién lo tiene en Producción"><Icon name="printer" size={16} />Producción: {t.responsables.join(', ')}</span>}
+          {/* Con la foto de cada uno (Rodrigo 18/12/2026: «para que sea más visual»); sin foto, sus iniciales. */}
+          {t.comercial && <span className="dep-persona" title="De qué comercial es el pedido">Comercial:
+            <span className="user-inline"><Avatar name={t.comercial} photo={t.comercial_foto} size="xs" />{t.comercial}</span></span>}
+          {t.responsables.length > 0 && <span className="dep-persona" title="Quién lo tiene en Producción">Producción:
+            {(t.produccion?.length ? t.produccion : t.responsables.map((nombre) => ({ nombre, foto: null }))).map((p) =>
+              <span key={p.nombre} className="user-inline"><Avatar name={p.nombre} photo={p.foto} size="xs" />{p.nombre}</span>)}</span>}
           <Unidad u={t.unidad} />
         </div>
       </div>
@@ -416,6 +443,14 @@ function Detalle({ t, motivos, chatAparte, onVolver, onChat, onCambio }: { t: Ta
       {t.notas.map((n) => <div key={n} className="dep-nota"><Icon name="note" size={16} /><span>{n}</span></div>)}
 
       {verifica && sinVerificar > 0 && <VerificarTodo t={t} n={sinVerificar} onCambio={onCambio} />}
+
+      {t.bocetos && t.bocetos.length > 0 && (
+        <section className="dep-bocetos-gral" aria-label="Bocetos generales del PDV">
+          <h3><Icon name="boceto" size={18} />Bocetos del PDV</h3>
+          {t.bocetos.some((b) => b.origen === 'conversacion') && <p className="dep-bocetos-nota">Los mandaron por la conversación del pedido y no están cargados en un producto.</p>}
+          <BocetosLista lista={t.bocetos} conProducto />
+        </section>
+      )}
 
       {/* Con 1 a 3 productos, uno por renglón a todo el ancho; con más, en grilla (crítica del 16/12/2026, punto 16). */}
       <ul className={`dep-productos${t.productos.length <= 3 ? ' pocos' : ''}`}>
@@ -688,9 +723,15 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
           {p.listo === false && !p.hecho && <span className="dep-chip amarillo"><span aria-hidden="true">◐</span>{p.falta ?? 'En producción'}</span>}
           {p.listo && !p.hecho && <span className="dep-chip azul"><span aria-hidden="true">●</span>Listo</span>}
           {p.hecho && <span className="dep-chip verde"><span aria-hidden="true">✓</span>{t.sentido === 'sale' ? 'Salió' : 'Llegó'}</span>}
-          <span className="dep-producto-acc"><BultosProducto p={p} bul={bul} /><FotoRealCtl t={t} p={p} controla={controla} onCambio={onCambio} /></span>
         </span>
       </div>
+      {p.bocetos && p.bocetos.length > 0 && <div className="dep-producto-bocetos"><BocetosLista lista={p.bocetos} /></div>}
+      {/* Bultos y foto real del producto: su propio renglón, a todo el ancho de la columna (antes iban dentro del texto, al
+          lado de la foto, y el editor de bultos se salía de la tarjeta; Rodrigo 17/12/2026: «todo descuajeringado»). */}
+      <div className="dep-producto-acc"><BultosProducto p={p} bul={bul} /><FotoRealCtl t={t} p={p} controla={controla} onCambio={onCambio} /></div>
+
+      {/* El control (lo marcado, contar, OK/Problema): en la compu, a la derecha de la foto y los bultos; en el celular, abajo. */}
+      <div className="dep-producto-ctl">
 
       {/* Lo que marcó la mesa (y lo que dijo Logística). */}
       {c && !editando && (
@@ -784,6 +825,7 @@ function ProductoCtl({ t, p, motivos, verifica, controla, bul, onCambio }: { t: 
           )}
         </div>
       )}
+      </div>
     </li>
   );
 }
@@ -844,21 +886,28 @@ function RenglonBultos({ r, onCambio, onSacar }: { r: Renglon; onCambio: (c: Par
         ))}
         {r.medida === 'otra' && <input className="dep-renglon-detalle" value={r.detalle ?? ''} placeholder="Ej.: 30x50" maxLength={30} aria-label="Qué medida"
           onChange={(e) => onCambio({ detalle: e.target.value || null })} />}
+        {/* Sacar el renglón: al final de la fila de medidas, dentro del renglón (antes flotaba arriba a la derecha y en
+            pantallas angostas pisaba el «+»). */}
+        {onSacar && <button type="button" className="dep-renglon-sacar" aria-label="Sacar este renglón" title="Sacar este renglón" onClick={onSacar}><Icon name="trash" size={18} /></button>}
       </div>
-      {onSacar && <button type="button" className="dep-renglon-sacar" aria-label="Sacar este renglón" onClick={onSacar}><Icon name="x" size={18} /></button>}
     </div>
   );
 }
 
 // Los renglones de un grupo (los de un producto, o los del total a mano), editables, con «+ otra medida».
-function Renglones({ bul, de, nuevo }: { bul: BultosEstado; de: (r: Renglon) => boolean; nuevo: () => Renglon }) {
+// Abajo, en un mismo renglón: «Agregar otra medida» (liviano, docs/BOTONES.md tipo 9) a la izquierda y lo que cierra
+// (`pie`: «Listo», o «Volver a la suma…») a la derecha.
+function Renglones({ bul, de, nuevo, pie }: { bul: BultosEstado; de: (r: Renglon) => boolean; nuevo: () => Renglon; pie?: ReactNode }) {
   const mios = bul.rs.map((r, i) => ({ r, i })).filter((x) => de(x.r));
   const editar = (i: number, c: Partial<Renglon>) => bul.cambiar(bul.rs.map((r, k) => (k === i ? { ...r, ...c } : r)));
   return (
     <>
       {mios.map(({ r, i }) => <RenglonBultos key={i} r={r} onCambio={(c) => editar(i, c)} onSacar={() => bul.cambiar(bul.rs.filter((_, k) => k !== i), true)} />)}
-      <button type="button" className="dep-b dep-renglon-mas" onClick={() => bul.cambiar([...bul.rs, nuevo()])}>
-        + {mios.length ? 'Otra medida' : 'Bultos'}</button>
+      <div className="dep-renglon-pie">
+        <button type="button" className="dep-link dep-renglon-mas" onClick={() => bul.cambiar([...bul.rs, nuevo()])}>
+          <Icon name="plus" size={18} />{mios.length ? 'Agregar otra medida' : 'Agregar bultos'}</button>
+        {pie}
+      </div>
     </>
   );
 }
@@ -907,6 +956,88 @@ function FotoRealCtl({ t, p, controla, onCambio }: { t: Tarjeta; p: Producto; co
   return <label className="dep-bultos-prod vacio dep-foto-real-btn"><Icon name="camera" size={18} />Foto real{input}</label>;
 }
 
+// Los bocetos (Rodrigo 17/12/2026: «para control del depo»): la miniatura (la imagen, o la primera hoja del PDF) y, al
+// tocarla, el visor con el boceto entero (todas las hojas del PDF). No dice si está aprobado: en la mesa solo se mira.
+function BocetosLista({ lista, conProducto }: { lista: Boceto[]; conProducto?: boolean }) {
+  const [abierto, setAbierto] = useState<Boceto | null>(null);
+  return (
+    <>
+      <ul className="dep-bocetos">
+        {lista.map((b) => (
+          <li key={b.id}>
+            <button type="button" className="dep-boceto" onClick={() => setAbierto(b)} aria-label={`Ver el boceto${b.producto && conProducto ? ` de ${lindo(b.producto)}` : ''}`}>
+              <span className="dep-boceto-mini">{esImagenBoceto(b) ? <img src={b.url} alt="" loading="lazy" /> : <MiniPdfBoceto url={b.url} />}</span>
+              <span className="dep-boceto-txt">
+                <b>Boceto</b>
+                {conProducto && b.producto ? <span>{lindo(b.producto)}</span>
+                  : b.origen === 'conversacion' ? <span title={b.nombre}>De la conversación{b.enviado?.quien ? ` · ${b.enviado.quien.split(' ')[0]}` : ''}</span>
+                  : <span>Tocá para verlo</span>}
+              </span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {abierto && <VisorBoceto b={abierto} onClose={() => setAbierto(null)} />}
+    </>
+  );
+}
+const esImagenBoceto = (b: Boceto) => !!b.mime?.startsWith('image/');
+
+// La primera hoja de un PDF, chiquita (pdf.js se carga solo cuando hace falta). Queda guardada mientras la pantalla esté abierta.
+const minisPdf = new Map<string, string>();
+function MiniPdfBoceto({ url }: { url: string }) {
+  const [src, setSrc] = useState(() => minisPdf.get(url) ?? null);
+  useEffect(() => {
+    if (src) return;
+    let vivo = true;
+    (async () => {
+      try {
+        const pdfjs = await import('pdfjs-dist');
+        pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+        const res = await fetch(url, { credentials: 'same-origin', headers: cabecerasVerComo() });
+        if (!res.ok) return;
+        const doc = await pdfjs.getDocument({ data: new Uint8Array(await res.arrayBuffer()) }).promise;
+        const page = await doc.getPage(1);
+        const vp = page.getViewport({ scale: 160 / page.getViewport({ scale: 1 }).width });
+        const canvas = document.createElement('canvas');
+        canvas.width = vp.width; canvas.height = vp.height;
+        await page.render({ canvasContext: canvas.getContext('2d')!, viewport: vp }).promise;
+        await doc.destroy();
+        const dato = canvas.toDataURL('image/jpeg', 0.8);
+        minisPdf.set(url, dato);
+        if (vivo) setSrc(dato);
+      } catch { /* sin miniatura: queda el ícono */ }
+    })();
+    return () => { vivo = false; };
+  }, [url, src]);
+  return src ? <img src={src} alt="" /> : <span className="dep-boceto-pdf"><Icon name="boceto" size={20} /><small>PDF</small></span>;
+}
+
+// El boceto entero, encima de la pantalla: el PDF con todas sus hojas (pdf.js, igual en la compu y en el celular) o la
+// imagen. Se cierra con la X, tocando afuera o con Esc.
+function VisorBoceto({ b, onClose }: { b: Boceto; onClose: () => void }) {
+  useEffect(() => {
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', tecla);
+    return () => window.removeEventListener('keydown', tecla);
+  }, [onClose]);
+  return (
+    <div className="dep-visor-fondo" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="dep-visor" role="dialog" aria-modal="true" aria-label="Boceto">
+        <div className="dep-visor-cab">
+          <b>{b.producto ? `Boceto · ${lindo(b.producto)}` : b.origen === 'conversacion' ? b.nombre.replace(/\.[a-z0-9]+$/i, '') : 'Boceto'}</b>
+          <a className="dep-link" href={b.url} target="_blank" rel="noreferrer"><Icon name="external" size={16} />Abrir aparte</a>
+          <BotonCerrar onClick={onClose} autoFocus />
+        </div>
+        <div className="dep-visor-cuerpo">
+          {esImagenBoceto(b) ? <img src={b.url} alt="Boceto" />
+            : <VistaPdf url={b.url} paginas={200} cargando="Cargando el boceto…" ayuda="Probá con «Abrir aparte»." />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // En cada producto: «+ Bultos», o lo anotado («3 de 40×30»), que se abre para cambiarlo.
 function BultosProducto({ p, bul }: { p: Producto; bul: BultosEstado }) {
   const mios = bul.rs.filter((r) => r.productos.length === 1 && r.productos[0] === p.id);
@@ -920,8 +1051,9 @@ function BultosProducto({ p, bul }: { p: Producto; bul: BultosEstado }) {
   }
   return (
     <div className="dep-bultos-prod-ed">
-      <Renglones bul={bul} de={(r) => r.productos.length === 1 && r.productos[0] === p.id} nuevo={() => ({ cantidad: null, medida: '40x30', detalle: null, productos: [p.id] })} />
-      <button type="button" className="dep-b" onClick={() => setAbierto(false)}>Listo</button>
+      <span className="dep-bultos-prod-tit"><Icon name="box" size={18} />Bultos de este producto</span>
+      <Renglones bul={bul} de={(r) => r.productos.length === 1 && r.productos[0] === p.id} nuevo={() => ({ cantidad: null, medida: '40x30', detalle: null, productos: [p.id] })}
+        pie={<button type="button" className="dep-b" onClick={() => setAbierto(false)}>Listo</button>} />
     </div>
   );
 }
@@ -947,9 +1079,9 @@ function BultosCtl({ t, bul }: { t: Tarjeta; bul: BultosEstado }) {
       </div>}
       {(aMano || editando) && <>
         <span className="dep-bultos-nota">A mano: cuando un bulto lleva varios productos. Este es el total que ven la Ruta y el Cronograma{deProductos ? ` (los productos suman ${num.format(deProductos)})` : ''}.</span>
-        <Renglones bul={bul} de={esManual} nuevo={() => ({ cantidad: null, medida: '40x30', detalle: null, productos: [] })} />
-        <button type="button" className="dep-link" onClick={() => { setEditando(false); bul.cambiar(bul.rs.filter((r) => !esManual(r)), true); }}>
-          Volver a la suma de los productos</button>
+        <Renglones bul={bul} de={esManual} nuevo={() => ({ cantidad: null, medida: '40x30', detalle: null, productos: [] })}
+          pie={<button type="button" className="dep-link" onClick={() => { setEditando(false); bul.cambiar(bul.rs.filter((r) => !esManual(r)), true); }}>
+            Volver a la suma de los productos</button>} />
       </>}
     </div>
   );

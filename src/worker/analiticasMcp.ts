@@ -20,7 +20,7 @@ export const ANALITICAS_TOOLS: Tool[] = [
     name: 'tablero',
     description: 'Los números de los tableros del Hub, como se ven en la pantalla. cual: inicio (negocios del mes, ganados, perdidos, actividad, por persona), '
       + 'vendedora (estimación de la semana y del mes, negocios y pedidos abiertos, producciones en curso), direccion (el tablero de Dirección), '
-      + 'produccion (el Inicio de Producción: pedidos, cumplimiento de lo pactado y tiempos de entrega) o rendimiento (km y tiempo de los recorridos de los choferes). '
+      + 'produccion (el Inicio de Producción: pedidos, cumplimiento de lo pactado y tiempos de entrega; en «etapas», el monto de «entregado_parcial» es solo lo que falta entregar) o rendimiento (km y tiempo de los recorridos de los choferes). '
       + 'Filtros (según el tablero): owner (id de usuario, "me" o "all"), unidades (shop, corporate, noestres; separadas por coma), desde y hasta (AAAA-MM-DD). '
       + 'Para cuentas a medida, report.',
     readOnly: true,
@@ -37,5 +37,32 @@ export const ANALITICAS_TOOLS: Tool[] = [
       if (!ruta) throw new HttpError(400, `cual: ${Object.keys(RUTAS).join(', ')}.`);
       return llamarApi(env, ctx, exec, 'GET', ruta, { query: { owner: a.owner, unidades: a.unidades, desde: a.desde, hasta: a.hasta } });
     },
+  },
+  {
+    // «EOS - KPIs» del Inicio comercial (eos.ts, 17/12/2026), por la misma ruta que la pantalla.
+    name: 'kpis_eos',
+    description: 'Los «EOS - KPIs» del Inicio comercial de Formas Shop, NoEstrés y Corporate, un bloque por unidad: estimación de ventas de los próximos 7 días '
+      + '(negocios abiertos × chance de ganarlos en 7 días según los parecidos del último año por etapa y tiempo quieto; sin monto, el ticket típico; '
+      + 'sin los montos atípicos por IQR), pedidos y ventas $ (sin IVA) de los últimos 7 días por fecha del pedido en Finnegans, y los de la semana anterior. '
+      + 'owner: id de usuario, "me", "equipo" (la unidad que gerencia; es el default para la gerencia) o "all" (todo el equipo, admin y Dirección; default "me"). '
+      + 'unidades: shop, noestres, corporate (separadas por coma; default: las de la persona). '
+      + 'Ventas ve lo suyo (el back office, también lo de quienes atiende); la gerencia, todo su equipo o alguien de él; admin y Dirección, de cualquiera. Marketing y Producción no.',
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: { owner: { anyOf: [{ type: 'integer' }, { type: 'string' }] }, unidades: { type: 'string' } },
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/dashboard/eos', { query: { owner: a.owner, unidades: a.unidades } }),
+  },
+  {
+    // «EOS - KPIs» del Inicio de Producción (eosProduccion.ts, 17/12/2026), por la misma ruta que la pantalla.
+    name: 'kpis_eos_produccion',
+    description: 'Los «EOS - KPIs» del Inicio de Producción: pedidos e ítems en producción asignados a la persona (Asignado de Producción), '
+      + 'pedidos en producción de Formas Shop, NoEstrés y Corporate (total y los asignados a la persona), pedidos nuevos de los últimos 7 días, '
+      + 'pedidos en producción con menos de 10 días hábiles entre la creación y la fecha pactada, y entregados en los últimos 7 días. '
+      + 'persona: id de usuario o "me" (default); solo administradores y Dirección eligen a otra persona. Producción, Logística, admin y Dirección; Ventas y Marketing no.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { persona: { anyOf: [{ type: 'integer' }, { type: 'string' }] } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/dashboard/eos-produccion', { query: { persona: a.persona } }),
   },
 ];

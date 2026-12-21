@@ -2,13 +2,15 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { updateRecord, ORDER_READY } from './records';
 import { anulacionPorSalir, readPdv, STAGE, type CuTask } from './clickup';
-import { CAMPOS, enlazarPedido, puedeEditarProduccion, type FilaDb, estadoDeKit, estadosPec, guardarTareas, msDe, produccionConfig, UNIDADES_PEC } from './produccion';
+import { CAMPOS, enlazarPedido, puedeEditarProduccion, type FilaDb, estadoDeKit, estadosPec, guardarTareas, mailDeEmpresaSql, msDe, produccionConfig, UNIDADES_PEC } from './produccion';
 import { articulosServicio, TIPO_SQL } from './servicios';
 import { orderProducts } from './productos';
 import { tareaPostEntrega } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
 import { OutOfBudget, type Budget } from './budget';
+import { asignarAlListo } from './produccionAsignar';
+import { ETAPAS_CON_PRODUCCION, PDV_EN_OTRO_PEDIDO_SQL, SIN_PDV_SQL } from './pedidosSinPdv';
 
 // El Hub como fuente de Producción (pedido de Rodrigo del 07/12/2026: desde el 09/12 Producción trabaja solo en el Hub).
 // Con la réplica a ClickUp apagada (Configuración de Producción, `replica_clickup`):
@@ -127,17 +129,33 @@ export async function salidaLocal(db: D1Database, recordId: number, action: stri
 // Arrancan en «ingreso de pedido», o en «pdv» si el pedido ya está listo para producción. De a pocos por corrida.
 // `budget`: el tope de consultas de quien lo llama (el botón «Traer pedidos nuevos», produccionSincro.ts): si se acaba,
 // los que faltan quedan para la próxima corrida y `quedan` lo dice.
-export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget) {
+// Desde el día del corte entero, no desde la hora: Finnegans da de alta los pedidos con su fecha a las 12:00 UTC
+// (created_at = fecha_pedido al mediodía) y la réplica se apagó el 10/12/2026 a las 12:08 UTC, así que los pedidos del
+// 10/12 que entraron después quedaban «viejos» y sin PDV en ningún lado (PDV 32041, 18/12). Los de ese día que ya tienen
+// su PDV de ClickUp no se repiten: los filtra el NOT EXISTS.
+// Red de seguridad (pedido de Rodrigo del 18/12/2026: «que no vuelva a pasar»): además, cualquier pedido en «Listo para
+// producción» o más adelante sin PDV, aunque sea de antes del corte (de los últimos 180 días), porque ya lo están
+// esperando. Lo que igual quede afuera (sin N° de PDV, sin unidad, sin productos) lo muestra el chequeo de Salud del Hub
+// «pedido_sin_pdv» (chequeos.ts), que mira la guardia todos los días.
+// Los que ya tienen productos leídos van primero: un pedido sin productos se vuelve a revisar en cada corrida y, si hay
+// muchos, tapaban a los que sí se pueden armar.
+export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget, ids?: number[]) {
   const db = env.DB;
   const cfg = await produccionConfig(db);
   if (cfg.replica_clickup || !cfg.hub_desde) return { skipped: 'La réplica a ClickUp está prendida: los PDV vienen de ClickUp.' };
+  // Con `ids` (el «Arreglar» del chequeo), esos pedidos aunque no entren por fecha.
+  const cuales = ids ? `r.id IN (SELECT value FROM json_each(?5))`
+    : `(r.created_at >= substr(?1, 1, 10) OR (COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') IN (SELECT value FROM json_each(?5))
+        AND r.created_at >= datetime('now', '-180 days')))`;
   const { results } = await db.prepare(`SELECT r.id, r.name, r.owner_id, r.props FROM records r
-    WHERE r.object_type = 'order' AND r.archived = 0 AND r.created_at >= ?1
+    WHERE ${SIN_PDV_SQL} AND ${cuales} AND NOT ${PDV_EN_OTRO_PEDIDO_SQL}
       AND json_extract(r.props, '$.pdv_finnegans') IS NOT NULL AND json_extract(r.props, '$.pedido_finnegans') IS NOT NULL
       AND upper(json_extract(r.props, '$.unidad_de_negocio')) IN (SELECT value FROM json_each(?2))
       AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') NOT IN (SELECT value FROM json_each(?3))
-      AND NOT EXISTS (SELECT 1 FROM produccion p WHERE p.record_id = r.id AND p.es_pdv = 1)
-    ORDER BY r.created_at LIMIT ?4`).bind(cfg.hub_desde, JSON.stringify(UNIDADES_PEC), JSON.stringify([STAGE.anulado, STAGE.entregado]), limite)
+    ORDER BY EXISTS (SELECT 1 FROM line_items li WHERE li.record_id = r.id) DESC, r.id DESC LIMIT ?4`)
+    // ?5: los ids con `ids`; las etapas sin. ?1 (el corte) no se usa con `ids`.
+    .bind(...(ids ? [null, JSON.stringify(UNIDADES_PEC), JSON.stringify([STAGE.anulado, STAGE.entregado]), limite, JSON.stringify(ids)]
+      : [cfg.hub_desde, JSON.stringify(UNIDADES_PEC), JSON.stringify([STAGE.anulado, STAGE.entregado]), limite, JSON.stringify(ETAPAS_CON_PRODUCCION)]))
     .all<{ id: number; name: string; owner_id: number | null; props: string }>();
   let creados = 0, sinProductos = 0, cortado = false;
   for (const r of results) {
@@ -154,32 +172,58 @@ export async function crearPdvsDelHub(env: Env, limite = 10, budget?: Budget) {
     await armarPdv(db, r.id, props, renglones);
     creados++;
   }
+  // Los que ya estaban en «Listo para producción» quedan asignados a su responsable de Producción (produccionAsignar.ts).
+  if (creados) await asignarAlListo(env).catch((e) => console.error('produccion hub: asignar', (e as Error).message));
   return { creados, sin_productos: sinProductos, revisados: results.length, quedan: cortado || results.length === limite };
 }
 
-async function armarPdv(db: D1Database, recordId: number, props: Record<string, unknown>, renglones: Array<{ id: number; code: string | null; quantity: number | null; nombre: string }>) {
+type Renglon = { id: number; code: string | null; quantity: number | null; nombre: string };
+
+// Lo que comparten el PDV y sus artículos (los mismos campos que traían las tareas de ClickUp, produccion.ts CAMPOS: N° PDV,
+// unidad, cliente, vendedor) y cómo arrancan.
+async function datosDelPedido(db: D1Database, props: Record<string, unknown>) {
   const npdv = String(props.pdv_finnegans ?? '').match(/(\d+)/)?.[1] ?? '';
   const unidad = String(props.unidad_de_negocio ?? '').toUpperCase();
   const estado = props.hs_pipeline_stage === ORDER_READY ? 'pdv' : 'ingreso de pedido';
   const vence = typeof props.fecha_de_entrega === 'string' && /^\d{4}-\d{2}-\d{2}/.test(props.fecha_de_entrega) ? msDe(props.fecha_de_entrega.slice(0, 10)) : undefined;
   const cliente = String(props.cliente_clickup ?? '').trim() || null;
   const vendedor = props.owner_id != null ? (await db.prepare('SELECT name FROM users WHERE id = ?').bind(props.owner_id).first<{ name: string }>())?.name ?? null : null;
-  // Los mismos campos que traían las tareas de ClickUp (produccion.ts, CAMPOS): N° PDV, unidad, cliente, vendedor, cantidad.
   const comunes = [
     { id: CAMPOS.npdv.id, value: `PDV - ${npdv}` }, { id: CAMPOS.unidad.id, value: unidad },
     ...(cliente ? [{ id: CAMPOS.cliente.id, value: cliente }] : []), ...(vendedor ? [{ id: CAMPOS.vendedor.id, value: vendedor }] : []),
   ];
-  const pdv = tareaDelHub({ name: `PDV ${npdv}${cliente ? ` - ${cliente}` : ''}`, status: estado, due_date: vence, custom_fields: comunes });
-  const arts = renglones.map((li) => ({ li, t: tareaDelHub({
-    name: li.nombre, parent: pdv.id, status: estado, due_date: vence,
+  return { npdv, estado, vence, cliente, comunes };
+}
+// Un artículo por renglón, colgado del PDV.
+function articulosDeRenglones(pdvTask: string, renglones: Renglon[], d: Awaited<ReturnType<typeof datosDelPedido>>, asignados: number[] = []) {
+  return renglones.map((li) => ({ li, t: tareaDelHub({
+    name: li.nombre, parent: pdvTask, status: d.estado, due_date: d.vence, assignees: asignados,
     description: `Producto: ${li.nombre}\nCódigo: ${li.code ?? ''}\nCantidad: ${li.quantity ?? ''}`,
-    custom_fields: [...comunes, ...(li.quantity != null ? [{ id: CAMPOS.cantidad.id, value: li.quantity }] : [])],
+    custom_fields: [...d.comunes, ...(li.quantity != null ? [{ id: CAMPOS.cantidad.id, value: li.quantity }] : [])],
   }) }));
+}
+
+async function armarPdv(db: D1Database, recordId: number, props: Record<string, unknown>, renglones: Renglon[]) {
+  const d = await datosDelPedido(db, props);
+  const pdv = tareaDelHub({ name: `PDV ${d.npdv}${d.cliente ? ` - ${d.cliente}` : ''}`, status: d.estado, due_date: d.vence, custom_fields: d.comunes });
+  const arts = articulosDeRenglones(pdv.id, renglones, d);
   await guardarTareas(db, [pdv, ...arts.map((a) => ({ ...a.t, top_level_parent: pdv.id }))]);
   await enlazarPedido(db, pdv.id, recordId);
   // Cada renglón del pedido con su artículo (como con las subtareas de ClickUp): estado, notas, OC y fotos.
-  await db.batch(arts.map((a) => db.prepare('UPDATE line_items SET clickup_task = ?, status = ? WHERE id = ?').bind(a.t.id, estado, a.li.id)));
+  await db.batch(arts.map((a) => db.prepare('UPDATE line_items SET clickup_task = ?, status = ? WHERE id = ?').bind(a.t.id, d.estado, a.li.id)));
   return pdv.id;
+}
+
+// Productos que se sumaron al pedido de Finnegans después de armado el PDV (cambiosFinnegans.ts): un artículo nuevo por
+// cada renglón, en el PDV que ya está, atado a su renglón. Arrancan como los del PDV recién armado, con quien tiene el PDV.
+export async function sumarArticulos(db: D1Database, pdvTask: string, recordId: number, props: Record<string, unknown>, renglones: Renglon[], asignados: number[] = []) {
+  if (!renglones.length) return [];
+  const d = await datosDelPedido(db, props);
+  const arts = articulosDeRenglones(pdvTask, renglones, d, asignados);
+  await guardarTareas(db, arts.map((a) => ({ ...a.t, top_level_parent: pdvTask })));
+  await enlazarPedido(db, pdvTask, recordId);
+  await db.batch(arts.map((a) => db.prepare('UPDATE line_items SET clickup_task = ?, status = ? WHERE id = ?').bind(a.t.id, d.estado, a.li.id)));
+  return arts.map((a) => ({ task_id: a.t.id, nombre: a.li.nombre }));
 }
 
 // ---------- Recordatorio por fecha límite ----------
@@ -236,12 +280,14 @@ export async function borradorImpresor(db: D1Database, user: User, artTask: stri
   if (!art) throw new HttpError(404, 'No está ese artículo.');
   if (!art.impresor) throw new HttpError(400, 'Ese artículo todavía no tiene impresor.');
   const pdv = await db.prepare('SELECT * FROM produccion WHERE task_id = ?').bind(art.pdv_task).first<FilaDb>();
-  const imp = await db.prepare(`SELECT o.nombre, o.company_id, (SELECT json_extract(c.props, '$.email') FROM associations x JOIN records c ON c.archived = 0 AND c.object_type = 'contact'
-      AND COALESCE(json_extract(c.props, '$.email'), '') != '' AND ((x.from_id = o.company_id AND c.id = x.to_id) OR (x.to_id = o.company_id AND c.id = x.from_id))
-      ORDER BY x.is_primary DESC, x.created_at LIMIT 1) AS email
-    FROM produccion_opciones o WHERE o.campo = 'impresor' AND o.option_id = ?`).bind(art.impresor).first<{ nombre: string; company_id: number | null; email: string | null }>();
-  const arts = (await db.prepare(`SELECT * FROM produccion WHERE pdv_task = ? AND es_pdv = 0 AND impresor = ? AND estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado')
-      ORDER BY orden`).bind(art.pdv_task, art.impresor).all<FilaDb>()).results;
+  // Para quién: el «Mail para Producción» de la empresa del impresor y, si no tiene, su contacto o su mail (produccion.ts).
+  const imp = await db.prepare(`SELECT o.nombre, o.company_id, CASE WHEN e.id IS NULL THEN NULL ELSE ${mailDeEmpresaSql('e')} END AS email
+    FROM produccion_opciones o LEFT JOIN records e ON e.id = o.company_id AND e.archived = 0 WHERE o.campo = 'impresor' AND o.option_id = ?`).bind(art.impresor).first<{ nombre: string; company_id: number | null; email: string | null }>();
+  // Un subartículo (pieza de un kit) tiene su propio mail (Rodrigo 17/12/2026: «lo dividen justamente para manejarlos por
+  // separado»): solo él. Desde un artículo, los del PDV que van a ese impresor, sin los subartículos (cada uno tiene el suyo).
+  const kit = art.kit_task ? await db.prepare('SELECT nombre FROM produccion WHERE task_id = ?').bind(art.kit_task).first<{ nombre: string }>() : null;
+  const arts = kit ? [art] : (await db.prepare(`SELECT * FROM produccion WHERE pdv_task = ? AND es_pdv = 0 AND impresor = ? AND estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado')
+      AND (kit_task IS NULL OR kit_task NOT IN (SELECT task_id FROM produccion WHERE pdv_task = ?1)) ORDER BY orden`).bind(art.pdv_task, art.impresor).all<FilaDb>()).results;
   const recordId = art.record_id ?? pdv?.record_id ?? null;
   const bocetos = recordId ? (await db.prepare(`SELECT producto, producto_nombre, nombre, drive_link, drive_id FROM bocetos WHERE record_id = ? AND estado = 'aprobado' ORDER BY version DESC`)
     .bind(recordId).all<{ producto: string | null; producto_nombre: string | null; nombre: string; drive_link: string | null; drive_id: string }>()).results : [];
@@ -250,11 +296,11 @@ export async function borradorImpresor(db: D1Database, user: User, artTask: stri
   const lineas = arts.map((a) => {
     const b = bocetos.find((x) => (a.codigo && x.producto === a.codigo) || (x.producto_nombre && norm(a.nombre).startsWith(norm(x.producto_nombre))));
     const link = b ? b.drive_link ?? `https://drive.google.com/file/d/${b.drive_id}/view` : null;
-    return `- ${a.nombre}${a.talle ? ` (talle ${a.talle})` : ''}: ${a.cantidad ?? '?'} u.${link ? `\n  Boceto: ${link}` : ''}`;
+    return `- ${a.nombre}${kit ? ` (del kit ${kit.nombre})` : ''}${a.talle ? ` (talle ${a.talle})` : ''}: ${a.cantidad ?? '?'} u.${link ? `\n  Boceto: ${link}` : ''}`;
   });
   const egreso = arts.map((a) => a.egreso_impresor).filter(Boolean).sort()[0] ?? null;
   const retiro = arts.map((a) => a.retiro_impresor).filter(Boolean).sort()[0] ?? null;
-  const subject = `PDV ${pdv?.npdv ?? ''}${pdv?.cliente ? ` · ${pdv.cliente}` : ''} · para imprimir`;
+  const subject = `PDV ${pdv?.npdv ?? ''}${pdv?.cliente ? ` · ${pdv.cliente}` : ''}${kit ? ` · ${art.nombre}` : ''} · para imprimir`;
   const body = [`Hola${imp?.nombre ? ` ${imp.nombre}` : ''}, ¿cómo estás?`, '', `Te paso lo del PDV ${pdv?.npdv ?? ''} para imprimir:`, '', ...lineas, '',
     egreso ? `Les llega el ${dia(egreso)}.` : '', retiro ? `Lo pasamos a retirar el ${dia(retiro)}.` : '', 'Cualquier duda, avisame.', '', 'Gracias,', user.name]
     .filter((l, i, xs) => l !== '' || xs[i - 1] !== '').join('\n');

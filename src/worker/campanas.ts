@@ -6,6 +6,7 @@ import { normEmail, temasConfig } from './marketing';
 import { consultaSegmento, contarSegmento } from './segmentos';
 import { armar, catalogos, datosDeContactos, guardarPlantilla, leerMarca, leerPie, todosLosBloques, vistaPrevia, type Bloque } from './plantillas';
 import { mandarPorGmail } from './avisos';
+import { anotarFalla } from './errores';
 import { cuentaSes, ErrorSes, FRENO, faltan, leerEnvio, linksDe, mandarSes, remitenteSes, tokenEnvio, type ConfigEnvio } from './envio';
 
 // Email marketing, parte 5 (docs/EMAIL-MARKETING.md, CAM-01 a CAM-09 y CAM-11): campañas, en modo prueba.
@@ -108,10 +109,13 @@ async function remitente(db: D1Database, userId: number | null) {
   return nombre ? `${nombre} de Formas` : 'Formas';
 }
 
-// Quién puede aprobar: Admin o Marketing (no Solo mira), y no quien la creó, la cambió por última vez o pidió la revisión.
+// Quién puede aprobar: Admin o Marketing (no Solo mira), y no quien la creó, la cambió por última vez o pidió la revisión,
+// salvo que tenga «Aprueba sus propias campañas» (pedido de Rodrigo del 17/12/2026 para el gerente de marketing; lo da un
+// administrador). Los controles de aprobar (supresión, antispam, segmento) corren igual.
+const esPropia = (u: User, c: FilaCampana) => [c.user_id, c.updated_by, c.revision_por].includes(u.id);
 function puedeAprobar(u: User, c: FilaCampana) {
   if (u.role === 'viewer' || !puedeVer(u)) return false;
-  return ![c.user_id, c.updated_by, c.revision_por].includes(u.id);
+  return !esPropia(u, c) || !!u.aprueba_propias_campanas;
 }
 
 async function envios(db: D1Database, id: number) {
@@ -142,7 +146,15 @@ export async function listarCampanas(db: D1Database, ctx: Ctx) {
     FROM mk_campanas c ${JOINS} WHERE c.archivado_at IS NULL
     ORDER BY CASE c.estado WHEN 'enviando' THEN 0 WHEN 'pausada' THEN 1 WHEN 'programada' THEN 2 WHEN 'en_revision' THEN 3 WHEN 'aprobada' THEN 4 WHEN 'borrador' THEN 5 ELSE 6 END,
       COALESCE(c.programada_para, c.updated_at) DESC`).all();
-  return { campanas: results, tope: await leerTope(db), temas: await temasConfig(db), envio_real: (await leerEnvio(db)).activo };
+  return { campanas: results, tope: await leerTope(db), temas: await temasConfig(db), envio_real: (await leerEnvio(db)).activo,
+    aprueban_propias: await apruebanPropias(db) };
+}
+
+// Quiénes tienen «Aprueba sus propias campañas» (activos). Se muestra en la lista de campañas; lo cambia un administrador.
+export async function apruebanPropias(db: D1Database) {
+  const { results } = await db.prepare('SELECT id, name FROM users WHERE aprueba_propias_campanas = 1 AND active = 1 AND deleted_at IS NULL ORDER BY name')
+    .all<{ id: number; name: string }>();
+  return results;
 }
 
 export async function verCampana(db: D1Database, ctx: Ctx, id: number) {
@@ -173,6 +185,8 @@ export async function verCampana(db: D1Database, ctx: Ctx, id: number) {
     },
     // Por qué no puede aprobar, si es de los que aprueban pero la armó o la cambió.
     aprueba_otro: c.estado === 'en_revision' && armar && !puedeAprobar(ctx.user, c),
+    // La puede aprobar aunque la armó o la cambió, porque tiene «Aprueba sus propias campañas».
+    aprueba_propia: c.estado === 'en_revision' && puedeAprobar(ctx.user, c) && esPropia(ctx.user, c),
   };
 }
 
@@ -400,13 +414,13 @@ export async function aprobar(db: D1Database, ctx: Ctx, origin: string, id: numb
   asegurarArmar(ctx.user);
   const c = await fila(db, id);
   exigir(c, 'en_revision');
-  if (!puedeAprobar(ctx.user, c)) throw new HttpError(403, 'La aprueba otra persona: no quien la armó, la cambió o pidió la revisión.');
+  if (!puedeAprobar(ctx.user, c)) throw new HttpError(403, 'La aprueba otra persona: no quien la armó, la cambió o pidió la revisión (salvo quien tenga «Aprueba sus propias campañas»).');
   const ctl = await controles(db, ctx, origin, c);
   if (ctl.errores.length) throw new HttpError(400, ctl.errores.join(' '));
   const ts = new Date().toISOString();
   await db.batch([
     db.prepare("UPDATE mk_campanas SET estado = 'aprobada', aprobada_por = ?, aprobada_at = ?, updated_at = ? WHERE id = ?").bind(ctx.user.id, ts, ts, id),
-    evento(db, id, 'aprobada', ctx.user.id, { entran: ctl.conteo?.entran ?? 0 }),
+    evento(db, id, 'aprobada', ctx.user.id, { entran: ctl.conteo?.entran ?? 0, ...(esPropia(ctx.user, c) ? { propia: true } : {}) }),
   ]);
   return verCampana(db, ctx, id);
 }
@@ -486,20 +500,43 @@ async function ctxDe(db: D1Database, userId: number | null): Promise<Ctx> {
 
 // Arrancar: la lista congelada en mk_envios, una vez por casilla (CAM-05). INSERT OR IGNORE: si se corta y se reintenta,
 // los que ya estaban quedan como estaban.
+// 21/12/2026 (la campaña 1 de Eros no salió a las 10): la lista y el paso a «enviando» van en UN solo batch de D1 (una
+// transacción, un solo pedido a la base). Antes eran dos pedidos y la corrida se cortaba justo después de la lista, que es
+// pesada: la lista quedaba guardada pero la campaña seguía «programada» y se volvía a intentar cada 5 minutos sin error.
+// Ahora, si la base recibe el pedido, arranca entera aunque la corrida se corte. El conteo del resumen (cuántos había en
+// el segmento y por qué no entró el resto) va después y aparte: es solo para mostrar y no puede trabar el arranque.
 async function iniciar(db: D1Database, c: FilaCampana) {
   const ctx = await ctxDe(db, c.programada_por);
   const pedido = { segmento_id: c.segmento_id!, tema: c.tema ?? undefined };
   const { base, binds } = await consultaSegmento(db, ctx, pedido);
-  const conteo = await contarSegmento(db, ctx, { ...pedido, limite: 1 });
   const ts = new Date().toISOString();
-  await db.prepare(`INSERT OR IGNORE INTO mk_envios (campana_id, email, contact_id, created_at)
-    SELECT ?, em, MIN(id), ? FROM (${base}) WHERE motivo = 'entra' GROUP BY em`).bind(c.id, ts, ...binds).run();
-  const resumen = { total: conteo.total, entran: conteo.entran, repetidos: conteo.repetidos, excluidos: conteo.excluidos };
-  await db.batch([
-    db.prepare("UPDATE mk_campanas SET estado = 'enviando', iniciada_at = ?, resumen = ?, updated_at = ? WHERE id = ? AND estado = 'programada'")
-      .bind(ts, JSON.stringify(resumen), ts, c.id),
-    evento(db, c.id, 'arranco', null, { entran: conteo.entran, modo: c.modo }),
-  ]);
+  await db.batch(sqlArranque(db, c, ts, base, binds));
+  try {
+    const conteo = await contarSegmento(db, ctx, { ...pedido, limite: 1 });
+    const resumen = { total: conteo.total, entran: conteo.entran, repetidos: conteo.repetidos, excluidos: conteo.excluidos };
+    await db.prepare('UPDATE mk_campanas SET resumen = ? WHERE id = ? AND iniciada_at = ? AND resumen IS NULL').bind(JSON.stringify(resumen), c.id, ts).run();
+  } catch (e) {
+    console.error(`Campaña ${c.id}: el resumen no se pudo contar (${(e as Error).message}); la campaña ya arrancó.`);
+  }
+}
+
+// Las sentencias del arranque, en orden, para un solo db.batch: limpiar una lista vieja que no salió, la lista nueva, el
+// estado y el evento «arranco» (con cuántos entraron, contados de la lista recién guardada). El evento se anota solo si
+// esta corrida fue la que la arrancó.
+export function sqlArranque(db: D1Database, c: Pick<FilaCampana, 'id' | 'modo'>, ts: string, base: string, binds: unknown[]) {
+  return [
+    // Si quedó una lista de un arranque que no terminó (o de antes de desprogramarla), se arma de nuevo con el segmento de
+    // ahora: una campaña que sigue «programada» nunca mandó nada, así que esos pendientes no salieron a nadie.
+    db.prepare(`DELETE FROM mk_envios WHERE campana_id = ? AND estado = 'pendiente' AND procesado_at IS NULL
+      AND EXISTS (SELECT 1 FROM mk_campanas WHERE id = ? AND estado = 'programada')`).bind(c.id, c.id),
+    db.prepare(`INSERT OR IGNORE INTO mk_envios (campana_id, email, contact_id, created_at)
+      SELECT ?, em, MIN(id), ? FROM (${base}) WHERE motivo = 'entra' GROUP BY em`).bind(c.id, ts, ...binds),
+    db.prepare("UPDATE mk_campanas SET estado = 'enviando', iniciada_at = ?, updated_at = ? WHERE id = ? AND estado = 'programada'")
+      .bind(ts, ts, c.id),
+    db.prepare(`INSERT INTO mk_campana_eventos (campana_id, accion, detalle, user_id)
+      SELECT ?, 'arranco', json_object('entran', (SELECT COUNT(*) FROM mk_envios WHERE campana_id = ?), 'modo', ?), NULL
+      WHERE EXISTS (SELECT 1 FROM mk_campanas WHERE id = ? AND iniciada_at = ?)`).bind(c.id, c.id, c.modo, c.id, ts),
+  ];
 }
 
 // Un lote: justo antes de «mandar» cada uno se vuelve a mirar si puede recibir (CAM-05) y el tope de la semana (CAM-06),
@@ -720,11 +757,15 @@ export async function correrCampanas(env: Env, o: { id?: number; lotes?: number;
   const binds = o.id ? [o.id] : [];
   const { results: listas } = await db.prepare(`SELECT * FROM mk_campanas WHERE archivado_at IS NULL AND estado = 'programada' AND programada_para <= ? ${filtro} ORDER BY programada_para`)
     .bind(ahora, ...binds).all<FilaCampana>();
+  // Primero, por si el arranque se corta: la que debía arrancar hace más de 15 minutos y sigue «programada» (21/12/2026:
+  // se trabó sin dejar error) queda anotada en Salud del Hub y en el historial de la campaña, una vez, para que no pase en silencio.
+  await avisarAtrasadas(db, filtro, binds);
   for (const c of listas) {
     try { await iniciar(db, c); }
     catch (e) {
       console.error(`Campaña ${c.id}: ${(e as Error).message}`);
       await evento(db, c.id, 'error', null, (e as Error).message).run();
+      await anotarFalla(db, e, { origen: 'tarea', ruta: `campaña ${c.id}: arrancar` }).catch(() => undefined);
     }
   }
   // Los que una corrida tomó y no terminó (se cortó en el medio): no se sabe si salieron, así que no se reintentan.
@@ -778,6 +819,22 @@ export async function correrCampanas(env: Env, o: { id?: number; lotes?: number;
     if (llave) await soltarLlave(db);
   }
   return { arrancadas: listas.length, activas: activas.length };
+}
+
+export const ATRASADA_MIN = 15;
+
+async function avisarAtrasadas(db: D1Database, filtro: string, binds: unknown[]) {
+  const limite = new Date(Date.now() - ATRASADA_MIN * 60_000).toISOString();
+  const { results } = await db.prepare(`SELECT id, programada_para FROM mk_campanas WHERE archivado_at IS NULL AND estado = 'programada' AND programada_para <= ? ${filtro}`)
+    .bind(limite, ...binds).all<{ id: number; programada_para: string }>();
+  for (const c of results) {
+    const hora = new Date(c.programada_para).toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    const detalle = `Tenía que arrancar el ${hora} y sigue programada: el Hub la vuelve a intentar cada 5 minutos.`;
+    const ya = await db.prepare("SELECT 1 FROM mk_campana_eventos WHERE campana_id = ? AND accion = 'atrasada' AND detalle = ?").bind(c.id, detalle).first();
+    if (ya) continue;
+    await evento(db, c.id, 'atrasada', null, detalle).run();
+    await anotarFalla(db, new Error(`Campaña ${c.id} atrasada: no arrancó a la hora programada.`), { origen: 'tarea', ruta: `campaña ${c.id}: arrancar` }).catch(() => undefined);
+  }
 }
 
 // A quiénes les llegó (o se saltearon) en una campaña: para revisar la simulación.

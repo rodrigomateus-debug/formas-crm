@@ -71,6 +71,10 @@ Para tener datos de prueba: `node scripts/demo-seed.mjs`. Pruebas de punta a pun
 npm test
 ```
 
+Las pruebas de pantalla (`test/pantalla-*.test.mjs`) abren el Hub en Chromium con Playwright: hace falta
+`npx playwright install chromium` una vez; sin Chromium se saltean en la máquina de cada uno, pero en CI corren siempre.
+Cada arreglo de pantalla suma acá su caso, para que no vuelva.
+
 La prueba de Gmail necesita las variables de `node test/gmail-dev-vars.mjs` (y reiniciar `npm run dev`); sin eso se saltea.
 
 ## Publicar en Cloudflare (una sola vez)

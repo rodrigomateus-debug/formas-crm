@@ -568,8 +568,11 @@ test('remitos: la app del chofer, la lectura con Claude, el cruce con el pedido 
     const admin = (await api('GET', '/meta')).data.me;
     assert.equal(admin.role, 'admin');
     await api('PUT', '/hooks/avisos', { enabled: true }, HA);
-    await api('POST', '/hooks/avisos/enviar', undefined, HA);
     const para = (email) => mails.filter((m) => m.includes(`<${email}>`)).map(textoDe);
+    // Cada corrida manda hasta 200 avisos pendientes (en orden de persona): con otras pruebas antes, puede hacer falta más
+    // de una (igual que nc-avisos.test.mjs).
+    const llego = () => [logi.email, admin.email].every((e) => para(e).some((x) => x.includes(B.name)));
+    for (let i = 0; i < 10 && (i === 0 || !llego()); i++) await api('POST', '/hooks/avisos/enviar', undefined, HA);
     assert.equal(para(logi2.email).length, 0, 'sin los avisos prendidos no le llega');
     for (const lista of [para(logi.email), para(admin.email)]) {
       const m = lista.find((x) => x.includes(B.name));

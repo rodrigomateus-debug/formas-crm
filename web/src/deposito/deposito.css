@@ -69,7 +69,14 @@
 .dep-fila.on { border-color: var(--accent-ink); box-shadow: 0 0 0 1px var(--accent-ink); }
 .dep-fila:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
 .dep-fila-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; padding: 10px 14px; }
-.dep-fila-titulo { display: flex; align-items: center; gap: 6px; font-size: 17px; font-weight: 600; line-height: 1.25; }
+.dep-fila-titulo { display: flex; align-items: center; gap: 6px; font-size: 16px; font-weight: 600; line-height: 1.25; }
+/* El N° de PDV primero y bien grande (18/12/2026): es lo que la mesa busca en la caja. */
+.dep-fila-pdv { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
+.dep-fila-pdv-num { display: inline-flex; align-items: baseline; gap: 5px; }
+.dep-fila-pdv-n { font-size: 24px; font-weight: 800; line-height: 1.1; letter-spacing: .01em; color: var(--ui-ink); font-variant-numeric: tabular-nums; }
+.dep-fila-pdv-l { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--ui-ink-2); }
+.dep-fila-lugar { display: inline-flex; align-items: center; gap: 5px; font-size: 14.5px; font-weight: 500; color: var(--ui-ink); }
+.dep-fila-cant { font-size: 14.5px; font-weight: 600; color: var(--ui-ink-2); font-variant-numeric: tabular-nums; }
 .dep-fila-sub { font-size: 14px; color: var(--ui-ink-2); line-height: 1.35; }
 .dep-fila-pie { display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .dep-hora { font-weight: 600; color: var(--accent-ink); }
@@ -99,6 +106,10 @@
 .dep-det-titulo p { margin: 4px 0 0; color: var(--ui-ink-2); font-size: 16px; }
 .dep-det-datos { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; font-size: 16px; color: var(--ui-ink-2); }
 .dep-det-datos > span { display: inline-flex; align-items: center; gap: 6px; }
+/* Comercial y Producción con la foto de cada uno (18/12/2026); en la tablet, un poco más grande que la de las listas. */
+.dep-det-datos > .dep-persona { gap: 6px 10px; flex-wrap: wrap; }
+.dep-persona .user-inline { display: inline-flex; align-items: center; color: var(--ui-ink); }
+.dep-persona .avatar.xs { width: 24px; height: 24px; font-size: 9px; margin-right: 6px; }
 .dep-det-datos .unidad { font-size: 13px; line-height: 24px; }
 
 .dep-aviso { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 12px 14px; border-radius: var(--r-panel); font-size: 15px; background: var(--ui-negative-soft); color: var(--ui-negative-ink); }
@@ -107,12 +118,21 @@
 .dep-nota svg { margin-top: 2px; }
 
 /* Los productos: en grilla, dos o tres por fila en la compu, para ver un PDV entero sin bajar. */
-.dep-productos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; }
-.dep-productos.pocos { grid-template-columns: 1fr; }
-.dep-productos.pocos .dep-producto { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
-.dep-productos.pocos .dep-producto > * { flex: 1 1 380px; min-width: 0; }
-.dep-productos.pocos .dep-producto > .dep-producto-arriba { flex: 1 1 300px; }
-.dep-producto { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); }
+/* Las columnas con minmax(0, …): sin eso, lo que se abre adentro (los bultos) ensanchaba la columna y la tarjeta se salía
+   de la pantalla en el celular (17/12/2026). */
+.dep-productos { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 10px; container-type: inline-size; }
+.dep-productos.pocos { grid-template-columns: minmax(0, 1fr); }
+/* Cada producto, en una grilla fija: foto y nombre; abajo, bultos y foto real; después, el control. */
+.dep-producto { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 12px; padding: 12px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); }
+.dep-producto-ctl { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.dep-producto-ctl:empty { display: none; }
+/* Con pocos productos y lugar (la tarjeta abierta en la compu): dos columnas parejas. A la izquierda la foto, el nombre,
+   los bultos y la foto real; a la derecha el control, arrancando a la altura de la foto. */
+@container (min-width: 760px) {
+  .dep-productos.pocos .dep-producto { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 20px; }
+  .dep-productos.pocos .dep-producto > :not(.dep-producto-ctl) { grid-column: 1; }
+  .dep-productos.pocos .dep-producto-ctl { grid-column: 2; grid-row: 1 / span 3; padding-left: 20px; border-left: 1px solid var(--ui-line); }
+}
 .dep-foto { width: 88px; height: 88px; flex: none; border-radius: var(--r-control); background: var(--image-well); border: 1px solid var(--ui-line); display: flex; align-items: center; justify-content: center;
   color: var(--ui-ink-3); overflow: hidden; }
 .dep-foto img { width: 100%; height: 100%; object-fit: contain; }
@@ -159,8 +179,8 @@
 .dep-ctl-titulo { font-size: 14px; font-weight: 600; color: var(--ui-ink-2); }
 .dep-ctl-cuenta { display: flex; flex-direction: column; gap: 8px; }
 .dep-ctl-dif { font-weight: 700; color: var(--ui-negative-ink); }
-.dep-contador { display: grid; grid-template-columns: 1fr 56px 84px 56px; align-items: center; gap: 6px; }
-.dep-contador-et { font-weight: 600; display: flex; flex-direction: column; line-height: 1.2; }
+.dep-contador { display: grid; grid-template-columns: minmax(0, 1fr) 56px minmax(56px, 84px) 56px; align-items: center; gap: 6px; }
+.dep-contador-et { min-width: 0; font-weight: 600; display: flex; flex-direction: column; line-height: 1.2; }
 .dep-contador-et small { font-weight: 400; font-size: 14px; color: var(--ui-ink-3); }
 .dep-contador button { height: 56px; border: 1px solid var(--ui-line); border-radius: var(--r-control); background: var(--ui-surface-sunken); font-size: 26px; font-weight: 600; cursor: pointer; color: inherit; }
 .dep-contador input { height: 56px; width: 100%; text-align: center; font-size: 24px; font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid var(--ui-line); border-radius: var(--r-control); background: var(--ui-surface); color: inherit; }
@@ -205,16 +225,17 @@
 .dep-bultos-cab { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .dep-bultos-cab b { font-size: 18px; }
 .dep-bultos-cab span { font-size: 14px; color: var(--ui-ink-2); }
-.dep-renglon { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px 44px 12px 12px; border-radius: var(--r-control); background: var(--ui-surface); border: 1px solid var(--ui-line); }
+.dep-renglon { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-control); background: var(--ui-surface); border: 1px solid var(--ui-line); }
 .dep-renglon .dep-contador { max-width: 320px; }
 .dep-renglon-op { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .dep-renglon-et { min-width: 34px; font-size: 14px; color: var(--ui-ink-2); }
 .dep-op { min-height: 40px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: var(--r-pill); background: var(--ui-surface); font-size: 15px; font-weight: 600; cursor: pointer; }
 .dep-op.activo { background: var(--ui-info-soft); border-color: var(--ui-info-ink); color: var(--ui-info-ink); }
 .dep-renglon-detalle { min-height: 40px; width: 120px; padding: 0 10px; border: 1px solid var(--ui-line); border-radius: var(--r-control); font: inherit; background: var(--ui-surface); color: inherit; }
-.dep-renglon-sacar { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; display: grid; place-items: center; border: 0; border-radius: var(--r-control); background: transparent; cursor: pointer; color: var(--ui-ink-2); }
+.dep-renglon-sacar { margin-left: auto; flex: none; width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: var(--r-control); background: transparent; cursor: pointer; color: var(--ui-ink-2); }
 .dep-renglon-sacar:hover { background: var(--ui-surface-sunken); }
-.dep-renglon-mas { align-self: flex-start; }
+.dep-renglon-pie { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.dep-renglon-mas { display: inline-flex; align-items: center; gap: 6px; }
 .dep-bultos-fila { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
 .dep-bultos-fila .dep-contador button, .dep-bultos-fila .dep-contador input { background: var(--ui-surface); }
 
@@ -240,7 +261,7 @@
 /* Tablet: la lista más angosta. */
 @media (max-width: 1100px) {
   .dep-cuerpo { grid-template-columns: minmax(300px, 360px) 1fr; }
-  .dep-productos { grid-template-columns: 1fr; }
+  .dep-productos { grid-template-columns: minmax(0, 1fr); }
   .dep-atajos { display: none; }
 }
 /* Celular: una columna; la tarjeta abierta ocupa la pantalla y «Volver» vuelve a la lista. */
@@ -264,6 +285,7 @@
   .dep-det-titulo h2 { font-size: 21px; }
   .dep-estado.grande { width: 88px; min-height: 76px; }
   .dep-pronto { margin-left: 0; }
+  .dep-grande { flex-basis: 120px; padding: 0 10px; gap: 6px; font-size: 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .dep * { transition: none !important; } }
 
@@ -325,20 +347,23 @@
 .dep-ver-como button { min-height: 40px; padding: 0 16px; border: 1px solid currentColor; border-radius: var(--r-control); background: var(--ui-surface); color: var(--ui-ink); font: 600 14px var(--font); cursor: pointer; white-space: nowrap; }
 
 /* Bultos en cada producto y «Bultos totales» abajo (Rodrigo 16/12/2026). */
-.dep-bultos-prod { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; margin-top: 4px; padding: 0 12px; border: 1px solid var(--ui-line); border-radius: var(--r-pill);
+.dep-bultos-prod { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid var(--ui-line); border-radius: var(--r-pill);
   background: var(--ui-surface-sunken); font-size: 15px; font-weight: 600; cursor: pointer; }
 .dep-bultos-prod.vacio { border-style: dashed; background: var(--ui-surface); color: var(--ui-ink-2); }
-.dep-bultos-prod-ed { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 6px; }
-.dep-bultos-prod-ed .dep-renglon { background: var(--ui-surface-sunken); }
+/* Abierto, el editor de bultos ocupa todo el renglón, debajo de «Foto real» (order), con su título. */
+.dep-bultos-prod-ed { order: 1; flex: 1 1 100%; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: var(--r-panel); background: var(--ui-surface-sunken); }
+.dep-bultos-prod-tit { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 600; color: var(--ui-ink-2); }
+.dep-bultos-prod-ed .dep-renglon { background: var(--ui-surface); }
 .dep-bultos-pie { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; justify-content: space-between; font-size: 15px; color: var(--ui-ink-2); }
 .dep-bultos-nota { font-size: 14px; color: var(--ui-ink-2); }
 .dep-link { align-self: flex-start; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--accent-ink); text-decoration: underline; cursor: pointer; font-size: 15px; }
 .dep-pdv-bultos { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 12px; margin: 4px 0 8px; border-radius: var(--r-control); background: var(--ui-surface-sunken); font-size: 15px; }
 
 /* «Foto real» de cada producto al salir o al entrar (Rodrigo 16/12/2026), junto a «+ Bultos». */
-.dep-producto-acc { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; }
+.dep-producto-acc { min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dep-producto-acc:empty { display: none; }
 .dep-foto-real-btn { cursor: pointer; }
-.dep-foto-real { display: inline-flex; align-items: center; gap: 8px; margin-top: 4px; padding: 4px 8px 4px 4px; border: 1px solid var(--ui-line); border-radius: var(--r-md, 10px); background: var(--ui-surface); color: var(--ui-ink-2); font-size: 14px; }
+.dep-foto-real { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 8px 4px 4px; border: 1px solid var(--ui-line); border-radius: var(--r-md, 10px); background: var(--ui-surface); color: var(--ui-ink-2); font-size: 14px; }
 .dep-foto-real img { width: 48px; height: 48px; object-fit: cover; border-radius: 6px; display: block; }
 .dep-foto-real .dep-link { display: inline-flex; align-items: center; min-height: 40px; align-self: center; }
 
@@ -352,3 +377,37 @@
 .dep-link, .dep-link-rojo { text-decoration: none; border-radius: var(--r-control); font-weight: 600; }
 .dep-link:hover { background: var(--accent-soft); }
 .dep-link-rojo:hover { background: var(--ui-negative-soft); }
+
+/* Bocetos del pedido (Rodrigo 17/12/2026): en el producto al que están atados, o arriba como «Bocetos del PDV». Al tocar
+   uno, el visor con el boceto entero (todas las hojas del PDF). */
+.dep-bocetos { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.dep-bocetos li { max-width: 100%; }
+.dep-boceto { display: flex; align-items: center; gap: 10px; min-height: 64px; max-width: 100%; padding: 4px 14px 4px 4px; border: 1px solid var(--ui-line); border-radius: var(--r-panel);
+  background: var(--ui-surface); color: inherit; text-align: left; cursor: pointer; }
+.dep-boceto:hover { border-color: var(--ui-line-strong); background: var(--ui-surface-sunken); }
+.dep-boceto:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.dep-boceto-mini { width: 56px; height: 56px; flex: none; border-radius: var(--r-control); overflow: hidden; display: grid; place-items: center; background: #fff; border: 1px solid var(--ui-line); }
+.dep-boceto-mini img { width: 100%; height: 100%; object-fit: contain; display: block; background: #fff; }
+.dep-boceto-pdf { display: flex; flex-direction: column; align-items: center; color: var(--ui-negative-ink); }
+.dep-boceto-pdf small { font-size: 10px; font-weight: 800; letter-spacing: .04em; }
+.dep-boceto-txt { min-width: 0; display: flex; flex-direction: column; gap: 1px; font-size: 14px; line-height: 1.25; }
+.dep-boceto-txt b { font-size: 16px; }
+.dep-boceto-txt span { color: var(--ui-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dep-bocetos-gral { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--ui-line); border-radius: var(--r-panel); background: var(--ui-surface); }
+.dep-bocetos-gral h3 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 600; }
+.dep-bocetos-nota { margin: 0; font-size: 13px; color: var(--ui-ink-2); }
+.dep-producto-bocetos { min-width: 0; }
+.dep-visor-fondo { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 24px; background: rgba(10, 14, 40, .55); }
+.dep-visor { width: min(1000px, 100%); height: 100%; display: flex; flex-direction: column; border-radius: var(--r-panel); background: var(--ui-surface); color: var(--ui-ink); overflow: hidden;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, .3); }
+.dep-visor-cab { display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--ui-line); flex: none; }
+.dep-visor-cab b { flex: 1; min-width: 0; font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dep-visor-cab .dep-link { display: inline-flex; align-items: center; gap: 6px; align-self: center; }
+.dep-visor-cuerpo { flex: 1; min-height: 0; overflow: auto; background: var(--ui-surface-sunken); }
+.dep-visor-cuerpo > img { display: block; max-width: 100%; margin: 12px auto; background: #fff; }
+.dep-visor-cuerpo .boceto-paginas canvas { box-shadow: 0 2px 10px rgba(0, 0, 0, .2); }
+@media (max-width: 759px) {
+  .dep-visor-fondo { padding: 0; }
+  .dep-visor { border-radius: 0; }
+  .dep-visor-cab .dep-link span, .dep-visor-cab .dep-link { font-size: 14px; }
+}

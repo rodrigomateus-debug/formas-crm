@@ -267,8 +267,17 @@ los colgados que no se olvidan y la corrección a mano (la maqueta con las ideas
   queda listo o remitido: entró el pago, llegó la mercadería), la etiqueta pasa a **«Listo para reprogramar»** y a
   Logística le llega el aviso (campanita y mail) una vez; si se vuelve a trabar y se destraba, de nuevo. Si pasa una
   semana colgado, al responsable del pedido le llega otra vez el aviso, una vez. Lo revisa `revisarColgados`
-  (`cronograma.ts`) a los :25 de cada hora; `POST /api/cronograma/colgados/revisar` lo fuerza (administradores). Columnas
+  (`cronograma.ts`) a los :25 de cada hora; `POST /api/cronograma/colgados/revisar` lo fuerza (administradores; `?hoy=`
+  para hacer de cuenta que es ese día a las 9; en el conector, `entregas_colgadas_avisar`). Columnas
   `listo_avisado_at` y `reavisado_at` de `cronograma_colgados`; avisos `colgado_listo` y `colgado_reaviso`.
+- **Entregas colgadas, a los comerciales** (pedido de Rodrigo del 17/12/2026): colgar una **entrega** les avisa a los
+  comerciales del pedido (el dueño y el de cada negocio vinculado) y a su back office, no solo al dueño: aviso
+  `entrega_colgada` con el día que tenía, el motivo, quién la colgó y la pactada. Mientras siga colgada, cada **3 días
+  hábiles** (saltea fines de semana y feriados; desde las 9, en día hábil) les llega `entrega_colgada_sigue` («sigue
+  colgada hace N días»), aunque ya se pueda reprogramar. Los dos salen en la campanita y **por mail a todos**, con o sin
+  «Avisos por mail» (`ENTREGAS_SIEMPRE`, `avisos.ts`), en el mismo mail claro de los cambios de entrega. `reavisado_at`
+  guarda el último recordatorio. Lo demás colgado (retiros, ingresos, egresos) sigue como antes: al dueño, y una vez a
+  la semana.
 - **Le toca a**: en la barra, Producción · Ventas · Proveedor · Logística con cuántas tarjetas tiene cada uno (también las
   colgadas); un clic deja solo esas.
 - **Comercial** (15/12/2026): en la barra, cada comercial (el dueño del pedido, `owner_id` de cada movimiento) con su foto

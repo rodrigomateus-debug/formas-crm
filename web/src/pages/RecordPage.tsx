@@ -1,12 +1,14 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { EncargosCard } from './Recorridos';
 import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
-  soloMira,
+  http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
+  soloMira, puedeIntentarBorrar,
 } from '../lib';
-import { MarcasRelacion, esProveedor } from '../relacionMarcas';
+import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
 import { MostrarOcultar } from '../botones';
+import { AnterioresFicha, PROP_ANTERIORES } from '../propietariosAnteriores';
 import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
 import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
 import { StageProps } from './Board';
@@ -66,7 +68,7 @@ export default function RecordPage() {
       <div className="record">
         <aside className="left"><LeftPanel type={type} record={record} associations={associations} onChange={refresh} produccion={data.data.produccion} soloVer={data.data.solo_ver} /></aside>
         <section className="center">
-          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. {!real_user && ['admin', 'manager'].includes(yo.role) && <RestoreButton type={type} id={record.id} onDone={refresh} />}</div>}
+          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. {!real_user && puedeIntentarBorrar(yo, type, record) && <RestoreButton type={type} id={record.id} onDone={refresh} />}</div>}
           {type === 'deal' && <StageBar record={record} onChange={refresh} />}
           {/* En pantallas angostas (menos de 1200 px) la columna derecha baja al final de la página, debajo de toda la
               historia, y el recuadro de Facturación no se veía (07/12/2026: a una admin con notebook no le aparecía
@@ -94,6 +96,8 @@ export default function RecordPage() {
           {type === 'company' && <IntermediarioCard record={record} />}
           {/* Muestras atadas (RecorridosMuestras.tsx): solo si hay alguna que la persona ve. */}
           {(type === 'company' || type === 'deal') && !esMarketing(yo) && <MuestrasCard tipo={type} id={record.id} />}
+          {/* Encargos al recorrido atados a este negocio o pedido (Recorridos.tsx): verlos y pedir uno nuevo ya atado. */}
+          {(type === 'deal' || type === 'order') && !esMarketing(yo) && <EncargosCard tipo={type} record={record} />}
           {type === 'order' && <PagoFinnegansCard record={record} onChange={refresh} />}
           {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
           {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
@@ -277,10 +281,16 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
                 catch (e) { toast((e as Error).message, true); }
               },
             }] : []),
-            ...(!meta.real_user && ['admin', 'manager'].includes(meta.me.role) && !record.archived ? [{
+            // Borrar: admin y manager, cualquiera; el resto, los negocios y pedidos que creó (borrarPropios.ts). Si el pedido ya
+            // tiene factura, PDV en Producción o datos de Finnegans, se avisa por qué no y qué hacer en vez de borrar.
+            ...(!meta.real_user && puedeIntentarBorrar(meta.me, type, record) && !record.archived ? [{
               label: 'Borrar', icon: 'trash', danger: true, onClick: async () => {
-                if (!confirm(`¿Borrar «${record.name}»? Se puede restaurar.`)) return;
-                await http('DELETE', `/records/${type}/${record.id}`); toast('Borrado'); navigate(`/${OBJECTS[type].path}`);
+                try {
+                  const p = await http<{ puede: boolean; motivo: string | null }>('GET', `/records/${type}/${record.id}/puede-borrar`);
+                  if (!p.puede) { alert(p.motivo ?? 'No se puede borrar.'); return; }
+                  if (!confirm(`¿Borrar «${record.name}»? Se puede restaurar.`)) return;
+                  await http('DELETE', `/records/${type}/${record.id}`); toast('Borrado'); navigate(`/${OBJECTS[type].path}`);
+                } catch (e) { toast((e as Error).message, true); }
               },
             }] : []),
           ]} /></div>
@@ -341,19 +351,20 @@ function PropRow({ type, prop, record, onSave, onHistory }: { type: ObjectType; 
         <EditarEnLinea guardando={saving} multilinea={prop.type === 'text' || prop.type === 'multienum'} sinConfirmar={instant}
           sucio={String(val ?? '') !== String(record.props[prop.name] ?? '')}
           onGuardar={() => guardar(val)} onCancelar={() => { setVal(record.props[prop.name]); setEdit(false); }}>
-          <PropertyInput prop={prop} type={type} value={val} onChange={(v) => { setVal(v); if (instant) void guardar(v); }} onCerrar={instant ? alCerrarLista : undefined} autoFocus registro={record.props} />
+          <PropertyInput prop={prop} type={type} value={val} onChange={(v) => { setVal(v); if (instant) void guardar(v); }} onCerrar={instant ? alCerrarLista : undefined} autoFocus registro={record.props} registroId={record.id} />
         </EditarEnLinea>
       </div>
     );
   }
   return (
     <div className={`prop${ro ? ' ro' : ''}`} onClick={() => !ro && (setVal(record.props[prop.name]), setEdit(true))} title={prop.description || undefined}>
-      <div className="k">{prop.label}<button className="hist btn ghost sm" style={{ height: 18, padding: '0 4px' }} onClick={(e) => { e.stopPropagation(); onHistory(prop.name); }}>Historial</button></div>
+      <div className="k">{prop.label}<button className="hist btn ghost sm" style={{ height: 18, padding: '0 4px' }} onClick={(e) => { e.stopPropagation(); onHistory(prop.name === PROP_ANTERIORES ? 'owner_id' : prop.name); }}>Historial</button></div>
       <div className={`v${shown ? '' : ' blank'}`}>
         {shown && prop.type === 'url' && safeUrl(record.props[prop.name]) ? <a href={safeUrl(record.props[prop.name])} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{shown}</a>
           : shown && prop.type === 'email' ? <a href={`mailto:${shown}`} onClick={(e) => e.stopPropagation()}>{shown}</a>
           : shown && prop.type === 'phone' ? <WhatsAppLink phone={record.props[prop.name]}>{shown}</WhatsAppLink>
             : shown && type === 'order' && prop.name === 'hs_pipeline_stage' ? <EtapaPedido value={record.props[prop.name]} label={shown} />
+              : (type === 'contact' || type === 'company') && prop.name === PROP_ANTERIORES ? <AnterioresFicha type={type} id={record.id} value={record.props[prop.name]} />
               : shown && prop.type === 'owner' ? <UserChip id={record.props[prop.name]} />
                 : shown || '—'}
       </div>
@@ -536,7 +547,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
           {(['note', 'email', 'call', 'task', 'meeting', 'whatsapp'] as const).map((t) => <button key={t} className="btn sm" onClick={() => setCompose(t)}><Icon name={t} size={14} />{ACTIVITY_LABEL[t]}</button>)}
         </div>
       )}
-      {tl.loading && !tl.data && <div className="muted">Cargando actividad…</div>}
+      {tl.loading && !tl.data && <Cargando chico texto="Cargando actividad…" />}
       {!tl.loading && !items.length && <div className="empty panel">{dsearch || owner ? 'Nada coincide con la búsqueda.' : 'Todavía no hay actividad registrada.'}</div>}
       {items.map((it) => {
         const day = it.at === 'ZZZZ' ? 'Fijadas' : it.at === '9999' ? 'Pendientes' : new Date(it.at).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -892,7 +903,9 @@ interface ProductRow { code: string | null; name: string; description: string | 
   tipo?: 'producto' | 'servicio';   // servicio: envío, setup, un adicional… no se produce, así que va sin logo, boceto ni estado
   clickup_task?: string | null;
   sku?: string | null; notas?: ResumenNotas | null;   // las notas de Producción del SKU (notasProducto.tsx); los genéricos no tienen
-  talle?: string | null; grupo?: string | null }      // una prenda en varios talles (talles.ts): los talles de un producto comparten `grupo`
+  talle?: string | null; grupo?: string | null       // una prenda en varios talles (talles.ts): los talles de un producto comparten `grupo`
+  sin_renglon?: boolean                               // un artículo de Producción que no está en el pedido de Finnegans: va sin precio
+  quitado_fin?: string | null }                       // se sacó del pedido en Finnegans y Producción todavía no lo anuló (cambiosFinnegans.ts)
 interface OrderProducts { pedido: string | null; configured: boolean; clickup?: boolean; source?: 'finnegans' | 'clickup' | null; error: string | null; items: ProductRow[]; total: number; currency: string; tax_included: boolean; cotizacion_fotos?: string[];
   produccion?: { asignados: PersonaProduccion[]; listos: number; total: number } | null;
   grupos?: Record<string, { nombre: string }> }   // el nombre sin el talle de cada producto con talles
@@ -912,6 +925,11 @@ function entradasDe(d: OrderProducts | undefined): EntradaProducto[] {
   }
   return out;
 }
+// Entregado: el estado de Producción del producto (el de todos sus talles). Los entregados van al final, plegados y en gris
+// (pedido de Rodrigo del 17/12/2026: «deberían aparecer todos los productos, incluso los entregados»).
+const esEntregado = (it: ProductRow) => /^entregad/i.test((it.status ?? '').trim());
+const entradaEntregada = (x: EntradaProducto) => (x.k === 'item' ? esEntregado(x.it) : x.talles.every(esEntregado));
+const claveEntrada = (x: EntradaProducto) => (x.k === 'item' ? `i-${x.it.clickup_task || x.it.code || x.it.name}` : `g-${x.clave}`);
 // El boceto y el logo de un producto van con su código (o su nombre); el de un producto con talles, con el de su primer talle.
 const claveProducto = (it: ProductRow) => it.code || it.name;
 // Productos del pedido, de Finnegans: foto, nombre, descripción, cantidad y precio. Si Finnegans no tiene los renglones,
@@ -928,7 +946,11 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   const items = d?.items ?? [];
   // Cada producto una vez: los talles de una prenda, juntos.
   const entradas = useMemo(() => entradasDe(d), [d]);
-  const shown = all ? entradas : entradas.slice(0, max);
+  // Primero los que faltan entregar (de ellos, los primeros `max`); los entregados, siempre, plegados al final.
+  const pendientes = useMemo(() => entradas.filter((x) => !entradaEntregada(x)), [entradas]);
+  const entregadas = useMemo(() => entradas.filter(entradaEntregada), [entradas]);
+  const shown = all ? pendientes : pendientes.slice(0, max);
+  const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
   const [verTalles, setVerTalles] = useState<Set<string>>(new Set());
   // Bocetos de cada producto (PDF o foto en Drive); se suben con el botón o soltándolos encima del recuadro.
   const toast = useToast();
@@ -1004,7 +1026,10 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
             ? <a href={it.image_url} target="_blank" rel="noreferrer" className="product-img" title="Ver la foto"><img src={it.image_url} alt="" loading="lazy" onError={(e) => { (e.currentTarget.parentElement as HTMLElement).classList.add('broken'); }} /></a>
             : <span className="product-img none" aria-hidden><Icon name="order" size={18} /></span>}
           <div className="grow" style={{ minWidth: 0 }}>
-            <div className="product-name">{it.name}{esServicio(it) && <span className="chip-servicio" title="No es un producto: no se produce ni se entrega, así que no lleva logo ni boceto y no cuenta en Producción. Suma en el total y se factura igual.">Servicio</span>}</div>
+            <div className="product-name">{it.name}{esServicio(it) && <span className="chip-servicio" title="No es un producto: no se produce ni se entrega, así que no lleva logo ni boceto y no cuenta en Producción. Suma en el total y se factura igual.">Servicio</span>}
+              {it.sin_renglon && (it.quitado_fin
+                ? <span className="chip-servicio chip-quitado-fin" title={`Se sacó del pedido de venta en Finnegans el ${new Date(it.quitado_fin).toLocaleDateString('es-AR')}. Producción lo anula o lo mantiene desde su pantalla.`}>Quitado en Finnegans</span>
+                : <span className="chip-servicio chip-sin-renglon" title="Está en Producción pero no en el pedido de venta de Finnegans: va sin precio y no suma en el total.">No está en Finnegans</span>)}</div>
             <div className="small muted">{it.unit_price != null
               ? <>{qty(it.quantity)} × {fmtMoney(it.unit_price, it.currency)}{it.discount ? ` · ${qty(it.discount)} % de descuento` : ''}</>
               : it.quantity != null ? `${qty(it.quantity)} unidades` : 'Cantidad sin cargar'}{it.code && it.code !== it.name ? ` · ${it.code}` : ''}</div>
@@ -1023,7 +1048,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
               <BocetoChips lista={deProducto(it.code || it.name)} onAbrir={(b) => abrir(b)} />
               <LogoProducto type="order" recordId={recordId} producto={it.code || it.name} productoNombre={it.name} res={lg.data} onCambio={() => lg.reload()} />
               {pg && pg.fase !== 'leyendo' && pg.producto === (it.code || it.name)
-                ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
+                ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
                 : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${it.name}`}
                   onArchivos={(f) => sub.elegir(f, { key: it.code || it.name, nombre: it.name })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
             </div>
@@ -1033,18 +1058,8 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           <MenuMas label={`Más acciones de ${it.name}`} items={accionesProducto(it)} />
         </div>
   );
-  return (
-    <SoltarBocetos className="panel assoc-card soltar" onArchivos={(f) => (puedeSubir ? sub.elegir(f) : toast('Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).', true))}>
-      <div className="panel-head"><h3>Productos <span className="muted small">({nProductos}{nServicios ? ` + ${nServicios} ${nServicios === 1 ? 'servicio' : 'servicios'}` : ''})</span></h3>
-        <span className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-          {productosNp.length > 0 && <BotonNp np={np.data} onAbrir={() => setNpAbierto({ foco: null })} />}
-          {puedeSubir && productos.length > 0 && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima">{sub.subiendo ? 'Subiendo…' : '+ Bocetos'}</BotonArchivos>}
-        </span>
-      </div>
-      {pg && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={pg} /></div>}
-      {/* Quién lo tiene en producción (asignado en ClickUp), con su foto: a quién preguntarle cómo viene. */}
-      {deClickup && items.length > 0 && <div className="panel-body small muted" style={{ paddingTop: 0 }}>Según ClickUp: {d?.pedido ? `el pedido ${d.pedido} no tiene renglones en Finnegans` : 'este PDV no tiene pedido de Finnegans'}, así que van sin precio.</div>}
-      {shown.map((x, i) => (x.k === 'item' ? <Fragment key={i}>{fila(x.it)}</Fragment> : (
+  // Un producto (o una prenda con sus talles) con todo: estado, OC, NP, notas, bocetos y logo.
+  const entrada = (x: EntradaProducto) => (x.k === 'item' ? fila(x.it) : (
         <ProductoConTalles key={`g-${x.clave}`} x={x} abierto={verTalles.has(x.clave)} qty={qty}
           onVerTalles={() => setVerTalles((v) => { const n = new Set(v); if (n.has(x.clave)) n.delete(x.clave); else n.add(x.clave); return n; })}>
           {/* Lo del producto entero: un boceto y un logo (con la clave de su primer talle), las OC y las notas de cualquiera de sus talles. */}
@@ -1054,11 +1069,40 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           <BocetoChips lista={deProducto(...x.talles.map(claveProducto))} onAbrir={(b) => abrir(b)} />
           <LogoProducto type="order" recordId={recordId} producto={claveProducto(x.talles[0])} productoNombre={x.nombre} res={lg.data} onCambio={() => lg.reload()} />
           {pg && pg.fase !== 'leyendo' && pg.producto === claveProducto(x.talles[0])
-            ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
+            ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
             : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${x.nombre} (vale para todos sus talles)`}
               onArchivos={(f) => sub.elegir(f, { key: claveProducto(x.talles[0]), nombre: x.nombre })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
         </ProductoConTalles>
-      )))}
+  ));
+  return (
+    <SoltarBocetos className="panel assoc-card soltar" onArchivos={(f) => (puedeSubir ? sub.elegir(f) : toast('Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).', true))}>
+      <div className="panel-head"><h3>Productos <span className="muted small">({nProductos}{nServicios ? ` + ${nServicios} ${nServicios === 1 ? 'servicio' : 'servicios'}` : ''}{entregadas.length ? ` · ${entregadas.length} ${entregadas.length === 1 ? 'entregado' : 'entregados'}` : ''})</span></h3>
+        <span className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {productosNp.length > 0 && <BotonNp np={np.data} onAbrir={() => setNpAbierto({ foco: null })} />}
+          {puedeSubir && productos.length > 0 && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima">{sub.subiendo ? 'Subiendo…' : '+ Bocetos'}</BotonArchivos>}
+        </span>
+      </div>
+      {pg && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={pg} /></div>}
+      {/* Quién lo tiene en producción (asignado en ClickUp), con su foto: a quién preguntarle cómo viene. */}
+      {deClickup && items.length > 0 && <div className="panel-body small muted" style={{ paddingTop: 0 }}>Según ClickUp: {d?.pedido ? `el pedido ${d.pedido} no tiene renglones en Finnegans` : 'este PDV no tiene pedido de Finnegans'}, así que van sin precio.</div>}
+      {shown.map((x) => <Fragment key={claveEntrada(x)}>{entrada(x)}</Fragment>)}
+      {entregadas.map((x) => {
+        const k = claveEntrada(x);
+        const abierta = abiertas.has(k);
+        const it = x.k === 'item' ? x.it : x.talles[0];
+        const cant = x.k === 'item' ? it.quantity : x.talles.some((t) => t.quantity != null) ? x.talles.reduce((n, t) => n + (t.quantity ?? 0), 0) : null;
+        return (
+          <div key={k} className={`producto-entregado${abierta ? ' abierto' : ''}`}>
+            <button type="button" className="assoc-item producto-entregado-cab" aria-expanded={abierta} title={abierta ? 'Plegar' : 'Ver el detalle'}
+              onClick={() => setAbiertas((v) => { const n = new Set(v); if (n.has(k)) n.delete(k); else n.add(k); return n; })}>
+              <span className={`mostrar-flecha${abierta ? ' abierta' : ''}`}><Icon name="chevron" size={14} /></span>
+              <span className="grow ellipsis">{x.k === 'item' ? it.name : x.nombre}{cant != null && <span className="muted"> · {qty(cant)} u.</span>}</span>
+              <span className="chip-entregado"><Icon name="check" size={12} />Entregado</span>
+            </button>
+            {abierta && entrada(x)}
+          </div>
+        );
+      })}
       {(d?.cotizacion_fotos?.length ?? 0) > 0 && (
         <div className="assoc-item" style={{ flexDirection: 'column', gap: 6 }}>
           <div className="small muted">{items.length ? 'Fotos de la cotización del STP que no se pudieron atribuir a un producto' : 'Fotos de la cotización del STP'}</div>
@@ -1069,8 +1113,8 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           </div>
         </div>
       )}
-      {entradas.length > max && (
-        <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver más (${entradas.length - max})`}</MostrarOcultar></div>
+      {pendientes.length > max && (
+        <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver más (${pendientes.length - max})`}</MostrarOcultar></div>
       )}
       {items.length > 0 && !deClickup && (
         <div className="assoc-item product-total">
@@ -1078,7 +1122,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           <b className="num">{fmtMoney(d!.total, d!.currency)}</b>
         </div>
       )}
-      {!items.length && <div className="panel-body muted small">{empty}</div>}
+      {!items.length && <div className="panel-body muted small">{res.loading ? <Cargando chico texto={empty} /> : empty}</div>}
       {sinProducto.length > 0 && (
         <div className="assoc-item" style={{ flexDirection: 'column', gap: 4 }}>
           <div className="small muted">Bocetos sin producto (abrilos para elegir a cuál van)</div>
@@ -1303,10 +1347,9 @@ function ReferidosCard({ type, record, onChange }: { type: ObjectType; record: C
   const res = useAsync(() => http<{ recomendo: ReferidoVista[]; lo_recomendo: ReferidoVista[] }>('GET', `/records/${type}/${record.id}/referidos`), [type, record.id]);
   const [form, setForm] = useState<{ nombre: string; empresa: string; contacto: string; nota: string } | null>(null);
   const [guardando, setGuardando] = useState(false);
-  const relacion = String(record.props.tipo_de_relacion ?? '');
   if (esOperaciones(meta.me) || !res.data) return null;
   const { recomendo, lo_recomendo: lo } = res.data;
-  const cliente = type !== 'deal' && relacion !== 'proveedor' && relacion !== 'equipo';
+  const cliente = type !== 'deal' && marcasDe(record.props).includes('cliente');
   if (!lo.length && !(cliente)) return null;
   const guardar = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1490,9 +1533,10 @@ function AssocCard({ type, record, toType, items, onChange, onPeek, grupo }: {
 
 function PestanasGrupo({ grupo, delGrupo, onCambiar }: { grupo: GrupoVista; delGrupo: boolean; onCambiar: (v: boolean) => void }) {
   return (
-    <div className="seg" role="group" aria-label="De esta empresa o de todo el grupo" style={{ margin: '0 12px 8px' }}>
+    <div className="seg seg-tarjeta" role="group" aria-label="De esta empresa o de todo el grupo">
       <button type="button" className={!delGrupo ? 'on' : ''} aria-pressed={!delGrupo} onClick={() => onCambiar(false)}>Esta empresa</button>
-      <button type="button" className={delGrupo ? 'on' : ''} aria-pressed={delGrupo} onClick={() => onCambiar(true)} title={grupo.empresas.map((e) => e.name).join(' + ')}>Del grupo {grupo.nombre}</button>
+      <button type="button" className={delGrupo ? 'on' : ''} aria-pressed={delGrupo} onClick={() => onCambiar(true)}
+        title={`Del grupo ${grupo.nombre}: ${grupo.empresas.map((e) => e.name).join(' + ')}`}><span className="ellipsis">Del grupo {grupo.nombre}</span></button>
     </div>
   );
 }
@@ -1553,7 +1597,10 @@ function AssocCardEsta({ type, record, toType, items, onChange, onPeek, pestanas
       {mode === 'pick' && (
         <div className="panel-body stack" onKeyDown={alEsc(() => setMode(''))}>
           <RecordPicker type={toType} exclude={[record.id, ...items.map((i) => i.id)]} onPick={add} />
-          <button className="btn sm" onClick={() => setMode('create')}>Crear {OBJECTS[toType].single.toLowerCase()} {toType === 'company' ? 'nueva' : 'nuevo'}</button>
+          {/* Un pedido nuevo no se crea acá: vienen de Finnegans (pedidosAMano.ts); se asocia uno que ya entró. */}
+          {toType === 'order' && !meta.crea_pedidos
+            ? <span className="muted small">{SIN_CREAR_PEDIDOS}</span>
+            : <button className="btn sm" onClick={() => setMode('create')}>Crear {OBJECTS[toType].single.toLowerCase()} {toType === 'company' ? 'nueva' : 'nuevo'}</button>}
         </div>
       )}
       {mode === 'create' && <CreateRecord type={toType} associateWith={record} onClose={() => setMode('')} onCreated={() => onChange()} />}
@@ -1664,6 +1711,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
     } catch (e) { toast((e as Error).message, true); }
   };
   const next = record?.props.notes_next_activity_date;
+  const comprador = record && ([record.props.hs_billing_address_firstname, record.props.hs_billing_address_lastname].filter(Boolean).join(' ') || associations?.contact?.[0]?.name || '');
   const summary: Array<[string, ReactNode]> = !record ? [] : type === 'deal' ? [
     ['Valor', <ValorEditable key="valor" record={record} onSaved={changed} />],
     ['Fecha de cierre', record.props.closedate ? fmtDate(record.props.closedate) : '—'],
@@ -1678,17 +1726,15 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
     ['Celular', record.props.mobilephone || record.props.phone ? <WhatsAppLink key="cel" phone={record.props.mobilephone || record.props.phone} /> : '—'],
     ['Propietario', <UserChip key="owner" id={record.props.owner_id} empty="—" />],
   ] : [
-    ['Total sin IVA', fmtMoney(record.props.hs_total_price, record.props.hs_currency_code) || '—'],
-    ['Etapa', record.props.hs_pipeline_stage ? <EtapaPedido key="etapa" value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} /> : '—'],
+    ['Total sin IVA', <b key="total" className="num">{fmtMoney(record.props.hs_total_price, record.props.hs_currency_code) || '—'}</b>],
+    entregaPedido(record.props),
     // Quién lo tiene en producción (asignados en ClickUp), como en la tarjeta del tablero y en la ficha.
     ...(data.data?.produccion ? [['Producción', <QuienProduce key="prod" {...data.data.produccion} />] as [string, ReactNode]] : []),
-    ['Tipo', record.props.tipo_de_pedido || '—'],
-    ['Entrega pactada', record.props.fecha_de_entrega ? fmtDate(record.props.fecha_de_entrega) : '—'],
-    ['PDV', safeUrl(record.props.url_pdv_finnegans) ? <a key="pdv" href={safeUrl(record.props.url_pdv_finnegans)} target="_blank" rel="noreferrer">{record.props.pdv_finnegans || 'Abrir en Finnegans'}</a> : record.props.pdv_finnegans || '—'],
-    ['Comprador', [record.props.hs_billing_address_firstname, record.props.hs_billing_address_lastname].filter(Boolean).join(' ') || associations?.contact?.[0]?.name || '—'],
-    // De Finnegans, sin IVA: lo facturado que falta cobrar más lo que falta facturar; si es total o parcial.
-    ['Saldo pendiente', <span key="saldo" className="row" style={{ gap: 6, display: 'inline-flex', alignItems: 'center' }}>{saldoPedido(record.props)}
-      <BotonSincronizar chico id={record.id} onListo={() => { data.reload(); onChange?.(); }} /></span>],
+    // «Evento» va como marca al lado de la etapa y el pedido normal no lleva nada; cualquier otro tipo, acá.
+    ...(record.props.tipo_de_pedido && !['EVENTO', 'PEDIDO NORMAL'].includes(record.props.tipo_de_pedido) ? [['Tipo', record.props.tipo_de_pedido] as [string, ReactNode]] : []),
+    ...(comprador ? [['Comprador', comprador] as [string, ReactNode]] : []),
+    // El número ya está en el título: acá queda solo el acceso a Finnegans, si lo tiene.
+    ...(safeUrl(record.props.url_pdv_finnegans) ? [['Finnegans', <a key="pdv" href={safeUrl(record.props.url_pdv_finnegans)} target="_blank" rel="noreferrer">Abrir el PDV {record.props.pdv_finnegans || ''}</a>] as [string, ReactNode]] : []),
   ];
   return (
     <Drawer clear title={`Vista previa · ${OBJECTS[type].single}`} onClose={onClose}
@@ -1707,12 +1753,20 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
             <NombreEditable as="h2" type={type} record={record} onSaved={changed} link={recordUrl(type, id)} />
             {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} small />}
             <TagChips meta={meta} ids={record.tags} />
-            <div className="preview-sum">
+            {type === 'order' ? <div className="preview-marcas">
+              {record.props.hs_pipeline_stage ? <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} /> : null}
+              {record.props.tipo_de_pedido === 'EVENTO' && <span className="chip-evento con-icono"><Icon name="star" size={11} />Evento</span>}
+            </div> : <div className="preview-sum">
               {summary.map(([k, v]) => <div key={k}><span className="muted">{k}:</span> {v}</div>)}
-            </div>
+            </div>}
             {type === 'deal' && <div className="row wrap" style={{ marginTop: 8 }}><ChatDarwin url={record.props.link_a_darwin} /><WhatsAppDelNegocio record={record} associations={associations} /></div>}
           </div>
         </div>
+        {/* El pedido: los datos en dos columnas parejas y el saldo en su recuadro, con un color por estado. */}
+        {type === 'order' && <dl className="preview-datos">
+          {summary.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
+        </dl>}
+        {type === 'order' && <SaldoPedido record={record} onListo={() => { data.reload(); onChange?.(); }} />}
         {arriba}
         <div className="rec-actions">
           {(['note', 'email', 'call', 'task', 'meeting', 'whatsapp'] as const).map((t) => (
@@ -1762,7 +1816,7 @@ function PagoFinnegansCard({ record, onChange }: { record: CrmRecord; onChange: 
     <div className="panel">
       <div className="panel-head"><h3>Pago</h3><span className="small muted">De Finnegans, sin IVA</span></div>
       <div className="panel-body pago-fin small">
-        <div>{saldoPedido(record.props) === '—' ? 'Sin datos de Finnegans todavía' : saldoPedido(record.props)}</div>
+        <SaldoPedido record={record} sinTitulo />
         <UltimaSincro at={est.data?.ultima?.at} />
         <BotonSincronizar id={record.id} onListo={() => { est.reload(); onChange(); }} />
       </div>
@@ -1770,19 +1824,51 @@ function PagoFinnegansCard({ record, onChange }: { record: CrmRecord; onChange: 
   );
 }
 
-// El saldo pendiente del pedido (Finnegans, sin IVA): si es total (no pagó nada) o parcial (ya pagó algo, el anticipo, y
-// cuánto), como en la tarjeta del tablero; y, si una parte todavía no se facturó, cuánto.
-function saldoPedido(p: Record<string, any>) {
-  const num = (v: unknown) => (v == null || v === '' ? null : Number(v));
-  const saldo = num(p.saldo_pendiente_de_pago_mxn), pf = num(p.importe_por_facturar);
-  if (saldo == null) return '—';
-  if (saldo <= 0) return 'Cobrado';
+// El saldo pendiente del pedido (Finnegans, sin IVA), en un recuadro con un color y un ícono por estado (pedido de Rodrigo
+// del 18/12/2026: «más claro, como en Pedidos; si pagó un anticipo, el porcentaje; colores bien distintivos»):
+// rojo «Debe todo» si no pagó nada, ámbar «Pagó el NN %» con su barra si pagó una parte (el anticipo), verde «Pagado»,
+// gris punteado sin dato de Finnegans (no saber no es estar pago) y gris «Pedido anulado». Un solo fondo de color, sin
+// franja ni ícono en círculo, y el segundo renglón solo cuando suma un dato (cuánto pagó, qué falta facturar). Mismas cuentas que la tarjeta
+// del tablero (cobroPedido y facturacionPedido en lib.tsx). En la vista previa y en el recuadro «Pago» de la ficha.
+const ETAPA_ENTREGADO = '1237498998', ETAPA_ANULADO = '3c85a297-e9ce-400b-b42e-9f16853d69d6';
+export function estadoSaldo(p: Record<string, any>): { estado: 'anulado' | 'sin-dato' | 'pagado' | 'total' | 'parcial' | 'debe'; icono: string; titulo: string; detalle: string; pct: number | null; facturar: string } {
+  const num = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const saldo = num(p.saldo_pendiente_de_pago_mxn);
+  const base = { pct: null as number | null, facturar: '' };
+  if (p.hs_pipeline_stage === ETAPA_ANULADO) return { ...base, estado: 'anulado', icono: 'x', titulo: 'Pedido anulado: nada para cobrar', detalle: '' };
+  if (saldo == null) return { ...base, estado: 'sin-dato', icono: 'history', titulo: 'Sin datos de Finnegans todavía', detalle: '' };
+  if (saldo <= 0) return { ...base, estado: 'pagado', icono: 'check', titulo: 'Pagado', detalle: '' };
+  // «sin facturar» solo si no se facturó nada; con una factura parcial (por ejemplo el anticipo), dice que falta el resto
+  // (07/12/2026: el 31904 tenía la factura del anticipo y decía «sin facturar»).
+  const f = facturacionPedido(p);
+  const facturar = !f ? '' : f.estado === 'sin_facturar' ? 'Todavía sin facturar.' : f.falta >= saldo - 1 ? 'Facturado en parte: falta facturar el saldo.' : `Falta facturar ${fmtMoney(f.falta)}.`;
   const c = cobroPedido(p);
-  return [fmtMoney(saldo),
-    c && (c.parcial ? `parcial: ya pagó ${fmtMoney(c.pagado)} (${c.pct} %)` : 'total: no pagó nada'),
-    // «sin facturar» solo si no se facturó nada; con una factura parcial (por ejemplo el anticipo), dice que falta el resto
-    // (07/12/2026: el 31904 tenía la factura del anticipo y decía «sin facturar»).
-    pf ? (pf >= (num(p.hs_total_price) ?? Infinity) - 1 ? 'sin facturar'
-      : pf >= saldo - 1 ? 'facturado en parte: falta facturar el saldo' : `${fmtMoney(pf)} sin facturar`) : null].filter(Boolean).join(' · ');
+  if (!c) return { ...base, facturar, estado: 'debe', icono: 'alert', titulo: `Debe ${fmtMoney(saldo)}`, detalle: '' };
+  if (!c.parcial) return { ...base, facturar, estado: 'total', icono: 'alert', titulo: `Debe todo: ${fmtMoney(saldo)}`, detalle: '' };
+  return { pct: c.pct, facturar, estado: 'parcial', icono: 'timer', titulo: `Pagó el ${c.pct} % · debe ${fmtMoney(saldo)}`, detalle: `Ya pagó ${fmtMoney(c.pagado)} de ${fmtMoney(c.total)}.` };
+}
+function SaldoPedido({ record, onListo, sinTitulo }: { record: CrmRecord; onListo?: () => void; sinTitulo?: boolean }) {
+  const e = estadoSaldo(record.props);
+  return (
+    <div className={`saldo-caja s-${e.estado}`} data-estado={e.estado}>
+      {!sinTitulo && <div className="saldo-caja-head"><span title="De Finnegans, sin IVA: lo facturado que falta cobrar más lo que falta facturar.">Saldo pendiente</span>
+        {onListo && e.estado !== 'anulado' && <BotonSincronizar chico id={record.id} onListo={onListo} />}</div>}
+      <div className="saldo-caja-main"><Icon name={e.icono} size={16} /><b>{e.titulo}</b></div>
+      {e.pct != null && <div className="saldo-barra" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={e.pct} aria-label={`Pagó el ${e.pct} %`}><i style={{ width: `${e.pct}%` }} /></div>}
+      {(e.detalle || e.facturar) && <div className="saldo-caja-det">{[e.detalle, e.facturar].filter(Boolean).join(' ')}</div>}
+    </div>
+  );
+}
+
+// La entrega del pedido para la vista previa: la fecha pactada y cuánto falta («hoy», «mañana», «en 5 días», «vencida hace
+// 3 días»), en ámbar si es hoy o mañana y en rojo si ya pasó, como en la tarjeta del tablero. Uno entregado dice cuándo.
+function entregaPedido(p: Record<string, any>): [string, ReactNode] {
+  if (p.hs_pipeline_stage === ETAPA_ENTREGADO && p.entregado_el) return ['Entregado', fmtDate(p.entregado_el)];
+  if (!p.fecha_de_entrega) return ['Entrega pactada', '—'];
+  if ([ETAPA_ENTREGADO, ETAPA_ANULADO].includes(p.hs_pipeline_stage)) return ['Entrega pactada', fmtDate(p.fecha_de_entrega)];
+  const d = new Date(`${String(p.fecha_de_entrega).slice(0, 10)}T00:00:00`), hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const n = Math.round((d.getTime() - hoy.getTime()) / 86_400_000);
+  const falta = n === 0 ? 'hoy' : n === 1 ? 'mañana' : n > 1 ? `en ${n} días` : `vencida hace ${-n} ${n === -1 ? 'día' : 'días'}`;
+  return ['Entrega pactada', <span key="ent">{fmtDate(p.fecha_de_entrega)} <span className={`entrega-falta${n < 0 ? ' late' : n <= 1 ? ' soon' : ''}`}>· {falta}</span></span>];
 }
 

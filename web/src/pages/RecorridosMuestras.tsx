@@ -4,6 +4,8 @@ import { http, qs, useMeta, useToast, useAsync, Icon, Cargando, fmtMoneyExact, f
 import { Modal, RecordPicker, UnidadBadge, InfoTip } from '../components';
 import { Select } from '../Select';
 import { proximoHabil, type EncargoInicial } from './Recorridos';
+import { ThCol, useOrden, totalTexto } from '../tablas';
+import { BarraPie } from '../vistas';
 
 // Muestras (pedido de Rodrigo del 09/12/2026; src/worker/muestras.ts, docs/MUESTRAS.md): la pestaña «Muestras» de
 // Recorridos, que reemplaza la de Formas Studio. Las OC de Finnegans que dicen «muestra» y no tienen pedido llegan solas;
@@ -123,7 +125,8 @@ export function MuestrasTab({ version: vExt = 0, onViaje, onAbrirEncargo }: { ve
       {datos && !lista.length && <div className="empty plain">{datos.muestras.length ? 'No hay muestras con ese filtro.' : 'Todavía no hay muestras tuyas. Llegan solas de las órdenes de compra de Finnegans que dicen «muestra», o cargalas con «Nueva muestra».'}</div>}
       {datos && !!lista.length && (vista === 'tablero'
         ? <Tablero muestras={lista} estados={estado ? [estado] : (datos.estados.map((e) => e.id))} onMover={mover} onAbrir={setAbierta} />
-        : <Lista muestras={lista} asignar={datos.puede.asignar} onMover={mover} onAbrir={setAbierta} onListo={recargar} />)}
+        : <Lista muestras={lista} estados={datos.estados.map((e) => e.id)} asignar={datos.puede.asignar} onMover={mover} onAbrir={setAbierta} onListo={recargar} />)}
+      {datos && <BarraPie onRecargar={recargar} total={totalTexto(lista.length, datos.muestras.length, 'muestra', 'muestras')} />}
       {abierta && <MuestraModal id={abierta} asignar={!!datos?.puede.asignar} onClose={() => setAbierta(null)} onCambio={recargar}
         onViaje={onViaje && ((p) => { setAbierta(null); onViaje(p); })} onAbrirEncargo={onAbrirEncargo && ((id) => { setAbierta(null); onAbrirEncargo(id); })} />}
       {nueva && <NuevaMuestra asignar={!!datos?.puede.asignar} meId={meta.me.id} onClose={() => setNueva(false)} onListo={(id) => { setNueva(false); recargar(); setAbierta(id); }} />}
@@ -179,9 +182,14 @@ function Tablero({ muestras, estados, onMover, onAbrir }: { muestras: Muestra[];
 
 // ---------- Lista (con selección para mover de a varias) ----------
 
-function Lista({ muestras, asignar, onMover, onAbrir, onListo }: { muestras: Muestra[]; asignar: boolean; onMover: (m: Muestra, a: Estado) => void; onAbrir: (id: number) => void; onListo: () => void }) {
+function Lista({ muestras: todasLasMuestras, estados, asignar, onMover, onAbrir, onListo }: { muestras: Muestra[]; estados: string[]; asignar: boolean; onMover: (m: Muestra, a: Estado) => void; onAbrir: (id: number) => void; onListo: () => void }) {
   const { meta } = useMeta();
   const toast = useToast();
+  // Se ordena por cualquier columna (docs/TABLAS.md); el estado, en el orden del circuito.
+  const { filas: muestras, orden, setOrden } = useOrden(todasLasMuestras, {
+    fecha: (m) => m.fecha, que: (m) => m.empresa?.nombre ?? m.descripcion, productos: (m) => productos(m), duena: (m) => m.duena, oc: (m) => m.oc,
+    costo: (m) => m.costo, estado: (m) => estados.indexOf(m.estado),
+  }, null, 'muestras');
   const [sel, setSel] = useState<Set<number>>(new Set());
   useEffect(() => { setSel((s) => new Set([...s].filter((id) => muestras.some((m) => m.id === id)))); }, [muestras]);
   const editables = muestras.filter((m) => m.editable);
@@ -213,11 +221,14 @@ function Lista({ muestras, asignar, onMover, onAbrir, onListo }: { muestras: Mue
           <button type="button" className="btn ghost sm" onClick={() => setSel(new Set())}>Deshacer la selección</button>
         </div>
       )}
-      <div className="table-wrap">
+      <div className="table-wrap tabla-alta">
         <table className="grid mu-tabla">
           <thead><tr>
-            <th style={{ width: 32 }}><input type="checkbox" aria-label="Elegir todas" checked={todas} onChange={() => setSel(todas ? new Set() : new Set(editables.map((m) => m.id)))} /></th>
-            <th>Fecha</th><th>Qué y para quién</th><th>Productos</th><th>Dueña</th><th>OC</th><th style={{ textAlign: 'right' }}>Costo</th><th>Estado</th>
+            <th className="nosort" style={{ width: 32 }}><input type="checkbox" aria-label="Elegir todas" checked={todas} onChange={() => setSel(todas ? new Set() : new Set(editables.map((m) => m.id)))} /></th>
+            <ThCol col="fecha" orden={orden} onOrden={setOrden}>Fecha</ThCol><ThCol col="que" orden={orden} onOrden={setOrden}>Qué y para quién</ThCol>
+            <ThCol col="productos" orden={orden} onOrden={setOrden}>Productos</ThCol><ThCol col="duena" orden={orden} onOrden={setOrden}>Dueña</ThCol>
+            <ThCol col="oc" orden={orden} onOrden={setOrden}>OC</ThCol><ThCol col="costo" orden={orden} onOrden={setOrden} num>Costo</ThCol>
+            <ThCol col="estado" orden={orden} onOrden={setOrden} titulo="Ordenar por el paso del circuito">Estado</ThCol>
           </tr></thead>
           <tbody>
             {muestras.map((m) => (

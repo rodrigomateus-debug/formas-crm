@@ -1,10 +1,13 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Link } from 'react-router-dom';
 import { http, Icon, fmtRelative, fmtDate, Cargando, AvisoError, useMeta, useToast, recordUrl, esOperaciones } from '../lib';
 import { filaClic } from '../botones';
 import { Modal, useCierreAlta } from '../components';
+import { ErosAlCrear } from '../ErosAlCrear';
 import { Select } from '../Select';
+import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
+import { BarraPie } from '../vistas';
 import { BotonArchivos, SoltarBocetos } from './Bocetos';
 
 // Documentos con tracking (pedido de Rodrigo del 01/12/2026; src/worker/documentos.ts, docs/DOCUMENTOS.md): la biblioteca de
@@ -112,12 +115,23 @@ export default function DocumentosPage() {
   const abierto = Number(sp.get('doc')) || null;
   const pestana = sp.get('tab') === 'visitantes' ? 'visitantes' : 'biblioteca';
   const irA = (t: string) => setSp((p) => { const n = new URLSearchParams(p); if (t === 'biblioteca') n.delete('tab'); else n.set('tab', t); return n; }, { replace: true });
-  const abrir = (id: number | null) => setSp((p) => { const n = new URLSearchParams(p); if (id) n.set('doc', String(id)); else n.delete('doc'); return n; }, { replace: true });
+  const abrir = (id: number | null, nuevo = false) => setSp((p) => {
+    const n = new URLSearchParams(p);
+    if (id) n.set('doc', String(id)); else n.delete('doc');
+    return n;
+  }, { replace: true, state: nuevo ? { altaId: id } : null });
   const cargar = () => http<{ documentos: Doc[] }>('GET', '/documentos').then((d) => { setDocs(d.documentos); setError(''); }, (e) => setError((e as Error).message));
   useEffect(() => { cargar(); }, []);
   // Tapas que faltan (documentos subidos antes): de a una, y se recarga la lista al terminar.
   const { meta } = useMeta();
   const [completando, setCompletando] = useState(false);
+  // Tabla (docs/TABLAS.md): buscador, orden por columna guardado y el total en la barra de abajo.
+  const [q, setQ] = useState('');
+  const visibles = filtrarPorTexto(docs ?? [], q, (d) => [d.nombre, CATEGORIA[d.categoria] ?? d.categoria, d.owner_name]);
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    nombre: (d) => d.nombre, tipo: (d) => CATEGORIA[d.categoria] ?? d.categoria, paginas: (d) => d.paginas, enlaces: (d) => d.enlaces,
+    visitantes: (d) => d.visitantes, visitas: (d) => d.visitas, ultima: (d) => d.ultima_visita, subido: (d) => d.owner_name,
+  }, null, 'documentos');
   useEffect(() => {
     if (!docs || completando || meta.me.role === 'viewer') return;
     const faltan = docs.filter((d) => !d.tiene_tapa || !d.tiene_mini).slice(0, 5);
@@ -129,7 +143,7 @@ export default function DocumentosPage() {
   return (
     <div className="content">
       <div className="page-head">
-        <h1>Documentos {docs && <span className="muted small num">{docs.length.toLocaleString('es-AR')}</span>}</h1>
+        <h1>Documentos</h1>
         <button className="btn primary" onClick={() => setSubir(true)}><Icon name="upload" size={16} />Subir PDF</button>
       </div>
       <p className="muted" style={{ marginTop: -8, marginBottom: 16, maxWidth: 760 }}>
@@ -144,30 +158,37 @@ export default function DocumentosPage() {
       {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!docs && !error && <Cargando />}
       {docs && !docs.length && <div className="panel"><div className="panel-body muted">Todavía no hay documentos. Subí un PDF para empezar.</div></div>}
-      {docs && docs.length > 0 && (
-        <div className="table-wrap">
+      {docs && docs.length > 0 && <>
+        <div className="toolbar"><div className="search"><Icon name="search" /><input className="input" placeholder="Buscar documento…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar documento" /></div></div>
+        <div className="table-wrap tabla-alta">
           <table className="grid">
-            <thead><tr><th className="nosort">Documento</th><th className="nosort">Tipo</th><th className="nosort">Páginas</th><th className="nosort">Enlaces</th>
-              <th className="nosort">Visitantes</th><th className="nosort">Visitas</th><th className="nosort">Última visita</th><th className="nosort">Subido por</th></tr></thead>
+            <thead><tr>
+              <ThCol col="nombre" orden={orden} onOrden={setOrden}>Documento</ThCol><ThCol col="tipo" orden={orden} onOrden={setOrden}>Tipo</ThCol>
+              <ThCol col="paginas" orden={orden} onOrden={setOrden} num>Páginas</ThCol><ThCol col="enlaces" orden={orden} onOrden={setOrden} num>Enlaces</ThCol>
+              <ThCol col="visitantes" orden={orden} onOrden={setOrden} num>Visitantes</ThCol><ThCol col="visitas" orden={orden} onOrden={setOrden} num>Visitas</ThCol>
+              <ThCol col="ultima" orden={orden} onOrden={setOrden} titulo="Ordenar por la última visita">Última visita</ThCol><ThCol col="subido" orden={orden} onOrden={setOrden}>Subido por</ThCol>
+            </tr></thead>
             <tbody>
-              {docs.map((d) => (
+              {filas.map((d) => (
                 <tr key={d.id} className="fila-clic" {...filaClic(() => abrir(d.id))}>
                   <td><span className="row" style={{ gap: 12, alignItems: 'center' }}><Tapa id={d.id} tiene={!!d.tiene_tapa} alto={48} /><b>{d.nombre}</b></span></td>
                   <td>{CATEGORIA[d.categoria] ?? d.categoria}</td>
-                  <td className="num">{d.paginas ?? '—'}</td>
-                  <td className="num">{d.enlaces}</td>
-                  <td className="num">{d.visitantes}</td>
-                  <td className="num">{d.visitas}</td>
+                  <td className="numcell">{d.paginas ?? '—'}</td>
+                  <td className="numcell">{d.enlaces}</td>
+                  <td className="numcell">{d.visitantes}</td>
+                  <td className="numcell">{d.visitas}</td>
                   <td>{d.ultima_visita ? fmtRelative(d.ultima_visita) : '—'}</td>
                   <td>{d.owner_name ?? '—'}</td>
                 </tr>
               ))}
+              {!filas.length && <tr><td colSpan={8} className="muted vacio-tabla">Ningún documento con «{q.trim()}».</td></tr>}
             </tbody>
           </table>
         </div>
-      )}
       </>}
-      {subir && <SubirDocumento onClose={() => setSubir(false)} onListo={(id) => { setSubir(false); cargar(); abrir(id); }} />}
+      {docs && <BarraPie onRecargar={cargar} total={totalTexto(visibles.length, docs.length, 'documento', 'documentos')} />}
+      </>}
+      {subir && <SubirDocumento onClose={() => setSubir(false)} onListo={(id) => { setSubir(false); cargar(); abrir(id, true); }} />}
       {abierto && <DetalleDocumento id={abierto} onClose={() => { abrir(null); cargar(); }} />}
     </div>
   );
@@ -226,6 +247,12 @@ export function VisitantesCard({ companyId, onChange }: { companyId: number; onC
 
 function Visitantes({ onAbrir }: { onAbrir: (id: number) => void }) {
   const { lista, error, cargar } = useVisitantes();
+  const [q, setQ] = useState('');
+  const visibles = filtrarPorTexto(lista ?? [], q, (v) => [v.email, v.empresa?.name, v.comercial, ...v.documentos.map((d) => d.nombre)]);
+  const { filas, orden, setOrden } = useOrden(visibles, {
+    mail: (v) => v.email, empresa: (v) => v.empresa?.name, abrio: (v) => v.documentos.map((d) => d.nombre).join(', '), visitas: (v) => v.visitas,
+    leido: (v) => v.pct_leido, tiempo: (v) => v.tiempo_ms, ultima: (v) => v.ultima, enlace: (v) => v.comercial,
+  }, { col: 'ultima', dir: 'desc' }, 'documentos-visitantes');
   return (
     <>
       <p className="muted small" style={{ marginTop: 0, maxWidth: 760 }}>
@@ -234,29 +261,36 @@ function Visitantes({ onAbrir }: { onAbrir: (id: number) => void }) {
       {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!lista && !error && <Cargando />}
       {lista && !lista.length && <div className="panel"><div className="panel-body muted">No hay visitantes sin contacto.</div></div>}
-      {lista && lista.length > 0 && (
-        <div className="table-wrap">
+      {lista && lista.length > 0 && <>
+        <div className="toolbar"><div className="search"><Icon name="search" /><input className="input" placeholder="Buscar mail, empresa o documento…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Buscar visitante" /></div></div>
+        <div className="table-wrap tabla-alta">
           <table className="grid">
-            <thead><tr><th className="nosort">Mail</th><th className="nosort">Empresa</th><th className="nosort">Qué abrió</th><th className="nosort">Visitas</th>
-              <th className="nosort">Leído</th><th className="nosort">Tiempo</th><th className="nosort">Última</th><th className="nosort">Enlace de</th><th className="nosort"></th></tr></thead>
+            <thead><tr>
+              <ThCol col="mail" orden={orden} onOrden={setOrden}>Mail</ThCol><ThCol col="empresa" orden={orden} onOrden={setOrden}>Empresa</ThCol>
+              <ThCol col="abrio" orden={orden} onOrden={setOrden}>Qué abrió</ThCol><ThCol col="visitas" orden={orden} onOrden={setOrden} num>Visitas</ThCol>
+              <ThCol col="leido" orden={orden} onOrden={setOrden} num>Leído</ThCol><ThCol col="tiempo" orden={orden} onOrden={setOrden} num>Tiempo</ThCol>
+              <ThCol col="ultima" orden={orden} onOrden={setOrden}>Última</ThCol><ThCol col="enlace" orden={orden} onOrden={setOrden}>Enlace de</ThCol><th className="nosort"></th>
+            </tr></thead>
             <tbody>
-              {lista.map((v) => (
+              {filas.map((v) => (
                 <tr key={v.email}>
                   <td><b>{v.email}</b>{v.descargo ? <span className="tag" style={{ marginLeft: 6 }}>Descargó</span> : null}</td>
                   <td>{v.empresa ? <Link to={recordUrl('company', v.empresa.id)}>{v.empresa.name}</Link> : <span className="muted">—</span>}</td>
                   <td style={{ whiteSpace: 'normal' }}>{v.documentos.map((d, i) => <Fragment key={d.id}>{i > 0 && ', '}<a href="#" onClick={(e) => { e.preventDefault(); onAbrir(d.id); }}>{d.nombre}</a></Fragment>)}</td>
-                  <td className="num">{v.visitas}</td>
-                  <td className="num">{Math.round(v.pct_leido)}%</td>
-                  <td className="num">{fmtDuracion(v.tiempo_ms)}</td>
+                  <td className="numcell">{v.visitas}</td>
+                  <td className="numcell">{Math.round(v.pct_leido)}%</td>
+                  <td className="numcell">{fmtDuracion(v.tiempo_ms)}</td>
                   <td title={fmtDate(v.ultima, true)}>{fmtRelative(v.ultima)}</td>
                   <td>{v.comercial ?? '—'}</td>
                   <td style={{ textAlign: 'right' }}><BotonConvertir v={v} onListo={cargar} /></td>
                 </tr>
               ))}
+              {!filas.length && <tr><td colSpan={9} className="muted vacio-tabla">Ningún visitante con «{q.trim()}».</td></tr>}
             </tbody>
           </table>
         </div>
-      )}
+      </>}
+      {lista && <BarraPie onRecargar={cargar} total={totalTexto(visibles.length, lista.length, 'visitante', 'visitantes')} />}
     </>
   );
 }
@@ -309,7 +343,7 @@ function SubirDocumento({ onClose, onListo }: { onClose: () => void; onListo: (i
             {archivo ? (
               <div className="row" style={{ gap: 14, alignItems: 'center' }}>
                 {leido?.url ? <span className="doc-tapa-lugar" style={{ width: 174, height: 120 }}><img className="doc-tapa" src={leido.url} alt="Tapa" /></span>
-                  : <span className="doc-tapa vacia" style={{ width: 86, height: 120 }}>{leido ? <Icon name="clip" size={18} /> : <span className="small muted">Leyendo…</span>}</span>}
+                  : <span className="doc-tapa vacia" style={{ width: 86, height: 120 }}>{leido ? <Icon name="clip" size={18} /> : <Cargando chico texto="Leyendo…" />}</span>}
                 <span className="grow" style={{ minWidth: 0 }}>
                   <b className="ellipsis" style={{ display: 'block' }}>{archivo.name}</b>
                   <span className="muted small">{(archivo.size / 1024 / 1024).toLocaleString('es-AR', { maximumFractionDigits: 1 })} MB{leido?.paginas ? ` · ${leido.paginas} páginas` : ''}</span>
@@ -394,8 +428,31 @@ function estado(p: Persona): { txt: string; cls: string } | null {
 const mediana = (xs: number[]) => { const a = [...xs].sort((x, y) => x - y); const m = a.length >> 1; return !a.length ? 0 : a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 const masLeidas = (paginas: Record<string, number>, n = 3) => Object.entries(paginas).filter(([, ms]) => ms >= 2000).sort((a, b) => b[1] - a[1]).slice(0, n);
 
+const opcionesEnlace = (e: Enlace) => [e.pide_email ? 'Pide el mail' : null, e.permite_descarga ? 'Permite descargar' : null,
+  e.vence_el ? `Vence ${fmtDate(e.vence_el)}` : null, e.revocado_at ? 'Desactivado' : null].filter(Boolean).join(' · ');
+
+// Los enlaces de un documento, en una tabla que se ordena (docs/TABLAS.md); los activos primero al abrir.
+function TablaEnlaces({ enlaces, children }: { enlaces: Enlace[]; children: (filas: Enlace[]) => ReactNode }) {
+  const { filas, orden, setOrden } = useOrden(enlaces, {
+    para: (e) => e.contacto ?? e.email ?? e.nombre, creado: (e) => e.created_at, opciones: opcionesEnlace,
+    visitas: (e) => e.visitas,
+  }, null, 'documentos-enlaces');
+  return (
+    <div className="table-wrap">
+      <table className="grid">
+        <thead><tr>
+          <ThCol col="para" orden={orden} onOrden={setOrden}>Para</ThCol><ThCol col="creado" orden={orden} onOrden={setOrden}>Creado</ThCol>
+          <ThCol col="opciones" orden={orden} onOrden={setOrden}>Opciones</ThCol><ThCol col="visitas" orden={orden} onOrden={setOrden} num>Visitas</ThCol><th className="nosort"></th>
+        </tr></thead>
+        <tbody>{children(filas)}</tbody>
+      </table>
+    </div>
+  );
+}
+
 function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) {
   const { meta } = useMeta();
+  const crearEnlace = useRef<HTMLButtonElement>(null);
   const toast = useToast();
   const [d, setD] = useState<Detalle | null>(null);
   const [error, setError] = useState('');
@@ -427,7 +484,8 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
     <Modal wide title={d?.documento.nombre ?? 'Documento'} onClose={onClose} footer={<>
       {puedeQuitar && <button className="btn ghost danger" onClick={quitar}><Icon name="trash" size={16} />Quitar</button>}
       <a className="btn" href={`/api/documentos/${id}/archivo`} target="_blank" rel="noreferrer"><Icon name="eye" size={16} />Ver PDF</a>
-      <button className="btn primary" onClick={() => setNuevo(true)}><Icon name="plus" size={16} />Crear enlace</button>
+      <button ref={crearEnlace} className="btn primary" onClick={() => setNuevo(true)}><Icon name="plus" size={16} />Crear enlace</button>
+      {d && <ErosAlCrear id={id} blanco={crearEnlace} />}
     </>}>
       {error && <AvisoError mensaje={error} reintentar={cargar} />}
       {!d && !error && <Cargando />}
@@ -474,17 +532,12 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
           <details className="doc-rep-enlaces">
             <summary>Enlaces ({d.enlaces.length})</summary>
             {!d.enlaces.length && <p className="muted" style={{ padding: '0 14px' }}>Creá un enlace para cada persona a la que se lo mandes: así se sabe quién lo abrió.</p>}
-            {d.enlaces.length > 0 && <div className="table-wrap">
-              <table className="grid">
-                <thead><tr><th className="nosort">Para</th><th className="nosort">Creado</th><th className="nosort">Opciones</th><th className="nosort">Visitas</th><th className="nosort"></th></tr></thead>
-                <tbody>
-                  {d.enlaces.map((e) => (
+            {d.enlaces.length > 0 && <TablaEnlaces enlaces={d.enlaces}>{(enlaces) => enlaces.map((e) => (
                     <tr key={e.id} style={e.revocado_at ? { opacity: .55 } : undefined}>
                       <td>{e.nombre ? <b>{e.nombre} </b> : null}{e.contacto ?? e.email ?? <span className="muted">Cualquiera (pide el mail)</span>}</td>
                       <td>{fmtRelative(e.created_at)}{e.creado_por ? ` · ${e.creado_por}` : ''}</td>
-                      <td className="small">{[e.pide_email ? 'Pide el mail' : null, e.permite_descarga ? 'Permite descargar' : null, e.vence_el ? `Vence ${fmtDate(e.vence_el)}` : null,
-                        e.revocado_at ? 'Desactivado' : null].filter(Boolean).join(' · ') || '—'}</td>
-                      <td className="num">{e.visitas}{e.ultima_visita ? ` · ${fmtRelative(e.ultima_visita)}` : ''}</td>
+                      <td className="small">{opcionesEnlace(e) || '—'}</td>
+                      <td className="numcell">{e.visitas}{e.ultima_visita ? ` · ${fmtRelative(e.ultima_visita)}` : ''}</td>
                       <td style={{ textAlign: 'right' }}>
                         {!e.revocado_at && <>
                           <button className="btn ghost small" onClick={() => copiar(e.token)}><Icon name="copy" size={14} />Copiar</button>
@@ -492,10 +545,7 @@ function DetalleDocumento({ id, onClose }: { id: number; onClose: () => void }) 
                         </>}
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>}
+                  ))}</TablaEnlaces>}
           </details>
         </>}
 

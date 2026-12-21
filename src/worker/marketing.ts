@@ -2,7 +2,8 @@ import type { Ctx, User } from './env';
 import { HttpError } from './env';
 import { esMarketing, esOperaciones } from './alcance';
 import type { RecordRow } from './records';
-import { DOMINIOS_FORMAS } from './relacion';
+import { DOMINIOS_FORMAS, tieneRelacionSql } from './relacion';
+import { likeContiene } from './like';
 
 // Email marketing, parte 1 (pedido de Rodrigo del 03/12/2026, sobre los requisitos de Eros; docs/EMAIL-MARKETING.md):
 // el estado de marketing de cada contacto, la base de su permiso con evidencia, sus temas, la lista de supresión y un
@@ -201,11 +202,27 @@ export async function darDeBaja(db: D1Database, ctx: Ctx, rec: RecordRow, motivo
 
 // ---------- Lista de supresión ----------
 
-export async function listaSupresion(db: D1Database, ctx: Ctx, q: { buscar?: string; motivo?: string; limite?: number; desde?: number }) {
+// Columnas por las que se puede ordenar la lista (pantalla y conector). Los vacíos van siempre al final.
+export const ORDEN_SUPRESION: Record<string, string> = {
+  email: 's.email COLLATE NOCASE',
+  motivo: "CASE s.motivo WHEN 'baja' THEN 1 WHEN 'rebote_duro' THEN 2 WHEN 'queja' THEN 3 END",
+  cuando: 'COALESCE(s.ocurrio_at, s.created_at)',
+  fuente: 's.fuente COLLATE NOCASE',
+  quien: 'u.name COLLATE NOCASE',
+  detalle: "NULLIF(s.detalle, '') COLLATE NOCASE",
+};
+function ordenSupresion(orden: string | undefined, dir: string | undefined) {
+  const expr = orden ? ORDEN_SUPRESION[orden] : undefined;
+  if (!expr) return 'COALESCE(s.ocurrio_at, s.created_at) DESC, s.email';
+  const valor = expr.replace(/ COLLATE NOCASE$/, '');
+  return `(${valor}) IS NULL, ${expr} ${dir === 'desc' ? 'DESC' : 'ASC'}, s.email`;
+}
+
+export async function listaSupresion(db: D1Database, ctx: Ctx, q: { buscar?: string; motivo?: string; limite?: number; desde?: number; orden?: string; dir?: string }) {
   if (!puedeCambiarMarketing(ctx.user)) throw new HttpError(403, 'La lista de supresión la ven Marketing y los administradores.');
   const where: string[] = [];
   const binds: unknown[] = [];
-  if (q.buscar) { where.push('s.email LIKE ?'); binds.push(`%${normEmail(q.buscar)}%`); }
+  if (q.buscar) { where.push('s.email LIKE ?'); binds.push(likeContiene(normEmail(q.buscar))); }
   if (q.motivo && (MOTIVOS_SUPRESION as readonly string[]).includes(q.motivo)) { where.push('s.motivo = ?'); binds.push(q.motivo); }
   const w = where.length ? `WHERE ${where.join(' AND ')}` : '';
   const limite = Math.min(Math.max(Number(q.limite) || 100, 1), 500);
@@ -213,7 +230,7 @@ export async function listaSupresion(db: D1Database, ctx: Ctx, q: { buscar?: str
   const [filas, totales] = await db.batch([
     db.prepare(`SELECT s.email, s.motivo, s.fuente, s.detalle, COALESCE(s.ocurrio_at, s.created_at) AS at, u.name AS quien,
         (SELECT r.id FROM records r WHERE r.object_type = 'contact' AND r.email = s.email AND r.archived = 0 LIMIT 1) AS contact_id
-      FROM mk_supresion s LEFT JOIN users u ON u.id = s.user_id ${w} ORDER BY COALESCE(s.ocurrio_at, s.created_at) DESC LIMIT ${limite} OFFSET ${desde}`).bind(...binds),
+      FROM mk_supresion s LEFT JOIN users u ON u.id = s.user_id ${w} ORDER BY ${ordenSupresion(q.orden, q.dir)} LIMIT ${limite} OFFSET ${desde}`).bind(...binds),
     db.prepare('SELECT motivo, COUNT(*) AS n FROM mk_supresion GROUP BY motivo'),
   ]);
   const cuenta = Object.fromEntries(MOTIVOS_SUPRESION.map((m) => [m, 0])) as Record<MotivoSupresion, number>;
@@ -445,7 +462,7 @@ export async function permisoPorDefecto(db: D1Database, opts: { tanda?: number; 
         AND NOT EXISTS (SELECT 1 FROM mk_estado e WHERE e.contact_id = r.id)
         AND NOT EXISTS (SELECT 1 FROM mk_supresion s WHERE s.email = LOWER(TRIM(r.email)))
         AND SUBSTR(LOWER(TRIM(r.email)), INSTR(TRIM(r.email), '@') + 1) NOT IN (${DOMINIOS_FORMAS.map(() => '?').join(', ')})
-        AND COALESCE(json_extract(r.props, '$.tipo_de_relacion'), '') != 'equipo'
+        AND NOT ${tieneRelacionSql('r', 'equipo')}
         AND (EXISTS (SELECT 1 FROM associations a JOIN records c ON c.id = a.to_id AND c.archived = 0
               WHERE a.from_id = r.id AND a.to_type = 'company' AND json_extract(c.props, '$.fecha_ultima_compra') IS NOT NULL)
           OR EXISTS (SELECT 1 FROM activity_links l JOIN activities x ON x.id = l.activity_id AND x.archived = 0

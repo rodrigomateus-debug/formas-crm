@@ -136,6 +136,112 @@ test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hu
   assert.ok(JSON.stringify(conPieza).includes(`Visera ${RUN}`));
 });
 
+// Subartículos (Rodrigo 17/12/2026, PDV 32074): lo creado desde un artículo cuelga siempre de ese artículo (aunque los
+// artículos del Hub tengan todos el mismo orden), se renombra, lleva foto y se borra. Solo Producción y administradores.
+// PDV 32041 (18/12/2026): Finnegans da de alta los pedidos a las 12:00 UTC de su fecha, y los del día del corte quedaban
+// «antes» de la hora del corte y sin PDV. Y la red de seguridad: un pedido listo para producción sin PDV, aunque sea de
+// antes del corte, se arma igual; lo que no se puede armar lo muestra el chequeo «pedido_sin_pdv» de Salud del Hub.
+test('pedidos sin PDV: los del día del corte y los listos de antes se arman; los que no se pueden, al chequeo', async () => {
+  const cfg = (await call('PUT', '/produccion/config', { replica_clickup: false })).data;
+  const dia = cfg.hub_desde.slice(0, 10);
+  const n1 = String(Number(NPDV) + 1), n2 = String(Number(NPDV) + 2), n3 = String(Number(NPDV) + 3);
+  const delDia = await pedido(n1, `Del día ${RUN}`);
+  sql(`UPDATE records SET created_at = '${dia}T00:00:00.000Z' WHERE id = ${delDia.id}`);
+  const viejoListo = await pedido(n2, `Viejo listo ${RUN}`);
+  sql(`UPDATE records SET created_at = datetime('now', '-20 days'), props = json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}') WHERE id = ${viejoListo.id}`);
+  // Uno listo sin N° de pedido de Finnegans: no se puede armar y lo avisa el chequeo.
+  const sinDatos = await pedido(n3, `Sin datos ${RUN}`);
+  sql(`UPDATE records SET created_at = datetime('now', '-20 days'), props = json_remove(json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}'), '$.pedido_finnegans') WHERE id = ${sinDatos.id}`);
+
+  // Uno listo cuyo N° de PDV ya tiene PDV en otro pedido (como el 31537 con su gemelo DEMO): no se arma otro.
+  const n4 = String(Number(NPDV) + 4);
+  const gemelo = await pedido(n4, `Gemelo ${RUN}`);
+  sql(`UPDATE records SET props = json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}') WHERE id = ${gemelo.id}`);
+  sql(`INSERT INTO produccion (task_id, pdv_task, es_pdv, record_id, nombre, npdv) VALUES ('otro-${RUN}', 'otro-${RUN}', 1, ${gemelo.id + 999999}, 'PDV', '${n4}')`);
+
+  await call('POST', '/integrations/clickup/sync', {});
+  await call('POST', '/integrations/clickup/sync', {});
+  const armados = JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command',
+    `SELECT COUNT(*) AS n FROM produccion WHERE es_pdv = 1 AND record_id = ${gemelo.id}`], { stdio: 'pipe' }).toString())[0].results[0].n;
+  assert.equal(armados, 0, 'no se arma un segundo PDV con el mismo número');
+  assert.ok(await pdvDe(n1), 'el del día del corte tiene PDV');
+  const listo = await pdvDe(n2);
+  assert.ok(listo, 'el listo de antes del corte tiene PDV');
+  assert.ok(listo.articulos.every((a) => a.estado === 'pdv'), 'y arranca en pdv');
+  assert.equal(await pdvDe(n3), undefined);
+
+  const ch = (await call('POST', '/salud/chequeos/correr')).data.chequeos.find((c) => c.clave === 'pedido_sin_pdv');
+  assert.ok(ch.cantidad >= 1, JSON.stringify(ch));
+  if (ch.cantidad <= 10) assert.ok(ch.muestra.some((m) => m.texto.includes(`Sin datos ${RUN}`) && /sin N° de PDV/.test(m.texto)), JSON.stringify(ch.muestra));
+  assert.ok(!ch.muestra.some((m) => m.texto.includes(`Viejo listo ${RUN}`)), 'el que se armó ya no está');
+  if (ch.cantidad <= 10) assert.ok(ch.muestra.some((m) => m.texto.includes(`Gemelo ${RUN}`) && /en otro pedido/.test(m.texto)), JSON.stringify(ch.muestra));
+  // «Arreglar» no inventa datos: el que no tiene pedido de Finnegans sigue sin PDV.
+  assert.equal((await call('POST', '/salud/chequeos/pedido_sin_pdv/arreglar')).status, 200);
+  assert.equal(await pdvDe(n3), undefined);
+  sql(`DELETE FROM produccion WHERE task_id = 'otro-${RUN}'`);
+});
+
+test('subartículos: debajo de su artículo, renombrar, foto y borrar', async () => {
+  antes = antes ?? (await call('GET', '/produccion/config')).data;
+  await call('PUT', '/produccion/config', { replica_clickup: false });
+  const n = String(Number(NPDV) + 2);
+  await pedido(n, `Kits ${RUN}`);
+  await call('POST', '/integrations/clickup/sync', {});
+  const pdv = await pdvDe(n);
+  assert.equal(pdv.articulos.length, 2);
+  const [primero, segundo] = pdv.articulos;
+  for (const nombre of [`Mat ${RUN}`, `Mat ${RUN} 2`]) assert.equal((await call('POST', `/produccion/${primero.task_id}/piezas`, { nombre })).status, 200);
+  let x = await pdvDe(n);
+  assert.deepEqual(x.articulos.map((a) => a.nombre), [primero.nombre, `Mat ${RUN}`, `Mat ${RUN} 2`, segundo.nombre], 'los subartículos van debajo del artículo que los creó');
+  const [sub, sub2] = x.articulos.slice(1, 3);
+  assert.equal(sub.de, primero.task_id);
+  assert.equal(x.articulos[0].piezas, 2);
+  assert.equal(x.articulos[3].de, undefined);
+  // Renombrar.
+  const r = await call('PATCH', `/produccion/${sub.task_id}/pieza`, { nombre: `  Mat azul ${RUN} ` });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok(r.data.pdv.articulos.some((a) => a.nombre === `Mat azul ${RUN}`));
+  assert.equal((await call('PATCH', `/produccion/${sub.task_id}/pieza`, { nombre: ' ' })).status, 400);
+  // El mail al impresor: el subartículo tiene el suyo, solo con él; el del artículo no lo incluye.
+  sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
+  for (const t of [primero.task_id, sub2.task_id]) assert.equal((await call('PATCH', `/produccion/${t}`, { campo: 'impresor', valor: `imp-${RUN}` })).status, 200);
+  const mSub = (await call('GET', `/produccion/${sub2.task_id}/borrador-impresor`)).data;
+  assert.equal(mSub.articulos, 1);
+  assert.match(mSub.asunto, new RegExp(`Mat ${RUN} 2`));
+  assert.match(mSub.cuerpo, new RegExp(`Mat ${RUN} 2 \\(del kit `));
+  const mArt = (await call('GET', `/produccion/${primero.task_id}/borrador-impresor`)).data;
+  assert.equal(mArt.articulos, 1, 'sin los subartículos');
+  assert.doesNotMatch(mArt.cuerpo, /Mat /);
+  // Un artículo del pedido no se renombra ni se borra así.
+  assert.equal((await call('PATCH', `/produccion/${segundo.task_id}/pieza`, { nombre: 'X' })).status, 400);
+  assert.equal((await call('DELETE', `/produccion/${segundo.task_id}/pieza`)).status, 400);
+  // Foto (PNG de 1×1), desde la pantalla (multipart) y desde Claude (base64).
+  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const fd = new FormData();
+  fd.append('foto', new Blob([Buffer.from(png, 'base64')], { type: 'image/png' }), 'mat.png');
+  const f = await fetch(`${CRM}/api/produccion/${sub.task_id}/foto`, { method: 'POST', body: fd });
+  assert.equal(f.status, 200, await f.clone().text());
+  const conFoto = (await f.json()).pdv.articulos.find((a) => a.task_id === sub.task_id);
+  assert.match(conFoto.foto, new RegExp(`^/api/produccion/${sub.task_id}/foto\\?v=`));
+  const img = await fetch(`${CRM}${conFoto.foto}`);
+  assert.equal(img.status, 200);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+  assert.equal((await call('POST', `/produccion/${sub2.task_id}/foto`, { base64: png, tipo: 'image/png' })).status, 200);
+  assert.equal((await call('POST', `/produccion/${sub2.task_id}/foto`, { base64: Buffer.from('hola').toString('base64'), tipo: 'text/plain' })).status, 400);
+  assert.equal((await call('DELETE', `/produccion/${sub2.task_id}/foto`)).status, 200);
+  // Ventas no edita subartículos.
+  const u = (await call('POST', '/users', { email: `ventas-sub-${RUN}@formas.ar`, name: `Ventas sub ${RUN}`, role: 'member', profile: 'ventas' })).data;
+  const comoVentas = await fetch(`${CRM}/api/produccion/${sub.task_id}/pieza`, { method: 'DELETE', headers: { 'x-dev-user': u.email ?? `ventas-sub-${RUN}@formas.ar` } });
+  assert.equal(comoVentas.status, 403);
+  // Borrar: sale del PDV, se lleva su foto y el kit queda con una pieza.
+  const b = await call('DELETE', `/produccion/${sub.task_id}/pieza`);
+  assert.equal(b.status, 200, JSON.stringify(b.data));
+  x = b.data.pdv;
+  assert.deepEqual(x.articulos.map((a) => a.nombre), [primero.nombre, `Mat ${RUN} 2`, segundo.nombre]);
+  assert.equal(x.articulos[0].piezas, 1);
+  assert.equal((await fetch(`${CRM}${conFoto.foto}`)).status, 404);
+});
+
 test('réplica a ClickUp: cambiarla es de administradores', async () => {
   const u = (await call('POST', '/users', { email: `prod-${RUN}@formas.ar`, name: `Prod ${RUN}`, role: 'member', profile: 'produccion' })).data;
   const res = await fetch(`${CRM}/api/produccion/config`, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-dev-user': u.email ?? `prod-${RUN}@formas.ar` },

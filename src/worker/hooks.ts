@@ -1,4 +1,8 @@
+import { aplicarObjetivos } from './objetivos';
+import { aplicarVentas } from './ventasComparar';
+import { aplicarRazones, type RazonFin } from './cambiosFinnegans';
 import { aplicarAnulados, aplicarPedidos, avisoDeFinnegans, type PedidoFin } from './pedidosfin';
+import { servirAdjuntoChofer } from './encargoAdjuntos';
 import { aplicarEntregas, ubicarEntregas } from './entregasFin';
 import { Hono } from 'hono';
 import { hoyBsAs, marcarParada, pedidosDeParada, rutaDelChofer } from './cronograma';
@@ -374,7 +378,7 @@ hooks.all('/finnegans/:key', async (c) => {
 // Total sin IVA de cada pedido (scripts/pedidos-totales.mjs): {totales: {"PEDVTASTP - 31277": 123456.78, …}}.
 hooks.post('/pedidos/totales', async (c) => {
   await adminToken(c.env, c.req.raw);
-  const body = await c.req.json<Parameters<typeof aplicarTotales>[1] & { pedidos?: Record<string, PedidoFin>; anulados?: string[]; entregas?: Record<string, string | null> }>();
+  const body = await c.req.json<Parameters<typeof aplicarTotales>[1] & { pedidos?: Record<string, PedidoFin>; anulados?: string[]; entregas?: Record<string, string | null>; razones?: Record<string, RazonFin>; objetivos?: unknown; ventas?: unknown }>();
   // Primero los pedidos nuevos de Finnegans (pedidosfin.ts): así reciben su total y su vendedora en la misma pasada.
   const pedidos = body.pedidos && typeof body.pedidos === 'object' ? await aplicarPedidos(c.env, body.pedidos) : undefined;
   // Y los que se anularon en Finnegans pasan a «Anulado».
@@ -382,7 +386,13 @@ hooks.post('/pedidos/totales', async (c) => {
   // La dirección de entrega de cada pedido (entregasFin.ts): después de los nuevos, así ya la tienen.
   // Y unas cuantas, ubicadas en Google Maps (las que quedan, en la próxima pasada).
   const entregas = body.entregas ? { ...(await aplicarEntregas(c.env.DB, body.entregas)), google: await ubicarEntregas(c.env, 15) } : undefined;
-  return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}), ...(entregas ? { entregas } : {}) });
+  // La razón social y el CUIT de cada pedido, por si los cambiaron en Finnegans (cambiosFinnegans.ts): después de los nuevos.
+  const razones = body.razones && typeof body.razones === 'object' ? await aplicarRazones(c.env, body.razones) : undefined;
+  // Los objetivos de venta de cada unidad por mes (objetivos.ts), para la pestaña «Plata» de Prioridades.
+  const objetivos = body.objetivos ? await aplicarObjetivos(c.env.DB, body.objetivos) : undefined;
+  // La venta de cada unidad por día (ventasComparar.ts), para comparar con el año anterior en «Plata».
+  const ventas = body.ventas ? await aplicarVentas(c.env.DB, body.ventas) : undefined;
+  return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}), ...(entregas ? { entregas } : {}), ...(razones ? { razones } : {}), ...(objetivos ? { objetivos } : {}), ...(ventas ? { ventas } : {}) });
 });
 hooks.get('/pedidos/totales', async (c) => {
   await adminToken(c.env, c.req.raw);
@@ -519,6 +529,11 @@ hooks.post('/chofer/api/ruta/parada', async (c) => {
 hooks.post('/chofer/api/ruta/evento', async (c) => {
   const ctx = await chofer(c.env, c.req.raw);
   return c.json(await anotarEvento(c.env, ctx.sourceDetail ?? '', await c.req.json()));
+});
+// Una foto o un archivo de un encargo de su recorrido (encargoAdjuntos.ts): la app lo pide con su link y lo muestra.
+hooks.get('/chofer/api/encargos/adjuntos/:id', async (c) => {
+  await chofer(c.env, c.req.raw);
+  return servirAdjuntoChofer(c.env, Number(c.req.param('id')));
 });
 hooks.get('/chofer/api/remitos', async (c) => {
   const ctx = await chofer(c.env, c.req.raw);

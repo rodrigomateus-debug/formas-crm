@@ -8,9 +8,21 @@ import {
 import { Select, useFloating } from './Select';
 import { BotonRango, SelectorFecha, fechaCorta } from './Fecha';
 import { etapaUsada, nombreEtapaPedido } from './etapasPedido';
+import { PdvPicker } from './PdvPicker';
 
 // Las empresas muestran el favicon de su dominio y los contactos la foto de su mail, como en HubSpot; los usuarios, la
 // de su cuenta de Google (`photo`). Si no hay, las iniciales.
+// Cada avatar del CRM pasa por la autenticación en D1. El lazy nativo anticipa muchas filas.
+// Esperar a que entre en la zona visible de su tabla, con un pequeño margen para el desplazamiento.
+const observarAvatar = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entradas, observer) => {
+  for (const entrada of entradas) {
+    const img = entrada.target as HTMLImageElement;
+    if (!entrada.isIntersecting || !img.isConnected || !img.dataset.src) continue;
+    observer.unobserve(img);
+    img.src = img.dataset.src;
+  }
+}, { rootMargin: '80px' });
+
 const sinImagen = new Set<string>();
 export function Avatar({ name, type, size, domain, email, photo }: { name: string; type?: ObjectType; size?: 'lg' | 'sm' | 'xs'; domain?: string | null; email?: string | null; photo?: string | null }) {
   const src = photo ? photo
@@ -18,10 +30,19 @@ export function Avatar({ name, type, size, domain, email, photo }: { name: strin
     : type === 'contact' && email ? `/api/avatar/${encodeURIComponent(String(email).trim().toLowerCase())}` : '';
   const [failed, setFailed] = useState(() => !src || sinImagen.has(src));
   useEffect(() => { setFailed(!src || sinImagen.has(src)); }, [src]);
+  const diferir = !!observarAvatar && !photo && !!src;
+  const imagen = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const img = imagen.current;
+    if (!img || !diferir || failed) return;
+    observarAvatar!.observe(img);
+    return () => observarAvatar!.unobserve(img);
+  }, [src, diferir, failed]);
   const cls = `avatar ${type && type !== 'contact' ? type : ''} ${size ?? ''}`;
   if (!failed) {
     // Las fotos de Google (lh3.googleusercontent.com) a veces no cargan si el pedido lleva de qué página viene.
-    return <span className={`${cls} ${type === 'company' && !photo ? 'logo' : 'photo'}`}><img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => { sinImagen.add(src); setFailed(true); }} /></span>;
+    return <span className={`${cls} ${type === 'company' && !photo ? 'logo' : 'photo'}`}><img key={src} ref={imagen}
+      src={diferir ? undefined : src} data-src={diferir ? src : undefined} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => { sinImagen.add(src); setFailed(true); }} /></span>;
   }
   return <span className={cls}>{initials(name)}</span>;
 }
@@ -400,11 +421,14 @@ function opcionesEtapa(options: Array<{ value: string; label: string }>, registr
 // Campo de edición según el tipo de propiedad.
 // `registro`: las propiedades del registro que se edita, si se tienen. En la etapa de un pedido, para ofrecer solo las
 // etapas de su unidad y con su nombre (etapasPedido.ts: Corporate sin anticipo y con «Pendiente de boceto u OC»).
-export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar, registro }: {
-  prop: Property; value: any; onChange: (v: any) => void; autoFocus?: boolean; type: ObjectType; onCerrar?: () => void; registro?: Record<string, any>;
+// `registroId`: el id del registro que se edita, si ya existe (el N° de PDV de un negocio sugiere los pedidos de su empresa).
+export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar, registro, registroId }: {
+  prop: Property; value: any; onChange: (v: any) => void; autoFocus?: boolean; type: ObjectType; onCerrar?: () => void; registro?: Record<string, any>; registroId?: number;
 }) {
   const { meta } = useMeta();
   const v = value ?? '';
+  // El N° de PDV de un negocio se elige de los pedidos del Hub, no se tipea (PdvPicker.tsx, pedido de Rodrigo del 17/12/2026).
+  if (prop.name === 'pdv_finnegans' && type === 'deal') return <PdvPicker value={v} onChange={onChange} negocioId={registroId} autoFocus={autoFocus} />;
   if (prop.name === 'pipeline' && type === 'deal') {
     return (
       <Select className="input" value={v} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}>
@@ -688,6 +712,12 @@ export function filterableProps(meta: Meta, type: ObjectType) {
 }
 
 export function optionsFor(meta: Meta, type: ObjectType, p: Property) {
+  // «Propietarios anteriores»: todos los usuarios, también los que ya no están en Formas (abajo), que es para quienes más sirve.
+  if (p.name === 'propietarios_anteriores' && (type === 'contact' || type === 'company')) {
+    const fuera = (u: Meta['users'][number]) => !u.active || !!u.deleted_at;
+    return [{ value: 'me', label: 'Yo' }, ...[...meta.users].sort((a, b) => Number(fuera(a)) - Number(fuera(b)) || a.name.localeCompare(b.name))
+      .map((u) => ({ value: String(u.id), label: fuera(u) ? `${u.name} (ya no está)` : u.name }))];
+  }
   if (p.type === 'owner') return [{ value: 'me', label: 'Yo' }, ...meta.users.filter((u) => !u.deleted_at).map((u) => ({ value: String(u.id), label: u.name }))];
   if (p.name === 'pipeline') return meta.pipelines.map((x) => ({ value: x.id, label: x.label }));
   if (p.name === 'dealstage') return meta.pipelines.flatMap((x) => x.stages.map((s) => ({ value: s.id, label: `${s.label} · ${x.label}` })));
@@ -920,12 +950,12 @@ const ETAPAS_PEDIDO: Record<string, { slug: string; d: string }> = {
 export const etapaPedidoSlug = (value: unknown) => ETAPAS_PEDIDO[String(value ?? '')]?.slug;
 
 // Quién mueve cada etapa del pedido (pedido de Rodrigo del 10/11/2026): el tablero agrupa sus columnas en un recuadro
-// por área. Ventas, hasta que la vendedora lo pasa a producción; Producción, mientras se produce (lo mueve ClickUp según
+// por área. Ventas, hasta que la vendedora lo pasa a producción; Producción, mientras se produce (sale de los estados de
 // los artículos); Logística, la entrega. «Anulado» no es de nadie y queda afuera.
 export type AreaPedido = 'ventas' | 'produccion' | 'logistica';
 export const AREAS_PEDIDO: Record<AreaPedido, { label: string; nota: string }> = {
-  ventas: { label: 'Ventas', nota: 'Las mueven las vendedoras y el backoffice' },
-  produccion: { label: 'Producción', nota: 'Las mueve producción en ClickUp' },
+  ventas: { label: 'Ventas', nota: 'Las mueven las vendedoras, el backoffice y Producción' },
+  produccion: { label: 'Producción', nota: 'Salen de los estados de los productos en Producción' },
   logistica: { label: 'Logística', nota: 'Las mueve logística al entregar' },
 };
 const AREA_DE_ETAPA: Record<string, AreaPedido> = {

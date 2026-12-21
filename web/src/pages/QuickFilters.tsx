@@ -19,6 +19,7 @@ export const rangoDe = (key: string | undefined) => { const m = key ? RANGO_RE.e
 export const claveRango = (desde: string, hasta: string) => `rango:${desde}:${hasta}`;
 export const DATE_CHIPS: Record<string, { label: string; presets: Preset[] }> = {
   createdate: { label: 'Fecha de creación', presets: PAST },
+  fecha_pedido: { label: 'Fecha de creación', presets: PAST },
   notes_last_updated: {
     label: 'Última actividad',
     presets: [...PAST, { key: 'older30', label: 'Hace más de 30 días o nunca' }, { key: 'older90', label: 'Hace más de 90 días o nunca' }, { key: 'none', label: 'Nunca' }],
@@ -32,7 +33,10 @@ export const DATE_CHIPS: Record<string, { label: string; presets: Preset[] }> = 
     ],
   },
 };
-export const dateChipsFor = (type: ObjectType) => (type === 'deal' ? ['createdate', 'notes_last_updated', 'closedate'] : ['createdate', 'notes_last_updated']);
+// En Pedidos la fecha de creación es la del pedido en Finnegans (fecha_pedido, «Fecha de creación», 18/12/2026); el alta en
+// el Hub (createdate, «Alta en el Hub») sale solo si una vista de antes la tiene elegida, para que no quede un filtro escondido.
+export const dateChipsFor = (type: ObjectType, dates?: Record<string, string>) => (type === 'deal' ? ['createdate', 'notes_last_updated', 'closedate']
+  : type === 'order' ? ['fecha_pedido', ...(dates?.createdate ? ['createdate'] : []), 'notes_last_updated'] : ['createdate', 'notes_last_updated']);
 
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const addDays = (d: Date, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
@@ -67,9 +71,9 @@ export function presetFilter(prop: string, key: string): Filter | null {
   }
 }
 
-// Tipo de relación de contactos y empresas (relacion.ts): sin elegir, solo clientes y prospectos; [] = todos.
+// Relación de contactos y empresas (relacion.ts, varias a la vez): sin elegir, solo clientes y prospectos; [] = todos.
 export const RELACION_OPCIONES: Array<{ key: string; label: string }> = [
-  { key: 'cliente', label: 'Clientes y prospectos' }, { key: 'proveedor', label: 'Proveedores' }, { key: 'equipo', label: 'Equipo Formas' }, { key: 'otro', label: 'Otros' },
+  { key: 'cliente', label: 'Clientes y prospectos' }, { key: 'proveedor', label: 'Proveedores' }, { key: 'impresor', label: 'Impresores' }, { key: 'equipo', label: 'Equipo Formas' }, { key: 'otro', label: 'Otros' },
 ];
 export const conRelacion = (type: ObjectType) => type === 'contact' || type === 'company';
 export const relacionDe = (type: ObjectType, relacion: string[] | undefined) => (conRelacion(type) ? relacion ?? ['cliente'] : []);
@@ -226,7 +230,7 @@ export function QuickFilterBar({ type, owners, dates, tags, unidades, relacion, 
       {/* Producción y Logística ven en Empresas solo proveedores e impresores (el servidor filtra): sin el filtro de relación. */}
       {conRelacion(type) && onRelacion && !esOperaciones(meta.me) && <RelacionFilter value={rel} onChange={onRelacion} />}
       {propios}
-      {dateChipsFor(type).map((prop) => <FechaChip key={prop} type={type} prop={prop} value={dates[prop]}
+      {dateChipsFor(type, dates).map((prop) => <FechaChip key={prop} type={type} prop={prop} value={dates[prop]}
         onChange={(k) => { const d = { ...dates }; if (k) d[prop] = k; else delete d[prop]; onDates(d); }} />)}
       {typeTags.length > 0 && (
         <Pop label={tags.length ? `Etiqueta: ${tags.slice(0, 2).map(tagName).join(', ')}${tags.length > 2 ? ` +${tags.length - 2}` : ''}` : 'Etiqueta'} on={tags.length > 0}>

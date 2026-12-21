@@ -656,7 +656,7 @@ function Contenido({ b, al, tam, ancho }: { b: Bloque; al?: Alinear; tam?: numbe
       {b.texto && <div className="mkc-texto" style={{ fontSize: 15 }} dangerouslySetInnerHTML={{ __html: textoAHtml(b.texto) }} />}
       {b.codigo && <span className="mkc-codigo">{b.codigo}</span>}</div>;
     case 'video': return <div>{b.src ? <img src={b.src} alt={b.alt} className="mkc-img" /> : <Hueco texto="Miniatura del video" />}<p className="mkc-texto" style={{ textAlign: al ?? 'left', fontWeight: 600, color: m.principal, margin: '8px 0 0' }}>▶ Ver el video</p></div>;
-    case 'tabla': return <table className="mkc-tabla"><tbody>{(b.filas ?? []).map((f, i) => <tr key={i}>{f.map((c, j) => <td key={j} style={{ fontWeight: b.encabezado && i === 0 ? 700 : undefined, textAlign: al }} dangerouslySetInnerHTML={{ __html: enLinea(c) }} />)}</tr>)}</tbody></table>;
+    case 'tabla': return <table className="mkc-tabla" data-sin-orden="tabla que va adentro del mail, tal como la arma Marketing"><tbody>{(b.filas ?? []).map((f, i) => <tr key={i}>{f.map((c, j) => <td key={j} style={{ fontWeight: b.encabezado && i === 0 ? 700 : undefined, textAlign: al }} dangerouslySetInnerHTML={{ __html: enLinea(c) }} />)}</tr>)}</tbody></table>;
   }
   return null;
 }

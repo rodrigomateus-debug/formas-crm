@@ -3,10 +3,11 @@ import { createPortal } from 'react-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Link } from 'react-router-dom';
-import { http, useMeta, useToast, Icon, fmtRelative, Cargando, whatsappUrl, recordUrl } from '../lib';
+import { http, ubicarDestinosDeFondo, useMeta, useToast, Icon, fmtRelative, Cargando, whatsappUrl, recordUrl } from '../lib';
 import { Avatar, InfoTip, Modal, RecordPicker } from '../components';
 import { Select } from '../Select';
 import { lindo } from './Cronograma';
+import { ThCol, ordenarFilas, useOrdenServidor } from '../tablas';
 import { BuscarDireccion, type Sugerencia } from './Direcciones';
 import { CABA, PROVINCIAS, localidadesDe, normalizarUbicacion } from '../localidades';
 
@@ -27,6 +28,9 @@ const ORIGEN_TIPO: Record<string, string> = { manual: 'Puesto a mano', crm: 'Por
 const FALTA: Record<string, string> = { direccion: 'dirección', localidad: 'localidad', provincia: 'provincia', mapa: 'ubicación en el mapa', contacto: 'teléfono o WhatsApp', tipo: 'tipo' };
 
 interface DirIA { direccion: string | null; localidad: string | null; provincia: string | null; confianza?: number }
+const COLS_DESTINO = ['destino', 'direccion', 'localidad', 'provincia', 'contacto', 'viajes'] as const;
+type ColDestino = typeof COLS_DESTINO[number];
+
 export interface Destino {
   id: number; nombre: string; sucursal: string | null; tipo: Tipo | null; tipo_origen: string | null; grupo_id: number | null; company_id: number | null; empresa: string | null; dominio?: string | null; empresa_origen?: string | null;
   direccion: string | null; localidad: string | null; provincia: string | null; codigo_postal: string | null; zona: string | null; completa: string; place_id: string | null;
@@ -95,24 +99,38 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
   const [verTodos, setVerTodos] = useState(false);   // la lista y el mapa con todos, no solo los más visitados
   const [ia, setIa] = useState<{ corriendo: boolean; corregidos: number; dudosos: number; pendientes: number; google: boolean } | null>(null);
   const frenar = useRef(false);
-  const buscandoMapa = useRef(false);
+  const [buscandoMapa, setBuscandoMapa] = useState(false);
 
   useEffect(() => {
     let vivo = true;
     http<Datos>('GET', '/recorridos/libreta').then((d) => { if (vivo) setDatos(d); }, (e) => toast((e as Error).message, true));
     return () => { vivo = false; };
   }, [v, toast]);
-  // Las direcciones que nunca se buscaron en el mapa se buscan de fondo, de a pocas (el buscador pide 1 por segundo).
+  // Si falla el geocodificador, D1 sigue devolviendo la misma cantidad de direcciones pendientes.
+  // Cortar cuando no hay progreso y al salir de Destinos. No reiniciar con cada actualización parcial.
+  const faltanPuntos = !!datos?.resumen.sin_buscar;
   useEffect(() => {
-    if (!datos?.resumen.sin_buscar || buscandoMapa.current) return;
-    buscandoMapa.current = true;
-    (async () => {
-      try { for (let i = 0; i < 60; i++) { const r = await http<{ pendientes: number }>('POST', '/recorridos/libreta/mapa'); if (!r.pendientes) break; if (i % 3 === 2) setV((x) => x + 1); } }
-      catch { /* se intenta la próxima vez */ }
-      buscandoMapa.current = false;
-      setV((x) => x + 1);
+    if (!faltanPuntos) return;
+    let activo = true;
+    setBuscandoMapa(true);
+    void (async () => {
+      let anterior = Infinity;
+      try {
+        for (let i = 0; i < 60 && activo; i++) {
+          const r = await ubicarDestinosDeFondo();
+          if (!activo || !r || r.pendientes >= anterior) break;
+          anterior = r.pendientes;
+          if (!anterior) break;
+          if (i % 3 === 2) setV((x) => x + 1);
+        }
+      } catch { /* se intenta al volver a la pantalla */ }
+      if (activo) {
+        setBuscandoMapa(false);
+        if (anterior < Infinity) setV((x) => x + 1);
+      }
     })();
-  }, [datos?.resumen.sin_buscar]);
+    return () => { activo = false; };
+  }, [faltanPuntos]);
 
   const organiza = !!datos?.organiza;
   const recargar = () => setV((x) => x + 1);
@@ -145,7 +163,13 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
   }, [datos, visibles]);
   // «100 más visitados» (el filtro de entrada; pedido de Rodrigo del 18/11/2026): los bloques ya vienen con los más
   // visitados primero. Si se busca algo, se busca en todos.
-  const mostrados = useMemo(() => (filtro === 'top' && !q.trim() ? bloques.slice(0, TOPE) : bloques), [bloques, filtro, q]);
+  // Después, el orden por columna que se elija (docs/TABLAS.md; por defecto, los más visitados). Un grupo se ordena por
+  // su nombre y por la suma de sus viajes; los demás datos, por los de su primer destino.
+  const { orden, setOrden } = useOrdenServidor<ColDestino>('destinos', COLS_DESTINO, { col: 'viajes', dir: 'desc' }, ['viajes']);
+  const mostrados = useMemo(() => ordenarFilas(filtro === 'top' && !q.trim() ? bloques.slice(0, TOPE) : bloques, {
+    destino: (b) => lindo(b.grupo?.nombre ?? b.destinos[0].nombre), direccion: (b) => b.destinos[0].direccion, localidad: (b) => b.destinos[0].localidad,
+    provincia: (b) => b.destinos[0].provincia, contacto: (b) => b.destinos[0].contacto, viajes: (b) => b.destinos.reduce((n, d) => n + d.viajes.total, 0),
+  }, orden), [bloques, filtro, q, orden]);
   // Para el pie: cuántas direcciones (cada sucursal cuenta) y cuántos grupos (empresas con sucursales) se ven.
   const nDirecciones = mostrados.reduce((n, b) => n + b.destinos.length, 0), nGrupos = mostrados.filter((b) => b.grupo).length;
   // El mapa, con muchos puntos (los vuelve a dibujar en cada clic), se pone lento: si la lista tiene más de 100, el mapa
@@ -161,7 +185,7 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
   // filtros buscan en todos.
   const POR_PAGINA = 40;
   const [pagina, setPagina] = useState(1);
-  useEffect(() => setPagina(1), [q, filtro, incompletos, revisar, verTodos]);
+  useEffect(() => setPagina(1), [q, filtro, incompletos, revisar, verTodos, orden?.col, orden?.dir]);
   const paginas = Math.max(1, Math.ceil(mostrados.length / POR_PAGINA));
   const pag = Math.min(pagina, paginas);
   const enPagina = mostrados.slice((pag - 1) * POR_PAGINA, pag * POR_PAGINA);
@@ -292,8 +316,10 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
           <table className="grid">
             <thead><tr>
               {organiza && <th className="nosort ds-sel" aria-label="Elegir" />}
-              <th className="nosort">Destino</th><th className="nosort">Dirección</th><th className="nosort ds-col-loc">Localidad</th><th className="nosort ds-col-loc">Provincia</th>
-              <th className="nosort">Contacto</th><th className="nosort numcol" title="Viajes en los últimos 6 meses (y en total)">Viajes</th>
+              <ThCol col="destino" orden={orden} onOrden={setOrden}>Destino</ThCol><ThCol col="direccion" orden={orden} onOrden={setOrden}>Dirección</ThCol>
+              <ThCol col="localidad" orden={orden} onOrden={setOrden} className="ds-col-loc">Localidad</ThCol><ThCol col="provincia" orden={orden} onOrden={setOrden} className="ds-col-loc">Provincia</ThCol>
+              <ThCol col="contacto" orden={orden} onOrden={setOrden}>Contacto</ThCol>
+              <ThCol col="viajes" orden={orden} onOrden={setOrden} num titulo="Viajes en total (la celda muestra también los de los últimos 6 meses)">Viajes</ThCol>
               <th className="nosort ds-acciones" aria-label="Acciones" />
             </tr></thead>
             <tbody>
@@ -314,7 +340,7 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
           {enfocado ? (
             <FichaMapa d={enfocado} organiza={organiza} ubicando={ubicando?.id === enfocado.id} onUbicar={(lat, lng) => setUbicando({ id: enfocado.id, lat, lng })}
               onGuardar={guardarPunto} onCancelar={() => setUbicando(null)} onEditar={() => setEditando(enfocado)} />
-          ) : datos.resumen.sin_buscar > 0 ? <p className="small muted ds-ficha">Buscando {datos.resumen.sin_buscar} direcciones en el mapa…</p> : null}
+          ) : datos.resumen.sin_buscar > 0 ? <p className="small muted ds-ficha">{buscandoMapa ? `Buscando ${datos.resumen.sin_buscar} direcciones en el mapa…` : 'Quedaron direcciones por ubicar. Se volverá a intentar al abrir Destinos.'}</p> : null}
           {mostrados.length > TOPE && (
             <p className="small muted ds-mapa-tope">{mapaTope ? `En el mapa: los ${TOPE} más visitados.` : `En el mapa: los ${mostrados.length}.`}{' '}
               <button type="button" className="cr-link" onClick={() => setVerTodos(!verTodos)}>{mapaTope ? 'Ver todos' : 'Solo los más visitados'}</button>

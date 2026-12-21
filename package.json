@@ -6,7 +6,8 @@
     "dev": "npm run build && wrangler dev --local-upstream localhost:8787",
     "dev:web": "vite",
     "dev:chofer": "vite -c vite.chofer.config.ts",
-    "build": "vite build && vite build -c vite.chofer.config.ts && vite build -c vite.visor.config.ts",
+    "dev:prioridades": "vite -c vite.prioridades.config.ts",
+    "build": "vite build && vite build -c vite.chofer.config.ts && vite build -c vite.visor.config.ts && vite build -c vite.prioridades.config.ts",
     "typecheck": "tsc --noEmit",
     "db:local": "wrangler d1 migrations apply formas-crm --local",
     "db:remote": "wrangler d1 migrations apply formas-crm --remote",
@@ -32,6 +33,7 @@
     "@types/react": "^18.3.31",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.7.0",
+    "playwright": "^1.63.0",
     "typescript": "^5.9.3",
     "vite": "^6.4.5",
     "wrangler": "^4.156.0"

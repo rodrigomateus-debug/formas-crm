@@ -25,8 +25,8 @@ const LIFECYCLE: Opt[] = [
   ['customer', 'Activo ventas'],
 ];
 
-// Tipo de relación de contactos y empresas (relacion.ts): vacío = cliente. Las listas muestran por defecto solo clientes.
-export const RELACION: Opt[] = [['cliente', 'Cliente / prospecto'], ['proveedor', 'Proveedor'], ['equipo', 'Equipo Formas'], ['otro', 'Otro']];
+// Relación de contactos y empresas (relacion.ts): varias a la vez, vacío = cliente. Las listas muestran por defecto solo clientes.
+export const RELACION: Opt[] = [['cliente', 'Cliente / prospecto'], ['proveedor', 'Proveedor'], ['impresor', 'Impresor'], ['equipo', 'Equipo Formas'], ['otro', 'Otro']];
 
 const LEAD_STATUS: Opt[] = [
   ['NEW', 'Nuevo'], ['OPEN', 'Abierto'], ['IN_PROGRESS', 'En curso'], ['OPEN_DEAL', 'Negocio abierto'],
@@ -101,6 +101,8 @@ const INDUSTRIAS: Opt[] = [
 const CORE = { system: true };
 const RO = { system: true, read_only: true };
 const FORM = { in_create_form: true };
+// Calculada del historial de «Propietario» (propietarios.ts, migración 0168).
+const ANTERIORES = 'Quiénes lo tuvieron antes que el propietario de hoy, al menos un mes (sumando todas sus veces), según el historial de «Propietario». Se calcula sola. No cuenta como propietario: no entra en el filtro «Propietario» ni da permiso para verlo.';
 
 // Estados generales del pedido. Los mueve ClickUp, salvo los de antes de producción (de «Pedido confirmado» a «Listo para
 // producción»), que los mueven a mano las vendedoras y el backoffice (records.ts, checkOrderStage).
@@ -141,8 +143,9 @@ export const PROPERTIES: Record<string, PropDef[]> = {
     ['jobtitle', 'Cargo', 'string', 'Información del contacto', [], { ...CORE, ...FORM }],
     ['company', 'Nombre de la empresa (texto)', 'string', 'Información del contacto', [], CORE],
     ['owner_id', 'Propietario', 'owner', 'Información del contacto', [], { ...CORE, ...FORM }],
+    ['propietarios_anteriores', 'Propietarios anteriores', 'multienum', 'Información del contacto', [], { ...RO, description: ANTERIORES }],
     ['lifecyclestage', 'Etapa del ciclo de vida', 'enum', 'Información del contacto', LIFECYCLE, { ...CORE, ...FORM }],
-    ['tipo_de_relacion', 'Tipo de relación', 'enum', 'Información del contacto', RELACION, CORE],
+    ['tipo_de_relacion', 'Relación', 'multienum', 'Información del contacto', RELACION, CORE],
     ['hs_lead_status', 'Estado del lead', 'enum', 'Información del contacto', LEAD_STATUS, CORE],
     ['tipo_de_cliente', 'Tipo de cliente', 'enum', 'Información del contacto', ['Particular', 'Empresa', 'Agencia']],
     ['website', 'Sitio web', 'url', 'Información del contacto', [], CORE],
@@ -181,8 +184,9 @@ export const PROPERTIES: Record<string, PropDef[]> = {
     ['phone', 'Teléfono', 'phone', 'Información de la empresa', [], { ...CORE, ...FORM }],
     ['email', 'Email', 'email', 'Información de la empresa'],
     ['owner_id', 'Propietario', 'owner', 'Información de la empresa', [], { ...CORE, ...FORM }],
+    ['propietarios_anteriores', 'Propietarios anteriores', 'multienum', 'Información de la empresa', [], { ...RO, description: ANTERIORES }],
     ['lifecyclestage', 'Etapa del ciclo de vida', 'enum', 'Información de la empresa', LIFECYCLE, { ...CORE, ...FORM }],
-    ['tipo_de_relacion', 'Tipo de relación', 'enum', 'Información de la empresa', RELACION, CORE],
+    ['tipo_de_relacion', 'Relación', 'multienum', 'Información de la empresa', RELACION, CORE],
     ['unidades_de_negocio', 'Unidades de negocio', 'multienum', 'Información de la empresa', [['shop', 'Formas Shop'], ['corporate', 'Corporate'], ['noestres', 'NoEstres']], { ...CORE, description: 'A mano. Si queda vacío, se usa la unidad de sus compras en Finnegans y, si no compró, la del equipo del propietario. Sus contactos la heredan.' }],
     ['hs_lead_status', 'Estado del lead', 'enum', 'Información de la empresa', LEAD_STATUS.slice(0, 8), CORE],
     ['type', 'Tipo', 'enum', 'Información de la empresa', [['PROSPECT', 'Prospecto'], ['PARTNER', 'Socio'], ['RESELLER', 'Revendedor'], ['VENDOR', 'Proveedor'], ['OTHER', 'Otro']], CORE],
@@ -298,7 +302,8 @@ export const PROPERTIES: Record<string, PropDef[]> = {
     ['detalle_produccion', 'Detalle de producción', 'text', 'Pedido', [], RO],
     ['entregado_el', 'Entregado el', 'date', 'Pedido', [], RO],
     ['fecha_entrega_real', 'Fecha real de entrega', 'date', 'Pedido', [], { ...RO, description: 'El día en que se entrega según Producción y Logística; se actualiza sola desde el Cronograma y Producción (entregaReal.ts).' }],
-    ['fecha_pedido', 'Fecha del pedido', 'date', 'Pedido', [], { ...RO, description: 'La fecha del pedido de venta en Finnegans (scripts/pedidos-totales.mjs).' }],
+    // «Fecha de creación» del pedido (migración 0173): la del pedido de venta en Finnegans, la misma de «Creado» en Producción.
+    ['fecha_pedido', 'Fecha de creación', 'date', 'Pedido', [], { ...RO, description: 'La fecha del pedido de venta en Finnegans (la misma de «Creado» en Producción).' }],
     ['factura_numero', 'Factura', 'string', 'Pedido', [], RO],
     ['remito_finnegans', 'Remito en Finnegans', 'string', 'Pedido', [], RO],
     ['remito_finnegans_fecha', 'Fecha del remito', 'date', 'Pedido', [], RO],
@@ -353,7 +358,7 @@ export const COMPUTED: Record<string, PropDef[]> = {
     ['source', 'Origen del registro', 'string', 'Actividad', [], RO],
   ],
   order: [
-    ['createdate', 'Fecha de creación', 'datetime', 'Actividad', [], RO],
+    ['createdate', 'Alta en el Hub', 'datetime', 'Actividad', [], { ...RO, description: 'Cuándo se cargó el registro en el Hub. La fecha de creación del pedido es la de Finnegans («Fecha de creación»).' }],
     ['source', 'Origen del registro', 'string', 'Actividad', [], RO],
     // Para controlar los pedidos sin negocio (filtro «Sin negocio» de la lista de pedidos; migración 0026).
     ['num_associated_deals', 'Negocios asociados', 'number', 'Actividad', [], { ...RO, description: 'Un pedido va en un solo negocio: 0 es un pedido sin negocio.' }],

@@ -1,5 +1,6 @@
 import { avisarAsignacion, avisarVendedoresPdv } from './avisos';
-import { replicaClickup } from './produccion';
+import { conSteamboat, esGanada } from '../../web/src/cierres';
+import { nombresDeEmpresa, replicaClickup } from './produccion';
 import { controlAlGanar } from './facturar';
 import { agradecerReferido } from './referidos';
 import type { Ctx, ObjectType } from './env';
@@ -8,7 +9,10 @@ import { Meta, type Property, type Tag } from './meta';
 import { emitDealEvent } from './events';
 import { assertBuscarPedidos, esMarketing, esOperaciones, esVentas, ladoComercial, restringido, visibleSql } from './alcance';
 import { checkCreate, checkMove, requireCompany, stageAutomation, visiblePipelineIds } from './pipelines';
-import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola } from './relacion';
+import { RELACIONES, esProveedorSql, propagarRelacion, relacionSola, tieneRelacionSql } from './relacion';
+import { PROP_ANTERIORES, recalcularPropietarios } from './propietarios';
+import { likeContiene } from './like';
+import { assertCrearPedido } from './pedidosAMano';
 
 // Los registros nuevos arrancan en este id para no chocar con los ids de HubSpot que trae la migración
 // (los migrados conservan su id de HubSpot, así los links y los tableros siguen andando).
@@ -37,6 +41,7 @@ export interface RecordRow {
   updated_at: string;
   source: string;
   source_detail: string | null;
+  created_by?: number | null;
   archived: number;
 }
 
@@ -48,6 +53,7 @@ export interface CrmRecord {
   created_at: string;
   updated_at: string;
   archived: boolean;
+  created_by?: number | null;   // quien lo creó (borrarPropios.ts: puede borrar sus negocios y pedidos)
 }
 
 const FREE_MAIL = new Set([
@@ -122,8 +128,8 @@ export function telefonoBuscado(q: string): { sql: string; binds: string[] } | n
   if (digitos.length < 6) return null;
   const col = "COALESCE(r.telefonos, ' ' || r.phone || ' ')";
   const n = digitos.length >= 8 ? normPhone(digitos) ?? digitos : digitos;
-  if (n.length === 10) return { sql: `(${col} LIKE ? OR ${col} LIKE ?)`, binds: [`%${n}%`, `% ${n.slice(-8)} %`] };
-  return { sql: `${col} LIKE ?`, binds: [`%${n}%`] };
+  if (n.length === 10) return { sql: `(${col} LIKE ? OR ${col} LIKE ?)`, binds: [likeContiene(n), `% ${n.slice(-8)} %`] };
+  return { sql: `${col} LIKE ?`, binds: [likeContiene(n)] };
 }
 
 // Perfil de LinkedIn → "linkedin.com/in/<slug>" (sin protocolo, www, parámetros ni barra final; acentos decodificados).
@@ -190,12 +196,19 @@ const COMPUTED_SQL: Record<string, string> = {
 };
 
 const NUMERIC = new Set(['number', 'currency']);
+const ANTERIORES_SQL = `COALESCE(CAST(json_extract(r.props, '$.${PROP_ANTERIORES}') AS TEXT), '')`;
+const ANTERIOR_RECIENTE_SQL = `(SELECT u.name FROM users u WHERE u.id = CAST(substr(${ANTERIORES_SQL}, 1, instr(${ANTERIORES_SQL} || ';', ';') - 1) AS INTEGER))`;
 
 export async function sqlFor(meta: Meta, type: ObjectType, prop: string): Promise<{ expr: string; numeric: boolean }> {
   if (COLUMNS[prop]) return { expr: COLUMNS[prop], numeric: ['amount', 'hs_object_id', 'owner_id'].includes(prop) };
   if (type === 'contact' && prop === 'email') return { expr: 'r.email', numeric: false };
   if (type === 'company' && prop === 'domain') return { expr: 'r.domain', numeric: false };
   if (COMPUTED_SQL[prop]) return { expr: COMPUTED_SQL[prop], numeric: true };
+  // «Propietarios anteriores» (propietarios.ts): se ordena por el nombre del más reciente.
+  if ((type === 'contact' || type === 'company') && prop === PROP_ANTERIORES) return { expr: ANTERIOR_RECIENTE_SQL, numeric: false };
+  // «Proveedor de» es parte de «Relación» desde el 17/12/2026 (migración 0159): una vista guardada que ordena o agrupa por
+  // ella sigue andando.
+  if (type === 'company' && prop === 'proveedor_de') prop = 'tipo_de_relacion';
   const p = await meta.property(type, prop);
   if (!p) throw new HttpError(400, `La propiedad "${prop}" no existe en ${type}.`);
   const json = `json_extract(r.props, '$."${prop.replace(/"/g, '')}"')`;
@@ -222,10 +235,20 @@ export function rowToRecord(row: RecordRow): CrmRecord {
     created_at: row.created_at,
     updated_at: row.updated_at,
     archived: !!row.archived,
+    created_by: row.created_by ?? null,
   };
 }
 
 // ---------- Validación ----------
+
+// «PDV 31584», «31584», « 31 584 », «PEDVTASTP - 00031584», «PDV - 31584», «30.867» → 31584 / 30867. Se sacan los espacios (y
+// los puntos de miles) y vale el último número. Lo usan el N° de PDV de los negocios y la asociación con su pedido (vinculos.ts).
+export function numeroPdv(v: unknown): number | null {
+  const t = String(v ?? '').replace(/\s+/g, '').replace(/(\d)\.(?=\d{3}(?!\d))/g, '$1');
+  const m = t.match(/(\d{1,8})$/) ?? t.match(/(\d{1,8})/);
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
 
 function coerce(p: Property, raw: unknown): unknown {
   if (raw === null || raw === undefined || raw === '') return null;
@@ -297,6 +320,10 @@ export async function validateProps(meta: Meta, type: ObjectType, input: Props, 
     // El dominio de una empresa se guarda limpio, venga de donde venga (pantalla, importación, Claude): sin «https://», sin
     // «www.» y sin lo que sigue a la barra («https://go.illumin.com/» → «go.illumin.com»).
     if (type === 'company' && name === 'domain' && typeof out[name] === 'string') out[name] = normDomain(out[name]);
+    // El N° de PDV de un negocio se guarda solo como número (pedido de Rodrigo del 17/12/2026: «trimea espacios, basate en el
+    // número»), venga de la pantalla, la edición en lote, la charla o Claude: « PDV - 30 867 » → «30867». Así el pedido que llega
+    // después lo reconoce (vinculos.ts). Si no tiene número, queda vacío.
+    if (type === 'deal' && name === 'pdv_finnegans' && out[name] != null) { const n = numeroPdv(out[name]); out[name] = n ? String(n) : null; }
   }
   return { props: out, ignored };
 }
@@ -361,10 +388,13 @@ const quien = (ctx: Ctx) => (ctx.actor ? ctx.actor.userId : ctx.user.id);
 // Y con qué origen: por dónde lo hizo quien lo hizo afuera, si lo dice (el chofer, desde su app); si no, el del cambio.
 const origen = (ctx: Ctx) => ctx.actor?.via ?? ctx.source;
 
-// Estado del pedido: lo mueve ClickUp. A mano, las vendedoras y el backoffice lo mueven en la parte previa a la
-// producción: «Pedido confirmado», «$ Pendiente de Anticipo», «Pendiente Boceto Digital» y «Listo para producción», en
-// cualquier orden (también para atrás, si se equivocaron). Los administradores y las sincronizaciones lo pueden poner en
-// cualquiera. Las dos etapas del medio (pedido de Rodrigo del 10/11/2026) conservan los ids que tenían en HubSpot.
+// Estado del pedido. A mano, las vendedoras y el backoffice lo mueven en la parte previa a la producción: «Pedido
+// confirmado», «$ Pendiente de Anticipo», «Pendiente Boceto Digital» (en Corporate, «Pendiente de boceto u OC») y «Listo
+// para producción», en cualquier orden (también para atrás, si se equivocaron). Producción también, desde Pedidos, por si
+// la vendedora se cuelga (pedido de Rodrigo del 17/12/2026). De ahí en adelante no se mueve a mano: sale
+// de los estados de los productos en Producción (produccionhub.ts, etapaDesdeProduccion; criterio de Rodrigo del
+// 17/12/2026, para que no se desfase). Anular o desanular, solo administración. Los administradores y las
+// sincronizaciones lo pueden poner en cualquiera. Las dos etapas del medio (pedido de Rodrigo del 10/11/2026) conservan los ids que tenían en HubSpot.
 export const ORDER_CONFIRMED = '4b27b500-f031-4927-9811-68a0b525cbae';
 export const ORDER_ANTICIPO = '937ea84d-0a4f-4dcf-9028-3f9c2aafbf03';
 export const ORDER_BOCETO_DIGITAL = 'aa99e8d0-c1d5-4071-b915-d240bbb1aed9';
@@ -384,12 +414,16 @@ function checkOrderStage(ctx: Ctx, opts: { system?: boolean }, from: unknown, to
     throw new HttpError(400, `«$ Pendiente de Anticipo» es solo para Formas Shop y No Estrés (este pedido es de ${unidad}).`);
   }
   if (ctx.user.role === 'admin') return;
+  if (String(to) === ORDER_ANULADO || String(from) === ORDER_ANULADO) throw new HttpError(403, 'Solo administración anula o desanula pedidos.');
   if (ORDER_MANUAL.includes(String(from ?? ORDER_CONFIRMED)) && ORDER_MANUAL.includes(String(to))) return;
-  throw new HttpError(403, 'El estado del pedido lo mueve ClickUp. A mano solo se mueve antes de producción: «Pedido confirmado», «$ Pendiente de Anticipo», «Pendiente Boceto Digital» y «Listo para producción».');
+  throw new HttpError(403, 'Desde «Listo para producción» el estado del pedido sale de los estados de sus productos: cambialos en Producción y el pedido se acomoda solo. A mano (Ventas, Back office y Producción) se mueve solo antes de producción: «Pedido confirmado», «$ Pendiente de Anticipo» (Shop y No Estrés), «Pendiente Boceto Digital» (en Corporate, «Pendiente de boceto u OC») y «Listo para producción».');
 }
 
 export async function createRecord(db: D1Database, ctx: Ctx, type: ObjectType, input: Props, opts: { strict?: boolean; system?: boolean; skipDedupe?: boolean; id?: number; createdAt?: string } = {}) {
   const meta = new Meta(db);
+  // Los pedidos vienen de Finnegans (pedidosAMano.ts, 18/12/2026): a mano no se crean —pantalla, API, Claude, clonar ni
+  // importar—; los procesos automáticos (traer pedidos, lectura de Finnegans y de ClickUp) entran con `system`.
+  if (type === 'order' && !opts.system) await assertCrearPedido(db, ctx);
   const { props } = await validateProps(meta, type, input, opts);
   if (type === 'order' && props.hs_pipeline_stage != null) checkOrderStage(ctx, opts, ORDER_CONFIRMED, props.hs_pipeline_stage, props.unidad_de_negocio);
   // Obligatorias: las del sistema (nombre, pipeline, etapa…) siempre; las que se marcan en Configuración (como el «Canal de
@@ -491,13 +525,25 @@ export async function updateRecord(db: D1Database, ctx: Ctx, type: ObjectType, i
         stage_entered_at = ?, updated_at = ? WHERE id = ?`)
         .bind(c.name, JSON.stringify(next), c.owner_id, c.pipeline_id, c.stage_id, c.amount, next.closedate, ts, ts, id);
     }
+    if ((ctx.desdeConector || ctx.source === 'mcp') && !ctx.realUser && !ctx.actor && !opts.system &&
+        conSteamboat(ctx.user.email) && (c.owner_id == null || c.owner_id === ctx.user.id) &&
+        esGanada(st) && !esGanada(await meta.stage(current.dealstage as string))) {
+      // Antes del UPDATE en el mismo batch. Dos cierres simultáneos solo encuentran una vez la etapa anterior.
+      stmts.unshift(db.prepare(`INSERT INTO festejos_cierres (user_id, record_id, nombre, monto, moneda)
+        SELECT ?, id, ?, ?, ? FROM records WHERE id = ? AND stage_id IS ? AND archived = 0`)
+        .bind(ctx.user.id, c.name, c.amount, String(next.deal_currency_code ?? 'ARS'), id, row.stage_id));
+    }
   }
   // Mover de etapa un negocio o un pedido cuenta como actividad.
   if (stageMoved || changed.includes('hs_pipeline_stage')) stmts.push(tocarActividad(db, id, ts));
   await db.batch(stmts);
   if (changed.includes('owner_id')) await avisarAsignacion(db, ctx, c.owner_id, { recordId: id });
+  // Cambió el propietario de un contacto o empresa: quien lo tenía puede pasar a «Propietarios anteriores» (propietarios.ts).
+  if (changed.includes('owner_id') && (type === 'contact' || type === 'company')) await recalcularPropietarios(db, [id]);
   // La empresa cambió de tipo de relación: sus contactos lo siguen (relacion.ts).
   if (type === 'company' && changed.includes('tipo_de_relacion')) await propagarRelacion(db, ctx, id, current.tipo_de_relacion, next.tipo_de_relacion);
+  // Un solo nombre: el proveedor o impresor de Producción atado a esta empresa se llama como ella (produccion.ts).
+  if (type === 'company' && changed.includes('name')) await nombresDeEmpresa(db);
   // La vendedora pasó el pedido a «Listo para producción» (desde «Pedido confirmado», «$ Pendiente de Anticipo» o
   // «Pendiente Boceto Digital»): en ClickUp, el PDV pasa de «ingreso de pedido» a «pdv».
   // Producción sin ClickUp (produccionhub.ts): a cada vendedor del pedido, «artículos completos» cuando todo está listo para
@@ -567,6 +613,8 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
   const lp = JSON.parse(loser.props) as Props;
   const fill: Props = {};
   for (const [k, v] of Object.entries(lp)) if ((pp[k] == null || pp[k] === '') && v != null && v !== '') fill[k] = v;
+  // «Propietarios anteriores» se calcula con el historial del que queda (abajo), no se copia del duplicado.
+  delete fill[PROP_ANTERIORES];
   if (type === 'contact' && lp.email && pp.email && lp.email !== pp.email) {
     fill.hs_additional_emails = [pp.hs_additional_emails, lp.email].filter(Boolean).join(';');
   }
@@ -616,6 +664,7 @@ export async function mergeRecords(db: D1Database, ctx: Ctx, type: ObjectType, p
     if (Object.keys(known).length) await updateRecord(db, ctx, type, primaryId, known, { strict: false, system: true });
   }
   await refreshActivityDates(db, [primaryId]);
+  if (type === 'contact' || type === 'company') await recalcularPropietarios(db, [primaryId]);
   return getRow(db, primaryId);
 }
 
@@ -806,11 +855,37 @@ async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, bind
     if (type === 'company' && esOperaciones(ctx.user)) return '1';
     const want = (f.values ?? String(f.value ?? '').split(';')).map(String).filter((v) => (RELACIONES as readonly string[]).includes(v));
     if (!want.length) return '1';
-    binds.push(...want);
-    // «Proveedores» también trae las empresas con «Proveedor de» aunque su tipo sea cliente (relacion.ts, esProveedorSql).
-    const prov = type === 'company' && want.includes('proveedor') ? ` OR ${esProveedorSql('r')}` : '';
-    const cond = `(COALESCE(NULLIF(json_extract(r.props, '$.tipo_de_relacion'), ''), 'cliente') IN (${want.map(() => '?').join(', ')})${prov})`;
+    // Una empresa puede tener varias relaciones (relacion.ts): entra si tiene alguna de las elegidas.
+    const cond = `(${want.map((v) => tieneRelacionSql('r', v as (typeof RELACIONES)[number])).join(' OR ')})`;
     return ['neq', 'not_in'].includes(f.op) ? `NOT ${cond}` : cond;
+  }
+  // «Proveedor de» es parte de «Relación» desde el 17/12/2026 (migración 0159): las vistas guardadas y el conector que la
+  // filtran siguen andando (artículos = Proveedor, impresión = Impresor).
+  if (type === 'company' && f.prop === 'proveedor_de') {
+    if (f.op === 'known') return esProveedorSql('r');
+    if (f.op === 'unknown') return `NOT ${esProveedorSql('r')}`;
+    const mapa: Record<string, string> = { articulos: 'proveedor', impresion: 'impresor' };
+    const vs = (f.values ?? String(f.value ?? '').split(';')).map((v) => mapa[String(v)] ?? String(v));
+    return filterSql(meta, ctx, type, { ...f, prop: 'tipo_de_relacion', values: vs, value: undefined }, binds);
+  }
+  // «Relación» es de varias opciones («cliente;impresor»): igual, distinto, contiene o está en = tiene alguna de esas.
+  if ((type === 'company' || type === 'contact') && f.prop === 'tipo_de_relacion' && ['eq', 'neq', 'in', 'not_in', 'contains', 'not_contains'].includes(f.op)) {
+    const want = (f.values ?? String(f.value ?? '').split(';')).map(String).filter((v) => (RELACIONES as readonly string[]).includes(v));
+    const no = ['neq', 'not_in', 'not_contains'].includes(f.op);
+    if (!want.length) return no ? '1' : '0';
+    const cond = `(${want.map((v) => tieneRelacionSql('r', v as (typeof RELACIONES)[number])).join(' OR ')})`;
+    return no ? `NOT ${cond}` : cond;
+  }
+  // «Propietarios anteriores» (pedido de Rodrigo del 17/12/2026): su propio filtro, aparte de «Propietario». Es alguno de =
+  // alguno de esos lo tuvo antes; no es ninguno de = ninguno de esos. «Yo» vale como en «Propietario».
+  if ((type === 'contact' || type === 'company') && f.prop === PROP_ANTERIORES) {
+    if (f.op === 'known') return `${ANTERIORES_SQL} != ''`;
+    if (f.op === 'unknown') return `${ANTERIORES_SQL} = ''`;
+    const want = (f.values ?? String(f.value ?? '').split(';')).map((v) => (v === 'me' ? ctx.user.id : Number(v))).filter((n) => Number.isInteger(n) && n > 0);
+    const no = ['neq', 'not_in', 'not_contains'].includes(f.op);
+    if (!want.length) return no ? '1' : '0';
+    const cond = `(${want.map((n) => { binds.push(`;${n};`); return `instr(';' || ${ANTERIORES_SQL} || ';', ?) > 0`; }).join(' OR ')})`;
+    return no ? `NOT ${cond}` : cond;
   }
   if (f.prop === '__unidad') {
     const want = (f.values ?? String(f.value ?? '').split(';')).map(String).filter((k) => UNIDADES[k]);
@@ -845,8 +920,8 @@ async function filterSql(meta: Meta, ctx: Ctx, type: ObjectType, f: Filter, bind
   switch (f.op) {
     case 'eq': binds.push(val(f.value)); return `${expr} = ?`;
     case 'neq': binds.push(val(f.value)); return `(${expr} IS NULL OR ${expr} != ?)`;
-    case 'contains': binds.push(`%${f.value}%`); return `${expr} LIKE ?`;
-    case 'not_contains': binds.push(`%${f.value}%`); return `(${expr} IS NULL OR ${expr} NOT LIKE ?)`;
+    case 'contains': binds.push(likeContiene(f.value)); return `${expr} LIKE ?`;
+    case 'not_contains': binds.push(likeContiene(f.value)); return `(${expr} IS NULL OR ${expr} NOT LIKE ?)`;
     case 'in':
     case 'not_in': {
       const raw = f.values ?? String(f.value ?? '').split(';');
@@ -894,14 +969,14 @@ export async function buildWhere(meta: Meta, ctx: Ctx, type: ObjectType, params:
     // «José Gómez» y una empresa aparece por su razón social de Finnegans. El nombre y la empresa también van tal cual
     // para los registros que el cron todavía no completó (completarBusqueda).
     const parts = ['r.busqueda LIKE ?', 'r.name LIKE ?', 'r.email LIKE ?', 'r.domain LIKE ?', "json_extract(r.props, '$.company') LIKE ?"];
-    binds.push(`%${sinTildes(q)}%`, `%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`);
+    binds.push(likeContiene(sinTildes(q)), likeContiene(q), likeContiene(q), likeContiene(q), likeContiene(q));
     const tel = telefonoBuscado(q);
     if (tel) { parts.push(tel.sql); binds.push(...tel.binds); }
     if (/^\d+$/.test(q)) { parts.push('r.id = ?'); binds.push(Number(q)); }
     // Pedidos: también por el número de PDV («31644» o «PDV 31644»), aunque no esté en el nombre (los que vienen de
     // HubSpot se llaman como el negocio).
     const pdv = type === 'order' ? q.match(/^(?:pdv\s*)?(\d{3,})$/i)?.[1] : null;
-    if (pdv) { parts.push("CAST(json_extract(r.props, '$.pdv_finnegans') AS TEXT) LIKE ?"); binds.push(`%${pdv}%`); }
+    if (pdv) { parts.push("CAST(json_extract(r.props, '$.pdv_finnegans') AS TEXT) LIKE ?"); binds.push(likeContiene(pdv)); }
     where.push(`(${parts.join(' OR ')})`);
   }
   if (params.associatedWith) {

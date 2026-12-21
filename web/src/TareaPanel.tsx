@@ -4,6 +4,8 @@ import { http, qs, useMeta, useToast, fmtDate, fmtRelative, recordUrl, userOf, I
 import { Avatar, Drawer, Modal, MultiPick, useCierreAlta, RecordPicker, UserAvatar, toLocalInput, userOption } from './components';
 import { Cuerpo, Escribir, gifDe, textoPlano } from './pages/Conversacion';
 import { Select } from './Select';
+import { ContactarClientePanel, esTareaCliente } from './ContactarCliente';
+import { VinculosTarea } from './VinculosTarea';
 
 // Tareas en equipo, como en ClickUp y Asana (pedido de Rodrigo del 18/11/2026). Una tarea tiene un responsable principal
 // y colaboradores, se relaciona con pedidos, negocios, empresas y contactos (y aparece en la actividad y la conversación
@@ -205,9 +207,8 @@ export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () 
   const { meta } = useMeta();
   const toast = useToast();
   const [t, setT] = useState<Activity | null>(null);
-  const [relacionando, setRelacionando] = useState(false);
   const cargar = useCallback(() => http<Activity>('GET', `/tasks/${id}`).then(setT).catch((e) => { toast((e as Error).message, true); onClose(); }), [id]);   // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { setT(null); setRelacionando(false); cargar(); }, [cargar]);
+  useEffect(() => { setT(null); cargar(); }, [cargar]);
   const guardar = async (patch: Record<string, unknown>) => {
     if (!t) return;
     const antes = t;
@@ -221,13 +222,6 @@ export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () 
     setT({ ...t, colaboradores: ids });
     try { const r = await http<{ colaboradores: number[] }>('PUT', `/tasks/${id}/colaboradores`, { colaboradores: ids }); setT((x) => (x ? { ...x, colaboradores: r.colaboradores } : x)); onChange?.(); }
     catch (e) { setT(antes); toast((e as Error).message, true); }
-  };
-  const relacionar = async (recordId: number) => {
-    setRelacionando(false);
-    try { await http('PATCH', `/activities/${id}`, { links: [recordId] }); await cargar(); onChange?.(); } catch (e) { toast((e as Error).message, true); }
-  };
-  const quitarRelacion = async (recordId: number) => {
-    try { await http('DELETE', `/activities/${id}/links/${recordId}`); await cargar(); onChange?.(); } catch (e) { toast((e as Error).message, true); }
   };
   const borrar = async () => {
     if (!confirm('¿Borrar esta tarea? Se borra también de la actividad de los registros relacionados.')) return;
@@ -282,13 +276,9 @@ export function TareaPanel({ id, onClose, onChange }: { id: number; onClose: () 
             <dt>Tipo</dt>
             <dd><Select className="input" value={t.task_type ?? 'todo'} onChange={(e) => guardar({ task_type: e.target.value })} aria-label="Tipo">
               {Object.entries(TIPOS).map(([k, l]) => <option key={k} value={k}>{l}</option>)}</Select></dd>
-            <dt>Relacionada con</dt>
-            <dd className="tarea-rels">
-              {t.links.map((l) => <ChipRelacion key={l.id} l={l} onQuitar={() => quitarRelacion(l.id)} />)}
-              {!relacionando && <button type="button" className="btn ghost sm" onClick={() => setRelacionando(true)}><Icon name="plus" size={13} />Relacionar</button>}
-            </dd>
           </dl>
-          {relacionando && <Relacionar excluir={t.links.map((l) => l.id)} onPick={(l) => relacionar(l.id)} onCancel={() => setRelacionando(false)} />}
+          {esTareaCliente(t) && <ContactarClientePanel key={`${t.id}-${t.links.map((l) => l.id).join(',')}-${t.meta?.escribir_a ?? ''}`} id={t.id} />}
+          <VinculosTarea id={t.id} onChange={() => { cargar(); onChange?.(); }} />
           <div>
             <h3>Descripción</h3>
             <textarea key={`b${t.id}`} className="input tarea-desc" rows={3} placeholder="Qué hay que hacer, links, datos…" defaultValue={t.body}
@@ -318,8 +308,10 @@ export function NuevaTarea({ onClose, onCreated, inicial }: { onClose: () => voi
     if (!f.subject.trim()) { toast('La tarea necesita un título', true); return; }
     setBusy(true);
     try {
-      const t = await http<Activity>('POST', '/activities', { ...f, type: 'task', links: rels.map((r) => r.id), colaboradores: cols.map(Number) });
-      toast('Tarea creada');
+      // Con un pedido, negocio o empresa y sin contacto, el Hub suma su contacto (tareaVinculos.ts) para poder escribirle.
+      const t = await http<Activity>('POST', '/activities', { ...f, type: 'task', links: rels.map((r) => r.id), colaboradores: cols.map(Number), sumar_contacto: true });
+      const sumado = t.links?.find((l) => l.type === 'contact' && !rels.some((r) => r.id === l.id));
+      toast(sumado ? `Tarea creada. Se sumó a ${sumado.name} (contacto)` : 'Tarea creada');
       onCreated(t);
     } catch (e) { toast((e as Error).message, true); } finally { setBusy(false); }
   };

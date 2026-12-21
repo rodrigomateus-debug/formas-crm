@@ -7,6 +7,11 @@ se edita desde ahí.
 
 ## Cómo se trabaja: de a poco, con ClickUp como fuente de verdad
 
+> **Desde el 10/12/2026 la réplica a ClickUp está apagada** y el Hub es la fuente de Producción. El 18/12/2026 se sacó
+> el botón «Qué se edita acá» (pedido de Rodrigo: ya no se usa ClickUp): la réplica no se vuelve a prender ni desde la
+> pantalla ni desde el conector (`PUT /produccion/config` con `replica_clickup: true` da 409; solo en local, para las
+> pruebas). El código de ClickUp sigue estando. Lo que sigue en esta sección es cómo era antes.
+
 - **Arranca con Formas Shop.** Ceci trabaja los PDV del Shop desde el CRM; si anda bien, se suma Corporate. Las
   unidades que se editan desde el CRM las elige un administrador («Qué se edita acá», arriba a la derecha de la
   pantalla; settings `produccion`, por defecto `["FORMAS SHOP"]`). Las otras se ven igual, pero se siguen editando en
@@ -224,8 +229,22 @@ contaban como artículo y dejaban el PDV en «Entregado parcial» por un adicion
 
 ## Proveedores e impresores: empresas del CRM
 
-Las opciones de los desplegables PROVEEDOR e IMPRESOR de ClickUp quedan atadas a empresas con tipo de relación
-«Proveedor» y la propiedad nueva **«Proveedor de»** (Artículos, Impresión o las dos). Están en la tabla
+**Un solo nombre y mail para Producción (17/12/2026, pedido de Rodrigo).** La opción atada a una empresa se llama como
+la empresa (migración 0163 y `nombresDeEmpresa` en `produccion.ts`). Se actualiza al atarla, al combinar empresas y al
+cambiarle el nombre a la empresa. El nombre que tenía antes queda en `nombre_origen`, así si alguien lo vuelve a escribir
+(«Dimilito») se reconoce como el mismo. La empresa tiene **«Mail para Producción»** (`mail_produccion`): el mail al
+impresor va ahí y, si no tiene, al primer contacto con mail y después al mail de la empresa (`mailDeEmpresaSql`). Se
+cambia en la ficha o en la pantalla «Proveedores e impresores» (Producción y admin, `PUT /api/produccion/opciones/mail`,
+conector `produccion_mail_proveedor`).
+
+**Agregar eligiendo una empresa (17/12/2026, pedido de Rodrigo).** Si lo escrito no encuentra ningún proveedor o
+impresor de la lista, el desplegable (`sugerir` de `Select.tsx`), el celular y la pantalla ofrecen las empresas del Hub
+(`buscarEmpresasParaOpcion`: por palabras sin tildes ni forma societaria y por CUIT; primero las que se llaman igual y las
+que ya son de Producción). Elegir una manda `company_id` a `POST /api/produccion/opciones` (`agregarDesdeEmpresa`): si
+esa empresa ya tiene opción en ese campo devuelve esa; si no, crea la opción atada a ella y le suma la relación.
+
+Las opciones de los desplegables PROVEEDOR e IMPRESOR de ClickUp quedan atadas a empresas con «Relación» Proveedor,
+Impresor o las dos (antes del 17/12/2026 era la propiedad «Proveedor de»; migración 0159). Están en la tabla
 `produccion_opciones` y se arman con `vincularOpciones` en cada sincronización, de a pocas por vez:
 
 1. Las repetidas van a la misma empresa: mismo nombre sin forma societaria, signos ni espacios («FYR SA» y «FYRSA»,
@@ -323,6 +342,24 @@ Ahora (`src/worker/produccionAvisos.ts`):
 - **Quién**: solo el perfil Producción (no Logística, comerciales ni administradores, salvo que tengan perfil Producción).
 - **Conector**: `produccion_avisos_nuevos` (administradores) los manda ya; lo que llegó se ve con `notificaciones`.
 
+## Responsable automático al pasar a Listo (18/12/2026)
+
+Pedido de Rodrigo: que ningún pedido listo para producción quede sin responsable (`src/worker/produccionAsignar.ts`).
+
+- Cuando un pedido llega a «Listo para producción», su PDV y sus productos abiertos sin nadie (sin los servicios) quedan
+  asignados a la persona de Producción de su unidad. De entrada: Formas Shop, NoEstres y Mercado Libre a Cecilia;
+  Corporate a Soledad (`settings.produccion_asignar`, migración 0171).
+- **Una vez por PDV** (tabla `produccion_auto_asignado`): si después lo reasignan o le sacan la asignación, no se vuelve a
+  pisar, ni si el pedido vuelve a una etapa anterior y otra vez a Listo. Si el PDV ya tenía a alguien, no se toca.
+- Sale enseguida al cambiar la etapa (pantalla o Claude), cuando el Hub arma el PDV de un pedido que ya estaba listo
+  (`crearPdvsDelHub`) y en la corrida de cada 10 minutos. Vale para Listo o más adelante (sin anulados ni entregados).
+- Lo que ya estaba en Listo o más adelante antes de publicarse no se toca solo: Configuración → Integraciones →
+  «Producción: responsable automático» lo lista y «Completar los que faltan» (administradores) lo asigna.
+- **Quién**: ver y cambiar a quién va cada unidad, Producción y administradores (en la pantalla, solo administradores
+  porque Configuración es de ellos; Producción por Claude). Completar los de antes, solo administradores. El
+  responsable tiene que tener perfil Producción y estar en la lista del «Asignado».
+- **Conector**: `produccion_asignar` (mirar), `produccion_asignar_guardar` y `produccion_asignar_completar` (administradores).
+
 ## Cómo está hecho
 
 | Qué | Dónde |
@@ -340,7 +377,6 @@ hay que actualizarlo ahí. Para leer, también se reconoce por el nombre.
 ## Lo que sigue
 
 - El calendario ya está: es la pestaña Cronograma ([CRONOGRAMA.md](CRONOGRAMA.md)).
-- Si se suma Corporate: tildarlo en «Qué se edita acá».
 
 ## Vistas, filtros por columna y fechas
 

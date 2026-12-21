@@ -1,0 +1,274 @@
+/* Prioridades (web/prioridades). Mismo Design System que el Hub: los tokens de abajo son copia de web/src/styles.css
+   (si cambian allá, copiarlos de nuevo; el oscuro de acá es «Grafito», propio de Prioridades) y las clases .btn, .tag y .panel siguen las del Hub, a tamaño de dedo. */
+
+:root, [data-theme="light"] {
+  color-scheme: light;
+  --formas-navy: #000085; --formas-navy-ink: #00006a; --formas-green: #8cc63f; --formas-lime: #8ee021; --formas-black: #1c1c1c;
+  --ui-canvas: #f4f5f9; --ui-surface: #ffffff; --ui-surface-sunken: #eef0f5; --ui-surface-navy: #000085; --ui-surface-navy-2: #0d0d99;
+  --ui-line: #e3e6ee; --ui-line-strong: #c7cbd8;
+  --ui-ink: #12143a; --ui-ink-2: #4b4f6b; --ui-ink-3: #8a8fa8;
+  --ui-ink-on-navy: rgba(255, 255, 255, .68); --ui-ink-on-navy-strong: #fff; --ui-line-on-navy: rgba(255, 255, 255, .12);
+  --ui-positive: #399f4a; --ui-positive-soft: #e6f5e9; --ui-positive-ink: #2b7a39;
+  --ui-warning: #c7861a; --ui-warning-soft: #fbf1dc; --ui-warning-ink: #8a5b0f;
+  --ui-negative: #c9403a; --ui-negative-soft: #fbe7e5; --ui-negative-ink: #a1312c; --ui-negative-hover: #a83530;
+  --ui-info: #2f6fb7; --ui-info-soft: #e4eefa; --ui-info-ink: #24578f;
+  --viz-1: #000085; --viz-2: #8cc63f; --viz-3: #65a7dd; --viz-4: #c7cbd8; --viz-grid: #e9ebf2;
+  --accent: #000085; --accent-hover: #00006a; --on-accent: #fff; --accent-ink: #000085; --accent-soft: rgba(0, 0, 133, .08); --seleccion: rgba(0, 0, 133, .24);
+  --on-negative: #fff; --focus-ring: #000085; --ui-focus-ring: 0 0 0 3px rgba(0, 0, 133, .18);
+  --toast-bg: #12143a; --toast-ink: #fff; --toast-ink-2: rgba(255, 255, 255, .74);
+  /* Propios del CRM, sobre los del DS. ui-ink-3 queda en 3:1 en claro: sirve para marcas (puntos, íconos); para texto
+     secundario se usa --text-3, que pasa 4,5:1. */
+  --text-3: #656b85;
+  --ok-fill: #2b7a39; --on-ok-fill: #fff;
+  --row-hover: var(--ui-canvas); --row-sel: #ececf8;
+  --image-well: #ffffff;
+  --scroll-thumb: #c3c7d4; --scroll-thumb-hover: #9aa0b4;
+  --scrim: rgba(18, 20, 58, .32);
+  --shadow-pop: 0 0 0 1px var(--ui-line), 0 8px 20px -8px rgba(18, 20, 58, .18);
+  --shadow-float: 0 8px 24px rgba(18, 20, 58, .18);
+  /* Unidades de negocio: cada una con su color, también en oscuro y alto contraste. */
+  --u-shop: #17703d; --u-shop-bg: #e3f5e9; --u-shop-line: #a8dcb8;
+  --u-corp: #1e40af; --u-corp-bg: #e6edff; --u-corp-line: #b3c5f5;
+  --u-ne: #b4410c; --u-ne-bg: #fff0e4; --u-ne-line: #f6c39d;
+
+  --font: 'Poppins', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --sidebar-w: 248px; --topbar-h: 56px; --gutter: 28px; --control-h: 36px; --control-h-sm: 30px;
+  --r-panel: 10px; --r-control: 6px; --r-pill: 999px;
+  --ease: cubic-bezier(.4, 0, .2, 1); --ease-out: cubic-bezier(.2, 0, 0, 1);
+  --dur-fast: 120ms; --dur: 160ms; --dur-slow: 240ms; --dur-emphasis: 360ms;
+}
+[data-theme="dark"] {
+  /* Grafito (elegido por Ro el 20/12/2026): gris neutro en vez del azul del Hub y verdes/rojos más apagados. Solo en Prioridades. */
+  color-scheme: dark;
+  --ui-canvas: #101113; --ui-surface: #1a1b1e; --ui-surface-sunken: #232428; --ui-surface-navy: #06062e; --ui-surface-navy-2: #12125a;
+  --ui-line: #2c2e33; --ui-line-strong: #5d6068;
+  --ui-ink: #f2f2f3; --ui-ink-2: #b4b6bc; --ui-ink-3: #8d9098;
+  --ui-ink-on-navy: rgba(255, 255, 255, .72); --ui-line-on-navy: rgba(255, 255, 255, .10);
+  --ui-positive: #7ccf8c; --ui-positive-soft: #1f2a22; --ui-positive-ink: #9bd9a7;
+  --ui-warning: #e3b467; --ui-warning-soft: #2d281d; --ui-warning-ink: #e8c487;
+  --ui-negative: #f08a82; --ui-negative-soft: #2e2020; --ui-negative-ink: #f3a39c; --ui-negative-hover: #ff9c95;
+  --ui-info: #7fb2f0; --ui-info-soft: #12263f; --ui-info-ink: #9cc4f5;
+  --viz-1: #9aa2ff; --viz-2: #8cc63f; --viz-3: #65a7dd; --viz-4: #4b4f6b; --viz-grid: #23263f;
+  --accent: #8cc63f; --accent-hover: #8ee021; --on-accent: #1c1c1c; --accent-ink: #a9b0ff; --accent-soft: rgba(169, 176, 255, .14); --seleccion: rgba(169, 176, 255, .42);
+  --on-negative: #2a0705; --focus-ring: #c4c9ff; --ui-focus-ring: 0 0 0 3px rgba(169, 176, 255, .28);
+  --toast-bg: #eef0ff; --toast-ink: #12143a; --toast-ink-2: #3e4262;
+  --text-3: #8d9098;
+  --ok-fill: #6fd07f; --on-ok-fill: #0b0c19;
+  --row-hover: #1f2023; --row-sel: #26272b;
+  --image-well: #ffffff;
+  --scroll-thumb: #3a3e63; --scroll-thumb-hover: #555a87;
+  --scrim: rgba(0, 0, 0, .55);
+  --shadow-pop: 0 0 0 1px var(--ui-line), 0 12px 28px -8px rgba(0, 0, 0, .6);
+  --shadow-float: 0 10px 28px rgba(0, 0, 0, .5);
+  --u-shop: #8fe09c; --u-shop-bg: #13301d; --u-shop-line: #2c5a38;
+  --u-corp: #a9b9ff; --u-corp-bg: #172048; --u-corp-line: #34418a;
+  --u-ne: #ffb383; --u-ne-bg: #3a1f0f; --u-ne-line: #6b3a1c;
+}
+[data-theme="contrast"] {
+  color-scheme: light;
+  --ui-canvas: #ffffff; --ui-surface: #ffffff; --ui-surface-sunken: #eef0f5; --ui-surface-navy: #00004f; --ui-surface-navy-2: #00006a;
+  --ui-line: #6e7290; --ui-line-strong: #3d4160;
+  --ui-ink: #0b0c24; --ui-ink-2: #272a45; --ui-ink-3: #3d4160;
+  --ui-ink-on-navy: #ffffff; --ui-line-on-navy: rgba(255, 255, 255, .5);
+  --ui-positive: #1c6a2a; --ui-positive-ink: #145220; --ui-warning: #7a4f00; --ui-warning-ink: #5c3b00;
+  --ui-negative: #a3231d; --ui-negative-ink: #7d1712; --ui-negative-hover: #7d1712; --ui-info: #1a4f8f; --ui-info-ink: #123b6b;
+  --viz-1: #000085; --viz-2: #1c6a2a; --viz-3: #1a4f8f; --viz-4: #6e7290; --viz-grid: #c7cbd8;
+  --accent: #00006a; --accent-hover: #00004f; --on-accent: #fff; --accent-ink: #00006a; --accent-soft: rgba(0, 0, 106, .12); --seleccion: rgba(0, 0, 106, .3);
+  --on-negative: #fff; --focus-ring: #000000; --ui-focus-ring: 0 0 0 2px #000000;
+  --toast-bg: #000000; --toast-ink: #fff; --toast-ink-2: #fff;
+  --text-3: #3d4160;
+  --ok-fill: #145220; --on-ok-fill: #fff;
+  --row-hover: #eef0f5; --row-sel: #e2e2f2;
+  --scroll-thumb: #6e7290; --scroll-thumb-hover: #3d4160;
+  --scrim: rgba(0, 0, 0, .5);
+  --shadow-pop: 0 0 0 1px var(--ui-line-strong), 0 8px 20px -8px rgba(0, 0, 0, .3);
+  --u-shop: #145220; --u-shop-bg: #e3f5e9; --u-shop-line: #145220;
+  --u-corp: #1a2f8f; --u-corp-bg: #e6edff; --u-corp-line: #1a2f8f;
+  --u-ne: #8a3008; --u-ne-bg: #fff0e4; --u-ne-line: #8a3008;
+}
+/* Nombres que ya usaba el CRM, apuntando a los del DS. */
+:root {
+  --canvas: var(--ui-canvas); --surface: var(--ui-surface); --sunken: var(--ui-surface-sunken);
+  --ink: var(--ui-ink); --ink-2: var(--ui-ink-2); --ink-3: var(--text-3);
+  --line: var(--ui-line); --line-strong: var(--ui-line-strong);
+  --ok: var(--ui-positive-ink); --ok-soft: var(--ui-positive-soft); --warn: var(--ui-warning-ink); --warn-soft: var(--ui-warning-soft);
+  --bad: var(--ui-negative-ink); --bad-soft: var(--ui-negative-soft); --info: var(--ui-info-ink); --info-soft: var(--ui-info-soft);
+  --navy: var(--accent-ink);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { margin: 0; background: var(--ui-canvas); color: var(--ui-ink); font: 14px/1.45 var(--font); -webkit-font-smoothing: antialiased; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: none; box-shadow: var(--ui-focus-ring); }
+
+.app { max-width: 560px; margin: 0 auto; min-height: 100vh; min-height: 100dvh; padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
+
+.barra {
+  position: sticky; top: 0; z-index: 5; display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  padding: calc(12px + env(safe-area-inset-top)) 16px 12px; background: var(--ui-canvas);
+}
+.barra h1 { margin: 0; font-size: 17px; font-weight: 600; }
+.barra .fecha { font-size: 13px; color: var(--text-3); }
+
+.lista { padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.barra > * { min-width: 0; }
+.barra-extra { width: 100%; }
+.barra-extra:empty { display: none; }
+.barra { flex-wrap: wrap; }
+.pestanas { display: flex; gap: 4px; width: 100%; padding: 4px; border-radius: 10px; background: var(--ui-surface-sunken); }
+.pestanas button { flex: 1; min-height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--ui-ink-2); font: inherit; font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.pestanas button.activa { background: var(--ui-surface); color: var(--ui-ink); font-weight: 600; }
+.pestanas .cuenta { font-size: 12px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--ui-canvas); color: var(--ui-ink-2); }
+.pestanas.unidades { margin: 0; }
+.pestanas.unidades button { font-size: 13px; min-width: 0; padding: 0 4px; }
+.fila-monto small { color: var(--ui-ink-2); font-size: 12px; }
+.montos { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.montos > li { min-width: 0; }
+.item .meta { min-width: 0; flex-wrap: wrap; }
+.item .meta .tipo + .tipo { margin-left: auto; }
+.item .detalle, .item .sugerencia { overflow-wrap: anywhere; }
+.fila-monto { width: 100%; min-height: 40px; display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 6px 0; border: 0; border-top: 1px solid var(--ui-line); background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; }
+.fila-monto span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fila-monto b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pie { margin: 4px 4px 16px; font-size: 12px; color: var(--text-3); }
+.estado { padding: 40px 16px; text-align: center; color: var(--text-3); display: grid; gap: 12px; justify-items: center; }
+
+.panel { background: var(--ui-surface); border-radius: var(--r-panel); }
+.item { padding: 12px 14px 14px; }
+.item .meta { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.item .tipo { font-size: 12px; color: var(--text-3); }
+.item h2 { margin: 0; font-size: 15px; line-height: 1.35; font-weight: 600; overflow-wrap: anywhere; }
+.item .detalle { margin: 2px 0 0; font-size: 13px; color: var(--ui-ink-2); }
+.item .deduccion { margin: 8px 0 0; font-size: 13px; color: var(--ui-ink); }
+.item .sugerencia { margin: 2px 0 0; font-size: 13px; color: var(--ui-ink-2); }
+.item .acciones { display: flex; gap: 8px; margin-top: 12px; }
+.item .acciones .btn { flex: 1 1 0; min-width: 0; }
+.item .acciones .btn.ghost { flex: 0 0 auto; }
+.item .acciones + .acciones { margin-top: 8px; }
+.item .livianas { display: flex; gap: 4px; margin: 4px -10px -6px; }
+.item .livianas .btn { height: 36px; font-size: 13px; padding: 0 10px; }
+
+.tag { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border-radius: var(--r-pill); font-size: 12px; font-weight: 500;
+  line-height: 1; white-space: nowrap; background: var(--ui-surface-sunken); color: var(--ui-ink-2); }
+.tag.ok::before, .tag.bad::before, .tag.warn::before { content: ''; width: 6px; height: 6px; border-radius: 3px; background: var(--dot); flex: none; }
+.tag.ok { background: var(--ui-positive-soft); color: var(--ui-positive-ink); --dot: var(--ui-positive); }
+.tag.bad { background: var(--ui-negative-soft); color: var(--ui-negative-ink); --dot: var(--ui-negative); }
+.tag.warn { background: var(--ui-warning-soft); color: var(--ui-warning-ink); --dot: var(--ui-warning); }
+
+/* Botones del Hub (docs/BOTONES.md), con alto de 44 px para el dedo. */
+.btn { height: 44px; padding: 0 14px; border-radius: var(--r-control); border: 1px solid var(--ui-line-strong); background: var(--ui-surface); color: var(--ui-ink);
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap; font-size: 14px; font-weight: 500; line-height: 1;
+  transition: background var(--dur-fast) var(--ease-out); }
+.btn:hover { background: var(--ui-surface-sunken); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-hover); }
+.btn.suave { border-color: transparent; background: var(--ui-surface-sunken); }
+.btn.suave:hover { background: var(--ui-line); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--ui-ink-2); }
+.btn.ghost:hover { background: var(--ui-surface-sunken); color: var(--ui-ink); }
+
+.velo { position: fixed; inset: 0; background: var(--scrim); display: flex; align-items: flex-end; justify-content: center; z-index: 20; }
+.hoja { width: 100%; max-width: 560px; background: var(--ui-surface); border-radius: var(--r-panel) var(--r-panel) 0 0;
+  padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); display: grid; gap: 12px; }
+.hoja h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.hoja .fila { display: flex; gap: 8px; }
+.hoja .fila > * { flex: 1 1 0; }
+.hoja .detalle { margin: -8px 0 0; font-size: 13px; color: var(--ui-ink-2); }
+.hoja .error { margin: 0; font-size: 13px; color: var(--ui-negative-ink); }
+.hoja textarea { padding: 10px 12px; border-radius: var(--r-control); border: 0; background: var(--ui-surface-sunken); resize: vertical; font: inherit; line-height: 1.45; }
+.hoja input { height: 44px; padding: 0 12px; border-radius: var(--r-control); border: 0; background: var(--ui-surface-sunken); min-width: 0; }
+
+.toast { position: fixed; left: 50%; bottom: calc(20px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 30;
+  width: max-content; max-width: calc(100% - 32px); padding: 12px 16px; border-radius: var(--r-panel);
+  background: var(--toast-bg); color: var(--toast-ink); box-shadow: var(--shadow-float); font-size: 13px; }
+.toast.err { background: var(--ui-negative); color: var(--on-negative); }
+
+/* Plata (Plata.tsx), forma «barra de ritmo» elegida por Ro el 20/12/2026: números grandes y abreviados, barra contra el
+   objetivo con la marca de dónde tendría que ir hoy. */
+.plata .fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-width: 0; }
+.plata .fila.base { align-items: baseline; }
+.plata .fila > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plata .fila-der { display: inline-flex; align-items: center; gap: 8px; flex: none; }
+.plata .rotulo { font-size: 13px; color: var(--text-3); }
+.plata .num { padding: 0; border: 0; background: none; color: var(--ui-ink); font: inherit; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: left; cursor: pointer; }
+.plata .num.grande { display: block; font-size: 34px; line-height: 1.15; font-weight: 700; letter-spacing: -0.01em; margin-top: 2px; }
+.plata .num.mediano { display: block; font-size: 24px; line-height: 1.2; font-weight: 700; margin-top: 4px; }
+.plata .num.chico { font-size: inherit; font-weight: 600; color: inherit; }
+.plata .fila.base .num.grande { margin-top: 2px; }
+.tag.sin-punto::before { display: none; }
+.plata .tag { flex: none; font-variant-numeric: tabular-nums; }
+.plata .bullet { position: relative; height: 12px; margin: 12px 0 6px; border-radius: 6px; background: var(--ui-surface-sunken); }
+.plata .bullet.fina { height: 8px; margin: 6px 0 0; }
+.plata .bullet i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--ui-ink-2); }
+.plata .bullet u { position: absolute; inset: 0 auto 0 0; border-radius: inherit; border: 1px dashed var(--ui-line-strong); }
+.plata .bullet em { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ui-ink); border-radius: 1px; }
+.plata .fila.detalle { font-size: 12px; flex-wrap: wrap; row-gap: 2px; }
+.plata .fila.detalle > span:first-child { white-space: normal; }
+.plata .grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
+.plata .grid2 > .item { min-width: 0; }
+.plata .tocable { cursor: pointer; }
+.plata .comparar { padding: 8px 0 0; }
+.plata .comparar + .comparar { margin-top: 6px; border-top: 1px solid var(--ui-line); }
+.plata .comparar .fila > span:first-child { font-size: 15px; color: var(--ui-ink); }
+.plata .comparar .fila .num { font-size: 17px; }
+.plata .nota { margin: 10px 0 0; font-size: 12px; color: var(--text-3); }
+.plata .vendedora { margin-top: 10px; font-size: 15px; }
+.plata .vendedora .num { font-size: 15px; }
+.plata .mini { height: 6px; margin-top: 6px; border-radius: 3px; background: var(--ui-surface-sunken); overflow: hidden; }
+.plata .mini i { display: block; height: 100%; border-radius: inherit; background: var(--ui-ink-3); }
+.plata .unidad-fila { display: block; width: 100%; margin-top: 12px; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: 15px; text-align: left; cursor: pointer; }
+.plata .unidad-fila small { color: var(--text-3); font-size: 13px; }
+.plata .unidad-fila .detalle { display: block; margin-top: 2px; }
+.plata .total-fila { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--ui-line); font-size: 15px; }
+.plata .moneda { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 2px; }
+.plata .segmento { display: inline-flex; padding: 3px; gap: 2px; border-radius: 8px; background: var(--ui-surface-sunken); }
+.plata .segmento button { height: 30px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--ui-ink-2); font: inherit; font-size: 13px; font-weight: 500; }
+.plata .segmento button[aria-pressed="true"] { background: var(--ui-surface); color: var(--ui-ink); font-weight: 600; }
+.plata .moneda .detalle { font-size: 12px; color: var(--text-3); }
+
+/* En el iPhone la pantalla se corría de costado (21/12, captura de Ro): una opción larga («Contestarle que el admin sos vos y
+   que está todo bien») no cortaba renglón y ensanchaba la página. Los botones de las tarjetas bajan de renglón y, si no entran
+   de a dos, van uno abajo del otro; y por las dudas nada puede correr la página de costado. */
+html, body { overflow-x: clip; }
+.item .acciones { flex-wrap: wrap; }
+.item .acciones .btn { flex: 1 1 calc(50% - 4px); height: auto; min-height: 44px; padding: 10px 14px; white-space: normal; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
+.item .acciones .btn.ghost { flex: 0 0 auto; }
+.item h2, .item .detalle, .item .deduccion, .item .sugerencia { overflow-wrap: anywhere; }
+/* Íconos de los botones (iconos.tsx, pedido de Ro del 21/12/2026): el de Claude cuando lo hace Claude, y uno por lo que hace
+   cada botón. No se achican al lado de un texto largo. */
+.btn .icono { flex-shrink: 0; }
+.item .livianas .btn .icono { width: 16px; height: 16px; }
+
+/* Lo que se le pasa a Claude (opción A elegida por Ro el 21/12/2026): la tarjeta queda como renglón en su lugar, con quién lo
+   hace, cuándo y «Deshacer». Al tocar, el destello gira una vez y se asienta, un anillo se abre desde él y el renglón
+   baja a su lugar con un tinte que se apaga. Con movimiento reducido, nada se mueve. */
+.pasado { display: flex; align-items: center; gap: 12px; padding: 12px 10px 12px 14px; }
+.pasado .txt, .en-manos .txt { flex: 1; min-width: 0; }
+.pasado b { display: block; font-size: 14px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.pasado small, .en-manos small { display: block; margin-top: 2px; font-size: 13px; color: var(--ui-ink-2); overflow-wrap: anywhere; }
+.pasado .btn.ghost { flex: none; height: 40px; padding: 0 8px; font-size: 13px; }
+.chispa { position: relative; width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 50%;
+  background: var(--accent-soft); color: var(--accent-ink); }
+.chispa .icono { width: 20px; height: 20px; }
+@media (prefers-reduced-motion: no-preference) {
+  .pasado.vuela { animation: pasado-entra 520ms var(--ease-out); }
+  .pasado.vuela .chispa .icono { animation: chispa-gira 650ms var(--ease-out); }
+  .pasado.vuela .chispa::after { content: ''; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent-ink);
+    animation: chispa-anillo 650ms var(--ease-out) forwards; }
+}
+@keyframes pasado-entra { from { opacity: .35; transform: translateY(-8px); background: var(--accent-soft); } 60% { background: var(--accent-soft); } to { opacity: 1; transform: none; } }
+@keyframes chispa-gira { from { transform: rotate(-200deg) scale(1.7); } 60% { transform: rotate(15deg) scale(.95); } to { transform: none; } }
+@keyframes chispa-anillo { from { transform: scale(.6); opacity: .7; } to { transform: scale(1.9); opacity: 0; } }
+
+/* «En manos de Claude», abajo de la lista: en curso con el destello y «Deshacer»; lo terminado hoy, con la tilde y qué hizo. */
+.en-manos { margin-top: 8px; }
+.en-manos .rotulo { display: flex; justify-content: space-between; padding: 0 4px 6px; font-size: 13px; color: var(--text-3); }
+.en-manos .renglon { display: flex; align-items: flex-start; gap: 10px; padding: 10px 10px 10px 14px; }
+.en-manos .renglon + .renglon { border-top: 1px solid var(--ui-line); }
+.en-manos .marca { padding-top: 2px; color: var(--accent-ink); }
+.en-manos .renglon.listo .marca { color: var(--ui-positive-ink); }
+.en-manos a, .en-manos .txt > span { font-size: 14px; color: var(--ui-ink); text-decoration: none; overflow-wrap: anywhere; }
+.en-manos .btn.ghost { flex: none; height: 36px; padding: 0 8px; font-size: 13px; }
+.en-manos .tag { flex: none; margin-top: 2px; }

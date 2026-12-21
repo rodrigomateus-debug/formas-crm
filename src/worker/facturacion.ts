@@ -2,7 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Meta } from './meta';
 import { getRow, updateRecord } from './records';
-import { assertVisible, atiende, esBackoffice, esSuyo, tienePerfil } from './alcance';
+import { assertVisible, atiende, esBackoffice, esSuyo, suyoSql, tienePerfil } from './alcance';
 import { esSuperadmin } from './auth';
 import { createActivity } from './activities';
 import { completarFacturaEmitida } from './finnegans';
@@ -250,7 +250,7 @@ async function quienesAprueban(env: Env) {
     .bind(env.ADMIN_EMAIL ?? '').all<User>();
   return results.filter((u) => apruebaFacturas(env, u)).map((u) => ({ id: u.id, name: u.name }));
 }
-async function aprobadores(env: Env) { return (await quienesAprueban(env)).map((u) => u.id); }
+export async function aprobadores(env: Env) { return (await quienesAprueban(env)).map((u) => u.id); }
 
 // Avisos de facturación (15/12/2026, pedido de Rodrigo: «me aparecen varias notificaciones, explicaciones largas, y no
 // termino de entender si hay pendientes»):
@@ -577,7 +577,11 @@ export async function resolverBloqueo(env: Env, ctx: Ctx, id: number, a: { como?
 //   - aprobacion: esperando que apruebe otro (lo ve quien la pidió, para saber a quién pedirle que apure).
 //   - agente: en manos del agente (en cola, revisando, aprobada para emitir, emitiendo).
 //   - en_espera: esperando algo de afuera (un bloqueo); sigue sola cuando se resuelve.
-//   - emitidas: emitidas hoy.  - error: cerradas con error en los últimos 7 días.
+//   - emitidas: todas las facturas emitidas, de cualquier fecha (17/12/2026, Ro: «no veo todas las facturas que ya están
+//     aprobadas pasadas»; antes eran solo las de hoy). Salen de las facturas adjuntas a los pedidos (files kind 'factura'):
+//     las que emitió el agente y las que se hicieron directo en Finnegans y trajo el sincronizador. `desde`/`hasta` (fecha
+//     de la factura) las acotan; sin fechas, todas (regla del 16/12), hasta las HISTORIAL_MAX más nuevas.
+//   - error: cerradas con error en los últimos 7 días, salvo que el pedido ya se haya facturado.
 // Quién ve qué: quienes aprueban y los administradores, todas; el resto, las que pidió y las de los pedidos que son suyos
 // (los mismos de «Qué ve»: propios, de su equipo si gerencia, de quienes atiende si es back office).
 export type GrupoBandeja = 'me_toca' | 'aprobacion' | 'agente' | 'en_espera' | 'emitidas' | 'error';
@@ -590,48 +594,63 @@ function aprobableEnLote(f: FacturacionRow) {
   return !!p && !(p.avisos ?? []).length && !(p.cambios_ficha ?? []).length && !p.traba_nueva;
 }
 
-export interface ItemBandeja { id: number; record_id: number; pedido: string; grupo: GrupoBandeja; estado: Estado; pelota: string; letra: string | null;
-  total: number | null; solicitada_por: string | null; desde: string; factura: string | null; directa: boolean; con_alertas: boolean; lote: { huella: string | null } | null }
+export interface ItemBandeja { id: number | string; record_id: number; pedido: string; grupo: GrupoBandeja; estado: Estado; pelota: string; letra: string | null;
+  total: number | null; solicitada_por: string | null; desde: string; factura: string | null; directa: boolean; con_alertas: boolean; lote: { huella: string | null } | null;
+  // Solo en las emitidas: fecha de la factura (AAAA-MM-DD) y si salió por el Hub o directo en Finnegans.
+  fecha?: string | null; origen?: 'hub' | 'finnegans' }
 
-export async function bandeja(env: Env, ctx: Ctx) {
-  const u = ctx.user;
-  if (u.role === 'viewer' && !apruebaFacturas(env, u)) throw new HttpError(403, 'No tenés acceso a la facturación.');
+const HISTORIAL_MAX = 1000;
+const diaOk = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+
+// La bandeja y su contador usan las mismas 300 solicitudes, antes de filtrar por persona.
+// Resolver «es suyo» en SQL evita hasta dos consultas por pedido para una gerencia.
+// Sin propietario, solo se la mostramos a quien la pidió o a quien puede ver todas.
+function pendientesBandeja(env: Env, u: User) {
   const aprueba = apruebaFacturas(env, u);
   const todas = aprueba || u.role === 'admin' || !!u.agente_facturacion;
+  const visible = todas ? '1' : `(f.solicitada_por = ${Number(u.id)} OR (r.owner_id IS NOT NULL AND ${suyoSql('r', u)}))`;
   const desde = new Date(Date.now() - 7 * 86_400_000).toISOString();
-  const { results } = await env.DB.prepare(`SELECT f.*, r.name AS pedido_nombre, r.owner_id AS pedido_owner, r.props AS pedido_props,
-      us.name AS solicitante_nombre, b.titulo AS bloqueo_titulo, b.responsable AS bloqueo_responsable
-    FROM facturaciones f JOIN records r ON r.id = f.record_id LEFT JOIN users us ON us.id = f.solicitada_por
-    LEFT JOIN facturacion_bloqueos b ON b.id = f.bloqueo_id AND b.resuelto_at IS NULL
-    WHERE (f.estado NOT IN ('emitida', 'cancelada', 'error') OR (f.estado IN ('emitida', 'error') AND f.cerrada_at >= ?))
+  const sql = `SELECT f.id, f.estado, f.bloqueo_id, ${visible} AS visible
+    FROM facturaciones f JOIN records r ON r.id = f.record_id
+    WHERE f.estado NOT IN ('emitida', 'cancelada') AND (f.estado <> 'error' OR f.cerrada_at >= ?)
       -- Un error que ya quedó atrás (después se pidió de nuevo, o el pedido se facturó) no se muestra (15/12/2026: el 32096
-      -- figuraba «No se pudo facturar» aunque la factura había salido en la solicitud siguiente).
-      AND NOT (f.estado = 'error' AND EXISTS (SELECT 1 FROM facturaciones g WHERE g.record_id = f.record_id AND g.id > f.id))
-    ORDER BY f.id DESC LIMIT 300`).bind(desde)
-    .all<FacturacionRow & { pedido_nombre: string; pedido_owner: number | null; pedido_props: string; solicitante_nombre: string | null; bloqueo_titulo: string | null; bloqueo_responsable: string | null }>();
+      -- figuraba «No se pudo facturar» aunque la factura había salido en la solicitud siguiente; 17/12/2026: el 32087 se
+      -- terminó de facturar a mano en Finnegans y seguía en «Con error»). Facturado: tiene factura adjunta o Finnegans dice
+      -- que no queda nada por facturar (sin el dato, el error se sigue mostrando).
+      AND NOT (f.estado = 'error' AND (EXISTS (SELECT 1 FROM facturaciones g WHERE g.record_id = f.record_id AND g.id > f.id)
+        OR EXISTS (SELECT 1 FROM files x WHERE x.record_id = f.record_id AND x.kind = 'factura')
+        OR COALESCE(CAST(json_extract(r.props, '$.importe_por_facturar') AS REAL), 1) <= 0))
+    ORDER BY f.id DESC LIMIT 300`;
+  return { sql, desde, todas, aprueba };
+}
+
+export async function bandeja(env: Env, ctx: Ctx, opts: { desde?: unknown; hasta?: unknown } = {}) {
+  const u = ctx.user;
+  if (u.role === 'viewer') throw new HttpError(403, 'No tenés acceso a la facturación.');
+  const { sql, desde, todas, aprueba } = pendientesBandeja(env, u);
+  const { results } = await env.DB.prepare(`SELECT f.*, r.name AS pedido_nombre, r.props AS pedido_props,
+      us.name AS solicitante_nombre, b.titulo AS bloqueo_titulo, b.responsable AS bloqueo_responsable
+    FROM (${sql}) pendientes JOIN facturaciones f ON f.id = pendientes.id
+    JOIN records r ON r.id = f.record_id LEFT JOIN users us ON us.id = f.solicitada_por
+    LEFT JOIN facturacion_bloqueos b ON b.id = f.bloqueo_id AND b.resuelto_at IS NULL
+    WHERE pendientes.visible ORDER BY f.id DESC`).bind(desde)
+    .all<FacturacionRow & { pedido_nombre: string; pedido_props: string; solicitante_nombre: string | null; bloqueo_titulo: string | null; bloqueo_responsable: string | null }>();
   const quienes = await quienesAprueban(env);
   const otrosAprueban = quienes.filter((q) => q.id !== u.id).map((q) => q.name.split(' ')[0]);
-  const hoy = hoyAR();
   const items: ItemBandeja[] = [];
   for (const f of results) {
-    const mio = f.solicitada_por === u.id;
-    const suyo = !todas && !mio ? f.pedido_owner != null && (await esSuyo(env.DB, u, { id: f.record_id, owner_id: f.pedido_owner })) : true;
-    if (!todas && !mio && !suyo) continue;
-    const puedeContestar = u.role !== 'viewer' && (aprueba || mio || suyo);
     const pregunta = f.estado === 'con_preguntas' ? json<{ texto: string; error?: boolean }>(f.pregunta) : null;
     const prop = json<{ tabla?: Record<string, unknown>; avisos?: string[]; traba_nueva?: { titulo: string } | null }>(f.propuesta);
     const tabla = prop?.tabla ?? {};
-    const emitidaHoy = f.estado === 'emitida' && !!f.cerrada_at && new Date(Date.parse(f.cerrada_at) - 3 * 3600_000).toISOString().slice(0, 10) === hoy;
     let grupo: GrupoBandeja | null; let pelota: string;
-    if (f.estado === 'emitida') { grupo = emitidaHoy ? 'emitidas' : null; pelota = `Emitida ${f.factura_numero ?? ''}`.trim(); }
-    else if (f.estado === 'error') { grupo = 'error'; pelota = `No se pudo facturar${f.error ? `: ${preguntaCorta(f.error)}` : ''}`; }
+    if (f.estado === 'error') { grupo = 'error'; pelota = `No se pudo facturar${f.error ? `: ${preguntaCorta(f.error)}` : ''}`; }
     else if (f.bloqueo_id) { grupo = 'en_espera'; pelota = `En espera: ${f.bloqueo_titulo ?? 'un bloqueo'}${f.bloqueo_responsable ? ` (lo resuelve ${f.bloqueo_responsable})` : ''}`; }
     else if (f.estado === 'para_aprobar') {
       grupo = aprueba ? 'me_toca' : 'aprobacion';
       pelota = aprueba ? (prop?.traba_nueva ? `Te toca aprobar · traba nueva: ${prop.traba_nueva.titulo}` : 'Te toca aprobar')
         : `Esperando la aprobación${otrosAprueban.length ? ` de ${otrosAprueban.join(' o ')}` : ''}`;
     } else if (f.estado === 'con_preguntas') {
-      grupo = puedeContestar ? 'me_toca' : 'aprobacion';
+      grupo = 'me_toca';
       pelota = pregunta?.error ? `No se pudo facturar: ${preguntaCorta(pregunta.texto.replace(/^No se pudo facturar:\s*/, ''))}` : `Te pregunta: ${preguntaCorta(pregunta?.texto ?? '')}`;
     } else {
       grupo = 'agente';
@@ -651,13 +670,57 @@ export async function bandeja(env: Env, ctx: Ctx) {
   }
   const orden: Record<GrupoBandeja, number> = { me_toca: 0, error: 1, en_espera: 2, aprobacion: 3, agente: 4, emitidas: 5 };
   items.sort((a, b) => orden[a.grupo] - orden[b.grupo] || a.desde.localeCompare(b.desde));
+  const hist = await historialEmitidas(env, ctx, todas, { desde: diaOk(opts.desde), hasta: diaOk(opts.hasta) });
+  items.push(...hist.items);
   const cuantos = Object.fromEntries(GRUPOS_BANDEJA.map((g) => [g, items.filter((i) => i.grupo === g).length])) as Record<GrupoBandeja, number>;
-  return { cuantos, me_toca: cuantos.me_toca, puede_aprobar: aprueba && !ctx.realUser, items };
+  cuantos.emitidas = hist.total;
+  return { cuantos, me_toca: cuantos.me_toca, puede_aprobar: aprueba && !ctx.realUser, items,
+    emitidas: { total: hist.total, mostradas: hist.items.length, desde: diaOk(opts.desde), hasta: diaOk(opts.hasta) } };
 }
 
-// Solo el número de «Te toca», para el menú.
+// Las facturas emitidas, de cualquier fecha, para la bandeja (grupo «emitidas»): las adjuntas a los pedidos (las del agente y
+// las hechas directo en Finnegans que trajo el sincronizador). Una consulta para la lista y otra para el total.
+async function historialEmitidas(env: Env, ctx: Ctx, todas: boolean, rango: { desde: string | null; hasta: string | null }) {
+  const u = ctx.user;
+  // Fecha de la factura: la de Finnegans si viene como AAAA-MM-DD…, si no, cuándo quedó adjunta.
+  const fecha = `COALESCE(CASE WHEN json_extract(x.meta, '$.fecha') GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]*' THEN substr(json_extract(x.meta, '$.fecha'), 1, 10) END, substr(x.created_at, 1, 10))`;
+  const quien = todas ? '1' : `(${suyoSql('r', u)} OR EXISTS (SELECT 1 FROM facturaciones q WHERE q.record_id = x.record_id AND q.solicitada_por = ${Number(u.id)}))`;
+  const where = `x.kind = 'factura' AND r.object_type = 'order' AND ${quien} AND (?1 IS NULL OR ${fecha} >= ?1) AND (?2 IS NULL OR ${fecha} <= ?2)`;
+  const [lista, total] = await Promise.all([
+    env.DB.prepare(`SELECT x.id, x.record_id, x.source_ref, x.meta, x.created_at, ${fecha} AS fecha, r.name AS pedido, r.props AS pedido_props,
+        f.id AS fact_id, f.directa, us.name AS solicitante
+      FROM files x JOIN records r ON r.id = x.record_id
+      LEFT JOIN facturaciones f ON f.id = (SELECT g.id FROM facturaciones g WHERE g.record_id = x.record_id AND g.estado = 'emitida'
+        AND UPPER(TRIM(g.factura_ie)) = UPPER(TRIM(x.source_ref)) ORDER BY g.id DESC LIMIT 1)
+      LEFT JOIN users us ON us.id = f.solicitada_por
+      WHERE ${where} ORDER BY fecha DESC, x.id DESC LIMIT ${HISTORIAL_MAX}`).bind(rango.desde, rango.hasta)
+      .all<{ id: number; record_id: number; source_ref: string; meta: string; created_at: string; fecha: string; pedido: string; pedido_props: string;
+        fact_id: number | null; directa: number | null; solicitante: string | null }>(),
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM files x JOIN records r ON r.id = x.record_id WHERE ${where}`).bind(rango.desde, rango.hasta).first<{ n: number }>(),
+  ]);
+  const items: ItemBandeja[] = lista.results.map((x) => {
+    const m = json<{ numero?: string; documento?: string; total?: number | string | null; cae?: string | null }>(x.meta) ?? {};
+    const numero = m.numero || m.documento || x.source_ref;
+    const props = propsDe({ props: x.pedido_props });
+    const origen = x.fact_id ? 'hub' : 'finnegans';
+    return {
+      id: `f${x.id}`, record_id: x.record_id, pedido: x.pedido, grupo: 'emitidas', estado: 'emitida',
+      pelota: origen === 'finnegans' ? 'Emitida directo en Finnegans' : 'Emitida desde el Hub',
+      letra: null, total: Number(m.total ?? props.hs_total_price ?? 0) || null, solicitada_por: x.solicitante,
+      desde: x.created_at, factura: numero, directa: !!x.directa, con_alertas: false, lote: null, fecha: x.fecha, origen,
+    };
+  });
+  return { items, total: total?.n ?? items.length };
+}
+
+// Una sola consulta, sin traer propuestas, comprobantes, nombres ni historial para pintar un número.
 export async function bandejaCuantos(env: Env, ctx: Ctx) {
-  try { return { me_toca: (await bandeja(env, ctx)).me_toca }; } catch { return { me_toca: 0 }; }
+  if (ctx.user.role === 'viewer') return { me_toca: 0 };
+  const { sql, desde, aprueba } = pendientesBandeja(env, ctx.user);
+  const total = await env.DB.prepare(`SELECT COUNT(*) AS n FROM (${sql}) pendientes
+    WHERE visible AND bloqueo_id IS NULL AND (estado = 'con_preguntas' OR (estado = 'para_aprobar' AND ?))`)
+    .bind(desde, Number(aprueba)).first<number>('n');
+  return { me_toca: total ?? 0 };
 }
 
 // Aprobar varias de una (en la pantalla): cada una con su huella, solo las que no tienen nada que frene. Usa la misma
@@ -733,8 +796,11 @@ export async function tomar(env: Env, ctx: Ctx, id: number, a: { sesion?: unknow
   } else accion = 'nada';
   const row = await getRow(env.DB, f.record_id, 'order');
   const base = (env.APP_URL ?? '').replace(/\/$/, '');
+  const cuerpo = json<{ body?: unknown }>(f.propuesta)?.body;
   return {
     accion,
+    // Imprimible del mail y del PDF: en FP DEMO, siempre «FP DEMO Proforma» (17/12/2026); en Formas, el del skill.
+    imprimible: esDemo(cuerpo) ? IMPRIMIBLE_FP_DEMO : null,
     // Emisión directa de los casos normales y las trabas que ya se conocen (10/12/2026).
     emision_directa: { activa: cfg.directa, tope: cfg.tope_directa },
     trabas_conocidas: accion === 'revisar' || accion === 'emitir' ? (await listarTrabas(env, ctx)).map(({ id: tid, titulo, como_resolver }) => ({ id: tid, titulo, como_resolver })) : [],
@@ -750,7 +816,8 @@ export async function tomar(env: Env, ctx: Ctx, id: number, a: { sesion?: unknow
       emitir: 'La propuesta está aprobada. Volvé a armar el body con los datos de hoy. La fecha (dentro del mismo mes), el número de comprobante y la '
         + 'IdentificacionExterna no forman parte de lo aprobado: si solo cambió eso, NO propongas de nuevo. '
         + 'Si cambió otra cosa o algo cambió en Finnegans, mandá una propuesta nueva con facturacion_proponer y terminá. Si no, llamá a facturacion_emitiendo '
-        + 'con la IdentificacionExterna ANTES del POST, grabá, controlá con el GET, pedí el CAE según el skill y terminá con facturacion_resultado.',
+        + 'con la IdentificacionExterna ANTES del POST, grabá, controlá con el GET, pedí el CAE según el skill y terminá con facturacion_resultado.'
+        + imprimibleTxt(cuerpo),
       retomar_emision: 'Una sesión anterior empezó a grabar y no terminó. NO repitas el POST: hacé GET facturaVenta/<factura_ie>. Si existe, seguí desde ahí '
         + '(control y CAE) y terminá con facturacion_resultado; si da 404, nada quedó grabado: terminá con facturacion_resultado estado error explicándolo.',
       nada: f.bloqueo_id ? 'Está en espera de un bloqueo (en_espera): no hagas nada; sigue sola cuando se resuelva.' : 'No hay nada para hacer con esta solicitud ahora.',
@@ -774,12 +841,24 @@ export async function mensajeAgente(env: Env, ctx: Ctx, id: number, a: { texto?:
 }
 
 // Después de emitir: si salió el mail de la factura (desde Finnegans, «Enviar por Mail») y a quién, o por qué no.
-export async function mailAgente(env: Env, ctx: Ctx, id: number, a: { enviado?: unknown; texto?: unknown }) {
+// Regla de Rodrigo (17/12/2026): toda factura de FP DEMO sale con el imprimible «FP DEMO Proforma», nunca otro; las de
+// Formas Publicitarias SA siguen con los de siempre y nunca con ese. El agente informa con qué imprimible salió el mail y el
+// Hub rechaza el que no corresponde.
+export async function mailAgente(env: Env, ctx: Ctx, id: number, a: { enviado?: unknown; texto?: unknown; imprimible?: unknown }) {
   soloAgente(ctx);
   const f = await fila(env.DB, id);
   if (f.estado !== 'emitida') throw new HttpError(409, 'El mail se informa después de facturacion_resultado con estado emitida.');
-  const t = texto(a.texto, 'a quién salió (o por qué no)')!;
+  let t = texto(a.texto, 'a quién salió (o por qué no)')!;
   const ok = a.enviado !== false;
+  const imprimible = String(a.imprimible ?? '').trim();
+  const demo = esDemo(json<{ body?: unknown }>(f.propuesta)?.body);
+  if (ok && demo && imprimible !== IMPRIMIBLE_FP_DEMO) {
+    throw new HttpError(400, imprimible
+      ? `En FP DEMO la factura sale siempre con el imprimible «${IMPRIMIBLE_FP_DEMO}», no con «${imprimible}». Volvé a mandarla con ese.`
+      : `Falta imprimible. En FP DEMO la factura sale siempre con «${IMPRIMIBLE_FP_DEMO}»: decí con cuál salió.`);
+  }
+  if (ok && !demo && imprimible === IMPRIMIBLE_FP_DEMO) throw new HttpError(400, `«${IMPRIMIBLE_FP_DEMO}» es solo para facturas de FP DEMO.`);
+  if (ok && imprimible) t = `${t} (imprimible «${imprimible.slice(0, 80)}»)`;
   await evento(env.DB, ctx, f.id, ok ? 'mail' : 'mail_error', t);
   await nota(env, ctx, f.record_id, ok ? `Mail de la factura ${f.factura_numero ?? ''} enviado: ${t}`.replace('  ', ' ') : `El mail de la factura ${f.factura_numero ?? ''} no salió: ${t}`.replace('  ', ' '));
   // Solo a quien la pidió, en el mismo aviso de la factura emitida (reemplaza al «Emitida»): la que la tiene que mandar es ella.
@@ -863,6 +942,7 @@ const hoyAR = () => new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 1
 // FP DEMO (empresa 7 de Finnegans, lo que no lleva IVA; nunca pide CAE): se emite directo aunque el Hub no tenga el saldo
 // de Finnegans y sin tope (Rodrigo, 10/12/2026: «lo de demo que no pida aprobación tampoco, se hacen sin IVA y se facturan
 // de una»). Si el saldo está, igual se controla.
+export const IMPRIMIBLE_FP_DEMO = 'FP DEMO Proforma';
 const esDemo = (body: unknown) => !!body && typeof body === 'object' && String((body as Record<string, unknown>).EmpresaCodigo ?? '').trim() === '7';
 
 async function motivoNoDirecta(env: Env, f: FacturacionRow, cfg: FacturacionConfig, p: { tabla: Record<string, unknown>; body: unknown; avisos: string[]; cambios_ficha: string[]; traba_nueva: { titulo: string } | null; controles: string[] }) {
@@ -951,7 +1031,7 @@ export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unkn
     await evento(env.DB, ctx, f.id, 'mensaje', 'Lo aprobado no cambió (solo fecha del mismo mes, número o identificación): la aprobación sigue.');
     return { ...(await vista(env.DB, g, false)), huella, directa: !!g.directa, sigue_aprobada: true,
       instrucciones: 'Lo aprobado no cambió: la aprobación sigue. Emitila ahora en esta misma corrida como en «emitir»: facturacion_emitiendo con el body exacto antes del POST, '
-        + 'grabá, controlá con el GET, CAE según el skill, facturacion_resultado y facturacion_mail.' };
+        + 'grabá, controlá con el GET, CAE según el skill, facturacion_resultado y facturacion_mail.' + imprimibleTxt(a.body), ...imprimibleDe(a.body) };
   }
   // Emisión directa: el agente la pide; el Hub la da por aprobada si sus controles cierran.
   const cfg = await facturacionConfig(env.DB);
@@ -965,7 +1045,7 @@ export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unkn
     await evento(env.DB, ctx, f.id, 'directa', propuesta.controles.join(' · ').slice(0, MAX_TEXTO));
     return { ...(await vista(env.DB, g, false)), huella, directa: true,
       instrucciones: 'Caso normal: quedó aprobada sin una persona. Seguí ahora en esta misma corrida como en «emitir»: facturacion_emitiendo con el body exacto antes del POST, '
-        + 'grabá, controlá con el GET, CAE según el skill, facturacion_resultado y facturacion_mail.' };
+        + 'grabá, controlá con el GET, CAE según el skill, facturacion_resultado y facturacion_mail.' + imprimibleTxt(a.body), ...imprimibleDe(a.body) };
   }
   // Pidió emitir directo y el Hub no la dejó: va a aprobación con el motivo arriba, para que quien aprueba lo vea primero.
   if (motivo) propuesta.no_directa = motivo;
@@ -981,6 +1061,12 @@ export async function proponer(env: Env, ctx: Ctx, id: number, a: { tabla?: unkn
     : `Lista para aprobar${resumen ? ` · ${resumen}` : ''}`);
   return { ...(await vista(env.DB, g, false)), huella, directa: false, ...(motivo ? { motivo } : {}),
     ...(pideDirecta ? { instrucciones: 'No se emite sola: queda esperando la aprobación de una persona. No grabes nada y terminá con esta solicitud.' } : {}) };
+}
+
+// En FP DEMO el mail y el PDF salen con «FP DEMO Proforma» (17/12/2026): se lo recuerda al agente donde emite.
+function imprimibleDe(body: unknown) { return esDemo(body) ? { imprimible: IMPRIMIBLE_FP_DEMO } : {}; }
+function imprimibleTxt(body: unknown) {
+  return esDemo(body) ? ` Es de FP DEMO: imprimí y mandá el mail con el imprimible «${IMPRIMIBLE_FP_DEMO}», nunca otro, y pasalo en facturacion_mail (imprimible).` : '';
 }
 
 // Justo antes del POST a Finnegans: confirma que lo que se va a grabar es lo aprobado y deja anotada la identificación,

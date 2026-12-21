@@ -1,0 +1,53 @@
+// Llamadas al Hub con la cookie de sesión del Hub. Sin sesión (401 con { login }) va a ingresar y vuelve.
+
+export type Semaforo = 'rojo' | 'amarillo' | 'verde';
+export interface Accion { clave: 'whatsapp' | 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir' | 'seguimiento' | 'cierre' | 'claude'; etiqueta: string; link?: string; opcion?: number; hace?: 'claude' | 'hub' | 'nada' }
+export interface Item {
+  clave: string; tipo: 'tarea' | 'whatsapp' | 'aviso' | 'negocio'; pestana?: 'decisiones' | 'tareas'; origen?: string; deduccion?: string; recomendacion?: string; semaforo: Semaforo; titulo: string; detalle: string;
+  link: string | null; acciones: Accion[]; recomendada: Accion['clave']; para?: { nombre: string; email: string };
+}
+// «En manos de Claude»: lo que la persona le pasó a su Claude (en curso) y lo que terminó hoy (listo, con qué hizo).
+export interface EnManos { clave: string; titulo: string; link: string | null; estado: 'en_curso' | 'listo'; eleccion?: string; resultado?: string; delegado_at: string; hecho_at?: string }
+export interface Bandeja { items: Item[]; hoy: string; en_manos?: EnManos[]; pasada?: { ultima: string | null; proxima: string | null } }
+export interface PedidoPlata { id: number; nombre: string; monto: number; fecha: string | null; link: string }
+export interface Montos { total: number; n: number; pedidos: PedidoPlata[] }
+export interface BloquePlata {
+  unidad: 'shop' | 'corporate' | 'noestres'; nombre: string;
+  hoy: { monto: number; n: number }; semana_pasada_dia: { monto: number; n: number };
+  mes: { venta: number; pedidos: number; ticket: number | null; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; ritmo: number | null };
+  semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
+  cobrar: Montos; facturar: Montos;
+  vendedoras?: Array<{ id: number | null; nombre: string; venta: number; pedidos: number; objetivo?: number | null; exigible?: number | null; estado?: 'verde' | 'amarillo' | 'rojo' | null }>;
+  comparar?: Comparar;
+}
+// Contra el año anterior (src/worker/ventasComparar.ts): pesos, pesos del último IPC y dólar MEP de cada día.
+export interface Medida { ars: number; ipc: number | null; usd: number | null; pedidos: number }
+export interface Comparacion { actual: Medida; anterior: Medida; desde: string; hasta: string; desde_anterior: string; hasta_anterior: string }
+export interface Comparar { mes: Comparacion; anio: Comparacion }
+export interface Plata {
+  de: string; al: string; mes: string; dia: number; dias_mes: number; habiles: { pasados: number; mes: number };
+  unidades: BloquePlata[];
+  total: null | {
+    hoy: { monto: number; n: number }; semana_pasada_dia: { monto: number; n: number };
+    mes: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; venta_con_objetivo: number; sin_objetivo: string[]; ritmo: number | null };
+    semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
+    cobrar: { total: number; n: number }; facturar: { total: number; n: number };
+    comparar?: Comparar;
+  };
+  indices: null | { ipc_hasta: string | null; mep: { valor: number; fecha: string } | null };
+}
+export async function http<T>(metodo: 'GET' | 'POST', ruta: string, cuerpo?: unknown): Promise<T> {
+  const res = await fetch(`/api${ruta}`, {
+    method: metodo,
+    credentials: 'same-origin',
+    headers: cuerpo ? { 'content-type': 'application/json' } : undefined,
+    body: cuerpo ? JSON.stringify(cuerpo) : undefined,
+  });
+  const data = await res.json().catch(() => null) as (T & { error?: string; login?: string }) | null;
+  if (res.status === 401 && data?.login) {
+    window.location.assign(`${data.login}?volver=${encodeURIComponent(window.location.pathname)}`);
+    return new Promise<T>(() => { /* la página se va a ingresar */ });
+  }
+  if (!res.ok) throw new Error(data?.error || 'No se pudo cargar.');
+  return data as T;
+}

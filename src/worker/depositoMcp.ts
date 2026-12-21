@@ -19,7 +19,10 @@ export const DEPOSITO_TOOLS: Tool[] = [
     description: 'Hoy en el depósito: lo que sale (entregas, lo que va al impresor, lo que retira el cliente en Formas) y lo que entra (lo que trae '
       + 'el proveedor o el impresor, lo que se va a buscar) hoy y el próximo día hábil, más lo atrasado de la última semana sin hacer. Cada tarjeta, '
       + 'como en el Cronograma (una por PDV, movimiento, día y lugar), con hora fijada, chofer o expreso, cliente, PDV, unidad, ★ evento, bultos '
-      + 'anotados, anotaciones de Logística y sus productos (foto, cantidad, talles y, en lo que sale, si Producción ya lo terminó). Sin montos, pago, '
+      + 'anotados, anotaciones de Logística y sus productos (foto, cantidad, talles y, en lo que sale, si Producción ya lo terminó). Los bocetos del '
+      + 'pedido (última versión de cada producto: tipo, versión, aprobado o no y `url` del archivo) van en `bocetos` del producto al que están atados, '
+      + 'y los generales en `bocetos` de la tarjeta. Si a algún producto le falta el boceto y no hay generales, van como generales los adjuntos '
+      + 'de la conversación del pedido con «boceto» en el nombre (`origen: \'conversacion\'`, quién lo mandó en `enviado`). Sin montos, pago, '
       + 'vendedora ni dirección. `fecha` (AAAA-MM-DD) toma otro día como «hoy».',
     readOnly: true,
     ver: veDeposito,

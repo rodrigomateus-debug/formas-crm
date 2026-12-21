@@ -69,6 +69,9 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     // Se destrabó lo que lo colgó (a Logística) o lleva una semana colgado (al responsable del pedido).
     case 'colgado_listo': return { titulo: <>Ya se puede reprogramar {reg}</>, detalle: n.texto, icono: 'calendar', destino: '/cronograma' };
     case 'colgado_reaviso': return { titulo: <>Sigue colgado en el cronograma {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    // Una entrega de sus pedidos quedó colgada (sin día en el Cronograma) o sigue así (cada 3 días hábiles): cronograma.ts.
+    case 'entrega_colgada': return { titulo: <>{n.by_user ? <><b>{quien}</b> colgó la entrega de {reg}</> : <>Quedó colgada la entrega de {reg}</>}</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    case 'entrega_colgada_sigue': return { titulo: <>Sigue colgada la entrega de {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
     // Lo que se entrega en dos días hábiles de sus pedidos (cronograma.ts, avisarEntregasManana): el texto trae el día y qué va.
     case 'entrega_manana': return { titulo: <>Se entrega {reg}</>, detalle: n.texto, icono: 'truck', destino: aReg };
     // Cambió el día de entrega (entregaReal.ts): Logística la movió en el Cronograma o Producción cambió la «Entrega real».
@@ -99,6 +102,9 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     // Producción sin ClickUp (avisos.ts, avisarVendedoresPdv; produccionhub.ts, recordatoriosProduccion).
     case 'pdv_completo': return { titulo: <>Artículos completos en {reg}</>, detalle: n.texto, icono: 'check', destino: aReg };
     case 'pdv_entregado': return { titulo: <>Entrega completada: {reg}</>, detalle: n.texto, icono: 'truck', destino: aReg };
+    // Se sacaron o se sumaron productos al pedido en Finnegans después de armado el PDV (cambiosFinnegans.ts).
+    case 'pdv_cambio_fin': return { titulo: <>Cambiaron productos de {reg} en Finnegans</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    case 'pdv_razon_fin': return { titulo: <>Cambió la razón social de {reg} en Finnegans</>, detalle: n.texto, icono: 'alert', destino: aReg };
     case 'pdv_vence': return { titulo: <>Vence mañana {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
     // A Producción (produccionAvisos.ts): un pedido nuevo listo para producción y el recordatorio de los que siguen sin avanzar.
     case 'pdv_nuevo': return { titulo: <>Pedido nuevo para producción: {reg}</>, detalle: n.texto, icono: 'box', destino: aReg };

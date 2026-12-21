@@ -238,8 +238,7 @@ test('producción: los PDV con sus artículos, el estado general sale de los art
   assert.equal(op('proveedor', OP_PROV[0].id).company_id, op('impresor', OP_IMP[2].id).company_id, 'STOCK SUR y STOCKSUR son la misma');
   assert.equal(op('proveedor', OP_PROV[1].id).company_id, null, 'STOCK no es una empresa');
   const stockSur = (await api('GET', `/records/company/${op('proveedor', OP_PROV[0].id).company_id}`)).data.record;
-  assert.equal(stockSur.props.tipo_de_relacion, 'proveedor');
-  assert.deepEqual(stockSur.props.proveedor_de.split(';').sort(), ['articulos', 'impresion'], 'da artículos y también imprime');
+  assert.deepEqual(stockSur.props.tipo_de_relacion.split(';').sort(), ['impresor', 'proveedor'], 'da artículos y también imprime');
   // En la ficha de la empresa, lo que tiene en producción.
   const deStock = (await api('GET', `/records/company/${stockSur.id}/produccion`)).data;
   assert.ok(deStock.articulos.some((a) => a.nombre.startsWith('Necessaire') && a.rol === 'proveedor'));

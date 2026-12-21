@@ -302,15 +302,25 @@ test('conector: producción, con los perfiles de la pantalla', async () => {
   await igual(await deLu('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, lu);
   await igual(await deVera('produccion', {}), 'GET', '/produccion', undefined, vera);
   await igual(await deVera('produccion_agregar_pieza', { kit: `k-${RUN}`, nombre: 'Taza' }), 'POST', `/produccion/k-${RUN}/piezas`, { nombre: 'Taza' }, vera);
+  // Subartículos (17/12/2026): renombrar, borrar y la foto, con el mismo aviso que la pantalla (Ventas: 403; Producción: no está).
+  await igual(await deVera('produccion_subarticulo', { tarea: `k-${RUN}`, accion: 'renombrar', nombre: 'Taza' }), 'PATCH', `/produccion/k-${RUN}/pieza`, { nombre: 'Taza' }, vera);
+  await igual(await deLu('produccion_subarticulo', { tarea: `k-${RUN}`, accion: 'borrar' }), 'DELETE', `/produccion/k-${RUN}/pieza`, undefined, lu);
+  await igual(await deSole('produccion_subarticulo', { tarea: `no-existe-${RUN}`, accion: 'renombrar', nombre: 'Taza' }), 'PATCH', `/produccion/no-existe-${RUN}/pieza`, { nombre: 'Taza' }, sole);
+  await igual(await deSole('produccion_subarticulo', { tarea: `no-existe-${RUN}`, accion: 'sacar_foto' }), 'DELETE', `/produccion/no-existe-${RUN}/foto`, undefined, sole);
   // Producción: una tarea que no está da el mismo aviso que la pantalla.
   await igual(await deSole('produccion_editar', { tarea: `no-existe-${RUN}`, campo: 'estado', valor: 'pdv' }), 'PATCH', `/produccion/no-existe-${RUN}`, { campo: 'estado', valor: 'pdv' }, sole);
   // Editar en lote: Logística no edita (403, como la pantalla); Producción, lo mismo que la pantalla.
   await igual(await deLu('produccion_editar_lote', { tareas: [`no-existe-${RUN}`], campo: 'estado', valor: 'pdv' }), 'POST', '/produccion/lote', { tareas: [`no-existe-${RUN}`], campo: 'estado', valor: 'pdv' }, lu);
   await igual(await deSole('produccion_editar_lote', { tareas: [], campo: 'estado', valor: 'pdv' }), 'POST', '/produccion/lote', { tareas: [], campo: 'estado', valor: 'pdv' }, sole);
-  // La configuración (y la réplica a ClickUp): Producción la mira; cambiarla es de administradores.
+  // La configuración (y la réplica a ClickUp): Producción la mira. Desde el 18/12/2026 el conector ya no la cambia (se sacó
+  // el botón «Qué se edita acá»): lo que se le pase se ignora y devuelve lo mismo que la pantalla.
   const cfg = await deSole('produccion_config', {});
   assert.equal(typeof cfg.structuredContent.replica_clickup, 'boolean');
-  await igual(await deSole('produccion_config', { replica_clickup: false }), 'PUT', '/produccion/config', { replica_clickup: false }, sole);
+  const antesCfg = (await call('GET', '/produccion/config')).data;
+  const ignorado = await deSole('produccion_config', { replica_clickup: !antesCfg.replica_clickup, unidades: [] });
+  assert.equal(ignorado.isError, undefined, ignorado.content?.[0]?.text);
+  assert.deepEqual(ignorado.structuredContent, antesCfg);
+  assert.deepEqual((await call('GET', '/produccion/config')).data, antesCfg, 'el conector no la cambia');
 });
 
 // PR 5 del plan: los tableros por el conector (Inicio, Dirección, Inicio de Producción, Rendimiento), con los mismos números y permisos.
@@ -334,6 +344,23 @@ test('conector: tableros, los mismos números y permisos que la pantalla', async
   }
   assert.equal((await admin('tablero', { cual: 'produccion', desde: '2026-11-01', hasta: '2026-11-30' })).isError, undefined);
   assert.equal((await admin('tablero', { cual: 'rendimiento' })).isError, undefined);
+  // EOS - KPIs (17/12/2026): lo mismo que el Inicio comercial, con su mismo «no» para Marketing.
+  const eos = await deVera('kpis_eos', { owner: 'all' });
+  assert.equal(eos.isError, undefined, eos.content?.[0]?.text);
+  assert.deepEqual(eos.structuredContent, (await call('GET', '/dashboard/eos?owner=all', undefined, { 'x-dev-user': vera.email })).data);
+  const mkt = await usuario('mkt-eos-tab', { profile: 'comercial', perfiles: ['marketing'] });
+  const deMkt = herramienta(mcpDe(await tokenDe(mkt)));
+  const pm = await call('GET', '/dashboard/eos', undefined, { 'x-dev-user': mkt.email });
+  assert.equal(pm.status, 403);
+  assert.equal((await deMkt('kpis_eos', {})).content[0].text, `Error: ${pm.data.error}`);
+  assert.equal((await admin('kpis_eos', { owner: 'all', unidades: 'shop' })).structuredContent.unidades.length, 1);
+  // EOS - KPIs de Producción: lo mismo que la pantalla; Ventas, el mismo «no».
+  const ep = await admin('kpis_eos_produccion', {});
+  assert.equal(ep.isError, undefined, ep.content?.[0]?.text);
+  assert.deepEqual(ep.structuredContent, (await call('GET', '/dashboard/eos-produccion')).data);
+  const pv = await call('GET', '/dashboard/eos-produccion', undefined, { 'x-dev-user': vera.email });
+  assert.equal(pv.status, 403);
+  assert.equal((await deVera('kpis_eos_produccion', {})).content[0].text, `Error: ${pv.data.error}`);
 });
 
 // Recorridos y choferes por el conector: encargos (pedir, cambiar, estados), la libreta y las camionetas, con los permisos de la pantalla.
@@ -457,8 +484,8 @@ test('conector: ficha extendida, con los permisos de la pantalla', async () => {
   assert.equal(lote.updated, 0);
   assert.equal(lote.failed.length, 1);
   assert.equal(ok(await deVera('editar_en_lote', { type: 'deal', ids: [deal.id, copia.id], props: { description: 'lote' } })).updated, 2);
-  // Archivar: administradores y managers; se restaura.
-  await igual(await deVera('archivar_registro', { type: 'deal', id: copia.id }), 'DELETE', `/records/deal/${copia.id}`, undefined, vera);
+  // Archivar: administradores y managers, o quien lo creó (borrarPropios.ts): el negocio lo cargó el admin, aunque sea de Vera.
+  await igual(await deVera('archivar_registro', { type: 'deal', id: deal.id }), 'DELETE', `/records/deal/${deal.id}`, undefined, vera);
   ok(await admin('archivar_registro', { type: 'deal', id: copia.id }));
   ok(await admin('archivar_registro', { type: 'deal', id: copia.id, restaurar: true }));
 });
@@ -556,4 +583,15 @@ test('conector: entregas_proximas_avisar, solo administradores', async () => {
   const a = await admin('entregas_proximas_avisar', { hoy: '2026-11-12' });
   assert.equal(a.isError, undefined, a.content?.[0]?.text);
   assert.equal(a.structuredContent.dia, '2026-11-16', 'jueves: lo del lunes');
+});
+
+// Las entregas colgadas (17/12/2026): desde Claude, como en la pantalla, solo los administradores revisan ya lo colgado.
+test('conector: entregas_colgadas_avisar, solo administradores', async () => {
+  const vera = await usuario('vera-colg', { profile: 'comercial' });
+  const deVera = herramienta(mcpDe(await tokenDe(vera)));
+  const admin = herramienta(mcpDe(await tokenDe({ id: (await call('GET', '/me')).data.id, name: 'admin' })));
+  assert.equal((await deVera('entregas_colgadas_avisar', {})).isError, true);
+  const a = await admin('entregas_colgadas_avisar', {});
+  assert.equal(a.isError, undefined, a.content?.[0]?.text);
+  assert.deepEqual(Object.keys(a.structuredContent).sort(), ['listos', 'reavisos', 'recordatorios']);
 });

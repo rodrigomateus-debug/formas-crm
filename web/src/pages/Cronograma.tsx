@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Cargando } from '../lib';
 import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { http, qs, useToast, Icon, unidadDeTexto, useMeta, userOf, AvisoError } from '../lib';
@@ -16,6 +17,7 @@ import { BarraPie } from '../vistas';
 import { seguimientoExpreso } from '../expresos';
 import { LogoProveedor, marcaProveedor } from '../proveedores';
 import { EncargoModal, ESTADO as ESTADO_ENC, abrirRemitoEgreso, itemTexto, type Encargo } from './Recorridos';
+import { MiniaturasEncargo } from '../adjuntosEncargo';
 import { EditarDireccion, lindaDireccion } from './DireccionParada';
 
 // Cronograma (pedido de Rodrigo del 12/11/2026): reemplaza la planilla «Cronograma Semanal» de Logística. Cada día con
@@ -28,7 +30,8 @@ import { LineaNota, NotasLogistica, type NotaLogistica } from '../NotasLogistica
 import type { ModoHora } from '../ruta';
 import { juntarTalles, textoTalles } from '../talles';
 import { ChipInterno } from './Conversacion';
-const CronogramaRuta = lazy(() => import('./CronogramaRuta'));
+import { importarConRecarga } from '../recargaVersion';
+const CronogramaRuta = lazy(importarConRecarga(() => import('./CronogramaRuta')));
 
 export type Tipo = 'entrega' | 'ingreso' | 'retiro_proveedor' | 'egreso' | 'retiro_impresor' | 'ingreso_impresor';
 // Los que llegan solos al depósito (los trae el proveedor o el impresor): no son una parada de ningún recorrido.
@@ -470,7 +473,7 @@ export default function CronogramaPage() {
           {v && !puede && <div className="aviso info small" style={{ marginBottom: 12 }}>{privado
             ? <>Las entregas de tus pedidos y tus encargos (y los de las personas que ves o atendés) van con todo el detalle; un clic abre el pedido. Lo demás (los retiros y egresos, y lo de los demás) dice solo qué se hace, quién va y la zona. Lo editan Logística, Producción y los administradores.</>
             : 'Ves el cronograma para saber cuándo sale cada cosa. Lo editan Logística, Producción y los administradores.'}</div>}
-          {!v && !error && <div className="empty plain">Cargando la semana…</div>}
+          {!v && !error && <Cargando texto="Cargando la semana…" />}
           {v && vista === 'semana' && (
             <div className="cr-scroll">
               {/* Colgados es una columna más de la grilla, al final y del mismo ancho que los días. */}
@@ -628,7 +631,7 @@ export default function CronogramaPage() {
       )}
 
       {vista === 'ruta' && (
-        <Suspense fallback={<div className="empty plain">Cargando el mapa…</div>}>
+        <Suspense fallback={<Cargando texto="Cargando el mapa…" />}>
           <CronogramaRuta fecha={dia} semana={semana} hoy={datos?.hoy ?? hoyIso()} resumen={datos?.dias ?? {}} onFecha={(d) => ir({ dia: d })} onAbrir={setPreview} onCambio={cargar} />
         </Suspense>
       )}
@@ -1210,7 +1213,7 @@ function ModalDividir({ t, onCerrar, onListo }: { t: Tarjeta; onCerrar: () => vo
             {lugares.map((m) => <option key={m.dir ?? 0} value={m.dir ?? 0}>{m.partes ? `Entrega ${m.parte} de ${m.partes}` : m.sitio ?? 'Otra dirección'}</option>)}
           </select></label>
       )}
-      <table className="tabla-dividir">
+      <table className="tabla-dividir" data-sin-orden="formulario para dividir la entrega: un renglón por producto, en el orden del pedido">
         <thead><tr><th>Producto</th><th className="num">Lleva</th><th className="num">Sale el {diaCorto(t.fecha)}</th><th className="num">Pasa al otro día</th></tr></thead>
         <tbody>{movs.map((m) => {
           const p = pasa(m);
@@ -1283,6 +1286,8 @@ function TarjetaEncargo({ e, hoy, puede, choferes, expresos, dir, buscando, onDi
         </div>
       )}
       {!lineas.length && e.notas && <div className="cr-t-item">{e.notas}</div>}
+      {/* Las fotos y archivos del encargo, en miniatura (cada una abre el archivo). */}
+      <MiniaturasEncargo adjuntos={e.adjuntos} />
       {/* Las anotaciones de logística de siempre de ese destino. */}
       {!!e.anotaciones?.length && <div className="cr-t-notas">{e.anotaciones.map((n) => <LineaNota key={n.id} n={n} />)}</div>}
       {(e.urgente || e.estado === 'no_se_pudo' || e.horario || e.hora) && (
@@ -1417,7 +1422,7 @@ function LineaDireccion({ d: d0, buscando, puede, onCorregir }: { d: DirParada; 
       <span className="cr-t-dir-txt">{texto}</span>
       {d.otras > 0 && <span className="cr-t-dir-mas num">+{d.otras}</span>}
       {d.estado === 'ok' ? <span className="cr-t-dir-ok" aria-label="Ubicada en el mapa"><Icon name="check" size={10} /></span>
-        : ubicando ? <span className="cr-t-dir-busca" aria-label="Buscándola en el mapa" />
+        : ubicando ? <span className="cr-t-dir-busca"><Cargando icono texto="Buscándola en el mapa" /></span>
           : <span className="cr-t-dir-falta" aria-label={ESTADO_DIR[d0.estado]}><Icon name="alert" size={11} /></span>}
       </span>
       {(d.detalle || d.observaciones) && <span className="cr-t-dir-obs">{d.detalle && <b>{d.detalle}</b>}{d.detalle && d.observaciones ? ' · ' : ''}{d.observaciones && <i>{d.observaciones}</i>}</span>}

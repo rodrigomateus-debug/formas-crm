@@ -74,11 +74,14 @@ export const VISTAS_TOOLS: Tool[] = [
       + 'como la forma en que esa pestaña se abre para el usuario (no crea una vista ni se comparte); con `volver_a_como_viene` la deja sin filtros. '
       + 'Sin `vista` y con `nombre`: crea una vista nueva con `config` (camino aparte, como «Guardar como vista nueva»), `la_ve` «yo» por defecto. '
       + '`config` reemplaza la configuración entera: partí de la que devuelve vistas y cambiá solo lo que haga falta. '
-      + 'Fechas de Contactos, Empresas, Negocios y Pedidos (`config.dates`, por propiedad: createdate, notes_last_updated, closedate): today, week, last7, '
+      + 'Fechas de Contactos, Empresas, Negocios y Pedidos (`config.dates`, por propiedad: createdate, notes_last_updated, closedate; en Pedidos la fecha de creación es fecha_pedido, la del pedido en Finnegans, y createdate es el alta en el Hub): today, week, last7, '
       + 'month, last_month, last30, last90, year, last_year (el año pasado), older30, older90, none (Nunca/Sin fecha), overdue, next_month, next30, quarter, '
       + 'o un rango propio "rango:AAAA-MM-DD:AAAA-MM-DD" (los dos días incluidos). Producción (`config.columnas.creado` y `.entrega`): ultimos7…ultimos365, '
       + 'mes, anio_pasado, todo, sin, o { desde, hasta } en AAAA-MM-DD. Sin fecha guardada, todas las listas muestran todas las fechas. '
-      + 'Tablero de Negocios: `config.cerrados` = días de negocios cerrados que se ven (30, 90 o 365); sin dato, todos los cerrados.',
+      + 'Tablero de Negocios: `config.cerrados` = días de negocios cerrados que se ven (30, 90 o 365); sin dato, todos los cerrados. '
+      + 'Columnas de la tabla: en Contactos, Empresas, Negocios y Pedidos, `config.columns` = los nombres internos de las propiedades (list_properties) '
+      + 'en el orden en que se ven (sumar, sacar o mover una es cambiar esta lista); en Producción, `config.ocultas` = las columnas que no se ven '
+      + '(creado, estado, asignado, cantidad, pactada, real, oc, proveedor, impresor, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor).',
     inputSchema: {
       type: 'object',
       properties: {

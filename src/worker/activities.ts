@@ -6,6 +6,7 @@ import { HttpError, now } from './env';
 import { refreshActivityDates } from './records';
 import { primaryCompanyId } from './associations';
 import { guardarColaboradores, resumenTareas, sacarPrincipalDeColaboradores } from './tareas';
+import { likeContiene } from './like';
 
 export type ActivityType = 'note' | 'email' | 'call' | 'meeting' | 'task' | 'whatsapp';
 export const ACTIVITY_TYPES: ActivityType[] = ['note', 'email', 'call', 'meeting', 'task', 'whatsapp'];
@@ -203,7 +204,7 @@ export async function timeline(db: D1Database, recordId: number, opts: { types?:
      ORDER BY COALESCE(json_extract(a.meta, '$.pinned'), 0) DESC, CASE WHEN a.type = 'task' AND a.status != 'COMPLETED' THEN 0 ELSE 1 END,
        COALESCE(CASE WHEN a.type = 'task' THEN a.due_at END, a.occurred_at) DESC
      LIMIT ${limit}`,
-  ).bind(recordId, before, JSON.stringify(opts.hiddenPipelines ?? []), opts.q?.trim() ? `%${opts.q.trim()}%` : null, opts.owner ?? null).all<ActivityRow & { links: string | null }>();
+  ).bind(recordId, before, JSON.stringify(opts.hiddenPipelines ?? []), opts.q?.trim() ? likeContiene(opts.q.trim()) : null, opts.owner ?? null).all<ActivityRow & { links: string | null }>();
   const changes = await db.prepare(
     `SELECT c.*, COALESCE(c.actor, u.name) AS user_name FROM changes c LEFT JOIN users u ON u.id = c.user_id
      WHERE c.record_id = ? AND c.prop IN ('dealstage', 'pipeline', 'owner_id', 'lifecyclestage', 'archived', 'merged', 'amount', 'hs_pipeline_stage', 'factura_numero', 'direccion_entrega')
@@ -235,6 +236,28 @@ export interface TaskQuery {
   unidades?: string[];   // por el equipo de quien tiene la tarea
   limit?: number;
   offset?: number;
+  // Orden por columna (regla de tablas del 17/12/2026, docs/TABLAS.md). Sin orden: por vencimiento, como siempre.
+  orden?: string;
+  dir?: 'asc' | 'desc';
+}
+
+// Columnas de la lista de Tareas que se ordenan en el servidor. Lo vacío va siempre al final.
+export const ORDEN_TAREAS: Record<string, string> = {
+  tarea: 'a.subject COLLATE NOCASE',
+  asociada: '(SELECT MIN(r.name) FROM activity_links l JOIN records r ON r.id = l.record_id WHERE l.activity_id = a.id) COLLATE NOCASE',
+  vence: 'a.due_at',
+  estado: "CASE a.status WHEN 'NOT_STARTED' THEN 1 WHEN 'IN_PROGRESS' THEN 2 WHEN 'WAITING' THEN 3 WHEN 'COMPLETED' THEN 4 END",
+  prioridad: "CASE a.priority WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 END",
+  equipo: '(SELECT u.name FROM users u WHERE u.id = a.owner_id) COLLATE NOCASE',
+  creada: 'a.created_at',
+};
+
+function ordenTareas(orden: string | undefined, dir: string | undefined) {
+  const expr = orden ? ORDEN_TAREAS[orden] : undefined;
+  if (!expr) return 'a.due_at IS NULL, a.due_at ASC, a.id ASC';
+  const d = dir === 'desc' ? 'DESC' : 'ASC';
+  const valor = expr.replace(/ COLLATE NOCASE$/, '');
+  return `(${valor}) IS NULL, ${expr} ${d}, a.id ASC`;
 }
 
 export async function listTasks(db: D1Database, ctx: Ctx, q: TaskQuery) {
@@ -264,12 +287,18 @@ export async function listTasks(db: D1Database, ctx: Ctx, q: TaskQuery) {
   if (q.due === 'week') { where.push('a.due_at < ?'); binds.push(new Date(start.getTime() + 7 * 86_400_000).toISOString()); }
   if (q.due === 'none') where.push('a.due_at IS NULL');
   if (q.due === 'upcoming') { where.push('a.due_at >= ?'); binds.push(end.toISOString()); }
-  if (q.q) { where.push('(a.subject LIKE ? OR a.body LIKE ?)'); binds.push(`%${q.q}%`, `%${q.q}%`); }
+  if (q.q) { where.push('(a.subject LIKE ? OR a.body LIKE ?)'); binds.push(likeContiene(q.q), likeContiene(q.q)); }
   if (q.record) { where.push('a.id IN (SELECT activity_id FROM activity_links WHERE record_id = ?)'); binds.push(q.record); }
   const limit = Math.min(q.limit ?? 100, 500);
+  const contar = db.prepare(`SELECT COUNT(*) AS n FROM activities a WHERE ${where.join(' AND ')}`).bind(...binds);
+  // El contador del menú pide limit=0. No ordenar ni armar las tareas, sus vínculos y sus conversaciones.
+  if (limit === 0) {
+    const total = await contar.first<number>('n');
+    return { results: [], total: total ?? 0, today_end: end.toISOString(), today_start: start.toISOString() };
+  }
   const [list, count] = await db.batch([
-    db.prepare(`${SELECT_ACTIVITY} WHERE ${where.join(' AND ')} ORDER BY a.due_at IS NULL, a.due_at ASC, a.id ASC LIMIT ${limit} OFFSET ${q.offset ?? 0}`).bind(...binds),
-    db.prepare(`SELECT COUNT(*) AS n FROM activities a WHERE ${where.join(' AND ')}`).bind(...binds),
+    db.prepare(`${SELECT_ACTIVITY} WHERE ${where.join(' AND ')} ORDER BY ${ordenTareas(q.orden, q.dir)} LIMIT ${limit} OFFSET ${q.offset ?? 0}`).bind(...binds),
+    contar,
   ]);
   const rows = (list.results as unknown as Array<ActivityRow & { links: string | null }>).map(shape);
   const extra = await resumenTareas(db, ctx.user.id, rows.map((r) => r.id));

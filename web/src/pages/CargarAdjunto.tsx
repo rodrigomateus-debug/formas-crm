@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Cargando } from '../lib';
 import { http, useAsync, useToast, Icon, cabecerasVerComo } from '../lib';
 import { Modal } from '../components';
 import { Select } from '../Select';
@@ -106,7 +107,7 @@ export function CargarAdjunto({ recordId, adjunto, onClose }: { recordId: number
         </div>
       </div>
       <div className="field">Producto
-        {res.loading && !res.data ? <span className="muted small">Cargando los productos…</span>
+        {res.loading && !res.data ? <span className="muted small"><Cargando chico texto="Cargando los productos…" /></span>
           : productos.length ? (
             <div className="elegir-producto" role="radiogroup" aria-label="Producto">
               {productos.map((x) => {

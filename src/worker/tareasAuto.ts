@@ -15,14 +15,20 @@ const CONTACTO = `a.archived = 0 AND a.id != t.id AND a.owner_id = t.owner_id AN
   AND json_extract(a.meta, '$.darwin') IS NULL AND json_extract(a.meta, '$.documento_id') IS NULL
   AND COALESCE(a.source, '') != 'automatización'`;
 
-export async function cerrarPostEntregaContactadas(db: D1Database, ahora = new Date()) {
-  const ts = ahora.toISOString();
-  const r = await db.prepare(`UPDATE activities SET status = 'COMPLETED', completed_at = ?1, updated_at = ?1,
+// Salud del Hub (21/12/2026): con LIKE y JOIN libres SQLite arrancaba por todas las llamadas, notas y mails posteriores a
+// cada tarea (activities_type_time) y recién después miraba si eran del mismo pedido: 3,5 s y ~650.000 filas leídas cada
+// vez, la consulta más pesada del Hub. Ahora el orden es fijo (CROSS JOIN): las tareas post-entrega abiertas por su
+// external_id (índice activities_external, con rango en vez de LIKE), sus pedidos/empresas, las actividades de esos
+// registros y cada una por su id.
+export const SQL_CERRAR_POST_ENTREGA = `UPDATE activities SET status = 'COMPLETED', completed_at = ?1, updated_at = ?1,
       meta = json_set(COALESCE(meta, '{}'), '$.cerrada_sola', 'Se registró el contacto con el cliente después de la entrega.')
-    WHERE id IN (SELECT DISTINCT t.id FROM activities t JOIN activity_links tl ON tl.activity_id = t.id
-      JOIN activity_links al ON al.record_id = tl.record_id JOIN activities a ON a.id = al.activity_id
-      WHERE t.type = 'task' AND t.archived = 0 AND t.status != 'COMPLETED' AND t.external_id LIKE 'postentrega:%' AND ${CONTACTO})`)
-    .bind(ts).run();
+    WHERE id IN (SELECT DISTINCT t.id FROM activities t CROSS JOIN activity_links tl ON tl.activity_id = t.id
+      CROSS JOIN activity_links al ON al.record_id = tl.record_id CROSS JOIN activities a ON a.id = al.activity_id
+      WHERE t.type = 'task' AND t.external_id >= 'postentrega:' AND t.external_id < 'postentrega;'
+        AND t.archived = 0 AND t.status != 'COMPLETED' AND ${CONTACTO})`;
+
+export async function cerrarPostEntregaContactadas(db: D1Database, ahora = new Date()) {
+  const r = await db.prepare(SQL_CERRAR_POST_ENTREGA).bind(ahora.toISOString()).run();
   return r.meta.changes ?? 0;
 }
 

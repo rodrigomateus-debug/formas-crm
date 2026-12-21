@@ -183,7 +183,7 @@ export function PlataVista({ destino }: { destino: HTMLDivElement | null }) {
   } else {
     const u = p.unidades.find((x) => x.unidad === elegida) ?? p.unidades[0];
     const me = u.mes;
-    const tope = u.vendedoras?.[0]?.venta ?? 0;
+    const tope = Math.max(0, ...(u.vendedoras ?? []).map((v) => v.venta));
     cuerpo = (
       <>
         {hoyCard(u.hoy, u.semana_pasada_dia)}
@@ -215,7 +215,18 @@ export function PlataVista({ destino }: { destino: HTMLDivElement | null }) {
             {u.vendedoras.map((v) => (
               <div key={v.id ?? 'sin'} className="vendedora">
                 <div className="fila"><span>{v.nombre}</span><b className="num">{abreviar($(v.venta), m)}</b></div>
-                <div className="mini"><i style={{ width: `${tope ? Math.max(2, (v.venta / tope) * 100) : 0}%` }} /></div>
+                {v.objetivo && v.exigible ? (
+                  // Corporate: cada una contra su objetivo, con la misma barra y el mismo semáforo que la unidad.
+                  <>
+                    {barra(v.venta, v.objetivo, v.exigible, null)}
+                    <div className="fila detalle">
+                      <span>de {abreviar($(v.objetivo), m)}</span>
+                      {v.estado && <span className={`tag ${ESTADO_TAG[v.estado]} sin-punto`}>{pct(v.venta, v.exigible)} % del ritmo</span>}
+                    </div>
+                  </>
+                ) : v.objetivo === null ? (
+                  <><div className="mini"><i style={{ width: `${tope ? Math.max(2, (v.venta / tope) * 100) : 0}%` }} /></div><p className="detalle">Sin objetivo propio</p></>
+                ) : <div className="mini"><i style={{ width: `${tope ? Math.max(2, (v.venta / tope) * 100) : 0}%` }} /></div>}
               </div>
             ))}
           </section>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { http, type Accion, type Bandeja, type Item, type Semaforo } from './api';
 import { PlataVista } from './Plata';
+import { Icono, iconoDe } from './iconos';
 
 // Prioridades (docs/PRIORIDADES.md): los pendientes de quien entra, por semáforo, con la acción recomendada como botón
 // principal. Si la tarea es escribirle a un cliente, Claude deja el mail escrito y sale al tocar «Mandar». Los avisos los
@@ -196,7 +197,7 @@ function Tarjeta({ it, onAccion }: { it: Item; onAccion: (a: Accion) => void }) 
           const recomendada = a.clave === it.recomendada && (a.clave !== 'elegir' || a.opcion === 0);
           const etiqueta = a.clave === 'mail' && it.para ? `Escribirle a ${it.para.nombre.split(' ')[0]}` : a.etiqueta;
           const clase = recomendada ? ' primary' : a.clave === 'abrir' || a.clave === 'descartar' ? ' ghost' : ' suave';
-          return <button key={`${a.clave}${a.opcion ?? ''}`} type="button" className={`btn${clase}`} onClick={() => onAccion(a)}>{etiqueta}</button>;
+          return <button key={`${a.clave}${a.opcion ?? ''}`} type="button" className={`btn${clase}`} onClick={() => onAccion(a)}><Icono nombre={iconoDe(a)} />{etiqueta}</button>;
         };
         const esPrincipal = (a: Accion) => a.clave === it.recomendada && (a.clave !== 'elegir' || a.opcion === 0);
         // La recomendada sola arriba; abajo las demás, y «Abrir» y «No me interesa» como enlaces livianos al final.
@@ -230,8 +231,8 @@ function Posponer({ onElegir, onCerrar }: { onElegir: (hasta: string) => void; o
       <div className="hoja" role="dialog" aria-modal="true" aria-labelledby="posponer-titulo" onClick={(e) => e.stopPropagation()}>
         <h2 id="posponer-titulo">Posponer hasta</h2>
         <div className="fila">
-          <button type="button" className="btn suave" onClick={() => onElegir('manana')}>Mañana</button>
-          <button type="button" className="btn suave" onClick={() => onElegir('lunes')}>El lunes</button>
+          <button type="button" className="btn suave" onClick={() => onElegir('manana')}><Icono nombre="reloj" />Mañana</button>
+          <button type="button" className="btn suave" onClick={() => onElegir('lunes')}><Icono nombre="calendar" />El lunes</button>
         </div>
         <div className="fila">
           <input type="date" lang="es-AR" aria-label="Otra fecha" value={otra} onChange={(e) => setOtra(e.target.value)} />
@@ -275,7 +276,7 @@ function Mail({ it, onMandado, onCerrar }: { it: Item; onMandado: (para: string)
         <div className="fila">
           <button type="button" className="btn ghost" disabled={mandando} onClick={onCerrar}>No, gracias</button>
           <button type="button" className="btn primary" disabled={!mail || mandando || !mail.asunto.trim() || !mail.texto.trim()} onClick={mandar}>
-            {mandando ? 'Mandando…' : 'Mandar'}
+            <Icono nombre="send" />{mandando ? 'Mandando…' : 'Mandar'}
           </button>
         </div>
       </div>
@@ -310,7 +311,7 @@ function WhatsApp({ it, onMandado, onCerrar }: { it: Item; onMandado: (para: str
         <div className="fila">
           <button type="button" className="btn ghost" disabled={mandando} onClick={onCerrar}>No, gracias</button>
           <button type="button" className="btn primary" disabled={!msj || mandando || !msj.texto.trim()} onClick={mandar}>
-            {mandando ? 'Mandando…' : 'Mandar por WhatsApp'}
+            <Icono nombre="whatsapp" />{mandando ? 'Mandando…' : 'Mandar por WhatsApp'}
           </button>
         </div>
       </div>

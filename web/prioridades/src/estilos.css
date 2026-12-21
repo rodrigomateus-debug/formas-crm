@@ -236,3 +236,7 @@ html, body { overflow-x: clip; }
 .item .acciones .btn { flex: 1 1 calc(50% - 4px); height: auto; min-height: 44px; padding: 10px 14px; white-space: normal; line-height: 1.25; text-align: center; overflow-wrap: anywhere; }
 .item .acciones .btn.ghost { flex: 0 0 auto; }
 .item h2, .item .detalle, .item .deduccion, .item .sugerencia { overflow-wrap: anywhere; }
+/* Íconos de los botones (iconos.tsx, pedido de Ro del 21/12/2026): el de Claude cuando lo hace Claude, y uno por lo que hace
+   cada botón. No se achican al lado de un texto largo. */
+.btn .icono { flex-shrink: 0; }
+.item .livianas .btn .icono { width: 16px; height: 16px; }

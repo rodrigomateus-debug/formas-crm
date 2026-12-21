@@ -171,6 +171,7 @@ test('Plata por unidad: Formas Shop primero con objetivo de Finnegans, ritmo y v
   const hoy = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
   const mes = hoy.slice(0, 7);
   // El objetivo llega con la corrida de Finnegans (scripts/pedidos-totales.mjs); el de Corporate no está cargado.
+  sql("DELETE FROM settings WHERE key = 'objetivos_venta'");
   const tok = (await call('POST', '/tokens', { name: `Plata ${RUN}`, source: 'api' })).data.token;
   const h = await (await fetch(`${CRM}/hooks/pedidos/totales`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok}` },
     body: JSON.stringify({ totales: {}, objetivos: { shop: { [mes]: 90_000_000 }, noestres: { [mes]: 30_000_000 }, otra: { [mes]: 5 }, corporate: { 'mal': 3 } } }) })).json();
@@ -229,6 +230,42 @@ test('Plata por unidad: Formas Shop primero con objetivo de Finnegans, ritmo y v
   assert.ok(pm.unidades[0].cobrar.pedidos.every((x) => /^https?:\/\/.+\/orders\/\d+$/.test(x.link)), 'links completos');
 });
 
+test('Plata en Corporate: el objetivo de la unidad y el de cada vendedora, también para ella misma', async () => {
+  const dire = await usuario('dire-corp', { profile: 'comercial', teams: [SHOP] });
+  sql(`UPDATE users SET direccion = 1 WHERE id = ${dire.id}`);
+  const carla = await usuario('carla-corp', { profile: 'comercial', teams: [CORPORATE] });
+  const hoy = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const mes = hoy.slice(0, 7);
+  const [a, m] = mes.split('-').map(Number);
+  const aHoy = (o) => Math.round(o * Number(hoy.slice(8)) / new Date(Date.UTC(a, m, 0)).getUTCDate());
+  sql("DELETE FROM settings WHERE key = 'objetivos_venta'");
+  const tok = (await call('POST', '/tokens', { name: `Corp ${RUN}`, source: 'api' })).data.token;
+  // Como los manda la corrida de Finnegans: el de la unidad es la suma, y cada vendedora con su nombre de Finnegans.
+  const h = await (await fetch(`${CRM}/hooks/pedidos/totales`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok}` },
+    body: JSON.stringify({ totales: {}, objetivos: { corporate: { [mes]: 50_000_000 },
+      vendedoras: { corporate: { [carla.name]: { [mes]: 30_000_000 }, 'Nadie Conocida': { [mes]: 20_000_000 }, '': { [mes]: 1 }, otra: { mal: 3 } } } } }) })).json();
+  assert.deepEqual(h.objetivos, { meses: 1, vendedoras: 2 });
+  const r = (await call('POST', '/records/order', { props: { hs_order_name: `Corp ${RUN}`, owner_id: carla.id, hs_total_price: 6_000_000, unidad_de_negocio: 'CORPORATE' } })).data;
+  sql(`UPDATE records SET amount = 6000000, props = json_set(props, '$.fecha_pedido', '${hoy}') WHERE id = ${r.id}`);
+
+  const corp = (await call('GET', '/bandeja/plata', undefined, como(dire))).data.unidades.find((u) => u.unidad === 'corporate');
+  assert.equal(corp.mes.objetivo, 50_000_000, 'Corporate: la suma de los personales');
+  const c = corp.vendedoras.find((v) => v.id === carla.id);
+  assert.equal(c.venta, 6_000_000);
+  assert.equal(c.objetivo, 30_000_000);
+  assert.equal(c.exigible, aHoy(30_000_000));
+  assert.equal(c.estado, 6_000_000 >= c.exigible ? 'verde' : 6_000_000 >= c.exigible * 0.85 ? 'amarillo' : 'rojo');
+  assert.ok(corp.vendedoras.every((v) => v.id !== null || v.venta > 0), 'una objetivo sin usuario del Hub no aparece vacía');
+
+  // Ella ve su propio objetivo contra lo suyo.
+  const suyo = (await call('GET', '/bandeja/plata', undefined, como(carla))).data.unidades.find((u) => u.unidad === 'corporate');
+  assert.equal(suyo.mes.objetivo, 30_000_000);
+  assert.equal(suyo.mes.exigible, aHoy(30_000_000));
+  assert.equal(suyo.mes.venta, 6_000_000);
+  assert.equal(suyo.vendedoras, undefined);
+  sql("DELETE FROM settings WHERE key = 'objetivos_venta'");
+});
+
 test('objetivos de venta: la corrida de Finnegans los separa por unidad y mes (scripts/pedidos-totales.mjs)', async () => {
   const { objetivosPorMes } = await import('../scripts/pedidos-totales.mjs');
   const fila = (doc, fecha, importe, extra = {}) => ({ DOCNROINT: doc, FECHA: fecha, IMPORTE: importe, ESTADO: 'Activa', ...extra });
@@ -240,8 +277,12 @@ test('objetivos de venta: la corrida de Finnegans los separa por unidad y mes (s
     fila('PDVOBJETIVOS - 5', '2026-12-01', 99, { PRODUCTO: 'Formas.Shop', ESTADO: 'Anulado' }),
     fila('PDVOBJETIVOS - 6', '2026-12-01', 7, { PRODUCTO: 'Sin unidad' }),
     fila('PEDVTASTP - 31277', '2026-12-02', 5000, { PRODUCTO: 'Botella Formas Shop' }),
-  ], [fila('PDVOBJETIVOS - 7', '2026-12-01', 40, { PRODUCTO: 'Objetivo Corporate' })]]);
-  assert.deepEqual(o, { shop: { '2026-12': 90 }, noestres: { '2026-12': 30, '2026-11': 25 }, corporate: { '2026-12': 40 } });
+  ], [fila('PDVOBJETIVOS - 7', '2026-12-01', 40, { PRODUCTO: 'Objetivo Corporate' }),
+    fila('PDVOBJETIVOS - 8', '2026-12-01', 15, { PRODUCTO: 'Objetivos de ventas', VENDEDOR: 'Ana Prueba' }),
+    fila('PDVOBJETIVOS - 9', '2026-11-01', 12, { PRODUCTO: 'Objetivos de ventas', VENDEDOR: 'Ana Prueba' })]]);
+  // Lo que no es de Formas Shop ni de No Estrés es Corporate (los personales de sus vendedoras, como en el tablero).
+  assert.deepEqual(o, { shop: { '2026-12': 90 }, noestres: { '2026-12': 30, '2026-11': 25 }, corporate: { '2026-12': 62, '2026-11': 12 },
+    vendedoras: { corporate: { 'Ana Prueba': { '2026-12': 15, '2026-11': 12 } } } });
 });
 
 test('Plata contra el año pasado: venta por día de Finnegans, en pesos de hoy (IPC) y en dólar MEP', async () => {
@@ -319,6 +360,7 @@ test('prioridades: sugerencia de mover un negocio (lo que leyó tu Claude) se ha
   assert.equal(it.pestana, 'decisiones');
   assert.equal(it.origen, 'Negocio');
   assert.equal(it.acciones[0].etiqueta, `Pasar a ${otra.label}`);
+  assert.equal(it.acciones[0].hace, 'hub', 'lo hace el Hub al tocarla (ícono del negocio)');
 
   const e = await call('POST', '/bandeja/elegir', { clave: it.clave, opcion: 0 }, como(vera));
   assert.equal(e.status, 200, JSON.stringify(e.data));

@@ -5,7 +5,7 @@ import { esDireccion } from './direccion';
 import { kpisEos, unidadesEosDe, UNIDADES_EOS, type UnidadEos } from './eos';
 import { UNIDADES } from './records';
 import { hoyBA, feriados, habilesEntre } from './ncPlazos';
-import { objetivosDelMes } from './objetivos';
+import { objetivosDelMes, objetivosDeVendedoras } from './objetivos';
 import { compararConAnioAnterior, type Comparacion } from './ventasComparar';
 import type { ItemBandeja } from './bandeja';
 
@@ -88,7 +88,7 @@ interface BloquePlata {
   mes: { venta: number; pedidos: number; ticket: number | null; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; ritmo: number | null };
   semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
   cobrar: Montos; facturar: Montos;
-  vendedoras?: Array<{ id: number | null; nombre: string; venta: number; pedidos: number }>;
+  vendedoras?: Array<{ id: number | null; nombre: string; venta: number; pedidos: number; objetivo?: number | null; exigible?: number | null; estado?: 'verde' | 'amarillo' | 'rojo' | null }>;
   // Contra el año anterior (ventasComparar.ts), solo a quien ve la unidad entera.
   comparar?: { mes: Comparacion; anio: Comparacion };
 }
@@ -147,8 +147,14 @@ export async function plata(db: D1Database, ctx: Ctx) {
     const porVendedora = venta.results as Array<{ owner_id: number | null; n: number; monto: number }>;
     const real = porVendedora.reduce((s, x) => s + Number(x.monto), 0);
     const pedidos = porVendedora.reduce((s, x) => s + Number(x.n), 0);
-    const objetivo = enteras ? objetivos[k] ?? null : null;
-    const exigible = objetivo ? Math.round((objetivo * Number(hoy.slice(8, 10))) / diasMes) : null;
+    // Corporate: además del de la unidad, cada vendedora tiene el suyo (pedido de Ro del 21/12/2026). Quien no ve la unidad
+    // entera ve la suma de los objetivos de las que ve (la suya, o la de quienes atiende), contra lo que ve.
+    const personales = await objetivosDeVendedoras(db, mes, k);
+    const objetivo = enteras ? objetivos[k] ?? null
+      : personales.filter((x) => x.user_id != null && ob.includes(x.user_id)).reduce((t, x) => t + x.objetivo, 0) || null;
+    const aHoy = (o: number) => Math.round((o * Number(hoy.slice(8, 10))) / diasMes);
+    const semaforo = (v: number, ex: number | null) => (ex ? (v >= ex ? 'verde' as const : v >= ex * 0.85 ? 'amarillo' as const : 'rojo' as const) : null);
+    const exigible = objetivo ? aHoy(objetivo) : null;
     const eos = await kpisEos(db, owners, k);
     const principal = k === 'shop';
     bloques.push({
@@ -156,17 +162,24 @@ export async function plata(db: D1Database, ctx: Ctx) {
       mes: {
         venta: Math.round(real), pedidos, ticket: pedidos ? Math.round(real / pedidos) : null,
         objetivo: objetivo ? Math.round(objetivo) : null, exigible,
-        estado: exigible ? (real >= exigible ? 'verde' as const : real >= exigible * 0.85 ? 'amarillo' as const : 'rojo' as const) : null,
+        estado: semaforo(real, exigible),
         ritmo: habilesPasados >= PROYECCION_MIN_HABILES ? Math.round((real / habilesPasados) * habilesMes) : null,
       },
       semana: eos.pedidos, semana_anterior: eos.semana_anterior, estimacion: eos.estimacion.monto,
       cobrar: resumen(cobrar.results as Pedido[], principal ? 5 : 3),
       facturar: resumen(facturar.results as Pedido[], principal ? 5 : 3),
-      // Solo Formas Shop y solo a quien ve la unidad entera: cuánto vendió cada una en el mes.
-      ...(principal && enteras ? {
-        vendedoras: porVendedora.filter((x) => x.monto > 0).sort((x, y) => y.monto - x.monto)
-          .map((x) => ({ id: x.owner_id, nombre: x.owner_id == null ? 'Sin vendedora' : nombres.get(x.owner_id) ?? 'Sin vendedora', venta: Math.round(x.monto), pedidos: Number(x.n) })),
-      } : {}),
+      // A quien ve la unidad entera, cuánto vendió cada una en el mes: en Formas Shop (el objetivo es del equipo) y en
+      // Corporate, con el objetivo de cada una. Las que tienen objetivo y todavía no vendieron también van.
+      ...((principal || personales.length) && enteras ? { vendedoras: (() => {
+        const filas = porVendedora.filter((x) => x.monto > 0).map((x) => ({ id: x.owner_id, venta: Math.round(x.monto), pedidos: Number(x.n) }));
+        for (const p of personales) if (p.user_id != null && !filas.some((f) => f.id === p.user_id)) filas.push({ id: p.user_id, venta: 0, pedidos: 0 });
+        return filas.map((f) => {
+          const pers = personales.filter((p) => p.user_id != null && p.user_id === f.id).reduce((t, p) => t + p.objetivo, 0) || null;
+          const ex = pers ? aHoy(pers) : null;
+          return { id: f.id, nombre: f.id == null ? 'Sin vendedora' : nombres.get(f.id) ?? 'Sin vendedora', venta: f.venta, pedidos: f.pedidos,
+            ...(personales.length ? { objetivo: pers ? Math.round(pers) : null, exigible: ex, estado: semaforo(f.venta, ex) } : {}) };
+        }).sort((x, y) => (y.objetivo ?? 0) - (x.objetivo ?? 0) || y.venta - x.venta);
+      })() } : {}),
     });
   }
   // El mes y el año a hoy contra los mismos días del año anterior, en pesos, en pesos de hoy (IPC) y en dólar MEP.

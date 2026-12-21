@@ -29,7 +29,7 @@ test('prioridades: avisos de tu Claude, privados, sin repetir, con posponer, lis
     { origen: 'calendar', clave: `ev-${RUN}`, titulo: `Confirmar la reunión con Acme ${RUN}`, detalle: 'Mañana 10:00, sin confirmar', link: 'https://calendar.google.com/x', vence_at: hoy },
     { origen: 'suscripcion', clave: `sus-${RUN}`, titulo: `Dar de baja el plan de Canva ${RUN}`, detalle: 'Cobra USD 15 el 28/12', recomendacion: 'No se usa hace 3 meses' },
     { origen: 'oportunidad', clave: `op-${RUN}`, titulo: `Cotizarle a Panadería Sur ${RUN}`, deduccion: 'Es la tercera vez que pregunta por tazas',
-      recomendacion: 'Mandale la cotización hoy', opciones: ['Crear el negocio', 'Recordármelo el lunes'] },
+      recomendacion: 'Mandale la cotización hoy', opciones: ['Crear el negocio', 'Recordármelo el lunes', 'Ignorarlo'] },
   ] });
   assert.ok(!cargar.isError, JSON.stringify(cargar));
   // Cargar de nuevo la misma clave actualiza, no repite.
@@ -51,7 +51,9 @@ test('prioridades: avisos de tu Claude, privados, sin repetir, con posponer, lis
   const op = mios.find((i) => i.origen === 'Oportunidad');
   assert.equal(op.deduccion, 'Es la tercera vez que pregunta por tazas');
   assert.equal(op.recomendada, 'elegir');
-  assert.deepEqual(op.acciones.map((a) => [a.clave, a.opcion ?? null]), [['elegir', 0], ['elegir', 1], ['posponer', null], ['descartar', null]]);
+  assert.deepEqual(op.acciones.map((a) => [a.clave, a.opcion ?? null]), [['elegir', 0], ['elegir', 1], ['elegir', 2], ['posponer', null], ['descartar', null]]);
+  // Quién hace cada opción, para el ícono del botón: su Claude, salvo «Ignorarlo», que es dejarlo como está.
+  assert.deepEqual(op.acciones.filter((a) => a.clave === 'elegir').map((a) => a.hace), ['claude', 'claude', 'nada']);
   assert.equal((await call('POST', '/bandeja/elegir', { clave: op.clave, opcion: 5 }, como(vera))).status, 400);
   assert.equal((await call('POST', '/bandeja/elegir', { clave: op.clave, opcion: 0 }, como(otra))).status, 404);
   assert.equal((await call('POST', '/bandeja/elegir', { clave: op.clave, opcion: 0 }, como(vera))).data.eleccion, 'Crear el negocio');

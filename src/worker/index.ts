@@ -1,5 +1,4 @@
 import { Hono } from 'hono';
-import { medirApi } from './medirApi';
 import { marcarDesarrollo } from './pedidosAMano';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
@@ -47,6 +46,7 @@ import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
 import { limpiarCambios } from './cambiosUnicos';
 import { correrChequeos } from './chequeos';
 import { CRON_CAMPANAS, limpiarCorridas, medirCorrida, nombrePaso } from './saludBase';
+import { medirApi } from './medirApi';
 import { contarSobrecarga, origenDePedido } from './sobrecargaCuenta';
 import { servirImagen, servirTapa } from './plantillas';
 import { correrCampanas } from './campanas';

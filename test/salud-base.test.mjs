@@ -47,9 +47,9 @@ test('solidez de la base: el informe del día, el plan de las consultas y el sem
   assert.ok(claves.some((c) => c.startsWith('consulta:SELECT id FROM records')), 'la consulta pesada sale con su aviso');
 
   const g = (await call('GET', '/salud/base')).data;
+  assert.equal(g.informe.base.bytes, 9 * 1024 ** 3);
   assert.equal(g.informe.tiemposApi.grupos[0].n, 100);
   assert.equal(g.informe.tiemposApi.rutas[0].aciertos, 85);
-  assert.equal(g.informe.base.bytes, 9 * 1024 ** 3);
   assert.ok(g.informe.filas.records >= 0, 'filas por tabla, medidas adentro');
   const [pesada, pragma, dos] = g.informe.consultas;
   assert.ok(Array.isArray(pesada.plan) && pesada.plan.length, 'plan de la consulta (EXPLAIN QUERY PLAN)');

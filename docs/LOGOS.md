@@ -36,7 +36,7 @@ En la conversación de un pedido o negocio, los logos y bocetos que ya se hicier
   el nombre que solo se mandaron por esas conversaciones (nunca los del chat interno). El mismo archivo sale una vez.
 - «Usar en este pedido» lo deja en la conversación y pregunta a qué producto va (`Cargar en un producto`). Un boceto que estaba
   aprobado en otro pedido vuelve a quedar para aprobar.
-- El adjunto apunta al archivo de Drive (`mensaje_adjuntos.drive_id`, `origen`; migración 0201): no se copia. Solo se copia el
+- El adjunto apunta al archivo de Drive (`mensaje_adjuntos.drive_id`, `origen`; migración 0203): no se copia. Solo se copia el
   que vivía en otra conversación, que se borra con su mensaje.
 - Permisos: lo de un pedido que el usuario no ve no aparece. Los logos de la empresa sí, sin decir de qué pedido.
 - Subir dos veces el mismo archivo como logo no deja otra copia (mismo nombre, tamaño y bytes).

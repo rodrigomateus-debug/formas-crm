@@ -468,7 +468,7 @@ const confirmarAvance = (db: D1Database, paso: PasoPermisos) =>
 // Hasta 50 contactos en una transacción. Revalidar la dirección, las bajas y el estado al escribir.
 // El historial va primero para que ambas sentencias vean los mismos contactos sin estado.
 // Si falla cualquiera, D1 revierte la tanda entera.
-async function darPermisos(db: D1Database, filas: Candidato[], temas: string[], paso?: PasoPermisos) {
+async function darPermisosAutomaticos(db: D1Database, filas: Candidato[], temas: string[], paso?: PasoPermisos) {
   const datos = filas.map(({ id, email, compro }) => {
     const base = compro ? 'cliente' : 'conversacion';
     return { id, email, base: emailValido(email) ? base : null, detalle: PERMISO_AUTO_DETALLE[base] };
@@ -555,7 +555,7 @@ export async function permisoPorDefecto(db: D1Database, opts: { tanda?: number; 
       // Estado, historial y cupo de la hora cambian juntos. Si otra pasada avanzó primero,
       // la comparación dentro de la misma transacción evita conceder otros 300 permisos.
       const paso = automatico ? { antes: guardado, despues: JSON.stringify(avance) } : undefined;
-      const r = await darPermisos(db, candidatos, temas, paso);
+      const r = await darPermisosAutomaticos(db, candidatos, temas, paso);
       if (r.otraCorrida) return { con_permiso: total, apagado: false };
       total += r.total;
       if (paso) guardado = paso.despues;

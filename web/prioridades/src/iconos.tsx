@@ -18,6 +18,7 @@ const TRAZOS: Record<string, string> = {
   send: 'M4 12l16-8-6 16-2.5-6.5z',
   pausa: 'M9 5v14M15 5v14',
   deshacer: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
+  lapiz: 'M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4',
 };
 
 export function Icono({ nombre }: { nombre: keyof typeof TRAZOS }) {

@@ -32,7 +32,7 @@ import { borrarNota as borrarNotaLogistica, crearNota, horariosDePedido, notasDe
 import { textoPactada, type ModoHora } from '../../web/src/ruta';
 import { fotoVehiculo, guardarFotoVehiculo, guardarVehiculo, quitarFotoVehiculo, vehiculos } from './vehiculos';
 import { actualizarEntregaReal, pedidosDeTareas } from './entregaReal';
-import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
+import { asignarChofer, avisarEntregasManana, esDia, colgarMovimiento, revisarColgados, guardarEnviado, guardarBultos, direccionesSemana, guardarHora, guardarExpreso, guardarInterior, guardarTransportista, quitarTransportista, soltarPunto, actualizarLugares, buscarLugares, guardarLugaresConfig, lugaresConfig, puedeEditarCronograma, borrarNota, cronogramaConfig, dividirEntrega, fijarPunto, guardarCronogramaConfig, guardarDireccion, guardarFeriado, guardarNota, guardarRutas, marcarHecho, moverMovimiento, resolverSugerencia, rutaDelDia, vistaCronograma, filtrarPorComercial } from './cronograma';
 import { cronogramaVentas, diasVentas, direccionesVentas } from './cronogramaVentas';
 import { resolverCantidad, resolverQuitado } from './cambiosFinnegans';
 import { agregarOpcion, combinarOpciones, guardarMailProduccion, buscarEmpresasParaOpcion, listaOpciones, agregarPieza, borrarPieza, fotoPieza, renombrarPieza, servirFotoPieza, editarProduccion, editarProduccionGrupo, editarProduccionLote, guardarProduccionConfig, opcionesAEmpresa, produccionConfig, produccionDeEmpresa, produccionDePedido, puedeEditarProduccion, replicaClickup, vistaProduccion } from './produccion';
@@ -50,6 +50,7 @@ import { adjunto, bandeja, internos, borrarMensaje, conversacion, editarMensaje,
 import { marcarNotificaciones, notificaciones } from './notificaciones';
 import { archivarTareasViejas, deshacerArchivoViejas, verTareasViejas } from './tareasViejas';
 import { resumenTareasAutomaticas, revisarTareasAutomaticas } from './tareasAuto';
+import { estadoFotosResena, guardarFotosResena } from './fotosResena';
 import { buscarGifs } from './gifs';
 import { borrarComentario, comentar, comentarios, editarComentario, guardarColaboradores, leerTarea, resumenTareas } from './tareas';
 import { cupoIA, pedirIA, type PedidoIA } from './plantillasia';
@@ -60,7 +61,7 @@ import { borrarPlantilla, catalogosParaMail, guardarPie, guardarPlantilla, lista
 import { guardarEnvio, verEnvio } from './envio';
 import { guardarSeguimiento, mapaCampana, metricasCampana, quienesCampana, verSeguimiento } from './seguimiento';
 import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as cancelarCampana, comoPlantilla, correrCampanas, crearCampana, desprogramar as desprogramarCampana, devolver as devolverCampana, duplicarCampana, enviosDeCampana, guardarTope, leerTope, listarCampanas, mandarPrueba, pausar as pausarCampana, pedirRevision, programar as programarCampana, reanudar as reanudarCampana, verCampana, vistaPreviaCampana, type CuerpoCampana } from './campanas';
-import { idsDeSegmento, permisoEnLote, segmentosSugeridos, agregarALista, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
+import { idsDeSegmento, permisoEnLote, segmentosSugeridos, agregarALista, conteosSegmentos, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
 import { actualizarBoceto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
@@ -1035,6 +1036,12 @@ api.post('/tareas-automaticas/revisar', async (c) => {
   requireRole(c.get('ctx'), 'admin');
   return c.json(await revisarTareasAutomaticas(c.env));
 });
+// «Pedir fotos y reseña» al entregar (fotosResena.ts): quién la recibe, a los cuántos días y de qué unidades. Administradores.
+api.get('/tareas-automaticas/fotos-resena', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await estadoFotosResena(c.env.DB));
+});
+api.put('/tareas-automaticas/fotos-resena', async (c) => c.json(await guardarFotosResena(c.env.DB, c.get('ctx').user, await c.req.json())));
 
 api.get('/tasks', async (c) => {
   const q = c.req.query();
@@ -2136,6 +2143,7 @@ api.post('/marketing/permiso-por-defecto/correr', async (c) => {
 });
 api.post('/marketing/permiso-lote', async (c) => c.json(await permisoEnLote(c.env.DB, c.get('ctx'), await c.req.json())));
 api.post('/marketing/segmentos/ids', async (c) => c.json(await idsDeSegmento(c.env.DB, c.get('ctx'), await c.req.json())));
+api.post('/marketing/segmentos/conteos', async (c) => c.json(await conteosSegmentos(c.env.DB, c.get('ctx'), (await c.req.json<{ ids: number[] }>()).ids)));
 api.post('/marketing/segmentos/contar', async (c) => c.json(await contarSegmento(c.env.DB, c.get('ctx'), await c.req.json<PedidoConteo>())));
 api.get('/marketing/segmentos/:id', async (c) => c.json(await verSegmento(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
 api.put('/marketing/segmentos/:id', async (c) => c.json(await guardarSegmento(c.env.DB, c.get('ctx'), Number(c.req.param('id')), await c.req.json<CuerpoSegmento>())));
@@ -2207,8 +2215,8 @@ api.post('/marketing/campanas/:id/duplicar', async (c) => c.json(await duplicarC
 api.post('/marketing/campanas/:id/como-plantilla', async (c) => c.json(await comoPlantilla(c.env.DB, c.get('ctx'), origen(c), idc(c), await c.req.json().catch(() => ({})))));
 api.post('/marketing/campanas/:id/vista-previa', async (c) => c.json(await vistaPreviaCampana(c.env.DB, c.get('ctx'), origen(c), idc(c), await c.req.json().catch(() => ({})))));
 api.post('/marketing/campanas/:id/prueba', async (c) => c.json(await mandarPrueba(c.env, c.get('ctx'), origen(c), idc(c), await c.req.json().catch(() => ({})))));
-api.post('/marketing/campanas/:id/revision', async (c) => c.json(await pedirRevision(c.env.DB, c.get('ctx'), origen(c), idc(c))));
-api.post('/marketing/campanas/:id/aprobar', async (c) => c.json(await aprobarCampana(c.env.DB, c.get('ctx'), origen(c), idc(c))));
+api.post('/marketing/campanas/:id/revision', async (c) => c.json(await pedirRevision(c.env.DB, c.get('ctx'), origen(c), idc(c), (await c.req.json().catch(() => ({})))?.version)));
+api.post('/marketing/campanas/:id/aprobar', async (c) => c.json(await aprobarCampana(c.env.DB, c.get('ctx'), origen(c), idc(c), (await c.req.json().catch(() => ({})))?.version)));
 api.post('/marketing/campanas/:id/devolver', async (c) => c.json(await devolverCampana(c.env.DB, c.get('ctx'), idc(c), await c.req.json())));
 api.post('/marketing/campanas/:id/programar', async (c) => c.json(await programarCampana(c.env, c.get('ctx'), origen(c), idc(c), await c.req.json())));
 api.post('/marketing/campanas/:id/desprogramar', async (c) => c.json(await desprogramarCampana(c.env.DB, c.get('ctx'), idc(c))));
@@ -2216,7 +2224,7 @@ api.post('/marketing/campanas/:id/pausar', async (c) => c.json(await pausarCampa
 api.post('/marketing/campanas/:id/reanudar', async (c) => c.json(await reanudarCampana(c.env.DB, c.get('ctx'), idc(c))));
 api.post('/marketing/campanas/:id/cancelar', async (c) => c.json(await cancelarCampana(c.env.DB, c.get('ctx'), idc(c))));
 api.get('/marketing/campanas/:id/envios', async (c) => c.json(await enviosDeCampana(c.env.DB, c.get('ctx'), idc(c),
-  { estado: c.req.query('estado'), motivo: c.req.query('motivo'), limite: Number(c.req.query('limite')) || undefined })));
+  { estado: c.req.query('estado'), motivo: c.req.query('motivo'), limite: Number(c.req.query('limite')) || undefined, despues: Number(c.req.query('despues')) || undefined })));
 
 // ---------- Logos del cliente (logos.ts, drive.ts) ----------
 
@@ -2769,6 +2777,8 @@ api.put('/cronograma/hora', async (c) => c.json(await guardarHora(c.env.DB, c.ge
 api.post('/cronograma/transportistas', async (c) => c.json(await guardarTransportista(c.env.DB, c.get('ctx'), await c.req.json())));
 api.delete('/cronograma/transportistas/:id', async (c) => c.json(await quitarTransportista(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
 api.put('/cronograma/expreso', async (c) => c.json(await guardarExpreso(c.env.DB, c.get('ctx'), await c.req.json())));
+// Una entrega al interior: «Lo lleva el chofer» (directo true) o vuelve a «Van por expreso» (false).
+api.put('/cronograma/interior', async (c) => c.json(await guardarInterior(c.env.DB, c.get('ctx'), await c.req.json())));
 api.put('/cronograma/punto', async (c) => c.json(await fijarPunto(c.env.DB, c.get('ctx'), await c.req.json())));
 api.delete('/cronograma/punto', async (c) => c.json(await soltarPunto(c.env.DB, c.get('ctx'), String(c.req.query('direccion') ?? ''))));
 api.put('/cronograma/direccion', async (c) => c.json(await guardarDireccion(c.env, c.get('ctx'), await c.req.json())));

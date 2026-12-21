@@ -28,6 +28,8 @@ export default function App() {
   const [contestando, setContestando] = useState<Item | null>(null);
   const [pestana, setPestana] = useState<Pestana | null>(() => (localStorage.getItem(GUARDADA) as Pestana | null));
   const [aviso, setAviso] = useState<{ texto: string; err?: boolean } | null>(null);
+  // Lo que no se deshace (facturar, emitir): se pregunta una vez antes de pasárselo a Claude.
+  const [confirmando, setConfirmando] = useState<{ it: Item; a: Accion } | null>(null);
   // Lo que se le acaba de pasar a Claude se queda en su lugar, como renglón con «Deshacer» (opción A elegida por Ro el
   // 21/12/2026), en vez de desaparecer. `vuela`: los primeros 700 ms, mientras corre la animación.
   const [pasados, setPasados] = useState<Array<{ it: Item; pos: number; aviso: string | null; eleccion?: string; vuela: boolean }>>([]);
@@ -116,7 +118,10 @@ export default function App() {
     }
     cargar();
   };
-  const delegar = (it: Item) => pasarAClaude(it, () => http('POST', '/bandeja/delegar', { clave: it.clave }));
+  const delegar = (it: Item, a?: Accion) => pasarAClaude(it, () => http('POST', '/bandeja/delegar', { clave: it.clave }),
+    a && a.etiqueta !== 'Que lo haga Claude' ? a.etiqueta : undefined);
+  // «Otra cosa…»: lo que la persona escribe a mano en vez de lo que propone la tarjeta. Su Claude hace eso.
+  const aMano = (it: Item, texto: string) => pasarAClaude(it, () => http('POST', '/bandeja/delegar', { clave: it.clave, texto }), `«${texto.replace(/[.\s]+$/, '')}»`);
 
   const deshacer = async (clave: string, delItem?: string) => {
     if (delItem) setPasados((ps) => ps.filter((p) => p.it.clave !== delItem));
@@ -152,11 +157,12 @@ export default function App() {
 
   const elegirPestana = (p: Pestana) => { setPestana(p); localStorage.setItem(GUARDADA, p); };
 
-  const accion = (it: Item, a: Accion) => {
+  const accion = (it: Item, a: Accion, confirmado = false) => {
+    if (a.confirmar && !confirmado) { setAviso(null); return setConfirmando({ it, a }); }
     if (a.clave === 'whatsapp') { setAviso(null); return setContestando(it); }
     if (a.clave === 'seguimiento' || a.clave === 'cierre') return negocio(it, a);
     if (a.clave === 'mail') { setAviso(null); return setEscribiendo(it); }
-    if (a.clave === 'claude') return delegar(it);
+    if (a.clave === 'claude') return delegar(it, a);
     if (a.clave === 'hecho') return resolver(it);
     if (a.clave === 'descartar') return descartar(it);
     if (a.clave === 'elegir') return elegir(it, a);
@@ -206,12 +212,14 @@ export default function App() {
         {filas.map(({ it, pasado }) => (pasado
           ? <PasadoAClaude key={it.clave} it={it} vuela={pasado.vuela} eleccion={pasado.eleccion} cuando={cuando}
               onDeshacer={pasado.aviso ? () => deshacer(pasado.aviso!, it.clave) : undefined} />
-          : <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} />))}
+          : <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} onAMano={(t) => aMano(it, t)} />))}
         {datos && enManos.length > 0 && <EnManosDeClaude lista={enManos} cuando={cuando} onDeshacer={(m) => deshacer(m.clave)} />}
       </main>
       )}
       {contestando && <WhatsApp it={contestando} onMandado={(para) => contestado(contestando, para)} onCerrar={() => setContestando(null)} />}
       {escribiendo && <Mail it={escribiendo} onMandado={(para) => mandado(escribiendo, para)} onCerrar={() => setEscribiendo(null)} />}
+      {confirmando && <Confirmar a={confirmando.a} titulo={confirmando.it.titulo}
+        onSi={() => { const c = confirmando; setConfirmando(null); accion(c.it, c.a, true); }} onCerrar={() => setConfirmando(null)} />}
       {posponiendo && <Posponer onElegir={(h) => posponer(posponiendo, h)} onCerrar={() => setPosponiendo(null)} />}
       {aviso && <div className={`toast${aviso.err ? ' err' : ''}`} role="status">{aviso.texto}</div>}
     </div>
@@ -263,8 +271,28 @@ function EnManosDeClaude({ lista, cuando, onDeshacer }: { lista: EnManos[]; cuan
   );
 }
 
-function Tarjeta({ it, onAccion }: { it: Item; onAccion: (a: Accion) => void }) {
+// Dónde se puede escribir otra solución: en todo lo que su Claude puede hacer.
+const conOtraCosa = (it: Item) => it.acciones.some((a) => a.clave === 'claude' || a.clave === 'elegir' || a.clave === 'mail') || it.tipo !== 'whatsapp';
+
+function Tarjeta({ it, onAccion, onAMano }: { it: Item; onAccion: (a: Accion) => void; onAMano: (texto: string) => void }) {
   const sem = SEMAFORO[it.semaforo];
+  const [escribe, setEscribe] = useState(false);
+  const [texto, setTexto] = useState('');
+  const listo = texto.trim().length >= 3;
+  const otraCosa = conOtraCosa(it) && (escribe
+    ? (
+      <form className="otra-cosa" onSubmit={(e) => { e.preventDefault(); if (listo) onAMano(texto.trim()); }}>
+        <label htmlFor={`otra-${it.clave}`}>¿Qué querés que haga Claude?</label>
+        <textarea id={`otra-${it.clave}`} rows={2} maxLength={500} autoFocus value={texto} placeholder="Por ejemplo: escribile a Adaly y preguntale si ya se pagó"
+          onChange={(e) => setTexto(e.target.value)}
+          onKeyDown={(e) => { if (e.key === 'Escape') { setEscribe(false); setTexto(''); } }} />
+        <div className="acciones">
+          <button type="submit" className="btn primary" disabled={!listo}><Icono nombre="claude" />Que lo haga Claude</button>
+          <button type="button" className="btn ghost" onClick={() => { setEscribe(false); setTexto(''); }}>Cancelar</button>
+        </div>
+      </form>
+    )
+    : <button type="button" className="btn ghost" onClick={() => setEscribe(true)}><Icono nombre="lapiz" />Otra cosa…</button>);
   return (
     <article className="panel item" aria-label={it.titulo}>
       <div className="meta">
@@ -288,17 +316,37 @@ function Tarjeta({ it, onAccion }: { it: Item; onAccion: (a: Accion) => void }) 
         const resto = it.acciones.filter((a) => !esPrincipal(a) && a.clave !== 'abrir' && a.clave !== 'descartar');
         const livianas = it.acciones.filter((a) => !esPrincipal(a) && (a.clave === 'abrir' || a.clave === 'descartar'));
         const sola = principal.length && resto.length + livianas.length >= 2;
+        if (escribe) return otraCosa;
         return (
           <>
             <div className="acciones">
               {sola ? principal.map(boton) : [...principal, ...resto, ...livianas].map(boton)}
             </div>
             {sola && <div className="acciones">{resto.map(boton)}</div>}
-            {sola && livianas.length > 0 && <div className="livianas">{livianas.map(boton)}</div>}
+            {(otraCosa || (sola && livianas.length > 0)) && <div className="livianas">{otraCosa}{sola && livianas.map(boton)}</div>}
           </>
         );
       })()}
     </article>
+  );
+}
+
+function Confirmar({ a, titulo, onSi, onCerrar }: { a: Accion; titulo: string; onSi: () => void; onCerrar: () => void }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') onCerrar(); };
+    window.addEventListener('keydown', esc);
+    return () => window.removeEventListener('keydown', esc);
+  }, [onCerrar]);
+  return (
+    <div className="velo" onClick={onCerrar}>
+      <div className="hoja" role="dialog" aria-modal="true" aria-labelledby="confirmar-titulo" onClick={(e) => e.stopPropagation()}>
+        <h2 id="confirmar-titulo">{a.etiqueta}</h2>
+        <p className="confirmar-detalle">{titulo}</p>
+        <p className="confirmar-detalle">{a.confirmar}</p>
+        <button type="button" className="btn primary" onClick={onSi}><Icono nombre="claude" />Sí, que lo haga Claude</button>
+        <button type="button" className="btn ghost" onClick={onCerrar}>Cancelar</button>
+      </div>
+    </div>
   );
 }
 

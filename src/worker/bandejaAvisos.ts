@@ -8,15 +8,20 @@ import type { Accion, ItemBandeja, Semaforo } from './bandeja';
 // también para los administradores. Vencen a los 14 días. Con `opciones`, la persona elige con un toque y su Claude lo
 // ejecuta en la próxima pasada (`decididos` en /bandeja).
 
-export const ORIGENES: Record<string, string> = { calendar: 'Calendar', mail: 'Mail', suscripcion: 'Suscripción', oportunidad: 'Oportunidad', negocio: 'Negocio', otro: 'Aviso', tarea: 'Tarea', frenado: 'Negocio frenado' };
-// «tarea» y «frenado» no se cargan: son una tarea o un negocio frenado del Hub que la persona le delegó a su Claude (delegar).
-const CARGABLES = Object.keys(ORIGENES).filter((k) => k !== 'tarea' && k !== 'frenado');
+export const ORIGENES: Record<string, string> = { calendar: 'Calendar', mail: 'Mail', suscripcion: 'Suscripción', oportunidad: 'Oportunidad', negocio: 'Negocio', otro: 'Aviso', tarea: 'Tarea', frenado: 'Negocio frenado', whatsapp: 'WhatsApp' };
+// «tarea», «frenado» y «whatsapp» no se cargan: son una tarea, un negocio frenado o un WhatsApp del Hub que la persona le
+// delegó a su Claude (delegar).
+export const DELEGADOS_DEL_HUB = ['tarea', 'frenado', 'whatsapp'];
+const CARGABLES = Object.keys(ORIGENES).filter((k) => !DELEGADOS_DEL_HUB.includes(k));
 export const QUE_LO_HAGA = 'Que lo haga Claude';
 // Lo que se resolvió o descartó en este plazo no se vuelve a cargar, aunque llegue con otra clave (pedido de Ro del 21/12/2026:
 // «esto lo resolví ayer y sigue apareciendo; este tipo de cosas no pueden pasar»).
 const DIAS_MEMORIA = 30;
-// Pagar algo nunca se delega, aunque su Claude no lo marque como sensible.
+// Pagar algo nunca se delega, aunque su Claude no lo marque como sensible: su Claude no paga ni usa tarjetas.
 const PAGO = /^(pagar|abonar|transferir|renovar la tarjeta|cambiar la tarjeta)\b/i;
+// Lo sensible que no es un pago (facturar, emitir, firmar) sí se delega, con una confirmación: «que facturar no se pueda
+// deshacer no es motivo para mandarte a hacerlo a mano» (Ro, 21/12/2026).
+export const CONFIRMAR = 'No se deshace. ¿Se lo pasás a Claude?';
 // Las opciones que son dejar todo como está («Ignorarlo», «Dejarlo así», «No hacer nada»): no las hace nadie.
 const NO_HACER = /^(ignorar|dejar(lo|la)? (as[ií]|como est[aá])|no hacer nada|nada)/i;
 
@@ -61,6 +66,7 @@ export async function cargarAvisos(db: D1Database, ctx: Ctx, items: unknown) {
     if (link && !/^https:\/\//.test(link)) throw new HttpError(400, 'link: una dirección https.');
     const opciones = Array.isArray(raw.opciones) ? raw.opciones.map(opcionDe).filter((o): o is Opcion => !!o) : [];
     if (opciones.length > 3) throw new HttpError(400, 'opciones: hasta 3.');
+    const boton = texto(raw.boton, 40);
     const vence = texto(raw.vence_at, 30);
     if (vence && Number.isNaN(Date.parse(vence))) throw new HttpError(400, 'vence_at: fecha ISO.');
     // Ya resuelto, descartado o delegado: la misma clave, el mismo mail o evento (link) o el mismo título en los últimos 30 días.
@@ -71,15 +77,15 @@ export async function cargarAvisos(db: D1Database, ctx: Ctx, items: unknown) {
     const reabrir = raw.reabrir === true;
     if (cerrado && !reabrir) { yaResueltos.push(clave); continue; }
     const r = await db.prepare(`INSERT INTO bandeja_avisos (user_id, origen, clave, titulo, detalle, link, recomendacion, vence_at, created_at, updated_at, expira_at,
-          deduccion, opciones, sensible)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13)
+          deduccion, opciones, sensible, boton)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13, ?15)
         ON CONFLICT (user_id, origen, clave) DO UPDATE SET titulo = ?4, detalle = ?5, link = ?6, recomendacion = ?7, vence_at = ?8, updated_at = ?9,
-          expira_at = MAX(expira_at, ?10), deduccion = ?11, opciones = ?12, sensible = ?13,
+          expira_at = MAX(expira_at, ?10), deduccion = ?11, opciones = ?12, sensible = ?13, boton = ?15,
           estado = CASE WHEN ?14 THEN 'abierto' ELSE estado END, eleccion = CASE WHEN ?14 THEN NULL ELSE eleccion END
         RETURNING created_at = updated_at AS nuevo`)
       .bind(ctx.user.id, origen, clave, titulo, texto(raw.detalle, 400) || null, link || null, texto(raw.recomendacion, 160) || null,
         vence ? new Date(vence).toISOString() : null, ts, expira, texto(raw.deduccion, 300) || null, opciones.length ? JSON.stringify(opciones) : null,
-        raw.sensible === true || PAGO.test(titulo) ? 1 : 0, reabrir ? 1 : 0)
+        raw.sensible === true || PAGO.test(titulo) ? 1 : 0, reabrir ? 1 : 0, boton || null)
       .first<{ nuevo: number }>();
     if (r?.nuevo) nuevos++; else actualizados++;
   }
@@ -87,7 +93,7 @@ export async function cargarAvisos(db: D1Database, ctx: Ctx, items: unknown) {
 }
 
 interface Fila {
-  id: number; origen: string; titulo: string; detalle: string | null; link: string | null; recomendacion: string | null; vence_at: string | null;
+  id: number; origen: string; titulo: string; detalle: string | null; link: string | null; recomendacion: string | null; vence_at: string | null; boton: string | null;
   deduccion: string | null; opciones: string | null; sensible: number;
 }
 
@@ -96,7 +102,7 @@ export async function avisosDe(db: D1Database, ctx: Ctx): Promise<Array<ItemBand
   const ts = ahora();
   // Una reunión que ya pasó hace más de 12 horas no se muestra más: ya no hay nada que preparar.
   const pasada = new Date(Date.now() - 12 * 3600_000).toISOString();
-  const { results } = await db.prepare(`SELECT id, origen, titulo, detalle, link, recomendacion, vence_at, deduccion, opciones, sensible FROM bandeja_avisos
+  const { results } = await db.prepare(`SELECT id, origen, titulo, detalle, link, recomendacion, vence_at, deduccion, opciones, sensible, boton FROM bandeja_avisos
       WHERE user_id = ? AND estado = 'abierto' AND expira_at > ? AND (pospuesto_hasta IS NULL OR pospuesto_hasta <= ?)
         AND NOT (origen = 'calendar' AND vence_at IS NOT NULL AND vence_at < ?)
       ORDER BY COALESCE(vence_at, created_at) LIMIT 100`).bind(ctx.user.id, ts, ts, pasada).all<Fila>();
@@ -111,13 +117,18 @@ export async function avisosDe(db: D1Database, ctx: Ctx): Promise<Array<ItemBand
       semaforo = dia <= hoy ? 'rojo' : habilesEntre(hoy, dia, fer) <= 3 ? 'amarillo' : 'verde';
     }
     const opciones = leerOpciones(a.opciones);
-    const acciones: Accion[] = opciones.map((o, i) => ({ clave: 'elegir', etiqueta: o.texto, opcion: i,
-      hace: o.negocio ? 'hub' as const : NO_HACER.test(o.texto) ? 'nada' as const : 'claude' as const }));
+    // Lo sensible que no es un pago se hace igual, con una confirmación (facturar, emitir). Un pago nunca: su Claude no paga.
+    const pago = PAGO.test(a.titulo);
+    const confirmar = a.sensible && !pago ? { confirmar: CONFIRMAR } : {};
+    const acciones: Accion[] = opciones.map((o, i) => {
+      const hace = o.negocio ? 'hub' as const : NO_HACER.test(o.texto) ? 'nada' as const : 'claude' as const;
+      return { clave: 'elegir', etiqueta: o.texto, opcion: i, hace, ...(hace === 'claude' ? confirmar : {}) };
+    });
     // Sin opciones, lo recomendado es delegárselo a su Claude (pedido de Ro del 21/12/2026: «que las tareas se las delegue a
-    // Claude»), salvo lo sensible (pagos, tarjetas): eso queda como sugerencia, con el link para hacerlo.
-    const delegable = !opciones.length && !a.sensible;
-    if (delegable) acciones.push({ clave: 'claude', etiqueta: QUE_LO_HAGA });
-    if (a.link) acciones.push({ clave: 'abrir', etiqueta: 'Abrir', link: a.link });
+    // Claude»), con el botón que dice qué hace («Facturar»). Solo un pago queda con el link para hacerlo.
+    const delegable = !opciones.length && !pago;
+    if (delegable) acciones.push({ clave: 'claude', etiqueta: a.boton || QUE_LO_HAGA, ...confirmar });
+    if (a.link) acciones.push({ clave: 'abrir', etiqueta: pago && !opciones.length ? 'Ir a pagar' : 'Abrir', link: a.link });
     if (!opciones.length) acciones.push({ clave: 'hecho', etiqueta: 'Ya está' });
     acciones.push({ clave: 'posponer', etiqueta: 'Posponer' }, { clave: 'descartar', etiqueta: 'No me interesa' });
     return {
@@ -160,7 +171,7 @@ export async function deshacerDelegado(db: D1Database, ctx: Ctx, clave: string) 
   if (!a) throw new HttpError(404, 'No existe ese aviso.');
   if (a.estado === 'hecho') throw new HttpError(409, 'Tu Claude ya lo hizo: no se puede deshacer desde acá.');
   if (a.estado !== 'decidido') throw new HttpError(409, 'No estaba en manos de Claude.');
-  if (a.origen === 'tarea' || a.origen === 'frenado') await db.prepare('DELETE FROM bandeja_avisos WHERE id = ? AND user_id = ?').bind(id, ctx.user.id).run();
+  if (DELEGADOS_DEL_HUB.includes(a.origen)) await db.prepare('DELETE FROM bandeja_avisos WHERE id = ? AND user_id = ?').bind(id, ctx.user.id).run();
   else await cambiar(db, ctx, id, "estado = 'abierto', eleccion = NULL, decidido_at = NULL");
   return { ok: true, clave };
 }
@@ -200,30 +211,41 @@ export async function pasadaDe(db: D1Database, ctx: Ctx): Promise<{ ultima: stri
 }
 
 // «Que lo haga Claude» en un aviso: queda decidido y su Claude lo hace (y lo cierra) en la próxima pasada.
-export async function delegarAviso(db: D1Database, ctx: Ctx, clave: string) {
+// «Otra cosa…»: lo que la persona escribe a mano en vez de las opciones. Llega a su Claude en `decididos` como `eleccion`.
+export function textoAMano(texto: unknown): string | null {
+  if (texto == null) return null;
+  const t = String(texto).replace(/\s+/g, ' ').trim();
+  if (t.length < 3) throw new HttpError(400, 'texto: escribí qué querés que haga Claude (al menos 3 letras).');
+  if (t.length > 500) throw new HttpError(400, 'texto: hasta 500 caracteres.');
+  return t;
+}
+
+export async function delegarAviso(db: D1Database, ctx: Ctx, clave: string, texto: string | null = null) {
   const id = avisoDe(clave)!;
-  const a = await db.prepare("SELECT sensible, opciones FROM bandeja_avisos WHERE id = ? AND user_id = ? AND estado = 'abierto'").bind(id, ctx.user.id)
-    .first<{ sensible: number; opciones: string | null }>();
+  const a = await db.prepare("SELECT titulo, opciones FROM bandeja_avisos WHERE id = ? AND user_id = ? AND estado = 'abierto'").bind(id, ctx.user.id)
+    .first<{ titulo: string; opciones: string | null }>();
   if (!a) throw new HttpError(404, 'No existe ese aviso.');
-  if (a.sensible) throw new HttpError(400, 'Este aviso es sensible (un pago o algo que no se deshace): lo hacés vos.');
-  if (a.opciones) throw new HttpError(400, 'Este aviso tiene opciones: elegí una.');
-  await cambiar(db, ctx, id, "estado = 'decidido', eleccion = ?, decidido_at = ?", QUE_LO_HAGA, ahora());
-  return { ok: true, clave, aviso: clave };
+  // Un pago no lo hace su Claude. Con un texto escrito a mano sí se pasa: lo pidió la persona con sus palabras (por ejemplo,
+  // que le pregunte a alguien), y su Claude igual nunca paga ni pone contraseñas.
+  if (!texto && PAGO.test(a.titulo)) throw new HttpError(400, 'Un pago lo hacés vos: Claude no paga. Podés escribir otra cosa para que haga.');
+  if (!texto && a.opciones) throw new HttpError(400, 'Este aviso tiene opciones: elegí una o escribí otra.');
+  await cambiar(db, ctx, id, "estado = 'decidido', eleccion = ?, decidido_at = ?", texto ?? QUE_LO_HAGA, ahora());
+  return { ok: true, clave, aviso: clave, ...(texto ? { eleccion: texto } : {}) };
 }
 
 // «Que lo haga Claude» en una tarea o un negocio frenado del Hub: queda anotado como aviso de origen «tarea» o «frenado»
 // (decidido), con la clave «tarea:<id>» o «negocio:<id>». Mientras tanto no aparece en Prioridades; su Claude lo hace (en un
 // negocio: le escribe al contacto, con el borrador para aprobar, o lo mueve, según lo que vea) y lo cierra con bandeja_resolver.
 // En una tarea, eso la completa también.
-export async function delegarRegistro(db: D1Database, ctx: Ctx, origen: 'tarea' | 'frenado', clave: string, titulo: string, link: string) {
+export async function delegarRegistro(db: D1Database, ctx: Ctx, origen: 'tarea' | 'frenado' | 'whatsapp', clave: string, titulo: string, link: string, texto: string | null = null) {
   const ts = ahora();
   await db.prepare(`INSERT INTO bandeja_avisos (user_id, origen, clave, titulo, link, estado, eleccion, decidido_at, created_at, updated_at, expira_at)
       VALUES (?1, ?2, ?3, ?4, ?5, 'decidido', ?6, ?7, ?7, ?7, ?8)
       ON CONFLICT (user_id, origen, clave) DO UPDATE SET titulo = ?4, estado = 'decidido', eleccion = ?6, decidido_at = ?7, updated_at = ?7, expira_at = ?8`)
-    .bind(ctx.user.id, origen, clave, (titulo || 'Sin título').slice(0, 160), link, QUE_LO_HAGA, ts,
+    .bind(ctx.user.id, origen, clave, (titulo || 'Sin título').slice(0, 160), link, texto ?? QUE_LO_HAGA, ts,
       new Date(Date.now() + DIAS_VIGENCIA * 86_400_000).toISOString()).run();
   const r = await db.prepare('SELECT id FROM bandeja_avisos WHERE user_id = ? AND origen = ? AND clave = ?').bind(ctx.user.id, origen, clave).first<{ id: number }>();
-  return { ok: true, clave, aviso: `aviso:${r!.id}` };
+  return { ok: true, clave, aviso: `aviso:${r!.id}`, ...(texto ? { eleccion: texto } : {}) };
 }
 
 // Lo del Hub (tareas y negocios frenados) que la persona delegó y su Claude todavía no hizo: no se muestra en la bandeja.
@@ -231,7 +253,7 @@ export async function delegados(db: D1Database, ctx: Ctx): Promise<Set<string>> 
   const desde = new Date(Date.now() - 7 * 86_400_000).toISOString();
   // Un negocio frenado que su Claude ya atendió tampoco vuelve en esa semana, aunque siga sin actividad en el Hub (el mail
   // pudo salir desde la casilla).
-  const { results } = await db.prepare(`SELECT clave FROM bandeja_avisos WHERE user_id = ?2 AND origen IN ('tarea', 'frenado')
+  const { results } = await db.prepare(`SELECT clave FROM bandeja_avisos WHERE user_id = ?2 AND origen IN ('tarea', 'frenado', 'whatsapp')
       AND ((estado = 'decidido' AND decidido_at > ?1) OR (origen = 'frenado' AND estado = 'hecho' AND updated_at > ?1))`)
     .bind(desde, ctx.user.id).all<{ clave: string }>();
   return new Set(results.map((r) => r.clave));

@@ -597,7 +597,7 @@ async function main() {
   const base = (process.env.CRM_URL ?? '').replace(/\/$/, '');
   if (!base || !process.env.CRM_TOKEN) throw new Error('Faltan CRM_URL y CRM_TOKEN.');
   const res = await fetch(`${base}/hooks/pedidos/totales`, { method: 'POST', redirect: 'manual',
-    headers: { authorization: `Bearer ${process.env.CRM_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ totales, vendedores: vendedoresPorPedido(filas), fechas: fechasPorPedido(filas),
+    headers: { authorization: `Bearer ${process.env.CRM_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ totales, rango: { desde, hasta: hoy }, vendedores: vendedoresPorPedido(filas), fechas: fechasPorPedido(filas),
       // Formas Publicitarias y FP DEMO (EMPRESAS[1], donde va lo que no lleva IVA): el mismo negocio y la misma numeración,
       // así que sus pedidos entran como los de Formas.
       pedidos: { ...pedidosNuevos(filas[1] ?? [], masDias(hoy, -15)), ...pedidosNuevos(filas[0], masDias(hoy, -15)) },
@@ -613,6 +613,7 @@ async function main() {
   if (!res.ok) throw new Error(`CRM /hooks/pedidos/totales: HTTP ${res.status}`);
   const r = await res.json();
   console.log(`CRM: ${r.pedidos} pedidos con pedido de Finnegans, ${r.cruzados} cruzan, ${r.actualizados} actualizados, ${r.propietarios ?? 0} con propietario nuevo (vendedor de Finnegans), ${r.fechas ?? 0} con fecha del pedido nueva.`);
+  if (r.control_anulados) console.log(`Control de anulados: ${r.control_anulados.faltan} pedidos del Hub que no están en el informe, ${r.control_anulados.consultados} consultados, ${r.control_anulados.anulados} pasados a anulado.`);
   if (r.objetivos) console.log(`Objetivos de venta: ${r.objetivos.meses} meses por unidad, ${r.objetivos.vendedoras ?? 0} vendedoras.`);
   if (r.ventas) console.log(`Venta por día: ${r.ventas.dias} días por unidad guardados.`);
   if (r.razones) console.log(`Razón social: ${r.razones.recibidos} pedidos, ${r.razones.nuevos} vistos por primera vez, ${r.razones.cambiados} cambiados en Finnegans.`);

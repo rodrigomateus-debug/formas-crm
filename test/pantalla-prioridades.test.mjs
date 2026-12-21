@@ -145,6 +145,81 @@ test('Decisiones en el iPhone: nada se corre de costado con opciones largas, y l
   await ctx.close();
 });
 
+test('Lo que no se deshace: el botón dice qué hace Claude («Facturar») y pregunta una vez antes', opciones, async () => {
+  const ana = await api('POST', '/users', { email: `ana-fac.${RUN}@formas.ar`, name: `Ana ${RUN}`, role: 'member', profile: 'comercial' });
+  const como = { 'x-dev-user': ana.email };
+  await api('POST', '/bandeja/cargar', { items: [
+    { origen: 'otro', clave: `fac-${RUN}`, titulo: 'Facturar lo que pidió Elena para Vivero Las Lilas', sensible: true, boton: 'Facturar',
+      detalle: 'Tarea de Finnegans: «Listo para facturar»', recomendacion: 'Armo la factura en Finnegans con los datos de la tarea y la mando por mail.' },
+  ] }, como);
+  const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: CAPTURAS ? 2 : 1, isMobile: true, hasTouch: true, locale: 'es-AR', colorScheme: 'dark', extraHTTPHeaders: como });
+  const page = await ctx.newPage();
+  await page.goto(`${CRM}/prioridades/`);
+  await page.getByRole('tab', { name: /Tareas/ }).click();
+  const card = page.locator('article.item', { hasText: 'Vivero Las Lilas' });
+  await card.waitFor();
+  const principal = card.locator('.btn.primary');
+  assert.equal((await principal.textContent()).trim(), 'Facturar');
+  assert.equal(await principal.locator('svg').getAttribute('data-icono'), 'claude');
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/facturar-tarjeta.png` });
+  await principal.click();
+  const hoja = page.getByRole('dialog', { name: 'Facturar' });
+  await hoja.waitFor();
+  assert.match(await hoja.textContent(), /No se deshace/);
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/facturar-confirmar.png` });
+  // «Cancelar» no hace nada.
+  await hoja.getByRole('button', { name: 'Cancelar' }).click();
+  await card.waitFor();
+  await principal.click();
+  await hoja.getByRole('button', { name: 'Sí, que lo haga Claude' }).click();
+  const renglon = page.locator('article.pasado', { hasText: 'Vivero Las Lilas' });
+  await renglon.waitFor();
+  assert.match(await renglon.textContent(), /Facturar\. Claude lo hace/);
+  await page.waitForTimeout(800);
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/facturar-renglon.png` });
+  await ctx.close();
+});
+
+test('«Otra cosa…»: escribís a mano qué tiene que hacer Claude y queda en su lugar, sin salirse de ancho', opciones, async () => {
+  const ana = await api('POST', '/users', { email: `ana-otra.${RUN}@formas.ar`, name: `Ana ${RUN}`, role: 'member', profile: 'comercial' });
+  const como = { 'x-dev-user': ana.email };
+  await api('POST', '/bandeja/cargar', { items: [
+    { origen: 'mail', clave: `otra-${RUN}`, titulo: 'Confirmar el administrador de las licencias de diseño', deduccion: 'Parece prospección del proveedor.',
+      opciones: ['Contestarle que el admin sos vos', 'Dejarlo así'] },
+  ] }, como);
+  const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: CAPTURAS ? 2 : 1, isMobile: true, hasTouch: true, locale: 'es-AR', colorScheme: 'dark', extraHTTPHeaders: como });
+  const page = await ctx.newPage();
+  await page.goto(`${CRM}/prioridades/`);
+  await page.getByRole('tab', { name: /Decisiones/ }).click();
+  const card = page.locator('article.item', { hasText: 'licencias de diseño' });
+  await card.waitFor();
+  const boton = card.getByRole('button', { name: 'Otra cosa…' });
+  assert.equal(await boton.locator('svg').getAttribute('data-icono'), 'lapiz');
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/otra-cosa-boton.png` });
+  await boton.click();
+  const caja = card.getByLabel('¿Qué querés que haga Claude?');
+  await caja.waitFor();
+  const enviar = card.getByRole('button', { name: 'Que lo haga Claude' });
+  assert.ok(await enviar.isDisabled(), 'sin texto no se manda');
+  // «Cancelar» vuelve a las opciones.
+  await card.getByRole('button', { name: 'Cancelar' }).click();
+  await card.getByRole('button', { name: /Contestarle/ }).waitFor();
+  await card.getByRole('button', { name: 'Otra cosa…' }).click();
+  await caja.fill('Reenviáselo a Martín y preguntale quién quedó como admin.');
+  const ancho = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vista: window.innerWidth }));
+  assert.ok(ancho.doc <= ancho.vista, 'escribiendo no se va de ancho');
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/otra-cosa-escribiendo.png` });
+  await enviar.click();
+  const renglon = page.locator('article.pasado', { hasText: 'licencias de diseño' });
+  await renglon.waitFor();
+  assert.match(await renglon.textContent(), /«Reenviáselo a Martín y preguntale quién quedó como admin»\. Claude lo hace/);
+  await page.waitForTimeout(800);
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/otra-cosa-renglon.png` });
+  const b = await api('GET', '/bandeja', undefined, como);
+  assert.equal(b.decididos.find((d) => d.titulo.includes('licencias de diseño')).eleccion, 'Reenviáselo a Martín y preguntale quién quedó como admin.');
+  await ctx.close();
+});
+
 test('Plata en el celular: nada se sale a lo ancho, el selector de unidades queda fijo arriba y la venta de hoy se ve', opciones, async () => {
   // Un administrador ve las tres unidades y el total. Nombres y montos largos, como los de verdad.
   const ro = await api('POST', '/users', { email: `ro-plata.${RUN}@formas.ar`, name: `Ro ${RUN}`, role: 'admin' });

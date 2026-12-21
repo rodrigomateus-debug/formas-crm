@@ -80,6 +80,7 @@ type Pedido = { id: number; name: string; monto: number; fecha: string | null; o
 type Montos = { total: number; n: number; pedidos: Array<{ id: number; nombre: string; monto: number; fecha: string | null; link: string }> };
 interface BloquePlata {
   unidad: UnidadEos; nombre: string;
+  hoy: { monto: number; n: number }; semana_pasada_dia: { monto: number; n: number };
   mes: { venta: number; pedidos: number; ticket: number | null; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; ritmo: number | null };
   semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
   cobrar: Montos; facturar: Montos;
@@ -107,6 +108,7 @@ export async function plata(db: D1Database, ctx: Ctx) {
   const [a, m] = mes.split('-').map(Number);
   const diasMes = new Date(Date.UTC(a, m, 0)).getUTCDate();
   const finMes = `${mes}-${String(diasMes).padStart(2, '0')}`;
+  const haceUnaSemana = new Date(Date.parse(`${hoy}T12:00:00Z`) - 7 * DIA).toISOString().slice(0, 10);
   const antesDelMes = new Date(Date.parse(`${desdeMes}T12:00:00Z`) - DIA).toISOString().slice(0, 10);
   const habilesPasados = habilesEntre(antesDelMes, hoy, fer);
   const habilesMes = habilesEntre(antesDelMes, finMes, fer);
@@ -123,14 +125,19 @@ export async function plata(db: D1Database, ctx: Ctx) {
   const bloques: BloquePlata[] = [];
   for (const k of unidades) {
     const ped = UNIDADES[k].pedido;
-    const [venta, cobrar, facturar] = await db.batch([
+    const [venta, cobrar, facturar, delDia] = await db.batch([
       db.prepare(`SELECT r.owner_id, COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto FROM records r
         WHERE ${vivos} AND ${deUnidad(k)}${ow} AND ${fechaPedido} BETWEEN ? AND ? GROUP BY r.owner_id`).bind(ANULADO, ...ped, ...ob, desdeMes, hoy),
       db.prepare(`SELECT r.id, r.name, ${n('saldo_pendiente_de_pago_mxn')} AS monto, r.owner_id, json_extract(r.props, '$.fecha_pedido') AS fecha
         FROM records r WHERE ${vivos} AND ${deUnidad(k)} AND ${n('saldo_pendiente_de_pago_mxn')} > 1${ow} ORDER BY monto DESC`).bind(ANULADO, ...ped, ...ob),
       db.prepare(`SELECT r.id, r.name, ${n('importe_por_facturar')} AS monto, r.owner_id, json_extract(r.props, '$.fecha_pedido') AS fecha
         FROM records r WHERE ${vivos} AND ${deUnidad(k)} AND ${n('importe_por_facturar')} > 1${ow} ORDER BY monto DESC`).bind(ANULADO, ...ped, ...ob),
+      // La venta de hoy (pedido de Ro del 19/12: «que diga en vivo cuánto se vendió hoy») y la del mismo día de la semana
+      // pasada, para comparar. Los pedidos entran a los pocos minutos por el aviso de Finnegans (pedidosfin.ts).
+      db.prepare(`SELECT ${fechaPedido} AS dia, COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto FROM records r
+        WHERE ${vivos} AND ${deUnidad(k)}${ow} AND ${fechaPedido} IN (?, ?) GROUP BY dia`).bind(ANULADO, ...ped, ...ob, hoy, haceUnaSemana),
     ]);
+    const deDia = (d: string) => { const x = (delDia.results as Array<{ dia: string; n: number; monto: number }>).find((y) => y.dia === d); return { monto: Math.round(Number(x?.monto ?? 0)), n: Number(x?.n ?? 0) }; };
     const porVendedora = venta.results as Array<{ owner_id: number | null; n: number; monto: number }>;
     const real = porVendedora.reduce((s, x) => s + Number(x.monto), 0);
     const pedidos = porVendedora.reduce((s, x) => s + Number(x.n), 0);
@@ -139,7 +146,7 @@ export async function plata(db: D1Database, ctx: Ctx) {
     const eos = await kpisEos(db, owners, k);
     const principal = k === 'shop';
     bloques.push({
-      unidad: k, nombre: eos.nombre,
+      unidad: k, nombre: eos.nombre, hoy: deDia(hoy), semana_pasada_dia: deDia(haceUnaSemana),
       mes: {
         venta: Math.round(real), pedidos, ticket: pedidos ? Math.round(real / pedidos) : null,
         objetivo: objetivo ? Math.round(objetivo) : null, exigible,
@@ -165,6 +172,8 @@ export async function plata(db: D1Database, ctx: Ctx) {
       venta_con_objetivo: conObjetivo.reduce((s, b) => s + b.mes.venta, 0),
       sin_objetivo: bloques.filter((b) => !b.mes.objetivo).map((b) => b.nombre),
       ritmo: bloques.every((b) => b.mes.ritmo != null) ? suma((b) => b.mes.ritmo) : null },
+    hoy: { monto: suma((b) => b.hoy.monto), n: suma((b) => b.hoy.n) },
+    semana_pasada_dia: { monto: suma((b) => b.semana_pasada_dia.monto), n: suma((b) => b.semana_pasada_dia.n) },
     semana: { n: suma((b) => b.semana.n), monto: suma((b) => b.semana.monto) },
     semana_anterior: { n: suma((b) => b.semana_anterior.n), monto: suma((b) => b.semana_anterior.monto) },
     estimacion: suma((b) => b.estimacion),
@@ -173,7 +182,7 @@ export async function plata(db: D1Database, ctx: Ctx) {
   } : null;
   return {
     de: enteras ? (unidades.length > 1 ? 'todas las unidades' : 'toda la unidad') : ob.length > 1 ? 'tuyos y de quienes atendés' : 'tuyos',
-    mes, dia: Number(hoy.slice(8, 10)), dias_mes: diasMes, habiles: { pasados: habilesPasados, mes: habilesMes },
+    al: new Date().toISOString(), mes, dia: Number(hoy.slice(8, 10)), dias_mes: diasMes, habiles: { pasados: habilesPasados, mes: habilesMes },
     unidades: bloques, total,
   };
 }

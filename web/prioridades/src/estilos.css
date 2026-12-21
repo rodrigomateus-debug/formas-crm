@@ -1,5 +1,5 @@
 /* Prioridades (web/prioridades). Mismo Design System que el Hub: los tokens de abajo son copia de web/src/styles.css
-   (si cambian allá, copiarlos de nuevo) y las clases .btn, .tag y .panel siguen las del Hub, a tamaño de dedo. */
+   (si cambian allá, copiarlos de nuevo; el oscuro de acá es «Grafito», propio de Prioridades) y las clases .btn, .tag y .panel siguen las del Hub, a tamaño de dedo. */
 
 :root, [data-theme="light"] {
   color-scheme: light;
@@ -38,22 +38,23 @@
   --dur-fast: 120ms; --dur: 160ms; --dur-slow: 240ms; --dur-emphasis: 360ms;
 }
 [data-theme="dark"] {
+  /* Grafito (elegido por Ro el 20/12/2026): gris neutro en vez del azul del Hub y verdes/rojos más apagados. Solo en Prioridades. */
   color-scheme: dark;
-  --ui-canvas: #0b0c19; --ui-surface: #14162b; --ui-surface-sunken: #1c1f3a; --ui-surface-navy: #06062e; --ui-surface-navy-2: #12125a;
-  --ui-line: #2a2d4a; --ui-line-strong: #6a6f9c;
-  --ui-ink: #eef0ff; --ui-ink-2: #b6badb; --ui-ink-3: #9599bf;
+  --ui-canvas: #101113; --ui-surface: #1a1b1e; --ui-surface-sunken: #232428; --ui-surface-navy: #06062e; --ui-surface-navy-2: #12125a;
+  --ui-line: #2c2e33; --ui-line-strong: #5d6068;
+  --ui-ink: #f2f2f3; --ui-ink-2: #b4b6bc; --ui-ink-3: #8d9098;
   --ui-ink-on-navy: rgba(255, 255, 255, .72); --ui-line-on-navy: rgba(255, 255, 255, .10);
-  --ui-positive: #6fd07f; --ui-positive-soft: #13301d; --ui-positive-ink: #8fe09c;
-  --ui-warning: #f0b45a; --ui-warning-soft: #33260f; --ui-warning-ink: #f6c77f;
-  --ui-negative: #ff7d74; --ui-negative-soft: #3a1716; --ui-negative-ink: #ff9c95; --ui-negative-hover: #ff9c95;
+  --ui-positive: #7ccf8c; --ui-positive-soft: #1f2a22; --ui-positive-ink: #9bd9a7;
+  --ui-warning: #e3b467; --ui-warning-soft: #2d281d; --ui-warning-ink: #e8c487;
+  --ui-negative: #f08a82; --ui-negative-soft: #2e2020; --ui-negative-ink: #f3a39c; --ui-negative-hover: #ff9c95;
   --ui-info: #7fb2f0; --ui-info-soft: #12263f; --ui-info-ink: #9cc4f5;
   --viz-1: #9aa2ff; --viz-2: #8cc63f; --viz-3: #65a7dd; --viz-4: #4b4f6b; --viz-grid: #23263f;
   --accent: #8cc63f; --accent-hover: #8ee021; --on-accent: #1c1c1c; --accent-ink: #a9b0ff; --accent-soft: rgba(169, 176, 255, .14); --seleccion: rgba(169, 176, 255, .42);
   --on-negative: #2a0705; --focus-ring: #c4c9ff; --ui-focus-ring: 0 0 0 3px rgba(169, 176, 255, .28);
   --toast-bg: #eef0ff; --toast-ink: #12143a; --toast-ink-2: #3e4262;
-  --text-3: #9599bf;
+  --text-3: #8d9098;
   --ok-fill: #6fd07f; --on-ok-fill: #0b0c19;
-  --row-hover: #191b33; --row-sel: #20234a;
+  --row-hover: #1f2023; --row-sel: #26272b;
   --image-well: #ffffff;
   --scroll-thumb: #3a3e63; --scroll-thumb-hover: #555a87;
   --scrim: rgba(0, 0, 0, .55);
@@ -110,18 +111,25 @@ button, input { font: inherit; color: inherit; }
 .barra h1 { margin: 0; font-size: 17px; font-weight: 600; }
 .barra .fecha { font-size: 13px; color: var(--text-3); }
 
-.lista { padding: 12px; display: grid; gap: 8px; }
+.lista { padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.barra > * { min-width: 0; }
+.barra-extra { width: 100%; }
+.barra-extra:empty { display: none; }
 .barra { flex-wrap: wrap; }
 .pestanas { display: flex; gap: 4px; width: 100%; padding: 4px; border-radius: 10px; background: var(--ui-surface-sunken); }
 .pestanas button { flex: 1; min-height: 40px; border: 0; border-radius: 8px; background: transparent; color: var(--ui-ink-2); font: inherit; font-size: 14px; font-weight: 500; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .pestanas button.activa { background: var(--ui-surface); color: var(--ui-ink); font-weight: 600; }
 .pestanas .cuenta { font-size: 12px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--ui-canvas); color: var(--ui-ink-2); }
-.pestanas.unidades { margin: 0 0 4px; }
+.pestanas.unidades { margin: 0; }
 .pestanas.unidades button { font-size: 13px; min-width: 0; padding: 0 4px; }
 .fila-monto small { color: var(--ui-ink-2); font-size: 12px; }
-.montos { list-style: none; margin: 4px 0 0; padding: 0; display: grid; }
+.montos { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); }
+.montos > li { min-width: 0; }
+.item .meta { min-width: 0; flex-wrap: wrap; }
+.item .meta .tipo + .tipo { margin-left: auto; }
+.item .detalle, .item .sugerencia { overflow-wrap: anywhere; }
 .fila-monto { width: 100%; min-height: 40px; display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 6px 0; border: 0; border-top: 1px solid var(--ui-line); background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; }
-.fila-monto span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fila-monto span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fila-monto b { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .pie { margin: 4px 4px 16px; font-size: 12px; color: var(--text-3); }
 .estado { padding: 40px 16px; text-align: center; color: var(--text-3); display: grid; gap: 12px; justify-items: center; }

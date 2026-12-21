@@ -179,6 +179,11 @@ test('Plata por unidad: Formas Shop primero con objetivo de Finnegans, ritmo y v
   const shop = de('shop');
   assert.equal(shop.mes.venta - de('shop', antes).mes.venta, 4_000_000);
   assert.equal(shop.mes.pedidos - de('shop', antes).mes.pedidos, 2);
+  // La venta de hoy, en vivo (los pedidos son de hoy).
+  assert.equal(shop.hoy.monto - de('shop', antes).hoy.monto, 4_000_000);
+  assert.equal(shop.hoy.n - de('shop', antes).hoy.n, 2);
+  assert.ok('monto' in shop.semana_pasada_dia);
+  assert.ok(Date.parse(p.al) > 0, 'dice a qué hora');
   assert.equal(shop.mes.objetivo, 90_000_000);
   const [a, m] = mes.split('-').map(Number);
   assert.equal(shop.mes.exigible, Math.round(90_000_000 * Number(hoy.slice(8)) / new Date(Date.UTC(a, m, 0)).getUTCDate()), 'objetivo × día / días del mes');
@@ -194,6 +199,7 @@ test('Plata por unidad: Formas Shop primero con objetivo de Finnegans, ritmo y v
   assert.equal(de('noestres').mes.objetivo, 30_000_000);
   // El total suma las tres; el objetivo, los cargados, y dice cuáles faltan.
   assert.equal(p.total.mes.venta, p.unidades.reduce((s, u) => s + u.mes.venta, 0));
+  assert.equal(p.total.hoy.monto, p.unidades.reduce((s, u) => s + u.hoy.monto, 0));
   assert.equal(p.total.mes.objetivo, 120_000_000);
   assert.deepEqual(p.total.mes.sin_objetivo, ['Corporate']);
   assert.equal(p.total.cobrar.total, p.unidades.reduce((s, u) => s + u.cobrar.total, 0));

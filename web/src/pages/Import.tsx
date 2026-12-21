@@ -42,7 +42,7 @@ interface Revision {
 }
 interface OpcionesMk { bases: Record<string, string>; temas: Array<{ clave: string; nombre: string }>; confirmacion: string }
 const PROBLEMA: Record<string, string> = { invalido: 'Mal escrito', tipeo: 'Error de tipeo', sin_correo: 'El dominio no recibe mails', suprimido: 'Se dio de baja o rebotó', duplicado: 'Repetido en el archivo' };
-type Progreso = { done: number; created: number; updated: number; errors: Array<{ row: number; error: string }>; saltadas: number; marketing: { con_permiso: number; ya_tenia: number; suprimido: number; sin_email: number } | null };
+type Progreso = { done: number; created: number; updated: number; errors: Array<{ row: number; error: string }>; saltadas: number; marketing: { con_permiso: number; ya_tenia: number; suprimido: number; sin_email: number; en_pausa: number } | null };
 
 export default function ImportModal({ type, onClose }: { type: ObjectType; onClose: () => void }) {
   const { meta } = useMeta();
@@ -111,7 +111,7 @@ export default function ImportModal({ type, onClose }: { type: ObjectType; onClo
       data.push({ fila: idx + 2, o });
     });
     const mk = conMk && base ? { base, temas, detalle, confirmo, archivo } : null;
-    const res: Progreso = { done: 0, created: 0, updated: 0, errors: [], saltadas, marketing: mk ? { con_permiso: 0, ya_tenia: 0, suprimido: 0, sin_email: 0 } : null };
+    const res: Progreso = { done: 0, created: 0, updated: 0, errors: [], saltadas, marketing: mk ? { con_permiso: 0, ya_tenia: 0, suprimido: 0, sin_email: 0, en_pausa: 0 } : null };
     setProgress({ ...res });
     for (let i = 0; i < data.length; i += 200) {
       const tanda = data.slice(i, i + 200);
@@ -120,7 +120,7 @@ export default function ImportModal({ type, onClose }: { type: ObjectType; onClo
           { rows: tanda.map((t) => t.o), ...(mk ? { marketing: mk, desde_fila: tanda[0].fila - 1 } : {}) });
         res.created += r.created; res.updated += r.updated;
         res.errors.push(...r.errors.map((e) => ({ row: tanda[e.row - 1]?.fila ?? e.row, error: e.error })));
-        if (res.marketing && r.marketing) for (const k of Object.keys(res.marketing) as Array<keyof NonNullable<Progreso['marketing']>>) res.marketing[k] += r.marketing[k];
+        if (res.marketing && r.marketing) for (const k of Object.keys(res.marketing) as Array<keyof NonNullable<Progreso['marketing']>>) res.marketing[k] += r.marketing[k] ?? 0;
       } catch (e) {
         res.errors.push({ row: tanda[0].fila, error: (e as Error).message });
       }
@@ -181,7 +181,7 @@ export default function ImportModal({ type, onClose }: { type: ObjectType; onClo
       {progress && (
         <div className="stack">
           <div>{progress.done} de {rows!.length - 1 - progress.saltadas} filas · <b>{progress.created}</b> nuevos · <b>{progress.updated}</b> actualizados{progress.saltadas ? ` · ${progress.saltadas} salteadas por el mail` : ''}</div>
-          {progress.marketing && <div className="small">Marketing: <b>{progress.marketing.con_permiso}</b> con permiso · {progress.marketing.ya_tenia} ya lo tenían · {progress.marketing.suprimido} siguen dados de baja o rebotados · {progress.marketing.sin_email} sin email</div>}
+          {progress.marketing && <div className="small">Marketing: <b>{progress.marketing.con_permiso}</b> con permiso · {progress.marketing.ya_tenia} ya lo tenían · {progress.marketing.suprimido} siguen dados de baja o rebotados · {progress.marketing.sin_email} sin email · {progress.marketing.en_pausa} siguen en pausa</div>}
           {progress.errors.length > 0 && <div className="panel panel-body small" style={{ maxHeight: 220, overflow: 'auto' }}>
             {progress.errors.map((e, i) => <div key={i}>Fila {e.row}: {e.error}</div>)}
           </div>}

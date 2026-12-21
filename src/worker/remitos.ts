@@ -1,3 +1,4 @@
+import { NOMBRE_RENGLON_SQL } from './genericos';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
@@ -764,7 +765,8 @@ export async function calcularEntrega(db: D1Database, orderId: number): Promise<
   const row = await getRow(db, orderId, 'order');
   const props = JSON.parse(row.props) as Record<string, unknown>;
   const [lin, its, cuenta, comp] = await db.batch([
-    db.prepare(`SELECT li.code, COALESCE(pr.name, li.name, li.description, li.code, 'Producto') AS name, li.quantity, li.description AS detalle, li.talle, li.grupo_talle
+    // El nombre, como en Producción: en un SKU genérico, la descripción del renglón (genericos.ts). Es lo que dice «Falta entregar».
+    db.prepare(`SELECT li.code, ${NOMBRE_RENGLON_SQL('li', 'pr')} AS name, li.quantity, li.description AS detalle, li.talle, li.grupo_talle
       FROM line_items li LEFT JOIN products pr ON pr.code = li.code WHERE li.record_id = ? ORDER BY li.position`).bind(orderId),
     db.prepare(`SELECT i.code, i.description, i.quantity, i.position, r.id AS remito_id, r.numero FROM remito_items i JOIN remitos r ON r.id = i.remito_id
       WHERE ${DEL_PEDIDO} AND r.estado = 'ok' AND r.duplicado_de IS NULL ORDER BY r.id, i.position`).bind(orderId),

@@ -272,3 +272,9 @@ html, body { overflow-x: clip; }
 .en-manos a, .en-manos .txt > span { font-size: 14px; color: var(--ui-ink); text-decoration: none; overflow-wrap: anywhere; }
 .en-manos .btn.ghost { flex: none; height: 36px; padding: 0 8px; font-size: 13px; }
 .en-manos .tag { flex: none; margin-top: 2px; }
+
+/* «Otra cosa…»: escribir a mano lo que tiene que hacer Claude, dentro de la misma tarjeta. */
+.item .otra-cosa { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.item .otra-cosa label { font-size: 13px; font-weight: 600; }
+.item .otra-cosa textarea { padding: 10px 12px; border-radius: var(--r-control); border: 0; background: var(--ui-surface-sunken); resize: vertical; font: inherit; font-size: 16px; line-height: 1.45; min-height: 64px; }
+.item .otra-cosa .acciones { margin-top: 4px; }

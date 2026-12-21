@@ -7,7 +7,7 @@ import { pendientesDeRespuesta } from './darwin';
 import { assertActividadVisible } from './alcance';
 import { feriados, habilesEntre, hoyBA, esHabil, sumarHabiles } from './ncPlazos';
 import { borradorMail, mandarMail, paraDeTarea, type Tarea } from './bandejaMail';
-import { anotarPasada, avisosDe, cargarAvisos, cerrarAviso, decididosDe, delegados, delegarAviso, delegarRegistro, deshacerDelegado, elegirAviso, enManosDe, esAviso, pasadaDe, posponerAviso, QUE_LO_HAGA, tareaDelAviso } from './bandejaAvisos';
+import { textoAMano, anotarPasada, avisosDe, cargarAvisos, cerrarAviso, decididosDe, delegados, delegarAviso, delegarRegistro, deshacerDelegado, elegirAviso, enManosDe, esAviso, pasadaDe, posponerAviso, QUE_LO_HAGA, tareaDelAviso } from './bandejaAvisos';
 import { negociosFrenados, plata } from './bandejaPlata';
 import { llamarApi } from './mcpPuente';
 import { borradorWhatsApp, conversacionPendiente, fueraDeVentana, mandarWhatsAppPendiente, resumenDarwin } from './bandejaWhatsapp';
@@ -248,21 +248,23 @@ bandejaApi.post('/bandeja/elegir', async (c) => {
 });
 
 // «Que lo haga Claude»: un aviso o una tarea queda para que la haga el Claude de la persona en su próxima pasada (`decididos`).
+// Con `texto` («Otra cosa…»), lo que la persona escribió a mano: su Claude hace eso en vez de lo que proponía la tarjeta.
 bandejaApi.post('/bandeja/delegar', async (c) => {
-  const body = await c.req.json<{ clave?: string }>().catch(() => ({} as { clave?: string }));
+  const body = await c.req.json<{ clave?: string; texto?: unknown }>().catch(() => ({} as { clave?: string; texto?: unknown }));
   const ctx = c.get('ctx');
-  if (esAviso(body.clave)) return c.json(await delegarAviso(c.env.DB, ctx, body.clave));
+  const texto = textoAMano(body.texto);
+  if (esAviso(body.clave)) return c.json(await delegarAviso(c.env.DB, ctx, body.clave, texto));
   canWrite(ctx);
   const neg = typeof body.clave === 'string' ? /^negocio:(\d+)$/.exec(body.clave) : null;
   if (neg) {
     // Con los permisos de la pantalla: si no lo puede ver, no lo puede delegar.
     const deal = await llamarApi(c.env, ctx, c.executionCtx, 'GET', `/records/deal/${neg[1]}`);
     const nombre = String(deal?.record?.name ?? deal?.record?.props?.dealname ?? 'Negocio');
-    return c.json(await delegarRegistro(c.env.DB, ctx, 'frenado', body.clave!, nombre, `/deals/${neg[1]}`));
+    return c.json(await delegarRegistro(c.env.DB, ctx, 'frenado', body.clave!, nombre, `/deals/${neg[1]}`, texto));
   }
   const id = tareaDe(body.clave);
   const t = await tareaPropia(c.env.DB, ctx, id);
-  return c.json(await delegarRegistro(c.env.DB, ctx, 'tarea', `tarea:${id}`, (t as { subject?: string | null } | null)?.subject ?? 'Tarea sin título', `/tasks?tarea=${id}`));
+  return c.json(await delegarRegistro(c.env.DB, ctx, 'tarea', `tarea:${id}`, (t as { subject?: string | null } | null)?.subject ?? 'Tarea sin título', `/tasks?tarea=${id}`, texto));
 });
 
 bandejaApi.post('/bandeja/descartar', async (c) => {

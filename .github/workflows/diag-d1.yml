@@ -1,4 +1,4 @@
-# Temporal: diagnóstico de carga de D1 (solo lectura). Se borra después.
+# Temporal: diagnóstico (solo lectura). Se borra después.
 name: Diagnostico D1
 on:
   push:
@@ -13,9 +13,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node scripts/diag-d1.mjs
+      - run: node scripts/diag-cron.mjs
         env:
-          DESDE: '2026-12-17T19:20:00Z'
-          HASTA: '2026-12-17T19:55:00Z'
-          VDESDE: '2026-12-17T19:40:00Z'
-          VHASTA: '2026-12-17T19:50:00Z'
+          DESDE: '2026-12-21T12:40:00Z'
+          HASTA: '2026-12-21T16:25:00Z'

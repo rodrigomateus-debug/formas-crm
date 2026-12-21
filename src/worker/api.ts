@@ -2195,6 +2195,10 @@ api.put('/marketing/envio', async (c) => c.json(await guardarEnvio(c.env, c.get(
 // Parte 7 (seguimiento.ts): la llave «Medir aperturas y clics» (la ven Marketing y Admin; la cambia Admin).
 api.get('/marketing/seguimiento', async (c) => c.json(await verSeguimiento(c.env.DB, c.get('ctx'))));
 api.put('/marketing/seguimiento', async (c) => c.json(await guardarSeguimiento(c.env.DB, c.get('ctx'), await c.req.json())));
+// Parte 7: aperturas, clics, CTR, links, por hora, y quiénes abrieron o clickearon.
+api.get('/marketing/campanas/:id/metricas', async (c) => c.json(await metricasCampana(c.env.DB, c.get('ctx'), idc(c))));
+api.get('/marketing/campanas/:id/quienes', async (c) => c.json(await quienesCampana(c.env.DB, c.get('ctx'), idc(c),
+  { que: c.req.query('que'), limite: Number(c.req.query('limite')) || undefined })));
 api.get('/marketing/campanas/:id', async (c) => c.json(await verCampana(c.env.DB, c.get('ctx'), idc(c))));
 api.put('/marketing/campanas/:id', async (c) => c.json(await cambiarCampana(c.env.DB, c.get('ctx'), idc(c), await c.req.json<CuerpoCampana>())));
 api.delete('/marketing/campanas/:id', async (c) => c.json(await borrarCampana(c.env.DB, c.get('ctx'), idc(c))));
@@ -2212,10 +2216,6 @@ api.post('/marketing/campanas/:id/reanudar', async (c) => c.json(await reanudarC
 api.post('/marketing/campanas/:id/cancelar', async (c) => c.json(await cancelarCampana(c.env.DB, c.get('ctx'), idc(c))));
 api.get('/marketing/campanas/:id/envios', async (c) => c.json(await enviosDeCampana(c.env.DB, c.get('ctx'), idc(c),
   { estado: c.req.query('estado'), motivo: c.req.query('motivo'), limite: Number(c.req.query('limite')) || undefined })));
-// Parte 7: aperturas, clics, CTR, links, por hora, y quiénes abrieron o clickearon.
-api.get('/marketing/campanas/:id/metricas', async (c) => c.json(await metricasCampana(c.env.DB, c.get('ctx'), idc(c))));
-api.get('/marketing/campanas/:id/quienes', async (c) => c.json(await quienesCampana(c.env.DB, c.get('ctx'), idc(c),
-  { que: c.req.query('que'), limite: Number(c.req.query('limite')) || undefined })));
 
 // ---------- Logos del cliente (logos.ts, drive.ts) ----------
 

@@ -35,7 +35,7 @@ export interface Destino {
   id: number; nombre: string; sucursal: string | null; tipo: Tipo | null; tipo_origen: string | null; grupo_id: number | null; company_id: number | null; empresa: string | null; dominio?: string | null; empresa_origen?: string | null;
   direccion: string | null; localidad: string | null; provincia: string | null; codigo_postal: string | null; zona: string | null; completa: string; place_id: string | null;
   lat: number | null; lng: number | null; mapa: 'ok' | 'sin_buscar' | 'no_encontrado' | 'sin_direccion'; punto_manual: boolean;
-  horario: string | null; contacto: string | null; telefono: string | null; whatsapp: string | null; email: string | null; observaciones: string | null;
+  horario: string | null; contacto: string | null; telefono: string | null; whatsapp: string | null; email: string | null; observaciones: string | null; destinos?: string | null;
   viajes: { seis: number; total: number; ultimo: string | null; proximo: string | null };
   origen: string; editado: boolean; faltan: string[];
   ia_estado: 'corregido' | 'ok' | 'dudoso' | null; ia_nota: string | null; ia_antes: DirIA | null; ia_sugerida: DirIA | null; puede_editar: boolean; puede_borrar: boolean;
@@ -625,7 +625,7 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
   const [f, setF] = useState({
     nombre: d?.nombre ?? '', sucursal: d?.sucursal ?? '', tipo: (d?.tipo ?? '') as string, grupo_id: d?.grupo_id ? String(d.grupo_id) : '',
     direccion: d?.direccion ?? '', ...ubic(d), codigo_postal: d?.codigo_postal ?? '',
-    contacto: d?.contacto ?? '', telefono: d?.telefono ?? '', whatsapp: d?.whatsapp ?? '', email: d?.email ?? '', horario: d?.horario ?? '', observaciones: d?.observaciones ?? '',
+    contacto: d?.contacto ?? '', telefono: d?.telefono ?? '', whatsapp: d?.whatsapp ?? '', email: d?.email ?? '', horario: d?.horario ?? '', observaciones: d?.observaciones ?? '', destinos: d?.destinos ?? '',
   });
   const [google, setGoogle] = useState<Sugerencia | null>(null);
   const [empresa, setEmpresa] = useState<EmpresaCRM | null>(d ? empresaDe(d) : null);
@@ -635,7 +635,10 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
     setOcupado(true);
     try {
       const { grupo_id, ...resto } = f;
-      const body: Record<string, unknown> = { ...resto, tipo: f.tipo || null, ...extra };
+      const { destinos, ...resto2 } = resto;
+      const body: Record<string, unknown> = { ...resto2, tipo: f.tipo || null, ...extra };
+      // Las ciudades a las que lleva: solo de un expreso (y si se tocaron, para no pisar lo de otro).
+      if (f.tipo === 'expreso' || destinos !== (d?.destinos ?? '')) body.destinos = f.tipo === 'expreso' ? destinos : (d?.destinos ? '' : undefined);
       if (organiza) body.grupo_id = grupo_id ? Number(grupo_id) : null;
       // La empresa del CRM solo viaja si se tocó: lo que el Hub relacionó solo sigue marcado como deducido.
       if (organiza && (empresa?.id ?? null) !== (d?.company_id ?? null)) body.company_id = empresa?.id ?? null;
@@ -721,8 +724,17 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
           </div>
         </fieldset>
 
+        {f.tipo === 'expreso' && (
+          <fieldset><legend>Agenda del expreso</legend>
+            <label className="field">A qué ciudades y provincias lleva
+              <textarea className="input" rows={2} value={f.destinos} onChange={(e) => setF({ ...f, destinos: e.target.value })} placeholder="Córdoba, Río Cuarto, Villa María, Entre Ríos" />
+              <span className="small muted">Separadas por coma. El Cronograma propone este expreso para las entregas al interior que van ahí. El horario de recepción va abajo.</span>
+            </label>
+          </fieldset>
+        )}
+
         <fieldset><legend>Para el chofer</legend>
-          {campo('horario', 'Horario de atención', '9 a 13')}
+          {campo('horario', f.tipo === 'expreso' ? 'Horario de recepción' : 'Horario de atención', '9 a 13')}
           {campo('observaciones', 'Observaciones', 'Tocar timbre 2, entrar por el portón gris…')}
         </fieldset>
         {d && d.origen !== 'hub' && <p className="muted small">Viene de la planilla DESTINOS. Lo que cambies acá queda en el Hub y la copia de la planilla ya no lo pisa.</p>}

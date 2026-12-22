@@ -1,6 +1,7 @@
 import { createPortal } from 'react-dom';
-import { useEffect, useState, type KeyboardEvent } from 'react';
-import { http, type Comparar, type Medida, type Montos, type Plata } from './api';
+import { useState, type KeyboardEvent } from 'react';
+import { EstadoLectura, type Lectura } from './useLectura';
+import { type Comparar, type Medida, type Montos, type Plata } from './api';
 
 // Pestaña «Plata» (docs/PRIORIDADES.md). Forma elegida por Ro el 20/12/2026 (opción A, «barra de ritmo»): la venta de hoy
 // arriba, el mes con una barra contra el objetivo y la marca de dónde tendría que ir hoy, la comparación con el año anterior
@@ -48,23 +49,15 @@ function Delta({ ahora, antes, texto }: { ahora: number; antes: number; texto?: 
   return <span className={`tag ${d >= 0 ? 'ok' : 'bad'} sin-punto`}>{d >= 0 ? '▲' : '▼'} {Math.abs(d)} %{texto ? ` ${texto}` : ''}</span>;
 }
 
-export function PlataVista({ destino }: { destino: HTMLDivElement | null }) {
-  const [p, setP] = useState<Plata | null>(null);
-  const [error, setError] = useState<string | null>(null);
+export function PlataVista({ destino, lectura }: { destino: HTMLDivElement | null; lectura: Lectura<Plata> }) {
+  const p = lectura.datos;
   const [cual, setCual] = useState<string>(() => localStorage.getItem(GUARDADA_UNIDAD) ?? 'shop');
   const [moneda, setMoneda] = useState<Moneda>(() => (localStorage.getItem(GUARDADA_MONEDA) === 'usd' ? 'usd' : 'ars'));
   const [abierto, setAbierto] = useState(false);
-  // Se vuelve a pedir cada 2 minutos mientras está a la vista, y al volver a la app: así la venta de hoy va en vivo.
-  useEffect(() => {
-    const traer = () => { if (document.visibilityState === 'visible') http<Plata>('GET', '/bandeja/plata').then((x) => { setP(x); setError(null); }).catch((e) => setError((e as Error).message)); };
-    traer();
-    const t = window.setInterval(traer, 120_000);
-    document.addEventListener('visibilitychange', traer);
-    return () => { window.clearInterval(t); document.removeEventListener('visibilitychange', traer); };
-  }, []);
-  if (error && !p) return <main className="lista"><div className="estado">{error}</div></main>;
-  if (!p) return <main className="lista"><div className="estado">Cargando…</div></main>;
-  if (!p.unidades.length) return <main className="lista"><div className="estado">No tenés unidades de negocio asignadas.</div></main>;
+  if (!p || !p.unidades.length) return <main className="lista">
+    <EstadoLectura lectura={lectura} />
+    {p && <div className="estado">No tenés unidades de negocio asignadas.</div>}
+  </main>;
 
   const opciones = [...p.unidades.map((u) => ({ id: u.unidad as string, texto: u.unidad === 'shop' ? 'Shop' : u.nombre })), ...(p.total ? [{ id: 'total', texto: 'Total' }] : [])];
   const elegida = opciones.some((o) => o.id === cual) ? cual : opciones[0].id;
@@ -236,6 +229,7 @@ export function PlataVista({ destino }: { destino: HTMLDivElement | null }) {
   }
   return (
     <main className="lista plata">
+      <EstadoLectura lectura={lectura} />
       {opciones.length > 1 && destino && createPortal(
         <div className="pestanas unidades" role="tablist" aria-label="Unidad de negocio">
           {opciones.map((o) => (

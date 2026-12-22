@@ -3,7 +3,7 @@ import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { canWrite } from './auth';
 import { createActivity, timeline, updateActivity } from './activities';
-import { contactoDeTarea } from './tareaCliente';
+import { contactoDeTarea, contactosDirectos } from './tareaCliente';
 import { mandarPorGmail } from './avisos';
 import { MODELO_RESUMEN } from './darwin';
 
@@ -21,6 +21,20 @@ export async function paraDeTarea(db: D1Database, ctx: Ctx, t: Tarea): Promise<(
   const r = await contactoDeTarea(db, ctx.user, { subject: t.subject, meta: t.meta, links: t.links ?? [] }, { cualquiera: true });
   if (!r.contacto || !r.email) return null;
   return { contacto_id: r.contacto.id, nombre: r.contacto.nombre, email: r.email, sugerido: r.mensaje };
+}
+
+// Una lectura para las fichas directas. Las búsquedas adicionales por pedido, negocio o empresa
+// se hacen de a una para no lanzar hasta 25 cadenas de consultas en paralelo.
+export async function destinatariosDeBandeja(db: D1Database, ctx: Ctx, tareas: Tarea[]) {
+  const candidatas = tareas.filter((t) => ES_ESCRIBIR.test(t.subject ?? ''));
+  const ids = candidatas.flatMap((t) => (t.links ?? []).filter((l) => l.type === 'contact').map((l) => l.id));
+  const bandeja = await contactosDirectos(db, ids);
+  const correos = new Map<number, { nombre: string; email: string }>();
+  for (const t of candidatas) {
+    const r = await contactoDeTarea(db, ctx.user, { ...t, links: t.links ?? [] }, { cualquiera: true, bandeja });
+    if (r.contacto && r.email) correos.set(t.id, { nombre: r.contacto.nombre, email: r.email });
+  }
+  return correos;
 }
 
 const ESQUEMA = {

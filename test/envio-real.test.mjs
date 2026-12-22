@@ -160,7 +160,8 @@ test('envío real por SES: configuración, envío con baja en un clic, reintento
     assert.deepEqual(deAna.ReplyToAddresses, [eva.email]);
     assert.equal(deAna.ConfigurationSetName, 'hub-marketing');
     assert.match(deAna.Content.Simple.Body.Html.Data, /Hola Ana/);
-    assert.match(deAna.Content.Simple.Body.Html.Data, /utm_campaign=/);
+    // Con la medición de aperturas y clics (parte 7) el link pasa por el Hub y el destino (con UTM) va en ?u=.
+    assert.match(deAna.Content.Simple.Body.Html.Data, /utm_campaign(=|%3D)/);
     assert.match(deAna.Content.Simple.Body.Text.Data, /Darme de baja: https?:\/\/[^\s]+\/d\/mk\/p\/\d+\.[A-Za-z0-9_-]{22}\?baja=1/);
     assert.ok(!/\/d\/mk\/p\/[^"\s]*utm_/.test(deAna.Content.Simple.Body.Html.Data), 'los links de baja no llevan UTM');
     const lu = deAna.Content.Simple.Headers.find((h) => h.Name === 'List-Unsubscribe').Value;

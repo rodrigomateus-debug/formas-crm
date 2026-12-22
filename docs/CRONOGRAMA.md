@@ -383,6 +383,36 @@ que marcó el chofer. Lo que se pasa a un día después de armar sus recorridos 
   despacha, se carga el **número de guía** para seguir el envío. La parada pasa a ser el expreso (con su dirección) y dice
   para qué cliente es; en la semana la tarjeta lleva «Expreso … · guía …». Es del PDV: vale para todas sus entregas. «Va
   directo al cliente» lo deshace. El chofer ve «Dejé en el expreso: foto de la guía».
+- **Entregas al interior: «Van por expreso»** (pedido de Rodrigo del 21/12/2026: «cuando la entrega es fuera de gran
+  buenos aires, normalmente los enviamos a través de expresos… esta ruta es irreal»). Una entrega que queda a más de
+  **70 km** en línea recta del depósito más cercano (`interior_km` de la configuración del cronograma; 0 lo apaga; lo
+  cambia un administrador, también con `cronograma_interior_km` del conector) no entra en ningún recorrido: no suma km ni
+  horas ni va a la app del chofer. Arriba de la lista sale la caja **Van por expreso**, con el cliente, la ciudad, los km
+  y sus PDV, y dos botones: **Elegir expreso** (el mismo «Mandar por expreso», con los expresos de la lista y los de la
+  libreta de direcciones de tipo expreso) y **Lo lleva el chofer** (una que igual va en la camioneta: entra en el
+  recorrido como cualquier parada; en su «⋯», «Sacarla del recorrido» la devuelve a la caja). Elegir chofer desde la
+  tarjeta de la semana también cuenta como «Lo lleva el chofer», y elegir un expreso ahí, como «Mandar por expreso». En la
+  semana la tarjeta dice «Interior · va por expreso». Tabla `entrega_directo` (migración `0195_entregas_interior.sql`).
+  Lo ven y lo cambian quienes editan el cronograma (Logística, Producción, administradores); Ventas no tiene la Ruta del
+  día. Conector: `cronograma_ruta` (paradas con `interior`, `expresos_libreta`), `cronograma_accion` `interior` y `expreso`.
+- **Agenda de expresos y expreso propuesto** (21/12/2026, parte 2). En la libreta de direcciones, un destino de tipo
+  expreso tiene **A qué ciudades y provincias lleva** (columna `lugares.destinos`, migración `0196_expresos_destinos.sql`,
+  separadas por coma) y su horario se llama **Horario de recepción**. En «Van por expreso», cada entrega trae el expreso
+  que conviene (`expreso_propuesto` {nombre, motivo, horario}): primero el último con el que se le mandó a esa empresa
+  (otro pedido suyo en `entrega_expresos`), si no el de la agenda cuyo destino aparece en la dirección (palabra entera; el
+  más largo gana, «Río Cuarto» antes que «Córdoba»). Dice por qué y cuándo recibe, y **Mandar por …** lo elige con un
+  toque; «Otro expreso» abre la lista con ese ya elegido. Conector: `recorridos_guardar_destino` `destinos`,
+  `cronograma_ruta` (`expreso_propuesto`, `expresos_libreta` con `horario` y `destinos`).
+- **Despachar en el expreso** (21/12/2026, parte 3: «tuviste en cuenta… lo que ven los choferes, que tienen que ir a
+  despachar al expreso… tomemos el número de seguimiento directamente, quizás de la foto del chofer»). Las entregas de un
+  recorrido que van al mismo expreso quedan seguidas, donde iba la primera (`juntarExpresos`, `src/worker/despachos.ts`).
+  En la app del chofer son **una sola parada** con clave `v:<clave>|<clave>…` (`despachos`): el expreso, su dirección y
+  su horario de recepción, y **Envíos para despachar**, cada cliente con sus PDV y su guía. Cada envío tiene **Foto de la
+  guía** (la foto va con la clave de esa entrega y `remitos.ts` lee el número y lo carga, como antes) y **Escribir / Corregir
+  número** (`POST /hooks/chofer/api/ruta/guia`, solo envíos de su recorrido de hoy; letras, números o guiones). **Despaché
+  todo** se habilita con la guía (o la foto) de cada envío y marca cada entrega (`marcarParada` con `v:` marca una por
+  una). Una sola entrega al expreso también muestra su envío. Logística ve y corrige la guía en el Cronograma («⋯» →
+  «Mandar por expreso», o `cronograma_accion expreso` con `guia` en el conector).
 - **Termina en** (pedido de Rodrigo del 13/11/2026): un recorrido no siempre vuelve a donde salió. Al lado de «Sale de»:
   **Donde sale** (como hasta ahora), uno de los depósitos de Formas, **La última parada** (no vuelve a ningún lado) u
   **Otro lugar**, que se busca en la libreta o se escribe la dirección, como en «Sale de». El último tramo, la hora a la

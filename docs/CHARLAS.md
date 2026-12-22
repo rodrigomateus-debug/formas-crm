@@ -17,7 +17,10 @@ la ayudamos. Al terminar, el resumen en bullets le llega por mail a quien sigue 
 
 1. El día y la hora configurados (por defecto, lunes a las 9) le llega el aviso «Tu charla de la semana está lista» en la
    campanita (y por mail, si tiene los avisos por mail).
-2. Entra a **Charla semanal** (barra lateral; en el celular, en el menú del avatar). Ve los temas, cada uno con su sección.
+2. Entra a **Charla semanal** (barra lateral; en el celular, en el menú del avatar). Ve los temas agrupados (lo que prometió, próximos
+   cierres, en riesgo…), cada grupo con su total y cada negocio con su monto. Al costado, siempre a la vista, el estado con
+   **Empezar la charla** (en el celular, fijo abajo) y **lo que quedó de la anterior**: lo que se guardó, con lo que se
+   cumplió y lo que no (un cierre que ya venció con el negocio abierto, una tarea vencida sin hacer).
 3. Toca **Empezar la charla** y se abre una **ventana grande** (`web/src/CharlaLlamada.tsx`) con la asistente (una chica
    animada con vincha, en `web/public/asistente/`: dos videos cortos en loop, uno en reposo que parpadea y otro que habla
    mientras habla la IA; un aro verde late cuando la escucha), los temas que va a preguntar y lo
@@ -50,6 +53,9 @@ Lo que ella tiene de propietaria, en este orden (hasta 8 temas con datos, más l
 2. **Próximos cierres** (hasta 4): negocios abiertos con fecha de cierre en los próximos 30 días, lo de más plata primero.
 3. **Negocios en riesgo** (hasta 2): con la fecha de cierre vencida, sin actividad hace 14 días o más o 21 días o más en la
    etapa. Lo de más plata primero.
+   Un **prospecto** quieto no es un tema: sin monto y antes de la cotización (etapa con menos de 35 % de probabilidad). Van
+   todos juntos en «Prospectos quietos», que se despliega, y la IA no pregunta por ellos (21/12/2026: ocupaban casi la mitad de
+   la charla). Se calculan al abrir la pantalla mientras la charla no empezó (`prospectosQuietos`), no se guardan en la agenda.
 4. **Clientes que dejaron de comprar** (hasta 2): empresas con 2 pedidos o más suyos en los últimos dos años que no piden
    hace 90 días o más y el doble de lo que tardaban entre pedidos, sin un negocio abierto. Las que más compraron primero.
 5. **Cuenta para crecer** (1): de sus mejores clientes del año que compró en los últimos 6 meses.
@@ -92,6 +98,39 @@ historial a nombre de quien lo aprobó. Si una ruta lo rechaza, la propuesta que
 
 La pantalla aparece para el lado comercial y los administradores. Nadie puede hacer la charla de otra (es su voz).
 
+## Con validación o automático (21/12/2026)
+
+Al lado de «Empezar la charla» (y en la prueba del micrófono) cada uno elige cómo termina la suya. Queda el último que eligió
+(`users.charla_modo`); el de cada charla se anota al empezar (`charlas.modo`).
+
+- **Con validación** (por defecto): al final ve los cambios y los mails, y los aprueba todos juntos o de a uno.
+- **Automático**: al terminar se guarda todo sin pedir OK, a su nombre y por las mismas rutas que la pantalla
+  (`aplicarAutomatico`), y le llega un aviso con cuántos se hicieron. Lo que no quedó claro (`datos.revisar`) y lo que el Hub no
+  deja guardar (un dato obligatorio que no dijo) espera su revisión.
+
+## Qué se puede hacer con cada tema sin esperar a la charla (21/12/2026)
+
+`src/worker/charlaTemas.ts`, `web/src/CharlaAcciones.tsx`. Solo en la charla propia (nadie actúa sobre la de otra persona):
+
+- **Que le escriba Claude**: arma el mail con lo último del negocio o la empresa y sus contactos. Se lee, se corrige y sale desde
+  su casilla recién al tocar «Mandar desde mi casilla». Queda en la ficha y el tema dice cuándo le escribió.
+- **Que lo haga Claude**: pasa el negocio a su Claude por Prioridades (`/bandeja/delegar`). Aparece solo si su Claude ya pasó por
+  Prioridades alguna vez; si no, nadie lo haría. Se puede deshacer hasta que lo haga. En «Prospectos quietos» se pasan de a 20.
+- **No hablarlo esta semana**, **Agregar un tema** (con sus palabras, de un negocio, una empresa o de nada en particular) y volver
+  a poner lo que sacó. Se guardan en `charlas.ajustes` y se respetan al actualizar la agenda. Solo antes de empezar la charla.
+
+## Mails que se piden en la charla (21/12/2026)
+
+Si le pide a la asistente que mande un mail (de lo que sea), Claude lo escribe con lo que dijo y sale **desde la casilla de quien
+hizo la charla**; queda en la ficha del contacto y del negocio (`mandarDesdeSuCasilla`, el mismo envío que Prioridades).
+
+- El destinatario sale de los contactos con mail de los negocios y empresas de la agenda (los que ella ve) o del equipo. A Claude
+  le llegan los nombres, no las direcciones. Si no está claro cuál es, se busca por el nombre pero **no sale solo**: hay que
+  elegirlo. Igual si dictó la dirección o si falta algo (no se adjuntan archivos).
+- Lo manda solo esa persona: ni un administrador ni el back office pueden mandar desde su casilla.
+- Cada propuesta la toma uno solo (estado `aplicando`): un doble clic no manda dos mails. Si se corta a la mitad queda con error
+  y no se repite sola.
+
 ## Configuración (administradores)
 
 En **Charla semanal → Configuración**: si se arma sola cada semana, qué día (lunes a viernes) y a qué hora de Buenos Aires,
@@ -126,12 +165,14 @@ Una sola vez:
   y avisa (`avisos`, tipo `charla`). Una charla «en curso» hace más de una hora sin terminar pasa a `sin_datos`.
 - `web/src/pages/Charla.tsx`: «Mi charla», «Las de todas» y la configuración. La voz usa `@elevenlabs/client` (se carga
   solo al empezar la charla).
-- Pruebas: `test/charlas.test.mjs` (ElevenLabs y Claude simulados).
+- Pruebas: `test/charlas.test.mjs` (ElevenLabs y Claude simulados), `test/charla-modo-mails.test.mjs`
+  (el modo y los mails) y `test/pantalla-charla.test.mjs` (la pantalla, compu y celular).
 
 ## Desde Claude (`src/worker/charlasMcp.ts`)
 
 `charlas` (la lista), `charla` (una, o la de esta semana), `charla_rearmar_agenda`, `charla_propuesta` (aprobar, con
-correcciones, o descartar), `charla_aprobar_todas` y `charlas_config` (administradores: ver y cambiar). Pasan por las
+correcciones, o descartar), `charla_aprobar_todas`, `charla_modo` (con validación o automático, cada uno el suyo), `charla_temas` (sacar,
+agregar o volver a poner temas), `charla_mail` (el borrador de un tema; manda solo con `mandar`) y `charlas_config` (administradores: ver y cambiar). Pasan por las
 rutas de la pantalla, con los mismos permisos. La charla de voz en sí queda en la pantalla: necesita el micrófono de la
 persona.
 

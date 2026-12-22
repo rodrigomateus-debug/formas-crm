@@ -77,20 +77,28 @@ export async function borradorMail(env: Env, ctx: Ctx, t: Tarea, para: Para & { 
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]!));
 
-// Manda el mail desde la casilla de quien lo pide, lo deja en la ficha y completa la tarea.
-export async function mandarMail(env: Env, ctx: Ctx, t: Tarea, para: Para, asunto: unknown, texto: unknown) {
+// Manda un mail desde la casilla de quien lo pide y lo deja en las fichas (`links`). Lo usan Prioridades y la charla semanal.
+export async function mandarDesdeSuCasilla(env: Env, ctx: Ctx, m: { email: string; asunto: unknown; texto: unknown; links: number[]; origen: string; clave: string }) {
   canWrite(ctx);
+  const { asunto, texto } = m;
   const a = typeof asunto === 'string' ? asunto.trim() : '';
   const x = typeof texto === 'string' ? texto.trim() : '';
   if (!a || !x) throw new HttpError(400, 'Faltan el asunto o el texto.');
   if (a.length > 200 || x.length > 10_000) throw new HttpError(400, 'El mail es demasiado largo.');
-  const messageId = `<prioridades.${t.id}.${Date.now().toString(36)}@formas.ar>`;
+  const messageId = `<${m.origen}.${m.clave}.${Date.now().toString(36)}@formas.ar>`;
   const html = `<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5">${esc(x).replace(/\n/g, '<br>')}</div>`;
-  await mandarPorGmail(env, ctx.user.email, para.email, a, x, html, ctx.user.name, messageId);
+  await mandarPorGmail(env, ctx.user.email, m.email, a, x, html, ctx.user.name, messageId);
   // Mismo Message-ID que va a traer la sincronización de Gmail: así no queda dos veces.
-  const links = [...new Set([para.contacto_id, ...(t.links ?? []).map((l) => l.id)])];
-  await createActivity(env.DB, ctx, { type: 'email', direction: 'out', subject: a, body: x, owner_id: ctx.user.id, external_id: messageId, links,
-    meta: { from: ctx.user.email, to: para.email, mailbox: ctx.user.email, origen: 'prioridades' } });
+  // El mail ya salió: si la ficha no se puede escribir ahora, no es un error de envío (la sincronización lo trae igual).
+  try {
+    await createActivity(env.DB, ctx, { type: 'email', direction: 'out', subject: a, body: x, owner_id: ctx.user.id, external_id: messageId, links: [...new Set(m.links)],
+      meta: { from: ctx.user.email, to: m.email, mailbox: ctx.user.email, origen: m.origen } });
+  } catch (e) { console.error('mail en la ficha', m.origen, m.clave, (e as Error).message); }
+}
+
+// Prioridades: manda el mail de la tarea y la completa.
+export async function mandarMail(env: Env, ctx: Ctx, t: Tarea, para: Para, asunto: unknown, texto: unknown) {
+  await mandarDesdeSuCasilla(env, ctx, { email: para.email, asunto, texto, origen: 'prioridades', clave: String(t.id), links: [para.contacto_id, ...(t.links ?? []).map((l) => l.id)] });
   await updateActivity(env.DB, ctx, t.id, { status: 'COMPLETED' });
   return { ok: true, para: { nombre: para.nombre, email: para.email } };
 }

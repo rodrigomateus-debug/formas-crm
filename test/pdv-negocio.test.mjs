@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const N = 7100000 + Math.floor(Math.random() * 90000);   // números de PDV de esta corrida (7 cifras, no chocan con los reales)
+// Números de PDV de esta corrida (7 cifras, no chocan con los reales). Terminan en 00: N + 1 y N + 2 comparten las primeras 5
+// cifras, que es como se los busca (si N terminaba en 98 o 99, fallaba).
+const N = 7100000 + Math.floor(Math.random() * 900) * 100;
 async function call(method, path, body, headers = {}) {
   const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
   const t = await res.text();

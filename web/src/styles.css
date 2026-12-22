@@ -3968,13 +3968,71 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .empty .btn { margin-top: 12px; }
 
 /* Charla semanal con la IA (pages/Charla.tsx) */
-.charla-cuerpo { max-width: 860px; gap: 14px; }
-.charla-temas { padding: 6px 20px 14px; }
-.charla-tema { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--ui-line); }
-.charla-tema:last-child { border-bottom: 0; }
-.charla-n { flex: none; width: 24px; height: 24px; border-radius: 12px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-ink); font-size: 12px; font-weight: 600; }
-.charla-empezar { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
-.charla-empezar .btn { height: 44px; padding: 0 18px; font-size: 15px; }
+/* Los temas a la izquierda y, al costado, el estado con «Empezar la charla» siempre a la vista (opción A, 21/12/2026). */
+.charla-cuerpo { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; max-width: 1280px; }
+.charla-principal, .charla-lado { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.charla-principal { grid-column: 1; grid-row: 1; }
+.charla-lado { grid-column: 2; grid-row: 1; position: sticky; top: 0; }
+.charla-estado, .charla-anterior { padding: 16px 20px; }
+.charla-estado h2, .charla-anterior h2 { font-size: 15px; margin-right: auto; }
+.charla-estado p, .charla-anterior p { margin: 8px 0 0; color: var(--ui-ink-2); }
+.charla-anterior ul { list-style: none; margin: 10px 0 12px; padding: 0; display: grid; gap: 8px; }
+.charla-anterior li { display: flex; gap: 8px; color: var(--ui-ink-2); overflow-wrap: anywhere; }
+.charla-anterior li svg { color: var(--ui-positive-ink); margin-top: 2px; }
+.charla-anterior li i { flex: none; width: 8px; height: 8px; margin: 6px 3px 0; border-radius: 4px; background: var(--ui-ink-3); }
+.charla-anterior li.falta { color: var(--ui-ink); }
+.charla-anterior li.falta i { background: var(--ui-negative); }
+.charla-anterior li b { color: var(--ui-negative-ink); font-weight: 600; }
+.charla-anterior > a { display: inline-block; margin-top: 4px; }
+.charla-vacio { padding: 16px 20px 0; margin: 0; }
+.charla-grupo { padding: 18px 20px 8px; }
+.charla-grupo + .charla-grupo { border-top: 1px solid var(--ui-line); }
+.charla-grupo-cab { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; margin-bottom: 4px; }
+.charla-grupo-cab h3 { font-size: 14px; }
+.charla-tema { display: flex; align-items: center; gap: 16px; min-height: 52px; padding: 8px 0; }
+.charla-tema-que { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.charla-tema-que a { font-weight: 500; }
+.charla-monto { flex: none; display: flex; flex-direction: column; align-items: flex-end; font-weight: 500; white-space: nowrap; }
+.charla-monto .muted { font-weight: 400; }
+.charla-prospectos { list-style: none; margin: 0; padding: 0 0 8px; }
+.charla-acc { flex: none; width: 236px; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
+.charla-delegado { flex: 1; display: flex; align-items: center; gap: 6px; color: var(--ui-ink-2); line-height: 1.3; }
+.charla-delegado svg { flex: none; color: var(--accent-ink); }
+.charla-pie { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; padding: 4px 12px 12px; }
+body.movil .charla-acc { width: 100%; justify-content: space-between; }
+body.movil .charla-tema { flex-wrap: wrap; }
+body.movil .charla-tema-que { flex: 1 1 55%; }
+body.movil .charla-acc .btn { height: 44px; }
+body.movil .charla-acc .menu-mas-btn { width: 44px; height: 44px; }
+body.movil .charla-escrito { flex: 1 0 100%; }
+@media (max-width: 1100px) {
+  .charla-cuerpo { grid-template-columns: minmax(0, 1fr); }
+  .charla-principal, .charla-lado { grid-column: 1; grid-row: auto; }
+  /* El estado arriba, después los temas y al final lo que quedó de la anterior. */
+  .charla-lado { display: contents; }
+  .charla-estado { order: -1; }
+  .charla-anterior { order: 1; }
+}
+.charla-modo { margin-top: 14px; }
+.charla-modo .seg { display: flex; }
+.charla-modo .seg button { flex: 1; justify-content: center; }
+body.movil .charla-modo .seg button { height: 40px; font-size: 14px; }
+.charla-mail { display: grid; gap: 8px; max-width: 640px; line-height: 1.4; }
+.charla-mail .field { display: grid; gap: 2px; }
+.charla-que .charla-mail .input { display: block; width: 100%; margin: 0; }
+.charla-mail-texto { line-height: 1.5; }
+.charla-mail-texto summary { cursor: pointer; }
+.charla-mail-texto p { white-space: pre-wrap; margin: 4px 0; }
+.charla-empezar { margin-top: 14px; }
+.charla-empezar .btn { width: 100%; height: 42px; justify-content: center; font-size: 14px; }
+/* En el celular el botón queda fijo arriba de las pestañas, y Chispín sube para no taparlo. */
+body.movil .charla-empezar { position: fixed; z-index: 5; left: 0; right: 0; bottom: calc(59px + env(safe-area-inset-bottom)); margin: 0; padding: 10px 16px; background: var(--ui-surface); border-top: 1px solid var(--ui-line); }
+body.movil .charla-empezar .btn { height: 48px; font-size: 15px; }
+body.movil .m-main > .content.charla:has(.charla-empezar) { padding-bottom: 96px; }
+body.movil .charla .page-head { display: none; }
+body.movil .charla-tema { align-items: flex-start; }
+body.movil .charla .btn.mostrar { min-height: 44px; }
+body.movil:has(.charla-empezar) .chispin-zona:not(.abierto) { bottom: calc(146px + env(safe-area-inset-bottom)); }
 .charla-vivo { padding: 20px; display: flex; flex-direction: column; align-items: center; gap: 14px; }
 .charla-onda { width: 140px; height: 140px; border-radius: 70px; display: grid; place-items: center; text-align: center; font-weight: 600; background: var(--accent-soft); color: var(--accent-ink); }
 .charla-vivo.ia .charla-onda { animation: charla-pulso 1.2s ease-in-out infinite; }
@@ -3986,6 +4044,11 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .charla-lineas .vos, .charla-trans .vendedora { color: var(--ui-ink); }
 .charla-lineas .ia, .charla-trans .ia { color: var(--text-3); }
 .charla-ayuda { padding: 10px 20px 0; margin: 0; }
+.charla-sub { font-size: 13px; padding: 0 20px; }
+.charla-salio { padding: 0 20px 14px; margin: 0; }
+body.movil .charla-guardar { flex-wrap: wrap; gap: 10px; }
+body.movil .charla-guardar h2 { flex: 1 0 100%; }
+body.movil .charla-guardar .btn { width: 100%; justify-content: center; }
 .charla-props { padding: 6px 20px 14px; }
 .charla-prop { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-bottom: 1px solid var(--ui-line); }
 .charla-prop:last-child { border-bottom: 0; }
@@ -3993,6 +4056,8 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .charla-que { line-height: 2.2; }
 .charla-que .input { display: inline-block; width: auto; vertical-align: middle; margin: 0 4px; }
 .charla-que .input.grow { width: min(100%, 420px); }
+body.movil .charla-que .input { margin: 0 8px 8px 0; }
+body.movil .charla-que .input.grow { width: 100%; margin-right: 0; }
 .charla-que textarea.input { display: block; margin: 4px 0 0; line-height: 1.4; }
 .charla-pide { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 4px 0 8px; }
 .charla-pide .field { display: flex; flex-direction: column; gap: 2px; min-width: 240px; }

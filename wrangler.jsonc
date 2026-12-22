@@ -29,7 +29,8 @@
   // sumarle carga a la base justo cuando está saturada. El dataset se crea solo con la primera escritura.
   "analytics_engine_datasets": [
     { "binding": "SOBRECARGAS", "dataset": "formas_hub_sobrecargas" },
-    { "binding": "TIEMPOS_API", "dataset": "formas_hub_tiempos_api" }
+    { "binding": "TIEMPOS_API", "dataset": "formas_hub_tiempos_api" },
+    { "binding": "LECTURAS_FICHAS", "dataset": "formas_hub_lecturas_fichas" }
   ],
   "r2_buckets": [
     { "binding": "DOCUMENTOS", "bucket_name": "formas-hub-documentos" }

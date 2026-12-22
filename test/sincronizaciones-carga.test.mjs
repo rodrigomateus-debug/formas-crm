@@ -1,4 +1,4 @@
-// Trabajos de fondo contra SQLite en memoria. Medimos las consultas del worker real,
+// Trabajos de fondo y consultas de las pantallas contra SQLite en memoria. Medimos las consultas del worker real,
 // incluidos los cortes entre dos pasadas. Ninguna llamada sale a Google ni a D1.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -21,10 +21,10 @@ before(async () => {
 });
 after(() => vite?.close());
 
-function base(t) {
+function base(t, omitir) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
-  for (const f of readdirSync('migrations').filter((x) => x.endsWith('.sql')).sort()) sql.exec(readFileSync('migrations/' + f, 'utf8'));
+  for (const f of readdirSync('migrations').filter((x) => x.endsWith('.sql') && x !== omitir).sort()) sql.exec(readFileSync('migrations/' + f, 'utf8'));
   const consultas = [];
   class Sentencia {
     constructor(q, args = []) { this.q = q; this.args = args; }
@@ -237,4 +237,55 @@ test('Una reunión de 15 invitados conserva empresa principal y negocio único, 
   assert.ok(consultas.length <= 9, `${consultas.length} consultas al releer`);
   assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM activity_links').get().n, 17);
   assert.deepEqual(sql.prepare('SELECT record_id FROM activity_links WHERE record_id > 15 ORDER BY record_id').all().map((r) => r.record_id), [21,32]);
+});
+
+const INDICES = '0208_kits_y_envios.sql';
+const aplicarIndices = (sql) => sql.exec(readFileSync('migrations/' + INDICES, 'utf8'));
+const plan = (sql, q) => sql.prepare('EXPLAIN QUERY PLAN ' + q).all().map((p) => p.detail);
+
+test('la tarjeta completa busca las piezas por kit y mantiene los contadores de los pedidos existentes', async (t) => {
+  const { sql, DB, consultas } = base(t, INDICES);
+  const { adjuntosSql } = await vite.ssrLoadModule('/src/worker/productos.ts');
+  sql.exec(`INSERT INTO records (id, object_type) VALUES (1,'order'),(2,'order');
+    INSERT INTO produccion (task_id, pdv_task, record_id, estado, kit_task) VALUES
+      ('kit','p1',1,'en proceso',NULL), ('pieza1','p1',1,'entregados','kit'),
+      ('pieza2','p1',1,'en proceso','kit'), ('simple','p1',1,'listo para entregar',NULL),
+      ('baja','p1',1,'anulado',NULL), ('otro','p2',2,'en proceso',NULL);`);
+  const tarjetas = async () => (await adjuntosSql(DB, 'SELECT value FROM json_each(?)', ['[1,2]']).all()).results
+    .sort((a,b) => a.record_id - b.record_id);
+  const antes = await tarjetas();
+  aplicarIndices(sql);
+  const filas = await tarjetas();
+  assert.deepEqual(filas, antes);
+  assert.deepEqual(filas.map((f) => [f.prod_total, f.prod_listos]), [[3, 2], [1, 0]]);
+  // Incluir el NOT EXISTS anidado. Un índice por pedido cubre el artículo exterior, pero no sus piezas.
+  const p = plan(sql, consultas.at(-1));
+  assert.ok(p.some((s) => s.includes('produccion_kit_task')), p.join('\n'));
+  assert.ok(!p.some((s) => /^SCAN pk\b/.test(s)), p.join('\n'));
+});
+
+test('Marketing cuenta las quejas y rebotes desde la fecha de envío sin recorrer todo el historial', async (t) => {
+  const { sql, DB, consultas } = base(t, INDICES);
+  const { verEnvio } = await vite.ssrLoadModule('/src/worker/envio.ts');
+  const reciente = new Date(Date.now() - 3600_000).toISOString();
+  const viejo = new Date(Date.now() - 40 * 86400_000).toISOString();
+  sql.exec("INSERT INTO mk_campanas(id, nombre) VALUES (1, 'Prueba')");
+  const alta = sql.prepare(`INSERT INTO mk_envios (campana_id, email, estado, enviado_at, rebote, queja_at)
+    VALUES (1, ?, 'enviado', ?, ?, ?)`);
+  alta.run('uno@example.test', reciente, 'Permanent', null);
+  alta.run('dos@example.test', reciente, 'Transient', reciente);
+  alta.run('tres@example.test', viejo, 'Permanent', reciente);
+  const contar = async () => (await verEnvio({ DB }, { user: { role: 'admin' } }, 'https://example.test')).numeros;
+  const antes = await contar();
+  aplicarIndices(sql);
+  const numeros = await contar();
+  assert.deepEqual(numeros, antes);
+  assert.deepEqual([numeros.enviados_30d, numeros.rebotes_30d, numeros.quejas_30d], [2, 1, 1]);
+  const p = plan(sql, consultas.find((q) => q.includes('rebotes_30d')));
+  for (const indice of ['mk_envios_rebotes_fecha', 'mk_envios_quejas_fecha']) {
+    assert.ok(p.some((s) => s.includes(indice) && s.startsWith('SEARCH ')), p.join('\n'));
+  }
+  assert.ok(!p.some((s) => /^SCAN mk_envios\b/.test(s)), p.join('\n'));
+  sql.exec("UPDATE mk_envios SET rebote = 'Permanent' WHERE email = 'dos@example.test'");
+  assert.equal((await contar()).rebotes_30d, 2);
 });

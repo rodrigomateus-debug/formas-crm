@@ -131,7 +131,7 @@ HUBSPOT_TOKEN=pat-… CRM_URL=https://<crm> CRM_TOKEN=fcrm_… node scripts/migr
 **1 a 1 con el HubSpot de un vendedor** (para quien ya prueba el CRM; hoy Mili Formosa, propietario 494686419):
 
 ```bash
-HUBSPOT_TOKEN=pat-… CRM_URL=https://<crm> CRM_TOKEN=fcrm_… node scripts/migrate-hubspot.mjs --owner=494686419 --report=control.json
+HUBSPOT_TOKEN=pat-… CRM_URL=https://<crm> CRM_TOKEN=fcrm_… node scripts/migrate-hubspot.mjs --owner=1191693205 --report=control.json
 ```
 
 Trae todos sus contactos, empresas, negocios y pedidos (y los registros de otros asociados a los suyos), deja sus

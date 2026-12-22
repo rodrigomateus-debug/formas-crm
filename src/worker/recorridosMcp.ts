@@ -109,13 +109,14 @@ export const RECORRIDOS_TOOLS: Tool[] = [
   {
     name: 'recorridos_guardar_destino',
     description: 'Agregar un destino a la libreta, o cambiarlo con `id`: nombre, direccion, localidad, provincia, codigo_postal, sucursal, horario, '
-      + 'contacto, telefono, whatsapp, email y observaciones.',
+      + 'contacto, telefono, whatsapp, email y observaciones. De un expreso (tipo expreso), `destinos`: las ciudades y provincias a las que lleva, separadas por coma '
+      + '(la agenda de expresos: con eso el Cronograma propone el expreso de una entrega al interior).',
     inputSchema: {
       type: 'object',
       properties: {
         id: { type: 'number' }, nombre: { type: 'string' }, direccion: { type: 'string' }, localidad: { type: 'string' }, provincia: { type: 'string' },
         codigo_postal: { type: 'string' }, sucursal: { type: 'string' }, horario: { type: 'string' }, contacto: { type: 'string' }, telefono: { type: 'string' },
-        whatsapp: { type: 'string' }, email: { type: 'string' }, observaciones: { type: 'string' }, company_id: { type: 'number' },
+        whatsapp: { type: 'string' }, email: { type: 'string' }, observaciones: { type: 'string' }, company_id: { type: 'number' }, destinos: { type: 'string' },
       },
     },
     run: ({ id, ...b }, ctx, env, _b, exec) => id

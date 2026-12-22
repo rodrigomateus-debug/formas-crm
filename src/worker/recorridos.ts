@@ -363,7 +363,9 @@ export async function guardarDestino(env: Env, ctx: Ctx, id: number | null, b: R
   const nombre = texto(b.nombre, 160), direccion = texto(b.direccion, 300);
   const campos = { localidad: texto(b.localidad, 80), provincia: texto(b.provincia, 80), codigo_postal: texto(b.codigo_postal, 12), sucursal: texto(b.sucursal, 120),
     horario: texto(b.horario, 160), contacto: texto(b.contacto, 160), telefono: texto(b.telefono, 60), whatsapp: texto(b.whatsapp, 60), email: texto(b.email, 160),
-    observaciones: texto(b.observaciones, 600) };
+    observaciones: texto(b.observaciones, 600),
+    // De un expreso: a qué ciudades y provincias lleva (la agenda de expresos del Cronograma).
+    destinos: texto(b.destinos, 400) };
   if (campos.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(campos.email)) throw new HttpError(400, 'El mail no parece válido.');
   // Elegida de Google Maps: el servidor le vuelve a pedir el lugar a Google (calle y altura, localidad, provincia, CP y el punto).
   let google: Awaited<ReturnType<typeof lugarGoogle>> | null = null;
@@ -387,7 +389,7 @@ export async function guardarDestino(env: Env, ctx: Ctx, id: number | null, b: R
     if (!nombre || !dirFinal) throw new HttpError(400, 'El destino necesita el nombre y la dirección.');
     const nuevo = await crearLugar(db, ctx, { nombre, direccion: dirFinal, ...campos, company_id: organiza(ctx.user) ? Number(b.company_id) || null : null });
     const extra: string[] = [], vals: unknown[] = [];
-    for (const k of ['codigo_postal', 'sucursal', 'whatsapp', 'email'] as const) if (campos[k]) { extra.push(`${k} = ?`); vals.push(campos[k]); }
+    for (const k of ['codigo_postal', 'sucursal', 'whatsapp', 'email', 'destinos'] as const) if (campos[k]) { extra.push(`${k} = ?`); vals.push(campos[k]); }
     if (tipo) { extra.push("tipo = ?", "tipo_origen = 'manual'"); vals.push(tipo); }
     if (google) { extra.push('place_id = ?'); vals.push(google.place_id); }
     if (organiza(ctx.user) && Number(b.grupo_id)) { extra.push('grupo_id = ?'); vals.push(Number(b.grupo_id)); }

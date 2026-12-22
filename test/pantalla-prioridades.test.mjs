@@ -145,6 +145,41 @@ test('Decisiones en el iPhone: nada se corre de costado con opciones largas, y l
   await ctx.close();
 });
 
+test('Lo que no se deshace: el botón dice qué hace Claude («Facturar») y pregunta una vez antes', opciones, async () => {
+  const ana = await api('POST', '/users', { email: `ana-fac.${RUN}@formas.ar`, name: `Ana ${RUN}`, role: 'member', profile: 'comercial' });
+  const como = { 'x-dev-user': ana.email };
+  await api('POST', '/bandeja/cargar', { items: [
+    { origen: 'otro', clave: `fac-${RUN}`, titulo: 'Facturar lo que pidió Elena para Vivero Las Lilas', sensible: true, boton: 'Facturar',
+      detalle: 'Tarea de Finnegans: «Listo para facturar»', recomendacion: 'Armo la factura en Finnegans con los datos de la tarea y la mando por mail.' },
+  ] }, como);
+  const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: CAPTURAS ? 2 : 1, isMobile: true, hasTouch: true, locale: 'es-AR', colorScheme: 'dark', extraHTTPHeaders: como });
+  const page = await ctx.newPage();
+  await page.goto(`${CRM}/prioridades/`);
+  await page.getByRole('tab', { name: /Tareas/ }).click();
+  const card = page.locator('article.item', { hasText: 'Vivero Las Lilas' });
+  await card.waitFor();
+  const principal = card.locator('.btn.primary');
+  assert.equal((await principal.textContent()).trim(), 'Facturar');
+  assert.equal(await principal.locator('svg').getAttribute('data-icono'), 'claude');
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/facturar-tarjeta.png` });
+  await principal.click();
+  const hoja = page.getByRole('dialog', { name: 'Facturar' });
+  await hoja.waitFor();
+  assert.match(await hoja.textContent(), /No se deshace/);
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/facturar-confirmar.png` });
+  // «Cancelar» no hace nada.
+  await hoja.getByRole('button', { name: 'Cancelar' }).click();
+  await card.waitFor();
+  await principal.click();
+  await hoja.getByRole('button', { name: 'Sí, que lo haga Claude' }).click();
+  const renglon = page.locator('article.pasado', { hasText: 'Vivero Las Lilas' });
+  await renglon.waitFor();
+  assert.match(await renglon.textContent(), /Facturar\. Claude lo hace/);
+  await page.waitForTimeout(800);
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/facturar-renglon.png` });
+  await ctx.close();
+});
+
 test('«Otra cosa…»: escribís a mano qué tiene que hacer Claude y queda en su lugar, sin salirse de ancho', opciones, async () => {
   const ana = await api('POST', '/users', { email: `ana-otra.${RUN}@formas.ar`, name: `Ana ${RUN}`, role: 'member', profile: 'comercial' });
   const como = { 'x-dev-user': ana.email };

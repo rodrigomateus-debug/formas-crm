@@ -80,7 +80,7 @@ test('prioridades: avisos de tu Claude, privados, sin repetir, con posponer, lis
   assert.ok(!(await mcp('bandeja_resolver', { clave: reunion.clave })).isError, 'listo desde Claude');
 });
 
-test('prioridades: «Que lo haga Claude» en avisos y tareas, lo sensible no se delega y lo resuelto no vuelve', async () => {
+test('prioridades: «Que lo haga Claude» en avisos y tareas, un pago no se delega y lo resuelto no vuelve', async () => {
   const vera = await usuario('vera-delega', { profile: 'comercial' });
   const mcp = await mcpDe(vera);
   const txt = (r) => JSON.parse(r.content[0].text);
@@ -96,11 +96,16 @@ test('prioridades: «Que lo haga Claude» en avisos y tareas, lo sensible no se 
   const inv = de('Aceptar la invitación');
   assert.equal(inv.recomendada, 'claude');
   assert.equal(inv.acciones.find((a) => a.clave === 'claude').etiqueta, 'Que lo haga Claude');
-  // Lo sensible (pagos, o lo que su Claude marca) no se delega: queda el link como paso claro.
+  // Un pago no se delega (su Claude no paga): queda el link para pagar.
   const pago = de('Pagar el plan');
   assert.equal(pago.recomendada, 'abrir');
   assert.ok(!pago.acciones.some((a) => a.clave === 'claude'));
-  assert.equal(de('Actualizar los datos').recomendada, 'hecho');
+  assert.equal(pago.acciones.find((a) => a.clave === 'abrir').etiqueta, 'Ir a pagar');
+  // Lo sensible que no es un pago sí: con una confirmación antes (21/12/2026, Ro: «que facturar no se pueda deshacer no es
+  // motivo para mandarme a hacerlo a mano»).
+  const tarj = de('Actualizar los datos');
+  assert.equal(tarj.recomendada, 'claude');
+  assert.ok(tarj.acciones.find((a) => a.clave === 'claude').confirmar);
   assert.equal((await call('POST', '/bandeja/delegar', { clave: pago.clave }, como(vera))).status, 400);
   // La reunión que ya pasó no se muestra.
   assert.equal(de('Preparar la reunión de ayer'), undefined);
@@ -171,4 +176,72 @@ test('prioridades: «Que lo haga Claude» en avisos y tareas, lo sensible no se 
   const ba = new Date(Date.parse(b.pasada.ultima) + 3600_000 - 3 * 3600_000);
   const enHorario = ba.getUTCDay() >= 1 && ba.getUTCDay() <= 5 && ba.getUTCHours() >= 7 && ba.getUTCHours() < 20;
   assert.equal(b.pasada.proxima != null, enHorario, 'la próxima, solo en horario');
+});
+
+test('prioridades: «Otra cosa…» deja lo que la persona escribe a mano para su Claude, en avisos con opciones, sensibles y tareas', async () => {
+  const vera = await usuario('vera-amano', { profile: 'comercial' });
+  const otra = await usuario('otra-amano', { profile: 'comercial' });
+  const mcp = await mcpDe(vera);
+  const txt = (r) => JSON.parse(r.content[0].text);
+  txt(await mcp('bandeja_cargar', { items: [
+    { origen: 'mail', clave: `op-${RUN}`, titulo: `Confirmar el admin de las licencias ${RUN}`, opciones: ['Contestarle que sí', 'Dejarlo así'] },
+    { origen: 'suscripcion', clave: `sens-${RUN}`, titulo: `Revisar cheques rechazados ${RUN}`, sensible: true },
+  ] }));
+  let b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  const op = b.items.find((i) => i.titulo.startsWith('Confirmar el admin'));
+  const sens = b.items.find((i) => i.titulo.startsWith('Revisar cheques'));
+  // Sin texto, el aviso con opciones pide elegir una.
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: op.clave }, como(vera))).status, 400);
+  // El texto se valida.
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: op.clave, texto: ' a ' }, como(vera))).status, 400);
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: op.clave, texto: 'x'.repeat(501) }, como(vera))).status, 400);
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: op.clave, texto: 'Reenviáselo a Martín' }, como(otra))).status, 404, 'el de otra no');
+  // Con texto, sí: llega a su Claude como la elección.
+  const r = (await call('POST', '/bandeja/delegar', { clave: op.clave, texto: '  Reenviáselo a   Martín y preguntale quién quedó ' }, como(vera))).data;
+  assert.equal(r.eleccion, 'Reenviáselo a Martín y preguntale quién quedó');
+  assert.ok(!(await mcp('bandeja_delegar', { clave: sens.clave, texto: 'Escribile a Adaly y preguntale cómo se reemplazan' })).isError, 'desde el conector');
+  const t = (await call('POST', '/activities', { type: 'task', subject: `Prospectar Vivero Las Lilas ${RUN}`, owner_id: vera.id, due_at: hoy }, como(vera))).data;
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: `tarea:${t.id}`, texto: 'Buscale el mail de compras y armame el borrador' }, como(vera))).status, 200);
+  b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  const dec = (clave) => b.decididos.find((x) => x.clave === clave || x.clave_origen === clave);
+  assert.equal(dec(op.clave).eleccion, 'Reenviáselo a Martín y preguntale quién quedó');
+  assert.equal(dec(sens.clave).eleccion, 'Escribile a Adaly y preguntale cómo se reemplazan');
+  assert.equal(dec(`tarea:${t.id}`).eleccion, 'Buscale el mail de compras y armame el borrador');
+  assert.ok(!b.items.some((i) => [op.clave, sens.clave, `tarea:${t.id}`].includes(i.clave)), 'ninguno queda en la lista');
+  assert.equal(b.en_manos.find((m) => m.clave === op.clave).eleccion, 'Reenviáselo a Martín y preguntale quién quedó', 'en «En manos de Claude», con lo que escribió');
+  // «Deshacer» lo devuelve como estaba.
+  assert.equal((await call('POST', '/bandeja/deshacer', { clave: op.clave }, como(vera))).status, 200);
+  b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  assert.ok(b.items.some((i) => i.clave === op.clave));
+});
+
+test('prioridades: cada aviso propone lo que hace Claude («Facturar»), lo que no se deshace pide confirmar y el WhatsApp viejo también se delega', async () => {
+  const vera = await usuario('vera-boton', { profile: 'comercial' });
+  const mcp = await mcpDe(vera);
+  const txt = (r) => JSON.parse(r.content[0].text);
+  txt(await mcp('bandeja_cargar', { items: [
+    { origen: 'otro', clave: `fac-${RUN}`, titulo: `Facturar en la empresa demo lo que pidió Ana ${RUN}`, sensible: true, boton: 'Facturar',
+      recomendacion: 'Armo la factura en Finnegans con los datos de la tarea y la mando por mail.' },
+    { origen: 'suscripcion', clave: `pag-${RUN}`, titulo: `Pagar el plan del diseñador ${RUN}`, opciones: ['Avisarle a Administración que lo pague', 'Darlo de baja'] },
+    { origen: 'mail', clave: `inv-${RUN}`, titulo: `Aceptar la invitación al tablero ${RUN}`, boton: 'Aceptar la invitación' },
+  ] }));
+  let b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  const de = (t) => b.items.find((i) => i.titulo.startsWith(t));
+  const fac = de('Facturar en la empresa demo');
+  assert.equal(fac.recomendada, 'claude', 'lo principal es que lo haga Claude, no «Abrir»');
+  const boton = fac.acciones.find((a) => a.clave === 'claude');
+  assert.equal(boton.etiqueta, 'Facturar');
+  assert.ok(boton.confirmar, 'facturar no se deshace: pide confirmar');
+  assert.equal(de('Aceptar la invitación').acciones.find((a) => a.clave === 'claude').etiqueta, 'Aceptar la invitación');
+  assert.equal(de('Aceptar la invitación').acciones.find((a) => a.clave === 'claude').confirmar, undefined, 'lo que se deshace no pregunta');
+  // Un pago con opciones que sí hace Claude: se eligen, sin confirmar (no pagan nada).
+  const pag = de('Pagar el plan del diseñador');
+  assert.equal(pag.recomendada, 'elegir');
+  assert.ok(pag.acciones.filter((a) => a.clave === 'elegir').every((a) => !a.confirmar));
+  // Delegado, llega a su Claude.
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: fac.clave }, como(vera))).status, 200);
+  b = (await call('GET', '/bandeja', undefined, como(vera))).data;
+  assert.ok(b.decididos.some((d) => d.clave === fac.clave));
+  // Una charla de WhatsApp que no es suya no se delega.
+  assert.equal((await call('POST', '/bandeja/delegar', { clave: 'whatsapp:no-existe' }, como(vera))).status, 404);
 });

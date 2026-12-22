@@ -5,7 +5,7 @@ import { getRow, updateRecord } from './records';
 import { assertVisible, atiende, esBackoffice, esSuyo, suyoSql, tienePerfil } from './alcance';
 import { esSuperadmin } from './auth';
 import { createActivity } from './activities';
-import { completarFacturaEmitida } from './finnegans';
+import { completarFacturaEmitida, EMPRESAS_PDF, FP_DEMO } from './finnegans';
 import { dispararWorkflowCrm } from './sincrostp';
 
 // Facturar un pedido desde el Hub con un agente (pedido de Rodrigo del 02/12/2026; plan aprobado el 03/12/2026, docs/FACTURACION.md).
@@ -1123,19 +1123,21 @@ export async function resultado(env: Env, ctx: Ctx, id: number, a: Record<string
   await evento(env.DB, ctx, f.id, 'emitida', [numero, datos.cae ? `CAE ${datos.cae}` : 'sin CAE', detalle].filter(Boolean).join(' · '));
   // La factura queda en el pedido enseguida (el sincronizador de finnegans.ts la reconoce por la misma identificación).
   const fecha = a.fecha ? String(a.fecha).slice(0, 10) : now().slice(0, 10);
+  // La empresa, de lo que se grabó: si el agente no la dice, la de la propuesta aprobada.
+  const empresa = String(a.empresa || json<{ body?: { EmpresaCodigo?: string } }>(f.propuesta)?.body?.EmpresaCodigo || 'EMPRE01').slice(0, 20);
   await env.DB.prepare(`INSERT OR IGNORE INTO files (record_id, kind, name, mime, source, source_ref, meta) SELECT ?, 'factura', ?, 'application/pdf', 'finnegans', ?, ?
     WHERE NOT EXISTS (SELECT 1 FROM files WHERE record_id = ? AND source = 'finnegans' AND UPPER(TRIM(source_ref)) = UPPER(TRIM(?)))`)
     .bind(f.record_id, `Factura ${numero}.pdf`, f.factura_ie, JSON.stringify({
       numero, documento: a.documento ? String(a.documento).slice(0, 60) : null, fecha, cae: datos.cae, cae_vto: datos.cae_vto, total: datos.total,
-      razon_social: a.razon_social ? String(a.razon_social).slice(0, 200) : null, empresa: a.empresa ? String(a.empresa).slice(0, 20) : 'EMPRE01',
+      razon_social: a.razon_social ? String(a.razon_social).slice(0, 200) : null, empresa,
     }), f.record_id, f.factura_ie).run();
   // El PDF: con el id interno de Finnegans, se dispara ya la bajada (facturas-pdf.yml) en vez de esperar la media hora. Si no
   // aparece todavía, queda en la cola del sincronizador de facturas, que completa el id y el PDF baja en la próxima corrida.
-  const empresa = a.empresa ? String(a.empresa) : 'EMPRE01';
-  if (f.factura_ie && empresa === 'EMPRE01') {
-    await env.DB.prepare('INSERT OR IGNORE INTO facturas_pendientes (record_id, ie) VALUES (?, ?)').bind(f.record_id, f.factura_ie).run();
+  // Las de FP DEMO (sin CAE) no pasan por esa cola: si acá no aparece, lo completa la misma tarea del PDF (facturaPdf.ts).
+  if (f.factura_ie && EMPRESAS_PDF.includes(empresa)) {
+    if (empresa !== FP_DEMO) await env.DB.prepare('INSERT OR IGNORE INTO facturas_pendientes (record_id, ie) VALUES (?, ?)').bind(f.record_id, f.factura_ie).run();
     try {
-      if ((await completarFacturaEmitida(env, f.record_id, f.pedido_finnegans ?? '', f.factura_ie)) === 'ok') await dispararWorkflowCrm(env, 'facturas-pdf.yml');
+      if ((await completarFacturaEmitida(env, f.record_id, f.pedido_finnegans ?? '', f.factura_ie, empresa)) === 'ok') await dispararWorkflowCrm(env, 'facturas-pdf.yml');
     } catch (e) { console.error('facturación: PDF de la factura emitida', (e as Error).message); }
   }
   // Si la factura tiene CAE, se marca en el pedido (como hace el sincronizador); sin CAE (Corporate) lo marca él cuando lo tenga.

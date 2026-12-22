@@ -29,11 +29,9 @@ const PENDIENTES = {
   'chequeos.ts: records': 1,
   'darwin.ts: darwin_eventos': 1,
   'documentos.ts: document_sessions': 1,
-  'envio.ts: mk_envios': 2,
   'errores.ts: hub_errores': 1,
   'marketing.ts: mk_historial': 1,
   'notasproducto.ts: line_items': 1,
-  'produccion.ts: produccion': 3,
   'records.ts: records': 1,
   'recorridos.ts: produccion': 3,
 };
@@ -101,4 +99,24 @@ test('PENDIENTES solo se achica: si se arregló una, bajá el número', () => {
   const { cuenta } = recorridos();
   const sobran = Object.entries(PENDIENTES).filter(([k, n]) => (cuenta[k] ?? 0) < n);
   assert.deepEqual(sobran, [], 'Estas ya no recorren tanto: actualizá PENDIENTES con el número nuevo.');
+});
+
+test('Prioridades busca las tareas de cada negocio por vínculo y los resúmenes por conversación', () => {
+  const db = baseVacia();
+  const plan = (archivo, fragmento) => {
+    const q = consultas().find(c => c.archivo === archivo && c.sql.includes(fragmento));
+    assert.ok(q, fragmento);
+    return db.prepare('EXPLAIN QUERY PLAN ' + q.sql).all().map(p => p.detail).join('\n');
+  };
+  // Un índice por tipo de actividad también pasa la regla de SCAN, pero lee todas las tareas
+  // por cada negocio, aunque el negocio no tenga ninguna.
+  const frenados = plan('bandejaPlata.ts', 'FROM activity_links l');
+  assert.match(frenados, /SEARCH l USING (COVERING )?INDEX activity_links_record/);
+  assert.match(frenados, /SEARCH a USING INTEGER PRIMARY KEY/);
+  const resumenes = plan('bandejaWhatsapp.ts', 'FROM darwin_eventos e');
+  assert.match(resumenes, /SEARCH e USING INDEX darwin_eventos_recientes/);
+  assert.doesNotMatch(resumenes, /TEMP B-TREE/);
+  const contactos = plan('tareaCliente.ts', 'FROM json_each(?) j');
+  assert.match(contactos, /SEARCH r USING INTEGER PRIMARY KEY/);
+  db.close();
 });

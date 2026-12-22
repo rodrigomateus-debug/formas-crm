@@ -8,9 +8,13 @@ una conversación en cada tarea, sin perder la relación con el resto del Hub.
 
 - **Menú → Tareas** abre el **Tablero** (o la **Lista**, la de siempre, con Vencidas / Para hoy / Esta semana…; cada uno
   queda con la última que eligió).
-- El tablero se **agrupa por** Estado (Por hacer, En curso, En espera, Hecha), Vencimiento (Vencidas, Hoy, Mañana, Esta
+- El tablero se **agrupa por** Estado (Por hacer, En curso, En espera, Stand by, Hecha), Vencimiento (Vencidas, Hoy, Mañana, Esta
   semana, Más adelante, Hechas), Prioridad o Responsable. **Arrastrar** una tarjeta a otra columna le cambia eso (el estado,
   la fecha, la prioridad o el responsable). «Agregar tarea» arriba de cada columna la crea ahí mismo.
+- **Stand by** (21/12/2026) es para cuando el cliente no contestó. «En espera» queda para algo nuestro o de un tercero.
+  Al pasarla a Stand by, la tarea vence de nuevo **a los 7 días a las 9** (o en la fecha que se elija en el mismo cambio), no
+  cuenta como vencida mientras tanto, y ese día vuelve sola a **Por hacer** para volver a intentar (la revisión de cada hora,
+  `tareasAuto.ts` → `volverDeStandby`). El panel dice hasta cuándo y cuántas veces no contestó (`meta.standby`).
 - **Mis tareas** son las que tengo de responsable y en las que colaboro. También: Todo el equipo, o una persona.
   «Relacionadas con»: pedidos, negocios, empresas, contactos o sin relacionar.
 - La **tarjeta** muestra con qué está relacionada, el vencimiento (en rojo si venció), la prioridad, los pasos hechos, los
@@ -75,6 +79,7 @@ Lo que el Hub crea solo (`src/worker/tareasAuto.ts` las cuenta y cierra las resu
 | Tarea | Cuándo | Para quién | Vence | Se cierra sola |
 |---|---|---|---|---|
 | Post-entrega | el pedido pasa a Entregado | comercial del pedido | 3 días después de recibido | cuando registra el contacto con el cliente (abajo) |
+| Pedir fotos y reseña (21/12/2026) | un pedido de Formas Shop pasa a Entregado | posventa (Lara) | 7 días después de recibido, a las 9 | no: la completa quien la tiene (si no contesta, «Stand by») |
 | Completar datos para facturar | se gana un negocio sin empresa, CUIT válido o razón social | comercial del negocio | día hábil siguiente | cuando ya no falta nada |
 | Documentos («Contactar» / «Asignar») | alguien abre un PDF con seguimiento | comercial o jefe del equipo | 48 / 24 h hábiles | no (el seguimiento de Documentos mira si lo contactaron) |
 | Referidos («Contactar a…», «Agradecerle a…») | se carga un referido / se gana su negocio | comercial | día hábil siguiente | no |
@@ -87,8 +92,23 @@ que carga una automatización. La revisión corre a los :40 de cada hora y se pu
 
 - Rutas (administradores): `GET /api/tareas-automaticas` (cuántas de cada una: total, abiertas, vencidas, hechas, cerradas
   solas; las de HubSpot aparte) y `POST /api/tareas-automaticas/revisar`.
-- Conector: `tareas_automaticas` y `tareas_automaticas_revisar` (`src/worker/tareasAutoMcp.ts`), solo administradores.
+- Conector: `tareas_automaticas`, `tareas_automaticas_revisar` y `fotos_resena_config` (`src/worker/tareasAutoMcp.ts`), solo administradores.
 - La tarea cerrada sola guarda el motivo en `meta.cerrada_sola`.
+
+### Pedir fotos y reseña al entregar (21/12/2026)
+
+Pedido de Rodrigo: cuando un pedido de Formas Shop pasa a Entregado, posventa recibe «Pedir fotos y reseña: cliente (PDV …)»
+para pedirle al cliente fotos de los productos en uso y la reseña en Google (`src/worker/fotosResena.ts`).
+
+- Sale en el mismo momento que la post-entrega (`tareasAlEntregar` en `postentrega.ts`, desde Producción del Hub y desde la
+  lectura de ClickUp), con las mismas exclusiones: clientes internos, vendedor «STP» y entregas de hace más de 10 días.
+- Vence a los 7 días de recibido, a las 9. Un cliente con varios pedidos recibidos en la misma semana lleva una sola tarea.
+  Si el pedido ya tiene una «Pedir fotos…» abierta (cargada a mano), no se crea otra.
+- Trae los botones de Darwin, WhatsApp y mail (abajo). Si el cliente no contesta, se pasa a «Stand by».
+- Donde está prendida, la post-entrega de la vendedora ya no tiene el paso «pedile la reseña».
+- Configuración → Integraciones y Claude → «Tarea de fotos y reseña al entregar» (administradores): prender/apagar, a quién
+  va (sin nadie elegido, la primera persona activa que se llame Lara), a los cuántos días (1 a 30) y de qué unidades.
+  Solo cambia las próximas. Rutas `GET/PUT /api/tareas-automaticas/fotos-resena`; conector `fotos_resena_config`.
 
 ## Escribirle al cliente: reseñas y fotos (17/12/2026)
 

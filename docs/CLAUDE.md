@@ -49,7 +49,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   quedan en Configuración.
 - **Ficha extendida** (`fichaMcp.ts`): `propietarios_anteriores` ([PROPIETARIOS_ANTERIORES.md](PROPIETARIOS_ANTERIORES.md)), `referidos`, `cargar_referido`, `grupo_empresas`, `grupo_empresas_cambiar`, `grupos_lista`,
   `grupo_razon_social`,
-  `bocetos`, `boceto_cambiar`, `logos`, `logo_cambiar`, `productos_logo_boceto`, `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
+  `bocetos`, `boceto_preparar` (el link para hacer o repetir uno), `boceto_cambiar`, `logos`, `logo_cambiar`, `productos_logo_boceto`, `notas_de_producto`, `nota_de_producto`, `clonar_registro`,
   `editar_en_lote` y `archivar_registro` (administradores y managers). Intermediarios de compra (`intermediariosMcp.ts`): `intermediarios`,
   `cliente_final_negocio` y `cliente_final_pedido` ([INTERMEDIARIOS.md](INTERMEDIARIOS.md)). Subir archivos (bocetos, logos, fotos), quitar
   bocetos y logos y borrar notas quedan en pantalla.
@@ -58,7 +58,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `desactivar_enlace_documento` (quien lo creó o admin). Subir el PDF y la tapa quedan en pantalla.
 - **Escribirle al cliente** (`tareaClienteMcp.ts`): `tarea_contactar_cliente` (en las tareas de reseñas y fotos, los links
   de Darwin, WhatsApp y mail con el mensaje sugerido, como los botones de la tarea) y `mensajes_cliente_config` (el link de
-  la reseña en Google; cambiarlo, administradores).
+  la reseña en Google; cambiarlo, administradores). `fotos_resena_config` (`tareasAutoMcp.ts`, administradores): la tarea
+  «Pedir fotos y reseña» al entregar pedidos de Formas Shop (a quién va, días, unidades, prender/apagar).
 - **Vínculos de las tareas** (`tareaClienteMcp.ts`): `tarea_vinculos` (por tipo con datos, sugeridos y a quién se le escribe)
   y `tarea_vincular` (`agregar`, `quitar`, `escribir_a`). `create_task` suma el contacto del pedido salvo `sumar_contacto: false`.
 - **Menú lateral** (`menuMcp.ts`): `menu_lateral` (cómo lo ve el usuario: grupos, orden y ocultas) y `menu_lateral_guardar`
@@ -119,11 +120,14 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `pedido_producto_tipo` (pasar un renglón a servicio o a producto; solo administradores),
   `pedido_np_proveedor` (el NP del proveedor: uno general y uno por producto, que le gana al general; Marketing y Depósito no lo cargan; se ve con
   `pedido_detalle` partes `np_proveedor` y en `produccion`, `cronograma_semana` y `deposito_dia`) y
-  `pedido_sincronizar` («Sincronizar ahora» con Finnegans: si está pago, saldo, facturas y remito; mismo límite de 5 minutos). Mismos
+  `pedido_sincronizar` («Sincronizar ahora» con Finnegans: si está pago, saldo, facturas y remito; mismo límite de 5 minutos) y
+  `factura_pdf` (vuelve a buscar en Finnegans el PDF de la factura cuando no llegó). Mismos
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
 - **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
   resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),
-  `charla_aprobar_todas` y `charlas_config` (administradores). Cada una lo suyo; el back office, también lo de quienes
+  `charla_aprobar_todas`, `charla_modo` (con validación o automático), `charla_temas` (sacar o agregar temas),
+  `charla_mail` (borrador de un tema; manda solo con `mandar`) `charlas_equipo` y
+  `charla_recordar` (administradores: quién la hizo y recordatorio) y `charlas_config` (administradores). Cada una lo suyo; el back office, también lo de quienes
   atiende. La charla de voz en sí queda en la pantalla (necesita el micrófono).
 - **No conformidades** (`noConformidadesMcp.ts`, [NO-CONFORMIDADES.md](NO-CONFORMIDADES.md)): `no_conformidades` (la lista,
   con filtros), `no_conformidad` (completa, con productos, archivos e historial), `no_conformidad_articulos` (los productos

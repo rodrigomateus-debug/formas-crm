@@ -43,6 +43,7 @@ Un solo Worker de Cloudflare, igual que el tablero de Formas Shop:
 | `/hooks/*` | Entradas de Darwin, prospección por LinkedIn y formularios web (`src/worker/hooks.ts`). Sin Zapier. |
 | `/crm/v3/*`, `/crm/v4/*`, `/oauth/*` | API compatible con HubSpot para los tableros (`src/worker/compat.ts`). |
 | `/hooks/migrate` | Carga masiva desde HubSpot (`src/worker/migrate.ts` + `scripts/migrate-hubspot.mjs`), con token de administrador: `POST /hooks/migrate` carga cada lote y `GET /hooks/migrate/properties` da las propiedades que el CRM ya conoce. Va por `/hooks` (no por `/api/migrate` ni `/api/meta`) porque `/api` pide el login de Access. |
+| Cron a los :04, :14… | [Mantenimiento](docs/SALUD.md#trabajo-que-se-puede-postergar) de teléfonos, búsqueda, propietarios, talles y productos cuando terminaron las sincronizaciones y D1 responde bien. |
 | Cron a los :05, :15… | Avisos por mail (`src/worker/avisos.ts`: resumen de tareas a la mañana, lo que te asignan y, a las 16, lo que se entrega mañana de tus pedidos: `cronograma.ts`, [docs/CRONOGRAMA.md](docs/CRONOGRAMA.md#aviso-a-las-vendedoras-de-lo-que-se-entrega-mañana)), fotos de Google de los usuarios (`src/worker/fotos.ts`) y registro automático de mails de Gmail (`src/worker/gmail.ts`), en su propia corrida para no quitarle consultas a ClickUp y Finnegans (a los :00, :10…). |
 | Tareas de GitHub | Compras de clientes cada mañana (`scripts/clientes.mjs`, [docs/CLIENTES.md](docs/CLIENTES.md)), PDF de facturas (`scripts/facturas-pdf.mjs`) y respaldo diario. |
 
@@ -277,8 +278,13 @@ Prueba con la casilla de Rodrigo, 2 de noviembre de 2026, últimos 2 días: 153 
 respuestas), 38 contactos y 21 empresas creados. Lo que no se registró: 44 automáticos o de servicios ignorados, 29
 internos y 31 de remitentes que no son contactos (proveedores, newsletters y avisos).
 
-Cada corrida lee hasta unos 40 mails en total (el tope de consultas del plan gratuito de Cloudflare), empezando por la
-bandeja que hace más que no se lee; lo que falta sigue en la próxima. Con token de administrador: `GET /hooks/gmail`
+Después de los avisos, Gmail y Calendar se turnan para empezar. Comparten el cupo de consultas a Google y dejan
+el trabajo pendiente para la próxima pasada si D1 se sobrecarga. Dentro de cada servicio empieza la cuenta que hace
+más tiempo que no se lee. Gmail lista hasta dos páginas de 500 identificadores por turno y guarda los pendientes en
+`gmail_state` para procesar los mensajes del más antiguo al más nuevo. Conserva el margen de diez minutos para los
+correos que Google indexa tarde. Si falla la descarga de un mail, se repite la tanda y el Message-ID evita duplicados.
+
+Con token de administrador, `GET /hooks/gmail`
 (estado), `PUT /hooks/gmail` (configuración, por ejemplo `{"enabled": true, "users": ["alguien@formas.ar"]}`) y
 `POST /hooks/gmail/sync` (leer ahora).
 
@@ -307,6 +313,10 @@ Workspace (Seguridad → Controles de API → Delegación de todo el dominio) ha
   empresa por el dominio del mail, como con Gmail). Si la reunión se mueve se actualiza y si se cancela se archiva. La
   misma reunión en varios calendarios del equipo se guarda una vez (por su iCalUID). Usa los dominios propios e
   ignorados de la configuración de Gmail.
+- **Carga en segundo plano.** Se procesa una página de hasta 25 eventos por cuenta y hasta 50 eventos por pasada
+  entre todas las cuentas. Si quedan páginas, `calendar_state` guarda el filtro y la página siguiente. La fecha de
+  sincronización avanza recién al completar esa ventana. Una cuenta que se conecta por primera vez puede necesitar
+  varias pasadas. Se prueba con Google simulado en `test/calendar.test.mjs` y `test/sincronizaciones-carga.test.mjs`.
 - **Agendar:** en la ficha, «Reunión» → «Agendar en Google Calendar y mandar la invitación» la crea en el calendario de
   quien la arma, con los invitados (los contactos con mail de la ficha y otros mails) y, si se pide, el link de Meet.
 - **Resumen:** si la reunión se hizo con «Tomar notas con Gemini» en Meet, Meet adjunta al evento el documento de notas;

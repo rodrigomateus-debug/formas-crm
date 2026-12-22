@@ -326,6 +326,13 @@ quien los subió o quien gestiona. Juan y Lara, que en Studio veían todas o las
 (Configuración → Usuarios). Se controla en `src/worker/noConformidades.ts` (`veTodas`, `gestiona`, `ncVisibleSql`,
 `tocaTratamiento`), así vale igual para la pantalla y para Claude. Prueba: `test/no-conformidades.test.mjs`.
 
+## Boceteador adentro del Hub (Ro, 21/12/2026)
+
+«Nuevo boceto», «Repetir con cambios» y «Cambiar» un boceto (`Boceteador.tsx`, `boceteador.ts`). Son los mismos permisos que
+subir un boceto: lo ve y lo usa quien ve ese pedido o negocio y puede escribir. **No**: «Solo mira», ni viendo el Hub como otro.
+Para repetir solo se ofrecen bocetos de pedidos y negocios que la persona ve. Los datos de un boceto (`/bocetos/:id/datos`) los
+ve quien ve el pedido. Desde Claude, `boceto_preparar`, igual.
+
 ## NP del proveedor (pedido de Rodrigo del 16/12/2026)
 
 El número de pedido o de retiro que da el proveedor (`npproveedor.ts`, `NpProveedor.tsx`). Se carga en los productos del
@@ -388,6 +395,12 @@ grupo como siempre (`MenuLateral.tsx`, `src/worker/menu.ts`, tabla `menu_usuario
 - **No manda nada**: los botones abren Darwin, WhatsApp o el mail con el texto, y la persona lo manda.
 - **El link de la reseña**: lo cambian los administradores (Configuración, pantalla y `mensajes_cliente_config`); verlo, todos.
 - **Claude**: `tarea_contactar_cliente` por la misma ruta que la pantalla (`docs/TAREAS.md`).
+
+### Tarea «Pedir fotos y reseña» al entregar (21/12/2026)
+
+- **La recibe** la persona configurada (por defecto Lara, posventa); la ve y la trabaja como cualquier tarea suya.
+- **La configuran** solo los administradores (Configuración → Integraciones y Claude, y `fotos_resena_config`): prender,
+  a quién va, días y unidades. Nadie más ve esa configuración.
 
 ### Vínculos de las tareas (17/12/2026)
 

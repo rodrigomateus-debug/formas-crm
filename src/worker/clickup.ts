@@ -7,7 +7,7 @@ import { finnegansPedido, finnegansToken } from './finnegans';
 import { Budget, OutOfBudget } from './budget';
 import { bajarArchivo } from './drive';
 import { encolarLogo, logoDelProducto } from './logos';
-import { tareaPostEntrega } from './postentrega';
+import { tareasAlEntregar } from './postentrega';
 import { montosDesdePedidos } from './montos';
 import { recalcularEntrega } from './remitos';
 import { articulosDePdv, CERRADOS, podarPdvsReemplazados, sincronizarKitsDePdv, completarProveedores, enlazarPedido, guardarTareas, leerEstados, podarArticulos, refrescarPdv, replicaClickup, vincularOpciones } from './produccion';
@@ -280,7 +280,7 @@ async function adjuntarLogo(env: Env, orderId: number, producto: string, b: Budg
     ORDER BY clickup_at DESC LIMIT 1`).bind(orderId, producto).first<{ clickup_task: string }>();
   if (!bo) return { omitido: 'el boceto todavía no está en ClickUp' };
   const logo = await logoDelProducto(db, orderId, producto);
-  if (!logo) return { omitido: 'la empresa no tiene logo' };
+  if (!logo) return { omitido: 'el producto no tiene logo elegido' };
   if (await db.prepare('SELECT 1 FROM logos_clickup WHERE logo_id = ? AND task_id = ?').bind(logo.id, bo.clickup_task).first()) return { omitido: 'ya estaba adjunto' };
   const adj = await adjuntarArchivo(env, bo.clickup_task, logo.drive_id, logo.nombre, logo.mime ?? 'application/octet-stream', b);
   await db.prepare('INSERT OR IGNORE INTO logos_clickup (logo_id, task_id, adjunto) VALUES (?, ?, ?)').bind(logo.id, bo.clickup_task, adj).run();
@@ -558,7 +558,7 @@ export async function upsertPdv(env: Env, ctx: Ctx, t: CuTask, fin: string | nul
     await db.prepare("UPDATE changes SET user_id = ?, actor = ? WHERE record_id = ? AND source = 'clickup' AND actor IS NULL").bind(resp.userId, resp.name, id).run();
   }
   if (entregadoAhora) {
-    await tareaPostEntrega(db, ctx, id, { npdv: pdv.npdv, cliente: pdv.cliente, vendedor: pdv.vendedor, recibido: pdv.entregado, ownerId: owner })
+    await tareasAlEntregar(db, ctx, id, { npdv: pdv.npdv, cliente: pdv.cliente, vendedor: pdv.vendedor, recibido: pdv.entregado, ownerId: owner })
       .catch((e) => console.error('post-entrega', pdv.npdv, (e as Error).message));
   }
   // El remito: lo que suben a la tarea del PDV cuando lo entregan (una foto del remito firmado). Si lo suben al artículo

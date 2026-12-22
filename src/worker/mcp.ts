@@ -21,6 +21,7 @@ import { MARKETING_TOOLS } from './marketingMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
 import { CRONOGRAMA_TOOLS } from './cronogramaMcp';
+import { hoyBsAs } from './cronograma';
 import { DEPOSITO_TOOLS } from './depositoMcp';
 import { CONFIGURACION_TOOLS } from './configuracionMcp';
 import { FICHA_TOOLS } from './fichaMcp';
@@ -77,6 +78,9 @@ interface Tool {
   run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
 }
 
+// Días desde una fecha AAAA-MM-DD hasta hoy en Buenos Aires (cronograma.ts, hoyBsAs), por día calendario.
+const diasDesdeFecha = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)
+  ? Math.round((Date.parse(hoyBsAs()) - Date.parse(v.slice(0, 10))) / 86_400_000) : null);
 const link = (base: string, type: string, id: number) => `${base}/${type === 'company' ? 'companies' : `${type}s`}/${id}`;
 
 function slim(base: string, r: ReturnType<typeof rowToRecord>, props?: string[]) {
@@ -187,7 +191,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'update_record',
-    description: 'Actualiza propiedades de un registro (para vaciar una propiedad mandá null). Mover un negocio de etapa = cambiar dealstage; si la etapa pide datos (required_props de list_pipelines, como «Feedback del cliente» al pasar a «Ajuste de Cotización» en Corporate), mandalos en el mismo llamado o el cambio se rechaza diciendo qué falta. Las propiedades de selección múltiple van como lista o separadas por «;». En un pedido, la etapa es hs_pipeline_stage: los de Corporate no van a «$ Pendiente de Anticipo» (se rechaza) y su «Pendiente de boceto u OC» es la misma etapa que «Pendiente Boceto Digital» (list_properties, etapas_por_unidad). A mano (Ventas, Back office y Producción) se mueve solo antes de producción (confirmado, anticipo, boceto, listo para producción); de ahí en adelante sale de los estados de los productos en Producción (produccion_editar), y anular es solo de administración. El N° de PDV de un negocio (pdv_finnegans) elegilo con negocio_pdv_pedidos, no lo tipees: así es el pedido exacto. Queda en el historial con el origen "mcp".',
+    description: 'Actualiza propiedades de un registro (para vaciar una propiedad mandá null). El monto de un negocio (amount) va como número en pesos (430510); si lo mandás como texto se lee como en la Argentina, con punto de miles y coma decimal («430.510,50»). Mover un negocio de etapa = cambiar dealstage; si la etapa pide datos (required_props de list_pipelines, como «Feedback del cliente» al pasar a «Ajuste de Cotización» en Corporate), mandalos en el mismo llamado o el cambio se rechaza diciendo qué falta. Las propiedades de selección múltiple van como lista o separadas por «;». En un pedido, la etapa es hs_pipeline_stage: los de Corporate no van a «$ Pendiente de Anticipo» (se rechaza) y su «Pendiente de boceto u OC» es la misma etapa que «Pendiente Boceto Digital» (list_properties, etapas_por_unidad). A mano (Ventas, Back office y Producción) se mueve solo antes de producción (confirmado, anticipo, boceto, listo para producción); de ahí en adelante sale de los estados de los productos en Producción (produccion_editar), y anular es solo de administración. El N° de PDV de un negocio (pdv_finnegans) elegilo con negocio_pdv_pedidos, no lo tipees: así es el pedido exacto. Queda en el historial con el origen "mcp".',
     inputSchema: {
       type: 'object',
       properties: { id: { type: 'integer' }, properties: { type: 'object' } },
@@ -261,7 +265,7 @@ const TOOLS: Tool[] = [
         subject: { type: 'string' }, body: { type: 'string' }, due_at: { type: 'string' }, owner_id: { type: 'integer' },
         record_ids: IDS, priority: { type: 'string', enum: ['none', 'low', 'medium', 'high'] },
         task_type: { type: 'string', enum: ['todo', 'call', 'email', 'whatsapp', 'meeting'] },
-        status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'COMPLETED'] },
+        status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'STANDBY', 'COMPLETED'] },
         colaboradores: { type: 'array', items: { type: 'integer' }, description: 'ids de usuarios que colaboran, además del responsable' },
         sumar_contacto: { type: 'boolean', description: 'Si la tarea va a un pedido, negocio o empresa sin contacto, suma su contacto principal (como la pantalla). Por defecto sí; false para no sumarlo.' },
       },
@@ -324,11 +328,11 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'update_activity',
-    description: 'Cambia una actividad o tarea: completar (status COMPLETED), reprogramar (due_at), editar texto, reasignar (owner_id) o borrar (archived true).',
+    description: 'Cambia una actividad o tarea: completar (status COMPLETED), reprogramar (due_at), editar texto, reasignar (owner_id) o borrar (archived true). status STANDBY = «Stand by» (el cliente no contestó): vence de nuevo en 7 días a las 9 (o en el due_at que mandes) y ese día vuelve sola a NOT_STARTED para reintentar. WAITING = «En espera» (algo nuestro o de un tercero).',
     inputSchema: {
       type: 'object',
       properties: {
-        id: { type: 'integer' }, status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'COMPLETED'] }, due_at: { type: 'string' },
+        id: { type: 'integer' }, status: { type: 'string', enum: ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'STANDBY', 'COMPLETED'] }, due_at: { type: 'string' },
         subject: { type: 'string' }, body: { type: 'string' }, owner_id: { type: 'integer' }, archived: { type: 'boolean' }, record_ids: IDS,
         colaboradores: { type: 'array', items: { type: 'integer' }, description: 'tareas: la lista completa de colaboradores (reemplaza la anterior)' },
       },
@@ -545,7 +549,8 @@ const TOOLS: Tool[] = [
         'ticket_promedio_usd', 'cada_cuanto_compra', 'saldo_pendiente', 'saldo_vencido', 'vendedora_finnegans', 'unidad_finnegans'];
       return {
         cliente: { ...slim(base, rec, ['domain', 'owner_id', 'industry', 'city', 'cuit', 'razon_social', 'tipo_de_empresa_cotizacion', 'hs_ideal_customer_profile', 'notes_last_contacted']), tipo: row.object_type },
-        compras: row.object_type === 'company' && p.estado_cliente ? Object.fromEntries(COMPRAS.map((k) => [k, p[k] ?? null]))
+        // dias_desde_ultima_compra: lo mismo que muestra la columna «Última compra» de Empresas («hace 18 d · 3 dic»).
+        compras: row.object_type === 'company' && p.estado_cliente ? { ...Object.fromEntries(COMPRAS.map((k) => [k, p[k] ?? null])), dias_desde_ultima_compra: diasDesdeFecha(p.fecha_ultima_compra) }
           : 'Sin compras registradas en Finnegans para esta empresa (o la empresa todavía no cruza con un cliente de Finnegans).',
         contactos: assoc.contact.slice(0, 15).map((c) => ({ id: c.id, name: c.name, cargo: c.props.jobtitle ?? null, email: c.props.email ?? null, telefono: c.props.mobilephone ?? c.props.phone ?? null, url: link(base, 'contact', c.id) })),
         negocios_abiertos: deals.filter((d) => d.abierto),
@@ -1002,7 +1007,8 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
         return ok({ content: [{ type: 'text', text: JSON.stringify(result, null, 1) }], structuredContent: Array.isArray(result) ? { results: result } : result });
       } catch (e) {
         // Base ocupada: se cuenta (Salud del Hub, parte 5; Analytics Engine, no D1), con la herramienta y el usuario.
-        if (e instanceof Sobrecarga || esSobrecargaD1(e) || (e instanceof HttpError && e.status === 429)) contarSobrecarga(env, 'conector', tool.name, (ctx.realUser ?? ctx.user).id);
+        // El cupo del conector y otros límites de negocio también devuelven 429, pero no son fallas de D1.
+        if (e instanceof Sobrecarga || esSobrecargaD1(e)) contarSobrecarga(env, 'conector', tool.name, (ctx.realUser ?? ctx.user).id, e);
         // Un error que no es una respuesta esperada (permisos, validaciones) queda en Salud del Hub (errores.ts).
         if (esFalla(e)) {
           const p = anotarFalla(env.DB, e, { origen: 'conector', ruta: tool.name, usuarioId: (ctx.realUser ?? ctx.user).id });

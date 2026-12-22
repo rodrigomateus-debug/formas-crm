@@ -1,3 +1,4 @@
+import { coordinarLecturas } from './lecturas';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ETAPA_ANTICIPO, nombreEtapaPedido } from './etapasPedido';
 
@@ -159,28 +160,33 @@ export function verComo(id: number | null) {
 // Base ocupada (429 con `reintentar`, sobrecarga.ts): D1 atiende una consulta por vez y, si una tarda unos segundos, rechaza
 // las que se le juntan. Pasa en segundos (07/12/2026: «No se pudo abrir el CRM: La base del CRM está con mucha carga»), así
 // que las lecturas (GET) se reintentan solas, esperando cada vez más, con un aviso chico abajo, en vez de mostrar el error.
-const ESPERAS_OCUPADA = [1500, 3000, 6000, 12000];   // unos 22 segundos en total
 const avisarOcupada = (ocupada: boolean) => window.dispatchEvent(new CustomEvent('crm:base-ocupada', { detail: ocupada }));
-let reintentando = 0;
+let fondoDesde = 0;
 const esOcupada = (e: unknown) => !!(e as Error & { data?: { reintentar?: boolean } }).data?.reintentar;
 const conAzar = (ms: number) => new Promise((r) => setTimeout(r, ms * (0.75 + Math.random() / 2)));
+// Son consultas con cuerpo. No llevan clave de cambio ni persisten datos de vistas previas o contactos.
+const consultaMarketing = (metodo: string, ruta: string) => metodo === 'POST'
+  && /^\/marketing\/(segmentos\/(conteos|contar|ids)|revisar-emails|(plantillas|campanas\/\d+)\/vista-previa)$/.test(ruta);
+
+export function contarSegmentos(ids: number[], signal: AbortSignal) {
+  return httpUnaVez<{ conteos: Record<number, number | null> }>('POST', '/marketing/segmentos/conteos', { ids }, {}, signal);
+}
+
 export async function http<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
+  if (consultaMarketing(method, path)) return httpUnaVez<T>(method, path, body, extra);
   if (method !== 'GET') return guardar<T>(method, path, body, extra);
-  for (let i = 0; ; i++) {
-    try {
-      const r = await httpUnaVez<T>(method, path, body, extra);
-      if (i > 0 && --reintentando === 0) avisarOcupada(false);
-      return r;
-    } catch (e) {
-      if (!esOcupada(e) || i >= ESPERAS_OCUPADA.length) {
-        if (i > 0 && --reintentando === 0) avisarOcupada(false);
-        throw e;
-      }
-      if (i === 0 && reintentando++ === 0) avisarOcupada(true);
-      // Con algo de azar, para que las pantallas abiertas no vuelvan todas juntas.
-      await conAzar(ESPERAS_OCUPADA[i]);
-    }
-  }
+  // Nunca compartir una lectura anterior a un guardado, ni entre dos sesiones de «Ver como».
+  const clave = JSON.stringify([path, extra, verComoId(), cambiosGuardados]);
+  return lecturas.leer(clave, () => httpUnaVez<T>(method, path, body, extra));
+}
+
+const lecturas = coordinarLecturas(esOcupada, avisarOcupada, conAzar);
+
+// Los refrescos automáticos conservan el último dato y esperan a su próximo turno.
+// Una lectura de fondo no debe poner a toda la pantalla a reintentar.
+export async function leerDeFondo<T>(path: string) {
+  if (document.hidden || lecturas.esperando() || guardando || Date.now() < fondoDesde) throw new Error('Actualización pendiente');
+  return httpUnaVez<T>('GET', path);
 }
 
 // ---------- Fila de cambios: guardar aunque la base esté ocupada ----------
@@ -247,7 +253,9 @@ export function retomarFila(avisar?: (msg: string, err?: boolean) => void) {
   if (filaRetomada || verComoId()) return;
   filaRetomada = true;
   const ahora = Date.now();
-  const fila = leerFila();
+  const anteriores = leerFila();
+  const fila = anteriores.filter((p) => !consultaMarketing(p.method, p.path));
+  if (fila.length !== anteriores.length) escribirFila(fila);
   const vigentes = fila.filter((p) => ahora - p.at < VIGENCIA_FILA && (p.usuario == null || usuarioActual == null || p.usuario === usuarioActual));
   const vencidos = fila.filter((p) => ahora - p.at >= VIGENCIA_FILA);
   if (vencidos.length) escribirFila(fila.filter((p) => !vencidos.includes(p)));
@@ -269,11 +277,11 @@ export function retomarFila(avisar?: (msg: string, err?: boolean) => void) {
   })();
 }
 
-async function httpUnaVez<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
+async function httpUnaVez<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
-      method,
+      method, signal,
       // Un formulario con archivos (FormData) va como está: el navegador pone el tipo con su separador.
       headers: { ...(body === undefined || body instanceof FormData ? {} : { 'content-type': 'application/json' }), ...cabecerasVerComo(), ...extra },
       body: body === undefined ? undefined : body instanceof FormData ? body : JSON.stringify(body),
@@ -309,6 +317,10 @@ async function httpUnaVez<T = any>(method: string, path: string, body?: unknown,
     err.data = { ...data, cancelado: true };
     throw err;
   }
+  if (res.status === 429 && data?.reintentar) {
+    const segundos = Number(res.headers.get('retry-after')) || 60;
+    fondoDesde = Math.max(fondoDesde, Date.now() + segundos * 1000);
+  }
   if (!res.ok) {
     const err = new Error(data?.error ?? `Error ${res.status}`) as Error & { data?: any };
     err.data = data;
@@ -323,15 +335,14 @@ async function httpUnaVez<T = any>(method: string, path: string, body?: unknown,
 let cambiosGuardados = 0;
 export const versionCambios = () => cambiosGuardados;
 export async function leerContador(path: string) {
-  if (reintentando || guardando) throw new Error('Contador pendiente');
-  const r = await httpUnaVez<{ total?: number; me_toca?: number }>('GET', path);
+  const r = await leerDeFondo<{ total?: number; me_toca?: number }>(path);
   return r.me_toca ?? r.total ?? 0;
 }
 
 // Rellenar la caché geográfica es una tarea automática. No dejarla en la fila de cambios del usuario
 // ni volver a pedirla en otras pantallas si D1 o el servicio del mapa no responden.
 export function ubicarDestinosDeFondo() {
-  if (reintentando || guardando) return;
+  if (lecturas.esperando() || guardando || Date.now() < fondoDesde) return;
   return httpUnaVez<{ pendientes: number }>('POST', '/recorridos/libreta/mapa');
 }
 
@@ -488,6 +499,30 @@ export function fmtDate(v: unknown, withTime = false) {
   if (Number.isNaN(d.getTime())) return s;
   return (withTime ? fechaHora : fecha).format(d);
 }
+// «Última compra» se lee de un vistazo (pedido de Rodrigo del 21/12/2026): cuántos días pasaron y la fecha abreviada
+// («hace 18 d · 3 dic»; con año si no es de este año: «17 jun 2025»). El dato guardado sigue siendo la fecha (AAAA-MM-DD)
+// y la columna se sigue ordenando por fecha. Los días se cuentan por día calendario, no por horas.
+export const FECHAS_HACE_DIAS = new Set(['fecha_ultima_compra']);
+export function diasDesde(v: unknown, hoy = new Date()): number | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ''));
+  if (!m) return null;
+  const f = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const h = Date.UTC(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+  return Math.round((h - f) / 86_400_000);
+}
+export function fmtFechaCorta(v: unknown, hoy = new Date()) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ''));
+  if (!m) return fmtDate(v);
+  const mes = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'][Number(m[2]) - 1];
+  return `${Number(m[3])} ${mes}${Number(m[1]) === hoy.getFullYear() ? '' : ` ${m[1]}`}`;
+}
+// `largo`: «hace 18 días» (fichas); si no, «hace 18 d» (celdas de las listas).
+export function fmtHaceDias(v: unknown, largo = false, hoy = new Date()) {
+  const d = diasDesde(v, hoy);
+  if (d == null) return fmtDate(v);
+  if (d < 0) return fmtFechaCorta(v, hoy);
+  return d === 0 ? 'hoy' : d === 1 ? 'ayer' : largo ? `hace ${d} días` : `hace ${d} d`;
+}
 // `corto` («hace 27 min», «hace 3 h», «hace 6 d»): para las tarjetas del tablero, donde no entra el texto largo.
 export function fmtRelative(v: unknown, corto = false) {
   if (!v) return '';
@@ -558,6 +593,7 @@ export function formatValue(meta: Meta, type: ObjectType, name: string, value: u
   if (name === 'propietarios_anteriores' && (type === 'contact' || type === 'company')) {
     return String(value).split(';').filter((x) => /^\d+$/.test(x.trim())).map((x) => userName(meta, Number(x))).join(', ');
   }
+  if (type === 'company' && FECHAS_HACE_DIAS.has(name) && diasDesde(value) != null) return `${fmtHaceDias(value)} · ${fmtFechaCorta(value)}`;
   const p = propOf(meta, type, name);
   if (!p) return String(value);
   switch (p.type) {

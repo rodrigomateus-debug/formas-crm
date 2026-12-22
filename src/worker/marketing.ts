@@ -132,17 +132,20 @@ export async function marketingDe(db: D1Database, ctx: Ctx, rec: RecordRow) {
 
 // ---------- Cambios ----------
 
-const hist = (db: D1Database, ctx: Ctx, r: { email: string | null; contactId: number | null; campo: string; antes: unknown; despues: unknown; motivo?: string | null; origen?: string }) =>
-  db.prepare('INSERT INTO mk_historial (email, contact_id, campo, antes, despues, motivo, origen, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+const hist = (db: D1Database, ctx: Ctx, r: { email: string | null; contactId: number | null; campo: string; antes: unknown; despues: unknown; motivo?: string | null; origen?: string; siCambio?: boolean }) =>
+  db.prepare(`INSERT INTO mk_historial (email, contact_id, campo, antes, despues, motivo, origen, user_id)
+    SELECT ?, ?, ?, ?, ?, ?, ?, ? ${r.siCambio ? 'WHERE changes() = 1' : ''}`)
     .bind(r.email || null, r.contactId, r.campo, r.antes == null ? null : String(r.antes), r.despues == null ? null : String(r.despues), r.motivo ?? null,
       r.origen ?? ctx.source, ctx.user.id);
 
-export interface CambioMarketing { estado?: string; base?: string | null; evidencia?: Record<string, unknown> | null; base_at?: string | null; temas?: string[]; motivo?: string }
+export interface CambioMarketing { email?: string | null; estado?: string; base?: string | null; evidencia?: Record<string, unknown> | null; base_at?: string | null; temas?: string[]; motivo?: string }
 
 export async function cambiarMarketing(db: D1Database, ctx: Ctx, rec: RecordRow, body: CambioMarketing) {
   asegurarCambiar(ctx.user);
   if (rec.object_type !== 'contact') throw new HttpError(400, 'El estado de marketing es de los contactos.');
   const email = normEmail(rec.email);
+  const correoCambio = 'Cambió la dirección de correo. Actualizá la ficha antes de cambiar el permiso.';
+  if (body.email !== undefined && normEmail(body.email) !== email) throw new HttpError(409, correoCambio);
   const motivo = String(body.motivo ?? '').trim();
   if (!motivo) throw new HttpError(400, 'Contá por qué lo cambiás: queda en el historial.');
   const antes = await db.prepare('SELECT * FROM mk_estado WHERE contact_id = ?').bind(rec.id).first<FilaEstado>();
@@ -169,16 +172,19 @@ export async function cambiarMarketing(db: D1Database, ctx: Ctx, rec: RecordRow,
     : antes?.evidencia ?? null;
   const baseAt = cambiaBase ? (base ? body.base_at || new Date().toISOString() : null) : antes?.base_at ?? null;
   const stmts: D1PreparedStatement[] = [
-    db.prepare(`INSERT INTO mk_estado (contact_id, estado, base, evidencia, base_at, temas, user_id, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+    db.prepare(`INSERT INTO mk_estado (contact_id, estado, base, evidencia, base_at, temas, user_id, updated_at)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      FROM records WHERE id = ?1 AND archived = 0 AND lower(trim(coalesce(email, ''))) = ?8
       ON CONFLICT(contact_id) DO UPDATE SET estado = ?2, base = ?3, evidencia = ?4, base_at = ?5, temas = ?6, user_id = ?7, updated_at = excluded.updated_at`)
-      .bind(rec.id, estado, base, evidencia, baseAt, JSON.stringify(temas), ctx.user.id),
+      .bind(rec.id, estado, base, evidencia, baseAt, JSON.stringify(temas), ctx.user.id, email),
   ];
-  const r = { email, contactId: rec.id, motivo };
+  const r = { email, contactId: rec.id, motivo, siCambio: true };
   if (estado !== (antes?.estado ?? 'sin_permiso')) stmts.push(hist(db, ctx, { ...r, campo: 'estado', antes: antes?.estado ?? 'sin_permiso', despues: estado }));
   if (cambiaBase) stmts.push(hist(db, ctx, { ...r, campo: 'base', antes: antes?.base ?? null, despues: base }));
   const temasAntes = antes ? JSON.parse(antes.temas) as string[] : [];
   if ([...temasAntes].sort().join(',') !== [...temas].sort().join(',')) stmts.push(hist(db, ctx, { ...r, campo: 'temas', antes: temasAntes.join(', '), despues: temas.join(', ') }));
-  await db.batch(stmts);
+  const [guardado] = await db.batch(stmts);
+  if (!guardado.meta.changes) throw new HttpError(409, correoCambio);
   return marketingDe(db, ctx, rec);
 }
 
@@ -390,48 +396,53 @@ export async function validarPermisoImportacion(db: D1Database, ctx: Ctx, mk: Pe
 
 export const TEXTO_CONFIRMACION = 'Confirmo que estos contactos son clientes de Formas o dieron su permiso para recibir mails, y que no es una base comprada ni armada a mano.';
 
-// Devuelve qué pasó con ese contacto: 'con_permiso' | 'ya_tenia' | 'suprimido' | 'sin_email'.
-// También el permiso en lote de los contactos que ya están (segmentos.ts, permisoEnLote), con origen «lote»: ahí un contacto
-// «en pausa» queda como está (alguien lo pausó a propósito).
-export async function permisoPorImportacion(db: D1Database, ctx: Ctx, contactId: number, emailCrudo: unknown, mk: PermisoImportacion, fila: number) {
-  const email = normEmail(emailCrudo);
-  const origen = mk.origen ?? 'importacion';
-  if (!email || !emailValido(email)) return 'sin_email' as const;
-  if (await supresionDe(db, email)) return 'suprimido' as const;   // IMP-03: la supresión manda
-  const antes = await db.prepare('SELECT estado, temas FROM mk_estado WHERE contact_id = ?').bind(contactId).first<{ estado: string; temas: string }>();
-  if (antes?.estado === 'puede_recibir') return 'ya_tenia' as const;
-  if (antes?.estado === 'pausa' && origen === 'lote') return 'en_pausa' as const;
-  const evidencia = JSON.stringify({ detalle: String(mk.detalle).trim(), archivo: mk.archivo ?? null, fila: origen === 'lote' ? null : fila, confirmacion: TEXTO_CONFIRMACION,
+// Misma autorización para el CSV y la selección de la pantalla. Una transacción por tanda,
+// con la casilla, la pausa y la supresión verificadas al escribir. El historial lee el estado anterior.
+export async function darPermisos(db: D1Database, ctx: Ctx, contactos: { id: number; email: string | null }[], mk: PermisoImportacion, fila?: number) {
+  const origen = fila === undefined ? 'lote' : 'importacion';
+  const salida = { con_permiso: 0, ya_tenia: 0, suprimido: 0, sin_email: 0, en_pausa: 0 };
+  const datos = contactos.map((c) => [c.id, normEmail(c.email)] as const).filter(([, email]) => emailValido(email));
+  if (!datos.length) return { ...salida, sin_email: contactos.length };
+  const lista = JSON.stringify(datos);
+  const evidencia = JSON.stringify({ detalle: String(mk.detalle).trim(), archivo: mk.archivo ?? null, fila: fila ?? null, confirmacion: TEXTO_CONFIRMACION,
     confirmado_por: ctx.user.name, cargado_por: ctx.user.name, origen });
   const temas = [...new Set(mk.temas)];
   const motivo = (origen === 'lote' ? `En lote: ${String(mk.detalle).trim()}` : `Importación${mk.archivo ? ` de ${mk.archivo}` : ''}: ${String(mk.detalle).trim()}`).slice(0, 500);
-  const r = { email, contactId, motivo, origen };
-  await db.batch([
+  const desde = (extra = '') => `FROM json_each(?1) j JOIN records r ON r.id = json_extract(j.value, '$[0]')
+    LEFT JOIN mk_estado e ON e.contact_id = r.id LEFT JOIN mk_supresion s ON s.email = lower(trim(r.email))
+    ${extra} WHERE r.archived = 0 AND r.object_type = 'contact' AND lower(trim(r.email)) = json_extract(j.value, '$[1]')`;
+  const habilitados = (extra = '') => `${desde(extra)} AND s.email IS NULL AND coalesce(e.estado, 'sin_permiso') = 'sin_permiso'`;
+  const [resumen] = await db.batch([
+    db.prepare(`SELECT CASE WHEN s.email IS NOT NULL THEN 'suprimido' WHEN e.estado = 'pausa' THEN 'en_pausa'
+      WHEN e.estado = 'puede_recibir' THEN 'ya_tenia' ELSE 'con_permiso' END AS tipo, COUNT(*) AS n ${desde()} GROUP BY tipo`).bind(lista),
+    db.prepare(`INSERT INTO mk_historial (email, contact_id, campo, antes, despues, motivo, origen, user_id)
+      SELECT lower(trim(r.email)), r.id, campo,
+        CASE campo WHEN 'estado' THEN 'sin_permiso' WHEN 'base' THEN e.base ELSE coalesce((SELECT group_concat(value, ', ') FROM json_each(e.temas)), '') END,
+        CASE campo WHEN 'estado' THEN 'puede_recibir' WHEN 'base' THEN ?2 ELSE ?3 END, ?4, ?5, ?6
+      ${habilitados("CROSS JOIN (SELECT 'estado' AS campo UNION ALL SELECT 'base' UNION ALL SELECT 'temas')")}`)
+      .bind(lista, mk.base, temas.join(', '), motivo, origen, ctx.user.id),
     db.prepare(`INSERT INTO mk_estado (contact_id, estado, base, evidencia, base_at, temas, user_id, updated_at)
-      VALUES (?1, 'puede_recibir', ?2, ?3, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), ?4, ?5, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-      ON CONFLICT(contact_id) DO UPDATE SET estado = 'puede_recibir', base = ?2, evidencia = ?3, base_at = excluded.base_at, temas = ?4, user_id = ?5, updated_at = excluded.updated_at`)
-      .bind(contactId, mk.base, evidencia, JSON.stringify(temas), ctx.user.id),
-    hist(db, ctx, { ...r, campo: 'estado', antes: antes?.estado ?? 'sin_permiso', despues: 'puede_recibir' }),
-    hist(db, ctx, { ...r, campo: 'base', antes: null, despues: mk.base }),
-    hist(db, ctx, { ...r, campo: 'temas', antes: antes ? (JSON.parse(antes.temas) as string[]).join(', ') : '', despues: temas.join(', ') }),
+      SELECT r.id, 'puede_recibir', ?2, ?3, ?4, ?5, ?6, ?4 ${habilitados()}
+      ON CONFLICT(contact_id) DO UPDATE SET estado = excluded.estado, base = excluded.base, evidencia = excluded.evidencia,
+        base_at = excluded.base_at, temas = excluded.temas, user_id = excluded.user_id, updated_at = excluded.updated_at`)
+      .bind(lista, mk.base, evidencia, new Date().toISOString(), JSON.stringify(temas), ctx.user.id),
   ]);
-  return 'con_permiso' as const;
+  for (const { tipo, n } of resumen.results as { tipo: keyof typeof salida; n: number }[]) salida[tipo] = n;
+  salida.sin_email = contactos.length - salida.con_permiso - salida.ya_tenia - salida.suprimido - salida.en_pausa;
+  return salida;
 }
 
-// Sacar el permiso a muchos (segmentos.ts, permisoEnLote): quedan «sin permiso» los que podían recibir, con el motivo en el
-// historial. No toca la supresión (para eso está la baja) ni a los que ya no tenían permiso.
-export async function quitarPermisos(db: D1Database, ctx: Ctx, contactos: { id: number; email: string | null }[], motivo: string) {
+export async function quitarPermisos(db: D1Database, ctx: Ctx, contactos: { id: number }[], motivo: string) {
   if (!contactos.length) return 0;
-  const { results } = await db.prepare("SELECT contact_id FROM mk_estado WHERE estado = 'puede_recibir' AND contact_id IN (SELECT value FROM json_each(?))")
-    .bind(JSON.stringify(contactos.map((c) => c.id))).all<{ contact_id: number }>();
-  const con = new Set(results.map((r) => r.contact_id));
-  const stmts: D1PreparedStatement[] = [];
-  for (const c of contactos.filter((x) => con.has(x.id))) {
-    stmts.push(db.prepare("UPDATE mk_estado SET estado = 'sin_permiso', user_id = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE contact_id = ?").bind(ctx.user.id, c.id));
-    stmts.push(hist(db, ctx, { email: normEmail(c.email), contactId: c.id, campo: 'estado', antes: 'puede_recibir', despues: 'sin_permiso', motivo: `En lote: ${motivo}`.slice(0, 500) }));
-  }
-  for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
-  return con.size;
+  const ids = JSON.stringify(contactos.map((c) => c.id));
+  const filtro = "estado = 'puede_recibir' AND contact_id IN (SELECT value FROM json_each(?1))";
+  const [, cambios] = await db.batch([
+    db.prepare(`INSERT INTO mk_historial (email, contact_id, campo, antes, despues, motivo, origen, user_id)
+      SELECT lower(trim(r.email)), e.contact_id, 'estado', 'puede_recibir', 'sin_permiso', ?2, ?3, ?4
+      FROM mk_estado e JOIN records r ON r.id = e.contact_id WHERE ${filtro}`).bind(ids, `En lote: ${motivo}`.slice(0, 500), ctx.source, ctx.user.id),
+    db.prepare(`UPDATE mk_estado SET estado = 'sin_permiso', user_id = ?2, updated_at = ?3 WHERE ${filtro}`).bind(ids, ctx.user.id, new Date().toISOString()),
+  ]);
+  return cambios.meta.changes;
 }
 
 // ---------- Permiso por defecto (decisión de Rodrigo del 04/12/2026) ----------
@@ -440,56 +451,121 @@ export async function quitarPermisos(db: D1Database, ctx: Ctx, contactos: { id: 
 // comercial: una llamada, una reunión, un WhatsApp o un mail que respondieron (base «conversacion»). Un mail que solo
 // mandamos nosotros no cuenta: eso es prospección. Nunca toca a quien ya tiene estado guardado (así, a quien le sacaron el
 // permiso, lo pausaron o ya lo tenía, no se le vuelve a dar), ni a la supresión, ni a los de Formas.
-// Corre en el cron de marketing una vez por hora, de a tandas, para no cargar la base. Se apaga con mk_permiso_auto = '0'.
+// El cron empieza una vuelta por hora y puede continuarla en la siguiente pasada de Marketing.
 export const PERMISO_AUTO_DETALLE = {
   cliente: 'Permiso por defecto: la empresa compró en Formas.',
   conversacion: 'Permiso por defecto: habló con un comercial de Formas (llamada, reunión, WhatsApp o mail respondido).',
 };
-export async function permisoPorDefecto(db: D1Database, opts: { tanda?: number; maximo?: number } = {}) {
-  const apagado = await db.prepare("SELECT value FROM settings WHERE key = 'mk_permiso_auto'").first<{ value: string }>();
-  if (apagado?.value === '0') return { con_permiso: 0, apagado: true };
-  const tanda = opts.tanda ?? 50;
+type Candidato = { id: number; email: string; compro: number };
+type AvancePermisos = { hora: number; desde: number; vistos: number; fin: boolean };
+
+type PasoPermisos = { antes: string | null; despues: string };
+const confirmarAvance = (db: D1Database, paso: PasoPermisos) =>
+  db.prepare(`INSERT INTO settings (key, value) VALUES ('mk_permiso_avance', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE settings.value = ?
+    RETURNING key`).bind(paso.despues, paso.antes);
+
+// Hasta 50 contactos en una transacción. Revalidar la dirección, las bajas y el estado al escribir.
+// El historial va primero para que ambas sentencias vean los mismos contactos sin estado.
+// Si falla cualquiera, D1 revierte la tanda entera.
+async function darPermisosAutomaticos(db: D1Database, filas: Candidato[], temas: string[], paso?: PasoPermisos) {
+  const datos = filas.map(({ id, email, compro }) => {
+    const base = compro ? 'cliente' : 'conversacion';
+    return { id, email, base: emailValido(email) ? base : null, detalle: PERMISO_AUTO_DETALLE[base] };
+  });
+  const aptos = `WITH aptos AS (
+    SELECT r.id, lower(trim(r.email)) AS email, json_extract(j.value, '$.base') AS base, json_extract(j.value, '$.detalle') AS detalle
+    FROM json_each(?1) j CROSS JOIN records r ON r.id = json_extract(j.value, '$.id')
+    WHERE r.object_type = 'contact' AND r.archived = 0 AND lower(trim(r.email)) = json_extract(j.value, '$.email')
+      AND NOT ${tieneRelacionSql('r', 'equipo')}
+      AND NOT EXISTS (SELECT 1 FROM mk_estado e WHERE e.contact_id = r.id)
+      AND NOT EXISTS (SELECT 1 FROM mk_supresion s WHERE s.email = lower(trim(r.email)))
+      AND NOT EXISTS (SELECT 1 FROM settings WHERE key = 'mk_permiso_auto' AND value = '0')
+      ${paso ? "AND (SELECT value FROM settings WHERE key = 'mk_permiso_avance') IS ?3" : ''}
+  )`;
+  const lote = JSON.stringify(datos);
+  const control = paso ? [paso.antes] : [];
+  const [, altas, avance] = await db.batch<{ estado: string }>([
+    db.prepare(`${aptos}
+      INSERT INTO mk_historial (email, contact_id, campo, antes, despues, motivo, origen)
+      SELECT email, id, campo, CASE campo WHEN 'estado' THEN 'sin_permiso' WHEN 'temas' THEN '' END,
+        CASE campo WHEN 'estado' THEN 'puede_recibir' WHEN 'base' THEN base ELSE ?2 END, detalle, 'automatico'
+      FROM aptos CROSS JOIN (SELECT 'estado' AS campo UNION ALL SELECT 'base' UNION ALL SELECT 'temas')
+      WHERE base IS NOT NULL`).bind(lote, temas.join(', '), ...control),
+    db.prepare(`${aptos}
+      INSERT INTO mk_estado (contact_id, estado, base, evidencia, base_at, temas, updated_at)
+      SELECT id, CASE WHEN base IS NULL THEN 'sin_permiso' ELSE 'puede_recibir' END, base,
+        CASE WHEN base IS NOT NULL THEN json_object('detalle', detalle, 'origen', 'automatico') END,
+        CASE WHEN base IS NOT NULL THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END,
+        CASE WHEN base IS NULL THEN '[]' ELSE ?2 END, strftime('%Y-%m-%dT%H:%M:%fZ', 'now')
+      FROM aptos RETURNING estado`).bind(lote, JSON.stringify(temas), ...control),
+    ...(paso ? [confirmarAvance(db, paso)] : []),
+  ]);
+  return { total: altas.results.filter((r) => r.estado === 'puede_recibir').length, otraCorrida: avance?.results.length === 0 };
+}
+
+export async function permisoPorDefecto(db: D1Database, opts: { tanda?: number; maximo?: number; programada?: number } = {}) {
+  const automatico = opts.programada != null;
+  const hora = Math.floor((opts.programada ?? Date.now()) / 3_600_000);
+  const config = await db.prepare(`SELECT key, value FROM settings WHERE key IN ('mk_permiso_auto', 'mk_permiso_avance')`)
+    .all<{ key: string; value: string }>();
+  const valores = Object.fromEntries(config.results.map((r) => [r.key, r.value]));
+  if (valores.mk_permiso_auto === '0') return { con_permiso: 0, apagado: true };
+  let guardado: string | null = automatico ? valores.mk_permiso_avance ?? null : null;
+  const previo: AvancePermisos | null = guardado ? JSON.parse(guardado) : null;
+  if (previo && (previo.hora > hora || (previo.hora === hora && previo.fin))) return { con_permiso: 0, apagado: false };
+  const avance: AvancePermisos = { hora, desde: previo?.desde ?? 0, vistos: previo?.hora === hora ? previo.vistos : 0, fin: false };
+  const tanda = Math.min(opts.tanda ?? 50, 50);
   const maximo = opts.maximo ?? 300;
-  const temas = JSON.stringify((await temasConfig(db)).map((t) => t.clave));
+  const temas = (await temasConfig(db)).map((t) => t.clave);
   let total = 0;
-  const vistos = new Set<number>();
-  while (vistos.size < maximo) {
-    const { results } = await db.prepare(`SELECT r.id, LOWER(TRIM(r.email)) AS email,
+  const inicio = Date.now();
+  for (let paginas = 1; avance.vistos < maximo; paginas++) {
+    // El límite es sobre contactos a revisar, incluso cuando NINGUNO cumple los criterios.
+    // El índice parcial permite saltar directamente al siguiente tramo sin releer el anterior.
+    const inicioPagina = Date.now();
+    const limite = Math.min(tanda, maximo - avance.vistos);
+    const { results } = await db.prepare(`WITH tramo AS MATERIALIZED (
+      SELECT id FROM records INDEXED BY records_permiso_auto
+      WHERE object_type = 'contact' AND archived = 0 AND email IS NOT NULL AND TRIM(email) != ''
+        AND id > ? ORDER BY id LIMIT 1000
+    ), candidatos AS (
+      SELECT r.id, LOWER(TRIM(r.email)) AS email,
         EXISTS (SELECT 1 FROM associations a JOIN records c ON c.id = a.to_id AND c.archived = 0
           WHERE a.from_id = r.id AND a.to_type = 'company' AND json_extract(c.props, '$.fecha_ultima_compra') IS NOT NULL) AS compro
-      FROM records r
-      WHERE r.object_type = 'contact' AND r.archived = 0 AND r.email IS NOT NULL AND TRIM(r.email) != ''
-        AND NOT EXISTS (SELECT 1 FROM mk_estado e WHERE e.contact_id = r.id)
+      FROM tramo t CROSS JOIN records r ON r.id = t.id
+      WHERE NOT EXISTS (SELECT 1 FROM mk_estado e WHERE e.contact_id = r.id)
         AND NOT EXISTS (SELECT 1 FROM mk_supresion s WHERE s.email = LOWER(TRIM(r.email)))
         AND SUBSTR(LOWER(TRIM(r.email)), INSTR(TRIM(r.email), '@') + 1) NOT IN (${DOMINIOS_FORMAS.map(() => '?').join(', ')})
         AND NOT ${tieneRelacionSql('r', 'equipo')}
-        AND (EXISTS (SELECT 1 FROM associations a JOIN records c ON c.id = a.to_id AND c.archived = 0
-              WHERE a.from_id = r.id AND a.to_type = 'company' AND json_extract(c.props, '$.fecha_ultima_compra') IS NOT NULL)
-          OR EXISTS (SELECT 1 FROM activity_links l JOIN activities x ON x.id = l.activity_id AND x.archived = 0
+        AND (compro OR EXISTS (SELECT 1 FROM activity_links l JOIN activities x ON x.id = l.activity_id AND x.archived = 0
               WHERE l.record_id = r.id AND (x.type IN ('call', 'meeting', 'whatsapp') OR (x.type = 'email' AND x.direction = 'in'))))
-      ORDER BY r.id LIMIT ?`).bind(...DOMINIOS_FORMAS, tanda).all<{ id: number; email: string; compro: number }>();
-    const nuevos = results.filter((r) => !vistos.has(r.id));
-    if (!nuevos.length) break;
-    const stmts: D1PreparedStatement[] = [];
-    for (const r of nuevos) {
-      vistos.add(r.id);
-      // Un mail mal escrito no recibe: queda «sin permiso» guardado, así no se lo vuelve a mirar en cada corrida.
-      const ok = emailValido(r.email);
-      const base = r.compro ? 'cliente' : 'conversacion';
-      const detalle = PERMISO_AUTO_DETALLE[base];
-      const ev = JSON.stringify({ detalle, origen: 'automatico' });
-      stmts.push(db.prepare(`INSERT INTO mk_estado (contact_id, estado, base, evidencia, base_at, temas, user_id, updated_at)
-        VALUES (?1, ?2, ?3, ?4, CASE WHEN ?2 = 'puede_recibir' THEN strftime('%Y-%m-%dT%H:%M:%fZ', 'now') END, ?5, NULL, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
-        ON CONFLICT(contact_id) DO NOTHING`).bind(r.id, ok ? 'puede_recibir' : 'sin_permiso', ok ? base : null, ok ? ev : null, ok ? temas : '[]'));
-      if (!ok) continue;
-      const h = (campo: string, antes: string | null, despues: string) => db.prepare(`INSERT INTO mk_historial (email, contact_id, campo, antes, despues, motivo, origen, user_id)
-        VALUES (?, ?, ?, ?, ?, ?, 'automatico', NULL)`).bind(r.email, r.id, campo, antes, despues, detalle);
-      stmts.push(h('estado', 'sin_permiso', 'puede_recibir'), h('base', null, base), h('temas', '', (JSON.parse(temas) as string[]).join(', ')));
-      total++;
+      ORDER BY t.id LIMIT ?
+    )
+    SELECT extremo.hasta, c.id, c.email, c.compro
+    FROM (SELECT CASE WHEN count(*) = 1000 THEN max(id) ELSE 0 END AS hasta FROM tramo) extremo
+    LEFT JOIN candidatos c ON 1 ORDER BY c.id`)
+      .bind(avance.desde, ...DOMINIOS_FORMAS, limite).all<{ hasta: number } & (Candidato | { id: null })>();
+    // El LEFT JOIN devuelve el extremo aun si no hay nadie elegible en esta página.
+    const candidatos = results.filter((r): r is Candidato & { hasta: number } => r.id != null);
+    avance.vistos += candidatos.length;
+    avance.desde = candidatos.length === limite ? candidatos[candidatos.length - 1].id : results[0].hasta;
+    avance.fin = !avance.desde || avance.vistos >= maximo;
+    if (candidatos.length) {
+      // Estado, historial y cupo de la hora cambian juntos. Si otra pasada avanzó primero,
+      // la comparación dentro de la misma transacción evita conceder otros 300 permisos.
+      const paso = automatico ? { antes: guardado, despues: JSON.stringify(avance) } : undefined;
+      const r = await darPermisosAutomaticos(db, candidatos, temas, paso);
+      if (r.otraCorrida) return { con_permiso: total, apagado: false };
+      total += r.total;
+      if (paso) guardado = paso.despues;
     }
-    for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
-    if (results.length < tanda) break;
+    if (avance.fin) break;
+    if (automatico && (paginas >= 12 || Date.now() - inicioPagina >= 400 || Date.now() - inicio >= 2000)) break;
   }
+  // Las páginas vacías solo necesitan una escritura al final de la pasada.
+  const despues = JSON.stringify(avance);
+  if (automatico && guardado !== despues) await confirmarAvance(db, { antes: guardado, despues }).run();
   return { con_permiso: total, apagado: false };
 }
 

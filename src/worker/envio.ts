@@ -104,7 +104,7 @@ export async function verEnvio(env: Env, ctx: Ctx, origin: string, o: { probar?:
   const hace24 = new Date(Date.now() - 86400_000).toISOString();
   const hace30 = new Date(Date.now() - 30 * 86400_000).toISOString();
   const r = await db.prepare(`SELECT
-      (SELECT COUNT(*) FROM mk_envios WHERE estado IN ('enviado', 'enviando') AND enviado_at >= ?1) AS ultimas_24h,
+      (SELECT COUNT(*) FROM mk_envios WHERE estado IN ('enviado', 'enviando', 'dudoso') AND enviado_at >= ?1) AS ultimas_24h,
       (SELECT COUNT(*) FROM mk_envios WHERE estado = 'enviado' AND enviado_at >= ?2) AS enviados_30d,
       (SELECT COUNT(*) FROM mk_envios WHERE rebote = 'Permanent' AND enviado_at >= ?2) AS rebotes_30d,
       (SELECT COUNT(*) FROM mk_envios WHERE queja_at IS NOT NULL AND enviado_at >= ?2) AS quejas_30d,
@@ -165,8 +165,9 @@ export async function firmaV4(r: { method: string; url: string; headers: Record<
 
 export class ErrorSes extends Error {
   constructor(public tipo: string, mensaje: string, public status: number) { super(`${tipo}: ${mensaje}`); }
-  // Esperar y reintentar (no es culpa del mail): demasiado rápido, cupo del día, AWS caído o la red.
-  get reintentar() { return this.status === 429 || this.status >= 500 || this.status === 0 || ['TooManyRequestsException', 'ThrottlingException', 'LimitExceededException'].includes(this.tipo); }
+  // Sin acuse de un POST no sabemos si SES ya aceptó el mail. Solo reencolar negativas explícitas.
+  get incierto() { return this.status === 0 || this.status === 408 || this.status >= 500; }
+  get reintentar() { return this.status === 429 || ['TooManyRequestsException', 'ThrottlingException', 'LimitExceededException'].includes(this.tipo); }
   // Para todo: la cuenta o la configuración no permiten mandar nada.
   get frenaTodo() {
     return ['SendingPausedException', 'AccountSuspendedException', 'MailFromDomainNotVerifiedException', 'NotFoundException'].includes(this.tipo)
@@ -182,10 +183,11 @@ async function ses(env: Env, region: string, method: string, path: string, body?
   const headers: Record<string, string> = { 'x-amz-date': amzDate, 'x-amz-content-sha256': await sha256(payload) };
   if (payload) headers['content-type'] = 'application/json';
   headers.authorization = await firmaV4({ method, url, headers, body: payload, region, service: 'ses', keyId: env.AWS_SES_ACCESS_KEY_ID!, secret: env.AWS_SES_SECRET_ACCESS_KEY!, amzDate });
-  let res: Response;
-  try { res = await fetch(url, { method, headers, body: payload || undefined }); }
-  catch (e) { throw new ErrorSes('Red', (e as Error).message, 0); }
-  const txt = await res.text();
+  let res: Response, txt: string;
+  try {
+    res = await fetch(url, { method, headers, body: payload || undefined, signal: AbortSignal.timeout(15_000) });
+    txt = await res.text();
+  } catch (e) { throw new ErrorSes('Red', (e as Error).message, 0); }
   const j = parse<Record<string, unknown>>(txt, {});
   if (!res.ok) {
     const tipo = String(res.headers.get('x-amzn-errortype') ?? j.__type ?? j.code ?? j.Code ?? `HTTP${res.status}`).split(':')[0].split('#').pop()!;
@@ -230,7 +232,8 @@ export async function mandarSes(env: Env, cfg: ConfigEnvio, m: MailSes) {
     EmailTags: m.etiquetas,
     ...(cfg.config_set ? { ConfigurationSetName: cfg.config_set } : {}),
   });
-  return String(r.MessageId ?? '');
+  if (!r.MessageId) throw new ErrorSes('Sin acuse', 'SES no devolvió el identificador del mensaje.', 0);
+  return String(r.MessageId);
 }
 
 // ---------- Links firmados de cada mail (baja, preferencias, catálogo) ----------
@@ -289,7 +292,7 @@ export async function bajaDesdeMail(env: Env, id: number, como: 'link' | 'un_cli
 
 async function contactosDe(db: D1Database, v: FilaEnvio) {
   const { results } = await db.prepare(`SELECT e.contact_id, e.temas FROM mk_estado e JOIN records r ON r.id = e.contact_id
-    WHERE r.object_type = 'contact' AND r.archived = 0 AND (r.id = ? OR lower(trim(r.email)) = ?)`).bind(v.contact_id ?? 0, v.email)
+    WHERE r.object_type = 'contact' AND r.archived = 0 AND lower(trim(r.email)) = ?`).bind(v.email)
     .all<{ contact_id: number; temas: string }>();
   return results;
 }
@@ -314,7 +317,7 @@ export async function guardarPreferencias(env: Env, id: number, elegidos: string
   for (const f of await contactosDe(db, v)) {
     const antes = parse<string[]>(f.temas, []);
     if ([...antes].sort().join(',') === [...temas].sort().join(',')) continue;
-    stmts.push(db.prepare("UPDATE mk_estado SET temas = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE contact_id = ?").bind(JSON.stringify(temas), f.contact_id));
+    stmts.push(db.prepare("UPDATE mk_estado SET temas = ?, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE contact_id = ? AND EXISTS (SELECT 1 FROM records WHERE id = ? AND lower(trim(email)) = ? AND archived = 0)").bind(JSON.stringify(temas), f.contact_id, f.contact_id, v.email));
     stmts.push(histContacto(db, { ...v, contact_id: f.contact_id }, 'temas', antes.join(', '), temas.join(', '), `Lo eligió desde el mail (campaña ${v.campana_id}).`));
   }
   if (stmts.length) await db.batch(stmts);
@@ -389,6 +392,11 @@ export async function procesarEvento(db: D1Database, ev: EventoSes) {
       .bind(email, v && v.email === email ? v.contact_id : null, motivo, detalle, email));
     stmts.push(db.prepare("INSERT OR IGNORE INTO mk_supresion (email, motivo, fuente, detalle, ocurrio_at, user_id) VALUES (?, ?, 'ses', ?, ?, NULL)").bind(email, motivo, detalle, ts));
   };
+  // Un aviso concluyente puede llegar antes de guardar el resultado local o después de perder el acuse.
+  if (v && ['Delivery', 'Complaint', 'Bounce', 'Send'].includes(tipo)) {
+    stmts.push(db.prepare(`UPDATE mk_envios SET estado = 'enviado', mensaje_id = COALESCE(mensaje_id, ?), error = NULL
+      WHERE id = ? AND estado IN ('dudoso', 'enviando')`).bind(mensajeId, v.id));
+  }
   if (tipo === 'Bounce') {
     const b = ev.bounce ?? {};
     for (const r of b.bouncedRecipients ?? [{ emailAddress: v?.email }]) {

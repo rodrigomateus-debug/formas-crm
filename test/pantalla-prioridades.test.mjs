@@ -145,6 +145,81 @@ test('Decisiones en el iPhone: nada se corre de costado con opciones largas, y l
   await ctx.close();
 });
 
+test('Lo que no se deshace: el botón dice qué hace Claude («Facturar») y pregunta una vez antes', opciones, async () => {
+  const ana = await api('POST', '/users', { email: `ana-fac.${RUN}@formas.ar`, name: `Ana ${RUN}`, role: 'member', profile: 'comercial' });
+  const como = { 'x-dev-user': ana.email };
+  await api('POST', '/bandeja/cargar', { items: [
+    { origen: 'otro', clave: `fac-${RUN}`, titulo: 'Facturar lo que pidió Elena para Vivero Las Lilas', sensible: true, boton: 'Facturar',
+      detalle: 'Tarea de Finnegans: «Listo para facturar»', recomendacion: 'Armo la factura en Finnegans con los datos de la tarea y la mando por mail.' },
+  ] }, como);
+  const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: CAPTURAS ? 2 : 1, isMobile: true, hasTouch: true, locale: 'es-AR', colorScheme: 'dark', extraHTTPHeaders: como });
+  const page = await ctx.newPage();
+  await page.goto(`${CRM}/prioridades/`);
+  await page.getByRole('tab', { name: /Tareas/ }).click();
+  const card = page.locator('article.item', { hasText: 'Vivero Las Lilas' });
+  await card.waitFor();
+  const principal = card.locator('.btn.primary');
+  assert.equal((await principal.textContent()).trim(), 'Facturar');
+  assert.equal(await principal.locator('svg').getAttribute('data-icono'), 'claude');
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/facturar-tarjeta.png` });
+  await principal.click();
+  const hoja = page.getByRole('dialog', { name: 'Facturar' });
+  await hoja.waitFor();
+  assert.match(await hoja.textContent(), /No se deshace/);
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/facturar-confirmar.png` });
+  // «Cancelar» no hace nada.
+  await hoja.getByRole('button', { name: 'Cancelar' }).click();
+  await card.waitFor();
+  await principal.click();
+  await hoja.getByRole('button', { name: 'Sí, que lo haga Claude' }).click();
+  const renglon = page.locator('article.pasado', { hasText: 'Vivero Las Lilas' });
+  await renglon.waitFor();
+  assert.match(await renglon.textContent(), /Facturar\. Claude lo hace/);
+  await page.waitForTimeout(800);
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/facturar-renglon.png` });
+  await ctx.close();
+});
+
+test('«Otra cosa…»: escribís a mano qué tiene que hacer Claude y queda en su lugar, sin salirse de ancho', opciones, async () => {
+  const ana = await api('POST', '/users', { email: `ana-otra.${RUN}@formas.ar`, name: `Ana ${RUN}`, role: 'member', profile: 'comercial' });
+  const como = { 'x-dev-user': ana.email };
+  await api('POST', '/bandeja/cargar', { items: [
+    { origen: 'mail', clave: `otra-${RUN}`, titulo: 'Confirmar el administrador de las licencias de diseño', deduccion: 'Parece prospección del proveedor.',
+      opciones: ['Contestarle que el admin sos vos', 'Dejarlo así'] },
+  ] }, como);
+  const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: CAPTURAS ? 2 : 1, isMobile: true, hasTouch: true, locale: 'es-AR', colorScheme: 'dark', extraHTTPHeaders: como });
+  const page = await ctx.newPage();
+  await page.goto(`${CRM}/prioridades/`);
+  await page.getByRole('tab', { name: /Decisiones/ }).click();
+  const card = page.locator('article.item', { hasText: 'licencias de diseño' });
+  await card.waitFor();
+  const boton = card.getByRole('button', { name: 'Otra cosa…' });
+  assert.equal(await boton.locator('svg').getAttribute('data-icono'), 'lapiz');
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/otra-cosa-boton.png` });
+  await boton.click();
+  const caja = card.getByLabel('¿Qué querés que haga Claude?');
+  await caja.waitFor();
+  const enviar = card.getByRole('button', { name: 'Que lo haga Claude' });
+  assert.ok(await enviar.isDisabled(), 'sin texto no se manda');
+  // «Cancelar» vuelve a las opciones.
+  await card.getByRole('button', { name: 'Cancelar' }).click();
+  await card.getByRole('button', { name: /Contestarle/ }).waitFor();
+  await card.getByRole('button', { name: 'Otra cosa…' }).click();
+  await caja.fill('Reenviáselo a Martín y preguntale quién quedó como admin.');
+  const ancho = await page.evaluate(() => ({ doc: document.documentElement.scrollWidth, vista: window.innerWidth }));
+  assert.ok(ancho.doc <= ancho.vista, 'escribiendo no se va de ancho');
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/otra-cosa-escribiendo.png` });
+  await enviar.click();
+  const renglon = page.locator('article.pasado', { hasText: 'licencias de diseño' });
+  await renglon.waitFor();
+  assert.match(await renglon.textContent(), /«Reenviáselo a Martín y preguntale quién quedó como admin»\. Claude lo hace/);
+  await page.waitForTimeout(800);
+  if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/otra-cosa-renglon.png` });
+  const b = await api('GET', '/bandeja', undefined, como);
+  assert.equal(b.decididos.find((d) => d.titulo.includes('licencias de diseño')).eleccion, 'Reenviáselo a Martín y preguntale quién quedó como admin.');
+  await ctx.close();
+});
+
 test('Plata en el celular: nada se sale a lo ancho, el selector de unidades queda fijo arriba y la venta de hoy se ve', opciones, async () => {
   // Un administrador ve las tres unidades y el total. Nombres y montos largos, como los de verdad.
   const ro = await api('POST', '/users', { email: `ro-plata.${RUN}@formas.ar`, name: `Ro ${RUN}`, role: 'admin' });
@@ -208,4 +283,76 @@ test('Plata en Corporate: cada vendedora contra su objetivo, con su barra y su s
   assert.ok(ancho <= 390, `nada se sale a lo ancho (${ancho}px)`);
   if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/plata-corporate.png`, fullPage: true });
   await ctx.close();
+});
+
+test('Prioridades al volver agrupa refrescos, conserva las tarjetas y respeta Retry-After', opciones, async t => {
+  const p = await navegador.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, serviceWorkers: 'block' });
+  t.after(() => p.close());
+  p.setDefaultTimeout(10000);
+  await p.clock.install();
+  let lecturas = 0, cambios = 0;
+  const ocupada = { status: 429, headers: { 'retry-after': '60' }, json: { error: 'Base ocupada', reintentar: true } };
+  const tarjeta = (titulo) => ({ titulo, tipo: 'tarea', clave: 'tarea:1', semaforo: 'rojo', detalle: 'Prueba',
+    recomendada: 'hecho', acciones: [{ clave: 'hecho', etiqueta: 'Ya la hice' }] });
+  await p.route('**/api/bandeja', r => {
+    lecturas++;
+    if (lecturas === 2) return r.fulfill(ocupada);
+    const item = tarjeta(lecturas === 1 ? 'Primera versión' : 'Actualizada');
+    return r.fulfill({ json: { hoy: '2026-12-21', items: [item] } });
+  });
+  await p.route('**/api/bandeja/resolver', r => { cambios++; return r.fulfill(ocupada); });
+  const volver = () => p.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+    for (let i = 0; i < 5; i++) document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await p.goto(CRM + '/prioridades/');
+  await p.getByText('Primera versión').waitFor();
+  await volver();
+  await p.clock.fastForward(5000);
+  assert.equal(lecturas, 1);
+  await p.clock.fastForward(11000);
+  const aviso = p.getByRole('status').filter({ hasText: 'última actualización' });
+  await aviso.waitFor();
+  assert.ok(await p.getByText('Primera versión').isVisible());
+  assert.equal(await p.getByRole('button', { name: 'Probar de nuevo' }).count(), 0);
+  await volver();
+  await p.clock.fastForward(55000);
+  assert.equal(lecturas, 2);
+  await p.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await p.clock.fastForward(15000);
+  assert.equal(lecturas, 2, 'no reintenta con la app oculta');
+  await volver();
+  await p.getByText('Actualizada').waitFor();
+  assert.equal(lecturas, 3);
+  assert.equal(await aviso.count(), 0);
+  await p.getByRole('button', { name: 'Ya la hice' }).click();
+  await p.getByText('Base ocupada', { exact: true }).waitFor();
+  await p.getByText('Actualizada').waitFor();
+  await p.clock.fastForward(90000);
+  assert.equal(cambios, 1, 'no se reenvían acciones');
+  assert.equal(lecturas, 3, 'si falla la acción no se relee toda la bandeja');
+});
+
+test('si abre en Plata con D1 ocupada recupera esa pestaña sola, sin pedir tareas de fondo', opciones, async t => {
+  const p = await navegador.newPage({ serviceWorkers: 'block' });
+  t.after(() => p.close());
+  p.setDefaultTimeout(10000);
+  await p.clock.install();
+  await p.addInitScript(() => localStorage.setItem('prioridades-pestana', 'plata'));
+  let bandeja = 0, plata = 0;
+  await p.route('**/api/bandeja', r => { bandeja++; return r.fulfill({ json: { items: [], hoy: '2026-12-21' } }); });
+  await p.route('**/api/bandeja/plata', r => ++plata === 1
+    ? r.fulfill({ status: 429, headers: { 'retry-after': '5' }, json: { reintentar: true } })
+    : r.fulfill({ json: { unidades: [] } }));
+  await p.goto(CRM + '/prioridades/');
+  await p.getByText(/reintentar automáticamente/).waitFor();
+  await p.clock.fastForward(6500);
+  await p.getByText(/No tenés unidades/).waitFor();
+  assert.deepEqual([plata,bandeja], [2,0]);
+  await p.getByRole('tab', { name: 'Tareas' }).click();
+  await p.getByText('Nada pendiente.').waitFor();
+  assert.equal(bandeja, 1);
 });

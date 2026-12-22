@@ -283,15 +283,37 @@ export function useFacturaPendiente(recordId: number | null, facturaNumero?: unk
   return !adjunta;
 }
 
-interface ArchivoFactura { id: number; kind: string; ready?: boolean; meta: { numero?: string } }
+export interface EstadoPdf { estado: 'listo' | 'en_camino' | 'espera_cae' | 'no_llego'; motivo?: string }
+interface ArchivoFactura { id: number; kind: string; ready?: boolean; pdf?: EstadoPdf; meta: { numero?: string } }
+
+// El PDF que todavía no está (facturaPdf.ts): en camino, esperando el CAE, o no llegó, con el motivo y «Volver a buscar».
+export function FaltaPdf({ recordId, fileId, pdf, onPedido }: { recordId: number; fileId: number; pdf?: EstadoPdf; onPedido: () => void }) {
+  const toast = useToast();
+  const [buscando, setBuscando] = useState(false);
+  if (pdf?.estado === 'espera_cae') return <span className="small muted" title={pdf.motivo}>Falta el CAE</span>;
+  if (pdf?.estado !== 'no_llego') return <span className="small muted" title="Se baja solo de Finnegans en unos minutos; fuera del horario de trabajo, a la mañana siguiente">PDF en camino</span>;
+  const buscar = async () => {
+    setBuscando(true);
+    try { toast((await http<{ texto: string }>('POST', `/records/order/${recordId}/factura-pdf`, { file_id: fileId })).texto); }
+    catch (e) { toast((e as Error).message, true); }
+    finally { setBuscando(false); onPedido(); }
+  };
+  return (
+    <div className="row small" style={{ gap: 8, marginTop: 6, flexWrap: 'wrap' }}>
+      <span className="danger-text" title={pdf.motivo}>El PDF no llegó</span>
+      <button className="btn sm" onClick={buscar} disabled={buscando} title={pdf.motivo}><Icon name="refresh" size={14} />Volver a buscar</button>
+    </div>
+  );
+}
 
 // El PDF de la factura emitida: «Ver factura» si ya bajó de Finnegans; si no, avisa que está en camino (la tarea
 // facturas-pdf.yml se dispara al emitir y reintenta) y deja volver a mirar sin recargar la página.
-function PdfFactura({ numero, archivos, onRecargar }: { numero?: string | null; archivos: ArchivoFactura[] | null | undefined; onRecargar: () => void }) {
+function PdfFactura({ recordId, numero, archivos, onRecargar }: { recordId: number; numero?: string | null; archivos: ArchivoFactura[] | null | undefined; onRecargar: () => void }) {
   if (!archivos) return null;
   const facturas = archivos.filter((f) => f.kind === 'factura');
   const f = facturas.find((x) => x.meta?.numero === numero) ?? facturas[0];
   if (f?.ready) return <a className="btn sm ok" style={{ alignSelf: 'flex-start' }} href={`/api/files/${f.id}`} target="_blank" rel="noreferrer"><Icon name="receipt" size={14} />Ver factura</a>;
+  if (f && (f.pdf?.estado === 'no_llego' || f.pdf?.estado === 'espera_cae')) return <FaltaPdf recordId={recordId} fileId={f.id} pdf={f.pdf} onPedido={onRecargar} />;
   return (
     <div className="row small muted" style={{ gap: 6 }}>
       <span>PDF en camino: se baja solo de Finnegans en unos minutos.</span>
@@ -358,7 +380,7 @@ export function FacturacionCard({ record }: { record: CrmRecord }) {
               {s.factura.cae && <div className="small muted">CAE {s.factura.cae}{s.factura.cae_vto ? ` (vence ${fmtDate(s.factura.cae_vto)})` : ''}</div>}
             </div>
           )}
-          <PdfFactura numero={s.factura?.numero} archivos={archivos.data} onRecargar={archivos.reload} />
+          <PdfFactura recordId={record.id} numero={s.factura?.numero} archivos={archivos.data} onRecargar={archivos.reload} />
           <MailCorto s={s} puedeConfirmar={!!d.puede_confirmar_mail} ocupado={ocupado}
             onConfirmar={() => { if (confirm(`¿Confirmás que el mail de la ${s.factura?.numero ?? 'factura'} ya salió?`)) hacer(() => http('POST', `/facturaciones/${s.id}/mail-enviado`, {}), 'Listo: el mail figura como enviado'); }} />
           <MostrarOcultar abierto={false} style={{ alignSelf: 'flex-start' }} onClick={() => setVerTodo(true)}>Ver detalle</MostrarOcultar>

@@ -76,6 +76,8 @@ export function EnvioPanel() {
         </div>
       </div></div>
 
+      <Seguimiento />
+
       <div className="panel"><div className="panel-head"><h3>Configuración</h3>{!admin && <span className="small muted">La cambia un administrador.</span>}</div>
         <div className="panel-body">
           <div className="grid-2" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
@@ -106,5 +108,32 @@ export function EnvioPanel() {
         </div>
       </div>
     </>
+  );
+}
+
+// Parte 7 (seguimiento.ts): la llave «Medir aperturas y clics». La ven Marketing y Admin; la cambia Admin.
+function Seguimiento() {
+  const toast = useToast();
+  const { meta } = useMeta();
+  const res = useAsync(() => http<{ prendido: boolean; puede_cambiar: boolean }>('GET', '/marketing/seguimiento'), []);
+  const d = res.data;
+  if (!d) return null;
+  const cambiar = async (prendido: boolean) => {
+    try { await http('PUT', '/marketing/seguimiento', { prendido }); toast(prendido ? 'Medición prendida' : 'Medición apagada'); res.reload?.(); }
+    catch (e) { toast((e as Error).message, true); }
+  };
+  return (
+    <div className="panel"><div className="panel-head"><h3>Aperturas y clics</h3>
+      <span className={`estado-cliente ${d.prendido ? 'ec-activo' : 'ec-dormido'}`}>{d.prendido ? 'Se miden' : 'No se miden'}</span>
+      <span className="grow" />
+      {d.puede_cambiar && !meta.real_user && (d.prendido
+        ? <button className="btn" onClick={() => confirm('Los mails que salgan desde ahora no van a medir aperturas ni clics. ¿Apagar?') && cambiar(false)}>Apagar</button>
+        : <button className="btn primary" onClick={() => cambiar(true)}>Prender</button>)}
+    </div>
+      <div className="panel-body small stack" style={{ gap: 4, maxWidth: 760 }}>
+        <span>Cada mail lleva una imagen invisible (cuenta la apertura) y sus links pasan un instante por el Hub antes de ir a destino (cuenta el clic). Lo ves en cada campaña.</span>
+        <span className="muted">El pie del mail lo avisa. Los clics de antivirus que prueban todos los links solos no cuentan. Las aperturas son estimadas: Apple Mail abre todos los mails solo.</span>
+      </div>
+    </div>
   );
 }

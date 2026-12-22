@@ -342,18 +342,19 @@ Ahora (`src/worker/produccionAvisos.ts`):
 - **Quién**: solo el perfil Producción (no Logística, comerciales ni administradores, salvo que tengan perfil Producción).
 - **Conector**: `produccion_avisos_nuevos` (administradores) los manda ya; lo que llegó se ve con `notificaciones`.
 
-## Responsable automático al pasar a Listo (18/12/2026)
+## Responsable automático al entrar el PDV (18/12 y 21/12/2026)
 
 Pedido de Rodrigo: que ningún pedido listo para producción quede sin responsable (`src/worker/produccionAsignar.ts`).
 
-- Cuando un pedido llega a «Listo para producción», su PDV y sus productos abiertos sin nadie (sin los servicios) quedan
+- Apenas el PDV de un pedido entra a Producción («Ingreso de pedido», en cualquier etapa del pedido; hasta el 21/12/2026
+  era recién al pasar a «Listo para producción»), el PDV y sus productos abiertos sin nadie (sin los servicios) quedan
   asignados a la persona de Producción de su unidad. De entrada: Formas Shop, NoEstres y Mercado Libre a Cecilia;
   Corporate a Soledad (`settings.produccion_asignar`, migración 0171).
 - **Una vez por PDV** (tabla `produccion_auto_asignado`): si después lo reasignan o le sacan la asignación, no se vuelve a
   pisar, ni si el pedido vuelve a una etapa anterior y otra vez a Listo. Si el PDV ya tenía a alguien, no se toca.
-- Sale enseguida al cambiar la etapa (pantalla o Claude), cuando el Hub arma el PDV de un pedido que ya estaba listo
-  (`crearPdvsDelHub`) y en la corrida de cada 10 minutos. Vale para Listo o más adelante (sin anulados ni entregados).
-- Lo que ya estaba en Listo o más adelante antes de publicarse no se toca solo: Configuración → Integraciones →
+- Sale enseguida cuando el Hub arma el PDV (`crearPdvsDelHub`, también «Traer pedidos nuevos»), al pasar a Listo y en
+  la corrida de cada 10 minutos. Vale para cualquier etapa del pedido, sin anulados ni entregados.
+- Lo que ya estaba abierto antes del 18/12 no se toca solo: Configuración → Integraciones →
   «Producción: responsable automático» lo lista y «Completar los que faltan» (administradores) lo asigna.
 - **Quién**: ver y cambiar a quién va cada unidad, Producción y administradores (en la pantalla, solo administradores
   porque Configuración es de ellos; Producción por Claude). Completar los de antes, solo administradores. El
@@ -461,3 +462,16 @@ otras etapas: pedido confirmado, pendiente de anticipo, de boceto…). Hasta que
   Las vendedoras y Back office no tienen la pantalla; Depósito tampoco.
 - **Conector**: `produccion` trae `para_avanzar` y `listo_desde` en cada PDV, `para_avanzar` (cuántos) arriba, los listos
   para avanzar primero y el filtro `para_avanzar: true`.
+
+## Artículos genéricos de Finnegans (21/12/2026)
+
+Cuando un producto no tiene ficha, en Finnegans se carga un SKU genérico (`PICPS_GE_6000` = «PRODUCCION SIMPLE HOGAR &
+TIEMPO LIBRE GENERICO») y el producto real va en la **descripción del renglón**. `src/worker/genericos.ts`:
+
+- El artículo de Producción, el pedido y «Falta entregar» usan esa descripción como nombre (`NOMBRE_RENGLON_SQL`,
+  `nombreDeRenglon`). Si viene vacía o sin sentido («.», «-»), queda el nombre de la ficha y el artículo dice «Sin detalle».
+- El tipo va corto y con color (`TIPOS_GENERICO`): `PICPS_` Producción simple, `PICD_` Desarrollo, `PICI_` Importación. Un
+  tipo nuevo cae solo: la primera palabra de la ficha, en gris. Para darle color, sumarlo a la lista.
+- Producción y administradores le cambian el nombre a un genérico con el lápiz («Cambiar nombre») o con el conector
+  (`produccion_subarticulo`, `accion: "renombrar"`). Foto y borrar siguen siendo solo de subartículos.
+- La migración 0191 renombró los artículos que ya tenían el nombre genérico y cuyo renglón decía el producto.

@@ -13,7 +13,31 @@ import { http, useToast, Icon } from './lib';
 // cortar: le avisa al Hub con el id de la conversación para que baje la transcripción y arme los cambios para revisar.
 
 export interface TemaLlamada { n: number; tipo: string; nombre: string; empresa: string | null; detalle: string }
-export interface CharlaParaLlamar { id: number; estado: string; agenda: TemaLlamada[] }
+export type Modo = 'validacion' | 'automatico';
+export interface CharlaParaLlamar { id: number; estado: string; agenda: TemaLlamada[]; modo?: Modo }
+
+// Cómo termina la charla (pedido de Rodrigo del 21/12/2026): con validación, por defecto, o automático. Queda el último que
+// eligió cada uno; se puede cambiar en la pantalla de la charla y antes de empezar.
+export function ModoCharla({ modo, onCambio }: { modo: Modo; onCambio: (m: Modo) => void }) {
+  const toast = useToast();
+  const elegir = async (m: Modo) => {
+    if (m === modo) return;
+    onCambio(m);
+    try { await http('PUT', '/charlas/modo', { modo: m }); } catch (e) { onCambio(modo); toast((e as Error).message, true); }
+  };
+  return (
+    <div className="charla-modo">
+      <div className="seg" role="group" aria-label="Al terminar la charla">
+        {([['validacion', 'Con validación'], ['automatico', 'Automático']] as const).map(([k, t]) => (
+          <button key={k} type="button" className={modo === k ? 'on' : ''} aria-pressed={modo === k} onClick={() => elegir(k)}>{t}</button>
+        ))}
+      </div>
+      <p className="small muted">{modo === 'automatico'
+        ? 'Al cortar se guardan los cambios y salen los mails que pidas, sin preguntarte. Lo que no quede claro espera tu revisión.'
+        : 'Al final ves todos los cambios y los mails, y los aprobás juntos o de a uno.'}</p>
+    </div>
+  );
+}
 
 // ---------- Estado compartido: la pantalla de la charla sabe si hay una en curso ----------
 type Fase = 'probando' | 'conectando' | 'hablando' | 'cerrando' | 'lista';
@@ -128,6 +152,7 @@ export default function LlamadaCharla() {
   const toast = useToast();
   const navigate = useNavigate();
   const [charla, setCharla] = useState<CharlaParaLlamar | null>(null);
+  const [modo, setModo] = useState<Modo>('validacion');
   const [fase, setFase] = useState<Fase>('probando');
   const [chica, setChica] = useState(false);
   const [habla, setHabla] = useState<'ia' | 'vos'>('ia');
@@ -160,7 +185,7 @@ export default function LlamadaCharla() {
       charlaRef.current = c;
       cerrada.current = false;
       sesion.current = null; convId.current = null;
-      setCharla(c); setLineas([]); setMaxPrueba(0); setPausa(false); setMudo(false); setChica(false); setHabla('ia');
+      setCharla(c); setModo(c.modo ?? 'validacion'); setLineas([]); setMaxPrueba(0); setPausa(false); setMudo(false); setChica(false); setHabla('ia');
       ponerFase('probando', c);
     };
     agrandarDesdeAfuera = () => setChica(false);
@@ -189,7 +214,7 @@ export default function LlamadaCharla() {
     ponerFase('conectando');
     cerrada.current = false;
     try {
-      const { signed_url, dynamic_variables } = await http<{ signed_url: string; dynamic_variables: Record<string, string | number> }>('POST', `/charlas/${c.id}/iniciar`);
+      const { signed_url, dynamic_variables } = await http<{ signed_url: string; dynamic_variables: Record<string, string | number> }>('POST', `/charlas/${c.id}/iniciar`, { modo });
       const { Conversation } = await import('@elevenlabs/client');
       sesion.current = await Conversation.startSession({
         signedUrl: signed_url,
@@ -325,7 +350,9 @@ export default function LlamadaCharla() {
 
         {fase === 'lista' ? (
           <div className="llamada-fin">
-            <p>En un minuto aparecen en la pantalla de la charla los <b>cambios para guardar en el Hub</b> con lo que contaste. Revisalos: nada se guarda sin tu OK.</p>
+            {modo === 'automatico'
+              ? <p>En un minuto se guardan los cambios en el Hub y salen los mails que pediste. En la pantalla de la charla ves <b>lo que se hizo</b> y lo que haya quedado para revisar.</p>
+              : <p>En un minuto aparecen en la pantalla de la charla los <b>cambios para guardar en el Hub</b> con lo que contaste. Revisalos: nada se guarda sin tu OK.</p>}
             <button type="button" className="btn primary" onClick={() => { cerrar(); navigate('/charla'); }}>Ver los cambios</button>
           </div>
         ) : (
@@ -347,7 +374,8 @@ export default function LlamadaCharla() {
                   <SelectorMic lista={mics.lista} elegido={mics.elegido} onElegir={cambiarMic} />
                   <Nivel valor={nivel} />
                   <p className="small muted">{anda ? 'Te escucho bien.' : 'Decí algo en voz alta: la barra se tiene que mover. Si no se mueve, elegí otro micrófono.'}</p>
-                  <p className="small muted">Son unos {Math.max(3, charla.agenda.length + 2)} minutos. Usá auriculares si podés. Durante la charla no se guarda nada: después revisás los cambios.</p>
+                  <p className="small muted">Son unos {Math.max(3, charla.agenda.length + 2)} minutos. Usá auriculares si podés. También podés pedirle que mande un mail desde tu casilla.</p>
+                  <ModoCharla modo={modo} onCambio={setModo} />
                 </div>
               ) : (
                 <div className="llamada-lineas" aria-live="polite">

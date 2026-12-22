@@ -219,7 +219,7 @@ erroresApi.get('/salud/humo', async (c) => {
 
 // Solo en desarrollo (DEV_USER_EMAIL, que en producción no está): una ruta que falla a propósito, para probar que el error
 // del servidor queda anotado (test/salud-errores.test.mjs).
-erroresApi.get('/salud/probar-error', (c) => {
+erroresApi.on(['GET', 'POST'], '/salud/probar-error', (c) => {
   if (!c.env.DEV_USER_EMAIL) throw new HttpError(404, 'No existe.');
   throw new Error(`Error de prueba ${c.req.query('n') ?? ''}`.trim());
 });

@@ -4,7 +4,7 @@ import { createRecord, type RecordRow } from './records';
 import { associate } from './associations';
 import { findCompany, findContact, upsertCompany, upsertContact } from './upsert';
 import { esMarketing, marketingPuedeCambiar } from './alcance';
-import { permisoPorImportacion, validarPermisoImportacion, type PermisoImportacion } from './marketing';
+import { darPermisos, normEmail, validarPermisoImportacion, type PermisoImportacion } from './marketing';
 
 // Importar filas (hasta 200 por llamada): lo usan la pantalla de importar (POST /api/import/:type) y Claude
 // (marketing_importar_contactos, marketingMcp.ts), así las dos pasan por las mismas reglas.
@@ -16,7 +16,7 @@ export async function importarFilas(db: D1Database, ctx: Ctx, type: ObjectType, 
   if (!Array.isArray(rows)) throw new HttpError(400, 'Faltan las filas.');
   const result = { created: 0, updated: 0, errors: [] as Array<{ row: number; error: string }>,
     marketing: { con_permiso: 0, ya_tenia: 0, suprimido: 0, sin_email: 0 } as Record<'con_permiso' | 'ya_tenia' | 'suprimido' | 'sin_email' | 'en_pausa', number> };
-  // («en_pausa» solo sale en lote: el importador no cambia la pausa ni la cuenta.)
+  // Para archivos antiguos se conservan los campos existentes. Solo se informan las pausas si las hubo.
   // Email marketing (marketing.ts, IMP-02/07): el permiso elegido para todo el archivo, con la confirmación de quien importa.
   if (marketing) {
     if (type !== 'contact') throw new HttpError(400, 'El permiso de marketing va con los contactos.');
@@ -34,7 +34,17 @@ export async function importarFilas(db: D1Database, ctx: Ctx, type: ObjectType, 
       if (type === 'contact') {
         const r = await upsertContact(db, ctx, props, { autoCompany: !__company });
         row = r.row; r.created ? result.created++ : result.updated++;
-        if (marketing) { const k = await permisoPorImportacion(db, ctx, row.id, props.email ?? row.email, marketing, (Number(desde_fila) || 0) + i + 1); result.marketing[k] = (result.marketing[k] ?? 0) + 1; }
+        if (marketing) {
+          // El teléfono puede haber coincidido con una ficha que conserva otra dirección.
+          if (normEmail(props.email) && normEmail(props.email) !== normEmail(row.email)) {
+            result.errors.push({ row: i + 1, error: 'La ficha tiene otro correo. No se dio permiso de marketing.' });
+          } else {
+            const resumen = await darPermisos(db, ctx, [{ id: row.id, email: normEmail(props.email) }], marketing, (Number(desde_fila) || 0) + i + 1);
+            for (const k of Object.keys(resumen) as (keyof typeof resumen)[]) {
+              if (resumen[k]) result.marketing[k] = (result.marketing[k] ?? 0) + resumen[k];
+            }
+          }
+        }
         if (__company && company_by_name !== false) {
           const comp = await upsertCompany(db, ctx, { name: __company });
           await associate(db, ctx, row.id, comp.row.id);

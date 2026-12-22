@@ -158,7 +158,7 @@ export const BANDEJA_TOOLS: Tool[] = [
   },
   {
     name: 'bandeja_plata',
-    description: 'Pestaña «Plata» de Prioridades, por unidad de negocio (Formas Shop primero, Corporate, NoEstrés) y el total: venta del mes (pedidos de '
+    description: 'Pestaña «Plata» de Prioridades, por unidad de negocio (Formas Shop primero, Corporate, NoEstrés) y el total: `anio`, lo vendido en el año a hoy contra el objetivo del año (la suma de los meses cargados) y lo exigible a hoy, con semáforo; a una vendedora de Corporate, `por_cerrar` (sus negocios abiertos de la unidad) en lugar de por cobrar; venta del mes (pedidos de '
       + 'Finnegans sin IVA, cantidad y ticket), objetivo del mes de Finnegans y lo exigible a hoy con semáforo (solo a quien ve la unidad entera), '
       + 'a qué ritmo cerraría el mes, últimos 7 días contra los 7 anteriores con la estimación de los próximos 7, por cobrar y por facturar con '
       + 'los pedidos más grandes y, en Formas Shop y Corporate, la venta del mes por vendedora (en Corporate, con el objetivo personal de cada una, '

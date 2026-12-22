@@ -8,6 +8,8 @@ export interface Env {
   // Cada «base ocupada» (429), contada en Analytics Engine (sobrecargaCuenta.ts, Salud del Hub parte 5). Sin el binding no se cuenta.
   SOBRECARGAS?: AnalyticsEngineDataset;
   TIEMPOS_API?: AnalyticsEngineDataset;
+  // Rastro de quién abre cada ficha (lecturaFichas.ts), en Analytics Engine y no en D1. Sin el binding no se registra.
+  LECTURAS_FICHAS?: AnalyticsEngineDataset;
   // Cloudflare Access: el equipo (ej. "formas" en formas.cloudflareaccess.com) y el AUD de la aplicación.
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;

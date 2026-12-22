@@ -95,6 +95,8 @@ import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
 import { cierresPendientes, siguienteCierre, terminarCierre } from './festejosCierres';
 import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
+import { origenDePedido } from './sobrecargaCuenta';
+import { anotarLectura, type OrigenLectura } from './lecturaFichas';
 import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
@@ -502,6 +504,10 @@ api.get('/records/:type/:id', async (c) => {
   const type = assertType(c.req.param('type'));
   const row = await getRow(c.env.DB, Number(c.req.param('id')), type);
   if (type === 'deal') await assertDealVisible(new Meta(c.env.DB), c.get('ctx').user, row.pipeline_id);
+  // Rastro de quién abre la ficha (lecturaFichas.ts): llega acá solo si la visibilidad ya dio OK. Va a Analytics Engine,
+  // no a la base, y sin datos personales.
+  anotarLectura(c.env, type, row.id, c.get('ctx').user.id, nombrePerfil(c.get('ctx').user),
+    origenDePedido(c.req.path, c.req.header('authorization')) as OrigenLectura);
   if (row.archived) {
     const merged = await c.env.DB.prepare('SELECT merged_into FROM records WHERE id = ?').bind(row.id).first<{ merged_into: number | null }>();
     if (merged?.merged_into) return c.json({ redirect: merged.merged_into, record: rowToRecord(row) });

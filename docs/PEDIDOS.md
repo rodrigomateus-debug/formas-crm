@@ -341,7 +341,7 @@ Pedido de Rodrigo del 6/11/2026: los bocetos (PDF, o una foto de referencia) que
 Cada boceto es de un producto del pedido. En una primera etapa producción sigue trabajando en ClickUp.
 
 - **En el pedido**, en «Productos»: cada producto muestra su estado en ClickUp (cada artículo tiene el suyo; el del PDV junta
-  los de todos) y sus bocetos. «+ Boceto» sube uno para ese producto; «+ Bocetos» o soltar archivos encima del recuadro sube
+  los de todos) y sus bocetos. «+ Boceto» sube uno para ese producto; «Subir bocetos» o soltar archivos encima del recuadro sube
   varios: el CRM lee cada PDF (el boceto de producción dice «PRODUCTO» y el nombre) y propone a qué producto va.
 - **Mientras sube** (aviso de Rodrigo del 13/11/2026: parecía que no hacía nada hasta el «subido»): arriba del recuadro y en
   el renglón del producto se ve qué está haciendo, con una barrita: «Leyendo…» (el PDF, para proponer el producto),

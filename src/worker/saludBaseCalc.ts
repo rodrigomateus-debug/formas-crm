@@ -41,7 +41,7 @@ export interface Informe {
   consultas: Consulta[]; problemas: string[]; corrida: string | null; filas: Record<string, number>;
 }
 export interface Historia { dia: string; bytes: number | null; filas: Record<string, number>; filasLeidas: number | null; minutosOcupados: number; ocupada?: number | null; riesgo?: number | null }
-export interface Corrida { cron: string; inicio: string; fin: string; ms: number; pasos: Array<{ paso: string; ms: number }> }
+export interface Corrida { cron: string; postergada?: number | null; inicio: string; fin: string; ms: number; pasos: Array<{ paso: string; ms: number }> }
 
 const mb = (b: number) => (b >= 1024 ** 3 ? `${(b / 1024 ** 3).toFixed(2)} GB` : `${(b / 1024 ** 2).toFixed(0)} MB`);
 const mil = (n: number) => Math.round(n).toLocaleString('es-AR');
@@ -49,7 +49,7 @@ const mil = (n: number) => Math.round(n).toLocaleString('es-AR');
 // Corridas que se pisaron: una que empezó antes de que terminara otra. Las de las campañas (su propio cron, hasta 4 minutos
 // por diseño) se pisan con las demás siempre: solo cuentan si se pisan entre ellas.
 export function pisadas(corridas: Corrida[], cronCampanas: string) {
-  const orden = [...corridas].sort((a, b) => a.inicio.localeCompare(b.inicio));
+  const orden = corridas.filter(c => !c.postergada).sort((a, b) => a.inicio.localeCompare(b.inicio));
   const res: Array<{ a: Corrida; b: Corrida; mismo: boolean }> = [];
   for (let i = 0; i < orden.length; i++) {
     for (let j = i + 1; j < orden.length && orden[j].inicio < orden[i].fin; j++) {
@@ -204,6 +204,13 @@ export function evaluarBase(inf: Informe | null, historia: Historia[], corridas:
   }
 
   // Tareas programadas: corridas largas y que se pisan.
+  // Solo el mantenimiento informa si pudo empezar. Detectar si nunca encuentra un turno libre.
+  const ultimos = corridas.filter(c => c.postergada != null).sort((a, b) => a.inicio.localeCompare(b.inicio)).slice(-12);
+  if (ultimos.length === 12 && ultimos.every(c => c.postergada)) {
+    add({ nivel: 'amarillo', clave: 'corridas_postergadas', titulo: 'El mantenimiento se postergó 12 veces seguidas',
+      detalle: 'Los pendientes se conservan, pero las actualizaciones de búsqueda, teléfonos, propietarios, talles y productos pueden demorarse.',
+      arreglo: 'Revisar la carga de D1 y si las sincronizaciones y las campañas terminan antes del minuto 4 de cada turno.' });
+  }
   const largas = corridas.filter((c) => c.ms >= (c.cron === cronCampanas ? 6 : 8) * 60_000);
   if (largas.length) {
     const peor = largas.reduce((a, b) => (b.ms > a.ms ? b : a));

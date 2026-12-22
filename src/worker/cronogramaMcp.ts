@@ -26,7 +26,8 @@ const ACCIONES: Record<string, { metodo: 'POST' | 'PUT'; ruta: string; lleva: st
   bultos: { metodo: 'POST', ruta: '/cronograma/bultos', lleva: '{claves (de la tarjeta), c40, c60, otros}' },
   chofer: { metodo: 'PUT', ruta: '/cronograma/chofer', lleva: '{fecha, ids, chofer (nombre, o null para sacarlo)}' },
   hora: { metodo: 'PUT', ruta: '/cronograma/hora', lleva: '{fecha, clave (de la parada), modo (a_las, antes, desde, entre o null para sacarla), hora HH:MM, hasta HH:MM}' },
-  expreso: { metodo: 'PUT', ruta: '/cronograma/expreso', lleva: '{clave (de la entrega), record_id, expreso (vacío lo saca), guia}' },
+  expreso: { metodo: 'PUT', ruta: '/cronograma/expreso', lleva: '{clave (de la entrega), record_id, expreso (vacío lo saca), guia}. Sirve para las entregas al interior (interior en cronograma_ruta): con el expreso elegido pasan a ser una parada en ese expreso. Los de la libreta están en expresos_libreta' },
+  interior: { metodo: 'PUT', ruta: '/cronograma/interior', lleva: '{clave (de la entrega), directo: true (es al interior pero la lleva el chofer: entra en el recorrido) o false (vuelve a «Van por expreso»)}' },
   nota_del_dia: { metodo: 'POST', ruta: '/cronograma/notas', lleva: '{fecha, texto}' },
   sugerencia: { metodo: 'POST', ruta: '/cronograma/sugerencia', lleva: '{record_id, aceptar: true|false} (la fecha de entrega que propone ClickUp o Finnegans)' },
 };
@@ -49,7 +50,11 @@ export const CRONOGRAMA_TOOLS: Tool[] = [
   },
   {
     name: 'cronograma_ruta',
-    description: 'La ruta de un día: las paradas (con su clave), qué llega y qué se retira, los recorridos de cada chofer con su orden y horarios fijados, y los expresos.',
+    description: 'La ruta de un día: las paradas (con su clave), qué llega y qué se retira, los recorridos de cada chofer con su orden y horarios fijados, y los expresos. '
+      + 'Las entregas al interior (más lejos que interior_km del depósito) vienen con `interior: {km}` y no están en ningún recorrido: van por expreso '
+      + '(cronograma_accion expreso, con un nombre de expresos o expresos_libreta) o, si las lleva el chofer, cronograma_accion interior con directo true '
+      + '(quedan con lleva_chofer). Si hay un expreso que conviene, viene en `expreso_propuesto` {nombre, motivo, horario}: el último usado con esa empresa '
+      + 'o el de la agenda (expresos_libreta con sus destinos) que lleva a esa ciudad. Las ciudades de cada expreso se cargan con recorridos_guardar_destino destinos. El límite lo cambia un administrador con cronograma_interior_km.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { fecha: DIA } },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/cronograma/ruta', { query: { fecha: a.fecha ?? hoyAR() } }),
@@ -65,6 +70,15 @@ export const CRONOGRAMA_TOOLS: Tool[] = [
       if (!x) throw new HttpError(400, `accion: ${Object.keys(ACCIONES).join(', ')}.`);
       return llamarApi(env, ctx, exec, x.metodo, x.ruta, { body: a.datos ?? {} });
     },
+  },
+  {
+    name: 'cronograma_interior_km',
+    description: 'El límite del interior: a cuántos km en línea recta del depósito más cercano una entrega deja de ir en el recorrido y va por expreso '
+      + '(70 por defecto; 0 lo apaga). Sin km, lo dice; con km, lo cambia (solo administradores, como en la pantalla).',
+    inputSchema: { type: 'object', properties: { km: { type: 'number' } } },
+    run: async (a, ctx, env, _base, exec) => (a.km == null
+      ? { interior_km: ((await llamarApi(env, ctx, exec, 'GET', '/cronograma/config', {})) as { interior_km: number }).interior_km }
+      : llamarApi(env, ctx, exec, 'PUT', '/cronograma/config', { body: { interior_km: a.km } })),
   },
   {
     name: 'entregas_proximas_avisar',

@@ -90,25 +90,30 @@ export interface ContactoTarea {
   mensaje: { texto: string; asunto: string } | null;
 }
 
+// La bandeja muestra hasta 25 destinatarios. Cargar juntos los contactos vinculados directamente.
+// Se comprueba la visibilidad al elegir y nunca se comparte esta lista entre pedidos o usuarios.
+export async function contactosDirectos(db: D1Database, ids: number[]) {
+  if (!ids.length) return new Map<number, Rec>();
+  const { results } = await db.prepare(`SELECT r.id, r.object_type, r.name, r.props, r.email, r.phone, r.owner_id
+    FROM json_each(?) j CROSS JOIN records r ON r.id = j.value
+    WHERE r.object_type = 'contact' AND r.archived = 0`)
+    .bind(JSON.stringify([...new Set(ids)])).all<Rec>();
+  return new Map(results.map((r) => [r.id, r]));
+}
+
 // Lo que hace falta para escribirle al cliente de una tarea (la visibilidad de la tarea la controla quien llama).
 // Con `cualquiera`, también para tareas que no piden reseña ni fotos (Prioridades: mail escrito por Claude); `mensaje` viene null.
-export async function contactoDeTarea(db: D1Database, user: User, t: { subject: string | null; meta?: Record<string, unknown> | null; links: Array<{ id: number; type: string }> }, opts: { cualquiera?: boolean } = {}): Promise<ContactoTarea> {
+export async function contactoDeTarea(db: D1Database, user: User, t: { subject: string | null; meta?: Record<string, unknown> | null; links: Array<{ id: number; type: string }> }, opts: { cualquiera?: boolean; bandeja?: Map<number, Rec> } = {}): Promise<ContactoTarea> {
   const pedido = pedidoDeTarea(t.subject, t.meta);
   if (!pedido && !opts.cualquiera) return { pedido: null, contacto: null, darwin: null, telefono: null, email: null, mensaje: null };
   const de = (tipo: string) => t.links.filter((l) => l.type === tipo).map((l) => l.id);
   const pedidos = de('order');
-  const negocios = [...new Set([...de('deal'), ...(await asociados(db, pedidos, 'deal')).map((r) => r.id)])];
-  const negociosRec = negocios.length
-    ? (await db.prepare(`SELECT id, object_type, name, props, email, phone, owner_id FROM records WHERE id IN (${negocios.map(() => '?').join(',')})`).bind(...negocios).all<Rec>()).results
-    : [];
-  const pedidosRec = pedidos.length
-    ? (await db.prepare(`SELECT id, object_type, name, props, email, phone, owner_id FROM records WHERE id IN (${pedidos.map(() => '?').join(',')})`).bind(...pedidos).all<Rec>()).results
-    : [];
-
-  // El contacto: el relacionado con la tarea; si no, el de sus pedidos o negocios; si no, el de su empresa.
-  let contactos: Rec[] = [];
+  // El contacto: el relacionado con la tarea, después el de sus pedidos o negocios y al final el de su empresa.
   const directos = de('contact');
-  if (directos.length) contactos = (await db.prepare(`SELECT id, object_type, name, props, email, phone, owner_id FROM records WHERE archived = 0 AND id IN (${directos.map(() => '?').join(',')})`).bind(...directos).all<Rec>()).results;
+  const fichas = opts.bandeja ?? await contactosDirectos(db, directos);
+  let contactos = directos.flatMap((id) => fichas.get(id) ?? []).sort((a, b) => a.id - b.id);
+  const negocios = contactos.length && opts.bandeja ? []
+    : [...new Set([...de('deal'), ...(await asociados(db, pedidos, 'deal')).map((r) => r.id)])];
   if (!contactos.length) contactos = await asociados(db, [...pedidos, ...negocios], 'contact');
   if (!contactos.length) contactos = await asociados(db, de('company'), 'contact');
   // Solo los contactos que el perfil deja ver (el teléfono y el mail son datos del contacto).
@@ -120,25 +125,34 @@ export async function contactoDeTarea(db: D1Database, user: User, t: { subject: 
   const elegido = Number(t.meta?.escribir_a) || null;
   const c = contactos.find((r) => r.id === elegido) ?? contactos.find((r) => tel(r)) ?? contactos.find((r) => r.email) ?? contactos[0] ?? null;
 
+  const correo = c?.email || String(props(c).email ?? '').trim();
+  // Para ofrecer «Escribirle» solo hace falta el destinatario. Al abrir el borrador o mandar,
+  // se busca de nuevo con los permisos actuales y se arma el mensaje completo.
+  const negociosRec = !opts.bandeja && negocios.length
+    ? (await db.prepare(`SELECT id, object_type, name, props, email, phone, owner_id FROM records WHERE id IN (${negocios.map(() => '?').join(',')})`).bind(...negocios).all<Rec>()).results
+    : [];
+  const pedidosRec = !opts.bandeja && pedidos.length
+    ? (await db.prepare(`SELECT id, object_type, name, props, email, phone, owner_id FROM records WHERE id IN (${pedidos.map(() => '?').join(',')})`).bind(...pedidos).all<Rec>()).results
+    : [];
   // Darwin: el link del negocio (o del pedido); si no, la conversación de Darwin de ese contacto.
   let darwin = [...negociosRec, ...pedidosRec].map((r) => esDarwin(props(r).link_a_darwin)).find(Boolean) ?? null;
   let conv: { link: string | null; telefono: string | null; email: string | null } | null = null;
-  if (c) {
+  if (c && (!opts.bandeja || !correo)) {
     const telNorm = normPhone(tel(c));
     conv = await db.prepare(`SELECT link, telefono, email FROM darwin_conversaciones WHERE contact_id = ?1 OR (?2 IS NOT NULL AND telefono = ?2)
       ORDER BY updated_at DESC LIMIT 1`).bind(c.id, telNorm).first<{ link: string | null; telefono: string | null; email: string | null }>();
     darwin ??= esDarwin(conv?.link);
   }
   const telefono = (c && tel(c)) || (conv?.telefono ? (conv.telefono.length === 10 ? `+549${conv.telefono}` : `+${conv.telefono}`) : null) || telDeDarwin(darwin);
-  const email = c?.email || String(props(c).email ?? '').trim() || conv?.email || null;
+  const email = correo || conv?.email || null;
   const cliente = c ? primerNombre(props(c).firstname || c.name) : '';
-  const { link_resena } = await configMensajes(db);
+  const mensaje = pedido && !opts.bandeja ? mensajeSugerido(pedido, cliente, primerNombre(user.name), (await configMensajes(db)).link_resena) : null;
   return {
     pedido,
     contacto: c ? { id: c.id, nombre: c.name } : null,
     darwin,
     telefono: telefono || null,
     email: email || null,
-    mensaje: pedido ? mensajeSugerido(pedido, cliente, primerNombre(user.name), link_resena) : null,
+    mensaje,
   };
 }

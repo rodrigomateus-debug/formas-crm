@@ -119,6 +119,6 @@ export async function completarTalles(db: D1Database, max = 150) {
   const p = await recalcularTallesPdvs(db, (pdvs.results as Array<{ task_id: string }>).map((r) => r.task_id));
   const o = await recalcularTallesPedidos(db, (pedidos.results as Array<{ record_id: number }>).map((r) => r.record_id));
   // Las notas, cuando ya están los talles de lo que se vendió (de eso sale la raíz de cada SKU).
-  const n = p || o ? 0 : await completarNotas(db, 50);
+  const n = p || o ? 0 : await completarNotas(db, Math.min(50, max));
   return { pdvs: p, pedidos: o, notas: n };
 }

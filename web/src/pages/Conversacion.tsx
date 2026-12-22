@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { equipoInterno, http, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando, AvisoError } from '../lib';
+import { equipoInterno, http, leerDeFondo, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando, AvisoError } from '../lib';
 import { Avatar, EstadoClickup, UserAvatar } from '../components';
 import { RecordPreview } from './RecordPage';
 import { VistaPdf } from './Bocetos';
@@ -67,7 +67,7 @@ let noLeidas: NoLeidas = { no_leidos: 0, menciones: 0, conversaciones: [] };
 const oyentes = new Set<(n: NoLeidas) => void>();
 let pidiendo: Promise<void> | null = null;
 export function refrescarNoLeidas() {
-  pidiendo ??= http<NoLeidas>('GET', `/conversaciones${qs({ no_leidas: 1 })}`)
+  pidiendo ??= leerDeFondo<NoLeidas>(`/conversaciones${qs({ no_leidas: 1 })}`)
     .then((r) => { noLeidas = r; oyentes.forEach((f) => f(r)); }, () => undefined)
     .finally(() => { pidiendo = null; });
   return pidiendo;
@@ -81,7 +81,10 @@ export function useNoLeidas() {
       refrescarNoLeidas();
       reloj = setInterval(() => { if (document.visibilityState === 'visible') refrescarNoLeidas(); }, 45_000);
     }
-    return () => { oyentes.delete(setV); };
+    return () => {
+      oyentes.delete(setV);
+      if (!oyentes.size && reloj) { clearInterval(reloj); reloj = null; }
+    };
   }, []);
   return v;
 }
@@ -113,7 +116,7 @@ const oyentesInternos = new Set<(n: Internos) => void>();
 let pidiendoInternos: Promise<void> | null = null;
 let relojInternos: ReturnType<typeof setInterval> | null = null;
 export function refrescarInternos() {
-  pidiendoInternos ??= http<{ pedidos: Internos }>('GET', '/conversaciones/internos')
+  pidiendoInternos ??= leerDeFondo<{ pedidos: Internos }>('/conversaciones/internos')
     .then((r) => { internosCache = r.pedidos; oyentesInternos.forEach((f) => f(r.pedidos)); }, () => undefined)
     .finally(() => { pidiendoInternos = null; });
   return pidiendoInternos;
@@ -127,7 +130,10 @@ function useInternos(activo: boolean) {
       refrescarInternos();
       relojInternos = setInterval(() => { if (document.visibilityState === 'visible') refrescarInternos(); }, 60_000);
     }
-    return () => { oyentesInternos.delete(setV); };
+    return () => {
+      oyentesInternos.delete(setV);
+      if (!oyentesInternos.size && relojInternos) { clearInterval(relojInternos); relojInternos = null; }
+    };
   }, [activo]);
   return v;
 }

@@ -1,7 +1,7 @@
 // Llamadas al Hub con la cookie de sesión del Hub. Sin sesión (401 con { login }) va a ingresar y vuelve.
 
 export type Semaforo = 'rojo' | 'amarillo' | 'verde';
-export interface Accion { clave: 'whatsapp' | 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir' | 'seguimiento' | 'cierre' | 'claude'; etiqueta: string; link?: string; opcion?: number; hace?: 'claude' | 'hub' | 'nada' }
+export interface Accion { clave: 'whatsapp' | 'mail' | 'hecho' | 'posponer' | 'abrir' | 'descartar' | 'elegir' | 'seguimiento' | 'cierre' | 'claude'; etiqueta: string; link?: string; opcion?: number; hace?: 'claude' | 'hub' | 'nada'; confirmar?: string }
 export interface Item {
   clave: string; tipo: 'tarea' | 'whatsapp' | 'aviso' | 'negocio'; pestana?: 'decisiones' | 'tareas'; origen?: string; deduccion?: string; recomendacion?: string; semaforo: Semaforo; titulo: string; detalle: string;
   link: string | null; acciones: Accion[]; recomendada: Accion['clave']; para?: { nombre: string; email: string };
@@ -36,6 +36,14 @@ export interface Plata {
   };
   indices: null | { ipc_hasta: string | null; mep: { valor: number; fecha: string } | null };
 }
+export class BaseOcupada extends Error {
+  espera: number;
+  constructor(mensaje: string, segundos: number) {
+    super(mensaje);
+    this.espera = (segundos > 0 ? segundos : 60) * 1000;
+  }
+}
+
 export async function http<T>(metodo: 'GET' | 'POST', ruta: string, cuerpo?: unknown): Promise<T> {
   const res = await fetch(`/api${ruta}`, {
     method: metodo,
@@ -43,10 +51,13 @@ export async function http<T>(metodo: 'GET' | 'POST', ruta: string, cuerpo?: unk
     headers: cuerpo ? { 'content-type': 'application/json' } : undefined,
     body: cuerpo ? JSON.stringify(cuerpo) : undefined,
   });
-  const data = await res.json().catch(() => null) as (T & { error?: string; login?: string }) | null;
+  const data = await res.json().catch(() => null) as (T & { error?: string; login?: string; reintentar?: boolean }) | null;
   if (res.status === 401 && data?.login) {
     window.location.assign(`${data.login}?volver=${encodeURIComponent(window.location.pathname)}`);
     return new Promise<T>(() => { /* la página se va a ingresar */ });
+  }
+  if (res.status === 429 && data?.reintentar) {
+    throw new BaseOcupada(data.error ?? 'La base está ocupada.', Number(res.headers.get('retry-after')));
   }
   if (!res.ok) throw new Error(data?.error || 'No se pudo cargar.');
   return data as T;

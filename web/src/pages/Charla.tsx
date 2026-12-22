@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, recordUrl, propOf, esVentas, type ObjectType } from '../lib';
-import { filaClic } from '../botones';
+import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, fmtMoneyExact, recordUrl, propOf, esVentas, type ObjectType } from '../lib';
+import { filaClic, MostrarOcultar } from '../botones';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
 import { InputNumero, PropertyInput } from '../components';
@@ -18,14 +18,29 @@ interface Tema {
   n: number; tipo: 'negocio' | 'empresa' | 'abierta' | 'pedido' | 'tarea'; seccion?: string; id: number; record_id: number | null; nombre: string; empresa: string | null;
   etapa: string | null; monto: number | null; moneda: string | null; detalle: string; pregunta: string; tareas?: Array<{ id: number; nombre: string }>;
 }
-const SECCION: Record<string, string> = {
-  seguimiento: 'Lo que prometiste', cierre: 'Próximo cierre', riesgo: 'Negocio en riesgo', cliente_frio: 'Dejó de comprar',
-  cuenta: 'Cuenta para crecer', oportunidades: 'Oportunidades nuevas', ayuda: 'En qué te ayudamos',
-};
+// Los grupos de la pantalla, en el orden de la charla (rediseño que eligió Rodrigo el 21/12/2026: por tema, con el total de
+// cada uno). «viejo» es de las charlas anteriores al 17/12/2026, que no tenían sección.
+const GRUPOS: Array<[string, string]> = [
+  ['seguimiento', 'Lo que prometiste'], ['cierre', 'Próximos cierres'], ['riesgo', 'Negocios en riesgo'], ['cliente_frio', 'Dejaron de comprar'],
+  ['cuenta', 'Cuentas para crecer'], ['viejo', 'Temas'], ['abierta', 'Para cerrar'],
+];
+const grupoDe = (t: Tema) => (t.tipo === 'abierta' ? 'abierta' : t.seccion ?? 'viejo');
+const mayuscula = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
+// «3 negocios, $ 5.164.000» (los dólares, aparte: no se suman con los pesos).
+function totalGrupo(temas: Tema[]) {
+  const negocios = temas.filter((t) => t.tipo === 'negocio');
+  if (!negocios.length || negocios.length !== temas.length) return null;
+  const suma = (usd: boolean) => negocios.reduce((a, t) => a + ((t.moneda === 'USD') === usd ? t.monto ?? 0 : 0), 0);
+  const montos = [suma(false) ? fmtMoneyExact(suma(false)) : null, suma(true) ? fmtMoneyExact(suma(true), 'USD') : null].filter(Boolean).join(' y ');
+  return `${negocios.length} ${negocios.length === 1 ? 'negocio' : 'negocios'}${montos ? `, ${montos}` : ''}`;
+}
 const temaUrl = (t: Tema) => (t.record_id && t.tipo !== 'tarea' && t.tipo !== 'abierta'
   ? recordUrl(t.tipo === 'negocio' ? 'deal' : t.tipo === 'empresa' ? 'company' : 'order', t.record_id) : null);
 interface Propuesta { id: number; tipo: string; record_id: number | null; registro: string | null; object_type: ObjectType | null; datos: Record<string, any>; motivo: string | null; estado: string; resultado: string | null }
+interface Anterior { id: number; semana: string; sin_revisar: number; items: Array<{ tipo: string; texto: string; record_id: number | null; object_type: ObjectType | null; registro: string | null; estado: 'hecho' | 'pendiente' | 'falta' }> }
+interface Prospecto { id: number; nombre: string; etapa: string; dias: number }
 interface Charla {
+  anterior?: Anterior | null; prospectos?: Prospecto[];
   id: number; user_id: number; vendedora: string | null; semana: string; estado: string; agenda: Tema[]; resumen: string | null; puntos?: string[]; ayuda?: string[]; resumen_enviado_a?: string[]; duracion_seg: number | null; detalle: string | null;
   transcripcion: Array<{ rol: 'ia' | 'vendedora'; texto: string }> | null; propuestas: Propuesta[]; participa?: boolean; configurada?: boolean; terminada_at: string | null;
 }
@@ -103,8 +118,11 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
     const t = setTimeout(onCambio, 5000);
     return () => clearTimeout(t);
   }, [c, onCambio]);
+  const [rearmando, setRearmando] = useState(false);
   const rearmar = async () => {
+    setRearmando(true);
     try { await http('POST', `/charlas/${c.id}/agenda`); onCambio(); } catch (e) { toast((e as Error).message, true); }
+    setRearmando(false);
   };
   const pendientes = c.propuestas.filter((p) => p.estado === 'pendiente' || p.estado === 'error');
   const porGuardar = c.propuestas.filter((p) => p.estado === 'pendiente');
@@ -121,47 +139,58 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
   };
   // También si quedó «Lista» sin ningún cambio (por ejemplo, no se escuchó el micrófono): no se pierde nada.
   const puedeHablar = propia && (['pendiente', 'en_curso', 'sin_datos'].includes(c.estado) || (c.estado === 'revisada' && !c.propuestas.length));
+  const guardados = c.propuestas.filter((p) => p.estado === 'aprobada').length;
+  const minutosDe = Math.max(3, c.agenda.length + 2);
+  const temas = `${c.agenda.length} ${c.agenda.length === 1 ? 'tema' : 'temas'}`;
   return (
-    <div className="stack charla-cuerpo">
-      <div className="row wrap">
-        <b>{propia ? 'Tu charla' : `Charla de ${c.vendedora ?? '…'}`} · semana del {diaMes(c.semana)}</b>
-        <span className={`tag ${nivel}`}>{est}</span>
-        {c.duracion_seg ? <span className="small muted">{minutos(c.duracion_seg)}</span> : null}
-      </div>
-      {c.detalle && c.estado !== 'revisada' && <p className="small muted">{c.detalle}</p>}
-      {propia && c.configurada === false && <p className="small muted">La charla todavía no está configurada (falta el agente de voz): avisale a un administrador.</p>}
+    <div className="charla-cuerpo">
+      <aside className="charla-lado">
+        <section className="panel charla-estado" aria-label="Estado de la charla">
+          <div className="row wrap">
+            <h2>{propia ? `Semana del ${diaMes(c.semana)}` : `${c.vendedora ?? 'Charla'}, semana del ${diaMes(c.semana)}`}</h2>
+            <span className={`tag ${nivel}`}>{est}</span>
+          </div>
+          {c.detalle && c.estado !== 'revisada' && <p>{c.detalle}</p>}
+          {c.estado === 'pendiente' && <p>{propia ? `${temas}, unos ${minutosDe} minutos. Hablás con la IA y al final revisás los cambios antes de que se guarden.` : `${temas}. Todavía no la hizo.`}</p>}
+          {['para_revisar', 'revisada'].includes(c.estado) && (
+            <p>{[c.duracion_seg ? `Duró ${minutos(c.duracion_seg)}` : null,
+              pendientes.length ? `${pendientes.length} ${pendientes.length === 1 ? 'cambio' : 'cambios'} para revisar` : null,
+              guardados ? `${guardados} ${guardados === 1 ? 'guardado' : 'guardados'}` : null].filter(Boolean).join(', ') || 'No quedaron cambios para guardar'}.</p>
+          )}
+          {propia && c.configurada === false && <p>La charla todavía no está configurada (falta el agente de voz): avisale a un administrador.</p>}
+          {puedeHablar && c.configurada !== false && <Empezar c={c} onFin={onCambio} />}
+        </section>
+        {c.anterior && <LaAnterior a={c.anterior} />}
+      </aside>
 
+      <div className="charla-principal">
       {(c.estado === 'pendiente' || puedeHablar) && (
-        <section className="panel">
-          <div className="panel-head"><h2>De qué vamos a hablar</h2>
-            {c.estado === 'pendiente' && <button type="button" className="btn sm ghost" onClick={rearmar} title="Volver a armar la lista con lo de hoy"><Icon name="refresh" size={14} />Actualizar</button>}
+        <section className="panel charla-temas">
+          <div className="panel-head"><h2>De qué {propia ? 'vamos' : 'van'} a hablar</h2>
+            {c.estado === 'pendiente' && <button type="button" className="btn sm ghost" disabled={rearmando} aria-busy={rearmando} onClick={rearmar} title="Volver a armar la lista con lo de hoy"><Icon name="refresh" size={14} />{rearmando ? 'Actualizando…' : 'Actualizar'}</button>}
           </div>
-          <div className="charla-temas">
-            {c.agenda.length === 0 && <p className="muted">No hay nada trabado esta semana. La charla va a ser cortita: solo novedades.</p>}
-            {c.agenda.map((t) => {
-              const url = temaUrl(t);
-              return (
-              <div key={t.n} className="charla-tema">
-                <span className="charla-n">{t.n}</span>
-                <div className="grow">
-                  {t.seccion && t.tipo !== 'abierta' && <div className="small muted"><b>{SECCION[t.seccion] ?? t.seccion}</b></div>}
-                  <div>{url ? <Link to={url}>{t.nombre}</Link> : <b>{t.nombre}</b>}
-                    {t.empresa ? <span className="muted"> · {t.empresa}</span> : null}</div>
-                  <div className="small muted">{t.detalle}</div>
-                </div>
-              </div>
-              );
-            })}
-          </div>
+          {c.agenda.length === 0 && <p className="muted charla-vacio">No hay temas con datos esta semana. La charla va a ser corta: solo novedades.</p>}
+          {GRUPOS.map(([k, titulo]) => {
+            const temasG = c.agenda.filter((t) => grupoDe(t) === k);
+            const total = totalGrupo(temasG);
+            return (<Fragment key={k}>
+              {k === 'abierta' && !!c.prospectos?.length && <Prospectos lista={c.prospectos} />}
+              {temasG.length > 0 && (
+                <section className="charla-grupo" aria-label={titulo}>
+                  <div className="charla-grupo-cab"><h3>{!propia && k === 'seguimiento' ? 'Lo que prometió' : titulo}</h3>{total && <span className="small muted num">{total}</span>}</div>
+                  {temasG.map((t) => <TemaFila key={t.n} t={t} />)}
+                </section>
+              )}
+            </Fragment>);
+          })}
         </section>
       )}
 
-      {puedeHablar && c.configurada !== false && <Empezar c={c} onFin={onCambio} />}
       {c.estado === 'procesando' && <Cargando texto="Armando las propuestas con lo que hablaste… (tarda un minuto)" />}
 
       {c.propuestas.length > 0 && (
         <section className="panel">
-          <div className="panel-head"><h2>Cambios para guardar en el Hub</h2>
+          <div className="panel-head charla-guardar"><h2>Cambios para guardar en el Hub</h2>
             {porGuardar.length > 0 && <button type="button" className="btn sm primary" onClick={aprobarTodas}><Icon name="check" size={14} />Hacer todos los cambios recomendados</button>}
           </div>
           <p className="small muted charla-ayuda">Revisá cada uno: si algo no es así, corregilo antes de guardarlo o descartalo. Nada se guarda sin tu OK.</p>
@@ -173,8 +202,8 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
         <section className="panel">
           <div className="panel-head"><h2>Lo que se habló</h2></div>
           {c.puntos?.length ? <ul className="charla-puntos">{c.puntos.map((x, i) => <li key={i}>{x}</li>)}</ul> : null}
-          {c.ayuda?.length ? <><b className="small">Pidió ayuda con</b><ul className="charla-puntos">{c.ayuda.map((x, i) => <li key={i}>{x}</li>)}</ul></> : null}
-          {c.resumen_enviado_a?.length ? <p className="small muted">El resumen salió por mail a {c.resumen_enviado_a.join(', ')}.</p> : null}
+          {c.ayuda?.length ? <><h3 className="charla-sub">Pidió ayuda con</h3><ul className="charla-puntos">{c.ayuda.map((x, i) => <li key={i}>{x}</li>)}</ul></> : null}
+          {c.resumen_enviado_a?.length ? <p className="small muted charla-salio">El resumen salió por mail a {c.resumen_enviado_a.join(', ')}.</p> : null}
         </section>
       ) : null}
       {c.resumen && (
@@ -185,11 +214,73 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
       )}
       {c.transcripcion && c.transcripcion.length > 0 && (
         <details className="panel charla-trans">
-          <summary>Lo que se habló</summary>
+          <summary>Transcripción</summary>
           {c.transcripcion.map((l, i) => <p key={i} className={l.rol}><b>{l.rol === 'ia' ? 'IA' : (c.vendedora ?? 'Vendedora').split(' ')[0]}:</b> {l.texto}</p>)}
         </details>
       )}
+      </div>
     </div>
+  );
+}
+
+function TemaFila({ t }: { t: Tema }) {
+  const url = temaUrl(t);
+  // Lo que compró un cliente no es la plata de un negocio: se dice de cuándo es.
+  const periodo = t.seccion === 'cuenta' ? 'en el año' : t.seccion === 'cliente_frio' ? 'en dos años' : null;
+  const etapa = t.etapa && !t.detalle.includes(`«${t.etapa}»`) ? `, en «${t.etapa}»` : '';
+  // El nombre del negocio casi siempre empieza con el de la empresa: no se repite.
+  const empresa = t.empresa && !t.nombre.toLowerCase().includes(t.empresa.toLowerCase()) ? t.empresa : null;
+  return (
+    <div className="charla-tema">
+      <div className="charla-tema-que">
+        <div>{url ? <Link to={url}>{t.nombre}</Link> : <span>{t.nombre}</span>}{empresa ? <span className="muted"> · {empresa}</span> : null}</div>
+        <div className="small muted">{mayuscula(t.detalle)}{etapa}</div>
+      </div>
+      {t.tipo !== 'abierta' && t.tipo !== 'tarea' && (
+        <div className="charla-monto num">{t.monto ? fmtMoneyExact(t.monto, t.moneda ?? undefined) : <span className="muted">Sin monto</span>}{t.monto && periodo ? <span className="small muted">{periodo}</span> : null}</div>
+      )}
+    </div>
+  );
+}
+
+// Prospectos sin monto y quietos: no ocupan la charla; van juntos y se despliegan.
+function Prospectos({ lista }: { lista: Prospecto[] }) {
+  const [abierto, setAbierto] = useState(false);
+  const n = lista.length;
+  return (
+    <section className="charla-grupo" aria-label="Prospectos quietos">
+      <div className="charla-grupo-cab"><h3>Prospectos quietos</h3><span className="small muted">{n === 100 ? '100 o más' : n} sin cotizar</span></div>
+      <div className="charla-tema">
+        <div className="charla-tema-que">
+          <div>{lista.slice(0, 3).map((p) => p.nombre).join(', ')}{n > 3 ? ` y ${n - 3} más` : ''}</div>
+          <div className="small muted">Sin actividad hace 14 días o más. No se hablan en la charla.</div>
+        </div>
+        <MostrarOcultar abierto={abierto} onClick={() => setAbierto(!abierto)}>{abierto ? 'Ocultar' : 'Mostrar'} la lista</MostrarOcultar>
+      </div>
+      {abierto && <ul className="charla-prospectos">{lista.map((p) => (
+        <li key={p.id}><Link to={recordUrl('deal', p.id)}>{p.nombre}</Link><span className="small muted">{p.etapa}, hace {p.dias} días</span></li>
+      ))}</ul>}
+    </section>
+  );
+}
+
+const CUMPLIO = { hecho: 'Hecho', pendiente: 'En fecha', falta: 'Falta' };
+function LaAnterior({ a }: { a: Anterior }) {
+  const visibles = a.items.slice(0, 6);
+  return (
+    <section className="panel charla-anterior">
+      <h2>Lo que quedó de la anterior</h2>
+      {visibles.length > 0 && <ul>{visibles.map((i, n) => (
+        <li key={n} className={i.estado} title={CUMPLIO[i.estado]}>
+          {i.estado === 'hecho' ? <Icon name="check" size={14} /> : <i aria-hidden="true" />}
+          <span>{i.texto}{i.registro && i.record_id && i.object_type ? <>{' · '}<Link to={recordUrl(i.object_type, i.record_id)}>{i.registro}</Link></> : null}
+            {i.estado === 'falta' && <b> {i.tipo === 'cierre' ? 'Sigue abierto' : 'Sin hacer'}</b>}</span>
+        </li>
+      ))}</ul>}
+      {!a.items.length && !a.sin_revisar && <p>No quedaron cambios guardados.</p>}
+      {a.sin_revisar > 0 && <p>{a.sin_revisar === 1 ? 'Quedó 1 cambio' : `Quedaron ${a.sin_revisar} cambios`} sin revisar.</p>}
+      <Link to={`/charla?ver=${a.id}`} className="small">Ver la charla del {diaMes(a.semana)}{a.items.length > visibles.length ? ` (${a.items.length - visibles.length} más)` : ''}</Link>
+    </section>
   );
 }
 
@@ -213,7 +304,6 @@ function Empezar({ c, onFin }: { c: Charla; onFin: () => void }) {
   return (
     <div className="charla-empezar">
       <button type="button" className="btn primary" onClick={() => abrirLlamada(c)}><Icon name="mic" size={18} />{c.estado === 'pendiente' ? 'Empezar la charla' : 'Volver a hacer la charla'}</button>
-      <span className="small muted">Unos {Math.max(3, c.agenda.length + 2)} minutos. Se abre una ventana con los temas y la conversación; la podés achicar y seguir usando el Hub.</span>
     </div>
   );
 }
@@ -237,7 +327,7 @@ function PropuestaFila({ p, onCambio }: { p: Propuesta; onCambio: () => void }) 
   switch (p.tipo) {
     case 'etapa': que = <>Pasar {reg} a {abierta && pipeline
       ? <select className="input sm" value={datos.stage_id} onChange={(e) => set('stage_id', e.target.value)}>{pipeline.stages.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
-      : <b>{datos.etapa}</b>}</>; break;
+      : <b>{pipeline?.stages.find((s) => s.id === p.datos.stage_id)?.label ?? datos.etapa}</b>}</>; break;
     case 'cierre': que = <>Fecha de cierre de {reg}: {abierta ? <input className="input sm" type="date" value={datos.fecha ?? ''} onChange={(e) => set('fecha', e.target.value)} /> : <b>{fmtDate(datos.fecha)}</b>}</>; break;
     case 'monto': que = <>Monto de {reg}: {abierta ? <InputNumero className="input sm" moneda={datos.moneda === 'USD' ? 'USD' : 'ARS'} value={datos.monto} onChange={(n) => set('monto', n)} aria-label="Monto" /> : <b>{Number(datos.monto).toLocaleString('es-AR')}</b>}</>; break;
     case 'proximo_paso': que = <>Próximo paso de {reg}: {abierta ? <input className="input sm grow" value={datos.texto ?? ''} onChange={(e) => set('texto', e.target.value)} /> : <b>{datos.texto}</b>}</>; break;

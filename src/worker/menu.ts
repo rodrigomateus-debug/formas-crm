@@ -1,5 +1,6 @@
 import type { User } from './env';
 import { HttpError } from './env';
+import { puedeVerSecuencias } from './secuencias';
 import { esMarketing, esOperaciones, esVentas, soloLogistica, tienePerfil } from './alcance';
 
 // Menú lateral a gusto de cada uno (pedido de Rodrigo del 15/12/2026: «un iconito al lado de CRM, Operaciones, Recursos…
@@ -29,6 +30,7 @@ export const MENU: Grupo[] = [
   ] },
   { clave: 'marketing', nombre: 'Marketing', secciones: [
     { clave: 'marketing', nombre: 'Email marketing', ruta: '/marketing', ve: (u) => u.role === 'admin' || esMarketing(u) },
+    { clave: 'secuencias', nombre: 'Secuencias', ruta: '/secuencias', ve: puedeVerSecuencias },   // 22/12/2026 (secuencias.ts)
     { clave: 'documentos', nombre: 'Documentos', ruta: '/documentos', ve: (u) => !esOperaciones(u) },
   ] },
   { clave: 'operaciones', nombre: 'Operaciones', secciones: [

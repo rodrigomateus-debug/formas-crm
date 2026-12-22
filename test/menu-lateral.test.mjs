@@ -80,11 +80,11 @@ test('grupo Marketing: Email marketing y Documentos, cada perfil ve lo mismo que
   const grupos = async (nombre, extra) => (await call('GET', '/menu', undefined, como(await usuario(nombre, extra)))).data.grupos;
   const admin = await grupos('ada-mk', { role: 'admin' });
   assert.deepEqual(admin.map((g) => g.nombre), ['CRM', 'Marketing', 'Operaciones', 'Recursos', 'Reportes']);
-  assert.deepEqual(admin.find((g) => g.clave === 'marketing').secciones.map((s) => [s.nombre, s.ruta]), [['Email marketing', '/marketing'], ['Documentos', '/documentos']]);
+  assert.deepEqual(admin.find((g) => g.clave === 'marketing').secciones.map((s) => [s.nombre, s.ruta]), [['Email marketing', '/marketing'], ['Secuencias', '/secuencias'], ['Documentos', '/documentos']]);
   assert.deepEqual(claves(admin, 'recursos'), ['productos']);
-  assert.deepEqual(claves(await grupos('eva-mk', { profile: 'marketing' }), 'marketing'), ['marketing', 'documentos']);
-  // Ventas y Back office: el grupo solo con Documentos. Producción y Logística: ni el título.
-  for (const profile of ['comercial', 'backoffice']) assert.deepEqual(claves(await grupos(`${profile}-mk`, { profile }), 'marketing'), ['documentos'], profile);
+  assert.deepEqual(claves(await grupos('eva-mk', { profile: 'marketing' }), 'marketing'), ['marketing', 'secuencias', 'documentos']);
+  // Ventas y Back office: el grupo con Secuencias y Documentos. Producción y Logística: ni el título.
+  for (const profile of ['comercial', 'backoffice']) assert.deepEqual(claves(await grupos(`${profile}-mk`, { profile }), 'marketing'), ['secuencias', 'documentos'], profile);
   for (const profile of ['produccion', 'logistica']) assert.equal(claves(await grupos(`${profile}-mk`, { profile }), 'marketing'), undefined, profile);
 });
 
@@ -107,7 +107,8 @@ test('lo que cada uno guardó antes del grupo Marketing sigue valiendo', async (
   assert.deepEqual((await call('GET', '/meta', undefined, como(u))).data.menu, esperado, 'lo que lee la pantalla');
   const g = (await call('GET', '/menu', undefined, como(u))).data.grupos;
   assert.deepEqual(claves(g, 'crm'), ['orders', 'deals', 'contacts', 'companies']);
-  assert.ok(g.find((x) => x.clave === 'marketing').secciones.every((s) => s.oculta), 'lo oculto sigue oculto');
+  // Secuencias llegó después (22/12/2026): nadie la había ocultado, así que se ve.
+  assert.deepEqual(g.find((x) => x.clave === 'marketing').secciones.filter((s) => s.oculta).map((s) => s.clave).sort(), ['documentos', 'marketing'], 'lo oculto sigue oculto');
   // Solo había cambiado el orden de Recursos, que ahora tiene una sola sección: queda como viene.
   assert.deepEqual((await call('GET', '/meta', undefined, como(o))).data.menu, {});
 

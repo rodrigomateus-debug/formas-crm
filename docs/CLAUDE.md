@@ -123,7 +123,7 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `factura_pdf` (vuelve a buscar en Finnegans el PDF de la factura cuando no llegó). Mismos
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
 - **Secuencias** (`secuenciasMcp.ts`, 22/12/2026, [SECUENCIAS.md](SECUENCIAS.md)): `secuencias`, `secuencia_envios`,
-  `secuencia_guardar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`, `secuencia_prueba`,
+  `secuencia_guardar`, `secuencia_copiar`, `secuencia_borrar`, `secuencia_contactos`, `secuencia_vista_previa`, `secuencia_prueba`,
   `secuencia_programar` (mails reales a clientes: pide la versión de la vista previa aprobada), `secuencia_estado`,
   `secuencia_firma`, `secuencias_config` y `secuencias_guardar_config` (administradores). Comercial, Back office y admin desde
   su propia casilla; Marketing solo mira.

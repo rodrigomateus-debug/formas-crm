@@ -61,9 +61,9 @@ export async function leerConfig(db: D1Database): Promise<ConfigSecuencias> {
 export async function verConfig(db: D1Database, ctx: Ctx) {
   asegurarVer(ctx.user);
   const c = await leerConfig(db);
-  if (ctx.user.role !== 'admin') return { ...c, usuarios: undefined, habilitada: c.usuarios.includes(ctx.user.id), puede_cambiar: false };
+  if (ctx.user.role !== 'admin') return { ...c, usuarios: undefined, habilitada: c.usuarios.includes(ctx.user.id), puede_armar: puedeArmar(ctx.user), puede_cambiar: false };
   const { results } = await db.prepare('SELECT id, name FROM users WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(c.usuarios)).all();
-  return { ...c, usuarios: results, habilitada: c.usuarios.includes(ctx.user.id), puede_cambiar: true };
+  return { ...c, usuarios: results, habilitada: c.usuarios.includes(ctx.user.id), puede_armar: puedeArmar(ctx.user), puede_cambiar: true };
 }
 
 export async function guardarConfig(db: D1Database, ctx: Ctx, body: Partial<Record<keyof ConfigSecuencias, unknown>>) {
@@ -225,7 +225,7 @@ export async function enviosDeSecuencia(db: D1Database, ctx: Ctx, id: number, q:
   if (q.estado === 'rebote') w.push('v.rebote_at IS NOT NULL');
   else if (q.estado === 'baja') w.push('v.baja_at IS NOT NULL');
   else if (q.estado) { w.push('v.estado = ?'); b.push(q.estado); }
-  const { results } = await db.prepare(`SELECT v.id, v.contact_id, c.name AS nombre, v.email, v.estado,
+  const { results } = await db.prepare(`SELECT v.id, v.contact_id, c.name AS nombre, json_extract(c.props, '$.company') AS empresa, v.email, v.estado,
       CASE WHEN v.estado = 'pendiente' THEN ${motivoSql('v', u)} ELSE v.motivo END AS motivo, v.enviado_at, v.rebote_at, v.rebote, v.rebote_detalle, v.baja_at, v.error
     FROM sec_envios v LEFT JOIN records c ON c.id = v.contact_id WHERE ${w.join(' AND ')} ORDER BY v.id LIMIT ${limite + 1}`)
     .bind(...b).all<{ id: number; motivo: string | null } & Record<string, unknown>>();
@@ -298,6 +298,19 @@ export async function borrarSecuencia(db: D1Database, ctx: Ctx, id: number) {
   exigir(t, ['borrador']);
   await pasar(db, t, ctx, 'archivado_at = ?', [ahora()], 'borrada');
   return { ok: true };
+}
+
+// Otra igual, en borrador y de quien la copia: el mail y, con `con_contactos`, los mismos contactos (los que puede editar).
+export async function copiarSecuencia(db: D1Database, ctx: Ctx, id: number, body: { nombre?: unknown; con_contactos?: unknown }) {
+  asegurarArmar(ctx.user);
+  const t = await tandaVisible(db, ctx, id);
+  const vivo = t.document_id ? await db.prepare('SELECT 1 FROM documents WHERE id = ? AND archived_at IS NULL').bind(t.document_id).first() : null;
+  const nombre = String(body.nombre ?? '').trim() || `${t.nombre.slice(0, 112)} (copia)`;
+  // Si el catálogo ya no está, la copia queda sin él y sin su lugar en el texto.
+  const sin = (s: string) => (vivo ? s : s.replace(/ ?\{\{\s*catalogo\s*\}\}/gi, '').trim());
+  const r = await crearSecuencia(db, ctx, { nombre, asunto: sin(t.asunto), texto: sin(t.texto), document_id: vivo ? t.document_id : null });
+  const hay = body.con_contactos === true && await db.prepare('SELECT 1 FROM sec_envios WHERE tanda_id = ? AND contact_id IS NOT NULL LIMIT 1').bind(id).first();
+  return hay ? sumarContactos(db, ctx, r.id, { de_secuencia: id }) : r;
 }
 
 export interface CuerpoContactos { contact_ids?: unknown; de_secuencia?: unknown; filtro?: Pick<SearchParams, 'q' | 'filters' | 'groups'>; aunque_reciente?: unknown }

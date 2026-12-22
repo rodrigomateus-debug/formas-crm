@@ -14,6 +14,7 @@ import RecorridosPage, { EncargoModal } from './pages/Recorridos';
 import AnaliticasPage, { analiticasDe } from './pages/Analiticas';
 import ProductosPage from './pages/Productos';
 import DocumentosPage from './pages/Documentos';
+import { veSecuencias } from './pages/SecuenciaSumar';
 import EmailMarketingPage, { veEmailMarketing } from './pages/EmailMarketing';
 import { CampanaPage } from './pages/Campanas';
 import ChoferesPage from './pages/Choferes';
@@ -38,6 +39,8 @@ const Tasks = lazy(importarConRecarga(() => import('./pages/Tasks')));
 const FacturacionBandejaPage = lazy(importarConRecarga(() => import('./pages/FacturacionBandeja')));
 const ProveedoresImpresoresPage = lazy(importarConRecarga(() => import('./pages/ProveedoresImpresores')));
 const DepositoPage = lazy(importarConRecarga(() => import('./deposito/Deposito')));
+const SecuenciasPage = lazy(importarConRecarga(() => import('./pages/Secuencias')));
+const SecuenciaPage = lazy(importarConRecarga(async () => ({ default: (await import('./pages/Secuencias')).SecuenciaPage })));
 const EditorPlantillaPage = lazy(importarConRecarga(async () => ({ default: (await import('./pages/Plantillas')).EditorPlantillaPage })));
 
 // Pantalla con la que abre cada perfil (pedido de Rodrigo del 16/11/2026); el resto, Inicio.
@@ -91,6 +94,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
     // Marketing y los administradores, y Documentos con tracking (documentos.ts), catálogos y propuestas con un enlace por persona.
     { clave: 'marketing', nombre: 'Marketing', items: [
       ...si(veEmailMarketing(meta.me), { clave: 'marketing', nombre: 'Email marketing', el: <NavLink to="/marketing" className="nav-link"><Icon name="email" />Email marketing</NavLink> }),
+      // Secuencias (Secuencias.tsx, 22/12/2026): mails desde la casilla de cada comercial. Comercial, Back office, Marketing (mira) y admin.
+      ...si(veSecuencias(meta.me), { clave: 'secuencias', nombre: 'Secuencias', el: <NavLink to="/secuencias" className="nav-link"><Icon name="send" />Secuencias</NavLink> }),
       ...si(!produccion, { clave: 'documentos', nombre: 'Documentos', el: <NavLink to="/documentos" className="nav-link"><Icon name="clip" />Documentos</NavLink> }),
     ] },
     // Operaciones, en el orden del trabajo: Producción, Cronograma, Recorridos y Entregas (y Choferes en Logística).
@@ -183,6 +188,8 @@ export default function App({ puedeVolver = false }: { puedeVolver?: boolean }) 
           <Route path="/rendimiento" element={<Navigate to="/analiticas" replace />} />
           {!sinProductos && <Route path="/productos" element={<ProductosPage />} />}
           {!produccion && <Route path="/documentos" element={<DocumentosPage />} />}
+          {veSecuencias(meta.me) && <Route path="/secuencias" element={<SecuenciasPage />} />}
+          {veSecuencias(meta.me) && <Route path="/secuencias/:id" element={<SecuenciaPage />} />}
           {veEmailMarketing(meta.me) && <Route path="/marketing" element={<EmailMarketingPage />} />}
           {veEmailMarketing(meta.me) && <Route path="/marketing/plantillas/:id" element={<EditorPlantillaPage />} />}
           {veEmailMarketing(meta.me) && <Route path="/marketing/campanas/:id" element={<CampanaPage />} />}

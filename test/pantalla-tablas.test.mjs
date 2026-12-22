@@ -87,6 +87,7 @@ test('pantalla Proveedores e impresores: ordenar por columna', opciones, async (
 const TANDA_1 = [
   { nombre: 'Tareas (lista)', ruta: '/tasks', antes: () => localStorage.setItem('crm.tasks.vista', 'lista') },
   { nombre: 'Documentos', ruta: '/documentos' },
+  { nombre: 'Secuencias', ruta: '/secuencias' },
   { nombre: 'Documentos: visitantes', ruta: '/documentos?tab=visitantes' },
   { nombre: 'Facturación', ruta: '/facturacion' },
   { nombre: 'No conformidades', ruta: '/no-conformidades' },

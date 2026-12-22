@@ -102,7 +102,7 @@ const storeKey = (t: ObjectType) => `crm.view.${t}`;
 const SIN_FILTROS = { groups: [] as Filter[][], owner: undefined, owners: [] as string[], dates: {}, tags: [] as string[], unidades: [] as string[], relacion: undefined, cerrados: undefined };
 // Filtros de una vista: los avanzados (grupos O) más los rápidos (propietarios, fechas, etiquetas, unidades, relación) en
 // cada grupo.
-function gruposDeVista(c: ViewConfig, type: ObjectType) {
+export function gruposDeVista(c: ViewConfig, type: ObjectType) {
   const quick = quickFilters(c.owners, c.dates, c.tags, c.unidades, relacionDe(type, c.relacion));
   return (c.groups?.length ? c.groups : [[]]).map((g) => [...g, ...quick]).filter((g) => g.length);
 }

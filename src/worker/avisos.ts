@@ -73,11 +73,13 @@ function mimeB64(s: string) {
   return btoa(bin).replace(/.{76}/g, '$&\r\n');
 }
 
-export function armarMail(from: string, to: string, subject: string, text: string, html: string, fromName = 'Formas Hub', messageId?: string) {
+// `responde`: el Message-ID del mail que se contesta (va en In-Reply-To y References, así queda en el mismo hilo).
+export function armarMail(from: string, to: string, subject: string, text: string, html: string, fromName = 'Formas Hub', messageId?: string, responde?: string) {
   const boundary = `fcrm${Date.now().toString(36)}`;
   const enc = (s: string) => `=?UTF-8?B?${mimeB64(s).replace(/\r\n/g, '')}?=`;
   return [
-    `From: ${enc(fromName)} <${from}>`, `To: <${to}>`, `Subject: ${enc(subject)}`, ...(messageId ? [`Message-ID: ${messageId}`] : []), 'MIME-Version: 1.0',
+    `From: ${enc(fromName)} <${from}>`, `To: <${to}>`, `Subject: ${enc(subject)}`, ...(messageId ? [`Message-ID: ${messageId}`] : []),
+    ...(responde ? [`In-Reply-To: ${responde}`, `References: ${responde}`] : []), 'MIME-Version: 1.0',
     `Content-Type: multipart/alternative; boundary="${boundary}"`, '',
     `--${boundary}`, 'Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', mimeB64(text),
     `--${boundary}`, 'Content-Type: text/html; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', mimeB64(html),
@@ -93,12 +95,13 @@ async function enviar(env: Env, cfg: AvisosConfig, to: string, subject: string, 
 }
 
 // Un mail desde la casilla `from` (del dominio), con la cuenta de servicio. Lo usan los avisos y las pruebas de las campañas.
-export async function mandarPorGmail(env: Env, from: string, to: string, subject: string, text: string, html: string, fromName?: string, messageId?: string) {
+export async function mandarPorGmail(env: Env, from: string, to: string, subject: string, text: string, html: string, fromName?: string, messageId?: string,
+  hilo?: { id: string; message_id: string }) {
   const token = await serviceToken(env, from, SEND_SCOPE);
   const api = env.GMAIL_API_URL ?? 'https://gmail.googleapis.com';
   const res = await fetch(`${api}/gmail/v1/users/me/messages/send`, {
     method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-    body: JSON.stringify({ raw: b64url(armarMail(from, to, subject, text, html, fromName, messageId)) }),
+    body: JSON.stringify({ raw: b64url(armarMail(from, to, subject, text, html, fromName, messageId, hilo?.message_id)), ...(hilo ? { threadId: hilo.id } : {}) }),
   });
   if (!res.ok) throw new Error(`Gmail no mandó el mail a ${to}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`);
 }

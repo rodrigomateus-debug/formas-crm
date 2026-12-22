@@ -12,6 +12,7 @@ import { hooks } from './hooks';
 import { handleMcp } from './mcp';
 import { migrate } from './migrate';
 import { syncAll } from './gmail';
+import { pasadasDelHub } from './prioridadesHub';
 import { syncCalendars } from './calendar';
 import { correrAvisos } from './avisos';
 import { Budget } from './budget';
@@ -269,6 +270,8 @@ export default {
         // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).
         await safe(() => recordatoriosNc(env));
         await safe(() => correrAvisos(env, b));
+        // Prioridades «Activar» (prioridadesHub.ts): la pasada del Hub de quien la prendió, hasta 2 por corrida, en horario.
+        await safe(() => pasadasDelHub(env, b, new Date(event.scheduledTime)));
         await safe(() => procesarSalidaClickup(env, b));   // lo que quedó pendiente para ClickUp (pedidos a «pdv»)
         await safe(() => actualizarFotos(env, b));          // fotos de Google de los usuarios: unas pocas, una vez por semana
         await safe(() => leerPendientes(env, b, 2));        // remitos sin leer (los del chofer se leen al llegar; acá los reintentos y ClickUp)

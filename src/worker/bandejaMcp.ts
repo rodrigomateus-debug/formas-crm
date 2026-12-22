@@ -17,7 +17,7 @@ export const BANDEJA_TOOLS: Tool[] = [
       + '(también las que colabora), los WhatsApp de Darwin de sus clientes sin contestar hace más de una hora y sus negocios frenados (21 días en la etapa, 14 sin actividad, sin tarea abierta). Cada ítem trae `pestana` (decisiones o tareas). Cada ítem trae `semaforo` '
       + '(rojo: vencida, vence hoy o cliente esperando; amarillo: vence en 1 a 3 días hábiles; verde: después), `detalle`, `acciones`, '
       + '`recomendada` (clave de la acción) con `recomendacion`, y `link`. Un WhatsApp sale solo cuando le contestan en Darwin. '
-      + 'Trae también los avisos que cargó su Claude (`bandeja_cargar`) y `decididos`: lo que la persona eligió en esos avisos o te delegó con «Que lo haga Claude» (avisos y tareas del Hub, `eleccion` «Que lo haga Claude») y falta hacer. `en_manos`: lo que tiene su Claude (`en_curso`) y lo que terminó hoy (`listo`, con `resultado`); `pasada`: la última y la próxima. Al mirarla desde acá queda anotada la pasada de su Claude.',
+      + 'Trae también los avisos que cargó su Claude (`bandeja_cargar`) y `decididos`: lo que la persona eligió en esos avisos o te delegó con «Que lo haga Claude» (avisos y tareas del Hub, `eleccion` «Que lo haga Claude») y falta hacer. `en_manos`: lo que tiene su Claude (`en_curso`) y lo que terminó hoy (`listo`, con `resultado`); `pasada`: la última y la próxima. Al mirarla desde acá queda anotada la pasada de su Claude. `hub`: si el Hub hace las pasadas por la persona (bandeja_hub).',
     readOnly: true,
     inputSchema: { type: 'object', properties: {} },
     run: async (_a, ctx, env, base, exec) => {
@@ -36,6 +36,7 @@ export const BANDEJA_TOOLS: Tool[] = [
   {
     name: 'bandeja_borrador',
     description: 'Para una tarea de `bandeja` con la acción `mail`: Claude escribe el mail al cliente (asunto y texto) con lo último que se habló. '
+      + 'Para un aviso con `mail` («Contestarle», clave «aviso:N»), la respuesta a ese mail, leyendo el hilo en el momento. '
       + 'No manda nada. Mostráselo a la persona antes de `bandeja_mandar`.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { clave: CLAVE }, required: ['clave'] },
@@ -44,6 +45,7 @@ export const BANDEJA_TOOLS: Tool[] = [
   {
     name: 'bandeja_mandar',
     description: 'Manda el mail de una tarea de `bandeja` al cliente desde la casilla de la persona, lo deja en la ficha y completa la tarea. '
+      + 'Con un aviso («Contestarle»), la respuesta sale en el mismo hilo y el aviso queda hecho. '
       + 'Solo después de que la persona apruebe el asunto y el texto.',
     inputSchema: { type: 'object', properties: { clave: CLAVE, asunto: { type: 'string' }, texto: { type: 'string' } }, required: ['clave', 'asunto', 'texto'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/mandar', { body: { clave: a.clave, asunto: a.asunto, texto: a.texto } }),
@@ -155,6 +157,16 @@ export const BANDEJA_TOOLS: Tool[] = [
       + 'y la conversación deja de esperar. Solo con el texto aprobado por la persona y dentro de las 24 horas del último mensaje del cliente.',
     inputSchema: { type: 'object', properties: { clave: { type: 'string' }, texto: { type: 'string' } }, required: ['clave', 'texto'] },
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/bandeja/whatsapp/mandar', { body: { clave: a.clave, texto: a.texto } }),
+  },
+  {
+    name: 'bandeja_hub',
+    description: 'Prioridades «Activar»: el Hub hace las pasadas por quien usa el conector (cada hora, lunes a viernes de 7 a 20): lee sus mails nuevos de la '
+      + 'bandeja de entrada y sus reuniones de hoy y mañana (solo lectura) y deja como avisos privados lo que necesita algo suyo; un mail que espera '
+      + 'respuesta trae «Contestarle» (bandeja_borrador y bandeja_mandar con la clave «aviso:N»: sale desde su casilla, en el mismo hilo). Sin `activo` '
+      + 'dice el estado (`disponible`, `activo`, `pasada_at`, `proxima`, `error`); con `activo` true o false lo prende o lo apaga, solo para sí mismo. '
+      + 'Quien tiene su Claude pasando por Prioridades no lo necesita: mientras su Claude pase, el Hub no pasa. Solo casillas del dominio de Formas.',
+    inputSchema: { type: 'object', properties: { activo: { type: 'boolean', description: 'true lo prende (y hace la primera pasada), false lo apaga' } } },
+    run: (a, ctx, env, _base, exec) => (a.activo === undefined ? llamarApi(env, ctx, exec, 'GET', '/bandeja/hub') : llamarApi(env, ctx, exec, 'POST', '/bandeja/hub', { body: { activo: a.activo } })),
   },
   {
     name: 'bandeja_plata',

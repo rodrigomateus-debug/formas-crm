@@ -46,6 +46,16 @@ const MAX_POR_CARGA = 30;
 const DIAS_VIGENCIA = 14;
 
 const texto = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+export interface Responder { email: string; nombre: string; hilo: string; message_id: string; asunto: string }
+function responderDe(v: unknown): Responder | null {
+  if (v == null) return null;
+  const x = v as Record<string, unknown>;
+  const email = texto(x.email, 200).toLowerCase(), hilo = texto(x.hilo, 100), mid = texto(x.message_id, 300);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^[\w-]+$/.test(hilo) || !/^<[^<>\s]+>$/.test(mid)) {
+    throw new HttpError(400, 'responder: { email, nombre, hilo (id del hilo de Gmail), message_id («<…>»), asunto }.');
+  }
+  return { email, nombre: texto(x.nombre, 120) || email, hilo, message_id: mid, asunto: texto(x.asunto, 200) };
+}
 const ahora = () => new Date().toISOString();
 
 export async function cargarAvisos(db: D1Database, ctx: Ctx, items: unknown) {
@@ -68,6 +78,8 @@ export async function cargarAvisos(db: D1Database, ctx: Ctx, items: unknown) {
     if (opciones.length > 3) throw new HttpError(400, 'opciones: hasta 3.');
     const boton = texto(raw.boton, 40);
     const vence = texto(raw.vence_at, 30);
+    // Un mail que espera respuesta (lo carga la pasada del Hub, prioridadesHub.ts): «Contestarle» le escribe en el mismo hilo.
+    const responder = responderDe(raw.responder);
     if (vence && Number.isNaN(Date.parse(vence))) throw new HttpError(400, 'vence_at: fecha ISO.');
     // Ya resuelto, descartado o delegado: la misma clave, el mismo mail o evento (link) o el mismo título en los últimos 30 días.
     const cerrado = await db.prepare(`SELECT id FROM bandeja_avisos WHERE user_id = ? AND estado != 'abierto' AND updated_at > ?
@@ -77,15 +89,15 @@ export async function cargarAvisos(db: D1Database, ctx: Ctx, items: unknown) {
     const reabrir = raw.reabrir === true;
     if (cerrado && !reabrir) { yaResueltos.push(clave); continue; }
     const r = await db.prepare(`INSERT INTO bandeja_avisos (user_id, origen, clave, titulo, detalle, link, recomendacion, vence_at, created_at, updated_at, expira_at,
-          deduccion, opciones, sensible, boton)
-        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13, ?15)
+          deduccion, opciones, sensible, boton, responder)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, ?10, ?11, ?12, ?13, ?15, ?16)
         ON CONFLICT (user_id, origen, clave) DO UPDATE SET titulo = ?4, detalle = ?5, link = ?6, recomendacion = ?7, vence_at = ?8, updated_at = ?9,
-          expira_at = MAX(expira_at, ?10), deduccion = ?11, opciones = ?12, sensible = ?13, boton = ?15,
+          expira_at = MAX(expira_at, ?10), deduccion = ?11, opciones = ?12, sensible = ?13, boton = ?15, responder = ?16,
           estado = CASE WHEN ?14 THEN 'abierto' ELSE estado END, eleccion = CASE WHEN ?14 THEN NULL ELSE eleccion END
         RETURNING created_at = updated_at AS nuevo`)
       .bind(ctx.user.id, origen, clave, titulo, texto(raw.detalle, 400) || null, link || null, texto(raw.recomendacion, 160) || null,
         vence ? new Date(vence).toISOString() : null, ts, expira, texto(raw.deduccion, 300) || null, opciones.length ? JSON.stringify(opciones) : null,
-        raw.sensible === true || PAGO.test(titulo) ? 1 : 0, reabrir ? 1 : 0, boton || null)
+        raw.sensible === true || PAGO.test(titulo) ? 1 : 0, reabrir ? 1 : 0, boton || null, responder ? JSON.stringify(responder) : null)
       .first<{ nuevo: number }>();
     if (r?.nuevo) nuevos++; else actualizados++;
   }
@@ -94,7 +106,7 @@ export async function cargarAvisos(db: D1Database, ctx: Ctx, items: unknown) {
 
 interface Fila {
   id: number; origen: string; titulo: string; detalle: string | null; link: string | null; recomendacion: string | null; vence_at: string | null; boton: string | null;
-  deduccion: string | null; opciones: string | null; sensible: number;
+  deduccion: string | null; opciones: string | null; sensible: number; responder: string | null;
 }
 
 // Los abiertos de la persona, sin los pospuestos para más adelante ni los vencidos.
@@ -102,7 +114,7 @@ export async function avisosDe(db: D1Database, ctx: Ctx): Promise<Array<ItemBand
   const ts = ahora();
   // Una reunión que ya pasó hace más de 12 horas no se muestra más: ya no hay nada que preparar.
   const pasada = new Date(Date.now() - 12 * 3600_000).toISOString();
-  const { results } = await db.prepare(`SELECT id, origen, titulo, detalle, link, recomendacion, vence_at, deduccion, opciones, sensible, boton FROM bandeja_avisos
+  const { results } = await db.prepare(`SELECT id, origen, titulo, detalle, link, recomendacion, vence_at, deduccion, opciones, sensible, boton, responder FROM bandeja_avisos
       WHERE user_id = ? AND estado = 'abierto' AND expira_at > ? AND (pospuesto_hasta IS NULL OR pospuesto_hasta <= ?)
         AND NOT (origen = 'calendar' AND vence_at IS NOT NULL AND vence_at < ?)
       ORDER BY COALESCE(vence_at, created_at) LIMIT 100`).bind(ctx.user.id, ts, ts, pasada).all<Fila>();
@@ -127,6 +139,9 @@ export async function avisosDe(db: D1Database, ctx: Ctx): Promise<Array<ItemBand
     // Sin opciones, lo recomendado es delegárselo a su Claude (pedido de Ro del 21/12/2026: «que las tareas se las delegue a
     // Claude»), con el botón que dice qué hace («Facturar»). Solo un pago queda con el link para hacerlo.
     const delegable = !opciones.length && !pago;
+    // Un mail que espera respuesta: Claude la deja escrita y sale desde su casilla, en el mismo hilo, cuando la aprueba.
+    const resp = a.responder ? JSON.parse(a.responder) as Responder : null;
+    if (resp && !opciones.length) acciones.push({ clave: 'mail', etiqueta: 'Contestarle' });
     if (delegable) acciones.push({ clave: 'claude', etiqueta: a.boton || QUE_LO_HAGA, ...confirmar });
     if (a.link) acciones.push({ clave: 'abrir', etiqueta: pago && !opciones.length ? 'Ir a pagar' : 'Abrir', link: a.link });
     if (!opciones.length) acciones.push({ clave: 'hecho', etiqueta: 'Ya está' });
@@ -135,7 +150,9 @@ export async function avisosDe(db: D1Database, ctx: Ctx): Promise<Array<ItemBand
       clave: `aviso:${a.id}`, tipo: 'aviso', pestana: opciones.length ? 'decisiones' : 'tareas', origen: ORIGENES[a.origen] ?? 'Aviso', semaforo,
       titulo: a.titulo, detalle: a.detalle ?? '', vence_at: a.vence_at, link: a.link, registro: null,
       deduccion: a.deduccion ?? undefined,
-      acciones, recomendada: opciones.length ? 'elegir' : delegable ? 'claude' : a.link ? 'abrir' : 'hecho', recomendacion: a.recomendacion ?? '',
+      ...(resp && !opciones.length ? { para: { nombre: resp.nombre, email: resp.email } } : {}),
+      acciones, recomendada: opciones.length ? 'elegir' : resp ? 'mail' : delegable ? 'claude' : a.link ? 'abrir' : 'hecho',
+      recomendacion: resp && !opciones.length ? `Claude le contesta a ${resp.nombre.split(' ')[0]}; lo mirás y sale desde tu mail, en el mismo hilo` : a.recomendacion ?? '',
       orden: Date.parse(a.vence_at ?? '') || Date.now(),
     };
   });
@@ -299,4 +316,12 @@ export async function decididosDe(db: D1Database, ctx: Ctx) {
   const { results } = await db.prepare(`SELECT id, origen, clave, titulo, detalle, link, eleccion, decidido_at FROM bandeja_avisos
       WHERE user_id = ? AND estado = 'decidido' AND decidido_at > ? ORDER BY decidido_at`).bind(ctx.user.id, desde).all<Record<string, unknown>>();
   return results.map(({ id, clave, ...d }) => ({ clave: `aviso:${id}`, clave_origen: clave, ...d }));
+}
+
+// «Contestarle» de un aviso: a quién y en qué hilo (solo los suyos y abiertos).
+export async function responderDelAviso(db: D1Database, ctx: Ctx, clave: string): Promise<Responder> {
+  const a = await db.prepare("SELECT responder FROM bandeja_avisos WHERE id = ? AND user_id = ? AND estado = 'abierto'").bind(avisoDe(clave), ctx.user.id).first<{ responder: string | null }>();
+  if (!a) throw new HttpError(404, 'No existe ese aviso.');
+  if (!a.responder) throw new HttpError(400, 'Este aviso no es un mail para contestar.');
+  return JSON.parse(a.responder) as Responder;
 }

@@ -1,3 +1,4 @@
+import { bajarUrl } from './bajar';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
 import { Meta } from './meta';
@@ -763,8 +764,8 @@ async function archivoDe(a: Record<string, any>): Promise<File> {
   }
   const url = String(a.url ?? '').trim();
   if (!/^https:\/\//i.test(url)) throw new HttpError(400, 'Mandá url (https) o base64 con tipo.');
-  const res = await fetch(url, { redirect: 'follow' }).catch(() => null);
-  if (!res?.ok) throw new HttpError(400, `No pude bajar la imagen (${res ? res.status : 'sin respuesta'}).`);
+  const res = await bajarUrl(url);
+  if (!res.ok) throw new HttpError(400, `No pude bajar la imagen (${res.status}).`);
   const tipo = (res.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
   const largo = Number(res.headers.get('content-length') ?? 0);
   if (largo > MAX_BAJAR) throw new HttpError(400, 'La imagen pesa más de 1 MB: achicala (para un mail alcanza con 1200 px de ancho).');

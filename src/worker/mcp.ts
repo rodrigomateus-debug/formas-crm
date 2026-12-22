@@ -18,6 +18,7 @@ import { cambiarEstadoIdea, listarIdeas } from './ideas';
 import { DOCUMENTOS_TOOLS } from './documentosMcp';
 import { NC_TOOLS } from './noConformidadesMcp';
 import { MARKETING_TOOLS } from './marketingMcp';
+import { SECUENCIAS_TOOLS } from './secuenciasMcp';
 import { NOTIFICACIONES_TOOLS } from './notificacionesMcp';
 import { PRODUCCION_TOOLS } from './produccionMcp';
 import { CRONOGRAMA_TOOLS } from './cronogramaMcp';
@@ -658,6 +659,8 @@ const TOOLS: Tool[] = [
   ...DOCUMENTOS_TOOLS,
   ...NC_TOOLS,
   ...MARKETING_TOOLS,
+  // Secuencias (secuenciasMcp.ts): tandas de un mail desde la casilla de cada comercial.
+  ...SECUENCIAS_TOOLS,
   // Herramientas que pasan por las rutas de la pantalla (mcpPuente.ts): mismos permisos de perfil y validaciones.
   ...NOTIFICACIONES_TOOLS,
   ...TAREAS_AUTO_TOOLS,
@@ -980,6 +983,7 @@ async function handleOne(msg: RpcReq, ctx: Ctx, env: Env, base: string, exec?: E
           + 'Vistas de las listas (pestañas, «Todos», «Míos»): vistas y vista_guardar. '
           + 'Menú lateral de cada uno (orden y secciones ocultas de CRM, Marketing, Operaciones, Recursos y Reportes): menu_lateral y menu_lateral_guardar. Apodo con el que el Hub saluda a cada uno: apodo_guardar (el propio; el de otros, administradores). '
           + 'Email marketing (perfil Marketing y administradores): herramientas marketing_*; empezá por marketing_opciones. '
+          + 'Secuencias (un mail con catálogo a muchos contactos propios, desde la casilla de cada comercial): herramientas secuencia*; antes de programar, mostrá siempre el mail y a cuántos sale. '
           + 'Salud del Hub (administradores): errores anotados del servidor, la pantalla, las tareas y el conector con salud_errores y salud_error_marcar; chequeos de datos con salud_chequeos (arreglar con salud_chequeo_arreglar, solo si el usuario lo pide); la prueba de humo con salud_humo; la solidez de la base (consultas pesadas, índices que faltan, tablas que crecen, tamaño, tareas que se pisan) con salud_base; todo junto y el riesgo de falla en 7 días con salud_resumen (empezar por ahí). '
           + 'Valen los mismos permisos de perfil que en la pantalla: si una herramienta contesta que algo no está en tu perfil, es así también en el Hub.',
       });

@@ -132,13 +132,34 @@ const DIAS_MAIL = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'vierne
 const diaMail = (d: string | null | undefined) => (d ? `${DIAS_MAIL[new Date(`${d.slice(0, 10)}T12:00:00Z`).getUTCDay()]} ${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}` : 'sin fecha');
 const diaMailCorto = (d: string | null | undefined) => (d ? diaMail(d).replace(/^(\S{3})\S*/, '$1') : 'sin fecha');
 
+// Cómo se ven los mails de entregas (rediseño del 22/12/2026, pedido de Rodrigo): sin tarjetas ni bordes de color. Ordenan la
+// letra y el espacio, con una línea fina entre pedidos; el azul de Formas es solo para los links y el rojo, solo para el dato
+// que falta. Los colores van en cada etiqueta (Gmail) y las clases los cambian en modo oscuro donde el correo lo permite
+// (Apple Mail, Outlook); la app de Gmail los oscurece sola.
+const mayuscula = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const LETRA = "font-family:Poppins,'Helvetica Neue',Helvetica,Arial,sans-serif";
+const gris = (t: string) => `<span class="gris" style="color:#5b5f7a">${esc(t)}</span>`;
+const antesMail = (t: string) => `<span class="gris" style="color:#5b5f7a;text-decoration:line-through">${esc(t)}</span>`;
+const fuerte = (t: string) => `<span style="font-weight:600">${esc(t)}</span>`;
+const renglon = (k: string, v: string) => `<tr><td class="gris dato" width="152" style="width:152px;padding:3px 16px 3px 0;color:#5b5f7a;vertical-align:top">${esc(k)}</td><td style="padding:3px 0;vertical-align:top">${v}</td></tr>`;
+const tabla = (html: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin-top:10px;font-size:14px;line-height:21px">${html}</table>`;
+const linkMail = (url: string, texto: string) => `<p style="margin:12px 0 0"><a class="link" href="${esc(url)}" style="color:#000085;text-decoration:underline;text-underline-offset:3px">${esc(texto)}</a></p>`;
+const seccion = (html: string) => `<div class="linea" style="border-top:1px solid #dfe2eb;padding:20px 0 22px">${html}</div>`;
+const tituloMail = (t: string) => `<p style="margin:0;font-size:18px;line-height:25px;font-weight:600">${esc(t)}</p>`;
+// El pedido, con el PDV y el cliente si su nombre no los dice.
+const pedidoMail = (pedido: string, extra: string, chico: boolean) => `<p style="margin:0${chico ? ' 0 3px' : ''};font-size:${chico ? 14 : 16}px;line-height:${chico ? 21 : 23}px${chico ? '' : ';font-weight:600'}">${chico ? gris([pedido, extra].filter(Boolean).join(' · ')) : `${esc(pedido)}${extra ? ` <span class="gris" style="color:#5b5f7a;font-weight:400">· ${esc(extra)}</span>` : ''}`}</p>`;
+const documentoMail = (intro: string, html: string) => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
+<style>@media (max-width:480px){.dato{width:120px!important}}@media (prefers-color-scheme: dark){.fondo{background:#14162b!important}.tinta{color:#eef0ff!important}.gris{color:#b6badb!important}.link{color:#a9b0ff!important}.falta{color:#ff9c95!important}.linea{border-color:#2a2d4a!important}}</style></head>
+<body class="fondo" style="margin:0;padding:0;background:#ffffff"><div class="tinta" style="max-width:560px;margin:0 auto;padding:24px 20px;${LETRA};font-size:14px;line-height:22px;color:#12143a">
+<p style="margin:0 0 24px">${esc(intro)}</p>${html}
+<p class="linea gris" style="margin:0;padding-top:16px;border-top:1px solid #dfe2eb;color:#5b5f7a;font-size:12px;line-height:18px">Aviso automático de Formas Hub.</p></div></body></html>`;
+
 // La dirección, quién recibe y el horario de una entrega (pedido de Rodrigo del 21/12/2026): siempre los tres renglones, y si
 // alguno no está cargado lo dice, así el comercial lo ve y lo carga a tiempo.
-const renglon = (k: string, v: string) => `<tr><td style="padding:3px 12px 3px 0;color:#6b7280;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:3px 0">${v}</td></tr>`;
 function datosEntrega(e: DatosEntrega, conQue: boolean): { text: string[]; html: string } {
   const filas: Array<[string, string, string]> = [];   // el renglón, el texto y su html
-  const poner = (k: string, v: string | null, vacio: string, nota?: string | null) => filas.push(v ? [k, `${v}${nota ? ` (${nota})` : ''}`, `${esc(v)}${nota ? ` <span style="color:#6b7280">(${esc(nota)})</span>` : ''}`]
-    : [k, `${vacio} ⚠`, `<b style="color:#b91c1c">${esc(vacio)}</b>`]);
+  const poner = (k: string, v: string | null, vacio: string, nota?: string | null) => filas.push(v ? [k, `${v}${nota ? ` (${nota})` : ''}`, `${esc(v)}${nota ? ` ${gris(`(${nota})`)}` : ''}`]
+    : [k, `${vacio} ⚠`, `<span class="falta" style="color:#b3261e">${esc(vacio)}</span>`]);
   if (conQue) poner('Qué va', e.items.join(', ') || '—', '');
   if (e.sitio) poner('Lugar', e.sitio, '');
   if (e.retira) poner('Entrega', `Lo retira el cliente en Formas: ${e.retira}`, '');
@@ -152,12 +173,6 @@ function datosEntrega(e: DatosEntrega, conQue: boolean): { text: string[]; html:
   }
   return { text: filas.map(([k, t]) => `  ${k}: ${t}`), html: filas.map(([k, , h]) => renglon(k, h)).join('') };
 }
-const tabla = (html: string) => `<table style="border-collapse:collapse;font-size:14px">${html}</table>`;
-const caja = (color: string, html: string) => `<div style="border:1px solid #e5e7eb;border-left:4px solid ${color};border-radius:8px;padding:12px 16px;margin:14px 0">${html}</div>`;
-const marco = (intro: string, html: string) => `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2933;max-width:600px"><p>${esc(intro)}</p>${html}
-<p style="color:#9ca3af;font-size:12px">Aviso automático de Formas Hub.</p></div>`;
-const boton = (url: string, texto: string, lleno: boolean) => `<p style="margin:12px 0 0"><a href="${esc(url)}" style="${lleno ? 'display:inline-block;background:#0b6bcb;color:#ffffff;padding:8px 14px;border-radius:6px;text-decoration:none;font-weight:bold' : 'color:#0b6bcb'}">${esc(texto)}</a></p>`;
-
 // El mail de las 16: lo que se entrega dentro de dos días hábiles, un bloque por pedido. Un aviso sin datos (de antes de
 // este cambio) muestra su texto.
 interface DatosManana { fecha: string; npdv: string | null; cliente: string | null; faltaba?: boolean; de?: string | null; entregas: DatosEntrega[] }
@@ -168,7 +183,7 @@ export function mailProximas(env: Env, nombre: string, rows: FilaEntrega[]) {
     let d: DatosManana | null = null;
     try { d = r.datos ? JSON.parse(r.datos) as DatosManana : null; } catch { /* sin datos */ }
     const url = `${APP_URL(env)}/orders/${r.record_id}`, pedido = r.rec_name || 'Pedido';
-    if (!d?.entregas) return { text: [pedido, `  ${r.detalle ?? ''}`, `  Ver el pedido: ${url}`], html: caja('#0b6bcb', `<a href="${esc(url)}" style="color:#0b6bcb;font-weight:bold;text-decoration:none">${esc(pedido)}</a><p style="margin:6px 0">${esc(r.detalle ?? '')}</p>`) };
+    if (!d?.entregas) return { fecha: '', text: [pedido, `  ${r.detalle ?? ''}`, `  Ver el pedido: ${url}`], html: seccion(`${pedidoMail(pedido, '', false)}<p style="margin:6px 0 0">${esc(r.detalle ?? '')}</p>${linkMail(url, 'Ver el pedido')}`) };
     dias.add(d.fecha);
     const extra = [d.npdv ? `PDV ${d.npdv}` : null, d.cliente].filter((x): x is string => !!x && !pedido.toLowerCase().includes(x.toLowerCase())).join(' · ');
     const falta = [...new Set(d.entregas.flatMap(faltaDe))];
@@ -177,9 +192,9 @@ export function mailProximas(env: Env, nombre: string, rows: FilaEntrega[]) {
     const partes = d.entregas.map((e) => datosEntrega(e, true));
     return {
       text: [`${pedido}${extra ? ` (${extra})` : ''}${d.de ? ` · de ${d.de}` : ''}`, `  ${titulo}`, ...partes.flatMap((p, i) => [...(i ? ['  —'] : []), ...p.text]), `  ${falta.length ? `Cargar ${enLista(falta)}` : 'Ver el pedido'}: ${url}`],
-      html: caja(falta.length ? '#b91c1c' : '#15803d', `<a href="${esc(url)}" style="color:#0b6bcb;font-weight:bold;text-decoration:none">${esc(pedido)}</a>${extra ? ` <span style="color:#6b7280">· ${esc(extra)}</span>` : ''}${d.de ? ` <span style="color:#6b7280">· de ${esc(d.de)}</span>` : ''}`
-        + `<p style="margin:6px 0 10px;font-size:16px;font-weight:bold">${esc(titulo)}</p>${partes.map((p) => tabla(p.html)).join('<hr style="border:0;border-top:1px solid #e5e7eb;margin:10px 0">')}`
-        + boton(url, falta.length ? `Cargar ${enLista(falta)}` : 'Ver el pedido en Formas Hub', falta.length > 0)),
+      fecha: d.fecha,
+      html: seccion(pedidoMail(pedido, [extra, d.de ? `de ${d.de}` : ''].filter(Boolean).join(' · '), false) + (d.faltaba ? `<p style="margin:2px 0 0">${gris('Es lo que había faltado del pedido.')}</p>` : '')
+        + partes.map((p) => tabla(p.html)).join('') + linkMail(url, falta.length ? `Cargar ${enLista(falta)}` : 'Ver el pedido')),
     };
   });
   const cuando = dias.size === 1 ? `el ${diaMail([...dias][0])}` : 'en los próximos días hábiles';
@@ -188,13 +203,14 @@ export function mailProximas(env: Env, nombre: string, rows: FilaEntrega[]) {
     + ' Si después cambia algo en el cronograma, te avisamos.';
   const subject = (rows.length === 1 ? `Próxima entrega: ${rows[0].rec_name ?? 'un pedido'} · ${dias.size ? diaMailCorto([...dias][0]) : ''}` : `Próximas entregas: ${rows.length} pedidos ${cuando}`).replace(/ · $/, '')
     + (conFaltas ? ` (${rows.length === 1 ? 'faltan datos' : `a ${conFaltas} ${conFaltas === 1 ? 'le' : 'les'} faltan datos`})` : '');
-  return { subject: subject.slice(0, 180), text: [intro, '', ...bloques.flatMap((b) => [...b.text, '']), 'Aviso automático de Formas Hub.'].join('\n'), html: marco(intro, bloques.map((b) => b.html).join('')) };
+  return { subject: subject.slice(0, 180), text: [intro, '', ...bloques.flatMap((b) => [...b.text, '']), 'Aviso automático de Formas Hub.'].join('\n'), html: documentoMail(intro,
+    // Un título por día y, abajo, sus pedidos.
+    [...new Set(bloques.map((b) => b.fecha))].map((f, i) => (f ? `<p style="margin:${i ? 20 : 0}px 0 14px;font-size:22px;line-height:29px;font-weight:600">${esc(mayuscula(diaMail(f)))}</p>` : '') + bloques.filter((b) => b.fecha === f).map((b) => b.html).join('')).join('')) };
 }
 
 export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entregas: DatosEntrega[][] = []) {
   const leer = (r: FilaEntrega) => { try { return r.datos ? JSON.parse(r.datos) as Record<string, any> : null; } catch { return null; } };
   const url = (r: FilaEntrega) => `${APP_URL(env)}/orders/${r.record_id}`;
-  const fila = (k: string, v: string) => `<tr><td style="padding:3px 12px 3px 0;color:#6b7280;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:3px 0">${v}</td></tr>`;
   const bloques: Array<{ text: string[]; html: string }> = rows.map((r, i) => {
     const d = leer(r);
     const pedido = r.rec_name || 'Pedido';
@@ -210,11 +226,10 @@ export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entr
       t.push(`  Ahora: ${d.despues ? diaMail(d.despues) : 'sin fecha'}`);
       if (r.by_name || d.por) t.push(`  Lo cambió: ${[r.by_name, d.por].filter(Boolean).join(', ')}`);
       if (d.pactada) t.push(`  Fecha pactada con el cliente: ${diaMail(d.pactada)}`);
-      h = `<p style="margin:6px 0 10px;font-size:16px;font-weight:bold">${esc(titulo)}</p><table style="border-collapse:collapse;font-size:14px">`
-        + (d.antes ? fila('Antes', `<span style="text-decoration:line-through;color:#9ca3af">${esc(diaMail(d.antes))}</span>`) : '')
-        + fila('Ahora', `<b style="color:#b45309">${esc(d.despues ? diaMail(d.despues) : 'sin fecha')}</b>`)
-        + (r.by_name || d.por ? fila('Lo cambió', esc([r.by_name, d.por].filter(Boolean).join(', '))) : '')
-        + (d.pactada ? fila('Pactada con el cliente', esc(diaMail(d.pactada))) : '') + '</table>';
+      h = tituloMail(titulo) + tabla((d.antes ? renglon('Antes', antesMail(diaMail(d.antes))) : '')
+        + renglon('Ahora', fuerte(d.despues ? diaMail(d.despues) : 'sin fecha'))
+        + (r.by_name || d.por ? renglon('Lo cambió', esc([r.by_name, d.por].filter(Boolean).join(', '))) : '')
+        + (d.pactada ? renglon('Pactada con el cliente', esc(diaMail(d.pactada))) : ''));
     } else if (r.kind === 'entrega_cambio' && d) {
       // Cambió algo de una entrega que ya se había avisado (avisosEntrega.ts): cada cambio en un renglón.
       const cs = (d.cambios ?? []) as LineaCambio[];
@@ -224,25 +239,22 @@ export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entr
       const ls = nueva ? cs.map((c) => (c.items ?? []).join(', ')) : cs.map(textoCambio);
       t.push(titulo.toUpperCase(), ...ls.map((l) => `  ${l}`));
       if (r.by_name) t.push(`  Lo cambió: ${r.by_name}`);
-      h = `<p style="margin:6px 0 10px;font-size:16px;font-weight:bold">${esc(titulo)}</p><ul style="margin:0;padding-left:18px">${ls.map((l) => `<li style="margin:3px 0"><b style="color:#b45309">${esc(l)}</b></li>`).join('')}</ul>`
-        + (r.by_name ? `<p style="margin:6px 0;color:#6b7280">Lo cambió ${esc(r.by_name)}</p>` : '');
+      h = tituloMail(titulo) + ls.map((l) => `<p style="margin:6px 0 0">${esc(l)}</p>`).join('') + (r.by_name ? `<p style="margin:6px 0 0">${gris(`Lo cambió ${r.by_name}`)}</p>` : '');
     } else if (r.kind === 'entrega_parte' && d?.tipo === 'dividida') {
       const [a, b] = (d.partes ?? []) as ParteMail[];
       const titulo = `La entrega se dividió en dos: una parte el ${diaMail(a?.fecha)} y el resto el ${diaMail(b?.fecha)}`;
       t.push(titulo.toUpperCase(), `  ${diaMail(a?.fecha)}: ${a?.items || '—'}`, `  ${diaMail(b?.fecha)} (el resto): ${b?.items || '—'}`);
       if (d.motivo) t.push(`  Motivo: ${d.motivo}`);
       if (r.by_name) t.push(`  La dividió: ${r.by_name}`);
-      h = `<p style="margin:6px 0 10px;font-size:16px;font-weight:bold">${esc(titulo)}</p><table style="border-collapse:collapse;font-size:14px">`
-        + fila(diaMail(a?.fecha), esc(a?.items || '—')) + fila(`${diaMail(b?.fecha)} (el resto)`, `<b style="color:#b45309">${esc(b?.items || '—')}</b>`)
-        + (d.motivo ? fila('Motivo', esc(d.motivo)) : '') + (r.by_name ? fila('La dividió', esc(r.by_name)) : '') + '</table>';
+      h = tituloMail(titulo) + tabla(renglon(diaMail(a?.fecha), esc(a?.items || '—')) + renglon(`${diaMail(b?.fecha)} (el resto)`, fuerte(b?.items || '—'))
+        + (d.motivo ? renglon('Motivo', esc(d.motivo)) : '') + (r.by_name ? renglon('La dividió', esc(r.by_name)) : ''));
     } else if (r.kind === 'entrega_parte' && d?.tipo === 'salio') {
       const salieron = (d.salieron ?? []) as ParteMail[], faltan = (d.faltan ?? []) as ParteMail[];
       const prox = faltan.map((f) => f.fecha).filter(Boolean).sort()[0];
       const titulo = `Se entregó una parte; el resto va ${prox ? `el ${diaMail(prox)}` : 'cuando Logística le ponga día'}`;
       t.push(titulo.toUpperCase(), ...salieron.map((x) => `  Se entregó: ${x.items || x.nombre}`), ...faltan.map((x) => `  Falta: ${x.items || x.nombre} · ${x.fecha ? diaMail(x.fecha) : 'sin fecha todavía'}`));
-      h = `<p style="margin:6px 0 10px;font-size:16px;font-weight:bold">${esc(titulo)}</p><table style="border-collapse:collapse;font-size:14px">`
-        + salieron.map((x) => fila(`Se entregó${x.fecha ? ` (${diaMailCorto(x.fecha)})` : ''}`, esc(x.items || x.nombre || '—'))).join('')
-        + faltan.map((x) => fila('Falta', `<b style="color:#b45309">${esc(x.items || x.nombre || '—')}</b> · ${esc(x.fecha ? diaMail(x.fecha) : 'sin fecha todavía')}`)).join('') + '</table>';
+      h = tituloMail(titulo) + tabla(salieron.map((x) => renglon(`Se entregó${x.fecha ? ` (${diaMailCorto(x.fecha)})` : ''}`, esc(x.items || x.nombre || '—'))).join('')
+        + faltan.map((x) => renglon('Falta', `${fuerte(x.items || x.nombre || '—')} · ${esc(x.fecha ? diaMail(x.fecha) : 'sin fecha todavía')}`)).join(''));
     } else if ((r.kind === 'entrega_colgada' || r.kind === 'entrega_colgada_sigue') && d) {
       // La entrega quedó colgada (sin día) o sigue así: qué día tenía, por qué, desde cuándo y quién la colgó.
       const sigue = r.kind === 'entrega_colgada_sigue';
@@ -252,27 +264,24 @@ export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entr
       if (r.by_name) t.push(`  La colgó: ${r.by_name}`);
       if (d.pactada) t.push(`  Fecha pactada con el cliente: ${diaMail(d.pactada)}`);
       if (d.listo) t.push('  Ya se destrabó: Logística la puede reprogramar.');
-      h = `<p style="margin:6px 0 10px;font-size:16px;font-weight:bold">${esc(titulo)}</p><table style="border-collapse:collapse;font-size:14px">`
-        + fila('Tenía día', `<span style="text-decoration:line-through;color:#9ca3af">${esc(diaMail(d.fecha))}</span>`)
-        + fila('Ahora', '<b style="color:#b45309">sin día (colgada)</b>')
-        + fila('Motivo', esc(d.motivo ?? '—'))
-        + (r.by_name ? fila('La colgó', esc(r.by_name)) : '')
-        + (d.pactada ? fila('Pactada con el cliente', esc(diaMail(d.pactada))) : '')
-        + (d.listo ? fila('Estado', 'ya se destrabó: Logística la puede reprogramar') : '') + '</table>';
+      h = tituloMail(titulo) + tabla(renglon('Tenía día', antesMail(diaMail(d.fecha)))
+        + renglon('Ahora', fuerte('sin día (colgada)'))
+        + renglon('Motivo', esc(d.motivo ?? '—'))
+        + (r.by_name ? renglon('La colgó', esc(r.by_name)) : '')
+        + (d.pactada ? renglon('Pactada con el cliente', esc(diaMail(d.pactada))) : '')
+        + (d.listo ? renglon('Estado', 'ya se destrabó: Logística la puede reprogramar') : ''));
     } else {
       t.push(`  ${r.detalle ?? ''}${r.by_name ? ` · ${r.by_name}` : ''}`);
-      h = `<p style="margin:6px 0">${esc(r.detalle ?? '')}${r.by_name ? ` <span style="color:#6b7280">· ${esc(r.by_name)}</span>` : ''}</p>`;
+      h = `<p style="margin:0">${esc(r.detalle ?? '')}${r.by_name ? ` ${gris(`· ${r.by_name}`)}` : ''}</p>`;
     }
     // Si la entrega queda en un día que ya se avisó, a dónde va y quién recibe: nadie más se lo va a recordar.
     for (const e of entregas[i] ?? []) {
       const x = datosEntrega(e, false);
       t.push(`  Cómo queda la entrega del ${diaMail(e.fecha)}:`, ...x.text.map((l) => `  ${l}`));
-      h += `<div style="margin-top:10px;padding-top:8px;border-top:1px solid #e5e7eb"><p style="margin:0 0 4px;color:#6b7280">Cómo queda la entrega del ${esc(diaMail(e.fecha))}</p>${tabla(x.html)}</div>`;
+      h += `<p style="margin:16px 0 0;font-weight:600">${esc(`Cómo queda la entrega del ${diaMail(e.fecha)}`)}</p>${tabla(x.html)}`;
     }
     t.push(`  Ver el pedido: ${url(r)}`);
-    return { text: t, html: `<div style="border:1px solid #e5e7eb;border-left:4px solid #b45309;border-radius:8px;padding:12px 16px;margin:14px 0">`
-      + `<a href="${esc(url(r))}" style="color:#0b6bcb;font-weight:bold;text-decoration:none">${esc(pedido)}</a>${extra ? ` <span style="color:#6b7280">· ${esc(extra)}</span>` : ''}`
-      + `${h}<p style="margin:10px 0 0"><a href="${esc(url(r))}" style="color:#0b6bcb">Ver el pedido en Formas Hub</a></p></div>` };
+    return { text: t, html: seccion(pedidoMail(pedido, extra, true) + h + linkMail(url(r), 'Ver el pedido')) };
   });
   const r0 = rows[0], d0 = leer(r0);
   const subject = rows.length > 1 ? `Cambios en la entrega de ${new Set(rows.map((r) => r.record_id)).size > 1 ? `${new Set(rows.map((r) => r.record_id)).size} pedidos` : (r0.rec_name ?? 'un pedido')}`
@@ -289,8 +298,7 @@ export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entr
   const intro = soloSigue ? `Hola ${nombre}, ${rows.length === 1 ? 'la entrega de un pedido tuyo sigue colgada' : 'hay entregas de pedidos tuyos que siguen colgadas'}, sin día en el Cronograma. Fijate con Logística y, si hace falta, avisale al cliente.`
     : `Hola ${nombre}, ${rows.length === 1 ? 'cambió la entrega de un pedido tuyo' : 'cambió la entrega de pedidos tuyos'}. Si hace falta, avisale al cliente.`;
   const text = [intro, '', ...bloques.flatMap((b) => [...b.text, '']), 'Aviso automático de Formas Hub.'].join('\n');
-  const html = `<div style="font-family:Arial,sans-serif;font-size:14px;color:#1f2933;max-width:600px"><p>${esc(intro)}</p>${bloques.map((b) => b.html).join('')}
-<p style="color:#9ca3af;font-size:12px">Aviso automático de Formas Hub.</p></div>`;
+  const html = documentoMail(intro, bloques.map((b) => b.html).join(''));
   return { subject: subject.slice(0, 180), text, html };
 }
 

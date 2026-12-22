@@ -540,6 +540,10 @@ otras novedades). Un bloque por pedido, con el link:
 - **Se dividió**: qué va el día de la tarjeta, qué va el otro día («el resto»), el motivo y quién la dividió.
 - **Salió una parte**: qué se entregó, qué falta y para qué día está.
 
+Cómo se ven (rediseño del 22/12/2026, pedido de Rodrigo): sin tarjetas, bordes ni fondos de color. Una línea fina separa los
+pedidos, el azul de Formas es solo para los links y el rojo, solo para el dato que falta. Las piezas están juntas en
+`avisos.ts` (`documentoMail`, `seccion`, `renglon`).
+
 Los datos van en `avisos.datos` (JSON, migración 0151); un aviso anterior sin datos muestra su texto.
 
 ## Aviso de las próximas entregas (dos días hábiles antes)

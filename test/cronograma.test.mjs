@@ -844,6 +844,19 @@ test('cronograma: una entrega al interior va en «Van por expreso», no en el re
   assert.equal(r.paradas.find((p) => p.clave === antes.clave).lleva_chofer, true);
   assert.ok(r.rutas.some((x) => x.chofer === `Carlos ${RUN}` && x.orden.includes(antes.clave)));
   await api('PUT', '/cronograma/interior', { clave: antes.clave, directo: false });
+  // La agenda de expresos: uno de la libreta que lleva a Río Cuarto queda propuesto, con su horario de recepción.
+  const lugar = await api('POST', '/recorridos/libreta', { nombre: `Expreso Sierras ${RUN}`, direccion: 'Pergamino 3751', localidad: 'Villa Soldati', provincia: 'CABA',
+    tipo: 'expreso', horario: '8 a 15', destinos: 'Villa María, Río Cuarto , Córdoba' });
+  assert.equal(lugar.status, 200, JSON.stringify(lugar.data));
+  r = await ruta();
+  par = r.paradas.find((p) => p.clave === antes.clave);
+  assert.equal(par.expreso_propuesto?.nombre, `Expreso Sierras ${RUN}`, JSON.stringify(par.expreso_propuesto));
+  assert.match(par.expreso_propuesto.motivo, /Río Cuarto/, 'el destino más específico');
+  assert.equal(par.expreso_propuesto.horario, '8 a 15');
+  assert.ok(r.expresos_libreta.some((x) => x.destinos?.includes('Río Cuarto')));
+  // Sacado de la libreta, ya no se propone.
+  assert.equal((await api('PATCH', `/recorridos/libreta/${lugar.data.id}`, { activo: false })).status, 200);
+  assert.equal((await ruta()).paradas.find((p) => p.clave === antes.clave).expreso_propuesto ?? null, null);
   // Con el expreso elegido pasa a ser una parada en el expreso, en el recorrido.
   assert.equal((await api('PUT', '/cronograma/expreso', { clave: antes.clave, record_id: antes.record_id, expreso: `Expreso ${RUN}` })).status, 200);
   r = await ruta();

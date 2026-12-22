@@ -1669,6 +1669,9 @@ export interface Parada {
   // Una entrega al interior (más lejos que `interior_km` del depósito): no entra en ningún recorrido, va en «Van por
   // expreso» hasta que se elige el expreso (pedido de Rodrigo del 21/12/2026). `km`: en línea recta del depósito más cercano.
   interior?: { km: number } | null;
+  // El expreso que conviene para una entrega al interior: el último que se usó con esa empresa o uno de la agenda que
+  // lleva a esa ciudad (proponerExpresos). Es solo una propuesta: se elige con un toque.
+  expreso_propuesto?: { nombre: string; motivo: string; horario: string | null } | null;
   lleva_chofer?: boolean;   // es al interior, pero alguien dijo «Lo lleva el chofer»: va en el recorrido como siempre
   lugar?: LugarInfo | null; // lo que dice la libreta de direcciones de ese lugar
   pactada?: (Pactada & { texto: string }) | null;   // la hora fijada a mano en la ruta del día; `horario` ya es esa ventana
@@ -1883,6 +1886,9 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
     else { const pg = p.direccion ? puntoGoogle.get(claveDireccion(p.direccion)) : undefined; if (pg) { p.lat = pg.lat; p.lng = pg.lng; } }
   }
   await marcarInterior(db, lista_, cfg, geo);
+  // La agenda de expresos (libreta, tipo expreso) y el expreso propuesto de cada entrega al interior.
+  const libretaExpresos = lista_.some((p) => p.interior || p.lleva_chofer) ? await expresosDeLibreta(db) : [];
+  await proponerExpresos(db, lista_.filter((p) => p.interior), libretaExpresos);
 
   const visitas = new Map((await db.prepare('SELECT clave, resultado, motivo, nota, chofer, at FROM cronograma_visitas WHERE fecha = ?').bind(fecha)
     .all<Visita & { clave: string }>()).results.map((x) => [x.clave, x]));
@@ -1933,7 +1939,7 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
   return {
     fecha, paradas: lista_, llegan, retiran, rutas, guardada: guardadas.length > 0, choferes, con_link, expresos, bases,
     // Para «Elegir expreso»: los expresos de la libreta de direcciones (tipo expreso), además de los de la lista.
-    interior_km: cfg.interior_km, expresos_libreta: lista_.some((p) => p.interior || p.lleva_chofer) ? await expresosDeLibreta(db) : [],
+    interior_km: cfg.interior_km, expresos_libreta: libretaExpresos,
     buscando: pendientes + fin.pendientes, puede_editar: puedeEditarCronograma(user),
     // La camioneta de cada chofer (vehiculos.ts): con los bultos, la pantalla avisa si la carga de un recorrido no entra.
     vehiculos: await vehiculos(db),
@@ -2469,11 +2475,49 @@ async function marcarInterior(db: D1Database, paradas: Parada[], cfg: Cronograma
 // Los expresos de la libreta de direcciones (lugares de tipo expreso), con su dirección: se pueden elegir en «Elegir
 // expreso» aunque no estén en la lista de choferes y expresos. Al elegirlo, la parada va a esa dirección (rutaDelDia la
 // busca en la libreta por el nombre).
-async function expresosDeLibreta(db: D1Database) {
-  const { results } = await db.prepare("SELECT id, nombre, direccion, localidad, zona, provincia FROM lugares WHERE activo = 1 AND tipo = 'expreso' ORDER BY nombre LIMIT 80")
-    .all<{ id: number; nombre: string; direccion: string | null; localidad: string | null; zona: string | null; provincia: string | null }>();
-  return results.map((l) => ({ id: l.id, nombre: l.nombre, direccion: l.direccion ? direccionLugar(l) : null }));
+async function expresosDeLibreta(db: D1Database): Promise<ExpresoLibreta[]> {
+  const { results } = await db.prepare("SELECT id, nombre, direccion, localidad, zona, provincia, horario, destinos FROM lugares WHERE activo = 1 AND tipo = 'expreso' ORDER BY nombre LIMIT 80")
+    .all<{ id: number; nombre: string; direccion: string | null; localidad: string | null; zona: string | null; provincia: string | null; horario: string | null; destinos: string | null }>();
+  return results.map((l) => ({ id: l.id, nombre: l.nombre, direccion: l.direccion ? direccionLugar(l) : null, horario: l.horario, destinos: l.destinos }));
 }
+export interface ExpresoLibreta { id: number; nombre: string; direccion: string | null; horario: string | null; destinos: string | null }
+
+// Las ciudades o provincias de la agenda de un expreso («Córdoba, Río Cuarto, Villa María»), comparables con norm.
+export const destinosDe = (s: string | null) => String(s ?? '').split(/[,;\n/]+/).map((x) => norm(x).replace(/[.]/g, '')).filter((x) => x.length >= 3);
+// Si una dirección cae en alguno de esos destinos: la palabra entera («Córdoba» no es «Cordobés»). Devuelve el más largo.
+export function destinoEn(direccion: string, destinos: string[]) {
+  const t = ` ${norm(direccion).replace(/[.,()]/g, ' ').replace(/\s+/g, ' ')} `;
+  return destinos.filter((d) => t.includes(` ${d} `)).sort((a, b) => b.length - a.length)[0] ?? null;
+}
+
+// El expreso propuesto de cada entrega al interior (pedido de Rodrigo del 21/12/2026): primero el último expreso con el
+// que se le mandó a esa empresa (entrega_expresos de otro pedido suyo); si no hay, el de la agenda que lleva a esa ciudad
+// o provincia (el destino más específico gana: «Río Cuarto» antes que «Córdoba»).
+async function proponerExpresos(db: D1Database, paradas: Parada[], libreta: ExpresoLibreta[]) {
+  if (!paradas.length) return;
+  const empresas = [...new Set(paradas.map((p) => p.company_id).filter((x): x is number => !!x))];
+  const ultimo = new Map<number, { expreso: string; at: string }>();
+  if (empresas.length) {
+    const { results } = await db.prepare(`SELECT x.expreso, x.at, x.company_id FROM (SELECT e.expreso, e.at, (SELECT c.id FROM associations s
+        JOIN records c ON c.id = CASE WHEN s.from_id = e.record_id THEN s.to_id ELSE s.from_id END AND c.object_type = 'company' AND c.archived = 0
+        WHERE s.from_id = e.record_id OR s.to_id = e.record_id ORDER BY s.is_primary DESC LIMIT 1) AS company_id
+      FROM entrega_expresos e WHERE e.record_id IS NOT NULL AND e.clave NOT IN (SELECT value FROM json_each(?2))) x
+      WHERE x.company_id IN (SELECT value FROM json_each(?1)) ORDER BY x.at DESC`)
+      .bind(JSON.stringify(empresas), JSON.stringify(paradas.map((p) => p.clave))).all<{ expreso: string; at: string; company_id: number }>();
+    for (const r of results) if (!ultimo.has(r.company_id)) ultimo.set(r.company_id, r);
+  }
+  const horarioDe = (nombre: string) => libreta.find((l) => norm(l.nombre) === norm(nombre))?.horario ?? null;
+  const agenda = libreta.map((l) => ({ l, destinos: destinosDe(l.destinos) })).filter((x) => x.destinos.length);
+  for (const p of paradas) {
+    const u = p.company_id ? ultimo.get(p.company_id) : undefined;
+    if (u) { p.expreso_propuesto = { nombre: u.expreso, motivo: `El último envío a esta empresa fue por ${u.expreso} (${fechaCorta(u.at)}).`, horario: horarioDe(u.expreso) }; continue; }
+    if (!p.direccion) continue;
+    let mejor: { l: ExpresoLibreta; d: string } | null = null;
+    for (const a of agenda) { const d = destinoEn(p.direccion, a.destinos); if (d && (!mejor || d.length > mejor.d.length)) mejor = { l: a.l, d }; }
+    if (mejor) p.expreso_propuesto = { nombre: mejor.l.nombre, motivo: `Según la agenda, lleva a ${mejor.l.destinos!.split(/[,;\n/]+/).map((x) => x.trim()).find((x) => norm(x).replace(/[.]/g, '') === mejor!.d) ?? mejor.d}.`, horario: mejor.l.horario };
+  }
+}
+const fechaCorta = (iso: string) => { const [, m, d] = iso.slice(0, 10).split('-'); return `${Number(d)}/${Number(m)}`; };
 
 // ---------- La libreta de direcciones ----------
 

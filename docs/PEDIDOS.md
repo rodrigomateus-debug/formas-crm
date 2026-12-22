@@ -266,8 +266,12 @@ cantidad, por ejemplo, no se atan por la cantidad).
 
 Los renglones que quedaron sin atar no esperan la relectura de Finnegans (cada 6 horas): se vuelven a atar con lo que ya
 está guardado, los artículos que guardó Producción (tabla `produccion`) y las fichas, sin consultar Finnegans ni ClickUp
-(`reatarRenglones`; aviso de Rodrigo del 17/11/2026, «siguen con problema»). Pasa al abrir el pedido y, a los :30 de cada
-hora, con una tanda de pedidos que tengan renglones sin atar y artículos sin renglón (`reatarPendientes`, en el cron).
+(`reatarRenglones`; aviso de Rodrigo del 17/11/2026, «siguen con problema»). Pasa al abrir el pedido y en el [mantenimiento](SALUD.md#trabajo-que-se-puede-postergar).
+Cada tanda de `reatarPendientes` examina hasta 100 pedidos con renglones sin atar, en orden de ID, e intenta vincular
+hasta dos que tengan artículos de Producción disponibles. El máximo es de diez candidatos por turno de diez minutos.
+La posición se guarda en `settings.reatar_cursor`. Al terminar la vuelta se vuelve al principio para detectar artículos
+que llegaron más tarde. Los casos ambiguos quedan pendientes y dejan avanzar al resto. Si D1 se satura, la tanda se
+retoma desde la última posición guardada, respetando los vínculos ya hechos.
 
 ### La OC de cada producto
 

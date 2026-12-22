@@ -7,14 +7,16 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { generateKeyPairSync } from 'node:crypto';
 import { createServer } from 'vite';
 
-let vite, marketing, gmail, calendar;
+let vite, worker, marketing, gmail, calendar, productos, salud;
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const GOOGLE_SA_JSON = JSON.stringify({ client_email: 'local@example.test', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) });
 const user = { email: 'uno@example.test', id: 1 };
 before(async () => {
   vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null },
     optimizeDeps: { noDiscovery: true }, appType: 'custom', logLevel: 'silent' });
-  await vite.ssrLoadModule('/src/worker/index.ts');
+  worker = (await vite.ssrLoadModule('/src/worker/index.ts')).default;
+  productos = await vite.ssrLoadModule('/src/worker/productos.ts');
+  salud = await vite.ssrLoadModule('/src/worker/saludBase.ts');
   marketing = await vite.ssrLoadModule('/src/worker/marketing.ts');
   gmail = await vite.ssrLoadModule('/src/worker/gmail.ts');
   calendar = await vite.ssrLoadModule('/src/worker/calendar.ts');
@@ -34,7 +36,10 @@ function base(t, omitir) {
       return { results: sql.prepare(this.q).all(...this.args) };
     }
     async first() { return this.ejecutar().results[0] ?? null; }
-    async run() { return this.ejecutar(); }
+    async run() {
+      const r = this.ejecutar();
+      return { ...r, meta: { changes: sql.prepare('SELECT changes() AS n').get().n } };
+    }
     async all() { return this.ejecutar(); }
   }
   const DB = {
@@ -288,4 +293,102 @@ test('Marketing cuenta las quejas y rebotes desde la fecha de envío sin recorre
   assert.ok(!p.some((s) => /^SCAN mk_envios\b/.test(s)), p.join('\n'));
   sql.exec("UPDATE mk_envios SET rebote = 'Permanent' WHERE email = 'dos@example.test'");
   assert.equal((await contar()).rebotes_30d, 2);
+});
+
+test('la corrida registra su turno y conserva la señal de D1 ocupada aunque otro paso haya terminado bien', async (t) => {
+  const { DB, sql } = base(t);
+  const hora = Date.now();
+  const corrida = salud.medirCorrida('*/10 * * * *', hora);
+  await assert.rejects(corrida.paso(async () => { throw Error('D1 DB is overloaded'); }), /overloaded/);
+  await corrida.paso(async () => 1);
+  await corrida.terminar(DB);
+  const fila = sql.prepare('SELECT programada, ocupada FROM salud_corridas').get();
+  assert.equal(fila.programada, hora);
+  assert.equal(fila.ocupada, 1);
+});
+
+test('los renglones se recorren por tramos aun sin coincidencias y se vuelven a mirar si el artículo llega después', async (t) => {
+  const { DB, sql, consultas } = base(t);
+  sql.exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 101)
+    INSERT INTO line_items(record_id) SELECT i FROM n;
+    INSERT INTO line_items(record_id, clickup_task) VALUES (1, 'usado'), (2, NULL);
+    INSERT INTO produccion(task_id, pdv_task, record_id, es_pdv) VALUES
+      ('usado', 'p1', 1, 0), ('p2', 'p2', 2, 1), ('ultimo', 'p101', 101, 0)`);
+  const cursor = () => sql.prepare("SELECT value FROM settings WHERE key = 'reatar_cursor'").get()?.value;
+  const correr = () => productos.reatarPendientes(DB, 2);
+  assert.deepEqual(await correr(), { pedidos: 0, atados: 0, mas: true });
+  assert.equal(cursor(), '100');
+  const q = consultas.find(s => s.includes('WITH tramo AS'));
+  const plan = sql.prepare('EXPLAIN QUERY PLAN ' + q).all().map(r => r.detail).join('\n');
+  assert.match(plan, /SEARCH line_items USING .*line_items_sin_articulo \(record_id>\?\)/);
+  assert.match(plan, /SEARCH pr USING .*produccion_pedido_es_pdv/);
+  assert.doesNotMatch(plan, /SCAN (pr|line_items|x)\b|TEMP B-TREE FOR DISTINCT/);
+  sql.exec("INSERT INTO produccion(task_id, pdv_task, record_id) VALUES ('tardio', 'p1', 1)");
+  assert.deepEqual(await correr(), { pedidos: 1, atados: 1, mas: false });
+  assert.equal(cursor(), '0');
+  assert.equal((await correr()).atados, 1);
+  assert.deepEqual(sql.prepare('SELECT clickup_task FROM line_items WHERE record_id = 1 ORDER BY id').all().map(x => x.clickup_task), ['tardio', 'usado']);
+  assert.equal(await productos.reatarRenglones(DB, 101), 0);
+});
+
+test('los pedidos ambiguos no bloquean al resto y una sobrecarga corta la tanda sin perder pendientes', async (t) => {
+  const { DB, sql } = base(t);
+  sql.exec(`INSERT INTO line_items(record_id) VALUES (1), (1), (2), (3), (4);
+    INSERT INTO produccion(task_id, pdv_task, record_id) VALUES
+      ('a1', 'p1', 1), ('a2', 'p2', 2), ('a3', 'p3', 3), ('a4', 'p4', 4)`);
+  assert.deepEqual(await productos.reatarPendientes(DB, 2), { pedidos: 2, atados: 1, mas: true });
+  const cursor = () => sql.prepare("SELECT value FROM settings WHERE key = 'reatar_cursor'").get().value;
+  assert.equal(cursor(), '2');
+  let veces = 0;
+  const saturada = { ...DB, batch: async () => { veces++; throw Error('D1 DB is overloaded'); } };
+  await assert.rejects(productos.reatarPendientes(saturada, 2), /overloaded/);
+  assert.equal(veces, 1);
+  assert.equal(cursor(), '2');
+  assert.deepEqual(await productos.reatarPendientes(DB, 2), { pedidos: 2, atados: 2, mas: false });
+  assert.equal(cursor(), '0');
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM line_items WHERE clickup_task IS NULL').get().n, 2);
+});
+
+test('el cron de mantenimiento no toca las colas hasta que las sincronizaciones terminan y corre una sola vez', async (t) => {
+  const { DB, sql, consultas } = base(t);
+  const inicio = Date.parse('2026-12-21T12:00:00Z');
+  const hora = inicio + 4 * 60_000;
+  t.mock.timers.enable({ apis: ['Date'], now: hora });
+  sql.exec("INSERT INTO settings(key, value) VALUES ('seeded', '1'); INSERT INTO line_items(record_id) VALUES (1)");
+  const correr = async () => {
+    const tareas = [];
+    await worker.scheduled({ cron: '4-59/10 * * * *', scheduledTime: hora }, { DB }, { waitUntil: p => tareas.push(p) });
+    await Promise.all(tareas);
+  };
+  const selecciones = () => consultas.filter(q => q.includes('WITH tramo AS')).length;
+  await correr();
+  assert.equal(selecciones(), 0);
+  for (const [cron, cuando] of [['*/10 * * * *', inicio], ['2-59/5 * * * *', inicio + 120_000]]) {
+    await salud.medirCorrida(cron, cuando).terminar(DB);
+  }
+  await correr();
+  await correr();
+  assert.equal(selecciones(), 1);
+  for (const clave of ['records_telefonos_v', 'busqueda IS NULL', 'propietarios_cola', 'line_item_sync']) {
+    assert.ok(consultas.some(q => q.includes(clave)), clave);
+  }
+  assert.deepEqual(sql.prepare('SELECT postergada FROM salud_corridas WHERE postergada IS NOT NULL ORDER BY id')
+    .all().map(r => r.postergada), [1, 0, 1]);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM hub_errores').get().n, 0);
+});
+
+test('abrir un pedido vincula lo que falta y en la próxima apertura ahorra las dos lecturas de vinculación', async (t) => {
+  const { DB, sql, consultas } = base(t);
+  sql.exec(`INSERT INTO line_item_sync(record_id, fetched_at, talles_v) VALUES (8, '2999-01-01', 999);
+    INSERT INTO line_items(record_id, code, quantity) VALUES (8, 'GORRA', 1);
+    INSERT INTO produccion(task_id, pdv_task, record_id, estado) VALUES ('art8', 'p8', 8, 'listo')`);
+  const abrir = () => productos.orderProducts({ DB }, 8, {});
+  const primera = await abrir();
+  assert.equal(primera.items[0].clickup_task, 'art8');
+  const relecturas = () => consultas.filter(q => q.includes('SELECT li.id, li.code, li.description') ||
+    q.includes('SELECT task_id, pdv_task, nombre, codigo, cantidad, estado FROM produccion')).length;
+  assert.equal(relecturas(), 2);
+  consultas.length = 0;
+  assert.deepEqual((await abrir()).items, primera.items);
+  assert.equal(relecturas(), 0);
 });

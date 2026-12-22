@@ -280,7 +280,7 @@ async function adjuntarLogo(env: Env, orderId: number, producto: string, b: Budg
     ORDER BY clickup_at DESC LIMIT 1`).bind(orderId, producto).first<{ clickup_task: string }>();
   if (!bo) return { omitido: 'el boceto todavía no está en ClickUp' };
   const logo = await logoDelProducto(db, orderId, producto);
-  if (!logo) return { omitido: 'la empresa no tiene logo' };
+  if (!logo) return { omitido: 'el producto no tiene logo elegido' };
   if (await db.prepare('SELECT 1 FROM logos_clickup WHERE logo_id = ? AND task_id = ?').bind(logo.id, bo.clickup_task).first()) return { omitido: 'ya estaba adjunto' };
   const adj = await adjuntarArchivo(env, bo.clickup_task, logo.drive_id, logo.nombre, logo.mime ?? 'application/octet-stream', b);
   await db.prepare('INSERT OR IGNORE INTO logos_clickup (logo_id, task_id, adjunto) VALUES (?, ?, ?)').bind(logo.id, bo.clickup_task, adj).run();

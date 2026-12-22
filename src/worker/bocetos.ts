@@ -1,5 +1,6 @@
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
+import { equipoInterno } from './alcance';
 import { primaryCompanyId } from './associations';
 import { subirArchivo } from './drive';
 import { copiarLogoElegido } from './logos';
@@ -19,10 +20,11 @@ export interface Boceto {
   id: number; record_id: number; producto: string | null; producto_nombre: string | null; tipo: string; estado: string; version: number;
   nombre: string; mime: string | null; size: number | null; drive_id: string; drive_link: string | null; origen_id: number | null;
   clickup_task: string | null; clickup_at: string | null; user_id: number | null; created_at: string;
+  nota: string | null; tiene_datos: number;   // hecho con el Boceteador del Hub: se puede volver a abrir (boceteador.ts)
 }
 
 const COLS = `b.id, b.record_id, b.producto, b.producto_nombre, b.tipo, b.estado, b.version, b.nombre, b.mime, b.size, b.drive_id, b.drive_link,
-  b.origen_id, b.clickup_task, b.clickup_at, b.user_id, b.created_at`;
+  b.origen_id, b.clickup_task, b.clickup_at, b.user_id, b.created_at, b.nota, b.datos_drive_id IS NOT NULL AS tiene_datos`;
 
 export async function bocetosDe(db: D1Database, recordId: number) {
   const { results } = await db.prepare(`SELECT ${COLS} FROM bocetos b WHERE b.record_id = ? AND b.archived = 0 ORDER BY b.producto_nombre, b.version DESC, b.id DESC`)
@@ -58,27 +60,60 @@ async function rutaDrive(db: D1Database, rec: { id: number; object_type: string;
 }
 
 export async function subirBoceto(env: Env, ctx: Ctx, rec: { id: number; object_type: string; name: string; props: string }, archivo: File,
-  datos: { producto?: string | null; producto_nombre?: string | null; tipo?: string }) {
+  datos: { producto?: string | null; producto_nombre?: string | null; tipo?: string; editable?: File | null; nota?: string | null; origen_id?: number | null }) {
   if (!['order', 'deal'].includes(rec.object_type)) throw new HttpError(400, 'Los bocetos van en pedidos o negocios.');
   const mime = archivo.type || (/\.pdf$/i.test(archivo.name) ? 'application/pdf' : '');
   if (!MIMES.test(mime)) throw new HttpError(400, 'El boceto tiene que ser un PDF o una imagen (JPG, PNG, WebP).');
   if (archivo.size > MAX) throw new HttpError(400, 'El archivo es muy grande (máximo 40 MB).');
+  if (datos.editable) {
+    if (datos.editable.size > MAX) throw new HttpError(400, 'Las imágenes del boceto son muy grandes (máximo 40 MB).');
+    try { JSON.parse(await datos.editable.text()); } catch { throw new HttpError(400, 'Los datos del boceto no se pueden leer.'); }
+  }
   const tipo = TIPOS.includes(datos.tipo as (typeof TIPOS)[number]) ? datos.tipo! : (mime === 'application/pdf' ? 'tecnico' : 'referencia');
   const producto = datos.producto?.trim() || null;
   const db = env.DB;
   const version = await siguienteVersion(db, rec.id, producto);
-  const f = await subirArchivo(env, await rutaDrive(db, rec), archivo.name || `boceto.${mime === 'application/pdf' ? 'pdf' : 'jpg'}`, mime, await archivo.arrayBuffer());
-  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, version, nombre, mime, size, drive_id, drive_link, user_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, version, archivo.name || 'boceto',
-    mime, archivo.size, f.id, f.link, ctx.user.id).first<{ id: number }>();
+  const ruta = await rutaDrive(db, rec);
+  const f = await subirArchivo(env, ruta, archivo.name || `boceto.${mime === 'application/pdf' ? 'pdf' : 'jpg'}`, mime, await archivo.arrayBuffer());
+  // Los datos para volver a abrirlo, al lado del PDF y con el mismo nombre.
+  const editable = datos.editable ? await subirArchivo(env, ruta, `${archivo.name.replace(/\.pdf$/i, '')}.json`, 'application/json', await datos.editable.arrayBuffer()) : null;
+  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, version, nombre, mime, size, drive_id, drive_link, user_id, datos_drive_id, nota, origen_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, version, archivo.name || 'boceto',
+    mime, archivo.size, f.id, f.link, ctx.user.id, editable?.id ?? null, datos.nota?.trim().slice(0, 500) || null, datos.origen_id ?? null).first<{ id: number }>();
   await tocarActividad(db, rec.id).run();   // subir un boceto cuenta como actividad
   return (await db.prepare(`SELECT ${COLS} FROM bocetos b WHERE b.id = ?`).bind(row!.id).first<Boceto>())!;
+}
+
+// Un adjunto de la conversación que apunta a Drive (un logo o boceto de antes, usadosAntes.ts) como boceto de un producto: el
+// mismo archivo, sin copiarlo. Queda para aprobar aunque el de antes estuviera aprobado: es otro pedido.
+export async function bocetoDesdeAdjunto(db: D1Database, ctx: Ctx, rec: { id: number; object_type: string },
+  datos: { adjunto_id?: unknown; producto?: string | null; producto_nombre?: string | null; tipo?: string }) {
+  if (!['order', 'deal'].includes(rec.object_type)) throw new HttpError(400, 'Los bocetos van en pedidos o negocios.');
+  // El del chat interno, solo quien lo ve.
+  const a = await db.prepare(`SELECT a.nombre, a.mime, a.size, a.drive_id, a.origen FROM mensaje_adjuntos a JOIN mensajes m ON m.id = a.mensaje_id AND m.borrado_at IS NULL AND (m.interno = 0 OR ?)
+    WHERE a.id = ? AND a.record_id = ? AND a.drive_id IS NOT NULL`).bind(equipoInterno(ctx.user) ? 1 : 0, Number(datos.adjunto_id) || 0, rec.id)
+    .first<{ nombre: string; mime: string; size: number; drive_id: string; origen: string | null }>();
+  if (!a) throw new HttpError(404, 'Ese archivo no está en la conversación.');
+  if (!MIMES.test(a.mime)) throw new HttpError(400, 'El boceto tiene que ser un PDF o una imagen (JPG, PNG, WebP).');
+  const tipo = TIPOS.includes(datos.tipo as (typeof TIPOS)[number]) ? datos.tipo! : (a.mime === 'application/pdf' ? 'tecnico' : 'referencia');
+  const producto = datos.producto?.trim() || null;
+  const deBoceto = a.origen?.match(/^boceto:(\d+)$/)?.[1];
+  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, (SELECT datos_drive_id FROM bocetos WHERE id = ?11)) RETURNING id`).bind(rec.id, producto, datos.producto_nombre?.trim() || producto, tipo, await siguienteVersion(db, rec.id, producto),
+    a.nombre, a.mime, a.size, a.drive_id, `https://drive.google.com/file/d/${a.drive_id}/view`, deBoceto ? Number(deBoceto) : null, ctx.user.id).first<{ id: number }>();
+  await tocarActividad(db, rec.id).run();
+  return bocetoPorId(db, row!.id);
 }
 
 export async function bocetoPorId(db: D1Database, id: number) {
   const b = await db.prepare(`SELECT ${COLS}, b.archived FROM bocetos b WHERE b.id = ?`).bind(id).first<Boceto & { archived: number }>();
   if (!b || b.archived) throw new HttpError(404, 'No existe el boceto.');
   return b;
+}
+
+// El archivo de Drive con los datos para volver a abrirlo en el Boceteador (null: se subió hecho).
+export async function datosDeBoceto(db: D1Database, id: number) {
+  return (await db.prepare('SELECT datos_drive_id FROM bocetos WHERE id = ? AND archived = 0').bind(id).first<{ datos_drive_id: string | null }>())?.datos_drive_id ?? null;
 }
 
 // Cambiar estado (aprobado o no), tipo o producto. Aprobar uno en un pedido lo deja listo para ClickUp.
@@ -107,8 +142,8 @@ export async function usarEnPedido(db: D1Database, ctx: Ctx, id: number, orderId
   const ped = await db.prepare("SELECT id FROM records WHERE id = ? AND object_type = 'order' AND archived = 0").bind(orderId).first();
   if (!ped) throw new HttpError(404, 'No existe el pedido.');
   const version = await siguienteVersion(db, orderId, producto);
-  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`).bind(orderId, producto, productoNombre || producto || b.producto_nombre, b.tipo, b.estado, version,
+  const row = await db.prepare(`INSERT INTO bocetos (record_id, producto, producto_nombre, tipo, estado, version, nombre, mime, size, drive_id, drive_link, origen_id, user_id, datos_drive_id)
+    VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, (SELECT datos_drive_id FROM bocetos WHERE id = ?12)) RETURNING id`).bind(orderId, producto, productoNombre || producto || b.producto_nombre, b.tipo, b.estado, version,
     b.nombre, b.mime, b.size, b.drive_id, b.drive_link, b.id, ctx.user.id).first<{ id: number }>();
   await copiarLogoElegido(db, b.record_id, b.producto ?? b.producto_nombre, orderId, producto);
   await tocarActividad(db, orderId).run();

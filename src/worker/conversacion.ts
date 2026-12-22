@@ -1,5 +1,6 @@
-import type { Ctx } from './env';
+import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
+import { bajarArchivo } from './drive';
 import { estadosPec } from './produccion';
 import { equipoInterno, equipoInternoSql, mailVisibleSql, visibleSql } from './alcance';
 import { asignacionesDe, type Asignacion, type BocetoBase, type LogoElegidoBase, type RenglonBase } from './adjuntosAsignados';
@@ -51,8 +52,10 @@ export interface Mensaje {
 }
 // Las reacciones de un mensaje, por emoji (en el orden en que se pusieron) con quiénes.
 export interface Reaccion { emoji: string; users: number[] }
-export interface Adjunto { id: number; mensaje_id: number | null; nombre: string; mime: string; size: number; ancho: number | null; alto: number | null; asignado?: Asignacion[] }
-const COLS_ADJUNTO = 'id, mensaje_id, nombre, mime, size, ancho, alto';
+export interface Adjunto { id: number; mensaje_id: number | null; nombre: string; mime: string; size: number; ancho: number | null; alto: number | null; asignado?: Asignacion[];
+  // Un logo o boceto de antes (usadosAntes.ts): de dónde sale y el archivo de Drive al que apunta.
+  drive_id?: string | null; origen?: string | null }
+const COLS_ADJUNTO = 'id, mensaje_id, nombre, mime, size, ancho, alto, drive_id, origen';
 interface MensajeRow extends Omit<Mensaje, 'menciones' | 'adjuntos' | 'reacciones' | 'interno'> { menciones: string; interno: number }
 const mensaje = (r: MensajeRow, adjuntos: Adjunto[] = [], reacciones: Reaccion[] = []): Mensaje => ({
   ...r, interno: !!r.interno, menciones: JSON.parse(r.menciones || '[]'), body: r.borrado_at ? '' : r.body, adjuntos: r.borrado_at ? [] : adjuntos,
@@ -541,12 +544,15 @@ export async function quitarAdjunto(db: D1Database, ctx: Ctx, id: number) {
 }
 
 // El archivo entero (los pedazos, en orden): el de un mensaje (no borrado) o, mientras no se mandó, solo para quien lo subió.
-export async function adjunto(db: D1Database, ctx: Ctx, id: number) {
+export async function adjunto(env: Env, ctx: Ctx, id: number): Promise<{ record_id: number; nombre: string; mime: string; bytes: Uint8Array<ArrayBuffer> | ReadableStream | null }> {
+  const db = env.DB;
   // Los archivos de un mensaje interno, solo para el equipo.
-  const a = await db.prepare(`SELECT a.record_id, a.mensaje_id, a.user_id, a.nombre, a.mime, a.size, a.data FROM mensaje_adjuntos a
+  const a = await db.prepare(`SELECT a.record_id, a.mensaje_id, a.user_id, a.nombre, a.mime, a.size, a.data, a.drive_id FROM mensaje_adjuntos a
       LEFT JOIN mensajes m ON m.id = a.mensaje_id WHERE a.id = ? AND (a.mensaje_id IS NULL OR (m.borrado_at IS NULL AND ${internoVisibleSql(ctx, 'm')}))`)
-    .bind(id).first<{ record_id: number; mensaje_id: number | null; user_id: number | null; nombre: string; mime: string; size: number; data: ArrayBuffer | number[] }>();
+    .bind(id).first<{ record_id: number; mensaje_id: number | null; user_id: number | null; nombre: string; mime: string; size: number; data: ArrayBuffer | number[]; drive_id: string | null }>();
   if (!a || (a.mensaje_id == null && a.user_id !== ctx.user.id)) throw new HttpError(404, 'No existe el archivo.');
+  // Uno de antes no está en la base: es el archivo de Drive.
+  if (a.drive_id) return { record_id: a.record_id, nombre: a.nombre, mime: a.mime, bytes: (await bajarArchivo(env, a.drive_id)).body };
   const aBytes = (d: ArrayBuffer | number[]) => (d instanceof ArrayBuffer ? new Uint8Array(d) : new Uint8Array(d));
   const primero = aBytes(a.data);
   let bytes = primero;

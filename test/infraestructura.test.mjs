@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { readdirSync, readFileSync } from 'node:fs';
-import { correrTandas, reservarTurno } from '../src/worker/turnosMantenimiento.ts';
+import { correrTandas, reservarTurno, CRON_SINCRO, CRON_CAMPANAS, CRON_MANTENIMIENTO } from '../src/worker/turnosMantenimiento.ts';
 import { grupoApi, medirRespuesta, resumirTiempos, rutaApi } from '../src/worker/tiemposApi.ts';
 
 const raiz = new URL('../', import.meta.url).pathname;
@@ -55,14 +55,43 @@ test('al abrir y mantener el Hub se usan índices por responsable, versión y re
 });
 
 const hora = Date.parse('2026-12-21T12:00:00Z');
-test('un turno de mantenimiento no se repite ni si llega atrasado', async () => {
+test('mantenimiento tiene horario propio y solo empieza con las sincronizaciones terminadas y la base libre', async (t) => {
+  const config = readFileSync(raiz + 'wrangler.jsonc', 'utf8');
+  for (const cron of [CRON_SINCRO, CRON_CAMPANAS, CRON_MANTENIMIENTO]) assert.ok(config.includes(JSON.stringify(cron)));
   const db = base();
-  const d1 = { prepare: sql => ({ bind: valor => ({ run: () => ({ meta: db.prepare(sql).run(valor) }) }) }) };
-  assert.equal(await reservarTurno(d1, hora), true);
-  assert.equal(await reservarTurno(d1, hora + 5000), false);
-  assert.equal(await reservarTurno(d1, hora + 600000), true);
-  assert.equal(await reservarTurno(d1, hora), false);
-  db.close();
+  t.after(() => db.close());
+  const d1 = { prepare: sql => ({ bind: (...args) => ({ run: () => ({ meta: db.prepare(sql).run(...args) }) }) }) };
+  const corrida = (cron, cuando, ocupada = 0) => {
+    const inicio = new Date(cuando).toISOString();
+    db.prepare('INSERT INTO salud_corridas(cron, inicio, fin, ms, programada, ocupada) VALUES (?, ?, ?, 1, ?, ?)')
+      .run(cron, inicio, inicio, cuando, ocupada);
+  };
+  const minuto = 60_000;
+  const turno = (n, demora = 0) => reservarTurno(d1, hora + n * minuto, () => hora + n * minuto + demora);
+  const vieja = new Date(hora).toISOString();
+  db.prepare('INSERT INTO salud_corridas(cron, inicio, fin, ms) VALUES (?, ?, ?, 1)').run(CRON_SINCRO, vieja, vieja);
+  corrida(CRON_CAMPANAS, hora + 2 * minuto);
+  corrida(CRON_CAMPANAS, hora + 2 * minuto);
+  assert.equal(await turno(4), false, 'ni una medición vieja ni dos campañas reemplazan la sincronización');
+  corrida(CRON_SINCRO, hora);
+  assert.equal(await turno(4, 30_000), false, 'no empezar cerca de los avisos');
+  assert.equal(await turno(4), true);
+  assert.equal(await turno(4, 5_000), false, 'no repetir');
+  corrida('5-59/10 * * * *', hora + 5 * minuto, 1);
+  // Comenzó hace más de diez minutos, pero terminó con la base ocupada dentro de la ventana.
+  db.prepare('UPDATE salud_corridas SET inicio = ? WHERE ocupada = 1').run(vieja);
+  corrida(CRON_SINCRO, hora + 10 * minuto);
+  corrida(CRON_CAMPANAS, hora + 12 * minuto);
+  assert.equal(await turno(14), false, 'otra corrida encontró D1 ocupada');
+  corrida(CRON_SINCRO, hora + 20 * minuto);
+  assert.equal(await turno(24), false, 'esperar que termine Marketing');
+  corrida(CRON_CAMPANAS, hora + 22 * minuto);
+  assert.equal(await turno(24), true);
+  assert.equal(await turno(4), false, 'no reservar un turno anterior al último');
+  corrida(CRON_SINCRO, hora + 30 * minuto);
+  corrida(CRON_CAMPANAS, hora + 32 * minuto);
+  let reloj = hora + 34 * minuto;
+  assert.equal(await reservarTurno(d1, reloj, () => (reloj += 400)), false, 'la propia reserva tardó demasiado');
 });
 
 test('las colas se turnan, terminan al vaciarse y respetan los máximos sin superponerse', async () => {

@@ -83,10 +83,20 @@ export const CRONOGRAMA_TOOLS: Tool[] = [
   {
     name: 'entregas_proximas_avisar',
     description: 'El aviso de las próximas entregas (administradores): a cada comercial y su back office, lo que se entrega de sus pedidos dentro de dos '
-      + 'días hábiles (saltea fines de semana y feriados), en la campanita y por mail. Sale solo todos los días hábiles a las 16; esto lo manda ya, '
-      + 'aunque ya haya salido hoy (cuidado: avisa a gente de verdad). `hoy` (AAAA-MM-DD) para hacer de cuenta que es otro día. Devuelve el día avisado y cuántos avisos.',
-    inputSchema: { type: 'object', properties: { hoy: DIA } },
-    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/cronograma/entregas-manana/avisar', { query: a.hoy ? { hoy: a.hoy } : {} }),
+      + 'días hábiles (saltea fines de semana y feriados), en la campanita y por mail, con la dirección, quién recibe y el horario de cada entrega y lo que '
+      + 'falta cargar. Sale solo todos los días hábiles a las 16; esto lo manda ya, aunque ya haya salido hoy (cuidado: avisa a gente de verdad). '
+      + '`solo_ver`: true devuelve la lista con esos datos sin avisarle a nadie. `hoy` (AAAA-MM-DD) para hacer de cuenta que es otro día. '
+      + 'Devuelve el día avisado y cuántos avisos. Lo que falta se carga con direcciones_pedido (contacto y horario de cada dirección).',
+    inputSchema: { type: 'object', properties: { hoy: DIA, solo_ver: { type: 'boolean' } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/cronograma/entregas-manana/avisar', { query: { ...(a.hoy ? { hoy: a.hoy } : {}), ...(a.solo_ver ? { ver: '1' } : {}) } }),
+  },
+  {
+    name: 'entregas_cambios_avisar',
+    description: 'Revisa ya si cambió algo en las entregas que ya se avisaron (administradores; sale solo cada 10 minutos, de 7 a 21). El recorrido se da por '
+      + 'cerrado a las 16, dos días hábiles antes; si después cambia el día, los productos, las cantidades, la dirección, el expreso o la hora de una entrega, le llega '
+      + 'solo al comercial de ese pedido y su back office, y solo lo que cambió. Cuidado: avisa a gente de verdad. Devuelve cuántos avisos.',
+    inputSchema: { type: 'object', properties: {} },
+    run: (_a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/cronograma/entregas-cambios/avisar', {}),
   },
   {
     name: 'entregas_colgadas_avisar',

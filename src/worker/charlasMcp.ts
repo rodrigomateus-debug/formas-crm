@@ -26,6 +26,22 @@ export const CHARLAS_TOOLS: Tool[] = [
     run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/charlas', { query: { user_id: a.user_id, semana: a.semana, estado: a.estado } }),
   },
   {
+    name: 'charlas_equipo',
+    description: 'Administradores: la charla de una semana de todo el equipo, con quien no la hizo («Las de todas»). Por persona: estado, `falta` (participa y no la hizo), `hechas` de las últimas `de` semanas, '
+      + 'duración, cambios para revisar y guardados, y cuándo se le recordó. Sin `semana`, la actual.',
+    readOnly: true, ver: admin,
+    inputSchema: { type: 'object', properties: { semana: { type: 'string', description: 'El lunes, AAAA-MM-DD.' } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', '/charlas/equipo', { query: { semana: a.semana } }),
+  },
+  {
+    name: 'charla_recordar',
+    description: 'Administradores: les manda un recordatorio (campanita, y mail a quien tiene los avisos por mail) a las que no hicieron la charla de esta semana, o solo a las de `user_ids`. '
+      + 'Como mucho uno por día a cada una: a las que ya se les recordó hoy las devuelve en `ya_avisadas`. Confirmá con la persona antes: les llega en el momento.',
+    ver: admin,
+    inputSchema: { type: 'object', properties: { user_ids: { type: 'array', items: { type: 'integer' } } } },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', '/charlas/recordar', { body: a.user_ids ? { user_ids: a.user_ids } : {} }),
+  },
+  {
     name: 'charla',
     description: 'Una charla semanal con todo: la agenda (los temas que pregunta la IA, por sección: lo que prometió, próximos cierres, negocios en riesgo, clientes que dejaron de comprar, '
       + 'cuentas para crecer, oportunidades y en qué la ayudamos), la transcripción, el resumen, lo que se habló en bullets, en qué pidió ayuda, a quién le salió el resumen por mail y las propuestas de cambios con su estado. '

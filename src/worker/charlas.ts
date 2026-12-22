@@ -502,7 +502,7 @@ export async function verCharla(env: Env, ctx: Ctx, id: number, exec?: Exec) {
 }
 
 // Crea la charla de la semana con su agenda, si no existe. Devuelve la fila y si se creó.
-async function asegurarCharla(db: D1Database, userId: number, semana: string) {
+export async function asegurarCharla(db: D1Database, userId: number, semana: string) {
   const ya = await db.prepare('SELECT * FROM charlas WHERE user_id = ? AND semana = ?').bind(userId, semana).first<CharlaFila>();
   if (ya) return { c: ya, nueva: false };
   const agenda = await armarAgenda(db, userId);

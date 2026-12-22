@@ -7,6 +7,11 @@ se edita desde ahí.
 
 ## Cómo se trabaja: de a poco, con ClickUp como fuente de verdad
 
+> **Desde el 10/12/2026 la réplica a ClickUp está apagada** y el Hub es la fuente de Producción. El 18/12/2026 se sacó
+> el botón «Qué se edita acá» (pedido de Rodrigo: ya no se usa ClickUp): la réplica no se vuelve a prender ni desde la
+> pantalla ni desde el conector (`PUT /produccion/config` con `replica_clickup: true` da 409; solo en local, para las
+> pruebas). El código de ClickUp sigue estando. Lo que sigue en esta sección es cómo era antes.
+
 - **Arranca con Formas Shop.** Ceci trabaja los PDV del Shop desde el CRM; si anda bien, se suma Corporate. Las
   unidades que se editan desde el CRM las elige un administrador («Qué se edita acá», arriba a la derecha de la
   pantalla; settings `produccion`, por defecto `["FORMAS SHOP"]`). Las otras se ven igual, pero se siguen editando en
@@ -190,7 +195,9 @@ contaban como artículo y dejaban el PDV en «Entregado parcial» por un adicion
   tarjeta, y no pesa en el estado del pedido: con los productos entregados, el pedido queda Entregado aunque el
   adicional siga en «ingreso de pedido» en ClickUp. Un PDV al que solo le quedan servicios abiertos no se ve en
   Producción (sí con «Ver entregados»).
-- **Solo un administrador cambia el tipo**, desde los productos del pedido («Pasar a producto» / «Pasar a servicio»).
+- **Solo un administrador cambia el tipo**, desde el menú «⋯» de cada producto del pedido («Pasar a producto» / «Pasar a
+  servicio»; el «⋯» solo lo ven los administradores y es donde van las acciones del producto que se sumen), o desde
+  Claude con `pedido_producto_tipo`.
   Vale para ese código en ese pedido (tabla `line_item_tipos`): «Artículos varios» casi siempre es un adicional, pero a
   veces es mercadería, y cambiarlo en un pedido no lo cambia en los demás.
 - **El estado del pedido** se calcula al leer el PDV de ClickUp (`readPdv`), sin sus artículos de servicio (por el renglón
@@ -222,8 +229,22 @@ contaban como artículo y dejaban el PDV en «Entregado parcial» por un adicion
 
 ## Proveedores e impresores: empresas del CRM
 
-Las opciones de los desplegables PROVEEDOR e IMPRESOR de ClickUp quedan atadas a empresas con tipo de relación
-«Proveedor» y la propiedad nueva **«Proveedor de»** (Artículos, Impresión o las dos). Están en la tabla
+**Un solo nombre y mail para Producción (17/12/2026, pedido de Rodrigo).** La opción atada a una empresa se llama como
+la empresa (migración 0163 y `nombresDeEmpresa` en `produccion.ts`). Se actualiza al atarla, al combinar empresas y al
+cambiarle el nombre a la empresa. El nombre que tenía antes queda en `nombre_origen`, así si alguien lo vuelve a escribir
+(«Dimilito») se reconoce como el mismo. La empresa tiene **«Mail para Producción»** (`mail_produccion`): el mail al
+impresor va ahí y, si no tiene, al primer contacto con mail y después al mail de la empresa (`mailDeEmpresaSql`). Se
+cambia en la ficha o en la pantalla «Proveedores e impresores» (Producción y admin, `PUT /api/produccion/opciones/mail`,
+conector `produccion_mail_proveedor`).
+
+**Agregar eligiendo una empresa (17/12/2026, pedido de Rodrigo).** Si lo escrito no encuentra ningún proveedor o
+impresor de la lista, el desplegable (`sugerir` de `Select.tsx`), el celular y la pantalla ofrecen las empresas del Hub
+(`buscarEmpresasParaOpcion`: por palabras sin tildes ni forma societaria y por CUIT; primero las que se llaman igual y las
+que ya son de Producción). Elegir una manda `company_id` a `POST /api/produccion/opciones` (`agregarDesdeEmpresa`): si
+esa empresa ya tiene opción en ese campo devuelve esa; si no, crea la opción atada a ella y le suma la relación.
+
+Las opciones de los desplegables PROVEEDOR e IMPRESOR de ClickUp quedan atadas a empresas con «Relación» Proveedor,
+Impresor o las dos (antes del 17/12/2026 era la propiedad «Proveedor de»; migración 0159). Están en la tabla
 `produccion_opciones` y se arman con `vincularOpciones` en cada sincronización, de a pocas por vez:
 
 1. Las repetidas van a la misma empresa: mismo nombre sin forma societaria, signos ni espacios («FYR SA» y «FYRSA»,
@@ -304,6 +325,42 @@ cada vez que ese producto se vuelve a vender, aparece sola.
   Se eligen varias a la vez o se pegan en el texto (Ctrl+V). Después, quien escribió la nota o un administrador agrega o
   saca fotos desde «Editar» (se guarda en el momento; la sacada queda en Drive).
 
+## Aviso a Producción de los pedidos listos para avanzar (pedido de Rodrigo del 16/12/2026)
+
+Hasta el 16/12/2026, cuando un comercial pasaba un pedido a «Listo para producción», a Producción no le llegaba nada.
+Ahora (`src/worker/produccionAvisos.ts`):
+
+- **«Pedido nuevo para producción»** (`pdv_nuevo`): a todas las personas con perfil Producción, en la campanita y por mail
+  a quien tiene «Avisos por mail». Dice PDV, cliente, comercial, entrega pactada y cuántos productos. Sale enseguida cuando
+  el comercial cambia la etapa (también desde Claude) y, para los pedidos que nacen ya listos o cuyo PDV se arma después,
+  en la corrida de cada 10 minutos. Una sola vez por pedido. Lo que ya esperaba cuando se publicó no se avisa como nuevo
+  (`settings.produccion_aviso_nuevo_desde`).
+- **«Sigue sin avanzar»** (`pdv_sin_avanzar`): una vez por día hábil desde las 9 (sin feriados), los que están listos
+  para producción desde antes de hoy y todavía no tienen ningún producto movido de «pdv». Una sola vez por pedido.
+- Mismo criterio que «Listos para avanzar» en la pantalla: pedido en «Listo para producción» y todos sus productos
+  abiertos en «pdv» o «ingreso de pedido». Asignarse no alcanza; mover un producto, sí.
+- **Quién**: solo el perfil Producción (no Logística, comerciales ni administradores, salvo que tengan perfil Producción).
+- **Conector**: `produccion_avisos_nuevos` (administradores) los manda ya; lo que llegó se ve con `notificaciones`.
+
+## Responsable automático al entrar el PDV (18/12 y 21/12/2026)
+
+Pedido de Rodrigo: que ningún pedido listo para producción quede sin responsable (`src/worker/produccionAsignar.ts`).
+
+- Apenas el PDV de un pedido entra a Producción («Ingreso de pedido», en cualquier etapa del pedido; hasta el 21/12/2026
+  era recién al pasar a «Listo para producción»), el PDV y sus productos abiertos sin nadie (sin los servicios) quedan
+  asignados a la persona de Producción de su unidad. De entrada: Formas Shop, NoEstres y Mercado Libre a Cecilia;
+  Corporate a Soledad (`settings.produccion_asignar`, migración 0171).
+- **Una vez por PDV** (tabla `produccion_auto_asignado`): si después lo reasignan o le sacan la asignación, no se vuelve a
+  pisar, ni si el pedido vuelve a una etapa anterior y otra vez a Listo. Si el PDV ya tenía a alguien, no se toca.
+- Sale enseguida cuando el Hub arma el PDV (`crearPdvsDelHub`, también «Traer pedidos nuevos»), al pasar a Listo y en
+  la corrida de cada 10 minutos. Vale para cualquier etapa del pedido, sin anulados ni entregados.
+- Lo que ya estaba abierto antes del 18/12 no se toca solo: Configuración → Integraciones →
+  «Producción: responsable automático» lo lista y «Completar los que faltan» (administradores) lo asigna.
+- **Quién**: ver y cambiar a quién va cada unidad, Producción y administradores (en la pantalla, solo administradores
+  porque Configuración es de ellos; Producción por Claude). Completar los de antes, solo administradores. El
+  responsable tiene que tener perfil Producción y estar en la lista del «Asignado».
+- **Conector**: `produccion_asignar` (mirar), `produccion_asignar_guardar` y `produccion_asignar_completar` (administradores).
+
 ## Cómo está hecho
 
 | Qué | Dónde |
@@ -311,7 +368,7 @@ cada vez que ese producto se vuelve a vender, aparece sola.
 | Tablas `produccion` (una fila por PDV y por artículo), `produccion_opciones` y `clickup_personas`; propiedad `proveedor_de` | `migrations/0040_produccion.sql` |
 | Lectura, vista, edición, proveedores | `src/worker/produccion.ts` |
 | Se llena con la sincronización de ClickUp: la lista ya trae cada artículo con sus campos y asignados, así que no hay consultas de más. Al releer un PDV se sacan los artículos que ya no están. La primera vez hace una lectura completa de la lista (`clickup_state.produccion`). Los estados de la lista se releen una vez por día. | `src/worker/clickup.ts` (`syncClickup`) |
-| API: `GET /api/produccion?unidades=…&cerrados=1`, `PATCH /api/produccion/:tarea` con `{ campo, valor }`, `GET`/`PUT /api/produccion/config`, `GET /api/records/company/:id/produccion` | `src/worker/api.ts` |
+| API: `GET /api/produccion?unidades=…&cerrados=1` (con `fechas_estado=1` suma `estado_desde` en cada artículo y `entregado_el` en el PDV: lo lee el tablero de Formas, formas-tablero; en el conector, `fechas_estado` de `produccion`), `PATCH /api/produccion/:tarea` con `{ campo, valor }`, `GET`/`PUT /api/produccion/config`, `GET /api/records/company/:id/produccion` | `src/worker/api.ts` |
 | Pantalla | `web/src/pages/Produccion.tsx` |
 | Prueba de punta a punta con ClickUp simulado | `test/produccion.test.mjs` |
 
@@ -321,7 +378,6 @@ hay que actualizarlo ahí. Para leer, también se reconoce por el nombre.
 ## Lo que sigue
 
 - El calendario ya está: es la pestaña Cronograma ([CRONOGRAMA.md](CRONOGRAMA.md)).
-- Si se suma Corporate: tildarlo en «Qué se edita acá».
 
 ## Vistas, filtros por columna y fechas
 
@@ -361,3 +417,61 @@ Pedido de Rodrigo del 19/11/2026: los PDV vienen ordenados por fecha de creació
   sin fecha o entre dos fechas. A diferencia de los otros filtros por columna, filtra **el PDV entero** (no sus
   productos).
 
+
+## Agrupar por estado del producto (pedido de Rodrigo del 04/12/2026)
+
+«Agrupar por: Estado del producto», en el tablero y en la tabla. Cada producto va en la columna de su estado, aunque los
+del mismo PDV estén en estados distintos (un producto con talles es una sola tarjeta, como siempre).
+
+- **Tablero**: una tarjeta por producto. Arriba dice de qué PDV es: la unidad y «PDV 31901», como en el
+  tablero por PDV, el cliente y «2 de 3» (cuál de los productos del PDV es). Sin colores por PDV: el color queda para
+  el estado. Al pasar el mouse se marcan los demás productos del mismo PDV en las otras columnas, como una selección.
+- **Clic en una tarjeta** deja elegido su PDV: sus productos quedan marcados en todas las columnas y los demás se apagan.
+  Arriba aparece un resumen («PDV 31901 · 3 productos en 2 estados») con los estados (clic en uno lleva a la tarjeta) y
+  «Ver pedido». Otro clic en la tarjeta, la ✕ o Esc lo sueltan. El pedido se abre con «Ver pedido» o el «PDV n» de la
+  tarjeta. 
+- **Juntos por empresa**: en «pedido al proveedor» e «ingreso proveedor/ stock», los del mismo proveedor; en «en control
+  de depósito», «en el impresor» e «impresión aprobada», los del mismo impresor (lo que hay que mandar, retirar o
+  reclamar a cada uno). Los que no tienen la empresa cargada, al final («Sin proveedor», «Sin impresor»). En los demás
+  estados, por PDV.
+- **Arrastrar** una tarjeta a otra columna le cambia el estado, como elegirlo en el desplegable (quien puede editar
+  Producción). Un kit con piezas y lo que espera el anticipo no se arrastran.
+- **Tabla**: un grupo por estado y empresa, con los PDV y solo sus productos en ese estado.
+- Se ven todas las columnas de estados, también las vacías («Colapsar vacías» las achica); entregados y anulados, solo
+  si hay (con «Ver entregados»).
+- **Perfiles**: los mismos de la pantalla Producción (la editan Producción y administradores; Logística la mira).
+- **Conector**: la herramienta `produccion` con `agrupar: "estado_producto"` devuelve `grupos` (estado, si junta por
+  proveedor o impresor, la empresa y sus productos con PDV, cliente y «2 de 3»). Las listas de estados que juntan por
+  empresa están en `Produccion.tsx` (`juntarPor`) y en `produccionMcp.ts`: si se cambian, cambiarlas en los dos.
+
+## Listos para avanzar (pedido de Rodrigo del 16/12/2026)
+
+Producción arranca los pedidos cuando el comercial los pasa a «Listo para producción» (antes de eso el PDV puede estar en
+otras etapas: pedido confirmado, pendiente de anticipo, de boceto…). Hasta que Producción los avanza, se tienen que ver:
+
+- **Qué es «listo para avanzar»** (`esParaAvanzar` en `src/worker/produccion.ts`): el pedido está en «Listo para
+  producción» y todos sus productos abiertos siguen en «pdv» (o «ingreso de pedido»). Deja de serlo apenas **un producto
+  pasa a otro estado**. Asignarse el PDV no alcanza (Rodrigo eligió así: hay PDV asignados que siguen días sin arrancar).
+- **En la pantalla**: «Para avanzar · hace 2 días» al lado del número de PDV, en la tabla, el tablero, el resumen fijo y
+  la tarjeta por producto (`ChipAvanzar` en `web/src/components.tsx`); celeste, y rojo pasado un día hábil (sábados y
+  domingos no cuentan). Van **primero** en la tabla y en cada columna del tablero, los que esperan hace más antes. El
+  botón **«Listos para avanzar (N)»** muestra solo esos (aparece si hay alguno; se guarda en las vistas).
+- **Desde cuándo** (`listo_desde`): el último paso del pedido a «Listo para producción» en el historial (`changes`); si
+  nació así, la fecha de creación del PDV.
+- **Quién lo ve**: todos los que entran a Producción (administradores, Producción y Logística, también con «Solo mira»).
+  Las vendedoras y Back office no tienen la pantalla; Depósito tampoco.
+- **Conector**: `produccion` trae `para_avanzar` y `listo_desde` en cada PDV, `para_avanzar` (cuántos) arriba, los listos
+  para avanzar primero y el filtro `para_avanzar: true`.
+
+## Artículos genéricos de Finnegans (21/12/2026)
+
+Cuando un producto no tiene ficha, en Finnegans se carga un SKU genérico (`PICPS_GE_6000` = «PRODUCCION SIMPLE HOGAR &
+TIEMPO LIBRE GENERICO») y el producto real va en la **descripción del renglón**. `src/worker/genericos.ts`:
+
+- El artículo de Producción, el pedido y «Falta entregar» usan esa descripción como nombre (`NOMBRE_RENGLON_SQL`,
+  `nombreDeRenglon`). Si viene vacía o sin sentido («.», «-»), queda el nombre de la ficha y el artículo dice «Sin detalle».
+- El tipo va corto y con color (`TIPOS_GENERICO`): `PICPS_` Producción simple, `PICD_` Desarrollo, `PICI_` Importación. Un
+  tipo nuevo cae solo: la primera palabra de la ficha, en gris. Para darle color, sumarlo a la lista.
+- Producción y administradores le cambian el nombre a un genérico con el lápiz («Cambiar nombre») o con el conector
+  (`produccion_subarticulo`, `accion: "renombrar"`). Foto y borrar siguen siendo solo de subartículos.
+- La migración 0191 renombró los artículos que ya tenían el nombre genérico y cuyo renglón decía el producto.

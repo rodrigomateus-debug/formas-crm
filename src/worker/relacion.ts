@@ -10,7 +10,24 @@ import { now } from './env';
 // - El contacto hereda el tipo de su empresa principal: al asociarlo, si no tiene uno propio; y cuando se le cambia el
 //   tipo a la empresa, a sus contactos que no tienen uno propio distinto.
 
-export const RELACIONES = ['cliente', 'proveedor', 'equipo', 'otro'] as const;
+// «Relación» es una sola propiedad de varias opciones (decisión de Rodrigo del 17/12/2026, antes eran «Tipo de relación»
+// y «Proveedor de»): una empresa puede ser cliente, proveedor (de artículos), impresor, equipo de Formas u otro, y varias
+// cosas a la vez. Se guarda como las demás de varias opciones: «cliente;impresor». Vacío = cliente.
+export const RELACIONES = ['cliente', 'proveedor', 'impresor', 'equipo', 'otro'] as const;
+
+// Lista de relaciones de un valor guardado («cliente;impresor» → ['cliente', 'impresor']).
+export const relacionesDe = (v: unknown): string[] => String(v ?? '').split(';').map((x) => x.trim()).filter(Boolean);
+export const tieneRelacion = (v: unknown, r: string) => relacionesDe(v).includes(r) || (r === 'cliente' && !relacionesDe(v).length);
+
+// Tiene esa relación (en SQL). «cliente» también vale para el vacío.
+export const tieneRelacionSql = (al: string, r: (typeof RELACIONES)[number]) => {
+  const tiene = `(';' || COALESCE(json_extract(${al}.props, '$.tipo_de_relacion'), '') || ';') LIKE '%;${r};%'`;
+  return r === 'cliente' ? `(${tiene} OR COALESCE(json_extract(${al}.props, '$.tipo_de_relacion'), '') = '')` : tiene;
+};
+
+// Proveedor o impresor (pedido de Rodrigo del 17/12/2026: «puede haber clientes, proveedores, impresores o una
+// combinación»), aunque además sea cliente.
+export const esProveedorSql = (al: string) => `(${tieneRelacionSql(al, 'proveedor')} OR ${tieneRelacionSql(al, 'impresor')})`;
 export const DOMINIOS_FORMAS = ['formaspublicitarias.com', 'formas.ar', 'soutex.com.ar'];
 type Props = Record<string, unknown>;
 const vacio = (v: unknown) => v == null || v === '';

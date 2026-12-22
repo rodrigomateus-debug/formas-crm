@@ -1,17 +1,23 @@
+import { npDeArticulos, npsDistintos } from './npproveedor';
 import { logosDeArticulos } from './logos';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Budget, OutOfBudget } from './budget';
-import { createRecord, updateRecord, ORDER_ANTICIPO } from './records';
+import { createRecord, updateRecord, ORDER_ANTICIPO, ORDER_ANULADO, ORDER_READY } from './records';
+import { anuladoComoPedido } from './anuladosFin';
 import { API, cu, generalStage, leerArticulo, LIST, norm, STAGE, upsertPdv, usuarioPorNombre, type CuTask } from './clickup';
 import { fotosDeArticulos } from './productos';
 import { TAREAS_SERVICIO_SQL, tareasServicio } from './servicios';
 import { admiteNotas, resumenNotas, skusDeArticulos, type ResumenNotas } from './notasproducto';
 import { costosLogoDeArticulos, type CostoLogo } from './costoslogo';
 import { ocsDeCodigo, ocsDePedidos, sinCodigos, type OcRef } from './ordenescompra';
-import { conPerfilSql, tienePerfil } from './alcance';
+import { conPerfilSql, equipoInterno, tienePerfil, visibleSql } from './alcance';
 import { recalcularTallesPdvs } from './tallesdb';
-import { compararTalles, costoLogoDeGrupo, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION, type CostoLogoTalles } from './talles';
+import { etapaDesdeProduccion, tareaDelHub, type TareaNueva } from './produccionhub';
+import { cargarFichasGenericas, tipoDeArticulo, type TipoGenerico } from './genericos';
+import { compararTalles, costoLogoDeGrupo, esGenerico, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION, type CostoLogoTalles } from './talles';
+import { relacionesDe } from './relacion';
+import { likeContiene } from './like';
 
 // Producción en el CRM (pedido de Rodrigo del 12/11/2026). Producción (Ceci y Sole) trabaja en ClickUp con la vista «Estado
 // PDV CECI»: cada PDV con sus artículos abiertos abajo, y en cada artículo su estado, proveedor, impresor y las fechas de
@@ -97,6 +103,8 @@ interface Fila {
   orden: number; url: string | null; actualizado: number; codigo: string | null;
   creado: string | null;   // alta de la tarea en ClickUp (date_created), AAAA-MM-DD
   kit_task: string | null;  // la pieza de un kit desglosado: el artículo del kit, del que cuelga en ClickUp (kitsDesglosados)
+  quitado_fin?: string | null;  // cuándo se vio que su renglón ya no está en el pedido de Finnegans (cambiosFinnegans.ts)
+  cantidad_fin?: number | null;  // la cantidad nueva del renglón en Finnegans, si el artículo ya había arrancado (cambiosFinnegans.ts)
 }
 
 // Una fecha de ClickUp (ms) → AAAA-MM-DD en Buenos Aires.
@@ -312,9 +320,10 @@ async function guardarOpciones(db: D1Database, tasks: CuTask[]) {
     const antes = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(clave).first<{ value: string }>();
     if (antes?.value === firma) continue;
     await db.batch([
-      ...ops.map((o, i) => db.prepare(`INSERT INTO produccion_opciones (campo, option_id, nombre, color, orden) VALUES (?, ?, ?, ?, ?)
-        ON CONFLICT(campo, option_id) DO UPDATE SET nombre = excluded.nombre, color = excluded.color, orden = excluded.orden,
-          vinculada = CASE WHEN produccion_opciones.nombre = excluded.nombre THEN produccion_opciones.vinculada ELSE 0 END`)
+      ...ops.map((o, i) => db.prepare(`INSERT INTO produccion_opciones (campo, option_id, nombre, nombre_origen, color, orden) VALUES (?1, ?2, ?3, ?3, ?4, ?5)
+        ON CONFLICT(campo, option_id) DO UPDATE SET color = excluded.color, orden = excluded.orden, nombre_origen = excluded.nombre_origen,
+          nombre = CASE WHEN produccion_opciones.company_id IS NOT NULL THEN produccion_opciones.nombre ELSE excluded.nombre END,
+          vinculada = CASE WHEN produccion_opciones.company_id IS NOT NULL OR produccion_opciones.nombre = excluded.nombre THEN produccion_opciones.vinculada ELSE 0 END`)
         .bind(campo, o.id, String(o.name ?? '').trim(), (o as { color?: string }).color ?? null, o.orderindex ?? i)),
       db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(clave, firma),
     ]);
@@ -335,21 +344,35 @@ export function claveProveedor(nombre: string) {
 }
 // El nombre de la empresa nueva: como está en ClickUp, sin espacios de más.
 const nombreEmpresa = (s: string) => s.replace(/\s+/g, ' ').trim();
-const RUBRO = { proveedor: 'articulos', impresor: 'impresion' } as const;
 
 // Ata cada opción nueva a su empresa: la de otra opción con el mismo nombre, una empresa proveedora que ya está en el CRM
 // o, si no, una nueva (tipo de relación «Proveedor»). Pocas por vez para no pasarse de consultas; sigue en la próxima.
-export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10) {
-  const pendientes = (await db.prepare('SELECT campo, option_id, nombre FROM produccion_opciones WHERE vinculada = 0 ORDER BY orden LIMIT ?').bind(max * 3)
+// `solo`: únicamente esa opción (la que se acaba de agregar desde el Hub, agregarOpcion).
+export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10, solo?: { campo: string; option_id: string }) {
+  const pendientes = (await (solo
+    ? db.prepare('SELECT campo, option_id, nombre FROM produccion_opciones WHERE vinculada = 0 AND campo = ? AND option_id = ?').bind(solo.campo, solo.option_id)
+    : db.prepare('SELECT campo, option_id, nombre FROM produccion_opciones WHERE vinculada = 0 ORDER BY orden LIMIT ?').bind(max * 3))
     .all<{ campo: 'proveedor' | 'impresor'; option_id: string; nombre: string }>()).results;
   if (!pendientes.length) return { vinculadas: 0, creadas: 0 };
-  const yaAtadas = (await db.prepare('SELECT nombre, company_id FROM produccion_opciones WHERE company_id IS NOT NULL').all<{ nombre: string; company_id: number }>()).results;
-  const empresas = (await db.prepare(`SELECT id, name, props FROM records WHERE object_type = 'company' AND archived = 0
-      AND json_extract(props, '$.tipo_de_relacion') IN ('proveedor', 'equipo')`).all<{ id: number; name: string; props: string }>()).results;
+  const yaAtadas = (await db.prepare('SELECT nombre, nombre_origen, company_id FROM produccion_opciones WHERE company_id IS NOT NULL')
+    .all<{ nombre: string; nombre_origen: string | null; company_id: number }>()).results;
+  // Todas las empresas (17/12/2026: una empresa puede ser cliente y también proveedor o impresor). Primero las proveedoras
+  // y las de Formas; si no hay, un cliente con ese mismo nombre (uno solo: si hay dos iguales no se adivina y se crea una
+  // nueva). Al cliente se le suma la relación «Proveedor» o «Impresor», así sigue siendo cliente.
+  const empresas = (await db.prepare(`SELECT id, name, COALESCE(json_extract(props, '$.tipo_de_relacion'), '') AS rel
+      FROM records WHERE object_type = 'company' AND archived = 0`).all<{ id: number; name: string; rel: string }>()).results;
   const porClave = new Map<string, number>();
-  for (const e of empresas) porClave.set(claveProveedor(e.name), e.id);
-  for (const o of yaAtadas) porClave.set(claveProveedor(o.nombre), o.company_id);
-  const rubros = new Map(empresas.map((e) => [e.id, String(JSON.parse(e.props).proveedor_de ?? '').split(';').filter(Boolean)]));
+  const clientes = new Map<string, number | null>();
+  for (const e of empresas) {
+    const k = claveProveedor(e.name ?? '');
+    if (!k) continue;
+    if (['proveedor', 'impresor', 'equipo'].some((r) => relacionesDe(e.rel).includes(r))) porClave.set(k, e.id);
+    else clientes.set(k, clientes.has(k) ? null : e.id);
+  }
+  // También por el nombre que tenía antes de tomar el de su empresa («Dimilito» → «Mad Serigrafía (Dimilito)»).
+  for (const o of yaAtadas) for (const n of [o.nombre, o.nombre_origen]) if (n && claveProveedor(n)) porClave.set(claveProveedor(n), o.company_id);
+  for (const [k, id] of clientes) if (id && !porClave.has(k)) porClave.set(k, id);
+  const rels = new Map(empresas.map((e) => [e.id, relacionesDe(e.rel)]));
   let creadas = 0, vinculadas = 0;
   const stmts: D1PreparedStatement[] = [];
   for (const o of pendientes) {
@@ -359,18 +382,19 @@ export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10) {
       company = porClave.get(k) ?? null;
       if (!company) {
         if (creadas >= max) continue;
-        const row = await createRecord(db, ctx, 'company', { name: nombreEmpresa(o.nombre), tipo_de_relacion: 'proveedor', proveedor_de: RUBRO[o.campo] },
+        const row = await createRecord(db, ctx, 'company', { name: nombreEmpresa(o.nombre), tipo_de_relacion: o.campo },
           { system: true, strict: false, skipDedupe: true });
         company = row.id;
         porClave.set(k, company);
-        rubros.set(company, [RUBRO[o.campo]]);
+        rels.set(company, [o.campo]);
         creadas++;
       } else {
-        const tiene = rubros.get(company) ?? [];
-        if (!tiene.includes(RUBRO[o.campo])) {
-          const nuevo = [...tiene, RUBRO[o.campo]];
-          await updateRecord(db, ctx, 'company', company, { proveedor_de: nuevo.join(';') }, { system: true, strict: false }).catch(() => undefined);
-          rubros.set(company, nuevo);
+        // Vacío era «cliente»: al sumarle proveedor o impresor queda escrito, para que siga siendo cliente.
+        const tiene = rels.get(company)?.length ? rels.get(company)! : ['cliente'];
+        if (!tiene.includes(o.campo)) {
+          const nuevo = [...tiene, o.campo];
+          await updateRecord(db, ctx, 'company', company, { tipo_de_relacion: nuevo.join(';') }, { system: true, strict: false }).catch(() => undefined);
+          rels.set(company, nuevo);
         }
       }
     }
@@ -378,12 +402,228 @@ export async function vincularOpciones(db: D1Database, ctx: Ctx, max = 10) {
     vinculadas++;
   }
   if (stmts.length) await db.batch(stmts);
+  await nombresDeEmpresa(db, pendientes.map((o) => o.option_id));
   return { vinculadas, creadas };
 }
 
-// Si se combinan dos empresas proveedoras en el CRM, sus opciones pasan a la que queda.
+// Un proveedor o impresor nuevo, escrito en el Hub (pedido de Producción del 10/12/2026: en ClickUp se escribía uno nuevo
+// en el desplegable y quedaba; con la réplica apagada las opciones ya no llegan de ClickUp). Queda como opción para todos
+// (id «hub-…») y atado a su empresa del CRM, como las de ClickUp: la proveedora que ya está o una nueva. Si ya hay una
+// opción con ese nombre (o la de su empresa), devuelve esa en lugar de repetirla. Lo agregan Producción y administradores.
+export async function agregarOpcion(db: D1Database, ctx: Ctx, campo: unknown, nombre: unknown, companyId?: unknown) {
+  if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Los proveedores e impresores los agregan las usuarias con perfil Producción y los administradores.');
+  if (campo !== 'proveedor' && campo !== 'impresor') throw new HttpError(400, 'El campo tiene que ser proveedor o impresor.');
+  if (companyId != null && companyId !== '') return agregarDesdeEmpresa(db, ctx, campo, Number(companyId), nombre);
+  const n = nombreEmpresa(String(nombre ?? ''));
+  if (n.length < 2) throw new HttpError(400, `Escribí el nombre del ${campo}.`);
+  if (n.length > 80) throw new HttpError(400, 'El nombre es demasiado largo.');
+  if (await replicaClickup(db)) throw new HttpError(409, `Con la réplica a ClickUp prendida, el ${campo} nuevo se agrega en el desplegable ${CAMPOS[campo].nombre} de ClickUp.`);
+  const k = claveProveedor(n);
+  const ops = (await db.prepare(`SELECT o.option_id, o.nombre, o.nombre_origen, r.name AS empresa FROM produccion_opciones o
+      LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = ? AND o.combinada_en IS NULL ORDER BY o.orden`).bind(campo)
+    .all<{ option_id: string; nombre: string; nombre_origen: string | null; empresa: string | null }>()).results;
+  const ya = ops.find((o) => claveProveedor(o.nombre) === k) ?? ops.find((o) => o.empresa && claveProveedor(o.empresa) === k)
+    ?? ops.find((o) => o.nombre_origen && claveProveedor(o.nombre_origen) === k);
+  let optionId = ya?.option_id;
+  if (!optionId) {
+    optionId = `hub-${crypto.randomUUID()}`;
+    const orden = (await db.prepare('SELECT COALESCE(MAX(orden), 0) + 1 AS o FROM produccion_opciones WHERE campo = ?').bind(campo).first<{ o: number }>())?.o ?? 0;
+    await db.prepare('INSERT INTO produccion_opciones (campo, option_id, nombre, nombre_origen, color, orden) VALUES (?1, ?2, ?3, ?3, NULL, ?4)').bind(campo, optionId, n, orden).run();
+    await vincularOpciones(db, ctx, 1, { campo, option_id: optionId });
+  }
+  await nombresDeEmpresa(db, [optionId]);
+  const opcion = await db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.color, o.orden, o.company_id, r.name AS empresa
+      FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = ? AND o.option_id = ?`).bind(campo, optionId).first();
+  return { opcion, nueva: !ya, opciones: (await referencias(db)).opciones };
+}
+
+// Agregar eligiendo una empresa que ya está en el CRM, aunque sea cliente (pedido de Rodrigo del 17/12/2026: «que busque
+// entre las empresas ya cargadas, aunque sean clientes, para que no se dupliquen»). Si esa empresa ya es un proveedor (o
+// impresor) de la lista, devuelve ese. Si no, la opción nueva queda atada a ella con su nombre, y la empresa suma la
+// marca «Proveedor» o «Impresor» sin dejar de ser cliente.
+async function agregarDesdeEmpresa(db: D1Database, ctx: Ctx, campo: 'proveedor' | 'impresor', id: number, escrito: unknown) {
+  if (!Number.isInteger(id) || id <= 0) throw new HttpError(400, 'company_id tiene que ser el id de una empresa.');
+  if (await replicaClickup(db)) throw new HttpError(409, `Con la réplica a ClickUp prendida, el ${campo} nuevo se agrega en el desplegable ${CAMPOS[campo].nombre} de ClickUp.`);
+  const emp = await db.prepare(`SELECT id, name, COALESCE(json_extract(props, '$.tipo_de_relacion'), '') AS rel FROM records
+      WHERE id = ? AND object_type = 'company' AND archived = 0`).bind(id).first<{ id: number; name: string; rel: string }>();
+  if (!emp) throw new HttpError(404, 'No está esa empresa (o está archivada).');
+  const ya = await db.prepare(`SELECT option_id FROM produccion_opciones WHERE campo = ? AND company_id = ? AND combinada_en IS NULL ORDER BY orden LIMIT 1`)
+    .bind(campo, id).first<{ option_id: string }>();
+  let optionId = ya?.option_id;
+  if (!optionId) {
+    optionId = `hub-${crypto.randomUUID()}`;
+    const origen = nombreEmpresa(String(escrito ?? '')).slice(0, 80) || emp.name;
+    const orden = (await db.prepare('SELECT COALESCE(MAX(orden), 0) + 1 AS o FROM produccion_opciones WHERE campo = ?').bind(campo).first<{ o: number }>())?.o ?? 0;
+    await db.prepare('INSERT INTO produccion_opciones (campo, option_id, nombre, nombre_origen, color, orden, company_id, vinculada) VALUES (?1, ?2, ?3, ?4, NULL, ?5, ?6, 1)')
+      .bind(campo, optionId, emp.name, origen, orden, id).run();
+  }
+  // Vacío era «cliente»: al sumarle proveedor o impresor queda escrito, para que siga siendo cliente.
+  const tiene = relacionesDe(emp.rel).length ? relacionesDe(emp.rel) : ['cliente'];
+  if (!tiene.includes(campo)) await updateRecord(db, ctx, 'company', id, { tipo_de_relacion: [...tiene, campo].join(';') }, { system: true, strict: false });
+  await nombresDeEmpresa(db, [optionId]);
+  const opcion = await db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.color, o.orden, o.company_id, r.name AS empresa
+      FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = ? AND o.option_id = ?`).bind(campo, optionId).first();
+  return { opcion, nueva: !ya, opciones: (await referencias(db)).opciones };
+}
+
+// Buscar empresas para elegir al agregar un proveedor o impresor: todas, también los clientes, pero solo nombre, CUIT y
+// relación (Producción ve en Empresas solo proveedores e impresores; esto no abre la ficha de un cliente). Busca por
+// palabras sin tildes ni forma societaria («Soutex SA» encuentra «SOUTEX S.A.») y por CUIT. Primero las que ya son de
+// Producción y las que se llaman igual. Solo Producción y administradores.
+export async function buscarEmpresasParaOpcion(db: D1Database, ctx: Ctx, q: unknown) {
+  if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Las empresas para elegir proveedor o impresor las buscan las usuarias con perfil Producción y los administradores.');
+  const texto = String(q ?? '').trim().slice(0, 80);
+  const palabras = norm(texto).replace(/[.,]/g, '').split(/[^a-z0-9]+/).filter((w) => w.length >= 2 && !['sa', 'srl', 'sas', 'sau', 'saic', 'sh', 'de', 'la', 'el', 'y'].includes(w)).slice(0, 5);
+  const digitos = texto.replace(/\D/g, '');
+  if (!palabras.length && digitos.length < 5) return { empresas: [] };
+  const conds: string[] = [], args: unknown[] = [];
+  if (palabras.length) { conds.push(`(${palabras.map(() => "COALESCE(r.busqueda, LOWER(r.name)) LIKE ?").join(' AND ')})`); args.push(...palabras.map((w) => likeContiene(w))); }
+  if (digitos.length >= 5) { conds.push("REPLACE(REPLACE(COALESCE(json_extract(r.props, '$.cuit'), ''), '-', ''), ' ', '') LIKE ?"); args.push(likeContiene(digitos)); }
+  const filas = (await db.prepare(`SELECT r.id, r.name, NULLIF(TRIM(json_extract(r.props, '$.cuit')), '') AS cuit, COALESCE(json_extract(r.props, '$.tipo_de_relacion'), '') AS rel,
+      (SELECT GROUP_CONCAT(o.campo) FROM produccion_opciones o WHERE o.company_id = r.id AND o.combinada_en IS NULL) AS en
+    FROM records r WHERE r.object_type = 'company' AND r.archived = 0 AND (${conds.join(' OR ')}) ORDER BY r.name LIMIT 60`).bind(...args)
+    .all<{ id: number; name: string; cuit: string | null; rel: string; en: string | null }>()).results;
+  const k = claveProveedor(texto);
+  const empresas = filas.map((f) => ({
+    id: f.id, nombre: f.name, cuit: f.cuit,
+    relacion: relacionesDe(f.rel).length ? relacionesDe(f.rel) : ['cliente'],
+    en_produccion: [...new Set((f.en ?? '').split(',').filter(Boolean))],
+    igual: !!k && claveProveedor(f.name) === k,
+  }));
+  const peso = (e: typeof empresas[number]) => (e.igual ? 0 : 2) + (e.en_produccion.length || e.relacion.some((r) => r === 'proveedor' || r === 'impresor') ? 0 : 1);
+  empresas.sort((a, b) => peso(a) - peso(b) || a.nombre.localeCompare(b.nombre, 'es'));
+  return { empresas: empresas.slice(0, 12) };
+}
+
+// ---------- Lista de proveedores e impresores y combinar repetidos ----------
+
+interface OpcionLista { campo: 'proveedor' | 'impresor'; option_id: string; nombre: string; nombre_origen: string | null; company_id: number | null; empresa: string | null; mail_produccion: string | null; mail: string | null; usos: number; abiertos: number }
+
+// Los proveedores e impresores de los desplegables con su empresa, en cuántos productos están (todos y abiertos) y los
+// grupos que parecen repetidos: misma empresa del CRM o mismo nombre sin forma societaria ni signos (claveProveedor).
+// Los combinados no salen. La ven quienes tienen Producción (Ventas y Marketing no: api.ts).
+// Los usos se cuentan con una subconsulta por campo (no con «proveedor = … OR impresor = …»), así cada una va por su
+// índice (migración 0170) en vez de recorrer Producción entera por cada opción: tardaba 13 s (Salud del Hub, 18/12).
+export async function listaOpciones(db: D1Database) {
+  const ops = (await db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.nombre_origen, o.company_id, r.name AS empresa,
+      NULLIF(TRIM(json_extract(r.props, '$.mail_produccion')), '') AS mail_produccion, CASE WHEN r.id IS NULL THEN NULL ELSE ${mailDeEmpresaSql('r')} END AS mail,
+      CASE o.campo WHEN 'proveedor' THEN (SELECT COUNT(*) FROM produccion a WHERE a.proveedor = o.option_id AND a.es_pdv = 0)
+        ELSE (SELECT COUNT(*) FROM produccion a WHERE a.impresor = o.option_id AND a.es_pdv = 0) END AS usos,
+      CASE o.campo WHEN 'proveedor' THEN (SELECT COUNT(*) FROM produccion a WHERE a.proveedor = o.option_id AND a.es_pdv = 0
+          AND a.estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado'))
+        ELSE (SELECT COUNT(*) FROM produccion a WHERE a.impresor = o.option_id AND a.es_pdv = 0
+          AND a.estado NOT IN ('entregados', 'anulado', 'anulada', 'cancelado')) END AS abiertos
+    FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0
+    WHERE o.combinada_en IS NULL ORDER BY o.campo, o.orden`).all<OpcionLista>()).results;
+  const repetidos: Array<{ campo: string; motivo: 'misma_empresa' | 'mismo_nombre'; opciones: string[] }> = [];
+  for (const campo of ['proveedor', 'impresor'] as const) {
+    const delCampo = ops.filter((o) => o.campo === campo);
+    const visto = new Set<string>();
+    const grupos = new Map<string, OpcionLista[]>();
+    for (const o of delCampo) if (o.company_id) grupos.set(`e${o.company_id}`, [...(grupos.get(`e${o.company_id}`) ?? []), o]);
+    for (const [, g] of grupos) if (g.length > 1) { repetidos.push({ campo, motivo: 'misma_empresa', opciones: g.map((o) => o.option_id) }); g.forEach((o) => visto.add(o.option_id)); }
+    const porNombre = new Map<string, OpcionLista[]>();
+    for (const o of delCampo) {
+      if (visto.has(o.option_id)) continue;
+      const k = claveProveedor(o.nombre);
+      if (k && !NO_EMPRESA.includes(k)) porNombre.set(k, [...(porNombre.get(k) ?? []), o]);
+    }
+    for (const [, g] of porNombre) if (g.length > 1) repetidos.push({ campo, motivo: 'mismo_nombre', opciones: g.map((o) => o.option_id) });
+  }
+  return { opciones: ops, repetidos };
+}
+
+// Combina proveedores o impresores repetidos en uno (`a`): los productos que tenían los otros (`de`) pasan a `a`, y los
+// otros salen de los desplegables pero no se borran (combinada_en, para ver qué se juntó). Sus empresas del CRM no se
+// tocan: si son dos empresas distintas, se combinan aparte en Empresas (y sus opciones siguen a la que queda). Solo
+// Producción y administradores, con la réplica a ClickUp apagada (con la réplica prendida, la lista es la de ClickUp).
+export async function combinarOpciones(db: D1Database, ctx: Ctx, campo: unknown, de: unknown, a: unknown) {
+  if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Los proveedores e impresores los combinan las usuarias con perfil Producción y los administradores.');
+  if (campo !== 'proveedor' && campo !== 'impresor') throw new HttpError(400, 'El campo tiene que ser proveedor o impresor.');
+  const ids = [...new Set((Array.isArray(de) ? de : [de]).map((x) => String(x ?? '').trim()).filter(Boolean))];
+  const destino = String(a ?? '').trim();
+  if (!destino) throw new HttpError(400, `Elegí el ${campo} que queda.`);
+  if (!ids.length) throw new HttpError(400, `Elegí los ${campo === 'proveedor' ? 'proveedores' : 'impresores'} a combinar en ese.`);
+  if (ids.includes(destino)) throw new HttpError(400, `El ${campo} que queda no puede estar entre los que se combinan.`);
+  if (ids.length > 20) throw new HttpError(400, 'Hasta 20 por vez.');
+  if (await replicaClickup(db)) throw new HttpError(409, `Con la réplica a ClickUp prendida, la lista de ${campo === 'proveedor' ? 'proveedores' : 'impresores'} es la de ClickUp.`);
+  const todas = (await db.prepare(`SELECT option_id, nombre, combinada_en FROM produccion_opciones WHERE campo = ? AND option_id IN (SELECT value FROM json_each(?))`)
+    .bind(campo, JSON.stringify([...ids, destino])).all<{ option_id: string; nombre: string; combinada_en: string | null }>()).results;
+  const dest = todas.find((o) => o.option_id === destino);
+  if (!dest || dest.combinada_en) throw new HttpError(404, `No está el ${campo} que queda (o ya se combinó en otro).`);
+  const faltan = ids.filter((id) => !todas.some((o) => o.option_id === id && !o.combinada_en));
+  if (faltan.length) throw new HttpError(404, `No están (o ya se combinaron): ${faltan.join(', ')}.`);
+  const col = campo === 'proveedor' ? 'proveedor' : 'impresor';
+  const j = JSON.stringify(ids);
+  const movidos = (await db.prepare(`SELECT COUNT(*) AS n FROM produccion WHERE ${col} IN (SELECT value FROM json_each(?))`).bind(j).first<{ n: number }>())?.n ?? 0;
+  const ts = now();
+  await db.batch([
+    db.prepare(`UPDATE produccion SET ${col} = ? WHERE ${col} IN (SELECT value FROM json_each(?))`).bind(destino, j),
+    db.prepare(`UPDATE produccion_opciones SET combinada_en = ?, combinada_at = ?, combinada_por = ? WHERE campo = ? AND option_id IN (SELECT value FROM json_each(?))`)
+      .bind(destino, ts, ctx.user.id, campo, j),
+    // Las que ya se habían combinado en alguna de estas pasan directo a la que queda.
+    db.prepare(`UPDATE produccion_opciones SET combinada_en = ? WHERE campo = ? AND combinada_en IN (SELECT value FROM json_each(?))`).bind(destino, campo, j),
+  ]);
+  return {
+    queda: { option_id: dest.option_id, nombre: dest.nombre },
+    combinadas: todas.filter((o) => ids.includes(o.option_id)).map((o) => ({ option_id: o.option_id, nombre: o.nombre })),
+    productos_movidos: movidos, ...(await listaOpciones(db)),
+  };
+}
+
+// Si se combinan dos empresas proveedoras en el CRM, sus opciones pasan a la que queda (con su nombre).
 export async function opcionesAEmpresa(db: D1Database, de: number[], a: number) {
   await db.prepare('UPDATE produccion_opciones SET company_id = ? WHERE company_id IN (SELECT value FROM json_each(?))').bind(a, JSON.stringify(de)).run();
+  await nombresDeEmpresa(db);
+}
+
+// Un solo nombre (pedido de Rodrigo del 17/12/2026: «el nombre en producción debería ser el mismo que la empresa, no
+// hagamos que haya doble»): la opción atada a una empresa se llama como la empresa. Corre al atarla, al combinar empresas
+// y al cambiarle el nombre a la empresa (records.ts). `opciones`: solo esas (option_id); sin nada, todas.
+export async function nombresDeEmpresa(db: D1Database, opciones?: string[]) {
+  await db.prepare(`UPDATE produccion_opciones SET nombre = (SELECT r.name FROM records r WHERE r.id = produccion_opciones.company_id)
+    WHERE company_id IS NOT NULL ${opciones ? 'AND option_id IN (SELECT value FROM json_each(?1))' : ''}
+      AND EXISTS (SELECT 1 FROM records r WHERE r.id = produccion_opciones.company_id AND r.archived = 0
+        AND TRIM(COALESCE(r.name, '')) != '' AND r.name != produccion_opciones.nombre)`).bind(...(opciones ? [JSON.stringify(opciones)] : [])).run();
+}
+
+// El mail para mandarle el pedido al proveedor o impresor (Rodrigo 17/12/2026: «agreguemos un mail de contacto para que el
+// mail automático vaya dirigido a ese proveedor o impresor»): «Mail para Producción» de la empresa y, si no tiene, el
+// primer contacto con mail (el principal primero) y después el mail de la empresa. `al`: el alias de la empresa.
+//
+// Salud del Hub (21/12/2026): con el OR entre las dos direcciones de la asociación, SQLite recorría TODOS los contactos por
+// cada proveedor (y leía el mail de cada uno): la lista de Proveedores tardaba 20-30 s y dejaba al Hub entero sin contestar
+// mientras tanto (la prueba de humo fallaba en Recorridos, la pantalla siguiente). Ahora arranca por las asociaciones de la
+// empresa, de un lado y del otro (índices associations_from y associations_to), y busca cada contacto por su id.
+export const mailDeEmpresaSql = (al: string) => `COALESCE(NULLIF(TRIM(json_extract(${al}.props, '$.mail_produccion')), ''),
+  (SELECT m.email FROM (
+      SELECT json_extract(c.props, '$.email') AS email, x.is_primary AS principal, x.created_at AS desde
+        FROM associations x CROSS JOIN records c ON c.id = x.to_id
+        WHERE x.from_id = ${al}.id AND x.to_type = 'contact' AND c.archived = 0 AND c.object_type = 'contact'
+          AND COALESCE(json_extract(c.props, '$.email'), '') != ''
+      UNION ALL
+      SELECT json_extract(c.props, '$.email'), x.is_primary, x.created_at
+        FROM associations x CROSS JOIN records c ON c.id = x.from_id
+        WHERE x.to_id = ${al}.id AND x.from_type = 'contact' AND c.archived = 0 AND c.object_type = 'contact'
+          AND COALESCE(json_extract(c.props, '$.email'), '') != '') m
+    ORDER BY m.principal DESC, m.desde LIMIT 1),
+  NULLIF(TRIM(json_extract(${al}.props, '$.email')), ''))`;
+
+const MAIL_OK = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+// Cambia el «Mail para Producción» de la empresa de un proveedor o impresor (vacío lo saca). Desde la pantalla
+// «Proveedores e impresores» y el conector: Producción y administradores, aunque la empresa no sea suya (en la ficha
+// de la empresa vale el permiso de siempre).
+export async function guardarMailProduccion(db: D1Database, ctx: Ctx, companyId: unknown, mail: unknown) {
+  if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'El mail de los proveedores e impresores lo cambian las usuarias con perfil Producción y los administradores.');
+  const id = Number(companyId);
+  if (!Number.isFinite(id) || !(await db.prepare('SELECT 1 FROM produccion_opciones WHERE company_id = ? AND combinada_en IS NULL LIMIT 1').bind(id).first())) {
+    throw new HttpError(404, 'Esa empresa no es un proveedor ni un impresor de Producción.');
+  }
+  const m = String(mail ?? '').trim().toLowerCase();
+  if (m && !MAIL_OK.test(m)) throw new HttpError(400, `«${m}» no parece un mail.`);
+  await updateRecord(db, ctx, 'company', id, { mail_produccion: m || null }, { system: true, strict: false });
+  return (await listaOpciones(db)).opciones.filter((o) => o.company_id === id);
 }
 
 // ---------- El proveedor por el SKU ----------
@@ -408,7 +648,7 @@ export const prefijoSku = (sku: string | null | undefined) => {
 // Igual o, si la clave es larga, que empiece así («STOCKSUR SOCIEDAD ANONIMA», «XTRADEONLINE»).
 async function opcionesPorPrefijo(db: D1Database) {
   const ops = (await db.prepare(`SELECT o.option_id, o.nombre, r.name AS empresa FROM produccion_opciones o
-      LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = 'proveedor' ORDER BY o.orden`)
+      LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.campo = 'proveedor' AND o.combinada_en IS NULL ORDER BY o.orden`)
     .all<{ option_id: string; nombre: string; empresa: string | null }>()).results;
   const out = new Map<string, string>();
   for (const [pre, m] of Object.entries(PROVEEDOR_POR_SKU)) {
@@ -468,17 +708,42 @@ export async function completarProveedores(env: Env, b: Budget, opts: { max?: nu
 
 // ---------- Configuración: qué unidades se trabajan desde el CRM ----------
 
-export interface ProduccionConfig { unidades: string[] }
+// `replica_clickup`: si el Hub le escribe a ClickUp y lee de ClickUp (como hasta diciembre de 2026). Apagada, el Hub es la
+// fuente de Producción (produccionhub.ts): los cambios quedan solo acá, los PDV nuevos los arma el Hub con los productos
+// del pedido de Finnegans y la sincronización con ClickUp no corre. `hub_desde`: cuándo se apagó (los pedidos creados
+// desde entonces arman su PDV en el Hub; los anteriores ya tienen el suyo, el que vino de ClickUp).
+export interface ProduccionConfig { unidades: string[]; replica_clickup: boolean; hub_desde: string | null }
 export const UNIDADES_PEC = ['FORMAS SHOP', 'CORPORATE', 'NO ESTRÉS', 'MERCADO LIBRE'];
+// Lo que se ve en Producción sin elegir unidades (las pestañas «Todos» y «Míos», y el conector): Formas Shop, Corporate y
+// NoEstres, las que trabaja Producción en el Hub (pedido de Rodrigo del 10/12/2026). No depende de qué se edita ni de la
+// réplica: con la réplica apagada se editan todas, pero Mercado Libre se ve solo si se elige.
+export const UNIDADES_POR_DEFECTO = ['FORMAS SHOP', 'CORPORATE', 'NO ESTRÉS'];
 export async function produccionConfig(db: D1Database): Promise<ProduccionConfig> {
   const r = await db.prepare("SELECT value FROM settings WHERE key = 'produccion'").first<{ value: string }>();
-  try { const c = r ? JSON.parse(r.value) : null; if (c && Array.isArray(c.unidades)) return { unidades: c.unidades }; } catch { /* rota: la de siempre */ }
-  return { unidades: ['FORMAS SHOP'] };
+  try {
+    const c = r ? JSON.parse(r.value) : null;
+    // Sin réplica, todas las unidades se trabajan en el Hub (en ClickUp ya no se lee nada).
+    if (c && Array.isArray(c.unidades)) {
+      const replica_clickup = c.replica_clickup !== false;
+      return { unidades: replica_clickup ? c.unidades : [...UNIDADES_PEC], replica_clickup, hub_desde: c.hub_desde ?? null };
+    }
+  } catch { /* rota: la de siempre */ }
+  return { unidades: ['FORMAS SHOP'], replica_clickup: true, hub_desde: null };
 }
-export async function guardarProduccionConfig(db: D1Database, cfg: ProduccionConfig) {
-  const unidades = (cfg.unidades ?? []).map((u) => String(u).trim().toUpperCase()).filter((u) => UNIDADES_PEC.includes(u));
-  await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('produccion', ?)").bind(JSON.stringify({ unidades })).run();
-  return { unidades };
+// ¿El Hub sigue escribiéndole a ClickUp (y leyendo de ahí)?
+export const replicaClickup = async (db: D1Database) => (await produccionConfig(db)).replica_clickup;
+export async function guardarProduccionConfig(db: D1Database, cfg: Partial<ProduccionConfig>) {
+  const antes = await produccionConfig(db);
+  // Las unidades guardadas (no las de la réplica apagada, que son todas).
+  const guardadas = await db.prepare("SELECT json_extract(value, '$.unidades') AS u FROM settings WHERE key = 'produccion'").first<{ u: string | null }>();
+  const unidades = cfg.unidades === undefined ? (guardadas ? (lista(guardadas.u) as string[]).filter((u) => UNIDADES_PEC.includes(u)) : ['FORMAS SHOP'])
+    : (cfg.unidades ?? []).map((u) => String(u).trim().toUpperCase()).filter((u) => UNIDADES_PEC.includes(u));
+  const replica_clickup = typeof cfg.replica_clickup === 'boolean' ? cfg.replica_clickup : antes.replica_clickup;
+  // Al apagarla queda la fecha (desde ahí el Hub arma los PDV nuevos); al volver a prenderla se borra.
+  const hub_desde = replica_clickup ? null : antes.replica_clickup ? now() : antes.hub_desde ?? now();
+  const out: ProduccionConfig = { unidades, replica_clickup, hub_desde };
+  await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('produccion', ?)").bind(JSON.stringify(out)).run();
+  return produccionConfig(db);
 }
 // Producción (el perfil) y los administradores editan; los de «Solo mira», no.
 export const puedeEditarProduccion = (u: User) => u.role !== 'viewer' && (u.role === 'admin' || tienePerfil(u, 'produccion'));
@@ -531,7 +796,11 @@ export interface ArticuloVista {
   task_id: string; nombre: string; estado: string; cantidad: number | null; cantidad_controlada: number | null; cliente: string | null;
   proveedor: string | null; impresor: string | null; entrega_real: string | null; ingreso_proveedor: string | null; retiro_proveedor: string | null;
   egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; vence: string | null; asignados: number[]; etiquetas: string[]; url: string | null;
-  foto?: string | null;   // la foto del producto, la misma que en el pedido (fotosDeArticulos en productos.ts)
+  foto?: string | null;   // la foto del producto, la misma que en el pedido (fotosDeArticulos en productos.ts), o la propia del subartículo
+  de?: string;            // subartículo (pieza de un kit): el task_id del artículo del que cuelga
+  // Artículo genérico de Finnegans (genericos.ts): el SKU genérico. Su nombre sale de la descripción del renglón y se puede
+  // cambiar en el Hub; `sin_detalle` si sigue con el nombre genérico (el renglón no decía qué producto es).
+  generico?: TipoGenerico; sin_detalle?: true;
   logo?: string | null;   // cómo está el logo del producto: ok, textos, no_vectorial, sin_verificar o falta (logos.ts)
   proveedor_sku: string | null;   // el SKU, si el proveedor lo puso el CRM por el SKU y sigue ese (completarProveedores)
   sku?: string | null;             // el SKU del artículo, si puede llevar notas de producto (no los genéricos)
@@ -542,6 +811,12 @@ export interface ArticuloVista {
   grupo?: string | null;           // los talles del mismo producto comparten esta clave (vienen juntos, en el orden de los talles)
   kit?: { task_id: string; nombre: string } | null;   // si es una pieza de un kit desglosado: el artículo del kit (kitsDesglosados)
   piezas?: number;   // si es un kit con piezas: cuántas; su estado sale de ellas (estadoDeKit) y no se cambia a mano
+  np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (npproveedor.ts)
+  // Se sacó del pedido en Finnegans (cambiosFinnegans.ts): desde cuándo. Producción lo anula con un clic o lo mantiene.
+  quitado_fin?: string | null;
+  // Cambió la cantidad en Finnegans con el artículo ya arrancado (cambiosFinnegans.ts): la nueva. Producción la usa o mantiene.
+  cantidad_fin?: number | null;
+  estado_desde?: string | null;   // desde cuándo está en su estado, si se pidió (fechasDeEstado)
 }
 // Un producto con talles: el nombre sin el talle y lo que se tomó para el logo del producto entero (con el setup una sola
 // vez, aunque el STP lo prorratee en cada talle).
@@ -552,7 +827,20 @@ export interface PdvVista extends ArticuloVista {
   asignados_todos: number[]; articulos: ArticuloVista[];
   ocs?: OcRef[];   // todas las órdenes de compra del pedido (también las que no se pudieron atar a un producto)
   creado: string | null;   // fecha de creación del PDV, AAAA-MM-DD (SELECT_PDV)
+  evento: boolean;   // el pedido es un evento (tipo_de_pedido EVENTO, el mismo dato del «★ Evento» del Cronograma)
+  // Listo para avanzar (pedido de Rodrigo del 16/12/2026): el comercial pasó el pedido a «Listo para producción» y Producción
+  // todavía no movió ningún producto (todos siguen en «pdv» o «ingreso de pedido»). Deja de serlo cuando un producto pasa
+  // a otro estado; asignarse el PDV no alcanza. `listo_desde`: cuándo pasó a «Listo para producción» (o, si nació así, su
+  // alta), para el «hace 2 días» de la pantalla.
+  para_avanzar: boolean; listo_desde: string | null;
+  // El total de bultos del PDV (Rodrigo 16/12/2026: «que el PDV diga el total de bultos, sumado de todos los productos»):
+  // lo que sale al cliente (sus entregas) y lo que entra (ingresos y retiros), de cronograma_bultos. Sin nada, null.
+  bultos?: TotalBultos | null;
+  fotos_reales?: FotoRealPdv[];   // las «Foto real» que sacó el depósito a sus productos al salir o al entrar (deposito_foto)
+  mensajes?: MensajesPdv | null;   // cuántos mensajes tiene el pedido (mensajesDePedidos); sin ninguno, null
   grupos: Record<string, GrupoVista>;   // los productos con talles de sus artículos, por la clave del grupo
+  entregado_el?: string | null;   // «Entregado el» del pedido, si se pidió (fechasDeEstado)
+  nps?: string[];   // los NP del proveedor de sus artículos, sin repetir (npproveedor.ts)
 }
 
 export const lista = (s: string | null | undefined) => { try { const v = JSON.parse(s ?? '[]'); return Array.isArray(v) ? v : []; } catch { return []; } };
@@ -561,6 +849,9 @@ const articulo = (f: FilaDb): ArticuloVista => ({
   proveedor: f.proveedor, impresor: f.impresor, entrega_real: f.entrega_real, ingreso_proveedor: f.ingreso_proveedor, retiro_proveedor: f.retiro_proveedor,
   egreso_impresor: f.egreso_impresor, retiro_impresor: f.retiro_impresor, ingreso_impresor: f.ingreso_impresor, vence: f.vence, asignados: lista(f.asignados).map(Number), etiquetas: lista(f.etiquetas).map(String),
   url: f.url, proveedor_sku: f.proveedor && f.proveedor === f.proveedor_auto ? f.codigo : null, talle: f.talle ?? null, grupo: f.grupo_talle ?? null,
+  ...(articuloGenerico(f) ? { generico: tipoDeArticulo(f.codigo, f.nombre), ...(/GENERIC/i.test(f.nombre) ? { sin_detalle: true as const } : {}) } : {}),
+  ...(f.quitado_fin ? { quitado_fin: f.quitado_fin } : {}),
+  ...(f.cantidad_fin != null ? { cantidad_fin: f.cantidad_fin } : {}),
 });
 
 // Cuántos productos tiene y cuántos están listos: un producto con talles es uno solo, listo cuando lo están todos sus talles.
@@ -575,14 +866,23 @@ export function contarProductos(arts: Array<{ task_id: string; pdv_task?: string
 
 // Los artículos en el orden del PDV, con los talles de cada producto juntos (donde va el primero) y en el orden de los
 // talles (XS S M L XL…).
-function ordenarArticulos<T extends FilaDb>(arts: T[]) {
+//
+// Los subartículos (piezas de un kit, kit_task) van siempre justo debajo de su artículo, en el orden en que se crearon.
+// Antes se ubicaban con «el orden del kit + 0,5»: los artículos que nacen en el Hub tienen todos orden 0, así que las piezas
+// caían después de todos los artículos del PDV y parecían colgar del último (PDV 32074, Rodrigo 17/12/2026).
+export function ordenarArticulos<T extends Pick<FilaDb, 'task_id' | 'orden' | 'nombre' | 'grupo_talle' | 'talle' | 'kit_task'> & { creado?: string | null }>(arts: T[]) {
+  const ids = new Set(arts.map((a) => a.task_id));
+  const esPieza = (a: T) => !!a.kit_task && ids.has(a.kit_task);
   const pos = new Map<string, number>();
   for (const a of arts) if (a.grupo_talle) pos.set(a.grupo_talle, Math.min(pos.get(a.grupo_talle) ?? Infinity, a.orden));
-  const orden = new Map(arts.map((a) => [a.task_id, a.orden]));
-  // La pieza de un kit, justo debajo del artículo del kit (su orden en ClickUp es dentro del kit).
-  const p = (a: T): number => (a.grupo_talle ? pos.get(a.grupo_talle)! : a.kit_task && orden.has(a.kit_task) ? orden.get(a.kit_task)! + 0.5 + a.orden / 1e9 : a.orden);
-  return [...arts].sort((a, b) => p(a) - p(b) || (a.grupo_talle ?? '').localeCompare(b.grupo_talle ?? '')
+  const p = (a: T): number => (a.grupo_talle ? pos.get(a.grupo_talle)! : a.orden);
+  const arriba = arts.filter((a) => !esPieza(a)).sort((a, b) => p(a) - p(b) || (a.grupo_talle ?? '').localeCompare(b.grupo_talle ?? '')
     || compararTalles(talleCanonico(a.talle), talleCanonico(b.talle)) || a.orden - b.orden || a.nombre.localeCompare(b.nombre));
+  const piezas = new Map<string, T[]>();
+  for (const a of arts) if (esPieza(a)) piezas.set(a.kit_task!, [...(piezas.get(a.kit_task!) ?? []), a]);
+  for (const l of piezas.values()) l.sort((a, b) => a.orden - b.orden || (a.creado ?? '').localeCompare(b.creado ?? '')
+    || a.nombre.localeCompare(b.nombre, 'es', { numeric: true }) || a.task_id.localeCompare(b.task_id));
+  return arriba.flatMap((a) => [a, ...(piezas.get(a.task_id) ?? [])]);
 }
 
 // El estado del PDV: el de la combinación de sus artículos (como el estado del pedido). Si la producción todavía no
@@ -592,7 +892,12 @@ export function etapaPdv(pdvEstado: string, estados: string[], etapaPedido: stri
   return { etapa: auto ?? etapaPedido ?? null, auto: !!auto };
 }
 
-type FilaPdv = FilaDb & { pedido: string | null; owner_id: number | null; etapa_pedido: string | null; entrega_prometida: string | null; creado_pdv: string | null };
+// Listo para avanzar: el pedido está en «Listo para producción» y todos sus productos abiertos siguen sin arrancar.
+export function esParaAvanzar(etapaPedido: string | null, estadosVivos: string[]) {
+  return etapaPedido === ORDER_READY && estadosVivos.length > 0 && estadosVivos.every((e) => SIN_ARRANCAR.includes(e));
+}
+
+type FilaPdv = FilaDb & { pedido: string | null; owner_id: number | null; etapa_pedido: string | null; entrega_prometida: string | null; creado_pdv: string | null; tipo_pedido: string | null; listo_desde: string | null };
 function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: boolean,
   fotos: Map<string, string>, logos: Map<string, string> = new Map(), servicios: Set<string> = new Set(), notas: NotasArt = { skus: new Map(), resumen: new Map() },
   costos: Map<string, CostoLogo> = new Map(), ocs: Awaited<ReturnType<typeof ocsDePedidos>> = new Map(), orden: string[] = ESTADOS_PEC.map((e) => e.status)): PdvVista {
@@ -611,6 +916,7 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
   const todos = new Set<number>(lista(p.asignados).map(Number));
   for (const a of vivos) for (const x of lista(a.asignados)) todos.add(Number(x));
   const { listos, total } = contarProductos(vivos.filter((a) => !piezas.has(a.task_id)));
+  const sinTomar = esParaAvanzar(p.etapa_pedido, vivos.map((a) => a.estado));
   // Cada producto con talles: su nombre sin el talle y el costo del logo del producto entero.
   const grupos: Record<string, GrupoVista> = {};
   for (const a of ordenarArticulos(arts)) {
@@ -622,12 +928,15 @@ function armarPdv(p: FilaPdv, arts: FilaDb[], editables: string[], verCerrados: 
   const ocDe = (a: FilaDb) => ocsDeCodigo(ocs.get(p.record_id ?? -1), notas.skus.get(a.task_id));
   return {
     ...articulo(p), estado: ver(p.estado), npdv: p.npdv, unidad: p.unidad, vendedor: p.vendedor, record_id: p.record_id, pedido: p.pedido, owner_id: p.owner_id,
-    entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, etapa, etapa_auto: auto, editable: editables.includes(p.unidad ?? ''),
+    entrega_prometida: p.entrega_prometida, creado: p.creado_pdv, evento: String(p.tipo_pedido ?? '').toUpperCase() === 'EVENTO',
+    para_avanzar: sinTomar, listo_desde: sinTomar ? p.listo_desde ?? p.creado_pdv : null, etapa, etapa_auto: auto, editable: editables.includes(p.unidad ?? ''),
     listos, total, asignados_todos: [...todos], grupos,
     articulos: ordenarArticulos(visibles).map((a) => ({ ...articulo(a), estado: ver(a.estado), foto: fotos.get(a.task_id) ?? null,
       // El aviso del logo, solo mientras falta producirlo (ya listo, entregado o anulado no importa).
       logo: LISTOS.includes(a.estado) || CERRADOS.includes(a.estado) ? null : logos.get(a.task_id) ?? null, ...notasDe(notas, a.task_id),
       costo_logo: costos.get(a.task_id) ?? null, ...(piezas.has(a.task_id) ? { piezas: piezas.get(a.task_id)!.length } : {}),
+      // Subartículo creado desde otro artículo (pieza de un kit): se puede renombrar, borrar y ponerle foto (renombrarPieza…).
+      ...(a.kit_task && arts.some((x) => x.task_id === a.kit_task) ? { de: a.kit_task } : {}),
       // La pieza de un kit no tiene producto propio en el pedido: va con la OC del kit.
       ...(kits.has(a.task_id) ? { kit: kits.get(a.task_id), oc: ocDe(arts.find((x) => x.task_id === kits.get(a.task_id)!.task_id)!) } : { oc: ocDe(a) }) })),
     ocs: sinCodigos(ocs.get(p.record_id ?? -1)),
@@ -713,23 +1022,55 @@ function notasDe(n: NotasArt, taskId: string) {
 // La fecha de creación del PDV: la del pedido de venta en Finnegans (fecha_pedido, la misma de Inicio de Producción); si
 // todavía no la tiene, el alta de la tarea en ClickUp y, si el pedido no vino de ClickUp (que se dieron de alta todos
 // juntos el 2/11/2026), su alta en el CRM.
+const CREADO_PDV = `COALESCE(json_extract(r.props, '$.fecha_pedido'), p.creado, CASE WHEN r.source NOT LIKE 'clickup%' THEN substr(r.created_at, 1, 10) END)`;
+// «Listo para producción» (ORDER_READY de records.ts), escrito acá porque records.ts importa este archivo y la consulta
+// se arma al cargar el módulo.
+const LISTO_PRODUCCION = '3725360f-519b-4b18-a593-494d60a29c9f';
 const SELECT_PDV = `SELECT p.*, r.name AS pedido, r.owner_id, json_extract(r.props, '$.hs_pipeline_stage') AS etapa_pedido,
-    json_extract(r.props, '$.fecha_de_entrega') AS entrega_prometida,
-    COALESCE(json_extract(r.props, '$.fecha_pedido'), p.creado, CASE WHEN r.source NOT LIKE 'clickup%' THEN substr(r.created_at, 1, 10) END) AS creado_pdv
+    json_extract(r.props, '$.fecha_de_entrega') AS entrega_prometida, json_extract(r.props, '$.tipo_de_pedido') AS tipo_pedido,
+    ${CREADO_PDV} AS creado_pdv,
+    CASE WHEN json_extract(r.props, '$.hs_pipeline_stage') = '${LISTO_PRODUCCION}' THEN (SELECT MAX(c.changed_at) FROM changes c
+      WHERE c.record_id = r.id AND c.prop = 'hs_pipeline_stage' AND c.new_value = '${LISTO_PRODUCCION}') END AS listo_desde
   FROM produccion p LEFT JOIN records r ON r.id = p.record_id AND r.archived = 0`;
+const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
-export async function vistaProduccion(db: D1Database, user: User, q: { unidades?: string[]; cerrados?: boolean }) {
-  const cfg = await produccionConfig(db);
-  const unidades = q.unidades?.length ? q.unidades.map((u) => u.toUpperCase()) : cfg.unidades;
-  const desde = Date.now() - 30 * 86_400_000;
-  // Los PDV abiertos (con algún artículo que no está entregado ni anulado); con «ver entregados», también los de los
-  // últimos 30 días. Si el pedido del CRM se borró, el PDV no se ve (aunque la tarea siga en ClickUp); si se restaura, vuelve.
+// Desde cuándo está cada artículo en su estado (`estado_desde`) y cuándo se entregó el pedido (`entregado_el`), para el
+// tablero de Formas (formas-tablero): los días en «boceto pendiente» y las entregas de la semana. Solo si se pide
+// (`fechas_estado=1`): la pantalla no lo usa. Es el último paso a ese estado en produccion_cambios; los que no cambiaron
+// de estado desde que hay historial (noviembre de 2026) van con null.
+async function fechasDeEstado(db: D1Database, pdvs: FilaPdv[], arts: FilaDb[]) {
+  const pedidos = JSON.stringify([...new Set(pdvs.map((p) => p.record_id).filter((x) => x != null))]);
+  const [cambios, entregas] = await db.batch([
+    db.prepare(`SELECT task_id, despues, MAX(at) AS at FROM produccion_cambios
+      WHERE campo = 'estado' AND record_id IN (SELECT value FROM json_each(?)) GROUP BY task_id, despues`).bind(pedidos),
+    db.prepare(`SELECT id, substr(json_extract(props, '$.entregado_el'), 1, 10) AS dia FROM records WHERE id IN (SELECT value FROM json_each(?))`).bind(pedidos),
+  ]);
+  const at = new Map((cambios.results as Array<{ task_id: string; despues: string; at: string }>).map((c) => [`${c.task_id}|${c.despues}`, c.at]));
+  const dia = new Map((entregas.results as Array<{ id: number; dia: string | null }>).map((r) => [r.id, r.dia]));
+  // Con el estado guardado, no con el que se muestra («pendiente de anticipo» o el de un kit salen de otro lado).
+  const guardado = new Map(arts.map((a) => [a.task_id, a.estado]));
+  return (p: PdvVista): PdvVista => ({ ...p, entregado_el: (p.record_id != null && dia.get(p.record_id)) || null,
+    articulos: p.articulos.map((a) => ({ ...a, estado_desde: at.get(`${a.task_id}|${guardado.get(a.task_id)}`) ?? null })) });
+}
+
+export async function vistaProduccion(db: D1Database, user: User, q: { unidades?: string[]; cerrados?: boolean; creado_desde?: string; creado_hasta?: string; fechas_estado?: boolean }) {
+  const unidades = q.unidades?.length ? q.unidades.map((u) => u.toUpperCase()) : UNIDADES_POR_DEFECTO;
+  const desde = q.creado_desde && DIA.test(q.creado_desde) ? q.creado_desde : null;
+  const hasta = q.creado_hasta && DIA.test(q.creado_hasta) ? q.creado_hasta : null;
+  // Los PDV abiertos (con algún artículo que no está entregado ni anulado); con «ver entregados», también los cerrados
+  // creados entre `creado_desde` y `creado_hasta` (sin límites, todos), con la misma fecha de creación que se ve en la
+  // pantalla (pedido de Rodrigo del 10/12/2026; antes eran los tocados en los últimos 30 días). La pantalla filtra los
+  // abiertos por la creación. Si el pedido del CRM se borró, el PDV no se ve (aunque la tarea siga en ClickUp); si se restaura, vuelve.
+  // Lo que no depende de los PDV (configuración, estados, personas y opciones) se lee a la par de la lista: antes iba
+  // todo en fila, una consulta detrás de otra, y la tabla tardaba la suma (Rodrigo 18/12/2026: «a veces tarda mucho»).
+  const fijos = Promise.all([produccionConfig(db), estadosPec(db), referencias(db)]);
+  fijos.catch(() => undefined);   // si la lista falla, el error es ese (no un rechazo suelto de estas)
   const pdvs = (await db.prepare(`${SELECT_PDV} WHERE p.es_pdv = 1 AND COALESCE(p.unidad, '') IN (SELECT value FROM json_each(?1))
       AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id = p.record_id AND x.archived = 1)
       AND (EXISTS (SELECT 1 FROM produccion a WHERE a.pdv_task = p.task_id AND a.es_pdv = 0 AND a.estado NOT IN ('entregados', 'anulado'))
         OR (NOT EXISTS (SELECT 1 FROM produccion a WHERE a.pdv_task = p.task_id AND a.es_pdv = 0) AND p.estado NOT IN ('entregados', 'anulado'))
-        OR (?2 = 1 AND p.actualizado > ?3))`)
-    .bind(JSON.stringify(unidades), q.cerrados ? 1 : 0, desde).all<FilaPdv>()).results;
+        OR (?2 = 1 AND (?3 IS NULL OR ${CREADO_PDV} >= ?3) AND (?4 IS NULL OR ${CREADO_PDV} <= ?4)))`)
+    .bind(JSON.stringify(unidades), q.cerrados ? 1 : 0, desde, hasta).all<FilaPdv>()).results;
   // Los PDV que todavía no tienen los talles calculados (o con reglas viejas): antes de mostrarlos (tallesdb.ts).
   const viejos = pdvs.filter((p) => (p.talles_v ?? 0) < TALLES_VERSION).map((p) => p.task_id);
   if (viejos.length) await recalcularTallesPdvs(db, viejos);
@@ -739,19 +1080,27 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
   for (const a of arts) { const l = dePdv.get(a.pdv_task) ?? []; l.push(a); dePdv.set(a.pdv_task, l); }
   const pedidoDe = new Map(pdvs.map((p) => [p.task_id, p.record_id]));
   const conPedido = arts.map((a) => ({ ...a, record_id: a.record_id ?? pedidoDe.get(a.pdv_task) ?? null }));
-  const [fotos, logos, servicios, notas] = await Promise.all([fotosDeArticulos(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, pdvs.map((p) => p.record_id)),
-    notasDeArticulos(db, arts)]);
-  const [costos, ocs] = await Promise.all([costosDe(db, conPedido, notas), ocsDePedidos(db, pdvs.map((p) => p.record_id))]);
+  const tareas = pdvs.map((p) => p.task_id), pedidos = pdvs.map((p) => p.record_id);
+  // Todo lo que cuelga de los PDV y sus artículos, a la par (los costos esperan solo a las notas, que traen los SKU).
+  const notasP = notasDeArticulos(db, arts);
+  await cargarFichasGenericas(db, arts.map((a) => a.codigo));   // el tipo corto de los genéricos (genericos.ts)
+  const [fotos, logos, servicios, notas, costos, ocs, nps, totales, fotosReales, charlas, [cfg, estados, refs]] = await Promise.all([
+    fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, pedidos), notasP,
+    notasP.then((n) => costosDe(db, conPedido, n)), ocsDePedidos(db, pedidos), npsDe(db, conPedido), bultosDePdvs(db, tareas),
+    fotosRealesDePdvs(db, tareas), mensajesDePedidos(db, user, pedidos), fijos]);
   // Un PDV al que solo le queda abierto un servicio (o que es todo servicios) no tiene nada para producir: no se ve.
   const conTrabajo = (p: FilaDb) => {
     const suyos = dePdv.get(p.task_id) ?? [];
     if (q.cerrados || !suyos.some((a) => servicios.has(a.task_id))) return true;
     return suyos.some((a) => !servicios.has(a.task_id) && !CERRADOS.includes(a.estado));
   };
-  const orden = (await estadosPec(db)).map((e) => e.status);
-  const out = pdvs.filter(conTrabajo).map((p) => armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden))
+  const orden = estados.map((e) => e.status);
+  const desdeCuando = q.fechas_estado ? await fechasDeEstado(db, pdvs, arts) : null;
+  const out = pdvs.filter(conTrabajo).map((p) => ({ ...conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [],
+    mensajes: (p.record_id && charlas.get(p.record_id)) || null }))
+    .map((p) => (desdeCuando ? desdeCuando(p) : p))
     .sort((a, b) => (a.entrega_real ?? a.entrega_prometida ?? '9999').localeCompare(b.entrega_real ?? b.entrega_prometida ?? '9999') || Number(a.npdv) - Number(b.npdv));
-  return { pdvs: out, ...(await referencias(db)), config: cfg, unidades, puede_editar: puedeEditarProduccion(user) };
+  return { pdvs: out, ...refs, config: cfg, unidades, puede_editar: puedeEditarProduccion(user) };
 }
 
 // A quién se le asigna en Producción (pedido de Rodrigo del 17/11/2026): a las usuarias con perfil Producción que
@@ -771,12 +1120,12 @@ export async function referencias(db: D1Database) {
         CASE WHEN ${ES_PRODUCCION_SQL} THEN 1 ELSE 0 END AS produccion
       FROM clickup_personas cp LEFT JOIN users u ON u.id = cp.user_id AND u.deleted_at IS NULL ORDER BY nombre`),
     db.prepare(`SELECT o.campo, o.option_id, o.nombre, o.color, o.orden, o.company_id, r.name AS empresa
-      FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 ORDER BY o.campo, o.orden`),
+      FROM produccion_opciones o LEFT JOIN records r ON r.id = o.company_id AND r.archived = 0 WHERE o.combinada_en IS NULL ORDER BY o.campo, o.orden`),
   ]);
   return { personas: personas.results, opciones: opciones.results, estados: conAnticipo(await estadosPec(db)) };
 }
 
-async function pdvVista(db: D1Database, pdvTask: string) {
+export async function pdvVista(db: D1Database, pdvTask: string) {
   const cfg = await produccionConfig(db);
   const p = await db.prepare(`${SELECT_PDV} WHERE p.task_id = ?`).bind(pdvTask)
     .first<FilaPdv>();
@@ -784,15 +1133,26 @@ async function pdvVista(db: D1Database, pdvTask: string) {
   if ((p.talles_v ?? 0) < TALLES_VERSION) await recalcularTallesPdvs(db, [pdvTask]);
   const arts = (await db.prepare('SELECT * FROM produccion WHERE es_pdv = 0 AND pdv_task = ?').bind(pdvTask).all<FilaDb>()).results;
   const conPedido = arts.map((a) => ({ ...a, record_id: a.record_id ?? p.record_id }));
-  const [fotos, logos, servicios, notas] = await Promise.all([fotosDeArticulos(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, [p.record_id]),
-    notasDeArticulos(db, arts)]);
-  return armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
-    (await estadosPec(db)).map((e) => e.status));
+  const [fotos, logos, servicios, notas] = await Promise.all([fotosConPropias(db, conPedido), logosDeArticulos(db, conPedido), tareasServicio(db, [p.record_id]),
+    notasDeArticulos(db, arts), cargarFichasGenericas(db, arts.map((a) => a.codigo))]);
+  return conNp(armarPdv(p, arts, cfg.unidades, false, fotos, logos, servicios, notas, await costosDe(db, conPedido, notas), await ocsDePedidos(db, [p.record_id]),
+    (await estadosPec(db)).map((e) => e.status)), await npsDe(db, conPedido));
+}
+
+// El NP del proveedor de cada artículo (npproveedor.ts); en el PDV, los distintos de sus artículos.
+const npsDe = (db: D1Database, arts: Array<FilaDb & { record_id: number | null }>) =>
+  npDeArticulos(db, arts).catch((e) => { console.error('produccion: np', (e as Error).message); return new Map<string, string>(); });
+function conNp(p: PdvVista, nps: Map<string, string>): PdvVista {
+  const articulos = p.articulos.map((a) => ({ ...a, np: nps.get(a.task_id) ?? null }));
+  return { ...p, articulos, nps: npsDistintos(articulos.map((a) => a.np)) };
 }
 
 // ---------- Editar: se escribe en ClickUp y después en el CRM ----------
 
+// Con la réplica a ClickUp apagada (el Hub es la fuente), no se escribe nada allá: el cambio queda solo en el Hub.
+// Lo que nació en el Hub (id «hub-…») no está en ClickUp: tampoco se escribe.
 async function escribir(env: Env, method: string, path: string, body?: unknown) {
+  if (path.startsWith('/task/hub-') || !(await replicaClickup(env.DB))) return;
   if (!env.CLICKUP_TOKEN) throw new HttpError(503, 'Falta conectar ClickUp (CLICKUP_TOKEN).');
   const res = await fetch(API(env) + path, {
     method, headers: { Authorization: env.CLICKUP_TOKEN, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body),
@@ -806,7 +1166,9 @@ async function escribir(env: Env, method: string, path: string, body?: unknown) 
 // `libre`: desde el cronograma (cronograma.ts), que ya controló quién puede y vale para todas las unidades: Logística
 // mueve fechas y marca lo hecho también en los PDV que producción sigue trabajando en ClickUp. `sinRefrescar`: quien
 // llama relee el PDV una sola vez al final.
-export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo: string, valor: unknown, opts: { libre?: boolean; sinRefrescar?: boolean } = {}) {
+// `sinVista` (editar en lote): no relee el PDV para devolverlo; `sinArticulos`: reasignar el PDV no pasa sus artículos a las
+// mismas personas (en lote, cada artículo elegido se cambia aparte).
+export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo: string, valor: unknown, opts: { libre?: boolean; sinRefrescar?: boolean; sinVista?: boolean; sinArticulos?: boolean } = {}) {
   const db = env.DB;
   if (!opts.libre && !puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Producción la editan las usuarias con perfil Producción y los administradores.');
   if (!(EDITABLES as readonly string[]).includes(campo)) throw new HttpError(400, `No se puede editar «${campo}» desde el CRM.`);
@@ -819,6 +1181,13 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     throw new HttpError(409, `Los PDV de ${pdv?.unidad ?? fila.unidad ?? 'esta unidad'} todavía se trabajan en ClickUp. Desde el CRM se editan: ${cfg.unidades.join(', ') || 'ninguna unidad'}.`);
   }
   const c = campo as Editable;
+  // Con el pedido anulado (en Finnegans o por administración), sus artículos no vuelven a arrancar desde Producción.
+  if (!opts.libre && c === 'estado' && pdv?.record_id && !['anulado', 'anulada', 'cancelado'].includes(String(valor ?? '').toLowerCase().trim())) {
+    const etapa = await db.prepare("SELECT json_extract(props, '$.hs_pipeline_stage') AS e FROM records WHERE id = ?").bind(pdv.record_id).first<{ e: string | null }>();
+    if (etapa?.e === ORDER_ANULADO && await anuladoComoPedido(db, pdv.record_id)) {
+      throw new HttpError(409, 'Este pedido está anulado: no se le puede cambiar el estado a sus productos. Si no tenía que anularse, un administrador lo desanula desde el pedido.');
+    }
+  }
   const path = `/task/${encodeURIComponent(taskId)}`;
   let local: Record<string, unknown> = {};
   // El estado de un kit con piezas sale de ellas. Desde el cronograma (Logística marca lo hecho), pasa a sus piezas.
@@ -854,7 +1223,7 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     local = { asignados: JSON.stringify(nuevos) };
     // Reasignar el PDV pasa también sus artículos abiertos a las mismas personas (sin los servicios, que no se producen).
     // Cada artículo se puede cambiar aparte después.
-    if (fila.es_pdv) await reasignarArticulos(env, fila, nuevos);
+    if (fila.es_pdv && !opts.sinArticulos) await reasignarArticulos(env, fila, nuevos);
   } else if ((FECHAS as readonly string[]).includes(c)) {
     const v = valor == null ? '' : String(valor).slice(0, 10);
     if (v && !/^\d{4}-\d{2}-\d{2}$/.test(v)) throw new HttpError(400, 'La fecha tiene que ser AAAA-MM-DD.');
@@ -864,8 +1233,12 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
     local = { [c]: v || null };
   } else if (c === 'proveedor' || c === 'impresor') {
     const v = valor == null ? '' : String(valor);
-    if (v && !(await db.prepare('SELECT 1 FROM produccion_opciones WHERE campo = ? AND option_id = ?').bind(c, v).first())) {
-      throw new HttpError(400, `Esa opción no está en el desplegable ${CAMPOS[c].nombre} de ClickUp.`);
+    if (v && !(await db.prepare('SELECT 1 FROM produccion_opciones WHERE campo = ? AND option_id = ? AND combinada_en IS NULL').bind(c, v).first())) {
+      throw new HttpError(400, `Esa opción no está en la lista de ${c === 'proveedor' ? 'proveedores' : 'impresores'}.`);
+    }
+    // Una opción agregada en el Hub no existe en el desplegable de ClickUp: con la réplica prendida no se puede mandar allá.
+    if (v.startsWith('hub-') && !path.startsWith('/task/hub-') && (await replicaClickup(db))) {
+      throw new HttpError(409, `Ese ${c} se agregó en el Hub y no está en ClickUp: con la réplica prendida, elegí uno del desplegable de ClickUp.`);
     }
     if (v) await escribir(env, 'POST', `${path}/field/${CAMPOS[c].id}`, { value: v });
     else await escribir(env, 'DELETE', `${path}/field/${CAMPOS[c].id}`);
@@ -894,7 +1267,7 @@ export async function editarProduccion(env: Env, ctx: Ctx, taskId: string, campo
   if (!opts.sinRefrescar && (c === 'estado' || (c === 'entrega_real' && fila.es_pdv))) {
     await refrescarPdv(env, ctx, fila.pdv_task).catch((e) => console.error('produccion: refrescar', fila.pdv_task, (e as Error).message));
   }
-  return pdvVista(db, fila.pdv_task);
+  return opts.sinVista ? null : pdvVista(db, fila.pdv_task);
 }
 
 // Un producto con talles (talles.ts) se edita entero, desde su renglón: el mismo cambio en cada talle (cada uno es su
@@ -919,6 +1292,75 @@ export async function editarProduccionGrupo(env: Env, ctx: Ctx, tareas: unknown,
     ? `${fallas.length === 1 ? 'Un talle quedó' : `${fallas.length} talles quedaron`} como estaba${fallas.length === 1 ? '' : 'n'}: ${(fallas[0].reason as Error).message}`
     : null;
   return { pdv: await pdvVista(db, pdvTask), error };
+}
+
+// Editar en lote (pedido de Producción del 16/12/2026, como la barra «Selección: N tareas» de ClickUp): el mismo cambio
+// en varios artículos, de uno o de varios PDV. Cada uno pasa por editarProduccion, con los mismos permisos, validaciones e
+// historial que de a uno; los que no se pueden (otra unidad, un kit cuyo estado sale de sus piezas…) se informan con el
+// motivo y el resto queda cambiado.
+// `tareas`: artículos y/o PDV. Un PDV, en asignados y entrega real (sus campos propios), se cambia él también; con
+// `con_articulos` (por defecto sí; la pantalla manda los artículos que se ven y pone false) suma sus artículos abiertos.
+// `modo` (solo asignados): 'reemplazar' (default) deja a esas personas; 'sumar' las agrega y 'sacar' las quita, a cada
+// uno sobre los que ya tiene.
+export const LOTE_MAX = 300;
+const DEL_PDV: readonly string[] = ['asignados', 'entrega_real'];
+export async function editarProduccionLote(env: Env, ctx: Ctx, b: { tareas?: unknown; campo?: unknown; valor?: unknown; modo?: unknown; con_articulos?: unknown }) {
+  const db = env.DB;
+  if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Producción la editan las usuarias con perfil Producción y los administradores.');
+  const campo = String(b.campo ?? '');
+  if (!(EDITABLES as readonly string[]).includes(campo) || campo === 'cantidad_controlada') throw new HttpError(400, `No se puede cambiar «${campo}» en lote.`);
+  const modo = b.modo == null || b.modo === '' ? 'reemplazar' : String(b.modo);
+  if (!['reemplazar', 'sumar', 'sacar'].includes(modo) || (modo !== 'reemplazar' && campo !== 'asignados')) throw new HttpError(400, '`modo` (sumar o sacar) es solo para asignados.');
+  const ids = [...new Set((Array.isArray(b.tareas) ? b.tareas : []).map((t) => String(t ?? '').trim()).filter(Boolean))];
+  if (!ids.length) throw new HttpError(400, 'Elegí al menos un artículo o un PDV.');
+  if (ids.length > LOTE_MAX) throw new HttpError(400, `Son demasiados juntos: hasta ${LOTE_MAX} por vez.`);
+  type F = { task_id: string; pdv_task: string; es_pdv: number; nombre: string; estado: string; asignados: string | null; kit_task: string | null };
+  const sel = (sql: string, v: string[]) => db.prepare(`SELECT task_id, pdv_task, es_pdv, nombre, estado, asignados, kit_task FROM produccion WHERE ${sql} IN (SELECT value FROM json_each(?))`)
+    .bind(JSON.stringify(v)).all<F>().then((r) => r.results);
+  const elegidas = await sel('task_id', ids);
+  const fallas: Array<{ task_id: string; nombre: string | null; error: string }> = ids.filter((id) => !elegidas.some((f) => f.task_id === id))
+    .map((id) => ({ task_id: id, nombre: null, error: 'Ya no está en Producción: actualizá la pantalla.' }));
+  const pdvs = elegidas.filter((f) => f.es_pdv);
+  let arts = elegidas.filter((f) => !f.es_pdv);
+  if (pdvs.length && b.con_articulos !== false) {
+    const suyos = (await sel('pdv_task', pdvs.map((p) => p.task_id))).filter((f) => !f.es_pdv && !CERRADOS.includes(f.estado));
+    arts = [...arts, ...suyos.filter((f) => !arts.some((a) => a.task_id === f.task_id))];
+  }
+  // Un kit con piezas no cambia de estado a mano: sale de sus piezas (si están elegidas, se cambian ellas).
+  let objetivo = [...(DEL_PDV.includes(campo) ? pdvs : []), ...arts];
+  if (campo === 'estado') {
+    const conPiezas = new Set((await db.prepare('SELECT DISTINCT kit_task FROM produccion WHERE kit_task IN (SELECT value FROM json_each(?))')
+      .bind(JSON.stringify(arts.map((a) => a.task_id))).all<{ kit_task: string }>()).results.map((r) => r.kit_task));
+    for (const a of arts) if (conPiezas.has(a.task_id)) fallas.push({ task_id: a.task_id, nombre: a.nombre, error: 'Es un kit: su estado sale de sus piezas.' });
+    objetivo = objetivo.filter((a) => !conPiezas.has(a.task_id));
+  }
+  if (!objetivo.length && !fallas.length) throw new HttpError(400, pdvs.length ? 'Esos PDV no tienen artículos abiertos para cambiar.' : 'No hay nada para cambiar.');
+  const valorDe = (f: F) => {
+    if (campo !== 'asignados' || modo === 'reemplazar') return b.valor ?? null;
+    const quien = (Array.isArray(b.valor) ? b.valor : [b.valor]).map(Number).filter(Number.isFinite);
+    const antes = lista(f.asignados).map(Number);
+    return modo === 'sumar' ? [...new Set([...antes, ...quien])] : antes.filter((n) => !quien.includes(n));
+  };
+  // De a pocos a la vez (con la réplica prendida, cada uno escribe en ClickUp).
+  let cambiados = 0;
+  const errores: unknown[] = [];
+  for (let i = 0; i < objetivo.length; i += 6) {
+    const tanda = objetivo.slice(i, i + 6);
+    const res = await Promise.allSettled(tanda.map((f) => editarProduccion(env, ctx, f.task_id, campo, valorDe(f), { sinRefrescar: true, sinVista: true, sinArticulos: true })));
+    res.forEach((r, j) => {
+      if (r.status === 'fulfilled') { cambiados++; return; }
+      errores.push(r.reason);
+      fallas.push({ task_id: tanda[j].task_id, nombre: tanda[j].nombre, error: (r.reason as Error)?.message ?? String(r.reason) });
+    });
+  }
+  // Si no se pudo ninguno y todos por lo mismo (otra unidad, un valor que no va), el mismo error que con uno solo.
+  if (!cambiados && errores.length && errores.length === objetivo.length && fallas.every((f) => f.error === fallas[0].error)) throw errores[0];
+  const tocados = [...new Set(objetivo.map((f) => f.pdv_task))];
+  if (cambiados && (campo === 'estado' || campo === 'entrega_real')) {
+    for (const t of tocados) await refrescarPdv(env, ctx, t).catch((e) => console.error('produccion: refrescar', t, (e as Error).message));
+  }
+  const vistas = cambiados ? (await Promise.all(tocados.slice(0, 60).map((t) => pdvVista(db, t)))).filter(Boolean) : [];
+  return { cambiados, fallas, pdvs: vistas, cambiadas: objetivo.filter((f) => !fallas.some((x) => x.task_id === f.task_id)).map((f) => f.task_id) };
 }
 
 // «Agregar pieza» (kits desglosados, pedido de Rodrigo del 02/12/2026): Producción separa un kit que se compra entero en
@@ -953,7 +1395,100 @@ export async function agregarPieza(env: Env, ctx: Ctx, kitTask: string, nombre: 
   await sincronizarKit(env, kitTask);
   return { pdv: await pdvVista(db, kit.pdv_task) };
 }
+// ---------- Subartículos (Rodrigo 17/12/2026) ----------
+// Lo que Producción crea desde otro artículo («Agregar pieza»: kit_task) es suyo: se puede renombrar, borrar y ponerle
+// foto, desde el botón «Editar» debajo del nombre o desde Claude (produccionMcp.ts). Solo Producción y administradores,
+// y en las unidades que se editan desde el Hub. Los artículos que vienen del pedido no se tocan así.
+async function subarticulo(env: Env, ctx: Ctx, taskId: string, o: { generico?: boolean } = {}) {
+  if (!puedeEditarProduccion(ctx.user)) throw new HttpError(403, 'Los subartículos los editan las usuarias con perfil Producción y los administradores.');
+  const f = await env.DB.prepare('SELECT * FROM produccion WHERE task_id = ?').bind(taskId).first<FilaDb>();
+  if (!f) throw new HttpError(404, 'No está ese subartículo (puede que ya lo hayan borrado).');
+  if (f.es_pdv || (!f.kit_task && !(o.generico && articuloGenerico(f)))) {
+    throw new HttpError(400, o.generico ? 'Así se renombran los subartículos y los artículos genéricos. Los demás artículos del pedido toman el nombre de Finnegans.'
+      : 'Así se cambian solo los subartículos creados desde otro artículo. Los artículos del pedido vienen de Finnegans.');
+  }
+  const pdv = await env.DB.prepare('SELECT unidad FROM produccion WHERE task_id = ?').bind(f.pdv_task).first<{ unidad: string | null }>();
+  const cfg = await produccionConfig(env.DB);
+  if (!cfg.unidades.includes(pdv?.unidad ?? f.unidad ?? '')) {
+    throw new HttpError(409, `Los PDV de ${pdv?.unidad ?? f.unidad ?? 'esta unidad'} todavía se trabajan en ClickUp. Desde el Hub se editan: ${cfg.unidades.join(', ') || 'ninguna unidad'}.`);
+  }
+  return f;
+}
+
+// Un artículo genérico (SKU «_GE_» o todavía con el nombre de la ficha genérica): su nombre se puede cambiar en el Hub
+// (Rodrigo 21/12/2026), como en ClickUp, porque la ficha no dice qué producto es. Los subartículos no son genéricos.
+export const articuloGenerico = (f: Pick<FilaDb, 'es_pdv' | 'kit_task' | 'codigo' | 'nombre'>) => !f.es_pdv && !f.kit_task && (esGenerico(f.codigo) || /GENERIC/i.test(f.nombre));
+
+// Renombrar: un subartículo, o un artículo genérico del pedido (el nombre de Finnegans no sirve). Mismos permisos.
+export async function renombrarPieza(env: Env, ctx: Ctx, taskId: string, nombre: unknown) {
+  const f = await subarticulo(env, ctx, taskId, { generico: true });
+  const n = String(nombre ?? '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  if (!n) throw new HttpError(400, 'Falta el nombre del subartículo.');
+  if (n !== f.nombre) {
+    await escribir(env, 'PUT', `/task/${encodeURIComponent(taskId)}`, { name: n });
+    await env.DB.prepare('UPDATE produccion SET nombre = ?, leido_at = ? WHERE task_id = ?').bind(n, now(), taskId).run();
+  }
+  return { pdv: await pdvVista(env.DB, f.pdv_task) };
+}
+
+export async function borrarPieza(env: Env, ctx: Ctx, taskId: string) {
+  const f = await subarticulo(env, ctx, taskId);
+  await escribir(env, 'DELETE', `/task/${encodeURIComponent(taskId)}`);
+  const foto = await env.DB.prepare('SELECT r2_key FROM produccion_foto WHERE task_id = ?').bind(taskId).first<{ r2_key: string }>();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM produccion_foto WHERE task_id = ?').bind(taskId),
+    env.DB.prepare('DELETE FROM produccion WHERE task_id = ?').bind(taskId),
+  ]);
+  if (foto && env.DOCUMENTOS) await env.DOCUMENTOS.delete(foto.r2_key).catch(() => undefined);
+  await sincronizarKit(env, f.kit_task!);
+  return { pdv: await pdvVista(env.DB, f.pdv_task), borrado: f.nombre };
+}
+
+const FOTO_MAX = 5 * 1024 * 1024;
+const FOTO_TIPOS = ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'image/heic', 'image/heif'];
+// La foto del subartículo (una; otra la reemplaza). Sin archivo, la saca.
+export async function fotoPieza(env: Env, ctx: Ctx, taskId: string, archivo: File | null) {
+  const f = await subarticulo(env, ctx, taskId);
+  if (!env.DOCUMENTOS) throw new HttpError(503, 'Falta el almacenamiento de archivos (R2, binding DOCUMENTOS).');
+  const antes = await env.DB.prepare('SELECT r2_key FROM produccion_foto WHERE task_id = ?').bind(taskId).first<{ r2_key: string }>();
+  if (!archivo) {
+    await env.DB.prepare('DELETE FROM produccion_foto WHERE task_id = ?').bind(taskId).run();
+  } else {
+    const tipo = (archivo.type || '').toLowerCase();
+    if (!FOTO_TIPOS.includes(tipo)) throw new HttpError(400, 'La foto va como imagen (JPG, PNG, WebP, GIF o HEIC).');
+    if (archivo.size > FOTO_MAX) throw new HttpError(400, 'La foto pesa más de 5 MB: achicala y probá de nuevo.');
+    if (!archivo.size) throw new HttpError(400, 'La foto está vacía.');
+    const key = `produccion/fotos/${taskId}/${crypto.randomUUID()}`;
+    await env.DOCUMENTOS.put(key, await archivo.arrayBuffer(), { httpMetadata: { contentType: tipo } });
+    await env.DB.prepare(`INSERT INTO produccion_foto (task_id, r2_key, mime, user_id, at) VALUES (?1, ?2, ?3, ?4, ?5)
+        ON CONFLICT(task_id) DO UPDATE SET r2_key = ?2, mime = ?3, user_id = ?4, at = ?5`).bind(taskId, key, tipo, ctx.user.id, now()).run();
+  }
+  if (antes) await env.DOCUMENTOS.delete(antes.r2_key).catch(() => undefined);
+  return { pdv: await pdvVista(env.DB, f.pdv_task) };
+}
+
+// La foto, para quien ve Producción (la ruta ya pide sesión).
+export async function servirFotoPieza(env: Env, taskId: string) {
+  const f = await env.DB.prepare('SELECT r2_key, mime FROM produccion_foto WHERE task_id = ?').bind(taskId).first<{ r2_key: string; mime: string }>();
+  const obj = f && env.DOCUMENTOS ? await env.DOCUMENTOS.get(f.r2_key) : null;
+  if (!f || !obj) throw new HttpError(404, 'Ese subartículo no tiene foto.');
+  return new Response(obj.body, { headers: { 'content-type': f.mime, 'cache-control': 'private, max-age=86400', 'x-content-type-options': 'nosniff' } });
+}
+
+// Las fotos de los artículos: la del producto del pedido y, si el subartículo tiene una propia, esa (también en el
+// Cronograma y en la ficha del pedido).
+export async function fotosConPropias(db: D1Database, arts: Parameters<typeof fotosDeArticulos>[1]) {
+  const [fotos, propias] = await Promise.all([fotosDeArticulos(db, arts), arts.length
+    ? db.prepare('SELECT task_id, at FROM produccion_foto WHERE task_id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(arts.map((a) => a.task_id)))
+      .all<{ task_id: string; at: string }>().then((r) => r.results).catch(() => [])
+    : Promise.resolve([])]);
+  for (const f of propias) fotos.set(f.task_id, `/api/produccion/${encodeURIComponent(f.task_id)}/foto?v=${encodeURIComponent(f.at)}`);
+  return fotos;
+}
+
 async function crear(env: Env, path: string, body: unknown): Promise<CuTask> {
+  // Sin réplica a ClickUp, la pieza nace en el Hub, con su id propio y los mismos datos.
+  if (!(await replicaClickup(env.DB))) return tareaDelHub(body as TareaNueva);
   if (!env.CLICKUP_TOKEN) throw new HttpError(503, 'Falta conectar ClickUp (CLICKUP_TOKEN).');
   const res = await fetch(API(env) + path, { method: 'POST', headers: { Authorization: env.CLICKUP_TOKEN, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const j = (await res.json().catch(() => null)) as (CuTask & { err?: string }) | null;
@@ -986,6 +1521,8 @@ async function reasignarArticulos(env: Env, pdv: FilaDb, nuevos: number[]) {
 }
 
 export async function refrescarPdv(env: Env, ctx: Ctx, pdvTask: string) {
+  // El Hub es la fuente: la etapa del pedido sale de lo que ya está acá, sin leer ClickUp (produccionhub.ts).
+  if (!(await replicaClickup(env.DB))) { await etapaDesdeProduccion(env, ctx, pdvTask); return; }
   const b = Budget.of(env);
   const t = await cu<CuTask>(env, `/task/${encodeURIComponent(pdvTask)}`, { include_subtasks: 'true' }, b);
   await guardarTareas(env.DB, [t, ...(await articulosDePdv(env, t, b))]);
@@ -1054,3 +1591,70 @@ export const PRODUCCION_TARJETA_SQL = `,
         AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')} AND ${NO_KIT('pr')})
       - (SELECT COUNT(DISTINCT ${PRODUCTO_SQL('pr')}) FROM produccion pr WHERE pr.record_id = r.id AND pr.es_pdv = 0 AND pr.estado NOT IN ('anulado', 'anulada', 'cancelado')
         AND pr.estado NOT IN ('listo para entergar', 'listo para entregar', 'entregados') AND pr.task_id NOT IN ${TAREAS_SERVICIO_SQL('r.id')} AND ${NO_KIT('pr')}) AS prod_listos`;
+
+// ---------- Cuántos mensajes tiene cada pedido (Rodrigo 17/12/2026: «el iconito con la cantidad, como ClickUp») ----------
+// Para ver de un vistazo los PDV con más discusión. Cuenta los mensajes que escribió la gente en el pedido, sin los borrados:
+// los de su conversación (la pestaña «Todos») y, solo para el equipo interno (Producción, Logística, Depósito y admin), los
+// del chat «🔒 Interno». A quien no es del equipo no se le cuentan los internos (ni se le dice que hay), y la conversación
+// solo se cuenta en los pedidos que puede ver (visibleSql), como al abrirlos. Los cambios de estado y los avisos
+// automáticos no son mensajes: no suman.
+export interface MensajesPdv { total: number; conversacion: number; interno: number; ultimo: string }
+export async function mensajesDePedidos(db: D1Database, user: User, ids: Array<number | null>): Promise<Map<number, MensajesPdv>> {
+  const out = new Map<number, MensajesPdv>();
+  const lista = [...new Set(ids.filter((n): n is number => Number.isInteger(n) && (n as number) > 0))];
+  if (!lista.length) return out;
+  const eq = equipoInterno(user);
+  const { results } = await db.prepare(`SELECT m.record_id, SUM(CASE WHEN COALESCE(m.interno, 0) = 0 THEN 1 ELSE 0 END) AS conversacion,
+      SUM(CASE WHEN m.interno = 1 THEN 1 ELSE 0 END) AS interno, MAX(m.created_at) AS ultimo
+    FROM mensajes m JOIN records r ON r.id = m.record_id AND r.archived = 0
+    WHERE m.record_id IN (SELECT value FROM json_each(?1)) AND m.borrado_at IS NULL ${eq ? '' : 'AND COALESCE(m.interno, 0) = 0'} AND ${visibleSql('r', user)}
+    GROUP BY m.record_id`).bind(JSON.stringify(lista)).all<{ record_id: number; conversacion: number; interno: number; ultimo: string }>();
+  for (const r of results) {
+    const total = (r.conversacion ?? 0) + (r.interno ?? 0);
+    if (total) out.set(r.record_id, { total, conversacion: r.conversacion ?? 0, interno: r.interno ?? 0, ultimo: r.ultimo });
+  }
+  return out;
+}
+
+// ---------- Las «Foto real» del depósito de cada PDV (Rodrigo 16/12/2026) ----------
+// Una por producto al salir y al entrar (deposito_foto, en el movimiento «tarea:tipo»). La imagen se ve por /deposito/adjuntos.
+export interface FotoRealPdv { adjunto_id: number; producto: string; sentido: 'sale' | 'entra'; at: string }
+export async function fotosRealesDePdvs(db: D1Database, pdvTasks: string[]): Promise<Map<string, FotoRealPdv[]>> {
+  const out = new Map<string, FotoRealPdv[]>();
+  if (!pdvTasks.length) return out;
+  const { results } = await db.prepare(`SELECT p.pdv_task, p.nombre, f.mov_id, f.adjunto_id, f.at FROM deposito_foto f
+      JOIN produccion p ON p.task_id = substr(f.mov_id, 1, instr(f.mov_id, ':') - 1)
+      WHERE p.pdv_task IN (SELECT value FROM json_each(?)) ORDER BY f.at`).bind(JSON.stringify(pdvTasks))
+    .all<{ pdv_task: string; nombre: string; mov_id: string; adjunto_id: number; at: string }>();
+  for (const r of results) {
+    const tipo = r.mov_id.split(':')[1]?.split('@')[0] ?? '';
+    const l = out.get(r.pdv_task) ?? [];
+    l.push({ adjunto_id: r.adjunto_id, producto: r.nombre, sentido: tipo === 'entrega' || tipo === 'egreso' ? 'sale' : 'entra', at: r.at });
+    out.set(r.pdv_task, l);
+  }
+  return out;
+}
+
+// ---------- El total de bultos de cada PDV ----------
+// Los bultos se anotan por tarjeta del Cronograma (cronograma_bultos, en el primer movimiento de la tarjeta: «tarea:tipo»).
+// Por PDV se suman: lo que sale (entregas al cliente) y lo que entra (ingresos y retiros, de proveedores e impresores).
+// Lo que va al impresor (egreso) no cuenta: vuelve después.
+export interface TotalBultos { sale: { c40: number; c60: number; otros: number } | null; entra: { c40: number; c60: number; otros: number } | null }
+export async function bultosDePdvs(db: D1Database, pdvTasks: string[]): Promise<Map<string, TotalBultos>> {
+  const out = new Map<string, TotalBultos>();
+  if (!pdvTasks.length) return out;
+  const { results } = await db.prepare(`SELECT p.pdv_task, b.clave, b.c40, b.c60, b.otros FROM cronograma_bultos b
+      JOIN produccion p ON p.task_id = substr(b.clave, 1, instr(b.clave, ':') - 1)
+      WHERE b.clave NOT LIKE 'enc:%' AND p.pdv_task IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(pdvTasks))
+    .all<{ pdv_task: string; clave: string; c40: number; c60: number; otros: number }>();
+  for (const r of results) {
+    const tipo = r.clave.split(':')[1]?.split('@')[0] ?? '';
+    const lado = tipo === 'entrega' ? 'sale' : tipo === 'egreso' ? null : 'entra';
+    if (!lado) continue;
+    const t = out.get(r.pdv_task) ?? { sale: null, entra: null };
+    const a = t[lado] ?? { c40: 0, c60: 0, otros: 0 };
+    t[lado] = { c40: a.c40 + r.c40, c60: a.c60 + r.c60, otros: a.otros + r.otros };
+    out.set(r.pdv_task, t);
+  }
+  return out;
+}

@@ -1,0 +1,187 @@
+import type { Ctx, Env } from './env';
+import { HttpError } from './env';
+import { llamarApi, type Exec } from './mcpPuente';
+
+// Pedidos y Facturación desde Claude (PR 1 del plan «todo el Hub desde Claude», 04/12/2026). Todo pasa por las rutas de
+// la pantalla (mcpPuente.ts), así que valen los mismos perfiles y validaciones: Ventas solo sus pedidos (o los asociados a
+// lo suyo), Marketing los pedidos solo los mira, pedir una factura según «puede pedir facturas» (facturacion.ts).
+// Aprobar la emisión queda en la pantalla, con la sesión de una persona con «Aprueba facturas» (docs/FACTURACION.md).
+
+interface Tool {
+  name: string; description: string; inputSchema: Record<string, unknown>; readOnly?: boolean;
+  run: (args: Record<string, any>, ctx: Ctx, env: Env, base: string, exec?: Exec) => Promise<unknown>;
+}
+
+const ID = { type: 'integer', description: 'id del pedido (search_records con object_type order).' };
+const PARTES = ['productos', 'razon_social', 'direcciones', 'archivos', 'facturacion', 'np_proveedor'] as const;
+
+export const PEDIDOS_TOOLS: Tool[] = [
+  {
+    name: 'pedido_detalle',
+    description: 'Lo que muestra la ficha de un pedido además de sus propiedades (para eso, get_record): productos (de Finnegans o, si no tiene renglones, '
+      + 'los artículos de ClickUp; `status` es el estado de Producción del Hub, y los artículos de Producción que no están en Finnegans, entregados incluidos, vienen con `sin_renglon: true` y sin precio; si además traen `quitado_fin`, se sacaron del pedido en Finnegans y Producción todavía no los anuló: produccion_quitado_finnegans; un producto con `generico` ({ sku, tipo, color }) tiene SKU genérico: `name` es la descripción del renglón de Finnegans, donde la vendedora escribe el producto real), razón social con la que se factura, direcciones de entrega con el reparto de productos, archivos (factura, remitos, OC; en la factura, `pdf.estado` dice si el PDF está listo, en_camino o no_llego, con el motivo: factura_pdf lo vuelve a buscar) '
+      + 'y el recuadro Facturación (solicitud, preguntas del agente, propuesta y factura emitida) y el NP del proveedor (general y por producto). `partes` elige cuáles (default: todas).',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { id: ID, partes: { type: 'array', items: { type: 'string', enum: [...PARTES] } } }, required: ['id'] },
+    run: async (a, ctx, env, base, exec) => {
+      const id = Number(a.id);
+      const partes: string[] = Array.isArray(a.partes) && a.partes.length ? a.partes : [...PARTES];
+      const rutas: Record<string, string> = {
+        productos: `/records/order/${id}/products`, razon_social: `/records/order/${id}/razon-social`, direcciones: `/records/order/${id}/direcciones`,
+        archivos: `/records/order/${id}/files`, facturacion: `/records/order/${id}/facturacion`, np_proveedor: `/records/order/${id}/np`,
+      };
+      const out: Record<string, unknown> = { id, url: `${base}/orders/${id}` };
+      // La primera parte va sola: si el pedido no existe o no lo puede ver, el error es uno solo (el de la pantalla).
+      const [primera, ...resto] = partes.filter((p) => rutas[p]);
+      if (!primera) throw new HttpError(400, `partes: ${PARTES.join(', ')}.`);
+      out[primera] = await llamarApi(env, ctx, exec, 'GET', rutas[primera]);
+      for (const p of resto) {
+        try { out[p] = await llamarApi(env, ctx, exec, 'GET', rutas[p]); } catch (e) { out[p] = { error: (e as Error).message }; }
+      }
+      if (Array.isArray(out.archivos)) out.archivos = (out.archivos as Array<{ id: number }>).map((f) => ({ ...f, url: `${base}/api/files/${f.id}` }));
+      return out;
+    },
+  },
+  {
+    name: 'negocio_pdv_pedidos',
+    description: 'Para cargar el N° de PDV de un negocio (pdv_finnegans, el que pide «Pasos operativos» y, en Corporate, «Cierre ganado»): busca entre los pedidos '
+      + 'de venta que ya están en el Hub, como el campo de la pantalla, para elegir el número exacto y no tipearlo. `buscar`: el número (o el principio: «308» '
+      + 'trae 30812, 30867…) o el cliente. `negocio`: id del negocio; sin `buscar`, trae los pedidos recientes de sus empresas que todavía no tienen negocio. '
+      + 'Cada pedido trae `pdv`, `cliente`, `monto`, `moneda`, `fecha`, `unidad`, `anulado`, `negocio` (si ya está en uno: un pedido va en un solo negocio) y '
+      + '`otra_unidad` (de otra unidad que el negocio: no se asociaría). `exacto`: el pedido con ese número, si está. Mostrale la lista a la persona y, con el '
+      + 'elegido, update_record del negocio con { pdv_finnegans: pdv } (lo asocia con el pedido). Si no está en el Hub: `traer: true` trae los pedidos nuevos '
+      + 'de Finnegans (lo puede el lado comercial y Producción; para todos juntos, una vez cada 2 minutos) y vuelve a buscar; o se guarda el número igual y '
+      + 'el pedido se asocia solo cuando llega. Ve los mismos pedidos que la lista de Pedidos de cada uno; Marketing no ve pedidos.',
+    inputSchema: { type: 'object', properties: {
+      buscar: { type: 'string', description: 'Número de PDV (o su principio) o cliente.' },
+      negocio: { type: 'integer', description: 'id del negocio (para los sugeridos y para avisar si el pedido es de otra unidad).' },
+      traer: { type: 'boolean', description: 'true: antes de buscar, trae los pedidos nuevos de Finnegans.' },
+    } },
+    run: async (a, ctx, env, _base, exec) => {
+      const traido = a.traer ? await llamarApi(env, ctx, exec, 'POST', '/negocios/pdv-pedidos/traer', { body: {} }) : undefined;
+      const qs = new URLSearchParams();
+      if (a.buscar) qs.set('q', String(a.buscar));
+      if (a.negocio) qs.set('deal', String(Number(a.negocio)));
+      const r = await llamarApi(env, ctx, exec, 'GET', `/negocios/pdv-pedidos?${qs}`);
+      return traido ? { ...r, traido } : r;
+    },
+  },
+  {
+    name: 'negocio_datos_para_facturar',
+    description: 'Datos para facturar de un negocio: lo que falta y lo que conviene saber antes de que llegue a administración (lo mismo que avisa la ficha del negocio).',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { id: { type: 'integer', description: 'id del negocio.' } }, required: ['id'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', `/records/deal/${Number(a.id)}/facturar`),
+  },
+  {
+    name: 'facturar_pedido',
+    description: 'Facturación de un pedido desde el Hub, del lado de las personas (el agente usa las herramientas facturacion_*). accion: '
+      + 'pedir (pide la factura de un pedido; `nota` opcional para el agente), responder (contesta la pregunta abierta del agente, `texto`), '
+      + 'pedir_cambios (sobre una propuesta, `texto` con qué cambiar), urgente (pide que el agente corra ya), cancelar (`texto` con el motivo, opcional) '
+      + 'o mail_enviado (en una factura emitida cuyo mail figura sin enviar, confirma que ya salió; `texto` opcional con a quién o cómo; saca la marca «Mail sin enviar»). '
+      + 'Para pedir: `pedido` es el id del pedido; para lo demás, `solicitud` es el id de la solicitud (pedido_detalle → facturacion). '
+      + 'aprobar (emite la factura: solo quien tiene «Aprueba facturas»; `huella` de la propuesta vigente, la de pedido_detalle → facturacion → actual.huella, '
+      + 'y `enviar_mail` (por defecto sí). Antes de aprobar mostrale a la persona la tabla de la propuesta (comprobante, cliente, total, avisos) y aprobá '
+      + 'solo con su OK: emitir una factura con CAE no se deshace. Si la propuesta cambió, la huella no coincide y no se aprueba.)',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        accion: { type: 'string', enum: ['pedir', 'responder', 'pedir_cambios', 'urgente', 'cancelar', 'aprobar', 'mail_enviado'] },
+        pedido: { type: 'integer' }, solicitud: { type: 'integer' }, nota: { type: 'string' }, texto: { type: 'string' },
+        huella: { type: 'string' }, enviar_mail: { type: 'boolean' },
+      },
+      required: ['accion'],
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      if (a.accion === 'pedir') {
+        if (a.pedido == null) throw new HttpError(400, 'Falta `pedido` (id del pedido).');
+        return llamarApi(env, ctx, exec, 'POST', `/records/order/${Number(a.pedido)}/facturacion`, { body: { nota: a.nota } });
+      }
+      const ruta = { responder: 'responder', pedir_cambios: 'cambios', urgente: 'urgente', cancelar: 'cancelar', aprobar: 'aprobar', mail_enviado: 'mail-enviado' }[String(a.accion)];
+      if (!ruta) throw new HttpError(400, 'accion: pedir, responder, pedir_cambios, urgente, cancelar, aprobar o mail_enviado.');
+      if (a.solicitud == null) throw new HttpError(400, 'Falta `solicitud` (id de la solicitud de facturación; está en pedido_detalle → facturacion).');
+      if (ruta === 'aprobar') {
+        if (!a.huella) throw new HttpError(400, 'Falta `huella` (pedido_detalle → facturacion → actual.huella): es lo que asegura que se aprueba la propuesta que viste.');
+        return llamarApi(env, ctx, exec, 'POST', `/facturaciones/${Number(a.solicitud)}/aprobar`, { body: { huella: a.huella, enviar_mail: a.enviar_mail !== false } });
+      }
+      return llamarApi(env, ctx, exec, 'POST', `/facturaciones/${Number(a.solicitud)}/${ruta}`, { body: ruta === 'urgente' ? {} : { texto: a.texto } });
+    },
+  },
+  {
+    name: 'razon_social_pedido',
+    description: 'Resuelve la razón social de un pedido que vino de Finnegans sin empresa en el CRM. accion: asignar (a una empresa existente, `company_id`), '
+      + 'crear (crea la empresa con la razón social de Finnegans) o crear_con_nombre (crea la empresa con `name`).',
+    inputSchema: {
+      type: 'object',
+      properties: { id: ID, accion: { type: 'string', enum: ['asignar', 'crear', 'crear_con_nombre'] }, company_id: { type: 'integer' }, name: { type: 'string' } },
+      required: ['id', 'accion'],
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/records/order/${Number(a.id)}/razon-social`, { body: { accion: a.accion, company_id: a.company_id, name: a.name } }),
+  },
+  {
+    name: 'direcciones_pedido',
+    description: 'Guarda las direcciones de entrega de un pedido y cuánto de cada producto va a cada una. Reemplaza todas de una vez (o queda todo, o no cambia nada): '
+      + 'leé antes pedido_detalle → direcciones y mandá la lista completa. Cada dirección: {id (si ya existía), direccion, detalle, observaciones, nombre, '
+      + 'retira (base de Formas si el cliente retira)}. cantidades: [{direccion: posición en la lista (desde 0), clave: la del producto, cantidad}]. '
+      + 'Las direcciones escritas a mano no se validan con Google Maps.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: ID,
+        direcciones: { type: 'array', items: { type: 'object' } },
+        cantidades: { type: 'array', items: { type: 'object', properties: { direccion: { type: 'integer' }, clave: { type: 'string' }, cantidad: { type: 'number' } } } },
+      },
+      required: ['id', 'direcciones'],
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/direcciones`, { body: { direcciones: a.direcciones, cantidades: a.cantidades } }),
+  },
+  {
+    name: 'pedido_producto_tipo',
+    description: 'Cambia el tipo de un renglón de un pedido: «servicio» (un cobro: envío, setup, un adicional; no se produce, no lleva logo ni boceto y '
+      + 'no cuenta en Producción, pero suma y se factura) o «producto» (mercadería que se produce y se entrega). Es el «⋯ → Pasar a servicio / Pasar a producto» '
+      + 'de cada producto del pedido. Vale para ese código en ese pedido. Solo administradores. `code`: el código del renglón (pedido_detalle → productos).',
+    inputSchema: {
+      type: 'object',
+      properties: { id: ID, code: { type: 'string' }, tipo: { type: 'string', enum: ['servicio', 'producto'] } },
+      required: ['id', 'code', 'tipo'],
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/products/tipo`, { body: { code: a.code, tipo: a.tipo } }),
+  },
+  {
+    name: 'pedido_np_proveedor',
+    description: 'Carga el NP del proveedor de un pedido: el número de pedido o de retiro que da el proveedor, para que Producción, Logística y Depósito '
+      + 'sepan qué pedido ir a buscar (lo ven en Producción, en el Cronograma y en Hoy en el depósito). Es el «+ NP proveedor» de los productos del pedido. '
+      + '`general`: el de todo el pedido (vale para todos los productos). `productos`: {clave: NP} para un producto que viene de otro proveedor; le gana al '
+      + 'general. La clave es el código del renglón (o su nombre si no tiene código; pedido_detalle → productos); en una prenda con talles, mandá el '
+      + 'código de cada talle. Lo que no se manda queda como está; null o "" lo saca (un producto sin el suyo vuelve a usar el general). '
+      + 'Lo carga quien puede escribir en el pedido, menos Marketing, Depósito y «Solo mira». Para verlo: pedido_detalle con partes [np_proveedor].',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: ID,
+        general: { type: ['string', 'null'] },
+        productos: { type: 'object', additionalProperties: { type: ['string', 'null'] } },
+      },
+      required: ['id'],
+    },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'PUT', `/records/order/${Number(a.id)}/np`,
+      { body: { ...(a.general !== undefined ? { general: a.general } : {}), ...(a.productos != null ? { productos: a.productos } : {}) } }),
+  },
+  {
+    name: 'factura_pdf',
+    description: 'Vuelve a buscar en Finnegans el PDF de la factura de un pedido cuando no llegó (el botón «Volver a buscar» de la ficha). Solo lee de Finnegans: '
+      + 'no emite ni cambia nada. Tarda unos 3 minutos; después, pedido_detalle con partes archivos dice si está (pdf.estado: listo). Una vez cada 5 minutos por factura.',
+    inputSchema: { type: 'object', properties: { id: ID, file_id: { type: 'integer', description: 'Una factura sola (el id del archivo en pedido_detalle). Sin esto, todas las del pedido a las que les falta el PDF.' } }, required: ['id'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', `/records/order/${Number(a.id)}/factura-pdf`, { body: a.file_id ? { file_id: Number(a.file_id) } : {} }),
+  },
+  {
+    name: 'pedido_sincronizar',
+    description: 'Sincroniza ahora un pedido con Finnegans (el botón «Sincronizar ahora» del Cronograma y de la ficha): trae solo ese pedido y dice si está pago '
+      + '(pago.v: ok = pagó, parcial = pagó una parte, no = no pagó nada), con saldo, cobrado, por facturar y total sin IVA, facturas nuevas y remito. '
+      + 'Si el pedido está anulado en Finnegans, lo anula también en el Hub con sus productos y contesta que quedó anulado. '
+      + 'Sin esto, esos datos se actualizan solos una vez por hora en horario de trabajo. Un pedido se puede sincronizar una vez cada 5 minutos '
+      + '(y entre todos hasta 30 por hora: Finnegans cobra por consulta). Con `solo_ver: true` dice la última sincronización sin consultar Finnegans.',
+    inputSchema: { type: 'object', properties: { id: ID, solo_ver: { type: 'boolean' } }, required: ['id'] },
+    run: (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, a.solo_ver ? 'GET' : 'POST', `/records/order/${Number(a.id)}/sincronizar`, a.solo_ver ? {} : { body: {} }),
+  },
+];

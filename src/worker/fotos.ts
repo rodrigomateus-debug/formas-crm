@@ -79,11 +79,12 @@ export async function actualizarFotos(env: Env, b: Budget = Budget.of(env), opts
   if (!aMano && prev?.sin_permiso && Date.now() - Date.parse(prev.at) < DIA) return prev;
 
   const db = env.DB;
+  // Los del perfil Depósito sin mail (…@deposito.invalid) no tienen cuenta de Google: no se les busca foto.
   const users = (opts.ids
     ? await db.prepare('SELECT id, email FROM users WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(opts.ids)).all<{ id: number; email: string }>()
     : opts.todos
-      ? await db.prepare('SELECT id, email FROM users WHERE active = 1 ORDER BY photo_checked_at IS NOT NULL, photo_checked_at').all<{ id: number; email: string }>()
-      : await db.prepare(`SELECT id, email FROM users WHERE active = 1 AND (photo_checked_at IS NULL OR photo_checked_at < ?)
+      ? await db.prepare("SELECT id, email FROM users WHERE active = 1 AND email NOT LIKE '%@deposito.invalid' ORDER BY photo_checked_at IS NOT NULL, photo_checked_at").all<{ id: number; email: string }>()
+      : await db.prepare(`SELECT id, email FROM users WHERE active = 1 AND email NOT LIKE '%@deposito.invalid' AND (photo_checked_at IS NULL OR photo_checked_at < ?)
           ORDER BY photo_checked_at IS NOT NULL, photo_checked_at LIMIT ?`).bind(new Date(Date.now() - SEMANA).toISOString(), opts.max ?? 3).all<{ id: number; email: string }>()
   ).results;
   if (!users.length) return prev ?? base;
@@ -124,7 +125,7 @@ export async function actualizarFotos(env: Env, b: Budget = Budget.of(env), opts
   if (!metodos.length) Object.assign(estado, { error: SIN_PERMISO, sin_permiso: true });
   else if (hechos < users.length) {
     // Los que faltan revisar (siguen en las próximas corridas del cron).
-    const r = await db.prepare('SELECT COUNT(*) AS n FROM users WHERE active = 1 AND (photo_checked_at IS NULL OR photo_checked_at < ?)')
+    const r = await db.prepare("SELECT COUNT(*) AS n FROM users WHERE active = 1 AND email NOT LIKE '%@deposito.invalid' AND (photo_checked_at IS NULL OR photo_checked_at < ?)")
       .bind(new Date(Date.now() - SEMANA).toISOString()).first<{ n: number }>();
     estado.pendientes = r?.n ?? 0;
   }

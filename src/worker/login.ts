@@ -1,8 +1,9 @@
 import { Hono } from 'hono';
-import type { Ctx, Env } from './env';
+import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
-import { conReintentos, esSobrecargaD1, Sobrecarga } from './sobrecarga';
-import { COOKIE_SESION, DIAS_SESION, esDeFormas, firmar, leerCookie, leerFirmado, nuevaSesion, userByEmail } from './auth';
+import { conReintentos, esPasajeroD1, esSobrecargaD1, Sobrecarga } from './sobrecarga';
+import { COOKIE_SESION, DIAS_SESION, esDeFormas, firmaCodigo, firmar, leerCookie, leerFirmado, nuevaSesion, userByEmail } from './auth';
+import { esDeposito } from './alcance';
 
 // Login propio del CRM (pedido de Rodrigo del 12/11/2026): una pantalla con el Design System de Formas, la imagen
 // (productos con el logo de Formas) a un lado y «Ingresar con Google» al otro, en lugar de la pantalla genérica de Cloudflare Access. Se entra
@@ -30,6 +31,8 @@ const ERRORES: Record<string, string> = {
   google: 'Google no respondió bien. Probá de nuevo en un rato.',
   config: 'El ingreso con Google todavía no está configurado en el CRM.',
   carga: 'El Hub está con mucha carga en este momento. Esperá un minuto y probá de nuevo.',
+  codigo: 'Ese código no anda. Revisá los 8 números o pedile uno nuevo a Logística.',
+  intentos: 'Demasiados intentos con códigos que no andan. Esperá 15 minutos y probá de nuevo.',
 };
 
 login.get('/login', async (c) => {
@@ -38,7 +41,7 @@ login.get('/login', async (c) => {
   if (c.req.query('error') !== 'carga' && c.env.SESSION_SECRET && await leerFirmado(c.env.SESSION_SECRET, leerCookie(c.req.raw, COOKIE_SESION))) return c.redirect(volverSeguro(c.req.query('volver')));
   const error = c.req.query('error');
   const aviso = !configurado(c.env) ? ERRORES.config : error ? ERRORES[error] ?? ERRORES.cancelado : c.req.query('salio') ? 'Saliste del CRM.' : '';
-  return c.html(pagina({ volver: volverSeguro(c.req.query('volver')), aviso, esError: !!error || !configurado(c.env), habilitado: configurado(c.env) }), 200,
+  return c.html(pagina({ volver: volverSeguro(c.req.query('volver')), aviso, esError: !!error || !configurado(c.env), habilitado: configurado(c.env), conCodigo: !!c.env.SESSION_SECRET, abrirCodigo: error === 'codigo' || error === 'intentos' }), 200,
     { 'cache-control': 'no-store', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin' });
 });
 
@@ -91,7 +94,7 @@ login.get('/auth/google/callback', async (c) => {
     await conReintentos(() => userByEmail(c.env, email));
   } catch (e) {
     // Base con mucha carga: un aviso en la pantalla de ingreso, nunca el error crudo de D1.
-    if (e instanceof Sobrecarga || esSobrecargaD1(e)) return fallo('carga', ida.volver);
+    if (e instanceof Sobrecarga || esPasajeroD1('GET', e)) return fallo('carga', ida.volver);
     // Otro dominio sin usuario «Solo mira»: el mismo aviso de siempre (no dice si el mail está o no en el CRM).
     if (!esDeFormas(c.env, email)) return fallo('dominio', ida.volver);
     return fallo(e instanceof HttpError && /desactivado/.test(e.message) ? 'desactivado' : 'usuario', ida.volver);
@@ -99,6 +102,41 @@ login.get('/auth/google/callback', async (c) => {
   c.header('set-cookie', borrarIda);
   c.header('set-cookie', cookie(c.req.raw, COOKIE_SESION, await nuevaSesion(c.env, email), DIAS_SESION * 86400), { append: true });
   return c.redirect(volverSeguro(ida.volver));
+});
+
+// Entrar con código (perfil Depósito, pedido de Rodrigo del 15/12/2026; docs/DEPOSITO.md): los chicos de la mesa de producción
+// y depósito no tienen por qué tener mail de Formas. Cada uno tiene un código de 8 números (Configuración → Usuarios →
+// «Código de ingreso»), como el de la app del chofer, y abre la misma sesión de 30 días que «Ingresar con Google». Solo
+// sirve para usuarios activos con el perfil Depósito (que solo ven su pantalla); de la base se lee la firma, nunca el número.
+// Para frenar a quien prueba números: 10 fallidos por IP en 15 minutos, y 300 entre todos, cortan hasta que pasen.
+const MAX_FALLIDOS_IP = 10, MAX_FALLIDOS_TODOS = 300, VENTANA_MS = 15 * 60_000;
+login.post('/auth/codigo', async (c) => {
+  const fallo = (e: string) => c.redirect(`/login?error=${e}`, 303);
+  if (!c.env.SESSION_SECRET) return fallo('config');
+  const form = await c.req.parseBody().catch(() => ({} as Record<string, unknown>));
+  const codigo = String(form.codigo ?? '').replace(/\D/g, '');
+  // En desarrollo (DEV_USER_EMAIL, nunca en producción) las pruebas eligen la IP, así el freno no se arrastra entre corridas.
+  const ip = (c.env.DEV_USER_EMAIL && c.req.header('x-prueba-ip')) || c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
+  const db = c.env.DB;
+  const desde = new Date(Date.now() - VENTANA_MS).toISOString();
+  try {
+    const n = await db.prepare(`SELECT SUM(ip = ?) AS ip, COUNT(*) AS todos FROM login_codigo_intentos WHERE ok = 0 AND at > ?`).bind(ip, desde).first<{ ip: number | null; todos: number }>();
+    if ((n?.ip ?? 0) >= MAX_FALLIDOS_IP || (n?.todos ?? 0) >= MAX_FALLIDOS_TODOS) return fallo('intentos');
+    const u = /^\d{8}$/.test(codigo)
+      ? await db.prepare('SELECT * FROM users WHERE codigo_hash = ? AND active = 1 AND deleted_at IS NULL').bind(await firmaCodigo(c.env.SESSION_SECRET, codigo)).first<User>()
+      : null;
+    const ok = !!u && esDeposito(u);
+    await db.batch([
+      db.prepare('INSERT INTO login_codigo_intentos (ip, ok, at) VALUES (?, ?, ?)').bind(ip, ok ? 1 : 0, new Date().toISOString()),
+      db.prepare('DELETE FROM login_codigo_intentos WHERE at < ?').bind(new Date(Date.now() - 86400_000).toISOString()),
+    ]);
+    if (!ok) return fallo('codigo');
+    c.header('set-cookie', cookie(c.req.raw, COOKIE_SESION, await nuevaSesion(c.env, u!.email), DIAS_SESION * 86400));
+    return c.redirect('/', 303);
+  } catch (e) {
+    if (e instanceof Sobrecarga || esSobrecargaD1(e)) return fallo('carga');
+    throw e;
+  }
 });
 
 login.get('/auth/salir', (c) => {
@@ -111,7 +149,7 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '
 // La G de Google, con sus colores (como pide Google para el botón).
 const G = `<svg width="20" height="20" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/><path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>`;
 
-function pagina({ volver, aviso, esError, habilitado }: { volver: string; aviso: string; esError: boolean; habilitado: boolean }) {
+function pagina({ volver, aviso, esError, habilitado, conCodigo, abrirCodigo }: { volver: string; aviso: string; esError: boolean; habilitado: boolean; conCodigo: boolean; abrirCodigo: boolean }) {
   const href = `/auth/google${volver !== '/' ? `?volver=${encodeURIComponent(volver)}` : ''}`;
   return `<!doctype html>
 <html lang="es">
@@ -183,6 +221,22 @@ function pagina({ volver, aviso, esError, habilitado }: { volver: string; aviso:
   .google:active { transform: translateY(1px); }
   .google:focus-visible { outline: none; box-shadow: var(--ring); }
   .google[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+  /* Entrar con código (perfil Depósito): un desplegable debajo de Google, con el campo grande para tocar en tablet. */
+  .codigo { margin-top: 24px; border-top: 1px solid var(--line); padding-top: 20px; }
+  .codigo summary { cursor: pointer; font-size: 14px; font-weight: 500; color: var(--ink-2); list-style: none; display: flex; align-items: center; gap: 8px; }
+  .codigo summary::-webkit-details-marker { display: none; }
+  .codigo summary::before { content: '›'; font-size: 18px; line-height: 1; transition: transform .16s cubic-bezier(.4, 0, .2, 1); }
+  .codigo[open] summary::before { transform: rotate(90deg); }
+  .codigo summary:focus-visible { outline: none; box-shadow: var(--ring); border-radius: 6px; }
+  .codigo form { display: flex; flex-direction: column; gap: 12px; margin-top: 16px; }
+  .codigo label { font-size: 13px; color: var(--ink-2); }
+  .codigo input { height: 56px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink);
+    font: 600 26px/1 'Poppins', Arial, sans-serif; letter-spacing: .3em; text-align: center; font-variant-numeric: tabular-nums; }
+  .codigo input:focus { outline: none; border-color: var(--navy); box-shadow: var(--ring); }
+  .codigo button { height: 48px; border: 0; border-radius: 10px; background: var(--navy); color: #fff; font: 600 15px/1 'Poppins', Arial, sans-serif; cursor: pointer; }
+  [data-theme="dark"] .codigo button { background: var(--green); color: #1c1c1c; }
+  .codigo button:hover { filter: brightness(1.08); }
+  .codigo button:focus-visible { outline: none; box-shadow: var(--ring); }
   .nota { margin: 20px 0 0; font-size: 12px; line-height: 1.5; color: var(--ink-3); text-align: center; }
   .pie { margin-top: 56px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--ink-3); }
   .pie i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); display: inline-block; }
@@ -217,6 +271,14 @@ function pagina({ volver, aviso, esError, habilitado }: { volver: string; aviso:
       ${aviso ? `<div class="aviso${esError ? ' error' : ''}" role="${esError ? 'alert' : 'status'}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg><span>${esc(aviso)}</span></div>` : ''}
       <a class="google" href="${esc(href)}"${habilitado ? '' : ' aria-disabled="true" tabindex="-1"'}>${G}<span>Ingresar con Google</span></a>
       <p class="nota">Solo pueden entrar las cuentas de Formas que tienen usuario en Formas Hub.</p>
+      ${conCodigo ? `<details class="codigo"${abrirCodigo ? ' open' : ''}>
+        <summary>¿Sos del depósito? Entrá con tu código</summary>
+        <form method="post" action="/auth/codigo">
+          <label for="codigo">Tu código de 8 números</label>
+          <input id="codigo" name="codigo" inputmode="numeric" pattern="[0-9 ]*" autocomplete="one-time-code" maxlength="9" required${abrirCodigo ? ' autofocus' : ''} />
+          <button type="submit">Entrar</button>
+        </form>
+      </details>` : ''}
       <div class="pie"><i></i>Formas Publicitarias</div>
     </div>
   </section>

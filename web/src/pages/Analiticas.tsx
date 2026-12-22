@@ -1,5 +1,6 @@
 import { useSearchParams } from 'react-router-dom';
-import { useMeta, esOperaciones, type User } from '../lib';
+import { useMeta, esMarketing, esOperaciones, type User } from '../lib';
+import { NcNumerosPanel } from './NcNumeros';
 import { RendimientoPanel } from './Rendimiento';
 import { ConsultasPanel } from './Consultas';
 
@@ -13,6 +14,8 @@ const ANALITICAS: Tema[] = [
   // Lo que consultan los clientes por WhatsApp (darwin.ts): la parte comercial y los administradores. Ventas ve lo de sus clientes.
   { k: 'consultas', nombre: 'Consultas por WhatsApp', puede: (u) => !esOperaciones(u), panel: () => <ConsultasPanel /> },
   // Km y tiempo de cada recorrido, por chofer: Logística, Producción y los administradores (lo mismo que pide el servidor).
+  // No conformidades (ncNumeros.ts): todos menos Marketing; cada uno, de las que ve.
+  { k: 'no-conformidades', nombre: 'No conformidades', puede: (u) => !esMarketing(u), panel: () => <NcNumerosPanel /> },
   { k: 'recorridos', nombre: 'Recorridos', puede: (u) => u.role !== 'viewer' && (u.role === 'admin' || esOperaciones(u)), panel: () => <RendimientoPanel /> },
 ];
 // Las pestañas que ve ese usuario. Sin ninguna, «Analíticas» no aparece en el menú.

@@ -1,18 +1,23 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Cargando } from '../lib';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
-import { http, qs, useToast, Icon, unidadDeTexto } from '../lib';
-import { SelectorFecha } from '../Fecha';
+import { http, qs, useToast, Icon, unidadDeTexto, useMeta, userOf, AvisoError } from '../lib';
+import { ChipFiltro } from '../botones';
+import { Calendario, SelectorFecha } from '../Fecha';
 import { RecordPreview } from './RecordPage';
-import { Avatar, EditarEnLinea, Modal, QuienPidio, UnidadBadge, UserChip, alEsc } from '../components';
+import { Avatar, ChipEvento, EditarEnLinea, Modal, QuienPidio, UnidadBadge, UserAvatar, UserChip, alEsc } from '../components';
 import { Pop, UnidadFilter } from './QuickFilters';
 import { ICONO_ESTADO, NOMBRE_ROL, despachoTarjeta, etiquetaEstado, faltaTexto, nombreEstado, riesgo, type Control, type DespachoMov, type DespachoTarjeta, type EstadoDespacho, type Riesgo, type Rol } from '../despacho';
-import { Select } from '../Select';
+import { Select, useFloating } from '../Select';
 import { FotoProducto } from './Produccion';
-import { MEDIDAS, SIN_BULTOS, desgloseBultos, sumarBultos, textoBultos, totalBultos, type Bultos } from '../bultos';
+import { BotonSincronizar } from '../SincronizarPedido';
+import { MEDIDAS, SIN_BULTOS, desgloseBultos, sumarBultos, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BarraPie } from '../vistas';
 import { seguimientoExpreso } from '../expresos';
 import { LogoProveedor, marcaProveedor } from '../proveedores';
 import { EncargoModal, ESTADO as ESTADO_ENC, abrirRemitoEgreso, itemTexto, type Encargo } from './Recorridos';
+import { MiniaturasEncargo } from '../adjuntosEncargo';
 import { EditarDireccion, lindaDireccion } from './DireccionParada';
 
 // Cronograma (pedido de Rodrigo del 12/11/2026): reemplaza la planilla «Cronograma Semanal» de Logística. Cada día con
@@ -24,7 +29,9 @@ import { EditarDireccion, lindaDireccion } from './DireccionParada';
 import { LineaNota, NotasLogistica, type NotaLogistica } from '../NotasLogistica';
 import type { ModoHora } from '../ruta';
 import { juntarTalles, textoTalles } from '../talles';
-const CronogramaRuta = lazy(() => import('./CronogramaRuta'));
+import { ChipInterno } from './Conversacion';
+import { importarConRecarga } from '../recargaVersion';
+const CronogramaRuta = lazy(importarConRecarga(() => import('./CronogramaRuta')));
 
 export type Tipo = 'entrega' | 'ingreso' | 'retiro_proveedor' | 'egreso' | 'retiro_impresor' | 'ingreso_impresor';
 // Los que llegan solos al depósito (los trae el proveedor o el impresor): no son una parada de ningún recorrido.
@@ -41,20 +48,24 @@ export interface Mov {
   colgado?: { motivo: string; at: string; por: string | null; fecha: string } | null;   // en la columna «Colgados»
   // La entrega en un lugar de un pedido que va a varios: la dirección del pedido, cómo se llama y si la cantidad es la de ese lugar.
   dir?: number | null; sitio?: string | null; repartida?: boolean;
+  parte?: number; partes?: number; motivo_division?: string | null;   // una entrega dividida: cuál de las que van a ese lugar, y por qué
   notas?: NotaLogistica[];    // las anotaciones de logística: las de este movimiento y las de siempre de ese lugar
   enviado?: { cantidad: number; motivo: string | null; por: string | null } | null;   // lo que realmente se mandó o llegó (demasía)
   despacho?: DespachoMov;     // si está listo para salir, qué falta y a quién le toca (despacho.ts)
   bultos?: Bultos | null;     // los bultos que anotó Logística, por medida; la tarjeta muestra la suma de los suyos (cronograma.ts, guardarBultos)
+  bultos_pdv?: TotalBultosPdv;   // el total del PDV, de todas sus tarjetas: lo que sale y lo que entra (Rodrigo 16/12/2026)
   foto?: string | null;       // la foto del producto, la misma que en el pedido y en Producción
+  np?: string | null;         // en lo que llega del proveedor o se le va a buscar: el NP del proveedor (npproveedor.ts)
   // Una prenda en varios talles es un producto (talles.ts): su talle, la clave del producto y el nombre sin el talle. La
   // tarjeta los muestra en un renglón, con el desglose de talles.
   talle?: string | null; grupo?: string | null; producto?: string | null;
   // Para la vendedora, lo de un pedido que no es suyo (cronogramaVentas.ts): sin cliente, PDV ni productos, con la zona.
   ajeno?: boolean; zona?: string | null;
+  owner_id?: number | null;   // el comercial: el dueño del pedido (filtro «Comercial»)
 }
 export interface Nota { id: number; fecha: string; texto: string; hecho: number }
 export interface SinFecha { task_id: string; pdv_task: string; npdv: string | null; cliente: string | null; unidad: string | null; record_id: number | null; articulo: string; cantidad: number | null;
-  talle?: string | null; grupo?: string | null; producto?: string | null }
+  talle?: string | null; grupo?: string | null; producto?: string | null; owner_id?: number | null }
 // Para la vendedora (`solo_lo_suyo`), solo sus entregas (una por PDV) y sus encargos (pedido de Rodrigo del 3/12/2026).
 interface DiaResumen { total: number; pendientes: number; atrasados: number; entregas?: number; encargos?: number }
 export interface Vista {
@@ -74,6 +85,7 @@ const MOTIVOS_COLGADO = ['El cliente todavía no abonó el total', 'Fueron y nad
 export interface DirParada {
   direccion: string | null; origen: string | null; estado: 'ok' | 'no_encontrada' | 'buscando' | 'sin_direccion';
   nombre: string; record_ids: number[]; company_id: number | null; horario: string | null; expreso: boolean; otras: number;
+  interior?: boolean;   // es al interior y todavía no tiene expreso: no está en ningún recorrido («Van por expreso» de la Ruta del día)
   detalle: string | null; observaciones: string | null;   // piso, depto, puerta, unidad y las observaciones de entrega
   sitios?: string[];   // un pedido que va a varias direcciones: cada lugar con lo que va ahí («Central: 250»)
 }
@@ -145,8 +157,8 @@ export function tarjetas(movs: Mov[]): Tarjeta[] {
   // Para la vendedora, lo suyo antes que lo de los demás.
   return [...m.values()].sort((a, b) => Number(a.hecho) - Number(b.hecho) || Number(!!a.movs[0].ajeno) - Number(!!b.movs[0].ajeno) || Number(b.evento) - Number(a.evento) || a.titulo.localeCompare(b.titulo));
 }
-const coincide = (m: { npdv: string | null; cliente: string | null; articulo: string; lugar?: string | null; zona?: string | null }, q: string) =>
-  !q || [m.npdv, m.cliente, m.articulo, m.lugar, m.zona].some((x) => (x ?? '').toLowerCase().includes(q));
+const coincide = (m: { npdv: string | null; cliente: string | null; articulo: string; lugar?: string | null; zona?: string | null; np?: string | null }, q: string) =>
+  !q || [m.npdv, m.cliente, m.articulo, m.lugar, m.zona, m.np].some((x) => (x ?? '').toLowerCase().includes(q));
 const coincideEnc = (e: Encargo, q: string) => !q || [e.destino, e.quien, e.notas, ...e.llevar.map(itemTexto), ...e.retirar.map(itemTexto)].some((x) => (x ?? '').toLowerCase().includes(q));
 
 export default function CronogramaPage() {
@@ -167,6 +179,14 @@ export default function CronogramaPage() {
   const deUnidad = (u: string | null) => !unidades.length || unidades.includes(unidadDeTexto(u) ?? '');
   const [pendientes, setPendientes] = useState(false);
   const [toca, setToca] = useState<Rol[]>([]);   // «Le toca a»: solo las tarjetas de Producción, Ventas, el proveedor o Logística
+  // «Comercial» (pedido de Rodrigo del 15/12/2026): lo de los pedidos de esas personas (ids, o «sin»: pedidos sin comercial),
+  // con su foto, como en las tarjetas. Va en la dirección (`?comercial=12,34`), así se comparte el link y queda al recargar.
+  // Los encargos: los que pidió esa persona. Lo que la vendedora ve en general no tiene comercial: con el filtro no se ve.
+  const comerciales = useMemo(() => (sp.get('comercial') ?? '').split(',').filter(Boolean), [sp]);
+  const setComerciales = (ks: string[]) => ir({ comercial: ks.length ? ks.join(',') : null });
+  const deComercial = (m: { owner_id?: number | null; ajeno?: boolean }) => !comerciales.length || (!m.ajeno && comerciales.includes(m.owner_id ? String(m.owner_id) : 'sin'));
+  const deComercialEnc = (e: Encargo) => !comerciales.length || (!e.ajeno && e.user_id != null && comerciales.includes(String(e.user_id)));
+  const { meta } = useMeta();
   // Qué movimientos se ven (pedido de Rodrigo del 20/11/2026): las claves de CARRILES y «X», los encargos. Vacío, todos.
   const [tipos, setTipos] = useState<string[]>([]);
   const deTipo = (t: Tipo) => !tipos.length || tipos.includes(carrilDe(t).k);
@@ -176,6 +196,7 @@ export default function CronogramaPage() {
   const [nuevoPara, setNuevoPara] = useState<Tarjeta | Encargo | null>(null);   // agregar un chofer o expreso a la lista, desde una tarjeta
   const [encargo, setEncargo] = useState<number | null>(null);   // el encargo abierto
   const [sobre, setSobre] = useState<string | null>(null);   // el día sobre el que se está arrastrando
+  const [dividiendo, setDividiendo] = useState<Tarjeta | null>(null);   // «Dividir entrega…»: parte sale ese día y el resto otro
   const [colgando, setColgando] = useState<{ ids: string[]; dirs?: Array<number | null>; tipo: Tipo; pdv: string } | null>(null);   // lo que se soltó en «Colgados»: falta el motivo
   const [anotando, setAnotando] = useState<Tarjeta | null>(null);   // las anotaciones de logística de una tarjeta
   const [anotandoEnc, setAnotandoEnc] = useState<Encargo | null>(null);   // las de siempre del destino de un encargo
@@ -231,16 +252,16 @@ export default function CronogramaPage() {
   const v = datos && datos.desde === semana ? datos : null;
   const q = buscar.trim().toLowerCase();
   // Lo de la semana con todos los filtros menos el del tipo (para contar cuántos hay de cada tipo) y con ese también.
-  const sinTipo = useMemo(() => (v?.movimientos ?? []).filter((m) => coincide(m, q) && deUnidad(m.unidad) && (!pendientes || !m.hecho) && (!mios || !m.ajeno)), [v, q, unidades, pendientes, mios]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const sinTipo = useMemo(() => (v?.movimientos ?? []).filter((m) => coincide(m, q) && deUnidad(m.unidad) && deComercial(m) && (!pendientes || !m.hecho) && (!mios || !m.ajeno)), [v, q, unidades, comerciales, pendientes, mios]);   // eslint-disable-line react-hooks/exhaustive-deps
   const movs = useMemo(() => sinTipo.filter((m) => deTipo(m.tipo)), [sinTipo, tipos]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Los encargos no son de una unidad de negocio: con ese filtro no se ven.
-  const encsSinTipo = useMemo(() => (v?.encargos ?? []).filter((e) => (coincideEnc(e, q) || (!!e.zona && e.zona.toLowerCase().includes(q))) && !unidades.length && (!pendientes || e.estado !== 'hecho') && (!mios || !e.ajeno)).sort((a, b) => Number(!!a.ajeno) - Number(!!b.ajeno)), [v, q, unidades, pendientes, mios]);
+  const encsSinTipo = useMemo(() => (v?.encargos ?? []).filter((e) => (coincideEnc(e, q) || (!!e.zona && e.zona.toLowerCase().includes(q))) && !unidades.length && deComercialEnc(e) && (!pendientes || e.estado !== 'hecho') && (!mios || !e.ajeno)).sort((a, b) => Number(!!a.ajeno) - Number(!!b.ajeno)), [v, q, unidades, comerciales, pendientes, mios]);   // eslint-disable-line react-hooks/exhaustive-deps
   const encs = !tipos.length || tipos.includes('X') ? encsSinTipo : [];
   // Sábado y domingo se ven si tienen algo: un movimiento, un encargo, una nota o un feriado.
   const finDeSemana = [5, 6].filter((i) => { const d = sumar(semana, i); return movs.some((m) => m.fecha === d) || encs.some((e) => e.fecha === d) || !!v?.notas.some((n) => n.fecha === d); });
   const dias = [0, 1, 2, 3, 4, ...finDeSemana].map((i) => sumar(semana, i));
   const puede = !!v?.puede_editar;
-  const colgSinTipo = useMemo(() => (v?.colgados ?? []).filter((m) => coincide(m, q) && deUnidad(m.unidad)), [v, q, unidades]);   // eslint-disable-line react-hooks/exhaustive-deps
+  const colgSinTipo = useMemo(() => (v?.colgados ?? []).filter((m) => coincide(m, q) && deUnidad(m.unidad) && deComercial(m)), [v, q, unidades, comerciales]);   // eslint-disable-line react-hooks/exhaustive-deps
   const colg = useMemo(() => colgSinTipo.filter((m) => deTipo(m.tipo)), [colgSinTipo, tipos]);   // eslint-disable-line react-hooks/exhaustive-deps
   // Estados de despacho: la dirección de la parada de una tarjeta (llega aparte) y a quién le toca cada una.
   const dirDe = (t: Tarjeta) => (t.parada && t.movs[0]?.parada ? dirs[`${t.fecha}|${t.movs[0].parada}`] : undefined);
@@ -251,6 +272,27 @@ export default function CronogramaPage() {
     for (const t of [...tarjetas(sinTipo), ...tarjetas(colgSinTipo).map((x) => ({ ...x, parada: false }))]) if (pasaToca(t)) { const k = carrilDe(t.tipo).k; n[k] = (n[k] ?? 0) + 1; }
     return n;
   }, [sinTipo, colgSinTipo, encsSinTipo, toca, dirs]);   // eslint-disable-line react-hooks/exhaustive-deps
+  // Los comerciales para elegir: los de lo que se ve esta semana (tarjetas de la semana, colgados y encargos), con cuántas
+  // tarjetas tiene cada uno con los demás filtros puestos. La vendedora solo tiene el detalle de lo suyo (y de quienes ve):
+  // no puede elegir a nadie más. Lo ya elegido queda en la lista aunque esta semana no tenga nada.
+  const opcionesComercial = useMemo(() => {
+    if (!v) return [];
+    const n = new Map<string, number>();
+    const contar = (k: string) => n.set(k, (n.get(k) ?? 0) + 1);
+    const base = (m: Mov) => coincide(m, q) && deUnidad(m.unidad) && deTipo(m.tipo) && (!pendientes || !m.hecho) && !m.ajeno;
+    for (const t of [...tarjetas(v.movimientos.filter(base)), ...tarjetas((v.colgados ?? []).filter(base)).map((x) => ({ ...x, parada: false }))])
+      if (pasaToca(t)) contar(t.movs[0]?.owner_id ? String(t.movs[0].owner_id) : 'sin');
+    if (!unidades.length && (!tipos.length || tipos.includes('X'))) for (const e of v.encargos ?? []) if (!e.ajeno && e.user_id != null && coincideEnc(e, q) && (!pendientes || e.estado !== 'hecho')) contar(String(e.user_id));
+    for (const k of comerciales) if (!n.has(k)) n.set(k, 0);
+    const yo = String(meta.me.id);
+    const nombre = (k: string) => (k === 'sin' ? 'Sin comercial' : userOf(meta, k)?.name ?? 'Usuario');
+    return [...n.entries()].sort(([a], [b]) => Number(b === yo) - Number(a === yo) || Number(a === 'sin') - Number(b === 'sin') || nombre(a).localeCompare(nombre(b), 'es'))
+      .map(([k, c]) => ({
+        k, n: c, nombre: `${nombre(k)}${k === yo ? ' (yo)' : ''}`,
+        ayuda: k === 'sin' ? 'Pedidos sin comercial' : `Lo de los pedidos de ${nombre(k)} y los encargos que pidió`,
+        icono: k === 'sin' ? <Avatar name="?" size="xs" /> : <UserAvatar id={Number(k)} size="xs" />,
+      }));
+  }, [v, q, unidades, tipos, pendientes, toca, dirs, comerciales, meta]);   // eslint-disable-line react-hooks/exhaustive-deps
   const porRol = useMemo(() => {
     const n: Partial<Record<Rol, number>> = {};
     for (const t of [...tarjetas(movs), ...tarjetas(colg).map((x) => ({ ...x, parada: false }))]) {
@@ -367,8 +409,9 @@ export default function CronogramaPage() {
       dir={t.parada && t.movs[0]?.parada ? dirs[`${t.fecha}|${t.movs[0].parada}`] : undefined} buscando={buscandoDirs} onDir={(k, d) => setCorrigiendo({ k, d })}
       onMarcar={() => marcar(t)} onAbrir={t.record_id ? () => abrirTarjeta(t) : undefined} feriados={v?.feriados}
       onColgar={t.hecho ? undefined : () => setColgando({ ids: t.movs.map((m) => m.task_id), dirs: t.movs.map((m) => m.dir ?? null), tipo: t.tipo, pdv: `PDV ${t.movs[0].npdv ?? ''}` })}
+      onDividir={t.tipo === 'entrega' && t.record_id && !t.hecho && t.movs.some((m) => m.articulo && !m.hecho && m.cantidad) ? () => setDividiendo(t) : undefined}
       onAnotar={t.record_id ? () => setAnotando(t) : undefined} onHora={t.parada && t.movs[0]?.parada && !t.hecho ? () => setHoraDe(t) : undefined}
-      onEnviado={t.tipo !== 'entrega' ? setEnviando : undefined} expandida={expandida} onBultos={(b) => guardarBultos(t.movs.map((m) => m.id), b, t.pdv)}
+      onEnviado={t.tipo !== 'entrega' ? setEnviando : undefined} expandida={expandida} onSincronizado={() => void cargar()} onBultos={(b) => guardarBultos(t.movs.map((m) => m.id), b, t.pdv)}
       onMover={(f) => mover(t.movs.map((m) => m.task_id), t.tipo, f, `PDV ${t.movs[0].npdv ?? ''}`, t.movs.map((m) => m.dir ?? null))}
       onArrastrar={(on) => { arrastre.current = on ? { ids: t.movs.map((m) => m.task_id), dirs: t.movs.map((m) => m.dir ?? null), tipo: t.tipo, de: t.fecha, pdv: `PDV ${t.movs[0].npdv ?? ''}` } : null; if (!on) setSobre(null); }} />
   );
@@ -383,32 +426,30 @@ export default function CronogramaPage() {
   const totalesTexto = (m: Mov[], e: Encargo[]) => { const h = m.filter((x) => x.hecho).length;
     return `${m.length} movimiento${m.length === 1 ? '' : 's'} · ${h} hecho${h === 1 ? '' : 's'} · ${e.length} encargo${e.length === 1 ? '' : 's'}`; };
 
-  const total = movs.length, hechos = movs.filter((m) => m.hecho).length;
   return (
     <div className="content cr-page">
       <div className="page-head">
-        <h1>Cronograma {v && <span className="muted small">{total} movimientos · {hechos} hechos{encs.length ? ` · ${encs.length} encargo${encs.length === 1 ? '' : 's'}` : ''}</span>}</h1>
+        {/* Los totales van solo en la barra de abajo, no repetidos acá (pedido de Rodrigo del 10/12/2026). */}
+        <h1>Cronograma</h1>
         {/* La leyenda de colores, en la fila del título (en el lugar que sobra), no en un renglón propio: así la cabecera
             ocupa menos (pedido de Rodrigo del 20/11/2026). */}
         {vista !== 'ruta' && <div className="cr-leyenda small">{CARRILES.map((c) => <span key={c.k} className={`cr-k-${c.k}`} title={c.ayuda}><i />{c.nombre}</span>)}<span className="cr-k-X" title="Lo que alguien pidió en Recorridos"><i />Encargos</span></div>}
-        <div className="row" role="group" aria-label="Vista">
-          <button type="button" className={`btn sm${vista === 'semana' ? ' primary' : ''}`} aria-pressed={vista === 'semana'} onClick={() => ir({ vista: null })}><Icon name="calendar" size={14} />Semana</button>
-          <button type="button" className={`btn sm${vista === 'dia' ? ' primary' : ''}`} aria-pressed={vista === 'dia'} onClick={() => verDia(dia)} title="Un día expandido, con todo ordenado"><Icon name="board" size={14} />Día</button>
-          {!privado && <button type="button" className={`btn sm${vista === 'ruta' ? ' primary' : ''}`} aria-pressed={vista === 'ruta'} onClick={() => ir({ vista: 'ruta', dia })}><Icon name="route" size={14} />Ruta del día</button>}
+        {/* Cambiar de vista: el mismo selector que Tabla/Tablero, nunca azul lleno (docs/BOTONES.md). */}
+        <div className="seg" role="group" aria-label="Vista">
+          <button type="button" className={vista === 'semana' ? 'on' : ''} aria-pressed={vista === 'semana'} onClick={() => ir({ vista: null })}><Icon name="calendar" size={14} />Semana</button>
+          <button type="button" className={vista === 'dia' ? 'on' : ''} aria-pressed={vista === 'dia'} onClick={() => verDia(dia)} title="Un día expandido, con todo ordenado"><Icon name="board" size={14} />Día</button>
+          {!privado && <button type="button" className={vista === 'ruta' ? 'on' : ''} aria-pressed={vista === 'ruta'} onClick={() => ir({ vista: 'ruta', dia })}><Icon name="route" size={14} />Ruta del día</button>}
         </div>
       </div>
 
       <BarraSemanas semana={semana} centro={centro} dias={datos?.dias ?? {}} hoy={datos?.hoy ?? hoyIso()} propias={privado}
         onElegir={(s) => ir({ semana: s, dia: null })} onCentro={setCentro} onHoy={() => { const h = lunesDe(hoyIso()); setCentro(h); ir({ semana: h, dia: null }); }} />
 
-      {error && <div className="aviso warn small" style={{ marginBottom: 12 }}>{error}</div>}
+      {error && <AvisoError mensaje={error} reintentar={cargar} />}
 
       {vista !== 'ruta' && (
         <>
           <div className="toolbar">
-            <div className="search" style={{ minWidth: 220, flex: '0 1 280px' }}><Icon name="search" />
-              <input className="input" placeholder="Buscar PDV, cliente, proveedor o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
-            </div>
             {/* El mismo desplegable de unidades de negocio (con sus logos) que en Pedidos, Negocios, Empresas y Contactos. */}
             <UnidadFilter value={unidades} onChange={setUnidades} />
             {/* Lo propio del cronograma (qué movimientos y a quién le toca) y después lo terminado, como en el resto de los módulos. */}
@@ -417,15 +458,23 @@ export default function CronogramaPage() {
                 .map((o) => ({ ...o, n: porTipo[o.k] ?? 0, punto: `cr-k-${o.k}` }))} />
             <FiltroCr nombre="Le toca a" conNombre value={toca} onChange={(x) => setToca(x as Rol[])}
               opciones={(Object.keys(NOMBRE_ROL) as Rol[]).map((r) => ({ k: r, nombre: NOMBRE_ROL[r], ayuda: `Lo que le toca a ${NOMBRE_ROL[r]}`, n: porRol[r] ?? 0 }))} />
-            <button type="button" className={`btn qf-btn${pendientes ? ' on' : ''}`} aria-pressed={pendientes} onClick={() => setPendientes(!pendientes)}
-              title="Oculta lo que ya está hecho">Solo lo pendiente</button>
-            {privado && <button type="button" className={`btn qf-btn${mios ? ' on' : ''}`} aria-pressed={mios} onClick={() => setMios(!mios)}
-              title="Oculta lo que va en general: quedan las entregas de tus pedidos y tus encargos (y los de las personas que ves o atendés)">Solo lo mío</button>}
+            {/* El comercial (dueño del pedido), con su foto. A la vendedora, solo si ve lo de más de una persona. */}
+            {(!privado || opcionesComercial.length > 1 || comerciales.length > 0) && (
+              <FiltroCr nombre="Comercial" conNombre value={comerciales} onChange={setComerciales} opciones={opcionesComercial}
+                fotos={opcionesComercial.filter((o) => comerciales.includes(o.k)).map((o) => o.icono)} />
+            )}
+            <ChipFiltro on={pendientes} onClick={() => setPendientes(!pendientes)}
+              title="Oculta lo que ya está hecho">Solo lo pendiente</ChipFiltro>
+            {privado && <ChipFiltro on={mios} onClick={() => setMios(!mios)}
+              title="Oculta lo que va en general: quedan las entregas de tus pedidos y tus encargos (y los de las personas que ves o atendés)">Solo lo mío</ChipFiltro>}
+            <div className="search a-la-derecha" style={{ minWidth: 220, flex: '0 1 280px' }}><Icon name="search" />
+              <input className="input" placeholder="Buscar PDV, cliente, proveedor o producto" value={buscar} onChange={(e) => setBuscar(e.target.value)} aria-label="Buscar" />
+            </div>
           </div>
           {v && !puede && <div className="aviso info small" style={{ marginBottom: 12 }}>{privado
             ? <>Las entregas de tus pedidos y tus encargos (y los de las personas que ves o atendés) van con todo el detalle; un clic abre el pedido. Lo demás (los retiros y egresos, y lo de los demás) dice solo qué se hace, quién va y la zona. Lo editan Logística, Producción y los administradores.</>
             : 'Ves el cronograma para saber cuándo sale cada cosa. Lo editan Logística, Producción y los administradores.'}</div>}
-          {!v && !error && <div className="empty plain">Cargando la semana…</div>}
+          {!v && !error && <Cargando texto="Cargando la semana…" />}
           {v && vista === 'semana' && (
             <div className="cr-scroll">
               {/* Colgados es una columna más de la grilla, al final y del mismo ancho que los días. */}
@@ -490,6 +539,7 @@ export default function CronogramaPage() {
                           <h3>{c.nombre} <span className="num">{ts.length}</span></h3>
                           {ts.map((t) => <TarjetaMov key={t.key} t={t} hoy="" puede={puede} choferes={[]} expresos={[]} onChofer={() => undefined} buscando={false} onDir={() => undefined}
                             onMarcar={() => marcar(t)} onAbrir={t.record_id ? () => abrirTarjeta(t) : undefined} onBultos={(b) => guardarBultos(t.movs.map((m) => m.id), b, t.pdv)}
+                            onSincronizado={() => void cargar()}
                             onMover={(f) => mover(t.movs.map((m) => m.task_id), t.tipo, f, `PDV ${t.movs[0].npdv ?? ''}`, t.movs.map((m) => m.dir ?? null))}
                             onArrastrar={(on) => { arrastre.current = on ? { ids: t.movs.map((m) => m.task_id), dirs: t.movs.map((m) => m.dir ?? null), tipo: t.tipo, de: COLGADOS, pdv: `PDV ${t.movs[0].npdv ?? ''}` } : null; if (!on) setSobre(null); }} />)}
                         </div>
@@ -562,6 +612,7 @@ export default function CronogramaPage() {
           })()}
           {/* Abajo a la izquierda, como en Pedidos y Producción: cuánto hay en la semana o en el día (con lo que se ve filtrado). */}
           {v && <BarraPie onRecargar={cargar} total={vista === 'dia' ? totalesTexto(delDiaDe(dia).movs, delDiaDe(dia).encs) : totalesTexto(movs, encs)} />}
+          {dividiendo && <ModalDividir t={dividiendo} onCerrar={() => setDividiendo(null)} onListo={() => { setDividiendo(null); void cargar(); }} />}
           {colgando && <ModalColgar a={colgando} onCerrar={() => setColgando(null)} onColgar={(m) => colgar(colgando, m)} />}
           {anotando && anotando.record_id && (
             <Modal title={`Anotaciones de logística · ${anotando.titulo} (${anotando.pdv})`} onClose={() => setAnotando(null)}>
@@ -575,13 +626,13 @@ export default function CronogramaPage() {
           )}
           {horaDe && <ModalHora t={horaDe} onCerrar={() => setHoraDe(null)} onListo={() => { setHoraDe(null); void cargar(); }} />}
           {enviando && <ModalEnviado m={enviando} onCerrar={() => setEnviando(null)} onListo={() => { setEnviando(null); void cargar(); }} />}
-          {v && vista === 'semana' && deTipo('entrega') && <SinFecha items={v.sin_fecha.filter((s) => coincide(s, q) && deUnidad(s.unidad))} puede={puede}
+          {v && vista === 'semana' && deTipo('entrega') && <SinFecha items={v.sin_fecha.filter((s) => coincide(s, q) && deUnidad(s.unidad) && deComercial(s))} puede={puede}
             onArrastrar={(a) => { arrastre.current = a; if (!a) setSobre(null); }} onMover={(ids, f, pdv) => mover(ids, 'entrega', f, pdv)} onAbrir={setPreview} />}
         </>
       )}
 
       {vista === 'ruta' && (
-        <Suspense fallback={<div className="empty plain">Cargando el mapa…</div>}>
+        <Suspense fallback={<Cargando texto="Cargando el mapa…" />}>
           <CronogramaRuta fecha={dia} semana={semana} hoy={datos?.hoy ?? hoyIso()} resumen={datos?.dias ?? {}} onFecha={(d) => ir({ dia: d })} onAbrir={setPreview} onCambio={cargar} />
         </Suspense>
       )}
@@ -611,20 +662,22 @@ export default function CronogramaPage() {
 
 // Un filtro del cronograma (qué movimientos, a quién le toca): el mismo desplegable con casillas que «Unidad de negocio»,
 // con cuántas tarjetas hay de cada opción. Sin nada elegido, todo.
-function FiltroCr({ nombre, opciones, value, onChange, conNombre }: {
-  nombre: string; value: string[]; onChange: (v: string[]) => void; conNombre?: boolean;
-  opciones: Array<{ k: string; nombre: string; ayuda: string; n: number; punto?: string }>;
+// `icono`: lo que va antes del nombre de cada opción (la foto de cada comercial); `fotos`: las de lo elegido, en el botón.
+function FiltroCr({ nombre, opciones, value, onChange, conNombre, fotos }: {
+  nombre: string; value: string[]; onChange: (v: string[]) => void; conNombre?: boolean; fotos?: ReactNode[];
+  opciones: Array<{ k: string; nombre: string; ayuda: string; n: number; punto?: string; icono?: ReactNode }>;
 }) {
   const sel = opciones.filter((o) => value.includes(o.k));
   const elegidos = sel.length > 2 ? `${sel.length} elegidos` : sel.map((o) => o.nombre).join(', ');
+  const texto = sel.length ? (conNombre ? `${nombre}: ${elegidos}` : elegidos) : nombre;
   return (
-    <Pop label={sel.length ? (conNombre ? `${nombre}: ${elegidos}` : elegidos) : nombre} on={sel.length > 0}>
+    <Pop label={fotos?.length ? <span className="cr-fotos">{fotos.slice(0, 3).map((f, i) => <span key={i}>{f}</span>)}{texto}</span> : texto} on={sel.length > 0}>
       {() => (
         <div className="stack" style={{ gap: 0 }}>
           {opciones.map((o) => (
             <label key={o.k} className="opt cr-op" title={o.ayuda}>
               <input type="checkbox" checked={value.includes(o.k)} onChange={() => onChange(value.includes(o.k) ? value.filter((x) => x !== o.k) : [...value, o.k])} />
-              {o.punto && <i className={o.punto} aria-hidden />}<span className="grow">{o.nombre}</span><span className="num">{o.n}</span>
+              {o.punto && <i className={o.punto} aria-hidden />}{o.icono}<span className="grow">{o.nombre}</span><span className="num">{o.n}</span>
             </label>
           ))}
           {value.length > 0 && <button className="btn sm ghost" style={{ alignSelf: 'flex-start', marginTop: 4 }} onClick={() => onChange([])}>Todos</button>}
@@ -733,15 +786,17 @@ const ROL: Record<Tipo, { nombre: string; icono: string }> = {
 };
 const TOPE = 3;
 
-function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando, onDir, onChofer, onMarcar, onAbrir, onMover, onArrastrar, onColgar, onAnotar, onHora, onEnviado, onBultos, expandida }: {
+function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando, onDir, onChofer, onMarcar, onAbrir, onMover, onArrastrar, onColgar, onDividir, onAnotar, onHora, onEnviado, onBultos, onSincronizado, expandida }: {
   t: Tarjeta; hoy: string; feriados?: Record<string, string>; puede: boolean; choferes: string[]; expresos: string[]; onChofer: (chofer: string) => void;
   dir?: DirParada; buscando: boolean; onDir: (k: string, d: DirParada) => void;
   onMarcar: () => void; onAbrir?: () => void; onMover: (fecha: string) => void; onArrastrar: (on: boolean) => void;
   onColgar?: () => void;   // dejarlo en «Colgados» (lo mismo que arrastrarlo ahí; para el celular)
+  onDividir?: () => void;  // una entrega: parte sale este día y el resto otro (dividirEntrega)
   onAnotar?: () => void;   // las anotaciones de logística de esta tarjeta
   onHora?: () => void;     // fijar la hora o el rango horario de su parada
   onEnviado?: (m: Mov) => void;   // anotar la cantidad que realmente se mandó o llegó (no en las entregas)
   onBultos?: (b: Bultos | null) => void;   // anotar los bultos por medida (Logística, a mano)
+  onSincronizado?: () => void;   // después de «Sincronizar ahora» (el pago de Finnegans): se recarga la vista
   expandida?: boolean;     // en el día expandido: la foto de cada producto y todos a la vista
 }) {
   // Las anotaciones de logística de sus movimientos, sin repetir (las de siempre son las mismas en todos).
@@ -758,6 +813,19 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
   const entradas = juntarTalles(prods, (m) => `${m.grupo}|${m.dir ?? ''}`);
   const ver = todo || expandida ? entradas : entradas.slice(0, TOPE);
   const bultos = t.movs.reduce<Bultos>((a, m) => sumarBultos(a, m.bultos), SIN_BULTOS);
+  // El NP del proveedor (lo que hay que pedir allá): uno para toda la tarjeta, arriba; si cada producto tiene el suyo, en cada uno.
+  const nps = [...new Set(prods.map((m) => m.np).filter(Boolean))] as string[];
+  const npUnico = nps.length === 1 && prods.every((m) => m.np === nps[0]) ? nps[0] : null;
+  const npDe = (m: Mov) => (!npUnico && m.np ? <span className="cr-t-np" title="NP del proveedor de este producto">NP {m.np}</span> : null);
+  // El total del PDV (todas sus tarjetas: varios proveedores, la entrega), si dice algo más que esta tarjeta sola.
+  const pdvTotal = (() => {
+    const tot = t.movs[0]?.bultos_pdv;
+    if (!tot || t.movs.some((m) => m.pdv_task !== t.movs[0].pdv_task)) return '';
+    const lado = t.tipo === 'entrega' ? 'sale' : t.tipo === 'egreso' ? null : 'entra';
+    const otro = lado === 'sale' ? tot.entra : tot.sale;
+    if (lado && totalBultos(tot[lado]) === totalBultos(bultos) && !totalBultos(otro)) return '';
+    return textoTotalPdv(tot);
+  })();
   const marca = t.tipo === 'entrega' ? null : marcaProveedor(t.crudo);
   const desp = t.hecho ? null : despachoTarjeta(t, dir);
   const reloj = desp && hoy ? riesgo(desp, t.fecha, hoy, feriados) : null;
@@ -789,6 +857,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
       <div className="cr-t-linea">
         {unidadDeTexto(t.movs[0]?.unidad) && <UnidadBadge k={unidadDeTexto(t.movs[0]?.unidad)!} compact />}
         <span className="cr-t-pdv num">{t.pdv}</span>
+        {npUnico && <span className="cr-tag np" title="NP del proveedor: el número de pedido que hay que pedir allá">NP {npUnico}</span>}
         {t.para && <span className="cr-t-para">{t.para}</span>}
         {t.movs[0]?.expreso && (() => {
           // Con la guía de un expreso que tiene seguimiento (Vía Cargo), la etiqueta abre el seguimiento del envío.
@@ -798,9 +867,10 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
         })()}
         {t.retira_en && <span className="cr-tag" title="Lo retira el cliente: no es parada de ningún recorrido">Retira en {t.retira_en}</span>}
         {t.movs[0]?.hora && <span className="cr-tag fija" title="Hora fijada en la ruta del día"><Icon name="timer" size={11} />{t.movs[0].hora}</span>}
-        {t.evento && <span className="cr-evento"><svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M12 2l3 7 7 .6-5.3 4.7 1.7 7.2L12 17.8 5.6 21.5l1.7-7.2L2 9.6 9 9z" /></svg>Evento</span>}
+        {t.evento && <ChipEvento />}<ChipInterno recordId={t.record_id} />
       </div>
-      {desp && <FilaDespacho d={desp} tipo={t.tipo} reloj={colgado ? null : reloj} reprogramar={!!colgado && (desp.estado === 'listo' || desp.estado === 'remitido')} />}
+      {desp && <FilaDespacho d={desp} tipo={t.tipo} reloj={colgado ? null : reloj} reprogramar={!!colgado && (desp.estado === 'listo' || desp.estado === 'remitido')}
+        sincro={t.tipo === 'entrega' && t.record_id ? <BotonSincronizar chico id={t.record_id} onListo={onSincronizado} /> : undefined} />}
       {colgado && (
         <div className="cr-t-motivo">
           {motivos.map((m) => <p key={m}>{m}</p>)}
@@ -821,7 +891,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
                 <div key={e.clave} className={ms.every((m) => m.hecho) && !t.hecho ? 'ok' : ''}>
                   {expandida && <FotoProducto url={ms.find((m) => m.foto)?.foto} nombre={ms[0].producto ?? ms[0].articulo} />}
                   <b className="num" title={conDemasia ? 'Con lo que realmente va de cada talle' : undefined}>{total != null ? num.format(total) : ''}</b>
-                  <span>{ms[0].producto || ms[0].articulo}{ms[0].dir != null && <em className="cr-t-lugar" title="Va a este lugar del pedido">{ms[0].sitio ?? 'Otra dirección'}</em>}
+                  <span>{ms[0].producto || ms[0].articulo}{ms[0].dir != null && <LugarEntrega m={ms[0]} />}{npDe(ms[0])}
                     <span className="cr-t-talles" aria-label={`Talles: ${textoTalles(ms.map((m) => ({ talle: m.talle, cantidad: va(m) })))}`}>
                       {ms.map((m) => {
                         const dif = m.enviado && m.cantidad != null ? m.enviado.cantidad - m.cantidad : 0;
@@ -845,7 +915,7 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
                 {expandida && <FotoProducto url={m.foto} nombre={m.articulo} />}
                 {puede && onEnviado ? <button type="button" className="cr-t-cant num" title={m.enviado ? `Se ${t.tipo === 'egreso' ? 'mandan' : 'reciben'} ${num.format(m.enviado.cantidad)} (el pedido es de ${m.cantidad != null ? num.format(m.cantidad) : '—'})${m.enviado.motivo ? `: ${m.enviado.motivo}` : ''}${m.enviado.por ? ` · ${m.enviado.por.split(' ')[0]}` : ''}. Clic para cambiarlo.` : 'Anotar la cantidad que realmente va (demasía)'}
                   onClick={() => onEnviado(m)}>{cant}</button> : <b className="num">{cant}</b>}
-                <span>{m.articulo}{m.dir != null && <em className="cr-t-lugar" title="Va a este lugar del pedido">{m.sitio ?? 'Otra dirección'}</em>}{m.enviado && dif !== 0 && <em className="cr-t-demasia">{dif > 0 ? `+${num.format(dif)} de más` : `${num.format(dif)}`}</em>}</span>
+                <span>{m.articulo}{m.dir != null && <LugarEntrega m={m} />}{npDe(m)}{m.enviado && dif !== 0 && <em className="cr-t-demasia">{dif > 0 ? `+${num.format(dif)} de más` : `${num.format(dif)}`}</em>}</span>
               </div>
             );
           })}
@@ -858,8 +928,9 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
           {t.avisos.map((a) => <span key={a} className="cr-tag riesgo"><Icon name="alert" size={11} />{a}</span>)}
         </div>
       )}
-      {/* Al pie: el chofer (en lo que es parada de un recorrido) y los bultos. */}
-      {((t.parada && (puede && !t.hecho || t.chofer)) || (onBultos && (puede || totalBultos(bultos) > 0))) && (
+      {/* Al pie: el chofer (en lo que es parada de un recorrido), los bultos y, a la derecha, las acciones (pedido de Rodrigo
+          del 10/12/2026: arriba tapaban el nombre del cliente). Lo menos usado (el horario y pasar a otro día) va en el «⋯». */}
+      {((t.parada && (puede && !t.hecho || t.chofer)) || (onBultos && (puede || totalBultos(bultos) > 0)) || puede || pdvTotal) && (
         <div className="cr-t-pie">
           {t.parada && (puede && !t.hecho ? (
             <div className="cr-t-chofer">
@@ -870,18 +941,21 @@ function TarjetaMov({ t, hoy, feriados, puede, choferes, expresos, dir, buscando
             </div>
           ) : t.chofer && <div className="cr-t-chofer solo" title="Chofer"><Icon name="truck" size={12} />{t.chofer}</div>)}
           {onBultos && <BultosTarjeta b={bultos} puede={puede} detalle={expandida} onGuardar={onBultos} />}
-        </div>
-      )}
-      {puede && (
-        <div className="cr-t-acc">
-          {/* Un egreso: el remito de traslado de lo que se le lleva al impresor ese día (todos sus PDV), para imprimir. */}
-          {t.tipo === 'egreso' && t.movs[0]?.parada && <button type="button" className="cr-mini" aria-label="Remito de traslado" title="Imprimir el remito de traslado (todo lo que va a este impresor ese día)"
-            onClick={() => abrirRemitoEgreso(t.fecha, t.movs[0].parada!, toast)}><Icon name="printer" size={13} /></button>}
-          {onAnotar && <button type="button" className="cr-mini" aria-label="Anotaciones de logística" title="Anotaciones de logística: para esta vez o para siempre" onClick={onAnotar}><Icon name="note" size={13} /></button>}
-          {onHora && <button type="button" className="cr-mini" aria-label="Horario" title={t.movs[0]?.hora ? `${t.movs[0].hora}: cambiar el horario` : 'Fijar la hora o el rango horario'} onClick={onHora}><Icon name="timer" size={13} /></button>}
-          {onColgar && <button type="button" className="cr-mini" aria-label="Dejar en Colgados" title="No se pudo hacer: dejarlo en Colgados" onClick={onColgar}><Icon name="alert" size={13} /></button>}
-          <SelectorFecha valor={t.fecha} onElegir={(f) => f && onMover(f)} label={colgado ? 'Pasar a un día' : 'Pasar a otro día'} className="cr-mini" title={colgado ? 'Pasar a un día' : 'Pasar a otro día'}><Icon name="calendar" size={13} /></SelectorFecha>
-          <button type="button" className={`cr-check${t.hecho ? ' on' : ''}`} aria-pressed={t.hecho} aria-label={t.hecho ? 'Volver a pendiente' : 'Marcar como hecho'} title={t.hecho ? 'Volver a pendiente' : 'Marcar como hecho'} onClick={onMarcar}><Icon name="check" size={12} /></button>
+          {pdvTotal && <span className="cr-bultos solo cr-bultos-pdv" title={`El PDV completo, sumando todas sus tarjetas (todos los proveedores): ${textoTotalPdv(t.movs[0].bultos_pdv, true)}`}>
+            PDV: {pdvTotal}</span>}
+          {puede && (
+            <div className="cr-t-acciones">
+              {/* Un egreso: el remito de traslado de lo que se le lleva al impresor ese día (todos sus PDV), para imprimir. */}
+              {t.tipo === 'egreso' && t.movs[0]?.parada && <button type="button" className="cr-mini" aria-label="Remito de traslado" title="Imprimir el remito de traslado (todo lo que va a este impresor ese día)"
+                onClick={() => abrirRemitoEgreso(t.fecha, t.movs[0].parada!, toast)}><Icon name="printer" size={13} /></button>}
+              {onAnotar && <button type="button" className="cr-mini" aria-label="Anotaciones de logística" title="Anotaciones de logística: para esta vez o para siempre" onClick={onAnotar}><Icon name="note" size={13} /></button>}
+              {onDividir && <button type="button" className="cr-mini" aria-label="Dividir entrega" title="Dividir entrega: parte sale este día y el resto otro día, al mismo lugar" onClick={onDividir}><Icon name="tijera" size={13} /></button>}
+              {onColgar && <button type="button" className="cr-mini" aria-label="Dejar en Colgados" title="No se pudo hacer: dejarlo en Colgados" onClick={onColgar}><Icon name="alert" size={13} /></button>}
+              <MasTarjeta fecha={t.fecha} onMover={onMover} pasar={colgado ? 'Pasar a un día' : 'Pasar a otro día'}
+                hora={onHora ? { texto: t.movs[0]?.hora ? `Horario: ${t.movs[0].hora}` : 'Fijar el horario', onClick: onHora } : undefined} />
+              <button type="button" className={`cr-check${t.hecho ? ' on' : ''}`} aria-pressed={t.hecho} aria-label={t.hecho ? 'Volver a pendiente' : 'Marcar como hecho'} title={t.hecho ? 'Volver a pendiente' : 'Marcar como hecho'} onClick={onMarcar}><Icon name="check" size={12} /></button>
+            </div>
+          )}
         </div>
       )}
       {!puede && t.hecho && <span className="cr-check on solo" aria-label="Hecho"><Icon name="check" size={12} /></span>}
@@ -947,12 +1021,14 @@ function Quien({ d }: { d: DespachoTarjeta }) {
 }
 const RelojTag = ({ r }: { r: Riesgo }) => <span className={`cr-desp-reloj ${r.nivel}`}><Icon name="timer" size={11} />{r.texto}</span>;
 // `reprogramar`: un colgado al que ya se le destrabó lo que lo colgó: se le puede dar fecha.
-function FilaDespacho({ d, tipo, reloj, reprogramar }: { d: DespachoTarjeta; tipo: Tipo; reloj?: Riesgo | null; reprogramar?: boolean }) {
+// `sincro`: en las entregas, el botón «Sincronizar ahora» (el pago y los papeles del pedido, de Finnegans), al lado del estado.
+function FilaDespacho({ d, tipo, reloj, reprogramar, sincro }: { d: DespachoTarjeta; tipo: Tipo; reloj?: Riesgo | null; reprogramar?: boolean; sincro?: React.ReactNode }) {
   const falta = faltaTexto(d);
   return (
     <div className="cr-t-desp">
       <div className="cr-t-desp-l1">
         <span className={`cr-desp-chip cr-d-${reprogramar ? 'listo' : d.estado}`}><Icon name={reprogramar ? 'calendar' : ICONO_ESTADO[d.estado]} size={11} />{reprogramar ? 'Listo para reprogramar' : etiquetaEstado(d, tipo)}</span>
+        {sincro}
         {d.quien && <span className="cr-desp-quien" title="A quién le toca el próximo paso"><Quien d={d} /></span>}
       </div>
       {reloj && <RelojTag r={reloj} />}
@@ -1089,6 +1165,85 @@ function ModalEnviado({ m, onCerrar, onListo }: { m: Mov; onCerrar: () => void; 
 }
 
 // El motivo de lo que se deja en «Colgados»: los de siempre, a un clic, o el que se escriba.
+// El lugar de una entrega de un pedido que va a varios: su nombre o, si es una entrega dividida, cuál de las que van ahí.
+function LugarEntrega({ m }: { m: Mov }) {
+  if (m.partes) return <em className="cr-t-lugar" title={`Entrega dividida: va en ${m.partes} veces a este lugar${m.motivo_division ? ` (${m.motivo_division})` : ''}`}>Entrega {m.parte} de {m.partes}</em>;
+  return <em className="cr-t-lugar" title="Va a este lugar del pedido">{m.sitio ?? 'Otra dirección'}</em>;
+}
+
+// «Dividir entrega…» (pedido de Logística, 10/12/2026): de cada producto, cuánto sale el día de la tarjeta; lo que no sale
+// pasa al otro día elegido, al mismo lugar, como otra entrega con su día, su chofer y su «hecho» (cronograma.ts, dividirEntrega).
+const MOTIVOS_DIVISION = ['Falta un producto del proveedor', 'El cliente no recibe todo junto', 'No entra en la camioneta', 'Una parte no está lista'];
+function ModalDividir({ t, onCerrar, onListo }: { t: Tarjeta; onCerrar: () => void; onListo: () => void }) {
+  const toast = useToast();
+  // Con varias entregas en la misma tarjeta (lugares distintos ese día), se divide una por vez.
+  const lugares = [...new Map(t.movs.filter((m) => m.articulo && !m.hecho).map((m) => [m.dir ?? 0, m])).values()];
+  const [dir, setDir] = useState<number>(lugares[0]?.dir ?? 0);
+  const movs = t.movs.filter((m) => m.articulo && !m.hecho && m.cantidad && (m.dir ?? 0) === dir);
+  const [sale, setSale] = useState<Record<string, string>>(() => Object.fromEntries(t.movs.map((m) => [m.id, String(m.cantidad ?? '')])));
+  const [fecha, setFecha] = useState('');
+  const [motivo, setMotivo] = useState('');
+  const [guardando, setGuardando] = useState(false);
+  const n = (v: string | undefined) => (v == null || v.trim() === '' ? NaN : Number(v.replace(',', '.')));
+  const pasa = (m: Mov) => { const x = n(sale[m.id]); return Number.isFinite(x) ? Math.round(((m.cantidad ?? 0) - x) * 1000) / 1000 : NaN; };
+  const malas = movs.filter((m) => { const x = n(sale[m.id]); return !Number.isFinite(x) || x < 0 || x > (m.cantidad ?? 0); });
+  const algoPasa = movs.some((m) => pasa(m) > 0);
+  const algoQueda = movs.some((m) => n(sale[m.id]) > 0) || t.movs.some((m) => m.articulo && !m.hecho && (m.dir ?? 0) === dir && !m.cantidad);
+  const ok = !malas.length && algoPasa && algoQueda && !!fecha && fecha !== t.fecha && motivo.trim().length >= 3 && !guardando;
+  const falta = malas.length ? 'Revisá las cantidades: entre 0 y lo que lleva la entrega' : !algoPasa ? 'Bajá lo que sale este día: lo que no sale pasa al otro'
+    : !algoQueda ? 'Si no sale nada este día, usá «Pasar a otro día»' : !fecha ? 'Elegí el día de la otra parte' : fecha === t.fecha ? 'La otra parte va otro día'
+    : motivo.trim().length < 3 ? 'Falta el motivo' : null;
+  const dividir = async () => {
+    setGuardando(true);
+    try {
+      await http('POST', '/cronograma/dividir', { ids: movs.map((m) => m.task_id), dir: dir || null, desde: t.fecha, fecha, motivo: motivo.trim(),
+        cantidades: movs.filter((m) => pasa(m) > 0).map((m) => ({ id: m.task_id, cantidad: pasa(m) })) });
+      toast(`${t.pdv}: la entrega quedó en dos, ${diaCorto(t.fecha)} y ${diaCorto(fecha)}.`);
+      onListo();
+    } catch (e) { toast((e as Error).message, true); setGuardando(false); }
+  };
+  return (
+    <Modal title={`Dividir la entrega del ${t.pdv}`} wide onClose={onCerrar}
+      footer={<>{falta && <span className="small muted grow">{falta}</span>}<button type="button" className="btn" onClick={onCerrar}>Cancelar</button>
+        <button type="button" className="btn primary" disabled={!ok} onClick={dividir}>{guardando ? 'Dividiendo…' : 'Dividir en 2 entregas'}</button></>}>
+      <p className="small muted" style={{ marginTop: 0 }}>{t.titulo.replace(/\.$/, '')}. Lo que sale el {diaCorto(t.fecha)} queda en esta tarjeta; lo demás pasa al día que elijas, al mismo lugar,
+        como otra entrega con su chofer y su «hecho». El pedido queda «Entregado parcial» hasta completar.</p>
+      {lugares.length > 1 && (
+        <label className="stack" style={{ gap: 4, marginBottom: 10 }}><span className="small muted">¿Cuál de las entregas de esta tarjeta?</span>
+          <select className="input" value={dir} onChange={(e) => setDir(Number(e.target.value))}>
+            {lugares.map((m) => <option key={m.dir ?? 0} value={m.dir ?? 0}>{m.partes ? `Entrega ${m.parte} de ${m.partes}` : m.sitio ?? 'Otra dirección'}</option>)}
+          </select></label>
+      )}
+      <table className="tabla-dividir" data-sin-orden="formulario para dividir la entrega: un renglón por producto, en el orden del pedido">
+        <thead><tr><th>Producto</th><th className="num">Lleva</th><th className="num">Sale el {diaCorto(t.fecha)}</th><th className="num">Pasa al otro día</th></tr></thead>
+        <tbody>{movs.map((m) => {
+          const p = pasa(m);
+          return (
+            <tr key={m.id}>
+              <td>{m.articulo}{m.talle ? ` · ${m.talle}` : ''}</td>
+              <td className="num">{num.format(m.cantidad ?? 0)}</td>
+              <td className="num"><input className="input num" inputMode="decimal" style={{ width: 90, textAlign: 'right' }} value={sale[m.id] ?? ''} aria-label={`${m.articulo}: cuánto sale el ${diaCorto(t.fecha)}`}
+                onChange={(e) => setSale((x) => ({ ...x, [m.id]: e.target.value }))} /></td>
+              <td className="num">{Number.isFinite(p) ? (p > 0 ? <b>{num.format(p)}</b> : '0') : '—'}</td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+      <div className="row wrap" style={{ gap: 12, marginTop: 12, alignItems: 'flex-end' }}>
+        <label className="stack" style={{ gap: 4 }}><span className="small muted">La otra parte va el</span>
+          <input type="date" className="input" value={fecha} min={t.fecha} onChange={(e) => setFecha(e.target.value)} aria-label="Día de la otra parte" /></label>
+      </div>
+      <div className="stack" style={{ gap: 6, marginTop: 12 }}>
+        <span className="small muted">Por qué se divide</span>
+        <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
+          {MOTIVOS_DIVISION.map((x) => <button key={x} type="button" className={`chip${motivo === x ? ' on' : ''}`} aria-pressed={motivo === x} onClick={() => setMotivo(x)}>{x}</button>)}
+        </div>
+        <input className="input" placeholder="Qué pasó…" value={motivo} maxLength={300} onChange={(e) => setMotivo(e.target.value)} aria-label="Motivo" />
+      </div>
+    </Modal>
+  );
+}
+
 function ModalColgar({ a, onCerrar, onColgar }: { a: { ids: string[]; tipo: Tipo; pdv: string }; onCerrar: () => void; onColgar: (motivo: string) => void }) {
   const [motivo, setMotivo] = useState('');
   const ok = motivo.trim().length >= 3;
@@ -1132,6 +1287,8 @@ function TarjetaEncargo({ e, hoy, puede, choferes, expresos, dir, buscando, onDi
         </div>
       )}
       {!lineas.length && e.notas && <div className="cr-t-item">{e.notas}</div>}
+      {/* Las fotos y archivos del encargo, en miniatura (cada una abre el archivo). */}
+      <MiniaturasEncargo adjuntos={e.adjuntos} />
       {/* Las anotaciones de logística de siempre de ese destino. */}
       {!!e.anotaciones?.length && <div className="cr-t-notas">{e.anotaciones.map((n) => <LineaNota key={n.id} n={n} />)}</div>}
       {(e.urgente || e.estado === 'no_se_pudo' || e.horario || e.hora) && (
@@ -1142,7 +1299,7 @@ function TarjetaEncargo({ e, hoy, puede, choferes, expresos, dir, buscando, onDi
           {e.horario && <span className="cr-tag">{e.horario}</span>}
         </div>
       )}
-      {((puede && !hecho) || e.chofer || (onBultos && (puede || totalBultos(e.bultos) > 0))) && (
+      {(puede || e.chofer || (onBultos && totalBultos(e.bultos) > 0)) && (
         <div className="cr-t-pie">
           {puede && !hecho ? (
             <div className="cr-t-chofer">
@@ -1152,17 +1309,56 @@ function TarjetaEncargo({ e, hoy, puede, choferes, expresos, dir, buscando, onDi
             </div>
           ) : e.chofer && <div className="cr-t-chofer solo" title="Chofer"><Icon name="truck" size={12} />{e.chofer}</div>}
           {onBultos && <BultosTarjeta b={e.bultos ?? SIN_BULTOS} puede={puede} detalle={expandida} onGuardar={onBultos} />}
-        </div>
-      )}
-      {puede && (
-        <div className="cr-t-acc">
-          {onAnotar && <button type="button" className="cr-mini" aria-label="Anotaciones de logística del destino" title="Anotaciones de logística: lo que hay que saber cada vez que se va a este lugar" onClick={onAnotar}><Icon name="note" size={13} /></button>}
-          <SelectorFecha valor={e.fecha} onElegir={(f) => f && onMover(f)} label="Pasar a otro día" className="cr-mini" title="Pasar a otro día"><Icon name="calendar" size={13} /></SelectorFecha>
-          <button type="button" className={`cr-check${hecho ? ' on' : ''}`} aria-pressed={hecho} aria-label={hecho ? 'Volver a pendiente' : 'Marcar como hecho'} title={hecho ? 'Volver a pendiente' : 'Marcar como hecho'} onClick={onMarcar}><Icon name="check" size={12} /></button>
+          {puede && (
+            <div className="cr-t-acciones">
+              {onAnotar && <button type="button" className="cr-mini" aria-label="Anotaciones de logística del destino" title="Anotaciones de logística: lo que hay que saber cada vez que se va a este lugar" onClick={onAnotar}><Icon name="note" size={13} /></button>}
+              <MasTarjeta fecha={e.fecha} onMover={onMover} pasar="Pasar a otro día" />
+              <button type="button" className={`cr-check${hecho ? ' on' : ''}`} aria-pressed={hecho} aria-label={hecho ? 'Volver a pendiente' : 'Marcar como hecho'} title={hecho ? 'Volver a pendiente' : 'Marcar como hecho'} onClick={onMarcar}><Icon name="check" size={12} /></button>
+            </div>
+          )}
         </div>
       )}
       {!puede && hecho && <span className="cr-check on solo" aria-label="Hecho"><Icon name="check" size={12} /></span>}
     </article>
+  );
+}
+
+// El «⋯» de la tarjeta (pedido de Rodrigo del 10/12/2026): lo que se usa menos, para que la fila del pie no se llene.
+// «Pasar a otro día…» abre el calendario en el mismo lugar (arrastrar la tarjeta sigue andando igual); el horario abre
+// su ventana de siempre.
+function MasTarjeta({ fecha, onMover, pasar, hora }: { fecha: string; onMover: (f: string) => void; pasar: string; hora?: { texto: string; onClick: () => void } }) {
+  const [open, setOpen] = useState(false);
+  const [cal, setCal] = useState(false);
+  const btn = useRef<HTMLButtonElement>(null);
+  const pop = useRef<HTMLDivElement>(null);
+  const cerrar = (volver = true) => { setOpen(false); setCal(false); if (volver) btn.current?.focus(); };
+  const { style } = useFloating(btn, pop, open, () => cerrar(false), 420);
+  useEffect(() => {
+    if (!open) return;
+    const fuera = (e: MouseEvent) => { const x = e.target as Node; if (!pop.current?.contains(x) && !btn.current?.contains(x)) cerrar(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !cal) { e.stopPropagation(); cerrar(); } };
+    document.addEventListener('mousedown', fuera);
+    document.addEventListener('keydown', esc, true);
+    return () => { document.removeEventListener('mousedown', fuera); document.removeEventListener('keydown', esc, true); };
+  }, [open, cal]);
+  return (
+    <>
+      <button ref={btn} type="button" className="cr-mini" aria-label="Más acciones" title="Más acciones" aria-haspopup="menu" aria-expanded={open}
+        onClick={() => (open ? cerrar(false) : setOpen(true))}><Icon name="dots" size={14} /></button>
+      {open && createPortal(
+        cal ? (
+          <div ref={pop} className="popover cal-pop" role="dialog" aria-label={pasar} style={{ ...style, minWidth: 0, maxHeight: 'none' }} onMouseDown={(e) => e.stopPropagation()}>
+            <Calendario valor={fecha} onElegir={(f) => { cerrar(); if (f && f !== fecha) onMover(f); }} onCerrar={() => cerrar()} />
+          </div>
+        ) : (
+          <div ref={pop} className="popover cr-mas-pop" role="menu" style={{ ...style, minWidth: 190 }}>
+            {hora && <button type="button" role="menuitem" className="opt" onClick={() => { cerrar(false); hora.onClick(); }}><Icon name="timer" size={14} />{hora.texto}</button>}
+            <button type="button" role="menuitem" className="opt" onClick={() => setCal(true)}><Icon name="calendar" size={14} />{pasar}…</button>
+          </div>
+        ),
+        document.body,
+      )}
+    </>
   );
 }
 
@@ -1227,9 +1423,10 @@ function LineaDireccion({ d: d0, buscando, puede, onCorregir }: { d: DirParada; 
       <span className="cr-t-dir-txt">{texto}</span>
       {d.otras > 0 && <span className="cr-t-dir-mas num">+{d.otras}</span>}
       {d.estado === 'ok' ? <span className="cr-t-dir-ok" aria-label="Ubicada en el mapa"><Icon name="check" size={10} /></span>
-        : ubicando ? <span className="cr-t-dir-busca" aria-label="Buscándola en el mapa" />
+        : ubicando ? <span className="cr-t-dir-busca"><Cargando icono texto="Buscándola en el mapa" /></span>
           : <span className="cr-t-dir-falta" aria-label={ESTADO_DIR[d0.estado]}><Icon name="alert" size={11} /></span>}
       </span>
+      {d.interior && <span className="cr-tag exp cr-t-interior" title="Queda lejos del depósito: no entra en el recorrido. Elegí el expreso en la Ruta del día.">Interior · va por expreso</span>}
       {(d.detalle || d.observaciones) && <span className="cr-t-dir-obs">{d.detalle && <b>{d.detalle}</b>}{d.detalle && d.observaciones ? ' · ' : ''}{d.observaciones && <i>{d.observaciones}</i>}</span>}
       {/* Un pedido que se reparte entre varios lugares: cuánto va a cada uno. */}
       {(d.sitios?.length ?? 0) > 1 && <span className="cr-t-sitios">{d.sitios!.map((x) => <span key={x}>{x}</span>)}</span>}
@@ -1374,7 +1571,7 @@ export function NuevoTransportista({ soloExpreso, onListo, onCancelar }: { soloE
       {tipo === 'expreso' && <label>Dirección del expreso (a dónde se le lleva)<input className="input sm" value={direccion} onChange={(e) => setDireccion(e.target.value)} placeholder="Calle y altura, localidad" maxLength={300} /></label>}
       {lugares.length > 0 && <ul className="cr-lugares">{lugares.map((l) => <li key={l.id}><button type="button" onClick={() => setDireccion(l.direccion)}><b>{l.nombre}</b><span>{l.direccion}</span></button></li>)}</ul>}
       {tipo === 'chofer' && <span className="muted small">Para que vea su recorrido en el celular, creale su código en Choferes (en Entregas → Choferes, si sos administrador), con el mismo nombre.</span>}
-      <div className="acciones"><button type="button" className="btn sm ghost" onClick={onCancelar}>Cancelar</button><button type="submit" className="btn sm primary" disabled={ocupado || nombre.trim().length < 2}>Agregar</button></div>
+      <div className="acciones"><button type="button" className="btn sm" onClick={onCancelar}>Cancelar</button><button type="submit" className="btn sm primary" disabled={ocupado || nombre.trim().length < 2}>Agregar</button></div>
     </form>
   );
 }

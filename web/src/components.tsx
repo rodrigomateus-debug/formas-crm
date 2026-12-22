@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { createPortal } from 'react-dom';
 import {
@@ -6,9 +6,24 @@ import {
   userOf, userName, type User, safeUrl, whatsappUrl, fmtMoney, propietariosPosibles,
 } from './lib';
 import { Select, useFloating } from './Select';
+import { BotonRango, SelectorFecha, fechaCorta } from './Fecha';
+import { etapaUsada, nombreEtapaPedido } from './etapasPedido';
+import { PdvPicker } from './PdvPicker';
+import { escribirNumero, leerNumero, verNumero } from './numeros';
 
 // Las empresas muestran el favicon de su dominio y los contactos la foto de su mail, como en HubSpot; los usuarios, la
 // de su cuenta de Google (`photo`). Si no hay, las iniciales.
+// Cada avatar del CRM pasa por la autenticación en D1. El lazy nativo anticipa muchas filas.
+// Esperar a que entre en la zona visible de su tabla, con un pequeño margen para el desplazamiento.
+const observarAvatar = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver((entradas, observer) => {
+  for (const entrada of entradas) {
+    const img = entrada.target as HTMLImageElement;
+    if (!entrada.isIntersecting || !img.isConnected || !img.dataset.src) continue;
+    observer.unobserve(img);
+    img.src = img.dataset.src;
+  }
+}, { rootMargin: '80px' });
+
 const sinImagen = new Set<string>();
 export function Avatar({ name, type, size, domain, email, photo }: { name: string; type?: ObjectType; size?: 'lg' | 'sm' | 'xs'; domain?: string | null; email?: string | null; photo?: string | null }) {
   const src = photo ? photo
@@ -16,10 +31,19 @@ export function Avatar({ name, type, size, domain, email, photo }: { name: strin
     : type === 'contact' && email ? `/api/avatar/${encodeURIComponent(String(email).trim().toLowerCase())}` : '';
   const [failed, setFailed] = useState(() => !src || sinImagen.has(src));
   useEffect(() => { setFailed(!src || sinImagen.has(src)); }, [src]);
+  const diferir = !!observarAvatar && !photo && !!src;
+  const imagen = useRef<HTMLImageElement>(null);
+  useEffect(() => {
+    const img = imagen.current;
+    if (!img || !diferir || failed) return;
+    observarAvatar!.observe(img);
+    return () => observarAvatar!.unobserve(img);
+  }, [src, diferir, failed]);
   const cls = `avatar ${type && type !== 'contact' ? type : ''} ${size ?? ''}`;
   if (!failed) {
     // Las fotos de Google (lh3.googleusercontent.com) a veces no cargan si el pedido lleva de qué página viene.
-    return <span className={`${cls} ${type === 'company' && !photo ? 'logo' : 'photo'}`}><img src={src} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => { sinImagen.add(src); setFailed(true); }} /></span>;
+    return <span className={`${cls} ${type === 'company' && !photo ? 'logo' : 'photo'}`}><img key={src} ref={imagen}
+      src={diferir ? undefined : src} data-src={diferir ? src : undefined} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => { sinImagen.add(src); setFailed(true); }} /></span>;
   }
   return <span className={cls}>{initials(name)}</span>;
 }
@@ -167,22 +191,56 @@ export function EditarEnLinea({ children, onGuardar, onCancelar, guardando, suci
   );
 }
 
+// Campo de números y montos (numeros.ts): se escribe como en la Argentina, con punto de miles y coma decimal («430.510»,
+// «1.731.021,50»), y abajo se ve cómo queda antes de guardar («Queda $ 430.510»). No es un <input type="number">: ese toma
+// el punto como decimal y tira las comas sin avisar (así quedaron montos en miles o en millones, aviso del 21/12/2026).
+// `onChange` recibe el número (null si está vacío); mientras no se entiende lo escrito no cambia nada y lo dice.
+export function InputNumero({ value, onChange, moneda, className = 'input num', autoFocus, disabled, placeholder, style, onFocus, 'aria-label': ariaLabel, title }: {
+  value: unknown; onChange: (n: number | null) => void; moneda?: 'ARS' | 'USD' | null; className?: string; autoFocus?: boolean; disabled?: boolean;
+  placeholder?: string; style?: CSSProperties; onFocus?: (e: React.FocusEvent<HTMLInputElement>) => void; 'aria-label'?: string; title?: string;
+}) {
+  const externo = value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
+  const [texto, setTexto] = useState(() => escribirNumero(externo));
+  // Si el valor cambia desde afuera (otro guardado, «Deshacer»), el campo lo muestra; lo que se está escribiendo no se pisa.
+  useEffect(() => {
+    const leido = leerNumero(texto);
+    if (leido !== externo && !(leido != null && Number.isNaN(leido))) setTexto(escribirNumero(externo));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externo]);
+  const leido = leerNumero(texto);
+  const malo = leido != null && Number.isNaN(leido);
+  const ver = malo ? 'No se entiende el número' : leido != null && /[.,]/.test(texto) ? `Queda ${verNumero(leido, moneda)}` : '';
+  return (
+    <span className="input-numero">
+      <input className={className} type="text" inputMode="decimal" autoComplete="off" value={texto} autoFocus={autoFocus} disabled={disabled}
+        placeholder={placeholder} style={style} aria-label={ariaLabel} title={title} aria-invalid={malo || undefined} onFocus={onFocus}
+        onChange={(e) => {
+          const t = e.target.value;
+          setTexto(t);
+          const n = leerNumero(t);
+          if (n == null || !Number.isNaN(n)) onChange(n);
+        }} />
+      {ver && <span className={`input-numero-ver small ${malo ? 'error' : 'muted'}`} role={malo ? 'alert' : undefined}>{ver}</span>}
+    </span>
+  );
+}
+
 // Valor del negocio con el lápiz al lado (vista previa y ficha): se cambia ahí mismo, con el signo de la moneda en el campo.
 export function ValorEditable({ record, onSaved }: { record: CrmRecord; onSaved: () => void }) {
   const { meta } = useMeta();
   const toast = useToast();
   const [edit, setEdit] = useState(false);
-  const [v, setV] = useState('');
   const [saving, setSaving] = useState(false);
   const shown = fmtMoney(record.props.amount, record.props.deal_currency_code);
-  const antes = record.props.amount == null ? '' : String(record.props.amount);
+  const antes = record.props.amount == null || record.props.amount === '' ? null : Number(record.props.amount);
+  const [v, setV] = useState<number | null>(antes);
   if (edit) {
     return (
       <EditarEnLinea className="valor-edit" guardando={saving} sucio={v !== antes} onCancelar={() => setEdit(false)} onGuardar={async () => {
         if (v === antes) { setEdit(false); return; }
         setSaving(true);
         try {
-          const r = await http<CrmRecord>('PATCH', `/records/deal/${record.id}`, { props: { amount: v === '' ? null : Number(v) } });
+          const r = await http<CrmRecord>('PATCH', `/records/deal/${record.id}`, { props: { amount: v } });
           // Con pedidos, el monto sigue su total; cambiarlo a mano lo deja fijo (el servidor marca «Monto a mano»).
           toast(r.props.monto_a_mano === 'true' && record.props.monto_a_mano !== 'true'
             ? 'Valor guardado. Queda «Monto a mano»: el total de los pedidos ya no lo cambia.' : 'Valor guardado');
@@ -191,8 +249,8 @@ export function ValorEditable({ record, onSaved }: { record: CrmRecord; onSaved:
         } catch (err) { toast((err as Error).message, true); } finally { setSaving(false); }
       }}>
         <span className="input-afijo"><span>{record.props.deal_currency_code === 'USD' ? 'US$' : '$'}</span>
-          <input className="input sm num" type="number" min="0" step="any" autoFocus value={v} aria-label="Valor del negocio" placeholder="0"
-            onFocus={(e) => e.target.select()} onChange={(e) => setV(e.target.value)} /></span>
+          <InputNumero className="input sm num" autoFocus value={v} aria-label="Valor del negocio" placeholder="0"
+            moneda={record.props.deal_currency_code === 'USD' ? 'USD' : 'ARS'} onFocus={(e) => e.target.select()} onChange={setV} /></span>
       </EditarEnLinea>
     );
   }
@@ -201,7 +259,7 @@ export function ValorEditable({ record, onSaved }: { record: CrmRecord; onSaved:
       {shown || <span className="muted">Sin valor</span>}
       {meta.me.role !== 'viewer' && (
         <button type="button" className="valor-lapiz" title="Cambiar el valor" aria-label="Cambiar el valor del negocio"
-          onClick={(e) => { e.stopPropagation(); setV(record.props.amount == null ? '' : String(record.props.amount)); setEdit(true); }}><Icon name="edit" size={14} /></button>
+          onClick={(e) => { e.stopPropagation(); setV(antes); setEdit(true); }}><Icon name="edit" size={14} /></button>
       )}
     </span>
   );
@@ -312,19 +370,54 @@ function scrollBehind(e: React.WheelEvent<HTMLDivElement>) {
   }
 }
 
-// Con un cuadro (Modal) encima, Escape cierra el cuadro y no la vista previa de atrás (el visor de bocetos, que se abre
-// solo al subir uno, cerraba todo). Los dos escuchan en `window` y el orden depende de cuál se registró último: si el
-// lateral va primero, ve que hay un cuadro abierto; si va después, el cuadro ya marcó la tecla (`defaultPrevented`).
-let modalesAbiertos = 0;
+// Cuadros y laterales abiertos, del de abajo al de arriba. Escape cierra solo el de arriba: con un cuadro encima de otro
+// (o de una vista previa), antes se cerraban todos de una. Una tecla que ya usó algo de adentro (un desplegable abierto
+// que se cierra con Escape) no cierra el cuadro. Al cerrarse, el foco vuelve a lo que lo abrió.
+const dialogos: object[] = [];
+function useEscapeArriba(onClose: () => void) {
+  const cerrar = useRef(onClose);
+  cerrar.current = onClose;
+  useEffect(() => {
+    const yo = {};
+    dialogos.push(yo);
+    const origen = document.activeElement;
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || dialogos[dialogos.length - 1] !== yo) return;
+      e.preventDefault();
+      cerrar.current();
+    };
+    window.addEventListener('keydown', tecla);
+    return () => {
+      window.removeEventListener('keydown', tecla);
+      dialogos.splice(dialogos.indexOf(yo), 1);
+      queueMicrotask(() => {
+        if (origen instanceof HTMLElement && origen.isConnected && (!document.activeElement || document.activeElement === document.body)) origen.focus({ preventScroll: true });
+      });
+    };
+  }, []);
+}
+
+// Cerrar un formulario de alta o edición (cruz, Cancelar, Escape o clic afuera) con algo escrito pregunta antes de
+// descartarlo; mientras guarda, no se cierra. `datos`: lo que se completa; `listo`: falso mientras llegan los datos
+// de un formulario de edición (lo primero que llega es «como estaba»). Devuelve la función para pasar como onClose.
+export function useCierreAlta(datos: unknown, guardando: boolean, onClose: () => void, listo = true) {
+  // Un campo que se completó y se volvió a vaciar cuenta como no tocado.
+  const actual = JSON.stringify(datos, (_, v) => (v == null || v === '' || (Array.isArray(v) && !v.length) ? undefined : v)) ?? '';
+  const original = useRef(listo ? actual : undefined);
+  useLayoutEffect(() => { if (listo && original.current === undefined) original.current = actual; }, [listo, actual]);
+  const cambiado = listo && original.current !== undefined && actual !== original.current;
+  return () => {
+    if (guardando) return false;
+    if (cambiado && !window.confirm('Hay cambios sin guardar. ¿Descartarlos y cerrar?')) return false;
+    onClose();
+    return true;
+  };
+}
 
 // `aside`: un panel pegado a la izquierda del lateral (la conversación del pedido en la vista previa). `actions`: botones
 // en la cabecera, antes de la cruz.
 export function Drawer({ title, onClose, children, footer, clear, aside, actions }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; clear?: boolean; aside?: ReactNode; actions?: ReactNode }) {
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => e.key === 'Escape' && !e.defaultPrevented && !modalesAbiertos && onClose();
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  useEscapeArriba(onClose);
   return (
     // Clic fuera del panel: se cierra (en todas las vistas previas y en los paneles laterales). Afuera, el mouse muestra
     // un círculo con una cruz. La rueda sigue moviendo la lista o el tablero de atrás.
@@ -341,12 +434,7 @@ export function Drawer({ title, onClose, children, footer, clear, aside, actions
 }
 
 export function Modal({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
-  useEffect(() => { modalesAbiertos++; return () => { modalesAbiertos--; }; }, []);
-  useEffect(() => {
-    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } };
-    window.addEventListener('keydown', k);
-    return () => window.removeEventListener('keydown', k);
-  }, [onClose]);
+  useEscapeArriba(onClose);
   return (
     <div className="overlay center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`modal${wide ? ' wide' : ''}`} role="dialog" aria-label={title}>
@@ -358,12 +446,24 @@ export function Modal({ title, onClose, children, footer, wide }: { title: strin
   );
 }
 
+// Las etapas que se ofrecen para un pedido: las de su unidad, con su nombre. La que tiene ahora queda siempre (aunque su
+// unidad no la use), para no mostrar el desplegable vacío.
+function opcionesEtapa(options: Array<{ value: string; label: string }>, registro: Record<string, any>, actual: unknown) {
+  const u = [registro.unidad_de_negocio];
+  return options.filter((o) => o.value === String(actual ?? '') || etapaUsada(o.value, u)).map((o) => ({ ...o, label: nombreEtapaPedido(o.value, o.label, u) }));
+}
+
 // Campo de edición según el tipo de propiedad.
-export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar }: {
-  prop: Property; value: any; onChange: (v: any) => void; autoFocus?: boolean; type: ObjectType; onCerrar?: () => void;
+// `registro`: las propiedades del registro que se edita, si se tienen. En la etapa de un pedido, para ofrecer solo las
+// etapas de su unidad y con su nombre (etapasPedido.ts: Corporate sin anticipo y con «Pendiente de boceto u OC»).
+// `registroId`: el id del registro que se edita, si ya existe (el N° de PDV de un negocio sugiere los pedidos de su empresa).
+export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar, registro, registroId }: {
+  prop: Property; value: any; onChange: (v: any) => void; autoFocus?: boolean; type: ObjectType; onCerrar?: () => void; registro?: Record<string, any>; registroId?: number;
 }) {
   const { meta } = useMeta();
   const v = value ?? '';
+  // El N° de PDV de un negocio se elige de los pedidos del Hub, no se tipea (PdvPicker.tsx, pedido de Rodrigo del 17/12/2026).
+  if (prop.name === 'pdv_finnegans' && type === 'deal') return <PdvPicker value={v} onChange={onChange} negocioId={registroId} autoFocus={autoFocus} />;
   if (prop.name === 'pipeline' && type === 'deal') {
     return (
       <Select className="input" value={v} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus}>
@@ -387,7 +487,9 @@ export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar
       return (
         <Select className="input" value={v} onChange={(e) => onChange(e.target.value || null)} autoFocus={autoFocus} onCerrar={onCerrar}>
           <option value="">—</option>
-          {(prop.type === 'bool' && !prop.options.length ? [{ value: 'true', label: 'Sí' }, { value: 'false', label: 'No' }] : prop.options)
+          {(prop.type === 'bool' && !prop.options.length ? [{ value: 'true', label: 'Sí' }, { value: 'false', label: 'No' }]
+            : type === 'order' && prop.name === 'hs_pipeline_stage' && registro ? opcionesEtapa(prop.options, registro, v)
+            : prop.options)
             .map((o) => <option key={o.value} value={o.value}>{type === 'order' && prop.name === 'hs_pipeline_stage' ? <><EtapaIcono value={o.value} />{o.label}</> : o.label}</option>)}
         </Select>
       );
@@ -408,7 +510,8 @@ export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar
     }
     case 'number':
     case 'currency':
-      return <input className="input num" type="number" step="any" value={v} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} autoFocus={autoFocus} />;
+      return <InputNumero value={v} onChange={onChange} autoFocus={autoFocus} aria-label={prop.label}
+        moneda={prop.type !== 'currency' ? null : prop.name.endsWith('_usd') || (registro?.deal_currency_code ?? registro?.hs_currency_code) === 'USD' ? 'USD' : 'ARS'} />;
     case 'date':
       return <input className="input" type="date" value={String(v).slice(0, 10)} onChange={(e) => onChange(e.target.value || null)} autoFocus={autoFocus} />;
     case 'datetime':
@@ -517,6 +620,7 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
     return [...base, ...extra];
   }, [meta, type, stage]);
   const [busy, setBusy] = useState(false);
+  const cerrar = useCierreAlta({ form, picked }, busy, onClose);
   const set = (k: string, v: any) => setForm((f) => {
     const next = { ...f, [k]: v };
     if (k === 'pipeline') next.dealstage = firstStage(v);
@@ -559,8 +663,8 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
     }
   };
   return (
-    <Drawer title={OBJECTS[type].create} onClose={onClose} footer={<>
-      <button className="btn" onClick={onClose}>Cancelar</button>
+    <Drawer title={OBJECTS[type].create} onClose={cerrar} footer={<>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
       <button className="btn" disabled={busy} onClick={() => save(false)}>Crear</button>
       <button className="btn primary" disabled={busy} onClick={() => save(true)}>Crear y abrir</button>
     </>}>
@@ -568,7 +672,7 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
         <label key={p.name} className="field">{p.label}{p.required || stage?.config.required_props?.includes(p.name) ? ' *' : ''}
           {p.name === 'dealstage'
             ? <StageSelect value={form.dealstage} onChange={(v) => set('dealstage', v)} pipelineId={form.pipeline} only={pipeline?.config.rules?.create_stages} />
-            : <PropertyInput prop={p} type={type} value={form[p.name]} onChange={(v) => set(p.name, v)} />}
+            : <PropertyInput prop={p} type={type} value={form[p.name]} onChange={(v) => set(p.name, v)} registro={form} />}
         </label>
       ))}
       <div className="create-assoc">
@@ -594,7 +698,7 @@ export function CreateRecord({ type, onClose, onCreated, associateWith, defaults
                   <span className="grow ellipsis">{r.name}</span>
                   {r.id === associateWith?.id
                     ? <span className="small muted">Desde la ficha</span>
-                    : <button className="btn sm ghost" aria-label={`Quitar ${r.name}`} onClick={() => quitar(t, r.id)}>Quitar</button>}
+                    : <button className="btn sm ghost danger" aria-label={`Quitar ${r.name}`} onClick={() => quitar(t, r.id)}>Quitar</button>}
                 </div>
               ))}
               {picking === t && (
@@ -615,7 +719,7 @@ export const OPS: Record<string, Array<[string, string]>> = {
   text: [['contains', 'contiene'], ['eq', 'es igual a'], ['neq', 'no es'], ['not_contains', 'no contiene'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
   enum: [['in', 'es alguno de'], ['not_in', 'no es ninguno de'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
   number: [['gte', 'mayor o igual a'], ['lte', 'menor o igual a'], ['eq', 'igual a'], ['between', 'entre'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
-  date: [['within_last', 'en los últimos (días)'], ['within_next', 'en los próximos (días)'], ['before_days_ago', 'hace más de (días)'], ['gte', 'desde'], ['lte', 'hasta'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
+  date: [['within_last', 'en los últimos (días)'], ['within_next', 'en los próximos (días)'], ['before_days_ago', 'hace más de (días)'], ['between', 'entre'], ['gte', 'desde'], ['lte', 'hasta'], ['known', 'tiene valor'], ['unknown', 'está vacío']],
 };
 // Operadores que pueden venir de reglas o de la API aunque no estén en el desplegable de ese tipo de propiedad.
 const OP_WORDS: Record<string, string> = { eq: 'es', neq: 'no es', gt: 'mayor a', lt: 'menor a', gte: 'desde', lte: 'hasta', in: 'es alguno de', not_in: 'no es ninguno de' };
@@ -644,6 +748,12 @@ export function filterableProps(meta: Meta, type: ObjectType) {
 }
 
 export function optionsFor(meta: Meta, type: ObjectType, p: Property) {
+  // «Propietarios anteriores»: todos los usuarios, también los que ya no están en Formas (abajo), que es para quienes más sirve.
+  if (p.name === 'propietarios_anteriores' && (type === 'contact' || type === 'company')) {
+    const fuera = (u: Meta['users'][number]) => !u.active || !!u.deleted_at;
+    return [{ value: 'me', label: 'Yo' }, ...[...meta.users].sort((a, b) => Number(fuera(a)) - Number(fuera(b)) || a.name.localeCompare(b.name))
+      .map((u) => ({ value: String(u.id), label: fuera(u) ? `${u.name} (ya no está)` : u.name }))];
+  }
   if (p.type === 'owner') return [{ value: 'me', label: 'Yo' }, ...meta.users.filter((u) => !u.deleted_at).map((u) => ({ value: String(u.id), label: u.name }))];
   if (p.name === 'pipeline') return meta.pipelines.map((x) => ({ value: x.id, label: x.label }));
   if (p.name === 'dealstage') return meta.pipelines.flatMap((x) => x.stages.map((s) => ({ value: s.id, label: `${s.label} · ${x.label}` })));
@@ -659,6 +769,7 @@ export function FilterRow({ type, f, onChange, onRemove }: { type: ObjectType; f
   const ops = opsFor(p);
   const needsValue = !['known', 'unknown'].includes(f.op);
   const opts = p ? optionsFor(meta, type, p) : [];
+  const esFecha = !!p && ['date', 'datetime'].includes(p.type);
   return (
     <div className="filter-row">
       <Select className="input" value={f.prop} onChange={(e) => {
@@ -673,10 +784,21 @@ export function FilterRow({ type, f, onChange, onRemove }: { type: ObjectType; f
       {needsValue ? (
         (f.op === 'in' || f.op === 'not_in') ? (
           <MultiPick options={opts} values={(f.values ?? []).map(String)} onChange={(values) => onChange({ ...f, values })} />
+        ) : f.op === 'between' && esFecha ? (
+          // Rango entre dos días con el calendario del Hub (15/12/2026); el «hasta» incluye todo ese día.
+          <BotonRango className="input fecha-btn" label="Elegir fechas" valor={f.value ? { desde: String(f.value).slice(0, 10), hasta: String(f.high ?? '').slice(0, 10) || undefined } : null}
+            onElegir={(r) => onChange({ ...f, value: r.desde, high: `${r.hasta}T23:59:59.999Z` })}>
+            {f.value ? `${fechaCorta(String(f.value).slice(0, 10))} al ${fechaCorta(String(f.high ?? '').slice(0, 10))}` : 'Elegir fechas'}<Icon name="calendar" size={14} />
+          </BotonRango>
+        ) : esFecha && ['gte', 'lte'].includes(f.op) ? (
+          <SelectorFecha className="input fecha-btn" label={f.op === 'gte' ? 'Desde' : 'Hasta'} valor={f.value ? String(f.value).slice(0, 10) : null}
+            onElegir={(v) => onChange({ ...f, value: v || undefined })}>
+            {f.value ? fechaCorta(String(f.value).slice(0, 10)) : 'Elegir día'}<Icon name="calendar" size={14} />
+          </SelectorFecha>
         ) : f.op === 'between' ? (
           <div className="row"><input className="input" value={String(f.value ?? '')} onChange={(e) => onChange({ ...f, value: e.target.value })} /><input className="input" value={String(f.high ?? '')} onChange={(e) => onChange({ ...f, high: e.target.value })} /></div>
         ) : (
-          <input className="input" type={p && ['date', 'datetime'].includes(p.type) && ['gte', 'lte'].includes(f.op) ? 'date' : 'text'} value={String(f.value ?? '')} onChange={(e) => onChange({ ...f, value: e.target.value })} />
+          <input className="input" type="text" value={String(f.value ?? '')} onChange={(e) => onChange({ ...f, value: e.target.value })} />
         )
       ) : <span />}
       <button className="btn ghost icon" onClick={onRemove} aria-label="Quitar filtro"><Icon name="x" size={16} /></button>
@@ -725,7 +847,10 @@ export function describeFilter(meta: Meta, type: ObjectType, f: Filter) {
   const p = propOf(meta, type, f.prop) ?? filterableProps(meta, type).find((x) => x.name === f.prop);
   const op = opsFor(p).find(([v]) => v === f.op)?.[1] ?? OP_WORDS[f.op] ?? f.op;
   const opts = p ? optionsFor(meta, type, p) : [];
-  const val = f.values ? f.values.map((v) => opts.find((o) => o.value === String(v))?.label ?? v).join(', ') : f.value ?? '';
+  const esFecha = !!p && ['date', 'datetime'].includes(p.type) && typeof f.value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(f.value);
+  const val = f.values ? f.values.map((v) => opts.find((o) => o.value === String(v))?.label ?? v).join(', ')
+    : esFecha && f.op === 'between' ? `${fechaCorta(String(f.value).slice(0, 10))} y ${fechaCorta(String(f.high ?? '').slice(0, 10))}`
+    : esFecha ? fechaCorta(String(f.value).slice(0, 10)) : f.value ?? '';
   return `${p?.label ?? f.prop} ${op} ${val}`.trim();
 }
 
@@ -753,6 +878,34 @@ export function EstadoEntrega({ value, title }: { value: unknown; title?: string
 // arriba; Corporate, el disco con degradé verde del isotipo de Formas con una «C» y el moño blanco; No Estrés, la manito
 // sobre el verde de su manual de marca. Las iniciales para que Shop y Corporate se distingan sin depender del color.
 const CIRCULO: Record<UnidadKey, string> = { shop: '/unidades/shop-circulo.png', corporate: '/unidades/corporate-circulo.png', noestres: '/unidades/noestres-circulo.png' };
+// «★ Evento» (pedido de Producción del 10/12/2026): el mismo chip en el Cronograma y en Producción, para que un pedido que
+// es un evento se vea igual en todo el Hub. Sale de tipo_de_pedido = EVENTO.
+// «Para avanzar · hace 2 días» (pedido de Rodrigo del 16/12/2026): el PDV de un pedido que el comercial pasó a «Listo
+// para producción» y que Producción todavía no avanzó (ningún producto se movió de «pdv»). Pasado un día hábil, en rojo.
+// `desde`: cuándo pasó a «Listo para producción» (ISO, o AAAA-MM-DD si nació así).
+export function ChipAvanzar({ desde }: { desde?: string | null }) {
+  const t = desde ? Date.parse(desde.length === 10 ? `${desde}T12:00:00-03:00` : desde) : NaN;
+  const ms = Number.isFinite(t) ? Date.now() - t : 0;
+  const horas = Math.floor(ms / 3_600_000), dias = habilesDesde(t);
+  // Corto («2 d», «5 h») para que entre al lado del comercial sin sumar renglones; el globito dice desde cuándo (17/12/2026).
+  const hace = !Number.isFinite(t) ? '' : horas < 1 ? 'recién' : horas < 24 ? `${horas} h` : `${Math.floor(horas / 24)} d`;
+  const tarde = dias >= 1;
+  return <span className={`chip-avanzar${tarde ? ' tarde' : ''}`}
+    title={`Listo para producción${Number.isFinite(t) ? ` desde el ${new Date(t).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : ''} y Producción todavía no lo avanzó: deja de estar marcado cuando un producto pasa a otro estado.${tarde ? ' Pasó más de un día hábil.' : ''}`}>
+    Para avanzar{hace ? ` · ${hace}` : ''}</span>;
+}
+// Días hábiles enteros (sin sábados ni domingos) desde `t` hasta ahora.
+function habilesDesde(t: number) {
+  if (!Number.isFinite(t)) return 0;
+  let n = 0;
+  for (let d = t + 86_400_000; d <= Date.now(); d += 86_400_000) { const w = new Date(d).getDay(); if (w !== 0 && w !== 6) n++; }
+  return n;
+}
+
+export function ChipEvento() {
+  return <span className="cr-evento" title="El pedido es un evento"><svg viewBox="0 0 24 24" width="10" height="10" aria-hidden="true"><path fill="currentColor" d="M12 2l3 7 7 .6-5.3 4.7 1.7 7.2L12 17.8 5.6 21.5l1.7-7.2L2 9.6 9 9z" /></svg>Evento</span>;
+}
+
 export function UnidadBadge({ k, compact }: { k: UnidadKey; compact?: boolean }) {
   const u = UNIDADES.find((x) => x.key === k);
   if (!u) return null;
@@ -833,12 +986,12 @@ const ETAPAS_PEDIDO: Record<string, { slug: string; d: string }> = {
 export const etapaPedidoSlug = (value: unknown) => ETAPAS_PEDIDO[String(value ?? '')]?.slug;
 
 // Quién mueve cada etapa del pedido (pedido de Rodrigo del 10/11/2026): el tablero agrupa sus columnas en un recuadro
-// por área. Ventas, hasta que la vendedora lo pasa a producción; Producción, mientras se produce (lo mueve ClickUp según
+// por área. Ventas, hasta que la vendedora lo pasa a producción; Producción, mientras se produce (sale de los estados de
 // los artículos); Logística, la entrega. «Anulado» no es de nadie y queda afuera.
 export type AreaPedido = 'ventas' | 'produccion' | 'logistica';
 export const AREAS_PEDIDO: Record<AreaPedido, { label: string; nota: string }> = {
-  ventas: { label: 'Ventas', nota: 'Las mueven las vendedoras y el backoffice' },
-  produccion: { label: 'Producción', nota: 'Las mueve producción en ClickUp' },
+  ventas: { label: 'Ventas', nota: 'Las mueven las vendedoras, el backoffice y Producción' },
+  produccion: { label: 'Producción', nota: 'Salen de los estados de los productos en Producción' },
   logistica: { label: 'Logística', nota: 'Las mueve logística al entregar' },
 };
 const AREA_DE_ETAPA: Record<string, AreaPedido> = {
@@ -956,17 +1109,68 @@ export function EstadoClickup({ estado, color }: { estado: string; color: string
 // Órdenes de compra de Finnegans (ordenescompra.ts, pedido de Rodrigo del 17/11/2026): «OC 1234», cada una con link a la OC
 // en Finnegans GO. En Producción y en Pedidos, en cada producto y en el pedido.
 export interface OcRef { numero: string; nombre: string | null; url: string | null; proveedor: string | null }
-export function OcLinks({ ocs, vacio }: { ocs?: OcRef[] | null; vacio?: ReactNode }) {
+function OcLink({ o }: { o: OcRef }) {
+  const title = [o.nombre, o.proveedor].filter(Boolean).join(' · ') + (o.url ? ' — abrir en Finnegans' : '');
+  return o.url
+    ? <a href={o.url} target="_blank" rel="noreferrer" className="oc-link" title={title} onClick={(e) => e.stopPropagation()}>{o.numero}</a>
+    : <span className="oc-link" title={title}>{o.numero}</span>;
+}
+// `max`: mostrar solo las primeras y un «+N» que abre todas (pedido de Rodrigo del 03/12/2026: un pedido con 12 OC
+// estiraba mucho la fila del pedido en Pedidos). Si sobra una sola, se muestran todas: «+1» no ahorra nada.
+export function OcLinks({ ocs, vacio, max }: { ocs?: OcRef[] | null; vacio?: ReactNode; max?: number }) {
   if (!ocs?.length) return <>{vacio ?? null}</>;
+  const cortar = max != null && ocs.length > max + 1;
   return (
     <span className="oc-links">
-      {ocs.map((o) => {
-        const title = [o.nombre, o.proveedor].filter(Boolean).join(' · ') + (o.url ? ' — abrir en Finnegans' : '');
-        return o.url
-          ? <a key={o.nombre ?? o.numero} href={o.url} target="_blank" rel="noreferrer" className="oc-link" title={title} onClick={(e) => e.stopPropagation()}>{o.numero}</a>
-          : <span key={o.nombre ?? o.numero} className="oc-link" title={title}>{o.numero}</span>;
-      })}
+      {(cortar ? ocs.slice(0, max) : ocs).map((o) => <OcLink key={o.nombre ?? o.numero} o={o} />)}
+      {cortar && <OcMas ocs={ocs} resto={ocs.length - max!} />}
     </span>
+  );
+}
+
+// El «+N» de las OC: al pasar el mouse muestra todas; con un clic (o un toque, en el celular) quedan abiertas hasta tocar
+// afuera. Se dibuja fuera de la tabla (portal, posición fija) para que ningún scroll la corte, y las OC del globo son
+// links, así que el mouse puede entrar al globo sin que se cierre.
+function OcMas({ ocs, resto }: { ocs: OcRef[]; resto: number }) {
+  const btn = useRef<HTMLButtonElement>(null);
+  const globo = useRef<HTMLDivElement>(null);
+  const timer = useRef<number>();
+  const [pos, setPos] = useState<{ x: number; y: number; arriba: boolean } | null>(null);
+  const [fijo, setFijo] = useState(false);
+  const abrir = () => {
+    window.clearTimeout(timer.current);
+    const r = btn.current?.getBoundingClientRect();
+    if (!r) return;
+    const alto = Math.min(60 + ocs.length * 12, 260);
+    const arriba = r.bottom + alto > window.innerHeight && r.top > alto;
+    setPos({ x: Math.min(Math.max(r.left + r.width / 2, 130), window.innerWidth - 130), y: arriba ? r.top - 6 : r.bottom + 6, arriba });
+  };
+  const cerrar = () => { window.clearTimeout(timer.current); setPos(null); setFijo(false); };
+  const cerrarLuego = () => { if (!fijo) { window.clearTimeout(timer.current); timer.current = window.setTimeout(() => setPos(null), 180); } };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (!pos) return;
+    const fuera = (e: Event) => { const t = e.target as Node; if (!btn.current?.contains(t) && !globo.current?.contains(t)) cerrar(); };
+    const tecla = (e: KeyboardEvent) => { if (e.key === 'Escape') cerrar(); };
+    const scroll = (e: Event) => { if (!globo.current?.contains(e.target as Node)) cerrar(); };
+    document.addEventListener('pointerdown', fuera);
+    window.addEventListener('scroll', scroll, true);
+    window.addEventListener('keydown', tecla);
+    return () => { document.removeEventListener('pointerdown', fuera); window.removeEventListener('scroll', scroll, true); window.removeEventListener('keydown', tecla); };
+  }, [pos]);
+  return (
+    <>
+      <button ref={btn} type="button" className={`oc-mas${pos ? ' on' : ''}`} aria-expanded={!!pos} aria-label={`Ver las ${ocs.length} OC`}
+        title={pos ? undefined : `Ver las ${ocs.length} OC`}
+        onMouseEnter={() => { if (!fijo) abrir(); }} onMouseLeave={cerrarLuego}
+        onClick={(e) => { e.stopPropagation(); if (fijo) cerrar(); else { setFijo(true); abrir(); } }}>+{resto}</button>
+      {pos && createPortal(
+        <div ref={globo} role="dialog" aria-label={`Las ${ocs.length} OC`} className={`oc-globo${pos.arriba ? ' arriba' : ''}`} style={{ left: pos.x, top: pos.y }}
+          onMouseEnter={() => window.clearTimeout(timer.current)} onMouseLeave={cerrarLuego} onClick={(e) => e.stopPropagation()}>
+          <div className="oc-globo-tit">{ocs.length} órdenes de compra</div>
+          <div className="oc-globo-lista">{ocs.map((o) => <OcLink key={o.nombre ?? o.numero} o={o} />)}</div>
+        </div>, document.body)}
+    </>
   );
 }
 

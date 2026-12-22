@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { leerNumero } from '../numeros';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   esOperaciones, http, qs, useMeta, useToast, useDebounced, Icon, Cargando, fmtDate, fmtMoney, fmtMoneyExact, fmtRelative, formatValue, propOf, recordUrl, stageOf, canSeePipeline, defaultPipeline,
-  missingFor, faltaDato, keyPropsFor, type CrmRecord, type ObjectType, type Pipeline, type Property, type Stage,
+  missingFor, faltaDato, keyPropsFor, puedeIntentarBorrar, OBJECTS, type CrmRecord, type ObjectType, type Pipeline, type Property, type Stage,
 } from '../lib';
 import { EtapaPedido } from '../components';
 import { useNoLeidosDe } from '../pages/Conversacion';
@@ -47,14 +48,11 @@ function usePipelines() {
   }, [meta]);
 }
 
-// «1.500.000», «1500000,50», «$ 2.300»: el monto como número (o null si no se entiende).
+// «1.500.000», «1500000,50», «$ 2.300»: el monto como número (o null si no se entiende). Misma lectura que los campos de
+// montos de la computadora (numeros.ts).
 export function leerMonto(s: string): number | null {
-  let t = s.replace(/[^\d.,]/g, '');
-  if (!t) return null;
-  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
-  else if (/^\d{1,3}(\.\d{3})+$/.test(t) || (t.match(/\./g)?.length ?? 0) > 1) t = t.replace(/\./g, '');
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
+  const n = leerNumero(s.replace(/[^\d.,-]/g, ''));
+  return n == null || Number.isNaN(n) ? null : n;
 }
 
 // ---------- Negocios ----------
@@ -212,6 +210,7 @@ export function FichaNegocio() {
       )}
       <Datos tipo="deal" record={r} claves={claves} todos={todos} onTodos={() => setTodos(!todos)} onEditar={(p) => setHoja({ editar: p })} onCambio={cambio} obligatorios={obligatorios} />
       <Actividad tipo="deal" id={r.id} version={version} />
+      {puede && puedeIntentarBorrar(meta.me, 'deal', r) && <BorrarMovil tipo="deal" r={r} />}
       {hoja === 'etapa' && pipe && <CambiarEtapa deal={r} pipe={pipe} onClose={() => setHoja(null)} onListo={cambio} />}
       {hoja === 'registrar' && <Registrar record={{ id: r.id, name: r.name }} onClose={() => setHoja(null)} onListo={cambio} />}
       {hoja === 'tarea' && <TareaRapida linkId={r.id} sobre={r.name} onClose={() => setHoja(null)} onCreada={cambio} />}
@@ -237,7 +236,7 @@ function CambiarEtapa({ deal, pipe, onClose, onListo }: { deal: CrmRecord; pipe:
     setOcupado(true);
     try {
       await http('PATCH', `/records/deal/${deal.id}`, { props: { dealstage: stage.id, ...extra } }); toast(`Pasó a «${stage.label}»`); onListo(); onClose();
-      siGano(stageOf(meta, deal.props.dealstage)?.stage, stage, { nombre: deal.name, monto: deal.props.amount, moneda: deal.props.deal_currency_code, duenio: deal.props.owner_id });
+      siGano(stageOf(meta, deal.props.dealstage)?.stage, stage, deal, extra);
     }
     catch (e) {
       const m = (e as Error & { data?: { missing?: string[] } }).data?.missing;
@@ -262,7 +261,7 @@ function CambiarEtapa({ deal, pipe, onClose, onListo }: { deal: CrmRecord; pipe:
           {props.length > 0 && <p className="muted small" style={{ margin: 0 }}>{props.every(opcional) ? 'Si ya lo tenés:' : 'Para pasar a esta etapa hay que completar:'}</p>}
           {props.map((p, i) => (
             <div key={p.name} className="field">{p.label}{opcional(p) ? ' (opcional)' : ' *'}{p.description && opcional(p) ? <small className="muted"> · {p.description}</small> : null}
-              <CampoMovil prop={p} tipo="deal" valor={vals[p.name]} onChange={(v) => setVals((x) => ({ ...x, [p.name]: v }))} autoFocus={i === 0} obligatorio={!opcional(p)} /></div>
+              <CampoMovil prop={p} tipo="deal" valor={vals[p.name]} onChange={(v) => setVals((x) => ({ ...x, [p.name]: v }))} autoFocus={i === 0} obligatorio={!opcional(p)} registroId={deal.id} /></div>
           ))}
           {conDetalle && (
             <label className="field">{detalle!.label} (opcional)
@@ -417,12 +416,13 @@ export function PedidosLista() {
 function TarjetaPedido({ r }: { r: Con }) {
   const { meta } = useMeta();
   const sin = useNoLeidosDe(r.id);
-  const etapa = formatValue(meta, 'order', 'hs_pipeline_stage', r.props.hs_pipeline_stage);
+  const etapa = formatValue(meta, 'order', 'hs_pipeline_stage', r.props.hs_pipeline_stage, r.props);
   return (
     <Link to={recordUrl('order', r.id)} className="m-item m-item-link">
       <div className="m-item-txt">
         <b>{r.name}{sin ? <span className="m-pill nuevo" aria-label={`${sin.no_leidos} mensajes sin leer`}>{sin.menciones ? '@' : ''}{sin.no_leidos}</span> : null}</b>
-        <small className="muted">{[r.company?.name, r.props.fecha_de_entrega ? `Entrega ${fmtDate(r.props.fecha_de_entrega)}` : null].filter(Boolean).join(' · ') || 'Sin datos'}</small>
+        {/* La fecha de creación (la del pedido en Finnegans) también en el celular (Rodrigo 18/12/2026). */}
+        <small className="muted">{[r.company?.name, r.props.fecha_pedido ? `Creado ${fmtDate(r.props.fecha_pedido)}` : null, r.props.fecha_de_entrega ? `Entrega ${fmtDate(r.props.fecha_de_entrega)}` : null].filter(Boolean).join(' · ') || 'Sin datos'}</small>
       </div>
       {etapa && <span className="m-etapa-chip"><EtapaPedido value={r.props.hs_pipeline_stage} label={etapa} /></span>}
     </Link>
@@ -430,7 +430,7 @@ function TarjetaPedido({ r }: { r: Con }) {
 }
 
 interface Renglon { code: string | null; name: string; image_url: string | null; quantity: number | null; status?: string | null; status_color?: string | null; tipo?: 'producto' | 'servicio'; talle?: string | null; grupo?: string | null }
-interface Archivo { id: number; kind: string; name: string; ready: boolean; meta: Record<string, any>; created_at: string }
+interface Archivo { id: number; kind: string; name: string; ready: boolean; meta: Record<string, any>; created_at: string; pdf?: { estado: string } }
 
 export function FichaPedido() {
   const { id = '0' } = useParams();
@@ -443,7 +443,7 @@ export function FichaPedido() {
   if (!carga.datos?.record) return <div className="m-pag"><Cargando /></div>;
   const { record: r, associations: a } = carga.datos;
   const empresa = a.company?.find((c) => c.primary) ?? a.company?.[0];
-  const etapa = formatValue(meta, 'order', 'hs_pipeline_stage', r.props.hs_pipeline_stage);
+  const etapa = formatValue(meta, 'order', 'hs_pipeline_stage', r.props.hs_pipeline_stage, r.props);
   const destino: DestinoOpcion | null = empresa ? {
     tipo: 'empresa', key: `c:${empresa.id}`, nombre: empresa.name, direccion: [empresa.props.address, empresa.props.city].filter(Boolean).join(', ') || null,
     detalle: null, lugar_id: null, company_id: empresa.id, record_id: r.id,
@@ -455,6 +455,7 @@ export function FichaPedido() {
         <p className="muted">{[r.props.pdv_finnegans && !r.name.includes(String(r.props.pdv_finnegans)) ? `PDV ${r.props.pdv_finnegans}` : null, empresa?.name].filter(Boolean).join(' · ')}</p>
         <div className="m-pedido-estado">
           {etapa && <EtapaPedido value={r.props.hs_pipeline_stage} label={etapa} />}
+          {r.props.fecha_pedido && <span className="small muted">Creado {fmtDate(r.props.fecha_pedido)}</span>}
           {r.props.fecha_de_entrega && <span className="small muted">Entrega {fmtDate(r.props.fecha_de_entrega)}</span>}
         </div>
       </div>
@@ -465,8 +466,28 @@ export function FichaPedido() {
         </div>
       )}
       <DetallePedido r={r} a={a} empresa={empresa} />
+      {puede && puedeIntentarBorrar(meta.me, 'order', r) && <BorrarMovil tipo="order" r={r} />}
     </div>
   );
+}
+
+// Borrar desde el celular, igual que el «Borrar» de la ficha del escritorio: lo que creó cada uno (admin y manager, todo).
+// Si no se puede (factura, PDV en Producción, datos de Finnegans), se dice por qué y qué hacer (borrarPropios.ts).
+function BorrarMovil({ tipo, r }: { tipo: 'deal' | 'order'; r: CrmRecord }) {
+  const toast = useToast();
+  const navigate = useNavigate();
+  if (r.archived) return null;
+  const borrar = async () => {
+    try {
+      const p = await http<{ puede: boolean; motivo: string | null }>('GET', `/records/${tipo}/${r.id}/puede-borrar`);
+      if (!p.puede) { alert(p.motivo ?? 'No se puede borrar.'); return; }
+      if (!confirm(`¿Borrar «${r.name}»? Se puede restaurar.`)) return;
+      await http('DELETE', `/records/${tipo}/${r.id}`);
+      toast('Borrado');
+      navigate(`/${OBJECTS[tipo].path}`);
+    } catch (e) { toast((e as Error).message, true); }
+  };
+  return <div className="m-rapidas"><button type="button" className="btn danger" onClick={borrar}><Icon name="trash" size={16} />Borrar {tipo === 'deal' ? 'negocio' : 'pedido'}</button></div>;
 }
 
 function DetallePedido({ r, a, empresa }: { r: CrmRecord; a: Assoc; empresa?: CrmRecord }) {
@@ -514,7 +535,7 @@ function DetallePedido({ r, a, empresa }: { r: CrmRecord; a: Assoc; empresa?: Cr
             <button key={f.id} type="button" className="m-item m-item-link m-item-boton" disabled={!f.ready} onClick={() => setVer(f)}>
               <Icon name={f.kind === 'factura' ? 'receipt' : 'truck'} size={18} />
               <span className="m-item-txt"><b>{f.kind === 'factura' ? `Factura ${f.meta.numero ?? ''}` : f.kind === 'remito' ? 'Remito' : f.name}</b>
-                <small className="muted">{f.ready ? fmtDate(f.meta.fecha ?? f.meta.date ?? f.created_at) : 'En camino'}</small></span>
+                <small className="muted">{f.ready ? fmtDate(f.meta.fecha ?? f.meta.date ?? f.created_at) : f.pdf?.estado === 'no_llego' ? 'El PDF no llegó' : f.pdf?.estado === 'espera_cae' ? 'Falta el CAE' : 'En camino'}</small></span>
             </button>
           ))}
         </section>

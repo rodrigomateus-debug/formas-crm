@@ -267,6 +267,8 @@ body.movil:has(.m-full) .toast { bottom: calc(84px + env(safe-area-inset-bottom)
 /* ---------- Tareas y Chat (TareasChatMovil.tsx) ---------- */
 
 .m-seg-3 { grid-template-columns: repeat(3, 1fr); }
+.m-seg-4 { grid-template-columns: repeat(4, 1fr); }
+.m-seg-4 .m-seg-op { padding-inline: 2px; font-size: 13px; }
 .m-tarea-txt { flex: 1; min-width: 0; padding: 4px 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .m-tarea-txt b { white-space: normal !important; }
 .m-check.on { background: var(--ok-fill); border-color: var(--ok-fill); color: var(--on-ok-fill); }
@@ -352,7 +354,8 @@ body.movil .drawer-head { padding-top: calc(14px + env(safe-area-inset-top)); }
 .m-link-empresa { display: inline-block; padding: 8px 0; }
 
 /* Lo elegido se ve de lejos y al sol: lleno con el color de acento. */
-.m-shell .chip.on, .m-hoja .chip.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+/* Filtro prendido: celeste, como en la compu (docs/BOTONES.md); el azul lleno queda para la acción principal. */
+.m-shell .chip.on, .m-hoja .chip.on { background: var(--accent-soft); color: var(--accent-ink); border-color: color-mix(in srgb, var(--accent-ink) 35%, transparent); font-weight: 600; }
 .m-shell .chip.on svg, .m-hoja .chip.on svg { margin-right: 4px; }
 [data-theme="dark"] .m-seg { background: var(--ui-surface-sunken); }
 [data-theme="dark"] .m-seg-op.active { background: var(--ui-surface-navy-2); color: #fff; box-shadow: inset 0 0 0 1px var(--ui-line-strong); }
@@ -524,3 +527,28 @@ body.movil .drawer-head { padding-top: calc(14px + env(safe-area-inset-top)); }
 .m-estado > svg { flex: none; }
 .m-datos-hoja { border: 1px solid var(--ui-line); border-radius: var(--r-control); overflow: hidden; }
 .m-opciones-largas { max-height: 50vh; overflow: auto; }
+
+/* Áreas táctiles de al menos 44 px (lo que recomiendan Apple y Google): avatar, volver, íconos de llamar o WhatsApp,
+   chips de filtro y «Ver más». En pantallas muy angostas, la barra de arriba y los chips se aprietan un poco. */
+.m-shell :is(.m-chips .chip, .m-ver, .m-ico-btn, .m-yo, .m-atras, .m-top .btn.icon) { min-height: 44px; }
+.m-shell :is(.m-ico-btn, .m-yo, .m-atras, .m-top .btn.icon) { min-width: 44px; }
+.m-shell .m-chips-scroll { scroll-snap-type: x proximity; scroll-padding-inline: 16px; padding-block: 4px; }
+.m-chips-scroll .chip { scroll-snap-align: start; }
+.m-top .m-top-tit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 400px) {
+  .m-shell .m-top { padding-inline: 8px; gap: 4px; }
+  .m-shell .m-chips { gap: 6px; }
+  .m-shell .m-chips .chip { padding-inline: 11px; }
+}
+
+/* Botones del celular con la lógica del Hub (docs/BOTONES.md): lo que despliega lleva la flecha a la derecha cerrado y
+   para abajo abierto (como MostrarOcultar), lo que lleva a otra pantalla lleva «›» al final, y todo mide 44 px o más. */
+.m-shell .m-seg-op { min-height: 44px; }
+.m-ver[aria-expanded], a.m-ver { display: flex; align-items: center; gap: 8px; }
+.m-ver[aria-expanded]::before, .m-mov-tit[aria-expanded] b::after, a.m-ver::after {
+  content: ''; flex: none; width: 7px; height: 7px; border: solid currentColor; border-width: 0 2px 2px 0;
+  transform: rotate(-45deg); transition: transform var(--dur-fast) var(--ease); }
+.m-ver[aria-expanded="true"]::before, .m-mov-tit[aria-expanded="true"] b::after { transform: rotate(45deg); }
+a.m-ver::after { margin-left: auto; color: var(--ui-ink-3); }
+.m-mov-tit[aria-expanded] b::after { margin-left: auto; color: var(--ui-ink-3); }
+@media (prefers-reduced-motion: reduce) { .m-ver[aria-expanded]::before, .m-mov-tit[aria-expanded] b::after { transition: none; } }

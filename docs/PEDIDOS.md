@@ -17,6 +17,26 @@ artículo en el PDV (ver «Bocetos de producción»); solo se adjunta, no se cam
 Rodrigo del 20/11/2026): al anular el pedido a mano en el CRM, se anulan en ClickUp el PDV y sus artículos no entregados
 (ver «Anulado a mano en el CRM», más abajo).
 
+## Nadie crea pedidos a mano (18/12/2026)
+
+Pedido de Rodrigo del 18/12/2026: «deshabilitemos la opción de crear pedidos a los usuarios, por ahora. Ni por API ni por el
+uso normal. Que los puedan mover, editar, cambiar lo que quieran pero NO crear nuevos, ya que los pedidos vienen de una
+integración de Finnegans». `src/worker/pedidosAMano.ts`, llamado desde `createRecord` para todo pedido que no sea `system`:
+
+- Pantalla: sin «Crear pedido» en Pedidos, en el menú «Crear» de arriba, en el «+» de las columnas del tablero ni en «Crear
+  pedido nuevo» de la tarjeta Pedidos de un negocio o empresa (se asocia uno que ya entró); sin «Importar» en Pedidos. En su
+  lugar dice «Los pedidos vienen de Finnegans».
+- API: `POST /records/order`, `/records/order/:id/clone`, `/import/order` y la API compatible con HubSpot contestan 403 con
+  ese aviso. Claude: `create_record` de pedidos y `clonar_registro` de un pedido, igual.
+- Vale para todos los perfiles, también administradores. Editar, mover de estado, asociar, anular y borrar siguen igual.
+- Siguen creando pedidos (con `system: true`): «Traer pedidos nuevos» y la lectura de Finnegans (`pedidosfin.ts`) y la
+  lectura de ClickUp (`clickup.ts`, si se vuelve a prender la réplica).
+- Llave «Crear pedidos a mano» (Configuración → Integraciones → Pedidos, `GET/PUT /api/config/pedidos-a-mano`, solo
+  administradores la cambian): apagada como viene; prendida, solo los administradores crean pedidos a mano.
+- En local (`DEV_USER_EMAIL`), sin la llave guardada, se crean como antes, para que las pruebas armen sus pedidos.
+
+Prueba: `test/pedidos-sin-crear.test.mjs` (y `test/produccion-traer.test.mjs` trae pedidos con la llave apagada).
+
 ## De dónde sale cada cosa
 
 | Qué | Fuente | Cada cuánto | Código |
@@ -24,7 +44,7 @@ Rodrigo del 20/11/2026): al anular el pedido a mano en el CRM, se anulan en Clic
 | El pedido y su estado | ClickUp, lista **PEC** (`901326159292`): una tarea por PDV y una subtarea por artículo | Cada 10 minutos, salvo a las :00 y las :30 (cron del Worker) | `src/worker/clickup.ts` |
 | La empresa del pedido | Finnegans: `pedidoVenta/<pedido>` → `cliente/<código>` → CUIT, y se busca la empresa por CUIT; si no, por razón social | Al crear el pedido | `clickup.ts` (`companyFor`) |
 | La factura | Finnegans: `reports/ApiGetDocumentosDestinoByIdentificacionExternaDeals` (facturas del pedido, también las que pasan por un remito, como en Corporate) y `facturaVenta/<id>` (número y CAE) | A las :00 y a las :30 | `src/worker/finnegans.ts` |
-| El PDF de la factura | Finnegans GO (`/BSA/Sr2`, el mismo PDF que «Previsualizar»), con sesión iniciada | Cada hora, de 8 a 19, de lunes a viernes (GitHub) | `scripts/facturas-pdf.mjs`, workflow «Facturas de pedidos (PDF)» |
+| El PDF de la factura | Finnegans GO (`/BSA/Sr2`, el mismo PDF que «Previsualizar»), con sesión iniciada. Formas, con «FACTURA DE VENTA FP»; FP DEMO, siempre con «FP DEMO Proforma». Si no llega, el pedido dice «El PDF no llegó» con «Volver a buscar» (`facturaPdf.ts`, conector `factura_pdf`) | Al emitir desde el Hub y, si queda alguna para bajar, a los :00 y :30 (el Hub llama a la tarea, `dispararPdfPendientes`). De respaldo, el cron de GitHub, que saltea muchas corridas | `scripts/facturas-pdf.mjs`, workflow «Facturas de pedidos (PDF)» |
 | Los productos | Finnegans: los renglones de `pedidoVenta/<pedido>` (cantidad, precio, descuentos) y `producto/<código>` (nombre, descripción y foto) | Al abrir el pedido; se guardan y se vuelven a leer cada 6 horas (la ficha del producto, cada 30 días) | `src/worker/productos.ts`, tabla `line_items` y `products` |
 | El remito | ClickUp: la foto del remito firmado que suben al entregar («PDV 31167.jpeg»), en la tarea del PDV o (lo más común) en la del artículo | Con el estado (si está en el PDV) o al abrir el pedido entregado (si está en el artículo) | `clickup.ts`; se abre por `GET /api/files/<id>` |
 
@@ -151,6 +171,23 @@ factura de FP DEMO, sin IVA, se debía entera: el CRM le había sacado un IVA qu
 $ 357.323,80). Esa resta queda solo para los pedidos a los que
 todavía no les llegó lo cobrado; sin eso ni total del pedido, se muestra solo el saldo.
 
+## «Sincronizar ahora» un pedido
+
+Desde el 09/12/2026. El saldo, lo cobrado y lo por facturar llegan una vez por hora (lunes a viernes de 9 a 20,
+y a las 7 todos los días), así que un pedido que se pagó hace un rato puede seguir diciendo «No pagó nada» en el Cronograma.
+El botón **Sincronizar ahora** (la flechita al lado del estado de cada entrega del Cronograma, el recuadro **Pago** de la ficha
+del pedido y la fila «Saldo pendiente» de la vista previa) trae de Finnegans **solo ese pedido** en el momento:
+`POST /api/records/order/:id/sincronizar` (`src/worker/sincroPedido.ts`). Hace la misma cuenta que la corrida de cada hora,
+con las mismas funciones de `scripts/pedidos-totales.mjs`, pero solo con la empresa del pedido y desde 15 días antes del pedido
+(como mucho 120 días): saldo, cobrado, por facturar y total sin IVA; además adjunta las facturas con CAE que falten y busca el
+remito. Unas 15 a 30 consultas a Finnegans, que cobra por consulta: **un pedido, una vez cada 5 minutos**, y entre todos
+**hasta 30 por hora** (tabla `pedido_sincro`, migración 0133). Lo que cambia queda en el historial con origen «finnegans».
+
+- Lo puede tocar cualquiera que vea el pedido y no sea de solo lectura («Solo mira» no lo ve). Ventas, en sus pedidos.
+- No cambia nada si el pedido está en «Pendiente de anticipo» (ahí el estado sale de la etapa) ni si la cobranza quedó en
+  Finnegans sin aplicar a la factura.
+- En el conector de Claude: `pedido_sincronizar` (con `solo_ver: true`, la última sincronización sin consultar Finnegans).
+
 ## Los productos de cada pedido en la lista
 
 Pedido de Rodrigo del 17/11/2026: la lista y el tablero de Pedidos son el pantallazo de la vendedora. Se parecen a
@@ -229,8 +266,12 @@ cantidad, por ejemplo, no se atan por la cantidad).
 
 Los renglones que quedaron sin atar no esperan la relectura de Finnegans (cada 6 horas): se vuelven a atar con lo que ya
 está guardado, los artículos que guardó Producción (tabla `produccion`) y las fichas, sin consultar Finnegans ni ClickUp
-(`reatarRenglones`; aviso de Rodrigo del 17/11/2026, «siguen con problema»). Pasa al abrir el pedido y, a los :30 de cada
-hora, con una tanda de pedidos que tengan renglones sin atar y artículos sin renglón (`reatarPendientes`, en el cron).
+(`reatarRenglones`; aviso de Rodrigo del 17/11/2026, «siguen con problema»). Pasa al abrir el pedido y en el [mantenimiento](SALUD.md#trabajo-que-se-puede-postergar).
+Cada tanda de `reatarPendientes` examina hasta 100 pedidos con renglones sin atar, en orden de ID, e intenta vincular
+hasta dos que tengan artículos de Producción disponibles. El máximo es de diez candidatos por turno de diez minutos.
+La posición se guarda en `settings.reatar_cursor`. Al terminar la vuelta se vuelve al principio para detectar artículos
+que llegaron más tarde. Los casos ambiguos quedan pendientes y dejan avanzar al resto. Si D1 se satura, la tanda se
+retoma desde la última posición guardada, respetando los vínculos ya hechos.
 
 ### La OC de cada producto
 
@@ -322,6 +363,28 @@ Cada boceto es de un producto del pedido. En una primera etapa producción sigue
   se ven aunque no se tenga acceso a la unidad (el CRM los trae de Drive). Quitar un boceto lo saca del CRM; el archivo queda
   en Drive.
 
+### El Boceteador adentro del Hub (Ro, 21/12/2026)
+
+- **«Nuevo boceto»** (en «Productos» del pedido y en «Bocetos» del negocio) abre el Boceteador con el PDV, el cliente, el
+  ejecutivo, el producto y la cantidad ya puestos. Al guardar, el PDF queda en el pedido, para aprobar.
+- **«Repetir con cambios»** (en «Usados antes» de la conversación, al elegir un boceto en PDF): el logo, la medida y el boceto
+  quedan igual. El PDV sale del pedido y se cambian la cantidad y las observaciones del producto y del logo, viendo la ficha al
+  lado. Si cambió otra cosa, «abrir el Boceteador» sigue ahí con lo ya escrito.
+- **«Cambiar»**, en el visor de un boceto técnico, lo abre entero en el Boceteador. Queda una versión nueva.
+- **La nota**: el repetido dice de cuál sale y qué cambió («Repite el de PDV 90210. Cambia: cantidad 100 → 250…»), para quien lo
+  aprueba. Siempre queda para aprobar.
+- **Bocetos de antes**: los que se hicieron acá guardan sus datos en un `.json` al lado del PDF en Drive (`bocetos.datos_drive_id`,
+  migración 0204). Los subidos se leen de su PDF; uno en curvas, con dos medidas en una hoja, con lista de nombres o con otro
+  diseño no se puede leer: lo dice y se usa tal cual o se hace una vez con «Nuevo boceto». Las imágenes no se repiten.
+- **Cómo está hecho**: el Boceteador es otra página (repo `boceteador-de-logos`, se publica sola) dentro de un iframe, y se
+  hablan con mensajes (`web/src/pages/Boceteador.tsx`; el protocolo está comentado en `generador-bocetos.html`). El PDF se arma en
+  el navegador. `src/worker/boceteador.ts` da los datos con que se abre.
+- **Desde Claude**: `boceto_preparar` devuelve el link que abre esta pantalla cargada (`/orders/12?boceteador=1&repetir=boceto:34`).
+  No lo guarda: el PDF lo dibuja el navegador y alguien lo tiene que mirar.
+
+API: `GET /records/:type/:id/boceteador`, `GET /bocetos/:id/datos`, `POST /records/:type/:id/bocetos` con `datos`, `nota` y `repite`.
+Pruebas: `test/boceteador.test.mjs` y `test/pantalla-boceteador.test.mjs`.
+
 ## Migración desde HubSpot
 
 Si ClickUp creó un pedido antes de la migración, al migrar se combina con el de HubSpot por número de PDV: queda el de
@@ -388,8 +451,18 @@ Finnegans.
   en el momento. Si el pedido se anula, pasa a «Anulado». El registro de entradas guarda cada aviso sin los tokens que
   manda Finnegans. Se prende y se apaga en Finnegans (`PATCH custom/BProc/FORMAS_HUB_PEDIDOS/config`
   con `{"activo": true}`).
-- **Anulados.** Un pedido anulado en Finnegans pasa a «Anulado» en el CRM: por el aviso, o por el informe de cada hora
-  (los pedidos con todos sus renglones anulados). ClickUp lo anula por su lado, con su propia integración con Finnegans.
+- **Anulados** (`src/worker/anuladosFin.ts`, pedido de Rodrigo del 21/12/2026). Un pedido que se anula en Finnegans se anula
+  en el Hub en el momento, con el aviso de Finnegans: el pedido, su PDV y sus artículos no entregados, como cuando lo anula un
+  administrador a mano. Se avisa (`pdv_anulado_fin`, campanita y mail) al comercial, a quien lo tiene en Producción y, si
+  tenía entrega, a Logística, con la OC para frenar al proveedor. Producción no lo revive: con el pedido anulado no se cambia
+  el estado de sus artículos. Un administrador lo desanula cambiando la etapa del pedido, y sus artículos vuelven a como estaban.
+  - *Respaldo.* Los anulados **no salen en los informes** de Finnegans (no salen como «Anulada»: no están). La corrida de cada
+    hora, «Traer pedidos nuevos» y «Sincronizar ahora» consultan los del Hub sin entregar que no vinieron en el informe (hasta 8
+    por corrida, cada uno una vez por día) y anulan solo si Finnegans devuelve el documento con su número y sin renglones ni conceptos.
+    Un error o un 404 no anula nada, y si faltan más de 40 de golpe se toma como un informe cortado. Lo que un administrador
+    desanuló en el Hub no se vuelve a anular solo.
+  - Las OC anuladas tampoco salen en su informe: se controlan igual y dejan de verse en el pedido.
+  - Prueba: `test/anulados-finnegans.test.mjs`.
 - **Anulado a mano en el CRM** (pedido de Rodrigo del 20/11/2026; solo administración puede). Antes de anular, la
   pantalla pide confirmación con lo que va a pasar («En ClickUp también se anula el PDV y 4 artículos…»): el servidor
   contesta 409 con `confirmar: 'anular'` y la pantalla (`http` en `web/src/lib.tsx`) pregunta y repite con

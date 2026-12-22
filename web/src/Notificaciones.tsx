@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { http, qs, useMeta, Icon, recordUrl, fmtDate, fmtRelative, userOf, type ObjectType } from './lib';
+import { http, leerDeFondo, qs, useMeta, Icon, recordUrl, fmtDate, fmtRelative, userOf, type ObjectType } from './lib';
 import { UserAvatar } from './components';
 import { refrescarNoLeidas } from './pages/Conversacion';
 import { abrirChispin } from './Chispin';
@@ -16,6 +16,8 @@ export interface Notificacion {
   encargo_id?: number | null; encargo_destino?: string | null; encargo_fecha?: string | null;
   idea_id?: number | null;
   document_id?: number | null;
+  nc_id?: number | null;
+  muestra_id?: number | null;
 }
 interface Res { no_leidas: number; items: Notificacion[] }
 
@@ -23,7 +25,7 @@ let estado: Res = { no_leidas: 0, items: [] };
 const oyentes = new Set<(r: Res) => void>();
 let pidiendo: Promise<void> | null = null;
 export function refrescarNotificaciones() {
-  pidiendo ??= http<Res>('GET', `/notificaciones${qs({ limite: 40 })}`)
+  pidiendo ??= leerDeFondo<Res>(`/notificaciones${qs({ limite: 40 })}`)
     .then((r) => { estado = r; oyentes.forEach((f) => f(r)); }, () => undefined)
     .finally(() => { pidiendo = null; });
   return pidiendo;
@@ -38,7 +40,10 @@ export function useNotificaciones() {
       refrescarNotificaciones();
       reloj = setInterval(() => { if (document.visibilityState === 'visible') refrescarNotificaciones(); }, 45_000);
     }
-    return () => { oyentes.delete(setV); };
+    return () => {
+      oyentes.delete(setV);
+      if (!oyentes.size && reloj) { clearInterval(reloj); reloj = null; }
+    };
   }, []);
   return v;
 }
@@ -67,8 +72,15 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     // Se destrabó lo que lo colgó (a Logística) o lleva una semana colgado (al responsable del pedido).
     case 'colgado_listo': return { titulo: <>Ya se puede reprogramar {reg}</>, detalle: n.texto, icono: 'calendar', destino: '/cronograma' };
     case 'colgado_reaviso': return { titulo: <>Sigue colgado en el cronograma {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
-    // Lo que se entrega el próximo día hábil de sus pedidos (cronograma.ts, avisarEntregasManana): el texto trae el día y qué va.
+    // Una entrega de sus pedidos quedó colgada (sin día en el Cronograma) o sigue así (cada 3 días hábiles): cronograma.ts.
+    case 'entrega_colgada': return { titulo: <>{n.by_user ? <><b>{quien}</b> colgó la entrega de {reg}</> : <>Quedó colgada la entrega de {reg}</>}</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    case 'entrega_colgada_sigue': return { titulo: <>Sigue colgada la entrega de {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    // Lo que se entrega en dos días hábiles de sus pedidos (cronograma.ts, avisarEntregasManana): el texto trae el día y qué va.
     case 'entrega_manana': return { titulo: <>Se entrega {reg}</>, detalle: n.texto, icono: 'truck', destino: aReg };
+    // Cambió el día de entrega (entregaReal.ts): Logística la movió en el Cronograma o Producción cambió la «Entrega real».
+    case 'entrega_fecha': return { titulo: <>{n.by_user ? <><b>{quien}</b> cambió la entrega de {reg}</> : <>Cambió la entrega de {reg}</>}</>, detalle: n.texto, icono: 'calendar', destino: aReg };
+    // Un pedido que sale en partes (cronograma.ts): Logística dividió la entrega, o salió una parte y falta otra.
+    case 'entrega_parte': return { titulo: <>{(n.texto ?? '').startsWith('Se divide') ? <>{n.by_user ? <><b>{quien}</b> dividió</> : <>Se dividió</>} la entrega de {reg}</> : <>Salió una parte de {reg}</>}</>, detalle: n.texto, icono: 'truck', destino: aReg };
     case 'entrega': return { titulo: <>Faltan entregas en {reg}</>, detalle: 'Según los remitos, todavía falta entregar algo.', icono: 'truck', destino: aReg };
     // Documentos (documentosDerivar.ts): un cliente abrió lo que le mandaste, volvió a abrirlo o lo está leyendo en serio.
     // Lleva a la tarea de seguimiento si hay; si no, al documento con sus visitas.
@@ -84,8 +96,47 @@ function describir(n: Notificacion, quien: string): { titulo: ReactNode; detalle
     case 'documento': case 'documento_volvio': case 'documento_fuerte': case 'documento_reenviado': return {
       titulo: n.kind === 'documento_reenviado' ? <>Reenviaron un documento a {reg}</> : n.kind === 'documento_fuerte' ? <>🔥 {reg} está leyendo en serio</> : n.kind === 'documento_volvio' ? <>{reg} volvió a abrir un documento</> : <>{reg} abrió un documento</>,
       detalle: n.texto, icono: 'clip', destino: n.activity_id ? `/tasks?tarea=${n.activity_id}` : `/documentos?doc=${n.document_id ?? ''}` };
+    // Facturación desde el Hub (facturacion.ts): pedidos, preguntas del agente, propuestas para aprobar y facturas emitidas.
+    case 'facturacion': {
+      const t = n.texto ?? '';
+      return { titulo: <>Facturación de {reg}</>, detalle: n.by_user ? `${quien} ${t}` : t.charAt(0).toUpperCase() + t.slice(1), icono: 'task', destino: aReg };
+    }
+    // Ya está facturado (facturacion.ts, avisarFacturado): a la vendedora y su back office; lleva al pedido, donde está la factura.
+    // Producción sin ClickUp (avisos.ts, avisarVendedoresPdv; produccionhub.ts, recordatoriosProduccion).
+    case 'pdv_completo': return { titulo: <>Artículos completos en {reg}</>, detalle: n.texto, icono: 'check', destino: aReg };
+    case 'pdv_entregado': return { titulo: <>Entrega completada: {reg}</>, detalle: n.texto, icono: 'truck', destino: aReg };
+    // Se sacaron o se sumaron productos al pedido en Finnegans después de armado el PDV (cambiosFinnegans.ts).
+    case 'pdv_cambio_fin': return { titulo: <>Cambiaron productos de {reg} en Finnegans</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    case 'pdv_razon_fin': return { titulo: <>Cambió la razón social de {reg} en Finnegans</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    // Anulado en Finnegans: quedó anulado también en el Hub, con sus productos (anuladosFin.ts).
+    case 'pdv_anulado_fin': return { titulo: <>Se anuló {reg} en Finnegans</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    case 'pdv_vence': return { titulo: <>Vence mañana {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    // A Producción (produccionAvisos.ts): un pedido nuevo listo para producción y el recordatorio de los que siguen sin avanzar.
+    case 'pdv_nuevo': return { titulo: <>Pedido nuevo para producción: {reg}</>, detalle: n.texto, icono: 'box', destino: aReg };
+    case 'pdv_sin_avanzar': return { titulo: <>Sigue sin avanzar: {reg}</>, detalle: n.texto, icono: 'alert', destino: aReg };
+    case 'facturado': return { titulo: <>Ya está facturado {reg}</>, detalle: n.texto ? `${n.texto} · ver la factura` : 'Ver la factura', icono: 'receipt', destino: aReg };
+    // La charla semanal con la IA (charlas.ts): lista para hacerla o con cambios para revisar.
+    // No conformidades (ncAvisos.ts): el texto trae «NC-0001 · Cliente · PDV 123: para qué área, causa y qué pasó».
+    case 'nc': {
+      const t = n.texto ?? '';
+      return { titulo: <>No conformidad <b>{t.split(':')[0]}</b></>, detalle: t.split(':').slice(1).join(':').trim() || null, icono: 'alert', destino: `/no-conformidades?nc=${n.nc_id ?? ''}` };
+    }
+    // Una muestra con más de 30 días en el cliente (muestras.ts, avisarVueltas).
+    case 'muestra_vuelta': return { titulo: <>Pedí de vuelta una <b>muestra</b></>, detalle: n.texto, icono: 'route', destino: `/recorridos?tab=muestras&muestra=${n.muestra_id ?? ''}` };
+    case 'charla': return { titulo: <>Tu <b>charla de la semana</b></>, detalle: n.texto, icono: 'chat', destino: '/charla' };
     default: return { titulo: <><b>{quien}</b> te asignó {reg}</>, detalle: null, icono: n.object_type ?? 'note', destino: aReg };
   }
+}
+
+// Lo de facturación que espera algo de vos, en una línea arriba de la lista (15/12/2026): «2 para aprobar · 1 pregunta».
+// Cada pedido tiene un solo aviso de facturación (facturacion.ts) y se marca leído solo cuando se resuelve.
+function resumenFacturacion(items: Notificacion[]) {
+  const abiertas = items.filter((n) => n.kind === 'facturacion' && !n.leido_at).map((n) => n.texto ?? '');
+  const aprobar = abiertas.filter((t) => /^(Lista para aprobar|Cambió la propuesta|Traba nueva)/.test(t)).length;
+  const preguntas = abiertas.filter((t) => t.startsWith('Te pregunta')).length;
+  const errores = abiertas.filter((t) => t.startsWith('No se pudo')).length;
+  const partes = [aprobar && `${aprobar} para aprobar`, preguntas && `${preguntas} ${preguntas === 1 ? 'pregunta' : 'preguntas'}`, errores && `${errores} con error`].filter(Boolean);
+  return partes.length ? partes.join(' · ') : null;
 }
 
 export function Campanita() {
@@ -124,6 +175,7 @@ export function Campanita() {
   };
   const lista = soloSinLeer ? res.items.filter((n) => !n.leido_at) : res.items;
   const hay = res.no_leidas;
+  const fact = resumenFacturacion(res.items);
   return (
     <div ref={ref} className="campanita">
       <button type="button" className={`btn ghost icon campanita-btn${hay ? ' con' : ''}`} onClick={() => setAbierto(!abierto)} aria-haspopup="dialog" aria-expanded={abierto}
@@ -141,6 +193,7 @@ export function Campanita() {
               <button className={soloSinLeer ? 'on' : ''} onClick={() => setSoloSinLeer(true)}>Sin leer{hay ? ` (${hay})` : ''}</button>
             </div>
           </div>
+          {fact && <div className="notif-resumen small" role="status"><Icon name="receipt" size={14} /> <b>Facturación:</b> {fact}</div>}
           <div className="notif-lista">
             {!lista.length && (
               <div className="notif-vacio"><Icon name="bell" size={22} /><div>{soloSinLeer ? 'Estás al día: no tenés nada sin leer.' : 'Todavía no hay notificaciones.'}</div>

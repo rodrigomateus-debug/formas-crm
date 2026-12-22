@@ -74,6 +74,67 @@ export function fechasPorPedido(filasPorEmpresa) {
   }
   return out;
 }
+// Los objetivos de venta de cada unidad por mes: {shop: {"2026-12": monto}, noestres: {…}, corporate: {…}}. Son los documentos
+// «Objetivos de venta» de Finnegans, los mismos que usa el tablero de Formas Shop (formas-shop-tablero, shop_data.py
+// objetivos_mensuales): el de Formas Shop dice «Formas.Shop» en el producto; el de No Estrés va con su talonario PEDVTANOE
+// o lo nombra. Todos los demás son los personales de cada vendedora de Corporate (cargados a su nombre en VENDEDOR), como en
+// el tablero de márgenes (formas-tablero, refresh_margenes.py: OBJ_UN «Corporate»): el de la unidad es la suma, y cada uno
+// va también en `vendedoras.corporate[«nombre de Finnegans»]` (pedido de Ro del 21/12/2026: «cada vendedora de corporate
+// tiene su propio objetivo»). Sin anulados. Para la pestaña «Plata» de Prioridades.
+export function objetivosPorMes(filasPorEmpresa) {
+  const out = {};
+  const vend = {};
+  const sinTildes = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  for (const filas of filasPorEmpresa) {
+    for (const r of filas) {
+      const doc = String(r.DOCNROINT ?? '').trim().toUpperCase();
+      const esObjetivo = /objetivo/i.test(String(r.TRANSACCONSUBTIPONOMBRE ?? '')) || /^(PDVOBJETIVOS|PEDVTANOE)\b/.test(doc);
+      const f = aIso(r.FECHA);
+      if (!esObjetivo || !f || /anulad/i.test(r.ESTADO ?? '')) continue;
+      const texto = sinTildes(`${r.PRODUCTO ?? ''} ${r.DESCRIPCION ?? ''}`);
+      const unidad = /^PEDVTANOE\b/.test(doc) || /no\s*estres/.test(texto) ? 'noestres' : /formas\s*\.?\s*shop/.test(texto) ? 'shop' : 'corporate';
+      const mes = f.slice(0, 7);
+      const monto = Number(r.IMPORTEMONPRINCIPAL ?? r.IMPORTE ?? 0);
+      (out[unidad] ??= {})[mes] = Math.round(((out[unidad][mes] ?? 0) + monto) * 100) / 100;
+      const quien = String(r.VENDEDOR ?? '').trim();
+      if (unidad === 'corporate' && quien) {
+        const m = ((vend.corporate ??= {})[quien] ??= {});
+        m[mes] = Math.round(((m[mes] ?? 0) + monto) * 100) / 100;
+      }
+    }
+  }
+  if (Object.keys(vend).length) out.vendedoras = vend;
+  return out;
+}
+// La venta de cada unidad por día, para comparar con el año anterior en «Plata» de Prioridades (pedido de Ro del 20/12/2026):
+// {shop: {"2025-12-19": {monto, pedidos}}, corporate: {…}, noestres: {…}}. La unidad sale del talonario (PEDVTASTP Formas
+// Shop, PEDVTAFP Corporate, PEDVTANE No Estrés), la fecha es la del pedido (su renglón más viejo) y el monto, la suma sin IVA
+// de sus renglones. Los pedidos con algún renglón anulado no cuentan. Formas Publicitarias y FP DEMO van juntas.
+const UNIDAD_TALONARIO = { PEDVTASTP: 'shop', PEDVTAFP: 'corporate', PEDVTANE: 'noestres' };
+export function ventasPorDia(filasPorEmpresa) {
+  const pedidos = new Map();
+  for (const filas of filasPorEmpresa) {
+    for (const r of filas) {
+      const k = clavePedido(r.DOCNROINT);
+      const unidad = k && UNIDAD_TALONARIO[k.split(' - ')[0]];
+      if (!unidad) continue;
+      const o = pedidos.get(k) ?? { unidad, fecha: null, monto: 0, anulado: false };
+      if (/anulad/i.test(r.ESTADO ?? '')) o.anulado = true;
+      const f = aIso(r.FECHA);
+      if (f && (!o.fecha || f < o.fecha)) o.fecha = f;
+      o.monto += Number(r.IMPORTEMONPRINCIPAL ?? r.IMPORTE ?? 0);
+      pedidos.set(k, o);
+    }
+  }
+  const out = {};
+  for (const o of pedidos.values()) {
+    if (o.anulado || !o.fecha) continue;
+    const d = ((out[o.unidad] ??= {})[o.fecha] ??= { monto: 0, pedidos: 0 });
+    d.monto = Math.round((d.monto + o.monto) * 100) / 100;
+    d.pedidos++;
+  }
+  return out;
+}
 // Finnegans cobra por cantidad de consultas: se cuentan y se informan al final de cada corrida.
 export const consultas = { n: 0 };
 // Los pedidos de venta recientes de una empresa (Formas Publicitarias o FP DEMO), para darlos de alta en el CRM sin esperar a ClickUp
@@ -93,6 +154,106 @@ export function pedidosNuevos(filas, desde) {
       entrega: aIso(r.USRFECHAENTREGA), evento: r.USRESEVENTO === true || /^(s[ií]|true|1)$/i.test(String(r.USRESEVENTO ?? '')) };
   }
   for (const k of anulados) delete out[k];
+  return out;
+}
+// La razón social (el cliente) y el CUIT de cada pedido de los 120 días, para ver si se los cambiaron en Finnegans después de
+// cargado (pedido de Rodrigo del 18/12/2026, src/worker/cambiosFinnegans.ts): {"PEDVTASTP - 31277": {cliente, cuit}}.
+export function razonesPorPedido(filas) {
+  const out = {};
+  for (const f of filas) for (const [k, p] of Object.entries(pedidosNuevos(f ?? [], '0000-00-00'))) if (!(k in out)) out[k] = { cliente: p.cliente, cuit: p.cuit };
+  return out;
+}
+// La dirección de entrega de cada pedido (pedido de Rodrigo del 15/12/2026: «la mayoría de los pedidos vienen sin dirección
+// de entrega»). En el informe hay dos campos del pedido de venta: «Dirección de entrega» (USRDIRECCIONENTREGA), que casi
+// nadie llena, y «Observaciones de entrega» (USROBSERVACIONESENTREGA), donde muchas veces escriben la dirección (en los
+// pedidos de la tienda llega sola: «Calle 123, Piso: 2, CP: 1234»). Medido el 15/12/2026 sobre 30 días: con la dirección
+// sola, 1 de 56 pedidos de Formas Shop y 31 de 99 de Corporate; sumando las observaciones, 53 de 56 y 69 de 99.
+// (En el pedido de venta que devuelve la API, USR_DireccionEntrega es un número, no el texto: por eso va del informe.)
+// Parece una dirección: tiene código postal («CP: 1428», «C.P. B1638»), o una calle con su altura («San Martín 2966», «Av. del
+// Libertador 1855»), sin contar «antes del 20», «contacto 1155…», «300 unidades» ni horarios. Con «piso»/«dpto» y un número, también.
+const NO_CALLE = new Set(['del', 'de', 'la', 'las', 'los', 'el', 'antes', 'hasta', 'desde', 'entre', 'contacto', 'tel', 'tél', 'cel', 'telefono', 'teléfono',
+  'whatsapp', 'wsp', 'hs', 'hora', 'horas', 'dia', 'día', 'dias', 'días', 'unidades', 'cantidad', 'total', 'pdv', 'pedido', 'oc', 'factura', 'remito',
+  'cajas', 'bultos', 'por', 'para', 'con', 'son', 'mas', 'más', 'aprox', 'semana', 'diciembre', 'enero', 'febrero', 'noviembre', 'año', 'mail']);
+export function pareceDireccion(s) {
+  const t = String(s ?? '');
+  if (/\b(cp|c\.p\.?|c[oó]digo postal)\s*:?\s*[a-z]?\d{4}/i.test(t)) return true;
+  if (/\b(piso|dpto|depto)\b/i.test(t) && /\d/.test(t)) return true;
+  for (const m of t.matchAll(/([a-záéíóúñ]{3,})\.?\s+(\d{2,5})\b(?!\s*(?:hs|hrs|horas|unid|uds|u\.|%|\/|:|de\s+(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)))/gi)) {
+    if (!NO_CALLE.has(m[1].toLowerCase())) return true;
+  }
+  return false;
+}
+// La dirección de Finnegans, en partes para buscarla en Google Maps: `consulta` es calle y altura con la localidad, la
+// provincia y el código postal («Calle Falsa 123, Sarandí, Buenos Aires, 1872»), sin piso, depto, teléfonos ni horarios;
+// `detalle` es el piso, depto u oficina (va aparte, como en la tarjeta «Entrega»); `cp`, el código postal (4 cifras), para
+// confirmar que Google la ubicó donde es; `altura`, el número de la calle, para lo mismo.
+const ETIQUETAS = String.raw`direcci[oó]n(?: de entrega)?|calle|ciudad|localidad|barrio|partido|municipio|provincia|pcia\.?|c[oó]digo postal|cp|c\.p\.?|piso|dpto\.?|depto\.?|departamento|oficina|tel[eé]fono|tel\.?|cel(?:ular)?|whatsapp|contacto|recibe|recibir[aá]|horario|horarios|e-?mail|mail|observaciones?|entre calles|referencias?|nombre|dni|cuit|retira|transporte|expreso`;
+const NO_ES_CALLE = /^(tel|cel|whatsapp|wsp|contacto|recibe|horario|entregar|llamar|coordinar|avisar|retira|mail|e-?mail|de \d|lunes|martes|mi[eé]rcoles|jueves|viernes)/i;
+export function partesDireccion(s) {
+  let t = String(s ?? '').replace(/&#(\d+);?/g, (_, n) => String.fromCharCode(Number(n))).replace(/[\r\n\t]+/g, ', ').replace(/\s+/g, ' ').trim();
+  t = t.replace(/^.*?\bdirecci[oó]n(?: de entrega)?\s*:\s*/i, '').replace(/\s+[-–]\s+/g, ', ').replace(/\([^)]*\)?/g, ' ');
+  const hasta = String.raw`(?=\s*(?:[,;|]|$|\b(?:${ETIQUETAS})\s*:))`;
+  const campo = (nombres) => {
+    const m = t.match(new RegExp(String.raw`\b(?:${nombres})\s*:\s*(.+?)${hasta}`, 'i'));
+    return m ? m[1].trim().replace(/[.,;\s]+$/, '') || null : null;
+  };
+  const cpTexto = campo(String.raw`c[oó]digo postal|cp|c\.p\.?`) ?? t.match(/\b(?:cp|c\.p\.?)\s*:?\s*([a-z]?\d{4}[a-z]{0,3})\b/i)?.[1] ?? null;
+  const cp = cpTexto?.match(/\d{4}/)?.[0] ?? null;
+  let localidad = campo('ciudad|localidad|barrio|partido|municipio');
+  const provincia = campo(String.raw`provincia|pcia\.?`);
+  const PISO = /\b(piso|dpto\.?|depto\.?|departamento|oficina|of\.|unidad|uf|local|torre|lote)\s*[:.]?\s*([\w°º/-]+)|\b(\d{1,2})\s*(?:°|º|er|ro|do|to|vo|no|mo)?\s*(piso)\b/gi;
+  const detalle = [...t.matchAll(PISO)].filter((m) => m[4] || /\d|^[a-z]$|^pb$/i.test(m[2])).map((m) => (m[4] ? `Piso ${m[3]}` : `${m[1].replace(/[.:]$/, '')} ${m[2]}`)).join(', ') || null;
+  // Lo que no tiene etiqueta, en pedazos: el primero con calle y altura es la calle; uno sin números, la localidad.
+  const libre = t.replace(new RegExp(String.raw`\b(?:${ETIQUETAS})\s*:\s*.*?${hasta}`, 'gi'), ',').replace(PISO, ',')
+    .replace(/\b(?:cp|c\.p\.?)\s*:?\s*[a-z]?\d{4}[a-z]{0,3}\b/gi, ',');
+  const pedazos = libre.split(/[,;|]|(?<!\b(?:[Aa]v|[Aa]vda|[Gg]ral|[Pp]te|[Dd]r|[Ss]ta|[Ss]to|[Cc]nel|[Tt]te|[Ii]ng|[Pp]je|[Bb]v|[Bb]lvd|[Nn]|[Nn]ro))\.\s+(?=[A-ZÁÉÍÓÚ])/)
+    .map((x) => x.replace(/^[A-Za-zÁÉÍÓÚáéíóúñÑ ]{3,30}:\s*/, '').replace(/\s+/g, ' ').trim().replace(/[.\s]+$/, '')).filter(Boolean);
+  // «Calle Falsa, 123, CP: …» (la columna de Finnegans separa la calle de la altura): se vuelven a juntar.
+  for (let i = 0; i < pedazos.length - 1; i++) {
+    if (!/\d/.test(pedazos[i]) && /[a-záéíóúñ]{3,}/i.test(pedazos[i]) && /^\d{1,5}\s*[a-z]?$/i.test(pedazos[i + 1])) { pedazos.splice(i, 2, `${pedazos[i]} ${pedazos[i + 1]}`); break; }
+  }
+  let calle = pedazos.find((x) => !NO_ES_CALLE.test(x) && /[a-záéíóúñ]{3,}/i.test(x) && /\b\d{1,5}\b/.test(x) && !/\d{6,}/.test(x.replace(/[\s-]/g, ''))) ?? null;
+  // La altura: el primer número después del nombre de la calle que no es parte del nombre («9 de Julio», «Calle 12»).
+  let altura = null;
+  if (calle) {
+    for (const m of calle.matchAll(/\b(\d{1,5})\b/g)) {
+      const antes = calle.slice(0, m.index).trim(), despues = calle.slice(m.index + m[0].length);
+      if (!antes || /^\s*de\b/i.test(despues) || /\b(calle|ruta|km|diagonal|pasaje)$/i.test(antes)) continue;
+      altura = m[1];
+      // Lo que sigue a la altura, si es otro número suelto (el código postal sin etiqueta, una unidad), no va a la búsqueda.
+      calle = `${antes} ${m[1]}${despues.replace(/\s+(?:entre|e\/|esq\.?|esquina|y)\s.*$/i, '').replace(/^\s*(?:\d{1,5}\b|[a-z]\b).*$/i, '').replace(/\s+\d{4}\s*$/, '')}`.trim();
+      break;
+    }
+  }
+  if (!localidad) localidad = pedazos.find((x) => x !== calle && !/\d/.test(x) && !NO_ES_CALLE.test(x) && x.length <= 40 && /^[A-Za-zÁÉÍÓÚáéíóúñÑ. ]+$/.test(x)) ?? null;
+  return { consulta: calle ? [calle, localidad, provincia, cp].filter(Boolean).join(', ') : null, calle, localidad, provincia, cp, altura, detalle };
+}
+
+export function direccionDeEntrega(dir, obs) {
+  const limpio = (x) => String(x ?? '').replace(/\s+/g, ' ').trim();
+  const d = typeof dir === 'string' ? limpio(dir) : '';
+  if (d.length >= 8 && /[a-záéíóúñ]/i.test(d)) return d.slice(0, 300);
+  const o = limpio(obs);
+  // «Dirección de entrega: …» (como lo escriben en la tienda): desde ahí.
+  const conEtiqueta = o.match(/direcci[oó]n(?:\s+de)?\s+entrega\s*:\s*(.+)$/i)?.[1] ?? null;
+  const texto = conEtiqueta ?? o;
+  return texto.length >= 8 && pareceDireccion(texto) ? texto.slice(0, 300) : null;
+}
+// {"PEDVTASTP - 31277": "Calle 123, CP: 1234" | null, …}: de cada pedido, la dirección de cualquiera de sus renglones (null si
+// no tiene ninguna que parezca una dirección). Sin anulados ni objetivos de venta. Si un número estuviera en las dos
+// empresas, vale el de Formas (va primero).
+export function entregasPorPedido(filasPorEmpresa) {
+  const out = {};
+  for (const filas of filasPorEmpresa) {
+    const de = {};
+    for (const r of filas) {
+      const k = clavePedido(r.DOCNROINT);
+      if (!k || !/^PEDVTA(STP|FP|NE) - /.test(k) || /anulad/i.test(r.ESTADO ?? '')) continue;
+      if (de[k]) continue;
+      de[k] = direccionDeEntrega(r.USRDIRECCIONENTREGA, r.USROBSERVACIONESENTREGA);
+    }
+    for (const [k, v] of Object.entries(de)) if (!(k in out) || (!out[k] && v)) out[k] = v;
+  }
   return out;
 }
 // Los pedidos anulados en Finnegans (todos sus renglones anulados): en el CRM pasan a «Anulado».
@@ -436,14 +597,27 @@ async function main() {
   const base = (process.env.CRM_URL ?? '').replace(/\/$/, '');
   if (!base || !process.env.CRM_TOKEN) throw new Error('Faltan CRM_URL y CRM_TOKEN.');
   const res = await fetch(`${base}/hooks/pedidos/totales`, { method: 'POST', redirect: 'manual',
-    headers: { authorization: `Bearer ${process.env.CRM_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ totales, vendedores: vendedoresPorPedido(filas), fechas: fechasPorPedido(filas),
+    headers: { authorization: `Bearer ${process.env.CRM_TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify({ totales, rango: { desde, hasta: hoy }, vendedores: vendedoresPorPedido(filas), fechas: fechasPorPedido(filas),
       // Formas Publicitarias y FP DEMO (EMPRESAS[1], donde va lo que no lleva IVA): el mismo negocio y la misma numeración,
       // así que sus pedidos entran como los de Formas.
       pedidos: { ...pedidosNuevos(filas[1] ?? [], masDias(hoy, -15)), ...pedidosNuevos(filas[0], masDias(hoy, -15)) },
-      anulados: [...pedidosAnulados(filas[0]), ...pedidosAnulados(filas[1] ?? [])] }) });
+      anulados: [...pedidosAnulados(filas[0]), ...pedidosAnulados(filas[1] ?? [])],
+      // La dirección de entrega de cada pedido (dirección u observaciones de entrega): la sugerida de «Entrega» y del Cronograma.
+      entregas: entregasPorPedido(filas),
+      // La razón social y el CUIT de cada pedido: si cambiaron en Finnegans, el Hub los actualiza y avisa.
+      razones: razonesPorPedido([filas[0], filas[1]]),
+      // Los objetivos de venta de cada unidad (para «Plata» en Prioridades).
+      objetivos: objetivosPorMes(filas),
+      // La venta de cada unidad por día desde `desde` (la corrida diaria trae desde 2023): para comparar con el año anterior.
+      ventas: { desde, hasta: hoy, dias: ventasPorDia(filas) } }) });
   if (!res.ok) throw new Error(`CRM /hooks/pedidos/totales: HTTP ${res.status}`);
   const r = await res.json();
   console.log(`CRM: ${r.pedidos} pedidos con pedido de Finnegans, ${r.cruzados} cruzan, ${r.actualizados} actualizados, ${r.propietarios ?? 0} con propietario nuevo (vendedor de Finnegans), ${r.fechas ?? 0} con fecha del pedido nueva.`);
+  if (r.control_anulados) console.log(`Control de anulados: ${r.control_anulados.faltan} pedidos del Hub que no están en el informe, ${r.control_anulados.consultados} consultados, ${r.control_anulados.anulados} pasados a anulado.`);
+  if (r.objetivos) console.log(`Objetivos de venta: ${r.objetivos.meses} meses por unidad, ${r.objetivos.vendedoras ?? 0} vendedoras.`);
+  if (r.ventas) console.log(`Venta por día: ${r.ventas.dias} días por unidad guardados.`);
+  if (r.razones) console.log(`Razón social: ${r.razones.recibidos} pedidos, ${r.razones.nuevos} vistos por primera vez, ${r.razones.cambiados} cambiados en Finnegans.`);
+  if (r.entregas) console.log(`Direcciones de entrega: ${r.entregas.con_direccion} de ${r.entregas.pedidos} pedidos del Hub con dirección en Finnegans, ${r.entregas.cambiadas} nuevas o cambiadas.`);
   if (r.nuevos) console.log(`Pedidos nuevos de Finnegans: ${r.nuevos.recibidos} recientes, ${r.nuevos.creados} dados de alta, ${r.nuevos.completados} completados, ${r.nuevos.con_negocio} asociados a su negocio, ${r.nuevos.anulados ?? 0} pasados a anulado; ${r.nuevos.duplicados} números de PDV repetidos.`);
   // Si un informe falla no se manda nada (si no, todos los pedidos facturados quedarían en 0).
   const filasSaldo = await saldos(tok, hoy);
@@ -482,4 +656,5 @@ async function main() {
   console.log(`Consultas a Finnegans en esta corrida: ${consultas.n}.`);
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) main().catch((e) => { console.error(e.message); process.exit(1); });
+// Solo al correrlo con node: el Worker importa las funciones de arriba para sincronizar un pedido (src/worker/sincroPedido.ts).
+if (typeof process !== 'undefined' && process.argv?.[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch((e) => { console.error(e.message); process.exit(1); });

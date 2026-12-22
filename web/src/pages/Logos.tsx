@@ -6,7 +6,7 @@ import { BotonArchivos, SoltarBocetos, VistaPdf } from './Bocetos';
 
 // Logos del cliente (pedido de Rodrigo del 13/11/2026): el original «en curvas» (AI, EPS, CDR, SVG, PDF…) se guarda una vez
 // en la empresa (Drive: <empresa>/Logos) y en cada producto del pedido o negocio (y en su boceto) se elige cuál va; sin
-// elegir, el principal. Subir uno nuevo desde un producto lo deja elegido ahí y guardado entre los de la empresa. Al
+// elegir, ninguno: se sugieren los de la empresa (Ro, 21/12/2026). Subir uno nuevo desde un producto lo deja elegido ahí y guardado entre los de la empresa. Al
 // subirlo se revisa si los textos están en curvas (los PDF y los AI compatibles, acá con pdf.js; el resto, en el servidor).
 
 export type Curvas = 'ok' | 'textos' | 'sin_verificar' | 'no_vectorial';
@@ -34,12 +34,13 @@ export function useLogos(type: ObjectType, id: number, empresas = '') {
   return useAsync(() => http<LogosRes>('GET', `/records/${type}/${id}/logos`), [type, id, empresas]);
 }
 
-// El logo que va en un producto: el elegido o, si no, el principal (el primero de la lista).
+// El logo elegido de un producto y, si no hay, el que se sugiere (el principal, o el primero de la lista). Lo sugerido no se
+// aplica solo.
 export function logoDe(res: LogosRes | null | undefined, producto: string | null) {
-  if (!res) return { logo: null as Logo | null, elegido: false };
+  if (!res) return { logo: null as Logo | null, sugerido: null as Logo | null };
   const id = producto ? res.elegidos.find((e) => e.producto === producto)?.logo_id : undefined;
-  const elegido = id ? res.logos.find((l) => l.id === id) ?? null : null;
-  return { logo: elegido ?? res.logos.find((l) => l.principal) ?? res.logos[0] ?? null, elegido: !!elegido };
+  const logo = id ? res.logos.find((l) => l.id === id) ?? null : null;
+  return { logo, sugerido: logo ? null : res.logos.find((l) => l.principal) ?? res.logos[0] ?? null };
 }
 
 // ---------- Subir ----------
@@ -154,7 +155,7 @@ export function LogoVisor({ logo, onClose, onCambio, puedeEditar }: { logo: Logo
           <div className="small" style={{ overflowWrap: 'anywhere' }}>{x.nombre}</div>
           <div className="small muted">{x.formato.toUpperCase()}{x.size ? ` · ${tamano(x.size)}` : ''} · subido el {fmtDate(x.created_at)}</div>
           {x.principal
-            ? <div className="small"><Icon name="star" size={14} /> Es el principal: va en los productos que no tienen otro elegido.</div>
+            ? <div className="small"><Icon name="star" size={14} /> Es el principal: se sugiere primero en los pedidos y negocios.</div>
             : puedeEditar && <button className="btn sm" onClick={() => cambiar({ principal: true }, 'Ahora es el principal')}><Icon name="star" size={14} />Hacerlo principal</button>}
         </div>
       </div>
@@ -226,19 +227,29 @@ export function LogoProducto({ type, recordId, producto, productoNombre, res, on
 }) {
   const [abierto, setAbierto] = useState(false);
   if (!res) return null;
-  const { logo, elegido } = logoDe(res, producto);
+  const { logo, sugerido } = logoDe(res, producto);
   const estado = logo ? logo.curvas : null;
+  const cuadro = abierto && createPortal(<ElegirLogo type={type} recordId={recordId} producto={producto} productoNombre={productoNombre} res={res}
+    onClose={() => setAbierto(false)} onCambio={onCambio} />, document.body);
+  // Sin logo elegido: «+ Logo» (con el que se sugiere, si la empresa tiene), igual que «+ Boceto». Antes decía «Falta logo» en naranja y se
+  // confundía con un error (pedido de Rodrigo del 16/12/2026).
+  if (!logo) return (
+    <>
+      <button type="button" className="btn ghost sm agregar boceto-mas" onClick={() => setAbierto(true)} title={sugerido ? `Sin elegir. Sugerido: ${nombreLogo(sugerido)}` : 'Este producto no tiene logo: elegí o subí el original en curvas'}>
+        <Icon name="plus" size={14} />Logo{sugerido && <span className="muted ellipsis" style={{ maxWidth: 140, fontWeight: 400 }}>sugerido: {nombreLogo(sugerido)}</span>}</button>
+      {cuadro}
+    </>
+  );
   return (
     <>
-      <button type="button" className={`boceto-chip logo-chip${estado === 'ok' ? ' ok' : !logo || estado === 'textos' ? ' falta' : ''}`} onClick={() => setAbierto(true)}
-        title={logo ? `Logo: ${nombreLogo(logo)}${elegido ? '' : ' (el principal)'} · ${CURVAS[logo.curvas].label}` : 'Este producto no tiene logo: elegí o subí el original en curvas'}>
+      <button type="button" className={`boceto-chip logo-chip${estado === 'ok' ? ' ok' : estado === 'textos' ? ' falta' : ''}`} onClick={() => setAbierto(true)}
+        title={`Logo: ${nombreLogo(logo)} · ${CURVAS[logo.curvas].label}`}>
         <Icon name="vector" size={13} />
-        {logo ? <span className="ellipsis" style={{ maxWidth: 120 }}>{nombreLogo(logo)}</span> : 'Falta logo'}
-        {logo && (estado === 'ok' ? <Icon name="check" size={12} /> : <span className={`logo-punto ${CURVAS[logo.curvas].cls}`} aria-label={CURVAS[logo.curvas].label} />)}
+        <span className="ellipsis" style={{ maxWidth: 120 }}>{nombreLogo(logo)}</span>
+        {estado === 'ok' ? <Icon name="check" size={12} /> : <span className={`logo-punto ${CURVAS[logo.curvas].cls}`} aria-label={CURVAS[logo.curvas].label} />}
       </button>
-      {logo && <BajarLogo logo={logo} />}
-      {abierto && createPortal(<ElegirLogo type={type} recordId={recordId} producto={producto} productoNombre={productoNombre} res={res}
-        onClose={() => setAbierto(false)} onCambio={onCambio} />, document.body)}
+      <BajarLogo logo={logo} />
+      {cuadro}
     </>
   );
 }
@@ -255,7 +266,7 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
   const elegir = async (logoId: number | null) => {
     try {
       await http('PUT', `/records/${type}/${recordId}/logos/producto`, { producto, logo_id: logoId });
-      toast(logoId ? 'Logo elegido' : 'Va el logo principal');
+      toast(logoId ? 'Logo elegido' : 'El producto quedó sin logo');
       onCambio(); onClose();
     } catch (e) { toast((e as Error).message, true); }
   };
@@ -269,17 +280,16 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
     } catch (e) { toast((e as Error).message, true); }
     setSubiendo(false);
   };
-  const principal = res.logos.find((l) => l.principal) ?? null;
   return (
     <Modal title={`Logo de ${productoNombre}`} onClose={() => !subiendo && onClose()} footer={<>
       <span className="small muted grow">{res.empresa ? `Logos de ${res.empresa}` : ''}</span>
       <button className="btn" onClick={onClose} disabled={subiendo}>Cerrar</button>
     </>}>
       {!res.company_id ? <p className="muted" style={{ margin: 0 }}>Este {type === 'order' ? 'pedido' : 'negocio'} no tiene empresa: asociale una para guardar sus logos.</p> : <>
-        <p className="small muted" style={{ margin: 0 }}>Elegí cuál va en este producto. Si no elegís ninguno, va el principal.</p>
+        <p className="small muted" style={{ margin: 0 }}>{res.logos.length ? 'Los que ya se usaron para esta empresa. Elegí cuál va en este producto; si no elegís ninguno, queda sin logo.' : 'Esta empresa todavía no tiene logos: subí el original en curvas.'}</p>
         <SoltarBocetos className="logo-grilla soltar" onArchivos={(f) => puede && subir(f.slice(0, 1))} aviso="Soltá el logo acá">
           {res.logos.map((l) => {
-            const sel = elegidoId ? elegidoId === l.id : !!l.principal;
+            const sel = elegidoId === l.id;
             return (
               <div key={l.id} className={`logo-op${sel ? ' sel' : ''}`}>
                 <button type="button" className="logo-op-btn" disabled={!puede} onClick={() => elegir(l.id)} aria-pressed={sel}>
@@ -303,7 +313,7 @@ function ElegirLogo({ type, recordId, producto, productoNombre, res, onClose, on
           )}
         </SoltarBocetos>
         {!res.configurado && <p className="small muted" style={{ margin: 0 }}>Para subir logos falta elegir la carpeta de Drive (Configuración → Integraciones).</p>}
-        {elegidoId && principal && puede && <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => elegir(null)}>Volver al principal ({nombreLogo(principal)})</button>}
+        {elegidoId && puede && <button className="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => elegir(null)}>Sacar el logo de este producto</button>}
       </>}
       {ver && <LogoVisor logo={ver} puedeEditar={puede} onClose={() => setVer(null)} onCambio={onCambio} />}
     </Modal>

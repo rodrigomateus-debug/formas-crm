@@ -1,5 +1,7 @@
 import { Fragment, useMemo, useState } from 'react';
 import { http, qs, useAsync, useToast, Icon, Cargando } from '../lib';
+import { FiltroPeriodo, limitesPeriodo, type Periodo } from '../Fecha';
+import { ThCol, useOrden } from '../tablas';
 
 // Rendimiento de los choferes (pedido de Rodrigo del 17/11/2026; src/worker/rendimiento.ts, docs/RENDIMIENTO.md). Es la
 // pestaña «Recorridos» de Analíticas (Analiticas.tsx). Qué
@@ -20,7 +22,6 @@ interface Datos { desde: string; hasta: string; hoy: string; filas: Fila[]; falt
 const ZONA = 'America/Argentina/Buenos_Aires';
 const D = (iso: string) => new Date(`${iso}T12:00:00`);
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const sumar = (dia: string, n: number) => { const d = D(dia); d.setDate(d.getDate() + n); return iso(d); };
 const hoyIso = () => new Date().toLocaleDateString('sv-SE', { timeZone: ZONA });
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const dia = (f: string) => `${DIAS[D(f).getDay()]} ${D(f).getDate()}/${D(f).getMonth() + 1}`;
@@ -31,18 +32,8 @@ const duracion = (m: number | null | undefined) => (m == null ? '—' : m < 60 ?
 const ORIGEN: Record<string, string> = { gps: 'por GPS', boton: 'la avisó el chofer', marca: 'al marcar la última parada', estimada: 'estimada con las paradas', manual: 'corregida a mano' };
 const RESULTADO: Record<Paso['resultado'], string> = { hecho: 'Hecha', no_se_pudo: 'No se pudo', sin_marca: 'Hecha (marcada desde el Hub)', sin_visitar: 'Sin hacer' };
 
-// Los períodos de siempre. La semana va de lunes a domingo.
-function periodos(hoy: string): Array<{ k: string; nombre: string; desde: string; hasta: string }> {
-  const d = D(hoy), lunes = sumar(hoy, -((d.getDay() + 6) % 7));
-  const mes = iso(new Date(d.getFullYear(), d.getMonth(), 1)), mesAnt = iso(new Date(d.getFullYear(), d.getMonth() - 1, 1));
-  return [
-    { k: 'semana', nombre: 'Esta semana', desde: lunes, hasta: hoy },
-    { k: 'semana-ant', nombre: 'Semana pasada', desde: sumar(lunes, -7), hasta: sumar(lunes, -1) },
-    { k: 'mes', nombre: 'Este mes', desde: mes, hasta: hoy },
-    { k: 'mes-ant', nombre: 'Mes pasado', desde: mesAnt, hasta: sumar(mes, -1) },
-    { k: '90', nombre: 'Últimos 90 días', desde: sumar(hoy, -89), hasta: hoy },
-  ];
-}
+// Los períodos listos (Fecha.tsx). La semana va de lunes a domingo.
+const PERIODOS_RD = ['semana', 'semana_pasada', 'mes', 'mes_pasado', 'ultimos90', 'anio', 'anio_pasado'];
 
 // Los números de un grupo de recorridos (un chofer, o todos). Los promedios usan solo los días que tienen el dato.
 function resumen(filas: Fila[]) {
@@ -66,10 +57,10 @@ const pct = (x: number | null) => (x == null ? '—' : `${x > 0 ? '+' : ''}${Mat
 export function RendimientoPanel() {
   const toast = useToast();
   const hoy = hoyIso();
-  const ps = useMemo(() => periodos(hoy), [hoy]);
-  const [periodo, setPeriodo] = useState('mes');
+  // El período (15/12/2026): los de siempre, «El año pasado» y «Elegir fechas…» con el calendario de rango.
+  const [periodo, setPeriodo] = useState<Periodo>({ k: 'mes' });
   const [quienes, setQuienes] = useState<'todos' | 'propios' | 'externos'>('todos');
-  const p = ps.find((x) => x.k === periodo) ?? ps[2];
+  const p = useMemo(() => limitesPeriodo(periodo, hoy) ?? limitesPeriodo({ k: 'mes' }, hoy)!, [periodo, hoy]);
   const res = useAsync(() => http<Datos>('GET', `/rendimiento${qs({ desde: p.desde, hasta: p.hasta })}`), [p.desde, p.hasta]);
   const [abierta, setAbierta] = useState<string | null>(null);
   const [trayendo, setTrayendo] = useState<{ hecho: number; total: number } | null>(null);
@@ -77,7 +68,18 @@ export function RendimientoPanel() {
   const propio = (chofer: string) => !!datos?.choferes.find((c) => c.nombre === chofer)?.propio;
   const filas = (datos?.filas ?? []).filter((f) => quienes === 'todos' || propio(f.chofer) === (quienes === 'propios'));
   const total = resumen(filas);
-  const porChofer = [...new Set(filas.map((f) => f.chofer))].map((c) => ({ chofer: c, propio: propio(c), ...resumen(filas.filter((f) => f.chofer === c)) })).sort((a, b) => b.km - a.km);
+  const choferes = [...new Set(filas.map((f) => f.chofer))].map((c) => ({ chofer: c, propio: propio(c), ...resumen(filas.filter((f) => f.chofer === c)) }));
+  // Ranking por chofer: arranca por km (el que más hizo primero) y se ordena por cualquier columna.
+  const { filas: porChofer, orden: ordenC, setOrden: setOrdenC } = useOrden(choferes, {
+    chofer: (c) => c.chofer, vehiculo: (c) => (c.propio ? 'De Formas' : 'Externo'), dias: (c) => c.dias, km: (c) => c.km, kmDia: (c) => c.kmDia,
+    horasDia: (c) => c.minDia, paradas: (c) => c.hechas, kmParada: (c) => c.kmParada, tiempoParada: (c) => c.minParada, plan: (c) => c.desvio,
+  }, { col: 'km', dir: 'desc' }, 'rendimiento-choferes');
+  // Día por día: arranca como viene (por fecha) y se ordena por cualquier columna.
+  const { filas: dias, orden: ordenD, setOrden: setOrdenD } = useOrden(filas, {
+    dia: (f) => `${f.fecha}:${String(f.n).padStart(3, '0')}`, chofer: (f) => f.chofer, salio: (f) => f.salida_at?.slice(11) ?? null, volvio: (f) => f.llegada_at?.slice(11) ?? null,
+    calle: (f) => f.min, km: (f) => f.km, plan: (f) => f.plan_km, paradas: (f) => f.hechas,
+    notas: (f) => (f.no_se_pudo ? 'a' : '') + (f.estimado ? 'b' : '') + (f.corregido ? 'c' : '') + (!f.cerrado ? 'd' : '') || null,
+  }, null, 'rendimiento-dias');
 
   // Medir días (los que faltan, o el de hoy): de a uno, porque cada día consulta al servicio de rutas.
   const medir = async (fechas: string[]) => {
@@ -113,7 +115,7 @@ export function RendimientoPanel() {
       </div>
       <p className="muted rd-que">Los km son por calles, pasando por las paradas que el chofer marcó en la app, en el orden en que las marcó. La salida y la llegada salen del GPS de la app o del aviso del chofer; si no avisó, se estiman con la primera y la última parada.</p>
       <div className="rd-filtros" role="group" aria-label="Período">
-        {ps.map((x) => <button key={x.k} type="button" className={`chip${x.k === periodo ? ' on' : ''}`} aria-pressed={x.k === periodo} onClick={() => { setPeriodo(x.k); setAbierta(null); }}>{x.nombre}</button>)}
+        <FiltroPeriodo label="Período" claves={PERIODOS_RD} valor={periodo} onChange={(x) => { if (x) { setPeriodo(x); setAbierta(null); } }} />
         <span className="rd-sep" />
         {(['todos', 'propios', 'externos'] as const).map((k) => <button key={k} type="button" className={`chip${quienes === k ? ' on' : ''}`} aria-pressed={quienes === k} onClick={() => setQuienes(k)}>{k === 'todos' ? 'Todos' : k === 'propios' ? 'Vehículos de Formas' : 'Externos'}</button>)}
       </div>
@@ -142,9 +144,13 @@ export function RendimientoPanel() {
             <div className="table-wrap">
               <table className="grid rd-tabla">
                 <thead><tr>
-                  <th className="nosort">Chofer</th><th className="nosort">Vehículo</th><th className="nosort der">Días</th><th className="nosort der">Km</th><th className="nosort der" title="Km por día de reparto">Km/día</th>
-                  <th className="nosort der" title="Horas en la calle, de la salida a la llegada, por día de reparto">Horas/día</th><th className="nosort der" title="Las que hizo; entre paréntesis, las que no se pudieron">Paradas</th><th className="nosort der" title="Km por cada parada que visitó">Km/parada</th>
-                  <th className="nosort der" title="Tiempo en la calle dividido las paradas que visitó: incluye el viaje">Tiempo/parada</th><th className="nosort der" title="Cuánto más (o menos) hizo que lo que daba el plan, en km">Vs. plan</th>
+                  <ThCol col="chofer" orden={ordenC} onOrden={setOrdenC}>Chofer</ThCol><ThCol col="vehiculo" orden={ordenC} onOrden={setOrdenC}>Vehículo</ThCol><ThCol col="dias" orden={ordenC} onOrden={setOrdenC} num>Días</ThCol><ThCol col="km" orden={ordenC} onOrden={setOrdenC} num>Km</ThCol>
+                  <ThCol col="kmDia" orden={ordenC} onOrden={setOrdenC} num titulo="Km por día de reparto. Tocá para ordenar.">Km/día</ThCol>
+                  <ThCol col="horasDia" orden={ordenC} onOrden={setOrdenC} num titulo="Horas en la calle, de la salida a la llegada, por día de reparto. Tocá para ordenar.">Horas/día</ThCol>
+                  <ThCol col="paradas" orden={ordenC} onOrden={setOrdenC} num titulo="Las que hizo; entre paréntesis, las que no se pudieron. Tocá para ordenar.">Paradas</ThCol>
+                  <ThCol col="kmParada" orden={ordenC} onOrden={setOrdenC} num titulo="Km por cada parada que visitó. Tocá para ordenar.">Km/parada</ThCol>
+                  <ThCol col="tiempoParada" orden={ordenC} onOrden={setOrdenC} num titulo="Tiempo en la calle dividido las paradas que visitó: incluye el viaje. Tocá para ordenar.">Tiempo/parada</ThCol>
+                  <ThCol col="plan" orden={ordenC} onOrden={setOrdenC} num titulo="Cuánto más (o menos) hizo que lo que daba el plan, en km. Tocá para ordenar.">Vs. plan</ThCol>
                 </tr></thead>
                 <tbody>
                   {porChofer.map((c) => (
@@ -167,11 +173,12 @@ export function RendimientoPanel() {
             <div className="table-wrap">
               <table className="grid rd-tabla">
                 <thead><tr>
-                  <th className="nosort">Día</th><th className="nosort">Chofer</th><th className="nosort">Salió</th><th className="nosort">Volvió</th><th className="nosort der">En la calle</th>
-                  <th className="nosort der">Km</th><th className="nosort der">Km del plan</th><th className="nosort der">Paradas</th><th className="nosort">Notas</th>
+                  <ThCol col="dia" orden={ordenD} onOrden={setOrdenD}>Día</ThCol><ThCol col="chofer" orden={ordenD} onOrden={setOrdenD}>Chofer</ThCol><ThCol col="salio" orden={ordenD} onOrden={setOrdenD}>Salió</ThCol><ThCol col="volvio" orden={ordenD} onOrden={setOrdenD}>Volvió</ThCol>
+                  <ThCol col="calle" orden={ordenD} onOrden={setOrdenD} num>En la calle</ThCol><ThCol col="km" orden={ordenD} onOrden={setOrdenD} num>Km</ThCol><ThCol col="plan" orden={ordenD} onOrden={setOrdenD} num>Km del plan</ThCol>
+                  <ThCol col="paradas" orden={ordenD} onOrden={setOrdenD} num>Paradas</ThCol><ThCol col="notas" orden={ordenD} onOrden={setOrdenD} titulo="Ordenar: primero los que tienen avisos">Notas</ThCol>
                 </tr></thead>
                 <tbody>
-                  {filas.map((f) => {
+                  {dias.map((f) => {
                     const k = `${f.fecha}:${f.n}`, ab = abierta === k;
                     return (
                       <Fragment key={k}>

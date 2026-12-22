@@ -14,6 +14,7 @@ Claude (MCP) y una API compatible con la de HubSpot para que los tableros sigan 
 - Login propio con «Ingresar con Google» y el Design System de Formas, en lugar de la pantalla de Cloudflare Access, y cómo ponerlo en marcha: [docs/LOGIN.md](docs/LOGIN.md).
 - Cronograma (reemplaza la planilla semanal de Logística: entregas, ingresos, retiros y egresos por día, la ruta del día en el mapa por chofer y el recorrido en la app del chofer; las vendedoras lo miran con lo suyo en detalle y lo de los demás en general): [docs/CRONOGRAMA.md](docs/CRONOGRAMA.md).
 - Recorridos (reemplaza la planilla «Recorridos» de Logística: cualquiera le pide al recorrido de un día que lleve o retire algo, con una sola base de destinos, «ya van mañana a ese lugar» y el remito de traslado): [docs/RECORRIDOS.md](docs/RECORRIDOS.md).
+- Muestras (pestaña de Recorridos; reemplaza la de Formas Studio: las OC de Finnegans que dicen «muestra» y no tienen pedido llegan solas con su vendedora, también se cargan a mano; estado en tablero o lista, atadas a empresa y negocio, y «Terminó en pedido» sola cuando el negocio tiene pedido): [docs/MUESTRAS.md](docs/MUESTRAS.md).
 - Analíticas → Recorridos: el rendimiento de los choferes (qué recorrido hace cada uno cada día, en km y en tiempo: la salida y la llegada por el GPS de la app o el aviso del chofer, los km por calles, promedios por chofer, propios contra externos): [docs/RENDIMIENTO.md](docs/RENDIMIENTO.md).
 - Conversación de cada pedido (chat del equipo con @menciones y la actividad entremezclada): [docs/CONVERSACION.md](docs/CONVERSACION.md).
 - Tareas en equipo (tablero como ClickUp/Asana, responsable y colaboradores, relacionadas con pedidos, negocios, empresas y contactos, pasos y conversación con @menciones): [docs/TAREAS.md](docs/TAREAS.md).
@@ -24,6 +25,7 @@ Claude (MCP) y una API compatible con la de HubSpot para que los tableros sigan 
 - Referidos (quién nos recomendó a quién: desde el Workspace de Formas Shop o la ficha del cliente, con negocio en Lead, nota, tarea y el agradecimiento al ganar): [docs/REFERIDOS.md](docs/REFERIDOS.md).
 - Documentos con tracking (reemplaza Documentos de HubSpot: catálogos y propuestas con un enlace por persona, un visor propio en `/d/<token>` y, de cada visita, la última página, hasta dónde llegó, el % leído y el tiempo por página): [docs/DOCUMENTOS.md](docs/DOCUMENTOS.md).
 - Buzón de ideas (Chispín, el personaje de abajo a la derecha: todos proponen mejoras para el Hub y votan las de los demás, quedan rankeadas por votos y los administradores las marcan en marcha, hechas o «no va», con avisos en la campanita y desde Claude): [docs/IDEAS.md](docs/IDEAS.md).
+- Facturar pedidos desde el Hub (botón «Facturar» en el pedido: un agente con el skill de Finnegans revisa, pregunta lo que es de criterio y propone la factura; se emite recién cuando alguien con «Aprueba facturas» la aprueba; arranca apagado en Configuración → Facturación): [docs/FACTURACION.md](docs/FACTURACION.md).
 
 ## Cómo está hecho
 
@@ -35,10 +37,12 @@ Un solo Worker de Cloudflare, igual que el tablero de Formas Shop:
 | `web/` | Interfaz en React. Se compila a `dist/` y el Worker la sirve. Usa el Design System de Formas Shop 2026 (dirección «ledger»: tokens `ui-*` y capa semántica en `web/src/styles.css`), con tema claro, oscuro y alto contraste que cada uno elige en su usuario, abajo en el menú (`web/src/theme.ts`). Los desplegables son el `SelectField` del DS (`web/src/Select.tsx`), no la lista del navegador. |
 | `web/chofer/` | App del chofer para mandar la foto del remito firmado (PWA). Se compila aparte a `dist/chofer/` y se sirve en `/hooks/chofer/`, sin el login de Access: cada chofer entra con su link. |
 | `src/worker/remitos.ts` | Remitos: los lee Claude (`ANTHROPIC_API_KEY`), los cruza con el pedido y calcula qué falta entregar ([docs/REMITOS.md](docs/REMITOS.md)). |
+| `src/worker/charlas.ts` | Charla semanal con la IA: agenda de cada vendedora, agente de voz de ElevenLabs (`ELEVENLABS_API_KEY`) y propuestas de Claude que se aprueban antes de guardarse ([docs/CHARLAS.md](docs/CHARLAS.md)). |
 | `/mcp` | Servidor MCP para Claude y Cowork (`src/worker/mcp.ts`). |
 | `/hooks/*` | Entradas de Darwin, prospección por LinkedIn y formularios web (`src/worker/hooks.ts`). Sin Zapier. |
 | `/crm/v3/*`, `/crm/v4/*`, `/oauth/*` | API compatible con HubSpot para los tableros (`src/worker/compat.ts`). |
 | `/hooks/migrate` | Carga masiva desde HubSpot (`src/worker/migrate.ts` + `scripts/migrate-hubspot.mjs`), con token de administrador: `POST /hooks/migrate` carga cada lote y `GET /hooks/migrate/properties` da las propiedades que el CRM ya conoce. Va por `/hooks` (no por `/api/migrate` ni `/api/meta`) porque `/api` pide el login de Access. |
+| Cron a los :04, :14… | [Mantenimiento](docs/SALUD.md#trabajo-que-se-puede-postergar) de teléfonos, búsqueda, propietarios, talles y productos cuando terminaron las sincronizaciones y D1 responde bien. |
 | Cron a los :05, :15… | Avisos por mail (`src/worker/avisos.ts`: resumen de tareas a la mañana, lo que te asignan y, a las 16, lo que se entrega mañana de tus pedidos: `cronograma.ts`, [docs/CRONOGRAMA.md](docs/CRONOGRAMA.md#aviso-a-las-vendedoras-de-lo-que-se-entrega-mañana)), fotos de Google de los usuarios (`src/worker/fotos.ts`) y registro automático de mails de Gmail (`src/worker/gmail.ts`), en su propia corrida para no quitarle consultas a ClickUp y Finnegans (a los :00, :10…). |
 | Tareas de GitHub | Compras de clientes cada mañana (`scripts/clientes.mjs`, [docs/CLIENTES.md](docs/CLIENTES.md)), PDF de facturas (`scripts/facturas-pdf.mjs`) y respaldo diario. |
 
@@ -66,6 +70,10 @@ Para tener datos de prueba: `node scripts/demo-seed.mjs`. Pruebas de punta a pun
 ```bash
 npm test
 ```
+
+Las pruebas de pantalla (`test/pantalla-*.test.mjs`) abren el Hub en Chromium con Playwright: hace falta
+`npx playwright install chromium` una vez; sin Chromium se saltean en la máquina de cada uno, pero en CI corren siempre.
+Cada arreglo de pantalla suma acá su caso, para que no vuelva.
 
 La prueba de Gmail necesita las variables de `node test/gmail-dev-vars.mjs` (y reiniciar `npm run dev`); sin eso se saltea.
 
@@ -172,7 +180,8 @@ persona. Con token de administrador: `GET /hooks/avisos` (configuración y estad
 Cuando un pedido pasa a «Entregado» (ClickUp), la vendedora tiene una tarea para los 3 días de recibido: preguntar cómo
 le fue, pedir un referido si le fue bien y, a los 10 días, la reseña de Google (`src/worker/postentrega.ts`, la misma regla
 que «PARA HACER URGENTE» del tablero). Varios pedidos del mismo cliente en la misma semana van en una sola tarea. No va para
-clientes internos ni para lo que carga la tienda con vendedor «STP». El referido que consiga se carga desde la ficha del cliente («+ Nos recomendó a…», [docs/REFERIDOS.md](docs/REFERIDOS.md)).
+clientes internos ni para lo que carga la tienda con vendedor «STP». Se cierra sola cuando la vendedora registra el contacto
+con el cliente en el pedido o la empresa (llamada, WhatsApp, reunión, nota o mail que mandó; ver [docs/TAREAS.md](docs/TAREAS.md#tareas-automáticas)). El referido que consiga se carga desde la ficha del cliente («+ Nos recomendó a…», [docs/REFERIDOS.md](docs/REFERIDOS.md)).
 
 ## Unidades de negocio
 
@@ -186,7 +195,7 @@ principal o uno de los extra, en Configuración → Usuarios). La columna «Unid
 
 Cuando un negocio pasa a ganado, el CRM revisa la empresa principal (`src/worker/facturar.ts`): que tenga CUIT y que sea
 válido (dígito verificador) y razón social. Si falta algo, la vendedora tiene una tarea «Completar datos para facturar»
-para hoy (una por negocio). Además avisa si es cliente nuevo en Finnegans (administración lo tiene que dar de alta), si
+para el día hábil siguiente (una por negocio), que se cierra sola cuando ya no falta nada. Además avisa si es cliente nuevo en Finnegans (administración lo tiene que dar de alta), si
 tiene saldo vencido y si es empresa grande para ARCA (va con Factura de Crédito Electrónica). La lista de empresas grandes
 es la oficial de ARCA, sin captcha, y se baja una vez por día (`POST /hooks/arca/fce` la trae ya). En la ficha del negocio,
 la tarjeta «Datos para facturar» muestra lo mismo.
@@ -268,14 +277,29 @@ Prueba con la casilla de Rodrigo, 2 de noviembre de 2026, últimos 2 días: 153 
 respuestas), 38 contactos y 21 empresas creados. Lo que no se registró: 44 automáticos o de servicios ignorados, 29
 internos y 31 de remitentes que no son contactos (proveedores, newsletters y avisos).
 
-Cada corrida lee hasta unos 40 mails en total (el tope de consultas del plan gratuito de Cloudflare), empezando por la
-bandeja que hace más que no se lee; lo que falta sigue en la próxima. Con token de administrador: `GET /hooks/gmail`
+Después de los avisos, Gmail y Calendar se turnan para empezar. Comparten el cupo de consultas a Google y dejan
+el trabajo pendiente para la próxima pasada si D1 se sobrecarga. Dentro de cada servicio empieza la cuenta que hace
+más tiempo que no se lee. Gmail lista hasta dos páginas de 500 identificadores por turno y guarda los pendientes en
+`gmail_state` para procesar los mensajes del más antiguo al más nuevo. Conserva el margen de diez minutos para los
+correos que Google indexa tarde. Si falla la descarga de un mail, se repite la tanda y el Message-ID evita duplicados.
+
+Con token de administrador, `GET /hooks/gmail`
 (estado), `PUT /hooks/gmail` (configuración, por ejemplo `{"enabled": true, "users": ["alguien@formas.ar"]}`) y
 `POST /hooks/gmail/sync` (leer ahora).
 
 Nadie tiene que conectar su Gmail: con `users: "all"` (lo de fábrica) se leen todos los usuarios activos con mail de un
 dominio propio. Si `users` es una lista, solo esas bandejas. En Configuración → Integraciones → «Mails (Gmail)» se ve
 qué bandejas se leen, cuándo se leyó cada una y su error, y si quedó una lista, el botón «Leer las de todo el equipo».
+
+**Cómo se ve un mail en la línea de tiempo** (17/12/2026, `web/src/MailActividad.tsx` y `src/worker/mailVista.ts`): quién
+lo mandó con su foto y nombre, los destinatarios como chips («y 2 más»), el texto sin la cita del mail anterior (plegada en
+«Mostrar mensaje anterior») y los adjuntos. «Mostrar mail completo» lee el mail de Gmail en ese momento
+(`GET /api/activities/:id/mail`) y lo muestra con su formato: el HTML se limpia en el Worker (sin scripts, formularios ni
+píxeles de seguimiento, links en otra pestaña) y se dibuja en un iframe aislado sin scripts. Los adjuntos y las imágenes
+pegadas salen de `GET /api/activities/:id/adjuntos/:parte` (PDF e imágenes se abren; lo demás se descarga, nunca como
+página). Mismos permisos que la línea de tiempo (`mailVisibleSql`). Desde Claude: `mail_completo`. Los mails nuevos
+guardan además los nombres del encabezado y la lista de adjuntos (`meta.nombres`, `meta.adjuntos`); los viejos de HubSpot
+muestran lo guardado.
 
 ## Google Calendar
 
@@ -288,6 +312,10 @@ Workspace (Seguridad → Controles de API → Delegación de todo el dominio) ha
   empresa por el dominio del mail, como con Gmail). Si la reunión se mueve se actualiza y si se cancela se archiva. La
   misma reunión en varios calendarios del equipo se guarda una vez (por su iCalUID). Usa los dominios propios e
   ignorados de la configuración de Gmail.
+- **Carga en segundo plano.** Se procesa una página de hasta 25 eventos por cuenta y hasta 50 eventos por pasada
+  entre todas las cuentas. Si quedan páginas, `calendar_state` guarda el filtro y la página siguiente. La fecha de
+  sincronización avanza recién al completar esa ventana. Una cuenta que se conecta por primera vez puede necesitar
+  varias pasadas. Se prueba con Google simulado en `test/calendar.test.mjs` y `test/sincronizaciones-carga.test.mjs`.
 - **Agendar:** en la ficha, «Reunión» → «Agendar en Google Calendar y mandar la invitación» la crea en el calendario de
   quien la arma, con los invitados (los contactos con mail de la ficha y otros mails) y, si se pide, el link de Meet.
 - **Resumen:** si la reunión se hizo con «Tomar notas con Gemini» en Meet, Meet adjunta al evento el documento de notas;

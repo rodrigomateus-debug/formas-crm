@@ -1,9 +1,13 @@
 import { useState } from 'react';
+import { Cargando } from '../lib';
 import { Link } from 'react-router-dom';
 import { UnidadFilter } from './QuickFilters';
-import { http, qs, useMeta, useAsync, fmtMoney, fmtDate, recordUrl, propOf, UNIDADES, type Activity } from '../lib';
+import { saludoDe, http, qs, useMeta, useAsync, fmtMoney, fmtDate, recordUrl, propOf, UNIDADES, type Activity } from '../lib';
 import { EstadoEntrega, UnidadBadge, UserChip } from '../components';
 import { usePeriodo, corto, pct, plural } from './Periodo';
+import { NcInicio } from './NcNumeros';
+import { EosProduccion } from './Eos';
+import { ThCol, useOrden } from '../tablas';
 
 // Inicio de Producción (pedido de Rodrigo del 18/11/2026; src/worker/inicioprod.ts). Para Producción y Logística: números
 // informativos de los pedidos en el período elegido (ingresados, entregados, cumplimiento de la fecha pactada, tiempos de
@@ -35,6 +39,12 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
   const etapa = (v: string | null) => etapaOpts.find((o) => o.value === v)?.label ?? (v || 'Sin etapa');
   const orden = (v: string) => { const i = etapaOpts.findIndex((o) => o.value === v); return i < 0 ? 99 : i; };
   const t = d?.tiempos;
+  // Por unidad de negocio (regla de tablas, tanda 3): se ordena por cualquier columna.
+  const unidad = useOrden(d?.por_unidad ?? [], {
+    unidad: (x) => UNIDADES.find((y) => y.key === x.unidad)?.label ?? x.unidad, ingresados: (x) => x.ingresados, entregados: (x) => x.entregados,
+    a_tiempo: (x) => (x.con_pactada ? x.a_tiempo / x.con_pactada : null), demora: (x) => x.dias_tarde.mediana,
+    pedido_entrega: (x) => x.pedido_a_entrega.mediana, produccion_entrega: (x) => x.produccion_a_entrega.mediana, en_curso: (x) => x.abiertos, atrasados: (x) => x.atrasados,
+  }, null, 'produccion-por-unidad');
 
   const fila = (o: Pedido, derecha: React.ReactNode) => (
     <div key={o.id} className="assoc-item">
@@ -49,10 +59,12 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
   return (
     <div className="content">
       <div className="page-head" style={{ flexWrap: 'wrap', gap: 8 }}>
-        <h1 className="grow">Hola, {meta.me.name.split(' ')[0]}</h1>
+        <h1 className="grow">Hola, {saludoDe(meta.me)}</h1>
         {controles}
         <UnidadFilter value={unidades} onChange={setUnidades} />
       </div>
+      {/* EOS - KPIs de Producción, arriba de todo (Eos.tsx, eosProduccion.ts): no dependen del período ni del filtro de unidad. */}
+      <EosProduccion />
       <p className="muted small" style={{ marginTop: -8 }}>Pedidos de {p.nombre} · del {corto(p.desde)} al {corto(p.hasta)}{res.loading ? ' · cargando…' : ''}</p>
       {res.error && <p className="danger-text">{res.error}</p>}
 
@@ -75,21 +87,23 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
             const filas = [...d.etapas].sort((a, b) => orden(a.etapa) - orden(b.etapa));
             const tot = (k: string) => filas.reduce((s, e) => ({ n: s.n + (e.unidades[k]?.n ?? 0), monto: s.monto + (e.unidades[k]?.monto ?? 0) }), { n: 0, monto: 0 });
             const celda = (x?: { n: number; monto: number }) => x?.n ? <><b>{x.n}</b> <span className="small muted">{fmtMoney(x.monto) || '$ 0'}</span></> : <span className="muted">—</span>;
-            return <table className="dir-tabla">
+            return <table className="dir-tabla" data-sin-orden="las etapas van en el orden del circuito de producción">
               <thead><tr><th>Etapa</th>{cols.map((c) => <th key={c.k} className="num">{c.k === 'otra' ? 'Sin unidad' : <UnidadBadge k={c.k as never} />}</th>)}<th className="num">Total</th></tr></thead>
               <tbody>
-                {filas.map((e) => <tr key={e.etapa}><td>{etapa(e.etapa)}</td>{cols.map((c) => <td key={c.k} className="num">{celda(e.unidades[c.k])}</td>)}<td className="num">{celda(e)}</td></tr>)}
+                {filas.map((e) => <tr key={e.etapa}><td>{e.etapa === 'entregado_parcial'
+                  ? <span title="El monto es solo lo que falta entregar de esos pedidos, no el total del pedido">{etapa(e.etapa)} <span className="small muted">· $ de lo que falta entregar</span></span>
+                  : etapa(e.etapa)}</td>{cols.map((c) => <td key={c.k} className="num">{celda(e.unidades[c.k])}</td>)}<td className="num">{celda(e)}</td></tr>)}
                 <tr className="dir-total"><td>Total</td>{cols.map((c) => <td key={c.k} className="num">{celda(tot(c.k))}</td>)}<td className="num">{celda({ n: k?.abiertos ?? 0, monto: filas.reduce((s, e) => s + e.monto, 0) })}</td></tr>
               </tbody>
             </table>;
-          })() : <div className="muted">{res.loading ? 'Cargando…' : 'No hay pedidos en curso.'}</div>}
+          })() : <div className="muted">{res.loading ? <Cargando chico /> : 'No hay pedidos en curso.'}</div>}
         </div>
       </div>
 
       <div className="panel" style={{ marginTop: 16 }}>
         <div className="panel-head"><h2>Tiempos de entrega</h2><span className="small muted">Pedidos entregados en el período · días corridos</span></div>
         <div className="panel-body" style={{ overflowX: 'auto' }}>
-          <table className="dir-tabla">
+          <table className="dir-tabla" data-sin-orden="cuadro fijo de tres tramos, en el orden del pedido a la entrega">
             <thead><tr><th>Tramo</th><th className="num">Mediana</th><th className="num" title="El 75 % de los pedidos tardó esto o menos">Percentil 75</th><th className="num">Promedio</th><th className="num">Pedidos con el dato</th></tr></thead>
             <tbody>
               {t && ([['Desde el pedido hasta la entrega', t.pedido_a_entrega], ['Desde listo para producción hasta la entrega', t.produccion_a_entrega], ['Desde el pedido hasta listo para producción', t.pedido_a_produccion]] as Array<[string, Resumen]>).map(([l, r]) => (
@@ -105,9 +119,11 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
         <div className="panel-head"><h2>Por unidad de negocio</h2></div>
         <div className="panel-body" style={{ overflowX: 'auto' }}>
           <table className="dir-tabla">
-            <thead><tr><th>Unidad</th><th className="num">Ingresados</th><th className="num">Entregados</th><th className="num">A tiempo</th><th className="num">Demora tardíos</th><th className="num">Pedido → entrega</th><th className="num">Producción → entrega</th><th className="num">En curso</th><th className="num">Atrasados</th></tr></thead>
+            <thead><tr><ThCol col="unidad" orden={unidad.orden} onOrden={unidad.setOrden}>Unidad</ThCol><ThCol col="ingresados" orden={unidad.orden} onOrden={unidad.setOrden} className="num">Ingresados</ThCol><ThCol col="entregados" orden={unidad.orden} onOrden={unidad.setOrden} className="num">Entregados</ThCol>
+              <ThCol col="a_tiempo" orden={unidad.orden} onOrden={unidad.setOrden} className="num">A tiempo</ThCol><ThCol col="demora" orden={unidad.orden} onOrden={unidad.setOrden} className="num">Demora tardíos</ThCol><ThCol col="pedido_entrega" orden={unidad.orden} onOrden={unidad.setOrden} className="num">Pedido → entrega</ThCol>
+              <ThCol col="produccion_entrega" orden={unidad.orden} onOrden={unidad.setOrden} className="num">Producción → entrega</ThCol><ThCol col="en_curso" orden={unidad.orden} onOrden={unidad.setOrden} className="num">En curso</ThCol><ThCol col="atrasados" orden={unidad.orden} onOrden={unidad.setOrden} className="num">Atrasados</ThCol></tr></thead>
             <tbody>
-              {d.por_unidad.map((x) => (
+              {unidad.filas.map((x) => (
                 <tr key={x.unidad}>
                   <td><UnidadBadge k={x.unidad as never} /></td>
                   <td className="num">{x.ingresados}</td><td className="num">{x.entregados}</td>
@@ -124,22 +140,23 @@ export default function InicioProduccion({ tareas = true }: { tareas?: boolean }
       </div>}
 
       <div className="grid-2" style={{ marginTop: 16 }}>
+        <NcInicio />
         <div className="panel">
           <div className="panel-head"><h2>Atrasados hoy</h2><span className={`small ${k?.atrasados ? 'danger-text' : 'muted'}`}>{k ? `${k.atrasados}` : ''}</span></div>
           {d?.atrasados.length ? d.atrasados.map((o) => fila(o, <span className="small num danger-text" title={`Pactado para el ${corto(o.pactada!)}`}>{plural(o.dias_tarde ?? 0, 'día', 'días')} tarde</span>))
-            : <div className="empty plain">{res.loading ? 'Cargando…' : 'Nada atrasado.'}</div>}
+            : <div className="empty plain">{res.loading ? <Cargando chico /> : 'Nada atrasado.'}</div>}
           {k && k.atrasados > (d?.atrasados.length ?? 0) && <div className="small muted" style={{ padding: '8px 20px' }}>Y {k.atrasados - d!.atrasados.length} más.</div>}
         </div>
         <div className="panel">
           <div className="panel-head"><h2>Entregas pactadas en los próximos 7 días</h2><span className="small muted">{k?.proximos7 ?? ''}</span></div>
           {d?.proximas.length ? d.proximas.map((o) => fila(o, <span className="small num">{corto(o.pactada!)}</span>))
-            : <div className="empty plain">{res.loading ? 'Cargando…' : 'No hay entregas pactadas para esta semana.'}</div>}
+            : <div className="empty plain">{res.loading ? <Cargando chico /> : 'No hay entregas pactadas para esta semana.'}</div>}
         </div>
         <div className="panel">
           <div className="panel-head"><h2>Remitos de lo entregado</h2><span className="small muted">Entregados en el período</span></div>
           <div className="panel-body stack" style={{ gap: 8 }}>
             {d?.remitos.length ? d.remitos.map((r) => <div key={r.estado} className="row"><span className="grow"><EstadoEntrega value={r.estado} /></span><b className="num">{r.n}</b></div>)
-              : <div className="muted">{res.loading ? 'Cargando…' : 'Sin datos de remitos en el período.'}</div>}
+              : <div className="muted">{res.loading ? <Cargando chico /> : 'Sin datos de remitos en el período.'}</div>}
           </div>
         </div>
         {tareas && <div className="panel">

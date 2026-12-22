@@ -1,7 +1,9 @@
-import type { Ctx } from './env';
+import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
+import { bajarArchivo } from './drive';
 import { estadosPec } from './produccion';
-import { visibleSql } from './alcance';
+import { equipoInterno, equipoInternoSql, mailVisibleSql, visibleSql } from './alcance';
+import { asignacionesDe, type Asignacion, type BocetoBase, type LogoElegidoBase, type RenglonBase } from './adjuntosAsignados';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
 
 // Conversación de un pedido (o de un negocio), como los comentarios de una tarea de ClickUp (pedido de Rodrigo del
@@ -39,20 +41,24 @@ export const textoPlano = (body: string) => {
 };
 
 // Lo que se muestra de cada cambio del registro.
-const PROPS_CAMBIO = ['hs_pipeline_stage', 'dealstage', 'pipeline', 'owner_id', 'amount', 'hs_total_price', 'closedate', 'fecha_de_entrega',
+const PROPS_CAMBIO = ['hs_pipeline_stage', 'dealstage', 'pipeline', 'owner_id', 'amount', 'hs_total_price', 'closedate', 'fecha_de_entrega', 'fecha_entrega_real',
   'estado_entrega', 'factura_numero', 'archived', 'merged'];
 
 export interface Mensaje {
   id: number; record_id: number; user_id: number | null; body: string; menciones: number[]; responde_a: number | null;
   source: string; editado_at: string | null; borrado_at: string | null; created_at: string; adjuntos: Adjunto[]; reacciones: Reaccion[];
+  nc_id?: number | null; nc_numero?: number | null;
+  interno: boolean;   // del chat interno del pedido (Producción, Logística y admin; ver más abajo)
 }
 // Las reacciones de un mensaje, por emoji (en el orden en que se pusieron) con quiénes.
 export interface Reaccion { emoji: string; users: number[] }
-export interface Adjunto { id: number; mensaje_id: number | null; nombre: string; mime: string; size: number; ancho: number | null; alto: number | null }
-const COLS_ADJUNTO = 'id, mensaje_id, nombre, mime, size, ancho, alto';
-interface MensajeRow extends Omit<Mensaje, 'menciones' | 'adjuntos' | 'reacciones'> { menciones: string }
+export interface Adjunto { id: number; mensaje_id: number | null; nombre: string; mime: string; size: number; ancho: number | null; alto: number | null; asignado?: Asignacion[];
+  // Un logo o boceto de antes (usadosAntes.ts): de dónde sale y el archivo de Drive al que apunta.
+  drive_id?: string | null; origen?: string | null }
+const COLS_ADJUNTO = 'id, mensaje_id, nombre, mime, size, ancho, alto, drive_id, origen';
+interface MensajeRow extends Omit<Mensaje, 'menciones' | 'adjuntos' | 'reacciones' | 'interno'> { menciones: string; interno: number }
 const mensaje = (r: MensajeRow, adjuntos: Adjunto[] = [], reacciones: Reaccion[] = []): Mensaje => ({
-  ...r, menciones: JSON.parse(r.menciones || '[]'), body: r.borrado_at ? '' : r.body, adjuntos: r.borrado_at ? [] : adjuntos,
+  ...r, interno: !!r.interno, menciones: JSON.parse(r.menciones || '[]'), body: r.borrado_at ? '' : r.body, adjuntos: r.borrado_at ? [] : adjuntos,
   reacciones: r.borrado_at ? [] : reacciones,
 });
 function agrupar(filas: Array<{ mensaje_id: number; emoji: string; user_id: number }>) {
@@ -80,6 +86,19 @@ export type Item =
   | { key: string; kind: 'logo'; at: string; accion: 'subido' | 'elegido'; logo_id: number; nombre: string; archivo: string; formato: string; vista: string | null; curvas: string;
       producto: string | null; user_id: number | null }
   | { key: string; kind: 'actividad'; at: string; activity_id: number; tipo: string; subject: string; body: string; direction: string | null; status: string | null; due_at: string | null; user_id: number | null };
+
+// ---------- Chat interno (pedido de Producción, Rodrigo 10/12/2026) ----------
+// Producción y Logística hablan de un pedido sin que lo vean los comerciales («a veces son problemas que se solucionan y
+// no quieren preocupar de más»). Son mensajes de la misma conversación marcados `interno`, solo en pedidos. Los ven, los
+// escriben y se los cuenta como sin leer solo a quien es del equipo (alcance.ts, equipoInterno: Producción, Logística y
+// admin; Back office no). A los demás no les llegan por ningún lado: ni la conversación, ni la bandeja, ni el globito, ni
+// la campanita, ni los archivos, ni Claude. Se leen aparte (leido_interno_hasta): la pestaña «🔒 Interno» de la pantalla.
+// Lo que ve cada uno, en SQL sobre `mensajes` (con alias).
+export const internoVisibleSql = (ctx: Ctx, al = '') => (equipoInterno(ctx.user) ? '1' : `${al ? `${al}.` : ''}interno = 0`);
+// Un mensaje interno, para quien no es del equipo, no existe.
+function verInterno(ctx: Ctx, m: { interno?: number | null }) {
+  if (m.interno && !equipoInterno(ctx.user)) throw new HttpError(404, 'No existe el mensaje.');
+}
 
 async function registro(db: D1Database, recordId: number) {
   const r = await db.prepare('SELECT id, object_type, name, owner_id FROM records WHERE id = ?').bind(recordId)
@@ -114,10 +133,11 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
   const ahora = now();
   const desde = opts.desde && !Number.isNaN(Date.parse(opts.desde)) ? new Date(opts.desde).toISOString() : '';
   const lim = Math.min(Math.max(opts.limite ?? 300, 1), 500);
-  const [msgs, chs, arts, bocs, rems, acts, parts, adjs, reacs, lgs, elegs] = await db.batch([
+  const [msgs, chs, arts, bocs, rems, acts, parts, adjs, reacs, lgs, elegs, asBocs, asLogos, asRenglones] = await db.batch([
     // Con `desde`: lo nuevo, lo editado o borrado y aquello a lo que le cambió una reacción.
-    db.prepare(`SELECT * FROM (SELECT * FROM mensajes WHERE record_id = ?1 AND (COALESCE(borrado_at, editado_at, created_at) > ?2 OR reaccion_at > ?2)
-      ORDER BY id DESC LIMIT ?3) ORDER BY id`).bind(recordId, desde, lim),
+    // Las notas de la bitácora de una no conformidad llevan su número (nc_numero).
+    db.prepare(`SELECT x.*, (SELECT nn.numero FROM no_conformidades nn WHERE nn.id = x.nc_id) AS nc_numero FROM (SELECT * FROM mensajes WHERE record_id = ?1 AND ${internoVisibleSql(ctx)}
+      AND (COALESCE(borrado_at, editado_at, created_at) > ?2 OR reaccion_at > ?2) ORDER BY id DESC LIMIT ?3) x ORDER BY x.id`).bind(recordId, desde, lim),
     db.prepare(`SELECT id, prop, old_value, new_value, changed_at, user_id, actor, source FROM changes
       WHERE record_id = ? AND changed_at > ? AND prop IN (SELECT value FROM json_each(?)) ORDER BY changed_at DESC LIMIT ?`)
       .bind(recordId, desde, JSON.stringify(PROPS_CAMBIO), lim),
@@ -129,13 +149,14 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
       WHERE record_id = ? AND created_at > ? AND estado NOT IN ('duplicado', 'descartado') ORDER BY id DESC LIMIT 100`).bind(recordId, desde),
     db.prepare(`SELECT a.id, a.type, a.subject, substr(a.body, 1, 600) AS body, a.direction, a.status, a.due_at, a.occurred_at, a.created_at, a.owner_id, a.created_by
       FROM activities a JOIN activity_links l ON l.activity_id = a.id AND l.record_id = ?
-      WHERE a.archived = 0 AND (CASE WHEN a.type = 'task' THEN a.created_at ELSE a.occurred_at END) > ?
+      WHERE a.archived = 0 AND ${mailVisibleSql('a', ctx.user)} AND (CASE WHEN a.type = 'task' THEN a.created_at ELSE a.occurred_at END) > ?
       ORDER BY a.id DESC LIMIT 150`).bind(recordId, desde),
-    db.prepare('SELECT user_id, leido_hasta, siguiendo, motivo FROM conversacion_participantes WHERE record_id = ?').bind(recordId),
+    db.prepare('SELECT user_id, leido_hasta, leido_interno_hasta, siguiendo, motivo FROM conversacion_participantes WHERE record_id = ?').bind(recordId),
     // Las imágenes de los mensajes (sin el archivo: se baja aparte, /api/mensaje-adjuntos/:id).
-    db.prepare(`SELECT ${COLS_ADJUNTO} FROM mensaje_adjuntos WHERE record_id = ? AND mensaje_id IS NOT NULL ORDER BY id`).bind(recordId),
+    db.prepare(`SELECT ${COLS_ADJUNTO.split(', ').map((c) => `a.${c}`).join(', ')} FROM mensaje_adjuntos a JOIN mensajes m ON m.id = a.mensaje_id
+      WHERE a.record_id = ? AND ${internoVisibleSql(ctx, 'm')} ORDER BY a.id`).bind(recordId),
     db.prepare(`SELECT r.mensaje_id, r.emoji, r.user_id FROM mensaje_reacciones r JOIN mensajes m ON m.id = r.mensaje_id
-      WHERE m.record_id = ? ORDER BY r.created_at, r.rowid`).bind(recordId),
+      WHERE m.record_id = ? AND ${internoVisibleSql(ctx, 'm')} ORDER BY r.created_at, r.rowid`).bind(recordId),
     // Logos (logos.ts): los subidos desde este pedido o negocio y los elegidos para sus productos, con lo necesario para
     // la miniatura.
     db.prepare(`SELECT id, etiqueta, nombre, formato, vista, curvas, user_id, created_at FROM logos WHERE record_id = ? AND archived = 0 AND created_at > ? ORDER BY id DESC LIMIT 50`)
@@ -143,10 +164,20 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
     db.prepare(`SELECT pl.producto, pl.logo_id, pl.user_id, pl.updated_at, l.etiqueta, l.nombre, l.formato, l.vista, l.curvas, l.record_id AS l_record, l.created_at AS l_created,
         (SELECT b.producto_nombre FROM bocetos b WHERE b.record_id = pl.record_id AND b.producto = pl.producto AND b.producto_nombre IS NOT NULL LIMIT 1) AS producto_nombre
       FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0 WHERE pl.record_id = ? AND pl.updated_at > ? LIMIT 100`).bind(recordId, desde),
+    // Para marcar los adjuntos ya cargados en un producto (adjuntosAsignados.ts): todos los bocetos vigentes, los logos
+    // elegidos y los nombres de los productos. Siempre enteros (no solo lo nuevo): la marca de un mensaje viejo cambia.
+    db.prepare('SELECT nombre, size, producto, producto_nombre, estado FROM bocetos WHERE record_id = ? AND archived = 0 LIMIT 500').bind(recordId),
+    db.prepare(`SELECT l.nombre, l.size, pl.producto FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0 WHERE pl.record_id = ? LIMIT 300`).bind(recordId),
+    db.prepare('SELECT code, name, grupo_talle FROM line_items WHERE record_id = ? ORDER BY position LIMIT 300').bind(recordId),
   ]);
   const reaccionesPor = agrupar(reacs.results as Array<{ mensaje_id: number; emoji: string; user_id: number }>);
+  const asignados = asignacionesDe(adjs.results as unknown as Adjunto[], asBocs.results as unknown as BocetoBase[], asLogos.results as unknown as LogoElegidoBase[],
+    asRenglones.results as unknown as RenglonBase[]);
   const adjuntosDe = new Map<number, Adjunto[]>();
-  for (const a of adjs.results as unknown as Adjunto[]) adjuntosDe.set(a.mensaje_id!, [...(adjuntosDe.get(a.mensaje_id!) ?? []), a]);
+  for (const a0 of adjs.results as unknown as Adjunto[]) {
+    const a = asignados[String(a0.id)] ? { ...a0, asignado: asignados[String(a0.id)] } : a0;
+    adjuntosDe.set(a.mensaje_id!, [...(adjuntosDe.get(a.mensaje_id!) ?? []), a]);
+  }
   const items: Item[] = [];
   for (const m of msgs.results as unknown as MensajeRow[]) items.push({ key: `m${m.id}`, kind: 'mensaje', at: m.created_at, ...mensaje(m, adjuntosDe.get(m.id), reaccionesPor.get(m.id)) });
   for (const c of chs.results as Array<{ id: number; prop: string; old_value: string | null; new_value: string | null; changed_at: string; user_id: number | null; actor: string | null; source: string }>) {
@@ -185,11 +216,17 @@ export async function conversacion(db: D1Database, ctx: Ctx, recordId: number, o
       formato: e.formato, vista: e.vista, curvas: e.curvas, producto: e.producto_nombre ?? e.producto, user_id: e.user_id });
   }
   items.sort((x, y) => x.at.localeCompare(y.at) || x.key.localeCompare(y.key));
-  const participantes = (parts.results as Array<{ user_id: number; leido_hasta: number; siguiendo: number; motivo: string | null }>).map((p) => ({ ...p, siguiendo: !!p.siguiendo }));
+  // Quien no es del equipo no ve hasta dónde leyó cada uno lo interno.
+  const equipo = equipoInterno(ctx.user);
+  const participantes = (parts.results as Array<{ user_id: number; leido_hasta: number; leido_interno_hasta: number; siguiendo: number; motivo: string | null }>)
+    .map(({ leido_interno_hasta, ...p }) => ({ ...p, siguiendo: !!p.siguiendo, ...(equipo ? { leido_interno_hasta } : {}) }));
   const yo = participantes.find((p) => p.user_id === ctx.user.id);
   // Los estados de producción con su color de ClickUp, para pintar los cambios de los artículos (solo al abrirla).
   const estados = desde ? undefined : (await estadosPec(db)).map((e) => ({ status: e.status, color: e.color }));
-  return { ahora, nombre: rec.name, items, participantes, siguiendo: !!yo?.siguiendo, leido_hasta: yo?.leido_hasta ?? 0, ...(estados ? { estados } : {}) };
+  // `interno`: si a quien mira le toca la pestaña «Interno» (pedidos, y del equipo).
+  const interno = equipo && rec.object_type === 'order';
+  return { ahora, nombre: rec.name, items, participantes, siguiendo: !!yo?.siguiendo, leido_hasta: yo?.leido_hasta ?? 0,
+    interno, ...(interno ? { leido_interno_hasta: yo?.leido_interno_hasta ?? 0 } : {}), ...(estados ? { estados } : {}), asignados };
 }
 
 // Quiénes tienen asignado el pedido en producción y son usuarios del CRM (Ceci, Sole…).
@@ -200,10 +237,16 @@ async function deProduccion(db: D1Database, recordId: number) {
   return results.map((r) => r.user_id);
 }
 
-async function validarMenciones(db: D1Database, ids: number[]) {
+// En un mensaje interno solo se puede mencionar a quien es del equipo (si no, el aviso le contaría lo que no tiene que ver).
+async function validarMenciones(db: D1Database, ids: number[], interno = false) {
   if (!ids.length) return [];
-  const { results } = await db.prepare('SELECT id FROM users WHERE id IN (SELECT value FROM json_each(?)) AND active = 1 AND deleted_at IS NULL')
-    .bind(JSON.stringify(ids)).all<{ id: number }>();
+  const { results } = await db.prepare(`SELECT id, name, ${equipoInternoSql()} AS equipo FROM users WHERE id IN (SELECT value FROM json_each(?)) AND active = 1 AND deleted_at IS NULL`)
+    .bind(JSON.stringify(ids)).all<{ id: number; name: string; equipo: number }>();
+  const afuera = interno ? results.filter((r) => !r.equipo) : [];
+  if (afuera.length) {
+    throw new HttpError(400, `${afuera.map((r) => r.name).join(', ')} no ${afuera.length === 1 ? 've' : 'ven'} el chat interno (es solo de Producción, Logística, Depósito y administradores): `
+      + 'sacá la mención o escribilo en la conversación de todos.');
+  }
   return results.map((r) => r.id);
 }
 
@@ -214,8 +257,14 @@ function limpiar(body: unknown) {
   return s;
 }
 
-export async function escribir(db: D1Database, ctx: Ctx, recordId: number, input: { body: unknown; responde_a?: number | null; adjuntos?: unknown }) {
+// nc_id: una nota de la bitácora de una no conformidad (noConformidades.ts), que se ve en la conversación del pedido.
+// interno: al chat interno del pedido (solo quien es del equipo, solo en pedidos; ver arriba).
+export async function escribir(db: D1Database, ctx: Ctx, recordId: number, input: { body: unknown; responde_a?: number | null; adjuntos?: unknown; nc_id?: number | null; interno?: unknown }) {
   const rec = await registro(db, recordId);
+  const interno = input.interno === true || input.interno === 1 || input.interno === '1' || input.interno === 'true';
+  if (interno && rec.object_type !== 'order') throw new HttpError(400, 'El chat interno es solo de los pedidos.');
+  if (interno && !equipoInterno(ctx.user)) throw new HttpError(403, 'El chat interno es solo de Producción, Logística, Depósito y administradores.');
+  if (interno && input.nc_id) throw new HttpError(400, 'Las notas de una no conformidad van en la conversación de todos.');
   // Las imágenes ya subidas (subirImagen): de este registro, de quien escribe y todavía sin mensaje.
   const pedidos = [...new Set((Array.isArray(input.adjuntos) ? input.adjuntos : []).map(Number).filter((n) => Number.isInteger(n) && n > 0))];
   if (pedidos.length > IMAGENES_POR_MENSAJE) throw new HttpError(400, `Van hasta ${IMAGENES_POR_MENSAJE} imágenes por mensaje.`);
@@ -227,28 +276,34 @@ export async function escribir(db: D1Database, ctx: Ctx, recordId: number, input
   let respondeA: number | null = null;
   let autorRespondido: number | null = null;
   if (input.responde_a) {
-    const r = await db.prepare('SELECT id, user_id FROM mensajes WHERE id = ? AND record_id = ?').bind(Number(input.responde_a), recordId).first<{ id: number; user_id: number | null }>();
+    const r = await db.prepare(`SELECT id, user_id, interno FROM mensajes WHERE id = ? AND record_id = ? AND ${internoVisibleSql(ctx)}`).bind(Number(input.responde_a), recordId)
+      .first<{ id: number; user_id: number | null; interno: number }>();
     if (!r) throw new HttpError(400, 'El mensaje al que respondés no es de esta conversación.');
+    // Una respuesta queda del mismo lado que el mensaje (si no, la cita de lo interno quedaría a la vista de todos).
+    if (!!r.interno !== interno) throw new HttpError(400, r.interno ? 'Ese mensaje es del chat interno: respondelo ahí.' : 'Ese mensaje es de la conversación de todos: respondelo ahí.');
     respondeA = r.id;
     autorRespondido = r.user_id;
   }
-  const menciones = await validarMenciones(db, mencionesDe(body));
+  const menciones = await validarMenciones(db, mencionesDe(body), interno);
   const ts = now();
-  const row = await db.prepare(`INSERT INTO mensajes (record_id, user_id, body, menciones, responde_a, source, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *`)
-    .bind(recordId, ctx.user.id, body, JSON.stringify(menciones), respondeA, ctx.source === 'mcp' ? 'mcp' : 'crm', ts).first<MensajeRow>();
+  const row = await db.prepare(`INSERT INTO mensajes (record_id, user_id, body, menciones, responde_a, source, created_at, nc_id, interno) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`)
+    .bind(recordId, ctx.user.id, body, JSON.stringify(menciones), respondeA, ctx.source === 'mcp' ? 'mcp' : 'crm', ts, input.nc_id ?? null, interno ? 1 : 0).first<MensajeRow>();
   const id = row!.id;
   const prod = await deProduccion(db, recordId);
+  // En lo interno, el propietario (el comercial) no entra a seguirla: solo los de producción que sean del equipo.
+  const equipoIds = interno ? await delEquipo(db, [rec.owner_id, ...prod]) : null;
+  const leido = interno ? 'leido_interno_hasta' : 'leido_hasta';
   const stmts: D1PreparedStatement[] = [
-    // Quien escribe la sigue y ya leyó hasta acá.
-    db.prepare(`INSERT INTO conversacion_participantes (record_id, user_id, leido_hasta, siguiendo, motivo) VALUES (?, ?, ?, 1, 'escribio')
-      ON CONFLICT(record_id, user_id) DO UPDATE SET leido_hasta = MAX(leido_hasta, excluded.leido_hasta), siguiendo = 1`).bind(recordId, ctx.user.id, id),
+    // Quien escribe la sigue y ya leyó hasta acá (en su pestaña).
+    db.prepare(`INSERT INTO conversacion_participantes (record_id, user_id, leido_hasta, leido_interno_hasta, siguiendo, motivo) VALUES (?1, ?2, ?3, ?3, 1, 'escribio')
+      ON CONFLICT(record_id, user_id) DO UPDATE SET ${leido} = MAX(${leido}, excluded.${leido}), siguiendo = 1`).bind(recordId, ctx.user.id, id),
     // A quien mencionan: la vuelve a seguir aunque la haya dejado.
     // Los que entran ahora tienen por leer desde este mensaje (no toda la conversación de antes).
-    ...menciones.filter((u) => u !== ctx.user.id).map((u) => db.prepare(`INSERT INTO conversacion_participantes (record_id, user_id, leido_hasta, motivo) VALUES (?, ?, ?, 'mencion')
+    ...menciones.filter((u) => u !== ctx.user.id).map((u) => db.prepare(`INSERT INTO conversacion_participantes (record_id, user_id, leido_hasta, leido_interno_hasta, motivo) VALUES (?1, ?2, ?3, ?3, 'mencion')
       ON CONFLICT(record_id, user_id) DO UPDATE SET siguiendo = 1`).bind(recordId, u, id - 1)),
     // El propietario y producción: si no la dejaron de seguir antes.
-    ...[[rec.owner_id, 'propietario'] as const, ...prod.map((u) => [u, 'produccion'] as const)].filter(([u]) => u && u !== ctx.user.id)
-      .map(([u, motivo]) => db.prepare('INSERT OR IGNORE INTO conversacion_participantes (record_id, user_id, leido_hasta, motivo) VALUES (?, ?, ?, ?)').bind(recordId, u, id - 1, motivo)),
+    ...[[rec.owner_id, 'propietario'] as const, ...prod.map((u) => [u, 'produccion'] as const)].filter(([u]) => u && u !== ctx.user.id && (!equipoIds || equipoIds.includes(u)))
+      .map(([u, motivo]) => db.prepare('INSERT OR IGNORE INTO conversacion_participantes (record_id, user_id, leido_hasta, leido_interno_hasta, motivo) VALUES (?1, ?2, ?3, ?3, ?4)').bind(recordId, u, id - 1, motivo)),
     // Aviso por mail a los mencionados (sale con los demás avisos, si lo tienen prendido).
     // (Los mensajes los escribe siempre una persona, desde la pantalla, Claude o la API con su token.)
     ...menciones.filter((u) => u !== ctx.user.id).map((u) =>
@@ -259,17 +314,27 @@ export async function escribir(db: D1Database, ctx: Ctx, recordId: number, input
         .bind(autorRespondido, recordId, ctx.user.id, id, ts)] : []),
     // Las imágenes quedan del mensaje.
     ...(sueltos.length ? [db.prepare('UPDATE mensaje_adjuntos SET mensaje_id = ? WHERE id IN (SELECT value FROM json_each(?))').bind(id, JSON.stringify(sueltos))] : []),
-    // La conversación cuenta como actividad del registro.
-    db.prepare('UPDATE records SET last_activity_at = ? WHERE id = ?').bind(ts, recordId),
+    // La conversación cuenta como actividad del registro (lo interno no: la vería el comercial en «Última actividad»).
+    ...(interno ? [] : [db.prepare('UPDATE records SET last_activity_at = ? WHERE id = ?').bind(ts, recordId)]),
   ];
   await db.batch(stmts);
   const adjuntos = sueltos.length ? (await db.prepare(`SELECT ${COLS_ADJUNTO} FROM mensaje_adjuntos WHERE mensaje_id = ? ORDER BY id`).bind(id).all<Adjunto>()).results : [];
   return mensaje(row!, adjuntos);
 }
 
+// De los usuarios dados, los que son del equipo del chat interno.
+async function delEquipo(db: D1Database, ids: Array<number | null>) {
+  const lista = [...new Set(ids.filter((u): u is number => !!u))];
+  if (!lista.length) return [];
+  const { results } = await db.prepare(`SELECT id FROM users WHERE id IN (SELECT value FROM json_each(?)) AND active = 1 AND ${equipoInternoSql()}`)
+    .bind(JSON.stringify(lista)).all<{ id: number }>();
+  return results.map((r) => r.id);
+}
+
 async function propio(db: D1Database, ctx: Ctx, id: number) {
   const m = await db.prepare('SELECT * FROM mensajes WHERE id = ?').bind(id).first<MensajeRow>();
   if (!m || m.borrado_at) throw new HttpError(404, 'No existe el mensaje.');
+  verInterno(ctx, m);
   return m;
 }
 
@@ -283,14 +348,14 @@ export async function editarMensaje(db: D1Database, ctx: Ctx, id: number, body: 
   const reacciones = await reaccionesDe(db, id);
   if (texto === m.body) return mensaje(m, adjuntos, reacciones);
   const antes = JSON.parse(m.menciones || '[]') as number[];
-  const menciones = await validarMenciones(db, mencionesDe(texto));
+  const menciones = await validarMenciones(db, mencionesDe(texto), !!m.interno);
   const row = await db.prepare('UPDATE mensajes SET body = ?, menciones = ?, editado_at = ? WHERE id = ? RETURNING *').bind(texto, JSON.stringify(menciones), now(), id).first<MensajeRow>();
   // Los que se mencionan recién ahora también se enteran.
   const nuevos = menciones.filter((u) => !antes.includes(u) && u !== ctx.user.id);
   if (nuevos.length) {
     await db.batch(nuevos.flatMap((u) => [
-      db.prepare(`INSERT INTO conversacion_participantes (record_id, user_id, leido_hasta, motivo) VALUES (?, ?, ?, 'mencion')
-        ON CONFLICT(record_id, user_id) DO UPDATE SET siguiendo = 1, leido_hasta = MIN(leido_hasta, excluded.leido_hasta)`).bind(m.record_id, u, id - 1),
+      db.prepare(`INSERT INTO conversacion_participantes (record_id, user_id, leido_hasta, leido_interno_hasta, motivo) VALUES (?1, ?2, ?3, ?3, 'mencion')
+        ON CONFLICT(record_id, user_id) DO UPDATE SET siguiendo = 1, ${m.interno ? 'leido_interno_hasta = MIN(leido_interno_hasta' : 'leido_hasta = MIN(leido_hasta'}, excluded.leido_hasta)`).bind(m.record_id, u, id - 1),
       db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, mensaje_id) VALUES (?, 'mencion', ?, ?, ?)").bind(u, m.record_id, ctx.user.id, id),
     ]));
   }
@@ -301,8 +366,9 @@ export async function editarMensaje(db: D1Database, ctx: Ctx, id: number, body: 
 export async function reaccionar(db: D1Database, ctx: Ctx, id: number, emoji: unknown) {
   const e = String(emoji ?? '').trim();
   if (!e || e.length > 16 || !/^\p{Extended_Pictographic}/u.test(e) || /[\p{L}\p{N}]/u.test(e)) throw new HttpError(400, 'La reacción tiene que ser un emoji.');
-  const m = await db.prepare('SELECT id, borrado_at FROM mensajes WHERE id = ?').bind(id).first<{ id: number; borrado_at: string | null }>();
+  const m = await db.prepare('SELECT id, borrado_at, interno FROM mensajes WHERE id = ?').bind(id).first<{ id: number; borrado_at: string | null; interno: number }>();
   if (!m || m.borrado_at) throw new HttpError(404, 'No existe el mensaje.');
+  verInterno(ctx, m);
   const ya = await db.prepare('SELECT 1 FROM mensaje_reacciones WHERE mensaje_id = ? AND user_id = ? AND emoji = ?').bind(id, ctx.user.id, e).first();
   await db.batch([
     ya ? db.prepare('DELETE FROM mensaje_reacciones WHERE mensaje_id = ? AND user_id = ? AND emoji = ?').bind(id, ctx.user.id, e)
@@ -324,13 +390,17 @@ export async function borrarMensaje(db: D1Database, ctx: Ctx, id: number) {
   return { ok: true };
 }
 
-export async function marcarLeido(db: D1Database, ctx: Ctx, recordId: number, hasta: number) {
+// interno: lo leído en la pestaña «Interno» (cada pestaña se lee aparte).
+export async function marcarLeido(db: D1Database, ctx: Ctx, recordId: number, hasta: number, interno = false) {
   const h = Math.max(0, Math.floor(Number(hasta) || 0));
+  if (interno && !equipoInterno(ctx.user)) throw new HttpError(403, 'El chat interno es solo de Producción, Logística, Depósito y administradores.');
+  const col = interno ? 'leido_interno_hasta' : 'leido_hasta';
   await db.batch([
-    db.prepare('UPDATE conversacion_participantes SET leido_hasta = MAX(leido_hasta, ?) WHERE record_id = ? AND user_id = ?').bind(h, recordId, ctx.user.id),
-    // Lo que se leyó en la conversación ya no queda pendiente en la campanita.
-    db.prepare(`UPDATE avisos SET leido_at = ? WHERE user_id = ? AND record_id = ? AND kind IN ('mencion', 'respuesta') AND leido_at IS NULL AND mensaje_id <= ?`)
-      .bind(now(), ctx.user.id, recordId, h),
+    db.prepare(`UPDATE conversacion_participantes SET ${col} = MAX(${col}, ?) WHERE record_id = ? AND user_id = ?`).bind(h, recordId, ctx.user.id),
+    // Lo que se leyó en la conversación ya no queda pendiente en la campanita (los avisos de esa pestaña).
+    db.prepare(`UPDATE avisos SET leido_at = ? WHERE user_id = ? AND record_id = ? AND kind IN ('mencion', 'respuesta') AND leido_at IS NULL AND mensaje_id <= ?
+      AND mensaje_id IN (SELECT id FROM mensajes WHERE record_id = ? AND interno = ?)`)
+      .bind(now(), ctx.user.id, recordId, h, recordId, interno ? 1 : 0),
   ]);
   return { ok: true };
 }
@@ -338,7 +408,7 @@ export async function marcarLeido(db: D1Database, ctx: Ctx, recordId: number, ha
 // «Marcar como no leída» (la bandeja): vuelve a quedar pendiente desde el último mensaje de otra persona.
 export async function marcarNoLeido(db: D1Database, ctx: Ctx, recordId: number) {
   await registro(db, recordId);
-  const ultimo = await db.prepare('SELECT MAX(id) AS id FROM mensajes WHERE record_id = ? AND borrado_at IS NULL AND COALESCE(user_id, 0) != ?')
+  const ultimo = await db.prepare('SELECT MAX(id) AS id FROM mensajes WHERE record_id = ? AND interno = 0 AND borrado_at IS NULL AND COALESCE(user_id, 0) != ?')
     .bind(recordId, ctx.user.id).first<{ id: number | null }>();
   if (!ultimo?.id) throw new HttpError(400, 'No hay mensajes de otras personas para dejar sin leer.');
   await db.prepare(`INSERT INTO conversacion_participantes (record_id, user_id, leido_hasta, siguiendo, motivo) VALUES (?, ?, ?, 1, 'manual')
@@ -349,7 +419,7 @@ export async function marcarNoLeido(db: D1Database, ctx: Ctx, recordId: number) 
 export async function seguir(db: D1Database, ctx: Ctx, recordId: number, si: boolean) {
   await registro(db, recordId);
   const ultimo = await db.prepare('SELECT COALESCE(MAX(id), 0) AS id FROM mensajes WHERE record_id = ?').bind(recordId).first<{ id: number }>();
-  await db.prepare(`INSERT INTO conversacion_participantes (record_id, user_id, leido_hasta, siguiendo, motivo) VALUES (?, ?, ?, ?, 'manual')
+  await db.prepare(`INSERT INTO conversacion_participantes (record_id, user_id, leido_hasta, leido_interno_hasta, siguiendo, motivo) VALUES (?1, ?2, ?3, ?3, ?4, 'manual')
     ON CONFLICT(record_id, user_id) DO UPDATE SET siguiendo = excluded.siguiendo`).bind(recordId, ctx.user.id, ultimo?.id ?? 0, si ? 1 : 0).run();
   return { siguiendo: si };
 }
@@ -358,28 +428,48 @@ export async function seguir(db: D1Database, ctx: Ctx, recordId: number, si: boo
 // mencionan) y el último mensaje. Con `noLeidas`, solo las que tienen algo sin leer (el globito del menú).
 export async function bandeja(db: D1Database, ctx: Ctx, opts: { noLeidas?: boolean; limite?: number } = {}) {
   const lim = Math.min(opts.limite ?? 50, 200);
+  // Lo interno, solo para el equipo y contra su propia marca de leído (leido_interno_hasta); a los demás no se les cuenta.
+  const eq = equipoInterno(ctx.user);
+  const sinLeer = `((m.interno = 0 AND m.id > p.leido_hasta)${eq ? ' OR (m.interno = 1 AND m.id > p.leido_interno_hasta)' : ''})`;
+  const ve = eq ? '1' : 'm.interno = 0';
   const { results } = await db.prepare(`SELECT * FROM (SELECT p.record_id, r.object_type, r.name, p.leido_hasta,
-      (SELECT COUNT(*) FROM mensajes m WHERE m.record_id = p.record_id AND m.id > p.leido_hasta AND m.borrado_at IS NULL AND COALESCE(m.user_id, 0) != p.user_id) AS no_leidos,
-      (SELECT COUNT(*) FROM mensajes m, json_each(m.menciones) j WHERE m.record_id = p.record_id AND m.id > p.leido_hasta AND m.borrado_at IS NULL AND j.value = p.user_id) AS menciones,
-      (SELECT MAX(m.id) FROM mensajes m WHERE m.record_id = p.record_id AND m.borrado_at IS NULL) AS ultimo_id,
-      (SELECT MAX(m.id) FROM mensajes m WHERE m.record_id = p.record_id AND m.borrado_at IS NULL AND COALESCE(m.user_id, 0) != p.user_id) AS ajeno_id
+      (SELECT COUNT(*) FROM mensajes m WHERE m.record_id = p.record_id AND ${sinLeer} AND m.borrado_at IS NULL AND COALESCE(m.user_id, 0) != p.user_id) AS no_leidos,
+      ${eq ? `(SELECT COUNT(*) FROM mensajes m WHERE m.record_id = p.record_id AND m.interno = 1 AND m.id > p.leido_interno_hasta AND m.borrado_at IS NULL AND COALESCE(m.user_id, 0) != p.user_id)` : '0'} AS internos_no_leidos,
+      (SELECT COUNT(*) FROM mensajes m, json_each(m.menciones) j WHERE m.record_id = p.record_id AND ${sinLeer} AND m.borrado_at IS NULL AND j.value = p.user_id) AS menciones,
+      (SELECT MAX(m.id) FROM mensajes m WHERE m.record_id = p.record_id AND ${ve} AND m.borrado_at IS NULL) AS ultimo_id,
+      (SELECT MAX(m.id) FROM mensajes m WHERE m.record_id = p.record_id AND ${ve} AND m.borrado_at IS NULL AND COALESCE(m.user_id, 0) != p.user_id) AS ajeno_id
     FROM conversacion_participantes p JOIN records r ON r.id = p.record_id AND r.archived = 0
     WHERE p.user_id = ? AND p.siguiendo = 1 AND ${visibleSql('r', ctx.user)}) WHERE ultimo_id IS NOT NULL ${opts.noLeidas ? 'AND no_leidos > 0' : ''}
     ORDER BY ultimo_id DESC LIMIT ?`).bind(ctx.user.id, lim)
-    .all<{ record_id: number; object_type: string; name: string; leido_hasta: number; no_leidos: number; menciones: number; ultimo_id: number; ajeno_id: number | null }>();
+    .all<{ record_id: number; object_type: string; name: string; leido_hasta: number; no_leidos: number; internos_no_leidos: number; menciones: number; ultimo_id: number; ajeno_id: number | null }>();
   // Lo que se muestra: el último mensaje; con algo sin leer, el último de otra persona (lo que falta leer, no lo mío).
   const mostrar = (r: (typeof results)[number]) => (r.no_leidos > 0 && r.ajeno_id ? r.ajeno_id : r.ultimo_id);
-  const ultimos = results.length ? new Map((await db.prepare('SELECT id, user_id, body, created_at FROM mensajes WHERE id IN (SELECT value FROM json_each(?))')
-    .bind(JSON.stringify(results.map(mostrar))).all<{ id: number; user_id: number | null; body: string; created_at: string }>()).results.map((m) => [m.id, m])) : new Map();
+  const ultimos = results.length ? new Map((await db.prepare('SELECT id, user_id, body, created_at, interno FROM mensajes WHERE id IN (SELECT value FROM json_each(?))')
+    .bind(JSON.stringify(results.map(mostrar))).all<{ id: number; user_id: number | null; body: string; created_at: string; interno: number }>()).results.map((m) => [m.id, m])) : new Map();
   const conversaciones = results.map(({ ajeno_id: _a, ...r }) => {
     const u = ultimos.get(mostrar({ ...r, ajeno_id: _a }));
-    return { ...r, ultimo: u ? { ...u, body: textoPlano(u.body).slice(0, 240) || '📎 Adjunto' } : null };
+    return { ...r, ultimo: u ? { ...u, interno: !!u.interno, body: textoPlano(u.body).slice(0, 240) || '📎 Adjunto' } : null };
   });
   return {
     no_leidos: conversaciones.reduce((s, c) => s + c.no_leidos, 0),
     menciones: conversaciones.reduce((s, c) => s + c.menciones, 0),
     conversaciones,
   };
+}
+
+// Los pedidos con chat interno (para el candado de las tarjetas de Producción y Cronograma): cuántos mensajes internos
+// tiene cada uno y cuántos no leyó quien mira. Solo para el equipo; a los demás, nada. `ids`: solo esos pedidos.
+export async function internos(db: D1Database, ctx: Ctx, ids?: number[] | null) {
+  if (!equipoInterno(ctx.user)) return { pedidos: {} as Record<number, { total: number; no_leidos: number }> };
+  const lista = ids?.filter((n) => Number.isInteger(n) && n > 0).slice(0, 2000) ?? null;
+  const { results } = await db.prepare(`SELECT m.record_id, COUNT(*) AS total,
+      SUM(CASE WHEN m.id > COALESCE(p.leido_interno_hasta, 0) AND COALESCE(m.user_id, 0) != ?1 AND COALESCE(p.siguiendo, 0) = 1 THEN 1 ELSE 0 END) AS no_leidos
+    FROM mensajes m JOIN records r ON r.id = m.record_id AND r.archived = 0
+    LEFT JOIN conversacion_participantes p ON p.record_id = m.record_id AND p.user_id = ?1
+    WHERE m.interno = 1 AND m.borrado_at IS NULL ${lista ? 'AND m.record_id IN (SELECT value FROM json_each(?2))' : ''} AND ${visibleSql('r', ctx.user)}
+    GROUP BY m.record_id`).bind(ctx.user.id, ...(lista ? [JSON.stringify(lista)] : []))
+    .all<{ record_id: number; total: number; no_leidos: number }>();
+  return { pedidos: Object.fromEntries(results.map((r) => [r.record_id, { total: r.total, no_leidos: r.no_leidos }])) };
 }
 
 // ---------- Imágenes y archivos ----------
@@ -403,6 +493,16 @@ const OTROS: Record<string, string> = {
   ai: 'application/postscript', eps: 'application/postscript', psd: 'image/vnd.adobe.photoshop', cdr: 'application/vnd.corel-draw', svg: 'image/svg+xml',
   dxf: 'image/vnd.dxf', heic: 'image/heic', tif: 'image/tiff', tiff: 'image/tiff', mp4: 'video/mp4', mov: 'video/quicktime',
 };
+// Qué es un archivo, mirando el contenido: una imagen o un PDF tienen que serlo de verdad; lo demás va por la extensión.
+// También lo usan los adjuntos de los encargos (encargoAdjuntos.ts).
+export function tipoArchivo(bytes: Uint8Array, nombre: string) {
+  const ext = (nombre.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? '').toLowerCase();
+  const mime = esJpeg(bytes) ? 'image/jpeg' : esPng(bytes) ? 'image/png' : esWebp(bytes) ? 'image/webp' : esGif(bytes) ? 'image/gif'
+    : esPdf(bytes) ? 'application/pdf' : OTROS[ext] ?? null;
+  if (!mime) throw new HttpError(415, `No se pueden adjuntar archivos .${ext || 'sin extensión'}. Van imágenes, PDF, planillas, documentos, ZIP y archivos de diseño.`);
+  return mime;
+}
+export { ARCHIVO_MAX, MIMES_IMAGEN };
 // Lo que se muestra en el CRM (el resto se descarga).
 export const seVe = (mime: string) => MIMES_IMAGEN.includes(mime) || mime === 'application/pdf';
 
@@ -416,10 +516,7 @@ export async function subirAdjunto(db: D1Database, ctx: Ctx, recordId: number, a
   const bytes = new Uint8Array(await archivo.arrayBuffer());
   if (!bytes.length) throw new HttpError(400, 'El archivo está vacío.');
   if (bytes.length > ARCHIVO_MAX) throw new HttpError(413, 'El archivo es muy pesado (más de 20 MB). Comprimilo o compartí el link de Drive.');
-  const ext = (archivo.name.match(/\.([a-z0-9]{1,5})$/i)?.[1] ?? '').toLowerCase();
-  const mime = esJpeg(bytes) ? 'image/jpeg' : esPng(bytes) ? 'image/png' : esWebp(bytes) ? 'image/webp' : esGif(bytes) ? 'image/gif'
-    : esPdf(bytes) ? 'application/pdf' : OTROS[ext] ?? null;
-  if (!mime) throw new HttpError(415, `No se pueden adjuntar archivos .${ext || 'sin extensión'}. Van imágenes, PDF, planillas, documentos, ZIP y archivos de diseño.`);
+  const mime = tipoArchivo(bytes, archivo.name);
   const dim = (v: unknown) => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 && n < 20000 ? n : null; };
   const nombre = (archivo.name || (mime === 'application/pdf' ? 'documento.pdf' : 'imagen')).replace(/[\r\n]/g, ' ').slice(0, 160);
   // De paso, los que alguien subió y nunca mandó (de hace más de un día).
@@ -447,11 +544,15 @@ export async function quitarAdjunto(db: D1Database, ctx: Ctx, id: number) {
 }
 
 // El archivo entero (los pedazos, en orden): el de un mensaje (no borrado) o, mientras no se mandó, solo para quien lo subió.
-export async function adjunto(db: D1Database, ctx: Ctx, id: number) {
-  const a = await db.prepare(`SELECT a.record_id, a.mensaje_id, a.user_id, a.nombre, a.mime, a.size, a.data FROM mensaje_adjuntos a
-      LEFT JOIN mensajes m ON m.id = a.mensaje_id WHERE a.id = ? AND (a.mensaje_id IS NULL OR m.borrado_at IS NULL)`)
-    .bind(id).first<{ record_id: number; mensaje_id: number | null; user_id: number | null; nombre: string; mime: string; size: number; data: ArrayBuffer | number[] }>();
+export async function adjunto(env: Env, ctx: Ctx, id: number): Promise<{ record_id: number; nombre: string; mime: string; bytes: Uint8Array<ArrayBuffer> | ReadableStream | null }> {
+  const db = env.DB;
+  // Los archivos de un mensaje interno, solo para el equipo.
+  const a = await db.prepare(`SELECT a.record_id, a.mensaje_id, a.user_id, a.nombre, a.mime, a.size, a.data, a.drive_id FROM mensaje_adjuntos a
+      LEFT JOIN mensajes m ON m.id = a.mensaje_id WHERE a.id = ? AND (a.mensaje_id IS NULL OR (m.borrado_at IS NULL AND ${internoVisibleSql(ctx, 'm')}))`)
+    .bind(id).first<{ record_id: number; mensaje_id: number | null; user_id: number | null; nombre: string; mime: string; size: number; data: ArrayBuffer | number[]; drive_id: string | null }>();
   if (!a || (a.mensaje_id == null && a.user_id !== ctx.user.id)) throw new HttpError(404, 'No existe el archivo.');
+  // Uno de antes no está en la base: es el archivo de Drive.
+  if (a.drive_id) return { record_id: a.record_id, nombre: a.nombre, mime: a.mime, bytes: (await bajarArchivo(env, a.drive_id)).body };
   const aBytes = (d: ArrayBuffer | number[]) => (d instanceof ArrayBuffer ? new Uint8Array(d) : new Uint8Array(d));
   const primero = aBytes(a.data);
   let bytes = primero;

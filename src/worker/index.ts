@@ -1,4 +1,6 @@
 import { Hono } from 'hono';
+import { matchedRoutes } from 'hono/route';
+import { marcarDesarrollo } from './pedidosAMano';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { authenticate } from './auth';
@@ -15,12 +17,21 @@ import { correrAvisos } from './avisos';
 import { Budget } from './budget';
 import { actualizarFotos } from './fotos';
 import { procesarSalidaClickup, syncClickup } from './clickup';
+import { recordatoriosProduccion } from './produccionhub';
+import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
+import { asignarAlListo } from './produccionAsignar';
 import { revisarRemitos, syncFacturas } from './finnegans';
+import { dispararPdfPendientes } from './facturaPdf';
 import { avisarEntregasManana, revisarColgados } from './cronograma';
+import { recordatoriosNc } from './ncPlazos';
 import { sincronizarOrdenesCompra } from './ordenescompra';
+import { revisarTareasAutomaticas } from './tareasAuto';
+import { avisarVueltas, sincronizarMuestras } from './muestras';
 import { reatarPendientes } from './productos';
+import { correrTandas, reservarTurno, CRON_SINCRO, CRON_CAMPANAS, CRON_MANTENIMIENTO } from './turnosMantenimiento';
 import { completarTalles } from './tallesdb';
-import { completarTelefonos } from './records';
+import { completarBusqueda, completarTelefonos } from './records';
+import { drenarCola } from './propietarios';
 import { conHoyDePrueba } from './reloj';
 import { refrescarFce } from './facturar';
 import { StageError } from './pipelines';
@@ -28,9 +39,22 @@ import { leerPendientes } from './remitos';
 import { cerrarPendientes } from './rendimiento';
 import { login } from './login';
 import { resumirPendientes } from './darwin';
+import { crearCharlasDeLaSemana, procesarPendientes as procesarCharlas } from './charlas';
 import { cerrarVisitas, documentosApi, visor } from './documentos';
-import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
+import { destinoDeClic, PIXEL, registrarApertura, registrarClic, type Visita } from './seguimiento';
+import { cabecerasReintento, esPasajeroD1, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { dispararSincroPedidos } from './sincrostp';
+import { despertarAgente } from './facturacionDisparo';
+import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
+import { limpiarCambios } from './cambiosUnicos';
+import { correrChequeos } from './chequeos';
+import { limpiarCorridas, medirCorrida, nombrePaso } from './saludBase';
+import { medirApi } from './medirApi';
+import { contarSobrecarga, origenDePedido } from './sobrecargaCuenta';
+import { servirImagen, servirTapa } from './plantillas';
+import { correrCampanas } from './campanas';
+import { permisoPorDefecto } from './marketing';
+import { bajaDesdeMail, enlaceCatalogo, guardarPreferencias, idDeToken, paginaPreferencias, preferencias, recibirSes } from './envio';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 const GMAIL_CRON = '5-59/10 * * * *';   // el mismo que en wrangler.jsonc
@@ -39,22 +63,33 @@ const app = new Hono<App>();
 app.onError((err, c) => {
   if (err instanceof StageError) return c.json({ error: err.message, missing: err.missing }, 400);
   // Base sobrecargada (sobrecarga.ts): 429 con Retry-After en vez de 500, así quien llama sabe que puede reintentar.
-  if (err instanceof Sobrecarga || esSobrecargaD1(err)) {
-    const ruta = new URL(c.req.url).pathname;
+  if (err instanceof Sobrecarga || esPasajeroD1(c.req.method, err)) {
+    // Agrupar por la ruta registrada, incluso si la base falló al autenticar. Las URLs reales
+    // pueden incluir tokens, enlaces firmados o direcciones de correo.
+    const ruta = matchedRoutes(c).find((r) => !r.path.includes('*'))?.path ?? '/*';
     console.error('D1 sobrecargada:', c.req.method, ruta, err.message);
+    // Salud del Hub, parte 5: cuántas por día y de quién (Analytics Engine, no D1).
+    const quien = (() => { try { const ctx = c.get('ctx') as Ctx | undefined; return (ctx?.realUser ?? ctx?.user)?.id ?? null; } catch { return null; } })();
+    contarSobrecarga(c.env, origenDePedido(c.req.path, c.req.header('authorization')), `${c.req.method} ${ruta}`, quien, err);
     // Una página (no la API ni las integraciones): a la pantalla de ingreso con el aviso, en vez del JSON con el error de D1.
-    if (c.req.method === 'GET' && !/^\/(api|hooks|mcp|d)\b/.test(ruta) && (c.req.header('accept') ?? '').includes('text/html')) {
+    if (c.req.method === 'GET' && !/^\/(api|hooks|mcp|d)\b/.test(c.req.path) && (c.req.header('accept') ?? '').includes('text/html')) {
       return c.redirect('/login?error=carga');
     }
     return c.json({ error: 'La base del CRM está con mucha carga. Probá de nuevo en un minuto.', detail: err.message, reintentar: true }, 429, cabecerasReintento());
   }
   if (err instanceof HttpError) return c.json({ ...(err.extra ?? {}), error: err.message }, err.status as 400);
   console.error(err);
+  // Salud del Hub (errores.ts): queda anotado para Configuración → Salud del Hub y la guardia de Claude.
+  const quien = (() => { try { const ctx = c.get('ctx') as Ctx | undefined; return (ctx?.realUser ?? ctx?.user)?.id ?? null; } catch { return null; } })();
+  const anotado = anotarFalla(c.env.DB, err, { origen: 'servidor', ruta: rutaLimpia(c.req.url), metodo: c.req.method, usuarioId: quien });
+  try { c.executionCtx.waitUntil(anotado); } catch { /* sin contexto (pruebas): que siga sola */ }
   return c.json({ error: 'Error interno del CRM.', detail: err.message }, 500);
 });
 
+app.use('*', medirApi);
 app.use('*', async (c, next) => {
   await ensureSeeded(c.env.DB);
+  marcarDesarrollo(!!c.env.DEV_USER_EMAIL);   // pedidosAMano.ts: en local, sin llave guardada, los pedidos se crean como antes
   await conHoyDePrueba(c.env, c.req.raw, next);   // solo en desarrollo (reloj.ts)
 });
 
@@ -85,6 +120,8 @@ app.use('/hooks/migrate/*', async (c, next) => {
   await next();
 });
 app.route('/hooks/migrate', migrate);
+// Los avisos de Amazon SES por SNS (envio.ts): entregas, rebotes y quejas. La clave de la dirección la da Email marketing → Envío.
+app.post('/hooks/ses/:clave', async (c) => c.json(await recibirSes(c.env, c.req.param('clave'), await c.req.text())));
 app.route('/hooks', hooks);
 
 // MCP para Claude. El token puede ir en el header Authorization o en la URL (/mcp/fcrm_…),
@@ -100,9 +137,9 @@ app.all('/mcp', async (c) => {
     if (e instanceof HttpError && e.status === 401) return sinPermiso(c.req.raw, e.message, true);
     throw e;
   }
-  return handleMcp(c.req.raw, ctx, c.env);
+  return handleMcp(c.req.raw, ctx, c.env, c.executionCtx);
 });
-app.all('/mcp/:token', async (c) => handleMcp(c.req.raw, await authenticate(c.env, c.req.raw, c.req.param('token')), c.env));
+app.all('/mcp/:token', async (c) => handleMcp(c.req.raw, await authenticate(c.env, c.req.raw, c.req.param('token')), c.env, c.executionCtx));
 
 // Links viejos de HubSpot (app.hubspot.com/contacts/47666798/record/0-3/123) → misma ficha acá.
 app.get('/contacts/:portal/record/:typeId/:id', (c) => {
@@ -112,6 +149,56 @@ app.get('/contacts/:portal/record/:typeId/:id', (c) => {
 
 // El visor de Documentos (documentos.ts, web/visor): /d/<token>, sin login, para los clientes. En Cloudflare Access, /d/* va sin
 // Access (Bypass), como /hooks/*. Los archivos del visor (/d/assets/…) siguen de largo a ASSETS.
+// Las imágenes de los mails de marketing y las tapas de los catálogos que llevan (plantillas.ts): públicas, las ven los destinatarios.
+app.get('/d/mk/img/:key', (c) => servirImagen(c.env, c.req.param('key')));
+app.get('/d/mk/tapa/:id', (c) => servirTapa(c.env, Number(c.req.param('id'))));
+// Lo que la persona hace desde un mail de marketing (envio.ts, parte 6), con el link firmado de ese mail: elegir qué
+// recibir o darse de baja (la página), la baja en un clic de Gmail y Yahoo (POST, RFC 8058) y su enlace al catálogo.
+app.get('/d/mk/p/:t', async (c) => {
+  const id = await idDeToken(c.env, c.req.param('t'));
+  const p = id ? await preferencias(c.env, id) : null;
+  return c.html(paginaPreferencias(p, { accion: c.req.path, pedirBaja: c.req.query('baja') === '1' }), p ? 200 : 404);
+});
+app.post('/d/mk/p/:t', async (c) => {
+  const id = await idDeToken(c.env, c.req.param('t'));
+  if (!id) return c.html(paginaPreferencias(null, { accion: c.req.path }), 404);
+  const f = await c.req.parseBody({ all: true });
+  if (f.accion === 'baja') await bajaDesdeMail(c.env, id, 'link');
+  const temas = ([] as unknown[]).concat(f.tema ?? []).map(String);
+  const p = f.accion === 'baja' ? await preferencias(c.env, id) : await guardarPreferencias(c.env, id, temas);
+  return c.html(paginaPreferencias(p, { accion: c.req.path, listo: 'Listo, guardamos lo que elegiste.' }));
+});
+app.get('/d/mk/baja/:t', (c) => c.redirect(`/d/mk/p/${c.req.param('t')}?baja=1`));
+app.post('/d/mk/baja/:t', async (c) => {
+  const id = await idDeToken(c.env, c.req.param('t'));
+  if (!id || !(await bajaDesdeMail(c.env, id, 'un_clic'))) return c.text('Link inválido', 404);
+  return c.text('Listo: no te vamos a mandar más mails de marketing.');
+});
+app.get('/d/mk/c/:t/:doc', async (c) => {
+  const id = await idDeToken(c.env, c.req.param('t'));
+  const token = id ? await enlaceCatalogo(c.env, id, Number(c.req.param('doc'))) : null;
+  return token ? c.redirect(`/d/${token}`) : c.text('Ese catálogo ya no está disponible.', 404);
+});
+// Parte 7 (seguimiento.ts): el píxel de apertura y los links de cada mail. Contestan siempre (la imagen o la redirección),
+// aunque el link esté mal o la base ocupada: anotar va aparte y, si falla, no se entera la persona.
+const visita = (c: { req: { method: string; header: (k: string) => string | undefined; raw: Request } }): Visita => ({
+  metodo: c.req.method, ua: c.req.header('user-agent') ?? '', asn: (c.req.raw as Request & { cf?: { asn?: number } }).cf?.asn,
+});
+const aparte = (c: { executionCtx: { waitUntil: (p: Promise<unknown>) => void } }, p: Promise<unknown>) => {
+  const q = p.catch((e) => console.error(`Seguimiento de marketing: ${(e as Error).message}`));
+  try { c.executionCtx.waitUntil(q); } catch { /* sin contexto (pruebas): que siga sola */ }
+};
+app.on(['GET', 'HEAD'], '/d/mk/o/:archivo', (c) => {
+  aparte(c, registrarApertura(c.env, c.req.param('archivo').replace(/\.gif$/, ''), visita(c)));
+  return new Response(PIXEL, { headers: { 'content-type': 'image/gif', 'cache-control': 'no-store, private', 'content-length': String(PIXEL.length) } });
+});
+app.on(['GET', 'HEAD'], '/d/mk/l/:t/:n/:f', async (c) => {
+  const n = Number(c.req.param('n'));
+  const d = await destinoDeClic(c.env, c.req.param('t'), n, c.req.param('f'), c.req.query('u') ?? '').catch(() => null);
+  if (!d) return c.text('Este link no sirve: puede que esté cortado.', 404);
+  aparte(c, registrarClic(c.env, d.id, n, d.url, visita(c)));
+  return new Response(null, { status: 302, headers: { location: d.url, 'cache-control': 'no-store, private', 'referrer-policy': 'no-referrer' } });
+});
 app.route('/d', visor);
 
 app.get('/health', (c) => c.json({ ok: true }));
@@ -136,19 +223,65 @@ export default {
   // :00 y a las :30) o los pedidos de ClickUp (el resto). Van por turnos porque cada corrida tiene un tope de consultas a
   // otros servicios (budget.ts). Cada una corre aunque otra falle (el error queda en Configuración → Integraciones).
   async scheduled(event, env, ctx) {
-    const safe = (fn: () => Promise<unknown>) => fn().catch((e) => console.error((e as Error).message));
+    // Lo que falla en una tarea programada también queda en Salud del Hub (errores.ts), con la corrida en que pasó.
+    // Salud del Hub, parte 5 (saludBase.ts): cuánto tarda cada paso y la corrida entera, para ver las que se pisan o tardan de más.
+    const medida = medirCorrida(event.cron, event.scheduledTime);
+    const safe = (fn: () => Promise<unknown>) => medida.paso(fn).catch(async (e) => {
+      console.error((e as Error).message);
+      if (e instanceof Sobrecarga || esSobrecargaD1(e)) contarSobrecarga(env, 'tarea', nombrePaso(fn), null, e);
+      if (!(e instanceof Sobrecarga)) await anotarFalla(env.DB, e, { origen: 'tarea', ruta: `cron ${event.cron}` });
+    });
     const turno = Math.floor(new Date(event.scheduledTime).getUTCMinutes() / 10);
     // Cada corrida tiene su propio tope de consultas (budget.ts): Gmail va en la suya (a los :05, :15…) para no
     // quitarle consultas a ClickUp y Finnegans (a los :00, :10…).
     ctx.waitUntil((async () => {
-      await ensureSeeded(env.DB);
+      try { await correr(); } finally { await medida.terminar(env.DB); }
+    })());
+    async function correr() {
+      if (event.cron === CRON_MANTENIMIENTO) {
+        const reservado = await safe(() => reservarTurno(env.DB, event.scheduledTime));
+        medida.mantenimiento(!reservado);
+        if (!reservado) return;
+        await correrTandas(event.scheduledTime, [
+          { tanda: 50, maximo: 1000, ejecutar: async (n) => await safe(() => completarTelefonos(env.DB, n)) === n },
+          { tanda: 50, maximo: 1000, ejecutar: async (n) => await safe(() => completarBusqueda(env.DB, n)) === n },
+          { tanda: 30, maximo: 300, ejecutar: async (n) => await safe(() => drenarCola(env.DB, n)) === n },
+          { tanda: 15, maximo: 150, ejecutar: async (n) => await safe(() => completarTalles(env.DB, n)
+            .then((r) => r.pdvs === n || r.pedidos === n)) === true },
+          { tanda: 2, maximo: 10, ejecutar: async (n) => await safe(() => reatarPendientes(env.DB, n).then((r) => r.mas)) === true },
+        ], () => medida.ocupada);
+        return;
+      }
+      await medida.paso(() => ensureSeeded(env.DB));
+      // Campañas de marketing: las programadas y las que se están mandando. Con el envío real (parte 6) manda hasta 4
+      // minutos por corrida, a la tasa de la configuración, así que va sola y no le quita tiempo ni consultas al resto.
+      if (event.cron === CRON_CAMPANAS) {
+        await safe(() => correrCampanas(env));
+        // Marketing retoma el permiso automático después de los envíos, si la base respondió bien.
+        if (!medida.ocupada) await safe(() => permisoPorDefecto(env.DB, { programada: event.scheduledTime }));
+        return;
+      }
       if (event.cron === GMAIL_CRON) {
         // Primero los avisos por mail (pocos y con hora), después la lectura de Gmail con lo que quede del tope.
         const b = Budget.of(env);
         // Los colgados del cronograma que ya se pueden reprogramar o que llevan una semana (solo la base), una vez por hora.
         if (turno === 2) await safe(() => revisarColgados(env));
-        // Lo que se entrega el próximo día hábil, a cada vendedora (a las 16, una vez por día): sale en los avisos de abajo.
+        // Lo que se entrega en dos días hábiles, a cada comercial y su back office (a las 16, una vez por día): sale en los avisos de abajo.
         await safe(() => avisarEntregasManana(env));
+        // Charla semanal con la IA (charlas.ts): el día y la hora configurados se arma la de cada participante (sale en los avisos
+        // de abajo), y las que terminaron y ElevenLabs todavía estaba procesando pasan a propuestas.
+        await safe(() => crearCharlasDeLaSemana(env, event.scheduledTime));
+        await safe(() => procesarCharlas(env));
+        // Producción sin ClickUp: el recordatorio de lo que vence el próximo día hábil (una vez por día, produccionhub.ts).
+        await safe(() => recordatoriosProduccion(env));
+        // Los pedidos nuevos listos para producción que Producción no avanzó: el aviso y, una vez por día hábil, el recordatorio
+        // de los que siguen sin avanzar (produccionAvisos.ts). Antes de correrAvisos, para que salgan por mail en esta misma corrida.
+        // Y el responsable de Producción de los que llegaron a Listo (produccionAsignar.ts), por si no salió en el momento.
+        await safe(() => asignarAlListo(env));
+        await safe(() => avisarPedidosNuevos(env));
+        await safe(() => recordarSinAvanzar(env));
+        // No conformidades (ncPlazos.ts): lo que vence hoy o venció, a cada responsable, y lo atrasado escalado (una vez por día).
+        await safe(() => recordatoriosNc(env));
         await safe(() => correrAvisos(env, b));
         await safe(() => procesarSalidaClickup(env, b));   // lo que quedó pendiente para ClickUp (pedidos a «pdv»)
         await safe(() => actualizarFotos(env, b));          // fotos de Google de los usuarios: unas pocas, una vez por semana
@@ -159,10 +292,16 @@ export default {
         // movimiento, de a 15 por corrida (cada una es una consulta a Claude).
         const horaUtc = new Date(event.scheduledTime).getUTCHours();
         if (horaUtc >= 3 && horaUtc < 9) await safe(() => resumirPendientes(env, { budget: b, max: 15 }));
-        await safe(() => syncAll(env, b));
-        await safe(() => syncCalendars(env, b));   // reuniones de Google Calendar (calendar.ts)
+        // Los avisos con horario mantienen la prioridad. Alternar quién empieza para que
+        // un Gmail atrasado no deje siempre a Calendar sin cupo. Con D1 ocupada se retoma luego.
+        const correo = () => syncAll(env, b);
+        const reuniones = () => syncCalendars(env, b);
+        for (const paso of turno % 2 ? [reuniones, correo] : [correo, reuniones]) {
+          if (medida.ocupada || b.left() < 3) break;
+          await safe(paso);
+        }
       }
-      else {
+      else if (event.cron === CRON_SINCRO) {
         // Facturas: siempre las que avisó el informe de cada hora; el barrido de todos los pedidos, solo de 3 a 4 de la mañana
         // (Finnegans cobra por cantidad de consultas).
         const hora = new Date(event.scheduledTime).getUTCHours();
@@ -173,29 +312,44 @@ export default {
           // viernes de 9 a 20, cuando se cargan) con los últimos 7 días, y de noche (3:30) los últimos 60.
           const dia = new Date(event.scheduledTime).getUTCDay();
           const b = Budget.of(env);
-          // Antes, los productos de los pedidos que quedaron sin su artículo de ClickUp (solo la base de datos, productos.ts).
-          await safe(() => reatarPendientes(env.DB));
           if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => sincronizarOrdenesCompra(env, { budget: b }));
           else if (barrido) await safe(() => sincronizarOrdenesCompra(env, { dias: 60, budget: b }));
+          // Las muestras (muestras.ts): una consulta más al mismo informe, de las dos empresas, sin el corte por pedido.
+          if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => sincronizarMuestras(env, { budget: b }));
+          else if (barrido) await safe(() => sincronizarMuestras(env, { dias: 45, budget: b }));
+          // Las muestras con más de 30 días en el cliente: aviso a su dueña, a las 9:30 de los días hábiles.
+          if (dia >= 1 && dia <= 5 && hora === 12) await safe(() => avisarVueltas(env.DB));
           await safe(() => syncFacturas(env, { barrido, budget: b }));
           // Los remitos en Finnegans de los pedidos listos con entrega cercana (estados de despacho del cronograma), en horario de trabajo.
           if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => revisarRemitos(env, { budget: b }));
         }
         else await safe(() => (turno === 0 ? syncFacturas(env, { barrido }) : syncClickup(env)));
+        // Las facturas que ya tienen todo para bajar su PDF: se llama a la tarea que los baja (facturaPdf.ts), a los :00 y :30, después
+        // de leer las facturas nuevas.
+        if (turno === 0 || turno === 3) await safe(() => dispararPdfPendientes(env));
         if (turno === 1) await safe(() => refrescarFce(env));   // la lista de empresas grandes de ARCA, una vez por día
+        // Salud del Hub: los errores resueltos hace más de 60 días y los que no pasan hace 90 (errores.ts), a las 4:10 de Buenos Aires.
+        if (turno === 1 && hora === 7) await safe(() => limpiarErrores(env.DB));
+        // Y las corridas de las tareas programadas de hace más de 7 días (saludBase.ts).
+        if (turno === 1 && hora === 7) await safe(() => limpiarCorridas(env.DB));
+        // Guardar aunque la base esté ocupada: las claves de cambios ya hechos de más de 3 días (cambiosUnicos.ts).
+        if (turno === 1 && hora === 7) await safe(() => limpiarCambios(env.DB));
+        // Salud del Hub, parte 2: los chequeos de datos (chequeos.ts), a las 4:20 de Buenos Aires, cuando nadie usa el Hub.
+        if (turno === 2 && hora === 7) await safe(() => correrChequeos(env.DB));
         // A los :20, de lunes a viernes de 9 a 20 de Buenos Aires: el workflow de GitHub que carga las fotos y el costo del logo
         // de los productos, si su cron no corrió en la última hora (sincrostp.ts).
         const ahora = new Date(event.scheduledTime);
         if (turno === 2 && ahora.getUTCDay() >= 1 && ahora.getUTCDay() <= 5 && ahora.getUTCHours() >= 12 && ahora.getUTCHours() <= 23) {
           await safe(() => dispararSincroPedidos(env, ahora.getTime()));
         }
-        // Los talles de lo que todavía no se calculó o se calculó con reglas viejas (tallesdb.ts; solo la base de datos).
-        await safe(() => completarTalles(env.DB));
-        // Los teléfonos de los contactos y empresas para el buscador (records.ts): los que faltan o con reglas viejas.
-        await safe(() => completarTelefonos(env.DB));
+        // Tareas automáticas que se cierran solas (tareasAuto.ts; solo la base de datos), una vez por hora a los :40.
+        if (turno === 4) await safe(() => revisarTareasAutomaticas(env));
         // Las visitas a Documentos con 30 minutos sin señales y su evento en la ficha (documentos.ts; solo la base de datos).
         await safe(() => cerrarVisitas(env));
+        // Facturación desde el Hub: si quedó algo para el agente sin tomar (un aviso que falló o una corrida que se cortó), lo
+        // vuelve a despertar (facturacionDisparo.ts; como mucho cada 10 minutos).
+        await safe(() => despertarAgente(env, 'cron'));
       }
-    })());
+    }
   },
 } satisfies ExportedHandler<Env>;

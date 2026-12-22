@@ -1,13 +1,14 @@
 import type { Ctx, Env, User } from './env';
 import { updateRecord } from './records';
 import { Budget, OutOfBudget } from './budget';
+import { hoyDePrueba } from './reloj';
 
 // Facturas de los pedidos, desde Finnegans (solo lectura). Cada hora, por cada pedido con su pedido de Finnegans
 // (`pedido_finnegans`, que trae ClickUp), el reporte de documentos destino dice qué facturas tiene, también las que
 // pasan por un remito (Corporate). Cuando una factura ya tiene CAE («está lista») queda en el pedido con su número;
 // el PDF lo baja aparte una tarea de GitHub (scripts/facturas-pdf.mjs), porque Finnegans lo da solo con sesión de GO.
 
-const API = (env: Env) => env.FINNEGANS_API_URL ?? 'https://api.finneg.com/api';
+export const API = (env: Env) => env.FINNEGANS_API_URL ?? 'https://api.finneg.com/api';
 const POR_CORRIDA = 40;
 const ANULADO = '3c85a297-e9ce-400b-b42e-9f16853d69d6';
 const ENTREGADO = '1237498998';
@@ -34,13 +35,15 @@ export async function fin<T>(env: Env, token: string, path: string, params: Reco
   return res.json() as Promise<T>;
 }
 
-// ClickUp trae «PEDVTASTP - 31277»; Finnegans lo guarda como «PEDVTASTP - 00031277» (Shop y Corporate) o tal cual (NoEstres).
+// ClickUp trae «PEDVTASTP - 31277»; Finnegans lo guarda como «PEDVTASTP - 00031277». Los de No Estrés con su numeración vieja
+// van sin ceros («PEDVTANE - 84»); desde fines de 2026 siguen la numeración general y también llevan ceros («PEDVTANE -
+// 00032208»). Primero, el formato más probable (22/12/2026: a los nuevos no se les encontraba ni la factura ni el remito).
 export function pedidoIds(p: string) {
   const m = p.match(/^([A-Z]+)\s*-\s*(\d+)$/);
   if (!m) return [p];
   const padded = `${m[1]} - ${m[2].padStart(8, '0')}`;
   const plain = `${m[1]} - ${Number(m[2])}`;
-  return m[1] === 'PEDVTANE' ? [plain, padded] : [padded, plain];
+  return m[1] === 'PEDVTANE' && Number(m[2]) < 1000 ? [plain, padded] : [padded, plain];
 }
 
 export interface PedidoVenta {
@@ -100,22 +103,50 @@ export interface Destino {
   CATEGORIATIPODOCUMENTO: number; DESTINOIMPORTETOTAL: number; OBTUVOCAE: string; DESTINOFECHA: string;
 }
 
+// Los documentos destino de un pedido (facturas, remitos y notas). Una consulta; en No Estrés, si no hay nada, una más con el
+// número escrito de la otra forma.
+export async function documentosDestino(env: Env, token: string, pedido: string, b?: Budget): Promise<Destino[]> {
+  const ids = pedidoIds(pedido);
+  for (const id of pedido.startsWith('PEDVTANE') ? ids : ids.slice(0, 1)) {
+    const rows = await fin<Destino[]>(env, token, 'reports/ApiGetDocumentosDestinoByIdentificacionExternaDeals', { PARAMWEBREPORT_IdentificacionExternaOrigen: id }, b);
+    if (rows?.length) return rows;
+  }
+  return [];
+}
+
 // Facturas con CAE de un pedido (directas o a través de un remito). Las notas de crédito y débito no cuentan.
-// Una sola consulta, con el número como lo guarda Finnegans (verificado con pedidos reales de cada unidad).
-export async function facturasDelPedido(env: Env, token: string, pedido: string, b?: Budget) {
-  const rows = await fin<Destino[]>(env, token, 'reports/ApiGetDocumentosDestinoByIdentificacionExternaDeals', { PARAMWEBREPORT_IdentificacionExternaOrigen: pedidoIds(pedido)[0] }, b);
-  return (rows ?? []).filter((r) => r.CATEGORIATIPODOCUMENTO === -8 && r.OBTUVOCAE === 'SI' && !/^(NC|ND)/.test(r.TIPODOCUMENTO));
+// `sinCae`: también las que no lo tienen (las de FP DEMO no lo piden nunca).
+export async function facturasDelPedido(env: Env, token: string, pedido: string, b?: Budget, sinCae = false) {
+  const rows = await documentosDestino(env, token, pedido, b);
+  return rows.filter((r) => r.CATEGORIATIPODOCUMENTO === -8 && (sinCae || r.OBTUVOCAE === 'SI') && !/^(NC|ND)/.test(r.TIPODOCUMENTO));
 }
 
 // Remitos de un pedido según Finnegans (los documentos destino de tipo remito), con el número para comparar con el
 // impreso («R-0001-00027857» → 27857). Sirve para confirmar que una foto de remito es de ese pedido (remitos.ts).
 export async function finnegansRemitos(env: Env, token: string, pedido: string, b?: Budget) {
-  const rows = await fin<Destino[]>(env, token, 'reports/ApiGetDocumentosDestinoByIdentificacionExternaDeals', { PARAMWEBREPORT_IdentificacionExternaOrigen: pedidoIds(pedido)[0] }, b);
-  return (rows ?? []).filter((r) => /REM/i.test(r.TIPODOCUMENTO ?? '')).map((r) => {
+  const rows = await documentosDestino(env, token, pedido, b);
+  return rows.filter((r) => /REM/i.test(r.TIPODOCUMENTO ?? '')).map((r) => {
     // Cualquiera de los números del nombre o de la identificación («FPREMVTA - 00027857 1» → 27857 y 1).
     const numeros = [...new Set((`${r.DESTINONOMBRE ?? ''} ${r.DESTINOIDENTIFICACIONEXTERNA ?? ''}`.match(/\d{3,}/g) ?? []).map(Number))];
     return { nombre: r.DESTINONOMBRE, numeros, fecha: r.DESTINOFECHA };
   });
+}
+
+// El remito de un pedido en Finnegans: si está, queda en el pedido (remito_finnegans) y devuelve su nombre. Hay dos caminos:
+// el remito sale del pedido (Corporate) o de la factura (Formas Shop, como mucho dos facturas). Una a tres consultas.
+export async function buscarRemito(env: Env, token: string, ctx: Ctx, id: number, pedido: string, b?: Budget) {
+  const destinosDe = async (ie: string) => (await fin<Destino[]>(env, token, 'reports/ApiGetDocumentosDestinoByIdentificacionExternaDeals', { PARAMWEBREPORT_IdentificacionExternaOrigen: ie }, b)) ?? [];
+  const destinos = await documentosDestino(env, token, pedido, b);
+  let rem = destinos.find((d) => /REM/i.test(d.TIPODOCUMENTO ?? ''));
+  if (!rem) {
+    const facturas = destinos.filter((d) => d.CATEGORIATIPODOCUMENTO === -8 && !/^(NC|ND)/.test(d.TIPODOCUMENTO)).slice(0, 2);
+    for (const f of facturas) { rem = (await destinosDe(f.DESTINOIDENTIFICACIONEXTERNA)).find((d) => /REM/i.test(d.TIPODOCUMENTO ?? '')); if (rem) break; }
+  }
+  if (!rem) return null;
+  const nombre = rem.DESTINONOMBRE || rem.DESTINOIDENTIFICACIONEXTERNA;
+  await updateRecord(env.DB, ctx, 'order', id, { remito_finnegans: nombre, remito_finnegans_fecha: String(rem.DESTINOFECHA ?? '').slice(0, 10) || null },
+    { system: true, strict: false });
+  return nombre;
 }
 
 // Estados de despacho (cronograma.ts): «Remitido» es que el remito ya está en Finnegans. Hay dos caminos: el remito sale
@@ -128,7 +159,9 @@ const REVISAR_CADA = 2 * 3600_000;
 export async function revisarRemitos(env: Env, opts: { budget?: Budget; max?: number; forzar?: boolean } = {}) {
   const db = env.DB;
   const b = opts.budget ?? Budget.of(env);
-  const hoy = new Date(Date.now() - 3 * 3600_000);
+  // El «hoy» de prueba (reloj.ts) en desarrollo; en producción, el día de Buenos Aires.
+  const p = hoyDePrueba();
+  const hoy = p ? new Date(`${p}T12:00:00Z`) : new Date(Date.now() - 3 * 3600_000);
   const dia = (n: number) => new Date(hoy.getTime() + n * 86_400_000).toISOString().slice(0, 10);
   const { results } = await db.prepare(`SELECT r.id, json_extract(r.props, '$.pedido_finnegans') AS pedido FROM records r
     WHERE r.object_type = 'order' AND r.archived = 0 AND json_extract(r.props, '$.pedido_finnegans') LIKE '%PEDVTA%'
@@ -146,22 +179,9 @@ export async function revisarRemitos(env: Env, opts: { budget?: Budget; max?: nu
     if (!token) return { ...out, error: 'Faltan FINNEGANS_CLIENT_ID y FINNEGANS_CLIENT_SECRET.' };
     const sys = await db.prepare("SELECT * FROM users WHERE role = 'admin' AND active = 1 ORDER BY (email = ?) DESC, id LIMIT 1").bind(env.ADMIN_EMAIL ?? '').first<User>();
     const ctx: Ctx = { user: sys!, source: 'finnegans', sourceDetail: 'Remitos' };
-    const remitosDe = async (ie: string) => ((await fin<Destino[]>(env, token, 'reports/ApiGetDocumentosDestinoByIdentificacionExternaDeals', { PARAMWEBREPORT_IdentificacionExternaOrigen: ie }, b)) ?? [])
-      .filter((r) => /REM/i.test(r.TIPODOCUMENTO ?? ''));
     for (const r of results) {
       if (b.left() < 4) break;
-      const destinos = (await fin<Destino[]>(env, token, 'reports/ApiGetDocumentosDestinoByIdentificacionExternaDeals', { PARAMWEBREPORT_IdentificacionExternaOrigen: pedidoIds(r.pedido)[0] }, b)) ?? [];
-      let rem = destinos.find((d) => /REM/i.test(d.TIPODOCUMENTO ?? ''));
-      // Formas Shop: el remito sale de la factura.
-      if (!rem) {
-        const facturas = destinos.filter((d) => d.CATEGORIATIPODOCUMENTO === -8 && !/^(NC|ND)/.test(d.TIPODOCUMENTO)).slice(0, 2);
-        for (const f of facturas) { rem = (await remitosDe(f.DESTINOIDENTIFICACIONEXTERNA))[0]; if (rem) break; }
-      }
-      if (rem) {
-        await updateRecord(db, ctx, 'order', r.id, { remito_finnegans: rem.DESTINONOMBRE || rem.DESTINOIDENTIFICACIONEXTERNA, remito_finnegans_fecha: String(rem.DESTINOFECHA ?? '').slice(0, 10) || null },
-          { system: true, strict: false });
-        out.remitidos++;
-      }
+      if (await buscarRemito(env, token, ctx, r.id, r.pedido, b)) out.remitidos++;
       await db.prepare('INSERT OR REPLACE INTO finnegans_remitos_revision (record_id, at) VALUES (?, ?)').bind(r.id, new Date().toISOString()).run();
       out.revisados++;
     }
@@ -177,6 +197,41 @@ export async function finnegansState(db: D1Database): Promise<FinnegansState> {
   const r = await db.prepare("SELECT value FROM settings WHERE key = 'finnegans_state'").first<{ value: string }>();
   return r ? JSON.parse(r.value) : {};
 }
+
+// Las facturas con CAE de un pedido que todavía no están adjuntas: quedan adjuntas (el PDF lo baja aparte una tarea de GitHub).
+// Devuelve cuántas nuevas. Una consulta, más una por factura nueva.
+export async function adjuntarFacturas(env: Env, token: string, ctx: Ctx, id: number, pedido: string, b?: Budget) {
+  const db = env.DB;
+  let nuevas = 0;
+  for (const f of await facturasDelPedido(env, token, pedido, b)) {
+    const known = await db.prepare("SELECT id, meta FROM files WHERE record_id = ? AND source = 'finnegans' AND UPPER(TRIM(source_ref)) = UPPER(TRIM(?))")
+      .bind(id, f.DESTINOIDENTIFICACIONEXTERNA).first<{ id: number; meta: string | null }>();
+    if (known) {
+      // La que dejó el agente de facturación al emitir (facturacion.ts) no trae el id interno de Finnegans, y sin él no se baja
+      // el PDF (scripts/facturas-pdf.mjs): se completa acá (el 07/12/2026 la del 31983 quedó en «PDF en camino»).
+      if (f.DESTINOTRANSACCIONID && !JSON.parse(known.meta || '{}').transaccion_id) {
+        await db.prepare("UPDATE files SET meta = json_set(COALESCE(meta, '{}'), '$.transaccion_id', ?) WHERE id = ?").bind(f.DESTINOTRANSACCIONID, known.id).run();
+      }
+      continue;
+    }
+    const det = await fin<{ NumeroComprobante?: string; Fecha?: string; CAE?: string; CAEFechaVto?: string; RazonSocial?: string }>(
+      env, token, `facturaVenta/${encodeURIComponent(f.DESTINOIDENTIFICACIONEXTERNA)}`, {}, b);
+    const numero = det?.NumeroComprobante ?? f.DESTINONOMBRE;
+    await db.prepare(`INSERT OR IGNORE INTO files (record_id, kind, name, mime, source, source_ref, meta) VALUES (?, 'factura', ?, 'application/pdf', 'finnegans', ?, ?)`)
+      .bind(id, `Factura ${numero}.pdf`, f.DESTINOIDENTIFICACIONEXTERNA, JSON.stringify({
+        numero, documento: f.DESTINONOMBRE, fecha: det?.Fecha ?? null, cae: det?.CAE ?? null, cae_vto: det?.CAEFechaVto ?? null,
+        total: f.DESTINOIMPORTETOTAL, razon_social: det?.RazonSocial ?? null, transaccion_id: f.DESTINOTRANSACCIONID, empresa: 'EMPRE01',
+      })).run();
+    await updateRecord(db, ctx, 'order', id, { factura_numero: numero }, { system: true, strict: false });
+    nuevas++;
+  }
+  return nuevas;
+}
+
+// Sale de la cola la factura que ya está adjunta y con su número interno (o con el PDF). Sin ese número no se puede bajar el
+// PDF, así que se sigue buscando: antes salía igual y quedaba en «PDF en camino» (22/12/2026).
+export const SACAR_DE_LA_COLA = `DELETE FROM facturas_pendientes WHERE record_id = ?1 AND EXISTS (SELECT 1 FROM files f WHERE f.record_id = ?1 AND f.source = 'finnegans'
+  AND UPPER(TRIM(f.source_ref)) = UPPER(TRIM(facturas_pendientes.ie)) AND (f.data IS NOT NULL OR json_extract(f.meta, '$.transaccion_id') IS NOT NULL))`;
 
 // Cada cuánto se lee Finnegans (que cobra por cantidad de consultas):
 // - Siempre: los pedidos con una factura nueva que avisó el informe de cada hora (tabla facturas_pendientes, la llena
@@ -197,24 +252,8 @@ export async function syncFacturas(env: Env, opts: { barrido?: boolean; budget?:
     if (!token) return { skipped: 'Faltan FINNEGANS_CLIENT_ID y FINNEGANS_CLIENT_SECRET.' };
     const sys = await db.prepare("SELECT * FROM users WHERE role = 'admin' AND active = 1 ORDER BY (email = ?) DESC, id LIMIT 1").bind(env.ADMIN_EMAIL ?? '').first<User>();
     const ctx: Ctx = { user: sys!, source: 'finnegans', sourceDetail: 'Facturas' };
-    // Las facturas con CAE de un pedido que todavía no están adjuntas.
     const revisar = async (r: { id: number; props: string }) => {
-      const props = JSON.parse(r.props) as Record<string, string>;
-      const facturas = await facturasDelPedido(env, token, props.pedido_finnegans, b);
-      for (const f of facturas) {
-        const known = await db.prepare("SELECT id FROM files WHERE record_id = ? AND source = 'finnegans' AND source_ref = ?").bind(r.id, f.DESTINOIDENTIFICACIONEXTERNA).first();
-        if (known) continue;
-        const det = await fin<{ NumeroComprobante?: string; Fecha?: string; CAE?: string; CAEFechaVto?: string; RazonSocial?: string }>(
-          env, token, `facturaVenta/${encodeURIComponent(f.DESTINOIDENTIFICACIONEXTERNA)}`, {}, b);
-        const numero = det?.NumeroComprobante ?? f.DESTINONOMBRE;
-        await db.prepare(`INSERT OR IGNORE INTO files (record_id, kind, name, mime, source, source_ref, meta) VALUES (?, 'factura', ?, 'application/pdf', 'finnegans', ?, ?)`)
-          .bind(r.id, `Factura ${numero}.pdf`, f.DESTINOIDENTIFICACIONEXTERNA, JSON.stringify({
-            numero, documento: f.DESTINONOMBRE, fecha: det?.Fecha ?? null, cae: det?.CAE ?? null, cae_vto: det?.CAEFechaVto ?? null,
-            total: f.DESTINOIMPORTETOTAL, razon_social: det?.RazonSocial ?? null, transaccion_id: f.DESTINOTRANSACCIONID, empresa: 'EMPRE01',
-          })).run();
-        await updateRecord(db, ctx, 'order', r.id, { factura_numero: numero }, { system: true, strict: false });
-        out.facturas!++;
-      }
+      out.facturas! += await adjuntarFacturas(env, token, ctx, r.id, (JSON.parse(r.props) as Record<string, string>).pedido_finnegans, b);
       out.revisados!++;
     };
     // 1. Los pedidos con factura nueva. Lo que ya quedó adjunto sale de la lista; lo que no, se reintenta (hasta 5 veces).
@@ -222,8 +261,7 @@ export async function syncFacturas(env: Env, opts: { barrido?: boolean; budget?:
       if (!JSON.parse(r.props).pedido_finnegans) { await db.prepare('DELETE FROM facturas_pendientes WHERE record_id = ?').bind(r.id).run(); continue; }
       await revisar(r);
       await db.batch([
-        db.prepare(`DELETE FROM facturas_pendientes WHERE record_id = ?1 AND EXISTS (SELECT 1 FROM files f WHERE f.record_id = ?1 AND f.source = 'finnegans'
-          AND UPPER(TRIM(f.source_ref)) = UPPER(TRIM(facturas_pendientes.ie)))`).bind(r.id),
+        db.prepare(SACAR_DE_LA_COLA).bind(r.id),
         db.prepare('UPDATE facturas_pendientes SET intentos = intentos + 1 WHERE record_id = ?').bind(r.id),
       ]);
     }
@@ -248,4 +286,19 @@ export async function syncFacturas(env: Env, opts: { barrido?: boolean; budget?:
   }
   await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('finnegans_state', ?)").bind(JSON.stringify(out)).run();
   return out;
+}
+
+// Al emitir desde el Hub (facturacion.ts): busca el id interno de la factura en Finnegans, lo deja en el archivo y dispara
+// la bajada del PDF, para que el pedido tenga el PDF en minutos. Si algo falla, queda el sincronizador de facturas.
+// En FP DEMO la factura no lleva CAE: se busca igual. En Formas sin CAE no, porque el PDF quedaría guardado sin él.
+export const FP_DEMO = '7';
+export const EMPRESAS_PDF = ['EMPRE01', FP_DEMO];   // las que sabe bajar scripts/facturas-pdf.mjs (REPORTES)
+export async function completarFacturaEmitida(env: Env, recordId: number, pedido: string, ie: string, empresa = 'EMPRE01') {
+  const token = await finnegansToken(env);
+  if (!token) return 'sin_finnegans';
+  const f = (await facturasDelPedido(env, token, pedido, undefined, empresa === FP_DEMO)).find((d) => d.DESTINOIDENTIFICACIONEXTERNA?.trim().toUpperCase() === ie.trim().toUpperCase());
+  if (!f?.DESTINOTRANSACCIONID) return 'no_aparece';
+  await env.DB.prepare(`UPDATE files SET meta = json_set(COALESCE(meta, '{}'), '$.transaccion_id', ?) WHERE record_id = ? AND source = 'finnegans'
+    AND UPPER(TRIM(source_ref)) = UPPER(TRIM(?))`).bind(f.DESTINOTRANSACCIONID, recordId, ie).run();
+  return 'ok';
 }

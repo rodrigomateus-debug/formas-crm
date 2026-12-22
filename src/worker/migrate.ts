@@ -5,6 +5,7 @@ import { requireRole } from './auth';
 import { Meta, type Property } from './meta';
 import { displayName, emailDomain, mergeRecords, normDomain, normPhone, splitName, ultimaActividadSql, updateRecord, NATIVE_ID_START, type Props } from './records';
 import { ORDER_STAGE_ALIAS } from './seed';
+import { encolar } from './propietarios';
 
 // Carga masiva desde HubSpot (la usa scripts/migrate-hubspot.mjs). Conserva los ids de HubSpot en registros,
 // actividades y (si el usuario no existía) propietarios, así los links y los tableros siguen valiendo.
@@ -172,6 +173,16 @@ migrate.post('/', async (c) => {
           for (const k of Object.keys(props)) delete props[k];
           Object.assign(props, merged);
         }
+        // Contacto o empresa que HubSpot pasó a otro propietario: queda en el historial (antes se pisaba sin rastro) y quien lo
+        // tenía puede entrar en «Propietarios anteriores» (propietarios.ts; el cron lo recalcula). Con la misma condición que
+        // la actualización de abajo, así no se anota un cambio que no se aplica.
+        if (antes && (type === 'contact' || type === 'company') && String(antes.owner_id ?? '') !== String(props.owner_id ?? '')) {
+          const at = r.updated_at ?? r.created_at ?? now();
+          stmts.push(db.prepare(`INSERT INTO changes (record_id, prop, old_value, new_value, changed_at, source)
+            SELECT id, 'owner_id', CAST(owner_id AS TEXT), ?, ?, 'hubspot' FROM records WHERE id = ? AND owner_id IS NOT ? ${body.force ? '' : 'AND updated_at <= ?'}`)
+            .bind(props.owner_id == null ? null : String(props.owner_id), at, id, (props.owner_id as number) ?? null, ...(body.force ? [] : [at])));
+          stmts.push(encolar(db, id));
+        }
         if (!r.archived && type === 'contact' && props.email) sameKey.push({ id, type, by: 'email', key: String(props.email).trim().toLowerCase() });
         const tel = type === 'contact' ? normPhone(props.phone || props.mobilephone) : null;
         if (!r.archived && tel) sameKey.push({ id, type: 'contact', by: 'phone', key: tel });
@@ -250,18 +261,22 @@ migrate.post('/', async (c) => {
     }
     case 'finalize': {
       // Recalcula Última actividad / Último contacto / Próxima actividad por tramos de ids (o solo los `ids` que se tocaron).
-      const limit = Math.min(body.limit ?? 2000, 5000);
-      const results = body.ids ? body.ids.slice(0, 5000).map((id) => ({ id: Number(id) }))
+      const limit = Math.min(body.limit ?? 500, 1000);
+      const results = body.ids ? body.ids.slice(0, 1000).map((id) => ({ id: Number(id) }))
         : (await db.prepare('SELECT id FROM records ORDER BY id LIMIT ? OFFSET ?').bind(limit, body.offset ?? 0).all<{ id: number }>()).results;
       if (!results.length) return c.json({ done: true });
       const ts = now();
-      await db.prepare(`UPDATE records SET
+      // De a 5 registros por consulta, una después de otra: D1 atiende una consulta por vez, y un UPDATE con 50 empresas
+      // llenas de mails la tenía ocupada ~8 segundos (semana del 30/11/2026: lo que más cargó la base). Entre una tanda
+      // chica y la siguiente pasan las consultas de las pantallas.
+      const ids = results.map((r) => r.id);
+      for (let i = 0; i < ids.length; i += 5) await db.prepare(`UPDATE records SET
         last_activity_at = ${ultimaActividadSql('?1')},
-        last_contacted_at = (SELECT MAX(a.occurred_at) FROM activities a JOIN activity_links l ON l.activity_id = a.id
+        last_contacted_at = (SELECT MAX(a.occurred_at) FROM activities a INDEXED BY activities_fechas JOIN activity_links l ON l.activity_id = a.id
           WHERE l.record_id = records.id AND a.archived = 0 AND a.type IN ('email', 'call', 'meeting', 'whatsapp') AND a.occurred_at <= ?1 AND (a.type != 'email' OR a.direction = 'out')),
-        next_activity_at = (SELECT MIN(COALESCE(a.due_at, a.occurred_at)) FROM activities a JOIN activity_links l ON l.activity_id = a.id
+        next_activity_at = (SELECT MIN(COALESCE(a.due_at, a.occurred_at)) FROM activities a INDEXED BY activities_fechas JOIN activity_links l ON l.activity_id = a.id
           WHERE l.record_id = records.id AND a.archived = 0 AND ((a.type = 'task' AND a.status != 'COMPLETED') OR (a.type = 'meeting' AND a.occurred_at > ?1)))
-        WHERE id IN (SELECT value FROM json_each(?2))`).bind(ts, JSON.stringify(results.map((r) => r.id))).run();
+        WHERE id IN (SELECT value FROM json_each(?2))`).bind(ts, JSON.stringify(ids.slice(i, i + 5))).run();
       return c.json({ done: !!body.ids || results.length < limit, next: (body.offset ?? 0) + results.length });
     }
     case 'owned': {

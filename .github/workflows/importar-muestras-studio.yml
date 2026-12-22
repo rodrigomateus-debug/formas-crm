@@ -1,0 +1,36 @@
+# Importar las muestras de Formas Studio al Hub (docs/MUESTRAS.md#importar-lo-de-formas-studio). Se corre a mano una vez,
+# después de publicar el PR de Muestras; se puede repetir sin duplicar. Lee el KV de Studio (proyecto de Pages kits-formas)
+# con el token de Cloudflare (STUDIO_CLOUDFLARE_API_TOKEN si está; si no, CLOUDFLARE_API_TOKEN: necesita «Workers KV
+# Storage: Read» y leer el proyecto de Pages, o la variable STUDIO_KV_NAMESPACE) y lo manda al Hub con CRM_TOKEN (de un
+# administrador). El repo es público: el script solo imprime cantidades.
+name: Importar muestras de Studio
+
+on:
+  workflow_dispatch:
+    inputs:
+      seco:
+        description: 'Solo contar (no importa nada)'
+        type: boolean
+        default: false
+
+concurrency:
+  group: importar-muestras-studio
+  cancel-in-progress: false
+
+jobs:
+  importar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/importar-muestras-studio.mjs
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.STUDIO_CLOUDFLARE_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          STUDIO_KV_NAMESPACE: ${{ vars.STUDIO_KV_NAMESPACE }}
+          CRM_URL: ${{ vars.CRM_URL }}
+          CRM_TOKEN: ${{ secrets.CRM_TOKEN }}
+          SECO: ${{ inputs.seco && '1' || '' }}

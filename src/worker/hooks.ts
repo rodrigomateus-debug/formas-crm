@@ -1,6 +1,13 @@
+import { aplicarObjetivos } from './objetivos';
+import { aplicarVentas } from './ventasComparar';
+import { aplicarRazones, type RazonFin } from './cambiosFinnegans';
+import { revisarAnulados } from './anuladosFin';
 import { aplicarAnulados, aplicarPedidos, avisoDeFinnegans, type PedidoFin } from './pedidosfin';
+import { servirAdjuntoChofer } from './encargoAdjuntos';
+import { formPermitido, MENSAJE_FRENO_FORM } from './frenoForm';
+import { aplicarEntregas, ubicarEntregas } from './entregasFin';
 import { Hono } from 'hono';
-import { hoyBsAs, marcarParada, pedidosDeParada, rutaDelChofer } from './cronograma';
+import { guiaDelChofer, hoyBsAs, marcarParada, pedidosDeParada, rutaDelChofer } from './cronograma';
 import { anotarEvento, anotarMarca, conMedicion } from './rendimiento';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
@@ -9,7 +16,8 @@ import { applyBundle, findCompany, type Bundle } from './upsert';
 import { cargarReferido, usuarioPorMail } from './referidos';
 import { emailDomain, normDomain, normLinkedin, normPhone, splitName } from './records';
 import { clickupStatus, limpiarRemitos, remitosPendientes, syncClickup } from './clickup';
-import { finnegansState } from './finnegans';
+import { FP_DEMO, finnegansState } from './finnegans';
+import { anotarErrorPdf, completarId, NO_ESTA } from './facturaPdf';
 import { gmailConfig, syncAll } from './gmail';
 import { avisosConfig, correrAvisos } from './avisos';
 import { aplicarCompras, empresasParaCruce, guardarHistorico, historico } from './clientes';
@@ -17,6 +25,8 @@ import { refrescarFce } from './facturar';
 import { aplicarSaldos, aplicarTotales } from './totales';
 import { aplicarImagenes, cargarProductosPendientes } from './productos';
 import { estadoOrdenesCompra, sincronizarOrdenesCompra } from './ordenescompra';
+import { avisarVueltas, estadoMuestras, sincronizarMuestras } from './muestras';
+import { estadoImportacion, importarMuestrasStudio } from './muestrasStudio';
 import { aplicarCostosLogo } from './costoslogo';
 import { driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { guardarEvento } from './darwin';
@@ -286,10 +296,31 @@ async function adminToken(env: Env, req: Request) {
 hooks.get('/facturas/pendientes', async (c) => {
   await adminToken(c.env, c.req.raw);
   const limit = Math.min(Math.max(Number(c.req.query('limit')) || 50, 1), 200);
-  const { results } = await c.env.DB.prepare("SELECT id, name, meta FROM files WHERE kind = 'factura' AND source = 'finnegans' AND data IS NULL ORDER BY id LIMIT ?").bind(limit).all<{ id: number; name: string; meta: string }>();
+  const { results } = await c.env.DB.prepare("SELECT id, record_id, name, source_ref, meta FROM files WHERE kind = 'factura' AND source = 'finnegans' AND data IS NULL ORDER BY id LIMIT ?").bind(limit).all<{ id: number; record_id: number; name: string; source_ref: string; meta: string }>();
   const total = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM files WHERE kind = 'factura' AND source = 'finnegans' AND data IS NULL").first<{ n: number }>();
   c.header('x-total', String(total?.n ?? results.length));
+  // Las de FP DEMO no tienen CAE y el sincronizador de facturas no las mira: su número interno se completa acá, una vez (si
+  // Finnegans no la encuentra queda el motivo en el pedido, y «Volver a buscar» lo intenta de nuevo).
+  let consultas = 0;
+  for (const f of results) {
+    const m = JSON.parse(f.meta || '{}');
+    if (m.empresa !== FP_DEMO || m.transaccion_id || m.pdf_error || consultas >= 5) continue;
+    consultas++;
+    try {
+      const con = await completarId(c.env, f);
+      f.meta = JSON.stringify(con);
+      if (!con.transaccion_id) await anotarErrorPdf(c.env.DB, f.id, NO_ESTA);
+    } catch (e) { console.error('PDF de factura: número interno', f.id, (e as Error).message); }
+  }
   return c.json(results.map((f) => { const m = JSON.parse(f.meta || '{}'); return { id: f.id, name: f.name, transaccion_id: m.transaccion_id, empresa: m.empresa, numero: m.numero }; }));
+});
+// La tarea no pudo bajar una: el pedido lo dice, en vez de seguir «en camino».
+hooks.post('/facturas/:id/pdf-error', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  const { motivo } = await c.req.json<{ motivo?: string }>().catch(() => ({ motivo: undefined }));
+  if (!motivo?.trim()) throw new HttpError(400, 'Falta el motivo.');
+  if (!(await anotarErrorPdf(c.env.DB, Number(c.req.param('id')), motivo.trim()))) throw new HttpError(404, 'No hay una factura sin PDF con ese id.');
+  return c.json({ ok: true });
 });
 // Estado de las conexiones de los pedidos (lo mismo que Configuración → Integraciones), para revisarlo con un token.
 hooks.get('/pedidos/estado', async (c) => {
@@ -313,7 +344,7 @@ hooks.post('/pedidos/revisar', async (c) => {
 // cambiar la configuración (prender, qué bandejas) y leer ahora.
 hooks.get('/gmail', async (c) => {
   await adminToken(c.env, c.req.raw);
-  const { results } = await c.env.DB.prepare("SELECT key, value FROM settings WHERE key LIKE 'gmail_state:%' OR key = 'gmail_last_run'").all<{ key: string; value: string }>();
+  const { results } = await c.env.DB.prepare("SELECT key, json_remove(value, '$.cola') AS value FROM settings WHERE key LIKE 'gmail_state:%' OR key = 'gmail_last_run'").all<{ key: string; value: string }>();
   return c.json({ config: await gmailConfig(c.env.DB), has_credentials: !!c.env.GOOGLE_SA_JSON,
     state: Object.fromEntries(results.map((r) => [r.key.replace('gmail_state:', ''), JSON.parse(r.value)])) });
 });
@@ -371,12 +402,24 @@ hooks.all('/finnegans/:key', async (c) => {
 // Total sin IVA de cada pedido (scripts/pedidos-totales.mjs): {totales: {"PEDVTASTP - 31277": 123456.78, …}}.
 hooks.post('/pedidos/totales', async (c) => {
   await adminToken(c.env, c.req.raw);
-  const body = await c.req.json<Parameters<typeof aplicarTotales>[1] & { pedidos?: Record<string, PedidoFin>; anulados?: string[] }>();
+  const body = await c.req.json<Parameters<typeof aplicarTotales>[1] & { pedidos?: Record<string, PedidoFin>; anulados?: string[]; entregas?: Record<string, string | null>; razones?: Record<string, RazonFin>; objetivos?: unknown; ventas?: unknown; rango?: { desde: string; hasta: string } }>();
   // Primero los pedidos nuevos de Finnegans (pedidosfin.ts): así reciben su total y su vendedora en la misma pasada.
   const pedidos = body.pedidos && typeof body.pedidos === 'object' ? await aplicarPedidos(c.env, body.pedidos) : undefined;
   // Y los que se anularon en Finnegans pasan a «Anulado».
   const anulados = Array.isArray(body.anulados) ? await aplicarAnulados(c.env, body.anulados.map(String)) : undefined;
-  return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}) });
+  // Los anulados no están en el informe: los del Hub que no vinieron se consultan, por si el aviso de Finnegans no llegó (anuladosFin.ts).
+  const control = body.rango ? await revisarAnulados(c.env, Object.keys(body.totales ?? {}), String(body.rango.desde), String(body.rango.hasta))
+    .catch((e) => { console.error('anulados: control', (e as Error).message); return undefined; }) : undefined;
+  // La dirección de entrega de cada pedido (entregasFin.ts): después de los nuevos, así ya la tienen.
+  // Y unas cuantas, ubicadas en Google Maps (las que quedan, en la próxima pasada).
+  const entregas = body.entregas ? { ...(await aplicarEntregas(c.env.DB, body.entregas)), google: await ubicarEntregas(c.env, 15) } : undefined;
+  // La razón social y el CUIT de cada pedido, por si los cambiaron en Finnegans (cambiosFinnegans.ts): después de los nuevos.
+  const razones = body.razones && typeof body.razones === 'object' ? await aplicarRazones(c.env, body.razones) : undefined;
+  // Los objetivos de venta de cada unidad por mes (objetivos.ts), para la pestaña «Plata» de Prioridades.
+  const objetivos = body.objetivos ? await aplicarObjetivos(c.env.DB, body.objetivos) : undefined;
+  // La venta de cada unidad por día (ventasComparar.ts), para comparar con el año anterior en «Plata».
+  const ventas = body.ventas ? await aplicarVentas(c.env.DB, body.ventas) : undefined;
+  return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}), ...(entregas ? { entregas } : {}), ...(razones ? { razones } : {}), ...(objetivos ? { objetivos } : {}), ...(ventas ? { ventas } : {}), ...(control ? { control_anulados: control } : {}) });
 });
 hooks.get('/pedidos/totales', async (c) => {
   await adminToken(c.env, c.req.raw);
@@ -415,6 +458,33 @@ hooks.post('/ordenes-compra/sincronizar', async (c) => {
 hooks.get('/ordenes-compra/estado', async (c) => {
   await adminToken(c.env, c.req.raw);
   return c.json(await estadoOrdenesCompra(c.env.DB));
+});
+
+// Las muestras de Finnegans (muestras.ts): OC activas que dicen «muestra» y no tienen pedido, de los últimos días (por
+// defecto 7; la primera vez, 30). Devuelve solo cantidades.
+hooks.post('/muestras/sincronizar', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  const dias = Number(c.req.query('dias')) || undefined;
+  return c.json(await sincronizarMuestras(c.env, { dias }));
+});
+// Importar lo de Formas Studio (muestrasStudio.ts, workflow importar-muestras-studio.yml): de a tandas de hasta 200. Se puede
+// repetir sin duplicar. Devuelve solo cantidades.
+hooks.post('/muestras/importar-studio', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json(await importarMuestrasStudio(c.env, await c.req.json()));
+});
+hooks.get('/muestras/importar-studio', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json(await estadoImportacion(c.env.DB));
+});
+// El aviso de las muestras con más de 30 días en el cliente (corre solo a las 9:30 de los días hábiles). Devuelve cuántos avisó.
+hooks.post('/muestras/avisar', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json({ avisadas: await avisarVueltas(c.env.DB) });
+});
+hooks.get('/muestras/estado', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  return c.json(await estadoMuestras(c.env.DB));
 });
 
 // Remitos de los pedidos entregados que todavía no tienen (los que suben a los artículos en ClickUp): una tanda por
@@ -481,11 +551,21 @@ hooks.post('/chofer/api/ruta/parada', async (c) => {
   c.executionCtx.waitUntil(anotarMarca(c.env, ctx.sourceDetail ?? '', b).catch((e) => console.error('rendimiento: marca', (e as Error).message)));
   return c.json(r);
 });
+// El chofer escribe o corrige el número de guía de un envío por expreso (si la foto no se leyó bien).
+hooks.post('/chofer/api/ruta/guia', async (c) => {
+  const ctx = await chofer(c.env, c.req.raw);
+  return c.json(await guiaDelChofer(c.env, ctx.user, ctx.sourceDetail ?? '', await c.req.json().catch(() => ({}))));
+});
 // El chofer sale o termina su recorrido: con el botón, o porque la app (abierta) vio que se alejó del punto de salida o
 // que volvió (rendimiento.ts).
 hooks.post('/chofer/api/ruta/evento', async (c) => {
   const ctx = await chofer(c.env, c.req.raw);
   return c.json(await anotarEvento(c.env, ctx.sourceDetail ?? '', await c.req.json()));
+});
+// Una foto o un archivo de un encargo de su recorrido (encargoAdjuntos.ts): la app lo pide con su link y lo muestra.
+hooks.get('/chofer/api/encargos/adjuntos/:id', async (c) => {
+  await chofer(c.env, c.req.raw);
+  return servirAdjuntoChofer(c.env, Number(c.req.param('id')));
 });
 hooks.get('/chofer/api/remitos', async (c) => {
   const ctx = await chofer(c.env, c.req.raw);
@@ -652,7 +732,7 @@ hooks.put('/facturas/:id/pdf', async (c) => {
   const head = new TextDecoder().decode(buf.slice(0, 5));
   if (head !== '%PDF-') throw new HttpError(400, 'No es un PDF.');
   if (buf.byteLength > 1_900_000) throw new HttpError(400, 'El PDF pesa más de 1,9 MB.');
-  const r = await c.env.DB.prepare("UPDATE files SET data = ?, size = ?, mime = 'application/pdf' WHERE id = ? AND kind = 'factura'").bind(buf, buf.byteLength, Number(c.req.param('id'))).run();
+  const r = await c.env.DB.prepare("UPDATE files SET data = ?, size = ?, mime = 'application/pdf', meta = json_remove(COALESCE(meta, '{}'), '$.pdf_error', '$.pdf_error_at', '$.pdf_pedido_at') WHERE id = ? AND kind = 'factura'").bind(buf, buf.byteLength, Number(c.req.param('id'))).run();
   if (!r.meta.changes) throw new HttpError(404, 'No existe esa factura.');
   return c.json({ ok: true, size: buf.byteLength });
 });
@@ -661,6 +741,8 @@ hooks.post('/form/:slug', async (c) => {
   const slug = c.req.param('slug');
   const body = await readBody(c.req.raw);
   if (body._gotcha) return new Response(null, { status: 204, headers: cors() });
+  const ip = c.req.header('cf-connecting-ip') ?? 'sin-ip';
+  if (!(await formPermitido(c.env.FRENO_FORM, ip))) return Response.json({ ok: false, error: MENSAJE_FRENO_FORM }, { status: 429, headers: cors() });
   const cfgRow = await c.env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(`form:${slug}`).first<{ value: string }>();
   if (!cfgRow) return Response.json({ ok: false, error: 'Formulario desconocido.' }, { status: 404, headers: cors() });
   const cfg = JSON.parse(cfgRow.value) as { name: string; owner_id?: number; user_id: number; contact_defaults?: Record<string, unknown>; deal?: Record<string, unknown> };

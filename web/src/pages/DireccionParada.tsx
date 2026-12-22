@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { Cargando } from '../lib';
 import { http, qs, useToast, Icon } from '../lib';
 import { alEsc } from '../components';
 import { BuscarDireccion, nuevaSesion } from './Direcciones';
@@ -81,7 +82,7 @@ export function EditarDireccion({ p, pedidos, onListo }: { p: ParadaDir; pedidos
         {p.company_id && <label>Horario de recepción<input className="input sm" value={horario} onChange={(e) => setHorario(e.target.value)} placeholder="9 a 13" /></label>}
       </div>
       <p className="muted small" style={{ margin: 0 }}>Lo que hay que saber al llegar (por dónde entrar, por quién preguntar) va en las <b>anotaciones de logística</b>: el ícono de la nota en la tarjeta.</p>
-      <div className="acciones"><button type="button" className="btn sm ghost" onClick={() => onListo()}>Cancelar</button><button type="submit" className="btn sm primary" disabled={guardando || !direccion.trim()}>Guardar</button></div>
+      <div className="acciones"><button type="button" className="btn sm" onClick={() => onListo()}>Cancelar</button><button type="submit" className="btn sm primary" disabled={guardando || !direccion.trim()}>Guardar</button></div>
     </form>
   );
 }
@@ -113,7 +114,7 @@ export function LinkChofer({ chofer, cuando }: { chofer: string; cuando: string 
   }
   const copiar = async (t: string, que: string) => { try { await navigator.clipboard.writeText(t); toast(`${que} copiado`); } catch { toast('No se pudo copiar: seleccionalo y copialo a mano.', true); } };
   if (error) return null;   // sin permiso para ver los links (solo Logística y administradores)
-  if (!a) return <div className="cr-linkchofer muted small"><Icon name="volante" size={13} />Buscando el link de {chofer}…</div>;
+  if (!a) return <div className="cr-linkchofer muted small"><Cargando chico texto={`Buscando el link de ${chofer}…`} /></div>;
   if (!a.existe || a.perdido) {
     return (
       <div className="cr-linkchofer falta">

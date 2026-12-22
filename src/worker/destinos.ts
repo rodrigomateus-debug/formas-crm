@@ -4,6 +4,7 @@ import { companyKey, norm } from './clickup';
 import { actualizarLugares, claveDireccion, direccionLugar, hoyBsAs, puedeEditarCronograma, sumarDias, ubicar } from './cronograma';
 import { firmaDe } from './destinosia';
 import { normalizarUbicacion } from '../../web/src/localidades';
+import { tieneRelacion } from './relacion';
 
 // La base de destinos (pestaña Destinos de Recorridos), rediseñada el 18/11/2026 para que los destinos estén bien:
 //
@@ -49,7 +50,7 @@ async function clasificar(db: D1Database) {
     else {
       const p = POR_NOMBRE.find(([, re]) => re.test(n));
       if (p) { tipo = p[0]; origen = 'nombre'; }
-      else if (l.empresa) { tipo = l.rel === 'proveedor' ? 'proveedor' : l.rel === 'equipo' || l.rel === 'otro' ? 'otro' : 'cliente'; origen = 'crm'; }
+      else if (l.empresa) { tipo = tieneRelacion(l.rel, 'proveedor') ? 'proveedor' : tieneRelacion(l.rel, 'impresor') ? 'impresor' : tieneRelacion(l.rel, 'cliente') ? 'cliente' : 'otro'; origen = 'crm'; }
     }
     if (tipo !== l.tipo || (tipo && origen !== l.tipo_origen)) stmts.push(db.prepare('UPDATE lugares SET tipo = ?, tipo_origen = ? WHERE id = ?').bind(tipo, tipo ? origen : null, l.id));
   }
@@ -94,7 +95,7 @@ export async function vincularEmpresas(db: D1Database) {
   for (const e of empresas) { const k = claveEmpresa(e.name ?? ''); if (sirve(k)) porClave.set(k, [...(porClave.get(k) ?? []), e]); }
   const elegir = (k: string) => {
     let c = sirve(k) ? porClave.get(k) ?? [] : [];
-    if (c.length > 1) { const clientes = c.filter((e) => !e.rel || e.rel === 'cliente'); if (clientes.length) c = clientes; }
+    if (c.length > 1) { const clientes = c.filter((e) => tieneRelacion(e.rel, 'cliente')); if (clientes.length) c = clientes; }
     if (c.length > 1) { const conDominio = c.filter((e) => e.dominio); if (conDominio.length) c = conDominio; }
     return c[0]?.id ?? null;
   };
@@ -118,7 +119,7 @@ export async function vincularEmpresas(db: D1Database) {
 
 interface Fila {
   id: number; nombre: string; sucursal: string | null; direccion: string | null; localidad: string | null; provincia: string | null; codigo_postal: string | null; zona: string | null;
-  horario: string | null; contacto: string | null; telefono: string | null; whatsapp: string | null; email: string | null; observaciones: string | null; company_id: number | null;
+  horario: string | null; contacto: string | null; telefono: string | null; whatsapp: string | null; email: string | null; observaciones: string | null; company_id: number | null; destinos: string | null;
   origen: string; editado: number; created_by: number | null; tipo: string | null; tipo_origen: string | null; grupo_id: number | null; place_id: string | null;
   ia_estado: string | null; ia_nota: string | null; ia_antes: string | null; ia_sugerida: string | null; empresa: string | null; dominio: string | null; empresa_origen: string | null;
 }
@@ -208,7 +209,7 @@ export async function listarDestinos(env: Env, user: User) {
       company_id: l.empresa ? l.company_id : null, empresa: l.empresa, dominio: l.empresa ? l.dominio?.trim().toLowerCase() || null : null, empresa_origen: l.empresa ? l.empresa_origen : null,
       direccion: l.direccion, localidad: l.localidad, provincia: l.provincia, codigo_postal: l.codigo_postal, zona: l.zona, completa: dir, place_id: l.place_id,
       lat: mapa === 'ok' ? g!.lat : null, lng: mapa === 'ok' ? g!.lng : null, mapa, punto_manual: !!g?.manual,
-      horario: l.horario, contacto: l.contacto, telefono: l.telefono, whatsapp: l.whatsapp, email: l.email, observaciones: l.observaciones,
+      horario: l.horario, contacto: l.contacto, telefono: l.telefono, whatsapp: l.whatsapp, email: l.email, observaciones: l.observaciones, destinos: l.destinos,
       viajes: { seis: x?.seis ?? 0, total: x?.total ?? 0, ultimo: x?.ultimo ?? null, proximo: prox.get(l.id) ?? null },
       origen: l.origen, editado: !!l.editado, faltan,
       ia_estado: l.ia_estado, ia_nota: l.ia_nota, ia_antes: json(l.ia_antes), ia_sugerida: json(l.ia_sugerida),

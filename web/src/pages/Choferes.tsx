@@ -168,10 +168,10 @@ function Camioneta({ nombre, v, abierta, onAbrir, onCambio }: { nombre: string; 
           <div className="ch-cam-fotoform">
             <label className="btn sm"><Icon name="image" size={14} />{foto ? 'Cambiar la foto' : 'Subir una foto'}
               <input type="file" accept="image/*" hidden disabled={ocupado} onChange={(e) => { void subir(e.target.files?.[0]); e.target.value = ''; }} /></label>
-            {foto && <button type="button" className="btn sm ghost" disabled={ocupado} onClick={sacarFoto}>Sacar la foto</button>}
+            {foto && <button type="button" className="btn sm ghost danger" disabled={ocupado} onClick={sacarFoto}>Sacar la foto</button>}
           </div>
           <div className="ch-cam-acc">
-            <button type="button" className="btn sm ghost" onClick={() => onAbrir(false)}>Cancelar</button>
+            <button type="button" className="btn sm" onClick={() => onAbrir(false)}>Cancelar</button>
             <button className="btn sm primary" disabled={ocupado}>Guardar</button>
           </div>
         </form>

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { juntarTalles, lineasMovs, textoTalles } from '../talles';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, Icon, Cargando, fmtDate, fmtRelative, userOf, recordUrl, type CrmRecord } from '../lib';
+import { saludoDe, http, qs, useMeta, useToast, Icon, Cargando, fmtDate, fmtRelative, userOf, recordUrl, type CrmRecord } from '../lib';
 import { Avatar } from '../components';
 import {
   CARRILES, carrilDe, cantidad, diaCorto, diaLargo, lindo, lunesDe, sumar, tarjetas, NuevoTransportista,
@@ -147,7 +147,7 @@ export function HoyLogistica() {
   const pendientesResolver = (remitos.datos ?? 0) + sinFoto.length + sinChofer.length + atrasadas.length + (v?.sin_fecha.length ?? 0);
   return (
     <div className="m-pag">
-      <div className="m-saludo"><h1>Hola, {meta.me.name.split(' ')[0]}</h1><p className="muted">{fecha.charAt(0).toUpperCase() + fecha.slice(1)}</p></div>
+      <div className="m-saludo"><h1>Hola, {saludoDe(meta.me)}</h1><p className="muted">{fecha.charAt(0).toUpperCase() + fecha.slice(1)}</p></div>
 
       <section className="m-sec" aria-label="El recorrido de hoy">
         <div className="m-sec-cab"><h2>El recorrido de hoy</h2><span className="grow" /><Link to={`/cronograma?vista=ruta&dia=${hoy}`} className="m-link">Ver la ruta</Link></div>
@@ -207,7 +207,7 @@ export function HoyLogistica() {
             <Link key={`${c.object_type}-${c.record_id}`} to={`/conversaciones/${c.object_type}/${c.record_id}`} className="m-item m-item-link">
               <Avatar name={c.name} type={c.object_type} />
               <div className="m-item-txt"><b>{c.menciones > 0 && <span className="m-mencion">@ </span>}{c.name}</b>
-                <small className="muted">{c.ultimo ? `${userOf(meta, c.ultimo.user_id)?.name.split(' ')[0] ?? 'Alguien'}: ${c.ultimo.body.replace(/\s+/g, ' ')}` : ''}</small></div>
+                <small className="muted">{c.ultimo ? `${c.ultimo.interno ? '🔒 ' : ''}${userOf(meta, c.ultimo.user_id)?.name.split(' ')[0] ?? 'Alguien'}: ${c.ultimo.body.replace(/\s+/g, ' ')}` : ''}</small></div>
               <span className="m-badge-fila">{c.no_leidos}</span>
             </Link>
           ))}
@@ -558,7 +558,7 @@ function RemitoMovil({ r, revisado, onCambio }: { r: Remito; revisado: boolean; 
               : <button type="button" className="btn" disabled={ocupado} onClick={() => setBuscar(true)}><Icon name="search" size={14} />Es de otro pedido</button>}
             <div className="m-remito-sec">
               <button type="button" className="btn ghost sm" disabled={ocupado} onClick={() => accion({ accion: 'releer' }, 'Remito leído de nuevo')}>{ocupado ? 'Un momento…' : 'Leer de nuevo'}</button>
-              <button type="button" className="btn ghost sm" disabled={ocupado} onClick={() => { if (confirm('¿Descartar este remito? No va a contar para ninguna entrega.')) void accion({ accion: 'descartar' }, 'Remito descartado'); }}>Descartar</button>
+              <button type="button" className="btn ghost sm danger" disabled={ocupado} onClick={() => { if (confirm('¿Descartar este remito? No va a contar para ninguna entrega.')) void accion({ accion: 'descartar' }, 'Remito descartado'); }}>Descartar</button>
             </div>
             {enLaCompu && <small className="muted">Para elegir a qué producto va cada renglón, o si es de varios pedidos, abrilo en Entregas en la compu.</small>}
           </div>

@@ -21,12 +21,16 @@ export async function userFromToken(env: Env, token: string): Promise<{ user: Us
   if (!token.startsWith('fcrm_')) return null;
   const hash = await sha256(token);
   const row = await env.DB.prepare(
-    `SELECT t.id AS token_id, t.source, t.name AS token_name, u.* FROM api_tokens t JOIN users u ON u.id = t.user_id
+    `SELECT t.id AS token_id, t.source, t.name AS token_name, t.last_used_at AS token_usado, u.* FROM api_tokens t JOIN users u ON u.id = t.user_id
      WHERE t.token_hash = ? AND t.revoked = 0 AND u.active = 1 AND (t.expires_at IS NULL OR t.expires_at > ?)`,
-  ).bind(hash, new Date().toISOString()).first<User & { token_id: number; source: string; token_name: string }>();
+  ).bind(hash, new Date().toISOString()).first<User & { token_id: number; source: string; token_name: string; token_usado: string | null }>();
   if (!row) return null;
-  await env.DB.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').bind(new Date().toISOString(), row.token_id).run();
-  const { token_id, source, token_name, ...user } = row;
+  // «Último uso» del token, como mucho una vez cada 5 minutos: el conector hace cientos de llamadas seguidas en una carga
+  // grande y anotarlo en cada una sumaba una escritura por llamada (17/12/2026: 474 en dos minutos con la base ocupada).
+  if (!row.token_usado || Date.now() - Date.parse(row.token_usado) > 5 * 60_000) {
+    await env.DB.prepare('UPDATE api_tokens SET last_used_at = ? WHERE id = ?').bind(new Date().toISOString(), row.token_id).run();
+  }
+  const { token_id, source, token_name, token_usado: _usado, ...user } = row;
   return { user: user as User, source, name: token_name, tokenId: token_id };
 }
 
@@ -80,6 +84,8 @@ function igualSeguro(a: string, b: string) {
   for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return r === 0;
 }
+// La firma de un código de ingreso del perfil Depósito (login.ts): en la base queda esto, nunca el número.
+export const firmaCodigo = (secret: string, codigo: string) => hmac(secret, `codigo-deposito:${codigo}`);
 // Firma un contenido cualquiera (la sesión, o el estado del ida y vuelta a Google): «base64.firma».
 export async function firmar(secret: string, contenido: Record<string, unknown>) {
   const datos = b64url(new TextEncoder().encode(JSON.stringify(contenido)));

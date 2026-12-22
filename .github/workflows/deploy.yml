@@ -16,6 +16,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Chromium para las pruebas de pantalla (test/pantalla-*.test.mjs): abren el Hub en un navegador de verdad.
+      - run: npx playwright install --with-deps chromium
       - run: npm run typecheck
       - run: npm run build
       # Cuenta de servicio y Google simulados (Gmail, Drive) para las pruebas; ver test/gmail-dev-vars.mjs.
@@ -33,6 +35,11 @@ jobs:
     needs: test
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
+    # De a una publicación por vez (15/12/2026: dos merges seguidos chocaron con el error 10013 de Cloudflare). La que llega
+    # mientras otra publica espera; no se cancela, así no se pierde ningún cambio.
+    concurrency:
+      group: publicar-hub
+      cancel-in-progress: false
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -49,6 +56,8 @@ jobs:
       SESSION_SECRET: ${{ secrets.SESSION_SECRET }}
       # API de Darwin: «Conectar Darwin» suscribe al Hub a los eventos de las conversaciones (src/worker/darwin.ts).
       DARWIN_API_KEY: ${{ secrets.DARWIN_API_KEY }}
+      # ElevenLabs: el agente de voz de la charla semanal (src/worker/charlas.ts, docs/CHARLAS.md).
+      ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -60,12 +69,23 @@ jobs:
         run: node scripts/ensure-d1.mjs
       - name: Bucket R2 de Documentos (lo crea si no existe)
         run: node scripts/ensure-r2.mjs
-      - run: npm run deploy
+      # Lo mismo que «npm run deploy», en pasos: si subir el código falla por algo pasajero de Cloudflare (10013, red), se
+      # reintenta 2 veces, porque las migraciones ya se aplicaron y lo peor es dejar el código viejo con la base nueva
+      # (Salud del Hub, publicaciones seguras; test/migraciones-seguras.test.mjs exige migraciones compatibles con el código anterior).
+      - run: npm run build
+      - run: npx wrangler d1 migrations apply formas-crm --remote
+      - name: Subir el código (con reintentos)
+        run: |
+          for i in 1 2 3; do
+            npx wrangler deploy && exit 0
+            echo "Falló la publicación (intento $i de 3)."; [ "$i" -lt 3 ] && sleep $((30 * i))
+          done
+          exit 1
       - name: Cuenta de servicio de Gmail (si está cargada en los secretos del repo)
         if: env.GOOGLE_SA_JSON != ''
         run: printf '%s' "$GOOGLE_SA_JSON" | npx wrangler secret put GOOGLE_SA_JSON
       - name: ClickUp, Finnegans y Claude (remitos) para los pedidos (si están cargados en los secretos del repo)
         run: |
-          for k in CLICKUP_TOKEN FINNEGANS_CLIENT_ID FINNEGANS_CLIENT_SECRET ANTHROPIC_API_KEY GOOGLE_MAPS_API_KEY GOOGLE_OAUTH_CLIENT_ID GOOGLE_OAUTH_CLIENT_SECRET SESSION_SECRET DARWIN_API_KEY; do
+          for k in CLICKUP_TOKEN FINNEGANS_CLIENT_ID FINNEGANS_CLIENT_SECRET ANTHROPIC_API_KEY GOOGLE_MAPS_API_KEY GOOGLE_OAUTH_CLIENT_ID GOOGLE_OAUTH_CLIENT_SECRET SESSION_SECRET DARWIN_API_KEY ELEVENLABS_API_KEY; do
             if [ -n "${!k}" ]; then printf '%s' "${!k}" | npx wrangler secret put "$k"; fi
           done

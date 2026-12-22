@@ -1,4 +1,6 @@
+import { esGenerico as esGenericoSku, nombreDeRenglon, tipoGenerico } from './genericos';
 import type { Env } from './env';
+import { revisarCambiosFinnegans, type RenglonAntes } from './cambiosFinnegans';
 import { Budget, OutOfBudget } from './budget';
 import { fechaEntregaDeFinnegans, finnegansPedidoVenta, finnegansProducto, finnegansToken } from './finnegans';
 import { updateRecord } from './records';
@@ -6,11 +8,13 @@ import { articulosDelPdv, articulosLivianos, generalStage, systemCtx, type Artic
 import { estadosPec, PRODUCCION_TARJETA_SQL, produccionDePedido, type Persona } from './produccion';
 import { clavePedido } from './totales';
 import { HttpError } from './env';
+import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { estadosSinServicios, pedirRelectura, TIPO_SQL, tipoPorDefecto } from './servicios';
 import { admiteNotas, avisarNotasDelPedido, resumenNotas, skuDe } from './notasproducto';
 import { ocsDeCodigo, ocsDePedidos } from './ordenescompra';
 import { recalcularTallesPdvs, recalcularTallesPedidos } from './tallesdb';
 import { compararTalles, nombreSinTalle, raizTalle, talleCanonico, TALLES_VERSION } from './talles';
+import { limpiarTextoWeb } from './textoweb';
 
 // Productos de un pedido (pedido de Rodrigo del 02/11/2026): los renglones del pedido de venta de Finnegans (cantidad,
 // precio y descuentos) con la ficha de cada producto (nombre, descripción y foto). Se leen de Finnegans al abrir el
@@ -73,7 +77,7 @@ async function refresh(env: Env, recordId: number, pedido: string | null, taskId
       const discount = 1 - (1 - (it.Descuento1 ?? 0) / 100) * (1 - (it.Descuento2 ?? 0) / 100);
       const art = asignados[i];
       return db.prepare(`INSERT INTO line_items (record_id, position, code, description, quantity, unit_price, discount, tax_included, currency, status, clickup_task)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(recordId, i, it.ProductoCodigo ?? null, it.Descripcion?.trim() || null, it.Cantidad ?? null,
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(recordId, i, it.ProductoCodigo ?? null, limpiarTextoWeb(it.Descripcion), it.Cantidad ?? null,
         it.Precio ?? null, Math.round(discount * 10000) / 100, it.IncluyeImpuesto ? 1 : 0, currency, art?.status || null, art?.task_id ?? null);
     }),
   ]);
@@ -134,7 +138,7 @@ async function articulosDeRenglones(db: D1Database, renglones: Array<{ code?: st
 // Los renglones que quedaron sin su artículo de ClickUp se vuelven a atar con lo que ya está guardado (los artículos que
 // guardó Producción, tabla `produccion`, y las fichas), sin consultar Finnegans ni ClickUp. Aviso de Rodrigo del
 // 17/11/2026: los pedidos leídos antes de atar por la ficha seguían sin estado ni OC hasta la relectura de las 6 horas.
-// Va al abrir el pedido y, cada hora, con los pedidos que tengan renglones sin atar (reatarPendientes).
+// Va al abrir el pedido y en las tandas de mantenimiento (reatarPendientes).
 export async function reatarRenglones(db: D1Database, recordId: number) {
   const [lis, prod] = await db.batch([
     db.prepare(`SELECT li.id, li.code, li.description, li.quantity, li.clickup_task FROM line_items li WHERE li.record_id = ? ORDER BY li.position`).bind(recordId),
@@ -157,15 +161,37 @@ export async function reatarRenglones(db: D1Database, recordId: number) {
   return cambios.length;
 }
 
-// Cada hora, una tanda de pedidos con renglones sin atar y artículos de Producción sin renglón (solo la base de datos).
-export async function reatarPendientes(db: D1Database, limit = 60) {
-  const { results } = await db.prepare(`SELECT DISTINCT li.record_id FROM line_items li
-      WHERE li.clickup_task IS NULL AND EXISTS (SELECT 1 FROM produccion pr WHERE pr.record_id = li.record_id AND pr.es_pdv = 0
-        AND pr.task_id NOT IN (SELECT x.clickup_task FROM line_items x WHERE x.record_id = li.record_id AND x.clickup_task IS NOT NULL))
-      ORDER BY RANDOM() LIMIT ?`).bind(limit).all<{ record_id: number }>();
-  let atados = 0;
-  for (const r of results) atados += await reatarRenglones(db, r.record_id).catch((e) => { console.error('productos: reatar', r.record_id, (e as Error).message); return 0; });
-  return { pedidos: results.length, atados };
+// Acotar los pedidos ANTES de buscar sus artículos. Avanzar incluso si ninguno tiene un artículo
+// disponible o si el vínculo es ambiguo. En la próxima vuelta se reconsideran los cambios tardíos.
+export async function reatarPendientes(db: D1Database, limite: number) {
+  const tramo = 100;
+  const { results } = await db.prepare(`WITH tramo AS MATERIALIZED (
+      SELECT DISTINCT record_id FROM line_items INDEXED BY line_items_sin_articulo
+      WHERE clickup_task IS NULL AND record_id > COALESCE(
+        (SELECT CAST(value AS INTEGER) FROM settings WHERE key = 'reatar_cursor'), 0)
+      ORDER BY record_id LIMIT ?
+    )
+    SELECT t.record_id, EXISTS (SELECT 1 FROM produccion pr WHERE pr.record_id = t.record_id AND pr.es_pdv = 0
+      AND pr.task_id NOT IN (SELECT x.clickup_task FROM line_items x WHERE x.record_id = t.record_id AND x.clickup_task IS NOT NULL)
+    ) AS pendiente FROM tramo t ORDER BY t.record_id`).bind(tramo).all<{ record_id: number; pendiente: number }>();
+  let pedidos = 0, atados = 0, cursor = 0;
+  for (const r of results) {
+    cursor = r.record_id;
+    if (!r.pendiente) continue;
+    try {
+      atados += await reatarRenglones(db, cursor);
+    } catch (e) {
+      // Con D1 saturada cortar toda la corrida. Los vínculos ya guardados no se pisan al retomar.
+      if (e instanceof Sobrecarga || esSobrecargaD1(e)) throw e;
+      console.error('productos: reatar', cursor, (e as Error).message);
+    }
+    if (++pedidos >= limite) break;
+  }
+  const mas = results.length === tramo || cursor !== (results.at(-1)?.record_id ?? 0);
+  await db.prepare(`INSERT INTO settings (key, value) VALUES ('reatar_cursor', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE settings.value <> excluded.value`)
+    .bind(String(mas ? cursor : 0)).run();
+  return { pedidos, atados, mas };
 }
 
 // La ficha de cada producto (nombre, descripción y foto), si no se leyó en los últimos 30 días.
@@ -181,7 +207,7 @@ async function fichas(env: Env, token: string, all: Array<string | null | undefi
       // El tipo (producto o servicio) sale del rubro de la ficha o de la lista de códigos de cobro (servicios.ts).
       const rubro = f?.ProductoRubroCodigo?.trim() || null;
       await db.prepare('INSERT OR REPLACE INTO products (code, name, description, image_url, rubro, tipo, checked_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .bind(code, f?.Nombre?.trim() || null, f?.Descripcion?.trim() || null, /^https?:\/\//.test(f?.ProductoImagen ?? '') ? f!.ProductoImagen : null,
+        .bind(code, f?.Nombre?.trim() || null, limpiarTextoWeb(f?.Descripcion), /^https?:\/\//.test(f?.ProductoImagen ?? '') ? f!.ProductoImagen : null,
           rubro, tipoPorDefecto(code, rubro), new Date().toISOString()).run();
     }
   }
@@ -193,11 +219,18 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   const taskId = String(props.url_clickup ?? '').match(/\/t\/([A-Za-z0-9]+)/)?.[1] ?? null;
   const configured = !!(env.FINNEGANS_CLIENT_ID && env.FINNEGANS_CLIENT_SECRET);
   const canRead = (pedido && configured) || (taskId && !!env.CLICKUP_TOKEN);
-  let sync = await db.prepare('SELECT fetched_at, error, source, talles_v FROM line_item_sync WHERE record_id = ?').bind(recordId)
-    .first<{ fetched_at: string; error: string | null; source: string | null; talles_v?: number }>();
+  let sync = await db.prepare(`SELECT fetched_at, error, source, talles_v,
+      EXISTS (SELECT 1 FROM line_items li WHERE li.record_id = s.record_id AND li.clickup_task IS NULL) AS sueltos
+    FROM line_item_sync s WHERE s.record_id = ?`).bind(recordId)
+    .first<{ fetched_at: string; error: string | null; source: string | null; talles_v?: number; sueltos?: number }>();
   // Si la última vez falló, se reintenta a los 10 minutos.
   const stale = !sync || opts.refresh || Date.now() - Date.parse(sync.fetched_at) > (sync.error ? 10 * 60_000 : RENGLONES_HORAS * 3600_000);
+  // Cómo estaban los renglones (con su artículo) antes de releerlos: para ver qué se sacó o se sumó en Finnegans
+  // (cambiosFinnegans.ts). La primera lectura no compara con nada.
+  let antes: RenglonAntes[] = [];
+  let releido: string | null = null;
   if (canRead && stale) {
+    if (sync && !sync.error) antes = (await db.prepare('SELECT code, description, quantity, clickup_task FROM line_items WHERE record_id = ?').bind(recordId).all<RenglonAntes>()).results;
     let error: string | null = null;
     let source: string | null = null;
     let cortado = false;
@@ -208,6 +241,7 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
     if (cortado) { if (opts.budget) throw new OutOfBudget(); }
     else {
       sync = { fetched_at: new Date().toISOString(), error, source, talles_v: 0 };
+      if (!error) releido = source;
       await db.prepare('INSERT OR REPLACE INTO line_item_sync (record_id, fetched_at, error, source) VALUES (?, ?, ?, ?)').bind(recordId, sync.fetched_at, error, source).run();
       // El talle de cada renglón recién leído (talles.ts), antes del aviso de notas: una nota escrita en otro talle del
       // mismo producto también avisa.
@@ -224,8 +258,14 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
       if (!error) await avisarNotasDelPedido(db, recordId).catch((e) => console.error('notas de producto: aviso', recordId, (e as Error).message));
     }
   }
-  // Los renglones sin su artículo de ClickUp, con lo que ya está guardado (sin consultas).
-  await reatarRenglones(db, recordId).catch((e) => console.error('productos: reatar', recordId, (e as Error).message));
+  // Si todo estaba vinculado, ahorrar las dos lecturas de la tanda. Al releer pueden entrar productos nuevos.
+  if (sync?.sueltos !== 0 || (canRead && stale)) {
+    await reatarRenglones(db, recordId).catch((e) => console.error('productos: reatar', recordId, (e as Error).message));
+  }
+  // Releído de Finnegans: los productos que se sacaron o se sumaron después de armado el PDV (cambiosFinnegans.ts).
+  if (releido === 'finnegans' && antes.length) {
+    await revisarCambiosFinnegans(env, recordId, antes).catch((e) => console.error('productos: cambios en Finnegans', recordId, (e as Error).message));
+  }
   // El talle de cada renglón y los talles que van juntos (talles.ts), si se leyeron de nuevo o cambiaron las reglas.
   if (sync && (sync.talles_v ?? 0) < TALLES_VERSION) await recalcularTallesPedidos(db, [recordId]).catch((e) => console.error('productos: talles', recordId, (e as Error).message));
   const clave = clavePedido(props.pedido_finnegans);
@@ -249,8 +289,14 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
   // Las órdenes de compra de Finnegans de cada producto, por su código (ordenescompra.ts).
   const ocs = (await ocsDePedidos(db, [recordId])).get(recordId);
   // Un servicio (envío, setup, un adicional) no se produce: va sin estado de producción ni asignados (servicios.ts).
+  const generico = (r: { code: string | null }) => esGenericoSku(r.code);
   const items = results.map((r, i) => ({
-    code: r.code, name: r.name ?? r.li_name ?? r.code ?? 'Producto', description: r.description ?? r.product_description, image_url: fotos[i], tipo: r.tipo,
+    // En un SKU genérico el nombre es lo que escribió la vendedora en el renglón (si no escribió nada, el de la ficha) y, en vez
+    // de la descripción, el tipo de genérico corto y con su color (genericos.ts).
+    ...(generico(r) ? { code: r.code, name: nombreDeRenglon({ code: r.code, ficha: r.name, li_name: r.li_name, description: r.description }), description: null, generico: tipoGenerico(r.code, r.name) }
+      : { code: r.code, name: r.name ?? r.li_name ?? r.code ?? 'Producto', // Las fichas copiadas de WordPress traen «[vc_row]…» o HTML (textoweb.ts); también las ya guardadas.
+        description: limpiarTextoWeb(r.description) ?? limpiarTextoWeb(r.product_description) }),
+    image_url: fotos[i], tipo: r.tipo,
     status: r.tipo === 'servicio' ? null : r.status, clickup_task: r.clickup_task,
     // El SKU, si puede llevar notas (los genéricos no), y el resumen de sus notas vigentes.
     sku: r.tipo !== 'servicio' && admiteNotas(r.code) ? skuDe(r.code) : null, notas: r.tipo !== 'servicio' ? notas.get(skuDe(r.code)) ?? null : null,
@@ -261,7 +307,45 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
     subtotal: r.quantity != null && r.unit_price != null ? Math.round(r.quantity * r.unit_price * (1 - r.discount / 100) * 100) / 100 : null,
     // Una prenda en varios talles (talles.ts): su talle y la clave que comparten los talles del mismo producto.
     talle: r.tipo !== 'servicio' ? r.talle : null, grupo: r.tipo !== 'servicio' ? r.grupo_talle : null,
+    // Un artículo de Producción que no está en el pedido de Finnegans (abajo).
+    sin_renglon: false,
+    quitado_fin: null as string | null,
   }));
+  // Producción se maneja en el Hub (tabla `produccion`; ClickUp quedó congelado desde el 09/12/2026): el estado de cada
+  // producto es el de Producción, no el que se leyó de ClickUp al traer los renglones (aviso de Rodrigo del 17/12/2026: la
+  // B52 decía «Entregados» en el pedido y «Listo para entregar» en Producción). Y los artículos de Producción que no tienen
+  // renglón en el pedido de Finnegans también van, sin precio: el pedido muestra todos sus productos, entregados incluidos.
+  const enProd = (await db.prepare(`SELECT p.task_id, p.nombre, p.codigo, p.cantidad, p.estado, p.quitado_fin, f.image_url, f.name AS ficha
+      FROM produccion p LEFT JOIN products f ON f.code = p.codigo
+      WHERE p.record_id = ? AND p.es_pdv = 0 AND p.kit_task IS NULL ORDER BY p.orden, p.task_id`).bind(recordId)
+    .all<{ task_id: string; nombre: string; codigo: string | null; cantidad: number | null; estado: string; quitado_fin: string | null; image_url: string | null; ficha: string | null }>()).results;
+  const estadoProd = new Map(enProd.map((a) => [a.task_id, a.estado]));
+  const colorDe = async (status: string | null) => {
+    if (!status) return null;
+    if (!estados.length) estados.push(...await estadosPec(db));
+    return estados.find((e) => e.status === status.toLowerCase().trim())?.color ?? null;
+  };
+  for (const it of items) {
+    const e = it.tipo !== 'servicio' && it.clickup_task ? estadoProd.get(it.clickup_task) : undefined;
+    if (e && e !== it.status) { it.status = e; it.status_color = await colorDe(e); }
+  }
+  // Solo si cada producto del pedido ya tiene su artículo: si queda un renglón sin atar, un artículo suelto puede ser ese
+  // mismo producto (con otro nombre o cantidad) y saldría dos veces.
+  const atadas = new Set(items.map((it) => it.clickup_task).filter(Boolean));
+  const todosAtados = items.every((it) => it.tipo === 'servicio' || !!it.clickup_task);
+  const sinRenglon = !todosAtados ? [] : enProd.filter((a) => !atadas.has(a.task_id) && !ANULADOS.includes(a.estado.toLowerCase().trim()));
+  const notasSueltas = sinRenglon.length ? await resumenNotas(db, sinRenglon.map((a) => ({ sku: a.codigo, raiz: raizTalle(a.codigo, null, null) }))) : new Map();
+  for (const a of sinRenglon) {
+    items.push({
+      code: a.codigo, name: a.nombre || a.ficha || a.codigo || 'Producto', description: null, image_url: a.image_url, tipo: 'producto',
+      status: a.estado || null, clickup_task: a.task_id, sku: admiteNotas(a.codigo) ? skuDe(a.codigo) : null, notas: notasSueltas.get(skuDe(a.codigo)) ?? null,
+      asignados: prod?.porTarea.get(a.task_id) ?? [], oc: ocsDeCodigo(ocs, a.codigo), status_color: await colorDe(a.estado),
+      quantity: a.cantidad, unit_price: null, discount: 0, tax_included: false, currency: items[0]?.currency ?? 'ARS', subtotal: null,
+      talle: null, grupo: null, sin_renglon: true,
+      // Se sacó del pedido en Finnegans y Producción todavía no lo anuló (cambiosFinnegans.ts).
+      quitado_fin: a.quitado_fin ?? null,
+    });
+  }
   // Los talles de cada producto juntos (donde va el primero), en el orden de los talles; y el nombre del producto sin el talle.
   const pos = new Map<string, number>();
   items.forEach((it, i) => { if (it.grupo && !pos.has(it.grupo)) pos.set(it.grupo, i); });
@@ -281,6 +365,8 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
 
 // ---------- Productos de todos los pedidos (para las miniaturas de las tarjetas del tablero) ----------
 
+// Los artículos de Producción que no cuentan: anulados o cancelados.
+const ANULADOS = ['anulado', 'anulada', 'cancelado'];
 const ANULADO = '3c85a297-e9ce-400b-b42e-9f16853d69d6';
 const ENTREGADO = '1237498998';
 
@@ -520,7 +606,7 @@ const RENGLON_SQL = "COALESCE(li.grupo_talle, 'li' || li.id)";
 // servicio (servicios.ts) no cuentan como producto.
 export interface Adjuntos {
   facturas: number; remitos: number; bocetos: number; con_boceto: number; productos: number;
-  mensajes: number;   // de la conversación del pedido (conversacion.ts)
+  mensajes: number;   // de la conversación del pedido (conversacion.ts), sin el chat interno (eso va en el candado)
   // Producción (produccion.ts): quién lo tiene asignado en ClickUp y cuántos artículos están listos.
   produccion?: { asignados: Persona[]; listos: number; total: number };
 }
@@ -532,7 +618,7 @@ export function adjuntosSql(db: D1Database, ids: string, binds: unknown[]) {
       (SELECT COUNT(DISTINCT ${RENGLON_SQL}) FROM line_items li LEFT JOIN products p ON p.code = li.code WHERE li.record_id = r.id AND ${TIPO_SQL()} != 'servicio'
         AND EXISTS (SELECT 1 FROM bocetos b WHERE b.record_id = r.id AND b.archived = 0 AND b.producto IN (li.code, li.name, p.name))) AS con_boceto,
       (SELECT COUNT(DISTINCT ${RENGLON_SQL}) FROM line_items li LEFT JOIN products p ON p.code = li.code WHERE li.record_id = r.id AND ${TIPO_SQL()} != 'servicio') AS productos,
-      (SELECT COUNT(*) FROM mensajes ms WHERE ms.record_id = r.id AND ms.borrado_at IS NULL) AS mensajes${PRODUCCION_TARJETA_SQL}
+      (SELECT COUNT(*) FROM mensajes ms WHERE ms.record_id = r.id AND ms.borrado_at IS NULL AND ms.interno = 0) AS mensajes${PRODUCCION_TARJETA_SQL}
     FROM records r WHERE r.id IN (SELECT id FROM ids)`).bind(...binds);
 }
 type FilaAdjuntos = Omit<Adjuntos, 'produccion'> & { record_id: number; prod_asignados: string | null; prod_total: number; prod_listos: number };

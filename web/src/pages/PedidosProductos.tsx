@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { http, useAsync, useMeta, formatValue, type CrmRecord } from '../lib';
 import { EtapaPedido, OcLinks, PersonaProd, TallesProducto, type OcRef, type PersonaProduccion } from '../components';
 import { dia, Flecha, FotoProducto, hoyIso } from './Produccion';
+import { ETAPA_BOCETO, esCorporate } from '../etapasPedido';
 
 // Producción en la lista y el tablero de Pedidos (pedido de Rodrigo del 17/11/2026): el pantallazo de la vendedora, como
 // la pantalla Producción pero simplificado. Cada pedido con sus productos (se abren y se cierran, uno o todos), cada
@@ -19,15 +20,16 @@ export interface ArticuloPedido {
 }
 export interface ProduccionPedido { asignados: PersonaProduccion[]; listos: number; total: number; entrega_real: string | null; articulos: ArticuloPedido[]; ocs?: OcRef[] }
 
-// La columna «OC» del pedido: todas sus órdenes de compra de Finnegans, cada una con link.
+// La columna «OC» del pedido: sus órdenes de compra de Finnegans, cada una con link. Las 2 primeras y un «+N» que abre
+// todas, para que un pedido con muchas OC no estire la fila (lo mismo en cada producto, abajo).
 export function CeldaOc({ p }: { p?: ProduccionPedido }) {
-  return <td className="ped-prod"><OcLinks ocs={p?.ocs} vacio={<span className="muted">—</span>} /></td>;
+  return <td className="ped-prod"><OcLinks ocs={p?.ocs} max={2} vacio={<span className="muted">—</span>} /></td>;
 }
 
 // Factura, remito, bocetos y conversación de cada pedido (los iconitos de la tarjeta del tablero, PropBoard.tsx).
 export interface AdjuntosPedido { facturas: number; remitos: number; bocetos: number; con_boceto: number; productos: number; mensajes?: number }
 const VACIO = { pedidos: {} as Record<number, ProduccionPedido>, adjuntos: {} as Record<number, AdjuntosPedido> };
-// La dirección de los productos de esos pedidos (también para traerlos antes de tiempo, en las otras pestañas de la lista).
+// La dirección de los productos de esos pedidos.
 export const urlArticulos = (ids: number[], adjuntos = false) => `/pedidos/articulos?ids=${ids.join(',')}${adjuntos ? '&adjuntos=1' : ''}`;
 // Los productos de los pedidos de la página o del tablero (una consulta) y, en la lista, sus adjuntos. `version`: cambia
 // cuando se recarga. Quedan en la memoria de la página, como las listas: al volver a Pedidos aparecen enseguida.
@@ -76,10 +78,13 @@ export function useProductosAbiertos(pref: string = PREF_PRODUCTOS.table, contro
   const cerrados = control ? control.cerrados : propios;
   // Al cambiar todos (con el botón, o porque se abrió otra vista), cada pedido vuelve a seguir a los demás.
   useEffect(() => { setExcepciones((s) => (s.size ? new Set() : s)); }, [cerrados]);
+  const alternar = useCallback((id: number) => {
+    setExcepciones((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  }, []);
   return {
     cerrados,
     abierto: (r: CrmRecord) => (cerrados || CERRADOS.includes(r.props.hs_pipeline_stage)) === excepciones.has(r.id),
-    alternar: (id: number) => setExcepciones((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; }),
+    alternar,
     todos: (abrir: boolean) => {
       setExcepciones(new Set());
       if (control) { control.todos(abrir); return; }
@@ -163,8 +168,11 @@ const PENDIENTES: Record<string, { texto: string; title: string; tuyo: boolean }
   '937ea84d-0a4f-4dcf-9028-3f9c2aafbf03': { texto: 'Te toca: el anticipo', title: 'Falta que el cliente pague el anticipo. Cuando esté, pasalo a la etapa que sigue.', tuyo: true },
   'aa99e8d0-c1d5-4071-b915-d240bbb1aed9': { texto: 'Te toca: el boceto', title: 'Falta que el cliente apruebe el boceto digital. Cuando lo apruebe, pasalo a la etapa que sigue.', tuyo: true },
 };
+// En Corporate el paso del boceto también espera la orden de compra (etapasPedido.ts): «Pendiente de boceto u OC».
+const PENDIENTE_CORPORATE = { texto: 'Te toca: el boceto o la OC', title: 'Falta que el cliente apruebe el boceto digital, mande la orden de compra o las dos cosas. Cuando esté, pasalo a la etapa que sigue.', tuyo: true };
 export function Pendiente({ r }: { r: CrmRecord }) {
-  const x = PENDIENTES[String(r.props.hs_pipeline_stage ?? '')];
+  const etapa = String(r.props.hs_pipeline_stage ?? '');
+  const x = etapa === ETAPA_BOCETO && esCorporate(r.props.unidad_de_negocio) ? PENDIENTE_CORPORATE : PENDIENTES[etapa];
   if (!x) return null;
   return <span className={`ped-pendiente${x.tuyo ? ' tuyo' : ''}`} title={x.title}>{x.texto}</span>;
 }
@@ -235,7 +243,7 @@ export function FilasProductos({ p, r, columns, sel, onAbrir }: { p: ProduccionP
   const celda = (a: ArticuloPedido, col: string) => (col === 'hs_pipeline_stage' ? <span className="ped-prod-in"><EstadoArticulo a={a} /><Entregado a={a} /></span>
     : col === '__produccion' ? <EntregaArticulo a={a} p={p} r={r} />
     : col === '__responsable' ? <QuienArticulo a={a} />
-    : col === '__oc' ? <OcLinks ocs={a.oc} /> : null);
+    : col === '__oc' ? <OcLinks ocs={a.oc} max={2} /> : null);
   return (
     <>
       {p.articulos.map((a, i) => (
@@ -289,7 +297,7 @@ export function ProductosTarjeta({ p, r, abierto, onToggle }: { p?: ProduccionPe
                     {a.cantidad != null && <span className="num">{a.cantidad.toLocaleString('es-AR')} u.</span>}
                     <Entregado a={a} />
                     <EntregaArticulo a={a} p={p} r={r} />
-                    <OcLinks ocs={a.oc} />
+                    <OcLinks ocs={a.oc} max={2} />
                   </div>
                 </div>
               </div>

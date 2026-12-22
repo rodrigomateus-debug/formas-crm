@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { marcarParada, pedirRuta, SinSenal, type ItemChofer, type MedicionRecorrido, type ParadaChofer, type RecorridoChofer } from './api';
+import { archivoEncargo, guardarGuia, marcarParada, pedirRuta, SinSenal, type AdjuntoChofer, type EnvioChofer, type ItemChofer, type MedicionRecorrido, type ParadaChofer, type RecorridoChofer } from './api';
 import { CERCA_KM, LEJOS_KM, encolar, guardarJornada, jornadaGuardada, km, mandarPendientes, seguirUbicacion, ultimoFijo, ultimoPunto, type Fijo, type Jornada } from './jornada';
 import { conTope, ubicacion } from './ubicacion';
 import { hhmm, simular } from '../../src/ruta';
@@ -109,7 +109,9 @@ export function RutaHoy({ enLinea, alEntregar }: { enLinea: boolean; alEntregar:
   // marcadas hasta que la saque.
   const [locales, setLocales] = useState<string[]>(fotosLocales);
   useEffect(() => { const f = () => setLocales(fotosLocales()); window.addEventListener('chofer-foto', f); return () => window.removeEventListener('chofer-foto', f); }, []);
-  const conFoto = (p: ParadaChofer) => (p.fotos ?? 0) > 0 || locales.includes(p.clave);
+  // Un despacho en un expreso está completo con la guía (o su foto) de cada envío.
+  const envioListo = (e: EnvioChofer) => e.fotos > 0 || !!e.guia || locales.includes(e.clave);
+  const conFoto = (p: ParadaChofer) => (p.envios?.length ? p.envios.every(envioListo) : (p.fotos ?? 0) > 0 || locales.includes(p.clave));
   // Lo último que se trajo queda en el celular: sin señal (o si el celular recarga la app al volver de la cámara) el
   // recorrido de hoy se sigue viendo.
   const [recorridos, setRecorridos] = useState<RecorridoChofer[]>(guardado);
@@ -154,6 +156,13 @@ export function RutaHoy({ enLinea, alEntregar }: { enLinea: boolean; alEntregar:
     try { localStorage.setItem(CLAVE, JSON.stringify({ dia: hoy(), r })); } catch { /* sin almacenamiento */ }
     delServidor(Object.fromEntries(r.filter((x) => x.medicion).map((x) => [x.n, x.medicion!])));
   }, () => undefined), [delServidor]);
+  // Después de una foto, el número de guía que se leyó llega con el recorrido: se vuelve a pedir en un rato.
+  useEffect(() => {
+    const ts: number[] = [];
+    const f = () => { ts.push(window.setTimeout(() => void traer(), 15_000), window.setTimeout(() => void traer(), 45_000)); };
+    window.addEventListener('chofer-foto', f);
+    return () => { window.removeEventListener('chofer-foto', f); ts.forEach((t) => window.clearTimeout(t)); };
+  }, [traer]);
   useEffect(() => {
     if (!enLinea) return;
     void traer();
@@ -262,10 +271,11 @@ export function RutaHoy({ enLinea, alEntregar }: { enLinea: boolean; alEntregar:
                     <div className="ruta-fila">
                       <button type="button" className="ruta-parada" aria-haspopup="dialog" onClick={() => abrir(p.clave)}>
                         <span className="ruta-n">{hecha ? '✓' : estado === 'fallo' ? '!' : i + 1}</span>
-                        <span className="ruta-quien"><strong>{p.nombre}</strong>{p.expreso && <span>Expreso: dejar para {p.expreso.cliente}{p.expreso.guia ? ` · guía ${p.expreso.guia}` : ''}</span>}<span>{p.direccion ?? 'Sin dirección: preguntale a Logística'}{p.detalle ? ` · ${p.detalle}` : ''}</span>
+                        <span className="ruta-quien"><strong>{p.nombre}</strong>{p.envios && p.envios.length > 1 ? <span>Despachar {p.envios.length} envíos: {p.envios.map((e) => e.cliente).join(', ')}</span>
+                          : p.expreso && <span>Expreso: despachar para {p.expreso.cliente}{p.expreso.guia ? ` · guía ${p.expreso.guia}` : ''}</span>}<span>{p.direccion ?? 'Sin dirección: preguntale a Logística'}{p.detalle ? ` · ${p.detalle}` : ''}</span>
                           {estado === 'fallo' && <em>{MOTIVOS.find((m) => m[0] === p.visita!.motivo)?.[1] ?? 'No se pudo'}{p.visita!.nota ? `: ${p.visita!.nota}` : ''}</em>}
                           {estado === 'salteada' && <em>La dejaste para después</em>}
-                          {hecha && !conFoto(p) && <em>Falta la foto del remito</em>}</span>
+                          {hecha && !conFoto(p) && <em>{p.envios?.length ? 'Falta la guía de algún envío' : 'Falta la foto del remito'}</em>}</span>
                         <span className="ruta-hora">{s.tramo.sinUbicar ? '—' : hhmm(s.llega)}{p.pactada && <small>{p.pactada}</small>}</span>
                       </button>
                       {/* Cómo llegar, sin abrir la parada: con la app que eligió; la primera vez, pregunta cuál. */}
@@ -293,6 +303,7 @@ export function RutaHoy({ enLinea, alEntregar }: { enLinea: boolean; alEntregar:
           const siguiente = [...r.paradas.slice(i + 1), ...r.paradas.slice(0, i)].find((x) => !hechaP(x) && x.visita?.resultado !== 'no_se_pudo') ?? null;
           return <PantallaParada key="parada" p={p} n={i + 1} total={r.paradas.length} llega={s.llega} sinUbicar={s.tramo.sinUbicar} tarde={s.tarde > 0} hecha={hechaP(p)} conFoto={conFoto(p)}
             enLinea={enLinea} app={app} siguiente={siguiente} alElegirApp={elegirApp} alMarcar={(...a) => marcar(p, ...a)} alEntregar={alEntregar} alVolver={cerrar}
+            envioListo={envioListo} alGuia={async (c, g) => { await guardarGuia(c, g); await traer(); }}
             alSiguiente={() => siguiente && abrir(siguiente.clave)} />;
         }
         return null;
@@ -340,11 +351,14 @@ function ElegirApp({ p, alElegir, alCerrar }: { p: ParadaChofer; alElegir: (k: A
 // botones. Se vuelve con la flecha o con el «atrás» del celular. Después de hacerla queda abierta (para la foto del remito)
 // y ofrece la siguiente.
 const QUE: Record<string, string> = { entrega: 'Entrega', retiro_proveedor: 'Retiro', retiro_impresor: 'Retiro', egreso: 'Egreso' };
-function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, enLinea, app, siguiente, alElegirApp, alMarcar, alEntregar, alVolver, alSiguiente }: {
+function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, enLinea, app, siguiente, alElegirApp, alMarcar, alEntregar, alVolver, alSiguiente, envioListo, alGuia }: {
   p: ParadaChofer; n: number; total: number; llega: number; sinUbicar: boolean; tarde: boolean; hecha: boolean; conFoto: boolean; enLinea: boolean; app: AppMapa | null;
   siguiente: ParadaChofer | null; alElegirApp: (k: AppMapa) => void; alMarcar: (resultado: 'hecho' | 'no_se_pudo' | 'salteada' | null, motivo?: string, nota?: string) => void;
   alEntregar: (parada?: string) => void; alVolver: () => void; alSiguiente: () => void;
+  envioListo: (e: EnvioChofer) => boolean; alGuia: (clave: string, guia: string) => Promise<void>;
 }) {
+  const envios = p.envios ?? [];
+  const faltan = envios.filter((e) => !envioListo(e)).length;
   const [paso, setPaso] = useState<'botones' | 'motivo'>('botones');
   const [motivo, setMotivo] = useState('');
   const [nota, setNota] = useState('');
@@ -362,12 +376,13 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
   function marcar(resultado: 'hecho' | 'no_se_pudo' | 'salteada' | null, m?: string, n2?: string) {
     // Hecha (una entrega, un retiro, un egreso, un encargo): directo a la foto del remito, que es obligatoria en todas. La
     // cámara se abre ya, en el mismo toque: si se espera a que conteste el servidor, el iPhone no la deja abrir.
-    if (resultado === 'hecho') alEntregar(p.clave);
+    // En un expreso las fotos (las guías) se sacan antes, desde cada envío.
+    if (resultado === 'hecho' && !envios.length) alEntregar(p.clave);
     alMarcar(resultado, m, n2);
     setPaso('botones');
   }
   const tipos = [...new Set([...p.movimientos.map((m) => QUE[m.tipo] ?? m.tipo), ...(encs.length ? ['Encargo'] : [])])];
-  const estado = hecha ? { t: conFoto ? 'Hecha' : 'Hecha · falta la foto del remito', c: conFoto ? 'bien' : 'mal' }
+  const estado = hecha ? { t: conFoto ? 'Hecha' : envios.length ? 'Hecha · falta la guía de algún envío' : 'Hecha · falta la foto del remito', c: conFoto ? 'bien' : 'mal' }
     : p.visita?.resultado === 'no_se_pudo' ? { t: `No se pudo: ${MOTIVOS.find((x) => x[0] === p.visita!.motivo)?.[1] ?? 'otro motivo'}${p.visita.nota ? ` (${p.visita.nota})` : ''}`, c: 'mal' }
     : p.visita?.resultado === 'salteada' ? { t: 'La dejaste para después', c: 'neutro' } : { t: 'Pendiente', c: 'acento' };
   const telefonos = [...new Set([p.lugar?.telefono, ...encs.map((e) => e.contacto)].map((t) => String(t ?? '').match(/(\+?\d[\d\s-]{6,}\d)/)?.[1]?.replace(/[\s-]/g, '')).filter((x): x is string => !!x))];
@@ -383,7 +398,8 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
           <span className={`parada-estado ${estado.c}`}>{estado.t}</span>
           <h2 id="parada-titulo">{p.nombre}</h2>
           {tipos.length > 0 && <p className="parada-tipos">{tipos.map((t) => <span key={t}>{t}</span>)}</p>}
-          {p.expreso && <p className="parada-expreso">Es un expreso: dejá la mercadería para <b>{p.expreso.cliente}</b>{p.expreso.guia ? ` · guía ${p.expreso.guia}` : ''}</p>}
+          {envios.length > 0 ? <p className="parada-expreso">Es un expreso: despachá {envios.length === 1 ? <>lo de <b>{envios[0].cliente}</b></> : <>{envios.length} envíos</>} y sacá la foto de cada guía.</p>
+            : p.expreso && <p className="parada-expreso">Es un expreso: dejá la mercadería para <b>{p.expreso.cliente}</b>{p.expreso.guia ? ` · guía ${p.expreso.guia}` : ''}</p>}
           <p className="parada-dir"><Icono nombre="lugar" tamano={22} /><span>{p.direccion ?? 'Sin dirección: preguntale a Logística'}{p.detalle && <><br /><b>{p.detalle}</b></>}</span></p>
           <p className={`parada-llega${tarde ? ' tarde' : ''}`}><Icono nombre="reloj" tamano={20} />
             <span>{sinUbicar ? 'Sin hora estimada' : <>Llegás cerca de las <b>{hhmm(llega)}</b></>}
@@ -396,6 +412,15 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
             </div>
           )}
         </section>
+
+        {envios.length > 0 && (
+          <section className="parada-seccion">
+            <h3>Envíos para despachar</h3>
+            <ul className="parada-envios">
+              {envios.map((e) => <EnvioFila key={e.clave} e={e} listo={envioListo(e)} enLinea={enLinea} alFoto={() => alEntregar(e.clave)} alGuia={(g) => alGuia(e.clave, g)} />)}
+            </ul>
+          </section>
+        )}
 
         <section className="parada-seccion">
           <h3>Qué hay que hacer</h3>
@@ -417,6 +442,13 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
           })}
         </section>
 
+        {encs.some((e) => e.adjuntos?.length) && (
+          <section className="parada-seccion">
+            <h3>Fotos y archivos</h3>
+            <AdjuntosChofer adjuntos={encs.flatMap((e) => e.adjuntos ?? [])} />
+          </section>
+        )}
+
         {(contacto || p.observaciones || p.lugar?.observaciones || p.notas?.length || encs.some((e) => e.contacto)) && (
           <section className="parada-seccion">
             <h3>En el lugar</h3>
@@ -429,7 +461,10 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
           </section>
         )}
 
-        {hecha && (conFoto
+        {hecha && envios.length > 0 ? (conFoto
+          ? <p className="parada-foto bien"><Icono nombre="bien" tamano={22} />Están las guías de todos los envíos.</p>
+          : <p className="ruta-sin-foto">Falta la guía de {faltan === 1 ? 'un envío' : `${faltan} envíos`}: sacale la foto arriba.</p>)
+        : hecha && (conFoto
           ? <p className="parada-foto bien"><Icono nombre="bien" tamano={22} />La foto del remito ya está.</p>
           : <p className="ruta-sin-foto">Falta la foto del remito. Es obligatoria: sin ella, la parada no queda completa.</p>)}
         {!enLinea && <p className="ruta-tarde">Sin señal no se puede marcar la parada.</p>}
@@ -450,14 +485,17 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
           <button type="submit" form={`motivo-${p.clave}`} className="boton principal" disabled={!motivo || !enLinea}>Avisar a Logística</button>
           <button type="button" className="boton chico" onClick={() => setPaso('botones')}>Volver</button>
         </>) : hecha || p.visita ? (<>
-          {hecha && <button type="button" className={conFoto ? 'boton chico' : 'boton principal'} onClick={() => alEntregar(p.clave)}><Icono nombre="camara" />{conFoto ? 'Sacar otra foto' : p.expreso ? 'Sacar la foto de la guía' : 'Sacar la foto del remito'}</button>}
+          {hecha && !envios.length && <button type="button" className={conFoto ? 'boton chico' : 'boton principal'} onClick={() => alEntregar(p.clave)}><Icono nombre="camara" />{conFoto ? 'Sacar otra foto' : p.expreso ? 'Sacar la foto de la guía' : 'Sacar la foto del remito'}</button>}
           {!hecha && <button type="button" className="boton principal" disabled={!enLinea} onClick={() => marcar('hecho')}>{esEntrega ? 'Ahora sí: entregué' : 'Ahora sí: listo'}</button>}
           <div className="parada-fila">
             <button type="button" className="boton chico" disabled={!enLinea} onClick={() => marcar(null)}>Deshacer</button>
             {siguiente && <button type="button" className="boton chico" onClick={alSiguiente}>Siguiente: {siguiente.nombre}</button>}
           </div>
         </>) : (<>
-          <button type="button" className="boton principal" disabled={!enLinea} onClick={() => marcar('hecho')}><Icono nombre="camara" />{p.expreso ? 'Dejé en el expreso: foto de la guía' : esEntrega ? 'Entregué: sacar foto del remito' : soloRetiros ? 'Retiré todo: sacar foto del remito' : 'Listo: sacar foto del remito'}</button>
+          {envios.length > 0 ? (
+            <button type="button" className="boton principal" disabled={!enLinea || faltan > 0} onClick={() => marcar('hecho')}>
+              {faltan ? `Falta la guía de ${faltan === 1 ? 'un envío' : `${faltan} envíos`}` : 'Despaché todo'}</button>
+          ) : <button type="button" className="boton principal" disabled={!enLinea} onClick={() => marcar('hecho')}><Icono nombre="camara" />{p.expreso ? 'Dejé en el expreso: foto de la guía' : esEntrega ? 'Entregué: sacar foto del remito' : soloRetiros ? 'Retiré todo: sacar foto del remito' : 'Listo: sacar foto del remito'}</button>}
           <div className="parada-fila">
             <button type="button" className="boton chico" disabled={!enLinea} onClick={() => setPaso('motivo')}>No se pudo</button>
             <button type="button" className="boton chico" disabled={!enLinea} onClick={() => marcar('salteada')}>Para después</button>
@@ -466,5 +504,90 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
       </footer>
     </div>,
     document.body,
+  );
+}
+
+// Las fotos y archivos de los encargos de la parada (idea de Lara del Buzón de ideas, 17/12/2026): la foto de lo que hay que
+// retirar, la OC, el plano. Se bajan con el link del chofer (no van en un <img> suelto). Una foto se agranda al tocarla;
+// un archivo se abre (PDF) o se descarga.
+function AdjuntosChofer({ adjuntos }: { adjuntos: AdjuntoChofer[] }) {
+  const [urls, setUrls] = useState<Record<number, string>>({});
+  const [grande, setGrande] = useState<AdjuntoChofer | null>(null);
+  const [error, setError] = useState('');
+  const ids = adjuntos.filter((a) => a.imagen).map((a) => a.id).join(',');
+  useEffect(() => {
+    let vivo = true;
+    const hechas: string[] = [];
+    for (const a of adjuntos.filter((x) => x.imagen)) {
+      archivoEncargo(a.id).then((b) => { const u = URL.createObjectURL(b); hechas.push(u); if (vivo) setUrls((m) => ({ ...m, [a.id]: u })); },
+        () => { if (vivo) setError('No se pudo bajar alguna foto. Probá de nuevo con señal.'); });
+    }
+    return () => { vivo = false; hechas.forEach((u) => URL.revokeObjectURL(u)); };
+  }, [ids]);   // eslint-disable-line react-hooks/exhaustive-deps
+  async function abrir(a: AdjuntoChofer) {
+    try {
+      const u = URL.createObjectURL(await archivoEncargo(a.id));
+      const link = document.createElement('a');
+      link.href = u; link.target = '_blank'; link.rel = 'noopener';
+      if (a.mime !== 'application/pdf') link.download = a.nombre;
+      document.body.appendChild(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(u), 60_000);
+    } catch { setError('No se pudo abrir el archivo. Probá de nuevo con señal.'); }
+  }
+  return (
+    <>
+      <div className="parada-adjuntos">
+        {adjuntos.filter((a) => a.imagen).map((a) => (
+          <button key={a.id} type="button" className="parada-adj-foto" onClick={() => setGrande(a)} aria-label={`Ver ${a.nombre}`} disabled={!urls[a.id]}>
+            {urls[a.id] ? <img src={urls[a.id]} alt={a.nombre} /> : <span>Bajando…</span>}
+          </button>
+        ))}
+      </div>
+      {adjuntos.filter((a) => !a.imagen).map((a) => (
+        <button key={a.id} type="button" className="boton chico parada-adj-archivo" onClick={() => void abrir(a)}><Icono nombre="clip" tamano={20} />{a.nombre}</button>
+      ))}
+      {error && <p className="ruta-tarde">{error}</p>}
+      {grande && urls[grande.id] && createPortal(
+        <div className="parada-adj-grande" role="dialog" aria-modal="true" aria-label={grande.nombre} onClick={() => setGrande(null)}>
+          <img src={urls[grande.id]} alt={grande.nombre} />
+          <button type="button" className="boton chico" onClick={() => setGrande(null)}>Cerrar</button>
+        </div>,
+        document.body,
+      )}
+    </>
+  );
+}
+
+// Un envío de un despacho en un expreso: el cliente, sus PDV y la guía. La foto de la guía se lee sola (remitos.ts); si
+// no se leyó o se leyó mal, el chofer escribe el número.
+function EnvioFila({ e, listo, enLinea, alFoto, alGuia }: { e: EnvioChofer; listo: boolean; enLinea: boolean; alFoto: () => void; alGuia: (guia: string) => Promise<void> }) {
+  const [editando, setEditando] = useState(false);
+  const [guia, setGuia] = useState(e.guia ?? '');
+  const [error, setError] = useState('');
+  const [ocupado, setOcupado] = useState(false);
+  useEffect(() => { if (!editando) setGuia(e.guia ?? ''); }, [e.guia, editando]);
+  async function guardar() {
+    setOcupado(true); setError('');
+    try { await alGuia(guia.trim()); setEditando(false); } catch (x) { setError(x instanceof SinSenal ? 'Sin señal: probá de nuevo cuando vuelva.' : 'No se pudo guardar. Revisá el número.'); }
+    setOcupado(false);
+  }
+  return (
+    <li className={listo ? 'listo' : ''}>
+      <div className="envio-quien"><strong>{e.cliente}</strong>{e.pdvs.length > 0 && <small>PDV {e.pdvs.join(', ')}</small>}
+        <span className={e.guia ? 'envio-guia bien' : 'envio-guia'}>{e.guia ? <>Guía <b>{e.guia}</b></> : e.fotos > 0 ? 'Leyendo la guía de la foto…' : 'Falta la foto de la guía'}</span></div>
+      {editando ? (
+        <form className="envio-editar" onSubmit={(x) => { x.preventDefault(); void guardar(); }}>
+          <input className="campo" value={guia} onChange={(x) => setGuia(x.target.value)} inputMode="text" autoComplete="off" placeholder="Número de guía" aria-label={`Número de guía de ${e.cliente}`} maxLength={40} autoFocus />
+          <button type="submit" className="boton chico principal" disabled={ocupado || !enLinea}>Guardar</button>
+          <button type="button" className="boton chico" onClick={() => setEditando(false)}>Cancelar</button>
+          {error && <p className="ruta-tarde">{error}</p>}
+        </form>
+      ) : (
+        <div className="envio-botones">
+          <button type="button" className={e.fotos > 0 ? 'boton chico' : 'boton chico principal'} onClick={alFoto}><Icono nombre="camara" />{e.fotos > 0 ? 'Otra foto' : 'Foto de la guía'}</button>
+          <button type="button" className="boton chico" disabled={!enLinea} onClick={() => setEditando(true)}>{e.guia ? 'Corregir número' : 'Escribir el número'}</button>
+        </div>
+      )}
+    </li>
   );
 }

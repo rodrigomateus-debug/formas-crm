@@ -1,4 +1,5 @@
 import { Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { Cargando } from './lib';
 
 // Desplegable del Design System de Formas (SelectField): el campo con el chevron y una lista propia, con el mismo aspecto
 // en todos los navegadores y en los tres temas, en lugar de la lista nativa del sistema operativo.
@@ -6,6 +7,12 @@ import { Children, Fragment, isValidElement, useEffect, useId, useLayoutEffect, 
 // Con más de 10 opciones aparece un buscador arriba de la lista (en el celular no toma el foco solo, para no tapar la lista con el teclado).
 // Con `placeholder`, un valor que no está entre las opciones muestra ese texto en lugar de la primera opción: sirve para
 // un desplegable que es una acción («Pasar a…») o que todavía no tiene nada elegido.
+// Con `onCrear`, lo que se escribe en el buscador y no está en la lista se ofrece al final («+ Agregar «…»»), como los
+// desplegables de ClickUp (proveedores de Producción, pedido del 10/12/2026). El buscador aparece aunque sean pocas.
+// Con `sugerir`, si lo escrito no encuentra ninguna opción, se buscan otras cosas para elegir antes de agregar algo nuevo
+// (pedido de Rodrigo del 17/12/2026: un proveedor nuevo primero se busca entre las empresas ya cargadas, aunque sean
+// clientes, para no duplicarlas). Elegir una llama a `onSugerencia`.
+export interface Sugerencia { id: string | number; label: ReactNode; sub?: ReactNode }
 
 type ChangeEvent = { target: { value: string } };
 interface Opt { value: string; label: ReactNode; text: string; disabled: boolean; group?: string }
@@ -67,11 +74,16 @@ export function useFloating(anchor: RefObject<HTMLElement | null>, pop: RefObjec
   return { style, place };
 }
 
-export function Select({ value, onChange, children, className = 'input', style, disabled, autoFocus, title, id, placeholder, onCerrar, ...aria }: {
+export function Select({ value, onChange, children, className = 'input', style, disabled, autoFocus, title, id, placeholder, onCerrar, onCrear, crearLabel = 'Agregar', sugerir, sugerirTitulo, onSugerencia, ...aria }: {
   value?: string | number | null; onChange?: (e: ChangeEvent) => void; children?: ReactNode; className?: string; style?: CSSProperties;
   disabled?: boolean; autoFocus?: boolean; title?: string; id?: string; placeholder?: string; 'aria-label'?: string;
   /** Al cerrarse la lista, se haya elegido algo o no (la edición en el lugar se cierra si no cambió nada). */
   onCerrar?: () => void;
+  /** Agregar a la lista lo escrito en el buscador (no está entre las opciones). */
+  onCrear?: (texto: string) => void; crearLabel?: string;
+  /** Cuando lo escrito no encuentra ninguna opción: otras cosas para elegir (se piden con una pausa al tipear). */
+  sugerir?: (texto: string) => Promise<Sugerencia[]>; sugerirTitulo?: string;
+  onSugerencia?: (s: Sugerencia, texto: string) => void;
 }) {
   const opts = useMemo(() => { const o: Opt[] = []; collect(children, o); return o; }, [children]);
   const v = value == null ? '' : String(value);
@@ -85,7 +97,7 @@ export function Select({ value, onChange, children, className = 'input', style, 
   const search = useRef<HTMLInputElement>(null);
   const typed = useRef({ s: '', t: 0 });
   const listId = useId();
-  const withSearch = opts.length > 10;
+  const withSearch = opts.length > 10 || !!onCrear;
   const close = (focus = true) => { setOpen(false); setQ(''); if (focus) btn.current?.focus(); onCerrar?.(); };
   const { style: popStyle, place } = useFloating(btn, pop, open, () => close(false));
 
@@ -127,6 +139,21 @@ export function Select({ value, onChange, children, className = 'input', style, 
     else if (bottom > list.scrollTop + list.clientHeight) list.scrollTop = bottom - list.clientHeight + 4;
   }, [active, open, popStyle.maxHeight]);
   useEffect(() => { if (open && !shown.some((s) => s.i === active)) setActive(shown.find((s) => !s.o.disabled)?.i ?? -1); }, [shown]);
+  // Lo escrito, si se puede agregar: no está igual (sin tildes ni mayúsculas) entre las opciones.
+  const nuevo = onCrear && q.trim() && !opts.some((o) => norm(o.text.trim()) === norm(q.trim())) ? q.trim().replace(/\s+/g, ' ') : '';
+  const crear = () => { if (!nuevo) return; close(); onCrear?.(nuevo); };
+  // Sugerencias: solo si lo escrito (2 letras o más) no encuentra ninguna opción.
+  const [sug, setSug] = useState<{ q: string; items: Sugerencia[] } | null>(null);
+  const buscarSug = !!sugerir && open && !shown.length && q.trim().length >= 2 ? q.trim() : '';
+  useEffect(() => {
+    if (!buscarSug) { setSug(null); return; }
+    let vivo = true;
+    const t = window.setTimeout(() => { sugerir!(buscarSug).then((items) => { if (vivo) setSug({ q: buscarSug, items }); }).catch(() => { if (vivo) setSug({ q: buscarSug, items: [] }); }); }, 250);
+    return () => { vivo = false; window.clearTimeout(t); };
+  }, [buscarSug]);
+  const sugs = sug && sug.q === buscarSug ? sug.items : [];
+  const buscandoSug = !!buscarSug && (!sug || sug.q !== buscarSug);
+  const elegirSug = (x: Sugerencia) => { const texto = q.trim(); close(); onSugerencia?.(x, texto); };
 
   const pick = (o: Opt) => {
     if (o.disabled) return;
@@ -163,7 +190,7 @@ export function Select({ value, onChange, children, className = 'input', style, 
       case 'PageUp': e.preventDefault(); move(-8); break;
       case 'Home': if (!withSearch) { e.preventDefault(); move(-Infinity); } break;
       case 'End': if (!withSearch) { e.preventDefault(); move(Infinity); } break;
-      case 'Enter': { e.preventDefault(); const o = opts[active]; if (o && shown.some((s) => s.i === active)) pick(o); break; }
+      case 'Enter': { e.preventDefault(); const o = opts[active]; if (o && shown.some((s) => s.i === active)) pick(o); else if (sugs.length) elegirSug(sugs[0]); else if (!buscandoSug) crear(); break; }
       case 'Escape': e.preventDefault(); e.stopPropagation(); e.nativeEvent.stopImmediatePropagation(); close(); break;
       case 'Tab': close(false); break;
       default:
@@ -214,7 +241,21 @@ export function Select({ value, onChange, children, className = 'input', style, 
                 </Fragment>
               );
             })}
-            {!shown.length && <div className="select-empty">Sin resultados para «{q}»</div>}
+            {!shown.length && !nuevo && !sugs.length && !buscandoSug && <div className="select-empty">Sin resultados para «{q}»</div>}
+            {buscandoSug && <div className="select-empty"><Cargando chico texto="Buscando…" /></div>}
+            {sugs.length > 0 && <div className="select-grp" role="presentation">{sugerirTitulo ?? 'Otras opciones'}</div>}
+            {sugs.map((x, i) => (
+              <div key={x.id} role="option" aria-selected={false} className={`select-opt select-sug${i === 0 ? ' act' : ''}`}
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); elegirSug(x); }}>
+                <span className="select-text">{x.label}{x.sub && <span className="select-sub">{x.sub}</span>}</span>
+              </div>
+            ))}
+            {nuevo && !buscandoSug && (
+              <div role="option" aria-selected={false} className={`select-opt select-crear${!shown.length && !sugs.length ? ' act' : ''}`}
+                onClick={(e) => { e.preventDefault(); e.stopPropagation(); crear(); }}>
+                <span className="select-text">+ {crearLabel} «{nuevo}»{sugs.length ? ' (nueva)' : ''}</span>
+              </div>
+            )}
           </div>
         </div>
       )}

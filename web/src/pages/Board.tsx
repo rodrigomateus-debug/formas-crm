@@ -2,7 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'reac
 import { BotonColapsar } from '../vistaControles';
 import { Link } from 'react-router-dom';
 import {
-  http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtDate, fmtRelative, recordUrl, userName, Icon, Cargando, missingFor, faltaDato, formatValue, propOf, safeUrl, ACTIVITY_LABEL, TagChips,
+  http, qs, useMeta, useToast, useAsync, olvidarMemoria, fmtMoney, fmtDate, fmtRelative, recordUrl, userName, Icon, Cargando, AvisoError, missingFor, faltaDato, formatValue, propOf, safeUrl, ACTIVITY_LABEL, TagChips,
   type Activity, type CrmRecord, type Stage, type Pipeline, type Property, type Filter,
 } from '../lib';
 import { ChatDarwin, ChatWhatsApp, Modal, PropertyInput, UserAvatar, telDeDarwin } from '../components';
@@ -75,12 +75,12 @@ export function SortPick({ type, sort, dir, onSort }: { type: 'deal' | 'contact'
 }
 
 // Tablero de negocios por pipeline: arrastrar una tarjeta a otra columna cambia la etapa.
-export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools, search, onSearch, openId, onOpen, reloadKey, selected, onSelect, onTotal, onCreate, vacias = false, onVacias, closedDays = 90 }: {
+export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools, search, onSearch, openId, onOpen, reloadKey, selected, onSelect, onTotal, onResumen, onCreate, vacias = false, onVacias, closedDays = 0 }: {
   vacias?: boolean; onVacias?: (v: boolean) => void;
   pipelineId: string; q: string; groups?: Filter[][]; sort?: string; dir?: 'asc' | 'desc'; onSort: (sort: string, dir: 'asc' | 'desc') => void;
   tools?: ReactNode; search: string; onSearch: (s: string) => void; closedDays?: number;
   openId?: number | null; onOpen?: (id: number, compose?: Activity['type']) => void; reloadKey?: number;
-  selected?: Set<number>; onSelect?: (id: number) => void; onTotal?: (n: number) => void; onCreate?: (defaults: Record<string, unknown>) => void;
+  selected?: Set<number>; onSelect?: (id: number) => void; onTotal?: (n: number) => void; onResumen?: (r: ReactNode) => void; onCreate?: (defaults: Record<string, unknown>) => void;
 }) {
   const { meta } = useMeta();
   const toast = useToast();
@@ -99,9 +99,17 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
   // Las tarjetas no se vuelven a dibujar si no cambiaron: lo que hacen al tocarlas lo leen de acá.
   const acciones = useRef<CardActions>({});
   acciones.current = { onOpen, onSelect, setDragId };
-  useEffect(() => { if (board.data) setCols(board.data.columns); }, [board.data]);
+  // Cada respuesta del tablero es una versión nueva: una página de «Cargar más» que llega tarde no se suma a otra consulta.
+  const version = useRef(0);
+  useEffect(() => { version.current++; setLoadingMore(null); if (board.data) setCols(board.data.columns); }, [board.data]);
   const sum = cols.reduce((a, c) => ({ n: a.n + c.total, amount: a.amount + c.amount, weighted: a.weighted + c.weighted }), { n: 0, amount: 0, weighted: 0 });
   useEffect(() => { if (board.data) onTotal?.(sum.n); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [sum.n, board.data]);
+  // Total y ponderado, en la barra de abajo al lado de cuántos negocios hay: un solo lugar (pedido de Rodrigo del 10/12/2026).
+  useEffect(() => {
+    if (board.data) onResumen?.(<><span className="sep">·</span>Total <b className="num">{fmtMoney(sum.amount) || '$ 0'}</b><span className="sep">·</span>Ponderado <b className="num">{fmtMoney(sum.weighted) || '$ 0'}</b></>);
+    /* eslint-disable-next-line react-hooks/exhaustive-deps */
+  }, [sum.amount, sum.weighted, board.data]);
+  useEffect(() => () => onResumen?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const move = async (dealId: number, stage: Stage, extra: Record<string, unknown> = {}) => {
     const from = cols.find((c) => c.deals.some((d) => d.id === dealId));
@@ -121,7 +129,7 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
       await http('PATCH', `/records/deal/${dealId}`, { props: { dealstage: stage.id, ...extra } });
       olvidarMemoria('/board');
       toast(`«${deal.name}» pasó a ${stage.label}`);
-      siGano(from.stage, stage, { nombre: deal.name, monto: deal.props.amount, moneda: deal.props.deal_currency_code, duenio: deal.props.owner_id });
+      siGano(from.stage, stage, deal, extra);
     } catch (e) {
       const missing = (e as Error & { data?: { missing?: string[] } }).data?.missing;
       if (missing?.length) setAsk({ deal, stage, missing }); else toast((e as Error).message, true);
@@ -131,11 +139,14 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
 
   // «Cargar más»: las siguientes tarjetas de esa columna, con el mismo filtro y orden.
   const loadMore = async (c: Column) => {
+    const pedido = version.current;
     setLoadingMore(c.stage.id);
     try {
       const r = await http<{ deals: Card[] }>('GET', `/board${qs({ ...params, stage: c.stage.id, offset: c.deals.length })}`);
+      if (version.current !== pedido) return;
       setCols((cs) => cs.map((x) => (x.stage.id === c.stage.id ? { ...x, deals: [...x.deals, ...r.deals.filter((d) => !x.deals.some((y) => y.id === d.id))] } : x)));
-    } catch (e) { toast((e as Error).message, true); } finally { setLoadingMore(null); }
+    } catch (e) { if (version.current === pedido) toast((e as Error).message, true); }
+    finally { if (version.current === pedido) setLoadingMore(null); }
   };
 
   const drop = (c: Column) => ({
@@ -146,26 +157,24 @@ export default function Board({ pipelineId, q, groups, sort, dir, onSort, tools,
 
   return (
     <>
-      {/* Filtros arriba; los controles de vista (ordenar, colapsar) y los totales, en su propia fila. «Cerrados: N días» va
+      {/* Filtros arriba; los controles de vista (ordenar, colapsar) y el buscador, en su propia fila (los totales, en la barra de abajo). «Cerrados: N días» va
           con los filtros, en el lugar de «ver terminados» (lo arma ObjectIndex). */}
       <div className="toolbar">
-        <div className="search"><Icon name="search" /><input className="input" placeholder="Buscar negocios…" aria-label="Buscar" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
         {tools}
       </div>
       <div className="toolbar vista">
         <SortPick type="deal" sort={sort} dir={dir} onSort={onSort} />
         <BotonVacias value={vacias} onChange={onVacias} />
-        <span className="board-sum">
-          <b className="num">{sum.n.toLocaleString('es-AR')}</b> {sum.n === 1 ? 'negocio' : 'negocios'}
-          <span className="sep">·</span>Total <b className="num">{fmtMoney(sum.amount) || '$ 0'}</b>
-          <span className="sep">·</span>Ponderado <b className="num">{fmtMoney(sum.weighted) || '$ 0'}</b>
-        </span>
+        <div className="search a-la-derecha"><Icon name="search" /><input className="input" placeholder="Buscar negocios…" aria-label="Buscar" value={search} onChange={(e) => onSearch(e.target.value)} /></div>
       </div>
+      {board.error && <AvisoError mensaje={board.error} reintentar={board.reload} />}
       <div className={`board${!board.data || board.fresh ? '' : ' cargando'}`} aria-busy={board.loading}>
         {!board.data && !board.error && <Cargando />}
         {cols.map((c) => (colapso.cerrada(c.stage.id, c.total) ? (
           <div key={c.stage.id} className={`col collapsed${over === c.stage.id ? ' over' : ''}`} {...drop(c)} onClick={() => colapso.alternar(c.stage.id, c.total)}
-            title={`${c.stage.label}: ${c.total} · ${fmtMoney(c.amount) || '$ 0'}. Clic para mostrar.`} role="button" aria-label={`Mostrar la columna ${c.stage.label}`}>
+            title={`${c.stage.label}: ${c.total} · ${fmtMoney(c.amount) || '$ 0'}. Clic para mostrar.`} role="button" tabIndex={0}
+            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.currentTarget.click(); } }}
+            aria-label={`Mostrar la columna ${c.stage.label}`}>
             <Icon name="chevron" size={14} />
             <span className="n num">{c.total}</span>
             <span className="vlabel">{c.stage.label}</span>
@@ -295,9 +304,11 @@ export function StageProps({ deal, stage, missing, onClose, onSave }: { deal: Cr
       <button className="btn primary" disabled={!ready} onClick={guardar}>{soloOpcionales && props.every((p) => faltaDato(p.name, vals[p.name])) ? 'Seguir sin cargarlo' : 'Guardar'}</button>
     </>}>
       <p className="muted small" style={{ margin: 0 }}>{soloOpcionales ? `Al pasar a «${stage.label}», si ya lo tenés:` : `Para pasar a «${stage.label}» hay que completar:`}</p>
-      {props.map((p, i) => (
-        <label key={p.name} className="field">{p.label}{opcional(p) ? <span className="muted small"> (opcional){p.description ? ` · ${p.description}` : ''}</span> : ' *'}<PropertyInput prop={p} type="deal" value={vals[p.name]} onChange={(v) => setVals((x) => ({ ...x, [p.name]: v }))} autoFocus={i === 0} /></label>
-      ))}
+      {props.map((p, i) => {
+        // La selección múltiple son casillas con su propio texto: dentro de un <label> tocar el título marcaba la primera.
+        const Campo = p.type === 'multienum' ? 'div' : 'label';
+        return <Campo key={p.name} className="field">{p.label}{opcional(p) ? <span className="muted small"> (opcional){p.description ? ` · ${p.description}` : ''}</span> : ' *'}<PropertyInput prop={p} type="deal" value={vals[p.name]} onChange={(v) => setVals((x) => ({ ...x, [p.name]: v }))} autoFocus={i === 0} registroId={deal.id} /></Campo>;
+      })}
       {lost && detail && !missing.includes('closed_lost_reason') && (
         <label className="field">{detail.label}<PropertyInput prop={detail} type="deal" value={vals.closed_lost_reason} onChange={(v) => setVals((x) => ({ ...x, closed_lost_reason: v }))} /></label>
       )}

@@ -1,23 +1,37 @@
+import { ChipGenerico, type TipoGenerico } from '../genericos';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { EncargosCard } from './Recorridos';
 import { juntarTalles, productosParaElegir, textoTalles } from '../talles';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
-  http, qs, useMeta, esVentas, esMarketing, esOperaciones, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtMoney, cobroPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor
+  http, qs, useMeta, SIN_CREAR_PEDIDOS, esVentas, esMarketing, esOperaciones, soloLogistica, tienePerfil, useToast, useAsync, useDebounced, typeFromPath, OBJECTS, propsOf, propOf, formatValue, recordUrl, stageOf, fmtDate, fmtHaceDias, fmtFechaCorta, fmtMoney, cobroPedido, facturacionPedido, Icon, ACTIVITY_LABEL, safeUrl, TagChips, type Activity, type CrmRecord, type ObjectType, type Property, missingFor, type Stage, whatsappUrl, Cargando, KEY_PROPS, keyPropsFor,
+  soloMira, puedeIntentarBorrar,
 } from '../lib';
-import { Avatar, EditarEnLinea, alEsc, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
+import { MarcasRelacion, esProveedor, marcasDe } from '../relacionMarcas';
+import { MostrarOcultar } from '../botones';
+import { AnterioresFicha, PROP_ANTERIORES } from '../propietariosAnteriores';
+import { BotonSincronizar, UltimaSincro } from '../SincronizarPedido';
+import { Avatar, EditarEnLinea, alEsc, useCierreAlta, ChatDarwin, ChatWhatsApp, telDeDarwin, CreateRecord, Drawer, EstadoCliente, EtapaPedido, Modal, EstadoClickup, PersonaProd, TallesProducto, PropertyInput, QuienProduce, MultiPick, RecordPicker, StageSelect, toLocalInput, UserChip, userOption, ValorEditable, NombreEditable, WhatsAppLink, type PersonaProduccion, type OcRef } from '../components';
 import { StageProps } from './Board';
 import { LogoProducto, LogosCard, useLogos } from './Logos';
+import { MarketingCard } from './EmailMarketing';
+import { Boceteador, useBoceteadorDeLink, usePuedeBocetear, type AbrirBoceteador } from './Boceteador';
 import { AvisoSubida, BocetoChips, BocetosNegocioCard, BocetoVisor, BotonArchivos, claveEmpresas, SoltarBocetos, useBocetos, useSubirBocetos, type Boceto, type ProductoRef } from './Bocetos';
 import { useCambioArchivos } from './CargarAdjunto';
 import { Select, useFloating } from '../Select';
+import { MenuMas, type AccionMas } from '../MenuMas';
+import { BotonNp, ChipNpProducto, ModalNp, useNp } from './NpProveedor';
 import { RemitosCard } from './Remitos';
+import { NcDePedido } from './NoConformidades';
+import { MuestrasCard } from './RecorridosMuestras';
+import { FacturacionCard, FaltaPdf, type EstadoPdf, useFacturaPendiente } from './Facturacion';
 import { VisitantesCard } from './Documentos';
 import { ConsultasCard } from './Consultas';
 import { ConversacionPanel, useNoLeidosDe } from './Conversacion';
 import { TareaPanel } from '../TareaPanel';
 import { NotasDelProducto, useCambioNotas, type ResumenNotas } from '../notasProducto';
 import { siFestejaPedido, siGano } from '../Chispin';
-import { limpiarMail, trozosMail } from '../mail';
+import { MailActividad } from '../MailActividad';
 
 type Assoc = Record<ObjectType, Array<CrmRecord & { label: string | null; primary: boolean }>>;
 interface Loaded { record: CrmRecord; associations: Assoc; redirect?: number; produccion?: { asignados: PersonaProduccion[]; listos: number; total: number };
@@ -40,8 +54,11 @@ export default function RecordPage() {
     type === 'company' ? `/grupos/empresa/${id}` : undefined);
   const [tlKey, setTlKey] = useState(0);
   // Perfil Ventas: sin Producción (los remitos de sus pedidos sí, solo para ver y bajar).
-  const ventas = esVentas(useMeta().meta.me);
+  const { me: yo, real_user } = useMeta().meta;
+  const ventas = esVentas(yo);
+  const operaciones = esOperaciones(yo);
   const [peek, setPeek] = useState<{ type: ObjectType; id: number } | null>(null);
+  const facturaPendiente = useFacturaPendiente(type === 'order' ? Number(id) : null, data.data?.record?.props.factura_numero);
   useEffect(() => { if (data.data?.redirect) navigate(recordUrl(type, data.data.redirect), { replace: true }); }, [data.data, navigate, type]);
   if (data.error) return <div className="content"><div className="empty plain">{data.error} <Link to={`/${objectPath}`}>Volver</Link></div></div>;
   if (!data.data?.record) return <div className="content"><Cargando /></div>;
@@ -52,8 +69,12 @@ export default function RecordPage() {
       <div className="record">
         <aside className="left"><LeftPanel type={type} record={record} associations={associations} onChange={refresh} produccion={data.data.produccion} soloVer={data.data.solo_ver} /></aside>
         <section className="center">
-          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. <RestoreButton type={type} id={record.id} onDone={refresh} /></div>}
+          {record.archived && <div className="panel panel-body" style={{ marginBottom: 12, background: 'var(--warn-soft)' }}>Este registro está borrado. {!real_user && puedeIntentarBorrar(yo, type, record) && <RestoreButton type={type} id={record.id} onDone={refresh} />}</div>}
           {type === 'deal' && <StageBar record={record} onChange={refresh} />}
+          {/* En pantallas angostas (menos de 1200 px) la columna derecha baja al final de la página, debajo de toda la
+              historia, y el recuadro de Facturación no se veía (07/12/2026: a una admin con notebook no le aparecía
+              «Facturar»). Ahí va arriba del centro; en pantallas anchas sigue en la columna derecha. */}
+          {type === 'order' && <div className="solo-angosto" style={{ marginBottom: 16 }}><FacturacionCard record={record} /></div>}
           {type === 'order' || type === 'deal'
             ? <CentroConConversacion type={type} record={record}>
               <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />
@@ -61,15 +82,27 @@ export default function RecordPage() {
             : <Timeline key={tlKey} type={type} record={record} associations={associations} onChange={refresh} />}
         </section>
         <aside className="right">
+          {/* Facturación va primero hasta que el pedido tenga la factura adjunta; después, en su lugar de siempre. */}
+          {type === 'order' && facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
           {type === 'company' && <ComprasCard record={record} grupo={grupoRes.data?.grupo ?? null} />}
           {(type === 'contact' || type === 'company') && <ConsultasCard type={type} id={record.id} />}
+          {/* Email marketing (marketing.ts): si puede recibir, con qué permiso, o si se dio de baja. No en Producción ni Logística. */}
+          {type === 'contact' && !operaciones && <MarketingCard contactId={record.id} />}
           {type === 'company' && <LogosCard companyId={record.id} />}
-          {!ventas && type === 'company' && record.props.tipo_de_relacion === 'proveedor' && <ProduccionProveedorCard companyId={record.id} />}
+          {!ventas && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
           {type === 'deal' && <FacturarCard record={record} />}
           {type === 'deal' && <BocetosNegocioCard dealId={record.id} empresas={claveEmpresas(associations)} />}
+          {/* Muestras atadas (RecorridosMuestras.tsx): solo si hay alguna que la persona ve. */}
+          {(type === 'company' || type === 'deal') && !esMarketing(yo) && <MuestrasCard tipo={type} id={record.id} />}
+          {/* Encargos al recorrido atados a este negocio o pedido (Recorridos.tsx): verlos y pedir uno nuevo ya atado. */}
+          {(type === 'deal' || type === 'order') && !esMarketing(yo) && <EncargosCard tipo={type} record={record} />}
+          {type === 'order' && <PagoFinnegansCard record={record} onChange={refresh} />}
           {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={record.id} clave={claveEmpresas(associations)} onCambio={refresh} />}
           {type === 'order' && <ProductsCard recordId={record.id} max={5} empresas={claveEmpresas(associations)} />}
+          {type === 'order' && !facturaPendiente && <div className="solo-ancho"><FacturacionCard record={record} /></div>}
           {type === 'order' && <RemitosCard record={record} onChange={refresh} />}
+          {/* No conformidades del pedido y «Reportar un problema» (NoConformidades.tsx). Marketing no las tiene. */}
+          {type === 'order' && !esMarketing(yo) && <NcDePedido recordId={record.id} nombre={record.name} />}
           {type === 'order' && <FilesCard recordId={record.id} />}
           {RELATED[type].map((t) => (type === 'company' && t === 'company'
             ? <GrupoCard key={t} record={record} vista={grupoRes.data ?? null} onChange={refresh} onPeek={(pt, pid) => setPeek({ type: pt, id: pid })} />
@@ -216,7 +249,10 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
   return (
     <>
       <div className="rec-head">
-        <div className="crumb"><Link to={`/${OBJECTS[type].path}`}>← {OBJECTS[type].plural}</Link></div>
+        {/* Solo Logística no tiene la lista de pedidos (soloLogistica): vuelve al Cronograma, de donde los abre. */}
+        <div className="crumb">{type === 'order' && soloLogistica(meta.me)
+          ? <Link to="/cronograma">← Cronograma</Link>
+          : <Link to={`/${OBJECTS[type].path}`}>← {OBJECTS[type].plural}</Link>}</div>
         <div className="title"><Avatar name={record.name} type={type} size="lg" domain={record.props.domain} email={record.props.email} />
           <div className="grow"><NombreEditable type={type} record={record} onSaved={onChange} edit={editNombre} onEdit={setEditNombre} />
             {type === 'deal'
@@ -225,26 +261,33 @@ function LeftPanel({ type, record, associations, onChange, produccion, soloVer }
             {/* Pedidos: la etapa y quién lo tiene en producción, igual que en la vista previa y en la tarjeta del tablero. */}
             {type === 'order' && (record.props.hs_pipeline_stage || produccion) && (
               <div className="rec-prod">
-                {record.props.hs_pipeline_stage && <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage)} />}
+                {record.props.hs_pipeline_stage && <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} />}
                 {produccion && <QuienProduce {...produccion} />}
               </div>
             )}
+            {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} />}
             <TagChips meta={meta} ids={record.tags} />
             {soloVer && <div className="rec-solo-ver small" title={`Lo ves por tu permiso para ver lo de otras personas (o porque está asociado a lo tuyo). Lo cambia${soloVer.de ? ` ${soloVer.de}` : ' quien lo tiene'} o un administrador.`}>
               <Icon name="eye" size={13} />Solo para ver{soloVer.de ? ` · es de ${soloVer.de}` : ''}</div>}</div>
           <RecordMenu items={[
-            ...(meta.me.role !== 'viewer' ? [{ label: 'Cambiar nombre', icon: 'edit', onClick: () => setEditNombre(true) }] : []),
-            { label: 'Combinar con otro…', icon: 'merge', onClick: () => setMerge(true) },
-            ...(type === 'deal' && meta.me.role !== 'viewer' ? [{
+            ...(!soloMira(meta) ? [{ label: 'Cambiar nombre', icon: 'edit', onClick: () => setEditNombre(true) },
+              { label: 'Combinar con otro…', icon: 'merge', onClick: () => setMerge(true) }] : []),
+            ...(type === 'deal' && !soloMira(meta) ? [{
               label: 'Clonar', icon: 'plus', title: 'Crea una copia con los mismos datos y asociaciones, en la primera etapa', onClick: async () => {
                 try { const r = await http<CrmRecord>('POST', `/records/deal/${record.id}/clone`); toast('Negocio clonado'); navigate(recordUrl('deal', r.id)); }
                 catch (e) { toast((e as Error).message, true); }
               },
             }] : []),
-            ...(['admin', 'manager'].includes(meta.me.role) && !record.archived ? [{
+            // Borrar: admin y manager, cualquiera; el resto, los negocios y pedidos que creó (borrarPropios.ts). Si el pedido ya
+            // tiene factura, PDV en Producción o datos de Finnegans, se avisa por qué no y qué hacer en vez de borrar.
+            ...(!meta.real_user && puedeIntentarBorrar(meta.me, type, record) && !record.archived ? [{
               label: 'Borrar', icon: 'trash', danger: true, onClick: async () => {
-                if (!confirm(`¿Borrar «${record.name}»? Se puede restaurar.`)) return;
-                await http('DELETE', `/records/${type}/${record.id}`); toast('Borrado'); navigate(`/${OBJECTS[type].path}`);
+                try {
+                  const p = await http<{ puede: boolean; motivo: string | null }>('GET', `/records/${type}/${record.id}/puede-borrar`);
+                  if (!p.puede) { alert(p.motivo ?? 'No se puede borrar.'); return; }
+                  if (!confirm(`¿Borrar «${record.name}»? Se puede restaurar.`)) return;
+                  await http('DELETE', `/records/${type}/${record.id}`); toast('Borrado'); navigate(`/${OBJECTS[type].path}`);
+                } catch (e) { toast((e as Error).message, true); }
               },
             }] : []),
           ]} /></div>
@@ -305,19 +348,20 @@ function PropRow({ type, prop, record, onSave, onHistory }: { type: ObjectType; 
         <EditarEnLinea guardando={saving} multilinea={prop.type === 'text' || prop.type === 'multienum'} sinConfirmar={instant}
           sucio={String(val ?? '') !== String(record.props[prop.name] ?? '')}
           onGuardar={() => guardar(val)} onCancelar={() => { setVal(record.props[prop.name]); setEdit(false); }}>
-          <PropertyInput prop={prop} type={type} value={val} onChange={(v) => { setVal(v); if (instant) void guardar(v); }} onCerrar={instant ? alCerrarLista : undefined} autoFocus />
+          <PropertyInput prop={prop} type={type} value={val} onChange={(v) => { setVal(v); if (instant) void guardar(v); }} onCerrar={instant ? alCerrarLista : undefined} autoFocus registro={record.props} registroId={record.id} />
         </EditarEnLinea>
       </div>
     );
   }
   return (
     <div className={`prop${ro ? ' ro' : ''}`} onClick={() => !ro && (setVal(record.props[prop.name]), setEdit(true))} title={prop.description || undefined}>
-      <div className="k">{prop.label}<button className="hist btn ghost sm" style={{ height: 18, padding: '0 4px' }} onClick={(e) => { e.stopPropagation(); onHistory(prop.name); }}>Historial</button></div>
+      <div className="k">{prop.label}<button className="hist btn ghost sm" style={{ height: 18, padding: '0 4px' }} onClick={(e) => { e.stopPropagation(); onHistory(prop.name === PROP_ANTERIORES ? 'owner_id' : prop.name); }}>Historial</button></div>
       <div className={`v${shown ? '' : ' blank'}`}>
         {shown && prop.type === 'url' && safeUrl(record.props[prop.name]) ? <a href={safeUrl(record.props[prop.name])} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>{shown}</a>
           : shown && prop.type === 'email' ? <a href={`mailto:${shown}`} onClick={(e) => e.stopPropagation()}>{shown}</a>
           : shown && prop.type === 'phone' ? <WhatsAppLink phone={record.props[prop.name]}>{shown}</WhatsAppLink>
             : shown && type === 'order' && prop.name === 'hs_pipeline_stage' ? <EtapaPedido value={record.props[prop.name]} label={shown} />
+              : (type === 'contact' || type === 'company') && prop.name === PROP_ANTERIORES ? <AnterioresFicha type={type} id={record.id} value={record.props[prop.name]} />
               : shown && prop.type === 'owner' ? <UserChip id={record.props[prop.name]} />
                 : shown || '—'}
       </div>
@@ -408,7 +452,7 @@ function StageBar({ record, onChange }: { record: CrmRecord; onChange: () => voi
     if (missing.length) { setAsk({ stage, missing }); return; }
     try {
       await http('PATCH', `/records/deal/${record.id}`, { props: { dealstage: stage.id, ...extra } }); toast('Etapa actualizada'); onChange();
-      siGano(cur, stage, { nombre: record.name, monto: record.props.amount, moneda: record.props.deal_currency_code, duenio: record.props.owner_id });
+      siGano(cur, stage, record, extra);
     }
     catch (e) {
       const m = (e as Error & { data?: { missing?: string[] } }).data?.missing;
@@ -500,7 +544,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
           {(['note', 'email', 'call', 'task', 'meeting', 'whatsapp'] as const).map((t) => <button key={t} className="btn sm" onClick={() => setCompose(t)}><Icon name={t} size={14} />{ACTIVITY_LABEL[t]}</button>)}
         </div>
       )}
-      {tl.loading && !tl.data && <div className="muted">Cargando actividad…</div>}
+      {tl.loading && !tl.data && <Cargando chico texto="Cargando actividad…" />}
       {!tl.loading && !items.length && <div className="empty panel">{dsearch || owner ? 'Nada coincide con la búsqueda.' : 'Todavía no hay actividad registrada.'}</div>}
       {items.map((it) => {
         const day = it.at === 'ZZZZ' ? 'Fijadas' : it.at === '9999' ? 'Pendientes' : new Date(it.at).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -515,7 +559,7 @@ function Timeline({ type, record, associations, onChange }: { type: ObjectType; 
             <div key={`c${c.changed_at}${c.prop}`}>{head}
               <div className="tl-change">
                 <time className="tl-hora" dateTime={c.changed_at}>{new Date(c.changed_at).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false })}</time>
-                <span>{CHANGE_LABEL[c.prop] ?? c.prop}: {c.old_value != null && c.prop !== 'merged' ? `${val(c.old_value)} → ` : ''}<b>{c.prop === 'merged' ? c.new_value : val(c.new_value)}</b>
+                <span>{(type === 'order' && c.prop === 'owner_id' ? 'Comercial' : CHANGE_LABEL[c.prop]) ?? c.prop}: {c.old_value != null && c.prop !== 'merged' ? `${val(c.old_value)} → ` : ''}<b>{c.prop === 'merged' ? c.new_value : val(c.new_value)}</b>
                   {' · '}<UserChip id={c.user_id} name={c.user_name} empty="sistema" size="xs" />{c.source !== 'crm' ? ` (${SOURCE_LABEL[c.source] ?? c.source})` : ''}</span>
               </div>
             </div>
@@ -539,25 +583,6 @@ function gmailUrl(a: Activity): string | null {
 }
 
 const LINKS_VISIBLES = 3;
-
-// El cuerpo de un mail de Gmail, limpio (mail.ts): sin los marcadores de imágenes, con los links acortados y la firma
-// escondida detrás de «Ver firma».
-function CuerpoMail({ body }: { body: string }) {
-  const [open, setOpen] = useState(false);
-  const [firma, setFirma] = useState(false);
-  const m = useMemo(() => limpiarMail(body), [body]);
-  const texto = m.texto || m.firma;
-  const ver = (t: string) => trozosMail(t).map((x, i) => (typeof x === 'string' ? <Fragment key={i}>{x}</Fragment>
-    : <a key={i} href={x.url} target="_blank" rel="noopener noreferrer" title={x.url} onClick={(e) => e.stopPropagation()}>{x.texto}</a>));
-  return (
-    <>
-      <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{ver(texto)}</div>
-      {m.texto && m.firma && (firma
-        ? <div className="b firma open">{ver(m.firma)}</div>
-        : <button className="btn ghost sm ver-firma" onClick={() => setFirma(true)}>Ver firma</button>)}
-    </>
-  );
-}
 
 function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: number; onChange: () => void }) {
   const { meta } = useMeta();
@@ -600,7 +625,6 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
             ? typeof a.meta.link === 'string' && <a className="btn ghost sm" href={a.meta.link} target="_blank" rel="noopener noreferrer" title="Abrir la conversación en Darwin"><img src="/darwin.png" alt="" width={13} height={13} />Darwin</a>
             : <button className="btn ghost sm" onClick={() => setEdit(true)}>{a.type === 'task' ? 'Abrir' : 'Editar'}</button>}
       </div>
-      {a.type === 'email' && (a.meta.from || a.meta.to) && <div className="small muted" style={{ marginTop: 4 }}>De {a.meta.from} · Para {a.meta.to}{a.meta.cc ? ` · CC ${a.meta.cc}` : ''}</div>}
       {/* Reuniones de Google Calendar (calendar.ts): hasta qué hora, dónde, el Meet y el evento. */}
       {a.type === 'meeting' && (a.meta?.end_at || a.meta?.location || a.meta?.meet || a.meta?.html_link) && (
         <div className="small muted row wrap" style={{ marginTop: 4, gap: 10 }}>
@@ -623,8 +647,9 @@ function ActivityItem({ a, currentId, onChange }: { a: Activity; currentId: numb
           <span className="darwin-de"><img src="/darwin.png" alt="" width={14} height={14} />De la conversación en Darwin{a.meta.atendio ? ` · atendió ${a.meta.atendio}` : ''}</span>
         </div>
       )}
-      {a.body && (a.type === 'email' ? <CuerpoMail body={a.body} />
-        : <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{a.body}</div>)}
+      {/* Los mails, como en un cliente de correo (MailActividad.tsx): remitente, destinatarios, formato, cita plegada y adjuntos. */}
+      {a.type === 'email' ? <MailActividad a={a} />
+        : a.body && <div className={`b${open ? ' open' : ''}`} onClick={() => setOpen(true)}>{a.body}</div>}
       {/* Los registros asociados: los primeros tres y «+N» para ver el resto (un mail suele estar en muchos negocios). */}
       {otros.length > 0 && (
         <div className="links">
@@ -643,11 +668,12 @@ export function EditActivity({ a, onClose, onSaved }: { a: Activity; onClose: ()
   const { meta } = useMeta();
   const toast = useToast();
   const [f, setF] = useState({ subject: a.subject, body: a.body, due_at: a.due_at, occurred_at: a.occurred_at, owner_id: a.owner_id, priority: a.priority, outcome: a.outcome });
+  const cerrar = useCierreAlta(f, false, onClose);
   return (
-    <Modal title={`Editar ${ACTIVITY_LABEL[a.type].toLowerCase()}`} onClose={onClose} footer={<>
+    <Modal title={`Editar ${ACTIVITY_LABEL[a.type].toLowerCase()}`} onClose={cerrar} footer={<>
       <button className="btn danger" onClick={async () => { if (!confirm('¿Borrar esta actividad?')) return; await http('DELETE', `/activities/${a.id}`); toast('Borrada'); onSaved(); }}>Borrar</button>
       <span className="grow" />
-      <button className="btn" onClick={onClose}>Cancelar</button>
+      <button className="btn" onClick={cerrar}>Cancelar</button>
       <button className="btn primary" onClick={async () => { try { await http('PATCH', `/activities/${a.id}`, f); toast('Guardado'); onSaved(); } catch (e) { toast((e as Error).message, true); } }}>Guardar</button>
     </>}>
       {a.type !== 'note' && a.type !== 'whatsapp' && <label className="field">Título<input className="input" value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} /></label>}
@@ -722,7 +748,7 @@ function Composer({ type, record, associations, onClose, onSaved }: {
   };
   return (
     <div className="panel composer">
-      <div className="panel-head"><h3>{type === 'task' ? 'Crear tarea' : enCalendar ? 'Agendar reunión' : `Registrar ${ACTIVITY_LABEL[type].toLowerCase()}`}</h3><button className="btn ghost sm" onClick={onClose}>Cancelar</button></div>
+      <div className="panel-head"><h3>{type === 'task' ? 'Crear tarea' : enCalendar ? 'Agendar reunión' : `Registrar ${ACTIVITY_LABEL[type].toLowerCase()}`}</h3><button className="btn sm" onClick={onClose}>Cancelar</button></div>
       <div className="panel-body">
         {(type === 'task' || type === 'email' || type === 'meeting') && (
           <input className="input" autoFocus placeholder={type === 'task' ? 'Título de la tarea' : type === 'email' ? 'Asunto' : 'Título de la reunión'} value={f.subject} onChange={(e) => setF({ ...f, subject: e.target.value })} />
@@ -874,7 +900,10 @@ interface ProductRow { code: string | null; name: string; description: string | 
   tipo?: 'producto' | 'servicio';   // servicio: envío, setup, un adicional… no se produce, así que va sin logo, boceto ni estado
   clickup_task?: string | null;
   sku?: string | null; notas?: ResumenNotas | null;   // las notas de Producción del SKU (notasProducto.tsx); los genéricos no tienen
-  talle?: string | null; grupo?: string | null }      // una prenda en varios talles (talles.ts): los talles de un producto comparten `grupo`
+  talle?: string | null; grupo?: string | null       // una prenda en varios talles (talles.ts): los talles de un producto comparten `grupo`
+  sin_renglon?: boolean                               // un artículo de Producción que no está en el pedido de Finnegans: va sin precio
+  quitado_fin?: string | null;                        // se sacó del pedido en Finnegans y Producción todavía no lo anuló (cambiosFinnegans.ts)
+  generico?: TipoGenerico | null }                     // SKU genérico: el nombre es la descripción del renglón y va el tipo corto (genericos.tsx)
 interface OrderProducts { pedido: string | null; configured: boolean; clickup?: boolean; source?: 'finnegans' | 'clickup' | null; error: string | null; items: ProductRow[]; total: number; currency: string; tax_included: boolean; cotizacion_fotos?: string[];
   produccion?: { asignados: PersonaProduccion[]; listos: number; total: number } | null;
   grupos?: Record<string, { nombre: string }> }   // el nombre sin el talle de cada producto con talles
@@ -894,6 +923,11 @@ function entradasDe(d: OrderProducts | undefined): EntradaProducto[] {
   }
   return out;
 }
+// Entregado: el estado de Producción del producto (el de todos sus talles). Los entregados van al final, plegados y en gris
+// (pedido de Rodrigo del 17/12/2026: «deberían aparecer todos los productos, incluso los entregados»).
+const esEntregado = (it: ProductRow) => /^entregad/i.test((it.status ?? '').trim());
+const entradaEntregada = (x: EntradaProducto) => (x.k === 'item' ? esEntregado(x.it) : x.talles.every(esEntregado));
+const claveEntrada = (x: EntradaProducto) => (x.k === 'item' ? `i-${x.it.clickup_task || x.it.code || x.it.name}` : `g-${x.clave}`);
 // El boceto y el logo de un producto van con su código (o su nombre); el de un producto con talles, con el de su primer talle.
 const claveProducto = (it: ProductRow) => it.code || it.name;
 // Productos del pedido, de Finnegans: foto, nombre, descripción, cantidad y precio. Si Finnegans no tiene los renglones,
@@ -910,7 +944,11 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   const items = d?.items ?? [];
   // Cada producto una vez: los talles de una prenda, juntos.
   const entradas = useMemo(() => entradasDe(d), [d]);
-  const shown = all ? entradas : entradas.slice(0, max);
+  // Primero los que faltan entregar (de ellos, los primeros `max`); los entregados, siempre, plegados al final.
+  const pendientes = useMemo(() => entradas.filter((x) => !entradaEntregada(x)), [entradas]);
+  const entregadas = useMemo(() => entradas.filter(entradaEntregada), [entradas]);
+  const shown = all ? pendientes : pendientes.slice(0, max);
+  const [abiertas, setAbiertas] = useState<Set<string>>(new Set());
   const [verTalles, setVerTalles] = useState<Set<string>>(new Set());
   // Bocetos de cada producto (PDF o foto en Drive); se suben con el botón o soltándolos encima del recuadro.
   const toast = useToast();
@@ -921,7 +959,13 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   const cambio = () => { bo.reload(); onCambio?.(); };
   // Los servicios (envío, setup de logo, un adicional) no llevan boceto ni logo.
   const esServicio = (it: ProductRow) => it.tipo === 'servicio';
-  const productos: ProductoRef[] = useMemo(() => productosParaElegir(d?.items ?? [], d?.grupos), [d]);
+  const productosNp = useMemo(() => productosParaElegir(d?.items ?? [], d?.grupos), [d]);
+  const productos: ProductoRef[] = productosNp;
+  // NP del proveedor (NpProveedor.tsx): uno general y, si hace falta, uno por producto. `npFoco`: abierto desde un producto.
+  const np = useNp(recordId);
+  const [npAbierto, setNpAbierto] = useState<{ foco: string | null } | null>(null);
+  const clavesDe = (clave: string) => productosNp.find((p) => p.claves.includes(clave))?.claves ?? [clave];
+  const chipNp = (clave: string) => <ChipNpProducto np={np.data} claves={clavesDe(clave)} onAbrir={() => setNpAbierto({ foco: productosNp.find((p) => p.claves.includes(clave))?.key ?? null })} />;
   const nServicios = items.filter(esServicio).length;
   const nProductos = entradas.filter((x) => x.k === 'grupo' || !esServicio(x.it)).length;
   const me = useMeta().meta.me;
@@ -939,7 +983,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   };
   // Al terminar de subir, se abre el primero en el visor para ver que quedó bien.
   const sub = useSubirBocetos('order', recordId, productos, (s) => { cambio(); abrir(s[0], s); });
-  // El logo original de cada producto (logos.ts): el elegido o el principal de la empresa.
+  // El logo original de cada producto (logos.ts): el elegido, o el que se sugiere de la empresa.
   const lg = useLogos('order', recordId, empresas);
   // Se cargó un boceto o un logo desde la conversación del pedido (CargarAdjunto.tsx).
   useCambioArchivos(recordId, () => { bo.reload(); lg.reload(); onCambio?.(); });
@@ -948,6 +992,10 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
   // Sin producto: los que no son de ningún renglón (los de cualquier talle de un producto son de ese producto).
   const sinProducto = bocetos.filter((b) => !items.some((it) => claveProducto(it) === b.producto));
   const puedeSubir = !!bo.data?.configurado;
+  // El Boceteador adentro del Hub: uno nuevo, o cambiarle algo a uno del pedido (Boceteador.tsx).
+  const puedeBocetear = usePuedeBocetear() && puedeSubir;
+  const [boceteador, setBoceteador] = useState<AbrirBoceteador | null>(null);
+  useBoceteadorDeLink(`/orders/${recordId}`, puedeBocetear, setBoceteador);
   const usar = async (b: Boceto, key: string) => {
     const p = productos.find((x) => x.key === key);
     try { await http('POST', `/bocetos/${b.id}/usar`, { order_id: recordId, producto: p?.key ?? null, producto_nombre: p?.nombre ?? b.producto_nombre }); toast('Boceto agregado al pedido'); cambio(); }
@@ -962,6 +1010,17 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
     : !d?.pedido && !d?.clickup ? 'Este pedido no tiene pedido de Finnegans ni PDV de ClickUp asociado.'
     : !d?.configured && !d?.clickup ? 'Falta conectar Finnegans (Configuración → Integraciones).'
     : 'Ni Finnegans ni ClickUp tienen productos para este pedido (pasa con los anulados).';
+  // Las acciones del «⋯» de cada renglón (pedido de Rodrigo del 16/12/2026): por ahora solo para administradores, y es
+  // donde van las acciones del producto que se sumen. Sin acciones, el «⋯» no aparece.
+  const accionesProducto = (it: ProductRow): AccionMas[] => {
+    const out: AccionMas[] = [];
+    if (admin && it.code) {
+      out.push(esServicio(it)
+        ? { label: 'Pasar a producto', icon: 'box', title: 'En este pedido, este renglón es mercadería que se produce y se entrega', onClick: () => cambiarTipo(it) }
+        : { label: 'Pasar a servicio', icon: 'receipt', title: 'No es un producto sino un cobro (envío, setup, un adicional): no se produce ni lleva logo', onClick: () => cambiarTipo(it) });
+    }
+    return out;
+  };
   // Un renglón del pedido (un producto sin talles, o un servicio).
   const fila = (it: ProductRow) => (
         <div className="assoc-item product-item">
@@ -969,7 +1028,10 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
             ? <a href={it.image_url} target="_blank" rel="noreferrer" className="product-img" title="Ver la foto"><img src={it.image_url} alt="" loading="lazy" onError={(e) => { (e.currentTarget.parentElement as HTMLElement).classList.add('broken'); }} /></a>
             : <span className="product-img none" aria-hidden><Icon name="order" size={18} /></span>}
           <div className="grow" style={{ minWidth: 0 }}>
-            <div className="product-name">{it.name}{esServicio(it) && <span className="chip-servicio" title="No es un producto: no se produce ni se entrega, así que no lleva logo ni boceto y no cuenta en Producción. Suma en el total y se factura igual.">Servicio</span>}</div>
+            <div className="product-name">{it.name}<ChipGenerico g={it.generico} />{esServicio(it) && <span className="chip-servicio" title="No es un producto: no se produce ni se entrega, así que no lleva logo ni boceto y no cuenta en Producción. Suma en el total y se factura igual.">Servicio</span>}
+              {it.sin_renglon && (it.quitado_fin
+                ? <span className="chip-servicio chip-quitado-fin" title={`Se sacó del pedido de venta en Finnegans el ${new Date(it.quitado_fin).toLocaleDateString('es-AR')}. Producción lo anula o lo mantiene desde su pantalla.`}>Quitado en Finnegans</span>
+                : <span className="chip-servicio chip-sin-renglon" title="Está en Producción pero no en el pedido de venta de Finnegans: va sin precio y no suma en el total.">No está en Finnegans</span>)}</div>
             <div className="small muted">{it.unit_price != null
               ? <>{qty(it.quantity)} × {fmtMoney(it.unit_price, it.currency)}{it.discount ? ` · ${qty(it.discount)} % de descuento` : ''}</>
               : it.quantity != null ? `${qty(it.quantity)} unidades` : 'Cantidad sin cargar'}{it.code && it.code !== it.name ? ` · ${it.code}` : ''}</div>
@@ -980,49 +1042,70 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
               </div>
             )}
             {it.description && <div className="small muted clamp-2" title={it.description}>{it.description}</div>}
-            {esServicio(it) ? (admin && it.code && (
-              <div className="row" style={{ gap: 6, marginTop: 4 }}>
-                <button type="button" className="btn ghost sm" onClick={() => cambiarTipo(it)} title="En este pedido, este renglón es mercadería que se produce y se entrega">Pasar a producto</button>
-              </div>
-            )) : (
+            {!esServicio(it) && (
             <div className="row" style={{ gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
               <OcProducto ocs={it.oc} />
+              {chipNp(claveProducto(it))}
               <NotasDelProducto sku={it.sku} resumen={it.notas} nombre={it.name} foto={it.image_url} recordId={recordId} taskId={it.clickup_task} puedeAgregar={puedeNotas} />
               <BocetoChips lista={deProducto(it.code || it.name)} onAbrir={(b) => abrir(b)} />
               <LogoProducto type="order" recordId={recordId} producto={it.code || it.name} productoNombre={it.name} res={lg.data} onCambio={() => lg.reload()} />
               {pg && pg.fase !== 'leyendo' && pg.producto === (it.code || it.name)
-                ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
-                : puedeSubir && <BotonArchivos className="btn ghost sm boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${it.name}`}
-                  onArchivos={(f) => sub.elegir(f, { key: it.code || it.name, nombre: it.name })}>+ Boceto</BotonArchivos>}
-              {admin && it.code && <button type="button" className="btn ghost sm" onClick={() => cambiarTipo(it)} title="No es un producto sino un cobro (envío, setup, un adicional): no se produce ni lleva logo">Pasar a servicio</button>}
+                ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
+                : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${it.name}`}
+                  onArchivos={(f) => sub.elegir(f, { key: it.code || it.name, nombre: it.name })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
             </div>
             )}
           </div>
           {it.subtotal != null && <b className="num" style={{ whiteSpace: 'nowrap' }}>{fmtMoney(it.subtotal, it.currency)}</b>}
+          <MenuMas label={`Más acciones de ${it.name}`} items={accionesProducto(it)} />
         </div>
   );
-  return (
-    <SoltarBocetos className="panel assoc-card soltar" onArchivos={(f) => (puedeSubir ? sub.elegir(f) : toast('Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).', true))}>
-      <div className="panel-head"><h3>Productos <span className="muted small">({nProductos}{nServicios ? ` + ${nServicios} ${nServicios === 1 ? 'servicio' : 'servicios'}` : ''})</span></h3>
-        {puedeSubir && productos.length > 0 && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima">{sub.subiendo ? 'Subiendo…' : '+ Bocetos'}</BotonArchivos>}
-      </div>
-      {pg && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={pg} /></div>}
-      {/* Quién lo tiene en producción (asignado en ClickUp), con su foto: a quién preguntarle cómo viene. */}
-      {deClickup && items.length > 0 && <div className="panel-body small muted" style={{ paddingTop: 0 }}>Según ClickUp: {d?.pedido ? `el pedido ${d.pedido} no tiene renglones en Finnegans` : 'este PDV no tiene pedido de Finnegans'}, así que van sin precio.</div>}
-      {shown.map((x, i) => (x.k === 'item' ? <Fragment key={i}>{fila(x.it)}</Fragment> : (
+  // Un producto (o una prenda con sus talles) con todo: estado, OC, NP, notas, bocetos y logo.
+  const entrada = (x: EntradaProducto) => (x.k === 'item' ? fila(x.it) : (
         <ProductoConTalles key={`g-${x.clave}`} x={x} abierto={verTalles.has(x.clave)} qty={qty}
           onVerTalles={() => setVerTalles((v) => { const n = new Set(v); if (n.has(x.clave)) n.delete(x.clave); else n.add(x.clave); return n; })}>
           {/* Lo del producto entero: un boceto y un logo (con la clave de su primer talle), las OC y las notas de cualquiera de sus talles. */}
           <OcProducto ocs={[...new Map(x.talles.flatMap((t) => t.oc ?? []).map((o) => [o.nombre ?? o.numero, o])).values()]} />
+          {chipNp(claveProducto(x.talles[0]))}
           {(() => { const n = x.talles.find((t) => t.notas) ?? x.talles[0]; return <NotasDelProducto sku={n.sku} resumen={n.notas} nombre={x.nombre} foto={n.image_url} recordId={recordId} taskId={n.clickup_task} puedeAgregar={puedeNotas} />; })()}
           <BocetoChips lista={deProducto(...x.talles.map(claveProducto))} onAbrir={(b) => abrir(b)} />
           <LogoProducto type="order" recordId={recordId} producto={claveProducto(x.talles[0])} productoNombre={x.nombre} res={lg.data} onCambio={() => lg.reload()} />
           {pg && pg.fase !== 'leyendo' && pg.producto === claveProducto(x.talles[0])
-            ? <span className="boceto-subiendo" aria-hidden><span className="spinner" />{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
-            : puedeSubir && <BotonArchivos className="btn ghost sm boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${x.nombre} (vale para todos sus talles)`}
-              onArchivos={(f) => sub.elegir(f, { key: claveProducto(x.talles[0]), nombre: x.nombre })}>+ Boceto</BotonArchivos>}
+            ? <span className="boceto-subiendo" aria-hidden><span className="spinner"><Cargando icono /></span>{pg.fase === 'subiendo' ? `Subiendo… ${Math.round(pg.pct * 100)} %` : 'Guardando en Drive…'}</span>
+            : puedeSubir && <BotonArchivos className="btn ghost sm agregar boceto-mas" multiple={false} disabled={sub.subiendo} title={`Subir un boceto de ${x.nombre} (vale para todos sus talles)`}
+              onArchivos={(f) => sub.elegir(f, { key: claveProducto(x.talles[0]), nombre: x.nombre })}><Icon name="plus" size={14} />Boceto</BotonArchivos>}
         </ProductoConTalles>
-      )))}
+  ));
+  return (
+    <SoltarBocetos className="panel assoc-card soltar" onArchivos={(f) => (puedeSubir ? sub.elegir(f) : toast('Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).', true))}>
+      <div className="panel-head"><h3>Productos <span className="muted small">({nProductos}{nServicios ? ` + ${nServicios} ${nServicios === 1 ? 'servicio' : 'servicios'}` : ''}{entregadas.length ? ` · ${entregadas.length} ${entregadas.length === 1 ? 'entregado' : 'entregados'}` : ''})</span></h3>
+        <span className="row" style={{ gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+          {productosNp.length > 0 && <BotonNp np={np.data} onAbrir={() => setNpAbierto({ foco: null })} />}
+          {puedeBocetear && productos.length > 0 && <button type="button" className="btn sm" onClick={() => setBoceteador({})} title="Hacer un boceto con el Boceteador, sin salir del Hub">Nuevo boceto</button>}
+          {puedeSubir && productos.length > 0 && <BotonArchivos onArchivos={sub.elegir} disabled={sub.subiendo} title="Subir bocetos (PDF o fotos); también podés soltarlos encima">{sub.subiendo ? 'Subiendo…' : '+ Bocetos'}</BotonArchivos>}
+        </span>
+      </div>
+      {pg && !sub.cuadro && <div className="panel-body" style={{ paddingTop: 0 }}><AvisoSubida p={pg} /></div>}
+      {/* Quién lo tiene en producción (asignado en ClickUp), con su foto: a quién preguntarle cómo viene. */}
+      {deClickup && items.length > 0 && <div className="panel-body small muted" style={{ paddingTop: 0 }}>Según ClickUp: {d?.pedido ? `el pedido ${d.pedido} no tiene renglones en Finnegans` : 'este PDV no tiene pedido de Finnegans'}, así que van sin precio.</div>}
+      {shown.map((x) => <Fragment key={claveEntrada(x)}>{entrada(x)}</Fragment>)}
+      {entregadas.map((x) => {
+        const k = claveEntrada(x);
+        const abierta = abiertas.has(k);
+        const it = x.k === 'item' ? x.it : x.talles[0];
+        const cant = x.k === 'item' ? it.quantity : x.talles.some((t) => t.quantity != null) ? x.talles.reduce((n, t) => n + (t.quantity ?? 0), 0) : null;
+        return (
+          <div key={k} className={`producto-entregado${abierta ? ' abierto' : ''}`}>
+            <button type="button" className="assoc-item producto-entregado-cab" aria-expanded={abierta} title={abierta ? 'Plegar' : 'Ver el detalle'}
+              onClick={() => setAbiertas((v) => { const n = new Set(v); if (n.has(k)) n.delete(k); else n.add(k); return n; })}>
+              <span className={`mostrar-flecha${abierta ? ' abierta' : ''}`}><Icon name="chevron" size={14} /></span>
+              <span className="grow ellipsis">{x.k === 'item' ? it.name : x.nombre}{cant != null && <span className="muted"> · {qty(cant)} u.</span>}</span>
+              <span className="chip-entregado"><Icon name="check" size={12} />Entregado</span>
+            </button>
+            {abierta && entrada(x)}
+          </div>
+        );
+      })}
       {(d?.cotizacion_fotos?.length ?? 0) > 0 && (
         <div className="assoc-item" style={{ flexDirection: 'column', gap: 6 }}>
           <div className="small muted">{items.length ? 'Fotos de la cotización del STP que no se pudieron atribuir a un producto' : 'Fotos de la cotización del STP'}</div>
@@ -1033,8 +1116,8 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           </div>
         </div>
       )}
-      {entradas.length > max && (
-        <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)} aria-expanded={all}>{all ? 'Ver menos' : `Ver más (${entradas.length - max})`}</button></div>
+      {pendientes.length > max && (
+        <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver más (${pendientes.length - max})`}</MostrarOcultar></div>
       )}
       {items.length > 0 && !deClickup && (
         <div className="assoc-item product-total">
@@ -1042,7 +1125,7 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
           <b className="num">{fmtMoney(d!.total, d!.currency)}</b>
         </div>
       )}
-      {!items.length && <div className="panel-body muted small">{empty}</div>}
+      {!items.length && <div className="panel-body muted small">{res.loading ? <Cargando chico texto={empty} /> : empty}</div>}
       {sinProducto.length > 0 && (
         <div className="assoc-item" style={{ flexDirection: 'column', gap: 4 }}>
           <div className="small muted">Bocetos sin producto (abrilos para elegir a cuál van)</div>
@@ -1066,8 +1149,13 @@ function ProductsCard({ recordId, max, onCambio, empresas = '' }: { recordId: nu
       )}
       {bo.data && !puedeSubir && items.length > 0 && <div className="panel-body small muted">Para subir bocetos falta elegir la carpeta de Drive (Configuración → Integraciones).</div>}
       {sub.cuadro}
+      {npAbierto && np.data && (np.data.puede_cargar
+        ? <ModalNp recordId={recordId} np={np.data} productos={productosNp} foco={npAbierto.foco} onClose={() => setNpAbierto(null)} onGuardado={() => { np.reload(); onCambio?.(); }} />
+        : null)}
       {ver && <BocetoVisor key={ver.id} b={ver} esPedido productos={productos} subidos={subidos} onIr={(b) => setVer(bocetos.find((y) => y.id === b.id) ?? b)}
-        onClose={() => abrir(null)} onCambio={cambio} logos={{ type: 'order', recordId, res: lg.data, onCambio: () => lg.reload() }} />}
+        onClose={() => abrir(null)} onCambio={cambio} logos={{ type: 'order', recordId, res: lg.data, onCambio: () => lg.reload() }}
+        onBoceteador={puedeBocetear ? (b) => { abrir(null); setBoceteador({ repetir: `boceto:${b.id}`, entero: true, producto: b.producto ?? undefined }); } : undefined} />}
+      {boceteador && <Boceteador type="order" recordId={recordId} {...boceteador} onClose={() => setBoceteador(null)} onGuardado={(b) => { setBoceteador(null); cambio(); abrir(b, [b]); }} />}
     </SoltarBocetos>
   );
 }
@@ -1105,7 +1193,7 @@ function ProductoConTalles({ x, abierto, onVerTalles, qty, children }: {
         )}
         <div className="row" style={{ gap: 6, marginTop: 4, flexWrap: 'wrap' }}>
           {children}
-          <button type="button" className="btn ghost sm" onClick={onVerTalles} aria-expanded={abierto}>{abierto ? 'Ocultar talles' : 'Ver talles'}</button>
+          <MostrarOcultar abierto={abierto} onClick={onVerTalles}>{abierto ? 'Ocultar talles' : 'Ver talles'}</MostrarOcultar>
         </div>
         {abierto && (
           <div className="product-talles-lista">
@@ -1127,7 +1215,7 @@ function ProductoConTalles({ x, abierto, onVerTalles, qty, children }: {
   );
 }
 
-interface FileRow { id: number; kind: string; name: string; source: string; created_at: string; ready: boolean; meta: Record<string, any> }
+interface FileRow { id: number; kind: string; name: string; source: string; created_at: string; ready: boolean; meta: Record<string, any>; pdf?: EstadoPdf }
 // Compras de la empresa en Finnegans (las calcula el CRM cada noche): estado, última compra, cuánto compra y cuánto debe.
 // Proveedor o impresor (produccion.ts): lo que tiene ahora en producción, con las fechas de ingreso y retiro.
 interface ArticuloProveedor { task_id: string; nombre: string; estado: string; cantidad: number | null; npdv: string | null; cliente: string | null; record_id: number | null;
@@ -1164,12 +1252,12 @@ function ProduccionProveedorCard({ companyId }: { companyId: number }) {
 
 // Los números de compras (de una empresa o de su grupo), con las mismas claves (clientes.ts, PROPS_COMPRAS).
 function FilasCompras({ p }: { p: Record<string, unknown> }) {
-  const dias = p.fecha_ultima_compra ? Math.round((Date.now() - Date.parse(`${p.fecha_ultima_compra}T12:00:00Z`)) / 86_400_000) : null;
   const fila = (label: string, value: React.ReactNode, hint?: string) => (value == null || value === '' || value === false ? null
     : <div className="compras-row" title={hint}><span className="muted">{label}</span><span>{value}</span></div>);
   const usd = (v: unknown) => (v == null || v === '' ? null : fmtMoney(v, 'USD'));
   return <>
-    {fila('Última compra', !!p.fecha_ultima_compra && `${fmtDate(p.fecha_ultima_compra)}${dias != null ? ` · hace ${dias} días` : ''}`)}
+    {/* Igual que en la lista de Empresas: los días primero y la fecha abreviada (lib.tsx, fmtHaceDias). */}
+    {fila('Última compra', !!p.fecha_ultima_compra && `${fmtHaceDias(p.fecha_ultima_compra, true)} · ${fmtFechaCorta(p.fecha_ultima_compra)}`, p.fecha_ultima_compra ? fmtDate(p.fecha_ultima_compra) : undefined)}
     {fila('Compra cada', p.cada_cuanto_compra != null && `${p.cada_cuanto_compra} días`, 'Mediana de los días entre una compra y la siguiente')}
     {fila('Últimos 12 meses', usd(p.compra_12m_usd), 'Neto sin IVA, al dólar MEP del día de cada compra')}
     {fila('Compra histórica', usd(p.compra_historica_usd), p.fecha_primera_compra ? `Desde ${fmtDate(p.fecha_primera_compra)}` : undefined)}
@@ -1264,10 +1352,9 @@ function ReferidosCard({ type, record, onChange }: { type: ObjectType; record: C
   const res = useAsync(() => http<{ recomendo: ReferidoVista[]; lo_recomendo: ReferidoVista[] }>('GET', `/records/${type}/${record.id}/referidos`), [type, record.id]);
   const [form, setForm] = useState<{ nombre: string; empresa: string; contacto: string; nota: string } | null>(null);
   const [guardando, setGuardando] = useState(false);
-  const relacion = String(record.props.tipo_de_relacion ?? '');
   if (esOperaciones(meta.me) || !res.data) return null;
   const { recomendo, lo_recomendo: lo } = res.data;
-  const cliente = type !== 'deal' && relacion !== 'proveedor' && relacion !== 'equipo';
+  const cliente = type !== 'deal' && marcasDe(record.props).includes('cliente');
   if (!lo.length && !(cliente)) return null;
   const guardar = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1286,7 +1373,7 @@ function ReferidosCard({ type, record, onChange }: { type: ObjectType; record: C
   return (
     <div className="panel assoc-card">
       <div className="panel-head"><h3>Referidos {recomendo.length > 0 && <span className="muted small">({recomendo.length})</span>}</h3>
-        {cliente && !form && <button className="btn sm" onClick={() => setForm({ nombre: '', empresa: '', contacto: '', nota: '' })}>+ Nos recomendó a…</button>}</div>
+        {cliente && !form && <button className="btn ghost sm agregar" onClick={() => setForm({ nombre: '', empresa: '', contacto: '', nota: '' })}><Icon name="plus" size={14} />Nos recomendó a…</button>}</div>
       {lo.map((r) => (
         <div key={`lo-${r.id ?? r.negocio?.id}`} className="panel-body small">
           <span className="muted">Lo recomendó </span><QuienRecomendo r={r} />{type !== 'deal' && r.negocio && <> · <Link to={recordUrl('deal', r.negocio.id)}>negocio</Link> <EstadoNegocio n={r.negocio} /></>}
@@ -1300,8 +1387,8 @@ function ReferidosCard({ type, record, onChange }: { type: ObjectType; record: C
           {campo('nota', 'Nota (opcional)', { maxLength: 600, placeholder: 'Qué necesita, de dónde lo conoce…' })}
           <div className="small muted">Creamos el contacto, un negocio en Lead a tu nombre y la tarea de contactarlo mañana.</div>
           <div className="row" style={{ gap: 6 }}>
+            <button className="btn sm" type="button" onClick={() => setForm(null)}>Cancelar</button>
             <button className="btn primary sm" type="submit" disabled={guardando || !(form.nombre.trim() || form.empresa.trim()) || !form.contacto.trim()}>{guardando ? 'Guardando…' : 'Guardar referido'}</button>
-            <button className="btn sm ghost" type="button" onClick={() => setForm(null)}>Cancelar</button>
           </div>
         </form>
       )}
@@ -1337,12 +1424,14 @@ function FilesCard({ recordId }: { recordId: number }) {
                 ? [f.meta.fecha && fmtDate(f.meta.fecha), f.meta.total != null && fmtMoney(f.meta.total), f.meta.cae && `CAE ${f.meta.cae}`].filter(Boolean).join(' · ')
                 : `ClickUp · ${fmtDate(f.meta.date ?? f.created_at)}`}
             </div>
+            {/* En su propio renglón: al lado del número no entra en la columna de la ficha ni en el celular. */}
+            {!f.ready && f.pdf?.estado === 'no_llego' && <FaltaPdf recordId={recordId} fileId={f.id} pdf={f.pdf} onPedido={files.reload} />}
           </div>
           {f.ready ? <a className="btn sm" href={`/api/files/${f.id}`} target="_blank" rel="noreferrer">Ver</a>
-            : <span className="small muted" title="Se baja sola de Finnegans en la próxima hora">PDF en camino</span>}
+            : f.pdf?.estado !== 'no_llego' && <FaltaPdf recordId={recordId} fileId={f.id} pdf={f.pdf} onPedido={files.reload} />}
         </div>
       ))}
-      {!list.length && <div className="panel-body muted small">{files.loading ? <Cargando chico /> : 'Cuando Finnegans tenga la factura con CAE, aparece acá sola.'}</div>}
+      {!list.length && <div className="panel-body muted small">{files.loading ? <Cargando chico /> : 'Cuando Finnegans tenga la factura con CAE, aparece acá sola. Para pedirla, el botón «Facturar» está arriba, en el recuadro Facturación.'}</div>}
     </div>
   );
 }
@@ -1379,7 +1468,7 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
   return (
     <div className="panel assoc-card">
       <div className="panel-head"><h3>Empresas del grupo <span className="muted small">({items.length})</span></h3>
-        <button className="btn sm" onClick={() => setAgregar(agregar ? '' : 'junto')}>+ Agregar</button></div>
+        <button className="btn ghost sm agregar" onClick={() => setAgregar(agregar ? '' : 'junto')}><Icon name="plus" size={14} />Agregar</button></div>
       {grupo && (
         <div className="panel-body grupo-nombre">
           {nombre == null ? <>
@@ -1395,15 +1484,15 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
               <div className="row wrap" style={{ gap: 4 }}>
                 {grupo.empresas.filter((e) => e.name !== nombre).map((e) => <button key={e.id} type="button" className="chip sm" onClick={() => setNombre(e.name)} title="Usar este nombre">{e.name}</button>)}
               </div>
-              <div className="row" style={{ gap: 6 }}><button className="btn sm primary" type="submit" disabled={!nombre.trim()}>Guardar</button><button className="btn sm" type="button" onClick={() => setNombre(null)}>Cancelar</button></div>
+              <div className="row" style={{ gap: 6 }}><button className="btn sm" type="button" onClick={() => setNombre(null)}>Cancelar</button><button className="btn sm primary" type="submit" disabled={!nombre.trim()}>Guardar</button></div>
             </form>
           )}
         </div>
       )}
       {agregar && (
         <div className="panel-body stack" onKeyDown={alEsc(() => setAgregar(''))}>
-          <div className="btn-group" role="group" aria-label="Cómo se relacionan">
-            {(['junto', 'aparte'] as const).map((m) => <button key={m} type="button" className={`btn sm${agregar === m ? ' primary' : ''}`} aria-pressed={agregar === m} onClick={() => setAgregar(m)}>{MODOS[m]}</button>)}
+          <div className="seg" role="group" aria-label="Cómo se relacionan" style={{ alignSelf: 'flex-start' }}>
+            {(['junto', 'aparte'] as const).map((m) => <button key={m} type="button" className={agregar === m ? 'on' : ''} aria-pressed={agregar === m} onClick={() => setAgregar(m)}>{MODOS[m]}</button>)}
           </div>
           <div className="small muted">{agregar === 'junto' ? 'Cada una mantiene su ficha, pero el estado del cliente y las compras se calculan con las de todas.' : 'Quedan vinculadas y cada una se mide con sus propias compras.'}</div>
           <RecordPicker type="company" exclude={[record.id, ...items.map((i) => i.id)]} onPick={(r) => cambiar(r.id, agregar)} />
@@ -1418,10 +1507,10 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
           </div>
           <div className="x row">
             {onPeek && <button className="btn ghost sm" title="Vista previa" aria-label={`Vista previa de ${r.name}`} onClick={() => onPeek('company', r.id)}>Ver</button>}
-            {r.directa && <button className="btn ghost sm" aria-label="Quitar la relación" onClick={async () => {
+            {r.directa && <button className="btn ghost sm danger" title="Quitar la relación" onClick={async () => {
               if (!confirm(`¿Quitar la relación con «${r.name}»?${r.modo === 'junto' ? ' También sale del grupo.' : ''}`)) return;
               try { await http('DELETE', `/grupos/empresa/${record.id}`, { con: r.id }); onChange(); } catch (e) { toast((e as Error).message, true); }
-            }}>×</button>}
+            }}>Quitar</button>}
           </div>
           {/* Cómo se relaciona, a todo el ancho (al lado del nombre no entra). */}
           <div className="assoc-modo">
@@ -1434,7 +1523,7 @@ function GrupoCard({ record, vista, onChange, onPeek }: { record: CrmRecord; vis
         </div>
       ))}
       {!items.length && !agregar && <div className="panel-body muted small">Sin empresas relacionadas. Con «+ Agregar» elegís si se miden juntas (mismo grupo) o aparte.</div>}
-      {items.length > 6 && <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver las ${items.length}`}</button></div>}
+      {items.length > 6 && <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver las ${items.length}`}</MostrarOcultar></div>}
     </div>
   );
 }
@@ -1451,9 +1540,10 @@ function AssocCard({ type, record, toType, items, onChange, onPeek, grupo }: {
 
 function PestanasGrupo({ grupo, delGrupo, onCambiar }: { grupo: GrupoVista; delGrupo: boolean; onCambiar: (v: boolean) => void }) {
   return (
-    <div className="btn-group" role="group" aria-label="De esta empresa o de todo el grupo" style={{ margin: '0 12px 8px' }}>
-      <button type="button" className={`btn sm${!delGrupo ? ' primary' : ''}`} aria-pressed={!delGrupo} onClick={() => onCambiar(false)}>Esta empresa</button>
-      <button type="button" className={`btn sm${delGrupo ? ' primary' : ''}`} aria-pressed={delGrupo} onClick={() => onCambiar(true)} title={grupo.empresas.map((e) => e.name).join(' + ')}>Del grupo {grupo.nombre}</button>
+    <div className="seg seg-tarjeta" role="group" aria-label="De esta empresa o de todo el grupo">
+      <button type="button" className={!delGrupo ? 'on' : ''} aria-pressed={!delGrupo} onClick={() => onCambiar(false)}>Esta empresa</button>
+      <button type="button" className={delGrupo ? 'on' : ''} aria-pressed={delGrupo} onClick={() => onCambiar(true)}
+        title={`Del grupo ${grupo.nombre}: ${grupo.empresas.map((e) => e.name).join(' + ')}`}><span className="ellipsis">Del grupo {grupo.nombre}</span></button>
     </div>
   );
 }
@@ -1484,7 +1574,7 @@ function DelGrupoCard({ companyId, toType, grupo, onEsta, onPeek }: { companyId:
         </div>
       ))}
       {res.data && !items.length && <div className="panel-body muted small">Ninguna empresa del grupo tiene {OBJECTS[toType].plural.toLowerCase()}.</div>}
-      {items.length > 5 && <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</button></div>}
+      {items.length > 5 && <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</MostrarOcultar></div>}
     </div>
   );
 }
@@ -1509,12 +1599,15 @@ function AssocCardEsta({ type, record, toType, items, onChange, onPeek, pestanas
   return (
     <div className="panel assoc-card">
       <div className="panel-head"><h3>{title} <span className="muted small">({items.length})</span></h3>
-        {!lleno && <button className="btn sm" onClick={() => setMode(mode ? '' : 'pick')}>+ Agregar</button>}</div>
+        {!lleno && <button className="btn ghost sm agregar" onClick={() => setMode(mode ? '' : 'pick')}><Icon name="plus" size={14} />Agregar</button>}</div>
       {pestanas}
       {mode === 'pick' && (
         <div className="panel-body stack" onKeyDown={alEsc(() => setMode(''))}>
           <RecordPicker type={toType} exclude={[record.id, ...items.map((i) => i.id)]} onPick={add} />
-          <button className="btn sm" onClick={() => setMode('create')}>Crear {OBJECTS[toType].single.toLowerCase()} {toType === 'company' ? 'nueva' : 'nuevo'}</button>
+          {/* Un pedido nuevo no se crea acá: vienen de Finnegans (pedidosAMano.ts); se asocia uno que ya entró. */}
+          {toType === 'order' && !meta.crea_pedidos
+            ? <span className="muted small">{SIN_CREAR_PEDIDOS}</span>
+            : <button className="btn sm" onClick={() => setMode('create')}>Crear {OBJECTS[toType].single.toLowerCase()} {toType === 'company' ? 'nueva' : 'nuevo'}</button>}
         </div>
       )}
       {mode === 'create' && <CreateRecord type={toType} associateWith={record} onClose={() => setMode('')} onCreated={() => onChange()} />}
@@ -1535,17 +1628,17 @@ function AssocCardEsta({ type, record, toType, items, onChange, onPeek, pestanas
             {toType === 'company' && !r.primary && type !== 'company' && (
               <button className="btn ghost sm" title="Marcar como principal" onClick={async () => { await http('POST', '/associations', { from_id: record.id, to_id: r.id, primary: true }); onChange(); }}>★</button>
             )}
-            <button className="btn ghost sm" aria-label="Quitar asociación" onClick={async () => {
+            <button className="btn ghost sm danger" title="Quitar la asociación" onClick={async () => {
               if (!confirm(`¿Quitar la asociación con «${r.name}»?`)) return;
               await http('DELETE', '/associations', { from_id: record.id, to_id: r.id }); onChange();
-            }}>×</button>
+            }}>Quitar</button>
           </div>
         </div>
       ))}
       {!items.length && mode === '' && (pedidoNegocio
         ? <div className="panel-body small warn-text">Sin negocio asociado: asocialo para que el monto del negocio siga al total de este pedido.</div>
         : <div className="panel-body muted small">Nada asociado todavía.</div>)}
-      {items.length > 5 && <div className="panel-body"><button className="btn sm ghost" onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</button></div>}
+      {items.length > 5 && <div className="panel-body"><MostrarOcultar abierto={all} onClick={() => setAll(!all)}>{all ? 'Ver menos' : `Ver los ${items.length}`}</MostrarOcultar></div>}
     </div>
   );
 }
@@ -1582,6 +1675,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
   });
   const setChat = (v: boolean) => { setChatState(v); try { localStorage.setItem('crm:preview-chat', v ? '1' : '0'); } catch { /* sin memoria */ } };
   const sinLeer = useNoLeidosDe(id);
+  const facturaPendiente = useFacturaPendiente(type === 'order' ? id : null, data.data?.record?.props.factura_numero);
   const record = data.data?.record;
   const associations = data.data?.associations;
   const changed = () => { data.reload(); tl.reload(); onChange?.(); };
@@ -1609,7 +1703,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
       await http('PATCH', `/records/deal/${id}`, { props: { dealstage: stageId, ...extra } });
       toast(`Pasó a ${st.label}`);
       changed();
-      siGano(stageOf(meta, record.props.dealstage)?.stage, st, { nombre: record.name, monto: record.props.amount, moneda: record.props.deal_currency_code, duenio: record.props.owner_id });
+      siGano(stageOf(meta, record.props.dealstage)?.stage, st, record, extra);
     } catch (e) {
       const m = (e as Error & { data?: { missing?: string[] } }).data?.missing;
       if (m?.length) setAsk({ stage: st, missing: m }); else toast((e as Error).message, true);
@@ -1624,6 +1718,7 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
     } catch (e) { toast((e as Error).message, true); }
   };
   const next = record?.props.notes_next_activity_date;
+  const comprador = record && ([record.props.hs_billing_address_firstname, record.props.hs_billing_address_lastname].filter(Boolean).join(' ') || associations?.contact?.[0]?.name || '');
   const summary: Array<[string, ReactNode]> = !record ? [] : type === 'deal' ? [
     ['Valor', <ValorEditable key="valor" record={record} onSaved={changed} />],
     ['Fecha de cierre', record.props.closedate ? fmtDate(record.props.closedate) : '—'],
@@ -1638,16 +1733,15 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
     ['Celular', record.props.mobilephone || record.props.phone ? <WhatsAppLink key="cel" phone={record.props.mobilephone || record.props.phone} /> : '—'],
     ['Propietario', <UserChip key="owner" id={record.props.owner_id} empty="—" />],
   ] : [
-    ['Total sin IVA', fmtMoney(record.props.hs_total_price, record.props.hs_currency_code) || '—'],
-    ['Etapa', record.props.hs_pipeline_stage ? <EtapaPedido key="etapa" value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage)} /> : '—'],
+    ['Total sin IVA', <b key="total" className="num">{fmtMoney(record.props.hs_total_price, record.props.hs_currency_code) || '—'}</b>],
+    entregaPedido(record.props),
     // Quién lo tiene en producción (asignados en ClickUp), como en la tarjeta del tablero y en la ficha.
     ...(data.data?.produccion ? [['Producción', <QuienProduce key="prod" {...data.data.produccion} />] as [string, ReactNode]] : []),
-    ['Tipo', record.props.tipo_de_pedido || '—'],
-    ['Entrega pactada', record.props.fecha_de_entrega ? fmtDate(record.props.fecha_de_entrega) : '—'],
-    ['PDV', safeUrl(record.props.url_pdv_finnegans) ? <a key="pdv" href={safeUrl(record.props.url_pdv_finnegans)} target="_blank" rel="noreferrer">{record.props.pdv_finnegans || 'Abrir en Finnegans'}</a> : record.props.pdv_finnegans || '—'],
-    ['Comprador', [record.props.hs_billing_address_firstname, record.props.hs_billing_address_lastname].filter(Boolean).join(' ') || associations?.contact?.[0]?.name || '—'],
-    // De Finnegans, sin IVA: lo facturado que falta cobrar más lo que falta facturar; si es total o parcial.
-    ['Saldo pendiente', saldoPedido(record.props)],
+    // «Evento» va como marca al lado de la etapa y el pedido normal no lleva nada; cualquier otro tipo, acá.
+    ...(record.props.tipo_de_pedido && !['EVENTO', 'PEDIDO NORMAL'].includes(record.props.tipo_de_pedido) ? [['Tipo', record.props.tipo_de_pedido] as [string, ReactNode]] : []),
+    ...(comprador ? [['Comprador', comprador] as [string, ReactNode]] : []),
+    // El número ya está en el título: acá queda solo el acceso a Finnegans, si lo tiene.
+    ...(safeUrl(record.props.url_pdv_finnegans) ? [['Finnegans', <a key="pdv" href={safeUrl(record.props.url_pdv_finnegans)} target="_blank" rel="noreferrer">Abrir el PDV {record.props.pdv_finnegans || ''}</a>] as [string, ReactNode]] : []),
   ];
   return (
     <Drawer clear title={`Vista previa · ${OBJECTS[type].single}`} onClose={onClose}
@@ -1664,13 +1758,22 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
           <Avatar name={record.name} type={type} size="lg" domain={record.props.domain} email={record.props.email} />
           <div className="grow" style={{ minWidth: 0 }}>
             <NombreEditable as="h2" type={type} record={record} onSaved={changed} link={recordUrl(type, id)} />
+            {(type === 'company' || type === 'contact') && <MarcasRelacion props={record.props} small />}
             <TagChips meta={meta} ids={record.tags} />
-            <div className="preview-sum">
+            {type === 'order' ? <div className="preview-marcas">
+              {record.props.hs_pipeline_stage ? <EtapaPedido value={record.props.hs_pipeline_stage} label={formatValue(meta, 'order', 'hs_pipeline_stage', record.props.hs_pipeline_stage, record.props)} /> : null}
+              {record.props.tipo_de_pedido === 'EVENTO' && <span className="chip-evento con-icono"><Icon name="star" size={11} />Evento</span>}
+            </div> : <div className="preview-sum">
               {summary.map(([k, v]) => <div key={k}><span className="muted">{k}:</span> {v}</div>)}
-            </div>
+            </div>}
             {type === 'deal' && <div className="row wrap" style={{ marginTop: 8 }}><ChatDarwin url={record.props.link_a_darwin} /><WhatsAppDelNegocio record={record} associations={associations} /></div>}
           </div>
         </div>
+        {/* El pedido: los datos en dos columnas parejas y el saldo en su recuadro, con un color por estado. */}
+        {type === 'order' && <dl className="preview-datos">
+          {summary.map(([k, v]) => <Fragment key={k}><dt>{k}</dt><dd>{v}</dd></Fragment>)}
+        </dl>}
+        {type === 'order' && <SaldoPedido record={record} onListo={() => { data.reload(); onChange?.(); }} />}
         {arriba}
         <div className="rec-actions">
           {(['note', 'email', 'call', 'task', 'meeting', 'whatsapp'] as const).map((t) => (
@@ -1678,18 +1781,23 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
           ))}
         </div>
         {compose && <Composer type={compose} record={record} associations={associations!} onClose={() => setCompose(null)} onSaved={() => { setCompose(null); changed(); }} />}
+        {/* El mismo recuadro de Facturación de la ficha (botón Facturar, preguntas del agente, aprobar), con sus mismos permisos.
+            Arriba de todo mientras el pedido no tenga la factura adjunta; después, abajo de los productos como en la ficha. */}
+        {type === 'order' && facturaPendiente && <FacturacionCard record={record} />}
         <div className="panel">
           <div className="panel-head"><h3>Acerca de {type === 'deal' ? 'este negocio' : type === 'company' ? 'esta empresa' : type === 'order' ? 'este pedido' : 'este contacto'}</h3></div>
           <div className="prop-list">{keyProps.map((p) => <PropRow key={p.name} type={type} prop={p} record={record} onSave={save} onHistory={setHist} />)}</div>
         </div>
         {type === 'company' && <ComprasConGrupo record={record} />}
         {type === 'company' && <LogosCard companyId={record.id} />}
-        {!esVentas(meta.me) && !esMarketing(meta.me) && type === 'company' && record.props.tipo_de_relacion === 'proveedor' && <ProduccionProveedorCard companyId={record.id} />}
+        {!esVentas(meta.me) && !esMarketing(meta.me) && type === 'company' && esProveedor(record.props) && <ProduccionProveedorCard companyId={record.id} />}
         {type === 'deal' && <FacturarCard record={record} />}
         {(type === 'order' || type === 'deal' || type === 'company') && <RazonSocialCard type={type} recordId={id} clave={claveEmpresas(associations)} onCambio={changed} />}
         {type === 'order' && <ProductsCard recordId={id} max={3} onCambio={onChange} empresas={claveEmpresas(associations)} />}
+        {type === 'order' && !facturaPendiente && <FacturacionCard record={record} />}
         {/* Los remitos y qué falta entregar, igual que en la ficha (el camioncito de la tarjeta del tablero los cuenta). */}
         {type === 'order' && <RemitosCard record={record} onChange={changed} />}
+        {type === 'order' && !esMarketing(meta.me) && <NcDePedido recordId={id} nombre={record.name} />}
         {type === 'order' && <FilesCard recordId={id} />}
         {/* Las mismas tarjetas de la ficha: buscar y asociar, crear uno nuevo ya asociado, quitar, marcar principal. */}
         {RELATED[type].map((t) => <AssocCard key={t} type={type} record={record} toType={t} items={associations?.[t] ?? []} onChange={changed} onPeek={onPeek} />)}
@@ -1707,16 +1815,67 @@ function PreviewBody({ type, id, compose: composeIn, onClose, onChange, onBack, 
   );
 }
 
-// El saldo pendiente del pedido (Finnegans, sin IVA): si es total (no pagó nada) o parcial (ya pagó algo, el anticipo, y
-// cuánto), como en la tarjeta del tablero; y, si una parte todavía no se facturó, cuánto.
-function saldoPedido(p: Record<string, any>) {
-  const num = (v: unknown) => (v == null || v === '' ? null : Number(v));
-  const saldo = num(p.saldo_pendiente_de_pago_mxn), pf = num(p.importe_por_facturar);
-  if (saldo == null) return '—';
-  if (saldo <= 0) return 'Cobrado';
+// Si el pedido está pago, según Finnegans, y «Sincronizar ahora» para no esperar la sincronización de cada hora (SincronizarPedido.tsx).
+function PagoFinnegansCard({ record, onChange }: { record: CrmRecord; onChange: () => void }) {
+  const est = useAsync(() => http<{ ultima: { at: string } | null }>('GET', `/records/order/${record.id}/sincronizar`), [record.id]);
+  if (!record.props.pedido_finnegans) return null;
+  return (
+    <div className="panel">
+      <div className="panel-head"><h3>Pago</h3><span className="small muted">De Finnegans, sin IVA</span></div>
+      <div className="panel-body pago-fin small">
+        <SaldoPedido record={record} sinTitulo />
+        <UltimaSincro at={est.data?.ultima?.at} />
+        <BotonSincronizar id={record.id} onListo={() => { est.reload(); onChange(); }} />
+      </div>
+    </div>
+  );
+}
+
+// El saldo pendiente del pedido (Finnegans, sin IVA), en un recuadro con un color y un ícono por estado (pedido de Rodrigo
+// del 18/12/2026: «más claro, como en Pedidos; si pagó un anticipo, el porcentaje; colores bien distintivos»):
+// rojo «Debe todo» si no pagó nada, ámbar «Pagó el NN %» con su barra si pagó una parte (el anticipo), verde «Pagado»,
+// gris punteado sin dato de Finnegans (no saber no es estar pago) y gris «Pedido anulado». Un solo fondo de color, sin
+// franja ni ícono en círculo, y el segundo renglón solo cuando suma un dato (cuánto pagó, qué falta facturar). Mismas cuentas que la tarjeta
+// del tablero (cobroPedido y facturacionPedido en lib.tsx). En la vista previa y en el recuadro «Pago» de la ficha.
+const ETAPA_ENTREGADO = '1237498998', ETAPA_ANULADO = '3c85a297-e9ce-400b-b42e-9f16853d69d6';
+export function estadoSaldo(p: Record<string, any>): { estado: 'anulado' | 'sin-dato' | 'pagado' | 'total' | 'parcial' | 'debe'; icono: string; titulo: string; detalle: string; pct: number | null; facturar: string } {
+  const num = (v: unknown) => (v == null || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+  const saldo = num(p.saldo_pendiente_de_pago_mxn);
+  const base = { pct: null as number | null, facturar: '' };
+  if (p.hs_pipeline_stage === ETAPA_ANULADO) return { ...base, estado: 'anulado', icono: 'x', titulo: 'Pedido anulado: nada para cobrar', detalle: '' };
+  if (saldo == null) return { ...base, estado: 'sin-dato', icono: 'history', titulo: 'Sin datos de Finnegans todavía', detalle: '' };
+  if (saldo <= 0) return { ...base, estado: 'pagado', icono: 'check', titulo: 'Pagado', detalle: '' };
+  // «sin facturar» solo si no se facturó nada; con una factura parcial (por ejemplo el anticipo), dice que falta el resto
+  // (07/12/2026: el 31904 tenía la factura del anticipo y decía «sin facturar»).
+  const f = facturacionPedido(p);
+  const facturar = !f ? '' : f.estado === 'sin_facturar' ? 'Todavía sin facturar.' : f.falta >= saldo - 1 ? 'Facturado en parte: falta facturar el saldo.' : `Falta facturar ${fmtMoney(f.falta)}.`;
   const c = cobroPedido(p);
-  return [fmtMoney(saldo),
-    c && (c.parcial ? `parcial: ya pagó ${fmtMoney(c.pagado)} (${c.pct} %)` : 'total: no pagó nada'),
-    pf ? (pf >= saldo - 1 ? 'sin facturar' : `${fmtMoney(pf)} sin facturar`) : null].filter(Boolean).join(' · ');
+  if (!c) return { ...base, facturar, estado: 'debe', icono: 'alert', titulo: `Debe ${fmtMoney(saldo)}`, detalle: '' };
+  if (!c.parcial) return { ...base, facturar, estado: 'total', icono: 'alert', titulo: `Debe todo: ${fmtMoney(saldo)}`, detalle: '' };
+  return { pct: c.pct, facturar, estado: 'parcial', icono: 'timer', titulo: `Pagó el ${c.pct} % · debe ${fmtMoney(saldo)}`, detalle: `Ya pagó ${fmtMoney(c.pagado)} de ${fmtMoney(c.total)}.` };
+}
+function SaldoPedido({ record, onListo, sinTitulo }: { record: CrmRecord; onListo?: () => void; sinTitulo?: boolean }) {
+  const e = estadoSaldo(record.props);
+  return (
+    <div className={`saldo-caja s-${e.estado}`} data-estado={e.estado}>
+      {!sinTitulo && <div className="saldo-caja-head"><span title="De Finnegans, sin IVA: lo facturado que falta cobrar más lo que falta facturar.">Saldo pendiente</span>
+        {onListo && e.estado !== 'anulado' && <BotonSincronizar chico id={record.id} onListo={onListo} />}</div>}
+      <div className="saldo-caja-main"><Icon name={e.icono} size={16} /><b>{e.titulo}</b></div>
+      {e.pct != null && <div className="saldo-barra" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={e.pct} aria-label={`Pagó el ${e.pct} %`}><i style={{ width: `${e.pct}%` }} /></div>}
+      {(e.detalle || e.facturar) && <div className="saldo-caja-det">{[e.detalle, e.facturar].filter(Boolean).join(' ')}</div>}
+    </div>
+  );
+}
+
+// La entrega del pedido para la vista previa: la fecha pactada y cuánto falta («hoy», «mañana», «en 5 días», «vencida hace
+// 3 días»), en ámbar si es hoy o mañana y en rojo si ya pasó, como en la tarjeta del tablero. Uno entregado dice cuándo.
+function entregaPedido(p: Record<string, any>): [string, ReactNode] {
+  if (p.hs_pipeline_stage === ETAPA_ENTREGADO && p.entregado_el) return ['Entregado', fmtDate(p.entregado_el)];
+  if (!p.fecha_de_entrega) return ['Entrega pactada', '—'];
+  if ([ETAPA_ENTREGADO, ETAPA_ANULADO].includes(p.hs_pipeline_stage)) return ['Entrega pactada', fmtDate(p.fecha_de_entrega)];
+  const d = new Date(`${String(p.fecha_de_entrega).slice(0, 10)}T00:00:00`), hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+  const n = Math.round((d.getTime() - hoy.getTime()) / 86_400_000);
+  const falta = n === 0 ? 'hoy' : n === 1 ? 'mañana' : n > 1 ? `en ${n} días` : `vencida hace ${-n} ${n === -1 ? 'día' : 'días'}`;
+  return ['Entrega pactada', <span key="ent">{fmtDate(p.fecha_de_entrega)} <span className={`entrega-falta${n < 0 ? ' late' : n <= 1 ? ' soon' : ''}`}>· {falta}</span></span>];
 }
 

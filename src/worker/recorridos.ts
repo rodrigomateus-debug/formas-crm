@@ -11,8 +11,12 @@ import {
 } from './cronograma';
 import { direccionesDePedidos, lugar as lugarGoogle } from './direcciones';
 import { esTipo } from './destinos';
+import { anotarViaje, muestraDeEncargo, muestraParaViaje, viajesHechos, type Viaje as ViajeMuestra } from './muestras';
 import { zonaDe, type Zona } from '../../web/src/zonas';
 import { normalizarUbicacion } from '../../web/src/localidades';
+import { esProveedorSql, tieneRelacion } from './relacion';
+import { conAdjuntos } from './encargoAdjuntos';
+import { likeContiene, likeEmpieza } from './like';
 
 // Recorridos (pedido de Rodrigo del 13/11/2026): reemplaza la planilla «Recorridos» de Logística. Vendedoras, backoffice,
 // producción, compras y administración cargan lo que el chofer tiene que llevar o retirar un día (muestras, sobres,
@@ -70,7 +74,7 @@ const texto = (v: unknown, max: number) => (v == null ? null : String(v).replace
 export async function encargoPorId(db: D1Database, id: number) {
   const r = await db.prepare(`${SELECT_ENC} WHERE e.id = ?`).bind(id).first<EncargoFila>();
   if (!r) throw new HttpError(404, 'Ese encargo ya no está.');
-  return aEncargo(r);
+  return (await conAdjuntos(db, [aEncargo(r)]))[0];
 }
 
 // Quiénes de Logística se enteran cuando alguien carga o cambia algo para un día que ya tiene el recorrido armado (o
@@ -99,7 +103,7 @@ async function resolverDestino(env: Env, ctx: Ctx, d: DestinoInput) {
   if (companyId) {
     // Una empresa que la persona ve (para Ventas, las suyas) o un proveedor o impresor.
     const c = await db.prepare(`SELECT id, name, json_extract(props, '$.address') AS address, json_extract(props, '$.city') AS city FROM records r
-      WHERE r.id = ? AND r.object_type = 'company' AND r.archived = 0 AND (${visibleSql('r', ctx.user)} OR json_extract(r.props, '$.tipo_de_relacion') = 'proveedor')`)
+      WHERE r.id = ? AND r.object_type = 'company' AND r.archived = 0 AND (${visibleSql('r', ctx.user)} OR ${esProveedorSql('r')})`)
       .bind(companyId).first<{ id: number; name: string; address: string | null; city: string | null }>();
     if (!c) throw new HttpError(400, 'Esa empresa no está (o no la ves).');
     const dir = texto(d.direccion, 300) ?? ([c.address, c.city].filter(Boolean).join(', ') || null);
@@ -129,6 +133,7 @@ export interface EncargoInput extends DestinoInput {
   fecha?: unknown; llevar?: unknown; retirar?: unknown; desde?: unknown; hacia?: unknown; horario?: unknown; contacto?: unknown; notas?: unknown;
   urgente?: unknown; record_id?: unknown; destino?: DestinoInput;
   junto_a?: unknown;   // la parada con la que va ese día, «aparte» o null (lo decide el Hub): solo quien organiza
+  muestra_id?: unknown; muestra_viaje?: unknown;   // el viaje de una muestra (muestras.ts, «Viajes»): al hacerse, la muestra cambia de estado
 }
 async function base(db: D1Database, v: unknown) {
   if (v == null || v === '') return null;
@@ -144,6 +149,7 @@ export async function crearEncargo(env: Env, ctx: Ctx, b: EncargoInput) {
   const llevar = limpiarItems(b.llevar), retirar = limpiarItems(b.retirar), notas = texto(b.notas, 1000);
   if (!llevar.length && !retirar.length && !notas) throw new HttpError(400, 'Decí qué hay que llevar o retirar (o qué hay que hacer, en las notas).');
   await pdvsValidos(db, [...llevar, ...retirar]);
+  const muestra = b.muestra_id != null && b.muestra_id !== '' ? await muestraParaViaje(db, ctx.user, b.muestra_id, b.muestra_viaje) : null;
   const d = await resolverDestino(env, ctx, b.destino ?? b);
   const recordId = await registroValido(db, ctx.user, b.record_id);
   const quien = await aNombreDe(db, ctx, b.en_nombre_de);
@@ -153,6 +159,9 @@ export async function crearEncargo(env: Env, ctx: Ctx, b: EncargoInput) {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pendiente', 'hub', ?, ?, ?) RETURNING id`)
     .bind(b.fecha, quien?.id ?? ctx.user.id, d.lugar_id, d.company_id, d.destino, d.direccion, JSON.stringify(llevar), JSON.stringify(retirar),
       await base(db, b.desde), await base(db, b.hacia), texto(b.horario, 120), texto(b.contacto, 200), notas, b.urgente ? 1 : 0, recordId, ts, ts, ctx.user.id).first<{ id: number }>();
+  if (muestra) await anotarViaje(db, ctx, muestra.id, b.muestra_viaje as ViajeMuestra, { id: r!.id, fecha: b.fecha, destino: d.destino });
+  // Un renglón marcado «muestra» sin venir de la muestra: se ata a la de su OC o se crea una (muestras.ts, muestraDeEncargo).
+  else await muestraDeEncargo(db, ctx, { id: r!.id, fecha: b.fecha, destino: d.destino, user_id: quien?.id ?? ctx.user.id, company_id: d.company_id, record_id: recordId, llevar, retirar });
   const e = await encargoPorId(db, r!.id);
   await avisarLogistica(db, ctx, e, quien ? `cargó un encargo de ${quien.name} a ${e.destino}` : `cargó un encargo a ${e.destino}`);
   if (quien) await avisarEncargo(db, [quien.id], e.id, `${ctx.user.name} cargó un encargo a tu nombre: ${e.destino}.`, ctx.user.id);
@@ -262,6 +271,7 @@ export async function editarEncargo(env: Env, ctx: Ctx, id: number, b: EncargoIn
   set('updated_at', now()); set('updated_by', ctx.user.id);
   await db.prepare(`UPDATE encargos SET ${sets.join(', ')} WHERE id = ?`).bind(...vals, id).run();
   const nuevo = await encargoPorId(db, id);
+  if (nuevo.estado === 'hecho' && e.estado !== 'hecho') await viajesHechos(db, [id], ctx.user.name);
   if (!esSuyo && cambios.length) await avisarEncargo(db, [e.user_id], id, `${ctx.user.name} ${cambios.join(' y ')}.`, ctx.user.id);
   if (esSuyo && !org) await avisarLogistica(db, ctx, nuevo, nuevo.estado === 'cancelado' ? `canceló su encargo a ${nuevo.destino}` : `cambió su encargo a ${nuevo.destino}`);
   return nuevo;
@@ -270,14 +280,20 @@ export async function editarEncargo(env: Env, ctx: Ctx, id: number, b: EncargoIn
 // ---------- Listas ----------
 
 // Los encargos de un rango de días: los propios o (quien organiza) los de todos. Con `estado`, solo esos.
-export async function listarEncargos(db: D1Database, user: User, q: { desde?: string; hasta?: string; todos?: boolean; estado?: string; usuario?: number }) {
+// Con `record_id` (la ficha de un pedido o negocio): los de ese registro, de cualquier fecha. Fuera de Ventas, los de todos;
+// Ventas, los suyos y los de quien atiende (como siempre).
+export async function listarEncargos(db: D1Database, user: User, q: { desde?: string; hasta?: string; todos?: boolean; estado?: string; usuario?: number; record_id?: number }) {
   const desde = esDia(q.desde) ? q.desde : sumarDias(hoyBsAs(), -30), hasta = esDia(q.hasta) ? q.hasta : sumarDias(hoyBsAs(), 60);
-  const conds = ['e.fecha BETWEEN ? AND ?'], vals: unknown[] = [desde, hasta];
-  if (!(q.todos && organiza(user))) { conds.push('e.user_id IN (SELECT value FROM json_each(?))'); vals.push(JSON.stringify([user.id, ...atiende(user)])); }
+  const conds = q.record_id ? ['e.record_id = ?'] : ['e.fecha BETWEEN ? AND ?'], vals: unknown[] = q.record_id ? [q.record_id] : [desde, hasta];
+  if (q.record_id) {
+    const ve = await db.prepare(`SELECT 1 FROM records r WHERE r.id = ? AND ${visibleSql('r', user)}`).bind(q.record_id).first();
+    if (!ve) throw new HttpError(403, 'Ese pedido o negocio no lo ves.');
+    if (esVentas(user)) { conds.push('e.user_id IN (SELECT value FROM json_each(?))'); vals.push(JSON.stringify([user.id, ...atiende(user)])); }
+  } else if (!(q.todos && organiza(user))) { conds.push('e.user_id IN (SELECT value FROM json_each(?))'); vals.push(JSON.stringify([user.id, ...atiende(user)])); }
   else if (q.usuario) { conds.push('e.user_id = ?'); vals.push(q.usuario); }
   if (q.estado && ESTADOS.includes(q.estado as EstadoEnc)) { conds.push('e.estado = ?'); vals.push(q.estado); }
   const { results } = await db.prepare(`${SELECT_ENC} WHERE ${conds.join(' AND ')} ORDER BY e.fecha DESC, e.id DESC LIMIT 400`).bind(...vals).all<EncargoFila>();
-  return { desde, hasta, encargos: results.map(aEncargo) };
+  return { desde, hasta, encargos: await conAdjuntos(db, results.map(aEncargo)) };
 }
 
 // ---------- Destinos: una sola base ----------
@@ -313,14 +329,14 @@ export async function buscarDestinos(env: Env, user: User, q: string) {
   await actualizarLugares(env, organiza(user));
   const t = norm(q).replace(/[%_]/g, ' ').trim();
   if (t.length < 2) return { destinos: [] as DestinoOpcion[] };
-  const like = `%${t}%`, empieza = `${t}%`;
+  const like = likeContiene(t), empieza = likeEmpieza(t);
   const [lugares, empresas, expresos, cfg] = await Promise.all([
     db.prepare(`SELECT * FROM lugares WHERE activo = 1 AND (lower(nombre) LIKE ?1 OR lower(COALESCE(direccion, '')) LIKE ?1 OR lower(COALESCE(localidad, '')) LIKE ?1)
       ORDER BY (lower(nombre) LIKE ?2) DESC, nombre LIMIT 20`).bind(like, empieza).all<Lugar & { company_id: number | null }>(),
     db.prepare(`SELECT r.id, r.name, json_extract(r.props, '$.address') AS address, json_extract(r.props, '$.city') AS city, json_extract(r.props, '$.tipo_de_relacion') AS rel,
         json_extract(r.props, '$.horario_recepcion') AS horario FROM records r
       WHERE r.object_type = 'company' AND r.archived = 0 AND lower(r.name) LIKE ?1
-        AND (${visibleSql('r', user)} OR json_extract(r.props, '$.tipo_de_relacion') = 'proveedor')
+        AND (${visibleSql('r', user)} OR ${esProveedorSql('r')})
       ORDER BY (lower(r.name) LIKE ?2) DESC, r.name LIMIT 10`).bind(like, empieza).all<{ id: number; name: string; address: string | null; city: string | null; rel: string | null; horario: string | null }>(),
     db.prepare("SELECT id, nombre, direccion FROM transportistas WHERE activo = 1 AND tipo = 'expreso' AND lower(nombre) LIKE ? LIMIT 5").bind(like).all<{ id: number; nombre: string; direccion: string | null }>(),
     cronogramaConfig(db),
@@ -334,7 +350,7 @@ export async function buscarDestinos(env: Env, user: User, q: string) {
     const dir = [c.address, c.city].filter(Boolean).join(', ') || null;
     // Una empresa con el mismo nombre y la misma dirección que un lugar de la libreta es ese lugar.
     if (out.some((o) => o.tipo === 'lugar' && mismoSitio({ nombre: o.nombre, direccion: o.direccion }, { nombre: c.name, direccion: dir }) && (!dir || !o.direccion || claveCalle(dir) === claveCalle(o.direccion)))) continue;
-    out.push({ tipo: 'empresa', key: `c:${c.id}`, nombre: c.name, direccion: dir, detalle: c.rel === 'proveedor' ? 'Proveedor' : 'Empresa del CRM', lugar_id: null, company_id: c.id, horario: c.horario });
+    out.push({ tipo: 'empresa', key: `c:${c.id}`, nombre: c.name, direccion: dir, detalle: tieneRelacion(c.rel, 'impresor') && !tieneRelacion(c.rel, 'proveedor') ? 'Impresor' : tieneRelacion(c.rel, 'proveedor') ? 'Proveedor' : 'Empresa del CRM', lugar_id: null, company_id: c.id, horario: c.horario });
   }
   for (const x of expresos.results) out.push({ tipo: 'expreso', key: `x:${x.id}`, nombre: x.nombre, direccion: x.direccion, detalle: 'Expreso', lugar_id: null, company_id: null });
   return { destinos: await decorar(db, out.slice(0, 30)) };
@@ -347,7 +363,9 @@ export async function guardarDestino(env: Env, ctx: Ctx, id: number | null, b: R
   const nombre = texto(b.nombre, 160), direccion = texto(b.direccion, 300);
   const campos = { localidad: texto(b.localidad, 80), provincia: texto(b.provincia, 80), codigo_postal: texto(b.codigo_postal, 12), sucursal: texto(b.sucursal, 120),
     horario: texto(b.horario, 160), contacto: texto(b.contacto, 160), telefono: texto(b.telefono, 60), whatsapp: texto(b.whatsapp, 60), email: texto(b.email, 160),
-    observaciones: texto(b.observaciones, 600) };
+    observaciones: texto(b.observaciones, 600),
+    // De un expreso: a qué ciudades y provincias lleva (la agenda de expresos del Cronograma).
+    destinos: texto(b.destinos, 400) };
   if (campos.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(campos.email)) throw new HttpError(400, 'El mail no parece válido.');
   // Elegida de Google Maps: el servidor le vuelve a pedir el lugar a Google (calle y altura, localidad, provincia, CP y el punto).
   let google: Awaited<ReturnType<typeof lugarGoogle>> | null = null;
@@ -371,7 +389,7 @@ export async function guardarDestino(env: Env, ctx: Ctx, id: number | null, b: R
     if (!nombre || !dirFinal) throw new HttpError(400, 'El destino necesita el nombre y la dirección.');
     const nuevo = await crearLugar(db, ctx, { nombre, direccion: dirFinal, ...campos, company_id: organiza(ctx.user) ? Number(b.company_id) || null : null });
     const extra: string[] = [], vals: unknown[] = [];
-    for (const k of ['codigo_postal', 'sucursal', 'whatsapp', 'email'] as const) if (campos[k]) { extra.push(`${k} = ?`); vals.push(campos[k]); }
+    for (const k of ['codigo_postal', 'sucursal', 'whatsapp', 'email', 'destinos'] as const) if (campos[k]) { extra.push(`${k} = ?`); vals.push(campos[k]); }
     if (tipo) { extra.push("tipo = ?", "tipo_origen = 'manual'"); vals.push(tipo); }
     if (google) { extra.push('place_id = ?'); vals.push(google.place_id); }
     if (organiza(ctx.user) && Number(b.grupo_id)) { extra.push('grupo_id = ?'); vals.push(Number(b.grupo_id)); }
@@ -726,7 +744,7 @@ async function masVisitados(db: D1Database, user: User, excluir: Set<string>, cu
     else if (g.company_id) {
       const e = empresas.get(g.company_id);
       const dir = e ? [e.address, e.city].filter(Boolean).join(', ') : '';
-      if (e && dir && (!ventas || e.rel === 'proveedor')) o = { tipo: 'empresa', key: `c:${e.id}`, nombre: e.name, direccion: dir, detalle: null, lugar_id: null, company_id: e.id };
+      if (e && dir && (!ventas || tieneRelacion(e.rel, 'proveedor') || tieneRelacion(e.rel, 'impresor'))) o = { tipo: 'empresa', key: `c:${e.id}`, nombre: e.name, direccion: dir, detalle: null, lugar_id: null, company_id: e.id };
     }
     if (!o || excluir.has(o.key)) continue;
     const ya = porOpcion.get(o.key);

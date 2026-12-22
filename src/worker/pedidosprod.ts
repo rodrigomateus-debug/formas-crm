@@ -1,7 +1,7 @@
 import { generalStage, STAGE } from './clickup';
-import { CERRADOS, contarProductos, lista } from './produccion';
+import { CERRADOS, contarProductos, fotosConPropias, lista } from './produccion';
 import { compararTalles, nombreSinTalle, talleCanonico } from './talles';
-import { fotosDeArticulos, fotosDeRenglones, fotosSql, type StpItem } from './productos';
+import { fotosDeRenglones, fotosSql, type StpItem } from './productos';
 import { TIPO_SQL, tareasServicio } from './servicios';
 import { calcularEntrega } from './remitos';
 import { ocsDeCodigo, ocsDePedidos, sinCodigos, type OcRef } from './ordenescompra';
@@ -52,7 +52,7 @@ export async function produccionDePedidos(db: D1Database, ids: number[]): Promis
       WHERE es_pdv = 0 AND pdv_task IN (SELECT value FROM json_each(?))`).bind(JSON.stringify(pdvs.map((p) => p.task_id))).all<Fila>()).results : [];
   const pedidoDe = new Map(pdvs.map((p) => [p.task_id, p.record_id!]));
   const conPedido = arts.map((a) => ({ ...a, record_id: pedidoDe.get(a.pdv_task) ?? a.record_id }));
-  const [fotos, servicios, nombres, skus, ocs] = await Promise.all([fotosDeArticulos(db, conPedido), tareasServicio(db, ids), nombresDeVenta(db, arts.map((a) => a.task_id)),
+  const [fotos, servicios, nombres, skus, ocs] = await Promise.all([fotosConPropias(db, conPedido), tareasServicio(db, ids), nombresDeVenta(db, arts.map((a) => a.task_id)),
     skusDeArticulos(db, arts), ocsDePedidos(db, ids)]);
 
   // La gente de ClickUp que aparece, con su usuario del CRM (foto y nombre).

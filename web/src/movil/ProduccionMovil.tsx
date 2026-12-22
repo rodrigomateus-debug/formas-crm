@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { http, qs, useMeta, useToast, useDebounced, Icon, Cargando, formatValue, recordUrl, userOf, type Activity } from '../lib';
+import { saludoDe, http, qs, useMeta, useToast, useDebounced, Icon, Cargando, formatValue, recordUrl, userOf, type Activity } from '../lib';
 import { Avatar, EstadoClickup, EtapaPedido, nombreEstado } from '../components';
 import { CARRILES, lindo, type Vista as VistaCrono } from '../pages/Cronograma';
 import { hoyIso } from '../pages/Recorridos';
@@ -11,6 +11,7 @@ import { BotonConversacion } from './VentasMovil';
 import { Fallo, useCarga, usePuedeEscribir } from './base';
 import { revisarFestejos } from '../Chispin';
 import { juntarTalles, textoTalles } from '../talles';
+import { DatosEmpresa, buscarEmpresasElegibles, type EmpresaElegible } from '../proveedores';
 
 // Producción en el celular (versión celular, docs/MOVIL.md): lo que hacen Ceci y Sole con el producto en la mano, en el
 // depósito o en un proveedor. Hoy: sus PDV atrasados y los de la semana, lo que entra y sale hoy, tareas y mensajes.
@@ -23,6 +24,8 @@ interface Articulo {
   ingreso_proveedor: string | null; retiro_proveedor: string | null; egreso_impresor: string | null; retiro_impresor: string | null; ingreso_impresor: string | null; asignados: number[];
   url: string | null; foto?: string | null; logo?: string | null;
   talle?: string | null; grupo?: string | null;   // una prenda en varios talles es un producto (talles.ts)
+  quitado_fin?: string | null;   // se sacó del pedido en Finnegans (cambiosFinnegans.ts): en el celular se anula eligiendo «Anulado»
+  cantidad_fin?: number | null;  // cambió la cantidad en Finnegans con el artículo ya arrancado: se usa o se mantiene en la computadora
 }
 interface Pdv extends Articulo {
   npdv: string | null; unidad: string | null; vendedor: string | null; record_id: number | null; pedido: string | null; owner_id: number | null;
@@ -32,7 +35,8 @@ interface Pdv extends Articulo {
 interface Persona { clickup_id: number; nombre: string; user_id: number | null; foto: string | null; produccion?: number }
 interface Opcion { campo: 'proveedor' | 'impresor'; option_id: string; nombre: string; company_id: number | null; empresa: string | null }
 interface Estado { status: string; color: string; type: string }
-interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; puede_editar: boolean }
+interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; puede_editar: boolean; config?: { replica_clickup?: boolean } }
+type CrearOpcion = (campo: 'proveedor' | 'impresor', nombre: string, companyId?: number) => Promise<string | null>;
 type Campo = 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor';
 
 const CERRADOS = ['entregados', 'anulado'];
@@ -107,7 +111,18 @@ function useProduccion() {
       toast((e as Error).message, true);
     }
   };
-  return { ...carga, editar, editarGrupo };
+  // Un proveedor o impresor nuevo (pedido de Producción del 10/12/2026), como en la pantalla Producción: queda en la lista
+  // para todos. Solo con la réplica a ClickUp apagada.
+  const crearOpcion: CrearOpcion = async (campo, nombre, companyId) => {
+    try {
+      const r = await http<{ opcion: Opcion; nueva: boolean; opciones: Opcion[] }>('POST', '/produccion/opciones', { campo, nombre, company_id: companyId });
+      carga.setDatos((v) => v && { ...v, opciones: r.opciones });
+      if (!r.nueva) toast(`${r.opcion.empresa ?? r.opcion.nombre} ya estaba en la lista`);
+      return r.opcion.option_id;
+    } catch (e) { toast((e as Error).message, true); return null; }
+  };
+  const puedeCrear = !!carga.datos?.puede_editar && carga.datos.config?.replica_clickup === false;
+  return { ...carga, editar, editarGrupo, crearOpcion: puedeCrear ? crearOpcion : undefined };
 }
 const yoEn = (v: Vista | null, userId: number) => v?.personas.find((p) => p.user_id === userId)?.clickup_id ?? null;
 
@@ -124,7 +139,7 @@ function Personas({ ids, v }: { ids: number[]; v: Vista }) {
 
 function TarjetaPdv({ p, v, hoy }: { p: Pdv; v: Vista; hoy: string }) {
   const { meta } = useMeta();
-  const etapa = p.etapa ? formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa) : '';
+  const etapa = p.etapa ? formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa, { unidad_de_negocio: p.unidad }) : '';
   const atr = atrasado(p, hoy);
   const c = corrida(p);
   return (
@@ -167,7 +182,7 @@ export function HoyProduccion() {
   const fecha = new Date().toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' });
   return (
     <div className="m-pag">
-      <div className="m-saludo"><h1>Hola, {meta.me.name.split(' ')[0]}</h1><p className="muted">{fecha.charAt(0).toUpperCase() + fecha.slice(1)}</p></div>
+      <div className="m-saludo"><h1>Hola, {saludoDe(meta.me)}</h1><p className="muted">{fecha.charAt(0).toUpperCase() + fecha.slice(1)}</p></div>
 
       {prod.error && <Fallo error={prod.error} onReintentar={prod.recargar} />}
       {!v && !prod.error && <Cargando chico />}
@@ -222,7 +237,7 @@ export function HoyProduccion() {
             <Link key={`${c.object_type}-${c.record_id}`} to={`/conversaciones/${c.object_type}/${c.record_id}`} className="m-item m-item-link">
               <Avatar name={c.name} type={c.object_type} />
               <div className="m-item-txt"><b>{c.menciones > 0 && <span className="m-mencion">@ </span>}{c.name}</b>
-                <small className="muted">{c.ultimo ? `${userOf(meta, c.ultimo.user_id)?.name.split(' ')[0] ?? 'Alguien'}: ${c.ultimo.body.replace(/\s+/g, ' ')}` : ''}</small></div>
+                <small className="muted">{c.ultimo ? `${c.ultimo.interno ? '🔒 ' : ''}${userOf(meta, c.ultimo.user_id)?.name.split(' ')[0] ?? 'Alguien'}: ${c.ultimo.body.replace(/\s+/g, ' ')}` : ''}</small></div>
               <span className="m-badge-fila">{c.no_leidos}</span>
             </Link>
           ))}
@@ -302,7 +317,7 @@ export function FichaPdv() {
   if (!p) return <div className="m-pag"><div className="m-al-dia"><span className="m-al-dia-ico neutro"><Icon name="printer" size={22} /></span><b>Este PDV ya no está en Producción</b>
     <small className="muted">Puede estar entregado o anulado.</small><button type="button" className="btn" onClick={() => navigate('/produccion')}>Volver a Producción</button></div></div>;
   const ed = v.puede_editar && p.editable;
-  const etapa = p.etapa ? formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa) : '';
+  const etapa = p.etapa ? formatValue(meta, 'order', 'hs_pipeline_stage', p.etapa, { unidad_de_negocio: p.unidad }) : '';
   const c = corrida(p);
   const abiertos = p.articulos.filter((a) => !CERRADOS.includes(a.estado));
   const cerrados = p.articulos.filter((a) => CERRADOS.includes(a.estado));
@@ -385,6 +400,8 @@ export function FichaPdv() {
                   {a.entrega_real && <span className={`small${atr ? ' overdue' : ' muted'}`}>Real {dia(a.entrega_real)}</span>}
                 </span>
                 {fechas.length > 0 && <small className="muted m-art-fechas">{fechas.map(([l, f]) => `${l} ${dia(f)}`).join(' · ')}</small>}
+                {a.quitado_fin && !CERRADOS.includes(a.estado) && <span className="m-pill aviso">Quitado en Finnegans: anulalo si ya no va</span>}
+                {a.cantidad_fin != null && !CERRADOS.includes(a.estado) && <span className="m-pill aviso">En Finnegans ahora son {a.cantidad_fin.toLocaleString('es-AR')}: usala o mantené la de antes en la computadora</span>}
                 {a.logo && ['falta', 'textos', 'no_vectorial'].includes(a.logo) && <span className="m-pill aviso">{a.logo === 'falta' ? 'Falta el logo en curvas' : a.logo === 'textos' ? 'Logo con textos sin curvas' : 'Logo no vectorial'}</span>}
               </span>
             </button>
@@ -394,8 +411,8 @@ export function FichaPdv() {
 
       {hoja === 'real' && <HojaFecha titulo={`Entrega real del PDV ${p.npdv}`} valor={p.entrega_real} onClose={() => setHoja(null)} onElegir={(f) => prod.editar(p, p.task_id, 'entrega_real', f)} />}
       {hoja === 'asignados' && <HojaAsignados v={v} ids={p.asignados} nota="Pasa también a sus artículos abiertos." onClose={() => setHoja(null)} onCambio={(ids) => prod.editar(p, p.task_id, 'asignados', ids, 'Reasignado en ClickUp')} />}
-      {art && <HojaArticulo a={art} v={v} ed={ed} puedeAsignar={v.puede_editar} onClose={() => setHoja(null)} editar={(campo, valor, aviso) => prod.editar(p, art.task_id, campo, valor, aviso)} />}
-      {grupoArt && <HojaArticulo a={grupoArt} v={v} ed={ed} puedeAsignar={v.puede_editar} onClose={() => setHoja(null)} talles={talles} onTalle={(id) => setHoja({ articulo: id })}
+      {art && <HojaArticulo a={art} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} editar={(campo, valor, aviso) => prod.editar(p, art.task_id, campo, valor, aviso)} />}
+      {grupoArt && <HojaArticulo a={grupoArt} v={v} ed={ed} puedeAsignar={v.puede_editar} crearOpcion={prod.crearOpcion} onClose={() => setHoja(null)} talles={talles} onTalle={(id) => setHoja({ articulo: id })}
         editar={(campo, valor) => prod.editarGrupo(p, talles.map((a) => a.task_id), campo, valor)} />}
     </div>
   );
@@ -447,14 +464,14 @@ function HojaAsignados({ v, ids, nota, onCambio, onClose }: { v: Vista; ids: num
 const FECHAS: Array<[Campo, string]> = [['entrega_real', 'Entrega real'], ['ingreso_proveedor', 'Ingreso del proveedor'], ['retiro_proveedor', 'Retiro del proveedor'],
   ['egreso_impresor', 'Egreso al impresor'], ['retiro_impresor', 'Retiro del impresor'], ['ingreso_impresor', 'Ingreso del impresor']];
 // `talles`: una prenda en varios talles (talles.ts): lo que se elige va a todos sus talles; abajo, cada talle para cambiarlo solo.
-function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle }: { a: Articulo; v: Vista; ed: boolean; puedeAsignar: boolean; editar: (c: Campo, valor: unknown, aviso?: string) => void; onClose: () => void;
-  talles?: Articulo[]; onTalle?: (taskId: string) => void }) {
+function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle, crearOpcion }: { a: Articulo; v: Vista; ed: boolean; puedeAsignar: boolean; editar: (c: Campo, valor: unknown, aviso?: string) => void; onClose: () => void;
+  talles?: Articulo[]; onTalle?: (taskId: string) => void; crearOpcion?: CrearOpcion }) {
   const [sub, setSub] = useState<null | { fecha: Campo } | { opcion: 'proveedor' | 'impresor' } | 'asignados'>(null);
   if (sub && typeof sub === 'object' && 'fecha' in sub) {
     const [, nombre] = FECHAS.find(([c]) => c === sub.fecha)!;
     return <HojaFecha titulo={`${nombre}: ${a.nombre}`} valor={a[sub.fecha as keyof Articulo] as string | null} onClose={() => setSub(null)} onElegir={(f) => editar(sub.fecha, f)} />;
   }
-  if (sub && typeof sub === 'object' && 'opcion' in sub) return <HojaOpcion v={v} campo={sub.opcion} valor={a[sub.opcion]} onClose={() => setSub(null)} onElegir={(x) => editar(sub.opcion, x)} />;
+  if (sub && typeof sub === 'object' && 'opcion' in sub) return <HojaOpcion v={v} campo={sub.opcion} valor={a[sub.opcion]} onClose={() => setSub(null)} onElegir={(x) => editar(sub.opcion, x)} crear={crearOpcion} />;
   if (sub === 'asignados') return <HojaAsignados v={v} ids={a.asignados} onClose={() => setSub(null)} onCambio={(ids) => editar('asignados', ids, 'Reasignado en ClickUp')} />;
   const conocido = v.estados.some((x) => x.status === a.estado);
   return (
@@ -504,12 +521,27 @@ function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle
   );
 }
 
-function HojaOpcion({ v, campo, valor, onElegir, onClose }: { v: Vista; campo: 'proveedor' | 'impresor'; valor: string | null; onElegir: (x: string) => void; onClose: () => void }) {
+function HojaOpcion({ v, campo, valor, onElegir, onClose, crear }: { v: Vista; campo: 'proveedor' | 'impresor'; valor: string | null; onElegir: (x: string) => void; onClose: () => void; crear?: CrearOpcion }) {
   const [q, setQ] = useState('');
   const t = q.trim().toLowerCase();
   const actual = valor ? v.opciones.find((o) => o.campo === campo && o.option_id === valor) : null;
   const esActual = (id: string) => id === valor || (!!actual?.company_id && v.opciones.some((o) => o.option_id === id && o.company_id === actual.company_id));
   const ops = opcionesDe(v, campo).filter((o) => !t || o.label.toLowerCase().includes(t));
+  // Lo escrito, si no está igual en la lista, se puede agregar.
+  const sinTilde = (x: string) => x.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  const nuevo = crear && q.trim() && !opcionesDe(v, campo).some((o) => sinTilde(o.label) === sinTilde(q)) ? q.trim().replace(/\s+/g, ' ') : '';
+  const agregar = async (companyId?: number) => { const id = await crear!(campo, nuevo, companyId); if (id) { onElegir(id); onClose(); } };
+  // Si lo escrito no está en la lista, las empresas del Hub (también clientes) para elegir una antes de agregar otra
+  // (pedido de Rodrigo del 17/12/2026: no duplicar).
+  const buscar = useDebounced(crear && !ops.length && q.trim().length >= 2 ? q.trim() : '', 250);
+  const [empresas, setEmpresas] = useState<{ q: string; lista: EmpresaElegible[] } | null>(null);
+  useEffect(() => {
+    if (!buscar) { setEmpresas(null); return; }
+    let vivo = true;
+    buscarEmpresasElegibles(buscar).then((lista) => { if (vivo) setEmpresas({ q: buscar, lista }); }).catch(() => { if (vivo) setEmpresas({ q: buscar, lista: [] }); });
+    return () => { vivo = false; };
+  }, [buscar]);
+  const sugeridas = empresas && empresas.q === buscar && !ops.length ? empresas.lista : [];
   return (
     <Hoja titulo={campo === 'proveedor' ? 'Proveedor' : 'Impresor'} onClose={onClose}>
       <div className="m-form">
@@ -518,7 +550,11 @@ function HojaOpcion({ v, campo, valor, onElegir, onClose }: { v: Vista; campo: '
           {valor && <button type="button" role="radio" aria-checked={false} onClick={() => { onElegir(''); onClose(); }}><Icon name="x" size={16} />Sacar el {campo}</button>}
           {ops.map((o) => <button key={o.value} type="button" role="radio" aria-checked={esActual(o.value)} className={esActual(o.value) ? 'on' : ''} onClick={() => { if (!esActual(o.value)) onElegir(o.value); onClose(); }}>
             {lindo(o.label)}{esActual(o.value) && <Icon name="check" size={16} />}</button>)}
-          {!ops.length && <div className="m-vacio">No hay {campo === 'proveedor' ? 'proveedores' : 'impresores'} con «{q}».</div>}
+          {!ops.length && !nuevo && <div className="m-vacio">No hay {campo === 'proveedor' ? 'proveedores' : 'impresores'} con «{q}».</div>}
+          {sugeridas.length > 0 && <div className="m-vacio">Empresas del Hub con «{q.trim()}»: elegí una para no duplicarla.</div>}
+          {sugeridas.map((e) => <button key={e.id} type="button" className="m-empresa-sug" onClick={() => agregar(e.id)}>
+            <span className="stack" style={{ gap: 2, alignItems: 'flex-start' }}>{e.nombre}<span className="select-sub"><DatosEmpresa e={e} campo={campo} /></span></span></button>)}
+          {nuevo && <button type="button" onClick={() => agregar()}><Icon name="plus" size={16} />Agregar «{nuevo}»{sugeridas.length ? ' (nueva)' : ''}</button>}
         </div>
       </div>
     </Hoja>

@@ -2,6 +2,7 @@
 // Necesita en .dev.vars las variables de .dev.vars.example (CLICKUP_* y FINNEGANS_* apuntando a localhost:8797).
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import { googleFalso } from './google-falso.mjs';
 
@@ -196,6 +197,11 @@ test('pedidos desde ClickUp: alta, regla de la vendedora, estado por artículos,
   assert.deepEqual([ch[0].user_id, ch[0].user_name], [ceciUser.id, ceci], 'con su usuario del CRM');
   assert.match((await order()).props.detalle_produccion, /1 en el impresor/);
 
+  // «Pedir fotos y reseña» (fotosResena.ts): para posventa en Formas Shop. Se configura antes de la entrega y se deja como estaba.
+  const fotosAntes = (await api('GET', '/tareas-automaticas/fotos-resena')).data;
+  const lara = (await api('POST', '/users', { email: `lara.${RUN}@formas.ar`, name: `Lara ${RUN}`, role: 'member', profile: 'comercial' })).data;
+  assert.equal((await api('PUT', '/tareas-automaticas/fotos-resena', { activo: true, owner_id: lara.id, dias: 7, unidades: ['FORMAS SHOP'] })).status, 200);
+
   // 4. Entregado: con el remito que suben a ClickUp (al artículo, como hacen en la realidad; se busca al abrir el pedido).
   cu.statuses = ['entregados', 'entregados'];
   // En el artículo, además del remito, una foto del producto, una captura y un boceto: esos no son remitos.
@@ -226,6 +232,27 @@ test('pedidos desde ClickUp: alta, regla de la vendedora, estado por artículos,
   assert.equal(post[0].owner_id, (await order()).props.owner_id);
   const recibido = new Date(RECIBIDO - 3 * 3600_000).toISOString().slice(0, 10);
   assert.equal(post[0].due_at.slice(0, 10), new Date(Date.parse(`${recibido}T12:00:00Z`) + 3 * 86_400_000).toISOString().slice(0, 10));
+  // En Formas Shop la reseña la pide posventa: la post-entrega no tiene ese paso y Lara tiene la suya a los 7 días.
+  assert.doesNotMatch(post[0].body, /reseña/);
+  const fotos = (await api("GET", `/records/order/${o.id}/timeline?types=task`)).data.activities.filter((a) => /^Pedir fotos y reseña/.test(a.subject));
+  assert.equal(fotos.length, 1, 'una tarea de fotos y reseña');
+  assert.equal(fotos[0].owner_id, lara.id);
+  assert.match(fotos[0].subject, new RegExp(`PDV ${PDV}`));
+  assert.equal(fotos[0].due_at.slice(0, 10), new Date(Date.parse(`${recibido}T12:00:00Z`) + 7 * 86_400_000).toISOString().slice(0, 10));
+  await api('PUT', '/tareas-automaticas/fotos-resena', { activo: fotosAntes.activo, dias: fotosAntes.dias, unidades: fotosAntes.unidades, owner_id: fotosAntes.owner_id });
+
+  // Se cierra sola cuando la vendedora registra el contacto con el cliente (un WhatsApp en el pedido). Una nota de otra
+  // persona no alcanza.
+  const ownerPost = post[0].owner_id;
+  const otro = (await api('POST', '/users', { email: `otro.post.${RUN}@formas.ar`, name: `Otro ${RUN}`, role: 'member', profile: 'comercial' })).data;
+  await api('POST', '/activities', { type: 'note', body: 'Nota de otro', owner_id: otro.id, links: [o.id] });
+  await api('POST', '/tareas-automaticas/revisar');
+  assert.notEqual((await api('GET', `/tasks/${post[0].id}`)).data.status, 'COMPLETED', 'la nota de otro no la cierra');
+  await api('POST', '/activities', { type: 'whatsapp', direction: 'out', body: '¿Cómo les fue con el pedido?', owner_id: ownerPost, links: [o.id] });
+  assert.ok((await api('POST', '/tareas-automaticas/revisar')).data.post_entrega_cerradas >= 1);
+  const cerrada = (await api('GET', `/tasks/${post[0].id}`)).data;
+  assert.equal(cerrada.status, 'COMPLETED');
+  assert.match(cerrada.meta.cerrada_sola, /contacto con el cliente/);
 
   // 5. Factura: aparece cuando tiene CAE; el PDF lo sube la tarea de GitHub.
   facturas = [{ DESTINONOMBRE: 'FCVTAELECT - 9999', DESTINOIDENTIFICACIONEXTERNA: `FC PEDVTASTP-${PDV.padStart(8, '0')} 1`, DESTINOTRANSACCIONID: 555, TIPODOCUMENTO: 'FCVTAELECT', CATEGORIATIPODOCUMENTO: -8, DESTINOIMPORTETOTAL: 121000, OBTUVOCAE: 'NO', DESTINOFECHA: '30-10-2026' }];
@@ -246,6 +273,14 @@ test('pedidos desde ClickUp: alta, regla de la vendedora, estado por artículos,
   const auth = { authorization: `Bearer ${tok}` };
   const pend = (await api('GET', '/hooks/facturas/pendientes', undefined, auth)).data;
   assert.ok(pend.some((p) => p.id === fac.id && p.transaccion_id === 555));
+  // La que deja el agente de facturación al emitir no trae el id interno: el sincronizador lo completa, así baja el PDF
+  // (07/12/2026, una quedó en «PDF en camino»). La migración 0131 pone esas en la cola.
+  const d1 = (q) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', q], { stdio: 'pipe' });
+  d1(`UPDATE files SET meta = json_remove(meta, '$.transaccion_id') WHERE id = ${fac.id}`);
+  assert.ok((await api('GET', '/hooks/facturas/pendientes', undefined, auth)).data.some((p) => p.id === fac.id && !p.transaccion_id));
+  d1(`INSERT OR IGNORE INTO facturas_pendientes (record_id, ie) VALUES (${o.id}, 'FC PEDVTASTP-${PDV.padStart(8, '0')} 1')`);
+  await api('POST', '/integrations/finnegans/sync');
+  assert.ok((await api('GET', '/hooks/facturas/pendientes', undefined, auth)).data.some((p) => p.id === fac.id && p.transaccion_id === 555), 'el sincronizador completa el id');
   assert.equal((await api('PUT', `/hooks/facturas/${fac.id}/pdf`, 'no soy un pdf', { ...auth, 'content-type': 'application/pdf' })).status, 400);
   assert.equal((await api('PUT', `/hooks/facturas/${fac.id}/pdf`, new Uint8Array(PDF), { ...auth, 'content-type': 'application/pdf' })).status, 200);
   const pdf = await api('GET', `/files/${fac.id}`);

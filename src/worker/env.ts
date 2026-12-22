@@ -3,6 +3,15 @@ export interface Env {
   ASSETS: Fetcher;
   // Los PDFs de Documentos (documentos.ts, docs/DOCUMENTOS.md), en R2. Sin el binding, Documentos avisa que falta.
   DOCUMENTOS?: R2Bucket;
+  // Freno de escrituras del conector (frenoConector.ts): límite de pedidos de Cloudflare, por usuario.
+  FRENO_CONECTOR?: RateLimit;
+  // Freno del formulario web público (frenoForm.ts): límite de pedidos de Cloudflare, por IP. Sin el binding no frena.
+  FRENO_FORM?: RateLimit;
+  // Cada «base ocupada» (429), contada en Analytics Engine (sobrecargaCuenta.ts, Salud del Hub parte 5). Sin el binding no se cuenta.
+  SOBRECARGAS?: AnalyticsEngineDataset;
+  TIEMPOS_API?: AnalyticsEngineDataset;
+  // Rastro de quién abre cada ficha (lecturaFichas.ts), en Analytics Engine y no en D1. Sin el binding no se registra.
+  LECTURAS_FICHAS?: AnalyticsEngineDataset;
   // Cloudflare Access: el equipo (ej. "formas" en formas.cloudflareaccess.com) y el AUD de la aplicación.
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;
@@ -13,6 +22,12 @@ export interface Env {
   GOOGLE_OAUTH_CLIENT_ID?: string;
   GOOGLE_OAUTH_CLIENT_SECRET?: string;
   SESSION_SECRET?: string;
+  // Email marketing, envío real (envio.ts, docs/EMAIL-MARKETING.md parte 6): las claves de un usuario de AWS con permiso
+  // para mandar por SES, y la clave con que se firman los links de baja de cada mail (si falta, se usa SESSION_SECRET).
+  AWS_SES_ACCESS_KEY_ID?: string;
+  AWS_SES_SECRET_ACCESS_KEY?: string;
+  MK_SECRET?: string;
+  SES_API_URL?: string;   // solo para pruebas: SES simulado
   // Dominios de mail que pueden iniciar sesión (separados por coma). Por defecto, los de Formas.
   LOGIN_DOMINIOS?: string;
   // Solo para pruebas: Google simulado.
@@ -36,8 +51,15 @@ export interface Env {
   // Finnegans: las facturas de los pedidos. Solo lectura.
   FINNEGANS_CLIENT_ID?: string;
   FINNEGANS_CLIENT_SECRET?: string;
+  // Facturación desde el Hub (facturacionDisparo.ts): la «Fire URL» y el token de la tarea programada de Claude que hace de agente.
+  FACT_AGENTE_URL?: string;
+  FACT_AGENTE_TOKEN?: string;
+  // La corrida urgente del agente (facturacionDisparo.ts): token de GitHub con permiso Actions sobre el repo privado del agente.
+  FACT_GH_TOKEN?: string;
+  FACT_GH_REPO?: string;     // por defecto rodrigomateus-debug/formas-facturacion-agente
   // Solo para pruebas: ClickUp y Finnegans simulados.
   CLICKUP_API_URL?: string;
+  DNS_API_URL?: string;   // DNS sobre HTTPS para revisar los dominios de los mails (marketing.ts); por defecto, Cloudflare
   SUBREQUESTS?: string;   // consultas a otros servicios por corrida (default 45; ver budget.ts)
   FINNEGANS_API_URL?: string;
   // Google Maps (Places API): valida las direcciones de entrega de los pedidos (direcciones.ts). Sin la clave, las direcciones
@@ -66,13 +88,18 @@ export interface Env {
   GITHUB_DISPATCH_TOKEN?: string;
   GITHUB_REPO?: string;      // por defecto rodrigomateus-debug/formas-crm
   GITHUB_API_URL?: string;   // solo para pruebas: GitHub simulado
+  // Charla semanal con la IA (charlas.ts, docs/CHARLAS.md): la clave de ElevenLabs, con permiso de Agents (conexión firmada y
+  // leer conversaciones). Sin la clave, «Mi charla» avisa que falta.
+  ELEVENLABS_API_KEY?: string;
+  ELEVENLABS_API_URL?: string;   // solo para pruebas: ElevenLabs simulado
 }
 
 // Perfiles (pedido de Rodrigo del 02/11/2026): el área de cada usuario. Admin ve y puede todo; Comercial es el perfil
 // Ventas, que ve lo suyo (alcance.ts, 12/11/2026); Back office atiende a otras vendedoras (20/11/2026); Producción y Logística
-// ven los pedidos; Marketing ve la base comercial para campañas, sin pedidos ni operaciones (01/12/2026). Se pueden tener varios (`perfiles`, el primero el principal; alcance.ts). Qué puede hacer
+// ven los pedidos; Marketing ve la base comercial para campañas, sin pedidos ni operaciones (01/12/2026); Depósito, la mesa
+// de producción y depósito, ve solo lo del día en el depósito (15/12/2026, deposito.ts). Se pueden tener varios (`perfiles`, el primero el principal; alcance.ts). Qué puede hacer
 // (editar, borrar, solo mirar) lo dice role; un admin tiene perfil admin y viceversa.
-export const PROFILES = ['admin', 'comercial', 'backoffice', 'produccion', 'logistica', 'marketing'] as const;
+export const PROFILES = ['admin', 'comercial', 'backoffice', 'produccion', 'logistica', 'marketing', 'deposito'] as const;
 export type Profile = (typeof PROFILES)[number];
 
 export interface User {
@@ -87,12 +114,17 @@ export interface User {
   pipelines?: string | null;   // JSON con los pipelines que ve (Configuración → Usuarios); NULL: según sus equipos
   active: number;
   photo_url?: string | null;   // foto de su cuenta de Google (fotos.ts)
+  apodo?: string | null;       // con el que lo saluda el Hub (apodo.ts); sin apodo, el primer nombre
   avisos_mail?: number;        // 1: recibe los avisos por mail (avisos.ts); apagado por defecto
   superadmin?: number;         // 1: puede «Ver como» otro usuario (auth.ts); el de ADMIN_EMAIL lo es siempre
+  aprueba_facturas?: number;   // 1: aprueba la emisión de facturas pedidas desde el Hub (facturacion.ts); el de ADMIN_EMAIL siempre
+  aprueba_propias_campanas?: number; // 1: aprueba sus propias campañas de Email marketing (campanas.ts, puedeAprobar); lo da un admin
+  agente_facturacion?: number; // 1: es el usuario del agente de facturación (Claude, por el MCP; facturacion.ts)
   gerencia_team?: number | null; // Ventas: gerenta de ese equipo, ve y edita lo del equipo (alcance.ts)
   ve?: string;                 // Ventas, qué ve (alcance.ts): 'suyo', 'equipo' o 'todos'
   ve_usuarios?: string;        // Ventas: además, lo de estas personas (JSON con sus ids)
   direccion?: number;          // 1: Inicio de Dirección, con los resultados de todo el equipo (direccion.ts)
+  codigo_at?: string | null;   // Depósito: cuándo se le dio su código de ingreso de 8 números (login.ts; el código no se guarda, solo su firma)
   deleted_at?: string | null;  // eliminado en Configuración → Usuarios (no entra, no aparece; el historial conserva su nombre)
 }
 
@@ -101,6 +133,7 @@ export interface Ctx {
   // De dónde viene el cambio: 'crm' (pantalla), 'mcp' (Claude), 'api', 'darwin', 'linkedin', 'gmail', 'form', 'import', 'hubspot'.
   source: string;
   sourceDetail?: string;
+  desdeConector?: boolean; // También si se entró al MCP con un token de integración de otro origen.
   tokenId?: number;   // el token con que entró (integraciones y choferes)
   // Quién hizo el cambio afuera, cuando no es el usuario de la sincronización: en ClickUp, quien tiene asignado el PDV.
   // El historial lo guarda a su nombre (userId: su usuario del CRM, si lo tiene). Lo demás sigue siendo de `user`.

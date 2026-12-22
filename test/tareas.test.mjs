@@ -13,6 +13,49 @@ async function call(method, path, body, headers = {}) {
   return { status: res.status, data: text ? JSON.parse(text) : null };
 }
 
+test('tareas: paginar vencimientos iguales sin repetir ni saltear tareas', async (t) => {
+  const ids = [];
+  const q = `paginar-${RUN}`;
+  const due_at = new Date(Date.now() + 86_400_000).toISOString();
+  t.after(async () => {
+    for (const id of ids) await call('DELETE', `/activities/${id}`);
+  });
+  for (let i = 0; i < 3; i++) {
+    const res = await call('POST', '/activities', { type: 'task', subject: `${q} ${i}`, due_at });
+    assert.equal(res.status, 201);
+    ids.push(res.data.id);
+  }
+  for (const status of ['open', 'board']) {
+    const url = `/tasks?owner=all&status=${status}&q=${q}&limit=2`;
+    for (const offset of [0, 2]) {
+      const { data } = await call('GET', `${url}&offset=${offset}`);
+      assert.equal(data.total, 3);
+      assert.deepEqual(data.results.map((r) => r.id), ids.slice(offset, offset + 2));
+    }
+  }
+  const sinFecha = await call('POST', '/activities', { type: 'task', subject: `${q} sin fecha` });
+  assert.equal(sinFecha.status, 201);
+  ids.push(sinFecha.data.id);
+  // Al crear, el servidor usa la hora de alta si falta el vencimiento. Se puede quitar desde la ficha.
+  assert.equal((await call('PATCH', `/activities/${sinFecha.data.id}`, { due_at: null })).status, 200);
+  const pendientes = await call('GET', `/tasks?participa=1&due=none&q=${q}`);
+  assert.deepEqual(pendientes.data.results.map((r) => r.id), [sinFecha.data.id]);
+
+  // Lo mismo por el conector de Claude (list_tasks): «sin fecha», participa y la paginación.
+  const token = (await call('POST', '/tokens', { name: `Claude tareas ${RUN}`, source: 'mcp' })).data.token;
+  const tarea = async (args) => {
+    const res = await fetch(`${CRM}/mcp/${token}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_tasks', arguments: args } }) });
+    return JSON.parse((await res.json()).result.content[0].text);
+  };
+  assert.deepEqual((await tarea({ owner: 'me', participa: true, due: 'none', query: q })).results.map((r) => r.id), [sinFecha.data.id]);
+  for (const offset of [0, 2]) {
+    const pagina = await tarea({ owner: 'all', query: q, due: 'upcoming', limit: 2, offset });
+    assert.equal(pagina.total, 3);
+    assert.deepEqual(pagina.results.map((r) => r.id), ids.slice(offset, Math.min(offset + 2, 3)), 'las tres con vencimiento, sin la de sin fecha');
+  }
+});
+
 test('tareas: colaboradores, relaciones, tablero y conversación', async () => {
   const yo = (await call('GET', '/meta')).data.me;
   const sole = (await call('POST', '/users', { email: `sole.t.${RUN}@formas.ar`, name: `Sole T ${RUN}`, profile: 'comercial', role: 'member' })).data;
@@ -91,4 +134,44 @@ test('tareas: colaboradores, relaciones, tablero y conversación', async () => {
   // Una nota no es una tarea.
   const nota = (await call('POST', '/activities', { type: 'note', body: 'hola', links: [pedido.id] })).data;
   assert.equal((await call('GET', `/tasks/${nota.id}`)).status, 404);
+});
+
+// «Stand by» (21/12/2026): el cliente no contestó. Vence de nuevo en 7 días a las 9 (12 UTC), se anota en meta.standby y la
+// revisión de cada hora la devuelve a «Por hacer» cuando llega la fecha.
+test('tareas: stand by vence en 7 días y vuelve sola a Por hacer', async (t) => {
+  const res = await call('POST', '/activities', { type: 'task', subject: `standby-${RUN}`, due_at: new Date().toISOString() });
+  assert.equal(res.status, 201);
+  const id = res.data.id;
+  t.after(() => call('DELETE', `/activities/${id}`));
+
+  const sb = await call('PATCH', `/activities/${id}`, { status: 'STANDBY' });
+  assert.equal(sb.status, 200);
+  assert.equal(sb.data.status, 'STANDBY');
+  const hoy = new Date().toISOString().slice(0, 10);
+  assert.equal(sb.data.due_at, new Date(Date.parse(`${hoy}T12:00:00Z`) + 7 * 86_400_000).toISOString());
+  assert.equal(sb.data.meta.standby.veces, 1);
+
+  // Otro cambio estando en stand by no corre la fecha ni suma una vez.
+  const otro = await call('PATCH', `/activities/${id}`, { status: 'STANDBY', priority: 'high' });
+  assert.equal(otro.data.due_at, sb.data.due_at);
+  assert.equal(otro.data.meta.standby.veces, 1);
+
+  // Con la fecha cumplida, la revisión la pasa a «Por hacer».
+  await call('PATCH', `/activities/${id}`, { due_at: new Date(Date.now() - 60_000).toISOString() });
+  const rev = await call('POST', '/tareas-automaticas/revisar');
+  assert.equal(rev.status, 200);
+  assert.ok(rev.data.standby_vueltas >= 1);
+  const vuelta = await call('GET', `/activities/${id}`);
+  assert.equal(vuelta.data.status, 'NOT_STARTED');
+  assert.ok(vuelta.data.meta.standby.volvio);
+
+  // La segunda vez que no contesta, se cuenta.
+  const segunda = await call('PATCH', `/activities/${id}`, { status: 'STANDBY' });
+  assert.equal(segunda.data.meta.standby.veces, 2);
+
+  // Con una fecha elegida, se respeta.
+  await call('PATCH', `/activities/${id}`, { status: 'NOT_STARTED' });
+  const fecha = new Date(Date.now() + 3 * 86_400_000).toISOString();
+  const elegida = await call('PATCH', `/activities/${id}`, { status: 'STANDBY', due_at: fecha });
+  assert.equal(elegida.data.due_at, fecha);
 });

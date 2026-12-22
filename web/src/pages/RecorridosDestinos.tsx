@@ -3,10 +3,11 @@ import { createPortal } from 'react-dom';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Link } from 'react-router-dom';
-import { http, useMeta, useToast, Icon, fmtRelative, Cargando, whatsappUrl, recordUrl } from '../lib';
+import { http, ubicarDestinosDeFondo, useMeta, useToast, Icon, fmtRelative, Cargando, whatsappUrl, recordUrl } from '../lib';
 import { Avatar, InfoTip, Modal, RecordPicker } from '../components';
 import { Select } from '../Select';
 import { lindo } from './Cronograma';
+import { ThCol, ordenarFilas, useOrdenServidor } from '../tablas';
 import { BuscarDireccion, type Sugerencia } from './Direcciones';
 import { CABA, PROVINCIAS, localidadesDe, normalizarUbicacion } from '../localidades';
 
@@ -27,11 +28,14 @@ const ORIGEN_TIPO: Record<string, string> = { manual: 'Puesto a mano', crm: 'Por
 const FALTA: Record<string, string> = { direccion: 'dirección', localidad: 'localidad', provincia: 'provincia', mapa: 'ubicación en el mapa', contacto: 'teléfono o WhatsApp', tipo: 'tipo' };
 
 interface DirIA { direccion: string | null; localidad: string | null; provincia: string | null; confianza?: number }
+const COLS_DESTINO = ['destino', 'direccion', 'localidad', 'provincia', 'contacto', 'viajes'] as const;
+type ColDestino = typeof COLS_DESTINO[number];
+
 export interface Destino {
   id: number; nombre: string; sucursal: string | null; tipo: Tipo | null; tipo_origen: string | null; grupo_id: number | null; company_id: number | null; empresa: string | null; dominio?: string | null; empresa_origen?: string | null;
   direccion: string | null; localidad: string | null; provincia: string | null; codigo_postal: string | null; zona: string | null; completa: string; place_id: string | null;
   lat: number | null; lng: number | null; mapa: 'ok' | 'sin_buscar' | 'no_encontrado' | 'sin_direccion'; punto_manual: boolean;
-  horario: string | null; contacto: string | null; telefono: string | null; whatsapp: string | null; email: string | null; observaciones: string | null;
+  horario: string | null; contacto: string | null; telefono: string | null; whatsapp: string | null; email: string | null; observaciones: string | null; destinos?: string | null;
   viajes: { seis: number; total: number; ultimo: string | null; proximo: string | null };
   origen: string; editado: boolean; faltan: string[];
   ia_estado: 'corregido' | 'ok' | 'dudoso' | null; ia_nota: string | null; ia_antes: DirIA | null; ia_sugerida: DirIA | null; puede_editar: boolean; puede_borrar: boolean;
@@ -95,24 +99,38 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
   const [verTodos, setVerTodos] = useState(false);   // la lista y el mapa con todos, no solo los más visitados
   const [ia, setIa] = useState<{ corriendo: boolean; corregidos: number; dudosos: number; pendientes: number; google: boolean } | null>(null);
   const frenar = useRef(false);
-  const buscandoMapa = useRef(false);
+  const [buscandoMapa, setBuscandoMapa] = useState(false);
 
   useEffect(() => {
     let vivo = true;
     http<Datos>('GET', '/recorridos/libreta').then((d) => { if (vivo) setDatos(d); }, (e) => toast((e as Error).message, true));
     return () => { vivo = false; };
   }, [v, toast]);
-  // Las direcciones que nunca se buscaron en el mapa se buscan de fondo, de a pocas (el buscador pide 1 por segundo).
+  // Si falla el geocodificador, D1 sigue devolviendo la misma cantidad de direcciones pendientes.
+  // Cortar cuando no hay progreso y al salir de Destinos. No reiniciar con cada actualización parcial.
+  const faltanPuntos = !!datos?.resumen.sin_buscar;
   useEffect(() => {
-    if (!datos?.resumen.sin_buscar || buscandoMapa.current) return;
-    buscandoMapa.current = true;
-    (async () => {
-      try { for (let i = 0; i < 60; i++) { const r = await http<{ pendientes: number }>('POST', '/recorridos/libreta/mapa'); if (!r.pendientes) break; if (i % 3 === 2) setV((x) => x + 1); } }
-      catch { /* se intenta la próxima vez */ }
-      buscandoMapa.current = false;
-      setV((x) => x + 1);
+    if (!faltanPuntos) return;
+    let activo = true;
+    setBuscandoMapa(true);
+    void (async () => {
+      let anterior = Infinity;
+      try {
+        for (let i = 0; i < 60 && activo; i++) {
+          const r = await ubicarDestinosDeFondo();
+          if (!activo || !r || r.pendientes >= anterior) break;
+          anterior = r.pendientes;
+          if (!anterior) break;
+          if (i % 3 === 2) setV((x) => x + 1);
+        }
+      } catch { /* se intenta al volver a la pantalla */ }
+      if (activo) {
+        setBuscandoMapa(false);
+        if (anterior < Infinity) setV((x) => x + 1);
+      }
     })();
-  }, [datos?.resumen.sin_buscar]);
+    return () => { activo = false; };
+  }, [faltanPuntos]);
 
   const organiza = !!datos?.organiza;
   const recargar = () => setV((x) => x + 1);
@@ -145,7 +163,13 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
   }, [datos, visibles]);
   // «100 más visitados» (el filtro de entrada; pedido de Rodrigo del 18/11/2026): los bloques ya vienen con los más
   // visitados primero. Si se busca algo, se busca en todos.
-  const mostrados = useMemo(() => (filtro === 'top' && !q.trim() ? bloques.slice(0, TOPE) : bloques), [bloques, filtro, q]);
+  // Después, el orden por columna que se elija (docs/TABLAS.md; por defecto, los más visitados). Un grupo se ordena por
+  // su nombre y por la suma de sus viajes; los demás datos, por los de su primer destino.
+  const { orden, setOrden } = useOrdenServidor<ColDestino>('destinos', COLS_DESTINO, { col: 'viajes', dir: 'desc' }, ['viajes']);
+  const mostrados = useMemo(() => ordenarFilas(filtro === 'top' && !q.trim() ? bloques.slice(0, TOPE) : bloques, {
+    destino: (b) => lindo(b.grupo?.nombre ?? b.destinos[0].nombre), direccion: (b) => b.destinos[0].direccion, localidad: (b) => b.destinos[0].localidad,
+    provincia: (b) => b.destinos[0].provincia, contacto: (b) => b.destinos[0].contacto, viajes: (b) => b.destinos.reduce((n, d) => n + d.viajes.total, 0),
+  }, orden), [bloques, filtro, q, orden]);
   // Para el pie: cuántas direcciones (cada sucursal cuenta) y cuántos grupos (empresas con sucursales) se ven.
   const nDirecciones = mostrados.reduce((n, b) => n + b.destinos.length, 0), nGrupos = mostrados.filter((b) => b.grupo).length;
   // El mapa, con muchos puntos (los vuelve a dibujar en cada clic), se pone lento: si la lista tiene más de 100, el mapa
@@ -161,7 +185,7 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
   // filtros buscan en todos.
   const POR_PAGINA = 40;
   const [pagina, setPagina] = useState(1);
-  useEffect(() => setPagina(1), [q, filtro, incompletos, revisar, verTodos]);
+  useEffect(() => setPagina(1), [q, filtro, incompletos, revisar, verTodos, orden?.col, orden?.dir]);
   const paginas = Math.max(1, Math.ceil(mostrados.length / POR_PAGINA));
   const pag = Math.min(pagina, paginas);
   const enPagina = mostrados.slice((pag - 1) * POR_PAGINA, pag * POR_PAGINA);
@@ -292,8 +316,10 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
           <table className="grid">
             <thead><tr>
               {organiza && <th className="nosort ds-sel" aria-label="Elegir" />}
-              <th className="nosort">Destino</th><th className="nosort">Dirección</th><th className="nosort ds-col-loc">Localidad</th><th className="nosort ds-col-loc">Provincia</th>
-              <th className="nosort">Contacto</th><th className="nosort numcol" title="Viajes en los últimos 6 meses (y en total)">Viajes</th>
+              <ThCol col="destino" orden={orden} onOrden={setOrden}>Destino</ThCol><ThCol col="direccion" orden={orden} onOrden={setOrden}>Dirección</ThCol>
+              <ThCol col="localidad" orden={orden} onOrden={setOrden} className="ds-col-loc">Localidad</ThCol><ThCol col="provincia" orden={orden} onOrden={setOrden} className="ds-col-loc">Provincia</ThCol>
+              <ThCol col="contacto" orden={orden} onOrden={setOrden}>Contacto</ThCol>
+              <ThCol col="viajes" orden={orden} onOrden={setOrden} num titulo="Viajes en total (la celda muestra también los de los últimos 6 meses)">Viajes</ThCol>
               <th className="nosort ds-acciones" aria-label="Acciones" />
             </tr></thead>
             <tbody>
@@ -314,7 +340,7 @@ export function DestinosTab({ admin, slot }: { admin?: ReactNode; slot?: HTMLEle
           {enfocado ? (
             <FichaMapa d={enfocado} organiza={organiza} ubicando={ubicando?.id === enfocado.id} onUbicar={(lat, lng) => setUbicando({ id: enfocado.id, lat, lng })}
               onGuardar={guardarPunto} onCancelar={() => setUbicando(null)} onEditar={() => setEditando(enfocado)} />
-          ) : datos.resumen.sin_buscar > 0 ? <p className="small muted ds-ficha">Buscando {datos.resumen.sin_buscar} direcciones en el mapa…</p> : null}
+          ) : datos.resumen.sin_buscar > 0 ? <p className="small muted ds-ficha">{buscandoMapa ? `Buscando ${datos.resumen.sin_buscar} direcciones en el mapa…` : 'Quedaron direcciones por ubicar. Se volverá a intentar al abrir Destinos.'}</p> : null}
           {mostrados.length > TOPE && (
             <p className="small muted ds-mapa-tope">{mapaTope ? `En el mapa: los ${TOPE} más visitados.` : `En el mapa: los ${mostrados.length}.`}{' '}
               <button type="button" className="cr-link" onClick={() => setVerTodos(!verTodos)}>{mapaTope ? 'Ver todos' : 'Solo los más visitados'}</button>
@@ -486,7 +512,7 @@ function FilaDestino({ d, enGrupo, ultimo, organiza, sel, foco, onMarcar, onFoco
       </td>
       <td className="ds-acciones">
         {d.puede_editar && <button type="button" className="btn ghost sm icon" onClick={onEditar} title="Editar" aria-label={`Editar ${d.nombre}`}><Icon name="edit" size={15} /></button>}
-        {d.puede_borrar && <button type="button" className="btn ghost sm icon ds-borrar" onClick={onBorrar} title="Borrar" aria-label={`Borrar ${d.nombre}`}><Icon name="trash" size={15} /></button>}
+        {d.puede_borrar && <button type="button" className="btn ghost sm icon danger ds-borrar" onClick={onBorrar} title="Borrar" aria-label={`Borrar ${d.nombre}`}><Icon name="trash" size={15} /></button>}
       </td>
     </tr>
   );
@@ -575,7 +601,7 @@ function FichaMapa({ d, organiza, ubicando, onUbicar, onGuardar, onCancelar, onE
         {d.direccion && <a className="btn sm" href={linkGoogleMaps(d)} target="_blank" rel="noreferrer"><Icon name="external" size={13} />Ver en Google Maps</a>}
         {wa && <a className="btn sm" href={wa} target="_blank" rel="noreferrer"><Icon name="whatsapp" size={13} />WhatsApp</a>}
         {organiza && !ubicando && d.direccion && <button type="button" className="btn sm ghost" onClick={() => onUbicar(d.lat ?? -34.6, d.lng ?? -58.45)}><Icon name="pin" size={13} />{d.mapa === 'ok' ? 'Corregir el punto' : 'Ubicar a mano'}</button>}
-        {ubicando && <><button type="button" className="btn sm primary" onClick={onGuardar}>Guardar ubicación</button><button type="button" className="btn sm ghost" onClick={onCancelar}>Cancelar</button></>}
+        {ubicando && <><button type="button" className="btn sm" onClick={onCancelar}>Cancelar</button><button type="button" className="btn sm primary" onClick={onGuardar}>Guardar ubicación</button></>}
         {d.puede_editar && !ubicando && <button type="button" className="btn sm ghost" onClick={onEditar}><Icon name="edit" size={13} />Editar</button>}
       </div>
       {(d.horario || d.observaciones) && <p className="small muted" style={{ margin: 0 }}>{[d.horario && `Horario: ${d.horario}`, d.observaciones].filter(Boolean).join(' · ')}</p>}
@@ -599,7 +625,7 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
   const [f, setF] = useState({
     nombre: d?.nombre ?? '', sucursal: d?.sucursal ?? '', tipo: (d?.tipo ?? '') as string, grupo_id: d?.grupo_id ? String(d.grupo_id) : '',
     direccion: d?.direccion ?? '', ...ubic(d), codigo_postal: d?.codigo_postal ?? '',
-    contacto: d?.contacto ?? '', telefono: d?.telefono ?? '', whatsapp: d?.whatsapp ?? '', email: d?.email ?? '', horario: d?.horario ?? '', observaciones: d?.observaciones ?? '',
+    contacto: d?.contacto ?? '', telefono: d?.telefono ?? '', whatsapp: d?.whatsapp ?? '', email: d?.email ?? '', horario: d?.horario ?? '', observaciones: d?.observaciones ?? '', destinos: d?.destinos ?? '',
   });
   const [google, setGoogle] = useState<Sugerencia | null>(null);
   const [empresa, setEmpresa] = useState<EmpresaCRM | null>(d ? empresaDe(d) : null);
@@ -609,7 +635,10 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
     setOcupado(true);
     try {
       const { grupo_id, ...resto } = f;
-      const body: Record<string, unknown> = { ...resto, tipo: f.tipo || null, ...extra };
+      const { destinos, ...resto2 } = resto;
+      const body: Record<string, unknown> = { ...resto2, tipo: f.tipo || null, ...extra };
+      // Las ciudades a las que lleva: solo de un expreso (y si se tocaron, para no pisar lo de otro).
+      if (f.tipo === 'expreso' || destinos !== (d?.destinos ?? '')) body.destinos = f.tipo === 'expreso' ? destinos : (d?.destinos ? '' : undefined);
       if (organiza) body.grupo_id = grupo_id ? Number(grupo_id) : null;
       // La empresa del CRM solo viaja si se tocó: lo que el Hub relacionó solo sigue marcado como deducido.
       if (organiza && (empresa?.id ?? null) !== (d?.company_id ?? null)) body.company_id = empresa?.id ?? null;
@@ -695,8 +724,17 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
           </div>
         </fieldset>
 
+        {f.tipo === 'expreso' && (
+          <fieldset><legend>Agenda del expreso</legend>
+            <label className="field">A qué ciudades y provincias lleva
+              <textarea className="input" rows={2} value={f.destinos} onChange={(e) => setF({ ...f, destinos: e.target.value })} placeholder="Córdoba, Río Cuarto, Villa María, Entre Ríos" />
+              <span className="small muted">Separadas por coma. El Cronograma propone este expreso para las entregas al interior que van ahí. El horario de recepción va abajo.</span>
+            </label>
+          </fieldset>
+        )}
+
         <fieldset><legend>Para el chofer</legend>
-          {campo('horario', 'Horario de atención', '9 a 13')}
+          {campo('horario', f.tipo === 'expreso' ? 'Horario de recepción' : 'Horario de atención', '9 a 13')}
           {campo('observaciones', 'Observaciones', 'Tocar timbre 2, entrar por el portón gris…')}
         </fieldset>
         {d && d.origen !== 'hub' && <p className="muted small">Viene de la planilla DESTINOS. Lo que cambies acá queda en el Hub y la copia de la planilla ya no lo pisa.</p>}
@@ -790,7 +828,7 @@ function EditarGrupo({ g, destinos, onClose, onListo }: { g: Grupo; destinos: De
         <ul className="ds-lista">
           {destinos.map((d) => (
             <li key={d.id}><span className="grow"><b>{lindo(d.nombre)}</b>{d.sucursal && ` · ${d.sucursal}`} <span className="muted small">{d.completa}</span></span>
-              <button type="button" className="btn sm ghost" onClick={() => hacer(() => http('POST', `/recorridos/grupos/${g.id}/sacar`, { ids: [d.id] }), 'Sacado del grupo.')}>Sacar</button></li>
+              <button type="button" className="btn sm ghost danger" onClick={() => hacer(() => http('POST', `/recorridos/grupos/${g.id}/sacar`, { ids: [d.id] }), 'Sacado del grupo.')}>Sacar</button></li>
           ))}
         </ul>
       </div>

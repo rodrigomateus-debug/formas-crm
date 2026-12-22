@@ -5,6 +5,7 @@ import type { RecordRow } from './records';
 import type { Meta } from './meta';
 import { assertDealVisible } from './pipelines';
 import { UNIDADES } from './records';
+import { esProveedorSql } from './relacion';
 
 // Perfil Ventas (perfil «comercial» que no es administrador). Pedido de Rodrigo del 12/11/2026: qué ve una vendedora.
 //
@@ -48,11 +49,12 @@ export function perfilesDe(u: Pick<User, 'profile' | 'perfiles'>): Profile[] {
   try { const a = JSON.parse(u.perfiles || '[]'); if (Array.isArray(a)) lista = a; } catch { /* sin lista: el de profile */ }
   const ok = [...new Set(lista.filter((p): p is Profile => (PROFILES as readonly unknown[]).includes(p)))];
   if (u.profile !== 'admin' && ok.includes('marketing')) return ['marketing'];   // Marketing va solo, como Admin
+  if (u.profile !== 'admin' && ok.includes('deposito')) return ['deposito'];     // Depósito también (deposito.ts)
   return u.profile === 'admin' || !ok.length ? [u.profile] : ok;
 }
 // El valor de la columna `profile` para una lista de perfiles (su CHECK solo conoce admin, comercial, produccion y logistica):
-// Back office y Marketing se guardan como comercial (la lista `perfiles` es la que vale).
-export const profileDeLista = (ps: readonly string[]) => (ps[0] === 'backoffice' || ps[0] === 'marketing' ? 'comercial' : ps[0]) as Profile;
+// Back office, Marketing y Depósito se guardan como comercial (la lista `perfiles` es la que vale).
+export const profileDeLista = (ps: readonly string[]) => (['backoffice', 'marketing', 'deposito'].includes(ps[0]) ? 'comercial' : ps[0]) as Profile;
 export const tienePerfil = (u: Pick<User, 'profile' | 'perfiles'>, p: Profile) => perfilesDe(u).includes(p);
 // Lo mismo en SQL, para buscar a quienes tienen un perfil (principal o extra) en `users` (con alias `al`, o sin alias).
 export const conPerfilSql = (p: Profile, al = '') => {
@@ -69,12 +71,35 @@ export const ladoOperaciones = (u: User) => u.role !== 'admin' && perfilesDe(u).
 export const esVentas = (u: User) => ladoComercial(u) && !ladoOperaciones(u);
 export const esProduccion = (u: User) => !ladoComercial(u) && u.role !== 'admin' && tienePerfil(u, 'produccion');
 export const esLogistica = (u: User) => !ladoComercial(u) && u.role !== 'admin' && tienePerfil(u, 'logistica');
+// Solo Logística (pedido de Rodrigo del 10/12/2026: «no necesitan ver pedidos si ya ven producción»): sin la pantalla Pedidos
+// (la lista, sus vistas, exportar, importar, seleccionar y editar en lote), ni por la API ni por Claude. Los pedidos los sigue
+// usando desde Producción, Cronograma, Entregas y Recorridos: la ficha y la vista previa de cada uno, y buscar uno puntual
+// (el buscador de arriba, el de Entregas, el PDV de un encargo, la app) con pocos resultados. Con Producción además, la tiene.
+export const soloLogistica = (u: User) => esLogistica(u) && !tienePerfil(u, 'produccion');
+export const BUSCAR_PEDIDOS_MAX = 10;
+export function assertBuscarPedidos(u: User, p: { q?: string; filters?: unknown[]; groups?: unknown[]; limit?: number | string; offset?: number | string; associatedWith?: number }) {
+  if (!soloLogistica(u)) return;
+  const conFiltros = (p.filters?.length ?? 0) > 0 || (p.groups?.length ?? 0) > 0;
+  if (p.associatedWith != null && !conFiltros) return;   // los pedidos de una empresa o negocio (su ficha los muestra igual)
+  const lim = p.limit == null || p.limit === '' ? NaN : Number(p.limit);
+  if (conFiltros || !(lim <= BUSCAR_PEDIDOS_MAX) || Number(p.offset || 0) > 0) {
+    throw new HttpError(403, `La lista de pedidos no está en el perfil Logística: buscá un pedido por número o nombre (hasta ${BUSCAR_PEDIDOS_MAX} resultados) o abrilo desde Producción, Cronograma o Entregas.`);
+  }
+}
 // Producción y Logística (sin perfil comercial): ven los pedidos y no la parte comercial.
 export const esOperaciones = (u: User) => ladoOperaciones(u) && !ladoComercial(u);
 // Back office (pedido de Rodrigo del 20/11/2026: «Carmen es el back office de Mili y Sonia: que pueda ver y editar lo suyo, lo
 // de Mili y lo de Sonia, asignarles ventas y pedir en nombre de ellas»). Las personas que atiende son las de «Qué ve» →
 // «Lo de estas personas» (`ve_usuarios`): con este perfil, lo de ellas lo ve, lo edita, se lo asigna y lo carga a su nombre
 // como si fuera suyo (`propios`). Sin el perfil, esas personas son solo para ver.
+// Chat interno de los pedidos (pedido de Producción, Rodrigo 10/12/2026; conversacion.ts): lo ven y escriben Producción,
+// Logística y los administradores. Back office y Comercial no (decidido por Rodrigo el 10/12/2026), salvo que además tengan
+// Producción o Logística (perfiles mixtos: cuenta el de operaciones).
+// Depósito también (Rodrigo 15/12/2026: «que tengan acceso al chat INTERNO únicamente para hablar con Producción y Logística»):
+// desde su pantalla, solo el chat interno de los pedidos que pasan por la mesa (deposito.ts), nunca la conversación de todos.
+export const equipoInterno = (u: Pick<User, 'profile' | 'perfiles' | 'role'>) => u.role === 'admin' || tienePerfil(u, 'produccion') || tienePerfil(u, 'logistica') || tienePerfil(u, 'deposito');
+// Lo mismo en SQL sobre `users` (con alias), para filtrar menciones y avisos.
+export const equipoInternoSql = (al = '') => `(${al ? `${al}.` : ''}role = 'admin' OR ${conPerfilSql('produccion', al)} OR ${conPerfilSql('logistica', al)} OR ${conPerfilSql('deposito', al)})`;
 export const esBackoffice = (u: User) => u.role !== 'admin' && tienePerfil(u, 'backoffice');
 // Marketing (pedido de Rodrigo del 01/12/2026, «armemos un perfil para marketing y dáselo a Eros»). Trabaja con la base
 // comercial para campañas, no con los pedidos ni con operaciones. Va solo (como Admin: elegirlo saca los demás perfiles).
@@ -86,9 +111,13 @@ export const esBackoffice = (u: User) => u.role !== 'admin' && tienePerfil(u, 'b
 //   - Sin Producción, Cronograma, Recorridos, Entregas ni Configuración.
 //   - Tareas, actividad y conversaciones: las suyas y las de lo que ve.
 export const esMarketing = (u: User) => u.role !== 'admin' && tienePerfil(u, 'marketing');
-export const nombrePerfil = (u: User) => (esMarketing(u) ? 'Marketing' : esLogistica(u) ? 'Logística' : esProduccion(u) ? 'Producción' : 'Ventas');
+// Depósito (pedido de Rodrigo del 15/12/2026): la mesa de producción y depósito (remanejo, picking, control de calidad, carga y
+// descarga). Ve solo «Hoy en el depósito» (deposito.ts): lo que sale y entra, sin plata, vendedoras ni la parte comercial. Va
+// solo. La API le abre solo sus rutas (DEPOSITO_PUEDE en api.ts) y el conector, solo sus herramientas (mcp.ts).
+export const esDeposito = (u: Pick<User, 'profile' | 'perfiles' | 'role'>) => u.role !== 'admin' && tienePerfil(u, 'deposito');
+export const nombrePerfil = (u: User) => (esDeposito(u) ? 'Depósito' : esMarketing(u) ? 'Marketing' : esLogistica(u) ? 'Logística' : esProduccion(u) ? 'Producción' : 'Ventas');
 // Perfiles que no ven todo el CRM (cada uno con su regla, abajo).
-export const restringido = (u: User) => ladoComercial(u) || ladoOperaciones(u) || esMarketing(u);
+export const restringido = (u: User) => ladoComercial(u) || ladoOperaciones(u) || esMarketing(u) || esDeposito(u);
 
 // Gerencia (pedido de Rodrigo del 18/11/2026: «Wanda es la gerenta, debería poder ver y editar todo lo que corresponde a
 // Corporate»). Una vendedora con `gerencia_team` (Configuración → Usuarios → Gerencia de) ve y edita como si fuera suyo lo de
@@ -168,6 +197,11 @@ export async function esSuyo(db: D1Database, user: User, row: { id?: number; own
   if (await esDeSuEquipo(db, user, row.owner_id)) return true;
   return row.id != null && !!(await db.prepare(`SELECT 1 FROM records r WHERE r.id = ? AND ${deLaUnidad('r', user)}`).bind(row.id).first());
 }
+// Condición SQL igual a esSuyo, para listas largas (el historial de facturas de la bandeja Facturación): sin propietario, suyo,
+// de quienes atiende, de su equipo o, si es gerencia, de su unidad.
+export function suyoSql(al: string, user: User) {
+  return `(${al}.owner_id IS NULL OR ${al}.owner_id IN ${propios(user)} OR ${deLaUnidad(al, user)})`;
+}
 // ¿Ese usuario es ella o de su equipo? (para asignar propietario).
 export async function esDeSuEquipo(db: D1Database, user: User, ownerId: unknown) {
   if (ownerId == null || ownerId === '' || Number(ownerId) === user.id || atiende(user).includes(Number(ownerId))) return true;
@@ -181,9 +215,11 @@ export async function esDeSuEquipo(db: D1Database, user: User, ownerId: unknown)
 export function visibleSql(al: string, user: User): string {
   // Marketing: contactos, empresas y negocios, todos; pedidos, ninguno.
   if (esMarketing(user)) return `(${al}.object_type IN ('contact', 'company', 'deal'))`;
+  // Depósito: solo pedidos (y de ellos, solo el chat interno, desde «Hoy en el depósito»; deposito.ts).
+  if (esDeposito(user)) return `(${al}.object_type = 'order')`;
   // Producción y Logística: los pedidos; de contactos y empresas, los proveedores y los que están en algún pedido (por el
   // índice de asociaciones de cada registro: es una búsqueda corta por fila).
-  const ops = ladoOperaciones(user) ? `(${al}.object_type = 'order' OR (${al}.object_type IN ('company', 'contact') AND (json_extract(${al}.props, '$.tipo_de_relacion') = 'proveedor'
+  const ops = ladoOperaciones(user) ? `(${al}.object_type = 'order' OR (${al}.object_type IN ('company', 'contact') AND (${esProveedorSql(al)}
       OR EXISTS (SELECT 1 FROM associations pa WHERE pa.to_id = ${al}.id AND pa.from_type = 'order'))))` : null;
   if (!ladoComercial(user)) return ops ?? '1';
   if (veTodo(user)) return '1';
@@ -200,14 +236,36 @@ export function visibleSql(al: string, user: User): string {
 
 // Lo mismo para una actividad (nota, mail, tarea…) `al`: la ve si es suya (la tiene asignada o la cargó ella) o si está en
 // algún registro que ve.
+// Los mails, además, solo si son de alguien cuyo trabajo ve (`mailVisibleSql`).
 export function actividadVisibleSql(al: string, user: User) {
   if (!restringido(user) || veTodo(user)) return '1';
   const id = Number(user.id);
   // Las tareas de las personas cuyo trabajo ve (Qué ve, o su equipo si es gerenta), aunque no estén en ningún registro.
   const deOtros = veDeOtros(user) ? ` OR ${al}.owner_id IN ${vistos(user)}` : '';
-  return `(${al}.owner_id = ${id}${deOtros} OR ${al}.created_by = ${id} OR EXISTS (SELECT 1 FROM tarea_colaboradores vc WHERE vc.activity_id = ${al}.id AND vc.user_id = ${id})
+  return `((${al}.owner_id = ${id}${deOtros} OR ${al}.created_by = ${id} OR EXISTS (SELECT 1 FROM tarea_colaboradores vc WHERE vc.activity_id = ${al}.id AND vc.user_id = ${id})
     OR EXISTS (SELECT 1 FROM activity_links vl
-    JOIN records vr ON vr.id = vl.record_id WHERE vl.activity_id = ${al}.id AND ${visibleSql('vr', user)}))`;
+    JOIN records vr ON vr.id = vl.record_id WHERE vl.activity_id = ${al}.id AND ${visibleSql('vr', user)})) AND ${mailVisibleSql(al, user)})`;
+}
+
+// Mails según permisos (pedido de Rodrigo del 09/12/2026: «si Martín le manda un mail a un cliente de Andrea, Andrea no
+// debería poder ver en la actividad ese mail, a menos que Andrea tenga permisos para ver cosas de Martín»). Un mail (actividad
+// `email`: los de la sincronización de Gmail, los importados de HubSpot y los cargados a mano) no se ve por estar en un
+// registro que se ve: se ve si es de alguien cuyo trabajo ve quien mira, es decir, si
+//   - es suyo: lo trajo su casilla (`owner_id`) o lo cargó ella (`created_by`);
+//   - ella está en el mail: es quien lo manda, está en Para o en Copia, o el mismo mail llegó también a su casilla
+//     (`meta.casillas`, gmail.ts), o
+//   - es de una persona cuyo trabajo ve: «Qué ve» → personas elegidas, back office o gerencia del equipo (`vistos`).
+// Administradores y quien tiene «Lo de todos», todos. Producción, Logística y Marketing, los suyos.
+// Sin dueño (`owner_id` vacío, por ejemplo un mail viejo de HubSpot sin propietario): como antes, lo ve quien ve el registro.
+// Va encima de la regla de siempre (el registro tiene que estar a la vista): acá solo se sacan mails, nunca se suman.
+export function mailVisibleSql(al: string, user: User) {
+  if (!restringido(user) || veTodo(user)) return '1';
+  const quien = ladoComercial(user) ? vistos(user) : `(${enteros([Number(user.id)])})`;
+  // Las direcciones del mail separadas por «;» (así las guardan Gmail y la importación de HubSpot; por las dudas, también «,»).
+  const campo = (k: string) => `COALESCE(CASE WHEN json_valid(${al}.meta) THEN json_extract(${al}.meta, '$.${k}') END, '')`;
+  const gente = `(';' || replace(replace(lower(${['from', 'to', 'cc', 'mailbox', 'casillas'].map(campo).join(" || ';' || ")}), ',', ';'), ' ', '') || ';')`;
+  return `(${al}.type != 'email' OR ${al}.owner_id IS NULL OR ${al}.owner_id IN ${quien} OR ${al}.created_by IN ${quien}
+    OR EXISTS (SELECT 1 FROM users mu WHERE mu.id IN ${quien} AND COALESCE(mu.email, '') != '' AND instr(${gente}, ';' || lower(mu.email) || ';') > 0))`;
 }
 
 async function duenio(db: D1Database, ownerId: number | null) {

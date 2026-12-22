@@ -136,6 +136,7 @@ before(async () => {
         if (q.includes(`Nicaragua ${PDV_V}`)) return send([{ lat: '-34.6790', lon: '-58.3460' }]);
         if (q.includes(`JOSE INGENIEROS ${PDV}`)) return send([{ lat: '-34.5140', lon: '-58.4970' }]);
         if (q.includes(`Cnel. Sayos ${PDV}`)) return send([{ lat: '-34.6990', lon: '-58.3930' }]);
+        if (q.includes(`Sobremonte ${PDV}`)) return send([{ lat: '-33.1230', lon: '-64.3490' }]);   // Río Cuarto: al interior
         return send([]);
       }
       const tarea = p.match(/^\/clickup\/task\/([^/]+)/)?.[1];
@@ -245,6 +246,15 @@ test('cronograma: la vendedora ve lo suyo con detalle y lo de los demás en gene
     assert.ok(Object.values(v.dias).every((d) => d.total === (d.entregas ?? 0) + (d.encargos ?? 0)), 'nada de lo de los demás');
     // Su back office (Carmen) lo ve igual que ella.
     assert.equal(mov(await como(carmen), 'entrega', 'Termo')?.cliente, CLIENTE);
+    // El filtro «Comercial» (15/12/2026): cada movimiento trae su comercial y `comercial` deja solo lo de esas personas.
+    const conComercial = async (c, u) => { asUser = u?.email ?? null; const r = (await api('GET', `/cronograma?desde=2026-11-16&hasta=2026-11-22&comercial=${c}`)).data; asUser = null; return r; };
+    assert.equal(mov(await semana(), 'entrega', 'Termo').owner_id, vera.id, 'el comercial es la dueña del pedido');
+    const deVera = await conComercial(vera.id);
+    assert.ok(mov(deVera, 'entrega', 'Termo'), 'lo de Vera, con su filtro');
+    assert.ok(deVera.movimientos.every((m) => m.owner_id === vera.id), 'solo lo de sus pedidos');
+    assert.ok(!deVera.encargos.some((x) => x.id === enc.id), 'el encargo que pidió otra persona no');
+    assert.ok(!mov(await conComercial(`${olga.id},sin`), 'entrega', 'Termo'), 'con otra comercial (o sin comercial), no');
+    assert.ok(mov(await conComercial(`${olga.id},${vera.id}`), 'entrega', 'Termo'), 'varias a la vez');
 
     // Para Olga es de otra persona: una tarjeta por PDV, día y movimiento, sin el cliente, el PDV ni los productos.
     v = await como(olga);
@@ -259,6 +269,10 @@ test('cronograma: la vendedora ve lo suyo con detalle y lo de los demás en gene
     const egreso = v.movimientos.find((m) => m.ajeno && m.tipo === 'egreso' && m.fecha === '2026-11-17' && /IMPREFAS/.test(m.lugar ?? ''));
     assert.ok(egreso, 'en un egreso se ve a qué impresor se va');
     assert.ok(!v.movimientos.some((m) => m.ajeno && (m.tipo === 'ingreso' || m.tipo === 'ingreso_impresor')), 'lo que trae el proveedor no es un viaje');
+    // Olga no puede ver lo de Vera eligiéndola en el filtro: lo que ve en general no tiene comercial y no pasa.
+    const filtrada = await conComercial(vera.id, olga);
+    assert.deepEqual([filtrada.movimientos.length, filtrada.colgados.length, filtrada.sin_fecha.length], [0, 0, 0], 'el filtro nunca le suma lo que no ve');
+    assert.ok(!JSON.stringify(filtrada).includes(CLIENTE));
 
     // Lo demás del cronograma sigue cerrado (la ruta del día, mover, marcar).
     asUser = olga.email;
@@ -790,6 +804,76 @@ test('cronograma: choferes y expresos, una entrega por expreso con su guía y un
   assert.deepEqual([r.rutas[0].base, r.rutas[0].base_otro ?? null], ['roca', null]);
 });
 
+test('cronograma: una entrega al interior va en «Van por expreso», no en el recorrido del chofer', async (t) => {
+  if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('sin ClickUp de prueba'); return; }
+  asUser = null;
+  const ruta = async () => { let r = (await api('GET', '/cronograma/ruta?fecha=2026-11-20')).data; for (let i = 0; i < 6 && r.buscando > 0; i++) r = (await api('GET', '/cronograma/ruta?fecha=2026-11-20')).data; return r; };
+  const enRecorrido = (r, clave) => r.rutas.some((x) => x.orden.includes(clave));
+  let r = await ruta();
+  const antes = r.paradas.find((p) => p.movimientos.some((m) => m.tipo === 'entrega' && m.npdv === PDV));
+  const dirAntes = antes.direccion;
+  assert.equal(antes.interior ?? null, null, 'en el AMBA no es al interior');
+  assert.equal(r.interior_km, 70);
+  // El pedido pasa a ir a Río Cuarto: queda en «Van por expreso», fuera de todos los recorridos.
+  assert.equal((await api('PUT', '/cronograma/direccion', { record_id: antes.record_id, direccion: `Sobremonte ${PDV}, Río Cuarto, Córdoba` })).status, 200);
+  r = await ruta();
+  let par = r.paradas.find((p) => p.clave === antes.clave);
+  assert.ok(par.interior && par.interior.km > 500, JSON.stringify(par.interior));
+  assert.ok(!enRecorrido(r, antes.clave), 'no está en ningún recorrido');
+  // Aunque un recorrido guardado la traiga, no entra.
+  await api('PUT', '/cronograma/ruta', { fecha: '2026-11-20', rutas: [{ chofer: null, base: 'roca', salida: 540, orden: r.paradas.map((p) => p.clave) }] });
+  assert.ok(!enRecorrido(await ruta(), antes.clave));
+  // En la tarjeta de la semana dice que es al interior.
+  const dirs = (await api('GET', '/cronograma/direcciones?desde=2026-11-16&hasta=2026-11-22')).data;
+  assert.equal(dirs.direcciones[`2026-11-20|${antes.clave}`].interior, true);
+  // Solo Logística, Producción y administradores la cambian.
+  assert.equal((await api('PUT', '/cronograma/interior', { clave: antes.clave })).status, 400);
+  assert.equal((await api('PUT', '/cronograma/interior', { clave: 'e:1', directo: true })).status, 400);
+  // «Lo lleva el chofer»: entra en el recorrido; «Sacarla del recorrido» la devuelve.
+  assert.equal((await api('PUT', '/cronograma/interior', { clave: antes.clave, directo: true })).status, 200);
+  r = await ruta();
+  par = r.paradas.find((p) => p.clave === antes.clave);
+  assert.deepEqual([par.interior ?? null, par.lleva_chofer, enRecorrido(r, antes.clave)], [null, true, true]);
+  assert.equal((await api('PUT', '/cronograma/interior', { clave: antes.clave, directo: false })).status, 200);
+  r = await ruta();
+  assert.ok(r.paradas.find((p) => p.clave === antes.clave).interior);
+  // Elegirle chofer desde la semana también la deja en el recorrido (la lleva él).
+  const ids = par.movimientos.map((m) => m.id);
+  assert.equal((await api('PUT', '/cronograma/chofer', { fecha: '2026-11-20', ids, chofer: `Carlos ${RUN}` })).status, 200);
+  r = await ruta();
+  assert.equal(r.paradas.find((p) => p.clave === antes.clave).lleva_chofer, true);
+  assert.ok(r.rutas.some((x) => x.chofer === `Carlos ${RUN}` && x.orden.includes(antes.clave)));
+  await api('PUT', '/cronograma/interior', { clave: antes.clave, directo: false });
+  // La agenda de expresos: uno de la libreta que lleva a Río Cuarto queda propuesto, con su horario de recepción.
+  const lugar = await api('POST', '/recorridos/libreta', { nombre: `Expreso Sierras ${RUN}`, direccion: 'Pergamino 3751', localidad: 'Villa Soldati', provincia: 'CABA',
+    tipo: 'expreso', horario: '8 a 15', destinos: 'Villa María, Río Cuarto , Córdoba' });
+  assert.equal(lugar.status, 200, JSON.stringify(lugar.data));
+  r = await ruta();
+  par = r.paradas.find((p) => p.clave === antes.clave);
+  assert.equal(par.expreso_propuesto?.nombre, `Expreso Sierras ${RUN}`, JSON.stringify(par.expreso_propuesto));
+  assert.match(par.expreso_propuesto.motivo, /Río Cuarto/, 'el destino más específico');
+  assert.equal(par.expreso_propuesto.horario, '8 a 15');
+  assert.ok(r.expresos_libreta.some((x) => x.destinos?.includes('Río Cuarto')));
+  // Sacado de la libreta, ya no se propone.
+  assert.equal((await api('PATCH', `/recorridos/libreta/${lugar.data.id}`, { activo: false })).status, 200);
+  assert.equal((await ruta()).paradas.find((p) => p.clave === antes.clave).expreso_propuesto ?? null, null);
+  // Con el expreso elegido pasa a ser una parada en el expreso, en el recorrido.
+  assert.equal((await api('PUT', '/cronograma/expreso', { clave: antes.clave, record_id: antes.record_id, expreso: `Expreso ${RUN}` })).status, 200);
+  r = await ruta();
+  par = r.paradas.find((p) => p.clave === antes.clave);
+  assert.deepEqual([par.nombre, par.interior ?? null, enRecorrido(r, antes.clave)], [`Expreso ${RUN}`, null, true]);
+  // El límite lo cambia un administrador; con 0 se apaga.
+  assert.equal((await api('PUT', '/cronograma/config', { interior_km: -3 })).status, 400);
+  assert.equal((await api('PUT', '/cronograma/expreso', { clave: antes.clave, expreso: '' })).status, 200);
+  assert.equal((await api('PUT', '/cronograma/config', { interior_km: 0 })).status, 200);
+  r = await ruta();
+  assert.equal(r.paradas.find((p) => p.clave === antes.clave).interior ?? null, null, 'apagado');
+  assert.equal((await api('PUT', '/cronograma/config', { interior_km: 70 })).status, 200);
+  // Vuelve a su dirección.
+  await api('PUT', '/cronograma/direccion', { record_id: antes.record_id, direccion: dirAntes });
+  await api('PUT', '/cronograma/ruta', { fecha: '2026-11-20', rutas: [{ chofer: null, base: 'roca', salida: 540, orden: [] }] });
+});
+
 test('cronograma: la entrega pactada viene de Finnegans y avisa cuando la real quedó para después', async (t) => {
   if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('sin ClickUp de prueba'); return; }
   asUser = null;
@@ -919,6 +1003,39 @@ test('cronograma: un recorrido puede terminar en otro lugar que de donde sale, o
   await guardar({ chofer: `Mara ${RUN}` }, HOY);
   rec = await app();
   assert.deepEqual([rec[0].fin?.nombre, rec[0].vuelve], ['Depósito Gral. Roca', true]);
+
+  // Despachar en un expreso (21/12/2026): las entregas de hoy al mismo expreso son una sola parada, «v:», con un envío
+  // por cliente; el chofer escribe o corrige el número de guía de cada uno y marca todo junto.
+  const chofer = (ruta, cuerpo) => fetch(`${BASE}/hooks/chofer/api${ruta}`, { method: 'POST', headers: { authorization: `Bearer ${ch.token}`, 'content-type': 'application/json' }, body: JSON.stringify(cuerpo) });
+  // La entrega de la mochila pasa a hoy (al final vuelve al 20/11).
+  assert.equal((await api('POST', '/cronograma/mover', { ids: [M], tipo: 'entrega', fecha: HOY })).status, 200);
+  const entregas = (await ruta(HOY)).paradas.filter((p) => /^p:/.test(p.clave) && p.movimientos.some((m) => m.tipo === 'entrega'));
+  assert.ok(entregas.length >= 1, 'hay entregas hoy');
+  for (const p of entregas) assert.equal((await api('PUT', '/cronograma/expreso', { clave: p.clave, record_id: p.record_id, expreso: `Expreso Despacho ${RUN}` })).status, 200);
+  await guardar({ chofer: `Mara ${RUN}` }, HOY);
+  rec = await app();
+  const desp = rec[0].paradas.find((p) => p.envios?.length);
+  assert.ok(desp, JSON.stringify(rec[0].paradas.map((p) => p.clave)));
+  assert.equal(desp.nombre, `Expreso Despacho ${RUN}`);
+  assert.deepEqual(desp.envios.map((e) => e.clave).sort(), entregas.map((p) => p.clave).sort(), 'un envío por entrega, en una sola parada');
+  assert.equal(desp.clave, entregas.length > 1 ? `v:${desp.envios.map((e) => e.clave).join('|')}` : entregas[0].clave);
+  // El número de guía: solo de un envío de su recorrido, con letras, números o guiones.
+  const uno = desp.envios[0].clave;
+  assert.equal((await chofer('/ruta/guia', { clave: 'e:1', guia: '123' })).status, 400);
+  assert.equal((await chofer('/ruta/guia', { clave: uno, guia: '12#4' })).status, 400);
+  assert.equal((await chofer('/ruta/guia', { clave: 'p:no-existe', guia: '1234' })).status, 404);
+  assert.equal((await chofer('/ruta/guia', { clave: uno, guia: ' 0012-345 ' })).status, 200);
+  assert.equal((await app())[0].paradas.find((p) => p.envios?.length).envios.find((e) => e.clave === uno).guia, '0012-345');
+  assert.equal((await ruta(HOY)).paradas.find((p) => p.clave === uno).expreso.guia, '0012-345', 'Logística la ve en el Cronograma');
+  // Marcar el despacho marca cada entrega.
+  if (entregas.length > 1) {
+    assert.equal((await chofer('/ruta/parada', { clave: desp.clave, resultado: 'salteada' })).status, 200);
+    const r2 = await ruta(HOY);
+    for (const p of entregas) assert.equal(r2.paradas.find((x) => x.clave === p.clave).visita?.resultado, 'salteada');
+    assert.equal((await chofer('/ruta/parada', { clave: desp.clave, resultado: null })).status, 200);
+  }
+  for (const p of entregas) await api('PUT', '/cronograma/expreso', { clave: p.clave, expreso: '' });
+  assert.equal((await api('POST', '/cronograma/mover', { ids: [M], tipo: 'entrega', fecha: '2026-11-20' })).status, 200);
 });
 
 // Colgados (pedido de Rodrigo del 19/11/2026): lo que no se pudo hacer sale de su día y queda en una columna que está en
@@ -945,7 +1062,7 @@ test('cronograma: lo que no se pudo hacer queda en Colgados con el motivo y avis
   assert.deepEqual([c.colgado.motivo, c.colgado.fecha], ['Fueron y nadie recibió', m.fecha]);
   // A la responsable le llega el aviso, con qué era y por qué.
   asUser = `resp.${RUN}@formas.ar`;
-  const n = (await api('GET', '/notificaciones')).data.items.find((x) => x.kind === 'colgado' && x.record_id === m.record_id);
+  const n = (await api('GET', '/notificaciones')).data.items.find((x) => x.kind === (m.tipo === 'entrega' ? 'entrega_colgada' : 'colgado') && x.record_id === m.record_id);
   assert.ok(n, 'aviso en la campanita');
   assert.match(n.texto, /Fueron y nadie recibió/);
   assert.equal((await api('POST', '/cronograma/colgar', { ids: [m.task_id], tipo: m.tipo, motivo: 'otra cosa' })).status, 403, 'Ventas no edita el cronograma');
@@ -955,6 +1072,68 @@ test('cronograma: lo que no se pudo hacer queda en Colgados con el motivo y avis
   v = (await api('GET', rango)).data;
   assert.ok(v.movimientos.some((x) => x.id === m.id), 'volvió a su día');
   assert.ok(!v.colgados.some((x) => x.id === m.id), 'y ya no está en Colgados');
+});
+
+// Entregas colgadas (pedido de Rodrigo del 17/12/2026): colgar una entrega les avisa a los comerciales del pedido y a su
+// back office (no a quien la colgó), y mientras siga colgada, cada 3 días hábiles les llega «sigue colgada». Una vez cada 3.
+test('cronograma: una entrega colgada avisa a comerciales y back office, y recuerda cada 3 días hábiles', async (t) => {
+  asUser = null;
+  if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('wrangler dev sin CLICKUP_TOKEN de prueba'); return; }
+  const otra = async () => (await api('GET', '/cronograma?desde=2026-10-01&hasta=2027-03-31')).data;
+  const caja = mov(await otra(), 'entrega', 'Caja');
+  assert.ok(caja, 'la entrega de la caja');
+  const vc = (await api('POST', '/users', { email: `vc.${RUN}@formas.ar`, name: `Vc ${RUN}`, role: 'member' })).data;
+  const bc = (await api('POST', '/users', { email: `bc.${RUN}@formas.ar`, name: `Bc ${RUN}`, perfiles: ['comercial', 'backoffice'] })).data;
+  assert.equal((await api('PATCH', `/users/${bc.id}`, { ve_usuarios: [vc.id] })).status, 200);
+  const dueno = (await api('GET', `/records/order/${caja.record_id}`)).data.props?.owner_id ?? null;
+  assert.equal((await api('PATCH', `/records/order/${caja.record_id}`, { props: { owner_id: vc.id } })).status, 200);
+  const de = async (quien, kind) => {
+    asUser = quien;
+    const r = (await api('GET', '/notificaciones?limite=200')).data.items.filter((x) => x.kind === kind && x.record_id === caja.record_id);
+    asUser = null;
+    return r;
+  };
+  const r = await api('POST', '/cronograma/colgar', { ids: [caja.task_id], tipo: 'entrega', motivo: `No pagó el saldo ${RUN}` });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.deepEqual([...r.data.avisados].sort(), [`Bc ${RUN}`, `Vc ${RUN}`], 'a la comercial y a su back office');
+  const [av] = await de(`vc.${RUN}@formas.ar`, 'entrega_colgada');
+  assert.ok(av, 'aviso a la comercial');
+  assert.match(av.texto, new RegExp(`^La entrega del \\S+ \\d+/\\d+ quedó colgada \\(sin día en el Cronograma\\): No pagó el saldo ${RUN}`));
+  assert.equal((await de(`bc.${RUN}@formas.ar`, 'entrega_colgada')).length, 1, 'y a su back office');
+  assert.equal((await de(null, 'entrega_colgada')).length, 0, 'a quien la colgó, no');
+
+  // Los días hábiles desde hoy: sin fines de semana ni los feriados que tiene cargados el Cronograma (Navidad, por ejemplo).
+  const hoyAR = new Date(Date.now() - 3 * 3600_000).toISOString().slice(0, 10);
+  const masDias = (d, n) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+  const feriados = (await api('GET', `/cronograma?desde=${hoyAR}&hasta=${masDias(hoyAR, 40)}`)).data.feriados ?? {};
+  const habil = (n) => { let d = hoyAR; for (let k = 0; k < n;) { d = masDias(d, 1); if (![0, 6].includes(new Date(`${d}T12:00:00Z`).getUTCDay()) && !feriados[d]) k++; } return d; };
+  const revisar = async (hoy) => { const x = await api('POST', `/cronograma/colgados/revisar?hoy=${hoy}`); assert.equal(x.status, 200, JSON.stringify(x.data)); return x.data; };
+  await revisar(habil(2));
+  assert.equal((await de(`vc.${RUN}@formas.ar`, 'entrega_colgada_sigue')).length, 0, 'a los 2 días hábiles, todavía no');
+  await revisar(habil(3));
+  const sigue = await de(`vc.${RUN}@formas.ar`, 'entrega_colgada_sigue');
+  assert.equal(sigue.length, 1, 'a los 3 días hábiles, el recordatorio');
+  assert.match(sigue[0].texto, new RegExp(`sigue colgada hace \\d+ días \\(3 hábiles\\): «No pagó el saldo ${RUN}»`));
+  assert.equal((await de(`bc.${RUN}@formas.ar`, 'entrega_colgada_sigue')).length, 1, 'también al back office');
+  await revisar(habil(3));
+  await revisar(habil(5));
+  assert.equal((await de(`vc.${RUN}@formas.ar`, 'entrega_colgada_sigue')).length, 1, 'no se repite antes de otros 3 hábiles');
+  await revisar(habil(6));
+  assert.equal((await de(`vc.${RUN}@formas.ar`, 'entrega_colgada_sigue')).length, 2, 'a los 3 hábiles siguientes, otra vez');
+  // Ventas no lo fuerza.
+  asUser = `vc.${RUN}@formas.ar`;
+  assert.equal((await api('POST', '/cronograma/colgados/revisar')).status, 403);
+  asUser = null;
+
+  // Vuelve como estaba: con su día (sale de Colgados) y su dueño.
+  assert.equal((await api('POST', '/cronograma/mover', { ids: [caja.task_id], tipo: 'entrega', fecha: caja.fecha })).status, 200);
+  await api('PATCH', `/records/order/${caja.record_id}`, { props: { owner_id: dueno } });
+  assert.equal((await revisar(habil(12))).recordatorios >= 0, true);
+  assert.equal((await de(`vc.${RUN}@formas.ar`, 'entrega_colgada_sigue')).length, 2, 'con día, ya no recuerda');
+  const { execFileSync } = await import('node:child_process');
+  // Los mails de esta prueba no salen: si no, llenan la tanda de correrAvisos de las otras pruebas (avisos.test, remitos.test).
+  execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command',
+    "UPDATE avisos SET sent_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), error = 'prueba' WHERE sent_at IS NULL AND kind IN ('entrega_colgada', 'entrega_colgada_sigue')"], { stdio: 'pipe' });
 });
 
 // Pedidos de Producción (Rodrigo, 19/11/2026): el horario como rango desde la tarjeta, las anotaciones de logística con
@@ -1146,6 +1325,93 @@ test('cronograma: un pedido repartido en varias direcciones lleva a cada parada 
   sql(`DELETE FROM line_items WHERE record_id = ${m.record_id};`);
 });
 
+// Dividir una entrega (Logística, 10/12/2026): un pedido que sale en dos veces al mismo lugar, en días distintos. Cada
+// parte con su día, su cantidad y su «hecho»; el artículo queda «parcial entregado» hasta que salen las dos.
+test('cronograma: dividir una entrega en dos días al mismo lugar', async (t) => {
+  asUser = null;
+  if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('wrangler dev sin CLICKUP_TOKEN de prueba'); return; }
+  const { execFileSync } = await import('node:child_process');
+  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const rango = '/cronograma?desde=2026-11-16&hasta=2026-11-22&rd=2026-10-12&rh=2026-12-20';
+  const m = (await api('GET', rango)).data.movimientos.find((x) => x.npdv === PDV && x.tipo === 'entrega' && x.record_id && !x.hecho && x.articulo && x.dir == null);
+  assert.ok(m, 'hay una entrega pendiente del PDV, a una sola dirección');
+  // Cada artículo del PDV, atado a su renglón del pedido (como cuando los productos llegan de ClickUp).
+  sql(`DELETE FROM line_items WHERE record_id = ${m.record_id}; INSERT INTO line_items (record_id, position, code, name, quantity, source, status, clickup_task)
+    SELECT ${m.record_id}, ROW_NUMBER() OVER (ORDER BY task_id), 'ART_' || task_id, nombre, COALESCE(cantidad, 1), 'clickup', 'pdv', task_id FROM produccion WHERE pdv_task = '${m.pdv_task}' AND es_pdv = 0;`);
+  const url = `/records/order/${m.record_id}/direcciones`;
+  const direccion = `Av. del Libertador ${5000 + Math.floor(Math.random() * 500)}, Vicente López`;
+  assert.equal((await api('PUT', url, { direcciones: [{ direccion }] })).status, 200);
+  const otroDia = m.fecha === '2026-11-21' ? '2026-11-20' : '2026-11-21';
+  const pasan = Math.floor(m.cantidad / 4);
+  const pedido = { ids: [m.task_id], desde: m.fecha, fecha: otroDia, motivo: 'Faltan tazas del proveedor', cantidades: [{ id: m.task_id, cantidad: pasan }] };
+
+  // La vendedora no divide (mira el cronograma); y no se pasa más de lo que lleva, ni sin motivo, ni al mismo día.
+  const vende = (await api('POST', '/users', { email: `vende-div.${RUN}@formas.ar`, name: `Vende ${RUN}`, role: 'member', profile: 'comercial' })).data;
+  // La vendedora es la dueña del pedido: le llegan los avisos de cada parte.
+  const dueno = (await api('GET', `/records/order/${m.record_id}`)).data.props?.owner_id ?? null;
+  assert.equal((await api('PATCH', `/records/order/${m.record_id}`, { props: { owner_id: vende.id } })).status, 200);
+  const avisos = async () => { asUser = `vende-div.${RUN}@formas.ar`; const r = (await api('GET', '/notificaciones')).data.items.filter((n) => n.kind === 'entrega_parte' && n.record_id === m.record_id); asUser = null; return r; };
+  asUser = `vende-div.${RUN}@formas.ar`;
+  assert.equal((await api('POST', '/cronograma/dividir', pedido)).status, 403);
+  asUser = null;
+  assert.equal((await api('POST', '/cronograma/dividir', { ...pedido, cantidades: [{ id: m.task_id, cantidad: m.cantidad + 1 }] })).status, 400, 'más de lo que lleva');
+  assert.equal((await api('POST', '/cronograma/dividir', { ...pedido, motivo: '' })).status, 400, 'sin motivo');
+  assert.equal((await api('POST', '/cronograma/dividir', { ...pedido, fecha: m.fecha })).status, 400, 'el mismo día');
+
+  const r = await api('POST', '/cronograma/dividir', pedido);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const clave = `ART_${m.task_id}`.toUpperCase();
+  assert.deepEqual([r.data.quedan.find((c) => c.clave === clave).cantidad, r.data.pasan.map((c) => [c.clave, c.cantidad])], [m.cantidad - pasan, [[clave, pasan]]]);
+  // Dos entregas al mismo lugar: cada una con su día y su cantidad, «Entrega 1 de 2» y «2 de 2».
+  const suyos = async () => (await api('GET', rango)).data.movimientos.filter((x) => x.task_id === m.task_id && x.tipo === 'entrega').sort((a, b) => a.fecha.localeCompare(b.fecha));
+  let ms = await suyos();
+  const esperado = [[m.fecha, m.cantidad - pasan], [otroDia, pasan]].sort((a, b) => a[0].localeCompare(b[0]));
+  assert.deepEqual(ms.map((x) => [x.fecha, x.cantidad]), esperado);
+  assert.deepEqual(ms.map((x) => [x.parte, x.partes]), [[1, 2], [2, 2]]);
+  assert.equal(ms.find((x) => x.fecha === otroDia).motivo_division, 'Faltan tazas del proveedor');
+  // A la vendedora le llega que se dividió: qué sale, qué pasa y por qué.
+  let av = await avisos();
+  assert.equal(av.length, 1, JSON.stringify(av));
+  assert.match(av[0].texto, /^Se divide en dos entregas: .* · Faltan tazas del proveedor/);
+  assert.ok(av[0].texto.includes(`${pasan} `), av[0].texto);
+  // En la ruta de cada día, una parada con lo suyo.
+  const enRuta = async (dia) => (await api('GET', `/cronograma/ruta?fecha=${dia}`)).data.paradas.filter((p) => p.clave.startsWith(`p:${m.pdv_task}`))
+    .flatMap((p) => p.movimientos.filter((x) => x.task_id === m.task_id).map((x) => x.cantidad));
+  assert.deepEqual(await enRuta(otroDia), [pasan]);
+  assert.deepEqual(await enRuta(m.fecha), [m.cantidad - pasan]);
+  // En el pedido: dos filas con la misma dirección; guardar la tarjeta «Entrega» tal cual no la toma como repetida.
+  const d = (await api('GET', url)).data;
+  assert.equal(d.direcciones.length, 2);
+  assert.ok(d.direcciones.every((x) => x.direccion === direccion));
+  assert.equal(d.direcciones[1].motivo, 'Faltan tazas del proveedor');
+  const reguardar = await api('PUT', url, { direcciones: d.direcciones.map((x) => ({ id: x.id, direccion: x.direccion })),
+    cantidades: d.direcciones.flatMap((x, i) => d.cantidades.filter((c) => c.direccion_id === x.id).map((c) => ({ direccion: i, clave: c.clave, cantidad: c.cantidad }))) });
+  assert.equal(reguardar.status, 200, JSON.stringify(reguardar.data));
+  assert.equal((await api('GET', url)).data.direcciones[1].dividida_de, d.direcciones[0].id, 'sigue siendo la parte dividida');
+  // La primera sale: el artículo sigue abierto («parcial entregado», si la lista lo tiene); con la segunda, entregado.
+  const primera = ms[0], segunda = ms[1];
+  assert.equal((await api('POST', '/cronograma/hecho', { ids: [m.task_id], dirs: [primera.dir], tipo: 'entrega', hecho: true })).status, 200);
+  ms = await suyos();
+  assert.deepEqual(ms.map((x) => x.hecho), [true, false]);
+  assert.notEqual(ms[0].estado, 'entregados', 'el artículo sigue abierto: falta la segunda');
+  // Salió la primera y falta la segunda: se le avisa qué salió y qué falta.
+  av = await avisos();
+  assert.equal(av.length, 2, JSON.stringify(av));
+  assert.match(av[0].texto, /^Salió la entrega 1 de 2: .*\. Falta: /);
+  assert.equal((await api('POST', '/cronograma/hecho', { ids: [m.task_id], dirs: [segunda.dir], tipo: 'entrega', hecho: true })).status, 200);
+  ms = await suyos();
+  assert.equal(ms[0].estado, 'entregados');
+  assert.equal((await avisos()).length, 2, 'con la última no hay aviso de parte: es la entrega completa');
+  // Lo que ya salió no se vuelve a dividir.
+  assert.equal((await api('POST', '/cronograma/dividir', { ...pedido, dir: primera.dir })).status, 409);
+  // Vuelve como estaba, para las otras pruebas.
+  await api('POST', '/cronograma/hecho', { ids: [m.task_id, m.task_id], dirs: [primera.dir, segunda.dir], tipo: 'entrega', hecho: false });
+  await api('PATCH', `/records/order/${m.record_id}`, { props: { owner_id: dueno } });
+  await api('PUT', url, { direcciones: [] });
+  await api('POST', '/cronograma/mover', { ids: [m.task_id], tipo: 'entrega', fecha: m.fecha });
+  sql(`DELETE FROM line_items WHERE record_id = ${m.record_id};`);
+});
+
 test('cronograma: un colgado destrabado avisa a Logística, y una anotación «solo esta vez» puede trabar la entrega', async (t) => {
   if (!(await api('GET', '/integrations/pedidos')).data.clickup.configured) { t.skip('sin ClickUp de prueba'); return; }
   asUser = null;
@@ -1167,8 +1433,9 @@ test('cronograma: un colgado destrabado avisa a Logística, y una anotación «s
   await api('DELETE', `/logistica/notas/${nota.data.id}`);
   await api('DELETE', `/logistica/notas/${siempre.data.id}`);
 
-  // Aviso de entregas del próximo día hábil: el lunes 23/11 a las 16 avisa lo del 24 (la caja) a la responsable del pedido y
-  // a su Back office. El 24 avisa lo del 25: el ingreso del impresor de la bolsa es intermedio, no se avisa.
+  // Aviso de las entregas de dentro de dos días hábiles: el jueves 19/11 a las 16 avisa lo del martes 24 (el viernes 20 es
+  // el primero y el lunes 23 es feriado) a la responsable del pedido y a su Back office. El viernes 20 avisa lo del 25: el
+  // ingreso del impresor de la bolsa es intermedio, no se avisa.
   const vm = (await api('POST', '/users', { email: `vm.${RUN}@formas.ar`, name: `Vm ${RUN}`, role: 'member' })).data;
   const bo = (await api('POST', '/users', { email: `bo.${RUN}@formas.ar`, name: `Bo ${RUN}`, perfiles: ['comercial', 'backoffice'] })).data;
   assert.equal((await api('PATCH', `/users/${bo.id}`, { ve_usuarios: [vm.id] })).status, 200);
@@ -1179,21 +1446,23 @@ test('cronograma: un colgado destrabado avisa a Logística, y una anotación «s
     asUser = null;
     return r;
   };
-  const av = await api('POST', '/cronograma/entregas-manana/avisar?hoy=2026-11-23');
+  const av = await api('POST', '/cronograma/entregas-manana/avisar?hoy=2026-11-19');
   assert.equal(av.status, 200, JSON.stringify(av.data));
   assert.equal(av.data.dia, '2026-11-24');
   const mias = await manana();
   assert.equal(mias.length, 1, 'a la responsable, una vez por pedido');
-  assert.match(mias[0].texto, new RegExp(`martes 24/11 · Nestle ${RUN} S\.A\. · PDV ${PDV} · 40 Caja ${RUN}`));
+  assert.match(mias[0].texto, new RegExp(`^Se entrega el martes 24/11 \\(en 2 días hábiles\\) · Nestle ${RUN} S\.A\. · PDV ${PDV} · 40 Caja ${RUN}`));
   assert.doesNotMatch(mias[0].texto, /Termo|Bolsa/, 'solo lo que se entrega ese día');
   const delBo = await manana(`bo.${RUN}@formas.ar`);
   assert.equal(delBo.length, 1, 'a su Back office');
   assert.match(delBo[0].texto, new RegExp(`· de Vm$`));
-  assert.equal((await api('POST', '/cronograma/entregas-manana/avisar?hoy=2026-11-24')).data.dia, '2026-11-25');
+  assert.equal((await api('POST', '/cronograma/entregas-manana/avisar?hoy=2026-11-20')).data.dia, '2026-11-25');
   assert.equal((await manana()).length, 1, 'lo intermedio de producción no se avisa');
-  // El viernes avisa lo del lunes; si el lunes es feriado (el 23/11 de «notas del día y feriados»), lo del martes.
-  assert.equal((await api('POST', '/cronograma/entregas-manana/avisar?hoy=2026-11-13')).data.dia, '2026-11-16');
-  assert.equal((await api('POST', '/cronograma/entregas-manana/avisar?hoy=2026-11-20')).data.dia, '2026-11-24');
+  // El jueves avisa lo del lunes y el viernes lo del martes; si en el medio hay un feriado (el 23/11 de «notas del día y
+  // feriados»), un día más.
+  assert.equal((await api('POST', '/cronograma/entregas-manana/avisar?hoy=2026-11-12')).data.dia, '2026-11-16');
+  assert.equal((await api('POST', '/cronograma/entregas-manana/avisar?hoy=2026-11-13')).data.dia, '2026-11-17');
+  assert.equal((await api('POST', '/cronograma/entregas-manana/avisar?hoy=2026-11-23')).data.dia, '2026-11-25');
 
   // La caja ya está remitida (prueba de los estados de despacho): se cuelga igual (el cliente pidió reprogramar) y, como
   // no la traba nada, a Logística le llega «ya se puede reprogramar». Una sola vez.

@@ -1,11 +1,11 @@
 import { ownersOfUnitsSql, UNIDADES } from './records';
-import { actividadVisibleSql, restringido, visibleSql } from './alcance';
+import { actividadVisibleSql, mailVisibleSql, restringido, visibleSql } from './alcance';
 import { avisarAsignacion } from './avisos';
 import type { Ctx, User } from './env';
 import { HttpError, now } from './env';
 import { refreshActivityDates } from './records';
-import { primaryCompanyId } from './associations';
 import { guardarColaboradores, resumenTareas, sacarPrincipalDeColaboradores } from './tareas';
+import { likeContiene } from './like';
 
 export type ActivityType = 'note' | 'email' | 'call' | 'meeting' | 'task' | 'whatsapp';
 export const ACTIVITY_TYPES: ActivityType[] = ['note', 'email', 'call', 'meeting', 'task', 'whatsapp'];
@@ -56,7 +56,21 @@ export interface ActivityRow {
   archived: number;
 }
 
-export const TASK_STATUS = ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'COMPLETED'];
+export const TASK_STATUS = ['NOT_STARTED', 'IN_PROGRESS', 'WAITING', 'STANDBY', 'COMPLETED'];
+
+// «Stand by» (pedido de Rodrigo del 21/12/2026): el cliente no contestó. La tarea se guarda por STANDBY_DIAS: vence de nuevo
+// ese día a las 9 de Buenos Aires (12 UTC), no cuenta como vencida mientras tanto y la revisión de cada hora
+// (tareasAuto.ts, volverDeStandby) la pasa otra vez a «Por hacer» para reintentar. meta.standby lleva desde cuándo, hasta
+// cuándo y cuántas veces quedó en stand by.
+export const STANDBY_DIAS = 7;
+export function standbyHasta(desde = new Date()) {
+  return new Date(Date.parse(`${desde.toISOString().slice(0, 10)}T12:00:00Z`) + STANDBY_DIAS * 86_400_000).toISOString();
+}
+function entraEnStandby(antes: { status: string | null; meta: Record<string, unknown> | null } | null, dueAt: string | undefined | null) {
+  const prev = (antes?.meta?.standby ?? null) as { veces?: number } | null;
+  const hasta = dueAt ?? standbyHasta();
+  return { due_at: hasta, standby: { desde: now(), hasta, veces: (prev?.veces ?? 0) + 1 } };
+}
 export const CALL_OUTCOMES = ['Conectada', 'Ocupado', 'No atendió', 'Dejó mensaje', 'Número equivocado'];
 
 const NATIVE_ACTIVITY_START = 900_000_000_001;
@@ -75,14 +89,19 @@ function shape(a: ActivityRow & { links?: string | null }) {
 
 async function linksWithCompanies(db: D1Database, links: number[], linkCompany: boolean) {
   const out = new Set(links.filter(Boolean));
-  if (linkCompany) {
-    for (const id of links) {
-      const t = await db.prepare('SELECT object_type FROM records WHERE id = ?').bind(id).first<{ object_type: string }>();
-      if (!t) throw new HttpError(404, `No existe el registro ${id} para asociar la actividad.`);
-      if (t.object_type === 'contact') {
-        const c = await primaryCompanyId(db, id);
-        if (c) out.add(c);
-      }
+  if (linkCompany && links.length) {
+    // Una búsqueda por clave primaria y por associations_from para todo el grupo.
+    // LEFT JOIN conserva los inexistentes para devolver el mismo error que al consultarlos de a uno.
+    const { results } = await db.prepare(`SELECT j.value AS id, r.object_type,
+      CASE WHEN r.object_type = 'contact' THEN (
+        SELECT to_id FROM associations WHERE from_id = r.id AND to_type = 'company'
+        ORDER BY is_primary DESC, created_at LIMIT 1
+      ) END AS empresa
+      FROM json_each(?) j LEFT JOIN records r ON r.id = j.value`)
+      .bind(JSON.stringify([...new Set(links)])).all<{ id: number; object_type: string | null; empresa: number | null }>();
+    for (const r of results) {
+      if (!r.object_type) throw new HttpError(404, `No existe el registro ${r.id} para asociar la actividad.`);
+      if (r.empresa) out.add(r.empresa);
     }
   }
   return [...out];
@@ -93,8 +112,13 @@ export async function createActivity(db: D1Database, ctx: Ctx, input: ActivityIn
   if (input.type === 'task' && !input.subject?.trim()) throw new HttpError(400, 'La tarea necesita un título.');
   const ts = now();
   const occurred = iso(input.occurred_at, 'occurred_at') ?? ts;
-  const due = input.type === 'task' ? (iso(input.due_at, 'due_at') ?? occurred) : iso(input.due_at, 'due_at');
+  let due = input.type === 'task' ? (iso(input.due_at, 'due_at') ?? occurred) : iso(input.due_at, 'due_at');
   const status = input.type === 'task' ? (input.status && TASK_STATUS.includes(input.status) ? input.status : 'NOT_STARTED') : input.status ?? null;
+  if (input.type === 'task' && status === 'STANDBY') {
+    const sb = entraEnStandby(null, iso(input.due_at, 'due_at'));
+    due = sb.due_at;
+    input = { ...input, meta: { ...(input.meta ?? {}), standby: sb.standby } };
+  }
   const links = await linksWithCompanies(db, input.links ?? [], input.link_primary_company !== false);
   // Mails y mensajes sincronizados: si ya está (mismo external_id), solo se suman los vínculos nuevos.
   if (input.external_id) {
@@ -123,13 +147,13 @@ export async function createActivity(db: D1Database, ctx: Ctx, input: ActivityIn
 
 export async function linkActivity(db: D1Database, activityId: number, recordIds: number[]) {
   if (!recordIds.length) return;
-  const res = await db.batch(recordIds.map((rid) => db.prepare(
-    'INSERT OR IGNORE INTO activity_links (activity_id, record_id, object_type) SELECT ?, id, object_type FROM records WHERE id = ?',
-  ).bind(activityId, rid)));
+  const { results } = await db.prepare(`INSERT OR IGNORE INTO activity_links (activity_id, record_id, object_type)
+    SELECT ?, r.id, r.object_type FROM json_each(?) j CROSS JOIN records r ON r.id = j.value
+    RETURNING record_id`).bind(activityId, JSON.stringify(recordIds)).all<{ record_id: number }>();
   // Solo los registros con un vínculo nuevo: si ya estaban vinculados, sus fechas no cambian. La sincronización de Calendar y
   // Gmail vuelve a pasar cada 10 minutos por las mismas reuniones y mails, y recalcular todo cada vez era la consulta que
   // más cargaba la base (01/12/2026: «D1 DB is overloaded» en los leads de Darwin).
-  await refreshActivityDates(db, recordIds.filter((_, i) => (res[i]?.meta?.changes ?? 1) > 0));
+  await refreshActivityDates(db, results.map((r) => r.record_id));
 }
 
 export async function unlinkActivity(db: D1Database, activityId: number, recordId: number) {
@@ -137,8 +161,9 @@ export async function unlinkActivity(db: D1Database, activityId: number, recordI
   await refreshActivityDates(db, [recordId]);
 }
 
-const SELECT_ACTIVITY = `SELECT a.*, (SELECT group_concat(json_object('id', r.id, 'type', r.object_type, 'name', r.name))
-  FROM activity_links l JOIN records r ON r.id = l.record_id WHERE l.activity_id = a.id) AS links FROM activities a`;
+const VINCULOS = `(SELECT group_concat(json_object('id', r.id, 'type', r.object_type, 'name', r.name))
+  FROM activity_links l JOIN records r ON r.id = l.record_id WHERE l.activity_id = a.id) AS links`;
+const SELECT_ACTIVITY = `SELECT a.*, ${VINCULOS} FROM activities a`;
 
 export async function getActivity(db: D1Database, id: number) {
   const row = await db.prepare(`${SELECT_ACTIVITY} WHERE a.id = ?`).bind(id).first<ActivityRow & { links: string | null }>();
@@ -150,6 +175,11 @@ export async function updateActivity(db: D1Database, ctx: Ctx, id: number, input
   const cur = await getActivity(db, id);
   const ts = now();
   const status = input.status ?? cur.status;
+  // Pasa a «Stand by»: vence de nuevo en STANDBY_DIAS (o en la fecha que manden) y se anota en meta.standby.
+  if (cur.type === 'task' && status === 'STANDBY' && cur.status !== 'STANDBY') {
+    const sb = entraEnStandby(cur, input.due_at === undefined || input.due_at === null ? null : iso(input.due_at, 'due_at'));
+    input = { ...input, due_at: sb.due_at, meta: { ...(input.meta ?? {}), standby: sb.standby } };
+  }
   const fields: Record<string, unknown> = {
     subject: input.subject ?? cur.subject,
     body: input.body ?? cur.body,
@@ -190,25 +220,27 @@ export async function timeline(db: D1Database, recordId: number, opts: { types?:
         AND a.to_type IN (${rec.object_type === 'company' ? "'contact', 'deal'" : "'contact'"}) AND (x.pipeline_id IS NULL OR x.pipeline_id NOT IN (SELECT value FROM json_each(?3)))
         AND ${opts.user ? visibleSql('x', opts.user) : '1'})`
     : '(l.record_id = ?1 AND ?3 IS NOT NULL)';
+  // Los mails, solo los de quienes ve quien mira (alcance.ts, `mailVisibleSql`).
+  const mails = opts.user ? `AND ${mailVisibleSql('a', opts.user)}` : '';
   const types = (opts.types ?? []).filter((t) => ACTIVITY_TYPES.includes(t as ActivityType));
   const typeSql = types.length ? `AND a.type IN (${types.map((t) => `'${t}'`).join(', ')})` : '';
   const before = opts.before ?? '9999';
   const limit = Math.min(opts.limit ?? 50, 200);
   const { results } = await db.prepare(
-    `${SELECT_ACTIVITY} WHERE a.archived = 0 ${typeSql} AND COALESCE(a.due_at, a.occurred_at) < ?2
+    `${SELECT_ACTIVITY} WHERE a.archived = 0 ${typeSql} ${mails} AND COALESCE(a.due_at, a.occurred_at) < ?2
      AND a.id IN (SELECT l.activity_id FROM activity_links l WHERE ${scope})
      AND (?4 IS NULL OR a.subject LIKE ?4 OR a.body LIKE ?4) AND (?5 IS NULL OR a.owner_id = ?5)
      ORDER BY COALESCE(json_extract(a.meta, '$.pinned'), 0) DESC, CASE WHEN a.type = 'task' AND a.status != 'COMPLETED' THEN 0 ELSE 1 END,
        COALESCE(CASE WHEN a.type = 'task' THEN a.due_at END, a.occurred_at) DESC
      LIMIT ${limit}`,
-  ).bind(recordId, before, JSON.stringify(opts.hiddenPipelines ?? []), opts.q?.trim() ? `%${opts.q.trim()}%` : null, opts.owner ?? null).all<ActivityRow & { links: string | null }>();
+  ).bind(recordId, before, JSON.stringify(opts.hiddenPipelines ?? []), opts.q?.trim() ? likeContiene(opts.q.trim()) : null, opts.owner ?? null).all<ActivityRow & { links: string | null }>();
   const changes = await db.prepare(
     `SELECT c.*, COALESCE(c.actor, u.name) AS user_name FROM changes c LEFT JOIN users u ON u.id = c.user_id
      WHERE c.record_id = ? AND c.prop IN ('dealstage', 'pipeline', 'owner_id', 'lifecyclestage', 'archived', 'merged', 'amount', 'hs_pipeline_stage', 'factura_numero', 'direccion_entrega')
      ORDER BY c.changed_at DESC LIMIT 100`,
   ).bind(recordId).all();
   const counts = await db.prepare(
-    `SELECT a.type, COUNT(*) AS n FROM activities a WHERE a.archived = 0 AND a.id IN (SELECT l.activity_id FROM activity_links l WHERE ${scope}) GROUP BY a.type`,
+    `SELECT a.type, COUNT(*) AS n FROM activities a WHERE a.archived = 0 ${mails} AND a.id IN (SELECT l.activity_id FROM activity_links l WHERE ${scope}) GROUP BY a.type`,
   ).bind(recordId, '', JSON.stringify(opts.hiddenPipelines ?? [])).all<{ type: string; n: number }>();
   const acts = results.map(shape);
   const tareas = await resumenTareas(db, opts.user?.id ?? 0, acts.filter((x) => x.type === 'task').map((x) => x.id));
@@ -219,6 +251,27 @@ export async function timeline(db: D1Database, recordId: number, opts: { types?:
   };
 }
 
+// Prioridades solo necesita las tarjetas propias y compartidas de esta semana. Separar las dos
+// búsquedas permite usar el índice de responsable y el de colaboradores sin recorrer todas las tareas.
+// Se mantiene el mismo filtro de visibilidad de listTasks, sin contar ni leer comentarios.
+export async function tareasDeBandeja(db: D1Database, ctx: Ctx, hoy: string) {
+  const hasta = new Date(Date.parse(hoy + 'T03:00:00Z') + 7 * 86400_000).toISOString();
+  const abiertas = `a.type = 'task' AND a.archived = 0 AND a.status != 'COMPLETED' AND a.due_at < ?2`;
+  const { results } = await db.prepare(`WITH propias AS (
+      SELECT a.id FROM activities a WHERE a.owner_id = ?1 AND ${abiertas}
+      UNION
+      SELECT a.id FROM tarea_colaboradores c CROSS JOIN activities a ON a.id = c.activity_id
+        WHERE c.user_id = ?1 AND ${abiertas}
+    )
+    SELECT a.id, a.subject, a.due_at, a.priority, a.meta, ${VINCULOS}
+    FROM propias p CROSS JOIN activities a ON a.id = p.id
+    WHERE ${actividadVisibleSql('a', ctx.user)}
+    ORDER BY a.due_at, a.id LIMIT 500`).bind(ctx.user.id, hasta)
+    .all<Pick<ActivityRow, 'id' | 'subject' | 'due_at' | 'priority' | 'meta'> & { links: string | null }>();
+  return results.map((t) => ({ ...t, meta: JSON.parse(t.meta || '{}'),
+    links: JSON.parse(`[${t.links ?? ''}]`) as Array<{ id: number; type: string; name: string }> }));
+}
+
 export interface TaskQuery {
   owner?: number | 'all';
   // Con `participa`, las de `owner` son también aquellas en las que colabora (la pantalla de Tareas).
@@ -227,12 +280,34 @@ export interface TaskQuery {
   status?: 'open' | 'done' | 'all' | 'board';
   // Relacionadas con algún registro de ese tipo, o 'none' (sin relacionar).
   objeto?: 'contact' | 'company' | 'deal' | 'order' | 'none';
-  due?: 'overdue' | 'today' | 'week' | 'upcoming' | 'all';
+  due?: 'overdue' | 'today' | 'week' | 'upcoming' | 'none' | 'all';
   q?: string;
   record?: number;
   unidades?: string[];   // por el equipo de quien tiene la tarea
   limit?: number;
   offset?: number;
+  // Orden por columna (regla de tablas del 17/12/2026, docs/TABLAS.md). Sin orden: por vencimiento, como siempre.
+  orden?: string;
+  dir?: 'asc' | 'desc';
+}
+
+// Columnas de la lista de Tareas que se ordenan en el servidor. Lo vacío va siempre al final.
+export const ORDEN_TAREAS: Record<string, string> = {
+  tarea: 'a.subject COLLATE NOCASE',
+  asociada: '(SELECT MIN(r.name) FROM activity_links l JOIN records r ON r.id = l.record_id WHERE l.activity_id = a.id) COLLATE NOCASE',
+  vence: 'a.due_at',
+  estado: "CASE a.status WHEN 'NOT_STARTED' THEN 1 WHEN 'IN_PROGRESS' THEN 2 WHEN 'WAITING' THEN 3 WHEN 'STANDBY' THEN 4 WHEN 'COMPLETED' THEN 5 END",
+  prioridad: "CASE a.priority WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 END",
+  equipo: '(SELECT u.name FROM users u WHERE u.id = a.owner_id) COLLATE NOCASE',
+  creada: 'a.created_at',
+};
+
+function ordenTareas(orden: string | undefined, dir: string | undefined) {
+  const expr = orden ? ORDEN_TAREAS[orden] : undefined;
+  if (!expr) return 'a.due_at IS NULL, a.due_at ASC, a.id ASC';
+  const d = dir === 'desc' ? 'DESC' : 'ASC';
+  const valor = expr.replace(/ COLLATE NOCASE$/, '');
+  return `(${valor}) IS NULL, ${expr} ${d}, a.id ASC`;
 }
 
 export async function listTasks(db: D1Database, ctx: Ctx, q: TaskQuery) {
@@ -260,13 +335,20 @@ export async function listTasks(db: D1Database, ctx: Ctx, q: TaskQuery) {
   if (q.due === 'overdue') { where.push('a.due_at < ?'); binds.push(start.toISOString()); }
   if (q.due === 'today') { where.push('a.due_at < ?'); binds.push(end.toISOString()); }
   if (q.due === 'week') { where.push('a.due_at < ?'); binds.push(new Date(start.getTime() + 7 * 86_400_000).toISOString()); }
+  if (q.due === 'none') where.push('a.due_at IS NULL');
   if (q.due === 'upcoming') { where.push('a.due_at >= ?'); binds.push(end.toISOString()); }
-  if (q.q) { where.push('(a.subject LIKE ? OR a.body LIKE ?)'); binds.push(`%${q.q}%`, `%${q.q}%`); }
+  if (q.q) { where.push('(a.subject LIKE ? OR a.body LIKE ?)'); binds.push(likeContiene(q.q), likeContiene(q.q)); }
   if (q.record) { where.push('a.id IN (SELECT activity_id FROM activity_links WHERE record_id = ?)'); binds.push(q.record); }
   const limit = Math.min(q.limit ?? 100, 500);
+  const contar = db.prepare(`SELECT COUNT(*) AS n FROM activities a WHERE ${where.join(' AND ')}`).bind(...binds);
+  // El contador del menú pide limit=0. No ordenar ni armar las tareas, sus vínculos y sus conversaciones.
+  if (limit === 0) {
+    const total = await contar.first<number>('n');
+    return { results: [], total: total ?? 0, today_end: end.toISOString(), today_start: start.toISOString() };
+  }
   const [list, count] = await db.batch([
-    db.prepare(`${SELECT_ACTIVITY} WHERE ${where.join(' AND ')} ORDER BY a.due_at IS NULL, a.due_at ASC LIMIT ${limit} OFFSET ${q.offset ?? 0}`).bind(...binds),
-    db.prepare(`SELECT COUNT(*) AS n FROM activities a WHERE ${where.join(' AND ')}`).bind(...binds),
+    db.prepare(`${SELECT_ACTIVITY} WHERE ${where.join(' AND ')} ORDER BY ${ordenTareas(q.orden, q.dir)} LIMIT ${limit} OFFSET ${q.offset ?? 0}`).bind(...binds),
+    contar,
   ]);
   const rows = (list.results as unknown as Array<ActivityRow & { links: string | null }>).map(shape);
   const extra = await resumenTareas(db, ctx.user.id, rows.map((r) => r.id));

@@ -4,6 +4,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { execFileSync } from 'node:child_process';
 
 const BASE = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -32,8 +33,14 @@ const pdv = (id, estado) => ({
   subtasks: [art(id, estado)],
 });
 // Qué hay en ClickUp: al principio solo el viejo.
-const cu = { viejo: true, nuevo: false };
-const tareas = () => [...(cu.viejo ? [pdv(VIEJO, 'en el impresor')] : []), ...(cu.nuevo ? [pdv(NUEVO, 'ingreso de pedido')] : [])];
+const cu = { viejo: true, nuevo: false, solo: false };
+// Un PDV que se borra en ClickUp sin que se cargue otro (auditoría del 07/12/2026: 2441, 31675).
+const SOLO = `rs${RUN}`;
+const tareas = () => [...(cu.viejo ? [pdv(VIEJO, 'en el impresor')] : []), ...(cu.nuevo ? [pdv(NUEVO, 'ingreso de pedido')] : []),
+  ...(cu.solo ? [{ ...pdv(SOLO, 'pedido al proveedor'), name: `PDV - ${Number(NPDV) + 1}`, custom_fields: [{ id: F.npdv, name: 'N° PDV', type: 'short_text', value: `PDV - ${Number(NPDV) + 1}` }, unidad],
+    text_content: `Pedido: PEDVTASTP - ${Number(NPDV) + 1}\nCliente: Borrado ${RUN} S.A.\nVendedor: Rodrigo Mateus` }] : [])];
+
+const SALUD = { activos: [`sa${RUN}`, `sc${RUN}`, `sd${RUN}`], archivados: [`sb${RUN}`] };
 
 let server;
 before(async () => {
@@ -50,6 +57,10 @@ before(async () => {
       if (p === '/clickup/team') return send({ teams: [{ id: 1, members: [{ user: CECI }] }] });
       const t = tareas().flatMap((x) => [x, ...x.subtasks]).find((x) => p === `/clickup/task/${x.id}`);
       if (t) return send(t);
+      // Los PDV del arreglo de Salud del Hub: uno activo y otro archivado en ClickUp.
+      const sid = p.replace('/clickup/task/', '');
+      if (SALUD.activos.includes(sid)) return send({ id: sid, archived: false });
+      if (SALUD.archivados.includes(sid)) return send({ id: sid, archived: true });
       if (p === '/fin/oauth/token') { res.setHeader('content-type', 'application/json'); return res.end('"token"'); }
       if (p.startsWith('/fin/pedidoVenta/')) return send({ Items: [] });
       if (p.startsWith('/fin/')) return send([]);
@@ -86,4 +97,40 @@ test('PDV repetido: si se borró el PDV en ClickUp y se cargó otro con el mismo
   assert.equal(ps[0].articulos[0].estado, 'ingreso de pedido');
   const pedido = (await api('GET', `/records/order/${ps[0].record_id}`)).data.record;
   assert.equal(pedido.props.url_clickup, `https://app.clickup.com/t/${NUEVO}`);
+});
+
+test('PDV borrado en ClickUp sin otro que lo reemplace: sale de Producción con sus artículos en la próxima lectura completa', async () => {
+  cu.solo = true;
+  await sync();
+  const esta = async () => (await api('GET', '/produccion')).data.pdvs.filter((x) => x.task_id === SOLO);
+  assert.equal((await esta()).length, 1, 'el PDV está en Producción');
+  cu.solo = false;
+  await sync();
+  assert.equal((await esta()).length, 0, 'ya no está');
+  const sueltos = (await api('GET', '/produccion')).data.pdvs.flatMap((x) => x.articulos).filter((a) => a.task_id === `${SOLO}-a`);
+  assert.equal(sueltos.length, 0, 'ni su artículo');
+});
+
+// Con la réplica a ClickUp apagada no hay sincronización que pode el PDV que sobra: se archiva en ClickUp y «Arreglar»
+// de Salud del Hub (pdv_repetido, chequeos.ts) lo saca (pedido de Rodrigo del 18/12/2026: 31367, 31704, 31781).
+test('PDV repetido: «Arreglar» de Salud del Hub saca el que está archivado o borrado en ClickUp, nunca los dos', async () => {
+  const sql = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString())[0].results;
+  const pedido = 910_000_000 + Math.floor(Math.random() * 1_000_000);
+  const [a, b, c, d] = [...SALUD.activos.slice(0, 1), ...SALUD.archivados, ...SALUD.activos.slice(1)];
+  const borrado = `se${RUN}`;   // no existe en ClickUp (404)
+  const otro = `sf${RUN}`;      // tampoco: con los dos borrados no se toca ninguno
+  sql(`INSERT INTO produccion (task_id, pdv_task, es_pdv, record_id, nombre, npdv) VALUES
+    ('${a}', '${a}', 1, ${pedido}, 'PDV', '78001'), ('${b}', '${b}', 1, ${pedido}, 'PDV', '78001'), ('${b}-a', '${b}', 0, ${pedido}, 'Art', '78001'),
+    ('${c}', '${c}', 1, ${pedido}, 'PDV', '78002'), ('${borrado}', '${borrado}', 1, ${pedido}, 'PDV', '78002'),
+    ('${d}', '${d}', 1, ${pedido}, 'PDV', '78003'), ('${d}x', '${d}x', 1, ${pedido}, 'PDV', '78003'),
+    ('${otro}', '${otro}', 1, ${pedido + 1}, 'PDV', '78004'), ('${otro}2', '${otro}2', 1, ${pedido + 1}, 'PDV', '78004')`);
+  SALUD.activos.push(`${d}x`);
+  try {
+    const r = await api('POST', '/salud/chequeos/pdv_repetido/arreglar');
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    const quedan = sql(`SELECT task_id FROM produccion WHERE record_id IN (${pedido}, ${pedido + 1}) ORDER BY task_id`).map((x) => x.task_id);
+    assert.deepEqual(quedan, [a, c, d, `${d}x`, otro, `${otro}2`].sort(), 'sale el archivado con su artículo y el borrado; los activos y los dos borrados quedan');
+  } finally {
+    sql(`DELETE FROM produccion WHERE record_id IN (${pedido}, ${pedido + 1})`);
+  }
 });

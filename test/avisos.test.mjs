@@ -110,3 +110,47 @@ test('avisos por mail: asignaciones de otra persona y resumen de tareas del día
   assert.ok(!sent.some((m) => m.raw.includes(`<${otra.email}>`)), 'apagado, no le llega el resumen');
   await call('PATCH', `/users/${yo.id}`, { avisos_mail: false });
 });
+
+// Avisos de entregas al comercial (15/12/2026): el cambio de la fecha real de entrega y la entrega en partes salen por
+// mail aunque la persona no tenga «Avisos por mail», en un mail propio que dice de qué día a qué día pasó y qué falta.
+test('avisos de entregas: mail claro a todos, aunque no tengan «Avisos por mail»', async (t) => {
+  const { execFileSync } = await import('node:child_process');
+  const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  const tok = (await call('POST', '/tokens', { name: `Avisos entregas ${RUN}`, source: 'api' })).data.token;
+  const H = { authorization: `Bearer ${tok}` };
+  if (!(await call('GET', '/hooks/avisos', undefined, H)).data.has_credentials) { t.skip('wrangler dev sin GOOGLE_SA_JSON de prueba'); return; }
+  const vende = (await call('POST', '/users', { email: `vende.ent.${RUN}@formas.ar`, name: `Valen ${RUN}`, role: 'member' })).data;
+  assert.equal(vende.avisos_mail, 0, 'sin «Avisos por mail»');
+  const ped = (await call('POST', '/records/order', { props: { hs_order_name: `PDV Entrega ${RUN}`, owner_id: vende.id } })).data;
+  await call('POST', '/hooks/avisos/enviar', undefined, H);   // vacía lo que haya quedado de otras pruebas
+  sent.length = 0;
+  // Una asignación (no es de entregas): a quien no tiene «Avisos por mail» no le llega.
+  await call('POST', '/activities', { type: 'task', subject: `Tarea ${RUN}`, owner_id: vende.id, due_at: new Date().toISOString() });
+  const fecha = JSON.stringify({ antes: '2026-12-16', despues: '2026-12-18', por: 'en el Cronograma', pactada: '2026-12-15', npdv: '98765', cliente: `Cliente ${RUN}` });
+  const division = JSON.stringify({ tipo: 'dividida', motivo: 'Faltan tazas', partes: [{ nombre: 'la entrega 1 de 2', items: '30 Gorra', fecha: '2026-12-18' }, { nombre: 'la entrega 2 de 2', items: '20 Taza', fecha: '2026-12-22' }] });
+  sql(`INSERT INTO avisos (user_id, kind, record_id, by_user, detalle, datos) VALUES
+    (${vende.id}, 'entrega_fecha', ${ped.id}, 1, 'La entrega pasó del miércoles 16/12 al viernes 18/12', '${fecha}'),
+    (${vende.id}, 'entrega_parte', ${ped.id}, 1, 'Se divide en dos entregas', '${division}')`);
+  const r = (await call('POST', '/hooks/avisos/enviar', undefined, H)).data;
+  assert.ok(r.asignaciones >= 1, JSON.stringify(r));
+  const mios = sent.filter((m) => m.raw.includes(`<${vende.email}>`));
+  assert.equal(mios.length, 1, 'un solo mail, solo con los cambios de entrega (la tarea no sale)');
+  const txt = decode(mios[0].raw);
+  assert.match(txt, /LA ENTREGA PASÓ DEL MIÉRCOLES 16\/12 AL VIERNES 18\/12/);
+  assert.match(txt, /Antes: miércoles 16\/12/);
+  assert.match(txt, /Ahora: viernes 18\/12/);
+  assert.match(txt, /Lo cambió: Rodrigo Mateus, en el Cronograma/);
+  assert.match(txt, /Fecha pactada con el cliente: martes 15\/12/);
+  assert.match(txt, /viernes 18\/12: 30 Gorra/);
+  assert.match(txt, /martes 22\/12 \(el resto\): 20 Taza/);
+  assert.match(txt, /Motivo: Faltan tazas/);
+  assert.match(txt, new RegExp(`/orders/${ped.id}`));
+  assert.doesNotMatch(txt, new RegExp(`Tarea ${RUN}`));
+  // Un solo cambio de fecha: el asunto ya dice de qué día a qué día.
+  sent.length = 0;
+  sql(`INSERT INTO avisos (user_id, kind, record_id, by_user, detalle, datos) VALUES (${vende.id}, 'entrega_fecha', ${ped.id}, 1, 'x', '${fecha}')`);
+  await call('POST', '/hooks/avisos/enviar', undefined, H);
+  const raw = sent.find((m) => m.raw.includes(`<${vende.email}>`)).raw;
+  const asunto = Buffer.from(raw.match(/Subject: =\?UTF-8\?B\?([^?]+)\?=/)[1], 'base64').toString();
+  assert.equal(asunto, `Cambió la fecha de entrega de PDV Entrega ${RUN}: del mié 16/12 al vie 18/12`);
+});

@@ -21,7 +21,9 @@ export interface TotalesEstado { recibidos: number; pedidos: number; cruzados: n
 // `fechas` ({"PEDVTASTP - 31277": "2026-11-03"}): la fecha del pedido de venta en Finnegans. Queda en «Fecha del pedido»
 // (fecha_pedido), que usa el Inicio de Producción para los tiempos de entrega (inicioprod.ts): la fecha de alta en el CRM no
 // sirve, porque los pedidos traídos de ClickUp se dieron de alta todos juntos. Sin historial ni fecha de modificación.
-export async function aplicarTotales(env: Env, body: { totales?: Record<string, number>; vendedores?: Record<string, string>; fechas?: Record<string, string> }): Promise<TotalesEstado> {
+// `solo` (un id de pedido): «Sincronizar ahora» de un pedido (sincroPedido.ts); lee y toca solo ese y no pisa el estado de la corrida de cada hora.
+export async function aplicarTotales(env: Env, body: { totales?: Record<string, number>; vendedores?: Record<string, string>; fechas?: Record<string, string> },
+  opts: { solo?: number } = {}): Promise<TotalesEstado> {
   const tot = body?.totales;
   if (!tot || typeof tot !== 'object' || Array.isArray(tot)) throw new HttpError(400, 'Falta totales: {"PEDVTASTP - 31277": 123456.78, …}.');
   const db = env.DB;
@@ -43,8 +45,8 @@ export async function aplicarTotales(env: Env, body: { totales?: Record<string, 
   }
   const { results } = await db.prepare(`SELECT id, owner_id, json_extract(props, '$.pedido_finnegans') AS pedido, json_extract(props, '$.hs_total_price') AS total,
       json_extract(props, '$.fecha_pedido') AS fecha
-    FROM records WHERE object_type = 'order' AND archived = 0 AND json_extract(props, '$.pedido_finnegans') IS NOT NULL`)
-    .all<{ id: number; owner_id: number | null; pedido: string; total: number | string | null; fecha: string | null }>();
+    FROM records WHERE object_type = 'order' AND archived = 0 AND json_extract(props, '$.pedido_finnegans') IS NOT NULL AND (?1 IS NULL OR id = ?1)`)
+    .bind(opts.solo ?? null).all<{ id: number; owner_id: number | null; pedido: string; total: number | string | null; fecha: string | null }>();
   const ts = new Date().toISOString();
   const stmts: D1PreparedStatement[] = [];
   let cruzados = 0, actualizados = 0, propietarios = 0, fechas = 0;
@@ -80,7 +82,7 @@ export async function aplicarTotales(env: Env, body: { totales?: Record<string, 
   // Los negocios de los pedidos cuyo total cambió pasan a tener la suma de sus pedidos (montos.ts).
   const negocios = await montosDesdePedidos(db, cambiados);
   const out = { recibidos: porPedido.size, pedidos: results.length, cruzados, actualizados, propietarios, fechas, at: ts, negocios };
-  await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('totales_pedidos', ?)").bind(JSON.stringify(out)).run();
+  if (opts.solo == null) await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('totales_pedidos', ?)").bind(JSON.stringify(out)).run();
   return out;
 }
 
@@ -115,7 +117,7 @@ const IVA = 1.21;
 // `ie` y `cae`: la identificación de la factura en Finnegans y si ya tiene CAE (para adjuntarla al pedido, finnegans.ts).
 type FacturaCrm = { pedido?: string | null; factor?: number | null; ie?: string | null; cae?: boolean };
 export async function aplicarSaldos(env: Env, body: { filas?: unknown; porFacturar?: Record<string, number>; cobrado?: Record<string, number>; factores?: Record<string, number>;
-  facturas?: Record<string, FacturaCrm>; completo?: boolean }): Promise<SaldosEstado> {
+  facturas?: Record<string, FacturaCrm>; completo?: boolean }, opts: { solo?: number } = {}): Promise<SaldosEstado> {
   if (!Array.isArray(body?.filas)) throw new HttpError(400, 'Falta filas: [{ie, doc, desc, importe}, …].');
   const filas = (body.filas as FilaSaldo[]).filter((f) => f && Number.isFinite(Number(f.importe)));
   const db = env.DB;
@@ -124,8 +126,9 @@ export async function aplicarSaldos(env: Env, body: { filas?: unknown; porFactur
         json_extract(props, '$.factura_numero') AS factura, json_extract(props, '$.saldo_pendiente_de_pago_mxn') AS saldo,
         json_extract(props, '$.importe_por_facturar') AS por_facturar, json_extract(props, '$.importe_cobrado') AS cobrado,
         json_extract(props, '$.hs_pipeline_stage') AS etapa
-      FROM records WHERE object_type = 'order' AND archived = 0 AND json_extract(props, '$.pedido_finnegans') IS NOT NULL`),
-    db.prepare("SELECT record_id, source_ref, json_extract(meta, '$.documento') AS documento FROM files WHERE kind = 'factura' AND source = 'finnegans'"),
+      FROM records WHERE object_type = 'order' AND archived = 0 AND json_extract(props, '$.pedido_finnegans') IS NOT NULL AND (?1 IS NULL OR id = ?1)`).bind(opts.solo ?? null),
+    db.prepare("SELECT record_id, source_ref, json_extract(meta, '$.documento') AS documento FROM files WHERE kind = 'factura' AND source = 'finnegans' AND (?1 IS NULL OR record_id = ?1)")
+      .bind(opts.solo ?? null),
   ]);
   const ped = pedidos.results as Array<{ id: number; pedido: string; pdv: string | number | null; factura: string | null; saldo: number | string | null;
     por_facturar: number | string | null; cobrado: number | string | null; etapa: string | null }>;
@@ -261,7 +264,7 @@ export async function aplicarSaldos(env: Env, body: { filas?: unknown; porFactur
   const conSaldo = [...saldo.values()].filter((v) => v > 0.005);
   const out = { filas: filas.length, cruzadas, sin_cruce: filas.length - cruzadas, pedidos_con_saldo: conSaldo.length,
     total: Math.round(conSaldo.reduce((t, v) => t + v, 0)), actualizados, at: ts };
-  await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('saldos_pedidos', ?)").bind(JSON.stringify(out)).run();
+  if (opts.solo == null) await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('saldos_pedidos', ?)").bind(JSON.stringify(out)).run();
   return out;
 }
 

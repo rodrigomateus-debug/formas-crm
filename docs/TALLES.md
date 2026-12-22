@@ -59,7 +59,7 @@ pantalla «Notas de productos» tiene una fila por producto. Las notas escritas 
 
 Uno por producto. Se guardan con el código de su primer talle (así el boceto aprobado va a ClickUp como siempre, a la
 subtarea de ese talle; alcanza, ClickUp se va a dejar de usar) y valen para todos: el logo elegido para el producto lo ven
-todos los talles en Producción («Sin logo», curvas) y los bocetos de cualquier talle se ven en el producto.
+todos los talles en Producción (aviso de curvas) y los bocetos de cualquier talle se ven en el producto.
 
 ## Cómo se reconoce el talle
 
@@ -106,7 +106,7 @@ No van «polo» (hay gorros «Polo»), «polar» (mantas), «canguro» (la riño
 |---|---|
 | Las reglas (sin nada del Worker, se prueban solas) | `src/worker/talles.ts` |
 | Talle y grupo guardados en cada artículo de Producción y cada renglón del pedido; el recálculo | `src/worker/tallesdb.ts`, migración `0105_talles.sql` (`talle`, `grupo_talle`, `talles_v`) |
-| Cuándo se calcula | Al guardar lo que trae ClickUp (`guardarTareas`, `podarArticulos`), al leer los renglones de Finnegans (`orderProducts`), al atar un renglón a su artículo (`reatarRenglones`) y, lo que falta, en el cron (`completarTalles`, cada corrida de ClickUp y Finnegans, de a 150 PDV y 150 pedidos). Producción calcula antes de mostrar los PDV que todavía no lo tienen. |
+| Cuándo se calcula | Al guardar lo que trae ClickUp (`guardarTareas`, `podarArticulos`), al leer los renglones de Finnegans (`orderProducts`), al atar un renglón a su artículo (`reatarRenglones`) y, lo que falta, en el cron (`completarTalles`, hasta 150 PDV y 150 pedidos por [turno de mantenimiento](SALUD.md#trabajo-que-se-puede-postergar)). Producción calcula antes de mostrar los PDV que todavía no lo tienen. |
 | Vista y edición de Producción | `src/worker/produccion.ts` (`grupos`, `contarProductos`, `editarProduccionGrupo`), `web/src/pages/Produccion.tsx` |
 | Productos del pedido | `src/worker/productos.ts` (`grupos`, renglones en orden de talle), `web/src/pages/RecordPage.tsx` (`ProductoConTalles`) |
 | Lista de Pedidos | `src/worker/pedidosprod.ts` (`juntarTalles`), `web/src/pages/PedidosProductos.tsx` |

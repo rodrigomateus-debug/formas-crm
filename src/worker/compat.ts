@@ -6,6 +6,7 @@ import { Meta } from './meta';
 import { createRecord, getRow, updateRecord, searchRecords, rowToRecord, type Filter, type RecordRow } from './records';
 import { associate } from './associations';
 import { createActivity, type ActivityRow } from './activities';
+import { likeContiene } from './like';
 
 // Subconjunto de la API de HubSpot (crm/v3, crm/v4, owners, pipelines) sobre el CRM propio.
 // Sirve para que los tableros (formas-tablero/claude/hs_api.py, formas-shop-tablero/shop.py y worker.js)
@@ -216,7 +217,7 @@ async function searchActivities(db: D1Database, type: ActivityRow['type'], body:
       else if (op === 'IN' || op === 'NOT_IN') {
         const vs = (f.values ?? []).map((x: unknown) => (f.propertyName === 'hubspot_owner_id' ? om.fromHs(x) : x));
         ands.push(`${col} ${op === 'IN' ? '' : 'NOT '}IN (${vs.map(() => '?').join(', ') || 'NULL'})`); binds.push(...vs);
-      } else if (op === 'CONTAINS_TOKEN') { ands.push(`${col} LIKE ?`); binds.push(`%${String(f.value).replace(/\*/g, '')}%`); }
+      } else if (op === 'CONTAINS_TOKEN') { ands.push(`${col} LIKE ?`); binds.push(likeContiene(String(f.value).replace(/\*/g, ''))); }
       else if (op === 'HAS_PROPERTY') ands.push(`${col} IS NOT NULL AND ${col} != ''`);
       else if (op === 'NOT_HAS_PROPERTY') ands.push(`(${col} IS NULL OR ${col} = '')`);
       else throw new HttpError(400, `Operador no soportado: ${f.operator}`);

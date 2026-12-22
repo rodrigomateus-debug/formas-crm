@@ -1,12 +1,14 @@
 import { createPortal } from 'react-dom';
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { http, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando } from '../lib';
+import { Link } from 'react-router-dom';
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { equipoInterno, http, leerDeFondo, qs, useMeta, useToast, Icon, OBJECTS, achicarImagen, formatValue, propOf, fmtDate, fmtRelative, userOf, type Meta, type ObjectType, type User, cabecerasVerComo, Cargando, AvisoError } from '../lib';
 import { Avatar, EstadoClickup, UserAvatar } from '../components';
 import { RecordPreview } from './RecordPage';
 import { VistaPdf } from './Bocetos';
 import { EstadoCurvas, LogoMini, type Curvas, type Logo } from './Logos';
 import { CrearTareaDesdeMensaje } from '../TareaDesdeMensaje';
-import { CargarAdjunto, sePuedeCargar, type AdjuntoRef } from './CargarAdjunto';
+import { TiraUsados, UsadosAntes, useUsadosAntes } from './UsadosAntes';
+import { CargarAdjunto, sePuedeCargar, useCambioArchivos, type AdjuntoRef } from './CargarAdjunto';
 
 // Conversación de un pedido o negocio (src/worker/conversacion.ts): un chat grupal entre el vendedor, producción y
 // logística, con @menciones, y entremezclada la actividad del pedido (cambios de estado, de cada artículo, bocetos,
@@ -16,6 +18,8 @@ export interface Mensaje {
   key: string; kind: 'mensaje'; at: string; id: number; record_id: number; user_id: number | null; body: string; menciones: number[];
   responde_a: number | null; source: string; editado_at: string | null; borrado_at: string | null; created_at: string; adjuntos: Adjunto[];
   reacciones?: Array<{ emoji: string; users: number[] }>;
+  nc_id?: number | null; nc_numero?: number | null;   // nota de la bitácora de una no conformidad
+  interno?: boolean;   // del chat interno del pedido (solo Producción, Logística y admin lo reciben)
 }
 export interface Adjunto { id: number; nombre: string; mime: string; size: number; ancho: number | null; alto: number | null }
 const urlImagen = (id: number, descargar = false) => `/api/mensaje-adjuntos/${id}${descargar ? '?descargar=1' : ''}`;
@@ -28,21 +32,43 @@ type Evento =
       curvas: Curvas; producto: string | null; user_id: number | null }
   | { key: string; kind: 'actividad'; at: string; activity_id: number; tipo: string; subject: string; body: string; direction: string | null; status: string | null; due_at: string | null; user_id: number | null };
 type Item = Mensaje | Evento;
-interface Participante { user_id: number; leido_hasta: number; siguiendo: boolean; motivo: string | null }
-interface Respuesta { ahora: string; nombre?: string; items: Item[]; participantes: Participante[]; siguiendo: boolean; leido_hasta: number; estados?: Array<{ status: string; color: string }> }
+interface Participante { user_id: number; leido_hasta: number; leido_interno_hasta?: number; siguiendo: boolean; motivo: string | null }
+interface Respuesta { ahora: string; nombre?: string; items: Item[]; participantes: Participante[]; siguiendo: boolean; leido_hasta: number; estados?: Array<{ status: string; color: string }>;
+  interno?: boolean; leido_interno_hasta?: number; asignados?: Record<string, Asignacion[]> }
+
+// Archivos de la conversación ya cargados en un producto (src/worker/adjuntosAsignados.ts, pedido de Rodrigo del 18/12/2026):
+// por id del adjunto, en qué productos está y como qué. Llega entero en cada lectura (también en las de «lo nuevo»), porque
+// la marca de un mensaje viejo cambia cuando alguien lo carga.
+export interface Asignacion { como: 'boceto' | 'logo'; producto: string; producto_nombre: string; estado?: 'aprobado' | 'para_aprobar' }
+const AsignadosCtx = createContext<Record<string, Asignacion[]>>({});
+const detalleAsignacion = (x: Asignacion) => `${x.como === 'logo' ? 'Logo' : x.estado === 'aprobado' ? 'Boceto aprobado' : 'Boceto para aprobar'} en ${x.producto_nombre}`;
+// La marquita verde: «En <producto>» o «En N productos»; al pasar el mouse, el detalle (boceto o logo, en cuál).
+export function MarcaAsignado({ id, sobreImagen }: { id: number; sobreImagen?: boolean }) {
+  const l = useContext(AsignadosCtx)[String(id)];
+  if (!l?.length) return null;
+  const productos = [...new Set(l.map((x) => x.producto_nombre))];
+  const texto = productos.length === 1 ? `En ${productos[0]}` : `En ${productos.length} productos`;
+  const detalle = `Ya está cargado en un producto: ${l.map(detalleAsignacion).join(' · ')}`;
+  return (
+    <span className={`adj-asignado${sobreImagen ? ' sobre-img' : ''}`} title={detalle} aria-label={detalle}>
+      <Icon name="check" size={11} /><span className="ellipsis">{texto}</span>
+    </span>
+  );
+}
 
 // ---------- Mensajes sin leer (el globito del menú y de las tarjetas) ----------
 
 export interface ConvResumen {
   record_id: number; object_type: ObjectType; name: string; no_leidos: number; menciones: number; ultimo_id: number;
-  ultimo: { id: number; user_id: number | null; body: string; created_at: string } | null;
+  internos_no_leidos?: number;   // de no_leidos, los del chat interno (solo Producción, Logística y admin)
+  ultimo: { id: number; user_id: number | null; body: string; created_at: string; interno?: boolean } | null;
 }
 interface NoLeidas { no_leidos: number; menciones: number; conversaciones: ConvResumen[] }
 let noLeidas: NoLeidas = { no_leidos: 0, menciones: 0, conversaciones: [] };
 const oyentes = new Set<(n: NoLeidas) => void>();
 let pidiendo: Promise<void> | null = null;
 export function refrescarNoLeidas() {
-  pidiendo ??= http<NoLeidas>('GET', `/conversaciones${qs({ no_leidas: 1 })}`)
+  pidiendo ??= leerDeFondo<NoLeidas>(`/conversaciones${qs({ no_leidas: 1 })}`)
     .then((r) => { noLeidas = r; oyentes.forEach((f) => f(r)); }, () => undefined)
     .finally(() => { pidiendo = null; });
   return pidiendo;
@@ -56,7 +82,10 @@ export function useNoLeidas() {
       refrescarNoLeidas();
       reloj = setInterval(() => { if (document.visibilityState === 'visible') refrescarNoLeidas(); }, 45_000);
     }
-    return () => { oyentes.delete(setV); };
+    return () => {
+      oyentes.delete(setV);
+      if (!oyentes.size && reloj) { clearInterval(reloj); reloj = null; }
+    };
   }, []);
   return v;
 }
@@ -76,6 +105,48 @@ export function ChatChip({ recordId, mensajes }: { recordId: number; mensajes: n
       <Icon name="chat" size={14} /><span className="n">{sin ? (sin.menciones ? '@' : '') + sin.no_leidos : mensajes}</span>
     </span>
   );
+}
+
+// ---------- Chat interno: el candado de las tarjetas de Producción y Cronograma ----------
+
+// Los pedidos con chat interno y cuántos no leyó (GET /conversaciones/internos). Una sola pedida para toda la pantalla, que
+// se refresca con los no leídos. Solo para el equipo (Producción, Logística y admin): a los demás no les aparece nada.
+interface Internos { [recordId: number]: { total: number; no_leidos: number } }
+let internosCache: Internos = {};
+const oyentesInternos = new Set<(n: Internos) => void>();
+let pidiendoInternos: Promise<void> | null = null;
+let relojInternos: ReturnType<typeof setInterval> | null = null;
+export function refrescarInternos() {
+  pidiendoInternos ??= leerDeFondo<{ pedidos: Internos }>('/conversaciones/internos')
+    .then((r) => { internosCache = r.pedidos; oyentesInternos.forEach((f) => f(r.pedidos)); }, () => undefined)
+    .finally(() => { pidiendoInternos = null; });
+  return pidiendoInternos;
+}
+function useInternos(activo: boolean) {
+  const [v, setV] = useState(internosCache);
+  useEffect(() => {
+    if (!activo) return;
+    oyentesInternos.add(setV);
+    if (!relojInternos) {
+      refrescarInternos();
+      relojInternos = setInterval(() => { if (document.visibilityState === 'visible') refrescarInternos(); }, 60_000);
+    }
+    return () => {
+      oyentesInternos.delete(setV);
+      if (!oyentesInternos.size && relojInternos) { clearInterval(relojInternos); relojInternos = null; }
+    };
+  }, [activo]);
+  return v;
+}
+// Lleno (ámbar): hay mensajes internos sin leer. Con borde: tiene chat interno, ya leído. Sin chat interno, nada.
+export function ChipInterno({ recordId }: { recordId: number | null | undefined }) {
+  const { meta } = useMeta();
+  const activo = !!meta.me && equipoInterno(meta.me);
+  const todos = useInternos(activo);
+  const x = recordId ? todos[recordId] : undefined;
+  if (!activo || !x) return null;
+  const titulo = x.no_leidos ? `Chat interno: ${x.no_leidos} sin leer (lo ven Producción, Logística y admin)` : `Chat interno: ${x.total} ${x.total === 1 ? 'mensaje' : 'mensajes'}, ya leído`;
+  return <span className={`chip-interno${x.no_leidos ? ' nuevo' : ''}`} title={titulo} aria-label={titulo}>🔒{x.no_leidos ? <b>{x.no_leidos}</b> : null}</span>;
 }
 
 // ---------- Texto con menciones y links ----------
@@ -143,7 +214,7 @@ export function Cuerpo({ body, meId }: { body: string; meId: number }) {
 
 const FUENTE: Record<string, string> = { clickup: 'ClickUp', finnegans: 'Finnegans', mcp: 'Claude', hubspot: 'HubSpot', api: 'API', remitos: 'remitos', pedidos: 'pedidos', chofer: 'app del chofer' };
 const CAMBIO: Record<string, string> = { hs_pipeline_stage: 'la etapa', dealstage: 'la etapa', pipeline: 'el pipeline', owner_id: 'el propietario', amount: 'el monto',
-  hs_total_price: 'el total sin IVA', closedate: 'la fecha de cierre', fecha_de_entrega: 'la fecha de entrega', estado_entrega: 'el estado de entrega', factura_numero: 'la factura' };
+  hs_total_price: 'el total sin IVA', closedate: 'la fecha de cierre', fecha_de_entrega: 'la fecha de entrega', fecha_entrega_real: 'la fecha real de entrega', estado_entrega: 'el estado de entrega', factura_numero: 'la factura' };
 const ICONO: Record<string, string> = { cambio: 'history', articulo: 'printer', boceto: 'boceto', remito: 'truck', logo: 'vector' };
 
 function Quien({ meta, id, actor, source }: { meta: Meta; id: number | null; actor?: string | null; source?: string }) {
@@ -281,8 +352,9 @@ function GrupoEventos({ evs, type, estados, abierto, onToggle }: {
 
 // ---------- Escribir: el cuadro con @menciones ----------
 
-function useUsuariosMencionables(meta: Meta) {
-  return useMemo(() => meta.users.filter((u) => u.active && !u.deleted_at), [meta.users]);
+// En el chat interno, solo se puede mencionar al equipo (el servidor tampoco deja otra cosa).
+function useUsuariosMencionables(meta: Meta, soloEquipo = false) {
+  return useMemo(() => meta.users.filter((u) => u.active && !u.deleted_at && (!soloEquipo || equipoInterno(u))), [meta.users, soloEquipo]);
 }
 const sinTildes = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
@@ -303,9 +375,9 @@ async function medidas(f: File): Promise<{ ancho?: number; alto?: number }> {
   try { const b = await createImageBitmap(f); const m = { ancho: b.width, alto: b.height }; b.close(); return m; } catch { return {}; }
 }
 
-export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar, onCancelar, placeholder, autoFocus, subirA, registrarSoltar }: {
+export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar, onCancelar, placeholder, autoFocus, subirA, registrarSoltar, soloEquipo, extra }: {
   inicial?: string; respondiendo?: ReactNode; onCancelarRespuesta?: () => void; onEnviar: (body: string, adjuntos: number[]) => Promise<boolean>; onCancelar?: () => void;
-  placeholder?: string; autoFocus?: boolean;
+  placeholder?: string; autoFocus?: boolean; soloEquipo?: boolean; extra?: ReactNode;
   // Adónde se suben las imágenes (sin esto, como al editar, no se adjunta nada) y cómo el panel le pasa lo que se suelta encima.
   subirA?: string; registrarSoltar?: (f: ((files: File[]) => void) | null) => void;
 }) {
@@ -355,7 +427,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
   const subiendo = pendientes.some((p) => !p.adj && !p.error);
   const listas = pendientes.filter((p) => p.adj);
   const { meta } = useMeta();
-  const usuarios = useUsuariosMencionables(meta);
+  const usuarios = useUsuariosMencionables(meta, soloEquipo);
   const ini = useMemo(() => aEditable(inicial ?? ''), [inicial]);
   const [texto, setTexto] = useState(ini.texto);
   const [menc, setMenc] = useState(ini.menciones);
@@ -415,7 +487,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
               title={p.error ?? `${p.nombre}${p.adj ? '' : ' · subiendo…'}`}>
               {p.url ? <img src={p.url} alt="" />
                 : <><span className="pend-ext">{extension(p.nombre) || 'ARCHIVO'}</span><span className="pend-nombre">{p.nombre}</span><span className="pend-peso">{peso(p.size)}</span></>}
-              {!p.adj && !p.error && <span className="spinner" aria-label="Subiendo" />}
+              {!p.adj && !p.error && <span className="spinner"><Cargando icono texto="Subiendo" /></span>}
               {p.error && <span className="pend-error">No se subió</span>}
               <button type="button" className="pend-x" onClick={() => quitar(p)} aria-label={`Sacar ${p.nombre}`}><Icon name="x" size={12} /></button>
             </div>
@@ -430,6 +502,7 @@ export function Escribir({ inicial, respondiendo, onCancelarRespuesta, onEnviar,
             title="Adjuntar archivos: fotos, PDF, planillas, documentos… (también podés pegar una captura con Ctrl+V o arrastrarlos acá)"
             aria-label="Adjuntar archivos"><Icon name="clip" size={18} /></button>
         </>}
+        {extra}
         {inicial === undefined && <ElegirGif onElegir={async (body) => { setBusy(true); try { return await onEnviar(body, []); } finally { setBusy(false); } }} />}
         </div>
         <textarea ref={ta} className="input" rows={1} value={texto} placeholder={placeholder ?? 'Escribí un comentario…'}
@@ -552,10 +625,10 @@ function ElegirGif({ onElegir }: { onElegir: (body: string) => Promise<boolean> 
                     <button key={g.id} type="button" className={`gif-item${mandando === g.id ? ' mandando' : ''}`} onClick={() => elegir(g)} title={g.titulo || undefined}
                       aria-label={`Mandar ${g.titulo || (tipo === 'gif' ? 'este GIF' : 'este sticker')}`} disabled={!!mandando}>
                       <img src={g.preview} alt="" loading="lazy" style={{ aspectRatio: `${g.ancho} / ${g.alto}` }} />
-                      {mandando === g.id && <span className="spinner" />}
+                      {mandando === g.id && <span className="spinner"><Cargando icono texto="Mandando" /></span>}
                     </button>
                   ))}
-            {cargando && <div className="gif-cargando"><span className="spinner" /></div>}
+            {cargando && <div className="gif-cargando"><span className="spinner"><Cargando icono /></span></div>}
           </div>
           <div className="gif-pie">Powered by GIPHY</div>
         </div>
@@ -613,7 +686,8 @@ function Adjuntos({ adjuntos, onAbrir, onCargar }: { adjuntos: Adjunto[]; onAbri
           const cuerpo = <>
             <span className={`arch-mini${pdf ? ' pdf' : ''}`}>{pdf ? <MiniPdf id={a.id} /> : <span className="arch-ext">{extension(a.nombre) || 'ARCHIVO'}</span>}</span>
             <span className="arch-info"><span className="arch-nombre" title={a.nombre}>{a.nombre}</span>
-              <span className="arch-peso">{[extension(a.nombre), peso(a.size)].filter(Boolean).join(' · ')}</span></span>
+              <span className="arch-peso">{[extension(a.nombre), peso(a.size)].filter(Boolean).join(' · ')}</span>
+              <MarcaAsignado id={a.id} /></span>
           </>;
           return (
             <div key={a.id} className="msg-archivo">
@@ -640,6 +714,7 @@ function Imagenes({ adjuntos, onAbrir, onCargar }: { adjuntos: Adjunto[]; onAbri
             style={una && a.ancho && a.alto ? { aspectRatio: `${a.ancho} / ${a.alto}`, width: `min(100%, ${Math.round(240 * a.ancho / a.alto)}px, ${a.ancho}px)` } : undefined}>
             <img src={urlImagen(a.id)} alt={a.nombre} loading="lazy" draggable={false} />
           </button>
+          <MarcaAsignado id={a.id} sobreImagen />
           {onCargar && <button type="button" className="msg-img-cargar" title="Cargar en un producto (boceto o logo)" aria-label={`Cargar ${a.nombre} en un producto`} onClick={() => onCargar(a)}><Icon name="boceto" size={14} /></button>}
         </span>
       ))}
@@ -666,6 +741,7 @@ function Visor({ imagenes, inicio, onClose, onCargar }: { imagenes: Array<Adjunt
     <div className="visor" role="dialog" aria-label="Imagen" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="visor-barra">
         <span className="grow ellipsis"><b>{a.autor}</b> · {fmtDate(a.at, true)} · {a.nombre}</span>
+        <MarcaAsignado id={a.id} />
         {imagenes.length > 1 && <span className="num">{i + 1} de {imagenes.length}</span>}
         {onCargar && <button className="btn sm" onClick={() => { onCargar(a); onClose(); }} title="Cargarlo como boceto o logo de un producto del pedido"><Icon name="boceto" size={14} />Cargar en un producto</button>}
         <a className="btn sm" href={urlImagen(a.id, true)}><Icon name="download" size={14} />Descargar</a>
@@ -762,6 +838,8 @@ function MensajeVista({ m, cont, citado, meId, esAdmin, puedeReaccionar, vistoPo
       <div className="msg-av">{!cont && <UserAvatar id={m.user_id} />}</div>
       <div className="msg-main">
         {!cont && <div className="msg-head"><b>{u?.name ?? 'Alguien'}</b>{m.source === 'mcp' && <span className="tag">con Claude</span>}<time dateTime={m.created_at} title={fmtDate(m.created_at, true)}>{hora}</time></div>}
+        {m.nc_id && <Link className="tag bad msg-nc" to={`/no-conformidades?nc=${m.nc_id}`} title="Nota de la bitácora de la no conformidad">
+          <Icon name="alert" size={12} />{m.nc_numero ? `NC-${String(m.nc_numero).padStart(4, '0')}` : 'No conformidad'}</Link>}
         {citado && (
           <button type="button" className="msg-cita" onClick={() => onIrA(citado.id)}>
             <b>{userOf(meta, citado.user_id)?.name ?? 'Alguien'}</b> <span className="ellipsis">{citado.borrado_at ? 'Mensaje borrado' : textoPlano(citado.body) || '📎 Adjunto'}</span>
@@ -790,7 +868,7 @@ function MensajeVista({ m, cont, citado, meId, esAdmin, puedeReaccionar, vistoPo
           <button className="btn ghost sm icon" title="Responder" aria-label="Responder" onClick={onResponder}><Icon name="reply" size={14} /></button>
           {onTarea && puedeReaccionar && <button className="btn ghost sm icon" title="Crear una tarea con este mensaje" aria-label="Crear tarea" onClick={onTarea}><Icon name="task" size={14} /></button>}
           {mio && !gifDe(m.body) && <button className="btn ghost sm icon" title="Editar" aria-label="Editar" onClick={() => setEditando(true)}><Icon name="edit" size={14} /></button>}
-          {(mio || esAdmin) && <button className="btn ghost sm icon" title="Borrar" aria-label="Borrar" onClick={async () => {
+          {(mio || esAdmin) && <button className="btn ghost sm icon danger" title="Borrar" aria-label="Borrar" onClick={async () => {
             if (!confirm('¿Borrar este mensaje? Va a quedar «Mensaje borrado».')) return;
             try { await http('DELETE', `/mensajes/${m.id}`); onEditado({ ...m, borrado_at: new Date().toISOString(), body: '' }); } catch (e) { toast((e as Error).message, true); }
           }}><Icon name="trash" size={14} /></button>}
@@ -824,6 +902,11 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   // Hasta dónde había leído al abrir: la raya de «Nuevos» queda ahí mientras está abierta.
   const [leidoAlAbrir, setLeidoAlAbrir] = useState<number | null>(null);
   const [filtro, setFiltro] = useState<'todo' | 'mensajes'>(leerFiltro);
+  // Chat interno (pedidos; Producción, Logística y admin): la pestaña «🔒 Interno», que se lee aparte.
+  const [puedeInterno, setPuedeInterno] = useState(false);
+  const [pestana, setPestana] = useState<'todos' | 'interno'>('todos');
+  const [leidoInternoAlAbrir, setLeidoInternoAlAbrir] = useState<number | null>(null);
+  const marcadoInterno = useRef(0);
   const [respondiendo, setRespondiendo] = useState<Mensaje | null>(null);
   const [abajoNuevos, setAbajoNuevos] = useState(0);
   const cursor = useRef<string | null>(null);
@@ -833,6 +916,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   const [visor, setVisor] = useState<number | null>(null);
   // Cargar un archivo de la conversación en un producto del pedido (CargarAdjunto.tsx).
   const [cargar, setCargar] = useState<AdjuntoRef | null>(null);
+  const [asignados, setAsignados] = useState<Record<string, Asignacion[]>>({});
   const [nombre, setNombre] = useState('');
   const [tarea, setTarea] = useState<Mensaje | null>(null);
   // Los grupos de actualizaciones que se abrieron (por la primera de cada uno).
@@ -858,9 +942,12 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
     const r = await http<Respuesta>('GET', `/records/${type}/${recordId}/conversacion${qs({ desde })}`);
     cursor.current = r.ahora;
     if (r.nombre) setNombre(r.nombre);
+    if (r.asignados) setAsignados(r.asignados);
     if (inicial) {
       setItems(new Map(r.items.map((it) => [it.key, it])));
       setLeidoAlAbrir(r.leido_hasta);
+      setLeidoInternoAlAbrir(r.leido_interno_hasta ?? 0);
+      setPuedeInterno(!!r.interno);
       setCargado(true);
     } else mezclar(r.items);
     setEstado((s) => ({ participantes: r.participantes, siguiendo: r.siguiendo, estados: r.estados ?? s.estados }));
@@ -868,7 +955,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
 
   useEffect(() => {
     let vivo = true;
-    setCargado(false); setItems(new Map()); cursor.current = null; marcado.current = 0; pegado.current = true;
+    setCargado(false); setItems(new Map()); setAsignados({}); cursor.current = null; marcado.current = 0; marcadoInterno.current = 0; pegado.current = true; setPestana('todos');
     traer(true).catch((e) => vivo && setError((e as Error).message));
     const t = setInterval(() => { if (document.visibilityState === 'visible') traer(false).catch(() => undefined); }, 12_000);
     const alVolver = () => { if (document.visibilityState === 'visible') traer(false).catch(() => undefined); };
@@ -876,18 +963,39 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
     return () => { vivo = false; clearInterval(t); document.removeEventListener('visibilitychange', alVolver); };
   }, [traer]);
 
-  const ordenados = useMemo(() => [...items.values()].sort((x, y) => x.at.localeCompare(y.at) || x.key.localeCompare(y.key)), [items]);
-  const mensajes = useMemo(() => ordenados.filter((i): i is Mensaje => i.kind === 'mensaje'), [ordenados]);
-  const porId = useMemo(() => new Map(mensajes.map((m) => [m.id, m])), [mensajes]);
-  const visibles = filtro === 'mensajes' ? mensajes : ordenados;
-  const ultimoId = mensajes.length ? Math.max(...mensajes.map((m) => m.id)) : 0;
+  // Recién cargado en un producto (CargarAdjunto.tsx): la marca enseguida, sin esperar la próxima lectura.
+  useCambioArchivos(recordId, () => { traer(false).catch(() => undefined); });
 
-  // Marcar leído lo que está a la vista (si la pestaña está a la vista).
+  const ordenados = useMemo(() => [...items.values()].sort((x, y) => x.at.localeCompare(y.at) || x.key.localeCompare(y.key)), [items]);
+  const todosLosMensajes = useMemo(() => ordenados.filter((i): i is Mensaje => i.kind === 'mensaje'), [ordenados]);
+  const porId = useMemo(() => new Map(todosLosMensajes.map((m) => [m.id, m])), [todosLosMensajes]);
+  const enInterno = puedeInterno && pestana === 'interno';
+  // Cada pestaña con lo suyo: «Todos» sin lo interno (con la actividad); «Interno», solo sus mensajes.
+  const publicos = useMemo(() => todosLosMensajes.filter((m) => !m.interno), [todosLosMensajes]);
+  const internos = useMemo(() => todosLosMensajes.filter((m) => m.interno), [todosLosMensajes]);
+  const mensajes = enInterno ? internos : publicos;
+  const visibles = enInterno ? internos : filtro === 'mensajes' ? publicos : ordenados.filter((i) => i.kind !== 'mensaje' || !i.interno);
+  const ultimoId = mensajes.length ? Math.max(...mensajes.map((m) => m.id)) : 0;
+  const leidoDe = (p: Participante | undefined, interno: boolean) => (interno ? p?.leido_interno_hasta ?? 0 : p?.leido_hasta ?? 0);
+  const yoPart = estado.participantes.find((p) => p.user_id === me.id);
+  // Lo que falta leer en la otra pestaña (el numerito de la pestaña).
+  const sinLeerEn = (lista: Mensaje[], interno: boolean) => lista.filter((m) => !m.borrado_at && m.user_id !== me.id && m.id > leidoDe(yoPart, interno)).length;
+  const sinLeerTodos = puedeInterno && pestana !== 'todos' ? sinLeerEn(publicos, false) : 0;
+  const sinLeerInterno = puedeInterno && pestana !== 'interno' ? sinLeerEn(internos, true) : 0;
+
+  // Marcar leído lo que está a la vista (si la pestaña está a la vista): cada pestaña lo suyo.
   useEffect(() => {
-    if (!cargado || ultimoId <= marcado.current || document.visibilityState !== 'visible') return;
-    marcado.current = ultimoId;
-    http('POST', `/records/${type}/${recordId}/conversacion/leido`, { hasta: ultimoId }).then(() => refrescarNoLeidas(), () => undefined);
-  }, [cargado, ultimoId, type, recordId]);
+    const ref = enInterno ? marcadoInterno : marcado;
+    if (!cargado || ultimoId <= ref.current || document.visibilityState !== 'visible') return;
+    ref.current = ultimoId;
+    setEstado((s) => ({ ...s, participantes: s.participantes.map((p) => (p.user_id === me.id ? { ...p, ...(enInterno ? { leido_interno_hasta: Math.max(ultimoId, p.leido_interno_hasta ?? 0) } : { leido_hasta: Math.max(ultimoId, p.leido_hasta) }) } : p)) }));
+    http('POST', `/records/${type}/${recordId}/conversacion/leido`, { hasta: ultimoId, ...(enInterno ? { interno: true } : {}) })
+      .then(() => { refrescarNoLeidas(); if (enInterno) refrescarInternos(); }, () => undefined);
+  }, [cargado, ultimoId, type, recordId, enInterno, me.id]);
+  const cambiarPestana = (p: 'todos' | 'interno') => {
+    if (p === pestana) return;
+    setPestana(p); setRespondiendo(null); pegado.current = true; prevLargo.current = 0;
+  };
 
   // Abajo de todo al abrir y cuando llega algo nuevo (si se estaba abajo); si no, el aviso de «nuevos».
   const largo = visibles.length;
@@ -918,19 +1026,25 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   useEffect(() => {
     if (!cargado || !mensaje || fuiA.current === mensaje || !porId.has(mensaje)) return;
     fuiA.current = mensaje;
+    // Una mención del chat interno abre esa pestaña.
+    const destino = porId.get(mensaje)?.interno ? 'interno' : 'todos';
+    if (destino !== pestana) setPestana(destino);
     pegado.current = false;
     setTimeout(() => irA(mensaje), 80);
   }, [cargado, mensaje, porId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const enviar = async (body: string, adjuntos: number[]) => {
     try {
-      const m = await http<Omit<Mensaje, 'key' | 'kind' | 'at'>>('POST', `/records/${type}/${recordId}/conversacion`, { body, responde_a: respondiendo?.id ?? null, adjuntos });
+      const m = await http<Omit<Mensaje, 'key' | 'kind' | 'at'>>('POST', `/records/${type}/${recordId}/conversacion`,
+        { body, responde_a: respondiendo?.id ?? null, adjuntos, ...(enInterno ? { interno: true } : {}) });
       pegado.current = true;
       mezclar([{ ...m, key: `m${m.id}`, kind: 'mensaje', at: m.created_at }]);
       setRespondiendo(null);
-      // Quien escribe pasa a seguirla.
-      setEstado((s) => ({ ...s, siguiendo: true, participantes: s.participantes.some((p) => p.user_id === me.id) ? s.participantes.map((p) => (p.user_id === me.id ? { ...p, siguiendo: true, leido_hasta: m.id } : p))
-        : [...s.participantes, { user_id: me.id, leido_hasta: m.id, siguiendo: true, motivo: 'escribio' }] }));
+      if (enInterno) refrescarInternos();
+      // Quien escribe pasa a seguirla (y leyó hasta acá en esta pestaña).
+      const leyo = enInterno ? { leido_interno_hasta: m.id } : { leido_hasta: m.id };
+      setEstado((s) => ({ ...s, siguiendo: true, participantes: s.participantes.some((p) => p.user_id === me.id) ? s.participantes.map((p) => (p.user_id === me.id ? { ...p, siguiendo: true, ...leyo } : p))
+        : [...s.participantes, { user_id: me.id, leido_hasta: enInterno ? 0 : m.id, leido_interno_hasta: enInterno ? m.id : 0, siguiendo: true, motivo: 'escribio' }] }));
       traer(false).catch(() => undefined);
       return true;
     } catch (e) { toast((e as Error).message, true); return false; }
@@ -948,11 +1062,18 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   const siguen = estado.participantes.filter((p) => p.siguiendo).map((p) => userOf(meta, p.user_id)).filter((u): u is User => !!u);
   // «Visto por»: en el último mensaje, los que ya lo leyeron (sin contar a quien lo escribió).
   const ultimo = mensajes.filter((m) => !m.borrado_at).at(-1);
-  const vistoUltimo = ultimo ? estado.participantes.filter((p) => p.user_id !== ultimo.user_id && p.leido_hasta >= ultimo.id)
+  const vistoUltimo = ultimo ? estado.participantes.filter((p) => p.user_id !== ultimo.user_id && leidoDe(p, enInterno) >= ultimo.id)
     .map((p) => userOf(meta, p.user_id)).filter((u): u is User => !!u) : [];
   const puedeEscribir = me.role !== 'viewer';
   // Solo en pedidos (los productos con boceto y logo) y para quien puede cambiar cosas.
   const puedeCargar = type === 'order' && puedeEscribir && !meta.real_user;
+  // Los logos y bocetos anteriores de la empresa (UsadosAntes.tsx): los últimos, sugeridos mientras el pedido no tiene
+  // ninguno, y todos con el botón del cuadro de escribir.
+  const conUsados = (type === 'order' || type === 'deal') && puedeEscribir && !meta.real_user;
+  const usados = useUsadosAntes(type, recordId, conUsados);
+  useCambioArchivos(recordId, () => { usados.reload(); });
+  const [verUsados, setVerUsados] = useState<{ clave?: string } | null>(null);
+  const [sinTira, setSinTira] = useState<number | null>(null);
   // Lo que se ve en el visor: las imágenes y los PDF (lo demás se descarga).
   const imagenes = mensajes.filter((m) => !m.borrado_at).flatMap((m) => (m.adjuntos ?? []).filter((a) => esImagen(a.mime) || esPdf(a.mime))
     .map((a) => ({ ...a, autor: userOf(meta, m.user_id)?.name ?? 'Alguien', at: m.created_at })));
@@ -961,8 +1082,10 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
   let diaAnt = '';
   let autorAnt: { id: number | null; at: number } | null = null;
   let rayaPuesta = false;
+  const leidoAbrir = enInterno ? leidoInternoAlAbrir : leidoAlAbrir;
   return (
-    <section className={`conv ${className}${encima > 0 ? ' soltando' : ''}`} aria-label="Conversación"
+    <AsignadosCtx.Provider value={asignados}>
+    <section className={`conv ${className}${encima > 0 ? ' soltando' : ''}${enInterno ? ' interno' : ''}`} aria-label={enInterno ? 'Chat interno' : 'Conversación'}
       onDragEnter={(e) => { if (puedeEscribir && conArchivos(e)) { e.preventDefault(); setEncima((n) => n + 1); } }}
       onDragLeave={(e) => { if (conArchivos(e)) setEncima((n) => Math.max(0, n - 1)); }}
       onDragOver={(e) => { if (puedeEscribir && conArchivos(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'copy'; } }}
@@ -970,6 +1093,19 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
       {encima > 0 && <div className="conv-soltar"><Icon name="clip" size={28} />Soltá los archivos para adjuntarlos</div>}
       {visor != null && <Visor imagenes={imagenes} inicio={visor} onClose={() => setVisor(null)} onCargar={puedeCargar ? setCargar : undefined} />}
       {cargar && <CargarAdjunto recordId={recordId} adjunto={cargar} onClose={() => setCargar(null)} />}
+      {verUsados && <UsadosAntes<Omit<Mensaje, 'key' | 'kind' | 'at'>> type={type} recordId={recordId} interno={enInterno} inicial={verUsados.clave} onClose={() => setVerUsados(null)}
+        onUsado={(m) => {
+          setVerUsados(null);
+          pegado.current = true;
+          mezclar([{ ...m, key: `m${m.id}`, kind: 'mensaje', at: m.created_at }]);
+          usados.reload();
+          if (enInterno) refrescarInternos();
+          traer(false).catch(() => undefined);
+          toast('Quedó en la conversación');
+          // En un pedido, enseguida a qué producto va (se puede cancelar y hacerlo después desde el archivo).
+          const a = m.adjuntos?.[0];
+          if (a && puedeCargar && sePuedeCargar(a)) setCargar(a);
+        }} />}
       <header className="conv-head">
         <Icon name="chat" size={16} />
         <h3>Conversación</h3>
@@ -980,18 +1116,35 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
           </span>
         )}
         <span className="grow" />
-        <div className="seg" role="group" aria-label="Qué mostrar">
+        {!enInterno && <div className="seg" role="group" aria-label="Qué mostrar">
           <button className={filtro === 'todo' ? 'on' : ''} onClick={() => { setFiltro('todo'); try { localStorage.setItem('crm:conv-filtro', 'todo'); } catch { /* sin memoria */ } }}>Todo</button>
           <button className={filtro === 'mensajes' ? 'on' : ''} onClick={() => { setFiltro('mensajes'); try { localStorage.setItem('crm:conv-filtro', 'mensajes'); } catch { /* sin memoria */ } }} title="Solo los mensajes, sin la actividad">Mensajes</button>
-        </div>
+        </div>}
         <button className={`btn ghost sm icon${estado.siguiendo ? ' on' : ''}`} onClick={seguir} title={estado.siguiendo ? 'Dejar de seguir (no te cuenta los mensajes nuevos)' : 'Seguir: te cuenta los mensajes nuevos'}
           aria-label={estado.siguiendo ? 'Dejar de seguir' : 'Seguir'} aria-pressed={estado.siguiendo}><Icon name="bell" size={15} /></button>
         {onClose && <button className="btn ghost sm icon" onClick={onClose} aria-label="Cerrar la conversación"><Icon name="x" size={16} /></button>}
       </header>
-      <div className={`conv-lista${filtro === 'todo' ? ' con-riel' : ''}`} ref={lista} onScroll={alScroll}>
+      {puedeInterno && (
+        <div className="conv-pestanas" role="tablist" aria-label="Conversación o chat interno">
+          <button type="button" role="tab" aria-selected={!enInterno} className={!enInterno ? 'on' : ''} onClick={() => cambiarPestana('todos')}
+            title="La conversación de todos: el comercial, Back office, Producción y Logística">
+            Todos{sinLeerTodos > 0 && <span className="count nuevo">{sinLeerTodos}</span>}</button>
+          <button type="button" role="tab" aria-selected={enInterno} className={`int${enInterno ? ' on' : ''}`} onClick={() => cambiarPestana('interno')}
+            title="Solo Producción, Logística, Depósito y administradores: el comercial no lo ve">
+            <span aria-hidden="true">🔒</span> Interno{sinLeerInterno > 0 && <span className="count interno">{sinLeerInterno}</span>}</button>
+        </div>
+      )}
+      <div className={`conv-lista${filtro === 'todo' && !enInterno ? ' con-riel' : ''}`} ref={lista} onScroll={alScroll}>
         {error && <div className="empty plain">{error}</div>}
         {!cargado && !error && <div className="conv-vacio"><Cargando /></div>}
-        {cargado && !visibles.length && (
+        {cargado && enInterno && <div className="conv-interno-aviso"><span aria-hidden="true">🔒</span> Solo Producción, Logística, Depósito y administradores. El comercial y Back office no lo ven.</div>}
+        {cargado && enInterno && !visibles.length && (
+          <div className="conv-vacio">
+            <span className="conv-vacio-candado" aria-hidden="true">🔒</span>
+            <p><b>Todavía no hay nada interno.</b><br />Lo que escribas acá queda entre Producción, Logística y administración: ideal para resolver un problema del pedido antes de preocupar al comercial.</p>
+          </div>
+        )}
+        {cargado && !enInterno && !visibles.length && (
           <div className="conv-vacio">
             <Icon name="chat" size={28} />
             <p><b>Todavía no hay comentarios.</b><br />Escribí lo que haga falta del {OBJECTS[type].single.toLowerCase()} y mencioná con @ a quien tenga que enterarse: le llega un aviso. Podés pegar capturas o adjuntar fotos.</p>
@@ -1016,7 +1169,7 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
             if (dia !== diaAnt) { vaciar(); out.push(<div key={`d${it.key}`} className="conv-dia"><span>{dia}</span></div>); diaAnt = dia; autorAnt = null; }
             if (it.kind !== 'mensaje') { autorAnt = null; tanda.push(it); continue; }
             vaciar();
-            if (!rayaPuesta && leidoAlAbrir != null && it.id > leidoAlAbrir && it.user_id !== me.id) {
+            if (!rayaPuesta && leidoAbrir != null && it.id > leidoAbrir && it.user_id !== me.id) {
               rayaPuesta = true;
               out.push(<div key={`n${it.key}`} className="conv-nuevos"><span>Nuevos</span></div>);
               autorAnt = null;
@@ -1036,14 +1189,22 @@ export function ConversacionPanel({ type, recordId, onClose, className = '', men
         })()}
       </div>
       {abajoNuevos > 0 && <button className="btn sm conv-hay-nuevos" onClick={irAbajo}>↓ {abajoNuevos === 1 ? 'Hay algo nuevo' : `${abajoNuevos} novedades`}</button>}
+      {conUsados && !enInterno && usados.data?.sugerir && sinTira !== recordId && (
+        <TiraUsados res={usados.data} onElegir={(u) => setVerUsados({ clave: u.clave })} onTodos={() => setVerUsados({})} onOcultar={() => setSinTira(recordId)} />
+      )}
+      {puedeEscribir && enInterno && <div className="conv-interno-pie"><span aria-hidden="true">🔒</span> Lo ven Producción, Logística, Depósito y administradores</div>}
       {puedeEscribir
-        ? <Escribir key={`${type}-${recordId}`} onEnviar={enviar} subirA={`/records/${type}/${recordId}/conversacion/adjuntos`} registrarSoltar={registrarSoltar}
+        ? <Escribir key={`${type}-${recordId}-${enInterno ? 'i' : 't'}`} onEnviar={enviar} subirA={`/records/${type}/${recordId}/conversacion/adjuntos`} registrarSoltar={registrarSoltar}
+          extra={conUsados && <button type="button" className="btn ghost sm icon conv-clip" onClick={() => setVerUsados({})} title="Usados antes: logos y bocetos anteriores de esta empresa"
+            aria-label="Logos y bocetos usados antes"><Icon name="history" size={18} /></button>}
+          soloEquipo={enInterno} placeholder={enInterno ? 'Escribí al equipo interno… @ para mencionar' : undefined}
           respondiendo={respondiendo ? <>Respondiendo a <b>{userOf(meta, respondiendo.user_id)?.name ?? 'Alguien'}</b>: {textoPlano(respondiendo.body) || '📎 Adjunto'}</> : undefined}
           onCancelarRespuesta={() => setRespondiendo(null)} />
         : <div className="muted small conv-solo-mira">Tu usuario es de «Solo mira»: podés leer la conversación pero no escribir.</div>}
       {tarea && <CrearTareaDesdeMensaje m={{ id: tarea.id, user_id: tarea.user_id, texto: textoPlano(tarea.body), recordId, type, recordName: nombre || OBJECTS[type].single }}
         onClose={() => setTarea(null)} onCreada={() => traer(false).catch(() => undefined)} />}
     </section>
+    </AsignadosCtx.Provider>
   );
 }
 
@@ -1072,18 +1233,28 @@ export default function ConversacionesPage() {
   const setPestana = (p: 'sin_leer' | 'todas') => { setPestanaState(p); try { localStorage.setItem('crm:bandeja', p); } catch { /* sin memoria */ } };
   const [tick, setTick] = useState(0);
   const [lista, setLista] = useState<NoLeidas | null>(null);
+  const [fallo, setFallo] = useState('');
   const [abierta, setAbierta] = useState<{ type: ObjectType; id: number } | null>(null);
   const [tarea, setTarea] = useState<ConvResumen | null>(null);
   const solo = pestana === 'sin_leer';
   useEffect(() => {
-    http<NoLeidas>('GET', `/conversaciones${qs({ no_leidas: solo ? 1 : undefined, limite: 100 })}`).then(setLista).catch(() => undefined);
+    // Si se cambió de pestaña antes de que conteste, la respuesta vieja no pisa la nueva.
+    let vigente = true;
+    setFallo('');
+    http<NoLeidas>('GET', `/conversaciones${qs({ no_leidas: solo ? 1 : undefined, limite: 100 })}`)
+      .then((d) => { if (vigente) setLista(d); }, (e) => { if (vigente) { setLista(null); setFallo((e as Error).message); } });
+    return () => { vigente = false; };
   }, [solo, tick, sinLeer.no_leidos]);
   const convs = lista?.conversaciones ?? [];
   const puede = meta.me.role !== 'viewer' && !meta.real_user;
   const actualizar = () => { setTick((t) => t + 1); refrescarNoLeidas(); };
   const marcar = async (c: ConvResumen, leida: boolean) => {
     try {
-      if (leida) await http('POST', `/records/${c.object_type}/${c.record_id}/conversacion/leido`, { hasta: c.ultimo_id });
+      if (leida) {
+        await http('POST', `/records/${c.object_type}/${c.record_id}/conversacion/leido`, { hasta: c.ultimo_id });
+        // El chat interno se lee aparte.
+        if (c.internos_no_leidos) await http('POST', `/records/${c.object_type}/${c.record_id}/conversacion/leido`, { hasta: c.ultimo_id, interno: true });
+      }
       else await http('POST', `/records/${c.object_type}/${c.record_id}/conversacion/no-leido`);
       toast(leida ? 'Marcada como leída' : 'Marcada como no leída: vuelve a quedar pendiente');
       actualizar();
@@ -1108,7 +1279,8 @@ export default function ConversacionesPage() {
       <p className="muted small" style={{ marginTop: 0 }}>{solo
         ? 'Lo que todavía no leíste en los pedidos y negocios que seguís. Al abrir una conversación queda leída; si querés retomarla después, marcala como no leída.'
         : 'El historial de las conversaciones que seguís: donde escribiste, te mencionaron, sos el propietario o lo tenés en producción.'}</p>
-      {!lista && <Cargando />}
+      {fallo && <AvisoError mensaje={fallo} reintentar={actualizar} />}
+      {!lista && !fallo && <Cargando />}
       {lista && !convs.length && (solo
         ? <div className="panel bandeja-vacia"><span className="bandeja-ok"><Icon name="check" size={22} /></span><b>Estás al día</b>
             <span className="muted small">No tenés mensajes sin leer.</span><button className="btn sm" onClick={() => setPestana('todas')}>Ver todas las conversaciones</button></div>
@@ -1133,7 +1305,7 @@ export default function ConversacionesPage() {
                     {c.ultimo && (
                       <div className="conv-ultimo">
                         {c.ultimo.user_id ? <UserAvatar id={c.ultimo.user_id} size="xs" /> : null}
-                        <span className="ellipsis"><b>{mio ? 'Vos' : autor?.name.split(' ')[0] ?? 'Alguien'}:</b> <Resaltado texto={c.ultimo.body} nombre={meta.me.name} /></span>
+                        <span className="ellipsis">{c.ultimo.interno && <span className="chip-interno" title="Del chat interno">🔒</span>}<b>{mio ? 'Vos' : autor?.name.split(' ')[0] ?? 'Alguien'}:</b> <Resaltado texto={c.ultimo.body} nombre={meta.me.name} /></span>
                       </div>
                     )}
                   </div>

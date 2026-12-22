@@ -186,7 +186,8 @@ test('perfil Producción: pedidos y proveedores; nada de la parte comercial', as
   assert.equal((await call('GET', `/records/deal?q=${R}`, undefined, P)).data.total, 0);
   assert.equal((await call('GET', `/records/company/${prospecto.id}`, undefined, P)).status, 403);
   assert.equal((await call('GET', `/records/contact/${suelto.id}`, undefined, P)).status, 403);
-  assert.deepEqual(ids((await call('GET', `/records/company?q=${R}`, undefined, P)).data.results).sort(), [cliente.id, proveedor.id].sort());
+  // La lista de Empresas: solo proveedores e impresores (17/12/2026); el cliente del pedido se abre desde el pedido.
+  assert.deepEqual(ids((await call('GET', `/records/company?q=${R}`, undefined, P)).data.results), [proveedor.id]);
   // En la ficha del cliente no aparece el negocio; la búsqueda tampoco lo trae.
   assert.deepEqual((await call('GET', `/records/company/${cliente.id}`, undefined, P)).data.associations.deal, []);
   const busqueda = (await call('GET', `/search?q=${encodeURIComponent(`Prod ${R}`)}`, undefined, P)).data;

@@ -1,12 +1,13 @@
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { primaryCompanyId } from './associations';
-import { subirArchivo } from './drive';
+import { bajarArchivo, subirArchivo } from './drive';
+import { normArchivo } from './adjuntosAsignados';
 import { tocarActividad } from './records';
 
 // Logos del cliente (pedido de Rodrigo del 13/11/2026): el original «en curvas» (AI, EPS, CDR, SVG, PDF…) se sube una vez a
 // la empresa (Drive: <empresa>/Logos) y se usa en todos sus pedidos y negocios. En cada producto (y su boceto) se elige cuál
-// va; sin elegir, va el principal. Al subirlo se revisa si los textos están pasados a curvas (SVG y EPS acá; los PDF y los
+// va; sin elegir, ninguno: los de la empresa se sugieren, con el principal primero (Ro, 21/12/2026). Al subirlo se revisa si los textos están pasados a curvas (SVG y EPS acá; los PDF y los
 // AI compatibles con PDF, también en el navegador con pdf.js, que manda lo que vio en «curvas»). Con el boceto aprobado,
 // el logo del producto se adjunta en ClickUp a la misma subtarea (clickup.ts).
 
@@ -101,17 +102,24 @@ export async function elegidosDe(db: D1Database, recordId: number) {
   return results;
 }
 
-// El logo que va en un producto: el elegido o, si no hay, el principal de la empresa.
+// El logo que va en un producto: el elegido. Los de la empresa no se aplican solos (Ro, 21/12/2026).
 export async function logoDelProducto(db: D1Database, recordId: number, producto: string | null) {
-  const elegido = producto ? await db.prepare(`SELECT l.${COLS.split(', ').join(', l.')} FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0
+  return producto ? db.prepare(`SELECT l.${COLS.split(', ').join(', l.')} FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0
     WHERE pl.record_id = ? AND pl.producto = ?`).bind(recordId, producto).first<Logo>() : null;
-  if (elegido) return elegido;
-  const company = await primaryCompanyId(db, recordId);
-  if (!company) return null;
-  return db.prepare(`SELECT ${COLS} FROM logos WHERE company_id = ? AND archived = 0 ORDER BY principal DESC, created_at DESC LIMIT 1`).bind(company).first<Logo>();
 }
 
 // ---------- Cambiar ----------
+
+// Un logo de la empresa con el mismo nombre, el mismo tamaño y los mismos bytes. Si Drive no deja compararlo, no cuenta.
+async function elMismo(env: Env, companyId: number, nombre: string, bytes: Uint8Array) {
+  for (const l of (await logosDe(env.DB, companyId)).filter((x) => x.size === bytes.length && normArchivo(x.nombre) === normArchivo(nombre)).slice(0, 3)) {
+    try {
+      const otro = new Uint8Array(await (await bajarArchivo(env, l.drive_id)).arrayBuffer());
+      if (otro.length === bytes.length && otro.every((b, i) => b === bytes[i])) return l;
+    } catch { /* se sube como uno nuevo */ }
+  }
+  return null;
+}
 
 export async function subirLogo(env: Env, ctx: Ctx, companyId: number, archivo: File, datos: { etiqueta?: string | null; curvas?: string | null; recordId?: number | null }) {
   if (archivo.size > MAX) throw new HttpError(400, 'El archivo es muy grande (máximo 50 MB).');
@@ -120,6 +128,12 @@ export async function subirLogo(env: Env, ctx: Ctx, companyId: number, archivo: 
   if (!emp) throw new HttpError(404, 'No existe la empresa.');
   const bytes = new Uint8Array(await archivo.arrayBuffer());
   const r = revisar(archivo.name || 'logo', bytes, datos.curvas);
+  // El mismo archivo ya cargado en la empresa (subirlo para tres productos dejaba tres copias): va el que está.
+  const ya = await elMismo(env, companyId, archivo.name || `logo.${r.formato}`, bytes);
+  if (ya) {
+    await db.batch([tocarActividad(db, companyId), ...(datos.recordId ? [tocarActividad(db, datos.recordId)] : [])]);
+    return ya;
+  }
   const f = await subirArchivo(env, [emp.name, 'Logos'], archivo.name || `logo.${r.formato}`, r.mime, bytes.buffer as ArrayBuffer);
   // El primero de la empresa queda como principal.
   const hay = await db.prepare('SELECT 1 FROM logos WHERE company_id = ? AND archived = 0 LIMIT 1').bind(companyId).first();
@@ -143,7 +157,7 @@ export async function actualizarLogo(db: D1Database, id: number, cambios: { etiq
   return logoPorId(db, id);
 }
 
-// Quitar: deja de ofrecerse (el archivo queda en Drive). Los productos que lo tenían vuelven al principal; si era el
+// Quitar: deja de ofrecerse (el archivo queda en Drive). Los productos que lo tenían quedan sin logo; si era el
 // principal, pasa a serlo el más nuevo.
 export async function quitarLogo(db: D1Database, id: number) {
   const l = await logoPorId(db, id);
@@ -157,7 +171,7 @@ export async function quitarLogo(db: D1Database, id: number) {
   }
 }
 
-// Elegir el logo de un producto del pedido o negocio (null: el principal). Tiene que ser de la empresa del registro.
+// Elegir el logo de un producto del pedido o negocio (null: ninguno). Tiene que ser de la empresa del registro.
 // Si el boceto de ese producto ya está en ClickUp, el logo nuevo se manda también.
 export async function elegirLogo(db: D1Database, ctx: Ctx, rec: { id: number; object_type: string }, producto: string, logoId: number | null) {
   if (!['order', 'deal'].includes(rec.object_type)) throw new HttpError(400, 'El logo se elige en los productos de un pedido o negocio.');
@@ -193,21 +207,17 @@ export async function copiarLogoElegido(db: D1Database, desde: number, productoD
 
 // ---------- Para Producción ----------
 
-// Cómo está el logo de cada artículo de ClickUp (por su pedido): el del producto (si el artículo es un renglón del pedido)
-// o el principal de la empresa; «falta» si la empresa no tiene ninguno.
+// Cómo está el logo de cada artículo de ClickUp (por su pedido): el del producto (si el artículo es un renglón del pedido);
+// «falta» si no se eligió ninguno.
 export async function logosDeArticulos(db: D1Database, arts: Array<{ task_id: string; record_id: number | null; nombre: string }>) {
   const out = new Map<string, Curvas | 'falta'>();
   const ids = [...new Set(arts.map((a) => a.record_id).filter((x): x is number => x != null))];
   if (!ids.length) return out;
-  const [principales, elegidos, renglones] = await db.batch([
-    db.prepare(`SELECT r.value AS record_id, (SELECT l.curvas FROM logos l WHERE l.archived = 0 AND l.company_id =
-        (SELECT x.to_id FROM associations x WHERE x.from_id = r.value AND x.to_type = 'company' ORDER BY x.is_primary DESC, x.created_at LIMIT 1)
-      ORDER BY l.principal DESC, l.created_at DESC LIMIT 1) AS curvas FROM json_each(?1) r`).bind(JSON.stringify(ids)),
+  const [elegidos, renglones] = await db.batch([
     db.prepare(`SELECT pl.record_id, pl.producto, l.curvas FROM producto_logos pl JOIN logos l ON l.id = pl.logo_id AND l.archived = 0
       WHERE pl.record_id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(ids)),
     db.prepare(`SELECT record_id, clickup_task, code, grupo_talle FROM line_items WHERE record_id IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(ids)),
   ]);
-  const principal = new Map((principales.results as Array<{ record_id: number; curvas: Curvas | null }>).map((r) => [r.record_id, r.curvas]));
   const elegido = new Map((elegidos.results as Array<{ record_id: number; producto: string; curvas: Curvas }>).map((r) => [`${r.record_id}|${r.producto}`, r.curvas]));
   type Renglon = { record_id: number; clickup_task: string | null; code: string | null; grupo_talle: string | null };
   const filas = renglones.results as Renglon[];
@@ -221,7 +231,7 @@ export async function logosDeArticulos(db: D1Database, arts: Array<{ task_id: st
     const r = deTarea.get(a.task_id);
     const cod = r?.code;
     const deTalles = r?.grupo_talle ? (delGrupo.get(`${a.record_id}|${r.grupo_talle}`) ?? []).map((x) => elegido.get(`${a.record_id}|${x}`)).find(Boolean) : undefined;
-    const c = (cod ? elegido.get(`${a.record_id}|${cod}`) : undefined) ?? deTalles ?? elegido.get(`${a.record_id}|${a.nombre}`) ?? principal.get(a.record_id) ?? null;
+    const c = (cod ? elegido.get(`${a.record_id}|${cod}`) : undefined) ?? deTalles ?? elegido.get(`${a.record_id}|${a.nombre}`) ?? null;
     out.set(a.task_id, c ?? 'falta');
   }
   return out;

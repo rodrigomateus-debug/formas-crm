@@ -10,6 +10,7 @@ import type { DestinoOpcion } from '../pages/Recorridos';
 import { Hoja, TareaRapida } from './Movil';
 import { AltaNegocio } from './VentasMovil';
 import { Fallo, useCarga, usePuedeEscribir } from './base';
+import { etapaUsada, nombreEtapaPedido } from '../etapasPedido';
 
 // Clientes en el celular (versión celular, fase 2): empresas y contactos como tarjetas, una ficha con lo que se usa en la
 // calle (Llamar · WhatsApp · Mail · Cómo llegar, registrar lo que pasó, una tarea, un encargo) y un alta corta. La ficha
@@ -205,7 +206,7 @@ export function FichaCliente({ tipo }: { tipo: Tipo }) {
           <div className="m-sec-cab"><h2>Pedidos</h2><span className="muted small">{a.order.length}</span></div>
           {a.order.slice(0, 8).map((o) => (
             <Link key={o.id} to={recordUrl('order', o.id)} className="m-item m-item-link">
-              <div className="m-item-txt"><b>{o.name}</b><small className="muted">{formatValue(meta, 'order', 'hs_pipeline_stage', o.props.hs_pipeline_stage) || 'Sin estado'}</small></div>
+              <div className="m-item-txt"><b>{o.name}</b><small className="muted">{formatValue(meta, 'order', 'hs_pipeline_stage', o.props.hs_pipeline_stage, o.props) || 'Sin estado'}</small></div>
             </Link>
           ))}
         </section>
@@ -324,16 +325,21 @@ export function Actividad({ tipo, id, version }: { tipo: ObjectType; id: number;
 
 // Un campo en el celular: si es una lista corta, botones (se ven todas las opciones de una, sin abrir nada); si no, el
 // campo de siempre. Si es obligatorio, tocar de nuevo el elegido no lo vacía.
-export function CampoMovil({ prop, tipo, valor, onChange, autoFocus, obligatorio }: { prop: Property; tipo: ObjectType; valor: unknown; onChange: (v: unknown) => void; autoFocus?: boolean; obligatorio?: boolean }) {
+// `registro`: las propiedades del registro que se edita; en la etapa de un pedido, solo las de su unidad y con su nombre.
+export function CampoMovil({ prop, tipo, valor, onChange, autoFocus, obligatorio, registro, registroId }: { prop: Property; tipo: ObjectType; valor: unknown; onChange: (v: unknown) => void; autoFocus?: boolean; obligatorio?: boolean; registro?: Record<string, any>; registroId?: number }) {
   if (prop.type === 'enum' && prop.options.length > 0 && prop.options.length <= 16) {
+    const u = [registro?.unidad_de_negocio];
+    const opciones = tipo === 'order' && prop.name === 'hs_pipeline_stage' && registro
+      ? prop.options.filter((o) => o.value === valor || etapaUsada(o.value, u)).map((o) => ({ ...o, label: nombreEtapaPedido(o.value, o.label, u) }))
+      : prop.options;
     return (
       <div className="m-chips" role="radiogroup" aria-label={prop.label}>
-        {prop.options.map((o) => <button key={o.value} type="button" role="radio" className={`chip sm${valor === o.value ? ' on' : ''}`} aria-checked={valor === o.value}
+        {opciones.map((o) => <button key={o.value} type="button" role="radio" className={`chip sm${valor === o.value ? ' on' : ''}`} aria-checked={valor === o.value}
           onClick={() => onChange(valor === o.value && !obligatorio ? '' : o.value)}>{valor === o.value && <Icon name="check" size={12} />}{o.label}</button>)}
       </div>
     );
   }
-  return <PropertyInput prop={prop} value={valor ?? ''} onChange={onChange} type={tipo} autoFocus={autoFocus && prop.type !== 'enum'} />;
+  return <PropertyInput prop={prop} value={valor ?? ''} onChange={onChange} type={tipo} autoFocus={autoFocus && prop.type !== 'enum'} registro={registro} registroId={registroId} />;
 }
 
 // Lo que pasó con un cliente. «Visita» primero: es lo que más hace una vendedora en la calle. Los resultados de una
@@ -406,7 +412,7 @@ export function EditarDato({ tipo, record, prop, obligatorio, onClose, onListo }
   return (
     <Hoja titulo={prop.label} onClose={onClose}>
       <form className="m-form" onSubmit={(e) => { e.preventDefault(); guardar(); }}>
-        <CampoMovil prop={prop} tipo={tipo} valor={valor} onChange={setValor} autoFocus obligatorio={requerido} />
+        <CampoMovil prop={prop} tipo={tipo} valor={valor} onChange={setValor} autoFocus obligatorio={requerido} registro={record.props} registroId={record.id} />
         {requerido && <small className="muted">Es obligatorio: se puede cambiar, no dejar vacío.</small>}
         <button type="submit" className="btn primary m-grande" disabled={ocupado || (requerido && vacio)}>Guardar</button>
       </form>

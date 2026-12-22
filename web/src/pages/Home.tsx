@@ -1,12 +1,18 @@
 import { useState } from 'react';
+import { Cargando } from '../lib';
 import { Link } from 'react-router-dom';
 import { UnidadFilter } from './QuickFilters';
-import { http, qs, useMeta, esVentas, esOperaciones, esMarketing, atiende, useAsync, fmtMoney, fmtDate, recordUrl, stageOf, type Activity, type CrmRecord } from '../lib';
+import { saludoDe, http, qs, useMeta, esVentas, esOperaciones, esMarketing, atiende, useAsync, fmtMoney, fmtDate, recordUrl, stageOf, type Activity, type CrmRecord } from '../lib';
 import { UserChip, userOption } from '../components';
 import { Select } from '../Select';
+import { ContactarClienteLista } from '../ContactarCliente';
 import InicioDireccion from './InicioDireccion';
 import InicioProduccion from './InicioProduccion';
 import { SinRespuestaInicio } from './Consultas';
+import { CharlaInicio } from './Charla';
+import { NcInicio } from './NcNumeros';
+import { MuestrasInicio } from './RecorridosMuestras';
+import { EosComercial } from './Eos';
 
 interface Vendedora {
   estimacion: { semana: number; mes: number; negocios_semana: number; negocios_mes: number; tasa_cierre: number | null; cerrados: number; lag_mediana: number | null;
@@ -57,6 +63,8 @@ function InicioEquipo() {
   const mkt = esMarketing(meta.me);
   const [owner, setOwner] = useState(mkt || (!ventas && (meta.me.role === 'admin' || meta.me.role === 'manager')) ? 'all' : 'me');
   const [unidades, setUnidades] = useState<string[]>([]);
+  // Bloques «EOS - KPIs» que se ven arriba: con alguno, su estimación de 7 días reemplaza la de abajo (que no filtra atípicos).
+  const [eos, setEos] = useState(0);
   const u = unidades.length ? unidades.join(',') : undefined;
   const dash = useAsync(() => http<Dash>('GET', `/dashboard${qs({ owner, unidades: u })}`), [owner, u]);
   // Estimación de ventas, pedidos y producciones (forecast.ts). Sin filtro de unidad: es lo de la vendedora.
@@ -81,7 +89,7 @@ function InicioEquipo() {
   return (
     <div className="content">
       <div className="page-head">
-        <h1>Hola, {meta.me.name.split(' ')[0]}</h1>
+        <h1>Hola, {saludoDe(meta.me)}</h1>
         <UnidadFilter value={unidades} onChange={setUnidades} />
         {/* Back office: sus números o los de una persona que atiende (el servidor no le da otros). */}
         {ventas && atiende(meta.me).length > 0 && <Select className="input" style={{ width: 220 }} value={owner} onChange={(e) => setOwner(e.target.value)} aria-label="Ver datos de">
@@ -94,6 +102,10 @@ function InicioEquipo() {
           {meta.users.filter((u) => u.active && u.id !== meta.me.id).map((u) => <option key={u.id} value={u.id}>{userOption(u)}</option>)}
         </Select>}
       </div>
+      {/* EOS - KPIs de Formas Shop y NoEstres, arriba de todo (Eos.tsx, eos.ts): de quien se mira, uno por unidad. */}
+      {!prod && !mkt && <EosComercial owner={owner} unidades={u} onBloques={setEos} />}
+      {/* La charla semanal con la IA, a quien participa (Charla.tsx). */}
+      <CharlaInicio />
       <div className="kpis">
         <div className="panel kpi"><div className="label">Tareas vencidas</div><div className={`value${d?.tasks.overdue ? ' overdue' : ''}`}>{d?.tasks.overdue ?? '–'}</div><Link className="small" to="/tasks">Ver tareas</Link></div>
         <div className="panel kpi"><div className="label">Para hoy</div><div className="value">{d?.tasks.today ?? '–'}</div></div>
@@ -104,9 +116,9 @@ function InicioEquipo() {
         </>}
       </div>
       {!prod && !mkt && <div className="kpis">
-        <div className="panel kpi" title="Lo que se espera ganar en los próximos 7 días: cada negocio abierto por la probabilidad de ganarlo en ese plazo, según los negocios parecidos del último año (misma etapa, mismo tiempo quieto)">
+        {!eos && <div className="panel kpi" title="Lo que se espera ganar en los próximos 7 días: cada negocio abierto por la probabilidad de ganarlo en ese plazo, según los negocios parecidos del último año (misma etapa, mismo tiempo quieto)">
           <div className="label">Estimado próximos 7 días</div><div className="value">{v ? fmtMoney(v.estimacion.semana) || '$ 0' : '–'}</div>
-          <div className="small muted">{v ? `${v.estimacion.negocios_semana} ${v.estimacion.negocios_semana === 1 ? 'negocio' : 'negocios'} con chance esta semana` : ''}</div></div>
+          <div className="small muted">{v ? `${v.estimacion.negocios_semana} ${v.estimacion.negocios_semana === 1 ? 'negocio' : 'negocios'} con chance esta semana` : ''}</div></div>}
         <div className="panel kpi" title="Lo mismo para los próximos 30 días (incluye la semana)">
           <div className="label">Estimado próximos 30 días</div><div className="value">{v ? fmtMoney(v.estimacion.mes) || '$ 0' : '–'}</div>
           <div className="small muted">{v ? `cierre ${pct(v.estimacion.tasa_cierre)} · lag ${v.estimacion.lag_mediana == null ? '—' : `${Math.round(v.estimacion.lag_mediana)} días`}` : ''}</div></div>
@@ -117,11 +129,14 @@ function InicioEquipo() {
           <div className="small muted">{v ? `en ${v.producciones.pedidos} ${v.producciones.pedidos === 1 ? 'pedido' : 'pedidos'}` : ''}</div></div>
       </div>}
       <div className="grid-2">
+        {!mkt && <NcInicio />}
+        {!mkt && <MuestrasInicio />}
         <div className="panel">
           <div className="panel-head"><h2>Tareas para hoy y vencidas</h2><Link to="/tasks" className="small">Todas</Link></div>
           {tasks.data?.results.length ? tasks.data.results.map((t) => (
             <div key={t.id} className="assoc-item">
               <div className="grow"><div className="ellipsis">{t.subject}</div><div className="small muted">{t.links.map((l) => l.name).join(' · ')}</div></div>
+              <ContactarClienteLista t={t} />
               <span className={`small${t.due_at && Date.parse(t.due_at) < Date.now() ? ' overdue' : ' muted'}`}>{fmtDate(t.due_at, true)}</span>
             </div>
           )) : <div className="empty">Nada pendiente para hoy.</div>}
@@ -136,7 +151,7 @@ function InicioEquipo() {
               <span className="small num" style={{ textAlign: 'right' }} title={`Probabilidad de ganarlo: ${pct(n.p)} en total, ${pct(n.p7)} en 7 días, ${pct(n.p30)} en 30 días (${n.parecidos} negocios parecidos). Monto ${fmtMoney(n.amount)}.`}>
                 {pct(n.p30)} · <b>{fmtMoney(n.esperado_mes)}</b></span>
             </div>
-          )) : <div className="empty">{vend.loading ? 'Calculando…' : 'Sin negocios con chance de cerrarse en 30 días.'}</div>}
+          )) : <div className="empty">{vend.loading ? <Cargando chico texto="Calculando…" /> : 'Sin negocios con chance de cerrarse en 30 días.'}</div>}
           {v && v.estimacion.fuentes.etapa > 0 && <div className="small muted" style={{ padding: '8px 20px' }}>{v.estimacion.fuentes.etapa} negocios sin historial parecido: no suman a la estimación.</div>}
         </div>}
         {/* Los clientes que escribieron por WhatsApp y nadie les contestó (Consultas.tsx, darwin.ts). */}

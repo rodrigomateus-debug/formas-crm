@@ -764,12 +764,18 @@ function BotonNc({ a, p }: { a: { task_id: string; nombre: string }; p: Pdv }) {
   return <>
     <button type="button" className="btn ghost xs" title="Reportar un problema (no conformidad)" aria-label={`Reportar un problema con ${a.nombre}`}
       onClick={(e) => { e.stopPropagation(); setAbierto(true); }}><Icon name="alert" size={14} /></button>
-    {(abierto || nc) && <div onClick={(e) => e.stopPropagation()}>
+    {/* Fuera de la tabla (portal): el botón vive en las acciones de la fila, que se esconden al sacar el mouse. */}
+    {(abierto || nc) && createPortal(<div onClick={(e) => e.stopPropagation()}>
       {abierto && <CargarNc recordId={p.record_id!} pedidoNombre={p.pedido ?? (p.npdv ? `PDV ${p.npdv}` : p.nombre)} taskId={a.task_id}
         onClose={() => setAbierto(false)} onListo={(n) => { setAbierto(false); setNc(n.id); }} />}
       {nc && <DetalleNc id={nc} onClose={() => setNc(null)} />}
-    </div>}
+    </div>, document.body)}
   </>;
+}
+
+function LinkClickup({ url, nombre, className = '' }: { url?: string | null; nombre: string; className?: string }) {
+  if (!url) return null;
+  return <a href={url} target="_blank" rel="noreferrer" className={`btn ghost xs ${className}`.trim()} title="Abrir en ClickUp" aria-label={`Abrir ${nombre} en ClickUp`}><Icon name="external" size={14} /></a>;
 }
 
 // Las columnas opcionales de la lista: por ahora, la fecha de creación del PDV.
@@ -1194,8 +1200,10 @@ function Lista({ lote, pdvs, v, editar, editarGrupo, abierto, onToggle, onTodos,
   const fil = (c: ColFiltro) => <span onClick={(e) => e.stopPropagation()}><FiltroEncabezado col={c} f={filtros.f} onChange={filtros.onChange} ctx={filtros.ctx} /></span>;
   const flecha = (on: boolean, asc: boolean) => on && <span className="sort-ind">{asc ? '▲' : '▼'}</span>;
   return (
-    <div className="table-wrap prod-wrap">
-      <table className={`grid prod-grid${lote ? ' con-lote' : ''}`}>
+    // Las acciones de cada artículo van sobre la celda vacía de «Creado», al lado del nombre. Con la tabla corrida al costado
+    // (o sin esa columna) taparían otro dato: ahí van sobre el final del nombre (.prod-art-acc en styles.css).
+    <div className="table-wrap prod-wrap" onScroll={(e) => { if (e.target === e.currentTarget) e.currentTarget.toggleAttribute('data-corrida', e.currentTarget.scrollLeft > 2); }}>
+      <table className={`grid prod-grid${lote ? ' con-lote' : ''}${ver('creado') ? ' con-creado' : ''}`}>
         <thead>
           <tr>
             {lote && <th className="nosort prod-check"><Casilla estado={!nElegidas ? 'no' : nElegidas === todas.length ? 'si' : 'algo'} label="Elegir todos los artículos que se ven"
@@ -1300,10 +1308,10 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
                 <span className="ellipsis prod-pdv-cliente muted" title={p.cliente ?? undefined}>· {p.cliente ?? 'Sin cliente'}</span>
               </div>
               <div className="prod-pdv-linea prod-pdv-meta">
+                {/* La unidad la dice el ícono de arriba (Rodrigo 22/12/2026: «sino está dos veces»); con palabras, solo una sin ícono. */}
                 <span className="small muted ellipsis">
                   <Vendedor p={p} />
-                  {[(p.owner_id || p.vendedor) ? '' : null, p.unidad ? UNIDADES.find((u) => u.value === p.unidad)?.label ?? null : null]
-                    .filter((x): x is string => x != null).join(' · ')}
+                  {p.unidad && !unidadDeTexto(p.unidad) && `${p.owner_id || p.vendedor ? ' · ' : ''}${UNIDADES.find((u) => u.value === p.unidad)?.label ?? p.unidad}`}
                   {p.etiquetas.map((t) => <span key={t} className="tag" style={{ marginLeft: 6, height: 18 }}>{t}</span>)}
                 </span>
                 {p.para_avanzar && <ChipAvanzar desde={p.listo_desde} />}{p.evento && <ChipEvento />}<ChipNps nps={p.nps} /><ChipMensajes m={p.mensajes} /><ChipInterno recordId={p.record_id} /><ChipBultosPdv t={p.bultos} /><ChipFotosReales fotos={p.fotos_reales} />
@@ -1331,7 +1339,7 @@ const GrupoPdv = memo(function GrupoPdv({ marcados, marcar, p, v, editar, editar
         {nArt > 0 && <td colSpan={nArt} className="small muted">
           {!ed && !p.editable && <span>Se trabaja en ClickUp</span>}
         </td>}
-        <td>{p.url && <a href={p.url} target="_blank" rel="noreferrer" className="btn ghost xs" title="Abrir en ClickUp" aria-label={`Abrir PDV ${p.npdv} en ClickUp`}><Icon name="external" size={14} /></a>}</td>
+        <td><LinkClickup url={p.url} nombre={`PDV ${p.npdv}`} className="prod-al-pasar" /></td>
       </tr>
       {abierto && productos.map((x, i) => (x.k === 'art'
         ? (x.a.de && plegados.has(x.a.de) ? null
@@ -1366,16 +1374,15 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
     <tr className={`prod-art${enGrupo ? ' prod-art-talle' : ''}${a.de ? ' prod-art-sub' : a.kit ? ' prod-art-pieza' : ''}${plegado !== undefined ? ' prod-art-con-sub' : ''}${ultimoSub ? ' ultimo-sub' : ''}${CERRADOS.includes(a.estado) ? ' cerrado' : ''}${marcada ? ' lote' : ''}${cls}`} onClick={clic}>
       {casilla}
       <td className="prod-nombre">{enGrupo
-        ? <div className="prod-art-t"><span className="prod-talle grande" title={`Talle ${a.talle}`}>{a.talle}</span><span className="ellipsis muted small" title={a.nombre}>{a.nombre}</span></div>
+        ? <div className="prod-art-t"><span className="prod-talle grande" title={`Talle ${a.talle}`}>{a.talle}</span><span className="ellipsis muted small" title={a.nombre}>{a.nombre}</span>
+          <AccionesArticulo a={a} p={p} v={v} ed={ed} editar={editar} enGrupo /></div>
         : <div className="prod-art-t">
           {plegado !== undefined && <button type="button" className="btn ghost xs prod-sub-btn" onClick={(e) => { e.stopPropagation(); onPlegar?.(); }} aria-expanded={!plegado}
             aria-label={`${plegado ? 'Ver' : 'Plegar'} los subartículos de ${a.nombre}`} title={plegado ? 'Ver los subartículos' : 'Plegar los subartículos'}><Flecha abierto={!plegado} /></button>}
           <FotoProducto url={a.foto} nombre={a.nombre} />
           {/* El nombre con todo el ancho y, abajo, los avisos (logo, costo del logo, notas): antes iban al lado y lo tapaban. */}
           <div className="prod-art-txt"><span className="ellipsis" title={a.nombre}>{a.nombre}</span>
-            {/* Lo que más se usa, a mano debajo del nombre y en el mismo renglón que los avisos, solo los íconos (Rodrigo
-                17/12/2026: dos renglones, no tres): agregar un subartículo, el mail al impresor y, en un subartículo,
-                «Editar» (foto, nombre y borrar). «Reportar un problema» queda al final de la fila. */}
+            {/* Abajo, solo lo que informa. Lo que se acciona va a la derecha del nombre y aparece al pasar el mouse. */}
             <div className="prod-art-linea2"><AccionesArticulo a={a} p={p} v={v} ed={ed} editar={editar} /><QuitadoFin a={a} puede={ed} resolver={(x) => editar(p, a.task_id, 'quitado', x)} /><CantidadFin a={a} puede={ed} resolver={(x) => editar(p, a.task_id, 'cantidad_fin', x)} /><ChipsArticulo a={a} p={p} v={v} /></div></div></div>}</td>
       {ver('creado') && <td />}
       {ver('estado') && <td title={a.piezas ? 'El estado del kit sale de sus piezas: se cambia el de cada pieza.' : undefined}><EstadoCelda a={a} v={v} editable={ed && !a.piezas} onChange={set('estado')} /></td>}
@@ -1391,28 +1398,30 @@ function FilaArticulo({ casilla, marcada, a, p, v, ed, editar, provs, imps, list
       {ver('egreso_impresor') && <td><FechaCelda valor={a.egreso_impresor} editable={ed} onChange={set('egreso_impresor')} label={`Egreso al impresor de ${a.nombre}`} /></td>}
       {ver('retiro_impresor') && <td><FechaCelda valor={a.retiro_impresor} editable={ed} onChange={set('retiro_impresor')} label={`Retiro del impresor de ${a.nombre}`} /></td>}
       {ver('ingreso_impresor') && <td><FechaCelda valor={a.ingreso_impresor} editable={ed} onChange={set('ingreso_impresor')} label={`Ingreso del impresor de ${a.nombre}`} /></td>}
-      <td><span className="row" style={{ gap: 2, flexWrap: 'nowrap' }}>
-        {enGrupo && v.puede_editar && a.impresor && !CERRADOS.includes(a.estado) && <BotonMailImpresor a={a} />}
-        {p.record_id && !enGrupo && <BotonNc a={a} p={p} />}
-        {a.url && <a href={a.url} target="_blank" rel="noreferrer" className="btn ghost xs" title="Abrir en ClickUp" aria-label={`Abrir ${a.nombre} en ClickUp`}><Icon name="external" size={14} /></a>}
-      </span></td>
+      <td />
     </tr>
   );
 }
 
-function AccionesArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; ed: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void }) {
+// Lo que se puede hacer con el artículo, un ícono al lado del otro, a la derecha del nombre y solo al pasar el mouse o llegar
+// con el teclado (Rodrigo 22/12/2026); sin mouse (tablet, celular), siempre a la vista (.prod-art-acc en styles.css). Va acá
+// todo lo que se acciona; lo que informa (notas cargadas, avisos, talles) queda siempre visible debajo del nombre.
+// `enGrupo`: un talle; lo del producto entero (notas, problemas) va en el renglón del producto.
+function AccionesArticulo({ a, p, v, ed, editar, enGrupo }: { a: Articulo; p: Pdv; v: Vista; ed: boolean; enGrupo?: boolean; editar: (p: Pdv, task: string, c: Campo, valor: unknown) => Promise<void> | void }) {
   const abierto = !CERRADOS.includes(a.estado);
   const pieza = ed && !a.kit && !a.de && !a.grupo && abierto;
   const mail = v.puede_editar && !!a.impresor && abierto;
   const editarSub = ed && !!a.de;
   // Un genérico de Finnegans: solo su nombre, que la ficha no dice (Rodrigo 21/12/2026).
   const nombreGen = ed && !a.de && !!a.generico && abierto;
-  if (!pieza && !mail && !editarSub && !nombreGen) return null;
   return <div className="prod-art-acc" onClick={(e) => e.stopPropagation()}>
-    {editarSub && <BotonEditarSub a={a} editar={(c, x) => editar(p, a.task_id, c, x)} />}
-    {nombreGen && <BotonEditarSub a={a} soloNombre editar={(c, x) => editar(p, a.task_id, c, x)} />}
-    {pieza && <BotonPieza a={a} agregar={(nombre) => editar(p, a.task_id, 'pieza', nombre)} />}
+    {!enGrupo && editarSub && <BotonEditarSub a={a} editar={(c, x) => editar(p, a.task_id, c, x)} />}
+    {!enGrupo && nombreGen && <BotonEditarSub a={a} soloNombre editar={(c, x) => editar(p, a.task_id, c, x)} />}
+    {!enGrupo && pieza && <BotonPieza a={a} agregar={(nombre) => editar(p, a.task_id, 'pieza', nombre)} />}
+    {!enGrupo && !a.notas && <Notas a={a} p={p} v={v} icono />}
     {mail && <BotonMailImpresor a={a} />}
+    {!enGrupo && p.record_id && <BotonNc a={a} p={p} />}
+    <LinkClickup url={a.url} nombre={a.nombre} />
   </div>;
 }
 
@@ -1534,7 +1543,8 @@ function FilaGrupoTalles({ casilla, marcada, g, p, v, ed, editarGrupo, provs, im
         <FotoProducto url={ts.find((a) => a.foto)?.foto} nombre={g.nombre} />
         <div className="prod-art-txt"><span className="ellipsis" title={g.nombre}>{g.nombre}</span>
           <div className="prod-art-chips"><TallesResumen ts={ts} v={v} /><ChipNp np={ts.map((a) => a.np).find(Boolean)} /><AvisoLogo estado={ts.map((a) => a.logo).find(Boolean)} />
-            <CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} /><Notas a={conNotas} p={p} v={v} /></div></div>
+            <CostoLogoChip c={g.costo} cantidad={cant} talles={ts.length} />{conNotas.notas && <Notas a={conNotas} p={p} v={v} />}</div>
+          {!conNotas.notas && <div className="prod-art-acc" onClick={(e) => e.stopPropagation()}><Notas a={conNotas} p={p} v={v} icono /></div>}</div>
       </div></td>
       {ver('creado') && <td />}
       {ver('estado') && <td><EstadoTalles ts={ts} v={v} editable={ed} onChange={set('estado')} nombre={g.nombre} /></td>}
@@ -1611,10 +1621,10 @@ function CostoLogoChip({ c, cantidad, talles }: { c?: CostoLogo | null; cantidad
 
 // Los avisos del artículo en su propio renglón, debajo del nombre (pedido de Rodrigo del 17/11/2026: al lado del nombre
 // lo dejaban en «L.»).
-// `notaAparte`: en la tarjeta del tablero, «+ Nota» (sin notas todavía, solo al pasar el mouse) va en la esquina del
-// producto, así no deja un renglón vacío.
-function ChipsArticulo({ a, p, v, notaAparte }: { a: Articulo; p: Pdv; v: Vista; notaAparte?: boolean }) {
-  return <div className="prod-art-chips"><ChipGenerico g={a.generico} sinDetalle={a.sin_detalle} /><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{(!notaAparte || a.notas) && <Notas a={a} p={p} v={v} />}</div>;
+// De las notas, solo el aviso de las cargadas: agregar una va en las acciones de la fila o, en la tarjeta del tablero, en la
+// esquina del producto (las dos, solo al pasar el mouse).
+function ChipsArticulo({ a, p, v }: { a: Articulo; p: Pdv; v: Vista }) {
+  return <div className="prod-art-chips"><ChipGenerico g={a.generico} sinDetalle={a.sin_detalle} /><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{a.notas && <Notas a={a} p={p} v={v} />}</div>;
 }
 
 // Se sacó del pedido en Finnegans después de armado el PDV (pedido de Rodrigo del 18/12/2026, cambiosFinnegans.ts). El Hub
@@ -1682,10 +1692,11 @@ function AvisoLogo({ estado }: { estado?: string | null }) {
 }
 
 // Las notas de Producción del SKU del artículo (notasProducto.tsx): el aviso si tiene y, para quien edita Producción,
-// «+ Nota» al pasar el mouse. La nota queda con el pedido y el artículo donde pasó.
-function Notas({ a, p, v }: { a: Articulo; p: Pdv; v: Vista }) {
+// «+ Nota» al pasar el mouse (`icono`: en las acciones de la tabla, solo el ícono). La nota queda con el pedido y el
+// artículo donde pasó.
+function Notas({ a, p, v, icono }: { a: Articulo; p: Pdv; v: Vista; icono?: boolean }) {
   return <NotasDelProducto sku={a.sku} resumen={a.notas} nombre={a.nombre} foto={a.foto} recordId={p.record_id} taskId={a.task_id}
-    puedeAgregar={v.puede_editar} className="prod-nota" />;
+    puedeAgregar={v.puede_editar} className="prod-nota" soloIcono={icono} />;
 }
 
 // La foto del producto a la izquierda del nombre, como en los productos del pedido (la misma foto). Un clic la abre
@@ -2034,7 +2045,7 @@ function HijoArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vista; 
         <FotoProducto url={a.foto} nombre={a.nombre} />
         <div style={{ minWidth: 0, flex: 1 }}>
           <div className="prod-hijo-t" title={a.nombre}>{a.nombre}</div>
-          <ChipsArticulo a={a} p={p} v={v} notaAparte />
+          <ChipsArticulo a={a} p={p} v={v} />
           <QuitadoFin a={a} puede={ed} resolver={(x) => editar(p, a.task_id, 'quitado', x)} />
           <CantidadFin a={a} puede={ed} resolver={(x) => editar(p, a.task_id, 'cantidad_fin', x)} />
           {!a.notas && <span className="prod-hijo-nota"><Notas a={a} p={p} v={v} /></span>}

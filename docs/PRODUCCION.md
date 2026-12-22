@@ -297,7 +297,7 @@ Pedido de Rodrigo del 16/11/2026. Producción documenta lo que pasa con un produ
 «el bordado tapa el bolsillo», «la tinta se borra», «es de mala calidad») y la nota queda atada al **SKU**, no al pedido:
 cada vez que ese producto se vuelve a vender, aparece sola.
 
-- **Dónde se carga:** en Producción, «+ Nota» al lado del artículo (aparece al pasar el mouse); también en los productos
+- **Dónde se carga:** en Producción, el ícono de nota a la derecha del nombre (aparece al pasar el mouse); también en los productos
   del pedido y en la pantalla **Notas de productos** («Abrir un SKU»). Cada nota tiene un **tipo** (serigrafía, bordado,
   grabado láser, tampografía, sublimación, calidad del producto, durabilidad de la impresión, otro), una **gravedad**
   (Dato útil, Ojo, No recomendado), una foto opcional (en Drive: `Notas de productos/<SKU>`) y queda con el pedido y el
@@ -475,3 +475,18 @@ TIEMPO LIBRE GENERICO») y el producto real va en la **descripción del renglón
 - Producción y administradores le cambian el nombre a un genérico con el lápiz («Cambiar nombre») o con el conector
   (`produccion_subarticulo`, `accion: "renombrar"`). Foto y borrar siguen siendo solo de subartículos.
 - La migración 0191 renombró los artículos que ya tenían el nombre genérico y cuyo renglón decía el producto.
+
+## Acciones de cada artículo, al pasar el mouse (22/12/2026)
+
+En la tabla, todo lo que se acciona en un artículo va junto, a la derecha del nombre, y se ve solo al pasar el mouse por la
+fila o al llegar con el teclado (`AccionesArticulo` en `Produccion.tsx`, `.prod-art-acc` en `styles.css`): editar, agregar un
+subartículo, agregar una nota, mail al impresor, reportar un problema y abrir en ClickUp. Una acción nueva va ahí.
+
+- Lo que informa queda siempre a la vista, debajo del nombre: notas ya cargadas, no conformidades, logo, kit, talles, NP y lo
+  que hay que decidir por un cambio en Finnegans.
+- Van sobre la celda vacía de «Creado». Con la tabla corrida al costado, o sin esa columna, van sobre el final del nombre.
+  La fila no cambia de alto.
+- Sin mouse (tablet, celular) están siempre a la vista, en el renglón de los avisos.
+- No cambia quién puede hacer cada cosa: cada perfil ve las mismas acciones que antes.
+- La unidad de negocio del PDV se ve solo con su ícono; los artículos van más adentro que el PDV (`--sg`) y los subartículos,
+  talles y piezas, más adentro que el artículo (`--sub`).

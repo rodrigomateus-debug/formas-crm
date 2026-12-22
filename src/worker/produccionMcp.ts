@@ -92,7 +92,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
     name: 'produccion_editar',
     description: 'Cambia un artículo (o el PDV) en Producción, como en el tablero; el cambio sale a ClickUp. Cambiar entrega_real actualiza la «Fecha real de entrega» del pedido, la deja en su historial y le avisa al comercial y su back office (vuelve en entrega_real). `tarea`: el task_id del artículo (de la herramienta produccion). '
       + 'campo: estado (uno de los estados del tablero), asignados (lista de ids de personas del tablero), proveedor o impresor (option_id; uno nuevo se agrega antes con produccion_agregar_opcion), cantidad_controlada, '
-      + 'o una fecha (ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor o entrega_real; AAAA-MM-DD o null). '
+      + 'o una fecha (ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor o entrega_real; AAAA-MM-DD o null). La entrega_real del PDV se calcula sola: es la más alta de sus artículos sin entregar. Se cambia en cada artículo; en el PDV solo si tiene un único producto (`entrega_editable` en la herramienta produccion), y va a ese producto. '
       + 'Con `tareas` (lista) cambia todos los talles de un producto a la vez. Solo Producción y administradores.',
     inputSchema: {
       type: 'object',
@@ -108,7 +108,7 @@ export const PRODUCCION_TOOLS: Tool[] = [
   {
     name: 'produccion_editar_lote',
     description: 'Editar en lote en Producción (como seleccionar varios renglones en la tabla y usar la barra de abajo): el mismo cambio en varios artículos, de uno o de varios PDV, hasta 300 por vez. '
-      + '`tareas`: task_id de artículos y/o de PDV (de la herramienta produccion). Un PDV suma sus artículos abiertos (`con_articulos: false` para no sumarlos) y, en asignados y entrega_real, se cambia él también. '
+      + '`tareas`: task_id de artículos y/o de PDV (de la herramienta produccion). Un PDV suma sus artículos abiertos (`con_articulos: false` para no sumarlos) y, en asignados, se cambia él también. En entrega_real la fecha va a sus artículos y la del PDV se calcula sola (la más alta). '
       + '`campo`: estado, asignados, proveedor, impresor o una fecha (entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor); `valor` como en produccion_editar (una fecha en null la borra). '
       + 'En asignados, `modo`: reemplazar (default: quedan esas personas), sumar o sacar (sobre las que ya tiene cada uno). '
       + 'Cada uno pasa por los mismos permisos, validaciones e historial que de a uno (otra unidad que se trabaja en ClickUp, un kit cuyo estado sale de sus piezas…): '

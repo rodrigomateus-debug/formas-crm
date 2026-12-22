@@ -1,6 +1,7 @@
 import type { Ctx, Env, User } from './env';
 import { updateRecord } from './records';
 import { atiende } from './alcance';
+import { TAREAS_SERVICIO_SQL } from './servicios';
 
 // Fecha real de entrega del pedido (pedido de Rodrigo del 09/12/2026): cuando Logística pasa una entrega a otro día en el
 // Cronograma (o Producción le cambia la «Entrega real» a un PDV o a un artículo), el pedido se actualiza solo:
@@ -14,7 +15,7 @@ import { atiende } from './alcance';
 //
 // Qué día es la fecha real: el más lejano de lo que falta entregar del pedido. Cada artículo abierto (ni entregado ni
 // anulado) con su fecha, o la de su PDV si no tiene propia (como el cronograma), y cada lugar de entrega con día propio
-// que todavía no se hizo. Si ya se entregó todo, la fecha no se toca (queda la última).
+// que todavía no se hizo. Los servicios (envío, setup) no cuentan, como en la del PDV (entregaPdv.ts). Si ya se entregó todo, la fecha no se toca (queda la última).
 
 const CERRADOS = ['entregados', 'anulado', 'anulada', 'cancelado'];
 const diaMes = (d: string) => `${Number(d.slice(8, 10))}/${Number(d.slice(5, 7))}`;
@@ -27,7 +28,7 @@ const conDia = diaLargo;
 export async function fechaRealDe(db: D1Database, recordId: number): Promise<string | null | undefined> {
   const [arts, pdvs, lugares] = await db.batch([
     db.prepare(`SELECT a.estado, COALESCE(a.entrega_real, p.entrega_real) AS fecha FROM produccion a JOIN produccion p ON p.task_id = a.pdv_task AND p.es_pdv = 1
-      WHERE p.record_id = ? AND a.es_pdv = 0`).bind(recordId),
+      WHERE p.record_id = ?1 AND a.es_pdv = 0 AND a.task_id NOT IN ${TAREAS_SERVICIO_SQL('?1')}`).bind(recordId),
     db.prepare('SELECT estado, entrega_real AS fecha FROM produccion WHERE es_pdv = 1 AND record_id = ?').bind(recordId),
     db.prepare('SELECT fecha FROM entrega_direcciones WHERE record_id = ? AND fecha IS NOT NULL AND hecho_at IS NULL AND retira IS NULL').bind(recordId),
   ]);

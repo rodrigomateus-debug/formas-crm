@@ -20,12 +20,14 @@ const DIA = 86_400_000;
 // Negocios propios abiertos que no se mueven: 21 días en la misma etapa, 14 sin actividad y sin una tarea abierta.
 export async function negociosFrenados(db: D1Database, ctx: Ctx): Promise<Array<ItemBandeja & { orden: number }>> {
   const ahora = Date.now();
+  // Por cada negocio partir de sus vínculos (activity_links_record). Si SQLite arranca por activities,
+  // recorre todas las tareas por cada negocio candidato, incluso con LIMIT 15.
   const { results } = await db.prepare(`SELECT r.id, r.name, COALESCE(r.amount, 0) AS amount, r.close_date, s.label AS etapa,
       COALESCE(r.stage_entered_at, r.created_at) AS entro, COALESCE(r.last_activity_at, r.created_at) AS actividad
     FROM records r JOIN stages s ON s.id = r.stage_id
     WHERE r.object_type = 'deal' AND r.archived = 0 AND s.is_closed = 0 AND r.owner_id = ?
       AND COALESCE(r.stage_entered_at, r.created_at) < ? AND COALESCE(r.last_activity_at, r.created_at) < ?
-      AND NOT EXISTS (SELECT 1 FROM activity_links l JOIN activities a ON a.id = l.activity_id
+      AND NOT EXISTS (SELECT 1 FROM activity_links l CROSS JOIN activities a ON a.id = l.activity_id
         WHERE l.record_id = r.id AND a.type = 'task' AND COALESCE(a.status, '') != 'COMPLETED')
     ORDER BY r.amount DESC LIMIT 15`)
     .bind(ctx.user.id, new Date(ahora - FRENADO_ETAPA * DIA).toISOString(), new Date(ahora - FRENADO_ACTIVIDAD * DIA).toISOString())

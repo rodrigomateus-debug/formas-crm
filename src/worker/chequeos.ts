@@ -4,6 +4,7 @@ import { HttpError, now } from './env';
 import { requireRole } from './auth';
 import { cu } from './clickup';
 import { crearPdvsDelHub } from './produccionhub';
+import { PDF_NO_LLEGO_SQL } from './facturaPdf';
 import { ETAPA_PRODUCCION_SQL, PDV_EN_OTRO_PEDIDO_SQL, SIN_PDV_SQL } from './pedidosSinPdv';
 
 // Salud del Hub, parte 2: chequeos de datos (pedido de Rodrigo del 17/12/2026; docs/SALUD.md). Una vez por día, de
@@ -55,6 +56,14 @@ export const CHEQUEOS: Chequeo[] = [
     ejemplos: `SELECT o.campo || ': ' || o.nombre || ' → ' || r.name AS texto, '/companies/' || r.id AS link
       FROM produccion_opciones o JOIN records r ON r.id = o.company_id
       WHERE o.combinada_en IS NULL AND r.archived = 1 AND r.merged_into IS NULL LIMIT 10`,
+  },
+  {
+    clave: 'facturas_sin_pdf',
+    titulo: 'Facturas a las que no les llegó el PDF',
+    explicacion: 'La factura está en el pedido pero su PDF no se pudo bajar de Finnegans, o pasaron más de 3 días. En el pedido, «Volver a buscar» lo pide de nuevo.',
+    contar: `SELECT COUNT(*) AS n FROM files f WHERE ${PDF_NO_LLEGO_SQL}`,
+    ejemplos: `SELECT r.name || ' · ' || COALESCE(json_extract(f.meta, '$.numero'), f.name) AS texto, '/orders/' || r.id AS link
+      FROM files f JOIN records r ON r.id = f.record_id WHERE ${PDF_NO_LLEGO_SQL} ORDER BY f.id DESC LIMIT 10`,
   },
   {
     clave: 'subarticulos_sin_articulo',

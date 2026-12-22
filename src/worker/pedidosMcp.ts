@@ -179,6 +179,7 @@ export const PEDIDOS_TOOLS: Tool[] = [
     description: 'Sincroniza ahora un pedido con Finnegans (el botón «Sincronizar ahora» del Cronograma y de la ficha): trae solo ese pedido y dice si está pago '
       + '(pago.v: ok = pagó, parcial = pagó una parte, no = no pagó nada), con saldo, cobrado, por facturar y total sin IVA, facturas nuevas y remito. '
       + 'Si el pedido está anulado en Finnegans, lo anula también en el Hub con sus productos y contesta que quedó anulado. '
+      + 'Si está en «$ Pendiente de Anticipo» y entró un pago, lo pasa a «Pendiente Boceto Digital»; en cualquier otra etapa no la toca. '
       + 'Sin esto, esos datos se actualizan solos una vez por hora en horario de trabajo. Un pedido se puede sincronizar una vez cada 5 minutos '
       + '(y entre todos hasta 30 por hora: Finnegans cobra por consulta). Con `solo_ver: true` dice la última sincronización sin consultar Finnegans.',
     inputSchema: { type: 'object', properties: { id: ID, solo_ver: { type: 'boolean' } }, required: ['id'] },

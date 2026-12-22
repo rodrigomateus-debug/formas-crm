@@ -55,7 +55,7 @@ El estado sale de los **artículos**, no del PDV (regla de Rodrigo: el del PDV n
 | Estado en el CRM | Cuándo | Lo mueve |
 |---|---|---|
 | Pedido confirmado | Al crearse desde ClickUp | — |
-| $ Pendiente de Anticipo | Falta que el cliente pague el anticipo. Solo Formas Shop y No Estrés | **La vendedora o el backoffice** |
+| $ Pendiente de Anticipo | Falta que el cliente pague el anticipo. Solo Formas Shop y No Estrés | **La vendedora o el backoffice**; cuando Finnegans registra el pago, pasa solo a «Pendiente Boceto Digital» |
 | Pendiente Boceto Digital | Falta que el cliente apruebe el boceto digital. Formas Shop, No Estrés y Corporate | **La vendedora o el backoffice** |
 | Listo para producción | La vendedora confirmó que puede arrancar | **La vendedora o el backoffice** |
 | Esperando boceto o confirmación | Algún artículo en `boceto pendiente` o `en espera de confirmación` | ClickUp |
@@ -171,6 +171,20 @@ factura de FP DEMO, sin IVA, se debía entera: el CRM le había sacado un IVA qu
 $ 357.323,80). Esa resta queda solo para los pedidos a los que
 todavía no les llegó lo cobrado; sin eso ni total del pedido, se muestra solo el saldo.
 
+## Cuando entra el anticipo
+
+Desde el 22/12/2026 (pedido de Ro: el pago tiene que venir de Finnegans). Cuando la lectura de cada hora o «Sincronizar
+ahora» traen un cobro, el pedido que está en «$ Pendiente de Anticipo» pasa solo a «Pendiente Boceto Digital»
+(`aplicarSaldos` en `src/worker/totales.ts`), con origen «finnegans» en el historial. La comercial lo sigue pasando a «Listo
+para producción».
+
+- **Solo si sigue en «$ Pendiente de Anticipo».** En cualquier otra etapa no hace nada: ni avanza ni retrocede.
+- Cuenta como pago lo mismo que se ve como «Pagó una parte» o «Pagó»: más del 1 % del total.
+- Se mueve cuando lo cobrado **sube**. Si la comercial vuelve el pedido a «$ Pendiente de Anticipo» porque falta más plata,
+  queda ahí hasta que entre otro pago.
+- Una cobranza sin aplicar a la factura no cuenta, porque Finnegans no dice de qué pedido es.
+- Los productos no se escriben: Producción los sigue manejando.
+
 ## «Sincronizar ahora» un pedido
 
 Desde el 09/12/2026. El saldo, lo cobrado y lo por facturar llegan una vez por hora (lunes a viernes de 9 a 20,
@@ -184,8 +198,8 @@ remito. Unas 15 a 30 consultas a Finnegans, que cobra por consulta: **un pedido,
 **hasta 30 por hora** (tabla `pedido_sincro`, migración 0133). Lo que cambia queda en el historial con origen «finnegans».
 
 - Lo puede tocar cualquiera que vea el pedido y no sea de solo lectura («Solo mira» no lo ve). Ventas, en sus pedidos.
-- No cambia nada si el pedido está en «Pendiente de anticipo» (ahí el estado sale de la etapa) ni si la cobranza quedó en
-  Finnegans sin aplicar a la factura.
+- Si el pedido está en «$ Pendiente de Anticipo» y entró el pago, lo pasa a «Pendiente Boceto Digital» (abajo). No cambia
+  nada si la cobranza quedó en Finnegans sin aplicar a la factura.
 - En el conector de Claude: `pedido_sincronizar` (con `solo_ver: true`, la última sincronización sin consultar Finnegans).
 
 ## Los productos de cada pedido en la lista

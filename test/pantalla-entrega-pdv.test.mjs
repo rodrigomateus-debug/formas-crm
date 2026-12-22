@@ -15,6 +15,11 @@ test.after(() => navegador?.close());
 test('Producción: la entrega real del PDV sale de sus artículos', navegador ? {} : { skip: motivo }, async (t) => {
   const RUN = Date.now().toString(36), N = 60000 + Math.floor(Math.random() * 9000);
   const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+  // Como en producción, con la réplica apagada: si no, solo se edita Formas Shop y ninguna fecha de Corporate es un botón.
+  const config = async (method, body) => (await fetch(`${CRM}/api/produccion/config`, { method, ...(body ? { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}) })).json();
+  const antes = await config('GET');
+  t.after(() => config('PUT', { replica_clickup: antes.replica_clickup, unidades: antes.unidades }));
+  await config('PUT', { replica_clickup: false });
   const [a, b] = [`hub-pe-${RUN}-a`, `hub-pe-${RUN}-b`];
   t.after(() => sql(`DELETE FROM produccion WHERE pdv_task IN ('${a}', '${b}')`));
   sql(`INSERT INTO produccion (task_id, pdv_task, es_pdv, nombre, npdv, unidad, cliente, estado, entrega_real, talles_v, creado, cantidad, orden) VALUES

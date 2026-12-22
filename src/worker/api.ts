@@ -68,6 +68,7 @@ import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, 
 import { actualizarBoceto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
+import { estadoPdf, pedirPdf } from './facturaPdf';
 import { fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
 import { actualizarFotos, fotosEstado } from './fotos';
 import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
@@ -1683,8 +1684,9 @@ api.get('/records/:type/:id/files', async (c) => {
     await clickupRemitos(c.env, id, JSON.parse(rec.props)).catch((e) => console.error((e as Error).message));
   }
   const { results } = await c.env.DB.prepare(`SELECT id, kind, name, mime, size, source, meta, created_at, data IS NOT NULL AS has_data
-    FROM files WHERE record_id = ? ORDER BY kind, created_at`).bind(id).all<{ meta: string; has_data: number; source: string }>();
-  return c.json(results.map((f) => ({ ...f, meta: JSON.parse(f.meta || '{}'), ready: !!f.has_data || f.source === 'clickup' })));
+    FROM files WHERE record_id = ? ORDER BY kind, created_at`).bind(id).all<{ kind: string; meta: string; has_data: number; source: string; created_at: string }>();
+  return c.json(results.map((f) => ({ ...f, meta: JSON.parse(f.meta || '{}'), ready: !!f.has_data || f.source === 'clickup',
+    ...(f.kind === 'factura' && f.source === 'finnegans' ? { pdf: estadoPdf(f) } : {}) })));
 });
 
 // Productos del pedido (de Finnegans): cantidad, precio y la ficha de cada producto con su foto.
@@ -1773,6 +1775,15 @@ api.put('/records/order/:id/np', async (c) => {
   return c.json({ ...(await guardarNp(c.env.DB, ctx, rec.id, await c.req.json())), puede_cargar: true });
 });
 
+// «Volver a buscar» el PDF de la factura (facturaPdf.ts): cualquiera que vea el pedido y no sea de solo lectura.
+api.post('/records/order/:id/factura-pdf', async (c) => {
+  canWrite(c.get('ctx'));
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  if (rec.object_type !== 'order') throw new HttpError(404, 'No es un pedido.');
+  const { file_id } = await c.req.json<{ file_id?: number }>().catch(() => ({ file_id: undefined }));
+  return c.json(await pedirPdf(c.env, rec.id, file_id ? Number(file_id) : undefined));
+});
+
 // Abrir un archivo: el PDF guardado, o el remito traído de ClickUp en el momento (los links de ClickUp vencen).
 api.get('/files/:id', async (c) => {
   const f = await c.env.DB.prepare('SELECT * FROM files WHERE id = ?').bind(Number(c.req.param('id'))).first<{ name: string; mime: string | null; source: string; source_ref: string; data: ArrayBuffer | null; record_id: number }>();
@@ -1787,7 +1798,7 @@ api.get('/files/:id', async (c) => {
     if (!a) throw new HttpError(502, 'ClickUp no devolvió el archivo. Abrilo desde el PDV en ClickUp.');
     return new Response(a.body, { headers: { 'content-type': a.type, 'content-disposition': `inline; filename*=UTF-8''${encodeURIComponent(a.name)}` } });
   }
-  throw new HttpError(404, 'El PDF de la factura todavía no se bajó de Finnegans (se baja solo en la próxima hora).');
+  throw new HttpError(404, 'El PDF de la factura todavía no está en el Hub. Desde el pedido, «Volver a buscar» lo pide de nuevo a Finnegans.');
 });
 
 // ---------- Direcciones de entrega del pedido (direcciones.ts) ----------

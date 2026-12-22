@@ -119,7 +119,8 @@ En ese menú se ve «Claude conectado» con un punto verde y, en la ventana, des
   `pedido_producto_tipo` (pasar un renglón a servicio o a producto; solo administradores),
   `pedido_np_proveedor` (el NP del proveedor: uno general y uno por producto, que le gana al general; Marketing y Depósito no lo cargan; se ve con
   `pedido_detalle` partes `np_proveedor` y en `produccion`, `cronograma_semana` y `deposito_dia`) y
-  `pedido_sincronizar` («Sincronizar ahora» con Finnegans: si está pago, saldo, facturas y remito; mismo límite de 5 minutos). Mismos
+  `pedido_sincronizar` («Sincronizar ahora» con Finnegans: si está pago, saldo, facturas y remito; mismo límite de 5 minutos) y
+  `factura_pdf` (vuelve a buscar en Finnegans el PDF de la factura cuando no llegó). Mismos
   permisos que la ficha del pedido: pide facturas quien puede pedirlas en la pantalla; Marketing solo mira.
 - **Charla semanal con la IA** (`charlasMcp.ts`, [CHARLAS.md](CHARLAS.md)): `charlas`, `charla` (agenda, transcripción,
   resumen y propuestas), `charla_rearmar_agenda`, `charla_propuesta` (aprobar con correcciones o descartar),

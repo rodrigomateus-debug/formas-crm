@@ -23,7 +23,7 @@ import { BotonNp, ChipNpProducto, ModalNp, useNp } from './NpProveedor';
 import { RemitosCard } from './Remitos';
 import { NcDePedido } from './NoConformidades';
 import { MuestrasCard } from './RecorridosMuestras';
-import { FacturacionCard, useFacturaPendiente } from './Facturacion';
+import { FacturacionCard, FaltaPdf, type EstadoPdf, useFacturaPendiente } from './Facturacion';
 import { VisitantesCard } from './Documentos';
 import { ConsultasCard } from './Consultas';
 import { ConversacionPanel, useNoLeidosDe } from './Conversacion';
@@ -1207,7 +1207,7 @@ function ProductoConTalles({ x, abierto, onVerTalles, qty, children }: {
   );
 }
 
-interface FileRow { id: number; kind: string; name: string; source: string; created_at: string; ready: boolean; meta: Record<string, any> }
+interface FileRow { id: number; kind: string; name: string; source: string; created_at: string; ready: boolean; meta: Record<string, any>; pdf?: EstadoPdf }
 // Compras de la empresa en Finnegans (las calcula el CRM cada noche): estado, última compra, cuánto compra y cuánto debe.
 // Proveedor o impresor (produccion.ts): lo que tiene ahora en producción, con las fechas de ingreso y retiro.
 interface ArticuloProveedor { task_id: string; nombre: string; estado: string; cantidad: number | null; npdv: string | null; cliente: string | null; record_id: number | null;
@@ -1416,9 +1416,11 @@ function FilesCard({ recordId }: { recordId: number }) {
                 ? [f.meta.fecha && fmtDate(f.meta.fecha), f.meta.total != null && fmtMoney(f.meta.total), f.meta.cae && `CAE ${f.meta.cae}`].filter(Boolean).join(' · ')
                 : `ClickUp · ${fmtDate(f.meta.date ?? f.created_at)}`}
             </div>
+            {/* En su propio renglón: al lado del número no entra en la columna de la ficha ni en el celular. */}
+            {!f.ready && f.pdf?.estado === 'no_llego' && <FaltaPdf recordId={recordId} fileId={f.id} pdf={f.pdf} onPedido={files.reload} />}
           </div>
           {f.ready ? <a className="btn sm" href={`/api/files/${f.id}`} target="_blank" rel="noreferrer">Ver</a>
-            : <span className="small muted" title="Se baja sola de Finnegans en la próxima hora">PDF en camino</span>}
+            : f.pdf?.estado !== 'no_llego' && <FaltaPdf recordId={recordId} fileId={f.id} pdf={f.pdf} onPedido={files.reload} />}
         </div>
       ))}
       {!list.length && <div className="panel-body muted small">{files.loading ? <Cargando chico /> : 'Cuando Finnegans tenga la factura con CAE, aparece acá sola. Para pedirla, el botón «Facturar» está arriba, en el recuadro Facturación.'}</div>}

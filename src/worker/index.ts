@@ -41,7 +41,7 @@ import { resumirPendientes } from './darwin';
 import { crearCharlasDeLaSemana, procesarPendientes as procesarCharlas } from './charlas';
 import { cerrarVisitas, documentosApi, visor } from './documentos';
 import { destinoDeClic, PIXEL, registrarApertura, registrarClic, type Visita } from './seguimiento';
-import { cabecerasReintento, esSobrecargaD1, Sobrecarga } from './sobrecarga';
+import { cabecerasReintento, esPasajeroD1, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { dispararSincroPedidos } from './sincrostp';
 import { despertarAgente } from './facturacionDisparo';
 import { anotarFalla, limpiarErrores, rutaLimpia } from './errores';
@@ -63,7 +63,7 @@ const app = new Hono<App>();
 app.onError((err, c) => {
   if (err instanceof StageError) return c.json({ error: err.message, missing: err.missing }, 400);
   // Base sobrecargada (sobrecarga.ts): 429 con Retry-After en vez de 500, así quien llama sabe que puede reintentar.
-  if (err instanceof Sobrecarga || esSobrecargaD1(err)) {
+  if (err instanceof Sobrecarga || esPasajeroD1(c.req.method, err)) {
     // Agrupar por la ruta registrada, incluso si la base falló al autenticar. Las URLs reales
     // pueden incluir tokens, enlaces firmados o direcciones de correo.
     const ruta = matchedRoutes(c).find((r) => !r.path.includes('*'))?.path ?? '/*';

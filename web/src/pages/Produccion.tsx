@@ -1,3 +1,4 @@
+import { ChipGenerico, type TipoGenerico } from '../genericos';
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Cargando } from '../lib';
 import { createPortal } from 'react-dom';
@@ -52,6 +53,8 @@ interface Articulo {
   de?: string;       // subartículo creado desde otro artículo (pieza de un kit): el task_id del artículo del que cuelga
   np?: string | null;   // el NP del proveedor: el del producto o el general del pedido (se carga en los productos del pedido)
   quitado_fin?: string | null;   // se sacó del pedido en Finnegans (cambiosFinnegans.ts): Producción lo anula o lo mantiene
+  generico?: TipoGenerico;       // SKU genérico de Finnegans (genericos.ts): el tipo corto con su color; el nombre se cambia con «Cambiar nombre»
+  sin_detalle?: boolean;          // genérico que todavía tiene el nombre de la ficha (el renglón no decía qué producto es)
   cantidad_fin?: number | null;  // cambió la cantidad en Finnegans con el artículo ya arrancado: Producción la usa o mantiene la de antes
 }
 // Un producto con talles (talles.ts): el nombre sin el talle y el costo del logo del producto entero.
@@ -1402,16 +1405,20 @@ function AccionesArticulo({ a, p, v, ed, editar }: { a: Articulo; p: Pdv; v: Vis
   const pieza = ed && !a.kit && !a.de && !a.grupo && abierto;
   const mail = v.puede_editar && !!a.impresor && abierto;
   const editarSub = ed && !!a.de;
-  if (!pieza && !mail && !editarSub) return null;
+  // Un genérico de Finnegans: solo su nombre, que la ficha no dice (Rodrigo 21/12/2026).
+  const nombreGen = ed && !a.de && !!a.generico && abierto;
+  if (!pieza && !mail && !editarSub && !nombreGen) return null;
   return <div className="prod-art-acc" onClick={(e) => e.stopPropagation()}>
     {editarSub && <BotonEditarSub a={a} editar={(c, x) => editar(p, a.task_id, c, x)} />}
+    {nombreGen && <BotonEditarSub a={a} soloNombre editar={(c, x) => editar(p, a.task_id, c, x)} />}
     {pieza && <BotonPieza a={a} agregar={(nombre) => editar(p, a.task_id, 'pieza', nombre)} />}
     {mail && <BotonMailImpresor a={a} />}
   </div>;
 }
 
 // «Editar» de un subartículo que creó Producción (Rodrigo 17/12/2026): la foto, el nombre y, al final, borrarlo.
-function BotonEditarSub({ a, editar }: { a: Articulo; editar: (c: Campo, valor: unknown) => Promise<void> | void }) {
+// `soloNombre`: un artículo genérico del pedido, al que solo se le cambia el nombre.
+function BotonEditarSub({ a, editar, soloNombre }: { a: Articulo; editar: (c: Campo, valor: unknown) => Promise<void> | void; soloNombre?: boolean }) {
   const [abierto, setAbierto] = useState(false);
   const [nombre, setNombre] = useState(a.nombre);
   const [ocupado, setOcupado] = useState<null | 'nombre' | 'foto' | 'borrar'>(null);
@@ -1431,13 +1438,14 @@ function BotonEditarSub({ a, editar }: { a: Articulo; editar: (c: Campo, valor: 
   };
   const cambiado = nombre.trim() && nombre.trim() !== a.nombre;
   return <>
-    <button type="button" className="btn ghost xs prod-acc-btn" onClick={(e) => { e.stopPropagation(); abrir(); }} title="Editar: foto, nombre o borrar"
-      aria-label={`Editar ${a.nombre}`}><Icon name="edit" size={14} /></button>
+    <button type="button" className="btn ghost xs prod-acc-btn" onClick={(e) => { e.stopPropagation(); abrir(); }} title={soloNombre ? 'Cambiar nombre: qué producto es este genérico' : 'Editar: foto, nombre o borrar'}
+      aria-label={soloNombre ? `Cambiar el nombre de ${a.nombre}` : `Editar ${a.nombre}`}><Icon name="edit" size={14} /></button>
     {/* Fuera de la tabla (portal): dentro del nombre, que queda fijo al desplazar, el encabezado de la tabla lo tapaba. */}
-    {abierto && createPortal(<div onClick={(e) => e.stopPropagation()}><Modal title={`Editar ${a.nombre}`} onClose={cerrar}
+    {abierto && createPortal(<div onClick={(e) => e.stopPropagation()}><Modal title={soloNombre ? 'Cambiar nombre' : `Editar ${a.nombre}`} onClose={cerrar}
       footer={<button className="btn" onClick={cerrar} disabled={!!ocupado}>Cerrar</button>}>
       <div className="sub-editar">
-        <div className="sub-foto">
+        {soloNombre && <p className="small muted" style={{ margin: 0 }}>Es un genérico de Finnegans{a.generico?.sku ? ` (${a.generico.sku})` : ''}: escribí qué producto es. Cambia en Producción, Depósito y los mails al proveedor e impresor; el pedido de Finnegans no se toca.</p>}
+        {!soloNombre && <div className="sub-foto">
           <FotoProducto url={a.foto} nombre={a.nombre} grande />
           <div className="sub-foto-acc">
             <input ref={archivo} type="file" accept="image/*" hidden onChange={(e) => subir(e.target.files?.[0])} />
@@ -1445,7 +1453,7 @@ function BotonEditarSub({ a, editar }: { a: Articulo; editar: (c: Campo, valor: 
               <Icon name="camera" size={14} />{ocupado === 'foto' ? 'Subiendo…' : a.foto ? 'Cambiar foto' : 'Agregar foto'}</button>
             {a.foto && <button type="button" className="btn ghost sm" disabled={!!ocupado} onClick={() => hacer('foto', 'pieza_foto', null)}>Sacar foto</button>}
           </div>
-        </div>
+        </div>}
         <label className="field">Nombre
           <span className="row" style={{ gap: 6 }}>
             <input className="input" value={nombre} maxLength={120} onChange={(e) => setNombre(e.target.value)} style={{ flex: 1 }}
@@ -1453,14 +1461,14 @@ function BotonEditarSub({ a, editar }: { a: Articulo; editar: (c: Campo, valor: 
             <button type="button" className="btn primary" disabled={!cambiado || !!ocupado} onClick={() => hacer('nombre', 'pieza_nombre', nombre.trim())}>
               {ocupado === 'nombre' ? 'Guardando…' : 'Guardar'}</button>
           </span></label>
-        <div className="sub-borrar">
+        {!soloNombre && <div className="sub-borrar">
           {!confirmar
             ? <button type="button" className="btn danger ghost sm" disabled={!!ocupado} onClick={() => setConfirmar(true)}><Icon name="trash" size={14} />Borrar subartículo</button>
             : <div className="sub-borrar-ok"><span className="small">¿Borrar «{a.nombre}»? Sale del PDV y no se puede deshacer.</span>
               <span className="row" style={{ gap: 6 }}><button type="button" className="btn sm" disabled={!!ocupado} onClick={() => setConfirmar(false)}>No</button>
                 <button type="button" className="btn danger sm" disabled={!!ocupado} onClick={() => hacer('borrar', 'pieza_borrar', null, true)}>
                   <Icon name="trash" size={14} />{ocupado === 'borrar' ? 'Borrando…' : 'Sí, borrar'}</button></span></div>}
-        </div>
+        </div>}
       </div>
     </Modal></div>, document.body)}
   </>;
@@ -1606,7 +1614,7 @@ function CostoLogoChip({ c, cantidad, talles }: { c?: CostoLogo | null; cantidad
 // `notaAparte`: en la tarjeta del tablero, «+ Nota» (sin notas todavía, solo al pasar el mouse) va en la esquina del
 // producto, así no deja un renglón vacío.
 function ChipsArticulo({ a, p, v, notaAparte }: { a: Articulo; p: Pdv; v: Vista; notaAparte?: boolean }) {
-  return <div className="prod-art-chips"><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{(!notaAparte || a.notas) && <Notas a={a} p={p} v={v} />}</div>;
+  return <div className="prod-art-chips"><ChipGenerico g={a.generico} sinDetalle={a.sin_detalle} /><KitChip a={a} /><ChipNc nombre={a.nombre} /><ChipNp np={a.np} /><AvisoLogo estado={a.logo} /><CostoLogoChip c={a.costo_logo} cantidad={a.cantidad} />{(!notaAparte || a.notas) && <Notas a={a} p={p} v={v} />}</div>;
 }
 
 // Se sacó del pedido en Finnegans después de armado el PDV (pedido de Rodrigo del 18/12/2026, cambiosFinnegans.ts). El Hub

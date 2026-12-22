@@ -1,12 +1,12 @@
 import type { Ctx, Env } from './env';
 import { HttpError, now } from './env';
 import { conPerfilSql } from './alcance';
-import { ORDER_ANULADO, ORDER_ENTREGADO, ORDER_PREVIAS, ORDER_READY } from './records';
+import { ORDER_ANULADO, ORDER_ENTREGADO, ORDER_READY } from './records';
 import { lista, produccionConfig, UNIDADES_PEC } from './produccion';
 import { tareasServicio } from './servicios';
 
-// Responsable de Producción automático (pedido de Rodrigo del 18/12/2026): cuando un pedido llega a «Listo para
-// producción», su PDV queda asignado solo a la persona de Producción de su unidad (el «Asignado» de la pantalla de
+// Responsable de Producción automático (pedido de Rodrigo del 18/12/2026; desde el 21/12, apenas entra el PDV, en
+// cualquier etapa): cuando el PDV de un pedido entra a Producción (o el pedido llega a «Listo para producción»), queda asignado solo a la persona de Producción de su unidad (el «Asignado» de la pantalla de
 // Producción). Por defecto Formas Shop, NoEstres y Mercado Libre van a Cecilia y Corporate a Soledad; se cambia en
 // Configuración → Integraciones → «Producción: responsable automático» (y con el conector, produccion_asignar_config).
 // - Una sola vez por PDV (`produccion_auto_asignado`): si después lo reasignan o le sacan la asignación, no se vuelve a
@@ -14,9 +14,9 @@ import { tareasServicio } from './servicios';
 // - Si el PDV ya tenía a alguien (se asignó a mano antes), no se toca.
 // - El PDV y sus artículos abiertos sin nadie (sin los servicios, que no se producen), como cuando se reasigna el PDV en la
 //   pantalla. Un artículo que ya tenía a alguien queda como estaba.
-// - Sale enseguida cuando el pedido pasa a Listo (api.ts), cuando el Hub arma el PDV de un pedido que ya estaba listo
-//   (crearPdvsDelHub) y, por las dudas, en la corrida de cada 10 minutos.
-// - Lo que ya estaba en Listo o más adelante antes de que exista esto (`desde`) no se toca solo: se completa a mano
+// - Sale enseguida cuando el Hub arma el PDV (crearPdvsDelHub, también «Traer pedidos nuevos»), cuando el pedido pasa a
+//   Listo (api.ts) y, por las dudas, en la corrida de cada 10 minutos.
+// - Lo que ya estaba abierto antes de que exista esto (`desde`) no se toca solo: se completa a mano
 //   («Completar los que faltan», solo administradores).
 
 const CLAVE = 'produccion_asignar';
@@ -56,13 +56,15 @@ export async function guardarAsignarConfig(db: D1Database, cambio: { por_unidad?
   return estadoAsignar(db);
 }
 
-// Los PDV de pedidos que ya pasaron por Listo (Listo o más adelante, sin anulados ni entregados) que la asignación
-// automática todavía no revisó. `recordId`: uno solo. `anteriores`: también los de antes de `desde`.
+// Los PDV abiertos (de pedidos en cualquier etapa, sin anulados ni entregados) que la asignación automática todavía no
+// revisó. Desde el 21/12/2026 (Rodrigo: «como teníamos pactado») se asigna apenas el PDV entra a Producción, en
+// «Ingreso de pedido», y no recién en Listo. `recordId`: uno solo. `anteriores`: también los de antes de `desde` (cuenta
+// lo último entre el alta del pedido en el Hub y su paso a Listo).
 async function candidatos(db: D1Database, desde: string, opts: { recordId?: number; anteriores?: boolean }) {
-  const fuera = [...ORDER_PREVIAS, ORDER_ANULADO, ORDER_ENTREGADO];
+  const fuera = [ORDER_ANULADO, ORDER_ENTREGADO];
   return (await db.prepare(`SELECT * FROM (SELECT p.task_id, p.record_id, p.npdv, p.asignados,
         COALESCE(NULLIF(p.unidad, ''), upper(json_extract(r.props, '$.unidad_de_negocio'))) AS unidad,
-        COALESCE((SELECT MAX(c.changed_at) FROM changes c WHERE c.record_id = r.id AND c.prop = 'hs_pipeline_stage' AND c.new_value = ?1), r.created_at) AS listo_desde
+        MAX(r.created_at, COALESCE((SELECT MAX(c.changed_at) FROM changes c WHERE c.record_id = r.id AND c.prop = 'hs_pipeline_stage' AND c.new_value = ?1), '')) AS listo_desde
       FROM produccion p JOIN records r ON r.id = p.record_id AND r.archived = 0 AND r.object_type = 'order'
       WHERE p.es_pdv = 1 AND (?3 IS NULL OR p.record_id = ?3)
         AND COALESCE(json_extract(r.props, '$.hs_pipeline_stage'), '') != '' AND json_extract(r.props, '$.hs_pipeline_stage') NOT IN (SELECT value FROM json_each(?2))
@@ -119,7 +121,7 @@ export async function asignarAlListo(env: Env, opts: { recordId?: number; anteri
 }
 
 // Lo que muestra Configuración y el conector: la configuración, quiénes pueden ser responsables, los PDV que ya pasaron
-// por Listo y siguen sin nadie (los de antes, para completar a mano) y las últimas asignaciones automáticas.
+// abiertos y siguen sin nadie (los de antes, para completar a mano) y las últimas asignaciones automáticas.
 export async function estadoAsignar(db: D1Database) {
   const cfg = await asignarConfig(db);
   const gente = await responsables(db);

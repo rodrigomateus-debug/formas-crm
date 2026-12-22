@@ -59,7 +59,11 @@ export function grupoDe(clave: string) {
 
 export async function leerPrefMenu(db: D1Database, userId: number): Promise<PrefMenu> {
   const r = await db.prepare('SELECT config FROM menu_usuario WHERE user_id = ?').bind(userId).first<{ config: string }>();
-  try { const o = JSON.parse(r?.config ?? '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o as PrefMenu : {}; } catch { return {}; }
+  return prefMenuDe(r?.config);
+}
+
+export function prefMenuDe(config?: string | null): PrefMenu {
+  try { const o = JSON.parse(config ?? '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o as PrefMenu : {}; } catch { return {}; }
 }
 
 // Las secciones de un grupo que ve ese usuario, en su orden (las que no ordenó, al final, como vienen) y si las ocultó.

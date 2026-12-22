@@ -1,3 +1,4 @@
+import { coordinarLecturas } from './lecturas';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { ETAPA_ANTICIPO, nombreEtapaPedido } from './etapasPedido';
 
@@ -159,9 +160,8 @@ export function verComo(id: number | null) {
 // Base ocupada (429 con `reintentar`, sobrecarga.ts): D1 atiende una consulta por vez y, si una tarda unos segundos, rechaza
 // las que se le juntan. Pasa en segundos (07/12/2026: «No se pudo abrir el CRM: La base del CRM está con mucha carga»), así
 // que las lecturas (GET) se reintentan solas, esperando cada vez más, con un aviso chico abajo, en vez de mostrar el error.
-const ESPERAS_OCUPADA = [1500, 3000, 6000, 12000];   // unos 22 segundos en total
 const avisarOcupada = (ocupada: boolean) => window.dispatchEvent(new CustomEvent('crm:base-ocupada', { detail: ocupada }));
-let reintentando = 0;
+let fondoDesde = 0;
 const esOcupada = (e: unknown) => !!(e as Error & { data?: { reintentar?: boolean } }).data?.reintentar;
 const conAzar = (ms: number) => new Promise((r) => setTimeout(r, ms * (0.75 + Math.random() / 2)));
 // Son consultas con cuerpo. No llevan clave de cambio ni persisten datos de vistas previas o contactos.
@@ -175,21 +175,18 @@ export function contarSegmentos(ids: number[], signal: AbortSignal) {
 export async function http<T = any>(method: string, path: string, body?: unknown, extra: Record<string, string> = {}): Promise<T> {
   if (consultaMarketing(method, path)) return httpUnaVez<T>(method, path, body, extra);
   if (method !== 'GET') return guardar<T>(method, path, body, extra);
-  for (let i = 0; ; i++) {
-    try {
-      const r = await httpUnaVez<T>(method, path, body, extra);
-      if (i > 0 && --reintentando === 0) avisarOcupada(false);
-      return r;
-    } catch (e) {
-      if (!esOcupada(e) || i >= ESPERAS_OCUPADA.length) {
-        if (i > 0 && --reintentando === 0) avisarOcupada(false);
-        throw e;
-      }
-      if (i === 0 && reintentando++ === 0) avisarOcupada(true);
-      // Con algo de azar, para que las pantallas abiertas no vuelvan todas juntas.
-      await conAzar(ESPERAS_OCUPADA[i]);
-    }
-  }
+  // Nunca compartir una lectura anterior a un guardado, ni entre dos sesiones de «Ver como».
+  const clave = JSON.stringify([path, extra, verComoId(), cambiosGuardados]);
+  return lecturas.leer(clave, () => httpUnaVez<T>(method, path, body, extra));
+}
+
+const lecturas = coordinarLecturas(esOcupada, avisarOcupada, conAzar);
+
+// Los refrescos automáticos conservan el último dato y esperan a su próximo turno.
+// Una lectura de fondo no debe poner a toda la pantalla a reintentar.
+export async function leerDeFondo<T>(path: string) {
+  if (document.hidden || lecturas.esperando() || guardando || Date.now() < fondoDesde) throw new Error('Actualización pendiente');
+  return httpUnaVez<T>('GET', path);
 }
 
 // ---------- Fila de cambios: guardar aunque la base esté ocupada ----------
@@ -320,6 +317,10 @@ async function httpUnaVez<T = any>(method: string, path: string, body?: unknown,
     err.data = { ...data, cancelado: true };
     throw err;
   }
+  if (res.status === 429 && data?.reintentar) {
+    const segundos = Number(res.headers.get('retry-after')) || 60;
+    fondoDesde = Math.max(fondoDesde, Date.now() + segundos * 1000);
+  }
   if (!res.ok) {
     const err = new Error(data?.error ?? `Error ${res.status}`) as Error & { data?: any };
     err.data = data;
@@ -334,15 +335,14 @@ async function httpUnaVez<T = any>(method: string, path: string, body?: unknown,
 let cambiosGuardados = 0;
 export const versionCambios = () => cambiosGuardados;
 export async function leerContador(path: string) {
-  if (reintentando || guardando) throw new Error('Contador pendiente');
-  const r = await httpUnaVez<{ total?: number; me_toca?: number }>('GET', path);
+  const r = await leerDeFondo<{ total?: number; me_toca?: number }>(path);
   return r.me_toca ?? r.total ?? 0;
 }
 
 // Rellenar la caché geográfica es una tarea automática. No dejarla en la fila de cambios del usuario
 // ni volver a pedirla en otras pantallas si D1 o el servicio del mapa no responden.
 export function ubicarDestinosDeFondo() {
-  if (reintentando || guardando) return;
+  if (lecturas.esperando() || guardando || Date.now() < fondoDesde) return;
   return httpUnaVez<{ pendientes: number }>('POST', '/recorridos/libreta/mapa');
 }
 

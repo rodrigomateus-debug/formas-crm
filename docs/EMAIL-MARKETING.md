@@ -96,15 +96,21 @@ quien nunca nos dio el mail):
 - Con todos los temas. En el historial, origen `automatico` y sin persona.
 - **No toca** a quien ya tiene un estado guardado: a quien le sacaron el permiso, lo pausaron o ya lo tenía, no se le vuelve
   a dar. Tampoco a la supresión ni a los de Formas. Un mail mal escrito queda «sin permiso».
-- Corre solo, en el cron de marketing, una vez por hora (en la primera corrida de cada hora), hasta 300 contactos por
-  vez en tandas de 50, liviano para no cargar D1 (si la base está sobrecargada, sigue la hora siguiente). Lo que ya está
-  entra en unas horas; los contactos nuevos que cumplen, en la hora siguiente. Un administrador puede correrlo ya (hasta 1.000).
+- Una vez por hora empieza la revisión automática de hasta 300 contactos candidatos. Cada paso examina como máximo
+  1.000 contactos con correo, en orden de id, aunque ninguno cumpla las condiciones. Cada tanda guarda hasta 50 estados,
+  sus historiales y el avance en una transacción. Vuelve a comprobar el mail, las bajas y los permisos al guardar.
+- Después de los envíos, el cron de Marketing continúa donde quedó. Hace una pausa si D1 está ocupada, si un paso tarda
+  400 ms, si ya pasaron 2 segundos o si completó 12 pasos. Puede seguir cinco minutos después. Al agotar el cupo sigue
+  la hora siguiente. Al terminar la vuelta vuelve a revisar desde el principio en la próxima hora para detectar compras
+  y conversaciones nuevas de contactos viejos. El avance queda en `settings.mk_permiso_avance`.
+- Un administrador puede correr la revisión en el momento desde la pantalla o el conector (hasta 1.000 candidatos).
+  Esa acción recorre desde el principio sin modificar el avance automático.
 - Se ve arriba de Marketing → Supresión. Lo prende o apaga un administrador (`settings.mk_permiso_auto`, queda en
   `mk_config_cambios`); apagado, los que ya tienen permiso lo conservan.
 - El pie legal suma el «por qué le llega» de la base nueva: «estuviste en contacto con nuestro equipo comercial».
 
 API: `GET /api/marketing/permiso-por-defecto` (Marketing y Admin), `PUT` con `activo` y `POST …/correr` (Admin). Prueba:
-`test/permiso-defecto.test.mjs`.
+`test/permiso-defecto.test.mjs` y `test/sincronizaciones-carga.test.mjs`.
 
 ## Parte 3: segmentos y listas (`src/worker/segmentos.ts`, `Segmentos.tsx`, migración 0122)
 
@@ -468,6 +474,41 @@ En este orden (el DNS y AWS los hace quien administre el dominio y la cuenta de 
 8. En **Marketing → Envío**: cargar dirección, casilla, región y configuration set, «Consultar la cuenta de SES», y
    «Prender el envío real». Para calentar el subdominio, empezar con un tope por día bajo, con los contactos más
    comprometidos, y subirlo de a poco mientras no haya rebotes ni quejas.
+
+## Parte 7: aperturas y clics (`src/worker/seguimiento.ts`, migración 0197)
+
+Rodrigo eligió el 21/12/2026 medir con el propio Hub (no con el seguimiento de SES, que pasa los links por un dominio de
+Amazon y no separa a los antivirus). En SES siguen apagados Opens y Clicks.
+
+- **Cómo**: cada mail real (no las pruebas ni la vista previa) lleva un píxel de 1×1 (`/d/mk/o/<token>.gif`) y cada link
+  pasa por `/d/mk/l/<token>/<n>/<firma>?u=<destino>` y de ahí al destino, con sus UTM. La firma (HMAC con `MK_SECRET`)
+  ata el destino a ese mail: nadie puede usar el Hub para redirigir a otro lado. La baja y las preferencias no pasan
+  por el contador. La redirección y el píxel contestan siempre: anotar va aparte (`waitUntil`).
+- **Qué cuenta** (`mk_interacciones`, y lo primero en `mk_envios.abierto_at`/`clic_at`): de cada apertura o clic se guarda
+  si fue una «persona», «apple» (Apple Mail baja las imágenes de todos los mails solo: la apertura es estimada) o
+  «escaner» (antivirus, vistas previas y programas: no cuentan). Es escáner: HEAD, programas conocidos por el navegador,
+  un clic en los primeros 10 segundos después de salir o tres links distintos del mismo mail en 5 segundos. Un clic
+  cuenta también como apertura. Una apertura por minuto y por mail.
+- **La llave** «Medir aperturas y clics» (Marketing → Envío): prendida de entrada; la cambia Admin (`mk_config_cambios`).
+  Prendida, el pie del mail dice «Para mejorar lo que te mandamos, registramos si abrís este mail y qué links tocás.»
+  (ley 25.326: la persona sabe qué se registra).
+- **Métricas**: `GET /api/marketing/campanas/:id/metricas` (enviados, entregados, abrieron, abrieron_solo_apple,
+  clickearon, clics, tasa de apertura, CTR sobre entregados, CTOR, rebotes, quejas, bajas, clics por link y por hora) y
+  `GET /api/marketing/campanas/:id/quienes?que=clic|apertura|sin_abrir`. Las ven Marketing y Admin. Llave:
+  `GET`/`PUT /api/marketing/seguimiento`. Conector: `marketing_campana_metricas`, `marketing_campana_quienes` y
+  `marketing_seguimiento` (por `llamarApi`). Prueba: `test/seguimiento-campanas.test.mjs`.
+- **En la ficha** (`CampanaMetricas.tsx`, campañas reales que ya salieron): tablero de resultados, «Cómo fue llegando»
+  (aperturas y clics por hora), «Qué tocaron» (clics por link; WhatsApp se muestra con el texto que deja escrito) y
+  «Quiénes» (clickearon, abrieron, no abrieron) con link al contacto, su comercial, orden por columna y buscador.
+- **Mapa de calor** («Qué tocaron»): el mail como en la vista previa con datos de ejemplo (`GET
+  /api/marketing/campanas/:id/mapa`, catálogos con su link marcado) y, encima, cada link pintado del verde al rojo según
+  sus clics o sus personas, con el número y el %. Los clics se cruzan por destino (`claveLink`: sin UTM; los catálogos
+  por documento), así que un mismo link en dos lugares se pinta igual. Si un link ya no está en el mail, se avisa.
+- **Qué salió de la campaña** (`GET /api/marketing/campanas/:id/que-salio`, conector `marketing_campana_que_salio`): de
+  quienes clickearon, cuántos escribieron por WhatsApp (conversación de Darwin con respuesta del cliente en los 7 días
+  después del clic) y los negocios y pedidos nuevos del contacto o de su empresa en los 30 días, con montos y links. Es lo
+  que pasó después, no prueba que haya sido por el mail. Los pedidos los ve solo Admin (Marketing no ve pedidos ni ventas).
+  Prueba: `test/pantalla-campana-metricas.test.mjs`.
 
 ## Desde Claude (`src/worker/marketingMcp.ts`)
 

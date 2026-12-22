@@ -13,7 +13,7 @@ import type { Ctx, Env, ObjectType, Profile, User } from './env';
 import { assertType, HttpError, now, OBJECT_TYPES, PROFILES } from './env';
 import { imagenDeJson } from './imagenJson';
 import { motivoNoBorra, asegurarPuedeBorrar, esAdminBorra } from './borrarPropios';
-import { requireRole, canWrite, esSuperadmin, firmaCodigo, newToken, sha256 } from './auth';
+import { requireRole, canWrite, esDeFormas, esSuperadmin, firmaCodigo, mailInterno, newToken, sha256, SOLO_MIRA_AFUERA } from './auth';
 import { Meta, catalogoInicio, type Property } from './meta';
 import {
   archiveRecords, buildWhere, createRecord, getRow, mergeRecords, ORDER_ANULADO, restoreRecord, rowToRecord, searchRecords, sqlFor, tagsFor, tagSql, updateRecord,
@@ -3238,6 +3238,7 @@ api.post('/users', async (c) => {
   if (sinMail && !String(b.name ?? '').trim()) throw new HttpError(400, 'Falta el nombre.');
   const email = sinMail ? `deposito.${crypto.randomUUID().slice(0, 8)}@deposito.invalid` : String(b.email ?? '').trim().toLowerCase();
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Falta un mail válido.');
+  if (role !== 'viewer' && !mailInterno(email) && !esDeFormas(c.env, email)) throw new HttpError(400, `${SOLO_MIRA_AFUERA} Elegí ese permiso para ${email}.`);
   const name = String(b.name ?? '').trim() || email;
   const { team_id, extra_teams } = equiposDe(b, { team_id: null, extra_teams: '[]' });
   // Un usuario eliminado con ese mail vuelve (con su historial); uno que ya está no se duplica.
@@ -3346,6 +3347,7 @@ api.patch('/users/:id', async (c) => {
     await c.env.DB.prepare('UPDATE users SET ve_usuarios = ? WHERE id = ?').bind(JSON.stringify(pedidos.filter((n) => existen.has(n))), cur.id).run();
   }
   const { profile, role, perfiles } = profileAndRole(b, { profile: String(cur.profile), role: String(cur.role), perfiles: cur.perfiles == null ? null : String(cur.perfiles) });
+  if (role !== 'viewer' && !mailInterno(String(cur.email)) && !esDeFormas(c.env, String(cur.email))) throw new HttpError(400, `${SOLO_MIRA_AFUERA} ${cur.email} no puede tener otro.`);
   if (cur.role === 'admin' && (role !== 'admin' || b.active === false)) {
     const otros = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1 AND id != ?").bind(cur.id).first<{ n: number }>();
     if (!otros?.n) throw new HttpError(400, 'Es el único administrador activo: primero hacé administrador a otra persona.');

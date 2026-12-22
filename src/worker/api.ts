@@ -116,6 +116,7 @@ import { cambioUnico } from './cambiosUnicos';
 import { limpiarApodo } from './apodo';
 import { configMensajes, contactoDeTarea, guardarConfigMensajes } from './tareaCliente';
 import { escribirA, sumarContactoPrincipal, vincularTarea, vinculosDeTarea } from './tareaVinculos';
+import { guardarSoloHub, soloHubConNombres } from './soloHub';
 
 type App = { Bindings: Env; Variables: { ctx: Ctx } };
 export const api = new Hono<App>();
@@ -2921,6 +2922,23 @@ api.get('/config/pedidos-a-mano', async (c) => {
 api.put('/config/pedidos-a-mano', async (c) => {
   const b = await c.req.json<{ prendida?: unknown }>().catch(() => ({} as { prendida?: unknown }));
   return c.json(await guardarPedidosAMano(c.env.DB, c.get('ctx'), b.prendida));
+});
+
+// Quiénes trabajan solo en el Hub: la carga desde HubSpot no toca lo suyo (soloHub.ts). Solo administradores.
+api.get('/integrations/hubspot-solo-hub', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  return c.json(await soloHubConNombres(c.env.DB));
+});
+api.put('/integrations/hubspot-solo-hub', async (c) => {
+  requireRole(c.get('ctx'), 'admin');
+  const b = await c.req.json<{ usuarios?: unknown }>().catch(() => ({} as { usuarios?: unknown }));
+  if (!Array.isArray(b.usuarios)) throw new HttpError(400, 'Mandá «usuarios» con la lista de ids de usuario del Hub.');
+  const ids = b.usuarios.map(Number);
+  const { results } = await c.env.DB.prepare('SELECT id FROM users WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).all<{ id: number }>();
+  const faltan = ids.filter((id) => !results.some((r) => r.id === id));
+  if (faltan.length) throw new HttpError(400, `No hay usuarios del Hub con estos ids: ${faltan.join(', ')}`);
+  await guardarSoloHub(c.env.DB, ids);
+  return c.json(await soloHubConNombres(c.env.DB));
 });
 
 api.get('/integrations/pedidos', async (c) => {

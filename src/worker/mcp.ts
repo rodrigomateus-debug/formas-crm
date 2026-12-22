@@ -11,6 +11,7 @@ import { limpiarGrupales } from './calendar';
 import { createActivity, getActivity, listTasks, timeline, updateActivity, ACTIVITY_TYPES } from './activities';
 import { applyBundle, type Bundle } from './upsert';
 import { orderProducts } from './productos';
+import { detalleLegible } from './estadoVentas';
 import { comentar, comentarios, resumenTareas } from './tareas';
 import { canSee, visiblePipelineIds } from './pipelines';
 import { buscarConsultas, cargarConversacion, CATALOGO, OCASIONES, pendientesDeRespuesta } from './darwin';
@@ -556,7 +557,7 @@ const TOOLS: Tool[] = [
         negocios_ganados: deals.filter((d) => d.ganado).slice(0, 5),
         pedidos: assoc.order.slice(0, 10).map((o) => ({ id: o.id, name: o.name, estado: o.props.hs_pipeline_stage == null ? null
           : nombreEtapaPedido(o.props.hs_pipeline_stage, orderStage.get(String(o.props.hs_pipeline_stage)) ?? String(o.props.hs_pipeline_stage), [o.props.unidad_de_negocio]),
-          entrega_prometida: o.props.fecha_de_entrega ?? null, entregado_el: o.props.entregado_el ?? null, detalle_produccion: o.props.detalle_produccion ?? null,
+          entrega_prometida: o.props.fecha_de_entrega ?? null, entregado_el: o.props.entregado_el ?? null, detalle_produccion: detalleLegible(o.props.detalle_produccion),
           evento: o.props.tipo_de_pedido === 'EVENTO', factura: o.props.factura_numero ?? null, facturacion: facturacionPedido(o.props), url: link(base, 'order', o.id) })),
         tareas_abiertas: tl.activities.filter((x) => x.type === 'task' && x.status !== 'COMPLETED').map((x) => ({ id: x.id, subject: x.subject, vence: x.due_at, owner_id: x.owner_id })),
         actividad_reciente: tl.activities.filter((x) => x.type !== 'task').map((x) => ({ id: x.id, type: x.type, when: x.occurred_at, direction: x.direction, subject: x.subject, body: x.body.slice(0, 700) })),

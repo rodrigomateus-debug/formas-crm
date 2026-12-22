@@ -5,6 +5,7 @@ import { Budget, OutOfBudget } from './budget';
 import { fechaEntregaDeFinnegans, finnegansPedidoVenta, finnegansProducto, finnegansToken } from './finnegans';
 import { updateRecord } from './records';
 import { articulosDelPdv, articulosLivianos, generalStage, systemCtx, type Articulo } from './clickup';
+import { colorVisible, estadoVisible } from './estadoVentas';
 import { estadosPec, PRODUCCION_TARJETA_SQL, produccionDePedido, type Persona } from './produccion';
 import { clavePedido } from './totales';
 import { HttpError } from './env';
@@ -347,6 +348,11 @@ export async function orderProducts(env: Env, recordId: number, props: Record<st
     });
   }
   // Los talles de cada producto juntos (donde va el primero), en el orden de los talles; y el nombre del producto sin el talle.
+  // Lo que Producción no movió se ve con el estado del pedido en ventas, como en la pantalla Producción (estadoVentas.ts).
+  for (const it of items) if (it.status) {
+    const e = estadoVisible(it.status, props.hs_pipeline_stage as string | null, props.unidad_de_negocio as string | null);
+    if (e !== it.status) { it.status = e; it.status_color = colorVisible(e, estados); }
+  }
   const pos = new Map<string, number>();
   items.forEach((it, i) => { if (it.grupo && !pos.has(it.grupo)) pos.set(it.grupo, i); });
   const ordenados = items.map((it, i) => ({ it, i })).sort((a, b) => (a.it.grupo ? pos.get(a.it.grupo)! : a.i) - (b.it.grupo ? pos.get(b.it.grupo)! : b.i)

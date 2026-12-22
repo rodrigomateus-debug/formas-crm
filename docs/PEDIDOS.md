@@ -9,7 +9,7 @@ producción (de «Pedido confirmado» a «Listo para producción», pasando si h
 **Finnegans solo se lee. De ClickUp se lee todo y se escriben tres cosas, más lo que edita producción desde la pestaña Producción** ([PRODUCCION.md](PRODUCCION.md): estado, asignados, proveedor, impresor y fechas de cada artículo, en las unidades que se trabajan desde el CRM). La primera (pedido de Rodrigo del 4/11/2026): cuando la
 vendedora pasa el pedido a «Listo para producción» desde «Pedido confirmado», «$ Pendiente de Anticipo» o «Pendiente Boceto
 Digital» (en la pantalla, en masa o desde Claude), el PDV y
-sus artículos que siguen en «ingreso de pedido» pasan a «pdv» en ClickUp. Lo que ya avanzó no se toca. El pedido queda en
+sus artículos que siguen en «ingreso de pedido» pasan a «pdv» en ClickUp (en las pantallas, «Listo para producción»: ver PRODUCCION.md). Lo que ya avanzó no se toca. El pedido queda en
 la cola `clickup_salida` y sale enseguida; si ClickUp falla, se reintenta cada 10 minutos (hasta 6 veces). Con token de
 administrador, `GET /hooks/clickup/salida` muestra lo último que se mandó y si hubo errores. Los cambios en ClickUp
 quedan a nombre del dueño del token `CLICKUP_TOKEN`. La segunda (pedido de Rodrigo del 6/11/2026): el boceto aprobado de un producto se adjunta a la subtarea de ese

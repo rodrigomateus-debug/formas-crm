@@ -1,3 +1,4 @@
+import { estadoVisible } from './estadoVentas';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { canWrite } from './auth';
@@ -240,7 +241,10 @@ export async function articulosDePedido(db: D1Database, ctx: Ctx, recordId: numb
       WHERE a.record_id = ?1 AND a.es_pdv = 0 AND a.estado NOT IN ('anulado', 'anulada', 'cancelado')
         AND NOT EXISTS (SELECT 1 FROM produccion pk WHERE pk.kit_task = a.task_id)
       ORDER BY a.orden, a.nombre`).bind(recordId).all<{ task_id: string; nombre: string; codigo: string | null; cantidad: number | null; estado: string; talle: string | null; proveedor: string | null; impresor: string | null }>();
-  if (results.length) return { pedido: { id: rec.id, nombre: rec.name }, fuente: 'produccion', articulos: results };
+  if (results.length) {
+    const props = JSON.parse(rec.props) as { hs_pipeline_stage?: string; unidad_de_negocio?: string };
+    return { pedido: { id: rec.id, nombre: rec.name }, fuente: 'produccion', articulos: results.map((a) => ({ ...a, estado: estadoVisible(a.estado, props.hs_pipeline_stage, props.unidad_de_negocio) })) };
+  }
   // Sin Producción (todavía no se armó el PDV): los renglones del pedido de Finnegans.
   const li = await db.prepare(`SELECT id, code AS codigo, COALESCE(name, description) AS nombre, quantity AS cantidad FROM line_items WHERE record_id = ? ORDER BY position`)
     .bind(recordId).all<{ id: number; codigo: string | null; nombre: string | null; cantidad: number | null }>();

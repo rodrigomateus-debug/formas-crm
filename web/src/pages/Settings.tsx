@@ -964,7 +964,7 @@ function ProduccionAsignar() {
   return (
     <div className="panel"><div className="panel-head"><h2>Producción: responsable automático</h2></div>
       <div className="panel-body stack small">
-        <p style={{ margin: 0 }}>Apenas el PDV de un pedido entra a Producción («Ingreso de pedido»), queda asignado solo a esta persona (y sus productos sin nadie). Pasa una vez por PDV: si después lo reasignan o le sacan la asignación, queda así. Si el PDV ya tenía a alguien, no se toca.</p>
+        <p style={{ margin: 0 }}>Apenas el PDV de un pedido entra a Producción, queda asignado solo a esta persona (y sus productos sin nadie). Pasa una vez por PDV: si después lo reasignan o le sacan la asignación, queda así. Si el PDV ya tenía a alguien, no se toca.</p>
         {est.error && <span className="muted">{est.error}</span>}
         {d && <div className="stack" style={{ gap: 6 }}>{UNIDADES_ASIGNAR.map(([u, l]) => (
           <label key={u} className="row" style={{ gap: 8 }}><span style={{ width: 120 }}>{l}</span>

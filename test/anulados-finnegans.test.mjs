@@ -113,7 +113,7 @@ test('el aviso de Finnegans anula el pedido con sus artículos, avisa, y Producc
   // Un administrador lo desanula: los artículos vuelven a como estaban y se pueden editar.
   assert.equal((await call('PATCH', `/records/order/${p.id}`, { props: { hs_pipeline_stage: STAGE.produccion } })).status, 200);
   x = await hasta(async () => { const v = await pdvDe(N); return v.articulos.every((a) => a.estado !== 'anulado') && v; });
-  assert.deepEqual(x.articulos.map((a) => a.estado).sort(), ['ingreso de pedido', 'pedido al proveedor']);
+  assert.deepEqual(x.articulos.map((a) => a.estado).sort(), ['listo para producción', 'pedido al proveedor']);
   assert.equal((await estado(pdv.articulos[1].task_id, 'pedido al proveedor')).status, 200);
   // Y el control no lo vuelve a anular solo, aunque en Finnegans siga anulado.
   const c = await pedir('', 'POST', '/hooks/pedidos/totales', { totales: { 'PEDVTAFP - 1': 1 }, rango: { desde: HOY, hasta: HOY } }, auth);

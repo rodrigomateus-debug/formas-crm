@@ -14,6 +14,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { adjunto, conversacion, escribir, marcarLeido, subirAdjunto } from './conversacion';
 import { esDia, guardarBultos, hoyBsAs, marcarHecho, vistaCronograma, type Movimiento, type Tipo } from './cronograma';
+import { estadoVisible } from './estadoVentas';
 import { bultosDePdvs, type TotalBultos } from './produccion';
 import { esDeposito, tienePerfil } from './alcance';
 import type { Bultos } from '../../web/src/bultos';
@@ -249,8 +250,9 @@ export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise
   const pdv = String(q ?? '').replace(/\D/g, '');
   if (pdv.length < 3 || pdv.length > 8) throw new HttpError(400, 'Escribí el número de PDV.');
   const hoy = hoyBsAs();
-  const cab = await db.prepare(`SELECT task_id, cliente, estado FROM produccion WHERE es_pdv = 1 AND npdv = ? ORDER BY actualizado DESC LIMIT 1`).bind(pdv)
-    .first<{ task_id: string; cliente: string | null; estado: string }>();
+  const cab = await db.prepare(`SELECT p.task_id, p.cliente, p.estado, p.unidad, json_extract(r.props, '$.hs_pipeline_stage') AS etapa
+      FROM produccion p LEFT JOIN records r ON r.id = p.record_id WHERE p.es_pdv = 1 AND p.npdv = ? ORDER BY p.actualizado DESC LIMIT 1`).bind(pdv)
+    .first<{ task_id: string; cliente: string | null; estado: string; unidad: string | null; etapa: string | null }>();
   if (!cab) return { pdv, encontrado: false, cliente: null, estado: null, hoy, tarjetas: [], bultos: null, sin_fecha: [] };
   const filas = (await db.prepare(`SELECT nombre, cantidad, estado, entrega_real, ingreso_proveedor, retiro_proveedor, egreso_impresor, retiro_impresor, ingreso_impresor
       FROM produccion WHERE pdv_task = ? AND es_pdv = 0 AND estado NOT IN ('anulado', 'anulada', 'cancelado')`).bind(cab.task_id)
@@ -260,7 +262,7 @@ export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise
   const fechasDe = (f: typeof filas[number]) => [f.entrega_real ?? pdvEntrega, f.ingreso_proveedor, f.retiro_proveedor, f.egreso_impresor, f.retiro_impresor, f.ingreso_impresor]
     .map((x) => (x ?? '').slice(0, 10)).filter(esDia);
   const fechas = filas.flatMap(fechasDe).sort();
-  const sin_fecha = filas.filter((f) => !fechasDe(f).length).map((f) => ({ nombre: f.nombre, cantidad: f.cantidad, estado: f.estado }));
+  const sin_fecha = filas.filter((f) => !fechasDe(f).length).map((f) => ({ nombre: f.nombre, cantidad: f.cantidad, estado: estadoVisible(f.estado, cab.etapa, cab.unidad) }));
   let tarjetas: TarjetaDeposito[] = [];
   if (fechas.length) {
     const hasta = fechas.at(-1)!;
@@ -270,7 +272,7 @@ export async function buscarPdv(db: D1Database, user: User, q: unknown): Promise
     await Promise.all([conChat(db, user, tarjetas), conControl(db, tarjetas), conPersonas(db, tarjetas), conRenglones(db, tarjetas), conBocetos(db, tarjetas)]);
   }
   const bultos = (await bultosDePdvs(db, [cab.task_id])).get(cab.task_id) ?? null;
-  return { pdv, encontrado: true, cliente: cab.cliente, estado: cab.estado, hoy, tarjetas, bultos, sin_fecha };
+  return { pdv, encontrado: true, cliente: cab.cliente, estado: estadoVisible(cab.estado, cab.etapa, cab.unidad), hoy, tarjetas, bultos, sin_fecha };
 }
 
 // Lo que la mesa ya terminó: hecho, o con todos sus productos controlados.

@@ -6,6 +6,7 @@ import { HttpError, now } from './env';
 import { Budget } from './budget';
 import { norm } from './clickup';
 import { despachos, juntarExpresos } from './despachos';
+import { estadoVisible } from './estadoVentas';
 import { CERRADOS, ESTADOS_PEC, bultosDePdvs, claveProveedor, editarProduccion, estadosPec, fotosConPropias, lista, refrescarPdv, type FilaDb, type TotalBultos } from './produccion';
 import { finnegansPedidoVenta, finnegansToken } from './finnegans';
 import { ORDER_ANTICIPO, updateRecord } from './records';
@@ -172,7 +173,7 @@ const pos = (estado: string) => POS.get(estado) ?? -1;
 const EN_DEPOSITO = pos('en control de depósito'), DE_VUELTA = pos('articulo con logo');
 const LISTOS_DESP = ['listo para entergar', 'listo para entregar', 'parcial entregado', 'entregados'];
 const plata = (n: number) => `$ ${Math.round(n).toLocaleString('es-AR')}`;
-type FilaDesp = FilaDb & { etapa?: string | null; saldo?: number | string | null; total?: number | string | null; cobrado?: number | string | null; remito_fin?: string | null; owner_id?: number | null };
+type FilaDesp = FilaDb & { etapa?: string | null; pdv_unidad?: string | null; saldo?: number | string | null; total?: number | string | null; cobrado?: number | string | null; remito_fin?: string | null; owner_id?: number | null };
 type Check = Despacho['checks'][number];
 
 // El pago de un pedido, como en Pedidos (cobroPedido): no pagó nada, pagó una parte (lo cobrado de sus facturas pasa el 1 % de lo
@@ -216,7 +217,7 @@ export function despachoDe(f: FilaDesp, tipo: Tipo, fecha: string, hecho: boolea
   const listo = LISTOS_DESP.includes(f.estado);
   const noVino = !listo && (noVinoProv || noVinoImp);
   const checks: Check[] = [
-    listo ? { k: 'prod', v: 'ok' } : { k: 'prod', v: 'no', t: f.estado },
+    listo ? { k: 'prod', v: 'ok' } : { k: 'prod', v: 'no', t: estadoVisible(f.estado, f.etapa, f.pdv_unidad ?? f.unidad) },
     noVino ? { k: 'dep', v: 'no', t: noVinoProv ? 'No llegó del proveedor' : 'No volvió del impresor' } : { k: 'dep', v: 'ok' },
     pago,
     f.remito_fin ? { k: 'remito', v: 'ok', t: String(f.remito_fin) } : { k: 'remito', v: 'pend' },

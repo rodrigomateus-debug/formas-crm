@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { saludoDe, http, qs, useMeta, useToast, useDebounced, Icon, Cargando, formatValue, recordUrl, userOf, type Activity } from '../lib';
-import { Avatar, EstadoClickup, EtapaPedido, nombreEstado } from '../components';
+import { Avatar, EstadoClickup, EtapaPedido, nombreEstado, seElige } from '../components';
 import { CARRILES, lindo, type Vista as VistaCrono } from '../pages/Cronograma';
 import { hoyIso } from '../pages/Recorridos';
 import { useNoLeidas } from '../pages/Conversacion';
@@ -34,7 +34,7 @@ interface Pdv extends Articulo {
 }
 interface Persona { clickup_id: number; nombre: string; user_id: number | null; foto: string | null; produccion?: number }
 interface Opcion { campo: 'proveedor' | 'impresor'; option_id: string; nombre: string; company_id: number | null; empresa: string | null }
-interface Estado { status: string; color: string; type: string }
+interface Estado { status: string; color: string; type: string; de_ventas?: true }
 interface Vista { pdvs: Pdv[]; personas: Persona[]; opciones: Opcion[]; estados: Estado[]; puede_editar: boolean; config?: { replica_clickup?: boolean } }
 type CrearOpcion = (campo: 'proveedor' | 'impresor', nombre: string, companyId?: number) => Promise<string | null>;
 type Campo = 'estado' | 'asignados' | 'entrega_real' | 'ingreso_proveedor' | 'retiro_proveedor' | 'egreso_impresor' | 'retiro_impresor' | 'ingreso_impresor' | 'proveedor' | 'impresor';
@@ -474,13 +474,15 @@ function HojaArticulo({ a, v, ed, puedeAsignar, editar, onClose, talles, onTalle
   if (sub && typeof sub === 'object' && 'opcion' in sub) return <HojaOpcion v={v} campo={sub.opcion} valor={a[sub.opcion]} onClose={() => setSub(null)} onElegir={(x) => editar(sub.opcion, x)} crear={crearOpcion} />;
   if (sub === 'asignados') return <HojaAsignados v={v} ids={a.asignados} onClose={() => setSub(null)} onCambio={(ids) => editar('asignados', ids, 'Reasignado en ClickUp')} />;
   const conocido = v.estados.some((x) => x.status === a.estado);
+  // Lo que espera a ventas se ve arriba, pero no se elige (como el desplegable de la pantalla).
+  const espera = !!v.estados.find((x) => x.status === a.estado)?.de_ventas;
   return (
     <Hoja titulo={a.nombre} onClose={onClose}>
       <div className="m-form">
         {talles && talles.length > 0 && <small className="muted">{talles.length} talles ({talles.map((t) => t.talle).join(', ')}): lo que elijas acá va a todos.</small>}
         <div className="field">Estado
           <div className="m-estados" role="radiogroup" aria-label="Estado">
-            {[...v.estados, ...(conocido ? [] : [{ status: a.estado, color: '', type: '' }])].map((e) => (
+            {[...v.estados.filter((e) => e.status === a.estado || seElige(e, espera)), ...(conocido ? [] : [{ status: a.estado, color: '', type: '' }])].map((e) => (
               <button key={e.status} type="button" role="radio" aria-checked={a.estado === e.status} disabled={!ed} className={`m-estado${a.estado === e.status ? ' on' : ''}`}
                 onClick={() => a.estado !== e.status && editar('estado', e.status, `Pasó a «${nombreEstado(e.status)}» en ClickUp`)}>
                 <EstadoClickup estado={e.status} color={e.color} />{a.estado === e.status && <Icon name="check" size={16} />}

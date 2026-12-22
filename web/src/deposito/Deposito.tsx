@@ -6,7 +6,7 @@ import { useInstalar } from '../instalar';
 import { MEDIDAS, textoBultos, textoTotalPdv, totalBultos, type Bultos, type TotalBultosPdv } from '../bultos';
 import { BotonCerrar } from '../botones';
 import { VistaPdf } from '../pages/Bocetos';
-import { Avatar } from '../components';
+import { Avatar, nombreEstado } from '../components';
 import './deposito.css';
 
 // «Hoy en el depósito» (perfil Depósito, pedido de Rodrigo del 15/12/2026; src/worker/deposito.ts, docs/DEPOSITO.md). La única
@@ -332,7 +332,7 @@ function PdvEnTodos({ b, abierta, onAbrir }: { b: PdvBuscado; abierta: string | 
       {b.error && <div className="dep-aviso" role="alert">{b.error}</div>}
       {r && !b.cargando && !r.encontrado && <div className="dep-vacio chico">No hay ningún PDV {b.pdv} en Producción.</div>}
       {r && !b.cargando && r.encontrado && <>
-        <p className="dep-pdv-cab">{lindo(r.cliente) || 'Sin cliente'} · {r.estado}</p>
+        <p className="dep-pdv-cab">{lindo(r.cliente) || 'Sin cliente'} · {nombreEstado(r.estado ?? '')}</p>
         {/* El total de bultos del PDV, de todas sus tarjetas (Rodrigo 16/12/2026). */}
         {textoTotalPdv(r.bultos) && <div className="dep-pdv-bultos"><Icon name="box" size={18} /><b>Total del PDV:</b> {textoTotalPdv(r.bultos, true)}</div>}
         {!r.tarjetas.length && !r.sin_fecha.length && <div className="dep-vacio chico">Todavía no tiene nada en el Cronograma.</div>}
@@ -344,7 +344,7 @@ function PdvEnTodos({ b, abierta, onAbrir }: { b: PdvBuscado; abierta: string | 
           </div>
         ))}
         {r.sin_fecha.length > 0 && <div className="dep-nota"><Icon name="calendar" size={16} />
-          <span>Sin fecha todavía: {r.sin_fecha.map((x) => `${x.cantidad != null ? `${num.format(x.cantidad)} ` : ''}${lindo(x.nombre)} (${x.estado})`).join(' · ')}</span></div>}
+          <span>Sin fecha todavía: {r.sin_fecha.map((x) => `${x.cantidad != null ? `${num.format(x.cantidad)} ` : ''}${lindo(x.nombre)} (${nombreEstado(x.estado)})`).join(' · ')}</span></div>}
       </>}
     </div>
   );

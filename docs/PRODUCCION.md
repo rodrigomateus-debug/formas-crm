@@ -168,12 +168,26 @@ Es la misma regla que el estado del pedido (`generalStage` en `clickup.ts`, ver 
 | algunos entregados / todos entregados | Entregado parcial / Entregado |
 | todos anulados (o el PDV anulado) | Anulado |
 
-**Pendiente de anticipo** (pedido de Rodrigo del 19/11/2026). Un estado que no existe en ClickUp: en la vista de
-Producción lo tienen el PDV y los artículos que todavía no arrancaron («ingreso de pedido» o «pdv») de un pedido que
-está en «$ Pendiente de Anticipo», para ver lo que está por entrar y todavía no se pagó. En la lista de estados (y en
-el filtro por estado) va antes de «en espera de confirmación». Sale de la etapa del pedido y no se elige: cuando la
-vendedora pasa el pedido a «Listo para producción», o producción mueve el artículo, vuelve el estado de ClickUp
-(`PENDIENTE_ANTICIPO` y `conAnticipo` en `produccion.ts`).
+**El estado de ventas en lo que no arrancó** (pedido de Ro del 22/12/2026: «¿por qué arrancan en PDV los ítems?»;
+`src/worker/estadoVentas.ts`). Mientras Producción no mueve un producto, se ve con el mismo nombre que el pedido en ventas:
+
+| El pedido está en | El producto se ve | Color |
+|---|---|---|
+| Pedido confirmado | Pedido confirmado | gris: espera a ventas |
+| $ Pendiente de Anticipo | $ Pendiente de Anticipo | gris |
+| Pendiente Boceto Digital | Pendiente Boceto Digital (Corporate: Pendiente de boceto u OC) | gris |
+| Listo para producción | Listo para producción | violeta, con la bandera: lo que Producción tiene que tomar |
+| En producción o después (otros productos ya arrancaron, o este se movió y volvió atrás) | Listo para producción | violeta |
+
+- **Solo cambia lo que se muestra.** En la tabla `produccion` siguen guardados «ingreso de pedido» y «pdv»: de eso dependen
+  «Para avanzar», los avisos, la asignación automática, el pronóstico, el Cronograma y los cambios de Finnegans.
+- **No se eligen** los tres que esperan a ventas (`de_ventas` en la lista de estados): los cambia ventas en el pedido.
+  «Listo para producción» sí, para volver atrás un producto que se movió (se guarda como «pdv»), salvo que el pedido
+  todavía espere a ventas. Vale para el desplegable, el lote, el arrastre en el tablero, el celular y el conector.
+- **Lista, filtro y tablero por estado del producto:** primero los de ventas, después los de Producción. Las vistas
+  guardadas con los nombres viejos se leen con los nuevos (`alDia` en `ProduccionFiltros.tsx`).
+- También se ve así en los productos del pedido, la ficha del proveedor, Depósito, el Cronograma y las no conformidades.
+- Lo ven los mismos perfiles que ya veían cada pantalla. Prueba: `test/pantalla-estado-ventas.test.mjs`.
 
 Al lado, cuántos artículos están listos («2/3»; los anulados no cuentan). Cuando producción cambia el estado de un
 artículo desde el CRM, el CRM relee el PDV y el pedido cambia de etapa en el momento, sin esperar la sincronización.

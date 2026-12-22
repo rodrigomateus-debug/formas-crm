@@ -1,4 +1,4 @@
-import { ownersOfUnitsSql, UNIDADES } from './records';
+import { ownersOfUnitsSql, UNIDADES, type RecordRow } from './records';
 import { actividadVisibleSql, mailVisibleSql, restringido, visibleSql } from './alcance';
 import { avisarAsignacion } from './avisos';
 import type { Ctx, User } from './env';
@@ -211,8 +211,13 @@ export async function updateActivity(db: D1Database, ctx: Ctx, id: number, input
 // Línea de tiempo de un registro. En empresas y negocios suma la actividad de los contactos asociados
 // (y en empresas, la de sus negocios), que es lo que el equipo espera ver en la ficha.
 // `user`: quien mira; en el perfil Ventas, lo que se suma de los contactos y negocios asociados es solo de los que ve (alcance.ts).
-export async function timeline(db: D1Database, recordId: number, opts: { types?: string[]; rollup?: boolean; limit?: number; before?: string; hiddenPipelines?: string[]; q?: string; owner?: number; user?: User } = {}) {
-  const rec = await db.prepare('SELECT object_type FROM records WHERE id = ?').bind(recordId).first<{ object_type: string }>();
+export async function timeline(db: D1Database, registro: number | Pick<RecordRow, 'id' | 'object_type'>, opts: { types?: string[]; rollup?: boolean; limit?: number; before?: string; hiddenPipelines?: string[]; q?: string; owner?: number; user?: User } = {}) {
+  // Reutilizar el tipo leído de la base por quien ya abrió la ficha. Si solo tenemos el id,
+  // consultarlo aquí. Las asociaciones y los correos siempre se filtran para el usuario actual.
+  const recordId = typeof registro === 'number' ? registro : registro.id;
+  const rec = typeof registro === 'number'
+    ? await db.prepare('SELECT object_type FROM records WHERE id = ?').bind(recordId).first<{ object_type: string }>()
+    : registro;
   if (!rec) throw new HttpError(404, `No existe el registro ${recordId}.`);
   const rollup = opts.rollup !== false && rec.object_type !== 'contact';
   const scope = rollup

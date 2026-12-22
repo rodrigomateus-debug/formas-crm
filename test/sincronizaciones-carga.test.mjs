@@ -58,6 +58,95 @@ function base(t, omitir) {
   return { sql, DB, consultas, avance, cantidad };
 }
 
+test('Negocios lee una vez la ficha y sus etapas, y vuelve a controlar el acceso en cada apertura', async (t) => {
+  const { DB, sql, consultas } = base(t);
+  const { llamarApi } = await vite.ssrLoadModule('/src/worker/mcpPuente.ts');
+  const { seedConfig } = await vite.ssrLoadModule('/src/worker/seed.ts');
+  await seedConfig(DB);
+  const etapa = sql.prepare("SELECT id FROM stages WHERE pipeline_id='default' AND is_closed=0 LIMIT 1").get().id;
+  sql.exec("INSERT INTO users(id,email,name) VALUES (1,'uno@example.test','Uno'), (2,'dos@example.test','Dos')");
+  sql.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<100)
+    INSERT INTO records(id,object_type,name,pipeline_id,stage_id,owner_id,props)
+    SELECT i,'deal','Negocio '||i,'default',?,1,? FROM n`).run(etapa, JSON.stringify({ origen: 'Networking', pipeline: 'default', dealstage: etapa }));
+  const etiqueta = sql.prepare("SELECT id FROM tags WHERE name='NETWORKING'").get().id;
+  const uno = { id: 1, role: 'member', profile: 'comercial' }, dos = { ...uno, id: 2 };
+  const abrir = (ruta, user = uno) => {
+    consultas.length = 0;
+    return llamarApi({ DB }, { user, source: 'crm' }, undefined, 'GET', ruta);
+  };
+  function lecturas(ficha, etiquetas) {
+    const veces = (sql) => consultas.filter((q) => q.includes(sql)).length;
+    assert.equal(veces('SELECT * FROM records WHERE id = ?'), ficha);
+    assert.equal(veces('SELECT object_type FROM records WHERE id = ?'), 0);
+    assert.equal(veces('FROM pipelines WHERE archived'), 1);
+    assert.equal(veces('FROM stages WHERE archived'), 1);
+    assert.equal(veces('FROM tags ORDER BY'), etiquetas);
+    assert.equal(veces(' AS marcas'), etiquetas);
+  }
+  assert.deepEqual((await abrir('/records/deal/1')).record.tags, [etiqueta]);
+  lecturas(1, 1);
+  const lista = await abrir('/records/deal');
+  assert.equal(lista.total, 100);
+  assert.equal(lista.results.length, 50);
+  for (const r of lista.results) assert.deepEqual(r.tags, [etiqueta]);
+  lecturas(0, 1);
+  const plan = sql.prepare('EXPLAIN QUERY PLAN ' + consultas.find((q) => q.includes(' AS marcas'))).all();
+  assert.ok(plan.some((p) => p.detail.includes('SEARCH r USING INTEGER PRIMARY KEY')));
+  const filtro = encodeURIComponent(JSON.stringify([{ prop: '__tag', op: 'eq', value: etiqueta }]));
+  const tablero = await abrir('/board?pipeline=default&filters=' + filtro);
+  const columna = tablero.columns.find((col) => col.stage.id === etapa);
+  assert.equal(columna.total, 100);
+  assert.equal(columna.deals.length, 50);
+  assert.deepEqual(columna.deals[0].tags, [etiqueta]);
+  lecturas(0, 1);
+  const mas = await abrir('/board?pipeline=default&stage=' + etapa + '&offset=50');
+  assert.equal(mas.deals.length, 50);
+  assert.deepEqual(mas.deals[0].tags, [etiqueta]);
+  lecturas(0, 1);
+  await abrir('/records/deal/1/timeline');
+  lecturas(1, 0);
+
+  await assert.rejects(abrir('/records/company/1'), { status: 404 });
+  await assert.rejects(abrir('/records/deal/1', dos), { status: 403 });
+  uno.pipelines = '[]';
+  await assert.rejects(abrir('/records/deal/1/timeline'), { status: 403 });
+  delete uno.pipelines;
+  sql.exec('UPDATE records SET owner_id = 2 WHERE id = 1');
+  await assert.rejects(abrir('/records/deal/1'), { status: 403 });
+  await assert.rejects(abrir('/records/deal/1/timeline'), { status: 403 });
+  assert.equal((await abrir('/records/deal/1', dos)).record.id, 1);
+});
+
+test('Las etiquetas mantienen el orden y el usuario al repartir muchas reglas y parámetros entre consultas', async (t) => {
+  const { DB, sql, consultas } = base(t);
+  const { tagsFor } = await vite.ssrLoadModule('/src/worker/records.ts');
+  sql.exec(`DELETE FROM tags;
+    INSERT INTO users(id,email,name) VALUES (1,'uno@example.test','Uno'), (2,'dos@example.test','Dos');
+    INSERT INTO records(id,object_type,name,owner_id,amount) VALUES
+      (1,'deal','Uno',1,100), (2,'deal','Dos',2,1), (3,'deal','Tres',1,100), (4,'deal','Cuatro',NULL,NULL);`);
+  const insertar = sql.prepare("INSERT INTO tags(id,name,object_type,display_order,rule) VALUES(?,?,'deal',?,?)");
+  function agregar(id, filtro) {
+    insertar.run(id, 'Etiqueta ' + id, -id, JSON.stringify({ groups: [[filtro]] }));
+  }
+  for (let i = 1; i <= 17; i++) agregar(i, { prop: 'amount', op: 'gte', value: i });
+  agregar(18, { prop: 'owner_id', op: 'eq', value: 'me' });
+  agregar(19, { prop: 'owner_id', op: 'in', values: Array.from({ length: 99 }, (_, i) => i + 1) });
+  agregar(20, { prop: '__tag', op: 'eq', value: '1' });
+  const etiquetas = (id, ids) => tagsFor(DB, { user: { id } }, 'deal', ids);
+  assert.equal((await etiquetas(1, [])).size, 0);
+  assert.equal(consultas.length, 0);
+  const primera = await etiquetas(1, [1, 2, 4]);
+  assert.deepEqual(primera.get(1), Array.from({ length: 19 }, (_, i) => 19 - i));
+  assert.deepEqual(primera.get(2), [19, 1]);
+  assert.equal(primera.size, 2);
+  const grupos = consultas.filter((q) => q.includes(' AS marcas'));
+  assert.equal(grupos.length, 3);
+  assert.ok(grupos.every((q) => q.split('?').length - 1 <= 100));
+  const segunda = await etiquetas(2, [1, 2]);
+  assert.ok(!segunda.get(1).includes(18));
+  assert.deepEqual(segunda.get(2), [19, 18, 1]);
+});
+
 function contactos(sql, n, desde) {
   sql.exec(`WITH RECURSIVE numeros(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM numeros WHERE i < ${n})
     INSERT INTO records(id, object_type, email) SELECT i, 'contact', 'prueba' || i || '@example.test' FROM numeros;

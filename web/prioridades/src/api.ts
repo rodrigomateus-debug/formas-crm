@@ -18,7 +18,7 @@ export interface BloquePlata {
   hoy: { monto: number; n: number }; semana_pasada_dia: { monto: number; n: number };
   mes: { venta: number; pedidos: number; ticket: number | null; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; ritmo: number | null };
   semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
-  anio: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; meses_con_objetivo: number };
+  anio?: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; meses_con_objetivo: number };
   cobrar?: Montos; facturar: Montos;
   por_cerrar?: { total: number; n: number; negocios: Array<{ id: number; nombre: string; monto: number; etapa: string | null; link: string }> };
   vendedoras?: Array<{ id: number | null; nombre: string; venta: number; pedidos: number; objetivo?: number | null; exigible?: number | null; estado?: 'verde' | 'amarillo' | 'rojo' | null }>;
@@ -35,7 +35,7 @@ export interface Plata {
     hoy: { monto: number; n: number }; semana_pasada_dia: { monto: number; n: number };
     mes: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; venta_con_objetivo: number; sin_objetivo: string[]; ritmo: number | null };
     semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
-    anio: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; venta_con_objetivo: number; sin_objetivo: string[] };
+    anio?: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; venta_con_objetivo: number; sin_objetivo: string[] };
     cobrar: { total: number; n: number }; facturar: { total: number; n: number };
     comparar?: Comparar;
   };

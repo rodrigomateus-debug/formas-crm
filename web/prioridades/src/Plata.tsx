@@ -197,9 +197,9 @@ export function PlataVista({ destino, lectura }: { destino: HTMLDivElement | nul
           <div className="fila total-fila"><span>Total</span>{N(t.mes.venta)}</div>
           {t.mes.ritmo != null && <p className="detalle">A este ritmo, el mes cierra en ≈ {N(t.mes.ritmo, 'chico')}.</p>}
         </section>
-        <section className="panel item" aria-label={`${anioTxt} por unidad`}>
+        {t.anio && <section className="panel item" aria-label={`${anioTxt} por unidad`}>
           <div className="fila"><span className="rotulo">{anioTxt} a hoy por unidad</span><span className="rotulo">▏ dónde tendría que ir hoy</span></div>
-          {p.unidades.map((u) => (
+          {p.unidades.map((u) => u.anio && (
             <button key={u.unidad} type="button" className="unidad-fila" onClick={() => elegir(u.unidad)}>
               <span className="fila"><span>{u.nombre}</span><span className="fila-der"><b className="num">{abreviar($(u.anio.venta), m)}</b>{u.anio.objetivo && u.anio.exigible != null ? <small>· {pct(u.anio.venta, u.anio.objetivo)} %</small> : null}</span></span>
               {u.anio.objetivo && u.anio.exigible != null
@@ -209,7 +209,7 @@ export function PlataVista({ destino, lectura }: { destino: HTMLDivElement | nul
           ))}
           <div className="fila total-fila"><span>Total</span>{N(t.anio.venta)}</div>
           {t.anio.objetivo ? <p className="detalle">Objetivo del año {abreviar($(t.anio.objetivo), m)}{t.anio.sin_objetivo.length ? ` (sin ${t.anio.sin_objetivo.join(' ni ')})` : ''}.</p> : null}
-        </section>
+        </section>}
         {t.comparar && comparar(t.comparar)}
         <div className="grid2">
           {semanaCard(t.semana, t.semana_anterior)}
@@ -240,7 +240,7 @@ export function PlataVista({ destino, lectura }: { destino: HTMLDivElement | nul
           )}
           <p className="detalle">{pedidos(me.pedidos)}{me.ticket ? ` · ticket ${abreviar($(me.ticket), m)}` : ''}</p>
         </section>
-        {anioCard(u.anio, u.anio.estado, u.anio.meses_con_objetivo)}
+        {u.anio && anioCard(u.anio, u.anio.estado, u.anio.meses_con_objetivo)}
         {u.comparar && comparar(u.comparar)}
         <div className="grid2">
           {semanaCard(u.semana, u.semana_anterior)}

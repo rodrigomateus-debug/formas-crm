@@ -57,6 +57,8 @@ los días que la lectura todavía no trajo. A una vendedora, los meses cerrados 
 (`ventasPorVendedora` en scripts/pedidos-totales.mjs → settings `ventas_vendedoras`; la corrida de cada hora solo reemplaza los
 meses que cubre enteros) y el mes en curso, de sus pedidos del Hub. El Hub tiene los pedidos recién desde marzo de 2026 (al
 22/12: Corporate 1 en enero, 2 en febrero, 14 en marzo; Shop desde marzo), por eso el año no puede salir solo del Hub.
+Mientras Finnegans no trajo la venta de esa vendedora (o la venta por día de la unidad), el bloque del año no se muestra: con
+los pedidos del Hub solos, el cumplimiento saldría más bajo que el real. El total muestra el año solo si todas las unidades lo tienen.
 
 Por cerrar (22/12, Ro: «lo que falta por cobrar sacáselo a las vendedoras de Corporate; agregale ahí qué tienen por cerrar de
 negocios»): una vendedora de Corporate (que no ve la unidad entera) no ve «Por cobrar · facturar»; en su lugar, «Por cerrar»: la

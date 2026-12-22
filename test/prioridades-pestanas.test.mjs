@@ -284,12 +284,9 @@ test('Plata en Corporate: el objetivo de la unidad y el de cada vendedora, tambi
   assert.equal(suyo.mes.exigible, aHoy(30_000_000));
   assert.equal(suyo.mes.venta, 6_000_000);
   assert.equal(suyo.vendedoras, undefined);
-  // Año a hoy (22/12/2026): lo suyo del año contra la suma de sus objetivos del año (el del año pasado no cuenta). Sin la
-  // venta por vendedora de Finnegans, sus pedidos del Hub.
-  assert.equal(suyo.anio.venta, 6_000_000);
-  assert.equal(suyo.anio.objetivo, 30_000_000);
-  assert.equal(suyo.anio.meses_con_objetivo, 1);
-  assert.equal(suyo.anio.exigible, aHoy(30_000_000));
+  // Año a hoy (22/12/2026): sin la venta por vendedora de Finnegans no se muestra (con los pedidos del Hub solos, que
+  // empiezan en marzo de 2026, el cumplimiento saldría más bajo que el real). En enero, el mes es el año.
+  if (!mes.endsWith('-01')) assert.equal(suyo.anio, undefined);
   // A ella no le va «por cobrar»: va lo que tiene por cerrar, solo sus negocios.
   assert.equal(suyo.cobrar, undefined, 'una vendedora de Corporate no ve por cobrar');
   assert.equal(suyo.por_cerrar.total, 4_000_000);
@@ -305,6 +302,10 @@ test('Plata en Corporate: el objetivo de la unidad y el de cada vendedora, tambi
   const conFin = (await call('GET', '/bandeja/plata', undefined, como(carla))).data.unidades.find((u) => u.unidad === 'corporate');
   if (mes !== cerrado) {
     assert.equal(conFin.anio.venta, 16_000_000, 'enero de Finnegans más el mes en curso del Hub');
+    // Contra la suma de sus objetivos del año (el del año pasado no cuenta).
+    assert.equal(conFin.anio.objetivo, 30_000_000);
+    assert.equal(conFin.anio.meses_con_objetivo, 1);
+    assert.equal(conFin.anio.exigible, aHoy(30_000_000));
     assert.equal(conFin.anio.pedidos, 3);
     // La corrida de cada hora empieza a mitad de un mes: ese mes no se toca.
     const v2 = await enviar({ desde: `${cerrado}-15`, hasta: hoy, dias: {}, vendedoras: {} });
@@ -315,7 +316,6 @@ test('Plata en Corporate: el objetivo de la unidad y el de cada vendedora, tambi
   // Dirección sigue viendo cobrar, sin «por cerrar».
   assert.ok(corp.cobrar);
   assert.equal(corp.por_cerrar, undefined);
-  assert.equal(corp.anio.objetivo, 50_000_000);
   sql("DELETE FROM settings WHERE key = 'objetivos_venta'");
 });
 
@@ -386,8 +386,8 @@ test('Plata contra el año pasado: venta por día de Finnegans, en pesos de hoy 
   const filas = (q) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', q], { stdio: 'pipe' }).toString())[0].results;
   const hubDespues = Number(filas(`SELECT COALESCE(SUM(amount), 0) AS m FROM records WHERE object_type = 'order' AND archived = 0
     AND UPPER(COALESCE(json_extract(props, '$.unidad_de_negocio'), '')) = 'FORMAS SHOP' AND COALESCE(json_extract(props, '$.hs_pipeline_stage'), '') != '3c85a297-e9ce-400b-b42e-9f16853d69d6'
-    AND COALESCE(json_extract(props, '$.fecha_pedido'), substr(datetime(created_at, '-3 hours'), 1, 10)) > '${mes}-01'
-    AND COALESCE(json_extract(props, '$.fecha_pedido'), substr(datetime(created_at, '-3 hours'), 1, 10)) <= '${hoy}'`)[0]?.m ?? 0);
+    AND COALESCE(json_extract(props, '$.fecha_pedido'), CASE WHEN COALESCE(source, '') NOT LIKE 'clickup%' THEN substr(datetime(created_at, '-3 hours'), 1, 10) END) > '${mes}-01'
+    AND COALESCE(json_extract(props, '$.fecha_pedido'), CASE WHEN COALESCE(source, '') NOT LIKE 'clickup%' THEN substr(datetime(created_at, '-3 hours'), 1, 10) END) <= '${hoy}'`)[0]?.m ?? 0);
   assert.equal(p.unidades.find((u) => u.unidad === 'shop').anio.venta, Math.round(2_000_000 + hubDespues));
   assert.deepEqual(p.indices.mep, { valor: 2000, fecha: `${mes}-01` });
   // Una vendedora no ve la unidad entera: sin comparación.

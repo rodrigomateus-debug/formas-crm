@@ -92,7 +92,7 @@ interface BloquePlata {
   semana: { n: number; monto: number }; semana_anterior: { n: number; monto: number }; estimacion: number;
   // El año a hoy con la misma forma que el mes (pedido de Ro del 22/12/2026): lo vendido desde el 1.° de enero, el objetivo
   // del año (la suma de los meses cargados) y lo exigible a hoy, con su semáforo.
-  anio: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; meses_con_objetivo: number };
+  anio?: { venta: number; pedidos: number; objetivo: number | null; exigible: number | null; estado: 'verde' | 'amarillo' | 'rojo' | null; meses_con_objetivo: number };
   // A las vendedoras de Corporate no se les muestra lo que falta cobrar sino lo que tienen por cerrar (pedido de Ro del
   // 22/12/2026): sus negocios abiertos de la unidad.
   cobrar?: Montos; facturar: Montos;
@@ -143,7 +143,7 @@ export async function plata(db: D1Database, ctx: Ctx) {
   const bloques: BloquePlata[] = [];
   for (const k of unidades) {
     const ped = UNIDADES[k].pedido;
-    const [venta, cobrar, facturar, delDia, delAnio, abiertos] = await db.batch([
+    const [venta, cobrar, facturar, delDia, abiertos] = await db.batch([
       db.prepare(`SELECT r.owner_id, COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto FROM records r
         WHERE ${vivos} AND ${deUnidad(k)}${ow} AND ${fechaPedido} BETWEEN ? AND ? GROUP BY r.owner_id`).bind(ANULADO, ...ped, ...ob, desdeMes, hoy),
       db.prepare(`SELECT r.id, r.name, ${n('saldo_pendiente_de_pago_mxn')} AS monto, r.owner_id, json_extract(r.props, '$.fecha_pedido') AS fecha
@@ -154,8 +154,6 @@ export async function plata(db: D1Database, ctx: Ctx) {
       // pasada, para comparar. Los pedidos entran a los pocos minutos por el aviso de Finnegans (pedidosfin.ts).
       db.prepare(`SELECT ${fechaPedido} AS dia, COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto FROM records r
         WHERE ${vivos} AND ${deUnidad(k)}${ow} AND ${fechaPedido} IN (?, ?) GROUP BY dia`).bind(ANULADO, ...ped, ...ob, hoy, haceUnaSemana),
-      db.prepare(`SELECT COUNT(*) AS n, COALESCE(SUM(r.amount), 0) AS monto FROM records r
-        WHERE ${vivos} AND ${deUnidad(k)}${ow} AND ${fechaPedido} BETWEEN ? AND ?`).bind(ANULADO, ...ped, ...ob, `${hoy.slice(0, 4)}-01-01`, hoy),
       db.prepare(`SELECT r.id, r.name, COALESCE(r.amount, 0) AS monto, s.label AS etapa FROM records r JOIN stages s ON s.id = r.stage_id
         WHERE r.object_type = 'deal' AND r.archived = 0 AND s.is_closed = 0
           AND r.pipeline_id IN (SELECT id FROM pipelines WHERE team_id = ?)${ow} ORDER BY monto DESC`).bind(UNIDADES[k].team, ...ob),
@@ -178,7 +176,9 @@ export async function plata(db: D1Database, ctx: Ctx) {
     // la venta por día que trae la lectura diaria (ventas_dia, la misma de «Contra el año pasado») y, de los días que esa
     // lectura todavía no trajo (hoy, casi siempre), los pedidos del Hub, que llegan de Finnegans a los pocos minutos. La tabla no
     // separa por vendedora: a una vendedora, sus pedidos del Hub.
-    let va = delAnio.results[0] as { n: number; monto: number } | undefined;
+    // Sin la venta de Finnegans no se muestra el año: con los pedidos del Hub solos (que empiezan en marzo de 2026) el
+    // cumplimiento saldría más bajo que el real.
+    let va: { n: number; monto: number } | null = null;
     if (enteras) {
       const fin = await db.prepare('SELECT MAX(dia) AS hasta, COALESCE(SUM(monto), 0) AS monto, COALESCE(SUM(pedidos), 0) AS n FROM ventas_dia WHERE unidad = ? AND dia BETWEEN ? AND ?')
         .bind(k, `${hoy.slice(0, 4)}-01-01`, hoy).first<{ hasta: string | null; monto: number; n: number }>();
@@ -192,9 +192,9 @@ export async function plata(db: D1Database, ctx: Ctx) {
       // 2026), y el mes en curso, de sus pedidos del Hub (los mismos de la tarjeta del mes). Si Finnegans todavía no trajo la
       // venta por vendedora, sus pedidos del Hub del año.
       const fin = await ventasDeVendedoras(db, k, ob, `${hoy.slice(0, 4)}-01`, mes);
-      if (fin) va = { n: fin.pedidos + pedidos, monto: fin.monto + real };
+      if (fin || mes.endsWith('-01')) va = { n: (fin?.pedidos ?? 0) + pedidos, monto: (fin?.monto ?? 0) + real };
     }
-    const ventaAnio = Math.round(Number(va?.monto ?? 0));
+    const ventaAnio = va ? Math.round(va.monto) : 0;
     const objAnio = await objetivoDelAnio(db, hoy, k, enteras ? null : ob);
     const porCerrar = !enteras && k === 'corporate';
     const negocios = abiertos.results as Array<{ id: number; name: string; monto: number; etapa: string | null }>;
@@ -207,8 +207,8 @@ export async function plata(db: D1Database, ctx: Ctx) {
         ritmo: habilesPasados >= PROYECCION_MIN_HABILES ? Math.round((real / habilesPasados) * habilesMes) : null,
       },
       semana: eos.pedidos, semana_anterior: eos.semana_anterior, estimacion: eos.estimacion.monto,
-      anio: { venta: ventaAnio, pedidos: Number(va?.n ?? 0), objetivo: objAnio?.total ?? null, exigible: objAnio?.a_hoy ?? null,
-        estado: semaforo(ventaAnio, objAnio?.a_hoy ?? null), meses_con_objetivo: objAnio?.meses ?? 0 },
+      ...(va ? { anio: { venta: ventaAnio, pedidos: va.n, objetivo: objAnio?.total ?? null, exigible: objAnio?.a_hoy ?? null,
+        estado: semaforo(ventaAnio, objAnio?.a_hoy ?? null), meses_con_objetivo: objAnio?.meses ?? 0 } } : {}),
       ...(porCerrar
         ? { por_cerrar: { total: Math.round(negocios.reduce((t, d) => t + Number(d.monto), 0)), n: negocios.length,
             negocios: negocios.slice(0, 3).map((d) => ({ id: d.id, nombre: d.name, monto: Math.round(Number(d.monto)), etapa: d.etapa, link: `/deals/${d.id}` })) } }
@@ -245,11 +245,12 @@ export async function plata(db: D1Database, ctx: Ctx) {
     semana: { n: suma((b) => b.semana.n), monto: suma((b) => b.semana.monto) },
     semana_anterior: { n: suma((b) => b.semana_anterior.n), monto: suma((b) => b.semana_anterior.monto) },
     estimacion: suma((b) => b.estimacion),
-    anio: { venta: suma((b) => b.anio.venta), pedidos: suma((b) => b.anio.pedidos),
-      objetivo: bloques.some((b) => b.anio.objetivo) ? suma((b) => b.anio.objetivo) : null,
-      exigible: bloques.some((b) => b.anio.exigible) ? suma((b) => b.anio.exigible) : null,
-      venta_con_objetivo: bloques.filter((b) => b.anio.objetivo).reduce((t, b) => t + b.anio.venta, 0),
-      sin_objetivo: bloques.filter((b) => !b.anio.objetivo).map((b) => b.nombre) },
+    // El año del total, solo si todas las unidades lo tienen (si no, sumaría peras con manzanas).
+    ...(bloques.every((b) => b.anio) ? { anio: { venta: suma((b) => b.anio!.venta), pedidos: suma((b) => b.anio!.pedidos),
+      objetivo: bloques.some((b) => b.anio!.objetivo) ? suma((b) => b.anio!.objetivo) : null,
+      exigible: bloques.some((b) => b.anio!.exigible) ? suma((b) => b.anio!.exigible) : null,
+      venta_con_objetivo: bloques.filter((b) => b.anio!.objetivo).reduce((t, b) => t + b.anio!.venta, 0),
+      sin_objetivo: bloques.filter((b) => !b.anio!.objetivo).map((b) => b.nombre) } } : {}),
     cobrar: { total: suma((b) => b.cobrar?.total ?? 0), n: suma((b) => b.cobrar?.n ?? 0) },
     facturar: { total: suma((b) => b.facturar.total), n: suma((b) => b.facturar.n) },
     ...(bloques.every((b) => b.comparar) && bloques.length ? { comparar: sumarComparaciones(bloques.map((b) => b.comparar!)) } : {}),

@@ -125,6 +125,9 @@ function nameFromEmail(email: string) {
 export const dominiosFormas = (env: Env) => (env.LOGIN_DOMINIOS ?? 'formas.ar,formaspublicitarias.com,soutex.com.ar').split(',').map((d) => d.trim().toLowerCase()).filter(Boolean);
 export const esDeFormas = (env: Env, email: string) => dominiosFormas(env).includes(email.toLowerCase().split('@')[1] ?? '');
 export const SOLO_MIRA_AFUERA = 'Un mail de afuera de Formas entra solo con permiso «Solo mira».';
+// Depósito/choferes no entran con un mail: tienen un mail interno de dominio .invalid (reservado, deposito.ts) con el que
+// no se puede entrar por Google, y entran con su código. La regla del «mail de afuera» no les aplica.
+export const mailInterno = (email: string) => email.toLowerCase().trim().endsWith('.invalid');
 
 export async function userByEmail(env: Env, email: string): Promise<User> {
   const sinUsuario = () => new HttpError(403, `Tu mail (${email}) no tiene usuario en el CRM. Pedile a un administrador que te agregue en Configuración → Usuarios.`);
@@ -132,7 +135,7 @@ export async function userByEmail(env: Env, email: string): Promise<User> {
   if (found) {
     if (found.deleted_at) throw sinUsuario();
     if (!found.active) throw new HttpError(403, 'Tu usuario está desactivado en el CRM.');
-    if (found.role !== 'viewer' && !esDeFormas(env, found.email)) throw new HttpError(403, SOLO_MIRA_AFUERA);
+    if (found.role !== 'viewer' && !mailInterno(found.email) && !esDeFormas(env, found.email)) throw new HttpError(403, SOLO_MIRA_AFUERA);
     return found;
   }
   // Quién entra lo decide la lista de Configuración → Usuarios: Access solo verifica que el mail sea de Formas.

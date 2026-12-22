@@ -1,0 +1,240 @@
+// Trabajos de fondo contra SQLite en memoria. Medimos las consultas del worker real,
+// incluidos los cortes entre dos pasadas. Ninguna llamada sale a Google ni a D1.
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync, readdirSync } from 'node:fs';
+import { generateKeyPairSync } from 'node:crypto';
+import { createServer } from 'vite';
+
+let vite, marketing, gmail, calendar;
+const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+const GOOGLE_SA_JSON = JSON.stringify({ client_email: 'local@example.test', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }) });
+const user = { email: 'uno@example.test', id: 1 };
+before(async () => {
+  vite = await createServer({ configFile: false, server: { middlewareMode: true, hmr: false, watch: null },
+    optimizeDeps: { noDiscovery: true }, appType: 'custom', logLevel: 'silent' });
+  await vite.ssrLoadModule('/src/worker/index.ts');
+  marketing = await vite.ssrLoadModule('/src/worker/marketing.ts');
+  gmail = await vite.ssrLoadModule('/src/worker/gmail.ts');
+  calendar = await vite.ssrLoadModule('/src/worker/calendar.ts');
+});
+after(() => vite?.close());
+
+function base(t) {
+  const sql = new DatabaseSync(':memory:');
+  t.after(() => sql.close());
+  for (const f of readdirSync('migrations').filter((x) => x.endsWith('.sql')).sort()) sql.exec(readFileSync('migrations/' + f, 'utf8'));
+  const consultas = [];
+  class Sentencia {
+    constructor(q, args = []) { this.q = q; this.args = args; }
+    bind(...args) { return new Sentencia(this.q, args); }
+    ejecutar() {
+      consultas.push(this.q);
+      return { results: sql.prepare(this.q).all(...this.args) };
+    }
+    async first() { return this.ejecutar().results[0] ?? null; }
+    async run() { return this.ejecutar(); }
+    async all() { return this.ejecutar(); }
+  }
+  const DB = {
+    prepare: (q) => new Sentencia(q),
+    async batch(lista) {
+      sql.exec('BEGIN');
+      try {
+        const out = lista.map((s) => s.ejecutar());
+        sql.exec('COMMIT');
+        return out;
+      } catch (e) { sql.exec('ROLLBACK'); throw e; }
+    },
+  };
+  const avance = () => JSON.parse(sql.prepare("SELECT value FROM settings WHERE key = 'mk_permiso_avance'").get()?.value ?? 'null');
+  const cantidad = (tabla) => sql.prepare(`SELECT count(*) AS n FROM ${tabla}`).get().n;
+  return { sql, DB, consultas, avance, cantidad };
+}
+
+function contactos(sql, n, desde) {
+  sql.exec(`WITH RECURSIVE numeros(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM numeros WHERE i < ${n})
+    INSERT INTO records(id, object_type, email) SELECT i, 'contact', 'prueba' || i || '@example.test' FROM numeros;
+    INSERT INTO activities(id, type, occurred_at) VALUES (1, 'call', '2026-01-01');
+    INSERT INTO activity_links(activity_id, record_id, object_type) SELECT 1, id, 'contact' FROM records WHERE id >= ${desde};`);
+}
+
+test('Marketing guarda el avance aun si ningún contacto del tramo cumple y vuelve al comienzo al completar la vuelta', async (t) => {
+  const { DB, sql, avance, cantidad, consultas } = base(t);
+  contactos(sql, 12002, 12001);
+  const correr = (hora) => marketing.permisoPorDefecto(DB, { programada: hora * 3600000 });
+  assert.equal((await correr(1)).con_permiso, 0);
+  assert.ok(avance().desde > 0 && avance().desde <= 12000);
+  assert.equal(avance().fin, false);
+  const q = consultas.find((s) => s.includes('WITH tramo AS'));
+  const plan = sql.prepare('EXPLAIN QUERY PLAN ' + q).all().map((p) => p.detail);
+  assert.ok(plan.some((d) => /SEARCH records USING INDEX records_permiso_auto/.test(d)), plan.join('\n'));
+  assert.ok(!plan.some((d) => /^SCAN (r|a|l|x|records)\b/.test(d)), plan.join('\n'));
+  for (let i = 0; i < 15 && !avance().fin; i++) await correr(1);
+  assert.equal(avance().desde, 0);
+  assert.equal(cantidad('mk_estado'), 2);
+  sql.exec("INSERT INTO activity_links VALUES(1, 15, 'contact')");
+  assert.equal((await correr(1)).con_permiso, 0);
+  for (let i = 0; i < 15 && cantidad('mk_estado') < 3; i++) await correr(2);
+  assert.equal(cantidad('mk_estado'), 3);
+  assert.equal(cantidad('mk_historial'), 9);
+});
+
+test('Marketing da como máximo 300 por hora y no repite los historiales al continuar o correr a mano', async (t) => {
+  const { DB, sql, cantidad, avance, consultas } = base(t);
+  contactos(sql, 305, 1);
+  for (let i = 0; i < 8; i++) await marketing.permisoPorDefecto(DB, { programada: i * 300000 });
+  assert.equal(cantidad('mk_estado'), 300);
+  assert.equal(cantidad('mk_historial'), 900);
+  assert.equal(consultas.filter((s) => s.includes('INSERT INTO mk_historial')).length, 6);
+  assert.equal(avance().desde, 300);
+  assert.equal((await marketing.permisoPorDefecto(DB, { maximo: 3 })).con_permiso, 3);
+  assert.equal(avance().desde, 300);
+  assert.equal((await marketing.permisoPorDefecto(DB, { programada: 3600000 })).con_permiso, 2);
+  assert.equal(cantidad('mk_historial'), 915);
+});
+
+test('Marketing revierte historial y avance ante un corte y revalida bajas, cambio de mail y permisos de otra corrida', async (t) => {
+  const { DB, sql, cantidad, avance } = base(t);
+  contactos(sql, 5, 1);
+  sql.exec(`CREATE TRIGGER corte BEFORE INSERT ON mk_estado BEGIN SELECT RAISE(ABORT, 'D1 DB is overloaded'); END;`);
+  await assert.rejects(marketing.permisoPorDefecto(DB, { programada: 0 }), /overloaded/);
+  assert.equal(cantidad('mk_historial'), 0);
+  assert.equal(avance(), null);
+  sql.exec('DROP TRIGGER corte');
+  const batch = DB.batch;
+  DB.batch = (lista) => {
+    sql.exec(`INSERT INTO mk_supresion(email, motivo, fuente) VALUES ('prueba1@example.test', 'baja', 'crm');
+      UPDATE records SET email = 'otro@example.test' WHERE id = 2;
+      INSERT INTO mk_estado(contact_id, estado) VALUES (3, 'pausa');`);
+    DB.batch = batch;
+    return batch(lista);
+  };
+  assert.equal((await marketing.permisoPorDefecto(DB, { programada: 0 })).con_permiso, 2);
+  assert.equal(cantidad('mk_historial'), 6);
+  assert.equal(sql.prepare("SELECT count(*) AS n FROM mk_estado WHERE contact_id <= 3 AND estado != 'pausa'").get().n, 0);
+});
+
+test('Dos pasadas simultáneas y un corte después de la primera tanda respetan el mismo cupo', async (t) => {
+  const { DB, sql, cantidad, avance } = base(t);
+  contactos(sql, 650, 1);
+  const correr = () => marketing.permisoPorDefecto(DB, { programada: 3600000 });
+  sql.exec(`CREATE TRIGGER corte BEFORE INSERT ON mk_estado WHEN NEW.contact_id > 50 BEGIN SELECT RAISE(ABORT, 'corte'); END;`);
+  await assert.rejects(correr(), /corte/);
+  assert.equal(avance().vistos, 50);
+  sql.exec('DROP TRIGGER corte');
+  for (let i = 0; i < 6 && !avance().fin; i++) await Promise.all([correr(), correr()]);
+  assert.equal(avance().vistos, 300);
+  assert.equal(cantidad('mk_estado'), 300);
+  assert.equal(cantidad('mk_historial'), 900);
+});
+
+test('Google deja las otras cuentas intactas cuando D1 está ocupada', async (t) => {
+  const { sql, DB, consultas } = base(t);
+  sql.exec(`INSERT INTO users(id, email, name, role) VALUES (1,'uno@example.test','Uno','admin'),(2,'dos@example.test','Dos','admin');
+    INSERT INTO settings (key, value) VALUES ('gmail','{"enabled":true,"internal_domains":["example.test"]}'),('calendar','{"enabled":true}');`);
+  const env = { DB, GOOGLE_SA_JSON };
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ access_token: 'local' }));
+  const prepare = DB.prepare;
+  DB.prepare = (q) => {
+    if (/SELECT value FROM settings WHERE key = \?/.test(q)) throw new Error('D1 DB is overloaded');
+    return prepare(q);
+  };
+  for (const sincronizar of [gmail.syncAll, calendar.syncCalendars]) {
+    fetch.mock.resetCalls();
+    await assert.rejects(sincronizar(env), /overloaded/);
+    assert.equal(fetch.mock.callCount(), 1, 'solo se pidió el primer token');
+    assert.ok(!consultas.some((s) => s.includes('_last_run')));
+  }
+});
+
+test('Gmail reúne todas las páginas antes de avanzar y un error de Google no da por leído un mail', async (t) => {
+  const { sql, DB } = base(t);
+  const env = { DB, GOOGLE_SA_JSON, SUBREQUESTS: '4' };
+  const anterior = Math.floor(Date.now() / 1000) - 86400;
+  sql.prepare("INSERT INTO settings VALUES (?, ?)").run('gmail_state:' + user.email, JSON.stringify({ after: anterior }));
+  const ver = () => JSON.parse(sql.prepare("SELECT value FROM settings WHERE key = ?").get('gmail_state:' + user.email).value);
+  const leidos = [], paginas = [], consultas = new Set();
+  let caida = true;
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = new URL(input);
+    if (url.pathname === '/token') return Response.json({ access_token: 'local' });
+    if (url.pathname.endsWith('/messages')) {
+      const p = url.searchParams.get('pageToken');
+      paginas.push(p);
+      consultas.add(url.searchParams.get('q'));
+      const i = p === null ? 0 : p === 'a+b' ? 1 : 2;
+      return Response.json({ messages: [{ id: String(3 - i) }], nextPageToken: ['a+b', 'c/d'][i] });
+    }
+    if (caida) { caida = false; return Response.json({ error: {} }, { status: 503 }); }
+    const id = url.pathname.split('/').at(-1);
+    leidos.push(id);
+    return Response.json({ id, internalDate: String((anterior + Number(id)) * 1000), payload: { headers: [] } });
+  });
+  const correr = () => gmail.syncMailbox(env, user, gmail.DEFAULT_GMAIL);
+  assert.equal((await correr()).seen, 0);
+  assert.equal(ver().after, anterior);
+  await assert.rejects(correr(), /503/);
+  assert.equal(ver().after, anterior);
+  assert.equal((await correr()).pending, 1);
+  assert.equal((await correr()).pending, 0);
+  assert.deepEqual(paginas, [null, 'a+b', 'c/d', 'c/d']);
+  assert.deepEqual(leidos, ['1', '2', '3']);
+  assert.equal(consultas.size, 1);
+  assert.ok(ver().after > anterior);
+  assert.ok(!ver().cola);
+});
+
+test('Calendar retoma la página con la misma ventana y conserva la fecha anterior si la segunda página falla', async (t) => {
+  const { sql, DB } = base(t);
+  const env = { DB, GOOGLE_SA_JSON };
+  const anterior = '2026-01-01T00:00:00.000Z';
+  sql.prepare("INSERT INTO settings VALUES (?, ?)").run('calendar_state:' + user.email, JSON.stringify({ after: anterior }));
+  const ver = () => JSON.parse(sql.prepare("SELECT value FROM settings WHERE key = ?").get('calendar_state:' + user.email).value);
+  const paginas = [], consultas = new Set();
+  t.mock.method(globalThis, 'fetch', async (input) => {
+    const url = new URL(input);
+    if (url.pathname === '/token') return Response.json({ access_token: 'local' });
+    const p = url.searchParams.get('pageToken');
+    paginas.push(p);
+    assert.equal(url.searchParams.get('maxResults'), '25');
+    url.searchParams.delete('pageToken');
+    consultas.add(url.search);
+    if (!p) return Response.json({ items: [{ id: 'uno', status: 'cancelled' }], nextPageToken: 'A+B' });
+    if (paginas.length === 2) return Response.json({ error: { message: 'corte' } }, { status: 503 });
+    return Response.json({ items: [{ id: 'dos', status: 'cancelled' }] });
+  });
+  const correr = () => calendar.syncCalendar(env, user, calendar.DEFAULT_CALENDAR);
+  assert.equal((await correr()).pending, true);
+  const inicio = ver().pagina.inicio;
+  assert.equal(ver().after, anterior);
+  await assert.rejects(correr(), /corte/);
+  assert.equal(ver().after, anterior);
+  assert.equal((await correr()).leidas, 1);
+  assert.equal(ver().after, inicio);
+  assert.ok(!ver().pagina);
+  assert.deepEqual(paginas, [null, 'A+B', 'A+B']);
+  assert.equal(consultas.size, 1);
+});
+
+test('Una reunión de 15 invitados conserva empresa principal y negocio único, sin consultas por persona al releerla', async (t) => {
+  const { sql, DB, consultas } = base(t);
+  contactos(sql, 15, 16);
+  sql.exec(`INSERT INTO users(id,email,name,role) VALUES (1,'uno@example.test','Uno','admin');
+    INSERT INTO pipelines(id,label) VALUES ('p','Prueba');
+    INSERT INTO stages(id,pipeline_id,label,is_closed) VALUES ('a','p','Abierto',0),('c','p','Cerrado',1);
+    INSERT INTO records(id, object_type, stage_id) VALUES (21,'deal','a'),(22,'deal','a'),(23,'deal','c'),(24,'deal','a'),(31,'company',null),(32,'company',null);
+    INSERT INTO associations(from_id,from_type,to_id,to_type,is_primary) VALUES
+      (1,'contact',21,'deal',0),(1,'contact',23,'deal',0),(2,'contact',22,'deal',0),(2,'contact',24,'deal',0),
+      (1,'contact',31,'company',0),(1,'contact',32,'company',1);`);
+  const e = { id: 'entrevista', start: { dateTime: '2026-01-01T00:00:00Z' },
+    attendees: Array.from({ length: 15 }, (_, i) => ({ email: `PRUEBA${i + 1}@example.test` })) };
+  const correr = () => calendar.registrarEvento({ DB }, user, e, calendar.DEFAULT_CALENDAR);
+  assert.equal(await correr(), 'nueva');
+  consultas.length = 0;
+  assert.equal(await correr(), null);
+  assert.ok(consultas.length <= 9, `${consultas.length} consultas al releer`);
+  assert.equal(sql.prepare('SELECT COUNT(*) AS n FROM activity_links').get().n, 17);
+  assert.deepEqual(sql.prepare('SELECT record_id FROM activity_links WHERE record_id > 15 ORDER BY record_id').all().map((r) => r.record_id), [21,32]);
+});

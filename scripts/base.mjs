@@ -93,13 +93,15 @@ for (const r of porMinuto) {
 }
 const picos = [...minutos.values()].sort((a, b) => b.ms - a.ms).slice(0, 15).map((m) => ({ ...m, ms: Math.round(m.ms) }));
 // De esos minutos, la consulta que más tiempo se llevó (para saber qué fue).
-for (const p of picos.slice(0, 8)) {
+async function agregarPrincipal(p) {
+  if (!Number.isFinite(Date.parse(`${p.minuto}:00Z`))) return;
   const fin = new Date(Date.parse(`${p.minuto}:00Z`) + 59_999).toISOString();
   const top = (await gql(`la consulta del minuto ${p.minuto}`, `query($a:String!,$d:String!,$g:Time!,$l:Time!){viewer{accounts(filter:{accountTag:$a}){
     d1QueriesAdaptiveGroups(limit:1,filter:{databaseId:$d,datetime_geq:$g,datetime_leq:$l},orderBy:[sum_queryDurationMs_DESC]){count dimensions{query} sum{queryDurationMs}}}}}`,
   { a: acc, d: db.id, g: `${p.minuto}:00Z`, l: fin }))?.d1QueriesAdaptiveGroups?.[0];
   if (top) Object.assign(p, { principal: limpiarConsulta(top.dimensions.query).slice(0, 300), principalVeces: top.count, principalMs: Math.round(top.sum.queryDurationMs) });
 }
+for (const p of picos.slice(0, 8)) await agregarPrincipal(p);
 console.log('\nMinutos de más carga (UTC; consultas, segundos de base, filas leídas, filas escritas):');
 for (const p of picos) console.log(p.minuto.slice(5).replace('T', ' '), p.consultas, (p.ms / 1000).toFixed(1), p.filasLeidas, p.filasEscritas);
 const minutosOcupados = [...minutos.values()].filter((m) => m.ms >= 30_000).length;   // más de medio minuto de base en un minuto
@@ -133,21 +135,38 @@ const ae = async (nombre, sql) => {
     return null;
   }
 };
+// Duración en el servidor, sumas ponderadas por el muestreo de Analytics Engine.
+// Guardar solo los agregados en el informe privado del Hub.
+const tiemposApi = await ae('los tiempos de la API', `SELECT blob1 AS grupo, blob2 AS ruta,
+  SUM(_sample_interval) AS n, SUM(_sample_interval * double1) AS ms, SUM(_sample_interval * double2) AS ok,
+  SUM(_sample_interval * double3) AS rapidas, SUM(_sample_interval * double4) AS ocupada,
+  SUM(_sample_interval * double5) AS aciertos, SUM(_sample_interval * double6) AS cargas
+  FROM formas_hub_tiempos_api WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY grupo, ruta LIMIT 5000`);
 const T = 'formas_hub_sobrecargas';
 const ocPorDia = await ae('las «base ocupada» por día', `SELECT toDate(timestamp) AS dia, blob1 AS origen, SUM(_sample_interval * double1) AS n FROM ${T}
   WHERE timestamp > NOW() - INTERVAL '8' DAY GROUP BY dia, origen ORDER BY dia`);
 const ocDonde = await ae('dónde fueron las «base ocupada»', `SELECT blob1 AS origen, blob2 AS donde, blob3 AS usuario, SUM(_sample_interval * double1) AS n FROM ${T}
   WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY origen, donde, usuario ORDER BY n DESC LIMIT 20`);
 const ocTotal = await ae('el total de «base ocupada»', `SELECT SUM(_sample_interval * double1) AS n FROM ${T} WHERE timestamp > NOW() - INTERVAL '1' DAY`);
+const ocMotivos = await ae('el motivo de los avisos de D1', `SELECT blob4 AS motivo, SUM(_sample_interval * double1) AS n FROM ${T}
+  WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY motivo ORDER BY n DESC`);
 const ocMinutos = await ae('los minutos con más «base ocupada»', `SELECT toStartOfInterval(timestamp, INTERVAL '1' MINUTE) AS minuto, SUM(_sample_interval * double1) AS n FROM ${T}
   WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY minuto ORDER BY n DESC LIMIT 5`);
 const sobrecargas = {
+  motivos: (ocMotivos ?? []).map((r) => ({ motivo: String(r.motivo || 'Sin clasificar'), n: Math.round(Number(r.n)) })),
   porDia: (ocPorDia ?? []).map((r) => ({ dia: String(r.dia).slice(0, 10), origen: String(r.origen), n: Math.round(Number(r.n)) })),
   donde: (ocDonde ?? []).map((r) => ({ origen: String(r.origen), donde: String(r.donde), usuario: r.usuario ? Number(r.usuario) : null, n: Math.round(Number(r.n)) })),
   minutos: (ocMinutos ?? []).map((r) => ({ minuto: String(r.minuto).replace(' ', 'T').slice(0, 16), n: Math.round(Number(r.n)) })),
   total24: Math.round(Number(ocTotal?.[0]?.n ?? 0)),
   medido: ocPorDia != null,
 };
+// El minuto de más avisos no siempre está entre los de mayor tiempo acumulado.
+// Buscar la consulta que coincidió con cada pico de avisos, sin repetir las llamadas de arriba.
+for (const m of sobrecargas.minutos) {
+  const pico = picos.slice(0, 8).find((p) => p.minuto === m.minuto);
+  if (!pico) await agregarPrincipal(m);
+  else if (pico.principal) Object.assign(m, { principal: pico.principal, principalVeces: pico.principalVeces, principalMs: pico.principalMs });
+}
 console.log(`\n«Base ocupada» en las últimas 24 h: ${sobrecargas.total24}.`);
 console.log('\n«Base ocupada» por día y origen:');
 for (const r of sobrecargas.porDia) console.log(r.dia, r.origen, r.n);
@@ -204,7 +223,7 @@ for (const w of externo.workflows) console.log(`${w.nombre}: ${w.conclusion ?? '
 
 // 8. Al Hub.
 const informe = {
-  base: { bytes: db.bytes, tablas: db.tablas }, dias, picos, minutosOcupados, minutosMedidos: minutos.size, consultas, problemas, sobrecargas, worker, externo,
+  base: { bytes: db.bytes, tablas: db.tablas }, dias, picos, minutosOcupados, minutosMedidos: minutos.size, consultas, problemas, sobrecargas, tiemposApi, worker, externo,
   corrida: process.env.BASE_CORRIDA || null,
 };
 if (soloMirar) {

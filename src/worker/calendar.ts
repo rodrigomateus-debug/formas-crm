@@ -1,11 +1,11 @@
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { createActivity, updateActivity, type ActivityRow } from './activities';
-import { findContact, upsertContact } from './upsert';
-import { archiveRecords, updateRecord, type Props, type RecordRow } from './records';
+import { archiveRecords } from './records';
 import { Budget, OutOfBudget } from './budget';
 import { serviceToken } from './google';
-import { gmailConfig, openDealOf, personName } from './gmail';
+import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
+import { gmailConfig, vinculosGoogle } from './gmail';
 
 // Google Calendar (pedido de Rodrigo del 18/11/2026), con la misma cuenta de servicio que Gmail (delegación de dominio,
 // permiso calendar.events):
@@ -134,21 +134,8 @@ export async function registrarEvento(env: Env, user: User, e: GEvent, cfg: Cale
     return null;
   }
   const owner = await duenio(db, e, user);
-  const contactos: RecordRow[] = [];
-  for (const a of externos.slice(0, 15)) {
-    let c = await findContact(db, { email: a.email });
-    const name = personName(a.name);
-    if (!c && cfg.create_contacts) {
-      c = (await upsertContact(db, { ...ctx, sourceDetail: 'reunión del calendario' }, { email: a.email, ...name, owner_id: owner, origen_del_contacto: 'Contacto por email' })).row;
-    } else if (c && name.firstname) {
-      const cur = JSON.parse(c.props) as Props;
-      if (!cur.firstname && !cur.lastname) c = await updateRecord(db, ctx, 'contact', c.id, name, { strict: false });
-    }
-    if (c) contactos.push(c);
-  }
-  if (!contactos.length) return null;
-  const links = contactos.map((c) => c.id);
-  for (const c of contactos) { const d = await openDealOf(db, c.id); if (d) links.push(d); }
+  const links = await vinculosGoogle(db, ctx, externos.slice(0, 15), cfg.create_contacts ? 'todos' : 'ninguno', owner);
+  if (!links.length) return null;
   const datos = { subject: e.summary ?? 'Reunión', body: limpiarDescripcion(e.description ?? ''), occurred_at: inicio, meta: metaDe(e, user, externos.map((a) => a.email)) as Record<string, unknown> };
   // Notas de Gemini adjuntas: se leen una vez (si ya hay resumen de esas notas, no se vuelven a pedir).
   const notas = (e.attachments ?? []).find(esNotas);
@@ -172,54 +159,78 @@ export async function registrarEvento(env: Env, user: User, e: GEvent, cfg: Cale
   return 'nueva';
 }
 
-export async function syncCalendar(env: Env, user: User, cfg: CalendarConfig, b: Budget = Budget.of(env)) {
+// Una página por cuenta y hasta dos páginas llenas entre todo el equipo en una pasada.
+// Google exige conservar los filtros exactos al continuar, incluso cuando cambia el día.
+const PAGINA = 25;
+interface EstadoCalendario {
+  after?: string;
+  pagina?: { base: string; token: string; inicio: string };
+}
+
+export async function syncCalendar(env: Env, user: User, cfg: CalendarConfig, b: Budget = Budget.of(env), f?: Awaited<ReturnType<typeof filtros>>) {
   const db = env.DB;
   b.take();
   const token = await serviceToken(env, user.email, CALENDAR_SCOPE);
   const stateKey = `calendar_state:${user.email}`;
   const state = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(stateKey).first<{ value: string }>();
-  const prev = state ? (JSON.parse(state.value) as { after: string }) : null;
-  const startedAt = new Date().toISOString();
-  const f = await filtros(db);
-  const desde = new Date(Date.now() - cfg.lookback_days * 86_400_000).toISOString();
-  const hasta = new Date(Date.now() + 180 * 86_400_000).toISOString();
-  // La primera vez, las reuniones de los últimos días y las que vienen; después, solo las que cambiaron desde la última
-  // pasada (con 10 minutos de margen).
-  const base = `singleEvents=true&showDeleted=true&maxResults=250&timeMin=${encodeURIComponent(desde)}&timeMax=${encodeURIComponent(hasta)}`
-    + (prev ? `&updatedMin=${encodeURIComponent(new Date(new Date(prev.after).getTime() - 600_000).toISOString())}` : '');
-  let pageToken: string | undefined;
-  const cuenta = { nuevas: 0, actualizadas: 0, archivadas: 0, leidas: 0 };
-  do {
+  const prev: EstadoCalendario = state ? JSON.parse(state.value) : {};
+  f ??= await filtros(db);
+  const inicio = prev.pagina?.inicio ?? now();
+  const desde = new Date(Date.parse(inicio) - cfg.lookback_days * 86_400_000).toISOString();
+  const hasta = new Date(Date.parse(inicio) + 180 * 86_400_000).toISOString();
+  const base = prev.pagina?.base ?? (`singleEvents=true&showDeleted=true&maxResults=${PAGINA}&timeMin=${encodeURIComponent(desde)}&timeMax=${encodeURIComponent(hasta)}`
+    + (prev.after ? `&updatedMin=${encodeURIComponent(new Date(Date.parse(prev.after) - 600_000).toISOString())}` : ''));
+  const pedir = async (pagina?: string) => {
     b.take();
-    const res = await fetch(`${api(env)}/calendars/primary/events?${base}${pageToken ? `&pageToken=${encodeURIComponent(pageToken)}` : ''}`, { headers: { authorization: `Bearer ${token}` } });
-    const data = (await res.json()) as { items?: GEvent[]; nextPageToken?: string; error?: { message: string } };
-    if (data.error) throw new Error(data.error.message);
-    for (const e of data.items ?? []) {
-      cuenta.leidas++;
-      const r = await registrarEvento(env, user, e, cfg, f);
-      if (r === 'nueva') cuenta.nuevas++; else if (r === 'actualizada') cuenta.actualizadas++; else if (r === 'archivada') cuenta.archivadas++;
-    }
-    pageToken = data.nextPageToken;
-  } while (pageToken);
-  await db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(stateKey, JSON.stringify({ after: startedAt, at: now(), ...cuenta })).run();
-  return { calendar: user.email, ...cuenta };
+    return fetch(`${api(env)}/calendars/primary/events?${base}${pagina ? `&pageToken=${encodeURIComponent(pagina)}` : ''}`,
+      { headers: { authorization: `Bearer ${token}` } });
+  };
+  let res = await pedir(prev.pagina?.token);
+  // Si Google venció el token, repetir la ventana original. El iCalUID impide duplicar.
+  if (prev.pagina && (res.status === 400 || res.status === 410)) {
+    await res.body?.cancel();
+    res = await pedir();
+  }
+  const data = (await res.json()) as { items?: GEvent[]; nextPageToken?: string; error?: { message: string } };
+  if (!res.ok || data.error) throw new Error(data.error?.message ?? `Calendar respondió ${res.status}`);
+  const cuenta = { nuevas: 0, actualizadas: 0, archivadas: 0, leidas: 0 };
+  for (const e of data.items ?? []) {
+    cuenta.leidas++;
+    const r = await registrarEvento(env, user, e, cfg, f);
+    if (r === 'nueva') cuenta.nuevas++; else if (r === 'actualizada') cuenta.actualizadas++; else if (r === 'archivada') cuenta.archivadas++;
+  }
+  // after solo avanza al terminar TODAS las páginas. Si «Sincronizar ahora» y el cron
+  // leyeron el mismo estado, la respuesta más lenta no puede pisar un avance posterior.
+  const pagina = data.nextPageToken ? { base, token: data.nextPageToken, inicio } : undefined;
+  const valor = JSON.stringify({ after: pagina ? prev.after : inicio, pagina, at: now(), ...cuenta });
+  await db.prepare(`INSERT INTO settings (key, value) VALUES (?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE settings.value = ?`).bind(stateKey, valor, state?.value ?? null).run();
+  return { calendar: user.email, ...cuenta, ...(pagina ? { pending: true } : {}) };
 }
 
 export async function syncCalendars(env: Env, b: Budget = Budget.of(env)) {
   if (!env.GOOGLE_SA_JSON) return [{ error: 'Falta el secreto GOOGLE_SA_JSON.' }];
   const cfg = await calendarConfig(env.DB);
   if (!cfg.enabled) return [{ skipped: 'La sincronización del calendario está apagada.' }];
-  const { dominios } = await filtros(env.DB);
+  const f = await filtros(env.DB);
   const { results } = await env.DB.prepare('SELECT * FROM users WHERE active = 1').all<User>();
   const wanted = cfg.users === 'all' ? null : cfg.users.map((e) => e.toLowerCase());
-  const users = results.filter((u) => dominios.some((d) => u.email.toLowerCase().endsWith(`@${d}`)) && (!wanted || wanted.includes(u.email.toLowerCase())));
+  const users = results.filter((u) => f.dominios.some((d) => u.email.toLowerCase().endsWith(`@${d}`)) && (!wanted || wanted.includes(u.email.toLowerCase())));
   const states = await env.DB.prepare("SELECT key, json_extract(value, '$.at') AS at FROM settings WHERE key LIKE 'calendar_state:%'").all<{ key: string; at: string | null }>();
   const lastAt = new Map(states.results.map((r) => [r.key.slice('calendar_state:'.length), r.at ?? '']));
   users.sort((x, y) => (lastAt.get(x.email) ?? '').localeCompare(lastAt.get(y.email) ?? ''));
   const out = [];
+  let leidas = 0;
   for (const u of users) {
+    if (leidas > PAGINA) { out.push({ calendar: u.email, skipped: 'Sigue en la próxima pasada (tanda de reuniones).' }); continue; }
     if (b.left() < 3) { out.push({ calendar: u.email, skipped: 'Sigue en la próxima corrida (tope de consultas).' }); continue; }
-    try { out.push(await syncCalendar(env, u, cfg, b)); } catch (e) {
+    try {
+      const resultado = await syncCalendar(env, u, cfg, b, f);
+      leidas += resultado.leidas;
+      out.push(resultado);
+    } catch (e) {
+      // La caída de D1 afecta a todas las cuentas. Dejar el cursor intacto y avisar al cron.
+      if (e instanceof Sobrecarga || esSobrecargaD1(e)) throw e;
       out.push(e instanceof OutOfBudget ? { calendar: u.email, skipped: 'Sigue en la próxima corrida (tope de consultas).' } : { calendar: u.email, error: (e as Error).message });
     }
   }

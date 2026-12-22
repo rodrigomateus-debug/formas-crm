@@ -1,5 +1,5 @@
-// Los mails de campaña en la línea de tiempo (pedido de Rodrigo del 21/12/2026): violeta y con «Automático · Campaña X», para
-// que nadie los confunda con un mail escrito por una comercial. No son actividades: vienen aparte (campanasActividad.ts).
+// Los mails de campaña en la línea de tiempo (pedido de Rodrigo del 21/12/2026): una tarjeta como las demás, con la etiqueta
+// «Automático · Campaña X» donde iría quien lo mandó, para que nadie los confunda con un mail escrito por una comercial. No son actividades: vienen aparte (campanasActividad.ts).
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { esMarketing, fmtDate, Icon, recordUrl, useMeta, type Activity } from './lib';
@@ -22,14 +22,16 @@ export function conCampanas(acts: Activity[], campanas: CampanaEnActividad[] = [
   return [...out, ...faltan];
 }
 
+const nombre = (c: CampanaEnActividad) => c.campana.replace(/^campaña\s+/i, '');
 export const RotuloCampana = ({ c }: { c: CampanaEnActividad }) =>
-  <span className="tag campana-tag" title={`Mail automático de la campaña «${c.campana}»: no lo escribió una persona del equipo`}><Icon name="megafono" size={12} /><span className="ellipsis">Automático · Campaña {c.campana.replace(/^campaña\s+/i, '')}</span></span>;
+  <span className="tag campana-tag" title={`Mail automático de la campaña «${c.campana}»: no lo escribió una persona del equipo`}>Automático · Campaña {nombre(c)}</span>;
 
-// Un contacto: qué pasó con su mail. Varios (empresa, negocio o pedido): a cuántos les salió.
+const LLEGO = ['Entregado', 'Enviado'];
+// Un contacto: qué pasó con su mail. Varios (empresa, negocio o pedido): a cuántos les salió. En rojo, solo si no llegó.
 export function EstadoEnvio({ c }: { c: CampanaEnActividad }) {
   const e = c.envios[0];
-  if (c.envios.length > 1) return <>A {c.envios.length} contactos</>;
-  return <span className={`tag ${e.tono}`} title={e.cuando ? fmtDate(e.cuando, true) : undefined}>{e.resultado}</span>;
+  if (c.envios.length > 1) return <span className="campana-estado">{c.envios.every((x) => x.resultado === 'Entregado') ? 'Entregado a' : 'A'} {c.envios.length} contactos</span>;
+  return <span className={`campana-estado${e.tono === 'bad' ? ' bad' : ''}`} title={`${e.email}${e.cuando ? ` · ${fmtDate(e.cuando, true)}` : ''}`}>{e.resultado}</span>;
 }
 
 const VISIBLES = 3;
@@ -43,18 +45,17 @@ export function CampanaActividad({ c, currentId }: { c: CampanaEnActividad; curr
     <div className="tl-item campana">
       <div className="h">
         <span className="ic"><Icon name="megafono" /></span>
-        <span className="subj grow ellipsis"><b>Mail de campaña{c.asunto ? `: ${c.asunto}` : ''}</b></span>
+        <span className="subj grow ellipsis"><b title={c.asunto}>{c.asunto || 'Mail sin asunto'}</b></span>
         <span className="when">{fmtDate(c.occurred_at, true)}</span>
         {abre && <Link className="btn ghost sm" to={`/marketing/campanas/${c.campana_id}`}>Ver campaña</Link>}
       </div>
-      <div className="campana-sello">
+      <div className="campana-pie">
         <RotuloCampana c={c} />
-        <EstadoEnvio c={c} />
-        {propio && <span className="muted">a {c.envios[0].email}</span>}
+        <span className="campana-estado"><EstadoEnvio c={c} /><span className="campana-cuando"> · {fmtDate(c.occurred_at, true)}</span></span>
       </div>
       {!propio && (
         <div className="links">
-          {(todos ? c.envios : c.envios.slice(0, VISIBLES)).map((e) => <Link key={`${e.contact_id}${e.email}`} className="chip" title={e.email} to={recordUrl('contact', e.contact_id)}>{e.contacto}{c.envios.length > 1 ? ` · ${e.resultado}` : ''}</Link>)}
+          {(todos ? c.envios : c.envios.slice(0, VISIBLES)).map((e) => <Link key={`${e.contact_id}${e.email}`} className="chip" title={`${e.email} · ${e.resultado}`} to={recordUrl('contact', e.contact_id)}>{e.contacto}{c.envios.length > 1 && !LLEGO.includes(e.resultado) ? ` · ${e.resultado}` : ''}</Link>)}
           {c.envios.length > VISIBLES && <button className="chip mas" onClick={() => setTodos(!todos)}>{todos ? 'Ver menos' : `+${c.envios.length - VISIBLES} más`}</button>}
         </div>
       )}

@@ -542,8 +542,8 @@ Prueba: `test/marketing-mcp.test.mjs`.
 
 ## Los mails de campaña en la línea de tiempo (`campanasActividad.ts`, `CampanaActividad.tsx`, migración 0205)
 
-Pedido de Rodrigo del 21/12/2026. En la ficha del contacto, cada mail de campaña que salió de verdad aparece en su fecha, en
-violeta y con «Automático · Campaña X», con lo que se sabe: entregado, rebotó, spam, sin confirmar y, con el seguimiento de
+Pedido de Rodrigo del 21/12/2026. En la ficha del contacto, cada mail de campaña que salió de verdad aparece en su fecha, con
+la etiqueta violeta «Automático · Campaña X» donde iría quien lo mandó, y con lo que se sabe: entregado, rebotó, spam, sin confirmar y, con el seguimiento de
 campañas, si lo abrió o hizo clic. En la empresa, el negocio y el pedido sale una tarjeta por campaña, con sus contactos. La
 pestaña «Campañas» aparece solo si recibió alguna.
 

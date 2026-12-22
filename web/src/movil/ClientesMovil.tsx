@@ -306,10 +306,10 @@ export function Actividad({ tipo, id, version }: { tipo: ObjectType; id: number;
       {acts?.map((x) => {
         if ('campana_id' in x) return (
           <div key={`m${x.campana_id}`} className="m-act t-campana">
-            <span className="m-act-ico t-campana"><Icon name="megafono" size={15} /></span>
+            <span className="m-act-ico"><Icon name="megafono" size={15} /></span>
             <div className="m-item-txt">
+              <b>{x.asunto || 'Mail sin asunto'}</b>
               <RotuloCampana c={x} />
-              <b>{x.asunto || x.campana}</b>
               <small className="muted"><EstadoEnvio c={x} /> · {fmtRelative(x.occurred_at)}</small>
             </div>
           </div>

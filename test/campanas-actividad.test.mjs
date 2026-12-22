@@ -131,12 +131,17 @@ test('pantalla: tarjeta con la etiqueta de automático y la pestaña «Campañas
   assert.match(await tarjetas.first().innerText(), new RegExp(`Automático · Campaña Regalos de verano ${RUN}`));
   assert.equal(await p.locator('.tl-item.email.campana').count(), 0);
   if (process.env.CAPTURAS) await p.screenshot({ path: `${process.env.CAPTURAS}/contacto.png` });
+  if (process.env.CAPTURAS) {
+    await p.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+    await p.screenshot({ path: `${process.env.CAPTURAS}/oscuro.png` });
+    await p.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  }
   await p.locator('.tabs .tab', { hasText: 'Campañas' }).click();
   await p.locator('.tl-item.email').waitFor({ state: 'detached' });
   assert.equal(await tarjetas.count(), 3);
   await p.goto(`${CRM}/companies/${s.empresa.id}`);
   await tarjetas.first().waitFor();
-  assert.match(await tarjetas.first().innerText(), /A 2 contactos/);
+  assert.match(await tarjetas.first().innerText(), /A 2 contactos/i);
   if (process.env.CAPTURAS) await p.screenshot({ path: `${process.env.CAPTURAS}/empresa.png` });
   await p.close();
   const m = await navegador.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, extraHTTPHeaders: { 'x-dev-user': s.lola } });

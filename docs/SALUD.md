@@ -28,6 +28,9 @@ Para no sumar ruido ni carga:
 
 - Con la base sobrecargada no se anota nada (los 429 de «mucha carga» no son errores del código, y escribir sería
   sumarle carga). Anotar nunca rompe lo que se estaba haciendo.
+- Si D1 corta la respuesta de una lectura a la mitad («ReadableStream… disconnected prematurely»), se trata igual: 429 y la
+  pantalla o el conector la vuelven a pedir solos. En un cambio (POST, PUT, PATCH, DELETE) sigue siendo un error anotado,
+  porque no se sabe si llegó a guardarse.
 - En cada instancia del Worker, el mismo error se escribe como mucho una vez cada 15 segundos; las veces que no se
   escribieron se suman en la próxima.
 - La pantalla avisa el mismo error una sola vez por página abierta, como mucho 10, y no avisa lo que no es del Hub

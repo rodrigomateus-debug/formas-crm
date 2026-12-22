@@ -8,6 +8,7 @@ test('Salud distingue cola, límite de CPU, reinicios, esperas y problemas de re
     ['exceeded its CPU time limit and was reset', 'Límite de CPU'],
     ['storage caused object to be reset', 'Reinicio'], ['network connection lost', 'Conexión'],
     ['storage operation exceeded timeout', 'Tiempo de espera'],
+    ['D1_ERROR: ReadableStream received over RPC disconnected prematurely.', 'Conexión'],
   ]) assert.equal(motivoD1(new Error(mensaje)), grupo);
   let evento;
   const env = { SOBRECARGAS: { writeDataPoint: e => { evento = e; } } };

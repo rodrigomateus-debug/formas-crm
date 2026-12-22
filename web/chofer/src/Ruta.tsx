@@ -415,7 +415,7 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
 
         {envios.length > 0 && (
           <section className="parada-seccion">
-            <h3>Envíos para despachar</h3>
+            <h3>Envíos para despachar <span className="parada-cuenta">{envios.filter(envioListo).length} de {envios.length} listos</span></h3>
             <ul className="parada-envios">
               {envios.map((e) => <EnvioFila key={e.clave} e={e} listo={envioListo(e)} enLinea={enLinea} alFoto={() => alEntregar(e.clave)} alGuia={(g) => alGuia(e.clave, g)} />)}
             </ul>
@@ -573,8 +573,11 @@ function EnvioFila({ e, listo, enLinea, alFoto, alGuia }: { e: EnvioChofer; list
   }
   return (
     <li className={listo ? 'listo' : ''}>
-      <div className="envio-quien"><strong>{e.cliente}</strong>{e.pdvs.length > 0 && <small>PDV {e.pdvs.join(', ')}</small>}
-        <span className={e.guia ? 'envio-guia bien' : 'envio-guia'}>{e.guia ? <>Guía <b>{e.guia}</b></> : e.fotos > 0 ? 'Leyendo la guía de la foto…' : 'Falta la foto de la guía'}</span></div>
+      <div className="envio-quien"><strong>{e.cliente}</strong>{e.pdvs.length > 0 && <small>PDV {e.pdvs.join(', ')}</small>}</div>
+      <p className="envio-guia">
+        <span className="envio-marca" aria-hidden="true">{listo && <Icono nombre="bien" tamano={14} />}</span>
+        {e.guia ? <span>Guía <b>{e.guia}</b></span> : e.fotos > 0 || listo ? <span>Foto sacada · leyendo el número…</span> : <span>Falta la foto de la guía</span>}
+      </p>
       {editando ? (
         <form className="envio-editar" onSubmit={(x) => { x.preventDefault(); void guardar(); }}>
           <input className="campo" value={guia} onChange={(x) => setGuia(x.target.value)} inputMode="text" autoComplete="off" placeholder="Número de guía" aria-label={`Número de guía de ${e.cliente}`} maxLength={40} autoFocus />
@@ -583,10 +586,18 @@ function EnvioFila({ e, listo, enLinea, alFoto, alGuia }: { e: EnvioChofer; list
           {error && <p className="ruta-tarde">{error}</p>}
         </form>
       ) : (
-        <div className="envio-botones">
-          <button type="button" className={e.fotos > 0 ? 'boton chico' : 'boton chico principal'} onClick={alFoto}><Icono nombre="camara" />{e.fotos > 0 ? 'Otra foto' : 'Foto de la guía'}</button>
-          <button type="button" className="boton chico" disabled={!enLinea} onClick={() => setEditando(true)}>{e.guia ? 'Corregir número' : 'Escribir el número'}</button>
-        </div>
+        // Sin guía: la foto es lo principal y escribir el número queda como enlace. Lista: dos botones parejos para rehacer.
+        listo ? (
+          <div className="envio-botones">
+            <button type="button" className="boton chico" onClick={alFoto}><Icono nombre="camara" />{e.fotos > 0 ? 'Otra foto' : 'Agregar foto'}</button>
+            <button type="button" className="boton chico" disabled={!enLinea} onClick={() => setEditando(true)}>{e.guia ? 'Corregir número' : 'Escribir el número'}</button>
+          </div>
+        ) : (
+          <div className="envio-botones solo">
+            <button type="button" className="boton chico principal" onClick={alFoto}><Icono nombre="camara" />Foto de la guía</button>
+            <button type="button" className="enlace" disabled={!enLinea} onClick={() => setEditando(true)}>Escribir el número</button>
+          </div>
+        )
       )}
     </li>
   );

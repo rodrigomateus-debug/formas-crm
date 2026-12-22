@@ -10,6 +10,8 @@ import { lindo } from './Cronograma';
 import { ThCol, ordenarFilas, useOrdenServidor } from '../tablas';
 import { BuscarDireccion, type Sugerencia } from './Direcciones';
 import { CABA, PROVINCIAS, localidadesDe, normalizarUbicacion } from '../localidades';
+import { DestinosPicker } from '../DestinosPicker';
+import type { DestinoExpreso } from '../destinosExpreso';
 
 // La pestaña Destinos de Recorridos (rediseñada el 18/11/2026, ver docs/RECORRIDOS.md): la base de destinos con la
 // dirección en partes (calle y altura, localidad, provincia), el tipo (cliente, proveedor, impresor, taller, expreso), el
@@ -35,7 +37,7 @@ export interface Destino {
   id: number; nombre: string; sucursal: string | null; tipo: Tipo | null; tipo_origen: string | null; grupo_id: number | null; company_id: number | null; empresa: string | null; dominio?: string | null; empresa_origen?: string | null;
   direccion: string | null; localidad: string | null; provincia: string | null; codigo_postal: string | null; zona: string | null; completa: string; place_id: string | null;
   lat: number | null; lng: number | null; mapa: 'ok' | 'sin_buscar' | 'no_encontrado' | 'sin_direccion'; punto_manual: boolean;
-  horario: string | null; contacto: string | null; telefono: string | null; whatsapp: string | null; email: string | null; observaciones: string | null; destinos?: string | null;
+  horario: string | null; contacto: string | null; telefono: string | null; whatsapp: string | null; email: string | null; observaciones: string | null; destinos?: DestinoExpreso[] | null;
   viajes: { seis: number; total: number; ultimo: string | null; proximo: string | null };
   origen: string; editado: boolean; faltan: string[];
   ia_estado: 'corregido' | 'ok' | 'dudoso' | null; ia_nota: string | null; ia_antes: DirIA | null; ia_sugerida: DirIA | null; puede_editar: boolean; puede_borrar: boolean;
@@ -625,8 +627,10 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
   const [f, setF] = useState({
     nombre: d?.nombre ?? '', sucursal: d?.sucursal ?? '', tipo: (d?.tipo ?? '') as string, grupo_id: d?.grupo_id ? String(d.grupo_id) : '',
     direccion: d?.direccion ?? '', ...ubic(d), codigo_postal: d?.codigo_postal ?? '',
-    contacto: d?.contacto ?? '', telefono: d?.telefono ?? '', whatsapp: d?.whatsapp ?? '', email: d?.email ?? '', horario: d?.horario ?? '', observaciones: d?.observaciones ?? '', destinos: d?.destinos ?? '',
+    contacto: d?.contacto ?? '', telefono: d?.telefono ?? '', whatsapp: d?.whatsapp ?? '', email: d?.email ?? '', horario: d?.horario ?? '', observaciones: d?.observaciones ?? '',
   });
+  const [destinos, setDestinos] = useState<DestinoExpreso[]>(d?.destinos ?? []);
+  const destinosAntes = JSON.stringify(d?.destinos ?? []);
   const [google, setGoogle] = useState<Sugerencia | null>(null);
   const [empresa, setEmpresa] = useState<EmpresaCRM | null>(d ? empresaDe(d) : null);
   const [sesion] = useState(() => crypto.randomUUID());
@@ -635,10 +639,11 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
     setOcupado(true);
     try {
       const { grupo_id, ...resto } = f;
-      const { destinos, ...resto2 } = resto;
-      const body: Record<string, unknown> = { ...resto2, tipo: f.tipo || null, ...extra };
-      // Las ciudades a las que lleva: solo de un expreso (y si se tocaron, para no pisar lo de otro).
-      if (f.tipo === 'expreso' || destinos !== (d?.destinos ?? '')) body.destinos = f.tipo === 'expreso' ? destinos : (d?.destinos ? '' : undefined);
+      const body: Record<string, unknown> = { ...resto, tipo: f.tipo || null, ...extra };
+      // A qué provincias y localidades lleva: solo de un expreso, y solo si se tocó (lo de antes, escrito a mano y que no
+      // está en el listado, queda como estaba hasta que se cambie). Si deja de ser expreso, se borra.
+      if (f.tipo === 'expreso' ? JSON.stringify(destinos) !== destinosAntes : !!d?.destinos?.length)
+        body.destinos = f.tipo === 'expreso' ? destinos.filter((x) => x.provincia) : [];
       if (organiza) body.grupo_id = grupo_id ? Number(grupo_id) : null;
       // La empresa del CRM solo viaja si se tocó: lo que el Hub relacionó solo sigue marcado como deducido.
       if (organiza && (empresa?.id ?? null) !== (d?.company_id ?? null)) body.company_id = empresa?.id ?? null;
@@ -726,10 +731,10 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
 
         {f.tipo === 'expreso' && (
           <fieldset><legend>Agenda del expreso</legend>
-            <label className="field">A qué ciudades y provincias lleva
-              <textarea className="input" rows={2} value={f.destinos} onChange={(e) => setF({ ...f, destinos: e.target.value })} placeholder="Córdoba, Río Cuarto, Villa María, Entre Ríos" />
-              <span className="small muted">Separadas por coma. El Cronograma propone este expreso para las entregas al interior que van ahí. El horario de recepción va abajo.</span>
-            </label>
+            <div className="field">A qué provincias y localidades lleva
+              <DestinosPicker valor={destinos} onChange={setDestinos} />
+              <span className="small muted">Elegí la provincia entera o localidades sueltas. El Cronograma propone este expreso para las entregas al interior que van ahí; si una localidad está elegida, gana sobre una provincia entera de otro expreso. El horario de recepción va abajo.</span>
+            </div>
           </fieldset>
         )}
 

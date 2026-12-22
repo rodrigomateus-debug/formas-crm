@@ -396,8 +396,8 @@ que marcó el chofer. Lo que se pasa a un día después de armar sus recorridos 
   Lo ven y lo cambian quienes editan el cronograma (Logística, Producción, administradores); Ventas no tiene la Ruta del
   día. Conector: `cronograma_ruta` (paradas con `interior`, `expresos_libreta`), `cronograma_accion` `interior` y `expreso`.
 - **Agenda de expresos y expreso propuesto** (21/12/2026, parte 2). En la libreta de direcciones, un destino de tipo
-  expreso tiene **A qué ciudades y provincias lleva** (columna `lugares.destinos`, migración `0196_expresos_destinos.sql`,
-  separadas por coma) y su horario se llama **Horario de recepción**. En «Van por expreso», cada entrega trae el expreso
+  expreso tiene **A qué ciudades y provincias lleva** (columna `lugares.destinos`, migración `0196_expresos_destinos.sql`;
+  desde el 22/12 se eligen del listado, ver abajo) y su horario se llama **Horario de recepción**. En «Van por expreso», cada entrega trae el expreso
   que conviene (`expreso_propuesto` {nombre, motivo, horario}): primero el último con el que se le mandó a esa empresa
   (otro pedido suyo en `entrega_expresos`), si no el de la agenda cuyo destino aparece en la dirección (palabra entera; el
   más largo gana, «Río Cuarto» antes que «Córdoba»). Dice por qué y cuándo recibe, y **Mandar por …** lo elige con un
@@ -413,6 +413,18 @@ que marcó el chofer. Lo que se pasa a un día después de armar sus recorridos 
   todo** se habilita con la guía (o la foto) de cada envío y marca cada entrega (`marcarParada` con `v:` marca una por
   una). Una sola entrega al expreso también muestra su envío. Logística ve y corrige la guía en el Cronograma («⋯» →
   «Mandar por expreso», o `cronograma_accion expreso` con `guia` en el conector).
+- **Destinos del expreso por provincia y localidad** (22/12/2026: «a qué ciudades va cada uno… deberían poder elegirlo,
+  por provincia y localidad»). En la ficha del expreso, **A qué provincias y localidades lleva** se elige con un buscador
+  del listado oficial de Georef (`web/src/localidades.json`): una provincia entera o localidades sueltas (con su provincia
+  al lado, porque hay nombres repetidos), en chips que se sacan con la ×. Se guarda en `lugares.destinos` como JSON
+  `[{provincia, localidad}]` (`web/src/destinosExpreso.ts`, el mismo código en la pantalla y en el servidor); el servidor
+  rechaza lo que no está en el listado. Lo escrito a mano antes (texto con comas) se lee igual y se pasa al listado: una
+  localidad repetida se busca primero en las provincias nombradas en el mismo texto; lo que no está queda marcado en la
+  ficha y se saca al guardar. Para proponer: una localidad nombrada en la dirección gana a una provincia entera (y si la
+  dirección dice otra provincia, no cuenta). Conector: `recorridos_guardar_destino` `destinos` como lista de
+  {provincia, localidad}. Diseño (pedido de Ro): «Van por expreso» es un panel blanco como el de los números, con las
+  entregas separadas por una línea; en el chofer, cada envío dice su estado con un círculo (con tilde cuando está lista
+  la guía), sin tarjetas con borde de color.
 - **Termina en** (pedido de Rodrigo del 13/11/2026): un recorrido no siempre vuelve a donde salió. Al lado de «Sale de»:
   **Donde sale** (como hasta ahora), uno de los depósitos de Formas, **La última parada** (no vuelve a ningún lado) u
   **Otro lugar**, que se busca en la libreta o se escribe la dirección, como en «Sale de». El último tramo, la hora a la

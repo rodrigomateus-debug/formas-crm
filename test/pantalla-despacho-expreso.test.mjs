@@ -68,6 +68,7 @@ test('pantalla chofer: dos entregas al mismo expreso son una parada, con la guí
     assert.match(await envios.nth(1).innerText(), /Falta la foto de la guía/);
     const listo = pantalla.getByRole('button', { name: /Falta la guía de un envío/ });
     assert.equal(await listo.isDisabled(), true, 'no se marca sin todas las guías');
+    if (process.env.CAPTURAS) { await envios.nth(1).scrollIntoViewIfNeeded(); await page.screenshot({ path: `${process.env.CAPTURAS}/chofer-pendiente.png` }); }
     // El número a mano.
     await envios.nth(1).getByRole('button', { name: 'Escribir el número' }).click();
     await envios.nth(1).getByLabel('Número de guía de Librería Ombú').fill('B-778899');

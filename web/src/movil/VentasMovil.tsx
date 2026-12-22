@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { leerNumero } from '../numeros';
 import { Link, NavLink, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   esOperaciones, http, qs, useMeta, useToast, useDebounced, Icon, Cargando, fmtDate, fmtMoney, fmtMoneyExact, fmtRelative, formatValue, propOf, recordUrl, stageOf, canSeePipeline, defaultPipeline,
@@ -47,14 +48,11 @@ function usePipelines() {
   }, [meta]);
 }
 
-// «1.500.000», «1500000,50», «$ 2.300»: el monto como número (o null si no se entiende).
+// «1.500.000», «1500000,50», «$ 2.300»: el monto como número (o null si no se entiende). Misma lectura que los campos de
+// montos de la computadora (numeros.ts).
 export function leerMonto(s: string): number | null {
-  let t = s.replace(/[^\d.,]/g, '');
-  if (!t) return null;
-  if (t.includes(',')) t = t.replace(/\./g, '').replace(',', '.');
-  else if (/^\d{1,3}(\.\d{3})+$/.test(t) || (t.match(/\./g)?.length ?? 0) > 1) t = t.replace(/\./g, '');
-  const n = Number(t);
-  return Number.isFinite(n) ? n : null;
+  const n = leerNumero(s.replace(/[^\d.,-]/g, ''));
+  return n == null || Number.isNaN(n) ? null : n;
 }
 
 // ---------- Negocios ----------

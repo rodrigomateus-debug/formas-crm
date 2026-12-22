@@ -1,11 +1,12 @@
 import { aplicarObjetivos } from './objetivos';
 import { aplicarVentas } from './ventasComparar';
 import { aplicarRazones, type RazonFin } from './cambiosFinnegans';
+import { revisarAnulados } from './anuladosFin';
 import { aplicarAnulados, aplicarPedidos, avisoDeFinnegans, type PedidoFin } from './pedidosfin';
 import { servirAdjuntoChofer } from './encargoAdjuntos';
 import { aplicarEntregas, ubicarEntregas } from './entregasFin';
 import { Hono } from 'hono';
-import { hoyBsAs, marcarParada, pedidosDeParada, rutaDelChofer } from './cronograma';
+import { guiaDelChofer, hoyBsAs, marcarParada, pedidosDeParada, rutaDelChofer } from './cronograma';
 import { anotarEvento, anotarMarca, conMedicion } from './rendimiento';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
@@ -342,7 +343,7 @@ hooks.post('/pedidos/revisar', async (c) => {
 // cambiar la configuración (prender, qué bandejas) y leer ahora.
 hooks.get('/gmail', async (c) => {
   await adminToken(c.env, c.req.raw);
-  const { results } = await c.env.DB.prepare("SELECT key, value FROM settings WHERE key LIKE 'gmail_state:%' OR key = 'gmail_last_run'").all<{ key: string; value: string }>();
+  const { results } = await c.env.DB.prepare("SELECT key, json_remove(value, '$.cola') AS value FROM settings WHERE key LIKE 'gmail_state:%' OR key = 'gmail_last_run'").all<{ key: string; value: string }>();
   return c.json({ config: await gmailConfig(c.env.DB), has_credentials: !!c.env.GOOGLE_SA_JSON,
     state: Object.fromEntries(results.map((r) => [r.key.replace('gmail_state:', ''), JSON.parse(r.value)])) });
 });
@@ -400,11 +401,14 @@ hooks.all('/finnegans/:key', async (c) => {
 // Total sin IVA de cada pedido (scripts/pedidos-totales.mjs): {totales: {"PEDVTASTP - 31277": 123456.78, …}}.
 hooks.post('/pedidos/totales', async (c) => {
   await adminToken(c.env, c.req.raw);
-  const body = await c.req.json<Parameters<typeof aplicarTotales>[1] & { pedidos?: Record<string, PedidoFin>; anulados?: string[]; entregas?: Record<string, string | null>; razones?: Record<string, RazonFin>; objetivos?: unknown; ventas?: unknown }>();
+  const body = await c.req.json<Parameters<typeof aplicarTotales>[1] & { pedidos?: Record<string, PedidoFin>; anulados?: string[]; entregas?: Record<string, string | null>; razones?: Record<string, RazonFin>; objetivos?: unknown; ventas?: unknown; rango?: { desde: string; hasta: string } }>();
   // Primero los pedidos nuevos de Finnegans (pedidosfin.ts): así reciben su total y su vendedora en la misma pasada.
   const pedidos = body.pedidos && typeof body.pedidos === 'object' ? await aplicarPedidos(c.env, body.pedidos) : undefined;
   // Y los que se anularon en Finnegans pasan a «Anulado».
   const anulados = Array.isArray(body.anulados) ? await aplicarAnulados(c.env, body.anulados.map(String)) : undefined;
+  // Los anulados no están en el informe: los del Hub que no vinieron se consultan, por si el aviso de Finnegans no llegó (anuladosFin.ts).
+  const control = body.rango ? await revisarAnulados(c.env, Object.keys(body.totales ?? {}), String(body.rango.desde), String(body.rango.hasta))
+    .catch((e) => { console.error('anulados: control', (e as Error).message); return undefined; }) : undefined;
   // La dirección de entrega de cada pedido (entregasFin.ts): después de los nuevos, así ya la tienen.
   // Y unas cuantas, ubicadas en Google Maps (las que quedan, en la próxima pasada).
   const entregas = body.entregas ? { ...(await aplicarEntregas(c.env.DB, body.entregas)), google: await ubicarEntregas(c.env, 15) } : undefined;
@@ -414,7 +418,7 @@ hooks.post('/pedidos/totales', async (c) => {
   const objetivos = body.objetivos ? await aplicarObjetivos(c.env.DB, body.objetivos) : undefined;
   // La venta de cada unidad por día (ventasComparar.ts), para comparar con el año anterior en «Plata».
   const ventas = body.ventas ? await aplicarVentas(c.env.DB, body.ventas) : undefined;
-  return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}), ...(entregas ? { entregas } : {}), ...(razones ? { razones } : {}), ...(objetivos ? { objetivos } : {}), ...(ventas ? { ventas } : {}) });
+  return c.json({ ...(await aplicarTotales(c.env, body)), ...(pedidos ? { nuevos: { ...pedidos, ...(anulados ?? {}) } } : {}), ...(entregas ? { entregas } : {}), ...(razones ? { razones } : {}), ...(objetivos ? { objetivos } : {}), ...(ventas ? { ventas } : {}), ...(control ? { control_anulados: control } : {}) });
 });
 hooks.get('/pedidos/totales', async (c) => {
   await adminToken(c.env, c.req.raw);
@@ -545,6 +549,11 @@ hooks.post('/chofer/api/ruta/parada', async (c) => {
   // Dónde estaba al marcarla y, la primera vez del día, la foto del plan (rendimiento.ts): atrás, sin frenar la marca.
   c.executionCtx.waitUntil(anotarMarca(c.env, ctx.sourceDetail ?? '', b).catch((e) => console.error('rendimiento: marca', (e as Error).message)));
   return c.json(r);
+});
+// El chofer escribe o corrige el número de guía de un envío por expreso (si la foto no se leyó bien).
+hooks.post('/chofer/api/ruta/guia', async (c) => {
+  const ctx = await chofer(c.env, c.req.raw);
+  return c.json(await guiaDelChofer(c.env, ctx.user, ctx.sourceDetail ?? '', await c.req.json().catch(() => ({}))));
 });
 // El chofer sale o termina su recorrido: con el botón, o porque la app (abierta) vio que se alejó del punto de salida o
 // que volvió (rendimiento.ts).

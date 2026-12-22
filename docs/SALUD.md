@@ -28,6 +28,9 @@ Para no sumar ruido ni carga:
 
 - Con la base sobrecargada no se anota nada (los 429 de «mucha carga» no son errores del código, y escribir sería
   sumarle carga). Anotar nunca rompe lo que se estaba haciendo.
+- Si D1 corta la respuesta de una lectura a la mitad («ReadableStream… disconnected prematurely»), se trata igual: 429 y la
+  pantalla o el conector la vuelven a pedir solos. En un cambio (POST, PUT, PATCH, DELETE) sigue siendo un error anotado,
+  porque no se sabe si llegó a guardarse.
 - En cada instancia del Worker, el mismo error se escribe como mucho una vez cada 15 segundos; las veces que no se
   escribieron se suman en la próxima.
 - La pantalla avisa el mismo error una sola vez por página abierta, como mucho 10, y no avisa lo que no es del Hub
@@ -126,9 +129,10 @@ carga») por una carga masiva del conector. Eligió hacerlo en tres PRs:
    que solo se ve desde adentro: filas por tabla (`max(rowid)`, instantáneo, no descuenta lo borrado) y el plan de cada
    consulta (`EXPLAIN QUERY PLAN`, que no la corre; solo una sentencia de datos, con los valores en NULL). Además, cada
    corrida de las tareas programadas deja cuánto tardó y sus 5 pasos más lentos en `salud_corridas` (7 días).
-2. **«Base ocupada», Worker y tareas paradas** (PR A del plan unificado): cada 429 se cuenta en Analytics Engine
+2. **«Base ocupada», Worker y tareas paradas** (PR A del plan unificado). Cada 429 por D1 se cuenta en Analytics Engine
    (`sobrecargaCuenta.ts`, dataset `formas_hub_sobrecargas`, no en D1) con su origen (pantalla, token, conector, tarea,
-   integración), dónde y quién; el workflow lo lee con la API SQL de Cloudflare. También lee del Worker los pedidos por
+   integración), dónde, quién y el motivo de D1 (cola, CPU, reinicio, conexión u otro problema). El límite de uso del
+   conector queda fuera del conteo. El informe diario lee los datos con la API SQL de Cloudflare. También lee del Worker los pedidos por
    estado (cortados por CPU o memoria, excepciones) y el CPU p50/p99, y el Hub avisa si las tareas programadas no
    corren hace 25 minutos.
 3. **Integraciones y lo que se ve desde afuera** (PR B): el Hub prueba una vez por día cada conexión con la llamada más
@@ -144,6 +148,20 @@ El 17/12/2026 Rodrigo amplió el pedido: «al ser un sistema integral para toda 
 ponerle un porcentaje de probabilidad de crasheo». El plan unificado (PRs A a F) suma integraciones y vencimientos (B),
 el porcentaje de riesgo y un resumen único para la guardia (C), publicaciones seguras (D), el freno del conector (E) y
 un aviso inmediato cada 10 minutos (F).
+
+### Cómo investigar un aviso que aparece en varias pantallas
+
+Todas las pantallas, integraciones y tareas automáticas comparten D1. La ruta que recibió el error puede haber
+estado esperando a otra consulta. En **Solidez del Hub → Mostrar detalle** se ven los motivos y los cinco minutos
+con más avisos en las últimas 24 horas del informe. Para cada uno, el informe diario busca en las métricas de
+Cloudflare qué consulta acumuló más tiempo en ese minuto, aunque el minuto no figure entre los picos diarios.
+La coincidencia ayuda a orientar la revisión. Conviene revisar el plan, los volúmenes y las tareas que corrían
+en ese momento antes de atribuir la causa. Los informes anteriores siguen funcionando sin el desglose nuevo.
+
+Cada pestaña del Hub comparte las lecturas idénticas en curso, limita la concurrencia y hace un solo reintento
+por vez mientras la base sigue ocupada. Los contadores y las notificaciones esperan al siguiente turno
+después de la pausa que pide el servidor. Los cambios mantienen su propia fila. Prioridades agrupa los
+regresos rápidos y conserva la última lectura en memoria al recibir el 429 transitorio de D1.
 
 ### El semáforo
 
@@ -251,3 +269,55 @@ GitHub → Notifications → Actions, «Only notify for failed workflows», vien
 pasó y qué mirar (la última publicación, «Volver a la versión anterior», el panel «Base ocupada»). Para no llenar la
 casilla, si ya hubo un aviso en la última hora no repite el mail: deja el detalle en el registro. El registro es
 público: muestra solo códigos y cantidades.
+
+## Tiempos de respuesta y mantenimiento
+
+En **Configuración → Salud del Hub → Solidez del Hub**, el informe diario cubre las últimas 24 horas.
+La herramienta `salud_base` del conector entrega el mismo resumen a administradores en `informe.tiemposApi`.
+Si no hay mediciones, se omite el resumen. Los informes anteriores siguen siendo válidos.
+
+- El tiempo empieza antes de autenticar y termina cuando el Worker prepara la respuesta. Excluye el traslado
+  por la red y el trabajo del navegador. Una pantalla puede hacer varios pedidos.
+- Para lecturas desde la pantalla (GET y HEAD) se propone que el 95 % de las respuestas exitosas demore menos
+  de un segundo. Para acciones desde la pantalla, incluidas consultas por POST, el objetivo es el 95 % por
+  debajo de 500 ms. El porcentaje usa solo las respuestas exitosas. También se muestra cuántas lo fueron.
+- Para D1 ocupada, se busca menos del 0,1 % de todos los intentos de pantalla. Se cuentan también los
+  reintentos que terminaron bien. Los límites de negocio con HTTP 429 quedan fuera del numerador.
+- Se separan los pedidos con token, de integraciones y del conector. Se excluyen avatares, favicons, archivos
+  estáticos y solicitudes OPTIONS. El tiempo de las rutas incluye servicios externos cuando los hay.
+  Las ocho rutas que acumulan más tiempo sirven para decidir dónde medir en detalle.
+- El Worker manda a Analytics Engine (`formas_hub_tiempos_api`) un punto por respuesta medida con grupo,
+  ruta registrada y contadores. Las cuatro listas principales se distinguen por tipo de registro.
+  No se mandan datos de usuarios, cuerpos ni URLs reales. El workflow diario pondera por el muestreo
+  de Cloudflare. No hay una consulta a D1 por medición.
+
+### Configuración de inicio
+
+Cada instancia del Worker conserva en memoria un catálogo común de propiedades, pipelines, etapas,
+equipos y etiquetas. La migración 0198 cambia su versión en cada alta, edición o baja de esas tablas.
+En cada apertura se lee la versión junto con las preferencias actuales. Los permisos, el usuario,
+el menú, las vistas y las opciones por unidad se resuelven en cada solicitud. Si el Worker se reinicia,
+vuelve a cargar el catálogo. En `GET /api/meta`, la cabecera `Server-Timing` indica si se reutilizó
+la copia. El perfil Depósito sigue recibiendo su respuesta reducida.
+
+### Trabajo que se puede postergar
+
+Al final del turno de ClickUp y Finnegans se atienden las colas durables de teléfonos, búsqueda, propietarios
+anteriores y talles. La reserva en `settings.turno_mantenimiento` impide repetir un mismo turno de diez
+minutos. No hace falta aprovisionar un servicio externo de colas.
+
+Cada vuelta procesa hasta 50 teléfonos, 50 textos de búsqueda, 30 propietarios y 15 pedidos o PDV por
+tipo para talles. La primera cola rota entre turnos. Se conservan los límites totales anteriores.
+De lunes a viernes de 9 a 21 de Buenos Aires se dejan de iniciar tandas al cumplir 1,5 segundos.
+En otros horarios se permiten 8 segundos. Si una tanda tarda 400 ms o D1 responde ocupada, se deja el
+resto para la próxima corrida. Una tanda en curso termina normalmente. Los pendientes siguen registrados
+en sus tablas de origen. Los avisos con horario y las sincronizaciones mantienen sus turnos.
+
+### Verificación local y próximos pasos
+
+Con `wrangler dev` y datos de prueba, ejecutar `node scripts/carga-local.mjs` (por defecto en el puerto
+8787, o con `CRM_URL` local). Compara 100 lecturas en serie y 100 con diez en paralelo. El p95 incluye
+la respuesta completa y su lectura por Node. Esta prueba no permite extrapolar por sí sola la capacidad de
+producción. En producción conviene comparar días de actividad similar, revisar los motivos de sobrecarga
+y separar las rutas lentas por volumen. Antes de evaluar otra base, comprobar qué parte del tiempo se va
+en D1, en servicios externos o en el navegador.

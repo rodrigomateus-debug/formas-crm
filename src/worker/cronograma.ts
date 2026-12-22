@@ -310,6 +310,12 @@ function armar(filas: FilaMov[], ops: Map<string, Opcion>, hechos: Map<string, {
 }
 
 export async function movimientos(db: D1Database, desde: string, hasta: string) {
+  const r = await movimientosSinExtras(db, desde, hasta);
+  await ponerExtras(db, r.movs);
+  return r;
+}
+// Lo mismo sin las fotos, los bultos ni las anotaciones: para quien solo mira qué va cada día (avisosEntrega.ts, cada 10 minutos).
+export async function movimientosSinExtras(db: D1Database, desde: string, hasta: string) {
   // También los artículos de un pedido que tiene algún lugar de entrega con fecha propia en esos días (aunque la fecha del
   // artículo en ClickUp sea otra).
   const filas = (await db.prepare(`${SELECT_MOV} AND (COALESCE(a.entrega_real, p.entrega_real) BETWEEN ?1 AND ?2 OR a.ingreso_proveedor BETWEEN ?1 AND ?2
@@ -331,7 +337,6 @@ export async function movimientos(db: D1Database, desde: string, hasta: string) 
     new Set(tras.results.map((t) => `${t.fecha}|${t.clave}`))), fer);
   const movs = todos.filter((m) => m.fecha >= desde && m.fecha <= hasta);
   const vistos = colg.size ? movs.filter((m) => !estaColgado(colg, m)) : movs;
-  await ponerExtras(db, vistos);
   return { movs: vistos, feriados: fer };
 }
 
@@ -591,49 +596,6 @@ export async function revisarColgados(env: Env, opts: { now?: Date } = {}) {
   const stmts = [...avisos.values(), ...marcas];
   if (stmts.length) await db.batch(stmts);
   return out;
-}
-
-// Aviso de las próximas entregas (pedido de Rodrigo del 24/11/2026; desde el 15/12/2026, dos días hábiles antes y por mail a
-// todos, también a quien no tiene prendido «Avisos por mail»): a las 16 de cada día hábil, a cada comercial le llega a la
-// campanita y al mail lo que se entrega de sus pedidos dentro de dos días hábiles (el jueves, lo del lunes; el viernes, lo
-// del martes; saltea feriados). Vale para todas las unidades (Corporate incluida). Solo entregas al cliente (tipo «entrega»), nunca los movimientos intermedios de producción (retiros, ingresos,
-// egresos), ni lo ya hecho ni lo colgado. A la responsable del pedido y a quien la atiende como Back office (`atiende`).
-// Uno por persona y pedido; el mail sale en la misma corrida (avisos.ts).
-export const HORA_ENTREGAS_MANANA = 16;
-export const HABILES_ANTES_ENTREGA = 2;
-export async function avisarEntregasManana(env: Env, opts: { now?: Date; force?: boolean } = {}) {
-  const db = env.DB;
-  const local = new Date((opts.now ?? new Date()).getTime() - 3 * 3600_000);
-  const hoy = local.toISOString().slice(0, 10);
-  if (!opts.force && (local.getUTCDay() === 0 || local.getUTCDay() === 6 || local.getUTCHours() < HORA_ENTREGAS_MANANA)) return { avisos: 0 };
-  const estado = await db.prepare("SELECT value FROM settings WHERE key = 'avisos_entregas_manana'").first<{ value: string }>();
-  if (!opts.force && estado?.value === hoy) return { avisos: 0 };
-  // El día que queda a dos días hábiles de hoy.
-  const feriados = new Set((await db.prepare('SELECT fecha FROM feriados WHERE fecha > ? AND fecha <= ?').bind(hoy, sumarDias(hoy, 20)).all<{ fecha: string }>()).results.map((f) => f.fecha));
-  const habil = (d: string) => ![0, 6].includes(diaSemana(d)) && !feriados.has(d);
-  let dia = hoy;
-  for (let k = 0; k < HABILES_ANTES_ENTREGA;) { dia = sumarDias(dia, 1); if (habil(dia)) k++; }
-  const movs = (await movimientos(db, dia, dia)).movs.filter((m) => m.tipo === 'entrega' && !m.hecho && m.record_id);
-  const porPedido = new Map<number, Movimiento[]>();
-  for (const m of movs) porPedido.set(m.record_id!, [...(porPedido.get(m.record_id!) ?? []), m]);
-  const duenios = new Map((await db.prepare('SELECT id, owner_id FROM records WHERE id IN (SELECT value FROM json_each(?))')
-    .bind(JSON.stringify([...porPedido.keys()])).all<{ id: number; owner_id: number | null }>()).results.map((r) => [r.id, r.owner_id]));
-  const { results: users } = await db.prepare('SELECT * FROM users WHERE active = 1 AND deleted_at IS NULL').all<User>();
-  const nombre = new Map(users.map((u) => [Number(u.id), u.name.split(' ')[0]]));
-  const nombreDia = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][diaSemana(dia)];
-  const stmts: D1PreparedStatement[] = [];
-  for (const [rec, ms] of porPedido) {
-    const owner = duenios.get(rec);
-    if (!owner || !nombre.has(owner)) continue;
-    const arts = [...new Set(ms.map((m) => [m.cantidad, m.articulo, m.talle, m.sitio && `(${m.sitio})`].filter(Boolean).join(' ')).filter(Boolean))];
-    const que = `Se entrega el ${nombreDia} ${diaMes(dia)} (en ${HABILES_ANTES_ENTREGA} días hábiles) · ${ms[0].cliente ?? 'Sin cliente'} · PDV ${ms[0].npdv ?? '—'}${arts.length ? ` · ${arts.slice(0, 8).join(', ')}${arts.length > 8 ? ` y ${arts.length - 8} más` : ''}` : ''}`;
-    stmts.push(db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle) VALUES (?, 'entrega_manana', ?, ?)").bind(owner, rec, que));
-    for (const u of users) if (atiende(u).includes(owner)) stmts.push(db.prepare("INSERT INTO avisos (user_id, kind, record_id, detalle) VALUES (?, 'entrega_manana', ?, ?)")
-      .bind(u.id, rec, `${que} · de ${nombre.get(owner)}`));
-  }
-  stmts.push(db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES ('avisos_entregas_manana', ?)").bind(hoy));
-  await db.batch(stmts);
-  return { dia, avisos: stmts.length - 1 };
 }
 
 const diaMes = (d: string) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`;
@@ -1214,7 +1176,7 @@ export async function dividirEntrega(env: Env, ctx: Ctx, b: DividirInput) {
   // (o ninguna cargada todavía), esa.
   type Fila = { id: number; position: number; direccion: string; detalle: string | null; observaciones: string | null; place_id: string | null; lat: number | null; lng: number | null;
     precisa: number; localidad: string | null; provincia: string | null; codigo_postal: string | null; retira: string | null; nombre: string | null; obs_user_id: number | null; obs_at: string | null;
-    fecha: string | null; hecho_at: string | null };
+    contacto: string | null; horario: string | null; fecha: string | null; hecho_at: string | null };
   const [dirsRes, cantsRes] = await db.batch([
     db.prepare('SELECT * FROM entrega_direcciones WHERE record_id = ? ORDER BY position, id').bind(recordId),
     db.prepare('SELECT c.direccion_id, c.clave, c.cantidad FROM entrega_cantidades c JOIN entrega_direcciones d ON d.id = c.direccion_id WHERE d.record_id = ?').bind(recordId),
@@ -1277,7 +1239,7 @@ export async function dividirEntrega(env: Env, ctx: Ctx, b: DividirInput) {
     const direccion = await direccionActual(db, recordId);
     if (!direccion) throw new HttpError(409, 'El pedido no tiene dirección de entrega: cargala en la tarjeta «Entrega» del pedido y volvé a dividir.');
     origenId = max + 1;
-    datos = { direccion, detalle: null, observaciones: null, place_id: null, lat: null, lng: null, precisa: 0, localidad: null, provincia: null, codigo_postal: null, retira: null, nombre: null, obs_user_id: null, obs_at: null };
+    datos = { direccion, detalle: null, observaciones: null, place_id: null, lat: null, lng: null, precisa: 0, localidad: null, provincia: null, codigo_postal: null, retira: null, nombre: null, obs_user_id: null, obs_at: null, contacto: null, horario: null };
     stmts.push(db.prepare(`INSERT INTO entrega_direcciones (id, record_id, position, direccion, precisa, user_id, updated_at, fecha) VALUES (?, ?, 0, ?, 0, ?, ?, ?)`)
       .bind(origenId, recordId, direccion, ctx.user.id, ts, desde));
   }
@@ -1286,10 +1248,10 @@ export async function dividirEntrega(env: Env, ctx: Ctx, b: DividirInput) {
   // Las entregas sin día propio quedan en el que tenían (el de la tarjeta): así la nueva no arrastra a las demás.
   stmts.push(db.prepare('UPDATE entrega_direcciones SET fecha = ? WHERE record_id = ? AND fecha IS NULL AND retira IS NULL').bind(desde, recordId));
   stmts.push(db.prepare(`INSERT INTO entrega_direcciones (id, record_id, position, direccion, detalle, observaciones, place_id, lat, lng, precisa, localidad, provincia, codigo_postal, retira,
-      user_id, updated_at, nombre, obs_user_id, obs_at, fecha, dividida_de, motivo, dividida_por, dividida_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(nuevaId, recordId, posicion, datos.direccion, datos.detalle, datos.observaciones, datos.place_id,
+      user_id, updated_at, nombre, obs_user_id, obs_at, fecha, dividida_de, motivo, dividida_por, dividida_at, contacto, horario)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).bind(nuevaId, recordId, posicion, datos.direccion, datos.detalle, datos.observaciones, datos.place_id,
     datos.lat, datos.lng, datos.precisa, datos.localidad, datos.provincia, datos.codigo_postal, ctx.user.id, ts, datos.nombre, datos.obs_user_id, datos.obs_at, fecha,
-    origenId, motivo, ctx.user.id, ts));
+    origenId, motivo, ctx.user.id, ts, datos.contacto, datos.horario));
   // Lo que lleva cada una: la que se divide, lo que queda; la nueva, lo que pasa. Las demás entregas del pedido no cambian.
   stmts.push(db.prepare('DELETE FROM entrega_cantidades WHERE direccion_id = ?').bind(origenId));
   for (const c of quedan) stmts.push(db.prepare('INSERT INTO entrega_cantidades (direccion_id, clave, cantidad) VALUES (?, ?, ?)').bind(origenId, c.clave, c.cantidad));
@@ -1666,6 +1628,8 @@ export interface Parada {
   encargos: EncargoDia[];   // lo que pidió alguien para ese día en ese lugar (Recorridos)
   sugerencia: { record_id: number; sugerida: string; motivo: string } | null;
   visita?: Visita | null;   // lo que marcó el chofer en la app
+  recibe?: { contacto: string | null; horario: string | null } | null;   // quién recibe y en qué horario, cargado en la tarjeta «Entrega»
+  destino?: string | null;  // si va por expreso: la dirección final, la del cliente (`direccion` es la del expreso)
   expreso?: { nombre: string; guia: string | null; cliente: string } | null;   // no va directo: se lleva a este expreso
   // Una entrega al interior (más lejos que `interior_km` del depósito): no entra en ningún recorrido, va en «Van por
   // expreso» hasta que se elige el expreso (pedido de Rodrigo del 21/12/2026). `km`: en línea recta del depósito más cercano.
@@ -1804,7 +1768,10 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
     for (const [i, dir] of [direccion, ...otras].entries()) {
       const clave = i ? `${base}:${i + 1}` : base;
       if (suLugar >= 0 && i !== suLugar) continue;
-      const par = paradas.get(clave) ?? { clave, nombre, direccion: dir, origen, lat: null, lng: null, punto_manual: false, horario: horarioDe(horarioTexto), horario_texto: horarioTexto,
+      // El horario cargado en el pedido le gana al de la ficha de la empresa.
+      const recibe = extras[i]?.contacto || extras[i]?.horario ? { contacto: extras[i].contacto || null, horario: extras[i].horario || null } : null;
+      const hTexto = recibe?.horario || horarioTexto;
+      const par = paradas.get(clave) ?? { clave, nombre, direccion: dir, origen, lat: null, lng: null, punto_manual: false, horario: ventanaDe(hTexto), horario_texto: hTexto, recibe,
         company_id: companyId, record_id: recordId, movimientos: [], encargos: [], sugerencia: null, lugar: delLugar ? infoLugar(delLugar) : null,
         detalle: extras[i]?.detalle || null, observaciones: extras[i]?.observaciones || null,
         // Un pedido que va a varias direcciones: cómo se llama este lugar y de quién es su anotación.
@@ -1812,7 +1779,7 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
       par.movimientos.push(m);
       if (m.repartida) par.repartida = true;
       if (sugerencia && !par.sugerencia) par.sugerencia = sugerencia;
-      if (!par.horario && horarioDe(horarioTexto)) { par.horario = horarioDe(horarioTexto); par.horario_texto = horarioTexto; }
+      if (!par.horario && !par.recibe?.horario && horarioDe(horarioTexto)) { par.horario = horarioDe(horarioTexto); par.horario_texto = horarioTexto; }
       paradas.set(clave, par);
     }
   }
@@ -1828,6 +1795,7 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
     const t = transportistas.find((x) => x.tipo === 'expreso' && norm(x.nombre) === norm(e.expreso));
     const deLibreta = t?.direccion ? null : unicoLugar((await lugaresPara(db, [e.expreso])).get(e.expreso)?.exactos ?? []);
     p.expreso = { nombre: e.expreso, guia: e.guia, cliente: p.nombre };
+    p.destino = p.direccion;
     p.nombre = e.expreso; p.direccion = t?.direccion || (deLibreta ? direccionLugar(deLibreta) : null); p.origen = p.direccion ? 'expreso' : null;
     p.sugerencia = null; p.lugar = deLibreta ? infoLugar(deLibreta) : null; p.horario = null; p.horario_texto = null; p.company_id = null; p.detalle = null; p.observaciones = null;
   }
@@ -1859,8 +1827,13 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
   const porDir = await lugaresPorDireccion(db, lista_.filter((p) => p.direccion && !p.lugar).map((p) => p.direccion!));
   for (const p of lista_) {
     if (!p.lugar && p.direccion) { const l = porDir.get(claveCalle(p.direccion)); if (l) p.lugar = infoLugar(l); }
-    if (p.lugar && !p.horario && ventanaDe(p.lugar.horario)) { p.horario = ventanaDe(p.lugar.horario); p.horario_texto = p.lugar.horario; }
+    if (p.lugar && !p.horario && !p.recibe?.horario && ventanaDe(p.lugar.horario)) { p.horario = ventanaDe(p.lugar.horario); p.horario_texto = p.lugar.horario; }
     if (p.lugar && !buscar) p.lugar.coordinacion = null;
+    // Quién recibe y el horario cargados en el pedido le ganan a los de la libreta: los ven Logística en la ruta y el chofer.
+    if (p.recibe && !p.expreso) {
+      const l = p.lugar ?? { nombre: p.nombre, horario: null, telefono: null, contacto: null, observaciones: null, coordinacion: null };
+      p.lugar = { ...l, horario: p.recibe.horario ?? l.horario, ...(p.recibe.contacto ? { contacto: p.recibe.contacto, telefono: null } : {}) };
+    }
   }
   // Las horas fijadas a mano (pedido de Rodrigo del 16/11/2026): la parada tiene que estar en ese horario. Si además tiene
   // horario de recepción, el que cumple los dos; si no hay, manda la hora fijada.

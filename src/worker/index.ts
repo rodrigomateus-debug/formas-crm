@@ -22,7 +22,8 @@ import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { asignarAlListo } from './produccionAsignar';
 import { revisarRemitos, syncFacturas } from './finnegans';
 import { dispararPdfPendientes } from './facturaPdf';
-import { avisarEntregasManana, revisarColgados } from './cronograma';
+import { revisarColgados } from './cronograma';
+import { avisarEntregasManana, revisarCambiosEntregas } from './avisosEntrega';
 import { recordatoriosNc } from './ncPlazos';
 import { sincronizarOrdenesCompra } from './ordenescompra';
 import { revisarTareasAutomaticas } from './tareasAuto';
@@ -268,6 +269,8 @@ export default {
         if (turno === 2) await safe(() => revisarColgados(env));
         // Lo que se entrega en dos días hábiles, a cada comercial y su back office (a las 16, una vez por día): sale en los avisos de abajo.
         await safe(() => avisarEntregasManana(env));
+        // Y lo que cambió en las entregas que ya se avisaron, solo a quien le toca.
+        await safe(() => revisarCambiosEntregas(env));
         // Charla semanal con la IA (charlas.ts): el día y la hora configurados se arma la de cada participante (sale en los avisos
         // de abajo), y las que terminaron y ElevenLabs todavía estaba procesando pasan a propuestas.
         await safe(() => crearCharlasDeLaSemana(env, event.scheduledTime));

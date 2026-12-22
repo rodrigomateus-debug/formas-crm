@@ -93,7 +93,7 @@ export const SALUD_TOOLS: Tool[] = [
       + 'creciendo rápido, tablas que crecen más de 25 % por semana, consultas pesadas, que leen de más o que recorren una tabla grande entera '
       + '(con su plan de EXPLAIN QUERY PLAN), minutos con la base muy ocupada y qué consulta fue, escrituras masivas y tareas programadas que '
       + 'tardan de más o se pisan. También el `informe` del día (tamaño, totales por día, filas por tabla, consultas más pesadas de las últimas '
-      + '24 h), la `historia` y las `corridas` de las tareas programadas. Lo mide el workflow «Solidez de la base» a las 4:40. Para arreglar: '
+      + '24 h y `tiemposApi` con tiempos por grupo, rutas, porcentaje calculable de D1 ocupada y uso de la caché), la `historia` y las `corridas` de las tareas programadas. Lo mide el workflow «Solidez de la base» a las 4:40. Para arreglar: '
       + 'buscar la consulta en el código de formas-crm y proponer el índice (migración nueva) o el cambio de la consulta en un PR con su prueba; '
       + 'nunca cambiar datos.',
     readOnly: true,

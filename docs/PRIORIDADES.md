@@ -98,6 +98,17 @@ la pantalla (`llamarApi`), con sus permisos.
 'hub'`) y las que dejan todo como está, una pausa (`hace: 'nada'`). Escribirle (mail o WhatsApp) lleva el del canal: Claude
 escribe el borrador, pero lo manda la persona. Las clases de botón no cambian (docs/BOTONES.md).
 
+**Claude lo hace, vos aprobás** (21/12, Ro, con la tarjeta «Facturar en Soutex»: «acá directamente podría decirme facturar o
+aprobar factura y listo»). Ninguna tarjeta manda a la persona a hacerlo a mano cuando su Claude puede hacerlo:
+- Cada aviso trae `boton`, la acción que hace su Claude («Facturar», «Aceptar la invitación»), y `recomendacion` dice qué va a
+  hacer, nunca «Abrí… y emití…». Sin `boton`, «Que lo haga Claude».
+- Lo que no se deshace (`sensible`: facturar, emitir, firmar) también se delega. La app pregunta una vez («No se deshace. ¿Se lo
+  pasás a Claude?») y después queda igual que el resto.
+- Un pago (Pagar, Abonar, Transferir…) no lo hace su Claude: queda «Ir a pagar» con el link. Su Claude le carga opciones que sí puede
+  hacer (avisarle a quien paga, dar de baja).
+- WhatsApp de más de 24 horas: en vez de «Abrir en Darwin», «Que lo haga Claude». Su Claude lee la charla y le deja para aprobar la
+  plantilla de Darwin o un mail. Darwin queda como enlace.
+
 **«Otra cosa…»** (21/12, Ro: «que también puedas proponer una solución que escribas a mano como opción»). En las tareas, los
 avisos y los negocios frenados, abajo de las opciones, «Otra cosa…» abre una caja en la misma tarjeta: lo que escribís (3 a 500
 letras) queda delegado como si fuera una opción elegida, y tu Claude lo hace en su próxima pasada (llega en `decididos` como

@@ -124,6 +124,8 @@ entregas de hoy para tocar (`POST /hooks/chofer/api/remitos/:id/pdv` con `{ "par
 guía se carga en la entrega por expreso (ver
 [CRONOGRAMA.md](CRONOGRAMA.md#choferes-expresos-y-de-dónde-sale)); queda un control «Guía del expreso» en el remito
 que dice dónde quedó o por qué no, y el remito la muestra con «Copiar» y, si el expreso tiene, «Ver el seguimiento».
+En un despacho de varias entregas al mismo expreso (parada `v:` de la app), cada envío saca su foto con su propia clave
+`p:…`, así cada guía queda en su pedido; si no se leyó, el chofer escribe el número (`POST /hooks/chofer/api/ruta/guia`).
 
 ## Remitos internos y foto obligatoria en todas las paradas (pedido de Rodrigo del 16/11/2026)
 

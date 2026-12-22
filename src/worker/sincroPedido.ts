@@ -2,7 +2,8 @@ import type { Ctx, Env } from './env';
 import { HttpError } from './env';
 import { Budget } from './budget';
 import { API, adjuntarFacturas, buscarRemito, finnegansPedidoVenta, finnegansToken } from './finnegans';
-import { getRow } from './records';
+import { getRow, ORDER_ANULADO } from './records';
+import { anularPedidos, desanuladoPorAdmin, documentoVacio } from './anuladosFin';
 import { aplicarSaldos, aplicarTotales } from './totales';
 import { hoyBsAs, pagoDe, sumarDias } from './cronograma';
 import {
@@ -103,6 +104,13 @@ export async function sincronizarPedido(env: Env, ctx: Ctx, id: number): Promise
     if (!token) throw new HttpError(503, 'Falta conectar Finnegans (FINNEGANS_CLIENT_ID y FINNEGANS_CLIENT_SECRET).');
     const pv = await finnegansPedidoVenta(env, token, pedido, b) as (Awaited<ReturnType<typeof finnegansPedidoVenta>> & { EmpresaCodigo?: string }) | null;
     if (!pv) throw new HttpError(404, `Finnegans no devolvió el pedido ${pedido}.`);
+    // Anulado en Finnegans (vuelve sin renglones): se anula también acá, con sus productos (anuladosFin.ts).
+    if (documentoVacio(pv)) {
+      if (props.hs_pipeline_stage === ORDER_ANULADO) throw new HttpError(409, `El pedido ${pedido} está anulado en Finnegans y en el Hub.`);
+      if (await desanuladoPorAdmin(db, id)) throw new HttpError(409, `El pedido ${pedido} está anulado en Finnegans. En el Hub lo desanuló un administrador: queda como está.`);
+      await anularPedidos(env, [id]);
+      throw new HttpError(409, `El pedido ${pedido} está anulado en Finnegans: quedó anulado también en el Hub, con sus productos.`);
+    }
     const emp = pv.EmpresaCodigo === '7' ? '7' : 'EMPRE01';
     const hoy = hoyBsAs();
     const fechaPed = aIso(pv.Fecha) ?? aIso(props.fecha_pedido) ?? String(rec.created_at ?? hoy).slice(0, 10);

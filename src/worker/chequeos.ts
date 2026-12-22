@@ -141,6 +141,28 @@ export const CHEQUEOS: Chequeo[] = [
     },
   },
   {
+    clave: 'logos_empresa_combinada',
+    titulo: 'Logos guardados en una empresa combinada',
+    explicacion: 'El logo quedó en la empresa que se combinó en otra: no se ve en la empresa que quedó ni se ofrece en sus pedidos y negocios (el archivo sigue en Drive).',
+    contar: `SELECT COUNT(*) AS n FROM logos WHERE archived = 0 AND company_id IN (${COMBINADOS})`,
+    ejemplos: `SELECT COALESCE(l.etiqueta, l.nombre) || ' → ' || COALESCE(q.name, r.name) AS texto, '/companies/' || r.merged_into AS link
+      FROM logos l JOIN records r ON r.id = l.company_id LEFT JOIN records q ON q.id = r.merged_into
+      WHERE l.archived = 0 AND r.merged_into IS NOT NULL LIMIT 10`,
+    arreglo: {
+      texto: 'Pasarlos a la empresa que quedó después de combinar. Si ya tiene un logo principal, sigue siendo ese.',
+      sql: [
+        // Dos pasadas por si hubo combinaciones encadenadas; al final, un solo principal por empresa.
+        ...[0, 1].flatMap(() => [
+          `UPDATE logos SET principal = 0 WHERE principal = 1 AND company_id IN (${COMBINADOS})
+            AND EXISTS (SELECT 1 FROM records r JOIN logos q ON q.company_id = r.merged_into WHERE r.id = logos.company_id AND q.principal = 1 AND q.archived = 0)`,
+          `UPDATE logos SET company_id = (SELECT merged_into FROM records WHERE id = logos.company_id) WHERE company_id IN (${COMBINADOS})`,
+        ]),
+        `UPDATE logos SET principal = 0 WHERE principal = 1
+          AND EXISTS (SELECT 1 FROM logos q WHERE q.company_id = logos.company_id AND q.principal = 1 AND q.archived = 0 AND q.id < logos.id)`,
+      ],
+    },
+  },
+  {
     clave: 'produccion_de_pedido_combinado',
     titulo: 'Producción de un pedido combinado',
     explicacion: 'Un PDV o artículo de Producción apunta a un pedido que se combinó en otro: no se ve en el pedido que quedó.',

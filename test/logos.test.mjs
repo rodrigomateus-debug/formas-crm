@@ -4,6 +4,7 @@
 // El adjunto en ClickUp junto con el boceto aprobado se prueba en test/pedidos.test.mjs.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { googleFalso } from './google-falso.mjs';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
@@ -122,4 +123,53 @@ test('logos del cliente: en la empresa, revisados, y elegidos en cada producto',
   assert.equal(lista.logos.filter((l) => l.principal).length, 1);
   assert.ok(!lista.logos.some((l) => l.id === cdr.id));
   assert.equal((await api('GET', `/logos/${cdr.id}/archivo`)).status, 404);
+});
+
+const sql = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString())[0].results;
+const empresa = async (name) => (await api('POST', '/records/company', { props: { name: `${name} ${RUN}` } })).data;
+const logosDe = async (tipo, id) => (await api('GET', `/records/${tipo}/${id}/logos`)).data;
+
+// 21/12/2026: al combinar empresas los logos quedaban en la archivada: el pedido los tenía elegidos pero no se veían, y un
+// pedido nuevo no los ofrecía.
+test('al combinar dos empresas, los logos pasan a la que queda y se ofrecen en un pedido nuevo', async () => {
+  const sale = await empresa('Combinada sale');
+  const queda = await empresa('Combinada queda');
+  const viejo = (await api('POST', '/records/order', { props: { hs_order_name: `Viejo ${RUN}` }, associations: [sale.id] })).data;
+  const logo = (await api('POST', `/records/order/${viejo.id}/logos`, form('Marca.svg', SVG_CURVAS, { producto: 'TERMO-1' }))).data;
+  assert.equal((await api('POST', `/records/company/${queda.id}/merge`, { other_id: sale.id })).status, 200);
+
+  assert.deepEqual((await logosDe('company', queda.id)).logos.map((l) => [l.id, l.principal]), [[logo.id, 1]], 'la que queda no tenía: sigue siendo el principal');
+  const v = await logosDe('order', viejo.id);
+  assert.deepEqual([v.company_id, v.logos.map((l) => l.id), v.elegidos], [queda.id, [logo.id], [{ producto: 'TERMO-1', logo_id: logo.id }]]);
+  const nuevo = (await api('POST', '/records/order', { props: { hs_order_name: `Nuevo ${RUN}` }, associations: [queda.id] })).data;
+  assert.deepEqual((await logosDe('order', nuevo.id)).logos.map((l) => l.id), [logo.id], 'se ofrece en el pedido nuevo');
+
+  // La que queda ya tiene principal: no cambia, y hay uno solo.
+  const otra = await empresa('Combinada otra');
+  const suyo = (await api('POST', `/records/company/${otra.id}/logos`, form('Otra.svg', SVG_CURVAS))).data;
+  assert.equal((await api('POST', `/records/company/${queda.id}/merge`, { other_id: otra.id })).status, 200);
+  const l = (await logosDe('company', queda.id)).logos;
+  assert.deepEqual(l.map((x) => x.id).sort(), [logo.id, suyo.id].sort());
+  assert.deepEqual(l.filter((x) => x.principal).map((x) => x.id), [logo.id]);
+});
+
+test('Salud del Hub encuentra los logos de combinaciones viejas y los pasa solo con «Arreglar»', async () => {
+  const queda = await empresa('Salud queda');
+  const medio = await empresa('Salud medio');
+  const sale = await empresa('Salud sale');
+  const a = (await api('POST', `/records/company/${sale.id}/logos`, form('A.svg', SVG_CURVAS))).data;
+  const b = (await api('POST', `/records/company/${medio.id}/logos`, form('B.svg', SVG_CURVAS))).data;
+  // Como quedaban antes: sale → medio → queda, con sus logos sin mover.
+  sql(`UPDATE records SET archived = 1, merged_into = ${medio.id} WHERE id = ${sale.id}`);
+  sql(`UPDATE records SET archived = 1, merged_into = ${queda.id} WHERE id = ${medio.id}`);
+  const r = await api('POST', '/salud/chequeos/correr');
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok(r.data.chequeos.find((c) => c.clave === 'logos_empresa_combinada').cantidad >= 2);
+  assert.equal((await logosDe('company', queda.id)).logos.length, 0, 'nada se arregla solo');
+  const f = await api('POST', '/salud/chequeos/logos_empresa_combinada/arreglar');
+  assert.equal(f.status, 200, JSON.stringify(f.data));
+  assert.equal(f.data.quedan, 0);
+  const l = (await logosDe('company', queda.id)).logos;
+  assert.deepEqual(l.map((x) => x.id).sort(), [a.id, b.id].sort());
+  assert.equal(l.filter((x) => x.principal).length, 1, 'un solo principal');
 });

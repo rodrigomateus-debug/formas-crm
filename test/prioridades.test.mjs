@@ -71,3 +71,26 @@ test('prioridades: el perfil Depósito no tiene bandeja', async () => {
   const mesa = (await call('POST', '/users', { name: `Mesa prio ${RUN}`, role: 'member', perfiles: ['deposito'] })).data;
   assert.equal((await call('GET', '/bandeja', undefined, como(mesa))).status, 403);
 });
+
+test('Prioridades respeta la ventana semanal y los permisos al agrupar destinatarios de tareas compartidas', async () => {
+  const responsable = await usuario('responsable', { profile: 'comercial' });
+  const colaboradora = await usuario('colaboradora', { profile: 'comercial' });
+  const contacto = (await call('POST', '/records/contact', { props: {
+    firstname: 'Prueba', email: `test.${RUN}@example.com`, owner_id: responsable.id, origen_del_contacto: 'Linkedin',
+  } }, como(responsable))).data;
+  const nueva = async (n) => {
+    const r = await call('POST', '/activities', { type: 'task', subject: `Enviar cotización ${RUN} ${n}`,
+      owner_id: responsable.id, colaboradores: [colaboradora.id], due_at: dias(n), links: [contacto.id] });
+    assert.equal(r.status, 201);
+    return 'tarea:' + r.data.id;
+  };
+  const compartida = await nueva(-1);
+  const futura = await nueva(8);
+  for (const u of [responsable, colaboradora]) {
+    const { items } = (await call('GET', '/bandeja', undefined, como(u))).data;
+    const tarjetas = items.filter(it => it.clave === compartida);
+    assert.equal(tarjetas.length, 1);
+    assert.ok(!items.some(it => it.clave === futura));
+    assert.equal(tarjetas[0].para?.email, u === responsable ? `test.${RUN}@example.com` : undefined);
+  }
+});

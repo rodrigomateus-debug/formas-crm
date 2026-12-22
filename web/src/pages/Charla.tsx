@@ -4,7 +4,7 @@ import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, fmtMone
 import { BotonAgregar, ChipFiltro, filaClic, MostrarOcultar } from '../botones';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
-import { PropertyInput } from '../components';
+import { InputNumero, PropertyInput } from '../components';
 import { AccionesTema, AgregarTema, type Acciones } from '../CharlaAcciones';
 import { abrirLlamada, ModoCharla, useCharlaEnCurso, type Modo } from '../CharlaLlamada';
 
@@ -373,7 +373,7 @@ function PropuestaFila({ p, mia, quien, quieta, onDatos, onCambio }: { p: Propue
       ? <select className="input sm" value={datos.stage_id} onChange={(e) => set('stage_id', e.target.value)}>{pipeline.stages.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</select>
       : <b>{pipeline?.stages.find((s) => s.id === p.datos.stage_id)?.label ?? datos.etapa}</b>}</>; break;
     case 'cierre': que = <>Fecha de cierre de {reg}: {abierta ? <input className="input sm" type="date" value={datos.fecha ?? ''} onChange={(e) => set('fecha', e.target.value)} /> : <b>{fmtDate(datos.fecha)}</b>}</>; break;
-    case 'monto': que = <>Monto de {reg}: {abierta ? <input className="input sm" type="number" min={1} value={datos.monto ?? ''} onChange={(e) => set('monto', Number(e.target.value))} /> : <b>{Number(datos.monto).toLocaleString('es-AR')}</b>}</>; break;
+    case 'monto': que = <>Monto de {reg}: {abierta ? <InputNumero className="input sm" moneda={datos.moneda === 'USD' ? 'USD' : 'ARS'} value={datos.monto} onChange={(n) => set('monto', n)} aria-label="Monto" /> : <b>{Number(datos.monto).toLocaleString('es-AR')}</b>}</>; break;
     case 'proximo_paso': que = <>Próximo paso de {reg}: {abierta ? <input className="input sm grow" value={datos.texto ?? ''} onChange={(e) => set('texto', e.target.value)} /> : <b>{datos.texto}</b>}</>; break;
     case 'tarea': que = <>Tarea{reg ? <> en {reg}</> : null}: {abierta
       ? <><input className="input sm grow" value={datos.titulo ?? ''} onChange={(e) => set('titulo', e.target.value)} /> <input className="input sm" type="date" value={datos.vence ?? ''} onChange={(e) => set('vence', e.target.value || null)} title="Vence" /></>
@@ -524,7 +524,7 @@ function Configuracion() {
         })}
       </div>
       <label className="row wrap"><b>Dólar para ordenar</b>
-        <input className="input sm" type="number" min={1} value={cfg.dolar ?? ''} onChange={(e) => setCfg({ ...cfg, dolar: Number(e.target.value) })} style={{ width: 110 }} />
+        <InputNumero className="input sm" moneda="ARS" value={cfg.dolar} onChange={(n) => setCfg({ ...cfg, dolar: n ?? 0 })} style={{ width: 110 }} aria-label="Dólar para ordenar" />
         <span className="small muted">pesos por dólar: así un negocio en dólares se ordena junto con los en pesos (lo de más plata primero).</span></label>
       <label className="stack"><b>Agente de voz (ElevenLabs)</b>
         <input className="input" value={cfg.agent_id} placeholder="agent_…" onChange={(e) => setCfg({ ...cfg, agent_id: e.target.value })} /></label>

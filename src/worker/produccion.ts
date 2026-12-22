@@ -571,12 +571,6 @@ export async function combinarOpciones(db: D1Database, ctx: Ctx, campo: unknown,
   };
 }
 
-// Si se combinan dos empresas proveedoras en el CRM, sus opciones pasan a la que queda (con su nombre).
-export async function opcionesAEmpresa(db: D1Database, de: number[], a: number) {
-  await db.prepare('UPDATE produccion_opciones SET company_id = ? WHERE company_id IN (SELECT value FROM json_each(?))').bind(a, JSON.stringify(de)).run();
-  await nombresDeEmpresa(db);
-}
-
 // Un solo nombre (pedido de Rodrigo del 17/12/2026: «el nombre en producción debería ser el mismo que la empresa, no
 // hagamos que haya doble»): la opción atada a una empresa se llama como la empresa. Corre al atarla, al combinar empresas
 // y al cambiarle el nombre a la empresa (records.ts). `opciones`: solo esas (option_id); sin nada, todas.

@@ -102,9 +102,11 @@ function Errores() {
 
 interface Chequeo {
   clave: string; titulo: string; explicacion: string; arreglo: string | null; cantidad: number | null;
-  muestra: Array<{ texto: string; link?: string }>; corrido_at: string | null; desde: string | null;
+  muestra: Array<{ texto: string; link?: string; n?: number }>; corrido_at: string | null; desde: string | null;
   arreglado_at: string | null; arreglados: number | null; arreglado_por: string | null;
 }
+// Un renglón de ejemplo puede valer por varios («Muestras: 3»).
+const mostrados = (c: Chequeo) => c.muestra.reduce((s, m) => s + (m.n ?? 1), 0);
 
 function Chequeos() {
   const toast = useToast();
@@ -161,7 +163,7 @@ function Chequeos() {
               {abierto === c.clave && (
                 <tr><td colSpan={3}><ul className="small" style={{ margin: 0, paddingLeft: 18 }}>
                   {c.muestra.map((m, i) => <li key={i}>{m.link ? <Link to={m.link}>{m.texto}</Link> : m.texto}</li>)}
-                  {c.cantidad! > c.muestra.length && <li className="muted">y {c.cantidad! - c.muestra.length} más</li>}
+                  {c.cantidad! > mostrados(c) && <li className="muted">y {c.cantidad! - mostrados(c)} más</li>}
                 </ul></td></tr>
               )}
             </Fragment>

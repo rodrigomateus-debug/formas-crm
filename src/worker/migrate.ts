@@ -341,7 +341,8 @@ migrate.post('/', async (c) => {
         AND CAST(json_extract(props, '$.pdv_finnegans') AS TEXT) = ?`).bind(NATIVE_ID_START, o.id, o.pdv).first<{ id: number; props: string }>();
       if (!dup) continue;
       const p = JSON.parse(dup.props) as Props;
-      await mergeRecords(db, ctx, 'order', o.id, dup.id);
+      // Si no se pueden combinar (los dos con una facturación en curso), quedan los dos y sigue con el resto.
+      try { await mergeRecords(db, ctx, 'order', o.id, dup.id); } catch (e) { if (e instanceof HttpError && e.status === 409) continue; throw e; }
       const keep = Object.fromEntries(CLICKUP_PROPS.filter((k) => p[k] != null && p[k] !== '').map((k) => [k, p[k]]));
       if (Object.keys(keep).length) await updateRecord(db, ctx, 'order', o.id, keep, { system: true, strict: false });
       merged++;

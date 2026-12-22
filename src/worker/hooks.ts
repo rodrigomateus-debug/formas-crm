@@ -4,6 +4,7 @@ import { aplicarRazones, type RazonFin } from './cambiosFinnegans';
 import { revisarAnulados } from './anuladosFin';
 import { aplicarAnulados, aplicarPedidos, avisoDeFinnegans, type PedidoFin } from './pedidosfin';
 import { servirAdjuntoChofer } from './encargoAdjuntos';
+import { formPermitido, MENSAJE_FRENO_FORM } from './frenoForm';
 import { aplicarEntregas, ubicarEntregas } from './entregasFin';
 import { Hono } from 'hono';
 import { guiaDelChofer, hoyBsAs, marcarParada, pedidosDeParada, rutaDelChofer } from './cronograma';
@@ -743,6 +744,8 @@ hooks.post('/form/:slug', async (c) => {
   const slug = c.req.param('slug');
   const body = await readBody(c.req.raw);
   if (body._gotcha) return new Response(null, { status: 204, headers: cors() });
+  const ip = c.req.header('cf-connecting-ip') ?? 'sin-ip';
+  if (!(await formPermitido(c.env.FRENO_FORM, ip))) return Response.json({ ok: false, error: MENSAJE_FRENO_FORM }, { status: 429, headers: cors() });
   const cfgRow = await c.env.DB.prepare('SELECT value FROM settings WHERE key = ?').bind(`form:${slug}`).first<{ value: string }>();
   if (!cfgRow) return Response.json({ ok: false, error: 'Formulario desconocido.' }, { status: 404, headers: cors() });
   const cfg = JSON.parse(cfgRow.value) as { name: string; owner_id?: number; user_id: number; contact_defaults?: Record<string, unknown>; deal?: Record<string, unknown> };

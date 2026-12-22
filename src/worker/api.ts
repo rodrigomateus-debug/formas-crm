@@ -72,8 +72,8 @@ import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, bocetosDe, bocetosDe
 import { datosBoceteador } from './boceteador';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
-import { estadoPdf, pedirPdf } from './facturaPdf';
-import { fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
+import { dispararPdfPendientes, estadoPdf, pedirPdf } from './facturaPdf';
+import { documentosDestino, fin, finnegansState, finnegansToken, pedidoIds, revisarRemitos, syncFacturas, type Destino } from './finnegans';
 import { actualizarFotos, fotosEstado } from './fotos';
 import { agregarFotosNota, borrarFotoNota, borrarNotaProducto, crearNotaProducto, editarNotaProducto, fichaProducto, fotoNotaProducto, primeraFotoNota, productosConNotas, productosVendidos } from './notasproducto';
 import { montosDesdePedidos, tienePedidos } from './montos';
@@ -98,6 +98,8 @@ import { adjuntosDePedidos, produccionDePedidos } from './pedidosprod';
 import { festejosDePedidos } from './festejos';
 import { cierresPendientes, siguienteCierre, terminarCierre } from './festejosCierres';
 import { assertActividadVisible, assertVisible, atiende, profileDeLista, esDeSuEquipo, esMarketing, marketingPuedeCambiar, esOperaciones, esSuyo, esVentas, gerenciaDe, idsVisibles, ladoComercial, ladoOperaciones, nombrePerfil, perfilesDe, restringido, soloLogistica, sinVentas, VE, esDeposito } from './alcance';
+import { origenDePedido } from './sobrecargaCuenta';
+import { anotarLectura, type OrigenLectura } from './lecturaFichas';
 import { adjuntoDeposito, bocetoDeLaMesa, bultosDeposito, buscarPdv, chatDeposito, controlar, diaDeposito, fotoReal, escribirDeposito, leidoDeposito, MOTIVOS, paraVerificar, verAdjuntoDeposito, verificar } from './deposito';
 import { numeroWhatsapp } from './documentos';
 import { agenda, buscarDestinos, crearEncargo, diasDelDestino, editarEncargo, encargoPorId, guardarDestino, guardarRecorridosConfig, importarHistorial, listarEncargos,
@@ -505,6 +507,10 @@ api.get('/records/:type/:id', async (c) => {
   const type = assertType(c.req.param('type'));
   const row = await getRow(c.env.DB, Number(c.req.param('id')), type);
   if (type === 'deal') await assertDealVisible(new Meta(c.env.DB), c.get('ctx').user, row.pipeline_id);
+  // Rastro de quién abre la ficha (lecturaFichas.ts): llega acá solo si la visibilidad ya dio OK. Va a Analytics Engine,
+  // no a la base, y sin datos personales.
+  anotarLectura(c.env, type, row.id, c.get('ctx').user.id, nombrePerfil(c.get('ctx').user),
+    origenDePedido(c.req.path, c.req.header('authorization')) as OrigenLectura);
   if (row.archived) {
     const merged = await c.env.DB.prepare('SELECT merged_into FROM records WHERE id = ?').bind(row.id).first<{ merged_into: number | null }>();
     if (merged?.merged_into) return c.json({ redirect: merged.merged_into, record: rowToRecord(row) });
@@ -2976,7 +2982,7 @@ api.get('/integrations/finnegans/documentos', async (c) => {
   if (!pedido) throw new HttpError(400, 'Falta ?pedido=PEDVTASTP - 31577');
   const token = await finnegansToken(c.env);
   if (!token) throw new HttpError(503, 'Faltan FINNEGANS_CLIENT_ID y FINNEGANS_CLIENT_SECRET.');
-  const documentos = (await fin<Destino[]>(c.env, token, 'reports/ApiGetDocumentosDestinoByIdentificacionExternaDeals', { PARAMWEBREPORT_IdentificacionExternaOrigen: pedidoIds(pedido)[0] })) ?? [];
+  const documentos = await documentosDestino(c.env, token, pedido);
   return c.json({ pedido: pedidoIds(pedido), documentos });
 });
 
@@ -2986,7 +2992,9 @@ api.post('/integrations/finnegans/sync', async (c) => {
   const b = await c.req.json<{ barrido?: boolean }>().catch(() => ({} as { barrido?: boolean }));
   const facturas = await syncFacturas(c.env, { barrido: b.barrido !== false });
   // Y los remitos de los pedidos listos con entrega cercana (estados de despacho del cronograma).
-  return c.json({ ...facturas, remitos: await revisarRemitos(c.env, { forzar: true }) });
+  const remitos = await revisarRemitos(c.env, { forzar: true });
+  // Y si quedó algún PDF listo para bajar, se llama a la tarea que los baja.
+  return c.json({ ...facturas, remitos, pdf: await dispararPdfPendientes(c.env) });
 });
 
 // ---------- Administración ----------

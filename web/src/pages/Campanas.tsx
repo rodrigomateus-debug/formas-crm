@@ -389,7 +389,7 @@ function Resultado({ c }: { c: Campana }) {
       <div className="panel-body stack small" style={{ gap: 6 }}>
         <div>{c.modo === 'prueba' ? 'Le habría llegado a' : 'Salió a'} <b>{n(llegaron)}</b>{e.pendiente + e.enviando ? ` · faltan ${n(e.pendiente + e.enviando)}` : ''}{e.cancelado ? ` · ${n(e.cancelado)} no salieron por la cancelación` : ''}</div>
         {c.modo === 'real' && e.enviado > 0 && <div>Entregados {n(e.entregados)} · rebotes duros {n(e.rebotes)} · marcaron spam {n(e.quejas)}
-          <span className="muted"> (los rebotes y las quejas ya están en la supresión; las aperturas y los clics llegan con las métricas)</span></div>}
+          <span className="muted"> (los rebotes y las quejas ya están en la supresión; aperturas y clics, arriba)</span></div>}
         {e.error > 0 && <div>SES no aceptó {n(e.error)}.</div>}
         {e.dudoso > 0 && <div>{n(e.dudoso)} quedaron sin confirmación de SES y no se reintentan para evitar duplicados.</div>}
         {e.salteado > 0 && <div>Salteados al mandar: {Object.entries(e.salteados).map(([k, v]) => `${MOTIVO[k] ?? k} ${n(v)}`).join(' · ')}</div>}

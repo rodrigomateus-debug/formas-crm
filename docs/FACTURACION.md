@@ -147,7 +147,8 @@ aprobación. Siguen valiendo las huellas de antes (sin número, y con número) p
 `facturacion_pendientes`, `facturacion_tomar`, `facturacion_mensaje`, `facturacion_preguntar`, `facturacion_proponer`,
 `facturacion_emitiendo` y `facturacion_resultado`. Las trabas conocidas: `facturacion_trabas` (también para quienes aprueban). Al emitir, la factura queda enseguida en el pedido (tabla `files`, con
 la misma identificación que usa el sincronizador de `finnegans.ts`, que no la duplica) y, si tiene CAE, en «Número de
-factura». El PDF lo sigue bajando el workflow «Facturas de pedidos (PDF)».
+factura». El PDF lo baja el workflow «Facturas de pedidos (PDF)», también en FP DEMO (sin CAE y siempre con «FP DEMO
+Proforma»). Si no llega, el pedido dice «El PDF no llegó», con el motivo y «Volver a buscar» (`facturaPdf.ts`).
 
 ## En espera y errores sin grabar (15/12/2026)
 

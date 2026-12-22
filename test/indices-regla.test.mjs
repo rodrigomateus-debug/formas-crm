@@ -29,11 +29,9 @@ const PENDIENTES = {
   'chequeos.ts: records': 1,
   'darwin.ts: darwin_eventos': 1,
   'documentos.ts: document_sessions': 1,
-  'envio.ts: mk_envios': 2,
   'errores.ts: hub_errores': 1,
   'marketing.ts: mk_historial': 1,
   'notasproducto.ts: line_items': 1,
-  'produccion.ts: produccion': 3,
   'records.ts: records': 1,
   'recorridos.ts: produccion': 3,
 };

@@ -168,12 +168,16 @@ export async function anotarMarca(env: Env, chofer: string, b: { clave?: unknown
   const fecha = hoyBsAs(), clave = String(b.clave ?? ''), lat = numero(b.lat), lng = numero(b.lng);
   if (!clave) return;
   if (lat != null && lng != null && Math.abs(lat) <= 90 && Math.abs(lng) <= 180) {
-    await env.DB.prepare('UPDATE cronograma_visitas SET lat = ?, lng = ? WHERE fecha = ? AND clave = ?').bind(lat, lng, fecha, clave).run();
+    // Un despacho en un expreso («v:» con las entregas que junta) queda en cada una.
+    for (const c of clave.startsWith('v:') ? clave.slice(2).split('|') : [clave]) {
+      await env.DB.prepare('UPDATE cronograma_visitas SET lat = ?, lng = ? WHERE fecha = ? AND clave = ?').bind(lat, lng, fecha, c).run();
+    }
   }
   const rutas = (await env.DB.prepare('SELECT n, chofer, orden FROM cronograma_rutas WHERE fecha = ? AND chofer IS NOT NULL').bind(fecha).all<{ n: number; chofer: string; orden: string }>()).results
     .filter((x) => norm(x.chofer) === norm(chofer));
   if (!rutas.length) return;
-  const suya = rutas.find((x) => { try { return (JSON.parse(x.orden) as unknown[]).map(String).includes(clave); } catch { return false; } }) ?? rutas[0];
+  const una = clave.startsWith('v:') ? clave.slice(2).split('|')[0] : clave;
+  const suya = rutas.find((x) => { try { return (JSON.parse(x.orden) as unknown[]).map(String).includes(una); } catch { return false; } }) ?? rutas[0];
   await asegurar(env, fecha, suya.n, chofer);
 }
 

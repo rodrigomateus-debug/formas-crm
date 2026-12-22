@@ -5,6 +5,7 @@ import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
 import { Budget } from './budget';
 import { norm } from './clickup';
+import { despachos, juntarExpresos } from './despachos';
 import { CERRADOS, ESTADOS_PEC, bultosDePdvs, claveProveedor, editarProduccion, estadosPec, fotosConPropias, lista, refrescarPdv, type FilaDb, type TotalBultos } from './produccion';
 import { finnegansPedidoVenta, finnegansToken } from './finnegans';
 import { ORDER_ANTICIPO, updateRecord } from './records';
@@ -1935,6 +1936,8 @@ export async function rutaDelDia(env: Env, user: User, fecha: string, opts: { bu
     if (r.a_mano || r.orden.length < 2) continue;
     r.orden = optimizar(salidaDe(r, bases), r.orden.map((c) => porClave.get(c)!), r.salida, destinoDe(r, bases)).map((p) => p.clave);
   }
+  // Las entregas que van al mismo expreso, una detrás de otra: para el chofer son una sola parada (rutaDelChofer).
+  for (const r of rutas) r.orden = juntarExpresos(r.orden, porClave);
   const { choferes, con_link, expresos } = await choferesYExpresos(db, transportistas);
   return {
     fecha, paradas: lista_, llegan, retiran, rutas, guardada: guardadas.length > 0, choferes, con_link, expresos, bases,
@@ -2073,6 +2076,20 @@ function dondeEntra(salida: Punto | null, fin: Destino, orden: string[], p: Para
   return [...orden.slice(0, i), p.clave, ...orden.slice(i)];
 }
 
+// El chofer escribe (o corrige) el número de guía de un envío de su recorrido de hoy, por si la foto no se leyó bien.
+export async function guiaDelChofer(env: Env, user: User, chofer: string, b: { clave?: unknown; guia?: unknown }) {
+  const clave = String(b.clave ?? '');
+  const guia = String(b.guia ?? '').replace(/\s+/g, '').slice(0, 40);
+  if (!/^p:[\w-]+(:\d+)?$/.test(clave)) throw new HttpError(400, 'Ese envío no es una entrega.');
+  if (guia && !/^[\w-]{3,40}$/.test(guia)) throw new HttpError(400, 'El número de guía tiene letras, números o guiones.');
+  const r = await rutaDelDia(env, user, hoyBsAs());
+  const nombre = norm(chofer);
+  const suya = r.guardada && r.rutas.some((x) => x.chofer && norm(x.chofer) === nombre && x.orden.includes(clave));
+  if (!suya || !r.paradas.find((p) => p.clave === clave)?.expreso) throw new HttpError(404, 'Ese envío no está en tu recorrido de hoy.');
+  await env.DB.prepare('UPDATE entrega_expresos SET guia = ? WHERE clave = ?').bind(guia || null, clave).run();
+  return { ok: true, guia: guia || null };
+}
+
 // El recorrido de un chofer para la app de los remitos (/hooks/chofer): las paradas en el orden que armó Logística, con
 // la dirección y lo que hay que retirar o entregar en cada una. Es el recorrido de hoy que tiene su nombre (el del link;
 // no puede haber dos links activos con el mismo nombre). Solo el de hoy: el link del chofer no sirve para otros días.
@@ -2091,7 +2108,7 @@ export async function rutaDelChofer(env: Env, user: User, chofer: string) {
         n: x.n, salida: x.salida, base: { nombre: base.nombre, direccion: base.direccion, lat: base.lat, lng: base.lng },
         // Dónde termina: null si termina en la última parada; `vuelve`: es el mismo lugar de donde sale.
         fin: fin ? { nombre: fin.nombre, direccion: fin.direccion, lat: fin.lat, lng: fin.lng } : null, vuelve: !!fin && fin.direccion === base.direccion,
-        paradas: x.orden.map((c) => porClave.get(c)).filter((p): p is Parada => !!p).map((p) => ({
+        paradas: despachos(x.orden.map((c) => porClave.get(c)).filter((p): p is Parada => !!p).map((p) => ({
           clave: p.clave, nombre: p.sitio ? `${p.nombre} · ${p.sitio}` : p.nombre, direccion: p.direccion, detalle: p.detalle ?? null,
           observaciones: p.observaciones ? `${p.observaciones}${p.observaciones_por ? ` · ${p.observaciones_por.split(' ')[0]}` : ''}` : null, lat: p.lat, lng: p.lng, horario: p.horario, pactada: p.pactada?.texto ?? null, espera_hasta: p.espera_hasta ?? null, fotos: p.fotos ?? 0,
           expreso: p.expreso ? { guia: p.expreso.guia, cliente: p.expreso.cliente } : null,
@@ -2107,7 +2124,10 @@ export async function rutaDelChofer(env: Env, user: User, chofer: string) {
           encargos: p.encargos.map((e) => ({ id: e.id, llevar: e.llevar, retirar: e.retirar, desde: nombreBase(e.desde, r.bases), hacia: nombreBase(e.hacia, r.bases),
             horario: e.horario, contacto: e.contacto, notas: e.notas, urgente: e.urgente, quien: e.quien, quien_foto: e.quien_foto ?? null, estado: e.estado,
             adjuntos: (e.adjuntos ?? []).map((a) => ({ id: a.id, nombre: a.nombre, mime: a.mime, size: a.size, imagen: a.imagen })) })),
-        })),
+          // Lo que se despacha en un expreso: cada cliente con su guía (despachos junta los del mismo expreso).
+          envios: p.expreso ? [{ clave: p.clave, cliente: p.expreso.cliente, pdvs: [...new Set(p.movimientos.map((m) => m.npdv).filter((n): n is string => !!n))],
+            guia: p.expreso.guia, fotos: p.fotos ?? 0 }] : undefined,
+        }))),
       };
     }),
   };
@@ -2139,6 +2159,13 @@ export const MOTIVOS: Record<string, string> = {
 export async function marcarParada(env: Env, ctx: Ctx, chofer: string, b: { clave?: unknown; resultado?: unknown; motivo?: unknown; nota?: unknown }, enFondo?: (p: Promise<unknown>) => void) {
   const fecha = hoyBsAs();
   const clave = String(b.clave ?? '');
+  // Un despacho en un expreso (varias entregas, una parada para el chofer): se marca cada una.
+  if (clave.startsWith('v:')) {
+    const claves = clave.slice(2).split('|').filter(Boolean);
+    if (!claves.length || claves.length > 30) throw new HttpError(400, 'Parada desconocida.');
+    for (const c of claves) await marcarParada(env, ctx, chofer, { ...b, clave: c }, enFondo);
+    return { ok: true, entrega: true };
+  }
   const resultado = b.resultado == null || b.resultado === '' ? null : String(b.resultado);
   if (resultado && !['hecho', 'no_se_pudo', 'salteada'].includes(resultado)) throw new HttpError(400, 'Resultado desconocido.');
   const motivo = resultado === 'no_se_pudo' ? String(b.motivo ?? '') : null;

@@ -6,7 +6,7 @@ import { aplicarAnulados, aplicarPedidos, avisoDeFinnegans, type PedidoFin } fro
 import { servirAdjuntoChofer } from './encargoAdjuntos';
 import { aplicarEntregas, ubicarEntregas } from './entregasFin';
 import { Hono } from 'hono';
-import { hoyBsAs, marcarParada, pedidosDeParada, rutaDelChofer } from './cronograma';
+import { guiaDelChofer, hoyBsAs, marcarParada, pedidosDeParada, rutaDelChofer } from './cronograma';
 import { anotarEvento, anotarMarca, conMedicion } from './rendimiento';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
@@ -527,6 +527,11 @@ hooks.post('/chofer/api/ruta/parada', async (c) => {
   // Dónde estaba al marcarla y, la primera vez del día, la foto del plan (rendimiento.ts): atrás, sin frenar la marca.
   c.executionCtx.waitUntil(anotarMarca(c.env, ctx.sourceDetail ?? '', b).catch((e) => console.error('rendimiento: marca', (e as Error).message)));
   return c.json(r);
+});
+// El chofer escribe o corrige el número de guía de un envío por expreso (si la foto no se leyó bien).
+hooks.post('/chofer/api/ruta/guia', async (c) => {
+  const ctx = await chofer(c.env, c.req.raw);
+  return c.json(await guiaDelChofer(c.env, ctx.user, ctx.sourceDetail ?? '', await c.req.json().catch(() => ({}))));
 });
 // El chofer sale o termina su recorrido: con el botón, o porque la app (abierta) vio que se alejó del punto de salida o
 // que volvió (rendimiento.ts).

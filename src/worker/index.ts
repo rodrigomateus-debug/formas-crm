@@ -243,9 +243,8 @@ export default {
       // minutos por corrida, a la tasa de la configuración, así que va sola y no le quita tiempo ni consultas al resto.
       if (event.cron === MARKETING_CRON) {
         await safe(() => correrCampanas(env));
-        // El permiso por defecto (marketing.ts): una vez por hora, en la primera corrida de la hora, liviano (hasta 300 en tandas de
-        // 50) para no pisarse con otras cargas de D1; si la base está sobrecargada, safe lo corta y sigue la hora siguiente.
-        if (new Date(event.scheduledTime).getUTCMinutes() < 5) await safe(() => permisoPorDefecto(env.DB));
+        // Marketing retoma el permiso automático después de los envíos, si la base respondió bien.
+        if (!medida.ocupada) await safe(() => permisoPorDefecto(env.DB, { programada: event.scheduledTime }));
         return;
       }
       if (event.cron === GMAIL_CRON) {
@@ -279,8 +278,14 @@ export default {
         // movimiento, de a 15 por corrida (cada una es una consulta a Claude).
         const horaUtc = new Date(event.scheduledTime).getUTCHours();
         if (horaUtc >= 3 && horaUtc < 9) await safe(() => resumirPendientes(env, { budget: b, max: 15 }));
-        await safe(() => syncAll(env, b));
-        await safe(() => syncCalendars(env, b));   // reuniones de Google Calendar (calendar.ts)
+        // Los avisos con horario mantienen la prioridad. Alternar quién empieza para que
+        // un Gmail atrasado no deje siempre a Calendar sin cupo. Con D1 ocupada se retoma luego.
+        const correo = () => syncAll(env, b);
+        const reuniones = () => syncCalendars(env, b);
+        for (const paso of turno % 2 ? [reuniones, correo] : [correo, reuniones]) {
+          if (medida.ocupada || b.left() < 3) break;
+          await safe(paso);
+        }
       }
       else {
         // Facturas: siempre las que avisó el informe de cada hora; el barrido de todos los pedidos, solo de 3 a 4 de la mañana

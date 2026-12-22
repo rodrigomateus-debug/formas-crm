@@ -9,6 +9,7 @@ import { Select, useFloating } from './Select';
 import { BotonRango, SelectorFecha, fechaCorta } from './Fecha';
 import { etapaUsada, nombreEtapaPedido } from './etapasPedido';
 import { PdvPicker } from './PdvPicker';
+import { escribirNumero, leerNumero, verNumero } from './numeros';
 
 // Las empresas muestran el favicon de su dominio y los contactos la foto de su mail, como en HubSpot; los usuarios, la
 // de su cuenta de Google (`photo`). Si no hay, las iniciales.
@@ -190,22 +191,56 @@ export function EditarEnLinea({ children, onGuardar, onCancelar, guardando, suci
   );
 }
 
+// Campo de números y montos (numeros.ts): se escribe como en la Argentina, con punto de miles y coma decimal («430.510»,
+// «1.731.021,50»), y abajo se ve cómo queda antes de guardar («Queda $ 430.510»). No es un <input type="number">: ese toma
+// el punto como decimal y tira las comas sin avisar (así quedaron montos en miles o en millones, aviso del 21/12/2026).
+// `onChange` recibe el número (null si está vacío); mientras no se entiende lo escrito no cambia nada y lo dice.
+export function InputNumero({ value, onChange, moneda, className = 'input num', autoFocus, disabled, placeholder, style, onFocus, 'aria-label': ariaLabel, title }: {
+  value: unknown; onChange: (n: number | null) => void; moneda?: 'ARS' | 'USD' | null; className?: string; autoFocus?: boolean; disabled?: boolean;
+  placeholder?: string; style?: CSSProperties; onFocus?: (e: React.FocusEvent<HTMLInputElement>) => void; 'aria-label'?: string; title?: string;
+}) {
+  const externo = value == null || value === '' || !Number.isFinite(Number(value)) ? null : Number(value);
+  const [texto, setTexto] = useState(() => escribirNumero(externo));
+  // Si el valor cambia desde afuera (otro guardado, «Deshacer»), el campo lo muestra; lo que se está escribiendo no se pisa.
+  useEffect(() => {
+    const leido = leerNumero(texto);
+    if (leido !== externo && !(leido != null && Number.isNaN(leido))) setTexto(escribirNumero(externo));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [externo]);
+  const leido = leerNumero(texto);
+  const malo = leido != null && Number.isNaN(leido);
+  const ver = malo ? 'No se entiende el número' : leido != null && /[.,]/.test(texto) ? `Queda ${verNumero(leido, moneda)}` : '';
+  return (
+    <span className="input-numero">
+      <input className={className} type="text" inputMode="decimal" autoComplete="off" value={texto} autoFocus={autoFocus} disabled={disabled}
+        placeholder={placeholder} style={style} aria-label={ariaLabel} title={title} aria-invalid={malo || undefined} onFocus={onFocus}
+        onChange={(e) => {
+          const t = e.target.value;
+          setTexto(t);
+          const n = leerNumero(t);
+          if (n == null || !Number.isNaN(n)) onChange(n);
+        }} />
+      {ver && <span className={`input-numero-ver small ${malo ? 'error' : 'muted'}`} role={malo ? 'alert' : undefined}>{ver}</span>}
+    </span>
+  );
+}
+
 // Valor del negocio con el lápiz al lado (vista previa y ficha): se cambia ahí mismo, con el signo de la moneda en el campo.
 export function ValorEditable({ record, onSaved }: { record: CrmRecord; onSaved: () => void }) {
   const { meta } = useMeta();
   const toast = useToast();
   const [edit, setEdit] = useState(false);
-  const [v, setV] = useState('');
   const [saving, setSaving] = useState(false);
   const shown = fmtMoney(record.props.amount, record.props.deal_currency_code);
-  const antes = record.props.amount == null ? '' : String(record.props.amount);
+  const antes = record.props.amount == null || record.props.amount === '' ? null : Number(record.props.amount);
+  const [v, setV] = useState<number | null>(antes);
   if (edit) {
     return (
       <EditarEnLinea className="valor-edit" guardando={saving} sucio={v !== antes} onCancelar={() => setEdit(false)} onGuardar={async () => {
         if (v === antes) { setEdit(false); return; }
         setSaving(true);
         try {
-          const r = await http<CrmRecord>('PATCH', `/records/deal/${record.id}`, { props: { amount: v === '' ? null : Number(v) } });
+          const r = await http<CrmRecord>('PATCH', `/records/deal/${record.id}`, { props: { amount: v } });
           // Con pedidos, el monto sigue su total; cambiarlo a mano lo deja fijo (el servidor marca «Monto a mano»).
           toast(r.props.monto_a_mano === 'true' && record.props.monto_a_mano !== 'true'
             ? 'Valor guardado. Queda «Monto a mano»: el total de los pedidos ya no lo cambia.' : 'Valor guardado');
@@ -214,8 +249,8 @@ export function ValorEditable({ record, onSaved }: { record: CrmRecord; onSaved:
         } catch (err) { toast((err as Error).message, true); } finally { setSaving(false); }
       }}>
         <span className="input-afijo"><span>{record.props.deal_currency_code === 'USD' ? 'US$' : '$'}</span>
-          <input className="input sm num" type="number" min="0" step="any" autoFocus value={v} aria-label="Valor del negocio" placeholder="0"
-            onFocus={(e) => e.target.select()} onChange={(e) => setV(e.target.value)} /></span>
+          <InputNumero className="input sm num" autoFocus value={v} aria-label="Valor del negocio" placeholder="0"
+            moneda={record.props.deal_currency_code === 'USD' ? 'USD' : 'ARS'} onFocus={(e) => e.target.select()} onChange={setV} /></span>
       </EditarEnLinea>
     );
   }
@@ -224,7 +259,7 @@ export function ValorEditable({ record, onSaved }: { record: CrmRecord; onSaved:
       {shown || <span className="muted">Sin valor</span>}
       {meta.me.role !== 'viewer' && (
         <button type="button" className="valor-lapiz" title="Cambiar el valor" aria-label="Cambiar el valor del negocio"
-          onClick={(e) => { e.stopPropagation(); setV(record.props.amount == null ? '' : String(record.props.amount)); setEdit(true); }}><Icon name="edit" size={14} /></button>
+          onClick={(e) => { e.stopPropagation(); setV(antes); setEdit(true); }}><Icon name="edit" size={14} /></button>
       )}
     </span>
   );
@@ -475,7 +510,8 @@ export function PropertyInput({ prop, value, onChange, autoFocus, type, onCerrar
     }
     case 'number':
     case 'currency':
-      return <input className="input num" type="number" step="any" value={v} onChange={(e) => onChange(e.target.value === '' ? null : Number(e.target.value))} autoFocus={autoFocus} />;
+      return <InputNumero value={v} onChange={onChange} autoFocus={autoFocus} aria-label={prop.label}
+        moneda={prop.type !== 'currency' ? null : prop.name.endsWith('_usd') || (registro?.deal_currency_code ?? registro?.hs_currency_code) === 'USD' ? 'USD' : 'ARS'} />;
     case 'date':
       return <input className="input" type="date" value={String(v).slice(0, 10)} onChange={(e) => onChange(e.target.value || null)} autoFocus={autoFocus} />;
     case 'datetime':

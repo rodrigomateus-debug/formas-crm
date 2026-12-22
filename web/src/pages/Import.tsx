@@ -181,7 +181,7 @@ export default function ImportModal({ type, onClose }: { type: ObjectType; onClo
       {progress && (
         <div className="stack">
           <div>{progress.done} de {rows!.length - 1 - progress.saltadas} filas · <b>{progress.created}</b> nuevos · <b>{progress.updated}</b> actualizados{progress.saltadas ? ` · ${progress.saltadas} salteadas por el mail` : ''}</div>
-          {progress.marketing && <div className="small">Marketing: <b>{progress.marketing.con_permiso}</b> con permiso · {progress.marketing.ya_tenia} ya lo tenían · {progress.marketing.suprimido} siguen dados de baja o rebotados · {progress.marketing.sin_email} sin email · {progress.marketing.en_pausa} siguen en pausa</div>}
+          {progress.marketing && <div className="small">Email marketing: <b>{progress.marketing.con_permiso}</b> con permiso · {progress.marketing.ya_tenia} ya lo tenían · {progress.marketing.suprimido} siguen dados de baja o rebotados · {progress.marketing.sin_email} sin email · {progress.marketing.en_pausa} siguen en pausa</div>}
           {progress.errors.length > 0 && <div className="panel panel-body small" style={{ maxHeight: 220, overflow: 'auto' }}>
             {progress.errors.map((e, i) => <div key={i}>Fila {e.row}: {e.error}</div>)}
           </div>}

@@ -26,7 +26,10 @@ export const MENU: Grupo[] = [
     { clave: 'companies', nombre: 'Empresas', ruta: '/companies', ve: () => true },   // Producción y Logística: solo proveedores e impresores (17/12/2026)
     { clave: 'deals', nombre: 'Negocios', ruta: '/deals', ve: (u) => !esOperaciones(u) },
     { clave: 'orders', nombre: 'Pedidos', ruta: '/orders', ve: (u) => !sinPedidos(u) },
-    { clave: 'marketing', nombre: 'Marketing', ruta: '/marketing', ve: (u) => u.role === 'admin' || esMarketing(u) },
+  ] },
+  { clave: 'marketing', nombre: 'Marketing', secciones: [
+    { clave: 'marketing', nombre: 'Email marketing', ruta: '/marketing', ve: (u) => u.role === 'admin' || esMarketing(u) },
+    { clave: 'documentos', nombre: 'Documentos', ruta: '/documentos', ve: (u) => !esOperaciones(u) },
   ] },
   { clave: 'operaciones', nombre: 'Operaciones', secciones: [
     { clave: 'produccion', nombre: 'Producción', ruta: '/produccion', ve: (u) => !sinOps(u) },
@@ -41,7 +44,6 @@ export const MENU: Grupo[] = [
   ] },
   { clave: 'recursos', nombre: 'Recursos', secciones: [
     { clave: 'productos', nombre: 'Productos', ruta: '/productos', ve: (u) => !soloLogistica(u) },
-    { clave: 'documentos', nombre: 'Documentos', ruta: '/documentos', ve: (u) => !esOperaciones(u) },
   ] },
   { clave: 'reportes', nombre: 'Reportes', secciones: [
     { clave: 'analiticas', nombre: 'Analíticas', ruta: '/analiticas', ve: veAnaliticas },
@@ -63,7 +65,28 @@ export async function leerPrefMenu(db: D1Database, userId: number): Promise<Pref
 }
 
 export function prefMenuDe(config?: string | null): PrefMenu {
-  try { const o = JSON.parse(config ?? '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? o as PrefMenu : {}; } catch { return {}; }
+  try { const o = JSON.parse(config ?? '{}'); return o && typeof o === 'object' && !Array.isArray(o) ? mudarSecciones(o as PrefMenu) : {}; } catch { return {}; }
+}
+
+// Secciones que cambiaron de grupo (21/12/2026: Email marketing salió de CRM y Documentos de Recursos, los dos a Marketing).
+// Lo guardado antes queda en el grupo viejo: al leerlo, lo oculto pasa al grupo nuevo (sigue oculto) y la sección sale del
+// orden del viejo. Con el próximo cambio de esa persona ya se guarda así.
+const MUDADAS = [
+  { seccion: 'marketing', de: 'crm', a: 'marketing' },
+  { seccion: 'documentos', de: 'recursos', a: 'marketing' },
+];
+function mudarSecciones(pref: PrefMenu): PrefMenu {
+  const r = { ...pref };
+  for (const { seccion, de, a } of MUDADAS) {
+    const viejo = r[de];
+    const ocultos = viejo?.ocultos ?? [], orden = viejo?.orden ?? [];
+    if (!ocultos.includes(seccion) && !orden.includes(seccion)) continue;
+    const queda = { orden: orden.filter((k) => k !== seccion), ocultos: ocultos.filter((k) => k !== seccion) };
+    // Si no queda nada elegido (una sola sección no tiene orden), el grupo vuelve a figurar como viene.
+    if (queda.ocultos.length || queda.orden.length > 1) r[de] = queda; else delete r[de];
+    if (ocultos.includes(seccion)) r[a] = { orden: r[a]?.orden ?? [], ocultos: [...new Set([...(r[a]?.ocultos ?? []), seccion])] };
+  }
+  return r;
 }
 
 // Las secciones de un grupo que ve ese usuario, en su orden (las que no ordenó, al final, como vienen) y si las ocultó.

@@ -10,7 +10,9 @@ import { execFileSync } from 'node:child_process';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
-const BASE = 80000 + Math.floor(Math.random() * 9000);
+// Rango propio (300000 a 389999): varias pruebas sortean su PDV entre 80000 y 89999 y, si salía el mismo número, el Hub no
+// armaba el PDV de este pedido (PDV_EN_OTRO_PEDIDO_SQL).
+const BASE = 300000 + Math.floor(Math.random() * 90000);
 const STAGE = { confirmado: '4b27b500-f031-4927-9811-68a0b525cbae', listo: '3725360f-519b-4b18-a593-494d60a29c9f' };
 async function call(method, path, body, headers = {}) {
   const res = await fetch(`${CRM}/api${path}`, { method, headers: { ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...headers },

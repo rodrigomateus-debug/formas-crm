@@ -52,6 +52,11 @@ forma: lo vendido desde el 1.° de enero (pedidos del Hub, sin IVA, con el mismo
 suma de los meses cargados en Finnegans; si faltan meses, lo dice) y la marca de dónde tendría que ir hoy (meses cerrados enteros
 y el mes en curso por los días que pasaron), con el semáforo del mes. En Total, una barra del año por unidad
 (`objetivos.ts objetivoDelAnio`). Las vendedoras de Corporate ven la suma de sus objetivos personales del año.
+De dónde sale lo vendido: a quien ve la unidad entera, la venta por día de Finnegans (`ventas_dia`) más los pedidos del Hub de
+los días que la lectura todavía no trajo. A una vendedora, los meses cerrados de la venta por vendedora de Finnegans
+(`ventasPorVendedora` en scripts/pedidos-totales.mjs → settings `ventas_vendedoras`; la corrida de cada hora solo reemplaza los
+meses que cubre enteros) y el mes en curso, de sus pedidos del Hub. El Hub tiene los pedidos recién desde marzo de 2026 (al
+22/12: Corporate 1 en enero, 2 en febrero, 14 en marzo; Shop desde marzo), por eso el año no puede salir solo del Hub.
 
 Por cerrar (22/12, Ro: «lo que falta por cobrar sacáselo a las vendedoras de Corporate; agregale ahí qué tienen por cerrar de
 negocios»): una vendedora de Corporate (que no ve la unidad entera) no ve «Por cobrar · facturar»; en su lugar, «Por cerrar»: la

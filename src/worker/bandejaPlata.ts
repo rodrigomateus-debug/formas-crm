@@ -6,7 +6,8 @@ import { kpisEos, unidadesEosDe, UNIDADES_EOS, type UnidadEos } from './eos';
 import { UNIDADES } from './records';
 import { hoyBA, feriados, habilesEntre } from './ncPlazos';
 import { objetivoDelAnio, objetivosDelMes, objetivosDeVendedoras } from './objetivos';
-import { compararConAnioAnterior, type Comparacion } from './ventasComparar';
+import { compararConAnioAnterior, leerVentasVendedoras, type Comparacion } from './ventasComparar';
+import { usuarioPorNombre } from './clickup';
 import type { ItemBandeja } from './bandeja';
 
 // Prioridades, pestañas «Decisiones» (negocios frenados) y «Plata» (docs/PRIORIDADES.md). Solo lee: las acciones de los
@@ -186,6 +187,12 @@ export async function plata(db: D1Database, ctx: Ctx) {
           WHERE ${vivos} AND ${deUnidad(k)} AND ${fechaPedido} > ? AND ${fechaPedido} <= ?`).bind(ANULADO, ...ped, fin.hasta, hoy).first<{ n: number; monto: number }>();
         va = { n: Number(fin.n) + Number(resto?.n ?? 0), monto: Number(fin.monto) + Number(resto?.monto ?? 0) };
       }
+    } else {
+      // A una vendedora: los meses cerrados del año, de Finnegans por vendedora (el Hub tiene los pedidos recién desde marzo de
+      // 2026), y el mes en curso, de sus pedidos del Hub (los mismos de la tarjeta del mes). Si Finnegans todavía no trajo la
+      // venta por vendedora, sus pedidos del Hub del año.
+      const fin = await ventasDeVendedoras(db, k, ob, `${hoy.slice(0, 4)}-01`, mes);
+      if (fin) va = { n: fin.pedidos + pedidos, monto: fin.monto + real };
     }
     const ventaAnio = Math.round(Number(va?.monto ?? 0));
     const objAnio = await objetivoDelAnio(db, hoy, k, enteras ? null : ob);
@@ -266,4 +273,20 @@ function sumarComparaciones(cs: Array<{ mes: Comparacion; anio: Comparacion }>) 
     return { ...xs[0], actual: m((c) => c.actual), anterior: m((c) => c.anterior) };
   };
   return { mes: sumar(cs.map((c) => c.mes)), anio: sumar(cs.map((c) => c.anio)) };
+}
+
+// La venta de Finnegans de esas vendedoras (por su nombre en Finnegans, como el propietario de los pedidos) en los meses
+// [desde, hasta), o null si Finnegans no trajo la venta por vendedora de ninguna de ellas.
+async function ventasDeVendedoras(db: D1Database, unidad: UnidadEos, ids: number[], desde: string, hasta: string) {
+  const porNombre = (await leerVentasVendedoras(db))[unidad];
+  if (!porNombre || !ids.length) return null;
+  const users = (await db.prepare('SELECT id, name, email FROM users WHERE deleted_at IS NULL').all<{ id: number; name: string; email: string }>()).results;
+  let monto = 0, pedidos = 0, alguna = false;
+  for (const [nombre, meses] of Object.entries(porNombre)) {
+    const id = usuarioPorNombre(users, nombre);
+    if (id == null || !ids.includes(id)) continue;
+    alguna = true;
+    for (const [m, v] of Object.entries(meses)) if (m >= desde && m < hasta) { monto += v.monto; pedidos += v.pedidos; }
+  }
+  return alguna ? { monto, pedidos } : null;
 }

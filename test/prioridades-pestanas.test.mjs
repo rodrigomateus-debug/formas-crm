@@ -284,7 +284,8 @@ test('Plata en Corporate: el objetivo de la unidad y el de cada vendedora, tambi
   assert.equal(suyo.mes.exigible, aHoy(30_000_000));
   assert.equal(suyo.mes.venta, 6_000_000);
   assert.equal(suyo.vendedoras, undefined);
-  // Año a hoy (22/12/2026): lo suyo del año contra la suma de sus objetivos del año (el del año pasado no cuenta).
+  // Año a hoy (22/12/2026): lo suyo del año contra la suma de sus objetivos del año (el del año pasado no cuenta). Sin la
+  // venta por vendedora de Finnegans, sus pedidos del Hub.
   assert.equal(suyo.anio.venta, 6_000_000);
   assert.equal(suyo.anio.objetivo, 30_000_000);
   assert.equal(suyo.anio.meses_con_objetivo, 1);
@@ -294,11 +295,42 @@ test('Plata en Corporate: el objetivo de la unidad y el de cada vendedora, tambi
   assert.equal(suyo.por_cerrar.total, 4_000_000);
   assert.deepEqual(suyo.por_cerrar.negocios.map((x) => x.id), [suyoNeg.id]);
   assert.equal(suyo.por_cerrar.negocios[0].link, `/deals/${suyoNeg.id}`);
+  // Con la venta por vendedora de Finnegans: los meses cerrados de ahí y el mes en curso, del Hub (el Hub tiene los pedidos
+  // recién desde marzo de 2026).
+  const enviar = (ventas) => fetch(`${CRM}/hooks/pedidos/totales`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${tok}` },
+    body: JSON.stringify({ totales: {}, ventas }) }).then((x) => x.json());
+  const anioHoy = hoy.slice(0, 4), cerrado = `${anioHoy}-01`;
+  const v1 = await enviar({ desde: `${Number(anioHoy) - 1}-12-01`, hasta: hoy, dias: {}, vendedoras: { corporate: { [carla.name]: { [cerrado]: { monto: 10_000_000, pedidos: 2 }, [mes]: { monto: 999, pedidos: 1 } } } } });
+  assert.equal(v1.ventas.vendedoras, mes === cerrado ? 1 : 2);
+  const conFin = (await call('GET', '/bandeja/plata', undefined, como(carla))).data.unidades.find((u) => u.unidad === 'corporate');
+  if (mes !== cerrado) {
+    assert.equal(conFin.anio.venta, 16_000_000, 'enero de Finnegans más el mes en curso del Hub');
+    assert.equal(conFin.anio.pedidos, 3);
+    // La corrida de cada hora empieza a mitad de un mes: ese mes no se toca.
+    const v2 = await enviar({ desde: `${cerrado}-15`, hasta: hoy, dias: {}, vendedoras: {} });
+    assert.equal(v2.ventas.vendedoras, 0);
+    assert.equal((await call('GET', '/bandeja/plata', undefined, como(carla))).data.unidades.find((u) => u.unidad === 'corporate').anio.venta, 16_000_000);
+  }
+  sql("DELETE FROM settings WHERE key = 'ventas_vendedoras'");
   // Dirección sigue viendo cobrar, sin «por cerrar».
   assert.ok(corp.cobrar);
   assert.equal(corp.por_cerrar, undefined);
   assert.equal(corp.anio.objetivo, 50_000_000);
   sql("DELETE FROM settings WHERE key = 'objetivos_venta'");
+});
+
+test('venta por vendedora: la corrida de Finnegans la separa por unidad, vendedora y mes, sin anulados (scripts/pedidos-totales.mjs)', async () => {
+  const { ventasPorVendedora } = await import('../scripts/pedidos-totales.mjs');
+  const f = (doc, fecha, imp, extra = {}) => ({ DOCNROINT: doc, FECHA: fecha, IMPORTEMONPRINCIPAL: imp, ...extra });
+  const o = ventasPorVendedora([[
+    f('PEDVTAFP - 1', '2026-03-10', 100, { VENDEDOR: 'Ana Prueba' }), f('PEDVTAFP - 1', '2026-03-11', 50, { VENDEDOR: 'Ana Prueba' }),
+    f('PEDVTAFP - 2', '2026-04-02', 70, { VENDEDOR: 'Ana Prueba' }),
+    f('PEDVTAFP - 3', '2026-04-02', 999, { VENDEDOR: 'Ana Prueba', ESTADO: 'Anulado' }),
+    f('PEDVTASTP - 9', '2026-04-05', 30, { VENDEDOR: 'Bea Prueba' }),
+    f('PEDVTASTP - 10', '2026-04-05', 5, {}),
+  ]]);
+  assert.deepEqual(o, { corporate: { 'Ana Prueba': { '2026-03': { monto: 150, pedidos: 1 }, '2026-04': { monto: 70, pedidos: 1 } } },
+    shop: { 'Bea Prueba': { '2026-04': { monto: 30, pedidos: 1 } } } });
 });
 
 test('objetivos de venta: la corrida de Finnegans los separa por unidad y mes (scripts/pedidos-totales.mjs)', async () => {

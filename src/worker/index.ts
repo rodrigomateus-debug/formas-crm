@@ -1,4 +1,5 @@
 import { Hono } from 'hono';
+import { matchedRoutes } from 'hono/route';
 import { marcarDesarrollo } from './pedidosAMano';
 import type { Ctx, Env } from './env';
 import { HttpError } from './env';
@@ -61,13 +62,15 @@ app.onError((err, c) => {
   if (err instanceof StageError) return c.json({ error: err.message, missing: err.missing }, 400);
   // Base sobrecargada (sobrecarga.ts): 429 con Retry-After en vez de 500, así quien llama sabe que puede reintentar.
   if (err instanceof Sobrecarga || esSobrecargaD1(err)) {
-    const ruta = new URL(c.req.url).pathname;
+    // Agrupar por la ruta registrada, incluso si la base falló al autenticar. Las URLs reales
+    // pueden incluir tokens, enlaces firmados o direcciones de correo.
+    const ruta = matchedRoutes(c).find((r) => !r.path.includes('*'))?.path ?? '/*';
     console.error('D1 sobrecargada:', c.req.method, ruta, err.message);
     // Salud del Hub, parte 5: cuántas por día y de quién (Analytics Engine, no D1).
     const quien = (() => { try { const ctx = c.get('ctx') as Ctx | undefined; return (ctx?.realUser ?? ctx?.user)?.id ?? null; } catch { return null; } })();
-    contarSobrecarga(c.env, origenDePedido(ruta, c.req.header('authorization')), `${c.req.method} ${ruta}`, quien);
+    contarSobrecarga(c.env, origenDePedido(c.req.path, c.req.header('authorization')), `${c.req.method} ${ruta}`, quien, err);
     // Una página (no la API ni las integraciones): a la pantalla de ingreso con el aviso, en vez del JSON con el error de D1.
-    if (c.req.method === 'GET' && !/^\/(api|hooks|mcp|d)\b/.test(ruta) && (c.req.header('accept') ?? '').includes('text/html')) {
+    if (c.req.method === 'GET' && !/^\/(api|hooks|mcp|d)\b/.test(c.req.path) && (c.req.header('accept') ?? '').includes('text/html')) {
       return c.redirect('/login?error=carga');
     }
     return c.json({ error: 'La base del CRM está con mucha carga. Probá de nuevo en un minuto.', detail: err.message, reintentar: true }, 429, cabecerasReintento());
@@ -222,7 +225,7 @@ export default {
     const medida = medirCorrida(event.cron);
     const safe = (fn: () => Promise<unknown>) => medida.paso(fn).catch(async (e) => {
       console.error((e as Error).message);
-      if (e instanceof Sobrecarga || esSobrecargaD1(e)) contarSobrecarga(env, 'tarea', nombrePaso(fn));
+      if (e instanceof Sobrecarga || esSobrecargaD1(e)) contarSobrecarga(env, 'tarea', nombrePaso(fn), null, e);
       if (!(e instanceof Sobrecarga)) await anotarFalla(env.DB, e, { origen: 'tarea', ruta: `cron ${event.cron}` });
     });
     const turno = Math.floor(new Date(event.scheduledTime).getUTCMinutes() / 10);

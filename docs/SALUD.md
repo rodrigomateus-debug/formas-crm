@@ -126,9 +126,10 @@ carga») por una carga masiva del conector. Eligió hacerlo en tres PRs:
    que solo se ve desde adentro: filas por tabla (`max(rowid)`, instantáneo, no descuenta lo borrado) y el plan de cada
    consulta (`EXPLAIN QUERY PLAN`, que no la corre; solo una sentencia de datos, con los valores en NULL). Además, cada
    corrida de las tareas programadas deja cuánto tardó y sus 5 pasos más lentos en `salud_corridas` (7 días).
-2. **«Base ocupada», Worker y tareas paradas** (PR A del plan unificado): cada 429 se cuenta en Analytics Engine
+2. **«Base ocupada», Worker y tareas paradas** (PR A del plan unificado). Cada 429 por D1 se cuenta en Analytics Engine
    (`sobrecargaCuenta.ts`, dataset `formas_hub_sobrecargas`, no en D1) con su origen (pantalla, token, conector, tarea,
-   integración), dónde y quién; el workflow lo lee con la API SQL de Cloudflare. También lee del Worker los pedidos por
+   integración), dónde, quién y el motivo de D1 (cola, CPU, reinicio, conexión u otro problema). El límite de uso del
+   conector queda fuera del conteo. El informe diario lee los datos con la API SQL de Cloudflare. También lee del Worker los pedidos por
    estado (cortados por CPU o memoria, excepciones) y el CPU p50/p99, y el Hub avisa si las tareas programadas no
    corren hace 25 minutos.
 3. **Integraciones y lo que se ve desde afuera** (PR B): el Hub prueba una vez por día cada conexión con la llamada más
@@ -144,6 +145,20 @@ El 17/12/2026 Rodrigo amplió el pedido: «al ser un sistema integral para toda 
 ponerle un porcentaje de probabilidad de crasheo». El plan unificado (PRs A a F) suma integraciones y vencimientos (B),
 el porcentaje de riesgo y un resumen único para la guardia (C), publicaciones seguras (D), el freno del conector (E) y
 un aviso inmediato cada 10 minutos (F).
+
+### Cómo investigar un aviso que aparece en varias pantallas
+
+Todas las pantallas, integraciones y tareas automáticas comparten D1. La ruta que recibió el error puede haber
+estado esperando a otra consulta. En **Solidez del Hub → Mostrar detalle** se ven los motivos y los cinco minutos
+con más avisos en las últimas 24 horas del informe. Para cada uno, el informe diario busca en las métricas de
+Cloudflare qué consulta acumuló más tiempo en ese minuto, aunque el minuto no figure entre los picos diarios.
+La coincidencia ayuda a orientar la revisión. Conviene revisar el plan, los volúmenes y las tareas que corrían
+en ese momento antes de atribuir la causa. Los informes anteriores siguen funcionando sin el desglose nuevo.
+
+Cada pestaña del Hub comparte las lecturas idénticas en curso, limita la concurrencia y hace un solo reintento
+por vez mientras la base sigue ocupada. Los contadores y las notificaciones esperan al siguiente turno
+después de la pausa que pide el servidor. Los cambios mantienen su propia fila. Prioridades agrupa los
+regresos rápidos y conserva la última lectura en memoria al recibir el 429 transitorio de D1.
 
 ### El semáforo
 

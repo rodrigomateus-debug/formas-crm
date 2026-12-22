@@ -16,7 +16,12 @@ interface Respuesta {
     at: string; base: { bytes: number | null; tablas: number | null }; consultas: Consulta[]; minutosOcupados: number; corrida: string | null;
     integraciones?: Array<{ clave: string; nombre: string; critica: boolean; configurada: boolean; ok: boolean; detalle: string; aviso?: string; vence?: string | null }>;
     worker?: { medido: boolean; porEstado: Array<{ estado: string; pedidos: number }>; cpuP99: number };
-    sobrecargas?: { medido: boolean; total24: number; donde: Array<{ origen: string; donde: string; nombre?: string | null; n: number }> };
+    sobrecargas?: {
+      medido: boolean; total24: number;
+      motivos?: Array<{ motivo: string; n: number }>;
+      minutos?: Array<{ minuto: string; n: number; principal?: string; principalVeces?: number; principalMs?: number }>;
+      donde: Array<{ origen: string; donde: string; nombre?: string | null; n: number }>;
+    };
   } | null;
   tablas: Array<{ tabla: string; filas: number; haceUnaSemana: number | null }>;
   corridas: Array<{ cron: string; corridas: number; msMax: number; msProm: number; pasos: Array<{ paso: string; ms: number }> }>;
@@ -208,6 +213,17 @@ export default function SolidezBase() {
             </>}
             {!!inf?.sobrecargas?.donde.length && <>
               <h3 style={{ margin: '8px 0 0' }}>«Base ocupada» en 24 h</h3>
+              {!!inf.sobrecargas.motivos?.length && <div>{inf.sobrecargas.motivos.map((m) => `${m.motivo} (${n(m.n)})`).join(' · ')}</div>}
+              {!!inf.sobrecargas.minutos?.length && <details>
+                <summary>Minutos con más avisos y consulta que más tiempo llevó en cada uno</summary>
+                <ul>{inf.sobrecargas.minutos.map((m) => (
+                  <li key={m.minuto}>{fmtDate(m.minuto + ':00Z', true)} · {n(m.n)} avisos
+                    {m.principal && <> · {seg(m.principalMs ?? 0)} en {n(m.principalVeces)} ejecuciones
+                      <div><code className="small" style={{ overflowWrap: 'anywhere' }}>{m.principal}</code></div></>}
+                  </li>
+                ))}</ul>
+              </details>}
+              <div className="muted small">Estas rutas recibieron el aviso. La coincidencia con una consulta pesada es una pista para investigar el origen.</div>
               <Ocupada donde={inf.sobrecargas.donde} />
             </>}
             <h3 style={{ margin: '8px 0 0' }}>Tablas</h3>

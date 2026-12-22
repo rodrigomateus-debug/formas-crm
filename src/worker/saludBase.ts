@@ -125,9 +125,12 @@ function externoDe(x: any): Externo | undefined {
 function sobrecargasDe(x: any): Sobrecargas {
   const arr = (v: unknown) => (Array.isArray(v) ? v : []);
   return {
+    motivos: arr(x?.motivos).slice(0, 10).map((d: any) => ({ motivo: corto(d?.motivo, 40), n: num(d?.n) })),
     porDia: arr(x?.porDia).slice(0, 60).map((d: any) => ({ dia: corto(d?.dia, 10), origen: corto(d?.origen, 20), n: num(d?.n) })),
     donde: arr(x?.donde).slice(0, 20).map((d: any) => ({ origen: corto(d?.origen, 20), donde: corto(d?.donde, 140), usuario: d?.usuario ? num(d.usuario) : null, n: num(d?.n) })),
-    minutos: arr(x?.minutos).slice(0, 5).map((d: any) => ({ minuto: corto(d?.minuto, 16), n: num(d?.n) })),
+    minutos: arr(x?.minutos).slice(0, 5).map((d: any) => ({ minuto: corto(d?.minuto, 16), n: num(d?.n),
+      ...(d?.principal ? { principal: corto(d.principal, 300), principalVeces: num(d.principalVeces), principalMs: num(d.principalMs) } : {}),
+    })),
     total24: num(x?.total24), medido: !!x?.medido,
   };
 }

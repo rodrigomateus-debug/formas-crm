@@ -31,7 +31,7 @@ test('solidez de la base: el informe del día, el plan de las consultas y el sem
       { consulta: 'SELECT 1; DELETE FROM records', veces: 1, ms: 1, msProm: 1, filasLeidas: 1, filasEscritas: 0, filasDevueltas: 1 },
     ],
     problemas: [], corrida: 'https://github.com/x/y/actions/runs/1',
-    sobrecargas: { medido: true, total24: 300, porDia: [{ dia: '2026-12-17', origen: 'conector', n: 300 }], minutos: [{ minuto: '2026-12-17T19:45', n: 200 }],
+    sobrecargas: { medido: true, total24: 300, motivos: [{ motivo: 'Cola saturada', n: 300 }], porDia: [{ dia: '2026-12-17', origen: 'conector', n: 300 }], minutos: [{ minuto: '2026-12-17T19:45', n: 200, principal: 'SELECT id FROM records WHERE id = ?', principalVeces: 100, principalMs: 4500 }],
       donde: [{ origen: 'conector', donde: 'cronograma_accion', usuario: vera.id, n: 300 }] },
   };
   assert.equal((await call('POST', '/salud/base', informe, como(vera))).status, 403);
@@ -46,6 +46,8 @@ test('solidez de la base: el informe del día, el plan de las consultas y el sem
   assert.ok(claves.some((c) => c.startsWith('consulta:SELECT id FROM records')), 'la consulta pesada sale con su aviso');
 
   const g = (await call('GET', '/salud/base')).data;
+  assert.deepEqual(g.informe.sobrecargas.motivos, informe.sobrecargas.motivos);
+  assert.deepEqual(g.informe.sobrecargas.minutos, informe.sobrecargas.minutos);
   assert.equal(g.informe.base.bytes, 9 * 1024 ** 3);
   assert.ok(g.informe.filas.records >= 0, 'filas por tabla, medidas adentro');
   const [pesada, pragma, dos] = g.informe.consultas;

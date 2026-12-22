@@ -606,7 +606,7 @@ function Programar({ s, cfg, onClose, onListo }: { s: Secuencia; cfg?: Config; o
   const [hora, setHora] = useState('10:00');
   const [mandando, setMandando] = useState(false);
   const p = res.data;
-  const cerrado = !cfg ? 'Cargando…' : !cfg.activo ? 'Los envíos están apagados: los prende un administrador.' : !cfg.habilitada ? 'Todavía no estás en la lista de quienes mandan: ' + (cfg.puede_cambiar ? 'agregate en Configurar envíos.' : 'te habilita un administrador.') : '';
+  const cerrado = !cfg ? '' : !cfg.activo ? 'Los envíos están apagados: los prende un administrador.' : !cfg.habilitada ? 'Todavía no estás en la lista de quienes mandan: ' + (cfg.puede_cambiar ? 'agregate en Configurar envíos.' : 'te habilita un administrador.') : '';
   const falta = [...(p?.falta ?? []), ...(p && !p.salen ? ['A quién: no le saldría a nadie.'] : [])];
   const ir = async () => {
     setMandando(true);
@@ -618,7 +618,7 @@ function Programar({ s, cfg, onClose, onListo }: { s: Secuencia; cfg?: Config; o
   return (
     <Modal wide title="Revisar y programar" onClose={onClose} footer={<>
       <button className="btn" onClick={onClose}>Cancelar</button>
-      <button className="btn primary" disabled={!p || mandando || !!cerrado || !!falta.length || (despues && (!fecha || !hora))} aria-busy={mandando} onClick={ir}>
+      <button className="btn primary" disabled={!p || !cfg || mandando || !!cerrado || !!falta.length || (despues && (!fecha || !hora))} aria-busy={mandando} onClick={ir}>
         {mandando ? 'Programando…' : `${despues ? 'Programar para' : 'Mandar a'} ${p ? personas(p.salen) : '…'}`}</button>
     </>}>
       {res.error && <div role="alert">{res.error}</div>}

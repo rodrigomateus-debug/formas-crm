@@ -181,7 +181,7 @@ test('Lo que no se deshace: el botón dice qué hace Claude («Facturar») y pre
   await hoja.getByRole('button', { name: 'Cancelar' }).click();
   await card.waitFor();
   await principal.click();
-  await hoja.getByRole('button', { name: 'Sí, que lo haga Claude' }).click();
+  await hoja.getByRole('button', { name: 'Sí, que lo haga' }).click();
   const renglon = page.locator('article.pasado', { hasText: 'Vivero Las Lilas' });
   await renglon.waitFor();
   assert.match(await renglon.textContent(), /Facturar\. Claude lo hace/);

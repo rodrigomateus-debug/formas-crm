@@ -278,20 +278,28 @@ function Tarjeta({ it, onAccion, onAMano }: { it: Item; onAccion: (a: Accion) =>
   const [escribe, setEscribe] = useState(false);
   const [texto, setTexto] = useState('');
   const listo = texto.trim().length >= 3;
-  const otraCosa = !!onAMano && conOtraCosa(it) && (escribe
-    ? (
-      <form className="otra-cosa" onSubmit={(e) => { e.preventDefault(); if (listo) onAMano?.(texto.trim()); }}>
-        <label htmlFor={`otra-${it.clave}`}>¿Qué querés que haga Claude?</label>
-        <textarea id={`otra-${it.clave}`} rows={2} maxLength={500} autoFocus value={texto} placeholder="Por ejemplo: escribile a Adaly y preguntale si ya se pagó"
-          onChange={(e) => setTexto(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Escape') { setEscribe(false); setTexto(''); } }} />
-        <div className="acciones">
-          <button type="submit" className="btn primary" disabled={!listo}><Icono nombre="claude" />Que lo haga Claude</button>
-          <button type="button" className="btn ghost" onClick={() => { setEscribe(false); setTexto(''); }}>Cancelar</button>
-        </div>
-      </form>
-    )
-    : <button type="button" className="btn ghost" onClick={() => setEscribe(true)}><Icono nombre="lapiz" />Otra cosa…</button>);
+  const cerrar = () => { setEscribe(false); setTexto(''); };
+  // Botones (rediseño del 22/12/2026, Ro: «quedó todo muy feo la tipografía, alineación, división»). Tres niveles, siempre
+  // en el mismo orden y separados del texto por una línea:
+  // 1. Lo recomendado, a todo el ancho y en el color de la marca. En Decisiones, las opciones van una abajo de la otra a todo
+  //    el ancho, con el texto a la izquierda (son frases), y la recomendada primera y en color.
+  // 2. Las otras acciones de la tarjeta, de a dos y del mismo ancho (Ya la hice, Posponer…).
+  // 3. Enlaces livianos en un renglón: Otra cosa…, Abrir y, a la derecha, No me interesa. En Decisiones, Posponer va acá,
+  //    para que no compita con las opciones.
+  const esPrincipal = (a: Accion) => a.clave === it.recomendada && (a.clave !== 'elegir' || a.opcion === 0);
+  const principal = it.acciones.find(esPrincipal) ?? it.acciones.find((a) => a.clave !== 'abrir' && a.clave !== 'descartar' && a.clave !== 'posponer');
+  const opciones = it.acciones.filter((a) => a.clave === 'elegir');
+  const decision = opciones.length > 0;
+  const secundarias = it.acciones.filter((a) => a !== principal && a.clave !== 'elegir' && a.clave !== 'abrir' && a.clave !== 'descartar');
+  const abrir = it.acciones.find((a) => a.clave === 'abrir');
+  const descartar = it.acciones.find((a) => a.clave === 'descartar');
+  const etiqueta = (a: Accion) => (a.clave === 'mail' && it.para ? `Escribirle a ${it.para.nombre.split(' ')[0]}` : a.etiqueta);
+  const boton = (a: Accion, clase: string) => (
+    <button key={`${a.clave}${a.opcion ?? ''}`} type="button" className={`btn ${clase}`} onClick={() => onAccion(a)}>
+      <Icono nombre={iconoDe(a)} /><span>{etiqueta(a)}</span>
+    </button>
+  );
+  const conOtra = !!onAMano && conOtraCosa(it);
   return (
     <article className="panel item" aria-label={it.titulo}>
       <div className="meta">
@@ -302,30 +310,33 @@ function Tarjeta({ it, onAccion, onAMano }: { it: Item; onAccion: (a: Accion) =>
       {it.detalle && <p className="detalle">{it.detalle}</p>}
       {it.deduccion && <p className="deduccion">{it.deduccion}</p>}
       {it.recomendacion && <p className="sugerencia">{it.recomendacion}</p>}
-      {(() => {
-        const boton = (a: Accion) => {
-          const recomendada = a.clave === it.recomendada && (a.clave !== 'elegir' || a.opcion === 0);
-          const etiqueta = a.clave === 'mail' && it.para ? `Escribirle a ${it.para.nombre.split(' ')[0]}` : a.etiqueta;
-          const clase = recomendada ? ' primary' : a.clave === 'abrir' || a.clave === 'descartar' ? ' ghost' : ' suave';
-          return <button key={`${a.clave}${a.opcion ?? ''}`} type="button" className={`btn${clase}`} onClick={() => onAccion(a)}><Icono nombre={iconoDe(a)} />{etiqueta}</button>;
-        };
-        const esPrincipal = (a: Accion) => a.clave === it.recomendada && (a.clave !== 'elegir' || a.opcion === 0);
-        // La recomendada sola arriba; abajo las demás, y «Abrir» y «No me interesa» como enlaces livianos al final.
-        const principal = it.acciones.filter(esPrincipal);
-        const resto = it.acciones.filter((a) => !esPrincipal(a) && a.clave !== 'abrir' && a.clave !== 'descartar');
-        const livianas = it.acciones.filter((a) => !esPrincipal(a) && (a.clave === 'abrir' || a.clave === 'descartar'));
-        const sola = principal.length && resto.length + livianas.length >= 2;
-        if (escribe) return otraCosa;
-        return (
-          <>
-            <div className="acciones">
-              {sola ? principal.map(boton) : [...principal, ...resto, ...livianas].map(boton)}
+      {escribe ? (
+        <form className="acciones otra-cosa" onSubmit={(e) => { e.preventDefault(); if (listo) onAMano?.(texto.trim()); }}>
+          <label htmlFor={`otra-${it.clave}`}>¿Qué querés que haga Claude?</label>
+          <textarea id={`otra-${it.clave}`} rows={2} maxLength={500} autoFocus value={texto} placeholder="Por ejemplo: escribile a Adaly y preguntale si ya se pagó"
+            onChange={(e) => setTexto(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Escape') cerrar(); }} />
+          <div className="secundarias angosta">
+            <button type="button" className="btn suave" onClick={cerrar}><span>Cancelar</span></button>
+            <button type="submit" className="btn primary" disabled={!listo}><Icono nombre="claude" /><span>Que lo haga Claude</span></button>
+          </div>
+        </form>
+      ) : (
+        <div className="acciones">
+          {decision
+            ? <div className="opciones">{[...opciones].sort((a, b) => Number(esPrincipal(b)) - Number(esPrincipal(a))).map((a) => boton(a, `opcion ${esPrincipal(a) ? 'primary' : 'suave'}`))}</div>
+            : principal && <div className="principal">{boton(principal, 'primary')}</div>}
+          {!decision && secundarias.length > 0 && <div className="secundarias">{secundarias.map((a) => boton(a, 'suave'))}</div>}
+          {(conOtra || abrir || descartar || (decision && secundarias.length > 0)) && (
+            <div className="terciarias">
+              {decision && secundarias.map((a) => boton(a, 'enlace'))}
+              {conOtra && <button type="button" className="btn enlace" onClick={() => setEscribe(true)}><Icono nombre="lapiz" /><span>Otra cosa…</span></button>}
+              {abrir && boton(abrir, 'enlace')}
+              {descartar && boton(descartar, 'enlace aparte')}
             </div>
-            {sola && <div className="acciones">{resto.map(boton)}</div>}
-            {(otraCosa || (sola && livianas.length > 0)) && <div className="livianas">{otraCosa}{sola && livianas.map(boton)}</div>}
-          </>
-        );
-      })()}
+          )}
+        </div>
+      )}
     </article>
   );
 }
@@ -341,9 +352,11 @@ function Confirmar({ a, titulo, onSi, onCerrar }: { a: Accion; titulo: string; o
       <div className="hoja" role="dialog" aria-modal="true" aria-labelledby="confirmar-titulo" onClick={(e) => e.stopPropagation()}>
         <h2 id="confirmar-titulo">{a.etiqueta}</h2>
         <p className="confirmar-detalle">{titulo}</p>
-        <p className="confirmar-detalle">{a.confirmar}</p>
-        <button type="button" className="btn primary" onClick={onSi}><Icono nombre="claude" />Sí, que lo haga Claude</button>
-        <button type="button" className="btn ghost" onClick={onCerrar}>Cancelar</button>
+        <p className="confirmar-aviso">{a.confirmar}</p>
+        <div className="fila">
+          <button type="button" className="btn suave" onClick={onCerrar}>Cancelar</button>
+          <button type="button" className="btn primary" onClick={onSi}><Icono nombre="claude" />Sí, que lo haga</button>
+        </div>
       </div>
     </div>
   );

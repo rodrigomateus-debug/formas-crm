@@ -110,6 +110,11 @@ todavía no está arreglada en producción no se escribe acá, ni en un PR, ni e
 - **El nombre del producto.** Un producto sin ficha se carga con un SKU genérico y el nombre real va en la **descripción
   del renglón**. El Hub usaba el nombre de la ficha, y Producción no sabía qué era. Usar siempre `src/worker/genericos.ts` (#476,
   [PRODUCCION.md](PRODUCCION.md#artículos-genéricos-de-finnegans-21122026)). Prueba: `test/genericos-descripcion.test.mjs`.
+- **El SKU genérico no identifica un producto.** Un PDV puede tener dos productos con el mismo SKU genérico y la misma
+  cantidad. Al releer el pedido, los renglones se borran y se reescriben: no se podían distinguir y quedaron sin su
+  artículo. La corrección de los nombres viejos (#476) seguía ese vínculo, así que los salteó. Lo que ate o corrija
+  artículos desde el pedido tiene que andar con dos renglones iguales, conservar el vínculo al releer y no pisar un
+  nombre puesto a mano. El arreglo y sus pruebas están en el #522.
 - **Los anulados.** Un pedido anulado **no sale** en los informes, ni siquiera con estado «Anulada». Al pedirlo suelto
   vuelve con su número, pero sin renglones ni conceptos. Un 404, un error o que no venga en un informe **no prueban** que se
   haya anulado (#493). Prueba: `test/anulados-finnegans.test.mjs`.

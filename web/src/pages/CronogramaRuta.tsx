@@ -26,6 +26,7 @@ export interface Parada {
   // Entrega al interior (pedido de Rodrigo del 21/12/2026): no está en ningún recorrido hasta que se elige el expreso
   // («Van por expreso»). `lleva_chofer`: es al interior, pero alguien dijo que la lleva el chofer.
   interior?: { km: number } | null; lleva_chofer?: boolean;
+  expreso_propuesto?: { nombre: string; motivo: string; horario: string | null } | null;   // el último con esa empresa o el de la agenda que lleva ahí
   company_id: number | null; record_id: number | null; movimientos: Mov[];
   encargos?: Encargo[];   // lo que pidió alguien para ese día en ese lugar (Recorridos)
   lugar?: { nombre: string; horario: string | null; telefono: string | null; contacto: string | null; observaciones: string | null; coordinacion: string | null } | null;
@@ -56,7 +57,7 @@ export interface Datos { fecha: string; paradas: Parada[]; llegan: Mov[]; retira
   choferes: string[]; con_link?: string[]; expresos?: Array<{ id: number; nombre: string; direccion: string | null }>; bases: BaseGeo[]; buscando: number; puede_editar: boolean;
   vehiculos?: Vehiculo[];   // la camioneta de cada chofer (pantalla Choferes): para avisar si la carga no entra
   interior_km?: number;     // desde cuántos km del depósito una entrega es al interior (0: apagado)
-  expresos_libreta?: Array<{ id: number; nombre: string; direccion: string | null }>;   // los expresos de la libreta, para elegir
+  expresos_libreta?: Array<{ id: number; nombre: string; direccion: string | null; horario?: string | null; destinos?: string | null }>;   // los expresos de la libreta, para elegir
 }
 type Expreso = { id: number; nombre: string; direccion: string | null };
 // Los expresos para elegir: los de la lista de choferes y expresos y los de la libreta de direcciones, sin repetir.
@@ -791,6 +792,11 @@ function VanPorExpreso({ datos, puede, onAbrir, onListo }: { datos: Datos; puede
   const [ocupado, setOcupado] = useState<string | null>(null);
   const lista = datos.paradas.filter((p) => p.interior);
   if (!lista.length) return null;
+  const usar = async (p: Parada, nombre: string) => {
+    setOcupado(p.clave);
+    try { await http('PUT', '/cronograma/expreso', { clave: p.clave, record_id: p.record_id, expreso: nombre }); toast(`${lindo(p.nombre)} va por ${lindo(nombre)}.`); onListo(); } catch (e) { toast((e as Error).message, true); }
+    setOcupado(null);
+  };
   const directo = async (p: Parada) => {
     setOcupado(p.clave);
     try { await http('PUT', '/cronograma/interior', { clave: p.clave, directo: true }); toast(`${lindo(p.nombre)} va en el recorrido del chofer.`); onListo(); } catch (e) { toast((e as Error).message, true); }
@@ -813,11 +819,21 @@ function VanPorExpreso({ datos, puede, onAbrir, onListo }: { datos: Datos; puede
                     ? <button key={m.id} type="button" className="cr-link" onClick={() => onAbrir(m.record_id!)}>PDV {m.npdv}</button>
                     : <span key={m.id}>PDV {m.npdv ?? '—'}</span>))}
                     <span className="muted"> · {lineasMovs(p.movimientos).map((l) => l.texto).filter(Boolean).join(' · ')}</span></span>
+                  {p.expreso_propuesto && (
+                    <span className="cr-interior-propuesto small">
+                      <Icon name="star" size={12} />Conviene <b>{lindo(p.expreso_propuesto.nombre)}</b>
+                      <span className="muted"> · {p.expreso_propuesto.motivo}{p.expreso_propuesto.horario ? ` Recibe ${p.expreso_propuesto.horario}.` : ''}</span>
+                    </span>
+                  )}
                 </div>
                 {puede && (
                   <div className="cr-interior-acciones">
-                    <button type="button" className={`btn sm primary${eligiendo === p.clave ? ' on' : ''}`} aria-expanded={eligiendo === p.clave} onClick={() => setEligiendo(eligiendo === p.clave ? null : p.clave)}>
-                      <Icon name="truck" size={13} />Elegir expreso</button>
+                    {p.expreso_propuesto && (
+                      <button type="button" className="btn sm primary" disabled={ocupado === p.clave} onClick={() => usar(p, p.expreso_propuesto!.nombre)}>
+                        <Icon name="check" size={13} />Mandar por {lindo(p.expreso_propuesto.nombre)}</button>
+                    )}
+                    <button type="button" className={`btn sm${p.expreso_propuesto ? '' : ' primary'}${eligiendo === p.clave ? ' on' : ''}`} aria-expanded={eligiendo === p.clave} onClick={() => setEligiendo(eligiendo === p.clave ? null : p.clave)}>
+                      <Icon name="truck" size={13} />{p.expreso_propuesto ? 'Otro expreso' : 'Elegir expreso'}</button>
                     <button type="button" className="btn sm ghost" disabled={ocupado === p.clave} title="Es al interior, pero la lleva el chofer: entra en el recorrido" onClick={() => directo(p)}>Lo lleva el chofer</button>
                   </div>
                 )}
@@ -833,7 +849,7 @@ function VanPorExpreso({ datos, puede, onAbrir, onListo }: { datos: Datos; puede
 
 function PorExpreso({ p, expresos, onListo }: { p: Parada; expresos: Array<{ id: number; nombre: string; direccion: string | null }>; onListo: () => void }) {
   const toast = useToast();
-  const [expreso, setExpreso] = useState(p.expreso?.nombre ?? '');
+  const [expreso, setExpreso] = useState(p.expreso?.nombre ?? p.expreso_propuesto?.nombre ?? '');
   const [guia, setGuia] = useState(p.expreso?.guia ?? '');
   const [nuevo, setNuevo] = useState(false);
   const [lista, setLista] = useState(expresos);

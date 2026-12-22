@@ -23,13 +23,20 @@ export function marcarDesarrollo(dev: boolean) { enDesarrollo = dev; }
 
 export async function pedidosAMano(db: D1Database): Promise<PedidosAMano> {
   const r = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(CLAVE).first<{ value: string }>();
-  if (r?.value === 'admin' || r?.value === 'no') return r.value;
+  return modoPedidos(r?.value);
+}
+
+export function modoPedidos(valor?: string | null): PedidosAMano {
+  if (valor === 'admin' || valor === 'no') return valor;
   return enDesarrollo ? 'todos' : 'no';
 }
 
 // ¿Puede esta persona crear un pedido a mano? (para la pantalla: /meta y la ficha).
 export async function puedeCrearPedidos(db: D1Database, ctx: Ctx) {
-  const modo = await pedidosAMano(db);
+  return permiteCrearPedidos(await pedidosAMano(db), ctx);
+}
+
+export function permiteCrearPedidos(modo: PedidosAMano, ctx: Ctx) {
   return modo === 'todos' || (modo === 'admin' && ctx.user.role === 'admin');
 }
 

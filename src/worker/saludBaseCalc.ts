@@ -14,9 +14,10 @@ export interface Consulta {
   plan?: string[]; recorre?: string[];   // recorre: tablas grandes que la consulta lee enteras (según el plan)
 }
 export interface Sobrecargas {
+  motivos?: Array<{ motivo: string; n: number }>;
   porDia: Array<{ dia: string; origen: string; n: number }>;
   donde: Array<{ origen: string; donde: string; usuario: number | null; n: number; nombre?: string | null }>;
-  minutos: Array<{ minuto: string; n: number }>;
+  minutos: Array<{ minuto: string; n: number; principal?: string; principalVeces?: number; principalMs?: number }>;
   total24: number; medido: boolean;
 }
 export interface Worker { medido: boolean; porEstado: Array<{ estado: string; pedidos: number; errores: number; subpedidos: number }>; cpuP50: number; cpuP99: number }
@@ -31,6 +32,7 @@ export interface Externo {
   workflows: Array<{ nombre: string; at: string | null; conclusion: string | null; ultimoBien: string | null }>;
 }
 export interface Informe {
+  tiemposApi?: import('./tiemposApi').TiemposApi;
   integraciones?: Integracion[];
   externo?: Externo;
   sobrecargas?: Sobrecargas;

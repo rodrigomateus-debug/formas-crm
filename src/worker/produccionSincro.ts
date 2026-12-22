@@ -4,6 +4,7 @@ import { Budget } from './budget';
 import { puedeEditarProduccion } from './produccion';
 import { esMarketing, ladoComercial } from './alcance';
 import { finnegansToken } from './finnegans';
+import { revisarAnulados } from './anuladosFin';
 import { aplicarAnulados, aplicarPedidos } from './pedidosfin';
 import { crearPdvsDelHub } from './produccionhub';
 import { porTramos } from './sincroPedido';
@@ -124,6 +125,8 @@ export async function traerPedidosNuevos(env: Env, ctx: Ctx, opts: { desdeNegoci
     // Como la corrida de cada hora: si un número estuviera en las dos empresas, vale el de Formas (va último).
     const nuevos = await aplicarPedidos(env, { ...pedidosNuevos(filas[1], desde), ...pedidosNuevos(filas[0], desde) });
     const anul = await aplicarAnulados(env, [...pedidosAnulados(filas[0]), ...pedidosAnulados(filas[1])]);
+    // Los anulados no salen en el informe: los del Hub de esos días que no vinieron se consultan (anuladosFin.ts).
+    if (b.left() > 20) anul.anulados += (await revisarAnulados(env, filas.flat().map((f) => String(f.DOCNROINT ?? '')), desde, hoy, b)).anulados;
     // Y la dirección de entrega de cada uno (dirección u observaciones de entrega; entregasFin.ts).
     await aplicarEntregas(db, entregasPorPedido(filas));
     // Las de los pedidos nuevos, ya ubicadas en Google Maps (hasta 3: 1 o 2 consultas cada una).

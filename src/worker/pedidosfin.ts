@@ -9,6 +9,7 @@ import { numeroPdv, vincularPedido, vincularPendientes } from './vinculos';
 import { montosDesdePedidos } from './montos';
 import { finnegansToken, type PedidoVenta } from './finnegans';
 import { Budget } from './budget';
+import { anularPedidos } from './anuladosFin';
 
 // Pedidos desde Finnegans (pedido de Rodrigo del 13/11/2026). El pedido se carga desde el cotizador, queda en Finnegans y
 // de ahí va a ClickUp; el CRM se enteraba recién cuando ClickUp creaba el PDV. Ahora el pedido se da de alta con lo que
@@ -137,11 +138,8 @@ export async function aplicarAnulados(env: Env, pedidos: string[]) {
     AND json_extract(props, '$.pedido_finnegans') IS NOT NULL AND COALESCE(json_extract(props, '$.hs_pipeline_stage'), '') != ?`).bind(STAGE.anulado).all<{ id: number; pedido: string }>();
   const ids = results.filter((r) => llaves.has(llavePedido(r.pedido) ?? '')).map((r) => r.id);
   if (!ids.length) return { anulados: 0 };
-  const sys = await db.prepare("SELECT * FROM users WHERE role = 'admin' AND active = 1 ORDER BY (email = ?) DESC, id LIMIT 1").bind(env.ADMIN_EMAIL ?? '').first<User>();
-  const ctx: Ctx = { user: sys!, source: 'finnegans', sourceDetail: 'Pedido anulado en Finnegans' };
-  for (const id of ids) await updateRecord(db, ctx, 'order', id, { hs_pipeline_stage: STAGE.anulado }, { system: true, strict: false });
-  // El monto de su negocio se vuelve a sumar sin este pedido (montos.ts).
-  await montosDesdePedidos(db, ids, ctx);
+  // El pedido, su PDV y sus artículos, con el aviso a cada uno (anuladosFin.ts).
+  await anularPedidos(env, ids);
   return { anulados: ids.length };
 }
 

@@ -642,8 +642,16 @@ th.numcol > .th-orden { justify-content: flex-end; }
 .en-linea-campo > .stack { padding: 4px 0; }
 /* Signo de la moneda dentro del campo. */
 .input-afijo { position: relative; display: inline-flex; align-items: center; }
-.input-afijo > span { position: absolute; left: 9px; color: var(--text-3); font-size: 13px; pointer-events: none; }
-.input-afijo > .input { padding-left: 28px; }
+.input-afijo > span:first-child { position: absolute; left: 9px; top: calc(var(--control-h-sm, 30px) / 2); transform: translateY(-50%); z-index: 1; color: var(--text-3); font-size: 13px; pointer-events: none; }
+.input-afijo > .input, .input-afijo > .input-numero > .input { padding-left: 28px; }
+/* Campo de números y montos (InputNumero): debajo, cómo queda el número («Queda $ 430.510»). */
+.input-numero { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.input-numero > .input { width: 100%; }
+.input-numero-ver { line-height: 1.3; }
+.input-numero-ver.error { color: var(--bad); }
+.input-afijo > .input-numero { flex: 1; }
+.valor-edit .input-numero { position: relative; }
+.valor-edit .input-numero-ver { position: absolute; top: calc(100% + 2px); left: 0; white-space: nowrap; background: var(--surface, #fff); padding: 1px 4px; border-radius: 4px; box-shadow: 0 1px 4px rgb(0 0 0 / .12); z-index: 5; }
 .valor-edit { --control-h: 24px; --control-h-sm: 24px; display: inline-flex; }
 /* Mientras se edita el valor en la ficha, la etapa de al lado se oculta (está en la barra de etapas): así no baja de renglón. */
 .rec-valor:has(.valor-edit) .rec-etapa { display: none; }
@@ -4416,4 +4424,33 @@ body:has(.barra-vista) .aviso-guardando { bottom: 72px; }
 .cr-interior-quien { display: grid; gap: 1px; min-width: 0; flex: 1 1 260px; font-size: 13px; }
 .cr-interior-pdv { display: flex; flex-wrap: wrap; gap: 0 8px; font-size: 12px; }
 .cr-interior-acciones { display: flex; flex-wrap: wrap; gap: 6px; }
+.cr-interior-propuesto { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-top: 3px; }
+.cr-interior-propuesto svg { align-self: center; color: var(--ui-info); }
 .cr-t-interior { margin-top: 2px; align-self: flex-start; }
+
+/* Email marketing, parte 7: resultados de la campaña (CampanaMetricas.tsx). */
+.mk-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.mk-kpi { padding: 12px 16px; border-right: 1px solid var(--ui-line); min-width: 0; }
+.mk-kpi:last-child { border-right: 0; }
+.mk-kpi-l { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--text-3); }
+.mk-kpi-v { font-size: 24px; font-weight: 600; margin-top: 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mk-kpi-v.mk-kpi-neg { color: var(--ui-negative-ink); }
+.mk-kpi-s { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+.mk-ley { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.mk-link-fila { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(80px, 1fr) auto; gap: 12px; align-items: center; }
+.mk-link-nombre { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.mk-link-barra { height: 8px; border-radius: 4px; background: var(--ui-surface-sunken); overflow: hidden; }
+.mk-link-barra > span { display: block; height: 100%; background: var(--viz-2); border-radius: 4px; }
+
+.mk-mapa { display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.mk-mapa-mail { background: var(--ui-surface-sunken); border-radius: 10px; padding: 12px; }
+.mk-mapa-caja { position: absolute; border-radius: 8px; pointer-events: auto; box-shadow: 0 0 0 2px rgba(255, 255, 255, .6) inset; }
+.mk-mapa-tag { position: absolute; top: 6px; right: 6px; background: #12143a; color: #fff; font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; box-shadow: 0 2px 6px rgba(0, 0, 0, .25); }
+.mk-mapa-escala { display: inline-block; width: 140px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgba(140, 198, 63, .2), rgba(140, 198, 63, .55), rgba(201, 64, 58, .7)); }
+.mk-mapa-tag.afuera { top: -11px; right: -10px; }
+@media (max-width: 1100px) { .mk-mapa { grid-template-columns: 1fr; } }
+@media (max-width: 640px) {
+  .mk-kpi { border-right: 0; border-bottom: 1px solid var(--ui-line); }
+  .mk-link-fila { grid-template-columns: 1fr auto; }
+  .mk-link-barra { display: none; }
+}

@@ -4,7 +4,7 @@ import { b64url, serviceToken } from './google';
 import { Budget, OutOfBudget } from './budget';
 import { textoPlano } from './conversacion';
 import { equipoInternoSql } from './alcance';
-import { enLista, entregasParaMail, faltaDe, textoCambio, type DatosEntrega, type LineaCambio } from './avisosEntrega';
+import { enLista, entregasParaMail, faltaDe, fotosParaMail, textoCambio, type DatosEntrega, type LineaCambio } from './avisosEntrega';
 
 // Avisos por mail del CRM, por Gmail con la cuenta de servicio (permiso gmail.send en la delegación de dominio):
 // - Resumen del día: a la mañana (días hábiles), las tareas que vencen hoy y las vencidas de cada persona.
@@ -149,18 +149,39 @@ const tituloMail = (t: string) => `<p style="margin:0;font-size:18px;line-height
 // El pedido, con el PDV y el cliente si su nombre no los dice.
 const pedidoMail = (pedido: string, extra: string, chico: boolean) => `<p style="margin:0${chico ? ' 0 3px' : ''};font-size:${chico ? 14 : 16}px;line-height:${chico ? 21 : 23}px${chico ? '' : ';font-weight:600'}">${chico ? gris([pedido, extra].filter(Boolean).join(' · ')) : `${esc(pedido)}${extra ? ` <span class="gris" style="color:#5b5f7a;font-weight:400">· ${esc(extra)}</span>` : ''}`}</p>`;
 const documentoMail = (intro: string, html: string) => `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
-<style>@media (max-width:480px){.dato{width:120px!important}}@media (prefers-color-scheme: dark){.fondo{background:#14162b!important}.tinta{color:#eef0ff!important}.gris{color:#b6badb!important}.link{color:#a9b0ff!important}.falta{color:#ff9c95!important}.linea{border-color:#2a2d4a!important}}</style></head>
+<style>@media (max-width:480px){.dato{width:120px!important}}@media (prefers-color-scheme: dark){.fondo{background:#14162b!important}.tinta{color:#eef0ff!important}.gris{color:#b6badb!important}.link{color:#a9b0ff!important}.falta{color:#ff9c95!important}.linea{border-color:#2a2d4a!important}.hueco{background:#1c1f3a!important}}</style></head>
 <body class="fondo" style="margin:0;padding:0;background:#ffffff"><div class="tinta" style="max-width:560px;margin:0 auto;padding:24px 20px;${LETRA};font-size:14px;line-height:22px;color:#12143a">
 <p style="margin:0 0 24px">${esc(intro)}</p>${html}
 <p class="linea gris" style="margin:0;padding-top:16px;border-top:1px solid #dfe2eb;color:#5b5f7a;font-size:12px;line-height:18px">Aviso automático de Formas Hub.</p></div></body></html>`;
 
 // La dirección, quién recibe y el horario de una entrega (pedido de Rodrigo del 21/12/2026): siempre los tres renglones, y si
 // alguno no está cargado lo dice, así el comercial lo ve y lo carga a tiempo.
-function datosEntrega(e: DatosEntrega, conQue: boolean): { text: string[]; html: string } {
+const MAX_PRODUCTOS = 6;   // por entrega: el resto se cuenta, así el mail no se hace eterno (están todos en el pedido)
+const miles = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+// Los productos de la entrega: miniatura, nombre y cantidad. Al que no tiene foto le queda el lugar vacío, para que los nombres
+// sigan alineados; si ninguno tiene, van sin la columna de fotos.
+function productosMail(e: DatosEntrega, fotos: Map<string, string>) {
+  const ps = e.productos ?? [], ver = ps.length > MAX_PRODUCTOS + 1 ? ps.slice(0, MAX_PRODUCTOS) : ps;
+  if (!ps.length) return '';
+  const url = (f: string | null) => (f ? fotos.get(f) : undefined);
+  const conFoto = ver.some((p) => url(p.foto));
+  const filas = ver.map((p) => {
+    const u = url(p.foto);
+    const img = u ? `<img src="${esc(u)}" width="52" alt="" style="display:block;width:52px;height:auto;border:0">` : '';
+    return `<tr>${conFoto ? `<td class="${u ? '' : 'hueco'}" width="52" height="52" align="center" style="width:52px;height:52px;vertical-align:middle;background:${u ? '#ffffff' : '#f1f2f6'}">${img}</td><td width="14" style="width:14px"></td>` : ''}`
+      + `<td style="padding:${conFoto ? 0 : 3}px 0;vertical-align:middle">${esc(p.nombre)}${p.cantidad == null ? '' : `<br>${gris(`${miles(p.cantidad)} ${p.cantidad === 1 ? 'unidad' : 'unidades'}`)}`}</td></tr>`;
+  });
+  const resto = ps.length - ver.length;
+  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;margin-top:12px;font-size:14px;line-height:20px">${filas.join(conFoto ? '<tr><td height="10" style="height:10px;line-height:10px;font-size:0">&nbsp;</td></tr>' : '')}</table>`
+    + (resto > 0 ? `<p style="margin:10px 0 0">${gris(`y ${resto} productos más`)}</p>` : '');
+}
+function datosEntrega(e: DatosEntrega, conQue: boolean, fotos: Map<string, string>): { text: string[]; html: string } {
   const filas: Array<[string, string, string]> = [];   // el renglón, el texto y su html
   const poner = (k: string, v: string | null, vacio: string, nota?: string | null) => filas.push(v ? [k, `${v}${nota ? ` (${nota})` : ''}`, `${esc(v)}${nota ? ` ${gris(`(${nota})`)}` : ''}`]
     : [k, `${vacio} ⚠`, `<span class="falta" style="color:#b3261e">${esc(vacio)}</span>`]);
-  if (conQue) poner('Qué va', e.items.join(', ') || '—', '');
+  const prods = productosMail(e, fotos), que = `  Qué va: ${e.items.join(', ') || '—'}`;
+  if (e.soloProductos) return { text: [que], html: prods };
+  if (conQue && !prods) poner('Qué va', e.items.join(', ') || '—', '');
   if (e.sitio) poner('Lugar', e.sitio, '');
   if (e.retira) poner('Entrega', `Lo retira el cliente en Formas: ${e.retira}`, '');
   else {
@@ -171,12 +192,13 @@ function datosEntrega(e: DatosEntrega, conQue: boolean): { text: string[]; html:
     if (e.aclaraciones) poner('Aclaraciones', e.aclaraciones, '');
     if (e.hora) poner('Hora de entrega', e.hora, '');
   }
-  return { text: filas.map(([k, t]) => `  ${k}: ${t}`), html: filas.map(([k, , h]) => renglon(k, h)).join('') };
+  return { text: [...(prods ? [que] : []), ...filas.map(([k, t]) => `  ${k}: ${t}`)], html: prods + tabla(filas.map(([k, , h]) => renglon(k, h)).join('')) };
 }
 // El mail de las 16: lo que se entrega dentro de dos días hábiles, un bloque por pedido. Un aviso sin datos (de antes de
 // este cambio) muestra su texto.
 interface DatosManana { fecha: string; npdv: string | null; cliente: string | null; faltaba?: boolean; de?: string | null; entregas: DatosEntrega[] }
-export function mailProximas(env: Env, nombre: string, rows: FilaEntrega[]) {
+const entregasDelAviso = (datos: string | null) => { try { return (datos ? (JSON.parse(datos) as DatosManana).entregas : null) ?? []; } catch { return []; } };
+export function mailProximas(env: Env, nombre: string, rows: FilaEntrega[], fotos = new Map<string, string>()) {
   let conFaltas = 0;
   const dias = new Set<string>();
   const bloques = rows.map((r) => {
@@ -189,12 +211,12 @@ export function mailProximas(env: Env, nombre: string, rows: FilaEntrega[]) {
     const falta = [...new Set(d.entregas.flatMap(faltaDe))];
     if (falta.length) conFaltas++;
     const titulo = `Se entrega el ${diaMail(d.fecha)}${d.faltaba ? ': es lo que había faltado del pedido' : ''}`;
-    const partes = d.entregas.map((e) => datosEntrega(e, true));
+    const partes = d.entregas.map((e) => datosEntrega(e, true, fotos));
     return {
       text: [`${pedido}${extra ? ` (${extra})` : ''}${d.de ? ` · de ${d.de}` : ''}`, `  ${titulo}`, ...partes.flatMap((p, i) => [...(i ? ['  —'] : []), ...p.text]), `  ${falta.length ? `Cargar ${enLista(falta)}` : 'Ver el pedido'}: ${url}`],
       fecha: d.fecha,
       html: seccion(pedidoMail(pedido, [extra, d.de ? `de ${d.de}` : ''].filter(Boolean).join(' · '), false) + (d.faltaba ? `<p style="margin:2px 0 0">${gris('Es lo que había faltado del pedido.')}</p>` : '')
-        + partes.map((p) => tabla(p.html)).join('') + linkMail(url, falta.length ? `Cargar ${enLista(falta)}` : 'Ver el pedido')),
+        + partes.map((p) => p.html).join('') + linkMail(url, falta.length ? `Cargar ${enLista(falta)}` : 'Ver el pedido')),
     };
   });
   const cuando = dias.size === 1 ? `el ${diaMail([...dias][0])}` : 'en los próximos días hábiles';
@@ -208,7 +230,7 @@ export function mailProximas(env: Env, nombre: string, rows: FilaEntrega[]) {
     [...new Set(bloques.map((b) => b.fecha))].map((f, i) => (f ? `<p style="margin:${i ? 20 : 0}px 0 14px;font-size:22px;line-height:29px;font-weight:600">${esc(mayuscula(diaMail(f)))}</p>` : '') + bloques.filter((b) => b.fecha === f).map((b) => b.html).join('')).join('')) };
 }
 
-export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entregas: DatosEntrega[][] = []) {
+export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entregas: DatosEntrega[][] = [], fotos = new Map<string, string>()) {
   const leer = (r: FilaEntrega) => { try { return r.datos ? JSON.parse(r.datos) as Record<string, any> : null; } catch { return null; } };
   const url = (r: FilaEntrega) => `${APP_URL(env)}/orders/${r.record_id}`;
   const bloques: Array<{ text: string[]; html: string }> = rows.map((r, i) => {
@@ -239,14 +261,14 @@ export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entr
       const ls = nueva ? cs.map((c) => (c.items ?? []).join(', ')) : cs.map(textoCambio);
       t.push(titulo.toUpperCase(), ...ls.map((l) => `  ${l}`));
       if (r.by_name) t.push(`  Lo cambió: ${r.by_name}`);
-      h = tituloMail(titulo) + ls.map((l) => `<p style="margin:6px 0 0">${esc(l)}</p>`).join('') + (r.by_name ? `<p style="margin:6px 0 0">${gris(`Lo cambió ${r.by_name}`)}</p>` : '');
+      h = tituloMail(titulo) + (nueva && entregas[i]?.length ? [] : ls).map((l) => `<p style="margin:6px 0 0">${esc(l)}</p>`).join('') + (r.by_name ? `<p style="margin:6px 0 0">${gris(`Lo cambió ${r.by_name}`)}</p>` : '');
     } else if (r.kind === 'entrega_parte' && d?.tipo === 'dividida') {
       const [a, b] = (d.partes ?? []) as ParteMail[];
       const titulo = `La entrega se dividió en dos: una parte el ${diaMail(a?.fecha)} y el resto el ${diaMail(b?.fecha)}`;
       t.push(titulo.toUpperCase(), `  ${diaMail(a?.fecha)}: ${a?.items || '—'}`, `  ${diaMail(b?.fecha)} (el resto): ${b?.items || '—'}`);
       if (d.motivo) t.push(`  Motivo: ${d.motivo}`);
       if (r.by_name) t.push(`  La dividió: ${r.by_name}`);
-      h = tituloMail(titulo) + tabla(renglon(diaMail(a?.fecha), esc(a?.items || '—')) + renglon(`${diaMail(b?.fecha)} (el resto)`, fuerte(b?.items || '—'))
+      h = tituloMail(titulo) + tabla((new Set((entregas[i] ?? []).map((e) => e.fecha)).size > 1 ? '' : renglon(diaMail(a?.fecha), esc(a?.items || '—')) + renglon(`${diaMail(b?.fecha)} (el resto)`, fuerte(b?.items || '—')))
         + (d.motivo ? renglon('Motivo', esc(d.motivo)) : '') + (r.by_name ? renglon('La dividió', esc(r.by_name)) : ''));
     } else if (r.kind === 'entrega_parte' && d?.tipo === 'salio') {
       const salieron = (d.salieron ?? []) as ParteMail[], faltan = (d.faltan ?? []) as ParteMail[];
@@ -276,9 +298,11 @@ export function mailEntregas(env: Env, nombre: string, rows: FilaEntrega[], entr
     }
     // Si la entrega queda en un día que ya se avisó, a dónde va y quién recibe: nadie más se lo va a recordar.
     for (const e of entregas[i] ?? []) {
-      const x = datosEntrega(e, false);
-      t.push(`  Cómo queda la entrega del ${diaMail(e.fecha)}:`, ...x.text.map((l) => `  ${l}`));
-      h += `<p style="margin:16px 0 0;font-weight:600">${esc(`Cómo queda la entrega del ${diaMail(e.fecha)}`)}</p>${tabla(x.html)}`;
+      const x = datosEntrega(e, false, fotos);
+      if (!x.html) continue;
+      const que = e.soloProductos ? `Qué va el ${diaMail(e.fecha)}` : `Cómo queda la entrega del ${diaMail(e.fecha)}`;
+      t.push(`  ${que}:`, ...x.text.map((l) => `  ${l}`));
+      h += `<p style="margin:16px 0 0;font-weight:600">${esc(que)}</p>${x.html}`;
     }
     t.push(`  Ver el pedido: ${url(r)}`);
     return { text: t, html: seccion(pedidoMail(pedido, extra, true) + h + linkMail(url(r), 'Ver el pedido')) };
@@ -510,8 +534,11 @@ async function asignaciones(env: Env, cfg: AvisosConfig, b: Budget) {
         && rows[i].kind !== 'facturado' && rows[i].kind !== 'facturacion' && rows[i].kind !== 'charla' && rows[i].kind !== 'nc' && !rows[i].kind.startsWith('pdv_') && !CAMBIOS_ENTREGA.includes(rows[i].kind))],
     ].filter(([, ls]) => ls.length) as Array<[string, Linea[]]>;
     const hola = saludoDe({ name: u.user_name, apodo: u.user_apodo });
-    const claro = partes.length + fechas.length === rows.length ? mailEntregas(env, hola, rows, await entregasParaMail(env, rows, entregasDia))
-      : manana.length === rows.length ? mailProximas(env, hola, rows) : null;
+    const cambios = partes.length + fechas.length === rows.length ? await entregasParaMail(env, rows, entregasDia) : null;
+    const proximas = !cambios && manana.length === rows.length;
+    const fotos = await fotosParaMail(env, (cambios?.flat() ?? (proximas ? rows.flatMap((r) => entregasDelAviso(r.datos)) : [])).flatMap((e) => (e.productos ?? []).map((p) => p.foto)))
+      .catch((e) => { console.error('avisos: fotos', (e as Error).message); return new Map<string, string>(); });   // sin fotos sale igual
+    const claro = cambios ? mailEntregas(env, hola, rows, cambios, fotos) : proximas ? mailProximas(env, hola, rows, fotos) : null;
     const { text, html } = claro ?? cuerpo(env, partes.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, novedades de ${rows.length === 1 ? 'un pedido que sale' : 'pedidos que salen'} en partes:`
       : fechas.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, cambió la fecha de entrega de ${rows.length === 1 ? 'este pedido' : 'estos pedidos'}:`
       : ncs.length === rows.length ? `Hola ${saludoDe({ name: u.user_name, apodo: u.user_apodo })}, ${rows.length === 1 ? 'hay una no conformidad que te toca' : 'hay no conformidades que te tocan'}:`

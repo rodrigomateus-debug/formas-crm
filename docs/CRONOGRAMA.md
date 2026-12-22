@@ -585,6 +585,14 @@ fijada. A quien no le cambió nada no le llega nada.
 - No repite lo que ya dijeron «Cambió la fecha», «Se dividió», «Quedó colgada» o el pedido anulado. Cargar la dirección,
   el contacto o el horario que faltaba no es un cambio, y a quien cambió la dirección no se le avisa lo suyo.
 - El mail de un cambio (también el de fecha y el de división) muestra cómo queda la entrega si cae en un día ya avisado.
+  Si cae más adelante, muestra solo qué productos van ese día.
+
+**Los productos van con su miniatura, nombre y cantidad** (22/12/2026, `productosMail` en `avisos.ts`): solo los de esa
+entrega, hasta seis o siete; con más, se ven seis y «y N productos más». Al que no tiene foto le queda el lugar vacío, y si
+ninguno tiene, va la lista sin fotos. Un genérico lleva el nombre real de su renglón. Las fotos de la tienda y de los proveedores ya
+son públicas. Las propias del Hub siguen privadas: van con un link firmado (`/hooks/foto-producto/…`, `fotosParaMail` en
+`avisosEntrega.ts`) que muestra solo esa foto y vence a los 180 días o cuando la foto se cambia. El aviso de una entrega
+colgada va sin productos: no tiene día de entrega.
 - A mano: `POST /api/cronograma/entregas-cambios/avisar` (administradores) o `entregas_cambios_avisar` en el conector.
 
 ## Cómo está hecho

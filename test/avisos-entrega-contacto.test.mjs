@@ -5,6 +5,9 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { execFileSync } from 'node:child_process';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -67,6 +70,8 @@ test('aviso de las 16 con dirección, contacto y horario; después, solo lo que 
     return p;
   };
   const p = await armar(base, vende.id, 'Cliente Uno'), q = await armar(base + 1, otra.id, 'Cliente Dos');
+  // El de Otra lleva muchos: nueve en total, uno de ellos genérico (su nombre real está en la descripción del renglón).
+  sql(`INSERT INTO line_items (record_id, position, code, name, quantity) VALUES ${[2, 3, 4, 5, 6, 7, 8].map((i) => `(${q.id}, ${i}, 'EXT${base}${i}', 'Extra ${i}', ${i}000)`).join(', ')}`);
   await call('POST', '/integrations/clickup/sync', {});
   const pdvs = (await call('GET', '/produccion?unidades=CORPORATE&cerrados=1')).data.pdvs;
   const arts = (n) => pdvs.find((x) => x.npdv === String(n)).articulos.map((a) => a.task_id);
@@ -83,11 +88,27 @@ test('aviso de las 16 con dirección, contacto y horario; después, solo lo que 
   const mails = async (u) => { sent.length = 0; await call('POST', '/hooks/avisos/enviar', undefined, H); return sent.filter((m) => m.includes(`<${u.email}>`)).map(decode); };
   if (conMail) await mails(vende);   // lo que haya quedado de antes
 
+  // Las fotos: la de la gorra es de la tienda (pública); la de la taza, propia del Hub (en R2, pide sesión).
+  const foto = join(mkdtempSync(join(tmpdir(), 'foto-')), 'f.png');
+  writeFileSync(foto, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'));
+  execFileSync('npx', ['wrangler', 'r2', 'object', 'put', `formas-hub-documentos/prueba/${RUN}`, '--local', '--file', foto, '--content-type', 'image/png'], { stdio: 'pipe' });
+  sql(`INSERT OR REPLACE INTO products (code, name, image_url, checked_at) VALUES ('GOR${base}', 'Gorra ${base}', 'http://tienda.ejemplo/gorra-${RUN}.jpg', '2999-01-01T00:00:00Z');
+    INSERT INTO produccion_foto (task_id, r2_key, mime, at) VALUES ('${taza}', 'prueba/${RUN}', 'image/png', '2027-01-01T00:00:00.000Z')`);
+
+  const generico = (pdvs.find((x) => x.npdv === String(base + 1)).articulos.find((a) => a.nombre === `Gorra ${base + 1}`) ?? {}).task_id;
+  assert.ok(generico);
+  sql(`UPDATE produccion SET nombre = 'PRODUCCION SIMPLE TEXTIL GENERICO' WHERE task_id = '${generico}';
+    UPDATE line_items SET code = 'PICPS_GE_${RUN}', description = 'Delantal bordado ${RUN}', clickup_task = '${generico}' WHERE record_id = ${q.id} AND position = 0`);
+
   // Mirarlo primero, sin avisarle a nadie.
   const ver = (await call('POST', `/cronograma/entregas-manana/avisar?hoy=${HOY}&ver=1`)).data;
   assert.equal(ver.dia, DIA);
   assert.ok(ver.entregas.some((e) => e.record_id === p.id && e.entregas[0].contacto === null));
   assert.equal((await avisos(vende, 'entrega_manana')).length, 0);
+  const deOtra = ver.entregas.find((e) => e.record_id === q.id).entregas[0].productos;
+  assert.equal(deOtra.length, 9);
+  assert.ok(deOtra.some((x) => x.nombre === `Delantal bordado ${RUN}`), JSON.stringify(deOtra));
+  assert.ok(!deOtra.some((x) => /GENERICO/.test(x.nombre)));
 
   // Sin nada cargado: lo dice.
   assert.equal((await call('POST', `/cronograma/entregas-manana/avisar?hoy=${HOY}`)).data.dia, DIA);
@@ -101,6 +122,22 @@ test('aviso de las 16 con dirección, contacto y horario; después, solo lo que 
     assert.match(m, /Contacto: Sin contacto de entrega cargado/);
     assert.match(m, /Horario de atención: Sin horario cargado/);
     assert.match(m, new RegExp(`/orders/${p.id}`));
+    // Cada producto con su miniatura, su nombre y su cantidad.
+    assert.match(m, new RegExp(`<img src="https://tienda\\.ejemplo/gorra-${RUN}\\.jpg"`), 'por https');
+    assert.match(m, new RegExp(`Gorra ${base}<br><span[^>]*>100 unidades`));
+    assert.match(m, new RegExp(`Taza ${base}<br><span[^>]*>50 unidades`));
+    // La propia se ve sin sesión solo con su link firmado; tocado, o con la foto cambiada, no.
+    const link = m.match(/\/hooks\/foto-producto\/[\w.-]+/)?.[0];
+    assert.ok(link, 'la foto propia va con un link firmado');
+    const ver = async (l) => (await fetch(CRM + l)).status;
+    assert.equal(await ver(link), 200);
+    assert.equal(await ver(link.slice(0, -3) + 'abc'), 404);
+    sql(`UPDATE produccion_foto SET at = '2027-01-02T00:00:00.000Z' WHERE task_id = '${taza}'`);
+    assert.equal(await ver(link), 404);
+    // Con muchos productos se ven seis y se cuenta el resto; sin ninguna foto, va la lista sola.
+    const [muchos] = sent.filter((x) => x.includes(`<${otra.email}>`)).map(decode);   // salió en la misma corrida
+    assert.match(muchos, /y 3 productos más/);
+    assert.doesNotMatch(muchos, /<img/);
   } else t.diagnostic('sin GOOGLE_SA_JSON de prueba: no se miran los mails');
 
   // El comercial carga lo que falta: queda en el pedido, sale en la ruta del día y no cuenta como un cambio.
@@ -151,6 +188,11 @@ test('aviso de las 16 con dirección, contacto y horario; después, solo lo que 
   await mover([gorra, taza], DESPUES);
   await revisar();
   assert.equal((await avisos(vende, 'entrega_fecha')).length, fechas + 1);
+  if (conMail) {
+    const m = (await mails(vende)).join('\n');
+    assert.match(m, /Qué va el jueves 25\/11/, 'un día que todavía no se avisó: solo los productos');
+    assert.match(m, new RegExp(`Gorra ${base}<br><span[^>]*>100 unidades`));
+  }
   const luego = (await avisos(vende, 'entrega_cambio')).filter((x) => /25\/11/.test(x.texto));
   assert.ok(!luego.some((x) => /Taza/.test(x.texto)), 'la taza iba del 18 al 25, como el pedido');
 

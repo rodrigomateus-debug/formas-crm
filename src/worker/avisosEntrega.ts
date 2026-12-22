@@ -1,9 +1,12 @@
 import type { Env, User } from './env';
-import { now } from './env';
+import { HttpError, now } from './env';
 import { atiende } from './alcance';
+import { firmar, leerFirmado } from './auth';
 import { claveDireccion, claveParada, diaSemana, horasDelDia, hoyBsAs, movimientosSinExtras, rutaDelDia, sumarDias, type Movimiento } from './cronograma';
 import { direccionesDePedidos } from './direcciones';
 import { comercialesYBackoffice, diaLargo } from './entregaReal';
+import { NOMBRE_RENGLON_SQL } from './genericos';
+import { servirFotoPieza } from './produccion';
 import { textoPactada } from '../../web/src/ruta';
 
 // Avisos de las próximas entregas al comercial y su back office (docs/CRONOGRAMA.md, «Aviso de las próximas entregas»).
@@ -15,7 +18,12 @@ import { textoPactada } from '../../web/src/ruta';
 
 // ---------- A dónde va cada entrega ----------
 
+// Un producto de la entrega, como va en el mail: `foto`, la misma que en el Cronograma (un link de la tienda o del proveedor,
+// o la propia del Hub, que pide sesión y se firma al armar el mail: fotosParaMail).
+export interface ProductoEntrega { nombre: string; cantidad: number | null; foto: string | null }
 export interface DatosEntrega {
+  productos?: ProductoEntrega[];   // sin el campo: un aviso de antes del 22/12/2026
+  soloProductos?: boolean;         // un día que todavía no se avisó: el mail de un cambio muestra solo qué va
   fecha: string; items: string[]; sitio: string | null;
   direccion: string | null; origen: string | null;   // `origen`: de dónde salió la dirección, si no está cargada en el pedido
   contacto: string | null; horario: string | null; aclaraciones: string | null; hora: string | null;
@@ -33,11 +41,34 @@ export function faltaDe(e: DatosEntrega): string[] {
 export const enLista = (xs: string[]) => (xs.length > 1 ? `${xs.slice(0, -1).join(', ')} y ${xs[xs.length - 1]}` : xs[0] ?? '');
 
 const itemDe = (m: Pick<Movimiento, 'cantidad' | 'articulo' | 'talle'>) => [m.cantidad, m.articulo, m.talle].filter(Boolean).join(' ');
+// Un artículo que todavía se llama como la ficha genérica de Finnegans («PRODUCCION SIMPLE … GENERICO») toma el nombre real,
+// el del renglón del pedido (genericos.ts).
+async function nombrarGenericos(db: D1Database, movs: Movimiento[]) {
+  const gen = movs.filter((m) => m.record_id && /\bGENERICO\b/i.test(m.articulo));
+  if (!gen.length) return;
+  const { results } = await db.prepare(`SELECT li.clickup_task AS task, ${NOMBRE_RENGLON_SQL()} AS nombre FROM line_items li LEFT JOIN products p ON p.code = li.code
+      WHERE li.record_id IN (SELECT value FROM json_each(?1)) AND li.clickup_task IN (SELECT value FROM json_each(?2))`)
+    .bind(JSON.stringify([...new Set(gen.map((m) => m.record_id))]), JSON.stringify([...new Set(gen.map((m) => m.task_id))])).all<{ task: string; nombre: string }>();
+  const de = new Map(results.map((r) => [r.task, r.nombre]));
+  for (const m of gen) m.articulo = de.get(m.task_id) ?? m.articulo;
+}
+// Los productos de una entrega, uno por renglón: el mismo artículo dos veces suma.
+function productosDe(movs: Movimiento[]): ProductoEntrega[] {
+  const out = new Map<string, ProductoEntrega>();
+  for (const m of movs) {
+    const nombre = [m.articulo, m.talle].filter(Boolean).join(' ') || 'Producto', k = `${nombre}|${m.foto ?? ''}`;
+    const x = out.get(k);
+    if (x) x.cantidad = x.cantidad == null && m.cantidad == null ? null : (x.cantidad ?? 0) + (m.cantidad ?? 0);
+    else out.set(k, { nombre, cantidad: m.cantidad, foto: m.foto ?? null });
+  }
+  return [...out.values()];
+}
 const MIRA = { role: 'viewer' } as User;   // la ruta se lee sin permiso para editar: no busca ni guarda nada
 
 // Las entregas pendientes de un día, por pedido, con los datos que usa la ruta de ese día (los mismos que ve el chofer).
 export async function entregasDelDia(env: Env, fecha: string): Promise<Map<number, DatosEntrega[]>> {
   const r = await rutaDelDia(env, MIRA, fecha);
+  await nombrarGenericos(env.DB, [...r.paradas.flatMap((p) => p.movimientos), ...r.retiran].filter((m) => m.tipo === 'entrega' && !m.hecho));
   const out = new Map<number, DatosEntrega[]>();
   const sumar = (id: number, d: DatosEntrega) => out.set(id, [...(out.get(id) ?? []), d]);
   const limpio = (xs: Array<string | null | undefined>) => [...new Set(xs.map((x) => String(x ?? '').trim()).filter(Boolean))].join(' · ') || null;
@@ -45,7 +76,7 @@ export async function entregasDelDia(env: Env, fecha: string): Promise<Map<numbe
     const movs = p.movimientos.filter((m) => m.tipo === 'entrega' && !m.hecho && m.record_id);
     if (!movs.length) continue;
     sumar(movs[0].record_id!, {
-      fecha, items: movs.map(itemDe).filter(Boolean), sitio: p.sitio ?? movs[0].sitio ?? null,
+      fecha, items: movs.map(itemDe).filter(Boolean), productos: productosDe(movs), sitio: p.sitio ?? movs[0].sitio ?? null,
       direccion: (p.expreso ? p.destino : p.direccion) ?? null, origen: p.expreso ? null : ORIGENES[p.origen ?? ''] ?? null,
       contacto: p.recibe?.contacto ?? (p.expreso ? null : limpio([p.lugar?.contacto, p.lugar?.telefono])),
       horario: p.recibe?.horario ?? (p.expreso ? null : p.horario_texto || p.lugar?.horario || null),
@@ -55,7 +86,7 @@ export async function entregasDelDia(env: Env, fecha: string): Promise<Map<numbe
   const retiran = new Map<number, typeof r.retiran>();
   for (const m of r.retiran) if (!m.hecho && m.record_id) retiran.set(m.record_id, [...(retiran.get(m.record_id) ?? []), m]);
   for (const [id, ms] of retiran) {
-    sumar(id, { fecha, items: ms.map(itemDe).filter(Boolean), sitio: null, direccion: null, origen: null, contacto: null, horario: null, aclaraciones: null, hora: null, retira: ms[0].retira_en, expreso: null });
+    sumar(id, { fecha, items: ms.map(itemDe).filter(Boolean), productos: productosDe(ms), sitio: null, direccion: null, origen: null, contacto: null, horario: null, aclaraciones: null, hora: null, retira: ms[0].retira_en, expreso: null });
   }
   return out;
 }
@@ -98,6 +129,7 @@ export async function avisarEntregasManana(env: Env, opts: { now?: Date; force?:
   // si no, nadie las avisaría.
   const dia = cal.mas(hoy, HABILES_ANTES_ENTREGA), desde = sumarDias(cal.mas(hoy, HABILES_ANTES_ENTREGA - 1), 1);
   const movs = (await movimientosSinExtras(db, desde, dia)).movs.filter((m) => m.tipo === 'entrega' && !m.hecho && m.record_id);
+  await nombrarGenericos(db, movs);
   const grupos = new Map<string, Movimiento[]>();   // por día y pedido
   for (const m of movs) { const k = `${m.fecha}|${m.record_id}`; grupos.set(k, [...(grupos.get(k) ?? []), m]); }
   const pedidos = [...new Set(movs.map((m) => m.record_id!))];
@@ -155,6 +187,7 @@ async function estados(db: D1Database, desde: string, hasta: string): Promise<Ma
   const movs = (await movimientosSinExtras(db, desde, hasta)).movs.filter((m) => m.tipo === 'entrega' && m.record_id);
   const out = new Map<number, Estado>();
   if (!movs.length) return out;
+  await nombrarGenericos(db, movs);
   const [dirs, horas, exp] = await Promise.all([
     direccionesDePedidos(db, [...new Set(movs.map((m) => m.record_id!))]), horasDelDia(db, desde, hasta),
     db.prepare('SELECT clave, expreso FROM entrega_expresos WHERE clave IN (SELECT value FROM json_each(?))').bind(JSON.stringify([...new Set(movs.map(claveParada))])).all<{ clave: string; expreso: string }>(),
@@ -341,28 +374,57 @@ export async function revisarCambiosEntregas(env: Env, opts: { now?: Date; force
 
 // ---------- Para el mail de un cambio ----------
 
-// Los días que quedaron en un aviso de cambio y ya están cerrados (nadie más se los va a recordar): con ellos, el mail
-// muestra la dirección, el contacto y el horario de esa entrega.
+// Los días a los que quedó la entrega en un aviso de cambio. Con ellos, el mail muestra qué va y, si ese día ya se avisó (nadie
+// más se lo va a recordar), la dirección, el contacto y el horario.
 export function diasDelCambio(kind: string, datos: string | null): string[] {
   let d: Record<string, any> | null = null;
   try { d = datos ? JSON.parse(datos) : null; } catch { /* sin datos */ }
   if (!d) return [];
-  const fs: Array<string | null | undefined> = kind === 'entrega_fecha' ? [d.despues] : kind === 'entrega_parte' && d.tipo === 'dividida' ? (d.partes ?? []).map((p: { fecha?: string }) => p.fecha)
+  const partes = (ps: unknown) => ((ps ?? []) as Array<{ fecha?: string | null }>).map((p) => p.fecha);
+  const fs: Array<string | null | undefined> = kind === 'entrega_fecha' ? [d.despues] : kind === 'entrega_parte' ? partes(d.tipo === 'dividida' ? d.partes : d.faltan)
     : kind === 'entrega_cambio' ? ((d.cambios ?? []) as LineaCambio[]).map((c) => c.a ?? c.fecha) : [];
   return [...new Set(fs.filter((x): x is string => !!x).map((x) => x.slice(0, 10)))].sort();
 }
+const DIAS_POR_CORRIDA = 12;   // cada día arma su ruta: un tope, para no cargar la base si cambian muchos juntos
 export async function entregasParaMail(env: Env, rows: Array<{ kind: string; record_id: number | null; datos: string | null }>, cache: Map<string, Map<number, DatosEntrega[]>>) {
   const v = await leerVentana(env.DB);
   const hoy = hoyBsAs();
   const out: DatosEntrega[][] = [];
   for (const r of rows) {
     const es: DatosEntrega[] = [];
-    for (const f of r.record_id && v ? diasDelCambio(r.kind, r.datos) : []) {
-      if (f < hoy || f > v!.hasta) continue;
+    for (const f of r.record_id ? diasDelCambio(r.kind, r.datos) : []) {
+      if (f < hoy || (!cache.has(f) && cache.size >= DIAS_POR_CORRIDA)) continue;
       if (!cache.has(f)) cache.set(f, await entregasDelDia(env, f));
-      es.push(...(cache.get(f)!.get(r.record_id!) ?? []));
+      const suyas = cache.get(f)!.get(r.record_id!) ?? [];
+      es.push(...(v && f <= v.hasta ? suyas : suyas.map((e) => ({ ...e, soloProductos: true }))));
     }
     out.push(es);
   }
   return out;
+}
+
+// Las fotos tienen que verse en el correo, que no tiene la sesión del Hub. Las de la tienda y los proveedores ya son públicas.
+// Las propias (subartículos, en R2) siguen privadas: van con un link firmado que muestra esa foto y ninguna otra cosa, y deja de
+// andar a los 180 días o si la foto se cambia. La clave de la firma es otra que la de la sesión, así un link no sirve para entrar.
+const claveFotos = (env: Env) => `foto-mail:${env.SESSION_SECRET}`;
+const DIAS_FOTO = 180;
+export async function fotosParaMail(env: Env, fotos: Array<string | null | undefined>): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  for (const f of new Set(fotos)) {
+    if (!f || out.has(f)) continue;
+    if (/^https?:\/\//i.test(f)) { out.set(f, f.replace(/^http:/i, 'https:')); continue; }
+    const m = /^\/api\/produccion\/([^/?]+)\/foto\?v=(.+)$/.exec(f);
+    if (!m || !env.SESSION_SECRET || !env.APP_URL) continue;
+    const task = decodeURIComponent(m[1]);
+    const fila = await env.DB.prepare('SELECT mime FROM produccion_foto WHERE task_id = ?').bind(task).first<{ mime: string }>();
+    if (!fila || /hei[cf]/i.test(fila.mime)) continue;   // las HEIC no se ven en el correo
+    out.set(f, `${env.APP_URL.replace(/\/$/, '')}/hooks/foto-producto/${await firmar(claveFotos(env), { task, v: decodeURIComponent(m[2]), exp: Date.now() + DIAS_FOTO * 86_400_000 })}`);
+  }
+  return out;
+}
+export async function servirFotoFirmada(env: Env, valor: string) {
+  const x = env.SESSION_SECRET ? await leerFirmado<{ task: string; v: string; exp: number }>(claveFotos(env), valor) : null;
+  const vigente = x ? await env.DB.prepare('SELECT 1 AS n FROM produccion_foto WHERE task_id = ? AND at = ?').bind(x.task, x.v).first() : null;
+  if (!x || !vigente) throw new HttpError(404, 'Esa foto no está.');
+  return servirFotoPieza(env, x.task);
 }

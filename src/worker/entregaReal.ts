@@ -2,6 +2,7 @@ import type { Ctx, Env, User } from './env';
 import { updateRecord } from './records';
 import { atiende } from './alcance';
 import { TAREAS_SERVICIO_SQL } from './servicios';
+import { compararItems, resumirCambio, textoResumen, type ItemCambio, type ItemsAntes } from './itemsEntrega';
 
 // Fecha real de entrega del pedido (pedido de Rodrigo del 09/12/2026): cuando Logística pasa una entrega a otro día en el
 // Cronograma (o Producción le cambia la «Entrega real» a un PDV o a un artículo), el pedido se actualiza solo:
@@ -64,8 +65,9 @@ export interface CambioEntrega { record_id: number; antes: string | null; despue
 
 // Vuelve a calcular la fecha real de esos pedidos; donde cambió, la guarda (historial y actividad, a nombre de `ctx`) y
 // avisa. `por`: qué la cambió, para el texto del aviso («en el Cronograma», «en Producción»).
+// `previos`: cómo estaba cada artículo antes del cambio (itemsAntesDe), para decir cuál se movió y cómo quedaron los demás.
 // `avisar: false`: quien lo llama ya avisa por su lado (al dividir una entrega, el aviso dice las dos partes).
-export async function actualizarEntregaReal(env: Env, ctx: Ctx, recordIds: Iterable<number | null | undefined>, por: string, opts: { avisar?: boolean } = {}): Promise<CambioEntrega[]> {
+export async function actualizarEntregaReal(env: Env, ctx: Ctx, recordIds: Iterable<number | null | undefined>, por: string, opts: { avisar?: boolean; previos?: ItemsAntes } = {}): Promise<CambioEntrega[]> {
   const db = env.DB;
   const out: CambioEntrega[] = [];
   for (const id of new Set([...recordIds].filter((x): x is number => Number.isInteger(x)))) {
@@ -78,7 +80,7 @@ export async function actualizarEntregaReal(env: Env, ctx: Ctx, recordIds: Itera
       const antes = typeof props.fecha_entrega_real === 'string' && props.fecha_entrega_real ? props.fecha_entrega_real.slice(0, 10) : null;
       if (antes === nueva) continue;
       await updateRecord(db, ctx, 'order', id, { fecha_entrega_real: nueva }, { system: true, strict: false });
-      out.push({ record_id: id, antes, despues: nueva, avisados: opts.avisar === false ? 0 : await avisarCambio(db, ctx, id, props, antes, nueva, por) });
+      out.push({ record_id: id, antes, despues: nueva, avisados: opts.avisar === false ? 0 : await avisarCambio(db, ctx, id, props, antes, nueva, por, opts.previos) });
     } catch (e) {
       // El movimiento ya quedó hecho: si falla esto, no se deshace (lo levanta el próximo cambio).
       console.error('entrega real', id, (e as Error).message);
@@ -87,23 +89,26 @@ export async function actualizarEntregaReal(env: Env, ctx: Ctx, recordIds: Itera
   return out;
 }
 
-async function avisarCambio(db: D1Database, ctx: Ctx, recordId: number, props: Record<string, unknown>, antes: string | null, despues: string | null, por: string) {
+async function avisarCambio(db: D1Database, ctx: Ctx, recordId: number, props: Record<string, unknown>, antes: string | null, despues: string | null, por: string, previos?: ItemsAntes) {
   const { todos } = await comercialesYBackoffice(db, recordId);
   // A quien lo cambió no se le avisa lo que hizo.
   const para = todos.filter((u) => u !== Number(ctx.user.id) || !!ctx.actor);
   if (!para.length) return 0;
   const pdv = await db.prepare("SELECT npdv, cliente FROM produccion WHERE es_pdv = 1 AND record_id = ? ORDER BY npdv LIMIT 1").bind(recordId).first<{ npdv: string | null; cliente: string | null }>();
   const pactada = typeof props.fecha_de_entrega === 'string' ? props.fecha_de_entrega.slice(0, 10) : null;
-  const que = despues && antes ? `La entrega pasó del ${conDia(antes)} al ${conDia(despues)}`
+  const era = previos?.antes.get(recordId);
+  const items: ItemCambio[] | null = previos && era ? compararItems(era, await previos.ahora(recordId)) : null;
+  const resumen = resumirCambio(items);
+  const que = resumen ? textoResumen(resumen) : despues && antes ? `La entrega pasó del ${conDia(antes)} al ${conDia(despues)}`
     : despues ? `Quedó para el ${conDia(despues)}`
     : `Quedó sin fecha (era el ${conDia(antes!)})`;
   const detalle = [que, por, pactada && despues && pactada !== despues ? `pactada con el cliente: ${diaMes(pactada)}` : null,
     pdv?.npdv ? `PDV ${pdv.npdv}` : null, pdv?.cliente].filter(Boolean).join(' · ');
   // Lo mismo, por partes, para el mail (avisos.ts, mailEntregas): antes, ahora, dónde se cambió y la pactada.
-  const datos = JSON.stringify({ antes, despues, por, pactada, npdv: pdv?.npdv ?? null, cliente: pdv?.cliente ?? null });
+  const datos = JSON.stringify({ antes, despues, por, pactada, npdv: pdv?.npdv ?? null, cliente: pdv?.cliente ?? null, ...(resumen ? { items } : {}) });
   const by = ctx.actor ? ctx.actor.userId : ctx.user.id;
   await db.batch(para.map((u) => db.prepare("INSERT INTO avisos (user_id, kind, record_id, by_user, detalle, datos) VALUES (?, 'entrega_fecha', ?, ?, ?, ?)")
-    .bind(u, recordId, by ?? null, detalle.slice(0, 300), datos)));
+    .bind(u, recordId, by ?? null, detalle.slice(0, 600), datos)));
   return para.length;
 }
 

@@ -538,6 +538,12 @@ otras novedades). Un bloque por pedido, con el link:
 - **Cambió la fecha**: asunto «Cambió la fecha de entrega de PDV 123 · Cliente: del mié 16/12 al vie 18/12»; adentro
   «La entrega pasó del miércoles 16/12 al viernes 18/12», Antes (tachado) / Ahora, quién lo cambió y dónde (Cronograma o
   Producción) y la fecha pactada con el cliente.
+  Eso es cuando se mueve la entrega entera. **Si cambió una parte del pedido** (22/12/2026, `itemsEntrega.ts`), el título
+  nombra al producto («Mochila Stadt pasó del miércoles 23/12 al martes 5/1») o dice cuántos («2 de los 5 productos…»), y
+  abajo va «El resto del pedido sigue igual», con cada producto y su día. Lo mismo en la campanita y en el asunto. Los talles
+  de una prenda cuentan como un producto. Varios cambios de un pedido antes de que salga el mail (cada 10 minutos) van en un
+  solo bloque, con cómo quedó cada uno al salir; si volvió a como estaba, el mail no sale.
+- **Quedó colgada** (o sigue): si es una parte del pedido, cuál, y los demás con su día.
 - **Se dividió**: qué va el día de la tarjeta, qué va el otro día («el resto»), el motivo y quién la dividió.
 - **Salió una parte**: qué se entregó, qué falta y para qué día está.
 

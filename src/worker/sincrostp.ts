@@ -29,7 +29,7 @@ export function hayQueDisparar(ultima: Corrida | null | undefined, ahora: number
 }
 
 // Disparar un workflow de este repo ya, sin mirar las corridas (por ejemplo «Facturas de pedidos (PDF)» al emitir una factura
-// desde el Hub, para que el PDF llegue en minutos y no en la próxima media hora).
+// desde el Hub, para que el PDF llegue en minutos).
 export async function dispararWorkflowCrm(env: Env, workflow: string) {
   const token = env.GITHUB_DISPATCH_TOKEN;
   if (!token) return 'sin_token';

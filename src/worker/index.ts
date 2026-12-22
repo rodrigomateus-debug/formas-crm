@@ -21,6 +21,7 @@ import { recordatoriosProduccion } from './produccionhub';
 import { avisarPedidosNuevos, recordarSinAvanzar } from './produccionAvisos';
 import { asignarAlListo } from './produccionAsignar';
 import { revisarRemitos, syncFacturas } from './finnegans';
+import { dispararPdfPendientes } from './facturaPdf';
 import { avisarEntregasManana, revisarColgados } from './cronograma';
 import { recordatoriosNc } from './ncPlazos';
 import { sincronizarOrdenesCompra } from './ordenescompra';
@@ -323,6 +324,9 @@ export default {
           if (dia >= 1 && dia <= 5 && hora >= 12 && hora <= 23) await safe(() => revisarRemitos(env, { budget: b }));
         }
         else await safe(() => (turno === 0 ? syncFacturas(env, { barrido }) : syncClickup(env)));
+        // Las facturas que ya tienen todo para bajar su PDF: se llama a la tarea que los baja (facturaPdf.ts), a los :00 y :30, después
+        // de leer las facturas nuevas.
+        if (turno === 0 || turno === 3) await safe(() => dispararPdfPendientes(env));
         if (turno === 1) await safe(() => refrescarFce(env));   // la lista de empresas grandes de ARCA, una vez por día
         // Salud del Hub: los errores resueltos hace más de 60 días y los que no pasan hace 90 (errores.ts), a las 4:10 de Buenos Aires.
         if (turno === 1 && hora === 7) await safe(() => limpiarErrores(env.DB));

@@ -3,6 +3,7 @@ import { HttpError } from './env';
 import { esMarketing } from './alcance';
 import { emailValido, normEmail, temasConfig } from './marketing';
 import { leerPie } from './plantillas';
+import { firmaValida, certUrlDeAws, type MensajeSns } from './firmaSns';
 
 // Email marketing, parte 6 (docs/EMAIL-MARKETING.md): el envío real, por Amazon SES (API v2).
 //
@@ -345,12 +346,35 @@ export async function enlaceCatalogo(env: Env, id: number, docId: number) {
 
 // ---------- Lo que avisa SES (por SNS) ----------
 
+// Trae el certificado de firma de SNS (solo de una dirección de AWS) y lo cachea mientras viva el Worker: el mismo
+// certificado firma muchos avisos, así no lo pedimos una y otra vez.
+const certsSns = new Map<string, Promise<string>>();
+function traerCertSns(url: string): Promise<string> {
+  if (!certUrlDeAws(url)) return Promise.reject(new HttpError(400, 'La dirección del certificado no es de SNS.'));
+  let p = certsSns.get(url);
+  if (!p) {
+    p = fetch(url).then((r) => {
+      if (!r.ok) throw new Error(`No pude traer el certificado de SNS (${r.status}).`);
+      return r.text();
+    }).catch((e) => { certsSns.delete(url); throw e; }); // si falla, no cacheamos el error
+    certsSns.set(url, p);
+  }
+  return p;
+}
+
 export async function recibirSes(env: Env, clave: string, cuerpo: string) {
   const db = env.DB;
   const cfg = await leerEnvio(db);
   if (!cfg.hook || clave !== cfg.hook) throw new HttpError(404, 'No existe.');
   const msg = parse<Record<string, string>>(cuerpo, {});
   if (cfg.topic_arn && msg.TopicArn !== cfg.topic_arn) throw new HttpError(403, 'Ese tema de SNS no es el configurado.');
+  // Comprobar que el aviso viene de verdad de AWS (firma de SNS). En local (DEV_USER_EMAIL) no, porque las pruebas
+  // simulan los avisos sin poder firmarlos. Si no se puede traer el certificado, firmaValida tira error -> el webhook
+  // contesta 500 y SNS reintenta (durante horas): no se pierde ningún rebote real.
+  const tipoFirmado = ['Notification', 'SubscriptionConfirmation', 'UnsubscribeConfirmation'].includes(msg.Type ?? '');
+  if (!env.DEV_USER_EMAIL && tipoFirmado) {
+    if (!(await firmaValida(msg as MensajeSns, traerCertSns))) throw new HttpError(403, 'La firma del aviso no es válida.');
+  }
   if (msg.Type === 'SubscriptionConfirmation') {
     // Confirmar la suscripción: solo a una dirección de SNS de AWS (o la de las pruebas).
     const u = new URL(msg.SubscribeURL ?? 'http://x');

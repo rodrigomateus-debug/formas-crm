@@ -29,14 +29,16 @@
   // sumarle carga a la base justo cuando está saturada. El dataset se crea solo con la primera escritura.
   "analytics_engine_datasets": [
     { "binding": "SOBRECARGAS", "dataset": "formas_hub_sobrecargas" },
-    { "binding": "TIEMPOS_API", "dataset": "formas_hub_tiempos_api" }
+    { "binding": "TIEMPOS_API", "dataset": "formas_hub_tiempos_api" },
+    { "binding": "LECTURAS_FICHAS", "dataset": "formas_hub_lecturas_fichas" }
   ],
   "r2_buckets": [
     { "binding": "DOCUMENTOS", "bucket_name": "formas-hub-documentos" }
   ],
   // Freno de escrituras del conector (src/worker/frenoConector.ts, docs/SALUD.md): 60 cambios por minuto por persona.
   "ratelimits": [
-    { "name": "FRENO_CONECTOR", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }
+    { "name": "FRENO_CONECTOR", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } },
+    { "name": "FRENO_FORM", "namespace_id": "1002", "simple": { "limit": 20, "period": 60 } }
   ],
   "vars": {
     "ACCESS_TEAM_DOMAIN": "cold-mud-48f2.cloudflareaccess.com",

@@ -156,3 +156,14 @@ test('frentes y las otras partes (humo, errores, chequeos)', () => {
     errores: { abiertos: 30, ultimas_24h: 25, reaparecidos: 2 }, chequeos: [{ clave: 'a', titulo: 'A', cantidad: 3 }] }, AHORA);
   assert.deepEqual(algo.map((a) => [a.clave, a.nivel]), [['humo', 'rojo'], ['errores_reaparecidos', 'amarillo'], ['errores_24h', 'rojo'], ['chequeos', 'amarillo']]);
 });
+
+test('un mantenimiento postergado no cuenta como superposición y se avisa si no logra arrancar', () => {
+  const turnos = Array.from({ length: 12 }, (_, i) => ({
+    ...corrida('4-59/10 * * * *', new Date(AHORA - (12 - i) * 600000).toISOString(), 1), postergada: 1,
+  }));
+  const alerta = () => evaluarBase(inf(), [], turnos, CAMP, AHORA).alertas.some(a => a.clave === 'corridas_postergadas');
+  assert.deepEqual(pisadas([...turnos, corrida('*/10 * * * *', turnos[0].inicio, 2)], CAMP), []);
+  assert.ok(alerta());
+  turnos.push({ ...corrida('4-59/10 * * * *', new Date(AHORA).toISOString(), 1), postergada: 0 });
+  assert.ok(!alerta());
+});

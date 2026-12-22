@@ -3,7 +3,8 @@
 // fallaría) y la etapa del pedido sale de los estados del Hub. Al terminar, la configuración vuelve a como estaba.
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 
 const CRM = process.env.CRM_URL ?? 'http://localhost:8787';
 const RUN = Date.now().toString(36);
@@ -15,7 +16,9 @@ async function call(method, path, body) {
   const t = await res.text();
   return { status: res.status, data: t ? JSON.parse(t) : null };
 }
-const sql = (command) => execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--command', command], { stdio: 'pipe' });
+// Mientras corre Wrangler, Node tiene que poder procesar el cierre de las conexiones HTTP inactivas.
+const ejecutar = promisify(execFile);
+const sql = async command => (await ejecutar('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command])).stdout;
 const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
 async function hasta(fn, intentos = 20) {
   for (let i = 0; i < intentos; i++) { const v = await fn(); if (v) return v; await esperar(250); }
@@ -30,10 +33,10 @@ async function pedido(n, nombre) {
     unidad_de_negocio: 'CORPORATE', cliente_clickup: `Cliente ${RUN}`, hs_pipeline_stage: STAGE.confirmado, fecha_de_entrega: '2026-12-30' } })).data;
   assert.ok(p?.id, JSON.stringify(p));
   // El pedido de Finnegans no se carga a mano (lo trae la sincronización con Finnegans).
-  sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTAFP - ${n}') WHERE id = ${p.id}`);
+  await sql(`UPDATE records SET props = json_set(props, '$.pedido_finnegans', 'PEDVTAFP - ${n}') WHERE id = ${p.id}`);
   // Sus productos (como si ya se hubieran leído de Finnegans): dos para producir y un envío, que es un servicio.
-  sql(`INSERT INTO line_items (record_id, position, code, name, quantity) VALUES (${p.id}, 0, 'GOR${RUN}', 'Gorra ${RUN}', 100), (${p.id}, 1, 'TAZ${RUN}', 'Taza ${RUN}', 50), (${p.id}, 2, '1113', 'Envío', 1)`);
-  sql(`INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${p.id}, '2999-01-01T00:00:00Z', NULL, 'finnegans', 999)`);
+  await sql(`INSERT INTO line_items (record_id, position, code, name, quantity) VALUES (${p.id}, 0, 'GOR${RUN}', 'Gorra ${RUN}', 100), (${p.id}, 1, 'TAZ${RUN}', 'Taza ${RUN}', 50), (${p.id}, 2, '1113', 'Envío', 1)`);
+  await sql(`INSERT INTO line_item_sync (record_id, fetched_at, error, source, talles_v) VALUES (${p.id}, '2999-01-01T00:00:00Z', NULL, 'finnegans', 999)`);
   return p;
 }
 const pdvDe = async (n) => (await call('GET', '/produccion?unidades=CORPORATE&cerrados=1')).data.pdvs.find((p) => p.npdv === n);
@@ -120,7 +123,7 @@ test('réplica a ClickUp apagada: anular el pedido anula sus artículos en el Hu
   assert.ok(vuelto, 'desanulados');
   assert.deepEqual(vuelto.articulos.map((a) => a.estado).sort(), ['en el impresor', 'ingreso de pedido']);
   // El mail al impresor: con los artículos del PDV que van a ese impresor, para abrir en Gmail (no se manda nada).
-  sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
+  await sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
   const conImp = vuelto.articulos.find((a) => a.estado === 'en el impresor');
   assert.equal((await call('PATCH', `/produccion/${conImp.task_id}`, { campo: 'impresor', valor: `imp-${RUN}` })).status, 200);
   const mail = (await call('GET', `/produccion/${conImp.task_id}/borrador-impresor`)).data;
@@ -146,23 +149,23 @@ test('pedidos sin PDV: los del día del corte y los listos de antes se arman; lo
   const dia = cfg.hub_desde.slice(0, 10);
   const n1 = String(Number(NPDV) + 1), n2 = String(Number(NPDV) + 2), n3 = String(Number(NPDV) + 3);
   const delDia = await pedido(n1, `Del día ${RUN}`);
-  sql(`UPDATE records SET created_at = '${dia}T00:00:00.000Z' WHERE id = ${delDia.id}`);
+  await sql(`UPDATE records SET created_at = '${dia}T00:00:00.000Z' WHERE id = ${delDia.id}`);
   const viejoListo = await pedido(n2, `Viejo listo ${RUN}`);
-  sql(`UPDATE records SET created_at = datetime('now', '-20 days'), props = json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}') WHERE id = ${viejoListo.id}`);
+  await sql(`UPDATE records SET created_at = datetime('now', '-20 days'), props = json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}') WHERE id = ${viejoListo.id}`);
   // Uno listo sin N° de pedido de Finnegans: no se puede armar y lo avisa el chequeo.
   const sinDatos = await pedido(n3, `Sin datos ${RUN}`);
-  sql(`UPDATE records SET created_at = datetime('now', '-20 days'), props = json_remove(json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}'), '$.pedido_finnegans') WHERE id = ${sinDatos.id}`);
+  await sql(`UPDATE records SET created_at = datetime('now', '-20 days'), props = json_remove(json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}'), '$.pedido_finnegans') WHERE id = ${sinDatos.id}`);
 
   // Uno listo cuyo N° de PDV ya tiene PDV en otro pedido (como el 31537 con su gemelo DEMO): no se arma otro.
   const n4 = String(Number(NPDV) + 4);
   const gemelo = await pedido(n4, `Gemelo ${RUN}`);
-  sql(`UPDATE records SET props = json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}') WHERE id = ${gemelo.id}`);
-  sql(`INSERT INTO produccion (task_id, pdv_task, es_pdv, record_id, nombre, npdv) VALUES ('otro-${RUN}', 'otro-${RUN}', 1, ${gemelo.id + 999999}, 'PDV', '${n4}')`);
+  await sql(`UPDATE records SET props = json_set(props, '$.hs_pipeline_stage', '${STAGE.listo}') WHERE id = ${gemelo.id}`);
+  await sql(`INSERT INTO produccion (task_id, pdv_task, es_pdv, record_id, nombre, npdv) VALUES ('otro-${RUN}', 'otro-${RUN}', 1, ${gemelo.id + 999999}, 'PDV', '${n4}')`);
 
   await call('POST', '/integrations/clickup/sync', {});
   await call('POST', '/integrations/clickup/sync', {});
-  const armados = JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command',
-    `SELECT COUNT(*) AS n FROM produccion WHERE es_pdv = 1 AND record_id = ${gemelo.id}`], { stdio: 'pipe' }).toString())[0].results[0].n;
+  const armados = JSON.parse(await sql(
+    `SELECT COUNT(*) AS n FROM produccion WHERE es_pdv = 1 AND record_id = ${gemelo.id}`))[0].results[0].n;
   assert.equal(armados, 0, 'no se arma un segundo PDV con el mismo número');
   assert.ok(await pdvDe(n1), 'el del día del corte tiene PDV');
   const listo = await pdvDe(n2);
@@ -178,7 +181,7 @@ test('pedidos sin PDV: los del día del corte y los listos de antes se arman; lo
   // «Arreglar» no inventa datos: el que no tiene pedido de Finnegans sigue sin PDV.
   assert.equal((await call('POST', '/salud/chequeos/pedido_sin_pdv/arreglar')).status, 200);
   assert.equal(await pdvDe(n3), undefined);
-  sql(`DELETE FROM produccion WHERE task_id = 'otro-${RUN}'`);
+  await sql(`DELETE FROM produccion WHERE task_id = 'otro-${RUN}'`);
 });
 
 test('subartículos: debajo de su artículo, renombrar, foto y borrar', async () => {
@@ -203,7 +206,7 @@ test('subartículos: debajo de su artículo, renombrar, foto y borrar', async ()
   assert.ok(r.data.pdv.articulos.some((a) => a.nombre === `Mat azul ${RUN}`));
   assert.equal((await call('PATCH', `/produccion/${sub.task_id}/pieza`, { nombre: ' ' })).status, 400);
   // El mail al impresor: el subartículo tiene el suyo, solo con él; el del artículo no lo incluye.
-  sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
+  await sql(`INSERT OR IGNORE INTO produccion_opciones (campo, option_id, nombre, orden) VALUES ('impresor', 'imp-${RUN}', 'Imprenta ${RUN}', 99)`);
   for (const t of [primero.task_id, sub2.task_id]) assert.equal((await call('PATCH', `/produccion/${t}`, { campo: 'impresor', valor: `imp-${RUN}` })).status, 200);
   const mSub = (await call('GET', `/produccion/${sub2.task_id}/borrador-impresor`)).data;
   assert.equal(mSub.articulos, 1);

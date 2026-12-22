@@ -15,7 +15,8 @@ import { applyBundle, findCompany, type Bundle } from './upsert';
 import { cargarReferido, usuarioPorMail } from './referidos';
 import { emailDomain, normDomain, normLinkedin, normPhone, splitName } from './records';
 import { clickupStatus, limpiarRemitos, remitosPendientes, syncClickup } from './clickup';
-import { finnegansState } from './finnegans';
+import { FP_DEMO, finnegansState } from './finnegans';
+import { anotarErrorPdf, completarId, NO_ESTA } from './facturaPdf';
 import { gmailConfig, syncAll } from './gmail';
 import { avisosConfig, correrAvisos } from './avisos';
 import { servirFotoFirmada } from './avisosEntrega';
@@ -295,10 +296,31 @@ async function adminToken(env: Env, req: Request) {
 hooks.get('/facturas/pendientes', async (c) => {
   await adminToken(c.env, c.req.raw);
   const limit = Math.min(Math.max(Number(c.req.query('limit')) || 50, 1), 200);
-  const { results } = await c.env.DB.prepare("SELECT id, name, meta FROM files WHERE kind = 'factura' AND source = 'finnegans' AND data IS NULL ORDER BY id LIMIT ?").bind(limit).all<{ id: number; name: string; meta: string }>();
+  const { results } = await c.env.DB.prepare("SELECT id, record_id, name, source_ref, meta FROM files WHERE kind = 'factura' AND source = 'finnegans' AND data IS NULL ORDER BY id LIMIT ?").bind(limit).all<{ id: number; record_id: number; name: string; source_ref: string; meta: string }>();
   const total = await c.env.DB.prepare("SELECT COUNT(*) AS n FROM files WHERE kind = 'factura' AND source = 'finnegans' AND data IS NULL").first<{ n: number }>();
   c.header('x-total', String(total?.n ?? results.length));
+  // Las de FP DEMO no tienen CAE y el sincronizador de facturas no las mira: su número interno se completa acá, una vez (si
+  // Finnegans no la encuentra queda el motivo en el pedido, y «Volver a buscar» lo intenta de nuevo).
+  let consultas = 0;
+  for (const f of results) {
+    const m = JSON.parse(f.meta || '{}');
+    if (m.empresa !== FP_DEMO || m.transaccion_id || m.pdf_error || consultas >= 5) continue;
+    consultas++;
+    try {
+      const con = await completarId(c.env, f);
+      f.meta = JSON.stringify(con);
+      if (!con.transaccion_id) await anotarErrorPdf(c.env.DB, f.id, NO_ESTA);
+    } catch (e) { console.error('PDF de factura: número interno', f.id, (e as Error).message); }
+  }
   return c.json(results.map((f) => { const m = JSON.parse(f.meta || '{}'); return { id: f.id, name: f.name, transaccion_id: m.transaccion_id, empresa: m.empresa, numero: m.numero }; }));
+});
+// La tarea no pudo bajar una: el pedido lo dice, en vez de seguir «en camino».
+hooks.post('/facturas/:id/pdf-error', async (c) => {
+  await adminToken(c.env, c.req.raw);
+  const { motivo } = await c.req.json<{ motivo?: string }>().catch(() => ({ motivo: undefined }));
+  if (!motivo?.trim()) throw new HttpError(400, 'Falta el motivo.');
+  if (!(await anotarErrorPdf(c.env.DB, Number(c.req.param('id')), motivo.trim()))) throw new HttpError(404, 'No hay una factura sin PDF con ese id.');
+  return c.json({ ok: true });
 });
 // Estado de las conexiones de los pedidos (lo mismo que Configuración → Integraciones), para revisarlo con un token.
 hooks.get('/pedidos/estado', async (c) => {
@@ -712,7 +734,7 @@ hooks.put('/facturas/:id/pdf', async (c) => {
   const head = new TextDecoder().decode(buf.slice(0, 5));
   if (head !== '%PDF-') throw new HttpError(400, 'No es un PDF.');
   if (buf.byteLength > 1_900_000) throw new HttpError(400, 'El PDF pesa más de 1,9 MB.');
-  const r = await c.env.DB.prepare("UPDATE files SET data = ?, size = ?, mime = 'application/pdf' WHERE id = ? AND kind = 'factura'").bind(buf, buf.byteLength, Number(c.req.param('id'))).run();
+  const r = await c.env.DB.prepare("UPDATE files SET data = ?, size = ?, mime = 'application/pdf', meta = json_remove(COALESCE(meta, '{}'), '$.pdf_error', '$.pdf_error_at', '$.pdf_pedido_at') WHERE id = ? AND kind = 'factura'").bind(buf, buf.byteLength, Number(c.req.param('id'))).run();
   if (!r.meta.changes) throw new HttpError(404, 'No existe esa factura.');
   return c.json({ ok: true, size: buf.byteLength });
 });

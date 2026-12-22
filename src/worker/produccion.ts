@@ -816,6 +816,7 @@ export interface ArticuloVista {
   quitado_fin?: string | null;
   // Cambió la cantidad en Finnegans con el artículo ya arrancado (cambiosFinnegans.ts): la nueva. Producción la usa o mantiene.
   cantidad_fin?: number | null;
+  estado_desde?: string | null;   // desde cuándo está en su estado, si se pidió (fechasDeEstado)
 }
 // Un producto con talles: el nombre sin el talle y lo que se tomó para el logo del producto entero (con el setup una sola
 // vez, aunque el STP lo prorratee en cada talle).
@@ -838,6 +839,7 @@ export interface PdvVista extends ArticuloVista {
   fotos_reales?: FotoRealPdv[];   // las «Foto real» que sacó el depósito a sus productos al salir o al entrar (deposito_foto)
   mensajes?: MensajesPdv | null;   // cuántos mensajes tiene el pedido (mensajesDePedidos); sin ninguno, null
   grupos: Record<string, GrupoVista>;   // los productos con talles de sus artículos, por la clave del grupo
+  entregado_el?: string | null;   // «Entregado el» del pedido, si se pidió (fechasDeEstado)
   nps?: string[];   // los NP del proveedor de sus artículos, sin repetir (npproveedor.ts)
 }
 
@@ -1032,7 +1034,26 @@ const SELECT_PDV = `SELECT p.*, r.name AS pedido, r.owner_id, json_extract(r.pro
   FROM produccion p LEFT JOIN records r ON r.id = p.record_id AND r.archived = 0`;
 const DIA = /^\d{4}-\d{2}-\d{2}$/;
 
-export async function vistaProduccion(db: D1Database, user: User, q: { unidades?: string[]; cerrados?: boolean; creado_desde?: string; creado_hasta?: string }) {
+// Desde cuándo está cada artículo en su estado (`estado_desde`) y cuándo se entregó el pedido (`entregado_el`), para el
+// tablero de Formas (formas-tablero): los días en «boceto pendiente» y las entregas de la semana. Solo si se pide
+// (`fechas_estado=1`): la pantalla no lo usa. Es el último paso a ese estado en produccion_cambios; los que no cambiaron
+// de estado desde que hay historial (noviembre de 2026) van con null.
+async function fechasDeEstado(db: D1Database, pdvs: FilaPdv[], arts: FilaDb[]) {
+  const pedidos = JSON.stringify([...new Set(pdvs.map((p) => p.record_id).filter((x) => x != null))]);
+  const [cambios, entregas] = await db.batch([
+    db.prepare(`SELECT task_id, despues, MAX(at) AS at FROM produccion_cambios
+      WHERE campo = 'estado' AND record_id IN (SELECT value FROM json_each(?)) GROUP BY task_id, despues`).bind(pedidos),
+    db.prepare(`SELECT id, substr(json_extract(props, '$.entregado_el'), 1, 10) AS dia FROM records WHERE id IN (SELECT value FROM json_each(?))`).bind(pedidos),
+  ]);
+  const at = new Map((cambios.results as Array<{ task_id: string; despues: string; at: string }>).map((c) => [`${c.task_id}|${c.despues}`, c.at]));
+  const dia = new Map((entregas.results as Array<{ id: number; dia: string | null }>).map((r) => [r.id, r.dia]));
+  // Con el estado guardado, no con el que se muestra («pendiente de anticipo» o el de un kit salen de otro lado).
+  const guardado = new Map(arts.map((a) => [a.task_id, a.estado]));
+  return (p: PdvVista): PdvVista => ({ ...p, entregado_el: (p.record_id != null && dia.get(p.record_id)) || null,
+    articulos: p.articulos.map((a) => ({ ...a, estado_desde: at.get(`${a.task_id}|${guardado.get(a.task_id)}`) ?? null })) });
+}
+
+export async function vistaProduccion(db: D1Database, user: User, q: { unidades?: string[]; cerrados?: boolean; creado_desde?: string; creado_hasta?: string; fechas_estado?: boolean }) {
   const unidades = q.unidades?.length ? q.unidades.map((u) => u.toUpperCase()) : UNIDADES_POR_DEFECTO;
   const desde = q.creado_desde && DIA.test(q.creado_desde) ? q.creado_desde : null;
   const hasta = q.creado_hasta && DIA.test(q.creado_hasta) ? q.creado_hasta : null;
@@ -1074,8 +1095,10 @@ export async function vistaProduccion(db: D1Database, user: User, q: { unidades?
     return suyos.some((a) => !servicios.has(a.task_id) && !CERRADOS.includes(a.estado));
   };
   const orden = estados.map((e) => e.status);
+  const desdeCuando = q.fechas_estado ? await fechasDeEstado(db, pdvs, arts) : null;
   const out = pdvs.filter(conTrabajo).map((p) => ({ ...conNp(armarPdv(p, dePdv.get(p.task_id) ?? [], cfg.unidades, !!q.cerrados, fotos, logos, servicios, notas, costos, ocs, orden), nps), bultos: totales.get(p.task_id) ?? null, fotos_reales: fotosReales.get(p.task_id) ?? [],
     mensajes: (p.record_id && charlas.get(p.record_id)) || null }))
+    .map((p) => (desdeCuando ? desdeCuando(p) : p))
     .sort((a, b) => (a.entrega_real ?? a.entrega_prometida ?? '9999').localeCompare(b.entrega_real ?? b.entrega_prometida ?? '9999') || Number(a.npdv) - Number(b.npdv));
   return { pdvs: out, ...refs, config: cfg, unidades, puede_editar: puedeEditarProduccion(user) };
 }

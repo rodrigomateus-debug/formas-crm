@@ -28,6 +28,9 @@ Para no sumar ruido ni carga:
 
 - Con la base sobrecargada no se anota nada (los 429 de «mucha carga» no son errores del código, y escribir sería
   sumarle carga). Anotar nunca rompe lo que se estaba haciendo.
+- Si D1 corta la respuesta de una lectura a la mitad («ReadableStream… disconnected prematurely»), se trata igual: 429 y la
+  pantalla o el conector la vuelven a pedir solos. En un cambio (POST, PUT, PATCH, DELETE) sigue siendo un error anotado,
+  porque no se sabe si llegó a guardarse.
 - En cada instancia del Worker, el mismo error se escribe como mucho una vez cada 15 segundos; las veces que no se
   escribieron se suman en la próxima.
 - La pantalla avisa el mismo error una sola vez por página abierta, como mucho 10, y no avisa lo que no es del Hub
@@ -63,6 +66,7 @@ Hub («Bien» o cuántos y desde cuándo). «Correr ahora» los vuelve a correr 
 | `pdv_repetido` | El mismo pedido con dos PDV del mismo número (lo del 31923) | «Arreglar» saca el que en ClickUp está archivado o borrado (si los dos siguen activos, no toca nada); archivar el que sobra en ClickUp primero |
 | `cuit_repetido` | Empresas activas con el mismo CUIT (escrito con o sin guiones) | A mano (combinar) |
 | `asociaciones_a_combinados` | Asociaciones que siguen apuntando al registro que se combinó | Pasarlas al que quedó, como al combinar |
+| `logos_empresa_combinada` | Logos guardados en una empresa que se combinó en otra (no se ofrecen en la que quedó) | Pasarlos a la que quedó; si ya tiene principal, sigue ese |
 | `produccion_de_pedido_combinado` | PDV o artículos de un pedido que se combinó en otro | A mano |
 
 **Nada se arregla solo** (decisión de Rodrigo del 17/12/2026). Solo los chequeos con arreglo seguro muestran
@@ -299,16 +303,26 @@ la copia. El perfil Depósito sigue recibiendo su respuesta reducida.
 
 ### Trabajo que se puede postergar
 
-Al final del turno de ClickUp y Finnegans se atienden las colas durables de teléfonos, búsqueda, propietarios
-anteriores y talles. La reserva en `settings.turno_mantenimiento` impide repetir un mismo turno de diez
-minutos. No hace falta aprovisionar un servicio externo de colas.
+El mantenimiento tiene su propia tarea a los minutos 04, 14, 24, 34, 44 y 54. Para empezar necesita
+que ya hayan terminado ClickUp o Finnegans y el turno de Marketing de dos minutos después. La reserva
+lee los registros de fin de `salud_corridas` y actualiza `settings.turno_mantenimiento` en una sola
+sentencia. Una segunda entrega del mismo turno no lo vuelve a ejecutar. Las mediciones anteriores a
+la migración 0209 se siguen mostrando y no habilitan un turno nuevo.
 
-Cada vuelta procesa hasta 50 teléfonos, 50 textos de búsqueda, 30 propietarios y 15 pedidos o PDV por
-tipo para talles. La primera cola rota entre turnos. Se conservan los límites totales anteriores.
+Se posterga si falta un registro, otra tarea programada informó D1 ocupada en los últimos diez minutos,
+la entrega se atrasó 30 segundos o la propia reserva tardó 400 ms. Salud del Hub y `salud_base` incluyen
+el total de intentos postergados en las últimas 24 horas. Después de 12 seguidos se enciende el aviso
+amarillo. Revisar la duración de las sincronizaciones, las campañas activas, los avisos de D1 y los
+horarios de `wrangler.jsonc`. Si una tarea solo comprobó que tenía que esperar, no cuenta como
+superposición. La condición de base ocupada se toma de las corridas que lograron dejar una medición.
+Las solicitudes de usuarios se miden por separado en Analytics Engine.
+
+Cada vuelta procesa hasta 50 teléfonos, 50 textos de búsqueda, 30 propietarios anteriores, 15 pedidos o
+PDV por tipo para talles y 2 pedidos con productos sin vincular. La primera cola rota entre turnos.
 De lunes a viernes de 9 a 21 de Buenos Aires se dejan de iniciar tandas al cumplir 1,5 segundos.
 En otros horarios se permiten 8 segundos. Si una tanda tarda 400 ms o D1 responde ocupada, se deja el
-resto para la próxima corrida. Una tanda en curso termina normalmente. Los pendientes siguen registrados
-en sus tablas de origen. Los avisos con horario y las sincronizaciones mantienen sus turnos.
+resto para la próxima corrida. Una escritura en curso termina normalmente. Los pendientes siguen
+registrados en sus tablas de origen. Los avisos con horario y las sincronizaciones mantienen sus turnos.
 
 ### Verificación local y próximos pasos
 

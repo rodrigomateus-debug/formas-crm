@@ -16,7 +16,7 @@ export function motivoD1(error: unknown) {
   if (/exceeded its CPU time limit/i.test(mensaje)) return 'Límite de CPU';
   if (/overloaded|too many requests queued/i.test(mensaje)) return 'Cola saturada';
   if (/was reset|object to be reset/i.test(mensaje)) return 'Reinicio';
-  if (/network connection lost|cannot resolve D1 DB/i.test(mensaje)) return 'Conexión';
+  if (/network connection lost|cannot resolve D1 DB|disconnected prematurely/i.test(mensaje)) return 'Conexión';
   if (/storage operation exceeded timeout/i.test(mensaje)) return 'Tiempo de espera';
   return 'Otro error de D1';
 }

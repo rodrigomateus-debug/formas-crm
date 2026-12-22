@@ -31,7 +31,7 @@ export const CONVERSACION_TOOLS: Tool[] = [
       + 'En pedidos, a Producción, Logística y admin también les trae el chat interno: los mensajes con interno=true (los comerciales y Back office no los ven; '
       + 'no los cuentes ni los resumas para ellos). Los adjuntos ya cargados en un producto (boceto o logo, con «Cargar en un producto» o '
       + 'subidos al producto con el mismo nombre y tamaño) traen `asignado`: [{como: boceto|logo, producto, producto_nombre, estado}] (también en '
-      + '`asignados`, por id de adjunto). Es la marquita verde de la pantalla (cargarlo en un producto se hace desde la pantalla).',
+      + '`asignados`, por id de adjunto). Es la marquita verde de la pantalla (cargarlo en un producto se hace desde la pantalla o, si es uno de usados_antes, con cargar_usado_antes).',
     readOnly: true,
     inputSchema: { type: 'object', properties: { id: REGISTRO, desde: { type: 'string' }, limite: { type: 'integer' } }, required: ['id'] },
     run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', await ficha(env, a.id), { query: { desde: a.desde, limite: a.limite ?? 50 } }),
@@ -45,6 +45,45 @@ export const CONVERSACION_TOOLS: Tool[] = [
     inputSchema: { type: 'object', properties: { id: REGISTRO, texto: { type: 'string' }, responde_a: { type: 'integer' }, interno: { type: 'boolean' } }, required: ['id', 'texto'] },
     run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', await ficha(env, a.id),
       { body: { body: a.texto, responde_a: a.responde_a ?? null, ...(a.interno ? { interno: true } : {}) } }),
+  },
+  {
+    name: 'usados_antes',
+    description: 'Los logos y bocetos que ya se hicieron para la empresa de un pedido o negocio (los logos de la empresa, los bocetos de sus otros pedidos y negocios, y los '
+      + 'archivos con «logo» o «boceto» en el nombre mandados en esas conversaciones), del más nuevo al más viejo. Son sugerencias: no se aplican solos. en_este: ya está en este '
+      + 'registro. `clave` es la que pide usar_de_antes.',
+    readOnly: true,
+    inputSchema: { type: 'object', properties: { id: REGISTRO }, required: ['id'] },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'GET', (await ficha(env, a.id)).replace(/conversacion$/, 'usados-antes')),
+  },
+  {
+    name: 'usar_de_antes',
+    description: 'Usa en un pedido o negocio un logo o boceto anterior (`clave` de usados_antes): entra a su conversación como un mensaje con el archivo adjunto, igual que en la '
+      + 'pantalla. texto: el mensaje (opcional). interno=true: al chat interno. Después, cargar_usado_antes lo asigna a un producto.',
+    inputSchema: { type: 'object', properties: { id: REGISTRO, clave: { type: 'string' }, texto: { type: 'string' }, interno: { type: 'boolean' } }, required: ['id', 'clave'] },
+    run: async (a, ctx, env, _base, exec) => llamarApi(env, ctx, exec, 'POST', (await ficha(env, a.id)).replace(/conversacion$/, 'usados-antes'),
+      { body: { clave: a.clave, texto: a.texto, ...(a.interno ? { interno: true } : {}) } }),
+  },
+  {
+    name: 'cargar_usado_antes',
+    description: 'Asigna a un producto del pedido un adjunto que entró con usar_de_antes («Cargar en un producto»). adjunto: su id. como: boceto (PDF o imagen; queda para aprobar) o '
+      + 'logo (si vino de los logos de la empresa; queda elegido para el producto). producto: la clave de productos_logo_boceto. tipo del boceto: tecnico o referencia.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: REGISTRO, adjunto: { type: 'integer' }, como: { type: 'string', enum: ['boceto', 'logo'] }, producto: { type: 'string' }, producto_nombre: { type: 'string' },
+        tipo: { type: 'string', enum: ['tecnico', 'referencia'] } },
+      required: ['id', 'adjunto', 'como', 'producto'],
+    },
+    run: async (a, ctx, env, _base, exec) => {
+      const base = (await ficha(env, a.id)).replace(/\/conversacion$/, '');
+      if (a.como === 'boceto') {
+        return llamarApi(env, ctx, exec, 'POST', `${base}/bocetos/desde-adjunto`, { body: { adjunto_id: a.adjunto, producto: a.producto, producto_nombre: a.producto_nombre, tipo: a.tipo } });
+      }
+      if (a.como !== 'logo') throw new HttpError(400, 'como: boceto o logo.');
+      const fila = await env.DB.prepare('SELECT origen FROM mensaje_adjuntos WHERE id = ? AND record_id = ? AND mensaje_id IS NOT NULL').bind(Number(a.adjunto), Number(a.id)).first<{ origen: string | null }>();
+      const logo = fila?.origen?.match(/^logo:(\d+)$/)?.[1];
+      if (!logo) throw new HttpError(400, 'Ese adjunto no salió de los logos de la empresa: cargalo como logo desde la pantalla («Cargar en un producto»).');
+      return llamarApi(env, ctx, exec, 'PUT', `${base}/logos/producto`, { body: { producto: a.producto, logo_id: Number(logo) } });
+    },
   },
   {
     name: 'mensaje_ficha',

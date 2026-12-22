@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { Ctx, Env, User } from './env';
 import { HttpError } from './env';
-import { conReintentos, esSobrecargaD1, Sobrecarga } from './sobrecarga';
+import { conReintentos, esPasajeroD1, esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { COOKIE_SESION, DIAS_SESION, firmaCodigo, firmar, leerCookie, leerFirmado, nuevaSesion, userByEmail } from './auth';
 import { esDeposito } from './alcance';
 
@@ -96,7 +96,7 @@ login.get('/auth/google/callback', async (c) => {
     await conReintentos(() => userByEmail(c.env, email));
   } catch (e) {
     // Base con mucha carga: un aviso en la pantalla de ingreso, nunca el error crudo de D1.
-    if (e instanceof Sobrecarga || esSobrecargaD1(e)) return fallo('carga', ida.volver);
+    if (e instanceof Sobrecarga || esPasajeroD1('GET', e)) return fallo('carga', ida.volver);
     return fallo(e instanceof HttpError && /desactivado/.test(e.message) ? 'desactivado' : 'usuario', ida.volver);
   }
   c.header('set-cookie', borrarIda);

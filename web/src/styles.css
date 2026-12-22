@@ -1747,6 +1747,17 @@ a.prod-foto:hover { border-color: var(--accent-ink); }
 .msg-imagenes.una .msg-img { aspect-ratio: auto; max-width: 100%; max-height: 240px; width: fit-content; }
 .msg-imagenes.una .msg-img img { object-fit: contain; max-height: 240px; height: 100%; width: auto; max-width: 100%; }
 .msg-imagenes.una .msg-img[style] img { width: 100%; height: 100%; object-fit: cover; }
+/* «Usados antes» (pages/UsadosAntes.tsx): los últimos logos y bocetos de la empresa, sugeridos arriba del cuadro de escribir. */
+.usados-tira { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-top: 1px solid var(--ui-line); background: var(--ui-surface-sunken); min-width: 0; }
+.usados-tira-texto b { white-space: nowrap; }
+.agregar .ellipsis { line-height: 1.5; }
+.usados-tira-texto { display: flex; flex-direction: column; min-width: 0; max-width: 130px; font-size: 13px; }
+.usados-mini { flex: none; padding: 0; border: 0; background: none; border-radius: var(--r-control); cursor: pointer; }
+.usados-mini:hover .logo-mini { border-color: var(--accent-ink); }
+.usados-tira .btn { flex: none; }
+.usados-grilla { max-height: min(56vh, 520px); overflow-y: auto; padding: 1px; }
+.usados-grilla .logo-op-btn { width: 100%; }
+@media (max-width: 520px) { .usados-tira .usados-mini:nth-of-type(n + 4) { display: none; } }
 .conv-pendientes { display: flex; gap: 6px; flex-wrap: wrap; padding: 0 0 8px; }
 .conv-pend { position: relative; width: 64px; height: 64px; border-radius: 8px; overflow: hidden; border: 1px solid var(--ui-line); background: var(--ui-surface-sunken); }
 .conv-pend img { width: 100%; height: 100%; object-fit: cover; display: block; }

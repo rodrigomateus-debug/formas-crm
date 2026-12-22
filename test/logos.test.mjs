@@ -1,6 +1,6 @@
 // Logos del cliente: el original en curvas se guarda en la empresa (Drive simulado en el puerto 8799, test/google-falso.mjs,
 // carpeta <empresa>/Logos); se revisa el formato y si los textos están en curvas; en cada producto del pedido o negocio
-// se elige cuál va (o el principal), y subir uno desde un producto lo deja guardado en la empresa y elegido ahí.
+// se elige cuál va y subir uno desde un producto lo deja guardado en la empresa y elegido ahí.
 // El adjunto en ClickUp junto con el boceto aprobado se prueba en test/pedidos.test.mjs.
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -80,7 +80,7 @@ test('logos del cliente: en la empresa, revisados, y elegidos en cada producto',
   assert.deepEqual([lista.logos.filter((l) => l.principal).map((l) => l.id), lista.logos[0].etiqueta], [[cdr.id], 'Negativo'], 'el principal primero');
   assert.equal(lista.logos.length, 10);
 
-  // 2. En el pedido: los logos de su empresa; sin elegir, va el principal.
+  // 2. En el pedido: los logos de su empresa; sin elegir, ninguno (se sugieren).
   const ord = (await api('POST', '/records/order', { props: { hs_order_name: `PDV ${RUN}` }, associations: [emp.id] })).data;
   let enPedido = (await api('GET', `/records/order/${ord.id}/logos`)).data;
   assert.deepEqual([enPedido.company_id, enPedido.empresa, enPedido.logos.length, enPedido.elegidos], [emp.id, `Illumin ${RUN}`, 10, []]);
@@ -101,8 +101,8 @@ test('logos del cliente: en la empresa, revisados, y elegidos en cada producto',
   const conv = (await api('GET', `/records/order/${ord.id}/conversacion`)).data.items.filter((i) => i.kind === 'logo');
   assert.deepEqual(conv.map((i) => [i.accion, i.producto, i.logo_id]).sort(), [['elegido', 'TAZA-1', svg.data.id], ['subido', 'GORRA-1', nuevo.data.id]]);
   assert.deepEqual([conv.find((i) => i.accion === 'subido').vista, conv.find((i) => i.accion === 'subido').curvas], ['svg', 'ok']);
-  // Volver al principal.
-  assert.equal((await api('PUT', `/records/order/${ord.id}/logos/producto`, { producto: 'TAZA-1', logo_id: null })).data.logo.id, cdr.id);
+  // Sacarlo: el producto queda sin logo (el principal no se aplica solo; Ro, 21/12/2026).
+  assert.equal((await api('PUT', `/records/order/${ord.id}/logos/producto`, { producto: 'TAZA-1', logo_id: null })).data.logo, null);
 
   // 3. En el negocio: el logo elegido para el producto viaja con el boceto cuando se usa en el pedido.
   const deal = (await api('POST', '/records/deal', { props: { dealname: `Abanicos ${RUN}` }, associations: [emp.id] })).data;
@@ -115,7 +115,7 @@ test('logos del cliente: en la empresa, revisados, y elegidos en cada producto',
   enPedido = (await api('GET', `/records/order/${ord.id}/logos`)).data;
   assert.equal(enPedido.elegidos.find((e) => e.producto === 'ABAN-01')?.logo_id, ai.id);
 
-  // 4. Quitar el principal: pasa a serlo el más nuevo; los productos que tenían el quitado vuelven al principal.
+  // 4. Quitar el principal: pasa a serlo el más nuevo; los productos que tenían el quitado quedan sin logo.
   assert.equal((await api('DELETE', `/logos/${nuevo.data.id}`)).status, 200);
   assert.ok(!(await api('GET', `/records/order/${ord.id}/logos`)).data.elegidos.some((e) => e.producto === 'GORRA-1'));
   assert.equal((await api('DELETE', `/logos/${cdr.id}`)).status, 200);
@@ -125,7 +125,16 @@ test('logos del cliente: en la empresa, revisados, y elegidos en cada producto',
   assert.equal((await api('GET', `/logos/${cdr.id}/archivo`)).status, 404);
 });
 
-const sql = (command) => JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString())[0].results;
+const sql = (command) => {
+  for (let i = 0; ; i++) {
+    try { return JSON.parse(execFileSync('npx', ['wrangler', 'd1', 'execute', 'formas-crm', '--local', '--json', '--command', command], { stdio: 'pipe' }).toString())[0].results; }
+    catch (e) {
+      // La base local está ocupada por el servidor (SQLITE_BUSY): se reintenta.
+      if (i >= 5 || !/database is locked|SQLITE_BUSY/.test(String(e.stderr ?? '') + String(e.stdout ?? '') + e.message)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000 * (i + 1));
+    }
+  }
+};
 const empresa = async (name) => (await api('POST', '/records/company', { props: { name: `${name} ${RUN}` } })).data;
 const logosDe = async (tipo, id) => (await api('GET', `/records/${tipo}/${id}/logos`)).data;
 

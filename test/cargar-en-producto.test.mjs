@@ -42,8 +42,8 @@ test('productos_logo_boceto: foto y si cada producto ya tiene logo y boceto', as
   ps = JSON.parse(r.content[0].text).productos;
   assert.deepEqual(ps.map((p) => [p.nombre, p.logo, p.logo_nombre, p.boceto, p.bocetos.length]), [
     ['Gorra bordada', 'elegido', 'Blanco', 'aprobado', 2],
-    ['Mochila', 'principal', 'Color', 'para_aprobar', 1],
-    ['Taza', 'principal', 'Color', 'falta', 0],
+    ['Mochila', 'sugerido', 'Color', 'para_aprobar', 1],
+    ['Taza', 'sugerido', 'Color', 'falta', 0],
   ]);
 
   // Otra vendedora no ve el pedido: el mismo «no» que en la pantalla.

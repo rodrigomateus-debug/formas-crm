@@ -65,7 +65,8 @@ import { aprobar as aprobarCampana, borrarCampana, cambiarCampana, cancelar as c
 import { idsDeSegmento, permisoEnLote, segmentosSugeridos, agregarALista, conteosSegmentos, borrarSegmento, contarSegmento, guardarSegmento, listarSegmentos, listasDeContacto, quitarDeLista, verSegmento, type CuerpoSegmento, type PedidoConteo } from './segmentos';
 import { cambiarMarketing, cambiarPermisoPorDefecto, darDeBaja, permisoPorDefecto, verPermisoPorDefecto, importarSupresion, listaSupresion, marketingDe, revisarEmails, temasConfig, BASES, TEXTO_CONFIRMACION, type CambioMarketing } from './marketing';
 import { actualizarLogo, elegidosDe, elegirLogo, empresaDe, logoPorId, logosDe, quitarLogo, subirLogo } from './logos';
-import { actualizarBoceto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
+import { usarDeAntes, verUsadosAntes } from './usadosAntes';
+import { actualizarBoceto, bocetoDesdeAdjunto, bocetoPorId, bocetosDe, bocetosDeNegocios, quitarBoceto, subirBoceto, usarEnPedido } from './bocetos';
 import { bajarArchivo, driveConfig, guardarDriveConfig, probarDrive } from './drive';
 import { proximaSincro, sincronizarPedido } from './sincroPedido';
 import { estadoPdf, pedirPdf } from './facturaPdf';
@@ -172,7 +173,7 @@ const CRONOGRAMA_VENTAS = [/\/cronograma$/, /\/cronograma\/direcciones$/];
 const SIN_MARKETING: Array<[RegExp, string]> = [
   [/\/produccion(\/|$)/, 'Producción'], [/\/(remitos|entrega|choferes|chofer|logistica)(\/|$)/, 'Entregas'], [/\/cronograma(\/|$)/, 'Cronograma'],
   [/\/recorridos(\/|$)/, 'Recorridos'], [/\/rendimiento(\/|$)/, 'Rendimiento de los recorridos'], [/\/(pedidos|ordenes-compra|facturas|finnegans|arca)(\/|$)/, 'Pedidos'],
-  [/\/dashboard\/pedidos$/, 'El Inicio de Producción'], [/\/bocetos(\/|$)/, 'Bocetos'], [/\/import\/(deal|order)$/, 'Importar negocios o pedidos'],
+  [/\/dashboard\/pedidos$/, 'El Inicio de Producción'], [/\/(bocetos|usados-antes)(\/|$)/, 'Bocetos'], [/\/import\/(deal|order)$/, 'Importar negocios o pedidos'],
   // Exportar contactos queda para los administradores (requisito PER-03 de Email marketing, 03/12/2026).
   [/\/export\//, 'Exportar listas'],
 ];
@@ -769,11 +770,22 @@ for (const ruta of ['/records/:type/:id/conversacion/adjuntos', '/records/:type/
     return c.json(await subirAdjunto(c.env.DB, c.get('ctx'), rec.id, archivo, { ancho: form.get('ancho'), alto: form.get('alto') }), 201);
   });
 }
+// Los logos y bocetos anteriores de la empresa (usadosAntes.ts): la lista, y usar uno ({ clave, texto?, interno? }), que entra a
+// la conversación como adjunto.
+api.get('/records/:type/:id/usados-antes', async (c) => {
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  return c.json(await verUsadosAntes(c.env.DB, c.get('ctx'), rec));
+});
+api.post('/records/:type/:id/usados-antes', async (c) => {
+  canWrite(c.get('ctx'));
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  return c.json(await usarDeAntes(c.env, c.get('ctx'), rec, await c.req.json<{ clave?: string; texto?: string; interno?: boolean }>()), 201);
+});
 api.delete('/mensaje-adjuntos/:id', async (c) => c.json(await quitarAdjunto(c.env.DB, c.get('ctx'), Number(c.req.param('id')))));
 // Las imágenes y los PDF se ven en el CRM; el resto (y con ?descargar=1, todo) se baja como archivo, sin que el navegador
 // lo interprete.
 api.get('/mensaje-adjuntos/:id', async (c) => {
-  const a = await adjunto(c.env.DB, c.get('ctx'), Number(c.req.param('id')));
+  const a = await adjunto(c.env, c.get('ctx'), Number(c.req.param('id')));
   await registroVisible(c, a.record_id);
   const ver = seVe(a.mime) && !c.req.query('descargar');
   return new Response(a.bytes, { headers: { 'content-type': ver ? a.mime : 'application/octet-stream',
@@ -2086,6 +2098,12 @@ api.post('/records/:type/:id/bocetos', async (c) => {
   const s = (k: string) => (typeof form.get(k) === 'string' ? (form.get(k) as string) : null);
   return c.json(await subirBoceto(c.env, c.get('ctx'), rec, archivo, { producto: s('producto'), producto_nombre: s('producto_nombre'), tipo: s('tipo') ?? undefined }), 201);
 });
+// Cargar en un producto un adjunto de la conversación que ya está en Drive (uno de antes, usadosAntes.ts), sin subirlo de nuevo.
+api.post('/records/:type/:id/bocetos/desde-adjunto', async (c) => {
+  canWrite(c.get('ctx'));
+  const rec = await registroVisible(c, Number(c.req.param('id')));
+  return c.json(await bocetoDesdeAdjunto(c.env.DB, c.get('ctx'), rec, await c.req.json()), 201);
+});
 api.patch('/bocetos/:id', async (c) => {
   canWrite(c.get('ctx'));
   const b0 = await bocetoPorId(c.env.DB, Number(c.req.param('id')));
@@ -2290,7 +2308,7 @@ api.post('/records/:type/:id/logos', async (c) => {
   }
   return c.json(logo, 201);
 });
-// Elegir el logo de un producto ({ producto, logo_id }; logo_id null: el principal).
+// Elegir el logo de un producto ({ producto, logo_id }; logo_id null: ninguno).
 api.put('/records/:type/:id/logos/producto', async (c) => {
   const ctx = c.get('ctx');
   canWrite(ctx);
@@ -2699,7 +2717,7 @@ api.get('/deposito/bocetos/:id', async (c) => {
     'cache-control': 'private, max-age=3600', 'x-content-type-options': 'nosniff' } });
 });
 api.get('/deposito/adjuntos/:id', async (c) => {
-  const a = await verAdjuntoDeposito(c.env.DB, c.get('ctx'), Number(c.req.param('id')));
+  const a = await verAdjuntoDeposito(c.env, c.get('ctx'), Number(c.req.param('id')));
   const ver = seVe(a.mime) && !c.req.query('descargar');
   return new Response(a.bytes, { headers: { 'content-type': ver ? a.mime : 'application/octet-stream',
     'content-disposition': `${ver ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(a.nombre)}`,

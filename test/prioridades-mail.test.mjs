@@ -43,6 +43,9 @@ after(() => { claude?.close(); gmail?.close(); });
 test('prioridades: Claude escribe el mail de la tarea, sale desde la casilla, queda en la ficha y la tarea se completa', async () => {
   const vera = (await call('POST', '/users', { email: `vera-mail.${RUN}@formas.ar`, name: `Vera ${RUN}`, role: 'member', profile: 'comercial' })).data;
   const otra = (await call('POST', '/users', { email: `otra-mail.${RUN}@formas.ar`, name: `Otra ${RUN}`, role: 'member', profile: 'comercial' })).data;
+  // Su Claude pasa por Prioridades (si no, «Que lo haga Claude» no se ofrece).
+  { const tok = (await call('POST', '/tokens', { name: `MCP ${vera.name}`, source: 'mcp', user_id: vera.id })).data.token;
+    await fetch(`${CRM}/mcp/${tok}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bandeja', arguments: {} } }) }); }
   const laura = (await call('POST', '/records/contact', { props: { origen_del_contacto: 'Linkedin', firstname: 'Laura', lastname: `Gómez ${RUN}`, email: `laura.${RUN}@ejemplo.com`, owner_id: vera.id } }, como(vera))).data;
   const tarea = (await call('POST', '/activities', { type: 'task', subject: `Mandarle la cotización de tazas ${RUN}`, owner_id: vera.id, due_at: dias(-1), links: [laura.id] }, como(vera))).data;
   const interna = (await call('POST', '/activities', { type: 'task', subject: `Revisar el boceto ${RUN}`, owner_id: vera.id, due_at: dias(-1), links: [laura.id] }, como(vera))).data;

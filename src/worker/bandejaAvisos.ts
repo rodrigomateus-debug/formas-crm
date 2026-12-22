@@ -198,6 +198,12 @@ const CLAVE_PASADA = (id: number) => `bandeja_pasada:${id}`;
 export async function anotarPasada(db: D1Database, ctx: Ctx) {
   await db.prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value').bind(CLAVE_PASADA(ctx.user.id), ahora()).run();
 }
+// Tiene su Claude pasando por Prioridades: alguna pasada en los últimos 7 días (sábado y domingo no corre). Sin eso, «Que lo
+// haga Claude» y lo que queda para la próxima pasada no se ofrecen: quedaría en manos de nadie (pedido de Ro del 22/12/2026).
+export const DIAS_CLAUDE_ACTIVO = 7;
+export const conClaude = (p: { ultima: string | null }) => !!p.ultima && Date.now() - Date.parse(p.ultima) < DIAS_CLAUDE_ACTIVO * 86_400_000;
+export const SIN_CLAUDE = 'Tu Claude no está pasando por Prioridades: conectá el Hub a tu Claude y prendé su tarea programada (docs/PRIORIDADES.md).';
+
 export async function pasadaDe(db: D1Database, ctx: Ctx): Promise<{ ultima: string | null; proxima: string | null }> {
   const r = await db.prepare('SELECT value FROM settings WHERE key = ?').bind(CLAVE_PASADA(ctx.user.id)).first<{ value: string }>();
   const ultima = r?.value ?? null;
@@ -220,11 +226,12 @@ export function textoAMano(texto: unknown): string | null {
   return t;
 }
 
-export async function delegarAviso(db: D1Database, ctx: Ctx, clave: string, texto: string | null = null) {
+export async function delegarAviso(db: D1Database, ctx: Ctx, clave: string, texto: string | null = null, exigir: () => void = () => {}) {
   const id = avisoDe(clave)!;
   const a = await db.prepare("SELECT titulo, opciones FROM bandeja_avisos WHERE id = ? AND user_id = ? AND estado = 'abierto'").bind(id, ctx.user.id)
     .first<{ titulo: string; opciones: string | null }>();
   if (!a) throw new HttpError(404, 'No existe ese aviso.');
+  exigir();
   // Un pago no lo hace su Claude. Con un texto escrito a mano sí se pasa: lo pidió la persona con sus palabras (por ejemplo,
   // que le pregunte a alguien), y su Claude igual nunca paga ni pone contraseñas.
   if (!texto && PAGO.test(a.titulo)) throw new HttpError(400, 'Un pago lo hacés vos: Claude no paga. Podés escribir otra cosa para que haga.');
@@ -267,7 +274,7 @@ export async function tareaDelAviso(db: D1Database, ctx: Ctx, clave: string): Pr
 
 // Elegir una de las opciones. La que mueve un negocio se hace en el momento (`mover`, con los permisos de la pantalla) y el
 // aviso queda hecho; las demás quedan «decididas» hasta que el Claude de la persona las hace (bandeja_resolver).
-export async function elegirAviso(db: D1Database, ctx: Ctx, clave: string, opcion: unknown, mover?: (negocio: number, etapa: string) => Promise<unknown>) {
+export async function elegirAviso(db: D1Database, ctx: Ctx, clave: string, opcion: unknown, mover?: (negocio: number, etapa: string) => Promise<unknown>, claude = true) {
   const id = avisoDe(clave)!;
   const a = await db.prepare('SELECT opciones FROM bandeja_avisos WHERE id = ? AND user_id = ?').bind(id, ctx.user.id).first<{ opciones: string | null }>();
   if (!a) throw new HttpError(404, 'No existe ese aviso.');
@@ -275,6 +282,8 @@ export async function elegirAviso(db: D1Database, ctx: Ctx, clave: string, opcio
   const i = Number(opcion);
   if (!Number.isInteger(i) || !opciones[i]) throw new HttpError(400, 'opcion: el número de una de las opciones del aviso.');
   const o = opciones[i];
+  // Lo que hace su Claude en la próxima pasada, solo si pasa.
+  if (!claude && !o.negocio && !NO_HACER.test(o.texto)) throw new HttpError(409, SIN_CLAUDE);
   if (o.negocio && o.etapa && mover) {
     await mover(o.negocio, o.etapa);
     await cambiar(db, ctx, id, "estado = 'hecho', eleccion = ?, decidido_at = ?", o.texto, ahora());

@@ -24,10 +24,18 @@ async function api(method, path, body, headers = {}) {
   return t ? JSON.parse(t) : null;
 }
 after(() => navegador?.close());
+// Su Claude pasando por Prioridades (lo que hace la tarea programada): sin eso, «Que lo haga Claude» no se ofrece.
+async function pasaSuClaude(u) {
+  const { token } = await api('POST', '/tokens', { name: `MCP ${u.name}`, source: 'mcp', user_id: u.id });
+  const r = await (await traer(`${CRM}/mcp/${token}`, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'bandeja', arguments: {} } }) })).json();
+  assert.ok(!r.result?.isError, JSON.stringify(r));
+}
 const dias = (n) => new Date(Date.now() + n * 86_400_000).toISOString();
 
 test('Prioridades en el celular: semáforo, «Ya la hice» y «Posponer» resuelven en el Hub', opciones, async (t) => {
   const vera = await api('POST', '/users', { email: `vera-app.${RUN}@formas.ar`, name: `Vera ${RUN}`, role: 'member', profile: 'comercial' });
+  await pasaSuClaude(vera);
   const como = { 'x-dev-user': vera.email };
   const tarea = async (subject, due_at) => api('POST', '/activities', { type: 'task', subject, owner_id: vera.id, due_at }, como);
   const vencida = await tarea('Mandarle la cotización a Panadería Los Álamos', dias(-3));
@@ -85,6 +93,7 @@ test('Prioridades en el celular: semáforo, «Ya la hice» y «Posponer» resuel
 
 test('Decisiones en el iPhone: nada se corre de costado con opciones largas, y los avisos ofrecen «Que lo haga Claude»', opciones, async () => {
   const ana = await api('POST', '/users', { email: `ana-dec.${RUN}@formas.ar`, name: `Ana ${RUN}`, role: 'member', profile: 'comercial' });
+  await pasaSuClaude(ana);
   const como = { 'x-dev-user': ana.email };
   await api('POST', '/bandeja/cargar', { items: [
     { origen: 'mail', clave: `adm-${RUN}`, titulo: 'Confirmar el administrador de las licencias de diseño', deduccion: 'Parece prospección del proveedor.',
@@ -122,7 +131,7 @@ test('Decisiones en el iPhone: nada se corre de costado con opciones largas, y l
   const renglon = page.locator('article.pasado', { hasText: 'invitación al repositorio' });
   await renglon.waitFor();
   if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/delegar-animacion.png` });
-  assert.match(await renglon.textContent(), /Claude lo hace en su próxima pasada/);
+  assert.match(await renglon.textContent(), /Claude lo hace en su (próxima )?pasada/);
   await renglon.getByRole('button', { name: 'Deshacer' }).waitFor();
   await page.waitForTimeout(800);
   assert.equal(await page.locator('article.pasado.vuela').count(), 0, 'la animación termina');
@@ -140,13 +149,14 @@ test('Decisiones en el iPhone: nada se corre de costado con opciones largas, y l
   await page.getByRole('tab', { name: /Tareas/ }).click();
   const manos = page.getByRole('region', { name: 'En manos de Claude' });
   await manos.waitFor();
-  assert.match(await manos.textContent(), /invitación al repositorio.*Lo hace en su próxima pasada/s);
+  assert.match(await manos.textContent(), /invitación al repositorio.*Lo hace en su (próxima )?pasada/s);
   if (CAPTURAS) await page.screenshot({ path: `${CAPTURAS}/en-manos.png`, fullPage: true });
   await ctx.close();
 });
 
 test('Lo que no se deshace: el botón dice qué hace Claude («Facturar») y pregunta una vez antes', opciones, async () => {
   const ana = await api('POST', '/users', { email: `ana-fac.${RUN}@formas.ar`, name: `Ana ${RUN}`, role: 'member', profile: 'comercial' });
+  await pasaSuClaude(ana);
   const como = { 'x-dev-user': ana.email };
   await api('POST', '/bandeja/cargar', { items: [
     { origen: 'otro', clave: `fac-${RUN}`, titulo: 'Facturar lo que pidió Elena para Vivero Las Lilas', sensible: true, boton: 'Facturar',
@@ -182,6 +192,7 @@ test('Lo que no se deshace: el botón dice qué hace Claude («Facturar») y pre
 
 test('«Otra cosa…»: escribís a mano qué tiene que hacer Claude y queda en su lugar, sin salirse de ancho', opciones, async () => {
   const ana = await api('POST', '/users', { email: `ana-otra.${RUN}@formas.ar`, name: `Ana ${RUN}`, role: 'member', profile: 'comercial' });
+  await pasaSuClaude(ana);
   const como = { 'x-dev-user': ana.email };
   await api('POST', '/bandeja/cargar', { items: [
     { origen: 'mail', clave: `otra-${RUN}`, titulo: 'Confirmar el administrador de las licencias de diseño', deduccion: 'Parece prospección del proveedor.',
@@ -355,4 +366,16 @@ test('si abre en Plata con D1 ocupada recupera esa pestaña sola, sin pedir tare
   await p.getByRole('tab', { name: 'Tareas' }).click();
   await p.getByText('Nada pendiente.').waitFor();
   assert.equal(bandeja, 1);
+});
+
+test('Producción no ve Plata: si la tenía abierta, cae en Decisiones', opciones, async () => {
+  const sole = await api('POST', '/users', { email: `sole-prio.${RUN}@formas.ar`, name: `Sole ${RUN}`, role: 'member', profile: 'produccion' });
+  const ctx = await navegador.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'es-AR', extraHTTPHeaders: { 'x-dev-user': sole.email } });
+  await ctx.addInitScript(() => localStorage.setItem('prioridades-pestana', 'plata'));
+  const page = await ctx.newPage();
+  await page.goto(`${CRM}/prioridades/`);
+  await page.getByRole('tab', { name: /Decisiones/, selected: true }).waitFor();
+  assert.equal(await page.getByRole('tab', { name: 'Plata' }).count(), 0, 'sin la pestaña Plata');
+  assert.equal(await page.getByText('no está en tu perfil').count(), 0, 'sin el error');
+  await ctx.close();
 });

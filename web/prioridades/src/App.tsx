@@ -18,6 +18,8 @@ const DIAS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', '
 type Pestana = 'decisiones' | 'tareas' | 'plata';
 const PESTANAS: Array<{ id: Pestana; texto: string }> = [{ id: 'decisiones', texto: 'Decisiones' }, { id: 'tareas', texto: 'Tareas' }, { id: 'plata', texto: 'Plata' }];
 const GUARDADA = 'prioridades-pestana';
+// Si ve Plata (según su perfil): se guarda para no mostrar la pestaña antes de saberlo la próxima vez.
+const VE_PLATA = 'prioridades-plata';
 
 const fecha = (iso: string) => `${DIAS[new Date(`${iso}T12:00:00Z`).getUTCDay()]} ${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 
@@ -25,10 +27,29 @@ export default function App() {
   const [posponiendo, setPosponiendo] = useState<Item | null>(null);
   const [escribiendo, setEscribiendo] = useState<Item | null>(null);
   const [contestando, setContestando] = useState<Item | null>(null);
-  const [pestana, setPestana] = useState<Pestana | null>(() => (localStorage.getItem(GUARDADA) as Pestana | null));
+  const [vePlata, setVePlata] = useState(() => localStorage.getItem(VE_PLATA) !== '0');
+  const [pestana, setPestana] = useState<Pestana | null>(() => {
+    const g = localStorage.getItem(GUARDADA) as Pestana | null;
+    return g === 'plata' && localStorage.getItem(VE_PLATA) === '0' ? 'decisiones' : g;
+  });
   const plata = useLectura<Plata>('/bandeja/plata', pestana === 'plata', 120_000);
   const bandeja = useLectura<Bandeja>('/bandeja', pestana !== 'plata');
   const { datos, setDatos, error, actualizar: cargar } = bandeja;
+  // Plata es del lado comercial: a Producción, Logística, Depósito y Marketing no se les muestra. Si la tenían abierta
+  // (o la ruta dice que no), caen en Decisiones.
+  const noVePlata = useCallback(() => {
+    localStorage.setItem(VE_PLATA, '0');
+    setVePlata(false);
+    setPestana((p) => (p === 'plata' ? 'decisiones' : p));
+  }, []);
+  useEffect(() => {
+    if (datos?.puede == null) return;
+    if (!datos.puede.plata) noVePlata();
+    else { localStorage.setItem(VE_PLATA, '1'); setVePlata(true); }
+  }, [datos?.puede, noVePlata]);
+  useEffect(() => { if ((plata.error as { status?: number } | null)?.status === 403) noVePlata(); }, [plata.error, noVePlata]);
+  // Sin su Claude pasando por Prioridades no se ofrece nada que quede para la próxima pasada.
+  const conClaude = datos?.puede?.claude !== false;
   const [pendientes, setPendientes] = useState<string[]>([]);
   const [aviso, setAviso] = useState<{ texto: string; err?: boolean } | null>(null);
   // Lo que no se deshace (facturar, emitir): se pregunta una vez antes de pasárselo a Claude.
@@ -171,7 +192,7 @@ export default function App() {
         <h1>Prioridades</h1>
         {datos && <span className="fecha">{fecha(datos.hoy)}</span>}
         <nav className="pestanas" role="tablist">
-          {PESTANAS.map((p) => {
+          {PESTANAS.filter((p) => p.id !== 'plata' || vePlata).map((p) => {
             const n = p.id === 'plata' ? null : datos?.items.filter((i) => (i.pestana ?? 'tareas') === p.id).length;
             return (
               <button key={p.id} type="button" role="tab" aria-selected={pestana === p.id} className={pestana === p.id ? 'activa' : ''} onClick={() => elegirPestana(p.id)}>
@@ -190,7 +211,7 @@ export default function App() {
         {filas.map(({ it, pasado }) => (pasado
           ? <PasadoAClaude key={it.clave} it={it} vuela={pasado.vuela} eleccion={pasado.eleccion} cuando={cuando}
               onDeshacer={pasado.aviso ? () => deshacer(pasado.aviso!, it.clave) : undefined} />
-          : <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} onAMano={(t) => aMano(it, t)} />))}
+          : <Tarjeta key={it.clave} it={it} onAccion={(a) => accion(it, a)} onAMano={conClaude ? (t) => aMano(it, t) : undefined} />))}
         {datos && enManos.length > 0 && <EnManosDeClaude lista={enManos} cuando={cuando} onDeshacer={(m) => deshacer(m.clave)} />}
       </main>
       )}
@@ -252,14 +273,14 @@ function EnManosDeClaude({ lista, cuando, onDeshacer }: { lista: EnManos[]; cuan
 // Dónde se puede escribir otra solución: en todo lo que su Claude puede hacer.
 const conOtraCosa = (it: Item) => it.acciones.some((a) => a.clave === 'claude' || a.clave === 'elegir' || a.clave === 'mail') || it.tipo !== 'whatsapp';
 
-function Tarjeta({ it, onAccion, onAMano }: { it: Item; onAccion: (a: Accion) => void; onAMano: (texto: string) => void }) {
+function Tarjeta({ it, onAccion, onAMano }: { it: Item; onAccion: (a: Accion) => void; onAMano?: (texto: string) => void }) {
   const sem = SEMAFORO[it.semaforo];
   const [escribe, setEscribe] = useState(false);
   const [texto, setTexto] = useState('');
   const listo = texto.trim().length >= 3;
-  const otraCosa = conOtraCosa(it) && (escribe
+  const otraCosa = !!onAMano && conOtraCosa(it) && (escribe
     ? (
-      <form className="otra-cosa" onSubmit={(e) => { e.preventDefault(); if (listo) onAMano(texto.trim()); }}>
+      <form className="otra-cosa" onSubmit={(e) => { e.preventDefault(); if (listo) onAMano?.(texto.trim()); }}>
         <label htmlFor={`otra-${it.clave}`}>¿Qué querés que haga Claude?</label>
         <textarea id={`otra-${it.clave}`} rows={2} maxLength={500} autoFocus value={texto} placeholder="Por ejemplo: escribile a Adaly y preguntale si ya se pagó"
           onChange={(e) => setTexto(e.target.value)}

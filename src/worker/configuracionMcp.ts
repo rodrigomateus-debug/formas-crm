@@ -33,4 +33,15 @@ export const CONFIGURACION_TOOLS: Tool[] = [
       ? llamarApi(env, ctx, exec, 'GET', `/users/${Number(a.usuario_id)}/uso`)
       : llamarApi(env, ctx, exec, 'GET', RUTAS[String(a.que)] ?? RUTAS.integraciones),
   },
+  {
+    name: 'hubspot_solo_hub',
+    description: 'Quiénes trabajan solo en el Hub (administradores): la carga desde HubSpot (1 a 1 o sincronización) no toca sus registros, sus '
+      + 'actividades ni las asociaciones con ellos. Sin «usuarios» muestra la lista; con «usuarios» (ids de usuario del Hub, la lista completa) la '
+      + 'reemplaza. Para sumar a alguien, mandá la lista actual más su id.',
+    ver: (u) => u.role === 'admin',
+    inputSchema: { type: 'object', properties: { usuarios: { type: 'array', items: { type: 'number' } } } },
+    run: (a, ctx, env, _b, exec) => Array.isArray(a.usuarios)
+      ? llamarApi(env, ctx, exec, 'PUT', '/integrations/hubspot-solo-hub', { body: { usuarios: a.usuarios } })
+      : llamarApi(env, ctx, exec, 'GET', '/integrations/hubspot-solo-hub'),
+  },
 ];

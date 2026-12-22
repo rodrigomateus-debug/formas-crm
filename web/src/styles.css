@@ -3976,7 +3976,16 @@ table.prod-grid tr.prod-art-grupo .prod-art-chips > .prod-talles { flex: 1 1 100
 .charla-monto { flex: none; display: flex; flex-direction: column; align-items: flex-end; font-weight: 500; white-space: nowrap; }
 .charla-monto .muted { font-weight: 400; }
 .charla-prospectos { list-style: none; margin: 0; padding: 0 0 8px; }
-.charla-prospectos li { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 0 16px; padding: 6px 0; }
+.charla-acc { flex: none; width: 236px; display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 4px; }
+.charla-delegado { flex: 1; display: flex; align-items: center; gap: 6px; color: var(--ui-ink-2); line-height: 1.3; }
+.charla-delegado svg { flex: none; color: var(--accent-ink); }
+.charla-pie { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 16px; padding: 4px 12px 12px; }
+body.movil .charla-acc { width: 100%; justify-content: space-between; }
+body.movil .charla-tema { flex-wrap: wrap; }
+body.movil .charla-tema-que { flex: 1 1 55%; }
+body.movil .charla-acc .btn { height: 44px; }
+body.movil .charla-acc .menu-mas-btn { width: 44px; height: 44px; }
+body.movil .charla-escrito { flex: 1 0 100%; }
 @media (max-width: 1100px) {
   .charla-cuerpo { grid-template-columns: minmax(0, 1fr); }
   .charla-principal, .charla-lado { grid-column: 1; grid-row: auto; }

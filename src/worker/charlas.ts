@@ -2,14 +2,14 @@ import { saludoDe } from './apodo';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Ctx, Env, User } from './env';
 import { HttpError, now } from './env';
-import { atiende, puedeVer as veRegistro } from './alcance';
+import { atiende } from './alcance';
 import { canWrite } from './auth';
 import { tienePedidos } from './montos';
 import { llamarApi, type Exec } from './mcpPuente';
 import { MODELO_RESUMEN } from './darwin';
 import { avisosConfig, mandarPorGmail } from './avisos';
 import { UNIDADES } from './records';
-import { asociados } from './tareaCliente';
+import { accionesDe, borradorDeTema, contactoPorMail, contactosConMail, EMAIL, mandarDeTema, type TemaMail } from './charlaTemas';
 import { mandarDesdeSuCasilla } from './bandejaMail';
 
 // Charla semanal con la IA (pedido de Rodrigo del 08/12/2026; docs/CHARLAS.md).
@@ -129,7 +129,8 @@ export interface Tema {
   // pedido y tarea: solo en charlas armadas antes del 17/12/2026 (la agenda de «lo trabado»).
   tipo: 'negocio' | 'empresa' | 'abierta' | 'pedido' | 'tarea';
   // Para qué está en la charla (pedido de Rodrigo del 17/12/2026: que la charla haga de gerente comercial, con foco en vender).
-  seccion?: 'seguimiento' | 'cierre' | 'riesgo' | 'cliente_frio' | 'cuenta' | 'oportunidades' | 'ayuda';
+  // «propio»: lo agregó la persona (cambiarTemas).
+  seccion?: 'seguimiento' | 'cierre' | 'riesgo' | 'cliente_frio' | 'cuenta' | 'propio' | 'oportunidades' | 'ayuda';
   id: number;                                  // el negocio o la empresa (0 en una pregunta abierta)
   record_id: number | null;                    // el registro sobre el que se pueden proponer cambios
   nombre: string;
@@ -339,7 +340,7 @@ function semanaHoy(hoy: number) { return new Date(hoy - ZONA_MS).toISOString().s
 
 const SECCION: Record<string, string> = {
   seguimiento: 'Lo que prometió', cierre: 'Próximo cierre', riesgo: 'Negocio en riesgo', cliente_frio: 'Cliente que dejó de comprar',
-  cuenta: 'Cuenta para crecer', oportunidades: 'Oportunidades nuevas', ayuda: 'En qué la ayudamos',
+  cuenta: 'Cuenta para crecer', propio: 'Tema que agregó ella', oportunidades: 'Oportunidades nuevas', ayuda: 'En qué la ayudamos',
 };
 export const seccionDe = (t: Pick<Tema, 'tipo' | 'seccion'>) =>
   (t.seccion ? SECCION[t.seccion] : t.tipo === 'negocio' ? 'Negocio' : t.tipo === 'pedido' ? 'Pedido' : t.tipo === 'tarea' ? 'Tarea' : 'Tema');
@@ -369,7 +370,7 @@ export interface CharlaFila {
   id: number; user_id: number; semana: string; estado: string; agenda: string; conversation_id: string | null; transcripcion: string | null;
   resumen: string | null; duracion_seg: number | null; intentos: number; detalle: string | null; created_at: string; iniciada_at: string | null;
   terminada_at: string | null; procesada_at: string | null; puntos: string | null; ayuda: string | null; resumen_enviado_a: string | null;
-  modo: Modo | null; auto_pend: number;
+  modo: Modo | null; auto_pend: number; ajustes: string | null;
 }
 interface PropuestaFila {
   id: number; charla_id: number; orden: number; tipo: string; record_id: number | null; datos: string; motivo: string | null; estado: string;
@@ -456,11 +457,15 @@ async function anteriorDe(db: D1Database, c: CharlaFila): Promise<Anterior | nul
 }
 
 // Lo que se ve al costado y debajo de los temas, además de la charla.
-async function conContexto(db: D1Database, c: CharlaFila) {
+async function conContexto(db: D1Database, ctx: Ctx, c: CharlaFila) {
   const [f, anterior, prospectos] = await Promise.all([
     forma(db, c), anteriorDe(db, c), c.estado === 'pendiente' ? prospectosQuietos(db, c.user_id, JSON.parse(c.agenda) as Tema[]) : Promise.resolve([]),
   ]);
-  return { ...f, anterior, prospectos };
+  const aj = ajustesDe(c);
+  // Las acciones de cada tema son de quien hace la charla: el mail sale de su casilla y el Claude es el suyo.
+  const acciones = c.estado === 'pendiente' && c.user_id === ctx.user.id
+    ? await accionesDe(db, ctx, [...f.agenda.map((t) => t.record_id), ...prospectos.map((p) => p.id)].filter((x): x is number => !!x), c.semana) : null;
+  return { ...f, anterior, prospectos: prospectos.filter((p) => !aj.fuera.some((x) => x.id === p.id)), sacados: aj.fuera, acciones };
 }
 
 // La lista: lo propio (y de quienes atiende); los administradores, de todos. Filtros: user_id, semana, estado.
@@ -493,7 +498,7 @@ export async function verCharla(env: Env, ctx: Ctx, id: number, exec?: Exec) {
   const c = await fila(env.DB, id);
   if (!puedeVer(ctx.user, c) && !(await recibeResumen(env.DB, ctx.user, c))) throw new HttpError(403, 'Esa charla es de otra persona.');
   seguirProcesando(env, c, exec);
-  return conContexto(env.DB, c);
+  return conContexto(env.DB, ctx, c);
 }
 
 // Crea la charla de la semana con su agenda, si no existe. Devuelve la fila y si se creó.
@@ -515,7 +520,7 @@ export async function charlaDeLaSemana(env: Env, ctx: Ctx, userId?: number, exec
   const { c } = await asegurarCharla(db, uid, semanaDe());
   seguirProcesando(env, c, exec);
   const cfg = await charlasConfig(db);
-  return { ...(await conContexto(db, c)), participa: cfg.participantes.includes(uid), configurada: !!cfg.agent_id };
+  return { ...(await conContexto(db, ctx, c)), participa: cfg.participantes.includes(uid), configurada: !!cfg.agent_id };
 }
 
 // La tarjeta de Inicio (pedido de Rodrigo del 09/12/2026): a quien participa, su charla de la semana con un botón para
@@ -532,12 +537,85 @@ export async function charlaParaInicio(env: Env, ctx: Ctx, exec?: Exec) {
   };
 }
 
+// ---------- Los temas que la persona saca o agrega ----------
+interface Ajustes { fuera: Array<{ id: number; nombre: string }>; extra: Array<Tema & { clave: string }> }
+const MAX_EXTRA = 5;
+function ajustesDe(c: Pick<CharlaFila, 'ajustes'>): Ajustes {
+  const a = c.ajustes ? JSON.parse(c.ajustes) as Partial<Ajustes> : {};
+  return { fuera: a.fuera ?? [], extra: a.extra ?? [] };
+}
+// La agenda de hoy con esos ajustes: lo que sacó no se reemplaza por otro tema, y lo que agregó va antes de las preguntas del final.
+async function agendaCon(db: D1Database, c: CharlaFila, a = ajustesDe(c)): Promise<Tema[]> {
+  const propios = new Set(a.extra.map((t) => t.record_id).filter(Boolean));
+  const base = (await armarAgenda(db, c.user_id)).filter((t) => !t.record_id || (!propios.has(t.record_id) && !a.fuera.some((x) => x.id === t.record_id)));
+  const fin = base.findIndex((t) => t.tipo === 'abierta');
+  return [...base.slice(0, fin), ...a.extra, ...base.slice(fin)].map((t, i) => ({ ...t, n: i + 1 }));
+}
+
+// «Agregar un tema» (escrito, o un negocio o empresa con lo que quiere hablar), «No hablarlo esta semana» y volver a ponerlo.
+export async function cambiarTemas(env: Env, ctx: Ctx, exec: Exec | undefined, id: number, b: { accion?: unknown; texto?: unknown; tipo?: unknown; record_id?: unknown; clave?: unknown }) {
+  canWrite(ctx);
+  const db = env.DB;
+  const c = await conVisible(db, ctx, id);
+  if (c.estado !== 'pendiente') throw new HttpError(409, 'La charla ya empezó: los temas quedan como estaban.');
+  const a = ajustesDe(c);
+  const agenda = JSON.parse(c.agenda) as Tema[];
+  const rid = Number(b.record_id) || null;
+  if (b.accion === 'agregar') {
+    const texto = String(b.texto ?? '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!rid && texto.length < 3) throw new HttpError(400, 'Escribí de qué querés hablar.');
+    if (a.extra.length >= MAX_EXTRA) throw new HttpError(400, `Hasta ${MAX_EXTRA} temas agregados: la charla es corta.`);
+    if (rid && agenda.some((t) => t.record_id === rid)) throw new HttpError(409, 'Ese tema ya está en la charla.');
+    const base = { n: 0, seccion: 'propio' as const, clave: crypto.randomUUID().slice(0, 8), detalle: texto || 'para hablarlo en la charla' };
+    const pregunta = `Este tema lo agregó ella para hablarlo${texto ? `: «${texto}»` : ''}. Preguntale qué pasa y qué necesita.`;
+    if (rid) {
+      const tipo = b.tipo === 'empresa' ? 'empresa' as const : 'negocio' as const;
+      // Con los permisos de la pantalla: solo un registro que puede ver.
+      await llamarApi(env, ctx, exec, 'GET', `/records/${tipo === 'empresa' ? 'company' : 'deal'}/${rid}`);
+      const r = await db.prepare(`SELECT r.name, r.amount, json_extract(r.props, '$.deal_currency_code') AS moneda, s.label AS etapa FROM records r LEFT JOIN stages s ON s.id = r.stage_id
+        WHERE r.id = ? AND r.object_type = ?`).bind(rid, tipo === 'empresa' ? 'company' : 'deal').first<{ name: string; amount: number | null; moneda: string | null; etapa: string | null }>();
+      if (!r) throw new HttpError(404, 'No existe ese registro.');
+      a.fuera = a.fuera.filter((x) => x.id !== rid);
+      a.extra.push({ ...base, tipo, id: rid, record_id: rid, nombre: r.name, empresa: null, etapa: tipo === 'negocio' ? r.etapa : null, monto: tipo === 'negocio' ? r.amount || null : null, moneda: r.moneda ?? 'ARS', pregunta });
+    } else a.extra.push({ ...base, tipo: 'abierta', id: 0, record_id: null, nombre: texto, empresa: null, etapa: null, monto: null, moneda: null, detalle: 'para hablarlo en la charla', pregunta });
+  } else if (b.accion === 'sacar') {
+    const antes = a.extra.length;
+    a.extra = a.extra.filter((t) => !(b.clave ? t.clave === b.clave : rid && t.record_id === rid));
+    if (a.extra.length === antes) {
+      const t = rid ? agenda.find((x) => x.record_id === rid) : null;
+      if (!t) throw new HttpError(404, 'Ese tema no está en la charla.');
+      a.fuera.push({ id: rid!, nombre: t.nombre });
+    }
+  } else if (b.accion === 'volver') {
+    a.fuera = rid ? a.fuera.filter((x) => x.id !== rid) : [];
+  } else throw new HttpError(400, 'accion: agregar, sacar o volver.');
+  await db.prepare("UPDATE charlas SET ajustes = ?, agenda = ? WHERE id = ? AND estado = 'pendiente'").bind(JSON.stringify(a), JSON.stringify(await agendaCon(db, c, a)), id).run();
+  return conContexto(db, ctx, await fila(db, id));
+}
+
+// «Que le escriba Claude»: el borrador, y mandarlo desde la casilla de quien hace la charla. Solo por un tema o un prospecto de ella.
+async function temaParaMail(db: D1Database, ctx: Ctx, id: number, recordId: unknown): Promise<TemaMail> {
+  canWrite(ctx);
+  const c = await fila(db, id);
+  if (c.user_id !== ctx.user.id) throw new HttpError(403, 'El mail sale de la casilla de quien hace la charla: lo manda esa persona.');
+  const agenda = JSON.parse(c.agenda) as Tema[];
+  const t = agenda.find((x) => x.record_id != null && x.record_id === Number(recordId) && (x.tipo === 'negocio' || x.tipo === 'empresa'));
+  if (t) return { tipo: t.tipo as 'negocio' | 'empresa', id: t.id, nombre: t.nombre, seccion: t.seccion, detalle: t.detalle };
+  const p = (await prospectosQuietos(db, c.user_id, agenda)).find((x) => x.id === Number(recordId));
+  if (!p) throw new HttpError(404, 'Ese tema no está en la charla.');
+  return { tipo: 'negocio', id: p.id, nombre: p.nombre, seccion: 'prospecto', detalle: `sin actividad hace ${p.dias} días` };
+}
+export const mailDeTema = async (env: Env, ctx: Ctx, id: number, b: { record_id?: unknown; contacto_id?: unknown }) =>
+  borradorDeTema(env, ctx, await temaParaMail(env.DB, ctx, id, b.record_id), Number(b.contacto_id) || null);
+export const mandarMailDeTema = async (env: Env, ctx: Ctx, id: number, b: { record_id?: unknown; contacto_id?: unknown; email?: unknown; asunto?: unknown; texto?: unknown }) =>
+  mandarDeTema(env, ctx, await temaParaMail(env.DB, ctx, id, b.record_id), b);
+
 // Vuelve a armar la agenda (mientras la charla no empezó): por ejemplo, después de ponerse al día con lo que estaba trabado.
 export async function rearmarAgenda(db: D1Database, ctx: Ctx, id: number) {
   canWrite(ctx);
   const c = await conVisible(db, ctx, id);
   if (c.estado !== 'pendiente') throw new HttpError(409, 'La charla ya empezó: la agenda queda como estaba.');
-  const agenda = await armarAgenda(db, c.user_id);
+  const agenda = await agendaCon(db, c);
   await db.prepare('UPDATE charlas SET agenda = ? WHERE id = ?').bind(JSON.stringify(agenda), id).run();
   return forma(db, await fila(db, id));
 }
@@ -575,7 +653,7 @@ export async function iniciarCharla(env: Env, ctx: Ctx, id: number, body: { modo
   // Si no empezó, la agenda se actualiza con lo de hoy (pudo ponerse al día desde que se armó).
   let agenda = JSON.parse(c.agenda) as Tema[];
   if (c.estado === 'pendiente') {
-    agenda = await armarAgenda(db, c.user_id);
+    agenda = await agendaCon(db, c);
     await db.prepare('UPDATE charlas SET agenda = ? WHERE id = ?').bind(JSON.stringify(agenda), id).run();
   }
   const res = await fetch(`${EL_API(env)}/v1/convai/conversation/get-signed-url?agent_id=${encodeURIComponent(cfg.agent_id)}`, {
@@ -856,20 +934,15 @@ async function libretaDe(db: D1Database, c: CharlaFila, agenda: Tema[]): Promise
   const contactos: Libreta['contactos'] = new Map();
   for (const t of agenda) {
     if (!user || (t.tipo !== 'negocio' && t.tipo !== 'empresa')) continue;
-    let l = await asociados(db, [t.id], 'contact');
-    if (!l.length && t.tipo === 'negocio') l = await asociados(db, (await asociados(db, [t.id], 'company')).slice(0, 1).map((r) => r.id), 'contact');
-    for (const r of l.filter((x) => x.email).slice(0, 8)) {
-      const ya = contactos.get(r.id);
-      if (ya) { ya.de.push(t.nombre); ya.registros.push(t.id); continue; }
-      if (!(await veRegistro(db, user, { id: r.id, object_type: 'contact', owner_id: r.owner_id }))) continue;
-      contactos.set(r.id, { id: r.id, nombre: r.name, email: r.email!, de: [t.nombre], registros: [t.id] });
+    for (const k of await contactosConMail(db, user, { tipo: t.tipo, id: t.id })) {
+      const ya = contactos.get(k.id);
+      if (ya) { ya.de.push(t.nombre); ya.registros.push(t.id); } else contactos.set(k.id, { ...k, de: [t.nombre], registros: [t.id] });
     }
   }
   const eq = await db.prepare("SELECT id, name AS nombre, email FROM users WHERE active = 1 AND deleted_at IS NULL AND id != ? AND email LIKE '%@formas%' ORDER BY name LIMIT 80").bind(c.user_id).all<{ id: number; nombre: string; email: string }>();
   return { vendedora: user?.name ?? '', user, contactos, usuarios: new Map(eq.results.map((u) => [u.id, u])) };
 }
 
-const EMAIL = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[a-z]{2,}$/i;
 // A quién va un mail. Si Claude no lo encontró en la libreta, se busca por el nombre que dijo, pero queda para revisar: un
 // nombre pasado de voz a texto no alcanza para mandar solo.
 async function destinatarioDe(env: Env, libreta: Libreta, p: PropuestaClaude, rid: number | null) {
@@ -1115,12 +1188,10 @@ async function aplicar(env: Env, ctx: Ctx, exec: Exec | undefined, p: PropuestaF
     case 'mail': {
       const email = String(d.email ?? '');
       if (!EMAIL.test(email)) throw new HttpError(400, 'Falta a quién va el mail (la dirección).');
-      const k = await env.DB.prepare("SELECT id, name, owner_id FROM records WHERE object_type = 'contact' AND archived = 0 AND email = ? ORDER BY id = ? DESC LIMIT 1")
-        .bind(email, Number(d.contacto_id) || 0).first<{ id: number; name: string; owner_id: number | null }>();
-      const contacto = k && await veRegistro(env.DB, ctx.user, { id: k.id, object_type: 'contact', owner_id: k.owner_id }) ? k : null;
+      const contacto = await contactoPorMail(env.DB, ctx.user, email, d.contacto_id as number | null);
       await mandarDesdeSuCasilla(env, ctx, { email, asunto: d.asunto, texto: d.texto, origen: 'charla', clave: String(p.id), links: [contacto?.id, rid].filter((x): x is number => !!x) });
       // Lo que queda guardado: a quién salió de verdad, sin las opciones ni las dudas.
-      if (contacto) { d.nombre = contacto.name; d.contacto_id = contacto.id; }
+      if (contacto) { d.nombre = contacto.nombre; d.contacto_id = contacto.id; }
       else if (email !== String(JSON.parse(p.datos).email ?? '')) { d.nombre = ''; d.contacto_id = null; }
       delete d.opciones; delete d.revisar;
       return `mail a ${email}`;

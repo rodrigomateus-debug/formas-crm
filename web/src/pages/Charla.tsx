@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { http, qs, useAsync, useMeta, useToast, Icon, Cargando, fmtDate, fmtMoneyExact, recordUrl, propOf, esVentas, type ObjectType } from '../lib';
-import { ChipFiltro, filaClic, MostrarOcultar } from '../botones';
+import { BotonAgregar, ChipFiltro, filaClic, MostrarOcultar } from '../botones';
 import { ThCol, useOrden, filtrarPorTexto, totalTexto } from '../tablas';
 import { BarraPie } from '../vistas';
 import { InputNumero, PropertyInput } from '../components';
+import { AccionesTema, AgregarTema, type Acciones } from '../CharlaAcciones';
 import { abrirLlamada, ModoCharla, useCharlaEnCurso, type Modo } from '../CharlaLlamada';
 
 // Charla semanal con la IA (pedido de Rodrigo del 08/12/2026; src/worker/charlas.ts, docs/CHARLAS.md).
@@ -16,15 +17,15 @@ import { abrirLlamada, ModoCharla, useCharlaEnCurso, type Modo } from '../Charla
 // tipo: negocio, empresa o abierta (desde el 17/12/2026, la charla de gerente comercial); pedido y tarea, charlas anteriores.
 interface Tema {
   n: number; tipo: 'negocio' | 'empresa' | 'abierta' | 'pedido' | 'tarea'; seccion?: string; id: number; record_id: number | null; nombre: string; empresa: string | null;
-  etapa: string | null; monto: number | null; moneda: string | null; detalle: string; pregunta: string; tareas?: Array<{ id: number; nombre: string }>;
+  etapa: string | null; monto: number | null; moneda: string | null; detalle: string; pregunta: string; clave?: string; tareas?: Array<{ id: number; nombre: string }>;
 }
 // Los grupos de la pantalla, en el orden de la charla (rediseño que eligió Rodrigo el 21/12/2026: por tema, con el total de
 // cada uno). «viejo» es de las charlas anteriores al 17/12/2026, que no tenían sección.
 const GRUPOS: Array<[string, string]> = [
   ['seguimiento', 'Lo que prometiste'], ['cierre', 'Próximos cierres'], ['riesgo', 'Negocios en riesgo'], ['cliente_frio', 'Dejaron de comprar'],
-  ['cuenta', 'Cuentas para crecer'], ['viejo', 'Temas'], ['abierta', 'Para cerrar'],
+  ['cuenta', 'Cuentas para crecer'], ['propio', 'Lo que agregaste'], ['viejo', 'Temas'], ['abierta', 'Para cerrar'],
 ];
-const grupoDe = (t: Tema) => (t.tipo === 'abierta' ? 'abierta' : t.seccion ?? 'viejo');
+const grupoDe = (t: Tema) => (t.seccion === 'propio' ? 'propio' : t.tipo === 'abierta' ? 'abierta' : t.seccion ?? 'viejo');
 const mayuscula = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 // «3 negocios, $ 5.164.000» (los dólares, aparte: no se suman con los pesos).
 function totalGrupo(temas: Tema[]) {
@@ -40,7 +41,7 @@ interface Propuesta { id: number; tipo: string; record_id: number | null; regist
 interface Anterior { id: number; semana: string; sin_revisar: number; items: Array<{ tipo: string; texto: string; record_id: number | null; object_type: ObjectType | null; registro: string | null; estado: 'hecho' | 'pendiente' | 'falta' }> }
 interface Prospecto { id: number; nombre: string; etapa: string; dias: number }
 interface Charla {
-  anterior?: Anterior | null; prospectos?: Prospecto[]; modo: Modo; aplicando?: boolean;
+  anterior?: Anterior | null; prospectos?: Prospecto[]; modo: Modo; aplicando?: boolean; acciones?: Acciones | null; sacados?: Array<{ id: number; nombre: string }>;
   id: number; user_id: number; vendedora: string | null; semana: string; estado: string; agenda: Tema[]; resumen: string | null; puntos?: string[]; ayuda?: string[]; resumen_enviado_a?: string[]; duracion_seg: number | null; detalle: string | null;
   transcripcion: Array<{ rol: 'ia' | 'vendedora'; texto: string }> | null; propuestas: Propuesta[]; participa?: boolean; configurada?: boolean; terminada_at: string | null;
 }
@@ -124,6 +125,12 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
     const t = setTimeout(onCambio, 5000);
     return () => clearTimeout(t);
   }, [c, onCambio]);
+  // Sacar, agregar o volver a poner un tema (mientras la charla no empezó).
+  const [agregando, setAgregando] = useState(false);
+  const temasCambiar = async (b: Record<string, unknown>) => {
+    try { await http('POST', `/charlas/${c.id}/temas`, b); onCambio(); return true; }
+    catch (e) { toast((e as Error).message, true); return false; }
+  };
   const [rearmando, setRearmando] = useState(false);
   const rearmar = async () => {
     setRearmando(true);
@@ -183,15 +190,24 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
             const temasG = c.agenda.filter((t) => grupoDe(t) === k);
             const total = totalGrupo(temasG);
             return (<Fragment key={k}>
-              {k === 'abierta' && !!c.prospectos?.length && <Prospectos lista={c.prospectos} />}
+              {k === 'abierta' && !!c.prospectos?.length && <Prospectos lista={c.prospectos} charla={c.id} acciones={c.acciones ?? null} onCambio={onCambio} />}
               {temasG.length > 0 && (
                 <section className="charla-grupo" aria-label={titulo}>
                   <div className="charla-grupo-cab"><h3>{!propia && k === 'seguimiento' ? 'Lo que prometió' : titulo}</h3>{total && <span className="small muted num">{total}</span>}</div>
-                  {temasG.map((t) => <TemaFila key={t.n} t={t} />)}
+                  {temasG.map((t) => <TemaFila key={t.clave ?? t.record_id ?? t.nombre} t={t} charla={c.id} acciones={c.acciones ?? null} onCambio={onCambio}
+                    onSacar={c.estado === 'pendiente' && (t.record_id || t.clave) ? () => { void temasCambiar({ accion: 'sacar', record_id: t.record_id, clave: t.clave }); } : undefined} />)}
                 </section>
               )}
             </Fragment>);
           })}
+          {c.estado === 'pendiente' && (
+            <div className="charla-pie">
+              <BotonAgregar onClick={() => setAgregando(true)}>Agregar un tema</BotonAgregar>
+              {!!c.sacados?.length && <span className="small muted">No se {c.sacados.length === 1 ? 'habla' : 'hablan'} esta semana: {c.sacados.map((x) => x.nombre).join(', ')}.{' '}
+                <button type="button" className="btn sm ghost" onClick={() => temasCambiar({ accion: 'volver' })}>{c.sacados.length === 1 ? 'Volver a ponerlo' : 'Volver a ponerlos'}</button></span>}
+            </div>
+          )}
+          {agregando && <AgregarTema onClose={() => setAgregando(false)} onAgregar={async (b) => { const ok = await temasCambiar({ accion: 'agregar', ...b }); if (ok) setAgregando(false); return ok; }} />}
         </section>
       )}
 
@@ -234,7 +250,7 @@ function CharlaDetalle({ c, propia, onCambio }: { c: Charla; propia?: boolean; o
   );
 }
 
-function TemaFila({ t }: { t: Tema }) {
+function TemaFila({ t, charla, acciones, onSacar, onCambio }: { t: Tema; charla: number; acciones: Acciones | null; onSacar?: () => void; onCambio: () => void }) {
   const url = temaUrl(t);
   // Lo que compró un cliente no es la plata de un negocio: se dice de cuándo es.
   const periodo = t.seccion === 'cuenta' ? 'en el año' : t.seccion === 'cliente_frio' ? 'en dos años' : null;
@@ -250,12 +266,25 @@ function TemaFila({ t }: { t: Tema }) {
       {t.tipo !== 'abierta' && t.tipo !== 'tarea' && (
         <div className="charla-monto num">{t.monto ? fmtMoneyExact(t.monto, t.moneda ?? undefined) : <span className="muted">Sin monto</span>}{t.monto && periodo ? <span className="small muted">{periodo}</span> : null}</div>
       )}
+      {acciones && t.record_id && (t.tipo === 'negocio' || t.tipo === 'empresa')
+        ? <AccionesTema charla={charla} t={{ record_id: t.record_id, tipo: t.tipo, nombre: t.nombre, seccion: t.seccion }} a={acciones} onSacar={onSacar} onCambio={onCambio} />
+        : onSacar && t.seccion === 'propio' ? <button type="button" className="btn sm ghost" onClick={onSacar}>Quitar</button> : null}
     </div>
   );
 }
 
 // Prospectos sin monto y quietos: no ocupan la charla; van juntos y se despliegan.
-function Prospectos({ lista }: { lista: Prospecto[] }) {
+const TOPE_DELEGAR = 20;
+function Prospectos({ lista, charla, acciones, onCambio }: { lista: Prospecto[]; charla: number; acciones: Acciones | null; onCambio: () => void }) {
+  const toast = useToast();
+  const [pasando, setPasando] = useState(false);
+  const libres = acciones?.claude ? lista.filter((p) => !acciones.delegados[p.id]).slice(0, TOPE_DELEGAR) : [];
+  const delegarTodos = async () => {
+    if (!confirm(`¿Pasarle a tu Claude ${libres.length === 1 ? 'este prospecto' : `estos ${libres.length} prospectos`} para que los siga?`)) return;
+    setPasando(true);
+    try { for (const p of libres) await http('POST', '/bandeja/delegar', { clave: `negocio:${p.id}` }); } catch (e) { toast((e as Error).message, true); }
+    setPasando(false); setAbierto(true); onCambio();
+  };
   const [abierto, setAbierto] = useState(false);
   const n = lista.length;
   return (
@@ -266,10 +295,12 @@ function Prospectos({ lista }: { lista: Prospecto[] }) {
           <div>{lista.slice(0, 3).map((p) => p.nombre).join(', ')}{n > 3 ? ` y ${n - 3} más` : ''}</div>
           <div className="small muted">Sin actividad hace 14 días o más. No se hablan en la charla.</div>
         </div>
+        {libres.length > 0 && <button type="button" className="btn sm" disabled={pasando} aria-busy={pasando} onClick={delegarTodos}><Icon name="spark" size={14} />Que los siga Claude</button>}
         <MostrarOcultar abierto={abierto} onClick={() => setAbierto(!abierto)}>{abierto ? 'Ocultar' : 'Mostrar'} la lista</MostrarOcultar>
       </div>
       {abierto && <ul className="charla-prospectos">{lista.map((p) => (
-        <li key={p.id}><Link to={recordUrl('deal', p.id)}>{p.nombre}</Link><span className="small muted">{p.etapa}, hace {p.dias} días</span></li>
+        <li key={p.id} className="charla-tema"><div className="charla-tema-que"><Link to={recordUrl('deal', p.id)}>{p.nombre}</Link><div className="small muted">{p.etapa}, hace {p.dias} días</div></div>
+          {acciones && <AccionesTema charla={charla} t={{ record_id: p.id, tipo: 'negocio', nombre: p.nombre, seccion: 'prospecto' }} a={acciones} onCambio={onCambio} />}</li>
       ))}</ul>}
     </section>
   );

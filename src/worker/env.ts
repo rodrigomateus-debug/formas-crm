@@ -5,9 +5,13 @@ export interface Env {
   DOCUMENTOS?: R2Bucket;
   // Freno de escrituras del conector (frenoConector.ts): límite de pedidos de Cloudflare, por usuario.
   FRENO_CONECTOR?: RateLimit;
+  // Freno del formulario web público (frenoForm.ts): límite de pedidos de Cloudflare, por IP. Sin el binding no frena.
+  FRENO_FORM?: RateLimit;
   // Cada «base ocupada» (429), contada en Analytics Engine (sobrecargaCuenta.ts, Salud del Hub parte 5). Sin el binding no se cuenta.
   SOBRECARGAS?: AnalyticsEngineDataset;
   TIEMPOS_API?: AnalyticsEngineDataset;
+  // Rastro de quién abre cada ficha (lecturaFichas.ts), en Analytics Engine y no en D1. Sin el binding no se registra.
+  LECTURAS_FICHAS?: AnalyticsEngineDataset;
   // Cloudflare Access: el equipo (ej. "formas" en formas.cloudflareaccess.com) y el AUD de la aplicación.
   ACCESS_TEAM_DOMAIN?: string;
   ACCESS_AUD?: string;

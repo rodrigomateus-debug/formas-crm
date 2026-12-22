@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Cargando, http, useAsync, useToast, fmtDate, Icon, cabecerasVerComo, type ObjectType } from '../lib';
 import { Modal } from '../components';
 import { VistaPdf } from './Bocetos';
+import { Boceteador, usePuedeBocetear } from './Boceteador';
 import { EstadoCurvas, type Curvas } from './Logos';
 
 // «Usados antes» (Ro, 21/12/2026): los logos y bocetos que ya se hicieron para la empresa del pedido o negocio. No se aplican
@@ -85,6 +86,8 @@ export function UsadosAntes<M>({ type, recordId, interno, inicial, onClose, onUs
   const [clave, setClave] = useState(inicial ?? '');
   const [ver, setVer] = useState<Usado | null>(null);
   const [usando, setUsando] = useState(false);
+  const [repetir, setRepetir] = useState<string | null>(null);
+  const puedeRepetir = usePuedeBocetear();
   const items = res.data?.items ?? [];
   const lista = items.filter((u) => filtro === 'todo' || u.tipo === filtro);
   const elegido = lista.find((u) => u.clave === clave) ?? null;
@@ -97,10 +100,14 @@ export function UsadosAntes<M>({ type, recordId, interno, inicial, onClose, onUs
       onUsado(m, elegido);
     } catch (e) { toast((e as Error).message, true); setUsando(false); }
   };
+  // El mismo boceto con otro PDV, cantidad u observaciones (Boceteador.tsx): se guarda directo en el pedido, no pasa por el chat.
+  if (repetir) return <Boceteador type={type} recordId={recordId} repetir={repetir} onClose={() => setRepetir(null)} onGuardado={onClose} />;
   return createPortal(
     <Modal wide title="Usados antes" onClose={() => !usando && onClose()} footer={<>
-      <span className="small muted grow">{elegido ? 'Entra a la conversación y desde ahí lo asignás a un producto.' : 'Elegí un logo o un boceto.'}</span>
+      <span className="small muted grow">{elegido ? `«Usar» lo deja tal cual en la conversación.${elegido.tipo === 'boceto' && elegido.vista === 'pdf' && puedeRepetir ? ' «Repetir» le cambia PDV, cantidad y observaciones.' : ' Desde ahí lo asignás a un producto.'}` : 'Elegí un logo o un boceto.'}</span>
       <button className="btn" onClick={onClose} disabled={usando}>Cancelar</button>
+      {elegido?.tipo === 'boceto' && elegido.vista === 'pdf' && puedeRepetir
+        && <button className="btn" onClick={() => setRepetir(elegido.clave)} disabled={usando}>Repetir con cambios</button>}
       <button className="btn primary" onClick={usar} disabled={!elegido || usando}>{usando ? 'Agregando…' : `Usar en ${donde}`}</button>
     </>}>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>

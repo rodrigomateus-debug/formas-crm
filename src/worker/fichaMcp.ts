@@ -101,10 +101,29 @@ export const FICHA_TOOLS: Tool[] = [
   {
     name: 'bocetos',
     description: 'Los bocetos de un negocio o pedido (y, en un pedido, los de sus negocios), con estado (para_aprobar, aprobado), tipo y producto. '
-      + 'Se suben desde la pantalla.',
+      + 'nota: qué cambió si repite otro. tiene_datos: se hizo con el Boceteador y se puede volver a abrir. Se suben desde la pantalla; para hacer o repetir uno, boceto_preparar.',
     readOnly: true,
     inputSchema: { type: 'object', properties: { type: TIPO, id: ID }, required: ['type', 'id'] },
     run: (a, ctx, env, _b, exec) => llamarApi(env, ctx, exec, 'GET', `/records/${tipoDe(a.type)}/${Number(a.id)}/bocetos`),
+  },
+  {
+    name: 'boceto_preparar',
+    description: 'Prepara un boceto en un pedido o negocio y devuelve el `link` que lo abre con todo cargado. Con `repetir` (una clave de usados_antes o de un boceto del mismo '
+      + 'registro, como «boceto:12»; tiene que ser PDF) abre «Repetir con cambios»: logo, medida y boceto quedan igual y cambian el PDV (sale del pedido), la cantidad y las '
+      + 'observaciones. Sin `repetir`, abre el Boceteador para uno nuevo. NO lo guarda: el PDF se dibuja en el navegador, así que la persona abre el link, lo mira y toca '
+      + '«Guardar en el pedido». producto: la clave de productos_logo_boceto.',
+    readOnly: true,
+    inputSchema: {
+      type: 'object',
+      properties: { type: TIPO, id: ID, repetir: { type: 'string' }, producto: { type: 'string' }, cantidad: { type: 'string', description: 'Como va en el boceto: «250 unidades»' },
+        obs_producto: { type: 'string' }, obs_logo: { type: 'string' } },
+      required: ['type', 'id'],
+    },
+    run: (a, ctx, env, _b, exec) => {
+      const q = new URLSearchParams();
+      for (const k of ['repetir', 'producto', 'cantidad', 'obs_producto', 'obs_logo']) if (a[k] != null && a[k] !== '') q.set(k, String(a[k]));
+      return llamarApi(env, ctx, exec, 'GET', `/records/${tipoDe(a.type)}/${Number(a.id)}/boceteador?${q}`);
+    },
   },
   {
     name: 'boceto_cambiar',

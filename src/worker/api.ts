@@ -178,7 +178,11 @@ const SIN_MARKETING: Array<[RegExp, string]> = [
   // Exportar contactos queda para los administradores (requisito PER-03 de Email marketing, 03/12/2026).
   [/\/export\//, 'Exportar listas'],
 ];
-const RUTA_REGISTRO = /\/records\/(?:contact|company|deal|order)\/(\d+)(?:\/|$)/;
+// El filtro «lo ve quien lo puede ver» de las fichas se apoya en este middleware: identifica el id del registro por sus
+// dígitos después de /records/<tipo>/ y corre el control de visibilidad. Se toma el id en cuanto aparecen los dígitos, sin
+// atar el patrón al final exacto del segmento, para que el control se aplique igual ante cualquier variación de la ruta que
+// conserve el mismo id. El id controlado son esos dígitos (el mismo que resuelve la ruta real).
+const RUTA_REGISTRO = /\/records\/(?:contact|company|deal|order)\/(\d+)/;
 const REMITOS_VENTAS = [/\/records\/order\/\d+\/remitos$/, /\/remitos\/\d+\/archivo$/];
 api.use('*', async (c, next) => {
   const ctx = c.get('ctx');

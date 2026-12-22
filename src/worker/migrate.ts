@@ -265,7 +265,7 @@ migrate.post('/', async (c) => {
         if ((ownerHub != null && soloHub.has(ownerHub)) || (ownerHs != null && soloHub.has(ownerHs))) { salteados++; continue; }
         // Con `replace_links`, la actividad queda asociada solo a lo que dice HubSpot (entre registros de HubSpot).
         if (body.replace_links) stmts.push(db.prepare(`DELETE FROM activity_links WHERE activity_id = ? AND record_id < ?
-          AND record_id NOT IN (SELECT id FROM records WHERE owner_id IN (SELECT value FROM json_each(?)))`).bind(id, NATIVE_ID_START, soloHubJ));
+          AND NOT EXISTS (SELECT 1 FROM records x WHERE x.id = activity_links.record_id AND x.owner_id IN (SELECT value FROM json_each(?)))`).bind(id, NATIVE_ID_START, soloHubJ));
         stmts.push(db.prepare(`INSERT INTO activities (id, type, occurred_at, owner_id, subject, body, direction, status, outcome, due_at, completed_at,
             priority, task_type, meta, thread_id, created_at, updated_at, source, hs_id)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'hubspot', ?)

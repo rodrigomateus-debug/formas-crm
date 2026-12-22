@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import type { Ctx, Env } from './env';
+import { esSobrecargaD1, Sobrecarga } from './sobrecarga';
 import { now } from './env';
 import { requireRole } from './auth';
+import { resumirTiempos } from './tiemposApi';
 import { probarIntegraciones } from './saludIntegraciones';
 import { lista as listaChequeos } from './chequeos';
 import { LIMITE_BYTES, evaluarBase, pisadas, consultaParaPlan, tablasRecorridas, type Consulta, type Corrida, type Historia, type Informe, type Sobrecargas, type Externo, alertasOtras, riesgo, frenteDe, FRENTES, type Frente, type OtrasPartes } from './saludBaseCalc';
@@ -38,11 +40,17 @@ export const nombrePaso = (fn: () => unknown) =>
 // ese renglón): medir nunca rompe la tarea.
 export function medirCorrida(cron: string) {
   const inicio = Date.now();
+  let ocupada = false;
   const pasos: Array<{ paso: string; ms: number }> = [];
   return {
+    get ocupada() { return ocupada; },
     paso: async <T>(fn: () => Promise<T>) => {
       const t = Date.now();
-      try { return await fn(); } finally { pasos.push({ paso: nombrePaso(fn), ms: Date.now() - t }); }
+      try { return await fn(); }
+      catch (e) {
+        if (e instanceof Sobrecarga || esSobrecargaD1(e)) ocupada = true;
+        throw e;
+      } finally { pasos.push({ paso: nombrePaso(fn), ms: Date.now() - t }); }
     },
     terminar: async (db: D1Database) => {
       const fin = Date.now();
@@ -169,6 +177,7 @@ saludBaseApi.post('/salud/base', async (c) => {
   }));
   await planes(db, consultas, filas);
   const informe: Informe = {
+    tiemposApi: resumirTiempos(b.tiemposApi),
     at: now(),
     base: { bytes: b.base?.bytes == null ? null : num(b.base.bytes), tablas: b.base?.tablas == null ? null : num(b.base.tablas) },
     dias: (Array.isArray(b.dias) ? b.dias : []).slice(0, 10).map((d: any) => ({ dia: corto(d?.dia, 10), lecturas: num(d?.lecturas), escrituras: num(d?.escrituras), filasLeidas: num(d?.filasLeidas), filasEscritas: num(d?.filasEscritas) })),

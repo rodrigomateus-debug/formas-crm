@@ -18,6 +18,7 @@ const mcp = async (token, name, args = {}) => (await (await fetch(`${CRM}/mcp/${
 test('solidez de la base: el informe del día, el plan de las consultas y el semáforo; solo administradores', async () => {
   const vera = await usuario('vera-base', { profile: 'comercial' });
   const informe = {
+    tiemposApi: [{ grupo: 'lecturas', ruta: 'GET /api/meta', n: '100', ok: 99, ms: 30000, rapidas: 93, ocupada: 1, aciertos: 85, cargas: 99 }],
     base: { bytes: 9 * 1024 ** 3, tablas: 150 },   // 90 % del límite: rojo
     dias: [{ dia: '2026-12-16', lecturas: 1000, escrituras: 100, filasLeidas: 5_000_000, filasEscritas: 2000 }],
     picos: [{ minuto: '2026-12-17T19:45', consultas: 900, ms: 50_000, filasLeidas: 100, filasEscritas: 8000, principal: 'UPDATE api_tokens SET last_used_at = ? WHERE id = ?', principalVeces: 470, principalMs: 9000 }],
@@ -49,6 +50,8 @@ test('solidez de la base: el informe del día, el plan de las consultas y el sem
   assert.deepEqual(g.informe.sobrecargas.motivos, informe.sobrecargas.motivos);
   assert.deepEqual(g.informe.sobrecargas.minutos, informe.sobrecargas.minutos);
   assert.equal(g.informe.base.bytes, 9 * 1024 ** 3);
+  assert.equal(g.informe.tiemposApi.grupos[0].n, 100);
+  assert.equal(g.informe.tiemposApi.rutas[0].aciertos, 85);
   assert.ok(g.informe.filas.records >= 0, 'filas por tabla, medidas adentro');
   const [pesada, pragma, dos] = g.informe.consultas;
   assert.ok(Array.isArray(pesada.plan) && pesada.plan.length, 'plan de la consulta (EXPLAIN QUERY PLAN)');
@@ -63,6 +66,7 @@ test('solidez de la base: el informe del día, el plan de las consultas y el sem
   const res = await mcp(await tokenDe(admin), 'salud_base');
   assert.equal(res.isError, undefined, res.content?.[0]?.text);
   assert.equal(res.structuredContent.semaforo, 'rojo');
+  assert.deepEqual(res.structuredContent.informe.tiemposApi, g.informe.tiemposApi);
   const tools = (await mcp(await tokenDe(vera), 'list')).tools.map((t) => t.name);
   assert.ok(!tools.includes('salud_base'));
 

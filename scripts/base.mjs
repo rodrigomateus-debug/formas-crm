@@ -135,6 +135,13 @@ const ae = async (nombre, sql) => {
     return null;
   }
 };
+// Duración en el servidor, sumas ponderadas por el muestreo de Analytics Engine.
+// Guardar solo los agregados en el informe privado del Hub.
+const tiemposApi = await ae('los tiempos de la API', `SELECT blob1 AS grupo, blob2 AS ruta,
+  SUM(_sample_interval) AS n, SUM(_sample_interval * double1) AS ms, SUM(_sample_interval * double2) AS ok,
+  SUM(_sample_interval * double3) AS rapidas, SUM(_sample_interval * double4) AS ocupada,
+  SUM(_sample_interval * double5) AS aciertos, SUM(_sample_interval * double6) AS cargas
+  FROM formas_hub_tiempos_api WHERE timestamp > NOW() - INTERVAL '1' DAY GROUP BY grupo, ruta LIMIT 5000`);
 const T = 'formas_hub_sobrecargas';
 const ocPorDia = await ae('las «base ocupada» por día', `SELECT toDate(timestamp) AS dia, blob1 AS origen, SUM(_sample_interval * double1) AS n FROM ${T}
   WHERE timestamp > NOW() - INTERVAL '8' DAY GROUP BY dia, origen ORDER BY dia`);
@@ -216,7 +223,7 @@ for (const w of externo.workflows) console.log(`${w.nombre}: ${w.conclusion ?? '
 
 // 8. Al Hub.
 const informe = {
-  base: { bytes: db.bytes, tablas: db.tablas }, dias, picos, minutosOcupados, minutosMedidos: minutos.size, consultas, problemas, sobrecargas, worker, externo,
+  base: { bytes: db.bytes, tablas: db.tablas }, dias, picos, minutosOcupados, minutosMedidos: minutos.size, consultas, problemas, sobrecargas, tiemposApi, worker, externo,
   corrida: process.env.BASE_CORRIDA || null,
 };
 if (soloMirar) {

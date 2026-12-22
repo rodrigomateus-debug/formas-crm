@@ -14,11 +14,12 @@
 //   --limit=200          tope por objeto (para pruebas)
 //   --dry                no escribe en el CRM, solo cuenta
 //   --hubspot-url=…      otra URL base de la API de HubSpot (para pruebas)
-//   --owner=494686419    1 a 1 con el HubSpot de un vendedor (id de propietario o mail; varios separados por coma):
+//   --owner=1191693205   1 a 1 con el HubSpot de un vendedor (id de propietario o mail; varios separados por coma):
 //                        todos sus contactos, empresas, negocios y pedidos, los registros asociados, todas las
 //                        asociaciones (las que se sacaron allá se sacan acá), todas las actividades suyas o de sus
 //                        registros, y archiva lo que ya no está en HubSpot. HubSpot manda (pisa lo editado en el CRM,
 //                        salvo lo que es solo del CRM). Al final compara los totales de los dos lados.
+//                        Nunca toca lo de quien trabaja solo en el Hub (Configuración, conector: hubspot_solo_hub).
 //   --report=archivo.json  con --owner, deja el control en ese archivo
 //   --solo-fechas         con --owner, no trae nada de HubSpot: solo recalcula última y próxima actividad de los registros
 //                         que el CRM tiene a su nombre (no pisa lo que el vendedor editó en el CRM)
@@ -92,7 +93,8 @@ async function crm(kind, items = [], extra = {}) {
       continue;
     }
     const data = await crmJson(res, kind);
-    if (res.ok) { if (PAUSA) await sleep(PAUSA); return data; }
+    // Lo de quien trabaja solo en el Hub no se toca (migrate.ts): se cuenta para el reporte.
+    if (res.ok) { if (data.salteados) bump('salteados_solo_hub', data.salteados); if (PAUSA) await sleep(PAUSA); return data; }
     if (res.status < 500) throw new Error(`CRM ${kind}: ${res.status} ${data.error ?? ''}`);
     await sleep(5000 * (attempt + 1));
   }

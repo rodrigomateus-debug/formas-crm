@@ -86,12 +86,14 @@ export const textoDestino = (d: DestinoExpreso) => (d.localidad ? (d.provincia ?
 export function destinoDeDireccion(direccion: string, destinos: DestinoExpreso[]): { destino: DestinoExpreso; puntaje: number } | null {
   const t = ` ${clave(direccion)} `;
   const tiene = (s: string) => { const k = clave(s); return k.length >= 3 && t.includes(` ${k} `); };
-  const provDir = PROVINCIAS.filter((p) => tiene(p)).sort((a, b) => b.length - a.length)[0] ?? null;
+  // La provincia es la última que nombra la dirección: «Santa Fe 200, Villa María, Córdoba» es Córdoba, no Santa Fe.
+  const fin = (p: string) => t.lastIndexOf(` ${clave(p)} `);
+  const provDir = PROVINCIAS.filter((p) => tiene(p)).sort((a, b) => fin(b) - fin(a) || b.length - a.length)[0] ?? null;
   let mejor: { destino: DestinoExpreso; puntaje: number } | null = null;
   for (const d of destinos) {
     let puntaje = 0;
     if (d.localidad) { if (tiene(d.localidad) && (!provDir || !d.provincia || provDir === d.provincia)) puntaje = 1000 + d.localidad.length; }
-    else if (d.provincia && tiene(d.provincia)) puntaje = d.provincia.length;
+    else if (d.provincia && d.provincia === provDir) puntaje = d.provincia.length;
     if (puntaje && (!mejor || puntaje > mejor.puntaje)) mejor = { destino: d, puntaje };
   }
   return mejor;

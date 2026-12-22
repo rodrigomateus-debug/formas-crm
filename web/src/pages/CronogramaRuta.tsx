@@ -821,8 +821,8 @@ function VanPorExpreso({ datos, puede, onAbrir, onListo }: { datos: Datos; puede
                     <span className="muted"> · {lineasMovs(p.movimientos).map((l) => l.texto).filter(Boolean).join(' · ')}</span></span>
                   {p.expreso_propuesto && (
                     <span className="cr-interior-propuesto small">
-                      Conviene <b>{lindo(p.expreso_propuesto.nombre)}</b>
-                      <span className="muted cr-interior-motivo">{p.expreso_propuesto.motivo}{p.expreso_propuesto.horario ? ` Recibe ${p.expreso_propuesto.horario}.` : ''}</span>
+                      Conviene <b>{lindo(p.expreso_propuesto.nombre)}</b>.{' '}
+                      <span className="muted">{p.expreso_propuesto.motivo}{p.expreso_propuesto.horario ? ` Recibe ${p.expreso_propuesto.horario}.` : ''}</span>
                     </span>
                   )}
                 </div>
@@ -832,7 +832,7 @@ function VanPorExpreso({ datos, puede, onAbrir, onListo }: { datos: Datos; puede
                       <button type="button" className="btn sm primary" disabled={ocupado === p.clave} onClick={() => usar(p, p.expreso_propuesto!.nombre)}>
                         <Icon name="check" size={13} />Mandar por {lindo(p.expreso_propuesto.nombre)}</button>
                     )}
-                    <button type="button" className={`btn sm${p.expreso_propuesto ? '' : ' primary'}${eligiendo === p.clave ? ' on' : ''}`} aria-expanded={eligiendo === p.clave} onClick={() => setEligiendo(eligiendo === p.clave ? null : p.clave)}>
+                    <button type="button" className={`btn sm${p.expreso_propuesto || eligiendo === p.clave ? '' : ' primary'}${eligiendo === p.clave ? ' on' : ''}`} aria-expanded={eligiendo === p.clave} onClick={() => setEligiendo(eligiendo === p.clave ? null : p.clave)}>
                       <Icon name="truck" size={13} />{p.expreso_propuesto ? 'Otro expreso' : 'Elegir expreso'}</button>
                     <button type="button" className="btn sm ghost" disabled={ocupado === p.clave} title="Es al interior, pero la lleva el chofer: entra en el recorrido" onClick={() => directo(p)}>Lo lleva el chofer</button>
                   </div>

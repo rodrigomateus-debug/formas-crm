@@ -63,6 +63,8 @@ test('pantalla chofer: dos entregas al mismo expreso son una parada, con la guí
     await pantalla.waitFor();
     if (process.env.CAPTURAS) { await page.waitForTimeout(400); await page.screenshot({ path: `${process.env.CAPTURAS}/chofer-inicio.png` }); }
     const envios = pantalla.locator('.parada-envios li');
+    // El «Parada 1 de 1» del encabezado sigue claro sobre el azul (22/12: un estilo de la lista lo había pisado).
+    assert.equal(await pantalla.locator('.parada-cab .parada-cuenta').evaluate((x) => getComputedStyle(x).color === getComputedStyle(x.parentElement).color), true);
     assert.equal(await envios.count(), 2);
     assert.match(await envios.nth(0).innerText(), /Guía 0012-345/);
     assert.match(await envios.nth(1).innerText(), /Falta la foto de la guía/);

@@ -733,7 +733,7 @@ function EditarDestino({ d, grupos, organiza, maps, onClose, onListo, onBorrar }
           <fieldset><legend>Agenda del expreso</legend>
             <div className="field">A qué provincias y localidades lleva
               <DestinosPicker valor={destinos} onChange={setDestinos} />
-              <span className="small muted">Elegí la provincia entera o localidades sueltas. El Cronograma propone este expreso para las entregas al interior que van ahí; si una localidad está elegida, gana sobre una provincia entera de otro expreso. El horario de recepción va abajo.</span>
+              <span className="small muted">El Cronograma lo propone para las entregas que van ahí. Una localidad elegida gana sobre la provincia entera de otro expreso.</span>
             </div>
           </fieldset>
         )}

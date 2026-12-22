@@ -398,7 +398,7 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
           <span className={`parada-estado ${estado.c}`}>{estado.t}</span>
           <h2 id="parada-titulo">{p.nombre}</h2>
           {tipos.length > 0 && <p className="parada-tipos">{tipos.map((t) => <span key={t}>{t}</span>)}</p>}
-          {envios.length > 0 ? <p className="parada-expreso">Es un expreso: despachá {envios.length === 1 ? <>lo de <b>{envios[0].cliente}</b></> : <>{envios.length} envíos</>} y sacá la foto de cada guía.</p>
+          {envios.length > 0 ? <p className="parada-despacho">Despachá {envios.length === 1 ? <>lo de <b>{envios[0].cliente}</b> y sacá la foto de la guía.</> : <>{envios.length} envíos y sacá la foto de cada guía.</>}</p>
             : p.expreso && <p className="parada-expreso">Es un expreso: dejá la mercadería para <b>{p.expreso.cliente}</b>{p.expreso.guia ? ` · guía ${p.expreso.guia}` : ''}</p>}
           <p className="parada-dir"><Icono nombre="lugar" tamano={22} /><span>{p.direccion ?? 'Sin dirección: preguntale a Logística'}{p.detalle && <><br /><b>{p.detalle}</b></>}</span></p>
           <p className={`parada-llega${tarde ? ' tarde' : ''}`}><Icono nombre="reloj" tamano={20} />
@@ -415,7 +415,7 @@ function PantallaParada({ p, n, total, llega, sinUbicar, tarde, hecha, conFoto, 
 
         {envios.length > 0 && (
           <section className="parada-seccion">
-            <h3>Envíos para despachar <span className="parada-cuenta">{envios.filter(envioListo).length} de {envios.length} listos</span></h3>
+            <h3 className="envios-titulo">Envíos para despachar <span className="envios-cuenta">{envios.filter(envioListo).length} de {envios.length} listos</span></h3>
             <ul className="parada-envios">
               {envios.map((e) => <EnvioFila key={e.clave} e={e} listo={envioListo(e)} enLinea={enLinea} alFoto={() => alEntregar(e.clave)} alGuia={(g) => alGuia(e.clave, g)} />)}
             </ul>

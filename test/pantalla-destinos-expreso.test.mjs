@@ -62,8 +62,11 @@ test('pantalla: los destinos de un expreso se eligen por provincia y localidad',
     const buscar = page.getByRole('combobox', { name: 'Agregar provincia o localidad' });
     await buscar.fill('rio cuarto');
     const opcion = page.getByRole('option', { name: /Río Cuarto\s*Córdoba/ });
-    // Río Cuarto está en Córdoba, que ya va entera: no se ofrece.
-    assert.equal(await opcion.count(), 0);
+    // Río Cuarto está en Córdoba, que ya va entera: se ve apagada, dice por qué y no se agrega.
+    assert.equal(await opcion.getAttribute('aria-disabled'), 'true');
+    assert.match(await opcion.innerText(), /Ya va con toda la provincia/);
+    await buscar.press('Enter');
+    assert.equal(await chips.count(), 3);
     await buscar.fill('santa ro');
     await page.getByRole('option', { name: /Santa Rosa\s*La Pampa/ }).first().waitFor();
     await page.getByRole('option', { name: /Santa Rosa\s*La Pampa/ }).first().click();

@@ -1061,6 +1061,10 @@ table.grid tr:hover td.name .peek { background: var(--ui-surface); box-shadow: -
 [data-theme="dark"] .col-head.etapa-col, [data-theme="dark"] .col.collapsed.etapa-col { background: color-mix(in srgb, var(--e) 16%, var(--ui-surface-sunken)); }
 [data-theme="contrast"] .etapa { color: color-mix(in srgb, var(--e) 55%, #000); box-shadow: inset 0 0 0 1px currentColor; }
 [data-theme="contrast"] .etapa-ic { color: color-mix(in srgb, var(--e) 55%, #000); }
+/* La etapa del pedido en Producción (22/12/2026): gris y negrita, igual para todas y en todos los temas; el color ahí es de
+   los estados de los productos. */
+.etapa.sobria, [data-theme] .etapa.sobria { padding: 0; background: none; box-shadow: none; color: var(--ui-ink-2); font-weight: 600; }
+.etapa.sobria .etapa-ic, [data-theme] .etapa.sobria .etapa-ic { color: inherit; }
 
 /* Miniaturas de los productos en la tarjeta del pedido: hasta 3 y «+X»; las fotos van sobre blanco, como en la ficha. */
 .card-fotos { display: flex; gap: 6px; align-items: center; padding: 0; margin: 2px 0; border: 0; background: none; cursor: pointer; align-self: flex-start; border-radius: var(--r-control); }

@@ -1011,10 +1011,11 @@ export function EtapaIcono({ value, size = 14 }: { value: unknown; size?: number
   );
 }
 
-export function EtapaPedido({ value, label }: { value: unknown; label: string }) {
+// `sobria`: en gris y negrita, sin fondo y el mismo para todas (Producción: ahí el color es de los estados de los productos).
+export function EtapaPedido({ value, label, sobria }: { value: unknown; label: string; sobria?: boolean }) {
   const slug = etapaPedidoSlug(value);
-  if (!slug) return <>{label}</>;
-  return <span className={`etapa e-${slug}`}><EtapaIcono value={value} size={13} />{label}</span>;
+  if (!slug) return sobria ? <span className="etapa sobria">{label}</span> : <>{label}</>;
+  return <span className={`etapa e-${slug}${sobria ? ' sobria' : ''}`}><EtapaIcono value={value} size={13} />{label}</span>;
 }
 
 // Quién tiene el pedido en producción (asignado en ClickUp, produccion.ts) con su foto, y cuántos artículos están listos.
